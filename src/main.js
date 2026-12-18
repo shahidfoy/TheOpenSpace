@@ -17,7 +17,7 @@ import { EarthView } from './render/earthView.js';
 import { ShipView } from './render/shipView.js';
 import { loadAssets } from './render/assets.js';
 import { setAnisotropy } from './render/materials.js';
-import { LensShader, SanitizeShader } from './render/post.js';
+import { LensShader, SanitizeShader, InkShader, GradeShader } from './render/post.js';
 import { loadSky } from './render/sky.js';
 import { startWeather } from './render/weather.js';
 import { preloadPlanets, setPlanetAnisotropy } from './render/planets.js';
@@ -85,19 +85,25 @@ async function boot() {
   if (state.voyage && state.aboard) app.localView.setVoyage();
   else { state.aboard = false; app.localView.setBase(state.presence); }
 
-  let composer, renderPass, bloom, lens;
+  let composer, renderPass, bloom, lens, ink, grade;
   function makeComposer() {
     composer?.dispose();
     const q = QUALITY[app.quality];
     const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.msaa });
+    rt.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType); // read by the street ink pass
     composer = new EffectComposer(renderer, rt);
     renderPass = new RenderPass(app.localView.scene, app.localView.camera);
     bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.75, 0.55, 0.88);
     lens = new ShaderPass(LensShader);
+    ink = new ShaderPass(InkShader);
+    ink.uniforms.tDepth.value = rt.depthTexture; // the render pass draws into rt (the composer's first buffer)
+    grade = new ShaderPass(GradeShader);
     composer.addPass(renderPass);
+    composer.addPass(ink);
     composer.addPass(new ShaderPass(SanitizeShader));
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
+    composer.addPass(grade);
     if (q.lens) composer.addPass(lens);
   }
 
@@ -113,6 +119,8 @@ async function boot() {
       composer.setSize(w, h);
       bloom.setSize(w * pr * q.bloomScale, h * pr * q.bloomScale);
       lens.uniforms.uAspect.value = w / h;
+      grade.uniforms.uAspect.value = w / h;
+      ink.uniforms.uRes.value.set(w * pr, h * pr);
     }
     labels.setSize(w, h);
     for (const cam of [app.localView.camera, app.mapView.camera, app.surfaceView.camera, app.earthView.camera, app.shipView.camera]) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
@@ -329,6 +337,11 @@ async function boot() {
       lens.uniforms.uGrain.value = street ? 0.012 : 0.035;
       bloom.threshold = street ? 0.97 : 0.88;
       bloom.strength = street ? 0.5 : 0.75;
+      // the street look: ink outlines and the punchy grade, eased in as you come down to the streets
+      const sk = street ? 1 : 0;
+      ink.uniforms.uAmt.value += (sk - ink.uniforms.uAmt.value) * Math.min(1, dt * 3);
+      grade.uniforms.uAmt.value = ink.uniforms.uAmt.value;
+      ink.uniforms.uNear.value = view.camera.near; ink.uniforms.uFar.value = view.camera.far;
       composer.render();
     } else renderer.render(view.scene, view.camera);
     if (app.mode === 'map') labels.render(view.scene, view.camera);

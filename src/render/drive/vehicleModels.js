@@ -14,7 +14,7 @@ export const VEHICLE_SPECS = {
   taxi: { name: 'Taxi', len: 4.6, face: Math.PI / 2, color: 0xf2c230 },
   van: { name: 'Van', len: 5.2, face: Math.PI / 2, color: 0xe8e8e8 },
   motorbike: { name: 'Motorbike', len: 2.1, face: Math.PI, color: 0x30343a },
-  bicycle: { name: 'Bicycle', len: 1.75, face: Math.PI, color: 0x202020 },
+  bicycle: { name: 'Bicycle', len: 1.75, face: 0, color: 0x202020 },
   plane: { name: 'Light aircraft', len: 7.3, face: Math.PI / 2, color: 0xf0f0f0 },
   glider: { name: 'Hang glider', len: 3.2, color: 0xff8a2a, build: hangGlider }, // modelled here: Tripo's attempt was a tangle
   skis: { name: 'Skis', len: 1.75, face: Math.PI / 2, color: 0x2a6fd6 },

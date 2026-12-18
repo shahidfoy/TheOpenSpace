@@ -31,7 +31,7 @@ function protos() {
   const trunk = colorGeo(new THREE.CylinderGeometry(0.11, 0.19, 3.0, 6).translate(0, 1.5, 0), trunkC);
   const ctr = [0, 4.1, 0];
   const leaves = mergeGeometries([
-    crown(1.7, [0, 4.2, 0], ctr), crown(1.25, [1.1, 3.6, 0.3], ctr), crown(1.2, [-0.9, 3.7, -0.6], ctr), crown(1.1, [0.2, 5.1, -0.2], ctr),
+    crown(1.7, [0, 4.2, 0], ctr, 2), crown(1.25, [1.1, 3.6, 0.3], ctr, 2), crown(1.2, [-0.9, 3.7, -0.6], ctr, 2), crown(1.1, [0.2, 5.1, -0.2], ctr, 2), crown(0.9, [-0.4, 4.6, 0.9], ctr, 1),
   ].map((g) => colorGeo(g.toNonIndexed(), [1, 1, 1])));
   const conifer = mergeGeometries([
     colorGeo(new THREE.ConeGeometry(1.7, 3.2, 8).translate(0, 3.0, 0).toNonIndexed(), [1, 1, 1]),
@@ -56,7 +56,12 @@ function protos() {
     colorGeo(new THREE.BoxGeometry(0.06, 0.06, 1.0).translate(0, 6.0, 0.5).toNonIndexed(), dark),
     colorGeo(new THREE.BoxGeometry(0.2, 0.1, 0.34).translate(0, 5.95, 1.0).toNonIndexed(), dark),
   ]);
-  return { trunk, leaves, conifer, lamp, lampHead, pole };
+  // shrub: a low clump of three blobs (park planting, planters along the kerb)
+  const bctr = [0, 0.5, 0];
+  const shrub = mergeGeometries([
+    crown(0.75, [0, 0.6, 0], bctr, 1), crown(0.55, [0.55, 0.42, 0.2], bctr, 1), crown(0.5, [-0.5, 0.4, -0.25], bctr, 1),
+  ].map((g) => colorGeo(g.toNonIndexed(), [1, 1, 1])));
+  return { trunk, leaves, conifer, lamp, lampHead, pole, shrub };
 }
 
 const SIGN_COLORS = {
@@ -91,7 +96,7 @@ export class StreetProps {
     const g = new THREE.Group();
     const items = rd?.items || [];
     const n = items.length / 6;
-    const counts = [0, 0, 0, 0];
+    const counts = [0, 0, 0, 0, 0];
     for (let i = 0; i < n; i++) counts[items[i * 6]]++;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const mk = (geo, cnt, color) => { const m = new THREE.InstancedMesh(geo, this.mat, cnt); m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; if (color) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt * 3), 3); g.add(m); return m; };
@@ -102,24 +107,26 @@ export class StreetProps {
     const heads = counts[2] ? new THREE.InstancedMesh(this.P.lampHead, this.headMat, counts[2]) : null;
     if (heads) { heads.count = 0; heads.frustumCulled = false; g.add(heads); }
     const poles = counts[3] ? mk(this.P.pole, counts[3]) : null;
+    const shrubs = counts[4] ? mk(this.P.shrub, counts[4], true) : null;
     const leafC = new THREE.Color();
     const add = (m, ci) => { m.setMatrixAt(m.count, M); if (ci) m.setColorAt(m.count, leafC); m.count++; };
     for (let i = 0; i < n; i++) {
       const [type, x, z, rot, sc, seed] = items.slice(i * 6, i * 6 + 6);
       const y = groundY(x, z);
       Q.setFromAxisAngle(up, rot);
-      Sv.setScalar(type < 2 ? sc : 1);
+      Sv.setScalar(type < 2 || type === 4 ? sc : 1);
       M.compose(Pv.set(x, y - 0.1, z), Q, Sv);
       if (type === 0) {
         add(trunks);
-        // fresh, saturated greens with a little yellow in some (the anime palette)
-        leafC.setHSL(0.24 + seed * 0.08, 0.55 + seed * 0.2, 0.32 + seed * 0.1);
+        // fresh greens, kept a little muted so the city's accents lead; some yellower, some deeper
+        leafC.setHSL(0.22 + seed * 0.08, 0.34 + seed * 0.16, 0.24 + seed * 0.1);
         add(leaves, true);
       } else if (type === 1) {
         add(trunks);
         leafC.setHSL(0.36 + seed * 0.05, 0.45, 0.22 + seed * 0.06);
         add(cones, true);
       } else if (type === 2) { add(lamps); heads.setMatrixAt(heads.count++, M); }
+      else if (type === 4) { leafC.setHSL(0.26 + seed * 0.08, 0.36 + seed * 0.16, 0.2 + seed * 0.08); add(shrubs, true); }
       else add(poles);
     }
     for (const m of g.children) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }

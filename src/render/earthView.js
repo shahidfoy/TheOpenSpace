@@ -265,7 +265,9 @@ void main(){
   col = mix(col, albedo * (vec3(1.0, 0.96, 0.9) * ndl * 0.72 * uDay + vec3(0.34, 0.37, 0.46) * uDay + vec3(0.03, 0.035, 0.06)), kSt);
   // night side: real city lights (NASA Black Marble via the 2k Earth night map)
   vec3 lights = texture2D(uLights, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
-  col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - vWater);
+  // (down in the streets the real lamps and windows light the ground instead: the 1 km satellite glow would
+  // paint whole blocks flat orange)
+  col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - vWater) * (1.0 - 0.94 * kSt);
   if (vWater > 0.5) {
     vec3 V = normalize(uCam - vW);
     float sp = pow(max(dot(reflect(-L, vec3(0.0, 1.0, 0.0)), V), 0.0), 120.0);
@@ -875,6 +877,11 @@ export class EarthView {
     return this.groundHeight(g.lat, g.lon, raw) ?? 0;
   }
 
+  // where feet and tyres rest at (x, z): the terrain, or the road / pavement drawn just above it
+  standAtXZ(x, z) {
+    return this.groundAtXZ(x, z) + (this.osm?.surfaceLift(x, z) || 0);
+  }
+
   // ground height under a scene-space point
   groundAt(p) {
     const g = unproject(this.origin, p.x, p.z);
@@ -902,7 +909,13 @@ export class EarthView {
 
   // ---------------- real Sun + star field for this place and moment
   updateSky() {
-    const t = simNow(this.app.state);
+    let t = simNow(this.app.state);
+    // dev only: ?hour=13 shows the sky (and light) at that local solar time, for art review at any hour
+    const devHour = import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('hour')) : NaN;
+    if (Number.isFinite(devHour)) {
+      const now = ((t / 3600000 + this.info.lon / 15) % 24 + 24) % 24;
+      t += ((((devHour - now) % 24) + 36) % 24 - 12) * 3600000;
+    }
     const qE = bodyQuat('earth', t);
     const qInv = qE.clone().invert();
     const sunW = new THREE.Vector3(...(() => { const p = helioAU(BODY.earth, t); return [-p[0], -p[2], p[1]]; })()).normalize();

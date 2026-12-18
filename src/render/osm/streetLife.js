@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { vehicleModel } from '../drive/vehicleModels.js';
 import { PeopleRenderer, randomLook } from './streetPeople.js';
 import { haptic } from '../../telegram.js';
+import { ROAD_LIFT } from './osmLayer.js';
 
 // STREET LIFE: traffic on the real roads and people on the real pavements around you.
 //
@@ -103,7 +104,7 @@ export class StreetLife {
         const key = t.key + ':' + i;
         const prev = old.get(key);
         list.push({
-          key, d, x: v.x, z: v.z, y: this.view.groundAtXZ(v.x, v.z),
+          key, d, x: v.x, z: v.z, y: this.view.standAtXZ(v.x, v.z),
           yaw: Math.atan2(n.x, -n.z) + Math.PI / 2, // chairs either side, along the shopfront
           diners: prev ? prev.diners : [0, 1].map(() => (Math.random() < 0.55 ? { look: randomLook(this.asia), phase: rand(0, 6.3) } : null)),
         });
@@ -368,7 +369,7 @@ export class StreetLife {
         c.pos.x += (tx - c.pos.x) * k; c.pos.z += (tz - c.pos.z) * k;
         c.yaw += Math.atan2(Math.sin(yawT - c.yaw), Math.cos(yawT - c.yaw)) * (1 - Math.exp(-dt * 5));
       }
-      c.pos.y = this.view.groundAtXZ(c.pos.x, c.pos.z);
+      c.pos.y = this.view.groundAtXZ(c.pos.x, c.pos.z) + ROAD_LIFT;
       c.group.position.copy(c.pos);
       c.group.rotation.set(0, -c.yaw, 0);
       const lit = night > 0.35;
@@ -419,7 +420,7 @@ export class StreetLife {
         p.down -= dt;
         p.fly.y -= 9.81 * dt;
         p.pos.addScaledVector(p.fly, dt);
-        const g = this.view.groundAtXZ(p.pos.x, p.pos.z);
+        const g = this.view.standAtXZ(p.pos.x, p.pos.z);
         if (p.pos.y <= g) { p.pos.y = g; p.fly.multiplyScalar(0.4); p.fly.y = 0; }
         p.spin = Math.min(Math.PI / 2, p.spin + dt * 9);
         if (p.down <= 0) { p.push.set(p.pos.x, 0, p.pos.z); p.spin = 0; p.back = true; }
@@ -462,7 +463,7 @@ export class StreetLife {
           p.pos.x += (tx - p.pos.x) * k; p.pos.z += (tz - p.pos.z) * k;
           p.yaw += Math.atan2(Math.sin(yawT - p.yaw), Math.cos(yawT - p.yaw)) * (1 - Math.exp(-dt * 6));
         }
-        p.pos.y = this.view.groundAtXZ(p.pos.x, p.pos.z);
+        p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z);
         p.phase += dt * (p.idle && !run ? 0 : speed * 4.3);
       }
       p.gait = p.down > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
