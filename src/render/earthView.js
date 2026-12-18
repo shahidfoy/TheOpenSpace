@@ -11,6 +11,11 @@ import { FutureEarth, FUTURE_CITIES } from './futureEarth.js';
 import { live, pollLocal, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
 import { OsmLayer, OSM_CREDIT } from './osm/osmLayer.js';
 import { EarthWalk } from './earthWalk.js';
+import { EarthDrive } from './drive/earthDrive.js';
+import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
+import { StreetLife } from './osm/streetLife.js';
+import { ReentryDebris } from './reentryDebris.js';
+import { SKIFF_CAP } from '../sim/state.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -235,16 +240,29 @@ void main(){
 const TERRAIN_FRAG = /* glsl */ `
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
 uniform vec4 uHole; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
-uniform vec4 uCities[4]; uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset;
+uniform vec4 uCities[4]; uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 ${CLOUD_LIB}
 float gridLine(float x, float s, float w){ float d = abs(fract(x / s + 0.5) - 0.5) * s; return 1.0 - smoothstep(w, w + fwidth(x) * 1.5, d); }
 varying vec2 vUv; varying vec2 vMerc; varying vec2 vGeo; varying float vWater; varying vec3 vN; varying vec3 vW; varying float vDist;
 void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
   vec3 albedo = uHasMap > 0.5 ? texture2D(uMap, uMapXf.xy + vUv * uMapXf.z).rgb : texture2D(uGlobal, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
+  // down in the streets, the satellite photo under the city is redrawn in the street palette: green stays
+  // green (parks, gardens), everything else becomes pale paving, so it sits with the drawn buildings and roads
+  float kSt = 0.0;
+  if (uStreet > 0.0) {
+    float k = uStreet * (1.0 - smoothstep(700.0, 2600.0, vDist)) * (1.0 - vWater);
+    float g = albedo.g - max(albedo.r, albedo.b);
+    float lum = dot(albedo, vec3(0.3, 0.59, 0.11));
+    vec3 pave = vec3(0.3, 0.3, 0.29) * (0.85 + 0.3 * clamp(lum * 3.0, 0.0, 1.0));
+    albedo = mix(albedo, mix(pave, vec3(0.13, 0.3, 0.08), smoothstep(0.0, 0.035, g)), k);
+    kSt = k;
+  }
   vec3 N = normalize(vN), L = normalize(uSun);
   float ndl = max(dot(N, L), 0.0);
   vec3 col = albedo * (vec3(1.0, 0.96, 0.9) * ndl * 1.25 * uDay + uSky * (0.35 * uDay) + vec3(0.025, 0.03, 0.045));
+  // lit like the street materials (soft sun, neutral blue-grey fill) so the ground matches them
+  col = mix(col, albedo * (vec3(1.0, 0.96, 0.9) * ndl * 0.72 * uDay + vec3(0.34, 0.37, 0.46) * uDay + vec3(0.03, 0.035, 0.06)), kSt);
   // night side: real city lights (NASA Black Marble via the 2k Earth night map)
   vec3 lights = texture2D(uLights, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - vWater);
@@ -277,7 +295,7 @@ void main(){
     float major = max(gridLine(q.x, 800.0, 7.0), gridLine(q.y, 800.0, 7.0));
     float pulse = step(0.93, fract((q.x + q.y) / 1600.0 - uTime * 0.15));
     vec3 neon = vec3(0.0, 0.75, 1.0) * minor * 0.22 + vec3(1.0, 0.15, 0.8) * major * (0.8 + pulse * 2.0);
-    col += neon * k * (0.08 + 1.0 * (1.0 - uDay));
+    col += neon * k * (0.08 + 1.0 * (1.0 - uDay)) * (1.0 - kSt); // not over the real streets when you are down in them
   }
   // seen from high up, today's real cloud cover lies over the distant ground
   // (with any live cyclone spiral, so a hurricane reads from high altitude too)
@@ -305,7 +323,7 @@ void main(){
 // Three stacked sheets (base / middle / tops) give the deck real thickness and parallax.
 const CLOUD_FRAG = /* glsl */ `
 uniform sampler2D uClouds; uniform vec2 uOrigin; uniform vec2 uOffset; uniform vec3 uSun; uniform float uDay;
-uniform vec3 uFog; uniform float uFogK; uniform float uTime; uniform vec3 uCam; uniform float uLayer;
+uniform vec3 uFog; uniform float uFogK; uniform float uTime; uniform vec3 uCam; uniform float uLayer; uniform float uLowSky;
 varying vec3 vW; varying float vDist;
 ${CLOUD_LIB}
 void main(){
@@ -318,6 +336,7 @@ void main(){
   float lift = uLayer * 0.055 - wx.b * 0.05; // thunderstorms tower: the upper sheets fill in
   float a = cloudA(n, cov, lift);
   a *= 1.0 - smoothstep(110000.0, 160000.0, vDist);
+  a *= 1.0 - uLowSky; // street level: the sky dome raymarches these clouds properly
   if (a < 0.01) discard;
   vec3 L = normalize(uSun);
   // self-shadowing: if the cloud is thicker a little way toward the Sun, this side faces away
@@ -367,16 +386,58 @@ void main(){
   gl_FragColor = vec4(col, a);
 }`;
 
+// Street level: a deep, saturated blue (the anime-street look) and a raymarched cumulus layer 1.3–2.9 km
+// up: fair-weather clouds with flat bases and rounded, sunlit tops, self-shadowed toward the Sun, their
+// undersides in blue shade, fading into the haze toward the horizon. Coverage follows the live weather.
 const SKY_FRAG = /* glsl */ `
 uniform vec3 uSun; uniform float uAlt; uniform float uDay; uniform vec3 uGlow;
+uniform float uLow; uniform float uCov; uniform float uTime; uniform float uAgl; uniform float uSteps; uniform vec2 uCloudP; uniform vec3 uSunCol;
 varying vec3 vP;
+${NOISE}
+const float CB = 1300.0, CT = 2900.0;
+float cdens(vec3 p){
+  float h = (p.y - CB) / (CT - CB);
+  if (h < 0.0 || h > 1.0) return 0.0;
+  vec3 q = vec3(p.x + uTime * 6.0, p.y * 1.3, p.z + uTime * 2.0);
+  float b = noise(q / 3400.0) * 0.56 + noise(q / 1250.0 + 3.1) * 0.29 + noise(q / 420.0 + 7.3) * 0.15;
+  // flat bases, tops that round off and narrow
+  float prof = smoothstep(0.0, 0.07, h) * (1.0 - smoothstep(0.25, 1.0, h));
+  return clamp((b - (0.8 - 0.42 * uCov) - (1.0 - prof) * 0.22) * 5.0, 0.0, 1.0);
+}
+float hg(float c, float g){ return (1.0 - g * g) / (4.0 * 3.14159 * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
+vec3 cloudLayer(vec3 d, vec3 L, vec3 sky, vec3 amb){
+  if (d.y < 0.012 || uAgl > CB) return sky;
+  float t0 = (CB - uAgl) / d.y, t1 = min((CT - uAgl) / d.y, t0 + 9000.0);
+  if (t0 > 60000.0) return sky;
+  float dt = (t1 - t0) / uSteps;
+  float jit = 0.5 + 0.6 * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5); // interleaved gradient: even, not speckled
+  float cosT = dot(d, L);
+  float ph = mix(hg(cosT, 0.55), hg(cosT, -0.25), 0.35) * 4.0 * 3.14159 * 0.55 + 0.25;
+  float T = 1.0; vec3 acc = vec3(0.0);
+  for (int i = 0; i < 28; i++) {
+    if (float(i) >= uSteps || T < 0.03) break;
+    float t = t0 + (float(i) + jit) * dt;
+    vec3 p = vec3(uCloudP.x, uAgl, uCloudP.y) + d * t;
+    float den = cdens(p);
+    if (den <= 0.0) continue;
+    float od = cdens(p + L * 140.0) + cdens(p + L * 380.0) + cdens(p + L * 800.0);
+    float h = (p.y - CB) / (CT - CB);
+    float beer = exp(-od * 1.5) * (1.0 - exp(-den * 3.0) * 0.5); // powder: dark-ish edges facing you
+    vec3 lc = uSunCol * beer * ph * 1.35 + amb * (0.45 + 0.75 * h);
+    float a = 1.0 - exp(-den * 0.018 * dt);
+    acc += T * a * lc;
+    T *= 1.0 - a;
+  }
+  vec3 c = sky * T + acc;
+  return mix(c, sky, smoothstep(9000.0, 45000.0, t0)); // far clouds melt into the haze
+}
 void main(){
   vec3 d = normalize(vP), L = normalize(uSun);
   float thin = smoothstep(15000.0, 75000.0, uAlt); // above ~75 km the sky is black
   float el = d.y;
-  vec3 zenith = mix(vec3(0.09, 0.26, 0.72), vec3(0.0), thin);
-  vec3 horizon = mix(vec3(0.62, 0.76, 0.95), vec3(0.18, 0.35, 0.75), thin);
-  float h = pow(1.0 - clamp(el + 0.05, 0.0, 1.0), 3.0);
+  vec3 zenith = mix(mix(vec3(0.09, 0.26, 0.72), vec3(0.014, 0.12, 0.66), uLow), vec3(0.0), thin);
+  vec3 horizon = mix(mix(vec3(0.62, 0.76, 0.95), vec3(0.3, 0.52, 0.86), uLow), vec3(0.18, 0.35, 0.75), thin);
+  float h = pow(1.0 - clamp(el + 0.05, 0.0, 1.0), mix(3.0, 4.5, uLow));
   vec3 col = mix(zenith, horizon, h);
   float sunEl = L.y;
   float dusk = smoothstep(0.25, 0.0, abs(sunEl)) * (1.0 - thin);
@@ -384,6 +445,7 @@ void main(){
   col = mix(col, vec3(1.0, 0.45, 0.18), dusk * h * (0.35 + 0.65 * toward) * 0.85);
   float mie = pow(max(dot(d, L), 0.0), 60.0);
   col += vec3(1.0, 0.85, 0.6) * mie * 0.8 * (1.0 - thin * 0.7);
+  if (uLow > 0.01) col = mix(col, cloudLayer(d, L, col, mix(horizon, zenith, 0.35) * 1.1), uLow);
   col *= uDay;
   float a = uDay * (1.0 - thin * 0.92);
   // neon light pollution hanging over the megacities at night
@@ -401,7 +463,10 @@ export class EarthView {
     this.stars = makeSky({ mw: 0.16 });
     this.scene.add(this.stars);
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
-      uniforms: { uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 }, uGlow: { value: new THREE.Color() } },
+      uniforms: {
+        uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 }, uGlow: { value: new THREE.Color() },
+        uLow: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) },
+      },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       // drawn in the opaque pass (before terrain) but still alpha-blended over the stars
       fragmentShader: SKY_FRAG, side: THREE.BackSide, transparent: false, depthWrite: false, depthTest: false,
@@ -412,6 +477,12 @@ export class EarthView {
     this.sunSprite = glowSprite(0xfff2d8, 420, 3);
     this.scene.add(this.sunSprite);
     this.sun = new THREE.DirectionalLight(0xfff4e6, 3);
+    // crisp cel shadows around you when you're down in the streets (buildings, props, people, cars)
+    this.sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 1400 });
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
+    this.scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0x8fb6ff, 0x2a2a28, 0.5);
     this.scene.add(this.sun, this.hemi);
 
@@ -432,6 +503,7 @@ export class EarthView {
     this.cloudU = {
       uClouds: { value: weather.texture }, uCam: { value: new THREE.Vector3() }, uOrigin: { value: new THREE.Vector2() }, uOffset: { value: this.cloudOffset },
       uSun: { value: new THREE.Vector3(0, 1, 0) }, uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uTime: { value: 0 },
+      uLowSky: { value: 0 },
       ...this.wxU,
     };
     this.buildPrecip();
@@ -461,6 +533,12 @@ export class EarthView {
     // real buildings and roads (OpenStreetMap) near the ground
     this.osm = new OsmLayer(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out) });
     this.walk = new EarthWalk(this); // on foot
+    this.drive = new EarthDrive(this); // cars and street races
+    this.air = new EarthAir(this); // light aircraft and hang gliders
+    this.life = new StreetLife(this); // traffic and people on the real streets
+    // re-entry debris in the entry corridor, collectable for the fleet
+    this.debris = new ReentryDebris(this.scene);
+    this.debris.cap = SKIFF_CAP;
     this.info = { alt: 0, agl: 0, speed: 0, lat: 0, lon: 0, mach: 0, target: null, markers: [], autopilot: false, local: '', sun: { x: 0, y: 0, vis: 0 } };
     this.view = 'chase';
     this.time = 0;
@@ -479,14 +557,18 @@ export class EarthView {
   // until the terrain there has loaded), flying at a cruising 180 m/s.
   enter(lat, lon, alt = 100000, heading = 60, opts = {}) {
     this.walk.stop();
+    if (this.drive.active) this.drive.exit();
+    this.air.stop();
+    this.dropAir = opts.air || null;
     this.craft.visible = true;
     this.dropWalk = !!opts.walk;
+    this.dropCar = opts.car ? { type: opts.car, race: !!opts.race, t: 0 } : null;
     this.origin = { lat, lon };
     const orbital = alt >= 40000;
     this.pos = new THREE.Vector3(0, orbital ? alt : alt + 5000, 0);
     this.dropAGL = orbital ? 0 : alt;
     this.originM = { x: 0, z: 0 };
-    this.yaw = heading * D2R; this.pitch = orbital ? -0.12 : 0; this.speed = orbital ? 7600 : opts.walk ? 0 : 180;
+    this.yaw = heading * D2R; this.pitch = orbital ? -0.12 : 0; this.speed = orbital ? 7600 : opts.walk || opts.car || opts.air ? 0 : 180;
     this.flyPt = null;
     this.lookYaw = 0; this.lookPitch = 0;
     this.camOff = null; // snap the chase camera in behind the craft
@@ -495,6 +577,7 @@ export class EarthView {
     for (const m of this.meshes.values()) { this.terrain.remove(m); m.geometry.dispose(); }
     this.meshes.clear();
     this.tileAcc = 99;
+    this.debris.reset();
     this.updateGeo();
   }
 
@@ -653,7 +736,7 @@ export class EarthView {
       uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex },
-      uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
+      uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uStreet: { value: 0 }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
     };
     return (this.levelMats[i] = u);
   }
@@ -849,6 +932,8 @@ export class EarthView {
   update(dt, input) {
     this.time += dt;
     const I = input.sample(dt);
+    if (this.air.active) return this.updateAirRide(dt, I);
+    if (this.drive.active) return this.updateDriving(dt, I);
     if (this.walk.active) return this.updateOnFoot(dt, I);
     const alt = this.pos.y;
     const skiff = !this.craft.userData.parts, yaw0 = this.yaw;
@@ -893,8 +978,21 @@ export class EarthView {
       if (gh !== null && this.heightZoom(this.info.lat, this.info.lon) >= 11) {
         this.pos.y = gh + this.dropAGL; this.dropAGL = 0; this.camOff = null;
         if (this.dropWalk) { this.dropWalk = false; this.land(); }
+        if (this.dropAir) { const k = this.dropAir; this.dropAir = null; this.launchAir(k, this.pos.clone()); }
       }
       else { this.pos.addScaledVector(fwd, -this.speed * dt); this.updateGeo(); } // hover until it's there
+    }
+    // a driving drop waits on the ground until the streets around have streamed in
+    if (this.dropCar && !this.dropAGL && gh !== null) {
+      const D = this.dropCar;
+      D.t += dt;
+      this.speed = 0;
+      if (this.osm.nearestRoad(this.pos.x, this.pos.z, 300) || D.t > 20) {
+        this.dropCar = null;
+        this.drive.spawnNear(this.pos.x, this.pos.z, D.type, this.yaw);
+        this.craft.visible = false;
+        if (D.race) setTimeout(() => this.drive.startRace(), 600);
+      }
     }
     if (gh !== null && this.pos.y < gh + 25) {
       this.pos.y = gh + 25;
@@ -920,14 +1018,17 @@ export class EarthView {
     this.plasma.scale.setScalar(10 + heat * 16);
 
     this.updateCamera(dt, fwd, suit);
+    this.camera.updateMatrixWorld();
+    this.debrisMarkers = this.debris.update(dt, this.pos, this.speed, fwd, this.camera);
     this.updateWorld(dt, fwd, gh, suit);
   }
 
   // everything that isn't the craft: sky, weather, terrain, cities, clouds, HUD info
   updateWorld(dt, fwd, gh, suit) {
+    this.lastGh = gh || 0;
     const k = suit ? 0.4 : 1;
     const horizon = Math.sqrt(2 * R * Math.max(50, this.pos.y)) * 1.25 + 20000;
-    this.camera.near = this.walk.active ? 0.08 : this.view === 'cockpit' ? 0.05 : Math.min((this.pos.y > 20000 ? 4 : 1) * k, this.camera.position.distanceTo(this.pos) * 0.2);
+    this.camera.near = this.walk.active ? 0.08 : this.drive.active || this.air.active ? 0.2 : this.view === 'cockpit' ? 0.05 : Math.min((this.pos.y > 20000 ? 4 : 1) * k, this.camera.position.distanceTo(this.pos) * 0.2);
     this.camera.far = horizon;
     this.camera.updateProjectionMatrix();
 
@@ -940,9 +1041,26 @@ export class EarthView {
     const thin = THREE.MathUtils.smoothstep(this.pos.y, 15000, 75000);
     const su = this.skyDome.material.uniforms;
     su.uSun.value.copy(L); su.uAlt.value = this.pos.y; su.uDay.value = day;
+    // street level (smoothed like the terrain's): deep blue and raymarched cumulus, fading out as you climb
+    const street = this.levelMats.find(Boolean)?.uStreet.value || 0;
+    const camAgl = this.camera.position.y - (gh || 0);
+    const low = street * (1 - THREE.MathUtils.smoothstep(camAgl, 500, 1200));
+    su.uLow.value = low;
+    su.uAgl.value = Math.max(0, camAgl);
+    su.uTime.value = this.time;
+    su.uSteps.value = { ultra: 24, high: 18, low: 10 }[this.app.quality] ?? 20;
+    su.uCloudP.value.set(this.originM.x + this.camera.position.x, this.originM.z + this.camera.position.z);
+    // fair-weather cumulus at least; more as the live report clouds over
+    su.uCov.value = THREE.MathUtils.clamp(Math.max(0.34, (this.wx?.cloud ?? 35) / 100), 0, 0.88);
+    su.uSunCol.value.setRGB(1, 0.62, 0.38).lerp(new THREE.Color(1, 0.97, 0.92), THREE.MathUtils.smoothstep(L.y, 0.0, 0.35)).multiplyScalar(THREE.MathUtils.smoothstep(L.y, -0.04, 0.05));
+    this.cloudU.uLowSky.value = low;
     this.stars.userData.stars.uniforms.uGain.value = 1.3 * (1 - day * (1 - thin) * 0.97);
-    this.sun.position.copy(L).multiplyScalar(1000).add(this.pos);
-    this.sun.target.position.copy(this.pos);
+    // shadows follow whatever you are (car, walker, glider), snapped to whole metres so they don't crawl
+    const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.air.active ? this.air.pos : this.pos;
+    const aglNow = this.pos.y - (gh || 0);
+    this.sun.castShadow = L.y > 0.02 && (this.walk.active || this.drive.active || this.air.active || aglNow < 400);
+    this.sun.target.position.set(Math.round(focus.x), Math.round(focus.y), Math.round(focus.z));
+    this.sun.position.copy(L).multiplyScalar(700).add(this.sun.target.position);
     // live weather: rain / snow / lightning around you; under a rain deck the light goes flat and grey
     const wxNow = this.updateWeather(dt, fwd, day);
     const gloom = wxNow.under * Math.min(1, (this.wx ? Math.max(this.wx.cloud / 100 - 0.4, 0) * 1.2 + wxNow.mmh / 6 : 0));
@@ -953,9 +1071,14 @@ export class EarthView {
     this.sunSprite.visible = L.y > -0.05;
     const skyCol = new THREE.Color().setRGB(0.42, 0.6, 0.92).lerp(new THREE.Color(0.05, 0.08, 0.2), thin).lerp(new THREE.Color(0.32, 0.35, 0.4), gloom * 0.8);
     const fog = new THREE.Color().setRGB(0.62, 0.74, 0.9).lerp(new THREE.Color(0.25, 0.42, 0.8), thin).lerp(new THREE.Color(0.5, 0.53, 0.58), gloom).multiplyScalar(Math.max(0.02, day)).addScalar(wxNow.flash * 0.35);
+    // street level: a clearer, bluer haze to match the deeper sky (not under a rain deck)
+    fog.lerp(new THREE.Color(0.3, 0.52, 0.86).multiplyScalar(Math.max(0.02, day)), low * 0.85 * (1 - gloom));
+    skyCol.lerp(new THREE.Color(0.03, 0.17, 0.66), low * (1 - gloom));
     let fogK = (1 / 160000) * Math.exp(-this.pos.y / 9000) + 1 / 4e6;
     // reported visibility (rain, snow, fog, haze) closes the view in when you're down in it
     if (this.wx?.vis > 0) fogK = Math.max(fogK, (2.3 / Math.max(300, this.wx.vis)) * wxNow.under);
+    // the anime-street look: a cool blue haze that softens the city a few hundred metres out
+    fogK = Math.max(fogK, (1 / 2400) * (1 - THREE.MathUtils.smoothstep(this.pos.y - (gh || 0), 150, 3000)));
     // the imagined 2087 layer: megacities, holograms, traffic, elevator, orbital ring
     const tmpP = { x: 0, z: 0 };
     this.future.update(dt, {
@@ -963,7 +1086,8 @@ export class EarthView {
       dist: (p) => gc(this.info.lat, this.info.lon, p.lat, p.lon).d,
       project: (lat, lon, out) => { project(this.origin, lat, lon, tmpP); return out.set(tmpP.x, 0, tmpP.z); },
     });
-    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0) }, this.camera.position, day);
+    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
+    this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
     const cityVecs = Object.entries(this.future.cities).slice(0, 4);
     let glow = 0;
     for (const [id, c] of cityVecs) {
@@ -985,6 +1109,7 @@ export class EarthView {
       lu.uDay.value = day;
       lu.uFog.value.copy(fog);
       lu.uFogK.value = fogK;
+      lu.uStreet.value += ((this.streetLevel ? 1 : 0) - lu.uStreet.value) * Math.min(1, dt * 2);
       lu.uSky.value.copy(skyCol);
     }
 
@@ -1016,7 +1141,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, onFoot: this.walk.active, canLand: !this.walk.active && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1028,7 +1153,11 @@ export class EarthView {
     this.originM.z = (this.originM.z + dz) % 1e6;
     if (this.flyPt) { this.flyPt.x -= dx; this.flyPt.z -= dz; } // the fly-by camera shifts with the world
     this.walk.shift(dx, dz);
-    if (this.walk.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
+    this.drive.shift(dx, dz);
+    this.air.shift(dx, dz);
+    this.life.shift(dx, dz);
+    this.debris.shift(dx, dz);
+    if (this.walk.active || this.drive.active || this.air.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
     this.pos.x = 0; this.pos.z = 0;
     this.tileAcc = 99;
   }
@@ -1051,6 +1180,79 @@ export class EarthView {
     this.craft.visible = true;
     this.camOff = null; this.flyPt = null;
   }
+  // ---------------- driving
+  callCar(type = 'sedan') {
+    if (!this.walk.active) return;
+    const P = this.walk.pos, yaw = Math.PI - this.walk.ctrl.yaw;
+    this.walk.stop();
+    this.drive.spawnNear(P.x, P.z, type, yaw);
+  }
+  enterParked() {
+    const c = this.walk.active && this.drive.nearestParked(this.walk.pos);
+    if (!c) return;
+    this.walk.stop();
+    this.drive.enter(c);
+  }
+  exitCar() {
+    const at = this.drive.exit();
+    if (at) this.walk.start(at.pos, at.yaw);
+  }
+  // walking, driving, riding, or flying low over a city
+  get streetLevel() { return this.walk.active || this.drive.active || this.air.active || (this.osm.group.visible && this.pos.y - (this.lastGh || 0) < 400); }
+
+  // ---------------- planes and gliders
+  launchAir(kind, at, speed) {
+    this.walk.stop();
+    this.craft.visible = false;
+    this.autopilot = false;
+    this.air.start(kind, at, this.yaw, speed ?? AIRCRAFT[kind].vbest);
+  }
+  // from on foot: a glider off whatever you stand on; a plane called in overhead
+  launchFromFoot(kind) {
+    if (!this.walk.active) return;
+    const P = this.walk.pos, yaw = Math.PI - this.walk.ctrl.yaw;
+    this.yaw = yaw;
+    const at = P.clone(); at.y += kind === 'plane' ? 350 : 3;
+    this.launchAir(kind, at);
+  }
+  // leave the aircraft in your exosuit and fly on
+  ejectAir() {
+    if (!this.air.active) return;
+    const a = this.air;
+    this.pos.copy(a.pos); this.yaw = a.yaw; this.pitch = 0.1; this.speed = Math.max(80, a.speed);
+    a.stop();
+    this.craft.visible = true; this.camOff = null; this.flyPt = null;
+  }
+  updateAirRide(dt, I) {
+    const landed = this.air.update(dt, I, this.camera);
+    this.pos.copy(this.air.pos);
+    this.updateGeo();
+    if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
+    this.speed = this.air.speed;
+    this.craft.visible = false;
+    if (landed) {
+      const p = this.air.pos.clone(), yaw = this.air.yaw;
+      this.air.stop();
+      this.yaw = yaw;
+      this.walk.start(new THREE.Vector3(p.x, this.groundAtXZ(p.x, p.z) + 0.5, p.z), Math.PI - yaw);
+    }
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    this.debrisMarkers = null; // the debris corridor is a flight thing
+    this.updateWorld(dt, fwd, this.groundHeight(), false);
+  }
+
+  updateDriving(dt, I) {
+    this.drive.update(dt, I, this.camera);
+    this.pos.copy(this.drive.car.pos);
+    this.updateGeo();
+    if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
+    this.speed = Math.abs(this.drive.car.speed);
+    this.craft.visible = false;
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    this.debrisMarkers = null; // the debris corridor is a flight thing
+    this.updateWorld(dt, fwd, this.groundHeight(), false);
+  }
+
   updateOnFoot(dt, I) {
     if (I.lift > 0) I.jump = true; // ▲ jumps on touch screens
     this.walk.update(dt, I, this.camera);
@@ -1059,6 +1261,7 @@ export class EarthView {
     if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
     this.speed = Math.hypot(this.walk.ctrl.vel.x, this.walk.ctrl.vel.z);
     const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    this.debrisMarkers = null; // the debris corridor is a flight thing
     this.updateWorld(dt, fwd, this.groundHeight(), false);
   }
 
@@ -1176,7 +1379,7 @@ export class EarthView {
       if (p === this.target) continue;
       if (gc(this.info.lat, this.info.lon, p.lat, p.lon).d < 400e3) add(p, 'home');
     }
-    this.info.markers = out;
+    this.info.markers = this.debrisMarkers ? out.concat(this.debrisMarkers) : out;
     if (this.target) {
       const { d } = gc(this.info.lat, this.info.lon, this.target.lat, this.target.lon);
       this.info.target = { name: this.target.name, km: d / 1000, eta: d / Math.max(150, this.speed) };

@@ -191,6 +191,9 @@ b, strong { font-weight: 600; }
 .mk.dest i { border-color: var(--amber); background: rgba(255,179,71,0.25); }
 .mk.dest span { color: var(--amber); }
 .mk.origin { opacity: 0.6; }
+.mk.salvage i { border-color: #7dffb0; background: rgba(125,255,176,0.2); box-shadow: 0 0 6px rgba(125,255,176,0.6); }
+.mk.salvage span { color: #7dffb0; }
+.mk.edge.salvage i { border-left-color: #7dffb0; background: none; }
 .mk.edge i { transform: rotate(var(--rot)); border: 0; width: 0; height: 0; border-left: 10px solid var(--ice); border-top: 6px solid transparent; border-bottom: 6px solid transparent; box-shadow: none; margin: -6px 0 0 -5px; }
 .mk.edge.dest i { border-left-color: var(--amber); background: none; }
 .mk.edge span { display: none; }

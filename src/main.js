@@ -175,8 +175,9 @@ async function boot() {
       if (state.presence !== 'earth' || state.aboard) return;
       if (app.localView.cargoTotal()) app.localView.unload();
       app.hud.flash();
-      const walk = drop.mode === 'walk';
-      app.earthView.enter(drop.lat, drop.lon, walk ? 2 : drop.alt ?? 1500, drop.heading ?? 60, { walk });
+      const walk = drop.mode === 'walk', car = ['drive', 'race', 'bike'].includes(drop.mode) ? drop.car || 'sedan' : null;
+      const air = drop.mode === 'glide' ? 'glider' : drop.mode === 'plane' ? 'plane' : null;
+      app.earthView.enter(drop.lat, drop.lon, walk || car ? 2 : drop.alt ?? 1500, drop.heading ?? 60, { walk, car, air, race: drop.mode === 'race' });
       app.hud.toast(`Earth drop · ${drop.name}`, 'good');
     } else if (m === 'earth' && app.flight !== 'earth') {
       if (!app.canDescend()) return;
@@ -186,6 +187,11 @@ async function boot() {
       app.hud.flash();
       app.earthView.enter(sp.lat, sp.lon, 100000, sp.heading);
       app.hud.toast(`Atmospheric entry at ${Math.abs(sp.lat).toFixed(1)}°${sp.lat >= 0 ? 'N' : 'S'} ${Math.abs(sp.lon).toFixed(1)}°${sp.lon >= 0 ? 'E' : 'W'} · pick a destination`, 'good');
+    }
+    // leaving Earth flight: re-entry salvage goes straight to Eden's stores
+    if (app.flight === 'earth' && m !== 'earth' && m !== 'map' && app.earthView.debris.total()) {
+      const got = S.deposit(state, 'earth', app.earthView.debris.take());
+      setTimeout(() => app.hud.toast(`Delivered ${Math.round(got)} t of re-entry salvage to Eden`, 'good'), 900);
     }
     if (app.flight === 'surface' && m !== 'surface' && m !== 'map') {
       if (app.surfaceView.cargoTotal()) app.surfaceView.unload();
@@ -264,6 +270,11 @@ async function boot() {
   startWeather(); // real clouds download in the background
   app.hud = new Hud(app);
   app.setMode('local');
+  // start aboard the station (Eden at Earth), on foot and free to explore; the Earth Drop console and the hangar are inside
+  if (app.canEnterShip()) app.setMode('ship');
+  // dev only: ?drop=<activity id> (e.g. tokyo-walk) jumps straight to that Earth drop
+  const devDrop = import.meta.env.DEV && new URLSearchParams(location.search).get('drop');
+  if (devDrop && app.mode === 'ship') setTimeout(() => app.shipView.earthDrop('act', devDrop), 800);
   resize();
   progress(1, 'READY');
   if (!state.seenIntro) app.hud.showIntro();
@@ -311,6 +322,13 @@ async function boot() {
       lens.uniforms.uTime.value = now * 0.001 % 100;
       const sun = app.mode === 'local' ? app.localView.info.sun : null;
       lens.uniforms.uSun.value.set(sun ? sun.x / innerWidth : 0.5, sun ? 1 - sun.y / innerHeight : 0.5, sun ? sun.vis : 0);
+      // down in Earth's streets the image is drawn clean, like an anime frame: no colour fringing, light grain,
+      // and bloom only for real lights
+      const street = app.mode === 'earth' && app.earthView.streetLevel;
+      lens.uniforms.uCA.value = street ? 0 : 0.012;
+      lens.uniforms.uGrain.value = street ? 0.012 : 0.035;
+      bloom.threshold = street ? 0.97 : 0.88;
+      bloom.strength = street ? 0.5 : 0.75;
       composer.render();
     } else renderer.render(view.scene, view.camera);
     if (app.mode === 'map') labels.render(view.scene, view.camera);

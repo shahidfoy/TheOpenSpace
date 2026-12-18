@@ -11,6 +11,7 @@ Full per-file credits live next to the files:
 | `public/models/` | Player mechs, enemy mech, ships, drone, satellite | CC BY 4.0 (Sketchfab creators); others procedural (MIT, built by `blender/`) | [CREDITS.txt](public/models/CREDITS.txt) |
 | `public/characters/*.vrm` | Playable VRoid characters and outfits | VRoid Hub terms set by each author: modification, redistribution and commercial use allowed | [CREDITS.txt](public/characters/CREDITS.txt) |
 | `public/characters/anims/` | Character animation clips, baked into game-only `.bin` packs | Mixamo (Adobe) and the katana pack's terms (see note below) | [CREDITS.txt](public/characters/CREDITS.txt) |
+| `public/vehicles/` | Cars and other vehicles | Generated with the Tripo3D API on the owner's paid account (outputs owned by the account holder) | [CREDITS.txt](public/vehicles/CREDITS.txt) |
 | `public/planets/` | Planet and moon surface maps | CC BY 4.0 (Solar System Scope) and NASA / USGS public domain | [CREDITS.txt](public/planets/CREDITS.txt) |
 | `public/sky/` | Star catalogue, constellation lines and names | BSD-3-Clause (d3-celestial, Olaf Frohn) | [LICENSE-d3-celestial.txt](public/sky/LICENSE-d3-celestial.txt) |
 | `public/data/cables.json` | Submarine cable routes | **CC BY-NC-SA 3.0** (TeleGeography): non-commercial, share-alike | [planets/CREDITS.txt](public/planets/CREDITS.txt) |

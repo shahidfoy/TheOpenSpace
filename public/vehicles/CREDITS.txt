@@ -1,0 +1,15 @@
+Vehicles and gear in this folder were generated for The Open Space with the Tripo3D API
+(text-to-3D, model v3.1, smart low-poly) on the project owner's paid Tripo account, whose terms
+give the account holder the rights to use, modify and distribute the outputs. Generic designs:
+no real makes, logos or liveries were requested.
+
+Pipeline: scripts/tripo-generate.mjs (prompts live there) → ../game-assets/vehicles/<name>/original.glb
+          scripts/build-vehicles.mjs → public/vehicles/<name>.glb (Draco + 1024 px WebP)
+
+sedan.glb   "generic modern four-door hatchback car"
+taxi.glb    "generic yellow city taxi sedan with a roof sign"
+sports.glb  "generic sleek two-seat sports car"
+motorbike.glb  "generic sport motorcycle"
+bicycle.glb    "generic road bicycle"
+plane.glb      "generic small single-engine propeller light aircraft"
+(The hang glider is modelled in code: src/render/drive/vehicleModels.js.)
