@@ -14,6 +14,8 @@ import { EarthWalk } from './earthWalk.js';
 import { EarthDrive } from './drive/earthDrive.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
 import { StreetLife } from './osm/streetLife.js';
+import { ReentryDebris } from './reentryDebris.js';
+import { SKIFF_CAP } from '../sim/state.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -534,6 +536,9 @@ export class EarthView {
     this.drive = new EarthDrive(this); // cars and street races
     this.air = new EarthAir(this); // light aircraft and hang gliders
     this.life = new StreetLife(this); // traffic and people on the real streets
+    // re-entry debris in the entry corridor, collectable for the fleet
+    this.debris = new ReentryDebris(this.scene);
+    this.debris.cap = SKIFF_CAP;
     this.info = { alt: 0, agl: 0, speed: 0, lat: 0, lon: 0, mach: 0, target: null, markers: [], autopilot: false, local: '', sun: { x: 0, y: 0, vis: 0 } };
     this.view = 'chase';
     this.time = 0;
@@ -572,6 +577,7 @@ export class EarthView {
     for (const m of this.meshes.values()) { this.terrain.remove(m); m.geometry.dispose(); }
     this.meshes.clear();
     this.tileAcc = 99;
+    this.debris.reset();
     this.updateGeo();
   }
 
@@ -1012,6 +1018,8 @@ export class EarthView {
     this.plasma.scale.setScalar(10 + heat * 16);
 
     this.updateCamera(dt, fwd, suit);
+    this.camera.updateMatrixWorld();
+    this.debrisMarkers = this.debris.update(dt, this.pos, this.speed, fwd, this.camera);
     this.updateWorld(dt, fwd, gh, suit);
   }
 
@@ -1133,7 +1141,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1148,6 +1156,7 @@ export class EarthView {
     this.drive.shift(dx, dz);
     this.air.shift(dx, dz);
     this.life.shift(dx, dz);
+    this.debris.shift(dx, dz);
     if (this.walk.active || this.drive.active || this.air.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
     this.pos.x = 0; this.pos.z = 0;
     this.tileAcc = 99;
@@ -1228,6 +1237,7 @@ export class EarthView {
       this.walk.start(new THREE.Vector3(p.x, this.groundAtXZ(p.x, p.z) + 0.5, p.z), Math.PI - yaw);
     }
     const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    this.debrisMarkers = null; // the debris corridor is a flight thing
     this.updateWorld(dt, fwd, this.groundHeight(), false);
   }
 
@@ -1239,6 +1249,7 @@ export class EarthView {
     this.speed = Math.abs(this.drive.car.speed);
     this.craft.visible = false;
     const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    this.debrisMarkers = null; // the debris corridor is a flight thing
     this.updateWorld(dt, fwd, this.groundHeight(), false);
   }
 
@@ -1250,6 +1261,7 @@ export class EarthView {
     if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
     this.speed = Math.hypot(this.walk.ctrl.vel.x, this.walk.ctrl.vel.z);
     const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    this.debrisMarkers = null; // the debris corridor is a flight thing
     this.updateWorld(dt, fwd, this.groundHeight(), false);
   }
 
@@ -1367,7 +1379,7 @@ export class EarthView {
       if (p === this.target) continue;
       if (gc(this.info.lat, this.info.lon, p.lat, p.lon).d < 400e3) add(p, 'home');
     }
-    this.info.markers = out;
+    this.info.markers = this.debrisMarkers ? out.concat(this.debrisMarkers) : out;
     if (this.target) {
       const { d } = gc(this.info.lat, this.info.lon, this.target.lat, this.target.lon);
       this.info.target = { name: this.target.name, km: d / 1000, eta: d / Math.max(150, this.speed) };
