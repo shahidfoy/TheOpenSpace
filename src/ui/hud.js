@@ -48,11 +48,11 @@ export function fmtDur(ms) {
   return `${(s / 86400) | 0}d ${((s % 86400) / 3600) | 0}h`;
 }
 // feed text (pulse names, hostnames, group names) goes into innerHTML
-const VEH_ICON = { sedan: '🚗', taxi: '🚕', sports: '🏎', van: '🚐', truck: '🚚', motorbike: '🏍', moped: '🛵', bicycle: '🚲' };
+const VEH_ICON = { sedan: '🚗', taxi: '🚕', sports: '🏎', van: '🚐', truck: '🚚', motorbike: '🏍', moped: '🛵', bicycle: '🚲', kei: '🚙', tokyotaxi: '🚕', londoncab: '🚖', muscle: '🚘', supercar: '🏎', ambulance: '🚑', firetruck: '🚒', policebike: '🏍' };
 // the garage's paint shop and neon underglow
 const PAINTS = [['f2f2ee', 'Pearl'], ['16161c', 'Gloss black'], ['e8c21a', 'Cab yellow'], ['d8262e', 'Rosso'], ['ff6a1a', 'Burnt orange'], ['2a6ff0', 'Electric blue'], ['14b8a6', 'Teal'], ['8b5cf6', 'Violet'], ['f0459a', 'Hot pink'], ['3c8a3a', 'Racing green'], ['8f9aa6', 'Gunmetal'], ['c9a46a', 'Champagne']];
 const GLOWS = [['00e5ff', 'Cyan'], ['ff2bd6', 'Magenta'], ['ffb000', 'Amber'], ['7cff4f', 'Acid'], ['8a5cff', 'Ultraviolet'], ['ff3030', 'Red']];
-const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' };
+const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' , kei: 'Kei car', tokyotaxi: 'Tokyo taxi', londoncab: 'Black cab', muscle: 'Muscle car', supercar: 'Supercar', ambulance: 'Ambulance', firetruck: 'Fire engine', policebike: 'Police bike' };
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtKm = (km) => (km < 1e6 ? `${fmt(km)} km` : `${(km / 1e6).toFixed(1)}M km`) + (km > AU_KM * 0.05 ? ` · ${(km / AU_KM).toFixed(2)} AU` : '');
 const fmtDist = (m) => (m < 1000 ? `${m.toFixed(0)} m` : `${(m / 1000).toFixed(1)} km`);
@@ -661,14 +661,14 @@ export class Hud {
       html += `<div class="table">${this.gpsList.map((p, i) => `<div class="row"><span>${esc(p.name)}<small>${esc((p.cls || '').replace(/_/g, ' '))}</small></span><span>${p.d > 1000 ? (p.d / 1000).toFixed(1) + ' km' : Math.round(p.d) + ' m'}</span><button class="btn sm" data-act="gpsTo" data-arg="${i}">GO</button></div>`).join('') || '<p class="note">No named places loaded around you yet.</p>'}</div>`;
     } else if (tab === 'garage' && sub && E.cars.includes(sub)) {
       // one car: paint and underglow
-      const cu = E.custom?.[sub] || {}, bike = ['bicycle', 'moped', 'motorbike'].includes(sub);
+      const cu = E.custom?.[sub] || {}, bike = ['bicycle', 'moped', 'motorbike', 'policebike'].includes(sub);
       const sw = (what, hex, label) => { const on = (cu[what] ?? null) === (hex === 'off' ? null : parseInt(hex, 16)); return `<button class="swatch ${on ? 'on' : ''}" style="--c:${hex === 'off' ? 'transparent' : '#' + hex}" data-act="custom" data-arg="${sub}:${what}:${hex}" title="${label}">${hex === 'off' ? '✕' : ''}</button>`; };
       html += `<button class="btn sm ghost" data-open="phone:garage">← GARAGE</button><h3 class="ph-h">${VEH_ICON[sub] || '🚗'} ${VEH_NAME[sub] || sub}</h3>`;
       html += `<p class="note">PAINT · 150 cr</p><div class="swatches">${PAINTS.map(([h, n]) => sw('paint', h, n)).join('')}</div>`;
       if (!bike) html += `<p class="note">NEON UNDERGLOW · 400 cr · brightest after dark</p><div class="swatches">${sw('glow', 'off', 'off')}${GLOWS.map(([h, n]) => sw('glow', h, n)).join('')}</div>`;
       html += `<button class="btn" data-act="deliverCar" data-arg="${sub}">DELIVER IT HERE</button>`;
     } else if (tab === 'garage') {
-      html += `<p class="note">Cars you own can be delivered wherever you are. Anything else, take off the street (E beside a car).</p><div class="table">` + Object.entries(CAR_PRICES).map(([k, price]) => {
+      html += `<p class="note">Cars you own can be delivered wherever you are. Anything else, take off the street (E beside a car).</p><div class="table garage-list">` + Object.entries(CAR_PRICES).map(([k, price]) => {
         const own = E.cars.includes(k);
         return `<div class="row"><span>${VEH_ICON[k] || '🚗'} ${VEH_NAME[k] || k}</span><span>${own ? 'owned' : `${price.toLocaleString()} cr`}</span>${own ? `<button class="btn sm ghost" data-act="garageCar" data-arg="${k}" title="Paint and underglow">🎨</button><button class="btn sm" data-act="deliverCar" data-arg="${k}">DELIVER</button>` : `<button class="btn sm ${s.wallet.credits >= price ? '' : 'ghost'}" data-act="buyCar" data-arg="${k}">BUY</button>`}</div>`;
       }).join('') + '</div>';

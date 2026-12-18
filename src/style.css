@@ -979,3 +979,7 @@ body.photo-mode #ui, body.photo-mode .wanted { display: none !important; }
 .swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); background: var(--c); color: #fff; font-size: 14px; cursor: pointer; box-shadow: inset 0 -6px 10px rgba(0,0,0,0.25), 0 0 0 0 var(--c); transition: transform .12s, box-shadow .12s; }
 .swatch:hover { transform: scale(1.08); }
 .swatch.on { border-color: #ffd21f; box-shadow: inset 0 -6px 10px rgba(0,0,0,0.25), 0 0 12px 2px var(--c); transform: scale(1.12); }
+.table.garage-list .row { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 6px; }
+.table.garage-list .row:has(> :nth-child(3):last-child) { grid-template-columns: minmax(0, 1fr) auto auto; }
+.garage-list .row > span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.garage-list .row .btn.sm { width: auto; flex: none; padding-left: 10px; padding-right: 10px; }

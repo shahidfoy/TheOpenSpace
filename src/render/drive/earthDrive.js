@@ -26,6 +26,14 @@ export const CARS = {
   bus: { vmax: 26, accel: 3, brake: 9, steer: 0.42, grip: 6, wheelbase: 6.3 },
   truck: { vmax: 30, accel: 3.6, brake: 10, steer: 0.45, grip: 6, wheelbase: 4.7 },
   sports: { vmax: 86, accel: 12, brake: 20, steer: 0.55, grip: 10, wheelbase: 2.5 },
+  kei: { vmax: 38, accel: 6.5, brake: 15, steer: 0.68, grip: 7.5, wheelbase: 2.25 }, // slow, but it turns on a coin
+  tokyotaxi: { vmax: 48, accel: 7, brake: 15, steer: 0.6, grip: 7, wheelbase: 2.75 },
+  londoncab: { vmax: 46, accel: 6.5, brake: 15, steer: 0.72, grip: 7, wheelbase: 2.95 }, // the famous tight turning circle
+  muscle: { vmax: 80, accel: 13.5, brake: 16, steer: 0.5, grip: 7.5, wheelbase: 3.05 }, // all shove, loose at the back
+  supercar: { vmax: 100, accel: 14.5, brake: 23, steer: 0.55, grip: 12, wheelbase: 2.74 },
+  ambulance: { vmax: 46, accel: 6, brake: 14, steer: 0.5, grip: 6.5, wheelbase: 4.0, siren: true },
+  firetruck: { vmax: 34, accel: 4, brake: 11, steer: 0.44, grip: 6, wheelbase: 5.7, siren: true },
+  policebike: { vmax: 76, accel: 11, brake: 19, steer: 0.5, grip: 9.5, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.8, riderZ: 0.2, siren: true },
   // two wheels: lean into turns, a rider on the seat (seat: height of the saddle, m)
   motorbike: { vmax: 72, accel: 10.5, brake: 18, steer: 0.5, grip: 9, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.75, riderZ: 0.2 },
   moped: { vmax: 17, accel: 5, brake: 10, steer: 0.62, grip: 8, wheelbase: 1.22, bike: true, seat: 0.93, wid: 0.6, riderZ: 0.3 },

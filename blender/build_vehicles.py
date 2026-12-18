@@ -283,9 +283,9 @@ def coupe():
 
 
 # ---------------------------------------------------------------- bikes
-def sportbike():
-    e = asset('sportbike')
-    pm = paint('sportbike', (0.18, 0.42, 0.95))
+def sportbike(name='sportbike', colour=(0.18, 0.42, 0.95)):
+    e = asset(name)
+    pm = paint(name, colour)
     wheel(e, 'F', (0, -0.72, 0.31), 0.31, 0.15, 1, 'gold', both=True, nspoke=3)
     wheel(e, 'R', (0, 0.72, 0.31), 0.31, 0.19, 1, 'gold', both=True, nspoke=3)
     for s in (1, -1):
@@ -312,6 +312,20 @@ def sportbike():
     box(e, pm, (0.38, 0.62, 0.12), (0, -0.12, 0.32), bevel=0.04)  # belly pan
     tube(e, K('chrome'), (-0.14, 0.2, 0.42), (-0.17, 0.82, 0.66), 0.065, verts=10)  # exhaust
     marker(e, 'seat_driver', (0, 0.22, 0.92))
+    return e
+
+
+def policebike():
+    """The traffic police bike: the sport bike in white with a blue flank, panniers and beacons."""
+    e = sportbike('policebike', (0.94, 0.94, 0.92))
+    for s in (1, -1):
+        box(e, K('pblue'), (0.02, 0.42, 0.08), (s * 0.203, -0.5, 0.6))  # fairing stripe
+        box(e, Lm('beaconB' if s > 0 else 'beaconR'), (0.06, 0.05, 0.05), (s * 0.24, -0.62, 1.15))  # mirror flashers
+        box(e, K('pwhite'), (0.2, 0.5, 0.32), (s * 0.3, 0.62, 0.72), bevel=0.05)  # panniers
+        box(e, K('pblue'), (0.02, 0.5, 0.06), (s * 0.405, 0.62, 0.72))
+    box(e, K('trim'), (0.04, 0.04, 0.42), (0, 0.9, 1.15))  # beacon mast
+    box(e, Lm('beaconR'), (0.1, 0.1, 0.1), (0.07, 0.9, 1.38), bevel=0.02)
+    box(e, Lm('beaconB'), (0.1, 0.1, 0.1), (-0.07, 0.9, 1.38), bevel=0.02)
     return e
 
 
@@ -512,9 +526,173 @@ def heli():
     return e
 
 
+# ---------------------------------------------------------------- regional and special cars
+def kei():
+    """A Japanese kei car: a tall, square-faced box on tiny wheels, all window."""
+    L, W = 3.4, 1.48
+    e, pm = car('kei', L, W, 0.29, 0.18, (-1.12, 1.12),
+                [(-1.7, 0.3), (-1.7, 0.72), (-1.6, 0.8), (-1.25, 0.88), (1.62, 0.92), (1.7, 0.88), (1.7, 0.36), (1.62, 0.28), (-1.62, 0.28)],
+                [(-1.22, 0.88), (-0.88, 1.7), (1.58, 1.72), (1.68, 0.92)], 0.88, (0.95, 0.9, 0.82),
+                cabw=0.94, tumble=0.93, head_z=0.74, tail_z=0.95, seams=[(-0.45, 0.42, 0.88), (0.5, 0.42, 0.9)], bpillar=0.25)
+    box(e, K('pwhite'), (W * 0.9, 0.04, 0.06), (0, -1.71, 0.84))  # the chrome-white grille bar
+    for s in (1, -1):
+        box(e, K('trim'), (0.04, 2.3, 0.04), (s * 0.6, 0.35, 1.76))  # roof rails
+    box(e, K('plate'), (0.34, 0.03, 0.17), (0, -1.74, 0.46))  # the square Japanese plate
+    return e
+
+
+def tokyo_taxi():
+    """The modern Tokyo cab: a tall, upright one-box taxi in deep indigo, a roof lamp and a sliding rear door."""
+    L, W = 4.4, 1.7
+    e, pm = car('tokyotaxi', L, W, 0.33, 0.22, (-1.4, 1.35),
+                [(-2.2, 0.3), (-2.2, 0.72), (-2.08, 0.84), (-1.4, 0.98), (2.1, 1.02), (2.2, 0.98), (2.2, 0.38), (2.1, 0.28), (-2.1, 0.28)],
+                [(-1.35, 0.98), (-0.5, 1.72), (1.9, 1.74), (2.12, 1.02)], 0.98, (0.1, 0.12, 0.22),
+                cabw=0.92, tumble=0.9, head_z=0.76, tail_z=0.92, seams=[(-0.2, 0.42, 0.98), (0.95, 0.42, 1.0)], bpillar=0.28)
+    for s in (1, -1):
+        box(e, K('gold'), (0.012, 3.1, 0.035), (s * (W / 2 + 0.006), 0.4, 0.9))  # the gold waistline
+        box(e, K('trim'), (0.03, 1.0, 0.03), (s * (W / 2 + 0.006), 0.55, 1.68))  # sliding-door rail
+    box(e, K('trim'), (0.4, 0.22, 0.05), (0, -0.15, 1.75))
+    box(e, Lm('sign'), (0.34, 0.16, 0.2), (0, -0.15, 1.86), bevel=0.05)  # andon roof lamp
+    return e
+
+
+def london_cab():
+    """A London-style hackney cab: tall rounded roof, upright glass, rear-hinged rear doors, an amber TAXI sign."""
+    L, W = 4.6, 1.85
+    e, pm = car('londoncab', L, W, 0.35, 0.24, (-1.5, 1.45),
+                [(-2.3, 0.3), (-2.3, 0.7), (-2.15, 0.84), (-1.35, 0.98), (-0.8, 1.0), (2.15, 1.0), (2.3, 0.92), (2.3, 0.4), (2.2, 0.3), (-2.2, 0.3)],
+                [(-0.95, 1.0), (-0.3, 1.78), (1.75, 1.8), (2.2, 1.02)], 0.98, (0.08, 0.08, 0.09),
+                cabw=0.9, tumble=0.86, head_z=0.72, tail_z=0.9, seams=[(-0.6, 0.42, 0.98), (0.35, 0.42, 1.0), (1.4, 0.42, 1.0)], bpillar=0.4)
+    for s in (1, -1):
+        cyl(e, K('chrome'), 0.14, 0.05, (s * (W / 2 - 0.3), -2.29, 0.74), rot=(PI / 2, 0, 0), verts=14)  # round headlamp rims
+        box(e, K('chrome'), (0.02, 0.1, 0.03), (s * (W / 2 + 0.01), 0.15, 0.82))  # rear-door handles
+    box(e, K('chrome'), (0.6, 0.04, 0.3), (0, -2.31, 0.72), bevel=0.04)  # the tall grille
+    box(e, Lm('sign'), (0.5, 0.14, 0.13), (0, -0.22, 1.86), bevel=0.03)  # TAXI sign
+    return e
+
+
+def muscle():
+    """A long-bonnet American muscle car: wide, low roof, a bulging hood scoop and twin stripes."""
+    W = 1.96
+    e, pm = car('muscle', 4.9, W, 0.37, 0.3, (-1.55, 1.5),
+                [(-2.45, 0.3), (-2.45, 0.62), (-2.3, 0.78), (-0.4, 0.94), (1.2, 0.96), (2.4, 0.92), (2.45, 0.86), (2.45, 0.38), (2.35, 0.28), (-2.35, 0.28)],
+                [(-0.4, 0.93), (0.35, 1.32), (1.2, 1.32), (2.05, 0.93)], 0.88, (0.95, 0.42, 0.06),
+                cabw=0.84, tumble=0.84, head_z=0.66, tail_z=0.8, seams=[(-0.25, 0.38, 0.9)], spoke='chrome')
+    for x in (-0.18, 0.18):
+        box(e, K('pblack'), (0.16, 0.8, 0.012), (x, 0.78, 1.322))  # twin racing stripes over the roof...
+        box(e, K('pblack'), (0.16, 1.9, 0.012), (x, -1.35, 0.868), rot=(0.084, 0, 0))  # ...the bonnet...
+        box(e, K('pblack'), (0.16, 0.5, 0.012), (x, 2.2, 0.932))  # ...and the boot
+    box(e, K('trim'), (0.5, 0.65, 0.1), (0, -1.15, 0.92), bevel=0.035)  # hood scoop
+    box(e, K('trim'), (W * 0.9, 0.18, 0.04), (0, 2.38, 0.98))  # ducktail
+    for x in (-0.5, 0.5):
+        cyl(e, K('chrome'), 0.05, 0.16, (x, 2.46, 0.3), rot=(PI / 2, 0, 0), verts=10)
+    return e
+
+
+def supercar():
+    """A mid-engine supercar: a wedge nose, cab-forward bubble, huge side intakes and a fixed rear wing."""
+    W = 2.02
+    e, pm = car('supercar', 4.5, W, 0.36, 0.32, (-1.42, 1.32),
+                [(-2.25, 0.2), (-2.25, 0.4), (-1.9, 0.52), (-0.75, 0.74), (1.8, 0.82), (2.25, 0.8), (2.25, 0.34), (2.15, 0.22), (-2.15, 0.22)],
+                [(-0.9, 0.72), (-0.1, 1.12), (0.55, 1.13), (1.95, 0.82)], 0.76, (0.55, 0.9, 0.12),
+                cabw=0.7, tumble=0.78, head_z=0.48, tail_z=0.66, seams=[(-0.35, 0.36, 0.74)], spoke='rimdk')
+    for s in (1, -1):
+        prism(e, K('trim'), [(0.15, 0.32), (0.25, 0.7), (1.0, 0.66), (1.0, 0.32)], 0.06, x0=s * (W / 2 - 0.01))  # side intakes
+        box(e, K('trim'), (0.05, 0.08, 0.3), (s * 0.55, 2.0, 0.95))  # wing struts
+        box(e, Lm('head'), (0.4, 0.06, 0.04), (s * (W / 2 - 0.35), -2.2, 0.52), rot=(0.3, 0, 0))  # light blades
+    box(e, K('trim'), (W * 0.96, 0.34, 0.035), (0, 2.08, 1.12), rot=(-0.08, 0, 0), bevel=0.012)  # wing
+    box(e, K('trim'), (W * 0.98, 0.28, 0.03), (0, -2.28, 0.2))  # splitter
+    for i in range(5):
+        box(e, K('trim'), (W * 0.6, 0.03, 0.02), (0, 1.0 + i * 0.16, 0.83 + i * 0.002))  # engine louvres
+    box(e, K('trim'), (W * 0.7, 0.24, 0.16), (0, 2.18, 0.28))  # diffuser
+    for x in (-0.12, 0.12):
+        cyl(e, K('chrome'), 0.06, 0.12, (x, 2.24, 0.42), rot=(PI / 2, 0, 0), verts=10)
+    return e
+
+
+def ambulance():
+    """The city ambulance: the van in white, a high box body, chevrons, a light bar and side beacons."""
+    L, W, Rw, tw = 5.8, 2.1, 0.38, 0.26
+    e = asset('ambulance')
+    pm = paint('ambulance', (0.96, 0.96, 0.94))
+    cab = [(-2.9, 0.3), (-2.9, 0.8), (-2.7, 0.98), (-2.15, 1.15), (-1.7, 2.0), (-1.2, 2.05), (-1.2, 0.3)]
+    b = body_cut(e, pm, cab, W * 0.96, Rw, (-2.0,), name='cab')
+    glaze_walls(b, [3])
+    side_glass(e, W * 0.96, -1.6, 1.62, 0.6, 0.55)
+    box(e, pm, (W, 4.1, 2.35), (0, 0.85, 1.6), bevel=0.05)  # the box body
+    for sd in (1, -1):
+        sx = sd * (W / 2 + 0.006)
+        box(e, mat('amb_red', (0.85, 0.08, 0.1)), (0.02, 4.0, 0.24), (sx, 0.85, 1.2))  # red band
+        box(e, K('pblue'), (0.02, 4.0, 0.06), (sx, 0.85, 1.38))
+        box(e, K('glass'), (0.02, 0.5, 0.5), (sx, -0.4, 1.95))
+        box(e, mat('amb_red', (0.85, 0.08, 0.1)), (0.022, 0.12, 0.42), (sx, 1.4, 2.05))  # the cross
+        box(e, mat('amb_red', (0.85, 0.08, 0.1)), (0.022, 0.42, 0.12), (sx, 1.4, 2.05))
+        box(e, Lm('beaconR' if sd > 0 else 'beaconB'), (0.04, 0.2, 0.12), (sd * (W / 2 + 0.01), 2.8, 2.6))
+        box(e, Lm('beaconB' if sd > 0 else 'beaconR'), (0.04, 0.2, 0.12), (sd * (W / 2 + 0.01), -1.1, 2.6))
+        arch_trim(e, sd * (W / 2 * 0.96 - 0.01), -2.0, Rw, sd)
+        box(e, K('trim'), (0.3, 0.9, 0.06), (sd * (W / 2 - 0.15), 2.0, 0.85))  # rear mudguard
+    for i in range(5):  # chevrons on the back doors
+        box(e, mat('amb_red', (0.85, 0.08, 0.1)) if i % 2 else mat('amb_yel', (0.98, 0.82, 0.1)), (0.26, 0.02, 0.75), (-0.66 + i * 0.33, 2.91, 1.0), rot=(0, 0.55, 0))
+    box(e, K('trim'), (0.014, 0.014, 2.2), (0, 2.91, 1.6))  # rear door split
+    box(e, K('trim'), (1.3, 0.3, 0.06), (0, -1.45, 2.08))  # cab light bar
+    box(e, Lm('beaconR'), (0.55, 0.24, 0.12), (0.34, -1.45, 2.16), bevel=0.03)
+    box(e, Lm('beaconB'), (0.55, 0.24, 0.12), (-0.34, -1.45, 2.16), bevel=0.03)
+    lamps(e, L, W, 0.68, 0.9, tail_h=0.4)
+    box(e, K('trim'), (W * 0.97, 0.22, 0.18), (0, -L / 2 + 0.07, 0.38), bevel=0.05)
+    box(e, K('trim'), (W * 0.97, 0.18, 0.16), (0, L / 2 - 0.05, 0.4), bevel=0.04)
+    for tag, (sx, y) in {'FL': (1, -2.0), 'FR': (-1, -2.0), 'RL': (1, 2.0), 'RR': (-1, 2.0)}.items():
+        wheel(e, tag, (sx * (W / 2 - tw / 2 + 0.02), y, Rw), Rw, tw, sx)
+    return e
+
+
+def firetruck():
+    """A fire engine: a red crew cab, a pump body with roller lockers, a ladder on the roof, a light bar."""
+    L, W, Rw, tw = 8.4, 2.45, 0.5, 0.32
+    e = asset('firetruck')
+    pm = paint('firetruck', (0.82, 0.07, 0.07))
+    cab = [(-4.2, 0.55), (-4.2, 1.4), (-4.05, 1.6), (-3.9, 2.75), (-1.6, 2.8), (-1.6, 0.55)]
+    b = body_cut(e, pm, cab, W, Rw, (-3.0,), bevel=0.06, name='cab')
+    glaze_walls(b, [2])
+    side_glass(e, W, -3.25, 2.05, 0.9, 0.8)
+    side_glass(e, W, -2.2, 2.05, 0.9, 0.8)
+    box(e, K('trim'), (W * 0.8, 6.3, 0.32), (0, 0.9, 0.72))  # chassis
+    box(e, pm, (W, 5.6, 2.0), (0, 1.25, 1.85), bevel=0.04)  # pump body
+    for sd in (1, -1):
+        sx = sd * (W / 2 + 0.008)
+        for i in range(4):  # roller-shutter lockers
+            box(e, K('chrome'), (0.02, 1.15, 1.45), (sx, -0.95 + i * 1.3, 1.95))
+            for r in range(6):
+                box(e, K('engine'), (0.024, 1.1, 0.012), (sx, -0.95 + i * 1.3, 1.3 + r * 0.25))
+        box(e, K('pwhite'), (0.022, 8.0, 0.1), (sd * (W / 2 + 0.01), 0.0, 1.06))  # white waist stripe
+        box(e, mat('amb_yel', (0.98, 0.82, 0.1)), (0.022, 8.0, 0.05), (sd * (W / 2 + 0.012), 0.0, 0.97))
+        arch_trim(e, sd * (W / 2 - 0.01), -3.0, Rw, sd)
+        box(e, K('trim'), (0.34, 1.6, 0.06), (sd * (W / 2 - 0.17), 2.7, 1.05))
+        box(e, K('trim'), (0.14, 0.07, 0.06), (sd * (W / 2 + 0.05), -3.9, 2.3))
+        box(e, K('trim'), (0.08, 0.14, 0.4), (sd * (W / 2 + 0.14), -3.9, 2.25), bevel=0.02)
+        tube(e, K('chrome'), (sd * 0.9, -1.4, 2.9), (sd * 0.9, 3.9, 2.9), 0.04)  # ladder rails
+    for i in range(18):
+        box(e, K('chrome'), (1.8, 0.04, 0.04), (0, -1.3 + i * 0.3, 2.9))  # rungs
+    box(e, K('trim'), (1.9, 0.3, 0.08), (0, -2.9, 2.84))  # light bar
+    box(e, Lm('beaconR'), (0.85, 0.24, 0.14), (0.45, -2.9, 2.94), bevel=0.03)
+    box(e, Lm('beaconR'), (0.85, 0.24, 0.14), (-0.45, -2.9, 2.94), bevel=0.03)
+    box(e, K('chrome'), (W * 0.98, 0.3, 0.34), (0, -L / 2 + 0.1, 0.72), bevel=0.05)  # bumper
+    box(e, K('chrome'), (W * 0.6, 0.05, 0.5), (0, -L / 2 + 0.005, 1.15))  # grille
+    for s in (1, -1):
+        box(e, Lm('head'), (0.3, 0.06, 0.18), (s * (W / 2 - 0.3), -L / 2 + 0.01, 1.05), bevel=0.02)
+        box(e, Lm('indL' if s > 0 else 'indR'), (0.12, 0.06, 0.08), (s * (W / 2 - 0.08), -L / 2 + 0.03, 1.05))
+        box(e, Lm('beaconR'), (0.14, 0.06, 0.14), (s * 0.4, -L / 2 + 0.02, 1.5))
+        box(e, Lm('brake'), (0.2, 0.06, 0.14), (s * (W / 2 - 0.25), L / 2 - 0.1, 0.95))
+        box(e, Lm('indL' if s > 0 else 'indR'), (0.12, 0.06, 0.08), (s * (W / 2 - 0.5), L / 2 - 0.1, 0.95))
+        box(e, Lm('rev'), (0.1, 0.06, 0.08), (s * (W / 2 - 0.7), L / 2 - 0.1, 0.95))
+    for tag, (sx, y) in {'FL': (1, -3.0), 'FR': (-1, -3.0), 'RL': (1, 2.7), 'RR': (-1, 2.7)}.items():
+        wheel(e, tag, (sx * (W / 2 - tw / 2 + 0.02), y, Rw), Rw, tw, sx, 'chrome', nspoke=6)
+    return e
+
+
 def build_all():
     x = 0.0
-    for b in (hatchback, taxi, police, coupe, sportbike, moped, van, bus, truck, heli):
+    for b in (hatchback, taxi, police, coupe, sportbike, moped, van, bus, truck, heli,
+              kei, tokyo_taxi, london_cab, muscle, supercar, ambulance, firetruck, policebike):
         r = b()
         if isinstance(r, tuple):
             r = r[0]

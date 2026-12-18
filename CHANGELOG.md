@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Eight new vehicles, all original designs built in Blender: a kei car, the indigo Tokyo taxi, a London black
+  cab, a muscle car, a supercar, an ambulance, a fire engine and a police bike. The traffic is local now: Tokyo's
+  streets fill with kei cars and Tokyo taxis, London's with black cabs, American cities get muscle cars, and
+  every city has the odd supercar and ambulances and fire engines with flashing beacons. All of them can be
+  bought in the phone garage, each with its own handling (the black cab turns on a sixpence; the muscle car is
+  all shove).
 - Wet streets: after real rain (from the live weather) the roads darken and puddles gather, and they dry off
   over about ten minutes. At night the wet asphalt smears the city's lights down the street in warm, cyan and pink
   streaks, and any city night keeps a light sheen. By day the puddles catch the sky far down the street.
@@ -91,6 +97,7 @@ All notable changes to this project are documented here. The format follows
   tinted ink lines, and manhole covers and oil stains on the roads.
 
 ### Fixed
+- The phone garage keeps each car on one row on a phone instead of wrapping the DELIVER button.
 - The glass towers of the 2087 skyline no longer stand in the real streets as noisy mosaics: they fade out near
   street level, and from afar they read as clean curtain walls with mullions, a sky reflection, and whole floors
   lit at night.

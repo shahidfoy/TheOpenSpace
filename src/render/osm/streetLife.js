@@ -226,6 +226,10 @@ export class StreetLife {
     let dir = e.r.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
     if (e.v + dir < 0 || e.v + dir > n - 1) { if (e.r.oneway) return null; dir = -dir; }
     // reuse a parked body if there is one, else make one
+    // (a body from another part of the world, a New York cab parked in the pool after you fly to Tokyo, is
+    // dropped instead: the local fleet replaces it)
+    const rk = `${this.asia}${this.lht}${this.americas}`;
+    for (let i = this.cars.length - 1; i >= 0; i--) { const q = this.cars[i]; q.rk ??= rk; if (!q.live && q.rk !== rk) { this.group.remove(q.group); this.cars.splice(i, 1); } }
     let c = this.cars.find((q) => !q.live);
     if (!c) {
       if (this.cars.length >= this.maxCars) return null;
@@ -242,16 +246,22 @@ export class StreetLife {
     const busy = this.taxiCity;
     // the fleet: mostly cars (taxis where taxis are), then vans, buses and trucks, now and then a police car
     const r = Math.random();
-    const type = r < (busy ? 0.32 : 0.1) ? 'taxi' : r < 0.42 ? 'sedan' : r < 0.5 ? 'sports' : r < 0.62 ? 'van' : r < 0.68 ? 'bus' : r < 0.73 ? 'truck' : r < 0.76 ? 'police' : 'sedan';
+    let type = r < (busy ? 0.32 : 0.1) ? 'taxi' : r < 0.42 ? 'sedan' : r < 0.5 ? 'sports' : r < 0.62 ? 'van' : r < 0.68 ? 'bus' : r < 0.73 ? 'truck' : r < 0.76 ? 'police' : r < 0.775 ? 'ambulance' : r < 0.783 ? 'firetruck' : 'sedan';
+    // the local fleet: Tokyo's indigo cabs and kei boxes, London's black cabs, American muscle; a rare supercar
+    const r2 = Math.random();
+    if (type === 'taxi') type = this.asia ? 'tokyotaxi' : this.lht ? 'londoncab' : 'taxi';
+    else if (type === 'sedan' && this.asia && r2 < 0.45) type = 'kei';
+    else if (type === 'sports') type = r2 < 0.2 ? 'supercar' : this.americas && r2 < 0.6 ? 'muscle' : 'sports';
     const group = new THREE.Group();
     this.group.add(group);
-    const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: VEHICLE_SPECS[type]?.len || 4.2, lights: [], heavy: type === 'bus' || type === 'truck' };
+    const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: VEHICLE_SPECS[type]?.len || 4.2, lights: [], heavy: type === 'bus' || type === 'truck' || type === 'firetruck', blues: type === 'ambulance' || type === 'firetruck' };
     vehicleModel(type).then((m) => {
       const rig = m.userData.rig;
       if (rig) {
         // the Blender-kit cars: paint per car (taxis in the local livery), their own lamps, rolling wheels
         if (type === 'sedan' && rig.paint) rig.paint.color.set(pick(PAINT));
-        if (type === 'taxi' && rig.paint && (this.lht || this.asia)) rig.paint.color.set(Math.random() < 0.7 ? 0x1c1e23 : 0x2c5a3e); // Tokyo / London: black cabs (some green)
+        if (type === 'londoncab' && rig.paint && Math.random() < 0.25) rig.paint.color.set(pick([0x2c5a3e, 0x6b1420, 0x1e2f5c])); // a few liveried cabs
+        if (type === 'kei' && rig.paint) rig.paint.color.set(pick([0xf2e6d0, 0xf4f4f0, 0x9ec9d8, 0xe9b8c4, 0xb9c98a, 0x2a2c33]));
         c.rig = rig;
         group.add(m);
         if (m.userData.size) c.len = m.userData.size.z;
@@ -313,10 +323,12 @@ export class StreetLife {
     this.on = true;
     this.group.visible = true;
     dt = Math.min(dt, 0.05);
+    this.t = (this.t || 0) + dt;
     const fx = focus.x, fz = focus.z;
     // the region decides the side of the road, the people and the taxis
     this.lht = leftHandTraffic(lat, lon);
     this.asia = lat > -11 && lat < 46 && lon > 95 && lon < 146;
+    this.americas = lon < -30;
     this.taxiCity = Math.hypot(lat - 40.75, lon + 73.98) < 0.3 || Math.hypot(lat - 35.68, lon - 139.75) < 0.5;
     // keep the index current: you moved, tiles came or went, or the origin shifted
     this.idxT -= dt;
@@ -398,6 +410,7 @@ export class StreetLife {
         if (L.head) L.head.emissiveIntensity = lit ? 2.2 : 0.3;
         if (L.brake) L.brake.emissiveIntensity = c.speed < (c.lastSpeed ?? c.speed) - 0.02 ? 2.4 : lit ? 0.9 : 0.04;
         if (L.sign) L.sign.emissiveIntensity = lit ? 1.6 : 0.5;
+        if (c.blues) { const ph = (this.t * 2.2 + c.temper * 7) % 1; if (L.beaconR) L.beaconR.emissiveIntensity = ph < 0.1 ? 4 : 0.2; if (L.beaconB) L.beaconB.emissiveIntensity = ph > 0.5 && ph < 0.6 ? 4 : 0.2; }
         c.lastSpeed = c.speed;
         const R0 = c.rig.wheels[0]?.R || 0.33;
         c.rig.spin -= (c.speed / R0) * dt;
