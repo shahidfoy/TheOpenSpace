@@ -232,7 +232,7 @@ b, strong { font-weight: 600; }
 .fut { font-style: normal; color: #ff6ad5; }
 .storm { font-style: normal; color: #ff8a8a; }
 .mode-earth .gauge, .mode-earth .dockline, .mode-earth .reticle { display: none; }
-.mode-earth .zone { display: block; }
+.mode-earth .zone { display: block; text-shadow: 0 1px 2px rgba(4,6,10,0.9), 0 0 6px rgba(4,6,10,0.7); }
 .attrib { display: none; position: absolute; left: 8px; right: 8px; bottom: calc(var(--bot) + 66px); font-size: 8.5px; color: rgba(233,237,241,0.4); text-align: center; }
 .mode-earth .attrib { display: block; }
 .mode-earth .hint { bottom: calc(var(--bot) + 78px); }
@@ -495,6 +495,7 @@ b, strong { font-weight: 600; }
   /* orbit zone name and the controls hint: the tutorial covers both */
   .mode-pilot:not(.mode-earth) .zone, .mode-pilot .hint { display: none; }
   .mode-earth .zone { top: calc(var(--top) + 118px); font-size: 9px; letter-spacing: 0.1em; padding: 0 56px 0 12px; }
+  .mode-earth .zone { color: rgba(233,237,241,0.8); }
   /* camera: a small round button under the wallet instead of a labelled chip */
   .cam-view { left: auto; right: 10px; bottom: auto; top: calc(var(--top) + 96px); width: 38px; height: 38px; padding: 0; border-radius: 50%; clip-path: none; display: grid; place-items: center; font-size: 15px; }
   .cam-view small, .cam-view .cv-name, .cam-view kbd { display: none; }

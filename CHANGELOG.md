@@ -26,7 +26,10 @@ All notable changes to this project are documented here. The format follows
 - Roads no longer show light and dark triangles, junctions no longer have wedge-shaped holes, bends keep their
   width, and pavements, paths and roads no longer flicker where they overlap.
 - Pedestrian streets are drawn at their real width instead of as narrow footpaths.
-- The place, time and weather line no longer overlaps the objective card on Earth.
+- Earth streets no longer render black on phones (and on any setting without anti-aliasing): the ink outline pass
+  read the depth of the image it was drawing into.
+- The place, time and weather line no longer overlaps the objective card on Earth, and stays legible over bright
+  buildings.
 - The camera no longer ends up inside your character's head against a wall.
 - Night windows no longer turn whole towers into flat orange blocks; glass towers no longer look like a checkerboard.
 
