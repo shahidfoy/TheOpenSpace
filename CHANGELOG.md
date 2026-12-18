@@ -7,6 +7,19 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Jobs in the real city, from contacts on a new phone (P, or 📱): taxi fares (pick up someone waving at the
+  kerb, drive them to a real address, tips for speed and a smooth ride), parcel deliveries between real shops (every
+  knock comes off the pay), courier runs (three drops against the clock, on a moped they lend you) and getaways
+  (collect a crew outside a bank, the police come at once, lose them before the drop). Pay is the same credits
+  that buy ships and tech in space.
+- A GPS that routes you along the real streets (A* over the OpenStreetMap road graph), drawn as yellow chevrons on
+  the road, a beam of light over the destination and a line on the radar. The phone can route you to any named
+  place nearby, or home.
+- Story missions in New York, Tokyo, London and Paris, told in ZZZ-style comic panels before and after, with
+  original characters.
+- A garage and safehouses: you start with a bicycle, a moped and a hatchback, and buy more on the phone (they're
+  delivered wherever you are; the quick-call buttons show what you own). Buy a safehouse where you stand: near it
+  the police lose you and your car is repaired for free. Photo mode on the phone hides the HUD.
 - Traffic lights that work. The signals at city junctions now run real cycles (green, amber, all red, then
   the cross street), with the lit lamp and the walk / don't-walk figure glowing. Traffic stops at the line on red,
   and runs an amber only when it's too close to stop.

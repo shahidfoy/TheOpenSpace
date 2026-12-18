@@ -63,6 +63,14 @@ export class Police {
     }
   }
 
+  // a job that brings the police with it (a getaway): straight to n stars
+  setStars(n) {
+    if (this.stars >= n) return;
+    this.stars = n; this.lostT = 0; this.chaseT = 0;
+    emit('toast', { text: `${'★'.repeat(n)} WANTED`, kind: 'bad' });
+    haptic('heavy');
+  }
+
   want() { return [0, 1, 2, 3, 4, 5][this.stars]; }
 
   addCop(x, z, yaw) {

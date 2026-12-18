@@ -18,6 +18,8 @@ import { LIVERIES, FINISHES, ZONES, loadLivery, saveLivery } from '../render/mec
 import { Minimap } from './minimap.js';
 import { PerfOverlay } from './perf.js';
 import { audio } from '../audio/audio.js';
+import { CAR_PRICES } from '../render/drive/career.js';
+import { CONTACTS } from '../data/earthStory.js';
 
 const VIEW_NAMES = { chase: 'CHASE', free: 'FREE LOOK', cockpit: 'COCKPIT', flyby: 'FLY-BY', overhead: 'OVERHEAD', wide: 'WIDE' };
 
@@ -45,6 +47,8 @@ export function fmtDur(ms) {
   return `${(s / 86400) | 0}d ${((s % 86400) / 3600) | 0}h`;
 }
 // feed text (pulse names, hostnames, group names) goes into innerHTML
+const VEH_ICON = { sedan: '🚗', taxi: '🚕', sports: '🏎', van: '🚐', truck: '🚚', motorbike: '🏍', moped: '🛵', bicycle: '🚲' };
+const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' };
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtKm = (km) => (km < 1e6 ? `${fmt(km)} km` : `${(km / 1e6).toFixed(1)}M km`) + (km > AU_KM * 0.05 ? ` · ${(km / AU_KM).toFixed(2)} AU` : '');
 const fmtDist = (m) => (m < 1000 ? `${m.toFixed(0)} m` : `${(m / 1000).toFixed(1)} km`);
@@ -185,6 +189,7 @@ export class Hud {
       if (e.code === 'KeyB') this.act('craft');
       else if (e.code === 'KeyG' && this.app.canEnterShip()) this.act('enterShip');
       else if (e.code === 'KeyC') this.act('camView');
+      else if (e.code === 'KeyP' && this.app.mode === 'earth' && (this.app.earthView.walk.active || this.app.earthView.drive.active)) this.open('phone');
     });
 
     S.onEvent((type, d) => {
@@ -239,6 +244,28 @@ export class Hud {
       case 'eject': this.app.earthView.ejectAir(); return;
       case 'enterCar': this.app.earthView.enterParked(); return;
       case 'takeCar': this.app.earthView.takeTraffic(); return;
+      case 'jobTake': { const C = this.app.earthView.career, o = C.offerList[+arg]; if (o) { this.close(); C.start(o); } return; }
+      case 'storyTake': { const C = this.app.earthView.career, m = C.story(), j = m && C.storyJob(m); if (j) { this.close(); C.start(j); } else S.emit('toast', { text: 'No places loaded around you yet · try again in a moment', kind: 'bad' }); return; }
+      case 'jobCancel': this.app.earthView.career.cancel(); return;
+      case 'jobsRefresh': this.app.earthView.career.offers(true); this.renderSheet(); return;
+      case 'gpsTo': { const e = this.app.earthView, p = this.gpsList?.[+arg]; if (p) { e.gps.set({ x: p.x, z: p.z, name: p.name }); this.close(); S.emit('toast', { text: `GPS · ${p.name}`, kind: 'good' }); } return; }
+      case 'gpsHome': { const e = this.app.earthView, h = e.career.homes()[+arg]; if (h) { e.gps.set({ x: h.x, z: h.z, name: 'Safehouse' }); this.close(); } return; }
+      case 'gpsClear': this.app.earthView.gps.set(null); this.renderSheet(); return;
+      case 'buyCar': this.app.earthView.career.buyCar(arg); this.renderSheet(); return;
+      case 'deliverCar': this.close(); this.app.earthView.swapVehicle(arg); return;
+      case 'buyHome': this.app.earthView.career.buyHome(); this.renderSheet(); return;
+      case 'photo': {
+        // everything hidden but a small ✕ (and Esc) to come back; dragging still moves the camera
+        this.close();
+        document.body.classList.add('photo-mode');
+        const x = document.createElement('button');
+        x.className = 'photo-x'; x.textContent = '✕';
+        const done = () => { document.body.classList.remove('photo-mode'); x.remove(); removeEventListener('keydown', key); };
+        const key = (ev) => { if (ev.code === 'Escape') done(); };
+        x.onclick = done; addEventListener('keydown', key);
+        document.body.appendChild(x);
+        return;
+      }
       case 'exitCar': this.app.earthView.exitCar(); return;
       case 'startRace': this.app.earthView.drive.startRace(); return;
       case 'endRace': this.app.earthView.drive.endRace(false); return;
@@ -572,11 +599,15 @@ export class Hud {
     const R = info.race;
     if (R) setHtml(nav.firstChild, `<span>RACE</span><b>${R.t < 0 ? `START IN ${Math.ceil(-R.t)}` : `${R.t.toFixed(1)} s`}</b><em>gate ${Math.min(R.gate + 1, R.gates)}/${R.gates} · ${R.km.toFixed(1)} km${R.best ? ` · best ${R.best.toFixed(1)} s` : ''}</em>`);
     else if (info.air) { const A = info.air; setHtml(nav.firstChild, `<span>${A.kind === 'glider' ? 'HANG GLIDER' : 'LIGHT AIRCRAFT'}</span><b>${Math.round(A.speed * 3.6)} km/h · ${A.vy >= 0 ? '▲' : '▼'} ${Math.abs(A.vy).toFixed(1)} m/s</b><em>${A.throttle != null ? `throttle ${Math.round(A.throttle * 100)}% · W/S throttle · R/F pitch · A/D bank` : `lift ${A.lift.toFixed(1)} m/s · A/D bank · W/S bar · find ridges and thermals`}</em>`); }
+    else if (info.job) { const J = info.job, mm = J.t != null ? `${Math.floor(Math.max(0, J.t) / 60)}:${String(Math.floor(Math.max(0, J.t) % 60)).padStart(2, '0')}` : ''; setHtml(nav.firstChild, `<span class="job-k">${J.story ? 'STORY' : J.kind.toUpperCase()} · ${J.n}</span><b>${esc(J.step)}</b><em>${J.dist > 1000 ? (J.dist / 1000).toFixed(1) + ' km' : Math.round(J.dist) + ' m'}${mm ? ` · <i class="${J.t < 20 ? 'hot' : ''}">${mm}</i>` : ''} · ${J.pay} cr${J.hint ? ` · <i class="hot">${esc(J.hint.toUpperCase())}</i>` : ''}</em>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}`); }
     else if (info.driving || info.onFoot) setHtml(nav.firstChild, `<span>${info.driving ? 'DRIVING' : 'ON FOOT'}</span><b>${Math.round(info.speed * 3.6)} km/h</b>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}<em>${info.driving ? 'W/S throttle · A/D steer · Space handbrake · Shift boost' : 'WASD · Shift sprint · Space jump · climb any wall'}</em>`);
     else setHtml(nav.firstChild, t ? `<span>NAV</span><b>${t.name}</b><em>${fmt(t.km)} km · ETA ${fmtDur(t.eta * 1000)}</em>` : '<span>NAV</span><b>No destination</b><em>pick one under DESTINATIONS</em>');
-    if (info.driving) setHtml(nav.lastChild, (info.race ? '<button class="btn sm ghost" data-act="endRace">END RACE</button>' : '<button class="btn sm" data-act="startRace">🏁 STREET RACE</button>')
+    const phoneBtn = `<button class="btn sm phone-btn" data-open="phone" title="Phone (P)">📱</button>`;
+    if (info.job) setHtml(nav.lastChild, phoneBtn + '<button class="btn sm ghost" data-act="jobCancel">CANCEL JOB</button>' + (info.driving && info.repairCost > 0 && info.speed < 1.5 ? `<button class="btn sm" data-act="repairCar">🔧 ${info.repairCost}</button>` : ''));
+    else if (info.driving) setHtml(nav.lastChild, phoneBtn + (info.race ? '<button class="btn sm ghost" data-act="endRace">END RACE</button>' : '<button class="btn sm" data-act="startRace">🏁 STREET RACE</button>')
       + (info.repairCost > 0 && info.speed < 1.5 ? `<button class="btn sm" data-act="repairCar">🔧 REPAIR · ${info.repairCost}</button>` : ''));
-    else if (info.onFoot) setHtml(nav.lastChild, '<button class="btn sm" data-act="callCar" data-arg="sedan" title="Car">🚗</button><button class="btn sm" data-act="callCar" data-arg="sports" title="Sports coupe">🏎</button><button class="btn sm" data-act="callCar" data-arg="police" title="Police cruiser">🚓</button><button class="btn sm" data-act="callCar" data-arg="motorbike" title="Sport bike">🏍</button><button class="btn sm" data-act="callCar" data-arg="moped" title="Moped">🛵</button><button class="btn sm" data-act="callCar" data-arg="bicycle" title="Bicycle">🚲</button><button class="btn sm" data-act="launch" data-arg="glider" title="Hang glider">🪂</button><button class="btn sm" data-act="launch" data-arg="plane" title="Light aircraft">🛩</button>');
+    // on foot: your phone, then the vehicles you own (buy more on the phone; or take one off the street) and the suit's glider and plane
+    else if (info.onFoot) setHtml(nav.lastChild, phoneBtn + (e.app.state.earth?.cars || []).filter((k) => VEH_ICON[k]).map((k) => `<button class="btn sm" data-act="callCar" data-arg="${k}" title="${k}">${VEH_ICON[k]}</button>`).join('') + '<button class="btn sm" data-act="launch" data-arg="glider" title="Hang glider">🪂</button><button class="btn sm" data-act="launch" data-arg="plane" title="Light aircraft">🛩</button>');
     else if (info.air) setHtml(nav.lastChild, '');
     else setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
     // the wanted level: stars across the top; they blink while the police have lost sight of you
@@ -593,6 +624,41 @@ export class Hud {
     land.dataset.act = info.air ? 'eject' : info.driving ? 'exitCar' : info.nearCar ? 'enterCar' : info.nearTraffic ? 'takeCar' : info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
     land.disabled = !info.air && !info.driving && !info.onFoot && !info.canLand && !info.canOrbit;
     setHtml(land, info.air ? '⏏ EJECT · SUIT' : info.driving ? (info.vehicle === 'motorbike' || info.vehicle === 'bicycle' || info.vehicle === 'moped' ? '⏏ GET OFF' : '⏏ EXIT CAR') : info.nearCar ? '🚗 DRIVE' : info.nearTraffic ? '✊ TAKE CAR · E' : info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
+  }
+
+  // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera
+  pPhone(tab = 'jobs') {
+    const e = this.app.earthView, C = e.career, s = this.app.state, E = s.earth;
+    const tabs = [['jobs', '💼 JOBS'], ['gps', '🧭 GPS'], ['garage', '🚗 GARAGE'], ['home', '🏠 HOME'], ['camera', '📷 CAMERA']]
+      .map(([k, l]) => `<button class="btn sm ${k === tab ? '' : 'ghost'}" data-open="phone:${k}">${l}</button>`).join('');
+    let html = '';
+    if (tab === 'jobs') {
+      const J = C.job, m = C.story();
+      html += J ? `<div class="ph-card on"><b>On a job · ${esc(J.title)}</b><small>${esc(C.info?.step || '')}</small><button class="btn sm ghost" data-act="jobCancel">CANCEL</button></div>` : '';
+      if (m) { const K = CONTACTS[m.contact]; html += `<div class="ph-card story" style="--tone:${K.tone}"><span class="ph-face">${K.face}</span><div><small>STORY · ${esc(K.name)}</small><b>${esc(m.title)}</b><em>${m.pay} credits</em></div><button class="btn sm" data-act="storyTake">PLAY</button></div>`; }
+      const offers = C.offers();
+      html += offers.map((o, i) => { const K = CONTACTS[o.contact]; return `<div class="ph-card" style="--tone:${K.tone}"><span class="ph-face">${K.face}</span><div><small>${esc(K.name)}</small><b>${esc(o.title)}</b><em>${(o.d / 1000).toFixed(1)} km · ${o.pay} credits${o.time ? ` · ${Math.round(o.time / 60 * 10) / 10} min` : ''}${o.bike ? ' · two wheels' : ''}${o.fragile ? ' · fragile' : ''}</em></div><button class="btn sm" data-act="jobTake" data-arg="${i}" ${J ? 'disabled' : ''}>TAKE</button></div>`; }).join('')
+        || '<p class="note">No work around here: the city around you is still loading, or there are no named shops nearby. Head somewhere busier.</p>';
+      html += `<p class="note">Jobs done ${E.jobs} · earned ${E.earned.toLocaleString()} credits. Earth money is the same credits that buy ships and tech in space. <button class="btn sm ghost" data-act="jobsRefresh">NEW OFFERS</button></p>`;
+    } else if (tab === 'gps') {
+      const P = C.me();
+      this.gpsList = e.gps.places(P.x, P.z, 2500).slice(0, 30);
+      html += e.gps.target ? `<div class="ph-card on"><b>Route to ${esc(e.gps.target.name)}</b><small>${Math.round(e.gps.left || 0)} m</small><button class="btn sm ghost" data-act="gpsClear">CLEAR</button></div>` : '';
+      html += C.homes().map((h, i) => `<div class="row"><span>🏠 Safehouse<small>${esc(h.name)}</small></span><span>${(h.d / 1000).toFixed(1)} km</span><button class="btn sm" data-act="gpsHome" data-arg="${i}">GO</button></div>`).join('');
+      html += `<div class="table">${this.gpsList.map((p, i) => `<div class="row"><span>${esc(p.name)}<small>${esc((p.cls || '').replace(/_/g, ' '))}</small></span><span>${p.d > 1000 ? (p.d / 1000).toFixed(1) + ' km' : Math.round(p.d) + ' m'}</span><button class="btn sm" data-act="gpsTo" data-arg="${i}">GO</button></div>`).join('') || '<p class="note">No named places loaded around you yet.</p>'}</div>`;
+    } else if (tab === 'garage') {
+      html += `<p class="note">Cars you own can be delivered wherever you are. Anything else, take off the street (E beside a car).</p><div class="table">` + Object.entries(CAR_PRICES).map(([k, price]) => {
+        const own = E.cars.includes(k);
+        return `<div class="row"><span>${VEH_ICON[k] || '🚗'} ${VEH_NAME[k] || k}</span><span>${own ? 'owned' : `${price.toLocaleString()} cr`}</span>${own ? `<button class="btn sm" data-act="deliverCar" data-arg="${k}">DELIVER</button>` : `<button class="btn sm ${s.wallet.credits >= price ? '' : 'ghost'}" data-act="buyCar" data-arg="${k}">BUY</button>`}</div>`;
+      }).join('') + '</div>';
+    } else if (tab === 'home') {
+      html += `<p class="note">A safehouse is yours in that city: lie low there and the police lose you, and your car is repaired for free. Buy one where you're standing for 5,000 credits.</p>`;
+      html += C.homes().map((h) => `<div class="row"><span>🏠 ${esc(h.name)}<small>${esc(h.city || '')}</small></span><span>${(h.d / 1000).toFixed(1)} km</span></div>`).join('');
+      html += `<button class="btn" data-act="buyHome">BUY A SAFEHOUSE HERE · 5,000</button>`;
+    } else if (tab === 'camera') {
+      html += `<p class="note">Hide everything on screen and frame your shot (drag to move the camera). The ✕ in the corner or Esc brings it back.</p><button class="btn" data-act="photo">📷 PHOTO MODE</button>`;
+    }
+    return { title: 'Phone', kicker: `${s.wallet.credits.toLocaleString()} credits`, html: `<div class="ph-tabs">${tabs}</div>${html}` };
   }
 
   pEarthNav() {
@@ -757,7 +823,7 @@ export class Hud {
     const [name, arg] = this.panel.split(':');
     const body = this.$('sheet-body');
     const keep = body.scrollTop;
-    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber }[name];
+    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone }[name];
     const { title, kicker = '', html } = fn.call(this, arg);
     this.$('sheet-title').textContent = title;
     this.$('sheet-kicker').textContent = kicker;

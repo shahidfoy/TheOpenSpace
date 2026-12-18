@@ -58,6 +58,25 @@ export class Minimap {
       const [x, y] = tx(c.pos.x, c.pos.z);
       g.fillRect(x - 1.6 * dpr, y - 1.6 * dpr, 3.2 * dpr, 3.2 * dpr);
     }
+    // the GPS route: a bright line along the streets, the destination pinned to the rim when it's off the radar
+    const pin = (px, pz, col, glyph) => {
+      let [x, y] = tx(px, pz);
+      const dx = x - W / 2, dy = y - W / 2, L = Math.hypot(dx, dy), lim = W / 2 - 9 * dpr;
+      if (L > lim) { x = W / 2 + (dx / L) * lim; y = W / 2 + (dy / L) * lim; }
+      g.fillStyle = col; g.strokeStyle = '#141420'; g.lineWidth = 2 * dpr;
+      g.beginPath(); g.arc(x, y, 6 * dpr, 0, Math.PI * 2); g.fill(); g.stroke();
+      if (glyph) { g.fillStyle = '#141420'; g.font = `800 ${8 * dpr}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(glyph, x, y + 0.5 * dpr); }
+    };
+    const gps = ev.gps;
+    if (gps?.path) {
+      const P = gps.path;
+      g.strokeStyle = '#ffd23f'; g.lineWidth = 4 * dpr; g.shadowColor = 'rgba(255,210,63,0.8)'; g.shadowBlur = 6 * dpr;
+      g.beginPath();
+      for (let i = 0; i < P.length; i += 2) { const [x, y] = tx(P[i], P[i + 1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke(); g.shadowBlur = 0;
+    }
+    for (const h of ev.career?.homes() || []) if (h.d < 4000) pin(h.x, h.z, '#7fe0a0', 'H');
+    if (gps?.target) pin(gps.target.x, gps.target.z, '#ffd23f', '!');
     // the next race gate, pinned to the rim when it's off the radar
     const race = ev.drive.race;
     if (race && race.gates[race.next]) {

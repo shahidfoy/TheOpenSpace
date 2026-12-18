@@ -566,6 +566,8 @@ export class StreetLife {
       p.gait = p.down > 0 || p.cower > 0 || p.film > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
       R.draw(p);
     }
+    // people the jobs put on the street (a fare waving at the kerb, a crew, a passenger walking off)
+    for (const p of this.view.career?.people || []) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p);
     // café tables at real cafés, with people sitting at them
     const sitter = { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, sit: 1, phase: 0 };
     for (const c of this.cafes) {

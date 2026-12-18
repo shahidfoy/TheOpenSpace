@@ -33,6 +33,7 @@ export function newGame() {
     goalIdx: 0, stats: { mined: 0, hauled: 0, trips: 0, voyages: 0 },
     presence: 'earth', won: false, seenIntro: false,
     voyage: null, aboard: false, craft: 'frame',
+    earth: { cars: ['bicycle', 'moped', 'sedan'], homes: [], story: {}, jobs: 0, earned: 0 }, // jobs, garage, safehouses
   };
   Object.assign(s.bases.earth.store, { metal: 60, silicon: 30, ice: 10 });
   return s;
@@ -365,6 +366,7 @@ export function hydrate(raw) {
   for (const id in s.bases) s.bases[id].store = Object.assign(emptyStore(), s.bases[id].store);
   for (const sh of s.ships) sh.at = sh.at || 'earth';
   s.stats = { voyages: 0, ...s.stats };
+  s.earth = { cars: ['bicycle', 'moped', 'sedan'], homes: [], story: {}, jobs: 0, earned: 0, ...(raw.earth || {}) };
   const now = Date.now();
   // Time spent offline always passes at 1x.
   s.clock = { sim: s.clock.sim + (now - s.clock.real), real: now, scale: 1 };

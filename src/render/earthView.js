@@ -15,6 +15,8 @@ import { EarthDrive } from './drive/earthDrive.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
 import { StreetLife } from './osm/streetLife.js';
 import { Police } from './drive/police.js';
+import { Gps } from './osm/gps.js';
+import { Career } from './drive/career.js';
 import { Car } from './drive/earthDrive.js';
 import { ReentryDebris } from './reentryDebris.js';
 import { SKIFF_CAP } from '../sim/state.js';
@@ -549,6 +551,8 @@ export class EarthView {
     this.air = new EarthAir(this); // light aircraft and hang gliders
     this.life = new StreetLife(this); // traffic and people on the real streets
     this.police = new Police(this); // the wanted level and the chase
+    this.gps = new Gps(this); // routes along the real streets
+    this.career = new Career(this); // jobs, story missions, the garage and safehouses
     // re-entry debris in the entry corridor, collectable for the fleet
     this.debris = new ReentryDebris(this.scene);
     this.debris.cap = SKIFF_CAP;
@@ -1173,7 +1177,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, job: this.career.info, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1189,6 +1193,8 @@ export class EarthView {
     this.air.shift(dx, dz);
     this.life.shift(dx, dz);
     this.police.shift(dx, dz);
+    this.gps.shift(dx, dz);
+    this.career.shift(dx, dz);
     this.debris.shift(dx, dz);
     if (this.walk.active || this.drive.active || this.air.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
     this.pos.x = 0; this.pos.z = 0;
@@ -1247,6 +1253,14 @@ export class EarthView {
     this.walk.stop();
     this.drive.enter(c);
   }
+  // lat/lon to scene (x, z) on the current floating origin
+  toScene(lat, lon) { const o = { x: 0, z: 0 }; project(this.origin, lat, lon, o); return o; }
+  // the jobs, GPS and safehouses run while you're on the street (on foot or driving)
+  updateCareer(dt) {
+    this.career.update(dt, this.time);
+    this.career.safehouse(dt);
+  }
+
   // a traffic car right beside you: pull the driver out and take it
   takeTraffic() {
     const c = this.walk.active && this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4);
@@ -1260,6 +1274,14 @@ export class EarthView {
     this.drive.enter(car);
     this.police.crime('jack', t.pos.x, t.pos.z);
     return true;
+  }
+  // straight into another vehicle of yours, right here (on foot or from the one you're in)
+  swapVehicle(type) {
+    if (this.walk.active) return this.callCar(type);
+    if (!this.drive.active) return;
+    const c = this.drive.car, x = c.pos.x, z = c.pos.z, yaw = c.yaw;
+    this.drive.exit();
+    this.drive.spawnNear(x + Math.cos(yaw) * 3, z + Math.sin(yaw) * 3, type, yaw);
   }
   exitCar() {
     const at = this.drive.exit();
@@ -1313,6 +1335,7 @@ export class EarthView {
     this.drive.update(dt, I, this.camera);
     const dc = this.drive.car;
     this.police.update(dt * this.drive.timeScale, { pos: dc.pos, vel: dc.vel, car: dc });
+    this.updateCareer(dt);
     this.pos.copy(this.drive.car.pos);
     this.updateGeo();
     if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
@@ -1328,7 +1351,7 @@ export class EarthView {
     // E: get into a parked car of yours, or take one out of the traffic
     if (I.dodge && !this.walk.loading) { if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeTraffic()) return; }
     this.walk.update(dt, I, this.camera);
-    if (this.walk.ctrl) this.police.update(dt, { pos: this.walk.pos, vel: this.walk.ctrl.vel, car: null });
+    if (this.walk.ctrl) { this.police.update(dt, { pos: this.walk.pos, vel: this.walk.ctrl.vel, car: null }); this.updateCareer(dt); }
     this.pos.copy(this.walk.pos);
     this.updateGeo();
     if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
