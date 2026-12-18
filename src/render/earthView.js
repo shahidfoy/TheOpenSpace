@@ -13,6 +13,7 @@ import { OsmLayer, OSM_CREDIT } from './osm/osmLayer.js';
 import { EarthWalk } from './earthWalk.js';
 import { EarthDrive } from './drive/earthDrive.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
+import { StreetLife } from './osm/streetLife.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -320,7 +321,7 @@ void main(){
 // Three stacked sheets (base / middle / tops) give the deck real thickness and parallax.
 const CLOUD_FRAG = /* glsl */ `
 uniform sampler2D uClouds; uniform vec2 uOrigin; uniform vec2 uOffset; uniform vec3 uSun; uniform float uDay;
-uniform vec3 uFog; uniform float uFogK; uniform float uTime; uniform vec3 uCam; uniform float uLayer;
+uniform vec3 uFog; uniform float uFogK; uniform float uTime; uniform vec3 uCam; uniform float uLayer; uniform float uLowSky;
 varying vec3 vW; varying float vDist;
 ${CLOUD_LIB}
 void main(){
@@ -333,6 +334,7 @@ void main(){
   float lift = uLayer * 0.055 - wx.b * 0.05; // thunderstorms tower: the upper sheets fill in
   float a = cloudA(n, cov, lift);
   a *= 1.0 - smoothstep(110000.0, 160000.0, vDist);
+  a *= 1.0 - uLowSky; // street level: the sky dome raymarches these clouds properly
   if (a < 0.01) discard;
   vec3 L = normalize(uSun);
   // self-shadowing: if the cloud is thicker a little way toward the Sun, this side faces away
@@ -382,16 +384,58 @@ void main(){
   gl_FragColor = vec4(col, a);
 }`;
 
+// Street level: a deep, saturated blue (the anime-street look) and a raymarched cumulus layer 1.3–2.9 km
+// up: fair-weather clouds with flat bases and rounded, sunlit tops, self-shadowed toward the Sun, their
+// undersides in blue shade, fading into the haze toward the horizon. Coverage follows the live weather.
 const SKY_FRAG = /* glsl */ `
 uniform vec3 uSun; uniform float uAlt; uniform float uDay; uniform vec3 uGlow;
+uniform float uLow; uniform float uCov; uniform float uTime; uniform float uAgl; uniform float uSteps; uniform vec2 uCloudP; uniform vec3 uSunCol;
 varying vec3 vP;
+${NOISE}
+const float CB = 1300.0, CT = 2900.0;
+float cdens(vec3 p){
+  float h = (p.y - CB) / (CT - CB);
+  if (h < 0.0 || h > 1.0) return 0.0;
+  vec3 q = vec3(p.x + uTime * 6.0, p.y * 1.3, p.z + uTime * 2.0);
+  float b = noise(q / 3400.0) * 0.56 + noise(q / 1250.0 + 3.1) * 0.29 + noise(q / 420.0 + 7.3) * 0.15;
+  // flat bases, tops that round off and narrow
+  float prof = smoothstep(0.0, 0.07, h) * (1.0 - smoothstep(0.25, 1.0, h));
+  return clamp((b - (0.8 - 0.42 * uCov) - (1.0 - prof) * 0.22) * 5.0, 0.0, 1.0);
+}
+float hg(float c, float g){ return (1.0 - g * g) / (4.0 * 3.14159 * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
+vec3 cloudLayer(vec3 d, vec3 L, vec3 sky, vec3 amb){
+  if (d.y < 0.012 || uAgl > CB) return sky;
+  float t0 = (CB - uAgl) / d.y, t1 = min((CT - uAgl) / d.y, t0 + 9000.0);
+  if (t0 > 60000.0) return sky;
+  float dt = (t1 - t0) / uSteps;
+  float jit = 0.5 + 0.6 * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5); // interleaved gradient: even, not speckled
+  float cosT = dot(d, L);
+  float ph = mix(hg(cosT, 0.55), hg(cosT, -0.25), 0.35) * 4.0 * 3.14159 * 0.55 + 0.25;
+  float T = 1.0; vec3 acc = vec3(0.0);
+  for (int i = 0; i < 28; i++) {
+    if (float(i) >= uSteps || T < 0.03) break;
+    float t = t0 + (float(i) + jit) * dt;
+    vec3 p = vec3(uCloudP.x, uAgl, uCloudP.y) + d * t;
+    float den = cdens(p);
+    if (den <= 0.0) continue;
+    float od = cdens(p + L * 140.0) + cdens(p + L * 380.0) + cdens(p + L * 800.0);
+    float h = (p.y - CB) / (CT - CB);
+    float beer = exp(-od * 1.5) * (1.0 - exp(-den * 3.0) * 0.5); // powder: dark-ish edges facing you
+    vec3 lc = uSunCol * beer * ph * 1.35 + amb * (0.45 + 0.75 * h);
+    float a = 1.0 - exp(-den * 0.018 * dt);
+    acc += T * a * lc;
+    T *= 1.0 - a;
+  }
+  vec3 c = sky * T + acc;
+  return mix(c, sky, smoothstep(9000.0, 45000.0, t0)); // far clouds melt into the haze
+}
 void main(){
   vec3 d = normalize(vP), L = normalize(uSun);
   float thin = smoothstep(15000.0, 75000.0, uAlt); // above ~75 km the sky is black
   float el = d.y;
-  vec3 zenith = mix(vec3(0.09, 0.26, 0.72), vec3(0.0), thin);
-  vec3 horizon = mix(vec3(0.62, 0.76, 0.95), vec3(0.18, 0.35, 0.75), thin);
-  float h = pow(1.0 - clamp(el + 0.05, 0.0, 1.0), 3.0);
+  vec3 zenith = mix(mix(vec3(0.09, 0.26, 0.72), vec3(0.014, 0.12, 0.66), uLow), vec3(0.0), thin);
+  vec3 horizon = mix(mix(vec3(0.62, 0.76, 0.95), vec3(0.3, 0.52, 0.86), uLow), vec3(0.18, 0.35, 0.75), thin);
+  float h = pow(1.0 - clamp(el + 0.05, 0.0, 1.0), mix(3.0, 4.5, uLow));
   vec3 col = mix(zenith, horizon, h);
   float sunEl = L.y;
   float dusk = smoothstep(0.25, 0.0, abs(sunEl)) * (1.0 - thin);
@@ -399,6 +443,7 @@ void main(){
   col = mix(col, vec3(1.0, 0.45, 0.18), dusk * h * (0.35 + 0.65 * toward) * 0.85);
   float mie = pow(max(dot(d, L), 0.0), 60.0);
   col += vec3(1.0, 0.85, 0.6) * mie * 0.8 * (1.0 - thin * 0.7);
+  if (uLow > 0.01) col = mix(col, cloudLayer(d, L, col, mix(horizon, zenith, 0.35) * 1.1), uLow);
   col *= uDay;
   float a = uDay * (1.0 - thin * 0.92);
   // neon light pollution hanging over the megacities at night
@@ -416,7 +461,10 @@ export class EarthView {
     this.stars = makeSky({ mw: 0.16 });
     this.scene.add(this.stars);
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
-      uniforms: { uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 }, uGlow: { value: new THREE.Color() } },
+      uniforms: {
+        uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 }, uGlow: { value: new THREE.Color() },
+        uLow: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) },
+      },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       // drawn in the opaque pass (before terrain) but still alpha-blended over the stars
       fragmentShader: SKY_FRAG, side: THREE.BackSide, transparent: false, depthWrite: false, depthTest: false,
@@ -453,6 +501,7 @@ export class EarthView {
     this.cloudU = {
       uClouds: { value: weather.texture }, uCam: { value: new THREE.Vector3() }, uOrigin: { value: new THREE.Vector2() }, uOffset: { value: this.cloudOffset },
       uSun: { value: new THREE.Vector3(0, 1, 0) }, uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uTime: { value: 0 },
+      uLowSky: { value: 0 },
       ...this.wxU,
     };
     this.buildPrecip();
@@ -484,6 +533,7 @@ export class EarthView {
     this.walk = new EarthWalk(this); // on foot
     this.drive = new EarthDrive(this); // cars and street races
     this.air = new EarthAir(this); // light aircraft and hang gliders
+    this.life = new StreetLife(this); // traffic and people on the real streets
     this.info = { alt: 0, agl: 0, speed: 0, lat: 0, lon: 0, mach: 0, target: null, markers: [], autopilot: false, local: '', sun: { x: 0, y: 0, vis: 0 } };
     this.view = 'chase';
     this.time = 0;
@@ -983,6 +1033,19 @@ export class EarthView {
     const thin = THREE.MathUtils.smoothstep(this.pos.y, 15000, 75000);
     const su = this.skyDome.material.uniforms;
     su.uSun.value.copy(L); su.uAlt.value = this.pos.y; su.uDay.value = day;
+    // street level (smoothed like the terrain's): deep blue and raymarched cumulus, fading out as you climb
+    const street = this.levelMats.find(Boolean)?.uStreet.value || 0;
+    const camAgl = this.camera.position.y - (gh || 0);
+    const low = street * (1 - THREE.MathUtils.smoothstep(camAgl, 500, 1200));
+    su.uLow.value = low;
+    su.uAgl.value = Math.max(0, camAgl);
+    su.uTime.value = this.time;
+    su.uSteps.value = { ultra: 24, high: 18, low: 10 }[this.app.quality] ?? 20;
+    su.uCloudP.value.set(this.originM.x + this.camera.position.x, this.originM.z + this.camera.position.z);
+    // fair-weather cumulus at least; more as the live report clouds over
+    su.uCov.value = THREE.MathUtils.clamp(Math.max(0.34, (this.wx?.cloud ?? 35) / 100), 0, 0.88);
+    su.uSunCol.value.setRGB(1, 0.62, 0.38).lerp(new THREE.Color(1, 0.97, 0.92), THREE.MathUtils.smoothstep(L.y, 0.0, 0.35)).multiplyScalar(THREE.MathUtils.smoothstep(L.y, -0.04, 0.05));
+    this.cloudU.uLowSky.value = low;
     this.stars.userData.stars.uniforms.uGain.value = 1.3 * (1 - day * (1 - thin) * 0.97);
     // shadows follow whatever you are (car, walker, glider), snapped to whole metres so they don't crawl
     const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.air.active ? this.air.pos : this.pos;
@@ -1000,6 +1063,9 @@ export class EarthView {
     this.sunSprite.visible = L.y > -0.05;
     const skyCol = new THREE.Color().setRGB(0.42, 0.6, 0.92).lerp(new THREE.Color(0.05, 0.08, 0.2), thin).lerp(new THREE.Color(0.32, 0.35, 0.4), gloom * 0.8);
     const fog = new THREE.Color().setRGB(0.62, 0.74, 0.9).lerp(new THREE.Color(0.25, 0.42, 0.8), thin).lerp(new THREE.Color(0.5, 0.53, 0.58), gloom).multiplyScalar(Math.max(0.02, day)).addScalar(wxNow.flash * 0.35);
+    // street level: a clearer, bluer haze to match the deeper sky (not under a rain deck)
+    fog.lerp(new THREE.Color(0.3, 0.52, 0.86).multiplyScalar(Math.max(0.02, day)), low * 0.85 * (1 - gloom));
+    skyCol.lerp(new THREE.Color(0.03, 0.17, 0.66), low * (1 - gloom));
     let fogK = (1 / 160000) * Math.exp(-this.pos.y / 9000) + 1 / 4e6;
     // reported visibility (rain, snow, fog, haze) closes the view in when you're down in it
     if (this.wx?.vis > 0) fogK = Math.max(fogK, (2.3 / Math.max(300, this.wx.vis)) * wxNow.under);
@@ -1013,6 +1079,7 @@ export class EarthView {
       project: (lat, lon, out) => { project(this.origin, lat, lon, tmpP); return out.set(tmpP.x, 0, tmpP.z); },
     });
     this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
+    this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
     const cityVecs = Object.entries(this.future.cities).slice(0, 4);
     let glow = 0;
     for (const [id, c] of cityVecs) {
@@ -1080,6 +1147,7 @@ export class EarthView {
     this.walk.shift(dx, dz);
     this.drive.shift(dx, dz);
     this.air.shift(dx, dz);
+    this.life.shift(dx, dz);
     if (this.walk.active || this.drive.active || this.air.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
     this.pos.x = 0; this.pos.z = 0;
     this.tileAcc = 99;

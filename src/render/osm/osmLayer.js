@@ -175,12 +175,22 @@ export class OsmLayer {
   // building outlines in scene space for the on-foot controller (rebuilt whenever the tile moves)
   makeColliders(t) {
     const th = t.mesh.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = t.mesh.position.x, oz = t.mesh.position.z;
-    // road centrelines in scene space (driving, races, traffic)
-    t.roads = (t.data.rd?.lines || []).filter((L) => L.cls !== 'path' && L.cls !== 'rail' && L.cls !== 'transit').map((L) => {
+    // road centrelines in scene space (driving, races, traffic); footpaths separately (pedestrians).
+    // tk/ri find the same road again after the tile moves (street life keeps references across recentres)
+    const lines = t.data.rd?.lines || [];
+    const toScene = (L, ri) => {
       const pts = new Float32Array(L.pts.length);
       for (let k = 0; k < pts.length; k += 2) { pts[k] = L.pts[k] * c + L.pts[k + 1] * sn + ox; pts[k + 1] = -L.pts[k] * sn + L.pts[k + 1] * c + oz; }
-      return { cls: L.cls, hw: L.hw, oneway: L.oneway, pts };
-    });
+      return { cls: L.cls, hw: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, pts, tk: t.key, ri, org: this.view.origin };
+    };
+    t.roads = [];
+    t.paths = [];
+    for (const L of lines) {
+      if (L.cls === 'rail' || L.cls === 'transit') continue;
+      const list = L.cls === 'path' || L.cls === 'track' ? t.paths : t.roads;
+      list.push(toScene(L, list.length));
+    }
+    this.roadVer = (this.roadVer || 0) + 1;
     const fp = t.data.b?.footprints;
     if (!fp || !t.base) { t.cols = []; return; }
     t.cols = fp.map((f, i) => {

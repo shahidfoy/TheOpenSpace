@@ -4,6 +4,7 @@ import { insidePoly } from '../osm/streetParkour.js';
 import { emit } from '../../sim/state.js';
 import { haptic } from '../../telegram.js';
 import { setPose, clearPose } from '../chars/poses.js';
+import { leftHandTraffic } from '../osm/streetLife.js';
 
 // DRIVING ON REAL ROADS. An arcade car model built for phones rather than a rigid-body engine: the world is
 // already a terrain height function plus OpenStreetMap building outlines, so the car samples the ground under
@@ -231,8 +232,9 @@ export class EarthDrive {
     if (r) {
       let yaw = Math.atan2(r.dx, -r.dz);
       if (Math.cos(yaw - yawHint) < 0) yaw += Math.PI;
-      // keep right of the centreline on two-way roads (the left in left-hand-traffic places is a later step)
-      const off = r.road.oneway ? 0 : r.road.hw * 0.5;
+      // keep to the correct side of the centreline on two-way roads (left in Japan, the UK, Australia, ...)
+      const lht = leftHandTraffic(this.view.info.lat, this.view.info.lon);
+      const off = r.road.oneway ? 0 : r.road.hw * 0.5 * (lht ? -1 : 1);
       car.place(r.x + Math.cos(yaw) * off, r.z + Math.sin(yaw) * off, yaw, ground);
     } else car.place(x, z, yawHint, ground);
     this.enter(car);
