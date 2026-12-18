@@ -1,0 +1,292 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { propMaterial, lineMaterial } from './osmShaders.js';
+
+// STREET FURNITURE AND SHOP SIGNS for one OSM tile: rounded anime trees, street lamps, utility poles with
+// overhead wires (Asia and the Americas), and a sign over every real shop with its real name from OSM.
+// Props are instanced (one draw call per kind per tile); signs share one canvas atlas per tile.
+
+const colorGeo = (g, c) => {
+  const n = g.attributes.position.count, a = new Float32Array(n * 3);
+  const l = c.map((v) => Math.pow(v, 2.2)); // display colour → linear
+  for (let i = 0; i < n; i++) a.set(l, i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  return g;
+};
+// round, soft toon foliage: normals point out from the crown's centre so the shading reads as one blob
+function crown(r, at, centre, detail = 1) {
+  const g = new THREE.IcosahedronGeometry(r, detail);
+  g.translate(at[0], at[1], at[2]);
+  const p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const v = new THREE.Vector3(p.getX(i) - centre[0], p.getY(i) - centre[1], p.getZ(i) - centre[2]).normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+  }
+  return g;
+}
+
+function protos() {
+  const trunkC = [0.42, 0.3, 0.22];
+  // broadleaf: trunk + four blobs; the crown is a separate mesh so it can be tinted per tree
+  const trunk = colorGeo(new THREE.CylinderGeometry(0.11, 0.19, 3.0, 6).translate(0, 1.5, 0), trunkC);
+  const ctr = [0, 4.1, 0];
+  const leaves = mergeGeometries([
+    crown(1.7, [0, 4.2, 0], ctr), crown(1.25, [1.1, 3.6, 0.3], ctr), crown(1.2, [-0.9, 3.7, -0.6], ctr), crown(1.1, [0.2, 5.1, -0.2], ctr),
+  ].map((g) => colorGeo(g.toNonIndexed(), [1, 1, 1])));
+  const conifer = mergeGeometries([
+    colorGeo(new THREE.ConeGeometry(1.7, 3.2, 8).translate(0, 3.0, 0).toNonIndexed(), [1, 1, 1]),
+    colorGeo(new THREE.ConeGeometry(1.3, 2.8, 8).translate(0, 4.6, 0).toNonIndexed(), [1, 1, 1]),
+    colorGeo(new THREE.ConeGeometry(0.85, 2.2, 8).translate(0, 6.0, 0).toNonIndexed(), [1, 1, 1]),
+  ]);
+  // street lamp: pole, arm reaching over the road (+z), head
+  const metal = [0.32, 0.34, 0.37];
+  const lamp = mergeGeometries([
+    colorGeo(new THREE.CylinderGeometry(0.07, 0.1, 7.2, 6).translate(0, 3.6, 0).toNonIndexed(), metal),
+    colorGeo(new THREE.BoxGeometry(0.08, 0.08, 1.7).translate(0, 7.1, 0.8).toNonIndexed(), metal),
+    colorGeo(new THREE.BoxGeometry(0.3, 0.14, 0.6).translate(0, 7.0, 1.55).toNonIndexed(), metal),
+  ]);
+  const lampHead = new THREE.BoxGeometry(0.26, 0.04, 0.52).translate(0, 6.92, 1.55);
+  // utility pole: concrete column, two cross-arms, a transformer can, a small lamp arm
+  const conc = [0.6, 0.6, 0.58], dark = [0.26, 0.27, 0.29];
+  const pole = mergeGeometries([
+    colorGeo(new THREE.CylinderGeometry(0.13, 0.18, 10.5, 8).translate(0, 5.25, 0).toNonIndexed(), conc),
+    colorGeo(new THREE.BoxGeometry(1.8, 0.1, 0.1).translate(0, 9.6, 0).toNonIndexed(), dark),
+    colorGeo(new THREE.BoxGeometry(1.4, 0.08, 0.08).translate(0, 8.9, 0).toNonIndexed(), dark),
+    colorGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.7, 8).translate(0.32, 8.2, 0).toNonIndexed(), [0.5, 0.52, 0.55]),
+    colorGeo(new THREE.BoxGeometry(0.06, 0.06, 1.0).translate(0, 6.0, 0.5).toNonIndexed(), dark),
+    colorGeo(new THREE.BoxGeometry(0.2, 0.1, 0.34).translate(0, 5.95, 1.0).toNonIndexed(), dark),
+  ]);
+  return { trunk, leaves, conifer, lamp, lampHead, pole };
+}
+
+const SIGN_COLORS = {
+  cafe: ['#2f6d5a', '#fff6e0'], restaurant: ['#b8322a', '#fff3d6'], fast_food: ['#e2582b', '#ffffff'], bar: ['#2a2f5c', '#ffd36b'],
+  pub: ['#2c4a2e', '#f2d27a'], bakery: ['#f2d6a2', '#6a3b1c'], grocery: ['#3f8f3a', '#ffffff'], convenience: ['#ffffff', '#1d5fb8'],
+  pharmacy: ['#1f9a6a', '#ffffff'], bank: ['#173c6b', '#ffffff'], clothing_store: ['#111111', '#ffffff'], hairdresser: ['#e7a1b5', '#3a1c2a'],
+  lodging: ['#4a3a6b', '#f6e6b0'], ice_cream: ['#f7c6d9', '#a0305a'], beer: ['#d9a13a', '#2a1a08'], alcohol_shop: ['#6b1f2f', '#f6e3c0'],
+  art_gallery: ['#f4f1ea', '#222222'], post: ['#d7262d', '#ffffff'], cinema: ['#141414', '#ffcf3a'], karaoke: ['#7b2cbf', '#fff27a'],
+};
+const PALETTE = [['#e2582b', '#ffffff'], ['#1d5fb8', '#ffffff'], ['#f4c542', '#2a1a08'], ['#2a9d8f', '#ffffff'], ['#f4f1ea', '#c0392b'], ['#264653', '#f4f1ea'], ['#d62839', '#ffffff']];
+const PICTO = { cafe: '☕', restaurant: '🍜', fast_food: '🍔', bar: '🍺', pub: '🍺', beer: '🍺', bakery: '🥐', ice_cream: '🍦', pharmacy: '✚', chemist: '✚', convenience: '24', supermarket: '🛒', clothes: '👕', shoes: '👟', hairdresser: '✂', beauty: '✂', books: '📚', bank: '¥', atm: '¥', florist: '🌸', mobile_phone: '📱', electronics: '📱', karaoke: '🎤', cinema: '🎬', hotel: '🛏', sushi: '🍣', jewelry: '💎', optician: '👓', gift: '🎁', toys: '🧸', music: '🎵' };
+const AWNINGS = [['#c0392b', '#f4f1ea'], ['#2a6f4f', '#f4f1ea'], ['#1d3557', '#f1faee'], ['#e9a23b', '#fff8e7']];
+
+export class StreetProps {
+  constructor(U, ramp) {
+    this.U = U;
+    this.P = protos();
+    this.mat = propMaterial(U, ramp, { vertexColors: true });
+    this.headMat = propMaterial(U, ramp, { color: 0x9a968c, emissive: 0xffe2b0, emissiveIntensity: 0 }, 'osm-lamp');
+    this.wireMat = lineMaterial(U, 0x2a2c30);
+    this.signMat = null;
+    this.ramp = ramp;
+  }
+
+  setNight(n) {
+    // lamp heads glow (bloom picks them up); signs light up
+    this.headMat.emissiveIntensity = 4 * n;
+  }
+
+  // items: [type, x, z, rotY, scale, seed] in tile metres; groundY(x, z) → height
+  build(rd, b, base, groundY, region) {
+    const g = new THREE.Group();
+    const items = rd?.items || [];
+    const n = items.length / 6;
+    const counts = [0, 0, 0, 0];
+    for (let i = 0; i < n; i++) counts[items[i * 6]]++;
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const mk = (geo, cnt, color) => { const m = new THREE.InstancedMesh(geo, this.mat, cnt); m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; if (color) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt * 3), 3); g.add(m); return m; };
+    const trunks = counts[0] + counts[1] ? mk(this.P.trunk, counts[0] + counts[1]) : null;
+    const leaves = counts[0] ? mk(this.P.leaves, counts[0], true) : null;
+    const cones = counts[1] ? mk(this.P.conifer, counts[1], true) : null;
+    const lamps = counts[2] ? mk(this.P.lamp, counts[2]) : null;
+    const heads = counts[2] ? new THREE.InstancedMesh(this.P.lampHead, this.headMat, counts[2]) : null;
+    if (heads) { heads.count = 0; heads.frustumCulled = false; g.add(heads); }
+    const poles = counts[3] ? mk(this.P.pole, counts[3]) : null;
+    const leafC = new THREE.Color();
+    const add = (m, ci) => { m.setMatrixAt(m.count, M); if (ci) m.setColorAt(m.count, leafC); m.count++; };
+    for (let i = 0; i < n; i++) {
+      const [type, x, z, rot, sc, seed] = items.slice(i * 6, i * 6 + 6);
+      const y = groundY(x, z);
+      Q.setFromAxisAngle(up, rot);
+      Sv.setScalar(type < 2 ? sc : 1);
+      M.compose(Pv.set(x, y - 0.1, z), Q, Sv);
+      if (type === 0) {
+        add(trunks);
+        // fresh, saturated greens with a little yellow in some (the anime palette)
+        leafC.setHSL(0.24 + seed * 0.08, 0.55 + seed * 0.2, 0.32 + seed * 0.1);
+        add(leaves, true);
+      } else if (type === 1) {
+        add(trunks);
+        leafC.setHSL(0.36 + seed * 0.05, 0.45, 0.22 + seed * 0.06);
+        add(cones, true);
+      } else if (type === 2) { add(lamps); heads.setMatrixAt(heads.count++, M); }
+      else add(poles);
+    }
+    for (const m of g.children) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    // overhead wires: three conductors on the upper arm, one telecom cable below, sagging between poles
+    const W = rd?.wires || [];
+    if (W.length) {
+      const v = [], SEG = 6;
+      for (let i = 0; i < W.length; i += 4) {
+        const x0 = W[i], z0 = W[i + 1], x1 = W[i + 2], z1 = W[i + 3];
+        const y0 = groundY(x0, z0), y1 = groundY(x1, z1);
+        const L = Math.hypot(x1 - x0, z1 - z0) || 1, px = -(z1 - z0) / L, pz = (x1 - x0) / L;
+        for (const [off, h, sag] of [[-0.8, 9.62, 0.5], [0, 9.62, 0.5], [0.8, 9.62, 0.5], [0.5, 8.92, 0.6], [-0.3, 7.5, 0.9], [0.25, 7.1, 1.0], [0.0, 6.4, 0.8]]) {
+          for (let s = 0; s < SEG; s++) {
+            for (const t of [s / SEG, (s + 1) / SEG]) {
+              const y = y0 + (y1 - y0) * t + h - sag * 4 * t * (1 - t);
+              v.push(x0 + (x1 - x0) * t + px * off, y, z0 + (z1 - z0) * t + pz * off);
+            }
+          }
+        }
+      }
+      // single cables: drops to buildings and spans across the street, sagging with their length
+      const S = rd.spans || [];
+      for (let i = 0; i < S.length; i += 6) {
+        const x0 = S[i], z0 = S[i + 2], x1 = S[i + 3], z1 = S[i + 5];
+        const y0 = groundY(x0, z0) + S[i + 1], y1 = groundY(x1, z1) + S[i + 4];
+        const sag = 0.25 + 0.035 * Math.hypot(x1 - x0, z1 - z0);
+        for (let s = 0; s < SEG; s++) for (const t of [s / SEG, (s + 1) / SEG]) v.push(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), z0 + (z1 - z0) * t);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      const lines = new THREE.LineSegments(geo, this.wireMat);
+      lines.frustumCulled = false;
+      g.add(lines);
+    }
+    return g;
+  }
+
+  // entries: [{ s (a sign from the worker), y0 (ground under its building), M (tile → scene matrix), asia }],
+  // nearest first; as many as fit in the atlas get drawn
+  signs(entries) {
+    const PX = 32; // pixels per metre
+    const cv = document.createElement('canvas');
+    cv.width = 2048; cv.height = 2048;
+    const ctx = cv.getContext('2d');
+    let cx = 0, cy = 0, rowH = 0;
+    const pos = [], uv = [], nrm = [], idx = [];
+    const fontAsia = '"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif', fontWest = '"Helvetica Neue",Arial,sans-serif';
+    const tv = new THREE.Vector3();
+    const place = (w, h) => { // pack a w x h pixel rect in the atlas → [x, y] or null
+      if (cx + w > cv.width) { cx = 0; cy += rowH + 2; rowH = 0; }
+      if (cy + h > cv.height) return null;
+      const r = [cx, cy]; cx += w + 2; rowH = Math.max(rowH, h); return r;
+    };
+    let M = null;
+    const quad = (p0, p1, p2, p3, n, r, w, h) => { // corners: bottom-left, bottom-right, top-right, top-left (tile space)
+      const s = pos.length / 3;
+      for (const p of [p0, p1, p2, p3]) { tv.set(p[0], p[1], p[2]).applyMatrix4(M); pos.push(tv.x, tv.y, tv.z); }
+      tv.set(n[0], n[1], n[2]).transformDirection(M);
+      for (let i = 0; i < 4; i++) nrm.push(tv.x, tv.y, tv.z);
+      const u0 = r[0] / cv.width, u1 = (r[0] + w) / cv.width, v0 = 1 - (r[1] + h) / cv.height, v1 = 1 - r[1] / cv.height;
+      uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+      idx.push(s, s + 1, s + 2, s, s + 2, s + 3);
+    };
+    let k = 0;
+    for (const e of entries) {
+      const { s, y0 } = e;
+      M = e.M;
+      const font = e.asia ? fontAsia : fontWest;
+      const [bg, fg] = SIGN_COLORS[s.cls] || PALETTE[(k++ * 7 + s.name.length) % PALETTE.length];
+      const tx = s.nz, tz = -s.nx; // along the wall, left to right as you face the sign
+      // the horizontal sign over the shopfront
+      const w = s.w, h = 0.85, pw = Math.round(w * PX), ph = Math.round(h * PX);
+      const r = place(pw, ph);
+      if (!r) break;
+      ctx.fillStyle = bg; ctx.fillRect(r[0], r[1], pw, ph);
+      ctx.strokeStyle = fg; ctx.globalAlpha = 0.5; ctx.lineWidth = 2; ctx.strokeRect(r[0] + 3, r[1] + 3, pw - 6, ph - 6); ctx.globalAlpha = 1;
+      ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      let fs = ph * 0.62; ctx.font = `bold ${fs}px ${font}`;
+      const tw = ctx.measureText(s.name).width; if (tw > pw - 12) { fs *= (pw - 12) / tw; ctx.font = `bold ${fs}px ${font}`; }
+      ctx.fillText(s.name, r[0] + pw / 2, r[1] + ph / 2 + 1);
+      const o = 0.14, yb = y0 + 3.35, yt = yb + h;
+      const X = (a, y, d = o) => [s.x + tx * a + s.nx * d, y, s.z + tz * a + s.nz * d];
+      quad(X(-w / 2, yb), X(w / 2, yb), X(w / 2, yt), X(-w / 2, yt), [s.nx, 0, s.nz], r, pw, ph);
+      // a striped awning under cafés and restaurants
+      if (s.awning) {
+        const [c1, c2] = AWNINGS[(s.name.charCodeAt(0) || 0) % AWNINGS.length];
+        const aw = Math.round((w + 0.6) * PX / 2), ah = 16;
+        const ra = place(aw, ah);
+        if (ra) {
+          for (let i = 0; i < aw; i += 8) { ctx.fillStyle = (i / 8) % 2 ? c2 : c1; ctx.fillRect(ra[0] + i, ra[1], Math.min(8, aw - i), ah); }
+          const ay = y0 + 3.2, a0 = -(w + 0.6) / 2, a1 = (w + 0.6) / 2;
+          quad(X(a0, ay - 0.55, 1.4), X(a1, ay - 0.55, 1.4), X(a1, ay, 0.1), X(a0, ay, 0.1), [s.nx * 0.4, 0.92, s.nz * 0.4], ra, aw, ah);
+        }
+      }
+      // a round projecting sign: pictogram for what the shop is, seen from up and down the street
+      if (s.round) {
+        const D = 0.95, pd = 40;
+        const rr = place(pd, pd);
+        if (rr) {
+          const [cb, cf] = PALETTE[(s.name.length * 5 + 2) % PALETTE.length];
+          const pic = PICTO[s.cls] || (e.asia && s.cls === 'restaurant' ? '🍣' : [...s.name][0] || '★');
+          ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd / 2 - 1, 0, Math.PI * 2); ctx.fillStyle = cf; ctx.fill();
+          ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd / 2 - 4, 0, Math.PI * 2); ctx.fillStyle = cb; ctx.fill();
+          ctx.fillStyle = cf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = `bold ${pic.length > 1 && !/\p{Extended_Pictographic}/u.test(pic) ? 16 : 22}px ${font}`;
+          ctx.fillText(pic, rr[0] + pd / 2, rr[1] + pd / 2 + 1);
+          const ex = -w / 2 - 0.25, yb2 = y0 + 4.15;
+          const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
+          quad(A(0.2, yb2), A(0.2 + D, yb2), A(0.2 + D, yb2 + D), A(0.2, yb2 + D), [-tx, 0, -tz], rr, pd, pd);
+          quad(A(0.2 + D, yb2), A(0.2, yb2), A(0.2, yb2 + D), A(0.2 + D, yb2 + D), [tx, 0, tz], rr, pd, pd);
+        }
+      }
+      // a billboard up the wall of a taller building: the shop's name, big, with its pictogram
+      if (s.bill) {
+        const bw = Math.min(s.wallL - 1, 7.5), bh = Math.min(4.2, bw * 0.62), PB = 22, pbw = Math.round(bw * PB), pbh = Math.round(bh * PB);
+        const rb = place(pbw, pbh);
+        if (rb) {
+          const [bb, bf] = PALETTE[(s.name.length * 7 + 3) % PALETTE.length];
+          const g = ctx.createLinearGradient(rb[0], rb[1], rb[0] + pbw, rb[1] + pbh);
+          g.addColorStop(0, bb); g.addColorStop(1, PALETTE[(s.name.length * 7 + 5) % PALETTE.length][0]);
+          ctx.fillStyle = g; ctx.fillRect(rb[0], rb[1], pbw, pbh);
+          ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.arc(rb[0] + pbw * 0.78, rb[1] + pbh * 0.45, pbh * 0.42, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = bf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = `${Math.round(pbh * 0.42)}px ${font}`;
+          ctx.fillText(PICTO[s.cls] || '★', rb[0] + pbw * 0.78, rb[1] + pbh * 0.47);
+          let fs2 = pbh * 0.3; ctx.font = `900 ${fs2}px ${font}`;
+          const tw2 = ctx.measureText(s.name).width, room = pbw * 0.58;
+          if (tw2 > room) { fs2 *= room / tw2; ctx.font = `900 ${fs2}px ${font}`; }
+          ctx.fillText(s.name, rb[0] + pbw * 0.33, rb[1] + pbh * 0.5);
+          ctx.strokeStyle = '#1b1a22'; ctx.lineWidth = 3; ctx.strokeRect(rb[0] + 1.5, rb[1] + 1.5, pbw - 3, pbh - 3);
+          const yb3 = y0 + THREE.MathUtils.clamp(s.h * 0.55, 7.5, s.h - bh - 1);
+          quad(X(-bw / 2, yb3, 0.2), X(bw / 2, yb3, 0.2), X(bw / 2, yb3 + bh, 0.2), X(-bw / 2, yb3 + bh, 0.2), [s.nx, 0, s.nz], rb, pbw, pbh);
+        }
+      }
+      // tall vertical signs sticking out from the wall (Asian streets)
+      if (s.tall) {
+        const vh = 3.4, vw = 0.75, pvw = Math.round(vw * PX), pvh = Math.round(vh * PX);
+        const rv = place(pvw, pvh);
+        if (rv) {
+          const [vb, vf] = PALETTE[(s.name.length * 3 + 1) % PALETTE.length];
+          ctx.fillStyle = vb; ctx.fillRect(rv[0], rv[1], pvw, pvh);
+          ctx.fillStyle = vf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          const chars = [...s.name].slice(0, 7), step = pvh / (chars.length + 0.6);
+          ctx.font = `bold ${Math.min(pvw * 0.8, step * 0.85)}px ${font}`;
+          chars.forEach((ch, i) => ctx.fillText(ch, rv[0] + pvw / 2, rv[1] + step * (i + 0.8)));
+          const ex = w / 2 + 0.3, vb0 = y0 + 4.6, vt = vb0 + vh;
+          const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
+          quad(A(0.15, vb0), A(0.15 + vw, vb0), A(0.15 + vw, vt), A(0.15, vt), [tx, 0, tz], rv, pvw, pvh);
+          quad(A(0.15 + vw, vb0), A(0.15, vb0), A(0.15, vt), A(0.15 + vw, vt), [-tx, 0, -tz], rv, pvw, pvh);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.premultiplyAlpha = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const mat = propMaterial(this.U, this.ramp, { map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, side: THREE.DoubleSide }, 'osm-sign');
+    mat.alphaTest = 0.5; // round signs are cut out of their squares
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = false;
+    m.castShadow = true;
+    m.userData.sign = true;
+    return m;
+  }
+}
