@@ -277,6 +277,7 @@ b, strong { font-weight: 600; }
 .hold { touch-action: none; font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; background: var(--glass); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 1px solid var(--line-2); clip-path: var(--cut); color: var(--text); display: grid; place-items: center; }
 .hold svg { width: 24px; height: 24px; stroke: var(--ice); stroke-width: 2; }
 .hold.on { background: rgba(255,255,255,0.16); }
+.hold[hidden] { display: none; } /* the sword buttons: only the arena (.mode-surface rules below) shows them */
 .hold.up { grid-column: 1; grid-row: 1; }
 .hold.boost { grid-column: 1; grid-row: 2; color: var(--ice); font-size: 9.5px; }
 .hold.mine { grid-column: 2; grid-row: 1 / span 2; border-color: rgba(255,138,31,0.6); color: var(--amber); font-size: 12px; background: radial-gradient(circle at 50% 60%, rgba(255,138,31,0.18), rgba(9,12,17,0.66) 70%); }

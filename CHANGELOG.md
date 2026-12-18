@@ -31,6 +31,7 @@ All notable changes to this project are documented here. The format follows
 - The place, time and weather line no longer overlaps the objective card on Earth, and stays legible over bright
   buildings.
 - The camera no longer ends up inside your character's head against a wall.
+- The arena's sword buttons (AWAKEN, ULT, BLOCK, DASH, SWAP) no longer show, overflowing the controls, outside the arena.
 - Night windows no longer turn whole towers into flat orange blocks; glass towers no longer look like a checkerboard.
 
 ## [0.1.0]
