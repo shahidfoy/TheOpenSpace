@@ -104,6 +104,7 @@ function buildings(layer, S, region, pois) {
   const walls = new Buf(), roofs = new Buf();
   const grid = new Grid(48), outlines = []; // per building: { P (flat outer ring), x0, z0, x1, z1 }
   const signs = [];
+  const roofItems = []; // [type, x, z, rotY, height above the building's base, building index]
   let nb = 0;
   const k = S / EXT;
   const quad = (a, b, c, d, n, color, f, uvs, into) => { // a b c d counter-clockwise seen from outside
@@ -191,6 +192,11 @@ function buildings(layer, S, region, pois) {
       const parapet = !rect && !mansard && h > 6 && minH === 0 ? 0.9 : 0;
       const mRise = mansard ? Math.min(3.4, 1.6 + h * 0.06) : 0, mIn = mansard ? Math.min(1.7, mRise * 0.55) : 0;
       footprints.push({ ring: P, h: h + rise * 0.5 + mRise * 0.6, minH });
+      // a water tank on some flat roofs: wooden towers in New York, panel tanks in East Asia
+      if (parapet && h > 9 && h < 80 && area > 140 && area < 4000 && R() < (region.nyc ? 0.45 : region.asia ? 0.35 : 0)) {
+        const rx = cx * k, rz = cy * k;
+        if (inPoly(rx, rz, P)) roofItems.push(region.nyc ? 16 : 17, rx, rz, R() * 6.28, h, b);
+      }
       // flag bits for the facade shader: 1 no windows, 2 shopfront, 4 fire escapes (New York walk-ups)
       const flags = (shop ? 2 : 0) + (style === 6 && region.americas && h > 9 && R() < 0.75 ? 4 : 0);
       const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
@@ -348,7 +354,7 @@ function buildings(layer, S, region, pois) {
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, footprints, signs,
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, footprints, signs, roofItems,
     },
     grid, outlines,
   };
@@ -408,7 +414,9 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const nodes = new Map(); // junction key → { x, z, hw, sw, cls, lanes, flags }: a disc fills the wedge gaps there
   const walk = new Buf();
   const lines = [];
-  const items = []; // props: [type, x, z, rotY, scale, seed]: 0 tree, 1 conifer, 2 street lamp, 3 utility pole, 4 shrub
+  // props: [type, x, z, rotY, scale, seed]: 0 tree, 1 conifer, 2 street lamp, 3 utility pole, 4 shrub; from 5 on the
+  // scale slot carries the surface lift instead (see ITEM in streetProps.js for the full list)
+  const items = [];
   const wires = []; // [x0, z0, x1, z1] pole to pole
   const spans = []; // [x0, y0, z0, x1, y1, z1] single cables (y above the ground): drops to buildings, across the street
   const k = S / EXT;
@@ -530,6 +538,35 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           }
         }
       }
+      // traffic signals where this street meets a junction: on the kerb on the traffic's side, the arm out over the
+      // lanes and the lamps facing the drivers coming in
+      if (city && cls <= 5 && total > 30) {
+        for (const [end, J] of [[1, j1], [0, j0]]) {
+          if (!J || R() > 0.8) continue;
+          const d = end ? total - hw - 6 : hw + 6;
+          const side = (region.lht ? -1 : 1) * (end ? 1 : -1);
+          const P = at(d, side * (hw + 0.6));
+          if (inside(P.x, P.z)) continue;
+          const fx = end ? -P.dx : P.dx, fz = end ? -P.dz : P.dz; // the lamps face the incoming traffic
+          const rot = Math.atan2(fx, fz);
+          const ax = Math.cos(rot), az = -Math.sin(rot); // where the model's arm (+x) points
+          items.push(ax * -P.nx + az * -P.nz > 0 ? 14 : 15, P.x, P.z, rot, 0.29, R());
+        }
+      }
+      // fire hydrants on American kerbs
+      if (region.americas && kd === 0 && cls >= 2 && cls <= 6 && !bridge) {
+        for (let d = 20; d < total - 10; d += 45 + R() * 30) {
+          const P = at(d, (R() < 0.5 ? 1 : -1) * (hw + (city ? 0.55 : 0.9)));
+          if (!inside(P.x, P.z)) items.push(12, P.x, P.z, R() * 6.28, city ? 0.29 : 0, R());
+        }
+      }
+      // now and then a stretch of roadworks: a striped barrier on the kerb and a line of cones down the lane edge
+      if (city && cls >= 3 && total > 60 && R() < 0.07) {
+        const d = 20 + R() * (total - 40), side = R() < 0.5 ? 1 : -1;
+        const B = at(d, side * (hw + 0.5));
+        if (!inside(B.x, B.z)) items.push(9, B.x, B.z, Math.atan2(B.dx, B.dz) + Math.PI / 2, 0.29, R());
+        for (let c = -2; c <= 2; c++) { const C = at(d + c * 2.2, side * (hw - 0.5)); items.push(8, C.x, C.z, R() * 6.28, 0.35, R()); }
+      }
       // street trees. European boulevards and avenues get the regular double alignment of big plane trees (Paris,
       // Barcelona, Berlin); other leafy streets a looser scatter; wired Asian streets potted shrubs and planters
       const edge = city ? hw + sw - 0.9 : hw + 2.6;
@@ -620,7 +657,7 @@ function greenery(layers, S, region, bgrid, outlines, items, lat) {
 }
 
 // shopfront clutter against the wall beside real shops: drink vending machines (everywhere in East Asia, now and then
-// elsewhere) and parked bicycles. Items 5 (vending machine) and 6 (bicycle), backs to the wall.
+// elsewhere), parked bicycles and scooters, café A-boards, planters and rubbish bags.
 function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
   const R = rng(S * 31 + 7);
   // how far the surface at (x, z) is drawn above the terrain: pavement, path or road ribbon, else bare ground
@@ -658,9 +695,15 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
     if (R() < (region.asia ? 0.5 : region.eu ? 0.3 : 0.15)) { // a few bikes leaning in a row, along the wall
       const nb = 1 + Math.floor(R() * 3), a0 = (R() - 0.5) * s.w * 0.6;
       for (let i = 0; i < nb; i++) put(6, a0 + i * 0.65, 0.9, face + Math.PI / 2 + (R() - 0.5) * 0.25);
+      if (region.asia && R() < 0.4) put(7, a0 + nb * 0.65 + 0.5, 1.0, face + Math.PI / 2 + (R() - 0.5) * 0.3); // and a scooter
     }
+    // a café's chalk A-board out front; planters either side of the door; rubbish bags at the kerb in New York
+    if (FOOD.has(s.cls) && R() < 0.65) put(10, (R() - 0.5) * s.w * 0.5, 1.6 + R() * 0.6, face + (R() - 0.5) * 0.5);
+    if (!region.americas && R() < 0.3) for (const sd of [-1, 1]) put(11, sd * Math.min(s.w / 2 - 0.4, 1.6), 0.45, face + Math.PI / 2);
+    if (region.nyc && R() < 0.4) put(13, (R() - 0.5) * s.w, 2.4, R() * 6.28);
   }
 }
+const FOOD = new Set(['cafe', 'restaurant', 'fast_food', 'bar', 'pub', 'bakery', 'ice_cream', 'beer', 'sushi']);
 
 let tileURL = null;
 async function template() {
@@ -686,6 +729,7 @@ self.onmessage = async (e) => {
     region.fr = region.eu && !region.uk && lon > -5 && lon < 8.3 && lat > 42.3 && lat < 51.1;
     region.south = region.eu && lat < 44.5;
     region.nyc = lon > -80 && lon < -70 && lat > 38 && lat < 43;
+    region.lht = region.uk || (lon > 128 && lon < 146 && lat > 30 && lat < 46); // drive on the left: Britain, Japan
     // shops and the like, with their real names (ground floor only)
     const pois = [];
     const P = vt.layers.poi, k = S / EXT;
@@ -708,6 +752,7 @@ self.onmessage = async (e) => {
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
     ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat);
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines);
+    if (rd && b) for (const v of b.roofItems) rd.items.push(v);
     const transfer = [];
     for (const o of [b, rd]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     self.postMessage({ id, b, rd, region, dense }, transfer);

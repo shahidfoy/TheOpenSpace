@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { propMaterial, lineMaterial } from './osmShaders.js';
+import { propMaterial, lineMaterial, glowMaterial } from './osmShaders.js';
+import { streetKit, loadStreetKit } from './streetKit.js';
 
 // STREET FURNITURE AND SHOP SIGNS for one OSM tile: rounded anime trees, street lamps, utility poles with
 // overhead wires (Asia and the Americas), and a sign over every real shop with its real name from OSM.
@@ -93,6 +94,12 @@ function protos() {
   ]);
   return { trunk, leaves, conifer, lamp, lampHead, pole, shrub, vendBody, vendFront, bike };
 }
+// item types (the worker's items list) → the street kit's asset; tiles built before the kit has loaded use the simple
+// procedural props below (types 0-6 only)
+const ITEM = ['tree', 'conifer', 'lamp', 'pole', 'shrub', 'vending', 'bicycle', 'scooter', 'cone', 'barrier', 'aboard', 'planter',
+  'hydrant', 'trash', 'signal_R', 'signal_L', 'watertower', 'tank'];
+const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
+const BAGS = [[0.16, 0.16, 0.18], [0.2, 0.2, 0.22], [0.85, 0.85, 0.82], [0.25, 0.4, 0.7]];
 const VEND = [[0.92, 0.18, 0.2], [0.95, 0.95, 0.95], [0.12, 0.42, 0.86], [0.98, 0.64, 0.1], [0.1, 0.62, 0.45]];
 const BIKE = [[0.9, 0.25, 0.3], [0.2, 0.5, 0.9], [0.95, 0.95, 0.92], [0.15, 0.15, 0.17], [0.95, 0.75, 0.2], [0.4, 0.8, 0.7]];
 
@@ -114,7 +121,9 @@ export class StreetProps {
     this.mat = propMaterial(U, ramp, { vertexColors: true });
     this.headMat = propMaterial(U, ramp, { color: 0x9a968c, emissive: 0xffe2b0, emissiveIntensity: 0 }, 'osm-lamp');
     this.vendMat = propMaterial(U, ramp, { vertexColors: true, emissive: 0xd8ecff, emissiveIntensity: 0 }, 'osm-vend'); // the display lights up at night
+    this.glowMat = glowMaterial(U, ramp);
     this.wireMat = lineMaterial(U, 0x2a2c30);
+    loadStreetKit();
     this.signMat = null;
     this.ramp = ramp;
   }
@@ -123,10 +132,12 @@ export class StreetProps {
     // lamp heads glow (bloom picks them up); signs light up
     this.headMat.emissiveIntensity = 4 * n;
     this.vendMat.emissiveIntensity = 0.12 + 0.55 * n;
+    this.glowMat.emissiveIntensity = 0.18 + 1.6 * n;
   }
 
   // items: [type, x, z, rotY, scale, seed] in tile metres; groundY(x, z) → height
   build(rd, b, base, groundY, region) {
+    if (streetKit()) return this.buildKit(rd, b, base, groundY, region);
     const g = new THREE.Group();
     const items = rd?.items || [];
     const n = items.length / 6;
@@ -170,6 +181,72 @@ export class StreetProps {
       else add(poles);
     }
     for (const m of g.children) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    this.wires(g, rd, groundY);
+    return g;
+  }
+
+  // the same street furniture from the Blender kit: per type, an instanced mesh for each of base, tint and glow
+  buildKit(rd, b, base, groundY, region) {
+    const K = streetKit();
+    const g = new THREE.Group();
+    const items = rd?.items || [];
+    const n = items.length / 6;
+    const counts = new Array(ITEM.length).fill(0);
+    for (let i = 0; i < n; i++) counts[items[i * 6]]++;
+    const meshes = ITEM.map((name, t) => {
+      const A = K[name];
+      if (!counts[t] || !A) return null;
+      const r = {};
+      for (const [k, mat] of [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
+        if (!A[k]) continue;
+        const m = new THREE.InstancedMesh(A[k], mat, counts[t]);
+        m.count = 0; m.frustumCulled = false; m.castShadow = k !== 'glow'; m.receiveShadow = true;
+        if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(counts[t] * 3), 3);
+        g.add(m);
+        r[k] = m;
+      }
+      return r;
+    });
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const C = new THREE.Color();
+    const pick = (list, seed) => C.setRGB(...list[Math.floor(seed * list.length) % list.length].map((v) => v ** 2.2));
+    for (let i = 0; i < n; i++) {
+      const [type, x, z, rot, sc, seed] = items.slice(i * 6, i * 6 + 6);
+      const r = meshes[type];
+      if (!r) continue;
+      let y;
+      if (type >= 16) y = (base?.[seed] ?? groundY(x, z)) + sc - 0.05; // rooftop: sc is the height, seed the building
+      else if (type >= 5) y = groundY(x, z) + sc - 0.02;                // sc is the surface lift (pavement, road)
+      else y = groundY(x, z) - (type === 2 || type === 3 ? 0.1 : 0.05);
+      Q.setFromAxisAngle(up, rot);
+      Sv.setScalar(type < 2 || type === 4 ? sc : 1);
+      M.compose(Pv.set(x, y, z), Q, Sv);
+      if (r.tint) {
+        const s2 = type >= 16 ? 0.5 : seed;
+        if (type === 0) C.setHSL(0.22 + s2 * 0.08, 0.34 + s2 * 0.16, 0.24 + s2 * 0.1);
+        else if (type === 1) C.setHSL(0.36 + s2 * 0.05, 0.45, 0.22 + s2 * 0.06);
+        else if (type === 4 || type === 11) C.setHSL(0.26 + s2 * 0.08, 0.36 + s2 * 0.16, 0.2 + s2 * 0.08);
+        else if (type === 5) pick(VEND, s2);
+        else if (type === 6) pick(BIKE, s2);
+        else if (type === 7) pick(SCOOT, s2);
+        else if (type === 12) pick(region.nyc ? [[0.86, 0.2, 0.16], [0.86, 0.2, 0.16], [0.95, 0.76, 0.15]] : [[0.95, 0.76, 0.15], [0.86, 0.2, 0.16]], s2);
+        else if (type === 13) pick(BAGS, s2);
+        else C.setRGB(1, 1, 1);
+      }
+      for (const k of ['base', 'tint', 'glow']) {
+        const m = r[k];
+        if (!m) continue;
+        m.setMatrixAt(m.count, M);
+        if (k === 'tint') m.setColorAt(m.count, C);
+        m.count++;
+      }
+    }
+    for (const m of g.children) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    this.wires(g, rd, groundY);
+    return g;
+  }
+
+  wires(g, rd, groundY) {
     // overhead wires: three conductors on the upper arm, one telecom cable below, sagging between poles
     const W = rd?.wires || [];
     if (W.length) {
@@ -201,7 +278,6 @@ export class StreetProps {
       lines.frustumCulled = false;
       g.add(lines);
     }
-    return g;
   }
 
   // entries: [{ s (a sign from the worker), y0 (ground under its building), M (tile → scene matrix), asia }],

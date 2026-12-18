@@ -457,6 +457,16 @@ export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {`);
   });
 }
+// lit parts of the street kit (lamp lenses, vending displays, signal lights): emissive in their own vertex colour
+export function glowMaterial(U, ramp) {
+  const m = new THREE.MeshToonMaterial({ gradientMap: ramp, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0.4 });
+  m.name = 'osm-glow';
+  return bind(m, U, (sh) => {
+    vertexPatch(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {`)
+      .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor.rgb;');
+  });
+}
 export function lineMaterial(U, color) {
   const m = new THREE.LineBasicMaterial({ color });
   m.name = 'osm-wire';
