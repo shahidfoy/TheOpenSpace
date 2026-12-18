@@ -175,8 +175,9 @@ async function boot() {
       if (state.presence !== 'earth' || state.aboard) return;
       if (app.localView.cargoTotal()) app.localView.unload();
       app.hud.flash();
-      const walk = drop.mode === 'walk', car = drop.mode === 'drive' || drop.mode === 'race' ? drop.car || 'sedan' : null;
-      app.earthView.enter(drop.lat, drop.lon, walk || car ? 2 : drop.alt ?? 1500, drop.heading ?? 60, { walk, car, race: drop.mode === 'race' });
+      const walk = drop.mode === 'walk', car = ['drive', 'race', 'bike'].includes(drop.mode) ? drop.car || 'sedan' : null;
+      const air = drop.mode === 'glide' ? 'glider' : drop.mode === 'plane' ? 'plane' : null;
+      app.earthView.enter(drop.lat, drop.lon, walk || car ? 2 : drop.alt ?? 1500, drop.heading ?? 60, { walk, car, air, race: drop.mode === 'race' });
       app.hud.toast(`Earth drop · ${drop.name}`, 'good');
     } else if (m === 'earth' && app.flight !== 'earth') {
       if (!app.canDescend()) return;
@@ -264,6 +265,8 @@ async function boot() {
   startWeather(); // real clouds download in the background
   app.hud = new Hud(app);
   app.setMode('local');
+  // start aboard the station (Eden at Earth), on foot and free to explore; the Earth Drop console and the hangar are inside
+  if (app.canEnterShip()) app.setMode('ship');
   resize();
   progress(1, 'READY');
   if (!state.seenIntro) app.hud.showIntro();
