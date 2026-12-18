@@ -202,6 +202,7 @@ function buildings(layer, S, region, pois) {
         }
       }
       // shop signs: on the outer wall nearest each shop, above the shopfront
+      let billed = false;
       if (shop) for (const s of shop.slice(0, 3)) {
         const e = nearestEdge(s.x, s.z, P);
         if (!e || e.L < 2.2) continue;
@@ -212,7 +213,12 @@ function buildings(layer, S, region, pois) {
         // outward normal: away from the building's centre side
         let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
         if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
-        signs.push({ x: ox, z: oz, nx, nz, w, b, name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall: asia && h > 12 && R() < 0.6 });
+        // vertical signs crowd Asian streets (and some downtowns); a billboard up the wall of taller buildings;
+        // a round projecting sign (pictogram) over many shopfronts
+        const tall = asia ? h > 7 && R() < 0.85 : h > 10 && R() < 0.3;
+        const bill = !billed && h > 13 && e.L > 7 && R() < (asia ? 0.7 : 0.35);
+        if (bill) billed = true;
+        signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
       }
       // roof
       const rc = rect ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : ROOFS_FLAT[hash % ROOFS_FLAT.length];
@@ -328,6 +334,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const lines = [];
   const items = []; // props: [type, x, z, rotY, scale, seed]: 0 tree, 1 conifer, 2 street lamp, 3 utility pole
   const wires = []; // [x0, z0, x1, z1] pole to pole
+  const spans = []; // [x0, y0, z0, x1, y1, z1] single cables (y above the ground): drops to buildings, across the street
   const k = S / EXT;
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
   // junction degrees from the raw vertices of every drivable line
@@ -412,7 +419,16 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           const P = at(d, side * off);
           if (inside(P.x, P.z) || (j0 && d < 8) || (j1 && total - d < 8)) { prev = null; continue; }
           items.push(polesHere ? 3 : 2, P.x, P.z, Math.atan2(-P.nx, -P.nz), 1, R());
-          if (polesHere) { if (prev) wires.push(prev.x, prev.z, P.x, P.z); prev = P; }
+          if (polesHere) {
+            if (prev) wires.push(prev.x, prev.z, P.x, P.z);
+            prev = P;
+            const far = hw + (city ? sw : 2) + 0.4; // the far side: building faces across the street
+            const n2 = 1 + (R() < 0.5 ? 1 : 0);
+            for (let q = 0; q < n2; q++) {
+              if (R() < 0.6) { const Q = at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 14)), -side * far); spans.push(P.x, 8.9 - q * 0.5, P.z, Q.x, 5.2 + R() * 2.4, Q.z); }
+            }
+            if (R() < 0.75) { const Q = at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 10)), side * (off + 2.2)); spans.push(P.x, 8.6, P.z, Q.x, 4.6 + R() * 2, Q.z); }
+          }
         }
       }
       // street trees on leafy streets (not the densest core, not on wired streets)
@@ -432,7 +448,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   for (const i of idx.a) walk.push(i);
   return {
     pos: pos.f32(), uv: uv.f32(), geo: geo.f32(), kind: new Float32Array(kind.a), rd: rd.f32(), jn: jn.f32(),
-    idx: walk.u32(), walkCount, lines, items, wires,
+    idx: walk.u32(), walkCount, lines, items, wires, spans,
   };
 }
 
