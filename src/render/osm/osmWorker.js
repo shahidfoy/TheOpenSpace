@@ -428,17 +428,102 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   // junction degrees from the raw vertices of every drivable line
   const deg = new Map(), key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
   const feats = [];
+  const plazas = []; // pedestrian areas (station squares, shopping plazas): [P (metres, flat), x0, z0, x1, z1]
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f), p = feat.properties, spec = ROAD[p.class];
-    if (!spec || p.brunnel === 'tunnel' || p.indoor || feat.type !== 2) continue;
+    if (!spec || p.brunnel === 'tunnel' || p.indoor) continue;
+    // walkways on another level (station decks, footbridges, concourses not tagged as tunnels) aren't at street level
+    if (spec[1] === 2 && ((p.level || 0) !== 0 || (p.layer || 0) !== 0)) continue;
+    if (feat.type === 3) {
+      if (p.class === 'path' && p.subclass === 'pedestrian') for (const r of feat.loadGeometry()) {
+        if (r.length < 4) continue;
+        const P = []; let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+        for (const q of r) { const x = q.x * k, z = q.y * k; P.push(x, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+        if (x1 < 0 || z1 < 0 || x0 > S || z0 > S) continue;
+        plazas.push([P, x0, z0, x1, z1]);
+      }
+      continue;
+    }
+    if (feat.type !== 2) continue;
     const geom = feat.loadGeometry();
     feats.push([p, spec, geom]);
     if (spec[1] !== 0) continue;
     for (const line of geom) line.forEach((q, i) => { const kk = key(q.x, q.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); });
   }
+  // a city footpath is cut where it runs over a road, its sidewalk or a plaza (the mapped sidewalks and crossings
+  // are drawn by the street's own pavements and zebras; drawn again they lie across them as strips of other paving)
+  const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell
+  if (dense) for (const [p, spec, geom] of feats) {
+    if (spec[1] !== 0 || p.brunnel === 'bridge') continue;
+    const cl = spec[2], hw0 = spec[0] * (p.ramp ? 0.75 : 1);
+    const r = hw0 + (cl >= 2 && cl <= 5 ? (cl <= 3 ? 3.2 : 2.4) : 0) + 0.6;
+    for (const line of geom) for (let i = 1; i < line.length; i++) {
+      const ax = line[i - 1].x * k, az = line[i - 1].y * k, bx = line[i].x * k, bz = line[i].y * k;
+      const seg = [ax, az, bx, bz, r];
+      for (let cx = Math.floor((Math.min(ax, bx) - r) / CC); cx <= Math.floor((Math.max(ax, bx) + r) / CC); cx++)
+        for (let cz = Math.floor((Math.min(az, bz) - r) / CC); cz <= Math.floor((Math.max(az, bz) + r) / CC); cz++) {
+          const kk = cx + ',' + cz; let a = cover.get(kk); if (!a) cover.set(kk, (a = [])); a.push(seg);
+        }
+    }
+  }
+  const covered = (x, z) => {
+    for (const [ax, az, bx, bz, r] of cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
+      const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+      if ((ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r) return true;
+    }
+    for (const [P, x0, z0, x1, z1] of plazas) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) return true;
+    return false;
+  };
+  // a footpath cut into the runs that are on open ground (in tile units, like the source geometry)
+  const freeRuns = (geom) => {
+    const out = [];
+    for (const line of geom) {
+      let run = [];
+      const flush = () => { if (run.length >= 2) out.push(run); run = []; };
+      for (let i = 0; i < line.length; i++) {
+        const q = line[i];
+        if (i) {
+          const a = line[i - 1], n = Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) * k / 3);
+          for (let j = 1; j < n; j++) {
+            const x = a.x + ((q.x - a.x) * j) / n, y = a.y + ((q.y - a.y) * j) / n;
+            if (covered(x * k, y * k)) flush(); else run.push({ x, y });
+          }
+        }
+        if (covered(q.x * k, q.y * k)) flush(); else run.push(q);
+      }
+      flush();
+    }
+    return out;
+  };
+  // flat triangles on the ground: v = [x, z, ...], t = triangle indices into it. Split until no edge is over 12 m,
+  // so the fill drapes over the terrain like the ribbons do (an 80 m plaza triangle would cut into a slope)
+  const flat = (v0, t0, kindV, into, lower, rdv, u) => {
+    const v = v0.slice(), t = [];
+    const split = (a, b, c, d) => {
+      const L = (i, j) => Math.hypot(v[i * 2] - v[j * 2], v[i * 2 + 1] - v[j * 2 + 1]);
+      const ab = L(a, b), bc = L(b, c), ca = L(c, a), m = Math.max(ab, bc, ca);
+      if (m <= 12 || d > 9) { // facing up (y = z × x): earcut and the hull wind either way
+        const up = (v[b * 2 + 1] - v[a * 2 + 1]) * (v[c * 2] - v[a * 2]) - (v[b * 2] - v[a * 2]) * (v[c * 2 + 1] - v[a * 2 + 1]) > 0;
+        if (up) t.push(a, b, c); else t.push(a, c, b);
+        return;
+      }
+      const mid = (i, j) => { v.push((v[i * 2] + v[j * 2]) / 2, (v[i * 2 + 1] + v[j * 2 + 1]) / 2); return v.length / 2 - 1; };
+      if (m === ab) { const e = mid(a, b); split(a, e, c, d + 1); split(e, b, c, d + 1); }
+      else if (m === bc) { const e = mid(b, c); split(a, b, e, d + 1); split(a, e, c, d + 1); }
+      else { const e = mid(c, a); split(a, b, e, d + 1); split(e, b, c, d + 1); }
+    };
+    for (let i = 0; i < t0.length; i += 3) split(t0[i], t0[i + 1], t0[i + 2], 0);
+    const s0 = pos.length / 3;
+    for (let i = 0; i < v.length; i += 2) {
+      pos.push(v[i], 0, v[i + 1]); uv.push(u, 0); geo.push(v[i] / S, v[i + 1] / S); kind.push(kindV);
+      rd.push(...rdv); jn.push(0, 0); drop.push(lower);
+    }
+    for (const i of t) into.push(s0 + i);
+  };
   const R = rng(S * 1000);
-  for (const [p, spec, geom] of feats) {
+  for (const [p, spec, geom0] of feats) {
     let [hw, kd, cls] = spec;
+    const geom = dense && kd === 2 && p.subclass !== 'pedestrian' ? freeRuns(geom0) : geom0;
     if (p.ramp) hw *= 0.75;
     // pedestrian streets (Covent Garden, shopping lanes, station plazas) are whole streets paved over, not footpaths
     if (p.class === 'path' && p.subclass === 'pedestrian') hw = 3.6;
@@ -606,6 +691,11 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       }
     }
   }
+  // plazas: paved in the sidewalk's world-space paving, so square, sidewalks and corners are one surface
+  for (const [P] of plazas) {
+    const t = earcut(P);
+    if (t.length) flat(P, t, 3, walk, 0.075, [7, 3, 1, (region.americas ? 2 : 0) + (dense ? 4 : 0) + (region.asia ? 8 : 0)], 6);
+  }
   // junction fills: a disc of plain asphalt (no paint: inside the junction box) where carriageways meet, so square
   // ribbon ends don't leave wedge-shaped holes; and a pavement disc under it at city corners, so the kerb turns the
   // corner instead of stopping short
@@ -621,6 +711,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     if (J.sw > 0) disc(J, J.sw, 3, walk, -J.hw, J.sw - J.hw, 0.07);
     disc(J, J.hw * 1.02, 0, idx, 0.5, 0.5, 0.02);
   }
+  lines.plazas = plazas;
   const walkCount = walk.length;
   for (const i of idx.a) walk.push(i);
   return {
@@ -683,6 +774,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
         else if (L.sw && d < L.hw + L.sw) best = Math.max(best, 0.29);
       }
     }
+    for (const [P, x0, z0, x1, z1] of lines.plazas || []) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) best = Math.max(best, 0.275);
     return best;
   };
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };

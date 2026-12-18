@@ -913,7 +913,11 @@ export class EarthView {
       const u = (fx % 1) * SEG, v = (fy % 1) * SEG;
       const i = Math.min(SEG - 1, Math.floor(u)), j = Math.min(SEG - 1, Math.floor(v)), a = u - i, b = v - j;
       const H = (ii, jj) => (raw ? t.h[jj * (SEG + 1) + ii] : Math.max(0, t.h[jj * (SEG + 1) + ii]));
-      return (H(i, j) * (1 - a) + H(i + 1, j) * a) * (1 - b) + (H(i, j + 1) * (1 - a) + H(i + 1, j + 1) * a) * b;
+      // on the mesh's own triangles (each cell is split along its (i+1, j)–(i, j+1) diagonal), not bilinear: across a
+      // 60 m cell in a valley (Shibuya's Scramble) the two differ by up to a metre, and the drawn ground then comes
+      // up through the streets draped on it
+      if (a + b <= 1) return H(i, j) + a * (H(i + 1, j) - H(i, j)) + b * (H(i, j + 1) - H(i, j));
+      return H(i + 1, j + 1) + (1 - a) * (H(i, j + 1) - H(i + 1, j + 1)) + (1 - b) * (H(i + 1, j) - H(i + 1, j + 1));
     }
     return null;
   }

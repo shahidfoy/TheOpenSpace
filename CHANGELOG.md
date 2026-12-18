@@ -107,6 +107,11 @@ All notable changes to this project are documented here. The format follows
   is untouched.
 
 ### Fixed
+- Streets in hilly city centres (the Shibuya Scramble sits at the bottom of a valley) no longer have the ground
+  showing through them in pale patches: streets, people and cars now follow the terrain exactly as it is drawn.
+- Mapped sidewalks and crossings are no longer drawn a second time as strips of other paving across the street
+  and its pavements, and station decks and other raised or underground walkways no longer lie on the street.
+  Pedestrian squares such as Hachiko Square are paved as one plaza.
 - The phone garage keeps each car on one row on a phone instead of wrapping the DELIVER button.
 - The glass towers of the 2087 skyline no longer stand in the real streets as noisy mosaics: they fade out near
   street level, and from afar they read as clean curtain walls with mullions, a sky reflection, and whole floors
