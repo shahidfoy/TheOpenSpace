@@ -29,6 +29,25 @@ coverage, no game assets used):
 - **Night.** Navy and violet, with mixed warm, cool-white and neon-tinted windows.
 - **People.** Y2K street wear: loud jackets and sneakers, some dyed hair.
 
+### What the research says (Dec 2026)
+
+A pass over press coverage, interviews and the PC graphics settings (no official rendering talk exists) refined the
+target:
+
+- **"Luxury gray" plus neon.** The hub's brightness and saturation are deliberately lowered; colour comes from
+  signage, graffiti and posters in complementary accents. The producer describes the city as built from signs and
+  advertisements.
+- **Haze is warm, not blue.** Pale peach by day, violet at dusk and night. The sky overhead stays a clear cyan blue.
+- **Mild, tinted outlines.** ZZZ's outlines are lighter than in similar games, so characters sit in the scene. Our ink
+  is a thin navy-violet line at about three quarters strength, fading with distance; never heavy black.
+- **Softly shaded environment.** Gentle shading steps with blue-violet shadows and some ambient darkening in creases;
+  hard two-tone cel is for people.
+- **Set dressing that matters most:** layered shop signs, AC units, cable bundles, shutters with stickers, vending
+  machines, bikes and scooters, planters, A-boards, traffic cones and barriers, chain-link fences in alleys.
+- **Ground:** medium warm-grey asphalt with crisp markings, tiled pavements, manholes and stains; wet reflections at
+  night.
+- Halftone, comic panels and scanlines belong to the UI and transitions, not the open-world camera.
+
 ## Real architecture by region
 
 The facade style follows where you are (see `region` in `osmWorker.js`):
@@ -75,9 +94,13 @@ Gaps to iterate on, roughly by impact:
 2. **Sky**: deep blue with raymarched cumulus at street level (done). Next: check sunset and night colours against references; cloud coverage could follow the satellite map locally, not just the live report.
 3. **Signs**: billboards, round pictogram signs and denser vertical signs are in. Next: rooftop billboards, neon at night, signs for upper-floor businesses.
 4. **Wires**: cross-street spans and building drops are in. Next: wires across junctions, transformers on more poles.
-5. **Shopfronts**: café tables are in; add shutters, vending machines, planters and bikes parked outside.
-6. **Outlines**: a thin dark outline pass on buildings and props would push the cel look further.
-7. **Distance**: fade mid-distance buildings more strongly toward pale blue.
+5. **Shopfronts**: café tables, shutters, vending machines (lit at night) and parked bikes are in. Next: planters,
+   A-board signs, scooters.
+6. **Outlines**: the ink pass is in (slightly heavier since Dec 2026). Next: a lighter inner line on creases only.
+7. **Ground**: roads and pavements are lit as flat ground (no toon banding across the draped triangles), junctions
+   get asphalt and pavement fill discs, and the terrain between features is drawn as paving slabs. Next: kerbed
+   (raised) pavements, painted kerbs in Tokyo, manhole covers.
+8. **Distance**: fade mid-distance buildings more strongly toward pale blue.
 
 ## How to check
 

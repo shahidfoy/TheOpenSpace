@@ -70,7 +70,7 @@ export const InkShader = {
     uNear: { value: 0.1 },
     uFar: { value: 1000 },
     uAmt: { value: 0 },
-    uInk: { value: new THREE.Color(0.05, 0.035, 0.08) },
+    uInk: { value: new THREE.Color(0.11, 0.08, 0.2) }, // navy-violet, never black
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
@@ -82,7 +82,7 @@ export const InkShader = {
       if (uAmt <= 0.0) { gl_FragColor = c; return; }
       float z0 = lz(vUv);
       // a little thicker up close, as if inked at a fixed brush size on a nearer subject
-      float th = mix(1.0, 1.6, 1.0 - smoothstep(2.0, 12.0, z0));
+      float th = mix(0.9, 1.4, 1.0 - smoothstep(2.0, 14.0, z0));
       vec2 px = th / uRes;
       float zl = lz(vUv - vec2(px.x, 0.0)), zr = lz(vUv + vec2(px.x, 0.0)), zd = lz(vUv - vec2(0.0, px.y)), zu = lz(vUv + vec2(0.0, px.y));
       float w0 = 1.0 / z0;
@@ -95,7 +95,8 @@ export const InkShader = {
       float e = clamp(max(sil, crease), 0.0, 1.0);
       e *= 1.0 - smoothstep(120.0, 700.0, z0); // fades into the distance
       e *= step(z0, uFar * 0.5);             // never on the sky
-      vec3 ink = c.rgb * 0.18 + uInk * 0.6;
+      vec3 ink = c.rgb * 0.3 + uInk * 0.5; // a mild, tinted line: the city stays soft and characters sit in it
+      e *= 0.75;
       gl_FragColor = vec4(mix(c.rgb, ink, e * uAmt), c.a);
     }`,
 };

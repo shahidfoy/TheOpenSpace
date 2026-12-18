@@ -92,11 +92,15 @@ async function boot() {
     const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.msaa });
     rt.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType); // read by the street ink pass
     composer = new EffectComposer(renderer, rt);
+    // its second buffer is a clone of rt, and a cloned depth texture shares rt's image source (so the same GL texture):
+    // without MSAA the ink pass would then read the depth attached to the buffer it draws into (a feedback loop that
+    // blacks the screen). Give it a depth texture of its own.
+    composer.renderTarget2.depthTexture.dispose();
+    composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     renderPass = new RenderPass(app.localView.scene, app.localView.camera);
     bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.75, 0.55, 0.88);
     lens = new ShaderPass(LensShader);
     ink = new ShaderPass(InkShader);
-    ink.uniforms.tDepth.value = rt.depthTexture; // the render pass draws into rt (the composer's first buffer)
     grade = new ShaderPass(GradeShader);
     composer.addPass(renderPass);
     composer.addPass(ink);
@@ -342,6 +346,9 @@ async function boot() {
       ink.uniforms.uAmt.value += (sk - ink.uniforms.uAmt.value) * Math.min(1, dt * 3);
       grade.uniforms.uAmt.value = ink.uniforms.uAmt.value;
       ink.uniforms.uNear.value = view.camera.near; ink.uniforms.uFar.value = view.camera.far;
+      // the render pass draws into whichever buffer is the composer's read buffer this frame (they swap): read that
+      // one's depth, never the one the ink pass writes to (a feedback loop that blacks the screen without MSAA)
+      ink.uniforms.tDepth.value = composer.readBuffer.depthTexture;
       composer.render();
     } else renderer.render(view.scene, view.camera);
     if (app.mode === 'map') labels.render(view.scene, view.camera);

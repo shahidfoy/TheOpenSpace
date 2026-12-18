@@ -86,7 +86,7 @@ export class OsmLayer {
     this.uCam.value.copy(camPos);
     const night = 1 - day;
     this.U.uNight.value = night;
-    this.U.uAmb.value.setRGB(0.03 + 0.36 * day, 0.035 + 0.37 * day, 0.06 + 0.42 * day); // a cool but near-neutral fill
+    this.U.uAmb.value.setRGB(0.03 + 0.37 * day, 0.035 + 0.365 * day, 0.06 + 0.43 * day); // a cool violet-blue fill: shadows read blue, never black
     if (info.fog) this.U.uFog.value.copy(info.fog);
     if (info.fogK != null) this.U.uFogK.value = info.fogK;
     if (info.skyZ) this.U.uSkyZ.value.copy(info.skyZ);
@@ -210,11 +210,11 @@ export class OsmLayer {
   }
 
   // nearest point on a drivable road to (x, z): { x, z, dx, dz (unit, along the line), road, i, d } or null
-  nearestRoad(x, z, maxD = 400, minHw = 2.4) {
+  nearestRoad(x, z, maxD = 400, minHw = 2.4, paths = false) {
     let best = null, bd = maxD * maxD;
     for (const t of this.tiles.values()) {
       if (!t.mesh || !t.roads) continue;
-      for (const r of t.roads) {
+      for (const r of paths ? t.paths : t.roads) {
         if (r.hw < minHw) continue;
         const P = r.pts;
         for (let k = 0; k + 3 < P.length; k += 2) {
@@ -358,7 +358,7 @@ export class OsmLayer {
     if (rd && rd.idx.length) {
       const n = rd.pos.length / 3;
       const pos = rd.pos.slice();
-      for (let i = 0; i < n; i++) pos[i * 3 + 1] = this.ground(t.x, t.y, rd.geo[i * 2], rd.geo[i * 2 + 1]) + ROAD_LIFT;
+      for (let i = 0; i < n; i++) pos[i * 3 + 1] = this.ground(t.x, t.y, rd.geo[i * 2], rd.geo[i * 2 + 1]) + ROAD_LIFT - (rd.drop ? rd.drop[i] : 0);
       // bridges: span straight between their ends unless the ground rises above that
       for (const L of rd.lines) {
         if (!L.bridge) continue;
@@ -373,7 +373,10 @@ export class OsmLayer {
       geo.setAttribute('aJn', new THREE.BufferAttribute(rd.jn, 2));
       geo.setAttribute('aKind', new THREE.BufferAttribute(rd.kind, 1));
       geo.setIndex(new THREE.BufferAttribute(rd.idx, 1));
-      geo.computeVertexNormals();
+      // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road
+      const nrm = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) nrm[i * 3 + 1] = 1;
+      geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
       // sidewalks first (drawn under the roads where they cross a junction), then the carriageways
       geo.addGroup(0, rd.walkCount, 1);
       geo.addGroup(rd.walkCount, rd.idx.length - rd.walkCount, 0);
