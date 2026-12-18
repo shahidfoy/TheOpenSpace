@@ -13,10 +13,10 @@ export const VEHICLE_SPECS = {
   sports: { name: 'Sports car', len: 4.4, face: Math.PI / 2, color: 0xc0262b },
   taxi: { name: 'Taxi', len: 4.6, face: Math.PI / 2, color: 0xf2c230 },
   van: { name: 'Van', len: 5.2, face: Math.PI / 2, color: 0xe8e8e8 },
-  motorbike: { name: 'Motorbike', len: 2.1, face: Math.PI / 2, color: 0x30343a },
-  bicycle: { name: 'Bicycle', len: 1.75, face: Math.PI / 2, color: 0x202020 },
+  motorbike: { name: 'Motorbike', len: 2.1, face: Math.PI, color: 0x30343a },
+  bicycle: { name: 'Bicycle', len: 1.75, face: Math.PI, color: 0x202020 },
   plane: { name: 'Light aircraft', len: 7.3, face: Math.PI / 2, color: 0xf0f0f0 },
-  glider: { name: 'Hang glider', len: 3.2, face: Math.PI / 2, color: 0xff8a2a, axis: 'z' },
+  glider: { name: 'Hang glider', len: 3.2, color: 0xff8a2a, build: hangGlider }, // modelled here: Tripo's attempt was a tangle
   skis: { name: 'Skis', len: 1.75, face: Math.PI / 2, color: 0x2a6fd6 },
   snowboard: { name: 'Snowboard', len: 1.55, face: Math.PI / 2, color: 0x2a2a2a },
 };
@@ -35,7 +35,14 @@ function normalise(obj, spec) {
   obj.rotation.y = spec.face;
   obj.updateMatrixWorld(true);
   let box = new THREE.Box3().setFromObject(obj);
-  const size = box.getSize(new THREE.Vector3());
+  let size = box.getSize(new THREE.Vector3());
+  // the long axis must end up along z (front/back); Tripo doesn't always export the same way round
+  if (size.x > size.z * 1.05 && !spec.axis) {
+    obj.rotation.y += Math.PI / 2;
+    obj.updateMatrixWorld(true);
+    box = new THREE.Box3().setFromObject(obj);
+    size = box.getSize(new THREE.Vector3());
+  }
   const s = spec.len / Math.max(1e-3, size.z); // after facing, length lies along z
   obj.scale.multiplyScalar(s);
   obj.updateMatrixWorld(true);
@@ -45,6 +52,36 @@ function normalise(obj, spec) {
   obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   inner.userData.size = box.getSize(new THREE.Vector3());
   return inner;
+}
+
+// a hang glider: a swept delta sail over a keel, a king post on top and the A-frame control bar below.
+// Nose at -z; the pilot hangs from the keel (EarthAir places them).
+function hangGlider(spec) {
+  const g = new THREE.Group();
+  const span = 10, chord = 3.2, sweep = 2.6;
+  const sail = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.7, side: THREE.DoubleSide });
+  const tube = new THREE.MeshStandardMaterial({ color: 0xb9c0c8, roughness: 0.4, metalness: 0.8 });
+  // the sail: nose, two wingtips swept back, a shallow notch at the trailing edge; a little billow (dihedral)
+  const v = new Float32Array([0, 0, -chord / 2, -span / 2, -0.25, -chord / 2 + sweep, 0, 0.12, chord / 2 - 0.6, span / 2, -0.25, -chord / 2 + sweep]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(v, 3));
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  geo.computeVertexNormals();
+  const sm = new THREE.Mesh(geo, sail); sm.position.y = 1.6; g.add(sm);
+  const rod = (a, b, r = 0.025) => {
+    const d = new THREE.Vector3().subVectors(b, a);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 6), tube);
+    m.position.copy(a).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    g.add(m);
+  };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  rod(V(0, 1.55, -chord / 2), V(0, 1.55, chord / 2)); // keel
+  rod(V(0, 1.55, -0.1), V(0, 2.4, -0.1)); // king post
+  rod(V(0, 1.55, -0.1), V(-0.75, 0.05, -0.35)); rod(V(0, 1.55, -0.1), V(0.75, 0.05, -0.35)); // A-frame
+  rod(V(-0.75, 0.05, -0.35), V(0.75, 0.05, -0.35), 0.03); // control bar
+  g.userData.size = new THREE.Vector3(span, 2.4, chord);
+  return g;
 }
 
 // a stand-in car: body, cabin, wheels
@@ -66,6 +103,7 @@ function proxy(spec) {
 // → a fresh Object3D for `name`; resolves with the real model when it has loaded, else the stand-in
 export function vehicleModel(name) {
   const spec = VEHICLE_SPECS[name] || VEHICLE_SPECS.sedan;
+  if (!cache.has(name) && spec.build) cache.set(name, Promise.resolve(spec.build(spec)));
   if (!cache.has(name)) {
     cache.set(name, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}vehicles/${name}.glb`)
       .then((g) => normalise(g.scene, spec))

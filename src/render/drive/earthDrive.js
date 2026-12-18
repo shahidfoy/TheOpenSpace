@@ -3,6 +3,8 @@ import { vehicleModel, VEHICLE_SPECS } from './vehicleModels.js';
 import { insidePoly } from '../osm/streetParkour.js';
 import { emit } from '../../sim/state.js';
 import { haptic } from '../../telegram.js';
+import { setPose, clearPose } from '../chars/poses.js';
+import { leftHandTraffic } from '../osm/streetLife.js';
 
 // DRIVING ON REAL ROADS. An arcade car model built for phones rather than a rigid-body engine: the world is
 // already a terrain height function plus OpenStreetMap building outlines, so the car samples the ground under
@@ -19,6 +21,9 @@ export const CARS = {
   taxi: { vmax: 50, accel: 7, brake: 15, steer: 0.58, grip: 7, wheelbase: 2.7 },
   van: { vmax: 40, accel: 5, brake: 12, steer: 0.5, grip: 6, wheelbase: 3.1 },
   sports: { vmax: 86, accel: 12, brake: 20, steer: 0.55, grip: 10, wheelbase: 2.5 },
+  // two wheels: lean into turns, a rider on the seat (seat: height of the saddle, m)
+  motorbike: { vmax: 72, accel: 10.5, brake: 18, steer: 0.5, grip: 9, wheelbase: 1.45, bike: true, seat: 0.8, wid: 0.75 },
+  bicycle: { vmax: 13, accel: 2.4, brake: 7, steer: 0.62, grip: 8, wheelbase: 1.05, bike: true, seat: 0.9, wid: 0.6 },
 };
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 
@@ -31,10 +36,10 @@ export class Car {
     this.vel = new THREE.Vector3(); // world velocity (m/s)
     this.yaw = 0; this.pitch = 0; this.roll = 0; this.steer = 0;
     this.air = false;
-    this.len = VEHICLE_SPECS[type]?.len || 4.2; this.wid = 1.85;
+    this.len = VEHICLE_SPECS[type]?.len || 4.2; this.wid = this.spec.wid || 1.85;
     vehicleModel(type).then((m) => {
       this.group.add(m);
-      if (m.userData.size) { this.wid = Math.min(2.2, m.userData.size.x); this.len = m.userData.size.z; }
+      if (m.userData.size && !m.userData.proxy) { this.wid = this.spec.bike ? Math.min(0.9, m.userData.size.x) : Math.min(2.2, m.userData.size.x); this.len = m.userData.size.z; }
     });
   }
 
@@ -88,7 +93,9 @@ export class Car {
       if (this.pos.y < gy) this.pos.y = gy;
       // body tilt from the wheels
       this.pitch += (Math.atan(slope) - this.pitch) * Math.min(1, dt * 10);
-      this.roll += (Math.atan(((hFR + hRR) - (hFL + hRL)) / 2 / (2 * hw)) - this.roll) * Math.min(1, dt * 10); // positive roll lifts the right side
+      // positive roll lifts the right side; bikes lean into the turn instead (right turn → right side down)
+      const rollT = s.bike ? THREE.MathUtils.clamp(-Math.atan((v * yawRate) / G), -0.75, 0.75) : Math.atan(((hFR + hRR) - (hFL + hRL)) / 2 / (2 * hw));
+      this.roll += (rollT - this.roll) * Math.min(1, dt * (s.bike ? 5 : 10));
       this.air = false;
     } else {
       this.vel.y -= G * dt;
@@ -225,8 +232,9 @@ export class EarthDrive {
     if (r) {
       let yaw = Math.atan2(r.dx, -r.dz);
       if (Math.cos(yaw - yawHint) < 0) yaw += Math.PI;
-      // keep right of the centreline on two-way roads (the left in left-hand-traffic places is a later step)
-      const off = r.road.oneway ? 0 : r.road.hw * 0.5;
+      // keep to the correct side of the centreline on two-way roads (left in Japan, the UK, Australia, ...)
+      const lht = leftHandTraffic(this.view.info.lat, this.view.info.lon);
+      const off = r.road.oneway ? 0 : r.road.hw * 0.5 * (lht ? -1 : 1);
       car.place(r.x + Math.cos(yaw) * off, r.z + Math.sin(yaw) * off, yaw, ground);
     } else car.place(x, z, yawHint, ground);
     this.enter(car);
@@ -236,6 +244,17 @@ export class EarthDrive {
   enter(car) {
     this.parked = this.parked.filter((c) => c !== car);
     this.car = car;
+    // bikes carry your character on the saddle (loaded first if you arrived without walking)
+    const mount = (ch) => {
+      if (this.car !== car || !ch) return;
+      car.group.add(ch.root);
+      ch.root.position.set(0, car.spec.seat - ch.height * 0.5, 0.12);
+      ch.root.rotation.set(0, Math.PI, 0); // the character faces +z, the bike -z
+      ch.root.visible = true;
+      setPose(ch, 'bike');
+      this.rider = ch;
+    };
+    if (car.spec.bike) { if (this.view.walk.ch) mount(this.view.walk.ch); else this.view.walk.loadChar().then(mount).catch(() => {}); }
     this.active = true;
     this.camYaw = car.yaw; this.snap = true; this.colT = 0;
   }
@@ -250,6 +269,7 @@ export class EarthDrive {
     if (this.parked.length > 4) { const old = this.parked.shift(); this.view.scene.remove(old.group); }
     this.endRace(false);
     this.car = null;
+    if (this.rider) { clearPose(this.rider); this.view.scene.add(this.rider.root); this.rider.root.rotation.set(0, 0, 0); this.rider = null; }
     const lx = -Math.cos(c.yaw), lz = -Math.sin(c.yaw);
     return { pos: new THREE.Vector3(c.pos.x + lx * (c.wid * 0.5 + 0.8), c.pos.y + 0.3, c.pos.z + lz * (c.wid * 0.5 + 0.8)), yaw: Math.PI - c.yaw };
   }
@@ -340,6 +360,7 @@ export class EarthDrive {
     const ground = (x, z) => this.view.groundAtXZ(x, z);
     c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols });
     this.updateRace(dt);
+    this.rider?.update(dt);
     // chase camera: behind and above, swinging round with the car; drag to look around
     this.camT = (this.camT || 0) + I.lookX * 0.006;
     this.camT *= Math.exp(-1.5 * dt);
