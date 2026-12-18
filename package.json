@@ -19,7 +19,10 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^2.0.5",
     "@pixiv/three-vrm": "^3.5.5",
+    "earcut": "^3.2.5",
+    "pbf": "^4.0.2",
     "satellite.js": "^5.0.0",
     "three": "^0.169.0"
   },

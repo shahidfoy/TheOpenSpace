@@ -786,3 +786,16 @@ b, strong { font-weight: 600; }
 .crosshair em.low { color: #ff8a6a; }
 .kit-weapon[data-w="gun"] { border-left-color: #39d8ff; }
 .kit-shells i.on { background: #39d8ff; box-shadow: 0 0 5px rgba(57,216,255,0.7); }
+
+/* Earth drop console (ship) */
+.sh-dnote small { display: block; margin-bottom: 4px; font-size: 10px; letter-spacing: 0.1em; }
+.sh-dok { color: #7dffb0; }
+.sh-dno { color: var(--amber); }
+.sh-acts { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; }
+.sh-act { display: grid; grid-template-columns: 26px 1fr; grid-template-rows: auto auto; column-gap: 6px; padding: 7px 9px; text-align: left; font-family: var(--mono); color: var(--text); background: rgba(127,212,255,0.08); border: 1px solid var(--line-2); border-left: 2px solid var(--ice); cursor: pointer; }
+.sh-act i { grid-row: span 2; font-style: normal; font-size: 18px; align-self: center; }
+.sh-act b { font-size: 11px; letter-spacing: 0.06em; }
+.sh-act small { font-size: 9px; color: var(--dim); }
+.sh-act:hover:not([disabled]) { background: rgba(127,212,255,0.18); border-color: var(--ice); }
+.sh-act.soon { border-left-color: var(--dim); }
+.sh-act[disabled], .sh-drop .sh-spot[disabled] { opacity: 0.45; cursor: default; }
