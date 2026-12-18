@@ -9,9 +9,17 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - MIT licence, third-party asset notice, contributing guide, code of conduct and security policy.
 - CI build check, Conventional Commit PR titles, release-on-tag workflow and branch/tag rulesets.
+- Earth streets in an urban anime style: ink outlines, a muted city with vivid accents, posters, graffiti,
+  roller shutters and stickers at street level, painted glass glints, and a navy-and-neon night.
+- Real regional architecture: Haussmann blocks with zinc mansards in Paris, brick terraces in London, walk-ups
+  with fire escapes in New York.
+- More vegetation: plane-tree rows on European boulevards, denser street trees, park shrubs and planters.
+- Walk London and Walk New York drops.
 
 ### Fixed
 - ENTER EDEN no longer covers BOARD SHIP on phones.
+- Characters' feet no longer sink into pavements and roads; cars and bikes sit on the road surface.
+- The bicycle no longer faces backwards; the rider sits on the saddle, reaches the bars and pedals.
 
 ## [0.1.0]
 
