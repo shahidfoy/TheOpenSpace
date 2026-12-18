@@ -11,6 +11,7 @@ import { FutureEarth, FUTURE_CITIES } from './futureEarth.js';
 import { live, pollLocal, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
 import { OsmLayer, OSM_CREDIT } from './osm/osmLayer.js';
 import { EarthWalk } from './earthWalk.js';
+import { EarthDrive } from './drive/earthDrive.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -461,6 +462,7 @@ export class EarthView {
     // real buildings and roads (OpenStreetMap) near the ground
     this.osm = new OsmLayer(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out) });
     this.walk = new EarthWalk(this); // on foot
+    this.drive = new EarthDrive(this); // cars and street races
     this.info = { alt: 0, agl: 0, speed: 0, lat: 0, lon: 0, mach: 0, target: null, markers: [], autopilot: false, local: '', sun: { x: 0, y: 0, vis: 0 } };
     this.view = 'chase';
     this.time = 0;
@@ -479,14 +481,16 @@ export class EarthView {
   // until the terrain there has loaded), flying at a cruising 180 m/s.
   enter(lat, lon, alt = 100000, heading = 60, opts = {}) {
     this.walk.stop();
+    if (this.drive.active) this.drive.exit();
     this.craft.visible = true;
     this.dropWalk = !!opts.walk;
+    this.dropCar = opts.car ? { type: opts.car, race: !!opts.race, t: 0 } : null;
     this.origin = { lat, lon };
     const orbital = alt >= 40000;
     this.pos = new THREE.Vector3(0, orbital ? alt : alt + 5000, 0);
     this.dropAGL = orbital ? 0 : alt;
     this.originM = { x: 0, z: 0 };
-    this.yaw = heading * D2R; this.pitch = orbital ? -0.12 : 0; this.speed = orbital ? 7600 : opts.walk ? 0 : 180;
+    this.yaw = heading * D2R; this.pitch = orbital ? -0.12 : 0; this.speed = orbital ? 7600 : opts.walk || opts.car ? 0 : 180;
     this.flyPt = null;
     this.lookYaw = 0; this.lookPitch = 0;
     this.camOff = null; // snap the chase camera in behind the craft
@@ -849,6 +853,7 @@ export class EarthView {
   update(dt, input) {
     this.time += dt;
     const I = input.sample(dt);
+    if (this.drive.active) return this.updateDriving(dt, I);
     if (this.walk.active) return this.updateOnFoot(dt, I);
     const alt = this.pos.y;
     const skiff = !this.craft.userData.parts, yaw0 = this.yaw;
@@ -896,6 +901,18 @@ export class EarthView {
       }
       else { this.pos.addScaledVector(fwd, -this.speed * dt); this.updateGeo(); } // hover until it's there
     }
+    // a driving drop waits on the ground until the streets around have streamed in
+    if (this.dropCar && !this.dropAGL && gh !== null) {
+      const D = this.dropCar;
+      D.t += dt;
+      this.speed = 0;
+      if (this.osm.nearestRoad(this.pos.x, this.pos.z, 300) || D.t > 20) {
+        this.dropCar = null;
+        this.drive.spawnNear(this.pos.x, this.pos.z, D.type, this.yaw);
+        this.craft.visible = false;
+        if (D.race) setTimeout(() => this.drive.startRace(), 600);
+      }
+    }
     if (gh !== null && this.pos.y < gh + 25) {
       this.pos.y = gh + 25;
       if (this.pitch < 0) { this.pitch = 0.05; haptic('heavy'); emit('toast', { text: 'Terrain! Pull up', kind: 'bad' }); }
@@ -927,7 +944,7 @@ export class EarthView {
   updateWorld(dt, fwd, gh, suit) {
     const k = suit ? 0.4 : 1;
     const horizon = Math.sqrt(2 * R * Math.max(50, this.pos.y)) * 1.25 + 20000;
-    this.camera.near = this.walk.active ? 0.08 : this.view === 'cockpit' ? 0.05 : Math.min((this.pos.y > 20000 ? 4 : 1) * k, this.camera.position.distanceTo(this.pos) * 0.2);
+    this.camera.near = this.walk.active ? 0.08 : this.drive.active ? 0.2 : this.view === 'cockpit' ? 0.05 : Math.min((this.pos.y > 20000 ? 4 : 1) * k, this.camera.position.distanceTo(this.pos) * 0.2);
     this.camera.far = horizon;
     this.camera.updateProjectionMatrix();
 
@@ -1016,7 +1033,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, onFoot: this.walk.active, canLand: !this.walk.active && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, onFoot: this.walk.active, driving: this.drive.active, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), canLand: !this.walk.active && !this.drive.active && !this.dropCar && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1028,7 +1045,8 @@ export class EarthView {
     this.originM.z = (this.originM.z + dz) % 1e6;
     if (this.flyPt) { this.flyPt.x -= dx; this.flyPt.z -= dz; } // the fly-by camera shifts with the world
     this.walk.shift(dx, dz);
-    if (this.walk.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
+    this.drive.shift(dx, dz);
+    if (this.walk.active || this.drive.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
     this.pos.x = 0; this.pos.z = 0;
     this.tileAcc = 99;
   }
@@ -1051,6 +1069,34 @@ export class EarthView {
     this.craft.visible = true;
     this.camOff = null; this.flyPt = null;
   }
+  // ---------------- driving
+  callCar(type = 'sedan') {
+    if (!this.walk.active) return;
+    const P = this.walk.pos, yaw = Math.PI - this.walk.ctrl.yaw;
+    this.walk.stop();
+    this.drive.spawnNear(P.x, P.z, type, yaw);
+  }
+  enterParked() {
+    const c = this.walk.active && this.drive.nearestParked(this.walk.pos);
+    if (!c) return;
+    this.walk.stop();
+    this.drive.enter(c);
+  }
+  exitCar() {
+    const at = this.drive.exit();
+    if (at) this.walk.start(at.pos, at.yaw);
+  }
+  updateDriving(dt, I) {
+    this.drive.update(dt, I, this.camera);
+    this.pos.copy(this.drive.car.pos);
+    this.updateGeo();
+    if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
+    this.speed = Math.abs(this.drive.car.speed);
+    this.craft.visible = false;
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    this.updateWorld(dt, fwd, this.groundHeight(), false);
+  }
+
   updateOnFoot(dt, I) {
     if (I.lift > 0) I.jump = true; // ▲ jumps on touch screens
     this.walk.update(dt, I, this.camera);

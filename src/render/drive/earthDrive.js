@@ -1,0 +1,359 @@
+import * as THREE from 'three';
+import { vehicleModel, VEHICLE_SPECS } from './vehicleModels.js';
+import { insidePoly } from '../osm/streetParkour.js';
+import { emit } from '../../sim/state.js';
+import { haptic } from '../../telegram.js';
+
+// DRIVING ON REAL ROADS. An arcade car model built for phones rather than a rigid-body engine: the world is
+// already a terrain height function plus OpenStreetMap building outlines, so the car samples the ground under
+// its four wheels (ride height, pitch and roll, slopes that speed you up or slow you down, jumps off crests)
+// and collides as three circles against the building outlines. Grip pulls the velocity toward the way the car
+// points; the handbrake (Space) drops rear grip and lets it slide.
+//
+// STREET RACES: a route is grown along the real road network from where you are (follow the road, at each end
+// take the connecting road that keeps the heading), with a glowing gate every ~180 m. Beat your best time.
+
+const G = 9.81;
+export const CARS = {
+  sedan: { vmax: 52, accel: 7.5, brake: 16, steer: 0.6, grip: 7, wheelbase: 2.55 },
+  taxi: { vmax: 50, accel: 7, brake: 15, steer: 0.58, grip: 7, wheelbase: 2.7 },
+  van: { vmax: 40, accel: 5, brake: 12, steer: 0.5, grip: 6, wheelbase: 3.1 },
+  sports: { vmax: 86, accel: 12, brake: 20, steer: 0.55, grip: 10, wheelbase: 2.5 },
+};
+const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+
+export class Car {
+  constructor(type) {
+    this.type = type;
+    this.spec = CARS[type] || CARS.sedan;
+    this.group = new THREE.Group();
+    this.pos = new THREE.Vector3();
+    this.vel = new THREE.Vector3(); // world velocity (m/s)
+    this.yaw = 0; this.pitch = 0; this.roll = 0; this.steer = 0;
+    this.air = false;
+    this.len = VEHICLE_SPECS[type]?.len || 4.2; this.wid = 1.85;
+    vehicleModel(type).then((m) => {
+      this.group.add(m);
+      if (m.userData.size) { this.wid = Math.min(2.2, m.userData.size.x); this.len = m.userData.size.z; }
+    });
+  }
+
+  get speed() { return this.vel.x * Math.sin(this.yaw) - this.vel.z * Math.cos(this.yaw); } // signed, along the nose
+
+  place(x, z, yaw, ground) {
+    this.pos.set(x, ground(x, z), z);
+    this.yaw = yaw; this.vel.set(0, 0, 0); this.air = false;
+    this.sync();
+  }
+
+  // I: { throttle -1..1, steer -1..1 (right +), handbrake, boost }; env: { ground(x, z), cols }
+  update(dt, I, env) {
+    const s = this.spec;
+    const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = Math.sin(this.yaw);
+    let v = this.vel.x * fx + this.vel.z * fz; // forward
+    let side = this.vel.x * rx + this.vel.z * rz;
+    const vmax = s.vmax * (I.boost ? 1.25 : 1);
+    // ground under the wheels
+    const hb = this.len * 0.36, hw = this.wid * 0.42;
+    const H = (a, b) => env.ground(this.pos.x + fx * a + rx * b, this.pos.z + fz * a + rz * b);
+    const hFL = H(hb, -hw), hFR = H(hb, hw), hRL = H(-hb, -hw), hRR = H(-hb, hw);
+    const gy = (hFL + hFR + hRL + hRR) / 4;
+    const grounded = this.pos.y <= gy + 0.25 && this.vel.y <= 2;
+    if (grounded) {
+      // engine, brakes, reverse
+      const t = I.throttle;
+      if (t > 0) v += (v < -0.5 ? s.brake : s.accel * (1 - Math.max(0, v) / vmax) * (I.boost ? 1.6 : 1)) * t * dt;
+      else if (t < 0) v += (v > 0.5 ? -s.brake : -s.accel * 0.6 * (v < -s.vmax * 0.25 ? 0 : 1)) * -t * dt;
+      // rolling resistance + air drag
+      v -= Math.sign(v) * Math.min(Math.abs(v), (0.5 + 0.0016 * v * v) * dt);
+      // slopes: gravity along the nose
+      const slope = ((hFL + hFR) - (hRL + hRR)) / 2 / (2 * hb);
+      v -= G * Math.sin(Math.atan(slope)) * dt;
+      // steering: less lock at speed; yaw rate from the bicycle model
+      const want = THREE.MathUtils.clamp(I.steer, -1, 1) * s.steer * (1 - 0.65 * Math.min(1, Math.abs(v) / 45));
+      this.steer += (want - this.steer) * Math.min(1, dt * 8);
+      const yawRate = (v * Math.tan(this.steer)) / s.wheelbase;
+      this.yaw += yawRate * dt * (I.handbrake ? 1.35 : 1);
+      // grip: sideways velocity bleeds off (much less with the handbrake: drift)
+      const grip = I.handbrake ? s.grip * 0.18 : s.grip;
+      side *= Math.exp(-grip * dt);
+      if (I.handbrake) v -= Math.sign(v) * Math.min(Math.abs(v), 4 * dt);
+      const nfx = Math.sin(this.yaw), nfz = -Math.cos(this.yaw), nrx = Math.cos(this.yaw), nrz = Math.sin(this.yaw);
+      this.vel.x = nfx * v + nrx * side;
+      this.vel.z = nfz * v + nrz * side;
+      // ride the ground: follow it down unless it falls away faster than gravity would (a crest → air)
+      const drop = this.pos.y - gy;
+      if (drop > 0.05 && this.vel.y <= 0) this.vel.y -= G * dt;
+      else this.vel.y = 0;
+      if (this.pos.y < gy) this.pos.y = gy;
+      // body tilt from the wheels
+      this.pitch += (Math.atan(slope) - this.pitch) * Math.min(1, dt * 10);
+      this.roll += (Math.atan(((hFR + hRR) - (hFL + hRL)) / 2 / (2 * hw)) - this.roll) * Math.min(1, dt * 10); // positive roll lifts the right side
+      this.air = false;
+    } else {
+      this.vel.y -= G * dt;
+      this.air = true;
+      this.pitch *= 1 - dt * 0.5;
+    }
+    this.pos.addScaledVector(this.vel, dt);
+    // leaving a crest fast: keep the vertical speed the slope was giving us
+    const g2 = env.ground(this.pos.x, this.pos.z);
+    if (this.pos.y < g2) { if (this.air && this.vel.y < -6) { haptic('medium'); } this.pos.y = g2; if (this.vel.y < 0) this.vel.y = 0; }
+    else if (grounded && this.pos.y - g2 < 0.6 && v * v < 900) this.pos.y = g2; // stick to the road unless really flying
+    this.collide(env.cols);
+    this.sync();
+  }
+
+  // three circles along the body against building outlines
+  collide(cols) {
+    const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw), r = this.wid * 0.5;
+    let hit = 0;
+    for (const k of [-0.32, 0, 0.32]) {
+      const cx = this.pos.x + fx * this.len * k, cz = this.pos.z + fz * this.len * k;
+      for (const b of cols) {
+        if (b.min.y > this.pos.y + 1.4 || b.max.y < this.pos.y + 0.2) continue;
+        if (cx < b.min.x - r || cx > b.max.x + r || cz < b.min.z - r || cz > b.max.z + r) continue;
+        // nearest edge
+        let best = Infinity, px = 0, pz = 0;
+        const P = b.poly;
+        for (let i = 0, n = P.length, j = n - 2; i < n; j = i, i += 2) {
+          const ax = P[j], az = P[j + 1], ex = P[i] - ax, ez = P[i + 1] - az, L = ex * ex + ez * ez;
+          let u = L > 0 ? ((cx - ax) * ex + (cz - az) * ez) / L : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+          const qx = ax + ex * u, qz = az + ez * u, d = (cx - qx) ** 2 + (cz - qz) ** 2;
+          if (d < best) { best = d; px = qx; pz = qz; }
+        }
+        const d = Math.sqrt(best), inside = insidePoly(P, cx, cz);
+        if (!inside && d >= r) continue;
+        let nx = inside ? px - cx : cx - px, nz = inside ? pz - cz : cz - pz;
+        const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+        const push = inside ? d + r : r - d;
+        this.pos.x += nx * push; this.pos.z += nz * push;
+        const vn = this.vel.x * nx + this.vel.z * nz;
+        if (vn < 0) { hit = Math.max(hit, -vn); this.vel.x -= 1.35 * vn * nx; this.vel.z -= 1.35 * vn * nz; this.vel.multiplyScalar(0.85); }
+      }
+    }
+    if (hit > 7) { haptic(hit > 18 ? 'heavy' : 'medium'); this.crash = Math.min(1, hit / 25); }
+  }
+
+  sync() {
+    this.group.position.copy(this.pos);
+    _e.set(this.pitch, -this.yaw, this.roll, 'YXZ');
+    this.group.quaternion.setFromEuler(_e);
+  }
+}
+
+// ---------------------------------------------------------------- races
+function routeFrom(osm, start, carYaw, total = 2600, spacing = 180) {
+  const fx = Math.sin(carYaw), fz = -Math.cos(carYaw);
+  let road = start.road, i = start.i, dir = start.dx * fx + start.dz * fz >= 0 ? 1 : -1;
+  const used = new Set([road]);
+  const gates = [];
+  let x = start.x, z = start.z, acc = 0, len = 0;
+  const all = osm.roads();
+  for (let guard = 0; guard < 400 && len < total; guard++) {
+    const P = road.pts, n = P.length / 2;
+    // walk this road to its end in `dir`
+    let k = dir > 0 ? i + 1 : i;
+    while (k >= 0 && k < n && len < total) {
+      const nx = P[k * 2], nz = P[k * 2 + 1], d = Math.hypot(nx - x, nz - z);
+      if (d > 0.01) {
+        let t = 0;
+        while (acc + d - t >= spacing) { t += spacing - acc; acc = 0; const u = t / d; gates.push({ x: x + (nx - x) * u, z: z + (nz - z) * u, dx: (nx - x) / d, dz: (nz - z) / d, hw: road.hw }); }
+        acc += d - t; len += d;
+      }
+      x = nx; z = nz; k += dir;
+    }
+    if (len >= total) break;
+    // connect: a road with a vertex within 14 m that heads on the way we're going
+    const hx = gates.length ? gates[gates.length - 1].dx : fx, hz = gates.length ? gates[gates.length - 1].dz : fz;
+    let best = null, bs = -Infinity;
+    for (const r of all) {
+      if (used.has(r)) continue;
+      const Q = r.pts, m = Q.length / 2;
+      for (let j = 0; j < m; j++) {
+        const d = Math.hypot(Q[j * 2] - x, Q[j * 2 + 1] - z);
+        if (d > 14) continue;
+        for (const dd of [1, -1]) {
+          const j2 = j + dd;
+          if (j2 < 0 || j2 >= m) continue;
+          const ex = Q[j2 * 2] - Q[j * 2], ez = Q[j2 * 2 + 1] - Q[j * 2 + 1], l = Math.hypot(ex, ez) || 1;
+          const dot = (ex * hx + ez * hz) / l;
+          if (dot < 0.15) continue;
+          const score = dot + r.hw * 0.08 - d * 0.02;
+          if (score > bs) { bs = score; best = { r, j, dd }; }
+        }
+      }
+    }
+    if (!best) break;
+    road = best.r; dir = best.dd; used.add(road);
+    x = road.pts[best.j * 2]; z = road.pts[best.j * 2 + 1];
+    i = dir > 0 ? best.j : best.j - 1; // the walk above starts at i + 1 (forward) or i (backward)
+  }
+  return { gates, len };
+}
+
+function gateMesh(r) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x46e0ff).multiplyScalar(2.2), transparent: true, opacity: 0.85, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.35, 8, 40, Math.PI), mat);
+  g.add(ring);
+  const fill = new THREE.Mesh(new THREE.CircleGeometry(r, 40, 0, Math.PI), new THREE.MeshBasicMaterial({ color: 0x46e0ff, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false }));
+  g.add(fill);
+  g.userData.mat = mat;
+  return g;
+}
+
+export class EarthDrive {
+  constructor(view) {
+    this.view = view;
+    this.active = false;
+    this.car = null;
+    this.cols = []; this.colT = 0;
+    this.camYaw = 0; this.camT = 0;
+    this.race = null;
+    this.gateGroup = new THREE.Group();
+    view.scene.add(this.gateGroup);
+    this.parked = []; // cars left where you got out
+  }
+
+  // spawn a car on the nearest road to (x, z) (or right there if none is loaded) and get in
+  spawnNear(x, z, type = 'sedan', yawHint = 0) {
+    const r = this.view.osm.nearestRoad(x, z, 300);
+    const car = new Car(type);
+    this.view.scene.add(car.group);
+    const ground = (a, b) => this.view.groundAtXZ(a, b);
+    if (r) {
+      let yaw = Math.atan2(r.dx, -r.dz);
+      if (Math.cos(yaw - yawHint) < 0) yaw += Math.PI;
+      // keep right of the centreline on two-way roads (the left in left-hand-traffic places is a later step)
+      const off = r.road.oneway ? 0 : r.road.hw * 0.5;
+      car.place(r.x + Math.cos(yaw) * off, r.z + Math.sin(yaw) * off, yaw, ground);
+    } else car.place(x, z, yawHint, ground);
+    this.enter(car);
+    return car;
+  }
+
+  enter(car) {
+    this.parked = this.parked.filter((c) => c !== car);
+    this.car = car;
+    this.active = true;
+    this.camYaw = car.yaw; this.snap = true; this.colT = 0;
+  }
+
+  // step out: the car stays parked; returns where you stand (beside the driver's door)
+  exit() {
+    if (!this.car) return null;
+    const c = this.car;
+    this.active = false;
+    c.vel.set(0, 0, 0);
+    this.parked.push(c);
+    if (this.parked.length > 4) { const old = this.parked.shift(); this.view.scene.remove(old.group); }
+    this.endRace(false);
+    this.car = null;
+    const lx = -Math.cos(c.yaw), lz = -Math.sin(c.yaw);
+    return { pos: new THREE.Vector3(c.pos.x + lx * (c.wid * 0.5 + 0.8), c.pos.y + 0.3, c.pos.z + lz * (c.wid * 0.5 + 0.8)), yaw: Math.PI - c.yaw };
+  }
+
+  nearestParked(p, r = 4) {
+    let best = null, bd = r;
+    for (const c of this.parked) { const d = Math.hypot(c.pos.x - p.x, c.pos.z - p.z); if (d < bd) { bd = d; best = c; } }
+    return best;
+  }
+
+  shift(dx, dz) {
+    for (const c of [this.car, ...this.parked]) if (c) { c.pos.x -= dx; c.pos.z -= dz; c.sync(); }
+    if (this.race) for (const g of this.race.gates) { g.x -= dx; g.z -= dz; g.mesh.position.x -= dx; g.mesh.position.z -= dz; }
+    this.colT = 0;
+  }
+
+  // ---------------- races
+  startRace(id = 'street') {
+    const c = this.car;
+    if (!c) return false;
+    const start = this.view.osm.nearestRoad(c.pos.x, c.pos.z, 60);
+    if (!start) { emit('toast', { text: 'No road here to race on', kind: 'bad' }); return false; }
+    const { gates, len } = routeFrom(this.view.osm, start, c.yaw);
+    if (gates.length < 4) { emit('toast', { text: 'Not enough road here for a race · drive somewhere busier', kind: 'bad' }); return false; }
+    this.endRace(false);
+    for (const g of gates) {
+      const r = Math.max(5, g.hw + 3);
+      g.mesh = gateMesh(r);
+      g.mesh.position.set(g.x, this.view.groundAtXZ(g.x, g.z), g.z);
+      g.mesh.rotation.y = Math.atan2(g.dx, g.dz) + Math.PI / 2; // the arch spans the road
+      g.mesh.visible = false;
+      g.r = r;
+      this.gateGroup.add(g.mesh);
+    }
+    const key = `race:${id}:${Math.round(len / 100)}`;
+    let best = null;
+    try { best = +localStorage.getItem(`openspace_${key}`) || null; } catch {}
+    this.race = { gates, len, next: 0, t: -3, key, best, id };
+    emit('toast', { text: `Street race · ${gates.length} gates · ${(len / 1000).toFixed(1)} km of real road`, kind: 'good' });
+    return true;
+  }
+
+  endRace(done) {
+    const R = this.race;
+    if (!R) return;
+    for (const g of R.gates) this.gateGroup.remove(g.mesh);
+    this.race = null;
+    if (!done) return;
+    const t = R.t, rec = !R.best || t < R.best;
+    if (rec) try { localStorage.setItem(`openspace_${R.key}`, String(t)); } catch {}
+    const reward = Math.round(80 + R.len / 20 + (rec ? 150 : 0));
+    const s = this.view.app.state;
+    s.wallet.credits += reward;
+    emit('changed');
+    emit('toast', { text: `Finish · ${t.toFixed(2)} s${rec ? ' · NEW BEST' : ` · best ${R.best.toFixed(2)} s`} · +${reward} credits`, kind: 'good' });
+    haptic('heavy');
+  }
+
+  updateRace(dt) {
+    const R = this.race;
+    if (!R) return;
+    R.t += dt;
+    const c = this.car;
+    R.gates.forEach((g, i) => {
+      g.mesh.visible = i >= R.next && i < R.next + 3;
+      if (g.mesh.visible) g.mesh.userData.mat.opacity = i === R.next ? 0.6 + 0.35 * Math.sin(this.view.time * 6) : 0.35;
+    });
+    if (R.t < 0) { c.vel.multiplyScalar(0); return; } // countdown: hold at the line
+    const g = R.gates[R.next];
+    if (Math.hypot(c.pos.x - g.x, c.pos.z - g.z) < g.r + 1.5) {
+      R.next++;
+      haptic('light');
+      if (R.next >= R.gates.length) this.endRace(true);
+    }
+  }
+
+  get raceInfo() {
+    const R = this.race;
+    if (!R) return null;
+    return { t: R.t, gate: R.next, gates: R.gates.length, best: R.best, km: R.len / 1000 };
+  }
+
+  // ---------------- per frame
+  update(dt, I, camera) {
+    const c = this.car;
+    this.colT -= dt;
+    if (this.colT <= 0) { this.view.osm.collidersNear(c.pos.x, c.pos.z, 120, this.cols); this.colT = 0.2; }
+    const ground = (x, z) => this.view.groundAtXZ(x, z);
+    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols });
+    this.updateRace(dt);
+    // chase camera: behind and above, swinging round with the car; drag to look around
+    this.camT = (this.camT || 0) + I.lookX * 0.006;
+    this.camT *= Math.exp(-1.5 * dt);
+    const ky = 1 - Math.exp(-dt * 5);
+    this.camYaw += Math.atan2(Math.sin(c.yaw - this.camYaw), Math.cos(c.yaw - this.camYaw)) * ky;
+    const yaw = this.camYaw + this.camT, sp = Math.abs(c.speed);
+    const dist = 7.5 + sp * 0.05, hgt = 2.6 + sp * 0.01;
+    const want = _v.set(c.pos.x - Math.sin(yaw) * dist, c.pos.y + hgt, c.pos.z + Math.cos(yaw) * dist);
+    want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.8);
+    if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * 10));
+    if (c.crash) { camera.position.x += (Math.random() - 0.5) * c.crash * 0.4; camera.position.y += (Math.random() - 0.5) * c.crash * 0.3; c.crash *= Math.exp(-dt * 6); if (c.crash < 0.02) c.crash = 0; }
+    camera.lookAt(_f.set(c.pos.x + Math.sin(c.yaw) * 4, c.pos.y + 1.2, c.pos.z - Math.cos(c.yaw) * 4));
+    // speed widens the lens a little
+    const fov = 62 + Math.min(14, sp * 0.18);
+    if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+  }
+}

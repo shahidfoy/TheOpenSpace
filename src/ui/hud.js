@@ -228,6 +228,11 @@ export class Hud {
       case 'land': this.app.setMode(this.app.mode === 'surface' ? 'local' : 'surface'); return;
       case 'arena': { const sv = this.app.surfaceView; if (sv.arena.info.inside && sv.pilot.alive) sv.arena.start(); return; }
       case 'descend': this.app.setMode('earth'); return;
+      case 'callCar': this.app.earthView.callCar(); return;
+      case 'enterCar': this.app.earthView.enterParked(); return;
+      case 'exitCar': this.app.earthView.exitCar(); return;
+      case 'startRace': this.app.earthView.drive.startRace(); return;
+      case 'endRace': this.app.earthView.drive.endRace(false); return;
       case 'landWalk': this.app.earthView.land(); return;
       case 'takeoff': this.app.earthView.takeOff(); return;
       case 'toOrbit': this.app.hud.flash(); this.app.setMode('local'); this.toast('Back in orbit · Eden', 'good'); return;
@@ -548,13 +553,18 @@ export class Hud {
     // frame; rebuilding a button between pointer-down and pointer-up swallows the click)
     const nav = this.$('earthnav');
     if (!nav.firstChild) nav.innerHTML = '<div class="en-t"></div><div class="en-b"></div>';
-    setHtml(nav.firstChild, t ? `<span>NAV</span><b>${t.name}</b><em>${fmt(t.km)} km · ETA ${fmtDur(t.eta * 1000)}</em>` : '<span>NAV</span><b>No destination</b><em>pick one under DESTINATIONS</em>');
-    setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
+    const R = info.race;
+    if (R) setHtml(nav.firstChild, `<span>RACE</span><b>${R.t < 0 ? `START IN ${Math.ceil(-R.t)}` : `${R.t.toFixed(1)} s`}</b><em>gate ${Math.min(R.gate + 1, R.gates)}/${R.gates} · ${R.km.toFixed(1)} km${R.best ? ` · best ${R.best.toFixed(1)} s` : ''}</em>`);
+    else if (info.driving || info.onFoot) setHtml(nav.firstChild, `<span>${info.driving ? 'DRIVING' : 'ON FOOT'}</span><b>${Math.round(info.speed * 3.6)} km/h</b><em>${info.driving ? 'W/S throttle · A/D steer · Space handbrake · Shift boost' : 'WASD · Shift sprint · Space jump · climb any wall'}</em>`);
+    else setHtml(nav.firstChild, t ? `<span>NAV</span><b>${t.name}</b><em>${fmt(t.km)} km · ETA ${fmtDur(t.eta * 1000)}</em>` : '<span>NAV</span><b>No destination</b><em>pick one under DESTINATIONS</em>');
+    if (info.driving) setHtml(nav.lastChild, info.race ? '<button class="btn sm ghost" data-act="endRace">END RACE</button>' : '<button class="btn sm" data-act="startRace">🏁 STREET RACE</button>');
+    else if (info.onFoot) setHtml(nav.lastChild, '<button class="btn sm" data-act="callCar">🚗 CALL A CAR</button>');
+    else setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
     const land = this.$('land');
     land.style.display = '';
-    land.dataset.act = info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
-    land.disabled = !info.onFoot && !info.canLand && !info.canOrbit;
-    setHtml(land, info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
+    land.dataset.act = info.driving ? 'exitCar' : info.nearCar ? 'enterCar' : info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
+    land.disabled = !info.driving && !info.onFoot && !info.canLand && !info.canOrbit;
+    setHtml(land, info.driving ? '⏏ EXIT CAR' : info.nearCar ? '🚗 DRIVE' : info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
   }
 
   pEarthNav() {
