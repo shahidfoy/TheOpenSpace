@@ -201,9 +201,15 @@ export class OsmLayer {
 
   // building outlines in scene space for the on-foot controller (rebuilt whenever the tile moves)
   makeColliders(t) {
+    const th = t.mesh.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = t.mesh.position.x, oz = t.mesh.position.z;
+    // road centrelines in scene space (driving, races, traffic)
+    t.roads = (t.data.rd?.lines || []).filter((L) => L.cls !== 'path' && L.cls !== 'rail' && L.cls !== 'transit').map((L) => {
+      const pts = new Float32Array(L.pts.length);
+      for (let k = 0; k < pts.length; k += 2) { pts[k] = L.pts[k] * c + L.pts[k + 1] * sn + ox; pts[k + 1] = -L.pts[k] * sn + L.pts[k + 1] * c + oz; }
+      return { cls: L.cls, hw: L.hw, oneway: L.oneway, pts };
+    });
     const fp = t.data.b?.footprints;
     if (!fp || !t.base) { t.cols = []; return; }
-    const th = t.mesh.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = t.mesh.position.x, oz = t.mesh.position.z;
     t.cols = fp.map((f, i) => {
       const r = f.ring, poly = new Float32Array(r.length);
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -215,6 +221,33 @@ export class OsmLayer {
       const base = t.base[i];
       return { kind: 'solid', poly, min: new THREE.Vector3(x0, base + (f.minH || -4), z0), max: new THREE.Vector3(x1, base + f.h, z1) };
     });
+  }
+
+  // nearest point on a drivable road to (x, z): { x, z, dx, dz (unit, along the line), road, i, d } or null
+  nearestRoad(x, z, maxD = 400, minHw = 2.4) {
+    let best = null, bd = maxD * maxD;
+    for (const t of this.tiles.values()) {
+      if (!t.mesh || !t.roads) continue;
+      for (const r of t.roads) {
+        if (r.hw < minHw) continue;
+        const P = r.pts;
+        for (let k = 0; k + 3 < P.length; k += 2) {
+          const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, L = ex * ex + ez * ez;
+          if (L < 1e-4) continue;
+          let u = ((x - ax) * ex + (z - az) * ez) / L; u = u < 0 ? 0 : u > 1 ? 1 : u;
+          const px = ax + ex * u, pz = az + ez * u, d = (x - px) ** 2 + (z - pz) ** 2;
+          if (d < bd) { bd = d; const l = Math.sqrt(L); best = { x: px, z: pz, dx: ex / l, dz: ez / l, road: r, i: k / 2, u, d: Math.sqrt(d) }; }
+        }
+      }
+    }
+    return best;
+  }
+
+  // every loaded drivable road (for route finding)
+  roads(minHw = 2.4) {
+    const out = [];
+    for (const t of this.tiles.values()) if (t.mesh && t.roads) for (const r of t.roads) if (r.hw >= minHw) out.push(r);
+    return out;
   }
 
   // colliders whose outline comes within r of (x, z)
