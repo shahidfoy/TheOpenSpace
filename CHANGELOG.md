@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The format follows
 - Drink vending machines (glowing at night) and parked bicycles outside shops, lived-in windows (curtains, blinds,
   sills, AC units), sett-paved pedestrian streets and paved plazas between buildings.
 - Walking drops set you down on the nearest pavement, looking down the street.
+- A closer Zenless Zone Zero grade on the streets: warm peach haze by day and violet at night, softer shading, thin
+  tinted ink lines, and manhole covers and oil stains on the roads.
 
 ### Fixed
 - ENTER EDEN no longer covers BOARD SHIP on phones.

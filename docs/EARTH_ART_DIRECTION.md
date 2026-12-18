@@ -29,6 +29,25 @@ coverage, no game assets used):
 - **Night.** Navy and violet, with mixed warm, cool-white and neon-tinted windows.
 - **People.** Y2K street wear: loud jackets and sneakers, some dyed hair.
 
+### What the research says (Dec 2026)
+
+A pass over press coverage, interviews and the PC graphics settings (no official rendering talk exists) refined the
+target:
+
+- **"Luxury gray" plus neon.** The hub's brightness and saturation are deliberately lowered; colour comes from
+  signage, graffiti and posters in complementary accents. The producer describes the city as built from signs and
+  advertisements.
+- **Haze is warm, not blue.** Pale peach by day, violet at dusk and night. The sky overhead stays a clear cyan blue.
+- **Mild, tinted outlines.** ZZZ's outlines are lighter than in similar games, so characters sit in the scene. Our ink
+  is a thin navy-violet line at about three quarters strength, fading with distance; never heavy black.
+- **Softly shaded environment.** Gentle shading steps with blue-violet shadows and some ambient darkening in creases;
+  hard two-tone cel is for people.
+- **Set dressing that matters most:** layered shop signs, AC units, cable bundles, shutters with stickers, vending
+  machines, bikes and scooters, planters, A-boards, traffic cones and barriers, chain-link fences in alleys.
+- **Ground:** medium warm-grey asphalt with crisp markings, tiled pavements, manholes and stains; wet reflections at
+  night.
+- Halftone, comic panels and scanlines belong to the UI and transitions, not the open-world camera.
+
 ## Real architecture by region
 
 The facade style follows where you are (see `region` in `osmWorker.js`):

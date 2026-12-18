@@ -8,8 +8,9 @@ import * as THREE from 'three';
 
 // three tones, hard steps: the cel look
 export function toonRamp() {
-  const d = new Uint8Array([120, 120, 120, 255, 196, 196, 196, 255, 255, 255, 255, 255]);
-  const t = new THREE.DataTexture(d, 3, 1, THREE.RGBAFormat);
+  // four gentle steps: the city is softly shaded (its shadows read through the violet fill), only people get hard cel
+  const d = new Uint8Array([150, 150, 150, 255, 192, 192, 192, 255, 232, 232, 232, 255, 255, 255, 255, 255]);
+  const t = new THREE.DataTexture(d, 4, 1, THREE.RGBAFormat);
   t.minFilter = t.magFilter = THREE.NearestFilter;
   t.generateMipmaps = false;
   t.needsUpdate = true;
@@ -390,6 +391,18 @@ void road(inout vec3 alb) {
   float fl2 = fract((x + hw) / lw);
   asph *= 1.0 - 0.05 * (band(fl2, 0.27, 0.12, fwx / lw) + band(fl2, 0.73, 0.12, fwx / lw));
   if (dense && cls < 6.5) asph = mix(asph, vec3(0.5, 0.5, 0.5), step(hw - 0.35, abs(x))); // concrete gutter
+  // oil stains down the middle of each lane, and a round manhole cover now and then
+  float lc = (fract((x + hw) / lw) - 0.5) * lw;
+  asph *= 1.0 - 0.1 * smoothstep(0.55, 0.75, vn(vec2(lc * 1.6, along * 0.35))) * (1.0 - smoothstep(0.4, 0.9, abs(lc)));
+  float mk = floor(along / 23.0), mh = hh(vec2(mk, cls + 3.0));
+  if (mh < 0.45) {
+    vec2 mp = vec2(x - (floor(mh * 7.0) - 3.0) * 0.6, along - (mk * 23.0 + 6.0 + mh * 10.0));
+    float r = length(mp), fr = fwidth(r);
+    float cover = 1.0 - smoothstep(0.34 - fr, 0.34 + fr, r);
+    vec3 iron = vec3(0.34, 0.33, 0.33) * (0.85 + 0.25 * step(0.5, fract((mp.x + mp.y) * 6.0)));
+    iron *= 1.0 - 0.45 * band(r, 0.3, 0.035, fr);
+    asph = mix(asph, iron, cover);
+  }
   float dj = min(vJn.x, vJn.y);
   bool box = dj < 5.0;                                  // inside the junction: no lane paint
   vec3 white = vec3(0.86), yellow = vec3(0.86, 0.6, 0.08);

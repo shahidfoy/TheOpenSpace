@@ -86,7 +86,7 @@ export class OsmLayer {
     this.uCam.value.copy(camPos);
     const night = 1 - day;
     this.U.uNight.value = night;
-    this.U.uAmb.value.setRGB(0.03 + 0.35 * day, 0.035 + 0.34 * day, 0.06 + 0.47 * day); // a cool violet-blue fill: shadows read blue, never black
+    this.U.uAmb.value.setRGB(0.03 + 0.37 * day, 0.035 + 0.365 * day, 0.06 + 0.43 * day); // a cool violet-blue fill: shadows read blue, never black
     if (info.fog) this.U.uFog.value.copy(info.fog);
     if (info.fogK != null) this.U.uFogK.value = info.fogK;
     if (info.skyZ) this.U.uSkyZ.value.copy(info.skyZ);

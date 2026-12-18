@@ -1099,8 +1099,10 @@ export class EarthView {
     const skyCol = new THREE.Color().setRGB(0.42, 0.6, 0.92).lerp(new THREE.Color(0.05, 0.08, 0.2), thin).lerp(new THREE.Color(0.32, 0.35, 0.4), gloom * 0.8);
     const fog = new THREE.Color().setRGB(0.62, 0.74, 0.9).lerp(new THREE.Color(0.25, 0.42, 0.8), thin).lerp(new THREE.Color(0.5, 0.53, 0.58), gloom).multiplyScalar(Math.max(0.02, day)).addScalar(wxNow.flash * 0.35);
     // street level: a clearer, bluer haze to match the deeper sky (not under a rain deck)
-    fog.lerp(new THREE.Color(0.3, 0.52, 0.86).multiplyScalar(Math.max(0.02, day)), low * 0.85 * (1 - gloom));
-    skyCol.lerp(new THREE.Color(0.03, 0.17, 0.66), low * (1 - gloom));
+    // (warm, pale peach by day, violet toward dusk and night: the haze of a muted anime city, not a cold blue one)
+    const haze = new THREE.Color(0.44, 0.34, 0.64).lerp(new THREE.Color(0.86, 0.8, 0.74), THREE.MathUtils.smoothstep(day, 0.15, 0.65));
+    fog.lerp(haze.multiplyScalar(Math.max(0.04, day)), low * 0.85 * (1 - gloom));
+    skyCol.lerp(new THREE.Color(0.05, 0.28, 0.72), low * (1 - gloom)); // a clear, slightly cyan anime blue overhead
     let fogK = (1 / 160000) * Math.exp(-this.pos.y / 9000) + 1 / 4e6;
     // reported visibility (rain, snow, fog, haze) closes the view in when you're down in it
     if (this.wx?.vis > 0) fogK = Math.max(fogK, (2.3 / Math.max(300, this.wx.vis)) * wxNow.under);
