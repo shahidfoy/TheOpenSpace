@@ -96,6 +96,12 @@ All notable changes to this project are documented here. The format follows
 - A closer Zenless Zone Zero grade on the streets: warm peach haze by day and violet at night, softer shading, thin
   tinted ink lines, and manhole covers and oil stains on the roads.
 
+### Changed
+- The playable characters download about 45% less (104 MB → 59 MB across every outfit; Remi 10.4 → 5.5 MB):
+  `scripts/slim-vrm.mjs` stores each blend shape as a sparse accessor (just the vertices it moves) instead of a
+  dense copy of the whole mesh. It is lossless: every morph target matches the original exactly, and the VRM data
+  is untouched.
+
 ### Fixed
 - The phone garage keeps each car on one row on a phone instead of wrapping the DELIVER button.
 - The glass towers of the 2087 skyline no longer stand in the real streets as noisy mosaics: they fade out near

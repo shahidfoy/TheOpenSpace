@@ -1,4 +1,5 @@
-Playable characters (VRoid Hub; textures resized for the web, otherwise unmodified)
+Playable characters (VRoid Hub; textures resized for the web and blend shapes stored as sparse accessors by
+scripts/slim-vrm.mjs, a lossless repack; otherwise unmodified)
 Every model below allows modification, redistribution, commercial use and violent expression; credit is not required.
 
 Rachael by Banjo Boi  (https://hub.vroid.com/en/characters/6021412531852202647)
