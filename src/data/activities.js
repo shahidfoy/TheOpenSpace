@@ -3,7 +3,7 @@
 // `mode` names the controller the activity needs; activities whose mode isn't built yet are listed as
 // coming soon so the menu shows where the game is heading.
 
-export const READY_MODES = new Set(['fly', 'orbit']);
+export const READY_MODES = new Set(['fly', 'orbit', 'walk']);
 
 export const ACTIVITIES = [
   { id: 'entry', name: 'Orbital entry', sub: 'from 100 km · hypersonic glide, re-entry debris', mode: 'orbit', icon: '☄', lat: 1.2903, lon: 103.8519, alt: 100000, heading: 60 },

@@ -10,6 +10,7 @@ import { haptic } from '../telegram.js';
 import { FutureEarth, FUTURE_CITIES } from './futureEarth.js';
 import { live, pollLocal, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
 import { OsmLayer, OSM_CREDIT } from './osm/osmLayer.js';
+import { EarthWalk } from './earthWalk.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -459,6 +460,7 @@ export class EarthView {
     this.future = new FutureEarth(this);
     // real buildings and roads (OpenStreetMap) near the ground
     this.osm = new OsmLayer(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out) });
+    this.walk = new EarthWalk(this); // on foot
     this.info = { alt: 0, agl: 0, speed: 0, lat: 0, lon: 0, mach: 0, target: null, markers: [], autopilot: false, local: '', sun: { x: 0, y: 0, vis: 0 } };
     this.view = 'chase';
     this.time = 0;
@@ -475,13 +477,16 @@ export class EarthView {
   // heading the way you were facing.
   // alt above 40 km: an orbital entry at 7.6 km/s. Lower: a drop to that height above the ground (held
   // until the terrain there has loaded), flying at a cruising 180 m/s.
-  enter(lat, lon, alt = 100000, heading = 60) {
+  enter(lat, lon, alt = 100000, heading = 60, opts = {}) {
+    this.walk.stop();
+    this.craft.visible = true;
+    this.dropWalk = !!opts.walk;
     this.origin = { lat, lon };
     const orbital = alt >= 40000;
     this.pos = new THREE.Vector3(0, orbital ? alt : alt + 5000, 0);
     this.dropAGL = orbital ? 0 : alt;
     this.originM = { x: 0, z: 0 };
-    this.yaw = heading * D2R; this.pitch = orbital ? -0.12 : 0; this.speed = orbital ? 7600 : 180;
+    this.yaw = heading * D2R; this.pitch = orbital ? -0.12 : 0; this.speed = orbital ? 7600 : opts.walk ? 0 : 180;
     this.flyPt = null;
     this.lookYaw = 0; this.lookPitch = 0;
     this.camOff = null; // snap the chase camera in behind the craft
@@ -781,20 +786,26 @@ export class EarthView {
   }
 
   // Ground height under (lat, lon) from the finest loaded tile.
+  // ground height under a scene-space point (x, z)
+  groundAtXZ(x, z, raw = false) {
+    const g = unproject(this.origin, x, z);
+    return this.groundHeight(g.lat, g.lon, raw) ?? 0;
+  }
+
   // ground height under a scene-space point
   groundAt(p) {
     const g = unproject(this.origin, p.x, p.z);
     return this.groundHeight(g.lat, g.lon);
   }
 
-  groundHeight(lat = this.info.lat, lon = this.info.lon) {
+  groundHeight(lat = this.info.lat, lon = this.info.lon, raw = false) {
     for (let z = this.zc || 10; z >= 1; z--) {
       const [fx, fy] = tileXY(lat, lon, z);
       const t = CACHE.get(`${z}/${Math.floor(fx) % 2 ** z}/${Math.floor(fy)}`);
       if (!t?.h) continue;
       const u = (fx % 1) * SEG, v = (fy % 1) * SEG;
       const i = Math.min(SEG - 1, Math.floor(u)), j = Math.min(SEG - 1, Math.floor(v)), a = u - i, b = v - j;
-      const H = (ii, jj) => Math.max(0, t.h[jj * (SEG + 1) + ii]);
+      const H = (ii, jj) => (raw ? t.h[jj * (SEG + 1) + ii] : Math.max(0, t.h[jj * (SEG + 1) + ii]));
       return (H(i, j) * (1 - a) + H(i + 1, j) * a) * (1 - b) + (H(i, j + 1) * (1 - a) + H(i + 1, j + 1) * a) * b;
     }
     return null;
@@ -838,6 +849,7 @@ export class EarthView {
   update(dt, input) {
     this.time += dt;
     const I = input.sample(dt);
+    if (this.walk.active) return this.updateOnFoot(dt, I);
     const alt = this.pos.y;
     const skiff = !this.craft.userData.parts, yaw0 = this.yaw;
     this.bank = this.bank || 0;
@@ -878,7 +890,10 @@ export class EarthView {
     const gh = this.groundHeight();
     // a low drop waits for the terrain under it, then settles at the asked height above it
     if (this.dropAGL) {
-      if (gh !== null && this.heightZoom(this.info.lat, this.info.lon) >= 11) { this.pos.y = gh + this.dropAGL; this.dropAGL = 0; this.camOff = null; }
+      if (gh !== null && this.heightZoom(this.info.lat, this.info.lon) >= 11) {
+        this.pos.y = gh + this.dropAGL; this.dropAGL = 0; this.camOff = null;
+        if (this.dropWalk) { this.dropWalk = false; this.land(); }
+      }
       else { this.pos.addScaledVector(fwd, -this.speed * dt); this.updateGeo(); } // hover until it's there
     }
     if (gh !== null && this.pos.y < gh + 25) {
@@ -888,14 +903,7 @@ export class EarthView {
     if (this.pos.y > 140000) { this.pos.y = 140000; this.pitch = Math.min(this.pitch, 0); }
 
     // floating origin keeps float precision near the camera
-    if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) {
-      this.origin = { lat: this.info.lat, lon: this.info.lon };
-      this.originM.x = (this.originM.x + this.pos.x) % 1e6;
-      this.originM.z = (this.originM.z + this.pos.z) % 1e6;
-      if (this.flyPt) { this.flyPt.x -= this.pos.x; this.flyPt.z -= this.pos.z; } // the fly-by camera shifts with the world
-      this.pos.x = 0; this.pos.z = 0;
-      this.tileAcc = 99;
-    }
+    if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
 
     // skiff + plasma sheath on fast descent through thick air
     this.craft.position.copy(this.pos);
@@ -912,9 +920,14 @@ export class EarthView {
     this.plasma.scale.setScalar(10 + heat * 16);
 
     this.updateCamera(dt, fwd, suit);
+    this.updateWorld(dt, fwd, gh, suit);
+  }
+
+  // everything that isn't the craft: sky, weather, terrain, cities, clouds, HUD info
+  updateWorld(dt, fwd, gh, suit) {
     const k = suit ? 0.4 : 1;
     const horizon = Math.sqrt(2 * R * Math.max(50, this.pos.y)) * 1.25 + 20000;
-    this.camera.near = this.view === 'cockpit' ? 0.05 : Math.min((this.pos.y > 20000 ? 4 : 1) * k, this.camera.position.distanceTo(this.pos) * 0.2);
+    this.camera.near = this.walk.active ? 0.08 : this.view === 'cockpit' ? 0.05 : Math.min((this.pos.y > 20000 ? 4 : 1) * k, this.camera.position.distanceTo(this.pos) * 0.2);
     this.camera.far = horizon;
     this.camera.updateProjectionMatrix();
 
@@ -1003,8 +1016,50 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000 });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, onFoot: this.walk.active, canLand: !this.walk.active && agl < 400 && !this.walk.loading });
     this.updateNav();
+  }
+
+  // move the floating origin to where you are now
+  recenter() {
+    const dx = this.pos.x, dz = this.pos.z;
+    this.origin = { lat: this.info.lat, lon: this.info.lon };
+    this.originM.x = (this.originM.x + dx) % 1e6;
+    this.originM.z = (this.originM.z + dz) % 1e6;
+    if (this.flyPt) { this.flyPt.x -= dx; this.flyPt.z -= dz; } // the fly-by camera shifts with the world
+    this.walk.shift(dx, dz);
+    if (this.walk.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
+    this.pos.x = 0; this.pos.z = 0;
+    this.tileAcc = 99;
+  }
+
+  // ---------------- on foot
+  // step out onto the ground below (LAND, or a walking drop)
+  land() {
+    const gh = this.groundAtXZ(this.pos.x, this.pos.z);
+    this.autopilot = false;
+    this.speed = 0;
+    this.walk.start(new THREE.Vector3(this.pos.x, gh + 0.5, this.pos.z), Math.PI - this.yaw).then(() => { this.craft.visible = false; });
+  }
+  // call the craft back and fly off from where you stand
+  takeOff() {
+    if (!this.walk.active) return;
+    const P = this.walk.pos;
+    this.pos.set(P.x, Math.max(P.y, this.groundAtXZ(P.x, P.z)) + 40, P.z);
+    this.yaw = Math.PI - this.walk.ctrl.yaw; this.pitch = 0.15; this.speed = 90;
+    this.walk.stop();
+    this.craft.visible = true;
+    this.camOff = null; this.flyPt = null;
+  }
+  updateOnFoot(dt, I) {
+    if (I.lift > 0) I.jump = true; // ▲ jumps on touch screens
+    this.walk.update(dt, I, this.camera);
+    this.pos.copy(this.walk.pos);
+    this.updateGeo();
+    if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
+    this.speed = Math.hypot(this.walk.ctrl.vel.x, this.walk.ctrl.vel.z);
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    this.updateWorld(dt, fwd, this.groundHeight(), false);
   }
 
   // ---------------- camera views (VIEW button / C key)
