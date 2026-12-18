@@ -13,6 +13,7 @@ import { OsmLayer, OSM_CREDIT } from './osm/osmLayer.js';
 import { EarthWalk } from './earthWalk.js';
 import { EarthDrive } from './drive/earthDrive.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
+import { StreetLife } from './osm/streetLife.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -484,6 +485,7 @@ export class EarthView {
     this.walk = new EarthWalk(this); // on foot
     this.drive = new EarthDrive(this); // cars and street races
     this.air = new EarthAir(this); // light aircraft and hang gliders
+    this.life = new StreetLife(this); // traffic and people on the real streets
     this.info = { alt: 0, agl: 0, speed: 0, lat: 0, lon: 0, mach: 0, target: null, markers: [], autopilot: false, local: '', sun: { x: 0, y: 0, vis: 0 } };
     this.view = 'chase';
     this.time = 0;
@@ -1013,6 +1015,7 @@ export class EarthView {
       project: (lat, lon, out) => { project(this.origin, lat, lon, tmpP); return out.set(tmpP.x, 0, tmpP.z); },
     });
     this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
+    this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
     const cityVecs = Object.entries(this.future.cities).slice(0, 4);
     let glow = 0;
     for (const [id, c] of cityVecs) {
@@ -1080,6 +1083,7 @@ export class EarthView {
     this.walk.shift(dx, dz);
     this.drive.shift(dx, dz);
     this.air.shift(dx, dz);
+    this.life.shift(dx, dz);
     if (this.walk.active || this.drive.active || this.air.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
     this.pos.x = 0; this.pos.z = 0;
     this.tileAcc = 99;

@@ -362,7 +362,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       }
       const n = pts.length / 2;
       if (n < 2) continue;
-      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3 }); // v0: its first ribbon vertex
+      // v0: its first ribbon vertex; sw: sidewalk width each side (0: none drawn)
+      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3, sw: city ? (cls <= 3 ? 3.2 : 2.4) : 0 });
       const j0 = kd === 0 && (deg.get(key(line[0].x, line[0].y)) || 0) >= 3, j1 = kd === 0 && (deg.get(key(line[line.length - 1].x, line[line.length - 1].y)) || 0) >= 3;
       // cumulative length
       const run = [0];
