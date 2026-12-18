@@ -267,6 +267,9 @@ async function boot() {
   app.setMode('local');
   // start aboard the station (Eden at Earth), on foot and free to explore; the Earth Drop console and the hangar are inside
   if (app.canEnterShip()) app.setMode('ship');
+  // dev only: ?drop=<activity id> (e.g. tokyo-walk) jumps straight to that Earth drop
+  const devDrop = import.meta.env.DEV && new URLSearchParams(location.search).get('drop');
+  if (devDrop && app.mode === 'ship') setTimeout(() => app.shipView.earthDrop('act', devDrop), 800);
   resize();
   progress(1, 'READY');
   if (!state.seenIntro) app.hud.showIntro();
@@ -314,6 +317,13 @@ async function boot() {
       lens.uniforms.uTime.value = now * 0.001 % 100;
       const sun = app.mode === 'local' ? app.localView.info.sun : null;
       lens.uniforms.uSun.value.set(sun ? sun.x / innerWidth : 0.5, sun ? 1 - sun.y / innerHeight : 0.5, sun ? sun.vis : 0);
+      // down in Earth's streets the image is drawn clean, like an anime frame: no colour fringing, light grain,
+      // and bloom only for real lights
+      const street = app.mode === 'earth' && app.earthView.streetLevel;
+      lens.uniforms.uCA.value = street ? 0 : 0.012;
+      lens.uniforms.uGrain.value = street ? 0.012 : 0.035;
+      bloom.threshold = street ? 0.97 : 0.88;
+      bloom.strength = street ? 0.5 : 0.75;
       composer.render();
     } else renderer.render(view.scene, view.camera);
     if (app.mode === 'map') labels.render(view.scene, view.camera);

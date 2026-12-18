@@ -1,0 +1,507 @@
+import * as THREE from 'three';
+import { vehicleModel } from '../drive/vehicleModels.js';
+import { PeopleRenderer, randomLook } from './streetPeople.js';
+import { haptic } from '../../telegram.js';
+
+// STREET LIFE: traffic on the real roads and people on the real pavements around you.
+//
+// Everyone moves along OpenStreetMap centrelines (the same ones the roads are drawn from): cars keep to their
+// lane on the correct side for the country, follow one-way streets, turn at real junctions, queue behind each
+// other and stop for you; people walk the sidewalks and footpaths, stand about, jump out of the way of a car
+// coming at them and get knocked flat if you don't brake. Only the ones near you exist: as you move, those left
+// behind are recycled ahead.
+//
+// A junction is where two roads share a vertex; a spatial hash of the road vertices around you finds them.
+
+// left-hand traffic, roughly by country (boxes): Japan, UK & Ireland, Australia, New Zealand, South Asia,
+// Thailand, Malaysia / Singapore / Indonesia, Hong Kong, southern Africa
+const LHT = [
+  [24, 46, 122, 146], [49.8, 61, -11, 1.8], [-44, -10, 112, 154], [-48, -34, 166, 179], [5.5, 36.5, 60.5, 92.7],
+  [5.5, 20.5, 97.3, 105.7], [-11, 7.5, 95, 141], [22.15, 22.57, 113.83, 114.45], [-35, -22, 16, 33],
+];
+export const leftHandTraffic = (lat, lon) => LHT.some(([a, b, c, d]) => lat > a && lat < b && lon > c && lon < d);
+
+const CAR_SPEED = { motorway: 27, trunk: 20, primary: 14, secondary: 13, tertiary: 11, minor: 8.5, service: 5, raceway: 12, busway: 9 };
+const CELL = 4; // junction hash cell (m)
+const _m = new THREE.Matrix4(), _b = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (a) => a[(Math.random() * a.length) | 0];
+
+// ---------------------------------------------------------------- a body moving along road polylines
+// at vertex v heading to v + dir, t metres past v
+function segLen(P, v, dir) { const w = v + dir; return Math.hypot(P[w * 2] - P[v * 2], P[w * 2 + 1] - P[v * 2 + 1]); }
+
+const PAINT = [0xffffff, 0xffffff, 0xd8dade, 0x9aa0a8, 0x3a3d42, 0x24262b, 0x8c1c22, 0x1f3e7a, 0x2f4f3f, 0xc9b99a];
+
+export class StreetLife {
+  constructor(view) {
+    this.view = view;
+    this.osm = view.osm;
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    view.scene.add(this.group);
+    this.cars = [];
+    this.peds = [];
+    this.on = false;
+    this.idx = null; // { map, ver, x, z, car: [], ped: [] }
+    this.idxT = 0;
+    this.lht = false;
+    const low = (navigator.hardwareConcurrency || 4) <= 4;
+    this.maxCars = low ? 12 : 24;
+    this.maxPeds = low ? 60 : 130;
+    this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, this.maxPeds + 40);
+    this.cafes = [];
+    this.lightMat = { head: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.6, 3.8) }), tail: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2) }) };
+    this.lightGeo = new THREE.BoxGeometry(0.32, 0.12, 0.05);
+  }
+
+  // ---------------- the junction index: road vertices around (x, z), hashed
+  buildIndex(x, z) {
+    const R = 560, map = new Map(), car = [], ped = [];
+    const add = (r, kind) => {
+      const P = r.pts, n = P.length / 2;
+      for (let v = 0; v < n; v++) {
+        const px = P[v * 2], pz = P[v * 2 + 1];
+        if (Math.abs(px - x) > R || Math.abs(pz - z) > R) continue;
+        const k = `${Math.floor(px / CELL)},${Math.floor(pz / CELL)}`;
+        let a = map.get(k); if (!a) map.set(k, (a = []));
+        const e = { r, v, x: px, z: pz };
+        a.push(e);
+        if (kind & 1) car.push(e);
+        if (kind & 2) ped.push(e);
+      }
+    };
+    for (const t of this.osm.tiles.values()) {
+      if (!t.mesh || !t.roads) continue;
+      const c = t.mesh.position, S = t.S || 2500;
+      if (x < c.x - S - R || x > c.x + 2 * S + R || z < c.z - 2 * S - R || z > c.z + S + R) continue; // loose: tiles are rotated slightly
+      for (const r of t.roads) {
+        if (r.bridge && r.hw > 5) { add(r, 1); continue; }
+        const drive = r.hw >= 2.4 && r.cls !== 'raceway' ? 1 : 0;
+        const walk = r.cls !== 'motorway' && r.cls !== 'trunk' ? 2 : 0;
+        if (drive | walk) add(r, drive | walk);
+      }
+      for (const r of t.paths || []) add(r, 2);
+    }
+    this.idx = { map, ver: this.osm.roadVer, org: this.view.origin, x, z, car, ped };
+    this.findCafes(x, z);
+  }
+
+  findCafes(x, z) {
+    const old = new Map(this.cafes.map((c) => [c.key, c]));
+    const list = [], v = new THREE.Vector3(), n = new THREE.Vector3();
+    for (const t of this.osm.tiles.values()) {
+      const signs = t.mesh && t.data.b?.signs;
+      if (!signs) continue;
+      t.mesh.updateMatrixWorld(true);
+      signs.forEach((sg, i) => {
+        if (!sg.awning) return;
+        v.set(sg.x + sg.nx * 1.75, 0, sg.z + sg.nz * 1.75).applyMatrix4(t.mesh.matrixWorld);
+        const d = Math.hypot(v.x - x, v.z - z);
+        if (d > 220) return;
+        n.set(sg.nx, 0, sg.nz).transformDirection(t.mesh.matrixWorld);
+        const key = t.key + ':' + i;
+        const prev = old.get(key);
+        list.push({
+          key, d, x: v.x, z: v.z, y: this.view.groundAtXZ(v.x, v.z),
+          yaw: Math.atan2(n.x, -n.z) + Math.PI / 2, // chairs either side, along the shopfront
+          diners: prev ? prev.diners : [0, 1].map(() => (Math.random() < 0.55 ? { look: randomLook(this.asia), phase: rand(0, 6.3) } : null)),
+        });
+      });
+    }
+    list.sort((a, b) => a.d - b.d);
+    this.cafes = list.slice(0, 18);
+  }
+
+  // roads meeting road r at vertex v (excluding r itself)
+  junction(r, v) {
+    const P = r.pts, x = P[v * 2], z = P[v * 2 + 1];
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), out = [];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const a = this.idx.map.get(`${cx + i},${cz + j}`);
+      if (!a) continue;
+      for (const e of a) if (e.r !== r && (e.x - x) ** 2 + (e.z - z) ** 2 < 2.5) out.push(e);
+    }
+    return out;
+  }
+
+  // the same road after its tile was re-placed (floating origin moved)
+  resolve(a) {
+    if (a.r.org === this.view.origin) return true;
+    const t = this.osm.tiles.get(a.r.tk);
+    const list = t?.mesh && (a.r.cls === 'path' || a.r.cls === 'track' ? t.paths : t.roads);
+    const r = list?.[a.r.ri];
+    if (!r || r.org !== this.view.origin) return false;
+    a.r = r;
+    return true;
+  }
+
+  // move a along its road by ds; at vertices maybe turn (cars obey one-way); returns false if stuck
+  advance(a, ds, isCar) {
+    for (let guard = 0; guard < 8 && ds > 0; guard++) {
+      const P = a.r.pts, n = P.length / 2;
+      const L = segLen(P, a.v, a.dir);
+      if (a.t + ds < L) { a.t += ds; return true; }
+      ds -= L - a.t;
+      a.v += a.dir; a.t = 0;
+      const end = a.v + a.dir < 0 || a.v + a.dir > n - 1;
+      // options at this vertex
+      const hx = P[a.v * 2] - P[(a.v - a.dir) * 2], hz = P[a.v * 2 + 1] - P[(a.v - a.dir) * 2 + 1], hl = Math.hypot(hx, hz) || 1;
+      const opts = [];
+      if (end || Math.random() < (isCar ? 0.3 : 0.25)) {
+        for (const e of this.junction(a.r, a.v)) {
+          const Q = e.r.pts, m = Q.length / 2;
+          if (isCar && (e.r.hw < 2.4 || (e.r.bridge && e.r.hw <= 5))) continue;
+          if (!isCar && (e.r.cls === 'motorway' || e.r.cls === 'trunk')) continue;
+          for (const d of [1, -1]) {
+            if (e.v + d < 0 || e.v + d > m - 1) continue;
+            if (isCar && e.r.oneway && d < 0) continue;
+            const ox = Q[(e.v + d) * 2] - Q[e.v * 2], oz = Q[(e.v + d) * 2 + 1] - Q[e.v * 2 + 1];
+            const c = (ox * hx + oz * hz) / ((Math.hypot(ox, oz) || 1) * hl);
+            if (c < -0.6) continue; // no U-turns
+            opts.push({ e, d, c });
+          }
+        }
+      }
+      if (opts.length) {
+        // prefer going roughly straight on, but take turns
+        const o = Math.random() < 0.5 ? opts.reduce((b, q) => (q.c > b.c ? q : b)) : pick(opts);
+        a.r = o.e.r; a.v = o.e.v; a.dir = o.d;
+        if (isCar) this.pickLane(a);
+        else this.pickSide(a, true);
+      } else if (end) {
+        if (isCar && a.r.oneway) return false; // a one-way dead end: recycle
+        a.dir = -a.dir; // turn round
+        if (!isCar) a.side = -a.side;
+      }
+    }
+    return true;
+  }
+
+  // centreline point and heading of a
+  where(a, out) {
+    const P = a.r.pts, w = a.v + a.dir;
+    const x0 = P[a.v * 2], z0 = P[a.v * 2 + 1];
+    let dx = P[w * 2] - x0, dz = P[w * 2 + 1] - z0;
+    const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+    out.x = x0 + dx * a.t; out.z = z0 + dz * a.t; out.dx = dx; out.dz = dz;
+    return out;
+  }
+
+  pickLane(c) {
+    const r = c.r, lanes = r.oneway ? Math.max(1, Math.floor((2 * r.hw) / 3.1)) : Math.max(1, Math.floor(r.hw / 3.1));
+    const k = (Math.random() * lanes) | 0;
+    // offset to the right of travel (left in left-hand-traffic countries); one-way roads use the whole width
+    c.lane = r.oneway ? -r.hw + ((k + 0.5) * 2 * r.hw) / lanes : ((k + 0.5) * r.hw) / lanes;
+    if (this.lht && !r.oneway) c.lane = -c.lane;
+    c.vmax = (CAR_SPEED[r.cls] || 9) * c.temper;
+  }
+  pickSide(p, keep) {
+    const r = p.r;
+    if (!keep || p.side === 0) p.side = Math.random() < 0.5 ? -1 : 1;
+    if (r.cls === 'path' || r.cls === 'track') { p.off = rand(-0.5, 0.5); return; }
+    // sidewalk centre, or the verge of a road without one
+    p.off = r.sw > 0 ? r.hw + r.sw * rand(0.3, 0.75) : r.hw + rand(0.8, 1.4);
+  }
+
+  // ---------------- spawning
+  spawnSpot(list, fx, fz, r0, r1, want) {
+    for (let i = 0; i < 30; i++) {
+      const e = pick(list);
+      const d = Math.hypot(e.x - fx, e.z - fz);
+      if (d < r0 || d > r1) continue;
+      if (want && !want(e)) continue;
+      return e;
+    }
+    return null;
+  }
+  spawnCar(fx, fz, r0, r1) {
+    const e = this.spawnSpot(this.idx.car, fx, fz, r0, r1, (q) => q.r.hw >= 2.4 && !(q.r.bridge && q.r.hw <= 5) && (q.r.cls !== 'service' || Math.random() < 0.2));
+    if (!e) return null;
+    const n = e.r.pts.length / 2;
+    let dir = e.r.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
+    if (e.v + dir < 0 || e.v + dir > n - 1) { if (e.r.oneway) return null; dir = -dir; }
+    // reuse a parked body if there is one, else make one
+    let c = this.cars.find((q) => !q.live);
+    if (!c) {
+      if (this.cars.length >= this.maxCars) return null;
+      c = this.makeCar();
+    }
+    Object.assign(c, { live: true, r: e.r, v: e.v, dir, t: 0, speed: 0, stun: 0, temper: rand(0.85, 1.1), fresh: true });
+    c.shove.set(0, 0, 0);
+    this.pickLane(c);
+    c.speed = c.vmax * 0.7;
+    c.group.visible = true;
+    return c;
+  }
+  makeCar() {
+    const busy = this.taxiCity;
+    const type = Math.random() < (busy ? 0.35 : 0.12) ? 'taxi' : Math.random() < 0.08 ? 'sports' : 'sedan';
+    const group = new THREE.Group();
+    this.group.add(group);
+    const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: type === 'taxi' ? 4.6 : 4.2, lights: [] };
+    vehicleModel(type).then((m) => {
+      if (type === 'sedan') {
+        // a paint colour per car
+        const tint = new THREE.Color(pick(PAINT));
+        m.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiply(tint); } });
+      }
+      group.add(m);
+      if (m.userData.size) c.len = m.userData.size.z;
+      const L = c.len / 2;
+      for (const [x, z, mat] of [[-0.6, -L + 0.12, 'head'], [0.6, -L + 0.12, 'head'], [-0.62, L - 0.1, 'tail'], [0.62, L - 0.1, 'tail']]) {
+        const b = new THREE.Mesh(this.lightGeo, this.lightMat[mat]);
+        b.position.set(x, 0.72, z);
+        b.visible = false;
+        group.add(b); c.lights.push(b);
+      }
+    });
+    this.cars.push(c);
+    return c;
+  }
+  spawnPed(fx, fz, r0, r1) {
+    const e = this.spawnSpot(this.idx.ped, fx, fz, r0, r1, (q) => q.r.sw > 0 || q.r.cls === 'path' || Math.random() < 0.35);
+    if (!e) return null;
+    const n = e.r.pts.length / 2;
+    let dir = Math.random() < 0.5 ? 1 : -1;
+    if (e.v + dir < 0 || e.v + dir > n - 1) dir = -dir;
+    if (this.peds.length >= this.maxPeds) return null;
+    const idle = Math.random() < 0.18;
+    const p = {
+      r: e.r, v: e.v, dir, t: idle ? 0 : rand(0, 4), side: 0, off: 0,
+      speed: idle ? 0 : rand(1.05, 1.6), scale: rand(0.92, 1.06), phase: rand(0, 6.3), idle,
+      pos: new THREE.Vector3(), yaw: rand(-Math.PI, Math.PI), fresh: true, push: new THREE.Vector3(), down: 0, fly: new THREE.Vector3(), spin: 0, flee: 0,
+      look: randomLook(this.asia),
+    };
+    this.pickSide(p, false);
+    this.peds.push(p);
+    // people standing about often stand in twos, facing each other
+    if (idle && Math.random() < 0.65 && this.peds.length < this.maxPeds) {
+      const q = { ...p, look: randomLook(this.asia), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
+      q.off = p.off + (p.off > 1 ? -0.85 : 0.85);
+      p.buddy = q; q.buddy = p;
+      this.peds.push(q);
+    }
+    return p;
+  }
+
+  // ---------------- per frame
+  // focus: where you are (walker, car, aircraft or camera); agl: height above ground
+  update(dt, focus, agl, lat, lon) {
+    const on = agl < 260 && this.osm.group.visible;
+    if (!on) {
+      if (this.on) this.clear();
+      this.on = false;
+      return;
+    }
+    this.on = true;
+    this.group.visible = true;
+    dt = Math.min(dt, 0.05);
+    const fx = focus.x, fz = focus.z;
+    // the region decides the side of the road, the people and the taxis
+    this.lht = leftHandTraffic(lat, lon);
+    this.asia = lat > -11 && lat < 46 && lon > 95 && lon < 146;
+    this.taxiCity = Math.hypot(lat - 40.75, lon + 73.98) < 0.3 || Math.hypot(lat - 35.68, lon - 139.75) < 0.5;
+    // keep the index current: you moved, tiles came or went, or the origin shifted
+    this.idxT -= dt;
+    const I = this.idx;
+    if (!I || I.org !== this.view.origin || (this.idxT <= 0 && (I.ver !== this.osm.roadVer || !I.car.length || Math.hypot(fx - I.x, fz - I.z) > 150))) {
+      this.buildIndex(fx, fz);
+      this.idxT = 1.5;
+    }
+    if (!this.idx.car.length && !this.idx.ped.length) return;
+    const night = this.osm.U.uNight.value;
+    const dense = this.denseAt(fx, fz);
+    const wantCars = Math.round(this.maxCars * (dense ? 1 : 0.55) * (1 - 0.45 * night));
+    const wantPeds = Math.round(this.maxPeds * (dense ? 1 : 0.3) * (1 - 0.6 * night));
+    // fill up: close by while the street is empty, then further out (where they appear less obviously)
+    const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
+    for (let i = 0, k = live; i < 3 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
+    for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, 150);
+    this.updateCars(dt, fx, fz, night);
+    this.updatePeds(dt, fx, fz);
+  }
+
+  denseAt(x, z) {
+    for (const t of this.osm.tiles.values()) {
+      if (!t.mesh) continue;
+      const c = t.mesh.position, S = t.S || 2500;
+      if (x >= c.x - 50 && x <= c.x + S + 50 && z >= c.z - 50 && z <= c.z + S + 50) return !!t.data.dense; // tiles run east (+x) and south (+z) from their NW corner
+    }
+    return true;
+  }
+
+  updateCars(dt, fx, fz, night) {
+    const W = {}, drive = this.view.drive, walk = this.view.walk;
+    const me = drive.active ? drive.car : null;
+    const walker = walk.active && walk.ctrl ? walk.ctrl.pos : null;
+    const live = this.cars.filter((c) => c.live);
+    for (const c of live) {
+      if (!this.resolve(c)) continue;
+      // too far: recycle
+      if (Math.hypot(c.pos.x - fx, c.pos.z - fz) > 420 && !c.fresh) { this.park(c); continue; }
+      // who's ahead of us in our lane? (other cars, you, people on the road)
+      const fwx = Math.sin(c.yaw), fwz = -Math.cos(c.yaw);
+      let gap = 60;
+      const look = (x, z, r) => {
+        const rx = x - c.pos.x, rz = z - c.pos.z, along = rx * fwx + rz * fwz;
+        if (along <= 0 || along > 40) return;
+        const lat = Math.abs(rx * -fwz + rz * fwx);
+        if (lat < r) gap = Math.min(gap, along);
+      };
+      for (const o of live) if (o !== c) look(o.pos.x, o.pos.z, 1.7);
+      if (me) look(me.pos.x, me.pos.z, 2.0);
+      if (walker) look(walker.x, walker.z, 1.6);
+      for (const p of this.peds) if (p.flee > 0 || p.down > 0) look(p.pos.x, p.pos.z, 1.4);
+      const want = c.stun > 0 ? 0 : Math.min(c.vmax, Math.max(0, (gap - c.len - 2.2) * 0.8));
+      c.speed += THREE.MathUtils.clamp(want - c.speed, -9 * dt, 3.2 * dt);
+      c.stun -= dt;
+      if (!this.advance(c, c.speed * dt, true)) { this.park(c); continue; }
+      // place: centreline + lane offset, smoothed round corners
+      this.where(c, W);
+      const tx = W.x - W.dz * c.lane + c.shove.x, tz = W.z + W.dx * c.lane + c.shove.z;
+      c.shove.multiplyScalar(Math.exp(-dt * 0.6));
+      const yawT = Math.atan2(W.dx, -W.dz);
+      if (c.fresh) { c.pos.set(tx, 0, tz); c.yaw = yawT; c.fresh = false; }
+      else {
+        const k = 1 - Math.exp(-dt * 7);
+        c.pos.x += (tx - c.pos.x) * k; c.pos.z += (tz - c.pos.z) * k;
+        c.yaw += Math.atan2(Math.sin(yawT - c.yaw), Math.cos(yawT - c.yaw)) * (1 - Math.exp(-dt * 5));
+      }
+      c.pos.y = this.view.groundAtXZ(c.pos.x, c.pos.z);
+      c.group.position.copy(c.pos);
+      c.group.rotation.set(0, -c.yaw, 0);
+      const lit = night > 0.35;
+      for (const b of c.lights) b.visible = lit;
+      if (me) this.bump(me, c);
+    }
+  }
+
+  park(c) { c.live = false; c.group.visible = false; c.fresh = true; }
+
+  // your car against a traffic car: three circles each
+  bump(me, c) {
+    const r = 1.0;
+    const mf = [Math.sin(me.yaw), -Math.cos(me.yaw)], cf = [Math.sin(c.yaw), -Math.cos(c.yaw)];
+    for (const a of [-0.3, 0, 0.3]) for (const b of [-0.3, 0, 0.3]) {
+      const ax = me.pos.x + mf[0] * me.len * a, az = me.pos.z + mf[1] * me.len * a;
+      const bx = c.pos.x + cf[0] * c.len * b, bz = c.pos.z + cf[1] * c.len * b;
+      let nx = ax - bx, nz = az - bz;
+      const d = Math.hypot(nx, nz);
+      if (d >= 2 * r || d < 1e-4) continue;
+      nx /= d; nz /= d;
+      const push = 2 * r - d;
+      me.pos.x += nx * push * 0.7; me.pos.z += nz * push * 0.7;
+      c.shove.x -= nx * push * 0.3; c.shove.z -= nz * push * 0.3;
+      const vn = me.vel.x * nx + me.vel.z * nz;
+      if (vn < 0) {
+        me.vel.x -= 1.4 * vn * nx; me.vel.z -= 1.4 * vn * nz; me.vel.multiplyScalar(0.8);
+        if (-vn > 4) { me.crash = Math.min(1, -vn / 20); haptic(-vn > 12 ? 'heavy' : 'medium'); c.shove.x -= nx * -vn * 0.15; c.shove.z -= nz * -vn * 0.15; }
+        c.stun = Math.max(c.stun, 3 + Math.min(5, -vn * 0.3));
+        c.speed = 0;
+      }
+      me.sync();
+    }
+  }
+
+  updatePeds(dt, fx, fz) {
+    const W = {}, drive = this.view.drive, walk = this.view.walk;
+    const me = drive.active ? drive.car : null;
+    const walker = walk.active && walk.ctrl ? walk.ctrl.pos : null;
+    const R = this.people;
+    R.begin();
+    for (let i = this.peds.length - 1; i >= 0; i--) {
+      const p = this.peds[i];
+      if (!this.resolve(p)) continue;
+      if (Math.hypot(p.pos.x - fx, p.pos.z - fz) > 190 && !p.fresh) { this.peds.splice(i, 1); continue; }
+      if (p.down > 0) {
+        // knocked flat: fly, land, lie there, get up
+        p.down -= dt;
+        p.fly.y -= 9.81 * dt;
+        p.pos.addScaledVector(p.fly, dt);
+        const g = this.view.groundAtXZ(p.pos.x, p.pos.z);
+        if (p.pos.y <= g) { p.pos.y = g; p.fly.multiplyScalar(0.4); p.fly.y = 0; }
+        p.spin = Math.min(Math.PI / 2, p.spin + dt * 9);
+        if (p.down <= 0) { p.push.set(p.pos.x, 0, p.pos.z); p.spin = 0; p.back = true; }
+      } else {
+        // a car bearing down: jump clear; your car arriving at speed: knocked over
+        if (me && Math.abs(me.speed) > 3) {
+          const rx = p.pos.x - me.pos.x, rz = p.pos.z - me.pos.z, d = Math.hypot(rx, rz);
+          const sp = Math.abs(me.speed);
+          if (d < me.len * 0.5 + 0.5) {
+            p.down = 4; p.fly.set(me.vel.x * 0.7 + (rx / (d || 1)) * 2, 2 + sp * 0.12, me.vel.z * 0.7 + (rz / (d || 1)) * 2);
+            p.spin = 0; haptic('medium');
+          } else if (d < 9 + sp * 0.4 && p.flee <= 0) {
+            const vx = me.vel.x / sp, vz = me.vel.z / sp, along = rx * vx + rz * vz;
+            const lat = rx * -vz + rz * vx;
+            if (along > 0 && Math.abs(lat) < 2.5) { p.flee = 1.6; p.fleeX = -vz * Math.sign(lat || 1); p.fleeZ = vx * Math.sign(lat || 1); }
+          }
+        }
+        const run = p.flee > 0;
+        p.flee -= dt;
+        const speed = run ? 4.2 : p.speed;
+        if (!p.idle || run) this.advance(p, (run ? p.speed : speed) * dt, false);
+        this.where(p, W);
+        let tx = W.x - W.dz * p.off * p.side, tz = W.z + W.dx * p.off * p.side;
+        if (run) { p.push.x += p.fleeX * 4.2 * dt; p.push.z += p.fleeZ * 4.2 * dt; }
+        // step round you
+        if (walker) {
+          const rx = p.pos.x - walker.x, rz = p.pos.z - walker.z, d = Math.hypot(rx, rz);
+          if (d < 0.9 && d > 1e-3) { p.push.x += (rx / d) * (0.9 - d); p.push.z += (rz / d) * (0.9 - d); }
+        }
+        if (p.back) { // getting back to the pavement after a fall
+          p.push.set(p.pos.x - tx, 0, p.pos.z - tz);
+          p.back = false;
+        }
+        p.push.multiplyScalar(Math.exp(-dt * (run ? 0.3 : 0.8)));
+        tx += p.push.x; tz += p.push.z;
+        const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
+        if (p.fresh) { p.pos.set(tx, 0, tz); p.yaw = yawT; p.fresh = false; }
+        else {
+          const k = 1 - Math.exp(-dt * 8);
+          p.pos.x += (tx - p.pos.x) * k; p.pos.z += (tz - p.pos.z) * k;
+          p.yaw += Math.atan2(Math.sin(yawT - p.yaw), Math.cos(yawT - p.yaw)) * (1 - Math.exp(-dt * 6));
+        }
+        p.pos.y = this.view.groundAtXZ(p.pos.x, p.pos.z);
+        p.phase += dt * (p.idle && !run ? 0 : speed * 4.3);
+      }
+      p.gait = p.down > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
+      R.draw(p);
+    }
+    // café tables at real cafés, with people sitting at them
+    const sitter = { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, sit: 1, phase: 0 };
+    for (const c of this.cafes) {
+      if (Math.hypot(c.x - fx, c.z - fz) > 160) continue;
+      R.table(c.x, c.y, c.z, c.yaw);
+      const ax = Math.cos(c.yaw), az = Math.sin(c.yaw);
+      c.diners.forEach((d, k) => {
+        if (!d) return;
+        const side = k ? 1 : -1;
+        d.phase += dt;
+        sitter.pos.set(c.x + side * 0.62 * ax, c.y, c.z + side * 0.62 * az);
+        sitter.yaw = Math.atan2(-side * ax, side * az);
+        sitter.look = d.look; sitter.phase = d.phase;
+        sitter.look2 = 0.12 + Math.sin(d.phase * 0.7) * 0.08; // glancing down at the table, up again
+        sitter.turn = Math.sin(d.phase * 0.31) * 0.3;
+        R.draw(sitter);
+      });
+    }
+    R.end();
+  }
+
+  // floating origin moved: everything we placed in scene space moves with it
+  shift(dx, dz) {
+    for (const c of this.cars) { c.pos.x -= dx; c.pos.z -= dz; c.group.position.copy(c.pos); }
+    for (const p of this.peds) { p.pos.x -= dx; p.pos.z -= dz; }
+    for (const c of this.cafes) { c.x -= dx; c.z -= dz; }
+  }
+
+  clear() {
+    for (const c of this.cars) this.park(c);
+    this.peds.length = 0;
+    this.cafes = [];
+    this.people.begin(); this.people.end();
+    this.group.visible = false;
+    this.idx = null;
+  }
+}
