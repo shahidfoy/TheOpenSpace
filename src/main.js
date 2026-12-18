@@ -188,6 +188,11 @@ async function boot() {
       app.earthView.enter(sp.lat, sp.lon, 100000, sp.heading);
       app.hud.toast(`Atmospheric entry at ${Math.abs(sp.lat).toFixed(1)}°${sp.lat >= 0 ? 'N' : 'S'} ${Math.abs(sp.lon).toFixed(1)}°${sp.lon >= 0 ? 'E' : 'W'} · pick a destination`, 'good');
     }
+    // leaving Earth flight: re-entry salvage goes straight to Eden's stores
+    if (app.flight === 'earth' && m !== 'earth' && m !== 'map' && app.earthView.debris.total()) {
+      const got = S.deposit(state, 'earth', app.earthView.debris.take());
+      setTimeout(() => app.hud.toast(`Delivered ${Math.round(got)} t of re-entry salvage to Eden`, 'good'), 900);
+    }
     if (app.flight === 'surface' && m !== 'surface' && m !== 'map') {
       if (app.surfaceView.cargoTotal()) app.surfaceView.unload();
       app.surfaceView.leave();
