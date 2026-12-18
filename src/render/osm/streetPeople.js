@@ -70,13 +70,14 @@ function partGeometries() {
 const P = {
   skinAsia: [0xf6dcc8, 0xf3d2bb, 0xeecaae], skin: [0xf6dcc8, 0xeccab0, 0xd8a982, 0xb07a52, 0x7c5236],
   hairAsia: [0x1a1820, 0x1f1a1c, 0x2a2026, 0x2c2a3a, 0x8f939c, 0x3a2a22], hair: [0x1a1820, 0x3a2a22, 0x6a4a30, 0xb88a52, 0xd9c08a, 0x8f939c, 0x2c2a3a],
-  jacket: [0x1f2433, 0x2a2d36, 0xf1efe9, 0x3d4a5c, 0xe07a2a, 0x8a1e2a, 0x5a6b54, 0xc9b28a, 0x161618],
+  jacket: [0x1f2433, 0x2a2d36, 0xf1efe9, 0x3d4a5c, 0xe07a2a, 0x8a1e2a, 0x5a6b54, 0xc9b28a, 0x161618, 0xff4f8b, 0x2fd3e0, 0xf5d21f, 0x7b5cff, 0x161618],
   shirt: [0xf4f4f2, 0xe9e3d6, 0x1d1d20, 0x9cc4e4, 0xf0b8c4, 0xf2d06b, 0x8a8f96],
   trousers: [0x1c2030, 0x18181b, 0x3c5a85, 0x55595f, 0xb8a98a, 0x2f3540],
   skirt: [0x4a4d57, 0x2a2f45, 0x1d1d22, 0x7a2a32, 0xb9b2a6],
   socks: [0x18181b, 0x18181b, 0xf2f2f2, 0x2a2a3a],
-  shoes: [0xf2f2f2, 0xdadde2, 0x1a1a1a, 0xc8383a, 0x5a3b26],
-  bag: [0x1d1d22, 0x2a3a4a, 0x7a4a2a, 0xd0c4ae, 0xe07a2a],
+  shoes: [0xf2f2f2, 0xdadde2, 0x1a1a1a, 0xc8383a, 0x5a3b26, 0xff4f8b, 0xf5d21f, 0x2fd3e0],
+  bag: [0x1d1d22, 0x2a3a4a, 0x7a4a2a, 0xd0c4ae, 0xe07a2a, 0x2fd3e0, 0xff4f8b],
+  dyed: [0xff7ec4, 0xe8eaf2, 0x4fb3ff, 0xb48cff, 0xff6a4a], // street-culture hair colours
   eyes: 0x2a1f2c,
 };
 const pick = (a) => a[(Math.random() * a.length) | 0];
@@ -91,7 +92,7 @@ export function randomLook(asia) {
   const L = {
     outfit, hair, jacketOn, hood: outfit !== 'suit' && jacketOn && Math.random() < 0.45,
     bag: Math.random() < 0.55 ? (outfit === 'suit' ? 'shoulderBag' : pick(['backpack', 'shoulderBag'])) : null,
-    skin: C(pick(asia ? P.skinAsia : P.skin)), hairC: C(pick(asia ? P.hairAsia : P.hair)),
+    skin: C(pick(asia ? P.skinAsia : P.skin)), hairC: C(pick(Math.random() < 0.14 ? P.dyed : asia ? P.hairAsia : P.hair)),
     jacket: C(outfit === 'suit' ? pick([0x1c2030, 0x24262c, 0x3a3d44]) : pick(P.jacket)),
     shirt: C(outfit === 'suit' ? 0xf4f4f2 : pick(P.shirt)),
     legs: C(outfit === 'suit' ? 0x1c2030 : pick(P.trousers)), skirt: C(pick(P.skirt)), socks: C(pick(P.socks)),

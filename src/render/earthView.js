@@ -875,6 +875,11 @@ export class EarthView {
     return this.groundHeight(g.lat, g.lon, raw) ?? 0;
   }
 
+  // where feet and tyres rest at (x, z): the terrain, or the road / pavement drawn just above it
+  standAtXZ(x, z) {
+    return this.groundAtXZ(x, z) + (this.osm?.surfaceLift(x, z) || 0);
+  }
+
   // ground height under a scene-space point
   groundAt(p) {
     const g = unproject(this.origin, p.x, p.z);
@@ -902,7 +907,13 @@ export class EarthView {
 
   // ---------------- real Sun + star field for this place and moment
   updateSky() {
-    const t = simNow(this.app.state);
+    let t = simNow(this.app.state);
+    // dev only: ?hour=13 shows the sky (and light) at that local solar time, for art review at any hour
+    const devHour = import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('hour')) : NaN;
+    if (Number.isFinite(devHour)) {
+      const now = ((t / 3600000 + this.info.lon / 15) % 24 + 24) % 24;
+      t += ((((devHour - now) % 24) + 36) % 24 - 12) * 3600000;
+    }
     const qE = bodyQuat('earth', t);
     const qInv = qE.clone().invert();
     const sunW = new THREE.Vector3(...(() => { const p = helioAU(BODY.earth, t); return [-p[0], -p[2], p[1]]; })()).normalize();

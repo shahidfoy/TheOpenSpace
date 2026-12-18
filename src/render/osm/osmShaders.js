@@ -80,6 +80,12 @@ function bind(mat, U, defs) {
 const FACADE = /* glsl */ `
 varying vec4 vFac; varying vec2 vFUv;
 vec3 fEmit = vec3(0.0);
+// street-culture accents (display colour): hot pink, cyan, acid yellow, orange, violet, mint
+vec3 accent(float r) {
+  r = fract(r) * 6.0;
+  return r < 1.0 ? vec3(1.0, 0.24, 0.55) : r < 2.0 ? vec3(0.1, 0.82, 0.92) : r < 3.0 ? vec3(1.0, 0.84, 0.12)
+       : r < 4.0 ? vec3(1.0, 0.45, 0.12) : r < 5.0 ? vec3(0.56, 0.36, 1.0) : vec3(0.3, 0.95, 0.62);
+}
 void facade(inout vec3 alb) {
   // snap the per-building values: interpolation leaves float noise that a hash would turn into speckle
   float st = floor(vFac.x + 0.5), seed = floor(vFac.y * 997.0 + 0.5) / 997.0, H = vFac.z, fl = floor(vFac.w + 0.5);
@@ -94,10 +100,27 @@ void facade(inout vec3 alb) {
       alb *= 0.88 + 0.14 * vn(vPw.xz * 2.5) + 0.08 * vn(vPw.xz * 0.15);
     } else if (st < 22.5) { // AC units: grille stripes
       alb *= 0.9 + 0.1 * step(0.5, fract(vPw.y * 6.0));
+    } else if (st > 23.5 && st < 24.5) { // zinc mansard: standing seams and a dormer window in every bay
+      vec2 c = vec2(fract(vFUv.x), vFUv.y);
+      vec2 w = max(fwidth(vec2(vFUv.x, vFUv.y)), vec2(1e-4));
+      float sx = vFUv.x * 6.0;
+      vec3 z = pow(alb, vec3(1.0 / 2.2));
+      z *= 0.94 + 0.1 * band(fract(sx), 0.5, 0.1, fwidth(sx));
+      z *= 0.9 + 0.12 * smoothstep(0.0, 1.0, c.y);
+      float dorm = box2(c, vec2(0.28, 0.1), vec2(0.72, 0.82), w), gl = box2(c, vec2(0.36, 0.16), vec2(0.64, 0.66), w);
+      float cap = box2(c, vec2(0.24, 0.74), vec2(0.76, 0.86), w);
+      vec3 stone = vec3(0.9, 0.86, 0.76);
+      z = mix(z, stone, max(dorm, cap));
+      float id = floor(vFUv.x) + seed * 31.0;
+      vec3 inner = mix(vec3(0.1, 0.12, 0.16), vec3(0.75, 0.72, 0.66), 0.35 * step(0.6, hh(vec2(id, 7.0))));
+      z = mix(z, inner, gl);
+      z = mix(z, vec3(0.92), gl * band(c.x, 0.5, 0.025, w.x)); // the casement's centre bar
+      alb = pow(z, vec3(2.2));
+      fEmit = gl * step(hh(vec2(id, 3.0)), 0.4) * uNight * vec3(0.32, 0.2, 0.1);
     }
     return;
   }
-  bool noWin = mod(fl, 2.0) > 0.5, shop = fl > 1.5;
+  bool noWin = mod(fl, 2.0) > 0.5, shop = mod(floor(fl / 2.0), 2.0) > 0.5, fesc = fl > 3.5;
   float v = uv.y;
   vec3 wall = pow(alb, vec3(1.0 / 2.2)); // vertex colours are linear; patterns are worked in display colour
   // per style: storey height, the window box in a bay x storey cell, frame colour
@@ -108,8 +131,10 @@ void facade(inout vec3 alb) {
   else if (st < 3.5) { fh = 3.2; a = vec2(0.22, 0.3); b = vec2(0.78, 0.84); }
   else if (st < 4.5) { fh = 2.9; a = vec2(0.27, 0.32); b = vec2(0.73, 0.8); }
   else if (st < 5.5) { fh = 5.5; a = vec2(0.08, 0.72); b = vec2(0.92, 0.9); frame = wall * 0.8; }
-  else               { fh = 3.5; a = vec2(0.3, 0.2); b = vec2(0.7, 0.86); frame = vec3(0.97, 0.95, 0.9); }
-  float G = shop ? 4.3 : fh;          // ground floor height
+  else if (st < 6.5) { fh = 3.5; a = vec2(0.3, 0.2); b = vec2(0.7, 0.86); frame = vec3(0.97, 0.95, 0.9); }
+  else               { fh = 3.2; a = vec2(0.28, 0.08); b = vec2(0.72, 0.9); frame = min(wall * 1.1 + 0.03, vec3(1.0)); fw = 0.07; }
+  bool haus = st > 6.5 && st < 7.5;
+  float G = haus ? 4.8 : shop ? 4.3 : fh;          // ground floor height (Haussmann: shop + entresol)
   float s = v < G ? 0.0 : floor((v - G) / fh) + 1.0;
   float y0 = s < 0.5 ? 0.0 : G + (s - 1.0) * fh, yh = s < 0.5 ? G : fh;
   vec2 c = vec2(fract(uv.x), (v - y0) / yh);
@@ -128,6 +153,16 @@ void facade(inout vec3 alb) {
   if (st > 4.5 && st < 5.5) wall *= 0.95 + 0.05 * sin(uv.x * 190.0);
   // storey lines on offices and apartments (slab edges)
   if ((st > 0.5 && st < 2.5) && s > 0.5) wall *= 1.0 - 0.12 * band(c.y, 0.0, 0.07, w.y);
+  // Haussmann: rusticated (grooved) stone at the base, a cornice over every storey, heavier at the first and second
+  float topS = floor((H - G) / fh + 0.001);
+  if (haus) {
+    if (s < 0.5) wall *= 1.0 - 0.28 * band(fract(v / 0.55), 0.0, 0.07, fwidth(v / 0.55));
+    else {
+      float heavy = (s < 1.5 || s > 1.5 && s < 2.5) ? 1.0 : 0.0;
+      wall = mix(wall, min(wall * 1.12 + 0.04, vec3(1.0)), band(c.y, 0.97, 0.06 + 0.06 * heavy, w.y));
+      wall *= 1.0 - (0.22 + 0.15 * heavy) * band(c.y, 0.91, 0.05, w.y); // the cornice's shadow
+    }
+  }
   bool top = v > H - 0.05;
   bool can = !noWin && !top && y0 + yh <= H + 0.05 && v > 0.0;
   float win = can ? box2(c, a, b, w) : 0.0;
@@ -140,16 +175,100 @@ void facade(inout vec3 alb) {
   vec3 V = normalize(cameraPosition - vPw), N = normalize(vNw);
   vec3 Rf = reflect(-V, N);
   vec3 sky = Rf.y < 0.0 ? uSkyH * 0.55 : mix(uSkyH, uSkyZ, smoothstep(0.0, 0.6, Rf.y));
+  sky = mix(vec3(dot(sky, vec3(0.3, 0.59, 0.11))), sky, 0.3) * vec3(0.9, 1.0, 1.02); // muted, slightly teal glass
   float fres = 0.3 + 0.7 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  vec3 inner = vec3(0.1, 0.12, 0.15) * (0.6 + 0.8 * hh(id * 3.1 + seed));
+  vec3 inner = vec3(0.13, 0.15, 0.18) * (0.7 + 0.8 * hh(id * 3.1 + seed));
+  if (shop && s < 0.5) { // a shop interior: warm light, a counter line and shelving silhouettes behind the glass
+    inner = mix(vec3(0.2, 0.17, 0.14), vec3(0.34, 0.27, 0.2), hh(id + 0.5));
+    inner *= 0.75 + 0.35 * step(0.5, fract(c.x * 5.0 + hh(id) * 3.0)) * step(0.3, c.y) * step(c.y, 0.62);
+    inner = mix(inner, vec3(0.08, 0.07, 0.07), step(c.y, 0.22));
+  }
   vec3 glass = mix(inner, sky * (1.0 - 0.75 * uNight), fres * (st < 0.5 ? 0.9 : 0.65));
+  // the anime glint: two parallel diagonal highlight streaks across the pane, painted rather than reflected
+  float dg = c.x * 0.9 + c.y * 0.55 + hh(id + seed) * 0.6;
+  float glint = max(band(fract(dg), 0.42, 0.13, 0.02), 0.6 * band(fract(dg), 0.6, 0.05, 0.02));
+  glass = mix(glass, mix(sky, vec3(0.95, 0.97, 1.0), 0.6), glint * 0.55 * (1.0 - uNight) * step(0.35, hh(id * 1.3 + seed)));
   // apartments: a balcony rail across the lower part of each window
   if (st > 1.5 && st < 2.5 && can) { float rail = box2(c, vec2(-0.1, 0.0), vec2(1.1, 0.34), w); glass = mix(glass, wall * 1.04, rail * 0.9); frm *= 1.0 - rail; }
+  // Haussmann: net curtains behind the French windows; wrought-iron balconies (a continuous one on the second and
+  // top storeys, a balconette at every other window)
+  float iron = 0.0;
+  if (haus && can && s > 0.5) {
+    glass = mix(glass, vec3(0.78, 0.76, 0.72), 0.45 * step(0.55, r) * box2(c, a + vec2(0.04, 0.04), b - vec2(0.04, 0.3), w));
+    bool cont = (s > 1.5 && s < 2.5) || abs(s - topS) < 0.5;
+    vec2 ra = cont ? vec2(-0.1, 0.0) : vec2(a.x - 0.06, a.y), rb = cont ? vec2(1.1, 0.3) : vec2(b.x + 0.06, 0.32);
+    float rail = box2(c, ra, rb, w);
+    float bars = max(band(fract(uv.x * 9.0), 0.5, 0.22, fwidth(uv.x * 9.0)), max(band(c.y, rb.y - 0.015, 0.03, w.y), band(c.y, ra.y + 0.03, 0.025, w.y)));
+    float scroll = band(length(vec2(fract(uv.x * 4.5) - 0.5, (c.y - 0.16) * 2.2)), 0.22, 0.05, 0.02); // ironwork curls
+    iron = rail * clamp(max(bars, scroll), 0.0, 1.0);
+    if (cont) wall = mix(wall, wall * 0.7, box2(c, vec2(-0.1, -0.04), vec2(1.1, 0.0), w)); // the balcony slab's shadow line
+  }
+  // New York walk-ups: black iron fire escapes over two bays, a landing at every storey and ladders between them
+  if (fesc && s > 0.5 && y0 + yh <= H + 0.05) {
+    float bx = mod(floor(uv.x) + floor(seed * 5.0), 5.0);
+    if (bx > 0.5 && bx < 2.5) {
+      float x2 = (bx - 1.0 + c.x) * 0.5;
+      float land = box2(c, vec2(-0.1, 0.0), vec2(1.1, 0.05), w);
+      float rails = box2(c, vec2(-0.1, 0.05), vec2(1.1, 0.33), w) * max(band(fract(uv.x * 10.0), 0.5, 0.18, fwidth(uv.x * 10.0)), band(c.y, 0.32, 0.025, w.y));
+      float dir = mod(s, 2.0) > 0.5 ? x2 : 1.0 - x2;
+      float lad = band(c.y, mix(0.05, 1.0, dir), 0.06, w.y) * step(0.12, x2) * step(x2, 0.88);
+      iron = max(iron, clamp(land + rails * 0.85 + lad, 0.0, 1.0));
+      wall *= 1.0 - 0.25 * box2(c, vec2(-0.1, -0.08), vec2(1.1, 0.0), w);
+    }
+  }
   float lit = step(hh(id * 1.7 + seed * 3.0), shop && s < 0.5 ? 0.95 : st < 1.5 ? 0.45 : 0.33);
   vec3 lampC = mix(vec3(1.0, 0.76, 0.48), vec3(0.82, 0.9, 1.0), step(0.65, hh(id + 0.31)));
   vec3 detail = mix(wall, frame, frm);
   detail = mix(detail, glass, win);
   detail = mix(detail, vec3(0.16, 0.17, 0.19), fascia);
+  detail = mix(detail, vec3(0.08, 0.085, 0.1), iron);
+  // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
+  // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city.
+  if (s < 0.5 && v > 0.0 && v < G && st < 7.5 && !top) {
+    float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
+    bool bare = win < 0.5 || noWin;
+    float mv = fwidth(v);
+    float wm = 1.0 - max(win, fascia); // paint and paper go on the wall, never over the glass
+    if (bare && r2 < 0.26 && !haus) { // a roller shutter, ribbed, often tagged
+      float sh = box2(vec2(c.x, v), vec2(0.06, 0.0), vec2(0.94, min(G * 0.72, 3.0)), vec2(w.x, mv));
+      vec3 sc = mix(vec3(0.62, 0.64, 0.66), accent(r3) * 0.55 + 0.25, step(0.7, r3));
+      sc *= 0.86 + 0.14 * band(fract(v / 0.09), 0.5, 0.5, mv / 0.09);
+      detail = mix(detail, sc, sh);
+    }
+    if (r2 > 0.3 && r2 < 0.58) { // a cluster of posters, pasted over each other
+      for (int k = 0; k < 3; k++) {
+        float fk = float(k), rk = hh(id + vec2(fk * 3.1, seed));
+        vec2 p0 = vec2(0.12 + fk * 0.26 + rk * 0.05, 1.05 + rk * 0.3), sz = vec2(0.22 + rk * 0.06, 0.75 + rk * 0.3);
+        vec2 q = vec2((c.x - p0.x) / sz.x, (v - p0.y) / sz.y);
+        float pst = box2(q, vec2(0.0), vec2(1.0), vec2(w.x / sz.x, mv / sz.y));
+        vec3 pc = mix(vec3(0.95, 0.93, 0.88), accent(rk + fk * 0.37), step(0.55, q.y));
+        pc = mix(pc, vec3(0.1, 0.08, 0.12), band(q.y, 0.66, 0.07, 0.01) * step(0.1, q.x) * step(q.x, 0.8));              // headline
+        pc = mix(pc, vec3(0.25), step(q.y, 0.45) * step(0.15, q.y) * band(fract(q.y * 7.0), 0.5, 0.25, 0.05) * step(0.1, q.x) * step(q.x, 0.9 - 0.4 * hh(vec2(floor(q.y * 7.0), rk)))); // body text
+        pc = mix(pc, accent(rk + 0.5), box2(q, vec2(0.55, 0.2), vec2(0.9, 0.45), vec2(0.01)) * step(0.5, rk));           // a graphic block
+        detail = mix(detail, pc, pst * wm);
+      }
+    }
+    if (r2 > (haus ? 0.94 : 0.8) || (bare && !haus && r2 < 0.1)) { // graffiti: chunky outlined lettering low on the wall
+      vec2 gq = vec2(uv.x * 3.2 + seed * 11.0, v * 1.4);
+      float f = vn(gq) * 0.65 + vn(gq * 2.3 + 4.0) * 0.35;
+      float zone = box2(vec2(c.x, v), vec2(0.04, 0.25), vec2(0.96, 1.9), vec2(0.05, 0.12)) * wm;
+      float fill = smoothstep(0.54, 0.56, f) * zone, edge = (smoothstep(0.49, 0.51, f) - smoothstep(0.54, 0.56, f)) * zone;
+      vec3 g1 = accent(r3), g2 = accent(r3 + 0.33);
+      vec3 gc = mix(g1, g2, smoothstep(0.3, 1.7, v + 0.3 * sin(uv.x * 9.0)));
+      gc = mix(gc, vec3(1.0), 0.6 * band(f, 0.6, 0.015, 0.01)); // a highlight stroke
+      detail = mix(detail, gc, fill);
+      detail = mix(detail, vec3(0.06, 0.04, 0.08), edge);
+    }
+    if (st > 4.5 && st < 5.5 && r3 < 0.5) { // hazard stripes along a warehouse base
+      float hz = box2(vec2(c.x, v), vec2(-0.1, 0.0), vec2(1.1, 0.7), vec2(w.x, mv));
+      detail = mix(detail, mix(vec3(0.08), vec3(1.0, 0.8, 0.1), step(0.5, fract((uv.x * 2.0 + v) * 1.2))), hz);
+    }
+    if (r3 > 0.8) { // stickers
+      vec2 sq = vec2(c.x * 9.0, v * 6.0);
+      float st2 = step(0.86, hh(floor(sq) + seed)) * box2(fract(sq), vec2(0.15), vec2(0.85), vec2(0.05)) * box2(vec2(c.x, v), vec2(0.0, 0.9), vec2(1.0, 2.0), vec2(0.01));
+      detail = mix(detail, accent(hh(floor(sq) + 1.7)), st2 * wm);
+    }
+  }
   if (top) detail = wall * 1.08 * (1.0 - 0.3 * band(v, H + 0.02, 0.06, fwidth(v)));
   // far away: the average of the pattern
   float wa = can ? (b.x - a.x) * (b.y - a.y) : 0.0;

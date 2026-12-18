@@ -22,8 +22,8 @@ export const CARS = {
   van: { vmax: 40, accel: 5, brake: 12, steer: 0.5, grip: 6, wheelbase: 3.1 },
   sports: { vmax: 86, accel: 12, brake: 20, steer: 0.55, grip: 10, wheelbase: 2.5 },
   // two wheels: lean into turns, a rider on the seat (seat: height of the saddle, m)
-  motorbike: { vmax: 72, accel: 10.5, brake: 18, steer: 0.5, grip: 9, wheelbase: 1.45, bike: true, seat: 0.8, wid: 0.75 },
-  bicycle: { vmax: 13, accel: 2.4, brake: 7, steer: 0.62, grip: 8, wheelbase: 1.05, bike: true, seat: 0.9, wid: 0.6 },
+  motorbike: { vmax: 72, accel: 10.5, brake: 18, steer: 0.5, grip: 9, wheelbase: 1.45, bike: true, seat: 0.8, wid: 0.75, riderZ: 0.12 },
+  bicycle: { vmax: 13, accel: 2.4, brake: 7, steer: 0.62, grip: 8, wheelbase: 1.05, bike: true, seat: 0.9, wid: 0.6, riderZ: 0.3, pedal: true },
 };
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 
@@ -228,7 +228,7 @@ export class EarthDrive {
     const r = this.view.osm.nearestRoad(x, z, 300);
     const car = new Car(type);
     this.view.scene.add(car.group);
-    const ground = (a, b) => this.view.groundAtXZ(a, b);
+    const ground = (a, b) => this.view.standAtXZ(a, b);
     if (r) {
       let yaw = Math.atan2(r.dx, -r.dz);
       if (Math.cos(yaw - yawHint) < 0) yaw += Math.PI;
@@ -248,10 +248,21 @@ export class EarthDrive {
     const mount = (ch) => {
       if (this.car !== car || !ch) return;
       car.group.add(ch.root);
-      ch.root.position.set(0, car.spec.seat - ch.height * 0.5, 0.12);
+      ch.root.position.set(0, car.spec.seat - ch.height * 0.5, car.spec.riderZ ?? 0.12);
       ch.root.rotation.set(0, Math.PI, 0); // the character faces +z, the bike -z
       ch.root.visible = true;
-      setPose(ch, 'bike');
+      // on a bicycle the legs turn the cranks, at a cadence that follows the road speed (one turn per ~2 m)
+      let crank = 0;
+      setPose(ch, car.spec.pedal ? 'bicycle' : 'bike', car.spec.pedal ? (H, dt) => {
+        crank += (car.speed / 2.1) * Math.PI * 2 * dt;
+        for (const [side, ph] of [['left', 0], ['right', Math.PI]]) {
+          const a = Math.sin(crank + ph), b = Math.cos(crank + ph);
+          const up = H.getNormalizedBoneNode(`${side}UpperLeg`), lo = H.getNormalizedBoneNode(`${side}LowerLeg`), ft = H.getNormalizedBoneNode(`${side}Foot`);
+          if (up) up.rotation.x = 1.6 + 0.3 * a;
+          if (lo) lo.rotation.x = -1.45 - 0.4 * a + 0.15 * b;
+          if (ft) ft.rotation.x = 0.15 * b;
+        }
+      } : null);
       this.rider = ch;
     };
     if (car.spec.bike) { if (this.view.walk.ch) mount(this.view.walk.ch); else this.view.walk.loadChar().then(mount).catch(() => {}); }
@@ -357,7 +368,7 @@ export class EarthDrive {
     const c = this.car;
     this.colT -= dt;
     if (this.colT <= 0) { this.view.osm.collidersNear(c.pos.x, c.pos.z, 120, this.cols); this.colT = 0.2; }
-    const ground = (x, z) => this.view.groundAtXZ(x, z);
+    const ground = (x, z) => this.view.standAtXZ(x, z);
     c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols });
     this.updateRace(dt);
     this.rider?.update(dt);

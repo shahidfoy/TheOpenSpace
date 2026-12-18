@@ -10,6 +10,12 @@ const P = {
     leftUpperLeg: [1.25, 0, -0.25], rightUpperLeg: [1.25, 0, 0.25], leftLowerLeg: [-1.35, 0, 0], rightLowerLeg: [-1.35, 0, 0],
     leftUpperArm: [0, -0.8, -0.1], rightUpperArm: [0, 0.8, 0.1], leftLowerArm: [0, -0.4, 0], rightLowerArm: [0, 0.4, 0],
   },
+  // road bicycle: a long reach, back flat-ish, hands on the hoods (the legs are driven by the cranks)
+  bicycle: {
+    hips: [-0.5, 0, 0], spine: [-0.1, 0, 0], chest: [-0.05, 0, 0], neck: [0.45, 0, 0], head: [0.25, 0, 0],
+    leftUpperLeg: [1.6, 0, -0.1], rightUpperLeg: [1.6, 0, 0.1], leftLowerLeg: [-1.45, 0, 0], rightLowerLeg: [-1.45, 0, 0],
+    leftUpperArm: [0, -1.0, -0.2], rightUpperArm: [0, 1.0, 0.2], leftLowerArm: [0, -0.15, 0], rightLowerArm: [0, 0.15, 0],
+  },
   // prone under a hang glider: the root is tipped forward separately; arms up to the control bar
   glide: {
     spine: [0.1, 0, 0], neck: [0.9, 0, 0], head: [0.2, 0, 0],

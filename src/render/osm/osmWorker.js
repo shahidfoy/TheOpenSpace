@@ -21,8 +21,10 @@ const ROAD = {
   rail: [1.6, 1, 11], transit: [1.4, 1, 12],
 };
 // facade styles (the shader draws each): 0 glass tower, 1 office bands, 2 apartment balconies, 3 small mixed-use,
-// 4 house, 5 warehouse, 6 classic masonry
-const BAY = [1.5, 1.8, 3.0, 2.6, 3.0, 6.0, 2.8];
+// 4 house, 5 warehouse, 6 classic masonry (brick: London terraces, New York walk-ups with fire escapes),
+// 7 Haussmann (Paris and continental European city blocks: dressed stone, tall French windows, iron balconies,
+// under a zinc mansard roof with dormers and chimney stacks)
+const BAY = [1.5, 1.8, 3.0, 2.6, 3.0, 6.0, 2.8, 2.6];
 // pastel, slightly desaturated walls in the anime-street look; an OSM colour wins where mapped
 const WALLS = [
   [[0.78, 0.84, 0.88], [0.7, 0.78, 0.84], [0.82, 0.83, 0.85]], // glass: mullion / spandrel tint
@@ -32,9 +34,19 @@ const WALLS = [
   [[0.96, 0.94, 0.9], [0.92, 0.86, 0.76], [0.84, 0.88, 0.9], [0.95, 0.9, 0.84]],
   [[0.74, 0.77, 0.8], [0.82, 0.8, 0.74], [0.66, 0.72, 0.78]],
   [[0.86, 0.6, 0.5], [0.72, 0.46, 0.38], [0.9, 0.84, 0.72], [0.94, 0.88, 0.76], [0.82, 0.74, 0.62]],
+  [[0.93, 0.88, 0.78], [0.9, 0.85, 0.74], [0.95, 0.91, 0.82], [0.88, 0.83, 0.72]], // Lutetian limestone
 ];
+// regional wall palettes (display colour) that replace a style's default where the local architecture says so
+const REGION_WALLS = {
+  uk6: [[0.66, 0.36, 0.28], [0.58, 0.32, 0.26], [0.74, 0.46, 0.34], [0.8, 0.66, 0.5], [0.62, 0.42, 0.34]], // London stock and red brick
+  ny6: [[0.6, 0.38, 0.32], [0.5, 0.33, 0.29], [0.66, 0.46, 0.38], [0.46, 0.35, 0.31], [0.74, 0.58, 0.48]], // walk-up brick, brownstone
+  south7: [[0.92, 0.78, 0.58], [0.88, 0.66, 0.48], [0.94, 0.86, 0.7], [0.84, 0.58, 0.44], [0.9, 0.82, 0.66]], // Mediterranean ochres
+  north7: [[0.86, 0.84, 0.78], [0.78, 0.82, 0.8], [0.92, 0.86, 0.74], [0.84, 0.72, 0.64], [0.74, 0.78, 0.84]], // central / northern pastels
+};
 const lin = (c) => c.map((v) => Math.pow(v, 2.2));
 for (const p of WALLS) for (let i = 0; i < p.length; i++) p[i] = lin(p[i].map((v) => v * 0.82));
+for (const k of Object.keys(REGION_WALLS)) REGION_WALLS[k] = REGION_WALLS[k].map((c) => lin(c.map((v) => v * 0.82)));
+const ZINC = lin([0.42, 0.47, 0.53]), CHIMNEY = lin([0.78, 0.6, 0.48]);
 const ROOFS_PITCHED = [[0.62, 0.3, 0.22], [0.3, 0.33, 0.38], [0.44, 0.3, 0.24], [0.36, 0.42, 0.5], [0.52, 0.52, 0.5]];
 const ROOFS_FLAT = [[0.7, 0.71, 0.72], [0.62, 0.63, 0.64], [0.78, 0.78, 0.76], [0.58, 0.6, 0.62]].map(lin);
 for (let i = 0; i < ROOFS_PITCHED.length; i++) ROOFS_PITCHED[i] = lin(ROOFS_PITCHED[i]);
@@ -141,11 +153,14 @@ function buildings(layer, S, region, pois) {
       let style;
       if (minH > 0 && h - minH < 8) style = 1;
       else if (h >= 45) style = r1 < 0.6 ? 0 : 1;
-      else if (area > 2000 && h < 16) style = 5;
-      else if (h <= 10 && area < 260) style = 4;
+      else if (area > 2000 && h < (region.eu ? 9 : 16)) style = 5;
+      else if (h <= 10 && area < 260) style = region.uk && r1 < 0.6 ? 6 : 4;
+      else if (region.eu && h < 40) style = region.uk ? (r1 < 0.75 ? 6 : 3) : (r1 < (region.fr ? 0.92 : 0.7) ? 7 : r1 < 0.85 ? 6 : 3); // European city blocks
+      else if (region.nyc && h < 40) style = r1 < 0.7 ? 6 : r1 < 0.85 ? 3 : 1;
       else if (h >= 20) style = r1 < 0.15 ? 0 : r1 < 0.4 ? 1 : r1 < 0.75 || asia ? 2 : 6;
       else style = r1 < 0.5 ? 3 : r1 < 0.8 && !asia ? 6 : 2;
-      const pal = WALLS[style];
+      const pal = (style === 6 && region.uk && REGION_WALLS.uk6) || (style === 6 && region.americas && REGION_WALLS.ny6)
+        || (style === 7 && !region.fr && (region.south ? REGION_WALLS.south7 : REGION_WALLS.north7)) || WALLS[style];
       let c = hexRGB(p.colour);
       if (c) c = lin(c.map((v) => v * 0.8 + 0.2)); // OSM colour, lifted into the pastel range
       else c = pal[hash % pal.length];
@@ -172,9 +187,12 @@ function buildings(layer, S, region, pois) {
       // roof shape: small simple near-rectangles get a pitched roof (gable or hipped), the rest are flat with a parapet
       const rect = poly.length === 1 && outer.length === 5 && style === 4 ? rectOf(P) : null;
       const rise = rect ? Math.min(rect.short * 0.38, 3.2) : 0;
-      const parapet = !rect && h > 6 && minH === 0 ? 0.9 : 0;
-      footprints.push({ ring: P, h: h + rise * 0.5, minH });
-      const flags = shop ? 2 : 0;
+      const mansard = style === 7 && !rect && minH === 0 && h > 9 && area > 60;
+      const parapet = !rect && !mansard && h > 6 && minH === 0 ? 0.9 : 0;
+      const mRise = mansard ? Math.min(3.4, 1.6 + h * 0.06) : 0, mIn = mansard ? Math.min(1.7, mRise * 0.55) : 0;
+      footprints.push({ ring: P, h: h + rise * 0.5 + mRise * 0.6, minH });
+      // flag bits for the facade shader: 1 no windows, 2 shopfront, 4 fire escapes (New York walk-ups)
+      const flags = (shop ? 2 : 0) + (style === 6 && region.americas && h > 9 && R() < 0.75 ? 4 : 0);
       const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
       const top = h + parapet;
       // walls: every edge of every ring. u counts window bays (a whole number per edge, so windows never cut at a
@@ -250,7 +268,42 @@ function buildings(layer, S, region, pois) {
         }
       } else {
         const flat = [], holes = [];
-        for (let ri = 0; ri < poly.length; ri++) {
+        let roofH = h;
+        if (mansard) {
+          // a zinc mansard: each wall edge slopes in by mIn over mRise (dormers are drawn on it), then the
+          // flat top sits on the inset outline. Every ring is inset toward the building's solid side.
+          const insetRings = poly.map((r, ri) => {
+            let A = 0; for (let i = 0; i < r.length - 1; i++) A += r[i].x * r[i + 1].y - r[i + 1].x * r[i].y;
+            const sg = (A > 0 ? 1 : -1) * (ri ? -1 : 1);
+            return offsetRing(r.slice(0, -1).map((q) => [q.x * k, q.y * k]), mIn, -sg);
+          });
+          for (let ri = 0; ri < poly.length; ri++) {
+            const o = poly[ri].slice(0, -1).map((q) => [q.x * k, q.y * k]), n2 = insetRings[ri], m = o.length;
+            for (let i = 0; i < m; i++) {
+              const j = (i + 1) % m;
+              const a0 = [o[i][0], h, o[i][1]], b0 = [o[j][0], h, o[j][1]], b1 = [n2[j][0], h + mRise, n2[j][1]], a1 = [n2[i][0], h + mRise, n2[i][1]];
+              const L = Math.hypot(b0[0] - a0[0], b0[2] - a0[2]);
+              if (L < 0.05) continue;
+              let nrmF = faceN(a0, b0, b1);
+              const mx = (a0[0] + b0[0]) / 2, mz = (a0[2] + b0[2]) / 2, ix = (a1[0] + b1[0]) / 2, iz = (a1[2] + b1[2]) / 2;
+              const outward = (mx - ix) * nrmF[0] + (mz - iz) * nrmF[2] > 0;
+              const nb2 = Math.max(1, Math.round(L / BAY[7]));
+              const f4 = [24, (hash % 997) / 997, h + mRise, 0];
+              if (outward) quad(a0, b0, b1, a1, nrmF, ZINC, f4, [0, 0, nb2, 0, nb2, 1, 0, 1], walls);
+              else { nrmF = nrmF.map((v) => -v); quad(b0, a0, a1, b1, nrmF, ZINC, f4, [nb2, 0, 0, 0, 0, 1, nb2, 1], walls); }
+            }
+          }
+          for (let ri = 0; ri < insetRings.length; ri++) { if (ri) holes.push(flat.length / 2); for (const q of insetRings[ri]) flat.push(q[0], q[1]); }
+          roofH = h + mRise;
+          // chimney stacks along the ridge line: tall dressed-stone boxes, a Paris roofline's signature
+          const nCh = Math.min(6, 1 + Math.floor(area / 220));
+          const ring0 = insetRings[0];
+          for (let j = 0; j < nCh && ring0.length > 2; j++) {
+            const q = ring0[Math.floor(R() * ring0.length)], q2 = ring0[(ring0.indexOf(q) + 1) % ring0.length];
+            const t = R(), px = q[0] + (q2[0] - q[0]) * t, pz = q[1] + (q2[1] - q[1]) * t;
+            box(px, roofH - 0.2, pz, 0.7 + R() * 1.4, 1.3 + R() * 0.8, 0.5, CHIMNEY, 23);
+          }
+        } else for (let ri = 0; ri < poly.length; ri++) {
           if (ri) holes.push(flat.length / 2);
           const r = poly[ri];
           for (let i = 0; i < r.length - 1; i++) flat.push(r[i].x * k, r[i].y * k);
@@ -258,7 +311,8 @@ function buildings(layer, S, region, pois) {
         const tri = earcut(flat, holes, 2);
         const s = pos.length / 3;
         for (let i = 0; i < flat.length; i += 2) {
-          pos.push(flat[i], h, flat[i + 1]); nrm.push(0, 1, 0); col.push(rc[0], rc[1], rc[2]); bid.push(b); fac.push(21, 0, h, 0);
+          const rcc = mansard ? ZINC : rc;
+          pos.push(flat[i], roofH, flat[i + 1]); nrm.push(0, 1, 0); col.push(rcc[0], rcc[1], rcc[2]); bid.push(b); fac.push(21, 0, roofH, 0);
           uv.push(flat[i], flat[i + 1]);
         }
         for (let i = 0; i < tri.length; i += 3) {
@@ -267,7 +321,7 @@ function buildings(layer, S, region, pois) {
           if (uz * vx - ux * vz > 0) roofs.push(s + a, s + b1, s + c1); else roofs.push(s + a, s + c1, s + b1);
         }
         // rooftop plant on big flat roofs: AC units, a water tank, a stair housing (all solid boxes)
-        if (minH === 0 && area > 250 && h > 7) {
+        if (minH === 0 && area > 250 && h > 7 && !mansard) {
           const n = Math.min(7, 1 + Math.floor(area / 500));
           for (let j = 0; j < n; j++) {
             const ti = Math.floor(R() * (tri.length / 3)) * 3;
@@ -298,6 +352,24 @@ function buildings(layer, S, region, pois) {
     },
     grid, outlines,
   };
+}
+// a ring ([[x, z], ...], open) moved d metres along each edge's normal (sg picks the side), with mitred corners
+// clamped so sharp corners don't shoot out
+function offsetRing(r, d, sg) {
+  const m = r.length, out = [];
+  for (let i = 0; i < m; i++) {
+    const p = r[(i + m - 1) % m], c = r[i], n = r[(i + 1) % m];
+    let e1x = c[0] - p[0], e1z = c[1] - p[1], e2x = n[0] - c[0], e2z = n[1] - c[1];
+    const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1;
+    e1x /= l1; e1z /= l1; e2x /= l2; e2z /= l2;
+    const n1x = sg * e1z, n1z = -sg * e1x, n2x = sg * e2z, n2z = -sg * e2x;
+    let bx = n1x + n2x, bz = n1z + n2z; const bl = Math.hypot(bx, bz);
+    if (bl < 1e-4) { bx = n1x; bz = n1z; } else { bx /= bl; bz /= bl; }
+    const cosH = Math.max(0.5, bx * n1x + bz * n1z);
+    const dd = Math.min(d / cosH, d * 2, Math.min(l1, l2) * 0.45);
+    out.push([c[0] + bx * dd, c[1] + bz * dd]);
+  }
+  return out;
 }
 function nearEdge(x, z, P) { const e = nearestEdge(x, z, P); return e ? e.d : Infinity; }
 function nearestEdge(x, z, P) {
@@ -332,7 +404,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   const walk = new Buf();
   const lines = [];
-  const items = []; // props: [type, x, z, rotY, scale, seed]: 0 tree, 1 conifer, 2 street lamp, 3 utility pole
+  const items = []; // props: [type, x, z, rotY, scale, seed]: 0 tree, 1 conifer, 2 street lamp, 3 utility pole, 4 shrub
   const wires = []; // [x0, z0, x1, z1] pole to pole
   const spans = []; // [x0, y0, z0, x1, y1, z1] single cables (y above the ground): drops to buildings, across the street
   const k = S / EXT;
@@ -401,7 +473,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       if (city) { ribbon(hw + sw, hw, 3, walk, [sw, 0]); ribbon(-hw, -hw - sw, 3, walk, [0, sw]); }
       // street props along the line: lamps (or utility poles carrying wires, in Asia and the Americas), trees
       if (kd !== 0 || cls > 6 || bridge) continue;
-      const polesHere = (region.asia || region.americas) && cls >= 4 && cls <= 6;
+      const polesHere = (region.asia || (region.americas && !region.nyc)) && cls >= 4 && cls <= 6; // Manhattan's power runs underground
       const lampHere = (dense && cls <= 5) || cls <= 2;
       const off = hw + (city ? 0.55 : 1.2);
       const at = (d, side) => {
@@ -431,15 +503,34 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           }
         }
       }
-      // street trees on leafy streets (not the densest core, not on wired streets)
-      if (cls >= 3 && cls <= 5 && !polesHere) {
-        for (let d = 7; d < total - 7; d += 11) {
-          if (R() > (dense ? 0.45 : 0.3)) continue;
-          if ((j0 && d < 14) || (j1 && total - d < 14) || Math.abs(((d - 16) % 32 + 32) % 32 - 0) < 3) continue;
+      // street trees. European boulevards and avenues get the regular double alignment of big plane trees (Paris,
+      // Barcelona, Berlin); other leafy streets a looser scatter; wired Asian streets potted shrubs and planters
+      const edge = city ? hw + sw - 0.9 : hw + 2.6;
+      const clear = (d) => !((j0 && d < 12) || (j1 && total - d < 12) || Math.abs(((d - 16) % 32 + 32) % 32) < 2.5);
+      if (region.eu && cls >= 1 && cls <= 4 && !bridge) {
+        const step = cls <= 2 ? 8 : 9.5;
+        for (let d = 6; d < total - 6; d += step) {
+          if (!clear(d)) continue;
+          for (const side of cls <= 3 || R() < 0.6 ? [1, -1] : [R() < 0.5 ? 1 : -1]) {
+            const P = at(d, side * edge);
+            if (!inside(P.x, P.z)) items.push(0, P.x, P.z, R() * 6.28, 1.25 + R() * 0.3, 0.35 + R() * 0.3);
+          }
+        }
+      } else if (cls >= 2 && cls <= 6 && !polesHere) {
+        for (let d = 7; d < total - 7; d += 10) {
+          if (R() > (dense ? 0.6 : 0.45) || !clear(d)) continue;
           const side = R() < 0.5 ? 1 : -1;
-          const P = at(d, side * (city ? hw + sw - 0.9 : hw + 2.6));
+          const P = at(d, side * edge);
           if (inside(P.x, P.z)) continue;
           items.push(0, P.x, P.z, R() * 6.28, 0.8 + R() * 0.5, R());
+          if (city && R() < 0.5) { const Q = at(Math.min(total - 1, d + 1.6), side * edge); if (!inside(Q.x, Q.z)) items.push(4, Q.x, Q.z, R() * 6.28, 0.6 + R() * 0.3, R()); }
+        }
+      } else if (polesHere && city) {
+        for (let d = 5; d < total - 5; d += 6) {
+          if (R() > 0.3 || !clear(d)) continue;
+          const side = R() < 0.5 ? 1 : -1;
+          const P = at(d, side * (hw + sw - 0.45));
+          if (!inside(P.x, P.z)) items.push(4, P.x, P.z, R() * 6.28, 0.45 + R() * 0.25, R());
         }
       }
     }
@@ -456,7 +547,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
 function greenery(layers, S, region, bgrid, outlines, items, lat) {
   const k = S / EXT, R = rng(S * 77 + 3);
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
-  let budget = 4000;
+  let budget = 7000;
   for (const [layer, pick] of layers) {
     if (!layer) continue;
     for (let f = 0; f < layer.length && budget > 0; f++) {
@@ -470,10 +561,12 @@ function greenery(layers, S, region, bgrid, outlines, items, lat) {
         x0 = Math.max(x0, 0); z0 = Math.max(z0, 0); x1 = Math.min(x1, S); z1 = Math.min(z1, S);
         if (x1 <= x0 || z1 <= z0) continue;
         const area = (Math.abs(ringArea(r)) * k * k) / 2;
-        let n = Math.min(400, Math.floor(area / per), budget);
+        let n = Math.min(700, Math.floor(area / per), budget);
         for (let t = 0; t < n * 3 && n > 0; t++) {
           const x = x0 + R() * (x1 - x0), z = z0 + R() * (z1 - z0);
           if (!inPoly(x, z, P) || inside(x, z)) continue;
+          // a third of a park's planting is shrubs and hedging under and between the trees
+          if (R() < 0.33) { items.push(4, x, z, R() * 6.28, 0.6 + R() * 0.6, R()); n--; budget--; continue; }
           const conifer = R() < (Math.abs(lat) > 45 ? 0.55 : 0.12) * (per < 100 ? 1.4 : 0.6);
           items.push(conifer ? 1 : 0, x, z, R() * 6.28, 0.75 + R() * 0.6, R());
           n--; budget--;
@@ -500,6 +593,13 @@ self.onmessage = async (e) => {
     const N = 2 ** z, lon = ((x + 0.5) / N) * 360 - 180;
     const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / N))) * (180 / Math.PI);
     const region = { asia: lon > 60 && lon < 150 && lat > -12 && lat < 55, americas: lon < -30 };
+    // the local architecture: European city blocks (Haussmann in France), London brick, Mediterranean ochre,
+    // New York walk-ups
+    region.eu = lon > -10 && lon < 30 && lat > 36 && lat < 60;
+    region.uk = lon > -8.2 && lon < 1.9 && lat > 49.9 && lat < 58.7;
+    region.fr = region.eu && !region.uk && lon > -5 && lon < 8.3 && lat > 42.3 && lat < 51.1;
+    region.south = region.eu && lat < 44.5;
+    region.nyc = lon > -80 && lon < -70 && lat > 38 && lat < 43;
     // shops and the like, with their real names (ground floor only)
     const pois = [];
     const P = vt.layers.poi, k = S / EXT;
@@ -517,8 +617,9 @@ self.onmessage = async (e) => {
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
     if (rd) greenery([
-      [vt.layers.park, (p) => (p.class === 'nature_reserve' || p.class === 'protected_area' ? 0 : 160)],
-      [vt.layers.landcover, (p) => (p.class === 'wood' ? 70 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green') ? 140 : 0)],
+      [vt.layers.park, (p) => (p.class === 'nature_reserve' || p.class === 'protected_area' ? 0 : 95)],
+      [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],
+      [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
     ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat);
     const transfer = [];
     for (const o of [b, rd]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);

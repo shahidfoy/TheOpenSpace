@@ -12,6 +12,9 @@ import { StreetProps } from './streetProps.js';
 // wires, trees and the real shops' signs in streetProps.js.
 
 export const OSM_CREDIT = 'Buildings & roads: © OpenStreetMap contributors (ODbL) · OpenMapTiles · OpenFreeMap';
+// roads, paths and pavements are drawn this far above the terrain (clear of the coarse height mesh); people and
+// wheels standing on them use the same lift (OsmLayer.surfaceLift) so feet and tyres sit on the paint, not in it
+export const ROAD_LIFT = 0.35;
 const Z = 14, N = 2 ** Z;
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
@@ -83,7 +86,7 @@ export class OsmLayer {
     this.uCam.value.copy(camPos);
     const night = 1 - day;
     this.U.uNight.value = night;
-    this.U.uAmb.value.setRGB(0.03 + 0.34 * day, 0.035 + 0.37 * day, 0.06 + 0.46 * day);
+    this.U.uAmb.value.setRGB(0.03 + 0.36 * day, 0.035 + 0.37 * day, 0.06 + 0.42 * day); // a cool but near-neutral fill
     if (info.fog) this.U.uFog.value.copy(info.fog);
     if (info.fogK != null) this.U.uFogK.value = info.fogK;
     if (info.skyZ) this.U.uSkyZ.value.copy(info.skyZ);
@@ -226,6 +229,32 @@ export class OsmLayer {
     return best;
   }
 
+  // ROAD_LIFT on a road, path or pavement ribbon at (x, z), else 0. The candidate lines near the query point are
+  // cached and refreshed when the point moves on, so this is cheap enough to call per wheel per frame.
+  surfaceLift(x, z) {
+    const C = (this.paveCache ||= { x: 1e9, z: 1e9, ver: -1, org: null, list: [] });
+    if (Math.abs(x - C.x) > 40 || Math.abs(z - C.z) > 40 || C.ver !== this.roadVer || C.org !== this.view.origin) {
+      C.x = x; C.z = z; C.ver = this.roadVer; C.org = this.view.origin; C.list.length = 0;
+      for (const t of this.tiles.values()) {
+        if (!t.mesh) continue;
+        for (const r of [...(t.roads || []), ...(t.paths || [])]) {
+          const P = r.pts, w = r.hw + r.sw + 80;
+          for (let k = 0; k < P.length; k += 2) if (Math.abs(P[k] - x) < w && Math.abs(P[k + 1] - z) < w) { C.list.push(r); break; }
+        }
+      }
+    }
+    for (const r of C.list) {
+      const P = r.pts, w = r.hw + r.sw + 0.05, w2 = w * w;
+      for (let k = 0; k + 3 < P.length; k += 2) {
+        const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, L = ex * ex + ez * ez;
+        if (L < 1e-4) continue;
+        let u = ((x - ax) * ex + (z - az) * ez) / L; u = u < 0 ? 0 : u > 1 ? 1 : u;
+        if ((x - ax - ex * u) ** 2 + (z - az - ez * u) ** 2 < w2) return ROAD_LIFT;
+      }
+    }
+    return 0;
+  }
+
   // every loaded drivable road (for route finding)
   roads(minHw = 2.4) {
     const out = [];
@@ -329,7 +358,7 @@ export class OsmLayer {
     if (rd && rd.idx.length) {
       const n = rd.pos.length / 3;
       const pos = rd.pos.slice();
-      for (let i = 0; i < n; i++) pos[i * 3 + 1] = this.ground(t.x, t.y, rd.geo[i * 2], rd.geo[i * 2 + 1]) + 0.35;
+      for (let i = 0; i < n; i++) pos[i * 3 + 1] = this.ground(t.x, t.y, rd.geo[i * 2], rd.geo[i * 2 + 1]) + ROAD_LIFT;
       // bridges: span straight between their ends unless the ground rises above that
       for (const L of rd.lines) {
         if (!L.bridge) continue;
