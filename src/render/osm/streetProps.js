@@ -227,6 +227,8 @@ export class StreetProps {
         return r;
       }));
     }
+    const signals = [];
+    g.userData.signals = signals;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const C = new THREE.Color();
     const pick = (list, seed) => C.setRGB(...list[Math.floor(seed * list.length) % list.length].map((v) => v ** 2.2));
@@ -241,6 +243,12 @@ export class StreetProps {
       Q.setFromAxisAngle(up, rot);
       Sv.setScalar(type < 2 || type === 4 ? sc : 1);
       M.compose(Pv.set(x, y, z), Q, Sv);
+      // traffic signals: remember where each one's lamps are (tile space), for the junction controller
+      if (type === 14 || type === 15) {
+        const mk = K[ITEM[type]]?.marks || {};
+        const P2 = (k) => (mk[k] ? mk[k].clone().applyMatrix4(M) : null);
+        signals.push({ x, y, z, rot, lamps: [P2('lamp_0'), P2('lamp_1'), P2('lamp_2')], stop: P2('walk_stop'), go: P2('walk_go') });
+      }
       if (r.tint) {
         const s2 = type >= 16 ? 0.5 : seed;
         if (type === 0) C.setHSL(0.22 + s2 * 0.08, 0.34 + s2 * 0.16, 0.24 + s2 * 0.1);

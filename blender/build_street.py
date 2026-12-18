@@ -279,10 +279,11 @@ def signal(side):
     tube(e, g, (0, 0, 4.6), (s * 1.6, 0, 5.2), 0.035)
     hx = s * 2.6
     box(e, M('midgrey'), (1.15, 0.24, 0.36), (hx, 0, 5.05), bevel=0.04)
-    for k, col in enumerate([(0.1, 0.95, 0.75), (0.45, 0.35, 0.1), (0.45, 0.1, 0.1)]):
+    # the lenses are dark: the game lights the one its junction's phase calls for, at the lamp_* markers
+    for k, col in enumerate([(0.1, 0.3, 0.26), (0.36, 0.3, 0.12), (0.34, 0.1, 0.1)]):
         x = hx + s * (-0.36 + k * 0.36)
-        lit = k == 0
-        cyl(e, mat('G_go', col) if lit else M(col), 0.13, 0.03, (x, -0.125, 5.05), rot=(math.pi / 2, 0, 0), verts=16)
+        cyl(e, M(col), 0.13, 0.03, (x, -0.125, 5.05), rot=(math.pi / 2, 0, 0), verts=16)
+        marker(e, 'lamp_%d' % k, (x, -0.15, 5.05))  # 0 green, 1 amber, 2 red
         # a visor over each lamp: an open half tube
         bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.16, depth=0.2, location=(x, -0.22, 5.05), rotation=(math.pi / 2, 0, 0), end_fill_type='NOTHING')
         v = bpy.context.object
@@ -295,8 +296,10 @@ def signal(side):
         v.modifiers.new('solid', 'SOLIDIFY').thickness = 0.015
     # pedestrian signal (red man lit), a blue road-name sign
     box(e, M('midgrey'), (0.32, 0.22, 0.62), (s * 0.24, -0.05, 2.75), bevel=0.03)
-    box(e, mat('G_stop', (1.0, 0.25, 0.2)), (0.24, 0.02, 0.22), (s * 0.24, -0.165, 2.88))
-    box(e, M((0.3, 0.32, 0.34)), (0.24, 0.02, 0.22), (s * 0.24, -0.165, 2.6))
+    box(e, M((0.32, 0.12, 0.1)), (0.24, 0.02, 0.22), (s * 0.24, -0.165, 2.88))
+    box(e, M((0.1, 0.26, 0.22)), (0.24, 0.02, 0.22), (s * 0.24, -0.165, 2.6))
+    marker(e, 'walk_stop', (s * 0.24, -0.18, 2.88))
+    marker(e, 'walk_go', (s * 0.24, -0.18, 2.6))
     box(e, M('blue'), (1.2, 0.03, 0.34), (s * 1.0, -0.05, 4.62), bevel=0.01)
     box(e, M('white'), (0.9, 0.035, 0.06), (s * 1.0, -0.06, 4.66))
     box(e, M('white'), (0.6, 0.035, 0.04), (s * 1.0, -0.06, 4.55))

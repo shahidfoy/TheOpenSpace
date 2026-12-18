@@ -238,6 +238,7 @@ export class Hud {
       case 'launch': this.app.earthView.launchFromFoot(arg); return;
       case 'eject': this.app.earthView.ejectAir(); return;
       case 'enterCar': this.app.earthView.enterParked(); return;
+      case 'takeCar': this.app.earthView.takeTraffic(); return;
       case 'exitCar': this.app.earthView.exitCar(); return;
       case 'startRace': this.app.earthView.drive.startRace(); return;
       case 'endRace': this.app.earthView.drive.endRace(false); return;
@@ -442,6 +443,7 @@ export class Hud {
     if (this.panel && ((this.sheetAcc > 1 && this.panel !== 'hangar') || this.dirty)) this.renderSheet();
     if (this.app.mode === 'map' && this.app.mapView.view === 'cyber' && (this.cyAcc = (this.cyAcc || 0) + dt) > 2) { this.cyAcc = 0; this.$('legend').innerHTML = this.cyberLegend(); }
     this.syncView();
+    if (this.app.mode !== 'earth' && this.wantedEl) this.wantedEl.style.display = 'none';
     if (this.app.mode === 'earth') this.updateEarth();
     else if (this.app.mode !== 'map' && this.app.mode !== 'ship') this.updatePilot();
     // inside the station's docking range: offer to go aboard the mothership
@@ -577,11 +579,20 @@ export class Hud {
     else if (info.onFoot) setHtml(nav.lastChild, '<button class="btn sm" data-act="callCar" data-arg="sedan" title="Car">🚗</button><button class="btn sm" data-act="callCar" data-arg="sports" title="Sports coupe">🏎</button><button class="btn sm" data-act="callCar" data-arg="police" title="Police cruiser">🚓</button><button class="btn sm" data-act="callCar" data-arg="motorbike" title="Sport bike">🏍</button><button class="btn sm" data-act="callCar" data-arg="moped" title="Moped">🛵</button><button class="btn sm" data-act="callCar" data-arg="bicycle" title="Bicycle">🚲</button><button class="btn sm" data-act="launch" data-arg="glider" title="Hang glider">🪂</button><button class="btn sm" data-act="launch" data-arg="plane" title="Light aircraft">🛩</button>');
     else if (info.air) setHtml(nav.lastChild, '');
     else setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
+    // the wanted level: stars across the top; they blink while the police have lost sight of you
+    if (!this.wantedEl) { this.wantedEl = document.createElement('div'); this.wantedEl.className = 'wanted'; document.body.appendChild(this.wantedEl); }
+    const Wn = info.wanted;
+    const wv = Wn && Wn.stars && (info.driving || info.onFoot);
+    this.wantedEl.style.display = wv ? '' : 'none';
+    if (wv) {
+      this.wantedEl.classList.toggle('lost', !Wn.seen);
+      setHtml(this.wantedEl, `<b>${'★'.repeat(Wn.stars)}<i>${'★'.repeat(5 - Wn.stars)}</i></b>${Wn.bust > 0.05 ? `<span class="bust"><i style="width:${Math.round(Wn.bust * 100)}%"></i></span><em>BUSTED IN ${Math.ceil(3 - Wn.bust * 3)}</em>` : `<em>${Wn.seen ? 'WANTED · lose them' : 'OUT OF SIGHT · keep hidden'}</em>`}`);
+    }
     const land = this.$('land');
     land.style.display = '';
-    land.dataset.act = info.air ? 'eject' : info.driving ? 'exitCar' : info.nearCar ? 'enterCar' : info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
+    land.dataset.act = info.air ? 'eject' : info.driving ? 'exitCar' : info.nearCar ? 'enterCar' : info.nearTraffic ? 'takeCar' : info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
     land.disabled = !info.air && !info.driving && !info.onFoot && !info.canLand && !info.canOrbit;
-    setHtml(land, info.air ? '⏏ EJECT · SUIT' : info.driving ? (info.vehicle === 'motorbike' || info.vehicle === 'bicycle' || info.vehicle === 'moped' ? '⏏ GET OFF' : '⏏ EXIT CAR') : info.nearCar ? '🚗 DRIVE' : info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
+    setHtml(land, info.air ? '⏏ EJECT · SUIT' : info.driving ? (info.vehicle === 'motorbike' || info.vehicle === 'bicycle' || info.vehicle === 'moped' ? '⏏ GET OFF' : '⏏ EXIT CAR') : info.nearCar ? '🚗 DRIVE' : info.nearTraffic ? '✊ TAKE CAR · E' : info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
   }
 
   pEarthNav() {

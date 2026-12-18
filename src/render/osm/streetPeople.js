@@ -56,6 +56,7 @@ function partGeometries() {
     upper: new THREE.CapsuleGeometry(0.046, UPPER - 0.06, 3, 6).translate(0, -UPPER / 2, 0),
     fore: new THREE.CapsuleGeometry(0.04, FORE - 0.06, 3, 6).translate(0, -FORE / 2, 0),
     hand: new THREE.SphereGeometry(0.042, 8, 6).scale(0.8, 1.1, 0.9).translate(0, -FORE - 0.02, 0),
+    phone: new THREE.BoxGeometry(0.075, 0.15, 0.012).translate(0, -FORE - 0.05, -0.03), // held up, filming you
     backpack: new THREE.CapsuleGeometry(0.11, 0.16, 3, 8).scale(1, 1, 0.55).translate(0, 0.28, 0.16),
     shoulderBag: new THREE.BoxGeometry(0.07, 0.24, 0.26).translate(0, -0.18, 0),
     table: mergeGeometries([new THREE.CylinderGeometry(0.38, 0.38, 0.03, 16).translate(0, 0.73, 0), new THREE.CylinderGeometry(0.03, 0.03, 0.72, 6).translate(0, 0.36, 0), new THREE.CylinderGeometry(0.22, 0.24, 0.02, 12).translate(0, 0.01, 0)]),
@@ -66,6 +67,7 @@ function partGeometries() {
   return g;
 }
 
+const PHONE = new THREE.Color(0x15161c);
 // palettes (display colours; THREE.Color converts to linear)
 const P = {
   skinAsia: [0xf6dcc8, 0xf3d2bb, 0xeecaae], skin: [0xf6dcc8, 0xeccab0, 0xd8a982, 0xb07a52, 0x7c5236],
@@ -170,13 +172,14 @@ export class PeopleRenderer {
     return out.multiplyMatrices(parent, _R);
   }
 
-  // one person. s: { pos, yaw, scale, look, gait: 0 idle..1 walk..2 run, phase, spin (lying), sit (0..1), lean, armsUp }
+  // one person. s: { pos, yaw, scale, look, gait: 0 idle..1 walk..2 run, phase, spin (lying), sit (0..1), lean, armsUp,
+  //   film (a phone held up at you), cower (crouched, arms over the head) }
   draw(s) {
     const L = s.look, sc = s.scale, ph = s.phase, g = s.gait;
     const walk = Math.min(1, g), run = Math.max(0, g - 1);
     const sw = Math.sin(ph) * (0.42 * walk + 0.4 * run);
     const bob = g > 0.05 ? Math.abs(Math.cos(ph)) * (0.03 + 0.05 * run) : Math.sin(ph * 0.3) * 0.004;
-    const sit = s.sit || 0;
+    const sit = s.sit || (s.cower > 0 ? 1 : 0); // cowering: a crouch
     _e.set(-(s.spin || 0), -s.yaw, 0, 'YXZ');
     _q.setFromEuler(_e);
     _B.compose(_p.set(s.pos.x, s.pos.y + bob - sit * (HIP - 0.47) + (s.spin ? 0.13 : 0), s.pos.z), _q, _s.set(sc, sc, sc));
@@ -192,7 +195,7 @@ export class PeopleRenderer {
       this.put('shoe', _K, L.shoes);
     }
     // body
-    const lean = (s.lean || 0) + run * 0.22 + (sit ? -0.08 : 0);
+    const lean = (s.lean || 0) + run * 0.22 + (sit ? -0.08 : 0) + (s.cower > 0 ? 0.45 : 0);
     this.joint(_J, _B, 0, HIP, 0, 0);
     this.put('hips', _J, L.outfit === 'skirt' ? L.skirt : L.legs);
     if (L.outfit === 'skirt') { this.joint(_K, _B, 0, HIP + 0.1, 0, sit ? 0.9 : 0); this.put('skirt', _K, L.skirt); }
@@ -204,14 +207,16 @@ export class PeopleRenderer {
     // arms swing opposite the legs; elbows bent a little (more when running)
     const T = _M.copy(_J);
     for (const side of [-1, 1]) {
-      const a = sit ? 0.7 : -side * sw * 0.85 + (s.armsUp || 0);
+      const film = s.film > 0 && side > 0, cower = s.cower > 0;
+      const a = cower ? 2.55 : film ? 1.3 : sit ? 0.7 : -side * sw * 0.85 + (s.armsUp || 0);
       this.joint(_K, T, side * 0.19, SHOULDER - HIP, 0, a, 0, side * (0.1 + (L.jacketOn ? 0.04 : 0)));
       const sleeve = L.jacketOn ? L.jacket : L.shirt;
       this.put('upper', _K, sleeve);
-      this.joint(_R.identity(), _K, 0, -UPPER, 0, sit ? 0.6 : 0.25 + run * 0.9);
+      this.joint(_R.identity(), _K, 0, -UPPER, 0, cower ? 1.9 : film ? 1.25 : sit ? 0.6 : 0.25 + run * 0.9);
       const fore = _R.clone();
       this.put('fore', fore, sleeve);
       this.put('hand', fore, L.skin);
+      if (film) this.put('phone', fore, PHONE);
       if (L.bag === 'shoulderBag' && side > 0) { this.joint(_R, T, 0.2, SHOULDER - HIP - 0.08, 0.02, 0, 0, 0.05); this.put('shoulderBag', _R, L.bagC); }
     }
     // head: neck, face, eyes, hair

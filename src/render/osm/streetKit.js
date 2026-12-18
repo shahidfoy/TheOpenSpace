@@ -34,7 +34,14 @@ function convert(scene) {
     const name = root.name.slice(6);
     inv.copy(root.matrixWorld).invert();
     let crown = null;
-    root.traverse((o) => { if (o.name === 'crown') crown = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)); });
+    const marks = {}; // named points (a signal's lamps); glTF names of repeated markers carry a number suffix
+    root.traverse((o) => {
+      if (o.isMesh) return;
+      const at = () => new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld));
+      if (o.name.startsWith('crown')) crown = at();
+      const k = o.name.match(/^(lamp_\d|walk_stop|walk_go)/)?.[1];
+      if (k) marks[k] = at();
+    });
     const parts = { base: [], tint: [], glow: [] };
     root.traverse((o) => {
       if (!o.isMesh) return;
@@ -59,7 +66,7 @@ function convert(scene) {
       }
       parts[kind].push(g);
     });
-    out[name] = {};
+    out[name] = { marks };
     for (const k of ['base', 'tint', 'glow']) if (parts[k].length) out[name][k] = mergeGeometries(parts[k]);
   }
   return out;

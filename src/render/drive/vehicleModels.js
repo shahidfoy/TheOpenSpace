@@ -22,7 +22,10 @@ export const VEHICLE_SPECS = {
   taxi: { name: 'Taxi', len: 4.6, face: Math.PI / 2, color: 0xf2c230, kit: 'taxi' },
   police: { name: 'Police cruiser', len: 4.6, face: Math.PI / 2, color: 0x1a1b20, kit: 'police' },
   moped: { name: 'Moped', len: 1.8, face: Math.PI, color: 0x74d1b7, kit: 'moped' },
-  van: { name: 'Van', len: 5.2, face: Math.PI / 2, color: 0xe8e8e8 },
+  van: { name: 'Van', len: 5.0, face: Math.PI / 2, color: 0xeeeeea, kit: 'van' },
+  bus: { name: 'City bus', len: 11, face: Math.PI / 2, color: 0x2a9d8f, kit: 'bus' },
+  truck: { name: 'Box truck', len: 7.2, face: Math.PI / 2, color: 0xe56b1f, kit: 'truck' },
+  heli: { name: 'Police helicopter', len: 8.6, face: Math.PI / 2, color: 0x1f2a44, kit: 'heli' },
   motorbike: { name: 'Sport bike', len: 2.1, face: Math.PI, color: 0x2f6cf2, kit: 'sportbike' },
   bicycle: { name: 'Bicycle', len: 1.75, face: 0, color: 0x202020 },
   plane: { name: 'Light aircraft', len: 7.3, face: Math.PI / 2, color: 0xf0f0f0 },
@@ -151,11 +154,11 @@ function convertKit(scene) {
     const parts = {}, wheels = new Map();
     let seat = null;
     root.traverse((o) => {
-      if (/^wheel_/.test(o.name) && !o.isMesh) {
+      if (/^(wheel|rotor)_/.test(o.name) && !o.isMesh) {
         const pos = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)).applyMatrix4(turn);
         wheels.set(o, { name: o.name.slice(6), pos, geos: [], inv: o.matrixWorld.clone().invert() });
       }
-      if (o.name === 'seat_driver') seat = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)).applyMatrix4(turn);
+      if (o.name.startsWith('seat_driver')) seat = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)).applyMatrix4(turn);
     });
     root.traverse((o) => {
       if (!o.isMesh) return;
@@ -165,7 +168,7 @@ function convertKit(scene) {
       const { kind, g } = prep(o, m.multiplyMatrices(turn, inv).multiply(o.matrixWorld));
       (parts[kind] ||= []).push(g);
     });
-    const T = { lights: {}, anchors: {}, wheels: [], seat };
+    const T = { lights: {}, anchors: {}, wheels: [], rotors: [], seat };
     const box = new THREE.Box3();
     for (const [k, list] of Object.entries(parts)) {
       const g = mergeGeometries(list);
@@ -183,6 +186,7 @@ function convertKit(scene) {
       const g = mergeGeometries(w.geos);
       g.computeBoundingBox();
       const R = (g.boundingBox.max.y - g.boundingBox.min.y) / 2;
+      if (w.name.startsWith('main') || w.name.startsWith('tail')) { T.rotors.push({ name: w.name, pos: w.pos, geo: g, axis: w.name.startsWith('main') ? 'y' : 'x' }); continue; }
       box.union(g.boundingBox.clone().translate(w.pos));
       T.wheels.push({ name: w.name, pos: w.pos, geo: g, R, front: w.pos.z < 0 });
     }
@@ -199,7 +203,7 @@ function kitInstance(T, spec) {
   body.position.y = 0.55; inner.position.y = -0.55; // the body pitches and rolls about a point near the axles
   body.add(inner); root.add(body);
   const add = (geo, mat, parent, shadow = true) => { const o = new THREE.Mesh(geo, mat); o.castShadow = shadow; o.receiveShadow = true; parent.add(o); return o; };
-  const rig = { body, wheels: [], lights: {}, paint: null, anchors: T.anchors, seat: T.seat, spin: 0 };
+  const rig = { body, wheels: [], rotors: [], lights: {}, paint: null, anchors: T.anchors, seat: T.seat, spin: 0 };
   if (T.base) add(T.base, sharedBase(), inner);
   if (T.paint) { rig.paint = toon({ color: spec.color }, 'veh-paint'); add(T.paint, rig.paint, inner); }
   for (const [k, g] of Object.entries(T.lights)) {
@@ -214,6 +218,13 @@ function kitInstance(T, spec) {
     add(w.geo, sharedBase(), n);
     root.add(n);
     rig.wheels.push({ node: n, front: w.front, R: w.R });
+  }
+  for (const r of T.rotors) {
+    const n = new THREE.Group();
+    n.position.copy(r.pos);
+    add(r.geo, sharedBase(), n, false);
+    root.add(n);
+    rig.rotors.push({ node: n, axis: r.axis });
   }
   root.userData.size = T.size.clone();
   root.userData.rig = rig;

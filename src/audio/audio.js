@@ -7,6 +7,9 @@
 //   audio.tyres.set(slip 0..1)                        (per frame)
 //   audio.hit(strength 0..1)                          (one-shot)
 //   audio.city.set(level 0..1, night 0..1)            (per frame at street level)
+//   audio.siren.set(level 0..1)                       (per frame: the police chasing you)
+//   audio.rotor.set(level 0..1)                       (per frame: the police helicopter overhead)
+//   audio.scream()                                    (one-shot: a pedestrian's yelp)
 
 const KEY = 'openspace_sound';
 
@@ -68,6 +71,48 @@ class Noise {
   }
 }
 
+// a wailing two-tone police siren: a square through a band-pass, the pitch swept by a slow LFO
+class Siren {
+  constructor(A) { this.A = A; this.out = null; }
+  build() {
+    const c = this.A.ctx;
+    this.o = c.createOscillator(); this.o.type = 'square'; this.o.frequency.value = 900;
+    this.lfo = c.createOscillator(); this.lfo.type = 'triangle'; this.lfo.frequency.value = 0.35;
+    const depth = c.createGain(); depth.gain.value = 320;
+    this.lfo.connect(depth).connect(this.o.frequency);
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 1.4;
+    this.out = c.createGain(); this.out.gain.value = 0;
+    this.o.connect(f).connect(this.out).connect(this.A.bus.sfx);
+    this.o.start(); this.lfo.start();
+  }
+  set(g) {
+    if (!this.A.ready || (!g && !this.out)) return;
+    if (!this.out) this.build();
+    this.out.gain.setTargetAtTime(Math.min(0.09, g * 0.09), this.A.ctx.currentTime, 0.2);
+  }
+}
+
+// a helicopter's blade thump: low noise chopped by a fast square LFO
+class Rotor {
+  constructor(A) { this.A = A; this.out = null; }
+  build() {
+    const c = this.A.ctx;
+    const src = c.createBufferSource(); src.buffer = this.A.noiseBuf(); src.loop = true;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380;
+    const chop = c.createGain(); chop.gain.value = 0.5;
+    const lfo = c.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 11;
+    const lg = c.createGain(); lg.gain.value = 0.5; lfo.connect(lg).connect(chop.gain);
+    this.out = c.createGain(); this.out.gain.value = 0;
+    src.connect(f).connect(chop).connect(this.out).connect(this.A.bus.sfx);
+    src.start(); lfo.start();
+  }
+  set(g) {
+    if (!this.A.ready || (!g && !this.out)) return;
+    if (!this.out) this.build();
+    this.out.gain.setTargetAtTime(Math.min(0.5, g * 0.5), this.A.ctx.currentTime, 0.3);
+  }
+}
+
 class AudioEngine {
   constructor() {
     this.ctx = null; this.ready = false;
@@ -81,6 +126,8 @@ class AudioEngine {
       // distant traffic rumble and a soft air hiss; quieter at night
       set: (lvl, night = 0) => { hum.level(lvl * (0.16 - night * 0.07), null, 0.5); hiss.level(lvl * 0.012, null, 0.5); },
     };
+    this.siren = new Siren(this);
+    this.rotor = new Rotor(this);
     const unlock = () => this.start();
     for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, unlock, { passive: true });
   }
@@ -124,6 +171,20 @@ class AudioEngine {
     const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.8;
     const ng = c.createGain(); ng.gain.setValueAtTime(0.4 * s, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.3 + 0.3 * s);
     n.connect(f).connect(ng).connect(this.bus.sfx); n.start(t, Math.random()); n.stop(t + 0.7);
+  }
+
+  // a pedestrian's short scream: a formant-ish sawtooth glide, a little random each time
+  scream(s = 1) {
+    if (!this.ready || (this._scrT && this.ctx.currentTime - this._scrT < 0.25)) return;
+    const c = this.ctx, t = c.currentTime;
+    this._scrT = t;
+    const p = 520 + Math.random() * 380;
+    const o = c.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(p, t); o.frequency.linearRampToValueAtTime(p * 1.35, t + 0.12); o.frequency.exponentialRampToValueAtTime(p * 0.7, t + 0.5);
+    const vib = c.createOscillator(); vib.frequency.value = 7; const vg = c.createGain(); vg.gain.value = 18; vib.connect(vg).connect(o.frequency);
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 3;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07 * s, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+    o.connect(f).connect(g).connect(this.bus.sfx); o.start(t); vib.start(t); o.stop(t + 0.6); vib.stop(t + 0.6);
   }
 
   // a short two-note blip for buttons and pickups

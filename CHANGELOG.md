@@ -7,6 +7,20 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Traffic lights that work. The signals at city junctions now run real cycles (green, amber, all red, then
+  the cross street), with the lit lamp and the walk / don't-walk figure glowing. Traffic stops at the line on red,
+  and runs an amber only when it's too close to stop.
+- A working fleet in the traffic: a delivery van, a city bus and a box truck, modelled in Blender, join the cars,
+  taxis and the odd patrol car. Buses and trucks are slower.
+- Take any car: walk up to a traffic car and press E (or TAKE CAR). You pull the driver out, who runs off
+  screaming, and the car keeps its colour.
+- People react. A crash, a carjacking or someone knocked down sends the street around it running, screaming,
+  cowering with their arms over their heads, or filming you on their phones.
+- Police and a wanted level (one to five stars). Running people down, carjacking where people can see, ramming a
+  police car and running a red light in front of the police all earn stars. More stars bring more pursuit cars,
+  which follow the streets and then ram you, and at four stars a police helicopter that circles overhead with a
+  searchlight at night. Stay out of sight to lose them; stop beside a cop for three seconds and you're busted and
+  fined. Sirens, rotor thump and screams are synthesised like the rest of the sound.
 - Six new hero vehicles modelled in Blender in the street's cel-shaded style: a hatchback, a taxi, a police
   cruiser, a sports coupe, a sport bike and a moped. Each one is rigged: the wheels roll and the front ones steer,
   and the body squats, dives and leans on its suspension and bounces on landings. The headlights, brake,

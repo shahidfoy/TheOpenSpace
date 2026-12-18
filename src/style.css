@@ -824,3 +824,15 @@ b, strong { font-weight: 600; }
 .hp > i { display: block; height: 100%; background: var(--accent, #ffb340); transition: width 0.3s; }
 .hp.low > i { background: #ff4a4a; animation: hpblink 0.6s steps(2) infinite; }
 @keyframes hpblink { 50% { opacity: 0.35; } }
+
+/* the wanted level (Earth, on the streets) */
+.wanted { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 74px); left: 50%; transform: translateX(-50%); z-index: 6; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 3px; font-family: var(--mono, monospace); }
+.wanted b { font-size: 26px; letter-spacing: 3px; color: #ffcf3a; text-shadow: 0 0 10px rgba(255, 190, 40, .8), 2px 2px 0 #000; }
+.wanted b i { font-style: normal; color: rgba(255, 255, 255, .22); text-shadow: 2px 2px 0 #000; }
+.wanted em { font-style: normal; font-size: 10px; letter-spacing: 2px; color: #fff; background: rgba(10, 10, 14, .78); padding: 2px 8px; border-left: 3px solid #e8343f; }
+.wanted.lost b { animation: wblink .6s steps(2) infinite; }
+.wanted .bust { width: 140px; height: 5px; background: rgba(0, 0, 0, .6); }
+.wanted .bust i { display: block; height: 100%; background: #e8343f; }
+@keyframes wblink { 50% { opacity: .25; } }
+@media (max-width: 600px) { .wanted { top: calc(env(safe-area-inset-top, 0px) + 168px); } .wanted b { font-size: 21px; } }

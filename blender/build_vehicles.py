@@ -345,14 +345,181 @@ def moped():
     return e
 
 
+# ---------------------------------------------------------------- the working fleet (traffic) and the police helicopter
+def glaze_walls(o, walls, t=0.07):
+    """Recess the given walls of a prism (wall i runs from pts[i] to pts[i + 1]) as dark glass."""
+    me = o.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    faces = [bm.faces[2 + i] for i in walls]
+    bmesh.ops.inset_individual(bm, faces=faces, thickness=t, depth=-0.015, use_even_offset=True)
+    for f in faces:
+        f.material_index = 1
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(K('glass'))
+
+
+def side_glass(e, W, y, z, ly, lz, sides=(1, -1)):
+    for s in sides:
+        box(e, K('glass'), (0.03, ly, lz), (s * (W / 2 + 0.005), y, z))
+
+
+def lamps(e, L, W, head_z, tail_z, tail_h=0.12, inset=0.25):
+    for s in (1, -1):
+        box(e, Lm('head'), (0.3, 0.06, 0.12), (s * (W / 2 - inset), -L / 2 + 0.01, head_z), bevel=0.02)
+        box(e, Lm('indL' if s > 0 else 'indR'), (0.1, 0.06, 0.08), (s * (W / 2 - 0.07), -L / 2 + 0.03, head_z))
+        box(e, Lm('brake'), (0.14, 0.06, tail_h), (s * (W / 2 - 0.12), L / 2 - 0.01, tail_z), bevel=0.01)
+        box(e, Lm('indL' if s > 0 else 'indR'), (0.14, 0.06, 0.07), (s * (W / 2 - 0.12), L / 2 - 0.01, tail_z - tail_h / 2 - 0.06))
+        box(e, Lm('rev'), (0.14, 0.06, 0.07), (s * (W / 2 - 0.12), L / 2 - 0.01, tail_z + tail_h / 2 + 0.06))
+
+
+def body_cut(e, pm, pts, W, Rw, axles, bevel=0.05, name='body'):
+    b = prism(e, pm, pts, W, name=name)
+    cut_arches(b, [(sx, y) for y in axles for sx in (-1, 1)], Rw, W)
+    md = b.modifiers.new('bevel', 'BEVEL')
+    md.width, md.segments, md.limit_method, md.angle_limit = bevel, 2, 'ANGLE', math.radians(30)
+    return b
+
+
+def van():
+    L, W, Rw, tw = 5.0, 1.96, 0.36, 0.25
+    e = asset('van')
+    pm = paint('van', (0.94, 0.94, 0.92))
+    pts = [(-2.5, 0.3), (-2.5, 0.8), (-2.3, 0.98), (-1.65, 1.15), (-1.15, 2.15), (2.42, 2.18), (2.5, 2.1), (2.5, 0.35), (2.4, 0.3)]
+    b = body_cut(e, pm, pts, W, Rw, (-1.6, 1.55))
+    glaze_walls(b, [3])
+    side_glass(e, W, -1.05, 1.62, 0.62, 0.5)
+    for sd in (1, -1):
+        sx = sd * (W / 2 + 0.006)
+        for y in (-0.62, 0.85, 2.0):
+            box(e, K('trim'), (0.014, 0.014, 1.55), (sx, y, 1.12))
+        box(e, K('pblue'), (0.02, 3.2, 0.12), (sx, 0.85, 0.92))  # livery stripe
+        box(e, K('trim'), (0.06, 1.9, 0.09), (sd * (W / 2 - 0.005), 0.0, 0.32))
+        for y in (-1.6, 1.55):
+            arch_trim(e, sd * (W / 2 - 0.01), y, Rw, sd)
+        box(e, K('trim'), (0.12, 0.06, 0.05), (sd * (W / 2 + 0.03), -1.32, 1.35))
+        box(e, K('trim'), (0.1, 0.16, 0.22), (sd * (W / 2 + 0.12), -1.3, 1.45), bevel=0.02)
+    lamps(e, L, W, 0.68, 1.2, tail_h=0.4)
+    box(e, K('trim'), (W * 0.97, 0.22, 0.18), (0, -L / 2 + 0.07, 0.38), bevel=0.05)
+    box(e, K('trim'), (W * 0.97, 0.18, 0.16), (0, L / 2 - 0.05, 0.38), bevel=0.04)
+    box(e, K('trim'), (W * 0.5, 0.05, 0.14), (0, -L / 2 + 0.005, 0.66))
+    box(e, K('plate'), (0.4, 0.03, 0.1), (0, -L / 2 - 0.04, 0.38))
+    box(e, K('plate'), (0.4, 0.03, 0.1), (0, L / 2 + 0.03, 0.55))
+    box(e, K('trim'), (0.014, 0.014, 1.7), (0, L / 2 + 0.006, 1.2))  # rear door split
+    for tag, (sx, y) in {'FL': (1, -1.6), 'FR': (-1, -1.6), 'RL': (1, 1.55), 'RR': (-1, 1.55)}.items():
+        wheel(e, tag, (sx * (W / 2 - tw / 2 + 0.03), y, Rw), Rw, tw, sx)
+    return e
+
+
+def bus():
+    L, W, Rw, tw = 11.0, 2.5, 0.5, 0.32
+    e = asset('bus')
+    pm = paint('bus', (0.16, 0.62, 0.55))
+    pts = [(-5.5, 0.35), (-5.5, 2.78), (-5.35, 2.98), (5.38, 2.98), (5.5, 2.82), (5.5, 0.35)]
+    body_cut(e, pm, pts, W, Rw, (-3.3, 3.0), bevel=0.08)
+    box(e, K('pwhite'), (W + 0.01, L - 0.3, 0.32), (0, 0, 2.8))  # a white roof band
+    box(e, K('glass'), (W * 0.92, 0.04, 1.45), (0, -L / 2 - 0.005, 1.9), bevel=0.03)  # windscreen
+    box(e, Lm('sign'), (1.7, 0.04, 0.26), (0, -L / 2 - 0.01, 2.78))  # destination sign
+    box(e, K('glass'), (W * 0.8, 0.04, 0.9), (0, L / 2 + 0.005, 2.0))  # rear window
+    for sd in (1, -1):
+        sx = sd * (W / 2 + 0.006)
+        box(e, K('glass'), (0.03, 8.8, 1.1), (sx, 0.55, 1.95))  # the window band, split by pillars
+        for i in range(9):
+            box(e, K('trim'), (0.035, 0.1, 1.12), (sx, -3.85 + i * 1.1, 1.95))
+        box(e, K('trim'), (0.03, L - 0.3, 0.06), (sx, 0, 1.36))
+        for y in (-3.3, 3.0):
+            arch_trim(e, sd * (W / 2 - 0.01), y, Rw, sd)
+        box(e, K('trim'), (0.12, 0.06, 0.05), (sd * (W / 2 + 0.03), -5.4, 2.5))
+        box(e, K('trim'), (0.08, 0.12, 0.3), (sd * (W / 2 + 0.12), -5.45, 2.35), bevel=0.02)
+    # doors on the kerb side (front and middle)
+    for y in (-4.55, 0.6):
+        box(e, K('glass'), (0.04, 1.1, 2.0), (-(W / 2 + 0.008), y, 1.45))
+        box(e, K('trim'), (0.045, 0.03, 2.0), (-(W / 2 + 0.01), y, 1.45))
+    lamps(e, L, W, 0.75, 0.95, tail_h=0.3, inset=0.35)
+    box(e, K('trim'), (W * 0.98, 0.25, 0.32), (0, -L / 2 + 0.08, 0.45), bevel=0.05)
+    box(e, K('trim'), (W * 0.98, 0.25, 0.32), (0, L / 2 - 0.08, 0.45), bevel=0.05)
+    for tag, (sx, y) in {'FL': (1, -3.3), 'FR': (-1, -3.3), 'RL': (1, 3.0), 'RR': (-1, 3.0)}.items():
+        wheel(e, tag, (sx * (W / 2 - tw / 2 + 0.02), y, Rw), Rw, tw, sx, 'chrome', nspoke=8)
+    return e
+
+
+def truck():
+    L, W, Rw, tw = 7.2, 2.3, 0.47, 0.3
+    e = asset('truck')
+    pm = paint('truck', (0.9, 0.42, 0.12))
+    cab = [(-3.6, 0.55), (-3.6, 1.32), (-3.42, 1.52), (-3.08, 2.55), (-1.55, 2.62), (-1.55, 0.55)]
+    b = body_cut(e, pm, cab, W, Rw, (-2.5,), bevel=0.06, name='cab')
+    glaze_walls(b, [2])
+    side_glass(e, W, -2.35, 1.95, 0.9, 0.7)
+    box(e, K('trim'), (W * 0.8, 5.3, 0.3), (0, 0.95, 0.7))  # chassis
+    box(e, K('pwhite'), (W + 0.1, 5.3, 2.6), (0, 0.95, 2.28), bevel=0.04)  # cargo box
+    for sd in (1, -1):
+        sx = sd * (W / 2 + 0.06)
+        box(e, pm, (0.02, 5.0, 0.35), (sx, 0.95, 1.4))  # livery band
+        box(e, K('trim'), (0.02, 5.0, 0.06), (sx, 0.95, 1.65))
+        arch_trim(e, sd * (W / 2 - 0.01), -2.5, Rw, sd)
+        box(e, K('trim'), (0.32, 1.1, 0.06), (sd * (W / 2 - 0.15), 2.2, 1.0))  # mudguard
+        box(e, K('trim'), (0.14, 0.07, 0.06), (sd * (W / 2 + 0.05), -3.2, 2.0))
+        box(e, K('trim'), (0.08, 0.14, 0.4), (sd * (W / 2 + 0.14), -3.2, 1.95), bevel=0.02)
+        box(e, K('chrome'), (0.36, 0.5, 0.36), (sd * 0.8, -0.9, 0.62))  # fuel tank / box
+    box(e, K('trim'), (W * 0.98, 0.26, 0.3), (0, -L / 2 + 0.1, 0.62), bevel=0.05)  # bumper
+    box(e, K('trim'), (W * 0.6, 0.05, 0.4), (0, -L / 2 + 0.005, 1.05))  # grille
+    box(e, K('trim'), (W, 0.12, 0.14), (0, L / 2 - 0.15, 0.62))  # rear under-run bar
+    for s in (1, -1):
+        box(e, Lm('head'), (0.32, 0.06, 0.16), (s * (W / 2 - 0.3), -L / 2 + 0.01, 0.95), bevel=0.02)
+        box(e, Lm('indL' if s > 0 else 'indR'), (0.12, 0.06, 0.08), (s * (W / 2 - 0.08), -L / 2 + 0.03, 0.95))
+        box(e, Lm('brake'), (0.2, 0.06, 0.12), (s * (W / 2 - 0.25), L / 2 - 0.1, 0.82))
+        box(e, Lm('indL' if s > 0 else 'indR'), (0.12, 0.06, 0.08), (s * (W / 2 - 0.5), L / 2 - 0.1, 0.82))
+        box(e, Lm('rev'), (0.1, 0.06, 0.08), (s * (W / 2 - 0.7), L / 2 - 0.1, 0.82))
+    for tag, (sx, y) in {'FL': (1, -2.5), 'FR': (-1, -2.5), 'RL': (1, 2.2), 'RR': (-1, 2.2)}.items():
+        wheel(e, tag, (sx * (W / 2 - tw / 2 + 0.02), y, Rw), Rw, tw, sx, 'chrome', nspoke=6)
+    return e
+
+
+def heli():
+    """A light police helicopter: a rounded pod with a big canopy, a tail boom, skids; rotors on their own empties
+    (rotor_main spins about the vertical, rotor_tail about the side axis)."""
+    e = asset('heli')
+    pm = paint('heli', (0.12, 0.17, 0.3))
+    pod = [(-2.2, 0.9), (-2.35, 1.3), (-1.95, 1.95), (-0.8, 2.25), (0.9, 2.25), (1.45, 1.75), (1.65, 1.05), (0.6, 0.7), (-1.5, 0.7)]
+    p = prism(e, pm, pod, 1.6, taper=(1.6, 0.8), bevel=0.14, segs=3)
+    glaze_walls(p, [0, 1], t=0.06)
+    for s in (1, -1):
+        box(e, K('glass'), (0.03, 1.1, 0.55), (s * 0.78, -0.95, 1.55))
+        box(e, K('pwhite'), (0.03, 2.6, 0.16), (s * 0.81, 0.2, 1.05))  # livery stripe
+        tube(e, K('trim'), (s * 0.75, -1.7, 0.08), (s * 0.75, 1.5, 0.08), 0.05)  # skids
+        tube(e, K('trim'), (s * 0.75, -1.85, 0.2), (s * 0.75, -1.7, 0.08), 0.05)
+        for y in (-0.9, 0.8):
+            tube(e, K('trim'), (s * 0.75, y, 0.08), (s * 0.5, y, 0.75), 0.04)
+    tube(e, pm, (0, 1.3, 1.55), (0, 6.0, 1.95), 0.2, verts=10)  # tail boom
+    box(e, pm, (0.08, 0.7, 1.0), (0, 6.0, 2.3), rot=(0.35, 0, 0), bevel=0.03)  # fin
+    box(e, pm, (1.4, 0.35, 0.06), (0, 5.3, 1.9), bevel=0.02)  # stabiliser
+    cyl(e, K('trim'), 0.16, 0.4, (0, 0.2, 2.42), verts=10)  # mast
+    box(e, K('trim'), (0.9, 1.2, 0.3), (0, 0.4, 2.3), bevel=0.08)  # engine fairing
+    box(e, Lm('head'), (0.25, 0.25, 0.18), (0, -1.6, 0.66), bevel=0.05)  # searchlight
+    box(e, Lm('beaconR'), (0.14, 0.14, 0.08), (0.3, 0.9, 2.3))
+    box(e, Lm('beaconB'), (0.14, 0.14, 0.08), (-0.3, 0.9, 2.3))
+    box(e, Lm('brake'), (0.1, 0.1, 0.1), (0, 6.35, 2.75))
+    r = marker(e, 'rotor_main', (0, 0.2, 2.68))
+    cyl(r, K('trim'), 0.2, 0.12, (0, 0, 0), verts=10)
+    for a in (0, math.pi / 2):
+        box(r, K('trim'), (0.24, 9.4, 0.035), (0, 0, 0.02), rot=(0, 0, a))
+    t = marker(e, 'rotor_tail', (0.2, 6.15, 2.0))
+    for a in (0, math.pi / 2):
+        box(t, K('trim'), (0.025, 0.12, 1.3), (0, 0, 0), rot=(a, 0, 0))
+    return e
+
+
 def build_all():
     x = 0.0
-    for b in (hatchback, taxi, police, coupe, sportbike, moped):
+    for b in (hatchback, taxi, police, coupe, sportbike, moped, van, bus, truck, heli):
         r = b()
         if isinstance(r, tuple):
             r = r[0]
         place(r, x)
-        x += 6.0
+        x += 14.0
 
 
 def report():

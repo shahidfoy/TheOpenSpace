@@ -23,6 +23,8 @@ export const CARS = {
   taxi: { vmax: 50, accel: 7, brake: 15, steer: 0.58, grip: 7, wheelbase: 2.7 },
   police: { vmax: 64, accel: 9.5, brake: 19, steer: 0.58, grip: 8.5, wheelbase: 2.85, siren: true },
   van: { vmax: 40, accel: 5, brake: 12, steer: 0.5, grip: 6, wheelbase: 3.1 },
+  bus: { vmax: 26, accel: 3, brake: 9, steer: 0.42, grip: 6, wheelbase: 6.3 },
+  truck: { vmax: 30, accel: 3.6, brake: 10, steer: 0.45, grip: 6, wheelbase: 4.7 },
   sports: { vmax: 86, accel: 12, brake: 20, steer: 0.55, grip: 10, wheelbase: 2.5 },
   // two wheels: lean into turns, a rider on the seat (seat: height of the saddle, m)
   motorbike: { vmax: 72, accel: 10.5, brake: 18, steer: 0.5, grip: 9, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.75, riderZ: 0.2 },
@@ -46,7 +48,8 @@ export class Car {
     vehicleModel(type).then((m) => {
       this.group.add(m);
       this.rig = m.userData.rig || null; // the Blender-kit vehicles: wheels, suspension, switchable lights
-      if (m.userData.size && !m.userData.proxy) { this.wid = this.spec.bike ? Math.min(0.9, m.userData.size.x) : Math.min(this.rig ? 1.9 : 2.2, m.userData.size.x); /* (mirrors don't count) */ this.len = m.userData.size.z; }
+      if (this.paint != null && this.rig?.paint) { this.rig.paint.color.setHex(this.paint); this.rig.paintBase = this.rig.paint.color.clone(); } // a car taken from the traffic keeps its colour
+      if (m.userData.size && !m.userData.proxy) { this.wid = this.spec.bike ? Math.min(0.9, m.userData.size.x) : Math.min(this.rig ? (m.userData.size.z > 6 ? 2.5 : 1.9) : 2.2, m.userData.size.x); /* (mirrors don't count) */ this.len = m.userData.size.z; }
     });
   }
 
