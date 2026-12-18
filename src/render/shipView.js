@@ -14,6 +14,9 @@ import { LunarArena, ARENA } from './arena.js';
 import { S as MECH_S } from './mech/mechRig.js';
 import { gridTexture, floorTexture, deckTexture, wallTexture, hexStoneTextures, worldBox, concreteTexture, pavingTexture, facadeTexture, brickTexture, ladderTexture } from './chars/simTextures.js';
 import { Area, label } from './worlds/area.js';
+import { BODY } from '../sim/orbits.js';
+import { PLACES } from './earthView.js';
+import { ACTIVITIES, activityReady } from '../data/activities.js';
 import { portalGate } from './worlds/portal.js';
 import { buildSingapore, SG_SPOTS } from './worlds/singapore.js';
 
@@ -255,6 +258,7 @@ export class ShipView {
     const globe = new THREE.Mesh(new THREE.SphereGeometry(0.55, 32, 16), new THREE.MeshBasicMaterial({ color: 0x3aa8ff, wireframe: true, transparent: true, opacity: 0.6, toneMapped: false }));
     globe.position.set(0, 1.6, -38.5); S.add(globe);
     this.globe = globe;
+    A.interact.push({ pos: new THREE.Vector3(0, 0, -37.2), r: 1.8, text: 'Earth drop · destinations & activities', act: 'earthdrop' });
     const gbase = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.75, 0.9, 24), trim); gbase.position.set(0, 0.45, -38.5); S.add(gbase);
     A.collider(-0.75, 0, -39.25, 1.5, 0.9, 1.5);
     const bl = label('COMMAND DECK', ''); bl.position.set(0, 6.6, CZ1 - 1); bl.scale.set(3.2, 0.8, 1); S.add(bl);
@@ -523,7 +527,29 @@ export class ShipView {
     this.$portal.hidden = false;
   }
   closePortal() { this.$portal.hidden = true; }
-  get uiOpen() { return !this.$ward.hidden || !this.$portal.hidden; }
+  get uiOpen() { return !this.$ward.hidden || !this.$portal.hidden || !this.$drop.hidden; }
+
+  // ---------------- EARTH DROP console (the holo globe on the command deck)
+  openDrop() {
+    const s = this.app.state, over = s.presence === 'earth' && !s.aboard;
+    this.$drop.querySelector('.sh-dnote').innerHTML = over
+      ? '<small class="sh-dok">Holding over Earth · pick where to drop</small>'
+      : `<small class="sh-dno">Your ship is at ${BODY[s.presence]?.base || 'a far world'} · Earth drop works from Eden</small>`;
+    this.$drop.querySelector('.sh-acts').innerHTML = ACTIVITIES.map((a) => {
+      const ok = activityReady(a) && over;
+      return `<button class="sh-act${activityReady(a) ? '' : ' soon'}" data-kind="act" data-drop="${a.id}" ${ok ? '' : 'disabled'}><i>${a.icon}</i><b>${a.name}</b><small>${activityReady(a) ? a.sub : 'coming soon · ' + a.sub}</small></button>`;
+    }).join('');
+    this.$drop.querySelector('.sh-places').innerHTML = PLACES.map((p) =>
+      `<button class="sh-spot" data-kind="place" data-drop="${p.id}" ${over ? '' : 'disabled'}><b>${p.name}</b><small>${Math.abs(p.lat).toFixed(2)}°${p.lat >= 0 ? 'N' : 'S'} ${Math.abs(p.lon).toFixed(2)}°${p.lon >= 0 ? 'E' : 'W'}</small></button>`).join('');
+    this.$drop.hidden = false;
+  }
+  earthDrop(kind, id) {
+    const a = kind === 'act' ? ACTIVITIES.find((x) => x.id === id) : PLACES.find((x) => x.id === id);
+    if (!a) return;
+    this.$drop.hidden = true;
+    const drop = kind === 'act' ? a : { ...a, alt: 1500, heading: 60 };
+    this.fade(() => this.app.setMode('earth', drop));
+  }
   travel(id, i) {
     const spot = this.portalAreas.find((a) => a.id === id)?.spots[i];
     if (!spot) return;
@@ -685,6 +711,7 @@ export class ShipView {
     else if (a === 'spar') { if (this.arena && !this.arena.fighting && this.mech?.alive) this.arena.start(); }
     else if (a === 'helm') this.setHelm(!this.helm);
     else if (a === 'portal') this.openPortal();
+    else if (a === 'earthdrop') this.openDrop();
     else if (a === 'offline') this.app.hud?.toast('This gate is offline · that area has not been simulated yet', 'bad');
   }
 
@@ -699,7 +726,7 @@ export class ShipView {
     el.className = 'ship-hud'; el.hidden = true;
     el.innerHTML = `
       <div class="sh-title"></div>
-      <div class="sh-btns"><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="portal" hidden>◎ PORTALS</button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
+      <div class="sh-btns"><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="portal" hidden>◎ PORTALS</button><button class="sh-btn" data-act="earthdrop" hidden>🌍 EARTH DROP</button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
       <div class="sh-help"></div>
       <button class="sh-prompt" hidden></button>
       <div class="sh-load" hidden></div>
@@ -715,7 +742,12 @@ export class ShipView {
         <button class="sh-close">DONE</button></div></div>
       <div class="sh-portal" hidden><div class="sh-card-wrap"><h3>PORTAL</h3>
         <div class="sh-sec">SIMULATED AREAS · CHOOSE WHERE TO ARRIVE</div><div class="sh-dests"></div>
-        <button class="sh-close sh-pclose">CLOSE</button></div></div>`;
+        <button class="sh-close sh-pclose">CLOSE</button></div></div>
+      <div class="sh-portal sh-drop" hidden><div class="sh-card-wrap"><h3>EARTH DROP</h3>
+        <div class="sh-dnote"></div>
+        <div class="sh-sec">ACTIVITIES</div><div class="sh-acts"></div>
+        <div class="sh-sec">DESTINATIONS · FLY IN OVER A REAL PLACE</div><div class="sh-spots sh-places"></div>
+        <button class="sh-close sh-dclose">CLOSE</button></div></div>`;
     document.body.appendChild(el);
     this.hud = el;
     this.$title = el.querySelector('.sh-title');
@@ -731,6 +763,13 @@ export class ShipView {
       else if (e.target.closest('.sh-pclose') || e.target === this.$portal) this.closePortal();
     });
     addEventListener('keydown', (e) => { if (e.code === 'Escape' && !this.$portal.hidden) this.closePortal(); });
+    this.$drop = el.querySelector('.sh-drop');
+    this.$drop.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-drop]');
+      if (b && !b.disabled) this.earthDrop(b.dataset.kind, b.dataset.drop);
+      else if (e.target.closest('.sh-dclose') || e.target === this.$drop) this.$drop.hidden = true;
+    });
+    addEventListener('keydown', (e) => { if (e.code === 'Escape' && !this.$drop.hidden) this.$drop.hidden = true; });
     this.$btns = el.querySelector('.sh-btns');
     this.$impact = el.querySelector('.sh-impact');
     this.$stam = el.querySelector('.sh-stam'); this.$stamBar = el.querySelector('.sh-stam i');
@@ -787,6 +826,7 @@ export class ShipView {
     this.$btns.querySelector('[data-act="leaveMech"]').hidden = !this.mechActive;
     this.$btns.querySelector('[data-act="deck"]').hidden = !inSim;
     this.$btns.querySelector('[data-act="portal"]').hidden = !inSim || this.mechActive;
+    this.$btns.querySelector('[data-act="earthdrop"]').hidden = this.area !== this.deck || this.mechActive;
     this.$btns.querySelector('[data-act="helm"]').hidden = !this.helm;
     this.$btns.querySelector('[data-act="spar"]').hidden = !this.mechActive || !!this.arena?.fighting;
     this.$help.hidden = this.mechActive;             // the arena HUD shows the mech's controls

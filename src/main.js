@@ -163,14 +163,21 @@ async function boot() {
   // the mothership: dock the exosuit or ship close to the station and walk inside it
   app.canEnterShip = () => app.mode === 'local' && app.localView.mode === 'base' && !!app.localView.craft
     && app.localView.craft.position.length() < 45;
-  app.setMode = (m) => {
+  // drop: { lat, lon, alt (m above ground), heading } from the ship's EARTH DROP console
+  app.setMode = (m, drop) => {
     if (m === 'surface' && app.flight !== 'surface' && !app.canLand()) return;
     if (m === 'ship' && app.mode !== 'ship') {
       if (app.mode !== 'map' && !app.canEnterShip() && app.flight !== 'ship') return;
       if (app.flight !== 'ship') { app.hud.flash(); app.shipView.enter(BODY[state.presence].base.toUpperCase()); }
     }
     if (app.flight === 'ship' && m !== 'ship' && m !== 'map') app.shipView.leave();
-    if (m === 'earth' && app.flight !== 'earth') {
+    if (m === 'earth' && drop) {
+      if (state.presence !== 'earth' || state.aboard) return;
+      if (app.localView.cargoTotal()) app.localView.unload();
+      app.hud.flash();
+      app.earthView.enter(drop.lat, drop.lon, drop.alt ?? 1500, drop.heading ?? 60);
+      app.hud.toast(`Earth drop · ${drop.name}`, 'good');
+    } else if (m === 'earth' && app.flight !== 'earth') {
       if (!app.canDescend()) return;
       if (app.localView.cargoTotal()) app.localView.unload();
       // straight down from where you are: the ground under your craft, facing the way you face

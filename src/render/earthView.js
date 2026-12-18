@@ -9,6 +9,7 @@ import { simNow, emit } from '../sim/state.js';
 import { haptic } from '../telegram.js';
 import { FutureEarth, FUTURE_CITIES } from './futureEarth.js';
 import { live, pollLocal, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
+import { OsmLayer, OSM_CREDIT } from './osm/osmLayer.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -19,7 +20,7 @@ import { live, pollLocal, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from '.
 const R = 6371000, D2R = Math.PI / 180;
 const IMAGERY = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`;
 const TERRAIN = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
-export const ATTRIBUTION = `Imagery: Sentinel-2 cloudless 2016 by EOX (CC BY 4.0, modified Copernicus data) · Terrain: AWS Terrain Tiles (SRTM, GMTED, ETOPO1) · ${WEATHER_CREDIT} · ${LIVE_WEATHER_CREDIT}`;
+export const ATTRIBUTION = `Imagery: Sentinel-2 cloudless 2016 by EOX (CC BY 4.0, modified Copernicus data) · Terrain: AWS Terrain Tiles (SRTM, GMTED, ETOPO1) · ${OSM_CREDIT} · ${WEATHER_CREDIT} · ${LIVE_WEATHER_CREDIT}`;
 const SEG = 32; // quads per tile edge (+1 skirt ring)
 const K = 2; // tiles each side of the player per level (5 x 5)
 const RECENTER = 30000;
@@ -456,6 +457,8 @@ export class EarthView {
     this.globalTex = planetTexture('earth');
     this.lightsTex = planetTexture('earth_night');
     this.future = new FutureEarth(this);
+    // real buildings and roads (OpenStreetMap) near the ground
+    this.osm = new OsmLayer(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out) });
     this.info = { alt: 0, agl: 0, speed: 0, lat: 0, lon: 0, mach: 0, target: null, markers: [], autopilot: false, local: '', sun: { x: 0, y: 0, vis: 0 } };
     this.view = 'chase';
     this.time = 0;
@@ -470,11 +473,15 @@ export class EarthView {
 
   // Enter the atmosphere above a real point (the ground directly under you in orbit), 100 km up,
   // heading the way you were facing.
+  // alt above 40 km: an orbital entry at 7.6 km/s. Lower: a drop to that height above the ground (held
+  // until the terrain there has loaded), flying at a cruising 180 m/s.
   enter(lat, lon, alt = 100000, heading = 60) {
     this.origin = { lat, lon };
-    this.pos = new THREE.Vector3(0, alt, 0);
+    const orbital = alt >= 40000;
+    this.pos = new THREE.Vector3(0, orbital ? alt : alt + 5000, 0);
+    this.dropAGL = orbital ? 0 : alt;
     this.originM = { x: 0, z: 0 };
-    this.yaw = heading * D2R; this.pitch = -0.12; this.speed = 7600;
+    this.yaw = heading * D2R; this.pitch = orbital ? -0.12 : 0; this.speed = orbital ? 7600 : 180;
     this.flyPt = null;
     this.lookYaw = 0; this.lookPitch = 0;
     this.camOff = null; // snap the chase camera in behind the craft
@@ -764,6 +771,15 @@ export class EarthView {
     pump();
   }
 
+  // zoom of the finest terrain tile with heights under (lat, lon), or -1
+  heightZoom(lat, lon) {
+    for (let z = 14; z >= 1; z--) {
+      const [fx, fy] = tileXY(lat, lon, z);
+      if (CACHE.get(`${z}/${Math.floor(fx) % 2 ** z}/${Math.floor(fy)}`)?.h) return z;
+    }
+    return -1;
+  }
+
   // Ground height under (lat, lon) from the finest loaded tile.
   // ground height under a scene-space point
   groundAt(p) {
@@ -860,6 +876,11 @@ export class EarthView {
     this.pos.addScaledVector(fwd, this.speed * dt);
     this.updateGeo();
     const gh = this.groundHeight();
+    // a low drop waits for the terrain under it, then settles at the asked height above it
+    if (this.dropAGL) {
+      if (gh !== null && this.heightZoom(this.info.lat, this.info.lon) >= 11) { this.pos.y = gh + this.dropAGL; this.dropAGL = 0; this.camOff = null; }
+      else { this.pos.addScaledVector(fwd, -this.speed * dt); this.updateGeo(); } // hover until it's there
+    }
     if (gh !== null && this.pos.y < gh + 25) {
       this.pos.y = gh + 25;
       if (this.pitch < 0) { this.pitch = 0.05; haptic('heavy'); emit('toast', { text: 'Terrain! Pull up', kind: 'bad' }); }
@@ -929,6 +950,7 @@ export class EarthView {
       dist: (p) => gc(this.info.lat, this.info.lon, p.lat, p.lon).d,
       project: (lat, lon, out) => { project(this.origin, lat, lon, tmpP); return out.set(tmpP.x, 0, tmpP.z); },
     });
+    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0) }, this.camera.position, day);
     const cityVecs = Object.entries(this.future.cities).slice(0, 4);
     let glow = 0;
     for (const [id, c] of cityVecs) {
