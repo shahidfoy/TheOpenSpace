@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Building fronts have real depth up close. New York walk-ups carry black iron fire escapes with a landing
+  at every storey and stairs between them, Paris has Haussmann stone balconies with wrought-iron railings,
+  London has window boxes full of flowers, and Tokyo apartments have AC units on their balconies. They line up
+  with the painted windows, so the street stays seamless as you walk; lighter quality settings use fewer.
 - Eight new vehicles, all original designs built in Blender: a kei car, the indigo Tokyo taxi, a London black
   cab, a muscle car, a supercar, an ambulance, a fire engine and a police bike. The traffic is local now: Tokyo's
   streets fill with kei cars and Tokyo taxis, London's with black cabs, American cities get muscle cars, and

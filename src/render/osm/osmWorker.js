@@ -105,6 +105,9 @@ function buildings(layer, S, region, pois) {
   const grid = new Grid(48), outlines = []; // per building: { P (flat outer ring), x0, z0, x1, z1 }
   const signs = [];
   const roofItems = []; // [type, x, z, rotY, height above the building's base, building index]
+  // street walls for the facade kit (fire escapes, balconies, AC units, window boxes, placed near the camera):
+  // [ax, az, bx, bz, nx, nz, style, flags, seed, h, bays, building] per outer wall edge, as the facade shader sees it
+  const fwall = new Buf();
   let nb = 0;
   const k = S / EXT;
   const quad = (a, b, c, d, n, color, f, uvs, into) => { // a b c d counter-clockwise seen from outside
@@ -223,6 +226,7 @@ function buildings(layer, S, region, pois) {
           const f4 = [style, (hash % 997) / 997, h, fl];
           if (sg < 0) quad(pa, pb, pc, pd, [nx, 0, nz], c, f4, [0, bottom, n, bottom, n, top, 0, top], walls);
           else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
+          if (!ri && minH === 0 && bays >= 1 && h < 70 && (style === 2 || style === 3 || style === 6 || style === 7)) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
         }
       }
       // shop signs: on the outer wall nearest each shop, above the shopfront
@@ -354,7 +358,7 @@ function buildings(layer, S, region, pois) {
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, footprints, signs, roofItems,
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, footprints, signs, roofItems, fwall: fwall.f32(),
     },
     grid, outlines,
   };

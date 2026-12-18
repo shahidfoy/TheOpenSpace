@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { toonRamp, streetUniforms, buildingMaterial, roadMaterial } from './osmShaders.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
+import { FacadeKit } from './facadeKit.js';
 import { setVehicleLook } from '../drive/vehicleModels.js';
 
 // REAL BUILDINGS AND ROADS from OpenStreetMap (© OpenStreetMap contributors), cut into vector tiles by
@@ -156,12 +157,15 @@ export class OsmLayer {
               const cc = cg.userData.cell;
               if (cc) cg.visible = Math.hypot(camPos.x - c.x - cc.x, camPos.z - c.z - cc.z) < PROP_FAR + 177;
             }
+            // fire escapes, balconies, AC units and window boxes on the walls around you
+            if (near) (this.facade ||= new FacadeKit(this.props.mat, () => this.view.app?.quality)).update(t, camPos.x - c.x, camPos.z - c.z, info.agl);
+            else this.facade?.drop(t);
           }
           if (t.props && (d2 > (S * 1.9) ** 2 || info.agl > 3000)) this.dropProps(t);
         }
         continue;
       }
-      if (t.mesh) { this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; }
+      if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; }
       if (t.state !== 'loading' && performance.now() - t.used > 60000) this.tiles.delete(key);
     }
     Object.assign(this.info, { tiles: nt, buildings: nb, loading });
@@ -329,13 +333,14 @@ export class OsmLayer {
     t.props = props;
   }
   dropProps(t) {
+    this.facade?.drop(t);
     t.mesh.remove(t.props);
     this.dispose(t.props);
     t.props = null;
   }
 
   build(t, hz) {
-    if (t.mesh) { this.group.remove(t.mesh); this.dispose(t.mesh); }
+    if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); }
     const g = new THREE.Group();
     const { b, rd } = t.data;
     const S = this.tileSize(t.y);

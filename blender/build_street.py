@@ -381,9 +381,116 @@ def tank():
     return e
 
 
+# ---------------------------------------------------------------- facade kit (wall-mounted, placed near the camera)
+# Wall plane at y = 0, the piece stands out toward -Y (front); the game lines each one up with the windows the facade
+# shader paints (src/render/osm/facadeKit.js).
+def fescape(flip):
+    """A New York fire escape landing over two bays (5.6 m): grated floor, a railing, and the stair up to the next
+    storey (3.5 m) running left to right ('a') or right to left ('b')."""
+    e = asset('fescape_' + ('b' if flip else 'a'))
+    ir = M('black')
+    W, D = 5.6, 1.0
+    box(e, ir, (W, D, 0.05), (0, -D / 2, 0.025))  # landing
+    for i in range(1, 8):
+        box(e, M('dark'), (0.02, D - 0.06, 0.055), (-W / 2 + i * W / 8, -D / 2, 0.03))  # grating bars
+    for x in (-W / 2, W / 2):  # end rails
+        tube(e, ir, (x, 0, 0.95), (x, -D, 0.95), 0.018)
+    tube(e, ir, (-W / 2, -D, 0.95), (W / 2, -D, 0.95), 0.022)  # top rail
+    tube(e, ir, (-W / 2, -D, 0.5), (W / 2, -D, 0.5), 0.014)
+    for i in range(0, 15):
+        x = -W / 2 + i * W / 14
+        box(e, ir, (0.02, 0.02, 0.95), (x, -D, 0.475))
+    for x in (-W / 2, W / 2):
+        tube(e, ir, (x, -D, 0.0), (x, 0, -0.55), 0.02)  # brackets under the landing
+    # the stair: two stringers and treads, from this landing up to the next
+    sg = -1 if flip else 1
+    x0, x1, z1, y = -sg * 2.1, sg * 1.9, 3.5, -0.55
+    for dy in (-0.22, 0.22):
+        tube(e, ir, (x0, y + dy, 0.05), (x1, y + dy, z1), 0.02)
+    n = 13
+    for i in range(1, n):
+        t = i / n
+        box(e, M('dark'), (0.14, 0.46, 0.02), (x0 + (x1 - x0) * t, y, 0.05 + (z1 - 0.05) * t))
+    tube(e, ir, (x0, y - 0.24, 0.95), (x1, y - 0.24, z1 + 0.9), 0.014)  # hand rail
+    return e
+
+
+def balcony():
+    """A Haussmann continuous balcony, one bay (2.6 m): a stone slab on corbels and wrought-iron railing with curls."""
+    e = asset('balcony')
+    W, D = 2.6, 0.62
+    box(e, M('stone'), (W, D, 0.14), (0, -D / 2, -0.07), bevel=0.02)
+    for x in (-0.65, 0.65):
+        box(e, M('stone'), (0.18, 0.42, 0.3), (x, -0.21, -0.28), bevel=0.03)  # corbels
+    ir = M('black')
+    tube(e, ir, (-W / 2, -D + 0.04, 0.96), (W / 2, -D + 0.04, 0.96), 0.026, verts=6)
+    box(e, ir, (W, 0.02, 0.03), (0, -D + 0.04, 0.08))
+    box(e, ir, (W, 0.02, 0.025), (0, -D + 0.04, 0.82))
+    for i in range(16):
+        x = -W / 2 + (i + 0.5) * W / 16
+        box(e, ir, (0.016, 0.016, 0.74), (x, -D + 0.04, 0.45))
+    for i in range(4):  # ironwork curls
+        x = -W / 2 + (i + 0.5) * W / 4
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.13, minor_radius=0.012, major_segments=10, minor_segments=3,
+                                         location=(x, -D + 0.04, 0.45), rotation=(math.pi / 2, 0, 0))
+        o = bpy.context.object
+        _finish(o, e, ir, 0.0, False, 1)
+    return e
+
+
+def balconette():
+    """A Haussmann balconette: a shallow iron guard across one French window (1.4 m)."""
+    e = asset('balconette')
+    W, D = 1.4, 0.22
+    box(e, M('stone'), (W + 0.1, D + 0.04, 0.1), (0, -D / 2, -0.05), bevel=0.015)
+    ir = M('black')
+    for z in (0.06, 0.74):
+        box(e, ir, (W, 0.025, 0.03), (0, -D, z))
+    for x in (-W / 2, W / 2):
+        box(e, ir, (0.025, D, 0.025), (x, -D / 2, 0.74))
+    for i in range(8):
+        x = -W / 2 + (i + 0.5) * W / 8
+        box(e, ir, (0.014, 0.014, 0.68), (x, -D, 0.4))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.16, minor_radius=0.012, major_segments=10, minor_segments=3,
+                                     location=(0, -D, 0.4), rotation=(math.pi / 2, 0, 0))
+    _finish(bpy.context.object, e, ir, 0.0, False, 1)
+    return e
+
+
+def ac_wall():
+    """An outdoor AC unit on wall brackets: the East Asian (and New York) facade's signature."""
+    e = asset('ac_wall')
+    box(e, M('acwhite'), (0.8, 0.28, 0.56), (0, -0.2, 0.28), bevel=0.025)
+    cyl(e, M('dark'), 0.2, 0.03, (-0.1, -0.345, 0.28), rot=(math.pi / 2, 0, 0), verts=18)
+    for i in range(5):
+        box(e, M('midgrey'), (0.4, 0.012, 0.012), (-0.1, -0.36, 0.14 + i * 0.07))  # fan guard bars
+    for x in (0.25, 0.33):
+        box(e, M('midgrey'), (0.03, 0.012, 0.4), (x, -0.345, 0.28))  # side louvres
+    for x in (-0.3, 0.3):
+        box(e, M('steel'), (0.04, 0.36, 0.04), (x, -0.18, -0.02))  # brackets
+        tube(e, M('steel'), (x, 0, -0.3), (x, -0.34, -0.02), 0.015)
+    tube(e, M('acwhite'), (0.4, -0.15, 0.2), (0.55, 0, 0.2), 0.03)  # the pipe cover into the wall
+    return e
+
+
+def window_box():
+    """A London window box: a painted planter under the sill with flowers (tinted per window)."""
+    e = asset('window_box')
+    box(e, M('darkwood'), (1.0, 0.22, 0.2), (0, -0.13, 0.1), bevel=0.02)
+    for x in (-0.36, 0.36):
+        box(e, M('black'), (0.04, 0.2, 0.04), (x, -0.1, -0.04))
+    fl = M('white', 'T_')
+    for i, (x, z, r) in enumerate([(-0.38, 0.25, 0.09), (-0.18, 0.28, 0.11), (0.02, 0.24, 0.09), (0.22, 0.29, 0.1), (0.4, 0.25, 0.08)]):
+        ball(e, M('leaf'), r * 1.05, (x, -0.13, z - 0.02), sub=1)
+        ball(e, fl, r * 0.55, (x + 0.03, -0.2, z + 0.05), sub=1)
+    marker(e, 'crown', (0, -0.13, 0.15))
+    return e
+
+
 def build_all():
     builders = [vending, bicycle, scooter, cone, barrier, aboard, planter, hydrant, trash, lamp, pole,
-                lambda: signal('R'), lambda: signal('L'), tree, conifer, shrub, watertower, tank]
+                lambda: signal('R'), lambda: signal('L'), tree, conifer, shrub, watertower, tank,
+                lambda: fescape(False), lambda: fescape(True), balcony, balconette, ac_wall, window_box]
     x = 0.0
     for b in builders:
         e = b()
