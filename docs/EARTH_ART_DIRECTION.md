@@ -75,9 +75,13 @@ Gaps to iterate on, roughly by impact:
 2. **Sky**: deep blue with raymarched cumulus at street level (done). Next: check sunset and night colours against references; cloud coverage could follow the satellite map locally, not just the live report.
 3. **Signs**: billboards, round pictogram signs and denser vertical signs are in. Next: rooftop billboards, neon at night, signs for upper-floor businesses.
 4. **Wires**: cross-street spans and building drops are in. Next: wires across junctions, transformers on more poles.
-5. **Shopfronts**: café tables are in; add shutters, vending machines, planters and bikes parked outside.
-6. **Outlines**: a thin dark outline pass on buildings and props would push the cel look further.
-7. **Distance**: fade mid-distance buildings more strongly toward pale blue.
+5. **Shopfronts**: café tables, shutters, vending machines (lit at night) and parked bikes are in. Next: planters,
+   A-board signs, scooters.
+6. **Outlines**: the ink pass is in (slightly heavier since Dec 2026). Next: a lighter inner line on creases only.
+7. **Ground**: roads and pavements are lit as flat ground (no toon banding across the draped triangles), junctions
+   get asphalt and pavement fill discs, and the terrain between features is drawn as paving slabs. Next: kerbed
+   (raised) pavements, painted kerbs in Tokyo, manhole covers.
+8. **Distance**: fade mid-distance buildings more strongly toward pale blue.
 
 ## How to check
 

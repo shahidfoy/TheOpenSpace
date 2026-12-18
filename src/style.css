@@ -477,6 +477,8 @@ b, strong { font-weight: 600; }
   .cam-view { bottom: 232px; }
   .toasts { top: 120px; }
   .zone { top: 140px; }
+  /* on Earth the objective card sits where the zone line would be: put the place / time / weather line low instead */
+  .mode-earth .zone { top: auto; bottom: 124px; }
 }
 
 /* ---------- phones: keep the flight view clear ---------- */

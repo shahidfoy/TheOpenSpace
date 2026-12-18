@@ -97,5 +97,7 @@ export class EarthWalk {
     if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * 14));
     camera.lookAt(head);
     camera.near = 0.08;
+    // squeezed against a wall the camera would sit inside your head: hide the body instead
+    if (this.ch) this.ch.root.visible = camera.position.distanceTo(head) > 0.75;
   }
 }

@@ -15,11 +15,20 @@ All notable changes to this project are documented here. The format follows
   with fire escapes in New York.
 - More vegetation: plane-tree rows on European boulevards, denser street trees, park shrubs and planters.
 - Walk London and Walk New York drops.
+- Drink vending machines (glowing at night) and parked bicycles outside shops, lived-in windows (curtains, blinds,
+  sills, AC units), sett-paved pedestrian streets and paved plazas between buildings.
+- Walking drops set you down on the nearest pavement, looking down the street.
 
 ### Fixed
 - ENTER EDEN no longer covers BOARD SHIP on phones.
 - Characters' feet no longer sink into pavements and roads; cars and bikes sit on the road surface.
 - The bicycle no longer faces backwards; the rider sits on the saddle, reaches the bars and pedals.
+- Roads no longer show light and dark triangles, junctions no longer have wedge-shaped holes, bends keep their
+  width, and pavements, paths and roads no longer flicker where they overlap.
+- Pedestrian streets are drawn at their real width instead of as narrow footpaths.
+- The place, time and weather line no longer overlaps the objective card on Earth.
+- The camera no longer ends up inside your character's head against a wall.
+- Night windows no longer turn whole towers into flat orange blocks; glass towers no longer look like a checkerboard.
 
 ## [0.1.0]
 

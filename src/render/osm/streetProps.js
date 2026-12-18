@@ -61,8 +61,40 @@ function protos() {
   const shrub = mergeGeometries([
     crown(0.75, [0, 0.6, 0], bctr, 1), crown(0.55, [0.55, 0.42, 0.2], bctr, 1), crown(0.5, [-0.5, 0.4, -0.25], bctr, 1),
   ].map((g) => colorGeo(g.toNonIndexed(), [1, 1, 1])));
-  return { trunk, leaves, conifer, lamp, lampHead, pole, shrub };
+  // drink vending machine (front +z): a body tinted per machine, then a lit display of bottles and a coin panel
+  const vendBody = mergeGeometries([
+    colorGeo(new THREE.BoxGeometry(1.0, 1.82, 0.72).translate(0, 0.91, 0).toNonIndexed(), [0.95, 0.95, 0.95]),
+    colorGeo(new THREE.BoxGeometry(1.04, 0.08, 0.76).translate(0, 1.86, 0).toNonIndexed(), [0.85, 0.85, 0.85]),
+  ]);
+  const ACC = [[1, 0.3, 0.45], [0.15, 0.7, 0.95], [1, 0.82, 0.2], [0.98, 0.5, 0.15], [0.45, 0.85, 0.4], [0.9, 0.9, 0.92], [0.6, 0.4, 0.95]];
+  const vf = [colorGeo(new THREE.BoxGeometry(0.86, 0.95, 0.02).translate(0, 1.27, 0.365).toNonIndexed(), [0.86, 0.93, 0.98])];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 6; c++) {
+    vf.push(colorGeo(new THREE.BoxGeometry(0.1, 0.2, 0.03).translate(-0.33 + c * 0.132, 0.94 + r * 0.31, 0.38).toNonIndexed(), ACC[(r * 5 + c * 3) % ACC.length]));
+    vf.push(colorGeo(new THREE.BoxGeometry(0.08, 0.03, 0.03).translate(-0.33 + c * 0.132, 0.8 + r * 0.31, 0.38).toNonIndexed(), [0.2, 0.2, 0.22])); // its button
+  }
+  vf.push(colorGeo(new THREE.BoxGeometry(0.7, 0.18, 0.04).translate(-0.05, 0.3, 0.37).toNonIndexed(), [0.15, 0.15, 0.17])); // the pickup slot
+  vf.push(colorGeo(new THREE.BoxGeometry(0.16, 0.3, 0.03).translate(0.33, 0.6, 0.37).toNonIndexed(), [0.3, 0.32, 0.36]));  // coins and card reader
+  const vendFront = mergeGeometries(vf);
+  // bicycle (along +z): two tyres, a diamond frame, saddle and bars; the frame is tinted per bike
+  const tyre = (z) => colorGeo(new THREE.TorusGeometry(0.33, 0.035, 5, 14).rotateY(Math.PI / 2).translate(0, 0.35, z).toNonIndexed(), [0.16, 0.16, 0.18]);
+  const tube = (a, b, r = 0.025) => {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length();
+    const g = new THREE.CylinderGeometry(r, r, L, 5);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+    return colorGeo(g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2).toNonIndexed(), [0.95, 0.95, 0.95]);
+  };
+  const bike = mergeGeometries([
+    tyre(-0.52), tyre(0.52),
+    tube([0, 0.35, -0.52], [0, 0.42, 0]), tube([0, 0.42, 0], [0, 0.8, -0.1]), tube([0, 0.35, -0.52], [0, 0.8, -0.1]),
+    tube([0, 0.42, 0], [0, 0.85, 0.38]), tube([0, 0.8, -0.1], [0, 0.85, 0.38]), tube([0, 0.35, 0.52], [0, 0.95, 0.4]),
+    colorGeo(new THREE.BoxGeometry(0.1, 0.05, 0.24).translate(0, 0.86, -0.14).toNonIndexed(), [0.15, 0.15, 0.16]),
+    colorGeo(new THREE.BoxGeometry(0.5, 0.03, 0.03).translate(0, 0.98, 0.4).toNonIndexed(), [0.2, 0.2, 0.22]),
+    colorGeo(new THREE.BoxGeometry(0.3, 0.18, 0.24).translate(0, 0.8, 0.58).toNonIndexed(), [0.3, 0.3, 0.32]), // a front basket (mamachari)
+  ]);
+  return { trunk, leaves, conifer, lamp, lampHead, pole, shrub, vendBody, vendFront, bike };
 }
+const VEND = [[0.92, 0.18, 0.2], [0.95, 0.95, 0.95], [0.12, 0.42, 0.86], [0.98, 0.64, 0.1], [0.1, 0.62, 0.45]];
+const BIKE = [[0.9, 0.25, 0.3], [0.2, 0.5, 0.9], [0.95, 0.95, 0.92], [0.15, 0.15, 0.17], [0.95, 0.75, 0.2], [0.4, 0.8, 0.7]];
 
 const SIGN_COLORS = {
   cafe: ['#2f6d5a', '#fff6e0'], restaurant: ['#b8322a', '#fff3d6'], fast_food: ['#e2582b', '#ffffff'], bar: ['#2a2f5c', '#ffd36b'],
@@ -81,6 +113,7 @@ export class StreetProps {
     this.P = protos();
     this.mat = propMaterial(U, ramp, { vertexColors: true });
     this.headMat = propMaterial(U, ramp, { color: 0x9a968c, emissive: 0xffe2b0, emissiveIntensity: 0 }, 'osm-lamp');
+    this.vendMat = propMaterial(U, ramp, { vertexColors: true, emissive: 0xd8ecff, emissiveIntensity: 0 }, 'osm-vend'); // the display lights up at night
     this.wireMat = lineMaterial(U, 0x2a2c30);
     this.signMat = null;
     this.ramp = ramp;
@@ -89,6 +122,7 @@ export class StreetProps {
   setNight(n) {
     // lamp heads glow (bloom picks them up); signs light up
     this.headMat.emissiveIntensity = 4 * n;
+    this.vendMat.emissiveIntensity = 0.12 + 0.55 * n;
   }
 
   // items: [type, x, z, rotY, scale, seed] in tile metres; groundY(x, z) → height
@@ -96,7 +130,7 @@ export class StreetProps {
     const g = new THREE.Group();
     const items = rd?.items || [];
     const n = items.length / 6;
-    const counts = [0, 0, 0, 0, 0];
+    const counts = [0, 0, 0, 0, 0, 0, 0];
     for (let i = 0; i < n; i++) counts[items[i * 6]]++;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const mk = (geo, cnt, color) => { const m = new THREE.InstancedMesh(geo, this.mat, cnt); m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; if (color) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt * 3), 3); g.add(m); return m; };
@@ -108,6 +142,10 @@ export class StreetProps {
     if (heads) { heads.count = 0; heads.frustumCulled = false; g.add(heads); }
     const poles = counts[3] ? mk(this.P.pole, counts[3]) : null;
     const shrubs = counts[4] ? mk(this.P.shrub, counts[4], true) : null;
+    const vends = counts[5] ? mk(this.P.vendBody, counts[5], true) : null;
+    const vfront = counts[5] ? mk(this.P.vendFront, counts[5]) : null;
+    if (vfront) vfront.material = this.vendMat;
+    const bikes = counts[6] ? mk(this.P.bike, counts[6], true) : null;
     const leafC = new THREE.Color();
     const add = (m, ci) => { m.setMatrixAt(m.count, M); if (ci) m.setColorAt(m.count, leafC); m.count++; };
     for (let i = 0; i < n; i++) {
@@ -115,7 +153,7 @@ export class StreetProps {
       const y = groundY(x, z);
       Q.setFromAxisAngle(up, rot);
       Sv.setScalar(type < 2 || type === 4 ? sc : 1);
-      M.compose(Pv.set(x, y - 0.1, z), Q, Sv);
+      M.compose(Pv.set(x, type >= 5 ? y + sc - 0.02 : y - 0.1, z), Q, Sv); // shopfront clutter: sc is the surface lift (pavement, path)
       if (type === 0) {
         add(trunks);
         // fresh greens, kept a little muted so the city's accents lead; some yellower, some deeper
@@ -127,6 +165,8 @@ export class StreetProps {
         add(cones, true);
       } else if (type === 2) { add(lamps); heads.setMatrixAt(heads.count++, M); }
       else if (type === 4) { leafC.setHSL(0.26 + seed * 0.08, 0.36 + seed * 0.16, 0.2 + seed * 0.08); add(shrubs, true); }
+      else if (type === 5) { leafC.setRGB(...VEND[Math.floor(seed * VEND.length)].map((v) => v ** 2.2)); add(vends, true); add(vfront); }
+      else if (type === 6) { leafC.setRGB(...BIKE[Math.floor(seed * BIKE.length)].map((v) => v ** 2.2)); add(bikes, true); }
       else add(poles);
     }
     for (const m of g.children) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }

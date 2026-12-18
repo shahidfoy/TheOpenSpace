@@ -255,6 +255,14 @@ void main(){
     float g = albedo.g - max(albedo.r, albedo.b);
     float lum = dot(albedo, vec3(0.3, 0.59, 0.11));
     vec3 pave = vec3(0.3, 0.3, 0.29) * (0.85 + 0.3 * clamp(lum * 3.0, 0.0, 1.0));
+    // plaza paving close up: 1.2 m slabs in a running bond, each a touch lighter or darker, with dark joints
+    vec2 tq = vW.xz / vec2(1.2, 0.6);
+    tq.x += 0.5 * mod(floor(tq.y), 2.0);
+    vec2 tc = floor(tq), tf = fract(tq), tw = fwidth(tq);
+    float tFade = 1.0 - smoothstep(0.15, 0.5, max(tw.x, tw.y));
+    float tj = max(1.0 - smoothstep(0.0, 0.04 + tw.x, min(tf.x, 1.0 - tf.x)), 1.0 - smoothstep(0.0, 0.07 + tw.y, min(tf.y, 1.0 - tf.y)));
+    float th = fract(sin(dot(tc, vec2(12.9898, 78.233))) * 43758.5453);
+    pave *= 1.0 + tFade * (0.1 * (th - 0.5) - 0.2 * tj);
     albedo = mix(albedo, mix(pave, vec3(0.13, 0.3, 0.08), smoothstep(0.0, 0.035, g)), k);
     kSt = k;
   }
@@ -990,10 +998,16 @@ export class EarthView {
     if (this.dropAGL) {
       if (gh !== null && this.heightZoom(this.info.lat, this.info.lon) >= 11) {
         this.pos.y = gh + this.dropAGL; this.dropAGL = 0; this.camOff = null;
-        if (this.dropWalk) { this.dropWalk = false; this.land(); }
+        if (this.dropWalk) { this.dropWalk = false; this.walkWait = 0; } // steps out once the streets have streamed in (below)
         if (this.dropAir) { const k = this.dropAir; this.dropAir = null; this.launchAir(k, this.pos.clone()); }
       }
       else { this.pos.addScaledVector(fwd, -this.speed * dt); this.updateGeo(); } // hover until it's there
+    }
+    // a walking drop waits (hovering) for the streets too, so it can set you down on a pavement, facing down the street
+    if (this.walkWait != null && !this.dropAGL) {
+      this.walkWait += dt;
+      this.speed = 0;
+      if (this.osm.nearestRoad(this.pos.x, this.pos.z, 150) || this.osm.nearestRoad(this.pos.x, this.pos.z, 60, 0, true) || this.walkWait > 12) { this.walkWait = null; this.land(); }
     }
     // a driving drop waits on the ground until the streets around have streamed in
     if (this.dropCar && !this.dropAGL && gh !== null) {
@@ -1091,7 +1105,7 @@ export class EarthView {
     // reported visibility (rain, snow, fog, haze) closes the view in when you're down in it
     if (this.wx?.vis > 0) fogK = Math.max(fogK, (2.3 / Math.max(300, this.wx.vis)) * wxNow.under);
     // the anime-street look: a cool blue haze that softens the city a few hundred metres out
-    fogK = Math.max(fogK, (1 / 2400) * (1 - THREE.MathUtils.smoothstep(this.pos.y - (gh || 0), 150, 3000)));
+    fogK = Math.max(fogK, (1 / 3200) * (1 - THREE.MathUtils.smoothstep(this.pos.y - (gh || 0), 150, 3000)));
     // the imagined 2087 layer: megacities, holograms, traffic, elevator, orbital ring
     const tmpP = { x: 0, z: 0 };
     this.future.update(dt, {
@@ -1178,10 +1192,31 @@ export class EarthView {
   // ---------------- on foot
   // step out onto the ground below (LAND, or a walking drop)
   land() {
-    const gh = this.groundAtXZ(this.pos.x, this.pos.z);
     this.autopilot = false;
     this.speed = 0;
-    this.walk.start(new THREE.Vector3(this.pos.x, gh + 0.5, this.pos.z), Math.PI - this.yaw).then(() => { this.craft.visible = false; });
+    const at = this.streetSpot(this.pos.x, this.pos.z);
+    const x = at ? at.x : this.pos.x, z = at ? at.z : this.pos.z;
+    const gh = this.groundAtXZ(x, z);
+    this.walk.start(new THREE.Vector3(x, gh + 0.5, z), at ? at.yaw : Math.PI - this.yaw).then(() => { this.craft.visible = false; });
+  }
+  // the pavement (or road edge) of the nearest street within 60 m, clear of buildings, facing along the street:
+  // the low look-down-the-street framing of an anime city frame, instead of nose to a wall
+  streetSpot(x, z) {
+    // a street, else a pedestrian street or footpath (stood on, not beside)
+    const r = this.osm.nearestRoad(x, z, 60) || this.osm.nearestRoad(x, z, 60, 0, true);
+    if (!r) return null;
+    const nx = -r.dz, nz = r.dx, side = (x - r.x) * nx + (z - r.z) * nz >= 0 ? 1 : -1;
+    const foot = r.road.cls === 'path' || r.road.cls === 'track';
+    const off = foot ? Math.max(0, r.road.hw - 1.2) : r.road.hw + (r.road.sw ? r.road.sw * 0.5 : 1.1);
+    const cols = this.osm.collidersNear(r.x, r.z, 10);
+    for (const s of [side, -side]) {
+      const px = r.x + nx * off * s, pz = r.z + nz * off * s;
+      if (cols.some((b) => px > b.min.x && px < b.max.x && pz > b.min.z && pz < b.max.z && insideRing(b.poly, px, pz))) continue;
+      // look the longer way down the street
+      const dir = r.i + r.u < (r.road.pts.length / 2 - 1) / 2 ? 1 : -1;
+      return { x: px, z: pz, yaw: Math.atan2(r.dx * dir, r.dz * dir) };
+    }
+    return null;
   }
   // call the craft back and fly off from where you stand
   takeOff() {
@@ -1406,3 +1441,12 @@ export class EarthView {
   }
 }
 
+// point in a flat [x, z, ...] outline
+function insideRing(P, x, z) {
+  let c = false;
+  for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+    const xi = P[i], zi = P[i + 1], xj = P[j], zj = P[j + 1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}

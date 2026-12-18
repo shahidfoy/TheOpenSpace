@@ -68,7 +68,7 @@ function bind(mat, U, defs) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     defs(sh);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= 0.75; // the terrain is lit for photographs; the streets are drawn softer\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * uAmb; // our own neutral fill, not the blue hemisphere');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= vec3(0.84, 0.76, 0.64); // a warm anime sun, softer than the photographic terrain light\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * uAmb; // our own neutral fill, not the blue hemisphere');
     sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', HAZE);
   };
   mat.customProgramCacheKey = () => mat.name;
@@ -134,6 +134,9 @@ void facade(inout vec3 alb) {
   else if (st < 6.5) { fh = 3.5; a = vec2(0.3, 0.2); b = vec2(0.7, 0.86); frame = vec3(0.97, 0.95, 0.9); }
   else               { fh = 3.2; a = vec2(0.28, 0.08); b = vec2(0.72, 0.9); frame = min(wall * 1.1 + 0.03, vec3(1.0)); fw = 0.07; }
   bool haus = st > 6.5 && st < 7.5;
+  // pale walls get aluminium sashes, not white ones (white on cream vanishes and leaves bare black holes)
+  bool homey = st > 1.5 && st < 4.5;
+  if (homey && dot(wall, vec3(0.33)) > 0.62) frame = vec3(0.56, 0.6, 0.66);
   float G = haus ? 4.8 : shop ? 4.3 : fh;          // ground floor height (Haussmann: shop + entresol)
   float s = v < G ? 0.0 : floor((v - G) / fh) + 1.0;
   float y0 = s < 0.5 ? 0.0 : G + (s - 1.0) * fh, yh = s < 0.5 ? G : fh;
@@ -177,7 +180,8 @@ void facade(inout vec3 alb) {
   vec3 sky = Rf.y < 0.0 ? uSkyH * 0.55 : mix(uSkyH, uSkyZ, smoothstep(0.0, 0.6, Rf.y));
   sky = mix(vec3(dot(sky, vec3(0.3, 0.59, 0.11))), sky, 0.3) * vec3(0.9, 1.0, 1.02); // muted, slightly teal glass
   float fres = 0.3 + 0.7 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  vec3 inner = vec3(0.13, 0.15, 0.18) * (0.7 + 0.8 * hh(id * 3.1 + seed));
+  // (curtain walls vary only a little pane to pane, or a tower turns into a checkerboard)
+  vec3 inner = (st < 1.5 ? vec3(0.13, 0.15, 0.18) : vec3(0.2, 0.24, 0.3)) * (st < 0.5 ? 0.95 + 0.2 * hh(id * 3.1 + seed) : 0.7 + 0.8 * hh(id * 3.1 + seed));
   if (shop && s < 0.5) { // a shop interior: warm light, a counter line and shelving silhouettes behind the glass
     inner = mix(vec3(0.2, 0.17, 0.14), vec3(0.34, 0.27, 0.2), hh(id + 0.5));
     inner *= 0.75 + 0.35 * step(0.5, fract(c.x * 5.0 + hh(id) * 3.0)) * step(0.3, c.y) * step(c.y, 0.62);
@@ -188,6 +192,29 @@ void facade(inout vec3 alb) {
   float dg = c.x * 0.9 + c.y * 0.55 + hh(id + seed) * 0.6;
   float glint = max(band(fract(dg), 0.42, 0.13, 0.02), 0.6 * band(fract(dg), 0.6, 0.05, 0.02));
   glass = mix(glass, mix(sky, vec3(0.95, 0.97, 1.0), 0.6), glint * 0.55 * (1.0 - uNight) * step(0.35, hh(id * 1.3 + seed)));
+  // lived-in windows (apartments, small blocks, houses, brick): curtains drawn to the sides or blinds half down,
+  // in soft colours, and a lighter sill under the pane; now and then an AC unit hung beside the window
+  if ((homey || (st > 5.5 && st < 6.5)) && can && s > 0.5) {
+    float rc = hh(id * 2.7 + seed * 5.1);
+    vec3 cc = rc < 0.25 ? vec3(0.95, 0.9, 0.8) : rc < 0.45 ? vec3(0.96, 0.72, 0.74) : rc < 0.6 ? vec3(0.66, 0.86, 0.8) : rc < 0.75 ? vec3(0.7, 0.78, 0.94) : vec3(0.9, 0.88, 0.86);
+    vec2 q = (c - a) / max(b - a, vec2(1e-3)); // 0..1 inside the pane
+    float cur = 0.0;
+    if (rc < 0.55) { float op = 0.18 + 0.2 * hh(id + 9.1); cur = step(q.x, op) + step(1.0 - op * (0.6 + 0.8 * hh(id + 3.3)), q.x); }
+    else if (rc < 0.8) { cur = step(1.0 - (0.25 + 0.5 * hh(id + 4.7)), q.y); cc *= 0.92 + 0.08 * step(0.5, fract(q.y * 14.0)); }
+    cur = clamp(cur, 0.0, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
+    glass = mix(glass, cc * (0.8 + 0.2 * q.y), cur * 0.92);
+    float sill = box2(c, vec2(a.x - fw * 1.6, a.y - fw * 2.2), vec2(b.x + fw * 1.6, a.y - fw * 0.6), w);
+    wall = mix(wall, min(wall * 1.12 + 0.05, vec3(1.0)), sill);
+    wall *= 1.0 - 0.3 * box2(c, vec2(a.x - fw * 1.4, a.y - fw * 3.4), vec2(b.x + fw * 1.4, a.y - fw * 2.2), w); // its shadow
+    if (hh(id * 4.1 + seed) > 0.78 && b.x < 0.8) { // an outdoor AC unit with its round fan grille
+      vec2 ac = vec2((c.x - (b.x + 0.04)) / 0.17, (c.y - a.y) / 0.24);
+      float body = box2(ac, vec2(0.0), vec2(1.0), w / vec2(0.17, 0.24));
+      float fan = band(length((ac - vec2(0.42, 0.5)) * vec2(1.0, 0.7)), 0.0, 0.62, 0.06);
+      vec3 acc = vec3(0.86, 0.87, 0.85) * (1.0 - 0.35 * fan * (0.6 + 0.4 * step(0.5, fract(length(ac - vec2(0.42, 0.5)) * 9.0))));
+      wall = mix(wall, acc, body);
+      wall *= 1.0 - 0.3 * box2(ac, vec2(0.0, -0.18), vec2(1.0, 0.0), vec2(0.04)); // its shadow
+    }
+  }
   // apartments: a balcony rail across the lower part of each window
   if (st > 1.5 && st < 2.5 && can) { float rail = box2(c, vec2(-0.1, 0.0), vec2(1.1, 0.34), w); glass = mix(glass, wall * 1.04, rail * 0.9); frm *= 1.0 - rail; }
   // Haussmann: net curtains behind the French windows; wrought-iron balconies (a continuous one on the second and
@@ -216,7 +243,8 @@ void facade(inout vec3 alb) {
       wall *= 1.0 - 0.25 * box2(c, vec2(-0.1, -0.08), vec2(1.1, 0.0), w);
     }
   }
-  float lit = step(hh(id * 1.7 + seed * 3.0), shop && s < 0.5 ? 0.95 : st < 1.5 ? 0.36 : 0.27);
+  float lit = step(hh(id * 1.7 + seed * 3.0), shop && s < 0.5 ? 0.95 : st < 1.5 ? 0.3 : 0.22);
+  lit *= 0.45 + 0.55 * hh(id * 5.3 + seed); // dim table lamps to bright ceiling lights
   // rooms at night: warm lamps, cool white LED, and now and then a coloured gaming / neon glow
   float lr = hh(id + 0.31);
   vec3 lampC = lr < 0.45 ? vec3(1.0, 0.8, 0.58) : lr < 0.88 ? vec3(0.8, 0.9, 1.0) : mix(accent(lr * 7.0), vec3(1.0), 0.3);
@@ -278,7 +306,10 @@ void facade(inout vec3 alb) {
   alb = mix(detail, avg, far);
   alb = pow(max(alb, 0.0), vec3(2.2)) * (st < 20.0 ? 1.0 : 1.0);
   // lit rooms glow softly (linear light: ~0.3 reads as a warm window, not a lamp); shops a bit brighter
-  fEmit = (win * (1.0 - far) + wa * far * 0.6) * lit * uNight * pow(lampC, vec3(2.2)) * (shop && s < 0.5 ? 0.6 : 0.3);
+  // (lit from inside, the pane's lower half and its curtains glow most; the far average stays dim so a whole tower
+  // doesn't turn into one orange slab)
+  float pane = win * (0.75 + 0.25 * smoothstep(b.y, a.y, c.y));
+  fEmit = (pane * (1.0 - far) + wa * far * 0.35) * lit * uNight * pow(lampC, vec3(2.2)) * (shop && s < 0.5 ? 0.55 : 0.22);
   fEmit += glass * win * fres * 0.25 * (1.0 - uNight) * (1.0 - far);
 }`;
 
@@ -326,6 +357,20 @@ void road(inout vec3 alb) {
   }
   float x = (vRUv.x - 0.5) * 2.0 * hw; // metres from the centreline
   float fwx = fwidth(x);
+  if (kd > 1.5 && hw > 2.0) { // ---- pedestrian street: warm setts in a stretcher bond between pale stone borders
+    vec2 b = vec2(x / 0.22, along / 0.11);
+    b.x += 0.5 * mod(floor(b.y), 2.0);
+    vec2 bw = fwidth(b), bf = fract(b);
+    float fade = 1.0 - smoothstep(0.2, 0.6, max(bw.x, bw.y));
+    float jt = max(1.0 - smoothstep(0.0, 0.08 + bw.x, min(bf.x, 1.0 - bf.x)), 1.0 - smoothstep(0.0, 0.1 + bw.y, min(bf.y, 1.0 - bf.y)));
+    float rb = hh(floor(b));
+    vec3 sett = mix(vec3(0.66, 0.58, 0.54), vec3(0.58, 0.56, 0.58), step(0.55, rb)) * (0.92 + 0.14 * hh(floor(b) + 3.7));
+    sett = mix(sett, vec3(0.62, 0.6, 0.58), 1.0 - fade) * (1.0 - 0.22 * jt * fade);
+    float edge = step(hw - 0.6, abs(x));
+    vec3 stone = vec3(0.76, 0.75, 0.72) * (1.0 - 0.15 * band(fract(along / 0.9), 0.0, 0.04, fwa / 0.9));
+    alb = pow(mix(sett, stone, edge), vec3(2.2));
+    return;
+  }
   if (kd > 1.5) { // ---- footpath / track: pale concrete slabs
     alb = vec3(0.66, 0.64, 0.6) * (0.95 + 0.08 * vn(vPw.xz * 0.8));
     alb *= 1.0 - 0.1 * band(fract(along / 1.5), 0.0, 0.04, fwa / 1.5);

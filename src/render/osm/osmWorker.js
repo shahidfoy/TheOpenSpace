@@ -402,6 +402,10 @@ function rectOf(P) {
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
 function roads(layer, S, region, dense, bgrid, outlines) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
+  // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
+  // the road always wins where they overlap (no z-fighting on the draped ribbons)
+  const drop = new Buf();
+  const nodes = new Map(); // junction key → { x, z, hw, sw, cls, lanes, flags }: a disc fills the wedge gaps there
   const walk = new Buf();
   const lines = [];
   const items = []; // props: [type, x, z, rotY, scale, seed]: 0 tree, 1 conifer, 2 street lamp, 3 utility pole, 4 shrub
@@ -424,6 +428,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   for (const [p, spec, geom] of feats) {
     let [hw, kd, cls] = spec;
     if (p.ramp) hw *= 0.75;
+    // pedestrian streets (Covent Garden, shopping lanes, station plazas) are whole streets paved over, not footpaths
+    if (p.class === 'path' && p.subclass === 'pedestrian') hw = 3.6;
     const oneway = !!p.oneway, bridge = p.brunnel === 'bridge';
     const totalLanes = oneway ? Math.max(1, Math.floor((2 * hw) / 3.1)) : 2 * Math.max(1, Math.floor(hw / 3.1));
     const flags = (oneway ? 1 : 0) + (region.americas ? 2 : 0) + (dense ? 4 : 0) + (region.asia ? 8 : 0);
@@ -448,16 +454,27 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       const run = [0];
       for (let i = 1; i < n; i++) run.push(run[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]));
       const total = run[n - 1];
-      const ribbon = (w0, w1, kindV, into, uvAcross) => {
+      // mitred normals: at a bend the ribbon keeps its full width instead of pinching (clamped on hairpins)
+      const nrmAt = [];
+      for (let i = 0; i < n; i++) {
+        const sx = (i0, i1) => { const dx = pts[i1 * 2] - pts[i0 * 2], dz = pts[i1 * 2 + 1] - pts[i0 * 2 + 1], L = Math.hypot(dx, dz) || 1; return [-dz / L, dx / L]; };
+        const n0 = i > 0 ? sx(i - 1, i) : null, n1 = i < n - 1 ? sx(i, i + 1) : null;
+        let mx, mz, sc = 1;
+        if (n0 && n1) {
+          mx = n0[0] + n1[0]; mz = n0[1] + n1[1];
+          const l = Math.hypot(mx, mz);
+          if (l < 1e-3) { mx = n1[0]; mz = n1[1]; } else { mx /= l; mz /= l; sc = 1 / Math.max(0.55, mx * n1[0] + mz * n1[1]); }
+        } else [mx, mz] = n0 || n1;
+        nrmAt.push(mx * sc, mz * sc);
+      }
+      const ribbon = (w0, w1, kindV, into, uvAcross, lower = kindV === 0 ? 0 : kindV === 3 ? 0.06 : 0.035) => {
         const s = pos.length / 3;
         for (let i = 0; i < n; i++) {
           const x = pts[i * 2], z = pts[i * 2 + 1];
-          const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
-          let dx = pts[b * 2] - pts[a * 2], dz = pts[b * 2 + 1] - pts[a * 2 + 1];
-          const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-          const nx = -dz, nz = dx;
+          const nx = nrmAt[i * 2], nz = nrmAt[i * 2 + 1];
           const xa = x + nx * w0, za = z + nz * w0, xb = x + nx * w1, zb = z + nz * w1;
           pos.push(xa, 0, za, xb, 0, zb);
+          drop.push(lower, lower);
           uv.push(uvAcross[0], run[i], uvAcross[1], run[i]);
           geo.push(xa / S, za / S, xb / S, zb / S);
           kind.push(kindV, kindV);
@@ -471,6 +488,16 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       // sidewalks both sides of city streets (u = metres out from the kerb)
       const sw = cls <= 3 ? 3.2 : 2.4;
       if (city) { ribbon(hw + sw, hw, 3, walk, [sw, 0]); ribbon(-hw, -hw - sw, 3, walk, [0, sw]); }
+      // remember the junctions this carriageway meets (ends on a shared node, or passes through one)
+      if (kd === 0) for (let i = 0; i < line.length; i++) {
+        const kk = key(line[i].x, line[i].y), dg = deg.get(kk) || 0;
+        if (dg < ((i === 0 || i === line.length - 1) ? 2 : 3)) continue;
+        let J = nodes.get(kk);
+        if (!J) nodes.set(kk, (J = { x: line[i].x * k, z: line[i].y * k, hw: 0, sw: 0, cls, lanes: totalLanes, flags, bridge }));
+        if (hw > J.hw) { J.hw = hw; J.cls = cls; J.lanes = totalLanes; J.flags = flags; }
+        if (city) J.sw = Math.max(J.sw, hw + sw);
+        J.bridge ||= bridge;
+      }
       // street props along the line: lamps (or utility poles carrying wires, in Asia and the Americas), trees
       if (kd !== 0 || cls > 6 || bridge) continue;
       const polesHere = (region.asia || (region.americas && !region.nyc)) && cls >= 4 && cls <= 6; // Manhattan's power runs underground
@@ -535,9 +562,25 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       }
     }
   }
+  // junction fills: a disc of plain asphalt (no paint: inside the junction box) where carriageways meet, so square
+  // ribbon ends don't leave wedge-shaped holes; and a pavement disc under it at city corners, so the kerb turns the
+  // corner instead of stopping short
+  const disc = (J, R, kindV, into, uIn, uOut, lower) => {
+    const s = pos.length / 3, M = 18;
+    const put = (x, z, u) => { pos.push(x, 0, z); uv.push(u, 0); geo.push(x / S, z / S); kind.push(kindV); rd.push(J.cls, kindV === 3 ? R : J.hw, J.lanes, J.flags); jn.push(0, 0); drop.push(lower); };
+    put(J.x, J.z, uIn);
+    for (let m = 0; m < M; m++) { const a = (m / M) * Math.PI * 2; put(J.x + Math.cos(a) * R, J.z + Math.sin(a) * R, uOut); }
+    for (let m = 0; m < M; m++) into.push(s, s + 1 + ((m + 1) % M), s + 1 + m);
+  };
+  for (const J of nodes.values()) {
+    if (J.bridge) continue;
+    if (J.sw > 0) disc(J, J.sw, 3, walk, -J.hw, J.sw - J.hw, 0.07);
+    disc(J, J.hw * 1.02, 0, idx, 0.5, 0.5, 0.02);
+  }
   const walkCount = walk.length;
   for (const i of idx.a) walk.push(i);
   return {
+    drop: drop.f32(),
     pos: pos.f32(), uv: uv.f32(), geo: geo.f32(), kind: new Float32Array(kind.a), rd: rd.f32(), jn: jn.f32(),
     idx: walk.u32(), walkCount, lines, items, wires, spans,
   };
@@ -572,6 +615,49 @@ function greenery(layers, S, region, bgrid, outlines, items, lat) {
           n--; budget--;
         }
       }
+    }
+  }
+}
+
+// shopfront clutter against the wall beside real shops: drink vending machines (everywhere in East Asia, now and then
+// elsewhere) and parked bicycles. Items 5 (vending machine) and 6 (bicycle), backs to the wall.
+function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
+  const R = rng(S * 31 + 7);
+  // how far the surface at (x, z) is drawn above the terrain: pavement, path or road ribbon, else bare ground
+  // (the same lifts the layer gives them: ROAD_LIFT less each kind's drop), so props stand on it, not in it
+  const lift = (x, z) => {
+    let best = 0;
+    for (const L of lines) {
+      const P = L.pts, reach = L.hw + L.sw + 0.1;
+      for (let k = 0; k + 3 < P.length; k += 2) {
+        const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az;
+        if (Math.min(ax, ax + ex) - reach > x || Math.max(ax, ax + ex) + reach < x || Math.min(az, az + ez) - reach > z || Math.max(az, az + ez) + reach < z) continue;
+        const l2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2));
+        const d = Math.hypot(x - ax - ex * t, z - az - ez * t);
+        const foot = L.cls === 'path' || L.cls === 'track';
+        if (d < L.hw) best = Math.max(best, foot ? 0.315 : 0.35);
+        else if (L.sw && d < L.hw + L.sw) best = Math.max(best, 0.29);
+      }
+    }
+    return best;
+  };
+  const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  for (const s of signs) {
+    const tx = s.nz, tz = -s.nx; // along the wall
+    const put = (type, along, out, rot) => {
+      const x = s.x + tx * along + s.nx * out, z = s.z + tz * along + s.nz * out;
+      if (x < 0 || z < 0 || x > S || z > S || inside(x, z)) return false;
+      items.push(type, x, z, rot, lift(x, z), R()); // (the scale slot carries the surface lift for these)
+      return true;
+    };
+    const face = Math.atan2(s.nx, s.nz);
+    if (R() < (region.asia ? 0.55 : 0.12)) { // one or two machines side by side at the end of the shopfront
+      const side = R() < 0.5 ? 1 : -1, a0 = side * (s.w / 2 + 0.7);
+      if (put(5, a0, 0.5, face) && R() < 0.45) put(5, a0 + side * 1.05, 0.5, face);
+    }
+    if (R() < (region.asia ? 0.5 : region.eu ? 0.3 : 0.15)) { // a few bikes leaning in a row, along the wall
+      const nb = 1 + Math.floor(R() * 3), a0 = (R() - 0.5) * s.w * 0.6;
+      for (let i = 0; i < nb; i++) put(6, a0 + i * 0.65, 0.9, face + Math.PI / 2 + (R() - 0.5) * 0.25);
     }
   }
 }
@@ -621,6 +707,7 @@ self.onmessage = async (e) => {
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
     ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat);
+    if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines);
     const transfer = [];
     for (const o of [b, rd]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     self.postMessage({ id, b, rd, region, dense }, transfer);
