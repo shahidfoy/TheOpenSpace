@@ -216,8 +216,10 @@ void facade(inout vec3 alb) {
       wall *= 1.0 - 0.25 * box2(c, vec2(-0.1, -0.08), vec2(1.1, 0.0), w);
     }
   }
-  float lit = step(hh(id * 1.7 + seed * 3.0), shop && s < 0.5 ? 0.95 : st < 1.5 ? 0.45 : 0.33);
-  vec3 lampC = mix(vec3(1.0, 0.76, 0.48), vec3(0.82, 0.9, 1.0), step(0.65, hh(id + 0.31)));
+  float lit = step(hh(id * 1.7 + seed * 3.0), shop && s < 0.5 ? 0.95 : st < 1.5 ? 0.36 : 0.27);
+  // rooms at night: warm lamps, cool white LED, and now and then a coloured gaming / neon glow
+  float lr = hh(id + 0.31);
+  vec3 lampC = lr < 0.45 ? vec3(1.0, 0.8, 0.58) : lr < 0.88 ? vec3(0.8, 0.9, 1.0) : mix(accent(lr * 7.0), vec3(1.0), 0.3);
   vec3 detail = mix(wall, frame, frm);
   detail = mix(detail, glass, win);
   detail = mix(detail, vec3(0.16, 0.17, 0.19), fascia);

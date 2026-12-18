@@ -13,6 +13,34 @@ streets should be checked against the reference images and this list.
 >   crossing, with hanging wires, billboards, café seating and pedestrians in the distance.
 > - `earth-style-toon-plaza.webp`: a brighter toon plaza with shutters, lush trees and brick paving.
 
+## Zenless Zone Zero as the target
+
+The street look now aims at the urban anime style of Zenless Zone Zero (studied from published art-direction
+coverage, no game assets used):
+
+- **A muted city with loud accents.** Walls, asphalt and glass stay grey, cream and cool blue; colour comes from
+  signs, posters, graffiti, stickers, shutters and clothing in complementary accents (hot pink, cyan, acid
+  yellow, orange, violet). The post grade raises *vibrance*, not saturation, so the greys stay calm.
+- **Ink lines.** A depth-based outline pass (`InkShader` in `src/render/post.js`) inks every silhouette and
+  crease, heaviest close up and fading into the haze. It runs only at street level and only with post-processing on.
+- **Street culture at eye level.** Ground floors carry roller shutters, layered posters, chunky outlined graffiti,
+  hazard stripes and stickers, drawn in the facade shader and kept off shop glass.
+- **Painted glass.** Windows get diagonal highlight streaks instead of photographic reflections.
+- **Night.** Navy and violet, with mixed warm, cool-white and neon-tinted windows.
+- **People.** Y2K street wear: loud jackets and sneakers, some dyed hair.
+
+## Real architecture by region
+
+The facade style follows where you are (see `region` in `osmWorker.js`):
+
+| Region | Look |
+|---|---|
+| **France** (Paris) | Haussmann blocks: cream limestone, a grooved (rusticated) base, a cornice over every storey, tall French windows with net curtains, continuous wrought-iron balconies on the 2nd and top floors, zinc mansard roofs with a dormer per bay and chimney stacks. Plane trees in double rows along the boulevards. |
+| **Rest of continental Europe** | The same city-block form in ochres (south) or pastels (north and centre). Boulevard tree alignments. |
+| **UK** (London) | Brick terraces (London stock and red brick) with white sash frames. |
+| **New York** | Brick walk-ups and brownstones with black iron fire escapes. No overhead wires. |
+| **East Asia** (Tokyo) | Concrete mid-rises, utility poles, dense overhead wires, potted planters on wired streets. |
+
 ## The look, element by element
 
 | Element | Target |
@@ -54,5 +82,6 @@ Gaps to iterate on, roughly by impact:
 ## How to check
 
 Run `npm run dev`, then open `http://localhost:5173/?drop=tokyo-walk`. In dev builds the `?drop=<activity>`
-parameter jumps straight into a drop. Compare the view side by side with the reference images. Also try
-`paris-walk`, `nyc-drive`, and a night visit.
+parameter jumps straight into a drop, and `&hour=13` sets the local solar time (sun, sky, lights), so you can
+review the look at midday whatever the real time is. Compare the view side by side with the reference images. Also try
+`paris-walk`, `london-walk`, `nyc-walk`, `nyc-drive`, and a night visit (`&hour=21`).
