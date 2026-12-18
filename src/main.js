@@ -175,7 +175,8 @@ async function boot() {
       if (state.presence !== 'earth' || state.aboard) return;
       if (app.localView.cargoTotal()) app.localView.unload();
       app.hud.flash();
-      app.earthView.enter(drop.lat, drop.lon, drop.alt ?? 1500, drop.heading ?? 60);
+      const walk = drop.mode === 'walk';
+      app.earthView.enter(drop.lat, drop.lon, walk ? 2 : drop.alt ?? 1500, drop.heading ?? 60, { walk });
       app.hud.toast(`Earth drop · ${drop.name}`, 'good');
     } else if (m === 'earth' && app.flight !== 'earth') {
       if (!app.canDescend()) return;

@@ -228,6 +228,8 @@ export class Hud {
       case 'land': this.app.setMode(this.app.mode === 'surface' ? 'local' : 'surface'); return;
       case 'arena': { const sv = this.app.surfaceView; if (sv.arena.info.inside && sv.pilot.alive) sv.arena.start(); return; }
       case 'descend': this.app.setMode('earth'); return;
+      case 'landWalk': this.app.earthView.land(); return;
+      case 'takeoff': this.app.earthView.takeOff(); return;
       case 'toOrbit': this.app.hud.flash(); this.app.setMode('local'); this.toast('Back in orbit · Eden', 'good'); return;
       case 'earthTarget': this.app.earthView.setTarget(arg); this.close(); return;
       case 'autopilot': this.app.earthView.setAutopilot(!this.app.earthView.autopilot); return;
@@ -550,9 +552,9 @@ export class Hud {
     setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
     const land = this.$('land');
     land.style.display = '';
-    land.dataset.act = info.canOrbit ? 'toOrbit' : '';
-    land.disabled = !info.canOrbit;
-    setHtml(land, info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
+    land.dataset.act = info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
+    land.disabled = !info.onFoot && !info.canLand && !info.canOrbit;
+    setHtml(land, info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
   }
 
   pEarthNav() {

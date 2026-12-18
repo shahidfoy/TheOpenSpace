@@ -196,6 +196,35 @@ export class OsmLayer {
     t.mesh.position.set(p0.x, 0, p0.z);
     t.mesh.rotation.set(0, Math.atan2(-(p1.z - p0.z), p1.x - p0.x), 0); // local +x (east) → projected east edge
     t.origin = this.view.origin;
+    this.makeColliders(t);
+  }
+
+  // building outlines in scene space for the on-foot controller (rebuilt whenever the tile moves)
+  makeColliders(t) {
+    const fp = t.data.b?.footprints;
+    if (!fp || !t.base) { t.cols = []; return; }
+    const th = t.mesh.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = t.mesh.position.x, oz = t.mesh.position.z;
+    t.cols = fp.map((f, i) => {
+      const r = f.ring, poly = new Float32Array(r.length);
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let k = 0; k < r.length; k += 2) {
+        const x = r[k] * c + r[k + 1] * sn + ox, z = -r[k] * sn + r[k + 1] * c + oz;
+        poly[k] = x; poly[k + 1] = z;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
+      }
+      const base = t.base[i];
+      return { kind: 'solid', poly, min: new THREE.Vector3(x0, base + (f.minH || -4), z0), max: new THREE.Vector3(x1, base + f.h, z1) };
+    });
+  }
+
+  // colliders whose outline comes within r of (x, z)
+  collidersNear(x, z, r, out = []) {
+    out.length = 0;
+    for (const t of this.tiles.values()) {
+      if (!t.mesh || !t.cols) continue;
+      for (const b of t.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+    }
+    return out;
   }
 
   build(t, hz) {
