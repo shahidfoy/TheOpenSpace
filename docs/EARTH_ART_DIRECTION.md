@@ -44,11 +44,10 @@ What's done:
 Gaps to iterate on, roughly by impact:
 
 1. **Pedestrians** are now anime-style instanced figures (hair styles, eyes, outfits, outlines, café diners). Next: facial detail, more outfits and poses, crowds at crossings.
-
 2. **Sky** is paler than the references at street level. It needs a deeper, saturated blue and cartoon clouds.
 3. **Signs**: add billboards on upper floors, round roundel signs, pictorial or neon signs, and more vertical signs.
 4. **Wires**: the references show a dense web of wires criss-crossing streets. Add cross-street wire spans.
-5. **Shopfronts**: add café seating, shutters, vending machines, planters and bikes parked outside.
+5. **Shopfronts**: café tables are in; add shutters, vending machines, planters and bikes parked outside.
 6. **Outlines**: a thin dark outline pass on buildings and props would push the cel look further.
 7. **Distance**: fade mid-distance buildings more strongly toward pale blue.
 
