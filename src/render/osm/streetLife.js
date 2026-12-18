@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { vehicleModel } from '../drive/vehicleModels.js';
-import { propMaterial } from './osmShaders.js';
+import { PeopleRenderer, randomLook } from './streetPeople.js';
 import { haptic } from '../../telegram.js';
 
 // STREET LIFE: traffic on the real roads and people on the real pavements around you.
@@ -31,27 +31,6 @@ const pick = (a) => a[(Math.random() * a.length) | 0];
 // at vertex v heading to v + dir, t metres past v
 function segLen(P, v, dir) { const w = v + dir; return Math.hypot(P[w * 2] - P[v * 2], P[w * 2 + 1] - P[v * 2 + 1]); }
 
-// ---------------------------------------------------------------- people: parts drawn as instanced meshes
-// geometry origins sit at their joints; a person faces -z
-function personParts() {
-  const leg = new THREE.CapsuleGeometry(0.068, 0.66, 3, 8).translate(0, -0.4, 0);
-  const shoe = new THREE.BoxGeometry(0.11, 0.07, 0.22).translate(0, -0.81, -0.035);
-  const torso = new THREE.CylinderGeometry(0.18, 0.15, 0.58, 10).scale(1, 1, 0.62).translate(0, 0.29, 0);
-  const hips = new THREE.CylinderGeometry(0.155, 0.165, 0.16, 10).scale(1, 1, 0.66).translate(0, 0.02, 0);
-  const arm = new THREE.CapsuleGeometry(0.048, 0.5, 3, 6).translate(0, -0.3, 0);
-  const head = new THREE.SphereGeometry(0.122, 14, 10).scale(0.95, 1.05, 1);
-  const hair = new THREE.SphereGeometry(0.134, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.6).scale(0.98, 1.06, 1.04);
-  const bag = new THREE.BoxGeometry(0.07, 0.3, 0.24).translate(0, -0.2, 0);
-  return { leg, shoe, torso, hips, arm, head, hair, bag };
-}
-const SHIRTS = [0xf4f4f2, 0x23304a, 0x1d1d20, 0xd9c9a8, 0xf0b8c4, 0x9cc4e4, 0x8a8f96, 0xc8383a, 0x6d7a4a, 0xf2d06b, 0x3b6ea8, 0xe9e3d6];
-const TROUSERS = [0x1e2533, 0x18181b, 0x3c5a85, 0xb8a98a, 0x55595f, 0x2c3a2c, 0x7a4a3a];
-const SHOES = [0x111111, 0xf2f2f2, 0x5a3b26, 0x22252b];
-const HAIR_ASIA = [0x141210, 0x1d1612, 0x2a1d14, 0x3b2a1e];
-const HAIR_ALL = [0x141210, 0x2a1d14, 0x4a3020, 0x7a5232, 0xb88a52, 0xd8bb7c, 0x8a8a8a];
-const SKIN_ASIA = [0xf3d6bf, 0xeccab0, 0xe3bd9e, 0xf6dcc8];
-const SKIN_ALL = [0xf3d6bf, 0xe3bd9e, 0xc99a74, 0xa87652, 0x7a5236, 0x5a3a26];
-const BAGS = [0x2a2a2e, 0x7a4a2a, 0xd0c4ae, 0x8c2f3a];
 const PAINT = [0xffffff, 0xffffff, 0xd8dade, 0x9aa0a8, 0x3a3d42, 0x24262b, 0x8c1c22, 0x1f3e7a, 0x2f4f3f, 0xc9b99a];
 
 export class StreetLife {
@@ -70,29 +49,10 @@ export class StreetLife {
     const low = (navigator.hardwareConcurrency || 4) <= 4;
     this.maxCars = low ? 12 : 24;
     this.maxPeds = low ? 60 : 130;
-    this.initPeople();
+    this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, this.maxPeds + 40);
+    this.cafes = [];
     this.lightMat = { head: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.6, 3.8) }), tail: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2) }) };
     this.lightGeo = new THREE.BoxGeometry(0.32, 0.12, 0.05);
-  }
-
-  // ---------------- people meshes
-  initPeople() {
-    const N = this.maxPeds, U = this.osm.U, ramp = this.osm.props.ramp;
-    const g = personParts();
-    const mk = (geo, n = N) => {
-      const m = new THREE.InstancedMesh(geo, propMaterial(U, ramp, {}, 'street-person'), n);
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.setColorAt(0, new THREE.Color());
-      m.castShadow = true;
-      m.frustumCulled = false;
-      m.count = 0;
-      this.group.add(m);
-      return m;
-    };
-    this.parts = {
-      legL: mk(g.leg), legR: mk(g.leg), shoeL: mk(g.shoe), shoeR: mk(g.shoe), hips: mk(g.hips), torso: mk(g.torso),
-      armL: mk(g.arm), armR: mk(g.arm), head: mk(g.head), hair: mk(g.hair), bag: mk(g.bag),
-    };
   }
 
   // ---------------- the junction index: road vertices around (x, z), hashed
@@ -124,6 +84,33 @@ export class StreetLife {
       for (const r of t.paths || []) add(r, 2);
     }
     this.idx = { map, ver: this.osm.roadVer, org: this.view.origin, x, z, car, ped };
+    this.findCafes(x, z);
+  }
+
+  findCafes(x, z) {
+    const old = new Map(this.cafes.map((c) => [c.key, c]));
+    const list = [], v = new THREE.Vector3(), n = new THREE.Vector3();
+    for (const t of this.osm.tiles.values()) {
+      const signs = t.mesh && t.data.b?.signs;
+      if (!signs) continue;
+      t.mesh.updateMatrixWorld(true);
+      signs.forEach((sg, i) => {
+        if (!sg.awning) return;
+        v.set(sg.x + sg.nx * 1.75, 0, sg.z + sg.nz * 1.75).applyMatrix4(t.mesh.matrixWorld);
+        const d = Math.hypot(v.x - x, v.z - z);
+        if (d > 220) return;
+        n.set(sg.nx, 0, sg.nz).transformDirection(t.mesh.matrixWorld);
+        const key = t.key + ':' + i;
+        const prev = old.get(key);
+        list.push({
+          key, d, x: v.x, z: v.z, y: this.view.groundAtXZ(v.x, v.z),
+          yaw: Math.atan2(n.x, -n.z) + Math.PI / 2, // chairs either side, along the shopfront
+          diners: prev ? prev.diners : [0, 1].map(() => (Math.random() < 0.55 ? { look: randomLook(this.asia), phase: rand(0, 6.3) } : null)),
+        });
+      });
+    }
+    list.sort((a, b) => a.d - b.d);
+    this.cafes = list.slice(0, 18);
   }
 
   // roads meeting road r at vertex v (excluding r itself)
@@ -279,21 +266,22 @@ export class StreetLife {
     let dir = Math.random() < 0.5 ? 1 : -1;
     if (e.v + dir < 0 || e.v + dir > n - 1) dir = -dir;
     if (this.peds.length >= this.maxPeds) return null;
-    const asia = this.asia;
-    const idle = Math.random() < 0.15;
+    const idle = Math.random() < 0.18;
     const p = {
       r: e.r, v: e.v, dir, t: idle ? 0 : rand(0, 4), side: 0, off: 0,
-      speed: idle ? 0 : rand(1.05, 1.6), scale: rand(0.9, 1.07), phase: rand(0, 6.3), idle,
-      pos: new THREE.Vector3(), yaw: rand(-Math.PI, Math.PI), fresh: true, push: new THREE.Vector3(), down: 0, vy: 0, fly: new THREE.Vector3(), spin: 0, flee: 0,
-      bag: Math.random() < 0.4,
-      col: {
-        shirt: new THREE.Color(pick(SHIRTS)), trousers: new THREE.Color(pick(TROUSERS)), shoes: new THREE.Color(pick(SHOES)),
-        hair: new THREE.Color(pick(asia ? HAIR_ASIA : HAIR_ALL)), skin: new THREE.Color(pick(asia ? SKIN_ASIA : SKIN_ALL)), bag: new THREE.Color(pick(BAGS)),
-      },
+      speed: idle ? 0 : rand(1.05, 1.6), scale: rand(0.92, 1.06), phase: rand(0, 6.3), idle,
+      pos: new THREE.Vector3(), yaw: rand(-Math.PI, Math.PI), fresh: true, push: new THREE.Vector3(), down: 0, fly: new THREE.Vector3(), spin: 0, flee: 0,
+      look: randomLook(this.asia),
     };
-    if (Math.random() < 0.2) p.col.trousers.copy(p.col.shirt).multiplyScalar(0.6); // suits
     this.pickSide(p, false);
     this.peds.push(p);
+    // people standing about often stand in twos, facing each other
+    if (idle && Math.random() < 0.65 && this.peds.length < this.maxPeds) {
+      const q = { ...p, look: randomLook(this.asia), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
+      q.off = p.off + (p.off > 1 ? -0.85 : 0.85);
+      p.buddy = q; q.buddy = p;
+      this.peds.push(q);
+    }
     return p;
   }
 
@@ -420,8 +408,8 @@ export class StreetLife {
     const W = {}, drive = this.view.drive, walk = this.view.walk;
     const me = drive.active ? drive.car : null;
     const walker = walk.active && walk.ctrl ? walk.ctrl.pos : null;
-    const P = this.parts;
-    let n = 0;
+    const R = this.people;
+    R.begin();
     for (let i = this.peds.length - 1; i >= 0; i--) {
       const p = this.peds[i];
       if (!this.resolve(p)) continue;
@@ -467,7 +455,7 @@ export class StreetLife {
         }
         p.push.multiplyScalar(Math.exp(-dt * (run ? 0.3 : 0.8)));
         tx += p.push.x; tz += p.push.z;
-        const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.idle ? p.yaw : Math.atan2(W.dx, -W.dz);
+        const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
         if (p.fresh) { p.pos.set(tx, 0, tz); p.yaw = yawT; p.fresh = false; }
         else {
           const k = 1 - Math.exp(-dt * 8);
@@ -477,55 +465,42 @@ export class StreetLife {
         p.pos.y = this.view.groundAtXZ(p.pos.x, p.pos.z);
         p.phase += dt * (p.idle && !run ? 0 : speed * 4.3);
       }
-      this.pose(p, n++, run(p));
+      p.gait = p.down > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
+      R.draw(p);
     }
-    for (const m of Object.values(P)) {
-      m.count = n;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    // café tables at real cafés, with people sitting at them
+    const sitter = { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, sit: 1, phase: 0 };
+    for (const c of this.cafes) {
+      if (Math.hypot(c.x - fx, c.z - fz) > 160) continue;
+      R.table(c.x, c.y, c.z, c.yaw);
+      const ax = Math.cos(c.yaw), az = Math.sin(c.yaw);
+      c.diners.forEach((d, k) => {
+        if (!d) return;
+        const side = k ? 1 : -1;
+        d.phase += dt;
+        sitter.pos.set(c.x + side * 0.62 * ax, c.y, c.z + side * 0.62 * az);
+        sitter.yaw = Math.atan2(-side * ax, side * az);
+        sitter.look = d.look; sitter.phase = d.phase;
+        sitter.look2 = 0.12 + Math.sin(d.phase * 0.7) * 0.08; // glancing down at the table, up again
+        sitter.turn = Math.sin(d.phase * 0.31) * 0.3;
+        R.draw(sitter);
+      });
     }
-    function run(p) { return p.flee > 0; }
-  }
-
-  // one person's parts into the instance buffers
-  pose(p, i, running) {
-    const P = this.parts, s = p.scale, c = p.col;
-    const sw = Math.sin(p.phase) * (p.idle && !running ? 0 : running ? 0.9 : 0.5);
-    const bob = Math.abs(Math.cos(p.phase)) * (p.idle ? 0 : 0.035);
-    // body frame: position, yaw, lying down when knocked over
-    _e.set(-p.spin, -p.yaw, 0, 'YXZ');
-    _q.setFromEuler(_e);
-    _b.compose(_p.set(p.pos.x, p.pos.y + bob + (p.spin > 0 ? 0.12 : 0), p.pos.z), _q, _s.set(s, s, s));
-    const put = (mesh, x, y, z, rx, col, rz = 0) => {
-      _e.set(rx, 0, rz);
-      _m.makeRotationFromEuler(_e).setPosition(x, y, z);
-      _m.premultiply(_b);
-      mesh.setMatrixAt(i, _m);
-      mesh.setColorAt(i, col);
-    };
-    put(P.legL, -0.09, 0.86, 0, sw, c.trousers);
-    put(P.legR, 0.09, 0.86, 0, -sw, c.trousers);
-    put(P.shoeL, -0.09, 0.86, 0, sw, c.shoes);
-    put(P.shoeR, 0.09, 0.86, 0, -sw, c.shoes);
-    put(P.hips, 0, 0.86, 0, 0, c.trousers);
-    put(P.torso, 0, 0.86, 0, running ? -0.25 : -0.03, c.shirt);
-    put(P.armL, -0.225, 1.39, 0, -sw * 0.8, c.shirt, -0.08);
-    put(P.armR, 0.225, 1.39, 0, sw * 0.8, c.shirt, 0.08);
-    put(P.head, 0, 1.57, running ? -0.08 : 0, 0, c.skin);
-    put(P.hair, 0, 1.585, running ? -0.07 : 0.012, -0.15, c.hair);
-    if (p.bag) put(P.bag, 0.27, 1.38, 0.02, 0, c.bag); else put(P.bag, 0, -50, 0, 0, c.bag);
+    R.end();
   }
 
   // floating origin moved: everything we placed in scene space moves with it
   shift(dx, dz) {
     for (const c of this.cars) { c.pos.x -= dx; c.pos.z -= dz; c.group.position.copy(c.pos); }
     for (const p of this.peds) { p.pos.x -= dx; p.pos.z -= dz; }
+    for (const c of this.cafes) { c.x -= dx; c.z -= dz; }
   }
 
   clear() {
     for (const c of this.cars) this.park(c);
     this.peds.length = 0;
-    for (const m of Object.values(this.parts)) m.count = 0;
+    this.cafes = [];
+    this.people.begin(); this.people.end();
     this.group.visible = false;
     this.idx = null;
   }
