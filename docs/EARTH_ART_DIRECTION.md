@@ -45,8 +45,8 @@ Gaps to iterate on, roughly by impact:
 
 1. **Pedestrians** are now anime-style instanced figures (hair styles, eyes, outfits, outlines, café diners). Next: facial detail, more outfits and poses, crowds at crossings.
 2. **Sky**: deep blue with raymarched cumulus at street level (done). Next: check sunset and night colours against references; cloud coverage could follow the satellite map locally, not just the live report.
-3. **Signs**: add billboards on upper floors, round roundel signs, pictorial or neon signs, and more vertical signs.
-4. **Wires**: the references show a dense web of wires criss-crossing streets. Add cross-street wire spans.
+3. **Signs**: billboards, round pictogram signs and denser vertical signs are in. Next: rooftop billboards, neon at night, signs for upper-floor businesses.
+4. **Wires**: cross-street spans and building drops are in. Next: wires across junctions, transformers on more poles.
 5. **Shopfronts**: café tables are in; add shutters, vending machines, planters and bikes parked outside.
 6. **Outlines**: a thin dark outline pass on buildings and props would push the cel look further.
 7. **Distance**: fade mid-distance buildings more strongly toward pale blue.
