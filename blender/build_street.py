@@ -71,7 +71,7 @@ def M(key_or_rgb, prefix=''):
 
 
 # ---------------------------------------------------------------- primitives
-def _finish(o, parent, material, bevel=0.0, smooth=False, segs=2):
+def _finish(o, parent, material, bevel=0.0, smooth=False, segs=1):
     o.data.materials.clear()
     o.data.materials.append(material)
     o.parent = parent
@@ -165,12 +165,9 @@ def vending():
         for c in range(6):
             col = accents[(r * 5 + c * 3) % len(accents)]
             x = -0.32 + c * 0.128
-            if (r + c) % 3 == 0:
-                cyl(e, mat('G_' + 'p%d' % ((r * 5 + c * 3) % len(accents)), col), 0.038, 0.13, (x, -0.42, z + 0.07), verts=8)
-            else:
-                cyl(e, mat('G_' + 'p%d' % ((r * 5 + c * 3) % len(accents)), col), 0.036, 0.17, (x, -0.42, z + 0.09), verts=8)
-                cyl(e, mat('G_' + 'p%d' % ((r * 5 + c * 3) % len(accents)), col), 0.018, 0.04, (x, -0.42, z + 0.2), verts=6)
-            box(e, M((0.1, 0.45, 0.95) if c % 2 else (0.95, 0.25, 0.3)), (0.05, 0.03, 0.025), (x, -0.39, z - 0.035), bevel=0.006)
+            tall = (r + c) % 3 != 0  # cans and bottles
+            cyl(e, mat('G_' + 'p%d' % ((r * 5 + c * 3) % len(accents)), col), 0.037, 0.19 if tall else 0.13, (x, -0.42, z + (0.1 if tall else 0.07)), r2=0.02 if tall else None, verts=6)
+            box(e, M((0.1, 0.45, 0.95) if c % 2 else (0.95, 0.25, 0.3)), (0.05, 0.03, 0.025), (x, -0.39, z - 0.035))
     # the lower front: a logo band, the coin and card panel, the pickup flap
     box(e, M('red'), (0.9, 0.02, 0.12), (0, -0.375, 0.68))
     box(e, M('midgrey'), (0.2, 0.04, 0.32), (0.33, -0.375, 0.42), bevel=0.012)
@@ -179,8 +176,7 @@ def vending():
     box(e, M('dark'), (0.6, 0.06, 0.2), (-0.1, -0.37, 0.24), bevel=0.02)
     box(e, M('black'), (0.54, 0.02, 0.15), (-0.1, -0.395, 0.24))
     # side vents and a sticker
-    for i in range(5):
-        box(e, M('midgrey'), (0.02, 0.4, 0.015), (0.505, 0.05, 0.2 + i * 0.05))
+    box(e, M('midgrey'), (0.02, 0.4, 0.22), (0.505, 0.05, 0.3))  # side vent panel
     box(e, M('yellow'), (0.012, 0.16, 0.16), (-0.506, -0.1, 1.1))
     return e
 
@@ -308,7 +304,7 @@ def planter():
     box(e, M('soil'), (0.82, 0.38, 0.04), (0, 0, 0.43))
     leaf = M('white', 'T_')
     for x, y, z, r in [(-0.24, 0, 0.62, 0.26), (0.06, 0.04, 0.66, 0.3), (0.3, -0.04, 0.6, 0.24), (-0.05, -0.08, 0.84, 0.2), (0.2, 0.06, 0.82, 0.17)]:
-        ball(e, leaf, r, (x, y, z), sub=2)
+        ball(e, leaf, r, (x, y, z), sub=1)
     for x in (-0.3, 0.12):   # a few flowers
         ball(e, M((1.0, 0.4, 0.62)), 0.05, (x, -0.2, 0.74), sub=1)
     ball(e, M('yellow'), 0.05, (0.32, -0.18, 0.7), sub=1)
@@ -368,27 +364,20 @@ def pole():
     two transformer cans, a number plate and a small lamp arm out over the road (-Y). The cross-arms run across the
     street (along Y), at 9.6 m and 8.9 m: the game hangs the wires that run along the street from their insulators."""
     e = asset('pole')
-    cyl(e, M('conc'), 0.18, 10.6, (0, 0, 5.3), r2=0.12, verts=12)
+    cyl(e, M('conc'), 0.18, 10.6, (0, 0, 5.3), r2=0.12, verts=8)
     for i in range(9):  # the yellow and black guard
-        cyl(e, M('yellow' if i % 2 == 0 else 'black'), 0.19, 0.2, (0, 0, 0.1 + i * 0.2), verts=12, cap=False)
+        cyl(e, M('yellow' if i % 2 == 0 else 'black'), 0.19, 0.2, (0, 0, 0.1 + i * 0.2), verts=8, cap=False)
     box(e, M('blue'), (0.02, 0.24, 0.34), (0.19, 0, 2.6))       # the pole number plate
     box(e, M('white'), (0.022, 0.18, 0.05), (0.19, 0, 2.66))
-    for i in range(10):  # step bolts, alternating sides
-        z = 2.4 + i * 0.45
-        a = math.pi / 2 if i % 2 else -math.pi / 2
-        cyl(e, M('steel'), 0.018, 0.34, (math.cos(a) * 0.17, math.sin(a) * 0.17, z), rot=(math.pi / 2, 0, a + math.pi / 2), verts=5)
     for z, w in ((9.6, 1.9), (8.9, 1.5)):
         box(e, M('dark'), (0.1, w, 0.1), (0, 0, z), bevel=0.01)
         tube(e, M('dark'), (0, -w * 0.35, z - 0.05), (0, 0, z - 0.45), 0.02, verts=4)
         for k in range(3 if w > 1.6 else 2):
             y = -w / 2 + 0.12 + k * (w - 0.24) / (2 if w > 1.6 else 1)
-            cyl(e, M('white'), 0.045, 0.14, (0, y, z + 0.12), verts=8)
-            cyl(e, M('white'), 0.06, 0.02, (0, y, z + 0.1), verts=8)
+            cyl(e, M('white'), 0.05, 0.14, (0, y, z + 0.12), verts=6)
     for y, z in ((0.32, 8.1), (-0.32, 7.4)):
-        cyl(e, M('grey'), 0.22, 0.75, (0.3, y, z), verts=14)
-        cyl(e, M('midgrey'), 0.24, 0.05, (0.3, y, z + 0.4), verts=14)
-        for k in range(3):
-            box(e, M('midgrey'), (0.02, 0.1, 0.5), (0.3 + math.cos(k * 2.1) * 0.23, y + math.sin(k * 2.1) * 0.23, z), rot=(0, 0, k * 2.1))
+        cyl(e, M('grey'), 0.22, 0.75, (0.3, y, z), verts=10)
+        cyl(e, M('midgrey'), 0.24, 0.05, (0.3, y, z + 0.4), verts=10)
         tube(e, M('dark'), (0.3, y, z + 0.4), (0.0, 0, 8.9), 0.015, verts=4)
     tube(e, M('dark'), (0, 0, 6.0), (0, -1.0, 6.05), 0.03)
     box(e, M('dark'), (0.2, 0.36, 0.1), (0, -1.05, 5.98), bevel=0.03)
@@ -461,7 +450,7 @@ def shrub():
     e = asset('shrub')
     leaf = M('white', 'T_')
     for x, y, z, r in [(0, 0, 0.55, 0.62), (0.5, 0.2, 0.42, 0.46), (-0.48, -0.22, 0.4, 0.44), (0.1, -0.42, 0.4, 0.4), (-0.1, 0.45, 0.42, 0.4)]:
-        ball(e, leaf, r, (x, y, z), scale=(1, 1, 0.85), sub=2)
+        ball(e, leaf, r, (x, y, z), scale=(1, 1, 0.85), sub=1)
     marker(e, 'crown', (0, 0, 0.35))
     return e
 

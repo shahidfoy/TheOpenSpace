@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { toonRamp, streetUniforms, buildingMaterial, roadMaterial } from './osmShaders.js';
-import { StreetProps } from './streetProps.js';
+import { StreetProps, PROP_FAR } from './streetProps.js';
 
 // REAL BUILDINGS AND ROADS from OpenStreetMap (© OpenStreetMap contributors), cut into vector tiles by
 // OpenMapTiles and served free by OpenFreeMap. Near the ground the game streams the z14 tiles around
@@ -146,7 +146,14 @@ export class OsmLayer {
           const c = t.mesh.position, S = t.S || 2000, dx = camPos.x - (c.x + S / 2), dz = camPos.z - (c.z + S / 2), d2 = dx * dx + dz * dz;
           const near = info.agl < 700 && d2 < (S * 1.2) ** 2;
           if (near && !t.props && !propsBuilt) { this.buildProps(t); propsBuilt = true; }
-          if (t.props) t.props.visible = near;
+          if (t.props) {
+            t.props.visible = near;
+            // only the cells of street furniture around you are drawn (millions of triangles otherwise)
+            if (near) for (const cg of t.props.children) {
+              const cc = cg.userData.cell;
+              if (cc) cg.visible = Math.hypot(camPos.x - c.x - cc.x, camPos.z - c.z - cc.z) < PROP_FAR + 177;
+            }
+          }
           if (t.props && (d2 > (S * 1.9) ** 2 || info.agl > 3000)) this.dropProps(t);
         }
         continue;

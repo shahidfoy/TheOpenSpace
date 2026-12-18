@@ -96,6 +96,8 @@ function protos() {
 }
 // item types (the worker's items list) → the street kit's asset; tiles built before the kit has loaded use the simple
 // procedural props below (types 0-6 only)
+const CELL = 400; // m: the cells props are grouped in (see buildKit)
+export const PROP_FAR = 520; // m: cells farther than this from the camera aren't drawn
 const ITEM = ['tree', 'conifer', 'lamp', 'pole', 'shrub', 'vending', 'bicycle', 'scooter', 'cone', 'barrier', 'aboard', 'planter',
   'hydrant', 'trash', 'signal_R', 'signal_L', 'watertower', 'tank'];
 const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
@@ -191,28 +193,46 @@ export class StreetProps {
     const g = new THREE.Group();
     const items = rd?.items || [];
     const n = items.length / 6;
-    const counts = new Array(ITEM.length).fill(0);
-    for (let i = 0; i < n; i++) counts[items[i * 6]]++;
-    const meshes = ITEM.map((name, t) => {
-      const A = K[name];
-      if (!counts[t] || !A) return null;
-      const r = {};
-      for (const [k, mat] of [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
-        if (!A[k]) continue;
-        const m = new THREE.InstancedMesh(A[k], mat, counts[t]);
-        m.count = 0; m.frustumCulled = false; m.castShadow = k !== 'glow'; m.receiveShadow = true;
-        if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(counts[t] * 3), 3);
-        g.add(m);
-        r[k] = m;
-      }
-      return r;
-    });
+    // the tile is cut into cells (CELL m square), each its own group of instanced meshes, so the layer can hide
+    // the cells far from you and the renderer can frustum-cull the ones behind you: a whole tile of trees and
+    // furniture is millions of triangles, but only the few hundred metres around you are worth drawing
+    const cellOf = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    const counts = new Map(); // cell → per-type counts
+    for (let i = 0; i < n; i++) {
+      const key = cellOf(items[i * 6 + 1], items[i * 6 + 2]);
+      let c = counts.get(key);
+      if (!c) counts.set(key, (c = new Array(ITEM.length).fill(0)));
+      c[items[i * 6]]++;
+    }
+    const cells = new Map(); // cell → per-type { base, tint, glow }
+    for (const [key, cnt] of counts) {
+      const cg = new THREE.Group();
+      const [ix, iz] = key.split(',').map(Number);
+      cg.userData.cell = { x: (ix + 0.5) * CELL, z: (iz + 0.5) * CELL };
+      g.add(cg);
+      cells.set(key, ITEM.map((name, t) => {
+        const A = K[name];
+        if (!cnt[t] || !A) return null;
+        const r = {};
+        for (const [k, mat] of [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
+          if (!A[k]) continue;
+          const m = new THREE.InstancedMesh(A[k], mat, cnt[t]);
+          // only the tall pieces cast shadows (trees, lamps, poles, signals, roof tanks): small furniture's would be
+          // a few pixels, for a second full pass over it
+          m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || t >= 14); m.receiveShadow = true;
+          if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3), 3);
+          cg.add(m);
+          r[k] = m;
+        }
+        return r;
+      }));
+    }
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const C = new THREE.Color();
     const pick = (list, seed) => C.setRGB(...list[Math.floor(seed * list.length) % list.length].map((v) => v ** 2.2));
     for (let i = 0; i < n; i++) {
       const [type, x, z, rot, sc, seed] = items.slice(i * 6, i * 6 + 6);
-      const r = meshes[type];
+      const r = cells.get(cellOf(x, z))[type];
       if (!r) continue;
       let y;
       if (type >= 16) y = (base?.[seed] ?? groundY(x, z)) + sc - 0.05; // rooftop: sc is the height, seed the building
@@ -241,7 +261,11 @@ export class StreetProps {
         m.count++;
       }
     }
-    for (const m of g.children) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const cg of g.children) for (const m of cg.children) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere(); // (frustum culling per cell)
+    }
     this.wires(g, rd, groundY);
     return g;
   }

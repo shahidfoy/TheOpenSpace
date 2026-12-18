@@ -5,6 +5,8 @@ import { emit } from '../../sim/state.js';
 import { haptic } from '../../telegram.js';
 import { setPose, clearPose } from '../chars/poses.js';
 import { leftHandTraffic } from '../osm/streetLife.js';
+import { DriveFx } from './driveFx.js';
+import { audio } from '../../audio/audio.js';
 
 // DRIVING ON REAL ROADS. An arcade car model built for phones rather than a rigid-body engine: the world is
 // already a terrain height function plus OpenStreetMap building outlines, so the car samples the ground under
@@ -67,6 +69,10 @@ export class Car {
     if (grounded) {
       // engine, brakes, reverse
       const t = I.throttle;
+      this.braking = (t < 0 && v > 0.5) || (t > 0 && v < -0.5) || (!!I.handbrake && Math.abs(v) > 1);
+      // how hard the tyres are sliding: sideways speed, wheelspin from a standing start, locked-wheel braking
+      this.slip = Math.min(1, Math.max(Math.abs(side) / 6, t > 0.5 && v > 0 && v < 9 && s.accel > 9 ? 0.4 * (1 - v / 9) : 0, this.braking && Math.abs(v) > 12 ? 0.3 : 0));
+      if (s.pedal) this.slip = 0;
       if (t > 0) v += (v < -0.5 ? s.brake : s.accel * (1 - Math.max(0, v) / vmax) * (I.boost ? 1.6 : 1)) * t * dt;
       else if (t < 0) v += (v > 0.5 ? -s.brake : -s.accel * 0.6 * (v < -s.vmax * 0.25 ? 0 : 1)) * -t * dt;
       // rolling resistance + air drag
@@ -98,6 +104,7 @@ export class Car {
       this.roll += (rollT - this.roll) * Math.min(1, dt * (s.bike ? 5 : 10));
       this.air = false;
     } else {
+      this.slip = 0;
       this.vel.y -= G * dt;
       this.air = true;
       this.pitch *= 1 - dt * 0.5;
@@ -139,7 +146,7 @@ export class Car {
         if (vn < 0) { hit = Math.max(hit, -vn); this.vel.x -= 1.35 * vn * nx; this.vel.z -= 1.35 * vn * nz; this.vel.multiplyScalar(0.85); }
       }
     }
-    if (hit > 7) { haptic(hit > 18 ? 'heavy' : 'medium'); this.crash = Math.min(1, hit / 25); }
+    if (hit > 7) { haptic(hit > 18 ? 'heavy' : 'medium'); this.crash = Math.min(1, hit / 25); audio.hit(Math.min(1, hit / 22)); }
   }
 
   sync() {
@@ -221,6 +228,7 @@ export class EarthDrive {
     this.gateGroup = new THREE.Group();
     view.scene.add(this.gateGroup);
     this.parked = []; // cars left where you got out
+    this.fx = new DriveFx(view.scene); // skid marks, tyre smoke, car lights
   }
 
   // spawn a car on the nearest road to (x, z) (or right there if none is loaded) and get in
@@ -276,6 +284,9 @@ export class EarthDrive {
     const c = this.car;
     this.active = false;
     c.vel.set(0, 0, 0);
+    c.braking = false; c.slip = 0;
+    audio.engine.set({ on: false }); audio.tyres.set(0);
+    if (c.fx) { for (const m of [...c.fx.brake, ...c.fx.head, c.fx.pool]) m.material.opacity = 0; c.fx.pool.visible = false; }
     this.parked.push(c);
     if (this.parked.length > 4) { const old = this.parked.shift(); this.view.scene.remove(old.group); }
     this.endRace(false);
@@ -295,6 +306,7 @@ export class EarthDrive {
     for (const c of [this.car, ...this.parked]) if (c) { c.pos.x -= dx; c.pos.z -= dz; c.sync(); }
     if (this.race) for (const g of this.race.gates) { g.x -= dx; g.z -= dz; g.mesh.position.x -= dx; g.mesh.position.z -= dz; }
     this.colT = 0;
+    this.fx.shift(dx, dz);
   }
 
   // ---------------- races
@@ -372,6 +384,14 @@ export class EarthDrive {
     c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols });
     this.updateRace(dt);
     this.rider?.update(dt);
+    this.fx.update(dt, c, this.view.osm.U.uNight.value, ground);
+    // sound: revs follow the road speed through a simple gearbox (cars) or rise straight up (bikes)
+    const kmh = Math.abs(c.speed) * 3.6, bikeK = c.spec.bike && !c.spec.pedal;
+    let rpm;
+    if (bikeK) rpm = Math.min(1, kmh / 160);
+    else { const top = c.spec.vmax * 3.6, gear = Math.min(5, Math.floor((kmh / top) * 5)); rpm = Math.min(1, ((kmh / top) * 5 - gear) * 0.75 + 0.12 + gear * 0.04); }
+    audio.engine.set({ on: !c.spec.pedal, rpm, load: Math.max(0, I.move.y) * (I.boost ? 1 : 0.75), kind: bikeK ? 'bike' : 'car' });
+    audio.tyres.set(c.slip || 0);
     // chase camera: behind and above, swinging round with the car; drag to look around
     this.camT = (this.camT || 0) + I.lookX * 0.006;
     this.camT *= Math.exp(-1.5 * dt);

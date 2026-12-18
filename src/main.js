@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audio } from './audio/audio.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -353,6 +354,10 @@ async function boot() {
     } else renderer.render(view.scene, view.camera);
     if (app.mode === 'map') labels.render(view.scene, view.camera);
     app.hud.frame(dt);
+    // the city's background hum at street level; nothing elsewhere (and no engine once you leave the streets)
+    const onStreet = app.mode === 'earth' && app.earthView.streetLevel;
+    audio.city.set(onStreet ? 1 : 0, onStreet ? app.earthView.osm.U.uNight.value : 0);
+    if (!(app.mode === 'earth' && app.earthView.drive.active)) { audio.engine.set({ on: false }); audio.tyres.set(0); }
     adapt(dt);
   }
   requestAnimationFrame(frame);

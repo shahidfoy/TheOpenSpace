@@ -15,6 +15,9 @@ import { ArenaHud } from './arenaHud.js';
 import { KitHud } from './kitHud.js';
 import { CRAFTS } from '../render/models.js';
 import { LIVERIES, FINISHES, ZONES, loadLivery, saveLivery } from '../render/mech/livery.js';
+import { Minimap } from './minimap.js';
+import { PerfOverlay } from './perf.js';
+import { audio } from '../audio/audio.js';
 
 const VIEW_NAMES = { chase: 'CHASE', free: 'FREE LOOK', cockpit: 'COCKPIT', flyby: 'FLY-BY', overhead: 'OVERHEAD', wide: 'WIDE' };
 
@@ -97,6 +100,7 @@ const TEMPLATE = `
   <div class="readout" id="spd"></div>
   <div class="dockline" id="dock"></div>
   <div class="zone" id="zone"></div>
+  <canvas class="radar" id="radar"></canvas>
   <div class="fuel" id="fuel"><span id="grav"></span><div class="bar"><i id="fuel-b"></i></div></div>
   <button class="land" id="land" data-act="land"></button>
   <button class="craft-swap" id="craft-swap" data-act="craft"></button>
@@ -154,6 +158,8 @@ export class Hud {
     root.querySelectorAll('[data-hold]').forEach((el) => app.input.bindHold(el, el.dataset.hold));
     this.arenaHud = new ArenaHud(root);
     this.kitHud = new KitHud(root);
+    this.radar = new Minimap(this.$('radar'));
+    this.perf = new URLSearchParams(location.search).has('perf') ? new PerfOverlay(root, app) : null;
     this.keyboard = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
     root.addEventListener('click', (e) => {
@@ -241,6 +247,7 @@ export class Hud {
       case 'earthTarget': this.app.earthView.setTarget(arg); this.close(); return;
       case 'autopilot': this.app.earthView.setAutopilot(!this.app.earthView.autopilot); return;
       case 'quality': this.app.setQuality(arg); break;
+      case 'sound': audio.setMuted(arg === 'off'); audio.start(); this.dirty = true; break;
       case 'attrib': this.$('attrib').classList.toggle('open'); return;
       case 'camView': {
         const v = this.app.mode === 'earth' ? this.app.earthView : this.app.mode === 'local' ? this.app.localView : null;
@@ -425,7 +432,11 @@ export class Hud {
       if (this.app.mode === 'map') this.updateDriftCounter();
       const voyage = this.app.mode === 'local' && this.app.localView.mode === 'voyage';
       if (voyage !== this.root.classList.contains('mode-voyage')) this.syncNav();
+      // down on the street the space HUD (cargo, the orbital objective) gives way to a radar
+      this.root.classList.toggle('mode-street', this.street());
     }
+    if (this.street()) this.radar.draw(dt, this.app.earthView);
+    this.perf?.frame(dt);
     // (the hangar holds live colour pickers: re-rendering it would close them mid-drag)
     if (this.panel && ((this.sheetAcc > 1 && this.panel !== 'hangar') || this.dirty)) this.renderSheet();
     if (this.app.mode === 'map' && this.app.mapView.view === 'cyber' && (this.cyAcc = (this.cyAcc || 0) + dt) > 2) { this.cyAcc = 0; this.$('legend').innerHTML = this.cyberLegend(); }
@@ -916,6 +927,8 @@ export class Hud {
     };
   }
 
+  street() { return this.app.mode === 'earth' && !!this.app.earthView && (this.app.earthView.walk.active || this.app.earthView.drive.active || this.app.earthView.air.active); }
+
   pSettings() {
     const q = this.app.quality, c = this.app.state.craft;
     const dev = this.app.dev ? `<h3>Dev time warp</h3><div class="costs">${[1, 60, 600, 3600].map((k) => `<button class="btn sm" data-act="scale" data-arg="${k}">×${k}</button>`).join('')}</div>` : '';
@@ -924,6 +937,7 @@ export class Hud {
       html: `<h3>Craft</h3><p class="note">Now flying the <b>${CRAFTS[c] || CRAFTS.frame}</b>. On EVA, fly the exosuit to your ship (follow the amber YOUR SHIP marker) and tap BOARD SHIP or press B when it lights up. In the ${CRAFTS.skiff}, tap EXIT SHIP (B) to step out: at a station within docking range, and anywhere during a fleet voyage, where the ship holds formation until you return. Both share the same hold and drive. On the surface you always pilot the mech frame.</p>
         <h3>Graphics</h3><div class="seg wide">${['ultra', 'high', 'low'].map((k) => `<button class="${q === k ? 'on' : ''}" data-act="quality" data-arg="${k}">${k.toUpperCase()}</button>`).join('')}</div>
         <p class="note">ULTRA: 4x MSAA, high-DPI, lens effects, sharp shadows. HIGH: bloom and lens effects. LOW: no post-processing, for older phones. Resolution adapts automatically to hold a smooth frame rate${this.app.fps ? ` (now ${this.app.fps.toFixed(0)} fps)` : ''}.</p>${dev}
+        <h3>Sound</h3><div class="seg wide">${['on', 'off'].map((k) => `<button class="${(audio.muted ? 'off' : 'on') === k ? 'on' : ''}" data-act="sound" data-arg="${k}">${k.toUpperCase()}</button>`).join('')}</div>
         <h3>How to play</h3><button class="btn big ghost" data-act="help">OPEN THE TUTORIAL</button>
         <h3>Save</h3><p class="note">Progress saves automatically, and to Telegram Cloud when played inside Telegram.</p>
         <button class="btn danger" data-act="reset">RESET GAME</button>

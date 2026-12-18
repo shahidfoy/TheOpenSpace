@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Sound: a synthesised engine that revs through the gears, tyre squeal, crash impacts and a city hum at street level
+  (Settings → Sound to turn it off).
+- Driving feedback: skid marks and tyre smoke when you slide, brake lights, and headlights with a pool of light on
+  the road after dark.
+- A street radar: on foot or driving, a heading-up minimap of the real roads, buildings, traffic and the next race
+  gate replaces the space HUD's cargo and objective panels.
+- A performance overlay for testing (`?perf=1`): frame rate, draw calls, triangles and memory against the budgets.
 - MIT licence, third-party asset notice, contributing guide, code of conduct and security policy.
 - CI build check, Conventional Commit PR titles, release-on-tag workflow and branch/tag rulesets.
 - Earth streets in an urban anime style: ink outlines, a muted city with vivid accents, posters, graffiti,
@@ -25,6 +32,8 @@ All notable changes to this project are documented here. The format follows
   tinted ink lines, and manhole covers and oil stains on the roads.
 
 ### Fixed
+- Street props are only drawn within about half a kilometre of you, and the busiest pieces are lighter: a frame in
+  New York drew 28.7 million triangles, now 5 million.
 - ENTER EDEN no longer covers BOARD SHIP on phones.
 - Characters' feet no longer sink into pavements and roads; cars and bikes sit on the road surface.
 - The bicycle no longer faces backwards; the rider sits on the saddle, reaches the bars and pedals.
