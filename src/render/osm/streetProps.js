@@ -67,6 +67,7 @@ const SIGN_COLORS = {
   art_gallery: ['#f4f1ea', '#222222'], post: ['#d7262d', '#ffffff'], cinema: ['#141414', '#ffcf3a'], karaoke: ['#7b2cbf', '#fff27a'],
 };
 const PALETTE = [['#e2582b', '#ffffff'], ['#1d5fb8', '#ffffff'], ['#f4c542', '#2a1a08'], ['#2a9d8f', '#ffffff'], ['#f4f1ea', '#c0392b'], ['#264653', '#f4f1ea'], ['#d62839', '#ffffff']];
+const PICTO = { cafe: '☕', restaurant: '🍜', fast_food: '🍔', bar: '🍺', pub: '🍺', beer: '🍺', bakery: '🥐', ice_cream: '🍦', pharmacy: '✚', chemist: '✚', convenience: '24', supermarket: '🛒', clothes: '👕', shoes: '👟', hairdresser: '✂', beauty: '✂', books: '📚', bank: '¥', atm: '¥', florist: '🌸', mobile_phone: '📱', electronics: '📱', karaoke: '🎤', cinema: '🎬', hotel: '🛏', sushi: '🍣', jewelry: '💎', optician: '👓', gift: '🎁', toys: '🧸', music: '🎵' };
 const AWNINGS = [['#c0392b', '#f4f1ea'], ['#2a6f4f', '#f4f1ea'], ['#1d3557', '#f1faee'], ['#e9a23b', '#fff8e7']];
 
 export class StreetProps {
@@ -130,7 +131,7 @@ export class StreetProps {
         const x0 = W[i], z0 = W[i + 1], x1 = W[i + 2], z1 = W[i + 3];
         const y0 = groundY(x0, z0), y1 = groundY(x1, z1);
         const L = Math.hypot(x1 - x0, z1 - z0) || 1, px = -(z1 - z0) / L, pz = (x1 - x0) / L;
-        for (const [off, h, sag] of [[-0.8, 9.62, 0.5], [0, 9.62, 0.5], [0.8, 9.62, 0.5], [0.5, 8.92, 0.6], [0.0, 6.4, 0.8]]) {
+        for (const [off, h, sag] of [[-0.8, 9.62, 0.5], [0, 9.62, 0.5], [0.8, 9.62, 0.5], [0.5, 8.92, 0.6], [-0.3, 7.5, 0.9], [0.25, 7.1, 1.0], [0.0, 6.4, 0.8]]) {
           for (let s = 0; s < SEG; s++) {
             for (const t of [s / SEG, (s + 1) / SEG]) {
               const y = y0 + (y1 - y0) * t + h - sag * 4 * t * (1 - t);
@@ -138,6 +139,14 @@ export class StreetProps {
             }
           }
         }
+      }
+      // single cables: drops to buildings and spans across the street, sagging with their length
+      const S = rd.spans || [];
+      for (let i = 0; i < S.length; i += 6) {
+        const x0 = S[i], z0 = S[i + 2], x1 = S[i + 3], z1 = S[i + 5];
+        const y0 = groundY(x0, z0) + S[i + 1], y1 = groundY(x1, z1) + S[i + 4];
+        const sag = 0.25 + 0.035 * Math.hypot(x1 - x0, z1 - z0);
+        for (let s = 0; s < SEG; s++) for (const t of [s / SEG, (s + 1) / SEG]) v.push(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), z0 + (z1 - z0) * t);
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
@@ -205,6 +214,46 @@ export class StreetProps {
           quad(X(a0, ay - 0.55, 1.4), X(a1, ay - 0.55, 1.4), X(a1, ay, 0.1), X(a0, ay, 0.1), [s.nx * 0.4, 0.92, s.nz * 0.4], ra, aw, ah);
         }
       }
+      // a round projecting sign: pictogram for what the shop is, seen from up and down the street
+      if (s.round) {
+        const D = 0.95, pd = 40;
+        const rr = place(pd, pd);
+        if (rr) {
+          const [cb, cf] = PALETTE[(s.name.length * 5 + 2) % PALETTE.length];
+          const pic = PICTO[s.cls] || (e.asia && s.cls === 'restaurant' ? '🍣' : [...s.name][0] || '★');
+          ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd / 2 - 1, 0, Math.PI * 2); ctx.fillStyle = cf; ctx.fill();
+          ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd / 2 - 4, 0, Math.PI * 2); ctx.fillStyle = cb; ctx.fill();
+          ctx.fillStyle = cf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = `bold ${pic.length > 1 && !/\p{Extended_Pictographic}/u.test(pic) ? 16 : 22}px ${font}`;
+          ctx.fillText(pic, rr[0] + pd / 2, rr[1] + pd / 2 + 1);
+          const ex = -w / 2 - 0.25, yb2 = y0 + 4.15;
+          const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
+          quad(A(0.2, yb2), A(0.2 + D, yb2), A(0.2 + D, yb2 + D), A(0.2, yb2 + D), [-tx, 0, -tz], rr, pd, pd);
+          quad(A(0.2 + D, yb2), A(0.2, yb2), A(0.2, yb2 + D), A(0.2 + D, yb2 + D), [tx, 0, tz], rr, pd, pd);
+        }
+      }
+      // a billboard up the wall of a taller building: the shop's name, big, with its pictogram
+      if (s.bill) {
+        const bw = Math.min(s.wallL - 1, 7.5), bh = Math.min(4.2, bw * 0.62), PB = 22, pbw = Math.round(bw * PB), pbh = Math.round(bh * PB);
+        const rb = place(pbw, pbh);
+        if (rb) {
+          const [bb, bf] = PALETTE[(s.name.length * 7 + 3) % PALETTE.length];
+          const g = ctx.createLinearGradient(rb[0], rb[1], rb[0] + pbw, rb[1] + pbh);
+          g.addColorStop(0, bb); g.addColorStop(1, PALETTE[(s.name.length * 7 + 5) % PALETTE.length][0]);
+          ctx.fillStyle = g; ctx.fillRect(rb[0], rb[1], pbw, pbh);
+          ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.arc(rb[0] + pbw * 0.78, rb[1] + pbh * 0.45, pbh * 0.42, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = bf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = `${Math.round(pbh * 0.42)}px ${font}`;
+          ctx.fillText(PICTO[s.cls] || '★', rb[0] + pbw * 0.78, rb[1] + pbh * 0.47);
+          let fs2 = pbh * 0.3; ctx.font = `900 ${fs2}px ${font}`;
+          const tw2 = ctx.measureText(s.name).width, room = pbw * 0.58;
+          if (tw2 > room) { fs2 *= room / tw2; ctx.font = `900 ${fs2}px ${font}`; }
+          ctx.fillText(s.name, rb[0] + pbw * 0.33, rb[1] + pbh * 0.5);
+          ctx.strokeStyle = '#1b1a22'; ctx.lineWidth = 3; ctx.strokeRect(rb[0] + 1.5, rb[1] + 1.5, pbw - 3, pbh - 3);
+          const yb3 = y0 + THREE.MathUtils.clamp(s.h * 0.55, 7.5, s.h - bh - 1);
+          quad(X(-bw / 2, yb3, 0.2), X(bw / 2, yb3, 0.2), X(bw / 2, yb3 + bh, 0.2), X(-bw / 2, yb3 + bh, 0.2), [s.nx, 0, s.nz], rb, pbw, pbh);
+        }
+      }
       // tall vertical signs sticking out from the wall (Asian streets)
       if (s.tall) {
         const vh = 3.4, vw = 0.75, pvw = Math.round(vw * PX), pvh = Math.round(vh * PX);
@@ -229,9 +278,11 @@ export class StreetProps {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
     const tex = new THREE.CanvasTexture(cv);
+    tex.premultiplyAlpha = false;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const mat = propMaterial(this.U, this.ramp, { map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, side: THREE.DoubleSide }, 'osm-sign');
+    mat.alphaTest = 0.5; // round signs are cut out of their squares
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
     m.castShadow = true;
