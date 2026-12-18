@@ -237,16 +237,29 @@ void main(){
 const TERRAIN_FRAG = /* glsl */ `
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
 uniform vec4 uHole; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
-uniform vec4 uCities[4]; uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset;
+uniform vec4 uCities[4]; uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 ${CLOUD_LIB}
 float gridLine(float x, float s, float w){ float d = abs(fract(x / s + 0.5) - 0.5) * s; return 1.0 - smoothstep(w, w + fwidth(x) * 1.5, d); }
 varying vec2 vUv; varying vec2 vMerc; varying vec2 vGeo; varying float vWater; varying vec3 vN; varying vec3 vW; varying float vDist;
 void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
   vec3 albedo = uHasMap > 0.5 ? texture2D(uMap, uMapXf.xy + vUv * uMapXf.z).rgb : texture2D(uGlobal, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
+  // down in the streets, the satellite photo under the city is redrawn in the street palette: green stays
+  // green (parks, gardens), everything else becomes pale paving, so it sits with the drawn buildings and roads
+  float kSt = 0.0;
+  if (uStreet > 0.0) {
+    float k = uStreet * (1.0 - smoothstep(700.0, 2600.0, vDist)) * (1.0 - vWater);
+    float g = albedo.g - max(albedo.r, albedo.b);
+    float lum = dot(albedo, vec3(0.3, 0.59, 0.11));
+    vec3 pave = vec3(0.3, 0.3, 0.29) * (0.85 + 0.3 * clamp(lum * 3.0, 0.0, 1.0));
+    albedo = mix(albedo, mix(pave, vec3(0.13, 0.3, 0.08), smoothstep(0.0, 0.035, g)), k);
+    kSt = k;
+  }
   vec3 N = normalize(vN), L = normalize(uSun);
   float ndl = max(dot(N, L), 0.0);
   vec3 col = albedo * (vec3(1.0, 0.96, 0.9) * ndl * 1.25 * uDay + uSky * (0.35 * uDay) + vec3(0.025, 0.03, 0.045));
+  // lit like the street materials (soft sun, neutral blue-grey fill) so the ground matches them
+  col = mix(col, albedo * (vec3(1.0, 0.96, 0.9) * ndl * 0.72 * uDay + vec3(0.34, 0.37, 0.46) * uDay + vec3(0.03, 0.035, 0.06)), kSt);
   // night side: real city lights (NASA Black Marble via the 2k Earth night map)
   vec3 lights = texture2D(uLights, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - vWater);
@@ -279,7 +292,7 @@ void main(){
     float major = max(gridLine(q.x, 800.0, 7.0), gridLine(q.y, 800.0, 7.0));
     float pulse = step(0.93, fract((q.x + q.y) / 1600.0 - uTime * 0.15));
     vec3 neon = vec3(0.0, 0.75, 1.0) * minor * 0.22 + vec3(1.0, 0.15, 0.8) * major * (0.8 + pulse * 2.0);
-    col += neon * k * (0.08 + 1.0 * (1.0 - uDay));
+    col += neon * k * (0.08 + 1.0 * (1.0 - uDay)) * (1.0 - kSt); // not over the real streets when you are down in them
   }
   // seen from high up, today's real cloud cover lies over the distant ground
   // (with any live cyclone spiral, so a hurricane reads from high altitude too)
@@ -414,6 +427,12 @@ export class EarthView {
     this.sunSprite = glowSprite(0xfff2d8, 420, 3);
     this.scene.add(this.sunSprite);
     this.sun = new THREE.DirectionalLight(0xfff4e6, 3);
+    // crisp cel shadows around you when you're down in the streets (buildings, props, people, cars)
+    this.sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 1400 });
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
+    this.scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0x8fb6ff, 0x2a2a28, 0.5);
     this.scene.add(this.sun, this.hemi);
 
@@ -661,7 +680,7 @@ export class EarthView {
       uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex },
-      uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
+      uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uStreet: { value: 0 }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
     };
     return (this.levelMats[i] = u);
   }
@@ -948,6 +967,7 @@ export class EarthView {
 
   // everything that isn't the craft: sky, weather, terrain, cities, clouds, HUD info
   updateWorld(dt, fwd, gh, suit) {
+    this.lastGh = gh || 0;
     const k = suit ? 0.4 : 1;
     const horizon = Math.sqrt(2 * R * Math.max(50, this.pos.y)) * 1.25 + 20000;
     this.camera.near = this.walk.active ? 0.08 : this.drive.active || this.air.active ? 0.2 : this.view === 'cockpit' ? 0.05 : Math.min((this.pos.y > 20000 ? 4 : 1) * k, this.camera.position.distanceTo(this.pos) * 0.2);
@@ -964,8 +984,12 @@ export class EarthView {
     const su = this.skyDome.material.uniforms;
     su.uSun.value.copy(L); su.uAlt.value = this.pos.y; su.uDay.value = day;
     this.stars.userData.stars.uniforms.uGain.value = 1.3 * (1 - day * (1 - thin) * 0.97);
-    this.sun.position.copy(L).multiplyScalar(1000).add(this.pos);
-    this.sun.target.position.copy(this.pos);
+    // shadows follow whatever you are (car, walker, glider), snapped to whole metres so they don't crawl
+    const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.air.active ? this.air.pos : this.pos;
+    const aglNow = this.pos.y - (gh || 0);
+    this.sun.castShadow = L.y > 0.02 && (this.walk.active || this.drive.active || this.air.active || aglNow < 400);
+    this.sun.target.position.set(Math.round(focus.x), Math.round(focus.y), Math.round(focus.z));
+    this.sun.position.copy(L).multiplyScalar(700).add(this.sun.target.position);
     // live weather: rain / snow / lightning around you; under a rain deck the light goes flat and grey
     const wxNow = this.updateWeather(dt, fwd, day);
     const gloom = wxNow.under * Math.min(1, (this.wx ? Math.max(this.wx.cloud / 100 - 0.4, 0) * 1.2 + wxNow.mmh / 6 : 0));
@@ -979,6 +1003,8 @@ export class EarthView {
     let fogK = (1 / 160000) * Math.exp(-this.pos.y / 9000) + 1 / 4e6;
     // reported visibility (rain, snow, fog, haze) closes the view in when you're down in it
     if (this.wx?.vis > 0) fogK = Math.max(fogK, (2.3 / Math.max(300, this.wx.vis)) * wxNow.under);
+    // the anime-street look: a cool blue haze that softens the city a few hundred metres out
+    fogK = Math.max(fogK, (1 / 2400) * (1 - THREE.MathUtils.smoothstep(this.pos.y - (gh || 0), 150, 3000)));
     // the imagined 2087 layer: megacities, holograms, traffic, elevator, orbital ring
     const tmpP = { x: 0, z: 0 };
     this.future.update(dt, {
@@ -986,7 +1012,7 @@ export class EarthView {
       dist: (p) => gc(this.info.lat, this.info.lon, p.lat, p.lon).d,
       project: (lat, lon, out) => { project(this.origin, lat, lon, tmpP); return out.set(tmpP.x, 0, tmpP.z); },
     });
-    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0) }, this.camera.position, day);
+    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
     const cityVecs = Object.entries(this.future.cities).slice(0, 4);
     let glow = 0;
     for (const [id, c] of cityVecs) {
@@ -1008,6 +1034,7 @@ export class EarthView {
       lu.uDay.value = day;
       lu.uFog.value.copy(fog);
       lu.uFogK.value = fogK;
+      lu.uStreet.value += ((this.streetLevel ? 1 : 0) - lu.uStreet.value) * Math.min(1, dt * 2);
       lu.uSky.value.copy(skyCol);
     }
 
@@ -1093,6 +1120,9 @@ export class EarthView {
     const at = this.drive.exit();
     if (at) this.walk.start(at.pos, at.yaw);
   }
+  // walking, driving, riding, or flying low over a city
+  get streetLevel() { return this.walk.active || this.drive.active || this.air.active || (this.osm.group.visible && this.pos.y - (this.lastGh || 0) < 400); }
+
   // ---------------- planes and gliders
   launchAir(kind, at, speed) {
     this.walk.stop();

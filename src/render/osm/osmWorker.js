@@ -5,26 +5,66 @@ import earcut from 'earcut';
 // Decodes one OpenStreetMap vector tile (OpenMapTiles schema, served by OpenFreeMap) into flat geometry
 // buffers, off the main thread. Everything is in tile-local metres: x east, z south from the tile's NW
 // corner, y up from the ground. Ground heights aren't known here, so each vertex also carries the
-// tile-space point the main thread samples the terrain at:
-//   buildings: one ground sample per building (the lowest point of its outline), vertices tagged with it
-//   roads:     every vertex drapes on its own (u, v)
+// tile-space point the main thread samples the terrain at.
+//
+// What is REAL here (from OSM): every building's outline, height, min height and colour (building:colour
+// or building:material, where mapped); every road, its class, one-way-ness and bridges; every shop, café,
+// restaurant… with its real name and position (signs and shopfronts go on the building it sits in); parks
+// and woods (trees). What is a guess: a facade style per building (from its height, size, colour and the
+// region), the shape of small houses' roofs, and where the street props stand.
 
 const EXT = 4096;
-// road class → [half width m, kind]: 0 asphalt, 1 rail, 2 path / track
+// road class → [half width m, kind, class id]: kind 0 asphalt, 1 rail, 2 path / track
 const ROAD = {
-  motorway: [7.5, 0], trunk: [6.5, 0], primary: [5.5, 0], secondary: [4.8, 0], tertiary: [4.2, 0],
-  minor: [3.4, 0], service: [2.4, 0], raceway: [5, 0], busway: [3.4, 0], track: [1.8, 2], path: [0.9, 2],
-  rail: [1.6, 1], transit: [1.4, 1],
+  motorway: [7.5, 0, 0], trunk: [6.5, 0, 1], primary: [5.5, 0, 2], secondary: [4.8, 0, 3], tertiary: [4.2, 0, 4],
+  minor: [3.4, 0, 5], service: [2.4, 0, 6], raceway: [5, 0, 7], busway: [3.4, 0, 8], track: [1.8, 2, 9], path: [0.9, 2, 10],
+  rail: [1.6, 1, 11], transit: [1.4, 1, 12],
 };
-const PALETTE = [[0.78, 0.76, 0.72], [0.7, 0.68, 0.64], [0.62, 0.6, 0.58], [0.82, 0.8, 0.76], [0.55, 0.58, 0.62], [0.74, 0.66, 0.58], [0.66, 0.7, 0.74], [0.86, 0.84, 0.8]];
+// facade styles (the shader draws each): 0 glass tower, 1 office bands, 2 apartment balconies, 3 small mixed-use,
+// 4 house, 5 warehouse, 6 classic masonry
+const BAY = [1.5, 1.8, 3.0, 2.6, 3.0, 6.0, 2.8];
+// pastel, slightly desaturated walls in the anime-street look; an OSM colour wins where mapped
+const WALLS = [
+  [[0.78, 0.84, 0.88], [0.7, 0.78, 0.84], [0.82, 0.83, 0.85]], // glass: mullion / spandrel tint
+  [[0.86, 0.85, 0.82], [0.78, 0.79, 0.8], [0.9, 0.88, 0.84], [0.72, 0.74, 0.76]],
+  [[0.92, 0.9, 0.86], [0.86, 0.84, 0.8], [0.9, 0.86, 0.8], [0.8, 0.82, 0.84]],
+  [[0.93, 0.9, 0.84], [0.84, 0.8, 0.74], [0.78, 0.82, 0.84], [0.9, 0.84, 0.78], [0.7, 0.72, 0.74]],
+  [[0.96, 0.94, 0.9], [0.92, 0.86, 0.76], [0.84, 0.88, 0.9], [0.95, 0.9, 0.84]],
+  [[0.74, 0.77, 0.8], [0.82, 0.8, 0.74], [0.66, 0.72, 0.78]],
+  [[0.86, 0.6, 0.5], [0.72, 0.46, 0.38], [0.9, 0.84, 0.72], [0.94, 0.88, 0.76], [0.82, 0.74, 0.62]],
+];
+const lin = (c) => c.map((v) => Math.pow(v, 2.2));
+for (const p of WALLS) for (let i = 0; i < p.length; i++) p[i] = lin(p[i].map((v) => v * 0.82));
+const ROOFS_PITCHED = [[0.62, 0.3, 0.22], [0.3, 0.33, 0.38], [0.44, 0.3, 0.24], [0.36, 0.42, 0.5], [0.52, 0.52, 0.5]];
+const ROOFS_FLAT = [[0.7, 0.71, 0.72], [0.62, 0.63, 0.64], [0.78, 0.78, 0.76], [0.58, 0.6, 0.62]].map(lin);
+for (let i = 0; i < ROOFS_PITCHED.length; i++) ROOFS_PITCHED[i] = lin(ROOFS_PITCHED[i]);
+// POI classes that get a shopfront and a sign; the rest (bus stops, schools…) don't
+const SHOPS = new Set(['shop', 'grocery', 'fast_food', 'clothing_store', 'bar', 'restaurant', 'cafe', 'bakery', 'bank', 'pharmacy',
+  'hairdresser', 'ice_cream', 'alcohol_shop', 'beer', 'laundry', 'butcher', 'art_gallery', 'lodging', 'car', 'bicycle', 'florist',
+  'jewelry', 'optician', 'books', 'music', 'mobile_phone', 'electronics', 'furniture', 'hardware', 'gift', 'shoes', 'convenience',
+  'cinema', 'theatre', 'post', 'doctors', 'dentist', 'veterinary', 'karaoke', 'nightclub', 'pub', 'atm']);
+const AWNING = new Set(['cafe', 'restaurant', 'bakery', 'ice_cream', 'bar', 'pub', 'grocery', 'florist', 'beer']);
 
 function hexRGB(c) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(c || '');
+  if (!c) return null;
+  const named = { white: [0.95, 0.95, 0.93], beige: [0.9, 0.85, 0.74], brown: [0.55, 0.4, 0.3], grey: [0.6, 0.6, 0.6], gray: [0.6, 0.6, 0.6], lightgrey: [0.8, 0.8, 0.8], silver: [0.78, 0.79, 0.8], black: [0.25, 0.25, 0.27], red: [0.72, 0.32, 0.27], teal: [0.4, 0.62, 0.64], blue: [0.45, 0.58, 0.75], yellow: [0.92, 0.85, 0.55], lightyellow: [0.96, 0.93, 0.78], green: [0.5, 0.66, 0.5], orange: [0.9, 0.62, 0.4], pink: [0.92, 0.75, 0.75], tan: [0.82, 0.71, 0.55], cream: [0.95, 0.92, 0.82] };
+  if (named[c]) return named[c];
+  const m = /^#?([0-9a-f]{6})$/i.exec(c);
   if (!m) return null;
   const n = parseInt(m[1], 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 const ringArea = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j].x - r[i].x) * (r[j].y + r[i].y); return a; };
+function inPoly(x, z, P) { // P: flat [x, z, ...]
+  let c = false;
+  for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+    const xi = P[i], zi = P[i + 1], xj = P[j], zj = P[j + 1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+// a seeded random stream
+function rng(seed) { let s = (seed >>> 0) || 1; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
 
 class Buf {
   constructor() { this.a = []; }
@@ -34,22 +74,44 @@ class Buf {
   u32() { return new Uint32Array(this.a); }
 }
 
-function buildings(layer, S) {
-  const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), idx = new Buf();
-  const roofStart = { v: 0 };
-  const samples = new Buf(); // per building: u, v of every outline point, as [count, u0, v0, u1, v1, ...]
-  const sampleOff = new Buf();
-  const footprints = []; // for collision later: [{ ring: [x, z, ...], h, minH }]
-  const walls = { idx: new Buf() }, roofs = { idx: new Buf() };
+// a spatial hash of building outlines, for "is this point inside a building?" and "which building is this shop in?"
+class Grid {
+  constructor(cell) { this.c = cell; this.m = new Map(); }
+  add(i, x0, z0, x1, z1) {
+    for (let gx = Math.floor(x0 / this.c); gx <= Math.floor(x1 / this.c); gx++) for (let gz = Math.floor(z0 / this.c); gz <= Math.floor(z1 / this.c); gz++) {
+      const k = gx * 65536 + gz; let a = this.m.get(k); if (!a) this.m.set(k, (a = [])); a.push(i);
+    }
+  }
+  near(x, z) { return this.m.get(Math.floor(x / this.c) * 65536 + Math.floor(z / this.c)) || []; }
+}
+
+function buildings(layer, S, region, pois) {
+  const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
+  const samples = new Buf(), sampleOff = new Buf();
+  const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
+  const walls = new Buf(), roofs = new Buf();
+  const grid = new Grid(48), outlines = []; // per building: { P (flat outer ring), x0, z0, x1, z1 }
+  const signs = [];
   let nb = 0;
   const k = S / EXT;
+  const quad = (a, b, c, d, n, color, f, uvs, into) => { // a b c d counter-clockwise seen from outside
+    const s = pos.length / 3;
+    for (const p of [a, b, c, d]) { pos.push(p[0], p[1], p[2]); nrm.push(n[0], n[1], n[2]); col.push(color[0], color[1], color[2]); bid.push(nb - 1); fac.push(f[0], f[1], f[2], f[3]); }
+    uv.push(...uvs);
+    into.push(s, s + 1, s + 2, s, s + 2, s + 3);
+  };
+  const faceN = (a, b, c) => { // normal of triangle a b c
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+    return [nx / l, ny / l, nz / l];
+  };
+  // shops by position, matched to the building they stand in
+  const shopAt = pois.map((p) => ({ ...p, used: false }));
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
     const p = feat.properties;
     if (p.hide_3d) continue;
     const rings = feat.loadGeometry();
-    // group rings into polygons (outer + holes); MVT outer rings have positive area here
-    // the first ring's winding marks outer rings (same rule as @mapbox/vector-tile's classifyRings)
     const polys = [];
     let outerNeg;
     for (const r of rings) {
@@ -61,89 +123,233 @@ function buildings(layer, S) {
     }
     for (const poly of polys) {
       const outer = poly[0];
-      // only the tile that owns the centroid draws it (tiles overlap in their buffers)
       let cx = 0, cy = 0;
       for (const q of outer) { cx += q.x; cy += q.y; }
       cx /= outer.length; cy /= outer.length;
-      if (cx < 0 || cx >= EXT || cy < 0 || cy >= EXT) continue;
-      const h = Math.max(3, +p.render_height || (8 + ((f * 2654435761) >>> 0) % 7)), minH = +p.render_min_height || 0;
-      if (h - minH < 0.5) continue;
+      if (cx < 0 || cx >= EXT || cy < 0 || cy >= EXT) continue; // the tile that owns the centroid draws it
+      const area = Math.abs(ringArea(outer)) * k * k / 2;
       const hash = ((f * 2654435761) ^ (cx * 73856093) ^ (cy * 19349663)) >>> 0;
-      const c = hexRGB(p.colour) || PALETTE[hash % PALETTE.length];
+      const R = rng(hash);
+      // height: OpenMapTiles fills unmapped buildings with 5 m; give those a believable storey count instead
+      let h = +p.render_height || 0;
+      const minH = +p.render_min_height || 0;
+      if (h <= 5.01 && minH === 0) h = area < 260 ? 6 + R() * 2.5 : area < 1500 ? 9 + Math.floor(R() * 4) * 3 : 8 + R() * 5;
+      h = Math.max(3, h);
+      if (h - minH < 0.5) continue;
+      // facade style from what we know
+      const asia = region.asia, r1 = R();
+      let style;
+      if (minH > 0 && h - minH < 8) style = 1;
+      else if (h >= 45) style = r1 < 0.6 ? 0 : 1;
+      else if (area > 2000 && h < 16) style = 5;
+      else if (h <= 10 && area < 260) style = 4;
+      else if (h >= 20) style = r1 < 0.15 ? 0 : r1 < 0.4 ? 1 : r1 < 0.75 || asia ? 2 : 6;
+      else style = r1 < 0.5 ? 3 : r1 < 0.8 && !asia ? 6 : 2;
+      const pal = WALLS[style];
+      let c = hexRGB(p.colour);
+      if (c) c = lin(c.map((v) => v * 0.8 + 0.2)); // OSM colour, lifted into the pastel range
+      else c = pal[hash % pal.length];
+      const P = [];
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < outer.length - 1; i++) {
+        const x = outer[i].x * k, z = outer[i].y * k; P.push(x, z);
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+      }
       const b = nb++;
+      outlines.push({ P, x0, z0, x1, z1 });
+      grid.add(b, x0, z0, x1, z1);
       sampleOff.push(samples.length);
       samples.push(outer.length - 1);
       for (let i = 0; i < outer.length - 1; i++) samples.push(outer[i].x / EXT, outer[i].y / EXT);
-      const fp = [];
-      for (let i = 0; i < outer.length - 1; i++) fp.push(outer[i].x * k, outer[i].y * k);
-      footprints.push({ ring: fp, h, minH });
+      // a shop inside (or right at) this building makes its ground floor a shopfront
+      let shop = null;
+      if (minH === 0) {
+        for (const s of shopAt) {
+          if (s.used || s.x < x0 - 4 || s.x > x1 + 4 || s.z < z0 - 4 || s.z > z1 + 4) continue;
+          if (inPoly(s.x, s.z, P) || nearEdge(s.x, s.z, P) < 4) { s.used = true; (shop ||= []).push(s); }
+        }
+      }
+      // roof shape: small simple near-rectangles get a pitched roof (gable or hipped), the rest are flat with a parapet
+      const rect = poly.length === 1 && outer.length === 5 && style === 4 ? rectOf(P) : null;
+      const rise = rect ? Math.min(rect.short * 0.38, 3.2) : 0;
+      const parapet = !rect && h > 6 && minH === 0 ? 0.9 : 0;
+      footprints.push({ ring: P, h: h + rise * 0.5, minH });
+      const flags = shop ? 2 : 0;
       const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
-      // walls: every edge of every ring, flat-shaded, u along the facade in metres, v up in metres
+      const top = h + parapet;
+      // walls: every edge of every ring. u counts window bays (a whole number per edge, so windows never cut at a
+      // corner), v is metres up from the ground
       for (let ri = 0; ri < poly.length; ri++) {
         const r = poly[ri];
-        // shoelace in (x, z): A > 0 → interior on the left of travel, so outward is (dz, -dx); holes face inward
         let A = 0;
         for (let i = 0; i < r.length - 1; i++) A += r[i].x * r[i + 1].y - r[i + 1].x * r[i].y;
         const sg = (A > 0 ? 1 : -1) * (ri ? -1 : 1);
-        let run = 0;
         for (let i = 0; i < r.length - 1; i++) {
-          const x0 = r[i].x * k, z0 = r[i].y * k, x1 = r[i + 1].x * k, z1 = r[i + 1].y * k;
-          const L = Math.hypot(x1 - x0, z1 - z0);
+          const ax = r[i].x * k, az = r[i].y * k, bx = r[i + 1].x * k, bz = r[i + 1].y * k;
+          const L = Math.hypot(bx - ax, bz - az);
           if (L < 0.05) continue;
-          const nx = (sg * (z1 - z0)) / L, nz = (-sg * (x1 - x0)) / L;
-          const s = pos.length / 3;
-          pos.push(x0, bottom, z0, x1, bottom, z1, x1, h, z1, x0, h, z0);
-          for (let j = 0; j < 4; j++) { nrm.push(nx, 0, nz); col.push(c[0], c[1], c[2]); bid.push(b); }
-          uv.push(run, bottom, run + L, bottom, run + L, h, run, h);
-          // triangle (0, 1, 2) faces (-dz, dx): keep it when that is outward, else flip
-          if (sg < 0) walls.idx.push(s, s + 1, s + 2, s, s + 2, s + 3); else walls.idx.push(s, s + 2, s + 1, s, s + 3, s + 2);
-          run += L;
+          const nx = (sg * (bz - az)) / L, nz = (-sg * (bx - ax)) / L;
+          const eps = ri ? 0 : 0.015 + 0.06 * ((hash >>> 8) % 64) / 64;
+          const ax2 = ax + nx * eps, az2 = az + nz * eps, bx2 = bx + nx * eps, bz2 = bz + nz * eps;
+          const bays = Math.round(L / BAY[style]);
+          const fl = flags | (bays < 1 || ri ? 1 : 0);
+          const n = Math.max(bays, 1);
+          // keep the quad outward-facing: (a, b) runs with the interior on the side sg says
+          const pa = [ax2, bottom, az2], pb = [bx2, bottom, bz2], pc = [bx2, top, bz2], pd = [ax2, top, az2];
+          const f4 = [style, (hash % 997) / 997, h, fl];
+          if (sg < 0) quad(pa, pb, pc, pd, [nx, 0, nz], c, f4, [0, bottom, n, bottom, n, top, 0, top], walls);
+          else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
         }
       }
+      // shop signs: on the outer wall nearest each shop, above the shopfront
+      if (shop) for (const s of shop.slice(0, 3)) {
+        const e = nearestEdge(s.x, s.z, P);
+        if (!e || e.L < 2.2) continue;
+        const w = Math.min(e.L - 0.6, Math.max(2.2, 0.42 * s.name.length + 1.2), 9);
+        let t = Math.min(Math.max(e.t, w / 2 / e.L + 0.02), 1 - w / 2 / e.L - 0.02);
+        if (!(t > 0 && t < 1)) t = 0.5;
+        const ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
+        // outward normal: away from the building's centre side
+        let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
+        if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
+        signs.push({ x: ox, z: oz, nx, nz, w, b, name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall: asia && h > 12 && R() < 0.6 });
+      }
       // roof
-      const flat = [], holes = [];
-      for (let ri = 0; ri < poly.length; ri++) {
-        if (ri) holes.push(flat.length / 2);
-        const r = poly[ri];
-        for (let i = 0; i < r.length - 1; i++) flat.push(r[i].x * k, r[i].y * k);
+      const rc = rect ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : ROOFS_FLAT[hash % ROOFS_FLAT.length];
+      if (rect) {
+        // ridge along the long side; hipped (all four sides slope) or gable (two triangular wall ends)
+        const { a, b2, c2, d } = rect; // corners, a→b2 the long side
+        const hip = R() < 0.5;
+        const m1 = [(a[0] + d[0]) / 2, h + rise, (a[1] + d[1]) / 2], m2 = [(b2[0] + c2[0]) / 2, h + rise, (b2[1] + c2[1]) / 2];
+        if (hip) {
+          const dx = m2[0] - m1[0], dz = m2[2] - m1[2], l = Math.hypot(dx, dz), inset = Math.min(rise, l * 0.45) / l;
+          m1[0] += dx * inset; m1[2] += dz * inset; m2[0] -= dx * inset; m2[2] -= dz * inset;
+        }
+        const A3 = [a[0], h, a[1]], B3 = [b2[0], h, b2[1]], C3 = [c2[0], h, c2[1]], D3 = [d[0], h, d[1]];
+        const tri = (p, q, s2, into, color, f4) => {
+          let n = faceN(p, q, s2); if ((into === roofs && n[1] < 0) || (into === walls && false)) { [q, s2] = [s2, q]; n = faceN(p, q, s2); }
+          const s = pos.length / 3;
+          for (const v of [p, q, s2]) { pos.push(v[0], v[1], v[2]); nrm.push(n[0], n[1], n[2]); col.push(color[0], color[1], color[2]); bid.push(b); fac.push(f4[0], f4[1], f4[2], f4[3]); }
+          uv.push(p[0] + p[2], p[1], q[0] + q[2], q[1], s2[0] + s2[2], s2[1]);
+          into.push(s, s + 1, s + 2);
+        };
+        const RF = [20, 0, h, 0];
+        tri(A3, B3, m2, roofs, rc, RF); tri(A3, m2, m1, roofs, rc, RF);
+        tri(C3, D3, m1, roofs, rc, RF); tri(C3, m1, m2, roofs, rc, RF);
+        if (hip) { tri(B3, C3, m2, roofs, rc, RF); tri(D3, A3, m1, roofs, rc, RF); }
+        else {
+          // gable ends are wall (no windows): face them away from the house
+          const g = (p, q, m) => { let n = faceN(p, q, m); const cxm = (p[0] + q[0]) / 2 - (A3[0] + C3[0]) / 2, czm = (p[2] + q[2]) / 2 - (A3[2] + C3[2]) / 2; if (n[0] * cxm + n[2] * czm < 0) [p, q] = [q, p]; tri(p, q, m, walls, c, [style, 0, h, 1]); };
+          g(B3, C3, m2); g(D3, A3, m1);
+        }
+      } else {
+        const flat = [], holes = [];
+        for (let ri = 0; ri < poly.length; ri++) {
+          if (ri) holes.push(flat.length / 2);
+          const r = poly[ri];
+          for (let i = 0; i < r.length - 1; i++) flat.push(r[i].x * k, r[i].y * k);
+        }
+        const tri = earcut(flat, holes, 2);
+        const s = pos.length / 3;
+        for (let i = 0; i < flat.length; i += 2) {
+          pos.push(flat[i], h, flat[i + 1]); nrm.push(0, 1, 0); col.push(rc[0], rc[1], rc[2]); bid.push(b); fac.push(21, 0, h, 0);
+          uv.push(flat[i], flat[i + 1]);
+        }
+        for (let i = 0; i < tri.length; i += 3) {
+          const a = tri[i], b1 = tri[i + 1], c1 = tri[i + 2];
+          const ux = flat[b1 * 2] - flat[a * 2], uz = flat[b1 * 2 + 1] - flat[a * 2 + 1], vx = flat[c1 * 2] - flat[a * 2], vz = flat[c1 * 2 + 1] - flat[a * 2 + 1];
+          if (uz * vx - ux * vz > 0) roofs.push(s + a, s + b1, s + c1); else roofs.push(s + a, s + c1, s + b1);
+        }
+        // rooftop plant on big flat roofs: AC units, a water tank, a stair housing (all solid boxes)
+        if (minH === 0 && area > 250 && h > 7) {
+          const n = Math.min(7, 1 + Math.floor(area / 500));
+          for (let j = 0; j < n; j++) {
+            const ti = Math.floor(R() * (tri.length / 3)) * 3;
+            const px = (flat[tri[ti] * 2] + flat[tri[ti + 1] * 2] + flat[tri[ti + 2] * 2]) / 3, pz = (flat[tri[ti] * 2 + 1] + flat[tri[ti + 1] * 2 + 1] + flat[tri[ti + 2] * 2 + 1]) / 3;
+            const sx = 1.2 + R() * (j ? 2 : 3.5), sz = 1.2 + R() * (j ? 2 : 3.5), sy = j ? 0.9 + R() * 1.1 : 2.4;
+            if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * (sx / 2 + 0.6), pz + v * (sz / 2 + 0.6), P))) continue;
+            box(px, h, pz, sx, sy, sz, j ? lin([0.82, 0.83, 0.84]) : c.map((v) => v * 0.85), j ? 22 : 23);
+          }
+        }
       }
-      const tri = earcut(flat, holes, 2);
-      const s = pos.length / 3;
-      const rc = [c[0] * 0.62, c[1] * 0.62, c[2] * 0.64];
-      for (let i = 0; i < flat.length; i += 2) {
-        pos.push(flat[i], h, flat[i + 1]); nrm.push(0, 1, 0); col.push(rc[0], rc[1], rc[2]); bid.push(b);
-        uv.push(-1, -1); // roofs have no windows
-      }
-      for (let i = 0; i < tri.length; i += 3) {
-        const a = tri[i], b = tri[i + 1], c = tri[i + 2];
-        const ux = flat[b * 2] - flat[a * 2], uz = flat[b * 2 + 1] - flat[a * 2 + 1], vx = flat[c * 2] - flat[a * 2], vz = flat[c * 2 + 1] - flat[a * 2 + 1];
-        if (uz * vx - ux * vz > 0) roofs.idx.push(s + a, s + b, s + c); else roofs.idx.push(s + a, s + c, s + b); // face up
+      function box(x, y, z, sx, sy, sz, color, st) {
+        const X0 = x - sx / 2, X1 = x + sx / 2, Z0 = z - sz / 2, Z1 = z + sz / 2, Y1 = y + sy;
+        const f4 = [st, 0, y + sy, 1];
+        quad([X0, Y1, Z1], [X1, Y1, Z1], [X1, Y1, Z0], [X0, Y1, Z0], [0, 1, 0], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
+        quad([X0, y, Z1], [X1, y, Z1], [X1, Y1, Z1], [X0, Y1, Z1], [0, 0, 1], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
+        quad([X1, y, Z0], [X0, y, Z0], [X0, Y1, Z0], [X1, Y1, Z0], [0, 0, -1], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
+        quad([X1, y, Z1], [X1, y, Z0], [X1, Y1, Z0], [X1, Y1, Z1], [1, 0, 0], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
+        quad([X0, y, Z0], [X0, y, Z1], [X0, Y1, Z1], [X0, Y1, Z0], [-1, 0, 0], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
       }
     }
   }
-  roofStart.v = walls.idx.length;
-  for (const i of roofs.idx.a) walls.idx.push(i);
+  const wallCount = walls.length;
+  for (const i of roofs.a) walls.push(i);
   return {
-    pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), bid: new Float32Array(bid.a), idx: walls.idx.u32(),
-    wallCount: roofStart.v, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, footprints,
+    out: {
+      pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, footprints, signs,
+    },
+    grid, outlines,
   };
 }
+function nearEdge(x, z, P) { const e = nearestEdge(x, z, P); return e ? e.d : Infinity; }
+function nearestEdge(x, z, P) {
+  let best = null;
+  for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+    const ax = P[j], az = P[j + 1], bx = P[i], bz = P[i + 1], ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez;
+    if (L2 < 1e-6) continue;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
+    const d = Math.hypot(x - ax - ex * t, z - az - ez * t);
+    if (!best || d < best.d) best = { d, t, ax, az, bx, bz, L: Math.sqrt(L2) };
+  }
+  return best;
+}
+// a 4-corner outline that is close to a rectangle → its corners ordered so a→b2 is a long side
+function rectOf(P) {
+  const c = [[P[0], P[1]], [P[2], P[3]], [P[4], P[5]], [P[6], P[7]]];
+  for (let i = 0; i < 4; i++) {
+    const a = c[i], b = c[(i + 1) % 4], d = c[(i + 3) % 4];
+    const ux = b[0] - a[0], uz = b[1] - a[1], vx = d[0] - a[0], vz = d[1] - a[1];
+    const cos = (ux * vx + uz * vz) / (Math.hypot(ux, uz) * Math.hypot(vx, vz) || 1);
+    if (Math.abs(cos) > 0.22) return null;
+  }
+  const l01 = Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]), l12 = Math.hypot(c[2][0] - c[1][0], c[2][1] - c[1][1]);
+  const [a, b2, c2, d] = l01 >= l12 ? [c[0], c[1], c[2], c[3]] : [c[1], c[2], c[3], c[0]];
+  return { a, b2, c2, d, short: Math.min(l01, l12) };
+}
 
-// Road ribbons: segments split to ≤ 16 m so they drape over the terrain, mitred at the joints.
-function roads(layer, S) {
-  const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), bridge = new Buf(), idx = new Buf();
-  const lines = []; // centrelines for driving / navigation later: { pts: [x, z, ...], cls, oneway, bridge }
+// Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
+// count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
+// shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
+function roads(layer, S, region, dense, bgrid, outlines) {
+  const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
+  const walk = new Buf();
+  const lines = [];
+  const items = []; // props: [type, x, z, rotY, scale, seed]: 0 tree, 1 conifer, 2 street lamp, 3 utility pole
+  const wires = []; // [x0, z0, x1, z1] pole to pole
   const k = S / EXT;
+  const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  // junction degrees from the raw vertices of every drivable line
+  const deg = new Map(), key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
+  const feats = [];
   for (let f = 0; f < layer.length; f++) {
-    const feat = layer.feature(f);
-    const p = feat.properties;
-    const spec = ROAD[p.class];
-    if (!spec || p.brunnel === 'tunnel' || p.indoor) continue;
-    if (feat.type !== 2) continue;
-    let [hw, kd] = spec;
+    const feat = layer.feature(f), p = feat.properties, spec = ROAD[p.class];
+    if (!spec || p.brunnel === 'tunnel' || p.indoor || feat.type !== 2) continue;
+    const geom = feat.loadGeometry();
+    feats.push([p, spec, geom]);
+    if (spec[1] !== 0) continue;
+    for (const line of geom) line.forEach((q, i) => { const kk = key(q.x, q.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); });
+  }
+  const R = rng(S * 1000);
+  for (const [p, spec, geom] of feats) {
+    let [hw, kd, cls] = spec;
     if (p.ramp) hw *= 0.75;
-    for (const line of feat.loadGeometry()) {
-      // densify
+    const oneway = !!p.oneway, bridge = p.brunnel === 'bridge';
+    const totalLanes = oneway ? Math.max(1, Math.floor((2 * hw) / 3.1)) : 2 * Math.max(1, Math.floor(hw / 3.1));
+    const flags = (oneway ? 1 : 0) + (region.americas ? 2 : 0) + (dense ? 4 : 0) + (region.asia ? 8 : 0);
+    const city = kd === 0 && cls >= 2 && cls <= 5 && dense && !bridge;
+    for (const line of geom) {
       const pts = [];
       for (let i = 0; i < line.length; i++) {
         const x = line[i].x * k, z = line[i].y * k;
@@ -156,27 +362,108 @@ function roads(layer, S) {
       }
       const n = pts.length / 2;
       if (n < 2) continue;
-      lines.push({ pts, cls: p.class, oneway: !!p.oneway, bridge: p.brunnel === 'bridge', hw });
-      const s = pos.length / 3;
-      let run = 0;
-      for (let i = 0; i < n; i++) {
-        const x = pts[i * 2], z = pts[i * 2 + 1];
-        const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
-        let dx = pts[b * 2] - pts[a * 2], dz = pts[b * 2 + 1] - pts[a * 2 + 1];
-        const L = Math.hypot(dx, dz) || 1;
-        dx /= L; dz /= L;
-        if (i) run += Math.hypot(x - pts[i * 2 - 2], z - pts[i * 2 - 1]);
-        const nx = -dz * hw, nz = dx * hw;
-        pos.push(x + nx, 0, z + nz, x - nx, 0, z - nz);
-        uv.push(0, run, 1, run);
-        geo.push((x + nx) / S, (z + nz) / S, (x - nx) / S, (z - nz) / S);
-        kind.push(kd, kd);
-        bridge.push(p.brunnel === 'bridge' ? 1 : 0, p.brunnel === 'bridge' ? 1 : 0);
-        if (i) { const q = s + (i - 1) * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } // faces up
+      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3 }); // v0: its first ribbon vertex
+      const j0 = kd === 0 && (deg.get(key(line[0].x, line[0].y)) || 0) >= 3, j1 = kd === 0 && (deg.get(key(line[line.length - 1].x, line[line.length - 1].y)) || 0) >= 3;
+      // cumulative length
+      const run = [0];
+      for (let i = 1; i < n; i++) run.push(run[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]));
+      const total = run[n - 1];
+      const ribbon = (w0, w1, kindV, into, uvAcross) => {
+        const s = pos.length / 3;
+        for (let i = 0; i < n; i++) {
+          const x = pts[i * 2], z = pts[i * 2 + 1];
+          const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+          let dx = pts[b * 2] - pts[a * 2], dz = pts[b * 2 + 1] - pts[a * 2 + 1];
+          const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+          const nx = -dz, nz = dx;
+          const xa = x + nx * w0, za = z + nz * w0, xb = x + nx * w1, zb = z + nz * w1;
+          pos.push(xa, 0, za, xb, 0, zb);
+          uv.push(uvAcross[0], run[i], uvAcross[1], run[i]);
+          geo.push(xa / S, za / S, xb / S, zb / S);
+          kind.push(kindV, kindV);
+          rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags);
+          const d0 = j0 ? run[i] : 1e4, d1 = j1 ? total - run[i] : 1e4;
+          jn.push(d0, d1, d0, d1);
+          if (i) { const q = s + (i - 1) * 2; if (w0 > w1) into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); else into.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+        }
+      };
+      ribbon(hw, -hw, kd, idx, [0, 1]);
+      // sidewalks both sides of city streets (u = metres out from the kerb)
+      const sw = cls <= 3 ? 3.2 : 2.4;
+      if (city) { ribbon(hw + sw, hw, 3, walk, [sw, 0]); ribbon(-hw, -hw - sw, 3, walk, [0, sw]); }
+      // street props along the line: lamps (or utility poles carrying wires, in Asia and the Americas), trees
+      if (kd !== 0 || cls > 6 || bridge) continue;
+      const polesHere = (region.asia || region.americas) && cls >= 4 && cls <= 6;
+      const lampHere = (dense && cls <= 5) || cls <= 2;
+      const off = hw + (city ? 0.55 : 1.2);
+      const at = (d, side) => {
+        let i = 1; while (i < n - 1 && run[i] < d) i++;
+        const t = (d - run[i - 1]) / Math.max(1e-3, run[i] - run[i - 1]);
+        const x = pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * t, z = pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * t;
+        let dx = pts[i * 2] - pts[i * 2 - 2], dz = pts[i * 2 + 1] - pts[i * 2 - 1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+        return { x: x - dz * side, z: z + dx * side, dx, dz, nx: -dz * side, nz: dx * side };
+      };
+      if (polesHere || lampHere) {
+        let prev = null;
+        for (let d = 16, kk = 0; d < total - 4; d += 32, kk++) {
+          // poles stay on one side (wires run pole to pole); lamps alternate. The road shader draws matching light pools.
+          const side = polesHere ? 1 : kk % 2 ? 1 : -1;
+          const P = at(d, side * off);
+          if (inside(P.x, P.z) || (j0 && d < 8) || (j1 && total - d < 8)) { prev = null; continue; }
+          items.push(polesHere ? 3 : 2, P.x, P.z, Math.atan2(-P.nx, -P.nz), 1, R());
+          if (polesHere) { if (prev) wires.push(prev.x, prev.z, P.x, P.z); prev = P; }
+        }
+      }
+      // street trees on leafy streets (not the densest core, not on wired streets)
+      if (cls >= 3 && cls <= 5 && !polesHere) {
+        for (let d = 7; d < total - 7; d += 11) {
+          if (R() > (dense ? 0.45 : 0.3)) continue;
+          if ((j0 && d < 14) || (j1 && total - d < 14) || Math.abs(((d - 16) % 32 + 32) % 32 - 0) < 3) continue;
+          const side = R() < 0.5 ? 1 : -1;
+          const P = at(d, side * (city ? hw + sw - 0.9 : hw + 2.6));
+          if (inside(P.x, P.z)) continue;
+          items.push(0, P.x, P.z, R() * 6.28, 0.8 + R() * 0.5, R());
+        }
       }
     }
   }
-  return { pos: pos.f32(), uv: uv.f32(), geo: geo.f32(), kind: new Float32Array(kind.a), bridge: new Float32Array(bridge.a), idx: idx.u32(), lines };
+  const walkCount = walk.length;
+  for (const i of idx.a) walk.push(i);
+  return {
+    pos: pos.f32(), uv: uv.f32(), geo: geo.f32(), kind: new Float32Array(kind.a), rd: rd.f32(), jn: jn.f32(),
+    idx: walk.u32(), walkCount, lines, items, wires,
+  };
+}
+
+// trees in parks, gardens and woods (real polygons, scattered trees)
+function greenery(layers, S, region, bgrid, outlines, items, lat) {
+  const k = S / EXT, R = rng(S * 77 + 3);
+  const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  let budget = 4000;
+  for (const [layer, pick] of layers) {
+    if (!layer) continue;
+    for (let f = 0; f < layer.length && budget > 0; f++) {
+      const feat = layer.feature(f), p = feat.properties;
+      const per = pick(p);
+      if (!per || feat.type !== 3) continue;
+      for (const r of feat.loadGeometry()) {
+        if (r.length < 4 || ringArea(r) === 0) continue;
+        const P = []; let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+        for (const q of r) { const x = q.x * k, z = q.y * k; P.push(x, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+        x0 = Math.max(x0, 0); z0 = Math.max(z0, 0); x1 = Math.min(x1, S); z1 = Math.min(z1, S);
+        if (x1 <= x0 || z1 <= z0) continue;
+        const area = (Math.abs(ringArea(r)) * k * k) / 2;
+        let n = Math.min(400, Math.floor(area / per), budget);
+        for (let t = 0; t < n * 3 && n > 0; t++) {
+          const x = x0 + R() * (x1 - x0), z = z0 + R() * (z1 - z0);
+          if (!inPoly(x, z, P) || inside(x, z)) continue;
+          const conifer = R() < (Math.abs(lat) > 45 ? 0.55 : 0.12) * (per < 100 ? 1.4 : 0.6);
+          items.push(conifer ? 1 : 0, x, z, R() * 6.28, 0.75 + R() * 0.6, R());
+          n--; budget--;
+        }
+      }
+    }
+  }
 }
 
 let tileURL = null;
@@ -193,11 +480,32 @@ self.onmessage = async (e) => {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const vt = new VectorTile(new Pbf(new Uint8Array(await r.arrayBuffer())));
-    const b = vt.layers.building ? buildings(vt.layers.building, S) : null;
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S) : null;
+    const N = 2 ** z, lon = ((x + 0.5) / N) * 360 - 180;
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / N))) * (180 / Math.PI);
+    const region = { asia: lon > 60 && lon < 150 && lat > -12 && lat < 55, americas: lon < -30 };
+    // shops and the like, with their real names (ground floor only)
+    const pois = [];
+    const P = vt.layers.poi, k = S / EXT;
+    if (P) for (let i = 0; i < P.length; i++) {
+      const f = P.feature(i), p = f.properties;
+      if (!SHOPS.has(p.class) && !SHOPS.has(p.subclass)) continue;
+      if (p.level && +p.level !== 0) continue;
+      const name = p['name:latin'] && !region.asia ? p['name:latin'] : p.name;
+      if (!name || f.type !== 1) continue;
+      const g = f.loadGeometry()[0][0];
+      pois.push({ x: g.x * k, z: g.y * k, name: String(name).slice(0, 28), cls: SHOPS.has(p.subclass) ? p.subclass : p.class });
+    }
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois) : null;
+    const b = B?.out || null;
+    const dense = (b?.count || 0) > 250;
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
+    if (rd) greenery([
+      [vt.layers.park, (p) => (p.class === 'nature_reserve' || p.class === 'protected_area' ? 0 : 160)],
+      [vt.layers.landcover, (p) => (p.class === 'wood' ? 70 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green') ? 140 : 0)],
+    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat);
     const transfer = [];
     for (const o of [b, rd]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
-    self.postMessage({ id, b, rd }, transfer);
+    self.postMessage({ id, b, rd, region, dense }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });
   }
