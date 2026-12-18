@@ -1170,7 +1170,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1300,7 +1300,7 @@ export class EarthView {
     this.craft.visible = false;
     const fwd = this.camera.getWorldDirection(new THREE.Vector3());
     this.debrisMarkers = null; // the debris corridor is a flight thing
-    this.updateWorld(dt, fwd, this.groundHeight(), false);
+    this.updateWorld(dt * this.drive.timeScale, fwd, this.groundHeight(), false); // (hit-stop and slow-mo slow the city too)
   }
 
   updateOnFoot(dt, I) {

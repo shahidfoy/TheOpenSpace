@@ -7,6 +7,20 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Six new hero vehicles modelled in Blender in the street's cel-shaded style: a hatchback, a taxi, a police
+  cruiser, a sports coupe, a sport bike and a moped. Each one is rigged: the wheels roll and the front ones steer,
+  and the body squats, dives and leans on its suspension and bounces on landings. The headlights, brake,
+  reverse and indicator lights work, along with the police beacons and the taxi sign.
+- Traffic uses the new cars too, in mixed colours, with black cabs in Tokyo and London and the odd police car.
+- Damage: crashes wear the car down. It smokes, then pours black smoke, loses its shine and flashes its hazards,
+  and a wreck only coasts. A damage bar sits in the driving panel, and a roadside repair costs credits.
+- More driving juice:
+  - sparks when you scrape a wall or crash
+  - a split-second hit-stop on big crashes
+  - slow motion on big jumps
+  - anime speed lines when you're flat out
+  - a near-miss bonus for passing traffic close at speed, with a combo for chaining them
+- Call a sports coupe, police cruiser or moped from the on-foot menu.
 - Sound: a synthesised engine that revs through the gears, tyre squeal, crash impacts and a city hum at street level
   (Settings → Sound to turn it off).
 - Driving feedback: skid marks and tyre smoke when you slide, brake lights, and headlights with a pool of light on

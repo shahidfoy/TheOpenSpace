@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { toonRamp, streetUniforms, buildingMaterial, roadMaterial } from './osmShaders.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
+import { setVehicleLook } from '../drive/vehicleModels.js';
 
 // REAL BUILDINGS AND ROADS from OpenStreetMap (© OpenStreetMap contributors), cut into vector tiles by
 // OpenMapTiles and served free by OpenFreeMap. Near the ground the game streams the z14 tiles around
@@ -42,6 +43,7 @@ export class OsmLayer {
     this.roadMat = roadMaterial(this.U, ramp, false);
     this.walkMat = roadMaterial(this.U, ramp, true);
     this.props = new StreetProps(this.U, ramp);
+    setVehicleLook(this.U, ramp); // the hero cars shade like the street
     this.signMats = new Set();
     this.sign = { mesh: null, at: new THREE.Vector3(1e9, 0, 0), origin: null, wait: 0 };
     this.info = { tiles: 0, buildings: 0, loading: 0, error: null };

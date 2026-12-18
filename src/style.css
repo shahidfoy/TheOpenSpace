@@ -818,3 +818,9 @@ b, strong { font-weight: 600; }
 .perf { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--top) + 4px); z-index: 50; padding: 4px 8px; border-radius: 6px;
   background: rgba(8,10,16,0.78); font: 10px/1.35 var(--mono); color: #cfe3ff; text-align: center; pointer-events: none; }
 .perf b { color: #9dffb0; } .perf .over { color: #ff6b6b; }
+
+/* the car's damage bar in the driving panel */
+.hp { display: block; width: 100%; max-width: 160px; height: 4px; margin: 4px 0 2px; background: rgba(255, 255, 255, 0.14); }
+.hp > i { display: block; height: 100%; background: var(--accent, #ffb340); transition: width 0.3s; }
+.hp.low > i { background: #ff4a4a; animation: hpblink 0.6s steps(2) infinite; }
+@keyframes hpblink { 50% { opacity: 0.35; } }

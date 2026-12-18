@@ -237,11 +237,21 @@ export class StreetLife {
   }
   makeCar() {
     const busy = this.taxiCity;
-    const type = Math.random() < (busy ? 0.35 : 0.12) ? 'taxi' : Math.random() < 0.08 ? 'sports' : 'sedan';
+    const type = Math.random() < (busy ? 0.35 : 0.12) ? 'taxi' : Math.random() < 0.08 ? 'sports' : Math.random() < 0.03 ? 'police' : 'sedan';
     const group = new THREE.Group();
     this.group.add(group);
     const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: type === 'taxi' ? 4.6 : 4.2, lights: [] };
     vehicleModel(type).then((m) => {
+      const rig = m.userData.rig;
+      if (rig) {
+        // the Blender-kit cars: paint per car (taxis in the local livery), their own lamps, rolling wheels
+        if (type === 'sedan' && rig.paint) rig.paint.color.set(pick(PAINT));
+        if (type === 'taxi' && rig.paint && (this.lht || this.asia)) rig.paint.color.set(Math.random() < 0.7 ? 0x1c1e23 : 0x2c5a3e); // Tokyo / London: black cabs (some green)
+        c.rig = rig;
+        group.add(m);
+        if (m.userData.size) c.len = m.userData.size.z;
+        return;
+      }
       if (type === 'sedan') {
         // a paint colour per car
         const tint = new THREE.Color(pick(PAINT));
@@ -374,6 +384,16 @@ export class StreetLife {
       c.group.rotation.set(0, -c.yaw, 0);
       const lit = night > 0.35;
       for (const b of c.lights) b.visible = lit;
+      if (c.rig) {
+        const L = c.rig.lights;
+        if (L.head) L.head.emissiveIntensity = lit ? 2.2 : 0.3;
+        if (L.brake) L.brake.emissiveIntensity = c.speed < (c.lastSpeed ?? c.speed) - 0.02 ? 2.4 : lit ? 0.9 : 0.04;
+        if (L.sign) L.sign.emissiveIntensity = lit ? 1.6 : 0.5;
+        c.lastSpeed = c.speed;
+        const R0 = c.rig.wheels[0]?.R || 0.33;
+        c.rig.spin -= (c.speed / R0) * dt;
+        for (const w of c.rig.wheels) w.node.rotation.x = c.rig.spin;
+      }
       if (me) this.bump(me, c);
     }
   }
