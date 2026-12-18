@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Wet streets: after real rain (from the live weather) the roads darken and puddles gather, and they dry off
+  over about ten minutes. At night the wet asphalt smears the city's lights down the street in warm, cyan and pink
+  streaks, and any city night keeps a light sheen. By day the puddles catch the sky far down the street.
+- The garage paint shop: tap 🎨 beside a car you own for twelve paints (150 credits) and neon underglow in six
+  colours (400 credits), brightest after dark. Your choices stay with the car whenever it's delivered.
 - Street fights: your character carries the training sim's katana and pistol into the real cities. Crews (four
   original gangs) hang out at real places and show on the radar as skulls; walk up and they come for you. Four
   kinds of foe, each with an attack you can read: bat brawlers, quick two-hit knife rushers, gunners who aim a
@@ -86,6 +91,11 @@ All notable changes to this project are documented here. The format follows
   tinted ink lines, and manhole covers and oil stains on the roads.
 
 ### Fixed
+- The glass towers of the 2087 skyline no longer stand in the real streets as noisy mosaics: they fade out near
+  street level, and from afar they read as clean curtain walls with mullions, a sky reflection, and whole floors
+  lit at night.
+- Junction corners: slip roads and short turn lanes no longer get their own kerbed sidewalks, whose kerb stones
+  cut diagonally across the main pavement, and the paving is laid in one continuous pattern where sidewalks meet.
 - Street props are only drawn within about half a kilometre of you, and the busiest pieces are lighter: a frame in
   New York drew 28.7 million triangles, now 5 million.
 - ENTER EDEN no longer covers BOARD SHIP on phones.

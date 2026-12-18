@@ -32,8 +32,23 @@ export const CARS = {
   bicycle: { vmax: 13, accel: 2.4, brake: 7, steer: 0.62, grip: 8, wheelbase: 1.05, bike: true, seat: 0.9, wid: 0.6, riderZ: 0.3, pedal: true },
 };
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+// the underglow's pool of light on the road: a soft rounded rectangle
+let _glowTex = null;
+function glowTexture() {
+  if (_glowTex) return _glowTex;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 24; i++) {
+    const k = i / 24, ins = 2 + k * 24;
+    g.fillStyle = `rgba(255,255,255,${0.012 + k * k * 0.07})`;
+    g.beginPath(); g.roundRect(ins, ins, 64 - ins * 2, 128 - ins * 2, 30 - k * 20); g.fill();
+  }
+  _glowTex = new THREE.CanvasTexture(c); _glowTex.colorSpace = THREE.SRGBColorSpace;
+  return _glowTex;
+}
 
 export class Car {
+  static night = 0; // set by the view each frame: underglow burns brighter after dark
   constructor(type) {
     this.type = type;
     this.spec = CARS[type] || CARS.sedan;
@@ -49,11 +64,31 @@ export class Car {
       this.group.add(m);
       this.rig = m.userData.rig || null; // the Blender-kit vehicles: wheels, suspension, switchable lights
       if (this.paint != null && this.rig?.paint) { this.rig.paint.color.setHex(this.paint); this.rig.paintBase = this.rig.paint.color.clone(); } // a car taken from the traffic keeps its colour
+      this.loaded = true;
+      if (this.custom) this.applyCustom(this.custom);
       if (m.userData.size && !m.userData.proxy) { this.wid = this.spec.bike ? Math.min(0.9, m.userData.size.x) : Math.min(this.rig ? (m.userData.size.z > 6 ? 2.5 : 1.9) : 2.2, m.userData.size.x); /* (mirrors don't count) */ this.len = m.userData.size.z; }
     });
   }
 
   get wrecked() { return this.health <= 0; }
+
+  // your garage's work on this car: paint (hex) and neon underglow (hex, or null)
+  applyCustom(cu) {
+    this.custom = cu;
+    if (!this.loaded) return;
+    if (cu.paint != null && this.rig?.paint) { this.rig.paint.color.setHex(cu.paint); this.rig.paintBase = this.rig.paint.color.clone(); }
+    if (cu.glow != null && !this.spec.bike) {
+      if (!this.glow) {
+        this.glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+        this.glow.position.y = 0.06; this.glow.renderOrder = 2;
+        this.glow.onBeforeRender = () => { this.glow.material.opacity = 0.35 + 0.65 * Car.night; };
+        this.group.add(this.glow);
+      }
+      this.glow.scale.set(this.wid * 2.3, 1, this.len * 1.35);
+      this.glow.material.color.setHex(cu.glow);
+      this.glow.visible = true;
+    } else if (this.glow) this.glow.visible = false;
+  }
 
   // the rig: the body squats, dives and rolls on a spring over the wheels; the wheels roll with the road and
   // the front ones steer; a hard landing bounces it
@@ -336,6 +371,8 @@ export class EarthDrive {
   spawnNear(x, z, type = 'sedan', yawHint = 0) {
     const r = this.view.osm.nearestRoad(x, z, 300);
     const car = new Car(type);
+    const cu = this.view.app.state.earth?.custom?.[type]; // your garage's paint and underglow
+    if (cu) car.applyCustom(cu);
     this.view.scene.add(car.group);
     const ground = (a, b) => this.view.standAtXZ(a, b);
     if (r) {

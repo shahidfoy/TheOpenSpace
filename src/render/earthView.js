@@ -1124,7 +1124,12 @@ export class EarthView {
       dist: (p) => gc(this.info.lat, this.info.lon, p.lat, p.lon).d,
       project: (lat, lon, out) => { project(this.origin, lat, lon, tmpP); return out.set(tmpP.x, 0, tmpP.z); },
     });
-    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
+    // the streets get wet in the rain and dry off slowly; on a city night they keep a light sheen
+    const forceWet = import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('wet')) : NaN;
+    const rainNow = THREE.MathUtils.clamp((wxNow?.mmh || 0) / 1.5, 0, 1) * (wxNow?.under ?? 1);
+    this.wet = Math.max(rainNow, (this.wet || 0) - dt / 600);
+    const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.3);
+    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
     this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
     const cityVecs = Object.entries(this.future.cities).slice(0, 4);
     let glow = 0;
@@ -1335,6 +1340,7 @@ export class EarthView {
   }
 
   updateDriving(dt, I) {
+    Car.night = this.osm.U.uNight.value;
     this.drive.update(dt, I, this.camera);
     const dc = this.drive.car;
     this.police.update(dt * this.drive.timeScale, { pos: dc.pos, vel: dc.vel, car: dc });

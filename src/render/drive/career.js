@@ -251,6 +251,22 @@ export class Career {
   }
 
   // ---------------- garage and safehouses
+  // paint and underglow for a car you own; applied at once if you're driving it
+  customise(type, what, hex) {
+    const price = what === 'glow' ? (hex == null ? 0 : 400) : 150;
+    if (!this.owns(type)) return;
+    if (this.S.wallet.credits < price) { emit('toast', { text: `Needs ${price} credits`, kind: 'bad' }); return; }
+    this.S.wallet.credits -= price;
+    const E = this.E; E.custom ||= {};
+    const cu = (E.custom[type] ||= {});
+    cu[what] = hex;
+    emit('changed');
+    audio.blip(true);
+    const car = this.view.drive.active ? this.view.drive.car : null;
+    if (car?.type === type) car.applyCustom(cu);
+    emit('toast', { text: what === 'glow' ? (hex == null ? 'Underglow off' : 'Underglow fitted') : 'Fresh paint', kind: 'good' });
+  }
+
   owns(type) { return this.E.cars.includes(type); }
   buyCar(type) {
     const price = CAR_PRICES[type];

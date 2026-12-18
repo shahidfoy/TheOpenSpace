@@ -22,6 +22,7 @@ export function streetUniforms() {
   return {
     uCam: { value: new THREE.Vector3() },
     uNight: { value: 0 },
+    uWet: { value: 0 },  // 0 dry .. 1 soaked: dark asphalt, puddles, the lights smeared across them
     uSkyZ: { value: new THREE.Color(0.25, 0.45, 0.85) },
     uSkyH: { value: new THREE.Color(0.65, 0.78, 0.92) },
     uFog: { value: new THREE.Color(0.62, 0.74, 0.9) },
@@ -31,7 +32,7 @@ export function streetUniforms() {
 }
 
 const COMMON = /* glsl */ `
-uniform vec3 uAmb; uniform float uNight; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK;
+uniform vec3 uAmb; uniform float uNight; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK;
 varying vec3 vPw; varying vec3 vNw; varying float vDist;
 float hh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -330,7 +331,39 @@ export function buildingMaterial(U, ramp) {
 const ROADS = /* glsl */ `
 varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind;
 vec3 rEmit = vec3(0.0);
+void roadDry(inout vec3 alb);
+// WET ROADS: after rain (and with a light sheen on any city night) the asphalt darkens and puddles gather in
+// the dips; the puddles mirror the sky by angle and smear every street light into a long streak towards you
 void road(inout vec3 alb) {
+  roadDry(alb);
+  if (uWet < 0.01) return;
+  float kd = floor(vKind + 0.5);
+  float hard = kd > 1.5 ? 0.6 : 1.0;                           // pavements and setts drain better
+  float pd = vn(vPw.xz * 0.16) * 0.65 + vn(vPw.xz * 0.6) * 0.35;
+  float puddle = smoothstep(0.7 - 0.12 * uWet, 0.75 - 0.1 * uWet, pd) * uWet * hard;
+  float damp = uWet * hard;
+  alb *= mix(1.0, 0.5, damp) * mix(1.0, 0.4, puddle);
+  vec3 V = normalize(cameraPosition - vPw);
+  float fres = 0.04 + 0.6 * pow(1.0 - max(V.y, 0.0), 5.0);
+  vec3 sky = mix(uSkyH, uSkyZ, 0.35);
+  float k = max(puddle, damp * 0.4);
+  rEmit = rEmit * (1.0 + 0.5 * k) + sky * fres * k * mix(0.22, 0.05, uNight);
+  // by day the puddles are dark little mirrors: near you they show the dark ground, far down the street (at a
+  // grazing angle) they catch the bright sky
+  float fg = pow(1.0 - max(V.y, 0.0), 4.0);
+  rEmit += sky * 0.7 * max(puddle, damp * 0.25) * (0.02 + 0.9 * fg) * (1.0 - uNight);
+  // the city's lights smeared down the wet road: each one a vertical streak at its bearing from you (so they
+  // stay put as you turn and slide past as you move, like real reflections of lights far down the street)
+  vec3 d = vPw - cameraPosition;
+  float ang = atan(d.x, d.z) * 70.0, bin = floor(ang);
+  float h = hh(vec2(bin, 1.7)), hc = hh(vec2(bin, 3.3));
+  vec3 lc = hc < 0.45 ? vec3(1.0, 0.72, 0.4) : hc < 0.65 ? vec3(0.3, 0.85, 1.0) : hc < 0.82 ? vec3(1.0, 0.35, 0.7) : vec3(0.95, 0.95, 1.0);
+  float prof = pow(max(0.0, 1.0 - abs(fract(ang) - 0.5) * 2.4), 2.0);
+  float dist = length(d.xz);
+  float streaks = step(0.6, h) * prof * smoothstep(6.0, 30.0, dist) * (0.55 + 0.45 * vn(vec2(bin, dist * 0.08)));
+  rEmit += lc * streaks * k * uNight * 0.55;
+}
+void roadDry(inout vec3 alb) {
   float cls = vRd.x, hw = vRd.y, lanes = vRd.z, fl = vRd.w;
   bool oneway = mod(fl, 2.0) > 0.5, am = mod(floor(fl / 2.0), 2.0) > 0.5, dense = mod(floor(fl / 4.0), 2.0) > 0.5, asia = fl > 7.5;
   float along = vRUv.y;
@@ -343,7 +376,7 @@ void road(inout vec3 alb) {
   if (kd > 2.5) { // ---- sidewalk: u = metres from the kerb
     float u = vRUv.x;
     vec3 pave = vec3(0.62, 0.6, 0.56);
-    vec2 t = vec2(u / 0.6, along / 0.6);
+    vec2 t = vPw.xz / 0.6; // laid in world space: where sidewalks meet or overlap at a corner the paving runs on unbroken
     float joints = max(band(fract(t.x), 0.0, 0.06, fwidth(t.x)), band(fract(t.y), 0.0, 0.06, fwidth(t.y))) * (1.0 - smoothstep(0.1, 0.4, fwidth(t.y)));
     pave *= 0.94 + 0.08 * hh(floor(t)) - 0.12 * joints;
     pave = mix(pave, vec3(0.76, 0.75, 0.72), step(u, 0.3));     // kerb stones

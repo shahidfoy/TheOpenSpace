@@ -49,6 +49,9 @@ export function fmtDur(ms) {
 }
 // feed text (pulse names, hostnames, group names) goes into innerHTML
 const VEH_ICON = { sedan: '🚗', taxi: '🚕', sports: '🏎', van: '🚐', truck: '🚚', motorbike: '🏍', moped: '🛵', bicycle: '🚲' };
+// the garage's paint shop and neon underglow
+const PAINTS = [['f2f2ee', 'Pearl'], ['16161c', 'Gloss black'], ['e8c21a', 'Cab yellow'], ['d8262e', 'Rosso'], ['ff6a1a', 'Burnt orange'], ['2a6ff0', 'Electric blue'], ['14b8a6', 'Teal'], ['8b5cf6', 'Violet'], ['f0459a', 'Hot pink'], ['3c8a3a', 'Racing green'], ['8f9aa6', 'Gunmetal'], ['c9a46a', 'Champagne']];
+const GLOWS = [['00e5ff', 'Cyan'], ['ff2bd6', 'Magenta'], ['ffb000', 'Amber'], ['7cff4f', 'Acid'], ['8a5cff', 'Ultraviolet'], ['ff3030', 'Red']];
 const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' };
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtKm = (km) => (km < 1e6 ? `${fmt(km)} km` : `${(km / 1e6).toFixed(1)}M km`) + (km > AU_KM * 0.05 ? ` · ${(km / AU_KM).toFixed(2)} AU` : '');
@@ -253,6 +256,8 @@ export class Hud {
       case 'gpsHome': { const e = this.app.earthView, h = e.career.homes()[+arg]; if (h) { e.gps.set({ x: h.x, z: h.z, name: 'Safehouse' }); this.close(); } return; }
       case 'gpsClear': this.app.earthView.gps.set(null); this.renderSheet(); return;
       case 'buyCar': this.app.earthView.career.buyCar(arg); this.renderSheet(); return;
+      case 'custom': { const [type, what, hex] = arg.split(':'); this.app.earthView.career.customise(type, what, hex === 'off' ? null : parseInt(hex, 16)); this.renderSheet(); return; }
+      case 'garageCar': this.open('phone:garage:' + arg); return;
       case 'deliverCar': this.close(); this.app.earthView.swapVehicle(arg); return;
       case 'buyHome': this.app.earthView.career.buyHome(); this.renderSheet(); return;
       case 'photo': {
@@ -635,7 +640,7 @@ export class Hud {
   }
 
   // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera
-  pPhone(tab = 'jobs') {
+  pPhone(tab = 'jobs', sub) {
     const e = this.app.earthView, C = e.career, s = this.app.state, E = s.earth;
     const tabs = [['jobs', '💼 JOBS'], ['gps', '🧭 GPS'], ['garage', '🚗 GARAGE'], ['home', '🏠 HOME'], ['camera', '📷 CAMERA']]
       .map(([k, l]) => `<button class="btn sm ${k === tab ? '' : 'ghost'}" data-open="phone:${k}">${l}</button>`).join('');
@@ -654,10 +659,18 @@ export class Hud {
       html += e.gps.target ? `<div class="ph-card on"><b>Route to ${esc(e.gps.target.name)}</b><small>${Math.round(e.gps.left || 0)} m</small><button class="btn sm ghost" data-act="gpsClear">CLEAR</button></div>` : '';
       html += C.homes().map((h, i) => `<div class="row"><span>🏠 Safehouse<small>${esc(h.name)}</small></span><span>${(h.d / 1000).toFixed(1)} km</span><button class="btn sm" data-act="gpsHome" data-arg="${i}">GO</button></div>`).join('');
       html += `<div class="table">${this.gpsList.map((p, i) => `<div class="row"><span>${esc(p.name)}<small>${esc((p.cls || '').replace(/_/g, ' '))}</small></span><span>${p.d > 1000 ? (p.d / 1000).toFixed(1) + ' km' : Math.round(p.d) + ' m'}</span><button class="btn sm" data-act="gpsTo" data-arg="${i}">GO</button></div>`).join('') || '<p class="note">No named places loaded around you yet.</p>'}</div>`;
+    } else if (tab === 'garage' && sub && E.cars.includes(sub)) {
+      // one car: paint and underglow
+      const cu = E.custom?.[sub] || {}, bike = ['bicycle', 'moped', 'motorbike'].includes(sub);
+      const sw = (what, hex, label) => { const on = (cu[what] ?? null) === (hex === 'off' ? null : parseInt(hex, 16)); return `<button class="swatch ${on ? 'on' : ''}" style="--c:${hex === 'off' ? 'transparent' : '#' + hex}" data-act="custom" data-arg="${sub}:${what}:${hex}" title="${label}">${hex === 'off' ? '✕' : ''}</button>`; };
+      html += `<button class="btn sm ghost" data-open="phone:garage">← GARAGE</button><h3 class="ph-h">${VEH_ICON[sub] || '🚗'} ${VEH_NAME[sub] || sub}</h3>`;
+      html += `<p class="note">PAINT · 150 cr</p><div class="swatches">${PAINTS.map(([h, n]) => sw('paint', h, n)).join('')}</div>`;
+      if (!bike) html += `<p class="note">NEON UNDERGLOW · 400 cr · brightest after dark</p><div class="swatches">${sw('glow', 'off', 'off')}${GLOWS.map(([h, n]) => sw('glow', h, n)).join('')}</div>`;
+      html += `<button class="btn" data-act="deliverCar" data-arg="${sub}">DELIVER IT HERE</button>`;
     } else if (tab === 'garage') {
       html += `<p class="note">Cars you own can be delivered wherever you are. Anything else, take off the street (E beside a car).</p><div class="table">` + Object.entries(CAR_PRICES).map(([k, price]) => {
         const own = E.cars.includes(k);
-        return `<div class="row"><span>${VEH_ICON[k] || '🚗'} ${VEH_NAME[k] || k}</span><span>${own ? 'owned' : `${price.toLocaleString()} cr`}</span>${own ? `<button class="btn sm" data-act="deliverCar" data-arg="${k}">DELIVER</button>` : `<button class="btn sm ${s.wallet.credits >= price ? '' : 'ghost'}" data-act="buyCar" data-arg="${k}">BUY</button>`}</div>`;
+        return `<div class="row"><span>${VEH_ICON[k] || '🚗'} ${VEH_NAME[k] || k}</span><span>${own ? 'owned' : `${price.toLocaleString()} cr`}</span>${own ? `<button class="btn sm ghost" data-act="garageCar" data-arg="${k}" title="Paint and underglow">🎨</button><button class="btn sm" data-act="deliverCar" data-arg="${k}">DELIVER</button>` : `<button class="btn sm ${s.wallet.credits >= price ? '' : 'ghost'}" data-act="buyCar" data-arg="${k}">BUY</button>`}</div>`;
       }).join('') + '</div>';
     } else if (tab === 'home') {
       html += `<p class="note">A safehouse is yours in that city: lie low there and the police lose you, and your car is repaired for free. Buy one where you're standing for 5,000 credits.</p>`;
@@ -828,11 +841,11 @@ export class Hud {
     this.sheetAcc = 0;
     this.dirty = false;
     if (!this.panel) return;
-    const [name, arg] = this.panel.split(':');
+    const [name, arg, sub] = this.panel.split(':');
     const body = this.$('sheet-body');
     const keep = body.scrollTop;
     const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone }[name];
-    const { title, kicker = '', html } = fn.call(this, arg);
+    const { title, kicker = '', html } = fn.call(this, arg, sub);
     this.$('sheet-title').textContent = title;
     this.$('sheet-kicker').textContent = kicker;
     body.innerHTML = html;

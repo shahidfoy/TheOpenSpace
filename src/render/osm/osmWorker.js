@@ -455,13 +455,16 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       }
       const n = pts.length / 2;
       if (n < 2) continue;
-      // v0: its first ribbon vertex; sw: sidewalk width each side (0: none drawn)
-      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3, sw: city ? (cls <= 3 ? 3.2 : 2.4) : 0 });
       const j0 = kd === 0 && (deg.get(key(line[0].x, line[0].y)) || 0) >= 3, j1 = kd === 0 && (deg.get(key(line[line.length - 1].x, line[line.length - 1].y)) || 0) >= 3;
       // cumulative length
       const run = [0];
       for (let i = 1; i < n; i++) run.push(run[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]));
       const total = run[n - 1];
+      // slip roads, ramps and the short one-way turn lanes that knit a big junction together run through the corner
+      // pavement: they get no kerbed sidewalks of their own (those cut across the main street's sidewalk)
+      const walked = city && !p.ramp && !(oneway && total < 45 && (j0 || j1));
+      // v0: its first ribbon vertex; sw: sidewalk width each side (0: none drawn)
+      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? (cls <= 3 ? 3.2 : 2.4) : 0 });
       // mitred normals: at a bend the ribbon keeps its full width instead of pinching (clamped on hairpins)
       const nrmAt = [];
       for (let i = 0; i < n; i++) {
@@ -495,7 +498,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       ribbon(hw, -hw, kd, idx, [0, 1]);
       // sidewalks both sides of city streets (u = metres out from the kerb)
       const sw = cls <= 3 ? 3.2 : 2.4;
-      if (city) { ribbon(hw + sw, hw, 3, walk, [sw, 0]); ribbon(-hw, -hw - sw, 3, walk, [0, sw]); }
+      if (walked) { ribbon(hw + sw, hw, 3, walk, [sw, 0]); ribbon(-hw, -hw - sw, 3, walk, [0, sw]); }
       // remember the junctions this carriageway meets (ends on a shared node, or passes through one)
       if (kd === 0) for (let i = 0; i < line.length; i++) {
         const kk = key(line[i].x, line[i].y), dg = deg.get(kk) || 0;
@@ -503,7 +506,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         let J = nodes.get(kk);
         if (!J) nodes.set(kk, (J = { x: line[i].x * k, z: line[i].y * k, hw: 0, sw: 0, cls, lanes: totalLanes, flags, bridge }));
         if (hw > J.hw) { J.hw = hw; J.cls = cls; J.lanes = totalLanes; J.flags = flags; }
-        if (city) J.sw = Math.max(J.sw, hw + sw);
+        if (walked) J.sw = Math.max(J.sw, hw + sw);
         J.bridge ||= bridge;
       }
       // street props along the line: lamps (or utility poles carrying wires, in Asia and the Americas), trees
