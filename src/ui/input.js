@@ -19,6 +19,8 @@ export function createInput(app) {
   const taps = { attack: 0, heavy: 0, spin: 0, dodge: 0, launch: 0, lock: 0, arena: 0, swap: 0, rage: 0 }; // edge-triggered presses since the last sample
   let prevDown = false, prevArc = false, prevDodge = false, prevLaunch = false;
 
+  // where the fighting controls apply: the sim and the arena, and on foot in the real cities
+  const fightMode = () => app.mode === 'surface' || app.mode === 'ship' || (app.mode === 'earth' && !!app.earthView?.walk?.active);
   addEventListener('keydown', (e) => {
     if (e.target.closest?.('input,textarea')) return;
     if (!e.repeat) {
@@ -29,10 +31,10 @@ export function createInput(app) {
       else if (e.code === 'KeyL') taps.launch++;
       else if (e.code === 'KeyR') taps.swap++;
       else if (e.code === 'KeyC') taps.rage++;
-      else if (e.code === 'Tab' && (app.mode === 'surface' || app.mode === 'ship')) taps.lock++;
+      else if (e.code === 'Tab' && fightMode()) taps.lock++;
       else if (e.code === 'Enter' && (app.mode === 'surface' || app.mode === 'ship')) taps.arena++;
     }
-    if (e.code === 'Tab' && (app.mode === 'surface' || app.mode === 'ship')) e.preventDefault();
+    if (e.code === 'Tab' && fightMode()) e.preventDefault();
     keys[e.code] = true;
     if (e.code === 'Space' && app.mode !== 'map') e.preventDefault();
   });
@@ -87,13 +89,13 @@ export function createInput(app) {
   canvas.addEventListener('pointerup', (e) => {
     // a quick mouse click (not a drag) on the surface: left = attack, middle = swap weapons (right is held: block)
     const p = drags.get(e.pointerId);
-    if (p && !aim && e.pointerType === 'mouse' && (app.mode === 'surface' || app.mode === 'ship') && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 6 && performance.now() - p.t0 < 350) {
+    if (p && !aim && e.pointerType === 'mouse' && fightMode() && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 6 && performance.now() - p.t0 < 350) {
       if (p.button === 1) taps.swap++;
       else if (p.button === 0) taps.attack++;
     }
     end(e);
   });
-  canvas.addEventListener('contextmenu', (e) => { if (app.mode === 'surface' || app.mode === 'ship') e.preventDefault(); });
+  canvas.addEventListener('contextmenu', (e) => { if (fightMode()) e.preventDefault(); });
   canvas.addEventListener('auxclick', (e) => { if (app.mode === 'surface' && e.button === 1) e.preventDefault(); });
   canvas.addEventListener('mousedown', (e) => { if (app.mode === 'surface' && e.button === 1) e.preventDefault(); });   // no autoscroll
   canvas.addEventListener('pointercancel', end);

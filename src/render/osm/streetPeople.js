@@ -39,6 +39,14 @@ function hairStyles() {
   };
 }
 
+// a hand-held weapon of length 2·half, gripped at one end, pointing on from the fist and tipped forward
+const WEAPON_TIP = new THREE.Vector3(0, -0.5, -0.866);
+function weapon(geo, half) {
+  geo.translate(0, -half, 0).rotateX(Math.PI / 3).translate(0, -FORE - 0.02, 0);
+  geo.userData.len = half * 2;
+  return geo;
+}
+
 function partGeometries() {
   const g = {
     head: new THREE.SphereGeometry(0.12, 16, 12).scale(0.94, 1.06, 1),
@@ -57,6 +65,13 @@ function partGeometries() {
     fore: new THREE.CapsuleGeometry(0.04, FORE - 0.06, 3, 6).translate(0, -FORE / 2, 0),
     hand: new THREE.SphereGeometry(0.042, 8, 6).scale(0.8, 1.1, 0.9).translate(0, -FORE - 0.02, 0),
     phone: new THREE.BoxGeometry(0.075, 0.15, 0.012).translate(0, -FORE - 0.05, -0.03), // held up, filming you
+    // street crews: what's in the right hand (in the forearm's frame; a bat points on from the fist, a little
+    // forward, so raising the arm brings it up over the shoulder), and a bandana over the lower face
+    bat: weapon(new THREE.CylinderGeometry(0.03, 0.017, 0.78, 8), 0.39),
+    pipe: weapon(new THREE.CylinderGeometry(0.026, 0.026, 0.95, 6), 0.47),
+    knife: weapon(mergeGeometries([new THREE.BoxGeometry(0.03, 0.2, 0.006).translate(0, 0.02, 0), new THREE.BoxGeometry(0.03, 0.1, 0.03).translate(0, -0.13, 0)]), 0.1),
+    pistol: mergeGeometries([new THREE.BoxGeometry(0.035, 0.18, 0.05).translate(0, -FORE - 0.11, -0.01), new THREE.BoxGeometry(0.03, 0.05, 0.1).translate(0, -FORE - 0.04, 0.03)]),
+    mask: new THREE.SphereGeometry(0.129, 14, 6, Math.PI * 1.1, Math.PI * 0.8, Math.PI * 0.5, Math.PI * 0.3).scale(0.95, 1.06, 1.02), // the face is -z
     backpack: new THREE.CapsuleGeometry(0.11, 0.16, 3, 8).scale(1, 1, 0.55).translate(0, 0.28, 0.16),
     shoulderBag: new THREE.BoxGeometry(0.07, 0.24, 0.26).translate(0, -0.18, 0),
     table: mergeGeometries([new THREE.CylinderGeometry(0.38, 0.38, 0.03, 16).translate(0, 0.73, 0), new THREE.CylinderGeometry(0.03, 0.03, 0.72, 6).translate(0, 0.36, 0), new THREE.CylinderGeometry(0.22, 0.24, 0.02, 12).translate(0, 0.01, 0)]),
@@ -106,6 +121,7 @@ export function randomLook(asia) {
 
 const _B = new THREE.Matrix4(), _M = new THREE.Matrix4(), _J = new THREE.Matrix4(), _K = new THREE.Matrix4(), _R = new THREE.Matrix4();
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+const WEAPON = new THREE.Color(0x2a2a30);
 const EYE = new THREE.Color(P.eyes), WOOD = new THREE.Color(0xe8e4dc), CHAIR = new THREE.Color(0x3a3d44);
 
 // a dark back-face shell a little bigger than the part: the anime outline (thicker further away, so it reads)
@@ -124,7 +140,8 @@ export class PeopleRenderer {
   constructor(U, ramp, group, max) {
     this.max = max;
     const G = partGeometries(), out = outlineMaterial();
-    const twoSided = new Set(['skirt', 'hood']);
+    this.geo = G;
+    const twoSided = new Set(['skirt', 'hood', 'mask']);
     const per = { thigh: 2, shin: 2, shoe: 2, upper: 2, fore: 2, hand: 2, chair: 2 };
     this.m = {};
     for (const [k, geo] of Object.entries(G)) {
@@ -208,15 +225,23 @@ export class PeopleRenderer {
     const T = _M.copy(_J);
     for (const side of [-1, 1]) {
       const film = s.film > 0 && side > 0, cower = s.cower > 0;
-      const a = cower ? 2.55 : film ? 1.3 : sit ? 0.7 : -side * sw * 0.85 + (s.armsUp || 0);
+      const own = side > 0 ? s.armR : s.armL; // a fighter's arm, posed by its move
+      const a = own != null ? own : cower ? 2.55 : film ? 1.3 : sit ? 0.7 : -side * sw * 0.85 + (s.armsUp || 0);
       this.joint(_K, T, side * 0.19, SHOULDER - HIP, 0, a, 0, side * (0.1 + (L.jacketOn ? 0.04 : 0)));
       const sleeve = L.jacketOn ? L.jacket : L.shirt;
       this.put('upper', _K, sleeve);
-      this.joint(_R.identity(), _K, 0, -UPPER, 0, cower ? 1.9 : film ? 1.25 : sit ? 0.6 : 0.25 + run * 0.9);
+      const elbow = own != null ? (side > 0 ? s.elbowR : s.elbowL) ?? 0.3 : cower ? 1.9 : film ? 1.25 : sit ? 0.6 : 0.25 + run * 0.9;
+      this.joint(_R.identity(), _K, 0, -UPPER, 0, elbow);
       const fore = _R.clone();
       this.put('fore', fore, sleeve);
       this.put('hand', fore, L.skin);
       if (film) this.put('phone', fore, PHONE);
+      if (side > 0 && s.weapon) {
+        this.put(s.weapon, fore, s.weaponC || WEAPON);
+        // where the weapon's business end is, in the world (the tell's glint sits there)
+        const len = this.geo[s.weapon].userData.len;
+        if (s.tip) s.tip.copy(len ? _p.copy(WEAPON_TIP).multiplyScalar(len).add(_s.set(0, -FORE - 0.02, 0)) : _p.set(0, -FORE - 0.2, 0)).applyMatrix4(fore);
+      }
       if (L.bag === 'shoulderBag' && side > 0) { this.joint(_R, T, 0.2, SHOULDER - HIP - 0.08, 0.02, 0, 0, 0.05); this.put('shoulderBag', _R, L.bagC); }
     }
     // head: neck, face, eyes, hair
@@ -226,6 +251,7 @@ export class PeopleRenderer {
     this.put('head', _K, L.skin);
     this.put('eyes', _K, EYE);
     this.put(L.hair, _K, L.hairC);
+    if (s.mask) this.put('mask', _K, s.mask);
   }
 
   // a café table with two chairs (x, y, z: table foot; yaw: the line through both chairs)

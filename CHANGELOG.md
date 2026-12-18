@@ -7,6 +7,19 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Street fights: your character carries the training sim's katana and pistol into the real cities. Crews (four
+  original gangs) hang out at real places and show on the radar as skulls; walk up and they come for you. Four
+  kinds of foe, each with an attack you can read: bat brawlers, quick two-hit knife rushers, gunners who aim a
+  laser first, and heavies who charge and shrug off light cuts.
+- The anime-brawler feel: a star glints on the weapon just before a blow lands (yellow: block or parry it; red:
+  dash). Dash through a blow for a PERFECT dodge (slow motion, and your next attack lunges in as a counter);
+  raise the guard just before a yellow blow to PARRY. Hits fill a stun meter; a stunned foe brings up the CHAIN
+  prompt, and attacking in time has one of your contacts cut in for a team strike. The last foe down gets a
+  slow-motion K.O. with a colour flash and a halftone burst. Lock-on with Tab (or LOCK), a combo counter,
+  health and stun bars, and the crew's shouts in speech bubbles.
+- Fight jobs from a new contact, Vee, and a second story mission in New York, Tokyo, London and Paris, each a
+  fight. Get knocked out and they go through your pockets (up to 10% of your credits). Your car still works on
+  them, too. On phones the on-foot pad becomes the fighting pad (ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT).
 - Jobs in the real city, from contacts on a new phone (P, or 📱): taxi fares (pick up someone waving at the
   kerb, drive them to a real address, tips for speed and a smooth ride), parcel deliveries between real shops (every
   knock comes off the pay), courier runs (three drops against the clock, on a moped they lend you) and getaways

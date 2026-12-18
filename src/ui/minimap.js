@@ -76,6 +76,7 @@ export class Minimap {
       g.stroke(); g.shadowBlur = 0;
     }
     for (const h of ev.career?.homes() || []) if (h.d < 4000) pin(h.x, h.z, '#7fe0a0', 'H');
+    for (const c of ev.fight?.markers() || []) if (!c.job) pin(c.x, c.z, c.fight ? '#ff3a4a' : '#e8343f', '☠'); // street crews
     if (gps?.target) pin(gps.target.x, gps.target.z, '#ffd23f', '!');
     // the next race gate, pinned to the rim when it's off the radar
     const race = ev.drive.race;

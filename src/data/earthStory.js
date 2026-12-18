@@ -7,6 +7,7 @@ export const CONTACTS = {
   rosa: { name: 'Rosa · Cab Dispatch', face: '🚕', tone: '#ffd23f', brief: (j) => `Fare waiting, kid. Pick 'em up, get 'em to ${j.steps.at(-1).place.name}. Fast and smooth, they tip.` },
   pip: { name: 'Pip · Parcel Pals', face: '📦', tone: '#3fd2c7', brief: (j) => `Parcel at ${j.steps[0].place.name} for ${j.steps.at(-1).place.name}. It's fragile! Every bump comes off your pay.` },
   kiko: { name: 'Kiko · Zip Couriers', face: '🛵', tone: '#ff4fa3', brief: () => `Three drops, one clock. Two wheels only. Don't stop for selfies.` },
+  vee: { name: 'Vee · Night Watch', face: '🥋', tone: '#7b5cff', brief: (j) => `A crew's leaning on the shops at ${j.steps[0].place.name}. Go have a word. With the sword. Watch for the glint: yellow you can block, red you dodge.` },
   fixer: { name: 'The Fixer', face: '🎭', tone: '#e8343f', brief: (j) => `A crew comes out of ${j.steps[0].place.name}. The police will be on you the second they're in. Lose them before the drop.` },
 };
 
@@ -74,5 +75,43 @@ export const STORY = [
       P('Chef', '👩‍🍳', '#ffb070', 'Parfait! Not one crumb out of place. Who taught you to drive like this?'),
       P('Pip', '📦', '#3fd2c7', 'Nobody. That\'s the scary part.'),
     ],
+  },
+  // the second mission in each city: Vee and the crews
+  {
+    id: 'nyc-2', city: 'nyc', kind: 'brawl', contact: 'vee', title: 'Block Party', pay: 900,
+    job: {},
+    steps: [{ type: 'fight', min: 120, max: 500, level: 2, comp: ['brawler', 'rusher', 'brawler'] }, { type: 'fight', min: 200, max: 600, level: 3, comp: ['brawler', 'gunner', 'rusher', 'heavy'] }],
+    intro: [
+      P('Vee', '🥋', '#7b5cff', 'The Red Vipers have been shaking down the bodegas on this side of town. Every week. With bats.'),
+      P('Vee', '🥋', '#7b5cff', 'Two corners. The second one has their big guy. When he glints red, you are not there.', 'SHNNG'),
+    ],
+    outro: [
+      P('Bodega Owner', '🧃', '#3fd2c7', 'They said they will not be back. They said it from the ground, but they said it.'),
+      P('Vee', '🥋', '#7b5cff', 'Clean. Messy, but clean. I have more corners if you want them.'),
+    ],
+  },
+  {
+    id: 'tokyo-2', city: 'tokyo', kind: 'brawl', contact: 'vee', title: 'Neon Alley', pay: 820,
+    job: {},
+    steps: [{ type: 'fight', min: 120, max: 600, level: 3, comp: ['rusher', 'rusher', 'gunner', 'rusher'] }],
+    intro: [
+      P('Vee', '🥋', '#7b5cff', 'Static Teal took over an alley behind the arcades. Knives, quick ones, and a shooter on the stairs.'),
+      P('You', '😎', '#ffd23f', 'Quick is fine. I am quicker.', 'TCHAK'),
+    ],
+    outro: [P('Kiko', '🛵', '#ff4fa3', 'The arcade gave you a lifetime pass! It is for one machine. It is broken. Still!')],
+  },
+  {
+    id: 'london-2', city: 'london', kind: 'brawl', contact: 'vee', title: 'Last Orders', pay: 860,
+    job: {},
+    steps: [{ type: 'fight', cls: /pub|bar/, min: 120, max: 700, level: 3, comp: ['brawler', 'brawler', 'heavy'] }],
+    intro: [P('Vee', '🥋', '#7b5cff', 'A crew is drinking a pub dry and not paying. The landlord asked nicely. Now we ask.', 'CLINK')],
+    outro: [P('Landlord', '🍺', '#e8a33f', 'On the house. Forever. Well, for tonight.')],
+  },
+  {
+    id: 'paris-2', city: 'paris', kind: 'brawl', contact: 'vee', title: 'The Bridge Toll', pay: 840,
+    job: {},
+    steps: [{ type: 'fight', min: 150, max: 700, level: 3, comp: ['rusher', 'gunner', 'brawler', 'gunner'] }],
+    intro: [P('Vee', '🥋', '#7b5cff', 'Violet Hum are charging tourists to walk down a street. A public street. In Paris.', 'NON')],
+    outro: [P('Pip', '📦', '#3fd2c7', 'The street is free again! A café sent you a croissant. I am holding it for you. Mostly.')],
   },
 ];

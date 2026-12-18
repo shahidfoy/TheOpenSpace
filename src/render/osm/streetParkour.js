@@ -18,7 +18,7 @@ export function insidePoly(poly, x, z) {
   return c;
 }
 // nearest point on the outline to (x, z) → _n { cx, cz, d }
-function nearestEdge(poly, x, z) {
+export function nearestEdge(poly, x, z) {
   let best = Infinity;
   for (let i = 0, n = poly.length, j = n - 2; i < n; j = i, i += 2) {
     const ax = poly[j], az = poly[j + 1], bx = poly[i], bz = poly[i + 1];

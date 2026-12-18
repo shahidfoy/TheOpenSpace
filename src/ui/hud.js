@@ -18,6 +18,7 @@ import { LIVERIES, FINISHES, ZONES, loadLivery, saveLivery } from '../render/mec
 import { Minimap } from './minimap.js';
 import { PerfOverlay } from './perf.js';
 import { audio } from '../audio/audio.js';
+import { FightHud } from './fightHud.js';
 import { CAR_PRICES } from '../render/drive/career.js';
 import { CONTACTS } from '../data/earthStory.js';
 
@@ -395,7 +396,7 @@ export class Hud {
     const earth = this.app.mode === 'earth';
     this.root.classList.toggle('mode-earth', earth);
     const surf = this.app.mode === 'surface';
-    this.root.querySelector('.hold.mine span').textContent = earth ? 'BRAKE' : surf ? 'ATTACK' : voyage ? 'SALVAGE' : 'MINE';
+    this.root.querySelector('.hold.mine span').textContent = earth ? (this.app.earthView.walk.active ? 'ATTACK' : 'BRAKE') : surf ? 'ATTACK' : voyage ? 'SALVAGE' : 'MINE';
     this.root.querySelector('.hold.boost').textContent = surf ? 'SPRINT' : 'BOOST';
     this.$('attrib').textContent = earth ? ATTRIBUTION : '';
     this.$('hint').textContent = earth
@@ -453,6 +454,7 @@ export class Hud {
   // ---------- per-frame ----------
   frame(dt) {
     const s = this.app.state;
+    (this.fightHud ||= new FightHud(this.app)).frame();
     this.acc += dt;
     this.sheetAcc += dt;
     if (this.acc > 0.25) {
@@ -610,6 +612,12 @@ export class Hud {
     else if (info.onFoot) setHtml(nav.lastChild, phoneBtn + (e.app.state.earth?.cars || []).filter((k) => VEH_ICON[k]).map((k) => `<button class="btn sm" data-act="callCar" data-arg="${k}" title="${k}">${VEH_ICON[k]}</button>`).join('') + '<button class="btn sm" data-act="launch" data-arg="glider" title="Hang glider">🪂</button><button class="btn sm" data-act="launch" data-arg="plane" title="Light aircraft">🛩</button>');
     else if (info.air) setHtml(nav.lastChild, '');
     else setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
+    // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
+    if (this.root.classList.contains('earth-foot') !== !!info.onFoot) {
+      this.root.classList.toggle('earth-foot', !!info.onFoot);
+      this.root.querySelector('.hold.mine span').textContent = info.onFoot ? 'ATTACK' : 'BRAKE';
+      this.root.querySelector('.hold.boost').textContent = info.onFoot ? 'SPRINT' : 'BOOST';
+    }
     // the wanted level: stars across the top; they blink while the police have lost sight of you
     if (!this.wantedEl) { this.wantedEl = document.createElement('div'); this.wantedEl.className = 'wanted'; document.body.appendChild(this.wantedEl); }
     const Wn = info.wanted;

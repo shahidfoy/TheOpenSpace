@@ -72,6 +72,9 @@ export class Career {
     { const banks = all.filter((p) => /bank|jewel|money/.test(p.cls || ''));
       const a = pickNear(banks.length ? banks : all, 150, 800), b = a && pickNear(all, 1200, 2200, a);
       if (b) { const d = est([P, a, b]); out.push({ kind: 'getaway', title: `Pickup at ${a.name}`, contact: 'fixer', steps: [{ type: 'pickup', place: a, n: 2, heat: 2 }, { type: 'drop', place: b, clean: true }], pay: Math.round(420 + d * 0.2), d }); } }
+    // a crew to clear off a block (on foot, with the sword)
+    { const a = pickNear(all, 120, 600);
+      if (a) { const lv = this.E.fights || 0; out.push({ kind: 'brawl', title: `Clear the crew at ${a.name}`, contact: 'vee', steps: [{ type: 'fight', place: a, level: lv + 1 }], pay: Math.round(220 + lv * 25 + Math.random() * 80), d: Math.hypot(a.x - P.x, a.z - P.z) }); } }
     this.offersAt = { x: P.x, z: P.z, t: performance.now() };
     this.offerList = out;
     return out;
@@ -125,6 +128,7 @@ export class Career {
       st.stop = { x: r.x + (dx / l) * k, z: r.z + (dz / l) * k };
     } else st.stop = { x: st.place.x, z: st.place.z };
     this.view.gps.set({ x: st.stop.x, z: st.stop.z, name: st.place.name });
+    if (st.type === 'fight') { st.crew = this.view.fight.spawnCrew(st.place.x, st.place.z, { job: true, level: st.level ?? 1, comp: st.comp || null }); st.crew.place = st.place.name; }
     // fares and crews waiting at the kerb, waving
     if (st.type === 'pickup') {
       for (let k = 0; k < (st.n || 1); k++) {
@@ -136,6 +140,7 @@ export class Career {
   }
 
   cancel(quiet = false) {
+    for (const st of this.job?.steps || []) if (st.crew && st.crew.state !== 'done') { st.crew.state = 'leave'; st.crew.t = 0; }
     if (!this.job) return;
     this.job = null;
     this.people = this.people.filter((p) => !p.job);
@@ -193,6 +198,15 @@ export class Career {
     // a fare won't ride with the police on your tail
     if (J.kind === 'taxi' && J.aboard && v.police.stars > 0) return this.fail('your passenger jumped out');
     const d = Math.min(Math.hypot(st.stop.x - me.x, st.stop.z - me.z), Math.hypot(st.place.x - me.x, st.place.z - me.z));
+    if (st.type === 'fight') {
+      // a fight: on foot, the crew comes for you; down them all
+      if (v.fight.koAt > J.start) return this.fail('you were knocked out');
+      if (st.crew.state === 'done') { audio.blip(true); J.i++; if (J.i >= J.steps.length) { this.finish(); return; } this.enterStep(); return; }
+      const left = st.crew.thugs.filter((t) => t.alive).length;
+      this.info = { kind: J.kind, title: J.title, story: !!J.story, step: st.crew.state === 'fight' ? `Take down the ${st.crew.style.name} · ${left} left` : `The ${st.crew.style.name} at ${st.place.name}`,
+        dist: st.crew.state === 'fight' ? 0 : v.gps.left || d, t: J.t, pay: J.pay, hint: d < 40 && car ? 'get out and fight' : '', n: `${J.i + 1}/${J.steps.length}` };
+      return;
+    }
     const stopped = car ? Math.abs(car.speed) < 2.5 : !PASSENGERS[J.kind] && !J.fragile && !wantBike;
     let hint = '';
     if (d < NEAR + 4) {
@@ -285,7 +299,7 @@ export class Career {
 }
 
 // a big rubber stamp across the screen: the pay, or FAILED
-function stamp(big, small, col) {
+export function stamp(big, small, col) {
   const el = document.createElement('div');
   el.className = 'job-stamp';
   el.style.setProperty('--c', col);
