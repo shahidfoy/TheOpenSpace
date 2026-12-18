@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// THE STREET KIT: the street furniture modelled in Blender (blender/build_street.py → public/models/street.glb).
+// Each asset becomes up to three merged geometries with its colours baked into vertex colours, so a whole tile's
+// worth of one prop is a few instanced draw calls:
+//   base  keeps its colours          tint  white, coloured per instance (paint, leaves, bags)
+//   glow  lit parts (lamps, displays, signal lights): emissive in its own colour
+// Foliage normals point out from the asset's `crown` marker, so a tree's clumps shade as one soft blob.
+
+let kit = null, pending = null;
+
+export function streetKit() { return kit; }
+
+export function loadStreetKit() {
+  if (pending) return pending;
+  const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).setDecoderConfig({ type: 'wasm' });
+  const loader = new GLTFLoader().setDRACOLoader(draco);
+  pending = loader.loadAsync(`${import.meta.env.BASE_URL}models/street.glb`)
+    .then((g) => { kit = convert(g.scene); })
+    .catch((e) => console.warn('street kit failed to load; using the simple props', e))
+    .finally(() => draco.dispose());
+  return pending;
+}
+
+function convert(scene) {
+  scene.updateMatrixWorld(true);
+  const out = {};
+  const inv = new THREE.Matrix4(), m = new THREE.Matrix4();
+  for (const root of scene.children) {
+    if (!root.name.startsWith('asset_')) continue;
+    const name = root.name.slice(6);
+    inv.copy(root.matrixWorld).invert();
+    let crown = null;
+    root.traverse((o) => { if (o.name === 'crown') crown = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)); });
+    const parts = { base: [], tint: [], glow: [] };
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const mn = mats[0]?.name || '';
+      const kind = mn.startsWith('T_') ? 'tint' : mn.startsWith('G_') ? 'glow' : 'base';
+      let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
+      const n = g.attributes.position.count, c = new Float32Array(n * 3);
+      const col = kind === 'tint' ? new THREE.Color(1, 1, 1) : mats[0].color; // (glTF colours are already linear)
+      for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      if (kind === 'tint' && crown) { // soft blob shading: lean every normal out from the crown's centre
+        const p = g.attributes.position, nr = g.attributes.normal, v = new THREE.Vector3(), w = new THREE.Vector3();
+        for (let i = 0; i < n; i++) {
+          v.set(p.getX(i), p.getY(i), p.getZ(i)).sub(crown).normalize();
+          w.set(nr.getX(i), nr.getY(i), nr.getZ(i)).multiplyScalar(0.25).add(v.multiplyScalar(0.75)).normalize();
+          nr.setXYZ(i, w.x, w.y, w.z);
+        }
+      }
+      parts[kind].push(g);
+    });
+    out[name] = {};
+    for (const k of ['base', 'tint', 'glow']) if (parts[k].length) out[name][k] = mergeGeometries(parts[k]);
+  }
+  return out;
+}

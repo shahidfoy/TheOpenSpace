@@ -94,8 +94,11 @@ Gaps to iterate on, roughly by impact:
 2. **Sky**: deep blue with raymarched cumulus at street level (done). Next: check sunset and night colours against references; cloud coverage could follow the satellite map locally, not just the live report.
 3. **Signs**: billboards, round pictogram signs and denser vertical signs are in. Next: rooftop billboards, neon at night, signs for upper-floor businesses.
 4. **Wires**: cross-street spans and building drops are in. Next: wires across junctions, transformers on more poles.
-5. **Shopfronts**: café tables, shutters, vending machines (lit at night) and parked bikes are in. Next: planters,
-   A-board signs, scooters.
+5. **Shopfronts and street furniture**: the street kit (`blender/build_street.py`, modelled in Blender and loaded
+   from `public/models/street.glb`) has vending machines, city bikes, scooters, café A-boards, planters, cones and
+   roadworks barriers, hydrants, bin bags, street lamps, utility poles, traffic signals, trees and shrubs, and rooftop
+   water tanks. Rules for new pieces: chunky bevelled shapes, flat colour blocks, a few readable details; parts are
+   tinted (`T_`), lit (`G_`) or keep their colour. Next: shutters as models, chain-link fences, rooftop antennas.
 6. **Outlines**: the ink pass is in (slightly heavier since Dec 2026). Next: a lighter inner line on creases only.
 7. **Ground**: roads and pavements are lit as flat ground (no toon banding across the draped triangles), junctions
    get asphalt and pavement fill discs, and the terrain between features is drawn as paving slabs. Next: kerbed
