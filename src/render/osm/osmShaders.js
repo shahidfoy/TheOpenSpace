@@ -312,7 +312,23 @@ void facade(inout vec3 alb) {
   // (lit from inside, the pane's lower half and its curtains glow most; the far average stays dim so a whole tower
   // doesn't turn into one orange slab)
   float pane = win * (0.75 + 0.25 * smoothstep(b.y, a.y, c.y));
-  fEmit = (pane * (1.0 - far) + wa * far * 0.35) * lit * uNight * pow(lampC, vec3(2.2)) * (shop && s < 0.5 ? 0.55 : 0.22);
+  vec3 lampL = pow(lampC, vec3(2.2));
+  float shopPat = 1.0;
+  if (shop && s < 0.5) {
+    // a lit shop seen through its glass: mullions, the counter, shelving bands, brighter under the ceiling lights,
+    // now and then a customer's silhouette; each shop in its own light (warm, convenience-store white, neutral)
+    float hs = hh(id * 2.3 + seed);
+    lampL = hs < 0.4 ? lampL : hs < 0.7 ? vec3(0.78, 0.9, 1.0) : vec3(1.0, 0.86, 0.68);
+    float mul = 1.0 - 0.85 * max(band(c.x, 0.34, 0.012, fwidth(c.x)), band(c.x, 0.66, 0.012, fwidth(c.x)));
+    float shelf = mix(0.55, 1.0, step(0.45, fract(c.y * 9.0))) * step(0.24, c.y) * step(c.y, 0.6) + step(0.6, c.y);
+    float counter = mix(0.22, 1.0, step(0.22, c.y));
+    float ceil = 0.65 + 0.6 * smoothstep(0.35, 0.72, c.y);
+    float px0 = hh(id + 7.0), who = step(0.55, hh(id * 5.7 + seed));
+    float body = who * (1.0 - smoothstep(0.035, 0.05, abs(c.x - (0.2 + 0.6 * px0)))) * step(c.y, 0.5) * step(0.05, c.y);
+    float head = who * (1.0 - smoothstep(0.04, 0.055, length((c - vec2(0.2 + 0.6 * px0, 0.55)) * vec2(1.0, 1.4))));
+    shopPat = mul * shelf * counter * ceil * (1.0 - 0.85 * max(body, head));
+  }
+  fEmit = (pane * shopPat * (1.0 - far) + wa * far * 0.35) * lit * uNight * lampL * (shop && s < 0.5 ? 0.6 : 0.22);
   fEmit += glass * win * fres * 0.25 * (1.0 - uNight) * (1.0 - far);
 }`;
 

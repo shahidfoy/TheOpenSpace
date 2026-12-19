@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format follows
   a sign of their own, on the wall that faces the street. Signs farther than 120 m are stored at half resolution, so about three times as many fit.
 
 ### Fixed
+- Lit shop windows at night were flat blocks of orange or white. You now see into them: window frames, a dark
+  counter, rows of shelves, brighter light near the ceiling, and sometimes a customer. Each shop has its own
+  light colour (warm, convenience-store white, or neutral).
 - Arriving somewhere while the city was still loading could leave the street with only a handful of shop signs
   until you moved about 90 m. Signs now fill in as each part of the city loads.
 - White sign boards (delis, convenience stores) glowed so bright at night that their lettering vanished. Near-white
