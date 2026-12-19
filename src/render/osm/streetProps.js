@@ -114,6 +114,15 @@ const SIGN_COLORS = {
 };
 const PALETTE = [['#e2582b', '#ffffff'], ['#1d5fb8', '#ffffff'], ['#f4c542', '#2a1a08'], ['#2a9d8f', '#ffffff'], ['#f4f1ea', '#c0392b'], ['#264653', '#f4f1ea'], ['#d62839', '#ffffff']];
 const PICTO = { alcohol_shop: '🍷', lodging: '🛏', grocery: '🛒', cafe: '☕', restaurant: '🍜', fast_food: '🍔', bar: '🍺', pub: '🍺', beer: '🍺', bakery: '🥐', ice_cream: '🍦', pharmacy: '✚', chemist: '✚', convenience: '24', supermarket: '🛒', clothes: '👕', shoes: '👟', hairdresser: '✂', beauty: '✂', books: '📚', bank: '¥', atm: '¥', florist: '🌸', mobile_phone: '📱', electronics: '📱', karaoke: '🎤', cinema: '🎬', hotel: '🛏', sushi: '🍣', jewelry: '💎', optician: '👓', gift: '🎁', toys: '🧸', music: '🎵' };
+// signs glow by their own texture at night, so a white board blooms out and swallows its lettering: near-white
+// backgrounds are painted as a warm grey (still the lightest thing on the street, but readable)
+function tame(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (lum < 0.78) return hex;
+  const k = 0.68 / lum, c = (v) => Math.round(Math.min(1, v * k) * 255);
+  return `rgb(${c(r)},${c(g)},${c(b) * 0.96 | 0})`;
+}
 const AWNINGS = [['#c0392b', '#f4f1ea'], ['#2a6f4f', '#f4f1ea'], ['#1d3557', '#f1faee'], ['#e9a23b', '#fff8e7']];
 
 export class StreetProps {
@@ -363,7 +372,7 @@ export class StreetProps {
         s.tower.forEach((name, i) => {
           const r = full ? null : place(pbw, pfh);
           if (!r) { full = true; return; }
-          const [cb, cf] = PALETTE[(k++ * 5 + name.length) % PALETTE.length];
+          const [cb0, cf] = PALETTE[(k++ * 5 + name.length) % PALETTE.length], cb = tame(cb0);
           ctx.fillStyle = cb; ctx.fillRect(r[0], r[1], pbw, pfh);
           ctx.fillStyle = '#16141c'; ctx.fillRect(r[0], r[1] + pfh - Math.max(1, pfh * 0.04), pbw, Math.max(1, pfh * 0.04));
           ctx.fillStyle = cf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -377,7 +386,7 @@ export class StreetProps {
         if (full) break;
         continue;
       }
-      const [bg, fg] = SIGN_COLORS[s.cls] || PALETTE[(k++ * 7 + s.name.length) % PALETTE.length];
+      const [bg0, fg] = SIGN_COLORS[s.cls] || PALETTE[(k++ * 7 + s.name.length) % PALETTE.length], bg = tame(bg0);
       const tx = s.nz, tz = -s.nx; // along the wall, left to right as you face the sign
       // the horizontal sign over the shopfront
       const w = s.w, h = 0.85, pw = Math.round(w * px), ph = Math.round(h * px);
@@ -466,7 +475,7 @@ export class StreetProps {
         const vh = 3.4, vw = 0.75, pvw = Math.round(vw * px), pvh = Math.round(vh * px);
         const rv = place(pvw, pvh);
         if (rv) {
-          const [vb, vf] = PALETTE[(s.name.length * 3 + 1) % PALETTE.length];
+          const [vbHex, vf] = PALETTE[(s.name.length * 3 + 1) % PALETTE.length], vb = tame(vbHex);
           ctx.fillStyle = vb; ctx.fillRect(rv[0], rv[1], pvw, pvh);
           ctx.fillStyle = vf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           const chars = [...s.name].slice(0, 7), step = pvh / (chars.length + 0.6);

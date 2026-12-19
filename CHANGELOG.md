@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   a sign of their own, on the wall that faces the street. Signs farther than 120 m are stored at half resolution, so about three times as many fit.
 
 ### Fixed
+- White sign boards (delis, convenience stores) glowed so bright at night that their lettering vanished. Near-white
+  boards are now painted a warm grey.
 - On phones, the location, time and weather line ran across the street radar. It now sits beside it.
 - The chase camera could end up behind a utility pole or a tree, filling the screen with it. Street furniture now
   dissolves when the camera gets within a couple of metres of it.
