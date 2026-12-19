@@ -22,6 +22,7 @@ import math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from toolkit import *  # noqa: E402,F401,F403
 from toolkit import _finish  # noqa: E402
+import hero_coupe  # noqa: E402  (the hand-built detailed coupe)
 import bpy  # noqa: E402
 import bmesh  # noqa: E402
 from mathutils import Vector  # noqa: E402
@@ -691,7 +692,7 @@ def firetruck():
 
 def build_all():
     x = 0.0
-    for b in (hatchback, taxi, police, coupe, sportbike, moped, van, bus, truck, heli,
+    for b in (hatchback, taxi, police, lambda: hero_coupe.build('coupe', (0.86, 0.12, 0.16)), sportbike, moped, van, bus, truck, heli,
               kei, tokyo_taxi, london_cab, muscle, supercar, ambulance, firetruck, policebike):
         r = b()
         if isinstance(r, tuple):

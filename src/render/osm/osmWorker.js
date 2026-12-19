@@ -548,7 +548,9 @@ function rectOf(P) {
 // a raised deck (slip roads onto a viaduct) climb to it. All from the line work alone (flat ground): the layer adds
 // the terrain, keeps the rise only for structures that cross a road the terrain doesn't already clear (a stream or
 // river bridge, or one over a quay, stays where its ends are), and over a valley a deck still spans its ends.
-const CLEAR = 5.5, SLAB = 0.9, GRADE = 0.06, STEEP = 0.14;
+// (each mapped layer above the first adds LAYER_UP, up to three levels: OSM layers count order, not storeys, so a
+// layer=5 deck in a station is not 27 m up)
+const CLEAR = 5.5, SLAB = 0.9, GRADE = 0.06, STEEP = 0.14, LAYER_UP = 4.5;
 function elevate(feats, k) {
   if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2)) return null;
   const L = [], at = new Map(); // lines; node key → [{ o, i }]
@@ -557,7 +559,7 @@ function elevate(feats, k) {
     const bridge = p.brunnel === 'bridge';
     geom.forEach((line, li) => {
       if (line.length < 2) return;
-      const o = { fi, li, bridge, W: bridge ? CLEAR * Math.max(1, p.layer || 0) + SLAB : 0, hw: spec[0] * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
+      const o = { fi, li, bridge, W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
       for (let i = 0; i < line.length; i++) {
         const q = line[i], x = q.x * k, z = q.y * k;
         o.d.push(i ? o.d[i - 1] + Math.hypot(x - o.x[i - 1], z - o.z[i - 1]) : 0);

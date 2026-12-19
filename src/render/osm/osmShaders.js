@@ -527,17 +527,7 @@ void road(inout vec3 alb) {
   // grazing angle) they catch the bright sky
   float fg = pow(1.0 - max(V.y, 0.0), 4.0);
   rEmit += sky * 0.7 * max(puddle, damp * 0.25) * (0.02 + 0.9 * fg) * (1.0 - uNight);
-  // the city's lights smeared down the wet road: each one a vertical streak at its bearing from you (so they
-  // stay put as you turn and slide past as you move, like real reflections of lights far down the street)
-  vec3 d = vPw - cameraPosition;
-  float ang = atan(d.x, d.z) * 70.0, bin = floor(ang);
-  float h = hh(vec2(bin, 1.7)), hc = hh(vec2(bin, 3.3));
-  vec3 lc = hc < 0.45 ? vec3(1.0, 0.72, 0.4) : hc < 0.65 ? vec3(0.3, 0.85, 1.0) : hc < 0.82 ? vec3(1.0, 0.35, 0.7) : vec3(0.95, 0.95, 1.0);
-  float prof = pow(max(0.0, 1.0 - abs(fract(ang) - 0.5) * 2.4), 2.0);
-  float dist = length(d.xz);
-  float streaks = step(0.6, h) * prof * smoothstep(6.0, 30.0, dist) * (0.55 + 0.45 * vn(vec2(bin, dist * 0.08)));
-  streaks *= smoothstep(0.35, 0.7, uWet) * fg; // real rain only (not the night sheen), and only looking along the road
-  rEmit += lc * streaks * k * uNight * 0.45;
+  // (the lights' reflections come from the real lamp pools above: the old smeared neon streaks read as rain bugs)
 }
 uniform vec4 uLamps[${LAMP_POOLS}];
 // warm light under the real lamps near you: a soft round pool with a brighter core, cut off by height (a lamp
@@ -818,6 +808,24 @@ export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`);
   });
 }
+// GLOSSY SURFACES (cars: clearcoat paint, dark glass, chrome, rubber, satin trim): physically based, reflecting the car
+// environment the view keeps (see vehicleModels.updateCarEnv), with the street's bend and haze so they sit in the
+// same picture as the toon city. Fill light: the street's own (uAmb), like everything else here.
+export function glossyMaterial(U, opts = {}, name = 'veh-gloss') {
+  const m = new THREE.MeshPhysicalMaterial(opts);
+  m.name = name;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    vertexPatch(sh);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', 'uniform vec3 uFog; uniform float uFogK; uniform vec3 uAmb; varying vec3 vPw; varying vec3 vNw; varying float vDist;\nvoid main() {')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmb * 0.6;')
+      .replace('#include <dithering_fragment>', HAZE);
+  };
+  m.customProgramCacheKey = () => name + (opts.vertexColors ? 'vc' : '');
+  return m;
+}
+
 // lit parts of the street kit (lamp lenses, vending displays, signal lights): emissive in their own vertex colour
 export function glowMaterial(U, ramp) {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0.4 });

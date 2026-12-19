@@ -19,7 +19,7 @@ function season(lat) {
   const blossom = Math.abs(lat) > 30 && Math.abs(lat) < 45 ? Math.min(1, bump(95, 12) * 1.5) : 0; // early April
   return SEASON.set(leaves, blossom);
 }
-import { setVehicleLook } from '../drive/vehicleModels.js';
+import { setVehicleLook, updateCarEnv } from '../drive/vehicleModels.js';
 
 // REAL BUILDINGS AND ROADS from OpenStreetMap (© OpenStreetMap contributors), cut into vector tiles by
 // OpenMapTiles and served free by OpenFreeMap. Near the ground the game streams the z14 tiles around
@@ -114,6 +114,7 @@ export class OsmLayer {
     const night = 1 - day;
     this.U.uNight.value = night;
     if (info.wet != null) this.U.uWet.value = info.wet;
+    if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.landmarks.update(dt, info.lat, info.lon, night);
     this.U.uAmb.value.setRGB(0.03 + 0.37 * day, 0.035 + 0.365 * day, 0.06 + 0.43 * day); // a cool violet-blue fill: shadows read blue, never black
     if (info.fog) this.U.uFog.value.copy(info.fog);
@@ -586,9 +587,13 @@ export class OsmLayer {
     for (const { L, g, R, m, at, T } of BL) {
       // the lift over low ground comes in with the ramp (an end that lands on a street stays on it)
       const ex = (L.ex = new Float32Array(m)), k = K.get(L.comp) || 0, an = L.anch || [];
+      // a city overpass (it crosses streets, so it already stands its clearance above them) follows the ground: held
+      // at the ridge it set off from, a viaduct through a valley town (Shibuya) floats tens of metres up. Only over a
+      // short dip (under MAXDIP m) does it still span level.
+      const MAXDIP = 3;
       for (let i = 0; i < m; i++) {
         const f = Math.min(k > 0 ? Math.min(1, L.riseY[i] / 2) : 1, an[0] ? at[i] / 25 : 1, an[1] ? (T - at[i]) / 25 : 1);
-        ex[i] = (R[i] - g[i]) * f; L.riseY[i] += ex[i];
+        ex[i] = (k > 0 ? Math.min(R[i] - g[i], MAXDIP) : R[i] - g[i]) * f; L.riseY[i] += ex[i];
       }
     }
     return K;
