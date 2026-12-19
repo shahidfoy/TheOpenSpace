@@ -113,7 +113,7 @@ const SIGN_COLORS = {
   art_gallery: ['#f4f1ea', '#222222'], post: ['#d7262d', '#ffffff'], cinema: ['#141414', '#ffcf3a'], karaoke: ['#7b2cbf', '#fff27a'],
 };
 const PALETTE = [['#e2582b', '#ffffff'], ['#1d5fb8', '#ffffff'], ['#f4c542', '#2a1a08'], ['#2a9d8f', '#ffffff'], ['#f4f1ea', '#c0392b'], ['#264653', '#f4f1ea'], ['#d62839', '#ffffff']];
-const PICTO = { cafe: '☕', restaurant: '🍜', fast_food: '🍔', bar: '🍺', pub: '🍺', beer: '🍺', bakery: '🥐', ice_cream: '🍦', pharmacy: '✚', chemist: '✚', convenience: '24', supermarket: '🛒', clothes: '👕', shoes: '👟', hairdresser: '✂', beauty: '✂', books: '📚', bank: '¥', atm: '¥', florist: '🌸', mobile_phone: '📱', electronics: '📱', karaoke: '🎤', cinema: '🎬', hotel: '🛏', sushi: '🍣', jewelry: '💎', optician: '👓', gift: '🎁', toys: '🧸', music: '🎵' };
+const PICTO = { alcohol_shop: '🍷', lodging: '🛏', grocery: '🛒', cafe: '☕', restaurant: '🍜', fast_food: '🍔', bar: '🍺', pub: '🍺', beer: '🍺', bakery: '🥐', ice_cream: '🍦', pharmacy: '✚', chemist: '✚', convenience: '24', supermarket: '🛒', clothes: '👕', shoes: '👟', hairdresser: '✂', beauty: '✂', books: '📚', bank: '¥', atm: '¥', florist: '🌸', mobile_phone: '📱', electronics: '📱', karaoke: '🎤', cinema: '🎬', hotel: '🛏', sushi: '🍣', jewelry: '💎', optician: '👓', gift: '🎁', toys: '🧸', music: '🎵' };
 const AWNINGS = [['#c0392b', '#f4f1ea'], ['#2a6f4f', '#f4f1ea'], ['#1d3557', '#f1faee'], ['#e9a23b', '#fff8e7']];
 
 export class StreetProps {
@@ -392,6 +392,24 @@ export class StreetProps {
       const o = 0.14, yb = y0 + 3.35, yt = yb + h;
       const X = (a, y, d = o) => [s.x + tx * a + s.nx * d, y, s.z + tz * a + s.nz * d];
       quad(X(-w / 2, yb), X(w / 2, yb), X(w / 2, yt), X(-w / 2, yt), [s.nx, 0, s.nz], r, pw, ph);
+      // a neon sign behind the shop window (New York, some London and Paris shops): glowing tubes, no backing
+      if (s.neon) {
+        const [txt, col] = s.neon, nw = Math.min(w * 0.45, 0.28 * txt.length + 0.5), nh = 0.55;
+        const pnw = Math.round(nw * px), pnh = Math.round(nh * px), rn = place(pnw, pnh);
+        if (rn) {
+          ctx.save();
+          ctx.beginPath(); ctx.rect(rn[0], rn[1], pnw, pnh); ctx.clip();
+          ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, pnh * 0.07); ctx.shadowColor = col; ctx.shadowBlur = pnh * 0.2;
+          ctx.strokeRect(rn[0] + pnh * 0.08, rn[1] + pnh * 0.08, pnw - pnh * 0.16, pnh - pnh * 0.16);
+          ctx.fillStyle = '#fff4f8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          let nf = pnh * 0.5; ctx.font = `bold ${nf}px ${fontWest}`;
+          const ntw = ctx.measureText(txt).width; if (ntw > pnw * 0.85) { nf *= (pnw * 0.85) / ntw; ctx.font = `bold ${nf}px ${fontWest}`; }
+          ctx.fillText(txt, rn[0] + pnw / 2, rn[1] + pnh / 2 + 1);
+          ctx.restore();
+          const na = -w / 2 + nw / 2 + 0.3, ny = y0 + 1.5;
+          quad(X(na - nw / 2, ny, 0.06), X(na + nw / 2, ny, 0.06), X(na + nw / 2, ny + nh, 0.06), X(na - nw / 2, ny + nh, 0.06), [s.nx, 0, s.nz], rn, pnw, pnh);
+        }
+      }
       // a striped awning under cafés and restaurants
       if (s.awning) {
         const [c1, c2] = AWNINGS[(s.name.charCodeAt(0) || 0) % AWNINGS.length];

@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Paris, New York and London streets get night signs in their own style. Paris has boulangeries, tabacs and
+  brasseries, with round blade signs and café awnings. New York has delis, bodegas and diners with neon in the
+  window (OPEN, BEER, 24 HRS). London has pubs, off-licences and chemists with hanging signs. They go on
+  buildings with no shop in the map data, on the wall that faces the street.
 - Tokyo's streets light up at night. Mid-rise buildings get the stacked tenant boards that run up their corners
   (karaoke, izakaya, snack bars, clinics: one lit block per floor), and buildings with no shop in the map data get
   a sign of their own, on the wall that faces the street. Signs farther than 120 m are stored at half resolution, so about three times as many fit.

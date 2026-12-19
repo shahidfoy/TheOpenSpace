@@ -290,8 +290,9 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
       // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
       // ramen counter, a dentist) get a generic sign on the building's longest wall
       // the wall for generated signs: the one facing the nearest street (a longer wall wins a near tie), else the longest
+      const filler = asia ? FILLER : region.fr ? FILLER_FR : region.nyc ? FILLER_NYC : region.uk ? FILLER_UK : null;
       let longE = null;
-      if (asia && minH === 0 && h > 8) {
+      if (filler && minH === 0 && h > (asia ? 8 : 5)) {
         let bestS = Infinity;
         for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
           const L = Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]);
@@ -308,7 +309,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         }
       }
       // the stacked tenant board (縦看板) up the corner of a mid-rise: one block per floor's tenant, seen down the street
-      if (longE && h > 12 && h < 80 && R() < 0.55) {
+      if (asia && longE && h > 12 && h < 80 && R() < 0.55) {
         const e = longE, t = R() < 0.5 ? 0.06 : 0.94, ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
         let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
         if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
@@ -317,16 +318,20 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         for (let f = 0; f < floors; f++) tenants.push(FILLER[Math.floor(R() * FILLER.length)][0]);
         signs.push({ x: ox, z: oz, nx, nz, w: 0, b, h, wallL: e.L, name: '', cls: '', tower: tenants });
       }
-      if (longE && !shop && h < 140 && R() < 0.5) {
+      if (longE && !shop && h < (asia ? 140 : 60) && R() < (asia ? 0.5 : 0.45)) {
         const e = longE;
         {
-          const [name, cls] = FILLER[Math.floor(R() * FILLER.length)];
-          const w = Math.min(e.L - 0.6, Math.max(2.2, 0.55 * name.length + 1.2), 7);
+          const [name, cls] = filler[Math.floor(R() * filler.length)];
+          const w = Math.min(e.L - 0.6, Math.max(2.2, (asia ? 0.55 : 0.32) * name.length + 1.2), 7);
           const t = 0.3 + R() * 0.4, ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
           let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
           if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
-          const bill = h > 13 && e.L > 7 && R() < 0.45;
-          signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, awning: false, tall: R() < 0.8, bill, round: R() < 0.3 });
+          if (asia) signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
+          // Paris: blade signs and café awnings; New York: neon in the window and awnings; London: hanging pub signs
+          else signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, tall: false, bill: false,
+            awning: AWNING.has(cls) || (region.nyc && R() < 0.45),
+            round: R() < (region.fr ? 0.65 : region.uk ? 0.5 : 0.2),
+            neon: R() < (region.nyc ? 0.7 : region.uk ? 0.25 : 0.2) ? NEON[Math.floor(R() * NEON.length)] : null });
         }
       }
       // roof
@@ -463,6 +468,18 @@ function offsetRing(r, d, sg) {
   return out;
 }
 function nearEdge(x, z, P) { const e = nearestEdge(x, z, P); return e ? e.d : Infinity; }
+const FILLER_FR = [['BOULANGERIE', 'bakery'], ['TABAC', 'convenience'], ['CAFÉ', 'cafe'], ['BRASSERIE', 'restaurant'], ['PHARMACIE', 'pharmacy'],
+  ['BISTROT', 'restaurant'], ['HÔTEL', 'lodging'], ['FROMAGERIE', 'grocery'], ['LIBRAIRIE', 'books'], ['CAVE À VINS', 'alcohol_shop'],
+  ['PÂTISSERIE', 'bakery'], ['COIFFURE', 'hairdresser'], ['BOUCHERIE', 'grocery'], ['CRÊPERIE', 'cafe'], ['FLEURISTE', 'florist'], ['BAR', 'bar']];
+const FILLER_NYC = [['DELI', 'convenience'], ['BODEGA', 'grocery'], ['PIZZA', 'fast_food'], ['LIQUORS', 'alcohol_shop'], ['LAUNDROMAT', 'convenience'],
+  ['NAILS', 'hairdresser'], ['DINER', 'restaurant'], ['BAR', 'bar'], ['GROCERY', 'grocery'], ['CHECKS CASHED', 'bank'], ['BAGELS', 'bakery'],
+  ['PHARMACY', 'pharmacy'], ['TATTOO', 'clothing_store'], ['NOODLES', 'restaurant'], ['HOTEL', 'lodging'], ['COFFEE', 'cafe']];
+const FILLER_UK = [['THE CROWN', 'pub'], ['THE RED LION', 'pub'], ['OFF LICENCE', 'alcohol_shop'], ['CHEMIST', 'pharmacy'], ['KEBAB', 'fast_food'],
+  ['BOOKMAKERS', 'bank'], ['LAUNDERETTE', 'convenience'], ['NEWSAGENT', 'convenience'], ['FISH & CHIPS', 'fast_food'], ['CAFÉ', 'cafe'],
+  ['BARBER', 'hairdresser'], ['TAILOR', 'clothing_store'], ['CURRY HOUSE', 'restaurant'], ['THE GEORGE', 'pub']];
+// neon in the shop window: [text, colour]
+const NEON = [['OPEN', '#ff3b6b'], ['BEER', '#ffb02e'], ['24 HRS', '#3bd6ff'], ['ATM', '#7cff6b'], ['COFFEE', '#ff8a3b'], ['LIVE MUSIC', '#c86bff'],
+  ['PIZZA', '#ff4a3b'], ['LOTTO', '#3bffb5'], ['COLD BEER', '#3b9dff'], ['OPEN LATE', '#ff3bd2']];
 // generic tenants for untagged buildings on Asian streets: [sign text, class for its colours and pictogram]
 const FILLER = [['カラオケ', 'karaoke'], ['ラーメン', 'restaurant'], ['居酒屋', 'bar'], ['焼肉', 'restaurant'], ['寿司', 'sushi'],
   ['薬', 'pharmacy'], ['歯科', 'pharmacy'], ['BAR', 'bar'], ['喫茶', 'cafe'], ['美容室', 'hairdresser'], ['ホテル', 'hotel'],
@@ -935,7 +952,7 @@ self.onmessage = async (e) => {
       const fy = (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y;
       if (fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) skip.push([fx * S, fy * S, L.clear]);
     }
-    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia ? streetIndex(vt.layers.transportation, S) : null) : null;
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia || region.fr || region.nyc || region.uk ? streetIndex(vt.layers.transportation, S) : null) : null;
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
