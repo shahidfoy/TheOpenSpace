@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Busy streets ran at about 20 fps on any machine. Working out how high each pedestrian should stand rescanned
+  every road in the city once per person, about 40 ms a frame in Shibuya. Shibuya at night now holds 60 fps,
+  and the resolution no longer has to drop to keep up.
+- On phones (HIGH and LOW quality), small street furniture is drawn only near you, and the farthest blocks of
+  buildings are left out at street level. That's about a quarter fewer triangles in central Tokyo. ULTRA is
+  unchanged.
+
 ### Added
 - The crowd has moments. People text as they walk (Tokyo most of all), people on their own take calls, and
   friends standing together chat with their hands going. When something happens, some people point at it.

@@ -162,12 +162,19 @@ export class OsmLayer {
     }
     // drop meshes that left the ring; forget their data a while later
     let nb = 0, nt = 0, loading = 0, propsBuilt = false;
+    // how far detail is drawn, by quality (phones default to HIGH): small street furniture (bikes, bins, cones,
+    // signs: under 2.5 m) only near you, and at street level the farthest building tiles not at all
+    const q = this.view.app?.quality || 'ultra';
+    const smallFar = q === 'ultra' ? 330 : q === 'high' ? 250 : 200;
+    const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : 330;
+    const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : 2800) : Infinity;
     for (const [key, t] of this.tiles) {
       if (t.state === 'loading') loading++;
       if (want.has(key)) {
         if (t.mesh) {
-          nt++; nb += t.data.b?.count || 0; t.mesh.visible = true;
+          nt++; nb += t.data.b?.count || 0;
           const c = t.mesh.position, S = t.S || 2000, dx = camPos.x - (c.x + S / 2), dz = camPos.z - (c.z + S / 2), d2 = dx * dx + dz * dz;
+          t.mesh.visible = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)) < tileFar;
           const near = info.agl < 700 && d2 < (S * 1.2) ** 2;
           if (near && !t.props && !propsBuilt) { this.buildProps(t); propsBuilt = true; }
           if (t.props) {
@@ -175,7 +182,13 @@ export class OsmLayer {
             // only the cells of street furniture around you are drawn (millions of triangles otherwise)
             if (near) for (const cg of t.props.children) {
               const cc = cg.userData.cell;
-              if (cc) cg.visible = Math.hypot(camPos.x - c.x - cc.x, camPos.z - c.z - cc.z) < PROP_FAR + 177;
+              if (!cc) continue;
+              const cd = Math.hypot(camPos.x - c.x - cc.x, camPos.z - c.z - cc.z);
+              cg.visible = cd < propFar;
+              if (cg.visible) for (const m of cg.children) {
+                if (m.userData.small == null) { const g = m.geometry; if (!g) { m.userData.small = false; continue; } g.boundingBox || g.computeBoundingBox(); m.userData.small = g.boundingBox.max.y - g.boundingBox.min.y < 2.5; }
+                if (m.userData.small) m.visible = cd < smallFar;
+              }
             }
             // fire escapes, balconies, AC units and window boxes on the walls around you
             if (near) (this.facade ||= new FacadeKit(this.props.mat, () => this.view.app?.quality)).update(t, camPos.x - c.x, camPos.z - c.z, info.agl);
@@ -185,7 +198,7 @@ export class OsmLayer {
         }
         continue;
       }
-      if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; }
+      if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; this.roadVer = (this.roadVer || 0) + 1; }
       if (t.state !== 'loading' && performance.now() - t.used > 60000) this.tiles.delete(key);
     }
     Object.assign(this.info, { tiles: nt, buildings: nb, loading });
@@ -266,25 +279,38 @@ export class OsmLayer {
   // ROAD_LIFT on a road, path or pavement ribbon at (x, z), else 0. The candidate lines near the query point are
   // cached and refreshed when the point moves on, so this is cheap enough to call per wheel per frame.
   surfaceLift(x, z) {
-    const C = (this.paveCache ||= { x: 1e9, z: 1e9, ver: -1, org: null, list: [] });
-    if (Math.abs(x - C.x) > 40 || Math.abs(z - C.z) > 40 || C.ver !== this.roadVer || C.org !== this.view.origin) {
-      C.x = x; C.z = z; C.ver = this.roadVer; C.org = this.view.origin; C.list.length = 0;
+    // a uniform grid of road and path segments (24 m cells), rebuilt when the roads or the floating origin change.
+    // (It was a single 40 m cache: a crowd spread over a block missed it on nearly every call and rescanned every
+    // road of every tile, 0.7 ms a call, 40 ms a frame in Shibuya.)
+    const S = 24;
+    let I = this.liftGrid;
+    if (!I || I.ver !== this.roadVer || I.org !== this.view.origin || I.n !== this.tiles.size) {
+      I = this.liftGrid = { ver: this.roadVer, org: this.view.origin, n: this.tiles.size, map: new Map() };
       for (const t of this.tiles.values()) {
         if (!t.mesh) continue;
-        for (const r of [...(t.roads || []), ...(t.paths || [])]) {
-          const P = r.pts, w = r.hw + r.sw + 80;
-          for (let k = 0; k < P.length; k += 2) if (Math.abs(P[k] - x) < w && Math.abs(P[k + 1] - z) < w) { C.list.push(r); break; }
+        for (const list of [t.roads, t.paths]) for (const r of list || []) {
+          const P = r.pts, w = r.hw + r.sw + 0.05;
+          for (let k = 0; k + 3 < P.length; k += 2) {
+            const ax = P[k], az = P[k + 1], bx = P[k + 2], bz = P[k + 3];
+            if ((bx - ax) ** 2 + (bz - az) ** 2 < 1e-4) continue;
+            const x0 = Math.floor((Math.min(ax, bx) - w) / S), x1 = Math.floor((Math.max(ax, bx) + w) / S);
+            const z0 = Math.floor((Math.min(az, bz) - w) / S), z1 = Math.floor((Math.max(az, bz) + w) / S);
+            for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+              const key = (i + 32768) * 65536 + (j + 32768);
+              let c = I.map.get(key);
+              if (!c) I.map.set(key, (c = []));
+              c.push(ax, az, bx - ax, bz - az, w * w);
+            }
+          }
         }
       }
     }
-    for (const r of C.list) {
-      const P = r.pts, w = r.hw + r.sw + 0.05, w2 = w * w;
-      for (let k = 0; k + 3 < P.length; k += 2) {
-        const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, L = ex * ex + ez * ez;
-        if (L < 1e-4) continue;
-        let u = ((x - ax) * ex + (z - az) * ez) / L; u = u < 0 ? 0 : u > 1 ? 1 : u;
-        if ((x - ax - ex * u) ** 2 + (z - az - ez * u) ** 2 < w2) return ROAD_LIFT;
-      }
+    const c = I.map.get((Math.floor(x / S) + 32768) * 65536 + (Math.floor(z / S) + 32768));
+    if (!c) return 0;
+    for (let k = 0; k < c.length; k += 5) {
+      const ax = c[k], az = c[k + 1], ex = c[k + 2], ez = c[k + 3];
+      let u = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); u = u < 0 ? 0 : u > 1 ? 1 : u;
+      if ((x - ax - ex * u) ** 2 + (z - az - ez * u) ** 2 < c[k + 4]) return ROAD_LIFT;
     }
     return 0;
   }

@@ -394,7 +394,7 @@ async function boot() {
   }
   requestAnimationFrame(frame);
   photo.cv = renderer.domElement;
-  app.photo = photo; // (for tests)
+  app.photo = photo; app.renderer = renderer; // (for tests and profiling)
   window.__app = app;
   // for the DJ: the city, the live weather and the local time where you're driving
   function radioContext() {
