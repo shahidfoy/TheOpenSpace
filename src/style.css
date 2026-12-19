@@ -900,6 +900,35 @@ b, strong { font-weight: 600; }
 .job-k { color: #ffd23f !important; }
 #earthnav i.hot { font-style: normal; color: #ff5a64; font-weight: 700; }
 body.photo-mode #ui, body.photo-mode .wanted { display: none !important; }
+body.photo-mode .radio-banner, body.photo-mode .toasts { display: none !important; }
+/* photo mode (ui/photoMode.js) */
+.photo-ui .photo-panel { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 12px; z-index: 70; width: 290px; max-height: calc(100vh - 24px); overflow: auto;
+  padding: 10px 12px 12px; background: var(--glass-2); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 1px solid var(--line-2); clip-path: var(--cut);
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; }
+.photo-ui .pp-h { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #f5d21f; letter-spacing: 0.14em; margin-bottom: 6px; }
+.photo-ui .pp-x { background: none; border: 0; color: #fff; font-size: 16px; cursor: pointer; }
+.photo-ui label { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin: 5px 0; opacity: 0.9; }
+.photo-ui input[type=range] { width: 100%; accent-color: #f5d21f; }
+.photo-ui .pp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 7px 0; }
+.photo-ui .pp-row > span { width: 100%; opacity: 0.7; }
+.photo-ui .pp-note { margin: 8px 0 0; opacity: 0.6; font-size: 10px; line-height: 1.4; }
+.photo-ui.bare .photo-panel { display: none; }
+.photo-ui .pp-show { display: none; position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 12px; z-index: 70; width: 40px; height: 40px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.45); color: #fff; font-size: 18px; cursor: pointer; }
+.photo-ui.bare .pp-show { display: block; }
+.photo-shutter { position: fixed; right: 28px; bottom: calc(env(safe-area-inset-bottom, 0px) + 28px); z-index: 70; width: 68px; height: 68px; border-radius: 50%;
+  border: 4px solid #fff; background: radial-gradient(circle, #fff 0 52%, transparent 54%); box-shadow: 0 0 0 3px rgba(0,0,0,.35); cursor: pointer; }
+.photo-shutter:active { transform: scale(0.92); }
+.photo-flash { position: fixed; inset: 0; z-index: 90; background: #fff; pointer-events: none; animation: pflash 0.45s ease-out forwards; }
+@keyframes pflash { from { opacity: 0.85; } to { opacity: 0; } }
+.photo-ui .pf { display: none; position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.photo-ui[data-frame=cinema] .pf-cinema { display: block; border-style: solid; border-color: #000; border-width: max(0px, calc((100vh - 100vw / 2.39) / 2)) 0; }
+.photo-ui[data-frame=postcard] .pf-postcard { display: block; border: 3.5vw solid #f4efe6; border-bottom-width: 7vw; }
+.photo-ui .pf-postcard em { position: absolute; left: 0; bottom: -4.6vw; font: 600 1.9vw "Courier New", monospace; font-style: normal; color: #2a2622; }
+.photo-ui[data-frame=tag] .pf-tag { display: block; }
+.photo-ui .pf-tag b, .photo-ui .pf-tag i { position: absolute; left: 4vw; display: flex; align-items: center; padding: 0 3vw; transform: skewX(-11.3deg); transform-origin: bottom left; border-left: 0.8vw solid #f5d21f; font-style: normal; }
+.photo-ui .pf-tag b { bottom: 6.4vw; height: 8.6vw; background: #111; color: #fff; font: 900 italic 6.4vw system-ui, sans-serif; }
+.photo-ui .pf-tag i { bottom: 3vw; height: 3.4vw; background: #f5d21f; color: #111; font: 700 2vw "Courier New", monospace; text-transform: uppercase; }
+@media (max-width: 700px) { .photo-ui .photo-panel { width: auto; right: 12px; max-height: 42vh; } }
 .photo-x { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); right: 12px; z-index: 70; width: 40px; height: 40px; border-radius: 50%;
   border: 2px solid #fff; background: rgba(0,0,0,.45); color: #fff; font-size: 18px; cursor: pointer; }
 

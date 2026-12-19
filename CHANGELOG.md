@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Photo mode (press O, or the phone's CAMERA tab). The world freezes and you can orbit the camera anywhere
+  around you, zoom, pan and roll. You can also set the field of view, the time of day, the outline and the
+  vignette, and pick a filter (ZZZ, MANGA halftone, FILM, NEON, NOIR) and a frame (cinema bars, a postcard with
+  the city and date, or a location tag). Hide yourself for an empty-street shot. The shutter (or Space) saves a
+  PNG at twice your screen resolution or more, with the frame included.
 - The car radio. Four stations of original music, made live in your browser so there's nothing to download:
   NEON FM (city pop), KISSATEN (lo-fi), SHUTO 128 (acid techno) and HYPERLANE (drum and bass). Every song is
   different, and the stations keep playing while you're tuned away, so you join a song partway through. Between

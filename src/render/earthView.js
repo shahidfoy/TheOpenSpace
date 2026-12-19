@@ -932,7 +932,8 @@ export class EarthView {
   updateSky() {
     let t = simNow(this.app.state);
     // dev only: ?hour=13 shows the sky (and light) at that local solar time, for art review at any hour
-    const devHour = import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('hour')) : NaN;
+    // photo mode's TIME OF DAY slider sets hourOverride the same way
+    const devHour = Number.isFinite(this.hourOverride) ? this.hourOverride : import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('hour')) : NaN;
     if (Number.isFinite(devHour)) {
       const now = ((t / 3600000 + this.info.lon / 15) % 24 + 24) % 24;
       t += ((((devHour - now) % 24) + 36) % 24 - 12) * 3600000;

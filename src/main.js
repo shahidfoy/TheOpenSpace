@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { audio } from './audio/audio.js';
 import { radio } from './audio/radio.js';
+import { photo } from './ui/photoMode.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -138,7 +139,7 @@ async function boot() {
   function adapt(dt) {
     const q = QUALITY[app.quality];
     perf.acc += dt; perf.frames++;
-    if (perf.acc < 2 || document.hidden) return;
+    if (perf.acc < 2 || document.hidden || photo.active) return;
     const fps = perf.frames / perf.acc;
     perf.acc = 0; perf.frames = 0;
     if (performance.now() < perf.cool) return;
@@ -333,9 +334,16 @@ async function boot() {
       view.update(dt, S.simNow(state));
       // the atmospheric flight carries on while you look at the map (hands off the controls)
       if (app.flight === 'earth') app.earthView.update(dt, IDLE_INPUT);
+    } else if (photo.active && app.mode === 'earth') {
+      // photo mode: the world holds still (a tiny step keeps the sky, lights and streaming alive), the photo camera on top
+      view.update(1e-5, IDLE_INPUT);
+      photo.camera(view);
     } else view.update(dt, app.input);
 
     const q = QUALITY[app.quality];
+    // the photo is drawn at 2x (at least) whatever the adaptive resolution is doing: the world is frozen, one slow frame is fine
+    const shotPr = photo.active && photo.shoot ? pr : 0;
+    if (shotPr) { pr = Math.min(3, Math.max(2, devicePixelRatio), 4096 / innerWidth); applySize(); }
     if (q.post) {
       renderPass.scene = view.scene;
       renderPass.camera = view.camera;
@@ -357,8 +365,11 @@ async function boot() {
       // the render pass draws into whichever buffer is the composer's read buffer this frame (they swap): read that
       // one's depth, never the one the ink pass writes to (a feedback loop that blacks the screen without MSAA)
       ink.uniforms.tDepth.value = composer.readBuffer.depthTexture;
+      photo.post(grade, ink);
       composer.render();
     } else renderer.render(view.scene, view.camera);
+    photo.capture(renderer.domElement);
+    if (shotPr) { pr = shotPr; applySize(); }
     if (app.mode === 'map') labels.render(view.scene, view.camera);
     app.hud.frame(dt);
     // the city's background hum at street level; nothing elsewhere (and no engine once you leave the streets)
@@ -373,6 +384,7 @@ async function boot() {
     adapt(dt);
   }
   requestAnimationFrame(frame);
+  photo.cv = renderer.domElement;
   window.__app = app;
   // for the DJ: the city, the live weather and the local time where you're driving
   function radioContext() {

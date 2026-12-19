@@ -19,6 +19,7 @@ import { Minimap } from './minimap.js';
 import { PerfOverlay } from './perf.js';
 import { audio } from '../audio/audio.js';
 import { radio, STATIONS } from '../audio/radio.js';
+import { photo } from './photoMode.js';
 import { FightHud } from './fightHud.js';
 import { CAR_PRICES } from '../render/drive/career.js';
 import { CONTACTS } from '../data/earthStory.js';
@@ -190,10 +191,11 @@ export class Hud {
 
     // B: board your ship / step out on EVA · C: cycle camera views
     addEventListener('keydown', (e) => {
-      if (e.repeat || this.panel || e.target.closest?.('input,textarea')) return;
+      if (e.repeat || this.panel || photo.active || e.target.closest?.('input,textarea')) return;
       if (e.code === 'KeyB') this.act('craft');
       else if (e.code === 'KeyG' && this.app.canEnterShip()) this.act('enterShip');
       else if (e.code === 'KeyC') this.act('camView');
+      else if (e.code === 'KeyO' && this.app.mode === 'earth') this.act('photo');
       else if (e.code === 'KeyP' && this.app.mode === 'earth' && (this.app.earthView.walk.active || this.app.earthView.drive.active)) this.open('phone');
       // the car radio: . next station, , previous (GTA's keys)
       else if ((e.code === 'Period' || e.code === 'Comma') && this.app.mode === 'earth' && this.app.earthView.drive.active) (e.code === 'Period' ? radio.next() : radio.prev());
@@ -266,18 +268,7 @@ export class Hud {
       case 'radio': if (arg === 'next') radio.next(); else radio.tune(+arg); if (this.panel) this.renderSheet(); return;
       case 'deliverCar': this.close(); this.app.earthView.swapVehicle(arg); return;
       case 'buyHome': this.app.earthView.career.buyHome(); this.renderSheet(); return;
-      case 'photo': {
-        // everything hidden but a small ✕ (and Esc) to come back; dragging still moves the camera
-        this.close();
-        document.body.classList.add('photo-mode');
-        const x = document.createElement('button');
-        x.className = 'photo-x'; x.textContent = '✕';
-        const done = () => { document.body.classList.remove('photo-mode'); x.remove(); removeEventListener('keydown', key); };
-        const key = (ev) => { if (ev.code === 'Escape') done(); };
-        x.onclick = done; addEventListener('keydown', key);
-        document.body.appendChild(x);
-        return;
-      }
+      case 'photo': this.close(); if (this.app.mode === 'earth') photo.open(this.app); return;
       case 'exitCar': this.app.earthView.exitCar(); return;
       case 'startRace': this.app.earthView.drive.startRace(); return;
       case 'endRace': this.app.earthView.drive.endRace(false); return;
@@ -697,7 +688,7 @@ export class Hud {
         + `<div class="ph-card${cur < 0 ? ' on' : ''}"><span class="ph-face">🔇</span><div><b>Radio off</b></div><button class="btn sm ghost" data-act="radio" data-arg="-1">OFF</button></div>`
         + '<p class="note">The radio plays in any car or motorbike. Change station with , and . on a keyboard, or the 📻 button. All the music is original and made live in your browser; the DJ reads the time and the real weather where you are.</p>';
     } else if (tab === 'camera') {
-      html += `<p class="note">Hide everything on screen and frame your shot (drag to move the camera). The ✕ in the corner or Esc brings it back.</p><button class="btn" data-act="photo">📷 PHOTO MODE</button>`;
+      html += `<p class="note">The world freezes. Orbit the camera freely and set the lens, the time of day, a filter and a frame, then press the shutter (or Space) to save a PNG. O opens it from the street; ✕ or Esc leaves.</p><button class="btn" data-act="photo">📷 PHOTO MODE</button>`;
     }
     return { title: 'Phone', kicker: `${s.wallet.credits.toLocaleString()} credits`, html: `<div class="ph-tabs">${tabs}</div>${html}` };
   }
