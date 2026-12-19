@@ -503,10 +503,289 @@ def window_box():
     return e
 
 
+
+def balc_jp():
+    """A Japanese apartment ('mansion') balcony, one bay (3.0 m): a concrete slab with a drip edge, a painted panel
+    front (tinted per building) under a steel hand rail, and a drain spout."""
+    e = asset('balc_jp')
+    W, D = 3.0, 0.95
+    box(e, M((0.84, 0.82, 0.78)), (W, D, 0.16), (0, -D / 2, 0.08), bevel=0.02)          # slab
+    box(e, M((0.7, 0.68, 0.64)), (W, 0.05, 0.05), (0, -D + 0.02, -0.02))                # drip edge
+    box(e, M('white', 'T_'), (W - 0.06, 0.05, 0.72), (0, -D + 0.05, 0.52), bevel=0.012)  # the panel front
+    for x in (-W / 2 + 0.03, W / 2 - 0.03):
+        box(e, M('white', 'T_'), (0.05, D - 0.08, 0.72), (x, -D / 2 - 0.02, 0.52))       # side panels
+    st = M('steel')
+    tube(e, st, (-W / 2, -D + 0.05, 1.08), (W / 2, -D + 0.05, 1.08), 0.03, verts=6)       # hand rail
+    for i in range(5):
+        x = -W / 2 + 0.06 + i * (W - 0.12) / 4
+        box(e, st, (0.03, 0.03, 0.22), (x, -D + 0.05, 0.97))
+    cyl(e, M('midgrey'), 0.03, 0.18, (W / 2 - 0.25, -D + 0.12, -0.06), verts=6)          # drain spout
+    return e
+
+
+def laundry():
+    """Washing out to dry on a balcony: a pole on two hangers and a row of shirts, towels and a futon over the rail."""
+    e = asset('laundry')
+    st = M('steel')
+    for x in (-1.1, 1.1):
+        tube(e, st, (x, -0.05, 1.95), (x, -0.55, 1.75), 0.015, verts=5)
+    tube(e, M('blue'), (-1.25, -0.55, 1.75), (1.25, -0.55, 1.75), 0.018, verts=6)
+    cloth = [(0.95, 0.95, 0.93), (0.62, 0.78, 0.92), (0.95, 0.7, 0.74), (0.2, 0.24, 0.36), (0.98, 0.86, 0.4), (0.7, 0.86, 0.7)]
+    x = -1.05
+    for i, (w, h) in enumerate([(0.42, 0.55), (0.3, 0.7), (0.46, 0.5), (0.24, 0.45), (0.4, 0.62)]):
+        c = cloth[(i * 2 + 1) % len(cloth)]
+        box(e, M(c), (w, 0.025, h), (x + w / 2, -0.55, 1.74 - h / 2), bevel=0.008)
+        x += w + 0.07
+    # a futon airing over the hand rail
+    box(e, M(cloth[(3 + 2) % len(cloth)]), (1.1, 0.06, 0.5), (0.55, -0.98, 0.86), rot=(0.12, 0, 0), bevel=0.02)
+    box(e, M(cloth[5]), (1.1, 0.06, 0.32), (0.55, -0.9, 1.18), rot=(-0.5, 0, 0), bevel=0.02)
+    return e
+
+
+def pipe():
+    """A downpipe, 1 m (stretched to the wall's height): round pipe stood off the wall; tinted per building."""
+    e = asset('pipe')
+    cyl(e, M('white', 'T_'), 0.055, 1.0, (0, -0.1, 0.5), verts=8, cap=False)
+    box(e, M('white', 'T_'), (0.06, 0.1, 0.012), (0, -0.05, 0.5))  # a bracket ring every metre (stretches thin)
+    return e
+
+
+def meters():
+    """Utility meters by a door: an electric meter box, a gas meter on its pipework, a junction box and conduits."""
+    e = asset('meters')
+    box(e, M((0.86, 0.86, 0.82)), (0.36, 0.14, 0.5), (-0.25, -0.07, 1.45), bevel=0.02)   # meter cabinet
+    box(e, M('glassdk'), (0.2, 0.02, 0.14), (-0.25, -0.145, 1.52))
+    box(e, M((0.72, 0.74, 0.7)), (0.3, 0.2, 0.34), (0.22, -0.1, 1.0), bevel=0.03)        # gas meter
+    cyl(e, M('yellow'), 0.025, 1.0, (0.12, -0.08, 0.5), verts=6)                         # gas pipe up from the ground
+    tube(e, M('yellow'), (0.12, -0.08, 1.0), (0.12, -0.08, 1.25), 0.025, verts=6)
+    cyl(e, M('midgrey'), 0.02, 1.2, (-0.35, -0.05, 2.3), verts=6)                         # conduits up the wall
+    cyl(e, M('midgrey'), 0.02, 1.2, (-0.15, -0.05, 2.3), verts=6)
+    box(e, M('grey'), (0.22, 0.1, 0.18), (-0.25, -0.05, 2.95), bevel=0.015)              # junction box
+    return e
+
+
+# ---------------------------------------------------------------- shopfront layer (against the wall, back at y = 0)
+def awning(striped):
+    """A deep shop awning, one 2.4 m module (the game sets several side by side): a fabric canopy sloping 1.3 m out
+    from 3.0 m to 2.55 m, a straight valance at the front and cheeks at the ends, on two steel arms. The fabric is
+    tinted per shop; the striped one has white stripes over the tint."""
+    e = asset('awning_stripe' if striped else 'awning')
+    W, D, z0, z1 = 2.4, 1.3, 3.0, 2.55
+    fab = M('white', 'T_')
+    ang = math.atan2(z0 - z1, D)
+    L = math.hypot(D, z0 - z1)
+    box(e, fab, (W, L, 0.03), (0, -D / 2, (z0 + z1) / 2), rot=(ang, 0, 0))
+    if striped:
+        n = 8
+        for i in range(0, n, 2):
+            x = -W / 2 + (i + 0.5) * W / n
+            box(e, M('white'), (W / n, L + 0.002, 0.034), (x, -D / 2, (z0 + z1) / 2 + 0.002), rot=(ang, 0, 0))
+    box(e, fab, (W, 0.03, 0.26), (0, -D, z1 - 0.13))                                   # valance
+    if striped:
+        for i in range(0, 8, 2):
+            box(e, M('white'), (W / 8, 0.034, 0.262), (-W / 2 + (i + 0.5) * W / 8, -D, z1 - 0.13))
+    box(e, M('white'), (W, 0.035, 0.03), (0, -D - 0.002, z1 - 0.245))                  # hem piping
+    for x in (-W / 2 + 0.015, W / 2 - 0.015):                                           # cheeks
+        bm = bmesh.new()
+        vs = [bm.verts.new(v) for v in [(x, 0, z0), (x, -D, z1), (x, -D, z1 - 0.26), (x, 0, z0 - 0.5)]]
+        bm.faces.new(vs)
+        me = bpy.data.meshes.new('cheek')
+        bm.to_mesh(me)
+        o = bpy.data.objects.new('cheek', me)
+        bpy.context.scene.collection.objects.link(o)
+        sol = o.modifiers.new('sol', 'SOLIDIFY')
+        sol.thickness = 0.03
+        _finish(o, e, fab)
+    for x in (-W / 2 + 0.2, W / 2 - 0.2):                                               # folding arms
+        tube(e, M('steel'), (x, 0, z0 - 0.75), (x, -D + 0.05, z1 - 0.02), 0.018, verts=6)
+    box(e, M('dark'), (W, 0.1, 0.12), (0, -0.05, z0 + 0.04), bevel=0.02)                 # the roller box
+    return e
+
+
+def noren():
+    """A noren: a split cloth curtain hanging across a shop's doorway from a wooden rod at 2.25 m (tinted)."""
+    e = asset('noren')
+    box(e, M('darkwood'), (1.6, 0.05, 0.05), (0, -0.16, 2.27))
+    for x in (-0.78, 0.78):
+        box(e, M('darkwood'), (0.04, 0.16, 0.04), (x, -0.08, 2.27))
+    cloth = M('white', 'T_')
+    for i in range(4):
+        x = -0.6 + i * 0.4
+        box(e, cloth, (0.37, 0.02, 0.85), (x, -0.16, 1.82), bevel=0.005)
+        box(e, M('white'), (0.2, 0.024, 0.2), (x, -0.165, 1.9))                     # the crest (a pale roundel)
+    return e
+
+
+def stools():
+    """Three counter stools in a row (red seats, tinted; chrome legs and a foot ring)."""
+    e = asset('stools')
+    seat = M('white', 'T_')
+    for x in (-0.6, 0.0, 0.6):
+        cyl(e, seat, 0.19, 0.08, (x, 0, 0.7), verts=14, bevel=0.02)
+        cyl(e, M('steel'), 0.035, 0.66, (x, 0, 0.35), verts=8)
+        ring(e, M('steel'), 0.14, 0.012, (x, 0, 0.28), maj=12, mn=4)
+        cyl(e, M('dark'), 0.17, 0.03, (x, 0, 0.015), verts=12)
+    return e
+
+
+def menu_case():
+    """A restaurant's display case of plastic food: a wooden cabinet, a lit glass case with dishes on two shelves,
+    a price strip; it glows from inside."""
+    e = asset('menu_case')
+    box(e, M('darkwood'), (1.1, 0.45, 0.8), (0, -0.25, 0.4), bevel=0.02)
+    box(e, M('black'), (1.14, 0.49, 0.05), (0, -0.25, 0.82))
+    box(e, mat('G_case', (0.95, 0.92, 0.82)), (1.04, 0.38, 0.6), (0, -0.25, 1.15))
+    box(e, M('dark'), (1.12, 0.47, 0.05), (0, -0.25, 1.47), bevel=0.01)
+    dish = [(0.95, 0.55, 0.2), (0.85, 0.3, 0.2), (0.98, 0.86, 0.5), (0.5, 0.72, 0.35), (0.92, 0.92, 0.88), (0.7, 0.42, 0.28)]
+    for r, z in enumerate((0.88, 1.12)):
+        for c in range(3):
+            x = -0.34 + c * 0.34
+            cyl(e, M('white'), 0.12, 0.03, (x, -0.3, z), verts=12)
+            ball(e, M(dish[(r * 3 + c) % len(dish)]), 0.09, (x, -0.3, z + 0.06), scale=(1, 1, 0.6), sub=1)
+            box(e, M('white'), (0.16, 0.012, 0.04), (x, -0.45, z - 0.01))
+    box(e, M('red'), (1.04, 0.02, 0.08), (0, -0.475, 0.72))
+    return e
+
+
+def sign_stand():
+    """A standing shop sign on the pavement: a tall lit box on a weighted base, a coloured frame (tinted) and a
+    glowing face with bold blocks of lettering (unreadable shapes, no real text)."""
+    e = asset('sign_stand')
+    box(e, M('dark'), (0.6, 0.45, 0.1), (0, 0, 0.05), bevel=0.02)
+    box(e, M('white', 'T_'), (0.5, 0.28, 1.6), (0, 0, 0.95), bevel=0.025)
+    for y in (-0.145, 0.145):
+        box(e, mat('G_signface', (0.98, 0.95, 0.88)), (0.4, 0.01, 1.42), (0, y, 0.95))
+        for i, h in enumerate((0.2, 0.17, 0.2, 0.15, 0.18)):
+            box(e, mat('G_signink', (0.75, 0.12, 0.12)), (0.26, 0.012, h), (0, y * 1.03, 1.5 - i * 0.24))
+    box(e, M('white', 'T_'), (0.56, 0.32, 0.06), (0, 0, 1.78), bevel=0.02)
+    return e
+
+
+def lantern():
+    """A pair of red paper lanterns on a bracket by an izakaya's door, at about 2.4 m; they glow."""
+    e = asset('lantern')
+    for x in (-0.55, 0.55):
+        tube(e, M('black'), (x, 0, 2.75), (x, -0.4, 2.75), 0.015, verts=5)
+        cyl(e, M('black'), 0.006, 0.12, (x, -0.4, 2.69), verts=4)
+        ball(e, mat('G_lantern', (1.0, 0.3, 0.18)), 0.2, (x, -0.4, 2.4), scale=(1, 1, 1.35), sub=2)
+        cyl(e, M('black'), 0.13, 0.05, (x, -0.4, 2.67), verts=10)
+        cyl(e, M('black'), 0.13, 0.05, (x, -0.4, 2.13), verts=10)
+        box(e, M('black'), (0.12, 0.01, 0.26), (x, -0.61, 2.4))  # a painted character band (abstract)
+    return e
+
+
+def plants():
+    """A cluster of potted plants by a shop door: terracotta and glazed pots, leaves tinted."""
+    e = asset('plants')
+    leaf = M('white', 'T_')
+    for (x, y, r, h, pc) in [(-0.3, -0.05, 0.2, 0.36, (0.76, 0.42, 0.3)), (0.12, -0.1, 0.16, 0.3, (0.22, 0.34, 0.5)), (0.42, 0.0, 0.13, 0.24, (0.88, 0.85, 0.78))]:
+        cyl(e, M(pc), r, h, (x, y, h / 2), r2=r * 0.78, verts=12)
+        cyl(e, M('soil'), r * 0.92, 0.02, (x, y, h - 0.01), verts=12)
+        for k, (dx, dy, dz, rr) in enumerate([(0, 0, 0.28, 0.24), (0.1, 0.05, 0.42, 0.18), (-0.1, -0.03, 0.4, 0.17), (0.02, -0.06, 0.58, 0.13)]):
+            ball(e, leaf, rr * r / 0.2, (x + dx * r / 0.2, y + dy, h + dz * r / 0.2), sub=1)
+    box(e, M('wood'), (0.3, 0.3, 0.06), (0.12, -0.1, 0.0))
+    marker(e, 'crown', (0, -0.05, 0.6))
+    return e
+
+
+def crates():
+    """Stacked plastic drink crates and a cardboard box behind a shop."""
+    e = asset('crates')
+    cols = [(0.86, 0.2, 0.18), (0.95, 0.75, 0.15), (0.2, 0.42, 0.75)]
+    for i, (x, z) in enumerate([(-0.25, 0.15), (-0.25, 0.45), (0.22, 0.15), (-0.25, 0.75)]):
+        c = M(cols[i % 3])
+        box(e, c, (0.45, 0.34, 0.28), (x, 0, z), bevel=0.02)
+        box(e, M('dark'), (0.36, 0.36, 0.2), (x, 0, z + 0.02))
+    box(e, M((0.72, 0.56, 0.38)), (0.4, 0.34, 0.32), (0.22, 0.0, 0.45), bevel=0.01)
+    box(e, M((0.82, 0.76, 0.6)), (0.4, 0.06, 0.32), (0.22, -0.15, 0.45))
+    return e
+
+
+# ---------------------------------------------------------------- street furniture (against walls and kerbs)
+def util_box():
+    """A roadside electrical cabinet: a big grey-green box on a plinth, vents, a warning sticker and flyers."""
+    e = asset('util_box')
+    body = M('white', 'T_')
+    box(e, M('conc'), (1.0, 0.6, 0.12), (0, 0, 0.06), bevel=0.02)
+    box(e, body, (0.9, 0.5, 1.25), (0, 0, 0.74), bevel=0.03)
+    box(e, body, (0.96, 0.56, 0.06), (0, 0, 1.38), bevel=0.02)
+    for x in (-0.22, 0.22):
+        box(e, M('midgrey'), (0.38, 0.01, 1.05), (x, -0.255, 0.72))
+    for i in range(5):
+        box(e, M('dark'), (0.2, 0.012, 0.02), (0.22, -0.262, 1.1 + i * 0.04))
+    box(e, M('yellow'), (0.12, 0.012, 0.1), (-0.22, -0.262, 1.12))
+    box(e, M((0.95, 0.95, 0.92)), (0.18, 0.012, 0.24), (-0.25, -0.262, 0.8))
+    box(e, M((0.98, 0.6, 0.7)), (0.14, 0.012, 0.18), (0.2, -0.262, 0.62))
+    return e
+
+
+def bins():
+    """A pair of recycling bins: one for cans and bottles, one for burnables, round and slot openings."""
+    e = asset('bins')
+    for x, c in ((-0.3, (0.2, 0.5, 0.85)), (0.3, (0.3, 0.6, 0.35))):
+        box(e, M(c), (0.5, 0.45, 0.85), (x, 0, 0.43), bevel=0.04)
+        box(e, M('dark'), (0.52, 0.47, 0.06), (x, 0, 0.88), bevel=0.02)
+        cyl(e, M('black'), 0.09, 0.02, (x, -0.226, 0.66), rot=(math.pi / 2, 0, 0), verts=12)
+        box(e, M('white'), (0.36, 0.01, 0.08), (x, -0.228, 0.42))
+    return e
+
+
+def bike_rack():
+    """A row of three steel hoop stands for bicycles (2.2 m)."""
+    e = asset('bike_rack')
+    st = M('steel')
+    for x in (-0.8, 0.0, 0.8):
+        for y in (-0.35, 0.35):
+            tube(e, st, (x, y, 0.0), (x, y, 0.62), 0.03, verts=8)
+        tube(e, st, (x, -0.35, 0.62), (x, 0.35, 0.62), 0.03, verts=8)
+    return e
+
+
+def signpost():
+    """A street signpost: a slim galvanised pole with a round regulatory sign and a rectangular blue plate (blank
+    symbols only)."""
+    e = asset('signpost')
+    cyl(e, M('steel'), 0.035, 2.8, (0, 0, 1.4), verts=8)
+    cyl(e, M('red'), 0.3, 0.03, (0, -0.05, 2.45), rot=(math.pi / 2, 0, 0), verts=20)
+    cyl(e, M('blue'), 0.24, 0.032, (0, -0.052, 2.45), rot=(math.pi / 2, 0, 0), verts=20)
+    box(e, M('white'), (0.3, 0.036, 0.06), (0, -0.053, 2.45))
+    box(e, M('blue'), (0.5, 0.03, 0.3), (0, -0.05, 1.98), bevel=0.01)
+    box(e, M('white'), (0.12, 0.034, 0.16), (-0.12, -0.052, 1.98))
+    cyl(e, M('steel'), 0.04, 0.04, (0, 0, 2.8), verts=8)
+    return e
+
+
+def planter_long():
+    """A long concrete kerbside planter with a low hedge."""
+    e = asset('planter_long')
+    box(e, M('conc'), (1.8, 0.55, 0.5), (0, 0, 0.25), bevel=0.03)
+    box(e, M('soil'), (1.7, 0.45, 0.04), (0, 0, 0.5))
+    leaf = M('white', 'T_')
+    for i in range(6):
+        ball(e, leaf, 0.24 + 0.04 * (i % 2), (-0.72 + i * 0.29, 0.0, 0.66 + 0.03 * (i % 3)), scale=(1.1, 1, 0.9), sub=1)
+    marker(e, 'crown', (0, 0, 0.55))
+    return e
+
+
+def ac_ground():
+    """An outdoor AC condenser standing on the ground against a wall (alleys, shop sides), with its pipework."""
+    e = asset('ac_ground')
+    box(e, M('dark'), (0.86, 0.36, 0.1), (0, -0.2, 0.05))
+    box(e, M('acwhite'), (0.8, 0.3, 0.6), (0, -0.2, 0.4), bevel=0.025)
+    cyl(e, M('dark'), 0.2, 0.03, (-0.1, -0.355, 0.4), rot=(math.pi / 2, 0, 0), verts=18)
+    for i in range(5):
+        box(e, M('midgrey'), (0.4, 0.012, 0.012), (-0.1, -0.37, 0.26 + i * 0.07))
+    tube(e, M('acwhite'), (0.42, -0.15, 0.35), (0.42, -0.04, 0.35), 0.03, verts=6)
+    cyl(e, M('acwhite'), 0.035, 1.4, (0.42, -0.04, 1.05), verts=6)
+    return e
+
 def build_all():
     builders = [vending, bicycle, scooter, cone, barrier, aboard, planter, hydrant, trash, lamp, pole,
                 lambda: signal('R'), lambda: signal('L'), tree, conifer, shrub, watertower, tank,
-                lambda: fescape(False), lambda: fescape(True), balcony, balconette, ac_wall, window_box, bollard]
+                lambda: fescape(False), lambda: fescape(True), balcony, balconette, ac_wall, window_box, bollard,
+                balc_jp, laundry, pipe, meters,
+                lambda: awning(False), lambda: awning(True), noren, stools, menu_case, sign_stand, lantern, plants, crates,
+                util_box, bins, bike_rack, signpost, planter_long, ac_ground]
     x = 0.0
     for b in builders:
         e = b()
