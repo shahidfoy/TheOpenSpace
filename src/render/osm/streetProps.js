@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMaterial, lineMaterial, glowMaterial } from './osmShaders.js';
-import { streetKit, loadStreetKit } from './streetKit.js';
+import { streetHq, streetKit, loadStreetKit } from './streetKit.js';
 
 // STREET FURNITURE AND SHOP SIGNS for one OSM tile: rounded anime trees, street lamps, utility poles with
 // overhead wires (Asia and the Americas), and a sign over every real shop with its real name from OSM.
@@ -245,6 +245,15 @@ export class StreetProps {
         const A = K[name];
         if (!cnt[t] || !A) return null;
         const r = {};
+        // the detailed models (near you; the kit piece takes over farther out: see OsmLayer's prop cells)
+        const H = streetHq()[name];
+        if (H?.length) r.hq = H.map((v, vi) => {
+          const m = new THREE.InstancedMesh(v.geo, this.hqMat(v), cnt[t]);
+          m.name = `${name}:hq${vi}`; m.count = 0; m.userData.lod = 'near';
+          m.castShadow = t <= 4 || t === 19 || t === 20; m.receiveShadow = true;
+          cg.add(m);
+          return m;
+        });
         for (const [k, mat] of A.all ? [['all', this.mat], ['glow', this.glowMat]] : [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
           if (!A[k]) continue;
           const m = new THREE.InstancedMesh(A[k], mat, cnt[t]);
@@ -253,6 +262,7 @@ export class StreetProps {
           // a few pixels, for a second full pass over it
           m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || (t >= 14 && t <= 17) || t === 19 || t === 20); m.receiveShadow = true;
           if (k === 'tint' || k === 'all') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3), 3);
+          if (r.hq && k !== 'glow') m.userData.lod = 'far';
           cg.add(m);
           r[k] = m;
         }
@@ -310,6 +320,10 @@ export class StreetProps {
         else if (type === 18) pick(region.asia ? [[0.95, 0.76, 0.15]] : region.americas ? [[0.95, 0.76, 0.15], [0.5, 0.52, 0.55]] : [[0.16, 0.17, 0.19], [0.5, 0.52, 0.55]], s2);
         else C.setRGB(1, 1, 1);
       }
+      if (r.hq) { // (the cherry, the third tree, only in East Asia)
+        const nv = type === 0 && !region.asia ? Math.min(2, r.hq.length) : r.hq.length;
+        const m = r.hq[Math.floor(((seed * 9.73) % 1) * nv)]; m.setMatrixAt(m.count++, M);
+      }
       for (const k of ['base', 'tint', 'all', 'glow']) {
         const m = r[k];
         if (!m) continue;
@@ -325,6 +339,13 @@ export class StreetProps {
     }
     this.wires(g, rd, groundY, (x, z) => groupOf(cellOf(x, z)));
     return g;
+  }
+
+  // a detailed prop's textured toon material (one per model, shared by every tile)
+  hqMat(v) {
+    this.hqMats ||= new Map();
+    if (!this.hqMats.has(v)) this.hqMats.set(v, propMaterial(this.U, this.ramp, { map: v.map }, 'osm-hq'));
+    return this.hqMats.get(v);
   }
 
   // cellOf(x, z): the group of the cell a tube piece goes in (drawn only near you, like small furniture); none: the tile

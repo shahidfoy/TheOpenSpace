@@ -172,6 +172,7 @@ export class OsmLayer {
     const q = this.view.app?.quality || 'ultra';
     const smallFar = q === 'ultra' ? 330 : q === 'high' ? 250 : 200;
     const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : 330;
+    const hqFar = q === 'ultra' ? 380 : q === 'high' ? 300 : 0; // (cells are 400 m: the camera's own cell and its neighbours' near halves)
     const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : 2800) : Infinity;
     for (const [key, t] of this.tiles) {
       if (t.state === 'loading') loading++;
@@ -192,7 +193,10 @@ export class OsmLayer {
               cg.visible = cd < propFar;
               if (cg.visible) for (const m of cg.children) {
                 if (m.userData.small == null) { const g = m.geometry; if (!g) { m.userData.small = false; continue; } g.boundingBox || g.computeBoundingBox(); m.userData.small = g.boundingBox.max.y - g.boundingBox.min.y < 2.5; }
-                if (m.userData.small) m.visible = cd < smallFar;
+                let vis = !m.userData.small || cd < smallFar;
+                // detailed props in the cells near you, the light kit pieces farther out
+                if (m.userData.lod) vis &&= (m.userData.lod === 'near') === (cd < hqFar);
+                m.visible = vis;
               }
             }
             // fire escapes, balconies, AC units and window boxes on the walls around you

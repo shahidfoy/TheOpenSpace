@@ -114,7 +114,8 @@ async function generate(name) {
   const dir = path.join(OUT, name);
   if (fs.existsSync(path.join(dir, 'original.glb'))) { console.log(`${name}: already generated`); return; }
   fs.mkdirSync(dir, { recursive: true });
-  const bp = path.join(BLUEPRINTS, name);
+  // prefer the detailed concept views (scripts/concept-sheets.py) over the bare blueprint
+  const cp = path.join(OUT, '..', 'concepts', name), bp = fs.existsSync(path.join(cp, 'right.png')) ? cp : path.join(BLUEPRINTS, name);
   const multi = HQ && fs.existsSync(path.join(bp, 'front.png'));
   const common = { model: MODEL, texture: true, pbr: true, texture_quality: HQ ? 'detailed' : 'standard', smart_low_poly: true, face_limit: HQ ? 16000 : 9000, auto_size: true };
   const { task_id } = multi

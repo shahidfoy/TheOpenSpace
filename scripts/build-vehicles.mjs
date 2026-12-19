@@ -21,6 +21,9 @@ const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 for (const n of names) {
   const src = path.join(SRC, n, 'original.glb'), dst = path.join(OUT, `${n}.glb`);
   if (!fs.existsSync(src)) { console.warn(`${n}: no original`); continue; }
-  execFileSync(npx, ['-y', '@gltf-transform/cli@4', 'optimize', src, dst, '--compress', 'draco', '--texture-compress', 'webp', '--texture-size', HQ && !PROPS.has(n) && !n.startsWith('tree') ? '2048' : '1024'], { stdio: 'inherit', shell: process.platform === 'win32' });
+  // street furniture and trees are drawn by the hundred: thinned to a few thousand triangles each
+  const prop = HQ && (PROPS.has(n) || n.startsWith('tree'));
+  const thin = prop ? ['--simplify', 'true', '--simplify-ratio', n.startsWith('tree') ? '0.18' : '0.25', '--simplify-error', '0.004'] : ['--simplify', 'false'];
+  execFileSync(npx, ['-y', '@gltf-transform/cli@4', 'optimize', src, dst, '--compress', 'draco', '--texture-compress', 'webp', '--texture-size', HQ && !prop ? '2048' : '1024', ...thin], { stdio: 'inherit', shell: process.platform === 'win32' });
   console.log(`${n}: ${(fs.statSync(dst).size / 1024).toFixed(0)} KB`);
 }

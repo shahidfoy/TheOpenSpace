@@ -1,0 +1,11 @@
+The detailed vehicles, street furniture and trees in this folder were generated for The Open Space with the Tripo3D
+API (model v3.1) on the project owner's paid Tripo account, whose terms give the account holder the rights to use,
+modify and distribute the outputs. Generic designs: no real makes, logos, liveries or protected emblems.
+
+Vehicles: our own kit vehicles (blender/build_vehicles.py) rendered as orthographic blueprints
+(blender/render_blueprints.py), redrawn as detailed concept sheets with OpenAI image editing on the owner's account
+(scripts/concept-sheets.py), then built from the four views with Tripo's multiview image-to-3D.
+Street furniture and trees: Tripo text-to-3D (prompts in scripts/tripo-generate.mjs, HQ_ITEMS).
+
+Pipeline: scripts/tripo-generate.mjs --hq → ../game-assets/hq/<name>/original.glb
+          scripts/build-vehicles.mjs --hq → public/hq/<name>.glb (Draco + WebP; props thinned with meshoptimizer)

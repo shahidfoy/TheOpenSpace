@@ -211,7 +211,9 @@ function convertKit(scene) {
 // the kit vehicles listed here. Each is fitted to its kit vehicle's box (so the kit's wheels, lights and seat line up),
 // its own baked wheels are cut out (the kit's spin and steer), and it's shaded with the street's toon look.
 // face: yaw that turns the file's front to -z (checked on each model's preview).
-export const HQ_BODIES = {};
+export const HQ_BODIES = {
+  tokyotaxi: { face: Math.PI },
+};
 const hqCache = new Map();
 function hqBody(kit, T) {
   const H = HQ_BODIES[kit];
@@ -242,23 +244,29 @@ function fitBody(scene, H, T) {
   g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
   g.scale(want.x / sz.x, want.y / sz.y, want.z / sz.z);
   g.translate((T.box.min.x + T.box.max.x) / 2, T.box.min.y, (T.box.min.z + T.box.max.z) / 2);
-  // cut the baked wheels out: triangles in each wheel's disc on the outer side
-  const p = g.attributes.position, keep = [];
+  // lift the baked wheels out into their own pieces (centred on the kit's axles), so the rig spins and steers them
+  const p = g.attributes.position, keep = [], wheelTris = T.wheels.map(() => []);
   for (let t = 0; t < p.count; t += 3) {
     let cx = 0, cy = 0, cz = 0;
     for (let k = 0; k < 3; k++) { cx += p.getX(t + k) / 3; cy += p.getY(t + k) / 3; cz += p.getZ(t + k) / 3; }
-    const inWheel = T.wheels.some((w) => Math.hypot(cy - w.pos.y, cz - w.pos.z) < w.R * 1.06 && Math.abs(cx) > Math.abs(w.pos.x) - Math.max(0.14, w.R * 0.55));
-    if (!inWheel) keep.push(t);
+    const wi = T.wheels.findIndex((w) => Math.hypot(cy - w.pos.y, cz - w.pos.z) < w.R * 1.04 && Math.abs(cx) > Math.abs(w.pos.x) - Math.max(0.14, w.R * 0.6) && Math.sign(cx || 1) === Math.sign(w.pos.x || cx || 1));
+    (wi < 0 ? keep : wheelTris[wi]).push(t);
   }
-  const out = new THREE.BufferGeometry();
-  for (const [name, a] of Object.entries(g.attributes)) {
-    const n = a.itemSize, src = a.array, dst = new Float32Array(keep.length * 3 * n);
-    keep.forEach((t, i) => dst.set(src.subarray(t * n, (t + 3) * n), i * 3 * n));
-    out.setAttribute(name, new THREE.BufferAttribute(dst, n));
-  }
-  out.computeVertexNormals();
+  const pick = (tris, shift) => {
+    const out = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) {
+      const n = a.itemSize, src = a.array, dst = new Float32Array(tris.length * 3 * n);
+      tris.forEach((t, i) => dst.set(src.subarray(t * n, (t + 3) * n), i * 3 * n));
+      out.setAttribute(name, new THREE.BufferAttribute(dst, n));
+    }
+    if (shift) out.translate(-shift.x, -shift.y, -shift.z);
+    out.computeVertexNormals();
+    return out;
+  };
+  const out = pick(keep);
+  const wheels = T.wheels.map((w, i) => (wheelTris[i].length > 20 ? pick(wheelTris[i], w.pos) : null));
   const mat = look ? propMaterial(look.U, look.ramp, { map }, 'veh-hq') : Object.assign(new THREE.MeshToonMaterial({ map }), { name: 'veh-hq' });
-  return { geo: out, mat };
+  return { geo: out, mat, wheels };
 }
 
 function kitInstance(T, spec, hq = null) {
@@ -278,14 +286,14 @@ function kitInstance(T, spec, hq = null) {
     rig.lights[k] = mat;
     add(g, mat, inner, false);
   }
-  for (const w of T.wheels) {
+  T.wheels.forEach((w, i) => {
     const n = new THREE.Group();
     n.position.copy(w.pos);
     n.rotation.order = 'YXZ';
-    add(w.geo, sharedBase(), n);
+    if (hq?.wheels[i]) add(hq.wheels[i], hq.mat, n); else add(w.geo, sharedBase(), n);
     root.add(n);
     rig.wheels.push({ node: n, front: w.front, R: w.R });
-  }
+  });
   for (const r of T.rotors) {
     const n = new THREE.Group();
     n.position.copy(r.pos);
