@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { vehicleModel, VEHICLE_SPECS } from '../drive/vehicleModels.js';
 import { PeopleRenderer, randomLook } from './streetPeople.js';
+import { NearCrowd } from '../chars/npcVrm.js';
 import { haptic } from '../../telegram.js';
 import { ROAD_LIFT } from './osmLayer.js';
 import { TrafficSignals } from './trafficSignals.js';
@@ -53,6 +54,7 @@ export class StreetLife {
     this.maxCars = low ? 12 : 24;
     this.maxPeds = low ? 60 : 130;
     this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, this.maxPeds + 40);
+    this.people.near = new NearCrowd(view, this.group); // the nearest few, drawn with the game's own VRM characters
     this.cafes = [];
     this.lightMat = { head: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.6, 3.8) }), tail: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2) }) };
     this.lightGeo = new THREE.BoxGeometry(0.32, 0.12, 0.05);
@@ -680,6 +682,7 @@ export class StreetLife {
     this.cafes = [];
     this.signals.clear();
     this.people.begin(); this.people.end();
+    this.people.near.clear();
     this.group.visible = false;
     this.idx = null;
   }

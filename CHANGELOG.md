@@ -26,6 +26,11 @@ All notable changes to this project are documented here. The format follows
   its motorway is filled, and a raised pavement drops to road level where another road crosses it.
 
 ### Changed
+- Pedestrians near you are drawn with the game's own character models (the closest 8 on HIGH, 9 on ULTRA, 4 on LOW,
+  within about 26 m), recoloured with each person's own hair and clothing colours and sized to their height, walking
+  with the player's animations without sliding feet, and posed to sit, text, call, film or cower. The crowd farther
+  away uses a smoother kit: tapered limbs with rounded joints, sloped shoulders, fingers, shaped shoes, hats that
+  fit, chunkier hair and faces that read across the street.
 - The city looks much closer to the art direction: warm facades (cream, peach, terracotta, small tile) with coloured
   trims and stone plinths, busy shop ground floors (deep awnings, noren curtains, shutters, lit display cases,
   stools, standing signs, plants, bikes), balconies with washing, AC units, downpipes and meters, overhead cables
