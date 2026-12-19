@@ -148,6 +148,9 @@ export class Police {
       }
       const want = Math.atan2(tx, -tz), err = Math.atan2(Math.sin(want - c.yaw), Math.cos(want - c.yaw));
       const I = { throttle: 1, steer: THREE.MathUtils.clamp(err * 2.2, -1, 1), handbrake: Math.abs(err) > 1.3 && c.speed > 8, boost: d > 60 };
+      // brake for the corner: the tyres hold about 1 g, so a sharp turn has to be taken slower (flat out, it slid
+      // wide into the corner building)
+      if (Math.abs(err) > 0.3 && c.speed > Math.max(9, 30 - Math.abs(err) * 25) + 2) I.throttle = -1;
       if (d < 9 && player.car && Math.abs(player.car.speed) < 3) I.throttle = c.speed > 1 ? -1 : 0; // pull up beside you
       if (!player.car && d < 12) I.throttle = c.speed > 0.5 ? -1 : 0; // on foot: stop near you
       if (Math.abs(err) > 2.2 && d < 25) { I.throttle = -1; I.steer = -I.steer; } // behind it: reverse round

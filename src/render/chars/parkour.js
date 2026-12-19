@@ -6,6 +6,7 @@ import * as THREE from 'three';
 // aligned boxes ({ min, max, kind: 'solid' | 'run' | 'climb' }); the character is a vertical cylinder (feet at pos).
 
 const G = 24, RUN = 6.2, SPRINT = 9.6, JUMP_V = 8.2, AIR_JUMP_V = 7.4;
+const WALK_MAX = 3.1; // m/s: slower than this on the ground, the walk plays instead of the run
 const WALLRUN_T = 1.6, WALLRUN_V = 9, CLIMB_V = 2.6, CLIMB_SIDE = 1.6, MANTLE_T = 0.5;
 const UP = new THREE.Vector3(0, 1, 0);
 const _w = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3(), _t = new THREE.Vector3(), _c = new THREE.Vector3();
@@ -357,8 +358,11 @@ export class Parkour {
     } else if (this.grounded) {
       if (this.landT > 0 && c.currentName === 'land') { /* let the landing play */ }
       else if (hs < 0.35) c.play(idle, { fade: 0.25 });
+      // walking pace (the stick part-pushed): a real walk, its stride matched to the speed, rather than the run
+      // slowed down (that slid the feet: the slowest run stride still covers ~3.4 m/s)
+      else if (hs < WALK_MAX && run === 'run' && c.actions.walk && !this.legs?.back) c.play('walk', { fade: 0.25, speed: clamp(hs / (c.walkSpeed || 1.8), 0.45, 1.75) });
       // backpedalling: the same stride, run in reverse
-      else if (hs < 7.4) c.play(run, { fade: 0.2, speed: clamp(hs / RUN, 0.55, 1.25) * (run === 'run' ? 1 : 0.9) * (this.legs?.back ? -1 : 1) });
+      else if (hs < 7.4) c.play(run, { fade: 0.2, speed: clamp(hs / RUN, 0.5, 1.25) * (run === 'run' ? 1 : 0.9) * (this.legs?.back ? -1 : 1) });
       else c.play('sprint', { fade: 0.2, speed: clamp(hs / SPRINT, 0.8, 1.2) });
     } else {
       const jumping = c.currentName === 'jump' && !c.done() && v.y > -2;

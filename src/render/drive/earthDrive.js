@@ -18,26 +18,29 @@ import { audio } from '../../audio/audio.js';
 // take the connecting road that keeps the heading), with a glowing gate every ~180 m. Beat your best time.
 
 const G = 9.81;
+// brake: deceleration from the brakes alone (m/s²); rolling and air drag add ~0.5 more. Road cars stop at about
+// 1 g (100 km/h to rest in ~38 m), performance cars a little harder, heavy vehicles and bicycles well short of it.
+// lat: the most cornering a tall, heavy vehicle takes before it would tip (in g); the rest go by their grip.
 export const CARS = {
-  sedan: { vmax: 52, accel: 7.5, brake: 16, steer: 0.6, grip: 7, wheelbase: 2.55 },
-  taxi: { vmax: 50, accel: 7, brake: 15, steer: 0.58, grip: 7, wheelbase: 2.7 },
-  police: { vmax: 64, accel: 9.5, brake: 19, steer: 0.58, grip: 8.5, wheelbase: 2.85, siren: true },
-  van: { vmax: 40, accel: 5, brake: 12, steer: 0.5, grip: 6, wheelbase: 3.1 },
-  bus: { vmax: 26, accel: 3, brake: 9, steer: 0.42, grip: 6, wheelbase: 6.3 },
-  truck: { vmax: 30, accel: 3.6, brake: 10, steer: 0.45, grip: 6, wheelbase: 4.7 },
-  sports: { vmax: 86, accel: 12, brake: 20, steer: 0.55, grip: 10, wheelbase: 2.5 },
-  kei: { vmax: 38, accel: 6.5, brake: 15, steer: 0.68, grip: 7.5, wheelbase: 2.25 }, // slow, but it turns on a coin
-  tokyotaxi: { vmax: 48, accel: 7, brake: 15, steer: 0.6, grip: 7, wheelbase: 2.75 },
-  londoncab: { vmax: 46, accel: 6.5, brake: 15, steer: 0.72, grip: 7, wheelbase: 2.95 }, // the famous tight turning circle
-  muscle: { vmax: 80, accel: 13.5, brake: 16, steer: 0.5, grip: 7.5, wheelbase: 3.05 }, // all shove, loose at the back
-  supercar: { vmax: 100, accel: 14.5, brake: 23, steer: 0.55, grip: 12, wheelbase: 2.74 },
-  ambulance: { vmax: 46, accel: 6, brake: 14, steer: 0.5, grip: 6.5, wheelbase: 4.0, siren: true },
-  firetruck: { vmax: 34, accel: 4, brake: 11, steer: 0.44, grip: 6, wheelbase: 5.7, siren: true },
-  policebike: { vmax: 76, accel: 11, brake: 19, steer: 0.5, grip: 9.5, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.8, riderZ: 0.2, siren: true },
+  sedan: { vmax: 52, accel: 7.5, brake: 9.8, steer: 0.6, grip: 7, wheelbase: 2.55 },
+  taxi: { vmax: 50, accel: 7, brake: 9.5, steer: 0.58, grip: 7, wheelbase: 2.7 },
+  police: { vmax: 64, accel: 9.5, brake: 11, steer: 0.58, grip: 8.5, wheelbase: 2.85, siren: true },
+  van: { vmax: 40, accel: 5, brake: 8, steer: 0.5, grip: 6, wheelbase: 3.1, lat: 0.8 },
+  bus: { vmax: 26, accel: 3, brake: 6.5, steer: 0.42, grip: 6, wheelbase: 6.3, lat: 0.5 },
+  truck: { vmax: 30, accel: 3.6, brake: 6.5, steer: 0.45, grip: 6, wheelbase: 4.7, lat: 0.55 },
+  sports: { vmax: 86, accel: 12, brake: 11.5, steer: 0.55, grip: 10, wheelbase: 2.5 },
+  kei: { vmax: 38, accel: 6.5, brake: 9, steer: 0.68, grip: 7.5, wheelbase: 2.25 }, // slow, but it turns on a coin
+  tokyotaxi: { vmax: 48, accel: 7, brake: 9.5, steer: 0.6, grip: 7, wheelbase: 2.75 },
+  londoncab: { vmax: 46, accel: 6.5, brake: 9.5, steer: 0.72, grip: 7, wheelbase: 2.95 }, // the famous tight turning circle
+  muscle: { vmax: 80, accel: 13.5, brake: 10, steer: 0.5, grip: 7.5, wheelbase: 3.05 }, // all shove, loose at the back
+  supercar: { vmax: 100, accel: 14.5, brake: 12.5, steer: 0.55, grip: 12, wheelbase: 2.74 },
+  ambulance: { vmax: 46, accel: 6, brake: 8, steer: 0.5, grip: 6.5, wheelbase: 4.0, lat: 0.7, siren: true },
+  firetruck: { vmax: 34, accel: 4, brake: 7, steer: 0.44, grip: 6, wheelbase: 5.7, lat: 0.5, siren: true },
+  policebike: { vmax: 76, accel: 11, brake: 10, steer: 0.5, grip: 9.5, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.8, riderZ: 0.2, siren: true },
   // two wheels: lean into turns, a rider on the seat (seat: height of the saddle, m)
-  motorbike: { vmax: 72, accel: 10.5, brake: 18, steer: 0.5, grip: 9, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.75, riderZ: 0.2 },
-  moped: { vmax: 17, accel: 5, brake: 10, steer: 0.62, grip: 8, wheelbase: 1.22, bike: true, seat: 0.93, wid: 0.6, riderZ: 0.3 },
-  bicycle: { vmax: 13, accel: 2.4, brake: 7, steer: 0.62, grip: 8, wheelbase: 1.05, bike: true, seat: 0.9, wid: 0.6, riderZ: 0.3, pedal: true },
+  motorbike: { vmax: 72, accel: 10.5, brake: 9.5, steer: 0.5, grip: 9, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.75, riderZ: 0.2 },
+  moped: { vmax: 17, accel: 5, brake: 7.5, steer: 0.62, grip: 8, wheelbase: 1.22, bike: true, seat: 0.93, wid: 0.6, riderZ: 0.3 },
+  bicycle: { vmax: 13, accel: 2.4, brake: 5.5, steer: 0.62, grip: 8, wheelbase: 1.05, bike: true, seat: 0.9, wid: 0.6, riderZ: 0.3, pedal: true },
 };
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 // the underglow's pool of light on the road: a soft rounded rectangle
@@ -158,7 +161,15 @@ export class Car {
       // steering: less lock at speed; yaw rate from the bicycle model
       const want = THREE.MathUtils.clamp(I.steer, -1, 1) * s.steer * (1 - 0.65 * Math.min(1, Math.abs(v) / 45));
       this.steer += (want - this.steer) * Math.min(1, dt * 8);
-      const yawRate = (v * Math.tan(this.steer)) / s.wheelbase;
+      let yawRate = (v * Math.tan(this.steer)) / s.wheelbase;
+      // the tyres can only pull so hard: about 1 g for a road car, more for grippy ones. Asking for a tighter turn
+      // than that at speed washes the front out (understeer, the tyres squeal) instead of the car turning on a pin.
+      // The handbrake lets the rear step out, so a drift still rotates well past it.
+      const cap = ((s.lat ?? (0.8 + s.grip * 0.035)) * G * (I.handbrake ? 1.7 : 1)) / Math.max(Math.abs(v), 1);
+      if (Math.abs(yawRate) > cap) {
+        if (!s.pedal) this.slip = Math.max(this.slip, Math.min(0.8, (Math.abs(yawRate) / cap - 1) * 0.5));
+        yawRate = Math.sign(yawRate) * cap;
+      }
       this.yaw += yawRate * dt * (I.handbrake ? 1.35 : 1);
       // grip: sideways velocity bleeds off (much less with the handbrake: drift)
       const grip = I.handbrake ? s.grip * 0.18 : s.grip;

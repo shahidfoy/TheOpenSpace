@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Cars corner and brake like real cars. Taking a turn too fast now runs the car wide with squealing, smoking tyres
+  (about 1 g of grip for a road car, more for sports cars, less for buses and trucks) instead of spinning it on the
+  spot, and the brakes stop a car from 100 km/h in about 36 m instead of 24 m. The handbrake still drifts. Police
+  cars brake for corners.
+- Traffic cars sit on hills: they pitch with the slope and lean with the camber instead of staying level with their
+  wheels in the road.
+- On foot at walking pace (the stick part-pushed), your character walks, with a stride that matches the speed,
+  instead of a slowed-down run with sliding feet.
 - On foot, you no longer sink into roads or float above pavements. Feet, cars and pedestrians now rest on the road,
   pavement and path surfaces as they are drawn, instead of on an estimate that was up to 0.4 m out.
 - Roofs: you stand on the drawn roof, walk up and down pitched roofs on the slope, and stop at a flat roof's

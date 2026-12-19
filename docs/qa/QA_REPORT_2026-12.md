@@ -1,0 +1,111 @@
+# QA, realism and polish pass: Earth streets (Dec 2026)
+
+A play-test and fix pass on the Earth street game (driving, on foot, traffic, people), measured against real
+cars and real streets. It follows the review in [EARTH_GAME_PLAN.md](../EARTH_GAME_PLAN.md).
+
+## How it was tested, and what could not be
+
+- **Browser:** headless Chromium with software WebGL (SwiftShader) on a 4-core cloud machine, no GPU. Drawing runs
+  well under 1 fps there, so the game logic was run in real time with drawing switched off, and frames were drawn
+  only for the screenshots. Frame rates and GPU cost could **not** be measured; the numbers below are draw calls,
+  triangles and CPU time.
+- **Street data:** the OpenStreetMap tile host (tiles.openfreemap.org), the satellite imagery host and Open-Meteo
+  were blocked from this machine. The street tiles were replaced by a generated Manhattan-style grid in the real
+  OpenMapTiles format (avenues, one-way streets, blocks of buildings 12–185 m tall, shops, a park), served to the
+  game's own tile worker. Real terrain (AWS Terrarium) did load, so hills are real: San Francisco's Nob Hill was
+  used for slopes. **Real city layouts, real building shapes, the satellite view and live weather were not tested.**
+- **Not tested:** audio (headless), touch input on a phone, planes and gliders, combat, missions and the garage,
+  the space game.
+- **Method:** numeric tests run the game's own `Car` model on flat ground at 60 Hz; play-tests drive and walk with
+  the keyboard (and a scaled stick for walking pace) and log state every step; a 40–60 s watch of the city counts
+  traffic overlaps, cars or people inside buildings, and how far traffic cars are tilted off the road surface.
+
+![Baseline drive](baseline-drive.jpg)
+
+## Issues found (by how much a player feels them)
+
+| # | Issue | Severity | Evidence | Status |
+|---|---|---|---|---|
+| 1 | Cars corner at 5–14 g at speed: a tap of the steering at 90 km/h turns the car on a pin. Real road cars hold about 0.9–1.0 g, supercars 1.2–1.3 g. | High | Full lock at 29/54/90/126 km/h: taxi 2.5 / 5.0 / 8.9 / 12.2 g | **Fixed** |
+| 2 | Brakes stop at 1.6–2.5 g (100 km/h to rest in 16–24 m). Real cars stop at about 1 g, about 36–40 m. | High | Taxi 23.7 m, supercar 15.8 m | **Fixed** |
+| 3 | Traffic cars stay level on hills: the front wheels sink into the road going uphill and the car floats going down. | Medium | Up to 14.5° of slope under a level car on Nob Hill; 749 tilted car-samples in 40 s | **Fixed** |
+| 4 | On foot at walking pace (stick part-pushed, the normal case on phones) the run clip is slowed to its floor of 0.55x, whose stride still covers ~3.4 m/s: at 1.2 m/s the feet slide about 2 m/s. | Medium | Stick 0.2 → 1.24 m/s body speed, run stride 3.4 m/s | **Fixed** |
+| 5 | Police cars drive flat out into every corner. With realistic grip they would slide wide, so they needed to brake for turns. | Medium (caused by fix 1) | | **Fixed** |
+| 6 | Console noise: repeated `toNonIndexed(): already non-indexed` warnings from the tree and shrub models. | Low | Every street load | **Fixed** |
+| 7 | The car only collides with buildings and traffic: kerbs, lamp posts, hydrants and trees can be driven through. | Medium | Seen in the play-test (onto the pavement and grass) | Open |
+| 8 | The chase camera only avoids buildings: lamp posts and trees can sit between it and the player (they dither out only within 2.6 m). | Low | Walking play-test | Open |
+| 9 | Draw calls: 192 at low quality and 286 at ultra in Midtown, above the plan's phone budget of 250. 3.9 M triangles in view, mostly building meshes. | Medium | `renderer.info` | Open (needs a real GPU to measure) |
+| 10 | Keyboard has no walk: W always runs at 6.2 m/s (sprint 9.6 m/s, faster than a real sprinter). Walking is only reachable with the stick. | Low | | Open |
+| 11 | Faint speckle on the asphalt beside the car in software rendering. It is not the shadow map (it stays with shadows off). Could be SwiftShader precision on the road shader's noise; needs a look on a real GPU. | Low | Screenshots | Not confirmed |
+
+Checked and fine: traffic cars never overlapped each other, never entered a building, and no pedestrian was inside
+a building in 60 s of watching; feet stand on the pavement (0.00 m off); the build passes; there were no script
+errors in any run. The game logic costs 16–23 ms a frame on this slow software machine (a real CPU is several times
+faster); the CPU profile has no hot spot (the largest is building collision lookups at 2.5%), so the cost is in
+drawing.
+
+## What changed
+
+**Driving: grip-limited cornering** (`src/render/drive/earthDrive.js`). The bicycle model's yaw rate is now capped by
+what the tyres can hold: about 1.05 g for a road car (from its `grip`), up to 1.22 g for the supercar, and a lower
+rollover limit for tall vehicles (`lat`: van 0.8, ambulance 0.7, truck 0.55, bus and fire engine 0.5). Asking for
+more than that at speed washes the front out instead: the car runs wide, and the tyres squeal, smoke and leave skid
+marks (the existing slip feedback). The handbrake still lets the rear step out, so drifts rotate well past the
+limit. Low-speed manoeuvring is unchanged (the cap only bites above walking pace).
+
+![Understeer](understeer.jpg)
+
+**Driving: real braking distances** (`earthDrive.js`, `CARS`). Each vehicle's brake deceleration was set from real
+figures, with rolling and air drag on top: road cars about 1.05–1.1 g, sports and supercars 1.25–1.4 g, buses and
+trucks about 0.75 g, a bicycle 0.65 g.
+
+| Vehicle | 100–0 km/h before | after | Full-lock cornering at 90 km/h before | after |
+|---|---|---|---|---|
+| Taxi | 23.7 m (1.60 g) | 36.2 m (1.06 g) | 8.9 g | 1.04 g |
+| Sedan | 22.3 m (1.72 g) | 35.2 m (1.09 g) | 9.9 g | 1.04 g |
+| Sports | 18.1 m (2.15 g) | 30.4 m (1.27 g) | 10.9 g | 1.16 g |
+| Supercar | 15.8 m (2.46 g) | 28.1 m (1.37 g) | 10.8 g | 1.24 g |
+| Bus | 38.0 m (1.01 g) | 50.6 m (0.76 g) | 2.3 g | 0.49 g |
+| Motorbike | 20.0 m (1.93 g) | 36.2 m (1.07 g) | 16.1 g | 1.12 g |
+
+Acceleration, top speed, coasting (100 → 50 km/h in 12 s, about right for a car in gear) and low-speed turning
+circles (taxi 4.7 m) were already believable and are unchanged.
+
+**Police AI braking for corners** (`src/render/drive/police.js`). Pursuit cars now brake when the turn ahead is
+sharper than they can take at their speed, instead of holding full throttle. A 48 s chase test still brought three
+units and kept them within 25 m half of the time.
+
+**Traffic on hills** (`src/render/osm/streetLife.js`). Each traffic car samples the ground under its nose, tail and
+both sides, then pitches with the slope and leans with the camber (smoothed, snapped on spawn), the same convention
+as the player's car.
+
+![Traffic on hills](traffic-on-hills.jpg)
+
+**A real walk at walking pace** (`src/render/chars/katana.js`, `vrmChar.js`, `parkour.js`). The Mixamo walk was
+already retargeted onto every character for the sword guard; it is now also added as a plain `walk` clip, with its
+stride speed on that body (1.66 m/s for the default character). Below 3.1 m/s on the ground, unarmed, the walk plays
+with its speed matched to the body's (0.45x–1.75x); above that the run takes over as before. With the sword or gun
+out, the existing armed clips are unchanged.
+
+| Stick | Body speed | Clip before | Clip after | Stride speed after |
+|---|---|---|---|---|
+| 0.2 | 1.24 m/s | run at 0.55x (3.4 m/s stride) | walk 0.75x | 1.24 m/s |
+| 0.35 | 2.17 m/s | run at 0.55x (3.4 m/s stride) | walk 1.31x | 2.17 m/s |
+| 0.5 | 3.10 m/s | run at 0.55x (3.4 m/s stride) | walk 1.75x | 3.10 m/s |
+| 0.75 | 4.65 m/s | run 0.75x | run 0.75x | 4.65 m/s |
+
+![Walking pace](walking-pace.jpg)
+
+**Console noise** (`src/render/osm/streetProps.js`). Icosahedron crowns are already non-indexed, so they are no
+longer converted again.
+
+## Recommendations for the next iteration
+
+1. **Test on a real phone and a real GPU** with the real tiles: frame time, draw calls and the asphalt speckle (#11).
+2. **Kerbs and street furniture as colliders (#7):** a kerb bump (a small vertical kick and a scrape) and solid lamp
+   posts, hydrants and trees would make the streets feel physical. The prop instances already have positions.
+3. **Draw calls (#9):** merge each tile's building meshes by material, and drop distant tiles to a simpler mesh.
+4. **A walk key on keyboard (#10)**, e.g. hold Alt or toggle Caps Lock, now that a walk clip exists.
+5. **Chase camera against props (#8):** include poles and trunks in the camera's pull-in test.
+6. **Tyre load transfer:** with cornering now grip-limited, braking in a turn could cut grip a little more, which
+   makes trail-braking and lift-off oversteer possible for the sportier cars.
