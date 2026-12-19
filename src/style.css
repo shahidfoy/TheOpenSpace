@@ -434,6 +434,13 @@ b, strong { font-weight: 600; }
 .toast.bad { border-color: rgba(255,90,79,0.45); color: var(--bad); }
 .toast.goal { border-color: var(--amber); color: #fff; box-shadow: 0 0 24px rgba(255,179,71,0.3); font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em; }
 .toast.out { opacity: 0; transform: translateY(-8px); }
+/* the car radio's station banner (GTA-style, top centre) */
+.radio-banner { position: fixed; top: 84px; left: 50%; transform: translateX(-50%); z-index: 30; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 22px 9px; background: var(--glass-2); border-bottom: 3px solid var(--tone); clip-path: var(--cut); opacity: 0; transition: opacity 0.4s, transform 0.4s; }
+.radio-banner.in { opacity: 1; animation: tin 0.25s ease-out; }
+.radio-banner.out { opacity: 0; transform: translate(-50%, -8px); }
+.radio-banner b { font-family: var(--mono); font-size: 20px; letter-spacing: 0.12em; color: var(--tone); text-shadow: 0 0 18px var(--tone); }
+.radio-banner i { font-style: normal; font-family: var(--mono); font-size: 11px; opacity: 0.7; letter-spacing: 0.1em; }
+.radio-banner span { font-size: 12.5px; opacity: 0.9; }
 @keyframes tin { from { opacity: 0; transform: translateY(-8px); } }
 
 .overlay { position: absolute; inset: 0; display: none; place-items: center; padding: 20px; background: radial-gradient(ellipse at 50% 40%, rgba(10,14,20,0.55), rgba(0,0,0,0.88)); z-index: 10; }

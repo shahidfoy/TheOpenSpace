@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { audio } from './audio/audio.js';
+import { radio } from './audio/radio.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -364,10 +365,23 @@ async function boot() {
     const onStreet = app.mode === 'earth' && app.earthView.streetLevel;
     audio.city.set(onStreet ? 1 : 0, onStreet ? app.earthView.osm.U.uNight.value : 0);
     if (!(app.mode === 'earth' && app.earthView.drive.active)) { audio.engine.set({ on: false }); audio.tyres.set(0); }
+    // the ambience mix, and the radio in any vehicle with an engine
+    const ev = app.earthView, earthOn = app.mode === 'earth';
+    const near = onStreet && ev.life?.peds ? ev.life.peds.reduce((n, p) => n + (p.pos && p.pos.distanceToSquared(ev.camera.position) < 900 ? 1 : 0), 0) : 0;
+    audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, Math.min(1, near / 14), earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0, dt);
+    radio.update(dt, { on: earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal, context: radioContext });
     adapt(dt);
   }
   requestAnimationFrame(frame);
   window.__app = app;
+  // for the DJ: the city, the live weather and the local time where you're driving
+  function radioContext() {
+    const ev = app.earthView, w = ev.info.wx;
+    const city = { tokyo: 'Tokyo', nyc: 'New York', london: 'London', paris: 'Paris' }[ev.life?.wardrobe?.region] || null;
+    const h = ev.info.local ? +ev.info.local.slice(0, 2) : null;
+    const hour = h == null ? null : `${h % 12 || 12} ${h < 12 ? 'A M' : 'P M'}`;
+    return { city, temp: w?.temp, sky: w?.text, hour };
+  }
 }
 
 boot().catch((e) => {

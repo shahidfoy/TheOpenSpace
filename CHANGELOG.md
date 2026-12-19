@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The car radio. Four stations of original music, made live in your browser so there's nothing to download:
+  NEON FM (city pop), KISSATEN (lo-fi), SHUTO 128 (acid techno) and HYPERLANE (drum and bass). Every song is
+  different, and the stations keep playing while you're tuned away, so you join a song partway through. Between
+  songs the DJ plays a jingle and reads out the song, the local time and the real weather in your city. Change
+  station with , and . or the 📻 button, or pick one on the phone's new RADIO tab.
+- Street sound: rain you can hear, the murmur of crowds around you, and wind that rises with your speed.
 - Each city's people dress like its own. Tokyo has office workers in dark suits and coats, oversized street
   fashion with wide trousers and long skirts, school kids in sailor uniforms and gakuran, and face masks. New
   York has hoodies, puffer jackets, caps and headphones. London has wool and trench coats and scarves, and Paris

@@ -126,6 +126,23 @@ class AudioEngine {
       // distant traffic rumble and a soft air hiss; quieter at night
       set: (lvl, night = 0) => { hum.level(lvl * (0.16 - night * 0.07), null, 0.5); hiss.level(lvl * 0.012, null, 0.5); },
     };
+    // THE AMBIENCE MIX on top: rain (a hiss and the patter on the ground), the murmur of a crowd around you, and
+    // wind that rises with your speed and height
+    const rain = new Noise(this, { type: 'highpass', freq: 2400, q: 0.5, bus: 'amb' });
+    const patter = new Noise(this, { type: 'bandpass', freq: 900, q: 0.8, bus: 'amb' });
+    const crowd = new Noise(this, { type: 'bandpass', freq: 520, q: 1.6, bus: 'amb' });
+    const wind = new Noise(this, { type: 'lowpass', freq: 400, q: 0.9, bus: 'amb' });
+    let ct = 0;
+    this.ambience = {
+      // rain 0..1, crowd 0..1 (people near you), wind 0..1
+      set: (rn = 0, cw = 0, wd = 0, dt = 0.016) => {
+        rain.level(rn * 0.05, null, 0.8); patter.level(rn * 0.04, null, 0.8);
+        ct += dt;
+        const chatter = 0.75 + 0.25 * Math.sin(ct * 2.3) * Math.sin(ct * 0.7 + 1); // voices rising and falling
+        crowd.level(cw * 0.05 * chatter, 420 + 220 * Math.sin(ct * 1.7) ** 2, 0.15);
+        wind.level(wd * 0.09, 250 + wd * 700, 0.4);
+      },
+    };
     this.siren = new Siren(this);
     this.rotor = new Rotor(this);
     const unlock = () => this.start();

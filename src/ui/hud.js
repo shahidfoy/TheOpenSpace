@@ -18,6 +18,7 @@ import { LIVERIES, FINISHES, ZONES, loadLivery, saveLivery } from '../render/mec
 import { Minimap } from './minimap.js';
 import { PerfOverlay } from './perf.js';
 import { audio } from '../audio/audio.js';
+import { radio, STATIONS } from '../audio/radio.js';
 import { FightHud } from './fightHud.js';
 import { CAR_PRICES } from '../render/drive/career.js';
 import { CONTACTS } from '../data/earthStory.js';
@@ -194,7 +195,11 @@ export class Hud {
       else if (e.code === 'KeyG' && this.app.canEnterShip()) this.act('enterShip');
       else if (e.code === 'KeyC') this.act('camView');
       else if (e.code === 'KeyP' && this.app.mode === 'earth' && (this.app.earthView.walk.active || this.app.earthView.drive.active)) this.open('phone');
+      // the car radio: . next station, , previous (GTA's keys)
+      else if ((e.code === 'Period' || e.code === 'Comma') && this.app.mode === 'earth' && this.app.earthView.drive.active) (e.code === 'Period' ? radio.next() : radio.prev());
     });
+    // the station banner, top centre, as you tune in or a new song starts
+    radio.onChange = (now) => this.radioBanner(now);
 
     S.onEvent((type, d) => {
       if (type === 'toast') this.toast(d.text, d.kind);
@@ -258,6 +263,7 @@ export class Hud {
       case 'buyCar': this.app.earthView.career.buyCar(arg); this.renderSheet(); return;
       case 'custom': { const [type, what, hex] = arg.split(':'); this.app.earthView.career.customise(type, what, hex === 'off' ? null : parseInt(hex, 16)); this.renderSheet(); return; }
       case 'garageCar': this.open('phone:garage:' + arg); return;
+      case 'radio': if (arg === 'next') radio.next(); else radio.tune(+arg); if (this.panel) this.renderSheet(); return;
       case 'deliverCar': this.close(); this.app.earthView.swapVehicle(arg); return;
       case 'buyHome': this.app.earthView.career.buyHome(); this.renderSheet(); return;
       case 'photo': {
@@ -438,6 +444,15 @@ export class Hud {
           : legend('REAL ORBITS, REAL SKY', 'Real orbits · 25,700 real stars', 'Planets on their real inclined orbits (drop lines to the ecliptic). The background is the real sky: 25,700 catalogue stars at true positions and colours, constellations and the Milky Way.');
   }
 
+  radioBanner(now) {
+    if (!this.radioEl) { this.radioEl = document.createElement('div'); this.radioEl.className = 'radio-banner'; document.body.appendChild(this.radioEl); }
+    const el = this.radioEl;
+    el.style.setProperty('--tone', now ? now.station.tone : '#888');
+    el.innerHTML = now ? `<b>${now.station.name}</b><i>${now.station.freq}</i><span>${esc(now.track.artist)} · ${esc(now.track.title)}</span>` : '<b>RADIO OFF</b>';
+    el.classList.remove('out'); void el.offsetWidth; el.classList.add('in');
+    clearTimeout(this.radioT); this.radioT = setTimeout(() => el.classList.add('out'), 3600);
+  }
+
   toast(text, kind = '') {
     const box = this.$('toasts');
     const el = document.createElement('div');
@@ -611,7 +626,7 @@ export class Hud {
     else setHtml(nav.firstChild, t ? `<span>NAV</span><b>${t.name}</b><em>${fmt(t.km)} km · ETA ${fmtDur(t.eta * 1000)}</em>` : '<span>NAV</span><b>No destination</b><em>pick one under DESTINATIONS</em>');
     const phoneBtn = `<button class="btn sm phone-btn" data-open="phone" title="Phone (P)">📱</button>`;
     if (info.job) setHtml(nav.lastChild, phoneBtn + '<button class="btn sm ghost" data-act="jobCancel">CANCEL JOB</button>' + (info.driving && info.repairCost > 0 && info.speed < 1.5 ? `<button class="btn sm" data-act="repairCar">🔧 ${info.repairCost}</button>` : ''));
-    else if (info.driving) setHtml(nav.lastChild, phoneBtn + (info.race ? '<button class="btn sm ghost" data-act="endRace">END RACE</button>' : '<button class="btn sm" data-act="startRace">🏁 STREET RACE</button>')
+    else if (info.driving) setHtml(nav.lastChild, phoneBtn + '<button class="btn sm" data-act="radio" data-arg="next" title="Radio: next station (.)">📻</button>' + (info.race ? '<button class="btn sm ghost" data-act="endRace">END RACE</button>' : '<button class="btn sm" data-act="startRace">🏁 STREET RACE</button>')
       + (info.repairCost > 0 && info.speed < 1.5 ? `<button class="btn sm" data-act="repairCar">🔧 REPAIR · ${info.repairCost}</button>` : ''));
     // on foot: your phone, then the vehicles you own (buy more on the phone; or take one off the street) and the suit's glider and plane
     else if (info.onFoot) setHtml(nav.lastChild, phoneBtn + (e.app.state.earth?.cars || []).filter((k) => VEH_ICON[k]).map((k) => `<button class="btn sm" data-act="callCar" data-arg="${k}" title="${k}">${VEH_ICON[k]}</button>`).join('') + '<button class="btn sm" data-act="launch" data-arg="glider" title="Hang glider">🪂</button><button class="btn sm" data-act="launch" data-arg="plane" title="Light aircraft">🛩</button>');
@@ -642,7 +657,7 @@ export class Hud {
   // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera
   pPhone(tab = 'jobs', sub) {
     const e = this.app.earthView, C = e.career, s = this.app.state, E = s.earth;
-    const tabs = [['jobs', '💼 JOBS'], ['gps', '🧭 GPS'], ['garage', '🚗 GARAGE'], ['home', '🏠 HOME'], ['camera', '📷 CAMERA']]
+    const tabs = [['jobs', '💼 JOBS'], ['gps', '🧭 GPS'], ['garage', '🚗 GARAGE'], ['home', '🏠 HOME'], ['radio', '📻 RADIO'], ['camera', '📷 CAMERA']]
       .map(([k, l]) => `<button class="btn sm ${k === tab ? '' : 'ghost'}" data-open="phone:${k}">${l}</button>`).join('');
     let html = '';
     if (tab === 'jobs') {
@@ -676,6 +691,11 @@ export class Hud {
       html += `<p class="note">A safehouse is yours in that city: lie low there and the police lose you, and your car is repaired for free. Buy one where you're standing for 5,000 credits.</p>`;
       html += C.homes().map((h) => `<div class="row"><span>🏠 ${esc(h.name)}<small>${esc(h.city || '')}</small></span><span>${(h.d / 1000).toFixed(1)} km</span></div>`).join('');
       html += `<button class="btn" data-act="buyHome">BUY A SAFEHOUSE HERE · 5,000</button>`;
+    } else if (tab === 'radio') {
+      const cur = radio.want;
+      html += STATIONS.map((st, i) => `<div class="ph-card${cur === i ? ' on' : ''}" style="--tone:${st.tone}"><span class="ph-face">📻</span><div><small>${st.freq} FM</small><b>${st.name}</b><em>${esc(st.tag)}${cur === i && radio.now ? ` · now: ${esc(radio.now.track.artist)} – ${esc(radio.now.track.title)}` : ''}</em></div><button class="btn sm ${cur === i ? '' : 'ghost'}" data-act="radio" data-arg="${i}">${cur === i ? 'ON' : 'TUNE'}</button></div>`).join('')
+        + `<div class="ph-card${cur < 0 ? ' on' : ''}"><span class="ph-face">🔇</span><div><b>Radio off</b></div><button class="btn sm ghost" data-act="radio" data-arg="-1">OFF</button></div>`
+        + '<p class="note">The radio plays in any car or motorbike. Change station with , and . on a keyboard, or the 📻 button. All the music is original and made live in your browser; the DJ reads the time and the real weather where you are.</p>';
     } else if (tab === 'camera') {
       html += `<p class="note">Hide everything on screen and frame your shot (drag to move the camera). The ✕ in the corner or Esc brings it back.</p><button class="btn" data-act="photo">📷 PHOTO MODE</button>`;
     }
