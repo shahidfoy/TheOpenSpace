@@ -33,10 +33,12 @@ export function nearestEdge(poly, x, z) {
 }
 
 export class StreetParkour extends Parkour {
-  // ground(x, z) → terrain height (m) at a scene point
-  constructor(ch, ground) {
+  // ground(x, z, hint) → the street or terrain height (m) at a scene point (hint: the feet's height now);
+  // roof(box, x, z) → the drawn roof height over (x, z) on that building, or null
+  constructor(ch, ground, roof = () => null) {
     super(ch);
     this.ground = ground;
+    this.roof = roof;
   }
 
   integrate(dt, boxes) {
@@ -47,17 +49,27 @@ export class StreetParkour extends Parkour {
     const wasGrounded = this.grounded;
     let ground = false, wall = null;
     for (let s = 0; s < steps; s++) {
-      const prevY = p.y;
+      const prevY = p.y, px = p.x, pz = p.z;
       p.addScaledVector(v, h);
       for (const b of boxes) {
-        if (p.y + this.H <= b.min.y || p.y >= b.max.y + 0.001) continue;
+        if (p.y + this.H <= b.min.y) continue;
         if (p.x < b.min.x - R || p.x > b.max.x + R || p.z < b.min.z - R || p.z > b.max.z + R) continue;
         const inside = insidePoly(b.poly, p.x, p.z);
         const e = nearestEdge(b.poly, p.x, p.z);
         if (!inside && e.d >= R) continue;
-        if (prevY >= b.max.y - 0.06 && v.y <= 0.01 && (inside || e.d < R * 0.6)) { p.y = b.max.y; v.y = 0; ground = true; continue; } // on the roof
+        // the top here: the drawn roof over this point (a pitched roof's slope, inside a parapet), else the wall tops
+        const roof = inside ? this.roof(b, p.x, p.z) : null;
+        const top = roof ?? b.max.y;
+        if (p.y >= top + 0.001) continue;
+        if (prevY >= top - 0.06 && v.y <= 0.01 && (inside || e.d < R * 0.6)) { p.y = top; v.y = 0; ground = true; continue; } // on the roof
         if (prevY + this.H <= b.min.y + 0.06 && v.y > 0) { p.y = b.min.y - this.H; v.y = 0; continue; }                         // head bump
-        if (b.max.y - p.y < 0.45 && (wasGrounded || ground) && this.state !== 'climb') { p.y = b.max.y; v.y = Math.max(0, v.y); ground = true; continue; } // step up
+        if (top - p.y < 0.45 && (wasGrounded || ground) && this.state !== 'climb') { p.y = top; v.y = Math.max(0, v.y); ground = true; continue; } // step up
+        // already up on this roof and walking into something taller (its parapet at the edge): stop there, don't get
+        // pushed out through the building's walls
+        if (insidePoly(b.poly, px, pz)) {
+          const pr = this.roof(b, px, pz);
+          if (pr != null && prevY >= pr - 0.06) { p.x = px; p.z = pz; v.x = 0; v.z = 0; continue; }
+        }
         let nx, nz;
         if (e.d < 1e-5) continue;
         if (inside) { nx = (e.cx - p.x) / e.d; nz = (e.cz - p.z) / e.d; } else { nx = (p.x - e.cx) / e.d; nz = (p.z - e.cz) / e.d; }
@@ -67,20 +79,22 @@ export class StreetParkour extends Parkour {
         if (!wall) wall = { n: new THREE.Vector3(nx, 0, nz), box: b };
       }
       // the planet itself
-      const g = this.ground(p.x, p.z);
+      const g = this.ground(p.x, p.z, prevY);
       if (p.y <= g + 0.001) {
         if (v.y <= 0.01 || prevY <= g) { p.y = g; if (v.y < 0) v.y = 0; ground = true; }
       }
     }
     if (!ground && v.y <= 0) {
-      // still on a roof?
+      // still on a roof? (walking down a pitched one: stay on the slope)
       for (const b of boxes) {
-        if (Math.abs(p.y - b.max.y) > 0.05) continue;
-        if (insidePoly(b.poly, p.x, p.z) || nearestEdge(b.poly, p.x, p.z).d < R * 0.6) { ground = true; p.y = b.max.y; v.y = 0; break; }
+        const inside = insidePoly(b.poly, p.x, p.z);
+        if (!inside && nearestEdge(b.poly, p.x, p.z).d >= R * 0.6) continue;
+        const top = (inside ? this.roof(b, p.x, p.z) : null) ?? b.max.y, dy = p.y - top;
+        if (dy >= -0.05 && dy <= (wasGrounded && this.state !== 'climb' ? 0.35 : 0.05)) { ground = true; p.y = top; v.y = 0; break; }
       }
       // walking downhill: stay on the slope instead of bouncing off it
       if (!ground && wasGrounded && this.state !== 'climb') {
-        const g = this.ground(p.x, p.z);
+        const g = this.ground(p.x, p.z, p.y);
         if (p.y - g < 0.35) { p.y = g; v.y = 0; ground = true; }
       }
     }
@@ -98,13 +112,17 @@ export class StreetParkour extends Parkour {
     this.lastVy = v.y;
   }
 
-  // mantle only onto a roof whose outline is really under the landing point
+  // mantle only onto a roof whose outline is really under the landing point, and finish on the drawn roof there
   tryMantle(b, n) {
     const end = this.pos.clone().addScaledVector(n, -(this.R + 0.45));
     const saved = this.boxes;
     this.boxes = saved.filter((o) => o === b || insidePoly(o.poly, end.x, end.z));
     const ok = super.tryMantle(b, n);
     this.boxes = saved;
+    if (ok && this.mantle) {
+      const r = this.roof(b, this.mantle.to.x, this.mantle.to.z);
+      if (r != null && r > this.mantle.to.y - 1.5 && r < this.mantle.to.y + 1.5) this.mantle.to.y = r;
+    }
     return ok;
   }
 }

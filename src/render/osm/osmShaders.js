@@ -320,12 +320,17 @@ void facade(inout vec3 alb) {
     float hs = hh(id * 2.3 + seed);
     lampL = hs < 0.4 ? lampL : hs < 0.7 ? vec3(0.78, 0.9, 1.0) : vec3(1.0, 0.86, 0.68);
     float mul = 1.0 - 0.85 * max(band(c.x, 0.34, 0.012, fwidth(c.x)), band(c.x, 0.66, 0.012, fwidth(c.x)));
-    float shelf = mix(0.55, 1.0, step(0.45, fract(c.y * 9.0))) * step(0.24, c.y) * step(c.y, 0.6) + step(0.6, c.y);
+    // shelves: a dark board under each row, and on it goods of uneven widths and brightness (boxes, bottles, gaps)
+    float row = floor(c.y * 9.0), gx = c.x * (5.0 + 7.0 * hh(vec2(row, 3.1) + id));
+    float goods = mix(0.35, 1.0, step(0.18 + 0.25 * hh(vec2(row, 1.7) + id), fract(gx))) * mix(0.7, 1.15, hh(vec2(floor(gx), row) + id));
+    float shelf = mix(0.45, goods, step(0.22, fract(c.y * 9.0))) * step(0.24, c.y) * step(c.y, 0.6) + step(0.6, c.y);
     float counter = mix(0.22, 1.0, step(0.22, c.y));
     float ceil = 0.65 + 0.6 * smoothstep(0.35, 0.72, c.y);
     float px0 = hh(id + 7.0), who = step(0.55, hh(id * 5.7 + seed));
-    float body = who * (1.0 - smoothstep(0.035, 0.05, abs(c.x - (0.2 + 0.6 * px0)))) * step(c.y, 0.5) * step(0.05, c.y);
-    float head = who * (1.0 - smoothstep(0.04, 0.055, length((c - vec2(0.2 + 0.6 * px0, 0.55)) * vec2(1.0, 1.4))));
+    // (in metres: a pane is about 1.5 m wide and 3 m tall) shoulders ~0.4 m across, a head, cut off by the counter
+    vec2 qb = (c - vec2(0.2 + 0.6 * px0, 0.3)) * vec2(1.5, 3.0);
+    float body = who * (1.0 - smoothstep(0.0, 0.03, length(max(abs(qb) - vec2(0.17 - 0.05 * max(-qb.y, 0.0), 0.55), 0.0)) - 0.05));
+    float head = who * (1.0 - smoothstep(0.11, 0.135, length((c - vec2(0.2 + 0.6 * px0, 0.555)) * vec2(1.5, 3.0))));
     shopPat = mul * shelf * counter * ceil * (1.0 - 0.85 * max(body, head));
   }
   fEmit = (pane * shopPat * (1.0 - far) + wa * far * 0.35) * lit * uNight * lampL * (shop && s < 0.5 ? 0.6 : 0.22);

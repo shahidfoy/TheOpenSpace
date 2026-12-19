@@ -9,7 +9,7 @@ import { simNow, emit } from '../sim/state.js';
 import { haptic } from '../telegram.js';
 import { FutureEarth, FUTURE_CITIES } from './futureEarth.js';
 import { live, pollLocal, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
-import { OsmLayer, OSM_CREDIT } from './osm/osmLayer.js';
+import { OsmLayer, OSM_CREDIT, ROAD_LIFT } from './osm/osmLayer.js';
 import { EarthWalk } from './earthWalk.js';
 import { EarthDrive } from './drive/earthDrive.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
@@ -894,9 +894,13 @@ export class EarthView {
     return this.groundHeight(g.lat, g.lon, raw) ?? 0;
   }
 
-  // where feet and tyres rest at (x, z): the terrain, or the road / pavement drawn just above it
-  standAtXZ(x, z) {
-    return this.groundAtXZ(x, z) + (this.osm?.surfaceLift(x, z) || 0);
+  // where feet and tyres rest at (x, z): the road / pavement drawn there, else the terrain. hint: the current height
+  // of whatever is standing (picks the level under a bridge or on it); without one, the level nearest the estimate.
+  standAtXZ(x, z, hint) {
+    const g = this.groundAtXZ(x, z);
+    const s = this.osm?.streetAt(x, z, hint, g + ROAD_LIFT);
+    if (s === undefined) return g + (this.osm?.surfaceLift(x, z) || 0); // streets here not indexed yet: the estimate
+    return s ?? g;
   }
 
   // ground height under a scene-space point

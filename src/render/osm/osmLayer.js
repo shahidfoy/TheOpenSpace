@@ -104,6 +104,7 @@ export class OsmLayer {
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
+    this.surfBudget = 1; // surface indexes built this frame (see surfIndex)
     this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
     this.uCam.value.copy(camPos);
     const night = 1 - day;
@@ -219,7 +220,105 @@ export class OsmLayer {
     t.mesh.position.set(p0.x, 0, p0.z);
     t.mesh.rotation.set(0, Math.atan2(-(p1.z - p0.z), p1.x - p0.x), 0); // local +x (east) → projected east edge
     t.origin = this.view.origin;
+    { // a loose scene-space box around the tile (for the surface queries)
+      const S = t.S || this.tileSize(t.y), th = t.mesh.rotation.y, c = Math.cos(th), sn = Math.sin(th);
+      const cx = p0.x + (S / 2) * c + (S / 2) * sn, cz = p0.z - (S / 2) * sn + (S / 2) * c, r = S * 0.75;
+      t.box = [cx - r, cx + r, cz - r, cz + r];
+    }
     this.makeColliders(t);
+  }
+
+  // The drawn ground and roofs of a tile in scene space: every upward-facing triangle of its road and pavement
+  // ribbons and of its buildings, binned in 8 m cells. Feet and tyres then rest on exactly what is drawn (the
+  // terrain-plus-a-fixed-lift estimate was up to 0.4 m off: the ribbons only follow the terrain at their own
+  // vertices, and pavements sit lower than roads). Built the first time a query lands in the tile, one tile a frame.
+  surfIndex(t) {
+    const s = t.surf;
+    if (s && s.org === t.origin && s.mesh === t.mesh) return s;
+    if (this.surfBudget <= 0) return null;
+    this.surfBudget--;
+    t.mesh.updateMatrixWorld(true);
+    const e = t.mesh.matrixWorld.elements, C = 8, cells = new Map();
+    const parts = [];
+    for (const m of t.mesh.children) {
+      if (m.material === this.wallMat && t.data.b) parts.push([m.geometry.attributes.position.array, t.data.b.idx.subarray(t.data.b.wallCount), t.data.b.bid]); // roofs only (they follow the walls)
+      else if (Array.isArray(m.material) && t.roadY) parts.push([t.roadY, t.data.rd.idx, null]);
+    }
+    let cap = 0;
+    for (const [, I] of parts) cap += I.length / 3;
+    const tri = new Float32Array(cap * 9), own = new Int32Array(cap);
+    let n = 0;
+    const e0 = e[0], e2 = e[2], e8 = e[8], e10 = e[10], e12 = e[12], e13 = e[13], e14 = e[14];
+    for (const [P, I, bid] of parts) {
+      for (let k = 0; k < I.length; k += 3) {
+        const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3;
+        const ax = P[a], ay = P[a + 1], az = P[a + 2], bx = P[b], by = P[b + 1], bz = P[b + 2], cx = P[c], cy = P[c + 1], cz = P[c + 2];
+        const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+        const ny = uz * vx - ux * vz, nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
+        if (ny * ny < 0.09 * (nx * nx + ny * ny + nz * nz) || ny === 0) continue; // walls and steep faces aren't stood on
+        const o = n * 9;
+        const X0 = e0 * ax + e8 * az + e12, Z0 = e2 * ax + e10 * az + e14;
+        const X1 = e0 * bx + e8 * bz + e12, Z1 = e2 * bx + e10 * bz + e14;
+        const X2 = e0 * cx + e8 * cz + e12, Z2 = e2 * cx + e10 * cz + e14;
+        tri[o] = X0; tri[o + 1] = ay + e13; tri[o + 2] = Z0;
+        tri[o + 3] = X1; tri[o + 4] = by + e13; tri[o + 5] = Z1;
+        tri[o + 6] = X2; tri[o + 7] = cy + e13; tri[o + 8] = Z2;
+        own[n] = bid ? bid[I[k]] : -1;
+        const i0 = Math.floor(Math.min(X0, X1, X2) / C), i1 = Math.floor(Math.max(X0, X1, X2) / C);
+        const j0 = Math.floor(Math.min(Z0, Z1, Z2) / C), j1 = Math.floor(Math.max(Z0, Z1, Z2) / C);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const key = (i + 32768) * 65536 + (j + 32768);
+          const l = cells.get(key);
+          if (l) l.push(n); else cells.set(key, [n]);
+        }
+        n++;
+      }
+    }
+    return (t.surf = { org: t.origin, mesh: t.mesh, cells, tri, own });
+  }
+  // the heights of the surfaces drawn at (x, z) in a tile, for one building (bi) or the streets (bi = -1)
+  surfHeights(t, x, z, bi, visit) {
+    const s = this.surfIndex(t);
+    if (!s) return false;
+    const l = s.cells.get((Math.floor(x / 8) + 32768) * 65536 + (Math.floor(z / 8) + 32768));
+    if (!l) return true;
+    const T = s.tri;
+    for (const ti of l) {
+      if (s.own[ti] !== bi) continue;
+      const o = ti * 9, ax = T[o], az = T[o + 2], bx = T[o + 3], bz = T[o + 5], cx = T[o + 6], cz = T[o + 8];
+      const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(d) < 1e-9) continue;
+      const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
+      if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
+      visit(l1 * T[o + 1] + l2 * T[o + 4] + l3 * T[o + 7]);
+    }
+    return true;
+  }
+  // The street surface drawn at (x, z) (road, pavement, path), or null off the streets. With a height hint (where the
+  // feet are now): the highest one no more than a step above it (under a bridge you stay under it). Without: the one
+  // nearest ref (the terrain-plus-lift estimate), so traffic and crowds keep to the level they were on.
+  streetAt(x, z, hint, ref) {
+    let best = null, bd = Infinity, known = false;
+    for (const t of this.tiles.values()) {
+      if (!t.mesh || !t.roadY || !t.box) continue;
+      const B = t.box;
+      if (x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
+      known = this.surfHeights(t, x, z, -1, (y) => {
+        if (hint != null) { if (y <= hint + 0.6 && (best == null || y > best)) best = y; }
+        else { // the top layer near the estimate (a road over its pavement at a junction), else the nearest level
+          const d = Math.abs(y - ref) < 0.6 ? -y : 1e3 + Math.abs(y - ref);
+          if (d < bd) { bd = d; best = y; }
+        }
+      }) || known;
+    }
+    return known ? best : undefined; // undefined: this part of the city isn't indexed yet (use the estimate)
+  }
+  // the roof drawn over (x, z) on a collider's building: its highest surface there, or null
+  roofAt(b, x, z) {
+    if (!b.t?.mesh) return null;
+    let top = null;
+    this.surfHeights(b.t, x, z, b.bi, (y) => { if (top == null || y > top) top = y; });
+    return top;
   }
 
   // building outlines in scene space for the on-foot controller (rebuilt whenever the tile moves)
@@ -252,7 +351,7 @@ export class OsmLayer {
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
       }
       const base = t.base[i];
-      return { kind: 'solid', poly, min: new THREE.Vector3(x0, base + (f.minH || -4), z0), max: new THREE.Vector3(x1, base + f.h, z1) };
+      return { kind: 'solid', poly, min: new THREE.Vector3(x0, base + (f.minH || -4), z0), max: new THREE.Vector3(x1, base + f.h, z1), t, bi: i };
     });
   }
 
@@ -356,7 +455,7 @@ export class OsmLayer {
       for (const s of signs) {
         v.set(s.x, 0, s.z).applyMatrix4(M);
         const d = Math.hypot(v.x - cam.x, v.z - cam.z);
-        if (d < 420) list.push({ s, y0: t.base[s.b], M, asia: !!t.data.region?.asia, uk: !!t.data.region?.uk, d });
+        if (d < 420) list.push({ s, y0: t.base[s.b], M, asia: !!t.data.region?.asia, uk: !!t.data.region?.uk, nyc: !!t.data.region?.nyc, d });
       }
     }
     list.sort((a, b) => a.d - b.d);
