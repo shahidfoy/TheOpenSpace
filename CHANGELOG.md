@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- The chase camera could end up behind a utility pole or a tree, filling the screen with it. Street furniture now
+  dissolves when the camera gets within a couple of metres of it.
 - Busy streets ran at about 20 fps on any machine. Working out how high each pedestrian should stand rescanned
   every road in the city once per person, about 40 ms a frame in Shibuya. Shibuya at night now holds 60 fps,
   and the resolution no longer has to drop to keep up.

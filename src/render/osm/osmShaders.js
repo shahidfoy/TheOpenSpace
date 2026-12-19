@@ -601,12 +601,21 @@ export function roadMaterial(U, ramp, under) {
 }
 
 // ------------------------------------------------------------------ props and signs: plain toon, bent and hazed
+// anything the camera is about to pass through (a utility pole between the chase camera and your car, a tree
+// branch) dissolves in a screen-door dither instead of filling the screen
+const NEAR_FADE = `{
+    float camD = length(vViewPosition);
+    if (camD < 2.6) {
+      float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      if (smoothstep(1.4, 2.6, camD) < n) discard;
+    }
+  }`;
 export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, ...opts });
   m.name = name;
   return bind(m, U, (sh) => {
     vertexPatch(sh);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {`);
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`);
   });
 }
 // lit parts of the street kit (lamp lenses, vending displays, signal lights): emissive in their own vertex colour
@@ -615,7 +624,7 @@ export function glowMaterial(U, ramp) {
   m.name = 'osm-glow';
   return bind(m, U, (sh) => {
     vertexPatch(sh);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {`)
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`)
       .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor.rgb;');
   });
 }
