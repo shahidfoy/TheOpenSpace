@@ -147,7 +147,10 @@ float pKind(float k) { return 1.0 - step(0.5, abs(vPk.y - k)); }
 const FRAG_ALBEDO = /* glsl */ `
   #include <color_fragment>
   vec3 pc = diffuseColor.rgb;
-  pc = mix(pc, vC2, vPz.x); pc = mix(pc, vC3, vPz.y); pc = mix(pc, vFx, vPz.z);
+  // zones: signed distances (+ inside), drawn with a crisp antialiased edge wherever it crosses a face
+  vec3 pSd = vPz * 2.0 - 1.0;
+  vec3 pW = clamp(pSd / max(fwidth(pSd), vec3(1e-4)) * 0.75 + 0.5, 0.0, 1.0);
+  pc = mix(pc, vC2, pW.x); pc = mix(pc, vC3, pW.y); pc = mix(pc, vFx, pW.z);
   pc *= 1.0 - vPk.x;
   float pSkin = pKind(1.0), pHair = pKind(2.0), pMetal = pKind(3.0);
   // hair: lighter towards the tips, a touch darker at the roots

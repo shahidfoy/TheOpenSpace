@@ -139,7 +139,10 @@ def paint_obj(ob, paint):
         if paint:
             d.update(paint(p, n) or {})
         fx.append(tuple(d['fx']))
-        pz.append(tuple(d['pz']))
+        # zones are stored as signed distances (metres, + inside), so the shader can draw their edges crisp
+        # wherever they fall inside a face; plain weights become a distance-like ramp through w = 0.5
+        sd = d.get('sd') or tuple((w - 0.5) * 0.1 for w in d['pz'])
+        pz.append(tuple(0.5 + 0.5 * max(-1.0, min(1.0, v * 20.0)) for v in sd))
         pk.append((d['occ'], float(d['kind'])))
         ph.append(tuple(d['ph']))
     _attr(me, '_fx', 'FLOAT_VECTOR', fx)
@@ -803,8 +806,8 @@ def torso(name, fem):
         return v
     w = 0.92 if fem else 1.0
     prof = [
-        dict(y=-0.065, X=0.138 * (1.03 if fem else 1), Zf=0.09, Zb=0.096),
-        dict(y=-0.02, X=0.131 * (1.03 if fem else 1), Zf=0.085, Zb=0.091),
+        dict(y=-0.065, X=0.152 * (1.03 if fem else 1), Zf=0.096, Zb=0.102),
+        dict(y=-0.02, X=0.139 * (1.03 if fem else 1), Zf=0.089, Zb=0.095),
         dict(y=0.06, X=0.123 * (0.95 if fem else 1), Zf=0.08, Zb=0.084),
         dict(y=0.14, X=0.122 * (0.9 if fem else 1), Zf=0.078, Zb=0.08),
         dict(y=0.22, X=0.133 * w, Zf=0.085, Zb=0.083),
@@ -822,28 +825,27 @@ def torso(name, fem):
 
     def pnt(p, n):
         # a ribbed neckline in the second colour (a tee's collar), a fold under the chest, a shade under the arms
-        col = smoothstep(0.515, 0.535, p.y)
+        col = p.y - 0.53
         occ = 0.12 * math.exp(-((p.y - 0.25) / 0.03) ** 2) * (1 if p.z < 0 else 0) * (0 if fem else 0.5)
         occ += 0.15 * smoothstep(0.12, 0.16, abs(p.x)) * math.exp(-((p.y - 0.42) / 0.05) ** 2)
         if fem:
             occ += 0.18 * math.exp(-((p.y - 0.28) / 0.02) ** 2) * (1 if p.z < -0.08 else 0)
         # the print on the chest: a bold original mark in the third colour (a ring and a bar)
-        g = 0.0
-        if p.z < -0.05:
+        g = -0.05
+        if p.z < -0.04:
             dx, dy = p.x, p.y - 0.33
             r = math.hypot(dx, dy)
-            g = max(g, 1.0 - smoothstep(0.0025, 0.006, abs(r - 0.045)))
-            g = max(g, (1 - smoothstep(0.03, 0.034, abs(dx))) * (1 - smoothstep(0.005, 0.009, abs(dy + 0.0))))
-        return dict(kind=0, occ=occ, pz=(col, g, 0.0))
-    return done(name, profile_loft(name, densify_prof(prof), n=20, subdiv=0, paint=pnt))
+            g = max(0.005 - abs(r - 0.045), min(0.032 - abs(dx), 0.008 - abs(dy)))
+        return dict(kind=0, occ=occ, sd=(col, g, -0.05))
+    return done(name, profile_loft(name, densify_prof(prof), n=20, subdiv=0, paint=pnt, cap0=False))
 
 
 def hips():
     prof = [
         dict(y=-0.085, X=0.07, Zf=0.06, Zb=0.07),
-        dict(y=-0.06, X=0.125, Zf=0.075, Zb=0.088),
-        dict(y=0.0, X=0.142, Zf=0.082, Zb=0.095),
-        dict(y=0.04, X=0.128, Zf=0.074, Zb=0.082),
+        dict(y=-0.06, X=0.122, Zf=0.072, Zb=0.085),
+        dict(y=0.0, X=0.13, Zf=0.076, Zb=0.088),
+        dict(y=0.04, X=0.12, Zf=0.07, Zb=0.078),
         dict(y=0.06, X=0.1, Zf=0.06, Zb=0.065),
     ]
 
@@ -904,7 +906,7 @@ def limb(name, L, rads, n=10, paint=None, front_bulge=None, back_bulge=None, z0=
 
 def body_parts():
     # thighs: full at the top, slim at the knee, a soft front muscle
-    limb('thigh', THIGH, [(-0.06, 0.074, 0.074), (0.15, 0.076, 0.078), (0.5, 0.064, 0.066), (0.85, 0.052, 0.053), (1.04, 0.047, 0.048)],
+    limb('thigh', THIGH, [(-0.02, 0.064, 0.066), (0.15, 0.074, 0.077), (0.5, 0.064, 0.066), (0.85, 0.052, 0.053), (1.04, 0.047, 0.048)],
          front_bulge=lambda t: 0.006 * math.sin(t * math.pi), paint=skin())
     # shins: a calf at the back, a slim ankle
     limb('shin', SHIN, [(-0.02, 0.05, 0.05), (0.2, 0.052, 0.056), (0.4, 0.047, 0.048), (0.75, 0.035, 0.036), (0.95, 0.031, 0.032), (1.05, 0.03, 0.033)],
@@ -924,10 +926,10 @@ def body_parts():
     limb('shinWide', SHIN, [(-0.04, 0.078, 0.078), (0.3, 0.08, 0.08), (0.7, 0.084, 0.085), (0.96, 0.088, 0.09), (0.99, 0.086, 0.088)],
          paint=trouser_pnt(-0.39), cap1=True)
     # long sleeves of a jacket: roomier, a cuff in the second colour, a fold at the elbow
-    limb('upperJ', UPPER, [(-0.1, 0.06, 0.058), (0.1, 0.061, 0.058), (0.6, 0.055, 0.053), (0.95, 0.052, 0.05), (1.06, 0.05, 0.048)],
+    limb('upperJ', UPPER, [(-0.05, 0.036, 0.036), (0.04, 0.056, 0.055), (0.15, 0.059, 0.057), (0.6, 0.055, 0.053), (0.95, 0.052, 0.05), (1.06, 0.05, 0.048)],
          paint=lambda p, n: dict(occ=0.18 * math.exp(-((p.y + 0.24) / 0.02) ** 2) * (1 if p.z < 0 else 0.3)))
     limb('foreJ', FORE, [(-0.06, 0.05, 0.048), (0.3, 0.05, 0.047), (0.75, 0.046, 0.043), (0.82, 0.047, 0.044), (0.98, 0.044, 0.041), (1.02, 0.036, 0.033)],
-         paint=lambda p, n: dict(pz=(smoothstep(-0.2, -0.205, p.y), 0, 0), occ=0.12 * math.exp(-((p.y + 0.04) / 0.02) ** 2)))
+         paint=lambda p, n: dict(sd=(-0.2 - p.y, -0.05, -0.05), occ=0.12 * math.exp(-((p.y + 0.04) / 0.02) ** 2)))
     hand()
     neck()
 
@@ -983,27 +985,28 @@ def shoes():
         v, f = loft(rings, True, True)
 
         def pnt(p, n, boot=boot):
-            sole = 1 - smoothstep(ground + 0.032, ground + 0.036, p.y) if not boot else 1 - smoothstep(ground + 0.04, ground + 0.045, p.y)
+            sole_sd = (ground + 0.034 - p.y) if not boot else (ground + 0.043 - p.y)
+            sole = 1.0 if sole_sd > 0 else 0.0
             occ = 0.25 * math.exp(-((p.y - (ground + 0.036)) / 0.004) ** 2)
-            panel = 0.0
-            if not boot and abs(p.x) > 0.03 and sole < 0.5:
+            panel = -0.05
+            if not boot and abs(p.x) > 0.028:
                 # a diagonal side panel
                 k = (p.z + 0.03) + (p.y - ground) * 0.9
-                panel = (1 - smoothstep(0.012, 0.016, abs(k))) * smoothstep(-0.1, -0.06, p.z)
+                panel = min(0.014 - abs(k), -sole_sd - 0.004, p.z + 0.1)
             # laces: little dark bars across the instep
             lace = 0.0
             if p.y > ground + 0.05 and -0.13 < p.z < -0.02 and abs(p.x) < 0.02:
                 lace = 0.5 * (0.5 + 0.5 * math.cos((p.z + 0.02) * 220))
-            return dict(pz=(sole, panel, 0.0), occ=occ + lace * (0.6 if boot else 0.35))
+            return dict(sd=(sole_sd, panel, -0.05), occ=occ + lace * (0.6 if boot else 0.35))
         return done(name, build(name, v, f, subdiv=0, paint=pnt))
     sneaker('shoe')
     sneaker('boot', 1.12, boot=True)
     # a boot's shaft up the shin, with buckled straps
     limb('bootShaft', SHIN, [(0.42, 0.057, 0.06), (0.6, 0.055, 0.058), (0.9, 0.05, 0.054), (1.02, 0.05, 0.053)], n=12,
-         paint=lambda p, n: dict(pz=(max(math.exp(-((p.y + 0.2) / 0.008) ** 2), math.exp(-((p.y + 0.28) / 0.008) ** 2)), 0, 0),
+         paint=lambda p, n: dict(sd=(max(0.008 - abs(p.y + 0.2), 0.008 - abs(p.y + 0.28)), -0.05, -0.05),
                                  occ=0.2 * math.exp(-((p.y + 0.168) / 0.006) ** 2)), cap0=False)
     limb('thighSock', THIGH, [(0.43, 0.069, 0.07), (0.6, 0.064, 0.066), (0.85, 0.054, 0.055), (1.04, 0.05, 0.05)], n=12,
-         paint=lambda p, n: dict(pz=(math.exp(-((p.y + 0.185) / 0.008) ** 2), 0, 0)), cap0=False, cap1=False)
+         paint=lambda p, n: dict(sd=(0.01 - abs(p.y + 0.183), -0.05, -0.05)), cap0=False, cap1=False)
 
 
 # ---------------------------------------------------------------- clothes (torso frame: the hip joint at 0)
@@ -1065,7 +1068,7 @@ def clothes():
         if p.z < -0.05 and 0.07 < abs(p.x) < 0.14 and 0.1 < p.y < 0.115:
             occ += 0.35
         occ += 0.12 * (0.5 + 0.5 * math.sin(p.y * 60 + ang * 3)) * math.exp(-((p.y - 0.06) / 0.05) ** 2)  # folds at the waist
-        return dict(pz=(max(hem, edge * 0.0, collar), 0.0, 0.0), occ=occ)
+        return dict(sd=(max(0.025 - p.y, p.y - 0.548), -0.05, -0.05), occ=occ)
     prof = [
         dict(y=-0.04, X=0.178, Zf=0.12, Zb=0.125),
         dict(y=0.1, X=0.172, Zf=0.116, Zb=0.12),
@@ -1086,11 +1089,12 @@ def clothes():
         hem = 1 - smoothstep(0.0, 0.03, p.y)
         occ = 0.0
         pocket = p.z < -0.08 and abs(p.x) < 0.1 and 0.04 < p.y < 0.2
-        if pocket and (abs(abs(p.x) - 0.1) < 0.008 or abs(p.y - 0.2) < 0.008 or abs(abs(p.x) - (0.1 - (p.y - 0.04) * 0.25)) < 0.006):
-            occ = 0.3
+        if pocket and abs(p.y - 0.2) < 0.012:
+            occ = 0.18
         strings = 1.0 if (p.z < -0.08 and abs(abs(p.x) - 0.035) < 0.006 and 0.38 < p.y < 0.5) else 0.0
-        occ += 0.1 * (0.5 + 0.5 * math.sin(p.y * 55 + ang * 4)) * math.exp(-((p.y - 0.05) / 0.06) ** 2)
-        return dict(pz=(max(hem * 0.6, strings), 0, 0), occ=occ)
+        occ += 0.05 * (0.5 + 0.5 * math.sin(p.y * 55 + ang * 4)) * math.exp(-((p.y - 0.05) / 0.06) ** 2)
+        st = min(0.006 - abs(abs(p.x) - 0.035), 0.06 - abs(p.y - 0.44)) if p.z < -0.08 else -0.05
+        return dict(sd=(max(0.03 - p.y, st), -0.05, -0.05), occ=occ)
     prof = [
         dict(y=-0.035, X=0.172, Zf=0.115, Zb=0.12),
         dict(y=0.02, X=0.18, Zf=0.122, Zb=0.125),
@@ -1136,7 +1140,7 @@ def clothes():
     for p in prof:
         p['disp'] = lapel_disp(0.42, 0.02)
     done('crop', shell('crop', prof, n=26, open_front=0.32, thick=0.014, subdiv=0,
-                       paint=lambda p, n: dict(pz=(max(1 - smoothstep(0.285, 0.3, p.y), smoothstep(0.555, 0.57, p.y)), 0, 0),
+                       paint=lambda p, n: dict(sd=(max(0.3 - p.y, p.y - 0.565), -0.05, -0.05),
                                                occ=0.2 * math.exp(-((p.y - 0.535) / 0.01) ** 2))))
 
     # a puffer: quilted bands, a high collar, a zip
