@@ -26,6 +26,11 @@ All notable changes to this project are documented here. The format follows
 - New York shop signs are bigger, up to 2.5 m wider and half again as tall, so you can read them from the avenue.
 
 ### Added
+- City pavements stand on a real kerb, 13 cm above the road, and drop to road level at junctions for the crossing,
+  with tactile paving where the kerb drops (yellow in East Asia and the Americas) and steel bollards on the corners.
+- Cars hit street furniture: trees, lamp posts, utility poles, traffic signals, hydrants, bollards, planters and
+  vending machines are solid, and mounting a kerb jolts the car.
+- Hold Alt to walk on foot (the keys alone always run).
 - London pubs look like London pubs: a painted timber front (bottle green, oxblood, black or navy) with gilt
   lining, warm-lit windows and a centre door, and hanging flower baskets either side of the sign, instead of a
   striped awning.

@@ -15,6 +15,11 @@ import { LANDMARKS } from '../../data/landmarks.js';
 // region), the shape of small houses' roofs, and where the street props stand.
 
 const EXT = 4096;
+// city pavements: the kerb's height above the road (m); the dropped kerb at a junction is at road level up to
+// KERB_DROP[0] m from the junction node along the street, then ramps up to full height at KERB_DROP[1]
+const KERB = 0.13, KERB_DROP = [6.5, 8.5];
+// the outer edge of a raised pavement skirts down to the ground (the ribbons float ROAD_LIFT above the terrain)
+const ROAD_SKIRT = 0.35;
 // road class → [half width m, kind, class id]: kind 0 asphalt, 1 rail, 2 path / track
 const ROAD = {
   motorway: [7.5, 0, 0], trunk: [6.5, 0, 1], primary: [5.5, 0, 2], secondary: [4.8, 0, 3], tertiary: [4.2, 0, 4],
@@ -646,18 +651,31 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         }
         pts.push(x, z);
       }
-      const n = pts.length / 2;
+      let n = pts.length / 2;
       if (n < 2) continue;
       const j0 = kd === 0 && (deg.get(key(line[0].x, line[0].y)) || 0) >= 3, j1 = kd === 0 && (deg.get(key(line[line.length - 1].x, line[line.length - 1].y)) || 0) >= 3;
       // cumulative length
-      const run = [0];
+      let run = [0];
       for (let i = 1; i < n; i++) run.push(run[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]));
       const total = run[n - 1];
+      // city streets: a vertex where the raised kerb starts dropping for the crossing, and one where it meets the road
+      // (KERB_DROP), so the dropped kerb is a short ramp rather than a slope over a whole 16 m segment
+      if (city && (j0 || j1) && total > 2 * KERB_DROP[1] + 2) {
+        const cuts = [];
+        for (const d of KERB_DROP) { if (j0) cuts.push(d); if (j1) cuts.push(total - d); }
+        for (const d of cuts.sort((a, b) => b - a)) {
+          let i = 1; while (i < n - 1 && run[i] < d) i++;
+          if (Math.abs(run[i] - d) < 0.3 || Math.abs(run[i - 1] - d) < 0.3) continue;
+          const u = (d - run[i - 1]) / (run[i] - run[i - 1]);
+          pts.splice(i * 2, 0, pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * u, pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * u);
+          run.splice(i, 0, d); n++;
+        }
+      }
       // slip roads, ramps and the short one-way turn lanes that knit a big junction together run through the corner
       // pavement: they get no kerbed sidewalks of their own (those cut across the main street's sidewalk)
       const walked = city && !p.ramp && !(oneway && total < 45 && (j0 || j1));
       // v0: its first ribbon vertex; sw: sidewalk width each side (0: none drawn)
-      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? (cls <= 3 ? 3.2 : 2.4) : 0 });
+      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? (cls <= 3 ? 3.2 : 2.4) : 0, j0, j1, total });
       // mitred normals: at a bend the ribbon keeps its full width instead of pinching (clamped on hairpins)
       const nrmAt = [];
       for (let i = 0; i < n; i++) {
@@ -678,7 +696,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           const nx = nrmAt[i * 2], nz = nrmAt[i * 2 + 1];
           const xa = x + nx * w0, za = z + nz * w0, xb = x + nx * w1, zb = z + nz * w1;
           pos.push(xa, 0, za, xb, 0, zb);
-          drop.push(lower, lower);
+          const lw = typeof lower === 'number' ? lower : lower[i];
+          drop.push(lw, lw);
           uv.push(uvAcross[0], run[i], uvAcross[1], run[i]);
           geo.push(xa / S, za / S, xb / S, zb / S);
           kind.push(kindV, kindV);
@@ -688,10 +707,39 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           if (i) { const q = s + (i - 1) * 2; if (w0 > w1) into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); else into.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
         }
       };
+      // a vertical strip along offset w: from lower[i] (the pavement) to `bottom` (drop below the lift: 0 the road,
+      // ROAD_SKIRT the ground). Both windings, so it shows from either side; skipped where the two meet (dropped kerb)
+      const face = (w, top, bottom, into, u) => {
+        const s = pos.length / 3;
+        for (let i = 0; i < n; i++) {
+          const x = pts[i * 2] + nrmAt[i * 2] * w, z = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * w;
+          pos.push(x, 0, z, x, 0, z);
+          drop.push(top[i], bottom);
+          uv.push(u, run[i], u, run[i]);
+          geo.push(x / S, z / S, x / S, z / S);
+          kind.push(3, 3);
+          rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags);
+          const d0 = j0 ? run[i] : 1e4, d1 = j1 ? total - run[i] : 1e4;
+          jn.push(d0, d1, d0, d1);
+          if (i && (bottom - top[i] > 0.01 || bottom - top[i - 1] > 0.01)) { const q = s + (i - 1) * 2; into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3, q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+        }
+      };
       ribbon(hw, -hw, kd, idx, [0, 1]);
-      // sidewalks both sides of city streets (u = metres out from the kerb)
+      // sidewalks both sides of city streets (u = metres out from the kerb), raised KERB above the road behind a kerb
+      // face, and dropped to road level where the street meets a junction (the crossing; the corner pavement disc and
+      // the cross street's carriageway are down there too, and the road draws over the pavement where they overlap)
       const sw = cls <= 3 ? 3.2 : 2.4;
-      if (walked) { ribbon(hw + sw, hw, 3, walk, [sw, 0]); ribbon(-hw, -hw - sw, 3, walk, [0, sw]); }
+      if (walked) {
+        const lift = run.map((r) => {
+          const dj = Math.min(j0 ? r : 1e4, j1 ? total - r : 1e4);
+          const k2 = Math.min(1, Math.max(0, (dj - KERB_DROP[0]) / (KERB_DROP[1] - KERB_DROP[0])));
+          return 0.06 + (-KERB - 0.06) * k2; // the old 6 cm below the road (the road wins) up to KERB above it
+        });
+        ribbon(hw + sw, hw, 3, walk, [sw, 0], lift); ribbon(-hw, -hw - sw, 3, walk, [0, sw], lift);
+        // the kerb faces: road level up to the pavement along the inner edge, and the outer edge down to the ground
+        face(hw, lift, 0.0, walk, 0); face(-hw, lift, 0.0, walk, 0);
+        face(hw + sw, lift, ROAD_SKIRT, walk, sw); face(-hw - sw, lift, ROAD_SKIRT, walk, sw);
+      }
       // remember the junctions this carriageway meets (ends on a shared node, or passes through one)
       if (kd === 0) for (let i = 0; i < line.length; i++) {
         const kk = key(line[i].x, line[i].y), dg = deg.get(kk) || 0;
@@ -734,6 +782,25 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           }
         }
       }
+      // the height of this street's pavement d metres along it (above the terrain, as the shopfront clutter's lift):
+      // raised behind the kerb, down at road level by a junction (props standing on it use this, not a constant)
+      const paveLift = (d) => {
+        if (!walked) return 0.29;
+        const dj = Math.min(j0 ? d : 1e4, j1 ? total - d : 1e4);
+        return 0.29 + (KERB + 0.06) * Math.min(1, Math.max(0, (dj - KERB_DROP[0]) / (KERB_DROP[1] - KERB_DROP[0])));
+      };
+      // bollards on the corner kerbs where the pavement drops for a crossing (steel posts that keep cars off the
+      // corner): one each side at the top of the ramp, most often in East Asia
+      if (walked && R() < (region.asia ? 0.85 : region.americas ? 0.45 : 0.6)) {
+        for (const [end, J] of [[0, j0], [1, j1]]) {
+          if (!J) continue;
+          const d = end ? total - KERB_DROP[1] - 0.4 : KERB_DROP[1] + 0.4;
+          for (const side of [1, -1]) {
+            const P = at(d, side * (hw + 0.4));
+            if (!inside(P.x, P.z)) items.push(18, P.x, P.z, Math.atan2(-P.nx, -P.nz), paveLift(d), R());
+          }
+        }
+      }
       // traffic signals where this street meets a junction: on the kerb on the traffic's side, the arm out over the
       // lanes and the lamps facing the drivers coming in
       if (city && cls <= 5 && total > 30) {
@@ -746,21 +813,21 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           const fx = end ? -P.dx : P.dx, fz = end ? -P.dz : P.dz; // the lamps face the incoming traffic
           const rot = Math.atan2(fx, fz);
           const ax = Math.cos(rot), az = -Math.sin(rot); // where the model's arm (+x) points
-          items.push(ax * -P.nx + az * -P.nz > 0 ? 14 : 15, P.x, P.z, rot, 0.29, R());
+          items.push(ax * -P.nx + az * -P.nz > 0 ? 14 : 15, P.x, P.z, rot, paveLift(d), R());
         }
       }
       // fire hydrants on American kerbs
       if (region.americas && kd === 0 && cls >= 2 && cls <= 6 && !bridge) {
         for (let d = 20; d < total - 10; d += 45 + R() * 30) {
           const P = at(d, (R() < 0.5 ? 1 : -1) * (hw + (city ? 0.55 : 0.9)));
-          if (!inside(P.x, P.z)) items.push(12, P.x, P.z, R() * 6.28, city ? 0.29 : 0, R());
+          if (!inside(P.x, P.z)) items.push(12, P.x, P.z, R() * 6.28, city ? paveLift(d) : 0, R());
         }
       }
       // now and then a stretch of roadworks: a striped barrier on the kerb and a line of cones down the lane edge
       if (city && cls >= 3 && total > 60 && R() < 0.07) {
         const d = 20 + R() * (total - 40), side = R() < 0.5 ? 1 : -1;
         const B = at(d, side * (hw + 0.5));
-        if (!inside(B.x, B.z)) items.push(9, B.x, B.z, Math.atan2(B.dx, B.dz) + Math.PI / 2, 0.29, R());
+        if (!inside(B.x, B.z)) items.push(9, B.x, B.z, Math.atan2(B.dx, B.dz) + Math.PI / 2, paveLift(d), R());
         for (let c = -2; c <= 2; c++) { const C = at(d + c * 2.2, side * (hw - 0.5)); items.push(8, C.x, C.z, R() * 6.28, 0.35, R()); }
       }
       // street trees. European boulevards and avenues get the regular double alignment of big plane trees (Paris,
@@ -868,14 +935,19 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
     let best = 0;
     for (const L of lines) {
       const P = L.pts, reach = L.hw + L.sw + 0.1;
-      for (let k = 0; k + 3 < P.length; k += 2) {
-        const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az;
+      for (let k = 0, along = 0; k + 3 < P.length; k += 2) {
+        const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, sl = Math.hypot(ex, ez);
+        along += sl;
         if (Math.min(ax, ax + ex) - reach > x || Math.max(ax, ax + ex) + reach < x || Math.min(az, az + ez) - reach > z || Math.max(az, az + ez) + reach < z) continue;
         const l2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2));
         const d = Math.hypot(x - ax - ex * t, z - az - ez * t);
         const foot = L.cls === 'path' || L.cls === 'track';
         if (d < L.hw) best = Math.max(best, foot ? 0.315 : 0.35);
-        else if (L.sw && d < L.hw + L.sw) best = Math.max(best, 0.29);
+        else if (L.sw && d < L.hw + L.sw) { // the raised pavement, down at the dropped kerb by a junction
+          const r = along - sl * (1 - t), dj = Math.min(L.j0 ? r : 1e4, L.j1 ? L.total - r : 1e4);
+          const k2 = Math.min(1, Math.max(0, (dj - KERB_DROP[0]) / (KERB_DROP[1] - KERB_DROP[0])));
+          best = Math.max(best, 0.29 + (KERB + 0.06) * k2);
+        }
       }
     }
     for (const [P, x0, z0, x1, z1] of lines.plazas || []) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) best = Math.max(best, 0.275);

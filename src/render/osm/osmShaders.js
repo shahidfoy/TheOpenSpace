@@ -442,6 +442,18 @@ void roadDry(inout vec3 alb) {
       float tile = band(fract(along / 0.3), 0.0, 0.04, fwa / 0.3) * near(fwa, 0.3);
       pave = mix(pave, vec3(0.95, 0.74, 0.12) * (1.0 - 0.18 * rib - 0.2 * tile), strip);
     }
+    // the dropped kerb where the pavement ramps down to a crossing: a band of tactile blisters across the pavement
+    // (yellow in East Asia and the Americas, buff elsewhere) at the foot of the ramp, so you see where the kerb drops
+    {
+      float djn = min(vJn.x, vJn.y), fwj = fwidth(djn);
+      float pad = box2(vec2(u, djn), vec2(0.35, 6.75), vec2(40.0, 7.55), vec2(fwu, fwj));
+      if (pad > 0.0) {
+        vec2 bq = fract(vPw.xz / 0.065) - 0.5;
+        float dot2 = 1.0 - smoothstep(0.18, 0.3, length(bq));
+        vec3 tc = asia || am ? vec3(0.95, 0.76, 0.16) : vec3(0.8, 0.7, 0.52);
+        pave = mix(pave, tc * (1.0 - 0.16 * dot2 * near(fwidth(vPw.x), 0.065)), pad);
+      }
+    }
     // utility covers: small square plates, some iron with a grip pattern, some concrete-filled
     float ck = floor(along / 13.0), ch = hh(vec2(ck, cls + 7.7));
     if (ch < 0.55) {

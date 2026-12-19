@@ -109,3 +109,61 @@ longer converted again.
 5. **Chase camera against props (#8):** include poles and trunks in the camera's pull-in test.
 6. **Tyre load transfer:** with cornering now grip-limited, braking in a turn could cut grip a little more, which
    makes trail-braking and lift-off oversteer possible for the sportier cars.
+
+---
+
+# Round 2: kerbs, street furniture and a walk key (Dec 2026)
+
+Compared against the maintainer's reference screenshots of an anime city game (kept outside the repo, see
+EARTH_ART_DIRECTION.md), the biggest gaps at street level were the ground plane and the corners: real raised
+kerbs, tactile paving and bollards. Only the general style was taken from them, not their signs, logos or
+characters. Same test setup and limits as round 1.
+
+## Found
+
+| # | Issue | Evidence | Status |
+|---|---|---|---|
+| 12 | City pavements sat 6 cm **below** the road (the road ribbon was drawn over the pavement where they overlap at junctions), so there was no kerb at all: cars and walkers stepped *down* onto the pavement. | Height across a street: road +0.39 m, pavement +0.33 m over the terrain | **Fixed** |
+| 7 | Cars drove through trees, lamp posts, poles, signals and hydrants. | Play-test | **Fixed** |
+| 10 | No walk on keyboard. | | **Fixed** |
+| 13 | The fallback street props (used only before the Blender kit loads) drew every kit-only item type as a utility pole and could write past the end of the pole mesh. | Code review of `StreetProps.build` | **Fixed** |
+| 14 | The Blender build here has no Draco encoder, so `street.glb` exported uncompressed (1.03 MB). | | Worked round: compressed with glTF-Transform afterwards (578 KB, same quantization as Blender's) |
+| 8 | Camera against props: on reflection, pulling the camera in for every thin pole would make it jump every few metres; the existing screen-door fade already dissolves props close to the lens. | | Left as is |
+
+## Changed
+
+- **Raised kerbs** (`osmWorker.js`, `osmShaders.js`): city pavements are 13 cm above the road behind a vertical kerb
+  face, with a skirt down to the ground on the outer edge. Within 6.5 m of a junction node the pavement is at road
+  level (the road still draws over it there, as before) and it ramps up to full height by 8.5 m: a dropped kerb at
+  every crossing. The ribbons get extra vertices at those two points so the ramp is 2 m long. Shop clutter, signals,
+  hydrants and barriers stand on the pavement's real height there.
+- **Tactile paving** at the foot of each dropped kerb: blister tiles across the pavement, yellow in East Asia and the
+  Americas, buff elsewhere.
+- **Corner bollards**: a new `bollard` in the Blender street kit (`blender/build_street.py`: steel post, two white
+  reflective bands, a dark cap, a bolted base plate, its paint tinted per region), placed in pairs at the top of the
+  dropped kerbs.
+- **Solid street furniture for vehicles** (`osmLayer.postsNear`, `earthDrive.js`, `police.js`): trunks, lamp posts,
+  utility poles, signal posts, hydrants, bollards, planters and vending machines are small octagonal colliders for
+  the player's car and the police. A test drive into a lamp post at 65 km/h stopped the taxi there with 21% damage.
+  Walkers and pedestrians are not affected.
+- **Kerb jolt**: when the ground under the front wheels jumps more than the slope explains (a kerb), the suspension
+  kicks, the car loses up to 12% of its speed and, at speed, you feel and hear it. In a test at 32 km/h straight up a
+  kerb the body kicked on the way up (0.25) and on the way down off the far edge (0.30).
+- **Hold Alt to walk** (`input.js`): on foot in the cities the keys are scaled to a quarter, 1.55 m/s, and the walk
+  clip plays (checked: walk clip at 0.93x).
+
+![Raised kerbs](raised-kerbs.jpg)
+
+![Corner bollards](corner-bollards.jpg)
+
+Checked after the change: in a 40 s watch of the city, every pedestrian's feet stayed on the drawn surface (4,318
+samples, worst 0.00 m); no traffic car overlapped another or entered a building; the walk clip still matches
+the body's speed; the build passes; no script errors.
+
+## Still open, for the next round
+
+- **Corners at road level:** the corner pavement is still the old disc under the junction's road surface, so every
+  corner is a dropped kerb. Raising the corners too needs the corner pavement cut to the shape between the roads.
+- **Breakaway furniture:** lamp posts and signals are rigid; in a GTA-style game they bend or fall when hit hard.
+- **Pavement outer edge:** the skirt hides the gap, but where no building stands the pavement now sits 0.48 m above
+  the terrain paving; lowering ROAD_LIFT needs a finer terrain mesh.
