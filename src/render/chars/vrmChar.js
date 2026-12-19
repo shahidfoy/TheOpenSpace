@@ -153,6 +153,59 @@ function mirrorClip(clip, vrm, name) {
   return new THREE.AnimationClip(name, clip.duration, tracks);
 }
 
+// THE INK LINE. VRoid exports often ship with MToon's own outline switched off (width 0), which left the player
+// as the one thing in the street without the cel outline every pedestrian has. So each skinned mesh gets a twin
+// that shares its geometry, skeleton and morphs: a back-face shell pushed out along the skinned normals (thin up
+// close, a little thicker further off so it still reads), in the outline colour the model's own materials name.
+// The eyes, brows, lashes and mouth get none (they're decals on the face), and neither do double-sided or cut-out
+// cards such as hair strands.
+const NO_INK = /EYE|Eyeline|Eyelash|Brow|Mouth|FaceEye/i;
+function inkMaterial(col) {
+  const m = new THREE.MeshBasicMaterial({ color: col, side: THREE.BackSide });
+  m.name = 'vrm-ink';
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `#include <skinning_vertex>
+      {
+        vec4 vpI = modelViewMatrix * vec4(transformed, 1.0);
+        float nl = length(objectNormal);
+        if (nl > 1e-4) transformed += objectNormal / nl * clamp(0.0016 + 0.0007 * length(vpI.xyz), 0.0, 0.012);
+      }`);
+  };
+  m.customProgramCacheKey = () => 'vrm-ink';
+  return m;
+}
+function inkOutline(vrm) {
+  const meshes = [];
+  vrm.scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink) meshes.push(o); });
+  const cache = new Map();
+  const ink = (src) => {
+    // single-sided, opaque surfaces only: a shell round a double-sided or cut-out card (hair strands, lace) shows as a solid dark sheet
+    if (!src || src.isOutline || NO_INK.test(src.name || '') || src.transparent || src.alphaTest > 0 || src.side !== THREE.FrontSide) return null;
+    const c = src.outlineColorFactor ? src.outlineColorFactor.clone() : new THREE.Color(0x2a1a22);
+    // a very dark, slightly warm line (the model's own colour if it names one)
+    c.lerp(new THREE.Color(0x140c12), 0.35);
+    const key = c.getHexString();
+    if (!cache.has(key)) cache.set(key, inkMaterial(c));
+    return cache.get(key);
+  };
+  const hidden = new THREE.MeshBasicMaterial({ visible: false });
+  for (const o of meshes) {
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const out = mats.map((m) => ink(m) || hidden);
+    if (out.every((m) => m === hidden)) continue;
+    const l = new THREE.SkinnedMesh(o.geometry, Array.isArray(o.material) ? out : out[0]);
+    l.name = `${o.name}_ink`;
+    l.userData.ink = true;
+    l.bind(o.skeleton, o.bindMatrix);
+    l.bindMode = o.bindMode;
+    l.position.copy(o.position); l.quaternion.copy(o.quaternion); l.scale.copy(o.scale);
+    if (o.morphTargetInfluences) { l.morphTargetInfluences = o.morphTargetInfluences; l.morphTargetDictionary = o.morphTargetDictionary; }
+    l.castShadow = false; l.receiveShadow = false; l.frustumCulled = false;
+    l.renderOrder = o.renderOrder;
+    o.parent.add(l);
+  }
+}
+
 export class VrmChar {
   // def: a CHARACTERS entry; outfit: one of its outfits (default: the first)
   static async load(def, outfit, onProgress) {
@@ -166,6 +219,7 @@ export class VrmChar {
     VRMUtils.combineSkeletons?.(gltf.scene);
     VRMUtils.rotateVRM0(vrm);             // VRM 0.x faces -Z; face +Z like everything else
     vrm.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    try { inkOutline(vrm); } catch (e) { console.warn('vrm outline failed', e); }
     vrm.scene.updateMatrixWorld(true);
     const pack = await packP;
     const c = new VrmChar(def, vrm);
