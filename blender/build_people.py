@@ -1005,8 +1005,8 @@ def shoes():
     limb('bootShaft', SHIN, [(0.42, 0.057, 0.06), (0.6, 0.055, 0.058), (0.9, 0.05, 0.054), (1.02, 0.05, 0.053)], n=12,
          paint=lambda p, n: dict(sd=(max(0.008 - abs(p.y + 0.2), 0.008 - abs(p.y + 0.28)), -0.05, -0.05),
                                  occ=0.2 * math.exp(-((p.y + 0.168) / 0.006) ** 2)), cap0=False)
-    limb('thighSock', THIGH, [(0.43, 0.069, 0.07), (0.6, 0.064, 0.066), (0.85, 0.054, 0.055), (1.04, 0.05, 0.05)], n=12,
-         paint=lambda p, n: dict(sd=(0.01 - abs(p.y + 0.183), -0.05, -0.05)), cap0=False, cap1=False)
+    limb('thighSock', THIGH, [(0.42, 0.074, 0.075), (0.6, 0.069, 0.071), (0.85, 0.06, 0.061), (1.04, 0.055, 0.056)], n=12,
+         paint=lambda p, n: dict(sd=(0.009 - abs(p.y + 0.19), -0.05, -0.05)), cap0=False, cap1=False)
 
 
 # ---------------------------------------------------------------- clothes (torso frame: the hip joint at 0)

@@ -183,7 +183,7 @@ function inkOutline(vrm) {
     if (!src || src.isOutline || NO_INK.test(src.name || '') || src.transparent || src.alphaTest > 0 || src.side !== THREE.FrontSide) return null;
     const c = src.outlineColorFactor ? src.outlineColorFactor.clone() : new THREE.Color(0x2a1a22);
     // a very dark, slightly warm line (the model's own colour if it names one)
-    c.lerp(new THREE.Color(0x140c12), 0.35);
+    c.lerp(new THREE.Color(0x0c080b), 0.7); // (unlit, so kept very dark: it mustn't glow round the figure at night)
     const key = c.getHexString();
     if (!cache.has(key)) cache.set(key, inkMaterial(c));
     return cache.get(key);

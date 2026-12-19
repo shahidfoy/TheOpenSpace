@@ -378,7 +378,7 @@ function derive(L) {
 export class PeopleRenderer {
   constructor(U, ramp, group, max) {
     this.max = max;
-    const G = partGeometries(), out = personOutline();
+    const G = partGeometries(), out = personOutline(U);
     this.geo = G;
     this.hi = false; // the sculpted kit has arrived
     const twoSided = new Set(['skirt', 'hood', 'mask', 'coat', 'longSkirt', 'sailor', 'beret', 'vest', 'stripe']);

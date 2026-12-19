@@ -236,16 +236,21 @@ export function personMaterial(U, ramp, { face = false, side = THREE.FrontSide }
 
 // the cel outline: a back-face shell pushed out along the normals, thicker further away so it reads, tinted with
 // the part's own colour (dark navy round a navy jacket, dark brown round brown hair), never thicker than 4 cm
-export function personOutline() {
+export function personOutline(U) {
   const m = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide });
   m.name = 'street-person-outline-v2';
   m.onBeforeCompile = (sh) => {
+    if (U) sh.uniforms.uAmb = U.uAmb;
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `
       vec4 vpO = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
       vec3 transformed = position + normal * clamp(0.0045 + 0.0009 * length(vpO.xyz), 0.0, 0.04);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
-      diffuseColor.rgb = mix(vec3(0.055, 0.045, 0.07), diffuseColor.rgb * 0.28, 0.45);`);
+      diffuseColor.rgb = mix(vec3(0.055, 0.045, 0.07), diffuseColor.rgb * 0.28, 0.45);
+      #ifdef PERSON_DIM
+        diffuseColor.rgb *= clamp(dot(uAmb, vec3(0.33)) * 2.6, 0.2, 1.0); // unlit lines would glow round dark figures at night
+      #endif`);
+    if (U) { sh.defines = { ...(sh.defines || {}), PERSON_DIM: 1 }; sh.fragmentShader = 'uniform vec3 uAmb;\n' + sh.fragmentShader; }
   };
   m.customProgramCacheKey = () => m.name;
   return m;
