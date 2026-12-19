@@ -355,6 +355,7 @@ const WEAPON = new THREE.Color(0x2a2a30), GLASSES = new THREE.Color(0x1a1a20);
 const EYE = new THREE.Color(P.eyes), WOOD = new THREE.Color(0xe8e4dc), CHAIR = new THREE.Color(0x3a3d44);
 const SHINE = new THREE.Color(0xffffff), CHAIN = new THREE.Color(0xb8bcc4), STRAP = new THREE.Color(0x1a1a1e);
 const _W = new THREE.Matrix4();
+const HAT_CODE = { cap: 1, beanie: 2, bucket: 3, beret: 4 }; // which hat the hair is tucked under (personLook.js)
 
 // the colours a look's zones take that the look itself doesn't name (trims, soles, prints), worked out once
 const _dc = new THREE.Color();
@@ -534,7 +535,7 @@ export class PeopleRenderer {
       const own = side > 0 ? s.armR : s.armL; // a fighter's arm, posed by its move
       const a = own != null ? own : cower ? 2.55 : film ? 1.3 : sit ? 0.7 : -side * sw * 0.85 + (s.armsUp || 0);
       const puff = top === 'puffer';
-      this.joint(_K, T, side * (puff ? 0.205 : 0.19) * bw, SHOULDER - HIP, 0, a, 0, side * (this.hi ? 0.065 + (outer ? 0.035 : 0) + (puff ? 0.06 : 0) : 0.1 + (outer ? 0.04 : 0) + (puff ? 0.05 : 0)));
+      this.joint(_K, T, side * (puff ? 0.205 : this.hi ? (L.fem ? 0.168 : 0.178) : 0.19) * bw, SHOULDER - HIP, 0, a, 0, side * (this.hi ? 0.065 + (outer ? 0.035 : 0) + (puff ? 0.06 : 0) : 0.1 + (outer ? 0.04 : 0) + (puff ? 0.05 : 0)));
       const sleeve = outer ? L.jacket : L.shirt, bare = top === 'tee';
       const jk = outer && !puff;
       this.put(puff ? 'upperPuff' : jk ? 'upperJ' : 'upper', _K, bare ? SK : sleeve, D.trim, undefined, 0, bare ? 1 : 0);
@@ -560,7 +561,7 @@ export class PeopleRenderer {
     if (L.scarf) this.put('scarf', _K, L.scarfC);
     if (L.neckPhones) this.put('phonesNeck', _K, L.accC);
     this.joint(_K, T, 0, HEAD - HIP, -run * 0.03, run * 0.15 - (s.look2 || 0), s.turn || 0, 0);
-    const hs = this.hi ? 1.04 : 1.08; // the sculpted head and hair carry their own volume
+    const hs = this.hi ? 1.0 : 1.08; // the sculpted head and hair carry their own volume
     _K.multiply(_W.makeScale(hs, hs, hs));
     this.put('head', _K, SK, L.eyeC || EYE, L.hairC, L.face ?? (L.fem ? 0 : 1), 1);
     if (this.hi) { /* the face (eyes, brows, mouth) is in the head's atlas */ } else if (L.eyeC) {
@@ -568,8 +569,8 @@ export class PeopleRenderer {
       this.put('eyeShine', _K, SHINE);
       this.put('brows', _K, L.browC ||= L.hairC.clone().multiplyScalar(0.55));
     } else this.put('eyes', _K, EYE);
-    this.put(L.hair, _K, L.hairC, D.tie);
-    if (L.hat) { if (this.hi) { if (L.hat === 'bucket') _K.multiply(_W.makeTranslation(0, -0.032, 0)); _K.multiply(_W.makeScale(1.1, 1.1, 1.1)); } this.put(L.hat, _K, L.hatC); } // (a bucket hat sits down over the fuller hair)
+    this.put(L.hair, _K, L.hairC, D.tie, undefined, this.hi && L.hat ? HAT_CODE[L.hat] || 0 : 0); // (the shader tucks the hair under the kit's hat)
+    if (L.hat) this.put(L.hat, _K, L.hatC); // (the kit's hats are cut to sit over the fuller hair)
     if (L.headAcc && !L.hat) this.put(L.headAcc, _K, L.headC || L.accC);
     if (L.phones) this.put('phonesH', _K, L.accC);
     if (L.glasses) this.put('glasses', _K, GLASSES);

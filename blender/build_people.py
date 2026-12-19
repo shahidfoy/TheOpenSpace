@@ -107,7 +107,7 @@ def build(name, verts, faces, subdiv=1, paint=None, solid=0.0, solid_off=-1.0, s
         m = ob.modifiers.new('so', 'SOLIDIFY')
         m.thickness = solid
         m.offset = solid_off
-        m.use_even_offset = True
+        m.use_even_offset = False  # (even offset spikes the rims at wavy hems)
         m.use_rim = True
     if subdiv:
         m = ob.modifiers.new('sd', 'SUBSURF')
@@ -376,7 +376,7 @@ def head():
     prof = [dict(y=y, X=X, Zf=Zf, Zb=Zb, pf=2.3, pb=2.0, cz=0.0, disp=disp) for y, X, Zf, Zb in HEADP]
     for p in prof[:3]:
         p['cz'] = -0.012  # the chin sits forward
-    ob = profile_loft('head', prof, n=16, subdiv=1, paint=None)
+    ob = profile_loft('head', densify_prof(prof), n=22, subdiv=0, paint=None)
     # ears: little ovals on the sides, tucked under the hair mostly
     ears = [ellipsoid('ear', (s * 0.111, -0.022, 0.012), (0.014, 0.03, 0.02), nu=8, nv=6) for s in (-1, 1)]
     ob = join('head', [ob] + ears)
@@ -484,6 +484,8 @@ def lock(root_th, root_el, ctrl, width, thick, segs=7, nsec=5, cup=0.35, out=0.0
          taper=1.4, tip_w=0.0, twist=0.0, path=None):
     """One lock of hair: a flat, tapered strip with a little thickness, from a root on the scalp along a bezier.
     ctrl: (p1, p2, p3) offsets: p1 relative to the root, p2 and p3 absolute (head frame)."""
+    width *= 1.15  # chunkier clumps: they read as anime locks from across the street, not as spikes
+    thick *= 1.3
     root, d = scalp_point(root_th, root_el, out)
     if path is None:
         p1 = root + Vector(ctrl[0])
@@ -534,7 +536,7 @@ def lock(root_th, root_el, ctrl, width, thick, segs=7, nsec=5, cup=0.35, out=0.0
     return build('lock', v, f, subdiv=0, paint=pnt)
 
 
-def hair_cap(name, low_front=0.05, low_side=-0.03, low_back=-0.09, out=0.014, rough=0.0, n=26, rows=8, top_flat=1.0,
+def hair_cap(name, low_front=0.05, low_side=-0.03, low_back=-0.09, out=0.014, rough=0.0, n=22, rows=7, top_flat=1.0,
              back_puff=0.0, side_puff=0.0):
     """The hair mass over the skull, down to a hairline that runs low_front -> low_side -> low_back."""
     rings = []
@@ -602,7 +604,7 @@ def skull_at(th, y, off):
 def fringe(span=1.5, top_y=0.075, tip_y=0.0, points=6, depth=0.03, sweep=0.0, out=0.016, lift=0.035, blunt=False, puff=0.012):
     """the fringe as one curved sheet over the forehead, its lower edge cut into points (or straight, blunt)"""
     C = points * 4
-    R = 6
+    R = 5
     rings = []
     for i in range(R + 1):
         t = i / R
@@ -657,7 +659,7 @@ def back_locks(n=9, length=0.17, width=0.06, flare=0.03, el=0.1, span=(1.6, 4.68
         mid = root + hor * (flare * 0.8 + 0.02) + Vector((0, -L * 0.5, 0))
         if wave:
             mid += hor.cross(Vector((0, 1, 0))) * wave * math.sin(i * 1.7)
-        out.append(lock(th, el, (hor * 0.02 + Vector((0, 0.005, 0)), mid, tip), width, thick, segs=8,
+        out.append(lock(th, el, (hor * 0.02 + Vector((0, 0.005, 0)), mid, tip), width, thick, segs=6 if length < 0.3 else 8,
                         tip_w=0.6 if blunt else 0.0, taper=1.0 if blunt else 1.5, twist=twist * (random.random() - 0.5)))
     return out
 
@@ -671,9 +673,9 @@ def top_spikes(n=7, length=0.09, width=0.055, back=0.6, up=0.02, el0=0.75, sprea
         root, d = scalp_point(th, el, 0.004)
         hor = Vector((math.sin(th), 0, -math.cos(th)))
         dirv = (Vector((0, 0, 1)) * back + hor * 0.4 + Vector((0, up, 0))).normalized()
-        tip = root + dirv * length + d * 0.02
-        mid = root + dirv * length * 0.5 + d * 0.025
-        out.append(lock(th, el, (d * 0.015, mid, tip), width, 0.018, segs=5, out=0.004))
+        tip = root + dirv * length + d * 0.006
+        mid = root + dirv * length * 0.5 + d * 0.014
+        out.append(lock(th, el, (d * 0.012, mid, tip), width * 1.2, 0.022, segs=5, out=0.004))
     return out
 
 
@@ -758,7 +760,7 @@ def hair_styles():
     random.seed(20)
     S['wolf'] = [hair_cap('cap', 0.06, -0.03, -0.08, out=0.02, rough=0.003)] + bangs(7, span=1.4, tip_y=0.0, width=0.05) \
         + side_locks(0.15, 0.045, x=0.115, el=0.32, n=2, spread=0.35) + back_locks(9, 0.15, 0.07, flare=0.05, el=0.22, rnd_len=0.5) \
-        + back_locks(7, 0.24, 0.065, flare=0.03, el=-0.05, span=(2.3, 3.98), rnd_len=0.3) + top_spikes(6, 0.08, 0.06, back=0.4, up=0.03)
+        + back_locks(7, 0.24, 0.065, flare=0.03, el=-0.05, span=(2.3, 3.98), rnd_len=0.3) + top_spikes(6, 0.08, 0.06, back=0.45, up=0.012)
     # hime: blunt fringe, blunt cheek locks, long straight back
     random.seed(21)
     S['hime'] = [hair_cap('cap', 0.06, -0.03, -0.08, out=0.015)] + bangs(8, span=1.4, tip_y=0.014, width=0.048, blunt=True) \
@@ -779,7 +781,7 @@ def hair_styles():
     random.seed(25)
     S['messy'] = [hair_cap('cap', 0.065, -0.025, -0.075, out=0.018, rough=0.004)] + bangs(7, span=1.4, tip_y=0.01, width=0.05, sweep=0.02) \
         + side_locks(0.09, 0.045, x=0.112, el=0.3) + back_locks(10, 0.09, 0.065, flare=0.05, el=0.12, rnd_len=0.6, flip=0.03) \
-        + top_spikes(9, 0.09, 0.06, back=0.2, up=0.05, spread=1.3)
+        + top_spikes(8, 0.085, 0.065, back=0.3, up=0.015, spread=1.25)
     # side ponytail
     random.seed(26)
     tl, tie = tail(1.9, 0.2, ((0.2, -0.08, 0.04), (0.19, -0.36, 0.02)), width=0.07, thick=0.045, n=3)
@@ -789,6 +791,84 @@ def hair_styles():
         join(k, objs)
 
 
+# ---------------------------------------------------------------- hats (head frame, sized to sit over the hair)
+def crown(name, low_front, low_side, low_back, out, rows=7, n=28, top_flat=1.0, out_fn=None, paint=None, lift=None):
+    """A hat's crown over the skull and hair, down to an edge that runs low_front -> low_side -> low_back.
+    out_fn(t, th) adds to the offset (t: 0 at the edge .. 1 at the top); lift(t, th) -> extra (dx, dy, dz)."""
+    rings = []
+    for i in range(rows + 1):
+        t = i / rows
+        rr = []
+        for j in range(n):
+            th = TAU * j / n
+            c = math.cos(th)
+            low = mix(low_side, low_front, c) if c > 0 else mix(low_side, low_back, -c)
+            el_low = math.asin(max(-0.99, min(0.99, low / 0.12)))
+            el = mix(el_low, math.pi / 2 * 0.999, t ** 0.85)
+            d = Vector((math.sin(th) * math.cos(el), math.sin(el), -c * math.cos(el))).normalized()
+            r = head_surface(d) + out + (out_fn(t, th) if out_fn else 0.0)
+            q = d * r
+            if top_flat != 1.0:
+                q.y = mix(q.y, min(q.y, 0.128 + out * top_flat), smoothstep(0.4, 1.0, t))
+            if lift:
+                q += Vector(lift(t, th))
+            rr.append(q)
+        rings.append(rr)
+    v, f = loft(rings, False, True)
+    return build(name, v, f, subdiv=0, paint=paint), rings[0]
+
+
+def brim(name, edge, sel, reach, drop, thick=0.006, paint=None, fwd=0.0):
+    """A brim from the crown's edge ring: the edge points in sel (index list), reaching out horizontally."""
+    inner = [edge[j] for j in sel]
+    rows = []
+    for k in range(4):
+        u = k / 3
+        rr = []
+        for q in inner:
+            h = Vector((q.x, 0, q.z)).normalized()
+            rr.append(q + (h * reach(q) + Vector((0, 0, -fwd))) * u + Vector((0, -drop(q) * u * u, 0)))
+        rows.append(rr)
+    closed = len(sel) == len(edge)
+    v, f = loft(rows, False, False, closed=closed)
+    return build(name, v, f, subdiv=0, solid=thick, solid_off=0, paint=paint)
+
+
+def hats():
+    seam = lambda p, n: 0.16 * (1 - smoothstep(0.0, 0.06, abs(math.sin(math.atan2(p.x, -p.z) * 3)))) * smoothstep(0.06, 0.11, p.y)
+    # a baseball cap: six panels, a button on top, a curved brim at the front
+    cr, edge = crown('capCrown', 0.046, 0.018, -0.012, 0.03, top_flat=0.9,
+                     paint=lambda p, n: dict(occ=seam(p, n) + 0.12 * math.exp(-((p.y - 0.035) / 0.01) ** 2) * (1 if p.z > 0 else 0)))
+    nn = len(edge)
+    sel = [j % nn for j in range(-6, 7)]
+    br = brim('capBrim', edge, sel, lambda q: 0.085 * max(0.0, -q.z / max(1e-4, Vector((q.x, 0, q.z)).length)) ** 0.6, lambda q: 0.016,
+              thick=0.007, fwd=0.012, paint=lambda p, n: dict(occ=0.3 if n.y < -0.3 else 0.0))
+    btn = ellipsoid('capBtn', (0, 0.162, 0.006), (0.011, 0.007, 0.011), nu=8, nv=4)
+    join('cap', [cr, br, btn])
+    # a beanie: a ribbed knit, a turned-up cuff, slouching a little at the back
+    def bean_out(t, th):
+        return 0.008 * (1 - smoothstep(0.26, 0.32, t)) + 0.006 * math.sin(math.pi * t) * max(0.0, -math.cos(th))
+    cr, edge = crown('beanie', 0.034, -0.012, -0.052, 0.03, rows=9, out_fn=bean_out,
+                     lift=lambda t, th: (0, 0.012 * smoothstep(0.5, 1.0, t), 0.012 * smoothstep(0.5, 1.0, t)),
+                     paint=lambda p, n: dict(occ=0.14 * (0.5 + 0.5 * math.sin(math.atan2(p.x, -p.z) * 34)) * (1 if p.y < 0.06 else 0.35)
+                                         + 0.22 * math.exp(-((p.y - 0.068 + 0.04 * max(0.0, p.z) / 0.12) / 0.008) ** 2)))
+    done('beanie', cr)
+    # a bucket hat: a soft flat-topped crown, a brim sloping down all round
+    cr, edge = crown('bucketCrown', 0.042, 0.016, 0.0, 0.034, rows=6, top_flat=0.55,
+                     paint=lambda p, n: dict(occ=0.18 * math.exp(-((p.y - 0.05) / 0.008) ** 2)))
+    br = brim('bucketBrim', edge, list(range(len(edge))), lambda q: 0.05, lambda q: 0.026, thick=0.006,
+              paint=lambda p, n: dict(occ=0.28 if n.y < -0.3 else 0.08 * (0.5 + 0.5 * math.sin(math.atan2(p.x, -p.z) * 30)) * 0))
+    join('bucket', [cr, br])
+    # a beret: a soft disc worn to one side, with a little stalk
+    rot = Vector((0, 0, 1)).rotation_difference(Vector((0, 0, 1)))
+    from mathutils import Matrix
+    R = Matrix.Rotation(0.3, 3, 'Z') @ Matrix.Rotation(-0.12, 3, 'X')
+    disc = ellipsoid('beretDisc', (0.022, 0.112, 0.012), (0.152, 0.042, 0.148), nu=20, nv=8, rot=R,
+                     paint=lambda p, n: dict(occ=0.2 * smoothstep(-0.2, -0.8, n.y)))
+    stalk = ellipsoid('beretStalk', tuple(Vector((0.022, 0.112, 0.012)) + R @ Vector((0, 0.044, 0))), (0.006, 0.012, 0.006), nu=6, nv=4)
+    join('beret', [disc, stalk])
+
+
 # ---------------------------------------------------------------- body
 def torso(name, fem):
     # hip joint at 0 up to the neck at 0.53; shoulders at 0.51 (the arms hang from x = +-0.19)
@@ -796,7 +876,7 @@ def torso(name, fem):
         if fem and v.z < 0:
             for s in (-1, 1):
                 d = ((v.x - s * 0.062) / 0.06) ** 2 + ((v.y - 0.33) / 0.065) ** 2
-                v.z -= 0.032 * math.exp(-d * 1.4)
+                v.z -= 0.025 * math.exp(-d * 1.4)
         if not fem and v.z < 0:
             d = ((v.y - 0.37) / 0.07) ** 2
             v.z -= 0.008 * math.exp(-d) * (1 - min(1, abs(v.x) / 0.15))
@@ -805,18 +885,23 @@ def torso(name, fem):
             v.z += 0.006
         return v
     w = 0.92 if fem else 1.0
+    ws = 0.95 if fem else 1.0  # the shoulders reach out over the arms' tops (the arms hang a little closer in for women)
+    # a waist, a chest, then shoulders that slope from the neck down over the arms' round tops (the shoulder joints
+    # are at y 0.51, x +-0.19: the torso's top reaches out over them so the arm reads as part of the body)
     prof = [
-        dict(y=-0.065, X=0.152 * (1.03 if fem else 1), Zf=0.096, Zb=0.102),
-        dict(y=-0.02, X=0.139 * (1.03 if fem else 1), Zf=0.089, Zb=0.095),
-        dict(y=0.06, X=0.123 * (0.95 if fem else 1), Zf=0.08, Zb=0.084),
-        dict(y=0.14, X=0.122 * (0.9 if fem else 1), Zf=0.078, Zb=0.08),
-        dict(y=0.22, X=0.133 * w, Zf=0.085, Zb=0.083),
-        dict(y=0.3, X=0.147 * w, Zf=0.095, Zb=0.087),
-        dict(y=0.38, X=0.155 * w, Zf=0.095, Zb=0.088),
-        dict(y=0.44, X=0.16 * w, Zf=0.086, Zb=0.083),
-        dict(y=0.485, X=0.15 * w, Zf=0.075, Zb=0.075),
-        dict(y=0.52, X=0.1, Zf=0.055, Zb=0.06),
-        dict(y=0.555, X=0.05, Zf=0.042, Zb=0.045),
+        dict(y=-0.045, X=0.141 * (1.03 if fem else 1), Zf=0.089, Zb=0.097),
+        dict(y=-0.01, X=0.135 * (1.03 if fem else 1), Zf=0.087, Zb=0.093),
+        dict(y=0.06, X=0.113 * (0.94 if fem else 1), Zf=0.078, Zb=0.082),
+        dict(y=0.14, X=0.115 * (0.9 if fem else 1), Zf=0.077, Zb=0.079),
+        dict(y=0.22, X=0.127 * w, Zf=0.083, Zb=0.081),
+        dict(y=0.3, X=0.145 * w, Zf=0.093, Zb=0.086),
+        dict(y=0.38, X=0.156 * w, Zf=0.094, Zb=0.087),
+        dict(y=0.45, X=0.163 * ws, Zf=0.087, Zb=0.085),
+        dict(y=0.5, X=0.17 * ws, Zf=0.077, Zb=0.078, pf=2.8, pb=2.8),
+        dict(y=0.53, X=0.159 * ws, Zf=0.067, Zb=0.071, pf=2.6, pb=2.6),
+        dict(y=0.552, X=0.136 * ws, Zf=0.058, Zb=0.064),
+        dict(y=0.568, X=0.1, Zf=0.048, Zb=0.054),
+        dict(y=0.582, X=0.054, Zf=0.04, Zb=0.045),
     ]
     for p in prof:
         p['disp'] = disp
@@ -825,7 +910,7 @@ def torso(name, fem):
 
     def pnt(p, n):
         # a ribbed neckline in the second colour (a tee's collar), a fold under the chest, a shade under the arms
-        col = p.y - 0.53
+        col = p.y - 0.565 + 0.014 * smoothstep(0.0, 0.05, -p.z)  # a crew neck, dipping a little at the front
         occ = 0.12 * math.exp(-((p.y - 0.25) / 0.03) ** 2) * (1 if p.z < 0 else 0) * (0 if fem else 0.5)
         occ += 0.15 * smoothstep(0.12, 0.16, abs(p.x)) * math.exp(-((p.y - 0.42) / 0.05) ** 2)
         # the print on the chest: a bold original mark in the third colour (a ring and a bar)
@@ -835,14 +920,16 @@ def torso(name, fem):
             r = math.hypot(dx, dy)
             g = max(0.005 - abs(r - 0.045), min(0.032 - abs(dx), 0.008 - abs(dy)))
         return dict(kind=0, occ=occ, sd=(col, g, -0.05))
-    return done(name, profile_loft(name, densify_prof(prof), n=20, subdiv=0, paint=pnt, cap0=False))
+    return done(name, profile_loft(name, densify_prof(prof), n=18, subdiv=0, paint=pnt, cap0=False))
 
 
 def hips():
     prof = [
-        dict(y=-0.085, X=0.07, Zf=0.06, Zb=0.07),
-        dict(y=-0.06, X=0.122, Zf=0.072, Zb=0.085),
-        dict(y=0.0, X=0.13, Zf=0.076, Zb=0.088),
+        dict(y=-0.13, X=0.02, Zf=0.02, Zb=0.022),
+        dict(y=-0.117, X=0.07, Zf=0.05, Zb=0.056),
+        dict(y=-0.09, X=0.113, Zf=0.067, Zb=0.077),
+        dict(y=-0.05, X=0.134, Zf=0.076, Zb=0.088),
+        dict(y=0.0, X=0.136, Zf=0.077, Zb=0.089),
         dict(y=0.04, X=0.12, Zf=0.07, Zb=0.078),
         dict(y=0.06, X=0.1, Zf=0.06, Zb=0.065),
     ]
@@ -902,7 +989,105 @@ def limb(name, L, rads, n=10, paint=None, front_bulge=None, back_bulge=None, z0=
     return done(name, profile_loft(name, prof, n=n, subdiv=subdiv, paint=paint, cap0=cap0, cap1=cap1))
 
 
+def limb2(name, L, rads, n=14, paint=None, top=None, bot=None, hem=None, front_bulge=None, back_bulge=None, z0=0.0, k=1, side_bulge=None):
+    """A rounded limb hanging from its joint at 0 down to -L, with ball ends so a bent joint never opens a gap.
+    rads: (t, X, Z) or (t, X, Zf, Zb) down the limb (t = 0 at the joint, 1 at the next joint).
+    top / bot: dome height (m) over the first / last ring (its centre stays on that ring), or None for a flat cap.
+    hem: an open garment end: (lip depth, inner scale) folds the last ring inward into a turned-back edge."""
+    rads = [r if len(r) == 4 else (r[0], r[1], r[2], r[2]) for r in rads]
+    if k > 1:
+        rads = densify4(rads, k)
+    prof = []
+
+    def mk(y, X, Zf, Zb, t):
+        def disp(v, th, t=t, Zf=Zf, Zb=Zb, X=X):
+            if front_bulge and v.z < 0:
+                v.z -= front_bulge(t) * (-v.z / max(Zf, 1e-4)) ** 2
+            if back_bulge and v.z > 0:
+                v.z += back_bulge(t) * (v.z / max(Zb, 1e-4)) ** 2
+            if side_bulge:
+                v.x += side_bulge(t) * math.copysign((abs(v.x) / max(X, 1e-4)) ** 2, v.x)
+            return v
+        return dict(y=y, X=X, Zf=Zf, Zb=Zb, cz=z0, disp=disp)
+    t0, X0, F0, B0 = rads[0]
+    if top:
+        for a in (72, 44, 18):
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+            prof.append(mk(-L * t0 + top * s, X0 * c, F0 * c, B0 * c, t0))
+    for t, X, Zf, Zb in rads:
+        prof.append(mk(-L * t, X, Zf, Zb, t))
+    t1, X1, F1, B1 = rads[-1]
+    if bot:
+        for a in (18, 44, 72):
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+            prof.append(mk(-L * t1 - bot * s, X1 * c, F1 * c, B1 * c, t1))
+    if hem:
+        d, sc = hem
+        prof.append(mk(-L * t1 + d * 0.15, X1 * (1 - (1 - sc) * 0.6), F1 * (1 - (1 - sc) * 0.6), B1 * (1 - (1 - sc) * 0.6), t1))
+        prof.append(mk(-L * t1 + d, X1 * sc, F1 * sc, B1 * sc, t1))
+    rs = [ring(n=n, **p) for p in prof]
+    v, f = loft(rs, True, True)
+    return done(name, build(name, v, f, subdiv=0, paint=paint))
+
+
+def densify4(rads, k=2):
+    out = []
+    m = len(rads)
+    for i in range(m - 1):
+        p0, p1, p2, p3 = rads[max(i - 1, 0)], rads[i], rads[i + 1], rads[min(i + 2, m - 1)]
+        for j in range(k):
+            t = j / k
+            out.append(tuple(0.5 * ((2 * p1[c]) + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t * t
+                                    + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t * t * t) for c in range(4)))
+    out.append(rads[-1])
+    return out
+
+
 def body_parts():
+    # bare limbs: tapered, with a muscle line, and round ends at every joint (the ends overlap inside the next part)
+    limb2('thigh', THIGH, [(0.0, 0.062, 0.064, 0.066), (0.15, 0.068, 0.07, 0.072), (0.45, 0.062, 0.063, 0.063), (0.8, 0.053, 0.052, 0.05),
+                           (1.0, 0.046, 0.047, 0.045)], n=12, top=0.05, bot=0.04,
+          front_bulge=lambda t: 0.007 * math.sin(min(1, t * 1.1) * math.pi), paint=skin())
+    limb2('shin', SHIN, [(0.0, 0.046, 0.046, 0.046), (0.18, 0.05, 0.047, 0.058), (0.42, 0.046, 0.043, 0.05), (0.72, 0.035, 0.034, 0.036),
+                         (1.04, 0.031, 0.031, 0.034)], n=11, top=0.038, bot=0.02,
+          back_bulge=lambda t: 0.008 * math.exp(-((t - 0.25) / 0.14) ** 2), paint=skin())
+    limb2('upper', UPPER, [(0.0, 0.047, 0.046, 0.046), (0.12, 0.049, 0.047, 0.046), (0.5, 0.042, 0.04, 0.041), (0.85, 0.037, 0.035, 0.036),
+                           (1.0, 0.035, 0.034, 0.034)], n=11, top=0.03, bot=0.032, paint=skin())
+    limb2('fore', FORE, [(0.0, 0.035, 0.034, 0.034), (0.18, 0.038, 0.036, 0.036), (0.6, 0.031, 0.028, 0.029), (0.92, 0.026, 0.021, 0.022),
+                         (1.02, 0.025, 0.02, 0.021)], n=10, top=0.032, bot=0.012, paint=skin())
+    # wide trousers: roomy, a soft break over the shoe, a crease and folds at the knee and the hem
+    def trouser_pnt(hem):
+        def f(p, n):
+            ang = math.atan2(p.x, -p.z)
+            occ = 0.1 * math.exp(-((p.y - hem) / 0.012) ** 2)
+            occ += 0.14 * (0.5 + 0.5 * math.sin(ang * 3 + p.y * 40)) * math.exp(-((p.y + 0.36) / 0.05) ** 2)
+            return dict(occ=occ)
+        return f
+    limb2('thighWide', THIGH, [(0.0, 0.07, 0.07, 0.074), (0.12, 0.082, 0.08, 0.084), (0.35, 0.09, 0.089, 0.091), (0.65, 0.085, 0.084, 0.086), (1.0, 0.078, 0.078, 0.08)],
+          n=14, top=0.03, bot=0.06, paint=trouser_pnt(-0.5))
+    limb2('shinWide', SHIN, [(0.0, 0.077, 0.077, 0.078), (0.3, 0.079, 0.079, 0.08), (0.7, 0.083, 0.084, 0.085), (0.97, 0.089, 0.091, 0.092)],
+          n=14, top=0.06, hem=(0.03, 0.82), paint=trouser_pnt(-0.39))
+    # jacket sleeves: a round shoulder cap, a soft fold at the elbow, a cuff in the second colour that flares a little
+    limb2('upperJ', UPPER, [(0.0, 0.057, 0.056, 0.056), (0.15, 0.059, 0.057, 0.057), (0.6, 0.055, 0.053, 0.053), (0.95, 0.052, 0.05, 0.05),
+                            (1.0, 0.051, 0.049, 0.049)], n=14, top=0.034, bot=0.05,
+          paint=lambda p, n: dict(occ=0.18 * math.exp(-((p.y + 0.24) / 0.02) ** 2) * (1 if p.z < 0 else 0.3)))
+    limb2('foreJ', FORE, [(0.0, 0.05, 0.048, 0.048), (0.3, 0.05, 0.047, 0.047), (0.72, 0.045, 0.042, 0.042), (0.86, 0.047, 0.044, 0.044),
+                          (1.0, 0.049, 0.046, 0.046)], n=14, top=0.05, hem=(0.035, 0.72),
+          paint=lambda p, n: dict(sd=(-0.2 - p.y, -0.05, -0.05), occ=0.12 * math.exp(-((p.y + 0.04) / 0.02) ** 2)))
+    # a puffer's sleeves: quilted rolls
+    limb2('upperPuff', UPPER, [(0.0, 0.07, 0.068, 0.068), (0.5, 0.068, 0.066, 0.066), (1.0, 0.064, 0.062, 0.062)], n=14, top=0.045, bot=0.06,
+          side_bulge=lambda t: 0.0, paint=lambda p, n: dict(occ=0.26 * (1 - smoothstep(0.0, 0.3, abs(math.sin((p.y + 0.02) / 0.09 * math.pi))))))
+    limb2('forePuff', FORE, [(0.0, 0.062, 0.06, 0.06), (0.6, 0.06, 0.058, 0.058), (0.95, 0.056, 0.054, 0.054), (1.0, 0.05, 0.048, 0.048)], n=14,
+          top=0.06, hem=(0.03, 0.7),
+          paint=lambda p, n: dict(occ=0.26 * (1 - smoothstep(0.0, 0.3, abs(math.sin((p.y + 0.01) / 0.085 * math.pi)))) * (1 if p.y > -0.22 else 0)))
+    # a tee's short sleeve over the bare upper arm: round over the shoulder, a hem that stands off the arm
+    limb2('sleeveCap', UPPER, [(0.0, 0.05, 0.05, 0.05), (0.2, 0.051, 0.051, 0.051), (0.4, 0.053, 0.052, 0.052)], n=14, top=0.03,
+          hem=(0.02, 0.86), paint=lambda p, n: dict(occ=0.16 * math.exp(-((p.y + 0.105) / 0.012) ** 2)))
+    hand()
+    neck()
+
+
+def body_parts_old():
     # thighs: full at the top, slim at the knee, a soft front muscle
     limb('thigh', THIGH, [(-0.02, 0.064, 0.066), (0.15, 0.074, 0.077), (0.5, 0.064, 0.066), (0.85, 0.052, 0.053), (1.04, 0.047, 0.048)],
          front_bulge=lambda t: 0.006 * math.sin(t * math.pi), paint=skin())
@@ -933,25 +1118,27 @@ def body_parts():
 
 
 def hand():
-    # a relaxed hand: palm, a mitten of fingers curled a little, a thumb
+    """A relaxed hand hanging at the side, the palm facing the thigh (x), the back of the hand outward; four fingers
+    curled a little forward, a thumb in front. Symmetric in x so one mesh serves both arms."""
     y0 = -FORE
+    def hp(p, n):
+        # a shade between the fingers and under the knuckles, so they read as fingers rather than a mitten
+        return dict(kind=1, occ=0.1 * smoothstep(y0 - 0.06, y0 - 0.075, p.y))
     palm = profile_loft('palm', [
-        dict(y=y0 + 0.005, X=0.024, Zf=0.017, Zb=0.017),
-        dict(y=y0 - 0.025, X=0.034, Zf=0.014, Zb=0.016),
-        dict(y=y0 - 0.055, X=0.034, Zf=0.013, Zb=0.014),
-        dict(y=y0 - 0.085, X=0.028, Zf=0.011, Zb=0.012, cz=-0.008),
-        dict(y=y0 - 0.1, X=0.018, Zf=0.008, Zb=0.009, cz=-0.015),
-    ], n=10, subdiv=0, paint=skin(lambda p, n: 0.12 * smoothstep(y0 - 0.05, y0 - 0.06, p.y) * (1 if p.z < 0 else 0)))
-    # the hand's palm faces the body (x); the thumb points forward
-    thumb = tube('thumb', bezier((0.0, y0 - 0.02, -0.012), (0.0, y0 - 0.035, -0.028), (0.002, y0 - 0.05, -0.035), (0.004, y0 - 0.062, -0.036), 4),
-                 lambda t: mix(0.011, 0.008, t), n=6, subdiv=0, paint=skin())
-    # rotate so the palm faces inward (+-x is decided by the side, the arms mirror by scale): squash in x
-    ob = join('hand', [palm, thumb])
-    for v in ob.data.vertices:
-        p = T(v.co)
-        p = Vector((p.z * 0.9, p.y, -p.x * 0.75))  # palm across, facing the thigh
-        v.co = B(p)
-    ob.data.update()
+        dict(y=y0 + 0.012, X=0.016, Zf=0.021, Zb=0.021),
+        dict(y=y0 - 0.008, X=0.0145, Zf=0.03, Zb=0.028),
+        dict(y=y0 - 0.035, X=0.0135, Zf=0.035, Zb=0.031),
+        dict(y=y0 - 0.06, X=0.012, Zf=0.034, Zb=0.03),
+        dict(y=y0 - 0.074, X=0.0105, Zf=0.03, Zb=0.027),
+    ], n=10, subdiv=0, paint=hp, cap0=True, cap1=True)
+    parts = [palm]
+    for zc, ln, r in ((-0.022, 0.06, 0.0078), (-0.007, 0.066, 0.008), (0.008, 0.062, 0.0077), (0.022, 0.05, 0.007)):
+        a = Vector((0.0, y0 - 0.066, zc))
+        path = bezier(a, a + Vector((0, -ln * 0.4, -0.002)), a + Vector((0.0, -ln * 0.8, -0.01)), a + Vector((0.0, -ln * 0.95, -0.022)), 3)
+        parts.append(tube('finger', path, lambda t, r=r: r * mix(1.0, 0.8, t), n=5, subdiv=0, paint=hp, up=Vector((1, 0, 0)), tip=True))
+    parts.append(tube('thumb', bezier((0.0, y0 - 0.012, -0.024), (0.0, y0 - 0.03, -0.04), (0.0, y0 - 0.045, -0.045), (0.0, y0 - 0.058, -0.043), 3),
+                      lambda t: mix(0.0105, 0.0078, t), n=5, subdiv=0, paint=hp, tip=True))
+    ob = join('hand', parts)
     _recalc(ob.data)
     return ob
 
@@ -963,21 +1150,29 @@ def shoes():
         L0, L1 = 0.075, -0.19  # heel, toe (z)
         rings = []
         n = 14
-        for i in range(9):
-            t = i / 8
-            z = mix(L0, L1, t)
-            # height of the upper along the foot, and the width
-            h = mix(0.1, 0.05, smoothstep(0.25, 0.95, t)) if not boot else mix(0.13, 0.065, smoothstep(0.3, 0.95, t))
-            if t > 0.92:
-                h *= 0.75
-            wd = mix(0.042, 0.05, smoothstep(0.0, 0.6, t)) * (1.0 - 0.35 * smoothstep(0.85, 1.0, t))
-            wd *= scale
+        us = [0.0, 0.025, 0.06, 0.12, 0.22, 0.34, 0.46, 0.57, 0.67, 0.76, 0.84, 0.9, 0.945, 0.975, 1.0]
+        for u in us:
+            z = mix(L0, L1, u)
+            # the outline from above: a round heel, the widest at the ball, a round toe
+            fh = math.sqrt(max(0.0, 1 - ((0.1 - min(u, 0.1)) / 0.1) ** 2)) if u < 0.1 else 1.0
+            ft = math.sqrt(max(0.0, 1 - ((max(u, 0.8) - 0.8) / 0.2) ** 2)) if u > 0.8 else 1.0
+            f = max(0.12, min(fh, ft))
+            wd = mix(0.038, 0.05, smoothstep(0.05, 0.62, u)) * scale * mix(0.45, 1.0, f)
+            # the upper's height: a padded collar at the heel, down over the instep to a low rounded toe box
+            if boot:
+                h = mix(0.13, 0.066, smoothstep(0.3, 0.9, u))
+            else:
+                h = mix(0.1, 0.074, smoothstep(0.18, 0.5, u))
+                h = mix(h, 0.052, smoothstep(0.5, 0.8, u))
+            h *= mix(0.35, 1.0, ft) * mix(0.75, 1.0, fh)
+            lift = 0.012 * smoothstep(0.72, 1.0, u)  # the toe springs up off the ground
             rr = []
             for j in range(n):
                 a = TAU * j / n
-                s, c = math.sin(a), math.cos(a)
-                x = wd * sexp(s, 2.6)
-                y = ground + 0.004 + (h * 0.5) * (1 + sexp(c, 2.6))
+                sn, c = math.sin(a), math.cos(a)
+                pw = 2.4 if c >= 0 else 4.5  # a rounded upper over a flat, square-edged sole
+                x = wd * sexp(sn, pw) * (1.0 + 0.05 * smoothstep(0.0, -0.4, c))
+                y = ground + 0.004 + lift * (1 - 0.5 * (1 + c) * 0.5) + (h * 0.5) * (1 + sexp(c, pw))
                 rr.append(Vector((x, y, z)))
             rings.append(rr)
         v, f = loft(rings, True, True)
@@ -1008,8 +1203,9 @@ def shoes():
 
 
 # ---------------------------------------------------------------- clothes (torso frame: the hip joint at 0)
-def shell(name, prof, n=20, open_front=0.0, thick=0.012, paint=None, subdiv=1, cap_top=False, collar=None):
-    """A garment shell: lofted rings, optionally open at the front (a gap of open_front radians at theta 0)."""
+def shell(name, prof, n=20, open_front=0.0, thick=0.012, paint=None, subdiv=1, cap_top=False, collar=None, lip=0.0):
+    """A garment shell: lofted rings, optionally open at the front (a gap of open_front radians at theta 0).
+    lip: a closed garment needs no inside: its hem just turns in by this much (and the shell gets no thickness)."""
     if not subdiv:
         prof = densify_prof(prof)
     if open_front:
@@ -1025,8 +1221,21 @@ def shell(name, prof, n=20, open_front=0.0, thick=0.012, paint=None, subdiv=1, c
         v, f = loft(rings, False, False, closed=False)
     else:
         rings = [ring(n=n, **p) for p in prof]
+        if lip:
+            q = dict(prof[0])
+            k = 1 - lip / max(q['X'], 1e-4)
+            q.update(y=q['y'] + lip * 0.6, X=q['X'] * k, Zf=q['Zf'] * k, Zb=q.get('Zb', q['Zf']) * k)
+            rings = [ring(n=n, **q)] + rings
+            thick = 0.0
         v, f = loft(rings, False, cap_top)
-    return build(name, v, f, subdiv=subdiv, paint=paint, solid=thick, solid_off=1)
+    def lined(p, n, paint=paint):
+        # the inside of a garment (seen at an open front, a hem, a cuff) is its lining: a shade darker
+        d = dict(paint(p, n) or {}) if paint else {}
+        r = Vector((p.x, 0, p.z))
+        if r.length > 1e-4 and n.dot(r.normalized()) < -0.25:
+            d['occ'] = d.get('occ', 0.0) + 0.14
+        return d
+    return build(name, v, f, subdiv=subdiv, paint=lined, solid=thick, solid_off=1)
 
 
 def _ring_at(p, th):
@@ -1061,25 +1270,28 @@ def clothes():
         hem = 1 - smoothstep(-0.0, 0.025, p.y)
         edge = 1 - smoothstep(0.3, 0.36, ang)
         collar = smoothstep(0.545, 0.56, p.y)
-        occ = 0.2 * math.exp(-((p.y - 0.53) / 0.01) ** 2) + 0.1 * (1 - smoothstep(0.0, 0.07, abs(p.x))) * smoothstep(0.1, 0.4, p.y)
+        occ = 0.2 * math.exp(-((p.y - 0.585) / 0.01) ** 2) + 0.1 * (1 - smoothstep(0.0, 0.07, abs(p.x))) * smoothstep(0.1, 0.4, p.y)
         # pocket flaps
         if p.z < -0.05 and 0.07 < abs(p.x) < 0.14 and 0.1 < p.y < 0.115:
             occ += 0.35
         occ += 0.12 * (0.5 + 0.5 * math.sin(p.y * 60 + ang * 3)) * math.exp(-((p.y - 0.06) / 0.05) ** 2)  # folds at the waist
-        return dict(sd=(max(0.025 - p.y, p.y - 0.548), -0.05, -0.05), occ=occ)
+        return dict(sd=(max(0.025 - p.y, p.y - 0.588), -0.05, -0.05), occ=occ)
     prof = [
-        dict(y=-0.04, X=0.178, Zf=0.12, Zb=0.125),
-        dict(y=0.1, X=0.172, Zf=0.116, Zb=0.12),
-        dict(y=0.25, X=0.178, Zf=0.122, Zb=0.118),
-        dict(y=0.4, X=0.18, Zf=0.116, Zb=0.11),
-        dict(y=0.455, X=0.183, Zf=0.106, Zb=0.104),
-        dict(y=0.495, X=0.165, Zf=0.093, Zb=0.093),
-        dict(y=0.53, X=0.118, Zf=0.078, Zb=0.082),
-        dict(y=0.575, X=0.086, Zf=0.07, Zb=0.074),
+        dict(y=-0.045, X=0.163, Zf=0.114, Zb=0.12),
+        dict(y=0.1, X=0.149, Zf=0.106, Zb=0.111),
+        dict(y=0.25, X=0.161, Zf=0.12, Zb=0.111),
+        dict(y=0.4, X=0.176, Zf=0.117, Zb=0.106),
+        dict(y=0.47, X=0.182, Zf=0.102, Zb=0.098, pf=2.6, pb=2.6),
+        dict(y=0.51, X=0.183, Zf=0.094, Zb=0.092, pf=2.6, pb=2.6),
+        dict(y=0.54, X=0.172, Zf=0.086, Zb=0.086, pf=2.4, pb=2.4),
+        dict(y=0.562, X=0.15, Zf=0.078, Zb=0.08),
+        dict(y=0.578, X=0.12, Zf=0.072, Zb=0.076),
+        dict(y=0.594, X=0.092, Zf=0.068, Zb=0.074),
+        dict(y=0.618, X=0.086, Zf=0.068, Zb=0.072),
     ]
     for p in prof:
         p['disp'] = lapel_disp(0.38, 0.018)
-    done('jacket', shell('jacket', prof, n=26, open_front=0.28, thick=0.012, paint=jacket_pnt, subdiv=0))
+    done('jacket', shell('jacket', prof, n=22, open_front=0.28, thick=0.012, paint=jacket_pnt, subdiv=0))
 
     # a hoodie: closed, a kangaroo pocket, drawstrings in the second colour, ribbed hem
     def hoodie_pnt(p, n):
@@ -1089,30 +1301,34 @@ def clothes():
         pocket = p.z < -0.08 and abs(p.x) < 0.1 and 0.04 < p.y < 0.2
         if pocket and abs(p.y - 0.2) < 0.012:
             occ = 0.18
-        strings = 1.0 if (p.z < -0.08 and abs(abs(p.x) - 0.035) < 0.006 and 0.38 < p.y < 0.5) else 0.0
         occ += 0.05 * (0.5 + 0.5 * math.sin(p.y * 55 + ang * 4)) * math.exp(-((p.y - 0.05) / 0.06) ** 2)
-        st = min(0.006 - abs(abs(p.x) - 0.035), 0.06 - abs(p.y - 0.44)) if p.z < -0.08 else -0.05
-        return dict(sd=(max(0.03 - p.y, st), -0.05, -0.05), occ=occ)
+        return dict(sd=(0.03 - p.y, -0.05, -0.05), occ=occ)
     prof = [
-        dict(y=-0.035, X=0.172, Zf=0.115, Zb=0.12),
-        dict(y=0.02, X=0.18, Zf=0.122, Zb=0.125),
-        dict(y=0.15, X=0.182, Zf=0.124, Zb=0.124),
-        dict(y=0.3, X=0.184, Zf=0.122, Zb=0.116),
-        dict(y=0.42, X=0.18, Zf=0.11, Zb=0.108),
-        dict(y=0.465, X=0.178, Zf=0.1, Zb=0.1),
-        dict(y=0.505, X=0.155, Zf=0.088, Zb=0.092),
-        dict(y=0.54, X=0.104, Zf=0.075, Zb=0.085),
-        dict(y=0.565, X=0.072, Zf=0.062, Zb=0.07),
+        dict(y=-0.035, X=0.15, Zf=0.106, Zb=0.112),
+        dict(y=0.01, X=0.16, Zf=0.114, Zb=0.118),
+        dict(y=0.15, X=0.166, Zf=0.119, Zb=0.119),
+        dict(y=0.3, X=0.173, Zf=0.125, Zb=0.113),
+        dict(y=0.42, X=0.179, Zf=0.114, Zb=0.106),
+        dict(y=0.48, X=0.182, Zf=0.099, Zb=0.097, pf=2.6, pb=2.6),
+        dict(y=0.515, X=0.181, Zf=0.092, Zb=0.091, pf=2.5, pb=2.5),
+        dict(y=0.542, X=0.17, Zf=0.085, Zb=0.087, pf=2.4, pb=2.4),
+        dict(y=0.563, X=0.145, Zf=0.077, Zb=0.083),
+        dict(y=0.578, X=0.112, Zf=0.07, Zb=0.08),
+        dict(y=0.59, X=0.076, Zf=0.06, Zb=0.07),
     ]
-    done('hoodie', shell('hoodie', prof, n=26, thick=0.012, paint=hoodie_pnt, subdiv=0))
+    hood_body = shell('hoodie', prof, n=22, thick=0.012, paint=hoodie_pnt, subdiv=0, lip=0.018)
+    # the drawstrings: two little cords in the second colour, hanging from the neck down the chest
+    cords = [tube('cord', [Vector((sx * 0.034, 0.56, -0.076)), Vector((sx * 0.036, 0.5, -0.104)), Vector((sx * 0.037, 0.44, -0.115)), Vector((sx * 0.038, 0.4, -0.117))],
+                  0.0045, n=4, paint=lambda p, n: dict(pz=(1.0, 0, 0))) for sx in (-1, 1)]
+    join('hoodie', [hood_body] + cords)
 
     # the hood lying on the back and shoulders: a thick soft cowl
     hv = []
     rings = []
     for i in range(7):
         t = i / 6
-        y = mix(0.49, 0.6, t)
-        X = mix(0.13, 0.085, t)
+        y = mix(0.52, 0.63, t)
+        X = mix(0.14, 0.088, t)
         Zf = mix(0.06, 0.02, t)
         Zb = mix(0.115, 0.1, t)
         cz = mix(0.02, 0.07, t)
@@ -1123,36 +1339,39 @@ def clothes():
         rings.append(rr)
     v, f = loft(rings, False, False, closed=False)
     done('hood', build('hood', v, f, subdiv=0, solid=0.022, solid_off=1,
-                       paint=lambda p, n: dict(occ=0.25 * smoothstep(0.62, 0.5, p.y) * (1 if n.z < 0 else 0))))
+                       paint=lambda p, n: dict(occ=0.25 * smoothstep(0.65, 0.53, p.y) * (1 if n.z < 0 else 0))))
 
     # a cropped jacket: ends at the ribs, big collar, ribbed hem in the second colour
     prof = [
-        dict(y=0.27, X=0.182, Zf=0.126, Zb=0.125),
-        dict(y=0.36, X=0.188, Zf=0.124, Zb=0.12),
-        dict(y=0.44, X=0.188, Zf=0.112, Zb=0.11),
-        dict(y=0.475, X=0.182, Zf=0.104, Zb=0.104),
-        dict(y=0.51, X=0.16, Zf=0.094, Zb=0.096),
-        dict(y=0.54, X=0.124, Zf=0.085, Zb=0.09),
-        dict(y=0.585, X=0.1, Zf=0.085, Zb=0.088),
+        dict(y=0.27, X=0.18, Zf=0.124, Zb=0.123),
+        dict(y=0.36, X=0.186, Zf=0.129, Zb=0.119),
+        dict(y=0.44, X=0.19, Zf=0.112, Zb=0.108),
+        dict(y=0.49, X=0.192, Zf=0.104, Zb=0.1, pf=2.6, pb=2.6),
+        dict(y=0.522, X=0.19, Zf=0.096, Zb=0.095, pf=2.5, pb=2.5),
+        dict(y=0.55, X=0.178, Zf=0.088, Zb=0.09, pf=2.4, pb=2.4),
+        dict(y=0.57, X=0.152, Zf=0.082, Zb=0.087),
+        dict(y=0.585, X=0.122, Zf=0.08, Zb=0.086),
+        dict(y=0.6, X=0.1, Zf=0.082, Zb=0.086),
+        dict(y=0.63, X=0.098, Zf=0.084, Zb=0.086),
     ]
     for p in prof:
         p['disp'] = lapel_disp(0.42, 0.02)
-    done('crop', shell('crop', prof, n=26, open_front=0.32, thick=0.014, subdiv=0,
-                       paint=lambda p, n: dict(sd=(max(0.3 - p.y, p.y - 0.565), -0.05, -0.05),
-                                               occ=0.2 * math.exp(-((p.y - 0.535) / 0.01) ** 2))))
+    done('crop', shell('crop', prof, n=22, open_front=0.32, thick=0.014, subdiv=0,
+                       paint=lambda p, n: dict(sd=(max(0.3 - p.y, p.y - 0.598), -0.05, -0.05),
+                                               occ=0.2 * math.exp(-((p.y - 0.578) / 0.01) ** 2))))
 
     # a puffer: quilted bands, a high collar, a zip
     rings = []
-    for i in range(13):
-        y = mix(-0.03, 0.62, i / 12)
-        q = math.sin(i / 12 * math.pi * 5.5) ** 2
-        X = mix(0.205, 0.21, i / 12) + 0.016 * q
-        if y > 0.5:
-            X = mix(0.2, 0.11, smoothstep(0.5, 0.56, y)) + 0.01 * q
-        Z = mix(0.15, 0.15, i / 12) + 0.014 * q
-        if y > 0.5:
-            Z = mix(0.13, 0.095, smoothstep(0.5, 0.56, y))
-        rings.append(ring(y=y, X=X, Zf=Z, Zb=Z * 1.02, n=20, pf=2.3, pb=2.3))
+    for i in range(17):
+        y = mix(-0.03, 0.65, i / 16)
+        q = math.sin(((y + 0.03) / 0.65) * math.pi * 5.5) ** 2
+        sh = smoothstep(0.44, 0.62, y)  # the shoulders slope into a high collar
+        hem = 1 - smoothstep(-0.03, 0.06, y)  # the hem draws in a little
+        X = mix(mix(0.19, 0.2, smoothstep(-0.03, 0.4, y)), 0.112, sh ** 1.3) + 0.016 * q * (1 - sh) - 0.016 * hem
+        Z = mix(0.142, 0.098, sh ** 1.6) + 0.014 * q * (1 - sh) - 0.012 * hem
+        rings.append(ring(y=y, X=X, Zf=Z, Zb=Z * 1.02, n=22, pf=2.05, pb=2.05))
+    r0 = rings[0]
+    rings = [[Vector((q.x * 0.88, q.y + 0.012, q.z * 0.88)) for q in r0]] + rings  # the hem turns in (no inside needed)
     v, f = loft(rings, False, False)
 
     def puff_pnt(p, n):
@@ -1160,7 +1379,7 @@ def clothes():
         occ = 0.28 * (1 - smoothstep(0.0, 0.25, abs(q)))
         zip_ = 1.0 if (p.z < 0 and abs(p.x) < 0.006) else 0.0
         return dict(occ=occ + 0.3 * zip_, pz=(0, 0, 0))
-    done('puffer', build('puffer', v, f, subdiv=0, solid=0.014, solid_off=1, paint=puff_pnt))
+    done('puffer', build('puffer', v, f, subdiv=0, paint=puff_pnt))
 
     # a long coat: to the knee, open with lapels, a flare at the hem, a back vent
     prof = [
@@ -1168,12 +1387,14 @@ def clothes():
         dict(y=-0.25, X=0.218, Zf=0.145, Zb=0.16),
         dict(y=-0.02, X=0.19, Zf=0.125, Zb=0.13),
         dict(y=0.12, X=0.178, Zf=0.118, Zb=0.122),
-        dict(y=0.28, X=0.184, Zf=0.124, Zb=0.118),
-        dict(y=0.42, X=0.184, Zf=0.116, Zb=0.112),
-        dict(y=0.465, X=0.185, Zf=0.106, Zb=0.104),
-        dict(y=0.505, X=0.163, Zf=0.094, Zb=0.094),
-        dict(y=0.54, X=0.118, Zf=0.08, Zb=0.088),
-        dict(y=0.6, X=0.1, Zf=0.085, Zb=0.088),
+        dict(y=0.28, X=0.184, Zf=0.128, Zb=0.118),
+        dict(y=0.42, X=0.184, Zf=0.12, Zb=0.112),
+        dict(y=0.475, X=0.19, Zf=0.106, Zb=0.103),
+        dict(y=0.515, X=0.188, Zf=0.097, Zb=0.094, pf=2.5, pb=2.5),
+        dict(y=0.545, X=0.176, Zf=0.088, Zb=0.088, pf=2.4, pb=2.4),
+        dict(y=0.566, X=0.152, Zf=0.08, Zb=0.084),
+        dict(y=0.582, X=0.122, Zf=0.077, Zb=0.084),
+        dict(y=0.63, X=0.1, Zf=0.085, Zb=0.088),
     ]
     for p in prof:
         p['disp'] = lapel_disp(0.3, 0.03)
@@ -1184,17 +1405,18 @@ def clothes():
         occ += 0.3 * (1 if (p.z > 0.1 and abs(p.x) < 0.006 and p.y < -0.15) else 0)
         occ += 0.18 * math.exp(-((p.y - 0.06) / 0.008) ** 2)
         return dict(occ=occ)
-    done('coat', shell('coat', prof, n=28, open_front=0.2, thick=0.012, paint=coat_pnt, subdiv=0))
+    done('coat', shell('coat', prof, n=24, open_front=0.2, thick=0.012, paint=coat_pnt, subdiv=0))
 
     # a vest: a sleeveless harness top with pockets
     prof = [
         dict(y=0.17, X=0.178, Zf=0.122, Zb=0.12),
-        dict(y=0.3, X=0.182, Zf=0.124, Zb=0.118),
-        dict(y=0.42, X=0.178, Zf=0.11, Zb=0.106),
-        dict(y=0.5, X=0.13, Zf=0.09, Zb=0.092),
-        dict(y=0.555, X=0.09, Zf=0.075, Zb=0.08),
+        dict(y=0.3, X=0.182, Zf=0.129, Zb=0.118),
+        dict(y=0.42, X=0.178, Zf=0.116, Zb=0.106),
+        dict(y=0.5, X=0.168, Zf=0.09, Zb=0.09),
+        dict(y=0.55, X=0.13, Zf=0.075, Zb=0.08),
+        dict(y=0.585, X=0.085, Zf=0.065, Zb=0.072),
     ]
-    done('vest', shell('vest', prof, n=24, open_front=0.22, thick=0.014, subdiv=0,
+    done('vest', shell('vest', prof, n=20, open_front=0.22, thick=0.014, subdiv=0,
                        paint=lambda p, n: dict(pz=(1.0 if (p.z < -0.05 and 0.05 < abs(p.x) < 0.13 and 0.22 < p.y < 0.3) else 0.0, 0, 0),
                                                occ=0.25 * (1 if abs(p.y - 0.3) < 0.006 and p.z < 0 else 0))))
 
@@ -1205,15 +1427,16 @@ def clothes():
         f = 1 + a * tri * 8 * smoothstep(-0.02, -0.12, v.y)
         return Vector((v.x * f, v.y, v.z * f))
     prof = [dict(y=y, X=X, Zf=X * 0.7, Zb=X * 0.74, disp=pleats) for y, X in ((0.0, 0.152), (-0.06, 0.18), (-0.16, 0.225), (-0.28, 0.27), (-0.3, 0.272))]
-    done('skirt', shell('skirt', prof, n=48, thick=0.008, subdiv=0,
+    done('skirt', shell('skirt', prof, n=32, thick=0.008, subdiv=0,
                         paint=lambda p, n: dict(occ=0.2 * smoothstep(0.004, -0.004, Vector((p.x, 0, p.z)).length - 0.0) * 0
                                                 + 0.15 * (1 - smoothstep(0.0, 0.5, abs(math.sin(math.atan2(p.x, -p.z) * 8 * 2)))) * smoothstep(-0.05, -0.2, p.y)
                                                 + 0.25 * math.exp(-((p.y + 0.015) / 0.008) ** 2))))
 
     def folds(v, th):
-        f = 1 + 0.05 * math.sin(th * 7 + 0.6) * smoothstep(-0.1, -0.6, v.y)
+        f = 1 + 0.035 * math.sin(th * 7 + 0.6) * smoothstep(-0.1, -0.6, v.y)
         return Vector((v.x * f, v.y, v.z * f))
-    prof = [dict(y=y, X=X, Zf=X * 0.72, Zb=X * 0.76, disp=folds) for y, X in ((0.0, 0.152), (-0.1, 0.178), (-0.35, 0.215), (-0.62, 0.25), (-0.64, 0.251))]
+    # an A-line, roomy enough at the front that a stride stays inside it
+    prof = [dict(y=y, X=X, Zf=X * zf, Zb=X * 0.78, disp=folds) for y, X, zf in ((0.0, 0.152, 0.72), (-0.1, 0.18, 0.76), (-0.35, 0.226, 0.84), (-0.64, 0.272, 0.9))]
     done('longSkirt', shell('longSkirt', prof, n=36, thick=0.008, subdiv=0,
                             paint=lambda p, n: dict(occ=0.16 * (0.5 + 0.5 * math.sin(math.atan2(p.x, -p.z) * 7 + 0.6 + math.pi)) * smoothstep(-0.1, -0.5, p.y))))
 
@@ -1279,6 +1502,7 @@ def build_all():
     face_mask()
     glasses()
     hair_styles()
+    hats()
     torso('torso', False)
     torso('torsoF', True)
     hips()
