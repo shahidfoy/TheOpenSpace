@@ -154,9 +154,9 @@ export class StreetProps {
 
   setNight(n) {
     // lamp heads glow (bloom picks them up); signs light up
-    this.headMat.emissiveIntensity = 4 * n;
+    this.headMat.emissiveIntensity = 1.6 * n; // a lit lens, not a flare: bloom adds the halo
     this.vendMat.emissiveIntensity = 0.12 + 0.55 * n;
-    this.glowMat.emissiveIntensity = 0.18 + 1.6 * n;
+    this.glowMat.emissiveIntensity = 0.18 + 1.05 * n;
   }
 
   // items: [type, x, z, rotY, scale, seed] in tile metres; groundY(x, z) → height

@@ -24,6 +24,7 @@ export function toonRamp() {
   return t;
 }
 
+export const LAMP_POOLS = 16;
 // shared uniforms, updated by the layer every frame
 export function streetUniforms() {
   return {
@@ -38,6 +39,9 @@ export function streetUniforms() {
     uSeason: { value: new THREE.Vector2(0.1, 0) }, // fallen leaves 0..1, cherry blossom petals 0..1 (from the real date)
     uRim: { value: 0.8 }, // rim light on people and props (the view sets it: strong at golden hour, faint under cloud)
     uSunTint: { value: new THREE.Color(0.84, 0.76, 0.64) }, // what the toon materials do to the sun's colour (the view sets it)
+    // the street lamps nearest you (world x, ground y, z, strength 0..1): their light pools are drawn where the
+    // lamps really stand; further out the road falls back to its every-32 m estimate (the view fills these)
+    uLamps: { value: Array.from({ length: LAMP_POOLS }, () => new THREE.Vector4(0, -1e5, 0, 0)) },
   };
 }
 
@@ -336,7 +340,7 @@ void facade(inout vec3 alb) {
   lit *= 0.45 + 0.55 * hh(id * 5.3 + seed); // dim table lamps to bright ceiling lights
   // rooms at night: warm lamps, cool white LED, and now and then a coloured gaming / neon glow
   float lr = hh(id + 0.31);
-  vec3 lampC = lr < 0.45 ? vec3(1.0, 0.8, 0.58) : lr < 0.88 ? vec3(0.8, 0.9, 1.0) : mix(accent(lr * 7.0), vec3(1.0), 0.3);
+  vec3 lampC = lr < 0.5 ? vec3(1.0, 0.8, 0.58) : lr < 0.96 ? mix(vec3(0.82, 0.88, 0.96), vec3(1.0, 0.92, 0.8), hh(id + 4.2)) : mix(accent(lr * 7.0), vec3(1.0), 0.45);
   vec3 detail = mix(wall, frame, frm);
   detail = mix(detail, glass, win);
   // shopfronts differ bay to bay (in units of two): some closed behind a roller shutter, some glazed behind a timber
@@ -418,6 +422,16 @@ void facade(inout vec3 alb) {
   float pane = win * (0.75 + 0.25 * smoothstep(b.y, a.y, c.y));
   vec3 lampL = pow(lampC, vec3(2.2));
   float shopPat = 1.0;
+  if (!(shop && s < 0.5)) {
+    // a home or office seen from the street: drawn curtains, half-closed blinds or an open room, brighter near the
+    // ceiling light; so a lit tower reads as many rooms, not a wall of flat orange tiles
+    float kind = hh(id * 3.1 + seed * 1.3), cw = fwidth(c.x);
+    float curt = 1.0 - 0.55 * smoothstep(0.0, 0.02 + cw, 0.5 - abs(c.x - 0.5) - 0.36 + 0.3 * hh(id + 9.1)); // curtains at the sides
+    float blind = 0.55 + 0.45 * smoothstep(0.35, 0.6, fract(c.y * 14.0));                               // slats
+    float drop = step(c.y, 0.25 + 0.7 * hh(id + 2.7));                                                   // how far a blind is down
+    shopPat = kind < 0.4 ? curt : kind < 0.7 ? mix(1.0, blind * 0.8, 1.0 - drop) : 1.0;
+    shopPat *= 0.55 + 0.6 * smoothstep(0.1, 0.95, c.y) * (0.8 + 0.4 * hh(id + 5.5));                    // the ceiling light
+  }
   if (shop && s < 0.5) {
     // a lit shop seen through its glass: mullions, the counter, shelving bands, brighter under the ceiling lights,
     // now and then a customer's silhouette; each shop in its own light (warm, convenience-store white, neutral)
@@ -437,7 +451,7 @@ void facade(inout vec3 alb) {
     float head = who * (1.0 - smoothstep(0.11, 0.135, length((c - vec2(0.2 + 0.6 * px0, 0.555)) * vec2(1.5, 3.0))));
     shopPat = mul * shelf * counter * ceil * (1.0 - 0.85 * max(body, head));
   }
-  fEmit = (pane * shopPat * (1.0 - far) + wa * far * 0.35) * lit * uNight * lampL * (shop && s < 0.5 ? 0.6 : 0.22);
+  fEmit = (pane * shopPat * (1.0 - far) + wa * far * 0.3) * lit * uNight * lampL * (shop && s < 0.5 ? 0.6 : 0.2);
   // shops are lit inside by day too: through the glass, the shelves and counter glow softly
   if (shop && s < 0.5) fEmit += pane * shopPat * (1.0 - far) * lit * (1.0 - uNight) * lampL * 0.16;
   fEmit += glass * win * fres * 0.25 * (1.0 - uNight) * (1.0 - far);
@@ -522,8 +536,24 @@ void road(inout vec3 alb) {
   float prof = pow(max(0.0, 1.0 - abs(fract(ang) - 0.5) * 2.4), 2.0);
   float dist = length(d.xz);
   float streaks = step(0.6, h) * prof * smoothstep(6.0, 30.0, dist) * (0.55 + 0.45 * vn(vec2(bin, dist * 0.08)));
-  rEmit += lc * streaks * k * uNight * 0.55;
+  streaks *= smoothstep(0.35, 0.7, uWet) * fg; // real rain only (not the night sheen), and only looking along the road
+  rEmit += lc * streaks * k * uNight * 0.45;
 }
+uniform vec4 uLamps[${LAMP_POOLS}];
+// warm light under the real lamps near you: a soft round pool with a brighter core, cut off by height (a lamp
+// lights the pavement it stands on, not a deck or rooftop metres above or below it)
+float lampPools() {
+  float s = 0.0;
+  for (int i = 0; i < ${LAMP_POOLS}; i++) {
+    vec4 L = uLamps[i];
+    vec2 d = vPw.xz - L.xz;
+    float r2 = dot(d, d);
+    s += L.w * (0.75 * exp(-r2 / 34.0) + 0.45 * exp(-r2 / 7.0)) * (1.0 - smoothstep(1.5, 4.0, abs(vPw.y - L.y)));
+  }
+  return min(s, 1.4);
+}
+// the estimated pools are only for the distance, beyond the real lamps the view tracks
+float farPools() { return smoothstep(55.0, 75.0, vDist); }
 void roadDry(inout vec3 alb) {
   float cls = vRd.x, hw = vRd.y, lanes = vRd.z, fl = vRd.w;
   bool oneway = mod(fl, 2.0) > 0.5, am = mod(floor(fl / 2.0), 2.0) > 0.5, dense = mod(floor(fl / 4.0), 2.0) > 0.5, asia = fl > 7.5;
@@ -600,8 +630,9 @@ void roadDry(inout vec3 alb) {
     if (lamps) {
       float side = poles ? 1.0 : (mod(k, 2.0) > 0.5 ? 1.0 : -1.0);
       float dz = along - (k * 32.0 + 16.0);
-      rEmit = alb * vec3(1.0, 0.86, 0.68) * exp(-dz * dz / 45.0 - (u - 0.6) * (u - 0.6) / 8.0) * uNight * 0.7;
+      rEmit = alb * vec3(1.0, 0.86, 0.68) * exp(-dz * dz / 45.0 - (u - 0.6) * (u - 0.6) / 8.0) * uNight * 0.7 * farPools();
     }
+    rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
     return;
   }
   float x = (vRUv.x - 0.5) * 2.0 * hw; // metres from the centreline
@@ -618,6 +649,7 @@ void roadDry(inout vec3 alb) {
     float edge = step(hw - 0.6, abs(x));
     vec3 stone = vec3(0.76, 0.75, 0.72) * (1.0 - 0.15 * band(fract(along / 0.9), 0.0, 0.04, fwa / 0.9));
     alb = pow(mix(sett, stone, edge), vec3(2.2));
+    rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
     return;
   }
   if (kd > 1.5) { // ---- footpath / track: pale concrete slabs
@@ -625,6 +657,7 @@ void roadDry(inout vec3 alb) {
     alb *= 1.0 - 0.1 * band(fract(along / 1.5), 0.0, 0.04, fwa / 1.5);
     fallen(alb, vPw.xz, 1.0, asia);
     alb = pow(alb, vec3(2.2));
+    rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
     return;
   }
   if (kd > 0.5) { // ---- rail: ballast, sleepers, two steel rails
@@ -744,8 +777,9 @@ void roadDry(inout vec3 alb) {
     float side = poles ? 1.0 : (mod(k, 2.0) > 0.5 ? 1.0 : -1.0);
     float lx = -side * (hw + 0.55);
     float dz = along - (k * 32.0 + 16.0);
-    rEmit = alb * vec3(1.0, 0.86, 0.68) * exp(-dz * dz / 50.0 - (x - lx) * (x - lx) / 18.0) * uNight * 0.8;
+    rEmit = alb * vec3(1.0, 0.86, 0.68) * exp(-dz * dz / 50.0 - (x - lx) * (x - lx) / 18.0) * uNight * 0.8 * farPools();
   }
+  rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
 }`;
 
 export function roadMaterial(U, ramp, under) {

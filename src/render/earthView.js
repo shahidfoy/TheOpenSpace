@@ -1019,11 +1019,14 @@ export class EarthView {
   lampLights(dt, k) {
     const want = k > 0.05 && this.app.quality !== 'low' && this.streetLevel;
     if (!this.lamps) {
-      this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffb36b, 0, 15, 1.6); l.visible = false; this.scene.add(l); return l; });
+      // a modest warm light under each head: enough to model people, cars and the wall behind, not to flood a deck
+      this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffb978, 0, 11, 2); l.visible = false; this.scene.add(l); return l; });
       this.lampAcc = 99;
+      this.lampNear = [];
     }
     for (const l of this.lamps) l.visible = want;
-    if (!want) return;
+    const pools = this.osm.U.uLamps?.value;
+    if (!want) { if (pools) for (const p of pools) p.w = 0; return; }
     const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.camera.position;
     if ((this.lampAcc += dt) > 0.6) {
       this.lampAcc = 0;
@@ -1033,22 +1036,33 @@ export class EarthView {
         if (!it || !M || !t.props) continue;
         const th = M.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = M.position.x, oz = M.position.z;
         for (let i = 0; i + 5 < it.length; i += 6) {
-          if (it[i] !== 2) continue;
-          const r = it[i + 3], lx = it[i + 1] + Math.sin(r) * 1.5, lz = it[i + 2] + Math.cos(r) * 1.5; // under the head
+          const ty = it[i];
+          if (ty !== 2 && ty !== 3) continue; // street lamps, and the lamp arm on a utility pole (Japan, the Americas)
+          const arm = ty === 2 ? 1.5 : 1.05;
+          const r = it[i + 3], lx = it[i + 1] + Math.sin(r) * arm, lz = it[i + 2] + Math.cos(r) * arm; // under the head
           const x = lx * c + lz * sn + ox, z = -lx * sn + lz * c + oz;
           const d = (x - focus.x) ** 2 + (z - focus.z) ** 2;
-          if (d < 4900) near.push({ x, z, d });
+          if (d < 4900) near.push({ x, z, d, h: ty === 2 ? 6.4 : 5.4 });
         }
       }
       near.sort((a, b) => a.d - b.d);
+      near.length = Math.min(near.length, 16);
+      for (const n of near) n.y = this.groundAtXZ(n.x, n.z);
+      this.lampNear = near;
       this.lamps.forEach((l, i) => {
         const n = near[i];
         if (!n) { l.userData.want = 0; return; }
-        if (Math.hypot(l.position.x - n.x, l.position.z - n.z) > 0.5) { l.intensity = 0; l.position.set(n.x, this.groundAtXZ(n.x, n.z) + 6.2, n.z); }
+        if (Math.hypot(l.position.x - n.x, l.position.z - n.z) > 0.5) { l.intensity = 0; l.position.set(n.x, n.y + n.h, n.z); }
         l.userData.want = 1;
       });
+      if (pools) pools.forEach((p, i) => {
+        const n = near[i];
+        if (!n) { p.w = 0; return; }
+        if (Math.hypot(p.x - n.x, p.z - n.z) > 0.5) p.set(n.x, n.y, n.z, 0); // fades in where it stands
+      });
     }
-    for (const l of this.lamps) l.intensity += ((l.userData.want || 0) * 26 * k - l.intensity) * Math.min(1, dt * 2.5);
+    for (const l of this.lamps) l.intensity += ((l.userData.want || 0) * 11 * k - l.intensity) * Math.min(1, dt * 2.5);
+    if (pools) pools.forEach((p, i) => { p.w += ((this.lampNear[i] ? 1 : 0) - p.w) * Math.min(1, dt * 2.5); });
   }
 
   // ---------------- flight
@@ -1255,7 +1269,7 @@ export class EarthView {
     const forceWet = import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('wet')) : NaN;
     const rainNow = THREE.MathUtils.clamp((wxNow?.mmh || 0) / 1.5, 0, 1) * (wxNow?.under ?? 1);
     this.wet = Math.max(rainNow, (this.wet || 0) - dt / 600);
-    const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.3);
+    const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.2);
     this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
     const OU = this.osm.U;
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)
