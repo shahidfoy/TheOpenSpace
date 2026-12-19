@@ -123,6 +123,24 @@ export function faceAtlas() {
   return (ATLAS = t);
 }
 
+// ---- under a hat: the hair's vertices above the hat's band are pulled in under its crown, so spikes and crowns of
+// hair never poke through it (the hair part carries the hat in its instance's iMisc.x: 1 cap, 2 beanie, 3 bucket,
+// 4 beret). Hair is kind 2 (pPk.y); the head frame is the hat's frame. Used by the lit shader and the outline.
+const HAT_SQUASH = /* glsl */ `
+  if (abs(pPk.y - 2.0) < 0.5 && iMisc.x > 0.5) {
+    float hat = floor(iMisc.x + 0.5);
+    vec3 hp = transformed;
+    float hr = length(hp.xz);
+    float c = hr > 1e-4 ? -hp.z / hr : 0.0; // 1 at the front, -1 at the back
+    vec3 lo = hat < 1.5 ? vec3(0.046, 0.018, -0.012) : hat < 2.5 ? vec3(0.034, -0.012, -0.052) : hat < 3.5 ? vec3(0.042, 0.016, 0.0) : vec3(0.085, 0.07, 0.06);
+    float edge = c > 0.0 ? mix(lo.y, lo.x, c) : mix(lo.y, lo.z, -c);
+    float k = smoothstep(edge - 0.004, edge + 0.012, hp.y);
+    float r = length(hp);
+    float lim = 0.128;
+    if (r > lim) hp = mix(hp, hp * (lim / r), k);
+    transformed = hp;
+  }
+`;
 // ---- the shader patch over the street's prop material (fog, planet bend, near fade, the street's light)
 const VERT_DECL = /* glsl */ `
 attribute vec3 pFx; attribute vec3 pPz; attribute vec2 pPk; attribute vec2 pPh;
@@ -153,6 +171,9 @@ const FRAG_ALBEDO = /* glsl */ `
   pc = mix(pc, vC2, pW.x); pc = mix(pc, vC3, pW.y); pc = mix(pc, vFx, pW.z);
   pc *= 1.0 - vPk.x;
   float pSkin = pKind(1.0), pHair = pKind(2.0), pMetal = pKind(3.0);
+  // a soft sky light in the part's own frame, so a garment is never one flat block of colour across the street:
+  // shoulders and the tops of folds a touch lighter, undersides, sleeves' insides and hems a touch darker
+  pc *= mix(1.0, mix(0.82, 1.06, 0.5 + 0.5 * normalize(vObjN).y), 1.0 - 0.6 * pSkin - pHair);
   // hair: lighter towards the tips, a touch darker at the roots
   pc *= mix(1.0, mix(0.9, 1.1, vPh.y), pHair);
   float pGlow = 0.0;
@@ -161,7 +182,13 @@ const FRAG_ALBEDO = /* glsl */ `
     vec2 fu = clamp(vec2(vFaceUv.x, 1.0 - vFaceUv.y), 0.0, 1.0); // glTF stores v downwards
     float var = floor(vVar + 0.5);
     vec2 tile = vec2(mod(var, 2.0), floor(var / 2.0)) * 0.5;
-    vec4 fa = texture2D(uFace, tile + fu * 0.5);
+    // across the street the face is a few pixels: draw its features a little larger and sharper, and let the eyes
+    // read as dark shapes (their whites would only grey out the face), so a face still reads at 10-30 m
+    float pFar = smoothstep(0.012, 0.05, max(fwidth(vFaceUv.x), fwidth(vFaceUv.y)));
+    fu = vec2(0.5, 0.49) + (fu - vec2(0.5, 0.49)) / (1.0 + 0.16 * pFar);
+    vec4 fa = texture2D(uFace, tile + clamp(fu, 0.002, 0.998) * 0.5, -1.2 * pFar);
+    fa.r = min(1.0, fa.r * (1.0 + 0.9 * pFar));
+    fa.b *= 1.0 - 0.55 * pFar;
     float front = smoothstep(-0.25, -0.6, normalize(vObjN).z) * step(abs(vFaceUv.x - 0.5), 0.49);
     fa *= front;
     vec3 lineC = mix(vC3 * 0.3, vec3(0.05, 0.035, 0.05), 0.55);
@@ -169,7 +196,7 @@ const FRAG_ALBEDO = /* glsl */ `
     pc = mix(pc, pc * vec3(1.0, 0.72, 0.72), clamp(blush, 0.0, 1.0) * 0.45);
     pc = mix(pc, vec3(0.96, 0.95, 0.97), fa.b);
     float iris = smoothstep(0.12, 0.2, fa.g);
-    pc = mix(pc, vC2 * (0.25 + 1.05 * fa.g), iris);
+    pc = mix(pc, vC2 * mix(0.25 + 1.05 * fa.g, 0.35 + 0.5 * fa.g, pFar), iris);
     pc = mix(pc, lineC, fa.r);
     float cl = smoothstep(0.6, 0.85, fa.a);
     pc = mix(pc, vec3(1.0), cl);
@@ -201,7 +228,9 @@ const FRAG_OUT = /* glsl */ `
       float el = vObj.y / max(length(vObj), 1e-3);
       vec3 vw = normalize(cameraPosition - vPw);
       float c = 0.5 + 0.18 * vw.y + (vPh.x - 0.5) * 0.14;
-      float band = (1.0 - smoothstep(0.015, 0.06, abs(el - c))) * (0.75 + 0.25 * sin(vPh.x * 40.0 + vObj.x * 90.0));
+      float hFar = smoothstep(6.0, 26.0, length(vViewPosition));
+      float band = (1.0 - smoothstep(mix(0.015, 0.04, hFar), mix(0.06, 0.11, hFar), abs(el - c))) * (0.75 + 0.25 * sin(vPh.x * 40.0 + vObj.x * 90.0));
+      band *= 1.0 + 0.5 * hFar;
       band *= smoothstep(0.15, 0.55, ndv) * step(-0.12, vObj.y);
       vec3 hl = mix(diffuseColor.rgb * 1.6, vec3(1.0), 0.3);
       outgoingLight += band * hl * (0.12 * sunL + 0.3 * dot(uAmb, vec3(0.33)) + 0.03);
@@ -224,7 +253,8 @@ export function personMaterial(U, ramp, { face = false, side = THREE.FrontSide }
     base(sh, r);
     if (face) { sh.uniforms.uFace = { value: faceAtlas() }; sh.defines = { ...(sh.defines || {}), PERSON_FACE: 1 }; }
     sh.vertexShader = sh.vertexShader
-      .replace('void main() {', `${VERT_DECL}\nvoid main() {${VERT_MAIN}`);
+      .replace('void main() {', `${VERT_DECL}\nvoid main() {${VERT_MAIN}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${HAT_SQUASH}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${FRAG_DECL}\nvoid main() {`)
       .replace('#include <color_fragment>', FRAG_ALBEDO)
@@ -241,9 +271,11 @@ export function personOutline(U) {
   m.name = 'street-person-outline-v2';
   m.onBeforeCompile = (sh) => {
     if (U) sh.uniforms.uAmb = U.uAmb;
-    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec2 pPk; attribute vec2 iMisc;\nvoid main() {').replace('#include <begin_vertex>', `
       vec4 vpO = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-      vec3 transformed = position + normal * clamp(0.0045 + 0.0009 * length(vpO.xyz), 0.0, 0.04);`);
+      vec3 transformed = position;
+      ${HAT_SQUASH}
+      transformed += normal * clamp(0.0045 + 0.0009 * length(vpO.xyz), 0.0, 0.04);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
       diffuseColor.rgb = mix(vec3(0.055, 0.045, 0.07), diffuseColor.rgb * 0.28, 0.45);
