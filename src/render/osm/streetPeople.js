@@ -566,7 +566,7 @@ export class PeopleRenderer {
       this.put('brows', _K, L.browC ||= L.hairC.clone().multiplyScalar(0.55));
     } else this.put('eyes', _K, EYE);
     this.put(L.hair, _K, L.hairC, D.tie);
-    if (L.hat) { if (this.hi) _K.multiply(_W.makeScale(1.1, 1.1, 1.1)); this.put(L.hat, _K, L.hatC); }
+    if (L.hat) { if (this.hi) { if (L.hat === 'bucket') _K.multiply(_W.makeTranslation(0, -0.032, 0)); _K.multiply(_W.makeScale(1.1, 1.1, 1.1)); } this.put(L.hat, _K, L.hatC); } // (a bucket hat sits down over the fuller hair)
     if (L.headAcc && !L.hat) this.put(L.headAcc, _K, L.headC || L.accC);
     if (L.phones) this.put('phonesH', _K, L.accC);
     if (L.glasses) this.put('glasses', _K, GLASSES);
