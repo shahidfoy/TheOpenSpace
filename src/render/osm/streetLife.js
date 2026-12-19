@@ -636,7 +636,7 @@ export class StreetLife {
           p.pos.x += (tx - p.pos.x) * k; p.pos.z += (tz - p.pos.z) * k;
           p.yaw += Math.atan2(Math.sin(yawT - p.yaw), Math.cos(yawT - p.yaw)) * (1 - Math.exp(-dt * 6));
         }
-        p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z);
+        p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z, p.pos.y); // (the level it is on: under a bridge or up a raised approach)
         p.phase += dt * (p.idle && !run ? 0 : speed * 4.3);
       }
       p.gait = p.down > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
