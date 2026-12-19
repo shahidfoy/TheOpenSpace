@@ -390,7 +390,9 @@ export class StreetProps {
       const [bg0, fg] = SIGN_COLORS[s.cls] || PALETTE[(k++ * 7 + s.name.length) % PALETTE.length], bg = tame(bg0);
       const tx = s.nz, tz = -s.nx; // along the wall, left to right as you face the sign
       // the horizontal sign over the shopfront
-      const w = s.w, h = 0.85, pw = Math.round(w * px), ph = Math.round(h * px);
+      // New York boards run the width of the storefront and stand taller, readable from the avenue
+      const w = e.nyc ? Math.max(s.w, Math.min((s.wallL || s.w) - 0.6, 6.5, s.w + 2.5)) : s.w, h = e.nyc ? 1.3 : 0.85;
+      const pw = Math.round(w * px), ph = Math.round(h * px);
       const r = place(pw, ph);
       if (!r) break;
       ctx.fillStyle = bg; ctx.fillRect(r[0], r[1], pw, ph);

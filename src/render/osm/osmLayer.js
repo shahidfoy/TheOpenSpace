@@ -356,7 +356,7 @@ export class OsmLayer {
       for (const s of signs) {
         v.set(s.x, 0, s.z).applyMatrix4(M);
         const d = Math.hypot(v.x - cam.x, v.z - cam.z);
-        if (d < 420) list.push({ s, y0: t.base[s.b], M, asia: !!t.data.region?.asia, uk: !!t.data.region?.uk, d });
+        if (d < 420) list.push({ s, y0: t.base[s.b], M, asia: !!t.data.region?.asia, uk: !!t.data.region?.uk, nyc: !!t.data.region?.nyc, d });
       }
     }
     list.sort((a, b) => a.d - b.d);

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Lit shop windows look more like real shops. Shelves hold goods of different sizes and brightness instead of even
+  stripes, and customers behind the glass are life-size silhouettes with shoulders and a head.
+- New York shop signs are bigger, up to 2.5 m wider and half again as tall, so you can read them from the avenue.
+
 ### Added
 - London pubs look like London pubs: a painted timber front (bottle green, oxblood, black or navy) with gilt
   lining, warm-lit windows and a centre door, and hanging flower baskets either side of the sign, instead of a
