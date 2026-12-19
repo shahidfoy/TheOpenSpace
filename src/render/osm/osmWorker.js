@@ -1643,7 +1643,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
     if (nyc && R() < 0.4) put(IT.trash, (R() - 0.5) * w, 2.4, R() * 6.28, 0.6);
   }
   // ---- along every street-facing wall: the furniture of a lived-in street, every 7-15 m
-  const menu = asia ? [[IT.vending, 0.16], [IT.cabinet, 0.1], [IT.bins, 0.12], [IT.bike, 0.16], [IT.acGround, 0.14], [IT.plants, 0.1], [IT.scooter, 0.06], [IT.crates, 0.04], [IT.planter, 0.04]]
+  const menu = asia ? [[IT.vending, 0.13], [IT.cabinet, 0.11], [IT.bins, 0.12], [IT.bike, 0.09], [IT.acGround, 0.15], [IT.plants, 0.13], [IT.scooter, 0.06], [IT.crates, 0.05], [IT.planter, 0.05]]
     : nyc ? [[IT.trash, 0.25], [IT.bins, 0.08], [IT.cabinet, 0.04], [IT.plants, 0.12], [IT.bike, 0.12], [IT.planterL, 0.06], [IT.acGround, 0.03]]
     : eu ? [[IT.bins, 0.16], [IT.bike, 0.2], [IT.plants, 0.16], [IT.planterL, 0.08], [IT.cabinet, 0.05], [IT.planter, 0.08]]
     : [[IT.bins, 0.14], [IT.trash, 0.1], [IT.bike, 0.12], [IT.plants, 0.12], [IT.cabinet, 0.06], [IT.acGround, 0.04]];
@@ -1671,7 +1671,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
         if (t < 0) continue;
         const out = OUT[t], x = ax + tx * d + nx * out, z = az + tz * d + nz * out;
         if (t === IT.bike) { // a short row
-          const nb = 1 + Math.floor(R() * 3);
+          const nb = 1 + Math.floor(R() * 2);
           for (let k = 0; k < nb && d + k * 0.65 < L - 0.8; k++) place(t, x + tx * k * 0.65, z + tz * k * 0.65, face + Math.PI / 2 + (R() - 0.5) * 0.25, 0.32);
         } else if (t === IT.vending && R() < 0.4) {
           if (place(t, x, z, face, 0.55) && d + 1.05 < L - 0.6) place(t, x + tx * 1.05, z + tz * 1.05, face, 0.55);
