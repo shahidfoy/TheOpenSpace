@@ -1193,7 +1193,7 @@ export class EarthView {
     // shadows follow whatever you are (car, walker, glider), snapped to whole metres so they don't crawl
     const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.air.active ? this.air.pos : this.pos;
     const aglNow = this.pos.y - (gh || 0);
-    this.sun.castShadow = L.y > 0.02 && (this.walk.active || this.drive.active || this.air.active || aglNow < 400);
+    this.sun.castShadow = L.y > (this.streetLevel ? 0.004 : 0.02) && (this.walk.active || this.drive.active || this.air.active || aglNow < 400);
     this.sun.target.position.set(Math.round(focus.x), Math.round(focus.y), Math.round(focus.z));
     this.sun.position.copy(L).multiplyScalar(700).add(this.sun.target.position);
     // live weather: rain / snow / lightning around you; under a rain deck the light goes flat and grey
@@ -1207,7 +1207,8 @@ export class EarthView {
     const flat = Math.max(gloom, cloudy);
     const gold = day * (1 - THREE.MathUtils.smoothstep(L.y, 0.1, 0.3)) * (1 - flat);
     const night = 1 - day;
-    this.sun.intensity = THREE.MathUtils.lerp(3 * Math.max(0.02, day) * (1 - 0.7 * gloom), 3.3 * Math.max(0.02, day) * (1 - 0.9 * flat), low);
+    // (down in the streets the sun fades out as it touches the horizon, with its shadows: no glowing walls at sunset)
+    this.sun.intensity = THREE.MathUtils.lerp(3 * Math.max(0.02, day) * (1 - 0.7 * gloom), 3.3 * Math.max(0.02, day) * (1 - 0.9 * flat) * THREE.MathUtils.smoothstep(L.y, 0.0, 0.035), low);
     this.hemi.intensity = (0.15 + 0.45 * day) * (1 - 0.3 * gloom) + wxNow.flash * 2.5;
     if (low > 0.5 && flat > 0.75) this.sun.castShadow = false; // overcast: soft light from everywhere, no cast shadows
     const warm = low * (1 - gloom);
@@ -1219,7 +1220,8 @@ export class EarthView {
     this.hemi.color.copy(_HEMI_SKY).lerp(_C1.copy(amb).multiplyScalar(1.6), warm);
     this.hemi.groundColor.copy(_HEMI_GND).lerp(_HEMI_GND_ST, warm);
     this.hemi.intensity *= 1 + 0.35 * warm * day;
-    this.hemi.intensity = THREE.MathUtils.lerp(this.hemi.intensity, Math.max(this.hemi.intensity, 1.1), low * night); // the player stays readable at night
+    // the player (MToon, lit by the hemisphere) stays readable at night and under cloud, when the sun does little
+    this.hemi.intensity = THREE.MathUtils.lerp(this.hemi.intensity, Math.max(this.hemi.intensity, 1.1 * night + 1.5 * flat * day), low);
     su.uDay.value = day * (1 - 0.45 * gloom); // a grey sky under a storm
     su.uFlat.value = flat * low;
     this.sunSprite.position.copy(L).multiplyScalar(8000).add(this.camera.position);
