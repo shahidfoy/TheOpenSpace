@@ -355,7 +355,7 @@ export class PeopleRenderer {
       const fore = _R.clone();
       this.put(puff ? 'forePuff' : 'fore', fore, bare ? L.skin : sleeve);
       this.put('hand', fore, L.skin);
-      if (film) this.put('phone', fore, PHONE);
+      if (film || (side > 0 && s.phone)) this.put('phone', fore, PHONE);
       if (side > 0 && s.weapon) {
         this.put(s.weapon, fore, s.weaponC || WEAPON);
         // where the weapon's business end is, in the world (the tell's glint sits there)

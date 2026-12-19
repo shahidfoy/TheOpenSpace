@@ -494,6 +494,7 @@ export class EarthDrive {
     const s = this.view.app.state;
     s.wallet.credits += reward;
     emit('changed');
+    if (this.car) this.view.life?.cheer?.(this.car.pos.x, this.car.pos.z, 60);
     emit('toast', { text: `Finish · ${t.toFixed(2)} s${rec ? ' · NEW BEST' : ` · best ${R.best.toFixed(2)} s`} · +${reward} credits`, kind: 'good' });
     haptic('heavy');
   }

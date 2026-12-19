@@ -203,6 +203,7 @@ export class StreetFight {
       emit('changed');
       setTimeout(() => this.fx('stamp', { text: `CREW DOWN · +${crew.reward}`, sub: `${crew.style.name} cleared off ${crew.place || 'the block'}` }), 700);
     }
+    this.view.life?.cheer?.(last.pos.x, last.pos.z, 45);
     crew.onClear?.();
   }
 

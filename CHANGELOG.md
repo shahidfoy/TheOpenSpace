@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The crowd has moments. People text as they walk (Tokyo most of all), people on their own take calls, and
+  friends standing together chat with their hands going. When something happens, some people point at it.
+  Clear a street-fight crew or win a race and people nearby stop, turn to you and cheer.
 - A title screen. Behind the logo, the camera tours real cities on their real streets: the Shibuya Scramble
   and Times Square at night, the Eiffel Tower at golden hour, Westminster and Tokyo Tower. Each shot shows the
   live weather, with a ZZZ-style title card between cities while the next one loads, and the radio playing

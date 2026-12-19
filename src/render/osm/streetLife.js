@@ -301,19 +301,23 @@ export class StreetLife {
     };
     this.pickSide(p, false);
     this.peds.push(p);
+    // everyday moments: walkers texting as they go (Tokyo most of all), people on their own taking a call
+    if (!idle && Math.random() < (this.asia ? 0.3 : 0.15)) { p.text = true; p.speed *= 0.85; }
     // people standing about often stand in twos, facing each other
     if (idle && Math.random() < 0.65 && this.peds.length < this.maxPeds) {
       const q = { ...p, look: randomLook(this.wardrobe), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
       q.off = p.off + (p.off > 1 ? -0.85 : 0.85);
       p.buddy = q; q.buddy = p;
+      p.chat = q.chat = true; // chatting: hands going, nods
       this.peds.push(q);
-    }
+    } else if (idle && Math.random() < 0.5) p.call = true;
     return p;
   }
 
   // ---------------- per frame
   // focus: where you are (walker, car, aircraft or camera); agl: height above ground
   update(dt, focus, agl, lat, lon) {
+    this.clock = (this.clock || 0) + dt;
     const on = agl < 260 && this.osm.group.visible;
     if (!on) {
       if (this.on) { this.clear(); this.view.police?.clear(); }
@@ -440,8 +444,39 @@ export class StreetLife {
         p.flee = 2.5 + Math.random() * 2.5; p.fleeX = rx / (d || 1); p.fleeZ = rz / (d || 1);
         p.scared = p.flee + 2;
       } else if (k < 0.75) { p.cower = 2.5 + Math.random() * 2.5; p.scared = p.cower + 2; }
-      else { p.film = 4 + Math.random() * 4; p.scared = p.film + 3; }
+      else if (k < 0.88) { p.film = 4 + Math.random() * 4; p.scared = p.film + 3; }
+      else { p.point = 3 + Math.random() * 3; p.scared = p.point + 2; } // pointing it out to everyone
       if (n++ < 3 && Math.random() < 0.6) setTimeout(() => audio.scream(0.5 + Math.random() * 0.5), Math.random() * 500);
+    }
+  }
+  // something worth cheering (a crew cleared, a race won): people near (x, z) stop, face it and cheer
+  cheer(x, z, r = 40) {
+    for (const p of this.peds) {
+      if (p.down > 0 || p.flee > 0) continue;
+      const d = Math.hypot(p.pos.x - x, p.pos.z - z);
+      if (d > r || Math.random() < 0.25) continue;
+      p.cheer = 2.5 + Math.random() * 2.5; p.cower = p.film = 0; p.scared = 0;
+      p.srcX = x; p.srcZ = z;
+    }
+  }
+  // the arms, head and phone for whatever moment someone is in (fighters and job people pose their own)
+  moment(p, t) {
+    p.armR = p.armL = p.elbowR = p.elbowL = undefined; p.phone = false; p.armsUp = 0;
+    if (p.down > 0 || p.flee > 0 || p.cower > 0 || p.film > 0) return;
+    const w = t * 1.0 + p.phase;
+    if (p.cheer > 0) {
+      const b = Math.sin(t * 10 + p.phase * 3);
+      p.armR = 2.75 + 0.2 * b; p.armL = 2.75 - 0.2 * b; p.elbowR = p.elbowL = 0.3 + 0.2 * b;
+      p.pos.y += Math.max(0, b) * 0.09; p.look2 = -0.15;
+    } else if (p.point > 0) {
+      p.armR = 1.5; p.elbowR = 0.05; p.look2 = -0.05;
+    } else if (p.text) {
+      p.armR = 0.7; p.elbowR = 1.6; p.armL = 0.55; p.elbowL = 1.45; p.phone = true; p.look2 = 0.4;
+    } else if (p.call) {
+      p.armR = 0.3; p.elbowR = 2.65; p.phone = true; p.look2 = 0.05 * Math.sin(w * 0.5); p.turn = 0.25 * Math.sin(w * 0.23);
+    } else if (p.chat) {
+      const g = Math.max(0, Math.sin(w * 1.7)) * Math.max(0, Math.sin(w * 0.37 + 1));
+      p.armR = 0.3 + 0.75 * g; p.elbowR = 0.6 + 0.9 * g; p.look2 = 0.06 * Math.sin(w * 2.3); p.turn = 0.12 * Math.sin(w * 0.4);
     }
   }
   // standing people within r of (x, z): who would see a crime there
@@ -554,7 +589,9 @@ export class StreetLife {
         p.flee -= dt; p.scared = (p.scared || 0) - dt;
         if (p.cower > 0) p.cower -= dt;
         if (p.film > 0) p.film -= dt;
-        const still = !run && (p.cower > 0 || p.film > 0);
+        if (p.cheer > 0) p.cheer -= dt;
+        if (p.point > 0) p.point -= dt;
+        const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0);
         const speed = run ? 4.2 : p.speed;
         if ((!p.idle && !still) || run) this.advance(p, (run ? p.speed : speed) * dt, false);
         this.where(p, W);
@@ -571,7 +608,7 @@ export class StreetLife {
         }
         p.push.multiplyScalar(Math.exp(-dt * (run ? 0.3 : 0.8)));
         tx += p.push.x; tz += p.push.z;
-        const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.film > 0 ? Math.atan2(p.srcX - p.pos.x, -(p.srcZ - p.pos.z)) : still ? p.yaw : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
+        const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.film > 0 || p.cheer > 0 || p.point > 0 ? Math.atan2(p.srcX - p.pos.x, -(p.srcZ - p.pos.z)) : still ? p.yaw : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
         if (p.fresh) { p.pos.set(tx, 0, tz); p.yaw = yawT; p.fresh = false; }
         else {
           const k = 1 - Math.exp(-dt * 8);
@@ -581,7 +618,8 @@ export class StreetLife {
         p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z);
         p.phase += dt * (p.idle && !run ? 0 : speed * 4.3);
       }
-      p.gait = p.down > 0 || p.cower > 0 || p.film > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
+      p.gait = p.down > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
+      this.moment(p, this.clock);
       R.draw(p);
     }
     // people the jobs put on the street (a fare waving at the kerb, a crew, a passenger walking off)
