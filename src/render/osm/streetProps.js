@@ -123,6 +123,7 @@ function tame(hex) {
   const k = 0.68 / lum, c = (v) => Math.round(Math.min(1, v * k) * 255);
   return `rgb(${c(r)},${c(g)},${c(b) * 0.96 | 0})`;
 }
+const PUB_PAINT = ['#1f3b2c', '#4a1a1f', '#17181c', '#1b2440'];
 const AWNINGS = [['#c0392b', '#f4f1ea'], ['#2a6f4f', '#f4f1ea'], ['#1d3557', '#f1faee'], ['#e9a23b', '#fff8e7']];
 
 export class StreetProps {
@@ -419,8 +420,48 @@ export class StreetProps {
           quad(X(na - nw / 2, ny, 0.06), X(na + nw / 2, ny, 0.06), X(na + nw / 2, ny + nh, 0.06), X(na - nw / 2, ny + nh, 0.06), [s.nx, 0, s.nz], rn, pnw, pnh);
         }
       }
+      // a British pub: a painted timber front with gold lining and warm windows, flower baskets either side of the sign
+      const pub = e.uk && s.cls === 'pub';
+      if (pub) {
+        const fw = Math.min(w + 1.2, s.wallL - 0.4), fh = 3.2, pfw = Math.round(fw * px), pfh = Math.round(fh * px);
+        const rf = place(pfw, pfh);
+        if (rf) {
+          const paint = PUB_PAINT[(s.name.charCodeAt(4) || 0) % PUB_PAINT.length], q = pfh / fh;
+          ctx.fillStyle = paint; ctx.fillRect(rf[0], rf[1], pfw, pfh);
+          const bays = Math.max(2, Math.round(fw / 1.6)), bw = pfw / bays;
+          for (let i = 0; i < bays; i++) {
+            const x0 = rf[0] + i * bw;
+            ctx.fillStyle = '#c9a24a'; ctx.fillRect(x0, rf[1], Math.max(1, q * 0.12), pfh); // gilt pilaster line
+            if (i === Math.floor(bays / 2)) { ctx.fillStyle = '#1a1410'; ctx.fillRect(x0 + bw * 0.22, rf[1] + q * 0.5, bw * 0.56, pfh - q * 0.5); continue; } // door
+            ctx.fillStyle = '#f0a64a'; ctx.fillRect(x0 + bw * 0.15, rf[1] + q * 0.55, bw * 0.7, q * 1.6); // lit window
+            ctx.fillStyle = paint;
+            ctx.fillRect(x0 + bw * 0.5 - q * 0.04, rf[1] + q * 0.55, q * 0.08, q * 1.6);
+            for (let j = 1; j < 3; j++) ctx.fillRect(x0 + bw * 0.15, rf[1] + q * (0.55 + 0.53 * j), bw * 0.7, q * 0.05);
+            ctx.strokeStyle = '#c9a24a'; ctx.lineWidth = Math.max(1, q * 0.05); ctx.strokeRect(x0 + bw * 0.15, rf[1] + q * 2.35, bw * 0.7, q * 0.6); // panel
+          }
+          const F = (a, y) => X(a, y, 0.08);
+          quad(F(-fw / 2, y0 + 0.05), F(fw / 2, y0 + 0.05), F(fw / 2, y0 + fh + 0.05), F(-fw / 2, y0 + fh + 0.05), [s.nx, 0, s.nz], [rf[0], rf[1]], pfw, pfh);
+        }
+        const pb = lowRes ? 16 : 32, rbk = place(pb, pb);
+        if (rbk) { // a basket of trailing flowers, on two crossed cards
+          ctx.fillStyle = '#2f5a2a'; ctx.beginPath(); ctx.arc(rbk[0] + pb / 2, rbk[1] + pb * 0.45, pb * 0.42, 0, Math.PI * 2); ctx.fill();
+          const FL = ['#ff5d8f', '#c65bff', '#ffffff', '#ff3b3b', '#ffd23f'];
+          for (let i = 0; i < 26; i++) {
+            const a = (i * 2.4) % 6.28, rr = pb * 0.36 * Math.sqrt(((i * 37) % 26) / 26);
+            ctx.fillStyle = FL[i % FL.length]; ctx.beginPath();
+            ctx.arc(rbk[0] + pb / 2 + Math.cos(a) * rr, rbk[1] + pb * 0.45 + Math.sin(a) * rr * 1.1, pb * 0.07, 0, Math.PI * 2); ctx.fill();
+          }
+          const D = 0.7;
+          for (const side of [-1, 1]) {
+            const a0 = side * (w / 2 + 0.45), yb4 = y0 + 2.85;
+            const B = (al, d, y) => [s.x + tx * (a0 + al) + s.nx * d, y, s.z + tz * (a0 + al) + s.nz * d];
+            quad(B(-D / 2, 0.55, yb4), B(D / 2, 0.55, yb4), B(D / 2, 0.55, yb4 + D), B(-D / 2, 0.55, yb4 + D), [s.nx, 0, s.nz], rbk, pb, pb);
+            quad(B(0, 0.2, yb4), B(0, 0.9, yb4), B(0, 0.9, yb4 + D), B(0, 0.2, yb4 + D), [tx, 0, tz], rbk, pb, pb);
+          }
+        }
+      }
       // a striped awning under cafés and restaurants
-      if (s.awning) {
+      if (s.awning && !pub) {
         const [c1, c2] = AWNINGS[(s.name.charCodeAt(0) || 0) % AWNINGS.length];
         const aw = Math.round((w + 0.6) * px / 2), ah = lowRes ? 8 : 16;
         const ra = place(aw, ah);

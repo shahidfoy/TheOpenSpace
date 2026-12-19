@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- London pubs look like London pubs: a painted timber front (bottle green, oxblood, black or navy) with gilt
+  lining, warm-lit windows and a centre door, and hanging flower baskets either side of the sign, instead of a
+  striped awning.
 - Paris, New York and London streets get night signs in their own style. Paris has boulangeries, tabacs and
   brasseries, with round blade signs and café awnings. New York has delis, bodegas and diners with neon in the
   window (OPEN, BEER, 24 HRS). London has pubs, off-licences and chemists with hanging signs. They go on
@@ -16,6 +19,8 @@ All notable changes to this project are documented here. The format follows
   a sign of their own, on the wall that faces the street. Signs farther than 120 m are stored at half resolution, so about three times as many fit.
 
 ### Fixed
+- Arriving somewhere while the city was still loading could leave the street with only a handful of shop signs
+  until you moved about 90 m. Signs now fill in as each part of the city loads.
 - White sign boards (delis, convenience stores) glowed so bright at night that their lettering vanished. Near-white
   boards are now painted a warm grey.
 - On phones, the location, time and weather line ran across the street radar. It now sits beside it.

@@ -340,7 +340,12 @@ export class OsmLayer {
     S.wait = 0.5;
     const low = agl < 600;
     if (!low) { if (S.mesh) this.dropSigns(); return; }
-    if (S.mesh && S.origin === this.view.origin && Math.hypot(cam.x - S.at.x, cam.z - S.at.z) < 90) return;
+    // rebuilt after 90 m, an origin shift, or when another tile's signs arrive (a mesh built while the city was
+    // still loading would otherwise keep only the first few signs until you moved on)
+    let ready = 0;
+    for (const t of this.tiles.values()) if (t.mesh && t.base && t.data.b?.signs) ready++;
+    if (S.mesh && S.origin === this.view.origin && S.ready === ready && Math.hypot(cam.x - S.at.x, cam.z - S.at.z) < 90) return;
+    S.ready = ready;
     const list = [];
     const v = new THREE.Vector3();
     for (const t of this.tiles.values()) {
@@ -351,7 +356,7 @@ export class OsmLayer {
       for (const s of signs) {
         v.set(s.x, 0, s.z).applyMatrix4(M);
         const d = Math.hypot(v.x - cam.x, v.z - cam.z);
-        if (d < 420) list.push({ s, y0: t.base[s.b], M, asia: !!t.data.region?.asia, d });
+        if (d < 420) list.push({ s, y0: t.base[s.b], M, asia: !!t.data.region?.asia, uk: !!t.data.region?.uk, d });
       }
     }
     list.sort((a, b) => a.d - b.d);
