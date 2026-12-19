@@ -80,7 +80,7 @@ export class StreetLife {
       const c = t.mesh.position, S = t.S || 2500;
       if (x < c.x - S - R || x > c.x + 2 * S + R || z < c.z - 2 * S - R || z > c.z + S + R) continue; // loose: tiles are rotated slightly
       for (const r of t.roads) {
-        if (r.bridge && r.hw > 5) { add(r, 1); continue; }
+        if (r.bridge) { if (r.hw > 5) add(r, 1); continue; } // up on a deck: traffic only, no one walks the verge
         const drive = r.hw >= 2.4 && r.cls !== 'raceway' ? 1 : 0;
         const walk = r.cls !== 'motorway' && r.cls !== 'trunk' ? 2 : 0;
         if (drive | walk) add(r, drive | walk);
@@ -156,7 +156,7 @@ export class StreetLife {
         for (const e of this.junction(a.r, a.v)) {
           const Q = e.r.pts, m = Q.length / 2;
           if (isCar && (e.r.hw < 2.4 || (e.r.bridge && e.r.hw <= 5))) continue;
-          if (!isCar && (e.r.cls === 'motorway' || e.r.cls === 'trunk')) continue;
+          if (!isCar && (e.r.bridge || e.r.cls === 'motorway' || e.r.cls === 'trunk')) continue;
           for (const d of [1, -1]) {
             if (e.v + d < 0 || e.v + d > m - 1) continue;
             if (isCar && e.r.oneway && d < 0) continue;
@@ -189,7 +189,17 @@ export class StreetLife {
     let dx = P[w * 2] - x0, dz = P[w * 2 + 1] - z0;
     const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
     out.x = x0 + dx * a.t; out.z = z0 + dz * a.t; out.dx = dx; out.dz = dz;
+    // how far the road is raised here (a bridge deck, a road climbing to one), and how steeply along the way we go
+    const R = a.r.rise;
+    if (R) { out.rise = R[a.v] + ((R[w] - R[a.v]) * a.t) / L; out.climb = (R[w] - R[a.v]) / L; } else out.rise = out.climb = 0;
+    out.x0 = x0; out.z0 = z0; out.len = L; out.r0 = R ? R[a.v] : 0;
     return out;
+  }
+  // the rise of the road under (x, z), near the spot where() last gave (a car eases toward its spot, a little behind it)
+  riseNear(W, x, z) {
+    if (!W.climb && !W.rise) return 0;
+    const t = Math.max(-W.len, Math.min(W.len, (x - W.x0) * W.dx + (z - W.z0) * W.dz)); // (behind the segment: on the slope it came up)
+    return Math.max(0, W.r0 + W.climb * t);
   }
 
   pickLane(c) {
@@ -410,13 +420,13 @@ export class StreetLife {
         c.pos.x += (tx - c.pos.x) * k; c.pos.z += (tz - c.pos.z) * k;
         c.yaw += Math.atan2(Math.sin(yawT - c.yaw), Math.cos(yawT - c.yaw)) * (1 - Math.exp(-dt * 5));
       }
-      c.pos.y = this.view.groundAtXZ(c.pos.x, c.pos.z) + ROAD_LIFT;
+      c.pos.y = this.view.groundAtXZ(c.pos.x, c.pos.z) + ROAD_LIFT + this.riseNear(W, c.pos.x, c.pos.z); // up on the deck where the road is raised
       // sit on the slope: nose up or down a hill and leaning with the camber, like the player's car (level, the
       // wheels sank into the road going uphill and floated off it going down)
       {
         const ax = Math.sin(c.yaw), az = -Math.cos(c.yaw), hl = (c.len || 4.4) * 0.38, hw = 0.8;
         const gh = (x, z) => this.view.groundAtXZ(x, z);
-        const pT = Math.atan2(gh(c.pos.x + ax * hl, c.pos.z + az * hl) - gh(c.pos.x - ax * hl, c.pos.z - az * hl), 2 * hl);
+        const pT = Math.atan2(gh(c.pos.x + ax * hl, c.pos.z + az * hl) - gh(c.pos.x - ax * hl, c.pos.z - az * hl) + W.climb * 2 * hl * Math.sign(W.dx * ax + W.dz * az || 1), 2 * hl);
         const rT = Math.atan2(gh(c.pos.x - az * hw, c.pos.z + ax * hw) - gh(c.pos.x + az * hw, c.pos.z - ax * hw), 2 * hw) * 0.7;
         const kt = placed ? 1 : 1 - Math.exp(-dt * 10);
         c.pitch = (c.pitch || 0) + (pT - (c.pitch || 0)) * kt; c.roll = (c.roll || 0) + (rT - (c.roll || 0)) * kt;
@@ -626,7 +636,7 @@ export class StreetLife {
           p.pos.x += (tx - p.pos.x) * k; p.pos.z += (tz - p.pos.z) * k;
           p.yaw += Math.atan2(Math.sin(yawT - p.yaw), Math.cos(yawT - p.yaw)) * (1 - Math.exp(-dt * 6));
         }
-        p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z);
+        p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z, p.pos.y); // (the level it is on: under a bridge or up a raised approach)
         p.phase += dt * (p.idle && !run ? 0 : speed * 4.3);
       }
       p.gait = p.down > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;

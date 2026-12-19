@@ -167,3 +167,78 @@ the body's speed; the build passes; no script errors.
 - **Breakaway furniture:** lamp posts and signals are rigid; in a GTA-style game they bend or fall when hit hard.
 - **Pavement outer edge:** the skirt hides the gap, but where no building stands the pavement now sits 0.48 m above
   the terrain paving; lowering ROAD_LIFT needs a finer terrain mesh.
+
+---
+
+# Round 3: unique pedestrians, warmer light, roads that meet cleanly (Dec 2026)
+
+The maintainer asked for the streets and characters to come closer to his reference screenshots, for every
+pedestrian to look different, and then for roads to stop overlapping where they meet, except bridges and highways
+that really pass over. As before, only the general style was taken from the references, not their characters,
+signs or logos. Same test setup and limits as rounds 1 and 2: synthetic map tiles, because the real tile host is
+blocked here, so nothing was checked on real map data (including the Queensboro Bridge area the maintainer
+reported).
+
+## Found
+
+| # | Issue | Evidence | Status |
+|---|---|---|---|
+| 15 | Pedestrians repeated: one height and build, faces too small to read, mostly black clothes. | Lineup of 14 people, top of the picture below | **Fixed** |
+| 16 | Bridges lay flat on the streets they cross, so their ribbon overlapped the street below and traffic piled up there. | A motorway viaduct drawn across a street; 20 car overlaps in that area | **Fixed** |
+| 17 | Where roads meet at a shallow angle (slip roads, forks, diagonal avenues), both ribbons were drawn at the same height, flickered against each other and painted their lines across each other, with a grass sliver between ramp and motorway. | Synthetic ramp, fork, dual carriageway and diagonal avenue | **Fixed** |
+| 18 | Roads running through a junction (not ending there) got no junction box, crossing or dropped kerb. | Diagonal avenue | **Fixed** |
+| 19 | Corner pavements stay at road level. | | Left as is: every corner is a dropped crossing by design |
+
+## Changed
+
+- **Pedestrians** (`streetPeople.js`): a street-fashion wardrobe with 17 new parts and 8 new haircuts; per person
+  height (about ±7%), build (shoulder and hip width), eye colour, small colour shifts on every garment, and a
+  check against the last 400 looks so no two in a crowd match. Bigger tinted eyes with a catch-light, lash lines
+  and brows, heads 8% larger, bangs lifted off the eyes. Some people are older. Hot-day office workers go without
+  jackets. Unused parts are not drawn, small parts have no outline and cast no shadow; even so a 60-person crowd
+  costs about 90 more draw calls (318 to about 406 in the test street).
+- **Light** (`earthView.js`, `post.js`): at street level in clear weather the sun is golden and goes orange when low,
+  the sky fill is lavender and the bounce from the ground warm; the grade lifts shadows toward lavender, warms mids
+  and highlights and uses a gentler S-curve. The change is deliberately modest.
+- **Bridges and elevated roads** (`osmWorker.js` elevate pass, `osmLayer.js` bridgeLift, `osmShaders.js`): bridge ways
+  are joined into structures, raised 5.5 m clear per layer plus the slab, ramp down at 6% (up to 14% where a crossed
+  street is close) where they land, stay up where they continue into another bridge way or off the tile, and keep
+  to the terrain over valleys and water. Decks get slab edges, a 1 m parapet, an underside, embankment walls where
+  low and columns every 28 m that never land on a road below. Cars (player, police, traffic) and walkers use the
+  level they are on: a test drive went up, over and down at about 7 m; driving and walking underneath stayed on
+  the street with the deck 6.7 m overhead.
+- **At-grade merges** (`osmWorker.js`, `osmShaders.js`, `osmLayer.js`): each carriageway gets its own small depth
+  offset by importance, so the main road is drawn on top; a road's markings stop where it lies under another
+  (new per-vertex attribute); junction boxes now form at every node a road passes through, sized by how far the
+  crossing road really covers it; where a slip road joins the main road's edge line is dashed; slivers between
+  roads parting at under 40 degrees are filled with plain asphalt; raised pavements drop to road level where another
+  road crosses them, and lamps and trees no longer stand in another road.
+- Pedestrians keep the level they are walking on (under a bridge or up a raised approach) instead of the nearest one.
+
+![Pedestrians before (top) and after (bottom)](pedestrians-before-after.jpg)
+
+![Faces close up](pedestrian-faces.jpg)
+
+![Bridge before (top) and after (bottom)](bridge-before-after.jpg)
+
+![Ramp merge before (top) and after (bottom)](ramp-merge-before-after.jpg)
+
+![Diagonal avenue before (top) and after (bottom)](diagonal-junction-before-after.jpg)
+
+Checked after the change: the build passes; every vertex attribute lines up in the tile worker for the bridge and
+merge test tiles; a 40 s city watch had no car overlaps, no cars or pedestrians in buildings and every pedestrian's
+feet on the surface (4,320 samples). In the bridge test area, car overlaps happen at ordinary junction queues
+(1 to 14 per run, varying run to run; the old code gave 20 there), and 9 of 4,403 pedestrian samples were up to
+0.57 m off the surface near the raised approaches.
+
+## Still open, for the next round
+
+- **Real map data:** none of this was checked on real tiles, including Queensboro Bridge and FDR Drive. Tile build
+  time with merges and bridges was about 0.5 s on a busy machine for the synthetic tiles; real dense tiles are
+  unmeasured.
+- **Bridge railings** are visual only, so you can drive off the edge of a deck.
+- **Tile seams:** a bridge ramp within about 100 m of a tile edge can differ slightly between the two tiles.
+- **Traffic** does not merge at ramps and still queues into each other at some junctions.
+- **Same-class roads** are less than a millimetre apart in depth and may still flicker in the far distance.
+- **Building colours:** the references have warm cream and peach facades; ours stay cooler and greyer. Warming the
+  facade palettes is the next biggest step toward them.

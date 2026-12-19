@@ -19,11 +19,24 @@ All notable changes to this project are documented here. The format follows
   pavement and path surfaces as they are drawn, instead of on an estimate that was up to 0.4 m out.
 - Roofs: you stand on the drawn roof, walk up and down pitched roofs on the slope, and stop at a flat roof's
   parapet instead of sinking into the roof or standing on air above it.
+- Roads that meet no longer lie across each other. Bridges and elevated roads rise over the streets they cross
+  (about 5.5 m clear per level, with ramps at the ends, side walls, parapets and columns), and you can drive or
+  walk over them or underneath. At-grade merges, forks and shallow junctions blend into one surface: the more
+  important road is drawn on top, the other road's paint stops where it lies on it, the sliver between a ramp and
+  its motorway is filled, and a raised pavement drops to road level where another road crosses it.
 
 ### Changed
 - Lit shop windows look more like real shops. Shelves hold goods of different sizes and brightness instead of even
   stripes, and customers behind the glass are life-size silhouettes with shoulders and a head.
 - New York shop signs are bigger, up to 2.5 m wider and half again as tall, so you can read them from the avenue.
+- Pedestrians are all different. Each one is drawn from a much bigger wardrobe (cropped jackets, track tops,
+  harness vests, graphic tees, thigh-high socks, chunky boots, chains, headbands and cat-ear bands, bucket hats,
+  headphones round the neck, crossbody bags) with eight new haircuts, and gets their own height, build, eye colour
+  and slight colour shifts, so no two in a crowd match. Faces have bigger tinted eyes with a catch-light and brows,
+  heads are a little larger, and some people are older (grey hair, glasses, a slight stoop). On hot days office
+  workers leave their jackets off.
+- The street light is warmer and softer: a golden sun that turns orange when low, lavender shade and a warmer
+  colour grade with a gentler contrast curve.
 
 ### Added
 - City pavements stand on a real kerb, 13 cm above the road, and drop to road level at junctions for the crossing,

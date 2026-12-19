@@ -245,15 +245,16 @@ export class OsmLayer {
     const parts = [];
     for (const m of t.mesh.children) {
       if (m.material === this.wallMat && t.data.b) parts.push([m.geometry.attributes.position.array, t.data.b.idx.subarray(t.data.b.wallCount), t.data.b.bid]); // roofs only (they follow the walls)
-      else if (Array.isArray(m.material) && t.roadY) parts.push([t.roadY, t.data.rd.idx, null]);
+      else if (Array.isArray(m.material) && t.roadY) parts.push([t.roadY, t.data.rd.idx, null, t.data.rd.kind]);
     }
     let cap = 0;
     for (const [, I] of parts) cap += I.length / 3;
     const tri = new Float32Array(cap * 9), own = new Int32Array(cap);
     let n = 0;
     const e0 = e[0], e2 = e[2], e8 = e[8], e10 = e[10], e12 = e[12], e13 = e[13], e14 = e[14];
-    for (const [P, I, bid] of parts) {
+    for (const [P, I, bid, K] of parts) {
       for (let k = 0; k < I.length; k += 3) {
+        if (K && K[I[k]] > 3.5) continue; // a bridge's body (parapets, slab, columns) isn't stood on
         const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3;
         const ax = P[a], ay = P[a + 1], az = P[a + 2], bx = P[b], by = P[b + 1], bz = P[b + 2], cx = P[c], cy = P[c + 1], cz = P[c + 2];
         const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
@@ -333,7 +334,7 @@ export class OsmLayer {
     const toScene = (L, ri) => {
       const pts = new Float32Array(L.pts.length);
       for (let k = 0; k < pts.length; k += 2) { pts[k] = L.pts[k] * c + L.pts[k + 1] * sn + ox; pts[k + 1] = -L.pts[k] * sn + L.pts[k + 1] * c + oz; }
-      return { cls: L.cls, hw: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, pts, tk: t.key, ri, org: this.view.origin };
+      return { cls: L.cls, hw: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, pts, tk: t.key, ri, org: this.view.origin };
     };
     t.roads = [];
     t.paths = [];
@@ -355,6 +356,14 @@ export class OsmLayer {
       const poly = new Float32Array(16);
       for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; poly[k * 2] = x + Math.cos(a) * r; poly[k * 2 + 1] = z + Math.sin(a) * r; }
       t.posts.push({ kind: 'post', poly, min: new THREE.Vector3(x - r, y - 1, z - r), max: new THREE.Vector3(x + r, y + ROAD_LIFT + spec[1], z + r), t });
+    }
+    // the columns under elevated decks: solid up to the slab
+    const pr = t.data.rd?.piers;
+    if (pr) for (let i = 0; i + 4 < pr.length; i += 5) {
+      if ((lines[pr[i + 3]]?.riseY?.[pr[i + 4]] || 0) < 4) continue; // a bridge kept low: no room under it, no column
+      const lx = pr[i], lz = pr[i + 1], r = pr[i + 2], x = lx * c + lz * sn + ox, z = -lx * sn + lz * c + oz, y = this.ground(t.x, t.y, lx / S, lz / S);
+      const poly = new Float32Array([x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r]);
+      t.posts.push({ kind: 'post', poly, min: new THREE.Vector3(x - r * 1.5, y - 1, z - r * 1.5), max: new THREE.Vector3(x + r * 1.5, y + 4.2, z + r * 1.5), t });
     }
     const fp = t.data.b?.footprints;
     if (!fp || !t.base) { t.cols = []; return; }
@@ -429,6 +438,16 @@ export class OsmLayer {
     }
     return 0;
   }
+
+  // how far a road is raised above the draped street at point i + u of its centreline (bridges, the roads up to them)
+  riseOn(r, i, u = 0) {
+    const R = r?.rise;
+    if (!R) return 0;
+    const a = R[Math.min(i, R.length - 1)], b = R[Math.min(i + 1, R.length - 1)];
+    return a + (b - a) * u;
+  }
+  // a height hint for standing on the road nearestRoad found (its deck, on a bridge; the street under one, otherwise)
+  roadHeightAt(h) { return this.view.groundAtXZ(h.x, h.z) + ROAD_LIFT + this.riseOn(h.road, h.i, h.u) + 0.3; }
 
   // every loaded drivable road (for route finding)
   roads(minHw = 2.4) {
@@ -514,6 +533,60 @@ export class OsmLayer {
     t.props = null;
   }
 
+  // Bridges on the real terrain. The worker raised each bridge (and the roads up to it) to clear what it crosses on
+  // flat ground; here, per bridge structure, how much of that it needs: all of it in a flat city, none where the
+  // ground already falls away under it (a river quay, a road in a valley) or where it crosses no road at all (a
+  // stream, a river: it then spans as before). And over a valley or a river the deck doesn't follow the ground
+  // down: it keeps to the ground it set off from, sagging at most SAG per metre along the whole bridge (its ways
+  // joined end to end), and at least spans straight between a way's own ends. Sets each raised line's riseY (its
+  // height above the draped street per point, for traffic) and each bridge's ex (the valley lift); returns the
+  // share of the rise each structure keeps.
+  bridgeLift(t, rd, S) {
+    const K = new Map(), SAG = 0.015, NEED = 6.4; // one layer's clearance and slab (CLEAR + SLAB in the worker)
+    const BL = [], nodeG = new Map(), of = new Map();
+    for (const L of rd.lines) {
+      if (!L.rise || !L.bridge) continue;
+      const m = L.pts.length / 2, g = new Float32Array(m), at = new Float32Array(m);
+      for (let i = 0; i < m; i++) {
+        g[i] = this.ground(t.x, t.y, L.pts[i * 2] / S, L.pts[i * 2 + 1] / S);
+        at[i] = i ? at[i - 1] + Math.hypot(L.pts[i * 2] - L.pts[i * 2 - 2], L.pts[i * 2 + 1] - L.pts[i * 2 - 1]) : 0;
+      }
+      const T = at[m - 1] || 1, R = new Float32Array(m);
+      for (let i = 0; i < m; i++) R[i] = Math.max(g[i], g[0] + ((g[m - 1] - g[0]) * at[i]) / T);
+      const B = { L, g, at, R, m, T };
+      BL.push(B); of.set(L, B);
+    }
+    for (let pass = 0; pass < 12; pass++) { // the terrain's upper envelope along the bridges, through their joints
+      let moved = false;
+      for (const { R, at, m, L } of BL) {
+        if (L.ends) for (const [e, i] of [[0, 0], [1, m - 1]]) { const v = nodeG.get(L.ends[e]); if (v != null && v > R[i] + 1e-3) { R[i] = v; moved = true; } }
+        for (let i = 1; i < m; i++) R[i] = Math.max(R[i], R[i - 1] - SAG * (at[i] - at[i - 1]));
+        for (let i = m - 2; i >= 0; i--) R[i] = Math.max(R[i], R[i + 1] - SAG * (at[i + 1] - at[i]));
+        if (L.ends) for (const [e, i] of [[0, 0], [1, m - 1]]) { const v = nodeG.get(L.ends[e]); if (v == null || R[i] > v + 1e-3) { nodeG.set(L.ends[e], R[i]); moved = true; } }
+      }
+      if (!moved) break;
+    }
+    // what each structure must clear: the street it crosses, CLEAR above that street's own ground
+    const C = rd.crossings || [];
+    const lerp = (A, at, d) => { let i = 1; while (i < at.length - 1 && at[i] < d) i++; const u = Math.max(0, Math.min(1, (d - at[i - 1]) / Math.max(1e-3, at[i] - at[i - 1]))); return A[i - 1] + (A[i] - A[i - 1]) * u; };
+    for (let j = 0; j + 1 < C.length; j += 2) {
+      const L = rd.lines[C[j]], B = of.get(L);
+      if (!B) continue;
+      const d = C[j + 1], need = lerp(B.g, B.at, d) + NEED - lerp(B.R, B.at, d), r = lerp(L.rise, B.at, d);
+      K.set(L.comp, Math.max(K.get(L.comp) || 0, Math.min(1, Math.max(0, need / Math.max(1, r)))));
+    }
+    for (const L of rd.lines) if (L.rise) { const k = K.get(L.comp) || 0; L.riseY = L.rise.map((r) => r * k); }
+    for (const { L, g, R, m, at, T } of BL) {
+      // the lift over low ground comes in with the ramp (an end that lands on a street stays on it)
+      const ex = (L.ex = new Float32Array(m)), k = K.get(L.comp) || 0, an = L.anch || [];
+      for (let i = 0; i < m; i++) {
+        const f = Math.min(k > 0 ? Math.min(1, L.riseY[i] / 2) : 1, an[0] ? at[i] / 25 : 1, an[1] ? (T - at[i]) / 25 : 1);
+        ex[i] = (R[i] - g[i]) * f; L.riseY[i] += ex[i];
+      }
+    }
+    return K;
+  }
+
   build(t, hz) {
     if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); }
     const g = new THREE.Group();
@@ -548,10 +621,17 @@ export class OsmLayer {
     if (rd && rd.idx.length) {
       const n = rd.pos.length / 3;
       const pos = rd.pos.slice();
-      for (let i = 0; i < n; i++) pos[i * 3 + 1] = this.ground(t.x, t.y, rd.geo[i * 2], rd.geo[i * 2 + 1]) + ROAD_LIFT - (rd.drop ? rd.drop[i] : 0);
-      // bridges: span straight between their ends unless the ground rises above that
+      const K = this.bridgeLift(t, rd, S);
+      const RC = rd.riseC;
+      for (let i = 0; i < n; i++) {
+        const r = rd.rise && rd.rise[i] ? rd.rise[i] * (K.get(RC[i]) || 0) : 0;
+        pos[i * 3 + 1] = this.ground(t.x, t.y, rd.geo[i * 2], rd.geo[i * 2 + 1]) + ROAD_LIFT - (rd.drop ? rd.drop[i] : 0) + r;
+      }
+      const D = rd.deck;
+      if (D) for (let j = 0; j + 2 < D.length; j += 3) { const ex = rd.lines[D[j + 1]].ex; if (ex) pos[D[j] * 3 + 1] += ex[D[j + 2]]; }
+      // footbridges (not raised): span straight between their ends unless the ground rises above that
       for (const L of rd.lines) {
-        if (!L.bridge) continue;
+        if (!L.bridge || L.rise) continue;
         const cnt = L.pts.length, v0 = L.v0; // 2 vertices per point
         const a = pos[v0 * 3 + 1], z = pos[(v0 + cnt - 1) * 3 + 1];
         for (let i = 0; i < cnt; i++) { const k = Math.floor(i / 2) / Math.max(1, cnt / 2 - 1); pos[(v0 + i) * 3 + 1] = Math.max(pos[(v0 + i) * 3 + 1], a + (z - a) * k); }
@@ -561,6 +641,7 @@ export class OsmLayer {
       geo.setAttribute('uv', new THREE.BufferAttribute(rd.uv, 2));
       geo.setAttribute('aRd', new THREE.BufferAttribute(rd.rd, 4));
       geo.setAttribute('aJn', new THREE.BufferAttribute(rd.jn, 2));
+      geo.setAttribute('aMg', new THREE.BufferAttribute(rd.mg || new Float32Array(n * 2), 2));
       geo.setAttribute('aKind', new THREE.BufferAttribute(rd.kind, 1));
       geo.setIndex(new THREE.BufferAttribute(rd.idx, 1));
       // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road

@@ -101,7 +101,8 @@ export const InkShader = {
     }`,
 };
 
-// THE STREET GRADE: a muted grey-blue city base with vivid accents (signs, paint, clothes) with a cool violet shadow tint and warm highlights, a firm S-curve
+// THE STREET GRADE: a soft city base with vivid accents (signs, paint, clothes), lavender shadows, warm sunny mids and
+// highlights, a gentle S-curve
 // and a soft vignette, in display colour after tone mapping.
 export const GradeShader = {
   uniforms: {
@@ -122,10 +123,11 @@ export const GradeShader = {
       float l = dot(g, vec3(0.299, 0.587, 0.114));
       // vibrance, not saturation: the city's greys stay muted and cool while signs, paint and clothes pop
       float mx = max(g.r, max(g.g, g.b)), mn = min(g.r, min(g.g, g.b)), sat = (mx - mn) / max(mx, 1e-3);
-      g = mix(vec3(l), g, 1.0 + 0.7 * smoothstep(0.12, 0.6, sat) - 0.12 * (1.0 - smoothstep(0.05, 0.2, sat)));
-      g = mix(g, g * g * (3.0 - 2.0 * g), 0.45);                   // S-curve
-      float sh = 1.0 - smoothstep(0.0, 0.55, l), hi = smoothstep(0.55, 1.0, l);
-      g += vec3(-0.012, -0.02, 0.05) * sh + vec3(0.03, 0.012, -0.03) * hi; // violet shadows, warm highlights
+      g = mix(vec3(l), g, 1.0 + 0.7 * smoothstep(0.12, 0.6, sat) - 0.04 * (1.0 - smoothstep(0.05, 0.2, sat)));
+      g = mix(g, g * g * (3.0 - 2.0 * g), 0.35);                   // a gentle S-curve: shade stays soft
+      float sh = 1.0 - smoothstep(0.0, 0.55, l), hi = smoothstep(0.55, 1.0, l), mid = 1.0 - abs(l - 0.5) * 2.0;
+      // lifted lavender shadows, sunny warm mids and highlights (the late-afternoon light of the street references)
+      g += vec3(0.0, -0.012, 0.05) * sh + vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi;
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
       g *= 1.0 - 0.28 * uVig * smoothstep(0.35, 1.05, length(q));  // vignette
       g = clamp(g, 0.0, 1.0);

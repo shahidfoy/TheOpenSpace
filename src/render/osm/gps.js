@@ -234,6 +234,8 @@ export class Gps {
     const pos = [], uv = [], sv = [], idx = [];
     let s = 0, k = 0;
     const W = 1.6;
+    // each side follows the level the route is on from the car (up onto a bridge, or along the street under one)
+    const car = this.view.drive.car, lvl = { [-1]: car ? car.pos.y : undefined, [1]: car ? car.pos.y : undefined };
     for (let i = 0; i < P.length && s < AHEAD; i += 2) {
       const x = P[i], z = P[i + 1];
       const px = P[Math.max(0, i - 2)], pz = P[Math.max(1, i - 1)], nx2 = P[Math.min(P.length - 2, i + 2)], nz2 = P[Math.min(P.length - 1, i + 3)];
@@ -247,7 +249,9 @@ export class Gps {
         const ss = s - (i ? Math.hypot(x - P[i - 2], z - P[i - 1]) * f : 0);
         for (const side of [-1, 1]) {
           const X = cx - dz * W * side, Z = cz + dx * W * side;
-          pos.push(X, this.view.standAtXZ(X, Z) + 0.12, Z);
+          const y = this.view.standAtXZ(X, Z, lvl[side] == null ? undefined : lvl[side] + 0.5);
+          lvl[side] = y;
+          pos.push(X, y + 0.12, Z);
           uv.push(ss / 5, side < 0 ? 0 : 1);
           sv.push(ss);
         }

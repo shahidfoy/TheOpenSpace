@@ -470,6 +470,11 @@ void main(){
   gl_FragColor = vec4(col, a);
 }`;
 
+// light colours (street-level look vs the default)
+const _SUN_HI = new THREE.Color(0xfff4e6), _SUN_ST = new THREE.Color(0xffe2bf), _SUN_T = new THREE.Color();
+const _HEMI_SKY = new THREE.Color(0x8fb6ff), _HEMI_SKY_ST = new THREE.Color(0xa9a8f0);
+const _HEMI_GND = new THREE.Color(0x2a2a28), _HEMI_GND_ST = new THREE.Color(0x6a5446);
+
 export class EarthView {
   constructor(app) {
     this.app = app;
@@ -1111,6 +1116,14 @@ export class EarthView {
     const gloom = wxNow.under * Math.min(1, (this.wx ? Math.max(this.wx.cloud / 100 - 0.4, 0) * 1.2 + wxNow.mmh / 6 : 0));
     this.sun.intensity = 3 * Math.max(0.02, day) * (1 - 0.7 * gloom);
     this.hemi.intensity = (0.15 + 0.45 * day) * (1 - 0.3 * gloom) + wxNow.flash * 2.5;
+    // street level, clear weather: the warm late-day light of an anime city. A golden sun (orange as it gets low),
+    // a lavender sky fill and warm bounce off the pavement, so shade reads soft and blue-violet rather than grey
+    const warm = low * (1 - gloom);
+    _SUN_T.copy(_SUN_HI).lerp(_SUN_ST, warm);
+    this.sun.color.setRGB(1, 0.62, 0.38).lerp(_SUN_T, THREE.MathUtils.smoothstep(L.y, 0.02, 0.4)).lerp(_SUN_HI, 1 - warm);
+    this.hemi.color.copy(_HEMI_SKY).lerp(_HEMI_SKY_ST, warm);
+    this.hemi.groundColor.copy(_HEMI_GND).lerp(_HEMI_GND_ST, warm);
+    this.hemi.intensity *= 1 + 0.35 * warm * day;
     su.uDay.value = day * (1 - 0.45 * gloom); // a grey sky under a storm
     this.sunSprite.position.copy(L).multiplyScalar(8000).add(this.camera.position);
     this.sunSprite.visible = L.y > -0.05;
@@ -1286,7 +1299,7 @@ export class EarthView {
     const car = new Car(t.type);
     if (t.paint != null) car.paint = t.paint;
     this.scene.add(car.group);
-    car.place(t.pos.x, t.pos.z, t.yaw, (a, b) => this.standAtXZ(a, b));
+    car.place(t.pos.x, t.pos.z, t.yaw, (a, b) => this.standAtXZ(a, b, t.pos.y));
     this.walk.stop();
     this.drive.enter(car);
     this.police.crime('jack', t.pos.x, t.pos.z);
