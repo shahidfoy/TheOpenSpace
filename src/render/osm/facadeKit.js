@@ -15,9 +15,12 @@ import { streetKit } from './streetKit.js';
 // (from farther away the painted balconies and fire escapes read just as well).
 
 const NEAR = 100;
-const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 500, window_box: 500 };
+const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140 };
 const QSCALE = { low: 0.4, high: 0.7, ultra: 1 }; // the share of each pool used, by the quality setting
 const SHADOW = new Set(['fescape_a', 'fescape_b']); // (balcony shadows would cost a second pass over thousands)
+// balcony panels (frosted white, pale grey-blue, cream, sage) and downpipes (grey, cream, dark, rust brown)
+const PANELS = [[0.92, 0.93, 0.92], [0.74, 0.8, 0.84], [0.93, 0.88, 0.78], [0.76, 0.82, 0.74], [0.86, 0.84, 0.8]];
+const PIPES = [[0.62, 0.63, 0.64], [0.88, 0.85, 0.78], [0.22, 0.23, 0.25], [0.55, 0.36, 0.28]];
 const FLOWERS = [[0.95, 0.35, 0.55], [0.98, 0.82, 0.2], [0.92, 0.25, 0.22], [0.96, 0.96, 0.92], [0.7, 0.45, 0.95]];
 // per facade style: storey height, the window's bottom and top (fractions of a storey), its width (fraction of a bay)
 const ST = { 2: { fh: 3.0, ay: 0.06, ww: 0.84 }, 3: { fh: 3.2, ay: 0.3, ww: 0.56 }, 6: { fh: 3.5, ay: 0.2, ww: 0.4 }, 7: { fh: 3.2, ay: 0.08, ww: 0.44 } };
@@ -44,13 +47,14 @@ export class FacadeKit {
       const A = K[name];
       if (!A) continue;
       P[name] = [];
-      for (const k of ['base', 'tint']) {
+      for (const k of A.all ? ['all'] : ['base', 'tint']) {
         if (!A[k]) continue;
         const m = new THREE.InstancedMesh(A[k], this.mat, cap);
+        m.name = `facade:${name}:${k}`;
         m.count = 0; m.frustumCulled = false;
         m.castShadow = SHADOW.has(name); m.receiveShadow = true;
-        if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
-        m.userData.tint = k === 'tint';
+        if (k !== 'base') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+        m.userData.tint = k !== 'base';
         g.add(m);
         P[name].push(m);
       }
@@ -93,11 +97,11 @@ export class FacadeKit {
       if (d < NEAR) near.push([d, o]);
     }
     near.sort((a, b) => a[0] - b[0]);
-    const put = (name, x, y, z, rot, sx, tint) => {
+    const put = (name, x, y, z, rot, sx, tint, sy = 1) => {
       const list = F.P[name];
       if (!list || list[0].count >= cap[name]) return false;
       this._q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot);
-      this._m.compose(this._p.set(x, y, z), this._q, this._s.set(sx, 1, 1));
+      this._m.compose(this._p.set(x, y, z), this._q, this._s.set(sx, sy, 1));
       for (const m of list) {
         m.setMatrixAt(m.count, this._m);
         if (m.userData.tint) m.setColorAt(m.count, this._c.setRGB(...(tint || [1, 1, 1])));
@@ -105,6 +109,18 @@ export class FacadeKit {
       }
       return true;
     };
+    // signs on the walls (vertical signs, tenant boards, billboards) keep their storeys clear of balconies, washing
+    // and AC units: [x, z, radius along the wall, from y, to y] (heights above the building's base), per building
+    const keep = new Map();
+    for (const sg of t.data.b.signs || []) {
+      const tx = sg.nz, tz = -sg.nx, w = sg.w || 0, list = keep.get(sg.b) || [];
+      if (sg.tower) list.push([sg.x, sg.z, 1.6, 0, 1e4]);
+      if (sg.tall) { const e = w / 2 + 0.3 + 0.55; list.push([sg.x + tx * e, sg.z + tz * e, 1.3, 3.5, 9]); }
+      if (sg.bill) { const bw = Math.min(sg.wallL - 1, 7.5), bh = Math.min(4.2, bw * 0.62), yb = Math.min(Math.max(sg.h * 0.55, 7.5), sg.h - bh - 1); list.push([sg.x, sg.z, bw / 2 + 0.6, yb - 1, yb + bh + 0.5]); }
+      if (sg.round) { const e = -w / 2 - 0.25; list.push([sg.x + tx * e, sg.z + tz * e, 1.4, 3.5, 6]); }
+      keep.set(sg.b, list);
+    }
+    const clear = (b, x, z, y0, y1) => { for (const [kx, kz, r, k0, k1] of keep.get(b) || []) if (Math.hypot(x - kx, z - kz) < r && y1 > k0 && y0 < k1) return false; return true; };
     for (const [, o] of near) {
       const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
       const st = W[o + 6], fl = W[o + 7], seed = Math.floor(W[o + 8] * 997 + 0.5) / 997, H = W[o + 9], n = W[o + 10], b = W[o + 11];
@@ -112,12 +128,12 @@ export class FacadeKit {
       if (!S || fl & 1) continue;
       const shop = (fl & 2) !== 0, fesc = (fl & 4) !== 0;
       const L = Math.hypot(bx - ax, bz - az), bw = L / n, dxu = (bx - ax) / L, dzu = (bz - az) / L;
-      const y00 = base[b] ?? 0;
+      const rs = t.rise?.[b] || 0, yb = base[b] ?? 0, y00 = yb + rs; // storeys are counted from the top of a slope
       const rot = Math.atan2(nx, nz);
       const along = dxu * nz - dzu * nx > 0; // the model's +X runs along the wall's u
       const G = st === 7 ? 4.8 : shop ? 4.3 : S.fh, fh = S.fh;
-      const nS = Math.floor((H + 0.05 - G) / fh); // storeys above the ground floor that fit under the roof
-      const topS = Math.floor((H - G) / fh + 0.001);
+      const nS = Math.floor((H - rs + 0.05 - G) / fh); // storeys above the ground floor that fit under the roof
+      const topS = Math.floor((H - rs - G) / fh + 0.001);
       const at = (u) => [ax + dxu * u * bw, az + dzu * u * bw];
       const id = o / 12;
       if (st === 6 && fesc && region.americas) {
@@ -131,19 +147,43 @@ export class FacadeKit {
           }
         }
       }
+      // East Asian apartments: a real balcony on every bay of most walls, with washing out on some
+      const jpBalc = region.asia && st === 2 && hash(id, 99, 7) < 0.85 && bw > 2.2;
+      const panel = PANELS[Math.floor(hash(b, 3, 1) * PANELS.length)].map((v) => v ** 2.2);
+      // a downpipe from the roof to the pavement at a pier between two bays (two on a long wall)
+      if (n >= 2 && (region.asia || region.americas || region.uk) && st !== 7) {
+        const pc = PIPES[Math.floor(hash(b, 5, 2) * PIPES.length)].map((v) => v ** 2.2);
+        const i1 = 1 + Math.floor(hash(id, 1, 3) * (n - 1));
+        for (const i of n >= 6 ? [i1, (i1 + Math.floor(n / 2)) % (n - 1) + 1] : [i1]) {
+          const [x, z] = at(i);
+          put('pipe', x, yb - 0.2, z, rot, 1, pc, H + 0.2);
+        }
+      }
+      // meters and conduits by the door of a small block (on the pier, not over a window)
+      if ((st === 3 || st === 6) && !shop && rs < 0.3 && n >= 2 && (region.asia || region.americas) && hash(id, 2, 9) < 0.55) {
+        const [x, z] = at(1 + Math.floor(hash(id, 4, 4) * (n - 1)));
+        put('meters', x, y00, z, rot, 1);
+      }
       for (let i = 0; i < n; i++) {
         const [x, z] = at(i + 0.5);
         for (let s = 1; s <= nS; s++) {
           const y0 = y00 + G + (s - 1) * fh, r = hash(id, i, s);
+          if (!clear(b, x, z, y0 - yb, y0 - yb + fh)) continue;
           if (st === 7) {
             const cont = s === 2 || s === topS;
             if (cont) put('balcony', x, y0, z, rot, bw / 2.6);
             else if ((i + s) % 2 === 0) put('balconette', x, y0 + S.ay * fh, z, rot, ((S.ww + 0.12) * bw) / 1.4);
           } else if (st === 6 && region.uk && s <= 2 && r < 0.4) {
             put('window_box', x, y0 + S.ay * fh - 0.08, z, rot, Math.min(1.2, (S.ww * bw * 1.15) / 1.0), FLOWERS[Math.floor(hash(i, s, id) * FLOWERS.length)].map((v) => v ** 2.2));
-          } else if (region.asia && (st === 2 || st === 3) && r < 0.22) {
-            const off = st === 2 ? (r < 0.11 ? -0.28 : 0.28) * bw : 0; // on the balcony, to one side; under the window
-            put('ac_wall', x + dxu * off, y0 + (st === 2 ? 0.05 : S.ay * fh - 0.72), z + dzu * off, rot, 1);
+          } else if (region.asia && (st === 2 || st === 3)) {
+            if (jpBalc) {
+              put('balc_jp', x, y0, z, rot, bw / 3.0, panel);
+              if (hash(i, s, id + 7) < 0.16) put('laundry', x, y0 + 0.16, z, rot, Math.min(1, bw / 3.0));
+            }
+            if (r < 0.42) {
+              const off = st === 2 ? (r < 0.21 ? -0.28 : 0.28) * bw : 0; // on the balcony, to one side; under the window
+              put('ac_wall', x + dxu * off, y0 + (st === 2 ? (jpBalc ? 0.17 : 0.05) : S.ay * fh - 0.72), z + dzu * off, rot, 1);
+            }
           } else if (st === 6 && region.americas && !region.uk && r < 0.1) {
             put('ac_wall', x, y0 + S.ay * fh - 0.15, z, rot, 0.8); // a window unit
           }

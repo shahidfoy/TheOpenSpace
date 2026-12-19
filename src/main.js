@@ -31,8 +31,8 @@ import { Hud, fmtDur } from './ui/hud.js';
 
 // Quality tiers. ULTRA pushes the device: MSAA, full-res bloom, high DPR, adaptive resolution.
 const QUALITY = {
-  ultra: { post: true, msaa: 4, maxPR: 2, bloomScale: 0.75, lens: true },
-  high: { post: true, msaa: 0, maxPR: 1.5, bloomScale: 0.5, lens: true },
+  ultra: { post: true, msaa: 4, maxPR: 2, bloomScale: 0.75, lens: true, ao: true },
+  high: { post: true, msaa: 0, maxPR: 1.5, bloomScale: 0.5, lens: true, ao: true },
   low: { post: false, msaa: 0, maxPR: 1, bloomScale: 0.5, lens: false },
 };
 
@@ -114,6 +114,9 @@ async function boot() {
     composer.addPass(grade);
     if (q.lens) composer.addPass(lens);
   }
+
+  // the post passes, for dev tools and the QA harness (read-only use: main sets their uniforms every frame)
+  app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; } };
 
   // Adaptive resolution: hold ~55+ fps by trading pixel density.
   let pr = 1;
@@ -364,8 +367,19 @@ async function boot() {
       const street = app.mode === 'earth' && app.earthView.streetLevel;
       lens.uniforms.uCA.value = street ? 0 : 0.012;
       lens.uniforms.uGrain.value = street ? 0.012 : 0.035;
-      bloom.threshold = street ? 0.97 : 0.88;
-      bloom.strength = street ? 0.5 : 0.75;
+      lens.uniforms.uVig.value = street ? 0 : 1; // (the street grade has its own, lighter vignette)
+      // the street's light (bright day, overcast, golden hour, night) sets exposure, bloom and the grade's warmth
+      const lk = street ? app.earthView.look : null;
+      bloom.threshold = street ? lk.bloomT : 0.88;
+      bloom.strength = street ? lk.bloomS : 0.75;
+      grade.uniforms.uWarm.value = street ? lk.warm : 1;
+      renderer.toneMappingExposure = street ? lk.exposure : 1.05;
+      // street level tone maps with Khronos PBR Neutral: albedo colours stay true and saturated (ACES greys and darkens
+      // the mids), highlights still roll off. Only the output pass changes: the scene renders to a float target.
+      const tm = street ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+      if (renderer.toneMapping !== tm) renderer.toneMapping = tm;
+      ink.uniforms.uAO.value = street && q.ao ? 1 : 0;
+      ink.uniforms.uProj.value.set(view.camera.projectionMatrix.elements[0], view.camera.projectionMatrix.elements[5]);
       // the street look: ink outlines and the punchy grade, eased in as you come down to the streets
       const sk = street ? 1 : 0;
       ink.uniforms.uAmt.value += (sk - ink.uniforms.uAmt.value) * Math.min(1, dt * 3);
@@ -376,7 +390,10 @@ async function boot() {
       ink.uniforms.tDepth.value = composer.readBuffer.depthTexture;
       photo.post(grade, ink);
       composer.render();
-    } else renderer.render(view.scene, view.camera);
+    } else {
+      if (renderer.toneMapping !== THREE.ACESFilmicToneMapping) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; }
+      renderer.render(view.scene, view.camera);
+    }
     photo.capture(renderer.domElement);
     if (shotPr) { pr = shotPr; applySize(); }
     if (app.mode === 'map') labels.render(view.scene, view.camera);

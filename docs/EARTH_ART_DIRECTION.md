@@ -18,9 +18,10 @@ streets should be checked against the reference images and this list.
 The street look now aims at the urban anime style of Zenless Zone Zero (studied from published art-direction
 coverage, no game assets used):
 
-- **A muted city with loud accents.** Walls, asphalt and glass stay grey, cream and cool blue; colour comes from
-  signs, posters, graffiti, stickers, shutters and clothing in complementary accents (hot pink, cyan, acid
-  yellow, orange, violet). The post grade raises *vibrance*, not saturation, so the greys stay calm.
+- **A warm city with loud accents.** Walls are warm: cream, beige, peach, salmon, terracotta, small tile and painted
+  render, with coloured trims and dark stone plinths; asphalt and glass stay calm. Accent colour comes from signs,
+  posters, awnings, noren, shutters and clothing (hot pink, cyan, acid yellow, orange, violet). The post grade raises
+  *vibrance*, not saturation.
 - **Ink lines.** A depth-based outline pass (`InkShader` in `src/render/post.js`) inks every silhouette and
   crease, heaviest close up and fading into the haze. It runs only at street level and only with post-processing on.
 - **Street culture at eye level.** Ground floors carry roller shutters, layered posters, chunky outlined graffiti,
@@ -69,7 +70,7 @@ The facade style follows where you are (see `region` in `osmWorker.js`):
 | **Light** | Strong warm sun with **hard-edged cast shadows** (poles, wires, people, buildings). Shadows are cool blue-grey, never black. Two or three shading bands (toon ramp), no soft gradients. |
 | **Asphalt** | Pale, warm grey, lighter than real asphalt. Subtle wear. Crisp **white** zebra crossings and lane lines with slightly worn paint. |
 | **Pavements** | Light concrete or paving with a visible kerb. |
-| **Buildings** | Pale concrete, cream and grey-blue facades. Clean window frames, crisp edges. Ground floors are busy shopfronts with dark glass, shutters, awnings and seating. |
+| **Buildings** | Warm cream, peach and tile facades with coloured trims (glass towers stay cool). Clean window frames, crisp edges. Ground floors are busy shopfronts with dark glass, shutters, awnings and seating. |
 | **Signs** | Lots of them, colourful and graphic: fascia boards, vertical hanging signs, billboards, round "24h" style roundels, pictorial signs (e.g. a fish over a restaurant). Real shop names from OSM. |
 | **Street furniture** | Utility poles and **many** sagging overhead wires crossing the street, plus lamps and small signage. |
 | **People** | Stylised anime proportions, clean flat colours (jackets, skirts, sneakers, bags). Plenty in the background: walking, standing, sitting at café tables. |
@@ -113,3 +114,19 @@ Run `npm run dev`, then open `http://localhost:5173/?drop=tokyo-walk`. In dev bu
 parameter jumps straight into a drop, and `&hour=13` sets the local solar time (sun, sky, lights), so you can
 review the look at midday whatever the real time is. Compare the view side by side with the reference images. Also try
 `paris-walk`, `london-walk`, `nyc-walk`, `nyc-drive`, and a night visit (`&hour=21`).
+
+## Street light (Dec 2026, round 4)
+
+Down in the streets the light is one of four looks, blended by the real sun's height and the cloud cover
+(`updateWorld` in `src/render/earthView.js`): **bright day** (warm-white sun, lavender-blue shade, pale peach haze),
+**golden hour** (sun under ~17°: orange sun, mauve shade, a peach wash up the sky, a warmer grade), **overcast**
+(cloud cover over ~60%: the sun all but gone, a bright grey fill, no cast shadows, grey sky) and **night** (navy
+fill, the four nearest street lamps as real warm lights, bloom opened up). The view publishes exposure, bloom and
+grade warmth in `earthView.look` for the post passes. Street level tone maps with Khronos PBR Neutral, so albedo
+colours stay true. The toon ramp has one soft terminator: form shadow and cast shadow are the same fill colour.
+People, props and cars get a rim light; glass and car paint a tight sun highlight (`TOON_LIGHT` in osmShaders.js;
+a material sets `gSpec` to opt in). The ink pass adds a cheap contact shade on HIGH and ULTRA.
+
+The real sun means real seasons: in a December New York the sun never climbs above ~26°, golden hour is around
+16:00 and it is dark by 17:00 local solar time. In dev builds `&wx=clear|overcast|rain` forces the weather
+(or `earthView.wxOverride = 'overcast'` from the console), alongside `&hour=`.

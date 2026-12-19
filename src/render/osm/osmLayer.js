@@ -36,7 +36,8 @@ export const OSM_CREDIT = 'Buildings & roads: © OpenStreetMap contributors (ODb
 export const ROAD_LIFT = 0.35;
 // item type (the worker's street props) → [radius m, height m] of the post a vehicle hits: tree and conifer trunks
 // (radius scaled with the tree), lamp, utility pole, vending machine, planter, hydrant, signal posts, bollard
-const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.55, 1.9], 11: [0.4, 0.6], 12: [0.2, 0.85], 14: [0.14, 5], 15: [0.14, 5], 18: [0.1, 0.9] };
+const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.55, 1.9], 11: [0.4, 0.6], 12: [0.2, 0.85], 14: [0.14, 5], 15: [0.14, 5], 18: [0.1, 0.9],
+  23: [0.5, 1.5], 24: [0.3, 1.8], 28: [0.5, 1.4], 29: [0.5, 0.9], 31: [0.06, 2.8] }; // (+ display cases, sign stands, cabinets, bins, signposts)
 const Z = 14, N = 2 ** Z;
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
@@ -499,7 +500,9 @@ export class OsmLayer {
       for (const s of signs) {
         v.set(s.x, 0, s.z).applyMatrix4(M);
         const d = Math.hypot(v.x - cam.x, v.z - cam.z);
-        if (d < 420) list.push({ s, y0: t.base[s.b], M, asia: !!t.data.region?.asia, uk: !!t.data.region?.uk, nyc: !!t.data.region?.nyc, d });
+        // (a sign hangs over its shopfront, which follows the street's own level on a slope)
+        const y0 = t.base[s.b] + Math.min(Math.max(this.ground(t.x, t.y, s.x / t.S, s.z / t.S) - t.base[s.b], 0), t.rise?.[s.b] || 0);
+        if (d < 420) list.push({ s, y0, M, asia: !!t.data.region?.asia, uk: !!t.data.region?.uk, nyc: !!t.data.region?.nyc, d });
       }
     }
     list.sort((a, b) => a.d - b.d);
@@ -595,22 +598,36 @@ export class OsmLayer {
     t.S = S;
     if (b && b.count) {
       // each building stands on the lowest ground under its outline
-      const base = new Float32Array(b.count);
+      const base = new Float32Array(b.count), rise = new Float32Array(b.count);
       for (let i = 0; i < b.count; i++) {
         const o = b.sampleOff[i], n = b.samples[o];
-        let lo = Infinity;
-        for (let j = 0; j < n; j++) lo = Math.min(lo, this.ground(t.x, t.y, b.samples[o + 1 + j * 2], b.samples[o + 2 + j * 2]));
-        base[i] = lo;
+        let lo = Infinity, hi = -Infinity;
+        for (let j = 0; j < n; j++) { const g = this.ground(t.x, t.y, b.samples[o + 1 + j * 2], b.samples[o + 2 + j * 2]); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+        base[i] = lo; rise[i] = Math.min(hi - lo, 12);
       }
       t.base = base;
+      t.rise = rise; // how far the ground climbs across each building's outline (its storeys are counted from the top)
       const pos = b.pos.slice();
       for (let i = 0; i < pos.length / 3; i++) pos[i * 3 + 1] += base[b.bid[i]];
+      // per wall vertex: the ground under it above the building's base, and the building's rise, so on a slope the
+      // facade's ground floor (shopfront, door, shutters) follows the street and the storeys above stay level
+      const gnd = new Float32Array((pos.length / 3) * 2), gc = new Map();
+      for (let i = 0; i < pos.length / 3; i++) {
+        const bi = b.bid[i];
+        gnd[i * 2 + 1] = rise[bi];
+        if (!(rise[bi] > 0.05) || b.fac[i * 4] > 19.5) continue;
+        const x = b.pos[i * 3], z = b.pos[i * 3 + 2], key = Math.round(x * 10) * 1e6 + Math.round(z * 10);
+        let g = gc.get(key);
+        if (g === undefined) gc.set(key, (g = this.ground(t.x, t.y, x / S, z / S)));
+        gnd[i * 2] = Math.min(Math.max(g - base[bi], 0), rise[bi]);
+      }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(b.nrm, 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(b.uv, 2));
       geo.setAttribute('color', new THREE.BufferAttribute(b.col, 3));
       geo.setAttribute('aFac', new THREE.BufferAttribute(b.fac, 4));
+      geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd, 2));
       geo.setIndex(new THREE.BufferAttribute(b.idx, 1));
       geo.computeBoundingSphere();
       const m = new THREE.Mesh(geo, this.wallMat);

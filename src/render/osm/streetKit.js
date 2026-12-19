@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // worth of one prop is a few instanced draw calls:
 //   base  keeps its colours          tint  white, coloured per instance (paint, leaves, bags)
 //   glow  lit parts (lamps, displays, signal lights): emissive in its own colour
+//   all   base and tint in one (aBase 1 on the base parts), drawn with one instanced call
 // Foliage normals point out from the asset's `crown` marker, so a tree's clumps shade as one soft blob.
 
 let kit = null, pending = null;
@@ -16,22 +17,22 @@ export function streetKit() { return kit; }
 
 export function loadStreetKit() {
   if (pending) return pending;
-  pending = loadKitFile('street.glb')
+  pending = loadKitFile('street.glb', { all: true })
     .then((k) => { kit = k; })
     .catch((e) => console.warn('street kit failed to load; using the simple props', e));
   return pending;
 }
 
 // any kit file in public/models built the same way (asset_<name> roots, T_ / G_ materials): { name: { base, tint, glow, marks } }
-export function loadKitFile(file) {
+export function loadKitFile(file, opts = {}) {
   const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).setDecoderConfig({ type: 'wasm' });
   const loader = new GLTFLoader().setDRACOLoader(draco);
   return loader.loadAsync(`${import.meta.env.BASE_URL}models/${file}`)
-    .then((g) => convert(g.scene))
+    .then((g) => convert(g.scene, opts))
     .finally(() => draco.dispose());
 }
 
-function convert(scene) {
+function convert(scene, opts = {}) {
   scene.updateMatrixWorld(true);
   const out = {};
   const inv = new THREE.Matrix4(), m = new THREE.Matrix4();
@@ -74,6 +75,12 @@ function convert(scene) {
     });
     out[name] = { marks };
     for (const k of ['base', 'tint', 'glow']) if (parts[k].length) out[name][k] = mergeGeometries(parts[k]);
+    // painted and tinted parts in one geometry (one draw call instead of two): aBase marks the painted ones
+    const A = out[name];
+    if (opts.all && A.base && A.tint) {
+      const mark = (g, v) => { g = g.clone(); g.setAttribute('aBase', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(v), 1)); return g; };
+      A.all = mergeGeometries([mark(A.base, 1), mark(A.tint, 0)]);
+    }
   }
   return out;
 }

@@ -33,12 +33,12 @@ const ROAD = {
 const BAY = [1.5, 1.8, 3.0, 2.6, 3.0, 6.0, 2.8, 2.6];
 // pastel, slightly desaturated walls in the anime-street look; an OSM colour wins where mapped
 const WALLS = [
-  [[0.78, 0.84, 0.88], [0.7, 0.78, 0.84], [0.82, 0.83, 0.85]], // glass: mullion / spandrel tint
-  [[0.86, 0.85, 0.82], [0.78, 0.79, 0.8], [0.9, 0.88, 0.84], [0.72, 0.74, 0.76]],
-  [[0.92, 0.9, 0.86], [0.86, 0.84, 0.8], [0.9, 0.86, 0.8], [0.8, 0.82, 0.84]],
-  [[0.93, 0.9, 0.84], [0.84, 0.8, 0.74], [0.78, 0.82, 0.84], [0.9, 0.84, 0.78], [0.7, 0.72, 0.74]],
-  [[0.96, 0.94, 0.9], [0.92, 0.86, 0.76], [0.84, 0.88, 0.9], [0.95, 0.9, 0.84]],
-  [[0.74, 0.77, 0.8], [0.82, 0.8, 0.74], [0.66, 0.72, 0.78]],
+  [[0.8, 0.84, 0.86], [0.74, 0.79, 0.84], [0.86, 0.84, 0.8], [0.82, 0.8, 0.76]], // glass: mullion / spandrel tint
+  [[0.9, 0.85, 0.74], [0.86, 0.79, 0.66], [0.84, 0.82, 0.78], [0.88, 0.74, 0.62], [0.8, 0.8, 0.78]], // limestone, sand, warm concrete
+  [[0.95, 0.9, 0.8], [0.93, 0.8, 0.68], [0.9, 0.84, 0.72], [0.84, 0.86, 0.78], [0.94, 0.76, 0.7], [0.82, 0.8, 0.78]],
+  [[0.95, 0.82, 0.68], [0.93, 0.88, 0.76], [0.8, 0.52, 0.4], [0.82, 0.86, 0.74], [0.95, 0.74, 0.68], [0.92, 0.78, 0.5], [0.78, 0.8, 0.82]],
+  [[0.96, 0.94, 0.9], [0.92, 0.86, 0.76], [0.88, 0.9, 0.86], [0.95, 0.88, 0.8], [0.94, 0.8, 0.7]],
+  [[0.78, 0.77, 0.74], [0.84, 0.8, 0.72], [0.66, 0.42, 0.36], [0.7, 0.76, 0.78]],
   [[0.86, 0.6, 0.5], [0.72, 0.46, 0.38], [0.9, 0.84, 0.72], [0.94, 0.88, 0.76], [0.82, 0.74, 0.62]],
   [[0.93, 0.88, 0.78], [0.9, 0.85, 0.74], [0.95, 0.91, 0.82], [0.88, 0.83, 0.72]], // Lutetian limestone
 ];
@@ -48,6 +48,9 @@ const REGION_WALLS = {
   ny6: [[0.6, 0.38, 0.32], [0.5, 0.33, 0.29], [0.66, 0.46, 0.38], [0.46, 0.35, 0.31], [0.74, 0.58, 0.48]], // walk-up brick, brownstone
   south7: [[0.92, 0.78, 0.58], [0.88, 0.66, 0.48], [0.94, 0.86, 0.7], [0.84, 0.58, 0.44], [0.9, 0.82, 0.66]], // Mediterranean ochres
   north7: [[0.86, 0.84, 0.78], [0.78, 0.82, 0.8], [0.92, 0.86, 0.74], [0.84, 0.72, 0.64], [0.74, 0.78, 0.84]], // central / northern pastels
+  // Tokyo mid-rises: cream and beige render, peach and salmon paint, terracotta and brown tile, the odd sage
+  asia: [[0.95, 0.89, 0.77], [0.9, 0.8, 0.66], [0.95, 0.76, 0.62], [0.8, 0.5, 0.38], [0.93, 0.72, 0.68], [0.92, 0.8, 0.56],
+    [0.8, 0.85, 0.74], [0.84, 0.8, 0.74], [0.66, 0.47, 0.37], [0.96, 0.93, 0.86], [0.88, 0.62, 0.46], [0.9, 0.84, 0.7]],
 };
 const lin = (c) => c.map((v) => Math.pow(v, 2.2));
 for (const p of WALLS) for (let i = 0; i < p.length; i++) p[i] = lin(p[i].map((v) => v * 0.82));
@@ -218,6 +221,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
       else if (h >= 20) style = r1 < 0.15 ? 0 : r1 < 0.4 ? 1 : r1 < 0.75 || asia ? 2 : 6;
       else style = r1 < 0.5 ? 3 : r1 < 0.8 && !asia ? 6 : 2;
       const pal = (style === 6 && region.uk && REGION_WALLS.uk6) || (style === 6 && region.americas && REGION_WALLS.ny6)
+        || (asia && (style === 2 || style === 3 || (style === 1 && h < 45)) && REGION_WALLS.asia)
         || (style === 7 && !region.fr && (region.south ? REGION_WALLS.south7 : REGION_WALLS.north7)) || WALLS[style];
       let c = hexRGB(p.colour);
       if (c) c = lin(c.map((v) => v * 0.8 + 0.2)); // OSM colour, lifted into the pastel range
@@ -255,8 +259,17 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         const rx = cx * k, rz = cy * k;
         if (inPoly(rx, rz, P)) roofItems.push(region.nyc ? 16 : 17, rx, rz, R() * 6.28, h, b);
       }
-      // flag bits for the facade shader: 1 no windows, 2 shopfront, 4 fire escapes (New York walk-ups)
-      const flags = (shop ? 2 : 0) + (style === 6 && region.americas && h > 9 && R() < 0.75 ? 4 : 0);
+      // flag bits for the facade shader: 1 no windows, 2 shopfront, 4 fire escapes (New York walk-ups), 8 small tile
+      // cladding (East Asian mid-rises), 16 a dark stone or tile plinth on the ground floor, 32 coloured trims (bands
+      // over the ground floor and under the parapet, window surrounds; colour from the seed)
+      const hb = (n) => ((hash >>> n) & 1023) / 1024; // (from the hash, so the rest of the random stream is unchanged)
+      const midrise = style === 1 || style === 2 || style === 3;
+      // (East Asian and New York streets: most ground floors are shops, mapped or not)
+      const shopFloor = shop || (minH === 0 && h > 6 && (midrise || style === 6) && hb(13) < (asia ? 0.7 : region.nyc ? 0.45 : 0));
+      const flags = (shopFloor ? 2 : 0) + (style === 6 && region.americas && h > 9 && R() < 0.75 ? 4 : 0)
+        + (asia && midrise && h < 45 && hb(3) < 0.45 ? 8 : 0)
+        + (midrise && hb(7) < (asia ? (shop ? 0.75 : 0.45) : 0.25) ? 16 : 0)
+        + ((style === 2 || style === 3) && hb(11) < (asia ? 0.5 : 0.2) ? 32 : 0);
       const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
       const top = h + parapet;
       // walls: every edge of every ring. u counts window bays (a whole number per edge, so windows never cut at a
@@ -1513,60 +1526,202 @@ function greenery(layers, S, region, bgrid, outlines, items, lat) {
   }
 }
 
-// shopfront clutter against the wall beside real shops: drink vending machines (everywhere in East Asia, now and then
-// elsewhere), parked bicycles and scooters, café A-boards, planters and rubbish bags.
+// THE STREET-LEVEL LAYER: what stands on the pavement, placed believably against walls and kerbs.
+//   shopfronts  deep fabric awnings (modules side by side over the shop's width), noren curtains, red lanterns,
+//               counter stools, lit food display cases, standing lit signs, potted plants, crates, vending machines,
+//               parked bikes and scooters, café A-boards, planters, New York's rubbish bags
+//   walls       along every street-facing wall: electrical cabinets, recycling bins, ground AC condensers, bikes,
+//               vending machines, plants (by region)
+//   kerbs       along city pavements: signposts, bike racks, long planters, cabinets
+// Nothing stands in a carriageway, inside a building or on top of another piece.
+// Item types are the ITEM list in streetProps.js; for these the scale slot carries the surface lift.
+const IT = { vending: 5, bike: 6, scooter: 7, aboard: 10, planter: 11, trash: 13, awning: 19, awningS: 20, noren: 21, stools: 22,
+  menu: 23, stand: 24, lantern: 25, plants: 26, crates: 27, cabinet: 28, bins: 29, rack: 30, signpost: 31, planterL: 32, acGround: 33, valance: 34 };
 function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
   const R = rng(S * 31 + 7);
-  // how far the surface at (x, z) is drawn above the terrain: pavement, path or road ribbon, else bare ground
-  // (the same lifts the layer gives them: ROAD_LIFT less each kind's drop), so props stand on it, not in it
-  const lift = (x, z) => {
-    let best = 0;
-    for (const L of lines) {
-      if (L.bridge) continue; // a deck overhead isn't what the clutter stands on
-      const P = L.pts, reach = L.hw + L.sw + 0.1;
-      for (let k = 0, along = 0; k + 3 < P.length; k += 2) {
-        const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, sl = Math.hypot(ex, ez);
-        along += sl;
-        if (Math.min(ax, ax + ex) - reach > x || Math.max(ax, ax + ex) + reach < x || Math.min(az, az + ez) - reach > z || Math.max(az, az + ez) + reach < z) continue;
-        const l2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2));
-        const d = Math.hypot(x - ax - ex * t, z - az - ez * t);
-        const foot = L.cls === 'path' || L.cls === 'track';
-        if (d < L.hw) best = Math.max(best, foot ? 0.315 : 0.35);
-        else if (L.sw && d < L.hw + L.sw) { // the raised pavement, down at the dropped kerb by a junction
-          const r = along - sl * (1 - t), J = L.jx || [];
-          let dj = 1e4;
-          for (let q = 0; q < J.length; q += 3) dj = Math.min(dj, r >= J[q] ? r - J[q] - (J[q + 2] - 5) : J[q] - r - (J[q + 1] - 5));
-          const k2 = Math.min(1, Math.max(0, (dj - KERB_DROP[0]) / (KERB_DROP[1] - KERB_DROP[0])));
-          best = Math.max(best, 0.29 + (KERB + 0.06) * k2);
+  // road and pavement segments in 24 m cells, for the surface queries below
+  const CS = 24, segs = new Map();
+  for (const L of lines) {
+    if (L.bridge || L.rise) continue; // a deck overhead isn't what the clutter stands on
+    const P = L.pts, reach = L.hw + L.sw + 0.1;
+    for (let k = 0, along = 0; k + 3 < P.length; k += 2) {
+      const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, sl = Math.hypot(ex, ez);
+      const sg = { L, ax, az, ex, ez, sl, a0: along };
+      along += sl;
+      for (let gx = Math.floor((Math.min(ax, ax + ex) - reach) / CS); gx <= Math.floor((Math.max(ax, ax + ex) + reach) / CS); gx++)
+        for (let gz = Math.floor((Math.min(az, az + ez) - reach) / CS); gz <= Math.floor((Math.max(az, az + ez) + reach) / CS); gz++) {
+          const key = gx * 65536 + gz; let a = segs.get(key); if (!a) segs.set(key, (a = [])); a.push(sg);
         }
+    }
+  }
+  // how far the surface at (x, z) is drawn above the terrain: pavement, path or road ribbon, else bare ground
+  // (the same lifts the layer gives them: ROAD_LIFT less each kind's drop), so props stand on it, not in it;
+  // `road` is left true when (x, z) is on a carriageway
+  let road = false;
+  const lift = (x, z) => {
+    let best = 0; road = false;
+    for (const g of segs.get(Math.floor(x / CS) * 65536 + Math.floor(z / CS)) || []) {
+      const L = g.L, reach = L.hw + L.sw + 0.1;
+      if (Math.min(g.ax, g.ax + g.ex) - reach > x || Math.max(g.ax, g.ax + g.ex) + reach < x || Math.min(g.az, g.az + g.ez) - reach > z || Math.max(g.az, g.az + g.ez) + reach < z) continue;
+      const l2 = g.ex * g.ex + g.ez * g.ez || 1, t = Math.max(0, Math.min(1, ((x - g.ax) * g.ex + (z - g.az) * g.ez) / l2));
+      const d = Math.hypot(x - g.ax - g.ex * t, z - g.az - g.ez * t);
+      const foot = L.cls === 'path' || L.cls === 'track';
+      if (d < L.hw) { best = Math.max(best, foot ? 0.315 : 0.35); if (!foot && L.cls !== 'rail' && L.cls !== 'transit') road = true; }
+      else if (L.sw && d < L.hw + L.sw) { // the raised pavement, down at the dropped kerb by a junction
+        const r = g.a0 + g.sl * t, J = L.jx || [];
+        let dj = 1e4;
+        for (let q = 0; q < J.length; q += 3) dj = Math.min(dj, r >= J[q] ? r - J[q] - (J[q + 2] - 5) : J[q] - r - (J[q + 1] - 5));
+        const k2 = Math.min(1, Math.max(0, (dj - KERB_DROP[0]) / (KERB_DROP[1] - KERB_DROP[0])));
+        best = Math.max(best, 0.29 + (KERB + 0.06) * k2);
       }
     }
     for (const [P, x0, z0, x1, z1] of lines.plazas || []) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) best = Math.max(best, 0.275);
     return best;
   };
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  // what has been put down already (so two pieces never stand in each other): points with a radius, in 4 m cells
+  const taken = new Map();
+  const free = (x, z, r) => {
+    for (let gx = Math.floor((x - 2) / 4); gx <= Math.floor((x + 2) / 4); gx++) for (let gz = Math.floor((z - 2) / 4); gz <= Math.floor((z + 2) / 4); gz++)
+      for (const [px, pz, pr] of taken.get(gx * 65536 + gz) || []) if (Math.hypot(px - x, pz - z) < pr + r) return false;
+    return true;
+  };
+  const take = (x, z, r) => { const k = Math.floor(x / 4) * 65536 + Math.floor(z / 4); let a = taken.get(k); if (!a) taken.set(k, (a = [])); a.push([x, z, r]); };
+  // r: its footprint radius (0: hung on the wall overhead, takes no pavement); dy: a height offset on the lift
+  const place = (type, x, z, rot, r = 0.4, seed = R(), dy = 0) => {
+    if (x < 0 || z < 0 || x > S || z > S || inside(x, z)) return false;
+    const lf = lift(x, z);
+    if (road || (r && !free(x, z, r))) return false;
+    items.push(type, x, z, rot, lf + dy, seed);
+    if (r) take(x, z, r);
+    return true;
+  };
+  const asia = region.asia, nyc = region.nyc, eu = region.eu;
   for (const s of signs) {
+    if (s.tower) continue;
     const tx = s.nz, tz = -s.nx; // along the wall
-    const put = (type, along, out, rot) => {
-      const x = s.x + tx * along + s.nx * out, z = s.z + tz * along + s.nz * out;
-      if (x < 0 || z < 0 || x > S || z > S || inside(x, z)) return false;
-      items.push(type, x, z, rot, lift(x, z), R()); // (the scale slot carries the surface lift for these)
-      return true;
-    };
-    const face = Math.atan2(s.nx, s.nz);
-    if (R() < (region.asia ? 0.55 : 0.12)) { // one or two machines side by side at the end of the shopfront
-      const side = R() < 0.5 ? 1 : -1, a0 = side * (s.w / 2 + 0.7);
-      if (put(5, a0, 0.5, face) && R() < 0.45) put(5, a0 + side * 1.05, 0.5, face);
+    const P = (along, out) => [s.x + tx * along + s.nx * out, s.z + tz * along + s.nz * out];
+    const put = (type, along, out, rot, r, seed, dy) => { const [x, z] = P(along, out); return place(type, x, z, rot, r, seed, dy); };
+    const clearOut = (along, out) => { const [x, z] = P(along, out); lift(x, z); return !road && !inside(x, z); };
+    const face = Math.atan2(s.nx, s.nz), w = s.w || 2.4;
+    const food = FOOD.has(s.cls);
+    // a deep fabric awning over the shop's glass: modules of 2.4 m side by side (Asian food shops, cafés,
+    // restaurants, many New York fronts); it replaces the flat awning the sign layer would paint
+    if (s.awning || (asia && R() < (food ? 0.55 : 0.3)) || (nyc && R() < 0.3)) {
+      const m = Math.max(1, Math.min(4, Math.round((w + 0.4) / 2.4)));
+      const striped = R() < (asia ? 0.25 : 0.55), sd = R();
+      // (a noodle bar or izakaya may hang a scalloped cloth valance across its front instead)
+      const val = asia && food && !s.awning && R() < 0.45;
+      if (val) {
+        for (let i = 0; i < m; i++) put(IT.valance, -m * 1.2 + 1.2 + i * 2.4, 0.02, face, 0, sd, -0.25);
+      } else if (clearOut(0, 1.5) && clearOut(-m * 1.2 + 0.3, 1.5) && clearOut(m * 1.2 - 0.3, 1.5)) {
+        for (let i = 0; i < m; i++) put(striped ? IT.awningS : IT.awning, -m * 1.2 + 1.2 + i * 2.4, 0.05, face, 0, sd, -0.25);
+        s.awning3d = true;
+      }
     }
-    if (R() < (region.asia ? 0.5 : region.eu ? 0.3 : 0.15)) { // a few bikes leaning in a row, along the wall
-      const nb = 1 + Math.floor(R() * 3), a0 = (R() - 0.5) * s.w * 0.6;
-      for (let i = 0; i < nb; i++) put(6, a0 + i * 0.65, 0.9, face + Math.PI / 2 + (R() - 0.5) * 0.25);
-      if (region.asia && R() < 0.4) put(7, a0 + nb * 0.65 + 0.5, 1.0, face + Math.PI / 2 + (R() - 0.5) * 0.3); // and a scooter
+    const door = (R() < 0.5 ? -1 : 1) * Math.min(w * 0.22, 1.0);
+    if (asia && food && R() < 0.55) put(IT.noren, door, 0.04, face, 0, R());
+    if (asia && (food || s.cls === 'karaoke' || s.cls === 'pub') && R() < 0.45) put(IT.lantern, -door * 1.2, 0.04, face, 0);
+    // (cafés and restaurants with an awning get tables and chairs 1.75 m out from the street life: keep clear of them)
+    if (asia && food && !s.awning && R() < 0.35) put(IT.stools, (R() - 0.5) * w * 0.3, 0.8, face, 0.9);
+    if (food && R() < (asia ? 0.45 : 0.12)) put(IT.menu, -door * 0.2 + (door > 0 ? -1 : 1) * Math.max(0.6, w / 2 - 0.7), 0.3, face, 0.6);
+    if (R() < (asia ? 0.45 : 0.15)) { const sd = R() < 0.5 ? 1 : -1; put(IT.stand, sd * (w / 2 + (s.awning ? 1.3 : 0.5)), 1.1 + R() * 0.4, face + Math.PI / 2, 0.4); }
+    if (R() < (asia ? 0.4 : eu ? 0.35 : 0.2)) put(IT.plants, (R() < 0.5 ? -1 : 1) * (w / 2 + 0.3), 0.35, face + (R() - 0.5) * 0.6, 0.45);
+    if (asia && food && R() < 0.15) put(IT.crates, (R() < 0.5 ? -1 : 1) * (w / 2 + 1.0), 0.3, face + (R() - 0.5) * 0.3, 0.45);
+    if (R() < (asia ? 0.55 : 0.12)) { // one or two machines side by side at the end of the shopfront
+      const side = R() < 0.5 ? 1 : -1, a0 = side * (w / 2 + 0.7);
+      if (put(IT.vending, a0, 0.5, face, 0.55) && R() < 0.45) put(IT.vending, a0 + side * 1.05, 0.5, face, 0.55);
+    }
+    if (R() < (asia ? 0.5 : eu ? 0.3 : 0.15)) { // a few bikes leaning in a row, along the wall
+      const nb = 1 + Math.floor(R() * 3), a0 = (R() - 0.5) * w * 0.6;
+      for (let i = 0; i < nb; i++) put(IT.bike, a0 + i * 0.65, 0.9, face + Math.PI / 2 + (R() - 0.5) * 0.25, 0.32);
+      if (asia && R() < 0.4) put(IT.scooter, a0 + nb * 0.65 + 0.5, 1.0, face + Math.PI / 2 + (R() - 0.5) * 0.3, 0.5); // and a scooter
     }
     // a café's chalk A-board out front; planters either side of the door; rubbish bags at the kerb in New York
-    if (FOOD.has(s.cls) && R() < 0.65) put(10, (R() - 0.5) * s.w * 0.5, 1.6 + R() * 0.6, face + (R() - 0.5) * 0.5);
-    if (!region.americas && R() < 0.3) for (const sd of [-1, 1]) put(11, sd * Math.min(s.w / 2 - 0.4, 1.6), 0.45, face + Math.PI / 2);
-    if (region.nyc && R() < 0.4) put(13, (R() - 0.5) * s.w, 2.4, R() * 6.28);
+    if (food && !asia && R() < 0.65) put(IT.aboard, (R() - 0.5) * w * 0.5, 1.6 + R() * 0.6, face + (R() - 0.5) * 0.5, 0.4);
+    if (!region.americas && R() < 0.3) for (const sd of [-1, 1]) put(IT.planter, sd * Math.min(w / 2 - 0.4, 1.6), 0.45, face + Math.PI / 2, 0.5);
+    if (nyc && R() < 0.4) put(IT.trash, (R() - 0.5) * w, 2.4, R() * 6.28, 0.6);
+  }
+  // ---- along every street-facing wall: the furniture of a lived-in street, every 7-15 m
+  const menu = asia ? [[IT.vending, 0.13], [IT.cabinet, 0.11], [IT.bins, 0.12], [IT.bike, 0.09], [IT.acGround, 0.15], [IT.plants, 0.13], [IT.scooter, 0.06], [IT.crates, 0.05], [IT.planter, 0.05]]
+    : nyc ? [[IT.trash, 0.25], [IT.bins, 0.08], [IT.cabinet, 0.04], [IT.plants, 0.12], [IT.bike, 0.12], [IT.planterL, 0.06], [IT.acGround, 0.03]]
+    : eu ? [[IT.bins, 0.16], [IT.bike, 0.2], [IT.plants, 0.16], [IT.planterL, 0.08], [IT.cabinet, 0.05], [IT.planter, 0.08]]
+    : [[IT.bins, 0.14], [IT.trash, 0.1], [IT.bike, 0.12], [IT.plants, 0.12], [IT.cabinet, 0.06], [IT.acGround, 0.04]];
+  const pickMenu = () => { let r = R() * 1.1; for (const [t, p] of menu) { if ((r -= p) < 0) return t; } return -1; };
+  const RAD = { [IT.vending]: 0.55, [IT.cabinet]: 0.55, [IT.bins]: 0.6, [IT.bike]: 0.32, [IT.acGround]: 0.5, [IT.plants]: 0.45, [IT.scooter]: 0.5, [IT.crates]: 0.45, [IT.planter]: 0.5, [IT.trash]: 0.6, [IT.planterL]: 0.95 };
+  const OUT = { [IT.vending]: 0.5, [IT.cabinet]: 0.4, [IT.bins]: 0.35, [IT.bike]: 0.75, [IT.acGround]: 0.05, [IT.plants]: 0.35, [IT.scooter]: 0.9, [IT.crates]: 0.3, [IT.planter]: 0.35, [IT.trash]: 0.5, [IT.planterL]: 0.4 };
+  for (const o of outlines) {
+    const Pp = o.P, n = Pp.length / 2;
+    if (o.x1 - o.x0 < 3 && o.z1 - o.z0 < 3) continue;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, ax = Pp[i * 2], az = Pp[i * 2 + 1], bx = Pp[j * 2], bz = Pp[j * 2 + 1];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 4) continue;
+      const tx = (bx - ax) / L, tz = (bz - az) / L;
+      let nx = -tz, nz = tx;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      if (inPoly(mx + nx * 0.4, mz + nz * 0.4, Pp)) { nx = -nx; nz = -nz; }
+      // street-facing: a carriageway within 14 m out from the wall, and nothing built in between
+      let street = false;
+      for (const d of [3, 6, 9, 12, 14]) { const x = mx + nx * d, z = mz + nz * d; if (inside(x, z)) break; lift(x, z); if (road) { street = true; break; } }
+      if (!street) continue;
+      const face = Math.atan2(nx, nz);
+      for (let d = 1.2 + R() * 4; d < L - 1.2; d += 5 + R() * 6) {
+        const t = pickMenu();
+        if (t < 0) continue;
+        const out = OUT[t], x = ax + tx * d + nx * out, z = az + tz * d + nz * out;
+        if (t === IT.bike) { // a short row
+          const nb = 1 + Math.floor(R() * 2);
+          for (let k = 0; k < nb && d + k * 0.65 < L - 0.8; k++) place(t, x + tx * k * 0.65, z + tz * k * 0.65, face + Math.PI / 2 + (R() - 0.5) * 0.25, 0.32);
+        } else if (t === IT.vending && R() < 0.4) {
+          if (place(t, x, z, face, 0.55) && d + 1.05 < L - 0.6) place(t, x + tx * 1.05, z + tz * 1.05, face, 0.55);
+        } else place(t, x, z, t === IT.scooter ? face + Math.PI / 2 : t === IT.planterL ? face : face + (t === IT.plants || t === IT.trash ? (R() - 0.5) * 0.8 : 0), RAD[t]);
+      }
+    }
+  }
+  // ---- along the kerb of city pavements: signposts, bike racks, long planters, cabinets
+  for (const L of lines) {
+    if (!L.sw || L.sw < 1.2 || L.bridge || L.rise || L.total < 30) continue;
+    const P = L.pts, run = [0];
+    for (let k = 2; k < P.length; k += 2) run.push(run[run.length - 1] + Math.hypot(P[k] - P[k - 2], P[k + 1] - P[k - 1]));
+    const J = L.jx || [], nearJ = (d) => { for (let q = 0; q < J.length; q += 3) if (Math.abs(d - J[q]) < 12) return true; return d < 10 || d > L.total - 10; };
+    for (let d = 8 + R() * 14; d < L.total - 8; d += 16 + R() * 18) {
+      if (nearJ(d)) continue;
+      const side = R() < 0.5 ? 1 : -1, p = pointAt(P, run, d), off = L.hw + 0.45;
+      const nx = p.nx * side, nz = p.nz * side, x = p.x + nx * off, z = p.z + nz * off;
+      const dx = -p.nz, dz = p.nx; // along the road
+      const r = R();
+      if (r < 0.32) place(IT.signpost, x, z, Math.atan2(dx, dz) + (R() < 0.5 ? Math.PI : 0), 0.2);
+      else if (r < 0.48 && !asia) place(IT.rack, x + nx * 0.25, z + nz * 0.25, Math.atan2(-dz, dx), 1.2);
+      else if (r < 0.62) place(IT.planterL, x + nx * 0.15, z + nz * 0.15, Math.atan2(-dz, dx), 0.95);
+      else if (r < 0.72 && asia) place(IT.cabinet, x + nx * 0.1, z + nz * 0.1, Math.atan2(-nx, -nz), 0.55);
+      else if (r < 0.8) place(IT.bins, x, z, Math.atan2(-nx, -nz), 0.6);
+    }
+  }
+}
+// East Asian streets: telecom and power cables strung from one building's wall straight across the street to the
+// building opposite, at second- or third-floor height, on top of the pole-to-pole wires
+function streetCables(fw, bgrid, outlines, spans, S) {
+  const R = rng(S * 17 + 3);
+  const insideAny = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  for (let o = 0; o < fw.length; o += 12) {
+    const ax = fw[o], az = fw[o + 1], bx = fw[o + 2], bz = fw[o + 3], nx = fw[o + 4], nz = fw[o + 5], h = fw[o + 9];
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L < 6 || h < 6 || R() > 0.4) continue;
+    const n = L > 18 ? 2 : 1;
+    for (let c = 0; c < n; c++) {
+      const t = 0.15 + R() * 0.7, x0 = ax + (bx - ax) * t + nx * 0.12, z0 = az + (bz - az) * t + nz * 0.12;
+      let hit = 0;
+      for (let d = 3; d < 42; d += 1) { if (insideAny(x0 + nx * d, z0 + nz * d)) { hit = d; break; } }
+      if (hit < 9) continue; // nothing opposite, or just a gap between two buildings
+      if (x0 < 0 || z0 < 0 || x0 > S || z0 > S) continue;
+      const sk = (R() - 0.5) * Math.min(8, hit * 0.4), tx = -nz, tz = nx; // a little skew along the street
+      const x1 = x0 + nx * (hit - 0.4) + tx * sk, z1 = z0 + nz * (hit - 0.4) + tz * sk;
+      if (!insideAny(x1 + nx * 0.6, z1 + nz * 0.6)) continue; // the far end must land on a wall
+      const y0 = Math.min(h - 0.6, 4.6 + R() * 3.2), y1 = Math.min(y0 + (R() - 0.5) * 2.4, 9);
+      spans.push(x0, y0, z0, x1, Math.max(4.2, y1), z1);
+      if (R() < 0.5) spans.push(x0 + tx * 0.25, y0 - 0.3, z0 + tz * 0.25, x1 + tx * 0.25, Math.max(4.0, y1 - 0.35), z1 + tz * 0.25);
+    }
   }
 }
 const FOOD = new Set(['cafe', 'restaurant', 'fast_food', 'bar', 'pub', 'bakery', 'ice_cream', 'beer', 'sushi']);
@@ -1626,6 +1781,7 @@ self.onmessage = async (e) => {
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
     ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat);
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines);
+    if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) for (const v of b.roofItems) rd.items.push(v);
     const transfer = [];
     for (const o of [b, rd]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);

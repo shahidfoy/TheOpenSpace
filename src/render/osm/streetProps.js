@@ -99,11 +99,22 @@ function protos() {
 const CELL = 400; // m: the cells props are grouped in (see buildKit)
 export const PROP_FAR = 520; // m: cells farther than this from the camera aren't drawn
 const ITEM = ['tree', 'conifer', 'lamp', 'pole', 'shrub', 'vending', 'bicycle', 'scooter', 'cone', 'barrier', 'aboard', 'planter',
-  'hydrant', 'trash', 'signal_R', 'signal_L', 'watertower', 'tank', 'bollard'];
+  'hydrant', 'trash', 'signal_R', 'signal_L', 'watertower', 'tank', 'bollard',
+  // the shopfront layer and the street furniture against walls and kerbs (osmWorker.js shopfronts)
+  'awning', 'awning_stripe', 'noren', 'stools', 'menu_case', 'sign_stand', 'lantern', 'plants', 'crates',
+  'util_box', 'bins', 'bike_rack', 'signpost', 'planter_long', 'ac_ground', 'valance'];
 const ROOFTOP = (type) => type === 16 || type === 17; // water towers and tanks stand on a building's roof
 const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
 const BAGS = [[0.16, 0.16, 0.18], [0.2, 0.2, 0.22], [0.85, 0.85, 0.82], [0.25, 0.4, 0.7]];
 const VEND = [[0.92, 0.18, 0.2], [0.95, 0.95, 0.95], [0.12, 0.42, 0.86], [0.98, 0.64, 0.1], [0.1, 0.62, 0.45]];
+// awnings (deep red, forest green, navy, mustard, burnt orange, teal, chocolate, charcoal), noren (indigo, red, cream,
+// black, brown), stool seats, standing-sign frames and electrical cabinets
+const AWN = [[0.74, 0.16, 0.14], [0.16, 0.4, 0.28], [0.14, 0.2, 0.38], [0.9, 0.68, 0.2], [0.9, 0.42, 0.16], [0.12, 0.5, 0.52], [0.38, 0.24, 0.18], [0.2, 0.21, 0.24]];
+const NOREN = [[0.12, 0.17, 0.36], [0.76, 0.14, 0.14], [0.93, 0.9, 0.8], [0.12, 0.12, 0.13], [0.42, 0.26, 0.18]];
+const VALANCE = [[0.86, 0.22, 0.14], [0.95, 0.48, 0.14], [0.12, 0.17, 0.36], [0.76, 0.14, 0.2], [0.93, 0.9, 0.8]];
+const STOOL = [[0.86, 0.16, 0.14], [0.86, 0.16, 0.14], [0.95, 0.55, 0.15], [0.15, 0.55, 0.55]];
+const FRAME = [[0.86, 0.16, 0.14], [0.15, 0.3, 0.6], [0.98, 0.75, 0.15], [0.12, 0.12, 0.14], [0.2, 0.55, 0.35]];
+const CABINET = [[0.62, 0.68, 0.62], [0.82, 0.8, 0.72], [0.7, 0.72, 0.74], [0.5, 0.58, 0.55]];
 const BIKE = [[0.9, 0.25, 0.3], [0.2, 0.5, 0.9], [0.95, 0.95, 0.92], [0.15, 0.15, 0.17], [0.95, 0.75, 0.2], [0.4, 0.8, 0.7]];
 
 const SIGN_COLORS = {
@@ -216,22 +227,32 @@ export class StreetProps {
       c[items[i * 6]]++;
     }
     const cells = new Map(); // cell → per-type { base, tint, glow }
+    const groups = new Map(); // cell → its group
+    const groupOf = (key) => {
+      let cg = groups.get(key);
+      if (!cg) {
+        cg = new THREE.Group();
+        const [ix, iz] = key.split(',').map(Number);
+        cg.userData.cell = { x: (ix + 0.5) * CELL, z: (iz + 0.5) * CELL };
+        g.add(cg);
+        groups.set(key, cg);
+      }
+      return cg;
+    };
     for (const [key, cnt] of counts) {
-      const cg = new THREE.Group();
-      const [ix, iz] = key.split(',').map(Number);
-      cg.userData.cell = { x: (ix + 0.5) * CELL, z: (iz + 0.5) * CELL };
-      g.add(cg);
+      const cg = groupOf(key);
       cells.set(key, ITEM.map((name, t) => {
         const A = K[name];
         if (!cnt[t] || !A) return null;
         const r = {};
-        for (const [k, mat] of [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
+        for (const [k, mat] of A.all ? [['all', this.mat], ['glow', this.glowMat]] : [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
           if (!A[k]) continue;
           const m = new THREE.InstancedMesh(A[k], mat, cnt[t]);
+          m.name = `${name}:${k}`;
           // only the tall pieces cast shadows (trees, lamps, poles, signals, roof tanks): small furniture's would be
           // a few pixels, for a second full pass over it
-          m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || (t >= 14 && t <= 17)); m.receiveShadow = true;
-          if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3), 3);
+          m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || (t >= 14 && t <= 17) || t === 19 || t === 20); m.receiveShadow = true;
+          if (k === 'tint' || k === 'all') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3), 3);
           cg.add(m);
           r[k] = m;
         }
@@ -260,7 +281,7 @@ export class StreetProps {
         const P2 = (k) => (mk[k] ? mk[k].clone().applyMatrix4(M) : null);
         signals.push({ x, y, z, rot, lamps: [P2('lamp_0'), P2('lamp_1'), P2('lamp_2')], stop: P2('walk_stop'), go: P2('walk_go') });
       }
-      if (r.tint) {
+      if (r.tint || r.all) {
         const s2 = ROOFTOP(type) ? 0.5 : seed;
         if (type === 0) {
           // the season, from the shared uniform: crowns turn red, orange and gold through autumn (Tokyo's ginkgos
@@ -274,7 +295,13 @@ export class StreetProps {
           } else C.setHSL(0.22 + s2 * 0.08, 0.34 + s2 * 0.16, 0.24 + s2 * 0.1);
         }
         else if (type === 1) C.setHSL(0.36 + s2 * 0.05, 0.45, 0.22 + s2 * 0.06);
-        else if (type === 4 || type === 11) C.setHSL(0.26 + s2 * 0.08, 0.36 + s2 * 0.16, 0.2 + s2 * 0.08);
+        else if (type === 4 || type === 11 || type === 26 || type === 32) C.setHSL(0.26 + s2 * 0.08, 0.36 + s2 * 0.16, 0.2 + s2 * 0.08);
+        else if (type === 19 || type === 20) pick(AWN, s2);
+        else if (type === 21) pick(NOREN, s2);
+        else if (type === 34) pick(VALANCE, s2);
+        else if (type === 22) pick(STOOL, s2);
+        else if (type === 24) pick(FRAME, s2);
+        else if (type === 28) pick(CABINET, s2);
         else if (type === 5) pick(VEND, s2);
         else if (type === 6) pick(BIKE, s2);
         else if (type === 7) pick(SCOOT, s2);
@@ -283,11 +310,11 @@ export class StreetProps {
         else if (type === 18) pick(region.asia ? [[0.95, 0.76, 0.15]] : region.americas ? [[0.95, 0.76, 0.15], [0.5, 0.52, 0.55]] : [[0.16, 0.17, 0.19], [0.5, 0.52, 0.55]], s2);
         else C.setRGB(1, 1, 1);
       }
-      for (const k of ['base', 'tint', 'glow']) {
+      for (const k of ['base', 'tint', 'all', 'glow']) {
         const m = r[k];
         if (!m) continue;
         m.setMatrixAt(m.count, M);
-        if (k === 'tint') m.setColorAt(m.count, C);
+        if (k === 'tint' || k === 'all') m.setColorAt(m.count, C);
         m.count++;
       }
     }
@@ -296,41 +323,84 @@ export class StreetProps {
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
       m.computeBoundingSphere(); // (frustum culling per cell)
     }
-    this.wires(g, rd, groundY);
+    this.wires(g, rd, groundY, (x, z) => groupOf(cellOf(x, z)));
     return g;
   }
 
-  wires(g, rd, groundY) {
-    // overhead wires: three conductors on the upper arm, one telecom cable below, sagging between poles
+  // cellOf(x, z): the group of the cell a tube piece goes in (drawn only near you, like small furniture); none: the tile
+  wires(g, rd, groundY, cellOf = null) {
+    // overhead wires: three conductors on the upper arm, one telecom cable below, sagging between poles. Each is drawn
+    // twice: a one-pixel line, which carries it in the distance, and a thin three-sided tube (power lines ~2.5 cm,
+    // the telecom bundles up to 7 cm thick) that gives it real weight close up
     const W = rd?.wires || [];
-    if (W.length) {
-      const v = [], SEG = 6;
-      for (let i = 0; i < W.length; i += 4) {
-        const x0 = W[i], z0 = W[i + 1], x1 = W[i + 2], z1 = W[i + 3];
-        const y0 = groundY(x0, z0), y1 = groundY(x1, z1);
-        const L = Math.hypot(x1 - x0, z1 - z0) || 1, px = -(z1 - z0) / L, pz = (x1 - x0) / L;
-        for (const [off, h, sag] of [[-0.8, 9.62, 0.5], [0, 9.62, 0.5], [0.8, 9.62, 0.5], [0.5, 8.92, 0.6], [-0.3, 7.5, 0.9], [0.25, 7.1, 1.0], [0.0, 6.4, 0.8]]) {
-          for (let s = 0; s < SEG; s++) {
-            for (const t of [s / SEG, (s + 1) / SEG]) {
-              const y = y0 + (y1 - y0) * t + h - sag * 4 * t * (1 - t);
-              v.push(x0 + (x1 - x0) * t + px * off, y, z0 + (z1 - z0) * t + pz * off);
-            }
-          }
+    const S = rd?.spans || [];
+    if (!W.length && !S.length) return;
+    const v = [], SEG = 6;
+    const tubes = new Map(); // cell group → { tp, tn, ti }
+    let cur = null;
+    const tubeSeg = (ax, ay, az, bx, by, bz, r) => {
+      const { tp, tn, ti } = cur;
+      let dx = bx - ax, dy = by - ay, dz = bz - az; const L = Math.hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
+      // p1: horizontal, across the wire; p2: up-ish, across both
+      let p1x = -dz, p1z = dx; const l1 = Math.hypot(p1x, p1z) || 1; p1x /= l1; p1z /= l1;
+      const p2x = dy * p1z, p2y = dz * p1x - dx * p1z, p2z = -dy * p1x;
+      const s0 = tp.length / 3;
+      for (let k = 0; k < 3; k++) {
+        const a = Math.PI / 2 + (k * 2 * Math.PI) / 3, c = Math.cos(a), sn = Math.sin(a);
+        const ox = c * p1x + sn * p2x, oy = sn * p2y, oz = c * p1z + sn * p2z;
+        tp.push(ax + ox * r, ay + oy * r, az + oz * r, bx + ox * r, by + oy * r, bz + oz * r);
+        tn.push(ox, oy, oz, ox, oy, oz);
+      }
+      for (let k = 0; k < 3; k++) {
+        const i0 = s0 + k * 2, i1 = s0 + ((k + 1) % 3) * 2;
+        ti.push(i0, i1, i0 + 1, i1, i1 + 1, i0 + 1);
+      }
+    };
+    const run = (x0, y0, z0, x1, y1, z1, sag, r) => {
+      const cg = cellOf ? cellOf((x0 + x1) / 2, (z0 + z1) / 2) : g;
+      cur = tubes.get(cg);
+      if (!cur) tubes.set(cg, (cur = { tp: [], tn: [], ti: [] }));
+      let px = x0, py = y0, pz = z0;
+      for (let s = 1; s <= SEG; s++) {
+        const t = s / SEG, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), z = z0 + (z1 - z0) * t;
+        v.push(px, py, pz, x, y, z);
+        if (s % 2 === 0) { // (the tube takes every other point: three-sided, in three pieces per span)
+          const t2 = (s - 2) / SEG, qx = x0 + (x1 - x0) * t2, qy = y0 + (y1 - y0) * t2 - sag * 4 * t2 * (1 - t2), qz = z0 + (z1 - z0) * t2;
+          tubeSeg(qx, qy, qz, x, y, z, r);
         }
+        px = x; py = y; pz = z;
       }
-      // single cables: drops to buildings and spans across the street, sagging with their length
-      const S = rd.spans || [];
-      for (let i = 0; i < S.length; i += 6) {
-        const x0 = S[i], z0 = S[i + 2], x1 = S[i + 3], z1 = S[i + 5];
-        const y0 = groundY(x0, z0) + S[i + 1], y1 = groundY(x1, z1) + S[i + 4];
-        const sag = 0.25 + 0.035 * Math.hypot(x1 - x0, z1 - z0);
-        for (let s = 0; s < SEG; s++) for (const t of [s / SEG, (s + 1) / SEG]) v.push(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), z0 + (z1 - z0) * t);
+    };
+    for (let i = 0; i < W.length; i += 4) {
+      const x0 = W[i], z0 = W[i + 1], x1 = W[i + 2], z1 = W[i + 3];
+      const y0 = groundY(x0, z0), y1 = groundY(x1, z1);
+      const L = Math.hypot(x1 - x0, z1 - z0) || 1, px = -(z1 - z0) / L, pz = (x1 - x0) / L;
+      for (const [off, h, sag, r] of [[-0.8, 9.62, 0.5, 0.012], [0, 9.62, 0.5, 0.012], [0.8, 9.62, 0.5, 0.012], [0.5, 8.92, 0.6, 0.02], [-0.3, 7.5, 0.9, 0.035], [0.25, 7.1, 1.0, 0.03], [0.0, 6.4, 0.8, 0.05], [-0.15, 6.15, 0.85, 0.028]]) {
+        run(x0 + px * off, y0 + h, z0 + pz * off, x1 + px * off, y1 + h, z1 + pz * off, sag, r);
       }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-      const lines = new THREE.LineSegments(geo, this.wireMat);
-      lines.frustumCulled = false;
-      g.add(lines);
+    }
+    // single cables: drops to buildings and spans across the street, sagging with their length
+    for (let i = 0; i < S.length; i += 6) {
+      const x0 = S[i], z0 = S[i + 2], x1 = S[i + 3], z1 = S[i + 5];
+      const y0 = groundY(x0, z0) + S[i + 1], y1 = groundY(x1, z1) + S[i + 4];
+      run(x0, y0, z0, x1, y1, z1, 0.25 + 0.035 * Math.hypot(x1 - x0, z1 - z0), 0.018 + 0.012 * ((i / 6) % 3));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    const lines = new THREE.LineSegments(geo, this.wireMat);
+    lines.frustumCulled = false;
+    g.add(lines);
+    for (const [cg, { tp, tn, ti }] of tubes) {
+      const tg = new THREE.BufferGeometry();
+      tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
+      tg.setAttribute('normal', new THREE.Float32BufferAttribute(tn, 3));
+      tg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(tp.length).fill(0.012), 3));
+      tg.setIndex(ti);
+      tg.computeBoundingSphere();
+      const m = new THREE.Mesh(tg, this.mat);
+      m.userData.small = true; // (drawn only near you, like the other small pieces)
+      m.name = 'wire-tubes';
+      cg.add(m);
     }
   }
 
@@ -465,7 +535,7 @@ export class StreetProps {
         }
       }
       // a striped awning under cafés and restaurants
-      if (s.awning && !pub) {
+      if (s.awning && !pub && !s.awning3d) {
         const [c1, c2] = AWNINGS[(s.name.charCodeAt(0) || 0) % AWNINGS.length];
         const aw = Math.round((w + 0.6) * px / 2), ah = lowRes ? 8 : 16;
         const ra = place(aw, ah);

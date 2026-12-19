@@ -26,6 +26,20 @@ All notable changes to this project are documented here. The format follows
   its motorway is filled, and a raised pavement drops to road level where another road crosses it.
 
 ### Changed
+- The city looks much closer to the art direction: warm facades (cream, peach, terracotta, small tile) with coloured
+  trims and stone plinths, busy shop ground floors (deep awnings, noren curtains, shutters, lit display cases,
+  stools, standing signs, plants, bikes), balconies with washing, AC units, downpipes and meters, overhead cables
+  across Asian streets, and 21 new street kit pieces (bins, electrical cabinets, bike racks, signposts, planters
+  and more), placed on the pavement and never in the road or a wall. Shopfronts follow sloping streets.
+- Pedestrians are sculpted models instead of primitive shapes: shaped bodies, anime heads with drawn faces (four
+  expressions, coloured irises, catch-lights), 15 hair styles with volume and a highlight band, layered clothes
+  with collars, hems, cuffs and pleats, and proper sneakers and boots. The player character now has an outline.
+- Four distinct street lights: bright day, overcast (flat, grey, no hard shadows), golden hour (orange sun, mauve
+  shade, rim light) and night (navy sky, warm lamp pools, lit signs with bloom). Softer toon shading, rim light on
+  people and props, glints on glass and car paint, gentler ink lines, a subtle contact shade on HIGH and ULTRA,
+  and colour-true tone mapping at street level.
+- The walk camera sits closer (3 m), lower and frames the character just below the centre, and no longer clips
+  into walls when it swings past them.
 - Lit shop windows look more like real shops. Shelves hold goods of different sizes and brightness instead of even
   stripes, and customers behind the glass are life-size silhouettes with shoulders and a head.
 - New York shop signs are bigger, up to 2.5 m wider and half again as tall, so you can read them from the avenue.
