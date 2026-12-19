@@ -12,7 +12,7 @@ import { worldOfHeight } from './chars/bullets.js';
 // pistol (chars/katana.js): street fights are in osm/streetFight.js.
 
 const CHAR_KEY = 'openspace_char';
-const _v = new THREE.Vector3(), _d = new THREE.Vector3();
+const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3();
 
 export class EarthWalk {
   constructor(view) {
@@ -20,7 +20,7 @@ export class EarthWalk {
     this.active = false;
     this.ch = null; this.ctrl = null;
     this.cols = []; this.colT = 0;
-    this.camYaw = 0; this.camPitch = 0.22; this.camDist = 4.2;
+    this.camYaw = 0; this.camPitch = 0.1; this.camDist = 3.0;
     this.loading = null;
   }
 
@@ -115,15 +115,24 @@ export class EarthWalk {
     // camera: orbit behind, pulled in front of buildings, kept above the ground
     const head = _v.copy(P.pos); head.y += P.H * 0.88;
     const dir = _d.set(Math.sin(this.camYaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
+    // (fine steps, and a clear margin round the camera itself so the near plane never slices into a wall it slides along)
+    const solid = (x, y, z) => this.cols.some((b) => y > b.min.y && y < b.max.y && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && insidePoly(b.poly, x, z));
+    const clear = (s) => { const x = head.x + dir.x * s, y = head.y + dir.y * s, z = head.z + dir.z * s; return !solid(x, y, z) && !solid(x + 0.22, y, z) && !solid(x - 0.22, y, z) && !solid(x, y, z + 0.22) && !solid(x, y, z - 0.22); };
     let dist = this.camDist;
-    for (let s = 0.4; s < dist; s += 0.35) {
-      const x = head.x + dir.x * s, y = head.y + dir.y * s, z = head.z + dir.z * s;
-      if (this.cols.some((b) => y > b.min.y && y < b.max.y && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && insidePoly(b.poly, x, z))) { dist = Math.max(0.3, s - 0.3); break; }
-    }
+    for (let s = 0.4; s < dist + 0.15; s += 0.15) if (!clear(Math.min(s, dist))) { dist = Math.max(0.3, s - 0.2); break; }
+    const blocked = dist < this.camDist - 0.01;
     const want = head.clone().addScaledVector(dir, dist);
     want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.35);
     if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * 14));
-    camera.lookAt(head);
+    // eased out, never in: when a wall cuts in the camera jumps to the safe distance at once (no frames inside it)
+    if (blocked && camera.position.distanceTo(head) > dist + 0.05) camera.position.sub(head).setLength(dist).add(head);
+    // frame like the references: aim a little above the head, so you stand just below the middle of the screen with
+    // the street ahead in view (less so when the camera is pulled in close or looks down from high)
+    const aim = _a.copy(head); aim.y += 0.3 * THREE.MathUtils.smoothstep(dist, 0.8, 2.4) * (1 - THREE.MathUtils.smoothstep(this.camPitch, 0.5, 1.1));
+    camera.lookAt(aim);
+    // a slightly longer lens than the flight camera's (a portrait screen keeps the wide one)
+    const fov = camera.aspect < 1 ? 62 : 55;
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
     const sk = S?.shake || 0;
     if (sk > 0) { const k = sk * sk * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
     camera.near = 0.08;

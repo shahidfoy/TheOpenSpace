@@ -113,3 +113,19 @@ Run `npm run dev`, then open `http://localhost:5173/?drop=tokyo-walk`. In dev bu
 parameter jumps straight into a drop, and `&hour=13` sets the local solar time (sun, sky, lights), so you can
 review the look at midday whatever the real time is. Compare the view side by side with the reference images. Also try
 `paris-walk`, `london-walk`, `nyc-walk`, `nyc-drive`, and a night visit (`&hour=21`).
+
+## Street light (Dec 2026, round 4)
+
+Down in the streets the light is one of four looks, blended by the real sun's height and the cloud cover
+(`updateWorld` in `src/render/earthView.js`): **bright day** (warm-white sun, lavender-blue shade, pale peach haze),
+**golden hour** (sun under ~17°: orange sun, mauve shade, a peach wash up the sky, a warmer grade), **overcast**
+(cloud cover over ~60%: the sun all but gone, a bright grey fill, no cast shadows, grey sky) and **night** (navy
+fill, the four nearest street lamps as real warm lights, bloom opened up). The view publishes exposure, bloom and
+grade warmth in `earthView.look` for the post passes. Street level tone maps with Khronos PBR Neutral, so albedo
+colours stay true. The toon ramp has one soft terminator: form shadow and cast shadow are the same fill colour.
+People, props and cars get a rim light; glass and car paint a tight sun highlight (`TOON_LIGHT` in osmShaders.js;
+a material sets `gSpec` to opt in). The ink pass adds a cheap contact shade on HIGH and ULTRA.
+
+The real sun means real seasons: in a December New York the sun never climbs above ~26°, golden hour is around
+16:00 and it is dark by 17:00 local solar time. In dev builds `&wx=clear|overcast|rain` forces the weather
+(or `earthView.wxOverride = 'overcast'` from the console), alongside `&hour=`.
