@@ -103,8 +103,9 @@ export const InkShader = {
       // as a stair of tiny folds, so the crease threshold rises with depth, or the asphalt fills with dotted ink)
       float dq = uDq * z0 / uNear;
       float crease = smoothstep(0.012 + 8.0 * dq, 0.04 + 12.0 * dq, -lap) + 0.5 * smoothstep(0.015 + 8.0 * dq, 0.05 + 12.0 * dq, lap);
-      float e = clamp(max(sil, crease * (1.0 - smoothstep(40.0, 260.0, z0))), 0.0, 1.0); // far creases go first
-      e *= 1.0 - smoothstep(90.0, 520.0, z0); // fades into the distance
+      // (the reference streets ink their people and props, not their architecture: creases fade out within a few
+      // tens of metres, silhouettes by ~200 m, so the city reads as clean painted planes)
+      float e = clamp(max(sil * (1.0 - smoothstep(25.0, 200.0, z0)), crease * (1.0 - smoothstep(12.0, 60.0, z0))), 0.0, 1.0);
       bool sky = z0 > uFar * 0.5;
       if (sky) e = 0.0;                     // never on the sky
       vec3 col = c.rgb;
@@ -162,8 +163,8 @@ export const GradeShader = {
       g = mix(vec3(l), g, 1.0 + 0.32 * smoothstep(0.12, 0.6, sat) * (1.0 - 0.6 * smoothstep(0.6, 0.9, sat)) - 0.04 * (1.0 - smoothstep(0.05, 0.2, sat)));
       g = mix(g, g * g * (3.0 - 2.0 * g), 0.35);                   // a gentle S-curve: shade stays soft
       float sh = 1.0 - smoothstep(0.0, 0.55, l), hi = smoothstep(0.55, 1.0, l), mid = 1.0 - abs(l - 0.5) * 2.0;
-      // lifted lavender shadows, sunny warm mids and highlights (the late-afternoon light of the street references)
-      g += vec3(0.0, -0.008, 0.032) * sh + (vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi) * uWarm;
+      // lifted cool blue-cyan shadows, sunny warm mids and highlights (the late-afternoon light of the street references)
+      g += vec3(-0.012, 0.008, 0.03) * sh + (vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi) * uWarm;
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
       g *= 1.0 - 0.16 * uVig * smoothstep(0.45, 1.1, length(q));  // a light vignette
       g = clamp(g, 0.0, 1.0);
