@@ -19,7 +19,7 @@ function season(lat) {
   const blossom = Math.abs(lat) > 30 && Math.abs(lat) < 45 ? Math.min(1, bump(95, 12) * 1.5) : 0; // early April
   return SEASON.set(leaves, blossom);
 }
-import { setVehicleLook } from '../drive/vehicleModels.js';
+import { setVehicleLook, updateCarEnv } from '../drive/vehicleModels.js';
 
 // REAL BUILDINGS AND ROADS from OpenStreetMap (© OpenStreetMap contributors), cut into vector tiles by
 // OpenMapTiles and served free by OpenFreeMap. Near the ground the game streams the z14 tiles around
@@ -113,7 +113,9 @@ export class OsmLayer {
     this.uCam.value.copy(camPos);
     const night = 1 - day;
     this.U.uNight.value = night;
+    this.U.uTime.value = performance.now() / 1000;
     if (info.wet != null) this.U.uWet.value = info.wet;
+    if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.landmarks.update(dt, info.lat, info.lon, night);
     this.U.uAmb.value.setRGB(0.03 + 0.37 * day, 0.035 + 0.365 * day, 0.06 + 0.43 * day); // a cool violet-blue fill: shadows read blue, never black
     if (info.fog) this.U.uFog.value.copy(info.fog);
@@ -172,6 +174,7 @@ export class OsmLayer {
     const q = this.view.app?.quality || 'ultra';
     const smallFar = q === 'ultra' ? 330 : q === 'high' ? 250 : 200;
     const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : 330;
+    const hqFar = q === 'ultra' ? 380 : q === 'high' ? 300 : 0; // (cells are 400 m: the camera's own cell and its neighbours' near halves)
     const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : 2800) : Infinity;
     for (const [key, t] of this.tiles) {
       if (t.state === 'loading') loading++;
@@ -192,7 +195,10 @@ export class OsmLayer {
               cg.visible = cd < propFar;
               if (cg.visible) for (const m of cg.children) {
                 if (m.userData.small == null) { const g = m.geometry; if (!g) { m.userData.small = false; continue; } g.boundingBox || g.computeBoundingBox(); m.userData.small = g.boundingBox.max.y - g.boundingBox.min.y < 2.5; }
-                if (m.userData.small) m.visible = cd < smallFar;
+                let vis = !m.userData.small || cd < smallFar;
+                // detailed props in the cells near you, the light kit pieces farther out
+                if (m.userData.lod) vis &&= (m.userData.lod === 'near') === (cd < hqFar);
+                m.visible = vis;
               }
             }
             // fire escapes, balconies, AC units and window boxes on the walls around you
@@ -578,13 +584,23 @@ export class OsmLayer {
       const d = C[j + 1], need = lerp(B.g, B.at, d) + NEED - lerp(B.R, B.at, d), r = lerp(L.rise, B.at, d);
       K.set(L.comp, Math.max(K.get(L.comp) || 0, Math.min(1, Math.max(0, need / Math.max(1, r)))));
     }
+    // expressways (motorway and trunk viaducts, their ramps) are elevated structures wherever they run: always their
+    // full clearance, so every tile a viaduct crosses lifts it the same and it never steps at a tile edge
+    for (const L of rd.lines) if (L.rise && L.bridge && /^(motorway|trunk)/.test(L.cls)) K.set(L.comp, 1);
     for (const L of rd.lines) if (L.rise) { const k = K.get(L.comp) || 0; L.riseY = L.rise.map((r) => r * k); }
     for (const { L, g, R, m, at, T } of BL) {
       // the lift over low ground comes in with the ramp (an end that lands on a street stays on it)
       const ex = (L.ex = new Float32Array(m)), k = K.get(L.comp) || 0, an = L.anch || [];
+      // a city overpass (it crosses streets, so it already stands its clearance above them) follows the ground: held
+      // at the ridge it set off from, a viaduct through a valley town (Shibuya) floats tens of metres up. Only over a
+      // short dip (under MAXDIP m) does it still span level.
+      // Each tile works this out on its own, so the lift also fades out toward the tile's edges: a bridge running on
+      // into the next tile meets it at the height both agree on (ground + clearance), never a step in mid-air.
+      const MAXDIP = 3, MAXSPAN = 12;
       for (let i = 0; i < m; i++) {
         const f = Math.min(k > 0 ? Math.min(1, L.riseY[i] / 2) : 1, an[0] ? at[i] / 25 : 1, an[1] ? (T - at[i]) / 25 : 1);
-        ex[i] = (R[i] - g[i]) * f; L.riseY[i] += ex[i];
+        const px = L.pts[i * 2], pz = L.pts[i * 2 + 1], edge = Math.max(0, Math.min(1, (Math.min(px, S - px, pz, S - pz) - 10) / 60));
+        ex[i] = Math.min(R[i] - g[i], k > 0 ? MAXDIP : MAXSPAN) * f * edge; L.riseY[i] += ex[i];
       }
     }
     return K;
@@ -640,9 +656,36 @@ export class OsmLayer {
       const pos = rd.pos.slice();
       const K = this.bridgeLift(t, rd, S);
       const RC = rd.riseC;
+      // a raised deck rides on the ground smoothed over ~70 m, not on every bump of the height tiles: a viaduct is a
+      // smooth line (the same smoothing everywhere, so the deck, its slab and parapets, and the next tile all agree)
+      const sm = new Map(), SM = 35 / S;
+      const smooth = (u, v) => {
+        const kk = Math.round(u * S) * 1e6 + Math.round(v * S);
+        let h = sm.get(kk);
+        if (h === undefined) {
+          h = 0;
+          for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) h += this.ground(t.x, t.y, u + a * SM, v + b * SM);
+          sm.set(kk, (h /= 9));
+        }
+        return h;
+      };
       for (let i = 0; i < n; i++) {
         const r = rd.rise && rd.rise[i] ? rd.rise[i] * (K.get(RC[i]) || 0) : 0;
-        pos[i * 3 + 1] = this.ground(t.x, t.y, rd.geo[i * 2], rd.geo[i * 2 + 1]) + ROAD_LIFT - (rd.drop ? rd.drop[i] : 0) + r;
+        const u = rd.geo[i * 2], v = rd.geo[i * 2 + 1];
+        let g = this.ground(t.x, t.y, u, v);
+        if (r > 0.05) g += (smooth(u, v) - g) * Math.min(1, r / 3); // (ramps meet the street on its real ground)
+        pos[i * 3 + 1] = g + ROAD_LIFT - (rd.drop ? rd.drop[i] : 0) + r;
+      }
+      // the same smoothing in each raised line's rise (its height above the raw ground, which traffic, the player's
+      // car hint and the columns read), so cars drive on the drawn deck instead of floating over or sinking into it
+      for (const L of rd.lines) {
+        if (!L.riseY) continue;
+        for (let i = 0; i < L.riseY.length; i++) {
+          const r = L.riseY[i];
+          if (!(r > 0.05)) continue;
+          const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S;
+          L.riseY[i] = r + (smooth(u, v) - this.ground(t.x, t.y, u, v)) * Math.min(1, r / 3);
+        }
       }
       const D = rd.deck;
       if (D) for (let j = 0; j + 2 < D.length; j += 3) { const ex = rd.lines[D[j + 1]].ex; if (ex) pos[D[j] * 3 + 1] += ex[D[j + 2]]; }

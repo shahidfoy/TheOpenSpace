@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { propMaterial } from '../osm/osmShaders.js';
+import { propMaterial, glossyMaterial } from '../osm/osmShaders.js';
 
 // THE HERO VEHICLES (kit: ...) are modelled in Blender (blender/build_vehicles.py → public/models/vehicles.glb) to
 // the vehicle rig: a body that rides on a suspension pivot, paint tinted per car, lights the game switches
@@ -149,8 +149,9 @@ function convertKit(scene) {
     for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
     if (!g.attributes.normal) g.computeVertexNormals();
     g.applyMatrix4(M);
-    const kind = mn.startsWith('T_') ? 'paint' : mn.startsWith('G_') ? mn.slice(2) : 'base';
-    const col = kind === 'base' ? o.material.color : kind === 'paint' ? new THREE.Color(1, 1, 1) : new THREE.Color(...(LIGHT_EMIT[kind] || [1, 1, 1])).multiplyScalar(0.6);
+    // S_<surface>_*: a glossy surface the game shades on its own (glass, chrome, rubber, trim); its colour kept
+    const kind = mn.startsWith('T_') ? 'paint' : mn.startsWith('G_') ? mn.slice(2) : mn.startsWith('S_') ? 'S_' + mn.split('_')[1] : 'base';
+    const col = kind === 'base' || kind.startsWith('S_') ? o.material.color : kind === 'paint' ? new THREE.Color(1, 1, 1) : new THREE.Color(...(LIGHT_EMIT[kind] || [1, 1, 1])).multiplyScalar(0.6);
     const n = g.attributes.position.count, c = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
@@ -164,7 +165,7 @@ function convertKit(scene) {
     root.traverse((o) => {
       if (/^(wheel|rotor)_/.test(o.name) && !o.isMesh) {
         const pos = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)).applyMatrix4(turn);
-        wheels.set(o, { name: o.name.slice(6), pos, geos: [], inv: o.matrixWorld.clone().invert() });
+        wheels.set(o, { name: o.name.slice(6), pos, geos: [], kinds: {}, inv: o.matrixWorld.clone().invert() });
       }
       if (o.name.startsWith('seat_driver')) seat = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)).applyMatrix4(turn);
     });
@@ -172,16 +173,17 @@ function convertKit(scene) {
       if (!o.isMesh) return;
       let w = null;
       for (let p = o.parent; p && p !== root; p = p.parent) if (wheels.has(p)) { w = wheels.get(p); break; }
-      if (w) { w.geos.push(prep(o, m.multiplyMatrices(turn, w.inv).multiply(o.matrixWorld)).g); return; }
+      if (w) { const P = prep(o, m.multiplyMatrices(turn, w.inv).multiply(o.matrixWorld)); w.geos.push(P.g); (w.kinds[P.kind] ||= []).push(P.g); return; }
       const { kind, g } = prep(o, m.multiplyMatrices(turn, inv).multiply(o.matrixWorld));
       (parts[kind] ||= []).push(g);
     });
-    const T = { lights: {}, anchors: {}, wheels: [], rotors: [], seat };
+    const T = { lights: {}, anchors: {}, wheels: [], rotors: [], seat, surf: {} };
     const box = new THREE.Box3();
     for (const [k, list] of Object.entries(parts)) {
       const g = mergeGeometries(list);
       g.computeBoundingBox(); box.union(g.boundingBox);
       if (k === 'base' || k === 'paint') T[k] = g;
+      else if (k.startsWith('S_')) T.surf[k.slice(2)] = g;
       else {
         T.lights[k] = g;
         // where the glow halos go: the middle of each side's cluster (or one in the middle on a bike)
@@ -196,37 +198,175 @@ function convertKit(scene) {
       const R = (g.boundingBox.max.y - g.boundingBox.min.y) / 2;
       if (w.name.startsWith('main') || w.name.startsWith('tail')) { T.rotors.push({ name: w.name, pos: w.pos, geo: g, axis: w.name.startsWith('main') ? 'y' : 'x' }); continue; }
       box.union(g.boundingBox.clone().translate(w.pos));
-      T.wheels.push({ name: w.name, pos: w.pos, geo: g, R, front: w.pos.z < 0 });
+      // a wheel with glossy surfaces keeps them apart (tyre, rim, disc), merged per kind
+      const parts2 = Object.keys(w.kinds).some((k) => k.startsWith('S_')) ? Object.entries(w.kinds).map(([k, l]) => ({ kind: k, geo: mergeGeometries(l) })) : null;
+      T.wheels.push({ name: w.name, pos: w.pos, geo: g, parts: parts2, R, front: w.pos.z < 0 });
     }
     T.size = box.getSize(new THREE.Vector3());
+    T.box = box.clone();
     out[root.name.slice(6)] = T;
   }
   return out;
 }
 
 // a fresh rigged vehicle: its own paint and light materials (switched per car), shared geometry
-function kitInstance(T, spec) {
+// ---------------------------------------------------------------- the detailed bodies
+// High-detail generated bodies (scripts/tripo-generate.mjs --hq → scripts/build-vehicles.mjs --hq → public/hq/) for
+// the kit vehicles listed here. Each is fitted to its kit vehicle's box (so the kit's wheels, lights and seat line up),
+// its own baked wheels are cut out (the kit's spin and steer), and it's shaded with the street's toon look.
+// face: yaw that turns the file's front to -z (checked on each model's preview).
+export const HQ_BODIES = {
+  tokyotaxi: { face: Math.PI },
+};
+const hqCache = new Map();
+function hqBody(kit, T) {
+  const H = HQ_BODIES[kit];
+  if (!H) return Promise.resolve(null);
+  if (!hqCache.has(kit)) {
+    hqCache.set(kit, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}hq/${kit}.glb`).then((g) => fitBody(g.scene, H, T))
+      .catch((e) => { console.warn(`vehicle body ${kit}: ${e?.message || e}, using the kit body`); return null; }));
+  }
+  return hqCache.get(kit);
+}
+function fitBody(scene, H, T) {
+  scene.rotation.y = H.face || 0;
+  scene.updateMatrixWorld(true);
+  const geos = [];
+  let map = null;
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a);
+    g.applyMatrix4(o.matrixWorld);
+    geos.push(g);
+    map ||= (Array.isArray(o.material) ? o.material[0] : o.material)?.map || null;
+  });
+  let g = geos.length > 1 ? mergeGeometries(geos) : geos[0];
+  g.computeBoundingBox();
+  // fit to the kit's box per axis (the generated proportions are close; this keeps the wheel arches on the wheels)
+  const b = g.boundingBox, sz = b.getSize(new THREE.Vector3()), want = T.box.getSize(new THREE.Vector3());
+  g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+  g.scale(want.x / sz.x, want.y / sz.y, want.z / sz.z);
+  g.translate((T.box.min.x + T.box.max.x) / 2, T.box.min.y, (T.box.min.z + T.box.max.z) / 2);
+  // lift the baked wheels out into their own pieces (centred on the kit's axles), so the rig spins and steers them
+  const p = g.attributes.position, keep = [], wheelTris = T.wheels.map(() => []);
+  for (let t = 0; t < p.count; t += 3) {
+    let cx = 0, cy = 0, cz = 0;
+    for (let k = 0; k < 3; k++) { cx += p.getX(t + k) / 3; cy += p.getY(t + k) / 3; cz += p.getZ(t + k) / 3; }
+    const wi = T.wheels.findIndex((w) => Math.hypot(cy - w.pos.y, cz - w.pos.z) < w.R * 1.04 && Math.abs(cx) > Math.abs(w.pos.x) - Math.max(0.14, w.R * 0.6) && Math.sign(cx || 1) === Math.sign(w.pos.x || cx || 1));
+    (wi < 0 ? keep : wheelTris[wi]).push(t);
+  }
+  const pick = (tris, shift) => {
+    const out = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) {
+      const n = a.itemSize, src = a.array, dst = new Float32Array(tris.length * 3 * n);
+      tris.forEach((t, i) => dst.set(src.subarray(t * n, (t + 3) * n), i * 3 * n));
+      out.setAttribute(name, new THREE.BufferAttribute(dst, n));
+    }
+    if (shift) out.translate(-shift.x, -shift.y, -shift.z);
+    out.computeVertexNormals();
+    return out;
+  };
+  const out = pick(keep);
+  const wheels = T.wheels.map((w, i) => (wheelTris[i].length > 20 ? pick(wheelTris[i], w.pos) : null));
+  const mat = look ? propMaterial(look.U, look.ramp, { map }, 'veh-hq') : Object.assign(new THREE.MeshToonMaterial({ map }), { name: 'veh-hq' });
+  return { geo: out, mat, wheels };
+}
+
+// ---------------------------------------------------------------- glossy car surfaces
+// The environment they reflect: a small sky / street panorama redrawn from the live sky colours (and, at night, the
+// city's lights along the horizon), turned into a PMREM map every few seconds by the view (updateCarEnv).
+const SURF = {
+  glass: { roughness: 0.04, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6 },
+  chrome: { roughness: 0.14, metalness: 1.0, envMapIntensity: 1.3 },
+  rubber: { roughness: 0.88, metalness: 0.0, envMapIntensity: 0.4 },
+  trim: { roughness: 0.42, metalness: 0.0, clearcoat: 0.3, clearcoatRoughness: 0.4, envMapIntensity: 0.8 },
+};
+const surfMats = new Map(), paints = new Set();
+let carEnv = null;
+function surfMat(k) {
+  if (!surfMats.has(k)) {
+    const m = look ? glossyMaterial(look.U, { vertexColors: true, ...(SURF[k] || SURF.trim) }, 'veh-' + k) : new THREE.MeshStandardMaterial({ vertexColors: true });
+    m.envMap = carEnv;
+    surfMats.set(k, m);
+  }
+  return surfMats.get(k);
+}
+function carPaint(color) {
+  const m = look ? glossyMaterial(look.U, { color, roughness: 0.32, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.1 }, 'veh-gloss-paint')
+    : new THREE.MeshStandardMaterial({ color });
+  m.envMap = carEnv;
+  paints.add(m);
+  return m;
+}
+let envAt = -1e9, envSig = '', pmrem = null, envCanvas = null;
+export function updateCarEnv(renderer, U, now) {
+  if (!U || now - envAt < 2.5) return;
+  const zen = U.uSkyZ.value, hor = U.uSkyH.value, night = U.uNight.value;
+  const sig = [zen.r, zen.g, zen.b, hor.r, hor.g, hor.b, night].map((v) => v.toFixed(2)).join();
+  if (sig === envSig && carEnv) return;
+  envAt = now; envSig = sig;
+  envCanvas ||= document.createElement('canvas');
+  const c = envCanvas; c.width = 256; c.height = 128;
+  const x = c.getContext('2d'), css = (col, k = 1) => `rgb(${Math.min(255, col.r * k * 255) | 0},${Math.min(255, col.g * k * 255) | 0},${Math.min(255, col.b * k * 255) | 0})`;
+  const sky = x.createLinearGradient(0, 0, 0, 64);
+  sky.addColorStop(0, css(zen, 1.2)); sky.addColorStop(1, css(hor, 1.25));
+  x.fillStyle = sky; x.fillRect(0, 0, 256, 64);
+  // the street below the horizon: dark asphalt, buildings standing on the horizon
+  const gnd = x.createLinearGradient(0, 64, 0, 128);
+  gnd.addColorStop(0, css(hor, 0.45)); gnd.addColorStop(1, 'rgb(18,18,22)');
+  x.fillStyle = gnd; x.fillRect(0, 64, 256, 64);
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 40; i++) {
+    const w = 3 + rnd() * 8, h = 6 + rnd() * 26, bx = rnd() * 256;
+    x.fillStyle = css(hor, 0.35 + rnd() * 0.15); x.fillRect(bx, 64 - h, w, h);
+    if (night > 0.3) for (let k = 0; k < h / 3; k++) if (rnd() < 0.45) {
+      const hue = rnd(); x.fillStyle = hue < 0.6 ? 'rgb(255,190,120)' : hue < 0.8 ? 'rgb(120,220,255)' : 'rgb(255,90,180)';
+      x.globalAlpha = night; x.fillRect(bx + rnd() * w, 64 - h + k * 3, 1.2, 1.2); x.globalAlpha = 1;
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  pmrem ||= new THREE.PMREMGenerator(renderer);
+  const rt = pmrem.fromEquirectangular(tex);
+  tex.dispose();
+  const old = carEnv;
+  carEnv = rt.texture;
+  for (const m of surfMats.values()) m.envMap = carEnv;
+  for (const m of paints) m.envMap = carEnv;
+  old?.dispose();
+}
+
+function kitInstance(T, spec, hq = null) {
   const root = new THREE.Group();
   const body = new THREE.Group(), inner = new THREE.Group();
   body.position.y = 0.55; inner.position.y = -0.55; // the body pitches and rolls about a point near the axles
   body.add(inner); root.add(body);
   const add = (geo, mat, parent, shadow = true) => { const o = new THREE.Mesh(geo, mat); o.castShadow = shadow; o.receiveShadow = true; parent.add(o); return o; };
   const rig = { body, wheels: [], rotors: [], lights: {}, paint: null, anchors: T.anchors, seat: T.seat, spin: 0 };
-  if (T.base) add(T.base, sharedBase(), inner);
-  if (T.paint) { rig.paint = toon({ color: spec.color }, 'veh-paint'); add(T.paint, rig.paint, inner); }
+  if (hq) { add(hq.geo, hq.mat, inner); rig.paint = toon({ color: spec.color }, 'veh-paint'); } // (paint colour: kept for callers, the body has its own)
+  else {
+    if (T.base) add(T.base, sharedBase(), inner);
+    const glossy = Object.keys(T.surf || {}).length > 0; // a detailed car: physically based paint and surfaces
+    if (T.paint) { rig.paint = glossy ? carPaint(spec.color) : toon({ color: spec.color }, 'veh-paint'); add(T.paint, rig.paint, inner); }
+    for (const [k, g] of Object.entries(T.surf || {})) add(g, surfMat(k), inner, k !== 'glass');
+  }
   for (const [k, g] of Object.entries(T.lights)) {
     const mat = toon({ emissive: new THREE.Color(...(LIGHT_EMIT[k] || [1, 1, 1])), emissiveIntensity: 0 }, 'veh-light');
     rig.lights[k] = mat;
     add(g, mat, inner, false);
   }
-  for (const w of T.wheels) {
+  T.wheels.forEach((w, i) => {
     const n = new THREE.Group();
     n.position.copy(w.pos);
     n.rotation.order = 'YXZ';
-    add(w.geo, sharedBase(), n);
+    if (hq?.wheels[i]) add(hq.wheels[i], hq.mat, n);
+    else if (w.parts) for (const P of w.parts) add(P.geo, P.kind.startsWith('S_') ? surfMat(P.kind.slice(2)) : sharedBase(), n);
+    else add(w.geo, sharedBase(), n);
     root.add(n);
     rig.wheels.push({ node: n, front: w.front, R: w.R });
-  }
+  });
   for (const r of T.rotors) {
     const n = new THREE.Group();
     n.position.copy(r.pos);
@@ -243,7 +383,7 @@ function kitInstance(T, spec) {
 export function vehicleModel(name) {
   const spec = VEHICLE_SPECS[name] || VEHICLE_SPECS.sedan;
   if (spec.kit) {
-    return loadKit().then((K) => (K[spec.kit] ? kitInstance(K[spec.kit], spec) : Promise.reject(new Error('not in kit'))))
+    return loadKit().then((K) => (K[spec.kit] ? hqBody(spec.kit, K[spec.kit]).then((hq) => kitInstance(K[spec.kit], spec, hq)) : Promise.reject(new Error('not in kit'))))
       .catch((e) => { console.warn(`vehicle kit: ${name} unavailable (${e?.message || e}), using the older model`); return tripoModel(name, spec); });
   }
   return tripoModel(name, spec);

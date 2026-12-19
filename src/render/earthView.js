@@ -259,7 +259,8 @@ void main(){
     float k = uStreet * (1.0 - smoothstep(700.0, 2600.0, vDist)) * (1.0 - vWater);
     float g = albedo.g - max(albedo.r, albedo.b);
     float lum = dot(albedo, vec3(0.3, 0.59, 0.11));
-    vec3 pave = vec3(0.3, 0.3, 0.29) * (0.85 + 0.3 * clamp(lum * 3.0, 0.0, 1.0));
+    // (as pale as the drawn pavements: the leftover ground between roads must read as more pavement, not holes)
+    vec3 pave = vec3(0.56, 0.55, 0.52) * (0.92 + 0.16 * clamp(lum * 3.0, 0.0, 1.0));
     // plaza paving close up: 1.2 m slabs in a running bond, each a touch lighter or darker, with dark joints
     vec2 tq = vW.xz / vec2(1.2, 0.6);
     tq.x += 0.5 * mod(floor(tq.y), 2.0);
@@ -267,7 +268,7 @@ void main(){
     float tFade = 1.0 - smoothstep(0.15, 0.5, max(tw.x, tw.y));
     float tj = max(1.0 - smoothstep(0.0, 0.04 + tw.x, min(tf.x, 1.0 - tf.x)), 1.0 - smoothstep(0.0, 0.07 + tw.y, min(tf.y, 1.0 - tf.y)));
     float th = fract(sin(dot(tc, vec2(12.9898, 78.233))) * 43758.5453);
-    pave *= 1.0 + tFade * (0.1 * (th - 0.5) - 0.2 * tj);
+    pave *= 1.0 + tFade * (0.08 * (th - 0.5) - 0.12 * tj);
     albedo = mix(albedo, mix(pave, vec3(0.13, 0.3, 0.08), smoothstep(0.0, 0.035, g)), k);
     kSt = k;
   }
@@ -275,12 +276,12 @@ void main(){
   float ndl = max(dot(N, L), 0.0);
   vec3 col = albedo * (vec3(1.0, 0.96, 0.9) * ndl * 1.25 * uDay + uSky * (0.35 * uDay) + vec3(0.025, 0.03, 0.045));
   // lit like the street materials (soft sun, neutral blue-grey fill) so the ground matches them
-  col = mix(col, albedo * (vec3(1.0, 0.96, 0.9) * ndl * 0.72 * uDay + vec3(0.34, 0.37, 0.46) * uDay + vec3(0.03, 0.035, 0.06)), kSt);
+  col = mix(col, albedo * (vec3(1.0, 0.96, 0.9) * ndl * 0.72 * uDay + vec3(0.34, 0.37, 0.46) * uDay + vec3(0.035, 0.06, 0.17) * (1.0 - uDay) + vec3(0.03, 0.035, 0.06)), kSt); // (at night as lit as the streets' own paving)
   // night side: real city lights (NASA Black Marble via the 2k Earth night map)
   vec3 lights = texture2D(uLights, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   // (down in the streets the real lamps and windows light the ground instead: the 1 km satellite glow would
   // paint whole blocks flat orange)
-  col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - vWater) * (1.0 - 0.94 * kSt);
+  col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - vWater) * (1.0 - smoothstep(0.0, 0.4, kSt));
   if (vWater > 0.5) {
     vec3 V = normalize(uCam - vW);
     float sp = pow(max(dot(reflect(-L, vec3(0.0, 1.0, 0.0)), V), 0.0), 120.0);
@@ -1019,11 +1020,14 @@ export class EarthView {
   lampLights(dt, k) {
     const want = k > 0.05 && this.app.quality !== 'low' && this.streetLevel;
     if (!this.lamps) {
-      this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffb36b, 0, 15, 1.6); l.visible = false; this.scene.add(l); return l; });
+      // a modest warm light under each head: enough to model people, cars and the wall behind, not to flood a deck
+      this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffb978, 0, 11, 2); l.visible = false; this.scene.add(l); return l; });
       this.lampAcc = 99;
+      this.lampNear = [];
     }
     for (const l of this.lamps) l.visible = want;
-    if (!want) return;
+    const pools = this.osm.U.uLamps?.value;
+    if (!want) { if (pools) for (const p of pools) p.w = 0; return; }
     const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.camera.position;
     if ((this.lampAcc += dt) > 0.6) {
       this.lampAcc = 0;
@@ -1033,22 +1037,33 @@ export class EarthView {
         if (!it || !M || !t.props) continue;
         const th = M.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = M.position.x, oz = M.position.z;
         for (let i = 0; i + 5 < it.length; i += 6) {
-          if (it[i] !== 2) continue;
-          const r = it[i + 3], lx = it[i + 1] + Math.sin(r) * 1.5, lz = it[i + 2] + Math.cos(r) * 1.5; // under the head
+          const ty = it[i];
+          if (ty !== 2 && ty !== 3) continue; // street lamps, and the lamp arm on a utility pole (Japan, the Americas)
+          const arm = ty === 2 ? 1.5 : 1.05;
+          const r = it[i + 3], lx = it[i + 1] + Math.sin(r) * arm, lz = it[i + 2] + Math.cos(r) * arm; // under the head
           const x = lx * c + lz * sn + ox, z = -lx * sn + lz * c + oz;
           const d = (x - focus.x) ** 2 + (z - focus.z) ** 2;
-          if (d < 4900) near.push({ x, z, d });
+          if (d < 4900) near.push({ x, z, d, h: ty === 2 ? 6.4 : 5.4 });
         }
       }
       near.sort((a, b) => a.d - b.d);
+      near.length = Math.min(near.length, 16);
+      for (const n of near) n.y = this.groundAtXZ(n.x, n.z);
+      this.lampNear = near;
       this.lamps.forEach((l, i) => {
         const n = near[i];
         if (!n) { l.userData.want = 0; return; }
-        if (Math.hypot(l.position.x - n.x, l.position.z - n.z) > 0.5) { l.intensity = 0; l.position.set(n.x, this.groundAtXZ(n.x, n.z) + 6.2, n.z); }
+        if (Math.hypot(l.position.x - n.x, l.position.z - n.z) > 0.5) { l.intensity = 0; l.position.set(n.x, n.y + n.h, n.z); }
         l.userData.want = 1;
       });
+      if (pools) pools.forEach((p, i) => {
+        const n = near[i];
+        if (!n) { p.w = 0; return; }
+        if (Math.hypot(p.x - n.x, p.z - n.z) > 0.5) p.set(n.x, n.y, n.z, 0); // fades in where it stands
+      });
     }
-    for (const l of this.lamps) l.intensity += ((l.userData.want || 0) * 26 * k - l.intensity) * Math.min(1, dt * 2.5);
+    for (const l of this.lamps) l.intensity += ((l.userData.want || 0) * 11 * k - l.intensity) * Math.min(1, dt * 2.5);
+    if (pools) pools.forEach((p, i) => { p.w += ((this.lampNear[i] ? 1 : 0) - p.w) * Math.min(1, dt * 2.5); });
   }
 
   // ---------------- flight
@@ -1255,7 +1270,7 @@ export class EarthView {
     const forceWet = import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('wet')) : NaN;
     const rainNow = THREE.MathUtils.clamp((wxNow?.mmh || 0) / 1.5, 0, 1) * (wxNow?.under ?? 1);
     this.wet = Math.max(rainNow, (this.wet || 0) - dt / 600);
-    const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.3);
+    const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.2);
     this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
     const OU = this.osm.U;
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)

@@ -11,16 +11,105 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   all   base and tint in one (aBase 1 on the base parts), drawn with one instanced call
 // Foliage normals point out from the asset's `crown` marker, so a tree's clumps shade as one soft blob.
 
-let kit = null, pending = null;
+let kit = null, pending = null, hq = {};
 
 export function streetKit() { return kit; }
+// the detailed street props (see HQ_PROPS): { kitName: [{ geo, map }, ...variants] }, fitted onto their kit pieces
+export function streetHq() { return hq; }
 
 export function loadStreetKit() {
   if (pending) return pending;
   pending = loadKitFile('street.glb', { all: true })
-    .then((k) => { kit = k; })
+    .then((k) => loadHqProps(k).then((h) => { hq = h; kit = k; }))
     .catch((e) => console.warn('street kit failed to load; using the simple props', e));
   return pending;
+}
+
+// THE DETAILED STREET PROPS: generated models (scripts/tripo-generate.mjs --hq → scripts/build-vehicles.mjs --hq →
+// public/hq/) that stand in for the kit pieces near you. Each is fitted onto its kit piece's box, so it stands where
+// the kit's would, its lamp head over the kit's lens (which still glows at night). Variants are picked per instance.
+// fit: 'box' (each axis to the kit's box: lamps, poles, machines) or 'height' (one scale, by height: trees, plants);
+// arm: turn the model so the side its top reaches out on (a lamp's arm) faces +z, the road, like the kit's
+export const HQ_PROPS = {
+  lamp: { files: ['lamp'], fit: 'box', arm: true },
+  pole: { files: ['pole'], fit: 'box', arm: true },
+  vending: { files: ['vending'], fit: 'box' },
+  bicycle: { files: ['bicycle'], fit: 'box' },
+  scooter: { files: ['scooter'], fit: 'box' },
+  cone: { files: ['cone'], fit: 'height' },
+  barrier: { files: ['barrier'], fit: 'box' },
+  planter: { files: ['planter'], fit: 'box' },
+  hydrant: { files: ['hydrant'], fit: 'height' },
+  bins: { files: ['bins'], fit: 'box' },
+  ac_ground: { files: ['acunit'], fit: 'box' },
+  shrub: { files: ['shrub'], fit: 'height' },
+  tree: { files: ['tree_zelkova', 'tree_ginkgo', 'tree_cherry'], fit: 'height' },
+};
+
+function loadHqProps(K) {
+  const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).setDecoderConfig({ type: 'wasm' });
+  const loader = new GLTFLoader().setDRACOLoader(draco);
+  const out = {};
+  const jobs = [];
+  for (const [name, P] of Object.entries(HQ_PROPS)) {
+    const A = K[name];
+    if (!A) continue;
+    const kb = new THREE.Box3();
+    for (const k of ['base', 'tint', 'all']) if (A[k]) { A[k].computeBoundingBox(); kb.union(A[k].boundingBox); }
+    if (kb.isEmpty()) continue;
+    for (const f of P.files) {
+      jobs.push(loader.loadAsync(`${import.meta.env.BASE_URL}hq/${f}.glb`)
+        .then((g) => { (out[name] ||= []).push(fitProp(g.scene, kb, P)); })
+        .catch(() => {})); // not generated (yet): the kit piece stays
+    }
+  }
+  return Promise.all(jobs).then(() => out).finally(() => draco.dispose());
+}
+
+function fitProp(scene, kb, P) {
+  scene.updateMatrixWorld(true);
+  const geos = [];
+  let map = null;
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a);
+    g.applyMatrix4(o.matrixWorld);
+    geos.push(g);
+    map ||= (Array.isArray(o.material) ? o.material[0] : o.material)?.map || null;
+  });
+  const g = geos.length > 1 ? mergeGeometries(geos) : geos[0];
+  g.computeBoundingBox();
+  let b = g.boundingBox;
+  g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+  if (P.arm) { // the top's reach: the mean of the vertices in the top fifth, from the pole
+    const p = g.attributes.position, top = b.max.y - b.min.y;
+    let sx = 0, sz = 0, n = 0;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > top * 0.8) { sx += p.getX(i); sz += p.getZ(i); n++; }
+    if (n) g.rotateY(Math.atan2(sz / n, sx / n) - Math.PI / 2 - 0); // turn the reach onto +z
+    // the pole, not the box centre, stands at the origin: shift so the lowest fifth is centred
+    g.computeBoundingBox();
+    let bx = 0, bz = 0, m = 0;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) < top * 0.2) { bx += p.getX(i); bz += p.getZ(i); m++; }
+    if (m) g.translate(-bx / m, 0, -bz / m);
+  }
+  g.computeBoundingBox();
+  b = g.boundingBox;
+  const sz = b.getSize(new THREE.Vector3()), want = kb.getSize(new THREE.Vector3());
+  if (P.fit === 'box') {
+    // each axis to the kit's box, measured from the same origin (the kit's piece stands at its own origin too)
+    const sx = want.x / sz.x, sy = want.y / sz.y, sz2 = want.z / sz.z;
+    g.scale(sx, sy, sz2);
+    g.computeBoundingBox();
+    b = g.boundingBox;
+    g.translate(kb.min.x - b.min.x, kb.min.y - b.min.y, kb.min.z - b.min.z);
+  } else {
+    const k = want.y / sz.y;
+    g.scale(k, k, k);
+    g.translate(0, kb.min.y, 0);
+  }
+  g.computeVertexNormals();
+  return { geo: g, map };
 }
 
 // any kit file in public/models built the same way (asset_<name> roots, T_ / G_ materials): { name: { base, tint, glow, marks } }
