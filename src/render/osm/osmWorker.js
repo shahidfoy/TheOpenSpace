@@ -1536,7 +1536,7 @@ function greenery(layers, S, region, bgrid, outlines, items, lat) {
 // Nothing stands in a carriageway, inside a building or on top of another piece.
 // Item types are the ITEM list in streetProps.js; for these the scale slot carries the surface lift.
 const IT = { vending: 5, bike: 6, scooter: 7, aboard: 10, planter: 11, trash: 13, awning: 19, awningS: 20, noren: 21, stools: 22,
-  menu: 23, stand: 24, lantern: 25, plants: 26, crates: 27, cabinet: 28, bins: 29, rack: 30, signpost: 31, planterL: 32, acGround: 33 };
+  menu: 23, stand: 24, lantern: 25, plants: 26, crates: 27, cabinet: 28, bins: 29, rack: 30, signpost: 31, planterL: 32, acGround: 33, valance: 34 };
 function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
   const R = rng(S * 31 + 7);
   // road and pavement segments in 24 m cells, for the surface queries below
@@ -1610,7 +1610,11 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
     if (s.awning || (asia && R() < (food ? 0.55 : 0.3)) || (nyc && R() < 0.3)) {
       const m = Math.max(1, Math.min(4, Math.round((w + 0.4) / 2.4)));
       const striped = R() < (asia ? 0.25 : 0.55), sd = R();
-      if (clearOut(0, 1.5) && clearOut(-m * 1.2 + 0.3, 1.5) && clearOut(m * 1.2 - 0.3, 1.5)) {
+      // (a noodle bar or izakaya may hang a scalloped cloth valance across its front instead)
+      const val = asia && food && !s.awning && R() < 0.45;
+      if (val) {
+        for (let i = 0; i < m; i++) put(IT.valance, -m * 1.2 + 1.2 + i * 2.4, 0.02, face, 0, sd, -0.25);
+      } else if (clearOut(0, 1.5) && clearOut(-m * 1.2 + 0.3, 1.5) && clearOut(m * 1.2 - 0.3, 1.5)) {
         for (let i = 0; i < m; i++) put(striped ? IT.awningS : IT.awning, -m * 1.2 + 1.2 + i * 2.4, 0.05, face, 0, sd, -0.25);
         s.awning3d = true;
       }

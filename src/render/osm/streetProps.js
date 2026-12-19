@@ -102,7 +102,7 @@ const ITEM = ['tree', 'conifer', 'lamp', 'pole', 'shrub', 'vending', 'bicycle', 
   'hydrant', 'trash', 'signal_R', 'signal_L', 'watertower', 'tank', 'bollard',
   // the shopfront layer and the street furniture against walls and kerbs (osmWorker.js shopfronts)
   'awning', 'awning_stripe', 'noren', 'stools', 'menu_case', 'sign_stand', 'lantern', 'plants', 'crates',
-  'util_box', 'bins', 'bike_rack', 'signpost', 'planter_long', 'ac_ground'];
+  'util_box', 'bins', 'bike_rack', 'signpost', 'planter_long', 'ac_ground', 'valance'];
 const ROOFTOP = (type) => type === 16 || type === 17; // water towers and tanks stand on a building's roof
 const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
 const BAGS = [[0.16, 0.16, 0.18], [0.2, 0.2, 0.22], [0.85, 0.85, 0.82], [0.25, 0.4, 0.7]];
@@ -111,6 +111,7 @@ const VEND = [[0.92, 0.18, 0.2], [0.95, 0.95, 0.95], [0.12, 0.42, 0.86], [0.98, 
 // black, brown), stool seats, standing-sign frames and electrical cabinets
 const AWN = [[0.74, 0.16, 0.14], [0.16, 0.4, 0.28], [0.14, 0.2, 0.38], [0.9, 0.68, 0.2], [0.9, 0.42, 0.16], [0.12, 0.5, 0.52], [0.38, 0.24, 0.18], [0.2, 0.21, 0.24]];
 const NOREN = [[0.12, 0.17, 0.36], [0.76, 0.14, 0.14], [0.93, 0.9, 0.8], [0.12, 0.12, 0.13], [0.42, 0.26, 0.18]];
+const VALANCE = [[0.86, 0.22, 0.14], [0.95, 0.48, 0.14], [0.12, 0.17, 0.36], [0.76, 0.14, 0.2], [0.93, 0.9, 0.8]];
 const STOOL = [[0.86, 0.16, 0.14], [0.86, 0.16, 0.14], [0.95, 0.55, 0.15], [0.15, 0.55, 0.55]];
 const FRAME = [[0.86, 0.16, 0.14], [0.15, 0.3, 0.6], [0.98, 0.75, 0.15], [0.12, 0.12, 0.14], [0.2, 0.55, 0.35]];
 const CABINET = [[0.62, 0.68, 0.62], [0.82, 0.8, 0.72], [0.7, 0.72, 0.74], [0.5, 0.58, 0.55]];
@@ -297,6 +298,7 @@ export class StreetProps {
         else if (type === 4 || type === 11 || type === 26 || type === 32) C.setHSL(0.26 + s2 * 0.08, 0.36 + s2 * 0.16, 0.2 + s2 * 0.08);
         else if (type === 19 || type === 20) pick(AWN, s2);
         else if (type === 21) pick(NOREN, s2);
+        else if (type === 34) pick(VALANCE, s2);
         else if (type === 22) pick(STOOL, s2);
         else if (type === 24) pick(FRAME, s2);
         else if (type === 28) pick(CABINET, s2);

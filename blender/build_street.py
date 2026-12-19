@@ -779,13 +779,30 @@ def ac_ground():
     cyl(e, M('acwhite'), 0.035, 1.4, (0.42, -0.04, 1.05), verts=6)
     return e
 
+
+def valance():
+    """A shop's cloth valance, one 2.4 m module: a banner hung from a rod at 3.0 m across the top of the shopfront,
+    with a scalloped hem and a pale wave band (tinted per shop), like the noren-style fronts of noodle bars."""
+    e = asset('valance')
+    W = 2.4
+    box(e, M('darkwood'), (W, 0.06, 0.06), (0, -0.12, 3.02))
+    cloth = M('white', 'T_')
+    box(e, cloth, (W, 0.02, 0.42), (0, -0.14, 2.8))
+    n = 6
+    for i in range(n):  # the scallops: half discs under the banner
+        x = -W / 2 + (i + 0.5) * W / n
+        cyl(e, cloth, W / n / 2, 0.02, (x, -0.14, 2.59), rot=(math.pi / 2, 0, 0), verts=12)
+        cyl(e, M('white'), W / n / 2 * 0.55, 0.024, (x, -0.142, 2.66), rot=(math.pi / 2, 0, 0), verts=10)
+    box(e, M('white'), (W, 0.024, 0.05), (0, -0.142, 2.95))
+    return e
+
 def build_all():
     builders = [vending, bicycle, scooter, cone, barrier, aboard, planter, hydrant, trash, lamp, pole,
                 lambda: signal('R'), lambda: signal('L'), tree, conifer, shrub, watertower, tank,
                 lambda: fescape(False), lambda: fescape(True), balcony, balconette, ac_wall, window_box, bollard,
                 balc_jp, laundry, pipe, meters,
                 lambda: awning(False), lambda: awning(True), noren, stools, menu_case, sign_stand, lantern, plants, crates,
-                util_box, bins, bike_rack, signpost, planter_long, ac_ground]
+                util_box, bins, bike_rack, signpost, planter_long, ac_ground, valance]
     x = 0.0
     for b in builders:
         e = b()
