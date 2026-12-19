@@ -10,10 +10,11 @@ export const LensShader = {
     uAspect: { value: 1 },
     uCA: { value: 0.012 },
     uGrain: { value: 0.035 },
+    uVig: { value: 1 },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime; uniform vec3 uSun; uniform float uAspect; uniform float uCA; uniform float uGrain;
+    uniform sampler2D tDiffuse; uniform float uTime; uniform vec3 uSun; uniform float uAspect; uniform float uCA; uniform float uGrain; uniform float uVig;
     varying vec2 vUv;
     void main(){
       vec2 d = vUv - 0.5;
@@ -34,7 +35,7 @@ export const LensShader = {
           col += mix(vec3(0.3, 0.6, 1.0), vec3(1.0, 0.55, 0.25), fi / 4.0) * ring * 0.07 * uSun.z;
         }
       }
-      col *= mix(1.0, 0.5, smoothstep(0.12, 0.7, r * 1.7));
+      col *= mix(1.0, 1.0 - 0.5 * uVig, smoothstep(0.12, 0.7, r * 1.7));
       float n = fract(sin(dot(vUv * 1000.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453);
       col += (n - 0.5) * uGrain;
       gl_FragColor = vec4(col, 1.0);
@@ -61,7 +62,10 @@ export const SanitizeShader = {
 // INK OUTLINES for Earth's streets, the hand-drawn edge of a modern anime action game: dark lines along every
 // silhouette and crease, found in the depth buffer. 1 / depth is linear across any flat surface in screen space,
 // so its Laplacian is zero on walls, roads and roofs and spikes only where a surface ends or folds. The line is
-// heaviest close up and thins away into the haze. Runs on the HDR scene, before bloom.
+// heaviest close up and thins away into the haze, and it only ever darkens (at night a tinted line would glow).
+// The same pass adds CONTACT SHADE (uAO > 0, a cheap horizon-style ambient occlusion from the depth buffer): a soft
+// lavender darkening where the street meets a wall, under kerbs and props, in window reveals. Runs on the HDR
+// scene, before bloom.
 export const InkShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -71,18 +75,22 @@ export const InkShader = {
     uFar: { value: 1000 },
     uAmt: { value: 0 },
     uInk: { value: new THREE.Color(0.11, 0.08, 0.2) }, // navy-violet, never black
+    uAO: { value: 0 },
+    uProj: { value: new THREE.Vector2(1, 1) }, // projectionMatrix [0][0], [1][1]
+    uDq: { value: 1 / 65536 }, // the depth buffer's step: creases finer than its noise aren't inked
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse, tDepth; uniform vec2 uRes; uniform float uNear, uFar, uAmt; uniform vec3 uInk;
+    uniform sampler2D tDiffuse, tDepth; uniform vec2 uRes; uniform float uNear, uFar, uAmt, uAO; uniform vec3 uInk; uniform vec2 uProj; uniform float uDq;
     varying vec2 vUv;
     float lz(vec2 uv) { float z = texture2D(tDepth, uv).x * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+    vec3 vpos(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0) / uProj * z, -z); }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
       if (uAmt <= 0.0) { gl_FragColor = c; return; }
       float z0 = lz(vUv);
       // a little thicker up close, as if inked at a fixed brush size on a nearer subject
-      float th = mix(0.9, 1.4, 1.0 - smoothstep(2.0, 14.0, z0));
+      float th = mix(0.85, 1.35, 1.0 - smoothstep(2.0, 14.0, z0));
       vec2 px = th / uRes;
       float zl = lz(vUv - vec2(px.x, 0.0)), zr = lz(vUv + vec2(px.x, 0.0)), zd = lz(vUv - vec2(0.0, px.y)), zu = lz(vUv + vec2(0.0, px.y));
       float w0 = 1.0 / z0;
@@ -91,13 +99,40 @@ export const InkShader = {
       float gap = max(max(zl, zr), max(zd, zu)) / z0 - 1.0;
       float sil = smoothstep(0.06, 0.16, gap);
       // creases: convex (outer corners, roof edges) strongest; concave (where a wall meets the street) lighter
-      float crease = smoothstep(0.012, 0.04, -lap) + 0.55 * smoothstep(0.015, 0.05, lap);
-      float e = clamp(max(sil, crease), 0.0, 1.0);
-      e *= 1.0 - smoothstep(120.0, 700.0, z0); // fades into the distance
-      e *= step(z0, uFar * 0.5);             // never on the sky
-      vec3 ink = c.rgb * 0.3 + uInk * 0.5; // a mild, tinted line: the city stays soft and characters sit in it
-      e *= 0.75;
-      gl_FragColor = vec4(mix(c.rgb, ink, e * uAmt), c.a);
+      // (a fine depth buffer is still stepped: with the street camera's near plane at 8 cm a flat road far off reads
+      // as a stair of tiny folds, so the crease threshold rises with depth, or the asphalt fills with dotted ink)
+      float dq = uDq * z0 / uNear;
+      float crease = smoothstep(0.012 + 8.0 * dq, 0.04 + 12.0 * dq, -lap) + 0.5 * smoothstep(0.015 + 8.0 * dq, 0.05 + 12.0 * dq, lap);
+      float e = clamp(max(sil, crease * (1.0 - smoothstep(40.0, 260.0, z0))), 0.0, 1.0); // far creases go first
+      e *= 1.0 - smoothstep(90.0, 520.0, z0); // fades into the distance
+      bool sky = z0 > uFar * 0.5;
+      if (sky) e = 0.0;                     // never on the sky
+      vec3 col = c.rgb;
+      // contact shade: for a few directions, how far the depth rises above this pixel's tangent plane nearby
+      if (uAO > 0.0 && !sky && z0 < 120.0) {
+        vec3 P = vpos(vUv, z0);
+        vec3 N = normalize(cross(vpos(vUv + vec2(px.x, 0.0), zr) - vpos(vUv - vec2(px.x, 0.0), zl), vpos(vUv + vec2(0.0, px.y), zu) - vpos(vUv - vec2(0.0, px.y), zd)));
+        float R = 1.1; // metres
+        float rpx = clamp(R * uProj.y * 0.5 * uRes.y / z0, 3.0, 48.0);
+        float ang = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
+        float occ = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float a = ang + float(i) * 2.3998; // golden angle: an even spread
+          float rr = rpx * (0.3 + 0.7 * fract(float(i) * 0.618 + 0.13));
+          vec2 suv = vUv + vec2(cos(a), sin(a)) * rr / uRes;
+          vec3 v = vpos(suv, lz(suv)) - P;
+          float L = length(v);
+          occ += max(0.0, dot(N, v) / max(L, 1e-3) - 0.15) * (1.0 - smoothstep(R * 0.6, R * 1.6, L));
+        }
+        occ = clamp(occ / 8.0 * 2.4, 0.0, 1.0) * uAO * (1.0 - smoothstep(60.0, 120.0, z0));
+        col *= mix(vec3(1.0), vec3(0.62, 0.6, 0.74), occ);
+      }
+      // the line: a mild tinted ink that only ever darkens (lighter on dark surfaces, so night isn't a wireframe)
+      float lum = dot(col, vec3(0.3, 0.59, 0.11));
+      vec3 ink = min(col * 0.32 + uInk * 0.5 * min(1.0, lum * 2.5), col * 0.8);
+      e *= 0.72;
+      gl_FragColor = vec4(mix(c.rgb, col, uAmt), c.a);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, ink, e * uAmt);
     }`,
 };
 
@@ -111,10 +146,11 @@ export const GradeShader = {
     uAspect: { value: 1 },
     uFilter: { value: 0 }, // photo mode: 0 ZZZ, 1 manga, 2 film, 3 neon, 4 noir, 5 off
     uVig: { value: 1 },
+    uWarm: { value: 1 }, // the warm push in mids and highlights (golden hour more, overcast and night less)
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uAmt, uAspect, uFilter, uVig; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uAmt, uAspect, uFilter, uVig, uWarm; varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
@@ -123,13 +159,13 @@ export const GradeShader = {
       float l = dot(g, vec3(0.299, 0.587, 0.114));
       // vibrance, not saturation: the city's greys stay muted and cool while signs, paint and clothes pop
       float mx = max(g.r, max(g.g, g.b)), mn = min(g.r, min(g.g, g.b)), sat = (mx - mn) / max(mx, 1e-3);
-      g = mix(vec3(l), g, 1.0 + 0.7 * smoothstep(0.12, 0.6, sat) - 0.04 * (1.0 - smoothstep(0.05, 0.2, sat)));
+      g = mix(vec3(l), g, 1.0 + 0.32 * smoothstep(0.12, 0.6, sat) * (1.0 - 0.6 * smoothstep(0.6, 0.9, sat)) - 0.04 * (1.0 - smoothstep(0.05, 0.2, sat)));
       g = mix(g, g * g * (3.0 - 2.0 * g), 0.35);                   // a gentle S-curve: shade stays soft
       float sh = 1.0 - smoothstep(0.0, 0.55, l), hi = smoothstep(0.55, 1.0, l), mid = 1.0 - abs(l - 0.5) * 2.0;
       // lifted lavender shadows, sunny warm mids and highlights (the late-afternoon light of the street references)
-      g += vec3(0.0, -0.012, 0.05) * sh + vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi;
+      g += vec3(0.0, -0.012, 0.05) * sh + (vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi) * uWarm;
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
-      g *= 1.0 - 0.28 * uVig * smoothstep(0.35, 1.05, length(q));  // vignette
+      g *= 1.0 - 0.16 * uVig * smoothstep(0.45, 1.1, length(q));  // a light vignette
       g = clamp(g, 0.0, 1.0);
       // the photo filters
       float L = dot(g, vec3(0.299, 0.587, 0.114));
