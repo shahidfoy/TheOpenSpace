@@ -30,6 +30,7 @@ export function streetUniforms() {
   return {
     uCam: { value: new THREE.Vector3() },
     uNight: { value: 0 },
+    uTime: { value: 0 }, // seconds (the aviation lights blink)
     uWet: { value: 0 },  // 0 dry .. 1 soaked: dark asphalt, puddles, the lights smeared across them
     uSkyZ: { value: new THREE.Color(0.25, 0.45, 0.85) },
     uSkyH: { value: new THREE.Color(0.65, 0.78, 0.92) },
@@ -46,7 +47,7 @@ export function streetUniforms() {
 }
 
 const COMMON = /* glsl */ `
-uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason;
+uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uTime; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason;
 varying vec3 vPw; varying vec3 vNw; varying float vDist;
 float hh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -157,6 +158,14 @@ void facade(inout vec3 alb) {
       alb *= 0.88 + 0.14 * vn(vPw.xz * 2.5) + 0.08 * vn(vPw.xz * 0.15);
     } else if (st < 22.5) { // AC units: grille stripes
       alb *= 0.9 + 0.1 * step(0.5, fract(vPw.y * 6.0));
+    } else if (st > 24.5 && st < 25.5) { // aviation warning light on a tower's crown: red, blinking at night
+      float on = step(0.55, fract(uTime * 0.75 + seed * 7.0));
+      alb = vec3(0.5, 0.06, 0.05);
+      fEmit = vec3(1.0, 0.06, 0.04) * (0.15 + 2.2 * on) * uNight + vec3(0.35, 0.03, 0.02) * (1.0 - uNight) * on;
+    } else if (st > 25.5 && st < 26.5) { // a tower crown's louvred screen (it hides the plant on the roof)
+      float lv = vPw.y / 0.35;
+      alb *= 0.82 + 0.22 * smoothstep(0.35, 0.65, fract(lv)) * (1.0 - smoothstep(0.1, 0.5, fwidth(lv)));
+      alb *= 1.0 - 0.3 * band(fract(vFUv.x), 0.5, 0.03, fwidth(vFUv.x)); // mullions every bay
     } else if (st > 23.5 && st < 24.5) { // zinc mansard: standing seams and a dormer window in every bay
       vec2 c = vec2(fract(vFUv.x), vFUv.y);
       vec2 w = max(fwidth(vec2(vFUv.x, vFUv.y)), vec2(1e-4));
@@ -280,11 +289,22 @@ void facade(inout vec3 alb) {
     inner *= 0.75 + 0.35 * step(0.5, fract(c.x * 5.0 + hh(id) * 3.0)) * step(0.3, c.y) * step(c.y, 0.62);
     inner = mix(inner, vec3(0.08, 0.07, 0.07), step(c.y, 0.22));
   }
+  // a glass tower reflects the sky and the city as one sheet across its whole face (clouds drifting over it,
+  // brighter toward the top where it sees more sky, darker low down where it sees the street), with each pane
+  // only a hair off true so the sheet breaks up a little at the pane joints
+  if (st < 1.5) {
+    vec2 fq = vec2(dot(vPw.xz, vec2(-N.z, N.x)), vPw.y);
+    // (in world space only: a tower mapped as stacked parts must read as one sheet, with no step where they meet)
+    float cl = vn(fq * vec2(0.012, 0.02)) * 0.6 + vn(fq * vec2(0.035, 0.05)) * 0.4;
+    float up = smoothstep(10.0, 200.0, vPw.y);
+    sky *= mix(0.78, 1.1, up) * (0.86 + 0.32 * smoothstep(0.35, 0.75, cl));
+  }
   vec3 glass = mix(inner, sky * (1.0 - 0.75 * uNight), fres * (st < 0.5 ? 0.9 : 0.65));
   // the anime glint: two parallel diagonal highlight streaks across the pane, painted rather than reflected
   float dg = c.x * 0.9 + c.y * 0.55 + hh(id + seed) * 0.6;
   float glint = max(band(fract(dg), 0.42, 0.13, 0.02), 0.6 * band(fract(dg), 0.6, 0.05, 0.02));
-  glass = mix(glass, mix(sky, vec3(0.95, 0.97, 1.0), 0.6), glint * 0.55 * (1.0 - uNight) * step(0.35, hh(id * 1.3 + seed)));
+  // (homes only, and faint: on a glass tower a streak on every pane reads as rain running down the glass)
+  glass = mix(glass, mix(sky, vec3(0.95, 0.97, 1.0), 0.6), glint * 0.3 * (1.0 - uNight) * step(0.6, hh(id * 1.3 + seed)) * step(1.5, st));
   // lived-in windows (apartments, small blocks, houses, brick): curtains drawn to the sides or blinds half down,
   // in soft colours, and a lighter sill under the pane; now and then an AC unit hung beside the window
   if ((homey || (st > 5.5 && st < 6.5)) && can && s > 0.5) {

@@ -456,6 +456,41 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
             box(px, h, pz, sx, sy, sz, j ? lin([0.82, 0.83, 0.84]) : c.map((v) => v * 0.85), j ? 22 : 23);
           }
         }
+        // a tower's crown: a louvred screen set back from the edge, hiding the plant (Tokyo's office towers end in
+        // one rather than a bare slab), and red aviation lights at its corners, blinking at night
+        if (minH === 0 && !mansard && h > 45 && area > 300 && poly.length === 1) {
+          const r0 = poly[0].slice(0, -1).map((q) => [q.x * k, q.y * k]);
+          let A = 0; for (let i = 0; i < r0.length; i++) { const q = r0[i], n = r0[(i + 1) % r0.length]; A += q[0] * n[1] - n[0] * q[1]; }
+          const ring = offsetRing(r0, 2.5, A > 0 ? -1 : 1), m = ring.length;
+          const cH = 3.5 + Math.min(4, h / 40) + R() * 1.5, y0 = roofH, y1 = y0 + cH;
+          const inside = ring.every(([x, z]) => inPoly(x, z, flat));
+          if (inside && m >= 3) {
+            const crownC = c.map((v) => v * 0.92), f4 = [26, (hash % 997) / 997, y1, 0];
+            for (let i = 0; i < m; i++) {
+              const j = (i + 1) % m, a0 = [ring[i][0], y0, ring[i][1]], b0 = [ring[j][0], y0, ring[j][1]], b1 = [ring[j][0], y1, ring[j][1]], a1 = [ring[i][0], y1, ring[i][1]];
+              const L = Math.hypot(b0[0] - a0[0], b0[2] - a0[2]);
+              if (L < 0.05) continue;
+              let nF = faceN(a0, b0, b1);
+              const cx2 = ring.reduce((s2, q) => s2 + q[0], 0) / m, cz2 = ring.reduce((s2, q) => s2 + q[1], 0) / m;
+              const out = ((a0[0] + b0[0]) / 2 - cx2) * nF[0] + ((a0[2] + b0[2]) / 2 - cz2) * nF[2] > 0;
+              const nb2 = Math.max(1, Math.round(L / 3));
+              if (out) quad(a0, b0, b1, a1, nF, crownC, f4, [0, 0, nb2, 0, nb2, 1, 0, 1], roofs);
+              else { nF = nF.map((v) => -v); quad(b0, a0, a1, b1, nF, crownC, f4, [nb2, 0, 0, 0, 0, 1, nb2, 1], roofs); }
+            }
+            const cf = []; for (const q of ring) cf.push(q[0], q[1]);
+            const ct = earcut(cf, [], 2), s2 = pos.length / 3;
+            for (let i = 0; i < cf.length; i += 2) { pos.push(cf[i], y1, cf[i + 1]); nrm.push(0, 1, 0); col.push(rc[0], rc[1], rc[2]); bid.push(b); fac.push(21, 0, y1, 0); uv.push(cf[i], cf[i + 1]); }
+            for (let i = 0; i < ct.length; i += 3) {
+              const a2 = ct[i], b2 = ct[i + 1], c2 = ct[i + 2];
+              const ux = cf[b2 * 2] - cf[a2 * 2], uz = cf[b2 * 2 + 1] - cf[a2 * 2 + 1], vx = cf[c2 * 2] - cf[a2 * 2], vz = cf[c2 * 2 + 1] - cf[a2 * 2 + 1];
+              if (uz * vx - ux * vz > 0) roofs.push(s2 + a2, s2 + b2, s2 + c2); else roofs.push(s2 + a2, s2 + c2, s2 + b2);
+            }
+            // the lights: on the crown's corners (the sharpest turns), four at most
+            const turn = ring.map((q, i) => { const p0 = ring[(i + m - 1) % m], n0 = ring[(i + 1) % m]; const e1 = [q[0] - p0[0], q[1] - p0[1]], e2 = [n0[0] - q[0], n0[1] - q[1]]; return [Math.abs(e1[0] * e2[1] - e1[1] * e2[0]) / ((Math.hypot(...e1) * Math.hypot(...e2)) || 1), i]; });
+            turn.sort((p1, p2) => p2[0] - p1[0]);
+            for (const [, i] of turn.slice(0, Math.min(4, m))) box(ring[i][0], y1, ring[i][1], 0.45, 0.45, 0.45, lin([0.6, 0.08, 0.06]), 25);
+          }
+        }
       }
       function box(x, y, z, sx, sy, sz, color, st) {
         const X0 = x - sx / 2, X1 = x + sx / 2, Z0 = z - sz / 2, Z1 = z + sz / 2, Y1 = y + sy;

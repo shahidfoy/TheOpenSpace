@@ -113,6 +113,7 @@ export class OsmLayer {
     this.uCam.value.copy(camPos);
     const night = 1 - day;
     this.U.uNight.value = night;
+    this.U.uTime.value = performance.now() / 1000;
     if (info.wet != null) this.U.uWet.value = info.wet;
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.landmarks.update(dt, info.lat, info.lon, night);
@@ -674,6 +675,17 @@ export class OsmLayer {
         let g = this.ground(t.x, t.y, u, v);
         if (r > 0.05) g += (smooth(u, v) - g) * Math.min(1, r / 3); // (ramps meet the street on its real ground)
         pos[i * 3 + 1] = g + ROAD_LIFT - (rd.drop ? rd.drop[i] : 0) + r;
+      }
+      // the same smoothing in each raised line's rise (its height above the raw ground, which traffic, the player's
+      // car hint and the columns read), so cars drive on the drawn deck instead of floating over or sinking into it
+      for (const L of rd.lines) {
+        if (!L.riseY) continue;
+        for (let i = 0; i < L.riseY.length; i++) {
+          const r = L.riseY[i];
+          if (!(r > 0.05)) continue;
+          const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S;
+          L.riseY[i] = r + (smooth(u, v) - this.ground(t.x, t.y, u, v)) * Math.min(1, r / 3);
+        }
       }
       const D = rd.deck;
       if (D) for (let j = 0; j + 2 < D.length; j += 3) { const ex = rd.lines[D[j + 1]].ex; if (ex) pos[D[j] * 3 + 1] += ex[D[j + 2]]; }

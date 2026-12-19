@@ -51,7 +51,7 @@ export class StreetLife {
     this.idxT = 0;
     this.lht = false;
     const low = (navigator.hardwareConcurrency || 4) <= 4;
-    this.maxCars = low ? 12 : 24;
+    this.maxCars = low ? 22 : 52; // (a Tokyo avenue is never empty: a steady stream in every lane)
     this.maxPeds = low ? 60 : 130;
     this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, this.maxPeds + 40);
     this.people.near = new NearCrowd(view, this.group); // the nearest few, drawn with the game's own VRM characters
@@ -361,11 +361,11 @@ export class StreetLife {
     if (!this.idx.car.length && !this.idx.ped.length) return;
     const night = this.osm.U.uNight.value;
     const dense = this.denseAt(fx, fz);
-    const wantCars = Math.round(this.maxCars * (dense ? 1 : 0.55) * (1 - 0.45 * night));
+    const wantCars = Math.round(this.maxCars * (dense ? 1 : 0.55) * (1 - 0.25 * night));
     const wantPeds = Math.round(this.maxPeds * (dense ? 1 : 0.3) * (1 - 0.6 * night));
     // fill up: close by while the street is empty, then further out (where they appear less obviously)
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
-    for (let i = 0, k = live; i < 3 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
+    for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, 150);
     this.signals.update(dt, this.osm, this.view.origin, true, fx, fz);
     this.updateCars(dt, fx, fz, night);
@@ -422,13 +422,22 @@ export class StreetLife {
         c.pos.x += (tx - c.pos.x) * k; c.pos.z += (tz - c.pos.z) * k;
         c.yaw += Math.atan2(Math.sin(yawT - c.yaw), Math.cos(yawT - c.yaw)) * (1 - Math.exp(-dt * 5));
       }
-      c.pos.y = this.view.groundAtXZ(c.pos.x, c.pos.z) + ROAD_LIFT + this.riseNear(W, c.pos.x, c.pos.z); // up on the deck where the road is raised
+      // on the road as it is drawn (the ribbon is draped on its own vertices, up to a metre off the terrain between
+      // them, and a deck rides on smoothed ground): the estimate picks the level, the drawn surface the height
+      const rise = this.riseNear(W, c.pos.x, c.pos.z);
+      const surf = (x, z) => {
+        const e = this.view.groundAtXZ(x, z) + ROAD_LIFT + rise;
+        const y = this.osm.streetAt(x, z, e + 1.2, e);
+        return y == null ? e : y;
+      };
+      c.pos.y = surf(c.pos.x, c.pos.z);
       // sit on the slope: nose up or down a hill and leaning with the camber, like the player's car (level, the
       // wheels sank into the road going uphill and floated off it going down)
       {
         const ax = Math.sin(c.yaw), az = -Math.cos(c.yaw), hl = (c.len || 4.4) * 0.38, hw = 0.8;
-        const gh = (x, z) => this.view.groundAtXZ(x, z);
-        const pT = Math.atan2(gh(c.pos.x + ax * hl, c.pos.z + az * hl) - gh(c.pos.x - ax * hl, c.pos.z - az * hl) + W.climb * 2 * hl * Math.sign(W.dx * ax + W.dz * az || 1), 2 * hl);
+        const near = Math.hypot(c.pos.x - fx, c.pos.z - fz) < 140; // (close by: the drawn surface; far off, the terrain will do)
+        const gh = near ? surf : (x, z) => this.view.groundAtXZ(x, z);
+        const pT = Math.atan2(gh(c.pos.x + ax * hl, c.pos.z + az * hl) - gh(c.pos.x - ax * hl, c.pos.z - az * hl) + (near ? 0 : W.climb * 2 * hl * Math.sign(W.dx * ax + W.dz * az || 1)), 2 * hl);
         const rT = Math.atan2(gh(c.pos.x - az * hw, c.pos.z + ax * hw) - gh(c.pos.x + az * hw, c.pos.z - ax * hw), 2 * hw) * 0.7;
         const kt = placed ? 1 : 1 - Math.exp(-dt * 10);
         c.pitch = (c.pitch || 0) + (pT - (c.pitch || 0)) * kt; c.roll = (c.roll || 0) + (rT - (c.roll || 0)) * kt;
