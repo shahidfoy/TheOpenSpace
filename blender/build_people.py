@@ -876,7 +876,7 @@ def torso(name, fem):
         if fem and v.z < 0:
             for s in (-1, 1):
                 d = ((v.x - s * 0.062) / 0.06) ** 2 + ((v.y - 0.33) / 0.065) ** 2
-                v.z -= 0.032 * math.exp(-d * 1.4)
+                v.z -= 0.025 * math.exp(-d * 1.4)
         if not fem and v.z < 0:
             d = ((v.y - 0.37) / 0.07) ** 2
             v.z -= 0.008 * math.exp(-d) * (1 - min(1, abs(v.x) / 0.15))
@@ -1279,8 +1279,8 @@ def clothes():
     prof = [
         dict(y=-0.045, X=0.163, Zf=0.114, Zb=0.12),
         dict(y=0.1, X=0.149, Zf=0.106, Zb=0.111),
-        dict(y=0.25, X=0.161, Zf=0.115, Zb=0.111),
-        dict(y=0.4, X=0.176, Zf=0.112, Zb=0.106),
+        dict(y=0.25, X=0.161, Zf=0.12, Zb=0.111),
+        dict(y=0.4, X=0.176, Zf=0.117, Zb=0.106),
         dict(y=0.47, X=0.182, Zf=0.102, Zb=0.098, pf=2.6, pb=2.6),
         dict(y=0.51, X=0.183, Zf=0.094, Zb=0.092, pf=2.6, pb=2.6),
         dict(y=0.54, X=0.172, Zf=0.086, Zb=0.086, pf=2.4, pb=2.4),
@@ -1307,8 +1307,8 @@ def clothes():
         dict(y=-0.035, X=0.15, Zf=0.106, Zb=0.112),
         dict(y=0.01, X=0.16, Zf=0.114, Zb=0.118),
         dict(y=0.15, X=0.166, Zf=0.119, Zb=0.119),
-        dict(y=0.3, X=0.173, Zf=0.118, Zb=0.113),
-        dict(y=0.42, X=0.179, Zf=0.109, Zb=0.106),
+        dict(y=0.3, X=0.173, Zf=0.125, Zb=0.113),
+        dict(y=0.42, X=0.179, Zf=0.114, Zb=0.106),
         dict(y=0.48, X=0.182, Zf=0.099, Zb=0.097, pf=2.6, pb=2.6),
         dict(y=0.515, X=0.181, Zf=0.092, Zb=0.091, pf=2.5, pb=2.5),
         dict(y=0.542, X=0.17, Zf=0.085, Zb=0.087, pf=2.4, pb=2.4),
@@ -1344,7 +1344,7 @@ def clothes():
     # a cropped jacket: ends at the ribs, big collar, ribbed hem in the second colour
     prof = [
         dict(y=0.27, X=0.18, Zf=0.124, Zb=0.123),
-        dict(y=0.36, X=0.186, Zf=0.123, Zb=0.119),
+        dict(y=0.36, X=0.186, Zf=0.129, Zb=0.119),
         dict(y=0.44, X=0.19, Zf=0.112, Zb=0.108),
         dict(y=0.49, X=0.192, Zf=0.104, Zb=0.1, pf=2.6, pb=2.6),
         dict(y=0.522, X=0.19, Zf=0.096, Zb=0.095, pf=2.5, pb=2.5),
@@ -1387,8 +1387,8 @@ def clothes():
         dict(y=-0.25, X=0.218, Zf=0.145, Zb=0.16),
         dict(y=-0.02, X=0.19, Zf=0.125, Zb=0.13),
         dict(y=0.12, X=0.178, Zf=0.118, Zb=0.122),
-        dict(y=0.28, X=0.184, Zf=0.124, Zb=0.118),
-        dict(y=0.42, X=0.184, Zf=0.116, Zb=0.112),
+        dict(y=0.28, X=0.184, Zf=0.128, Zb=0.118),
+        dict(y=0.42, X=0.184, Zf=0.12, Zb=0.112),
         dict(y=0.475, X=0.19, Zf=0.106, Zb=0.103),
         dict(y=0.515, X=0.188, Zf=0.097, Zb=0.094, pf=2.5, pb=2.5),
         dict(y=0.545, X=0.176, Zf=0.088, Zb=0.088, pf=2.4, pb=2.4),
@@ -1410,8 +1410,8 @@ def clothes():
     # a vest: a sleeveless harness top with pockets
     prof = [
         dict(y=0.17, X=0.178, Zf=0.122, Zb=0.12),
-        dict(y=0.3, X=0.182, Zf=0.124, Zb=0.118),
-        dict(y=0.42, X=0.178, Zf=0.11, Zb=0.106),
+        dict(y=0.3, X=0.182, Zf=0.129, Zb=0.118),
+        dict(y=0.42, X=0.178, Zf=0.116, Zb=0.106),
         dict(y=0.5, X=0.168, Zf=0.09, Zb=0.09),
         dict(y=0.55, X=0.13, Zf=0.075, Zb=0.08),
         dict(y=0.585, X=0.085, Zf=0.065, Zb=0.072),
