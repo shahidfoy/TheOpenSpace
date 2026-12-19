@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import { BASE, loadVrmPack, retarget, inkOutline, patchRecolor } from './vrmChar.js';
+import { BASE, loadVrmPack, retarget, inkOutline } from './vrmChar.js';
 import { loadPack, retargetPack } from './katanaPack.js';
 import { vrmRig } from './katana.js';
 
@@ -31,8 +31,9 @@ const POOL = [
   { key: 'remi:hoodie', file: 'outfits/remi_hoodie.vrm', fem: true, arch: { street: 4, casual: 4, y2k: 2, school: 1 } },
   { key: 'remi:dress', file: 'outfits/remi_dress.vrm', fem: true, arch: { office: 4, smart: 4, school: 3, casual: 2, y2k: 1 } },
   { key: 'remi:rider', file: 'outfits/remi_rider.vrm', fem: true, arch: { y2k: 3, street: 2, casual: 1 } },
-  { key: 'emo:hoodie', file: 'emo.vrm', fem: false, arch: null },
+  { key: 'emo:hoodie', file: 'emo.vrm', fem: false, arch: null, cleanFace: true }, // (without his face paint: a passer-by, not Kuro)
 ];
+const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
 const IN = 26, OUT = 31, SWAP_MARGIN = 4; // metres
 const SKIN_REF = new THREE.Color(0xf6dccb); // the models' own skin, roughly (a look's skin tints relative to it)
 
@@ -132,6 +133,68 @@ function shadowProxy(root) {
   for (const o of cast) o.castShadow = false;
 }
 
+// The player's recolour (vrmChar.js) maps the shaded colour's brightness onto the chosen colour with a floor, so
+// black clothes can still turn red. For the street the floor follows the light (one shared uniform), or a recoloured
+// coat would glow at night.
+const FLOOR = { value: 1 };
+function npcRecolor(m) {
+  const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 } });
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    prev?.call(m, sh, r);
+    sh.uniforms.uRecolorTint = u.tint; sh.uniforms.uRecolorAmt = u.amt; sh.uniforms.uRecolorFloor = FLOOR;
+    sh.fragmentShader = 'uniform vec3 uRecolorTint;\nuniform float uRecolorAmt;\nuniform float uRecolorFloor;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', `
+      if (uRecolorAmt > 0.0) {
+        float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 rc = uRecolorTint * (0.12 * uRecolorFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uRecolorAmt);
+      }
+      #include <tonemapping_fragment>`);
+  };
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|npc-recolor';
+  m.needsUpdate = true;
+}
+
+// paint out dark marks (face paint, the knuckle tattoos) on the skin textures: the near-black pixels and a rim round
+// them are filled in from the skin around them, a ring at a time. The body texture only in its top band (the hands:
+// below it are the underwear and the soles, which stay)
+const CLEAN = [[/Face_00_SKIN/, 1], [/Body_00_SKIN/, 0.22]];
+function cleanFace(scene) {
+  const mats = new Set();
+  scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) mats.add(m); });
+  for (const m of mats) {
+    const rule = CLEAN.find(([re]) => re.test(m?.name || ''));
+    if (!rule || !m.map?.image || m.userData.cleaned || m.isOutline) continue;
+    const img = m.map.image, w = img.width, h = img.height, yMax = Math.floor(h * rule[1]) - 1;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    const D = g.getImageData(0, 0, w, h), px = D.data, mask = new Uint8Array(w * h);
+    for (let i = 0; i < w * Math.min(h, yMax + 1); i++) if (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2] < 110) mask[i] = 1;
+    for (let pass = 0; pass < 3; pass++) { // grow the mask over the marks' soft edges
+      const grow = mask.slice();
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (!mask[i] && (mask[i - 1] || mask[i + 1] || mask[i - w] || mask[i + w])) grow[i] = 1; }
+      mask.set(grow);
+    }
+    let left = mask.reduce((a, b) => a + b, 0);
+    for (let it = 0; it < 60 && left; it++) {
+      const fill = [];
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x; if (!mask[i]) continue;
+        let r = 0, gg = 0, b = 0, n = 0;
+        for (const j of [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1]) if (!mask[j]) { r += px[j * 4]; gg += px[j * 4 + 1]; b += px[j * 4 + 2]; n++; }
+        if (n >= 2) fill.push(i, r / n, gg / n, b / n);
+      }
+      for (let k = 0; k < fill.length; k += 4) { const i = fill[k]; px[i * 4] = fill[k + 1]; px[i * 4 + 1] = fill[k + 2]; px[i * 4 + 2] = fill[k + 3]; mask[i] = 0; left--; }
+      if (!fill.length) break;
+    }
+    g.putImageData(D, 0, 0);
+    const t = m.map.clone(); t.source = new THREE.Source(cv); t.needsUpdate = true;
+    if (m.shadeMultiplyTexture && m.shadeMultiplyTexture.image === img) { const s2 = m.shadeMultiplyTexture.clone(); s2.source = t.source; s2.needsUpdate = true; m.shadeMultiplyTexture = s2; }
+    m.map = t; m.userData.cleaned = true;
+  }
+}
+
 const templates = new Map(); // key -> Promise<template>
 async function buildTemplate(entry) {
   const loader = new GLTFLoader();
@@ -160,6 +223,7 @@ async function buildTemplate(entry) {
   }
   // the lean figure: merged meshes, ink outline twins
   vrm.scene.updateMatrixWorld(true);
+  if (entry.cleanFace) try { cleanFace(vrm.scene); } catch (e) { console.warn('npc face clean failed', e); }
   mergeByMaterial(vrm.scene);
   try { inkOutline(vrm); } catch (e) { console.warn('npc outline failed', e); }
   // one draw for the whole ink line, and one for the whole shadow (instead of one per material for each)
@@ -221,6 +285,7 @@ function template(entry) {
 
 // ---------------------------------------------------------------- one figure (a pooled clone of a template)
 const PHONE_GEO = new THREE.BoxGeometry(0.075, 0.15, 0.012), PHONE_MAT = new THREE.MeshLambertMaterial({ color: 0x1a1b20 });
+
 class Figure {
   constructor(tpl) {
     this.tpl = tpl;
@@ -257,7 +322,7 @@ class Figure {
       let c = cache.get(m);
       if (!c) {
         c = m.clone(); c.name = m.name;
-        if (kind !== 'skin') patchRecolor(c);
+        if (kind !== 'skin') npcRecolor(c);
         c.userData.kind = kind;
         c.userData.part = /Shoes/.test(m.name) ? 'shoes' : /Bottoms/.test(m.name) ? 'bottom' : /Accessory/.test(m.name) ? 'acc' : 'top';
         if (kind === 'skin') { c.userData.c0 = m.color.clone(); c.userData.s0 = m.shadeColorFactor?.clone(); }
@@ -330,8 +395,9 @@ class Figure {
     const stride = ((C.walk?.stride || 1.7) * (1 - wRun) + (C.sprint?.stride || 3) * wRun) * k;
     this.phi = (this.phi + (v * dt) / stride) % 1;
     A.idle.setEffectiveWeight(1 - wLoco);
-    for (const [n, w] of [['walk', wLoco * (1 - wRun)], ['sprint', wLoco * wRun]]) {
-      const a = A[n]; if (!a) continue;
+    for (let i = 0; i < 2; i++) {
+      const n = i ? 'sprint' : 'walk', w = i ? wLoco * wRun : wLoco * (1 - wRun), a = A[n];
+      if (!a) continue;
       a.setEffectiveWeight(w); a.timeScale = 0;
       a.time = (((this.phi + C[n].peak) % 1) + 1) % 1 * C[n].dur;
     }
@@ -353,7 +419,7 @@ class Figure {
     if (W.sit > 0.01 || W.cower > 0.01) {
       // seated: thighs level, shins down, the hips on the seat (0.5 m); cowering: a deep crouch
       const sit = W.sit, cw = W.cower;
-      for (const [b, sx, cx, cz] of [['leftUpperLeg', 1.52, 1.7, -0.3], ['rightUpperLeg', 1.52, 1.55, 0.3], ['leftLowerLeg', -1.5, -2.3, 0], ['rightLowerLeg', -1.5, -2.2, 0], ['leftFoot', 0.05, 0.6, 0], ['rightFoot', 0.05, 0.6, 0]]) {
+      for (const [b, sx, cx, cz] of SEAT_LEGS) {
         const nn = n(b); if (!nn) continue;
         _e.set(sit * sx + cw * cx, 0, cw * cz); _q.setFromEuler(_e);
         nn.quaternion.slerp(_q, Math.min(1, sit + cw));
@@ -363,9 +429,10 @@ class Figure {
       const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(_q.setFromAxisAngle(X, -0.35 * cw - 0.04 * sit));
     }
     if (s.lean) { const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(_q.setFromAxisAngle(X, -s.lean)); }
-    for (const [side, w, a, e] of [['right', W.armR, W.aR, W.eR], ['left', W.armL, W.aL, W.eL]]) {
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 'left' : 'right', w = i ? W.armL : W.armR, a = i ? W.aL : W.aR, e = i ? W.eL : W.eR;
       if (w < 0.01) continue;
-      const up = n(side + 'UpperArm'), lo = n(side + 'LowerArm');
+      const up = n(i ? 'leftUpperArm' : 'rightUpperArm'), lo = n(i ? 'leftLowerArm' : 'rightLowerArm');
       const sg = side === 'left' ? 1 : -1;
       // hanging (a = 0) and raised forward by a, the forearm bent up by e
       if (up) { _qz.setFromAxisAngle(Z, sg * 1.32); _qx.setFromAxisAngle(X, a); _q.multiplyQuaternions(_qx, _qz); up.quaternion.slerp(_q, w); }
@@ -397,6 +464,7 @@ export class NearCrowd {
     this.slots = new Map(); // look -> { fig, fed, state, stale, leaving, t }
     this.free = [];         // idle figures, kept for reuse
     this.cands = [];        // this pass's candidates (pooled objects)
+    this.sorted = [];
     this.nc = 0;
     this.enabled = true;
     this.stats = { figures: 0, ms: 0 };
@@ -469,13 +537,21 @@ export class NearCrowd {
     }
     // who joins next frame: the nearest candidates, while there's room; when full, a newcomer clearly nearer than
     // the furthest figure takes its place
+    // (fewer allowed now, e.g. the quality went down: the furthest go back to the crowd)
+    while (this.live() > this.K) {
+      let far = null;
+      for (const sl of this.slots.values()) if (!sl.leaving && (!far || sl.d > far.d)) far = sl;
+      far.leaving = true;
+    }
     if (this.nc) {
-      const C = this.cands.slice(0, this.nc).sort((a, b) => a.d - b.d);
+      const C = this.sorted; C.length = 0;
+      for (let i = 0; i < this.nc; i++) C.push(this.cands[i]);
+      C.sort(byD);
       let added = 0;
-      const live = () => { let n = 0; for (const sl of this.slots.values()) if (!sl.leaving) n++; return n; };
-      for (const c of C) {
+      for (let i = 0; i < C.length; i++) {
+        const c = C[i];
         if (added >= 2) break;
-        if (live() >= this.K) {
+        if (this.live() >= this.K) {
           let far = null;
           for (const sl of this.slots.values()) if (!sl.leaving && sl.fedNow && (!far || sl.d > far.d)) far = sl;
           if (!far || c.d > far.d - SWAP_MARGIN) break;
@@ -485,12 +561,21 @@ export class NearCrowd {
       }
     }
     this.rim(this.view.rimMats?.[0]);
+    // the recolour's floor, by how much light there is (1 in daylight, low at night)
+    const sun = this.view.sun, hemi = this.view.hemi;
+    if (sun && hemi) {
+      const lum = (c) => 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+      const l = (sun.visible !== false ? sun.intensity * lum(sun.color) * 0.35 : 0) + hemi.intensity * (lum(hemi.color) + lum(hemi.groundColor)) * 0.5;
+      this.stats.light = l;
+      FLOOR.value = THREE.MathUtils.clamp(l / DAY_LIGHT, 0.08, 1);
+    }
     let n = 0; for (const sl of this.slots.values()) if (sl.fig.root.visible) n++;
     this.stats.figures = n;
     this.stats.last = performance.now() - t0;
     this.stats.ms = smooth(this.stats.ms, this.stats.last, 0.1);
   }
 
+  live() { let n = 0; for (const sl of this.slots.values()) if (!sl.leaving) n++; return n; }
   // a figure for this look: the model its look calls for, from the pool if one is free
   assign(c) {
     const L = c.look;
@@ -548,4 +633,7 @@ export class NearCrowd {
   }
   clear() { for (const L of [...this.slots.keys()]) this.release(L); }
 }
+const byD = (a, b) => a.d - b.d;
+const SEAT_LEGS = [['leftUpperLeg', 1.52, 1.7, -0.3], ['rightUpperLeg', 1.52, 1.55, 0.3], ['leftLowerLeg', -1.5, -2.3, 0], ['rightLowerLeg', -1.5, -2.2, 0], ['leftFoot', 0.05, 0.6, 0], ['rightFoot', 0.05, 0.6, 0]];
 const STATE_KEYS = ['yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'mask', 'down'];
+export { Figure as __Figure };
