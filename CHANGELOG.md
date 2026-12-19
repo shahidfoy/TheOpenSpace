@@ -7,6 +7,151 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- London pubs look like London pubs: a painted timber front (bottle green, oxblood, black or navy) with gilt
+  lining, warm-lit windows and a centre door, and hanging flower baskets either side of the sign, instead of a
+  striped awning.
+- Paris, New York and London streets get night signs in their own style. Paris has boulangeries, tabacs and
+  brasseries, with round blade signs and café awnings. New York has delis, bodegas and diners with neon in the
+  window (OPEN, BEER, 24 HRS). London has pubs, off-licences and chemists with hanging signs. They go on
+  buildings with no shop in the map data, on the wall that faces the street.
+- Tokyo's streets light up at night. Mid-rise buildings get the stacked tenant boards that run up their corners
+  (karaoke, izakaya, snack bars, clinics: one lit block per floor), and buildings with no shop in the map data get
+  a sign of their own, on the wall that faces the street. Signs farther than 120 m are stored at half resolution, so about three times as many fit.
+
+### Fixed
+- Lit shop windows at night were flat blocks of orange or white. You now see into them: window frames, a dark
+  counter, rows of shelves, brighter light near the ceiling, and sometimes a customer. Each shop has its own
+  light colour (warm, convenience-store white, or neutral).
+- Arriving somewhere while the city was still loading could leave the street with only a handful of shop signs
+  until you moved about 90 m. Signs now fill in as each part of the city loads.
+- White sign boards (delis, convenience stores) glowed so bright at night that their lettering vanished. Near-white
+  boards are now painted a warm grey.
+- On phones, the location, time and weather line ran across the street radar. It now sits beside it.
+- The chase camera could end up behind a utility pole or a tree, filling the screen with it. Street furniture now
+  dissolves when the camera gets within a couple of metres of it.
+- Busy streets ran at about 20 fps on any machine. Working out how high each pedestrian should stand rescanned
+  every road in the city once per person, about 40 ms a frame in Shibuya. Shibuya at night now holds 60 fps,
+  and the resolution no longer has to drop to keep up.
+- On phones (HIGH and LOW quality), small street furniture is drawn only near you, and the farthest blocks of
+  buildings are left out at street level. That's about a quarter fewer triangles in central Tokyo. ULTRA is
+  unchanged.
+
+### Added
+- The crowd has moments. People text as they walk (Tokyo most of all), people on their own take calls, and
+  friends standing together chat with their hands going. When something happens, some people point at it.
+  Clear a street-fight crew or win a race and people nearby stop, turn to you and cheer.
+- A title screen. Behind the logo, the camera tours real cities on their real streets: the Shibuya Scramble
+  and Times Square at night, the Eiffel Tower at golden hour, Westminster and Tokyo Tower. Each shot shows the
+  live weather, with a ZZZ-style title card between cities while the next one loads, and the radio playing
+  underneath. Press any key or tap, then START, to board Eden. Add `?notitle` to the address to skip it.
+- Photo mode (press O, or the phone's CAMERA tab). The world freezes and you can orbit the camera anywhere
+  around you, zoom, pan and roll. You can also set the field of view, the time of day, the outline and the
+  vignette, and pick a filter (ZZZ, MANGA halftone, FILM, NEON, NOIR) and a frame (cinema bars, a postcard with
+  the city and date, or a location tag). Hide yourself for an empty-street shot. The shutter (or Space) saves a
+  PNG at twice your screen resolution or more, with the frame included.
+- Photo mode poses: on foot you can strike a pose (HERO, PEACE, WAVE, CROSS, LOOK BACK, FIGHT, CROUCH) and pick
+  a face (smile, wink, angry, shock, calm). It works with any character.
+- The car radio. Four stations of original music, made live in your browser so there's nothing to download:
+  NEON FM (city pop), KISSATEN (lo-fi), SHUTO 128 (acid techno) and HYPERLANE (drum and bass). Every song is
+  different, and the stations keep playing while you're tuned away, so you join a song partway through. Between
+  songs the DJ plays a jingle and reads out the song, the local time and the real weather in your city. Change
+  station with , and . or the 📻 button, or pick one on the phone's new RADIO tab.
+- Street sound: rain you can hear, the murmur of crowds around you, and wind that rises with your speed.
+- Each city's people dress like its own. Tokyo has office workers in dark suits and coats, oversized street
+  fashion with wide trousers and long skirts, school kids in sailor uniforms and gakuran, and face masks. New
+  York has hoodies, puffer jackets, caps and headphones. London has wool and trench coats and scarves, and Paris
+  dresses in neutrals with the odd beret. They wrap up to the real temperature: puffers and beanies on a cold day,
+  T-shirts and shorts in the heat. There are new hairstyles too (twin tails, buns, curls, buzz cuts), plus
+  glasses and tote bags.
+- The streets follow the real season. Through autumn the street trees turn red, orange and gold (Tokyo's go
+  ginkgo yellow) and their leaves drift along the kerbs and into the gutters; for Tokyo's cherry blossom
+  fortnight in early April some trees flower pink and petals cover the pavements. The date is today's, and the
+  seasons are turned round south of the equator.
+- The ground has more of a city's wear: cracks and tar-sealed seams on older roads, patch repairs, drain grates
+  in the gutters, straight-ahead arrows before the stop lines, and crossings worn through where the tyres run.
+  Pavements get utility covers, chewing gum (not much in Tokyo) and the yellow tactile guide strip on Tokyo's
+  pavements.
+- Landmarks: the Eiffel Tower, Tokyo Tower and Big Ben (the Elizabeth Tower) now stand at their real places and
+  heights as proper models, in place of the stacked boxes the map made of them: the Eiffel Tower's iron lattice
+  and arches, Tokyo Tower in its orange and white bands, Big Ben with its clock faces and gilded spire. They're
+  drawn from kilometres away, so you see them on the skyline as you come into the city, and at night they're
+  floodlit: the Eiffel Tower glows gold, and the clock faces and the observation decks light up.
+- Building fronts have real depth up close. New York walk-ups carry black iron fire escapes with a landing
+  at every storey and stairs between them, Paris has Haussmann stone balconies with wrought-iron railings,
+  London has window boxes full of flowers, and Tokyo apartments have AC units on their balconies. They line up
+  with the painted windows, so the street stays seamless as you walk; lighter quality settings use fewer.
+- Eight new vehicles, all original designs built in Blender: a kei car, the indigo Tokyo taxi, a London black
+  cab, a muscle car, a supercar, an ambulance, a fire engine and a police bike. The traffic is local now: Tokyo's
+  streets fill with kei cars and Tokyo taxis, London's with black cabs, American cities get muscle cars, and
+  every city has the odd supercar and ambulances and fire engines with flashing beacons. All of them can be
+  bought in the phone garage, each with its own handling (the black cab turns on a sixpence; the muscle car is
+  all shove).
+- Wet streets: after real rain (from the live weather) the roads darken and puddles gather, and they dry off
+  over about ten minutes. At night the wet asphalt smears the city's lights down the street in warm, cyan and pink
+  streaks, and any city night keeps a light sheen. By day the puddles catch the sky far down the street.
+- The garage paint shop: tap 🎨 beside a car you own for twelve paints (150 credits) and neon underglow in six
+  colours (400 credits), brightest after dark. Your choices stay with the car whenever it's delivered.
+- Street fights: your character carries the training sim's katana and pistol into the real cities. Crews (four
+  original gangs) hang out at real places and show on the radar as skulls; walk up and they come for you. Four
+  kinds of foe, each with an attack you can read: bat brawlers, quick two-hit knife rushers, gunners who aim a
+  laser first, and heavies who charge and shrug off light cuts.
+- The anime-brawler feel: a star glints on the weapon just before a blow lands (yellow: block or parry it; red:
+  dash). Dash through a blow for a PERFECT dodge (slow motion, and your next attack lunges in as a counter);
+  raise the guard just before a yellow blow to PARRY. Hits fill a stun meter; a stunned foe brings up the CHAIN
+  prompt, and attacking in time has one of your contacts cut in for a team strike. The last foe down gets a
+  slow-motion K.O. with a colour flash and a halftone burst. Lock-on with Tab (or LOCK), a combo counter,
+  health and stun bars, and the crew's shouts in speech bubbles.
+- Fight jobs from a new contact, Vee, and a second story mission in New York, Tokyo, London and Paris, each a
+  fight. Get knocked out and they go through your pockets (up to 10% of your credits). Your car still works on
+  them, too. On phones the on-foot pad becomes the fighting pad (ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT).
+- Jobs in the real city, from contacts on a new phone (P, or 📱): taxi fares (pick up someone waving at the
+  kerb, drive them to a real address, tips for speed and a smooth ride), parcel deliveries between real shops (every
+  knock comes off the pay), courier runs (three drops against the clock, on a moped they lend you) and getaways
+  (collect a crew outside a bank, the police come at once, lose them before the drop). Pay is the same credits
+  that buy ships and tech in space.
+- A GPS that routes you along the real streets (A* over the OpenStreetMap road graph), drawn as yellow chevrons on
+  the road, a beam of light over the destination and a line on the radar. The phone can route you to any named
+  place nearby, or home.
+- Story missions in New York, Tokyo, London and Paris, told in ZZZ-style comic panels before and after, with
+  original characters.
+- A garage and safehouses: you start with a bicycle, a moped and a hatchback, and buy more on the phone (they're
+  delivered wherever you are; the quick-call buttons show what you own). Buy a safehouse where you stand: near it
+  the police lose you and your car is repaired for free. Photo mode on the phone hides the HUD.
+- Traffic lights that work. The signals at city junctions now run real cycles (green, amber, all red, then
+  the cross street), with the lit lamp and the walk / don't-walk figure glowing. Traffic stops at the line on red,
+  and runs an amber only when it's too close to stop.
+- A working fleet in the traffic: a delivery van, a city bus and a box truck, modelled in Blender, join the cars,
+  taxis and the odd patrol car. Buses and trucks are slower.
+- Take any car: walk up to a traffic car and press E (or TAKE CAR). You pull the driver out, who runs off
+  screaming, and the car keeps its colour.
+- People react. A crash, a carjacking or someone knocked down sends the street around it running, screaming,
+  cowering with their arms over their heads, or filming you on their phones.
+- Police and a wanted level (one to five stars). Running people down, carjacking where people can see, ramming a
+  police car and running a red light in front of the police all earn stars. More stars bring more pursuit cars,
+  which follow the streets and then ram you, and at four stars a police helicopter that circles overhead with a
+  searchlight at night. Stay out of sight to lose them; stop beside a cop for three seconds and you're busted and
+  fined. Sirens, rotor thump and screams are synthesised like the rest of the sound.
+- Six new hero vehicles modelled in Blender in the street's cel-shaded style: a hatchback, a taxi, a police
+  cruiser, a sports coupe, a sport bike and a moped. Each one is rigged: the wheels roll and the front ones steer,
+  and the body squats, dives and leans on its suspension and bounces on landings. The headlights, brake,
+  reverse and indicator lights work, along with the police beacons and the taxi sign.
+- Traffic uses the new cars too, in mixed colours, with black cabs in Tokyo and London and the odd police car.
+- Damage: crashes wear the car down. It smokes, then pours black smoke, loses its shine and flashes its hazards,
+  and a wreck only coasts. A damage bar sits in the driving panel, and a roadside repair costs credits.
+- More driving juice:
+  - sparks when you scrape a wall or crash
+  - a split-second hit-stop on big crashes
+  - slow motion on big jumps
+  - anime speed lines when you're flat out
+  - a near-miss bonus for passing traffic close at speed, with a combo for chaining them
+- Call a sports coupe, police cruiser or moped from the on-foot menu.
+- Sound: a synthesised engine that revs through the gears, tyre squeal, crash impacts and a city hum at street level
+  (Settings → Sound to turn it off).
+- Driving feedback: skid marks and tyre smoke when you slide, brake lights, and headlights with a pool of light on
+  the road after dark.
+- A street radar: on foot or driving, a heading-up minimap of the real roads, buildings, traffic and the next race
+  gate replaces the space HUD's cargo and objective panels.
+- A performance overlay for testing (`?perf=1`): frame rate, draw calls, triangles and memory against the budgets.
 - MIT licence, third-party asset notice, contributing guide, code of conduct and security policy.
 - CI build check, Conventional Commit PR titles, release-on-tag workflow and branch/tag rulesets.
 - Earth streets in an urban anime style: ink outlines, a muted city with vivid accents, posters, graffiti,
@@ -24,7 +169,29 @@ All notable changes to this project are documented here. The format follows
 - A closer Zenless Zone Zero grade on the streets: warm peach haze by day and violet at night, softer shading, thin
   tinted ink lines, and manhole covers and oil stains on the roads.
 
+### Changed
+- Characters download about half as much: 28 MB for all of them and their outfits, down from 59 MB (each
+  outfit is now 1.4 to 2.6 MB). The textures are WebP, skin weights, joints and UVs are stored compactly, and blend
+  shape changes too small to see are dropped. They look the same: checked side by side with the originals.
+- The playable characters download about 45% less (104 MB → 59 MB across every outfit; Remi 10.4 → 5.5 MB):
+  `scripts/slim-vrm.mjs` stores each blend shape as a sparse accessor (just the vertices it moves) instead of a
+  dense copy of the whole mesh. It is lossless: every morph target matches the original exactly, and the VRM data
+  is untouched.
+
 ### Fixed
+- Streets in hilly city centres (the Shibuya Scramble sits at the bottom of a valley) no longer have the ground
+  showing through them in pale patches: streets, people and cars now follow the terrain exactly as it is drawn.
+- Mapped sidewalks and crossings are no longer drawn a second time as strips of other paving across the street
+  and its pavements, and station decks and other raised or underground walkways no longer lie on the street.
+  Pedestrian squares such as Hachiko Square are paved as one plaza.
+- The phone garage keeps each car on one row on a phone instead of wrapping the DELIVER button.
+- The glass towers of the 2087 skyline no longer stand in the real streets as noisy mosaics: they fade out near
+  street level, and from afar they read as clean curtain walls with mullions, a sky reflection, and whole floors
+  lit at night.
+- Junction corners: slip roads and short turn lanes no longer get their own kerbed sidewalks, whose kerb stones
+  cut diagonally across the main pavement, and the paving is laid in one continuous pattern where sidewalks meet.
+- Street props are only drawn within about half a kilometre of you, and the busiest pieces are lighter: a frame in
+  New York drew 28.7 million triangles, now 5 million.
 - ENTER EDEN no longer covers BOARD SHIP on phones.
 - Characters' feet no longer sink into pavements and roads; cars and bikes sit on the road surface.
 - The bicycle no longer faces backwards; the rider sits on the saddle, reaches the bars and pedals.

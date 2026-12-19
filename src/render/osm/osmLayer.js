@@ -1,6 +1,25 @@
 import * as THREE from 'three';
 import { toonRamp, streetUniforms, buildingMaterial, roadMaterial } from './osmShaders.js';
-import { StreetProps } from './streetProps.js';
+import { StreetProps, PROP_FAR } from './streetProps.js';
+import { FacadeKit } from './facadeKit.js';
+import { Landmarks } from './landmarks.js';
+
+// the season on the ground, from today's date where you are: fallen leaves through autumn (a few all year),
+// cherry blossom petals for the fortnight they fall in Japan and Korea. Dev: ?season=autumn|blossom|none
+const DEV_SEASON = import.meta.env.DEV ? new URLSearchParams(location.search).get('season') : null;
+const SEASON = new THREE.Vector2();
+function season(lat) {
+  if (DEV_SEASON) return SEASON.set(DEV_SEASON === 'autumn' ? 1 : 0.08, DEV_SEASON === 'blossom' ? 1 : 0);
+  const now = new Date();
+  let doy = (now - new Date(now.getFullYear(), 0, 1)) / 864e5;
+  if (lat < 0) doy = (doy + 182.5) % 365;              // southern hemisphere: seasons turned around
+  const bump = (c, w) => Math.max(0, 1 - Math.abs((((doy - c) % 365) + 547.5) % 365 - 182.5) / w);
+  const tropics = Math.abs(lat) < 23;
+  const leaves = tropics ? 0.06 : 0.08 + 0.92 * Math.min(1, bump(310, 45) * 1.6);  // peaking in early November
+  const blossom = Math.abs(lat) > 30 && Math.abs(lat) < 45 ? Math.min(1, bump(95, 12) * 1.5) : 0; // early April
+  return SEASON.set(leaves, blossom);
+}
+import { setVehicleLook } from '../drive/vehicleModels.js';
 
 // REAL BUILDINGS AND ROADS from OpenStreetMap (© OpenStreetMap contributors), cut into vector tiles by
 // OpenMapTiles and served free by OpenFreeMap. Near the ground the game streams the z14 tiles around
@@ -42,6 +61,8 @@ export class OsmLayer {
     this.roadMat = roadMaterial(this.U, ramp, false);
     this.walkMat = roadMaterial(this.U, ramp, true);
     this.props = new StreetProps(this.U, ramp);
+    this.landmarks = new Landmarks(this, this.U, ramp);
+    setVehicleLook(this.U, ramp); // the hero cars shade like the street
     this.signMats = new Set();
     this.sign = { mesh: null, at: new THREE.Vector3(1e9, 0, 0), origin: null, wait: 0 };
     this.info = { tiles: 0, buildings: 0, loading: 0, error: null };
@@ -83,9 +104,12 @@ export class OsmLayer {
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
+    this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
     this.uCam.value.copy(camPos);
     const night = 1 - day;
     this.U.uNight.value = night;
+    if (info.wet != null) this.U.uWet.value = info.wet;
+    this.landmarks.update(dt, info.lat, info.lon, night);
     this.U.uAmb.value.setRGB(0.03 + 0.37 * day, 0.035 + 0.365 * day, 0.06 + 0.43 * day); // a cool violet-blue fill: shadows read blue, never black
     if (info.fog) this.U.uFog.value.copy(info.fog);
     if (info.fogK != null) this.U.uFogK.value = info.fogK;
@@ -138,20 +162,43 @@ export class OsmLayer {
     }
     // drop meshes that left the ring; forget their data a while later
     let nb = 0, nt = 0, loading = 0, propsBuilt = false;
+    // how far detail is drawn, by quality (phones default to HIGH): small street furniture (bikes, bins, cones,
+    // signs: under 2.5 m) only near you, and at street level the farthest building tiles not at all
+    const q = this.view.app?.quality || 'ultra';
+    const smallFar = q === 'ultra' ? 330 : q === 'high' ? 250 : 200;
+    const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : 330;
+    const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : 2800) : Infinity;
     for (const [key, t] of this.tiles) {
       if (t.state === 'loading') loading++;
       if (want.has(key)) {
         if (t.mesh) {
-          nt++; nb += t.data.b?.count || 0; t.mesh.visible = true;
+          nt++; nb += t.data.b?.count || 0;
           const c = t.mesh.position, S = t.S || 2000, dx = camPos.x - (c.x + S / 2), dz = camPos.z - (c.z + S / 2), d2 = dx * dx + dz * dz;
+          t.mesh.visible = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)) < tileFar;
           const near = info.agl < 700 && d2 < (S * 1.2) ** 2;
           if (near && !t.props && !propsBuilt) { this.buildProps(t); propsBuilt = true; }
-          if (t.props) t.props.visible = near;
+          if (t.props) {
+            t.props.visible = near;
+            // only the cells of street furniture around you are drawn (millions of triangles otherwise)
+            if (near) for (const cg of t.props.children) {
+              const cc = cg.userData.cell;
+              if (!cc) continue;
+              const cd = Math.hypot(camPos.x - c.x - cc.x, camPos.z - c.z - cc.z);
+              cg.visible = cd < propFar;
+              if (cg.visible) for (const m of cg.children) {
+                if (m.userData.small == null) { const g = m.geometry; if (!g) { m.userData.small = false; continue; } g.boundingBox || g.computeBoundingBox(); m.userData.small = g.boundingBox.max.y - g.boundingBox.min.y < 2.5; }
+                if (m.userData.small) m.visible = cd < smallFar;
+              }
+            }
+            // fire escapes, balconies, AC units and window boxes on the walls around you
+            if (near) (this.facade ||= new FacadeKit(this.props.mat, () => this.view.app?.quality)).update(t, camPos.x - c.x, camPos.z - c.z, info.agl);
+            else this.facade?.drop(t);
+          }
           if (t.props && (d2 > (S * 1.9) ** 2 || info.agl > 3000)) this.dropProps(t);
         }
         continue;
       }
-      if (t.mesh) { this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; }
+      if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; this.roadVer = (this.roadVer || 0) + 1; }
       if (t.state !== 'loading' && performance.now() - t.used > 60000) this.tiles.delete(key);
     }
     Object.assign(this.info, { tiles: nt, buildings: nb, loading });
@@ -232,25 +279,38 @@ export class OsmLayer {
   // ROAD_LIFT on a road, path or pavement ribbon at (x, z), else 0. The candidate lines near the query point are
   // cached and refreshed when the point moves on, so this is cheap enough to call per wheel per frame.
   surfaceLift(x, z) {
-    const C = (this.paveCache ||= { x: 1e9, z: 1e9, ver: -1, org: null, list: [] });
-    if (Math.abs(x - C.x) > 40 || Math.abs(z - C.z) > 40 || C.ver !== this.roadVer || C.org !== this.view.origin) {
-      C.x = x; C.z = z; C.ver = this.roadVer; C.org = this.view.origin; C.list.length = 0;
+    // a uniform grid of road and path segments (24 m cells), rebuilt when the roads or the floating origin change.
+    // (It was a single 40 m cache: a crowd spread over a block missed it on nearly every call and rescanned every
+    // road of every tile, 0.7 ms a call, 40 ms a frame in Shibuya.)
+    const S = 24;
+    let I = this.liftGrid;
+    if (!I || I.ver !== this.roadVer || I.org !== this.view.origin || I.n !== this.tiles.size) {
+      I = this.liftGrid = { ver: this.roadVer, org: this.view.origin, n: this.tiles.size, map: new Map() };
       for (const t of this.tiles.values()) {
         if (!t.mesh) continue;
-        for (const r of [...(t.roads || []), ...(t.paths || [])]) {
-          const P = r.pts, w = r.hw + r.sw + 80;
-          for (let k = 0; k < P.length; k += 2) if (Math.abs(P[k] - x) < w && Math.abs(P[k + 1] - z) < w) { C.list.push(r); break; }
+        for (const list of [t.roads, t.paths]) for (const r of list || []) {
+          const P = r.pts, w = r.hw + r.sw + 0.05;
+          for (let k = 0; k + 3 < P.length; k += 2) {
+            const ax = P[k], az = P[k + 1], bx = P[k + 2], bz = P[k + 3];
+            if ((bx - ax) ** 2 + (bz - az) ** 2 < 1e-4) continue;
+            const x0 = Math.floor((Math.min(ax, bx) - w) / S), x1 = Math.floor((Math.max(ax, bx) + w) / S);
+            const z0 = Math.floor((Math.min(az, bz) - w) / S), z1 = Math.floor((Math.max(az, bz) + w) / S);
+            for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+              const key = (i + 32768) * 65536 + (j + 32768);
+              let c = I.map.get(key);
+              if (!c) I.map.set(key, (c = []));
+              c.push(ax, az, bx - ax, bz - az, w * w);
+            }
+          }
         }
       }
     }
-    for (const r of C.list) {
-      const P = r.pts, w = r.hw + r.sw + 0.05, w2 = w * w;
-      for (let k = 0; k + 3 < P.length; k += 2) {
-        const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, L = ex * ex + ez * ez;
-        if (L < 1e-4) continue;
-        let u = ((x - ax) * ex + (z - az) * ez) / L; u = u < 0 ? 0 : u > 1 ? 1 : u;
-        if ((x - ax - ex * u) ** 2 + (z - az - ez * u) ** 2 < w2) return ROAD_LIFT;
-      }
+    const c = I.map.get((Math.floor(x / S) + 32768) * 65536 + (Math.floor(z / S) + 32768));
+    if (!c) return 0;
+    for (let k = 0; k < c.length; k += 5) {
+      const ax = c[k], az = c[k + 1], ex = c[k + 2], ez = c[k + 3];
+      let u = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); u = u < 0 ? 0 : u > 1 ? 1 : u;
+      if ((x - ax - ex * u) ** 2 + (z - az - ez * u) ** 2 < c[k + 4]) return ROAD_LIFT;
     }
     return 0;
   }
@@ -280,7 +340,12 @@ export class OsmLayer {
     S.wait = 0.5;
     const low = agl < 600;
     if (!low) { if (S.mesh) this.dropSigns(); return; }
-    if (S.mesh && S.origin === this.view.origin && Math.hypot(cam.x - S.at.x, cam.z - S.at.z) < 90) return;
+    // rebuilt after 90 m, an origin shift, or when another tile's signs arrive (a mesh built while the city was
+    // still loading would otherwise keep only the first few signs until you moved on)
+    let ready = 0;
+    for (const t of this.tiles.values()) if (t.mesh && t.base && t.data.b?.signs) ready++;
+    if (S.mesh && S.origin === this.view.origin && S.ready === ready && Math.hypot(cam.x - S.at.x, cam.z - S.at.z) < 90) return;
+    S.ready = ready;
     const list = [];
     const v = new THREE.Vector3();
     for (const t of this.tiles.values()) {
@@ -291,7 +356,7 @@ export class OsmLayer {
       for (const s of signs) {
         v.set(s.x, 0, s.z).applyMatrix4(M);
         const d = Math.hypot(v.x - cam.x, v.z - cam.z);
-        if (d < 420) list.push({ s, y0: t.base[s.b], M, asia: !!t.data.region?.asia, d });
+        if (d < 420) list.push({ s, y0: t.base[s.b], M, asia: !!t.data.region?.asia, uk: !!t.data.region?.uk, d });
       }
     }
     list.sort((a, b) => a.d - b.d);
@@ -319,13 +384,14 @@ export class OsmLayer {
     t.props = props;
   }
   dropProps(t) {
+    this.facade?.drop(t);
     t.mesh.remove(t.props);
     this.dispose(t.props);
     t.props = null;
   }
 
   build(t, hz) {
-    if (t.mesh) { this.group.remove(t.mesh); this.dispose(t.mesh); }
+    if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); }
     const g = new THREE.Group();
     const { b, rd } = t.data;
     const S = this.tileSize(t.y);

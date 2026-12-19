@@ -25,127 +25,9 @@ PREVIEW = os.path.abspath(argv[1]) if len(argv) > 1 and argv[1] != '-' else None
 os.makedirs(OUT, exist_ok=True)
 
 
-def reset():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-
-
-# ---------------------------------------------------------------- materials (display sRGB in, linear stored)
-_mats = {}
-
-
-def lin(c):
-    return tuple(((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92 for v in c)
-
-
-def mat(name, rgb):
-    if name in _mats:
-        return _mats[name]
-    m = bpy.data.materials.new(name)
-    m.use_nodes = True
-    b = m.node_tree.nodes.get('Principled BSDF')
-    c = lin(rgb) + (1.0,)
-    b.inputs['Base Color'].default_value = c
-    b.inputs['Roughness'].default_value = 0.6
-    if name.startswith('G_'):
-        b.inputs['Emission Color'].default_value = c
-        b.inputs['Emission Strength'].default_value = 1.0
-    m.diffuse_color = c  # the workbench preview colour
-    _mats[name] = m
-    return m
-
-
-# a small shared palette, in display colour
-C = {
-    'white': (0.94, 0.94, 0.92), 'offwhite': (0.88, 0.87, 0.83), 'grey': (0.62, 0.63, 0.64), 'midgrey': (0.45, 0.46, 0.48),
-    'dark': (0.2, 0.21, 0.23), 'black': (0.09, 0.09, 0.1), 'conc': (0.7, 0.69, 0.66), 'steel': (0.55, 0.58, 0.6),
-    'greenpaint': (0.22, 0.3, 0.28), 'orange': (1.0, 0.45, 0.1), 'yellow': (1.0, 0.82, 0.12), 'red': (0.86, 0.16, 0.16),
-    'wood': (0.55, 0.42, 0.32), 'darkwood': (0.34, 0.26, 0.2), 'chalk': (0.14, 0.2, 0.17), 'soil': (0.3, 0.22, 0.16),
-    'blue': (0.16, 0.42, 0.82), 'bark': (0.42, 0.31, 0.23), 'rubber': (0.13, 0.13, 0.14), 'glassdk': (0.16, 0.19, 0.24),
-}
-
-
-def M(key_or_rgb, prefix=''):
-    if isinstance(key_or_rgb, str):
-        return mat(prefix + key_or_rgb, C[key_or_rgb])
-    return mat(prefix + 'c_%02x%02x%02x' % tuple(int(v * 255) for v in key_or_rgb), key_or_rgb)
-
-
-# ---------------------------------------------------------------- primitives
-def _finish(o, parent, material, bevel=0.0, smooth=False, segs=2):
-    o.data.materials.clear()
-    o.data.materials.append(material)
-    o.parent = parent
-    if bevel > 0:
-        md = o.modifiers.new('bevel', 'BEVEL')
-        md.width = bevel
-        md.segments = segs
-        md.limit_method = 'ANGLE'
-        md.angle_limit = math.radians(40)
-    if smooth:
-        for p in o.data.polygons:
-            p.use_smooth = True
-    return o
-
-
-def box(parent, material, size, loc, rot=(0, 0, 0), bevel=0.0):
-    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
-    o = bpy.context.object
-    o.scale = size
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    return _finish(o, parent, material, bevel)
-
-
-def cyl(parent, material, r, h, loc, rot=(0, 0, 0), verts=12, r2=None, smooth=True, bevel=0.0, cap=True):
-    if r2 is None:
-        bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=h, location=loc, rotation=rot, end_fill_type='NGON' if cap else 'NOTHING')
-    else:
-        bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r, radius2=r2, depth=h, location=loc, rotation=rot, end_fill_type='NGON' if cap else 'NOTHING')
-    o = _finish(bpy.context.object, parent, material, bevel, smooth)
-    if smooth:  # keep the caps flat: only the sides are smooth
-        for p in o.data.polygons:
-            p.use_smooth = abs(p.normal.z) < 0.7 if rot == (0, 0, 0) else p.use_smooth
-    return o
-
-
-def ball(parent, material, r, loc, scale=(1, 1, 1), sub=2):
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=sub, radius=r, location=loc)
-    o = bpy.context.object
-    o.scale = scale
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    return _finish(o, parent, material, 0, True)
-
-
-def ring(parent, material, R, r, loc, rot=(0, 0, 0), maj=20, mn=6):
-    bpy.ops.mesh.primitive_torus_add(major_radius=R, minor_radius=r, major_segments=maj, minor_segments=mn, location=loc, rotation=rot)
-    return _finish(bpy.context.object, parent, material, 0, True)
-
-
-def tube(parent, material, a, b, r, verts=8):
-    a, b = Vector(a), Vector(b)
-    d = b - a
-    o = cyl(parent, material, r, d.length, (a + b) / 2, verts=verts)
-    o.rotation_euler = d.to_track_quat('Z', 'Y').to_euler()
-    bpy.context.view_layer.update()
-    return o
-
-
-def asset(name):
-    e = bpy.data.objects.new('asset_' + name, None)
-    bpy.context.scene.collection.objects.link(e)
-    return e
-
-
-def marker(parent, name, loc):
-    e = bpy.data.objects.new(name, None)
-    bpy.context.scene.collection.objects.link(e)
-    e.parent = parent
-    e.location = loc
-    return e
-
-
-def place(e, x):
-    """Spread the assets out along X (for the preview only: the game reads each asset relative to its own root)."""
-    e.location.x = x
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from toolkit import *  # noqa: E402,F401,F403  (materials, primitives, preview)
+from toolkit import _finish  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------- the assets
@@ -165,12 +47,9 @@ def vending():
         for c in range(6):
             col = accents[(r * 5 + c * 3) % len(accents)]
             x = -0.32 + c * 0.128
-            if (r + c) % 3 == 0:
-                cyl(e, mat('G_' + 'p%d' % ((r * 5 + c * 3) % len(accents)), col), 0.038, 0.13, (x, -0.42, z + 0.07), verts=8)
-            else:
-                cyl(e, mat('G_' + 'p%d' % ((r * 5 + c * 3) % len(accents)), col), 0.036, 0.17, (x, -0.42, z + 0.09), verts=8)
-                cyl(e, mat('G_' + 'p%d' % ((r * 5 + c * 3) % len(accents)), col), 0.018, 0.04, (x, -0.42, z + 0.2), verts=6)
-            box(e, M((0.1, 0.45, 0.95) if c % 2 else (0.95, 0.25, 0.3)), (0.05, 0.03, 0.025), (x, -0.39, z - 0.035), bevel=0.006)
+            tall = (r + c) % 3 != 0  # cans and bottles
+            cyl(e, mat('G_' + 'p%d' % ((r * 5 + c * 3) % len(accents)), col), 0.037, 0.19 if tall else 0.13, (x, -0.42, z + (0.1 if tall else 0.07)), r2=0.02 if tall else None, verts=6)
+            box(e, M((0.1, 0.45, 0.95) if c % 2 else (0.95, 0.25, 0.3)), (0.05, 0.03, 0.025), (x, -0.39, z - 0.035))
     # the lower front: a logo band, the coin and card panel, the pickup flap
     box(e, M('red'), (0.9, 0.02, 0.12), (0, -0.375, 0.68))
     box(e, M('midgrey'), (0.2, 0.04, 0.32), (0.33, -0.375, 0.42), bevel=0.012)
@@ -179,8 +58,7 @@ def vending():
     box(e, M('dark'), (0.6, 0.06, 0.2), (-0.1, -0.37, 0.24), bevel=0.02)
     box(e, M('black'), (0.54, 0.02, 0.15), (-0.1, -0.395, 0.24))
     # side vents and a sticker
-    for i in range(5):
-        box(e, M('midgrey'), (0.02, 0.4, 0.015), (0.505, 0.05, 0.2 + i * 0.05))
+    box(e, M('midgrey'), (0.02, 0.4, 0.22), (0.505, 0.05, 0.3))  # side vent panel
     box(e, M('yellow'), (0.012, 0.16, 0.16), (-0.506, -0.1, 1.1))
     return e
 
@@ -308,7 +186,7 @@ def planter():
     box(e, M('soil'), (0.82, 0.38, 0.04), (0, 0, 0.43))
     leaf = M('white', 'T_')
     for x, y, z, r in [(-0.24, 0, 0.62, 0.26), (0.06, 0.04, 0.66, 0.3), (0.3, -0.04, 0.6, 0.24), (-0.05, -0.08, 0.84, 0.2), (0.2, 0.06, 0.82, 0.17)]:
-        ball(e, leaf, r, (x, y, z), sub=2)
+        ball(e, leaf, r, (x, y, z), sub=1)
     for x in (-0.3, 0.12):   # a few flowers
         ball(e, M((1.0, 0.4, 0.62)), 0.05, (x, -0.2, 0.74), sub=1)
     ball(e, M('yellow'), 0.05, (0.32, -0.18, 0.7), sub=1)
@@ -368,27 +246,20 @@ def pole():
     two transformer cans, a number plate and a small lamp arm out over the road (-Y). The cross-arms run across the
     street (along Y), at 9.6 m and 8.9 m: the game hangs the wires that run along the street from their insulators."""
     e = asset('pole')
-    cyl(e, M('conc'), 0.18, 10.6, (0, 0, 5.3), r2=0.12, verts=12)
+    cyl(e, M('conc'), 0.18, 10.6, (0, 0, 5.3), r2=0.12, verts=8)
     for i in range(9):  # the yellow and black guard
-        cyl(e, M('yellow' if i % 2 == 0 else 'black'), 0.19, 0.2, (0, 0, 0.1 + i * 0.2), verts=12, cap=False)
+        cyl(e, M('yellow' if i % 2 == 0 else 'black'), 0.19, 0.2, (0, 0, 0.1 + i * 0.2), verts=8, cap=False)
     box(e, M('blue'), (0.02, 0.24, 0.34), (0.19, 0, 2.6))       # the pole number plate
     box(e, M('white'), (0.022, 0.18, 0.05), (0.19, 0, 2.66))
-    for i in range(10):  # step bolts, alternating sides
-        z = 2.4 + i * 0.45
-        a = math.pi / 2 if i % 2 else -math.pi / 2
-        cyl(e, M('steel'), 0.018, 0.34, (math.cos(a) * 0.17, math.sin(a) * 0.17, z), rot=(math.pi / 2, 0, a + math.pi / 2), verts=5)
     for z, w in ((9.6, 1.9), (8.9, 1.5)):
         box(e, M('dark'), (0.1, w, 0.1), (0, 0, z), bevel=0.01)
         tube(e, M('dark'), (0, -w * 0.35, z - 0.05), (0, 0, z - 0.45), 0.02, verts=4)
         for k in range(3 if w > 1.6 else 2):
             y = -w / 2 + 0.12 + k * (w - 0.24) / (2 if w > 1.6 else 1)
-            cyl(e, M('white'), 0.045, 0.14, (0, y, z + 0.12), verts=8)
-            cyl(e, M('white'), 0.06, 0.02, (0, y, z + 0.1), verts=8)
+            cyl(e, M('white'), 0.05, 0.14, (0, y, z + 0.12), verts=6)
     for y, z in ((0.32, 8.1), (-0.32, 7.4)):
-        cyl(e, M('grey'), 0.22, 0.75, (0.3, y, z), verts=14)
-        cyl(e, M('midgrey'), 0.24, 0.05, (0.3, y, z + 0.4), verts=14)
-        for k in range(3):
-            box(e, M('midgrey'), (0.02, 0.1, 0.5), (0.3 + math.cos(k * 2.1) * 0.23, y + math.sin(k * 2.1) * 0.23, z), rot=(0, 0, k * 2.1))
+        cyl(e, M('grey'), 0.22, 0.75, (0.3, y, z), verts=10)
+        cyl(e, M('midgrey'), 0.24, 0.05, (0.3, y, z + 0.4), verts=10)
         tube(e, M('dark'), (0.3, y, z + 0.4), (0.0, 0, 8.9), 0.015, verts=4)
     tube(e, M('dark'), (0, 0, 6.0), (0, -1.0, 6.05), 0.03)
     box(e, M('dark'), (0.2, 0.36, 0.1), (0, -1.05, 5.98), bevel=0.03)
@@ -408,10 +279,11 @@ def signal(side):
     tube(e, g, (0, 0, 4.6), (s * 1.6, 0, 5.2), 0.035)
     hx = s * 2.6
     box(e, M('midgrey'), (1.15, 0.24, 0.36), (hx, 0, 5.05), bevel=0.04)
-    for k, col in enumerate([(0.1, 0.95, 0.75), (0.45, 0.35, 0.1), (0.45, 0.1, 0.1)]):
+    # the lenses are dark: the game lights the one its junction's phase calls for, at the lamp_* markers
+    for k, col in enumerate([(0.1, 0.3, 0.26), (0.36, 0.3, 0.12), (0.34, 0.1, 0.1)]):
         x = hx + s * (-0.36 + k * 0.36)
-        lit = k == 0
-        cyl(e, mat('G_go', col) if lit else M(col), 0.13, 0.03, (x, -0.125, 5.05), rot=(math.pi / 2, 0, 0), verts=16)
+        cyl(e, M(col), 0.13, 0.03, (x, -0.125, 5.05), rot=(math.pi / 2, 0, 0), verts=16)
+        marker(e, 'lamp_%d' % k, (x, -0.15, 5.05))  # 0 green, 1 amber, 2 red
         # a visor over each lamp: an open half tube
         bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.16, depth=0.2, location=(x, -0.22, 5.05), rotation=(math.pi / 2, 0, 0), end_fill_type='NOTHING')
         v = bpy.context.object
@@ -424,8 +296,10 @@ def signal(side):
         v.modifiers.new('solid', 'SOLIDIFY').thickness = 0.015
     # pedestrian signal (red man lit), a blue road-name sign
     box(e, M('midgrey'), (0.32, 0.22, 0.62), (s * 0.24, -0.05, 2.75), bevel=0.03)
-    box(e, mat('G_stop', (1.0, 0.25, 0.2)), (0.24, 0.02, 0.22), (s * 0.24, -0.165, 2.88))
-    box(e, M((0.3, 0.32, 0.34)), (0.24, 0.02, 0.22), (s * 0.24, -0.165, 2.6))
+    box(e, M((0.32, 0.12, 0.1)), (0.24, 0.02, 0.22), (s * 0.24, -0.165, 2.88))
+    box(e, M((0.1, 0.26, 0.22)), (0.24, 0.02, 0.22), (s * 0.24, -0.165, 2.6))
+    marker(e, 'walk_stop', (s * 0.24, -0.18, 2.88))
+    marker(e, 'walk_go', (s * 0.24, -0.18, 2.6))
     box(e, M('blue'), (1.2, 0.03, 0.34), (s * 1.0, -0.05, 4.62), bevel=0.01)
     box(e, M('white'), (0.9, 0.035, 0.06), (s * 1.0, -0.06, 4.66))
     box(e, M('white'), (0.6, 0.035, 0.04), (s * 1.0, -0.06, 4.55))
@@ -461,7 +335,7 @@ def shrub():
     e = asset('shrub')
     leaf = M('white', 'T_')
     for x, y, z, r in [(0, 0, 0.55, 0.62), (0.5, 0.2, 0.42, 0.46), (-0.48, -0.22, 0.4, 0.44), (0.1, -0.42, 0.4, 0.4), (-0.1, 0.45, 0.42, 0.4)]:
-        ball(e, leaf, r, (x, y, z), scale=(1, 1, 0.85), sub=2)
+        ball(e, leaf, r, (x, y, z), scale=(1, 1, 0.85), sub=1)
     marker(e, 'crown', (0, 0, 0.35))
     return e
 
@@ -507,9 +381,116 @@ def tank():
     return e
 
 
+# ---------------------------------------------------------------- facade kit (wall-mounted, placed near the camera)
+# Wall plane at y = 0, the piece stands out toward -Y (front); the game lines each one up with the windows the facade
+# shader paints (src/render/osm/facadeKit.js).
+def fescape(flip):
+    """A New York fire escape landing over two bays (5.6 m): grated floor, a railing, and the stair up to the next
+    storey (3.5 m) running left to right ('a') or right to left ('b')."""
+    e = asset('fescape_' + ('b' if flip else 'a'))
+    ir = M('black')
+    W, D = 5.6, 1.0
+    box(e, ir, (W, D, 0.05), (0, -D / 2, 0.025))  # landing
+    for i in range(1, 8):
+        box(e, M('dark'), (0.02, D - 0.06, 0.055), (-W / 2 + i * W / 8, -D / 2, 0.03))  # grating bars
+    for x in (-W / 2, W / 2):  # end rails
+        tube(e, ir, (x, 0, 0.95), (x, -D, 0.95), 0.018)
+    tube(e, ir, (-W / 2, -D, 0.95), (W / 2, -D, 0.95), 0.022)  # top rail
+    tube(e, ir, (-W / 2, -D, 0.5), (W / 2, -D, 0.5), 0.014)
+    for i in range(0, 15):
+        x = -W / 2 + i * W / 14
+        box(e, ir, (0.02, 0.02, 0.95), (x, -D, 0.475))
+    for x in (-W / 2, W / 2):
+        tube(e, ir, (x, -D, 0.0), (x, 0, -0.55), 0.02)  # brackets under the landing
+    # the stair: two stringers and treads, from this landing up to the next
+    sg = -1 if flip else 1
+    x0, x1, z1, y = -sg * 2.1, sg * 1.9, 3.5, -0.55
+    for dy in (-0.22, 0.22):
+        tube(e, ir, (x0, y + dy, 0.05), (x1, y + dy, z1), 0.02)
+    n = 13
+    for i in range(1, n):
+        t = i / n
+        box(e, M('dark'), (0.14, 0.46, 0.02), (x0 + (x1 - x0) * t, y, 0.05 + (z1 - 0.05) * t))
+    tube(e, ir, (x0, y - 0.24, 0.95), (x1, y - 0.24, z1 + 0.9), 0.014)  # hand rail
+    return e
+
+
+def balcony():
+    """A Haussmann continuous balcony, one bay (2.6 m): a stone slab on corbels and wrought-iron railing with curls."""
+    e = asset('balcony')
+    W, D = 2.6, 0.62
+    box(e, M('stone'), (W, D, 0.14), (0, -D / 2, -0.07), bevel=0.02)
+    for x in (-0.65, 0.65):
+        box(e, M('stone'), (0.18, 0.42, 0.3), (x, -0.21, -0.28), bevel=0.03)  # corbels
+    ir = M('black')
+    tube(e, ir, (-W / 2, -D + 0.04, 0.96), (W / 2, -D + 0.04, 0.96), 0.026, verts=6)
+    box(e, ir, (W, 0.02, 0.03), (0, -D + 0.04, 0.08))
+    box(e, ir, (W, 0.02, 0.025), (0, -D + 0.04, 0.82))
+    for i in range(16):
+        x = -W / 2 + (i + 0.5) * W / 16
+        box(e, ir, (0.016, 0.016, 0.74), (x, -D + 0.04, 0.45))
+    for i in range(4):  # ironwork curls
+        x = -W / 2 + (i + 0.5) * W / 4
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.13, minor_radius=0.012, major_segments=10, minor_segments=3,
+                                         location=(x, -D + 0.04, 0.45), rotation=(math.pi / 2, 0, 0))
+        o = bpy.context.object
+        _finish(o, e, ir, 0.0, False, 1)
+    return e
+
+
+def balconette():
+    """A Haussmann balconette: a shallow iron guard across one French window (1.4 m)."""
+    e = asset('balconette')
+    W, D = 1.4, 0.22
+    box(e, M('stone'), (W + 0.1, D + 0.04, 0.1), (0, -D / 2, -0.05), bevel=0.015)
+    ir = M('black')
+    for z in (0.06, 0.74):
+        box(e, ir, (W, 0.025, 0.03), (0, -D, z))
+    for x in (-W / 2, W / 2):
+        box(e, ir, (0.025, D, 0.025), (x, -D / 2, 0.74))
+    for i in range(8):
+        x = -W / 2 + (i + 0.5) * W / 8
+        box(e, ir, (0.014, 0.014, 0.68), (x, -D, 0.4))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.16, minor_radius=0.012, major_segments=10, minor_segments=3,
+                                     location=(0, -D, 0.4), rotation=(math.pi / 2, 0, 0))
+    _finish(bpy.context.object, e, ir, 0.0, False, 1)
+    return e
+
+
+def ac_wall():
+    """An outdoor AC unit on wall brackets: the East Asian (and New York) facade's signature."""
+    e = asset('ac_wall')
+    box(e, M('acwhite'), (0.8, 0.28, 0.56), (0, -0.2, 0.28), bevel=0.025)
+    cyl(e, M('dark'), 0.2, 0.03, (-0.1, -0.345, 0.28), rot=(math.pi / 2, 0, 0), verts=18)
+    for i in range(5):
+        box(e, M('midgrey'), (0.4, 0.012, 0.012), (-0.1, -0.36, 0.14 + i * 0.07))  # fan guard bars
+    for x in (0.25, 0.33):
+        box(e, M('midgrey'), (0.03, 0.012, 0.4), (x, -0.345, 0.28))  # side louvres
+    for x in (-0.3, 0.3):
+        box(e, M('steel'), (0.04, 0.36, 0.04), (x, -0.18, -0.02))  # brackets
+        tube(e, M('steel'), (x, 0, -0.3), (x, -0.34, -0.02), 0.015)
+    tube(e, M('acwhite'), (0.4, -0.15, 0.2), (0.55, 0, 0.2), 0.03)  # the pipe cover into the wall
+    return e
+
+
+def window_box():
+    """A London window box: a painted planter under the sill with flowers (tinted per window)."""
+    e = asset('window_box')
+    box(e, M('darkwood'), (1.0, 0.22, 0.2), (0, -0.13, 0.1), bevel=0.02)
+    for x in (-0.36, 0.36):
+        box(e, M('black'), (0.04, 0.2, 0.04), (x, -0.1, -0.04))
+    fl = M('white', 'T_')
+    for i, (x, z, r) in enumerate([(-0.38, 0.25, 0.09), (-0.18, 0.28, 0.11), (0.02, 0.24, 0.09), (0.22, 0.29, 0.1), (0.4, 0.25, 0.08)]):
+        ball(e, M('leaf'), r * 1.05, (x, -0.13, z - 0.02), sub=1)
+        ball(e, fl, r * 0.55, (x + 0.03, -0.2, z + 0.05), sub=1)
+    marker(e, 'crown', (0, -0.13, 0.15))
+    return e
+
+
 def build_all():
     builders = [vending, bicycle, scooter, cone, barrier, aboard, planter, hydrant, trash, lamp, pole,
-                lambda: signal('R'), lambda: signal('L'), tree, conifer, shrub, watertower, tank]
+                lambda: signal('R'), lambda: signal('L'), tree, conifer, shrub, watertower, tank,
+                lambda: fescape(False), lambda: fescape(True), balcony, balconette, ac_wall, window_box]
     x = 0.0
     for b in builders:
         e = b()
@@ -524,43 +505,8 @@ def export():
     print(f'EXPORTED {path} ({os.path.getsize(path) // 1024} KB)')
 
 
-def preview():
-    """Workbench renders of each asset (flat colours, cavity and outlines), for checking the look."""
-    if not PREVIEW:
-        return
-    os.makedirs(PREVIEW, exist_ok=True)
-    sc = bpy.context.scene
-    sc.render.engine = 'BLENDER_WORKBENCH'
-    sh = sc.display.shading
-    sh.light = 'STUDIO'
-    sh.color_type = 'MATERIAL'
-    sh.show_cavity = True
-    sh.show_object_outline = True
-    sh.show_shadows = True
-    sc.render.resolution_x, sc.render.resolution_y = 520, 520
-    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
-    sc.collection.objects.link(cam)
-    sc.camera = cam
-    for root in [o for o in sc.objects if o.name.startswith('asset_')]:
-        kids = [o for o in root.children_recursive if o.type == 'MESH']
-        others = [o for o in sc.objects if o.type == 'MESH' and o not in kids]
-        for o in others:
-            o.hide_render = True
-        for o in kids:
-            o.hide_render = False
-        pts = [o.matrix_world @ Vector(c) for o in kids for c in o.bound_box]
-        lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-        hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-        c, rad = (lo + hi) / 2, (hi - lo).length / 2
-        cam.location = c + Vector((0.9, -1.4, 0.55)).normalized() * rad * 3.0
-        cam.rotation_euler = (c - cam.location).to_track_quat('-Z', 'Y').to_euler()
-        bpy.context.view_layer.update()
-        sc.render.filepath = os.path.join(PREVIEW, root.name[6:] + '.png')
-        bpy.ops.render.render(write_still=True)
-
-
 reset()
 build_all()
 export()
-preview()
+preview(PREVIEW)
 print('DONE')

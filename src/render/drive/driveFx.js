@@ -1,0 +1,271 @@
+import * as THREE from 'three';
+
+// DRIVING FEEDBACK: skid marks laid on the road when the tyres slide, puffs of tyre smoke, sparks when you scrape
+// a wall or crash, smoke from a damaged engine, anime speed lines when you're flat out, and the car's own lights
+// (the Blender-kit cars' lamps light up: headlights, brake, reverse, indicators, police beacons, taxi sign; a
+// glow halo sits on each and the headlights throw a pool of light ahead after dark). All of it is cheap: ring
+// buffers of quads and sprites, and a few additive cards.
+
+const MARKS = 600;   // skid quads kept (per world; the oldest are reused)
+const PUFFS = 120;
+const SPARKS = 90;
+const LINES = 44;    // speed lines
+
+function glowTexture(stops) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [o, col] of stops) r.addColorStop(o, col);
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export class DriveFx {
+  constructor(scene) {
+    this.scene = scene;
+    // skid marks: MARKS quads, each two triangles, written in place; the alpha fades with age in the colour
+    const g = new THREE.BufferGeometry();
+    this.mPos = new Float32Array(MARKS * 4 * 3);
+    this.mCol = new Float32Array(MARKS * 4 * 4);
+    const idx = new Uint32Array(MARKS * 6);
+    for (let i = 0; i < MARKS; i++) idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6);
+    g.setAttribute('position', new THREE.BufferAttribute(this.mPos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.mCol, 4).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    this.marks = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true }));
+    this.marks.frustumCulled = false;
+    this.marks.renderOrder = 1;
+    scene.add(this.marks);
+    this.mNext = 0;
+    this.last = [null, null]; // the last point laid by each rear tyre
+    // tyre smoke: a pool of soft sprites
+    const smokeTex = glowTexture([[0, 'rgba(235,235,240,0.9)'], [0.5, 'rgba(220,220,228,0.35)'], [1, 'rgba(220,220,228,0)']]);
+    this.puffs = [];
+    for (let i = 0; i < PUFFS; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0 }));
+      s.visible = false; scene.add(s);
+      this.puffs.push({ s, life: 0, max: 1, v: new THREE.Vector3() });
+    }
+    this.pNext = 0;
+    // sparks: tiny additive sprites that fly, fall and fade
+    const sparkTex = glowTexture([[0, 'rgba(255,255,235,1)'], [0.25, 'rgba(255,210,110,0.9)'], [1, 'rgba(255,120,20,0)']]);
+    this.sparks = [];
+    for (let i = 0; i < SPARKS; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      sp.visible = false; scene.add(sp);
+      this.sparks.push({ s: sp, life: 0, max: 1, v: new THREE.Vector3() });
+    }
+    this.sNext = 0;
+    // speed lines: thin tapered streaks round the edge of the view, rushing outward (drawn over everything)
+    const lc = document.createElement('canvas'); lc.width = 4; lc.height = 64;
+    const lg = lc.getContext('2d'), gr = lg.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    lg.fillStyle = gr; lg.fillRect(0, 0, 4, 64);
+    const lineTex = new THREE.CanvasTexture(lc);
+    this.lineMat = new THREE.MeshBasicMaterial({ map: lineTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false });
+    this.lines = new THREE.Group();
+    this.lines.visible = false;
+    const lgeo = new THREE.PlaneGeometry(1, 1);
+    for (let i = 0; i < LINES; i++) {
+      const m = new THREE.Mesh(lgeo, this.lineMat);
+      m.renderOrder = 999; m.frustumCulled = false;
+      m.userData = { a: Math.random() * Math.PI * 2, r: 0.5 + Math.random() * 0.8, len: 0.15 + Math.random() * 0.35, w: 0.003 + Math.random() * 0.005 };
+      this.lines.add(m);
+    }
+    scene.add(this.lines);
+    this.redTex = glowTexture([[0, 'rgba(255,90,70,1)'], [0.35, 'rgba(255,30,20,0.6)'], [1, 'rgba(255,0,0,0)']]);
+    this.headTex = glowTexture([[0, 'rgba(255,248,225,1)'], [0.3, 'rgba(255,240,200,0.55)'], [1, 'rgba(255,230,180,0)']]);
+    this.poolTex = (() => { // a soft oval pool, brightest near the car
+      // (a round gradient fading to nothing well inside the square, stretched long by the plane: no hard edges)
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const x = c.getContext('2d'), r = x.createRadialGradient(64, 96, 2, 64, 72, 58);
+      r.addColorStop(0, 'rgba(255,240,205,0.85)'); r.addColorStop(0.45, 'rgba(255,235,195,0.3)'); r.addColorStop(1, 'rgba(255,230,190,0)');
+      x.fillStyle = r; x.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+  }
+
+  // lights on a car: brake glows at the rear corners, headlight glows and a light pool on the road ahead
+  rig(car) {
+    if (car.fx && (car.fx.kit || !car.rig)) return car.fx;
+    if (car.fx) { // the kit model arrived: move the halos onto its lamps
+      const A = car.rig.anchors, put = (list, pts, dz) => list.forEach((s, i) => { const p = pts?.[i] || pts?.[0]; if (p) s.position.set(p.x, p.y, p.z + dz); });
+      put(car.fx.brake, A.brake, 0.06); put(car.fx.head, A.head, -0.06);
+      car.fx.kit = true;
+      return car.fx;
+    }
+    const L = car.len, W = car.wid, bike = car.spec.bike;
+    const add = (tex, size, x, y, z) => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+      s.scale.setScalar(size); s.position.set(x, y, z); car.group.add(s); return s;
+    };
+    const xs = bike ? [0] : [-W * 0.36, W * 0.36];
+    const fx = {
+      brake: xs.map((x) => add(this.redTex, bike ? 0.28 : 0.34, x, bike ? 0.85 : 0.8, L * 0.5)),
+      head: xs.map((x) => add(this.headTex, bike ? 0.5 : 0.55, x, bike ? 1.0 : 0.68, -L * 0.5)),
+      pool: new THREE.Mesh(new THREE.PlaneGeometry(bike ? 5 : 8, 18), new THREE.MeshBasicMaterial({ map: this.poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: true })),
+    };
+    fx.pool.rotation.x = -Math.PI / 2;
+    fx.pool.position.set(0, 0.06, -L * 0.5 - 7);
+    car.group.add(fx.pool);
+    return (car.fx = fx);
+  }
+
+  // the kit car's lamps: what the driver is doing decides which are lit
+  lamps(car, night, dt, time) {
+    const r = car.rig;
+    if (!r) return;
+    const L = r.lights, k = Math.min(1, dt * 18);
+    const ease = (key, v) => { if (L[key]) L[key].emissiveIntensity += (v - L[key].emissiveIntensity) * k; };
+    const snap = (key, v) => { if (L[key]) L[key].emissiveIntensity = v; };
+    const dark = night > 0.3, blink = (time * 1.6) % 1 < 0.5 ? 1 : 0;
+    const hazard = car.health < 0.25, slow = Math.abs(car.speed) < 9, st = car.inSteer || 0;
+    ease('head', car.wrecked ? 0 : dark ? 2.4 : 0.35);
+    ease('brake', car.braking ? 2.8 : dark ? 0.9 : 0.04);
+    ease('rev', car.speed < -0.3 && car.inThrottle < 0 ? 2.2 : 0);
+    snap('indL', blink * (hazard || (slow && st < -0.3) ? 2.4 : 0));
+    snap('indR', blink * (hazard || (slow && st > 0.3) ? 2.4 : 0));
+    ease('sign', dark ? 1.8 : 0.6);
+    if (car.spec.siren) { // a fast red-blue double flash
+      const ph = (time * 2.2) % 1, f = (a) => (ph > a && ph < a + 0.08) || (ph > a + 0.14 && ph < a + 0.22) ? 3.2 : 0.15;
+      snap('beaconR', f(0)); snap('beaconB', f(0.5));
+    }
+    // a battered car loses its shine
+    if (r.paint) { r.paintBase = r.paintBase || r.paint.color.clone(); r.paint.color.copy(r.paintBase).multiplyScalar(0.45 + 0.55 * car.health); }
+  }
+
+  // a car left behind: lights out
+  park(car) {
+    if (car.fx) { for (const m of [...car.fx.brake, ...car.fx.head, car.fx.pool]) m.material.opacity = 0; car.fx.pool.visible = false; }
+    if (car.rig) for (const [k, m] of Object.entries(car.rig.lights)) m.emissiveIntensity = k === 'sign' ? 0.5 : 0;
+    car.braking = false; car.slip = 0;
+  }
+
+  // per frame for the player's car: night 0..1, ground(x, z) → height
+  update(dt, car, night, ground, camera, time = 0) {
+    const fx = this.rig(car);
+    this.lamps(car, night, dt, time);
+    const braking = car.braking ? 1 : 0, kit = !!car.rig;
+    for (const b of fx.brake) b.material.opacity += ((night > 0.3 ? 0.25 : 0) + braking * (kit ? 0.45 : 0.6) - b.material.opacity) * Math.min(1, dt * 14);
+    const on = night > 0.3 && !car.wrecked ? 1 : 0;
+    for (const h of fx.head) h.material.opacity += (on * (kit ? 0.7 : 0.9) - h.material.opacity) * Math.min(1, dt * 6);
+    fx.pool.material.opacity += (on * 0.32 - fx.pool.material.opacity) * Math.min(1, dt * 6);
+    fx.pool.visible = fx.pool.material.opacity > 0.01;
+
+    const fwx0 = Math.sin(car.yaw), fwz0 = -Math.cos(car.yaw);
+    // scraping a wall: a shower of sparks from the contact point
+    if (car.scrape) {
+      const S = car.scrape;
+      for (let i = 0, n = Math.random() < S.k * dt * 90 ? 1 + Math.floor(S.k * 3) : 0; i < n; i++) this.spark(S.x, S.y, S.z, car.vel, 0.5 + S.k);
+      car.scrape = null;
+    }
+    // a damaged engine smokes: grey, then thick and black
+    if (car.health < 0.5 && Math.random() < (0.5 - car.health) * dt * 26) {
+      const h = car.health, c = 0.62 - (0.5 - h) * 1.0;
+      this.puff(car.pos.x + fwx0 * car.len * 0.33, car.pos.y + (car.spec.bike ? 0.7 : 1.0), car.pos.z + fwz0 * car.len * 0.33, 1, c, 1.6 + (0.5 - h) * 3);
+    }
+
+    // skid marks and smoke from the rear tyres when they slide (or spin up from a standing start)
+    const slip = car.air ? 0 : car.slip;
+    const fwx = Math.sin(car.yaw), fwz = -Math.cos(car.yaw), rx = Math.cos(car.yaw), rz = Math.sin(car.yaw);
+    const tyres = car.spec.bike ? [0] : [-car.wid * 0.4, car.wid * 0.4];
+    tyres.forEach((off, k) => {
+      const x = car.pos.x - fwx * car.len * 0.33 + rx * off, z = car.pos.z - fwz * car.len * 0.33 + rz * off;
+      const y = ground(x, z) + 0.04;
+      if (slip > 0.25) {
+        const p = this.last[k];
+        if (p && Math.hypot(x - p.x, z - p.z) > 0.25 && Math.hypot(x - p.x, z - p.z) < 3) this.mark(p, { x, y, z }, car.spec.bike ? 0.12 : 0.2, Math.min(0.55, slip * 0.6), rx, rz);
+        if (!p || Math.hypot(x - p.x, z - p.z) > 0.25) this.last[k] = { x, y, z };
+        if (Math.random() < slip * dt * 30) this.puff(x, y + 0.2, z, slip, 1, 1);
+      } else this.last[k] = null;
+    });
+    for (const p of this.puffs) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      const a = Math.max(0, p.life / p.max);
+      p.s.position.addScaledVector(p.v, dt);
+      p.s.scale.setScalar((0.8 + (1 - a) * 3.2) * p.grow);
+      p.s.material.opacity = a * (p.dark ? 0.6 : 0.45);
+      if (p.life <= 0) p.s.visible = false;
+    }
+    for (const p of this.sparks) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      p.v.y -= 9.8 * dt;
+      p.s.position.addScaledVector(p.v, dt);
+      const a = Math.max(0, p.life / p.max);
+      p.s.scale.setScalar(0.06 + a * 0.16);
+      p.s.material.opacity = a;
+      if (p.life <= 0) p.s.visible = false;
+    }
+  }
+
+  // flat out (or boosting): streaks rush out past the edge of the view (call after the camera has moved)
+  speedLines(dt, car, camera) {
+    const v = Math.abs(car.speed);
+    const want = THREE.MathUtils.smoothstep(v, 26, 44) * 0.55;
+    this.lineMat.opacity += (want - this.lineMat.opacity) * Math.min(1, dt * 4);
+    this.lines.visible = this.lineMat.opacity > 0.01;
+    if (!this.lines.visible) return;
+    const d = Math.max(1, camera.near * 2), hh = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * d, hw = hh * camera.aspect;
+    this.lines.position.copy(camera.position);
+    this.lines.quaternion.copy(camera.quaternion);
+    for (const m of this.lines.children) {
+      const u = m.userData;
+      u.r += dt * (0.8 + v * 0.05) * (0.6 + u.len);
+      if (u.r > 1.5) { u.r = 0.55 + Math.random() * 0.3; u.a = Math.random() * Math.PI * 2; }
+      const x = Math.cos(u.a) * u.r * hw, y = Math.sin(u.a) * u.r * hh;
+      m.position.set(x, y, -d);
+      m.rotation.set(0, 0, Math.atan2(y, x) - Math.PI / 2);
+      m.scale.set(u.w * hh * 2, u.len * hh * (0.6 + v / 60), 1);
+    }
+  }
+
+  spark(x, y, z, vel, k) {
+    const p = this.sparks[this.sNext]; this.sNext = (this.sNext + 1) % SPARKS;
+    p.max = p.life = 0.25 + Math.random() * 0.35;
+    p.s.position.set(x, y, z); p.s.visible = true;
+    p.v.set(vel.x * 0.5 + (Math.random() - 0.5) * 6 * k, 1 + Math.random() * 3.5 * k, vel.z * 0.5 + (Math.random() - 0.5) * 6 * k);
+  }
+
+  // a crash: a burst from where the car hit (or its nose)
+  sparkBurst(car, impact) {
+    const n = Math.min(40, Math.round(impact * 1.5));
+    const S = car.scrape, x = S ? S.x : car.pos.x + Math.sin(car.yaw) * car.len * 0.5, z = S ? S.z : car.pos.z - Math.cos(car.yaw) * car.len * 0.5;
+    for (let i = 0; i < n; i++) this.spark(x, car.pos.y + 0.5, z, car.vel, 1.4);
+  }
+
+  mark(a, b, w, alpha, rx, rz) {
+    const i = this.mNext; this.mNext = (this.mNext + 1) % MARKS;
+    const P = this.mPos, C = this.mCol, o = i * 12;
+    P.set([a.x - rx * w, a.y, a.z - rz * w, a.x + rx * w, a.y, a.z + rz * w, b.x - rx * w, b.y, b.z - rz * w, b.x + rx * w, b.y, b.z + rz * w], o);
+    for (let v = 0; v < 4; v++) C.set([0.03, 0.03, 0.035, alpha], i * 16 + v * 4);
+    const g = this.marks.geometry;
+    g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true;
+  }
+
+  // tone: 1 white tyre smoke … 0.1 black engine smoke; grow: how big it gets
+  puff(x, y, z, slip, tone = 1, grow = 1) {
+    const p = this.puffs[this.pNext]; this.pNext = (this.pNext + 1) % PUFFS;
+    p.max = p.life = (0.9 + Math.random() * 0.8 * slip) * (tone < 1 ? 1.6 : 1);
+    p.grow = grow; p.dark = tone < 1;
+    p.s.material.color.setScalar(tone);
+    p.s.position.set(x, y, z); p.s.visible = true;
+    p.v.set((Math.random() - 0.5) * 1.2, (0.6 + Math.random() * 0.6) * (tone < 1 ? 2 : 1), (Math.random() - 0.5) * 1.2);
+  }
+
+  // the floating origin moved the world
+  shift(dx, dz) {
+    const P = this.mPos;
+    for (let i = 0; i < P.length; i += 3) { P[i] -= dx; P[i + 2] -= dz; }
+    this.marks.geometry.attributes.position.needsUpdate = true;
+    for (const p of [...this.puffs, ...this.sparks]) { p.s.position.x -= dx; p.s.position.z -= dz; }
+    for (const l of this.last) if (l) { l.x -= dx; l.z -= dz; }
+  }
+
+  clear() {
+    this.mPos.fill(0); this.mCol.fill(0);
+    this.marks.geometry.attributes.position.needsUpdate = true; this.marks.geometry.attributes.color.needsUpdate = true;
+    this.last = [null, null];
+  }
+}

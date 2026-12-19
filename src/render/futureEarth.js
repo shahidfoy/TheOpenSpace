@@ -38,8 +38,9 @@ const CURVE = /* glsl */ `
 const TOWER_VERT = /* glsl */ `
 uniform vec3 uCam;
 attribute vec3 aColor; attribute float aSeed;
-varying vec3 vLocal; varying vec3 vScale; varying vec3 vW; varying vec3 vN; varying float vSeed; varying vec3 vCol; varying float vDist;
+varying vec3 vLocal; varying vec3 vScale; varying vec3 vW; varying vec3 vN; varying float vSeed; varying vec3 vCol; varying float vDist; varying float vBase;
 void main(){
+  vBase = distance((modelMatrix * instanceMatrix[3]).xz, uCam.xz);
   vec3 scale = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
   vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
   ${CURVE}
@@ -49,10 +50,12 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const TOWER_FRAG = /* glsl */ `
-uniform vec3 uSun; uniform float uDay; uniform float uTime; uniform vec3 uFog; uniform float uFogK; uniform vec3 uCam;
-varying vec3 vLocal; varying vec3 vScale; varying vec3 vW; varying vec3 vN; varying float vSeed; varying vec3 vCol; varying float vDist;
+uniform vec3 uSun; uniform float uDay; uniform float uTime; uniform vec3 uFog; uniform float uFogK; uniform vec3 uCam; uniform float uNear;
+varying vec3 vLocal; varying vec3 vScale; varying vec3 vW; varying vec3 vN; varying float vSeed; varying vec3 vCol; varying float vDist; varying float vBase;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main(){
+  // down on the real streets the 2087 layer stands back: the real city owns the first few kilometres
+  if (vBase < uNear) { if (vBase < uNear - 600.0 || hash(floor(gl_FragCoord.xy * 0.5)) > (vBase - uNear + 600.0) / 600.0) discard; }
   vec3 p = vLocal * vScale;
   vec3 N = normalize(vN);
   bool roof = N.y > 0.5;
@@ -60,13 +63,25 @@ void main(){
   vec2 cell = floor(vec2(u / 3.2, p.y / 3.8));
   vec2 fr = fract(vec2(u / 3.2, p.y / 3.8));
   float win = step(0.12, fr.x) * step(fr.x, 0.88) * step(0.22, fr.y) * step(fr.y, 0.86);
-  float lit = step(0.72 - 0.2 * vSeed, hash(cell + vSeed * 91.0)) * win;
-  // facade: dark glass by day reflecting the sky, with sun shading
+  // lit at night by whole floors (a few office floors still working), not a random checkerboard of panes
+  float floorLit = step(0.78 - 0.18 * vSeed, hash(vec2(cell.y, floor(u / 40.0) + vSeed * 91.0)));
+  float lit = floorLit * win;
+  // the curtain wall: one glass per tower, reflecting a sky gradient that runs up the face, with thin
+  // mullions and a darker spandrel band at every floor slab (clean from any distance: the lines fade out
+  // as they get thinner than a pixel)
   vec3 L = normalize(uSun);
-  vec3 glass = mix(vec3(0.05, 0.07, 0.1), vec3(0.18, 0.24, 0.32), hash(cell * 0.37 + vSeed));
   vec3 V = normalize(uCam - vW);
-  float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 4.0);
-  vec3 col = glass * (0.3 + 1.1 * max(dot(N, L), 0.0)) * uDay + vec3(0.45, 0.6, 0.85) * fres * 0.35 * uDay + glass * 0.04;
+  vec3 tone = mix(vec3(0.1, 0.14, 0.2), vec3(0.2, 0.26, 0.34), fract(vSeed * 7.13));
+  float up = clamp(p.y / max(vScale.y, 1.0), 0.0, 1.0);
+  vec3 skyRef = mix(vec3(0.42, 0.52, 0.66), vec3(0.62, 0.74, 0.88), up);
+  float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.0);
+  vec3 glass = mix(tone, skyRef, 0.25 + 0.5 * fres);
+  vec2 lw = fwidth(vec2(u / 3.2, p.y / 3.8));
+  float fade = 1.0 - smoothstep(0.15, 0.45, max(lw.x, lw.y));
+  float mull = max(1.0 - smoothstep(0.0, lw.x * 1.5 + 0.02, min(fr.x, 1.0 - fr.x)), 0.0);
+  float slab = 1.0 - smoothstep(0.0, lw.y * 1.5 + 0.05, abs(fr.y - 0.1));
+  glass = mix(glass, tone * 0.55, max(mull * 0.6, slab * 0.8) * fade);
+  vec3 col = glass * (0.55 + 0.6 * max(dot(N, L), 0.0)) * uDay + glass * 0.04;
   if (roof) col = vec3(0.06, 0.065, 0.075) * (0.2 + uDay);
   // neon: window light, vertical edge tubes, a glowing crown band, scrolling LED strips
   float night = 1.0 - uDay;
@@ -88,8 +103,9 @@ void main(){
 const HOLO_VERT = /* glsl */ `
 uniform vec3 uCam;
 attribute vec3 aColor; attribute float aSeed;
-varying vec2 vUv; varying vec3 vCol; varying float vSeed; varying float vDist;
+varying vec2 vUv; varying vec3 vCol; varying float vSeed; varying float vDist; varying float vBase;
 void main(){
+  vBase = distance((modelMatrix * instanceMatrix[3]).xz, uCam.xz);
   vUv = uv; vCol = aColor; vSeed = aSeed;
   vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
   ${CURVE}
@@ -97,10 +113,12 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const HOLO_FRAG = /* glsl */ `
-uniform float uTime; uniform float uFogK; uniform float uDay;
-varying vec2 vUv; varying vec3 vCol; varying float vSeed; varying float vDist;
+uniform float uTime; uniform float uFogK; uniform float uDay; uniform float uNear;
+varying vec2 vUv; varying vec3 vCol; varying float vSeed; varying float vDist; varying float vBase;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main(){
+  // down on the real streets the 2087 layer stands back: the real city owns the first few kilometres
+  if (vBase < uNear) { if (vBase < uNear - 600.0 || hash(floor(gl_FragCoord.xy * 0.5)) > (vBase - uNear + 600.0) / 600.0) discard; }
   float t = uTime + vSeed * 20.0;
   vec2 uv = vUv;
   // abstract ad glyphs: blocky bars that re-scramble every couple of seconds
@@ -160,7 +178,7 @@ export class FutureEarth {
     this.cities = {};
     this.uniforms = {
       uCam: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uDay: { value: 1 }, uTime: { value: 0 },
-      uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uPR: { value: 1 },
+      uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uPR: { value: 1 }, uNear: { value: 0 },
     };
     this.buildElevator();
     this.buildRing();
@@ -343,6 +361,8 @@ export class FutureEarth {
     u.uFog.value.copy(ctx.fog);
     u.uFogK.value = ctx.fogK;
     u.uPR.value = v.app.renderer.getPixelRatio();
+    // at street level the megatowers within a couple of km step aside for the real buildings
+    u.uNear.value += ((v.streetLevel ? 2600 : 0) - u.uNear.value) * Math.min(1, dt * 1.5);
 
     // build cities near the player (needs terrain heights to keep towers on land)
     if ((this.cityAcc = (this.cityAcc ?? 99) + dt) > 1) {

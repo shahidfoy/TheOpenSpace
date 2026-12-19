@@ -14,6 +14,11 @@ import { EarthWalk } from './earthWalk.js';
 import { EarthDrive } from './drive/earthDrive.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
 import { StreetLife } from './osm/streetLife.js';
+import { Police } from './drive/police.js';
+import { Gps } from './osm/gps.js';
+import { Career } from './drive/career.js';
+import { StreetFight } from './osm/streetFight.js';
+import { Car } from './drive/earthDrive.js';
 import { ReentryDebris } from './reentryDebris.js';
 import { SKIFF_CAP } from '../sim/state.js';
 
@@ -546,6 +551,10 @@ export class EarthView {
     this.drive = new EarthDrive(this); // cars and street races
     this.air = new EarthAir(this); // light aircraft and hang gliders
     this.life = new StreetLife(this); // traffic and people on the real streets
+    this.police = new Police(this); // the wanted level and the chase
+    this.gps = new Gps(this); // routes along the real streets
+    this.career = new Career(this); // jobs, story missions, the garage and safehouses
+    this.fight = new StreetFight(this); // street crews, and the katana against them
     // re-entry debris in the entry corridor, collectable for the fleet
     this.debris = new ReentryDebris(this.scene);
     this.debris.cap = SKIFF_CAP;
@@ -904,7 +913,11 @@ export class EarthView {
       const u = (fx % 1) * SEG, v = (fy % 1) * SEG;
       const i = Math.min(SEG - 1, Math.floor(u)), j = Math.min(SEG - 1, Math.floor(v)), a = u - i, b = v - j;
       const H = (ii, jj) => (raw ? t.h[jj * (SEG + 1) + ii] : Math.max(0, t.h[jj * (SEG + 1) + ii]));
-      return (H(i, j) * (1 - a) + H(i + 1, j) * a) * (1 - b) + (H(i, j + 1) * (1 - a) + H(i + 1, j + 1) * a) * b;
+      // on the mesh's own triangles (each cell is split along its (i+1, j)–(i, j+1) diagonal), not bilinear: across a
+      // 60 m cell in a valley (Shibuya's Scramble) the two differ by up to a metre, and the drawn ground then comes
+      // up through the streets draped on it
+      if (a + b <= 1) return H(i, j) + a * (H(i + 1, j) - H(i, j)) + b * (H(i, j + 1) - H(i, j));
+      return H(i + 1, j + 1) + (1 - a) * (H(i, j + 1) - H(i + 1, j + 1)) + (1 - b) * (H(i + 1, j) - H(i + 1, j + 1));
     }
     return null;
   }
@@ -919,7 +932,8 @@ export class EarthView {
   updateSky() {
     let t = simNow(this.app.state);
     // dev only: ?hour=13 shows the sky (and light) at that local solar time, for art review at any hour
-    const devHour = import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('hour')) : NaN;
+    // photo mode's TIME OF DAY slider sets hourOverride the same way
+    const devHour = Number.isFinite(this.hourOverride) ? this.hourOverride : import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('hour')) : NaN;
     if (Number.isFinite(devHour)) {
       const now = ((t / 3600000 + this.info.lon / 15) % 24 + 24) % 24;
       t += ((((devHour - now) % 24) + 36) % 24 - 12) * 3600000;
@@ -1115,7 +1129,12 @@ export class EarthView {
       dist: (p) => gc(this.info.lat, this.info.lon, p.lat, p.lon).d,
       project: (lat, lon, out) => { project(this.origin, lat, lon, tmpP); return out.set(tmpP.x, 0, tmpP.z); },
     });
-    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
+    // the streets get wet in the rain and dry off slowly; on a city night they keep a light sheen
+    const forceWet = import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('wet')) : NaN;
+    const rainNow = THREE.MathUtils.clamp((wxNow?.mmh || 0) / 1.5, 0, 1) * (wxNow?.under ?? 1);
+    this.wet = Math.max(rainNow, (this.wet || 0) - dt / 600);
+    const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.3);
+    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
     this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
     const cityVecs = Object.entries(this.future.cities).slice(0, 4);
     let glow = 0;
@@ -1170,7 +1189,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1185,6 +1204,10 @@ export class EarthView {
     this.drive.shift(dx, dz);
     this.air.shift(dx, dz);
     this.life.shift(dx, dz);
+    this.police.shift(dx, dz);
+    this.gps.shift(dx, dz);
+    this.career.shift(dx, dz);
+    this.fight.shift(dx, dz);
     this.debris.shift(dx, dz);
     if (this.walk.active || this.drive.active || this.air.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
     this.pos.x = 0; this.pos.z = 0;
@@ -1243,6 +1266,36 @@ export class EarthView {
     this.walk.stop();
     this.drive.enter(c);
   }
+  // lat/lon to scene (x, z) on the current floating origin
+  toScene(lat, lon) { const o = { x: 0, z: 0 }; project(this.origin, lat, lon, o); return o; }
+  // the jobs, GPS and safehouses run while you're on the street (on foot or driving)
+  updateCareer(dt) {
+    this.career.update(dt, this.time);
+    this.career.safehouse(dt);
+  }
+
+  // a traffic car right beside you: pull the driver out and take it
+  takeTraffic() {
+    const c = this.walk.active && this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4);
+    if (!c) return false;
+    const t = this.life.yank(c);
+    const car = new Car(t.type);
+    if (t.paint != null) car.paint = t.paint;
+    this.scene.add(car.group);
+    car.place(t.pos.x, t.pos.z, t.yaw, (a, b) => this.standAtXZ(a, b));
+    this.walk.stop();
+    this.drive.enter(car);
+    this.police.crime('jack', t.pos.x, t.pos.z);
+    return true;
+  }
+  // straight into another vehicle of yours, right here (on foot or from the one you're in)
+  swapVehicle(type) {
+    if (this.walk.active) return this.callCar(type);
+    if (!this.drive.active) return;
+    const c = this.drive.car, x = c.pos.x, z = c.pos.z, yaw = c.yaw;
+    this.drive.exit();
+    this.drive.spawnNear(x + Math.cos(yaw) * 3, z + Math.sin(yaw) * 3, type, yaw);
+  }
   exitCar() {
     const at = this.drive.exit();
     if (at) this.walk.start(at.pos, at.yaw);
@@ -1292,7 +1345,12 @@ export class EarthView {
   }
 
   updateDriving(dt, I) {
+    Car.night = this.osm.U.uNight.value;
     this.drive.update(dt, I, this.camera);
+    const dc = this.drive.car;
+    this.police.update(dt * this.drive.timeScale, { pos: dc.pos, vel: dc.vel, car: dc });
+    this.fight.update(dt, dt, null, null, null, dc);
+    this.updateCareer(dt);
     this.pos.copy(this.drive.car.pos);
     this.updateGeo();
     if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
@@ -1300,12 +1358,21 @@ export class EarthView {
     this.craft.visible = false;
     const fwd = this.camera.getWorldDirection(new THREE.Vector3());
     this.debrisMarkers = null; // the debris corridor is a flight thing
-    this.updateWorld(dt, fwd, this.groundHeight(), false);
+    this.updateWorld(dt * this.drive.timeScale, fwd, this.groundHeight(), false); // (hit-stop and slow-mo slow the city too)
   }
 
-  updateOnFoot(dt, I) {
+  updateOnFoot(real, I) {
     if (I.lift > 0) I.jump = true; // ▲ jumps on touch screens
-    this.walk.update(dt, I, this.camera);
+    // slow motion (a perfect dodge, a chain, the last blow of a fight) slows the whole street
+    const dt = real * this.fight.timeScale();
+    // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)
+    if (I.dodge && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeTraffic()) return; }
+    this.walk.update(dt, I, this.camera, this.fight);
+    if (this.walk.ctrl) {
+      this.fight.update(dt, real, I, this.walk.ctrl, this.walk.sword);
+      this.police.update(dt, { pos: this.walk.pos, vel: this.walk.ctrl.vel, car: null });
+      this.updateCareer(dt);
+    }
     this.pos.copy(this.walk.pos);
     this.updateGeo();
     if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();

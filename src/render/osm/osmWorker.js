@@ -1,6 +1,7 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import earcut from 'earcut';
+import { LANDMARKS } from '../../data/landmarks.js';
 
 // Decodes one OpenStreetMap vector tile (OpenMapTiles schema, served by OpenFreeMap) into flat geometry
 // buffers, off the main thread. Everything is in tile-local metres: x east, z south from the tile's NW
@@ -97,7 +98,35 @@ class Grid {
   near(x, z) { return this.m.get(Math.floor(x / this.c) * 65536 + Math.floor(z / this.c)) || []; }
 }
 
-function buildings(layer, S, region, pois) {
+// points along every street (sampled every 6 m, in 24 m cells), so a building's signs can go on the wall that
+// faces one; the full road build runs after the buildings
+function streetIndex(layer, S) {
+  const k = S / EXT, C = 24, cells = new Map(), key = (x, z) => (Math.floor(x / C) + 512) * 4096 + Math.floor(z / C) + 512;
+  if (layer) for (let f = 0; f < layer.length; f++) {
+    const feat = layer.feature(f), p = feat.properties, spec = ROAD[p.class];
+    if (feat.type !== 2 || !spec || p.brunnel === 'tunnel' || p.indoor || (spec[1] === 2 && ((p.level || 0) !== 0 || (p.layer || 0) !== 0))) continue;
+    for (const line of feat.loadGeometry()) for (let i = 1; i < line.length; i++) {
+      const ax = line[i - 1].x * k, az = line[i - 1].y * k, bx = line[i].x * k, bz = line[i].y * k;
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 6));
+      for (let j = 0; j <= n; j++) {
+        const x = ax + ((bx - ax) * j) / n, z = az + ((bz - az) * j) / n, kk = key(x, z);
+        let c = cells.get(kk); if (!c) cells.set(kk, (c = [])); c.push(x, z);
+      }
+    }
+  }
+  return { // distance to the nearest street point, up to 24 m (Infinity beyond)
+    near(x, z) {
+      let best = Infinity;
+      const cx = Math.floor(x / C) + 512, cz = Math.floor(z / C) + 512;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const c = cells.get((cx + i) * 4096 + cz + j);
+        if (c) for (let q = 0; q < c.length; q += 2) best = Math.min(best, Math.hypot(c[q] - x, c[q + 1] - z));
+      }
+      return best < C ? best : Infinity;
+    },
+  };
+}
+function buildings(layer, S, region, pois, skip = [], streets = null) {
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
   const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
@@ -105,6 +134,9 @@ function buildings(layer, S, region, pois) {
   const grid = new Grid(48), outlines = []; // per building: { P (flat outer ring), x0, z0, x1, z1 }
   const signs = [];
   const roofItems = []; // [type, x, z, rotY, height above the building's base, building index]
+  // street walls for the facade kit (fire escapes, balconies, AC units, window boxes, placed near the camera):
+  // [ax, az, bx, bz, nx, nz, style, flags, seed, h, bays, building] per outer wall edge, as the facade shader sees it
+  const fwall = new Buf();
   let nb = 0;
   const k = S / EXT;
   const quad = (a, b, c, d, n, color, f, uvs, into) => { // a b c d counter-clockwise seen from outside
@@ -134,11 +166,21 @@ function buildings(layer, S, region, pois) {
       if (outerNeg === undefined) outerNeg = a < 0;
       if (outerNeg === a < 0 || !polys.length) polys.push([r]); else polys[polys.length - 1].push(r);
     }
+    // a landmark's own parts: the game draws its model there instead. By the centre of the whole part (the
+    // Eiffel Tower's legs are one part of four separate footprints) or of each polygon (Tokyo Tower's body comes
+    // in a part that also holds buildings far off)
+    const inSkip = (cx, cz) => skip.some(([x, z, r]) => (cx - x) ** 2 + (cz - z) ** 2 < r * r);
+    if (skip.length) {
+      let cx = 0, cz = 0, c = 0;
+      for (const r of rings) for (const q of r) { cx += q.x * k; cz += q.y * k; c++; }
+      if (inSkip(cx / (c || 1), cz / (c || 1))) continue;
+    }
     for (const poly of polys) {
       const outer = poly[0];
       let cx = 0, cy = 0;
       for (const q of outer) { cx += q.x; cy += q.y; }
       cx /= outer.length; cy /= outer.length;
+      if (skip.length && inSkip(cx * k, cy * k)) continue;
       if (cx < 0 || cx >= EXT || cy < 0 || cy >= EXT) continue; // the tile that owns the centroid draws it
       const area = Math.abs(ringArea(outer)) * k * k / 2;
       const hash = ((f * 2654435761) ^ (cx * 73856093) ^ (cy * 19349663)) >>> 0;
@@ -223,6 +265,7 @@ function buildings(layer, S, region, pois) {
           const f4 = [style, (hash % 997) / 997, h, fl];
           if (sg < 0) quad(pa, pb, pc, pd, [nx, 0, nz], c, f4, [0, bottom, n, bottom, n, top, 0, top], walls);
           else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
+          if (!ri && minH === 0 && bays >= 1 && h < 70 && (style === 2 || style === 3 || style === 6 || style === 7)) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
         }
       }
       // shop signs: on the outer wall nearest each shop, above the shopfront
@@ -243,6 +286,53 @@ function buildings(layer, S, region, pois) {
         const bill = !billed && h > 13 && e.L > 7 && R() < (asia ? 0.7 : 0.35);
         if (bill) billed = true;
         signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
+      }
+      // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
+      // ramen counter, a dentist) get a generic sign on the building's longest wall
+      // the wall for generated signs: the one facing the nearest street (a longer wall wins a near tie), else the longest
+      const filler = asia ? FILLER : region.fr ? FILLER_FR : region.nyc ? FILLER_NYC : region.uk ? FILLER_UK : null;
+      let longE = null;
+      if (filler && minH === 0 && h > (asia ? 8 : 5)) {
+        let bestS = Infinity;
+        for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+          const L = Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]);
+          if (L < 3.5) continue;
+          let score = -L * 0.001;
+          if (streets) {
+            const mx = (P[i] + P[j]) / 2, mz = (P[i + 1] + P[j + 1]) / 2;
+            let nx = -(P[i + 1] - P[j + 1]) / L, nz = (P[i] - P[j]) / L;
+            if (inPoly(mx + nx * 0.5, mz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
+            const d = streets.near(mx + nx * 5, mz + nz * 5);
+            score = (d === Infinity ? 1000 : d) - L * 0.15;
+          }
+          if (score < bestS) { bestS = score; longE = { ax: P[j], az: P[j + 1], bx: P[i], bz: P[i + 1], L }; }
+        }
+      }
+      // the stacked tenant board (縦看板) up the corner of a mid-rise: one block per floor's tenant, seen down the street
+      if (asia && longE && h > 12 && h < 80 && R() < 0.55) {
+        const e = longE, t = R() < 0.5 ? 0.06 : 0.94, ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
+        let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
+        if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
+        const floors = Math.min(7, Math.floor((h - 5) / 3.2));
+        const tenants = [];
+        for (let f = 0; f < floors; f++) tenants.push(FILLER[Math.floor(R() * FILLER.length)][0]);
+        signs.push({ x: ox, z: oz, nx, nz, w: 0, b, h, wallL: e.L, name: '', cls: '', tower: tenants });
+      }
+      if (longE && !shop && h < (asia ? 140 : 60) && R() < (asia ? 0.5 : 0.45)) {
+        const e = longE;
+        {
+          const [name, cls] = filler[Math.floor(R() * filler.length)];
+          const w = Math.min(e.L - 0.6, Math.max(2.2, (asia ? 0.55 : 0.32) * name.length + 1.2), 7);
+          const t = 0.3 + R() * 0.4, ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
+          let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
+          if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
+          if (asia) signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
+          // Paris: blade signs and café awnings; New York: neon in the window and awnings; London: hanging pub signs
+          else signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, tall: false, bill: false,
+            awning: AWNING.has(cls) || (region.nyc && R() < 0.45),
+            round: R() < (region.fr ? 0.65 : region.uk ? 0.5 : 0.2),
+            neon: R() < (region.nyc ? 0.7 : region.uk ? 0.25 : 0.2) ? NEON[Math.floor(R() * NEON.length)] : null });
+        }
       }
       // roof
       const rc = rect ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : ROOFS_FLAT[hash % ROOFS_FLAT.length];
@@ -354,7 +444,7 @@ function buildings(layer, S, region, pois) {
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, footprints, signs, roofItems,
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, footprints, signs, roofItems, fwall: fwall.f32(),
     },
     grid, outlines,
   };
@@ -378,6 +468,23 @@ function offsetRing(r, d, sg) {
   return out;
 }
 function nearEdge(x, z, P) { const e = nearestEdge(x, z, P); return e ? e.d : Infinity; }
+const FILLER_FR = [['BOULANGERIE', 'bakery'], ['TABAC', 'convenience'], ['CAFÉ', 'cafe'], ['BRASSERIE', 'restaurant'], ['PHARMACIE', 'pharmacy'],
+  ['BISTROT', 'restaurant'], ['HÔTEL', 'lodging'], ['FROMAGERIE', 'grocery'], ['LIBRAIRIE', 'books'], ['CAVE À VINS', 'alcohol_shop'],
+  ['PÂTISSERIE', 'bakery'], ['COIFFURE', 'hairdresser'], ['BOUCHERIE', 'grocery'], ['CRÊPERIE', 'cafe'], ['FLEURISTE', 'florist'], ['BAR', 'bar']];
+const FILLER_NYC = [['DELI', 'convenience'], ['BODEGA', 'grocery'], ['PIZZA', 'fast_food'], ['LIQUORS', 'alcohol_shop'], ['LAUNDROMAT', 'convenience'],
+  ['NAILS', 'hairdresser'], ['DINER', 'restaurant'], ['BAR', 'bar'], ['GROCERY', 'grocery'], ['CHECKS CASHED', 'bank'], ['BAGELS', 'bakery'],
+  ['PHARMACY', 'pharmacy'], ['TATTOO', 'clothing_store'], ['NOODLES', 'restaurant'], ['HOTEL', 'lodging'], ['COFFEE', 'cafe']];
+const FILLER_UK = [['THE CROWN', 'pub'], ['THE RED LION', 'pub'], ['OFF LICENCE', 'alcohol_shop'], ['CHEMIST', 'pharmacy'], ['KEBAB', 'fast_food'],
+  ['BOOKMAKERS', 'bank'], ['LAUNDERETTE', 'convenience'], ['NEWSAGENT', 'convenience'], ['FISH & CHIPS', 'fast_food'], ['CAFÉ', 'cafe'],
+  ['BARBER', 'hairdresser'], ['TAILOR', 'clothing_store'], ['CURRY HOUSE', 'restaurant'], ['THE GEORGE', 'pub']];
+// neon in the shop window: [text, colour]
+const NEON = [['OPEN', '#ff3b6b'], ['BEER', '#ffb02e'], ['24 HRS', '#3bd6ff'], ['ATM', '#7cff6b'], ['COFFEE', '#ff8a3b'], ['LIVE MUSIC', '#c86bff'],
+  ['PIZZA', '#ff4a3b'], ['LOTTO', '#3bffb5'], ['COLD BEER', '#3b9dff'], ['OPEN LATE', '#ff3bd2']];
+// generic tenants for untagged buildings on Asian streets: [sign text, class for its colours and pictogram]
+const FILLER = [['カラオケ', 'karaoke'], ['ラーメン', 'restaurant'], ['居酒屋', 'bar'], ['焼肉', 'restaurant'], ['寿司', 'sushi'],
+  ['薬', 'pharmacy'], ['歯科', 'pharmacy'], ['BAR', 'bar'], ['喫茶', 'cafe'], ['美容室', 'hairdresser'], ['ホテル', 'hotel'],
+  ['中華料理', 'restaurant'], ['不動産', 'bank'], ['漫画喫茶', 'books'], ['ゲーム', 'music'], ['英会話', 'books'],
+  ['クリニック', 'pharmacy'], ['立ち飲み', 'beer'], ['そば', 'restaurant'], ['質', 'bank'], ['占い', 'gift'], ['スナック', 'bar']];
 function nearestEdge(x, z, P) {
   let best = null;
   for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
@@ -424,17 +531,102 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   // junction degrees from the raw vertices of every drivable line
   const deg = new Map(), key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
   const feats = [];
+  const plazas = []; // pedestrian areas (station squares, shopping plazas): [P (metres, flat), x0, z0, x1, z1]
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f), p = feat.properties, spec = ROAD[p.class];
-    if (!spec || p.brunnel === 'tunnel' || p.indoor || feat.type !== 2) continue;
+    if (!spec || p.brunnel === 'tunnel' || p.indoor) continue;
+    // walkways on another level (station decks, footbridges, concourses not tagged as tunnels) aren't at street level
+    if (spec[1] === 2 && ((p.level || 0) !== 0 || (p.layer || 0) !== 0)) continue;
+    if (feat.type === 3) {
+      if (p.class === 'path' && p.subclass === 'pedestrian') for (const r of feat.loadGeometry()) {
+        if (r.length < 4) continue;
+        const P = []; let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+        for (const q of r) { const x = q.x * k, z = q.y * k; P.push(x, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+        if (x1 < 0 || z1 < 0 || x0 > S || z0 > S) continue;
+        plazas.push([P, x0, z0, x1, z1]);
+      }
+      continue;
+    }
+    if (feat.type !== 2) continue;
     const geom = feat.loadGeometry();
     feats.push([p, spec, geom]);
     if (spec[1] !== 0) continue;
     for (const line of geom) line.forEach((q, i) => { const kk = key(q.x, q.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); });
   }
+  // a city footpath is cut where it runs over a road, its sidewalk or a plaza (the mapped sidewalks and crossings
+  // are drawn by the street's own pavements and zebras; drawn again they lie across them as strips of other paving)
+  const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell
+  if (dense) for (const [p, spec, geom] of feats) {
+    if (spec[1] !== 0 || p.brunnel === 'bridge') continue;
+    const cl = spec[2], hw0 = spec[0] * (p.ramp ? 0.75 : 1);
+    const r = hw0 + (cl >= 2 && cl <= 5 ? (cl <= 3 ? 3.2 : 2.4) : 0) + 0.6;
+    for (const line of geom) for (let i = 1; i < line.length; i++) {
+      const ax = line[i - 1].x * k, az = line[i - 1].y * k, bx = line[i].x * k, bz = line[i].y * k;
+      const seg = [ax, az, bx, bz, r];
+      for (let cx = Math.floor((Math.min(ax, bx) - r) / CC); cx <= Math.floor((Math.max(ax, bx) + r) / CC); cx++)
+        for (let cz = Math.floor((Math.min(az, bz) - r) / CC); cz <= Math.floor((Math.max(az, bz) + r) / CC); cz++) {
+          const kk = cx + ',' + cz; let a = cover.get(kk); if (!a) cover.set(kk, (a = [])); a.push(seg);
+        }
+    }
+  }
+  const covered = (x, z) => {
+    for (const [ax, az, bx, bz, r] of cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
+      const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+      if ((ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r) return true;
+    }
+    for (const [P, x0, z0, x1, z1] of plazas) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) return true;
+    return false;
+  };
+  // a footpath cut into the runs that are on open ground (in tile units, like the source geometry)
+  const freeRuns = (geom) => {
+    const out = [];
+    for (const line of geom) {
+      let run = [];
+      const flush = () => { if (run.length >= 2) out.push(run); run = []; };
+      for (let i = 0; i < line.length; i++) {
+        const q = line[i];
+        if (i) {
+          const a = line[i - 1], n = Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) * k / 3);
+          for (let j = 1; j < n; j++) {
+            const x = a.x + ((q.x - a.x) * j) / n, y = a.y + ((q.y - a.y) * j) / n;
+            if (covered(x * k, y * k)) flush(); else run.push({ x, y });
+          }
+        }
+        if (covered(q.x * k, q.y * k)) flush(); else run.push(q);
+      }
+      flush();
+    }
+    return out;
+  };
+  // flat triangles on the ground: v = [x, z, ...], t = triangle indices into it. Split until no edge is over 12 m,
+  // so the fill drapes over the terrain like the ribbons do (an 80 m plaza triangle would cut into a slope)
+  const flat = (v0, t0, kindV, into, lower, rdv, u) => {
+    const v = v0.slice(), t = [];
+    const split = (a, b, c, d) => {
+      const L = (i, j) => Math.hypot(v[i * 2] - v[j * 2], v[i * 2 + 1] - v[j * 2 + 1]);
+      const ab = L(a, b), bc = L(b, c), ca = L(c, a), m = Math.max(ab, bc, ca);
+      if (m <= 12 || d > 9) { // facing up (y = z × x): earcut and the hull wind either way
+        const up = (v[b * 2 + 1] - v[a * 2 + 1]) * (v[c * 2] - v[a * 2]) - (v[b * 2] - v[a * 2]) * (v[c * 2 + 1] - v[a * 2 + 1]) > 0;
+        if (up) t.push(a, b, c); else t.push(a, c, b);
+        return;
+      }
+      const mid = (i, j) => { v.push((v[i * 2] + v[j * 2]) / 2, (v[i * 2 + 1] + v[j * 2 + 1]) / 2); return v.length / 2 - 1; };
+      if (m === ab) { const e = mid(a, b); split(a, e, c, d + 1); split(e, b, c, d + 1); }
+      else if (m === bc) { const e = mid(b, c); split(a, b, e, d + 1); split(a, e, c, d + 1); }
+      else { const e = mid(c, a); split(a, b, e, d + 1); split(e, b, c, d + 1); }
+    };
+    for (let i = 0; i < t0.length; i += 3) split(t0[i], t0[i + 1], t0[i + 2], 0);
+    const s0 = pos.length / 3;
+    for (let i = 0; i < v.length; i += 2) {
+      pos.push(v[i], 0, v[i + 1]); uv.push(u, 0); geo.push(v[i] / S, v[i + 1] / S); kind.push(kindV);
+      rd.push(...rdv); jn.push(0, 0); drop.push(lower);
+    }
+    for (const i of t) into.push(s0 + i);
+  };
   const R = rng(S * 1000);
-  for (const [p, spec, geom] of feats) {
+  for (const [p, spec, geom0] of feats) {
     let [hw, kd, cls] = spec;
+    const geom = dense && kd === 2 && p.subclass !== 'pedestrian' ? freeRuns(geom0) : geom0;
     if (p.ramp) hw *= 0.75;
     // pedestrian streets (Covent Garden, shopping lanes, station plazas) are whole streets paved over, not footpaths
     if (p.class === 'path' && p.subclass === 'pedestrian') hw = 3.6;
@@ -455,13 +647,16 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       }
       const n = pts.length / 2;
       if (n < 2) continue;
-      // v0: its first ribbon vertex; sw: sidewalk width each side (0: none drawn)
-      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3, sw: city ? (cls <= 3 ? 3.2 : 2.4) : 0 });
       const j0 = kd === 0 && (deg.get(key(line[0].x, line[0].y)) || 0) >= 3, j1 = kd === 0 && (deg.get(key(line[line.length - 1].x, line[line.length - 1].y)) || 0) >= 3;
       // cumulative length
       const run = [0];
       for (let i = 1; i < n; i++) run.push(run[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]));
       const total = run[n - 1];
+      // slip roads, ramps and the short one-way turn lanes that knit a big junction together run through the corner
+      // pavement: they get no kerbed sidewalks of their own (those cut across the main street's sidewalk)
+      const walked = city && !p.ramp && !(oneway && total < 45 && (j0 || j1));
+      // v0: its first ribbon vertex; sw: sidewalk width each side (0: none drawn)
+      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? (cls <= 3 ? 3.2 : 2.4) : 0 });
       // mitred normals: at a bend the ribbon keeps its full width instead of pinching (clamped on hairpins)
       const nrmAt = [];
       for (let i = 0; i < n; i++) {
@@ -495,7 +690,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       ribbon(hw, -hw, kd, idx, [0, 1]);
       // sidewalks both sides of city streets (u = metres out from the kerb)
       const sw = cls <= 3 ? 3.2 : 2.4;
-      if (city) { ribbon(hw + sw, hw, 3, walk, [sw, 0]); ribbon(-hw, -hw - sw, 3, walk, [0, sw]); }
+      if (walked) { ribbon(hw + sw, hw, 3, walk, [sw, 0]); ribbon(-hw, -hw - sw, 3, walk, [0, sw]); }
       // remember the junctions this carriageway meets (ends on a shared node, or passes through one)
       if (kd === 0) for (let i = 0; i < line.length; i++) {
         const kk = key(line[i].x, line[i].y), dg = deg.get(kk) || 0;
@@ -503,7 +698,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         let J = nodes.get(kk);
         if (!J) nodes.set(kk, (J = { x: line[i].x * k, z: line[i].y * k, hw: 0, sw: 0, cls, lanes: totalLanes, flags, bridge }));
         if (hw > J.hw) { J.hw = hw; J.cls = cls; J.lanes = totalLanes; J.flags = flags; }
-        if (city) J.sw = Math.max(J.sw, hw + sw);
+        if (walked) J.sw = Math.max(J.sw, hw + sw);
         J.bridge ||= bridge;
       }
       // street props along the line: lamps (or utility poles carrying wires, in Asia and the Americas), trees
@@ -599,6 +794,11 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       }
     }
   }
+  // plazas: paved in the sidewalk's world-space paving, so square, sidewalks and corners are one surface
+  for (const [P] of plazas) {
+    const t = earcut(P);
+    if (t.length) flat(P, t, 3, walk, 0.075, [7, 3, 1, (region.americas ? 2 : 0) + (dense ? 4 : 0) + (region.asia ? 8 : 0)], 6);
+  }
   // junction fills: a disc of plain asphalt (no paint: inside the junction box) where carriageways meet, so square
   // ribbon ends don't leave wedge-shaped holes; and a pavement disc under it at city corners, so the kerb turns the
   // corner instead of stopping short
@@ -614,6 +814,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     if (J.sw > 0) disc(J, J.sw, 3, walk, -J.hw, J.sw - J.hw, 0.07);
     disc(J, J.hw * 1.02, 0, idx, 0.5, 0.5, 0.02);
   }
+  lines.plazas = plazas;
   const walkCount = walk.length;
   for (const i of idx.a) walk.push(i);
   return {
@@ -676,6 +877,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
         else if (L.sw && d < L.hw + L.sw) best = Math.max(best, 0.29);
       }
     }
+    for (const [P, x0, z0, x1, z1] of lines.plazas || []) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) best = Math.max(best, 0.275);
     return best;
   };
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
@@ -742,7 +944,15 @@ self.onmessage = async (e) => {
       const g = f.loadGeometry()[0][0];
       pois.push({ x: g.x * k, z: g.y * k, name: String(name).slice(0, 28), cls: SHOPS.has(p.subclass) ? p.subclass : p.class });
     }
-    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois) : null;
+    // landmarks in this tile (tile metres)
+    const skip = [];
+    for (const L of LANDMARKS) {
+      const fx = ((L.lon + 180) / 360) * N - x;
+      const s2 = Math.sin((L.lat * Math.PI) / 180);
+      const fy = (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y;
+      if (fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) skip.push([fx * S, fy * S, L.clear]);
+    }
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia || region.fr || region.nyc || region.uk ? streetIndex(vt.layers.transportation, S) : null) : null;
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;

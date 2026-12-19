@@ -16,13 +16,19 @@ export function streetKit() { return kit; }
 
 export function loadStreetKit() {
   if (pending) return pending;
+  pending = loadKitFile('street.glb')
+    .then((k) => { kit = k; })
+    .catch((e) => console.warn('street kit failed to load; using the simple props', e));
+  return pending;
+}
+
+// any kit file in public/models built the same way (asset_<name> roots, T_ / G_ materials): { name: { base, tint, glow, marks } }
+export function loadKitFile(file) {
   const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).setDecoderConfig({ type: 'wasm' });
   const loader = new GLTFLoader().setDRACOLoader(draco);
-  pending = loader.loadAsync(`${import.meta.env.BASE_URL}models/street.glb`)
-    .then((g) => { kit = convert(g.scene); })
-    .catch((e) => console.warn('street kit failed to load; using the simple props', e))
+  return loader.loadAsync(`${import.meta.env.BASE_URL}models/${file}`)
+    .then((g) => convert(g.scene))
     .finally(() => draco.dispose());
-  return pending;
 }
 
 function convert(scene) {
@@ -34,7 +40,14 @@ function convert(scene) {
     const name = root.name.slice(6);
     inv.copy(root.matrixWorld).invert();
     let crown = null;
-    root.traverse((o) => { if (o.name === 'crown') crown = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)); });
+    const marks = {}; // named points (a signal's lamps); glTF names of repeated markers carry a number suffix
+    root.traverse((o) => {
+      if (o.isMesh) return;
+      const at = () => new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld));
+      if (o.name.startsWith('crown')) crown = at();
+      const k = o.name.match(/^(lamp_\d|walk_stop|walk_go)/)?.[1];
+      if (k) marks[k] = at();
+    });
     const parts = { base: [], tint: [], glow: [] };
     root.traverse((o) => {
       if (!o.isMesh) return;
@@ -59,7 +72,7 @@ function convert(scene) {
       }
       parts[kind].push(g);
     });
-    out[name] = {};
+    out[name] = { marks };
     for (const k of ['base', 'tint', 'glow']) if (parts[k].length) out[name][k] = mergeGeometries(parts[k]);
   }
   return out;

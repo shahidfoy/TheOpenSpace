@@ -96,6 +96,8 @@ function protos() {
 }
 // item types (the worker's items list) → the street kit's asset; tiles built before the kit has loaded use the simple
 // procedural props below (types 0-6 only)
+const CELL = 400; // m: the cells props are grouped in (see buildKit)
+export const PROP_FAR = 520; // m: cells farther than this from the camera aren't drawn
 const ITEM = ['tree', 'conifer', 'lamp', 'pole', 'shrub', 'vending', 'bicycle', 'scooter', 'cone', 'barrier', 'aboard', 'planter',
   'hydrant', 'trash', 'signal_R', 'signal_L', 'watertower', 'tank'];
 const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
@@ -111,7 +113,17 @@ const SIGN_COLORS = {
   art_gallery: ['#f4f1ea', '#222222'], post: ['#d7262d', '#ffffff'], cinema: ['#141414', '#ffcf3a'], karaoke: ['#7b2cbf', '#fff27a'],
 };
 const PALETTE = [['#e2582b', '#ffffff'], ['#1d5fb8', '#ffffff'], ['#f4c542', '#2a1a08'], ['#2a9d8f', '#ffffff'], ['#f4f1ea', '#c0392b'], ['#264653', '#f4f1ea'], ['#d62839', '#ffffff']];
-const PICTO = { cafe: '☕', restaurant: '🍜', fast_food: '🍔', bar: '🍺', pub: '🍺', beer: '🍺', bakery: '🥐', ice_cream: '🍦', pharmacy: '✚', chemist: '✚', convenience: '24', supermarket: '🛒', clothes: '👕', shoes: '👟', hairdresser: '✂', beauty: '✂', books: '📚', bank: '¥', atm: '¥', florist: '🌸', mobile_phone: '📱', electronics: '📱', karaoke: '🎤', cinema: '🎬', hotel: '🛏', sushi: '🍣', jewelry: '💎', optician: '👓', gift: '🎁', toys: '🧸', music: '🎵' };
+const PICTO = { alcohol_shop: '🍷', lodging: '🛏', grocery: '🛒', cafe: '☕', restaurant: '🍜', fast_food: '🍔', bar: '🍺', pub: '🍺', beer: '🍺', bakery: '🥐', ice_cream: '🍦', pharmacy: '✚', chemist: '✚', convenience: '24', supermarket: '🛒', clothes: '👕', shoes: '👟', hairdresser: '✂', beauty: '✂', books: '📚', bank: '¥', atm: '¥', florist: '🌸', mobile_phone: '📱', electronics: '📱', karaoke: '🎤', cinema: '🎬', hotel: '🛏', sushi: '🍣', jewelry: '💎', optician: '👓', gift: '🎁', toys: '🧸', music: '🎵' };
+// signs glow by their own texture at night, so a white board blooms out and swallows its lettering: near-white
+// backgrounds are painted as a warm grey (still the lightest thing on the street, but readable)
+function tame(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (lum < 0.78) return hex;
+  const k = 0.68 / lum, c = (v) => Math.round(Math.min(1, v * k) * 255);
+  return `rgb(${c(r)},${c(g)},${c(b) * 0.96 | 0})`;
+}
+const PUB_PAINT = ['#1f3b2c', '#4a1a1f', '#17181c', '#1b2440'];
 const AWNINGS = [['#c0392b', '#f4f1ea'], ['#2a6f4f', '#f4f1ea'], ['#1d3557', '#f1faee'], ['#e9a23b', '#fff8e7']];
 
 export class StreetProps {
@@ -191,28 +203,48 @@ export class StreetProps {
     const g = new THREE.Group();
     const items = rd?.items || [];
     const n = items.length / 6;
-    const counts = new Array(ITEM.length).fill(0);
-    for (let i = 0; i < n; i++) counts[items[i * 6]]++;
-    const meshes = ITEM.map((name, t) => {
-      const A = K[name];
-      if (!counts[t] || !A) return null;
-      const r = {};
-      for (const [k, mat] of [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
-        if (!A[k]) continue;
-        const m = new THREE.InstancedMesh(A[k], mat, counts[t]);
-        m.count = 0; m.frustumCulled = false; m.castShadow = k !== 'glow'; m.receiveShadow = true;
-        if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(counts[t] * 3), 3);
-        g.add(m);
-        r[k] = m;
-      }
-      return r;
-    });
+    // the tile is cut into cells (CELL m square), each its own group of instanced meshes, so the layer can hide
+    // the cells far from you and the renderer can frustum-cull the ones behind you: a whole tile of trees and
+    // furniture is millions of triangles, but only the few hundred metres around you are worth drawing
+    const cellOf = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    const counts = new Map(); // cell → per-type counts
+    for (let i = 0; i < n; i++) {
+      const key = cellOf(items[i * 6 + 1], items[i * 6 + 2]);
+      let c = counts.get(key);
+      if (!c) counts.set(key, (c = new Array(ITEM.length).fill(0)));
+      c[items[i * 6]]++;
+    }
+    const cells = new Map(); // cell → per-type { base, tint, glow }
+    for (const [key, cnt] of counts) {
+      const cg = new THREE.Group();
+      const [ix, iz] = key.split(',').map(Number);
+      cg.userData.cell = { x: (ix + 0.5) * CELL, z: (iz + 0.5) * CELL };
+      g.add(cg);
+      cells.set(key, ITEM.map((name, t) => {
+        const A = K[name];
+        if (!cnt[t] || !A) return null;
+        const r = {};
+        for (const [k, mat] of [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
+          if (!A[k]) continue;
+          const m = new THREE.InstancedMesh(A[k], mat, cnt[t]);
+          // only the tall pieces cast shadows (trees, lamps, poles, signals, roof tanks): small furniture's would be
+          // a few pixels, for a second full pass over it
+          m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || t >= 14); m.receiveShadow = true;
+          if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3), 3);
+          cg.add(m);
+          r[k] = m;
+        }
+        return r;
+      }));
+    }
+    const signals = [];
+    g.userData.signals = signals;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const C = new THREE.Color();
     const pick = (list, seed) => C.setRGB(...list[Math.floor(seed * list.length) % list.length].map((v) => v ** 2.2));
     for (let i = 0; i < n; i++) {
       const [type, x, z, rot, sc, seed] = items.slice(i * 6, i * 6 + 6);
-      const r = meshes[type];
+      const r = cells.get(cellOf(x, z))[type];
       if (!r) continue;
       let y;
       if (type >= 16) y = (base?.[seed] ?? groundY(x, z)) + sc - 0.05; // rooftop: sc is the height, seed the building
@@ -221,9 +253,25 @@ export class StreetProps {
       Q.setFromAxisAngle(up, rot);
       Sv.setScalar(type < 2 || type === 4 ? sc : 1);
       M.compose(Pv.set(x, y, z), Q, Sv);
+      // traffic signals: remember where each one's lamps are (tile space), for the junction controller
+      if (type === 14 || type === 15) {
+        const mk = K[ITEM[type]]?.marks || {};
+        const P2 = (k) => (mk[k] ? mk[k].clone().applyMatrix4(M) : null);
+        signals.push({ x, y, z, rot, lamps: [P2('lamp_0'), P2('lamp_1'), P2('lamp_2')], stop: P2('walk_stop'), go: P2('walk_go') });
+      }
       if (r.tint) {
         const s2 = type >= 16 ? 0.5 : seed;
-        if (type === 0) C.setHSL(0.22 + s2 * 0.08, 0.34 + s2 * 0.16, 0.24 + s2 * 0.1);
+        if (type === 0) {
+          // the season, from the shared uniform: crowns turn red, orange and gold through autumn (Tokyo's ginkgos
+          // go yellow), and in Tokyo's blossom fortnight some trees are cherries in flower
+          const [lv, pt] = this.U ? this.U.uSeason.value.toArray() : [0, 0];
+          const s3 = (seed * 7.31) % 1;
+          if (region.asia && s3 < pt * 0.45) C.setHSL(0.94 + s2 * 0.03, 0.55, 0.74 + s2 * 0.06);
+          else if (s3 < (lv - 0.1) * 0.9) {
+            const hue = region.asia ? 0.12 + s2 * 0.02 : 0.015 + s2 * 0.11;
+            C.setHSL(hue, 0.6 + s2 * 0.15, 0.32 + s2 * 0.1);
+          } else C.setHSL(0.22 + s2 * 0.08, 0.34 + s2 * 0.16, 0.24 + s2 * 0.1);
+        }
         else if (type === 1) C.setHSL(0.36 + s2 * 0.05, 0.45, 0.22 + s2 * 0.06);
         else if (type === 4 || type === 11) C.setHSL(0.26 + s2 * 0.08, 0.36 + s2 * 0.16, 0.2 + s2 * 0.08);
         else if (type === 5) pick(VEND, s2);
@@ -241,7 +289,11 @@ export class StreetProps {
         m.count++;
       }
     }
-    for (const m of g.children) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const cg of g.children) for (const m of cg.children) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere(); // (frustum culling per cell)
+    }
     this.wires(g, rd, groundY);
     return g;
   }
@@ -309,12 +361,36 @@ export class StreetProps {
     let k = 0;
     for (const e of entries) {
       const { s, y0 } = e;
+      // far signs at half the texel density, so the whole street's worth fits in one atlas
+      const px = e.d > 120 ? PX / 2 : PX, pb = e.d > 120 ? 11 : 22, lowRes = e.d > 120;
       M = e.M;
       const font = e.asia ? fontAsia : fontWest;
-      const [bg, fg] = SIGN_COLORS[s.cls] || PALETTE[(k++ * 7 + s.name.length) % PALETTE.length];
+      if (s.tower) { // a tenant board: one coloured block per floor, sticking out from the corner on a bracket
+        const tx = s.nz, tz = -s.nx, bw = 1.1, fh = 3.2, d0 = 0.25, d1 = d0 + bw;
+        const pbw = Math.round(bw * px), pfh = Math.round(fh * px);
+        const A = (d, y) => [s.x + s.nx * d, y, s.z + s.nz * d];
+        let full = false;
+        s.tower.forEach((name, i) => {
+          const r = full ? null : place(pbw, pfh);
+          if (!r) { full = true; return; }
+          const [cb0, cf] = PALETTE[(k++ * 5 + name.length) % PALETTE.length], cb = tame(cb0);
+          ctx.fillStyle = cb; ctx.fillRect(r[0], r[1], pbw, pfh);
+          ctx.fillStyle = '#16141c'; ctx.fillRect(r[0], r[1] + pfh - Math.max(1, pfh * 0.04), pbw, Math.max(1, pfh * 0.04));
+          ctx.fillStyle = cf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          const ch = [...name].slice(0, 5), st = pfh / (ch.length + 0.5);
+          ctx.font = `bold ${Math.min(pbw * 0.72, st * 0.86)}px ${font}`;
+          ch.forEach((c, j) => ctx.fillText(c, r[0] + pbw / 2, r[1] + st * (j + 0.75)));
+          const yb = y0 + 4.4 + fh * i, yt = yb + fh;
+          quad(A(d0, yb), A(d1, yb), A(d1, yt), A(d0, yt), [tx, 0, tz], r, pbw, pfh);
+          quad(A(d1, yb), A(d0, yb), A(d0, yt), A(d1, yt), [-tx, 0, -tz], r, pbw, pfh);
+        });
+        if (full) break;
+        continue;
+      }
+      const [bg0, fg] = SIGN_COLORS[s.cls] || PALETTE[(k++ * 7 + s.name.length) % PALETTE.length], bg = tame(bg0);
       const tx = s.nz, tz = -s.nx; // along the wall, left to right as you face the sign
       // the horizontal sign over the shopfront
-      const w = s.w, h = 0.85, pw = Math.round(w * PX), ph = Math.round(h * PX);
+      const w = s.w, h = 0.85, pw = Math.round(w * px), ph = Math.round(h * px);
       const r = place(pw, ph);
       if (!r) break;
       ctx.fillStyle = bg; ctx.fillRect(r[0], r[1], pw, ph);
@@ -326,10 +402,68 @@ export class StreetProps {
       const o = 0.14, yb = y0 + 3.35, yt = yb + h;
       const X = (a, y, d = o) => [s.x + tx * a + s.nx * d, y, s.z + tz * a + s.nz * d];
       quad(X(-w / 2, yb), X(w / 2, yb), X(w / 2, yt), X(-w / 2, yt), [s.nx, 0, s.nz], r, pw, ph);
+      // a neon sign behind the shop window (New York, some London and Paris shops): glowing tubes, no backing
+      if (s.neon) {
+        const [txt, col] = s.neon, nw = Math.min(w * 0.45, 0.28 * txt.length + 0.5), nh = 0.55;
+        const pnw = Math.round(nw * px), pnh = Math.round(nh * px), rn = place(pnw, pnh);
+        if (rn) {
+          ctx.save();
+          ctx.beginPath(); ctx.rect(rn[0], rn[1], pnw, pnh); ctx.clip();
+          ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, pnh * 0.07); ctx.shadowColor = col; ctx.shadowBlur = pnh * 0.2;
+          ctx.strokeRect(rn[0] + pnh * 0.08, rn[1] + pnh * 0.08, pnw - pnh * 0.16, pnh - pnh * 0.16);
+          ctx.fillStyle = '#fff4f8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          let nf = pnh * 0.5; ctx.font = `bold ${nf}px ${fontWest}`;
+          const ntw = ctx.measureText(txt).width; if (ntw > pnw * 0.85) { nf *= (pnw * 0.85) / ntw; ctx.font = `bold ${nf}px ${fontWest}`; }
+          ctx.fillText(txt, rn[0] + pnw / 2, rn[1] + pnh / 2 + 1);
+          ctx.restore();
+          const na = -w / 2 + nw / 2 + 0.3, ny = y0 + 1.5;
+          quad(X(na - nw / 2, ny, 0.06), X(na + nw / 2, ny, 0.06), X(na + nw / 2, ny + nh, 0.06), X(na - nw / 2, ny + nh, 0.06), [s.nx, 0, s.nz], rn, pnw, pnh);
+        }
+      }
+      // a British pub: a painted timber front with gold lining and warm windows, flower baskets either side of the sign
+      const pub = e.uk && s.cls === 'pub';
+      if (pub) {
+        const fw = Math.min(w + 1.2, s.wallL - 0.4), fh = 3.2, pfw = Math.round(fw * px), pfh = Math.round(fh * px);
+        const rf = place(pfw, pfh);
+        if (rf) {
+          const paint = PUB_PAINT[(s.name.charCodeAt(4) || 0) % PUB_PAINT.length], q = pfh / fh;
+          ctx.fillStyle = paint; ctx.fillRect(rf[0], rf[1], pfw, pfh);
+          const bays = Math.max(2, Math.round(fw / 1.6)), bw = pfw / bays;
+          for (let i = 0; i < bays; i++) {
+            const x0 = rf[0] + i * bw;
+            ctx.fillStyle = '#c9a24a'; ctx.fillRect(x0, rf[1], Math.max(1, q * 0.12), pfh); // gilt pilaster line
+            if (i === Math.floor(bays / 2)) { ctx.fillStyle = '#1a1410'; ctx.fillRect(x0 + bw * 0.22, rf[1] + q * 0.5, bw * 0.56, pfh - q * 0.5); continue; } // door
+            ctx.fillStyle = '#f0a64a'; ctx.fillRect(x0 + bw * 0.15, rf[1] + q * 0.55, bw * 0.7, q * 1.6); // lit window
+            ctx.fillStyle = paint;
+            ctx.fillRect(x0 + bw * 0.5 - q * 0.04, rf[1] + q * 0.55, q * 0.08, q * 1.6);
+            for (let j = 1; j < 3; j++) ctx.fillRect(x0 + bw * 0.15, rf[1] + q * (0.55 + 0.53 * j), bw * 0.7, q * 0.05);
+            ctx.strokeStyle = '#c9a24a'; ctx.lineWidth = Math.max(1, q * 0.05); ctx.strokeRect(x0 + bw * 0.15, rf[1] + q * 2.35, bw * 0.7, q * 0.6); // panel
+          }
+          const F = (a, y) => X(a, y, 0.08);
+          quad(F(-fw / 2, y0 + 0.05), F(fw / 2, y0 + 0.05), F(fw / 2, y0 + fh + 0.05), F(-fw / 2, y0 + fh + 0.05), [s.nx, 0, s.nz], [rf[0], rf[1]], pfw, pfh);
+        }
+        const pb = lowRes ? 16 : 32, rbk = place(pb, pb);
+        if (rbk) { // a basket of trailing flowers, on two crossed cards
+          ctx.fillStyle = '#2f5a2a'; ctx.beginPath(); ctx.arc(rbk[0] + pb / 2, rbk[1] + pb * 0.45, pb * 0.42, 0, Math.PI * 2); ctx.fill();
+          const FL = ['#ff5d8f', '#c65bff', '#ffffff', '#ff3b3b', '#ffd23f'];
+          for (let i = 0; i < 26; i++) {
+            const a = (i * 2.4) % 6.28, rr = pb * 0.36 * Math.sqrt(((i * 37) % 26) / 26);
+            ctx.fillStyle = FL[i % FL.length]; ctx.beginPath();
+            ctx.arc(rbk[0] + pb / 2 + Math.cos(a) * rr, rbk[1] + pb * 0.45 + Math.sin(a) * rr * 1.1, pb * 0.07, 0, Math.PI * 2); ctx.fill();
+          }
+          const D = 0.7;
+          for (const side of [-1, 1]) {
+            const a0 = side * (w / 2 + 0.45), yb4 = y0 + 2.85;
+            const B = (al, d, y) => [s.x + tx * (a0 + al) + s.nx * d, y, s.z + tz * (a0 + al) + s.nz * d];
+            quad(B(-D / 2, 0.55, yb4), B(D / 2, 0.55, yb4), B(D / 2, 0.55, yb4 + D), B(-D / 2, 0.55, yb4 + D), [s.nx, 0, s.nz], rbk, pb, pb);
+            quad(B(0, 0.2, yb4), B(0, 0.9, yb4), B(0, 0.9, yb4 + D), B(0, 0.2, yb4 + D), [tx, 0, tz], rbk, pb, pb);
+          }
+        }
+      }
       // a striped awning under cafés and restaurants
-      if (s.awning) {
+      if (s.awning && !pub) {
         const [c1, c2] = AWNINGS[(s.name.charCodeAt(0) || 0) % AWNINGS.length];
-        const aw = Math.round((w + 0.6) * PX / 2), ah = 16;
+        const aw = Math.round((w + 0.6) * px / 2), ah = lowRes ? 8 : 16;
         const ra = place(aw, ah);
         if (ra) {
           for (let i = 0; i < aw; i += 8) { ctx.fillStyle = (i / 8) % 2 ? c2 : c1; ctx.fillRect(ra[0] + i, ra[1], Math.min(8, aw - i), ah); }
@@ -339,15 +473,15 @@ export class StreetProps {
       }
       // a round projecting sign: pictogram for what the shop is, seen from up and down the street
       if (s.round) {
-        const D = 0.95, pd = 40;
+        const D = 0.95, pd = lowRes ? 20 : 40;
         const rr = place(pd, pd);
         if (rr) {
           const [cb, cf] = PALETTE[(s.name.length * 5 + 2) % PALETTE.length];
           const pic = PICTO[s.cls] || (e.asia && s.cls === 'restaurant' ? '🍣' : [...s.name][0] || '★');
           ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd / 2 - 1, 0, Math.PI * 2); ctx.fillStyle = cf; ctx.fill();
-          ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd / 2 - 4, 0, Math.PI * 2); ctx.fillStyle = cb; ctx.fill();
+          ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd * 0.4, 0, Math.PI * 2); ctx.fillStyle = cb; ctx.fill();
           ctx.fillStyle = cf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.font = `bold ${pic.length > 1 && !/\p{Extended_Pictographic}/u.test(pic) ? 16 : 22}px ${font}`;
+          ctx.font = `bold ${Math.round(pd * (pic.length > 1 && !/\p{Extended_Pictographic}/u.test(pic) ? 0.4 : 0.55))}px ${font}`;
           ctx.fillText(pic, rr[0] + pd / 2, rr[1] + pd / 2 + 1);
           const ex = -w / 2 - 0.25, yb2 = y0 + 4.15;
           const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
@@ -357,7 +491,7 @@ export class StreetProps {
       }
       // a billboard up the wall of a taller building: the shop's name, big, with its pictogram
       if (s.bill) {
-        const bw = Math.min(s.wallL - 1, 7.5), bh = Math.min(4.2, bw * 0.62), PB = 22, pbw = Math.round(bw * PB), pbh = Math.round(bh * PB);
+        const bw = Math.min(s.wallL - 1, 7.5), bh = Math.min(4.2, bw * 0.62), pbw = Math.round(bw * pb), pbh = Math.round(bh * pb);
         const rb = place(pbw, pbh);
         if (rb) {
           const [bb, bf] = PALETTE[(s.name.length * 7 + 3) % PALETTE.length];
@@ -379,10 +513,10 @@ export class StreetProps {
       }
       // tall vertical signs sticking out from the wall (Asian streets)
       if (s.tall) {
-        const vh = 3.4, vw = 0.75, pvw = Math.round(vw * PX), pvh = Math.round(vh * PX);
+        const vh = 3.4, vw = 0.75, pvw = Math.round(vw * px), pvh = Math.round(vh * px);
         const rv = place(pvw, pvh);
         if (rv) {
-          const [vb, vf] = PALETTE[(s.name.length * 3 + 1) % PALETTE.length];
+          const [vbHex, vf] = PALETTE[(s.name.length * 3 + 1) % PALETTE.length], vb = tame(vbHex);
           ctx.fillStyle = vb; ctx.fillRect(rv[0], rv[1], pvw, pvh);
           ctx.fillStyle = vf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           const chars = [...s.name].slice(0, 7), step = pvh / (chars.length + 0.6);

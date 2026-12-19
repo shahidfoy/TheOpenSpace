@@ -1,0 +1,537 @@
+import * as THREE from 'three';
+import { emit } from '../../sim/state.js';
+import { audio } from '../../audio/audio.js';
+import { haptic } from '../../telegram.js';
+import { randomLook } from './streetPeople.js';
+import { insidePoly, nearestEdge } from './streetParkour.js';
+
+// STREET FIGHTS: the training sim's katana and pistol (chars/katana.js) against crews on the real streets, with the
+// feel of an action anime brawler:
+//   TELLS      every attack is wound up where you can read it, and a star glints on the weapon just before it lands:
+//              yellow, you can block or parry it; red, you can't, get out of the way
+//   PERFECT    dash through a blow as it lands: the world drops into slow motion and your next cut is a counter
+//   PARRY      raise the guard just before a yellow blow: the attacker reels, and their daze jumps
+//   DAZE       hits fill a foe's daze meter; when it's full they're stunned and take more damage, and the CHAIN prompt
+//              comes up: attack in time and one of your contacts cuts in for a team strike on everyone near
+//   LOCK-ON    Tab (or LOCK): the camera holds the target; Tab again for the next one
+//   FINISH     the last foe of a crew goes down in slow motion with a colour flash and a halftone burst
+// CREWS are street gangs (original): they loiter at real places in the city and show on the radar; walk up and they
+// come for you. The phone's contacts also hand out jobs to clear a crew, and the story uses them.
+// The foes are drawn by the street's own people renderer (streetPeople.js), with a weapon and a bandana.
+
+export const CREWS = [
+  { name: 'Red Vipers', col: 0xd8283a, mask: 0x7a0f1c },
+  { name: 'Static Teal', col: 0x16b4ac, mask: 0x0b4a48 },
+  { name: 'Jackal Yellow', col: 0xf2c418, mask: 0x18181b },
+  { name: 'Violet Hum', col: 0x7b4cff, mask: 0x261656 },
+];
+const TYPES = {
+  brawler: { hp: 90, speed: 3.4, reach: 1.9, wind: 0.62, dmg: 14, daze: 0.016, weapon: 'bat', tell: 'yellow', scale: 1 },
+  rusher: { hp: 60, speed: 4.6, reach: 1.55, wind: 0.42, dmg: 8, daze: 0.022, weapon: 'knife', tell: 'yellow', scale: 0.95, combo: 2 },
+  gunner: { hp: 55, speed: 3.0, range: [7, 12], wind: 1.15, dmg: 12, daze: 0.024, weapon: 'pistol', tell: 'yellow', scale: 1, ranged: true },
+  heavy: { hp: 240, speed: 2.5, reach: 2.2, wind: 0.95, dmg: 26, daze: 0.0075, weapon: 'pipe', tell: 'red', scale: 1.22, charge: true, poise: true },
+};
+const SHOUTS = ['This is our block!', 'Wrong street, hero.', 'Get them!', 'You lost?', 'Nice sword. Mine now.', 'Nobody walks here.'];
+const TELL = 0.28;                     // the glint shows this long before a blow lands
+const MAX_HP = 100;
+const YELLOW = new THREE.Color(1.0, 0.82, 0.15), RED = new THREE.Color(1.0, 0.16, 0.2);
+const _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const ease = (t) => t * t * (3 - 2 * t);
+const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+// a four-pointed star with a soft glow: the tell
+function starTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.18, 'rgba(255,255,255,0.7)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#fff';
+  for (const [w, h] of [[5, 62], [62, 5]]) { g.beginPath(); g.moveTo(64 - w, 64); g.lineTo(64, 64 - h); g.lineTo(64 + w, 64); g.lineTo(64, 64 + h); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export class StreetFight {
+  constructor(view) {
+    this.view = view;
+    this.crews = [];
+    this.hp = MAX_HP; this.hurtT = 9;
+    this.slowT = 0; this.slowK = 1;       // slow motion (real seconds left, time scale)
+    this.counterT = 0;                    // after a perfect dodge: the next cut is a counter
+    this.chain = null;                    // { th, t }: the CHAIN prompt
+    this.pending = [];                    // delayed blows (the chain strike) in real time
+    this.lock = null;
+    this.combo = 0; this.comboT = 0;
+    this.nextCrewT = 25;
+    this.koAt = 0;
+    this.events = [];                     // for the HUD: { kind, ... }
+    this.info = null;
+    this.group = new THREE.Group(); this.group.name = 'street-fight';
+    view.scene.add(this.group);
+    const tex = starTexture();
+    this.glints = Array.from({ length: 10 }, () => {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: YELLOW, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+      m.visible = false; m.renderOrder = 20; this.group.add(m);
+      return { m, t: 0, life: 0, th: null };
+    });
+    this.laserMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.15, 0.12), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+    this.laserGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2); // along +z, from the origin
+  }
+
+  get S() { return this.view.app.state; }
+  get thugs() { return this.crews.flatMap((c) => c.thugs); }
+  timeScale() { return this.slowT > 0 ? this.slowK : 1; }
+  slow(k, t) { if (this.slowT <= 0 || k <= this.slowK) { this.slowK = k; this.slowT = Math.max(this.slowT, t); } }
+  fx(kind, data = {}) { this.events.push({ kind, ...data }); }
+
+  // the foes the sword can reach: the locked one first if it's in reach
+  targets(P) {
+    if (this.lock?.alive && Math.hypot(this.lock.pos.x - P.pos.x, this.lock.pos.z - P.pos.z) < 6.5) return [this.lock];
+    return this.thugs.filter((t) => t.alive && Math.abs(t.pos.x - P.pos.x) < 30 && Math.abs(t.pos.z - P.pos.z) < 30);
+  }
+  // a fight is on near (x, z)
+  engaged(p, r = 16) { return this.crews.some((c) => c.state === 'fight' && c.thugs.some((t) => t.alive && Math.hypot(t.pos.x - p.x, t.pos.z - p.z) < r)); }
+
+  // ---------------- crews
+  // a crew at (x, z): comp is a list of types (or picked by level); job crews come for you from further away
+  spawnCrew(x, z, { comp = null, level = 0, job = false, name = null } = {}) {
+    const style = CREWS.find((c) => c.name === name) || CREWS[(Math.random() * CREWS.length) | 0];
+    if (!comp) {
+      const n = 3 + Math.min(2, Math.floor(level / 3) + (Math.random() < 0.4 ? 1 : 0));
+      comp = ['brawler', 'rusher'];
+      while (comp.length < n) comp.push(Math.random() < 0.35 ? 'gunner' : Math.random() < 0.5 ? 'rusher' : 'brawler');
+      if (level >= 2 && Math.random() < 0.5 + level * 0.05) comp[comp.length - 1] = 'heavy';
+    }
+    const crew = { style, thugs: [], x, z, state: 'idle', job, t: 0, reward: 0 };
+    comp.forEach((type, i) => {
+      const T = TYPES[type], a = (i / comp.length) * Math.PI * 2 + Math.random() * 0.4, r = 1.3 + Math.random() * 0.8;
+      const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+      const look = randomLook(false);
+      look.jacketOn = true; look.hood = Math.random() < 0.5; look.jacket = new THREE.Color(style.col);
+      if (look.outfit === 'suit') { look.outfit = 'casual'; look.legs = new THREE.Color(0x1c1d22); }
+      Object.assign(look, { top: look.hood ? 'hoodie' : 'jacket', tie: false, hat: null, faceMask: null, phones: false, scarf: false }); // the crew's colours
+      if (look.bottom === 'longSkirt' || look.bottom === 'skirt') { look.bottom = 'wide'; look.outfit = 'casual'; }
+      const th = {
+        type, T, crew, pos: new THREE.Vector3(px, this.view.standAtXZ(px, pz), pz), vel: new THREE.Vector3(),
+        yaw: Math.atan2(x - px, -(z - pz)), scale: T.scale * (0.97 + Math.random() * 0.06), look, gait: 0, phase: Math.random() * 6,
+        weapon: T.weapon, weaponC: type === 'heavy' ? new THREE.Color(0x6a6f78) : null, mask: new THREE.Color(style.mask), tip: new THREE.Vector3(),
+        radius: 0.45, height: 1.8 * T.scale, alive: true, hp: T.hp, daze: 0, state: 'idle', t: 0, cd: 0.6 + Math.random() * 1.4,
+        side: Math.random() < 0.5 ? -1 : 1, hits: 0, armR: 0.35, elbowR: 0.4, armL: null, lean: 0, spin: 0,
+        slowUntil: 0, woundUntil: 0,
+      };
+      th.hit = (dmg, dir, mv) => this.damage(th, dmg, dir, mv);
+      crew.thugs.push(th);
+    });
+    crew.reward = 40 + comp.length * 22 + (comp.includes('heavy') ? 90 : 0) + Math.round(Math.random() * 40);
+    this.crews.push(crew);
+    return crew;
+  }
+
+  // a crew hanging out at a real place nearby, now and then
+  spawnTurf(P) {
+    const pl = this.view.gps.places(P.x, P.z, 420).filter((p) => { const d = Math.hypot(p.x - P.x, p.z - P.z); return d > 130 && d < 400; });
+    if (!pl.length) return;
+    const homes = this.view.career?.homes?.() || [];
+    const p = pl[(Math.random() * pl.length) | 0];
+    if (homes.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < 150)) return; // not on your doorstep
+    const crew = this.spawnCrew(p.x, p.z, { level: this.view.app.state.earth?.fights || 0 });
+    crew.place = p.name;
+  }
+
+  aggro(crew) {
+    if (crew.state !== 'idle') return;
+    crew.state = 'fight';
+    const lead = crew.thugs.find((t) => t.alive);
+    if (lead) this.fx('shout', { th: lead, text: SHOUTS[(Math.random() * SHOUTS.length) | 0] });
+    this.fx('banner', { text: 'STREET FIGHT', sub: crew.style.name, col: '#' + new THREE.Color(crew.style.col).getHexString() });
+    this.view.life?.panic?.(crew.x, crew.z, 35);
+    audio.blip(false);
+  }
+
+  // ---------------- damage both ways
+  damage(th, dmg, dir, mv = {}) {
+    if (!th.alive) return;
+    this.aggro(th.crew);
+    let counter = false;
+    if (this.counterT > 0 && !mv.gun) { dmg *= 2.2; counter = true; this.counterT = 0; th.daze += 0.4; }
+    if (th.state === 'dazed') dmg *= 1.5;
+    th.hp -= dmg;
+    if (th.state !== 'dazed') th.daze += dmg * th.T.daze * (th.state === 'tired' ? 2 : 1) + (mv.finisher ? 0.08 : 0);
+    this.combo++; this.comboT = 2.4;
+    audio.hit(mv.light ? 0.25 : mv.heavy || mv.finisher || counter ? 0.8 : 0.45);
+    if (counter) { this.fx('counter'); this.slow(0.3, 0.22); this.view.walk.sword?.fx.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 3, { color: 0x7fd4ff, life: 0.4 }); }
+    if (th.hp <= 0) return this.knockOut(th, dir);
+    if (th.daze >= 1 && th.state !== 'dazed') {
+      th.state = 'dazed'; th.t = 0; th.daze = 1;
+      this.chain = { th, t: 2.6 };
+      this.fx('dazed', { th });
+      audio.blip(true);
+      return;
+    }
+    if (th.state === 'dazed') return;
+    const big = mv.heavy || mv.finisher || mv.launch || counter;
+    if (th.T.poise && !big) { th.flinch = 0.15; return; }   // the heavy shrugs off light cuts
+    if (th.state === 'charge') return;                       // ... and nothing stops a charge
+    th.state = 'stagger'; th.t = 0;
+    th.vel.copy(dir).setY(0).multiplyScalar(big ? 6.5 : mv.light ? 1.2 : 3);
+  }
+
+  knockOut(th, dir) {
+    th.alive = false; th.state = 'down'; th.t = 0; th.hp = 0;
+    th.vel.copy(dir || _v.set(0, 0, 0)).setY(0).multiplyScalar(5);
+    if (this.lock === th) this.lock = null;
+    if (this.chain?.th === th) this.chain = null;
+    const fxs = this.view.walk.sword?.fx;
+    fxs?.sparksAt(_v.copy(th.pos).setY(th.pos.y + 1.1), 30, { color: th.crew.style.col, speed: 8, life: 0.6, width: 0.035, floor: th.pos.y });
+    const crew = th.crew;
+    if (crew.thugs.every((t) => !t.alive) && crew.state !== 'done') this.cleared(crew, th);
+  }
+
+  // the last one down: the finishing beat, then the reward
+  cleared(crew, last) {
+    crew.state = 'done'; crew.t = 0;
+    this.slow(0.2, 0.9);
+    this.fx('final', { col: '#' + new THREE.Color(crew.style.col).getHexString() });
+    this.view.walk.sword?.fx.ring(_v.copy(last.pos).setY(last.pos.y + 0.1), 5, { color: 0xffffff, life: 0.6 });
+    haptic?.('heavy');
+    const E = this.view.career?.E;
+    if (E) E.fights = (E.fights || 0) + 1;
+    if (!crew.job) {
+      this.S.wallet.credits += crew.reward;
+      if (E) E.earned = (E.earned || 0) + crew.reward;
+      emit('changed');
+      setTimeout(() => this.fx('stamp', { text: `CREW DOWN · +${crew.reward}`, sub: `${crew.style.name} cleared off ${crew.place || 'the block'}` }), 700);
+    }
+    this.view.life?.cheer?.(last.pos.x, last.pos.z, 45);
+    crew.onClear?.();
+  }
+
+  // the dodge counter: attacking with the counter ready closes the gap at once, so the cut lands
+  lunge(P) {
+    let best = null, bd = 13;
+    for (const t of this.thugs) { const d = Math.hypot(t.pos.x - P.pos.x, t.pos.z - P.pos.z); if (t.alive && d < bd) { bd = d; best = t; } }
+    if (!best || bd < 1.8) return;
+    const dx = best.pos.x - P.pos.x, dz = best.pos.z - P.pos.z, k = (bd - 1.4) / bd;
+    const fxs = this.view.walk.sword?.fx;
+    fxs?.sparksAt(_v.copy(P.pos).setY(P.pos.y + 0.9), 18, { color: 0x7fd4ff, speed: 6, life: 0.3, width: 0.03, grav: 0 });
+    P.pos.x += dx * k; P.pos.z += dz * k; P.vel.set(0, 0, 0);
+    P.yaw = Math.atan2(dx, dz);
+    fxs?.ring(_v.copy(P.pos).setY(P.pos.y + 0.1), 2.5, { color: 0x7fd4ff, life: 0.35 });
+  }
+
+  // you're mid-dash, and the dash started within r of the foe: the blow was meant for you
+  dodging(th, sword, r) {
+    const a = sword?.act;
+    return a?.kind === 'dash' && Math.hypot(a.from.x - th.pos.x, a.from.z - th.pos.z) < r;
+  }
+
+  // a blow reaches you. kind: 'yellow' (blockable) or 'red'. Returns what happened
+  strike(th, P, sword) {
+    const res = sword.takeHit(th.pos, P);
+    const at = _v.copy(P.pos).setY(P.pos.y + 1.1);
+    if (res === 'dodge') {
+      // dashing through the blow as it lands: slow motion, and the counter
+      this.slow(0.22, 0.6); this.counterT = 1.8;
+      this.fx('perfect');
+      sword.fx.ring(_w.copy(P.pos).setY(P.pos.y + 0.1), 4, { color: 0x7fd4ff, life: 0.5 });
+      audio.blip(true);
+      return res;
+    }
+    if (res === 'block') {
+      if (th.T.tell === 'red') { this.hurt(th.T.dmg * 0.6, th); this.fx('guardbreak'); return 'hit'; }
+      const parry = sword.t < 0.28;
+      if (parry) {
+        th.daze += 0.35; th.state = 'stagger'; th.t = 0; th.vel.set(th.pos.x - P.pos.x, 0, th.pos.z - P.pos.z).normalize().multiplyScalar(4);
+        if (th.daze >= 1) { th.state = 'dazed'; th.daze = 1; this.chain = { th, t: 2.6 }; this.fx('dazed', { th }); }
+        this.slow(0.35, 0.25);
+        this.fx('parry');
+        sword.fx.sparksAt(at, 26, { color: 0xffe08a, speed: 10, life: 0.4, width: 0.03 });
+      } else sword.fx.sparksAt(at, 12, { color: 0xbfe8ff, speed: 7, life: 0.3, width: 0.03 });
+      audio.hit(parry ? 0.6 : 0.3);
+      return parry ? 'parry' : res;
+    }
+    this.hurt(th.T.dmg, th);
+    return res;
+  }
+
+  hurt(dmg, th) {
+    this.hp -= dmg; this.hurtT = 0; this.combo = 0;
+    this.fx('hurt', { k: Math.min(1, dmg / 25) });
+    haptic?.('medium');
+    if (this.hp <= 0) this.knockedOut();
+  }
+
+  // you're down: a fine (they go through your pockets), and the fight's over
+  knockedOut() {
+    const fine = Math.min(300, Math.round(this.S.wallet.credits * 0.1));
+    this.S.wallet.credits -= fine; emit('changed');
+    this.hp = MAX_HP; this.koAt = performance.now();
+    this.fx('ko', { fine });
+    this.lock = null; this.chain = null; this.counterT = 0;
+    for (const c of this.crews) if (c.state === 'fight') { c.state = 'leave'; c.t = 0; }
+  }
+
+  // ---------------- lock-on
+  toggleLock(P) {
+    const live = this.thugs.filter((t) => t.alive && Math.hypot(t.pos.x - P.pos.x, t.pos.z - P.pos.z) < 22)
+      .sort((a, b) => Math.hypot(a.pos.x - P.pos.x, a.pos.z - P.pos.z) - Math.hypot(b.pos.x - P.pos.x, b.pos.z - P.pos.z));
+    if (!live.length) { this.lock = null; return; }
+    const i = live.indexOf(this.lock);
+    this.lock = i < 0 ? live[0] : i + 1 < live.length ? live[i + 1] : null;
+    if (this.lock) this.aggro(this.lock.crew);
+  }
+
+  // the chain: one of your contacts cuts in, and everyone near the stunned foe takes a team strike
+  chainAttack(P) {
+    const th = this.chain.th;
+    this.chain = null;
+    const who = [['Kiko', '🛵', '#ff4fa3', 'Coming through!'], ['Rosa', '🚕', '#ffd23f', 'Need a lift? Ha!'], ['Vee', '🥋', '#7b5cff', 'My turn.'], ['The Fixer', '🎭', '#e8343f', 'Allow me.']][(Math.random() * 4) | 0];
+    this.fx('chain', { who: who[0], face: who[1], tone: who[2], line: who[3] });
+    this.slow(0.12, 0.85);
+    audio.blip(true);
+    this.pending.push({ t: 0.5, run: () => {
+      const fxs = this.view.walk.sword?.fx;
+      for (const t of this.thugs) {
+        if (!t.alive || Math.hypot(t.pos.x - th.pos.x, t.pos.z - th.pos.z) > 8) continue;
+        fxs?.sparksAt(_v.copy(t.pos).setY(t.pos.y + 1.1), 34, { color: new THREE.Color(who[2]).getHex(), speed: 11, life: 0.5, width: 0.04 });
+        this.damage(t, t === th ? 70 : 26, _w.set(t.pos.x - P.pos.x, 0, t.pos.z - P.pos.z).normalize(), { heavy: true, chain: true });
+      }
+      fxs?.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 8, { color: new THREE.Color(who[2]).getHex(), life: 0.6 });
+      this.fx('burst', { col: who[2] });
+      audio.hit(1);
+    } });
+  }
+
+  // ---------------- the frame
+  // dt: game time (slowed); real: wall time. P: the on-foot controller (null in a car); car: the car you drive
+  update(dt, real, I, P, sword, car = null) {
+    if (this.slowT > 0) this.slowT -= real;
+    this.counterT = Math.max(0, this.counterT - real);
+    for (const p of this.pending) { p.t -= real; if (p.t <= 0) p.run(); }
+    this.pending = this.pending.filter((p) => p.t > 0);
+    this.comboT -= real; if (this.comboT <= 0) this.combo = 0;
+    const me = P ? P.pos : car ? car.pos : null;
+    if (!me) return;
+    // healing when the fight's over
+    this.hurtT += dt;
+    if (this.hurtT > 5 && !this.engaged(me, 30)) this.hp = Math.min(MAX_HP, this.hp + 8 * dt);
+    // crews now and then, on foot
+    if (P && !this.crews.some((c) => !c.job && c.state !== 'done')) { this.nextCrewT -= dt; if (this.nextCrewT <= 0) { this.nextCrewT = 70 + Math.random() * 70; this.spawnTurf(me); } }
+    // input: lock, chain
+    if (P && I) {
+      const press = I.attack || (I.attackHold && !this._held); this._held = I.attackHold;
+      if (I.lockSwitch) this.toggleLock(P);
+      if (this.chain) { this.chain.t -= real; if (this.chain.t <= 0 || !this.chain.th.alive || this.chain.th.state !== 'dazed') this.chain = null; else if (press) this.chainAttack(P); }
+    }
+    if (this.lock && (!this.lock.alive || Math.hypot(this.lock.pos.x - me.x, this.lock.pos.z - me.z) > 26)) this.lock = null;
+    const cols = this.view.walk.cols;
+    for (const crew of this.crews) {
+      crew.t += dt;
+      const dC = Math.hypot(crew.x - me.x, crew.z - me.z);
+      if (crew.state === 'idle' && P && dC < (crew.job ? 20 : 15)) this.aggro(crew);
+      let melee = 0;
+      for (const t of crew.thugs) if (t.alive && (t.state === 'wind' || t.state === 'strike' || t.state === 'charge')) melee++;
+      for (const th of crew.thugs) this.think(th, dt, me, P, sword, car, crew, melee < 2);
+      // keep apart, out of the buildings
+      for (const th of crew.thugs) {
+        if (th.state === 'down') continue;
+        for (const o of crew.thugs) {
+          if (o === th || o.state === 'down') continue;
+          const ox = th.pos.x - o.pos.x, oz = th.pos.z - o.pos.z, od = Math.hypot(ox, oz);
+          if (od < 0.9 && od > 1e-3) { th.pos.x += ox / od * (0.9 - od) * 0.5; th.pos.z += oz / od * (0.9 - od) * 0.5; }
+        }
+        if (P) { const px = th.pos.x - me.x, pz = th.pos.z - me.z, pd = Math.hypot(px, pz); if (pd < 0.85 && pd > 1e-3) { th.pos.x += px / pd * (0.85 - pd); th.pos.z += pz / pd * (0.85 - pd); } }
+        for (const b of cols) {
+          if (th.pos.x < b.min.x || th.pos.x > b.max.x || th.pos.z < b.min.z || th.pos.z > b.max.z || !insidePoly(b.poly, th.pos.x, th.pos.z)) continue;
+          const n = nearestEdge(b.poly, th.pos.x, th.pos.z), ex = n.cx - th.pos.x, ez = n.cz - th.pos.z, el = Math.hypot(ex, ez) || 1;
+          th.pos.x = n.cx + ex / el * 0.35; th.pos.z = n.cz + ez / el * 0.35;
+        }
+        th.pos.y = this.view.standAtXZ(th.pos.x, th.pos.z);
+      }
+    }
+    // crews you've left behind, or that are done, fade out
+    this.crews = this.crews.filter((c) => {
+      const d = Math.hypot(c.x - me.x, c.z - me.z);
+      if (c.state === 'done' && c.t > 8) return false;
+      if (c.state === 'leave' && c.t > 6) return false;
+      if (!c.job && d > 650) return false;
+      return true;
+    });
+    this.updateGlints(real);
+    this.updateInfo(me);
+  }
+
+  // one foe's mind and body
+  think(th, dt, me, P, sword, car, crew, token) {
+    const T = th.T;
+    th.t += dt; th.cd -= dt; th.phase += dt * (th.gait > 0.1 ? 4 + th.gait * 4 : 1.5);
+    th.flinch = Math.max(0, (th.flinch || 0) - dt);
+    const dx = me.x - th.pos.x, dz = me.z - th.pos.z, d = Math.hypot(dx, dz) || 1;
+    const face = Math.atan2(dx, -dz);
+    const turn = (want, k = 9) => { th.yaw += angTo(th.yaw, want) * Math.min(1, dt * k); };
+    const move = (vx, vz, sp) => { const l = Math.hypot(vx, vz) || 1; th.pos.x += vx / l * sp * dt; th.pos.z += vz / l * sp * dt; th.gait = sp / 2.2; };
+    const slow = th.slowUntil > (sword?.now ?? 0) ? 0.45 : 1;
+    th.gait = 0; th.lean = 0; th.armL = null; th.spin = 0;
+    // run over by your car
+    if (car && th.alive && Math.abs(car.speed) > 6 && d < 2) { this.aggro(crew); this.knockOut(th, _v.set(-dx / d, 0, -dz / d)); audio.hit(0.7); }
+    if (th.state === 'down') {
+      th.pos.addScaledVector(th.vel, dt); th.vel.multiplyScalar(Math.exp(-dt * 6));
+      th.spin = Math.min(1.5, th.t * 6); th.armR = 2.8; th.elbowR = 0.2; th.armL = 2.8;
+      return;
+    }
+    if (crew.state === 'idle' || crew.state === 'leave' || !P) {
+      // hanging out: facing in, a little sway; leaving: walking off
+      if (crew.state === 'leave') { move(-dx, -dz, 2.2); turn(Math.atan2(-dx, dz)); th.armR = 0.3; return; }
+      turn(Math.atan2(crew.x - th.pos.x, -(crew.z - th.pos.z)), 2);
+      th.armR = 0.35 + Math.sin(th.phase * 0.7) * 0.08; th.elbowR = 0.5; th.lean = -0.05;
+      if (P && crew.state === 'fight') turn(face);
+      return;
+    }
+    // ---- in the fight
+    switch (th.state) {
+      case 'idle': th.state = 'chase'; th.t = 0; break;
+      case 'stagger':
+        th.pos.addScaledVector(th.vel, dt); th.vel.multiplyScalar(Math.exp(-dt * 7));
+        th.lean = -0.35 * Math.max(0, 1 - th.t / 0.45); th.armR = 0.9; th.armL = 0.9;
+        if (th.t > 0.45) { th.state = 'chase'; th.t = 0; th.cd = Math.max(th.cd, 0.4); }
+        break;
+      case 'dazed':
+        // stunned: wobbling, arms down, stars over the head (the HUD)
+        th.lean = 0.25 + Math.sin(th.t * 5) * 0.1; th.armR = 0.15; th.armL = 0.15; th.yaw += Math.sin(th.t * 3) * dt * 0.8;
+        if (th.t > 5) { th.state = 'chase'; th.t = 0; th.daze = 0; th.cd = 0.6; }
+        break;
+      case 'tired':
+        th.lean = 0.35; th.armR = 0.2; th.armL = 0.2;
+        if (th.t > 1.6) { th.state = 'chase'; th.t = 0; }
+        break;
+      case 'chase': {
+        turn(face);
+        th.daze = Math.max(0, th.daze - dt * 0.03);
+        th.armR = 0.55 + Math.sin(th.phase) * 0.1; th.elbowR = 0.7;
+        if (T.ranged) {
+          const [r0, r1] = T.range;
+          if (d < r0) move(-dx, -dz, T.speed * slow);
+          else if (d > r1) move(dx, dz, T.speed * slow);
+          else move(-dz * th.side, dx * th.side, 1.4 * slow);         // strafing
+          if (d < r1 + 4 && th.cd <= 0 && token) { th.state = 'wind'; th.t = 0; }
+        } else {
+          const want = th.cd <= 0 && token ? T.reach * 0.8 : 3.4 + (th.side > 0 ? 0.6 : 0);
+          if (d > want + 0.3) move(dx, dz, T.speed * slow * (d > 10 ? 1.25 : 1));
+          else if (d < want - 0.6) move(-dx, -dz, 2 * slow);
+          else move(-dz * th.side, dx * th.side, 1.3 * slow);           // circling
+          if (Math.random() < dt * 0.3) th.side *= -1;
+          if (th.cd <= 0 && token && (T.charge ? d < 9 && d > 3 : d < T.reach + 0.4)) { th.state = 'wind'; th.t = 0; th.hits = 0; }
+        }
+        break;
+      }
+      case 'wind': {
+        // the windup: you can read it, then the glint
+        const W = th.hits ? T.wind * 0.6 : T.wind, k = Math.min(1, th.t / W);
+        if (th.t < W - 0.12) turn(face, 12);                            // tracks you until the very end
+        if (T.weapon === 'pistol') { th.armR = 1.5 * ease(Math.min(1, k * 2)); th.elbowR = 0.05; this.laser(th, me, k); }
+        else if (T.weapon === 'knife') { th.armR = -0.7 * ease(k); th.elbowR = 1.6; th.lean = -0.1 * k; }
+        else if (T.charge) { th.armR = 0.4; th.armL = 0.4; th.lean = 0.45 * ease(k); }
+        else { th.armR = 0.4 + 2.4 * ease(k); th.elbowR = 0.5; th.lean = -0.12 * k; }
+        if (th.t >= W - TELL && !th.glinted) { th.glinted = true; this.glint(th, T.tell === 'red' ? RED : YELLOW); }
+        if (th.t >= W) {
+          th.glinted = false; th.t = 0;
+          if (T.ranged) { th.state = 'recover'; th.cd = 2 + Math.random() * 1.4; this.shoot(th, me, P, sword); }
+          else if (T.charge) { th.state = 'charge'; th.dir = Math.atan2(dx, -dz); th.struck = false; }
+          else { th.state = 'strike'; th.struck = false; }
+        }
+        break;
+      }
+      case 'strike': {
+        // the blow: the arm comes down (bat) or thrusts (knife); the hit lands on the first frame
+        const k = Math.min(1, th.t / 0.16);
+        if (T.weapon === 'knife') { th.armR = -0.7 + 2.3 * k; th.elbowR = 1.6 - 1.5 * k; th.lean = 0.15 * k; move(Math.sin(th.yaw), -Math.cos(th.yaw), 3 * (1 - k)); }
+        else { th.armR = 2.8 - 2.4 * k; th.elbowR = 0.3; th.lean = 0.2 * k; }
+        if (!th.struck) {
+          th.struck = true;
+          const ahead = (dx * Math.sin(th.yaw) - dz * Math.cos(th.yaw)) / d;
+          // in reach, or dashing out of a blow that would have reached you (that's the perfect dodge)
+          if ((d < T.reach + 0.55 && ahead > 0.4 && Math.abs(P.pos.y - th.pos.y) < 1.6) || this.dodging(th, sword, T.reach + 1)) this.strike(th, P, sword);
+          audio.hit(0.15);
+        }
+        if (th.t > 0.22) {
+          th.hits++;
+          if (T.combo && th.hits < T.combo) { th.state = 'wind'; th.t = 0; }
+          else { th.state = 'recover'; th.t = 0; th.cd = 1.1 + Math.random() * 1.2; }
+        }
+        break;
+      }
+      case 'charge': {
+        // the heavy's rush: straight on, unblockable; hits once, then he's winded
+        th.lean = 0.5; th.armR = 1.2; th.armL = 1.2; th.elbowR = 0.6;
+        th.pos.x += Math.sin(th.dir) * 9 * dt; th.pos.z -= Math.cos(th.dir) * 9 * dt; th.gait = 2; th.yaw = th.dir;
+        if (!th.struck && ((d < 1.4 && Math.abs(P.pos.y - th.pos.y) < 1.6) || (d < 4 && this.dodging(th, sword, 4)))) { th.struck = true; this.strike(th, P, sword); }
+        if (th.t > 0.9) { th.state = 'tired'; th.t = 0; th.cd = 2.5; }
+        break;
+      }
+      case 'recover':
+        th.armR = 0.5; th.elbowR = 0.5; turn(face, 3);
+        if (th.t > 0.5) { th.state = 'chase'; th.t = 0; }
+        break;
+    }
+    if (th.flinch > 0) th.lean -= 0.2;
+    if (th.state !== 'wind' && th.laserMesh) th.laserMesh.visible = false;
+  }
+
+  // the gunner's aim: a red line that firms up, then the shot
+  laser(th, me, k) {
+    if (!th.laserMesh) { th.laserMesh = new THREE.Mesh(this.laserGeo, this.laserMat.clone()); th.laserMesh.frustumCulled = false; this.group.add(th.laserMesh); }
+    const L = th.laserMesh, to = _w.set(me.x, me.y + 1.1, me.z);
+    L.visible = true; L.position.copy(th.tip); L.lookAt(to);
+    const len = th.tip.distanceTo(to), w = 0.008 + 0.03 * k;
+    L.scale.set(w, w, len);
+    L.material.opacity = 0.15 + 0.6 * k;
+  }
+  shoot(th, me, P, sword) {
+    if (th.laserMesh) th.laserMesh.visible = false;
+    const to = _w.set(me.x, me.y + 1.1, me.z);
+    const res = this.strike(th, P, sword);
+    sword.bullets.fire(th.tip.clone(), res === 'hit' ? to.clone() : to.clone().add(_v.set(Math.random() - 0.5, 0.3, Math.random() - 0.5)), { kind: 'air', color: 0xff5a3a });
+    sword.fx.sparksAt(th.tip, 6, { color: 0xffa060, speed: 5, life: 0.12, width: 0.02, grav: 0 });
+    audio.hit(0.2);
+  }
+
+  glint(th, col) {
+    const g = this.glints.find((x) => x.life <= 0) || this.glints[0];
+    g.th = th; g.t = 0; g.life = TELL + 0.1; g.m.material.color.copy(col); g.m.visible = true;
+  }
+  updateGlints(dt) {
+    for (const g of this.glints) {
+      if (g.life <= 0) continue;
+      g.t += dt;
+      if (g.t >= g.life || !g.th.alive) { g.life = 0; g.m.visible = false; continue; }
+      const k = g.t / g.life, s = 0.25 + 1.25 * Math.sin(Math.PI * Math.min(1, k * 1.15));
+      g.m.position.copy(g.th.tip);
+      g.m.scale.setScalar(s);
+      g.m.material.rotation = k * 1.2;
+    }
+  }
+
+  updateInfo(me) {
+    const bars = [];
+    for (const c of this.crews) {
+      if (c.state !== 'fight') continue;
+      for (const t of c.thugs) {
+        if (!t.alive || Math.hypot(t.pos.x - me.x, t.pos.z - me.z) > 30) continue;
+        bars.push({ th: t, hp: t.hp / t.T.hp, daze: Math.min(1, t.daze), dazed: t.state === 'dazed', lock: t === this.lock, heavy: !!t.T.poise });
+      }
+    }
+    const fighting = bars.length > 0;
+    this.info = fighting || this.hp < MAX_HP || this.combo ? {
+      hp: this.hp / MAX_HP, fighting, combo: this.combo, counter: this.counterT > 0, chain: this.chain ? this.chain.t / 2.6 : 0, lock: this.lock, bars,
+      crew: this.crews.find((c) => c.state === 'fight')?.style.name || '',
+    } : null;
+  }
+
+  // crews hanging out, for the radar
+  markers() { return this.crews.filter((c) => c.state === 'idle' || c.state === 'fight').map((c) => ({ x: c.x, z: c.z, fight: c.state === 'fight', job: c.job })); }
+
+  shift(dx, dz) {
+    for (const c of this.crews) { c.x -= dx; c.z -= dz; for (const t of c.thugs) { t.pos.x -= dx; t.pos.z -= dz; } }
+  }
+}

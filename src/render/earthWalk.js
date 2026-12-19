@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { VrmChar, CHARACTERS, applyColours } from './chars/vrmChar.js';
 import { StreetParkour, insidePoly } from './osm/streetParkour.js';
+import { HumanSword } from './chars/katana.js';
+import { SwordFx } from './mech/swordFx.js';
+import { worldOfHeight } from './chars/bullets.js';
 
 // ON FOOT ON EARTH: your character (the one picked in the ship's wardrobe) walks, sprints, jumps, climbs and
 // wall-runs anywhere on the real planet. The ground is the streamed terrain; the walls are the OpenStreetMap
 // buildings around you, so every real building can be climbed and every roof stood on. Third-person camera,
-// pulled in when a building gets between it and you.
+// pulled in when a building gets between it and you. The character carries the training sim's katana and
+// pistol (chars/katana.js): street fights are in osm/streetFight.js.
 
 const CHAR_KEY = 'openspace_char';
 const _v = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -35,6 +39,15 @@ export class EarthWalk {
     if (this.ch) this.view.scene.remove(this.ch.root);
     this.ch = c;
     this.view.scene.add(c.root);
+    // the katana and pistol, on this body
+    this.fx ||= new SwordFx(this.view.scene);
+    this.sword?.dispose();
+    this.sword = c.katana ? new HumanSword(c, this.fx, this.view.scene) : null;
+    if (this.sword) {
+      this.sword.flashCb = (col, a) => this.view.fight?.fx('flash', { col, a });
+      this.sword.punchCb = (k) => this.view.fight?.fx('punch', { k });
+      this.sword.world = worldOfHeight((x, z) => this.view.groundAtXZ(x, z));
+    }
     return c;
   }
 
@@ -56,6 +69,7 @@ export class EarthWalk {
 
   stop() {
     this.active = false;
+    if (this.sword && this.ctrl) this.sword.update(0, null, this.ctrl, [], false); // sheathe
     if (this.ch) this.ch.root.visible = false;
   }
 
@@ -69,15 +83,29 @@ export class EarthWalk {
 
   get pos() { return this.ctrl.pos; }
 
-  update(dt, I, camera) {
-    const P = this.ctrl;
+  update(dt, I, camera, fight = null) {
+    const P = this.ctrl, S = this.sword;
     this.colT -= dt;
     if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.colT = 0.25; }
     this.camYaw -= I.lookX * 0.006;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004, -0.6, 1.2);
     this.camDist = THREE.MathUtils.clamp(this.camDist * (I.zoom || 1), 1.8, 14);
     const g = this.view.groundAtXZ(P.pos.x, P.pos.z);
-    P.update(Math.min(dt, 0.05), I, {
+    // the sword first: its hit-stop slows the body for a beat (C cycles the camera here, so K alone awakens)
+    let pdt = Math.min(dt, 0.05);
+    if (S) {
+      S.camYaw = this.camYaw;
+      if (fight?.counterT > 0 && (I.attack || I.attackHold) && S.act?.kind !== 'dash') fight.lunge(P);
+      pdt = S.update(pdt, { ...I, rage: 0 }, P, fight ? fight.targets(P) : [], true);
+      this.fx.update(dt);
+    }
+    // locked on: the camera swings round behind you to hold the target
+    if (fight?.lock) {
+      const L = fight.lock.pos, want = Math.atan2(-(L.x - P.pos.x), -(L.z - P.pos.z));
+      this.camYaw += Math.atan2(Math.sin(want - this.camYaw), Math.cos(want - this.camYaw)) * Math.min(1, dt * 5);
+      this.camPitch += (0.3 - this.camPitch) * Math.min(1, dt * 3);
+    }
+    P.update(pdt, I, {
       boxes: this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
       water: { y: 0, contains: (x, z) => this.view.groundAtXZ(x, z, true) < -1 },
     });
@@ -96,6 +124,8 @@ export class EarthWalk {
     want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.35);
     if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * 14));
     camera.lookAt(head);
+    const sk = S?.shake || 0;
+    if (sk > 0) { const k = sk * sk * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
     camera.near = 0.08;
     // squeezed against a wall the camera would sit inside your head: hide the body instead
     if (this.ch) this.ch.root.visible = camera.position.distanceTo(head) > 0.75;

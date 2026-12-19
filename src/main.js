@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { audio } from './audio/audio.js';
+import { radio } from './audio/radio.js';
+import { photo } from './ui/photoMode.js';
+import { title } from './ui/titleScreen.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -136,7 +140,7 @@ async function boot() {
   function adapt(dt) {
     const q = QUALITY[app.quality];
     perf.acc += dt; perf.frames++;
-    if (perf.acc < 2 || document.hidden) return;
+    if (perf.acc < 2 || document.hidden || photo.active) return;
     const fps = perf.frames / perf.acc;
     perf.acc = 0; perf.frames = 0;
     if (performance.now() < perf.cool) return;
@@ -286,11 +290,22 @@ async function boot() {
   if (app.canEnterShip()) app.setMode('ship');
   // dev only: ?drop=<activity id> (e.g. tokyo-walk) jumps straight to that Earth drop
   const devDrop = import.meta.env.DEV && new URLSearchParams(location.search).get('drop');
+  // (and ?at=<lat>,<lon> moves that drop anywhere, to look at a particular place)
+  const devAt = import.meta.env.DEV && new URLSearchParams(location.search).get('at');
+  if (devDrop && devAt) import('./data/activities.js').then(({ ACTIVITIES }) => {
+    const a = ACTIVITIES.find((x) => x.id === devDrop), [lat, lon] = devAt.split(',').map(Number);
+    if (a && Number.isFinite(lat) && Number.isFinite(lon)) Object.assign(a, { lat, lon });
+  });
   if (devDrop && app.mode === 'ship') setTimeout(() => app.shipView.earthDrop('act', devDrop), 800);
   resize();
   progress(1, 'READY');
-  if (!state.seenIntro) app.hud.showIntro();
-  else if (away > 60000) app.hud.toast(`Welcome back. ${fmtDur(away)} passed · your drones kept working.`, 'good');
+  const greet = () => {
+    if (!state.seenIntro) app.hud.showIntro();
+    else if (away > 60000) app.hud.toast(`Welcome back. ${fmtDur(away)} passed · your drones kept working.`, 'good');
+  };
+  // the title screen tours real cities behind the logo (skipped by the dev drops, ?notitle, or with nothing to show)
+  if (!devDrop && !new URLSearchParams(location.search).has('notitle') && QUALITY[app.quality].post) title.open(app, greet);
+  else greet();
 
   addEventListener('visibilitychange', () => { if (document.hidden) { lastCloud = 0; app.save(); } });
   addEventListener('pagehide', () => app.save());
@@ -325,9 +340,19 @@ async function boot() {
       view.update(dt, S.simNow(state));
       // the atmospheric flight carries on while you look at the map (hands off the controls)
       if (app.flight === 'earth') app.earthView.update(dt, IDLE_INPUT);
+    } else if (title.active) {
+      view.update(dt, IDLE_INPUT);
+      title.update(dt);
+    } else if (photo.active && app.mode === 'earth') {
+      // photo mode: the world holds still (a tiny step keeps the sky, lights and streaming alive), the photo camera on top
+      view.update(1e-5, IDLE_INPUT);
+      photo.camera(view);
     } else view.update(dt, app.input);
 
     const q = QUALITY[app.quality];
+    // the photo is drawn at 2x (at least) whatever the adaptive resolution is doing: the world is frozen, one slow frame is fine
+    const shotPr = photo.active && photo.shoot ? pr : 0;
+    if (shotPr) { pr = Math.min(3, Math.max(2, devicePixelRatio), 4096 / innerWidth); applySize(); }
     if (q.post) {
       renderPass.scene = view.scene;
       renderPass.camera = view.camera;
@@ -349,14 +374,36 @@ async function boot() {
       // the render pass draws into whichever buffer is the composer's read buffer this frame (they swap): read that
       // one's depth, never the one the ink pass writes to (a feedback loop that blacks the screen without MSAA)
       ink.uniforms.tDepth.value = composer.readBuffer.depthTexture;
+      photo.post(grade, ink);
       composer.render();
     } else renderer.render(view.scene, view.camera);
+    photo.capture(renderer.domElement);
+    if (shotPr) { pr = shotPr; applySize(); }
     if (app.mode === 'map') labels.render(view.scene, view.camera);
     app.hud.frame(dt);
+    // the city's background hum at street level; nothing elsewhere (and no engine once you leave the streets)
+    const onStreet = app.mode === 'earth' && app.earthView.streetLevel;
+    audio.city.set(onStreet ? 1 : 0, onStreet ? app.earthView.osm.U.uNight.value : 0);
+    if (!(app.mode === 'earth' && app.earthView.drive.active)) { audio.engine.set({ on: false }); audio.tyres.set(0); }
+    // the ambience mix, and the radio in any vehicle with an engine
+    const ev = app.earthView, earthOn = app.mode === 'earth';
+    const near = onStreet && ev.life?.peds ? ev.life.peds.reduce((n, p) => n + (p.pos && p.pos.distanceToSquared(ev.camera.position) < 900 ? 1 : 0), 0) : 0;
+    audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, Math.min(1, near / 14), earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0, dt);
+    radio.update(dt, { on: title.active || (earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal), context: radioContext });
     adapt(dt);
   }
   requestAnimationFrame(frame);
+  photo.cv = renderer.domElement;
+  app.photo = photo; app.renderer = renderer; // (for tests and profiling)
   window.__app = app;
+  // for the DJ: the city, the live weather and the local time where you're driving
+  function radioContext() {
+    const ev = app.earthView, w = ev.info.wx;
+    const city = { tokyo: 'Tokyo', nyc: 'New York', london: 'London', paris: 'Paris' }[ev.life?.wardrobe?.region] || null;
+    const h = ev.info.local ? +ev.info.local.slice(0, 2) : null;
+    const hour = h == null ? null : `${h % 12 || 12} ${h < 12 ? 'A M' : 'P M'}`;
+    return { city, temp: w?.temp, sky: w?.text, hour };
+  }
 }
 
 boot().catch((e) => {

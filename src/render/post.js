@@ -108,13 +108,16 @@ export const GradeShader = {
     tDiffuse: { value: null },
     uAmt: { value: 0 },
     uAspect: { value: 1 },
+    uFilter: { value: 0 }, // photo mode: 0 ZZZ, 1 manga, 2 film, 3 neon, 4 noir, 5 off
+    uVig: { value: 1 },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uAmt, uAspect; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uAmt, uAspect, uFilter, uVig; varying vec2 vUv;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
-      if (uAmt <= 0.0) { gl_FragColor = c; return; }
+      if (uAmt <= 0.0 || uFilter > 4.5) { gl_FragColor = c; return; }
       vec3 g = c.rgb;
       float l = dot(g, vec3(0.299, 0.587, 0.114));
       // vibrance, not saturation: the city's greys stay muted and cool while signs, paint and clothes pop
@@ -124,7 +127,24 @@ export const GradeShader = {
       float sh = 1.0 - smoothstep(0.0, 0.55, l), hi = smoothstep(0.55, 1.0, l);
       g += vec3(-0.012, -0.02, 0.05) * sh + vec3(0.03, 0.012, -0.03) * hi; // violet shadows, warm highlights
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
-      g *= 1.0 - 0.28 * smoothstep(0.35, 1.05, length(q));         // vignette
+      g *= 1.0 - 0.28 * uVig * smoothstep(0.35, 1.05, length(q));  // vignette
+      g = clamp(g, 0.0, 1.0);
+      // the photo filters
+      float L = dot(g, vec3(0.299, 0.587, 0.114));
+      if (uFilter > 0.5 && uFilter < 1.5) {          // manga: ink-black, paper-white, halftone dots in the greys
+        vec2 px = gl_FragCoord.xy / 5.0, cell = fract(px) - 0.5;
+        float dot_ = step(length(cell), sqrt(clamp((0.6 - L) / 0.48, 0.0, 1.0)) * 0.6);
+        float t = L > 0.6 ? 1.0 : L < 0.12 ? 0.0 : 1.0 - dot_;
+        g = mix(vec3(0.07, 0.06, 0.08), vec3(0.97, 0.95, 0.9), t);
+      } else if (uFilter > 1.5 && uFilter < 2.5) {   // film: warm, lifted blacks, faded, with grain
+        g = mix(vec3(L), g, 0.8) * vec3(1.06, 1.0, 0.88) + vec3(0.05, 0.035, 0.02);
+        g = g * 0.9 + (hash(gl_FragCoord.xy + fract(uAspect * 7.0)) - 0.5) * 0.06;
+      } else if (uFilter > 2.5 && uFilter < 3.5) {   // neon: teal shadows, magenta highlights, extra pop
+        g = mix(g, g * g * (3.0 - 2.0 * g), 0.4);
+        g += vec3(-0.04, 0.03, 0.07) * (1.0 - smoothstep(0.0, 0.5, L)) + vec3(0.09, -0.02, 0.06) * smoothstep(0.5, 1.0, L);
+      } else if (uFilter > 3.5) {                     // noir: hard black and white
+        float n = smoothstep(0.08, 0.85, L); g = vec3(n * n * (3.0 - 2.0 * n));
+      }
       gl_FragColor = vec4(mix(c.rgb, clamp(g, 0.0, 1.0), uAmt), c.a);
     }`,
 };

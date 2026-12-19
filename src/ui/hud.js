@@ -15,6 +15,14 @@ import { ArenaHud } from './arenaHud.js';
 import { KitHud } from './kitHud.js';
 import { CRAFTS } from '../render/models.js';
 import { LIVERIES, FINISHES, ZONES, loadLivery, saveLivery } from '../render/mech/livery.js';
+import { Minimap } from './minimap.js';
+import { PerfOverlay } from './perf.js';
+import { audio } from '../audio/audio.js';
+import { radio, STATIONS } from '../audio/radio.js';
+import { photo } from './photoMode.js';
+import { FightHud } from './fightHud.js';
+import { CAR_PRICES } from '../render/drive/career.js';
+import { CONTACTS } from '../data/earthStory.js';
 
 const VIEW_NAMES = { chase: 'CHASE', free: 'FREE LOOK', cockpit: 'COCKPIT', flyby: 'FLY-BY', overhead: 'OVERHEAD', wide: 'WIDE' };
 
@@ -42,6 +50,11 @@ export function fmtDur(ms) {
   return `${(s / 86400) | 0}d ${((s % 86400) / 3600) | 0}h`;
 }
 // feed text (pulse names, hostnames, group names) goes into innerHTML
+const VEH_ICON = { sedan: '🚗', taxi: '🚕', sports: '🏎', van: '🚐', truck: '🚚', motorbike: '🏍', moped: '🛵', bicycle: '🚲', kei: '🚙', tokyotaxi: '🚕', londoncab: '🚖', muscle: '🚘', supercar: '🏎', ambulance: '🚑', firetruck: '🚒', policebike: '🏍' };
+// the garage's paint shop and neon underglow
+const PAINTS = [['f2f2ee', 'Pearl'], ['16161c', 'Gloss black'], ['e8c21a', 'Cab yellow'], ['d8262e', 'Rosso'], ['ff6a1a', 'Burnt orange'], ['2a6ff0', 'Electric blue'], ['14b8a6', 'Teal'], ['8b5cf6', 'Violet'], ['f0459a', 'Hot pink'], ['3c8a3a', 'Racing green'], ['8f9aa6', 'Gunmetal'], ['c9a46a', 'Champagne']];
+const GLOWS = [['00e5ff', 'Cyan'], ['ff2bd6', 'Magenta'], ['ffb000', 'Amber'], ['7cff4f', 'Acid'], ['8a5cff', 'Ultraviolet'], ['ff3030', 'Red']];
+const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' , kei: 'Kei car', tokyotaxi: 'Tokyo taxi', londoncab: 'Black cab', muscle: 'Muscle car', supercar: 'Supercar', ambulance: 'Ambulance', firetruck: 'Fire engine', policebike: 'Police bike' };
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtKm = (km) => (km < 1e6 ? `${fmt(km)} km` : `${(km / 1e6).toFixed(1)}M km`) + (km > AU_KM * 0.05 ? ` · ${(km / AU_KM).toFixed(2)} AU` : '');
 const fmtDist = (m) => (m < 1000 ? `${m.toFixed(0)} m` : `${(m / 1000).toFixed(1)} km`);
@@ -97,6 +110,7 @@ const TEMPLATE = `
   <div class="readout" id="spd"></div>
   <div class="dockline" id="dock"></div>
   <div class="zone" id="zone"></div>
+  <canvas class="radar" id="radar"></canvas>
   <div class="fuel" id="fuel"><span id="grav"></span><div class="bar"><i id="fuel-b"></i></div></div>
   <button class="land" id="land" data-act="land"></button>
   <button class="craft-swap" id="craft-swap" data-act="craft"></button>
@@ -154,6 +168,8 @@ export class Hud {
     root.querySelectorAll('[data-hold]').forEach((el) => app.input.bindHold(el, el.dataset.hold));
     this.arenaHud = new ArenaHud(root);
     this.kitHud = new KitHud(root);
+    this.radar = new Minimap(this.$('radar'));
+    this.perf = new URLSearchParams(location.search).has('perf') ? new PerfOverlay(root, app) : null;
     this.keyboard = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
     root.addEventListener('click', (e) => {
@@ -175,11 +191,17 @@ export class Hud {
 
     // B: board your ship / step out on EVA · C: cycle camera views
     addEventListener('keydown', (e) => {
-      if (e.repeat || this.panel || e.target.closest?.('input,textarea')) return;
+      if (e.repeat || this.panel || photo.active || document.body.classList.contains('title-on') || e.target.closest?.('input,textarea')) return;
       if (e.code === 'KeyB') this.act('craft');
       else if (e.code === 'KeyG' && this.app.canEnterShip()) this.act('enterShip');
       else if (e.code === 'KeyC') this.act('camView');
+      else if (e.code === 'KeyO' && this.app.mode === 'earth') this.act('photo');
+      else if (e.code === 'KeyP' && this.app.mode === 'earth' && (this.app.earthView.walk.active || this.app.earthView.drive.active)) this.open('phone');
+      // the car radio: . next station, , previous (GTA's keys)
+      else if ((e.code === 'Period' || e.code === 'Comma') && this.app.mode === 'earth' && this.app.earthView.drive.active) (e.code === 'Period' ? radio.next() : radio.prev());
     });
+    // the station banner, top centre, as you tune in or a new song starts
+    radio.onChange = (now) => this.radioBanner(now);
 
     S.onEvent((type, d) => {
       if (type === 'toast') this.toast(d.text, d.kind);
@@ -232,15 +254,32 @@ export class Hud {
       case 'launch': this.app.earthView.launchFromFoot(arg); return;
       case 'eject': this.app.earthView.ejectAir(); return;
       case 'enterCar': this.app.earthView.enterParked(); return;
+      case 'takeCar': this.app.earthView.takeTraffic(); return;
+      case 'jobTake': { const C = this.app.earthView.career, o = C.offerList[+arg]; if (o) { this.close(); C.start(o); } return; }
+      case 'storyTake': { const C = this.app.earthView.career, m = C.story(), j = m && C.storyJob(m); if (j) { this.close(); C.start(j); } else S.emit('toast', { text: 'No places loaded around you yet · try again in a moment', kind: 'bad' }); return; }
+      case 'jobCancel': this.app.earthView.career.cancel(); return;
+      case 'jobsRefresh': this.app.earthView.career.offers(true); this.renderSheet(); return;
+      case 'gpsTo': { const e = this.app.earthView, p = this.gpsList?.[+arg]; if (p) { e.gps.set({ x: p.x, z: p.z, name: p.name }); this.close(); S.emit('toast', { text: `GPS · ${p.name}`, kind: 'good' }); } return; }
+      case 'gpsHome': { const e = this.app.earthView, h = e.career.homes()[+arg]; if (h) { e.gps.set({ x: h.x, z: h.z, name: 'Safehouse' }); this.close(); } return; }
+      case 'gpsClear': this.app.earthView.gps.set(null); this.renderSheet(); return;
+      case 'buyCar': this.app.earthView.career.buyCar(arg); this.renderSheet(); return;
+      case 'custom': { const [type, what, hex] = arg.split(':'); this.app.earthView.career.customise(type, what, hex === 'off' ? null : parseInt(hex, 16)); this.renderSheet(); return; }
+      case 'garageCar': this.open('phone:garage:' + arg); return;
+      case 'radio': if (arg === 'next') radio.next(); else radio.tune(+arg); if (this.panel) this.renderSheet(); return;
+      case 'deliverCar': this.close(); this.app.earthView.swapVehicle(arg); return;
+      case 'buyHome': this.app.earthView.career.buyHome(); this.renderSheet(); return;
+      case 'photo': this.close(); if (this.app.mode === 'earth') photo.open(this.app); return;
       case 'exitCar': this.app.earthView.exitCar(); return;
       case 'startRace': this.app.earthView.drive.startRace(); return;
       case 'endRace': this.app.earthView.drive.endRace(false); return;
+      case 'repairCar': this.app.earthView.drive.repair(); return;
       case 'landWalk': this.app.earthView.land(); return;
       case 'takeoff': this.app.earthView.takeOff(); return;
       case 'toOrbit': this.app.hud.flash(); this.app.setMode('local'); this.toast('Back in orbit · Eden', 'good'); return;
       case 'earthTarget': this.app.earthView.setTarget(arg); this.close(); return;
       case 'autopilot': this.app.earthView.setAutopilot(!this.app.earthView.autopilot); return;
       case 'quality': this.app.setQuality(arg); break;
+      case 'sound': audio.setMuted(arg === 'off'); audio.start(); this.dirty = true; break;
       case 'attrib': this.$('attrib').classList.toggle('open'); return;
       case 'camView': {
         const v = this.app.mode === 'earth' ? this.app.earthView : this.app.mode === 'local' ? this.app.localView : null;
@@ -359,7 +398,7 @@ export class Hud {
     const earth = this.app.mode === 'earth';
     this.root.classList.toggle('mode-earth', earth);
     const surf = this.app.mode === 'surface';
-    this.root.querySelector('.hold.mine span').textContent = earth ? 'BRAKE' : surf ? 'ATTACK' : voyage ? 'SALVAGE' : 'MINE';
+    this.root.querySelector('.hold.mine span').textContent = earth ? (this.app.earthView.walk.active ? 'ATTACK' : 'BRAKE') : surf ? 'ATTACK' : voyage ? 'SALVAGE' : 'MINE';
     this.root.querySelector('.hold.boost').textContent = surf ? 'SPRINT' : 'BOOST';
     this.$('attrib').textContent = earth ? ATTRIBUTION : '';
     this.$('hint').textContent = earth
@@ -396,6 +435,15 @@ export class Hud {
           : legend('REAL ORBITS, REAL SKY', 'Real orbits · 25,700 real stars', 'Planets on their real inclined orbits (drop lines to the ecliptic). The background is the real sky: 25,700 catalogue stars at true positions and colours, constellations and the Milky Way.');
   }
 
+  radioBanner(now) {
+    if (!this.radioEl) { this.radioEl = document.createElement('div'); this.radioEl.className = 'radio-banner'; document.body.appendChild(this.radioEl); }
+    const el = this.radioEl;
+    el.style.setProperty('--tone', now ? now.station.tone : '#888');
+    el.innerHTML = now ? `<b>${now.station.name}</b><i>${now.station.freq}</i><span>${esc(now.track.artist)} · ${esc(now.track.title)}</span>` : '<b>RADIO OFF</b>';
+    el.classList.remove('out'); void el.offsetWidth; el.classList.add('in');
+    clearTimeout(this.radioT); this.radioT = setTimeout(() => el.classList.add('out'), 3600);
+  }
+
   toast(text, kind = '') {
     const box = this.$('toasts');
     const el = document.createElement('div');
@@ -417,6 +465,7 @@ export class Hud {
   // ---------- per-frame ----------
   frame(dt) {
     const s = this.app.state;
+    (this.fightHud ||= new FightHud(this.app)).frame();
     this.acc += dt;
     this.sheetAcc += dt;
     if (this.acc > 0.25) {
@@ -425,11 +474,16 @@ export class Hud {
       if (this.app.mode === 'map') this.updateDriftCounter();
       const voyage = this.app.mode === 'local' && this.app.localView.mode === 'voyage';
       if (voyage !== this.root.classList.contains('mode-voyage')) this.syncNav();
+      // down on the street the space HUD (cargo, the orbital objective) gives way to a radar
+      this.root.classList.toggle('mode-street', this.street());
     }
+    if (this.street()) this.radar.draw(dt, this.app.earthView);
+    this.perf?.frame(dt);
     // (the hangar holds live colour pickers: re-rendering it would close them mid-drag)
     if (this.panel && ((this.sheetAcc > 1 && this.panel !== 'hangar') || this.dirty)) this.renderSheet();
     if (this.app.mode === 'map' && this.app.mapView.view === 'cyber' && (this.cyAcc = (this.cyAcc || 0) + dt) > 2) { this.cyAcc = 0; this.$('legend').innerHTML = this.cyberLegend(); }
     this.syncView();
+    if (this.app.mode !== 'earth' && this.wantedEl) this.wantedEl.style.display = 'none';
     if (this.app.mode === 'earth') this.updateEarth();
     else if (this.app.mode !== 'map' && this.app.mode !== 'ship') this.updatePilot();
     // inside the station's docking range: offer to go aboard the mothership
@@ -558,17 +612,85 @@ export class Hud {
     const R = info.race;
     if (R) setHtml(nav.firstChild, `<span>RACE</span><b>${R.t < 0 ? `START IN ${Math.ceil(-R.t)}` : `${R.t.toFixed(1)} s`}</b><em>gate ${Math.min(R.gate + 1, R.gates)}/${R.gates} · ${R.km.toFixed(1)} km${R.best ? ` · best ${R.best.toFixed(1)} s` : ''}</em>`);
     else if (info.air) { const A = info.air; setHtml(nav.firstChild, `<span>${A.kind === 'glider' ? 'HANG GLIDER' : 'LIGHT AIRCRAFT'}</span><b>${Math.round(A.speed * 3.6)} km/h · ${A.vy >= 0 ? '▲' : '▼'} ${Math.abs(A.vy).toFixed(1)} m/s</b><em>${A.throttle != null ? `throttle ${Math.round(A.throttle * 100)}% · W/S throttle · R/F pitch · A/D bank` : `lift ${A.lift.toFixed(1)} m/s · A/D bank · W/S bar · find ridges and thermals`}</em>`); }
-    else if (info.driving || info.onFoot) setHtml(nav.firstChild, `<span>${info.driving ? 'DRIVING' : 'ON FOOT'}</span><b>${Math.round(info.speed * 3.6)} km/h</b><em>${info.driving ? 'W/S throttle · A/D steer · Space handbrake · Shift boost' : 'WASD · Shift sprint · Space jump · climb any wall'}</em>`);
+    else if (info.job) { const J = info.job, mm = J.t != null ? `${Math.floor(Math.max(0, J.t) / 60)}:${String(Math.floor(Math.max(0, J.t) % 60)).padStart(2, '0')}` : ''; setHtml(nav.firstChild, `<span class="job-k">${J.story ? 'STORY' : J.kind.toUpperCase()} · ${J.n}</span><b>${esc(J.step)}</b><em>${J.dist > 1000 ? (J.dist / 1000).toFixed(1) + ' km' : Math.round(J.dist) + ' m'}${mm ? ` · <i class="${J.t < 20 ? 'hot' : ''}">${mm}</i>` : ''} · ${J.pay} cr${J.hint ? ` · <i class="hot">${esc(J.hint.toUpperCase())}</i>` : ''}</em>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}`); }
+    else if (info.driving || info.onFoot) setHtml(nav.firstChild, `<span>${info.driving ? 'DRIVING' : 'ON FOOT'}</span><b>${Math.round(info.speed * 3.6)} km/h</b>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}<em>${info.driving ? 'W/S throttle · A/D steer · Space handbrake · Shift boost' : 'WASD · Shift sprint · Space jump · climb any wall'}</em>`);
     else setHtml(nav.firstChild, t ? `<span>NAV</span><b>${t.name}</b><em>${fmt(t.km)} km · ETA ${fmtDur(t.eta * 1000)}</em>` : '<span>NAV</span><b>No destination</b><em>pick one under DESTINATIONS</em>');
-    if (info.driving) setHtml(nav.lastChild, info.race ? '<button class="btn sm ghost" data-act="endRace">END RACE</button>' : '<button class="btn sm" data-act="startRace">🏁 STREET RACE</button>');
-    else if (info.onFoot) setHtml(nav.lastChild, '<button class="btn sm" data-act="callCar" data-arg="sedan" title="Car">🚗</button><button class="btn sm" data-act="callCar" data-arg="motorbike" title="Motorbike">🏍</button><button class="btn sm" data-act="callCar" data-arg="bicycle" title="Bicycle">🚲</button><button class="btn sm" data-act="launch" data-arg="glider" title="Hang glider">🪂</button><button class="btn sm" data-act="launch" data-arg="plane" title="Light aircraft">🛩</button>');
+    const phoneBtn = `<button class="btn sm phone-btn" data-open="phone" title="Phone (P)">📱</button>`;
+    if (info.job) setHtml(nav.lastChild, phoneBtn + '<button class="btn sm ghost" data-act="jobCancel">CANCEL JOB</button>' + (info.driving && info.repairCost > 0 && info.speed < 1.5 ? `<button class="btn sm" data-act="repairCar">🔧 ${info.repairCost}</button>` : ''));
+    else if (info.driving) setHtml(nav.lastChild, phoneBtn + '<button class="btn sm" data-act="radio" data-arg="next" title="Radio: next station (.)">📻</button>' + (info.race ? '<button class="btn sm ghost" data-act="endRace">END RACE</button>' : '<button class="btn sm" data-act="startRace">🏁 STREET RACE</button>')
+      + (info.repairCost > 0 && info.speed < 1.5 ? `<button class="btn sm" data-act="repairCar">🔧 REPAIR · ${info.repairCost}</button>` : ''));
+    // on foot: your phone, then the vehicles you own (buy more on the phone; or take one off the street) and the suit's glider and plane
+    else if (info.onFoot) setHtml(nav.lastChild, phoneBtn + (e.app.state.earth?.cars || []).filter((k) => VEH_ICON[k]).map((k) => `<button class="btn sm" data-act="callCar" data-arg="${k}" title="${k}">${VEH_ICON[k]}</button>`).join('') + '<button class="btn sm" data-act="launch" data-arg="glider" title="Hang glider">🪂</button><button class="btn sm" data-act="launch" data-arg="plane" title="Light aircraft">🛩</button>');
     else if (info.air) setHtml(nav.lastChild, '');
     else setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
+    // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
+    if (this.root.classList.contains('earth-foot') !== !!info.onFoot) {
+      this.root.classList.toggle('earth-foot', !!info.onFoot);
+      this.root.querySelector('.hold.mine span').textContent = info.onFoot ? 'ATTACK' : 'BRAKE';
+      this.root.querySelector('.hold.boost').textContent = info.onFoot ? 'SPRINT' : 'BOOST';
+    }
+    // the wanted level: stars across the top; they blink while the police have lost sight of you
+    if (!this.wantedEl) { this.wantedEl = document.createElement('div'); this.wantedEl.className = 'wanted'; document.body.appendChild(this.wantedEl); }
+    const Wn = info.wanted;
+    const wv = Wn && Wn.stars && (info.driving || info.onFoot);
+    this.wantedEl.style.display = wv ? '' : 'none';
+    if (wv) {
+      this.wantedEl.classList.toggle('lost', !Wn.seen);
+      setHtml(this.wantedEl, `<b>${'★'.repeat(Wn.stars)}<i>${'★'.repeat(5 - Wn.stars)}</i></b>${Wn.bust > 0.05 ? `<span class="bust"><i style="width:${Math.round(Wn.bust * 100)}%"></i></span><em>BUSTED IN ${Math.ceil(3 - Wn.bust * 3)}</em>` : `<em>${Wn.seen ? 'WANTED · lose them' : 'OUT OF SIGHT · keep hidden'}</em>`}`);
+    }
     const land = this.$('land');
     land.style.display = '';
-    land.dataset.act = info.air ? 'eject' : info.driving ? 'exitCar' : info.nearCar ? 'enterCar' : info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
+    land.dataset.act = info.air ? 'eject' : info.driving ? 'exitCar' : info.nearCar ? 'enterCar' : info.nearTraffic ? 'takeCar' : info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
     land.disabled = !info.air && !info.driving && !info.onFoot && !info.canLand && !info.canOrbit;
-    setHtml(land, info.air ? '⏏ EJECT · SUIT' : info.driving ? (info.vehicle === 'motorbike' || info.vehicle === 'bicycle' ? '⏏ GET OFF' : '⏏ EXIT CAR') : info.nearCar ? '🚗 DRIVE' : info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
+    setHtml(land, info.air ? '⏏ EJECT · SUIT' : info.driving ? (info.vehicle === 'motorbike' || info.vehicle === 'bicycle' || info.vehicle === 'moped' ? '⏏ GET OFF' : '⏏ EXIT CAR') : info.nearCar ? '🚗 DRIVE' : info.nearTraffic ? '✊ TAKE CAR · E' : info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
+  }
+
+  // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera
+  pPhone(tab = 'jobs', sub) {
+    const e = this.app.earthView, C = e.career, s = this.app.state, E = s.earth;
+    const tabs = [['jobs', '💼 JOBS'], ['gps', '🧭 GPS'], ['garage', '🚗 GARAGE'], ['home', '🏠 HOME'], ['radio', '📻 RADIO'], ['camera', '📷 CAMERA']]
+      .map(([k, l]) => `<button class="btn sm ${k === tab ? '' : 'ghost'}" data-open="phone:${k}">${l}</button>`).join('');
+    let html = '';
+    if (tab === 'jobs') {
+      const J = C.job, m = C.story();
+      html += J ? `<div class="ph-card on"><b>On a job · ${esc(J.title)}</b><small>${esc(C.info?.step || '')}</small><button class="btn sm ghost" data-act="jobCancel">CANCEL</button></div>` : '';
+      if (m) { const K = CONTACTS[m.contact]; html += `<div class="ph-card story" style="--tone:${K.tone}"><span class="ph-face">${K.face}</span><div><small>STORY · ${esc(K.name)}</small><b>${esc(m.title)}</b><em>${m.pay} credits</em></div><button class="btn sm" data-act="storyTake">PLAY</button></div>`; }
+      const offers = C.offers();
+      html += offers.map((o, i) => { const K = CONTACTS[o.contact]; return `<div class="ph-card" style="--tone:${K.tone}"><span class="ph-face">${K.face}</span><div><small>${esc(K.name)}</small><b>${esc(o.title)}</b><em>${(o.d / 1000).toFixed(1)} km · ${o.pay} credits${o.time ? ` · ${Math.round(o.time / 60 * 10) / 10} min` : ''}${o.bike ? ' · two wheels' : ''}${o.fragile ? ' · fragile' : ''}</em></div><button class="btn sm" data-act="jobTake" data-arg="${i}" ${J ? 'disabled' : ''}>TAKE</button></div>`; }).join('')
+        || '<p class="note">No work around here: the city around you is still loading, or there are no named shops nearby. Head somewhere busier.</p>';
+      html += `<p class="note">Jobs done ${E.jobs} · earned ${E.earned.toLocaleString()} credits. Earth money is the same credits that buy ships and tech in space. <button class="btn sm ghost" data-act="jobsRefresh">NEW OFFERS</button></p>`;
+    } else if (tab === 'gps') {
+      const P = C.me();
+      this.gpsList = e.gps.places(P.x, P.z, 2500).slice(0, 30);
+      html += e.gps.target ? `<div class="ph-card on"><b>Route to ${esc(e.gps.target.name)}</b><small>${Math.round(e.gps.left || 0)} m</small><button class="btn sm ghost" data-act="gpsClear">CLEAR</button></div>` : '';
+      html += C.homes().map((h, i) => `<div class="row"><span>🏠 Safehouse<small>${esc(h.name)}</small></span><span>${(h.d / 1000).toFixed(1)} km</span><button class="btn sm" data-act="gpsHome" data-arg="${i}">GO</button></div>`).join('');
+      html += `<div class="table">${this.gpsList.map((p, i) => `<div class="row"><span>${esc(p.name)}<small>${esc((p.cls || '').replace(/_/g, ' '))}</small></span><span>${p.d > 1000 ? (p.d / 1000).toFixed(1) + ' km' : Math.round(p.d) + ' m'}</span><button class="btn sm" data-act="gpsTo" data-arg="${i}">GO</button></div>`).join('') || '<p class="note">No named places loaded around you yet.</p>'}</div>`;
+    } else if (tab === 'garage' && sub && E.cars.includes(sub)) {
+      // one car: paint and underglow
+      const cu = E.custom?.[sub] || {}, bike = ['bicycle', 'moped', 'motorbike', 'policebike'].includes(sub);
+      const sw = (what, hex, label) => { const on = (cu[what] ?? null) === (hex === 'off' ? null : parseInt(hex, 16)); return `<button class="swatch ${on ? 'on' : ''}" style="--c:${hex === 'off' ? 'transparent' : '#' + hex}" data-act="custom" data-arg="${sub}:${what}:${hex}" title="${label}">${hex === 'off' ? '✕' : ''}</button>`; };
+      html += `<button class="btn sm ghost" data-open="phone:garage">← GARAGE</button><h3 class="ph-h">${VEH_ICON[sub] || '🚗'} ${VEH_NAME[sub] || sub}</h3>`;
+      html += `<p class="note">PAINT · 150 cr</p><div class="swatches">${PAINTS.map(([h, n]) => sw('paint', h, n)).join('')}</div>`;
+      if (!bike) html += `<p class="note">NEON UNDERGLOW · 400 cr · brightest after dark</p><div class="swatches">${sw('glow', 'off', 'off')}${GLOWS.map(([h, n]) => sw('glow', h, n)).join('')}</div>`;
+      html += `<button class="btn" data-act="deliverCar" data-arg="${sub}">DELIVER IT HERE</button>`;
+    } else if (tab === 'garage') {
+      html += `<p class="note">Cars you own can be delivered wherever you are. Anything else, take off the street (E beside a car).</p><div class="table garage-list">` + Object.entries(CAR_PRICES).map(([k, price]) => {
+        const own = E.cars.includes(k);
+        return `<div class="row"><span>${VEH_ICON[k] || '🚗'} ${VEH_NAME[k] || k}</span><span>${own ? 'owned' : `${price.toLocaleString()} cr`}</span>${own ? `<button class="btn sm ghost" data-act="garageCar" data-arg="${k}" title="Paint and underglow">🎨</button><button class="btn sm" data-act="deliverCar" data-arg="${k}">DELIVER</button>` : `<button class="btn sm ${s.wallet.credits >= price ? '' : 'ghost'}" data-act="buyCar" data-arg="${k}">BUY</button>`}</div>`;
+      }).join('') + '</div>';
+    } else if (tab === 'home') {
+      html += `<p class="note">A safehouse is yours in that city: lie low there and the police lose you, and your car is repaired for free. Buy one where you're standing for 5,000 credits.</p>`;
+      html += C.homes().map((h) => `<div class="row"><span>🏠 ${esc(h.name)}<small>${esc(h.city || '')}</small></span><span>${(h.d / 1000).toFixed(1)} km</span></div>`).join('');
+      html += `<button class="btn" data-act="buyHome">BUY A SAFEHOUSE HERE · 5,000</button>`;
+    } else if (tab === 'radio') {
+      const cur = radio.want;
+      html += STATIONS.map((st, i) => `<div class="ph-card${cur === i ? ' on' : ''}" style="--tone:${st.tone}"><span class="ph-face">📻</span><div><small>${st.freq} FM</small><b>${st.name}</b><em>${esc(st.tag)}${cur === i && radio.now ? ` · now: ${esc(radio.now.track.artist)} – ${esc(radio.now.track.title)}` : ''}</em></div><button class="btn sm ${cur === i ? '' : 'ghost'}" data-act="radio" data-arg="${i}">${cur === i ? 'ON' : 'TUNE'}</button></div>`).join('')
+        + `<div class="ph-card${cur < 0 ? ' on' : ''}"><span class="ph-face">🔇</span><div><b>Radio off</b></div><button class="btn sm ghost" data-act="radio" data-arg="-1">OFF</button></div>`
+        + '<p class="note">The radio plays in any car or motorbike. Change station with , and . on a keyboard, or the 📻 button. All the music is original and made live in your browser; the DJ reads the time and the real weather where you are.</p>';
+    } else if (tab === 'camera') {
+      html += `<p class="note">The world freezes. Orbit the camera freely and set the lens, the time of day, a filter and a frame, then press the shutter (or Space) to save a PNG. O opens it from the street; ✕ or Esc leaves.</p><button class="btn" data-act="photo">📷 PHOTO MODE</button>`;
+    }
+    return { title: 'Phone', kicker: `${s.wallet.credits.toLocaleString()} credits`, html: `<div class="ph-tabs">${tabs}</div>${html}` };
   }
 
   pEarthNav() {
@@ -730,11 +852,11 @@ export class Hud {
     this.sheetAcc = 0;
     this.dirty = false;
     if (!this.panel) return;
-    const [name, arg] = this.panel.split(':');
+    const [name, arg, sub] = this.panel.split(':');
     const body = this.$('sheet-body');
     const keep = body.scrollTop;
-    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber }[name];
-    const { title, kicker = '', html } = fn.call(this, arg);
+    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone }[name];
+    const { title, kicker = '', html } = fn.call(this, arg, sub);
     this.$('sheet-title').textContent = title;
     this.$('sheet-kicker').textContent = kicker;
     body.innerHTML = html;
@@ -916,6 +1038,8 @@ export class Hud {
     };
   }
 
+  street() { return this.app.mode === 'earth' && !!this.app.earthView && (this.app.earthView.walk.active || this.app.earthView.drive.active || this.app.earthView.air.active); }
+
   pSettings() {
     const q = this.app.quality, c = this.app.state.craft;
     const dev = this.app.dev ? `<h3>Dev time warp</h3><div class="costs">${[1, 60, 600, 3600].map((k) => `<button class="btn sm" data-act="scale" data-arg="${k}">×${k}</button>`).join('')}</div>` : '';
@@ -924,6 +1048,7 @@ export class Hud {
       html: `<h3>Craft</h3><p class="note">Now flying the <b>${CRAFTS[c] || CRAFTS.frame}</b>. On EVA, fly the exosuit to your ship (follow the amber YOUR SHIP marker) and tap BOARD SHIP or press B when it lights up. In the ${CRAFTS.skiff}, tap EXIT SHIP (B) to step out: at a station within docking range, and anywhere during a fleet voyage, where the ship holds formation until you return. Both share the same hold and drive. On the surface you always pilot the mech frame.</p>
         <h3>Graphics</h3><div class="seg wide">${['ultra', 'high', 'low'].map((k) => `<button class="${q === k ? 'on' : ''}" data-act="quality" data-arg="${k}">${k.toUpperCase()}</button>`).join('')}</div>
         <p class="note">ULTRA: 4x MSAA, high-DPI, lens effects, sharp shadows. HIGH: bloom and lens effects. LOW: no post-processing, for older phones. Resolution adapts automatically to hold a smooth frame rate${this.app.fps ? ` (now ${this.app.fps.toFixed(0)} fps)` : ''}.</p>${dev}
+        <h3>Sound</h3><div class="seg wide">${['on', 'off'].map((k) => `<button class="${(audio.muted ? 'off' : 'on') === k ? 'on' : ''}" data-act="sound" data-arg="${k}">${k.toUpperCase()}</button>`).join('')}</div>
         <h3>How to play</h3><button class="btn big ghost" data-act="help">OPEN THE TUTORIAL</button>
         <h3>Save</h3><p class="note">Progress saves automatically, and to Telegram Cloud when played inside Telegram.</p>
         <button class="btn danger" data-act="reset">RESET GAME</button>

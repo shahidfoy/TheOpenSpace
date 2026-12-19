@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { propMaterial } from '../osm/osmShaders.js';
 
+// THE HERO VEHICLES (kit: ...) are modelled in Blender (blender/build_vehicles.py → public/models/vehicles.glb) to
+// the vehicle rig: a body that rides on a suspension pivot, paint tinted per car, lights the game switches
+// (head, brake, reverse, indicators, beacons, taxi sign) and four (or two) wheels on their axles that spin and
+// steer. They're cel-shaded with the street's own materials, so cars and city read as one picture.
+//
+// Everything else (vans, the bicycle, aircraft, gear) and the fallback if the kit fails to load:
 // Vehicles and gear: generated with Tripo3D (scripts/tripo-generate.mjs), shrunk into public/vehicles/ by
 // scripts/build-vehicles.mjs, and loaded only when first needed. Each is normalised here: centred, sitting on
 // y = 0, scaled to its real length and turned to face -z (the game's "forward" at yaw 0). Until a model
@@ -9,11 +17,24 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // len: real length (m) along the facing axis; face: yaw (rad) that turns the file's front to -z
 export const VEHICLE_SPECS = {
-  sedan: { name: 'Hatchback', len: 4.1, face: Math.PI / 2, color: 0x9aa3ad },
-  sports: { name: 'Sports car', len: 4.4, face: Math.PI / 2, color: 0xc0262b },
-  taxi: { name: 'Taxi', len: 4.6, face: Math.PI / 2, color: 0xf2c230 },
-  van: { name: 'Van', len: 5.2, face: Math.PI / 2, color: 0xe8e8e8 },
-  motorbike: { name: 'Motorbike', len: 2.1, face: Math.PI, color: 0x30343a },
+  sedan: { name: 'Hatchback', len: 4.1, face: Math.PI / 2, color: 0x9aa3ad, kit: 'hatchback' },
+  sports: { name: 'Sports coupe', len: 4.4, face: Math.PI / 2, color: 0xd31f2c, kit: 'coupe' },
+  taxi: { name: 'Taxi', len: 4.6, face: Math.PI / 2, color: 0xf2c230, kit: 'taxi' },
+  police: { name: 'Police cruiser', len: 4.6, face: Math.PI / 2, color: 0x1a1b20, kit: 'police' },
+  moped: { name: 'Moped', len: 1.8, face: Math.PI, color: 0x74d1b7, kit: 'moped' },
+  van: { name: 'Van', len: 5.0, face: Math.PI / 2, color: 0xeeeeea, kit: 'van' },
+  bus: { name: 'City bus', len: 11, face: Math.PI / 2, color: 0x2a9d8f, kit: 'bus' },
+  truck: { name: 'Box truck', len: 7.2, face: Math.PI / 2, color: 0xe56b1f, kit: 'truck' },
+  kei: { name: 'Kei car', len: 3.4, face: Math.PI / 2, color: 0xf2e6d0, kit: 'kei' },
+  tokyotaxi: { name: 'Tokyo taxi', len: 4.4, face: Math.PI / 2, color: 0x1a1f38, kit: 'tokyotaxi' },
+  londoncab: { name: 'Black cab', len: 4.6, face: Math.PI / 2, color: 0x141416, kit: 'londoncab' },
+  muscle: { name: 'Muscle car', len: 4.9, face: Math.PI / 2, color: 0xf26b10, kit: 'muscle' },
+  supercar: { name: 'Supercar', len: 4.5, face: Math.PI / 2, color: 0x8ee620, kit: 'supercar' },
+  ambulance: { name: 'Ambulance', len: 5.8, face: Math.PI / 2, color: 0xf4f4f0, kit: 'ambulance' },
+  firetruck: { name: 'Fire engine', len: 8.4, face: Math.PI / 2, color: 0xd11212, kit: 'firetruck' },
+  policebike: { name: 'Police bike', len: 2.1, face: Math.PI, color: 0xf0f0ec, kit: 'policebike' },
+  heli: { name: 'Police helicopter', len: 8.6, face: Math.PI / 2, color: 0x1f2a44, kit: 'heli' },
+  motorbike: { name: 'Sport bike', len: 2.1, face: Math.PI, color: 0x2f6cf2, kit: 'sportbike' },
   bicycle: { name: 'Bicycle', len: 1.75, face: 0, color: 0x202020 },
   plane: { name: 'Light aircraft', len: 7.3, face: Math.PI / 2, color: 0xf0f0f0 },
   glider: { name: 'Hang glider', len: 3.2, color: 0xff8a2a, build: hangGlider }, // modelled here: Tripo's attempt was a tangle
@@ -100,9 +121,135 @@ function proxy(spec) {
   return g;
 }
 
+// ---------------------------------------------------------------- the Blender kit
+let look = null; // the street's shared uniforms and toon ramp (set by the OSM layer), so cars shade like the city
+export function setVehicleLook(U, ramp) { look = { U, ramp }; }
+
+// light colours (linear, glowing) and the materials shared by every kit vehicle
+export const LIGHT_KEYS = ['head', 'brake', 'rev', 'indL', 'indR', 'beaconR', 'beaconB', 'sign'];
+const LIGHT_EMIT = { head: [1, 0.93, 0.8], brake: [1, 0.04, 0.03], rev: [1, 1, 1], indL: [1, 0.45, 0.02], indR: [1, 0.45, 0.02], beaconR: [1, 0.05, 0.08], beaconB: [0.08, 0.25, 1], sign: [1, 0.8, 0.3] };
+const toon = (opts, name) => (look ? propMaterial(look.U, look.ramp, { vertexColors: true, ...opts }, name) : Object.assign(new THREE.MeshToonMaterial({ vertexColors: true, ...opts }), { name }));
+let baseMat = null;
+const sharedBase = () => baseMat || (baseMat = toon({}, 'veh-base'));
+
+let kitP = null;
+function loadKit() {
+  if (!kitP) kitP = gltfLoader().loadAsync(`${import.meta.env.BASE_URL}models/vehicles.glb`).then((g) => convertKit(g.scene));
+  return kitP;
+}
+
+// each asset → merged geometries: base (own colours), paint (white, tinted per car), one per light, one per wheel;
+// turned to face -z (the file's front is +z)
+function convertKit(scene) {
+  scene.updateMatrixWorld(true);
+  const out = {}, turn = new THREE.Matrix4().makeRotationY(Math.PI), m = new THREE.Matrix4(), inv = new THREE.Matrix4();
+  const prep = (o, M) => {
+    const mn = (Array.isArray(o.material) ? o.material[0] : o.material)?.name || '';
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    g.applyMatrix4(M);
+    const kind = mn.startsWith('T_') ? 'paint' : mn.startsWith('G_') ? mn.slice(2) : 'base';
+    const col = kind === 'base' ? o.material.color : kind === 'paint' ? new THREE.Color(1, 1, 1) : new THREE.Color(...(LIGHT_EMIT[kind] || [1, 1, 1])).multiplyScalar(0.6);
+    const n = g.attributes.position.count, c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    return { kind, g };
+  };
+  for (const root of scene.children) {
+    if (!root.name.startsWith('asset_')) continue;
+    inv.copy(root.matrixWorld).invert();
+    const parts = {}, wheels = new Map();
+    let seat = null;
+    root.traverse((o) => {
+      if (/^(wheel|rotor)_/.test(o.name) && !o.isMesh) {
+        const pos = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)).applyMatrix4(turn);
+        wheels.set(o, { name: o.name.slice(6), pos, geos: [], inv: o.matrixWorld.clone().invert() });
+      }
+      if (o.name.startsWith('seat_driver')) seat = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)).applyMatrix4(turn);
+    });
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      let w = null;
+      for (let p = o.parent; p && p !== root; p = p.parent) if (wheels.has(p)) { w = wheels.get(p); break; }
+      if (w) { w.geos.push(prep(o, m.multiplyMatrices(turn, w.inv).multiply(o.matrixWorld)).g); return; }
+      const { kind, g } = prep(o, m.multiplyMatrices(turn, inv).multiply(o.matrixWorld));
+      (parts[kind] ||= []).push(g);
+    });
+    const T = { lights: {}, anchors: {}, wheels: [], rotors: [], seat };
+    const box = new THREE.Box3();
+    for (const [k, list] of Object.entries(parts)) {
+      const g = mergeGeometries(list);
+      g.computeBoundingBox(); box.union(g.boundingBox);
+      if (k === 'base' || k === 'paint') T[k] = g;
+      else {
+        T.lights[k] = g;
+        // where the glow halos go: the middle of each side's cluster (or one in the middle on a bike)
+        const p = g.attributes.position, sides = { l: [0, 0, 0, 0], r: [0, 0, 0, 0] };
+        for (let i = 0; i < p.count; i++) { const S = sides[p.getX(i) < 0 ? 'l' : 'r']; S[0] += p.getX(i); S[1] += p.getY(i); S[2] += p.getZ(i); S[3]++; }
+        T.anchors[k] = Object.values(sides).filter((S) => S[3]).map((S) => new THREE.Vector3(S[0] / S[3], S[1] / S[3], S[2] / S[3]));
+      }
+    }
+    for (const w of wheels.values()) {
+      const g = mergeGeometries(w.geos);
+      g.computeBoundingBox();
+      const R = (g.boundingBox.max.y - g.boundingBox.min.y) / 2;
+      if (w.name.startsWith('main') || w.name.startsWith('tail')) { T.rotors.push({ name: w.name, pos: w.pos, geo: g, axis: w.name.startsWith('main') ? 'y' : 'x' }); continue; }
+      box.union(g.boundingBox.clone().translate(w.pos));
+      T.wheels.push({ name: w.name, pos: w.pos, geo: g, R, front: w.pos.z < 0 });
+    }
+    T.size = box.getSize(new THREE.Vector3());
+    out[root.name.slice(6)] = T;
+  }
+  return out;
+}
+
+// a fresh rigged vehicle: its own paint and light materials (switched per car), shared geometry
+function kitInstance(T, spec) {
+  const root = new THREE.Group();
+  const body = new THREE.Group(), inner = new THREE.Group();
+  body.position.y = 0.55; inner.position.y = -0.55; // the body pitches and rolls about a point near the axles
+  body.add(inner); root.add(body);
+  const add = (geo, mat, parent, shadow = true) => { const o = new THREE.Mesh(geo, mat); o.castShadow = shadow; o.receiveShadow = true; parent.add(o); return o; };
+  const rig = { body, wheels: [], rotors: [], lights: {}, paint: null, anchors: T.anchors, seat: T.seat, spin: 0 };
+  if (T.base) add(T.base, sharedBase(), inner);
+  if (T.paint) { rig.paint = toon({ color: spec.color }, 'veh-paint'); add(T.paint, rig.paint, inner); }
+  for (const [k, g] of Object.entries(T.lights)) {
+    const mat = toon({ emissive: new THREE.Color(...(LIGHT_EMIT[k] || [1, 1, 1])), emissiveIntensity: 0 }, 'veh-light');
+    rig.lights[k] = mat;
+    add(g, mat, inner, false);
+  }
+  for (const w of T.wheels) {
+    const n = new THREE.Group();
+    n.position.copy(w.pos);
+    n.rotation.order = 'YXZ';
+    add(w.geo, sharedBase(), n);
+    root.add(n);
+    rig.wheels.push({ node: n, front: w.front, R: w.R });
+  }
+  for (const r of T.rotors) {
+    const n = new THREE.Group();
+    n.position.copy(r.pos);
+    add(r.geo, sharedBase(), n, false);
+    root.add(n);
+    rig.rotors.push({ node: n, axis: r.axis });
+  }
+  root.userData.size = T.size.clone();
+  root.userData.rig = rig;
+  return root;
+}
+
 // → a fresh Object3D for `name`; resolves with the real model when it has loaded, else the stand-in
 export function vehicleModel(name) {
   const spec = VEHICLE_SPECS[name] || VEHICLE_SPECS.sedan;
+  if (spec.kit) {
+    return loadKit().then((K) => (K[spec.kit] ? kitInstance(K[spec.kit], spec) : Promise.reject(new Error('not in kit'))))
+      .catch((e) => { console.warn(`vehicle kit: ${name} unavailable (${e?.message || e}), using the older model`); return tripoModel(name, spec); });
+  }
+  return tripoModel(name, spec);
+}
+
+function tripoModel(name, spec) {
   if (!cache.has(name) && spec.build) cache.set(name, Promise.resolve(spec.build(spec)));
   if (!cache.has(name)) {
     cache.set(name, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}vehicles/${name}.glb`)

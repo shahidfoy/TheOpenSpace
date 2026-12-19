@@ -8,3 +8,4 @@ blender/vendor/
 
 # raw source animations stay outside the repo (see scripts/build-vrm-clips.mjs)
 public/**/*.fbx
+__pycache__/

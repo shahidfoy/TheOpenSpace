@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { vehicleModel } from '../drive/vehicleModels.js';
+import { vehicleModel, VEHICLE_SPECS } from '../drive/vehicleModels.js';
 import { PeopleRenderer, randomLook } from './streetPeople.js';
 import { haptic } from '../../telegram.js';
 import { ROAD_LIFT } from './osmLayer.js';
+import { TrafficSignals } from './trafficSignals.js';
+import { audio } from '../../audio/audio.js';
 
 // STREET LIFE: traffic on the real roads and people on the real pavements around you.
 //
@@ -54,6 +56,7 @@ export class StreetLife {
     this.cafes = [];
     this.lightMat = { head: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.6, 3.8) }), tail: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2) }) };
     this.lightGeo = new THREE.BoxGeometry(0.32, 0.12, 0.05);
+    this.signals = new TrafficSignals(this.group); // junction phases, lit lamps, stop lines
   }
 
   // ---------------- the junction index: road vertices around (x, z), hashed
@@ -106,7 +109,7 @@ export class StreetLife {
         list.push({
           key, d, x: v.x, z: v.z, y: this.view.standAtXZ(v.x, v.z),
           yaw: Math.atan2(n.x, -n.z) + Math.PI / 2, // chairs either side, along the shopfront
-          diners: prev ? prev.diners : [0, 1].map(() => (Math.random() < 0.55 ? { look: randomLook(this.asia), phase: rand(0, 6.3) } : null)),
+          diners: prev ? prev.diners : [0, 1].map(() => (Math.random() < 0.55 ? { look: randomLook(this.wardrobe), phase: rand(0, 6.3) } : null)),
         });
       });
     }
@@ -195,7 +198,7 @@ export class StreetLife {
     // offset to the right of travel (left in left-hand-traffic countries); one-way roads use the whole width
     c.lane = r.oneway ? -r.hw + ((k + 0.5) * 2 * r.hw) / lanes : ((k + 0.5) * r.hw) / lanes;
     if (this.lht && !r.oneway) c.lane = -c.lane;
-    c.vmax = (CAR_SPEED[r.cls] || 9) * c.temper;
+    c.vmax = (CAR_SPEED[r.cls] || 9) * c.temper * (c.heavy ? 0.8 : 1);
   }
   pickSide(p, keep) {
     const r = p.r;
@@ -223,6 +226,10 @@ export class StreetLife {
     let dir = e.r.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
     if (e.v + dir < 0 || e.v + dir > n - 1) { if (e.r.oneway) return null; dir = -dir; }
     // reuse a parked body if there is one, else make one
+    // (a body from another part of the world, a New York cab parked in the pool after you fly to Tokyo, is
+    // dropped instead: the local fleet replaces it)
+    const rk = `${this.asia}${this.lht}${this.americas}`;
+    for (let i = this.cars.length - 1; i >= 0; i--) { const q = this.cars[i]; q.rk ??= rk; if (!q.live && q.rk !== rk) { this.group.remove(q.group); this.cars.splice(i, 1); } }
     let c = this.cars.find((q) => !q.live);
     if (!c) {
       if (this.cars.length >= this.maxCars) return null;
@@ -237,11 +244,29 @@ export class StreetLife {
   }
   makeCar() {
     const busy = this.taxiCity;
-    const type = Math.random() < (busy ? 0.35 : 0.12) ? 'taxi' : Math.random() < 0.08 ? 'sports' : 'sedan';
+    // the fleet: mostly cars (taxis where taxis are), then vans, buses and trucks, now and then a police car
+    const r = Math.random();
+    let type = r < (busy ? 0.32 : 0.1) ? 'taxi' : r < 0.42 ? 'sedan' : r < 0.5 ? 'sports' : r < 0.62 ? 'van' : r < 0.68 ? 'bus' : r < 0.73 ? 'truck' : r < 0.76 ? 'police' : r < 0.775 ? 'ambulance' : r < 0.783 ? 'firetruck' : 'sedan';
+    // the local fleet: Tokyo's indigo cabs and kei boxes, London's black cabs, American muscle; a rare supercar
+    const r2 = Math.random();
+    if (type === 'taxi') type = this.asia ? 'tokyotaxi' : this.lht ? 'londoncab' : 'taxi';
+    else if (type === 'sedan' && this.asia && r2 < 0.45) type = 'kei';
+    else if (type === 'sports') type = r2 < 0.2 ? 'supercar' : this.americas && r2 < 0.6 ? 'muscle' : 'sports';
     const group = new THREE.Group();
     this.group.add(group);
-    const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: type === 'taxi' ? 4.6 : 4.2, lights: [] };
+    const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: VEHICLE_SPECS[type]?.len || 4.2, lights: [], heavy: type === 'bus' || type === 'truck' || type === 'firetruck', blues: type === 'ambulance' || type === 'firetruck' };
     vehicleModel(type).then((m) => {
+      const rig = m.userData.rig;
+      if (rig) {
+        // the Blender-kit cars: paint per car (taxis in the local livery), their own lamps, rolling wheels
+        if (type === 'sedan' && rig.paint) rig.paint.color.set(pick(PAINT));
+        if (type === 'londoncab' && rig.paint && Math.random() < 0.25) rig.paint.color.set(pick([0x2c5a3e, 0x6b1420, 0x1e2f5c])); // a few liveried cabs
+        if (type === 'kei' && rig.paint) rig.paint.color.set(pick([0xf2e6d0, 0xf4f4f0, 0x9ec9d8, 0xe9b8c4, 0xb9c98a, 0x2a2c33]));
+        c.rig = rig;
+        group.add(m);
+        if (m.userData.size) c.len = m.userData.size.z;
+        return;
+      }
       if (type === 'sedan') {
         // a paint colour per car
         const tint = new THREE.Color(pick(PAINT));
@@ -272,36 +297,47 @@ export class StreetLife {
       r: e.r, v: e.v, dir, t: idle ? 0 : rand(0, 4), side: 0, off: 0,
       speed: idle ? 0 : rand(1.05, 1.6), scale: rand(0.92, 1.06), phase: rand(0, 6.3), idle,
       pos: new THREE.Vector3(), yaw: rand(-Math.PI, Math.PI), fresh: true, push: new THREE.Vector3(), down: 0, fly: new THREE.Vector3(), spin: 0, flee: 0,
-      look: randomLook(this.asia),
+      look: randomLook(this.wardrobe),
     };
     this.pickSide(p, false);
     this.peds.push(p);
+    // everyday moments: walkers texting as they go (Tokyo most of all), people on their own taking a call
+    if (!idle && Math.random() < (this.asia ? 0.3 : 0.15)) { p.text = true; p.speed *= 0.85; }
     // people standing about often stand in twos, facing each other
     if (idle && Math.random() < 0.65 && this.peds.length < this.maxPeds) {
-      const q = { ...p, look: randomLook(this.asia), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
+      const q = { ...p, look: randomLook(this.wardrobe), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
       q.off = p.off + (p.off > 1 ? -0.85 : 0.85);
       p.buddy = q; q.buddy = p;
+      p.chat = q.chat = true; // chatting: hands going, nods
       this.peds.push(q);
-    }
+    } else if (idle && Math.random() < 0.5) p.call = true;
     return p;
   }
 
   // ---------------- per frame
   // focus: where you are (walker, car, aircraft or camera); agl: height above ground
   update(dt, focus, agl, lat, lon) {
+    this.clock = (this.clock || 0) + dt;
     const on = agl < 260 && this.osm.group.visible;
     if (!on) {
-      if (this.on) this.clear();
+      if (this.on) { this.clear(); this.view.police?.clear(); }
       this.on = false;
       return;
     }
     this.on = true;
     this.group.visible = true;
     dt = Math.min(dt, 0.05);
+    this.t = (this.t || 0) + dt;
     const fx = focus.x, fz = focus.z;
     // the region decides the side of the road, the people and the taxis
     this.lht = leftHandTraffic(lat, lon);
     this.asia = lat > -11 && lat < 46 && lon > 95 && lon < 146;
+    this.americas = lon < -30;
+    // who's on the street: the city's wardrobe, wrapped up to the live temperature
+    const near = (la, lo, r) => Math.hypot(lat - la, (lon - lo) * Math.cos(lat * Math.PI / 180)) < r;
+    const city = this.asia ? 'tokyo' : this.americas ? 'nyc' : near(51.5, -0.12, 1.2) || (lat > 49.9 && lat < 59 && lon > -8 && lon < 2) ? 'london' : near(48.86, 2.35, 1.5) || (lat > 42 && lat < 51 && lon > -5 && lon < 8) ? 'paris' : 'other';
+    const temp = this.view.info?.wx?.temp;
+    if (!this.wardrobe || this.wardrobe.region !== city || (temp != null && Math.abs(temp - this.wardrobe.temp) > 2)) this.wardrobe = { region: city, temp: temp ?? 15 };
     this.taxiCity = Math.hypot(lat - 40.75, lon + 73.98) < 0.3 || Math.hypot(lat - 35.68, lon - 139.75) < 0.5;
     // keep the index current: you moved, tiles came or went, or the origin shifted
     this.idxT -= dt;
@@ -319,6 +355,7 @@ export class StreetLife {
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
     for (let i = 0, k = live; i < 3 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, 150);
+    this.signals.update(dt, this.osm, this.view.origin, true, fx, fz);
     this.updateCars(dt, fx, fz, night);
     this.updatePeds(dt, fx, fz);
   }
@@ -354,6 +391,9 @@ export class StreetLife {
       if (me) look(me.pos.x, me.pos.z, 2.0);
       if (walker) look(walker.x, walker.z, 1.6);
       for (const p of this.peds) if (p.flee > 0 || p.down > 0) look(p.pos.x, p.pos.z, 1.4);
+      // a red light ahead: stop at the line
+      const sd = this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed);
+      if (sd < 60) gap = Math.min(gap, sd + c.len * 0.5 + 2.2);
       const want = c.stun > 0 ? 0 : Math.min(c.vmax, Math.max(0, (gap - c.len - 2.2) * 0.8));
       c.speed += THREE.MathUtils.clamp(want - c.speed, -9 * dt, 3.2 * dt);
       c.stun -= dt;
@@ -374,14 +414,113 @@ export class StreetLife {
       c.group.rotation.set(0, -c.yaw, 0);
       const lit = night > 0.35;
       for (const b of c.lights) b.visible = lit;
+      if (c.rig) {
+        const L = c.rig.lights;
+        if (L.head) L.head.emissiveIntensity = lit ? 2.2 : 0.3;
+        if (L.brake) L.brake.emissiveIntensity = c.speed < (c.lastSpeed ?? c.speed) - 0.02 ? 2.4 : lit ? 0.9 : 0.04;
+        if (L.sign) L.sign.emissiveIntensity = lit ? 1.6 : 0.5;
+        if (c.blues) { const ph = (this.t * 2.2 + c.temper * 7) % 1; if (L.beaconR) L.beaconR.emissiveIntensity = ph < 0.1 ? 4 : 0.2; if (L.beaconB) L.beaconB.emissiveIntensity = ph > 0.5 && ph < 0.6 ? 4 : 0.2; }
+        c.lastSpeed = c.speed;
+        const R0 = c.rig.wheels[0]?.R || 0.33;
+        c.rig.spin -= (c.speed / R0) * dt;
+        for (const w of c.rig.wheels) w.node.rotation.x = c.rig.spin;
+      }
       if (me) this.bump(me, c);
     }
   }
 
   park(c) { c.live = false; c.group.visible = false; c.fresh = true; }
 
+  // something frightening at (x, z): the people around run away, scream, cower, or get their phones out
+  panic(x, z, r = 20, skip = null) {
+    let n = 0;
+    for (const p of this.peds) {
+      if (p === skip || p.down > 0 || (p.scared || 0) > 0) continue;
+      const rx = p.pos.x - x, rz = p.pos.z - z, d = Math.hypot(rx, rz);
+      if (d > r) continue;
+      const k = Math.random();
+      p.srcX = x; p.srcZ = z;
+      if (k < 0.55 || d < 4) {
+        p.flee = 2.5 + Math.random() * 2.5; p.fleeX = rx / (d || 1); p.fleeZ = rz / (d || 1);
+        p.scared = p.flee + 2;
+      } else if (k < 0.75) { p.cower = 2.5 + Math.random() * 2.5; p.scared = p.cower + 2; }
+      else if (k < 0.88) { p.film = 4 + Math.random() * 4; p.scared = p.film + 3; }
+      else { p.point = 3 + Math.random() * 3; p.scared = p.point + 2; } // pointing it out to everyone
+      if (n++ < 3 && Math.random() < 0.6) setTimeout(() => audio.scream(0.5 + Math.random() * 0.5), Math.random() * 500);
+    }
+  }
+  // something worth cheering (a crew cleared, a race won): people near (x, z) stop, face it and cheer
+  cheer(x, z, r = 40) {
+    for (const p of this.peds) {
+      if (p.down > 0 || p.flee > 0) continue;
+      const d = Math.hypot(p.pos.x - x, p.pos.z - z);
+      if (d > r || Math.random() < 0.25) continue;
+      p.cheer = 2.5 + Math.random() * 2.5; p.cower = p.film = 0; p.scared = 0;
+      p.srcX = x; p.srcZ = z;
+    }
+  }
+  // the arms, head and phone for whatever moment someone is in (fighters and job people pose their own)
+  moment(p, t) {
+    p.armR = p.armL = p.elbowR = p.elbowL = undefined; p.phone = false; p.armsUp = 0;
+    if (p.down > 0 || p.flee > 0 || p.cower > 0 || p.film > 0) return;
+    const w = t * 1.0 + p.phase;
+    if (p.cheer > 0) {
+      const b = Math.sin(t * 10 + p.phase * 3);
+      p.armR = 2.75 + 0.2 * b; p.armL = 2.75 - 0.2 * b; p.elbowR = p.elbowL = 0.3 + 0.2 * b;
+      p.pos.y += Math.max(0, b) * 0.09; p.look2 = -0.15;
+    } else if (p.point > 0) {
+      p.armR = 1.5; p.elbowR = 0.05; p.look2 = -0.05;
+    } else if (p.text) {
+      p.armR = 0.7; p.elbowR = 1.6; p.armL = 0.55; p.elbowL = 1.45; p.phone = true; p.look2 = 0.4;
+    } else if (p.call) {
+      p.armR = 0.3; p.elbowR = 2.65; p.phone = true; p.look2 = 0.05 * Math.sin(w * 0.5); p.turn = 0.25 * Math.sin(w * 0.23);
+    } else if (p.chat) {
+      const g = Math.max(0, Math.sin(w * 1.7)) * Math.max(0, Math.sin(w * 0.37 + 1));
+      p.armR = 0.3 + 0.75 * g; p.elbowR = 0.6 + 0.9 * g; p.look2 = 0.06 * Math.sin(w * 2.3); p.turn = 0.12 * Math.sin(w * 0.4);
+    }
+  }
+  // standing people within r of (x, z): who would see a crime there
+  witnesses(x, z, r = 30) {
+    let n = 0;
+    for (const p of this.peds) if (p.down <= 0 && Math.hypot(p.pos.x - x, p.pos.z - z) < r) n++;
+    return n;
+  }
+  // the nearest moving traffic car within r of (x, z)
+  nearestTraffic(x, z, r = 4) {
+    let best = null, bd = r;
+    for (const c of this.cars) {
+      if (!c.live) continue;
+      const d = Math.hypot(c.pos.x - x, c.pos.z - z) - c.len * 0.25;
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  }
+  // a carjacking: the traffic car leaves the traffic (you take it over) and its driver runs off screaming
+  yank(c) {
+    const paint = c.rig?.paint?.color.getHex();
+    this.park(c);
+    const lx = -Math.cos(c.yaw), lz = -Math.sin(c.yaw), side = this.lht ? -1 : 1;
+    const e = this.spawnSpot(this.idx.ped, c.pos.x, c.pos.z, 0, 40, () => true);
+    if (e && this.peds.length < this.maxPeds) {
+      const p = {
+        r: e.r, v: e.v, dir: 1, t: 0, side: 0, off: 0, speed: 1.4, scale: rand(0.92, 1.06), phase: 0, idle: false,
+        pos: new THREE.Vector3(c.pos.x + lx * side * 1.4, c.pos.y, c.pos.z + lz * side * 1.4), yaw: c.yaw, fresh: false,
+        push: new THREE.Vector3(), down: 0, fly: new THREE.Vector3(), spin: 0, look: randomLook(this.wardrobe),
+      };
+      this.pickSide(p, false);
+      this.peds.push(p);
+      // where the road puts them, the push carries them from the door: they run off from there
+      const W = {}; this.resolve(p); this.where(p, W);
+      p.push.set(p.pos.x - W.x, 0, p.pos.z - W.z);
+      p.flee = 5; p.fleeX = lx * side; p.fleeZ = lz * side; p.scared = 9;
+    }
+    audio.scream(1);
+    this.panic(c.pos.x, c.pos.z, 16);
+    return { type: c.type, paint, pos: c.pos.clone(), yaw: c.yaw };
+  }
+
   // your car against a traffic car: three circles each
-  bump(me, c) {
+  bump(me, c, npc = false) {
     const r = 1.0;
     const mf = [Math.sin(me.yaw), -Math.cos(me.yaw)], cf = [Math.sin(c.yaw), -Math.cos(c.yaw)];
     for (const a of [-0.3, 0, 0.3]) for (const b of [-0.3, 0, 0.3]) {
@@ -397,7 +536,11 @@ export class StreetLife {
       const vn = me.vel.x * nx + me.vel.z * nz;
       if (vn < 0) {
         me.vel.x -= 1.4 * vn * nx; me.vel.z -= 1.4 * vn * nz; me.vel.multiplyScalar(0.8);
-        if (-vn > 4) { me.crash = Math.min(1, -vn / 20); haptic(-vn > 12 ? 'heavy' : 'medium'); c.shove.x -= nx * -vn * 0.15; c.shove.z -= nz * -vn * 0.15; }
+        if (-vn > 4 && !npc) {
+          me.crash = Math.min(1, -vn / 20); haptic(-vn > 12 ? 'heavy' : 'medium'); c.shove.x -= nx * -vn * 0.15; c.shove.z -= nz * -vn * 0.15;
+          if (c.type === 'police' && Math.abs(me.inThrottle || 0) > 0.1) this.view.police?.crime('cop', c.pos.x, c.pos.z); // (not when shoved into one)
+          if (-vn > 9) this.panic(c.pos.x, c.pos.z, 22);
+        }
         c.stun = Math.max(c.stun, 3 + Math.min(5, -vn * 0.3));
         c.speed = 0;
       }
@@ -432,6 +575,10 @@ export class StreetLife {
           if (d < me.len * 0.5 + 0.5) {
             p.down = 4; p.fly.set(me.vel.x * 0.7 + (rx / (d || 1)) * 2, 2 + sp * 0.12, me.vel.z * 0.7 + (rz / (d || 1)) * 2);
             p.spin = 0; haptic('medium');
+            p.cower = p.film = 0;
+            audio.scream(1);
+            this.panic(p.pos.x, p.pos.z, 26, p);
+            this.view.police?.crime('ped', p.pos.x, p.pos.z);
           } else if (d < 9 + sp * 0.4 && p.flee <= 0) {
             const vx = me.vel.x / sp, vz = me.vel.z / sp, along = rx * vx + rz * vz;
             const lat = rx * -vz + rz * vx;
@@ -439,9 +586,14 @@ export class StreetLife {
           }
         }
         const run = p.flee > 0;
-        p.flee -= dt;
+        p.flee -= dt; p.scared = (p.scared || 0) - dt;
+        if (p.cower > 0) p.cower -= dt;
+        if (p.film > 0) p.film -= dt;
+        if (p.cheer > 0) p.cheer -= dt;
+        if (p.point > 0) p.point -= dt;
+        const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0);
         const speed = run ? 4.2 : p.speed;
-        if (!p.idle || run) this.advance(p, (run ? p.speed : speed) * dt, false);
+        if ((!p.idle && !still) || run) this.advance(p, (run ? p.speed : speed) * dt, false);
         this.where(p, W);
         let tx = W.x - W.dz * p.off * p.side, tz = W.z + W.dx * p.off * p.side;
         if (run) { p.push.x += p.fleeX * 4.2 * dt; p.push.z += p.fleeZ * 4.2 * dt; }
@@ -456,7 +608,7 @@ export class StreetLife {
         }
         p.push.multiplyScalar(Math.exp(-dt * (run ? 0.3 : 0.8)));
         tx += p.push.x; tz += p.push.z;
-        const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
+        const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.film > 0 || p.cheer > 0 || p.point > 0 ? Math.atan2(p.srcX - p.pos.x, -(p.srcZ - p.pos.z)) : still ? p.yaw : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
         if (p.fresh) { p.pos.set(tx, 0, tz); p.yaw = yawT; p.fresh = false; }
         else {
           const k = 1 - Math.exp(-dt * 8);
@@ -466,9 +618,13 @@ export class StreetLife {
         p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z);
         p.phase += dt * (p.idle && !run ? 0 : speed * 4.3);
       }
-      p.gait = p.down > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
+      p.gait = p.down > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
+      this.moment(p, this.clock);
       R.draw(p);
     }
+    // people the jobs put on the street (a fare waving at the kerb, a crew, a passenger walking off)
+    for (const p of this.view.career?.people || []) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p);
+    for (const c of this.view.fight?.crews || []) for (const p of c.thugs) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p); // street crews
     // café tables at real cafés, with people sitting at them
     const sitter = { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, sit: 1, phase: 0 };
     for (const c of this.cafes) {
@@ -501,6 +657,7 @@ export class StreetLife {
     for (const c of this.cars) this.park(c);
     this.peds.length = 0;
     this.cafes = [];
+    this.signals.clear();
     this.people.begin(); this.people.end();
     this.group.visible = false;
     this.idx = null;
