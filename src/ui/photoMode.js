@@ -8,6 +8,7 @@
 //   photo.post(grade, ink)               per frame: the filter and outline settings into the post passes
 //   photo.capture(canvas)                per frame, right after drawing: takes the shot if the shutter was pressed
 import * as THREE from 'three';
+import { PHOTO_POSES, FACES, photoPose } from '../render/chars/photoPoses.js';
 
 const FILTERS = [['ZZZ', 0], ['MANGA', 1], ['FILM', 2], ['NEON', 3], ['NOIR', 4], ['OFF', 5]];
 const FRAMES = ['none', 'cinema', 'postcard', 'tag'];
@@ -26,7 +27,7 @@ class PhotoMode {
     this.s = {
       tgt, dist: Math.max(1.5, off.length()), yaw: Math.atan2(off.x, off.z), pitch: Math.asin(THREE.MathUtils.clamp(off.y / off.length(), -0.99, 0.99)),
       roll: 0, fov: cam.fov, fov0: cam.fov, filter: 0, ink: 1, vig: 1, frame: 'none', hideMe: false,
-      hour: null, pan: new THREE.Vector3(),
+      hour: null, pan: new THREE.Vector3(), pose: null, face: 0,
     };
     this.active = true;
     document.body.classList.add('photo-mode', 'photo-on');
@@ -40,6 +41,7 @@ class PhotoMode {
     E.camera.fov = this.s.fov0; E.camera.up.set(0, 1, 0); E.camera.updateProjectionMatrix();
     E.hourOverride = null; E.skyAcc = 99;
     this.me(false);
+    this.unpose();
     document.body.classList.remove('photo-mode', 'photo-on');
     this.el?.remove(); this.el = null;
     removeEventListener('keydown', this.onKey);
@@ -69,6 +71,8 @@ class PhotoMode {
         ${slider('vig', 'VIGNETTE', 0, 2, 0.05, 1)}
         <div class="pp-row"><span>FILTER</span>${FILTERS.map(([n, i]) => `<button class="btn sm ${i === 0 ? '' : 'ghost'}" data-a="filter" data-v="${i}">${n}</button>`).join('')}</div>
         <div class="pp-row"><span>FRAME</span>${FRAMES.map((f) => `<button class="btn sm ${f === 'none' ? '' : 'ghost'}" data-a="frame" data-v="${f}">${f.toUpperCase()}</button>`).join('')}</div>
+        ${this.app.earthView.walk.active && this.app.earthView.walk.ch ? `<div class="pp-row"><span>POSE</span><button class="btn sm" data-a="pose" data-v="">AS IS</button>${Object.entries(PHOTO_POSES).map(([k, p]) => `<button class="btn sm ghost" data-a="pose" data-v="${k}">${p.name}</button>`).join('')}</div>
+        <div class="pp-row"><span>FACE</span>${FACES.map(([n], i) => `<button class="btn sm ${i ? 'ghost' : ''}" data-a="face" data-v="${i}">${n}</button>`).join('')}</div>` : ''}
         <div class="pp-row"><button class="btn sm ghost" data-a="me">HIDE ME</button><button class="btn sm ghost" data-a="ui">HIDE PANEL (H)</button></div>
         <p class="pp-note">Drag to orbit · wheel or pinch to zoom · right-drag or two fingers to pan</p>
       </div>
@@ -88,8 +92,9 @@ class PhotoMode {
       else if (a === 'shoot') this.shoot = true;
       else if (a === 'me') { S.hideMe = !S.hideMe; this.me(S.hideMe); b.classList.toggle('ghost', !S.hideMe); }
       else if (a === 'ui') el.classList.toggle('bare');
-      else if (a === 'filter' || a === 'frame') {
-        S[a] = a === 'filter' ? +b.dataset.v : b.dataset.v;
+      else if (a === 'filter' || a === 'frame' || a === 'pose' || a === 'face') {
+        S[a] = a === 'filter' || a === 'face' ? +b.dataset.v : b.dataset.v || null;
+        if (a === 'pose' || a === 'face') this.repose();
         b.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('ghost', x !== b));
         el.dataset.frame = S.frame;
       }
@@ -125,6 +130,22 @@ class PhotoMode {
     const rm = el.remove.bind(el); el.remove = () => { off(); rm(); };
   }
 
+  // the pose and face, as an onPose hook laid over whatever the character was doing (re-hooked if the game swaps it)
+  repose() {
+    const ch = this.app.earthView.walk.ch, S = this.s;
+    this.unpose();
+    if (!ch || (!S.pose && !S.face)) return;
+    this.poseCh = ch; this.prevPose = ch.onPose;
+    this.poseFn = photoPose(ch, S.pose, FACES[S.face][1], this.prevPose);
+    ch.onPose = this.poseFn;
+  }
+  unpose() {
+    if (!this.poseFn) return;
+    this.poseFn.restore();
+    if (this.poseCh.onPose === this.poseFn) this.poseCh.onPose = this.prevPose;
+    this.poseFn = this.poseCh = null;
+  }
+
   panBy(dx, dy) {
     const S = this.s, k = S.dist * 0.0016;
     const right = new THREE.Vector3(Math.cos(S.yaw), 0, -Math.sin(S.yaw));
@@ -150,6 +171,7 @@ class PhotoMode {
     if (!this.active) return;
     const S = this.s, cam = view.camera;
     if (S.hideMe) this.me(true); // the walk controller sets your visibility every frame; hide again after it
+    if (this.poseFn && this.poseCh.onPose !== this.poseFn) { this.prevPose = this.poseCh.onPose; this.repose(); }
     const c = S.tgt.clone().add(S.pan);
     cam.position.set(c.x + S.dist * Math.cos(S.pitch) * Math.sin(S.yaw), c.y + S.dist * Math.sin(S.pitch), c.z + S.dist * Math.cos(S.pitch) * Math.cos(S.yaw));
     cam.up.set(0, 1, 0);
