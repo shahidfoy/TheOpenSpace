@@ -259,6 +259,35 @@ function buildings(layer, S, region, pois, skip = []) {
         if (bill) billed = true;
         signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
       }
+      // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
+      // ramen counter, a dentist) get a generic sign on the building's longest wall
+      let longE = null;
+      if (asia && minH === 0 && h > 8) for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+        const L = Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]);
+        if (L > 3.5 && (!longE || L > longE.L)) longE = { ax: P[j], az: P[j + 1], bx: P[i], bz: P[i + 1], L };
+      }
+      // the stacked tenant board (縦看板) up the corner of a mid-rise: one block per floor's tenant, seen down the street
+      if (longE && h > 12 && h < 80 && R() < 0.55) {
+        const e = longE, t = R() < 0.5 ? 0.06 : 0.94, ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
+        let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
+        if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
+        const floors = Math.min(7, Math.floor((h - 5) / 3.2));
+        const tenants = [];
+        for (let f = 0; f < floors; f++) tenants.push(FILLER[Math.floor(R() * FILLER.length)][0]);
+        signs.push({ x: ox, z: oz, nx, nz, w: 0, b, h, wallL: e.L, name: '', cls: '', tower: tenants });
+      }
+      if (longE && !shop && h < 140 && R() < 0.5) {
+        const e = longE;
+        {
+          const [name, cls] = FILLER[Math.floor(R() * FILLER.length)];
+          const w = Math.min(e.L - 0.6, Math.max(2.2, 0.55 * name.length + 1.2), 7);
+          const t = 0.3 + R() * 0.4, ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
+          let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
+          if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
+          const bill = h > 13 && e.L > 7 && R() < 0.45;
+          signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, awning: false, tall: R() < 0.8, bill, round: R() < 0.3 });
+        }
+      }
       // roof
       const rc = rect ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : ROOFS_FLAT[hash % ROOFS_FLAT.length];
       if (rect) {
@@ -393,6 +422,11 @@ function offsetRing(r, d, sg) {
   return out;
 }
 function nearEdge(x, z, P) { const e = nearestEdge(x, z, P); return e ? e.d : Infinity; }
+// generic tenants for untagged buildings on Asian streets: [sign text, class for its colours and pictogram]
+const FILLER = [['カラオケ', 'karaoke'], ['ラーメン', 'restaurant'], ['居酒屋', 'bar'], ['焼肉', 'restaurant'], ['寿司', 'sushi'],
+  ['薬', 'pharmacy'], ['歯科', 'pharmacy'], ['BAR', 'bar'], ['喫茶', 'cafe'], ['美容室', 'hairdresser'], ['ホテル', 'hotel'],
+  ['中華料理', 'restaurant'], ['不動産', 'bank'], ['漫画喫茶', 'books'], ['ゲーム', 'music'], ['英会話', 'books'],
+  ['クリニック', 'pharmacy'], ['立ち飲み', 'beer'], ['そば', 'restaurant'], ['質', 'bank'], ['占い', 'gift'], ['スナック', 'bar']];
 function nearestEdge(x, z, P) {
   let best = null;
   for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {

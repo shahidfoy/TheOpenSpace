@@ -821,6 +821,8 @@ b, strong { font-weight: 600; }
 .mode-street .res-row, .mode-street .goal { display: none; }
 @media (max-width: 899px) {
   .radar { width: 104px; height: 104px; top: calc(var(--top) + 62px); right: auto; left: 10px; }
+  /* the place / time / weather line runs between the radar (left) and the camera button (right), not across them */
+  .mode-street.mode-earth .zone { top: calc(var(--top) + 64px); padding: 0 54px 0 124px; text-align: left; line-height: 1.5; }
 }
 .perf { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--top) + 4px); z-index: 50; padding: 4px 8px; border-radius: 6px;
   background: rgba(8,10,16,0.78); font: 10px/1.35 var(--mono); color: #cfe3ff; text-align: center; pointer-events: none; }

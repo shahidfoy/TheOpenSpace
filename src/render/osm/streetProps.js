@@ -351,12 +351,36 @@ export class StreetProps {
     let k = 0;
     for (const e of entries) {
       const { s, y0 } = e;
+      // far signs at half the texel density, so the whole street's worth fits in one atlas
+      const px = e.d > 120 ? PX / 2 : PX, pb = e.d > 120 ? 11 : 22, lowRes = e.d > 120;
       M = e.M;
       const font = e.asia ? fontAsia : fontWest;
+      if (s.tower) { // a tenant board: one coloured block per floor, sticking out from the corner on a bracket
+        const tx = s.nz, tz = -s.nx, bw = 1.1, fh = 3.2, d0 = 0.25, d1 = d0 + bw;
+        const pbw = Math.round(bw * px), pfh = Math.round(fh * px);
+        const A = (d, y) => [s.x + s.nx * d, y, s.z + s.nz * d];
+        let full = false;
+        s.tower.forEach((name, i) => {
+          const r = full ? null : place(pbw, pfh);
+          if (!r) { full = true; return; }
+          const [cb, cf] = PALETTE[(k++ * 5 + name.length) % PALETTE.length];
+          ctx.fillStyle = cb; ctx.fillRect(r[0], r[1], pbw, pfh);
+          ctx.fillStyle = '#16141c'; ctx.fillRect(r[0], r[1] + pfh - Math.max(1, pfh * 0.04), pbw, Math.max(1, pfh * 0.04));
+          ctx.fillStyle = cf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          const ch = [...name].slice(0, 5), st = pfh / (ch.length + 0.5);
+          ctx.font = `bold ${Math.min(pbw * 0.72, st * 0.86)}px ${font}`;
+          ch.forEach((c, j) => ctx.fillText(c, r[0] + pbw / 2, r[1] + st * (j + 0.75)));
+          const yb = y0 + 4.4 + fh * i, yt = yb + fh;
+          quad(A(d0, yb), A(d1, yb), A(d1, yt), A(d0, yt), [tx, 0, tz], r, pbw, pfh);
+          quad(A(d1, yb), A(d0, yb), A(d0, yt), A(d1, yt), [-tx, 0, -tz], r, pbw, pfh);
+        });
+        if (full) break;
+        continue;
+      }
       const [bg, fg] = SIGN_COLORS[s.cls] || PALETTE[(k++ * 7 + s.name.length) % PALETTE.length];
       const tx = s.nz, tz = -s.nx; // along the wall, left to right as you face the sign
       // the horizontal sign over the shopfront
-      const w = s.w, h = 0.85, pw = Math.round(w * PX), ph = Math.round(h * PX);
+      const w = s.w, h = 0.85, pw = Math.round(w * px), ph = Math.round(h * px);
       const r = place(pw, ph);
       if (!r) break;
       ctx.fillStyle = bg; ctx.fillRect(r[0], r[1], pw, ph);
@@ -371,7 +395,7 @@ export class StreetProps {
       // a striped awning under cafés and restaurants
       if (s.awning) {
         const [c1, c2] = AWNINGS[(s.name.charCodeAt(0) || 0) % AWNINGS.length];
-        const aw = Math.round((w + 0.6) * PX / 2), ah = 16;
+        const aw = Math.round((w + 0.6) * px / 2), ah = lowRes ? 8 : 16;
         const ra = place(aw, ah);
         if (ra) {
           for (let i = 0; i < aw; i += 8) { ctx.fillStyle = (i / 8) % 2 ? c2 : c1; ctx.fillRect(ra[0] + i, ra[1], Math.min(8, aw - i), ah); }
@@ -381,15 +405,15 @@ export class StreetProps {
       }
       // a round projecting sign: pictogram for what the shop is, seen from up and down the street
       if (s.round) {
-        const D = 0.95, pd = 40;
+        const D = 0.95, pd = lowRes ? 20 : 40;
         const rr = place(pd, pd);
         if (rr) {
           const [cb, cf] = PALETTE[(s.name.length * 5 + 2) % PALETTE.length];
           const pic = PICTO[s.cls] || (e.asia && s.cls === 'restaurant' ? '🍣' : [...s.name][0] || '★');
           ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd / 2 - 1, 0, Math.PI * 2); ctx.fillStyle = cf; ctx.fill();
-          ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd / 2 - 4, 0, Math.PI * 2); ctx.fillStyle = cb; ctx.fill();
+          ctx.beginPath(); ctx.arc(rr[0] + pd / 2, rr[1] + pd / 2, pd * 0.4, 0, Math.PI * 2); ctx.fillStyle = cb; ctx.fill();
           ctx.fillStyle = cf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.font = `bold ${pic.length > 1 && !/\p{Extended_Pictographic}/u.test(pic) ? 16 : 22}px ${font}`;
+          ctx.font = `bold ${Math.round(pd * (pic.length > 1 && !/\p{Extended_Pictographic}/u.test(pic) ? 0.4 : 0.55))}px ${font}`;
           ctx.fillText(pic, rr[0] + pd / 2, rr[1] + pd / 2 + 1);
           const ex = -w / 2 - 0.25, yb2 = y0 + 4.15;
           const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
@@ -399,7 +423,7 @@ export class StreetProps {
       }
       // a billboard up the wall of a taller building: the shop's name, big, with its pictogram
       if (s.bill) {
-        const bw = Math.min(s.wallL - 1, 7.5), bh = Math.min(4.2, bw * 0.62), PB = 22, pbw = Math.round(bw * PB), pbh = Math.round(bh * PB);
+        const bw = Math.min(s.wallL - 1, 7.5), bh = Math.min(4.2, bw * 0.62), pbw = Math.round(bw * pb), pbh = Math.round(bh * pb);
         const rb = place(pbw, pbh);
         if (rb) {
           const [bb, bf] = PALETTE[(s.name.length * 7 + 3) % PALETTE.length];
@@ -421,7 +445,7 @@ export class StreetProps {
       }
       // tall vertical signs sticking out from the wall (Asian streets)
       if (s.tall) {
-        const vh = 3.4, vw = 0.75, pvw = Math.round(vw * PX), pvh = Math.round(vh * PX);
+        const vh = 3.4, vw = 0.75, pvw = Math.round(vw * px), pvh = Math.round(vh * px);
         const rv = place(pvw, pvh);
         if (rv) {
           const [vb, vf] = PALETTE[(s.name.length * 3 + 1) % PALETTE.length];
