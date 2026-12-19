@@ -122,7 +122,7 @@ export class Police {
     }
     // building colliders around you, shared by every pursuer
     this.colT -= dt;
-    if (this.colT <= 0) { this.view.osm.collidersNear(P.x, P.z, 220, this.cols); this.colT = 0.3; }
+    if (this.colT <= 0) { this.view.osm.collidersNear(P.x, P.z, 220, this.cols); this.view.osm.postsNear(P.x, P.z, 160, this.cols); this.colT = 0.3; }
     while (this.cops.length < this.want()) if (!this.spawnCop(P)) break;
     const ground = (a, b) => this.view.standAtXZ(a, b);
     let seen = false, near = Infinity;

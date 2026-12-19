@@ -1,5 +1,6 @@
 // Touch: left virtual joystick moves, drag anywhere else on the canvas to steer, hold buttons.
-// Desktop: WASD move, mouse-drag / arrows steer, R/F up/down (jetpack on foot), Shift boost/sprint, Space mine.
+// Desktop: WASD move, mouse-drag / arrows steer, R/F up/down (jetpack on foot), Shift boost/sprint, Space mine,
+// Alt held: walk (on foot in the cities).
 // Surface mech: Space jump (again in the air = double jump, hold = fly up; Shift in the air = rocket boost).
 // Fighting (mech and characters, the Daywalker kit): click / J attack (hold to keep going), R / middle-click swap sword and
 // shotgun, E dash, F / right-click hold block (press just before a hit to parry), K / C awakening, Q ultimate, L launcher.
@@ -37,6 +38,7 @@ export function createInput(app) {
     if (e.code === 'Tab' && fightMode()) e.preventDefault();
     keys[e.code] = true;
     if (e.code === 'Space' && app.mode !== 'map') e.preventDefault();
+    if (e.code === 'AltLeft' || e.code === 'AltRight') e.preventDefault(); // (walk: don't hand focus to the browser's menu)
   });
   addEventListener('keyup', (e) => { keys[e.code] = false; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -137,6 +139,8 @@ export function createInput(app) {
     const clamp = (v) => Math.max(-1, Math.min(1, v));
     out.move.x = clamp(joy.x + k('KeyD') - k('KeyA'));
     out.move.y = clamp(joy.y + k('KeyW') - k('KeyS'));
+    // on foot in the cities, hold Alt to walk (the keys alone always run, as a stick pushed all the way)
+    if ((keys.AltLeft || keys.AltRight) && app.mode === 'earth' && app.earthView?.walk?.active) { out.move.x *= 0.25; out.move.y *= 0.25; }
     out.lift = clamp((held.up ? 1 : 0) - (held.down ? 1 : 0) + k('KeyR') + k('KeyE') - k('KeyF') - k('KeyQ'));
     out.lookX = look.x + (k('ArrowRight') - k('ArrowLeft')) * 320 * dt;
     out.lookY = look.y + (k('ArrowDown') - k('ArrowUp')) * 260 * dt;

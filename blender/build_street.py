@@ -212,6 +212,22 @@ def hydrant():
     return e
 
 
+def bollard():
+    """A corner bollard: a chunky steel post on the kerb, painted (tinted per region), with two white reflective
+    bands, a dark rounded cap and a bolted base plate."""
+    e = asset('bollard')
+    paint = M('white', 'T_')
+    box(e, M('dark'), (0.2, 0.2, 0.03), (0, 0, 0.015), bevel=0.012)
+    for x, y in ((-0.07, -0.07), (0.07, -0.07), (-0.07, 0.07), (0.07, 0.07)):
+        cyl(e, M('steel'), 0.012, 0.02, (x, y, 0.035), verts=6)
+    cyl(e, paint, 0.075, 0.78, (0, 0, 0.42), verts=16, bevel=0.0)
+    for z in (0.6, 0.7):
+        cyl(e, M('white'), 0.078, 0.045, (0, 0, z), verts=16)
+    cyl(e, M('dark'), 0.08, 0.04, (0, 0, 0.83), verts=16)
+    ball(e, M('dark'), 0.075, (0, 0, 0.85), scale=(1, 1, 0.45), sub=2)
+    return e
+
+
 def trash():
     """A kerbside pile of tied rubbish bags (tinted) beside a small bin."""
     e = asset('trash')
@@ -490,7 +506,7 @@ def window_box():
 def build_all():
     builders = [vending, bicycle, scooter, cone, barrier, aboard, planter, hydrant, trash, lamp, pole,
                 lambda: signal('R'), lambda: signal('L'), tree, conifer, shrub, watertower, tank,
-                lambda: fescape(False), lambda: fescape(True), balcony, balconette, ac_wall, window_box]
+                lambda: fescape(False), lambda: fescape(True), balcony, balconette, ac_wall, window_box, bollard]
     x = 0.0
     for b in builders:
         e = b()

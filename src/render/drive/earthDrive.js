@@ -127,7 +127,7 @@ export class Car {
 
   place(x, z, yaw, ground) {
     this.pos.set(x, ground(x, z), z);
-    this.yaw = yaw; this.vel.set(0, 0, 0); this.air = false;
+    this.yaw = yaw; this.vel.set(0, 0, 0); this.air = false; this.hF = null;
     this.sync();
   }
 
@@ -143,6 +143,18 @@ export class Car {
     const H = (a, b) => env.ground(this.pos.x + fx * a + rx * b, this.pos.z + fz * a + rz * b);
     const hFL = H(hb, -hw), hFR = H(hb, hw), hRL = H(-hb, -hw), hRR = H(-hb, hw);
     const gy = (hFL + hFR + hRL + hRR) / 4;
+    // a kerb under the front wheels: the ground there jumps more than the slope explains. The body kicks, the car
+    // loses a little speed and you hear it (mounting the pavement at speed is a jolt, not a smooth ramp)
+    const hF = (hFL + hFR) / 2;
+    if (this.hF != null && !this.air) {
+      const step = hF - this.hF - Math.tan(this.pitch) * Math.abs(this.vPrev) * dt;
+      if (Math.abs(step) > 0.07 && Math.abs(this.vPrev) > 3) {
+        const k = Math.min(1, Math.abs(step) * Math.abs(this.vPrev) * 0.35);
+        this.landed = Math.max(this.landed, k * (step > 0 ? 0.6 : 0.3));
+        if (step > 0) { this.vel.multiplyScalar(1 - Math.min(0.12, k * 0.08)); if (k > 0.4) { haptic('light'); audio.hit(Math.min(0.5, k * 0.4)); } }
+      }
+    }
+    this.hF = hF;
     const grounded = this.pos.y <= gy + 0.25 && this.vel.y <= 2;
     if (grounded) {
       // engine, brakes, reverse
@@ -547,7 +559,7 @@ export class EarthDrive {
     this.timeScale = this.hitStop > 0 ? 0.05 : this.slow;
     const dt = dtReal * this.timeScale;
     this.colT -= dt;
-    if (this.colT <= 0) { this.view.osm.collidersNear(c.pos.x, c.pos.z, 120, this.cols); this.colT = 0.2; }
+    if (this.colT <= 0) { this.view.osm.collidersNear(c.pos.x, c.pos.z, 120, this.cols); this.view.osm.postsNear(c.pos.x, c.pos.z, 60, this.cols); this.colT = 0.2; }
     const ground = (x, z) => this.view.standAtXZ(x, z);
     c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols });
     this.updateRace(dt);

@@ -99,7 +99,8 @@ function protos() {
 const CELL = 400; // m: the cells props are grouped in (see buildKit)
 export const PROP_FAR = 520; // m: cells farther than this from the camera aren't drawn
 const ITEM = ['tree', 'conifer', 'lamp', 'pole', 'shrub', 'vending', 'bicycle', 'scooter', 'cone', 'barrier', 'aboard', 'planter',
-  'hydrant', 'trash', 'signal_R', 'signal_L', 'watertower', 'tank'];
+  'hydrant', 'trash', 'signal_R', 'signal_L', 'watertower', 'tank', 'bollard'];
+const ROOFTOP = (type) => type === 16 || type === 17; // water towers and tanks stand on a building's roof
 const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
 const BAGS = [[0.16, 0.16, 0.18], [0.2, 0.2, 0.22], [0.85, 0.85, 0.82], [0.25, 0.4, 0.7]];
 const VEND = [[0.92, 0.18, 0.2], [0.95, 0.95, 0.95], [0.12, 0.42, 0.86], [0.98, 0.64, 0.1], [0.1, 0.62, 0.45]];
@@ -153,7 +154,7 @@ export class StreetProps {
     const g = new THREE.Group();
     const items = rd?.items || [];
     const n = items.length / 6;
-    const counts = [0, 0, 0, 0, 0, 0, 0];
+    const counts = new Array(ITEM.length).fill(0);
     for (let i = 0; i < n; i++) counts[items[i * 6]]++;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const mk = (geo, cnt, color) => { const m = new THREE.InstancedMesh(geo, this.mat, cnt); m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; if (color) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt * 3), 3); g.add(m); return m; };
@@ -190,7 +191,7 @@ export class StreetProps {
       else if (type === 4) { leafC.setHSL(0.26 + seed * 0.08, 0.36 + seed * 0.16, 0.2 + seed * 0.08); add(shrubs, true); }
       else if (type === 5) { leafC.setRGB(...VEND[Math.floor(seed * VEND.length)].map((v) => v ** 2.2)); add(vends, true); add(vfront); }
       else if (type === 6) { leafC.setRGB(...BIKE[Math.floor(seed * BIKE.length)].map((v) => v ** 2.2)); add(bikes, true); }
-      else add(poles);
+      else if (type === 3) add(poles); // (the kit's other pieces have no simple stand-in)
     }
     for (const m of g.children) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     this.wires(g, rd, groundY);
@@ -229,7 +230,7 @@ export class StreetProps {
           const m = new THREE.InstancedMesh(A[k], mat, cnt[t]);
           // only the tall pieces cast shadows (trees, lamps, poles, signals, roof tanks): small furniture's would be
           // a few pixels, for a second full pass over it
-          m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || t >= 14); m.receiveShadow = true;
+          m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || (t >= 14 && t <= 17)); m.receiveShadow = true;
           if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3), 3);
           cg.add(m);
           r[k] = m;
@@ -247,7 +248,7 @@ export class StreetProps {
       const r = cells.get(cellOf(x, z))[type];
       if (!r) continue;
       let y;
-      if (type >= 16) y = (base?.[seed] ?? groundY(x, z)) + sc - 0.05; // rooftop: sc is the height, seed the building
+      if (ROOFTOP(type)) y = (base?.[seed] ?? groundY(x, z)) + sc - 0.05; // rooftop: sc is the height, seed the building
       else if (type >= 5) y = groundY(x, z) + sc - 0.02;                // sc is the surface lift (pavement, road)
       else y = groundY(x, z) - (type === 2 || type === 3 ? 0.1 : 0.05);
       Q.setFromAxisAngle(up, rot);
@@ -260,7 +261,7 @@ export class StreetProps {
         signals.push({ x, y, z, rot, lamps: [P2('lamp_0'), P2('lamp_1'), P2('lamp_2')], stop: P2('walk_stop'), go: P2('walk_go') });
       }
       if (r.tint) {
-        const s2 = type >= 16 ? 0.5 : seed;
+        const s2 = ROOFTOP(type) ? 0.5 : seed;
         if (type === 0) {
           // the season, from the shared uniform: crowns turn red, orange and gold through autumn (Tokyo's ginkgos
           // go yellow), and in Tokyo's blossom fortnight some trees are cherries in flower
@@ -279,6 +280,7 @@ export class StreetProps {
         else if (type === 7) pick(SCOOT, s2);
         else if (type === 12) pick(region.nyc ? [[0.86, 0.2, 0.16], [0.86, 0.2, 0.16], [0.95, 0.76, 0.15]] : [[0.95, 0.76, 0.15], [0.86, 0.2, 0.16]], s2);
         else if (type === 13) pick(BAGS, s2);
+        else if (type === 18) pick(region.asia ? [[0.95, 0.76, 0.15]] : region.americas ? [[0.95, 0.76, 0.15], [0.5, 0.52, 0.55]] : [[0.16, 0.17, 0.19], [0.5, 0.52, 0.55]], s2);
         else C.setRGB(1, 1, 1);
       }
       for (const k of ['base', 'tint', 'glow']) {

@@ -34,6 +34,9 @@ export const OSM_CREDIT = 'Buildings & roads: © OpenStreetMap contributors (ODb
 // roads, paths and pavements are drawn this far above the terrain (clear of the coarse height mesh); people and
 // wheels standing on them use the same lift (OsmLayer.surfaceLift) so feet and tyres sit on the paint, not in it
 export const ROAD_LIFT = 0.35;
+// item type (the worker's street props) → [radius m, height m] of the post a vehicle hits: tree and conifer trunks
+// (radius scaled with the tree), lamp, utility pole, vending machine, planter, hydrant, signal posts, bollard
+const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.55, 1.9], 11: [0.4, 0.6], 12: [0.2, 0.85], 14: [0.14, 5], 15: [0.14, 5], 18: [0.1, 0.9] };
 const Z = 14, N = 2 ** Z;
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
@@ -340,6 +343,19 @@ export class OsmLayer {
       list.push(toScene(L, list.length));
     }
     this.roadVer = (this.roadVer || 0) + 1;
+    // solid street furniture for vehicles: trunks, lamp posts, utility poles, signal posts, hydrants, vending machines
+    // and planters, as small octagons in the same form as the building colliders (cars hit them; walkers don't)
+    t.posts = [];
+    const items = t.data.rd?.items, S = t.S || this.tileSize(t.y);
+    if (items) for (let i = 0; i + 5 < items.length; i += 6) {
+      const spec = POST[items[i]];
+      if (!spec) continue;
+      const lx = items[i + 1], lz = items[i + 2], r = spec[0] * (items[i] <= 1 ? Math.min(1.6, Math.max(0.7, items[i + 4])) : 1);
+      const x = lx * c + lz * sn + ox, z = -lx * sn + lz * c + oz, y = this.ground(t.x, t.y, lx / S, lz / S);
+      const poly = new Float32Array(16);
+      for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; poly[k * 2] = x + Math.cos(a) * r; poly[k * 2 + 1] = z + Math.sin(a) * r; }
+      t.posts.push({ kind: 'post', poly, min: new THREE.Vector3(x - r, y - 1, z - r), max: new THREE.Vector3(x + r, y + ROAD_LIFT + spec[1], z + r), t });
+    }
     const fp = t.data.b?.footprints;
     if (!fp || !t.base) { t.cols = []; return; }
     t.cols = fp.map((f, i) => {
@@ -427,6 +443,15 @@ export class OsmLayer {
     for (const t of this.tiles.values()) {
       if (!t.mesh || !t.cols) continue;
       for (const b of t.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+    }
+    return out;
+  }
+
+  // the street furniture near (x, z) that vehicles collide with, appended to out (see makeColliders)
+  postsNear(x, z, r, out) {
+    for (const t of this.tiles.values()) {
+      if (!t.mesh || !t.posts) continue;
+      for (const b of t.posts) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
     }
     return out;
   }

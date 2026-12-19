@@ -96,13 +96,15 @@ Gaps to iterate on, roughly by impact:
 4. **Wires**: cross-street spans and building drops are in. Next: wires across junctions, transformers on more poles.
 5. **Shopfronts and street furniture**: the street kit (`blender/build_street.py`, modelled in Blender and loaded
    from `public/models/street.glb`) has vending machines, city bikes, scooters, café A-boards, planters, cones and
-   roadworks barriers, hydrants, bin bags, street lamps, utility poles, traffic signals, trees and shrubs, and rooftop
-   water tanks. Rules for new pieces: chunky bevelled shapes, flat colour blocks, a few readable details; parts are
+   roadworks barriers, hydrants, bin bags, street lamps, utility poles, traffic signals, trees and shrubs, corner
+   bollards, and rooftop water tanks. Rules for new pieces: chunky bevelled shapes, flat colour blocks, a few readable details; parts are
    tinted (`T_`), lit (`G_`) or keep their colour. Next: shutters as models, chain-link fences, rooftop antennas.
 6. **Outlines**: the ink pass is in (slightly heavier since Dec 2026). Next: a lighter inner line on creases only.
 7. **Ground**: roads and pavements are lit as flat ground (no toon banding across the draped triangles), junctions
-   get asphalt and pavement fill discs, and the terrain between features is drawn as paving slabs. Next: kerbed
-   (raised) pavements, painted kerbs in Tokyo, manhole covers.
+   get asphalt and pavement fill discs, and the terrain between features is drawn as paving slabs. City pavements
+   are raised 13 cm behind a kerb face and drop to road level at junctions, with tactile paving at the dropped kerb
+   and steel bollards on the corners. Next: kerbs that turn the corner (raised corner pavements), painted kerbs in
+   Tokyo.
 8. **Distance**: fade mid-distance buildings more strongly toward pale blue.
 
 ## How to check
