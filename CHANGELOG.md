@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- On foot, you no longer sink into roads or float above pavements. Feet, cars and pedestrians now rest on the road,
+  pavement and path surfaces as they are drawn, instead of on an estimate that was up to 0.4 m out.
+- Roofs: you stand on the drawn roof, walk up and down pitched roofs on the slope, and stop at a flat roof's
+  parapet instead of sinking into the roof or standing on air above it.
+
 ### Changed
 - Lit shop windows look more like real shops. Shelves hold goods of different sizes and brightness instead of even
   stripes, and customers behind the glass are life-size silhouettes with shoulders and a head.

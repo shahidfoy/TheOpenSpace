@@ -233,7 +233,8 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
       const mansard = style === 7 && !rect && minH === 0 && h > 9 && area > 60;
       const parapet = !rect && !mansard && h > 6 && minH === 0 ? 0.9 : 0;
       const mRise = mansard ? Math.min(3.4, 1.6 + h * 0.06) : 0, mIn = mansard ? Math.min(1.7, mRise * 0.55) : 0;
-      footprints.push({ ring: P, h: h + rise * 0.5 + mRise * 0.6, minH });
+      // the collider stops at the wall tops (eaves, parapet); above that you stand on the drawn roof (osmLayer.roofAt)
+      footprints.push({ ring: P, h: h + parapet, minH });
       // a water tank on some flat roofs: wooden towers in New York, panel tanks in East Asia
       if (parapet && h > 9 && h < 80 && area > 140 && area < 4000 && R() < (region.nyc ? 0.45 : region.asia ? 0.35 : 0)) {
         const rx = cx * k, rz = cy * k;

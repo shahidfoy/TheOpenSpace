@@ -56,7 +56,7 @@ export class EarthWalk {
     if (this.loading) return this.loading;
     this.loading = (async () => {
       const c = await this.loadChar();
-      this.ctrl = new StreetParkour(c, (x, z) => this.view.standAtXZ(x, z));
+      this.ctrl = new StreetParkour(c, (x, z, hint) => this.view.standAtXZ(x, z, hint), (b, x, z) => this.view.osm?.roofAt(b, x, z) ?? null);
       this.ctrl.spawn(pos.clone(), yaw);
       this.safe = { pos: pos.clone(), yaw };
       this.camYaw = yaw + Math.PI; this.snap = true; // behind the character (same convention as the ship)
