@@ -109,7 +109,7 @@ export class StreetLife {
         list.push({
           key, d, x: v.x, z: v.z, y: this.view.standAtXZ(v.x, v.z),
           yaw: Math.atan2(n.x, -n.z) + Math.PI / 2, // chairs either side, along the shopfront
-          diners: prev ? prev.diners : [0, 1].map(() => (Math.random() < 0.55 ? { look: randomLook(this.asia), phase: rand(0, 6.3) } : null)),
+          diners: prev ? prev.diners : [0, 1].map(() => (Math.random() < 0.55 ? { look: randomLook(this.wardrobe), phase: rand(0, 6.3) } : null)),
         });
       });
     }
@@ -297,13 +297,13 @@ export class StreetLife {
       r: e.r, v: e.v, dir, t: idle ? 0 : rand(0, 4), side: 0, off: 0,
       speed: idle ? 0 : rand(1.05, 1.6), scale: rand(0.92, 1.06), phase: rand(0, 6.3), idle,
       pos: new THREE.Vector3(), yaw: rand(-Math.PI, Math.PI), fresh: true, push: new THREE.Vector3(), down: 0, fly: new THREE.Vector3(), spin: 0, flee: 0,
-      look: randomLook(this.asia),
+      look: randomLook(this.wardrobe),
     };
     this.pickSide(p, false);
     this.peds.push(p);
     // people standing about often stand in twos, facing each other
     if (idle && Math.random() < 0.65 && this.peds.length < this.maxPeds) {
-      const q = { ...p, look: randomLook(this.asia), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
+      const q = { ...p, look: randomLook(this.wardrobe), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
       q.off = p.off + (p.off > 1 ? -0.85 : 0.85);
       p.buddy = q; q.buddy = p;
       this.peds.push(q);
@@ -329,6 +329,11 @@ export class StreetLife {
     this.lht = leftHandTraffic(lat, lon);
     this.asia = lat > -11 && lat < 46 && lon > 95 && lon < 146;
     this.americas = lon < -30;
+    // who's on the street: the city's wardrobe, wrapped up to the live temperature
+    const near = (la, lo, r) => Math.hypot(lat - la, (lon - lo) * Math.cos(lat * Math.PI / 180)) < r;
+    const city = this.asia ? 'tokyo' : this.americas ? 'nyc' : near(51.5, -0.12, 1.2) || (lat > 49.9 && lat < 59 && lon > -8 && lon < 2) ? 'london' : near(48.86, 2.35, 1.5) || (lat > 42 && lat < 51 && lon > -5 && lon < 8) ? 'paris' : 'other';
+    const temp = this.view.info?.wx?.temp;
+    if (!this.wardrobe || this.wardrobe.region !== city || (temp != null && Math.abs(temp - this.wardrobe.temp) > 2)) this.wardrobe = { region: city, temp: temp ?? 15 };
     this.taxiCity = Math.hypot(lat - 40.75, lon + 73.98) < 0.3 || Math.hypot(lat - 35.68, lon - 139.75) < 0.5;
     // keep the index current: you moved, tiles came or went, or the origin shifted
     this.idxT -= dt;
@@ -465,7 +470,7 @@ export class StreetLife {
       const p = {
         r: e.r, v: e.v, dir: 1, t: 0, side: 0, off: 0, speed: 1.4, scale: rand(0.92, 1.06), phase: 0, idle: false,
         pos: new THREE.Vector3(c.pos.x + lx * side * 1.4, c.pos.y, c.pos.z + lz * side * 1.4), yaw: c.yaw, fresh: false,
-        push: new THREE.Vector3(), down: 0, fly: new THREE.Vector3(), spin: 0, look: randomLook(this.asia),
+        push: new THREE.Vector3(), down: 0, fly: new THREE.Vector3(), spin: 0, look: randomLook(this.wardrobe),
       };
       this.pickSide(p, false);
       this.peds.push(p);

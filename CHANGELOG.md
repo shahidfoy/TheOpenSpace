@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Each city's people dress like its own. Tokyo has office workers in dark suits and coats, oversized street
+  fashion with wide trousers and long skirts, school kids in sailor uniforms and gakuran, and face masks. New
+  York has hoodies, puffer jackets, caps and headphones. London has wool and trench coats and scarves, and Paris
+  dresses in neutrals with the odd beret. They wrap up to the real temperature: puffers and beanies on a cold day,
+  T-shirts and shorts in the heat. There are new hairstyles too (twin tails, buns, curls, buzz cuts), plus
+  glasses and tote bags.
 - The streets follow the real season. Through autumn the street trees turn red, orange and gold (Tokyo's go
   ginkgo yellow) and their leaves drift along the kerbs and into the gutters; for Tokyo's cherry blossom
   fortnight in early April some trees flower pink and petals cover the pavements. The date is today's, and the
