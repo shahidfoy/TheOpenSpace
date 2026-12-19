@@ -550,7 +550,7 @@ function rectOf(P) {
 // river bridge, or one over a quay, stays where its ends are), and over a valley a deck still spans its ends.
 // (each mapped layer above the first adds LAYER_UP, up to three levels: OSM layers count order, not storeys, so a
 // layer=5 deck in a station is not 27 m up)
-const CLEAR = 5.5, SLAB = 0.9, GRADE = 0.06, STEEP = 0.14, LAYER_UP = 4.5;
+const CLEAR = 5.5, SLAB = 0.9, GRADE = 0.06, STEEP = 0.14, LAYER_UP = 2.5;
 function elevate(feats, k) {
   if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2)) return null;
   const L = [], at = new Map(); // lines; node key → [{ o, i }]
@@ -701,7 +701,7 @@ function elevate(feats, k) {
     let ok = true;
     near(x - 10, z - 10, x + 10, z + 10, ([ax, az, bx, bz, hw]) => {
       const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
-      if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 4) ** 2) ok = false; // nor on its pavement
+      if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 1.2) ** 2) ok = false; // just clear of it: a column stands in the median of the avenue below (Route 3 over Route 246)
     });
     return ok;
   };
