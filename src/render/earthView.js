@@ -451,9 +451,10 @@ void main(){
   vec3 d = normalize(vP), L = normalize(uSun);
   float thin = smoothstep(15000.0, 75000.0, uAlt); // above ~75 km the sky is black
   float el = d.y;
-  // (street level: a clear, slightly cyan anime blue, lighter than it was under ACES: the street tone maps neutral)
-  vec3 zenith = mix(mix(vec3(0.09, 0.26, 0.72), vec3(0.04, 0.22, 0.74), uLow), vec3(0.0), thin);
-  vec3 horizon = mix(mix(vec3(0.62, 0.76, 0.95), vec3(0.4, 0.6, 0.9), uLow), vec3(0.18, 0.35, 0.75), thin);
+  // (street level: a pale, bright cyan, measured off the reference street frames: ~(203, 237, 243) high up, near
+  // white-cyan at the horizon; a deep saturated blue read as a photo filter, not an anime sky)
+  vec3 zenith = mix(mix(vec3(0.09, 0.26, 0.72), vec3(0.3, 0.6, 0.84), uLow), vec3(0.0), thin);
+  vec3 horizon = mix(mix(vec3(0.62, 0.76, 0.95), vec3(0.66, 0.84, 0.93), uLow), vec3(0.18, 0.35, 0.75), thin);
   float h = pow(1.0 - clamp(el + 0.05, 0.0, 1.0), mix(3.0, 4.5, uLow));
   vec3 col = mix(zenith, horizon, h);
   float sunEl = L.y;
@@ -1229,8 +1230,9 @@ export class EarthView {
     const warm = low * (1 - gloom);
     _SUN_T.setRGB(1, 0.9, 0.78).lerp(_C1.setRGB(1, 0.52, 0.22), gold).lerp(_C1.setRGB(0.86, 0.9, 1), flat);
     this.sun.color.setRGB(1, 0.62, 0.38).lerp(_SUN_HI, THREE.MathUtils.smoothstep(L.y, 0.02, 0.4)).lerp(_SUN_T, low);
-    // the fill: lavender-blue by day, violet at golden hour, bright grey under cloud, navy at night
-    const amb = this.streetAmb.setRGB(0.45, 0.47, 0.565).lerp(_C1.setRGB(0.47, 0.37, 0.45), gold).lerp(_C1.setRGB(0.64, 0.66, 0.72), flat)
+    // the fill: cyan-blue by day, violet at golden hour, bright grey under cloud, navy at night
+    // (cyan-blue rather than lavender: the reference streets' shade reads ~(64, 96, 117) on asphalt)
+    const amb = this.streetAmb.setRGB(0.42, 0.56, 0.68).lerp(_C1.setRGB(0.47, 0.37, 0.45), gold).lerp(_C1.setRGB(0.64, 0.66, 0.72), flat)
       .lerp(_C1.setRGB(0.075, 0.08, 0.13), THREE.MathUtils.smoothstep(night, 0.2, 1));
     this.hemi.color.copy(_HEMI_SKY).lerp(_C1.copy(amb).multiplyScalar(1.6), warm);
     this.hemi.groundColor.copy(_HEMI_GND).lerp(_HEMI_GND_ST, warm);
@@ -1244,10 +1246,11 @@ export class EarthView {
     const skyCol = new THREE.Color().setRGB(0.42, 0.6, 0.92).lerp(new THREE.Color(0.05, 0.08, 0.2), thin).lerp(new THREE.Color(0.32, 0.35, 0.4), gloom * 0.8);
     const fog = new THREE.Color().setRGB(0.62, 0.74, 0.9).lerp(new THREE.Color(0.25, 0.42, 0.8), thin).lerp(new THREE.Color(0.5, 0.53, 0.58), gloom).multiplyScalar(Math.max(0.02, day)).addScalar(wxNow.flash * 0.35);
     // street level: warm pale peach haze by day, peach-orange at golden hour, grey under cloud, navy-violet at night
-    const haze = new THREE.Color(0.86, 0.8, 0.74).lerp(_C1.setRGB(0.96, 0.66, 0.44), gold).lerp(_C1.setRGB(0.7, 0.72, 0.76), flat).multiplyScalar(Math.max(0.15, day))
+    // (by day a cool pale blue-cyan, as the reference's distant towers ~(144, 184, 195); warm only at golden hour)
+    const haze = new THREE.Color(0.68, 0.8, 0.86).lerp(_C1.setRGB(0.96, 0.66, 0.44), gold).lerp(_C1.setRGB(0.7, 0.72, 0.76), flat).multiplyScalar(Math.max(0.15, day))
       .lerp(_C1.setRGB(0.07, 0.075, 0.15), THREE.MathUtils.smoothstep(night, 0.3, 1));
     fog.lerp(haze, low * 0.9);
-    skyCol.lerp(new THREE.Color(0.1, 0.34, 0.76).lerp(_C1.setRGB(0.4, 0.42, 0.46), flat), low); // a clear, slightly cyan anime blue overhead
+    skyCol.lerp(new THREE.Color(0.3, 0.58, 0.84).lerp(_C1.setRGB(0.4, 0.42, 0.46), flat), low); // a clear, slightly cyan anime blue overhead
     // what the post passes and the shaders do with it (main.js reads this.look; the toon materials read U)
     const lk = this.look;
     lk.exposure = THREE.MathUtils.lerp(1.05, 1.0 + 0.1 * flat + 0.04 * gold + 0.4 * night, low);
@@ -1258,7 +1261,7 @@ export class EarthView {
     // reported visibility (rain, snow, fog, haze) closes the view in when you're down in it
     if (this.wx?.vis > 0) fogK = Math.max(fogK, (2.3 / Math.max(300, this.wx.vis)) * wxNow.under);
     // the anime-street look: a cool blue haze that softens the city a few hundred metres out
-    fogK = Math.max(fogK, (1 / (3400 - 1500 * flat - 700 * gold)) * (1 - THREE.MathUtils.smoothstep(this.pos.y - (gh || 0), 150, 3000)));
+    fogK = Math.max(fogK, (1 / (2100 - 800 * flat - 500 * gold)) * (1 - THREE.MathUtils.smoothstep(this.pos.y - (gh || 0), 150, 3000)));
     // the imagined 2087 layer: megacities, holograms, traffic, elevator, orbital ring
     const tmpP = { x: 0, z: 0 };
     this.future.update(dt, {
@@ -1275,7 +1278,7 @@ export class EarthView {
     const OU = this.osm.U;
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)
     OU.uRim.value = this.streetRim;
-    OU.uSunTint.value.setRGB(0.84, 0.76, 0.64).lerp(_C1.setRGB(1, 0.98, 0.95), low);
+    OU.uSunTint.value.setRGB(0.84, 0.76, 0.64).lerp(_C1.setRGB(1, 0.96, 0.9), low); // (a touch warm: sunlit asphalt in the references ~(162, 155, 151))
     this.charRim(low);
     this.lampLights(dt, night * low);
     this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
