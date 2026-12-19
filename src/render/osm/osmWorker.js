@@ -1662,7 +1662,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
       for (const d of [3, 6, 9, 12, 14]) { const x = mx + nx * d, z = mz + nz * d; if (inside(x, z)) break; lift(x, z); if (road) { street = true; break; } }
       if (!street) continue;
       const face = Math.atan2(nx, nz);
-      for (let d = 1.5 + R() * 5; d < L - 1.2; d += 7 + R() * 8) {
+      for (let d = 1.2 + R() * 4; d < L - 1.2; d += 5 + R() * 6) {
         const t = pickMenu();
         if (t < 0) continue;
         const out = OUT[t], x = ax + tx * d + nx * out, z = az + tz * d + nz * out;
@@ -1677,11 +1677,11 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
   }
   // ---- along the kerb of city pavements: signposts, bike racks, long planters, cabinets
   for (const L of lines) {
-    if (!L.sw || L.sw < 1.6 || L.bridge || L.rise || L.total < 30) continue;
+    if (!L.sw || L.sw < 1.2 || L.bridge || L.rise || L.total < 30) continue;
     const P = L.pts, run = [0];
     for (let k = 2; k < P.length; k += 2) run.push(run[run.length - 1] + Math.hypot(P[k] - P[k - 2], P[k + 1] - P[k - 1]));
     const J = L.jx || [], nearJ = (d) => { for (let q = 0; q < J.length; q += 3) if (Math.abs(d - J[q]) < 12) return true; return d < 10 || d > L.total - 10; };
-    for (let d = 8 + R() * 20; d < L.total - 8; d += 22 + R() * 26) {
+    for (let d = 8 + R() * 14; d < L.total - 8; d += 16 + R() * 18) {
       if (nearJ(d)) continue;
       const side = R() < 0.5 ? 1 : -1, p = pointAt(P, run, d), off = L.hw + 0.45;
       const nx = p.nx * side, nz = p.nz * side, x = p.x + nx * off, z = p.z + nz * off;

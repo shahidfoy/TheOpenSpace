@@ -289,9 +289,24 @@ void facade(inout vec3 alb) {
   vec3 lampC = lr < 0.45 ? vec3(1.0, 0.8, 0.58) : lr < 0.88 ? vec3(0.8, 0.9, 1.0) : mix(accent(lr * 7.0), vec3(1.0), 0.3);
   vec3 detail = mix(wall, frame, frm);
   detail = mix(detail, glass, win);
+  // shopfronts differ bay to bay (in units of two): some closed behind a roller shutter, some glazed behind a timber
+  // lattice (an izakaya's koshi), the rest open glass
+  if (shop && s < 0.5 && vg > 0.0) {
+    float ub = hh(vec2(floor(uv.x / 2.0) + seed * 13.0, 9.1));
+    if (ub < 0.16) {
+      float sh = box2(c, vec2(0.03, 0.0), vec2(0.97, 0.74), w);
+      vec3 sc = mix(vec3(0.66, 0.67, 0.68), accent(ub * 7.0) * 0.55 + 0.25, step(0.11, ub));
+      sc *= 0.86 + 0.14 * band(fract(vg / 0.09), 0.5, 0.5, fwidth(vg) / 0.09);
+      detail = mix(detail, sc, sh);
+      win *= 1.0 - sh;
+    } else if (ub < 0.32) {
+      float sl = band(fract(c.x * 16.0), 0.5, 0.38, fwidth(c.x * 16.0)) * win * (1.0 - far);
+      detail = mix(detail, vec3(0.3, 0.2, 0.13), sl * 0.92);
+    }
+  }
   // the fascia over the shop glass: charcoal, a cream sign panel, dark timber or the building's trim colour, by shop
   float fr2 = hh(vec2(floor(uv.x / 3.0) + seed * 17.0, 5.5));
-  vec3 fasC = trims && fr2 < 0.5 ? trimC * 0.85 : fr2 < 0.4 ? vec3(0.16, 0.17, 0.19) : fr2 < 0.65 ? vec3(0.9, 0.87, 0.8) : fr2 < 0.85 ? vec3(0.32, 0.22, 0.16) : accent(fr2 * 3.0) * 0.8;
+  vec3 fasC = trims && fr2 < 0.45 ? trimC * 0.85 : fr2 < 0.25 ? vec3(0.18, 0.19, 0.21) : fr2 < 0.55 ? vec3(0.9, 0.87, 0.8) : fr2 < 0.75 ? vec3(0.36, 0.25, 0.18) : accent(fr2 * 3.0) * 0.8;
   detail = mix(detail, fasC, fascia);
   detail = mix(detail, vec3(0.08, 0.085, 0.1), iron);
   // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard

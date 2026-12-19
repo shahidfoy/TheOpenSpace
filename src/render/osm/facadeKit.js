@@ -108,6 +108,18 @@ export class FacadeKit {
       }
       return true;
     };
+    // signs on the walls (vertical signs, tenant boards, billboards) keep their storeys clear of balconies, washing
+    // and AC units: [x, z, radius along the wall, from y, to y] (heights above the building's base), per building
+    const keep = new Map();
+    for (const sg of t.data.b.signs || []) {
+      const tx = sg.nz, tz = -sg.nx, w = sg.w || 0, list = keep.get(sg.b) || [];
+      if (sg.tower) list.push([sg.x, sg.z, 1.6, 0, 1e4]);
+      if (sg.tall) { const e = w / 2 + 0.3 + 0.55; list.push([sg.x + tx * e, sg.z + tz * e, 1.3, 3.5, 9]); }
+      if (sg.bill) { const bw = Math.min(sg.wallL - 1, 7.5), bh = Math.min(4.2, bw * 0.62), yb = Math.min(Math.max(sg.h * 0.55, 7.5), sg.h - bh - 1); list.push([sg.x, sg.z, bw / 2 + 0.6, yb - 1, yb + bh + 0.5]); }
+      if (sg.round) { const e = -w / 2 - 0.25; list.push([sg.x + tx * e, sg.z + tz * e, 1.4, 3.5, 6]); }
+      keep.set(sg.b, list);
+    }
+    const clear = (b, x, z, y0, y1) => { for (const [kx, kz, r, k0, k1] of keep.get(b) || []) if (Math.hypot(x - kx, z - kz) < r && y1 > k0 && y0 < k1) return false; return true; };
     for (const [, o] of near) {
       const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
       const st = W[o + 6], fl = W[o + 7], seed = Math.floor(W[o + 8] * 997 + 0.5) / 997, H = W[o + 9], n = W[o + 10], b = W[o + 11];
@@ -135,7 +147,7 @@ export class FacadeKit {
         }
       }
       // East Asian apartments: a real balcony on every bay of most walls, with washing out on some
-      const jpBalc = region.asia && st === 2 && hash(id, 99, 7) < 0.7 && bw > 2.2;
+      const jpBalc = region.asia && st === 2 && hash(id, 99, 7) < 0.85 && bw > 2.2;
       const panel = PANELS[Math.floor(hash(b, 3, 1) * PANELS.length)].map((v) => v ** 2.2);
       // a downpipe from the roof to the pavement at a pier between two bays (two on a long wall)
       if (n >= 2 && (region.asia || region.americas || region.uk) && st !== 7) {
@@ -155,6 +167,7 @@ export class FacadeKit {
         const [x, z] = at(i + 0.5);
         for (let s = 1; s <= nS; s++) {
           const y0 = y00 + G + (s - 1) * fh, r = hash(id, i, s);
+          if (!clear(b, x, z, y0 - yb, y0 - yb + fh)) continue;
           if (st === 7) {
             const cont = s === 2 || s === topS;
             if (cont) put('balcony', x, y0, z, rot, bw / 2.6);
