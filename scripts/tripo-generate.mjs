@@ -1,6 +1,7 @@
 // Generate low-poly vehicle and gear models with the Tripo3D API (text → 3D).
 //
 //   node scripts/tripo-generate.mjs [name ...]      (no names = everything not generated yet)
+//   node scripts/tripo-generate.mjs --hq [name ...]  the detailed street set (cars, furniture, trees) → <assets>/hq/
 //
 // Reads TRIPO_API_KEY from the environment or the untracked .env.local; the key is never printed.
 // Originals land OUTSIDE the repo, like the other source assets:
@@ -13,11 +14,54 @@ import path from 'node:path';
 
 const API = 'https://openapi.tripo3d.ai/v3';
 const MODEL = 'v3.1-20260211';
-const OUT = path.resolve(process.env.TOS_ASSETS || path.join(process.cwd(), '..', '..', 'game-assets'), 'vehicles');
+const HQ = process.argv.includes('--hq');
+const OUT = path.resolve(process.env.TOS_ASSETS || path.join(process.cwd(), '..', '..', 'game-assets'), HQ ? 'hq' : 'vehicles');
 
 // Generic designs only: no real makes, logos or liveries.
 const NEG = 'logo, text, brand, emblem, license plate, people, driver, rider, ground, base, pedestal';
-export const ITEMS = {
+// THE DETAILED STREET SET: high-detail bodies for the rigged kit vehicles (the game cuts the baked wheels out and
+// keeps its own spinning, steering ones), and the street furniture and trees. Anime game-art look to sit with the
+// cel-shaded city: clean shapes, crisp panel lines, hand-painted colour; no real makes or logos.
+const CAR = 'high quality stylized anime game vehicle, clean crisp panel lines, detailed headlights and tail lights, tinted windows, hand-painted PBR textures, modern anime city art style, side view symmetric, centered, no driver, no logo';
+const PROP = 'high quality stylized anime game prop, clean shapes, hand-painted PBR textures, modern anime city art style, centered, standing upright';
+export const HQ_ITEMS = {
+  hatchback: `a compact Japanese five-door hatchback car, pearl white paint, ${CAR}`,
+  coupe: `a sleek two-door sports coupe, glossy red paint, ${CAR}`,
+  taxi: `a classic city taxi sedan, yellow paint with a roof taxi sign, ${CAR}`,
+  tokyotaxi: `a tall boxy modern Japanese taxi, deep navy blue paint, roof lamp, ${CAR}`,
+  londoncab: `a rounded black hackney carriage cab, upright tall roof, ${CAR}`,
+  police: `a police patrol sedan, black and white panels, red and blue roof light bar, ${CAR}`,
+  van: `a white boxy delivery van, sliding side door, ${CAR}`,
+  kei: `a tiny boxy Japanese kei car, cream paint, ${CAR}`,
+  muscle: `a classic American muscle car, orange paint with black stripes, ${CAR}`,
+  supercar: `a wedge-shaped mid-engine supercar, lime green paint, ${CAR}`,
+  bus: `a low-floor city bus, teal and white livery, large windows, ${CAR}`,
+  truck: `a box truck with a white cargo box and orange cab, ${CAR}`,
+  ambulance: `a white ambulance van with red stripes and roof lights, ${CAR}`,
+  firetruck: `a red fire engine with a ladder on top, ${CAR}`,
+  moped: `a retro step-through moped scooter, mint green, ${CAR}`,
+  sportbike: `a modern sport motorcycle with full fairing, blue and white, ${CAR}`,
+  policebike: `a white police motorcycle with blue lights and panniers, ${CAR}`,
+  heli: `a police helicopter, dark blue and white, ${CAR}`,
+  lamp: `a modern Japanese street lamp, slim dark green pole with a curved arm and flat LED head, ${PROP}`,
+  pole: `a Japanese concrete utility pole with cross-arms, insulators, transformer cans and yellow and black striped guard at the base, ${PROP}`,
+  vending: `a Japanese drink vending machine, rows of colourful bottles behind glass, buttons, ${PROP}`,
+  bicycle: `a Japanese city bicycle mamachari with a front basket, silver, ${PROP}`,
+  scooter: `a small parked 50cc scooter, white, ${PROP}`,
+  tree_zelkova: `a street tree, zelkova, full rounded canopy of layered leaf clumps, slim trunk, ${PROP}`,
+  tree_ginkgo: `a street tree, ginkgo, tall conical canopy of bright leaf clumps, ${PROP}`,
+  tree_cherry: `a cherry blossom tree, soft pink blossom clumps, dark trunk, ${PROP}`,
+  shrub: `a low clipped hedge shrub clump, ${PROP}`,
+  planter: `a rectangular concrete planter box with flowers and shrubs, ${PROP}`,
+  acunit: `an outdoor air conditioner unit with a fan grille, white, ${PROP}`,
+  bench: `a modern city bench, wooden slats and metal frame, ${PROP}`,
+  busstop: `a modern bus stop shelter with glass panels and a bench, no text, ${PROP}`,
+  hydrant: `a red fire hydrant, ${PROP}`,
+  cone: `an orange traffic cone with a reflective white band, ${PROP}`,
+  barrier: `a yellow and black striped road barrier, ${PROP}`,
+  bins: `two street recycling bins, blue and green, ${PROP}`,
+};
+export const ITEMS = HQ ? HQ_ITEMS : {
   sedan: 'a generic modern four-door hatchback car, compact family car, smooth body panels, silver paint, black tyres, game asset, centered, no driver',
   sports: 'a generic sleek two-seat sports car, low wide body, red paint, black wheels, game asset, centered, no driver',
   taxi: 'a generic yellow city taxi sedan with a roof sign, game asset, centered, no driver',
@@ -54,14 +98,31 @@ async function download(url, file) {
   fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
 }
 
+// a vehicle with a blueprint (blender/render_blueprints.py → <assets>/blueprints/<name>/{front,left,back,right}.png) is
+// built from its four views (multiview image-to-3D): the kit's own proportions, arches and lights, in full detail
+const BLUEPRINTS = path.resolve(OUT, '..', 'blueprints');
+async function upload(file) {
+  const form = new FormData();
+  form.append('file', new Blob([fs.readFileSync(file)], { type: 'image/png' }), path.basename(file));
+  const r = await fetch(API + '/files', { method: 'POST', headers: { Authorization: `Bearer ${KEY}` }, body: form });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.code !== 0) throw new Error(`upload ${path.basename(file)}: HTTP ${r.status} ${j.message || ''}`);
+  return j.data.file_token;
+}
+
 async function generate(name) {
   const dir = path.join(OUT, name);
   if (fs.existsSync(path.join(dir, 'original.glb'))) { console.log(`${name}: already generated`); return; }
   fs.mkdirSync(dir, { recursive: true });
-  const { task_id } = await call('POST', '/generation/text-to-model', {
-    prompt: ITEMS[name], negative_prompt: NEG, model: MODEL,
-    texture: true, pbr: true, texture_quality: 'standard', smart_low_poly: true, face_limit: 9000, auto_size: true,
-  });
+  const bp = path.join(BLUEPRINTS, name);
+  const multi = HQ && fs.existsSync(path.join(bp, 'front.png'));
+  const common = { model: MODEL, texture: true, pbr: true, texture_quality: HQ ? 'detailed' : 'standard', smart_low_poly: true, face_limit: HQ ? 16000 : 9000, auto_size: true };
+  const { task_id } = multi
+    ? await call('POST', '/generation/multiview-to-model', {
+      ...common, geometry_quality: 'detailed',
+      inputs: await Promise.all(['front', 'left', 'back', 'right'].map(async (v) => ({ [v]: await upload(path.join(bp, `${v}.png`)) }))),
+    })
+    : await call('POST', '/generation/text-to-model', { ...common, prompt: ITEMS[name], negative_prompt: NEG });
   console.log(`${name}: task ${task_id}`);
   const t0 = Date.now();
   for (;;) {
@@ -70,7 +131,7 @@ async function generate(name) {
     if (d.status === 'success') {
       await download(d.output.model_url, path.join(dir, 'original.glb'));
       if (d.output.rendered_image_url) await download(d.output.rendered_image_url, path.join(dir, 'preview.png')).catch(() => {});
-      fs.writeFileSync(path.join(dir, 'task.json'), JSON.stringify({ name, task_id, prompt: ITEMS[name], model: MODEL, credits: d.credits_consumed, generated: new Date().toISOString(), source: 'Tripo3D API (paid account; outputs owned by the account holder)' }, null, 2));
+      fs.writeFileSync(path.join(dir, 'task.json'), JSON.stringify({ name, task_id, prompt: multi ? `blueprint views: ${bp}` : ITEMS[name], model: MODEL, credits: d.credits_consumed, generated: new Date().toISOString(), source: 'Tripo3D API (paid account; outputs owned by the account holder)' }, null, 2));
       console.log(`${name}: done (${d.credits_consumed ?? '?'} credits, ${Math.round((Date.now() - t0) / 1000)} s)`);
       return;
     }
@@ -79,7 +140,8 @@ async function generate(name) {
   }
 }
 
-const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(ITEMS);
+const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const names = args.length ? args : Object.keys(ITEMS);
 const bad = names.filter((n) => !ITEMS[n]);
 if (bad.length) { console.error(`unknown: ${bad.join(', ')} (known: ${Object.keys(ITEMS).join(', ')})`); process.exit(1); }
 let failed = 0;
