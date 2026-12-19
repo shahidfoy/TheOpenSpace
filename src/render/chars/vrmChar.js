@@ -54,7 +54,7 @@ export function applyColours(vrm, { cloth = null, hair = null } = {}) {
     }
   });
 }
-function patchRecolor(m) {
+export function patchRecolor(m) {
   const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 } });
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
@@ -82,16 +82,16 @@ const ONCE = new Set(['jump', 'land', 'wall_start']);
 
 // The clips ship baked (scripts/build-vrm-clips.mjs): rotations already re-expressed relative to the Mixamo rest
 // pose and keyed by VRM humanoid bone, so only the per-model part of the retarget happens here.
-const BASE = '/characters/';
+export const BASE = '/characters/';
 let packPromise = null;
-const loadPack = () => (packPromise ||= Promise.all([
+export const loadVrmPack = () => (packPromise ||= Promise.all([
   fetch(`${BASE}anims/vrm.json`).then((r) => { if (!r.ok) throw new Error(`vrm.json ${r.status}`); return r.json(); }),
   fetch(`${BASE}anims/vrm.bin`).then((r) => { if (!r.ok) throw new Error(`vrm.bin ${r.status}`); return r.arrayBuffer(); }),
 ]).then(([meta, bin]) => ({ meta, bin })).catch((e) => { packPromise = null; throw e; }));
 
 const _v = new THREE.Vector3();
 
-function retarget(pack, vrm, name, mode, file = name) {
+export function retarget(pack, vrm, name, mode, file = name) {
   let curve = null;
   const src = pack.meta.clips[file];
   const tracks = [];
@@ -174,7 +174,7 @@ function inkMaterial(col) {
   m.customProgramCacheKey = () => 'vrm-ink';
   return m;
 }
-function inkOutline(vrm) {
+export function inkOutline(vrm) {
   const meshes = [];
   vrm.scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink) meshes.push(o); });
   const cache = new Map();
@@ -212,7 +212,7 @@ export class VrmChar {
     outfit = outfit || def.outfits[0];
     const loader = new GLTFLoader();
     loader.register((p) => new VRMLoaderPlugin(p));
-    const packP = loadPack();
+    const packP = loadVrmPack();
     const gltf = await loader.loadAsync(BASE + outfit.file, (e) => onProgress?.(e.total ? e.loaded / e.total : 0));
     const vrm = gltf.userData.vrm;
     VRMUtils.removeUnnecessaryVertices(gltf.scene);

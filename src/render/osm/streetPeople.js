@@ -436,8 +436,10 @@ export class PeopleRenderer {
     this.hi = true;
   }
 
-  begin() { for (const v of Object.values(this.m)) v.n = 0; }
+  // near: an optional tier that draws the closest people itself (chars/npcVrm.js): it sees every person first
+  begin() { for (const v of Object.values(this.m)) v.n = 0; this.near?.begin(); }
   end() {
+    this.near?.end();
     for (const v of Object.values(this.m)) {
       v.mesh.count = v.n;
       // a part nobody is wearing this frame isn't drawn at all (not even set up for a draw of nothing)
@@ -472,6 +474,7 @@ export class PeopleRenderer {
   // one person. s: { pos, yaw, scale, look, gait: 0 idle..1 walk..2 run, phase, spin (lying), sit (0..1), lean, armsUp,
   //   film (a phone held up at you), cower (crouched, arms over the head) }
   draw(s) {
+    if (this.near?.take(s)) return;
     const L = s.look, sc = s.scale * (L.size || 1), ph = s.phase, g = s.gait, bw = L.build || 1;
     const D = L.derived ||= derive(L), SK = L.skin;
     const bottom = L.bottom || (L.outfit === 'skirt' ? 'skirt' : 'trousers');

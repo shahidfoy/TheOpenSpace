@@ -1,0 +1,551 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { BASE, loadVrmPack, retarget, inkOutline, patchRecolor } from './vrmChar.js';
+import { loadPack, retargetPack } from './katanaPack.js';
+import { vrmRig } from './katana.js';
+
+// THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
+// same models the player picks from, see public/characters/CREDITS.txt), everyone further off stays on the light
+// instanced kit (streetPeople.js). PeopleRenderer asks take(s) for every person it is about to draw; a person this
+// tier owns is drawn here instead and skipped there.
+//
+// Each model file is loaded once and turned into a lean template: its many small primitives merged into one mesh
+// per material, morph targets dropped (NPCs keep a neutral face), the ink outline twins added, and the street's
+// clips retargeted onto it (idle from the player's Mixamo pack, walk and sprint from the locomotion pack, each with
+// its stride speed so feet don't slide). A figure on the street is a SkeletonUtils clone of a template: geometry,
+// textures and clips shared; only the clothes, hair and skin materials are cloned, to take the pedestrian's own
+// colours. No VRM runtime per figure: no spring bones; the clips play on the clone's normalized rig (kept out of
+// the scene graph) and a few quaternion products per bone carry that onto the skinned bones.
+//
+// Who is drawn here: the K nearest people in view within ~26 m (K from the quality setting), with hysteresis (they
+// leave past 31 m, and a newcomer only displaces someone clearly further away) so nobody flickers between the two.
+// People in poses this tier can't show (lying flat after a hit, holding a weapon, masked fighters) stay instanced.
+
+const POOL = [
+  // street-plausible outfits only (no swimsuits, costumes, bare feet or the revealing ones), weighted by the
+  // pedestrian's style (arch)
+  { key: 'rachael:goth', file: 'rachael.vrm', fem: true, arch: { street: 3, y2k: 4, casual: 2, smart: 2, office: 1 } },
+  { key: 'remi:hoodie', file: 'outfits/remi_hoodie.vrm', fem: true, arch: { street: 4, casual: 4, y2k: 2, school: 1 } },
+  { key: 'remi:dress', file: 'outfits/remi_dress.vrm', fem: true, arch: { office: 4, smart: 4, school: 3, casual: 2, y2k: 1 } },
+  { key: 'remi:rider', file: 'outfits/remi_rider.vrm', fem: true, arch: { y2k: 3, street: 2, casual: 1 } },
+  { key: 'emo:hoodie', file: 'emo.vrm', fem: false, arch: null },
+];
+const IN = 26, OUT = 31, SWAP_MARGIN = 4; // metres
+const SKIN_REF = new THREE.Color(0xf6dccb); // the models' own skin, roughly (a look's skin tints relative to it)
+
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
+const _c = new THREE.Color(), _m = new THREE.Matrix4(), _frus = new THREE.Frustum(), _sph = new THREE.Sphere();
+const _qx = new THREE.Quaternion(), _qz = new THREE.Quaternion(), _qy = new THREE.Quaternion();
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const smooth = (cur, to, k) => cur + (to - cur) * k;
+
+// ---------------------------------------------------------------- templates
+const LEAN_ATTRS = ['position', 'normal', 'uv', 'skinIndex', 'skinWeight'];
+function mergeByMaterial(root) {
+  const groups = new Map();
+  root.traverse((o) => {
+    if (!o.isSkinnedMesh || o.userData.ink) return;
+    let mat = o.material;
+    if (Array.isArray(mat)) mat = mat.find((m) => !m.isOutline) || mat[0]; // MToon's own outline: the ink twin replaces it
+    const key = `${mat.uuid}|${o.skeleton.uuid}|${o.bindMatrix.elements.map((x) => x.toFixed(4)).join(',')}|${o.matrixWorld.elements.map((x) => x.toFixed(4)).join(',')}`;
+    let g = groups.get(key); if (!g) groups.set(key, (g = { mat, meshes: [] }));
+    g.meshes.push(o);
+  });
+  for (const { mat, meshes } of groups.values()) {
+    const geos = meshes.map((o) => {
+      const g = o.geometry.clone();
+      g.morphAttributes = {}; g.morphTargetsRelative = false; g.clearGroups();
+      for (const a of Object.keys(g.attributes)) if (!LEAN_ATTRS.includes(a)) g.deleteAttribute(a);
+      if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+      return g;
+    });
+    const sig = (g) => LEAN_ATTRS.filter((a) => g.attributes[a]).map((a) => `${a}${g.attributes[a].itemSize}${g.attributes[a].array.constructor.name}${g.attributes[a].normalized}`).join();
+    const ok = geos.every((g) => sig(g) === sig(geos[0]));
+    const merged = ok && geos.length > 1 ? mergeGeometries(geos, false) : null;
+    const first = meshes[0];
+    const geo = merged || (geos.length === 1 ? geos[0] : null);
+    if (!geo) continue; // incompatible attribute sets: leave those meshes as they were
+    geo.computeBoundingSphere();
+    const m = new THREE.SkinnedMesh(geo, mat);
+    m.name = first.name + '_npc';
+    m.position.copy(first.position); m.quaternion.copy(first.quaternion); m.scale.copy(first.scale);
+    m.bind(first.skeleton, first.bindMatrix);
+    m.bindMode = first.bindMode;
+    m.frustumCulled = false;
+    const decal = /_EYE|_FACE/.test(mat.name);
+    m.castShadow = !decal && !mat.transparent; m.receiveShadow = true;
+    m.renderOrder = first.renderOrder;
+    first.parent.add(m);
+    for (const o of meshes) { o.removeFromParent(); if (!geos.includes(o.geometry)) o.geometry.dispose(); }
+  }
+}
+
+// meshes (one skeleton) folded into one skinned mesh of the given material
+const SHAPE_ATTRS = ['position', 'normal', 'skinIndex', 'skinWeight'];
+function fold(meshes, mat, name) {
+  if (!meshes.length) return null;
+  const first = meshes[0];
+  if (meshes.some((o) => o.skeleton !== first.skeleton)) return null;
+  const geos = meshes.map((o) => {
+    const g = new THREE.BufferGeometry();
+    for (const a of SHAPE_ATTRS) if (o.geometry.attributes[a]) g.setAttribute(a, o.geometry.attributes[a]);
+    g.setIndex(o.geometry.index);
+    return g;
+  });
+  const sig = (g) => SHAPE_ATTRS.map((a) => g.attributes[a] ? `${g.attributes[a].itemSize}${g.attributes[a].array.constructor.name}${g.attributes[a].normalized}` : '-').join();
+  if (geos.some((g) => sig(g) !== sig(geos[0]))) return null;
+  const geo = mergeGeometries(geos, false);
+  if (!geo) return null;
+  const m = new THREE.SkinnedMesh(geo, mat);
+  m.name = name;
+  m.position.copy(first.position); m.quaternion.copy(first.quaternion); m.scale.copy(first.scale);
+  m.bind(first.skeleton, first.bindMatrix); m.bindMode = first.bindMode;
+  m.frustumCulled = false;
+  first.parent.add(m);
+  return m;
+}
+function mergeInk(root) {
+  const ink = [];
+  root.traverse((o) => { if (o.isSkinnedMesh && o.userData.ink && !Array.isArray(o.material) && o.material.visible !== false) ink.push(o); });
+  if (ink.length < 2) return;
+  const m = fold(ink, ink[0].material, 'npc_ink');
+  if (!m) return;
+  m.userData.ink = true; m.castShadow = false; m.receiveShadow = false;
+  for (const o of ink) o.removeFromParent();
+}
+// the shadow: everything that casts, folded into one mesh that only the shadow pass draws (its draw range is empty
+// except between onBeforeShadow and onAfterShadow, so the main pass skips it before any draw)
+const SHADOW_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+function shadowOn(r, s, c, sc, geo) { geo.drawRange.count = Infinity; }
+function shadowOff(r, s, c, sc, geo) { geo.drawRange.count = -1; }
+function shadowProxy(root) {
+  const cast = [];
+  root.traverse((o) => { if (o.isSkinnedMesh && o.castShadow && !o.userData.ink) cast.push(o); });
+  const m = fold(cast, SHADOW_MAT, 'npc_shadow');
+  if (!m) return;
+  m.castShadow = true; m.receiveShadow = false; m.userData.shadow = true;
+  m.geometry.drawRange.count = -1;
+  m.onBeforeShadow = shadowOn; m.onAfterShadow = shadowOff;
+  for (const o of cast) o.castShadow = false;
+}
+
+const templates = new Map(); // key -> Promise<template>
+async function buildTemplate(entry) {
+  const loader = new GLTFLoader();
+  loader.register((p) => new VRMLoaderPlugin(p));
+  const [gltf, pack, loco] = await Promise.all([loader.loadAsync(BASE + entry.file), loadVrmPack(), loadPack('loco')]);
+  const vrm = gltf.userData.vrm;
+  VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  VRMUtils.combineSkeletons?.(gltf.scene);
+  VRMUtils.rotateVRM0(vrm);
+  vrm.scene.updateMatrixWorld(true);
+  // the clips, on the normalized rig (needs the rest pose: before anything moves)
+  const clips = { idle: retarget(pack, vrm, 'idle', 'loop') };
+  const lr = retargetPack(loco, vrmRig(vrm), ['walk', 'sprint']);
+  const speed = {}, cyc = {};
+  const lThigh = vrm.humanoid.getNormalizedBoneNode('leftUpperLeg')?.name;
+  for (const n of ['walk', 'sprint']) {
+    const c = lr.clips[n], j = loco.json.clips[n];
+    if (!c) continue;
+    clips[n] = c; speed[n] = (j.travel[0] * lr.scale) / j.dur; // m/s of this body's stride at timeScale 1
+    // where in the loop the left thigh swings furthest forward (+X on the normalized thigh), so walk and sprint
+    // stay in step when they blend, and a figure takes over an instanced walker's stride where it was
+    const tr = c.tracks.find((t) => t.name === `${lThigh}.quaternion`);
+    let best = -9, at = 0;
+    if (tr) for (let i = 0; i < tr.times.length; i++) { const qx = tr.values[i * 4], qw = tr.values[i * 4 + 3]; const ang = 2 * Math.atan2(qx, qw); if (ang > best) { best = ang; at = tr.times[i] / c.duration; } }
+    cyc[n] = { dur: c.duration, stride: speed[n] * c.duration, peak: at };
+  }
+  // the lean figure: merged meshes, ink outline twins
+  vrm.scene.updateMatrixWorld(true);
+  mergeByMaterial(vrm.scene);
+  try { inkOutline(vrm); } catch (e) { console.warn('npc outline failed', e); }
+  // one draw for the whole ink line, and one for the whole shadow (instead of one per material for each)
+  mergeInk(vrm.scene);
+  shadowProxy(vrm.scene);
+  // normalized -> raw: raw.q = A · n.q · B (three-vrm's VRMHumanoidRig.update, with its rest rotations folded)
+  const rig = vrm.humanoid._normalizedHumanBones;
+  const animated = new Set();
+  for (const c of Object.values(clips)) for (const t of c.tracks) animated.add(t.name.split('.')[0]);
+  const bones = [];
+  for (const name of Object.keys(vrm.humanoid.humanBones)) {
+    const raw = vrm.humanoid.getRawBoneNode(name), norm = vrm.humanoid.getNormalizedBoneNode(name);
+    if (!raw || !norm) continue;
+    const PW = rig._parentWorldRotations[name], BR = rig._boneRotations[name];
+    if (!PW || !BR) continue;
+    bones.push({ name, raw: raw.name, norm: norm.name, A: PW.clone().invert(), B: PW.clone().multiply(BR), anim: animated.has(norm.name) });
+  }
+  // hips: the normalized hips position (in the normalized root's frame) seen from the raw hips' parent
+  const nRoot = vrm.humanoid.normalizedHumanBonesRoot, rawHips = vrm.humanoid.getRawBoneNode('hips');
+  const hipsXf = new THREE.Matrix4().copy(rawHips.parent.matrixWorld).invert().multiply(nRoot.matrixWorld);
+  const hipsY = vrm.humanoid.getNormalizedBoneNode('hips').position.y;
+  // the figure's height (rest pose)
+  const box = new THREE.Box3().setFromObject(vrm.scene);
+  // how far each loop sinks the feet below the ground (the clips' hips are scaled by hip height, and these anime
+  // legs aren't the Mixamo ones): sample it once, and lift the hips by that much while the loop plays
+  const lift = {};
+  {
+    const mx = new THREE.AnimationMixer(nRoot), lF = vrm.humanoid.getRawBoneNode('leftFoot'), rF = vrm.humanoid.getRawBoneNode('rightFoot');
+    const saved = bones.map((b) => vrm.humanoid.getRawBoneNode(b.name).quaternion.clone()), hipP = rawHips.position.clone();
+    const nHips = vrm.humanoid.getNormalizedBoneNode('hips'), nHipP = nHips.position.clone();
+    const rest = Math.min(lF.getWorldPosition(_v).y, rF.getWorldPosition(_v2).y);
+    for (const n of ['walk', 'sprint']) {
+      if (!clips[n]) continue;
+      const a = mx.clipAction(clips[n]); a.play();
+      let lo = 9;
+      for (let i = 0; i < 24; i++) {
+        a.time = (i / 24) * clips[n].duration; mx.update(0);
+        for (const b of bones) vrm.humanoid.getRawBoneNode(b.name).quaternion.copy(b.A).multiply(vrm.humanoid.getNormalizedBoneNode(b.name).quaternion).multiply(b.B);
+        rawHips.position.copy(nHips.position).applyMatrix4(hipsXf);
+        vrm.scene.updateMatrixWorld(true);
+        lo = Math.min(lo, lF.getWorldPosition(_v).y, rF.getWorldPosition(_v2).y);
+      }
+      a.stop(); mx.uncacheAction(clips[n]);
+      lift[n] = Math.max(0, rest - lo);
+    }
+    bones.forEach((b, i) => vrm.humanoid.getRawBoneNode(b.name).quaternion.copy(saved[i])); rawHips.position.copy(hipP); nHips.position.copy(nHipP);
+    for (const b of bones) vrm.humanoid.getNormalizedBoneNode(b.name).quaternion.identity();
+    vrm.scene.updateMatrixWorld(true);
+  }
+  const ankle = vrm.humanoid.getRawBoneNode('leftFoot')?.getWorldPosition(_v).y ?? 0.08, toes = vrm.humanoid.getRawBoneNode('leftToes')?.getWorldPosition(_v).y ?? 0.02;
+  const tpl = { entry, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name };
+  return tpl;
+}
+export const __template = (e) => template(e);
+function template(entry) {
+  if (!templates.has(entry.key)) templates.set(entry.key, buildTemplate(entry).then((t) => { t.ready = true; entry.tpl = t; return t; }).catch((e) => { console.warn('npc vrm', entry.file, e); entry.failed = true; return null; }));
+  return templates.get(entry.key);
+}
+
+// ---------------------------------------------------------------- one figure (a pooled clone of a template)
+const PHONE_GEO = new THREE.BoxGeometry(0.075, 0.15, 0.012), PHONE_MAT = new THREE.MeshLambertMaterial({ color: 0x1a1b20 });
+class Figure {
+  constructor(tpl) {
+    this.tpl = tpl;
+    this.root = new THREE.Group();
+    this.root.name = 'npc-vrm';
+    const scene = cloneSkinned(tpl.scene);
+    // the normalized rig leaves the drawn graph: the mixer animates it, transfer() reads it
+    const nRoot = scene.getObjectByName(tpl.nRootName);
+    this.rig = new THREE.Group();
+    if (nRoot) { nRoot.removeFromParent(); this.rig.add(nRoot); }
+    this.scene = scene;
+    this.root.add(scene);
+    // one skeleton per figure (the clone gives every mesh its own: as many bone textures to fill each frame)
+    const skels = [];
+    scene.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      const same = skels.find((k) => k.bones.length === o.skeleton.bones.length && k.bones.every((b, i) => b === o.skeleton.bones[i]));
+      if (same) { if (same !== o.skeleton) o.bind(same, o.bindMatrix); } else skels.push(o.skeleton);
+    });
+    this.skeletons = skels.length;
+    scene.traverse((o) => { if (o.userData.shadow) { o.onBeforeShadow = shadowOn; o.onAfterShadow = shadowOff; } }); // (clone() drops callbacks)
+    // the bones the clips move (fingers and the rest keep their rest pose)
+    this.bones = tpl.bones.map((b) => ({ ...b, rawN: scene.getObjectByName(b.raw), normN: this.rig.getObjectByName(b.norm) })).filter((b) => b.rawN && b.normN && b.anim);
+    this.byName = Object.fromEntries(this.bones.map((b) => [b.name, b]));
+    this.rawHips = scene.getObjectByName(tpl.rawHipsName);
+    // per-figure materials: clothes, hair, skin (recoloured per pedestrian); the rest stay shared with the template
+    this.mats = [];
+    const cache = new Map();
+    scene.traverse((o) => {
+      if (!o.isMesh || o.userData.ink) return;
+      const m = o.material;
+      const kind = /_HAIR/.test(m.name) ? 'hair' : /_SKIN/.test(m.name) ? 'skin' : /_CLOTH/.test(m.name) ? 'cloth' : null;
+      if (!kind || !m.isShaderMaterial) return;
+      let c = cache.get(m);
+      if (!c) {
+        c = m.clone(); c.name = m.name;
+        if (kind !== 'skin') patchRecolor(c);
+        c.userData.kind = kind;
+        c.userData.part = /Shoes/.test(m.name) ? 'shoes' : /Bottoms/.test(m.name) ? 'bottom' : /Accessory/.test(m.name) ? 'acc' : 'top';
+        if (kind === 'skin') { c.userData.c0 = m.color.clone(); c.userData.s0 = m.shadeColorFactor?.clone(); }
+        cache.set(m, c); this.mats.push(c);
+      }
+      o.material = c;
+    });
+    this.allMats = [];
+    scene.traverse((o) => { if (o.isMesh && !o.userData.ink && o.material?.isMToonMaterial && !this.allMats.includes(o.material)) this.allMats.push(o.material); });
+    // a phone for filming, texting and calls
+    this.phone = new THREE.Mesh(PHONE_GEO, PHONE_MAT);
+    this.phone.visible = false;
+    const hand = tpl.rHand && scene.getObjectByName(tpl.rHand);
+    if (hand) { hand.add(this.phone); this.phone.position.set(0.075, 0.0, -0.03); this.phone.rotation.set(0, 0, Math.PI / 2); }
+    this.mixer = new THREE.AnimationMixer(this.rig);
+    this.act = {};
+    for (const [n, c] of Object.entries(tpl.clips)) { const a = this.mixer.clipAction(c); a.play(); a.setEffectiveWeight(n === 'idle' ? 1 : 0); this.act[n] = a; }
+    this.w = { sit: 0, cower: 0, armR: 0, armL: 0, film: 0 };
+    this.root.visible = false;
+  }
+  // take on a pedestrian: colours, size, a phase of its own
+  dress(s) {
+    const L = s.look;
+    for (const m of this.mats) {
+      const k = m.userData.kind, part = m.userData.part;
+      if (k === 'hair') { m.userData.recolor.amt.value = 1; m.userData.recolor.tint.value.copy(L.hairC); }
+      else if (k === 'cloth') {
+        const top = L.top === 'tee' || L.top === 'shirt' || L.top === 'sailor' ? L.shirt : L.jacket;
+        const skirt = L.bottom === 'skirt' || L.bottom === 'longSkirt';
+        const c = part === 'shoes' ? L.shoes : part === 'bottom' ? (skirt ? L.skirt : L.legs) : part === 'acc' ? (L.headC || L.accC || top) : top;
+        m.userData.recolor.amt.value = 1; m.userData.recolor.tint.value.copy(c);
+      } else if (k === 'skin' && L.skin) {
+        const cl = (x) => THREE.MathUtils.clamp(x, 0.2, 1.06);
+        _c.setRGB(cl(L.skin.r / SKIN_REF.r), cl(L.skin.g / SKIN_REF.g), cl(L.skin.b / SKIN_REF.b));
+        m.color.copy(m.userData.c0).multiply(_c);
+        if (m.userData.s0) m.shadeColorFactor.copy(m.userData.s0).multiply(_c);
+      }
+    }
+    // height: the instanced person's (≈1.69 m at size 1), within what keeps the anime proportions believable
+    const want = 1.69 * (s.scale || 1) * (L.size || 1);
+    this.k = THREE.MathUtils.clamp(want / this.tpl.height, 0.8, 1.12);
+    // its own place in the loops, so neighbours don't move in step
+    const ph = ((s.phase || 0) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    // the instanced walker's left thigh is furthest forward at phase 3π/2: carry its stride over
+    this.phi = ph / (Math.PI * 2) - 0.75;
+    this.act.idle.time = Math.random() * this.act.idle.getClip().duration;
+    this.speed = null; this.last = null; this.run = 0; this.running = false;
+    this.w.sit = s.sit ? 1 : 0; this.w.cower = s.cower > 0 ? 1 : 0; this.w.armR = this.w.armL = 0; this.w.film = 0;
+  }
+
+  // drive the figure from the pedestrian state s over dt
+  pose(s, dt) {
+    const T = this.tpl, R = this.root;
+    // moving speed: from its travel (what the feet must match), or the gait when it walks on the spot
+    let sp = (s.gait || 0) * 1.35;
+    if (this.last && dt > 1e-3) {
+      const d = Math.hypot(s.pos.x - this.last.x, s.pos.z - this.last.z) / dt;
+      if (d < 12 && (d > 0.08 || (s.gait || 0) < 0.05)) sp = d;
+    }
+    this.last ||= new THREE.Vector3();
+    this.last.set(s.pos.x, s.pos.y, s.pos.z);
+    this.speed = this.speed == null ? sp : smooth(this.speed, sp, 1 - Math.exp(-dt * 6));
+    const v = s.sit || s.cower > 0 || s.film > 0 ? 0 : this.speed, k = this.k;
+    // gait: idle -> walk -> sprint. One stride phase drives both loops (kept in step by their thigh peaks), and it
+    // advances by the ground covered over the stride length of the gait, so planted feet stay planted
+    const A = this.act, C = T.cyc;
+    this.running = v > (this.running ? 2.5 : 3.0);
+    this.run = smooth(this.run, this.running && A.sprint ? 1 : 0, 1 - Math.exp(-dt * 7));
+    const wLoco = THREE.MathUtils.clamp((v - 0.1) / 0.3, 0, 1), wRun = this.run;
+    const stride = ((C.walk?.stride || 1.7) * (1 - wRun) + (C.sprint?.stride || 3) * wRun) * k;
+    this.phi = (this.phi + (v * dt) / stride) % 1;
+    A.idle.setEffectiveWeight(1 - wLoco);
+    for (const [n, w] of [['walk', wLoco * (1 - wRun)], ['sprint', wLoco * wRun]]) {
+      const a = A[n]; if (!a) continue;
+      a.setEffectiveWeight(w); a.timeScale = 0;
+      a.time = (((this.phi + C[n].peak) % 1) + 1) % 1 * C[n].dur;
+    }
+    this.mixer.update(dt);
+    const hp0 = this.byName.hips?.normN;
+    if (hp0) hp0.position.y += wLoco * ((T.lift.walk || 0) * (1 - wRun) + (T.lift.sprint || 0) * wRun);
+    // the moment's own pose on top: seated, cowering, arms (filming, texting, on a call, cheering, pointing,
+    // chatting), head turns
+    const ease = 1 - Math.exp(-dt * 8), W = this.w;
+    W.sit = smooth(W.sit, s.sit ? 1 : 0, ease); W.cower = smooth(W.cower, s.cower > 0 ? 1 : 0, ease);
+    let aR = s.armR, eR = s.elbowR, aL = s.armL, eL = s.elbowL;
+    if (s.film > 0) { aR = 1.5; eR = 0.85; aL = 1.3; eL = 1.2; } // phone held up in front of the face
+    else if (s.cower > 0) { aR = aL = 2.55; eR = eL = 1.9; }
+    else if (s.sit && aR == null) { aR = aL = 0.75; eR = eL = 0.55; }
+    W.armR = smooth(W.armR, aR != null ? 1 : 0, ease); W.armL = smooth(W.armL, aL != null ? 1 : 0, ease);
+    if (aR != null) { W.aR = aR; W.eR = eR ?? 0.3; }
+    if (aL != null) { W.aL = aL; W.eL = eL ?? 0.3; }
+    const B = this.byName, n = (b) => B[b]?.normN;
+    if (W.sit > 0.01 || W.cower > 0.01) {
+      // seated: thighs level, shins down, the hips on the seat (0.5 m); cowering: a deep crouch
+      const sit = W.sit, cw = W.cower;
+      for (const [b, sx, cx, cz] of [['leftUpperLeg', 1.52, 1.7, -0.3], ['rightUpperLeg', 1.52, 1.55, 0.3], ['leftLowerLeg', -1.5, -2.3, 0], ['rightLowerLeg', -1.5, -2.2, 0], ['leftFoot', 0.05, 0.6, 0], ['rightFoot', 0.05, 0.6, 0]]) {
+        const nn = n(b); if (!nn) continue;
+        _e.set(sit * sx + cw * cx, 0, cw * cz); _q.setFromEuler(_e);
+        nn.quaternion.slerp(_q, Math.min(1, sit + cw));
+      }
+      const hp = n('hips');
+      if (hp) hp.position.y += (0.5 / k - T.hipsY) * sit + (-0.42) * cw;
+      const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(_q.setFromAxisAngle(X, -0.35 * cw - 0.04 * sit));
+    }
+    if (s.lean) { const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(_q.setFromAxisAngle(X, -s.lean)); }
+    for (const [side, w, a, e] of [['right', W.armR, W.aR, W.eR], ['left', W.armL, W.aL, W.eL]]) {
+      if (w < 0.01) continue;
+      const up = n(side + 'UpperArm'), lo = n(side + 'LowerArm');
+      const sg = side === 'left' ? 1 : -1;
+      // hanging (a = 0) and raised forward by a, the forearm bent up by e
+      if (up) { _qz.setFromAxisAngle(Z, sg * 1.32); _qx.setFromAxisAngle(X, a); _q.multiplyQuaternions(_qx, _qz); up.quaternion.slerp(_q, w); }
+      if (lo) { _q.setFromAxisAngle(Y, -sg * e); lo.quaternion.slerp(_q, w); }
+    }
+    const head = n('head');
+    if (head && (s.look2 || s.turn)) { _e.set(-(s.look2 || 0), s.turn || 0, 0); head.quaternion.multiply(_q.setFromEuler(_e)); }
+    this.phone.visible = s.film > 0 || !!s.phone;
+    this.transfer();
+    // place it
+    R.position.set(s.pos.x, s.pos.y, s.pos.z);
+    R.rotation.set(0, Math.PI - s.yaw, 0); // the pedestrians' yaw (0 = facing -z) vs the VRM's +z forward
+    R.scale.setScalar(k);
+  }
+  transfer() {
+    for (const b of this.bones) b.rawN.quaternion.copy(b.A).multiply(b.normN.quaternion).multiply(b.B);
+    const h = this.byName.hips;
+    if (h && this.rawHips) this.rawHips.position.copy(h.normN.position).applyMatrix4(this.tpl.hipsXf);
+  }
+  dispose() { this.root.removeFromParent(); for (const m of this.mats) m.dispose(); this.mixer.stopAllAction(); }
+}
+
+// ---------------------------------------------------------------- the tier
+export class NearCrowd {
+  // view: the earth view (camera, app.quality, walk.ch); group: where the figures go
+  constructor(view, group) {
+    this.view = view;
+    this.group = group;
+    this.slots = new Map(); // look -> { fig, fed, state, stale, leaving, t }
+    this.free = [];         // idle figures, kept for reuse
+    this.cands = [];        // this pass's candidates (pooled objects)
+    this.nc = 0;
+    this.enabled = true;
+    this.stats = { figures: 0, ms: 0 };
+  }
+  get K() { const q = this.view.app?.quality; return q === 'low' ? 4 : q === 'ultra' ? 9 : 8; }
+
+  begin() {
+    this.nc = 0; this.created = 0;
+    for (const sl of this.slots.values()) sl.fedNow = false;
+    if (!this.preloaded && this.enabled) {
+      // fetch the models one after another in the background (a parse is a few hundred ms of main thread each)
+      this.preloaded = true;
+      const pool = this.pool();
+      (async () => { for (const e of pool) { await template(e); await new Promise((r) => setTimeout(r, 400)); } })();
+    }
+    const cam = this.view.camera;
+    cam.updateMatrixWorld();
+    _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    _frus.setFromProjectionMatrix(_m);
+    this.cam = cam.position;
+  }
+  // the models in use, without the outfit the player is wearing right now
+  pool() { const me = this.view.walk?.ch?.key; return POOL.filter((e) => e.key !== me && !e.failed); }
+  eligible(s) { return !!s.look && !s.weapon && !(s.spin > 0) && !s.mask && !(s.down > 0) && this.enabled; }
+
+  // PeopleRenderer.draw asks first: true means this tier draws s
+  take(s) {
+    const L = s.look;
+    if (!L) return false;
+    const sl = this.slots.get(L);
+    const d = Math.hypot(s.pos.x - this.cam.x, s.pos.y + 1 - this.cam.y, s.pos.z - this.cam.z);
+    if (sl) {
+      if (sl.leaving || !this.eligible(s)) { sl.leaving = true; return false; }
+      sl.fedNow = true; sl.d = d;
+      const st = sl.state;
+      st.pos.x = s.pos.x; st.pos.y = s.pos.y; st.pos.z = s.pos.z;
+      for (const k of STATE_KEYS) st[k] = s[k];
+      return true;
+    }
+    if (d < IN && this.eligible(s)) {
+      _sph.center.set(s.pos.x, s.pos.y + 0.9, s.pos.z); _sph.radius = 1.1;
+      if (_frus.intersectsSphere(_sph)) {
+        const c = (this.cands[this.nc] ||= { look: null, d: 0, s: { pos: { x: 0, y: 0, z: 0 } } });
+        c.look = L; c.d = d;
+        c.s.pos.x = s.pos.x; c.s.pos.y = s.pos.y; c.s.pos.z = s.pos.z;
+        for (const k of STATE_KEYS) c.s[k] = s[k];
+        this.nc++;
+      }
+    }
+    return false;
+  }
+
+  end() {
+    const t0 = performance.now(), now = t0 / 1000;
+    // pose everyone fed this pass; the others are hidden, and let go once they've been missing a moment
+    for (const [L, sl] of this.slots) {
+      if (sl.fedNow) {
+        const dt = Math.min(0.1, Math.max(0, now - (sl.t || now)));
+        sl.t = now; sl.stale = 0;
+        if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; }
+        sl.fig.pose(sl.state, dt);
+        _sph.center.set(sl.state.pos.x, sl.state.pos.y + 0.9, sl.state.pos.z); _sph.radius = 1.2;
+        sl.fig.root.visible = _frus.intersectsSphere(_sph);
+        if (sl.d > OUT) sl.leaving = true;
+      } else {
+        sl.fig.root.visible = false;
+        // (missing since it was last fed: a renderer pass can come without it, e.g. a second pass in a frame)
+        if (sl.leaving || (sl.stale = (sl.stale || 0) + 1) > 2) this.release(L);
+      }
+    }
+    // who joins next frame: the nearest candidates, while there's room; when full, a newcomer clearly nearer than
+    // the furthest figure takes its place
+    if (this.nc) {
+      const C = this.cands.slice(0, this.nc).sort((a, b) => a.d - b.d);
+      let added = 0;
+      const live = () => { let n = 0; for (const sl of this.slots.values()) if (!sl.leaving) n++; return n; };
+      for (const c of C) {
+        if (added >= 2) break;
+        if (live() >= this.K) {
+          let far = null;
+          for (const sl of this.slots.values()) if (!sl.leaving && sl.fedNow && (!far || sl.d > far.d)) far = sl;
+          if (!far || c.d > far.d - SWAP_MARGIN) break;
+          far.leaving = true;
+        }
+        if (this.assign(c)) added++;
+      }
+    }
+    this.rim(this.view.rimMats?.[0]);
+    let n = 0; for (const sl of this.slots.values()) if (sl.fig.root.visible) n++;
+    this.stats.figures = n;
+    this.stats.last = performance.now() - t0;
+    this.stats.ms = smooth(this.stats.ms, this.stats.last, 0.1);
+  }
+
+  // a figure for this look: the model its look calls for, from the pool if one is free
+  assign(c) {
+    const L = c.look;
+    const entry = this.entryFor(L);
+    if (!entry) return false;
+    if (!entry.tpl) { template(entry); return false; } // still loading: stays instanced for now
+    let fig = null;
+    const i = this.free.findIndex((f) => f.tpl === entry.tpl);
+    if (i >= 0) fig = this.free.splice(i, 1)[0];
+    else {
+      if (this.created >= 1) return false; // one new clone per frame
+      while (this.slots.size + this.free.length >= this.K + 3 && this.free.length) this.free.shift().dispose();
+      fig = new Figure(entry.tpl);
+      this.created = (this.created || 0) + 1;
+      this.group.add(fig.root);
+    }
+    const state = { pos: { x: c.s.pos.x, y: c.s.pos.y, z: c.s.pos.z } };
+    for (const k of STATE_KEYS) state[k] = c.s[k];
+    this.slots.set(L, { fig, state, fedNow: false, stale: 0, leaving: false, dressed: false, d: c.d, t: 0 });
+    return true;
+  }
+  release(L) {
+    const sl = this.slots.get(L);
+    if (!sl) return;
+    sl.fig.root.visible = false;
+    this.slots.delete(L);
+    this.free.push(sl.fig);
+  }
+  // the model a look gets: its sex, then its style, then a stable pick from its signature
+  entryFor(L) {
+    if (L._vrm !== undefined) return L._vrm && !L._vrm.failed && L._vrm.key !== this.view.walk?.ch?.key ? L._vrm : (L._vrm = undefined, this.entryFor(L));
+    const pool = this.pool().filter((e) => e.fem === !!L.fem);
+    if (!pool.length) { L._vrm = null; return null; }
+    const ws = pool.map((e) => (e.arch ? e.arch[L.arch] || 0.3 : 1));
+    let h = 0; for (const ch of String(L.sig || Math.random())) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    let r = (h % 1000) / 1000 * ws.reduce((a, b) => a + b, 0);
+    let pick = pool[0];
+    for (let i = 0; i < pool.length; i++) { r -= ws[i]; if (r <= 0) { pick = pool[i]; break; } }
+    return (L._vrm = pick);
+  }
+  // the player's street rim light, on the figures too
+  rim(src) {
+    if (!src) return;
+    const r = src.userData.rim0;
+    if (!r) return;
+    _v2.set(src.parametricRimColorFactor.r - r.c.r, src.parametricRimColorFactor.g - r.c.g, src.parametricRimColorFactor.b - r.c.b);
+    for (const sl of this.slots.values()) for (const m of sl.fig.allMats) {
+      const r0 = (m.userData.npcRim0 ||= { c: m.parametricRimColorFactor.clone(), p: m.parametricRimFresnelPowerFactor, l: m.parametricRimLiftFactor, x: m.rimLightingMixFactor });
+      m.parametricRimColorFactor.setRGB(r0.c.r + _v2.x, r0.c.g + _v2.y, r0.c.b + _v2.z);
+      const on = src.rimLightingMixFactor === 1;
+      m.parametricRimFresnelPowerFactor = on ? Math.min(r0.p || 5, 4) : r0.p;
+      m.parametricRimLiftFactor = on ? Math.max(r0.l || 0, 0.02) : r0.l;
+      m.rimLightingMixFactor = on ? 1 : r0.x;
+    }
+  }
+  clear() { for (const L of [...this.slots.keys()]) this.release(L); }
+}
+const STATE_KEYS = ['yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'mask', 'down'];
