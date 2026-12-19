@@ -561,6 +561,7 @@ export class OsmLayer {
       geo.setAttribute('uv', new THREE.BufferAttribute(rd.uv, 2));
       geo.setAttribute('aRd', new THREE.BufferAttribute(rd.rd, 4));
       geo.setAttribute('aJn', new THREE.BufferAttribute(rd.jn, 2));
+      geo.setAttribute('aMg', new THREE.BufferAttribute(rd.mg || new Float32Array(n * 2), 2));
       geo.setAttribute('aKind', new THREE.BufferAttribute(rd.kind, 1));
       geo.setIndex(new THREE.BufferAttribute(rd.idx, 1));
       // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road

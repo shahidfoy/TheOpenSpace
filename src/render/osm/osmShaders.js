@@ -351,7 +351,7 @@ export function buildingMaterial(U, ramp) {
 
 // ------------------------------------------------------------------ roads, sidewalks, paths, rail
 const ROADS = /* glsl */ `
-varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind;
+varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind; varying vec2 vMg;
 vec3 rEmit = vec3(0.0);
 void roadDry(inout vec3 alb);
 // GROUND DECALS: what a street collects. Each is drawn only while its detail is bigger than a pixel, so far
@@ -519,14 +519,20 @@ void roadDry(inout vec3 alb) {
     return;
   }
   // ---- asphalt: pale grey, patched, with tyre-polished lanes
+  // under another road (one merging in, crossing at a shallow angle, the other half of a dual carriageway): how far
+  // in from each edge; this road's own paint (lines, crossings, gutter, drains) fades out there
+  float under = max(vMg.x > 0.01 ? 1.0 - smoothstep(vMg.x - 0.4, vMg.x, x + hw) : 0.0, vMg.y > 0.01 ? 1.0 - smoothstep(vMg.y - 0.4, vMg.y, hw - x) : 0.0);
+  // there, and inside a junction box, it is plain asphalt (only what is laid in world space): where two ribbons
+  // overlap they then look the same, whichever one the depth test picks far away
+  float plain = max(under, 1.0 - smoothstep(4.0, 5.0, min(vJn.x, vJn.y)));
   vec3 asph = vec3(0.52, 0.53, 0.56) * (0.94 + 0.08 * vn(vPw.xz * 0.35) + 0.05 * vn(vPw.xz * 3.0));
   float lw = 2.0 * hw / max(lanes, 1.0);
   float fl2 = fract((x + hw) / lw);
-  asph *= 1.0 - 0.05 * (band(fl2, 0.27, 0.12, fwx / lw) + band(fl2, 0.73, 0.12, fwx / lw));
-  if (dense && cls < 6.5) asph = mix(asph, vec3(0.5, 0.5, 0.5), step(hw - 0.35, abs(x))); // concrete gutter
+  asph *= 1.0 - 0.05 * (band(fl2, 0.27, 0.12, fwx / lw) + band(fl2, 0.73, 0.12, fwx / lw)) * (1.0 - plain);
+  if (dense && cls < 6.5) asph = mix(asph, vec3(0.5, 0.5, 0.5), step(hw - 0.35, abs(x)) * (1.0 - plain) * step(-0.5, x < 0.0 ? vMg.x : vMg.y)); // concrete gutter (none where a slip road joins)
   // oil stains down the middle of each lane, and a round manhole cover now and then
   float lc = (fract((x + hw) / lw) - 0.5) * lw;
-  asph *= 1.0 - 0.1 * smoothstep(0.55, 0.75, vn(vec2(lc * 1.6, along * 0.35))) * (1.0 - smoothstep(0.4, 0.9, abs(lc)));
+  asph *= 1.0 - 0.1 * smoothstep(0.55, 0.75, vn(vec2(lc * 1.6, along * 0.35))) * (1.0 - smoothstep(0.4, 0.9, abs(lc))) * (1.0 - plain);
   float mk = floor(along / 23.0), mh = hh(vec2(mk, cls + 3.0));
   if (mh < 0.45) {
     vec2 mp = vec2(x - (floor(mh * 7.0) - 3.0) * 0.6, along - (mk * 23.0 + 6.0 + mh * 10.0));
@@ -534,7 +540,7 @@ void roadDry(inout vec3 alb) {
     float cover = 1.0 - smoothstep(0.34 - fr, 0.34 + fr, r);
     vec3 iron = vec3(0.34, 0.33, 0.33) * (0.85 + 0.25 * step(0.5, fract((mp.x + mp.y) * 6.0)));
     iron *= 1.0 - 0.45 * band(r, 0.3, 0.035, fr);
-    asph = mix(asph, iron, cover);
+    asph = mix(asph, iron, cover * (1.0 - plain));
   }
   // cracks, and the black tar that seals them: wandering lines over older stretches
   {
@@ -555,8 +561,8 @@ void roadDry(inout vec3 alb) {
       vec2 fwp = vec2(fwx, fwa);
       float pt = box2(pp, vec2(-pw, -pl), vec2(pw, pl), fwp);
       float seam = pt - box2(pp, vec2(-pw + 0.06, -pl + 0.06), vec2(pw - 0.06, pl - 0.06), fwp);
-      asph = mix(asph, asph * 0.9, pt);
-      asph = mix(asph, vec3(0.32), seam * 0.45);
+      asph = mix(asph, asph * 0.9, pt * (1.0 - plain));
+      asph = mix(asph, vec3(0.32), seam * 0.45 * (1.0 - plain));
     }
   }
   // drain grates in the gutter, both sides, every 25 m or so
@@ -565,7 +571,7 @@ void roadDry(inout vec3 alb) {
     float gx = abs(x) - (hw - 0.32);
     vec2 gp = vec2(gx, along - (gk * 25.0 + 6.0 + gh * 12.0 + (x > 0.0 ? 7.0 : 0.0)));
     vec2 fwg = vec2(fwx, fwa);
-    float gr = box2(gp, vec2(-0.2, -0.42), vec2(0.2, 0.42), fwg);
+    float gr = box2(gp, vec2(-0.2, -0.42), vec2(0.2, 0.42), fwg) * (1.0 - plain);
     if (gr > 0.0) {
       float slot = band(fract(gp.y / 0.07), 0.5, 0.45, fwa / 0.07) * near(fwa, 0.07) * box2(gp, vec2(-0.15, -0.37), vec2(0.15, 0.37), fwg);
       asph = mix(asph, mix(vec3(0.33, 0.32, 0.31), vec3(0.06), slot), gr);
@@ -577,7 +583,11 @@ void roadDry(inout vec3 alb) {
   float paint = 0.0; vec3 pc = white;
   bool major = cls < 2.5, mid = cls > 2.5 && cls < 4.5;
   if (!box && cls < 7.5) {
-    if (major) paint = max(paint, band(abs(x), hw - 0.45, 0.15, fwx));
+    if (major) { // the edge lines, dashed where a slip road merges in or leaves
+      float e = band(abs(x), hw - 0.45, 0.15, fwx);
+      if ((x < 0.0 ? vMg.x : vMg.y) < -0.5) e *= step(fract(along / 6.0), 0.5);
+      paint = max(paint, e);
+    }
     if (!oneway && (major || mid || (asia && cls < 5.5))) {
       if (am && cls > 0.5) { float yl = max(band(x, -0.13, 0.11, fwx), band(x, 0.13, 0.11, fwx)); if (yl > paint) { paint = yl; pc = yellow; } }
       else { float dash = major ? 1.0 : step(fract(along / 9.0), 0.33); paint = max(paint, band(x, 0.0, 0.15, fwx) * dash); }
@@ -609,9 +619,10 @@ void roadDry(inout vec3 alb) {
   paint *= 1.0 - 0.55 * min(wp, 1.0) * smoothstep(0.3, 0.7, vn(vPw.xz * 2.3)) * near(fwx, 0.1);
   // worn paint
   paint *= 0.8 + 0.2 * vn(vPw.xz * 1.7);
+  paint *= 1.0 - under;
   vec3 road = mix(asph, pc, paint);
   // leaves blow into the gutters
-  fallen(road, vPw.xz, 0.25 + 1.0 * smoothstep(hw - 1.4, hw - 0.2, abs(x)), asia);
+  fallen(road, vPw.xz, 0.25 + 1.0 * smoothstep(hw - 1.4, hw - 0.2, abs(x)) * (1.0 - plain), asia);
   alb = pow(road, vec3(2.2));
   if (lamps && cls < 6.5) {
     float side = poles ? 1.0 : (mod(k, 2.0) > 0.5 ? 1.0 : -1.0);
@@ -625,7 +636,7 @@ export function roadMaterial(U, ramp, under) {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, polygonOffset: true, polygonOffsetFactor: under ? -1 : -2, polygonOffsetUnits: under ? -2 : -4 });
   m.name = under ? 'osm-walk' : 'osm-road';
   return bind(m, U, (sh) => {
-    vertexPatch(sh, 'attribute vec4 aRd; attribute vec2 aJn; attribute float aKind; varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind;', 'vRd = aRd; vJn = aJn; vRUv = uv; vKind = aKind;');
+    vertexPatch(sh, 'attribute vec4 aRd; attribute vec2 aJn; attribute float aKind; attribute vec2 aMg; varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind; varying vec2 vMg;', 'vRd = aRd; vJn = aJn; vRUv = uv; vKind = aKind; vMg = aMg;');
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${COMMON}\n${ROADS}\nvoid main() {`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n  road(diffuseColor.rgb);')
