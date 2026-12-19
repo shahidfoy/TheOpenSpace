@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - Tokyo's streets light up at night. Mid-rise buildings get the stacked tenant boards that run up their corners
   (karaoke, izakaya, snack bars, clinics: one lit block per floor), and buildings with no shop in the map data get
-  a sign of their own. Signs farther than 120 m are stored at half resolution, so about three times as many fit.
+  a sign of their own, on the wall that faces the street. Signs farther than 120 m are stored at half resolution, so about three times as many fit.
 
 ### Fixed
 - On phones, the location, time and weather line ran across the street radar. It now sits beside it.

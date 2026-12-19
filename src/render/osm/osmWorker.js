@@ -98,7 +98,35 @@ class Grid {
   near(x, z) { return this.m.get(Math.floor(x / this.c) * 65536 + Math.floor(z / this.c)) || []; }
 }
 
-function buildings(layer, S, region, pois, skip = []) {
+// points along every street (sampled every 6 m, in 24 m cells), so a building's signs can go on the wall that
+// faces one; the full road build runs after the buildings
+function streetIndex(layer, S) {
+  const k = S / EXT, C = 24, cells = new Map(), key = (x, z) => (Math.floor(x / C) + 512) * 4096 + Math.floor(z / C) + 512;
+  if (layer) for (let f = 0; f < layer.length; f++) {
+    const feat = layer.feature(f), p = feat.properties, spec = ROAD[p.class];
+    if (feat.type !== 2 || !spec || p.brunnel === 'tunnel' || p.indoor || (spec[1] === 2 && ((p.level || 0) !== 0 || (p.layer || 0) !== 0))) continue;
+    for (const line of feat.loadGeometry()) for (let i = 1; i < line.length; i++) {
+      const ax = line[i - 1].x * k, az = line[i - 1].y * k, bx = line[i].x * k, bz = line[i].y * k;
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 6));
+      for (let j = 0; j <= n; j++) {
+        const x = ax + ((bx - ax) * j) / n, z = az + ((bz - az) * j) / n, kk = key(x, z);
+        let c = cells.get(kk); if (!c) cells.set(kk, (c = [])); c.push(x, z);
+      }
+    }
+  }
+  return { // distance to the nearest street point, up to 24 m (Infinity beyond)
+    near(x, z) {
+      let best = Infinity;
+      const cx = Math.floor(x / C) + 512, cz = Math.floor(z / C) + 512;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const c = cells.get((cx + i) * 4096 + cz + j);
+        if (c) for (let q = 0; q < c.length; q += 2) best = Math.min(best, Math.hypot(c[q] - x, c[q + 1] - z));
+      }
+      return best < C ? best : Infinity;
+    },
+  };
+}
+function buildings(layer, S, region, pois, skip = [], streets = null) {
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
   const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
@@ -261,10 +289,23 @@ function buildings(layer, S, region, pois, skip = []) {
       }
       // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
       // ramen counter, a dentist) get a generic sign on the building's longest wall
+      // the wall for generated signs: the one facing the nearest street (a longer wall wins a near tie), else the longest
       let longE = null;
-      if (asia && minH === 0 && h > 8) for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
-        const L = Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]);
-        if (L > 3.5 && (!longE || L > longE.L)) longE = { ax: P[j], az: P[j + 1], bx: P[i], bz: P[i + 1], L };
+      if (asia && minH === 0 && h > 8) {
+        let bestS = Infinity;
+        for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+          const L = Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]);
+          if (L < 3.5) continue;
+          let score = -L * 0.001;
+          if (streets) {
+            const mx = (P[i] + P[j]) / 2, mz = (P[i + 1] + P[j + 1]) / 2;
+            let nx = -(P[i + 1] - P[j + 1]) / L, nz = (P[i] - P[j]) / L;
+            if (inPoly(mx + nx * 0.5, mz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
+            const d = streets.near(mx + nx * 5, mz + nz * 5);
+            score = (d === Infinity ? 1000 : d) - L * 0.15;
+          }
+          if (score < bestS) { bestS = score; longE = { ax: P[j], az: P[j + 1], bx: P[i], bz: P[i + 1], L }; }
+        }
       }
       // the stacked tenant board (縦看板) up the corner of a mid-rise: one block per floor's tenant, seen down the street
       if (longE && h > 12 && h < 80 && R() < 0.55) {
@@ -894,7 +935,7 @@ self.onmessage = async (e) => {
       const fy = (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y;
       if (fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) skip.push([fx * S, fy * S, L.clear]);
     }
-    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip) : null;
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia ? streetIndex(vt.layers.transportation, S) : null) : null;
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
