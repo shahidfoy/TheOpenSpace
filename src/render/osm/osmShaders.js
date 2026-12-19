@@ -6,12 +6,19 @@ import * as THREE from 'three';
 // procedurally in the shaders (no textures to download) from per-vertex attributes the OSM worker writes,
 // so a facade's windows line up with its real storeys and bays and a road gets the markings its class has.
 
-// three tones, hard steps: the cel look
+// THE TOON RAMP (sampled at N.L * 0.5 + 0.5): the side turned from the sun takes only a sliver of it, so form shadow
+// and cast shadow read as the same lavender shade (the fill, uAmb), and the terminator is a narrow soft step, not a
+// gradient: the soft-edged cel look of an anime frame. The lit side rises a little more toward the sun.
 export function toonRamp() {
-  // four gentle steps: the city is softly shaded (its shadows read through the violet fill), only people get hard cel
-  const d = new Uint8Array([150, 150, 150, 255, 192, 192, 192, 255, 232, 232, 232, 255, 255, 255, 255, 255]);
-  const t = new THREE.DataTexture(d, 4, 1, THREE.RGBAFormat);
-  t.minFilter = t.magFilter = THREE.NearestFilter;
+  const n = 64, d = new Uint8Array(n * 4);
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < n; i++) {
+    const x = (i + 0.5) / n;
+    const v = 0.1 + 0.76 * ss(0.49, 0.57, x) + 0.14 * ss(0.57, 0.8, x);
+    d.fill(Math.round(v * 255), i * 4, i * 4 + 3); d[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, n, 1, THREE.RGBAFormat);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = false;
   t.needsUpdate = true;
   return t;
@@ -29,11 +36,13 @@ export function streetUniforms() {
     uFogK: { value: 0 },
     uAmb: { value: new THREE.Color(0.3, 0.33, 0.4) }, // the soft blue fill that keeps shadows readable
     uSeason: { value: new THREE.Vector2(0.1, 0) }, // fallen leaves 0..1, cherry blossom petals 0..1 (from the real date)
+    uRim: { value: 0.8 }, // rim light on people and props (the view sets it: strong at golden hour, faint under cloud)
+    uSunTint: { value: new THREE.Color(0.84, 0.76, 0.64) }, // what the toon materials do to the sun's colour (the view sets it)
   };
 }
 
 const COMMON = /* glsl */ `
-uniform vec3 uAmb; uniform float uNight; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason;
+uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason;
 varying vec3 vPw; varying vec3 vNw; varying float vDist;
 float hh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -67,11 +76,52 @@ const HAZE = `
   gl_FragColor.rgb = mix(gl_FragColor.rgb, uFog, clamp(1.0 - exp(-vDist * uFogK), 0.0, 1.0));
   #include <dithering_fragment>`;
 
+// MATERIAL RESPONSE, shared by every street material. The toon direct light gets two extras:
+//  - a rim: grazing edges that face the light (or sit against it) catch a thin bright line, like the edge light on
+//    characters in the references; strongest at golden hour (uRim), per material RIM_K (people and props, not walls)
+//  - a tight highlight (Blinn) where a material sets gSpec: glass panes and car paint glint, concrete stays matte.
+// Both ride on directLight.color, so they respect cast shadows.
+const TOON_LIGHT = /* glsl */ `
+varying vec3 vViewPosition;
+struct ToonMaterial { vec3 diffuseColor; };
+uniform float uRim;
+float gSpec = SPEC_K; float gShin = SHIN_K;
+void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+  float nl = dot( geometryNormal, directLight.direction );
+  vec3 irradiance = getGradientIrradiance( geometryNormal, directLight.direction ) * directLight.color;
+  reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
+  #if RIM_ON
+    float fr = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
+    float rim = smoothstep( 0.55, 0.85, fr ) * smoothstep( -0.25, 0.2, nl ) * ( 0.45 + 0.55 * saturate( -dot( geometryViewDir, directLight.direction ) + 0.3 ) );
+    reflectedLight.directDiffuse += directLight.color * ( material.diffuseColor * 0.6 + 0.12 ) * rim * uRim * float( RIM_K ) * 0.35;
+  #endif
+  if ( gSpec > 0.0 ) {
+    vec3 hv = normalize( directLight.direction + geometryViewDir );
+    float sp = pow( saturate( dot( geometryNormal, hv ) ), gShin );
+    sp = smoothstep( 0.35, 0.6, sp ) * 0.7 + sp * 0.3; // a crisp, painted highlight
+    reflectedLight.directDiffuse += directLight.color * sp * gSpec * step( 0.0, nl ) * 0.3;
+  }
+}
+void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+  reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
+}
+#define RE_Direct RE_Direct_Toon
+#define RE_IndirectDiffuse RE_IndirectDiffuse_Toon
+`;
+// per material: [rim, highlight strength, shininess] (by material name; anything else: no rim, matte)
+const RESPONSE = {
+  'osm-prop': [1, 0, 30], 'street-person': [1.2, 0, 30], 'street-person-ds': [1.2, 0, 30], 'osm-lamp': [0.6, 0.6, 60],
+  'veh-paint': [0.8, 1.4, 90], 'veh-base': [0.6, 0.5, 50], 'osm-vend': [0.6, 0.8, 70], 'osm-building': [0, 0, 120],
+};
+
 function bind(mat, U, defs) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     defs(sh);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= vec3(0.84, 0.76, 0.64); // a warm anime sun, softer than the photographic terrain light\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * uAmb; // our own neutral fill, not the blue hemisphere');
+    const [rim, spec, shin] = RESPONSE[mat.name] || [0, 0, 30];
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <lights_toon_pars_fragment>', `#define RIM_ON ${rim > 0 ? 1 : 0}\n#define RIM_K ${rim.toFixed(2)}\n#define SPEC_K ${spec.toFixed(2)}\n#define SHIN_K ${shin.toFixed(1)}\n${TOON_LIGHT}`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= uSunTint; // a warm anime sun, softer than the photographic terrain light\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * uAmb; // our own fill (the view sets it per light), not the blue hemisphere');
     sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', HAZE);
   };
   mat.customProgramCacheKey = () => mat.name;
@@ -335,6 +385,7 @@ void facade(inout vec3 alb) {
   }
   fEmit = (pane * shopPat * (1.0 - far) + wa * far * 0.35) * lit * uNight * lampL * (shop && s < 0.5 ? 0.6 : 0.22);
   fEmit += glass * win * fres * 0.25 * (1.0 - uNight) * (1.0 - far);
+  gSpec = win * (1.0 - 0.6 * far) * (st < 0.5 ? 1.5 : 1.0); // glass catches the sun in a tight glint (see TOON_LIGHT)
 }`;
 
 export function buildingMaterial(U, ramp) {
