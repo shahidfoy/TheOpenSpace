@@ -18,7 +18,7 @@ function hairStyles() {
     const g = [];
     for (let i = 0; i < 6; i++) {
       const x = -0.085 + i * 0.034;
-      g.push(new THREE.ConeGeometry(0.028, 0.1, 5).rotateX(Math.PI + 0.35).rotateZ(x * 1.6).translate(x, 0.045, -0.112));
+      g.push(new THREE.ConeGeometry(0.028, 0.1, 5).rotateX(Math.PI + 0.35).rotateZ(x * 1.6).translate(x, 0.066, -0.112));
     }
     return g;
   };
@@ -44,6 +44,25 @@ function hairStyles() {
       return new THREE.SphereGeometry(0.05, 8, 6).translate(Math.sin(a) * 0.1, up + 0.02, Math.cos(a) * 0.1 + 0.01);
     })]),
     buzz: cap(0.52, 0.123),
+    // more cuts, so a crowd isn't a handful of repeats: a side-swept fringe with one long lock, a layered wolf cut,
+    // straight hime cut with cheek-length side locks, long waves, a mohawk over a buzz, an afro, a messy shag and a
+    // side ponytail
+    side: mergeGeometries([cap(0.6), ...Array.from({ length: 6 }, (_, i) => new THREE.ConeGeometry(0.03, 0.13 - i * 0.008, 5).rotateX(Math.PI + 0.4).rotateZ(0.6).translate(-0.07 + i * 0.03, 0.05 - i * 0.006, -0.11)),
+      new THREE.CapsuleGeometry(0.026, 0.17, 2, 6).rotateZ(-0.12).translate(0.1, -0.06, -0.07)]),
+    wolf: mergeGeometries([cap(0.62, 0.132), ...bangs(), ...spikes(), ...Array.from({ length: 5 }, (_, i) => new THREE.ConeGeometry(0.04, 0.2, 5).rotateX(0.25 + (i % 2) * 0.15).translate(-0.08 + i * 0.04, -0.12, 0.09))]),
+    hime: mergeGeometries([cap(0.62), ...bangs(), new THREE.CapsuleGeometry(0.11, 0.36, 3, 10).scale(1.2, 1, 0.42).translate(0, -0.22, 0.075),
+      ...[-1, 1].map((x) => new THREE.BoxGeometry(0.04, 0.17, 0.05).translate(x * 0.112, -0.06, -0.06))]),
+    wavy: mergeGeometries([cap(0.64, 0.134), ...bangs(), ...Array.from({ length: 9 }, (_, i) => {
+      const a = ((i % 3) - 1) * 0.09, y = -0.06 - Math.floor(i / 3) * 0.1;
+      return new THREE.SphereGeometry(0.062 - Math.floor(i / 3) * 0.006, 8, 6).translate(a * 1.3, y, 0.08 + (i % 2) * 0.01);
+    })]),
+    mohawk: mergeGeometries([cap(0.5, 0.122), ...Array.from({ length: 6 }, (_, i) => new THREE.ConeGeometry(0.03, 0.13, 4).rotateX(-0.25 + i * 0.12).translate(0, 0.12, -0.08 + i * 0.035))]),
+    afro: mergeGeometries([new THREE.SphereGeometry(0.19, 14, 10).scale(1, 0.9, 1).translate(0, 0.05, 0.03)]),
+    messy: mergeGeometries([cap(0.58, 0.13), ...Array.from({ length: 14 }, (_, i) => {
+      const a = (i / 14) * Math.PI * 2;
+      return new THREE.ConeGeometry(0.032, 0.1, 4).rotateX(-0.9 - (i % 3) * 0.3).rotateY(a).translate(Math.sin(a) * 0.09, 0.07 + (i % 2) * 0.03, Math.cos(a) * 0.09);
+    })]),
+    sidepony: mergeGeometries([cap(0.6), ...bangs(), new THREE.CapsuleGeometry(0.045, 0.28, 3, 8).rotateZ(0.5).translate(0.15, -0.1, 0.05), new THREE.SphereGeometry(0.03, 8, 6).translate(0.12, 0.03, 0.03)]),
   };
 }
 
@@ -116,6 +135,35 @@ function partGeometries() {
       new THREE.BoxGeometry(0.03, 0.006, 0.006).translate(0, -0.004, -0.123)]),
     scarf: mergeGeometries([new THREE.TorusGeometry(0.068, 0.036, 6, 14).rotateX(Math.PI / 2).scale(1, 1, 0.9).translate(0, 0.03, 0),
       new THREE.BoxGeometry(0.065, 0.22, 0.025).rotateZ(-0.12).translate(0.04, -0.09, -0.085)]),
+    // ---- faces: big anime eyes (tinted per person), a catch-light in each, and brows in the hair colour
+    eyesBig: mergeGeometries([-1, 1].map((s) => new THREE.SphereGeometry(0.029, 10, 8).scale(0.82, 1.3, 0.32).translate(s * 0.045, -0.02, -0.11))),
+    eyeShine: mergeGeometries([-1, 1].map((s) => new THREE.SphereGeometry(0.008, 6, 4).translate(s * 0.045 + 0.008, -0.006, -0.12))),
+    brows: mergeGeometries([-1, 1].flatMap((s) => [new THREE.BoxGeometry(0.036, 0.007, 0.008).rotateZ(s * -0.12).translate(s * 0.047, 0.047, -0.112),
+      new THREE.BoxGeometry(0.054, 0.011, 0.01).rotateZ(s * 0.16).translate(s * 0.047, 0.018, -0.114)])), // brows and upper lash lines
+    // ---- street fashion: a cropped jacket (the tee shows at the waist), a techwear harness vest, sleeve stripes,
+    // thigh-high socks, chunky boots, a hanging chain and a thigh strap, a crossbody strap, cat-ear and plain
+    // headbands, a bucket hat, headphones round the neck and a hair clip
+    crop: mergeGeometries([new THREE.CylinderGeometry(0.182, 0.176, 0.3, 12).scale(1, 1, 0.72).translate(0, 0.42, 0),
+      new THREE.TorusGeometry(0.1, 0.032, 6, 14).rotateX(Math.PI / 2).scale(1, 1, 0.8).translate(0, 0.56, 0),
+      new THREE.TorusGeometry(0.178, 0.018, 4, 16).rotateX(Math.PI / 2).scale(1, 1, 0.72).translate(0, 0.27, 0)]),
+    vest: mergeGeometries([new THREE.CylinderGeometry(0.172, 0.16, 0.36, 12, 1, true).scale(1, 1, 0.72).translate(0, 0.36, 0),
+      ...[-1, 1].map((x) => new THREE.BoxGeometry(0.05, 0.36, 0.02).rotateZ(x * 0.25).translate(x * 0.075, 0.36, -0.125)),
+      ...[-1, 1].map((x) => new THREE.BoxGeometry(0.07, 0.07, 0.04).translate(x * 0.08, 0.28, -0.13))]),
+    stripe: new THREE.CylinderGeometry(0.05, 0.05, UPPER - 0.04, 8, 1, true).scale(0.25, 1, 1).translate(0.04, -UPPER / 2, 0),
+    thighSock: new THREE.CylinderGeometry(0.071, 0.066, THIGH * 0.55, 10).translate(0, -THIGH * 0.72, 0),
+    boot: new THREE.CapsuleGeometry(0.068, 0.16, 3, 8).rotateX(Math.PI / 2).scale(1.05, 1.0, 1).translate(0, -SHIN - 0.02, -0.04),
+    bootShaft: new THREE.CylinderGeometry(0.066, 0.062, SHIN * 0.5, 10).translate(0, -SHIN * 0.72, 0),
+    chain: new THREE.TorusGeometry(0.11, 0.008, 4, 16, Math.PI * 0.8).rotateZ(Math.PI * 1.1).translate(0.06, -0.03, -0.11),
+    thighStrap: new THREE.TorusGeometry(0.074, 0.012, 4, 14).rotateX(Math.PI / 2).translate(0, -THIGH * 0.35, 0),
+    crossbody: new THREE.BoxGeometry(0.03, 0.62, 0.01).rotateZ(0.72).translate(0, 0.32, -0.13),
+    catEars: mergeGeometries([new THREE.TorusGeometry(0.128, 0.008, 4, 16, Math.PI).rotateY(Math.PI / 2).translate(0, 0.02, 0),
+      ...[-1, 1].map((x) => new THREE.ConeGeometry(0.045, 0.085, 3).rotateZ(x * -0.35).translate(x * 0.085, 0.15, 0.0))]),
+    band: new THREE.TorusGeometry(0.129, 0.012, 4, 16, Math.PI).rotateY(Math.PI / 2).translate(0, 0.03, 0),
+    bucket: mergeGeometries([new THREE.CylinderGeometry(0.115, 0.138, 0.11, 14).translate(0, 0.1, 0.005),
+      new THREE.CylinderGeometry(0.2, 0.2, 0.012, 16).translate(0, 0.045, 0.005)]),
+    phonesNeck: mergeGeometries([new THREE.TorusGeometry(0.105, 0.014, 5, 14, Math.PI).rotateX(Math.PI / 2).rotateY(Math.PI).translate(0, -0.03, 0.02),
+      ...[-1, 1].map((x) => new THREE.CylinderGeometry(0.042, 0.042, 0.04, 12).rotateZ(Math.PI / 2).translate(x * 0.1, -0.05, -0.02))]),
+    clip: new THREE.BoxGeometry(0.035, 0.012, 0.014).rotateZ(0.5).translate(-0.085, 0.07, -0.095),
   };
   return g;
 }
@@ -124,7 +172,7 @@ const PHONE = new THREE.Color(0x15161c);
 // palettes (display colours; THREE.Color converts to linear)
 const P = {
   skinAsia: [0xf6dcc8, 0xf3d2bb, 0xeecaae], skin: [0xf6dcc8, 0xeccab0, 0xd8a982, 0xb07a52, 0x7c5236],
-  hairAsia: [0x1a1820, 0x1f1a1c, 0x2a2026, 0x2c2a3a, 0x8f939c, 0x3a2a22], hair: [0x1a1820, 0x3a2a22, 0x6a4a30, 0xb88a52, 0xd9c08a, 0x8f939c, 0x2c2a3a],
+  hairAsia: [0x1a1820, 0x1f1a1c, 0x2a2026, 0x2c2a3a, 0x4a3226, 0x3a2a22], hair: [0x1a1820, 0x3a2a22, 0x6a4a30, 0xb88a52, 0xd9c08a, 0x2c2a3a],
   jacket: [0x1f2433, 0x2a2d36, 0xf1efe9, 0x3d4a5c, 0xe07a2a, 0x8a1e2a, 0x5a6b54, 0xc9b28a, 0x161618, 0xff4f8b, 0x2fd3e0, 0xf5d21f, 0x7b5cff, 0x161618],
   shirt: [0xf4f4f2, 0xe9e3d6, 0x1d1d20, 0x9cc4e4, 0xf0b8c4, 0xf2d06b, 0x8a8f96],
   trousers: [0x1c2030, 0x18181b, 0x3c5a85, 0x55595f, 0xb8a98a, 0x2f3540],
@@ -144,27 +192,52 @@ const weighted = (o) => { let r = Math.random() * Object.values(o).reduce((x, y)
 // school uniforms (and the face masks); New York's hoodies, puffers and caps; London's coats and scarves; Paris in
 // neutrals. The weather (the live temperature) decides how wrapped up they are.
 const ARCH = {
-  tokyo: { office: 3, street: 4, school: 1.2, casual: 1.8 },
-  nyc: { office: 1.8, street: 4.2, casual: 4 },
-  london: { office: 3, smart: 3, casual: 4 },
-  paris: { office: 1.5, smart: 4.5, casual: 4 },
-  other: { office: 2, street: 2, casual: 6 },
+  tokyo: { office: 2, street: 3.6, y2k: 3, school: 1, casual: 2 },
+  nyc: { office: 1.5, street: 3.6, y2k: 2, casual: 4 },
+  london: { office: 3, smart: 3, y2k: 0.9, casual: 4 },
+  paris: { office: 1.5, smart: 4.5, y2k: 0.7, casual: 4 },
+  other: { office: 2, street: 2, y2k: 1.2, casual: 6 },
 };
-const DARK = [0x1c2030, 0x24262c, 0x3a3d44, 0x18181b, 0x2a2f45];
+// loud street fashion (the anime-city look): bold jackets, graphic tees, accent trims
+const BOLD = [0xd8282e, 0x161618, 0xf1efe9, 0x9ae62a, 0xff4f8b, 0x1f2a4a, 0xe07a2a, 0x2fd3e0, 0x7b5cff, 0xf5d21f, 0x2a2d36, 0x0f6a5a];
+const GRAPHIC = [0xf4f4f2, 0x161618, 0xe9e3d6, 0xff8fb8, 0xc9f06a, 0x9cc4e4, 0x2a2d36];
+const ACCENT = [0xff4f8b, 0x9ae62a, 0x2fd3e0, 0xf5d21f, 0xe07a2a, 0xd8282e, 0xf1efe9, 0x7b5cff];
+const EYES = [0x3a2418, 0x4a2a1a, 0x2a3a6a, 0x2f6a5a, 0x8a5a1a, 0x6a1f2a, 0x5a3a8a, 0x1e1e26, 0x2a7a9a, 0xb8862a];
+const GREYS = [0xb8bcc4, 0xd8dade, 0x8f939c, 0xe8e8ea];
+const DARK = [0x1c2030, 0x24262c, 0x3a3d44, 0x18181b, 0x2a2f45, 0x5a5f6a, 0x8a8f99, 0xb9a88a, 0x3d4a5c];
 const NEUTRAL = [0xb8875a, 0x18181b, 0x1f2433, 0xe8dcc4, 0x6b6b70, 0x5a1f2a, 0x4f5a3c, 0x8a7a66, 0xc9b28a];
 const STREET = [0xf1efe9, 0x161618, 0xe9e3d6, 0xbfc8b4, 0xc9b6d8, 0xff4f8b, 0x2fd3e0, 0xf5d21f, 0x7b5cff, 0xe07a2a, 0x3d4a5c, 0x8a1e2a];
 const PUFFER = [0x161618, 0x1f2433, 0xe07a2a, 0xf1efe9, 0x5a6b54, 0x8a1e2a, 0xf5d21f, 0x2a3a4a];
 const TEE = [0xf4f4f2, 0x1d1d20, 0x9cc4e4, 0xf0b8c4, 0xf2d06b, 0x8a8f96, 0xc9e4c4, 0xff4f8b];
 
-// a random look. w: { region: tokyo|nyc|london|paris|other, temp: °C } (or the old boolean: Asia or not)
+// a random look. w: { region: tokyo|nyc|london|paris|other, temp: °C } (or the old boolean: Asia or not).
+// No two people the city has made lately are alike: a look whose cut, colours and extras match one of the last few
+// hundred is drawn again.
+const RECENT = [], SEEN = new Set();
+const sig = (L) => [L.arch, L.top, L.bottom, L.hair, L.hat, L.headAcc, L.bag, L.boots, L.thighHigh, L.chain,
+  ...[L.jacket, L.shirt, L.legs, L.hairC].map((c) => `${(c.r * 7) | 0}${(c.g * 7) | 0}${(c.b * 7) | 0}`)].join('|');
 export function randomLook(w = {}) {
+  let L;
+  for (let i = 0; i < 8; i++) { L = makeLook(w); if (!SEEN.has(L.sig)) break; }
+  SEEN.add(L.sig); RECENT.push(L.sig);
+  if (RECENT.length > 400) SEEN.delete(RECENT.shift());
+  return L;
+}
+// a colour nudged a little in hue, saturation and lightness, so two navy jackets are two different navies
+const _hsl = {};
+function vary(c, dh = 0.025, ds = 0.12, dl = 0.07) {
+  c.getHSL(_hsl);
+  return c.setHSL((_hsl.h + (Math.random() - 0.5) * 2 * dh + 1) % 1, Math.min(1, Math.max(0, _hsl.s * (1 + (Math.random() - 0.5) * 2 * ds))), Math.min(0.95, Math.max(0.03, _hsl.l + (Math.random() - 0.5) * 2 * dl)));
+}
+function makeLook(w = {}) {
   if (typeof w === 'boolean') w = { region: w ? 'tokyo' : 'other' };
   const reg = ARCH[w.region] ? w.region : 'other', t = w.temp ?? 15;
   const cold = t < 8, cool = t < 15, hot = t > 24, asia = reg === 'tokyo';
   const arch = weighted(ARCH[reg]);
   const fem = chance(0.5);
   const L = {
-    arch, fem, top: 'shirt', bottom: 'trousers', hair: fem ? pick(['bob', 'long', 'pony', 'bun', 'twin', 'long']) : pick(['short', 'short', 'buzz', 'curly']),
+    arch, fem, top: 'shirt', bottom: 'trousers',
+    hair: fem ? pick(['bob', 'long', 'pony', 'bun', 'twin', 'hime', 'wavy', 'sidepony', 'side', 'wolf']) : pick(['short', 'short', 'buzz', 'curly', 'side', 'wolf', 'messy', 'messy']),
     hat: null, faceMask: null, phones: false, glasses: chance(0.12), scarf: false, tie: false, belt: false, bag: null,
     skin: C(pick(asia ? P.skinAsia : P.skin)), hairC: C(pick(asia ? P.hairAsia : P.hair)),
     jacket: C(pick(DARK)), shirt: C(0xf4f4f2), legs: C(pick(P.trousers)), skirt: C(pick(P.skirt)), socks: C(pick(P.socks)),
@@ -180,6 +253,8 @@ export function randomLook(w = {}) {
     L.shoes.set(pick([0x1a1a1a, 0x3a2418])); L.bag = chance(0.7) ? pick(['shoulderBag', 'tote']) : null; L.bagC.set(pick([0x1d1d22, 0x3a2418, 0x2a2f45]));
     if (L.top === 'coat') { L.jacket.set(pick([0x1c2030, 0x24262c, 0xb8875a, 0x3a3d44])); L.scarf = cold && chance(0.5); }
     if (fem) L.hair = pick(['bob', 'pony', 'bun', 'long']); else L.hair = pick(['short', 'short', 'buzz']);
+    // a hot day: shirt sleeves, jacket over the arm or left at the desk (Tokyo's "cool biz")
+    if (t > 22 && L.top === 'blazer' && chance(0.55)) { L.top = 'shirt'; L.tie = L.tie && chance(0.3); }
   } else if (arch === 'school') { // Tokyo: sailor uniforms and gakuran
     L.hair = fem ? pick(['bob', 'long', 'twin', 'pony']) : pick(['short', 'buzz']);
     L.hairC.set(pick(P.hairAsia.slice(0, 3)));
@@ -208,6 +283,26 @@ export function randomLook(w = {}) {
     L.hat = reg === 'paris' && chance(0.06) ? 'beret' : cold && chance(0.2) ? 'beanie' : null; L.hatC.set(pick([0x18181b, 0x8a1e2a, 0x1f2433, 0xe8dcc4]));
     L.glasses = chance(0.22);
     L.bag = chance(0.55) ? pick(['tote', 'shoulderBag']) : null; L.bagC.set(pick([0x3a2418, 0x18181b, 0xc9b28a]));
+  } else if (arch === 'y2k') { // loud street fashion: cropped jackets over graphic tees, socks to the thigh, boots, hardware
+    L.top = cold ? pick(['puffer', 'crop', 'hoodie', 'track']) : pick(['crop', 'crop', 'vest', 'tee', 'track', 'jacket']);
+    L.jacket.set(pick(L.top === 'puffer' ? PUFFER : BOLD)); L.shirt.set(pick(GRAPHIC)); L.trim = C(pick(ACCENT));
+    if (fem) {
+      L.bottom = pick(['skirt', 'skirt', 'shorts', 'wide']);
+      L.thighHigh = L.bottom !== 'wide' && chance(0.65);
+      L.socks.set(pick([0x18181b, 0x18181b, 0xf2f2f2, 0x2a2a3a, 0x3a2a3a]));
+      L.skirt.set(pick([0x18181b, 0x2a2d36, 0x1f2a4a, 0x6a1f2a, 0xe9e3d6]));
+      L.strap = L.bottom !== 'wide' && chance(0.4);
+    } else L.bottom = pick(['wide', 'wide', 'trousers']);
+    L.legs.set(pick([0x18181b, 0x2a2d36, 0x3c5a85, 0x55595f, 0xe9e3d6]));
+    L.boots = chance(0.5);
+    L.shoes.set(L.boots ? pick([0x18181b, 0x2a2420, 0xf1efe9]) : pick([0xf2f2f2, 0x18181b, 0x9ae62a, 0xff4f8b, 0xd8282e]));
+    L.chain = chance(0.35);
+    L.headAcc = chance(0.4) ? pick(['catEars', 'band', 'clip', 'clip']) : null; L.headC = C(pick(ACCENT));
+    L.neckPhones = !L.headAcc && chance(0.35); L.accC.set(pick([0x1a1a20, 0xf2f2f2, 0x9ae62a, 0xd8282e]));
+    L.bag = chance(0.55) ? pick(['crossbody', 'backpack', 'crossbody']) : null; L.bagC.set(pick(BOLD));
+    if (chance(asia ? 0.5 : 0.35)) L.hairC.set(pick(P.dyed));
+    if (fem && chance(0.5)) L.hair = pick(['twin', 'sidepony', 'wolf', 'hime', 'bob']);
+    else if (!fem) L.hair = pick(['wolf', 'messy', 'side', 'mohawk', 'short']);
   } else { // casual: what most people wear
     L.top = cold ? pick(['puffer', 'coat', 'jacket', 'hoodie']) : cool ? pick(['jacket', 'hoodie', 'shirt', 'jacket']) : pick(['tee', 'shirt', 'tee']);
     L.jacket.set(pick(L.top === 'puffer' ? PUFFER : P.jacket)); L.shirt.set(pick(L.top === 'tee' ? TEE : P.shirt));
@@ -218,9 +313,26 @@ export function randomLook(w = {}) {
     if (chance(0.08)) L.hairC.set(pick(P.dyed));
   }
   if (chance(asia ? 0.22 : 0.02)) L.faceMask = C(chance(0.8) ? 0xf4f4f2 : 0x1a1a1e);
+  // the person under the clothes: height, build, eyes; now and then someone older
+  L.size = (fem ? 0.955 : 1.02) * (0.93 + Math.random() * 0.13);
+  L.build = (fem ? 0.9 : 0.98) + Math.random() * (arch === 'office' ? 0.18 : 0.26);
+  L.eyeC = vary(C(pick(EYES)), 0.02, 0.1, 0.05);
+  if (arch !== 'school' && arch !== 'y2k' && chance(0.09)) {
+    L.old = true; L.hairC.set(pick(GREYS)); L.hair = fem ? pick(['bob', 'bun', 'short', 'wavy']) : pick(['short', 'buzz', 'side']);
+    L.size *= 0.97; L.glasses = chance(0.45);
+  }
+  // the smaller things people pick for themselves, a little of everywhere
+  if (!L.hat && !L.headAcc && arch !== 'office' && arch !== 'school' && chance(0.05)) { L.hat = 'bucket'; L.hatC.set(pick([...NEUTRAL, ...STREET])); }
+  if (!L.headAcc && !L.hat && fem && chance(0.12)) { L.headAcc = 'clip'; L.headC = C(pick(ACCENT)); }
+  if (!L.bag && arch !== 'office' && chance(0.12)) { L.bag = 'crossbody'; L.bagC.set(pick([...STREET, 0x1d1d22])); }
+  if (arch === 'street' && !L.phones && chance(0.15)) L.neckPhones = true;
+  // no two the same: every colour drifts a little
+  for (const k of ['jacket', 'shirt', 'legs', 'skirt', 'shoes', 'bagC', 'hatC', 'scarfC']) vary(L[k]);
+  vary(L.hairC, 0.015, 0.1, 0.05); vary(L.skin, 0.008, 0.05, 0.025);
+  L.sig = sig(L);
   // the older fields other code reads
   L.outfit = L.bottom === 'skirt' || L.bottom === 'longSkirt' ? 'skirt' : arch === 'office' ? 'suit' : 'casual';
-  L.jacketOn = ['jacket', 'blazer', 'hoodie'].includes(L.top);
+  L.jacketOn = ['jacket', 'blazer', 'hoodie', 'crop', 'track'].includes(L.top);
   L.hood = L.top === 'hoodie';
   return L;
 }
@@ -229,6 +341,8 @@ const _B = new THREE.Matrix4(), _M = new THREE.Matrix4(), _J = new THREE.Matrix4
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const WEAPON = new THREE.Color(0x2a2a30), GLASSES = new THREE.Color(0x1a1a20);
 const EYE = new THREE.Color(P.eyes), WOOD = new THREE.Color(0xe8e4dc), CHAIR = new THREE.Color(0x3a3d44);
+const SHINE = new THREE.Color(0xffffff), CHAIN = new THREE.Color(0xb8bcc4), STRAP = new THREE.Color(0x1a1a1e);
+const _W = new THREE.Matrix4();
 
 // a dark back-face shell a little bigger than the part: the anime outline (thicker further away, so it reads)
 function outlineMaterial() {
@@ -247,9 +361,9 @@ export class PeopleRenderer {
     this.max = max;
     const G = partGeometries(), out = outlineMaterial();
     this.geo = G;
-    const twoSided = new Set(['skirt', 'hood', 'mask', 'coat', 'longSkirt', 'sailor', 'beret']);
-    const noLine = new Set(['eyes', 'skirt', 'longSkirt', 'coat', 'glasses', 'tie', 'sailor', 'ribbon', 'belt']);
-    const per = { thigh: 2, shin: 2, shoe: 2, upper: 2, fore: 2, hand: 2, chair: 2, thighWide: 2, shinWide: 2, shorts: 2, upperPuff: 2, forePuff: 2, sleeveCap: 2 };
+    const twoSided = new Set(['skirt', 'hood', 'mask', 'coat', 'longSkirt', 'sailor', 'beret', 'vest', 'stripe']);
+    const noLine = new Set(['eyes', 'skirt', 'longSkirt', 'coat', 'glasses', 'tie', 'sailor', 'ribbon', 'belt', 'eyesBig', 'eyeShine', 'brows', 'stripe', 'chain', 'thighStrap', 'crossbody', 'clip', 'band', 'vest', 'thighSock', 'bootShaft', 'phonesNeck', 'catEars']);
+    const per = { thigh: 2, shin: 2, shoe: 2, upper: 2, fore: 2, hand: 2, chair: 2, thighWide: 2, shinWide: 2, shorts: 2, upperPuff: 2, forePuff: 2, sleeveCap: 2, thighSock: 2, boot: 2, bootShaft: 2, stripe: 2 };
     this.m = {};
     for (const [k, geo] of Object.entries(G)) {
       const n = max * (per[k] || 1);
@@ -257,7 +371,9 @@ export class PeopleRenderer {
       const mesh = new THREE.InstancedMesh(geo, mat, n);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.setColorAt(0, new THREE.Color());
-      mesh.castShadow = k !== 'eyes';
+      // small parts inside a bigger one's silhouette add nothing to the shadow but a draw call
+      mesh.castShadow = !['eyes', 'eyesBig', 'eyeShine', 'brows', 'clip', 'stripe', 'chain', 'thighStrap', 'thighSock', 'bootShaft', 'crossbody', 'catEars', 'band',
+        'phonesNeck', 'phonesH', 'crop', 'vest', 'sleeveCap', 'glasses', 'tie', 'ribbon', 'belt', 'collar', 'mask', 'scarf', 'neck', 'hand', 'phone'].includes(k);
       mesh.frustumCulled = false;
       mesh.count = 0;
       group.add(mesh);
@@ -277,7 +393,9 @@ export class PeopleRenderer {
   end() {
     for (const v of Object.values(this.m)) {
       v.mesh.count = v.n;
-      if (v.line) v.line.count = v.n;
+      // a part nobody is wearing this frame isn't drawn at all (not even set up for a draw of nothing)
+      v.mesh.visible = v.n > 0;
+      if (v.line) { v.line.count = v.n; v.line.visible = v.n > 0; }
       v.mesh.instanceMatrix.needsUpdate = true;
       if (v.mesh.instanceColor) v.mesh.instanceColor.needsUpdate = true;
     }
@@ -299,11 +417,11 @@ export class PeopleRenderer {
   // one person. s: { pos, yaw, scale, look, gait: 0 idle..1 walk..2 run, phase, spin (lying), sit (0..1), lean, armsUp,
   //   film (a phone held up at you), cower (crouched, arms over the head) }
   draw(s) {
-    const L = s.look, sc = s.scale, ph = s.phase, g = s.gait;
+    const L = s.look, sc = s.scale * (L.size || 1), ph = s.phase, g = s.gait, bw = L.build || 1;
     const bottom = L.bottom || (L.outfit === 'skirt' ? 'skirt' : 'trousers');
     const top = L.top || (L.jacketOn ? (L.hood ? 'hoodie' : 'jacket') : 'shirt');
     const skirtish = bottom === 'skirt' || bottom === 'longSkirt', wide = bottom === 'wide', shorts = bottom === 'shorts';
-    const outer = top === 'jacket' || top === 'blazer' || top === 'hoodie' || top === 'puffer' || top === 'coat';
+    const outer = top === 'jacket' || top === 'blazer' || top === 'hoodie' || top === 'puffer' || top === 'coat' || top === 'crop' || top === 'track';
     const walk = Math.min(1, g), run = Math.max(0, g - 1);
     const sw = Math.sin(ph) * (0.42 * walk + 0.4 * run);
     const bob = g > 0.05 ? Math.abs(Math.cos(ph)) * (0.03 + 0.05 * run) : Math.sin(ph * 0.3) * 0.004;
@@ -316,21 +434,30 @@ export class PeopleRenderer {
       const a = side * sw;
       const knee = sit ? -Math.PI / 2 : -Math.max(0, -Math.sin(ph + (side > 0 ? Math.PI : 0) + 0.6)) * (0.55 + 0.7 * run) - 0.04;
       const thighA = sit ? Math.PI / 2 - 0.05 : a;
-      this.joint(_J, _B, side * 0.085, HIP, 0, thighA, 0, side * -0.03);
+      this.joint(_J, _B, side * 0.085 * bw, HIP, 0, thighA, 0, side * -0.03);
       this.put(wide ? 'thighWide' : 'thigh', _J, skirtish || shorts ? L.skin : L.legs);
       if (shorts) this.put('shorts', _J, L.legs);
+      if (L.thighHigh && (skirtish || shorts)) this.put('thighSock', _J, L.socks);
+      if (L.strap && side > 0 && (skirtish || shorts)) this.put('thighStrap', _J, STRAP);
       this.joint(_K, _J, 0, -THIGH, 0, knee);
-      this.put(wide ? 'shinWide' : 'shin', _K, skirtish ? L.socks : shorts ? L.skin : L.legs);
-      this.put('shoe', _K, L.shoes);
+      this.put(wide ? 'shinWide' : 'shin', _K, skirtish || (shorts && L.thighHigh) ? L.socks : shorts ? L.skin : L.legs);
+      if (L.boots) { this.put('boot', _K, L.shoes); if (!wide) this.put('bootShaft', _K, L.shoes); } else this.put('shoe', _K, L.shoes);
     }
     // body
-    const lean = (s.lean || 0) + run * 0.22 + (sit ? -0.08 : 0) + (s.cower > 0 ? 0.45 : 0);
+    const lean = (s.lean || 0) + run * 0.22 + (sit ? -0.08 : 0) + (s.cower > 0 ? 0.45 : 0) + (L.old && !sit ? 0.12 : 0);
+    const widen = _W.makeScale(bw, 1, 0.88 + 0.12 * bw);
     this.joint(_J, _B, 0, HIP, 0, 0);
+    _J.multiply(widen);
     this.put('hips', _J, skirtish ? L.skirt : L.legs);
-    if (skirtish) { this.joint(_K, _B, 0, HIP + 0.1, 0, sit ? 0.9 : 0); this.put(bottom, _K, L.skirt); }
+    if (L.chain) this.put('chain', _J, CHAIN);
+    if (skirtish) { this.joint(_K, _B, 0, HIP + 0.1, 0, sit ? 0.9 : 0); this.put(bottom, _K.multiply(widen), L.skirt); }
     this.joint(_J, _B, 0, HIP, 0, -lean); // torso frame
+    const T = _M.copy(_J); // (the arms hang from the unscaled frame)
+    _J.multiply(widen);
     this.put('torso', _J, L.shirt);
-    if (top === 'jacket' || top === 'blazer' || top === 'hoodie') this.put('jacket', _J, L.jacket);
+    if (top === 'jacket' || top === 'blazer' || top === 'hoodie' || top === 'track') this.put('jacket', _J, L.jacket);
+    else if (top === 'crop') this.put('crop', _J, L.jacket);
+    else if (top === 'vest') this.put('vest', _J, L.jacket);
     else if (top === 'puffer') this.put('puffer', _J, L.jacket);
     else if (top === 'coat') {
       this.put('coat', _J, L.jacket); this.put('collar', _J, L.jacket);
@@ -339,17 +466,18 @@ export class PeopleRenderer {
     if (top === 'hoodie') this.put('hood', _J, L.jacket);
     if (L.tie) this.put('tie', _J, L.tieC || L.jacket);
     if (L.bag === 'backpack') this.put('backpack', _J, L.bagC);
+    if (L.bag === 'crossbody') this.put('crossbody', _J, L.bagC);
     // arms swing opposite the legs; elbows bent a little (more when running)
-    const T = _M.copy(_J);
     for (const side of [-1, 1]) {
       const film = s.film > 0 && side > 0, cower = s.cower > 0;
       const own = side > 0 ? s.armR : s.armL; // a fighter's arm, posed by its move
       const a = own != null ? own : cower ? 2.55 : film ? 1.3 : sit ? 0.7 : -side * sw * 0.85 + (s.armsUp || 0);
       const puff = top === 'puffer';
-      this.joint(_K, T, side * (puff ? 0.205 : 0.19), SHOULDER - HIP, 0, a, 0, side * (0.1 + (outer ? 0.04 : 0) + (puff ? 0.05 : 0)));
+      this.joint(_K, T, side * (puff ? 0.205 : 0.19) * bw, SHOULDER - HIP, 0, a, 0, side * (0.1 + (outer ? 0.04 : 0) + (puff ? 0.05 : 0)));
       const sleeve = outer ? L.jacket : L.shirt, bare = top === 'tee';
       this.put(puff ? 'upperPuff' : 'upper', _K, bare ? L.skin : sleeve);
       if (bare) this.put('sleeveCap', _K, L.shirt);
+      if (top === 'track' || (top === 'crop' && L.trim)) { _R.makeScale(side, 1, 1); this.put('stripe', _R.premultiply(_K), L.trim || L.shirt); }
       const elbow = own != null ? (side > 0 ? s.elbowR : s.elbowL) ?? 0.3 : cower ? 1.9 : film ? 1.25 : sit ? 0.6 : 0.25 + run * 0.9;
       this.joint(_R.identity(), _K, 0, -UPPER, 0, elbow);
       const fore = _R.clone();
@@ -362,17 +490,24 @@ export class PeopleRenderer {
         const len = this.geo[s.weapon].userData.len;
         if (s.tip) s.tip.copy(len ? _p.copy(WEAPON_TIP).multiplyScalar(len).add(_s.set(0, -FORE - 0.02, 0)) : _p.set(0, -FORE - 0.2, 0)).applyMatrix4(fore);
       }
-      if ((L.bag === 'shoulderBag' || L.bag === 'tote') && side > 0) { this.joint(_R, T, 0.2 + (puff ? 0.03 : 0), SHOULDER - HIP - 0.08, 0.02, 0, 0, 0.05); this.put(L.bag, _R, L.bagC); }
+      if ((L.bag === 'shoulderBag' || L.bag === 'tote' || L.bag === 'crossbody') && side > 0) { this.joint(_R, T, 0.2 * bw + (puff ? 0.03 : 0), SHOULDER - HIP - 0.08, 0.02, 0, 0, 0.05); this.put(L.bag === 'crossbody' ? 'shoulderBag' : L.bag, _R, L.bagC); }
     }
     // head: neck, face, eyes, hair
     this.joint(_K, T, 0, HEAD - HIP - 0.13, 0);
     this.put('neck', _K, L.skin);
     if (L.scarf) this.put('scarf', _K, L.scarfC);
+    if (L.neckPhones) this.put('phonesNeck', _K, L.accC);
     this.joint(_K, T, 0, HEAD - HIP, -run * 0.03, run * 0.15 - (s.look2 || 0), s.turn || 0, 0);
+    _K.multiply(_W.makeScale(1.08, 1.08, 1.08)); // slightly large heads, as in the references
     this.put('head', _K, L.skin);
-    this.put('eyes', _K, EYE);
+    if (L.eyeC) {
+      this.put('eyesBig', _K, L.eyeC);
+      this.put('eyeShine', _K, SHINE);
+      this.put('brows', _K, L.browC ||= L.hairC.clone().multiplyScalar(0.55));
+    } else this.put('eyes', _K, EYE);
     this.put(L.hair, _K, L.hairC);
     if (L.hat) this.put(L.hat, _K, L.hatC);
+    if (L.headAcc && !L.hat) this.put(L.headAcc, _K, L.headC || L.accC);
     if (L.phones) this.put('phonesH', _K, L.accC);
     if (L.glasses) this.put('glasses', _K, GLASSES);
     if (s.mask || L.faceMask) this.put('mask', _K, s.mask || L.faceMask);
