@@ -277,7 +277,7 @@ async function buildTemplate(entry) {
   const tpl = { entry, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name };
   return tpl;
 }
-export const __template = (e) => template(e);
+export const __template = (e) => template(e); // (QA hooks: build a template, make a figure)
 function template(entry) {
   if (!templates.has(entry.key)) templates.set(entry.key, buildTemplate(entry).then((t) => { t.ready = true; entry.tpl = t; return t; }).catch((e) => { console.warn('npc vrm', entry.file, e); entry.failed = true; return null; }));
   return templates.get(entry.key);
@@ -478,7 +478,21 @@ export class NearCrowd {
       // fetch the models one after another in the background (a parse is a few hundred ms of main thread each)
       this.preloaded = true;
       const pool = this.pool();
-      (async () => { for (const e of pool) { await template(e); await new Promise((r) => setTimeout(r, 400)); } })();
+      (async () => {
+        for (const e of pool) {
+          const t = await template(e);
+          await new Promise((r) => setTimeout(r, 400));
+          // one figure of each ready and waiting, its shaders compiled ahead (no hitch when the first one walks up)
+          if (t && this.enabled) try {
+            const f = new Figure(t); this.free.push(f); this.group.add(f.root);
+            f.root.visible = true; f.root.position.set(0, -1000, 0);
+            const R = this.view.app?.renderer;
+            if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
+            else R?.compile?.(f.root, this.view.camera, this.view.scene);
+            f.root.visible = false;
+          } catch (err) { console.warn('npc warm-up', err); }
+        }
+      })();
     }
     const cam = this.view.camera;
     cam.updateMatrixWorld();
