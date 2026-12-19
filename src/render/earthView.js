@@ -1215,7 +1215,7 @@ export class EarthView {
     _SUN_T.setRGB(1, 0.9, 0.78).lerp(_C1.setRGB(1, 0.52, 0.22), gold).lerp(_C1.setRGB(0.86, 0.9, 1), flat);
     this.sun.color.setRGB(1, 0.62, 0.38).lerp(_SUN_HI, THREE.MathUtils.smoothstep(L.y, 0.02, 0.4)).lerp(_SUN_T, low);
     // the fill: lavender-blue by day, violet at golden hour, bright grey under cloud, navy at night
-    const amb = this.streetAmb.setRGB(0.44, 0.46, 0.6).lerp(_C1.setRGB(0.47, 0.37, 0.45), gold).lerp(_C1.setRGB(0.64, 0.66, 0.72), flat)
+    const amb = this.streetAmb.setRGB(0.45, 0.47, 0.565).lerp(_C1.setRGB(0.47, 0.37, 0.45), gold).lerp(_C1.setRGB(0.64, 0.66, 0.72), flat)
       .lerp(_C1.setRGB(0.075, 0.08, 0.13), THREE.MathUtils.smoothstep(night, 0.2, 1));
     this.hemi.color.copy(_HEMI_SKY).lerp(_C1.copy(amb).multiplyScalar(1.6), warm);
     this.hemi.groundColor.copy(_HEMI_GND).lerp(_HEMI_GND_ST, warm);

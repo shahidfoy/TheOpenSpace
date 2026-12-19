@@ -20,7 +20,7 @@ export class EarthWalk {
     this.active = false;
     this.ch = null; this.ctrl = null;
     this.cols = []; this.colT = 0;
-    this.camYaw = 0; this.camPitch = 0.12; this.camDist = 3.5;
+    this.camYaw = 0; this.camPitch = 0.1; this.camDist = 3.0;
     this.loading = null;
   }
 

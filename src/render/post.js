@@ -163,7 +163,7 @@ export const GradeShader = {
       g = mix(g, g * g * (3.0 - 2.0 * g), 0.35);                   // a gentle S-curve: shade stays soft
       float sh = 1.0 - smoothstep(0.0, 0.55, l), hi = smoothstep(0.55, 1.0, l), mid = 1.0 - abs(l - 0.5) * 2.0;
       // lifted lavender shadows, sunny warm mids and highlights (the late-afternoon light of the street references)
-      g += vec3(0.0, -0.012, 0.05) * sh + (vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi) * uWarm;
+      g += vec3(0.0, -0.008, 0.032) * sh + (vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi) * uWarm;
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
       g *= 1.0 - 0.16 * uVig * smoothstep(0.45, 1.1, length(q));  // a light vignette
       g = clamp(g, 0.0, 1.0);
