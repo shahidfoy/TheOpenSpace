@@ -403,6 +403,7 @@ export class StreetLife {
       const tx = W.x - W.dz * c.lane + c.shove.x, tz = W.z + W.dx * c.lane + c.shove.z;
       c.shove.multiplyScalar(Math.exp(-dt * 0.6));
       const yawT = Math.atan2(W.dx, -W.dz);
+      const placed = c.fresh;
       if (c.fresh) { c.pos.set(tx, 0, tz); c.yaw = yawT; c.fresh = false; }
       else {
         const k = 1 - Math.exp(-dt * 7);
@@ -410,8 +411,18 @@ export class StreetLife {
         c.yaw += Math.atan2(Math.sin(yawT - c.yaw), Math.cos(yawT - c.yaw)) * (1 - Math.exp(-dt * 5));
       }
       c.pos.y = this.view.groundAtXZ(c.pos.x, c.pos.z) + ROAD_LIFT;
+      // sit on the slope: nose up or down a hill and leaning with the camber, like the player's car (level, the
+      // wheels sank into the road going uphill and floated off it going down)
+      {
+        const ax = Math.sin(c.yaw), az = -Math.cos(c.yaw), hl = (c.len || 4.4) * 0.38, hw = 0.8;
+        const gh = (x, z) => this.view.groundAtXZ(x, z);
+        const pT = Math.atan2(gh(c.pos.x + ax * hl, c.pos.z + az * hl) - gh(c.pos.x - ax * hl, c.pos.z - az * hl), 2 * hl);
+        const rT = Math.atan2(gh(c.pos.x - az * hw, c.pos.z + ax * hw) - gh(c.pos.x + az * hw, c.pos.z - ax * hw), 2 * hw) * 0.7;
+        const kt = placed ? 1 : 1 - Math.exp(-dt * 10);
+        c.pitch = (c.pitch || 0) + (pT - (c.pitch || 0)) * kt; c.roll = (c.roll || 0) + (rT - (c.roll || 0)) * kt;
+      }
       c.group.position.copy(c.pos);
-      c.group.rotation.set(0, -c.yaw, 0);
+      c.group.rotation.set(c.pitch, -c.yaw, c.roll, 'YXZ');
       const lit = night > 0.35;
       for (const b of c.lights) b.visible = lit;
       if (c.rig) {

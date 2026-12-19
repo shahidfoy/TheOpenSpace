@@ -179,6 +179,7 @@ export class VrmChar {
     try {
       const kat = await retargetKatanaVrm(vrm);
       if (kat) { c.katana = kat; for (const clip of kat.clips) c.addClip(clip.name, clip); }
+      if (kat?.walk) { c.addClip('walk', kat.walk); c.walkSpeed = kat.walk.speed; }
     } catch (e) { console.warn('katana retarget failed', e); }
     c.play('idle', { fade: 0 });
     c.mixer.update(0);

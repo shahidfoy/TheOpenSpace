@@ -33,7 +33,7 @@ function protos() {
   const ctr = [0, 4.1, 0];
   const leaves = mergeGeometries([
     crown(1.7, [0, 4.2, 0], ctr, 2), crown(1.25, [1.1, 3.6, 0.3], ctr, 2), crown(1.2, [-0.9, 3.7, -0.6], ctr, 2), crown(1.1, [0.2, 5.1, -0.2], ctr, 2), crown(0.9, [-0.4, 4.6, 0.9], ctr, 1),
-  ].map((g) => colorGeo(g.toNonIndexed(), [1, 1, 1])));
+  ].map((g) => colorGeo(g.index ? g.toNonIndexed() : g, [1, 1, 1]))); // (icosahedra are non-indexed already)
   const conifer = mergeGeometries([
     colorGeo(new THREE.ConeGeometry(1.7, 3.2, 8).translate(0, 3.0, 0).toNonIndexed(), [1, 1, 1]),
     colorGeo(new THREE.ConeGeometry(1.3, 2.8, 8).translate(0, 4.6, 0).toNonIndexed(), [1, 1, 1]),
@@ -61,7 +61,7 @@ function protos() {
   const bctr = [0, 0.5, 0];
   const shrub = mergeGeometries([
     crown(0.75, [0, 0.6, 0], bctr, 1), crown(0.55, [0.55, 0.42, 0.2], bctr, 1), crown(0.5, [-0.5, 0.4, -0.25], bctr, 1),
-  ].map((g) => colorGeo(g.toNonIndexed(), [1, 1, 1])));
+  ].map((g) => colorGeo(g.index ? g.toNonIndexed() : g, [1, 1, 1]))); // (icosahedra are non-indexed already)
   // drink vending machine (front +z): a body tinted per machine, then a lit display of bottles and a coin panel
   const vendBody = mergeGeometries([
     colorGeo(new THREE.BoxGeometry(1.0, 1.82, 0.72).translate(0, 0.91, 0).toNonIndexed(), [0.95, 0.95, 0.95]),

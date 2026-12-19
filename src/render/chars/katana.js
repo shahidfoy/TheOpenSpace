@@ -47,8 +47,13 @@ export async function retargetKatanaVrm(vrm) {
   const pre = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => ['k_' + k, v]));
   for (const [k, c] of Object.entries(r.clips)) c.name = 'k_' + k;
   // walking behind the block: the Mixamo walk's legs under the held guard
+  let walkClip = null;
   try {
-    const walk = retargetPack(await loadPack('loco'), vrmRig(vrm), ['walk']).clips.walk;
+    const loco = await loadPack('loco'), lr = retargetPack(loco, vrmRig(vrm), ['walk']);
+    const walk = lr.clips.walk;
+    // the plain walk too, for walking pace on foot (a part-pushed stick): its stride speed on this body, m/s
+    const wj = loco.json.clips.walk;
+    if (walk && wj?.travel?.[0] > 0) { walkClip = walk.clone(); walkClip.name = 'walk'; walkClip.speed = (wj.travel[0] * lr.scale) / wj.dur; }
     const lower = ['hips', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'leftToes', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot', 'rightToes']
       .map((b) => vrm.humanoid.getNormalizedBoneNode(b)?.name).filter(Boolean);
     if (walk && r.clips.block) {
@@ -57,7 +62,7 @@ export async function retargetKatanaVrm(vrm) {
       r.meta.clips.block_walk = { dur: walk.duration, swings: [], two: new Float32Array(Math.ceil(walk.duration * 30) + 2).fill(two) };
     }
   } catch (e) { console.warn('guard walk unavailable', e); }
-  return { clips: Object.values(r.clips), meta: { ...r.meta, clips: pre(r.meta.clips) }, rm: pre(r.rm), grip: r.grip, height: r.meta.height };
+  return { clips: Object.values(r.clips), meta: { ...r.meta, clips: pre(r.meta.clips) }, rm: pre(r.rm), grip: r.grip, height: r.meta.height, walk: walkClip };
 }
 
 // ---------------- moves from the swing data ----------------
