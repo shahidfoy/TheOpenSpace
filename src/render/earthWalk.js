@@ -12,7 +12,7 @@ import { worldOfHeight } from './chars/bullets.js';
 // pistol (chars/katana.js): street fights are in osm/streetFight.js.
 
 const CHAR_KEY = 'openspace_char';
-const _v = new THREE.Vector3(), _d = new THREE.Vector3();
+const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3();
 
 export class EarthWalk {
   constructor(view) {
@@ -20,7 +20,7 @@ export class EarthWalk {
     this.active = false;
     this.ch = null; this.ctrl = null;
     this.cols = []; this.colT = 0;
-    this.camYaw = 0; this.camPitch = 0.22; this.camDist = 4.2;
+    this.camYaw = 0; this.camPitch = 0.12; this.camDist = 3.5;
     this.loading = null;
   }
 
@@ -123,7 +123,13 @@ export class EarthWalk {
     const want = head.clone().addScaledVector(dir, dist);
     want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.35);
     if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * 14));
-    camera.lookAt(head);
+    // frame like the references: aim a little above the head, so you stand just below the middle of the screen with
+    // the street ahead in view (less so when the camera is pulled in close or looks down from high)
+    const aim = _a.copy(head); aim.y += 0.3 * THREE.MathUtils.smoothstep(dist, 0.8, 2.4) * (1 - THREE.MathUtils.smoothstep(this.camPitch, 0.5, 1.1));
+    camera.lookAt(aim);
+    // a slightly longer lens than the flight camera's (a portrait screen keeps the wide one)
+    const fov = camera.aspect < 1 ? 62 : 55;
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
     const sk = S?.shake || 0;
     if (sk > 0) { const k = sk * sk * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
     camera.near = 0.08;
