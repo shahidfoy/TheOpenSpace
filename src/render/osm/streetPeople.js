@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { propMaterial } from './osmShaders.js';
+import { personMaterial, personOutline, personRamp, loadPeopleKit } from '../chars/personLook.js';
 
 // ANIME PEDESTRIANS, drawn as instanced parts: one InstancedMesh per part shape (left and right limbs share
 // one), each with a dark inverted-hull twin for the cel outline. Proportions and outfits follow the anime
@@ -165,6 +165,11 @@ function partGeometries() {
       ...[-1, 1].map((x) => new THREE.CylinderGeometry(0.042, 0.042, 0.04, 12).rotateZ(Math.PI / 2).translate(x * 0.1, -0.05, -0.02))]),
     clip: new THREE.BoxGeometry(0.035, 0.012, 0.014).rotateZ(0.5).translate(-0.085, 0.07, -0.095),
   };
+  // parts that only the sculpted kit (people.glb) tells apart; until it loads they borrow the simple shapes
+  g.torsoF = g.torso.clone();
+  g.hoodie = g.jacket.clone();
+  g.upperJ = new THREE.CapsuleGeometry(0.056, UPPER - 0.06, 3, 8).translate(0, -UPPER / 2, 0);
+  g.foreJ = new THREE.CapsuleGeometry(0.05, FORE - 0.06, 3, 8).translate(0, -FORE / 2, 0);
   return g;
 }
 
@@ -329,6 +334,13 @@ function makeLook(w = {}) {
   // no two the same: every colour drifts a little
   for (const k of ['jacket', 'shirt', 'legs', 'skirt', 'shoes', 'bagC', 'hatC', 'scarfC']) vary(L[k]);
   vary(L.hairC, 0.015, 0.1, 0.05); vary(L.skin, 0.008, 0.05, 0.025);
+  // the details the sculpted kit shows: a print on the tee, a contrast trim, a sneaker's sole and side panel, a face
+  const lum = (c) => c.getHSL(_hsl).l;
+  if (['street', 'y2k', 'casual'].includes(arch) && chance(arch === 'casual' ? 0.35 : 0.7)) L.printC = C(lum(L.shirt) > 0.55 ? pick([0x161618, 0x161618, ...ACCENT]) : pick([0xf4f4f2, 0xf4f4f2, ...ACCENT]));
+  if (!L.trim && (arch === 'street' || arch === 'casual') && chance(0.35)) L.trim = C(pick(ACCENT));
+  L.soleC = C(lum(L.shoes) < 0.3 ? (chance(0.75) ? 0xf2f2f2 : 0x18181b) : chance(0.2) ? pick(ACCENT) : 0xf2f2f2);
+  if (chance(0.5)) L.panelC = C(pick(lum(L.shoes) > 0.6 ? [...ACCENT, 0x18181b, 0x2a2d36] : [0xf2f2f2, ...ACCENT]));
+  L.face = +weighted(fem ? { 0: 6, 2: 2.5, 3: 1 } : { 1: 6, 2: 3, 3: 0.8 });
   L.sig = sig(L);
   // the older fields other code reads
   L.outfit = L.bottom === 'skirt' || L.bottom === 'longSkirt' ? 'skirt' : arch === 'office' ? 'suit' : 'casual';
@@ -344,36 +356,55 @@ const EYE = new THREE.Color(P.eyes), WOOD = new THREE.Color(0xe8e4dc), CHAIR = n
 const SHINE = new THREE.Color(0xffffff), CHAIN = new THREE.Color(0xb8bcc4), STRAP = new THREE.Color(0x1a1a1e);
 const _W = new THREE.Matrix4();
 
-// a dark back-face shell a little bigger than the part: the anime outline (thicker further away, so it reads)
-function outlineMaterial() {
-  const m = new THREE.MeshBasicMaterial({ color: 0x1b1a22, side: THREE.BackSide });
-  m.name = 'street-person-outline';
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `
-      vec4 vpO = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-      vec3 transformed = position + normal * clamp(0.006 + 0.0011 * length(vpO.xyz), 0.0, 0.05);`);
+// the colours a look's zones take that the look itself doesn't name (trims, soles, prints), worked out once
+const _dc = new THREE.Color();
+function derive(L) {
+  const dk = (c, k) => c.clone().multiplyScalar(k);
+  return {
+    trim: L.trim || dk(L.jacket, 0.62),
+    string: L.trim || C(0xf2f2f2),
+    rib: dk(L.shirt, 0.86),
+    print: L.printC || L.shirt,
+    sole: L.soleC || (L.shoes.getHSL(_hsl).l > 0.6 ? C(0xe8e8e8) : C(0xf4f4f4)),
+    panel: L.panelC || L.shoes,
+    bootSole: C(0x141416),
+    band: L.trim || L.socks,
+    pocket: dk(L.jacket, 0.78),
+    strap: dk(L.bagC, 0.55),
+    tie: L.headC || C(0xd8282e),
   };
-  return m;
 }
 
 export class PeopleRenderer {
   constructor(U, ramp, group, max) {
     this.max = max;
-    const G = partGeometries(), out = outlineMaterial();
+    const G = partGeometries(), out = personOutline(U);
     this.geo = G;
+    this.hi = false; // the sculpted kit has arrived
     const twoSided = new Set(['skirt', 'hood', 'mask', 'coat', 'longSkirt', 'sailor', 'beret', 'vest', 'stripe']);
     const noLine = new Set(['eyes', 'skirt', 'longSkirt', 'coat', 'glasses', 'tie', 'sailor', 'ribbon', 'belt', 'eyesBig', 'eyeShine', 'brows', 'stripe', 'chain', 'thighStrap', 'crossbody', 'clip', 'band', 'vest', 'thighSock', 'bootShaft', 'phonesNeck', 'catEars']);
-    const per = { thigh: 2, shin: 2, shoe: 2, upper: 2, fore: 2, hand: 2, chair: 2, thighWide: 2, shinWide: 2, shorts: 2, upperPuff: 2, forePuff: 2, sleeveCap: 2, thighSock: 2, boot: 2, bootShaft: 2, stripe: 2 };
+    const per = { thigh: 2, shin: 2, shoe: 2, upper: 2, fore: 2, hand: 2, chair: 2, thighWide: 2, shinWide: 2, shorts: 2, upperPuff: 2, forePuff: 2, sleeveCap: 2, thighSock: 2, boot: 2, bootShaft: 2, stripe: 2, upperJ: 2, foreJ: 2 };
+    // one material per kind of part (same shader program); the head's samples the face atlas
+    const pr = personRamp();
+    this.mat = { s: personMaterial(U, pr), ds: personMaterial(U, pr, { side: THREE.DoubleSide }), face: personMaterial(U, pr, { face: true }) };
+    this.twoSided = twoSided;
     this.m = {};
     for (const [k, geo] of Object.entries(G)) {
       const n = max * (per[k] || 1);
-      const mat = propMaterial(U, ramp, twoSided.has(k) ? { side: THREE.DoubleSide } : {}, twoSided.has(k) ? 'street-person-ds' : 'street-person');
+      const mat = k === 'head' ? this.mat.face : twoSided.has(k) ? this.mat.ds : this.mat.s;
       const mesh = new THREE.InstancedMesh(geo, mat, n);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.setColorAt(0, new THREE.Color());
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      // two more colours per person and part (a jacket's trim, a sneaker's sole, the eyes and brows) and a variant
+      const c2 = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      const c3 = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      const misc = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('iCol2', c2); geo.setAttribute('iCol3', c3); geo.setAttribute('iMisc', misc);
       // small parts inside a bigger one's silhouette add nothing to the shadow but a draw call
       mesh.castShadow = !['eyes', 'eyesBig', 'eyeShine', 'brows', 'clip', 'stripe', 'chain', 'thighStrap', 'thighSock', 'bootShaft', 'crossbody', 'catEars', 'band',
-        'phonesNeck', 'phonesH', 'crop', 'vest', 'sleeveCap', 'glasses', 'tie', 'ribbon', 'belt', 'collar', 'mask', 'scarf', 'neck', 'hand', 'phone'].includes(k);
+        'phonesNeck', 'phonesH', 'crop', 'vest', 'sleeveCap', 'glasses', 'tie', 'ribbon', 'belt', 'collar', 'mask', 'scarf', 'neck', 'hand', 'phone',
+        'head', 'hips', 'shoe', 'hood'].includes(k); // (the head is under its hair)
       mesh.frustumCulled = false;
       mesh.count = 0;
       group.add(mesh);
@@ -381,12 +412,28 @@ export class PeopleRenderer {
       if (!noLine.has(k)) {
         line = new THREE.InstancedMesh(geo, out, n);
         line.instanceMatrix = mesh.instanceMatrix; // same transforms
+        line.instanceColor = mesh.instanceColor; // tinted by the part's colour
         line.frustumCulled = false;
         line.count = 0;
         group.add(line);
       }
-      this.m[k] = { mesh, line, n: 0 };
+      this.m[k] = { mesh, line, n: 0, c2, c3, misc };
     }
+    // the sculpted parts replace the simple ones as soon as they arrive (the simple ones stay as the fallback)
+    loadPeopleKit().then((kit) => kit && this.upgrade(kit));
+  }
+
+  upgrade(kit) {
+    for (const [k, geo] of Object.entries(kit)) {
+      const v = this.m[k];
+      if (!v) continue;
+      for (const a of ['iCol2', 'iCol3', 'iMisc']) geo.setAttribute(a, v.mesh.geometry.getAttribute(a));
+      v.mesh.geometry = geo;
+      if (v.line) v.line.geometry = geo;
+      // the kit's garments are closed shells with real thickness: no need to draw their insides
+      if (this.twoSided.has(k)) v.mesh.material = this.mat.s;
+    }
+    this.hi = true;
   }
 
   begin() { for (const v of Object.values(this.m)) v.n = 0; }
@@ -396,15 +443,23 @@ export class PeopleRenderer {
       // a part nobody is wearing this frame isn't drawn at all (not even set up for a draw of nothing)
       v.mesh.visible = v.n > 0;
       if (v.line) { v.line.count = v.n; v.line.visible = v.n > 0; }
+      if (!v.n) continue;
       v.mesh.instanceMatrix.needsUpdate = true;
-      if (v.mesh.instanceColor) v.mesh.instanceColor.needsUpdate = true;
+      v.mesh.instanceColor.needsUpdate = true;
+      v.c2.needsUpdate = true; v.c3.needsUpdate = true; v.misc.needsUpdate = true;
     }
   }
-  put(k, M, col) {
+  // one part: its matrix, its colour, and (for parts with zones) a second and third colour and a variant
+  put(k, M, col, c2 = col, c3 = col, misc = 0, sk = 0) {
     const v = this.m[k];
     if (v.n >= v.mesh.instanceMatrix.count) return;
-    v.mesh.setMatrixAt(v.n, M);
-    v.mesh.setColorAt(v.n, col);
+    const i = v.n;
+    v.mesh.setMatrixAt(i, M);
+    v.mesh.setColorAt(i, col);
+    c2.toArray(v.c2.array, i * 3);
+    c3.toArray(v.c3.array, i * 3);
+    v.misc.array[i * 2] = misc;
+    v.misc.array[i * 2 + 1] = sk; // 1: this part is bare skin (warm shade); its kit mesh's skin zones only count then
     v.n++;
   }
   // local joint transform: J = parent · T(x, y, z) · R(rx, ry, rz)
@@ -418,6 +473,7 @@ export class PeopleRenderer {
   //   film (a phone held up at you), cower (crouched, arms over the head) }
   draw(s) {
     const L = s.look, sc = s.scale * (L.size || 1), ph = s.phase, g = s.gait, bw = L.build || 1;
+    const D = L.derived ||= derive(L), SK = L.skin;
     const bottom = L.bottom || (L.outfit === 'skirt' ? 'skirt' : 'trousers');
     const top = L.top || (L.jacketOn ? (L.hood ? 'hoodie' : 'jacket') : 'shirt');
     const skirtish = bottom === 'skirt' || bottom === 'longSkirt', wide = bottom === 'wide', shorts = bottom === 'shorts';
@@ -435,13 +491,14 @@ export class PeopleRenderer {
       const knee = sit ? -Math.PI / 2 : -Math.max(0, -Math.sin(ph + (side > 0 ? Math.PI : 0) + 0.6)) * (0.55 + 0.7 * run) - 0.04;
       const thighA = sit ? Math.PI / 2 - 0.05 : a;
       this.joint(_J, _B, side * 0.085 * bw, HIP, 0, thighA, 0, side * -0.03);
-      this.put(wide ? 'thighWide' : 'thigh', _J, skirtish || shorts ? L.skin : L.legs);
+      this.put(wide ? 'thighWide' : 'thigh', _J, skirtish || shorts ? SK : L.legs, undefined, undefined, 0, skirtish || shorts ? 1 : 0);
       if (shorts) this.put('shorts', _J, L.legs);
-      if (L.thighHigh && (skirtish || shorts)) this.put('thighSock', _J, L.socks);
+      if (L.thighHigh && (skirtish || shorts)) this.put('thighSock', _J, L.socks, D.band);
       if (L.strap && side > 0 && (skirtish || shorts)) this.put('thighStrap', _J, STRAP);
       this.joint(_K, _J, 0, -THIGH, 0, knee);
-      this.put(wide ? 'shinWide' : 'shin', _K, skirtish || (shorts && L.thighHigh) ? L.socks : shorts ? L.skin : L.legs);
-      if (L.boots) { this.put('boot', _K, L.shoes); if (!wide) this.put('bootShaft', _K, L.shoes); } else this.put('shoe', _K, L.shoes);
+      const shinC = skirtish || (shorts && L.thighHigh) ? L.socks : shorts ? SK : L.legs;
+      this.put(wide ? 'shinWide' : 'shin', _K, shinC, undefined, undefined, 0, shinC === SK ? 1 : 0);
+      if (L.boots) { this.put('boot', _K, L.shoes, D.bootSole, D.bootSole); if (!wide) this.put('bootShaft', _K, L.shoes, CHAIN); } else this.put('shoe', _K, L.shoes, D.sole, D.panel);
     }
     // body
     const lean = (s.lean || 0) + run * 0.22 + (sit ? -0.08 : 0) + (s.cower > 0 ? 0.45 : 0) + (L.old && !sit ? 0.12 : 0);
@@ -454,10 +511,11 @@ export class PeopleRenderer {
     this.joint(_J, _B, 0, HIP, 0, -lean); // torso frame
     const T = _M.copy(_J); // (the arms hang from the unscaled frame)
     _J.multiply(widen);
-    this.put('torso', _J, L.shirt);
-    if (top === 'jacket' || top === 'blazer' || top === 'hoodie' || top === 'track') this.put('jacket', _J, L.jacket);
-    else if (top === 'crop') this.put('crop', _J, L.jacket);
-    else if (top === 'vest') this.put('vest', _J, L.jacket);
+    this.put(L.fem ? 'torsoF' : 'torso', _J, L.shirt, D.rib, D.print);
+    if (top === 'jacket' || top === 'blazer' || top === 'track') this.put('jacket', _J, L.jacket, D.trim);
+    else if (top === 'hoodie') this.put('hoodie', _J, L.jacket, D.string);
+    else if (top === 'crop') this.put('crop', _J, L.jacket, D.trim);
+    else if (top === 'vest') this.put('vest', _J, L.jacket, D.pocket);
     else if (top === 'puffer') this.put('puffer', _J, L.jacket);
     else if (top === 'coat') {
       this.put('coat', _J, L.jacket); this.put('collar', _J, L.jacket);
@@ -465,7 +523,7 @@ export class PeopleRenderer {
     } else if (top === 'sailor') { this.put('sailor', _J, L.jacket); this.put('ribbon', _J, L.ribbonC || L.jacket); }
     if (top === 'hoodie') this.put('hood', _J, L.jacket);
     if (L.tie) this.put('tie', _J, L.tieC || L.jacket);
-    if (L.bag === 'backpack') this.put('backpack', _J, L.bagC);
+    if (L.bag === 'backpack') this.put('backpack', _J, L.bagC, D.strap);
     if (L.bag === 'crossbody') this.put('crossbody', _J, L.bagC);
     // arms swing opposite the legs; elbows bent a little (more when running)
     for (const side of [-1, 1]) {
@@ -473,16 +531,17 @@ export class PeopleRenderer {
       const own = side > 0 ? s.armR : s.armL; // a fighter's arm, posed by its move
       const a = own != null ? own : cower ? 2.55 : film ? 1.3 : sit ? 0.7 : -side * sw * 0.85 + (s.armsUp || 0);
       const puff = top === 'puffer';
-      this.joint(_K, T, side * (puff ? 0.205 : 0.19) * bw, SHOULDER - HIP, 0, a, 0, side * (0.1 + (outer ? 0.04 : 0) + (puff ? 0.05 : 0)));
+      this.joint(_K, T, side * (puff ? 0.205 : 0.19) * bw, SHOULDER - HIP, 0, a, 0, side * (this.hi ? 0.065 + (outer ? 0.035 : 0) + (puff ? 0.06 : 0) : 0.1 + (outer ? 0.04 : 0) + (puff ? 0.05 : 0)));
       const sleeve = outer ? L.jacket : L.shirt, bare = top === 'tee';
-      this.put(puff ? 'upperPuff' : 'upper', _K, bare ? L.skin : sleeve);
+      const jk = outer && !puff;
+      this.put(puff ? 'upperPuff' : jk ? 'upperJ' : 'upper', _K, bare ? SK : sleeve, D.trim, undefined, 0, bare ? 1 : 0);
       if (bare) this.put('sleeveCap', _K, L.shirt);
       if (top === 'track' || (top === 'crop' && L.trim)) { _R.makeScale(side, 1, 1); this.put('stripe', _R.premultiply(_K), L.trim || L.shirt); }
       const elbow = own != null ? (side > 0 ? s.elbowR : s.elbowL) ?? 0.3 : cower ? 1.9 : film ? 1.25 : sit ? 0.6 : 0.25 + run * 0.9;
       this.joint(_R.identity(), _K, 0, -UPPER, 0, elbow);
       const fore = _R.clone();
-      this.put(puff ? 'forePuff' : 'fore', fore, bare ? L.skin : sleeve);
-      this.put('hand', fore, L.skin);
+      this.put(puff ? 'forePuff' : jk ? 'foreJ' : 'fore', fore, bare ? SK : sleeve, D.trim, undefined, 0, bare ? 1 : 0);
+      this.put('hand', fore, SK, SK, SK, 0, 1);
       if (film || (side > 0 && s.phone)) this.put('phone', fore, PHONE);
       if (side > 0 && s.weapon) {
         this.put(s.weapon, fore, s.weaponC || WEAPON);
@@ -490,23 +549,24 @@ export class PeopleRenderer {
         const len = this.geo[s.weapon].userData.len;
         if (s.tip) s.tip.copy(len ? _p.copy(WEAPON_TIP).multiplyScalar(len).add(_s.set(0, -FORE - 0.02, 0)) : _p.set(0, -FORE - 0.2, 0)).applyMatrix4(fore);
       }
-      if ((L.bag === 'shoulderBag' || L.bag === 'tote' || L.bag === 'crossbody') && side > 0) { this.joint(_R, T, 0.2 * bw + (puff ? 0.03 : 0), SHOULDER - HIP - 0.08, 0.02, 0, 0, 0.05); this.put(L.bag === 'crossbody' ? 'shoulderBag' : L.bag, _R, L.bagC); }
+      if ((L.bag === 'shoulderBag' || L.bag === 'tote' || L.bag === 'crossbody') && side > 0) { this.joint(_R, T, 0.2 * bw + (puff ? 0.03 : 0), SHOULDER - HIP - 0.08, 0.02, 0, 0, 0.05); this.put(L.bag === 'crossbody' ? 'shoulderBag' : L.bag, _R, L.bagC, D.strap); }
     }
     // head: neck, face, eyes, hair
     this.joint(_K, T, 0, HEAD - HIP - 0.13, 0);
-    this.put('neck', _K, L.skin);
+    this.put('neck', _K, SK, SK, SK, 0, 1);
     if (L.scarf) this.put('scarf', _K, L.scarfC);
     if (L.neckPhones) this.put('phonesNeck', _K, L.accC);
     this.joint(_K, T, 0, HEAD - HIP, -run * 0.03, run * 0.15 - (s.look2 || 0), s.turn || 0, 0);
-    _K.multiply(_W.makeScale(1.08, 1.08, 1.08)); // slightly large heads, as in the references
-    this.put('head', _K, L.skin);
-    if (L.eyeC) {
+    const hs = this.hi ? 1.04 : 1.08; // the sculpted head and hair carry their own volume
+    _K.multiply(_W.makeScale(hs, hs, hs));
+    this.put('head', _K, SK, L.eyeC || EYE, L.hairC, L.face ?? (L.fem ? 0 : 1), 1);
+    if (this.hi) { /* the face (eyes, brows, mouth) is in the head's atlas */ } else if (L.eyeC) {
       this.put('eyesBig', _K, L.eyeC);
       this.put('eyeShine', _K, SHINE);
       this.put('brows', _K, L.browC ||= L.hairC.clone().multiplyScalar(0.55));
     } else this.put('eyes', _K, EYE);
-    this.put(L.hair, _K, L.hairC);
-    if (L.hat) this.put(L.hat, _K, L.hatC);
+    this.put(L.hair, _K, L.hairC, D.tie);
+    if (L.hat) { if (this.hi) _K.multiply(_W.makeScale(1.1, 1.1, 1.1)); this.put(L.hat, _K, L.hatC); }
     if (L.headAcc && !L.hat) this.put(L.headAcc, _K, L.headC || L.accC);
     if (L.phones) this.put('phonesH', _K, L.accC);
     if (L.glasses) this.put('glasses', _K, GLASSES);
