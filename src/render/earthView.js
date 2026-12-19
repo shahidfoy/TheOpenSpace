@@ -1299,7 +1299,7 @@ export class EarthView {
     const car = new Car(t.type);
     if (t.paint != null) car.paint = t.paint;
     this.scene.add(car.group);
-    car.place(t.pos.x, t.pos.z, t.yaw, (a, b) => this.standAtXZ(a, b));
+    car.place(t.pos.x, t.pos.z, t.yaw, (a, b) => this.standAtXZ(a, b, t.pos.y));
     this.walk.stop();
     this.drive.enter(car);
     this.police.crime('jack', t.pos.x, t.pos.z);

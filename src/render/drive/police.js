@@ -59,7 +59,7 @@ export class Police {
     for (const c of this.view.life.cars) {
       if (!c.live || c.type !== 'police' || Math.hypot(c.pos.x - x, c.pos.z - z) > 150 || this.cops.length >= this.want()) continue;
       this.view.life.park(c);
-      this.addCop(c.pos.x, c.pos.z, c.yaw);
+      this.addCop(c.pos.x, c.pos.z, c.yaw, c.pos.y);
     }
   }
 
@@ -73,9 +73,10 @@ export class Police {
 
   want() { return [0, 1, 2, 3, 4, 5][this.stars]; }
 
-  addCop(x, z, yaw) {
+  // hint: the height it is at (a patrol car, or the road it starts on), so on a bridge it starts on the deck
+  addCop(x, z, yaw, hint) {
     const c = new Car('police');
-    c.place(x, z, yaw, (a, b) => this.view.standAtXZ(a, b));
+    c.place(x, z, yaw, (a, b) => this.view.standAtXZ(a, b, hint));
     c.ai = { stuckT: 0, backT: 0, flash: Math.random() * 6 };
     this.view.scene.add(c.group);
     this.cops.push(c);
@@ -90,7 +91,7 @@ export class Police {
       if (!r) continue;
       let yaw = Math.atan2(r.dx, -r.dz);
       if (Math.sin(yaw) * (P.x - r.x) - Math.cos(yaw) * (P.z - r.z) < 0) yaw += Math.PI;
-      return this.addCop(r.x, r.z, yaw);
+      return this.addCop(r.x, r.z, yaw, this.view.osm.roadHeightAt(r));
     }
     return null;
   }
@@ -124,7 +125,6 @@ export class Police {
     this.colT -= dt;
     if (this.colT <= 0) { this.view.osm.collidersNear(P.x, P.z, 220, this.cols); this.view.osm.postsNear(P.x, P.z, 160, this.cols); this.colT = 0.3; }
     while (this.cops.length < this.want()) if (!this.spawnCop(P)) break;
-    const ground = (a, b) => this.view.standAtXZ(a, b);
     let seen = false, near = Infinity;
     for (const c of [...this.cops]) {
       const rx = P.x - c.pos.x, rz = P.z - c.pos.z, d = Math.hypot(rx, rz);
@@ -158,6 +158,8 @@ export class Police {
       if (c.ai.backT > 0) { c.ai.backT -= dt; I.throttle = -1; I.steer = -Math.sign(err || 1); }
       else if (I.throttle > 0 && Math.abs(c.speed) < 1.2) { if ((c.ai.stuckT += dt) > 1.2) { c.ai.backT = 1.1; c.ai.stuckT = 0; } }
       else c.ai.stuckT = 0;
+      // the surface under each wheel at the level the car is on (a bridge deck, or the street under it)
+      const ground = (a, b) => this.view.standAtXZ(a, b, c.pos.y);
       c.update(Math.min(dt, 0.05), I, { ground, cols: this.cols });
       if (player.car) this.ram(player.car, c);
       for (const o of this.cops) if (o !== c) this.ram(c, o, true);

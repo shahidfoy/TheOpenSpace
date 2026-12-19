@@ -427,6 +427,15 @@ void roadDry(inout vec3 alb) {
   float k = floor(along / 32.0);
   bool poles = (asia || am) && cls > 3.5 && cls < 6.5;
   bool lamps = (dense && cls < 5.5) || cls < 2.5 || poles;
+  if (kd > 3.5) { // ---- a bridge's concrete: u 0 its sides and parapets, 0.5 the parapet's top, 1 the slab's underside, 2 columns
+    float u = vRUv.x;
+    vec3 con = vec3(0.6, 0.59, 0.56) * (0.9 + 0.12 * vn(vPw.xz * 0.35 + vPw.y * 0.5)) * (0.96 + 0.06 * vn(vPw.xz * 3.1));
+    con *= 1.0 - 0.1 * band(fract(along / 24.0), 0.0, 0.01, fwa / 24.0) * near(fwa, 0.2); // joints between the deck's sections
+    con *= u > 1.5 ? 0.82 : u > 0.75 ? 0.5 : u > 0.25 ? 1.05 : 0.88; // shade: under the deck it's dark
+    con = mix(con, con * vec3(0.78, 0.8, 0.76), smoothstep(0.4, 0.9, vn(vPw.xz * 0.08 + vec2(vPw.y * 0.2)))); // weathering
+    alb = pow(con, vec3(2.2));
+    return;
+  }
   if (kd > 2.5) { // ---- sidewalk: u = metres from the kerb
     float u = vRUv.x;
     vec3 pave = vec3(0.62, 0.6, 0.56);

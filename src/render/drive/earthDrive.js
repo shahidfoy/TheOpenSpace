@@ -405,7 +405,8 @@ export class EarthDrive {
     const cu = this.view.app.state.earth?.custom?.[type]; // your garage's paint and underglow
     if (cu) car.applyCustom(cu);
     this.view.scene.add(car.group);
-    const ground = (a, b) => this.view.standAtXZ(a, b);
+    const hint = r ? this.view.osm.roadHeightAt(r) : undefined; // on a bridge: its deck, not the street below
+    const ground = (a, b) => this.view.standAtXZ(a, b, hint);
     if (r) {
       let yaw = Math.atan2(r.dx, -r.dz);
       if (Math.cos(yaw - yawHint) < 0) yaw += Math.PI;
@@ -552,7 +553,7 @@ export class EarthDrive {
     // time: a few frames of hit-stop on a big crash; slow motion while flying high off a jump
     if (c.impact) { if (c.impact > 14) this.hitStop = 0.05 + Math.min(0.08, c.impact / 400); this.fx.sparkBurst(c, c.impact); c.impact = 0; }
     this.hitStop -= dtReal;
-    const g0 = this.view.standAtXZ(c.pos.x, c.pos.z);
+    const g0 = this.view.standAtXZ(c.pos.x, c.pos.z, c.pos.y);
     this.airT = c.air ? this.airT + dtReal : 0;
     const big = c.air && this.airT > 0.3 && c.pos.y - g0 > 2.5;
     this.slow += ((big ? 0.35 : 1) - this.slow) * Math.min(1, dtReal * (big ? 4 : 8));
@@ -560,7 +561,8 @@ export class EarthDrive {
     const dt = dtReal * this.timeScale;
     this.colT -= dt;
     if (this.colT <= 0) { this.view.osm.collidersNear(c.pos.x, c.pos.z, 120, this.cols); this.view.osm.postsNear(c.pos.x, c.pos.z, 60, this.cols); this.colT = 0.2; }
-    const ground = (x, z) => this.view.standAtXZ(x, z);
+    // the surface at the level the car is on: up on a bridge deck it stays on the deck, under it on the street
+    const ground = (x, z) => this.view.standAtXZ(x, z, c.pos.y);
     c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols });
     this.updateRace(dt);
     this.nearMisses(dt);
