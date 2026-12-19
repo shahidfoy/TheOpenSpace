@@ -1,6 +1,7 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import earcut from 'earcut';
+import { LANDMARKS } from '../../data/landmarks.js';
 
 // Decodes one OpenStreetMap vector tile (OpenMapTiles schema, served by OpenFreeMap) into flat geometry
 // buffers, off the main thread. Everything is in tile-local metres: x east, z south from the tile's NW
@@ -97,7 +98,7 @@ class Grid {
   near(x, z) { return this.m.get(Math.floor(x / this.c) * 65536 + Math.floor(z / this.c)) || []; }
 }
 
-function buildings(layer, S, region, pois) {
+function buildings(layer, S, region, pois, skip = []) {
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
   const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
@@ -137,11 +138,21 @@ function buildings(layer, S, region, pois) {
       if (outerNeg === undefined) outerNeg = a < 0;
       if (outerNeg === a < 0 || !polys.length) polys.push([r]); else polys[polys.length - 1].push(r);
     }
+    // a landmark's own parts: the game draws its model there instead. By the centre of the whole part (the
+    // Eiffel Tower's legs are one part of four separate footprints) or of each polygon (Tokyo Tower's body comes
+    // in a part that also holds buildings far off)
+    const inSkip = (cx, cz) => skip.some(([x, z, r]) => (cx - x) ** 2 + (cz - z) ** 2 < r * r);
+    if (skip.length) {
+      let cx = 0, cz = 0, c = 0;
+      for (const r of rings) for (const q of r) { cx += q.x * k; cz += q.y * k; c++; }
+      if (inSkip(cx / (c || 1), cz / (c || 1))) continue;
+    }
     for (const poly of polys) {
       const outer = poly[0];
       let cx = 0, cy = 0;
       for (const q of outer) { cx += q.x; cy += q.y; }
       cx /= outer.length; cy /= outer.length;
+      if (skip.length && inSkip(cx * k, cy * k)) continue;
       if (cx < 0 || cx >= EXT || cy < 0 || cy >= EXT) continue; // the tile that owns the centroid draws it
       const area = Math.abs(ringArea(outer)) * k * k / 2;
       const hash = ((f * 2654435761) ^ (cx * 73856093) ^ (cy * 19349663)) >>> 0;
@@ -841,7 +852,15 @@ self.onmessage = async (e) => {
       const g = f.loadGeometry()[0][0];
       pois.push({ x: g.x * k, z: g.y * k, name: String(name).slice(0, 28), cls: SHOPS.has(p.subclass) ? p.subclass : p.class });
     }
-    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois) : null;
+    // landmarks in this tile (tile metres)
+    const skip = [];
+    for (const L of LANDMARKS) {
+      const fx = ((L.lon + 180) / 360) * N - x;
+      const s2 = Math.sin((L.lat * Math.PI) / 180);
+      const fy = (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y;
+      if (fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) skip.push([fx * S, fy * S, L.clear]);
+    }
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip) : null;
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;

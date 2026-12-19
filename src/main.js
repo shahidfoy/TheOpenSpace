@@ -287,6 +287,12 @@ async function boot() {
   if (app.canEnterShip()) app.setMode('ship');
   // dev only: ?drop=<activity id> (e.g. tokyo-walk) jumps straight to that Earth drop
   const devDrop = import.meta.env.DEV && new URLSearchParams(location.search).get('drop');
+  // (and ?at=<lat>,<lon> moves that drop anywhere, to look at a particular place)
+  const devAt = import.meta.env.DEV && new URLSearchParams(location.search).get('at');
+  if (devDrop && devAt) import('./data/activities.js').then(({ ACTIVITIES }) => {
+    const a = ACTIVITIES.find((x) => x.id === devDrop), [lat, lon] = devAt.split(',').map(Number);
+    if (a && Number.isFinite(lat) && Number.isFinite(lon)) Object.assign(a, { lat, lon });
+  });
   if (devDrop && app.mode === 'ship') setTimeout(() => app.shipView.earthDrop('act', devDrop), 800);
   resize();
   progress(1, 'READY');

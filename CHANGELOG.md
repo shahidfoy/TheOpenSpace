@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Landmarks: the Eiffel Tower, Tokyo Tower and Big Ben (the Elizabeth Tower) now stand at their real places and
+  heights as proper models, in place of the stacked boxes the map made of them: the Eiffel Tower's iron lattice
+  and arches, Tokyo Tower in its orange and white bands, Big Ben with its clock faces and gilded spire. They're
+  drawn from kilometres away, so you see them on the skyline as you come into the city, and at night they're
+  floodlit: the Eiffel Tower glows gold, and the clock faces and the observation decks light up.
 - Building fronts have real depth up close. New York walk-ups carry black iron fire escapes with a landing
   at every storey and stairs between them, Paris has Haussmann stone balconies with wrought-iron railings,
   London has window boxes full of flowers, and Tokyo apartments have AC units on their balconies. They line up

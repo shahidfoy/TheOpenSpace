@@ -145,6 +145,7 @@ def preview(PREVIEW, view=(0.9, -1.4, 0.55), dist=3.0, size=520, suffix=''):
     sh.show_shadows = True
     sc.render.resolution_x, sc.render.resolution_y = size, size
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+    cam.data.clip_end = 100000  # (landmarks are hundreds of metres tall)
     sc.collection.objects.link(cam)
     sc.camera = cam
     for root in [o for o in sc.objects if o.name.startswith('asset_')]:
