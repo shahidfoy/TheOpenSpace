@@ -828,8 +828,6 @@ def torso(name, fem):
         col = p.y - 0.53
         occ = 0.12 * math.exp(-((p.y - 0.25) / 0.03) ** 2) * (1 if p.z < 0 else 0) * (0 if fem else 0.5)
         occ += 0.15 * smoothstep(0.12, 0.16, abs(p.x)) * math.exp(-((p.y - 0.42) / 0.05) ** 2)
-        if fem:
-            occ += 0.18 * math.exp(-((p.y - 0.28) / 0.02) ** 2) * (1 if p.z < -0.08 else 0)
         # the print on the chest: a bold original mark in the third colour (a ring and a bar)
         g = -0.05
         if p.z < -0.04:
