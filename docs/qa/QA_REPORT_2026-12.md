@@ -333,3 +333,63 @@ tile host is blocked here), a software GPU, so every timing is relative.
 - **Props near cell corners** can vanish at high quality (a distance rule that predates this round).
 - **Car tilt on steep hills** reaches about 40 degrees on the Tokyo test hill; main shows the same (38 degrees).
 - Rooftop fences and antennas, menu boards and cables outside Asia are not done.
+
+---
+
+# Round 5: pedestrians from the game's own character models (Dec 2026)
+
+The maintainer found the pedestrians still too blocky and asked why the main character models couldn't be used for
+them. They can, with two limits: each is a full rigged model, roughly 20 to 40 times the drawing work of an instanced
+pedestrian, and the game ships 3 characters in 12 outfits, so a whole crowd of them would be slow and full of the same
+faces. So the people nearest the camera use the real models and the crowd beyond uses a smoother instanced kit.
+
+## Changed
+
+**Near tier** (`chars/npcVrm.js`, new; `streetPeople.js` and `streetLife.js` hand-off; `vrmChar.js` exports only)
+- The nearest people in view (8 on HIGH, 9 on ULTRA, 4 on LOW) are drawn as VRM figures: they join inside 26 m and
+  leave past 31 m, a newcomer only replaces someone at least 4 m farther, and at most two join per frame. The
+  instanced copy hides on the same frame the figure appears, and the figure takes over position, yaw, height, walk
+  phase and pose.
+- Each model loads once in the background and is slimmed for the street: meshes merged per material, one skeleton,
+  face morphs dropped, outline twins merged, the shadow drawn as one mesh. Figures are pooled clones that share
+  geometry, textures and clips; only their clothes, hair and skin materials are cloned to recolour them.
+- No spring bones or VRM runtime per figure; clip poses are copied onto the bones directly. One stride phase, advanced
+  by distance over stride length, drives walk and sprint, so planted feet don't slide (drift 0.07 to 0.13 m/s while
+  walking, from heel-to-toe roll). Sit, phone, call, cheer, point and cower are posed over the clips.
+- Variety: men use Kuro (his face paint and tattoos painted out), women use Remi in hoodie, dress or rider and Rachael
+  goth; the outfit the player wears is never used; swimsuits, costumes and revealing outfits are left out. Hair, top,
+  bottom, shoes and skin are recoloured from the pedestrian's own look, and height follows their size.
+
+**Far kit** (`blender/build_people.py` and `public/models/people.glb`, 51 parts to 58; `chars/personLook.js`; 9 lines of
+`streetPeople.js`)
+- Tapered limbs with rounded ends at every joint (no gaps at bent knees and elbows), sloped shoulders on the torso and
+  every jacket, flared hems, a filled crotch, hands with fingers, shoes with heel and toe shape, and new caps, beanies,
+  bucket hats and berets built to fit over the hair, with the hair tucked under them in the shader.
+- Faces drawn larger and sharper at 10 to 30 m, a hair highlight that widens with distance, and a soft top light per
+  part so garments aren't flat blocks of colour.
+
+![Nearby pedestrians before (top) and after (bottom)](r5-near-pedestrians-before-after.jpg)
+
+![Street crowd before (top) and after (bottom)](r5-crowd-before-after.jpg)
+
+![Pedestrians at 12 m before (top) and after (bottom)](r5-far-kit-before-after.jpg)
+
+## Checked
+
+- Build passes; no script errors.
+- Cost on HIGH with a 40-person crowd: the 8 figures add 129 draw calls and about 458k triangles (4 figures on LOW:
+  65 calls, 232k). The far kit is +5% triangles with the same draw calls. The near tier's CPU work is 0.3 to 0.6 ms
+  per frame. Each model takes about 450 ms to prepare in the background on the first street visit.
+- In a 25 s live walk, 12 people entered the near tier and none flickered back after leaving. No pedestrians in
+  buildings or on the road.
+
+## Still open
+
+- **Same faces:** with only three base characters, nearby men all share Kuro's face and most women Remi's. More
+  models whose licence allows redistribution would fix this. Candidates found but not downloadable from this test
+  environment: the CC0 VRoid Studio sample models (AvatarSample D to G, Sendagaya Shino, Sakurada Fumiriya, base
+  male and female, by VRoid Project) and the CC0 "Shikigami Collection" (4 characters by Karindou, on itch.io).
+- Hair and skirts on the near figures don't sway (no spring bones), outlines are lighter than the kit's, and bags,
+  hats and glasses don't carry over at the swap, so a person's silhouette changes at about 26 to 31 m.
+- Fight poses stay on the instanced figure; hand-posed sitting can clip slightly.
+- The far kit still has a long torso and short legs, and faces beyond about 20 m are two dots.
