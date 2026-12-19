@@ -1019,3 +1019,33 @@ body.photo-mode .radio-banner, body.photo-mode .toasts { display: none !importan
 .table.garage-list .row:has(> :nth-child(3):last-child) { grid-template-columns: minmax(0, 1fr) auto auto; }
 .garage-list .row > span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .garage-list .row .btn.sm { width: auto; flex: none; padding-left: 10px; padding-right: 10px; }
+
+/* ---------- the title screen and attract mode (ui/titleScreen.js) ---------- */
+body.title-on #ui, body.title-on .wanted, body.title-on .toasts, body.title-on #overlay, body.title-on .ship-hud, body.title-on .sh-btns, body.title-on .radio-banner { display: none !important; }
+.title-screen { position: fixed; inset: 0; z-index: 80; color: #fff; cursor: pointer; user-select: none; transition: opacity 0.8s; }
+.title-screen.gone { opacity: 0; pointer-events: none; }
+.ts-bars { position: absolute; inset: 0; pointer-events: none; border: solid #000; border-width: 6vh 0; box-shadow: inset 0 0 18vh rgba(0,0,0,.55); }
+.ts-logo { position: absolute; left: 6vw; top: 14vh; transform: skewX(-8deg); transition: transform 0.6s, top 0.6s; }
+.ts-logo small { display: inline-block; padding: 3px 10px; background: #f5d21f; color: #111; font: 700 12px var(--mono); letter-spacing: 0.18em; }
+.ts-logo h1 { margin: 8px 0 6px; font: 900 italic clamp(44px, 9vw, 120px)/0.86 system-ui, sans-serif; letter-spacing: -0.02em; text-shadow: 6px 6px 0 #111, 0 0 40px rgba(0,0,0,.5); }
+.ts-logo h1 span { color: #f5d21f; }
+.ts-logo p { margin: 0; font: 600 clamp(12px, 1.4vw, 16px) var(--mono); letter-spacing: 0.12em; text-shadow: 0 1px 6px #000; }
+.ts-press { position: absolute; left: 0; right: 0; bottom: 14vh; text-align: center; font: 700 14px var(--mono); letter-spacing: 0.3em; text-shadow: 0 1px 8px #000; animation: tsblink 1.4s ease-in-out infinite; }
+@keyframes tsblink { 50% { opacity: 0.25; } }
+.ts-menu { position: absolute; left: 6vw; bottom: 14vh; display: none; flex-direction: column; align-items: flex-start; gap: 10px; }
+.title-screen.menu .ts-press { display: none; }
+.title-screen.menu .ts-menu { display: flex; animation: tin 0.3s ease-out; }
+.ts-start { padding: 14px 46px 14px 30px; border: 0; background: #f5d21f; color: #111; font: 900 italic 26px system-ui, sans-serif; letter-spacing: 0.06em; clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%); cursor: pointer; box-shadow: 6px 6px 0 #111; }
+.ts-start:hover { background: #fff; }
+.ts-menu small { max-width: 340px; font: 600 12px var(--mono); letter-spacing: 0.06em; opacity: 0.85; text-shadow: 0 1px 6px #000; }
+.ts-tag { position: absolute; right: 5vw; bottom: calc(6vh + 4vh); display: flex; flex-direction: column; align-items: flex-end; opacity: 0; transform: skewX(-11deg); }
+.title-screen.tag-in .ts-tag { animation: tstag 6s ease-out forwards; }
+@keyframes tstag { 0% { opacity: 0; transform: skewX(-11deg) translateX(40px); } 8%, 80% { opacity: 1; transform: skewX(-11deg); } 100% { opacity: 0; transform: skewX(-11deg); } }
+.ts-tag b { padding: 2px 22px; background: #111; font: 900 italic clamp(28px, 4.4vw, 60px) system-ui, sans-serif; border-right: 8px solid #f5d21f; }
+.ts-tag i { padding: 4px 22px; background: #f5d21f; color: #111; font: 700 clamp(11px, 1.2vw, 15px) var(--mono); font-style: normal; text-transform: uppercase; }
+.ts-curtain { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: #0b0b10; opacity: 0; pointer-events: none; transition: opacity 0.7s; }
+.title-screen.cut .ts-curtain { opacity: 1; transition-duration: 0.35s; }
+.ts-curtain b { padding: 4px 34px; background: #f5d21f; color: #111; font: 900 italic clamp(40px, 8vw, 110px) system-ui, sans-serif; transform: skewX(-11deg); box-shadow: 8px 8px 0 #2a2a33; }
+.ts-curtain i { font: 700 14px var(--mono); letter-spacing: 0.4em; font-style: normal; opacity: 0.8; }
+.title-screen.cut .ts-logo { top: 6vh; }
+@media (max-width: 700px) { .ts-logo { top: 10vh; } .ts-tag { right: 4vw; bottom: 22vh; } .ts-menu { bottom: 10vh; } }

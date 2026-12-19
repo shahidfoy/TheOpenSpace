@@ -191,7 +191,7 @@ export class Hud {
 
     // B: board your ship / step out on EVA · C: cycle camera views
     addEventListener('keydown', (e) => {
-      if (e.repeat || this.panel || photo.active || e.target.closest?.('input,textarea')) return;
+      if (e.repeat || this.panel || photo.active || document.body.classList.contains('title-on') || e.target.closest?.('input,textarea')) return;
       if (e.code === 'KeyB') this.act('craft');
       else if (e.code === 'KeyG' && this.app.canEnterShip()) this.act('enterShip');
       else if (e.code === 'KeyC') this.act('camView');

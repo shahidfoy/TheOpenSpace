@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A title screen. Behind the logo, the camera tours real cities on their real streets: the Shibuya Scramble
+  and Times Square at night, the Eiffel Tower at golden hour, Westminster and Tokyo Tower. Each shot shows the
+  live weather, with a ZZZ-style title card between cities while the next one loads, and the radio playing
+  underneath. Press any key or tap, then START, to board Eden. Add `?notitle` to the address to skip it.
 - Photo mode (press O, or the phone's CAMERA tab). The world freezes and you can orbit the camera anywhere
   around you, zoom, pan and roll. You can also set the field of view, the time of day, the outline and the
   vignette, and pick a filter (ZZZ, MANGA halftone, FILM, NEON, NOIR) and a frame (cinema bars, a postcard with

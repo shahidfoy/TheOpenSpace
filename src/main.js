@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { audio } from './audio/audio.js';
 import { radio } from './audio/radio.js';
 import { photo } from './ui/photoMode.js';
+import { title } from './ui/titleScreen.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -298,8 +299,13 @@ async function boot() {
   if (devDrop && app.mode === 'ship') setTimeout(() => app.shipView.earthDrop('act', devDrop), 800);
   resize();
   progress(1, 'READY');
-  if (!state.seenIntro) app.hud.showIntro();
-  else if (away > 60000) app.hud.toast(`Welcome back. ${fmtDur(away)} passed · your drones kept working.`, 'good');
+  const greet = () => {
+    if (!state.seenIntro) app.hud.showIntro();
+    else if (away > 60000) app.hud.toast(`Welcome back. ${fmtDur(away)} passed · your drones kept working.`, 'good');
+  };
+  // the title screen tours real cities behind the logo (skipped by the dev drops, ?notitle, or with nothing to show)
+  if (!devDrop && !new URLSearchParams(location.search).has('notitle') && QUALITY[app.quality].post) title.open(app, greet);
+  else greet();
 
   addEventListener('visibilitychange', () => { if (document.hidden) { lastCloud = 0; app.save(); } });
   addEventListener('pagehide', () => app.save());
@@ -334,6 +340,9 @@ async function boot() {
       view.update(dt, S.simNow(state));
       // the atmospheric flight carries on while you look at the map (hands off the controls)
       if (app.flight === 'earth') app.earthView.update(dt, IDLE_INPUT);
+    } else if (title.active) {
+      view.update(dt, IDLE_INPUT);
+      title.update(dt);
     } else if (photo.active && app.mode === 'earth') {
       // photo mode: the world holds still (a tiny step keeps the sky, lights and streaming alive), the photo camera on top
       view.update(1e-5, IDLE_INPUT);
@@ -380,7 +389,7 @@ async function boot() {
     const ev = app.earthView, earthOn = app.mode === 'earth';
     const near = onStreet && ev.life?.peds ? ev.life.peds.reduce((n, p) => n + (p.pos && p.pos.distanceToSquared(ev.camera.position) < 900 ? 1 : 0), 0) : 0;
     audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, Math.min(1, near / 14), earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0, dt);
-    radio.update(dt, { on: earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal, context: radioContext });
+    radio.update(dt, { on: title.active || (earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal), context: radioContext });
     adapt(dt);
   }
   requestAnimationFrame(frame);
