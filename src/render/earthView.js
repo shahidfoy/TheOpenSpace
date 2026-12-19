@@ -259,7 +259,8 @@ void main(){
     float k = uStreet * (1.0 - smoothstep(700.0, 2600.0, vDist)) * (1.0 - vWater);
     float g = albedo.g - max(albedo.r, albedo.b);
     float lum = dot(albedo, vec3(0.3, 0.59, 0.11));
-    vec3 pave = vec3(0.3, 0.3, 0.29) * (0.85 + 0.3 * clamp(lum * 3.0, 0.0, 1.0));
+    // (as pale as the drawn pavements: the leftover ground between roads must read as more pavement, not holes)
+    vec3 pave = vec3(0.56, 0.55, 0.52) * (0.92 + 0.16 * clamp(lum * 3.0, 0.0, 1.0));
     // plaza paving close up: 1.2 m slabs in a running bond, each a touch lighter or darker, with dark joints
     vec2 tq = vW.xz / vec2(1.2, 0.6);
     tq.x += 0.5 * mod(floor(tq.y), 2.0);
@@ -267,7 +268,7 @@ void main(){
     float tFade = 1.0 - smoothstep(0.15, 0.5, max(tw.x, tw.y));
     float tj = max(1.0 - smoothstep(0.0, 0.04 + tw.x, min(tf.x, 1.0 - tf.x)), 1.0 - smoothstep(0.0, 0.07 + tw.y, min(tf.y, 1.0 - tf.y)));
     float th = fract(sin(dot(tc, vec2(12.9898, 78.233))) * 43758.5453);
-    pave *= 1.0 + tFade * (0.1 * (th - 0.5) - 0.2 * tj);
+    pave *= 1.0 + tFade * (0.08 * (th - 0.5) - 0.12 * tj);
     albedo = mix(albedo, mix(pave, vec3(0.13, 0.3, 0.08), smoothstep(0.0, 0.035, g)), k);
     kSt = k;
   }
@@ -275,12 +276,12 @@ void main(){
   float ndl = max(dot(N, L), 0.0);
   vec3 col = albedo * (vec3(1.0, 0.96, 0.9) * ndl * 1.25 * uDay + uSky * (0.35 * uDay) + vec3(0.025, 0.03, 0.045));
   // lit like the street materials (soft sun, neutral blue-grey fill) so the ground matches them
-  col = mix(col, albedo * (vec3(1.0, 0.96, 0.9) * ndl * 0.72 * uDay + vec3(0.34, 0.37, 0.46) * uDay + vec3(0.03, 0.035, 0.06)), kSt);
+  col = mix(col, albedo * (vec3(1.0, 0.96, 0.9) * ndl * 0.72 * uDay + vec3(0.34, 0.37, 0.46) * uDay + vec3(0.035, 0.06, 0.17) * (1.0 - uDay) + vec3(0.03, 0.035, 0.06)), kSt); // (at night as lit as the streets' own paving)
   // night side: real city lights (NASA Black Marble via the 2k Earth night map)
   vec3 lights = texture2D(uLights, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   // (down in the streets the real lamps and windows light the ground instead: the 1 km satellite glow would
   // paint whole blocks flat orange)
-  col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - vWater) * (1.0 - 0.94 * kSt);
+  col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - vWater) * (1.0 - smoothstep(0.0, 0.4, kSt));
   if (vWater > 0.5) {
     vec3 V = normalize(uCam - vW);
     float sp = pow(max(dot(reflect(-L, vec3(0.0, 1.0, 0.0)), V), 0.0), 120.0);

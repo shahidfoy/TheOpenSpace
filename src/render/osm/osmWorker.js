@@ -1015,9 +1015,28 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       const q = pointAt(pts, run, s);
       let hit = false;
       for (const seg of near(q.x, q.z, q.nx, q.nz, hw, C)) if (bx.has(seg.id) && cut(seg, q.x, q.z, q.nx, q.nz, hw, cw[seg.id].hw + 0.3)) { hit = true; break; }
-      if (!hit) return Math.max(5, d + 0.5);
+      if (!hit) return zebraClear(C, pts, run, s0, sg, Math.max(5, d + 0.5));
     }
     return 40;
+  };
+  // the zebra crossing (and stop line) come just past where the junction ends (r): moved on a little, up to 12 m,
+  // until its 4 m band lies on no other carriageway (a slip road, a second junction close by), so two crossings are
+  // never painted over each other. Where it can't be cleared it stays put (the more important road covers it).
+  const ZB = [0.5, 2, 3.5, 4.5];
+  const zebraClear = (C, pts, run, s0, sg, r) => {
+    const total = run[run.length - 1];
+    const clear = (r2) => ZB.every((o) => {
+      const s = s0 + sg * (r2 - 5 + 5 + o);
+      if (s < 0 || s > total) return true;
+      const q = pointAt(pts, run, s);
+      for (const seg of near(q.x, q.z, q.nx, q.nz, C.hw, C)) if (cut(seg, q.x, q.z, q.nx, q.nz, C.hw, cw[seg.id].hw + 0.3)) return false;
+      return true;
+    });
+    for (let e = 0; e <= 12; e += 1) {
+      if (s0 + sg * (r + e + 5) < 0 || s0 + sg * (r + e + 5) > total) break;
+      if (clear(r + e)) return r + e;
+    }
+    return r;
   };
   // is (x, z) on another carriageway than C (a prop standing there would be in the road)
   const onRoad = (x, z, C) => {
