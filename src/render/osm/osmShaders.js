@@ -723,7 +723,13 @@ export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, ...opts });
   m.name = name;
   return bind(m, U, (sh) => {
-    vertexPatch(sh);
+    // a kit piece drawn in one go (streetKit 'all'): its painted parts (aBase 1) keep their colour, the rest take
+    // the instance's tint (a geometry without aBase reads 0: tinted all over, as before)
+    vertexPatch(sh, 'attribute float aBase;');
+    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+#if defined( USE_INSTANCING_COLOR ) && defined( USE_COLOR )
+  vColor.xyz = mix(vColor.xyz, color.xyz, aBase);
+#endif`);
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`);
   });
 }

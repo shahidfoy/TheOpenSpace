@@ -244,13 +244,14 @@ export class StreetProps {
         const A = K[name];
         if (!cnt[t] || !A) return null;
         const r = {};
-        for (const [k, mat] of [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
+        for (const [k, mat] of A.all ? [['all', this.mat], ['glow', this.glowMat]] : [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
           if (!A[k]) continue;
           const m = new THREE.InstancedMesh(A[k], mat, cnt[t]);
+          m.name = `${name}:${k}`;
           // only the tall pieces cast shadows (trees, lamps, poles, signals, roof tanks): small furniture's would be
           // a few pixels, for a second full pass over it
           m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || (t >= 14 && t <= 17) || t === 19 || t === 20); m.receiveShadow = true;
-          if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3), 3);
+          if (k === 'tint' || k === 'all') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3), 3);
           cg.add(m);
           r[k] = m;
         }
@@ -279,7 +280,7 @@ export class StreetProps {
         const P2 = (k) => (mk[k] ? mk[k].clone().applyMatrix4(M) : null);
         signals.push({ x, y, z, rot, lamps: [P2('lamp_0'), P2('lamp_1'), P2('lamp_2')], stop: P2('walk_stop'), go: P2('walk_go') });
       }
-      if (r.tint) {
+      if (r.tint || r.all) {
         const s2 = ROOFTOP(type) ? 0.5 : seed;
         if (type === 0) {
           // the season, from the shared uniform: crowns turn red, orange and gold through autumn (Tokyo's ginkgos
@@ -307,11 +308,11 @@ export class StreetProps {
         else if (type === 18) pick(region.asia ? [[0.95, 0.76, 0.15]] : region.americas ? [[0.95, 0.76, 0.15], [0.5, 0.52, 0.55]] : [[0.16, 0.17, 0.19], [0.5, 0.52, 0.55]], s2);
         else C.setRGB(1, 1, 1);
       }
-      for (const k of ['base', 'tint', 'glow']) {
+      for (const k of ['base', 'tint', 'all', 'glow']) {
         const m = r[k];
         if (!m) continue;
         m.setMatrixAt(m.count, M);
-        if (k === 'tint') m.setColorAt(m.count, C);
+        if (k === 'tint' || k === 'all') m.setColorAt(m.count, C);
         m.count++;
       }
     }

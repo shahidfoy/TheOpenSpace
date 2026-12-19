@@ -17,7 +17,7 @@ import { streetKit } from './streetKit.js';
 const NEAR = 100;
 const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140 };
 const QSCALE = { low: 0.4, high: 0.7, ultra: 1 }; // the share of each pool used, by the quality setting
-const SHADOW = new Set(['fescape_a', 'fescape_b', 'balc_jp']); // (balcony shadows would cost a second pass over thousands)
+const SHADOW = new Set(['fescape_a', 'fescape_b']); // (balcony shadows would cost a second pass over thousands)
 // balcony panels (frosted white, pale grey-blue, cream, sage) and downpipes (grey, cream, dark, rust brown)
 const PANELS = [[0.92, 0.93, 0.92], [0.74, 0.8, 0.84], [0.93, 0.88, 0.78], [0.76, 0.82, 0.74], [0.86, 0.84, 0.8]];
 const PIPES = [[0.62, 0.63, 0.64], [0.88, 0.85, 0.78], [0.22, 0.23, 0.25], [0.55, 0.36, 0.28]];
@@ -47,13 +47,14 @@ export class FacadeKit {
       const A = K[name];
       if (!A) continue;
       P[name] = [];
-      for (const k of ['base', 'tint']) {
+      for (const k of A.all ? ['all'] : ['base', 'tint']) {
         if (!A[k]) continue;
         const m = new THREE.InstancedMesh(A[k], this.mat, cap);
+        m.name = `facade:${name}:${k}`;
         m.count = 0; m.frustumCulled = false;
         m.castShadow = SHADOW.has(name); m.receiveShadow = true;
-        if (k === 'tint') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
-        m.userData.tint = k === 'tint';
+        if (k !== 'base') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+        m.userData.tint = k !== 'base';
         g.add(m);
         P[name].push(m);
       }
