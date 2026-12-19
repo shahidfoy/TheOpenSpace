@@ -28,11 +28,12 @@ export function streetUniforms() {
     uFog: { value: new THREE.Color(0.62, 0.74, 0.9) },
     uFogK: { value: 0 },
     uAmb: { value: new THREE.Color(0.3, 0.33, 0.4) }, // the soft blue fill that keeps shadows readable
+    uSeason: { value: new THREE.Vector2(0.1, 0) }, // fallen leaves 0..1, cherry blossom petals 0..1 (from the real date)
   };
 }
 
 const COMMON = /* glsl */ `
-uniform vec3 uAmb; uniform float uNight; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK;
+uniform vec3 uAmb; uniform float uNight; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason;
 varying vec3 vPw; varying vec3 vNw; varying float vDist;
 float hh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -332,6 +333,38 @@ const ROADS = /* glsl */ `
 varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind;
 vec3 rEmit = vec3(0.0);
 void roadDry(inout vec3 alb);
+// GROUND DECALS: what a street collects. Each is drawn only while its detail is bigger than a pixel, so far
+// pavements stay calm instead of shimmering.
+float near(float fw, float size) { return 1.0 - smoothstep(size * 0.25, size * 0.6, fw); }
+// fallen leaves (autumn, blown into drifts) and cherry blossom petals (Tokyo in spring); k: how much lands here
+void fallen(inout vec3 c, vec2 p, float k, bool petals) {
+  float lv = uSeason.x * k, pt = petals ? uSeason.y * k : 0.0;
+  if (lv + pt < 0.01) return;
+  float fw0 = fwidth(p.x);
+  float clump = vn(p * 0.4) * 0.7 + vn(p * 1.7) * 0.3;
+  // far away: just the colour of the drifts
+  float farK = 1.0 - near(fw0, 0.05);
+  c = mix(c, vec3(0.74, 0.5, 0.2), farK * 0.45 * lv * smoothstep(0.35, 0.75, clump));
+  c = mix(c, vec3(0.98, 0.82, 0.86), farK * 0.4 * pt * smoothstep(0.35, 0.75, clump));
+  if (farK > 0.99) return;
+  for (int j = 0; j < 2; j++) {
+    vec2 q = p / 0.28 + float(j) * vec2(0.37, 0.61);
+    vec2 cid = floor(q) + float(j) * 31.0, f = fract(q) - 0.5;
+    float dens = min(1.0, (lv + pt) * (0.1 + 1.3 * smoothstep(0.3, 0.8, clump)));
+    if (hh(cid) > dens) continue;
+    bool petal = hh(cid + 4.4) * (lv + pt) < pt;
+    vec2 d = f - (vec2(hh(cid + 1.3), hh(cid + 2.1)) - 0.5) * 0.45;
+    float a = hh(cid + 3.7) * 6.283;
+    d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d;
+    float sz = petal ? 0.1 : 0.17 + 0.12 * hh(cid + 5.5); // in cell units (0.28 m)
+    float e = length(d / vec2(sz, sz * (petal ? 0.75 : 0.55)));
+    float m = 1.0 - smoothstep(0.85, 1.0 + fwidth(e), e);
+    float hc = hh(cid + 6.1);
+    vec3 col = petal ? vec3(1.0, 0.8, 0.86) : hc < 0.35 ? vec3(0.92, 0.5, 0.12) : hc < 0.7 ? vec3(0.96, 0.78, 0.18) : vec3(0.62, 0.32, 0.12);
+    col *= 1.0 - 0.25 * step(abs(d.y), 0.012) * (petal ? 0.0 : 1.0); // a leaf's midrib
+    c = mix(c, col, m * (1.0 - farK));
+  }
+}
 // WET ROADS: after rain (and with a light sheen on any city night) the asphalt darkens and puddles gather in
 // the dips; the puddles mirror the sky by angle and smear every street light into a long streak towards you
 void road(inout vec3 alb) {
@@ -380,7 +413,40 @@ void roadDry(inout vec3 alb) {
     float joints = max(band(fract(t.x), 0.0, 0.06, fwidth(t.x)), band(fract(t.y), 0.0, 0.06, fwidth(t.y))) * (1.0 - smoothstep(0.1, 0.4, fwidth(t.y)));
     pave *= 0.94 + 0.08 * hh(floor(t)) - 0.12 * joints;
     pave = mix(pave, vec3(0.76, 0.75, 0.72), step(u, 0.3));     // kerb stones
-    pave *= 1.0 - 0.35 * band(u, 0.0, 0.08, fwidth(u));          // the kerb's shadow line
+    float fwu = fwidth(u);
+    // Tokyo: the yellow tactile guide strip down the pavement, ribbed along the way you walk
+    if (asia && dense) {
+      float strip = box2(vec2(u, 0.0), vec2(1.05, -1.0), vec2(1.35, 1.0), vec2(fwu));
+      float rib = band(fract((u - 1.05) / 0.075), 0.5, 0.45, fwu / 0.075) * near(fwu, 0.075);
+      float tile = band(fract(along / 0.3), 0.0, 0.04, fwa / 0.3) * near(fwa, 0.3);
+      pave = mix(pave, vec3(0.95, 0.74, 0.12) * (1.0 - 0.18 * rib - 0.2 * tile), strip);
+    }
+    // utility covers: small square plates, some iron with a grip pattern, some concrete-filled
+    float ck = floor(along / 13.0), ch = hh(vec2(ck, cls + 7.7));
+    if (ch < 0.55) {
+      float sz = ch < 0.25 ? 0.3 : 0.2;
+      vec2 cp = vec2(u - (0.7 + ch * 1.4), along - (ck * 13.0 + 3.0 + ch * 7.0));
+      vec2 fwc = vec2(fwu, fwa);
+      float cv = box2(cp, vec2(-sz), vec2(sz), fwc);
+      float rim = cv - box2(cp, vec2(-sz + 0.035), vec2(sz - 0.035), fwc);
+      float grip = step(0.5, fract((cp.x + cp.y) / 0.06)) * near(fwu, 0.06);
+      vec3 plate = ch < 0.3 ? vec3(0.4, 0.39, 0.38) * (0.92 + 0.12 * grip) : pave * 0.92;
+      pave = mix(pave, mix(plate, vec3(0.34), rim), cv);
+    }
+    // chewing gum, pressed flat: thickest in busy western cities (Tokyo's pavements stay clean)
+    {
+      vec2 gq = vPw.xz / 0.5, gc = floor(gq), gf = fract(gq) - 0.5;
+      float gumK = asia ? 0.02 : dense ? 0.2 : 0.06;
+      if (hh(gc + 11.3) < gumK * (0.5 + smoothstep(2.5, 0.5, u))) {
+        float r = length(gf - (vec2(hh(gc + 1.7), hh(gc + 2.9)) - 0.5) * 0.6) * 0.5;
+        float sg = 0.012 + 0.012 * hh(gc + 5.1), fr = fwidth(r);
+        pave *= 1.0 - 0.32 * (1.0 - smoothstep(sg - fr, sg + fr, r)) * near(fr, 0.02);
+      }
+    }
+    // a damp stain or two under the drips and bins
+    pave *= 1.0 - 0.07 * smoothstep(0.62, 0.8, vn(vPw.xz * 0.45 + 3.1));
+    fallen(pave, vPw.xz, 0.5 + 0.8 * smoothstep(1.5, 0.3, u), asia);
+    pave *= 1.0 - 0.35 * band(u, 0.0, 0.08, fwu);          // the kerb's shadow line
     alb = pow(pave, vec3(2.2));
     if (lamps) {
       float side = poles ? 1.0 : (mod(k, 2.0) > 0.5 ? 1.0 : -1.0);
@@ -408,6 +474,7 @@ void roadDry(inout vec3 alb) {
   if (kd > 1.5) { // ---- footpath / track: pale concrete slabs
     alb = vec3(0.66, 0.64, 0.6) * (0.95 + 0.08 * vn(vPw.xz * 0.8));
     alb *= 1.0 - 0.1 * band(fract(along / 1.5), 0.0, 0.04, fwa / 1.5);
+    fallen(alb, vPw.xz, 1.0, asia);
     alb = pow(alb, vec3(2.2));
     return;
   }
@@ -436,6 +503,41 @@ void roadDry(inout vec3 alb) {
     iron *= 1.0 - 0.45 * band(r, 0.3, 0.035, fr);
     asph = mix(asph, iron, cover);
   }
+  // cracks, and the black tar that seals them: wandering lines over older stretches
+  {
+    vec2 cp = vPw.xz;
+    float n = vn(cp * 0.55 + vec2(vn(cp * 1.9), vn(cp * 1.9 + 7.0)) * 0.9);
+    float old = smoothstep(0.66, 0.8, vn(cp * 0.07 + 13.0)) * (asia ? 0.35 : 1.0); // Tokyo keeps its roads tidy
+    float fn = fwidth(n);
+    float crack = (1.0 - smoothstep(0.003, 0.003 + fn, abs(n - 0.5))) * near(fn, 0.006);
+    float seal = (1.0 - smoothstep(0.006, 0.006 + fn, abs(n - 0.5))) * smoothstep(0.5, 0.65, vn(cp * 0.2 + 5.0)) * near(fn, 0.012);
+    asph = mix(asph, vec3(0.3, 0.3, 0.32), max(seal * 0.5, crack * 0.4) * old * near(max(fwx, fwa), 0.05)); // close up only
+  }
+  // patch repairs: darker, newer rectangles cut into a lane, outlined by their seams
+  {
+    float pk = floor(along / 19.0), ph = hh(vec2(pk, cls + 21.0));
+    if (ph < (asia ? 0.08 : 0.18)) {
+      float pl = 0.9 + ph * 8.0, pw = 0.5 + hh(vec2(pk, 2.0)) * 0.9;
+      vec2 pp = vec2(lc + (hh(vec2(pk, 4.0)) - 0.5) * 0.6, along - (pk * 19.0 + 4.0 + ph * 20.0));
+      vec2 fwp = vec2(fwx, fwa);
+      float pt = box2(pp, vec2(-pw, -pl), vec2(pw, pl), fwp);
+      float seam = pt - box2(pp, vec2(-pw + 0.06, -pl + 0.06), vec2(pw - 0.06, pl - 0.06), fwp);
+      asph = mix(asph, asph * 0.9, pt);
+      asph = mix(asph, vec3(0.32), seam * 0.45);
+    }
+  }
+  // drain grates in the gutter, both sides, every 25 m or so
+  if (cls < 6.5 && hw > 2.5) {
+    float gk = floor(along / 25.0), gh = hh(vec2(gk, cls + 31.0));
+    float gx = abs(x) - (hw - 0.32);
+    vec2 gp = vec2(gx, along - (gk * 25.0 + 6.0 + gh * 12.0 + (x > 0.0 ? 7.0 : 0.0)));
+    vec2 fwg = vec2(fwx, fwa);
+    float gr = box2(gp, vec2(-0.2, -0.42), vec2(0.2, 0.42), fwg);
+    if (gr > 0.0) {
+      float slot = band(fract(gp.y / 0.07), 0.5, 0.45, fwa / 0.07) * near(fwa, 0.07) * box2(gp, vec2(-0.15, -0.37), vec2(0.15, 0.37), fwg);
+      asph = mix(asph, mix(vec3(0.33, 0.32, 0.31), vec3(0.06), slot), gr);
+    }
+  }
   float dj = min(vJn.x, vJn.y);
   bool box = dj < 5.0;                                  // inside the junction: no lane paint
   vec3 white = vec3(0.86), yellow = vec3(0.86, 0.6, 0.08);
@@ -458,9 +560,26 @@ void roadDry(inout vec3 alb) {
     pc = white;
   }
   if (dense && cls > 1.5 && cls < 5.5 && dj > 8.9 && dj < 9.35) paint = max(paint, step(0.0, oneway ? 1.0 : -x)); // stop line
+  // straight-ahead arrows in the lanes coming up to the stop line
+  if (dense && cls > 1.5 && cls < 5.5 && dj > 12.0 && dj < 17.5 && lanes > 0.5) {
+    float lcx = (floor((x + hw) / lw) + 0.5) * lw - hw;
+    if (oneway || lcx < 0.0) {
+      float a = dj - 12.0; // 0 at the tip, pointing at the junction
+      float head = smoothstep(-fwa, fwa, a) * (1.0 - smoothstep(1.5 - fwa, 1.5 + fwa, a)) * (1.0 - smoothstep(-fwx, fwx, abs(lc) - a / 1.5 * 0.45));
+      float shaft = smoothstep(1.5 - fwa, 1.5 + fwa, a) * (1.0 - smoothstep(5.0 - fwa, 5.0 + fwa, a)) * band(lc, 0.0, 0.18, fwx);
+      paint = max(paint, max(head, shaft));
+      pc = white;
+    }
+  }
+  // the paint wears through where the tyres run: crossings and arrows go patchy in the wheel paths
+  float wp = band(fl2, 0.27, 0.2, fwx / lw) + band(fl2, 0.73, 0.2, fwx / lw);
+  paint *= 1.0 - 0.55 * min(wp, 1.0) * smoothstep(0.3, 0.7, vn(vPw.xz * 2.3)) * near(fwx, 0.1);
   // worn paint
   paint *= 0.8 + 0.2 * vn(vPw.xz * 1.7);
-  alb = pow(mix(asph, pc, paint), vec3(2.2));
+  vec3 road = mix(asph, pc, paint);
+  // leaves blow into the gutters
+  fallen(road, vPw.xz, 0.25 + 1.0 * smoothstep(hw - 1.4, hw - 0.2, abs(x)), asia);
+  alb = pow(road, vec3(2.2));
   if (lamps && cls < 6.5) {
     float side = poles ? 1.0 : (mod(k, 2.0) > 0.5 ? 1.0 : -1.0);
     float lx = -side * (hw + 0.55);

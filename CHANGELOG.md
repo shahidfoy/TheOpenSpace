@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The streets follow the real season. Through autumn the street trees turn red, orange and gold (Tokyo's go
+  ginkgo yellow) and their leaves drift along the kerbs and into the gutters; for Tokyo's cherry blossom
+  fortnight in early April some trees flower pink and petals cover the pavements. The date is today's, and the
+  seasons are turned round south of the equator.
+- The ground has more of a city's wear: cracks and tar-sealed seams on older roads, patch repairs, drain grates
+  in the gutters, straight-ahead arrows before the stop lines, and crossings worn through where the tyres run.
+  Pavements get utility covers, chewing gum (not much in Tokyo) and the yellow tactile guide strip on Tokyo's
+  pavements.
 - Landmarks: the Eiffel Tower, Tokyo Tower and Big Ben (the Elizabeth Tower) now stand at their real places and
   heights as proper models, in place of the stacked boxes the map made of them: the Eiffel Tower's iron lattice
   and arches, Tokyo Tower in its orange and white bands, Big Ben with its clock faces and gilded spire. They're

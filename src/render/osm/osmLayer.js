@@ -3,6 +3,22 @@ import { toonRamp, streetUniforms, buildingMaterial, roadMaterial } from './osmS
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
 import { Landmarks } from './landmarks.js';
+
+// the season on the ground, from today's date where you are: fallen leaves through autumn (a few all year),
+// cherry blossom petals for the fortnight they fall in Japan and Korea. Dev: ?season=autumn|blossom|none
+const DEV_SEASON = import.meta.env.DEV ? new URLSearchParams(location.search).get('season') : null;
+const SEASON = new THREE.Vector2();
+function season(lat) {
+  if (DEV_SEASON) return SEASON.set(DEV_SEASON === 'autumn' ? 1 : 0.08, DEV_SEASON === 'blossom' ? 1 : 0);
+  const now = new Date();
+  let doy = (now - new Date(now.getFullYear(), 0, 1)) / 864e5;
+  if (lat < 0) doy = (doy + 182.5) % 365;              // southern hemisphere: seasons turned around
+  const bump = (c, w) => Math.max(0, 1 - Math.abs((((doy - c) % 365) + 547.5) % 365 - 182.5) / w);
+  const tropics = Math.abs(lat) < 23;
+  const leaves = tropics ? 0.06 : 0.08 + 0.92 * Math.min(1, bump(310, 45) * 1.6);  // peaking in early November
+  const blossom = Math.abs(lat) > 30 && Math.abs(lat) < 45 ? Math.min(1, bump(95, 12) * 1.5) : 0; // early April
+  return SEASON.set(leaves, blossom);
+}
 import { setVehicleLook } from '../drive/vehicleModels.js';
 
 // REAL BUILDINGS AND ROADS from OpenStreetMap (© OpenStreetMap contributors), cut into vector tiles by
@@ -88,6 +104,7 @@ export class OsmLayer {
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
+    this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
     this.uCam.value.copy(camPos);
     const night = 1 - day;
     this.U.uNight.value = night;

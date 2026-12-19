@@ -251,7 +251,17 @@ export class StreetProps {
       }
       if (r.tint) {
         const s2 = type >= 16 ? 0.5 : seed;
-        if (type === 0) C.setHSL(0.22 + s2 * 0.08, 0.34 + s2 * 0.16, 0.24 + s2 * 0.1);
+        if (type === 0) {
+          // the season, from the shared uniform: crowns turn red, orange and gold through autumn (Tokyo's ginkgos
+          // go yellow), and in Tokyo's blossom fortnight some trees are cherries in flower
+          const [lv, pt] = this.U ? this.U.uSeason.value.toArray() : [0, 0];
+          const s3 = (seed * 7.31) % 1;
+          if (region.asia && s3 < pt * 0.45) C.setHSL(0.94 + s2 * 0.03, 0.55, 0.74 + s2 * 0.06);
+          else if (s3 < (lv - 0.1) * 0.9) {
+            const hue = region.asia ? 0.12 + s2 * 0.02 : 0.015 + s2 * 0.11;
+            C.setHSL(hue, 0.6 + s2 * 0.15, 0.32 + s2 * 0.1);
+          } else C.setHSL(0.22 + s2 * 0.08, 0.34 + s2 * 0.16, 0.24 + s2 * 0.1);
+        }
         else if (type === 1) C.setHSL(0.36 + s2 * 0.05, 0.45, 0.22 + s2 * 0.06);
         else if (type === 4 || type === 11) C.setHSL(0.26 + s2 * 0.08, 0.36 + s2 * 0.16, 0.2 + s2 * 0.08);
         else if (type === 5) pick(VEND, s2);
