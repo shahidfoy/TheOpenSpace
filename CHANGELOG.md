@@ -106,6 +106,9 @@ All notable changes to this project are documented here. The format follows
   tinted ink lines, and manhole covers and oil stains on the roads.
 
 ### Changed
+- Characters download about half as much: 28 MB for all of them and their outfits, down from 59 MB (each
+  outfit is now 1.4 to 2.6 MB). The textures are WebP, skin weights, joints and UVs are stored compactly, and blend
+  shape changes too small to see are dropped. They look the same: checked side by side with the originals.
 - The playable characters download about 45% less (104 MB → 59 MB across every outfit; Remi 10.4 → 5.5 MB):
   `scripts/slim-vrm.mjs` stores each blend shape as a sparse accessor (just the vertices it moves) instead of a
   dense copy of the whole mesh. It is lossless: every morph target matches the original exactly, and the VRM data
