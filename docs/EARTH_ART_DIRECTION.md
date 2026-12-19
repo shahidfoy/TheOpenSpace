@@ -18,9 +18,10 @@ streets should be checked against the reference images and this list.
 The street look now aims at the urban anime style of Zenless Zone Zero (studied from published art-direction
 coverage, no game assets used):
 
-- **A muted city with loud accents.** Walls, asphalt and glass stay grey, cream and cool blue; colour comes from
-  signs, posters, graffiti, stickers, shutters and clothing in complementary accents (hot pink, cyan, acid
-  yellow, orange, violet). The post grade raises *vibrance*, not saturation, so the greys stay calm.
+- **A warm city with loud accents.** Walls are warm: cream, beige, peach, salmon, terracotta, small tile and painted
+  render, with coloured trims and dark stone plinths; asphalt and glass stay calm. Accent colour comes from signs,
+  posters, awnings, noren, shutters and clothing (hot pink, cyan, acid yellow, orange, violet). The post grade raises
+  *vibrance*, not saturation.
 - **Ink lines.** A depth-based outline pass (`InkShader` in `src/render/post.js`) inks every silhouette and
   crease, heaviest close up and fading into the haze. It runs only at street level and only with post-processing on.
 - **Street culture at eye level.** Ground floors carry roller shutters, layered posters, chunky outlined graffiti,
@@ -69,7 +70,7 @@ The facade style follows where you are (see `region` in `osmWorker.js`):
 | **Light** | Strong warm sun with **hard-edged cast shadows** (poles, wires, people, buildings). Shadows are cool blue-grey, never black. Two or three shading bands (toon ramp), no soft gradients. |
 | **Asphalt** | Pale, warm grey, lighter than real asphalt. Subtle wear. Crisp **white** zebra crossings and lane lines with slightly worn paint. |
 | **Pavements** | Light concrete or paving with a visible kerb. |
-| **Buildings** | Pale concrete, cream and grey-blue facades. Clean window frames, crisp edges. Ground floors are busy shopfronts with dark glass, shutters, awnings and seating. |
+| **Buildings** | Warm cream, peach and tile facades with coloured trims (glass towers stay cool). Clean window frames, crisp edges. Ground floors are busy shopfronts with dark glass, shutters, awnings and seating. |
 | **Signs** | Lots of them, colourful and graphic: fascia boards, vertical hanging signs, billboards, round "24h" style roundels, pictorial signs (e.g. a fish over a restaurant). Real shop names from OSM. |
 | **Street furniture** | Utility poles and **many** sagging overhead wires crossing the street, plus lamps and small signage. |
 | **People** | Stylised anime proportions, clean flat colours (jackets, skirts, sneakers, bags). Plenty in the background: walking, standing, sitting at café tables. |

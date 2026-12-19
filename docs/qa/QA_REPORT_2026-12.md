@@ -242,3 +242,94 @@ feet on the surface (4,320 samples). In the bridge test area, car overlaps happe
 - **Same-class roads** are less than a millimetre apart in depth and may still flicker in the far distance.
 - **Building colours:** the references have warm cream and peach facades; ours stay cooler and greyer. Warming the
   facade palettes is the next biggest step toward them.
+
+---
+
+# Round 4: art direction pass toward the reference look (Dec 2026)
+
+The maintainer sent a full art direction brief (environment, characters, lighting, materials, shaders, camera,
+asset QC, playtesting, performance) with reference screenshots of an anime city action game. Only the general style
+was taken from them: every building, prop, face, outfit and sign here is original (no logos, brand names or sign
+text from that game). The work ran in three parallel streams that were merged into one branch: environment,
+characters, and light/materials/camera. Same test setup and limits as earlier rounds: synthetic map tiles (the real
+tile host is blocked here), a software GPU, so every timing is relative.
+
+## Changed
+
+**Environment** (`osmWorker.js` buildings, shopfronts and cables; `osmShaders.js` facades; `facadeKit.js`;
+`streetProps.js`; `blender/build_street.py` and `public/models/street.glb`, 831 KB)
+- Warm facade palettes for every style, a new Tokyo mid-rise palette, small tile cladding on about 45% of Asian
+  mid-rises, dark stone plinths, coloured trim bands and window surrounds.
+- About 70% of Asian mid-rise ground floors (45% in New York) are shops even without a mapped shop; shopfronts vary
+  by bay (open glass, roller shutter, timber lattice), interiors glow softly by day, home windows read as lived-in.
+- A real shopfront layer per shop: awning modules across its width, noren, lanterns, stools and display cases at food
+  shops, standing signs, plants, crates, vending machines, bikes and scooters; street furniture along walls and
+  kerbs with a set per region; cables strung wall to wall across Asian streets (now drawn as thin tubes).
+- 21 new Blender kit pieces (144 to 830 triangles each). Each kit piece now draws in one call instead of two.
+- Balconies on 85% of Asian apartment walls, some with washing; twice as many AC units; downpipes and meters; all of
+  it kept clear of vertical signs, tenant boards and billboards.
+- On sloping ground, ground floors and their signs follow the street (they used to sink up to 4 m into the hill).
+- Check: of about 470,000 placed items in the loaded Tokyo tiles, none had its centre inside a building or a
+  carriageway.
+
+**Characters** (`blender/build_people.py` and `public/models/people.glb`, 257 KB; `chars/personLook.js`;
+`streetPeople.js`; `chars/vrmChar.js`)
+- A sculpted pedestrian kit (51 parts) replaces the primitive shapes, still instanced, with the same animation: male
+  and female torsos, tapered limbs, mitten hands, anime heads with cheek, jaw and ears, 15 hair styles with fringe
+  sheets and locks, jacket sleeves with coloured hems and cuffs, hoodie, hood, cropped jacket, puffer, long coat,
+  harness vest, pleated and A-line skirts, shorts, wide trousers, sneakers, buckled boots, thigh-high socks, bags.
+- A face atlas drawn at load time (four expressions; iris in the person's eye colour, pupil, two catch-lights,
+  lashes, brows, mouth, blush), a person material with a soft two-tone ramp, a hair highlight band, rim light and
+  crisp trim edges, and outlines tinted by each part's colour and dimmed at night. Primitive parts stay as the
+  fallback until the kit loads.
+- The player character had no outline (the models ship with width 0); it now has one, without touching eyes, lashes
+  or hair cards.
+
+**Light, materials, camera** (`earthView.js`, `post.js`, `osmShaders.js` shared lighting, `main.js`, `earthWalk.js`)
+- Four street lights blended by sun height and cloud: bright day, overcast (flat light, no cast shadows), golden hour
+  and night (navy sky, warm point lights at the four nearest lamps on HIGH and ULTRA). The sun now fades out with its
+  shadows at the horizon. A dev URL parameter `&wx=clear|overcast|rain` forces the weather for testing.
+- A softer toon ramp with one narrow terminator, rim light per material (people, props, cars; not walls or roads),
+  tight highlights on car paint, vending machines, lamps and glass, a cheap depth-based contact shade in the ink pass
+  (HIGH and ULTRA), Neutral tone mapping at street level, lighter vignettes, ink lines that only darken.
+- Walk camera: 3.0 m (was 4.2), lower pitch, aimed above the head so the character stands just below centre, a 55
+  degree lens; finer collision with a margin. In a fast swing past a wall the camera was inside it for 2 of 120
+  frames before and 0 after.
+
+![Shopfront before (top) and after (bottom)](r4-shopfront-before-after.jpg)
+
+![Tokyo street before (top) and after (bottom)](r4-tokyo-street-before-after.jpg)
+
+![Pedestrians before (top) and after (bottom)](r4-pedestrians-before-after.jpg)
+
+![Faces before (top) and after (bottom)](r4-faces-before-after.jpg)
+
+![Golden hour before (left) and after (right)](r4-golden-hour-before-after.jpg)
+
+![Night before (left) and after (right)](r4-night-before-after.jpg)
+
+![Overcast before (left) and after (right)](r4-overcast-before-after.jpg)
+
+## Checked
+
+- Build passes; no script errors in any run.
+- City watch after the merge, New York drive and Tokyo walk: no car overlaps, no cars or pedestrians in buildings,
+  7 of about 4,000 pedestrian samples with feet up to 0.6 m off the surface in each (the same order as before).
+- Draw calls: the street kit merge offsets most of the new props (Tokyo low 508 to 516, high 531 to 546). A crowd of
+  40 sculpted people costs 147 calls (138 before) and about 1.0M triangles (432k before) including outlines and
+  shadows.
+- The light stream measured no extra post pass; the scene render time stayed within noise.
+
+## Still open, for the next round
+
+- **Real map data:** nothing was checked on real tiles or a real GPU, including mobile.
+- **People detail:** clothing folds are baked shading on fairly coarse meshes, hands are mittens, hats are the old
+  shapes scaled up, faces are small at street distance, and there is no distance level of detail (2.4 times the
+  triangles). Pedestrians walk through street furniture.
+- **December sun:** the game uses the real sun, so in New York in December most streets sit in building shadow even
+  at noon and the sunlit warmth of the references shows less.
+- **Night spill:** shops glow, but the warm light spilling onto the pavement in the references isn't there yet.
+- **Road speckle:** the road shader's crack lines alias into a dotted speckle at grazing angles.
+- **Props near cell corners** can vanish at high quality (a distance rule that predates this round).
+- **Car tilt on steep hills** reaches about 40 degrees on the Tokyo test hill; main shows the same (38 degrees).
+- Rooftop fences and antennas, menu boards and cables outside Asia are not done.
