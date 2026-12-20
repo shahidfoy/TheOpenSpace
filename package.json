@@ -20,18 +20,18 @@
   },
   "dependencies": {
     "@mapbox/vector-tile": "^2.0.5",
-    "@pixiv/three-vrm": "^3.5.5",
+    "@pixiv/three-vrm": "^3.6.1",
     "earcut": "^3.2.5",
     "meshoptimizer": "^0.22.0",
     "pbf": "^4.0.2",
     "satellite.js": "^5.0.0",
-    "three": "^0.169.0"
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",
     "draco3dgltf": "^1.5.9",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.6",
     "vite": "^6.4.6"
   },
   "engines": {
