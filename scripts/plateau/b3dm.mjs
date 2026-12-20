@@ -74,7 +74,11 @@ export function primitives(doc, rtc) {
       const idx = I ? Uint32Array.from(I.getArray()) : Uint32Array.from({ length: n }, (_, i) => i);
       let batch = null;
       if (B) { batch = new Uint32Array(n); const w = [0]; for (let i = 0; i < n; i++) { B.getElement(i, w); batch[i] = w[0]; } }
-      out.push({ pos, nrm, idx, batch, material: p.getMaterial() });
+      // (textured tiles: the photo texture's coordinates, and its image, for sampling the real colours)
+      const T = p.getAttribute('TEXCOORD_0'), tex = p.getMaterial()?.getBaseColorTexture();
+      let uv = null;
+      if (T && tex) { uv = new Float32Array(n * 2); const w = [0, 0]; for (let i = 0; i < n; i++) { T.getElement(i, w); uv[i * 2] = w[0]; uv[i * 2 + 1] = w[1]; } }
+      out.push({ pos, nrm, idx, batch, uv, texture: uv ? tex : null, material: p.getMaterial() });
     }
     for (const c of node.listChildren()) visit(c, M);
   };

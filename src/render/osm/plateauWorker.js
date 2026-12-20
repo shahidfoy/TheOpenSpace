@@ -11,12 +11,13 @@ const ROAD_COL = { 1: lin(0x7b7d82), 2: lin(0x808287), 3: lin(0xb9b3a8), 4: lin(
 const FRN_COL = {
   10: lin(0xf2f2ee), 11: lin(0xf2f2ee), 12: lin(0xf2f2ee), 13: lin(0xf0c419), 14: lin(0xe9e9e4), // markings
   20: lin(0xf2c300), 21: lin(0x3c3a38), 22: lin(0x4a4a4a), 23: lin(0x6f6d68),                     // tactile, manhole, gutter, duct
+  24: lin(0xc9c6bf), 25: lin(0xb3b0a8), 26: lin(0x2e2d2b), 45: lin(0xefefeb), 46: lin(0xfff6dc),   // kerb, gutter strip, grate, guard rail, lamp head
   30: lin(0x9aa0a6), 31: lin(0x8c9196), 32: lin(0x7d838a), 33: lin(0x3c4046), 34: lin(0x2f5fb8),   // fence, pole, lamp, signal, sign
   35: lin(0xf4f4f0), 36: lin(0x1f7a4d), 37: lin(0xd8d4cc), 38: lin(0x5b6b7a), 39: lin(0x6b7a86),   // plate, guide sign, board, stop, subway
   40: lin(0x7a6a50), 41: lin(0x4f9a5a), 42: lin(0xc8342c), 43: lin(0xd0d0d0), 44: lin(0x50565c), 49: lin(0x8a8e92),
   60: lin(0x6a4c36), 61: lin(0x4f8a3e), 70: lin(0xb4b2ac),
 };
-const MARK = new Set([10, 11, 12, 13, 14, 20, 21, 22, 23]); // flat on the road: drawn over it
+const MARK = new Set([10, 11, 12, 13, 14, 20, 21, 22, 23, 25, 26]); // flat on the road: drawn over it
 const GROUND = lin(0x9c978e);
 
 // a chunk file: 'PLT1', header length, JSON header, the layers' meshopt buffers; deflated
@@ -31,13 +32,16 @@ async function fetchChunk(url) {
   return { head, body: b.subarray(8 + jl) };
 }
 function decodeLayer(m, body, off) {
-  const V = new Uint8Array(m.v * 12), I = new Uint32Array(m.i);
-  MeshoptDecoder.decodeVertexBuffer(V, m.v, 12, body.subarray(off, off + m.vb));
+  const S = m.s || 12; // (16: with each corner's photo colour and glass share)
+  const V = new Uint8Array(m.v * S), I = new Uint32Array(m.i);
+  MeshoptDecoder.decodeVertexBuffer(V, m.v, S, body.subarray(off, off + m.vb));
   MeshoptDecoder.decodeIndexBuffer(new Uint8Array(I.buffer), m.i, 4, body.subarray(off + m.vb, off + m.vb + m.ib));
   const dv = new DataView(V.buffer), n = m.v;
   const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), code = new Uint16Array(n);
+  const photo = S === 16 ? new Uint8Array(n * 4) : null;
   for (let i = 0; i < n; i++) {
-    const b = i * 12;
+    const b = i * S;
+    if (photo) for (let k = 0; k < 4; k++) photo[i * 4 + k] = V[b + 12 + k];
     pos[i * 3] = m.ox + (dv.getUint16(b, true) / 65535) * m.qs;
     pos[i * 3 + 1] = m.y0 + (dv.getUint16(b + 2, true) / 65535) * m.ys;
     pos[i * 3 + 2] = m.oz + (dv.getUint16(b + 4, true) / 65535) * m.qs;
@@ -45,7 +49,7 @@ function decodeLayer(m, body, off) {
     const x = dv.getInt8(b + 8), y = dv.getInt8(b + 9), z = dv.getInt8(b + 10), l = Math.hypot(x, y, z) || 1;
     nrm[i * 3] = x / l; nrm[i * 3 + 1] = y / l; nrm[i * 3 + 2] = z / l;
   }
-  return { pos, nrm, code, idx: I, next: off + m.vb + m.ib };
+  return { pos, nrm, code, idx: I, photo, next: off + m.vb + m.ib };
 }
 
 // ---------------------------------------------------------------- roof pieces (collision outlines from roof triangles)
@@ -125,6 +129,15 @@ function split(L, test) {
 // buildings: the facade shader's attributes, as the map's buildings have them (osmWorker buildings()): per wall
 // vertex the style, seed, height and flags, window bays along the wall (u) and metres above the base (v); roofs
 // style 21 with their plan position as uv
+// the colour the photos give a corner (sRGB bytes), made linear and nudged toward the game's look: a touch lighter
+// and cleaner than an aerial photo's haze, the hue kept
+const SRGB = new Float32Array(256).map((_, k) => Math.pow(k / 255, 2.2));
+function photoColour(P, i, wall) {
+  let r = SRGB[P[i * 4]], g = SRGB[P[i * 4 + 1]], b = SRGB[P[i * 4 + 2]];
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b, sat = 1.15, lift = wall ? 1.0 : 0.95;
+  r = Math.max(0, l + (r - l) * sat) * lift; g = Math.max(0, l + (g - l) * sat) * lift; b = Math.max(0, l + (b - l) * sat) * lift;
+  return [Math.min(0.9, r), Math.min(0.9, g), Math.min(0.9, b)];
+}
 function buildingAttrs(L, table) {
   const n = L.pos.length / 3;
   const col = new Float32Array(n * 3), fac = new Float32Array(n * 4), uv = new Float32Array(n * 2);
@@ -145,6 +158,7 @@ function buildingAttrs(L, table) {
       fac[i * 4] = 21; fac[i * 4 + 2] = Math.max(0, top - base);
       c = ROOFS_FLAT[ch % ROOFS_FLAT.length];
     }
+    if (L.photo && L.photo[i * 4 + 3]) c = photoColour(L.photo, i, Math.abs(ny) < 0.5);
     col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
   }
   return { col, fac, uv };
