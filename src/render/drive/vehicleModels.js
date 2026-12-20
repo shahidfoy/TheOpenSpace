@@ -215,9 +215,8 @@ function convertKit(scene) {
 // the kit vehicles listed here. Each is fitted to its kit vehicle's box (so the kit's wheels, lights and seat line up),
 // its own baked wheels are cut out (the kit's spin and steer), and it's shaded with the street's toon look.
 // face: yaw that turns the file's front to -z (checked on each model's preview).
-export const HQ_BODIES = {
-  tokyotaxi: { face: Math.PI },
-};
+// (none at the moment: the generated Tokyo taxi body was taken out, the kit's hand-built body is used)
+export const HQ_BODIES = {};
 const hqCache = new Map();
 function hqBody(kit, T) {
   const H = HQ_BODIES[kit];
