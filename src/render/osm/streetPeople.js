@@ -478,6 +478,10 @@ export class PeopleRenderer {
   // one person. s: { pos, yaw, scale, look, gait: 0 idle..1 walk..2 run, phase, spin (lying), sit (0..1), lean, armsUp,
   //   film (a phone held up at you), cower (crouched, arms over the head) }
   draw(s) {
+    // everyone is a VRoid character now (chars/npcVrm.js, near and distant tiers): the old sculpted kit figures
+    // are no longer drawn. Whoever the VRoid tiers don't take this frame (past their range, or beyond how many
+    // they hold) is simply not drawn
+    if (this.near?.enabled) { this.near.take(s); return; }
     if (this.near?.take(s)) return;
     const L = s.look, sc = s.scale * (L.size || 1), ph = s.phase, g = s.gait, bw = L.build || 1;
     const D = L.derived ||= derive(L), SK = L.skin;

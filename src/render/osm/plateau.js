@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
-import { propMaterial } from './osmShaders.js';
+import { propMaterial, roadMaterial } from './osmShaders.js';
 import { loadKitFile } from './streetKit.js';
 import { WideFeed, WIDE_ASPECT } from './wideScreens.js';
 import { Signs } from './signs.js';
+import { LightPools } from './lightPools.js';
 
 // PLATEAU ZONES IN THE STREET (see src/data/plateau.js): the real city from Japan MLIT's surveyed 3D models, packed
 // by scripts/plateau/build-<id>.mjs. Per zone: 16 chunks of buildings (drawn by the map's own facade shader, so
@@ -29,7 +30,7 @@ function unpack(url, ground = false) {
   }
   return new Promise((res, rej) => { const id = nextJob++; jobs.set(id, { res, rej }); worker.postMessage({ id, url: new URL(url, location.href).href, ground }); });
 }
-const GROUND = new THREE.Color(0x9c978e).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x6f7176).convertSRGBToLinear();
+const GROUND = new THREE.Color(0x9c978e).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x85878f).convertSRGBToLinear();
 
 export class Plateau {
   constructor(layer) {
@@ -37,7 +38,7 @@ export class Plateau {
     this.view = layer.view;
     const U = layer.U, ramp = layer.ramp;
     this.mats = {
-      road: propMaterial(U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }, 'plt-road'),
+      road: roadMaterial(U, ramp, false), // (the world's own road shader: plateauWorker roadAttrs)
       mark: propMaterial(U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }, 'plt-mark'),
       ground: propMaterial(U, ramp, { vertexColors: true }, 'plt-ground'),
       prop: propMaterial(U, ramp, { vertexColors: true }, 'plt-prop'),
@@ -75,7 +76,7 @@ export class Plateau {
       }
     }
     if (screens) for (const f of this.feeds) f.update(dt, hour);
-    for (const z of this.zones) z.signs?.update(hour);
+    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour); }
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
     if (u) {
@@ -90,6 +91,8 @@ export class Plateau {
       const base = `${import.meta.env.BASE_URL}plateau/${z.Z.id}/`;
       const meta = await (await fetch(base + 'meta.json')).json();
       z.meta = meta;
+      // where the converter opened the buildings over a carriageway (carve.mjs): 1 m cells → the opening's top
+      z.open = new Map((meta.open || []).map(([i, j, y]) => [i * 65536 + j, y]));
       z.ground = await unpack(base + 'ground.bin', true);
       z.group = new THREE.Group();
       z.group.name = `plateau-${z.Z.id}`;
@@ -114,6 +117,7 @@ export class Plateau {
     z.screens = [];
     z.solids = [];
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
+    if (meta.lights) { z.pools = new LightPools(meta.lights, meta.crossing); z.group.add(z.pools.group); }
     if (meta.screens?.length) {
       if (!this.feeds.length) this.feeds.push(new WideFeed(0), new WideFeed(1));
       meta.screens.forEach((S, i) => {
@@ -172,6 +176,13 @@ export class Plateau {
       geo.setAttribute('position', new THREE.BufferAttribute(M.pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(M.nrm, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(M.col, 3));
+      if (M.road) {
+        geo.setAttribute('uv', new THREE.BufferAttribute(M.road.uv, 2));
+        geo.setAttribute('aRd', new THREE.BufferAttribute(M.road.rd, 4));
+        geo.setAttribute('aJn', new THREE.BufferAttribute(M.road.jn, 2));
+        geo.setAttribute('aKind', new THREE.BufferAttribute(M.road.kind, 1));
+        geo.setAttribute('aMg', new THREE.BufferAttribute(M.road.mg, 2));
+      }
       if (M.fac) {
         geo.setAttribute('uv', new THREE.BufferAttribute(M.uv, 2));
         geo.setAttribute('aFac', new THREE.BufferAttribute(M.fac, 4));
@@ -246,7 +257,8 @@ export class Plateau {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const mesh = new THREE.Mesh(geo, this.mats.ground);
     mesh.frustumCulled = false;
-    mesh.receiveShadow = true;
+    // (no shadow: it lies under the road, so the road's own shadow would make every crack a dark dot)
+    mesh.receiveShadow = false;
     return mesh;
   }
 
@@ -303,7 +315,10 @@ export class Plateau {
     return false;
   }
   // the ground height at lat/lon from a zone (inside it; blended into terrain(lat, lon) just outside), or null
-  heightAt(lat, lon, terrain) {
+  // sink (m, optional, the terrain mesh only): how far under the zone's ground the terrain lies inside it, coming in
+  // over its outer 30 m. The terrain is never drawn there (its shader discards it), but passes that don't run that
+  // shader still see it: lying on the road it would show as rows of dots along its grid
+  heightAt(lat, lon, terrain, sink = 0) {
     for (const z of this.zones) {
       if (z.off == null) continue;
       const B = z.B;
@@ -311,7 +326,11 @@ export class Plateau {
       const ox = Math.max(0, Math.abs(x) - half), oz = Math.max(0, Math.abs(s) - half), out = Math.hypot(ox, oz);
       if (out >= BAND) continue;
       const f = this.field(z, Math.max(-half, Math.min(half, x)), Math.max(-half, Math.min(half, s))) + z.off;
-      if (out <= 0) return f;
+      if (out <= 0) {
+        if (!sink) return f;
+        const inside = Math.min(half - Math.abs(x), half - Math.abs(s)), k = Math.max(0, Math.min(1, inside / 30));
+        return f - sink * k * k * (3 - 2 * k);
+      }
       void B;
       const t = terrain(lat, lon);
       if (t == null) return f;
@@ -344,24 +363,27 @@ export class Plateau {
       }
       for (const C of Z.chunks) {
         if (lx < C.x0 - C.size * 0.1 - r || lx > C.x0 + C.size * 1.1 + r || lz < C.z0 - C.size * 0.1 - r || lz > C.z0 + C.size * 1.1 + r) continue;
-        if (!C.cols || C.colOrigin !== this.view.origin) { C.cols = this.chunkColliders(C, ox, oy, oz); C.colOrigin = this.view.origin; }
+        if (!C.cols || C.colOrigin !== this.view.origin) { C.cols = this.chunkColliders(C, ox, oy, oz, Z); C.colOrigin = this.view.origin; }
         for (const b of C.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
       }
     }
     return out;
   }
-  chunkColliders(C, ox, oy, oz) {
+  chunkColliders(C, ox, oy, oz, Z) {
     if (!C.pieces) return [];
+    // (open over the road: the top of the opening at scene (x, z), or null; walkers, cars and the police pass
+    // under it there)
+    const O = Z?.open, open = O?.size ? (x, z) => { const y = O.get(Math.floor(x - ox) * 65536 + Math.floor(z - oz)); return y == null ? null : y + oy; } : null;
     return C.pieces.map((p) => {
       const poly = new Float32Array(p.ring.length);
       for (let k = 0; k < p.ring.length; k += 2) { poly[k] = p.ring[k] + ox; poly[k + 1] = p.ring[k + 1] + oz; }
-      const tris = p.tris;
+      const tris = p.tris, foot = p.span ? 0 : 4; // (a span over the street: open below its soffit)
       return {
-        kind: 'solid', poly, plateau: true,
-        min: new THREE.Vector3(p.x0 + ox, p.base + oy - 4, p.z0 + oz), max: new THREE.Vector3(p.x1 + ox, p.top + oy, p.z1 + oz),
+        kind: 'solid', poly, plateau: true, open,
+        min: new THREE.Vector3(p.x0 + ox, p.base + oy - foot, p.z0 + oz), max: new THREE.Vector3(p.x1 + ox, p.top + oy, p.z1 + oz),
         // (inside the outline but on none of its triangles: the hole in a parapet's ring, where the roof floor is
         // another piece: nothing here to stand on, so its bottom)
-        roof: (x, z) => roofHeight(tris, x - ox, z - oz, oy) ?? p.base + oy - 4,
+        roof: (x, z) => roofHeight(tris, x - ox, z - oz, oy) ?? p.base + oy - foot,
       };
     });
   }

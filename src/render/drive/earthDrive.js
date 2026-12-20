@@ -245,6 +245,8 @@ export class Car {
         }
         const d = Math.sqrt(best), inside = insidePoly(P, cx, cz);
         if (!inside && d >= r) continue;
+        // a building opened over a road (b.open): drive on under the opening
+        if (b.open) { const o = b.open(inside ? cx : px, inside ? cz : pz); if (o != null && this.pos.y + 1.4 < o) continue; }
         let nx = inside ? px - cx : cx - px, nz = inside ? pz - cz : cz - pz;
         const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
         const push = inside ? d + r : r - d;

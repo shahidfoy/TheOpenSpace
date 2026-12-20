@@ -8,7 +8,7 @@ const D = Math.PI / 180;
 const CORE = [[0, 0, 420], [-130, -30, 220], [-60, -90, 200]]; // the Scramble, Dogenzaka/109, Center-gai: (x, z, reach)
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
-const nearCore = (x, z) => Math.max(...CORE.map(([cx, cz, r]) => 1 - Math.hypot(x - cx, z - cz) / r));
+export const nearCore = (x, z) => Math.max(...CORE.map(([cx, cz, r]) => 1 - Math.hypot(x - cx, z - cz) / r));
 
 export class Signage {
   constructor() { this.walls = []; }

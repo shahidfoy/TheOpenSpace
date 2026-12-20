@@ -22,19 +22,22 @@ export class StreetDetail {
   constructor() {
     this.car = [];          // carriageway / junction triangles [x, y, z × 3, kind]
     this.walk = new Grid(); // pavement triangles, for heights
+    this.carGrid = new Grid();
     this.have = new Grid(); // the survey's own furniture: { x, z, code }
+    this.lights = [];       // where the lamps light the ground: [x, y, z]
+    this.surveyLamps = [];
   }
   roadTris(P, tri, kind) {
     for (let t = 0; t < tri.length; t += 3) {
       const q = [tri[t], tri[t + 1], tri[t + 2]].flatMap((v) => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]);
-      if (kind === 1 || kind === 2) this.car.push([...q, kind]);
+      if (kind === 1 || kind === 2) { this.car.push([...q, kind]); this.carGrid.add((q[0] + q[3] + q[6]) / 3, (q[2] + q[5] + q[8]) / 3, q); }
       else this.walk.add((q[0] + q[3] + q[6]) / 3, (q[2] + q[5] + q[8]) / 3, q);
     }
   }
-  furniture(x, z, code) { this.have.add(x, z, { x, z, code }); }
-  walkY(x, z) {
+  furniture(x, z, code) { this.have.add(x, z, { x, z, code }); if (code === 32) this.surveyLamps.push([x, z]); }
+  walkY(x, z, G = this.walk) {
     let y = null;
-    this.walk.near(x, z, 6, (q) => {
+    G.near(x, z, 6, (q) => {
       const det = (q[5] - q[8]) * (q[0] - q[6]) + (q[6] - q[3]) * (q[2] - q[8]);
       if (Math.abs(det) < 1e-9) return false;
       const l1 = ((q[5] - q[8]) * (x - q[6]) + (q[6] - q[3]) * (z - q[8])) / det, l2 = ((q[8] - q[2]) * (x - q[6]) + (q[0] - q[6]) * (z - q[8])) / det, l3 = 1 - l1 - l2;
@@ -69,6 +72,8 @@ export class StreetDetail {
       if (nx * (q[c * 3] - ax) + nz * (q[c * 3 + 2] - az) > 0) { nx = -nx; nz = -nz; }
       const mx = (ax + bx) / 2, mz = (az + bz) / 2, wy = this.walkY(mx + nx * 0.6, mz + nz * 0.6);
       if (wy == null) continue; // (not a kerb: a building's foot, the zone's edge)
+      // (nor where the road goes on past the edge: a seam between two road polygons, with a pavement polygon under it)
+      if (this.walkY(mx + nx * 0.6, mz + nz * 0.6, this.carGrid) != null) continue;
       const nearJ = junction.near(mx, mz, 3, ([jx, jz]) => Math.hypot(jx - mx, jz - mz) < 7);
       out.push({ ax, ay, az, bx, by, bz, L, dx, dz, nx, nz, wy, nearJ, kind: q[9] });
     }
@@ -124,6 +129,7 @@ export class StreetDetail {
           const ex = px - nx * 1.4, ez = pz - nz * 1.4;                                   // the arm, out over the road
           block(CODES.lamp, (px + ex) / 2, wy + h - 0.1, (pz + ez) / 2, -nz, nx, 1.5, 0.1, 0.1);
           block(CODES.lampHead, ex, wy + h - 0.25, ez, dx, dz, 0.35, 0.7, 0.16);
+          this.lights.push([+ex.toFixed(2), +((wy + y) / 2).toFixed(2), +ez.toFixed(2)]);
         }
       }
       // the guard rail: posts every 2 m, two rails; on the straight runs only (not at junctions or crossings)
@@ -142,6 +148,7 @@ export class StreetDetail {
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
       if (nx * p.N[a * 3] + ny * p.N[a * 3 + 1] + nz * p.N[a * 3 + 2] < 0) { p.I[t + 1] = c; p.I[t + 2] = b; }
     }
+    for (const [x, z] of this.surveyLamps) { const y = this.walkY(x, z); if (y != null) this.lights.push([+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)]); }
     console.log(`street detail: ${nk} kerb runs, ${ng} grates, ${nl} lamps, ${nr} rail runs`);
     return parts;
   }

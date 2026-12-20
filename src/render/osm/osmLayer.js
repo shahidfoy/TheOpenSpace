@@ -35,7 +35,7 @@ import { setVehicleLook, updateCarEnv } from '../drive/vehicleModels.js';
 export const OSM_CREDIT = 'Buildings & roads: © OpenStreetMap contributors (ODbL) · OpenMapTiles · OpenFreeMap';
 // roads, paths and pavements are drawn this far above the terrain (clear of the coarse height mesh); people and
 // wheels standing on them use the same lift (OsmLayer.surfaceLift) so feet and tyres sit on the paint, not in it
-export const ROAD_LIFT = 0.35;
+export const ROAD_LIFT = 0.12; // (= ROAD_SKIRT in osmWorker.js)
 // item type (the worker's street props) → [radius m, height m] of the post a vehicle hits: tree and conifer trunks
 // (radius scaled with the tree), lamp, utility pole, vending machine, planter, hydrant, signal posts, bollard
 const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.55, 1.9], 11: [0.4, 0.6], 12: [0.2, 0.85], 14: [0.14, 5], 15: [0.14, 5], 18: [0.1, 0.9],

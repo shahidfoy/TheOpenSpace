@@ -11,7 +11,7 @@ const ROAD_COL = { 1: lin(0x7b7d82), 2: lin(0x808287), 3: lin(0xb9b3a8), 4: lin(
 const FRN_COL = {
   10: lin(0xf2f2ee), 11: lin(0xf2f2ee), 12: lin(0xf2f2ee), 13: lin(0xf0c419), 14: lin(0xe9e9e4), // markings
   20: lin(0xf2c300), 21: lin(0x3c3a38), 22: lin(0x4a4a4a), 23: lin(0x6f6d68),                     // tactile, manhole, gutter, duct
-  24: lin(0xc9c6bf), 25: lin(0xb3b0a8), 26: lin(0x2e2d2b), 45: lin(0xefefeb), 46: lin(0xfff6dc),   // kerb, gutter strip, grate, guard rail, lamp head
+  24: lin(0xc9c6bf), 25: lin(0xb3b0a8), 26: lin(0x2e2d2b), 45: lin(0xefefeb), 46: lin(0xfff6dc), 47: lin(0x6a6d72), // kerb, gutter strip, grate, guard rail, lamp head, span column
   30: lin(0x9aa0a6), 31: lin(0x8c9196), 32: lin(0x7d838a), 33: lin(0x3c4046), 34: lin(0x2f5fb8),   // fence, pole, lamp, signal, sign
   35: lin(0xf4f4f0), 36: lin(0x1f7a4d), 37: lin(0xd8d4cc), 38: lin(0x5b6b7a), 39: lin(0x6b7a86),   // plate, guide sign, board, stop, subway
   40: lin(0x7a6a50), 41: lin(0x4f9a5a), 42: lin(0xc8342c), 43: lin(0xd0d0d0), 44: lin(0x50565c), 49: lin(0x8a8e92),
@@ -109,7 +109,8 @@ function roofPieces(L, table) {
       for (let k = 0; k < best.length; k += 2) { x0 = Math.min(x0, best[k]); x1 = Math.max(x1, best[k]); z0 = Math.min(z0, best[k + 1]); z1 = Math.max(z1, best[k + 1]); }
       const tris = new Float32Array(tl.length * 9);
       tl.forEach((t, q) => { for (let e = 0; e < 3; e++) { const v = T[t * 3 + e]; tris[q * 9 + e * 3] = pos[v * 3]; tris[q * 9 + e * 3 + 1] = pos[v * 3 + 1]; tris[q * 9 + e * 3 + 2] = pos[v * 3 + 2]; top = Math.max(top, pos[v * 3 + 1]); } });
-      out.push({ ring: Float32Array.from(best), x0, x1, z0, z1, base: (table[G.bi] || table[0])[4], top, tris });
+      const row = table[G.bi] || table[0];
+      out.push({ ring: Float32Array.from(best), x0, x1, z0, z1, base: row[4], span: (row[3] & 128) > 0, top, tris });
     }
   }
   return out;
@@ -163,6 +164,44 @@ function buildingAttrs(L, table) {
   }
   return { col, fac, uv };
 }
+// the road polygons meet edge to edge but not corner to corner: hairline cracks between them, through which the
+// ground 0.3 m down showed as rows of dark dots. Every open edge gets a short skirt hanging under it in the road's
+// own colour and light (both faces), so a crack shows road
+function skirts(L) {
+  const { pos, idx } = L, key = (i) => `${Math.round(pos[i * 3] * 20)},${Math.round(pos[i * 3 + 2] * 20)}`;
+  const count = new Map(), ek = (a, b) => { const p = key(a), q = key(b); return p < q ? p + '|' + q : q + '|' + p; };
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) { const k = ek(idx[t + e], idx[t + (e + 1) % 3]); count.set(k, (count.get(k) || 0) + 1); }
+  const P = [], N = [], C = [], I = [];
+  let n = pos.length / 3;
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) {
+    const a = idx[t + e], b = idx[t + (e + 1) % 3];
+    if (count.get(ek(a, b)) !== 1) continue;
+    for (const v of [a, b, b, a]) { P.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); N.push(0, 1, 0); C.push(L.code[v]); }
+    P[P.length - 5] -= 0.3; P[P.length - 2] -= 0.3; // (the last two corners hang 0.3 m down)
+    I.push(n, n + 1, n + 2, n, n + 2, n + 3, n, n + 2, n + 1, n, n + 3, n + 2);
+    n += 4;
+  }
+  if (!I.length) return;
+  const grow = (A, B, T) => { const o = new T(A.length + B.length); o.set(A); o.set(B, A.length); return o; };
+  L.pos = grow(pos, P, Float32Array); L.nrm = grow(L.nrm, N, Float32Array); L.code = grow(L.code, C, Uint16Array); L.idx = grow(idx, I, Uint32Array);
+}
+// the survey's road surfaces drawn by the world's own road shader (osmShaders ROADS), so the streets and pavements
+// look the same inside the zone as outside it: carriageways as its asphalt, pavements and islands as its paving.
+// They are polygons, not the map's ribbons, so the ribbon's own paint (lane lines, gutters, drains, the kerb band)
+// is off: every point reads as inside a junction box (aJn 0), far from a kerb (u 8) on a wide road (hw 30). The
+// real lines and crossings are the survey's, drawn on top. aRd: class 3, Tokyo (8) + dense (4) + one-way (1);
+// 'along' runs in world space, so what the shader lays along a road (its tiles' fade, the cracks) stays steady
+function roadAttrs(L) {
+  const n = L.pos.length / 3, rd = new Float32Array(n * 4), jn = new Float32Array(n * 2), kind = new Float32Array(n), mg = new Float32Array(n * 2), uv = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const walk = L.code[i] >= 3;
+    rd.set([3, 30, 1, 13], i * 4);
+    kind[i] = walk ? 3 : 0;
+    uv[i * 2] = walk ? 8 : 0.5;
+    uv[i * 2 + 1] = (L.pos[i * 3] + L.pos[i * 3 + 2]) * 0.7071;
+  }
+  return { road: { rd, jn, kind, mg, uv } };
+}
 async function unpack(url) {
   await MeshoptDecoder.ready;
   const { head, body } = await fetchChunk(url);
@@ -185,11 +224,14 @@ async function unpack(url) {
     } else {
       // (the road surfaces lit as flat ground, like the map's roads: their polygons' own normals would make the toon
       // ramp step from one to the next)
-      if (k === 'road') for (let i = 0; i < L.nrm.length; i += 3) { L.nrm[i] = 0; L.nrm[i + 1] = 1; L.nrm[i + 2] = 0; }
-      put(k === 'road' ? 'road' : 'prop', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL));
+      if (k === 'road') {
+        for (let i = 0; i < L.nrm.length; i += 3) { L.nrm[i] = 0; L.nrm[i + 1] = 1; L.nrm[i + 2] = 0; }
+        skirts(L);
+      }
+      put(k === 'road' ? 'road' : 'prop', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL), k === 'road' ? roadAttrs(L) : {});
     }
   }
-  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
+  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
   for (const p of pieces || []) keep.push(p.ring.buffer, p.tris.buffer);
   return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length }, meshes, pieces }, keep };
 }

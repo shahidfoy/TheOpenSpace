@@ -187,6 +187,9 @@ void facade(inout vec3 alb) {
     return;
   }
   bool noWin = mod(fl, 2.0) > 0.5, shop = mod(floor(fl / 2.0), 2.0) > 0.5, fesc = mod(floor(fl / 4.0), 2.0) > 0.5;
+  // lively: a block in a nightlife district's core (Shibuya round the Scramble): every shop lit, more rooms lit, and
+  // the street's light and its signs washing up the lower floors at night
+  bool lively = mod(floor(fl / 64.0), 2.0) > 0.5;
   bool tiled = mod(floor(fl / 8.0), 2.0) > 0.5, plinth = mod(floor(fl / 16.0), 2.0) > 0.5, trims = mod(floor(fl / 32.0), 2.0) > 0.5;
   // the building's trim colour: burnt orange, teal, signal red, mustard, charcoal, leaf green
   float tr = hh(vec2(seed * 91.7, 4.3)) * 6.0;
@@ -356,7 +359,7 @@ void facade(inout vec3 alb) {
       wall *= 1.0 - 0.25 * box2(c, vec2(-0.1, -0.08), vec2(1.1, 0.0), w);
     }
   }
-  float lit = step(hh(id * 1.7 + seed * 3.0), shop && s < 0.5 ? 0.95 : st < 1.5 ? 0.3 : 0.22);
+  float lit = step(hh(id * 1.7 + seed * 3.0), shop && s < 0.5 ? (lively ? 1.01 : 0.95) : lively ? 0.55 : st < 1.5 ? 0.3 : 0.22);
   lit *= 0.45 + 0.55 * hh(id * 5.3 + seed); // dim table lamps to bright ceiling lights
   // rooms at night: warm lamps, cool white LED, and now and then a coloured gaming / neon glow
   float lr = hh(id + 0.31);
@@ -442,6 +445,8 @@ void facade(inout vec3 alb) {
   float pane = win * (0.75 + 0.25 * smoothstep(b.y, a.y, c.y));
   vec3 lampL = pow(lampC, vec3(2.2));
   float shopPat = 1.0;
+  // (a lively district's offices and shops burn cool strip-light white more than warm home lamps)
+  if (lively) lampL = mix(lampL, vec3(0.8, 0.9, 1.0), 0.65 * step(0.3, hh(id * 0.7 + seed)));
   if (!(shop && s < 0.5)) {
     // a home or office seen from the street: drawn curtains, half-closed blinds or an open room, brighter near the
     // ceiling light; so a lit tower reads as many rooms, not a wall of flat orange tiles
@@ -471,7 +476,13 @@ void facade(inout vec3 alb) {
     float head = who * (1.0 - smoothstep(0.11, 0.135, length((c - vec2(0.2 + 0.6 * px0, 0.555)) * vec2(1.5, 3.0))));
     shopPat = mul * shelf * counter * ceil * (1.0 - 0.85 * max(body, head));
   }
-  fEmit = (pane * shopPat * (1.0 - far) + wa * far * 0.3) * lit * uNight * lampL * (shop && s < 0.5 ? 0.6 : 0.2);
+  fEmit = (pane * shopPat * (1.0 - far) + wa * far * 0.3) * lit * uNight * lampL * (shop && s < 0.5 ? (lively ? 1.5 : 0.6) : lively ? 0.38 : 0.2);
+  if (lively) {
+    // the street's glow on the walls: strong at the shopfronts, fading over the first ~5 storeys; tinted by the
+    // signs (cool white, magenta, cyan), different along each building
+    vec3 tint = mix(vec3(0.95, 0.95, 1.0), accent(seed * 3.7), 0.35);
+    fEmit += pow(wall, vec3(2.2)) * tint * uNight * (0.55 * exp(-max(vg, 0.0) / 9.0) + 0.08);
+  }
   // shops are lit inside by day too: through the glass, the shelves and counter glow softly
   if (shop && s < 0.5) fEmit += pane * shopPat * (1.0 - far) * lit * (1.0 - uNight) * lampL * 0.16;
   fEmit += glass * win * fres * 0.25 * (1.0 - uNight) * (1.0 - far);

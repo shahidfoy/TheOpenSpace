@@ -203,7 +203,8 @@ export class EarthWalk {
     const head = _v.copy(P.pos); head.y += P.H * 0.88;
     const dir = _d.set(Math.sin(this.camYaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
     // (fine steps, and a clear margin round the camera itself so the near plane never slices into a wall it slides along)
-    const solid = (x, y, z) => this.cols.some((b) => y > b.min.y && y < b.max.y && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && insidePoly(b.poly, x, z));
+    // (a building opened over a road, b.open: below the opening it is not there)
+    const solid = (x, y, z) => this.cols.some((b) => y > b.min.y && y < b.max.y && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && insidePoly(b.poly, x, z) && !(b.open && y < (b.open(x, z) ?? -Infinity)));
     const clear = (s) => { const x = head.x + dir.x * s, y = head.y + dir.y * s, z = head.z + dir.z * s; return !solid(x, y, z) && !solid(x + 0.22, y, z) && !solid(x - 0.22, y, z) && !solid(x, y, z + 0.22) && !solid(x, y, z - 0.22); };
     // a fight pulls the camera back a little, so you and the foes around you share the frame
     const want0 = this.camDist + 1.1 * this.fightK * THREE.MathUtils.smoothstep(this.camDist, 1.8, 3.5);
