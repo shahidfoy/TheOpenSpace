@@ -405,6 +405,8 @@ void main(){
   float a = cloudA(n, cov, lift);
   a *= 1.0 - smoothstep(110000.0, 160000.0, vDist);
   a *= 1.0 - uLowSky; // street level: the sky dome raymarches these clouds properly
+  // a flat sheet seen edge-on (from a mountainside near its height) reads as a solid slab, not a cloud
+  a *= smoothstep(0.015, 0.09, abs(normalize(vW - uCam).y));
   if (a < 0.01) discard;
   vec3 L = normalize(uSun);
   // self-shadowing: if the cloud is thicker a little way toward the Sun, this side faces away
@@ -851,6 +853,11 @@ export class EarthView {
     // heights from this tile, or (until it arrives) the matching corner of a loaded parent tile,
     // so a tile never pops in flat and wrongly flagged as sea
     const hs = heightSource(t);
+    // borrowed heights are a coarse ancestor's grid stretched over this tile: on a mountain (Fuji's concave
+    // flanks) its few big flat facets ride hundreds of metres above the real slope, and with the finer level's
+    // hole cut out of them they hang in the air as a flat grey slab. Until the tile's own heights arrive it sits
+    // lower by about that error (the finer tiles' skirts hide the step)
+    const sink = hs && hs.k < 1 ? Math.min(400, (size / hs.k / SEG) * 0.15) : 0;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const ci = THREE.MathUtils.clamp(i - 1, 0, SEG), cj = THREE.MathUtils.clamp(j - 1, 0, SEG);
       const skirt = i === 0 || j === 0 || i === N - 1 || j === N - 1;
@@ -861,7 +868,7 @@ export class EarthView {
       const wet = !!hs && h <= 0.5;
       h = Math.max(0, h);
       const k = j * N + i;
-      pos.set([tmp.x, h - (skirt ? size * 0.03 : 0), tmp.z], k * 3);
+      pos.set([tmp.x, h - sink - (skirt ? size * 0.03 : 0), tmp.z], k * 3);
       uv.set([ci / SEG, cj / SEG], k * 2);
       merc.set([fx / n, fy / n], k * 2);
       geo.set([lat, lon], k * 2);
@@ -1264,7 +1271,9 @@ export class EarthView {
     su.uSun.value.copy(L); su.uAlt.value = this.pos.y; su.uDay.value = day;
     // street level (smoothed like the terrain's): deep blue and raymarched cumulus, fading out as you climb
     const street = this.levelMats.find(Boolean)?.uStreet.value || 0;
-    const camAgl = this.camera.position.y - (gh || 0);
+    // (on foot or at the wheel, the ground under you; the craft's ground may not have loaded, or be far away)
+    const under = this.walk.active ? this.walk.pos.y : this.drive.active ? this.drive.car.pos.y : gh;
+    const camAgl = this.camera.position.y - (under ?? this.camera.position.y);
     const low = street * (1 - THREE.MathUtils.smoothstep(camAgl, 500, 1200));
     su.uLow.value = low;
     su.uAgl.value = Math.max(0, camAgl);
@@ -1405,7 +1414,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 

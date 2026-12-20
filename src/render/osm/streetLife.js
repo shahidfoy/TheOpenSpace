@@ -225,6 +225,7 @@ export class StreetLife {
     if (!list?.length) return null; // (no streets near: a drop in the middle of a park or the countryside)
     for (let i = 0; i < 30; i++) {
       const e = pick(list);
+      if (!e) continue; // (a slot emptied while a tile unloads)
       const d = Math.hypot(e.x - fx, e.z - fz);
       if (d < r0 || d > r1) continue;
       if (want && !want(e)) continue;

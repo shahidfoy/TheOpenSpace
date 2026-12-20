@@ -16,6 +16,8 @@ export class FightHud {
     el.className = 'fight-hud';
     el.innerHTML = `
       <div class="fh-me"><span>HP</span><div class="fh-hp"><i></i></div><em></em></div>
+      <div class="fh-squad"></div>
+      <div class="fh-assist"><b>ASSIST</b><small>SWAP NOW · 1 2 3</small></div>
       <div class="fh-combo"><b></b><small>HITS</small><div class="fh-steps"><i></i><i></i><i></i><i></i><i class="fin"></i></div></div>
       <div class="fh-bars"></div>
       <div class="fh-lock-ret"></div>
@@ -28,6 +30,7 @@ export class FightHud {
     this.bars = [];
     this.shouts = [];
     this.nums = [];
+    this.slots = [];
     this.$('.fh-lock').addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       const v = this.app.earthView;
@@ -40,10 +43,42 @@ export class FightHud {
     return { x: (_v.x + 1) / 2 * innerWidth, y: (1 - _v.y) / 2 * innerHeight, on: _v.z < 1 && _v.z > -1 };
   }
 
+  // the squad: a portrait per member (number key, name, role, health, cooldown); tap one to switch
+  squad(v, show) {
+    const W = v.walk, Q = W.squad || [], box = this.$('.fh-squad');
+    box.style.display = show && Q.length > 1 ? '' : 'none';
+    if (!show) return;
+    while (this.slots.length < Q.length) {
+      const i = this.slots.length, el = document.createElement('button');
+      el.type = 'button'; el.className = 'fh-mem';
+      el.innerHTML = '<i class="pic"></i><b></b><small></small><em class="key"></em><div class="hp"><i></i></div><div class="cd"></div>';
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); W.swapTo(i, v.fight); });
+      box.appendChild(el); this.slots.push(el);
+    }
+    Q.forEach((m, i) => {
+      const el = this.slots[i], on = i === W.cur;
+      if (el.dataset.id !== m.def.id) {
+        el.dataset.id = m.def.id;
+        el.querySelector('.pic').style.backgroundImage = `url("${m.thumb}")`;
+        el.querySelector('b').textContent = m.def.name.split(' ').pop().toUpperCase();
+        el.querySelector('small').textContent = m.role;
+        el.querySelector('.key').textContent = i + 1;
+        el.style.setProperty('--c', m.col);
+      }
+      el.classList.toggle('on', on); el.classList.toggle('down', m.down); el.classList.toggle('wait', !m.ch);
+      el.querySelector('.hp i').style.width = `${Math.round((on ? v.fight.hp : m.hp))}%`;
+      el.querySelector('.cd').style.transform = `scaleY(${on ? 0 : Math.min(1, (W.swapCd || 0) / 1.2)})`;
+    });
+  }
+
   frame() {
     const v = this.app.earthView, F = v?.fight, on = this.app.mode === 'earth' && v.walk.active;
     const I = on ? F.info : null;
-    this.root.classList.toggle('on', !!I);
+    const sq = on && (!!I || (v.walk.swapCd || 0) > 0 || !!v.walk.squad?.some((m) => m.hp < 100));
+    if (v) this.squad(v, sq);
+    this.$('.fh-assist').classList.toggle('on', !!I?.assist);
+    this.$('.fh-me').style.display = I ? '' : 'none';
+    this.root.classList.toggle('on', !!I || sq);
     this.root.classList.toggle('fighting', !!I?.fighting);
     if (F) for (const e of F.events.splice(0)) if (on) this.event(e, v.camera);
     if (on) { this.updateShouts(v.camera); this.updateNums(v.camera); }
@@ -106,6 +141,16 @@ export class FightHud {
     this.root.appendChild(el);
     setTimeout(() => el.remove(), 1300);
   }
+  // a cut-in: a face (a portrait, or an emoji) and a line slide across, on a halftone burst
+  cutin(col, img, face, head, who, line, role = '') {
+    const el = document.createElement('div');
+    el.className = 'fh-cutin';
+    el.style.setProperty('--c', col);
+    el.innerHTML = `<span class="${img ? 'pic' : ''}"${img ? ` style="background-image:url('${esc(img)}')"` : ''}>${img ? '' : esc(face)}</span><div><small>${esc(head)}${role ? ` · ${esc(role)}` : ''}</small><b>${esc(who)}</b><em>${esc(line)}</em></div>`;
+    this.root.appendChild(el);
+    this.burst(col);
+    setTimeout(() => el.remove(), 1400);
+  }
   burst(col) {
     const el = document.createElement('div');
     el.className = 'fh-burst';
@@ -118,7 +163,14 @@ export class FightHud {
     switch (e.kind) {
       case 'flash': this.flash(e.col, Math.min(0.5, e.a)); break;
       case 'perfect': this.flash('#7fd4ff', 0.35, 420); this.callout('PERFECT', 'blue', 'dodge · counter ready'); this.burst('#7fd4ff'); break;
-      case 'parry': this.flash('#ffe08a', 0.3); this.callout('PARRY', 'gold'); break;
+      case 'parry': this.flash('#ffe08a', 0.3); this.callout('PARRY', 'gold', e.assist ? 'swap now: perfect assist' : ''); break;
+      case 'swap': {
+        const m = e.m;
+        if (e.fight) { this.cutin(m.col, m.thumb, '', e.perfect ? 'PERFECT ASSIST' : 'ASSIST', m.def.name, m.assist, m.role); if (e.perfect) this.flash(m.col, 0.4, 500); }
+        else this.callout(m.def.name.toUpperCase(), 'swap', m.role);
+        break;
+      }
+      case 'squadwait': this.callout(e.name.toUpperCase(), 'swap', 'on the way…'); break;
       case 'counter': this.callout('COUNTER', 'blue'); this.flash('#ffffff', 0.25); break;
       case 'guardbreak': this.callout('GUARD BREAK', 'red', 'red glint: dodge it'); break;
       case 'dazed': this.callout('BREAK', 'gold', 'stunned · attack for the chain'); this.burst('#ffd23f'); this.flash('#ffd23f', 0.22, 260); break;
@@ -138,17 +190,7 @@ export class FightHud {
       case 'banner': this.callout(e.text, 'banner', e.sub); break;
       case 'stamp': stamp(e.text, e.sub, '#ffd23f'); break;
       case 'ko': stamp('KNOCKED OUT', e.fine ? `they went through your pockets · −${e.fine}` : 'get up', '#e8343f'); this.flash('#e8343f', 0.5, 900); break;
-      case 'chain': {
-        // a contact cuts in: their face and a line slide across, on a halftone burst
-        const el = document.createElement('div');
-        el.className = 'fh-cutin';
-        el.style.setProperty('--c', e.tone);
-        el.innerHTML = `<span>${e.face}</span><div><small>CHAIN ATTACK</small><b>${esc(e.who)}</b><em>${esc(e.line)}</em></div>`;
-        this.root.appendChild(el);
-        this.burst(e.tone);
-        setTimeout(() => el.remove(), 1400);
-        break;
-      }
+      case 'chain': this.cutin(e.tone, e.img, e.face, 'CHAIN ATTACK', e.who, e.line, e.role); break;
       case 'shout': {
         const el = document.createElement('div');
         el.className = 'fh-shout';

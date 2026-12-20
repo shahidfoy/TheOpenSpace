@@ -8,6 +8,8 @@ export const CONTACTS = {
   pip: { name: 'Pip · Parcel Pals', face: '📦', tone: '#3fd2c7', brief: (j) => `Parcel at ${j.steps[0].place.name} for ${j.steps.at(-1).place.name}. It's fragile! Every bump comes off your pay.` },
   kiko: { name: 'Kiko · Zip Couriers', face: '🛵', tone: '#ff4fa3', brief: () => `Three drops, one clock. Two wheels only. Don't stop for selfies.` },
   vee: { name: 'Vee · Night Watch', face: '🥋', tone: '#7b5cff', brief: (j) => `A crew's leaning on the shops at ${j.steps[0].place.name}. Go have a word. With the sword. Watch for the glint: yellow you can block, red you dodge.` },
+  mika: { name: 'Mika · Block Watch', face: '📣', tone: '#ff8a3d', brief: (j) => `Someone keeps snatching bags round ${j.steps[0].place.name}. Get over there, spot them, and run them down. They're quick, so sprint, and go over things, not round them.` },
+  jun: { name: 'Jun · Rooftop Runners', face: '🏃', tone: '#7fffd8', brief: (j) => `${j.steps.length} checkpoints, one clock, no wheels. Streets, walls, roofs: any line you like. First stop ${j.steps[0].place.name}.` },
   fixer: { name: 'The Fixer', face: '🎭', tone: '#e8343f', brief: (j) => `A crew comes out of ${j.steps[0].place.name}. The police will be on you the second they're in. Lose them before the drop.` },
 };
 

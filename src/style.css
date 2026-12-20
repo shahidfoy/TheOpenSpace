@@ -229,6 +229,14 @@ b, strong { font-weight: 600; }
 .en-t b { font-size: 14px; }
 .en-t em { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--dim); }
 .en-b { display: flex; gap: 6px; }
+/* a job or a street pickup: the comic panel (slanted black card, the kind's colour as a bar and a tag) */
+.earthnav.job .en-t { background: linear-gradient(100deg, rgba(10,10,14,0.92) 70%, rgba(10,10,14,0.6)); border: 0; border-top: 4px solid var(--jc, #ffd23f); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); padding: 8px 22px 9px 12px; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.earthnav.job .en-t .job-k { justify-self: start; color: #111 !important; background: var(--jc, #ffd23f); padding: 2px 8px; font: 900 italic 10px/1.3 var(--display, 'Arial Black', sans-serif); letter-spacing: 1.5px; transform: skewX(-12deg); }
+.earthnav.job .en-t b { margin-top: 4px; font: 900 italic 15px/1.15 var(--display, 'Arial Black', sans-serif); color: #fff; text-shadow: 2px 2px 0 #000; }
+.earthnav.job .en-t em { margin-top: 3px; color: rgba(255,255,255,0.75); }
+.earthnav.job .en-t em i.hot { color: var(--jc, #ffd23f); font-style: normal; font-weight: 700; }
+.en-t .ring-k { display: block; height: 5px; margin-top: 5px; background: rgba(255,255,255,0.12); transform: skewX(-24deg); }
+.en-t .ring-k i { display: block; height: 100%; background: var(--jc, #ffd23f); }
 .fut { font-style: normal; color: #ff6ad5; }
 .storm { font-style: normal; color: #ff8a8a; }
 .mode-earth .gauge, .mode-earth .dockline, .mode-earth .reticle { display: none; }
@@ -993,6 +1001,26 @@ body.photo-mode .radio-banner, body.photo-mode .toasts { display: none !importan
   animation: fh-burst 0.75s ease-out forwards; mix-blend-mode: screen; }
 .fh-cutin { position: absolute; left: 0; right: 0; top: 40%; display: flex; align-items: center; gap: 16px; padding: 14px 8%; background: linear-gradient(90deg, var(--c), color-mix(in srgb, var(--c) 40%, #111)); border-top: 4px solid #111; border-bottom: 4px solid #111; transform: skewY(-4deg); animation: fh-cut 1.4s cubic-bezier(.2,.8,.2,1) forwards; }
 .fh-cutin span { font-size: 64px; line-height: 1; filter: drop-shadow(4px 4px 0 #111); }
+.fh-cutin span.pic { width: 96px; height: 96px; flex: none; background: #111 center 18% / cover no-repeat; border: 4px solid #111; clip-path: polygon(12% 0, 100% 0, 88% 100%, 0 100%); filter: none; }
+/* the squad: three slanted portrait cards under your health, the one you play raised and lit in their colour */
+.fh-squad { position: absolute; left: 12px; top: calc(var(--top, 0px) + 132px); display: flex; gap: 6px; pointer-events: auto; }
+.fh-mem { position: relative; width: 64px; height: 78px; padding: 0; border: 0; background: #111; color: #fff; cursor: pointer; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); opacity: 0.72; transform: translateY(4px); transition: transform 0.12s, opacity 0.12s; font-family: var(--mono, monospace); }
+.fh-mem.on { opacity: 1; transform: translateY(0); box-shadow: inset 0 -4px 0 var(--c); }
+.fh-mem .pic { position: absolute; inset: 0 0 20px; background: #222 center 15% / cover no-repeat; }
+.fh-mem.on .pic { box-shadow: inset 0 0 0 2px var(--c); }
+.fh-mem b { position: absolute; left: 6px; right: 4px; bottom: 9px; font: 900 italic 10px/1 var(--display, 'Arial Black', sans-serif); text-align: left; text-shadow: 1px 1px 0 #000; white-space: nowrap; overflow: hidden; }
+.fh-mem small { position: absolute; left: 6px; bottom: 1px; font-size: 7px; letter-spacing: 1px; color: var(--c); }
+.fh-mem .key { position: absolute; right: 6px; top: 2px; font: 900 italic 13px/1 var(--display, 'Arial Black', sans-serif); color: #fff; -webkit-text-stroke: 1px #111; }
+.fh-mem .hp { position: absolute; left: 4px; right: 4px; bottom: 20px; height: 4px; background: rgba(0,0,0,0.6); }
+.fh-mem .hp i { display: block; height: 100%; background: var(--c); transition: width 0.15s; }
+.fh-mem .cd { position: absolute; inset: 0 0 20px; background: rgba(0,0,0,0.55); transform-origin: bottom; transform: scaleY(0); }
+.fh-mem.down { opacity: 0.4; filter: grayscale(1); }
+.fh-mem.wait .pic { filter: brightness(0.5); }
+.fh-assist { position: absolute; left: 50%; top: 74%; transform: translate(-50%, -50%) skewX(-12deg) scale(0.7); opacity: 0; transition: transform 0.12s, opacity 0.12s; text-align: center; }
+.fh-assist.on { opacity: 1; transform: translate(-50%, -50%) skewX(-12deg) scale(1); }
+.fh-assist b { display: block; font: 900 italic 30px/1 var(--display, 'Arial Black', sans-serif); color: #7fffd8; -webkit-text-stroke: 2px #111; text-shadow: 3px 3px 0 #111; animation: fh-pulse 0.3s infinite alternate; }
+.fh-assist small { display: inline-block; margin-top: 4px; background: #111; color: #fff; padding: 2px 8px; font: 700 10px/1.3 var(--mono, monospace); letter-spacing: 2px; }
+.fh-call.swap b { color: #fff; font-size: 34px; }
 .fh-cutin small { display: block; font: 700 11px/1 var(--mono, monospace); letter-spacing: 3px; color: #111; }
 .fh-cutin b { display: block; font: 900 italic 40px/1 var(--display, 'Arial Black', sans-serif); color: #fff; -webkit-text-stroke: 2px #111; text-shadow: 4px 4px 0 #111; }
 .fh-cutin em { display: inline-block; margin-top: 4px; background: #fff; color: #111; padding: 3px 10px; font: 700 italic 14px/1.3 sans-serif; border: 2px solid #111; border-radius: 12px; }

@@ -29,7 +29,8 @@ export const CREWS = [
 ];
 const TYPES = {
   brawler: { hp: 90, speed: 3.4, reach: 1.9, wind: 0.62, dmg: 14, daze: 0.016, weapon: 'bat', tell: 'yellow', scale: 1 },
-  rusher: { hp: 60, speed: 4.6, reach: 1.55, wind: 0.42, dmg: 8, daze: 0.022, weapon: 'knife', tell: 'yellow', scale: 0.95, combo: 2 },
+  // (the rusher is the flanker: quick, it works its way round behind you before it cuts)
+  rusher: { hp: 60, speed: 4.6, reach: 1.55, wind: 0.42, dmg: 8, daze: 0.022, weapon: 'knife', tell: 'yellow', scale: 0.95, combo: 2, flank: true },
   gunner: { hp: 55, speed: 3.0, range: [7, 12], wind: 1.15, dmg: 12, daze: 0.024, weapon: 'pistol', tell: 'yellow', scale: 1, ranged: true },
   heavy: { hp: 240, speed: 2.5, reach: 2.2, wind: 0.95, dmg: 26, daze: 0.0075, weapon: 'pipe', tell: 'red', scale: 1.22, charge: true, poise: true },
 };
@@ -63,6 +64,7 @@ export class StreetFight {
     this.stopT = 0;                       // hit-stop: the whole street holds still this long (real seconds)
     this.counterT = 0;                    // after a perfect dodge: the next cut is a counter
     this.chain = null;                    // { th, t }: the CHAIN prompt
+    this.assistT = 0;                     // after a parry: a squad swap now is a PERFECT ASSIST
     this.pending = [];                    // delayed blows (the chain strike) in real time
     this.lock = null;
     this.combo = 0; this.comboT = 0;
@@ -170,7 +172,9 @@ export class StreetFight {
     if (!th.alive) return;
     this.aggro(th.crew);
     let counter = false;
-    if (this.counterT > 0 && !mv.gun) { dmg *= 2.2; counter = true; this.counterT = 0; th.daze += 0.4; }
+    const M = this.view.walk?.member, mine = !mv.chain && !mv.assist; // (the one you play: their role's weight)
+    if (M && mine) dmg *= M.dmg;
+    if (this.counterT > 0 && !mv.gun && !mv.assist) { dmg *= 2.2; counter = true; this.counterT = 0; th.daze += 0.4; }
     const wasDazed = th.state === 'dazed';
     if (wasDazed) dmg *= 1.5;
     th.hp -= dmg;
@@ -181,7 +185,7 @@ export class StreetFight {
     this.impact(at, big ? 1.5 : mv.light || mv.gun ? 0.6 : 1.0, counter ? 0x9fe0ff : wasDazed ? 0xffd27a : 0xffffff);
     this.fx('dmg', { th, n: Math.max(1, Math.round(dmg)), tone: counter ? 'counter' : wasDazed ? 'dazed' : big ? 'big' : mv.gun ? 'gun' : '' });
     if (mv.chain) this.hitStop(0.14);
-    if (th.state !== 'dazed') th.daze += dmg * th.T.daze * (th.state === 'tired' ? 2 : 1) + (mv.finisher ? 0.08 : 0);
+    if (th.state !== 'dazed') th.daze += dmg * th.T.daze * (th.state === 'tired' ? 2 : 1) * (M && mine ? M.daze : 1) + (mv.finisher ? 0.08 : 0) + (mv.dazeAdd || 0);
     this.combo++; this.comboT = 2.4;
     audio.hit(mv.light ? 0.25 : mv.heavy || mv.finisher || counter ? 0.8 : 0.45);
     if (counter) { this.fx('counter'); this.slow(0.3, 0.22); this.view.walk.sword?.fx.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 3, { color: 0x7fd4ff, life: 0.4 }); }
@@ -277,7 +281,8 @@ export class StreetFight {
         th.daze += 0.35; th.state = 'stagger'; th.t = 0; th.vel.set(th.pos.x - P.pos.x, 0, th.pos.z - P.pos.z).normalize().multiplyScalar(4);
         if (th.daze >= 1) this.breakDaze(th);
         this.slow(0.35, 0.25);
-        this.fx('parry');
+        this.assistT = 1.6;
+        this.fx('parry', { assist: (this.view.walk?.squad?.filter((m) => !m.down && m.ch).length || 0) > 1 });
         sword.fx.sparksAt(at, 26, { color: 0xffe08a, speed: 10, life: 0.4, width: 0.03 });
       } else sword.fx.sparksAt(at, 12, { color: 0xbfe8ff, speed: 7, life: 0.3, width: 0.03 });
       audio.hit(parry ? 0.6 : 0.3);
@@ -291,7 +296,20 @@ export class StreetFight {
     this.hp -= dmg; this.hurtT = 0; this.combo = 0;
     this.fx('hurt', { k: Math.min(1, dmg / 25) });
     haptic?.('medium');
-    if (this.hp <= 0) this.knockedOut();
+    if (this.hp > 0) return;
+    // down: the next of the squad who's still standing takes over; only when all three are down is it a KO
+    const W = this.view.walk, M = W?.member;
+    if (M && W.ctrl) {
+      M.hp = 0; M.down = true;
+      const next = W.squad.findIndex((m) => !m.down && m.ch);
+      if (next >= 0) {
+        this.hp = 0;
+        W.swapTo(next, this, true);
+        this.fx('stamp', { text: `${M.def.name.toUpperCase()} IS DOWN`, sub: `${W.member.def.name} steps in` });
+        return;
+      }
+    }
+    this.knockedOut();
   }
 
   // you're down: a fine (they go through your pockets), and the fight's over
@@ -299,6 +317,7 @@ export class StreetFight {
     const fine = Math.min(300, Math.round(this.S.wallet.credits * 0.1));
     this.S.wallet.credits -= fine; emit('changed');
     this.hp = MAX_HP; this.koAt = performance.now();
+    for (const m of this.view.walk?.squad || []) { m.hp = MAX_HP; m.down = false; }
     this.fx('ko', { fine });
     this.lock = null; this.chain = null; this.counterT = 0;
     for (const c of this.crews) if (c.state === 'fight') { c.state = 'leave'; c.t = 0; }
@@ -318,8 +337,12 @@ export class StreetFight {
   chainAttack(P) {
     const th = this.chain.th;
     this.chain = null;
-    const who = [['Kiko', '🛵', '#ff4fa3', 'Coming through!'], ['Rosa', '🚕', '#ffd23f', 'Need a lift? Ha!'], ['Vee', '🥋', '#7b5cff', 'My turn.'], ['The Fixer', '🎭', '#e8343f', 'Allow me.']][(Math.random() * 4) | 0];
-    this.fx('chain', { who: who[0], face: who[1], tone: who[2], line: who[3] });
+    // a benched squad member cuts in (or, with nobody on the bench, one of your phone's contacts)
+    const W = this.view.walk, bench = (W?.squad || []).filter((m) => m !== W.member && !m.down);
+    const sq = bench.length ? bench[(Math.random() * bench.length) | 0] : null;
+    const who = sq ? [sq.def.name, '', sq.col, sq.line, sq.thumb, sq.role]
+      : [['Kiko', '🛵', '#ff4fa3', 'Coming through!'], ['Rosa', '🚕', '#ffd23f', 'Need a lift? Ha!'], ['Vee', '🥋', '#7b5cff', 'My turn.'], ['The Fixer', '🎭', '#e8343f', 'Allow me.']][(Math.random() * 4) | 0];
+    this.fx('chain', { who: who[0], face: who[1], tone: who[2], line: who[3], img: who[4], role: who[5] });
     this.slow(0.12, 0.85);
     audio.blip(true);
     this.pending.push({ t: 0.5, run: () => {
@@ -335,6 +358,34 @@ export class StreetFight {
     } });
   }
 
+  // a squad swap: in a fight the one coming in dashes at the nearest foe with an assist strike; just after a parry
+  // it's a PERFECT ASSIST (slow motion, a heavy blow, the target's daze shoots up)
+  onSwap(P, from, to, forced) {
+    const col = new THREE.Color(to.col).getHex(), fxs = this.view.walk.sword?.fx;
+    fxs?.ring(_v.copy(P.pos).setY(P.pos.y + 0.1), 2.2, { color: col, life: 0.35 });
+    fxs?.sparksAt(_v.copy(P.pos).setY(P.pos.y + 1), 20, { color: col, speed: 7, life: 0.35, width: 0.03 });
+    audio.blip(true);
+    if (forced || !this.engaged(P.pos, 14)) { this.fx('swap', { m: to, perfect: false, fight: false }); return; }
+    const perfect = this.assistT > 0;
+    this.assistT = 0;
+    this.lunge(P);
+    if (perfect) { this.slow(0.2, 0.7); this.counterT = 1.2; }
+    this.fx('swap', { m: to, perfect, fight: true });
+    const r = perfect ? 5.5 : 3.6;
+    this.pending.push({ t: perfect ? 0.18 : 0.08, run: () => {
+      for (const t of this.thugs) {
+        if (!t.alive) continue;
+        const d = Math.hypot(t.pos.x - P.pos.x, t.pos.z - P.pos.z);
+        if (d > r) continue;
+        fxs?.sparksAt(_v.copy(t.pos).setY(t.pos.y + 1.1), perfect ? 30 : 16, { color: col, speed: 9, life: 0.4, width: 0.035 });
+        this.damage(t, (perfect ? 46 : 20) * to.dmg, _w.set(t.pos.x - P.pos.x, 0, t.pos.z - P.pos.z).normalize(), { heavy: true, assist: true, dazeAdd: perfect ? 0.3 : 0.12 });
+      }
+      fxs?.ring(_v.copy(P.pos).setY(P.pos.y + 0.1), r, { color: col, life: 0.45 });
+      this.hitStop(perfect ? 0.12 : 0.06);
+      audio.hit(perfect ? 1 : 0.6);
+    } });
+  }
+
   // ---------------- the frame
   // dt: game time (slowed); real: wall time. P: the on-foot controller (null in a car); car: the car you drive
   update(dt, real, I, P, sword, car = null) {
@@ -342,6 +393,7 @@ export class StreetFight {
     if (this.stopT > 0) this.stopT -= real;
     this.updateImpacts(real);
     this.counterT = Math.max(0, this.counterT - real);
+    this.assistT = Math.max(0, this.assistT - real);
     for (const p of this.pending) { p.t -= real; if (p.t <= 0) p.run(); }
     this.pending = this.pending.filter((p) => p.t > 0);
     this.comboT -= real; if (this.comboT <= 0) this.combo = 0;
@@ -349,7 +401,15 @@ export class StreetFight {
     if (!me) return;
     // healing when the fight's over
     this.hurtT += dt;
-    if (this.hurtT > 5 && !this.engaged(me, 30)) this.hp = Math.min(MAX_HP, this.hp + 8 * dt);
+    const calm = this.hurtT > 5 && !this.engaged(me, 30);
+    if (calm) this.hp = Math.min(MAX_HP, this.hp + 8 * dt);
+    // the bench gets its breath back; once the fight's over the ones who went down get up again
+    const W = this.view.walk;
+    if (P && W?.squad) for (const m of W.squad) {
+      if (m === W.member) { m.hp = this.hp; m.down = false; continue; }
+      if (m.down && calm) { m.down = false; m.hp = Math.max(m.hp, 30); }
+      if (!m.down) m.hp = Math.min(MAX_HP, m.hp + (calm ? 8 : 2.5) * dt);
+    }
     // crews now and then, on foot
     if (P && !this.crews.some((c) => !c.job && c.state !== 'done')) { this.nextCrewT -= dt; if (this.nextCrewT <= 0) { this.nextCrewT = 70 + Math.random() * 70; this.spawnTurf(me); } }
     // input: lock, chain
@@ -426,6 +486,7 @@ export class StreetFight {
     switch (th.state) {
       case 'idle': th.state = 'chase'; th.t = 0; break;
       case 'stagger':
+        th.flanked = false; // (knocked back: it goes round again)
         th.pos.addScaledVector(th.vel, dt); th.vel.multiplyScalar(Math.exp(-dt * 7));
         th.lean = -0.35 * Math.max(0, 1 - th.t / 0.45); th.armR = 0.9; th.armL = 0.9;
         if (th.t > 0.45) { th.state = 'chase'; th.t = 0; th.cd = Math.max(th.cd, 0.4); }
@@ -451,6 +512,15 @@ export class StreetFight {
           if (d < r1 + 4 && th.cd <= 0 && token) { th.state = 'wind'; th.t = 0; }
         } else {
           const want = th.cd <= 0 && token ? T.reach * 0.8 : 3.4 + (th.side > 0 ? 0.6 : 0);
+          // the flanker: runs a wide arc round to your back first (where the camera can't see it coming)
+          if (T.flank && P && d < 12 && !th.flanked) {
+            const bx = me.x - Math.sin(P.yaw) * 2.4, bz = me.z - Math.cos(P.yaw) * 2.4, fx = bx - th.pos.x, fz = bz - th.pos.z, fd = Math.hypot(fx, fz);
+            // (round the side, not through you: a step out sideways while still in front)
+            const front = (th.pos.x - me.x) * Math.sin(P.yaw) + (th.pos.z - me.z) * Math.cos(P.yaw) > 0;
+            if (fd > 0.8) move(fx + (front ? -dz * th.side * 1.5 : 0), fz + (front ? dx * th.side * 1.5 : 0), T.speed * 1.1 * slow);
+            if (fd < 1.2 || th.t > 3.5) { th.flanked = true; th.cd = Math.min(th.cd, 0.1); }
+            break;
+          }
           if (d > want + 0.3) move(dx, dz, T.speed * slow * (d > 10 ? 1.25 : 1));
           else if (d < want - 0.6) move(-dx, -dz, 2 * slow);
           else move(-dz * th.side, dx * th.side, 1.3 * slow);           // circling
@@ -460,6 +530,7 @@ export class StreetFight {
         break;
       }
       case 'wind': {
+        th.flanked = false; // (after this blow the flanker goes round again)
         // the windup: you can read it, then the glint
         const W = th.hits ? T.wind * 0.6 : T.wind, k = Math.min(1, th.t / W);
         if (th.t < W - 0.12) turn(face, 12);                            // tracks you until the very end
@@ -569,7 +640,7 @@ export class StreetFight {
     const fighting = bars.length > 0;
     this.info = fighting || this.hp < MAX_HP || this.combo ? {
       hp: this.hp / MAX_HP, fighting, combo: this.combo, counter: this.counterT > 0, chain: this.chain ? this.chain.t / 2.6 : 0, lock: this.lock, bars,
-      crew: this.crews.find((c) => c.state === 'fight')?.style.name || '',
+      crew: this.crews.find((c) => c.state === 'fight')?.style.name || '', assist: this.assistT > 0,
     } : null;
   }
 
