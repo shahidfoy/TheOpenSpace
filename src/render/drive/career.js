@@ -4,6 +4,7 @@ import { audio } from '../../audio/audio.js';
 import { haptic } from '../../telegram.js';
 import { comic, comicOpen } from '../../ui/comic.js';
 import { randomLook } from '../osm/streetPeople.js';
+import { CROWD, fitLook } from '../chars/crowdModels.js';
 import { STORY, CONTACTS, cityAt } from '../../data/earthStory.js';
 
 // THE GAME LOOP ON EARTH: jobs that use the real city, money that feeds the space economy, cars you own, and
@@ -216,8 +217,10 @@ export class Career {
       const x = st.stop.x, z = st.stop.z;
       const path = v.gps.route(x, z, goal.x, goal.z) || [x, z, goal.x, goal.z];
       path[0] = x; path[1] = z;
+      // always the same dark hoodie: easy to pick out from the crowd, and it never comes up as a white dress in bloom
       const look = randomLook(false);
-      Object.assign(look, { hat: 'cap', jacketOn: true, jacket: new THREE.Color(0x26262c) }); look.hatC?.set?.(0x111114);
+      const hood = CROWD.find((e) => e.key === 'crowd:kalgang' && !e.failed) || CROWD.find((e) => e.key === 'crowd:blue' && !e.failed);
+      if (hood) fitLook(look, hood);
       T = st.thief = { pos: new THREE.Vector3(x, v.standAtXZ(x, z), z), yaw: 0, scale: 1, look, gait: 0, phase: 0, job: true, thief: true, path, i: 0, rt: 0 };
       // a head start: they bolt from wherever on their way is 14 m clear of you
       for (let k = 0; k + 3 < path.length && Math.hypot(T.pos.x - me.x, T.pos.z - me.z) < 14; k += 2) {

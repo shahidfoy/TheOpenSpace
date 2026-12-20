@@ -66,8 +66,7 @@ export function pickModel(L, pool = CROWD) {
 }
 
 // make the distant look match the model it will be up close
-export function fitLook(L) {
-  const e = pickModel(L);
+export function fitLook(L, e = pickModel(L)) {
   const S = e.shape;
   L._vrm = e;
   L.fem = e.fem;
