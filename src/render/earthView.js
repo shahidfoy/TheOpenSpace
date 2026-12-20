@@ -997,6 +997,7 @@ export class EarthView {
       const now = ((t / 3600000 + this.info.lon / 15) % 24 + 24) % 24;
       t += ((((devHour - now) % 24) + 36) % 24 - 12) * 3600000;
     }
+    this.localHour = ((t / 3600000 + this.info.lon / 15) % 24 + 24) % 24; // local solar time (the big screens' clock)
     const qE = bodyQuat('earth', t);
     const qInv = qE.clone().invert();
     const sunW = new THREE.Vector3(...(() => { const p = helioAU(BODY.earth, t); return [-p[0], -p[2], p[1]]; })()).normalize();
@@ -1299,7 +1300,7 @@ export class EarthView {
     const rainNow = THREE.MathUtils.clamp((wxNow?.mmh || 0) / 1.5, 0, 1) * (wxNow?.under ?? 1);
     this.wet = Math.max(rainNow, (this.wet || 0) - dt / 600);
     const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.2);
-    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
+    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, hour: this.localHour, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
     const OU = this.osm.U;
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)
     OU.uRim.value = this.streetRim;
