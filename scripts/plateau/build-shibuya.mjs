@@ -20,8 +20,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { readB3dm, primitives, geodetic, leaves } from './b3dm.mjs';
-import { Scramble } from './scramble.mjs';
-import { Signage } from './signage.mjs';
+import { Scramble, LOOKS } from './scramble.mjs';
+import { Signage, nearCore } from './signage.mjs';
 import { StreetDetail } from './streetDetail.mjs';
 import { decode, forget, sampleTri, settle } from './photoColour.mjs';
 
@@ -96,7 +96,7 @@ function styleOf(usage, H, area, hash) {
 // ---------------------------------------------------------------- collected geometry, per chunk and layer
 let sampled = 0, faces = 0;
 const chunks = Array.from({ length: CN * CN }, () => ({ bldg: mk(), road: mk(), frn: mk(), veg: mk(), brid: mk(), table: [] }));
-function mk() { return { P: [], N: [], K: [], I: [], C: [] }; }
+function mk() { return { P: [], N: [], K: [], I: [], C: [], fixed: new Set() }; }
 // tri: list of vertex indices (triangles) into P/N; code per vertex or a number; col (optional) per vertex: 4 bytes
 // (the photo's colour, sRGB, and the glass share; 0 in the last when the face has no photo)
 function addTris(L, P, N, tri, code, col) {
@@ -203,7 +203,9 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
   const H = +attr('bldg:measuredHeight') > 0 ? +attr('bldg:measuredHeight') : hi - lo;
   const id = String(attr('gml_id') || `${cx.toFixed(1)},${cz.toFixed(1)}`);
   const hash = hashStr(id);
-  const { style, flags } = styleOf(attr('bldg:usage'), H, area, hash);
+  let { style, flags } = styleOf(attr('bldg:usage'), H, area, hash);
+  // the nightlife core round the Scramble, Dogenzaka and Center-gai: shops on every street front, lit up at night
+  if (H > 5 && nearCore(cx, cz) > 0.25) flags |= 2 | 64;
   const C = chunks[chunkOf(cx, cz)];
   const bi = C.table.length;
   C.table.push([style, (hash % 997) / 997, +H.toFixed(1), flags, +lo.toFixed(2), +hi.toFixed(2), hash % 4096, +(attr('bldg:storeysAboveGround') || 0)]);
@@ -221,6 +223,17 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
     for (const f of F) if (f.s && f.roof === roof) { w += f.s.w; for (let k = 0; k < 3; k++) m[k] += f.s.rgb[k] * f.s.w; m[3] += f.s.glass * f.s.w; }
     if (w > 0) for (const f of F) if (!f.s && f.roof === roof) f.s = { rgb: m.slice(0, 3).map((v) => v / w), glass: m[3] / w, w: Math.max(0.01, f.a) };
   }
+  // the landmarks' own looks (scramble.mjs LOOKS)
+  let lookStyle = null;
+  let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+  for (const v of tri) { bx0 = Math.min(bx0, P[v * 3]); bx1 = Math.max(bx1, P[v * 3]); bz0 = Math.min(bz0, P[v * 3 + 2]); bz1 = Math.max(bz1, P[v * 3 + 2]); }
+  const look = LOOKS.find((k) => k.at[0] > bx0 && k.at[0] < bx1 && k.at[1] > bz0 && k.at[1] < bz1 && H > 30);
+  if (look) {
+    C.table[bi][0] = look.style; lookStyle = look.style;
+    if (look.flags != null) C.table[bi][3] |= look.flags;
+    for (const f of F) if (!f.roof) f.s = { glass: 0, ...f.s, w: f.s?.w ?? Math.max(0.01, f.a), rgb: look.wall.map((v) => v / 255), fixed: true };
+    console.log(`look: ${look.id} (H ${H.toFixed(1)})`);
+  }
   const acc = new Map();
   F.forEach((f, k) => {
     faces++;
@@ -230,13 +243,14 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
       const v = tri[k * 3 + q];
       let a = acc.get(v); if (!a) acc.set(v, (a = [0, 0, 0, 0, 0]));
       a[0] += f.s.rgb[0] * f.s.w; a[1] += f.s.rgb[1] * f.s.w; a[2] += f.s.rgb[2] * f.s.w; a[3] += f.s.glass * f.s.w; a[4] += f.s.w;
+      if (f.s.fixed) a[5] = 1;
     }
   });
-  const col = (v) => { const a = acc.get(v); if (!a || !a[4]) return [0, 0, 0, 0]; return [a[0] / a[4], a[1] / a[4], a[2] / a[4]].map((x) => Math.round(x * 255)).concat([1 + Math.round((a[3] / a[4]) * 254)]); };
+  const col = (v) => { const a = acc.get(v); if (!a || !a[4]) return [0, 0, 0, 0]; if (a[5]) C.bldg.fixed.add(C.bldg.C.length / 4); return [a[0] / a[4], a[1] / a[4], a[2] / a[4]].map((x) => Math.round(x * 255)).concat([1 + Math.round((a[3] / a[4]) * 254)]); };
   // (a building that is mostly glass in the photos draws as a glass tower)
   let gw = 0, gs = 0;
   for (const f of F) if (f.s && !f.roof) { gw += f.s.w; gs += f.s.glass * f.s.w; }
-  if (gw > 0 && gs / gw > 0.5 && H >= 25) C.table[bi][0] = 0;
+  if (gw > 0 && gs / gw > 0.5 && H >= 25 && lookStyle == null) C.table[bi][0] = 0;
   addTris(C.bldg, P, N, tri, bi, col);
   raster(P, tri, lo, 2);
   scramble.building(P, N, tri, lo, hi, cx, cz);
@@ -383,7 +397,7 @@ function writeFile(name, head, bufs) {
   const Ls = [], sum = [0, 0, 0];
   let cnt = 0;
   for (const C of chunks) for (let i = 0; i < C.bldg.C.length; i += 4) {
-    if (!C.bldg.C[i + 3]) continue;
+    if (!C.bldg.C[i + 3] || C.bldg.fixed.has(i / 4)) continue;
     const r = C.bldg.C[i], g = C.bldg.C[i + 1], b = C.bldg.C[i + 2];
     sum[0] += r; sum[1] += g; sum[2] += b; cnt++;
     Ls.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
@@ -395,7 +409,7 @@ function writeFile(name, head, bufs) {
     // luminance: lo → 40, mid → 178, hi → 238 (sRGB), piecewise; the colour kept by scaling all three channels
     const map = (l) => (l <= mid ? 40 + ((l - lo) / Math.max(1, mid - lo)) * 138 : 178 + ((l - mid) / Math.max(1, hi - mid)) * 60);
     for (const C of chunks) for (let i = 0; i < C.bldg.C.length; i += 4) {
-      if (!C.bldg.C[i + 3]) continue;
+      if (!C.bldg.C[i + 3] || C.bldg.fixed.has(i / 4)) continue;
       const r = C.bldg.C[i] * gain[0], g = C.bldg.C[i + 1] * gain[1], b = C.bldg.C[i + 2] * gain[2];
       const l = Math.max(1, 0.2126 * r + 0.7152 * g + 0.0722 * b), k = Math.max(0, map(l)) / l;
       C.bldg.C[i] = Math.min(255, Math.round(r * k)); C.bldg.C[i + 1] = Math.min(255, Math.round(g * k)); C.bldg.C[i + 2] = Math.min(255, Math.round(b * k));
@@ -428,7 +442,7 @@ const meta = {
   source: '「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成',
   sourceUrl: 'https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025',
   licence: 'PDL1.0 (compatible with CC BY 4.0)',
-  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs,
+  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lights: street.lights, crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
 };
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
 console.log(`wrote ${list.length} chunks + ground, ${(total / 1e6).toFixed(2)} MB`);

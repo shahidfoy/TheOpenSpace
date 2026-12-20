@@ -163,6 +163,27 @@ function buildingAttrs(L, table) {
   }
   return { col, fac, uv };
 }
+// the road polygons meet edge to edge but not corner to corner: hairline cracks between them, through which the
+// ground 0.3 m down showed as rows of dark dots. Every open edge gets a short skirt hanging under it in the road's
+// own colour and light (both faces), so a crack shows road
+function skirts(L) {
+  const { pos, idx } = L, key = (i) => `${Math.round(pos[i * 3] * 20)},${Math.round(pos[i * 3 + 2] * 20)}`;
+  const count = new Map(), ek = (a, b) => { const p = key(a), q = key(b); return p < q ? p + '|' + q : q + '|' + p; };
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) { const k = ek(idx[t + e], idx[t + (e + 1) % 3]); count.set(k, (count.get(k) || 0) + 1); }
+  const P = [], N = [], C = [], I = [];
+  let n = pos.length / 3;
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) {
+    const a = idx[t + e], b = idx[t + (e + 1) % 3];
+    if (count.get(ek(a, b)) !== 1) continue;
+    for (const v of [a, b, b, a]) { P.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); N.push(0, 1, 0); C.push(L.code[v]); }
+    P[P.length - 5] -= 0.3; P[P.length - 2] -= 0.3; // (the last two corners hang 0.3 m down)
+    I.push(n, n + 1, n + 2, n, n + 2, n + 3, n, n + 2, n + 1, n, n + 3, n + 2);
+    n += 4;
+  }
+  if (!I.length) return;
+  const grow = (A, B, T) => { const o = new T(A.length + B.length); o.set(A); o.set(B, A.length); return o; };
+  L.pos = grow(pos, P, Float32Array); L.nrm = grow(L.nrm, N, Float32Array); L.code = grow(L.code, C, Uint16Array); L.idx = grow(idx, I, Uint32Array);
+}
 async function unpack(url) {
   await MeshoptDecoder.ready;
   const { head, body } = await fetchChunk(url);
@@ -185,7 +206,10 @@ async function unpack(url) {
     } else {
       // (the road surfaces lit as flat ground, like the map's roads: their polygons' own normals would make the toon
       // ramp step from one to the next)
-      if (k === 'road') for (let i = 0; i < L.nrm.length; i += 3) { L.nrm[i] = 0; L.nrm[i + 1] = 1; L.nrm[i + 2] = 0; }
+      if (k === 'road') {
+        for (let i = 0; i < L.nrm.length; i += 3) { L.nrm[i] = 0; L.nrm[i + 1] = 1; L.nrm[i + 2] = 0; }
+        skirts(L);
+      }
       put(k === 'road' ? 'road' : 'prop', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL));
     }
   }

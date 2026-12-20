@@ -881,7 +881,7 @@ export class EarthView {
       h = Math.max(0, h);
       // in and round a PLATEAU zone: its surveyed ground (blended back to the terrain), so the land round the zone
       // meets the zone's own ground without a step
-      if (plateau) { const z = plateau.heightAt(lat, lon, () => h); if (z != null) h = z; }
+      if (plateau) { const z = plateau.heightAt(lat, lon, () => h, 1.5); if (z != null) h = z; }
       const k = j * N + i;
       pos.set([tmp.x, h - sink - (skirt ? size * 0.03 : 0), tmp.z], k * 3);
       uv.set([ci / SEG, cj / SEG], k * 2);

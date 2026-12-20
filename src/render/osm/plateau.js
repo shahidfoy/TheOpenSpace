@@ -4,6 +4,7 @@ import { propMaterial } from './osmShaders.js';
 import { loadKitFile } from './streetKit.js';
 import { WideFeed, WIDE_ASPECT } from './wideScreens.js';
 import { Signs } from './signs.js';
+import { LightPools } from './lightPools.js';
 
 // PLATEAU ZONES IN THE STREET (see src/data/plateau.js): the real city from Japan MLIT's surveyed 3D models, packed
 // by scripts/plateau/build-<id>.mjs. Per zone: 16 chunks of buildings (drawn by the map's own facade shader, so
@@ -29,7 +30,7 @@ function unpack(url, ground = false) {
   }
   return new Promise((res, rej) => { const id = nextJob++; jobs.set(id, { res, rej }); worker.postMessage({ id, url: new URL(url, location.href).href, ground }); });
 }
-const GROUND = new THREE.Color(0x9c978e).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x6f7176).convertSRGBToLinear();
+const GROUND = new THREE.Color(0x9c978e).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x7b7d82).convertSRGBToLinear();
 
 export class Plateau {
   constructor(layer) {
@@ -75,7 +76,7 @@ export class Plateau {
       }
     }
     if (screens) for (const f of this.feeds) f.update(dt, hour);
-    for (const z of this.zones) z.signs?.update(hour);
+    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour); }
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
     if (u) {
@@ -114,6 +115,7 @@ export class Plateau {
     z.screens = [];
     z.solids = [];
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
+    if (meta.lights) { z.pools = new LightPools(meta.lights, meta.crossing); z.group.add(z.pools.group); }
     if (meta.screens?.length) {
       if (!this.feeds.length) this.feeds.push(new WideFeed(0), new WideFeed(1));
       meta.screens.forEach((S, i) => {
@@ -246,7 +248,8 @@ export class Plateau {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const mesh = new THREE.Mesh(geo, this.mats.ground);
     mesh.frustumCulled = false;
-    mesh.receiveShadow = true;
+    // (no shadow: it lies under the road, so the road's own shadow would make every crack a dark dot)
+    mesh.receiveShadow = false;
     return mesh;
   }
 
@@ -303,7 +306,10 @@ export class Plateau {
     return false;
   }
   // the ground height at lat/lon from a zone (inside it; blended into terrain(lat, lon) just outside), or null
-  heightAt(lat, lon, terrain) {
+  // sink (m, optional, the terrain mesh only): how far under the zone's ground the terrain lies inside it, coming in
+  // over its outer 30 m. The terrain is never drawn there (its shader discards it), but passes that don't run that
+  // shader still see it: lying on the road it would show as rows of dots along its grid
+  heightAt(lat, lon, terrain, sink = 0) {
     for (const z of this.zones) {
       if (z.off == null) continue;
       const B = z.B;
@@ -311,7 +317,11 @@ export class Plateau {
       const ox = Math.max(0, Math.abs(x) - half), oz = Math.max(0, Math.abs(s) - half), out = Math.hypot(ox, oz);
       if (out >= BAND) continue;
       const f = this.field(z, Math.max(-half, Math.min(half, x)), Math.max(-half, Math.min(half, s))) + z.off;
-      if (out <= 0) return f;
+      if (out <= 0) {
+        if (!sink) return f;
+        const inside = Math.min(half - Math.abs(x), half - Math.abs(s)), k = Math.max(0, Math.min(1, inside / 30));
+        return f - sink * k * k * (3 - 2 * k);
+      }
       void B;
       const t = terrain(lat, lon);
       if (t == null) return f;

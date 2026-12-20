@@ -37,6 +37,13 @@ export const SCREENS = [
   { id: 'magnet_mid', at: [-50, -38], y: [7, 17], u: [0.38, 0.78] },
   { id: 'sw_corner', at: [-53, 30], y: [36, 47], u: [0.08, 0.92] },     // the curved screen over the south-west corner
 ];
+// the landmarks' own looks, where the photos and the usual rules get them wrong: the building with the point `at`
+// inside its footprint takes this style, these flag bits (1 no windows, 2 shopfront, 64 lively) and wall colour (sRGB)
+export const LOOKS = [
+  { id: '109', at: [-160, -10], style: 1, flags: 1 | 2 | 64, wall: [208, 210, 214] },   // silver aluminium, windowless
+  { id: 'qfront', at: [-12, -43], style: 0, wall: [92, 98, 106] },                       // dark glass curtain wall
+  { id: 'magnet', at: [-50, -38], style: 1, wall: [232, 232, 228] },                      // white, the black box on top
+];
 const PITCH = 0.9, BAR = 0.45;
 
 export class Scramble {
