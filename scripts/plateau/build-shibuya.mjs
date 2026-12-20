@@ -20,6 +20,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { readB3dm, primitives, geodetic, leaves } from './b3dm.mjs';
+import { Scramble } from './scramble.mjs';
 
 const SRC = process.argv[2] || 'C:/TAMAMO/game-assets/plateau/x';
 const OUT = path.resolve('public/plateau/shibuya');
@@ -164,6 +165,7 @@ function raster(P, tri, val, bit) { // each up-facing triangle's cells: its heig
 // ---------------------------------------------------------------- the layers
 await MeshoptEncoder.ready;
 console.log('reading PLATEAU from', SRC);
+const scramble = new Scramble(ANCHOR); // (what the survey leaves out at the crossing: scramble.mjs)
 
 // buildings: kept whole by their centre; each one's base, height, use and facade style in the chunk's table
 await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2_no_texture', ({ P, N, tri, attr }) => {
@@ -181,6 +183,7 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2_no_texture', ({ P, N, tri,
   C.table.push([style, (hash % 997) / 997, +H.toFixed(1), flags, +lo.toFixed(2), +hi.toFixed(2), hash % 4096, +(attr('bldg:storeysAboveGround') || 0)]);
   addTris(C.bldg, P, N, tri, bi);
   raster(P, tri, lo, 2);
+  scramble.building(P, N, tri, lo, hi, cx, cz);
 });
 // roads: by triangle (a long road crosses chunks), carriageway / junction / pavement / island
 await eachFeature('tran_3dtiles_lod3', ({ P, N, tri, attr }) => {
@@ -193,7 +196,7 @@ await eachFeature('tran_3dtiles_lod3', ({ P, N, tri, attr }) => {
     let a = by.get(c); if (!a) by.set(c, (a = []));
     a.push(tri[t], tri[t + 1], tri[t + 2]);
   }
-  for (const [c, t] of by) { addTris(chunks[c].road, P, N, t, kind); raster(P, t, null, 1); }
+  for (const [c, t] of by) { addTris(chunks[c].road, P, N, t, kind); raster(P, t, null, 1); scramble.roadTris(P, t, kind); }
 });
 // street furniture: by its centre, coded by what it is
 await eachFeature('frn_3dtiles_lod3', ({ P, N, tri, json }) => {
@@ -259,6 +262,19 @@ function fill(G, n) {
 }
 const ground = fill(GH, GN);
 
+// ---------------------------------------------------------------- the Scramble's own (scramble.mjs)
+const field = {
+  height: (x, z) => ground[Math.max(0, Math.min(GN - 1, Math.floor((z + HALF) / CELL))) * GN + Math.max(0, Math.min(GN - 1, Math.floor((x + HALF) / CELL)))],
+  covered: (x, z) => MASK[Math.max(0, Math.min(GN - 1, Math.floor((z + HALF) / CELL))) * GN + Math.max(0, Math.min(GN - 1, Math.floor((x + HALF) / CELL)))],
+};
+for (const q of scramble.stripes()) { // the bars and stop lines, flat on the road: street furniture codes 10 / 11
+  const [a, b, c, d] = q.c, P = [...a, ...b, ...c, ...d], N = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
+  const cx = (a[0] + c[0]) / 2, cz = (a[2] + c[2]) / 2;
+  addTris(chunks[chunkOf(cx, cz)].frn, P, N, [0, 2, 1, 0, 3, 2], q.code);
+}
+const statues = scramble.statues(field);
+const screens = scramble.screens();
+
 // ---------------------------------------------------------------- packing
 // a mesh: positions quantised in the chunk's box (u16 x 3), the surface code (u16), the normal (i8 x 3, pad), then
 // meshopt's vertex and index codecs; the whole file is deflated
@@ -318,7 +334,7 @@ const meta = {
   source: '「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成',
   sourceUrl: 'https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025',
   licence: 'PDL1.0 (compatible with CC BY 4.0)',
-  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list,
+  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens,
 };
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
 console.log(`wrote ${list.length} chunks + ground, ${(total / 1e6).toFixed(2)} MB`);

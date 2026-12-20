@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { propMaterial } from './osmShaders.js';
+import { loadKitFile } from './streetKit.js';
+import { WideFeed, WIDE_ASPECT } from './wideScreens.js';
 
 // PLATEAU ZONES IN THE STREET (see src/data/plateau.js): the real city from Japan MLIT's surveyed 3D models, packed
 // by scripts/plateau/build-<id>.mjs. Per zone: 16 chunks of buildings (drawn by the map's own facade shader, so
@@ -39,13 +41,15 @@ export class Plateau {
       ground: propMaterial(U, ramp, { vertexColors: true }, 'plt-ground'),
       prop: propMaterial(U, ramp, { vertexColors: true }, 'plt-prop'),
     };
+    this.feeds = [];
     this.zones = PLATEAU_ZONES.map((Z) => ({ Z, B: zoneBox(Z), state: 'idle', group: null, chunks: [], ground: null, off: null, origin: null, t: 0 }));
   }
 
   // ---------------------------------------------------------------- per frame
-  update(dt, lat, lon) {
+  update(dt, lat, lon, hour = 12) {
     const cl = Math.cos(lat * D2R);
     let hole = null;
+    let screens = false;
     for (const z of this.zones) {
       const d = Math.hypot((z.Z.lat - lat) * 111195, (z.Z.lon - lon) * 111195 * cl);
       if (d < LOAD && z.state === 'idle') this.load(z);
@@ -59,6 +63,7 @@ export class Plateau {
       if (z.off == null) continue;
       if (z.origin !== this.view.origin) this.place(z);
       hole = z.B;
+      screens ||= d < 1500 && z.screens?.length > 0;
       // shadows only from the chunks near you (the sun's shadow box is ~110 m each way; every chunk drawn into it
       // costs a third of the frame)
       const [px, pz] = this.local(z, lat, lon);
@@ -68,6 +73,7 @@ export class Plateau {
         if (cast !== C.cast) { C.cast = cast; for (const m of C.casters) m.castShadow = cast; }
       }
     }
+    if (screens) for (const f of this.feeds) f.update(dt, hour);
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
     if (u) {
@@ -91,11 +97,66 @@ export class Plateau {
       const todo = meta.chunks.slice();
       const next = async () => { for (let c; (c = todo.shift()); ) z.chunks.push(this.buildChunk(z, await unpack(base + c.file))); };
       await Promise.all([next(), next()]);
+      this.extras(z, meta);
       z.state = 'ready';
       console.info(`PLATEAU ${z.Z.id}: ${z.chunks.length} chunks, ${z.chunks.reduce((s, c) => s + c.buildings, 0)} buildings`);
     } catch (e) {
       console.warn(`PLATEAU ${z.Z.id} failed to load`, e);
       z.state = 'failed';
+    }
+  }
+
+  // ---------------------------------------------------------------- what the survey leaves out (scripts/plateau/scramble.mjs)
+  // the statues (blender/build_scramble.py) on their spots, and the big screens on the buildings' walls
+  extras(z, meta) {
+    z.screens = [];
+    z.solids = [];
+    if (meta.screens?.length) {
+      if (!this.feeds.length) this.feeds.push(new WideFeed(0), new WideFeed(1));
+      meta.screens.forEach((S, i) => {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(S.pos, 3));
+        // (the picture keeps its shape: a screen narrower than the feed shows its middle, a wider one its band)
+        const a = S.w / S.h, uv = Float32Array.from(S.uv);
+        for (let k = 0; k < uv.length; k += 2) {
+          if (a < WIDE_ASPECT) uv[k] = 0.5 + (uv[k] - 0.5) * (a / WIDE_ASPECT);
+          else uv[k + 1] = 0.5 + (uv[k + 1] - 0.5) * (WIDE_ASPECT / a);
+        }
+        geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        geo.setIndex(S.idx);
+        const m = new THREE.Mesh(geo, this.feeds[i % 2].mat);
+        m.frustumCulled = false;
+        m.name = `screen-${S.id}`;
+        z.group.add(m);
+        z.screens.push(m);
+      });
+    }
+    if (meta.statues?.length) {
+      loadKitFile('scramble.glb').then((kit) => {
+        for (const S of meta.statues) {
+          const A = kit[S.id];
+          if (!A) continue;
+          const g = new THREE.Group();
+          g.name = `statue-${S.id}`;
+          for (const k of ['base', 'tint', 'glow']) {
+            if (!A[k]) continue;
+            const m = new THREE.Mesh(A[k], this.mats.prop);
+            m.castShadow = m.receiveShadow = true;
+            m.frustumCulled = false;
+            g.add(m);
+          }
+          g.position.set(S.x, S.y, S.z);
+          g.rotation.y = -S.heading * D2R;
+          z.group.add(g);
+          // its pedestal or base, to bump into and climb onto
+          const bb = new THREE.Box3().setFromObject(g), hx = (S.id === 'hachiko' ? 0.68 : 0.65), hz = (S.id === 'hachiko' ? 0.5 : 0.55);
+          const top = S.id === 'hachiko' ? 1.15 : bb.max.y - S.y, c = Math.cos(S.heading * D2R), s = Math.sin(S.heading * D2R);
+          const ring = [];
+          for (const [a, b] of [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]) ring.push(S.x + a * c - b * s, S.z + a * s + b * c);
+          z.solids.push({ ring, y0: S.y, y1: S.y + top });
+        }
+        z.cols = null;
+      }).catch((e) => console.warn('scramble statues failed to load', e));
     }
   }
 
@@ -266,6 +327,18 @@ export class Plateau {
       if (Z.state !== 'ready' || Z.off == null || !Z.group.visible) continue;
       const ox = Z.group.position.x, oz = Z.group.position.z, oy = Z.off;
       const lx = x - ox, lz = z - oz;
+      if (Z.solids?.length) {
+        if (!Z.cols || Z.colOrigin !== this.view.origin) {
+          Z.colOrigin = this.view.origin;
+          Z.cols = Z.solids.map((S) => {
+            const poly = Float32Array.from(S.ring.map((v, k) => v + (k % 2 ? oz : ox)));
+            let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+            for (let k = 0; k < poly.length; k += 2) { x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); z0 = Math.min(z0, poly[k + 1]); z1 = Math.max(z1, poly[k + 1]); }
+            return { kind: 'solid', poly, plateau: true, min: new THREE.Vector3(x0, S.y0 + oy - 0.5, z0), max: new THREE.Vector3(x1, S.y1 + oy, z1) };
+          });
+        }
+        for (const b of Z.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+      }
       for (const C of Z.chunks) {
         if (lx < C.x0 - C.size * 0.1 - r || lx > C.x0 + C.size * 1.1 + r || lz < C.z0 - C.size * 0.1 - r || lz > C.z0 + C.size * 1.1 + r) continue;
         if (!C.cols || C.colOrigin !== this.view.origin) { C.cols = this.chunkColliders(C, ox, oy, oz); C.colOrigin = this.view.origin; }

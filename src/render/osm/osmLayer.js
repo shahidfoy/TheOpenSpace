@@ -179,7 +179,7 @@ export class OsmLayer {
     if (info.wet != null) this.U.uWet.value = info.wet;
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.landmarks.update(dt, info.lat, info.lon, night, info.hour);
-    this.plateau.update(dt, info.lat, info.lon);
+    this.plateau.update(dt, info.lat, info.lon, info.hour);
     this.U.uAmb.value.setRGB(0.03 + 0.37 * day, 0.035 + 0.365 * day, 0.06 + 0.43 * day); // a cool violet-blue fill: shadows read blue, never black
     if (info.fog) this.U.uFog.value.copy(info.fog);
     if (info.fogK != null) this.U.uFogK.value = info.fogK;
