@@ -31,7 +31,7 @@ All notable changes to this project are documented here. The format follows
   homes with wood floors, painted walls, a sofa, bed or bookcase, a table, a pot plant, curtains and blinds; shops
   with stocked shelving, a counter and customers. The glass reflects the sky, the clouds and the buildings across
   the street, more strongly at a glancing angle (Fresnel), with tinted glass on towers and offices, and glazing bars
-  on sliding, sash and French windows. By day the rooms are dim behind the reflections, and at night their own
+  on sliding, sash and French windows. Paris roof dormers get the same glass over an attic room. By day the rooms are dim behind the reflections, and at night their own
   lights show through.
 - Pedestrians near you are drawn with the game's own character models (the closest 8 on HIGH, 9 on ULTRA, 4 on LOW,
   within about 26 m), recoloured with each person's own hair and clothing colours and sized to their height, walking

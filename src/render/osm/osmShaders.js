@@ -349,11 +349,39 @@ void facade(inout vec3 alb) {
       vec3 stone = vec3(0.9, 0.86, 0.76);
       z = mix(z, stone, max(dorm, cap));
       float id = floor(vFUv.x) + seed * 31.0;
-      vec3 inner = mix(vec3(0.1, 0.12, 0.16), vec3(0.75, 0.72, 0.66), 0.35 * step(0.6, hh(vec2(id, 7.0))));
-      z = mix(z, inner, gl);
-      z = mix(z, vec3(0.92), gl * band(c.x, 0.5, 0.025, w.x)); // the casement's centre bar
+      // the dormer's glass: real glass over an attic room (a chambre de bonne), as the facade windows below (see GLASS).
+      // A dormer's window stands upright, so the room and the reflection take the face's level outward direction
+      vec3 V = normalize(cameraPosition - vPw), N = normalize(vNw);
+      vec3 Nh = normalize(vec3(N.x, 0.0, N.z) + vec3(1e-5, 0.0, 0.0)), T0 = vec3(-Nh.z, 0.0, Nh.x);
+      float sgn = dot(dFdx(vPw), T0) * dFdx(vFUv.x) + dot(dFdy(vPw), T0) * dFdy(vFUv.x) < 0.0 ? -1.0 : 1.0;
+      float far = smoothstep(0.22, 0.6, max(w.x, w.y * 0.4));
+      vec2 rid = vec2(id, 47.0);
+      float on = step(hh(rid * 1.7 + 3.0), mix(0.06, 0.4, uNight)) * (0.45 + 0.55 * hh(rid * 5.3));
+      vec3 lampL = pow(hh(rid + 0.31) < 0.6 ? vec3(1.0, 0.8, 0.58) : vec3(0.9, 0.92, 0.96), vec3(2.2));
+      vec3 Np = normalize(Nh + T0 * (hh(rid * 1.31) - 0.5) * 0.02);
+      vec3 refl = glassRefl(reflect(-V, Np), seed);
+      float F = 0.08 + 0.92 * pow(1.0 - clamp(dot(Np, V), 0.0, 1.0), 5.0);
+      vec3 trans = vec3(0.88, 0.93, 0.9);
+      vec3 dayIn = (uAmb * 0.2 + uSunTint * 0.05) * (1.0 - uNight);
+      vec3 glassRad = (dayIn * 0.16 + lampL * on * 0.3) * trans * (1.0 - F) + refl * F;
+      float lod = smoothstep(0.03, 0.14, max(w.x, w.y * 0.4));
+      if (gl * (1.0 - far) > 0.002) {
+        vec3 rdl = vec3(sgn * dot(-V, T0), -V.y, max(dot(-V, -Nh), 0.03));
+        if (abs(rdl.x) < 1e-4) rdl.x = 1e-4;
+        if (abs(rdl.y) < 1e-4) rdl.y = 1e-4;
+        vec3 RS = vec3(2.6, 2.5, 3.5);
+        vec3 ro = vec3(c.x * RS.x, 0.9 + (c.y - 0.16) / 0.5 * 1.3, 0.0);
+        vec3 rad = roomRad(ro, rdl, RS, 1.0, rid, on, lampL, false, lod);
+        // a net curtain over the lower half, now and then
+        rad = mix(rad, pow(vec3(0.86, 0.84, 0.8), vec3(2.2)) * (dayIn * 0.85 + lampL * on * 0.75), 0.6 * step(0.55, hh(rid + 2.0)) * step(c.y, 0.42));
+        glassRad = rad * trans * (1.0 - F) + refl * F;
+      }
+      float bar = gl * max(band(c.x, 0.5, 0.025, w.x), band(c.y, 0.45, 0.02, w.y)); // the casement's centre bar and glazing bar
+      float gw = gl * (1.0 - bar);
+      z = mix(z * (1.0 - gl), vec3(0.92), bar);
       alb = pow(z, vec3(2.2));
-      fEmit = gl * step(hh(vec2(id, 3.0)), 0.4) * uNight * vec3(0.32, 0.2, 0.1);
+      fEmit = glassRad * gw;
+      gSpec = gw * (1.0 - 0.6 * far);
     }
     return;
   }
