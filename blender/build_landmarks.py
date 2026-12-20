@@ -242,9 +242,180 @@ def big_ben():
     return e
 
 
+# ---------------------------------------------------------------- Shibuya, around the Scramble (skins on the map's own
+# buildings: each ring is the building's footprint in OpenStreetMap, in metres east and north of its landmark's point
+# (src/data/landmarks.js). The map's building stays underneath (its ground floor, shops, roof and collisions); these
+# dress it from above the shop fascia (4.4 m) up. `S_` materials are video screens: the game plays its own animated
+# graphics on them.
+def scene_ring(pts, ax, az):
+    """Map-space points (x east, z south) to Blender (x east, y north) around the anchor."""
+    return [(x - ax, -(z - az)) for x, z in pts]
+
+
+def ring_area(r):
+    return sum(r[i][0] * r[(i + 1) % len(r)][1] - r[(i + 1) % len(r)][0] * r[i][1] for i in range(len(r))) / 2
+
+
+def edges(r):
+    """Each edge: start, end, unit direction, outward normal, length."""
+    sg = 1 if ring_area(r) > 0 else -1
+    out = []
+    for i in range(len(r)):
+        a, b = r[i], r[(i + 1) % len(r)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(dx, dy)
+        if L < 0.3:
+            continue
+        u = (dx / L, dy / L)
+        out.append((a, b, u, (sg * u[1], -sg * u[0]), L))
+    return out
+
+
+def offset(r, d):
+    """The ring pushed out by d (mitred corners, capped)."""
+    E = edges(r)
+    res = []
+    for i in range(len(E)):
+        n0, n1 = E[i - 1][3], E[i][3]
+        mx, my = n0[0] + n1[0], n0[1] + n1[1]
+        k = mx * n1[0] + my * n1[1]
+        k = max(k, 0.35)
+        p = E[i][0]
+        res.append((p[0] + mx / k * d, p[1] + my / k * d))
+    return res
+
+
+def skin(e, material, r, z0, z1, d=0.0, cap=False):
+    """Walls along a ring from z0 to z1, pushed out by d; with a roof cap if asked."""
+    r = offset(r, d) if d else r
+    sg = 1 if ring_area(r) > 0 else -1
+    verts, faces = [], []
+    n = len(r)
+    for i in range(n):
+        verts += [(r[i][0], r[i][1], z0), (r[i][0], r[i][1], z1)]
+    for i in range(n):
+        j = (i + 1) % n
+        q = [i * 2, j * 2, j * 2 + 1, i * 2 + 1]
+        faces.append(q if sg > 0 else q[::-1])
+    if cap:
+        top = [i * 2 + 1 for i in range(n)]
+        faces.append(top if sg > 0 else top[::-1])
+    me = bpy.data.meshes.new('skin')
+    me.from_pydata(verts, [], faces)
+    me.update()
+    o = bpy.data.objects.new('skin', me)
+    bpy.context.scene.collection.objects.link(o)
+    o.data.materials.append(material)
+    o.parent = e
+    return o
+
+
+def on_edges(r, d, step, fn, margin=0.6):
+    """fn(x, y, ang, normal) at every `step` metres along each edge of the ring pushed out by d."""
+    for a, b, u, nrm, L in edges(offset(r, d)):
+        k = max(1, int((L - 2 * margin) // step))
+        for i in range(k + 1):
+            t = margin + (L - 2 * margin) * i / k
+            fn(a[0] + u[0] * t, a[1] + u[1] * t, math.atan2(u[1], u[0]), nrm)
+
+
+def bands(e, material, r, d, zs, h, depth):
+    """Horizontal bands (floor slabs, ledges) around the ring at heights zs."""
+    for a, b, u, nrm, L in edges(offset(r, d)):
+        ang = math.atan2(u[1], u[0])
+        cx, cy = (a[0] + b[0]) / 2 + nrm[0] * depth / 2, (a[1] + b[1]) / 2 + nrm[1] * depth / 2
+        for z in zs:
+            box(e, material, (L + depth, depth, h), (cx, cy, z), rot=(0, 0, ang))
+
+
+SHIBUYA = {  # footprints from OpenStreetMap (map metres) and heights
+    'qfront': ((-10.5, -37.7), 46.9, [(-22.3, -54.7), (7.3, -46.0), (3.4, -29.5), (-8.3, -27.0), (-14.6, -28.0), (-28.2, -41.1)]),
+    'scramble_tower': ((148.6, 124.8), 230.9, [(170.7, 85.2), (196.0, 148.3), (140.7, 171.6), (117.8, 113.4), (117.8, 105.6)]),
+}
+
+
+def shibuya_qfront():
+    """The glass corner block facing the Scramble: a dark glass curtain wall in a silver grid, a silver crown band,
+    and the giant video screen over the crossing (on the south face)."""
+    e = asset('qfront')
+    (ax, az), H, pts = SHIBUYA['qfront']
+    r = scene_ring(pts, ax, az)
+    silver = M((0.8, 0.82, 0.84))
+    skin(e, M((0.12, 0.2, 0.26)), r, 4.4, H + 0.9, 0.18)                               # the glass
+    def mullion(x, y, ang, nrm):
+        box(e, silver, (0.12, 0.28, H + 0.9 - 4.4), (x + nrm[0] * 0.14, y + nrm[1] * 0.14, (H + 0.9 + 4.4) / 2), rot=(0, 0, ang))
+    on_edges(r, 0.18, 1.6, mullion, margin=0.2)
+    bands(e, silver, r, 0.18, [4.4 + 4.0 * i for i in range(int((H - 4.4) / 4.0) + 1)], 0.3, 0.32)
+    bands(e, silver, r, 0.2, [H + 0.2], 1.6, 0.5)                                       # the crown band
+    # the screen: on the south face (map edge (3.4, -29.5) to (-8.3, -27)), standing off the glass in a dark frame
+    a, b = r[2], r[3]
+    ux, uy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(ux, uy)
+    ux, uy = ux / L, uy / L
+    nx, ny = (uy, -ux) if ring_area(r) > 0 else (-uy, ux)
+    cx, cy, ang = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, math.atan2(uy, ux)
+    W, Hs, z0 = L - 0.8, 15.0, 15.5
+    box(e, M('dark'), (W + 0.6, 0.6, Hs + 0.6), (cx + nx * 0.55, cy + ny * 0.55, z0 + Hs / 2), rot=(0, 0, ang))
+    box(e, mat('S_screen', (1.0, 1.0, 1.0)), (W, 0.1, Hs), (cx + nx * 0.9, cy + ny * 0.9, z0 + Hs / 2), rot=(0, 0, ang + math.pi))
+    for k in (-1, 1):                                                                   # its brackets
+        box(e, M('steel'), (0.3, 0.6, 0.3), (cx + ux * k * W * 0.35 + nx * 0.3, cy + uy * k * W * 0.35 + ny * 0.3, z0 - 0.2), rot=(0, 0, ang))
+    return e
+
+
+def shibuya_drum():
+    """The silver drum at the tip of the wedge where Dogenzaka and Bunkamura-dori fork, with a lit sign pylon over
+    it (our own coloured panels, no lettering). Origin: the drum's centre."""
+    e = asset('shibuya_drum')
+    R, z0, z1 = 6.7, 4.4, 44.0
+    silver = M((0.82, 0.84, 0.86))
+    cyl(e, silver, R, z1 - z0, (0, 0, (z0 + z1) / 2), verts=40)
+    for i in range(int((z1 - z0) / 1.1)):                                              # the drum's ribs
+        cyl(e, M((0.66, 0.68, 0.7)), R + 0.12, 0.12, (0, 0, z0 + 0.6 + i * 1.1), verts=40)
+    # a vertical glass slot toward the crossing (east) and a lit band under the cornice
+    box(e, M((0.14, 0.22, 0.3)), (0.6, 3.0, z1 - z0 - 4), (R - 0.15, 0, (z0 + z1) / 2))
+    cyl(e, mat('G_drum', (1.0, 0.92, 0.82)), R + 0.2, 0.5, (0, 0, z1 - 1.4), verts=40)
+    cyl(e, M((0.6, 0.62, 0.64)), R + 0.4, 0.8, (0, 0, z1 + 0.4), verts=40)              # cornice
+    cyl(e, M('dark'), R - 0.2, 0.3, (0, 0, z0 - 0.15), verts=40)                        # soffit over the entrance
+    # the sign pylon: a steel frame on the roof carrying stacked lit panels, facing the crossing
+    px = 1.5
+    for dy in (-1.6, 1.6):
+        box(e, M('steel'), (0.35, 0.35, 16.0), (px, dy, z1 + 8.0))
+    for i in range(6):
+        box(e, M('steel'), (0.3, 3.5, 0.25), (px, 0, z1 + 1.0 + i * 3.0))
+    cols = [(1.0, 0.3, 0.55), (1.0, 0.85, 0.2), (0.2, 0.85, 0.95), (1.0, 0.5, 0.15), (0.6, 0.4, 1.0)]
+    for i, c in enumerate(cols):
+        box(e, mat('G_pylon%d' % i, c), (0.4, 3.0, 2.6), (px + 0.3, 0, z1 + 2.5 + i * 2.9))
+    box(e, mat('G_pylon_cap', (1.0, 1.0, 1.0)), (0.5, 3.4, 0.35), (px + 0.3, 0, z1 + 16.2))
+    return e
+
+
+def shibuya_tower():
+    """The 231 m station tower: a pale glass skin between white fins, a band at every floor, and on top an open
+    roof deck behind a tall glass balustrade, its edge lit, with a core and aviation lights."""
+    e = asset('scramble_tower')
+    (ax, az), H, pts = SHIBUYA['scramble_tower']
+    r = scene_ring(pts, ax, az)
+    white = M((0.93, 0.94, 0.95))
+    skin(e, M((0.46, 0.57, 0.66)), r, 4.4, H, 0.25)
+    def fin(x, y, ang, nrm):
+        box(e, white, (0.35, 0.7, H - 4.4), (x + nrm[0] * 0.35, y + nrm[1] * 0.35, (H + 4.4) / 2), rot=(0, 0, ang))
+    on_edges(r, 0.25, 3.2, fin, margin=0.3)
+    bands(e, M((0.7, 0.75, 0.8)), r, 0.25, [4.4 + 4.6 * i for i in range(int((H - 4.4) / 4.6))], 0.35, 0.4)
+    # the crown: a solid band, then the roof deck
+    bands(e, white, r, 0.3, [H - 3.0], 6.0, 0.7)
+    skin(e, M((0.58, 0.62, 0.64)), r, H - 0.1, H, 0.3, cap=True)                         # deck floor
+    skin(e, M((0.7, 0.85, 0.9)), r, H, H + 2.0, 0.1)                                     # glass balustrade
+    bands(e, mat('G_deck', (1.0, 0.95, 0.85)), r, 0.35, [H + 0.05], 0.12, 0.2)          # the lit edge
+    box(e, M((0.82, 0.84, 0.86)), (22.0, 14.0, 9.0), (0, 0, H + 4.5))                    # lift and stair core
+    box(e, M((0.4, 0.42, 0.44)), (23.0, 15.0, 0.6), (0, 0, H + 9.3))
+    for (x, y) in r:                                                                      # aviation lights
+        cyl(e, mat('G_red', (1.0, 0.15, 0.1)), 0.35, 0.6, (x * 0.96, y * 0.96, H + 2.4), verts=8)
+    return e
+
+
 def build_all():
     x = 0.0
-    for b in (eiffel, tokyo_tower, big_ben):
+    for b in (eiffel, tokyo_tower, big_ben, shibuya_qfront, shibuya_drum, shibuya_tower):
         e = b()
         place(e, x)
         x += 200.0

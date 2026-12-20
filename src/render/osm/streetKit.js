@@ -121,6 +121,30 @@ export function loadKitFile(file, opts = {}) {
     .finally(() => draco.dispose());
 }
 
+// a video screen's UVs: the whole picture across its face that points away from the asset's origin (the building),
+// upright and left to right as you look at it; the sides and back get the picture's edge
+function screenUV(g) {
+  const p = g.attributes.position, n = p.count, up = new THREE.Vector3(0, 1, 0);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), N = new THREE.Vector3(), best = new THREE.Vector3();
+  let area = 0;
+  for (let i = 0; i < n; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    N.subVectors(b, a).cross(c.sub(a));
+    const ar = N.length();
+    N.y = 0;
+    if (N.lengthSq() < 1e-6) continue;
+    N.normalize();
+    if (N.dot(a) < 0) continue; // (the face looking back at the building)
+    if (ar > area) { area = ar; best.copy(N); }
+  }
+  const u = new THREE.Vector3().crossVectors(up, best).normalize();
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (let i = 0; i < n; i++) { a.fromBufferAttribute(p, i); const x = a.dot(u); u0 = Math.min(u0, x); u1 = Math.max(u1, x); v0 = Math.min(v0, a.y); v1 = Math.max(v1, a.y); }
+  const uv = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) { a.fromBufferAttribute(p, i); uv[i * 2] = (a.dot(u) - u0) / (u1 - u0 || 1); uv[i * 2 + 1] = (a.y - v0) / (v1 - v0 || 1); }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
 function convert(scene, opts = {}) {
   scene.updateMatrixWorld(true);
   const out = {};
@@ -138,12 +162,12 @@ function convert(scene, opts = {}) {
       const k = o.name.match(/^(lamp_\d|walk_stop|walk_go)/)?.[1];
       if (k) marks[k] = at();
     });
-    const parts = { base: [], tint: [], glow: [] };
+    const parts = { base: [], tint: [], glow: [], screen: [] }; // (screen: `S_` video screens, with their UVs)
     root.traverse((o) => {
       if (!o.isMesh) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       const mn = mats[0]?.name || '';
-      const kind = mn.startsWith('T_') ? 'tint' : mn.startsWith('G_') ? 'glow' : 'base';
+      const kind = mn.startsWith('T_') ? 'tint' : mn.startsWith('G_') ? 'glow' : mn.startsWith('S_') ? 'screen' : 'base';
       let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
       if (!g.attributes.normal) g.computeVertexNormals();
@@ -163,7 +187,8 @@ function convert(scene, opts = {}) {
       parts[kind].push(g);
     });
     out[name] = { marks };
-    for (const k of ['base', 'tint', 'glow']) if (parts[k].length) out[name][k] = mergeGeometries(parts[k]);
+    for (const k of ['base', 'tint', 'glow', 'screen']) if (parts[k].length) out[name][k] = mergeGeometries(parts[k]);
+    if (out[name].screen) screenUV(out[name].screen);
     // painted and tinted parts in one geometry (one draw call instead of two): aBase marks the painted ones
     const A = out[name];
     if (opts.all && A.base && A.tint) {

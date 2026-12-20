@@ -8,6 +8,62 @@ import { LANDMARKS } from '../../data/landmarks.js';
 // skyline as you come into a city; floodlit at night in their own colours. Models: blender/build_landmarks.py.
 const D2R = Math.PI / 180;
 
+// THE BIG SCREENS: the game's own animated graphics (no real adverts or brands), one canvas shared by every screen,
+// redrawn a few times a second: bold title cards, a planet, a clock, sweeping stripes
+const SCENES = 4, SCENE_S = 5;
+class ScreenFeed {
+  constructor() {
+    this.c = document.createElement('canvas');
+    this.c.width = 384; this.c.height = 528;
+    this.x = this.c.getContext('2d');
+    this.tex = new THREE.CanvasTexture(this.c);
+    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.mat = new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false, fog: true });
+    this.mat.name = 'osm-landmark-screen';
+    this.t = 0; this.acc = 1;
+  }
+  update(dt, hour) {
+    this.t += dt; this.acc += dt;
+    if (this.acc < 1 / 12) return; // (12 frames a second is plenty for a screen across the street)
+    this.acc = 0;
+    const { x, c } = this, W = c.width, H = c.height, t = this.t, k = Math.floor(t / SCENE_S) % SCENES, f = (t % SCENE_S) / SCENE_S;
+    const bg = [['#0b1630', '#c6ff3d'], ['#2a0b2e', '#ff4f9a'], ['#06222a', '#3de1ff'], ['#2b1405', '#ffb33d']][k];
+    x.fillStyle = bg[0]; x.fillRect(0, 0, W, H);
+    x.save();
+    // diagonal stripes sweeping through, the scene's accent at low strength
+    x.globalAlpha = 0.18; x.fillStyle = bg[1];
+    for (let i = -6; i < 12; i++) { const o = ((t * 60) % 80) + i * 80; x.beginPath(); x.moveTo(o, 0); x.lineTo(o + 36, 0); x.lineTo(o + 36 - H * 0.5, H); x.lineTo(o - H * 0.5, H); x.fill(); }
+    x.globalAlpha = 1;
+    x.fillStyle = bg[1]; x.textAlign = 'center'; x.textBaseline = 'middle';
+    const ease = Math.min(1, f * 4), slide = (1 - ease) * W;
+    if (k === 0) {
+      x.font = 'italic 900 78px system-ui, sans-serif';
+      ['THE', 'OPEN', 'SPACE'].forEach((s, i) => x.fillText(s, W / 2 + slide * (i % 2 ? -1 : 1), 150 + i * 95));
+      x.fillRect(40, 440, (W - 80) * f, 10);
+    } else if (k === 1) {
+      for (let i = 0; i < 4; i++) { const r = ((f + i / 4) % 1) * 240; x.globalAlpha = 1 - r / 240; x.lineWidth = 10; x.strokeStyle = bg[1]; x.beginPath(); x.arc(W / 2, H / 2, r, 0, 6.283); x.stroke(); }
+      x.globalAlpha = 1; x.fillStyle = '#ffffff'; x.font = '900 110px system-ui, sans-serif';
+      x.fillText('シブヤ', W / 2 - slide, H / 2);
+    } else if (k === 2) {
+      const r = 120;
+      x.fillStyle = '#1d6fd0'; x.beginPath(); x.arc(W / 2, 220, r, 0, 6.283); x.fill();
+      x.fillStyle = '#3fc46a'; for (let i = 0; i < 5; i++) { const a = t * 0.6 + i * 1.3, px = W / 2 + Math.sin(a) * r * 0.7; if (Math.cos(a) > 0) { x.beginPath(); x.ellipse(px, 180 + i * 22, 30 * Math.cos(a), 18, 0, 0, 6.283); x.fill(); } }
+      x.strokeStyle = bg[1]; x.lineWidth = 4; x.beginPath(); x.ellipse(W / 2, 220, 170, 40, -0.3, 0, 6.283); x.stroke();
+      x.fillStyle = bg[1]; x.font = 'italic 900 56px system-ui, sans-serif'; x.fillText('EDEN ORBIT', W / 2, 440);
+    } else {
+      const hh = Math.floor(hour), mm = Math.floor((hour % 1) * 60);
+      x.font = '900 120px ui-monospace, monospace';
+      x.fillText(`${String(hh).padStart(2, '0')}${Math.floor(t * 2) % 2 ? ':' : ' '}${String(mm).padStart(2, '0')}`, W / 2, H / 2 - 20);
+      x.font = 'italic 800 40px system-ui, sans-serif'; x.fillStyle = '#ffffff';
+      x.fillText('SHIBUYA  LIVE', W / 2 + slide, H / 2 + 90);
+    }
+    x.restore();
+    // scan lines and a soft vignette, so it reads as a screen
+    x.fillStyle = 'rgba(0,0,0,0.12)'; for (let y = 0; y < H; y += 4) x.fillRect(0, y, W, 1);
+    this.tex.needsUpdate = true;
+  }
+}
+
 export class Landmarks {
   constructor(layer, U, ramp) {
     this.layer = layer;
@@ -17,6 +73,7 @@ export class Landmarks {
     this.loading = false;
     this.glow = glowMaterial(U, ramp);
     this.items = LANDMARKS.map((L) => ({ L, g: null, mat: null, origin: null, t: 0 }));
+    this.feed = null; // (made when the first landmark with a screen is)
   }
 
   make(it) {
@@ -29,10 +86,11 @@ export class Landmarks {
     it.mat.name = 'osm-landmark';
     it.mat.emissive.set(it.L.flood ?? 0xffffff);
     it.mat.emissiveIntensity = 0;
-    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow]]) {
+    if (A.screen && !this.feed) this.feed = new ScreenFeed();
+    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['screen', this.feed?.mat]]) {
       if (!A[k]) continue;
       const m = new THREE.Mesh(A[k], mat);
-      m.castShadow = k === 'base';
+      m.castShadow = k === 'base' && !it.L.skin; // (a skin's building casts the shadow already)
       m.receiveShadow = true;
       m.frustumCulled = false; // (the shader bends it with the Earth's curve: its own bounds don't know that)
       g.add(m);
@@ -43,7 +101,8 @@ export class Landmarks {
   }
 
   // lat, lon: where you are; night 0..1
-  update(dt, lat, lon, night) {
+  update(dt, lat, lon, night, hour = 12) {
+    let screens = false;
     const cl = Math.cos(lat * D2R);
     for (const it of this.items) {
       const { L } = it;
@@ -70,7 +129,9 @@ export class Landmarks {
         it.t = 2;
       }
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
+      screens ||= !!this.kit[L.id]?.screen && d < 1500;
     }
+    if (screens && this.feed) this.feed.update(dt, hour);
     this.glow.emissiveIntensity = 0.25 + 2.2 * night;
   }
 }

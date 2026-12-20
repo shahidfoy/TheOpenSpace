@@ -5,8 +5,15 @@
 //   far      drawn up to this far away (m): the skyline marks you see across a city
 //   flood    its floodlights at night, times its own colours (the Eiffel Tower's bronze comes out gold)
 //   lit      how strong: dark iron takes more than pale stone
+//   skin     a dressing over the map's own building (clear 0: the building stays, with its shops, roof and
+//            collisions; the model is built on its real footprint, blender/build_landmarks.py SHIBUYA)
 export const LANDMARKS = [
   { id: 'eiffel', name: 'Eiffel Tower', lat: 48.85826, lon: 2.29451, clear: 20, heading: 44.2, far: 30000, flood: 0xfff2c8, lit: 1.5 },
   { id: 'tokyotower', name: 'Tokyo Tower', lat: 35.65858, lon: 139.74543, clear: 10, heading: 34.0, far: 30000, flood: 0xffe6c8, lit: 0.8 },
+  // Shibuya, around the Scramble: the station tower, the glass corner block with the giant screen over the crossing,
+  // and the silver drum where Dogenzaka and Bunkamura-dori fork
+  { id: 'scramble_tower', name: 'Shibuya station tower', lat: 35.6583776, lon: 139.7021448, clear: 0, heading: 0, far: 8000, flood: 0xe8f0ff, lit: 0.25, skin: true },
+  { id: 'qfront', name: 'Scramble corner block', lat: 35.659839, lon: 139.7003838, clear: 0, heading: 0, far: 2500, flood: 0xdfe8ff, lit: 0.2, skin: true },
+  { id: 'shibuya_drum', name: 'Dogenzaka drum', lat: 35.6595387, lon: 139.6990666, clear: 0, heading: 0, far: 2500, flood: 0xfff2e0, lit: 0.45, skin: true },
   { id: 'bigben', name: 'Elizabeth Tower (Big Ben)', lat: 51.50072, lon: -0.12462, clear: 7.5, heading: 6.2, far: 12000, flood: 0xfff0d0, lit: 0.5 },
 ];
