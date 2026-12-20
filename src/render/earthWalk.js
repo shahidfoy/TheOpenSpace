@@ -45,7 +45,8 @@ export class EarthWalk {
     this.sword = c.katana ? new HumanSword(c, this.fx, this.view.scene) : null;
     if (this.sword) {
       this.sword.flashCb = (col, a) => this.view.fight?.fx('flash', { col, a });
-      this.sword.punchCb = (k) => this.view.fight?.fx('punch', { k });
+      this.sword.punchCb = (k) => { this.punch = Math.max(this.punch || 0, k); this.view.fight?.fx('punch', { k }); };
+      this.sword.stopCb = (t) => { if (this.view.fight) this.view.fight.hitStop(t); else this.sword.hitstop = Math.max(this.sword.hitstop, t); };
       this.sword.world = worldOfHeight((x, z) => this.view.groundAtXZ(x, z));
     }
     return c;
@@ -83,6 +84,16 @@ export class EarthWalk {
 
   get pos() { return this.ctrl.pos; }
 
+  // the foe the combat camera frames: the nearest one in the fight, within 12 m
+  framed(P, fight) {
+    let best = null, bd = 12;
+    for (const c of fight.crews) {
+      if (c.state !== 'fight') continue;
+      for (const t of c.thugs) { const d = t.alive ? Math.hypot(t.pos.x - P.pos.x, t.pos.z - P.pos.z) : 99; if (d < bd) { bd = d; best = t; } }
+    }
+    return best;
+  }
+
   update(dt, I, camera, fight = null) {
     const P = this.ctrl, S = this.sword;
     this.colT -= dt;
@@ -100,10 +111,20 @@ export class EarthWalk {
       this.fx.update(dt);
     }
     // locked on: the camera swings round behind you to hold the target
+    if (I.lookX || I.lookY) this.lookT = 0; else this.lookT = (this.lookT || 0) + dt;
+    const foe = fight?.lock || (fight && this.framed(P, fight));
+    this.fightK = THREE.MathUtils.clamp((this.fightK || 0) + (foe ? dt : -dt) * 1.5, 0, 1);
     if (fight?.lock) {
       const L = fight.lock.pos, want = Math.atan2(-(L.x - P.pos.x), -(L.z - P.pos.z));
       this.camYaw += Math.atan2(Math.sin(want - this.camYaw), Math.cos(want - this.camYaw)) * Math.min(1, dt * 5);
       this.camPitch += (0.3 - this.camPitch) * Math.min(1, dt * 3);
+    } else if (foe && this.lookT > 0.8) {
+      // the soft lock: in a fight the camera eases round, only once you leave the stick alone, until the nearest foe
+      // sits inside the middle of the frame (it never fights your hand)
+      const L = foe.pos, want = Math.atan2(-(L.x - P.pos.x), -(L.z - P.pos.z)), off = Math.atan2(Math.sin(want - this.camYaw), Math.cos(want - this.camYaw));
+      const ex = Math.sign(off) * Math.max(0, Math.abs(off) - 0.45);
+      this.camYaw += ex * Math.min(1, dt * 2.2);
+      this.camPitch += (0.22 - this.camPitch) * Math.min(1, dt * 1.2);
     }
     P.update(pdt, I, {
       boxes: this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
@@ -118,23 +139,42 @@ export class EarthWalk {
     // (fine steps, and a clear margin round the camera itself so the near plane never slices into a wall it slides along)
     const solid = (x, y, z) => this.cols.some((b) => y > b.min.y && y < b.max.y && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && insidePoly(b.poly, x, z));
     const clear = (s) => { const x = head.x + dir.x * s, y = head.y + dir.y * s, z = head.z + dir.z * s; return !solid(x, y, z) && !solid(x + 0.22, y, z) && !solid(x - 0.22, y, z) && !solid(x, y, z + 0.22) && !solid(x, y, z - 0.22); };
-    let dist = this.camDist;
+    // a fight pulls the camera back a little, so you and the foes around you share the frame
+    const want0 = this.camDist + 1.1 * this.fightK * THREE.MathUtils.smoothstep(this.camDist, 1.8, 3.5);
+    let dist = want0;
     for (let s = 0.4; s < dist + 0.15; s += 0.15) if (!clear(Math.min(s, dist))) { dist = Math.max(0.3, s - 0.2); break; }
-    const blocked = dist < this.camDist - 0.01;
+    const blocked = dist < want0 - 0.01;
     const want = head.clone().addScaledVector(dir, dist);
     want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.35);
+    this.shakeOff ||= new THREE.Vector3();
+    camera.position.sub(this.shakeOff); this.shakeOff.set(0, 0, 0);        // (last frame's shake comes off first)
     if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * 14));
     // eased out, never in: when a wall cuts in the camera jumps to the safe distance at once (no frames inside it)
     if (blocked && camera.position.distanceTo(head) > dist + 0.05) camera.position.sub(head).setLength(dist).add(head);
     // frame like the references: aim a little above the head, so you stand just below the middle of the screen with
     // the street ahead in view (less so when the camera is pulled in close or looks down from high)
     const aim = _a.copy(head); aim.y += 0.3 * THREE.MathUtils.smoothstep(dist, 0.8, 2.4) * (1 - THREE.MathUtils.smoothstep(this.camPitch, 0.5, 1.1));
+    // the target's pull: the aim leans a quarter of the way toward the foe, so both stay in shot
+    if (foe && this.fightK > 0) {
+      const w = 0.25 * this.fightK * Math.min(1, 6 / Math.max(1, Math.hypot(foe.pos.x - head.x, foe.pos.z - head.z)));
+      this.aimF ||= new THREE.Vector3();
+      this.aimF.set(foe.pos.x, foe.pos.y + foe.height * 0.6, foe.pos.z);
+      aim.lerp(this.aimF, w);
+    }
     camera.lookAt(aim);
     // a slightly longer lens than the flight camera's (a portrait screen keeps the wide one)
-    const fov = camera.aspect < 1 ? 62 : 55;
-    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+    // (a heavy blow punches the lens in for a moment, in real time so it plays through the hit-stop)
+    const rdt = this.view.fight ? dt / Math.max(0.03, this.view.fight.timeScale()) : dt;
+    this.punch = Math.max(0, (this.punch || 0) - rdt * 4);
+    const fov = (camera.aspect < 1 ? 62 : 55) - this.punch * 6;
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, this.punch > 0 ? 1 : dt * 3); camera.updateProjectionMatrix(); }
+    // the shake: a kick along the blow, then a jitter that dies away
     const sk = S?.shake || 0;
-    if (sk > 0) { const k = sk * sk * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
+    if (sk > 0) {
+      const k = sk * 0.07, D = S.shakeDir;
+      this.shakeOff.set((Math.random() - 0.5) * k + (D ? D.x * k * 0.6 : 0), (Math.random() - 0.5) * k, (Math.random() - 0.5) * k * 0.5 + (D ? D.z * k * 0.6 : 0));
+      camera.position.add(this.shakeOff);
+    }
     camera.near = 0.08;
     // squeezed against a wall the camera would sit inside your head: hide the body instead
     if (this.ch) this.ch.root.visible = camera.position.distanceTo(head) > 0.75;
