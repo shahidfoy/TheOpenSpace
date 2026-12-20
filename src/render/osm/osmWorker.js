@@ -21,7 +21,10 @@ const EXT = 4096;
 // KERB_DROP[0] m from the junction node along the street, then ramps up to full height at KERB_DROP[1]
 const KERB = 0.13, KERB_DROP = [6.5, 8.5];
 // the outer edge of a raised pavement skirts down to the ground (the ribbons float ROAD_LIFT above the terrain)
-const ROAD_SKIRT = 0.35;
+const ROAD_SKIRT = 0.12; // = ROAD_LIFT (osmLayer.js)
+// how far below the ground a skirt reaches: the terrain mesh between two ribbon vertices can dip under the line
+// joining them, so a skirt that stops at the ground leaves a slit of daylight under the edge (a floating sheet)
+const SKIRT_DEEP = ROAD_SKIRT + 0.45;
 // road class → [half width m, kind, class id]: kind 0 asphalt, 1 rail, 2 path / track
 const ROAD = {
   motorway: [7.5, 0, 0], trunk: [6.5, 0, 1], primary: [5.5, 0, 2], secondary: [4.8, 0, 3], tertiary: [4.2, 0, 4],
@@ -1242,17 +1245,21 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       };
       // a vertical strip along offset w: from top(piece, i) (the pavement) to `bottom` (drop below the lift: rdrop the
       // road, ROAD_SKIRT the ground). Both windings, so it shows from either side; skipped where the two meet (dropped kerb)
-      const face = (w, top, bottom, into, u) => {
+      // kv: the surface kind it is drawn as; out: its foot set this far further out from the line than its top (a
+      // sloping apron rather than a wall)
+      const face = (w, top, bottom, into, u, kv = 3, out = 0) => {
+        const wb = w + Math.sign(w) * out;
         for (const pc of pieces) {
           const s = pos.length / 3;
           let prev = 0;
           for (let i = pc.i0; i <= pc.i1; i++) {
             const x = pts[i * 2] + nrmAt[i * 2] * w, z = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * w, tp = top(pc, i);
-            pos.push(x, 0, z, x, 0, z);
+            const xb = pts[i * 2] + nrmAt[i * 2] * wb, zb = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * wb;
+            pos.push(x, 0, z, xb, 0, zb);
             drop.push(tp, bottom); rise.push(riseAt(i), bottom >= ROAD_SKIRT ? 0 : riseAt(i)); rc.push(comp, comp); // a skirt reaches the ground
-            uv.push(u, run[i], u, run[i]);
-            geo.push(x / S, z / S, x / S, z / S);
-            kind.push(3, 3);
+            uv.push(u, run[i], u + out, run[i]);
+            geo.push(x / S, z / S, xb / S, zb / S);
+            kind.push(kv, kv);
             rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags);
             const [d0, d1] = jnAt(pc, i);
             jn.push(d0, d1, d0, d1); mg.push(0, 0, 0, 0);
@@ -1341,7 +1348,16 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         if (up > 0.15) { // raised: a retaining wall
           const pcOf = (i) => pieces.find((pc) => i >= pc.i0 && i <= pc.i1);
           for (const sd of [1, -1]) strip((i) => [sd * (hw + sw), (sd > 0 ? lp : lm)(pcOf(i), i), riseAt(i), false], (i) => [sd * (hw + sw), GND, 0, false], 0, 0);
-        } else { face(hw + sw, lp, ROAD_SKIRT, walk, sw); face(-hw - sw, lm, ROAD_SKIRT, walk, sw); }
+        } else {
+          // the back of the pavement slopes down into the ground over 1.6 m (the paved ground behind it carries on
+          // from there), instead of standing as a slab on the ground with a wall face at its edge
+          face(hw + sw, lp, SKIRT_DEEP, walk, sw, 3, 1.6); face(-hw - sw, lm, SKIRT_DEEP, walk, sw, 3, 1.6);
+        }
+      } else if (!bridge && !(up > 0.15)) {
+        // a road, path or track with no pavement: its edges go down into the ground (a kerb of concrete for a road),
+        // so it lies on the land instead of floating as a thin sheet over every dip between its vertices
+        const tp = kd === 0 ? rdrop : 0.035;
+        face(hw, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0); face(-hw, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0);
       }
       if (C) Object.assign(C, { pts, run, total, rawS, walked, rdv: [cls, hw, totalLanes, flags] });
       // remember the junctions this carriageway meets (ends on a shared node, or passes through one)
@@ -1660,16 +1676,16 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
       const l2 = g.ex * g.ex + g.ez * g.ez || 1, t = Math.max(0, Math.min(1, ((x - g.ax) * g.ex + (z - g.az) * g.ez) / l2));
       const d = Math.hypot(x - g.ax - g.ex * t, z - g.az - g.ez * t);
       const foot = L.cls === 'path' || L.cls === 'track';
-      if (d < L.hw) { best = Math.max(best, foot ? 0.315 : 0.35); if (!foot && L.cls !== 'rail' && L.cls !== 'transit') road = true; }
+      if (d < L.hw) { best = Math.max(best, foot ? ROAD_SKIRT - 0.035 : ROAD_SKIRT); if (!foot && L.cls !== 'rail' && L.cls !== 'transit') road = true; }
       else if (L.sw && d < L.hw + L.sw) { // the raised pavement, down at the dropped kerb by a junction
         const r = g.a0 + g.sl * t, J = L.jx || [];
         let dj = 1e4;
         for (let q = 0; q < J.length; q += 3) dj = Math.min(dj, r >= J[q] ? r - J[q] - (J[q + 2] - 5) : J[q] - r - (J[q + 1] - 5));
         const k2 = Math.min(1, Math.max(0, (dj - KERB_DROP[0]) / (KERB_DROP[1] - KERB_DROP[0])));
-        best = Math.max(best, 0.29 + (KERB + 0.06) * k2);
+        best = Math.max(best, ROAD_SKIRT - 0.06 + (KERB + 0.06) * k2);
       }
     }
-    for (const [P, x0, z0, x1, z1] of lines.plazas || []) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) best = Math.max(best, 0.275);
+    for (const [P, x0, z0, x1, z1] of lines.plazas || []) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) best = Math.max(best, ROAD_SKIRT - 0.075);
     return best;
   };
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
