@@ -10,6 +10,12 @@ const P = {
     leftUpperLeg: [1.25, 0, -0.25], rightUpperLeg: [1.25, 0, 0.25], leftLowerLeg: [-1.35, 0, 0], rightLowerLeg: [-1.35, 0, 0],
     leftUpperArm: [0, -0.8, -0.1], rightUpperArm: [0, 0.8, 0.1], leftLowerArm: [0, -0.4, 0], rightLowerArm: [0, 0.4, 0],
   },
+  // standing at a boat's wheel: knees soft against the swell, hands forward on the wheel at waist height
+  helm: {
+    spine: [-0.08, 0, 0], neck: [0.06, 0, 0],
+    leftUpperLeg: [0.18, 0, -0.08], rightUpperLeg: [0.18, 0, 0.08], leftLowerLeg: [-0.32, 0, 0], rightLowerLeg: [-0.32, 0, 0], leftFoot: [0.14, 0, 0], rightFoot: [0.14, 0, 0],
+    leftUpperArm: [0, -0.75, 1.0], rightUpperArm: [0, 0.75, -1.0], leftLowerArm: [0, -0.9, 0], rightLowerArm: [0, 0.9, 0],
+  },
   // road bicycle: a long reach, back flat-ish, hands on the hoods (the legs are driven by the cranks)
   bicycle: {
     hips: [-0.5, 0, 0], spine: [-0.1, 0, 0], chest: [-0.05, 0, 0], neck: [0.45, 0, 0], head: [0.25, 0, 0],

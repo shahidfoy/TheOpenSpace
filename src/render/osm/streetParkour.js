@@ -47,7 +47,7 @@ export class StreetParkour extends Parkour {
     const steps = Math.max(1, Math.ceil((v.length() * dt) / 0.2));
     const h = dt / steps;
     const wasGrounded = this.grounded;
-    let ground = false, wall = null;
+    let ground = false, wall = null, bank = null;
     for (let s = 0; s < steps; s++) {
       const prevY = p.y, px = p.x, pz = p.z;
       p.addScaledVector(v, h);
@@ -81,7 +81,16 @@ export class StreetParkour extends Parkour {
         if (!wall) wall = { n: new THREE.Vector3(nx, 0, nz), box: b };
       }
       // the planet itself
-      const g = this.ground(p.x, p.z, prevY);
+      let g = this.ground(p.x, p.z, prevY);
+      // out of the water onto a bank or quay well above you: it's a wall (haul yourself out: Parkour.update)
+      if (this.inWater && g > prevY + 0.55 && this.state !== 'mantle') {
+        const ex = p.x - px, ez = p.z - pz, el = Math.hypot(ex, ez) || 1;
+        bank = { nx: -ex / el, nz: -ez / el, top: g, x: p.x, z: p.z };
+        p.x = px; p.z = pz;
+        const vn = v.x * ex / el + v.z * ez / el;
+        if (vn > 0) { v.x -= vn * ex / el; v.z -= vn * ez / el; }
+        g = this.ground(p.x, p.z, prevY);
+      }
       if (p.y <= g + 0.001) {
         if (v.y <= 0.01 || prevY <= g) { p.y = g; if (v.y < 0) v.y = 0; ground = true; }
       }
@@ -106,6 +115,7 @@ export class StreetParkour extends Parkour {
       const vert = p.y + this.H * 0.3 < b.max.y && p.y + this.H > b.min.y;
       if (e.d < R + 0.12 && vert) { wall = this.wall; p.x = e.cx + n.x * R; p.z = e.cz + n.z * R; }
     }
+    this.bank = bank;
     if (ground && !wasGrounded) this.onLand(v);
     this.grounded = ground;
     if (ground) { this.airJumps = 1; this.coyote = 0.12; this.lastWall = null; this.kickWall = null; if (this.state === 'air') this.state = 'ground'; }

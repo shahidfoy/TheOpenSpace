@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMaterial, glossyMaterial } from '../osm/osmShaders.js';
+import { boatModel, setBoatLook } from '../water/boats.js';
 
 // THE HERO VEHICLES (kit: ...) are modelled in Blender (blender/build_vehicles.py → public/models/vehicles.glb) to
 // the vehicle rig: a body that rides on a suspension pivot, paint tinted per car, lights the game switches
@@ -40,6 +41,10 @@ export const VEHICLE_SPECS = {
   glider: { name: 'Hang glider', len: 3.2, color: 0xff8a2a, build: hangGlider }, // modelled here: Tripo's attempt was a tangle
   skis: { name: 'Skis', len: 1.75, face: Math.PI / 2, color: 0x2a6fd6 },
   snowboard: { name: 'Snowboard', len: 1.55, face: Math.PI / 2, color: 0x2a2a2a },
+  // boats: modelled here (boats.js), waterline at y = 0
+  jetski: { name: 'Jet ski', len: 3.1, color: 0x18b6d8, build: (sp) => boatModel('jetski', sp) },
+  speedboat: { name: 'Speedboat', len: 6.4, color: 0xe8343f, build: (sp) => boatModel('speedboat', sp) },
+  fishingboat: { name: 'Fishing boat', len: 9.2, color: 0x2a5d9e, build: (sp) => boatModel('fishingboat', sp) },
 };
 
 const cache = new Map();
@@ -123,7 +128,7 @@ function proxy(spec) {
 
 // ---------------------------------------------------------------- the Blender kit
 let look = null; // the street's shared uniforms and toon ramp (set by the OSM layer), so cars shade like the city
-export function setVehicleLook(U, ramp) { look = { U, ramp }; }
+export function setVehicleLook(U, ramp) { look = { U, ramp }; setBoatLook(U, ramp); }
 
 // light colours (linear, glowing) and the materials shared by every kit vehicle
 export const LIGHT_KEYS = ['head', 'brake', 'rev', 'indL', 'indR', 'beaconR', 'beaconB', 'sign'];

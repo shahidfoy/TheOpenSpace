@@ -158,6 +158,27 @@ export class EarthWalk {
     return best;
   }
 
+  // the water round you: a splash going in, rings off your strokes, a wake of ripples as you wade
+  waterFx(dt, P) {
+    const W = this.view.water, fx = W.fx;
+    const w = W.at(P.pos.x, P.pos.z, this.wq ||= {});
+    if (P.splash) { if (w) fx.splash(P.pos.x, w.y, P.pos.z, P.splash); P.splash = 0; }
+    if (!w) return;
+    const hs = Math.hypot(P.vel.x, P.vel.z);
+    this.rippleT = (this.rippleT || 0) - dt;
+    if (P.state === 'swim') {
+      if (this.rippleT <= 0) {
+        this.rippleT = hs > 0.4 ? (P.crawling ? 0.35 : 0.7) : 1.4;
+        fx.addRing(P.pos.x, w.y, P.pos.z, 0.35, 0.7 + hs * 0.3, 1.8, hs > 0.4 ? 0.55 : 0.3);
+        if (P.crawling) fx.burst(P.pos.x + Math.sin(P.yaw) * 0.7, w.y, P.pos.z + Math.cos(P.yaw) * 0.7, 6, 1.6, 0.5);
+      }
+    } else if (P.grounded && P.wet > 0.12 && hs > 0.8 && this.rippleT <= 0) {
+      this.rippleT = 0.32;
+      fx.addRing(P.pos.x, w.y, P.pos.z, 0.25, 0.9, 1.2, 0.4);
+      if (hs > 4) fx.burst(P.pos.x, w.y, P.pos.z, 5, 1.8, 0.8);
+    }
+  }
+
   update(dt, I, camera, fight = null) {
     this.swapCd = Math.max(0, (this.swapCd || 0) - dt);
     if (I.squad) this.swapTo(I.squad - 1, fight);
@@ -170,7 +191,9 @@ export class EarthWalk {
     const g = this.view.groundAtXZ(P.pos.x, P.pos.z);
     // the sword first: its hit-stop slows the body for a beat (C cycles the camera here, so K alone awakens)
     let pdt = Math.min(dt, 0.05);
-    if (S) {
+    const swimming = P.state === 'swim';
+    if (S && swimming) S.update(0, null, P, [], false); // (the blade stays sheathed in the water)
+    else if (S) {
       S.camYaw = this.camYaw;
       if (fight?.counterT > 0 && (I.attack || I.attackHold) && S.act?.kind !== 'dash') fight.lunge(P);
       pdt = S.update(pdt, { ...I, rage: 0 }, P, fight ? fight.targets(P) : [], true);
@@ -194,8 +217,9 @@ export class EarthWalk {
     }
     P.update(pdt, I, {
       boxes: this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
-      water: { y: 0, contains: (x, z) => this.view.groundAtXZ(x, z, true) < -1 },
+      water: this.view.water,
     });
+    this.waterFx(dt, P);
     // remember a safe spot to come back to after a bad fall
     if (P.grounded && P.state === 'ground') { this.safeT = (this.safeT || 0) + dt; if (this.safeT > 1) { this.safe.pos.copy(P.pos); this.safe.yaw = P.yaw; this.safeT = 0; } }
 
@@ -213,6 +237,8 @@ export class EarthWalk {
     const blocked = dist < want0 - 0.01;
     const want = head.clone().addScaledVector(dir, dist);
     want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.35);
+    const ws = this.view.water.surfaceAt(want.x, want.z); // (and never under the water)
+    if (ws != null) want.y = Math.max(want.y, ws + 0.35);
     this.shakeOff ||= new THREE.Vector3();
     camera.position.sub(this.shakeOff); this.shakeOff.set(0, 0, 0);        // (last frame's shake comes off first)
     if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * 14));
