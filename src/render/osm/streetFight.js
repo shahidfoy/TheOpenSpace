@@ -15,6 +15,8 @@ import { insidePoly, nearestEdge } from './streetParkour.js';
 //              comes up: attack in time and one of your contacts cuts in for a team strike on everyone near
 //   LOCK-ON    Tab (or LOCK): the camera holds the target; Tab again for the next one
 //   FINISH     the last foe of a crew goes down in slow motion with a colour flash and a halftone burst
+//   FEEDBACK   every hit stops the whole street for a beat (hit-stop, 30-140 ms by weight), flashes white where it
+//              lands and throws up its damage number; a full daze meter BREAKS with a slow-motion beat
 // CREWS are street gangs (original): they loiter at real places in the city and show on the radar; walk up and they
 // come for you. The phone's contacts also hand out jobs to clear a crew, and the story uses them.
 // The foes are drawn by the street's own people renderer (streetPeople.js), with a weapon and a bandana.
@@ -58,6 +60,7 @@ export class StreetFight {
     this.crews = [];
     this.hp = MAX_HP; this.hurtT = 9;
     this.slowT = 0; this.slowK = 1;       // slow motion (real seconds left, time scale)
+    this.stopT = 0;                       // hit-stop: the whole street holds still this long (real seconds)
     this.counterT = 0;                    // after a perfect dodge: the next cut is a counter
     this.chain = null;                    // { th, t }: the CHAIN prompt
     this.pending = [];                    // delayed blows (the chain strike) in real time
@@ -75,13 +78,24 @@ export class StreetFight {
       m.visible = false; m.renderOrder = 20; this.group.add(m);
       return { m, t: 0, life: 0, th: null };
     });
+    // the impact flashes: a white star where a blow lands, for a few frames
+    this.impacts = Array.from({ length: 8 }, () => {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+      m.visible = false; m.renderOrder = 21; this.group.add(m);
+      return { m, t: 0, life: 0, size: 1 };
+    });
     this.laserMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.15, 0.12), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
     this.laserGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2); // along +z, from the origin
   }
 
   get S() { return this.view.app.state; }
   get thugs() { return this.crews.flatMap((c) => c.thugs); }
-  timeScale() { return this.slowT > 0 ? this.slowK : 1; }
+  timeScale() { return this.stopT > 0 ? 0.03 : this.slowT > 0 ? this.slowK : 1; }
+  hitStop(t) { this.stopT = Math.max(this.stopT, t); }
+  impact(p, size, col = 0xffffff) {
+    const g = this.impacts.find((x) => x.life <= 0) || this.impacts[0];
+    g.t = 0; g.life = 0.12; g.size = size; g.m.position.copy(p); g.m.material.color.set(col); g.m.material.rotation = Math.random() * 3; g.m.visible = true;
+  }
   slow(k, t) { if (this.slowT <= 0 || k <= this.slowK) { this.slowK = k; this.slowT = Math.max(this.slowT, t); } }
   fx(kind, data = {}) { this.events.push({ kind, ...data }); }
 
@@ -108,10 +122,12 @@ export class StreetFight {
       const T = TYPES[type], a = (i / comp.length) * Math.PI * 2 + Math.random() * 0.4, r = 1.3 + Math.random() * 0.8;
       const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
       const look = randomLook(false);
-      look.jacketOn = true; look.hood = Math.random() < 0.5; look.jacket = new THREE.Color(style.col);
-      if (look.outfit === 'suit') { look.outfit = 'casual'; look.legs = new THREE.Color(0x1c1d22); }
-      Object.assign(look, { top: look.hood ? 'hoodie' : 'jacket', tie: false, hat: null, faceMask: null, phones: false, scarf: false }); // the crew's colours
-      if (look.bottom === 'longSkirt' || look.bottom === 'skirt') { look.bottom = 'wide'; look.outfit = 'casual'; }
+      // the crew's colour on the top, whatever the cut (the look was fitted to its VRoid model, near and far alike:
+      // chars/crowdModels.js); dark legs
+      look.jacketOn = true; look.jacket = new THREE.Color(style.col);
+      if (look.top === 'tee' || look.top === 'shirt' || look.top === 'crop') look.shirt = new THREE.Color(style.col);
+      look.legs = new THREE.Color(0x1c1d22);
+      Object.assign(look, { tie: false, hat: null, faceMask: null, phones: false, scarf: false });
       const th = {
         type, T, crew, pos: new THREE.Vector3(px, this.view.standAtXZ(px, pz), pz), vel: new THREE.Vector3(),
         yaw: Math.atan2(x - px, -(z - pz)), scale: T.scale * (0.97 + Math.random() * 0.06), look, gait: 0, phase: Math.random() * 6,
@@ -155,26 +171,42 @@ export class StreetFight {
     this.aggro(th.crew);
     let counter = false;
     if (this.counterT > 0 && !mv.gun) { dmg *= 2.2; counter = true; this.counterT = 0; th.daze += 0.4; }
-    if (th.state === 'dazed') dmg *= 1.5;
+    const wasDazed = th.state === 'dazed';
+    if (wasDazed) dmg *= 1.5;
     th.hp -= dmg;
+    // the feedback: a white flash on the body where it lands (toward you), the number, a beat of hit-stop for blows
+    // that don't come through the sword (its own cuts set theirs: HumanSword.hit)
+    const big = mv.heavy || mv.finisher || mv.launch || counter || mv.chain;
+    const at = _w.copy(th.pos).addScaledVector(dir || _v.set(0, 0, 0), -0.25); at.y = th.pos.y + th.height * 0.62;
+    this.impact(at, big ? 1.5 : mv.light || mv.gun ? 0.6 : 1.0, counter ? 0x9fe0ff : wasDazed ? 0xffd27a : 0xffffff);
+    this.fx('dmg', { th, n: Math.max(1, Math.round(dmg)), tone: counter ? 'counter' : wasDazed ? 'dazed' : big ? 'big' : mv.gun ? 'gun' : '' });
+    if (mv.chain) this.hitStop(0.14);
     if (th.state !== 'dazed') th.daze += dmg * th.T.daze * (th.state === 'tired' ? 2 : 1) + (mv.finisher ? 0.08 : 0);
     this.combo++; this.comboT = 2.4;
     audio.hit(mv.light ? 0.25 : mv.heavy || mv.finisher || counter ? 0.8 : 0.45);
     if (counter) { this.fx('counter'); this.slow(0.3, 0.22); this.view.walk.sword?.fx.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 3, { color: 0x7fd4ff, life: 0.4 }); }
     if (th.hp <= 0) return this.knockOut(th, dir);
     if (th.daze >= 1 && th.state !== 'dazed') {
-      th.state = 'dazed'; th.t = 0; th.daze = 1;
-      this.chain = { th, t: 2.6 };
-      this.fx('dazed', { th });
-      audio.blip(true);
+      this.breakDaze(th);
       return;
     }
     if (th.state === 'dazed') return;
-    const big = mv.heavy || mv.finisher || mv.launch || counter;
     if (th.T.poise && !big) { th.flinch = 0.15; return; }   // the heavy shrugs off light cuts
     if (th.state === 'charge') return;                       // ... and nothing stops a charge
     th.state = 'stagger'; th.t = 0;
     th.vel.copy(dir).setY(0).multiplyScalar(big ? 6.5 : mv.light ? 1.2 : 3);
+  }
+
+  // the daze meter fills: the foe BREAKS. A slow-motion beat, a gold shockwave, then the chain prompt
+  breakDaze(th) {
+    th.state = 'dazed'; th.t = 0; th.daze = 1;
+    this.chain = { th, t: 2.6 };
+    this.hitStop(0.12); this.slow(0.3, 0.4);
+    const fxs = this.view.walk.sword?.fx;
+    fxs?.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 3.2, { color: 0xffd23f, life: 0.5 });
+    fxs?.sparksAt(_v.copy(th.pos).setY(th.pos.y + th.height * 0.7), 30, { color: 0xffd23f, speed: 10, life: 0.5, width: 0.035, floor: th.pos.y });
+    this.fx('dazed', { th });
+    audio.blip(true);
   }
 
   knockOut(th, dir) {
@@ -243,7 +275,7 @@ export class StreetFight {
       const parry = sword.t < 0.28;
       if (parry) {
         th.daze += 0.35; th.state = 'stagger'; th.t = 0; th.vel.set(th.pos.x - P.pos.x, 0, th.pos.z - P.pos.z).normalize().multiplyScalar(4);
-        if (th.daze >= 1) { th.state = 'dazed'; th.daze = 1; this.chain = { th, t: 2.6 }; this.fx('dazed', { th }); }
+        if (th.daze >= 1) this.breakDaze(th);
         this.slow(0.35, 0.25);
         this.fx('parry');
         sword.fx.sparksAt(at, 26, { color: 0xffe08a, speed: 10, life: 0.4, width: 0.03 });
@@ -307,6 +339,8 @@ export class StreetFight {
   // dt: game time (slowed); real: wall time. P: the on-foot controller (null in a car); car: the car you drive
   update(dt, real, I, P, sword, car = null) {
     if (this.slowT > 0) this.slowT -= real;
+    if (this.stopT > 0) this.stopT -= real;
+    this.updateImpacts(real);
     this.counterT = Math.max(0, this.counterT - real);
     for (const p of this.pending) { p.t -= real; if (p.t <= 0) p.run(); }
     this.pending = this.pending.filter((p) => p.t > 0);
@@ -509,6 +543,17 @@ export class StreetFight {
       g.m.position.copy(g.th.tip);
       g.m.scale.setScalar(s);
       g.m.material.rotation = k * 1.2;
+    }
+  }
+
+  updateImpacts(dt) {
+    for (const g of this.impacts) {
+      if (g.life <= 0) continue;
+      g.t += dt;
+      if (g.t >= g.life) { g.life = 0; g.m.visible = false; continue; }
+      const k = g.t / g.life;
+      g.m.scale.setScalar(g.size * (0.6 + 0.9 * k));
+      g.m.material.opacity = 1 - k * k;
     }
   }
 

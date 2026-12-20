@@ -948,16 +948,28 @@ body.photo-mode .radio-banner, body.photo-mode .toasts { display: none !importan
 .fh-combo b { display: block; font: 900 italic 54px/0.9 var(--display, 'Arial Black', sans-serif); color: #ffd23f; -webkit-text-stroke: 2px #111; text-shadow: 4px 4px 0 #111; }
 .fh-combo small { font: 900 italic 13px/1 var(--display, 'Arial Black', sans-serif); color: #fff; letter-spacing: 3px; -webkit-text-stroke: 1px #111; }
 .fh-combo.pop b { animation: fh-pop 0.18s ease-out; }
-.fh-bar { position: absolute; left: 0; top: 0; width: 64px; margin: -14px 0 0 -32px; }
-.fh-bar > i { display: block; height: 5px; background: rgba(0,0,0,0.6); border: 1px solid #111; transform: skewX(-24deg); overflow: hidden; }
+.fh-bar { position: absolute; left: 0; top: 0; width: 84px; margin: -18px 0 0 -42px; }
+.fh-bar > i { display: block; height: 7px; background: rgba(0,0,0,0.6); border: 1px solid #111; transform: skewX(-24deg); overflow: hidden; }
 .fh-bar > i > i { display: block; height: 100%; }
 .fh-bar .h i { background: #ff3a4a; }
 .fh-bar .d { height: 3px; margin-top: 2px; }
 .fh-bar .d i { background: #ffb020; }
-.fh-bar.heavy { width: 96px; margin-left: -48px; }
+.fh-bar.heavy { width: 124px; margin-left: -62px; }
 .fh-bar.lock > i { border-color: #fff; box-shadow: 0 0 6px #fff; }
 .fh-bar em { display: none; position: absolute; left: 50%; top: -18px; transform: translateX(-50%); font: 900 italic 11px/1 var(--display, 'Arial Black', sans-serif); color: #ffd23f; -webkit-text-stroke: 1px #111; white-space: nowrap; }
 .fh-bar.dazed em { display: block; animation: fh-blink 0.3s infinite alternate; }
+.fh-bar .d { height: 5px; }
+.fh-bar.dazed .d i { background: #ffd23f; box-shadow: 0 0 6px #ffd23f; animation: fh-blink 0.2s infinite alternate; }
+.fh-steps { display: flex; gap: 4px; justify-content: flex-end; margin-top: 6px; }
+.fh-steps i { width: 12px; height: 6px; background: rgba(0,0,0,0.55); border: 1px solid #111; transform: skewX(-24deg); }
+.fh-steps i.fin { width: 22px; }
+.fh-steps i.on { background: #fff; }
+.fh-steps i.fin.on { background: #ffd23f; box-shadow: 0 0 6px #ffd23f; }
+.fh-dmg { position: absolute; left: 0; top: 0; pointer-events: none; font: 900 italic 22px/1 var(--display, 'Arial Black', sans-serif); color: #fff; -webkit-text-stroke: 1.5px #111; text-shadow: 3px 3px 0 #111; white-space: nowrap; will-change: transform; }
+.fh-dmg.big { font-size: 32px; color: #ffe08a; }
+.fh-dmg.counter { font-size: 34px; color: #7fd4ff; }
+.fh-dmg.dazed { font-size: 30px; color: #ffd23f; }
+.fh-dmg.gun { font-size: 17px; color: #ffb38a; }
 .fh-lock-ret { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border: 2px solid #fff; box-shadow: 0 0 10px #ff3a4a, inset 0 0 6px #ff3a4a; }
 .fh-lock { display: none; position: absolute; right: 14px; bottom: calc(var(--bot, 0px) + 230px); pointer-events: auto; padding: 8px 12px; background: rgba(10,10,14,0.8); border: 1px solid rgba(255,255,255,0.4); color: #fff; font: 700 11px/1 var(--mono, monospace); letter-spacing: 2px; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
 .fight-hud.fighting .fh-lock { display: block; }

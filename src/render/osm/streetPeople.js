@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { personMaterial, personOutline, personRamp, loadPeopleKit } from '../chars/personLook.js';
+import { fitLook } from '../chars/crowdModels.js';
 
 // ANIME PEDESTRIANS, drawn as instanced parts: one InstancedMesh per part shape (left and right limbs share
 // one), each with a dark inverted-hull twin for the cel outline. Proportions and outfits follow the anime
@@ -340,7 +341,9 @@ function makeLook(w = {}) {
   if (!L.trim && (arch === 'street' || arch === 'casual') && chance(0.35)) L.trim = C(pick(ACCENT));
   L.soleC = C(lum(L.shoes) < 0.3 ? (chance(0.75) ? 0xf2f2f2 : 0x18181b) : chance(0.2) ? pick(ACCENT) : 0xf2f2f2);
   if (chance(0.5)) L.panelC = C(pick(lum(L.shoes) > 0.6 ? [...ACCENT, 0x18181b, 0x2a2d36] : [0xf2f2f2, ...ACCENT]));
-  L.face = +weighted(fem ? { 0: 6, 2: 2.5, 3: 1 } : { 1: 6, 2: 3, 3: 0.8 });
+  // the VRoid model this person is up close decides their cut from afar too (chars/crowdModels.js)
+  if (w.fit !== false) fitLook(L);
+  L.face = +weighted(L.fem ? { 0: 6, 2: 2.5, 3: 1 } : { 1: 6, 2: 3, 3: 0.8 });
   L.sig = sig(L);
   // the older fields other code reads
   L.outfit = L.bottom === 'skirt' || L.bottom === 'longSkirt' ? 'skirt' : arch === 'office' ? 'suit' : 'casual';

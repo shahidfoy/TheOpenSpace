@@ -24,3 +24,21 @@ Ayame Remi / 文目 冷美 by ゔぁんそこ  (https://hub.vroid.com/en/charact
 Animations: Mixamo (Adobe) clips, baked into the game-only packs vrm.bin and loco.bin (scripts/build-vrm-clips.mjs,
 scripts/build-loco.mjs) and retargeted at runtime onto the VRM humanoid. The raw FBX files are not distributed.
 The sword clips in katana.bin come from an anime katana animation pack, baked the same way (scripts/build-katana.mjs).
+
+Crowd and street-crew characters (public/characters/crowd/; VRoid Hub, VRM 1.0). Every model below allows avatar use,
+violent acts, corporate or individual commercial use and redistribution. Marked "slimmed": the licence allows
+redistributing altered copies, and the file went through scripts/slim-vrm.mjs --webp (WebP textures, sparse blend
+shapes). Marked "unmodified": the licence allows redistributing the file but not altered copies, so it ships exactly
+as downloaded (the game recolours it at runtime only).
+
+  칼강 by 나인[Nine]               https://hub.vroid.com/en/characters/7412074701933729122/models/4193686720553036328  (kalgang.vrm, slimmed)
+  yesterdeyboy by Christoper      https://hub.vroid.com/en/characters/7489881642463971141/models/6109016105273515100  (yesterday.vrm, slimmed)
+  Distil by Mukto (Dewan Mukto)   https://hub.vroid.com/en/characters/23991278860504000/models/383918441335568972    (distil.vrm, slimmed; credit required)
+  シャム by 橋元シャムマ            https://hub.vroid.com/en/characters/5614313034703163237/models/812680308888502114  (shamu.vrm, slimmed)
+  232cm_school_girl by tinky44    https://hub.vroid.com/en/characters/4972518705193752096/models/7881867722480573804  (school.vrm, slimmed)
+  Blue modle by Sin               https://hub.vroid.com/en/characters/2489963937055377645/models/2390022209489574850  (blue.vrm, unmodified)
+  Clara version 2 by Ani Gamer420 https://hub.vroid.com/en/characters/1521956106486646942/models/6998898001876664716  (clara.vrm, unmodified; credit required)
+  Sofia 2 by Himanshu             https://hub.vroid.com/en/characters/841125966561319842/models/7931105375674205550   (sofia.vrm, unmodified; credit required)
+  夢渡楽芽 by こころああ            https://hub.vroid.com/en/characters/7301335527277561143/models/50998973505905340   (yumewatari.vrm, unmodified)
+  美沙ちゃん by otonashi           https://hub.vroid.com/en/characters/8650735696206642563/models/355020980145382251  (misa.vrm, unmodified)
+  Haku v.1 by Vexona_x (FizzyBits_) https://hub.vroid.com/en/characters/618060881048254272/models/3144942667275796929 (haku.vrm, unmodified)

@@ -16,7 +16,7 @@ export class FightHud {
     el.className = 'fight-hud';
     el.innerHTML = `
       <div class="fh-me"><span>HP</span><div class="fh-hp"><i></i></div><em></em></div>
-      <div class="fh-combo"><b></b><small>HITS</small></div>
+      <div class="fh-combo"><b></b><small>HITS</small><div class="fh-steps"><i></i><i></i><i></i><i></i><i class="fin"></i></div></div>
       <div class="fh-bars"></div>
       <div class="fh-lock-ret"></div>
       <button class="fh-lock" type="button">◇ LOCK</button>
@@ -27,6 +27,7 @@ export class FightHud {
     this.$ = (c) => el.querySelector(c);
     this.bars = [];
     this.shouts = [];
+    this.nums = [];
     this.$('.fh-lock').addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       const v = this.app.earthView;
@@ -45,7 +46,7 @@ export class FightHud {
     this.root.classList.toggle('on', !!I);
     this.root.classList.toggle('fighting', !!I?.fighting);
     if (F) for (const e of F.events.splice(0)) if (on) this.event(e, v.camera);
-    if (on) this.updateShouts(v.camera);
+    if (on) { this.updateShouts(v.camera); this.updateNums(v.camera); }
     if (!I) { for (const b of this.bars) b.style.display = 'none'; this.$('.fh-lock-ret').style.display = 'none'; this.$('.fh-chain').classList.remove('on'); return; }
     // you
     this.$('.fh-hp i').style.width = `${Math.round(I.hp * 100)}%`;
@@ -55,6 +56,9 @@ export class FightHud {
     // the combo
     const C = this.$('.fh-combo');
     C.style.display = I.combo > 1 ? '' : 'none';
+    // where you are in the sword's chain: four cuts and the finisher
+    const SW = v.walk.sword, st = SW && SW.comboGap < 0.9 ? SW.combo : 0, L = SW?.moves.ground.length || 5;
+    C.querySelectorAll('.fh-steps i').forEach((p, i) => { p.style.display = i < 4 && i >= L - 1 ? 'none' : ''; p.classList.toggle('on', i < 4 ? i < Math.min(st, L - 1) : st >= L); });
     if (I.combo !== this.lastCombo) { this.lastCombo = I.combo; C.querySelector('b').textContent = I.combo; C.classList.remove('pop'); void C.offsetWidth; C.classList.add('pop'); }
     // the foes
     const cam = v.camera;
@@ -117,7 +121,17 @@ export class FightHud {
       case 'parry': this.flash('#ffe08a', 0.3); this.callout('PARRY', 'gold'); break;
       case 'counter': this.callout('COUNTER', 'blue'); this.flash('#ffffff', 0.25); break;
       case 'guardbreak': this.callout('GUARD BREAK', 'red', 'red glint: dodge it'); break;
-      case 'dazed': this.callout('STUNNED', 'gold', 'attack for the chain'); break;
+      case 'dazed': this.callout('BREAK', 'gold', 'stunned · attack for the chain'); this.burst('#ffd23f'); this.flash('#ffd23f', 0.22, 260); break;
+      case 'dmg': {
+        // the damage number: pops out of the body, drifts up and to the side
+        const el = document.createElement('div');
+        el.className = `fh-dmg ${e.tone}`;
+        el.textContent = e.n;
+        this.root.appendChild(el);
+        this.nums.push({ el, th: e.th, t: performance.now(), dx: (Math.random() - 0.5) * 50, y0: e.th.pos.y + e.th.height * 0.8 });
+        if (this.nums.length > 24) this.nums.shift().el.remove();
+        break;
+      }
       case 'hurt': { const h = this.$('.fh-hurt'); h.style.transition = 'none'; h.style.opacity = 0.35 + e.k * 0.5; void h.offsetWidth; h.style.transition = 'opacity 0.6s'; h.style.opacity = 0; break; }
       case 'burst': this.burst(e.col); this.flash(e.col, 0.35, 300); break;
       case 'final': this.flash('#ffffff', 0.55, 600); this.burst(e.col); this.callout('K.O.', 'ko'); break;
@@ -144,6 +158,18 @@ export class FightHud {
         break;
       }
     }
+  }
+  updateNums(cam) {
+    const now = performance.now();
+    this.nums = this.nums.filter((n) => {
+      const k = (now - n.t) / 800;
+      if (k >= 1) { n.el.remove(); return false; }
+      const p = this.screen(_v.set(n.th.pos.x, n.y0, n.th.pos.z), cam);
+      n.el.style.display = p.on ? '' : 'none';
+      n.el.style.transform = `translate(${p.x + n.dx * k}px, ${p.y - 46 * Math.sqrt(k)}px) translate(-50%, -50%) scale(${k < 0.08 ? 1.6 - k * 7.5 : 1})`;
+      n.el.style.opacity = k < 0.7 ? 1 : (1 - k) / 0.3;
+      return true;
+    });
   }
   updateShouts(cam) {
     const now = performance.now();

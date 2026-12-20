@@ -526,7 +526,8 @@ export class HumanSword {
       if (kind !== 'attack') return;
       const n = prev?.mv.air ? this.combo : 0; mv = this.moves.air[n % this.moves.air.length]; this.combo = n + 1;
     } else if (kind === 'launch') { mv = this.moves.launch; this.combo = 0; }
-    else if (Math.hypot(P.vel.x, P.vel.z) > 7.2 && !prev) { mv = this.moves.run; this.combo = 0; }
+    // the dash attack: running fast, or attacking out of the dash's follow-through
+    else if ((Math.hypot(P.vel.x, P.vel.z) > 7.2 && !prev) || (prev?.mv.clip === 'k_rush' && !prev.mv.arcs.length)) { mv = { ...this.moves.run, dashAtk: true, hitstop: 0.09 }; this.combo = 0; }
     else if (this.kit.whirl && (prev?.mv.whirl || this.combo >= this.moves.ground.length)) { mv = this.moves.whirl; this.kit.mark('whirlCut'); }
     else {
       if (!(prev || this.comboGap < 0.45) || this.combo >= this.moves.ground.length) this.combo = 0;
@@ -851,8 +852,11 @@ export class HumanSword {
       this.fx.sparksAt(p, big ? 34 : 18, { color: col, speed: 9, life: 0.45, width: 0.035, grav: 6, floor: t.pos.y });
       this.fx.sparksAt(p, 8, { color: 0xffffff, speed: 14, life: 0.18, width: 0.025 });
     }
-    this.hitstop = Math.max(this.hitstop, mv.hitstop ?? 0.06);
-    this.shake = Math.max(this.shake, big ? 0.35 : mv.light ? 0.08 : 0.16);
+    // hit-stop scaled by the blow's weight: the street fight stops the whole world (stopCb), elsewhere only you
+    const stop = mv.hitstop ?? (mv.light ? 0.045 : mv.gun ? 0.03 : 0.065);
+    if (this.stopCb) this.stopCb(stop); else this.hitstop = Math.max(this.hitstop, stop);
+    this.shake = Math.max(this.shake, big ? 0.5 : mv.light || mv.gun ? 0.14 : 0.26);
+    this.shakeDir = _s.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)).clone();
     if (big) this.punchCb?.(0.5);
   }
 
