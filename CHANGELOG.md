@@ -58,6 +58,20 @@ All notable changes to this project are documented here. The format follows
   colour grade with a gentler contrast curve.
 
 ### Added
+- Water you can swim in and drive boats on. Seas, rivers, canals, lakes, docks and pools come from the OpenStreetMap
+  water areas around you and are no longer solid: walk in and you wade (slower the deeper it gets), go out of your
+  depth and you swim. Standing still you tread water; moving is a breaststroke, and Shift is a front crawl on
+  stamina. Push into a quay or a high bank (or press Space) to haul yourself out. Splashes, ripples and spray follow
+  you, and the camera stays above the surface.
+- The water moves. Swells come in with the live wind (bigger on the sea, small on rivers and lakes, none in pools),
+  shallows near the shore are a lighter turquoise, foam lines the shore, and the sun glints off it. The same swell
+  that is drawn lifts swimmers and boats.
+- Boats: a jet ski (every garage starts with one), a speedboat (6,000 cr) and a fishing boat (4,200 cr). Each floats
+  where the surface is, pitches and rolls with the swell, lifts onto the plane at speed, leaves a wake, slides wide
+  in fast turns, runs aground in the shallows (reverse to back off) and stops at quays. Call one from the phone's
+  vehicle buttons or the garage and it comes round on the nearest water within about 150 m. Leaving a boat puts you
+  on a bank or quay beside it if there is one, otherwise in the water.
+- Driving a car into deep water floods it: it floats for a moment, goes down nose first, and you swim out.
 - City pavements stand on a real kerb, 13 cm above the road, and drop to road level at junctions for the crossing,
   with tactile paving where the kerb drops (yellow in East Asia and the Americas) and steel bollards on the corners.
 - Cars hit street furniture: trees, lamp posts, utility poles, traffic signals, hydrants, bollards, planters and

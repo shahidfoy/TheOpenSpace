@@ -1928,6 +1928,74 @@ function streetCables(fw, bgrid, outlines, spans, S) {
 }
 const FOOD = new Set(['cafe', 'restaurant', 'fast_food', 'bar', 'pub', 'bakery', 'ice_cream', 'beer', 'sushi']);
 
+// THE WATER (Earth): the tile's water areas (sea, rivers, lakes, docks, pools) as a WM x WM raster, RGBA:
+// R how much of the cell is water (2 x 2 samples, so the shoreline lands between cells), G the distance to the
+// nearest shore (0.5 m per step, up to 127 m: depth, foam and waves follow it), B the kind of water (255 sea, 170
+// river / lake / dock, 85 swimming pool). Null when the tile has none. Culverts (brunnel=tunnel) and seasonal water
+// are left out. See water/earthWater.js
+const WM = 256;
+function waterMask(layer, S) {
+  if (!layer) return null;
+  const SS = WM * 2, sub = new Uint8Array(SS * SS), cls = new Uint8Array(WM * WM);
+  const kindOf = (c) => (c === 'ocean' ? 255 : c === 'swimming_pool' ? 85 : c === 'lake' || c === 'river' || c === 'dock' || c === 'pond' ? 170 : 0);
+  let any = false;
+  const xs = [];
+  for (let f = 0; f < layer.length; f++) {
+    const feat = layer.feature(f), p = feat.properties;
+    if (feat.type !== 3 || p.brunnel === 'tunnel' || +p.intermittent === 1) continue;
+    const kind = kindOf(p.class);
+    if (!kind) continue;
+    const rings = feat.loadGeometry().map((r) => r.map((q) => [(q.x / EXT) * SS, (q.y / EXT) * SS]));
+    let y0 = SS, y1 = 0;
+    for (const r of rings) for (const q of r) { y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+    // even-odd scanlines over all the rings at once (holes are islands)
+    for (let j = Math.max(0, Math.floor(y0)); j < Math.min(SS, Math.ceil(y1)); j++) {
+      const yc = j + 0.5;
+      xs.length = 0;
+      for (const r of rings) for (let i = 0, k = r.length - 1; i < r.length; k = i++) {
+        const a = r[k], b = r[i];
+        if ((a[1] > yc) !== (b[1] > yc)) xs.push(a[0] + ((yc - a[1]) / (b[1] - a[1])) * (b[0] - a[0]));
+      }
+      xs.sort((a, b) => a - b);
+      for (let q = 0; q + 1 < xs.length; q += 2) {
+        const a = Math.max(0, Math.round(xs[q])), b = Math.min(SS, Math.round(xs[q + 1]));
+        for (let i = a; i < b; i++) { sub[j * SS + i] = 1; const c = (j >> 1) * WM + (i >> 1); if (kind > cls[c]) cls[c] = kind; any = true; }
+      }
+    }
+  }
+  if (!any) return null;
+  const out = new Uint8Array(WM * WM * 4), dist = new Float32Array(WM * WM), BIG = 1e9;
+  for (let j = 0; j < WM; j++) for (let i = 0; i < WM; i++) {
+    const a = j * 2 * SS + i * 2, cov = sub[a] + sub[a + 1] + sub[a + SS] + sub[a + SS + 1];
+    const c = j * WM + i;
+    out[c * 4] = Math.round((cov / 4) * 255);
+    dist[c] = cov >= 2 ? BIG : 0;
+  }
+  // chamfer distance to the shore (cells), two passes; the tile's own edges are no shore
+  const D1 = 1, D2 = Math.SQRT2;
+  for (let j = 0; j < WM; j++) for (let i = 0; i < WM; i++) {
+    const c = j * WM + i; let d = dist[c];
+    if (d === 0) continue;
+    if (i > 0) d = Math.min(d, dist[c - 1] + D1);
+    if (j > 0) { d = Math.min(d, dist[c - WM] + D1); if (i > 0) d = Math.min(d, dist[c - WM - 1] + D2); if (i < WM - 1) d = Math.min(d, dist[c - WM + 1] + D2); }
+    dist[c] = d;
+  }
+  for (let j = WM - 1; j >= 0; j--) for (let i = WM - 1; i >= 0; i--) {
+    const c = j * WM + i; let d = dist[c];
+    if (d === 0) continue;
+    if (i < WM - 1) d = Math.min(d, dist[c + 1] + D1);
+    if (j < WM - 1) { d = Math.min(d, dist[c + WM] + D1); if (i < WM - 1) d = Math.min(d, dist[c + WM + 1] + D2); if (i > 0) d = Math.min(d, dist[c + WM - 1] + D2); }
+    dist[c] = d;
+  }
+  const m = S / WM;
+  for (let c = 0; c < WM * WM; c++) {
+    out[c * 4 + 1] = Math.min(255, Math.round(dist[c] * m * 2));
+    out[c * 4 + 2] = cls[c] || (out[c * 4] ? 170 : 0);
+    out[c * 4 + 3] = 255;
+  }
+  return out;
+}
+
 let tileURL = null;
 async function template() {
   if (tileURL) return tileURL;
@@ -1992,9 +2060,11 @@ self.onmessage = async (e) => {
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) for (const v of b.roofItems) rd.items.push(v);
     const urban = urbanMask(B?.outlines || [], rd?.lines || [], S);
+    const water = waterMask(vt.layers.water, S);
     const transfer = [urban.buffer];
+    if (water) transfer.push(water.buffer);
     for (const o of [b, rd]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
-    self.postMessage({ id, b, rd, region, dense, urban }, transfer);
+    self.postMessage({ id, b, rd, region, dense, urban, water }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });
   }

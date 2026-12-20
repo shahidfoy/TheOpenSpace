@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { swimPose } from './swimPose.js';
 
 // Third-person parkour controller for the VRM characters: run / sprint, jump + one air jump, wall-run along the
 // glowing "run" panels, climb anything (the glowing "climb" panels freely, any other tall wall on stamina), leap up
@@ -11,6 +12,7 @@ const WALLRUN_T = 1.6, WALLRUN_V = 9, CLIMB_V = 2.6, CLIMB_SIDE = 1.6, MANTLE_T 
 const UP = new THREE.Vector3(0, 1, 0);
 const _w = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3(), _t = new THREE.Vector3(), _c = new THREE.Vector3();
 const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
+const _wa = {}; // (scratch: the water ahead of a swimmer)
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 // linear sample of a keyed curve
 function sampleCurve(T, V, t) {
@@ -65,31 +67,16 @@ export class Parkour {
       return;
     }
 
-    // deep water (ctx.water: { y, contains(x, z) }): float at the surface and swim; push into a quay or jump at it to
-    // haul out
-    const W = ctx.water;
-    if (W && st !== 'climb' && W.contains(this.pos.x, this.pos.z)) {
-      const floatY = W.y - this.H * 0.68;
-      if (st === 'swim' || (this.pos.y < floatY + 0.1 && v.y <= 0.5)) {
-        if (st !== 'swim') { this.state = 'swim'; this.splash = 1; v.y *= 0.25; }
-        this.grounded = false; this.airJumps = 0;
-        const top = I.boost ? 3.8 : 2.5, k = 1 - Math.exp(-2.5 * dt);
-        v.x = lerp(v.x, wish.x * top, k); v.z = lerp(v.z, wish.z * top, k);
-        this.bob = (this.bob || 0) + dt;
-        v.y += ((floatY + Math.sin(this.bob * 2.1) * 0.05 - this.pos.y) * 10 - v.y * 4.5) * dt;
-        const hs = Math.hypot(v.x, v.z);
-        if (hs > 0.3 && wish.lengthSq() > 0.01) this.yaw += angDiff(this.yaw, Math.atan2(v.x, v.z)) * (1 - Math.exp(-6 * dt));
-        const L = this.wall;
-        const into = L ? -wish.dot(L.n) : 0;
-        this.wallPush = L && into > 0.5 ? this.wallPush + dt : 0;
-        if (L && (into > 0.3 && jumpEdge || this.wallPush > 0.35) && this.tryMantle(L.box, L.n)) { this.wallPush = 0; return; }
-        if (jumpEdge) { v.y = 5; this.state = 'air'; this.ch.play('jump', { time: 0.22, fade: 0.08, restart: true }); }
-        this.integrate(dt, ctx.boxes);
-        if (this.state === 'ground') this.state = 'swim';
-        this.animate(dt);
-        return;
-      }
-    } else if (st === 'swim') this.state = 'air';
+    // WATER (ctx.water.at(x, z) → { y, base, bed, depth, slopeX, slopeZ } or null): where it's deep enough, float
+    // with the chest at the surface and swim; where it's shallow, wade (slower the deeper it gets)
+    const W = ctx.water, w = W && st !== 'climb' ? W.at(this.pos.x, this.pos.z) : null;
+    this.wet = w ? Math.max(0, w.y - this.pos.y) : 0; // how deep the feet are
+    this.inWater = !!w && this.pos.y < w.y + 0.2;
+    if (w) {
+      const floatY = w.y - this.H * 0.72;
+      if (w.bed < floatY - 0.1 && (st === 'swim' || (this.pos.y < floatY + 0.15 && v.y <= 0.5))) return this.swim(dt, I, ctx, wish, jumpEdge, w, floatY);
+    }
+    if (st === 'swim') { this.state = 'air'; this.crawling = false; } // too shallow now: stand up
 
     if (st === 'climb') {
       const n = this.wall.n, b = this.wall.box;
@@ -131,7 +118,9 @@ export class Parkour {
       // ground / air locomotion
       // legs: gun mode's strafing (see bladeKit.strafeLegs): slower sideways and backward, and no sprinting back
       const LG = this.legs, slow = this.grounded && LG ? LG.speed : 1;
-      const top = this.grounded ? (I.boost && !(LG && LG.back) ? SPRINT : RUN) * slow : Math.max(RUN, Math.hypot(v.x, v.z));
+      // wading: the water holds you back, more the deeper it is (knee deep, then waist deep: a slog)
+      const wade = this.grounded && this.wet > 0.15 ? clamp(1 - (this.wet - 0.15) / (this.H * 0.75), 0.3, 1) : 1;
+      const top = this.grounded ? (I.boost && !(LG && LG.back) ? SPRINT : RUN) * slow * wade : Math.max(RUN, Math.hypot(v.x, v.z));
       const k = 1 - Math.exp(-(this.grounded ? (this.landT > 0 ? 4 : 14) : 3) * dt);
       v.x = lerp(v.x, wish.x * top, k); v.z = lerp(v.z, wish.z * top, k);
       v.y -= G * dt;
@@ -191,6 +180,16 @@ export class Parkour {
     // remember how fast you were running a moment ago (a wall you run into stops you dead, but you still ran at it)
     this.runMemo = Math.max(this.grounded ? Math.hypot(v.x, v.z) : 0, (this.runMemo || 0) - dt * 10);
     this.integrate(dt, ctx.boxes);
+    // wading into a quay or a high bank: push on into it (or jump) to haul yourself out
+    if (this.bank && wish.lengthSq() > 0.2) {
+      const B = this.bank;
+      this.bankT = (this.bankT || 0) + dt;
+      if ((jumpEdge || this.bankT > 0.4) && B.top - this.pos.y < 4.2) {
+        this.bankT = 0;
+        this.mantleTo(_c.set(B.x - B.nx * 0.4, B.top, B.z - B.nz * 0.4), _t.set(B.nx, 0, B.nz));
+        return;
+      }
+    } else this.bankT = 0;
     if (this.pos.y < ctx.killY) this.spawn(ctx.spawn.pos, ctx.spawn.yaw);
     // climbing off the side of the panel or wall-running past its end
     if ((this.state === 'climb' || this.state === 'wallrun') && !this.wall) this.leaveWall('air');
@@ -205,6 +204,81 @@ export class Parkour {
     if (this.wall) this.lastWall = this.wall.box;
     this.wallCool = 0.35;
     this.state = next;
+  }
+
+  // swimming: a breaststroke, or a front crawl with Shift (on stamina, which treading water and the breaststroke give
+  // back). The swell lifts you and drifts you a little; a bank you can step onto you just swim up to, a quay wall stops
+  // you, and pushing into it (or Space) hauls you out if it's within reach
+  swim(dt, I, ctx, wish, jumpEdge, w, floatY) {
+    const v = this.vel;
+    if (this.state !== 'swim') {
+      this.splash = clamp(-v.y / 9, 0.25, 1); // (the view reads it once and clears it)
+      this.state = 'swim'; v.y *= 0.25; v.x *= 0.5; v.z *= 0.5;
+    }
+    this.grounded = false; this.airJumps = 0; this.wall = null;
+    const moving = wish.lengthSq() > 0.05;
+    this.crawling = !!I.boost && moving && (this.crawling ? this.stamina > 0.02 : this.stamina > 0.2);
+    this.stamina = clamp(this.stamina + (this.crawling ? -0.07 : moving ? 0.05 : 0.14) * dt, 0, 1);
+    const top = this.crawling ? 3.2 : 1.6;
+    // the breaststroke surges on each pull and glides between; the crawl is steady
+    const ph = (this.swimS?.phase || 0) % 1, surge = this.crawling ? 1 : 0.55 + 0.9 * Math.max(0, Math.sin(((ph - 0.3) / 0.5) * Math.PI)) * (ph > 0.3 && ph < 0.8 ? 1 : 0.35);
+    const k = 1 - Math.exp(-(moving ? 2.2 : 1.2) * dt);
+    v.x = lerp(v.x, wish.x * top * surge, k); v.z = lerp(v.z, wish.z * top * surge, k);
+    v.x -= w.slopeX * 2.5 * dt; v.z -= w.slopeZ * 2.5 * dt; // the swell's push
+    v.y += ((floatY - this.pos.y) * 16 - v.y * 5.5) * dt;   // buoyancy: a damped spring to chest depth, riding the swell
+    const hs = Math.hypot(v.x, v.z);
+    if (hs > 0.2 && moving) this.yaw += angDiff(this.yaw, Math.atan2(v.x, v.z)) * (1 - Math.exp(-4 * dt));
+    // what's ahead: water, a bank to swim up to, or a wall to haul out over
+    this.quayT = this.quayT || 0;
+    if (moving && this.ground) {
+      const ex = wish.x / Math.sqrt(wish.lengthSq()), ez = wish.z / Math.sqrt(wish.lengthSq());
+      const ax = this.pos.x + ex * (this.R + 0.3), az = this.pos.z + ez * (this.R + 0.3);
+      if (!ctx.water.at(ax, az, _wa)) {
+        const g = this.ground(ax, az, w.y + 3);
+        if (g != null && g > w.y + 0.35) {
+          const into = v.x * ex + v.z * ez;
+          if (into > 0) { v.x -= into * ex; v.z -= into * ez; }
+          this.quayT += dt;
+          if ((jumpEdge || this.quayT > 0.45) && g < w.y + 3.4) {
+            this.quayT = 0; this.crawling = false;
+            _c.set(ax + ex * 0.45, g, az + ez * 0.45);
+            this.mantleTo(_c, _t.set(-ex, 0, -ez));
+            return;
+          }
+        } else this.quayT = 0;
+      } else this.quayT = 0;
+    } else this.quayT = 0;
+    if (jumpEdge && this.quayT === 0) { v.y = 4.2; this.state = 'air'; this.crawling = false; this.ch.play('jump', { time: 0.22, fade: 0.08, restart: true }); }
+    this.integrate(dt, ctx.boxes);
+    if (this.bank && moving && this.state === 'swim') {
+      const B = this.bank;
+      this.quayT += dt;
+      if ((jumpEdge || this.quayT > 0.45) && B.top - w.y < 3.4) { this.quayT = 0; this.crawling = false; this.mantleTo(_c.set(B.x - B.nx * 0.4, B.top, B.z - B.nz * 0.4), _t.set(B.nx, 0, B.nz)); return; }
+    }
+    if (this.state === 'ground') this.state = 'swim';
+    this.grounded = false;
+    this.animate(dt);
+  }
+
+  // climb up to `end` (feet), facing along -n: the ledge haul (see tryMantle)
+  mantleTo(end, n) {
+    const h = end.y - this.pos.y;
+    const from = this.pos.clone();
+    const m = (this.mantle = { t: 0, dur: MANTLE_T * clamp(h / 1.3, 0.55, 1.25) + 0.1, from, to: end.clone(), h, yaw: Math.atan2(-n.x, -n.z) });
+    this.state = 'mantle';
+    this.vel.set(0, 0, 0);
+    this.yaw = m.yaw;
+    const cv = this.ch.actions.wall_start?.getClip().rootCurve;
+    if (cv) {
+      const T = cv.times, R = cv.rise, F = cv.fwd, N = T.length;
+      let ie = 0; for (let i = 0; i < N; i++) if (R[i] > R[ie]) ie = i;
+      let i0 = 0; while (i0 < ie && R[i0 + 1] - R[i0] < 0.004) i0++;
+      let is = i0; for (let i = ie; i >= i0; i--) if (R[ie] - R[i] >= h) { is = i; break; }
+      Object.assign(m, { curve: cv, ts: T[is], te: T[ie], r0: R[is], r1: R[ie], f0: F[is], f1: F[ie] });
+      m.dur = (m.te - m.ts) / 1.45 + 0.04;
+      this.ch.play('wall_start', { fade: 0.1, time: m.ts, restart: true });
+      this.ch.scrub(m.ts);
+    } else this.ch.play('climb_up', { fade: 0.08, speed: 2.4 });
   }
 
   tryMantle(b, n) {
@@ -339,6 +413,7 @@ export class Parkour {
 
   animate(dt, locked = false) {
     const c = this.ch, st = this.state, v = this.vel;
+    if (st !== 'swim' && this.swimHook && c.onPose === this.swimHook) c.onPose = null;
     const idle = this.idleClip || 'idle', run = this.runClip || 'run';
     this.fallV = this.grounded ? 0 : v.y;
     const hs = Math.hypot(v.x, v.z);
@@ -352,9 +427,14 @@ export class Parkour {
     } else if (st === 'mantle') {
       // the climb clip at speed sells the pull-up
     } else if (st === 'swim') {
-      // treading water when still, a slow stroke (the run, leaned forward) when moving
-      if (hs > 0.4) c.play(run, { fade: 0.35, speed: clamp(hs / 4, 0.4, 0.8) });
-      else c.play(idle, { fade: 0.35, speed: 0.7 });
+      // the strokes are drawn over the idle clip (chars/swimPose.js): treading still, breaststroke, crawl with Shift
+      c.play('idle', { fade: 0.3 });
+      const S = (this.swimS ||= { phase: 0, move: 0, crawl: 0 });
+      S.move += (clamp((hs - 0.25) / 1.0, 0, 1) - S.move) * Math.min(1, dt * 3);
+      S.crawl += ((this.crawling ? 1 : 0) - S.crawl) * Math.min(1, dt * 3);
+      S.phase += dt * lerp(0.75, lerp(0.72, 0.62, S.crawl), S.move);
+      this.swimHook ||= () => swimPose(this.ch.vrm.humanoid, this.swimS);
+      c.onPose = this.swimHook;
     } else if (this.grounded) {
       if (this.landT > 0 && c.currentName === 'land') { /* let the landing play */ }
       else if (hs < 0.35) c.play(idle, { fade: 0.25 });
@@ -386,7 +466,16 @@ export class Parkour {
     if (!contact) { this.climbOff *= 0.8; this.wrOff *= 0.8; }
     if (this.wall && (st === 'climb' || Math.abs(this.climbOff) > 1e-3)) root.position.addScaledVector(this.wall.n, this.climbOff);
     if (this.wall && (st === 'wallrun' || Math.abs(this.wrOff) > 1e-3)) root.position.addScaledVector(this.wall.n, this.wrOff);
-    this.pitch = (this.pitch || 0) + ((st === 'swim' ? 0.55 * clamp(hs / 2.5, 0, 1) : 0) - (this.pitch || 0)) * Math.min(1, dt * 5);
+    // swimming: the body tips from upright (treading) toward flat (breaststroke, flatter still in the crawl), turning
+    // about the chest so the chest stays at the surface
+    const S = this.swimS, swimTilt = st === 'swim' && S ? lerp(0.12, lerp(1.12, 1.4, S.crawl), S.move) : 0;
+    this.pitch = (this.pitch || 0) + (swimTilt - (this.pitch || 0)) * Math.min(1, dt * 4);
+    if (this.pitch > 0.02) {
+      const ch = this.H * 0.72;
+      root.position.y += ch * (1 - Math.cos(this.pitch)) - 0.06 * Math.sin(this.pitch);
+      root.position.x -= Math.sin(this.yaw) * ch * Math.sin(this.pitch) * 0.6;
+      root.position.z -= Math.cos(this.yaw) * ch * Math.sin(this.pitch) * 0.6;
+    }
     root.rotation.set(this.pitch, this.yaw + (this.legs?.leg || 0), this.roll, 'YXZ');
     c.update(dt);
     if (contact) {
