@@ -20,7 +20,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { readB3dm, primitives, geodetic, leaves } from './b3dm.mjs';
-import { Scramble, LOOKS } from './scramble.mjs';
+import { Scramble, LOOKS, FRAMES } from './scramble.mjs';
+import { frameLine, nearLine, clipAbove, buildFrame } from './frame.mjs';
 import { Carve } from './carve.mjs';
 import { Signage, nearCore } from './signage.mjs';
 import { StreetDetail } from './streetDetail.mjs';
@@ -253,6 +254,29 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
     }
     console.log(`look: ${look.id} (H ${H.toFixed(1)})`);
   }
+  // the billboard frame (frame.mjs): the survey's solid prisms cut off at the real roof, the frame built there
+  const FR = FRAMES.find((k) => k.at[0] > bx0 && k.at[0] < bx1 && k.at[1] > bz0 && k.at[1] < bz1 && H > 30);
+  let frameFront = null;
+  if (FR) {
+    const line = frameLine(FR), y0 = lo + FR.roof, y1 = lo + FR.top;
+    const cut = clipAbove(P, N, tri, y0, (x, z) => nearLine(line, x, z).d > FR.reach + 3);
+    // (the cut faces take the colour of the face they came from: by nearest old vertex)
+    const old = P, near = (x, y, z) => { let b = 0, bd = Infinity; for (const v of tri) { const d = (old[v * 3] - x) ** 2 + (old[v * 3 + 1] - y) ** 2 + (old[v * 3 + 2] - z) ** 2; if (d < bd) { bd = d; b = v; } } return b; };
+    const remap = cut.P.length ? Array.from({ length: cut.P.length / 3 }, (_, i) => near(cut.P[i * 3], cut.P[i * 3 + 1], cut.P[i * 3 + 2])) : [];
+    const Fn = [];
+    for (let t = 0; t < cut.tri.length; t += 3) {
+      const a = remap[cut.tri[t]];
+      const k = tri.findIndex((v) => v === a);
+      Fn.push(F[Math.floor(k / 3)] ?? F[0]);
+    }
+    P = cut.P; N = cut.N; tri = cut.tri; F.length = 0; F.push(...Fn);
+    hi = y1; C.table[bi][5] = +y0.toFixed(2); // (the block itself now tops out at its roof)
+    const fr = buildFrame(FR, line, y0, y1);
+    const put = (M, code) => { const by = new Map(); for (let t = 0; t < M.I.length; t += 3) { const v = M.I[t]; const c = chunkOf(M.P[v * 3], M.P[v * 3 + 2]); let a = by.get(c); if (!a) by.set(c, (a = [])); a.push(M.I[t], M.I[t + 1], M.I[t + 2]); } for (const [c, I] of by) addTris(chunks[c].frn, M.P, M.N, I, code); };
+    put(fr.steel, 48); put(fr.panel, 50); put({ P: fr.front.P, N: fr.front.N, I: fr.front.tri }, 50); put(fr.roof, 50);
+    frameFront = fr.front;
+    console.log(`frame: ${FR.id}, ${(fr.steel.I.length / 36) | 0} members, wall ${line[line.length - 1].run.toFixed(0)} m long, ${(FR.top - FR.roof).toFixed(1)} m tall`);
+  }
   const acc = new Map();
   F.forEach((f, k) => {
     faces++;
@@ -280,8 +304,10 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
     else addTris(C.bldg, P, N, tri, bi, col);
   }
   if (!spanned) raster(P, tri, lo, 2); // (a span keeps the street under it)
-  scramble.building(P, N, tri, lo, hi, cx, cz);
-  if (!spanned) signage.building(P, tri, lo, hi, cx, cz, attr('bldg:usage'), hash); // (no rooftop boards on the spans: plain roof edges in the photos)
+  if (frameFront) { // (the screens hang on the frame's front, not on the block under it)
+    scramble.building(frameFront.P, frameFront.N, frameFront.tri, lo, hi, cx, cz);
+  } else scramble.building(P, N, tri, lo, hi, cx, cz);
+  if (!spanned && !frameFront) signage.building(P, tri, lo, hi, cx, cz, attr('bldg:usage'), hash); // (no rooftop boards on the spans: plain roof edges in the photos)
 });
 // roads: by triangle (a long road crosses chunks), carriageway / junction / pavement / island
 await eachFeature('tran_3dtiles_lod3', ({ P, N, tri, attr }) => {
