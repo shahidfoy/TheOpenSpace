@@ -144,6 +144,29 @@ async function fetchBitmap(url) {
   if (!r.ok) throw new Error(r.status);
   return createImageBitmap(await r.blob());
 }
+// The elevation data is a surface model in places (SRTM): in a city its ground rises into a smooth hill under every
+// tall building (a 55 m mound under a 90 m tower by Shibuya station), and the streets, paving and people climb it
+// up to roof height. A grey-scale opening (the lowest height within BUMP_M / 2, then the highest of those) takes out
+// any mound narrower than BUMP_M (the data blurs a tower into a mound some 250 m across) and keeps slopes, valleys and broad hills as they are.
+const BUMP_M = 300;
+const tileLat = (z, y) => Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / 2 ** z)));
+function dropTowers(H, r) {
+  if (!(r >= 1)) return;
+  const N = 256, tmp = new Float32Array(N * N);
+  const pass = (src, dst, take, dx, dy) => {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let v = src[y * N + x];
+      for (let k = 1; k <= r; k++) {
+        const x0 = x - k * dx, y0 = y - k * dy, x1 = x + k * dx, y1 = y + k * dy;
+        if (x0 >= 0 && y0 >= 0) v = take(v, src[y0 * N + x0]);
+        if (x1 < N && y1 < N) v = take(v, src[y1 * N + x1]);
+      }
+      dst[y * N + x] = v;
+    }
+  };
+  pass(H, tmp, Math.min, 1, 0); pass(tmp, H, Math.min, 0, 1); // erode
+  pass(H, tmp, Math.max, 1, 0); pass(tmp, H, Math.max, 0, 1); // dilate
+}
 const hc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
 const hg = hc.getContext('2d', { willReadFrequently: true });
 async function loadTile(t) {
@@ -161,11 +184,13 @@ async function loadTile(t) {
   const dem = fetchBitmap(TERRAIN(tz, t.x >> (t.z - tz), t.y >> (t.z - tz))).then((bmp) => {
     hg.drawImage(bmp, 0, 0);
     const d = hg.getImageData(0, 0, 256, 256).data;
+    const full = new Float32Array(256 * 256);
+    for (let k = 0; k < full.length; k++) full[k] = d[k * 4] * 256 + d[k * 4 + 1] + d[k * 4 + 2] / 256 - 32768;
+    if (tz >= 11) dropTowers(full, Math.round(BUMP_M / 2 / (40075016 * Math.cos(tileLat(tz, t.y >> (t.z - tz))) / 2 ** tz / 256)));
     const h = new Float32Array((SEG + 1) * (SEG + 1));
     for (let j = 0; j <= SEG; j++) for (let i = 0; i <= SEG; i++) {
       const px = Math.min(255, Math.round((i / SEG) * 255)), py = Math.min(255, Math.round((j / SEG) * 255));
-      const k = (py * 256 + px) * 4;
-      h[j * (SEG + 1) + i] = d[k] * 256 + d[k + 1] + d[k + 2] / 256 - 32768;
+      h[j * (SEG + 1) + i] = full[py * 256 + px];
     }
     t.h = h;
   }).catch(() => {});
