@@ -279,13 +279,30 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         let A = 0;
         for (let i = 0; i < r.length - 1; i++) A += r[i].x * r[i + 1].y - r[i + 1].x * r[i].y;
         const sg = (A > 0 ? 1 : -1) * (ri ? -1 : 1);
+        // the outer ring stands a few cm out (a different amount per building, so walls that touch don't fight),
+        // moved out as a whole ring: each corner along the mitre of its two walls, so the walls still meet there
+        const eps = ri ? 0 : 0.015 + 0.06 * ((hash >>> 8) % 64) / 64;
+        const m = r.length - 1, en = [];
+        for (let i = 0; i < m; i++) {
+          const dx = (r[i + 1].x - r[i].x) * k, dz = (r[i + 1].y - r[i].y) * k, L = Math.hypot(dx, dz);
+          en.push(L < 0.05 ? null : [(sg * dz) / L, (-sg * dx) / L]);
+        }
+        const corner = (i) => { // the offset at ring point i (between edges i - 1 and i), skipping tiny edges
+          let p = null, q = null;
+          for (let j = 1; j <= m && !p; j++) p = en[(i - j + m) % m];
+          for (let j = 0; j < m && !q; j++) q = en[(i + j) % m];
+          if (!p || !q) return [0, 0];
+          const mx = p[0] + q[0], mz = p[1] + q[1], d = Math.max(mx * q[0] + mz * q[1], 0.35);
+          return [(mx / d) * eps, (mz / d) * eps];
+        };
+        const off = eps ? Array.from({ length: m }, (_, i) => corner(i)) : null;
         for (let i = 0; i < r.length - 1; i++) {
           const ax = r[i].x * k, az = r[i].y * k, bx = r[i + 1].x * k, bz = r[i + 1].y * k;
           const L = Math.hypot(bx - ax, bz - az);
           if (L < 0.05) continue;
           const nx = (sg * (bz - az)) / L, nz = (-sg * (bx - ax)) / L;
-          const eps = ri ? 0 : 0.015 + 0.06 * ((hash >>> 8) % 64) / 64;
-          const ax2 = ax + nx * eps, az2 = az + nz * eps, bx2 = bx + nx * eps, bz2 = bz + nz * eps;
+          const oa = off ? off[i] : [0, 0], ob = off ? off[(i + 1) % m] : [0, 0];
+          const ax2 = ax + oa[0], az2 = az + oa[1], bx2 = bx + ob[0], bz2 = bz + ob[1];
           const bays = Math.round(L / BAY[style]);
           const fl = flags | (bays < 1 || ri ? 1 : 0);
           const n = Math.max(bays, 1);
