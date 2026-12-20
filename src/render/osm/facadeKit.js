@@ -10,12 +10,17 @@ import { streetKit } from './streetKit.js';
 //              balconette at every other French window
 //   London     window boxes of flowers under the sills
 //   Tokyo      outdoor AC units on the apartment balconies and under the windows
+//   shops      (every region but Paris) a 3D shopfront on each ground-floor bay of a shop: pilasters, an aluminium
+//              frame and door over the painted glass, a lit fascia box around the sign band; closed bays behind a
+//              roller shutter, izakaya bays behind a timber lattice, some under a concrete canopy. Bays pick the same
+//              shutter / lattice / glass and fascia colour the shader paints, so the walls carry on past NEAR
 // Pieces come from the street kit (blender/build_street.py). Each tile keeps a few fixed pools of instances that
 // are refilled, nearest walls first, whenever you have moved a little: only the walls within NEAR metres matter
 // (from farther away the painted balconies and fire escapes read just as well).
 
 const NEAR = 100;
-const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140 };
+const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_lattice: 260, sf_canopy: 260 };
+const GLOW = new Set(['sf_frame']); // pieces with lit parts (the fascia's light strip and downlights)
 const QSCALE = { low: 0.4, high: 0.7, ultra: 1 }; // the share of each pool used, by the quality setting
 const SHADOW = new Set(['fescape_a', 'fescape_b']); // (balcony shadows would cost a second pass over thousands)
 // balcony panels (frosted white, pale grey-blue, cream, sage) and downpipes (grey, cream, dark, rust brown)
@@ -23,13 +28,28 @@ const PANELS = [[0.92, 0.93, 0.92], [0.74, 0.8, 0.84], [0.93, 0.88, 0.78], [0.76
 const PIPES = [[0.62, 0.63, 0.64], [0.88, 0.85, 0.78], [0.22, 0.23, 0.25], [0.55, 0.36, 0.28]];
 const FLOWERS = [[0.95, 0.35, 0.55], [0.98, 0.82, 0.2], [0.92, 0.25, 0.22], [0.96, 0.96, 0.92], [0.7, 0.45, 0.95]];
 // per facade style: storey height, the window's bottom and top (fractions of a storey), its width (fraction of a bay)
-const ST = { 2: { fh: 3.0, ay: 0.06, ww: 0.84 }, 3: { fh: 3.2, ay: 0.3, ww: 0.56 }, 6: { fh: 3.5, ay: 0.2, ww: 0.4 }, 7: { fh: 3.2, ay: 0.08, ww: 0.44 } };
+const ST = { 1: { fh: 3.6, ay: 0.34, ww: 1 }, 2: { fh: 3.0, ay: 0.06, ww: 0.84 }, 3: { fh: 3.2, ay: 0.3, ww: 0.56 }, 6: { fh: 3.5, ay: 0.2, ww: 0.4 }, 7: { fh: 3.2, ay: 0.08, ww: 0.44 } };
+
+// the facade shader's hash (osmShaders.js hh) in 32-bit floats, so a bay here picks what the shader paints there
+const f = Math.fround, fr = (x) => f(x - Math.floor(x));
+function hh(x, y) {
+  let px = fr(f(x * f(443.897))), py = fr(f(y * f(441.423)));
+  const d = f(f(px * f(py + f(19.19))) + f(py * f(px + f(19.19))));
+  px = f(px + d); py = f(py + d);
+  return fr(f(f(px + py) * px));
+}
+const ACC = [[1.0, 0.24, 0.55], [0.1, 0.82, 0.92], [1.0, 0.84, 0.12], [1.0, 0.45, 0.12], [0.56, 0.36, 1.0], [0.3, 0.95, 0.62]];
+const accent = (r) => ACC[Math.min(5, Math.floor(fr(r) * 6))];
+const toLin = (c) => c.map((v) => Math.min(1, Math.max(0, v)) ** 2.2);
 
 const hash = (a, b, c) => { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 export class FacadeKit {
-  constructor(mat, quality = () => 'high') {
+  // gnd(t, x, z): the ground under a point of tile t (for the shopfronts, which stand on the street on a slope)
+  constructor(mat, quality = () => 'high', glowMat = null, gnd = null) {
     this.mat = mat;
+    this.glowMat = glowMat;
+    this.gnd = gnd;
     this.quality = quality;
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
     this._c = new THREE.Color();
@@ -47,14 +67,14 @@ export class FacadeKit {
       const A = K[name];
       if (!A) continue;
       P[name] = [];
-      for (const k of A.all ? ['all'] : ['base', 'tint']) {
+      for (const k of [...(A.all ? ['all'] : ['base', 'tint']), ...(GLOW.has(name) && this.glowMat ? ['glow'] : [])]) {
         if (!A[k]) continue;
-        const m = new THREE.InstancedMesh(A[k], this.mat, cap);
+        const m = new THREE.InstancedMesh(A[k], k === 'glow' ? this.glowMat : this.mat, cap);
         m.name = `facade:${name}:${k}`;
         m.count = 0; m.frustumCulled = false;
-        m.castShadow = SHADOW.has(name); m.receiveShadow = true;
-        if (k !== 'base') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
-        m.userData.tint = k !== 'base';
+        m.castShadow = SHADOW.has(name) && k !== 'glow'; m.receiveShadow = k !== 'glow';
+        if (k !== 'base' && k !== 'glow') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+        m.userData.tint = k !== 'base' && k !== 'glow';
         g.add(m);
         P[name].push(m);
       }
@@ -151,6 +171,8 @@ export class FacadeKit {
       const jpBalc = region.asia && st === 2 && hash(id, 99, 7) < 0.85 && bw > 2.2;
       const panel = PANELS[Math.floor(hash(b, 3, 1) * PANELS.length)].map((v) => v ** 2.2);
       // a downpipe from the roof to the pavement at a pier between two bays (two on a long wall)
+      if (shop && st !== 7) this.shopfront(t, put, { ax, az, bx, bz, dxu, dzu, bw, n, rot, yb, rs, seed, trims: (fl & 32) !== 0 });
+      if (st === 1) continue; // (offices: only their shopfronts)
       if (n >= 2 && (region.asia || region.americas || region.uk) && st !== 7) {
         const pc = PIPES[Math.floor(hash(b, 5, 2) * PIPES.length)].map((v) => v ** 2.2);
         const i1 = 1 + Math.floor(hash(id, 1, 3) * (n - 1));
@@ -193,6 +215,29 @@ export class FacadeKit {
     for (const list of Object.values(F.P)) for (const m of list) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // one wall's shop ground floor, bay by bay (the shader's: glass up to 3.1 m, the fascia from 3.27 m to 4.21 m)
+  shopfront(t, put, w) {
+    const { ax, az, bx, bz, dxu, dzu, bw, n, rot, yb, rs, seed } = w;
+    // the street under each end of the wall, above the building's base (the shader runs its ground floor between them)
+    const lift = (x, z) => (this.gnd && rs > 0.05 ? Math.min(Math.max(this.gnd(t, x, z) - yb, 0), rs) : 0);
+    const la = lift(ax, az), lb = lift(bx, bz);
+    const sx = bw / 3.0;
+    for (let i = 0; i < n; i++) {
+      const u = i + 0.5, x = ax + dxu * u * bw, z = az + dzu * u * bw, y = yb + la + (lb - la) * (u / n);
+      // the fascia's colour (charcoal, a cream panel, dark timber or an accent), as the shader picks it per 3 bays
+      const sd = f(seed), fr2 = hh(f(Math.floor(u / 3) + f(sd * 17)), 5.5);
+      const fas = w.trims && fr2 < 0.25 ? [0.42, 0.4, 0.38] : fr2 < 0.25 ? [0.18, 0.19, 0.21] : fr2 < 0.55 ? [0.9, 0.87, 0.8] : fr2 < 0.75 ? [0.36, 0.25, 0.18] : accent(fr2 * 3).map((v) => v * 0.8);
+      put('sf_frame', x, y, z, rot, sx, toLin(fas.map((v) => v * 0.92)));
+      // the bay's front, per 2 bays as the shader paints it: a roller shutter, a timber lattice, or open glass
+      const ub = hh(f(Math.floor(u / 2) + f(sd * 13)), 9.1);
+      if (ub < 0.16) {
+        const sc = ub < 0.11 ? [0.66, 0.67, 0.68] : accent(ub * 7).map((v) => v * 0.55 + 0.25);
+        put('sf_shutter', x, y, z, rot, sx, toLin(sc));
+      } else if (ub < 0.32) put('sf_lattice', x, y, z, rot, sx);
+      else if (hash(Math.floor(u / 2), seed * 101, 5) < 0.2) put('sf_canopy', x, y, z, rot, sx);
     }
   }
 }

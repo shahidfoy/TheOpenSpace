@@ -564,6 +564,86 @@ def meters():
     return e
 
 
+# ---------------------------------------------------------------- shopfront bays (one per ground-floor bay of a shop)
+# Modelled for a 3.0 m bay (the game stretches each to the wall's bay width) and the shop ground floor the facade
+# shader paints: glass from 0.13 m to 3.1 m, the fascia from 3.27 m to 4.21 m with the shop's sign on it 0.14 m out.
+# The frame stands proud of the painted glass (which still shows the lit shop behind it) and boxes in the fascia
+# band without covering the sign. Pilasters and the fascia box are tinted per building.
+SF_W, SF_GLASS, SF_ALU = 3.0, 3.1, (0.74, 0.76, 0.78)
+
+
+def sf_frame():
+    """A shopfront bay: tinted pilasters, an aluminium glazing frame with a door, kick plate and handle, and a
+    fascia box (ledge and cap) around the sign band, with a warm light strip under the ledge."""
+    e = asset('sf_frame')
+    W, G = SF_W, SF_GLASS
+    tint, alu = M('white', 'T_'), M(SF_ALU)
+    for x in (-W / 2 + 0.07, W / 2 - 0.07):                                          # pilasters (half on each bay)
+        box(e, tint, (0.14, 0.2, 4.32), (x, -0.1, 2.16), bevel=0.012)
+        box(e, M('dark'), (0.15, 0.21, 0.3), (x, -0.105, 0.15))                       # a dark plinth foot
+    gx = W / 2 - 0.15
+    box(e, M('dark'), (2 * gx, 0.09, 0.14), (0, -0.045, 0.07))                        # kick plate
+    box(e, alu, (2 * gx, 0.09, 0.07), (0, -0.07, 0.17))                               # sill bar
+    box(e, alu, (2 * gx, 0.09, 0.08), (0, -0.07, G))                                  # head bar
+    box(e, alu, (2 * gx, 0.07, 0.05), (0, -0.06, 2.32))                               # transom
+    for x in (-gx, gx, -0.42, 0.52):                                                  # jambs and mullions
+        box(e, alu, (0.07, 0.09, G - 0.17), (x, -0.07, (G + 0.17) / 2))
+    box(e, alu, (0.05, 0.07, 2.12), (-1.05 + 0.08, -0.06, 1.24))                     # the door's meeting stile
+    tube(e, M('steel'), (-0.56, -0.16, 0.85), (-0.56, -0.16, 1.55), 0.017, verts=6)  # pull handle
+    for z in (0.85, 1.55):
+        box(e, M('steel'), (0.03, 0.08, 0.03), (-0.56, -0.11, z))
+    box(e, M((0.95, 0.85, 0.3)), (0.22, 0.012, 0.12), (-1.2, -0.115, 1.35))         # an 'open' sticker on the door
+    # the fascia box: a ledge under the sign band and a cap over it, standing 0.42 m out (the sign is at 0.14 m)
+    box(e, tint, (W, 0.42, 0.1), (0, -0.21, 3.21), bevel=0.015)
+    box(e, tint, (W, 0.46, 0.11), (0, -0.23, 4.27), bevel=0.02)
+    box(e, M('dark'), (W, 0.03, 0.05), (0, -0.43, 3.21))                             # a dark drip line on the ledge
+    box(e, M((1.0, 0.86, 0.62), 'G_'), (W - 0.3, 0.07, 0.02), (0, -0.33, 3.155))     # light strip under the ledge
+    for x in (-0.9, 0.9):                                                              # two downlights in the cap
+        cyl(e, M((1.0, 0.9, 0.72), 'G_'), 0.05, 0.02, (x, -0.32, 4.21), verts=10)
+    return e
+
+
+def sf_shutter():
+    """A closed bay: a ribbed roller shutter (tinted) down from a shutter box, in steel guide rails, with a bottom
+    bar and a lock."""
+    e = asset('sf_shutter')
+    W, G = SF_W - 0.3, SF_GLASS
+    tint = M('white', 'T_')
+    box(e, tint, (W, 0.015, G), (0, -0.16, G / 2))                                     # the curtain
+    n = 34
+    for i in range(n):                                                                 # ribs
+        box(e, tint, (W, 0.03, 0.022), (0, -0.175, 0.12 + i * (G - 0.2) / (n - 1)))
+    box(e, M('grey'), (W + 0.06, 0.3, 0.26), (0, -0.17, G + 0.1), bevel=0.02)        # shutter box
+    for x in (-W / 2 - 0.02, W / 2 + 0.02):
+        box(e, M('midgrey'), (0.06, 0.12, G), (x, -0.13, G / 2))                       # guide rails
+    box(e, M('midgrey'), (W, 0.06, 0.08), (0, -0.19, 0.06))                           # bottom bar
+    box(e, M('dark'), (0.08, 0.05, 0.1), (0.2, -0.23, 0.12))                          # padlock
+    return e
+
+
+def sf_lattice():
+    """An izakaya front: a dark timber koshi lattice over the glass, slats on rails, on a timber sill."""
+    e = asset('sf_lattice')
+    W, G = SF_W - 0.3, SF_GLASS
+    wd = M((0.3, 0.2, 0.13))
+    n = 30
+    for i in range(n):
+        x = -W / 2 + 0.05 + i * (W - 0.1) / (n - 1)
+        box(e, wd, (0.035, 0.04, G - 0.3), (x, -0.13, 0.2 + (G - 0.3) / 2))
+    for z in (0.2, 1.15, 2.25, G - 0.08):
+        box(e, wd, (W, 0.06, 0.06), (0, -0.12, z))
+    box(e, M((0.24, 0.16, 0.1)), (W + 0.1, 0.22, 0.12), (0, -0.11, 0.06), bevel=0.01)  # sill
+    return e
+
+
+def sf_canopy():
+    """A thin concrete canopy (hisashi) over a bay, a little above the sign band's ledge: shade over the glass."""
+    e = asset('sf_canopy')
+    box(e, M((0.82, 0.81, 0.78)), (SF_W, 0.85, 0.08), (0, -0.425, 3.12), bevel=0.01)
+    box(e, M((0.62, 0.61, 0.59)), (SF_W, 0.04, 0.14), (0, -0.85, 3.1))
+    return e
+
+
 # ---------------------------------------------------------------- shopfront layer (against the wall, back at y = 0)
 def awning(striped):
     """A deep shop awning, one 2.4 m module (the game sets several side by side): a fabric canopy sloping 1.3 m out
@@ -802,7 +882,8 @@ def build_all():
                 lambda: fescape(False), lambda: fescape(True), balcony, balconette, ac_wall, window_box, bollard,
                 balc_jp, laundry, pipe, meters,
                 lambda: awning(False), lambda: awning(True), noren, stools, menu_case, sign_stand, lantern, plants, crates,
-                util_box, bins, bike_rack, signpost, planter_long, ac_ground, valance]
+                util_box, bins, bike_rack, signpost, planter_long, ac_ground, valance,
+                sf_frame, sf_shutter, sf_lattice, sf_canopy]
     x = 0.0
     for b in builders:
         e = b()
