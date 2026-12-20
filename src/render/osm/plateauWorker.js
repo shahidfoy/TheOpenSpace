@@ -1,0 +1,195 @@
+import { MeshoptDecoder } from 'meshoptimizer';
+import { BAY, WALLS, REGION_WALLS, ROOFS_FLAT } from './palettes.js';
+
+// PLATEAU CHUNKS, unpacked off the main thread (see plateau.js): the file fetched and inflated, the meshes decoded,
+// the facade shader's attributes and the surface colours worked out, and the buildings' collision outlines found.
+// Everything comes back as typed arrays (transferred), ready to go into buffer geometries.
+// surface colours (linear), by the code the converter keeps per vertex
+const s2l = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const lin = (h) => ({ r: s2l(((h >> 16) & 255) / 255), g: s2l(((h >> 8) & 255) / 255), b: s2l((h & 255) / 255) });
+const ROAD_COL = { 1: lin(0x7b7d82), 2: lin(0x808287), 3: lin(0xb9b3a8), 4: lin(0xa39e95) };
+const FRN_COL = {
+  10: lin(0xf2f2ee), 11: lin(0xf2f2ee), 12: lin(0xf2f2ee), 13: lin(0xf0c419), 14: lin(0xe9e9e4), // markings
+  20: lin(0xf2c300), 21: lin(0x3c3a38), 22: lin(0x4a4a4a), 23: lin(0x6f6d68),                     // tactile, manhole, gutter, duct
+  30: lin(0x9aa0a6), 31: lin(0x8c9196), 32: lin(0x7d838a), 33: lin(0x3c4046), 34: lin(0x2f5fb8),   // fence, pole, lamp, signal, sign
+  35: lin(0xf4f4f0), 36: lin(0x1f7a4d), 37: lin(0xd8d4cc), 38: lin(0x5b6b7a), 39: lin(0x6b7a86),   // plate, guide sign, board, stop, subway
+  40: lin(0x7a6a50), 41: lin(0x4f9a5a), 42: lin(0xc8342c), 43: lin(0xd0d0d0), 44: lin(0x50565c), 49: lin(0x8a8e92),
+  60: lin(0x6a4c36), 61: lin(0x4f8a3e), 70: lin(0xb4b2ac),
+};
+const MARK = new Set([10, 11, 12, 13, 14, 20, 21, 22, 23]); // flat on the road: drawn over it
+const GROUND = lin(0x9c978e);
+
+// a chunk file: 'PLT1', header length, JSON header, the layers' meshopt buffers; deflated
+async function fetchChunk(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const buf = await new Response(res.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+  const b = new Uint8Array(buf), dv = new DataView(buf);
+  if (String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'PLT1') throw new Error(`${url}: not a PLATEAU chunk`);
+  const jl = dv.getUint32(4, true);
+  const head = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + jl)));
+  return { head, body: b.subarray(8 + jl) };
+}
+function decodeLayer(m, body, off) {
+  const V = new Uint8Array(m.v * 12), I = new Uint32Array(m.i);
+  MeshoptDecoder.decodeVertexBuffer(V, m.v, 12, body.subarray(off, off + m.vb));
+  MeshoptDecoder.decodeIndexBuffer(new Uint8Array(I.buffer), m.i, 4, body.subarray(off + m.vb, off + m.vb + m.ib));
+  const dv = new DataView(V.buffer), n = m.v;
+  const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), code = new Uint16Array(n);
+  for (let i = 0; i < n; i++) {
+    const b = i * 12;
+    pos[i * 3] = m.ox + (dv.getUint16(b, true) / 65535) * m.qs;
+    pos[i * 3 + 1] = m.y0 + (dv.getUint16(b + 2, true) / 65535) * m.ys;
+    pos[i * 3 + 2] = m.oz + (dv.getUint16(b + 4, true) / 65535) * m.qs;
+    code[i] = dv.getUint16(b + 6, true);
+    const x = dv.getInt8(b + 8), y = dv.getInt8(b + 9), z = dv.getInt8(b + 10), l = Math.hypot(x, y, z) || 1;
+    nrm[i * 3] = x / l; nrm[i * 3 + 1] = y / l; nrm[i * 3 + 2] = z / l;
+  }
+  return { pos, nrm, code, idx: I, next: off + m.vb + m.ib };
+}
+
+// ---------------------------------------------------------------- roof pieces (collision outlines from roof triangles)
+function roofPieces(L, table) {
+  const { pos, nrm, code, idx } = L;
+  // welded vertex ids (the converter keeps one vertex per corner per face: weld by position)
+  const key = new Map(), wid = new Int32Array(pos.length / 3);
+  for (let i = 0; i < wid.length; i++) {
+    const k = `${Math.round(pos[i * 3] * 20)},${Math.round(pos[i * 3 + 1] * 20)},${Math.round(pos[i * 3 + 2] * 20)}`;
+    let w = key.get(k); if (w === undefined) key.set(k, (w = key.size));
+    wid[i] = w;
+  }
+  // roof triangles grouped by building and height band
+  const groups = new Map();
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    if (nrm[a * 3 + 1] + nrm[b * 3 + 1] + nrm[c * 3 + 1] < 1.05) continue; // (facing up)
+    const y = (pos[a * 3 + 1] + pos[b * 3 + 1] + pos[c * 3 + 1]) / 3;
+    const g = `${code[a]}:${Math.round(y / 2.5)}`;
+    let G = groups.get(g); if (!G) groups.set(g, (G = { bi: code[a], tris: [] }));
+    G.tris.push(a, b, c);
+  }
+  const out = [];
+  for (const G of groups.values()) {
+    // connected pieces (by shared welded edges), each one's outline: its edges used once, chained into loops
+    const T = G.tris, nt = T.length / 3, parent = Int32Array.from({ length: nt }, (_, i) => i);
+    const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+    const edgeTri = new Map();
+    const ek = (u, v) => (u < v ? u * 1e7 + v : v * 1e7 + u);
+    for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) {
+      const u = wid[T[t * 3 + e]], v = wid[T[t * 3 + (e + 1) % 3]], k = ek(u, v);
+      const o = edgeTri.get(k);
+      if (o === undefined) edgeTri.set(k, t); else { parent[find(o)] = find(t); edgeTri.set(k, -1 - t); }
+    }
+    const comps = new Map();
+    for (let t = 0; t < nt; t++) { const r = find(t); let c = comps.get(r); if (!c) comps.set(r, (c = [])); c.push(t); }
+    for (const tl of comps.values()) {
+      // boundary edges: directed as in their triangle
+      const cnt = new Map(), dir = [];
+      for (const t of tl) for (let e = 0; e < 3; e++) { const u = wid[T[t * 3 + e]], v = wid[T[t * 3 + (e + 1) % 3]], k = ek(u, v); cnt.set(k, (cnt.get(k) || 0) + 1); dir.push([u, v, T[t * 3 + e], T[t * 3 + (e + 1) % 3]]); }
+      const next = new Map();
+      for (const [u, v, a] of dir) if (cnt.get(ek(u, v)) === 1) next.set(u, [v, a]);
+      // the longest loop
+      let best = null, bestA = 0;
+      const seen = new Set();
+      for (const s of next.keys()) {
+        if (seen.has(s)) continue;
+        const ring = [];
+        let u = s, guard = 0;
+        while (!seen.has(u) && next.has(u) && guard++ < 5000) { seen.add(u); const [v, a] = next.get(u); ring.push(pos[a * 3], pos[a * 3 + 2]); u = v; }
+        let A = 0;
+        for (let k = 0; k < ring.length; k += 2) { const j = (k + 2) % ring.length; A += ring[k] * ring[j + 1] - ring[j] * ring[k + 1]; }
+        if (Math.abs(A) > bestA) { bestA = Math.abs(A); best = ring; }
+      }
+      if (!best || bestA < 2 * 4 || best.length < 6) continue; // (a piece under 4 m²: nothing to stand on)
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, top = -Infinity;
+      for (let k = 0; k < best.length; k += 2) { x0 = Math.min(x0, best[k]); x1 = Math.max(x1, best[k]); z0 = Math.min(z0, best[k + 1]); z1 = Math.max(z1, best[k + 1]); }
+      const tris = new Float32Array(tl.length * 9);
+      tl.forEach((t, q) => { for (let e = 0; e < 3; e++) { const v = T[t * 3 + e]; tris[q * 9 + e * 3] = pos[v * 3]; tris[q * 9 + e * 3 + 1] = pos[v * 3 + 1]; tris[q * 9 + e * 3 + 2] = pos[v * 3 + 2]; top = Math.max(top, pos[v * 3 + 1]); } });
+      out.push({ ring: Float32Array.from(best), x0, x1, z0, z1, base: (table[G.bi] || table[0])[4], top, tris });
+    }
+  }
+  return out;
+}
+// ---------------------------------------------------------------- per chunk
+function colours(L, COL) {
+  const n = L.pos.length / 3, col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const c = COL[L.code[i]] || GROUND; col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  return col;
+}
+// a layer's triangles split in two by a test on their code
+function split(L, test) {
+  const a = [], b = [];
+  for (let t = 0; t < L.idx.length; t += 3) (test(L.code[L.idx[t]]) ? a : b).push(L.idx[t], L.idx[t + 1], L.idx[t + 2]);
+  return [a.length ? Uint32Array.from(a) : null, b.length ? Uint32Array.from(b) : null];
+}
+// buildings: the facade shader's attributes, as the map's buildings have them (osmWorker buildings()): per wall
+// vertex the style, seed, height and flags, window bays along the wall (u) and metres above the base (v); roofs
+// style 21 with their plan position as uv
+function buildingAttrs(L, table) {
+  const n = L.pos.length / 3;
+  const col = new Float32Array(n * 3), fac = new Float32Array(n * 4), uv = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const T = table[L.code[i]] || table[0];
+    const [style, seed, H, flags, base, top, ch] = T;
+    const x = L.pos[i * 3], y = L.pos[i * 3 + 1], z = L.pos[i * 3 + 2], nx = L.nrm[i * 3], ny = L.nrm[i * 3 + 1], nz = L.nrm[i * 3 + 2];
+    let c;
+    if (Math.abs(ny) < 0.5) { // wall
+      const tx = -nz, tz = nx, tl = Math.hypot(tx, tz) || 1;
+      uv[i * 2] = (x * tx + z * tz) / tl / BAY[style];
+      uv[i * 2 + 1] = y - base;
+      fac[i * 4] = style; fac[i * 4 + 1] = seed; fac[i * 4 + 2] = H; fac[i * 4 + 3] = flags;
+      const pal = style === 2 || style === 3 || (style === 1 && H < 45) ? REGION_WALLS.asia : WALLS[style];
+      c = pal[ch % pal.length];
+    } else { // roof (and the odd underside)
+      uv[i * 2] = x; uv[i * 2 + 1] = z;
+      fac[i * 4] = 21; fac[i * 4 + 2] = Math.max(0, top - base);
+      c = ROOFS_FLAT[ch % ROOFS_FLAT.length];
+    }
+    col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+  }
+  return { col, fac, uv };
+}
+async function unpack(url) {
+  await MeshoptDecoder.ready;
+  const { head, body } = await fetchChunk(url);
+  const meshes = [], keep = [];
+  let off = 0, pieces = null;
+  const put = (kind, L, idx, col, extra = {}) => { meshes.push({ kind, pos: L.pos, nrm: L.nrm, idx, col, ...extra }); };
+  for (const k of ['bldg', 'road', 'frn', 'veg', 'brid']) {
+    const m = head.layers[k];
+    if (!m) continue;
+    const L = decodeLayer(m, body, off);
+    off = L.next;
+    if (k === 'bldg') {
+      const A = buildingAttrs(L, head.table);
+      put('bldg', L, L.idx, A.col, { fac: A.fac, uv: A.uv });
+      pieces = roofPieces(L, head.table);
+    } else if (k === 'frn') {
+      const [flat, solid] = split(L, (c) => MARK.has(c)), col = colours(L, FRN_COL);
+      if (flat) put('mark', L, flat, col);
+      if (solid) put('prop', L, solid, col);
+    } else {
+      // (the road surfaces lit as flat ground, like the map's roads: their polygons' own normals would make the toon
+      // ramp step from one to the next)
+      if (k === 'road') for (let i = 0; i < L.nrm.length; i += 3) { L.nrm[i] = 0; L.nrm[i + 1] = 1; L.nrm[i + 2] = 0; }
+      put(k === 'road' ? 'road' : 'prop', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL));
+    }
+  }
+  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
+  for (const p of pieces || []) keep.push(p.ring.buffer, p.tris.buffer);
+  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length }, meshes, pieces }, keep };
+}
+async function unpackGround(url) {
+  const { head, body } = await fetchChunk(url);
+  const n = head.n, H = new Uint16Array(body.slice(0, n * n * 2).buffer), M = body.slice(n * n * 2, n * n * 3);
+  return { msg: { n, cell: head.cell, half: head.half, min: head.min, H, M }, keep: [H.buffer, M.buffer] };
+}
+self.onmessage = async (e) => {
+  const { id, url, ground } = e.data;
+  try {
+    const { msg, keep } = ground ? await unpackGround(url) : await unpack(url);
+    self.postMessage({ id, ok: true, data: msg }, keep);
+  } catch (err) {
+    self.postMessage({ id, ok: false, error: String(err?.message || err) });
+  }
+};

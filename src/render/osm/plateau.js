@@ -1,0 +1,307 @@
+import * as THREE from 'three';
+import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
+import { propMaterial } from './osmShaders.js';
+
+// PLATEAU ZONES IN THE STREET (see src/data/plateau.js): the real city from Japan MLIT's surveyed 3D models, packed
+// by scripts/plateau/build-<id>.mjs. Per zone: 16 chunks of buildings (drawn by the map's own facade shader, so
+// they take the same windows, shopfronts and colours as the rest of the city), road surfaces, street furniture,
+// trees and bridges, and the ground: a 2 m height grid that the walker, the cars and every prop stand on (through
+// EarthView.groundHeight), drawn where no road or building covers it. The map's terrain steps aside inside the
+// zone (uZone); outside it the zone's ground blends into the terrain over BAND metres.
+// Heights: the survey's are above the geoid (~sea level), and so are the terrain tiles', but a few metres apart:
+// the zone is lifted by the median difference round its edge, so its ground meets the terrain there.
+const D2R = Math.PI / 180;
+const BAND = 80;        // the blend from the zone's ground to the terrain, outside the zone (m)
+const LOAD = 3500;      // loaded within this far of a zone (m)
+const SINK = 0.04;
+const SHADOW_NEAR = 170; // chunks within this of you cast shadows (m)      // the ground grid under the surveyed road surfaces (m)
+
+
+// the chunk files, unpacked in a worker (plateauWorker.js)
+let worker = null, jobs = new Map(), nextJob = 1;
+function unpack(url, ground = false) {
+  if (!worker) {
+    worker = new Worker(new URL('./plateauWorker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = (e) => { const j = jobs.get(e.data.id); jobs.delete(e.data.id); if (e.data.ok) j.res(e.data.data); else j.rej(new Error(e.data.error)); };
+  }
+  return new Promise((res, rej) => { const id = nextJob++; jobs.set(id, { res, rej }); worker.postMessage({ id, url: new URL(url, location.href).href, ground }); });
+}
+const GROUND = new THREE.Color(0x9c978e).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x6f7176).convertSRGBToLinear();
+
+export class Plateau {
+  constructor(layer) {
+    this.layer = layer;
+    this.view = layer.view;
+    const U = layer.U, ramp = layer.ramp;
+    this.mats = {
+      road: propMaterial(U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }, 'plt-road'),
+      mark: propMaterial(U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }, 'plt-mark'),
+      ground: propMaterial(U, ramp, { vertexColors: true }, 'plt-ground'),
+      prop: propMaterial(U, ramp, { vertexColors: true }, 'plt-prop'),
+    };
+    this.zones = PLATEAU_ZONES.map((Z) => ({ Z, B: zoneBox(Z), state: 'idle', group: null, chunks: [], ground: null, off: null, origin: null, t: 0 }));
+  }
+
+  // ---------------------------------------------------------------- per frame
+  update(dt, lat, lon) {
+    const cl = Math.cos(lat * D2R);
+    let hole = null;
+    for (const z of this.zones) {
+      const d = Math.hypot((z.Z.lat - lat) * 111195, (z.Z.lon - lon) * 111195 * cl);
+      if (d < LOAD && z.state === 'idle') this.load(z);
+      if (z.state !== 'ready') continue;
+      const want = d < LOAD + 1500;
+      z.group.visible = want;
+      if (!want) continue;
+      // lined up with the terrain round its edge (again now and then: finer terrain arrives as you come near)
+      z.t -= dt;
+      if (z.t <= 0) { z.t = 2; this.align(z); }
+      if (z.off == null) continue;
+      if (z.origin !== this.view.origin) this.place(z);
+      hole = z.B;
+      // shadows only from the chunks near you (the sun's shadow box is ~110 m each way; every chunk drawn into it
+      // costs a third of the frame)
+      const [px, pz] = this.local(z, lat, lon);
+      for (const C of z.chunks) {
+        const dx = Math.max(0, C.x0 - px, px - (C.x0 + C.size)), dz = Math.max(0, C.z0 - pz, pz - (C.z0 + C.size));
+        const cast = Math.hypot(dx, dz) < SHADOW_NEAR;
+        if (cast !== C.cast) { C.cast = cast; for (const m of C.casters) m.castShadow = cast; }
+      }
+    }
+    // the terrain steps aside inside the zone (Mercator box for its shader)
+    const u = this.view.terrainUniforms?.uZone;
+    if (u) {
+      if (hole) { const m = (la) => { const s = Math.sin(la * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); }; u.value.set((hole.w + 180) / 360, m(hole.n), (hole.e + 180) / 360, m(hole.s)); }
+      else u.value.set(2, 2, 2, 2);
+    }
+  }
+
+  async load(z) {
+    z.state = 'loading';
+    try {
+      const base = `${import.meta.env.BASE_URL}plateau/${z.Z.id}/`;
+      const meta = await (await fetch(base + 'meta.json')).json();
+      z.meta = meta;
+      z.ground = await unpack(base + 'ground.bin', true);
+      z.group = new THREE.Group();
+      z.group.name = `plateau-${z.Z.id}`;
+      z.group.add(this.groundMesh(z), this.underlay(z));
+      this.layer.group.add(z.group);
+      // the chunks, two at a time in the worker; each goes into the scene as it comes
+      const todo = meta.chunks.slice();
+      const next = async () => { for (let c; (c = todo.shift()); ) z.chunks.push(this.buildChunk(z, await unpack(base + c.file))); };
+      await Promise.all([next(), next()]);
+      z.state = 'ready';
+      console.info(`PLATEAU ${z.Z.id}: ${z.chunks.length} chunks, ${z.chunks.reduce((s, c) => s + c.buildings, 0)} buildings`);
+    } catch (e) {
+      console.warn(`PLATEAU ${z.Z.id} failed to load`, e);
+      z.state = 'failed';
+    }
+  }
+
+  // ---------------------------------------------------------------- meshes
+  buildChunk(z, data) {
+    const { head, meshes, pieces } = data;
+    const C = { x0: head.x0, z0: head.z0, size: head.size, buildings: head.buildings, pieces, cols: null, colOrigin: null, casters: [], cast: true };
+    for (const M of meshes) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(M.pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(M.nrm, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(M.col, 3));
+      if (M.fac) {
+        geo.setAttribute('uv', new THREE.BufferAttribute(M.uv, 2));
+        geo.setAttribute('aFac', new THREE.BufferAttribute(M.fac, 4));
+        geo.setAttribute('aGnd', new THREE.BufferAttribute(new Float32Array((M.pos.length / 3) * 2), 2));
+      }
+      geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
+      geo.computeBoundingSphere();
+      const mat = M.kind === 'bldg' ? this.layer.wallMat : this.mats[M.kind];
+      const m = new THREE.Mesh(geo, mat);
+      m.frustumCulled = false; // (bent with the Earth's curve in the shader)
+      m.renderOrder = M.kind === 'mark' ? 3 : M.kind === 'road' ? 2 : 0;
+      m.receiveShadow = true;
+      m.castShadow = M.kind === 'bldg' || M.kind === 'prop';
+      if (m.castShadow) C.casters.push(m);
+      z.group.add(m);
+    }
+    return C;
+  }
+  // the ground grid where neither a road surface nor a building covers it (a cell next to a covered one still gets
+  // its quad, sunk a little, so no crack shows at a kerb or a wall foot)
+  groundMesh(z) {
+    const { n, cell, half, min, H, M } = z.ground;
+    const vid = new Int32Array((n + 1) * (n + 1)).fill(-1), pos = [], idx = [];
+    const h = (i, j) => min + H[Math.min(n - 1, j) * n + Math.min(n - 1, i)] / 100;
+    const v = (i, j) => {
+      const k = j * (n + 1) + i;
+      if (vid[k] < 0) { vid[k] = pos.length / 3; pos.push(-half + i * cell, h(i, j) - SINK, -half + j * cell); }
+      return vid[k];
+    };
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      if (M[j * n + i] & 2) continue; // (inside a building)
+      if (M[j * n + i] & 1) { // under a road surface: only along its edge
+        let edge = false;
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < n && jj < n && !M[jj * n + ii]) edge = true; }
+        if (!edge) continue;
+      }
+      const a = v(i, j), b = v(i + 1, j), c = v(i + 1, j + 1), d = v(i, j + 1);
+      idx.push(a, d, c, a, c, b);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const col = new Float32Array(pos.length);
+    for (let i = 0; i < col.length; i += 3) { col[i] = GROUND.r; col[i + 1] = GROUND.g; col[i + 2] = GROUND.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const m = new THREE.Mesh(geo, this.mats.ground);
+    m.frustumCulled = false;
+    m.receiveShadow = true;
+    return m;
+  }
+
+  // under the whole zone, a coarse asphalt sheet a little below the ground: the survey's road polygons meet edge to
+  // edge but not vertex to vertex, and the hairline cracks between them would otherwise show the sky (the terrain
+  // is off in the zone)
+  underlay(z) {
+    const { n, cell, half, min, H } = z.ground, K = 2, m = n / K;
+    const pos = new Float32Array((m + 1) * (m + 1) * 3), idx = [];
+    for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) {
+      let lo = Infinity; // (the lowest of the cells round the corner, so it stays under the fine ground)
+      for (let b = -K; b < K; b++) for (let a = -K; a < K; a++) { const ii = Math.max(0, Math.min(n - 1, i * K + a)), jj = Math.max(0, Math.min(n - 1, j * K + b)); lo = Math.min(lo, H[jj * n + ii]); }
+      const k = (j * (m + 1) + i) * 3;
+      pos[k] = -half + i * K * cell; pos[k + 1] = min + lo / 100 - 0.25; pos[k + 2] = -half + j * K * cell;
+    }
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const a = j * (m + 1) + i, b = a + 1, c = a + m + 2, d = a + m + 1; idx.push(a, d, c, a, c, b); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    const nrm = new Float32Array(pos.length), col = new Float32Array(pos.length);
+    for (let i = 0; i < pos.length; i += 3) { nrm[i + 1] = 1; col[i] = ASPHALT.r; col[i + 1] = ASPHALT.g; col[i + 2] = ASPHALT.b; }
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mesh = new THREE.Mesh(geo, this.mats.ground);
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  // ---------------------------------------------------------------- placement and heights
+  // the zone's own ground at local (x, z) (m east, south of the anchor), above the geoid; null outside its grid
+  field(z, x, zz) {
+    const G = z.ground;
+    if (!G) return null;
+    const u = (x + G.half) / G.cell - 0.5, v = (zz + G.half) / G.cell - 0.5;
+    const i = Math.max(0, Math.min(G.n - 2, Math.floor(u))), j = Math.max(0, Math.min(G.n - 2, Math.floor(v)));
+    const a = Math.max(0, Math.min(1, u - i)), b = Math.max(0, Math.min(1, v - j)), H = G.H, n = G.n;
+    const h00 = H[j * n + i], h10 = H[j * n + i + 1], h01 = H[(j + 1) * n + i], h11 = H[(j + 1) * n + i + 1];
+    return G.min + ((h00 * (1 - a) + h10 * a) * (1 - b) + (h01 * (1 - a) + h11 * a) * b) / 100;
+  }
+  local(z, lat, lon) { // lat/lon → zone metres (east, south)
+    return [(lon - z.Z.lon) * 111195 * Math.cos(z.Z.lat * D2R), -(lat - z.Z.lat) * 111195];
+  }
+  // the median gap between the terrain and the zone's ground round its edge: the zone's lift
+  align(z) {
+    const T = (la, lo) => this.view.terrainHeight(la, lo, true);
+    const d = [], half = z.Z.half * 0.97, cl = Math.cos(z.Z.lat * D2R);
+    for (let k = 0; k < 48; k++) {
+      const a = (k / 48) * Math.PI * 2, x = Math.max(-half, Math.min(half, Math.cos(a) * half * 1.4)), s = Math.max(-half, Math.min(half, Math.sin(a) * half * 1.4));
+      const t = T(z.Z.lat - s / 111195, z.Z.lon + x / (111195 * cl));
+      if (t != null) d.push(t - this.field(z, x, s));
+    }
+    if (d.length < 24) return;
+    d.sort((a, b) => a - b);
+    const off = d[d.length >> 1];
+    if (z.off != null && Math.abs(off - z.off) < 0.3) return;
+    const first = z.off == null;
+    z.off = off;
+    z.origin = null;
+    // the map tiles and the terrain drape again on the zone's ground (and the blend round it)
+    for (const t of this.layer.tiles.values()) if (t.mesh) t.hz = -1;
+    const pad = (BAND + 100) / 111195;
+    this.view.refreshTerrainIn?.({ s: z.B.s - pad, n: z.B.n + pad, w: z.B.w - pad / cl, e: z.B.e + pad / cl });
+    void first;
+  }
+  place(z) {
+    const p = new THREE.Vector3();
+    this.layer.geo.project(z.Z.lat, z.Z.lon, p);
+    z.group.position.set(p.x, z.off, p.z);
+    z.origin = this.view.origin;
+    z.cols = null;
+  }
+  // does a box (degrees) reach a lined-up zone or its blend? (a terrain tile there takes the zone's ground)
+  overlaps(T) {
+    for (const z of this.zones) {
+      if (z.off == null) continue;
+      const pad = BAND / 111195, cl = Math.cos(z.Z.lat * D2R);
+      if (T.e > z.B.w - pad / cl && T.w < z.B.e + pad / cl && T.n > z.B.s - pad && T.s < z.B.n + pad) return true;
+    }
+    return false;
+  }
+  // the ground height at lat/lon from a zone (inside it; blended into terrain(lat, lon) just outside), or null
+  heightAt(lat, lon, terrain) {
+    for (const z of this.zones) {
+      if (z.off == null) continue;
+      const B = z.B;
+      const [x, s] = this.local(z, lat, lon), half = z.Z.half;
+      const ox = Math.max(0, Math.abs(x) - half), oz = Math.max(0, Math.abs(s) - half), out = Math.hypot(ox, oz);
+      if (out >= BAND) continue;
+      const f = this.field(z, Math.max(-half, Math.min(half, x)), Math.max(-half, Math.min(half, s))) + z.off;
+      if (out <= 0) return f;
+      void B;
+      const t = terrain(lat, lon);
+      if (t == null) return f;
+      const k = out / BAND, w = k * k * (3 - 2 * k);
+      return f + (t - f) * w;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- collisions
+  // building colliders whose outline comes within r of scene (x, z), appended to out. Per building, its roof
+  // surfaces in height bands, each a prism from below the base up to that roof, standing on the roof's own
+  // triangles (roof(x, z)): a tower on a podium is a tall prism inside a low one
+  collidersNear(x, z, r, out) {
+    for (const Z of this.zones) {
+      if (Z.state !== 'ready' || Z.off == null || !Z.group.visible) continue;
+      const ox = Z.group.position.x, oz = Z.group.position.z, oy = Z.off;
+      const lx = x - ox, lz = z - oz;
+      for (const C of Z.chunks) {
+        if (lx < C.x0 - C.size * 0.1 - r || lx > C.x0 + C.size * 1.1 + r || lz < C.z0 - C.size * 0.1 - r || lz > C.z0 + C.size * 1.1 + r) continue;
+        if (!C.cols || C.colOrigin !== this.view.origin) { C.cols = this.chunkColliders(C, ox, oy, oz); C.colOrigin = this.view.origin; }
+        for (const b of C.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+      }
+    }
+    return out;
+  }
+  chunkColliders(C, ox, oy, oz) {
+    if (!C.pieces) return [];
+    return C.pieces.map((p) => {
+      const poly = new Float32Array(p.ring.length);
+      for (let k = 0; k < p.ring.length; k += 2) { poly[k] = p.ring[k] + ox; poly[k + 1] = p.ring[k + 1] + oz; }
+      const tris = p.tris;
+      return {
+        kind: 'solid', poly, plateau: true,
+        min: new THREE.Vector3(p.x0 + ox, p.base + oy - 4, p.z0 + oz), max: new THREE.Vector3(p.x1 + ox, p.top + oy, p.z1 + oz),
+        // (inside the outline but on none of its triangles: the hole in a parapet's ring, where the roof floor is
+        // another piece: nothing here to stand on, so its bottom)
+        roof: (x, z) => roofHeight(tris, x - ox, z - oz, oy) ?? p.base + oy - 4,
+      };
+    });
+  }
+}
+
+// the roof's height under local (x, z), plus the zone's lift; null where no roof triangle is
+function roofHeight(T, x, z, oy) {
+  let top = null;
+  for (let q = 0; q < T.length; q += 9) {
+    const ax = T[q], az = T[q + 2], bx = T[q + 3], bz = T[q + 5], cx = T[q + 6], cz = T[q + 8];
+    const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(det) < 1e-9) continue;
+    const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det, l3 = 1 - l1 - l2;
+    if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
+    const y = l1 * T[q + 1] + l2 * T[q + 4] + l3 * T[q + 7] + oy;
+    if (top == null || y > top) top = y;
+  }
+  return top;
+}

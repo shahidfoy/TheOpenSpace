@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { plateauAt } from '../../data/plateau.js';
 import { loadKitFile } from './streetKit.js';
 import { glowMaterial } from './osmShaders.js';
 import { LANDMARKS } from '../../data/landmarks.js';
@@ -72,7 +73,8 @@ export class Landmarks {
     this.kit = null;
     this.loading = false;
     this.glow = glowMaterial(U, ramp);
-    this.items = LANDMARKS.map((L) => ({ L, g: null, mat: null, origin: null, t: 0 }));
+    // (inside a PLATEAU zone the surveyed buildings stand there instead: their skins would not fit them)
+    this.items = LANDMARKS.filter((L) => !plateauAt(L.lat, L.lon)).map((L) => ({ L, g: null, mat: null, origin: null, t: 0 }));
     this.feed = null; // (made when the first landmark with a screen is)
   }
 
