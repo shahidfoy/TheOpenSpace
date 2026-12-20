@@ -21,6 +21,7 @@ import { audio } from '../audio/audio.js';
 import { radio, STATIONS } from '../audio/radio.js';
 import { photo } from './photoMode.js';
 import { FightHud } from './fightHud.js';
+import { KIND_COL } from '../render/drive/career.js';
 import { CAR_PRICES } from '../render/drive/career.js';
 import { CONTACTS } from '../data/earthStory.js';
 
@@ -609,9 +610,18 @@ export class Hud {
     // frame; rebuilding a button between pointer-down and pointer-up swallows the click)
     const nav = this.$('earthnav');
     if (!nav.firstChild) nav.innerHTML = '<div class="en-t"></div><div class="en-b"></div>';
+    // jobs and street pickups get the comic panel, in the job kind's colour
+    const kindCol = info.job ? (KIND_COL[info.job.kind] || '#ffd23f') : info.board ? info.board.col : null;
+    nav.classList.toggle('job', !!kindCol);
+    if (kindCol && nav.dataset.c !== kindCol) { nav.dataset.c = kindCol; nav.style.setProperty('--jc', kindCol); }
     const R = info.race;
     if (R) setHtml(nav.firstChild, `<span>RACE</span><b>${R.t < 0 ? `START IN ${Math.ceil(-R.t)}` : `${R.t.toFixed(1)} s`}</b><em>gate ${Math.min(R.gate + 1, R.gates)}/${R.gates} · ${R.km.toFixed(1)} km${R.best ? ` · best ${R.best.toFixed(1)} s` : ''}</em>`);
     else if (info.air) { const A = info.air; setHtml(nav.firstChild, `<span>${A.kind === 'glider' ? 'HANG GLIDER' : 'LIGHT AIRCRAFT'}</span><b>${Math.round(A.speed * 3.6)} km/h · ${A.vy >= 0 ? '▲' : '▼'} ${Math.abs(A.vy).toFixed(1)} m/s</b><em>${A.throttle != null ? `throttle ${Math.round(A.throttle * 100)}% · W/S throttle · R/F pitch · A/D bank` : `lift ${A.lift.toFixed(1)} m/s · A/D bank · W/S bar · find ridges and thermals`}</em>`); }
+    else if (!info.job && info.board) {
+      // a street pickup close by: what it is, what it pays, and the ring filling while you stand in it
+      const B = info.board, J = B.job;
+      setHtml(nav.firstChild, `<span class="job-k">${esc(B.name)} · ${esc(J.contact ? J.contact.toUpperCase() : '')}</span><b>${esc(J.title)}</b><em>${B.k > 0 ? 'hold still…' : B.d < 12 ? 'step into the ring' : `${Math.round(B.d)} m`} · ${J.pay} cr</em><i class="ring-k"><i style="width:${Math.round(B.k * 100)}%"></i></i>`);
+    }
     else if (info.job) { const J = info.job, mm = J.t != null ? `${Math.floor(Math.max(0, J.t) / 60)}:${String(Math.floor(Math.max(0, J.t) % 60)).padStart(2, '0')}` : ''; setHtml(nav.firstChild, `<span class="job-k">${J.story ? 'STORY' : J.kind.toUpperCase()} · ${J.n}</span><b>${esc(J.step)}</b><em>${J.dist > 1000 ? (J.dist / 1000).toFixed(1) + ' km' : Math.round(J.dist) + ' m'}${mm ? ` · <i class="${J.t < 20 ? 'hot' : ''}">${mm}</i>` : ''} · ${J.pay} cr${J.hint ? ` · <i class="hot">${esc(J.hint.toUpperCase())}</i>` : ''}</em>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}`); }
     else if (info.driving || info.onFoot) setHtml(nav.firstChild, `<span>${info.driving ? 'DRIVING' : 'ON FOOT'}</span><b>${Math.round(info.speed * 3.6)} km/h</b>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}<em>${info.driving ? 'W/S throttle · A/D steer · Space handbrake · Shift boost' : 'WASD · Shift sprint · Alt walk · Space jump · climb any wall'}</em>`);
     else setHtml(nav.firstChild, t ? `<span>NAV</span><b>${t.name}</b><em>${fmt(t.km)} km · ETA ${fmtDur(t.eta * 1000)}</em>` : '<span>NAV</span><b>No destination</b><em>pick one under DESTINATIONS</em>');

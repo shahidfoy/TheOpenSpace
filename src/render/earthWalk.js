@@ -12,6 +12,16 @@ import { worldOfHeight } from './chars/bullets.js';
 // pistol (chars/katana.js): street fights are in osm/streetFight.js.
 
 const CHAR_KEY = 'openspace_char';
+// THE SQUAD: the character picked in the wardrobe leads, the other two come along. 1 / 2 / 3 (or a portrait)
+// switches who you play, each with their own health; in a fight the one coming in dashes in with an assist strike,
+// and swapping just after a parry makes it a PERFECT ASSIST (slow motion, a heavy blow). A benched member makes
+// the chain strike, and when the one you play goes down the next steps in.
+export const ROLES = {
+  rachael: { role: 'BLADE', col: '#e8343f', dmg: 1, daze: 1, line: 'Stay sharp.', assist: 'Behind you!' },
+  remi: { role: 'SWIFT', col: '#36d6c8', dmg: 0.88, daze: 1.4, line: 'Too slow!', assist: 'Tag me in!' },
+  emo: { role: 'BREAKER', col: '#ffb020', dmg: 1.32, daze: 0.85, line: 'Move.', assist: 'My turn.' },
+};
+export const SWAP_CD = 1.2;
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3();
 
 export class EarthWalk {
@@ -24,22 +34,54 @@ export class EarthWalk {
     this.loading = null;
   }
 
-  async loadChar() {
+  // the squad, the leader (the wardrobe's pick) first
+  buildSquad() {
     let id = null;
     try { id = localStorage.getItem(CHAR_KEY); } catch {}
-    const def = CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
+    const lead = CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
+    const order = [lead, ...CHARACTERS.filter((c) => c !== lead)].slice(0, 3);
+    if (this.squad && this.squad.map((m) => m.def.id).join() === order.map((d) => d.id).join() && this.squad[0].key === this.keyOf(lead)) return;
+    for (const m of this.squad || []) if (m.ch && m.ch !== this.ch) { this.view.scene.remove(m.ch.root); m.ch.dispose(); }
+    this.squad = order.map((def) => ({ def, key: this.keyOf(def), ch: null, loading: null, hp: 100, down: false, ...ROLES[def.id] || ROLES.rachael,
+      thumb: `${import.meta.env.BASE_URL}characters/${def.thumb}` }));
+    this.cur = 0;
+  }
+  keyOf(def) {
     const look = this.view.app.shipView?.look?.(def.id) || {};
     const outfit = def.outfits.find((o) => o.id === look.outfit) || def.outfits[0];
-    const key = `${def.id}:${outfit.id}`;
-    if (this.ch?.key === key) return this.ch;
-    const c = await VrmChar.load(def, outfit);
-    c.key = key;
-    applyColours(c.vrm, look);
-    this.ch?.dispose();
-    if (this.ch) this.view.scene.remove(this.ch.root);
+    return `${def.id}:${outfit.id}`;
+  }
+  loadMember(m) {
+    return (m.loading ||= (async () => {
+      const look = this.view.app.shipView?.look?.(m.def.id) || {};
+      const outfit = m.def.outfits.find((o) => o.id === look.outfit) || m.def.outfits[0];
+      const c = await VrmChar.load(m.def, outfit);
+      c.key = m.key;
+      applyColours(c.vrm, look);
+      c.root.visible = false;
+      this.view.scene.add(c.root);
+      m.ch = c;
+      return c;
+    })().catch((e) => { console.warn('squad member failed to load', m.def.id, e); m.loading = null; return null; }));
+  }
+  get member() { return this.squad?.[this.cur] || null; }
+
+  async loadChar() {
+    this.buildSquad();
+    const m = this.member;
+    if (this.ch && this.ch === m.ch) return this.ch;
+    const c = await this.loadMember(m);
+    this.attach(c);
+    // the other two load in the background, one after the other
+    setTimeout(() => { (async () => { for (const o of this.squad) if (!o.ch) await this.loadMember(o); })(); }, 2500);
+    return c;
+  }
+
+  // play as character c: the body, and the katana and pistol on it
+  attach(c) {
+    if (this.ch && this.ch !== c) this.ch.root.visible = false;
     this.ch = c;
-    this.view.scene.add(c.root);
-    // the katana and pistol, on this body
+    if (!c.root.parent) this.view.scene.add(c.root);
     this.fx ||= new SwordFx(this.view.scene);
     this.sword?.dispose();
     this.sword = c.katana ? new HumanSword(c, this.fx, this.view.scene) : null;
@@ -50,6 +92,28 @@ export class EarthWalk {
       this.sword.world = worldOfHeight((x, z) => this.view.groundAtXZ(x, z));
     }
     return c;
+  }
+
+  // switch to squad member i. forced: the one you play went down (no cooldown). Returns true if it happened
+  swapTo(i, fight, forced = false) {
+    const P = this.ctrl, m = this.squad?.[i];
+    if (!P || !m || i === this.cur || m.down || (!forced && (this.swapCd > 0 || !this.active))) return false;
+    if (!m.ch) { this.loadMember(m); this.view.fight?.fx('squadwait', { name: m.def.name }); return false; }
+    if (P.state === 'mantle' || P.state === 'climb') return false;
+    P.action = null; // (a swap cuts into whatever move was on: the one coming in moves at once)
+    const old = this.member;
+    if (fight) old.hp = fight.hp;
+    if (this.sword) this.sword.update(0, null, P, [], false); // sheathe
+    const vel = P.vel.clone();
+    this.cur = i;
+    this.attach(m.ch);
+    P.ch = m.ch; P.H = Math.max(1.2, m.ch.height * 0.95);
+    P.vel.copy(vel);
+    m.ch.root.visible = true;
+    m.ch.play?.(P.grounded ? 'idle' : 'jump', { fade: 0.05 });
+    this.swapCd = SWAP_CD;
+    if (fight) { fight.hp = m.hp; fight.onSwap(P, old, m, forced); }
+    return true;
   }
 
   // step out at scene point `pos`, facing `yaw` (radians, scene frame: 0 = -z / north)
@@ -95,6 +159,8 @@ export class EarthWalk {
   }
 
   update(dt, I, camera, fight = null) {
+    this.swapCd = Math.max(0, (this.swapCd || 0) - dt);
+    if (I.squad) this.swapTo(I.squad - 1, fight);
     const P = this.ctrl, S = this.sword;
     this.colT -= dt;
     if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.colT = 0.25; }

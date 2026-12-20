@@ -16,8 +16,8 @@ export function createInput(app) {
   let wheel = 0, wheelAt = 0;   // wheel notches since the last sample (the fighting views swap weapons with it)
   let aim = false;              // gun mode: capture the mouse so moving it aims
   const mouse = { 0: false, 2: false };
-  const out = { move: { x: 0, y: 0 }, lift: 0, lookX: 0, lookY: 0, mine: false, boost: false, zoom: 1, jump: false, slashHold: false, attack: 0, heavy: 0, spin: 0, guard: false, dodge: 0, launch: 0, lockSwitch: 0, arena: 0, swap: 0, rage: 0, attackHold: false };
-  const taps = { attack: 0, heavy: 0, spin: 0, dodge: 0, launch: 0, lock: 0, arena: 0, swap: 0, rage: 0 }; // edge-triggered presses since the last sample
+  const out = { move: { x: 0, y: 0 }, lift: 0, lookX: 0, lookY: 0, mine: false, boost: false, zoom: 1, jump: false, slashHold: false, attack: 0, heavy: 0, spin: 0, guard: false, dodge: 0, launch: 0, lockSwitch: 0, arena: 0, swap: 0, rage: 0, squad: 0, attackHold: false };
+  const taps = { attack: 0, heavy: 0, spin: 0, dodge: 0, launch: 0, lock: 0, arena: 0, swap: 0, rage: 0, squad: 0 }; // edge-triggered presses since the last sample
   let prevDown = false, prevArc = false, prevDodge = false, prevLaunch = false;
 
   // where the fighting controls apply: the sim and the arena, and on foot in the real cities
@@ -32,6 +32,7 @@ export function createInput(app) {
       else if (e.code === 'KeyL') taps.launch++;
       else if (e.code === 'KeyR') taps.swap++;
       else if (e.code === 'KeyC') taps.rage++;
+      else if ((e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') && fightMode()) taps.squad = +e.code.slice(5);
       else if (e.code === 'Tab' && fightMode()) taps.lock++;
       else if (e.code === 'Enter' && (app.mode === 'surface' || app.mode === 'ship')) taps.arena++;
     }
@@ -175,11 +176,12 @@ export function createInput(app) {
     out.launch = taps.launch;
     out.lockSwitch = taps.lock;
     out.arena = taps.arena;
+    out.squad = taps.squad; // (1-3: switch squad member; the HUD's portraits call EarthWalk.swapTo themselves)
     prevDown = held.down;
     prevArc = held.arc;
     prevDodge = held.dodge;
     prevLaunch = held.launch;
-    taps.attack = taps.heavy = taps.spin = taps.dodge = taps.launch = taps.lock = taps.arena = taps.swap = taps.rage = 0;
+    taps.attack = taps.heavy = taps.spin = taps.dodge = taps.launch = taps.lock = taps.arena = taps.swap = taps.rage = taps.squad = 0;
     return out;
   }
 
