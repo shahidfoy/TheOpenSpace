@@ -999,6 +999,256 @@ def roof_ac():
     return e
 
 
+# ---------------------------------------------------------------- the dressing pass: variants and new furniture
+def vending_b():
+    """A second drinks machine: a tall glass-fronted cooler with a big lit panel of bottles behind the door, a round
+    selection dial and a canopy top; the body is tinted."""
+    e = asset('vending_b')
+    body = M('white', 'T_')
+    box(e, body, (1.06, 0.78, 1.84), (0, 0, 0.98), bevel=0.03)
+    box(e, body, (1.12, 0.9, 0.1), (0, -0.04, 1.93), bevel=0.03)                 # the canopy lip
+    box(e, mat('G_topband', (0.98, 0.96, 0.9)), (0.96, 0.02, 0.14), (0, -0.396, 1.78))
+    box(e, M('black'), (1.0, 0.72, 0.07), (0, 0, 0.035), bevel=0.01)
+    box(e, M('dark'), (0.74, 0.05, 1.22), (-0.1, -0.38, 1.04), bevel=0.02)       # the glass door's frame
+    box(e, mat('G_display', (0.86, 0.92, 0.98)), (0.66, 0.02, 1.12), (-0.1, -0.402, 1.04))
+    accents = [(0.15, 0.7, 0.95), (1, 0.3, 0.45), (0.45, 0.85, 0.4), (1, 0.82, 0.2), (0.95, 0.95, 0.95)]
+    for r in range(4):
+        z = 0.58 + r * 0.27
+        box(e, mat('G_shelf', (0.95, 0.97, 1.0)), (0.64, 0.05, 0.012), (-0.1, -0.41, z - 0.005))
+        for c in range(5):
+            col = accents[(r * 2 + c) % len(accents)]
+            cyl(e, mat('G_' + 'q%d' % ((r * 2 + c) % len(accents)), col), 0.04, 0.2, (-0.36 + c * 0.13, -0.42, z + 0.1), r2=0.022, verts=6)
+    box(e, M('steel'), (0.03, 0.05, 0.5), (0.24, -0.43, 1.05), bevel=0.01)       # the door handle
+    cyl(e, M('midgrey'), 0.09, 0.04, (0.39, -0.4, 1.25), rot=(math.pi / 2, 0, 0), verts=16)  # the selection dial
+    cyl(e, M('black'), 0.05, 0.05, (0.39, -0.42, 1.25), rot=(math.pi / 2, 0, 0), verts=12)
+    box(e, mat('G_card', (0.3, 1.0, 0.6)), (0.12, 0.04, 0.05), (0.39, -0.4, 1.0))
+    box(e, M('dark'), (0.2, 0.05, 0.14), (0.39, -0.39, 0.3), bevel=0.015)        # the pickup flap
+    box(e, M('midgrey'), (0.02, 0.5, 0.3), (0.535, 0.05, 0.32))
+    return e
+
+
+def bicycle_b():
+    """A second city bike: a diamond frame, straight bars, a child seat over the rear wheel and a front lamp; the
+    frame is tinted."""
+    e = asset('bicycle_b')
+    fr = M('white', 'T_')
+    tyre, steel = M('rubber'), M('steel')
+    for y in (-0.5, 0.5):
+        ring(e, tyre, 0.32, 0.03, (0, y, 0.34), rot=(0, math.pi / 2, 0), maj=22, mn=6)
+        ring(e, steel, 0.29, 0.011, (0, y, 0.34), rot=(0, math.pi / 2, 0), maj=22, mn=4)
+        cyl(e, steel, 0.033, 0.09, (0, y, 0.34), rot=(0, math.pi / 2, 0), verts=8)
+        for k in range(6):
+            a = k * math.pi / 6
+            tube(e, steel, (0, y + math.cos(a) * 0.29, 0.34 + math.sin(a) * 0.29), (0, y - math.cos(a) * 0.29, 0.34 - math.sin(a) * 0.29), 0.004, verts=4)
+    tube(e, fr, (0, 0.5, 0.34), (0, 0.04, 0.38), 0.022)
+    tube(e, fr, (0, 0.04, 0.38), (0, 0.1, 0.86), 0.026)
+    tube(e, fr, (0, 0.1, 0.84), (0, -0.36, 0.84), 0.024)                      # the top tube: a diamond frame
+    tube(e, fr, (0, 0.04, 0.38), (0, -0.36, 0.8), 0.028)
+    tube(e, fr, (0, 0.5, 0.34), (0, 0.1, 0.84), 0.018)
+    tube(e, fr, (0, -0.5, 0.34), (0, -0.37, 0.9), 0.022)
+    tube(e, steel, (0, -0.37, 0.9), (0, -0.38, 0.98), 0.02)
+    tube(e, steel, (-0.29, -0.38, 0.98), (0.29, -0.38, 0.98), 0.014)
+    for s in (-1, 1):
+        cyl(e, M('rubber'), 0.022, 0.1, (s * 0.31, -0.38, 0.98), rot=(0, math.pi / 2, 0), verts=8)
+    box(e, M('black'), (0.12, 0.25, 0.06), (0, 0.12, 0.93), bevel=0.025)
+    tube(e, steel, (0, 0.1, 0.86), (0, 0.11, 0.91), 0.016)
+    cyl(e, M('midgrey'), 0.09, 0.02, (0.04, 0.04, 0.38), rot=(0, math.pi / 2, 0), verts=14)
+    box(e, M('dark'), (0.2, 0.36, 0.02), (0, 0.48, 0.72))                       # the rear rack...
+    seat = M((0.95, 0.82, 0.3))                                                 # ...and a child seat on it
+    box(e, M('dark'), (0.3, 0.32, 0.06), (0, 0.5, 0.78), bevel=0.02)
+    box(e, seat, (0.32, 0.06, 0.42), (0, 0.66, 0.98), bevel=0.03)
+    for sx in (-1, 1):
+        box(e, seat, (0.04, 0.3, 0.2), (sx * 0.15, 0.52, 0.9), bevel=0.015)
+    cyl(e, M('dark'), 0.04, 0.07, (0, -0.47, 0.78), rot=(math.pi / 2, 0, 0), verts=10)
+    cyl(e, mat('G_lamp', (1.0, 0.95, 0.8)), 0.03, 0.01, (0, -0.51, 0.78), rot=(math.pi / 2, 0, 0), verts=10)
+    tube(e, steel, (0.05, 0.25, 0.35), (0.18, 0.4, 0.02), 0.01, verts=4)
+    return e
+
+
+def post_box():
+    """A red pillar post box: a round body, a domed cap, two slots and a small white notice plate (no emblem)."""
+    e = asset('post_box')
+    red = M((0.82, 0.1, 0.1))
+    box(e, M('conc'), (0.56, 0.56, 0.08), (0, 0, 0.04), bevel=0.02)
+    cyl(e, red, 0.24, 1.08, (0, 0, 0.62), verts=24)
+    cyl(e, red, 0.27, 0.06, (0, 0, 1.18), verts=24, bevel=0.015)
+    ball(e, red, 0.25, (0, 0, 1.2), scale=(1, 1, 0.45), sub=2)
+    for x in (-0.09, 0.09):
+        box(e, M('black'), (0.13, 0.05, 0.025), (x, -0.225, 1.02))
+        box(e, red, (0.16, 0.06, 0.04), (x, -0.23, 1.055), bevel=0.01)
+    box(e, M('white'), (0.2, 0.012, 0.13), (0, -0.24, 0.8))
+    for i in range(3):
+        box(e, M('dark'), (0.14, 0.014, 0.012), (0, -0.247, 0.83 - i * 0.03))
+    box(e, M('dark'), (0.12, 0.012, 0.08), (0, -0.24, 0.5))
+    return e
+
+
+def guardrail():
+    """A white pedestrian guard fence along the kerb (2 m): posts and a top rail, two lower rails, and a round
+    plate of the ward's (abstract) mark in the middle."""
+    e = asset('guardrail')
+    w = M('white')
+    for x in (-0.98, 0.98):
+        cyl(e, w, 0.035, 0.82, (x, 0, 0.41), verts=10)
+        cyl(e, w, 0.045, 0.03, (x, 0, 0.83), verts=10)
+    tube(e, w, (-1.0, 0, 0.8), (1.0, 0, 0.8), 0.03, verts=10)
+    for z in (0.32, 0.56):
+        tube(e, w, (-0.98, 0, z), (0.98, 0, z), 0.018, verts=8)
+    for k in range(9):
+        x = -0.8 + k * 0.2
+        if abs(x) > 0.2:
+            tube(e, w, (x, 0, 0.32), (x, 0, 0.56), 0.012, verts=6)
+    cyl(e, w, 0.16, 0.03, (0, 0, 0.56), rot=(math.pi / 2, 0, 0), verts=20)
+    cyl(e, M('green' if 'green' in C else (0.2, 0.55, 0.35)), 0.12, 0.034, (0, 0, 0.56), rot=(math.pi / 2, 0, 0), verts=20)
+    box(e, M('white'), (0.1, 0.036, 0.1), (0, 0, 0.56), rot=(0, math.pi / 4, 0))
+    return e
+
+
+def bench():
+    """A street bench: slatted wooden seat and back on dark cast-steel legs, an armrest in the middle."""
+    e = asset('bench')
+    leg = M('dark')
+    for x in (-0.75, 0.75):
+        box(e, leg, (0.06, 0.5, 0.42), (x, 0.0, 0.21), bevel=0.012)
+        box(e, leg, (0.06, 0.08, 0.48), (x, 0.24, 0.62), rot=(-0.18, 0, 0), bevel=0.012)
+    for i in range(4):
+        box(e, M('wood'), (1.7, 0.1, 0.035), (0, -0.18 + i * 0.12, 0.44), bevel=0.01)
+    for i in range(3):
+        box(e, M('wood'), (1.7, 0.035, 0.08), (0, 0.27 + i * 0.03, 0.58 + i * 0.12), rot=(-0.18, 0, 0), bevel=0.01)
+    box(e, leg, (0.05, 0.4, 0.04), (0, 0.0, 0.62), bevel=0.012)
+    box(e, leg, (0.05, 0.04, 0.18), (0, -0.18, 0.53))
+    return e
+
+
+def nobori(variant):
+    """A shop's banner flag on its pole: a tall cloth (tinted), a header band and blocks of bold abstract lettering
+    (no real words), weighted by a water-filled base."""
+    e = asset('nobori' + ('_b' if variant else ''))
+    cloth = M('white', 'T_')
+    cyl(e, M('midgrey'), 0.2, 0.12, (0, 0, 0.06), verts=16)                       # the water base
+    cyl(e, M('steel'), 0.016, 2.6, (0, 0, 1.3), verts=8)
+    tube(e, M('steel'), (0, 0, 2.55), (0.48, 0, 2.55), 0.01, verts=6)
+    box(e, cloth, (0.46, 0.012, 1.85), (0.25, 0, 1.6))
+    head = M((0.95, 0.95, 0.92) if not variant else (0.12, 0.12, 0.14))
+    box(e, head, (0.46, 0.016, 0.16), (0.25, 0, 2.44))
+    ink = M('black') if not variant else M((0.96, 0.94, 0.88))
+    blocks = [(0.12, 2.15, 0.22, 0.2), (0.12, 1.88, 0.22, 0.18), (0.12, 1.6, 0.22, 0.22), (0.12, 1.32, 0.22, 0.2)] if not variant else \
+        [(0.06, 2.12, 0.16, 0.18), (0.06, 1.86, 0.16, 0.2), (0.06, 1.58, 0.16, 0.18), (0.27, 2.1, 0.12, 0.16), (0.27, 1.9, 0.12, 0.12)]
+    for (x, z, w, h) in blocks:  # glyph-like blocks: a frame and two strokes each
+        box(e, ink, (w, 0.018, 0.03), (0.25 + x - 0.12, 0, z + h / 2))
+        box(e, ink, (0.03, 0.018, h), (0.25 + x - 0.12 - w / 2 + 0.04, 0, z))
+        box(e, ink, (w * 0.8, 0.018, 0.03), (0.25 + x - 0.12, 0, z))
+        box(e, ink, (0.03, 0.018, h * 0.8), (0.25 + x - 0.12 + w / 4, 0, z - 0.02))
+    box(e, M('red') if not variant else M('yellow'), (0.46, 0.016, 0.09), (0.25, 0, 0.72))
+    return e
+
+
+def garbage_net():
+    """A neighbourhood rubbish point on collection morning: bags piled against the wall under a blue net (tinted)
+    weighted with a few stones, and a small notice board on a stake."""
+    e = asset('garbage_net')
+    bag = [(0.92, 0.92, 0.9), (0.85, 0.86, 0.8), (0.95, 0.94, 0.88), (0.6, 0.7, 0.85)]
+    for i, (x, y, r, z) in enumerate([(-0.5, 0.05, 0.28, 0.24), (-0.1, 0.1, 0.32, 0.27), (0.32, 0.04, 0.27, 0.23), (0.62, 0.12, 0.22, 0.19),
+                                      (-0.3, 0.0, 0.25, 0.5), (0.14, 0.02, 0.26, 0.52), (0.45, 0.06, 0.2, 0.44)]):
+        ball(e, M(bag[i % 4]), r, (x, y, z), scale=(1.0, 0.9, 0.95), sub=1)
+        ball(e, M(bag[i % 4]), r * 0.22, (x + 0.04, y, z + r * 0.95), scale=(1, 1, 1.4), sub=1)  # the tied neck
+    # the net: a low skirt over the bottom of the pile, weighted at its edge, and a coarse mesh of cords over the top
+    net = M('white', 'T_')
+    ball(e, net, 0.6, (0.05, 0.02, 0.04), scale=(1.55, 0.62, 0.42), sub=2)
+    for k in range(7):
+        x = -0.7 + k * 0.23
+        tube(e, net, (x, -0.33, 0.12), (x + 0.05, 0.05, 0.78), 0.012, verts=4)
+    for z in (0.42, 0.62):
+        tube(e, net, (-0.8, -0.24 + (z - 0.42) * 0.6, z), (0.85, -0.2 + (z - 0.42) * 0.6, z), 0.012, verts=4)
+    for x in (-0.75, 0.3, 0.85):
+        ball(e, M('stone'), 0.07, (x, -0.28, 0.06), sub=1)
+    tube(e, M('wood'), (-0.95, 0.25, 0.0), (-0.95, 0.25, 1.0), 0.02, verts=6)
+    box(e, M('white'), (0.36, 0.02, 0.26), (-0.95, 0.24, 0.92), bevel=0.01)
+    for i in range(4):
+        box(e, M('dark'), (0.26, 0.024, 0.014), (-0.95, 0.235, 1.0 - i * 0.05))
+    box(e, M('red'), (0.3, 0.024, 0.03), (-0.95, 0.235, 0.83))
+    return e
+
+
+def plant_tall():
+    """A tall potted plant at a shop door: a big glazed pot, a slim trunk and layered leaf clusters (tinted)."""
+    e = asset('plant_tall')
+    cyl(e, M((0.2, 0.24, 0.3)), 0.26, 0.5, (0, 0, 0.25), r2=0.2, verts=16)
+    cyl(e, M((0.28, 0.32, 0.38)), 0.27, 0.05, (0, 0, 0.5), verts=16)
+    cyl(e, M('soil'), 0.24, 0.02, (0, 0, 0.51), verts=14)
+    tube(e, M('bark'), (0, 0, 0.5), (0.03, 0.02, 1.4), 0.025, verts=6)
+    tube(e, M('bark'), (0.02, 0.01, 1.0), (-0.12, -0.05, 1.35), 0.015, verts=6)
+    leaf = M('white', 'T_')
+    for (x, y, z, r) in [(0.03, 0.02, 1.55, 0.26), (-0.14, -0.06, 1.38, 0.2), (0.18, 0.08, 1.3, 0.18), (0.0, -0.1, 1.2, 0.17), (0.05, 0.12, 1.72, 0.16)]:
+        ball(e, leaf, r, (x, y, z), scale=(1.1, 1.0, 0.85), sub=1)
+    marker(e, 'crown', (0, 0, 1.4))
+    return e
+
+
+def styro_garden():
+    """A pavement garden in white polystyrene boxes: herbs, a tomato frame and a watering can."""
+    e = asset('styro_garden')
+    leaf = M('white', 'T_')
+    for i, (x, y, w) in enumerate([(-0.45, 0, 0.5), (0.1, 0.02, 0.56), (0.6, -0.02, 0.4)]):
+        box(e, M('offwhite'), (w, 0.36, 0.26), (x, y, 0.13), bevel=0.01)
+        box(e, M('soil'), (w - 0.04, 0.32, 0.02), (x, y, 0.26))
+        for k in range(3):
+            ball(e, leaf, 0.1 + 0.02 * ((i + k) % 2), (x - w / 3 + k * w / 3, y, 0.34 + 0.03 * (k % 2)), sub=1)
+    for x in (0.0, 0.2):
+        tube(e, M('greenpaint'), (x, 0.1, 0.26), (x, 0.1, 0.95), 0.008, verts=4)
+    tube(e, M('greenpaint'), (0.0, 0.1, 0.8), (0.2, 0.1, 0.8), 0.008, verts=4)
+    for (x, z) in [(0.06, 0.62), (0.15, 0.72), (0.1, 0.5)]:
+        ball(e, leaf, 0.08, (x, 0.08, z), sub=1)
+        ball(e, M('red'), 0.03, (x + 0.03, 0.03, z - 0.04), sub=1)
+    can = M((0.3, 0.62, 0.8))
+    cyl(e, can, 0.09, 0.2, (0.95, -0.05, 0.1), verts=12)
+    tube(e, can, (0.95, -0.05, 0.14), (0.95, -0.28, 0.28), 0.015, verts=6)
+    marker(e, 'crown', (0, 0, 0.35))
+    return e
+
+
+def delineator():
+    """A flexible kerb post: an orange body with white reflective bands, on a black base."""
+    e = asset('delineator')
+    cyl(e, M('black'), 0.13, 0.05, (0, 0, 0.025), verts=14)
+    cyl(e, M('orange'), 0.04, 0.8, (0, 0, 0.45), verts=12)
+    for z in (0.62, 0.74):
+        cyl(e, M('white'), 0.042, 0.05, (0, 0, z), verts=12)
+    ball(e, M('orange'), 0.042, (0, 0, 0.85), scale=(1, 1, 0.6), sub=1)
+    return e
+
+
+def fire_buckets():
+    """The red fire buckets on a little stand outside a house or shop, and a sign on the wall above them (blank)."""
+    e = asset('fire_buckets')
+    red = M((0.84, 0.12, 0.1))
+    box(e, M('dark'), (0.5, 0.3, 0.03), (0, 0, 0.4))
+    for x in (-0.22, 0.22):
+        tube(e, M('dark'), (x, -0.1, 0.0), (x, -0.1, 0.4), 0.012, verts=4)
+        tube(e, M('dark'), (x, 0.1, 0.0), (x, 0.1, 0.4), 0.012, verts=4)
+    for (x, z) in [(-0.11, 0.53), (0.11, 0.53), (0.0, 0.68)]:
+        cyl(e, red, 0.11, 0.24, (x, 0, z), r2=0.085, verts=14)
+        box(e, M('white'), (0.1, 0.01, 0.06), (x, -0.105, z + 0.02))
+    box(e, red, (0.36, 0.02, 0.22), (0, 0.17, 1.2), bevel=0.01)
+    box(e, M('white'), (0.28, 0.024, 0.04), (0, 0.165, 1.24))
+    box(e, M('white'), (0.2, 0.024, 0.04), (0, 0.165, 1.16))
+    return e
+
+
+def ashtray():
+    """A smoking stand: a steel cylinder with a ringed top, and a small standing sign on a post beside it (blank)."""
+    e = asset('ashtray')
+    cyl(e, M('steel'), 0.16, 0.75, (0, 0, 0.375), verts=16)
+    cyl(e, M('dark'), 0.17, 0.05, (0, 0, 0.76), verts=16)
+    cyl(e, M('black'), 0.12, 0.02, (0, 0, 0.79), verts=16)
+    cyl(e, M('dark'), 0.17, 0.04, (0, 0, 0.02), verts=16)
+    cyl(e, M('steel'), 0.02, 1.2, (0.4, 0, 0.6), verts=8)
+    box(e, M((0.95, 0.95, 0.92)), (0.32, 0.02, 0.24), (0.4, -0.02, 1.12), bevel=0.01)
+    box(e, M((0.2, 0.5, 0.75)), (0.32, 0.024, 0.06), (0.4, -0.022, 1.21))
+    cyl(e, M('dark'), 0.06, 0.014, (0.4, -0.032, 1.08), rot=(math.pi / 2, 0, 0), verts=14)
+    return e
+
+
 def build_all():
     builders = [vending, bicycle, scooter, cone, barrier, aboard, planter, hydrant, trash, lamp, pole,
                 lambda: signal('R'), lambda: signal('L'), tree, conifer, shrub, watertower, tank,
@@ -1007,7 +1257,9 @@ def build_all():
                 lambda: awning(False), lambda: awning(True), noren, stools, menu_case, sign_stand, lantern, plants, crates,
                 util_box, bins, bike_rack, signpost, planter_long, ac_ground, valance,
                 sf_frame, sf_shutter, sf_lattice, sf_canopy,
-                win_hood, win_grille, corridor, stair_jp, of_ledge, of_fin, roof_ac]
+                win_hood, win_grille, corridor, stair_jp, of_ledge, of_fin, roof_ac,
+                vending_b, bicycle_b, post_box, guardrail, bench, lambda: nobori(False), lambda: nobori(True), garbage_net,
+                plant_tall, styro_garden, delineator, fire_buckets, ashtray]
     x = 0.0
     for b in builders:
         e = b()

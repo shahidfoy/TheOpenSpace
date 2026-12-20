@@ -1615,7 +1615,12 @@ function greenery(layers, S, region, bgrid, outlines, items, lat) {
 // Nothing stands in a carriageway, inside a building or on top of another piece.
 // Item types are the ITEM list in streetProps.js; for these the scale slot carries the surface lift.
 const IT = { vending: 5, bike: 6, scooter: 7, aboard: 10, planter: 11, trash: 13, awning: 19, awningS: 20, noren: 21, stools: 22,
-  menu: 23, stand: 24, lantern: 25, plants: 26, crates: 27, cabinet: 28, bins: 29, rack: 30, signpost: 31, planterL: 32, acGround: 33, valance: 34 };
+  menu: 23, stand: 24, lantern: 25, plants: 26, crates: 27, cabinet: 28, bins: 29, rack: 30, signpost: 31, planterL: 32, acGround: 33, valance: 34,
+  vendingB: 36, bikeB: 37, post: 38, rail: 39, bench: 40, nobori: 41, noboriB: 42, garbage: 43, plantT: 44, styro: 45, delin: 46, buckets: 47,
+  ashtray: 48 };
+// the second variant of a piece, so two of a kind side by side are never the same model
+const OTHER = { [IT.vending]: IT.vendingB, [IT.vendingB]: IT.vending, [IT.bike]: IT.bikeB, [IT.bikeB]: IT.bike, [IT.nobori]: IT.noboriB,
+  [IT.noboriB]: IT.nobori, [IT.planter]: IT.plantT, [IT.plantT]: IT.planter };
 function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
   const R = rng(S * 31 + 7);
   // road and pavement segments in 24 m cells, for the surface queries below
@@ -1708,27 +1713,43 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
     if (R() < (asia ? 0.4 : eu ? 0.35 : 0.2)) put(IT.plants, (R() < 0.5 ? -1 : 1) * (w / 2 + 0.3), 0.35, face + (R() - 0.5) * 0.6, 0.45);
     if (asia && food && R() < 0.15) put(IT.crates, (R() < 0.5 ? -1 : 1) * (w / 2 + 1.0), 0.3, face + (R() - 0.5) * 0.3, 0.45);
     if (R() < (asia ? 0.55 : 0.12)) { // one or two machines side by side at the end of the shopfront
-      const side = R() < 0.5 ? 1 : -1, a0 = side * (w / 2 + 0.7);
-      if (put(IT.vending, a0, 0.5, face, 0.55) && R() < 0.45) put(IT.vending, a0 + side * 1.05, 0.5, face, 0.55);
+      const side = R() < 0.5 ? 1 : -1, a0 = side * (w / 2 + 0.7), v = R() < 0.5 ? IT.vending : IT.vendingB;
+      if (put(v, a0, 0.5, face, 0.55) && R() < 0.45) put(OTHER[v], a0 + side * 1.08, 0.5, face, 0.55);
     }
     if (R() < (asia ? 0.5 : eu ? 0.3 : 0.15)) { // a few bikes leaning in a row, along the wall
       const nb = 1 + Math.floor(R() * 3), a0 = (R() - 0.5) * w * 0.6;
-      for (let i = 0; i < nb; i++) put(IT.bike, a0 + i * 0.65, 0.9, face + Math.PI / 2 + (R() - 0.5) * 0.25, 0.32);
+      const b0 = R() < 0.5 ? IT.bike : IT.bikeB; // (the two bikes alternate down the row)
+      for (let i = 0; i < nb; i++) put(i % 2 ? OTHER[b0] : b0, a0 + i * 0.65, 0.9, face + Math.PI / 2 + (R() - 0.5) * 0.25, 0.32);
       if (asia && R() < 0.4) put(IT.scooter, a0 + nb * 0.65 + 0.5, 1.0, face + Math.PI / 2 + (R() - 0.5) * 0.3, 0.5); // and a scooter
     }
     // a café's chalk A-board out front; planters either side of the door; rubbish bags at the kerb in New York
     if (food && !asia && R() < 0.65) put(IT.aboard, (R() - 0.5) * w * 0.5, 1.6 + R() * 0.6, face + (R() - 0.5) * 0.5, 0.4);
-    if (!region.americas && R() < 0.3) for (const sd of [-1, 1]) put(IT.planter, sd * Math.min(w / 2 - 0.4, 1.6), 0.45, face + Math.PI / 2, 0.5);
+    if (!region.americas && R() < 0.3) for (const sd of [-1, 1]) put(sd > 0 || !asia ? IT.planter : IT.plantT, sd * Math.min(w / 2 - 0.4, 1.6), 0.45, face + Math.PI / 2, 0.5);
+    // East Asian fronts: banner flags out at the kerb edge of the shop (alternating designs), a tall pot by the door,
+    // the smokers' stand by a konbini, fire buckets under a house's window
+    if (asia) {
+      if (R() < (food ? 0.5 : 0.22)) {
+        const nf = 1 + Math.floor(R() * 3), f0 = R() < 0.5 ? IT.nobori : IT.noboriB, a0 = (R() - 0.5) * Math.max(0, w - nf * 0.9);
+        for (let i = 0; i < nf; i++) put(i % 2 ? OTHER[f0] : f0, a0 + (i - (nf - 1) / 2) * 0.9, 1.5 + R() * 0.3, face + Math.PI / 2 + (R() - 0.5) * 0.3, 0.25);
+      }
+      if (R() < 0.2) put(IT.plantT, door + (door > 0 ? 0.7 : -0.7), 0.35, R() * 6.28, 0.3);
+      if ((s.cls === 'convenience' || s.cls === 'tobacco') ? R() < 0.7 : R() < 0.05) put(IT.ashtray, (R() < 0.5 ? -1 : 1) * (w / 2 + 0.4), 0.8, face, 0.3);
+      if (!food && R() < 0.08) put(IT.buckets, (R() - 0.5) * w * 0.6, 0.18, face, 0.3);
+    }
     if (nyc && R() < 0.4) put(IT.trash, (R() - 0.5) * w, 2.4, R() * 6.28, 0.6);
   }
   // ---- along every street-facing wall: the furniture of a lived-in street, every 7-15 m
-  const menu = asia ? [[IT.vending, 0.13], [IT.cabinet, 0.11], [IT.bins, 0.12], [IT.bike, 0.09], [IT.acGround, 0.15], [IT.plants, 0.13], [IT.scooter, 0.06], [IT.crates, 0.05], [IT.planter, 0.05]]
+  const menu = asia ? [[IT.vending, 0.07], [IT.vendingB, 0.06], [IT.cabinet, 0.09], [IT.bins, 0.09], [IT.bike, 0.06], [IT.bikeB, 0.05], [IT.acGround, 0.12],
+    [IT.plants, 0.09], [IT.scooter, 0.06], [IT.crates, 0.04], [IT.planter, 0.04], [IT.plantT, 0.05], [IT.styro, 0.06], [IT.garbage, 0.04], [IT.buckets, 0.04]]
     : nyc ? [[IT.trash, 0.25], [IT.bins, 0.08], [IT.cabinet, 0.04], [IT.plants, 0.12], [IT.bike, 0.12], [IT.planterL, 0.06], [IT.acGround, 0.03]]
     : eu ? [[IT.bins, 0.16], [IT.bike, 0.2], [IT.plants, 0.16], [IT.planterL, 0.08], [IT.cabinet, 0.05], [IT.planter, 0.08]]
     : [[IT.bins, 0.14], [IT.trash, 0.1], [IT.bike, 0.12], [IT.plants, 0.12], [IT.cabinet, 0.06], [IT.acGround, 0.04]];
   const pickMenu = () => { let r = R() * 1.1; for (const [t, p] of menu) { if ((r -= p) < 0) return t; } return -1; };
-  const RAD = { [IT.vending]: 0.55, [IT.cabinet]: 0.55, [IT.bins]: 0.6, [IT.bike]: 0.32, [IT.acGround]: 0.5, [IT.plants]: 0.45, [IT.scooter]: 0.5, [IT.crates]: 0.45, [IT.planter]: 0.5, [IT.trash]: 0.6, [IT.planterL]: 0.95 };
-  const OUT = { [IT.vending]: 0.5, [IT.cabinet]: 0.4, [IT.bins]: 0.35, [IT.bike]: 0.75, [IT.acGround]: 0.05, [IT.plants]: 0.35, [IT.scooter]: 0.9, [IT.crates]: 0.3, [IT.planter]: 0.35, [IT.trash]: 0.5, [IT.planterL]: 0.4 };
+  const RAD = { [IT.vending]: 0.55, [IT.cabinet]: 0.55, [IT.bins]: 0.6, [IT.bike]: 0.32, [IT.acGround]: 0.5, [IT.plants]: 0.45, [IT.scooter]: 0.5, [IT.crates]: 0.45, [IT.planter]: 0.5, [IT.trash]: 0.6, [IT.planterL]: 0.95,
+    [IT.vendingB]: 0.57, [IT.bikeB]: 0.32, [IT.plantT]: 0.3, [IT.styro]: 0.7, [IT.garbage]: 0.9, [IT.buckets]: 0.3 };
+  const OUT = { [IT.vending]: 0.5, [IT.cabinet]: 0.4, [IT.bins]: 0.35, [IT.bike]: 0.75, [IT.acGround]: 0.05, [IT.plants]: 0.35, [IT.scooter]: 0.9, [IT.crates]: 0.3, [IT.planter]: 0.35, [IT.trash]: 0.5, [IT.planterL]: 0.4,
+    [IT.vendingB]: 0.5, [IT.bikeB]: 0.75, [IT.plantT]: 0.35, [IT.styro]: 0.25, [IT.garbage]: 0.35, [IT.buckets]: 0.18 };
+  const kin = (t) => (t === IT.bikeB ? IT.bike : t === IT.vendingB ? IT.vending : t); // (two bikes or two machines are one kind of thing)
   for (const o of outlines) {
     const Pp = o.P, n = Pp.length / 2;
     if (o.x1 - o.x0 < 3 && o.z1 - o.z0 < 3) continue;
@@ -1745,36 +1766,112 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
       for (const d of [3, 6, 9, 12, 14]) { const x = mx + nx * d, z = mz + nz * d; if (inside(x, z)) break; lift(x, z); if (road) { street = true; break; } }
       if (!street) continue;
       const face = Math.atan2(nx, nz);
-      for (let d = 1.2 + R() * 4; d < L - 1.2; d += 5 + R() * 6) {
-        const t = pickMenu();
-        if (t < 0) continue;
+      let prev = -1;
+      for (let d = 1.2 + R() * 3; d < L - 1.2; d += (asia ? 3 + R() * 3.5 : 5 + R() * 6)) {
+        let t = pickMenu();
+        for (let k = 0; k < 4 && t >= 0 && kin(t) === kin(prev); k++) t = pickMenu(); // never the same thing twice in a row
+        if (t < 0 || kin(t) === kin(prev)) continue;
+        prev = t;
         const out = OUT[t], x = ax + tx * d + nx * out, z = az + tz * d + nz * out;
-        if (t === IT.bike) { // a short row
+        if (t === IT.bike || t === IT.bikeB) { // a short row, the two bikes alternating
           const nb = 1 + Math.floor(R() * 2);
-          for (let k = 0; k < nb && d + k * 0.65 < L - 0.8; k++) place(t, x + tx * k * 0.65, z + tz * k * 0.65, face + Math.PI / 2 + (R() - 0.5) * 0.25, 0.32);
-        } else if (t === IT.vending && R() < 0.4) {
-          if (place(t, x, z, face, 0.55) && d + 1.05 < L - 0.6) place(t, x + tx * 1.05, z + tz * 1.05, face, 0.55);
+          for (let k = 0; k < nb && d + k * 0.65 < L - 0.8; k++) place(k % 2 ? OTHER[t] : t, x + tx * k * 0.65, z + tz * k * 0.65, face + Math.PI / 2 + (R() - 0.5) * 0.25, 0.32);
+        } else if ((t === IT.vending || t === IT.vendingB) && R() < 0.4) {
+          if (place(t, x, z, face, 0.55) && d + 1.08 < L - 0.6) place(OTHER[t], x + tx * 1.08, z + tz * 1.08, face, 0.55);
         } else place(t, x, z, t === IT.scooter ? face + Math.PI / 2 : t === IT.planterL ? face : face + (t === IT.plants || t === IT.trash ? (R() - 0.5) * 0.8 : 0), RAD[t]);
       }
     }
   }
   // ---- along the kerb of city pavements: signposts, bike racks, long planters, cabinets
   for (const L of lines) {
-    if (!L.sw || L.sw < 1.2 || L.bridge || L.rise || L.total < 30) continue;
+    if (!L.sw || L.sw < 1 || L.bridge || L.rise || L.total < (asia ? 16 : 30)) continue;
     const P = L.pts, run = [0];
     for (let k = 2; k < P.length; k += 2) run.push(run[run.length - 1] + Math.hypot(P[k] - P[k - 2], P[k + 1] - P[k - 1]));
-    const J = L.jx || [], nearJ = (d) => { for (let q = 0; q < J.length; q += 3) if (Math.abs(d - J[q]) < 12) return true; return d < 10 || d > L.total - 10; };
-    for (let d = 8 + R() * 14; d < L.total - 8; d += 16 + R() * 18) {
+    const J = L.jx || [], gap = asia ? 9 : 12;
+    const nearJ = (d) => { for (let q = 0; q < J.length; q += 3) if (Math.abs(d - J[q]) < gap) return true; return d < gap - 2 || d > L.total - gap + 2; };
+    const prevS = { 1: -1, [-1]: -1 }; // the last piece on each side of this road
+    for (const sd0 of asia ? [1, -1] : [0]) for (let d = (asia ? 3 : 8) + R() * (asia ? 6 : 14); d < L.total - 6; d += asia ? 5.5 + R() * 4.5 : 16 + R() * 18) {
       if (nearJ(d)) continue;
-      const side = R() < 0.5 ? 1 : -1, p = pointAt(P, run, d), off = L.hw + 0.45;
+      const side = sd0 || (R() < 0.5 ? 1 : -1), p = pointAt(P, run, d), off = L.hw + 0.45; // (East Asia: each side its own run)
       const nx = p.nx * side, nz = p.nz * side, x = p.x + nx * off, z = p.z + nz * off;
       const dx = -p.nz, dz = p.nx; // along the road
-      const r = R();
+      let r = R();
+      if (asia) { // Japanese kerbs: white guard fences in runs, orange posts, benches, post boxes and the rest
+        let k = 0;
+        const kind = (v) => (v < 0.24 ? 0 : v < 0.34 ? 1 : v < 0.5 ? 2 : v < 0.6 ? 3 : v < 0.7 ? 4 : v < 0.77 ? 5 : v < 0.84 ? 6 : v < 0.92 ? 7 : 8);
+        while (kind(r) === prevS[side] && k++ < 4) r = R();
+        const kd = kind(r);
+        if (kd === prevS[side]) continue;
+        prevS[side] = kd;
+        const ra = Math.atan2(-dz, dx);
+        if (kd === 0) { // a run of guard fence, 2-5 panels, stopping short of the next junction
+          const np = 2 + Math.floor(R() * 4), o2 = L.hw + 0.28;
+          let k2 = 0;
+          for (; k2 < np && !nearJ(d + k2 * 2.02 + 1); k2++) {
+            const q = pointAt(P, run, d + k2 * 2.02 + 1);
+            place(IT.rail, q.x + q.nx * side * o2, q.z + q.nz * side * o2, Math.atan2(q.nx, q.nz), 0.9);
+          }
+          d += k2 * 2.02;
+        } else if (kd === 1) { // a row of kerb posts
+          const np = 3 + Math.floor(R() * 3), o2 = L.hw + 0.22;
+          for (let k2 = 0; k2 < np; k2++) { const q = pointAt(P, run, d + k2 * 1.4); place(IT.delin, q.x + q.nx * side * o2, q.z + q.nz * side * o2, 0, 0.12); }
+          d += np * 1.4;
+        } else if (kd === 2) place(IT.signpost, x, z, Math.atan2(dx, dz) + (R() < 0.5 ? Math.PI : 0), 0.2);
+        else if (kd === 3) place(IT.planterL, x + nx * 0.15, z + nz * 0.15, ra, 0.95);
+        else if (kd === 4) place(IT.cabinet, x + nx * 0.1, z + nz * 0.1, Math.atan2(-nx, -nz), 0.55);
+        else if (kd === 5) place(IT.bench, x + nx * 0.45, z + nz * 0.45, Math.atan2(nx, nz), 0.95);
+        else if (kd === 6) place(IT.post, x + nx * 0.1, z + nz * 0.1, Math.atan2(nx, nz), 0.3);
+        else if (kd === 7) place(IT.bins, x, z, Math.atan2(-nx, -nz), 0.6);
+        else place(IT.vendingB, x + nx * 0.2, z + nz * 0.2, Math.atan2(nx, nz), 0.57);
+        continue;
+      }
       if (r < 0.32) place(IT.signpost, x, z, Math.atan2(dx, dz) + (R() < 0.5 ? Math.PI : 0), 0.2);
       else if (r < 0.48 && !asia) place(IT.rack, x + nx * 0.25, z + nz * 0.25, Math.atan2(-dz, dx), 1.2);
       else if (r < 0.62) place(IT.planterL, x + nx * 0.15, z + nz * 0.15, Math.atan2(-dz, dx), 0.95);
       else if (r < 0.72 && asia) place(IT.cabinet, x + nx * 0.1, z + nz * 0.1, Math.atan2(-nx, -nz), 0.55);
       else if (r < 0.8) place(IT.bins, x, z, Math.atan2(-nx, -nz), 0.6);
+    }
+  }
+  // ---- the gap filler (East Asia): walk each pavement, both sides, every 5 m; where nothing at all stands within
+  // 5 m, set down something small, at the back of the pavement first, then the middle, then the kerb. By a
+  // junction only a kerb post (the corner stays open for the crossing), and never right at it
+  if (asia) {
+    const have = new Map();
+    const mark = (x, z) => { const k = Math.floor(x / 5) * 65536 + Math.floor(z / 5); let a = have.get(k); if (!a) have.set(k, (a = [])); a.push(x, z); };
+    for (let i = 0; i < items.length; i += 6) if (items[i] !== 16 && items[i] !== 17 && items[i] !== 35) mark(items[i + 1], items[i + 2]);
+    const near = (x, z, r) => {
+      for (let gx = Math.floor((x - r) / 5); gx <= Math.floor((x + r) / 5); gx++) for (let gz = Math.floor((z - r) / 5); gz <= Math.floor((z + r) / 5); gz++) {
+        const a = have.get(gx * 65536 + gz);
+        if (a) for (let q = 0; q < a.length; q += 2) if (Math.hypot(a[q] - x, a[q + 1] - z) < r) return true;
+      }
+      return false;
+    };
+    const FILL = [IT.plants, IT.bins, IT.cabinet, IT.bikeB, IT.styro, IT.plantT, IT.bike, IT.buckets, IT.acGround, IT.crates];
+    const FR = { [IT.delin]: 0.12, [IT.plants]: 0.45, [IT.bins]: 0.6, [IT.cabinet]: 0.55, [IT.bikeB]: 0.32, [IT.styro]: 0.7, [IT.plantT]: 0.3, [IT.bike]: 0.32,
+      [IT.buckets]: 0.3, [IT.acGround]: 0.5, [IT.crates]: 0.45 };
+    for (const L of lines) {
+      if (!L.sw || L.sw < 1 || L.bridge || L.rise) continue;
+      const P = L.pts, run = [0];
+      for (let k = 2; k < P.length; k += 2) run.push(run[run.length - 1] + Math.hypot(P[k] - P[k - 2], P[k + 1] - P[k - 1]));
+      const total = run[run.length - 1], J = L.jx || [];
+      for (const side of [1, -1]) {
+        let prev = -1;
+        for (let d = 2 + R() * 2; d < total - 2; d += 5) {
+          const p = pointAt(P, run, d), nx = p.nx * side, nz = p.nz * side;
+          if (near(p.x + nx * (L.hw + L.sw / 2), p.z + nz * (L.hw + L.sw / 2), 5)) continue;
+          let dj = Math.min(d, total - d);
+          for (let q = 0; q < J.length; q += 3) dj = Math.min(dj, Math.abs(d - J[q]));
+          if (dj < 4) continue;
+          let t = dj < 9 ? IT.delin : FILL[Math.floor(R() * FILL.length)];
+          if (t === prev) t = FILL[(FILL.indexOf(t) + 1) % FILL.length];
+          const back = Math.atan2(-nx, -nz); // (its front to the road)
+          const rot = t === IT.bike || t === IT.bikeB ? back + Math.PI / 2 : t === IT.plants || t === IT.plantT ? R() * 6.28 : back;
+          for (const o2 of t === IT.delin ? [0.22] : [L.sw - 0.45, L.sw * 0.5, 0.45]) {
+            const x = p.x + nx * (L.hw + o2), z = p.z + nz * (L.hw + o2);
+            if (place(t, x, z, rot, FR[t])) { mark(x, z); prev = t; break; }
+          }
+        }
+      }
     }
   }
 }
