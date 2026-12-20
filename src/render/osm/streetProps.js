@@ -103,7 +103,10 @@ const ITEM = ['tree', 'conifer', 'lamp', 'pole', 'shrub', 'vending', 'bicycle', 
   // the shopfront layer and the street furniture against walls and kerbs (osmWorker.js shopfronts)
   'awning', 'awning_stripe', 'noren', 'stools', 'menu_case', 'sign_stand', 'lantern', 'plants', 'crates',
   'util_box', 'bins', 'bike_rack', 'signpost', 'planter_long', 'ac_ground', 'valance',
-  'roof_ac']; // (rooftop AC plant, osmWorker.js)
+  'roof_ac', // (rooftop AC plant, osmWorker.js)
+  // the dressing pass: second variants (so neighbours differ) and more street furniture (osmWorker.js shopfronts)
+  'vending_b', 'bicycle_b', 'post_box', 'guardrail', 'bench', 'nobori', 'nobori_b', 'garbage_net', 'plant_tall',
+  'styro_garden', 'delineator', 'fire_buckets', 'ashtray'];
 const ROOFTOP = (type) => type === 16 || type === 17 || type === 35; // water towers, tanks and AC plant stand on a roof
 const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
 const BAGS = [[0.16, 0.16, 0.18], [0.2, 0.2, 0.22], [0.85, 0.85, 0.82], [0.25, 0.4, 0.7]];
@@ -116,6 +119,9 @@ const VALANCE = [[0.86, 0.22, 0.14], [0.95, 0.48, 0.14], [0.12, 0.17, 0.36], [0.
 const STOOL = [[0.86, 0.16, 0.14], [0.86, 0.16, 0.14], [0.95, 0.55, 0.15], [0.15, 0.55, 0.55]];
 const FRAME = [[0.86, 0.16, 0.14], [0.15, 0.3, 0.6], [0.98, 0.75, 0.15], [0.12, 0.12, 0.14], [0.2, 0.55, 0.35]];
 const CABINET = [[0.62, 0.68, 0.62], [0.82, 0.8, 0.72], [0.7, 0.72, 0.74], [0.5, 0.58, 0.55]];
+// banner flags (red, indigo, yellow, white, green, orange), rubbish nets (blue, green, yellow)
+const NOBORI = [[0.86, 0.16, 0.14], [0.14, 0.2, 0.42], [0.98, 0.78, 0.15], [0.95, 0.94, 0.9], [0.16, 0.52, 0.3], [0.95, 0.48, 0.12]];
+const NET = [[0.2, 0.42, 0.78], [0.22, 0.55, 0.32], [0.9, 0.72, 0.15]];
 const BIKE = [[0.9, 0.25, 0.3], [0.2, 0.5, 0.9], [0.95, 0.95, 0.92], [0.15, 0.15, 0.17], [0.95, 0.75, 0.2], [0.4, 0.8, 0.7]];
 
 const SIGN_COLORS = {
@@ -306,15 +312,17 @@ export class StreetProps {
           } else C.setHSL(0.22 + s2 * 0.08, 0.34 + s2 * 0.16, 0.24 + s2 * 0.1);
         }
         else if (type === 1) C.setHSL(0.36 + s2 * 0.05, 0.45, 0.22 + s2 * 0.06);
-        else if (type === 4 || type === 11 || type === 26 || type === 32) C.setHSL(0.26 + s2 * 0.08, 0.36 + s2 * 0.16, 0.2 + s2 * 0.08);
+        else if (type === 4 || type === 11 || type === 26 || type === 32 || type === 44 || type === 45) C.setHSL(0.26 + s2 * 0.08, 0.36 + s2 * 0.16, 0.2 + s2 * 0.08);
         else if (type === 19 || type === 20) pick(AWN, s2);
         else if (type === 21) pick(NOREN, s2);
         else if (type === 34) pick(VALANCE, s2);
         else if (type === 22) pick(STOOL, s2);
         else if (type === 24) pick(FRAME, s2);
         else if (type === 28) pick(CABINET, s2);
-        else if (type === 5) pick(VEND, s2);
-        else if (type === 6) pick(BIKE, s2);
+        else if (type === 5 || type === 36) pick(VEND, s2);
+        else if (type === 6 || type === 37) pick(BIKE, s2);
+        else if (type === 41 || type === 42) pick(NOBORI, s2);
+        else if (type === 43) pick(NET, s2);
         else if (type === 7) pick(SCOOT, s2);
         else if (type === 12) pick(region.nyc ? [[0.86, 0.2, 0.16], [0.86, 0.2, 0.16], [0.95, 0.76, 0.15]] : [[0.95, 0.76, 0.15], [0.86, 0.2, 0.16]], s2);
         else if (type === 13) pick(BAGS, s2);

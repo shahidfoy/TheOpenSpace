@@ -37,7 +37,8 @@ export const ROAD_LIFT = 0.35;
 // item type (the worker's street props) → [radius m, height m] of the post a vehicle hits: tree and conifer trunks
 // (radius scaled with the tree), lamp, utility pole, vending machine, planter, hydrant, signal posts, bollard
 const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.55, 1.9], 11: [0.4, 0.6], 12: [0.2, 0.85], 14: [0.14, 5], 15: [0.14, 5], 18: [0.1, 0.9],
-  23: [0.5, 1.5], 24: [0.3, 1.8], 28: [0.5, 1.4], 29: [0.5, 0.9], 31: [0.06, 2.8] }; // (+ display cases, sign stands, cabinets, bins, signposts)
+  23: [0.5, 1.5], 24: [0.3, 1.8], 28: [0.5, 1.4], 29: [0.5, 0.9], 31: [0.06, 2.8], // (+ display cases, sign stands, cabinets, bins, signposts)
+  36: [0.55, 1.95], 38: [0.26, 1.3], 44: [0.26, 0.5], 46: [0.08, 0.85], 48: [0.17, 0.8] }; // (+ the second machine, post boxes, tall pots, kerb posts, ashtrays)
 const Z = 14, N = 2 ** Z;
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3

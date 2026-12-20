@@ -25,26 +25,12 @@ export function loadStreetKit() {
   return pending;
 }
 
-// THE DETAILED STREET PROPS: generated models (scripts/tripo-generate.mjs --hq → scripts/build-vehicles.mjs --hq →
-// public/hq/) that stand in for the kit pieces near you. Each is fitted onto its kit piece's box, so it stands where
-// the kit's would, its lamp head over the kit's lens (which still glows at night). Variants are picked per instance.
-// fit: 'box' (each axis to the kit's box: lamps, poles, machines) or 'height' (one scale, by height: trees, plants);
-// arm: turn the model so the side its top reaches out on (a lamp's arm) faces +z, the road, like the kit's
-export const HQ_PROPS = {
-  lamp: { files: ['lamp'], fit: 'box', arm: true },
-  pole: { files: ['pole'], fit: 'box', arm: true },
-  vending: { files: ['vending'], fit: 'box' },
-  bicycle: { files: ['bicycle'], fit: 'box' },
-  scooter: { files: ['scooter'], fit: 'box' },
-  cone: { files: ['cone'], fit: 'height' },
-  barrier: { files: ['barrier'], fit: 'box' },
-  planter: { files: ['planter'], fit: 'box' },
-  hydrant: { files: ['hydrant'], fit: 'height' },
-  bins: { files: ['bins'], fit: 'box' },
-  ac_ground: { files: ['acunit'], fit: 'box' },
-  shrub: { files: ['shrub'], fit: 'height' },
-  tree: { files: ['tree_zelkova', 'tree_ginkgo', 'tree_cherry'], fit: 'height' },
-};
+// THE DETAILED STREET PROPS: near-detail models that stand in for the kit pieces near you, fitted onto their kit
+// piece's box (fit: 'box' each axis, 'height' one scale; arm: turn the side a lamp's arm reaches out on to +z).
+// The generated (Tripo) lamp, pole and vending bodies that used to stand here were taken out with the rest of the
+// generated assets: every street piece is now the hand-built kit's (blender/build_street.py). The loader stays for
+// hand-built near-detail pieces later.
+export const HQ_PROPS = {};
 
 function loadHqProps(K) {
   const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).setDecoderConfig({ type: 'wasm' });
