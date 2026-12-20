@@ -10,6 +10,10 @@ import { streetKit } from './streetKit.js';
 //              balconette at every other French window
 //   London     window boxes of flowers under the sills
 //   Tokyo      outdoor AC units on the apartment balconies and under the windows
+//   Tokyo      small blocks: every window in an aluminium surround on a concrete sill, under a hisashi hood or behind
+//              a security grille; some blocks have open-air corridors along a wall, with a steel stair up each storey
+//   offices    (every region, under 70 m) deep slab ledges with a sunshade blade at every storey, or mullion fins
+//              between the bays, or both
 //   shops      (every region but Paris) a 3D shopfront on each ground-floor bay of a shop: pilasters, an aluminium
 //              frame and door over the painted glass, a lit fascia box around the sign band; closed bays behind a
 //              roller shutter, izakaya bays behind a timber lattice, some under a concrete canopy. Bays pick the same
@@ -19,16 +23,21 @@ import { streetKit } from './streetKit.js';
 // (from farther away the painted balconies and fire escapes read just as well).
 
 const NEAR = 100;
-const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_lattice: 260, sf_canopy: 260 };
-const GLOW = new Set(['sf_frame']); // pieces with lit parts (the fascia's light strip and downlights)
+const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_lattice: 260, sf_canopy: 260,
+  win_hood: 1400, win_grille: 700, corridor: 700, stair_jp: 160, of_ledge: 900, of_fin: 2600 };
+const GLOW = new Set(['sf_frame', 'corridor']); // pieces with lit parts (the fascia's strip and downlights, corridor lights)
 const QSCALE = { low: 0.4, high: 0.7, ultra: 1 }; // the share of each pool used, by the quality setting
 const SHADOW = new Set(['fescape_a', 'fescape_b']); // (balcony shadows would cost a second pass over thousands)
 // balcony panels (frosted white, pale grey-blue, cream, sage) and downpipes (grey, cream, dark, rust brown)
 const PANELS = [[0.92, 0.93, 0.92], [0.74, 0.8, 0.84], [0.93, 0.88, 0.78], [0.76, 0.82, 0.74], [0.86, 0.84, 0.8]];
 const PIPES = [[0.62, 0.63, 0.64], [0.88, 0.85, 0.78], [0.22, 0.23, 0.25], [0.55, 0.36, 0.28]];
+// corridor and stair steel (cream, chocolate, charcoal, sage, white) and office cladding (white, pale grey, warm grey,
+// charcoal, bronze)
+const RAILS = [[0.9, 0.86, 0.76], [0.36, 0.26, 0.2], [0.24, 0.25, 0.27], [0.6, 0.7, 0.6], [0.94, 0.94, 0.92]];
+const CLAD = [[0.92, 0.92, 0.9], [0.74, 0.76, 0.78], [0.72, 0.67, 0.6], [0.3, 0.31, 0.33], [0.46, 0.36, 0.26]];
 const FLOWERS = [[0.95, 0.35, 0.55], [0.98, 0.82, 0.2], [0.92, 0.25, 0.22], [0.96, 0.96, 0.92], [0.7, 0.45, 0.95]];
 // per facade style: storey height, the window's bottom and top (fractions of a storey), its width (fraction of a bay)
-const ST = { 1: { fh: 3.6, ay: 0.34, ww: 1 }, 2: { fh: 3.0, ay: 0.06, ww: 0.84 }, 3: { fh: 3.2, ay: 0.3, ww: 0.56 }, 6: { fh: 3.5, ay: 0.2, ww: 0.4 }, 7: { fh: 3.2, ay: 0.08, ww: 0.44 } };
+const ST = { 1: { fh: 3.6, ay: 0.34, ww: 1 }, 2: { fh: 3.0, ay: 0.06, ww: 0.84 }, 3: { fh: 3.2, ay: 0.3, ww: 0.56 }, 4: { fh: 2.9, ay: 0.32, ww: 0.46 }, 6: { fh: 3.5, ay: 0.2, ww: 0.4 }, 7: { fh: 3.2, ay: 0.08, ww: 0.44 } };
 
 // the facade shader's hash (osmShaders.js hh) in 32-bit floats, so a bay here picks what the shader paints there
 const f = Math.fround, fr = (x) => f(x - Math.floor(x));
@@ -38,6 +47,7 @@ function hh(x, y) {
   px = f(px + d); py = f(py + d);
   return fr(f(f(px + py) * px));
 }
+const TRIM = [[0.88, 0.42, 0.2], [0.2, 0.5, 0.55], [0.74, 0.22, 0.18], [0.93, 0.7, 0.24], [0.28, 0.28, 0.31], [0.36, 0.55, 0.38]];
 const ACC = [[1.0, 0.24, 0.55], [0.1, 0.82, 0.92], [1.0, 0.84, 0.12], [1.0, 0.45, 0.12], [0.56, 0.36, 1.0], [0.3, 0.95, 0.62]];
 const accent = (r) => ACC[Math.min(5, Math.floor(fr(r) * 6))];
 const toLin = (c) => c.map((v) => Math.min(1, Math.max(0, v)) ** 2.2);
@@ -140,6 +150,11 @@ export class FacadeKit {
       if (sg.round) { const e = -w / 2 - 0.25; list.push([sg.x + tx * e, sg.z + tz * e, 1.4, 3.5, 6]); }
       keep.set(sg.b, list);
     }
+    // each building's longest wall in the tile (the one a small block's open corridor runs along)
+    if (!F.longest) {
+      F.longest = new Map();
+      for (let o = 0; o < W.length; o += 12) { const L = Math.hypot(W[o + 2] - W[o], W[o + 3] - W[o + 1]), k = F.longest.get(W[o + 11]); if (!k || L > k[0]) F.longest.set(W[o + 11], [L, o]); }
+    }
     const clear = (b, x, z, y0, y1) => { for (const [kx, kz, r, k0, k1] of keep.get(b) || []) if (Math.hypot(x - kx, z - kz) < r && y1 > k0 && y0 < k1) return false; return true; };
     for (const [, o] of near) {
       const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
@@ -172,7 +187,7 @@ export class FacadeKit {
       const panel = PANELS[Math.floor(hash(b, 3, 1) * PANELS.length)].map((v) => v ** 2.2);
       // a downpipe from the roof to the pavement at a pier between two bays (two on a long wall)
       if (shop && st !== 7) this.shopfront(t, put, { ax, az, bx, bz, dxu, dzu, bw, n, rot, yb, rs, seed, trims: (fl & 32) !== 0 });
-      if (st === 1) continue; // (offices: only their shopfronts)
+      if (st === 1) { if (H < 70) this.office(put, { ax, az, dxu, dzu, bw, n, rot, y00, G, fh, nS, yb, H, L, b, id }); continue; }
       if (n >= 2 && (region.asia || region.americas || region.uk) && st !== 7) {
         const pc = PIPES[Math.floor(hash(b, 5, 2) * PIPES.length)].map((v) => v ** 2.2);
         const i1 = 1 + Math.floor(hash(id, 1, 3) * (n - 1));
@@ -186,6 +201,37 @@ export class FacadeKit {
         const [x, z] = at(1 + Math.floor(hash(id, 4, 4) * (n - 1)));
         put('meters', x, y00, z, rot, 1);
       }
+      // small Japanese blocks: an open corridor along some walls (not over a shopfront), a steel stair at its end
+      const jpSmall = region.asia && (st === 3 || st === 4);
+      const corr = st === 3 && jpSmall && n >= 3 && bw > 2 && F.longest.get(b)?.[1] === o && hash(b, 61, 5) < 0.6;
+      const rail = toLin(RAILS[Math.floor(hash(b, 8, 3) * RAILS.length)]);
+      const sd = f(seed), tr = Math.min(5, Math.floor(hh(f(sd * f(91.7)), 4.3) * 6));
+      const hood = toLin((fl & 32) && hh(sd, 8.8) < 0.45 ? TRIM[tr].map((v) => v * 0.75 + 0.2) : [0.86, 0.85, 0.82]);
+      if (corr) {
+        const uo = along ? n - 2.4 / bw : 2.4 / bw, [sx2, sz2] = at(uo);
+        for (let s = shop ? 1 : 0; s < nS; s++) {
+          const ys = s ? y00 + G + (s - 1) * fh : yb;
+          put('stair_jp', sx2, ys, sz2, rot, 1, rail, s ? 1 : (y00 + G - yb) / fh);
+        }
+      }
+      // their windows (and a house's): the ground floor's too where it isn't a shop (on the flat), skipping the blind
+      // bays the shader leaves on houses
+      if (jpSmall) {
+        const ws = (S.ww * bw) / 1.46, wsy = st === 4 ? (0.48 * fh) / 1.73 : 1, k = f(sd * f(57.3));
+        for (let i = 0; i < n; i++) {
+          const [x, z] = at(i + 0.5);
+          for (let s = shop || rs > 0.3 ? 1 : 0; s <= nS; s++) {
+            const y0 = s ? y00 + G + (s - 1) * fh : yb;
+            if (corr && s) put('corridor', x, y0, z, rot, bw / 2.6, rail);
+            if (st === 4 && hh(f(i + k), f(s + k)) < 0.28) continue;
+            if (!clear(b, x, z, y0 - yb, y0 - yb + fh)) continue;
+            const wy = y0 + S.ay * fh;
+            if (corr || (s <= 1 && hash(id, i, 31 + s) < 0.6)) put('win_grille', x, wy, z, rot, ws, null, wsy);
+            else put('win_hood', x, wy, z, rot, ws, hood, wsy);
+          }
+        }
+      }
+      if (st === 4) continue;
       for (let i = 0; i < n; i++) {
         const [x, z] = at(i + 0.5);
         for (let s = 1; s <= nS; s++) {
@@ -215,6 +261,20 @@ export class FacadeKit {
     for (const list of Object.values(F.P)) for (const m of list) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // an office wall above the ground floor: slab ledges (with a sunshade blade over each window band), or deep fins
+  // between the bays, or both, in one of the cladding colours per building
+  office(put, w) {
+    const { ax, az, dxu, dzu, bw, n, rot, y00, G, fh, nS, yb, H, L, b, id } = w;
+    const kind = hash(b, 21, 4), clad = toLin(CLAD[Math.floor(hash(b, 22, 6) * CLAD.length)]);
+    if (nS < 1) return;
+    const mx = ax + dxu * L / 2, mz = az + dzu * L / 2;
+    if (kind < 0.8) for (let s = 1; s <= nS; s++) put('of_ledge', mx, y00 + G + (s - 1) * fh + 0.34 * fh - 0.3, mz, rot, L + 0.1, clad);
+    if (kind > 0.45) {
+      const h = yb + H - (y00 + G);
+      for (let i = 0; i <= n; i++) put('of_fin', ax + dxu * i * bw, y00 + G, az + dzu * i * bw, rot, 1, clad.map((v) => v * 0.9), h);
     }
   }
 

@@ -876,6 +876,129 @@ def valance():
     box(e, M('white'), (W, 0.024, 0.05), (0, -0.142, 2.95))
     return e
 
+# ---------------------------------------------------------------- building kit, part 2 (wall depth above the shops)
+# Small Japanese blocks (the shader's style 3: a 2.6 m bay, 3.2 m storeys, the window 0.56 of the bay wide from 0.3
+# to 0.84 of the storey), their open corridors and stairs, office slab ledges and mullion fins, rooftop AC plant.
+WJ_W, WJ_H = 1.46, 1.73
+
+
+def win_surround(e):
+    """The window's aluminium surround and a concrete sill, standing out from the wall (origin: the sill's centre)."""
+    alu = M(SF_ALU)
+    W, H = WJ_W, WJ_H
+    for x in (-W / 2 - 0.025, W / 2 + 0.025):
+        box(e, alu, (0.05, 0.08, H + 0.05), (x, -0.04, H / 2))
+    box(e, alu, (W + 0.1, 0.08, 0.05), (0, -0.04, H + 0.025))
+    box(e, alu, (W, 0.05, 0.04), (0, -0.025, H * 0.5))                             # the sliding sashes' meeting rail
+    box(e, alu, (0.04, 0.05, H), (0.05, -0.03, H / 2))                              # and their meeting stile
+    box(e, M('conc'), (W + 0.24, 0.16, 0.07), (0, -0.08, -0.035), bevel=0.01)        # sill
+    box(e, M('dark'), (W + 0.24, 0.02, 0.02), (0, -0.16, -0.06))                    # its drip groove
+
+
+def win_hood():
+    """A small block's window under a hisashi: a thin concrete hood over the window, on top of the surround."""
+    e = asset('win_hood')
+    win_surround(e)
+    W, H = WJ_W, WJ_H
+    box(e, M('white', 'T_'), (W + 0.36, 0.42, 0.07), (0, -0.21, H + 0.16), bevel=0.012)  # the hood (tinted)
+    box(e, M('dark'), (W + 0.36, 0.02, 0.02), (0, -0.41, H + 0.115))
+    return e
+
+
+def win_grille():
+    """A ground or corridor window behind an aluminium security grille (vertical bars on two rails)."""
+    e = asset('win_grille')
+    win_surround(e)
+    W, H = WJ_W, WJ_H
+    alu = M((0.62, 0.64, 0.66))
+    for z in (0.12, H - 0.12):
+        box(e, alu, (W + 0.08, 0.14, 0.035), (0, -0.12, z))
+    for i in range(12):
+        box(e, alu, (0.03, 0.03, H - 0.1), (-W / 2 + (i + 0.5) * W / 12, -0.18, H / 2))
+    return e
+
+
+CO_W, CO_D, CO_FH = 2.6, 1.25, 3.2
+
+
+def corridor():
+    """An open-air corridor (sotorouka) along a small block, one bay: a slab with a drip edge, a tinted steel
+    railing over a solid lower panel, and a ceiling light under the slab above."""
+    e = asset('corridor')
+    W, D = CO_W, CO_D
+    box(e, M((0.8, 0.79, 0.76)), (W, D, 0.18), (0, -D / 2, -0.09), bevel=0.015)       # slab
+    box(e, M((0.62, 0.61, 0.6)), (W, 0.05, 0.05), (0, -D + 0.025, -0.2))               # drip edge
+    box(e, M((0.4, 0.42, 0.43)), (W, D - 0.1, 0.01), (0, -D / 2, 0.005))                # non-slip floor sheet
+    tint = M('white', 'T_')
+    box(e, tint, (W, 0.06, 0.55), (0, -D + 0.03, 0.275), bevel=0.01)                   # the solid lower panel
+    tube(e, tint, (-W / 2, -D + 0.03, 1.1), (W / 2, -D + 0.03, 1.1), 0.032, verts=6)  # hand rail
+    box(e, tint, (W, 0.03, 0.03), (0, -D + 0.03, 0.56))
+    for i in range(14):
+        box(e, tint, (0.025, 0.025, 0.52), (-W / 2 + (i + 0.5) * W / 14, -D + 0.03, 0.83))
+    box(e, M((1.0, 0.9, 0.7), 'G_'), (0.28, 0.12, 0.05), (0.4, -D * 0.5, CO_FH - 0.205))  # ceiling light (above)
+    cyl(e, M('midgrey'), 0.035, 0.2, (W / 2 - 0.2, -D + 0.12, -0.22), verts=6)           # drain spout
+    return e
+
+
+def stair_jp():
+    """An open steel stair up one storey (3.2 m) beside a corridor: tinted stringers, chequer-plate treads and
+    landing, a railing; it climbs toward +X, outside the corridor's line."""
+    e = asset('stair_jp')
+    tint = M('white', 'T_')
+    y, w = -CO_D - 0.5, 0.9
+    x0, x1, n = -2.0, 1.4, 16
+    for dy in (-w / 2, w / 2):
+        tube(e, tint, (x0, y + dy, 0.0), (x1, y + dy, CO_FH), 0.05, verts=4)            # stringers
+    for i in range(n):
+        t = (i + 0.5) / n
+        box(e, M((0.5, 0.52, 0.54)), (0.28, w - 0.06, 0.04), (x0 + (x1 - x0) * t, y, CO_FH * t))
+    box(e, M((0.5, 0.52, 0.54)), (1.0, w + 0.45, 0.08), (x1 + 0.5, y + 0.2, CO_FH - 0.04))  # landing onto the corridor
+    tube(e, tint, (x0, y - w / 2, 1.0), (x1, y - w / 2, CO_FH + 1.0), 0.025, verts=6)  # outer hand rail
+    for i in range(1, 6):
+        t = i / 6
+        box(e, tint, (0.03, 0.03, 1.0), (x0 + (x1 - x0) * t, y - w / 2, CO_FH * t + 0.5))
+    for x in (x1 + 1.0,):
+        box(e, tint, (0.03, w + 0.45, 0.03), (x, y + 0.2, CO_FH + 1.05))
+    tube(e, tint, (x0 + 0.1, y - w / 2, -0.02), (x0 + 0.1, y - w / 2, -3.2), 0.05, verts=4)  # a post to the flight below
+    return e
+
+
+def of_ledge():
+    """An office's slab edge, 1 m (stretched along the wall): a deep concrete band with a metal sunshade blade."""
+    e = asset('of_ledge')
+    box(e, M('white', 'T_'), (1.0, 0.34, 0.3), (0, -0.17, 0.15))
+    box(e, M('dark'), (1.0, 0.02, 0.03), (0, -0.34, -0.01))
+    box(e, M((0.58, 0.6, 0.62)), (1.0, 0.36, 0.035), (0, -0.4, 2.2))                   # the sunshade blade
+    return e
+
+
+def of_fin():
+    """An office mullion fin, 1 m tall (stretched to the storeys): a deep aluminium fin between window bays."""
+    e = asset('of_fin')
+    box(e, M('white', 'T_'), (0.09, 0.4, 1.0), (0, -0.2, 0.5))
+    box(e, M((0.4, 0.42, 0.44)), (0.1, 0.03, 1.0), (0, -0.4, 0.5))
+    return e
+
+
+def roof_ac():
+    """Rooftop AC plant: three outdoor units with top fans on a steel frame, their pipes in a covered tray."""
+    e = asset('roof_ac')
+    st = M('steel')
+    box(e, st, (3.4, 1.1, 0.08), (0, 0, 0.3))
+    for x in (-1.6, 1.6):
+        for yy in (-0.5, 0.5):
+            box(e, st, (0.08, 0.08, 0.3), (x, yy, 0.15))
+    for i, x in enumerate((-1.1, 0.0, 1.1)):
+        box(e, M('acwhite'), (1.0, 0.8, 1.5), (x, 0, 1.09), bevel=0.03)
+        for z in range(6):
+            box(e, M('midgrey'), (0.9, 0.82, 0.015), (x, 0, 0.45 + z * 0.17))         # side louvres
+        cyl(e, M('dark'), 0.34, 0.05, (x, 0, 1.86), verts=16)                           # fan opening
+        for k in range(3):
+            box(e, M('midgrey'), (0.7, 0.02, 0.02), (x, -0.2 + k * 0.2, 1.89))          # fan guard
+    box(e, M('acwhite'), (3.2, 0.22, 0.16), (0, 0.66, 0.42))                             # pipe tray
+    return e
+
+
 def build_all():
     builders = [vending, bicycle, scooter, cone, barrier, aboard, planter, hydrant, trash, lamp, pole,
                 lambda: signal('R'), lambda: signal('L'), tree, conifer, shrub, watertower, tank,
@@ -883,7 +1006,8 @@ def build_all():
                 balc_jp, laundry, pipe, meters,
                 lambda: awning(False), lambda: awning(True), noren, stools, menu_case, sign_stand, lantern, plants, crates,
                 util_box, bins, bike_rack, signpost, planter_long, ac_ground, valance,
-                sf_frame, sf_shutter, sf_lattice, sf_canopy]
+                sf_frame, sf_shutter, sf_lattice, sf_canopy,
+                win_hood, win_grille, corridor, stair_jp, of_ledge, of_fin, roof_ac]
     x = 0.0
     for b in builders:
         e = b()

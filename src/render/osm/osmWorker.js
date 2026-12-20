@@ -294,7 +294,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
           const f4 = [style, (hash % 997) / 997, h, fl];
           if (sg < 0) quad(pa, pb, pc, pd, [nx, 0, nz], c, f4, [0, bottom, n, bottom, n, top, 0, top], walls);
           else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
-          if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 2 || style === 3 || style === 6 || style === 7)) || (fl & 2 && style === 1))) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
+          if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 1 || style === 2 || style === 3 || style === 6 || style === 7)) || (style === 4 && asia) || (fl & 2 && style === 1))) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
         }
       }
       // shop signs: on the outer wall nearest each shop, above the shopfront
@@ -445,15 +445,21 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
           const ux = flat[b1 * 2] - flat[a * 2], uz = flat[b1 * 2 + 1] - flat[a * 2 + 1], vx = flat[c1 * 2] - flat[a * 2], vz = flat[c1 * 2 + 1] - flat[a * 2 + 1];
           if (uz * vx - ux * vz > 0) roofs.push(s + a, s + b1, s + c1); else roofs.push(s + a, s + c1, s + b1);
         }
-        // rooftop plant on big flat roofs: AC units, a water tank, a stair housing (all solid boxes)
+        // rooftop plant on big flat roofs: AC units (the street kit's outdoor units on a frame, lined up with the
+        // building's longest wall), a water tank and a stair housing (solid boxes)
         if (minH === 0 && area > 250 && h > 7 && !mansard) {
           const n = Math.min(7, 1 + Math.floor(area / 500));
+          let ea = 0, eL = 0;
+          for (let i = 0; i + 3 < P.length; i += 2) { const L2 = Math.hypot(P[i + 2] - P[i], P[i + 3] - P[i + 1]); if (L2 > eL) { eL = L2; ea = Math.atan2(-(P[i + 3] - P[i + 1]), P[i + 2] - P[i]); } }
+          const ec = Math.cos(ea), es = Math.sin(ea);
           for (let j = 0; j < n; j++) {
             const ti = Math.floor(R() * (tri.length / 3)) * 3;
             const px = (flat[tri[ti] * 2] + flat[tri[ti + 1] * 2] + flat[tri[ti + 2] * 2]) / 3, pz = (flat[tri[ti] * 2 + 1] + flat[tri[ti + 1] * 2 + 1] + flat[tri[ti + 2] * 2 + 1]) / 3;
             const sx = 1.2 + R() * (j ? 2 : 3.5), sz = 1.2 + R() * (j ? 2 : 3.5), sy = j ? 0.9 + R() * 1.1 : 2.4;
             if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * (sx / 2 + 0.6), pz + v * (sz / 2 + 0.6), P))) continue;
-            box(px, h, pz, sx, sy, sz, j ? lin([0.82, 0.83, 0.84]) : c.map((v) => v * 0.85), j ? 22 : 23);
+            // (the kit's unit is 3.4 x 1.1 m; it stands only where all of it is on the roof)
+            if (j && [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * 1.9 * ec + v * 0.75 * es, pz - u * 1.9 * es + v * 0.75 * ec, P))) roofItems.push(35, px, pz, ea, h, b);
+            else box(px, h, pz, sx, sy, sz, j ? lin([0.82, 0.83, 0.84]) : c.map((v) => v * 0.85), j ? 22 : 23);
           }
         }
         // a tower's crown: a louvred screen set back from the edge, hiding the plant (Tokyo's office towers end in
