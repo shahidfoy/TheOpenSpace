@@ -6,6 +6,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { BASE, loadVrmPack, retarget, inkOutline } from './vrmChar.js';
 import { loadPack, retargetPack } from './katanaPack.js';
 import { vrmRig } from './katana.js';
+import { CROWD } from './crowdModels.js';
 
 // THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
 // same models the player picks from, see public/characters/CREDITS.txt), everyone further off stays on the light
@@ -26,15 +27,7 @@ import { vrmRig } from './katana.js';
 // fist (and its tip reported back for the tell's glint), the crew's bandana over the face, the fight's arm poses,
 // and the fall when they go down. Only pedestrians knocked flat by a car stay instanced.
 
-const POOL = [
-  // street-plausible outfits only (no swimsuits, costumes, bare feet or the revealing ones), weighted by the
-  // pedestrian's style (arch)
-  { key: 'rachael:goth', file: 'rachael.vrm', fem: true, arch: { street: 3, y2k: 4, casual: 2, smart: 2, office: 1 } },
-  { key: 'remi:hoodie', file: 'outfits/remi_hoodie.vrm', fem: true, arch: { street: 4, casual: 4, y2k: 2, school: 1 } },
-  { key: 'remi:dress', file: 'outfits/remi_dress.vrm', fem: true, arch: { office: 4, smart: 4, school: 3, casual: 2, y2k: 1 } },
-  { key: 'remi:rider', file: 'outfits/remi_rider.vrm', fem: true, arch: { y2k: 3, street: 2, casual: 1 } },
-  { key: 'emo:hoodie', file: 'emo.vrm', fem: false, arch: null, cleanFace: true }, // (without his face paint: a passer-by, not Kuro)
-];
+const POOL = CROWD; // the models, and the far look each one sets: chars/crowdModels.js
 const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
 const IN = 40, OUT = 46, SWAP_MARGIN = 4; // metres
 const IN_F = 45, OUT_F = 55, MAX_F = 10;   // fighters: from further off, and up to this many on top of the crowd's K
@@ -140,15 +133,37 @@ function shadowProxy(root) {
 // black clothes can still turn red. For the street the floor follows the light (one shared uniform), or a recoloured
 // coat would glow at night.
 const FLOOR = { value: 1 };
+// how much to lift a material's brightness so its average reads like a light cloth (0.8): measured on a
+// small copy of its texture times its colour, once per texture. Black clothes and hair get up to 25x, white ones ~0.8x, so
+// whatever the model was made in, the recolour lands on the look's own colour (what the far figure shows)
+const GAINS = new WeakMap();
+function albedoGain(m) {
+  const img = m.map?.image, base = m.color ? 0.299 * m.color.r + 0.587 * m.color.g + 0.114 * m.color.b : 1;
+  let avg = 0.5;
+  if (img) {
+    if (GAINS.has(img)) avg = GAINS.get(img);
+    else try {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 32;
+      const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 32, 32);
+      const d = g.getImageData(0, 0, 32, 32).data; let sum = 0, n = 0;
+      // (sRGB texels to linear, the way the shader sees them; transparent texels are the atlas's empty space)
+      const lin = (c) => Math.pow(c / 255, 2.2);
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { sum += 0.299 * lin(d[i]) + 0.587 * lin(d[i + 1]) + 0.114 * lin(d[i + 2]); n++; }
+      avg = n ? sum / n : 0.5; GAINS.set(img, avg);
+    } catch { avg = 0.5; }
+  }
+  return THREE.MathUtils.clamp(0.8 / Math.max(1e-3, avg * base), 0.6, 25);
+}
 function npcRecolor(m) {
-  const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 } });
+  const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 }, gain: { value: albedoGain(m) } });
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
     prev?.call(m, sh, r);
-    sh.uniforms.uRecolorTint = u.tint; sh.uniforms.uRecolorAmt = u.amt; sh.uniforms.uRecolorFloor = FLOOR;
-    sh.fragmentShader = 'uniform vec3 uRecolorTint;\nuniform float uRecolorAmt;\nuniform float uRecolorFloor;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', `
+    sh.uniforms.uRecolorTint = u.tint; sh.uniforms.uRecolorAmt = u.amt; sh.uniforms.uRecolorFloor = FLOOR; sh.uniforms.uRecolorGain = u.gain;
+    sh.fragmentShader = 'uniform vec3 uRecolorTint;\nuniform float uRecolorAmt;\nuniform float uRecolorFloor;\nuniform float uRecolorGain;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', `
       if (uRecolorAmt > 0.0) {
-        float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+        // (the texture's brightness evened out first: a black hoodie takes a white tint as white, folds and all)
+        float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * uRecolorGain;
         vec3 rc = uRecolorTint * (0.12 * uRecolorFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uRecolorAmt);
       }
@@ -383,7 +398,7 @@ class Figure {
     }
     // height: the instanced person's (≈1.69 m at size 1), within what keeps the anime proportions believable
     const want = 1.69 * (s.scale || 1) * (L.size || 1);
-    this.k = THREE.MathUtils.clamp(want / this.tpl.height, 0.8, 1.12);
+    this.k = THREE.MathUtils.clamp(want / this.tpl.height, 0.55, 1.35); // (the far figure was sized to match: crowdModels.js)
     // its own place in the loops, so neighbours don't move in step
     const ph = ((s.phase || 0) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
     // the instanced walker's left thigh is furthest forward at phase 3π/2: carry its stride over
@@ -687,7 +702,9 @@ export class NearCrowd {
   }
   // the model a look gets: its sex, then its style, then a stable pick from its signature
   entryFor(L) {
-    if (L._vrm !== undefined) return L._vrm && !L._vrm.failed && L._vrm.key !== this.view.walk?.ch?.key ? L._vrm : (L._vrm = undefined, this.entryFor(L));
+    // fitted when the look was made (its far figure is cut to match); the player's own outfit stays instanced
+    if (L._vrm) return !L._vrm.failed && L._vrm.key !== this.view.walk?.ch?.key ? L._vrm : null;
+    if (L._vrm === null) return null;
     const pool = this.pool().filter((e) => e.fem === !!L.fem);
     if (!pool.length) { L._vrm = null; return null; }
     const ws = pool.map((e) => (e.arch ? e.arch[L.arch] || 0.3 : 1));

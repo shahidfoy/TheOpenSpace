@@ -122,10 +122,12 @@ export class StreetFight {
       const T = TYPES[type], a = (i / comp.length) * Math.PI * 2 + Math.random() * 0.4, r = 1.3 + Math.random() * 0.8;
       const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
       const look = randomLook(false);
-      look.jacketOn = true; look.hood = Math.random() < 0.5; look.jacket = new THREE.Color(style.col);
-      if (look.outfit === 'suit') { look.outfit = 'casual'; look.legs = new THREE.Color(0x1c1d22); }
-      Object.assign(look, { top: look.hood ? 'hoodie' : 'jacket', tie: false, hat: null, faceMask: null, phones: false, scarf: false }); // the crew's colours
-      if (look.bottom === 'longSkirt' || look.bottom === 'skirt') { look.bottom = 'wide'; look.outfit = 'casual'; }
+      // the crew's colour on the top, whatever the cut (the look was fitted to its VRoid model, near and far alike:
+      // chars/crowdModels.js); dark legs
+      look.jacketOn = true; look.jacket = new THREE.Color(style.col);
+      if (look.top === 'tee' || look.top === 'shirt' || look.top === 'crop') look.shirt = new THREE.Color(style.col);
+      look.legs = new THREE.Color(0x1c1d22);
+      Object.assign(look, { tie: false, hat: null, faceMask: null, phones: false, scarf: false });
       const th = {
         type, T, crew, pos: new THREE.Vector3(px, this.view.standAtXZ(px, pz), pz), vel: new THREE.Vector3(),
         yaw: Math.atan2(x - px, -(z - pz)), scale: T.scale * (0.97 + Math.random() * 0.06), look, gait: 0, phase: Math.random() * 6,
