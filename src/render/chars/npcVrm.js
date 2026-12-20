@@ -20,9 +20,11 @@ import { vrmRig } from './katana.js';
 // colours. No VRM runtime per figure: no spring bones; the clips play on the clone's normalized rig (kept out of
 // the scene graph) and a few quaternion products per bone carry that onto the skinned bones.
 //
-// Who is drawn here: the K nearest people in view within ~26 m (K from the quality setting), with hysteresis (they
-// leave past 31 m, and a newcomer only displaces someone clearly further away) so nobody flickers between the two.
-// People in poses this tier can't show (lying flat after a hit, holding a weapon, masked fighters) stay instanced.
+// Who is drawn here: the K nearest people in view within ~40 m (K from the quality setting), with hysteresis (they
+// leave past 46 m, and a newcomer only displaces someone clearly further away) so nobody flickers between the two.
+// Street crews (streetFight.js) are drawn here too, ahead of pedestrians and from further off: their weapon in the
+// fist (and its tip reported back for the tell's glint), the crew's bandana over the face, the fight's arm poses,
+// and the fall when they go down. Only pedestrians knocked flat by a car stay instanced.
 
 const POOL = [
   // street-plausible outfits only (no swimsuits, costumes, bare feet or the revealing ones), weighted by the
@@ -34,7 +36,8 @@ const POOL = [
   { key: 'emo:hoodie', file: 'emo.vrm', fem: false, arch: null, cleanFace: true }, // (without his face paint: a passer-by, not Kuro)
 ];
 const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
-const IN = 26, OUT = 31, SWAP_MARGIN = 4; // metres
+const IN = 40, OUT = 46, SWAP_MARGIN = 4; // metres
+const IN_F = 45, OUT_F = 55, MAX_F = 10;   // fighters: from further off, and up to this many on top of the crowd's K
 const SKIN_REF = new THREE.Color(0xf6dccb); // the models' own skin, roughly (a look's skin tints relative to it)
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
@@ -274,7 +277,8 @@ async function buildTemplate(entry) {
     vrm.scene.updateMatrixWorld(true);
   }
   const ankle = vrm.humanoid.getRawBoneNode('leftFoot')?.getWorldPosition(_v).y ?? 0.08, toes = vrm.humanoid.getRawBoneNode('leftToes')?.getWorldPosition(_v).y ?? 0.02;
-  const tpl = { entry, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name };
+  const tpl = { entry, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
+    rFore: vrm.humanoid.getRawBoneNode('rightLowerArm')?.name, head: vrm.humanoid.getRawBoneNode('head')?.name };
   return tpl;
 }
 export const __template = (e) => template(e); // (QA hooks: build a template, make a figure)
@@ -285,6 +289,18 @@ function template(entry) {
 
 // ---------------------------------------------------------------- one figure (a pooled clone of a template)
 const PHONE_GEO = new THREE.BoxGeometry(0.075, 0.15, 0.012), PHONE_MAT = new THREE.MeshLambertMaterial({ color: 0x1a1b20 });
+// the crews' kit, along +y from the grip (the fist at the origin): length, and the geometry
+const WEAPONS = {
+  bat: [0.8, () => new THREE.CylinderGeometry(0.034, 0.02, 0.8, 10).translate(0, 0.32, 0)],
+  pipe: [0.95, () => new THREE.CylinderGeometry(0.026, 0.026, 0.95, 8).translate(0, 0.4, 0)],
+  knife: [0.26, () => mergeGeometries([new THREE.BoxGeometry(0.03, 0.18, 0.006).translate(0, 0.13, 0), new THREE.BoxGeometry(0.032, 0.1, 0.034).translate(0, -0.01, 0)])],
+  pistol: [0.2, () => mergeGeometries([new THREE.BoxGeometry(0.034, 0.2, 0.05).translate(0, 0.08, 0.0), new THREE.BoxGeometry(0.03, 0.05, 0.11).translate(0, 0.0, -0.04)])],
+};
+const WEAPON_GEO = {};
+const weaponGeo = (k) => (WEAPON_GEO[k] ||= WEAPONS[k][1]());
+// the bandana: the lower half of the face, around the head's centre (the face is +z in the figure's frame)
+const MASK_GEO = new THREE.SphereGeometry(0.135, 16, 6, Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.52, Math.PI * 0.3);
+const _hw = new THREE.Vector3(), _ew = new THREE.Vector3(), _fw = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 
 class Figure {
   constructor(tpl) {
@@ -337,6 +353,10 @@ class Figure {
     this.phone.visible = false;
     const hand = tpl.rHand && scene.getObjectByName(tpl.rHand);
     if (hand) { hand.add(this.phone); this.phone.position.set(0.075, 0.0, -0.03); this.phone.rotation.set(0, 0, Math.PI / 2); }
+    this.handN = hand || null;
+    this.foreN = tpl.rFore && scene.getObjectByName(tpl.rFore);
+    this.headN = tpl.head && scene.getObjectByName(tpl.head);
+    this.weapon = null; this.weaponKind = null; this.mask = null;
     this.mixer = new THREE.AnimationMixer(this.rig);
     this.act = {};
     for (const [n, c] of Object.entries(tpl.clips)) { const a = this.mixer.clipAction(c); a.play(); a.setEffectiveWeight(n === 'idle' ? 1 : 0); this.act[n] = a; }
@@ -440,12 +460,48 @@ class Figure {
     }
     const head = n('head');
     if (head && (s.look2 || s.turn)) { _e.set(-(s.look2 || 0), s.turn || 0, 0); head.quaternion.multiply(_q.setFromEuler(_e)); }
-    this.phone.visible = s.film > 0 || !!s.phone;
+    this.phone.visible = (s.film > 0 || !!s.phone) && !s.weapon;
     this.transfer();
-    // place it
-    R.position.set(s.pos.x, s.pos.y, s.pos.z);
-    R.rotation.set(0, Math.PI - s.yaw, 0); // the pedestrians' yaw (0 = facing -z) vs the VRM's +z forward
+    // place it; a fighter going down falls over (the instanced kit's spin, the same way round)
+    R.position.set(s.pos.x, s.pos.y + (s.spin ? 0.1 : 0), s.pos.z);
+    R.rotation.set(s.spin || 0, Math.PI - s.yaw, 0, 'YXZ'); // the pedestrians' yaw (0 = facing -z) vs the VRM's +z forward
     R.scale.setScalar(k);
+    this.gear(s);
+  }
+  // a fighter's weapon and bandana (children of the root, placed from the posed bones each frame)
+  gear(s) {
+    const R = this.root;
+    if (s.weapon !== this.weaponKind) {
+      if (this.weapon) { this.weapon.removeFromParent(); this.weapon.material.dispose(); this.weapon = null; }
+      this.weaponKind = s.weapon || null;
+      if (this.weaponKind && WEAPONS[this.weaponKind]) {
+        this.weapon = new THREE.Mesh(weaponGeo(this.weaponKind), new THREE.MeshLambertMaterial({ color: 0x2b2c31 }));
+        this.weapon.castShadow = true; R.add(this.weapon);
+      }
+    }
+    if (s.mask && !this.mask) { this.mask = new THREE.Mesh(MASK_GEO, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })); R.add(this.mask); }
+    if (this.mask) this.mask.visible = !!s.mask;
+    if (!this.weapon && !this.mask?.visible) return;
+    R.updateMatrixWorld(true);
+    if (this.weapon && this.handN && this.foreN) {
+      // in the fist, carrying on from the forearm and tipped forward (as the instanced kit holds it)
+      this.handN.getWorldPosition(_hw); this.foreN.getWorldPosition(_ew);
+      R.worldToLocal(_hw); R.worldToLocal(_ew);
+      _fw.subVectors(_hw, _ew).normalize();
+      _fw.z += s.weapon === 'pistol' ? 0.9 : 0.45; _fw.normalize();
+      const W = this.weapon;
+      W.position.copy(_hw).addScaledVector(_fw, 0.03);
+      W.quaternion.setFromUnitVectors(_up, _fw);
+      W.material.color.copy(s.weaponC || _c.set(s.weapon === 'bat' ? 0x6b4a2c : 0x2b2c31));
+      // the business end, back in the world: the tell's glint and the gunner's laser start there
+      if (s.src?.tip) s.src.tip.copy(_hw).addScaledVector(_fw, WEAPONS[s.weapon][0]).applyMatrix4(R.matrixWorld);
+    }
+    if (this.mask?.visible && this.headN) {
+      this.headN.getWorldPosition(_hw); R.worldToLocal(_hw);
+      this.mask.position.set(_hw.x, _hw.y + 0.085, _hw.z + 0.005);
+      this.mask.scale.set(1.08, 1.05, 1.12);
+      this.mask.material.color.copy(s.mask);
+    }
   }
   transfer() {
     for (const b of this.bones) b.rawN.quaternion.copy(b.A).multiply(b.normN.quaternion).multiply(b.B);
@@ -469,7 +525,8 @@ export class NearCrowd {
     this.enabled = true;
     this.stats = { figures: 0, ms: 0 };
   }
-  get K() { const q = this.view.app?.quality; return q === 'low' ? 4 : q === 'ultra' ? 9 : 8; }
+  get K() { const q = this.view.app?.quality; return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : 9; }
+  get KF() { return this.view.app?.quality === 'low' ? 5 : MAX_F; }
 
   begin() {
     this.nc = 0; this.created = 0;
@@ -502,7 +559,7 @@ export class NearCrowd {
   }
   // the models in use, without the outfit the player is wearing right now
   pool() { const me = this.view.walk?.ch?.key; return POOL.filter((e) => e.key !== me && !e.failed); }
-  eligible(s) { return !!s.look && !s.weapon && !(s.spin > 0) && !s.mask && !(s.down > 0) && this.enabled; }
+  eligible(s) { return !!s.look && !(s.down > 0) && this.enabled; }
 
   // PeopleRenderer.draw asks first: true means this tier draws s
   take(s) {
@@ -513,16 +570,17 @@ export class NearCrowd {
     if (sl) {
       if (sl.leaving || !this.eligible(s)) { sl.leaving = true; return false; }
       sl.fedNow = true; sl.d = d;
-      const st = sl.state;
+      const st = sl.state; st.src = s;
       st.pos.x = s.pos.x; st.pos.y = s.pos.y; st.pos.z = s.pos.z;
       for (const k of STATE_KEYS) st[k] = s[k];
       return true;
     }
-    if (d < IN && this.eligible(s)) {
+    const F = !!s.weapon;
+    if (d < (F ? IN_F : IN) && this.eligible(s)) {
       _sph.center.set(s.pos.x, s.pos.y + 0.9, s.pos.z); _sph.radius = 1.1;
       if (_frus.intersectsSphere(_sph)) {
         const c = (this.cands[this.nc] ||= { look: null, d: 0, s: { pos: { x: 0, y: 0, z: 0 } } });
-        c.look = L; c.d = d;
+        c.look = L; c.d = d; c.F = F; c.s.src = s;
         c.s.pos.x = s.pos.x; c.s.pos.y = s.pos.y; c.s.pos.z = s.pos.z;
         for (const k of STATE_KEYS) c.s[k] = s[k];
         this.nc++;
@@ -542,7 +600,7 @@ export class NearCrowd {
         sl.fig.pose(sl.state, dt);
         _sph.center.set(sl.state.pos.x, sl.state.pos.y + 0.9, sl.state.pos.z); _sph.radius = 1.2;
         sl.fig.root.visible = _frus.intersectsSphere(_sph);
-        if (sl.d > OUT) sl.leaving = true;
+        if (sl.d > (sl.F ? OUT_F : OUT)) sl.leaving = true;
       } else {
         sl.fig.root.visible = false;
         // (missing since it was last fed: a renderer pass can come without it, e.g. a second pass in a frame)
@@ -554,7 +612,7 @@ export class NearCrowd {
     // (fewer allowed now, e.g. the quality went down: the furthest go back to the crowd)
     while (this.live() > this.K) {
       let far = null;
-      for (const sl of this.slots.values()) if (!sl.leaving && (!far || sl.d > far.d)) far = sl;
+      for (const sl of this.slots.values()) if (!sl.leaving && !sl.F && (!far || sl.d > far.d)) far = sl;
       far.leaving = true;
     }
     if (this.nc) {
@@ -562,12 +620,19 @@ export class NearCrowd {
       for (let i = 0; i < this.nc; i++) C.push(this.cands[i]);
       C.sort(byD);
       let added = 0;
+      // fighters first, on slots of their own (up to KF); then the crowd
       for (let i = 0; i < C.length; i++) {
         const c = C[i];
+        if (!c.F || this.live(true) >= this.KF) continue;
+        if (this.assign(c)) added++;
+      }
+      for (let i = 0; i < C.length; i++) {
+        const c = C[i];
+        if (c.F) continue;
         if (added >= 2) break;
         if (this.live() >= this.K) {
           let far = null;
-          for (const sl of this.slots.values()) if (!sl.leaving && sl.fedNow && (!far || sl.d > far.d)) far = sl;
+          for (const sl of this.slots.values()) if (!sl.leaving && !sl.F && sl.fedNow && (!far || sl.d > far.d)) far = sl;
           if (!far || c.d > far.d - SWAP_MARGIN) break;
           far.leaving = true;
         }
@@ -589,7 +654,8 @@ export class NearCrowd {
     this.stats.ms = smooth(this.stats.ms, this.stats.last, 0.1);
   }
 
-  live() { let n = 0; for (const sl of this.slots.values()) if (!sl.leaving) n++; return n; }
+  // the figures in use: the crowd's (F false) or the fighters'
+  live(F = false) { let n = 0; for (const sl of this.slots.values()) if (!sl.leaving && !!sl.F === F) n++; return n; }
   // a figure for this look: the model its look calls for, from the pool if one is free
   assign(c) {
     const L = c.look;
@@ -601,14 +667,15 @@ export class NearCrowd {
     if (i >= 0) fig = this.free.splice(i, 1)[0];
     else {
       if (this.created >= 1) return false; // one new clone per frame
-      while (this.slots.size + this.free.length >= this.K + 3 && this.free.length) this.free.shift().dispose();
+      while (this.slots.size + this.free.length >= this.K + this.KF + 3 && this.free.length) this.free.shift().dispose();
       fig = new Figure(entry.tpl);
       this.created = (this.created || 0) + 1;
       this.group.add(fig.root);
     }
     const state = { pos: { x: c.s.pos.x, y: c.s.pos.y, z: c.s.pos.z } };
     for (const k of STATE_KEYS) state[k] = c.s[k];
-    this.slots.set(L, { fig, state, fedNow: false, stale: 0, leaving: false, dressed: false, d: c.d, t: 0 });
+    state.src = c.s.src;
+    this.slots.set(L, { fig, state, F: c.F, fedNow: false, stale: 0, leaving: false, dressed: false, d: c.d, t: 0 });
     return true;
   }
   release(L) {
@@ -649,5 +716,5 @@ export class NearCrowd {
 }
 const byD = (a, b) => a.d - b.d;
 const SEAT_LEGS = [['leftUpperLeg', 1.52, 1.7, -0.3], ['rightUpperLeg', 1.52, 1.55, 0.3], ['leftLowerLeg', -1.5, -2.3, 0], ['rightLowerLeg', -1.5, -2.2, 0], ['leftFoot', 0.05, 0.6, 0], ['rightFoot', 0.05, 0.6, 0]];
-const STATE_KEYS = ['yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'mask', 'down'];
+const STATE_KEYS = ['yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'weaponC', 'mask', 'down'];
 export { Figure as __Figure };
