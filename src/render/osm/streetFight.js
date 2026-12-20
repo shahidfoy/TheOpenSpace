@@ -160,6 +160,8 @@ export class StreetFight {
   aggro(crew) {
     if (crew.state !== 'idle') return;
     crew.state = 'fight';
+    // an opening beat: they square up and come in one after another, not all at once
+    crew.thugs.filter((t) => t.alive).forEach((t, i) => { t.cd = Math.max(t.cd || 0, 1.1 + i * 0.7 + Math.random() * 0.3); });
     const lead = crew.thugs.find((t) => t.alive);
     if (lead) this.fx('shout', { th: lead, text: SHOUTS[(Math.random() * SHOUTS.length) | 0] });
     this.fx('banner', { text: 'STREET FIGHT', sub: crew.style.name, col: '#' + new THREE.Color(crew.style.col).getHexString() });
@@ -293,6 +295,9 @@ export class StreetFight {
   }
 
   hurt(dmg, th) {
+    // a beat of grace after each hit: blows that land on top of it (two at once, a shot as you reel) only graze
+    if (this.graceT > 0) dmg *= 0.35;
+    this.graceT = 0.55;
     this.hp -= dmg; this.hurtT = 0; this.combo = 0;
     this.fx('hurt', { k: Math.min(1, dmg / 25) });
     haptic?.('medium');
@@ -394,6 +399,7 @@ export class StreetFight {
     this.updateImpacts(real);
     this.counterT = Math.max(0, this.counterT - real);
     this.assistT = Math.max(0, this.assistT - real);
+    this.graceT = Math.max(0, (this.graceT || 0) - dt);
     for (const p of this.pending) { p.t -= real; if (p.t <= 0) p.run(); }
     this.pending = this.pending.filter((p) => p.t > 0);
     this.comboT -= real; if (this.comboT <= 0) this.combo = 0;
@@ -420,13 +426,18 @@ export class StreetFight {
     }
     if (this.lock && (!this.lock.alive || Math.hypot(this.lock.pos.x - me.x, this.lock.pos.z - me.z) > 26)) this.lock = null;
     const cols = this.view.walk.cols;
+    // who may swing: two at a time across every crew on you (a second crew joining in doesn't double it)
+    let melee = 0;
+    for (const crew of this.crews) for (const t of crew.thugs) if (t.alive && (t.state === 'wind' || t.state === 'strike' || t.state === 'charge')) melee++;
     for (const crew of this.crews) {
       crew.t += dt;
       const dC = Math.hypot(crew.x - me.x, crew.z - me.z);
       if (crew.state === 'idle' && P && dC < (crew.job ? 20 : 15)) this.aggro(crew);
-      let melee = 0;
-      for (const t of crew.thugs) if (t.alive && (t.state === 'wind' || t.state === 'strike' || t.state === 'charge')) melee++;
-      for (const th of crew.thugs) this.think(th, dt, me, P, sword, car, crew, melee < 2);
+      for (const th of crew.thugs) {
+        const was = th.state;
+        this.think(th, dt, me, P, sword, car, crew, melee < 2);
+        if (was !== th.state && (th.state === 'wind' || th.state === 'charge') && was !== 'wind') melee++;
+      }
       // keep apart, out of the buildings
       for (const th of crew.thugs) {
         if (th.state === 'down') continue;

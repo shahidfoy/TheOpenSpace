@@ -1004,11 +1004,11 @@ body.photo-mode .radio-banner, body.photo-mode .toasts { display: none !importan
 .fh-cutin span.pic { width: 96px; height: 96px; flex: none; background: #111 center 18% / cover no-repeat; border: 4px solid #111; clip-path: polygon(12% 0, 100% 0, 88% 100%, 0 100%); filter: none; }
 /* the squad: three slanted portrait cards under your health, the one you play raised and lit in their colour */
 .fh-squad { position: absolute; left: 12px; top: calc(var(--top, 0px) + 132px); display: flex; gap: 6px; pointer-events: auto; }
-.fh-mem { position: relative; width: 64px; height: 78px; padding: 0; border: 0; background: #111; color: #fff; cursor: pointer; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); opacity: 0.72; transform: translateY(4px); transition: transform 0.12s, opacity 0.12s; font-family: var(--mono, monospace); }
+.fh-mem { position: relative; width: 78px; height: 78px; padding: 0; border: 0; background: #111; color: #fff; cursor: pointer; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); opacity: 0.72; transform: translateY(4px); transition: transform 0.12s, opacity 0.12s; font-family: var(--mono, monospace); }
 .fh-mem.on { opacity: 1; transform: translateY(0); box-shadow: inset 0 -4px 0 var(--c); }
 .fh-mem .pic { position: absolute; inset: 0 0 20px; background: #222 center 15% / cover no-repeat; }
 .fh-mem.on .pic { box-shadow: inset 0 0 0 2px var(--c); }
-.fh-mem b { position: absolute; left: 6px; right: 4px; bottom: 9px; font: 900 italic 10px/1 var(--display, 'Arial Black', sans-serif); text-align: left; text-shadow: 1px 1px 0 #000; white-space: nowrap; overflow: hidden; }
+.fh-mem b { position: absolute; left: 6px; right: 11px; bottom: 9px; font: 900 italic 10px/1 var(--display, 'Arial Black', sans-serif); text-align: left; text-shadow: 1px 1px 0 #000; white-space: nowrap; overflow: hidden; }
 .fh-mem small { position: absolute; left: 6px; bottom: 1px; font-size: 7px; letter-spacing: 1px; color: var(--c); }
 .fh-mem .key { position: absolute; right: 6px; top: 2px; font: 900 italic 13px/1 var(--display, 'Arial Black', sans-serif); color: #fff; -webkit-text-stroke: 1px #111; }
 .fh-mem .hp { position: absolute; left: 4px; right: 4px; bottom: 20px; height: 4px; background: rgba(0,0,0,0.6); }
