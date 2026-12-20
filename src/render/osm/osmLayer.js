@@ -40,6 +40,7 @@ const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.5
   23: [0.5, 1.5], 24: [0.3, 1.8], 28: [0.5, 1.4], 29: [0.5, 0.9], 31: [0.06, 2.8], // (+ display cases, sign stands, cabinets, bins, signposts)
   36: [0.55, 1.95], 38: [0.26, 1.3], 44: [0.26, 0.5], 46: [0.08, 0.85], 48: [0.17, 0.8] }; // (+ the second machine, post boxes, tall pots, kerb posts, ashtrays)
 const Z = 14, N = 2 ** Z;
+const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
 const MAX_INFLIGHT = 6;
@@ -69,6 +70,9 @@ export class OsmLayer {
     this.landmarks = new Landmarks(this, this.U, ramp);
     setVehicleLook(this.U, ramp); // the hero cars shade like the street
     this.signMats = new Set();
+    // where the ground is built up, over the ring of tiles (the terrain paves only there): UM x UM per tile
+    this.urban = { tex: new THREE.DataTexture(new Uint8Array(5 * UM * 5 * UM), 5 * UM, 5 * UM, THREE.RedFormat, THREE.UnsignedByteType), rect: new THREE.Vector4(2, 2, 1, 0), cx: null, cy: null };
+    this.urban.tex.magFilter = this.urban.tex.minFilter = THREE.LinearFilter; this.urban.tex.needsUpdate = true;
     this.sign = { mesh: null, at: new THREE.Vector3(1e9, 0, 0), origin: null, wait: 0 };
     this.info = { tiles: 0, buildings: 0, loading: 0, error: null };
     this.worker = null;
@@ -97,6 +101,28 @@ export class OsmLayer {
     if (e.data.error) { t.state = 'error'; t.retryAt = performance.now() + 15000; this.info.error = e.data.error; return; }
     t.data = e.data;
     t.state = 'ready';
+  }
+
+  // the built-up mask of the tiles around (cx, cy) in one texture (mercator rect: x0, y0, size; see the terrain)
+  updateUrban(cx, cy) {
+    const U = this.urban, R = 2, W = (2 * R + 1) * UM;
+    let fresh = U.cx !== cx || U.cy !== cy;
+    for (let dy = -R; dy <= R && !fresh; dy++) for (let dx = -R; dx <= R; dx++) {
+      const t = this.tiles.get(`${(((cx + dx) % N) + N) % N}/${cy + dy}`);
+      if (t?.data?.urban && !t.urbanIn) { fresh = true; break; }
+    }
+    if (!fresh) return;
+    const D = U.tex.image.data; D.fill(0);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const t = this.tiles.get(`${(((cx + dx) % N) + N) % N}/${cy + dy}`), m = t?.data?.urban;
+      if (!m) continue;
+      t.urbanIn = true;
+      const ox = (dx + R) * UM, oy = (dy + R) * UM;
+      for (let j = 0; j < UM; j++) D.set(m.subarray(j * UM, j * UM + UM), (oy + j) * W + ox);
+    }
+    U.tex.needsUpdate = true;
+    U.cx = cx; U.cy = cy;
+    U.rect.set((cx - R) / N, (cy - R) / N, (2 * R + 1) / N, 1);
   }
 
   tileSize(y) { return (CIRC * Math.cos(latOfRow(y + 0.5) * (Math.PI / 180))) / N; }
@@ -168,6 +194,7 @@ export class OsmLayer {
       }
       if (t.mesh && t.origin !== this.view.origin) this.place(t);
     }
+    this.updateUrban(cx, cy);
     // drop meshes that left the ring; forget their data a while later
     let nb = 0, nt = 0, loading = 0, propsBuilt = false;
     // how far detail is drawn, by quality (phones default to HIGH): small street furniture (bikes, bins, cones,
@@ -192,13 +219,15 @@ export class OsmLayer {
             if (near) for (const cg of t.props.children) {
               const cc = cg.userData.cell;
               if (!cc) continue;
-              const cd = Math.hypot(camPos.x - c.x - cc.x, camPos.z - c.z - cc.z);
+              // (the vegetation's cells, cc.half: measured from their nearest edge)
+              const cd = cc.half ? Math.hypot(Math.max(0, Math.abs(camPos.x - c.x - cc.x) - cc.half), Math.max(0, Math.abs(camPos.z - c.z - cc.z) - cc.half))
+                : Math.hypot(camPos.x - c.x - cc.x, camPos.z - c.z - cc.z);
               cg.visible = cd < propFar;
               if (cg.visible) for (const m of cg.children) {
                 if (m.userData.small == null) { const g = m.geometry; if (!g) { m.userData.small = false; continue; } g.boundingBox || g.computeBoundingBox(); m.userData.small = g.boundingBox.max.y - g.boundingBox.min.y < 2.5; }
                 let vis = !m.userData.small || cd < smallFar;
                 // detailed props in the cells near you, the light kit pieces farther out
-                if (m.userData.lod) vis &&= (m.userData.lod === 'near') === (cd < hqFar);
+                if (m.userData.lod) vis &&= (m.userData.lod === 'near') === (cd < (m.userData.lodD ?? hqFar));
                 m.visible = vis;
               }
             }
@@ -531,7 +560,12 @@ export class OsmLayer {
   // street furniture for one tile
   buildProps(t) {
     const S = t.S, { b, rd } = t.data;
-    const props = this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {});
+    // the wild ground for the vegetation: the city mask and the satellite photo's colour (vegetation.js)
+    const q = this.view.app?.quality || 'ultra';
+    const env = { S, urban: t.data.urban, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' ? 0.45 : 0.25,
+      color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
+    this.props.quality ||= () => this.view.app?.quality || 'ultra';
+    const props = this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
     t.mesh.add(props);
     t.props = props;

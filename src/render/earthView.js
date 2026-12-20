@@ -169,6 +169,8 @@ function dropTowers(H, r) {
 }
 const hc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
 const hg = hc.getContext('2d', { willReadFrequently: true });
+const cc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(64, 64) : Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
+const cg = cc.getContext('2d', { willReadFrequently: true }); // (the imagery's colour, for the vegetation: groundColor)
 async function loadTile(t) {
   inflight++;
   const tz = Math.min(t.z, 14); // terrain tiles stop at z15; z14 is plenty
@@ -271,6 +273,10 @@ const TERRAIN_FRAG = /* glsl */ `
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
 uniform vec4 uHole; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform vec4 uCities[4]; uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
+uniform sampler2D uUrban; uniform vec4 uUrbanRect;
+float tHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float tNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 ${CLOUD_LIB}
 float gridLine(float x, float s, float w){ float d = abs(fract(x / s + 0.5) - 0.5) * s; return 1.0 - smoothstep(w, w + fwidth(x) * 1.5, d); }
 varying vec2 vUv; varying vec2 vMerc; varying vec2 vGeo; varying float vWater; varying vec3 vN; varying vec3 vW; varying float vDist;
@@ -278,12 +284,32 @@ void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
   vec3 albedo = uHasMap > 0.5 ? texture2D(uMap, uMapXf.xy + vUv * uMapXf.z).rgb : texture2D(uGlobal, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   // down in the streets, the satellite photo under the city is redrawn in the street palette: green stays
-  // green (parks, gardens), everything else becomes pale paving, so it sits with the drawn buildings and roads
+  // green (parks, gardens), everything else becomes pale paving, so it sits with the drawn buildings and roads.
+  // Only where it is built up (the OSM layer's city mask): open country, mountains and coasts get natural ground
   float kSt = 0.0;
   if (uStreet > 0.0) {
     float k = uStreet * (1.0 - smoothstep(700.0, 2600.0, vDist)) * (1.0 - vWater);
     float g = albedo.g - max(albedo.r, albedo.b);
     float lum = dot(albedo, vec3(0.3, 0.59, 0.11));
+    vec2 uq = (vMerc - uUrbanRect.xy) / uUrbanRect.z;
+    float urb = uUrbanRect.w > 0.5 && uq.x > 0.0 && uq.y > 0.0 && uq.x < 1.0 && uq.y < 1.0 ? smoothstep(0.15, 0.6, texture2D(uUrban, uq).r) : 0.0;
+    // natural ground, in the street's flat anime palette: grass where the photo is green, bare earth where it is
+    // brown, rock on steep or grey ground, snow where it is white; mottled close up (clumps, patches, stones)
+    vec3 Nn = normalize(vN);
+    float steep = smoothstep(0.62, 0.86, 1.0 - Nn.y);
+    // (winter lawns and dry meadows are barely green in the photo: anything not clearly brown or grey reads as grass)
+    float green = smoothstep(-0.035, 0.02, g) * smoothstep(0.09, 0.03, albedo.r - albedo.b);
+    float snow = smoothstep(0.52, 0.7, lum) * (1.0 - green);
+    float m1 = 0.6 * tNoise(vW.xz / 9.0) + 0.4 * tNoise(vW.xz / 3.7), m2 = tNoise(vW.xz / 1.3), m3 = tNoise(vW.xz / 31.0);
+    float nFade = 1.0 - smoothstep(60.0, 420.0, vDist);
+    vec3 grassC = mix(vec3(0.17, 0.33, 0.1), vec3(0.4, 0.53, 0.17), clamp(lum * 3.2 + (m3 - 0.5) * 0.5, 0.0, 1.0));
+    grassC *= 1.0 + nFade * (0.1 * (m1 - 0.5) + 0.06 * (m2 - 0.5));
+    vec3 earthC = mix(vec3(0.42, 0.33, 0.23), vec3(0.66, 0.56, 0.42), clamp(lum * 2.6, 0.0, 1.0)) * (1.0 + nFade * 0.08 * (m1 - 0.5));
+    vec3 rockC = mix(vec3(0.33, 0.32, 0.31), vec3(0.6, 0.58, 0.55), clamp(lum * 2.2 + (m3 - 0.5) * 0.4, 0.0, 1.0));
+    rockC *= 1.0 - nFade * 0.14 * smoothstep(0.66, 0.76, m2); // loose stones
+    vec3 nat = mix(earthC, grassC, green);
+    nat = mix(nat, rockC, max(steep, smoothstep(0.08, 0.0, abs(albedo.r - albedo.b)) * (1.0 - green) * 0.6));
+    nat = mix(nat, vec3(0.9, 0.92, 0.96) * (0.95 + 0.05 * m1), snow);
     // (as pale as the drawn pavements: the leftover ground between roads must read as more pavement, not holes)
     vec3 pave = vec3(0.56, 0.55, 0.52) * (0.92 + 0.16 * clamp(lum * 3.0, 0.0, 1.0));
     // plaza paving close up: 1.2 m slabs in a running bond, each a touch lighter or darker, with dark joints
@@ -294,7 +320,8 @@ void main(){
     float tj = max(1.0 - smoothstep(0.0, 0.04 + tw.x, min(tf.x, 1.0 - tf.x)), 1.0 - smoothstep(0.0, 0.07 + tw.y, min(tf.y, 1.0 - tf.y)));
     float th = fract(sin(dot(tc, vec2(12.9898, 78.233))) * 43758.5453);
     pave *= 1.0 + tFade * (0.08 * (th - 0.5) - 0.12 * tj);
-    albedo = mix(albedo, mix(pave, vec3(0.13, 0.3, 0.08), smoothstep(0.0, 0.035, g)), k);
+    vec3 town = mix(pave, vec3(0.13, 0.3, 0.08), smoothstep(0.0, 0.035, g));
+    albedo = mix(albedo, mix(nat, town, urb), k);
     kSt = k;
   }
   vec3 N = normalize(vN), L = normalize(uSun);
@@ -810,7 +837,7 @@ export class EarthView {
       uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex },
-      uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uStreet: { value: 0 }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
+      uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
     };
     return (this.levelMats[i] = u);
   }
@@ -962,6 +989,23 @@ export class EarthView {
   groundAt(p) {
     const g = unproject(this.origin, p.x, p.z);
     return this.groundHeight(g.lat, g.lon);
+  }
+
+  // the satellite photo's colour (rgb 0..1) under (lat, lon), from the finest loaded imagery tile at z12 or finer
+  // (each tile's pixels read once, at 64 px); null where none has loaded
+  groundColor(lat, lon) {
+    for (let z = Math.min(16, this.zc || 14); z >= 12; z--) {
+      const [fx, fy] = tileXY(lat, lon, z);
+      const t = CACHE.get(`${z}/${Math.floor(fx) % 2 ** z}/${Math.floor(fy)}`);
+      const img = t?.tex?.image;
+      if (!img) continue;
+      if (!t.px) {
+        try { cg.drawImage(img, 0, 0, 64, 64); t.px = cg.getImageData(0, 0, 64, 64).data; } catch { continue; }
+      }
+      const i = Math.min(63, Math.floor((fx % 1) * 64)), j = Math.min(63, Math.floor((fy % 1) * 64)), k = (j * 64 + i) * 4;
+      return [t.px[k] / 255, t.px[k + 1] / 255, t.px[k + 2] / 255];
+    }
+    return null;
   }
 
   groundHeight(lat = this.info.lat, lon = this.info.lon, raw = false) {

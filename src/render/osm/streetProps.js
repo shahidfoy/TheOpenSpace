@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMaterial, lineMaterial, glowMaterial } from './osmShaders.js';
 import { streetHq, streetKit, loadStreetKit } from './streetKit.js';
+import { vegKit, loadVeg, climate, speciesFor, wildDensity } from './vegetation.js';
 
 // STREET FURNITURE AND SHOP SIGNS for one OSM tile: rounded anime trees, street lamps, utility poles with
 // overhead wires (Asia and the Americas), and a sign over every real shop with its real name from OSM.
@@ -106,7 +107,13 @@ const ITEM = ['tree', 'conifer', 'lamp', 'pole', 'shrub', 'vending', 'bicycle', 
   'roof_ac', // (rooftop AC plant, osmWorker.js)
   // the dressing pass: second variants (so neighbours differ) and more street furniture (osmWorker.js shopfronts)
   'vending_b', 'bicycle_b', 'post_box', 'guardrail', 'bench', 'nobori', 'nobori_b', 'garbage_net', 'plant_tall',
-  'styro_garden', 'delineator', 'fire_buckets', 'ashtray'];
+  'styro_garden', 'delineator', 'fire_buckets', 'ashtray',
+  // the park and wood plants (osmWorker.js greenery): their species come from vegetation.js; without it the kit's
+  // tree, conifer and shrub
+  'tree_park', 'tree_wood', 'conifer_wood', 'shrub_park'];
+const PLAIN = { 49: 0, 50: 0, 51: 1, 52: 4 };
+const HABITAT = { 0: 'street', 1: 'conifer', 4: 'planter', 49: 'park', 50: 'wood', 51: 'conifer', 52: 'shrub' };
+const VEG_CELL = 200; // m: the vegetation's own cells (finer than CELL: the near models are drawn only close by)
 const ROOFTOP = (type) => type === 16 || type === 17 || type === 35; // water towers, tanks and AC plant stand on a roof
 const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
 const BAGS = [[0.16, 0.16, 0.18], [0.2, 0.2, 0.22], [0.85, 0.85, 0.82], [0.25, 0.4, 0.7]];
@@ -155,6 +162,7 @@ export class StreetProps {
     this.glowMat = glowMaterial(U, ramp);
     this.wireMat = lineMaterial(U, 0x2a2c30);
     loadStreetKit();
+    loadVeg();
     this.signMat = null;
     this.ramp = ramp;
   }
@@ -167,8 +175,14 @@ export class StreetProps {
   }
 
   // items: [type, x, z, rotY, scale, seed] in tile metres; groundY(x, z) → height
-  build(rd, b, base, groundY, region) {
-    if (streetKit()) return this.buildKit(rd, b, base, groundY, region);
+  // env (optional): the tile's wild ground for the vegetation: { S, urban (osmWorker urbanMask), color(x, z) → rgb
+  // of the satellite photo there or null, density (by quality) }
+  build(rd, b, base, groundY, region, env = null) {
+    if (rd?.items) { // the vegetation's own kinds back to the kit's plain ones (see PLAIN), unless vegetation.js has them
+      const it = rd.items;
+      if (!vegKit() || !streetKit()) for (let i = 0; i < it.length; i += 6) if (PLAIN[it[i]] != null) it[i] = PLAIN[it[i]];
+    }
+    if (streetKit()) return this.buildKit(rd, b, base, groundY, region, env);
     const g = new THREE.Group();
     const items = rd?.items || [];
     const n = items.length / 6;
@@ -217,10 +231,27 @@ export class StreetProps {
   }
 
   // the same street furniture from the Blender kit: per type, an instanced mesh for each of base, tint and glow
-  buildKit(rd, b, base, groundY, region) {
+  buildKit(rd, b, base, groundY, region, env) {
     const K = streetKit();
     const g = new THREE.Group();
-    const items = rd?.items || [];
+    let items = rd?.items || [];
+    // the plants: each tree, conifer and shrub becomes a species for where it stands (vegetation.js), drawn apart
+    // (buildVeg) with the wild plants of the open ground; nothing grows above the tree line
+    const veg = [];
+    if (vegKit()) {
+      const ctx = climate(region.lat ?? 0, region.lon ?? 0), bloom = this.U ? this.U.uSeason.value.y : 0, keep = [];
+      for (let i = 0; i < items.length; i += 6) {
+        const hab = HABITAT[items[i]];
+        if (hab) {
+          const x = items[i + 1], z = items[i + 2], sp = speciesFor(ctx, groundY(x, z), hab, items[i + 5], bloom);
+          if (sp) veg.push(sp, x, z, items[i + 3], Math.min(1.5, Math.max(0.6, items[i + 4])), items[i + 5]);
+          continue;
+        }
+        for (let q = 0; q < 6; q++) keep.push(items[i + q]);
+      }
+      items = keep;
+      if (env) this.wild(env, rd, groundY, ctx, bloom, veg);
+    }
     const n = items.length / 6;
     // the tile is cut into cells (CELL m square), each its own group of instanced meshes, so the layer can hide
     // the cells far from you and the renderer can frustum-cull the ones behind you: a whole tile of trees and
@@ -341,7 +372,9 @@ export class StreetProps {
         m.count++;
       }
     }
+    if (veg.length) this.buildVeg(g, veg, groundY);
     for (const cg of g.children) for (const m of cg.children) {
+      if (m.userData.veg) continue;
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
       m.computeBoundingSphere(); // (frustum culling per cell)
@@ -351,6 +384,101 @@ export class StreetProps {
   }
 
   // a detailed prop's textured toon material (one per model, shared by every tile)
+  // the wild plants of the tile's open ground, from the satellite photo (vegetation.js wildDensity): forest where it
+  // is deep green, meadow where it is light green, dry scrub on brown ground; not in towns, on roads or water
+  wild(env, rd, groundY, ctx, bloom, out) {
+    const S = env.S, step = 16, UMx = 64, dens = env.density ?? 1;
+    let seed = Math.floor((ctx.lat * 1e4 + ctx.lon * 7e3) % 2147483647) || 7;
+    const R = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    // roads and tracks: 8 m cells near them stay clear
+    const G = 8, gn = Math.ceil(S / G), road = new Uint8Array(gn * gn);
+    for (const L of rd?.lines || []) {
+      const P = L.pts, w = (L.hw || 3) + (L.sw || 0) + 2;
+      for (let q = 0; q + 3 < P.length; q += 2) {
+        const len = Math.hypot(P[q + 2] - P[q], P[q + 3] - P[q + 1]), m = Math.max(1, Math.ceil(len / 4));
+        for (let t = 0; t <= m; t++) {
+          const x = P[q] + (P[q + 2] - P[q]) * t / m, z = P[q + 1] + (P[q + 3] - P[q + 1]) * t / m, rr = Math.ceil(w / G);
+          const ci = Math.floor(x / G), cj = Math.floor(z / G);
+          for (let dj = -rr; dj <= rr; dj++) for (let di = -rr; di <= rr; di++) {
+            const a = ci + di, bb = cj + dj;
+            if (a >= 0 && bb >= 0 && a < gn && bb < gn) road[bb * gn + a] = 1;
+          }
+        }
+      }
+    }
+    const clear = (x, z) => { const a = Math.floor(x / G), bb = Math.floor(z / G); return a >= 0 && bb >= 0 && a < gn && bb < gn && !road[bb * gn + a]; };
+    const count = (v) => { const f = v * dens; let k = Math.floor(f); if (R() < f - k) k++; return k; };
+    const area = (step * step) / 100;
+    for (let z0 = 0; z0 < S; z0 += step) for (let x0 = 0; x0 < S; x0 += step) {
+      const cx = x0 + step / 2, cz = z0 + step / 2;
+      const u = env.urban ? env.urban[Math.min(UMx - 1, Math.floor(cz / S * UMx)) * UMx + Math.min(UMx - 1, Math.floor(cx / S * UMx))] / 255 : 0;
+      if (u > 0.3) continue;
+      const rgb = env.color(cx, cz);
+      if (!rgb) continue;
+      const y = groundY(cx, cz), sx = groundY(cx + 4, cz) - y, sz = groundY(cx, cz + 4) - y;
+      const steep = 1 - 1 / Math.sqrt(1 + (sx * sx + sz * sz) / 16);
+      const d = wildDensity(rgb, u, y, ctx, steep);
+      if (!d) continue;
+      for (const [hab, v] of [['wild', d.trees], ['shrub', d.shrubs], ['grass', d.grass]]) {
+        for (let k = count(v * area); k > 0; k--) {
+          const x = x0 + R() * step, z = z0 + R() * step;
+          if (!clear(x, z)) continue;
+          const sp = speciesFor(ctx, y, hab, R(), bloom);
+          if (sp) out.push(sp, x, z, R() * 6.28, 0.75 + R() * 0.5, R());
+        }
+      }
+    }
+  }
+
+  // the plants (vegetation.js species), in VEG_CELL cells: per species the full model near you and the cut-down one
+  // further out (OsmLayer switches them at userData.lodD), each plant a touch lighter or darker than the next
+  buildVeg(g, veg, groundY) {
+    const V = vegKit(), n = veg.length / 6;
+    const key = (x, z) => `${Math.floor(x / VEG_CELL)},${Math.floor(z / VEG_CELL)}`;
+    const counts = new Map();
+    for (let i = 0; i < n; i++) {
+      const k = key(veg[i * 6 + 1], veg[i * 6 + 2]) + '|' + veg[i * 6];
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    const cells = new Map(), meshes = new Map();
+    this.vegMats ||= new Map();
+    const q = this.quality?.() || 'ultra';
+    const lodD = q === 'ultra' ? 120 : q === 'high' ? 80 : q === 'medium' ? 40 : 0; // (m from the cell's edge)
+    for (const [k, cnt] of counts) {
+      const [ck, sp] = k.split('|'), P = V[sp];
+      let cg = cells.get(ck);
+      if (!cg) {
+        const [ix, iz] = ck.split(',').map(Number);
+        cg = new THREE.Group(); cg.userData.cell = { x: (ix + 0.5) * VEG_CELL, z: (iz + 0.5) * VEG_CELL, half: VEG_CELL / 2 };
+        g.add(cg); cells.set(ck, cg);
+      }
+      if (!this.vegMats.has(sp)) this.vegMats.set(sp, propMaterial(this.U, this.ramp, { map: P.map }, 'osm-veg'));
+      const mat = this.vegMats.get(sp), pair = [];
+      for (const [lod, geo] of [['near', P.geo], ['far', P.far]]) {
+        const m = new THREE.InstancedMesh(geo, mat, cnt);
+        m.name = `veg:${sp}:${lod}`; m.count = 0;
+        m.userData.lod = lod; m.userData.lodD = P.kind === 'tree' ? lodD : Math.min(lodD, 25); m.userData.veg = true;
+        m.userData.small = P.kind !== 'tree'; // (shrubs and grass only near you, like the small street furniture)
+        m.castShadow = lod === 'near' && P.kind === 'tree'; m.receiveShadow = true;
+        m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt * 3), 3);
+        cg.add(m); pair.push(m);
+      }
+      meshes.set(k, pair);
+    }
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const sp = veg[i * 6], x = veg[i * 6 + 1], z = veg[i * 6 + 2], rot = veg[i * 6 + 3], sc = veg[i * 6 + 4], seed = veg[i * 6 + 5];
+      const P = V[sp], h = P.h * sc;
+      Q.setFromAxisAngle(up, rot);
+      Sv.set(h * (0.9 + 0.2 * ((seed * 3.7) % 1)), h, h * (0.9 + 0.2 * ((seed * 5.3) % 1)));
+      M.compose(Pv.set(x, groundY(x, z) - 0.08 * Math.min(1, h), z), Q, Sv);
+      const v = 0.86 + 0.24 * ((seed * 11.3) % 1);
+      C.setRGB(v * (0.97 + 0.06 * ((seed * 7.1) % 1)), v, v * (0.95 + 0.06 * ((seed * 2.9) % 1)));
+      for (const m of meshes.get(key(x, z) + '|' + sp)) { m.setMatrixAt(m.count, M); m.setColorAt(m.count, C); m.count++; }
+    }
+    for (const pair of meshes.values()) for (const m of pair) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; m.computeBoundingSphere(); }
+  }
+
   hqMat(v) {
     this.hqMats ||= new Map();
     if (!this.hqMats.has(v)) this.hqMats.set(v, propMaterial(this.U, this.ramp, { map: v.map }, 'osm-hq'));

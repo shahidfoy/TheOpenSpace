@@ -2,6 +2,7 @@
 //
 //   node scripts/tripo-generate.mjs [name ...]      (no names = everything not generated yet)
 //   node scripts/tripo-generate.mjs --hq [name ...]  the detailed street set (cars, furniture, trees) → <assets>/hq/
+//   node scripts/tripo-generate.mjs --veg [name ...] the world's vegetation (species by region) → <assets>/veg/
 //
 // Reads TRIPO_API_KEY from the environment or the untracked .env.local; the key is never printed.
 // Originals land OUTSIDE the repo, like the other source assets:
@@ -14,8 +15,8 @@ import path from 'node:path';
 
 const API = 'https://openapi.tripo3d.ai/v3';
 const MODEL = 'v3.1-20260211';
-const HQ = process.argv.includes('--hq');
-const OUT = path.resolve(process.env.TOS_ASSETS || path.join(process.cwd(), '..', '..', 'game-assets'), HQ ? 'hq' : 'vehicles');
+const HQ = process.argv.includes('--hq'), VEG = process.argv.includes('--veg');
+const OUT = path.resolve(process.env.TOS_ASSETS || path.join(process.cwd(), '..', '..', 'game-assets'), VEG ? 'veg' : HQ ? 'hq' : 'vehicles');
 
 // Generic designs only: no real makes, logos or liveries.
 const NEG = 'logo, text, brand, emblem, license plate, people, driver, rider, ground, base, pedestal';
@@ -61,7 +62,29 @@ export const HQ_ITEMS = {
   barrier: `a yellow and black striped road barrier, ${PROP}`,
   bins: `two street recycling bins, blue and green, ${PROP}`,
 };
-export const ITEMS = HQ ? HQ_ITEMS : {
+// THE VEGETATION: one plant per species, light enough to instance by the thousand (the game picks species by
+// region, latitude, height and terrain: src/render/osm/vegetation.js). Same anime look as the street.
+const PLANT = 'stylized anime open-world game asset, hand-painted textures, clean readable leaf clumps, soft cel-shaded look, single plant, centered, standing upright, no ground, no base, no pot';
+const VEG_NEG = 'pot, planter, vase, ground, base, pedestal, platform, rocks, soil disc, grass base, text, logo, people';
+export const VEG_ITEMS = {
+  pine_jp: `a Japanese black pine tree, twisted leaning dark trunk, flat layered cloud-shaped pads of dark green needles, ${PLANT}`,
+  fir: `a tall slender mountain fir tree, narrow conical shape, dense tiers of dark blue-green drooping branches, ${PLANT}`,
+  palm: `a coconut palm tree, tall gently curved ringed trunk, crown of long arching green fronds, ${PLANT}`,
+  birch: `a silver birch tree, slim white bark trunk with black marks, light airy crown of small bright green leaves, ${PLANT}`,
+  cypress: `an Italian cypress tree, very tall narrow dark green column, ${PLANT}`,
+  bamboo: `a clump of tall green bamboo stalks with leafy tops, ${PLANT}`,
+  acacia: `an African savanna acacia tree, thin forked trunk, flat wide umbrella-shaped canopy, ${PLANT}`,
+  cactus: `a saguaro cactus, tall ribbed green column with two upturned arms, ${PLANT}`,
+  scrub: `a low dry Mediterranean scrub bush, olive and sage green, small leaves, ${PLANT}`,
+  grass: `a clump of tall wild meadow grass tufts with a few seed heads, ${PLANT}`,
+  oak: `a broad old oak tree, thick trunk, wide spreading rounded canopy of rich green leaf clumps, ${PLANT}`,
+  maple_jp: `a Japanese maple tree, graceful branches, layered canopy of bright red leaves, ${PLANT}`,
+  olive: `an olive tree, gnarled twisted grey trunk, silvery grey-green rounded canopy, ${PLANT}`,
+  tropical: `a tropical rain tree, short trunk splitting into wide spreading limbs, broad umbrella canopy of lush green leaves, ${PLANT}`,
+  cherry_bloom: `a Japanese cherry tree in full bloom, dark spreading trunk and branches, dense clouds of soft pink blossom, ${PLANT}`,
+  cherry_leaf: `a Japanese cherry tree in summer, dark spreading trunk and branches, rounded canopy of fresh green leaves, ${PLANT}`,
+};
+export const ITEMS = VEG ? VEG_ITEMS : HQ ? HQ_ITEMS : {
   sedan: 'a generic modern four-door hatchback car, compact family car, smooth body panels, silver paint, black tyres, game asset, centered, no driver',
   sports: 'a generic sleek two-seat sports car, low wide body, red paint, black wheels, game asset, centered, no driver',
   taxi: 'a generic yellow city taxi sedan with a roof sign, game asset, centered, no driver',
@@ -117,13 +140,13 @@ async function generate(name) {
   // prefer the detailed concept views (scripts/concept-sheets.py) over the bare blueprint
   const cp = path.join(OUT, '..', 'concepts', name), bp = fs.existsSync(path.join(cp, 'right.png')) ? cp : path.join(BLUEPRINTS, name);
   const multi = HQ && fs.existsSync(path.join(bp, 'front.png'));
-  const common = { model: MODEL, texture: true, pbr: true, texture_quality: HQ ? 'detailed' : 'standard', smart_low_poly: true, face_limit: HQ ? 16000 : 9000, auto_size: true };
+  const common = { model: MODEL, texture: true, pbr: true, texture_quality: HQ || VEG ? 'detailed' : 'standard', smart_low_poly: true, face_limit: VEG ? 4000 : HQ ? 16000 : 9000, auto_size: true };
   const { task_id } = multi
     ? await call('POST', '/generation/multiview-to-model', {
       ...common, geometry_quality: 'detailed',
       inputs: await Promise.all(['front', 'left', 'back', 'right'].map(async (v) => ({ [v]: await upload(path.join(bp, `${v}.png`)) }))),
     })
-    : await call('POST', '/generation/text-to-model', { ...common, prompt: ITEMS[name], negative_prompt: NEG });
+    : await call('POST', '/generation/text-to-model', { ...common, prompt: ITEMS[name], negative_prompt: VEG ? VEG_NEG : NEG });
   console.log(`${name}: task ${task_id}`);
   const t0 = Date.now();
   for (;;) {

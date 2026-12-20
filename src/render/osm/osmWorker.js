@@ -1572,6 +1572,43 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   };
 }
 
+// THE CITY MASK: where the ground is built up (UM x UM cells over the tile, 0..255), from the building footprints
+// and the kerbed city streets, spread out a few cells and softened. Down in the streets the terrain shader paves
+// the leftover ground only inside it: open country, mountains and coasts keep their natural ground.
+const UM = 64;
+function urbanMask(outlines, lines, S) {
+  const c = S / UM, g = new Float32Array(UM * UM);
+  const add = (x, z, w) => { const i = Math.floor(x / c), j = Math.floor(z / c); if (i >= 0 && j >= 0 && i < UM && j < UM) g[j * UM + i] += w; };
+  for (const o of outlines) {
+    const a = Math.max(1, (o.x1 - o.x0) * (o.z1 - o.z0));
+    // (a footprint's area spread over the cells its box covers)
+    const n = Math.max(1, Math.ceil((o.x1 - o.x0) / c) * Math.ceil((o.z1 - o.z0) / c));
+    for (let x = o.x0; x <= o.x1 + 1e-3; x += c) for (let z = o.z0; z <= o.z1 + 1e-3; z += c) add(Math.min(x, o.x1), Math.min(z, o.z1), a / n);
+  }
+  for (const L of lines) {
+    if (!(L.sw > 0)) continue; // kerbed streets: a town's, not a mountain road's
+    const P = L.pts;
+    for (let q = 0; q + 3 < P.length; q += 2) {
+      const len = Math.hypot(P[q + 2] - P[q], P[q + 3] - P[q + 1]), n = Math.max(1, Math.ceil(len / (c * 0.5)));
+      for (let t = 0; t <= n; t++) add(P[q] + (P[q + 2] - P[q]) * t / n, P[q + 1] + (P[q + 3] - P[q + 1]) * t / n, 60 * len / n);
+    }
+  }
+  // built up: about a sixth of a cell covered; then a 2-cell spread (parks and plazas within the town are in it)
+  const on = new Float32Array(UM * UM);
+  for (let i = 0; i < UM * UM; i++) on[i] = Math.min(1, g[i] / (c * c * 0.16));
+  const out = new Uint8Array(UM * UM);
+  for (let j = 0; j < UM; j++) for (let i = 0; i < UM; i++) {
+    let m = 0;
+    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+      const a = i + di, b = j + dj;
+      if (a < 0 || b < 0 || a >= UM || b >= UM) continue;
+      m = Math.max(m, on[b * UM + a] * (1 - 0.22 * Math.hypot(di, dj)));
+    }
+    out[j * UM + i] = Math.round(Math.min(1, m) * 255);
+  }
+  return out;
+}
+
 // trees in parks, gardens and woods (real polygons, scattered trees)
 function greenery(layers, S, region, bgrid, outlines, items, lat) {
   const k = S / EXT, R = rng(S * 77 + 3);
@@ -1595,9 +1632,12 @@ function greenery(layers, S, region, bgrid, outlines, items, lat) {
           const x = x0 + R() * (x1 - x0), z = z0 + R() * (z1 - z0);
           if (!inPoly(x, z, P) || inside(x, z)) continue;
           // a third of a park's planting is shrubs and hedging under and between the trees
-          if (R() < 0.33) { items.push(4, x, z, R() * 6.28, 0.6 + R() * 0.6, R()); n--; budget--; continue; }
+          // (the park and wood kinds: 49 park tree, 50 wood tree, 51 wood conifer, 52 park shrub; vegetation.js picks
+          // their species by climate and height)
+          const wood = per < 70;
+          if (R() < 0.33) { items.push(52, x, z, R() * 6.28, 0.6 + R() * 0.6, R()); n--; budget--; continue; }
           const conifer = R() < (Math.abs(lat) > 45 ? 0.55 : 0.12) * (per < 100 ? 1.4 : 0.6);
-          items.push(conifer ? 1 : 0, x, z, R() * 6.28, 0.75 + R() * 0.6, R());
+          items.push(conifer ? 51 : wood ? 50 : 49, x, z, R() * 6.28, 0.75 + R() * 0.6, R());
           n--; budget--;
         }
       }
@@ -1918,7 +1958,7 @@ self.onmessage = async (e) => {
     const vt = new VectorTile(new Pbf(new Uint8Array(await r.arrayBuffer())));
     const N = 2 ** z, lon = ((x + 0.5) / N) * 360 - 180;
     const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / N))) * (180 / Math.PI);
-    const region = { asia: lon > 60 && lon < 150 && lat > -12 && lat < 55, americas: lon < -30 };
+    const region = { asia: lon > 60 && lon < 150 && lat > -12 && lat < 55, americas: lon < -30, lat, lon };
     // the local architecture: European city blocks (Haussmann in France), London brick, Mediterranean ochre,
     // New York walk-ups
     region.eu = lon > -10 && lon < 30 && lat > 36 && lat < 60;
@@ -1959,9 +1999,10 @@ self.onmessage = async (e) => {
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) for (const v of b.roofItems) rd.items.push(v);
-    const transfer = [];
+    const urban = urbanMask(B?.outlines || [], rd?.lines || [], S);
+    const transfer = [urban.buffer];
     for (const o of [b, rd]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
-    self.postMessage({ id, b, rd, region, dense }, transfer);
+    self.postMessage({ id, b, rd, region, dense, urban }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });
   }

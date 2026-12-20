@@ -1,0 +1,9 @@
+Plants in this folder (and tree_zelkova, tree_ginkgo and shrub in public/hq) were generated for The Open Space
+with the Tripo3D API (text-to-3D, model v3.1) on the project owner's paid Tripo account, whose terms give the
+account holder the rights to use, modify and distribute the outputs.
+
+Pipeline: scripts/tripo-generate.mjs --veg (prompts live there) → ../game-assets/veg/<name>/original.glb
+          scripts/build-vehicles.mjs --veg → public/veg/<name>.glb (Draco + 512 px WebP)
+
+Species: acacia, bamboo, birch, cactus, cherry_bloom, cherry_leaf, cypress, fir, grass, maple_jp, oak, olive,
+palm, pine_jp, scrub, tropical. Where each grows: src/render/osm/vegetation.js.

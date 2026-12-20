@@ -222,6 +222,7 @@ export class StreetLife {
 
   // ---------------- spawning
   spawnSpot(list, fx, fz, r0, r1, want) {
+    if (!list?.length) return null; // (no streets near: a drop in the middle of a park or the countryside)
     for (let i = 0; i < 30; i++) {
       const e = pick(list);
       const d = Math.hypot(e.x - fx, e.z - fz);
