@@ -8,7 +8,7 @@ import { bodyQuat, planetTexture } from './planets.js';
 import { BODY, helioAU } from '../sim/orbits.js';
 import { simNow, emit } from '../sim/state.js';
 import { haptic } from '../telegram.js';
-import { FutureEarth, FUTURE_CITIES } from './futureEarth.js';
+import { FutureEarth } from './futureEarth.js';
 import { live, pollLocal, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
 import { OsmLayer, OSM_CREDIT, ROAD_LIFT } from './osm/osmLayer.js';
 import { EarthWalk } from './earthWalk.js';
@@ -275,13 +275,12 @@ void main(){
 const TERRAIN_FRAG = /* glsl */ `
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
 uniform vec4 uHole; uniform vec4 uZone; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
-uniform vec4 uCities[4]; uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
+uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect;
 float tHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float tNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 ${CLOUD_LIB}
-float gridLine(float x, float s, float w){ float d = abs(fract(x / s + 0.5) - 0.5) * s; return 1.0 - smoothstep(w, w + fwidth(x) * 1.5, d); }
 varying vec2 vUv; varying vec2 vMerc; varying vec2 vGeo; varying float vWater; varying vec3 vN; varying vec3 vW; varying float vDist;
 void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
@@ -360,19 +359,6 @@ void main(){
     col *= 1.0 - 0.38 * sh * uDay * (1.0 - smoothstep(60000.0, 90000.0, vDist));
   }
   col += albedo * uFlash * 0.9; // lightning lights up the ground
-  // 2087: neon street grids light up the megacities (brightest at night)
-  for (int i = 0; i < 4; i++) {
-    vec4 c = uCities[i];
-    if (c.w < 0.5) continue;
-    vec2 q = vW.xz - c.xy;
-    float k = exp(-dot(q, q) / (c.z * c.z * 0.6)) * (1.0 - wat) * (1.0 - smoothstep(25000.0, 70000.0, vDist));
-    if (k < 0.01) continue;
-    float minor = max(gridLine(q.x, 160.0, 3.0), gridLine(q.y, 160.0, 3.0));
-    float major = max(gridLine(q.x, 800.0, 7.0), gridLine(q.y, 800.0, 7.0));
-    float pulse = step(0.93, fract((q.x + q.y) / 1600.0 - uTime * 0.15));
-    vec3 neon = vec3(0.0, 0.75, 1.0) * minor * 0.22 + vec3(1.0, 0.15, 0.8) * major * (0.8 + pulse * 2.0);
-    col += neon * k * (0.08 + 1.0 * (1.0 - uDay)) * (1.0 - kSt); // not over the real streets when you are down in them
-  }
   // seen from high up, today's real cloud cover lies over the distant ground
   // (with any live cyclone spiral, so a hurricane reads from high altitude too)
   float cov = coverAt(vW.xz, texture2D(uClouds, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).r, vec4(0.0));
@@ -468,7 +454,7 @@ void main(){
 // up: fair-weather clouds with flat bases and rounded, sunlit tops, self-shadowed toward the Sun, their
 // undersides in blue shade, fading into the haze toward the horizon. Coverage follows the live weather.
 const SKY_FRAG = /* glsl */ `
-uniform vec3 uSun; uniform float uAlt; uniform float uDay; uniform vec3 uGlow;
+uniform vec3 uSun; uniform float uAlt; uniform float uDay;
 uniform float uLow; uniform float uFlat; uniform float uCov; uniform float uTime; uniform float uAgl; uniform float uSteps; uniform vec2 uCloudP; uniform vec3 uSunCol;
 varying vec3 vP;
 ${NOISE}
@@ -537,10 +523,6 @@ void main(){
   float nt = uLow * (1.0 - uDay);
   col += nt * mix(vec3(0.012, 0.02, 0.06), vec3(0.07, 0.055, 0.13), h);
   a = max(a, nt * 0.8);
-  // neon light pollution hanging over the megacities at night
-  float glow = h * (1.0 - uDay) * (1.0 - thin);
-  col += uGlow * glow;
-  a = max(a, length(uGlow) * glow);
   gl_FragColor = vec4(col, a);
 }`;
 
@@ -566,7 +548,7 @@ export class EarthView {
     this.scene.add(this.stars);
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
       uniforms: {
-        uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 }, uGlow: { value: new THREE.Color() },
+        uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 },
         uLow: { value: 0 }, uFlat: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) },
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -850,7 +832,7 @@ export class EarthView {
       uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZone: this.terrainUniforms.uZone, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex },
-      uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
+      uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
     };
     return (this.levelMats[i] = u);
   }
@@ -1372,11 +1354,10 @@ export class EarthView {
     if (this.wx?.vis > 0) fogK = Math.max(fogK, (2.3 / Math.max(300, this.wx.vis)) * wxNow.under);
     // the anime-street look: a cool blue haze that softens the city a few hundred metres out
     fogK = Math.max(fogK, (1 / (2100 - 800 * flat - 500 * gold)) * (1 - THREE.MathUtils.smoothstep(this.pos.y - (gh || 0), 150, 3000)));
-    // the imagined 2087 layer: megacities, holograms, traffic, elevator, orbital ring
+    // the imagined 2087 layer: the space elevator and the orbital ring
     const tmpP = { x: 0, z: 0 };
     this.future.update(dt, {
-      sun: L, day, fog, fogK, places: PLACES,
-      dist: (p) => gc(this.info.lat, this.info.lon, p.lat, p.lon).d,
+      day,
       project: (lat, lon, out) => { project(this.origin, lat, lon, tmpP); return out.set(tmpP.x, 0, tmpP.z); },
     });
     // the streets get wet in the rain and dry off slowly; on a city night they keep a light sheen
@@ -1394,22 +1375,9 @@ export class EarthView {
     this.charRim(low);
     this.lampLights(dt, night * low);
     this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
-    const cityVecs = Object.entries(this.future.cities).slice(0, 4);
-    let glow = 0;
-    for (const [id, c] of cityVecs) {
-      const dd = Math.hypot(c.g.position.x - this.pos.x, c.g.position.z - this.pos.z);
-      glow = Math.max(glow, Math.exp(-dd / (FUTURE_CITIES[id].r * 3)));
-    }
-    su.uGlow.value.setRGB(0.32, 0.06, 0.38).multiplyScalar(glow);
-    fog.lerp(new THREE.Color(0.16, 0.04, 0.2), glow * (1 - day) * 0.8);
     for (const lu of this.levelMats) {
       if (!lu) continue;
       lu.uTime.value = this.time;
-      for (let i = 0; i < 4; i++) {
-        const c = cityVecs[i];
-        if (c) lu.uCities.value[i].set(c[1].g.position.x, c[1].g.position.z, FUTURE_CITIES[c[0]].r, 1);
-        else lu.uCities.value[i].set(0, 0, 1, 0);
-      }
       lu.uCam.value.copy(this.camera.position);
       lu.uSun.value.copy(L);
       lu.uDay.value = day;

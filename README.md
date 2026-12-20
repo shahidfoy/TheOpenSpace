@@ -55,7 +55,7 @@ At Eden tap **DESCEND TO EARTH**: you enter the atmosphere 100 km above the stat
 
 **Earth drop**: aboard your ship, the holo globe on the command deck (or the EARTH DROP button) lists destinations and activities; pick one to drop straight there instead of entering from 100 km. Activities still being built are listed as coming soon (`src/data/activities.js`).
 
-**Earth, 2087** (`src/render/futureEarth.js`): on top of the real planet sits an imagined cyberpunk future. Real cities grow procedural neon megacities placed only on real land (glass megatowers up to 2.8 km, neon corner tubes and crowns, holographic billboards, sky-traffic lanes, glowing street grids and purple light pollution at night). A space elevator rises from the strait off Singapore (1.3° from the equator) to an equatorial orbital ring at 600 km that arcs across the sky. Day and night still follow the real Sun.
+**Earth, 2087** (`src/render/futureEarth.js`): the real planet and its real cities, with two pieces of an imagined future in the sky: a space elevator rising from the strait off Singapore (1.3° from the equator) to an equatorial orbital ring at 600 km that arcs across the sky. Day and night still follow the real Sun.
 
 ## Live weather
 

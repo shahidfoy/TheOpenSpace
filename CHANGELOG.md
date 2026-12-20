@@ -6,7 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Singapore (the training sim's Marina Bay) has real glass too. Through the towers' curtain walls you see office
+  floors (desks, screens, people, ceiling lights) with true depth, and behind the punched windows of the blocks there
+  are flats with furniture and curtains. The glass is tinted and reflects the sky and the city by Fresnel, so it
+  turns to a mirror at a glancing angle. Far off, rooms blend to their average light so distant towers don't
+  sparkle. This also smooths the office ceiling lights on Earth's distant towers.
+- The 2087 neon megacities are gone from Earth: no more glowing megatowers, holograms, sky traffic, neon street
+  grids or purple light pollution over real cities. The space elevator off Singapore and the orbital ring stay.
+
 ### Fixed
+- The Singapore sim no longer freezes on arrival: its water now answers the swimming check that Earth's water uses.
 - Cars corner and brake like real cars. Taking a turn too fast now runs the car wide with squealing, smoking tyres
   (about 1 g of grip for a road car, more for sports cars, less for buses and trucks) instead of spinning it on the
   spot, and the brakes stop a car from 100 km/h in about 36 m instead of 24 m. The handbrake still drifts. Police
