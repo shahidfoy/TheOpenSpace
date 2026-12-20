@@ -91,6 +91,8 @@ export class Plateau {
       const base = `${import.meta.env.BASE_URL}plateau/${z.Z.id}/`;
       const meta = await (await fetch(base + 'meta.json')).json();
       z.meta = meta;
+      // where the converter opened the buildings over a carriageway (carve.mjs): 1 m cells → the opening's top
+      z.open = new Map((meta.open || []).map(([i, j, y]) => [i * 65536 + j, y]));
       z.ground = await unpack(base + 'ground.bin', true);
       z.group = new THREE.Group();
       z.group.name = `plateau-${z.Z.id}`;
@@ -361,20 +363,23 @@ export class Plateau {
       }
       for (const C of Z.chunks) {
         if (lx < C.x0 - C.size * 0.1 - r || lx > C.x0 + C.size * 1.1 + r || lz < C.z0 - C.size * 0.1 - r || lz > C.z0 + C.size * 1.1 + r) continue;
-        if (!C.cols || C.colOrigin !== this.view.origin) { C.cols = this.chunkColliders(C, ox, oy, oz); C.colOrigin = this.view.origin; }
+        if (!C.cols || C.colOrigin !== this.view.origin) { C.cols = this.chunkColliders(C, ox, oy, oz, Z); C.colOrigin = this.view.origin; }
         for (const b of C.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
       }
     }
     return out;
   }
-  chunkColliders(C, ox, oy, oz) {
+  chunkColliders(C, ox, oy, oz, Z) {
     if (!C.pieces) return [];
+    // (open over the road: the top of the opening at scene (x, z), or null; walkers, cars and the police pass
+    // under it there)
+    const O = Z?.open, open = O?.size ? (x, z) => { const y = O.get(Math.floor(x - ox) * 65536 + Math.floor(z - oz)); return y == null ? null : y + oy; } : null;
     return C.pieces.map((p) => {
       const poly = new Float32Array(p.ring.length);
       for (let k = 0; k < p.ring.length; k += 2) { poly[k] = p.ring[k] + ox; poly[k + 1] = p.ring[k + 1] + oz; }
       const tris = p.tris, foot = p.span ? 0 : 4; // (a span over the street: open below its soffit)
       return {
-        kind: 'solid', poly, plateau: true,
+        kind: 'solid', poly, plateau: true, open,
         min: new THREE.Vector3(p.x0 + ox, p.base + oy - foot, p.z0 + oz), max: new THREE.Vector3(p.x1 + ox, p.top + oy, p.z1 + oz),
         // (inside the outline but on none of its triangles: the hole in a parapet's ring, where the roof floor is
         // another piece: nothing here to stand on, so its bottom)

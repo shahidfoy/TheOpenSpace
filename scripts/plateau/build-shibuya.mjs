@@ -21,6 +21,7 @@ import zlib from 'node:zlib';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { readB3dm, primitives, geodetic, leaves } from './b3dm.mjs';
 import { Scramble, LOOKS } from './scramble.mjs';
+import { Carve } from './carve.mjs';
 import { Signage, nearCore } from './signage.mjs';
 import { StreetDetail } from './streetDetail.mjs';
 import { decode, forget, sampleTri, settle } from './photoColour.mjs';
@@ -107,7 +108,7 @@ function addTris(L, P, N, tri, code, col) {
       j = L.P.length / 3; map.set(v, j);
       L.P.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); L.N.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]);
       L.K.push(typeof code === 'function' ? code(v) : code);
-      if (col) L.C.push(...col(v));
+      if (col) { const c = col(v); L.C.push(c[0], c[1], c[2], c[3]); if (c[4]) L.fixed?.add(L.C.length / 4 - 1); }
     }
     L.I.push(j);
   }
@@ -191,6 +192,12 @@ await MeshoptEncoder.ready;
 console.log('reading PLATEAU from', SRC);
 const scramble = new Scramble(ANCHOR);
 const spans = []; // (buildings over the street, open underneath: LOOKS span)
+// the carriageways first, for carve.mjs: what stands on them opens up over them
+const carve = new Carve();
+await eachFeature('tran_3dtiles_lod3', ({ P, tri, attr }) => {
+  const kind = ROAD[attr('tran:function')] || 1;
+  if (kind === 1 || kind === 2) carve.road(P, tri);
+});
 const signage = new Signage();
 const street = new StreetDetail(); // (kerbs, gutters, grates, lamps, rails off the survey's roads: streetDetail.mjs) // (rooftop billboards and blade signs: signage.mjs) // (what the survey leaves out at the crossing: scramble.mjs)
 
@@ -258,12 +265,20 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
       if (f.s.fixed) a[5] = 1;
     }
   });
-  const col = (v) => { const a = acc.get(v); if (!a || !a[4]) return [0, 0, 0, 0]; if (a[5]) C.bldg.fixed.add(C.bldg.C.length / 4); return [a[0] / a[4], a[1] / a[4], a[2] / a[4]].map((x) => Math.round(x * 255)).concat([1 + Math.round((a[3] / a[4]) * 254)]); };
+  const col = (v) => { const a = acc.get(v); if (!a || !a[4]) return [0, 0, 0, 0, 0]; return [a[0] / a[4], a[1] / a[4], a[2] / a[4]].map((x) => Math.round(x * 255)).concat([1 + Math.round((a[3] / a[4]) * 254), a[5] ? 1 : 0]); };
   // (a building that is mostly glass in the photos draws as a glass tower)
   let gw = 0, gs = 0;
   for (const f of F) if (f.s && !f.roof) { gw += f.s.w; gs += f.s.glass * f.s.w; }
   if (gw > 0 && gs / gw > 0.5 && H >= 25 && lookStyle == null) C.table[bi][0] = 0;
-  addTris(C.bldg, P, N, tri, bi, col);
+  // (cars first: what stands on a carriageway opens up over it, carve.mjs)
+  {
+    const nv = P.length / 3, cols = new Float32Array(nv * 5);
+    for (const v of new Set(tri)) cols.set(col(v), v * 5);
+    cols.w = 5;
+    const cut = carve.mesh(P, N, tri, [cols]);
+    if (cut) addTris(C.bldg, cut.P, cut.N, cut.tri, bi, (v) => { const c = cut.extra[0].slice(v * 5, v * 5 + 5); return [Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), Math.max(1, Math.round(c[3])) * (c[3] > 0 ? 1 : 0), c[4] > 0.5 ? 1 : 0]; });
+    else addTris(C.bldg, P, N, tri, bi, col);
+  }
   if (!spanned) raster(P, tri, lo, 2); // (a span keeps the street under it)
   scramble.building(P, N, tri, lo, hi, cx, cz);
   if (!spanned) signage.building(P, tri, lo, hi, cx, cz, attr('bldg:usage'), hash); // (no rooftop boards on the spans: plain roof edges in the photos)
@@ -301,14 +316,25 @@ for (const layer of ['veg_SolitaryVegetationObject_3dtiles_lod3']) {
 }
 // bridges and decks
 await eachFeature('brid_3dtiles_lod2', ({ P, N, tri }) => {
+  const raised = new Set();
   // (the Ginza Line's viaduct runs inside the JR–Inokashira corridor, surveyed as blocks down to the street: in a
   // span's footprint it too comes up to the soffit, the street open beneath on the columns)
   for (const S of spans) {
     if (!S.box) { S.box = [Infinity, -Infinity, Infinity, -Infinity]; for (const v of S.tri) { S.box[0] = Math.min(S.box[0], S.P[v * 3]); S.box[1] = Math.max(S.box[1], S.P[v * 3]); S.box[2] = Math.min(S.box[2], S.P[v * 3 + 2]); S.box[3] = Math.max(S.box[3], S.P[v * 3 + 2]); } }
     for (const v of tri) {
       const x = P[v * 3], z = P[v * 3 + 2];
-      if (x > S.box[0] - 4 && x < S.box[1] + 4 && z > S.box[2] - 4 && z < S.box[3] + 4 && P[v * 3 + 1] < S.y) P[v * 3 + 1] = S.y;
+      if (x > S.box[0] - 4 && x < S.box[1] + 4 && z > S.box[2] - 4 && z < S.box[3] + 4 && P[v * 3 + 1] < S.y) { P[v * 3 + 1] = S.y; raised.add(v); }
     }
+  }
+  // (and what that leaves sloping from the soffit down to the street at the footprint's edge goes)
+  if (raised.size) {
+    const keep = [];
+    for (let t = 0; t < tri.length; t += 3) {
+      const tv = [tri[t], tri[t + 1], tri[t + 2]];
+      if (tv.some((v) => raised.has(v)) && tv.some((v) => !raised.has(v) && P[v * 3 + 1] < P[tv.find((u) => raised.has(u)) * 3 + 1] - 0.5)) continue;
+      keep.push(...tv);
+    }
+    tri = keep;
   }
   const by = new Map();
   for (let t = 0; t < tri.length; t += 3) {
@@ -318,7 +344,8 @@ await eachFeature('brid_3dtiles_lod2', ({ P, N, tri }) => {
     let a = by.get(c); if (!a) by.set(c, (a = []));
     a.push(tri[t], tri[t + 1], tri[t + 2]);
   }
-  for (const [c, t] of by) addTris(chunks[c].brid, P, N, t, BRIDGE);
+  const nearSpan = (t) => spans.some((S) => t.some((v) => P[v * 3] > S.box[0] - 20 && P[v * 3] < S.box[1] + 20 && P[v * 3 + 2] > S.box[2] - 20 && P[v * 3 + 2] < S.box[3] + 20));
+  for (const [c, t] of by) { const cut = nearSpan(t) ? carve.mesh(P, N, t, [], true) : null; if (cut) addTris(chunks[c].brid, cut.P, cut.N, cut.tri, BRIDGE); else addTris(chunks[c].brid, P, N, t, BRIDGE); }
 });
 
 // ---------------------------------------------------------------- the ground: decks out, gaps filled
@@ -431,6 +458,7 @@ for (const p of street.build(quads.filter((q) => q.code === 10).map((q) => [(q.c
     }
   }
   console.log(`spans: ${spans.map((S) => S.id).join(', ')}: ${cols} columns, ${lamps} soffit lights`);
+  console.log(`carve: ${carve.lifted} points lifted off the carriageways, ${carve.open.size} m² open`);
 }
 for (const q of quads) { // the bars and stop lines, flat on the road: street furniture codes 10 / 11
   const [a, b, c, d] = q.c, P = [...a, ...b, ...c, ...d], N = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
@@ -530,7 +558,7 @@ const meta = {
   source: '「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成',
   sourceUrl: 'https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025',
   licence: 'PDL1.0 (compatible with CC BY 4.0)',
-  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lights: street.lights, crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
+  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lights: street.lights, open: carve.cells(), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
 };
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
 console.log(`wrote ${list.length} chunks + ground, ${(total / 1e6).toFixed(2)} MB`);
