@@ -237,7 +237,6 @@ b, strong { font-weight: 600; }
 .earthnav.job .en-t em i.hot { color: var(--jc, #ffd23f); font-style: normal; font-weight: 700; }
 .en-t .ring-k { display: block; height: 5px; margin-top: 5px; background: rgba(255,255,255,0.12); transform: skewX(-24deg); }
 .en-t .ring-k i { display: block; height: 100%; background: var(--jc, #ffd23f); }
-.fut { font-style: normal; color: #ff6ad5; }
 .storm { font-style: normal; color: #ff8a8a; }
 .mode-earth .gauge, .mode-earth .dockline, .mode-earth .reticle { display: none; }
 .mode-earth .zone { display: block; text-shadow: 0 1px 2px rgba(4,6,10,0.9), 0 0 6px rgba(4,6,10,0.7); }

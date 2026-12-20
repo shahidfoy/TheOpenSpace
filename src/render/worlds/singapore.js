@@ -5,6 +5,7 @@ import { portalGate } from './portal.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { ReflectiveWater, REFLECT_LAYER } from './water.js';
 import { Forest } from './trees.js';
+import { GLSL_UTIL, ROOM_GLSL } from '../osm/osmShaders.js';
 
 // SINGAPORE · MARINA BAY — a simulated area reached through the training sim's portal atrium.
 //
@@ -97,6 +98,99 @@ function segDist(px, pz, ax, az, bx, bz) {
 }
 const overlap = (a, b, pad = 0) => a[0] < b[2] + pad && a[2] > b[0] - pad && a[1] < b[3] + pad && a[3] > b[1] - pad;
 
+// ---------------- see-through glass ----------------
+// The facades' glass is real glass over real rooms, as on Earth's streets (ROOM_GLSL, osmShaders.js): the view ray is
+// traced on through the pane into the room behind it (an office floor behind a curtain wall, a flat behind a punched
+// window), so you see desks, people, furniture and lights in true depth. The pane itself reflects the sky and the
+// city through the scene's environment map by Fresnel: no paint, no diffuse, just a glassy F0 (coated and higher on
+// the towers). The texture's metalness map says where the panes are. The model is half-scale, so rooms are traced in
+// real metres (twice the world's) and come out the right size against the storeys.
+// mode 0: curtain wall (6 panels x 4 storeys a tile, an office floor 3 panels wide); 1: punched windows (4 x 4 a
+// tile, a home behind each); seed: per material
+const SEE_DECL = /* glsl */ `
+const vec3 uAmb = vec3(0.42, 0.56, 0.68); const vec3 uSunTint = vec3(1.0, 0.96, 0.9); const float uNight = 0.0;
+${GLSL_UTIL}
+${ROOM_GLSL}
+float sgGw = 0.0; vec3 sgTint = vec3(1.0); vec3 sgT, sgB, sgN, sgRd; vec2 sgUvW;
+`;
+function seeInto(mat, mode, seed) {
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', `${SEE_DECL}\nvoid main() {`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+  {
+    // the view frame (view space): the face, and the directions u and v run along it
+    vec3 P = -vViewPosition, q0 = dFdx(P), q1 = dFdy(P);
+    vec3 N = normalize(cross(q0, q1)); if (dot(N, vViewPosition) < 0.0) N = -N;
+    vec2 uv = vMapUv, s0 = dFdx(uv), s1 = dFdy(uv);
+    vec3 q1p = cross(q1, N), q0p = cross(N, q0);
+    sgT = normalize(q1p * s0.x + q0p * s1.x + 1e-9); sgB = normalize(q1p * s0.y + q0p * s1.y + 1e-9); sgN = N; sgRd = normalize(P);
+    sgUvW = fwidth(uv);
+    float pane = smoothstep(${mode ? '0.25, 0.35' : '0.6, 0.7'}, texture2D(metalnessMap, vMetalnessMapUv).b);
+    float bar = 0.0;
+    ${mode ? `{ // the window's own bars, as the texture paints them (a mullion and a transom)
+      float px = fract(uv.x) * 512.0, py = (1.0 - fract(uv.y)) * 512.0;
+      float lx = mod(px - 92.0, 104.0), ly = mod(py - 30.0, 128.0);
+      float fw = max(sgUvW.x, sgUvW.y) * 512.0;
+      bar = max(1.0 - smoothstep(2.0, 2.0 + fw, abs(lx - 38.0)), 1.0 - smoothstep(1.5, 1.5 + fw, abs(ly - 23.5)));
+    }` : ''}
+    sgGw = pane * (1.0 - bar);
+    sgTint = mix(vec3(1.0), diffuseColor.rgb / max(max(diffuseColor.r, diffuseColor.g), max(diffuseColor.b, 1e-3)), 0.6); // the glass keeps its colour
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.0), sgGw);
+    metalnessFactor = mix(metalnessFactor, 0.0, sgGw);
+    roughnessFactor = mix(roughnessFactor, 0.035, sgGw);
+  }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  totalEmissiveRadiance *= 1.0 - sgGw; // (the texture's lit panes: the rooms light themselves now)
+  if (sgGw > 0.002) {
+    vec2 uv = vMapUv;
+    float lod = smoothstep(0.03, 0.14, max(sgUvW.x, sgUvW.y) * ${mode ? '5.0' : '10.0'});
+    vec3 rd = vec3(dot(sgRd, sgT), dot(sgRd, sgB), max(dot(sgRd, -sgN), 0.03));
+    if (abs(rd.x) < 1e-4) rd.x = 1e-4;
+    if (abs(rd.y) < 1e-4) rd.y = 1e-4;
+    vec3 S, ro; vec2 rid; float kind, on; vec3 lampL, trans;
+    ${mode ? `
+    float px = fract(uv.x) * 512.0, py = (1.0 - fract(uv.y)) * 512.0;
+    float cx = (px - 78.0) / 104.0, cy = py / 128.0;
+    rid = vec2(floor(uv.x) * 4.0 + floor(cx), floor(uv.y) * 4.0 + floor(cy)) + ${(seed * 7.13).toFixed(2)};
+    S = vec3(3.25, 3.3, 4.5); ro = vec3(fract(cx) * 3.25, (1.0 - fract(cy)) * 4.0, 0.0); kind = 1.0;
+    on = step(hh(rid * 1.7 + 3.0), 0.12) * (0.45 + 0.55 * hh(rid * 5.3));
+    lampL = pow(hh(rid + 0.31) < 0.5 ? vec3(1.0, 0.8, 0.58) : vec3(0.88, 0.92, 0.98), vec3(2.2));
+    trans = vec3(0.86, 0.92, 0.9);` : `
+    float cx = uv.x * 2.0, cy = uv.y * 4.0;
+    rid = vec2(floor(cx), floor(cy)) + ${(seed * 7.13).toFixed(2)};
+    S = vec3(8.0, 3.95, 9.0); ro = vec3(fract(cx) * 8.0, fract(cy) * 4.0, 0.0); kind = 0.0;
+    on = step(hh(rid * 1.7 + 3.0), 0.7) * (0.45 + 0.55 * hh(rid * 5.3));
+    lampL = pow(mix(vec3(0.9, 0.95, 1.0), vec3(1.0, 0.93, 0.82), step(0.65, hh(rid + 0.31))), vec3(2.2));
+    trans = vec3(0.34, 0.42, 0.46);`}
+    ro.xy = clamp(ro.xy, vec2(0.01), S.xy - 0.01);
+    // (a window only a few pixels across: the room's average light, so distant towers don't sparkle)
+    float far = smoothstep(0.2, 0.6, max(sgUvW.x * ${mode ? '4.9' : '6.0'}, sgUvW.y * 4.0));
+    vec3 rad = (uAmb * 0.2 + uSunTint * 0.05) * ${mode ? '0.16' : '0.12'} + lampL * on * 0.3;
+    if (far < 0.999) rad = mix(roomRad(ro, rd, S, kind, rid, on, lampL, false, lod), rad, far);
+    ${mode ? `{ // curtains drawn to the sides, now and then
+      vec2 pc = ro.xy + rd.xy * (0.12 / rd.z);
+      float rc = hh(rid * 2.7), op = 0.2 + 0.25 * hh(rid + 9.1);
+      float cur = rc < 0.45 ? step(pc.x, 0.9 + op) + step(3.25 - 0.9 - op * 0.8, pc.x) : 0.0;
+      vec3 cc = rc < 0.15 ? vec3(0.95, 0.9, 0.8) : rc < 0.3 ? vec3(0.96, 0.72, 0.74) : vec3(0.7, 0.78, 0.94);
+      cc *= 0.84 + 0.16 * sin(pc.x * 38.0) * (1.0 - lod);
+      rad = mix(rad, pow(cc, vec3(2.2)) * (uAmb * 0.17 + uSunTint * 0.04 + lampL * on * 0.75), clamp(cur, 0.0, 1.0) * (1.0 - far));
+    }` : ''}
+    float F = ${mode ? '0.1' : '0.2'} + ${mode ? '0.9' : '0.8'} * pow(1.0 - clamp(dot(-sgRd, sgN), 0.0, 1.0), 5.0);
+    totalEmissiveRadiance += rad * trans * sgTint * (1.0 - F) * sgGw;
+  }`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+  material.specularColor = mix(material.specularColor, vec3(${mode ? '0.1' : '0.24'}) * mix(vec3(1.0), sgTint, 0.5), sgGw); // double glazing; coated tower glass`)
+      // (the sky in the glass at full strength: the scene dims its environment light for the matte surfaces)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+  #ifdef USE_ENVMAP
+    radiance *= mix(1.0, 1.7, sgGw);
+  #endif`);
+  };
+  mat.customProgramCacheKey = () => `sg-glass-${mode}-${seed}`;
+  return mat;
+}
+
 // ---------------- textures ----------------
 // glass curtain wall: one tile = 8 m = 4 half-scale storeys, 6 panels across, spandrel bands at each floor, a few
 // lit. Roughness (green) and metalness (blue) maps make the panes mirror the sky and the frames matte.
@@ -130,7 +224,7 @@ function curtainWall(glass, frame, seed, lit = 0.06) {
     g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.fillStyle = '#d8c08a';
     for (const [x, y] of on) g.fillRect(x * n / 6 + 4, y * n / 4 + 6, n / 6 - 8, n / 4 - 30);
   });
-  return new THREE.MeshStandardMaterial({ map, emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.25, roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 0.7 });
+  return seeInto(new THREE.MeshStandardMaterial({ map, emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.25, roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 0.7 }), 0, seed);
 }
 // punched-window wall (HDB flats, offices, hotels): 4 storeys a tile, a coloured accent band on the stair core
 function windowWall(wall, accent, seed) {
@@ -159,7 +253,7 @@ function windowWall(wall, accent, seed) {
     g.fillStyle = 'rgb(0,220,0)'; g.fillRect(0, 0, n, n);
     g.fillStyle = 'rgb(0,30,150)'; for (const [wx, wy] of win) g.fillRect(wx, wy, 76, 64);
   }, { srgb: false });
-  return new THREE.MeshStandardMaterial({ map, roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1 });
+  return seeInto(new THREE.MeshStandardMaterial({ map, roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1 }), 1, seed);
 }
 // colonial: cream plaster, two storeys of tall arched windows between pilasters
 function colonialWall(wall, seed) {
@@ -321,7 +415,10 @@ export function buildSingapore(renderer = null) {
     water.position.y = WATER_Y;
     S.add(water);
     anim.push((t, dt) => water.tick(dt));
-    A.water = { y: WATER_Y, contains: (x, z) => x > 1000 || x < -1800 || z > 500 || z < -1800 || inWater(x, z) };
+    const wet = (x, z) => x > 1000 || x < -1800 || z > 500 || z < -1800 || inWater(x, z);
+    // (the parkour controller asks at(x, z): the surface, the bed and the depth there, or null on land)
+    const still = { y: WATER_Y, base: WATER_Y, bed: BED_Y, depth: WATER_Y - BED_Y, kind: 'sea', shore: 99, amp: 0, slopeX: 0, slopeZ: 0 };
+    A.water = { y: WATER_Y, contains: wet, at: (x, z) => (wet(x, z) ? still : null) };
 
     // the land: the island around the bay, granite quay walls straight down to the bay floor
     const shape = new THREE.Shape([[-1800, -1800], [1000, -1800], [1000, 500], [-1800, 500]].map(([x, z]) => new THREE.Vector2(x, -z)));

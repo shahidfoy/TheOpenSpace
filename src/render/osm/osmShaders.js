@@ -46,9 +46,9 @@ export function streetUniforms() {
   };
 }
 
-const COMMON = /* glsl */ `
-uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uTime; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason;
-varying vec3 vPw; varying vec3 vNw; varying float vDist;
+// small shader helpers shared by the street materials and the sim worlds: hashes and value noise, antialiased
+// boxes and lines
+export const GLSL_UTIL = /* glsl */ `
 float hh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x), mix(hh(i + vec2(0, 1)), hh(i + vec2(1, 1)), f.x), f.y); }
@@ -57,127 +57,14 @@ float box2(vec2 p, vec2 a, vec2 b, vec2 w) { vec2 s = smoothstep(a - w, a + w, p
 // 1 on a line of width wd centred at c (antialiased)
 float band(float x, float c, float wd, float fw) { return 1.0 - smoothstep(wd * 0.5 - fw, wd * 0.5 + fw, abs(x - c)); }
 `;
-
-// vertex: bend with the planet like the terrain (relative to the camera) and pass world data along
-function vertexPatch(sh, extraDecl = '', extraMain = '', normal = true) {
-  sh.vertexShader = sh.vertexShader
-    .replace('void main() {', `uniform vec3 uCam;\nvarying vec3 vPw; varying vec3 vNw; varying float vDist;\n${extraDecl}\nvoid main() {\n${extraMain}`)
-    .replace('#include <project_vertex>', `
-      vec4 lpC = vec4(transformed, 1.0);
-      #ifdef USE_INSTANCING
-        lpC = instanceMatrix * lpC;
-      #endif
-      vec4 wpC = modelMatrix * lpC;
-      vPw = wpC.xyz;
-      vNw = ${normal ? "normalize(mat3(modelMatrix) * objectNormal)" : "vec3(0.0, 1.0, 0.0)"};
-      vec2 dC = wpC.xz - uCam.xz;
-      vDist = length(wpC.xyz - uCam);
-      wpC.y -= dot(dC, dC) / (2.0 * 6371000.0);
-      vec4 mvPosition = viewMatrix * wpC;
-      gl_Position = projectionMatrix * mvPosition;`);
-}
-// fragment: haze into the distance (the same aerial perspective the terrain uses)
-const HAZE = `
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, uFog, clamp(1.0 - exp(-vDist * uFogK), 0.0, 1.0));
-  #include <dithering_fragment>`;
-
-// MATERIAL RESPONSE, shared by every street material. The toon direct light gets two extras:
-//  - a rim: grazing edges that face the light (or sit against it) catch a thin bright line, like the edge light on
-//    characters in the references; strongest at golden hour (uRim), per material RIM_K (people and props, not walls)
-//  - a tight highlight (Blinn) where a material sets gSpec: glass panes and car paint glint, concrete stays matte.
-// Both ride on directLight.color, so they respect cast shadows.
-const TOON_LIGHT = /* glsl */ `
-varying vec3 vViewPosition;
-struct ToonMaterial { vec3 diffuseColor; };
-uniform float uRim;
-float gSpec = SPEC_K; float gShin = SHIN_K;
-void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
-  float nl = dot( geometryNormal, directLight.direction );
-  vec3 irradiance = getGradientIrradiance( geometryNormal, directLight.direction ) * directLight.color;
-  reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
-  #if RIM_ON
-    float fr = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
-    float rim = smoothstep( 0.55, 0.85, fr ) * smoothstep( -0.25, 0.2, nl ) * ( 0.45 + 0.55 * saturate( -dot( geometryViewDir, directLight.direction ) + 0.3 ) );
-    reflectedLight.directDiffuse += directLight.color * ( material.diffuseColor * 0.6 + 0.12 ) * rim * uRim * float( RIM_K ) * 0.35;
-  #endif
-  if ( gSpec > 0.0 ) {
-    vec3 hv = normalize( directLight.direction + geometryViewDir );
-    float sp = pow( saturate( dot( geometryNormal, hv ) ), gShin );
-    sp = smoothstep( 0.35, 0.6, sp ) * 0.7 + sp * 0.3; // a crisp, painted highlight
-    reflectedLight.directDiffuse += directLight.color * sp * gSpec * step( 0.0, nl ) * 0.3;
-  }
-}
-void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
-  reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
-}
-#define RE_Direct RE_Direct_Toon
-#define RE_IndirectDiffuse RE_IndirectDiffuse_Toon
-`;
-// per material: [rim, highlight strength, shininess] (by material name; anything else: no rim, matte)
-const RESPONSE = {
-  'osm-prop': [1, 0, 30], 'street-person': [1.2, 0, 30], 'street-person-ds': [1.2, 0, 30], 'osm-lamp': [0.6, 0.6, 60],
-  'veh-paint': [0.8, 1.4, 90], 'veh-base': [0.6, 0.5, 50], 'osm-vend': [0.6, 0.8, 70], 'osm-building': [0, 0, 120],
-};
-
-function bind(mat, U, defs) {
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U);
-    defs(sh);
-    const [rim, spec, shin] = RESPONSE[mat.name] || [0, 0, 30];
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <lights_toon_pars_fragment>', `#define RIM_ON ${rim > 0 ? 1 : 0}\n#define RIM_K ${rim.toFixed(2)}\n#define SPEC_K ${spec.toFixed(2)}\n#define SHIN_K ${shin.toFixed(1)}\n${TOON_LIGHT}`)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= uSunTint; // a warm anime sun, softer than the photographic terrain light\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * uAmb; // our own fill (the view sets it per light), not the blue hemisphere');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', HAZE);
-  };
-  mat.customProgramCacheKey = () => mat.name;
-  mat.shadowSide = THREE.BackSide; // fewer shadow-acne speckles on sunlit faces
-  return mat;
-}
-
-// ------------------------------------------------------------------ buildings (walls, roofs, rooftop boxes)
-const FACADE = /* glsl */ `
-varying vec4 vFac; varying vec2 vFUv; varying vec2 vGnd;
-vec3 fEmit = vec3(0.0);
+// the rooms behind the glass (interior mapping), shared with the sim worlds' buildings. Needs GLSL_UTIL, and uAmb,
+// uSunTint and uNight (uniforms here; constants where a world has no day and night)
+export const ROOM_GLSL = /* glsl */ `
 // street-culture accents (display colour): hot pink, cyan, acid yellow, orange, violet, mint
 vec3 accent(float r) {
   r = fract(r) * 6.0;
   return r < 1.0 ? vec3(1.0, 0.24, 0.55) : r < 2.0 ? vec3(0.1, 0.82, 0.92) : r < 3.0 ? vec3(1.0, 0.84, 0.12)
        : r < 4.0 ? vec3(1.0, 0.45, 0.12) : r < 5.0 ? vec3(0.56, 0.36, 1.0) : vec3(0.3, 0.95, 0.62);
-}
-// ---- GLASS YOU CAN SEE THROUGH
-// Every window is a pane of real glass over a real room. The room is ray-traced here (interior mapping): the view
-// ray enters at the pane and runs on into a box the size of the room behind it (floor, ceiling, side walls, back
-// wall) and the furniture standing in it, so walking past you see into it with true depth and parallax. The glass
-// mirrors the sky and the city across the street by Fresnel: look straight at it and you see in, at a glancing
-// angle it turns to a mirror. All of it is linear light and goes out as emission (the toon sun doesn't shade what
-// you see through or in a pane); the sun's glint stays on top (gSpec).
-
-// what a pane mirrors (R: the reflected ray): the sky with its clouds, the city's blocks standing on the horizon
-// (two rows deep, their windows lit at night) and the street below. sd: per building, so neighbours differ
-vec3 glassRefl(vec3 R, float sd) {
-  float dayK = 1.0 - uNight;
-  float az = atan(R.z, R.x) * 0.159155;
-  vec3 sky = mix(uSkyH, uSkyZ, smoothstep(0.02, 0.55, R.y));
-  vec2 cq = R.xz / max(R.y + 0.15, 0.05) * 1.4 + vec2(uTime * 0.003, 0.0);
-  float cl = vn(cq) * 0.65 + vn(cq * 2.7 + 3.1) * 0.35;
-  sky = mix(sky, uSkyH * 1.1 + 0.04 * dayK, smoothstep(0.5, 0.8, cl) * 0.6 * smoothstep(0.03, 0.3, R.y));
-  float bx = az * 46.0 + sd * 37.0, bx2 = az * 90.0 + sd * 11.0;
-  float h1 = 0.04 + 0.32 * hh(vec2(floor(bx), sd * 9.1)) * hh(vec2(floor(bx), 3.7));
-  float h2 = 0.02 + 0.1 * hh(vec2(floor(bx2), sd));
-  float ew = max(fwidth(R.y), 0.002);
-  float nearB = 1.0 - smoothstep(h1 - ew, h1 + ew, R.y), backB = 1.0 - smoothstep(h2 - ew, h2 + ew, R.y);
-  vec3 cityA = uSkyH * mix(0.42, 0.78, hh(vec2(floor(bx), 1.3))) * mix(vec3(0.95, 0.97, 1.0), vec3(1.04, 0.98, 0.9), hh(vec2(floor(bx), 5.1))) + vec3(0.003);
-  vec3 cityB = uSkyH * 0.8;
-  // their windows: a faint grid by day, lit rooms at night (faded out before they'd shimmer)
-  vec2 wq = vec2(bx * 7.0, R.y * 70.0);
-  float wf = 1.0 - smoothstep(0.25, 0.7, max(fwidth(wq.x), fwidth(wq.y)));
-  float wl = box2(fract(wq), vec2(0.25, 0.3), vec2(0.75, 0.75), vec2(0.08)) * wf;
-  float lon = step(0.7, hh(floor(wq) + sd));
-  cityA = mix(cityA, cityA * 0.72 + uSkyZ * 0.12, wl * dayK);
-  cityA += wl * lon * uNight * mix(vec3(1.0, 0.62, 0.32), vec3(0.62, 0.78, 1.0), step(0.5, hh(floor(wq) + 2.0))) * 0.35;
-  vec3 c = mix(mix(sky, cityB, backB), cityA, nearB);
-  vec3 gnd = uSkyH * 0.34 + uAmb * 0.1 + vec3(0.004);
-  return mix(c, gnd, 1.0 - smoothstep(-0.04, 0.0, R.y));
 }
 // a ray into an axis box [b0, b1]: how far in (1e9: a miss), and the face's normal
 float boxHit(vec3 ro, vec3 rd, vec3 b0, vec3 b1, out vec3 n) {
@@ -270,9 +157,9 @@ vec3 roomRad(vec3 ro, vec3 rd, vec3 S, float kind, vec2 rid, float on, vec3 lamp
         vec2 cq = p.xz / 0.6, ci = floor(cq);
         alb *= 1.0 - pf * 0.15 * (1.0 - box2(fract(cq), vec2(0.03), vec2(0.97), vec2(0.03)));
         float pan = step(1.5, mod(ci.x + floor(h0 * 3.0), 3.0)) * step(0.5, mod(ci.y, 2.0));
-        em = lampL * on * mix(1.6, 3.2, uNight) * pan * box2(fract(cq), vec2(0.06), vec2(0.94), vec2(0.04));
+        em = lampL * on * mix(1.6, 3.2, uNight) * mix(pan * box2(fract(cq), vec2(0.06), vec2(0.94), vec2(0.04)), 0.13, lod); // (far off: their average)
       } else if (kind < 1.5) em = lampL * on * 3.0 * (1.0 - smoothstep(0.2, 0.24, length(p.xz - vec2(S.x * 0.5, S.z * 0.45))));
-      else em = lampL * on * (lively ? 5.0 : 3.6) * mix(0.4, 1.0, uNight) * band(fract(p.x / 1.2), 0.5, 0.1, 0.02) * step(0.4, p.z);
+      else em = lampL * on * (lively ? 5.0 : 3.6) * mix(0.4, 1.0, uNight) * mix(band(fract(p.x / 1.2), 0.5, 0.1, 0.02), 0.09, lod) * step(0.4, p.z);
     } else if (n.z < -0.5) { // the back wall
       alb = wallC;
       if (kind < 0.5) alb = mix(alb * 0.92, vec3(0.5, 0.4, 0.3), step(fract(p.x / 4.5 + h1) * 4.5, 1.0) * step(p.y, 2.2)); // the core's doors
@@ -315,6 +202,130 @@ vec3 roomRad(vec3 ro, vec3 rd, vec3 S, float kind, vec2 rid, float on, vec3 lamp
   float ao = obj < 0.5 ? 0.45 + 0.55 * smoothstep(0.0, 0.7, min(min(dd.x, dd.y), dd.z)) : 0.7 + 0.3 * smoothstep(0.0, 0.3, p.y);
   return alb * L * ao + em;
 }
+`;
+
+const COMMON = /* glsl */ `
+uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uTime; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason;
+varying vec3 vPw; varying vec3 vNw; varying float vDist;
+${GLSL_UTIL}
+`;
+
+// vertex: bend with the planet like the terrain (relative to the camera) and pass world data along
+function vertexPatch(sh, extraDecl = '', extraMain = '', normal = true) {
+  sh.vertexShader = sh.vertexShader
+    .replace('void main() {', `uniform vec3 uCam;\nvarying vec3 vPw; varying vec3 vNw; varying float vDist;\n${extraDecl}\nvoid main() {\n${extraMain}`)
+    .replace('#include <project_vertex>', `
+      vec4 lpC = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        lpC = instanceMatrix * lpC;
+      #endif
+      vec4 wpC = modelMatrix * lpC;
+      vPw = wpC.xyz;
+      vNw = ${normal ? "normalize(mat3(modelMatrix) * objectNormal)" : "vec3(0.0, 1.0, 0.0)"};
+      vec2 dC = wpC.xz - uCam.xz;
+      vDist = length(wpC.xyz - uCam);
+      wpC.y -= dot(dC, dC) / (2.0 * 6371000.0);
+      vec4 mvPosition = viewMatrix * wpC;
+      gl_Position = projectionMatrix * mvPosition;`);
+}
+// fragment: haze into the distance (the same aerial perspective the terrain uses)
+const HAZE = `
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, uFog, clamp(1.0 - exp(-vDist * uFogK), 0.0, 1.0));
+  #include <dithering_fragment>`;
+
+// MATERIAL RESPONSE, shared by every street material. The toon direct light gets two extras:
+//  - a rim: grazing edges that face the light (or sit against it) catch a thin bright line, like the edge light on
+//    characters in the references; strongest at golden hour (uRim), per material RIM_K (people and props, not walls)
+//  - a tight highlight (Blinn) where a material sets gSpec: glass panes and car paint glint, concrete stays matte.
+// Both ride on directLight.color, so they respect cast shadows.
+const TOON_LIGHT = /* glsl */ `
+varying vec3 vViewPosition;
+struct ToonMaterial { vec3 diffuseColor; };
+uniform float uRim;
+float gSpec = SPEC_K; float gShin = SHIN_K;
+void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+  float nl = dot( geometryNormal, directLight.direction );
+  vec3 irradiance = getGradientIrradiance( geometryNormal, directLight.direction ) * directLight.color;
+  reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
+  #if RIM_ON
+    float fr = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
+    float rim = smoothstep( 0.55, 0.85, fr ) * smoothstep( -0.25, 0.2, nl ) * ( 0.45 + 0.55 * saturate( -dot( geometryViewDir, directLight.direction ) + 0.3 ) );
+    reflectedLight.directDiffuse += directLight.color * ( material.diffuseColor * 0.6 + 0.12 ) * rim * uRim * float( RIM_K ) * 0.35;
+  #endif
+  if ( gSpec > 0.0 ) {
+    vec3 hv = normalize( directLight.direction + geometryViewDir );
+    float sp = pow( saturate( dot( geometryNormal, hv ) ), gShin );
+    sp = smoothstep( 0.35, 0.6, sp ) * 0.7 + sp * 0.3; // a crisp, painted highlight
+    reflectedLight.directDiffuse += directLight.color * sp * gSpec * step( 0.0, nl ) * 0.3;
+  }
+}
+void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+  reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
+}
+#define RE_Direct RE_Direct_Toon
+#define RE_IndirectDiffuse RE_IndirectDiffuse_Toon
+`;
+// per material: [rim, highlight strength, shininess] (by material name; anything else: no rim, matte)
+const RESPONSE = {
+  'osm-prop': [1, 0, 30], 'street-person': [1.2, 0, 30], 'street-person-ds': [1.2, 0, 30], 'osm-lamp': [0.6, 0.6, 60],
+  'veh-paint': [0.8, 1.4, 90], 'veh-base': [0.6, 0.5, 50], 'osm-vend': [0.6, 0.8, 70], 'osm-building': [0, 0, 120],
+};
+
+function bind(mat, U, defs) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    defs(sh);
+    const [rim, spec, shin] = RESPONSE[mat.name] || [0, 0, 30];
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <lights_toon_pars_fragment>', `#define RIM_ON ${rim > 0 ? 1 : 0}\n#define RIM_K ${rim.toFixed(2)}\n#define SPEC_K ${spec.toFixed(2)}\n#define SHIN_K ${shin.toFixed(1)}\n${TOON_LIGHT}`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= uSunTint; // a warm anime sun, softer than the photographic terrain light\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * uAmb; // our own fill (the view sets it per light), not the blue hemisphere');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', HAZE);
+  };
+  mat.customProgramCacheKey = () => mat.name;
+  mat.shadowSide = THREE.BackSide; // fewer shadow-acne speckles on sunlit faces
+  return mat;
+}
+
+// ------------------------------------------------------------------ buildings (walls, roofs, rooftop boxes)
+const FACADE = /* glsl */ `
+varying vec4 vFac; varying vec2 vFUv; varying vec2 vGnd;
+vec3 fEmit = vec3(0.0);
+// ---- GLASS YOU CAN SEE THROUGH
+// Every window is a pane of real glass over a real room. The room is ray-traced here (interior mapping): the view
+// ray enters at the pane and runs on into a box the size of the room behind it (floor, ceiling, side walls, back
+// wall) and the furniture standing in it, so walking past you see into it with true depth and parallax. The glass
+// mirrors the sky and the city across the street by Fresnel: look straight at it and you see in, at a glancing
+// angle it turns to a mirror. All of it is linear light and goes out as emission (the toon sun doesn't shade what
+// you see through or in a pane); the sun's glint stays on top (gSpec).
+
+// what a pane mirrors (R: the reflected ray): the sky with its clouds, the city's blocks standing on the horizon
+// (two rows deep, their windows lit at night) and the street below. sd: per building, so neighbours differ
+vec3 glassRefl(vec3 R, float sd) {
+  float dayK = 1.0 - uNight;
+  float az = atan(R.z, R.x) * 0.159155;
+  vec3 sky = mix(uSkyH, uSkyZ, smoothstep(0.02, 0.55, R.y));
+  vec2 cq = R.xz / max(R.y + 0.15, 0.05) * 1.4 + vec2(uTime * 0.003, 0.0);
+  float cl = vn(cq) * 0.65 + vn(cq * 2.7 + 3.1) * 0.35;
+  sky = mix(sky, uSkyH * 1.1 + 0.04 * dayK, smoothstep(0.5, 0.8, cl) * 0.6 * smoothstep(0.03, 0.3, R.y));
+  float bx = az * 46.0 + sd * 37.0, bx2 = az * 90.0 + sd * 11.0;
+  float h1 = 0.04 + 0.32 * hh(vec2(floor(bx), sd * 9.1)) * hh(vec2(floor(bx), 3.7));
+  float h2 = 0.02 + 0.1 * hh(vec2(floor(bx2), sd));
+  float ew = max(fwidth(R.y), 0.002);
+  float nearB = 1.0 - smoothstep(h1 - ew, h1 + ew, R.y), backB = 1.0 - smoothstep(h2 - ew, h2 + ew, R.y);
+  vec3 cityA = uSkyH * mix(0.42, 0.78, hh(vec2(floor(bx), 1.3))) * mix(vec3(0.95, 0.97, 1.0), vec3(1.04, 0.98, 0.9), hh(vec2(floor(bx), 5.1))) + vec3(0.003);
+  vec3 cityB = uSkyH * 0.8;
+  // their windows: a faint grid by day, lit rooms at night (faded out before they'd shimmer)
+  vec2 wq = vec2(bx * 7.0, R.y * 70.0);
+  float wf = 1.0 - smoothstep(0.25, 0.7, max(fwidth(wq.x), fwidth(wq.y)));
+  float wl = box2(fract(wq), vec2(0.25, 0.3), vec2(0.75, 0.75), vec2(0.08)) * wf;
+  float lon = step(0.7, hh(floor(wq) + sd));
+  cityA = mix(cityA, cityA * 0.72 + uSkyZ * 0.12, wl * dayK);
+  cityA += wl * lon * uNight * mix(vec3(1.0, 0.62, 0.32), vec3(0.62, 0.78, 1.0), step(0.5, hh(floor(wq) + 2.0))) * 0.35;
+  vec3 c = mix(mix(sky, cityB, backB), cityA, nearB);
+  vec3 gnd = uSkyH * 0.34 + uAmb * 0.1 + vec3(0.004);
+  return mix(c, gnd, 1.0 - smoothstep(-0.04, 0.0, R.y));
+}
+${ROOM_GLSL}
 void facade(inout vec3 alb) {
   // snap the per-building values: interpolation leaves float noise that a hash would turn into speckle
   float st = floor(vFac.x + 0.5), seed = floor(vFac.y * 997.0 + 0.5) / 997.0, H = vFac.z, fl = floor(vFac.w + 0.5);
