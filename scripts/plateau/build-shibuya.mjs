@@ -21,6 +21,9 @@ import zlib from 'node:zlib';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { readB3dm, primitives, geodetic, leaves } from './b3dm.mjs';
 import { Scramble } from './scramble.mjs';
+import { Signage } from './signage.mjs';
+import { StreetDetail } from './streetDetail.mjs';
+import { decode, forget, sampleTri, settle } from './photoColour.mjs';
 
 const SRC = process.argv[2] || 'C:/TAMAMO/game-assets/plateau/x';
 const OUT = path.resolve('public/plateau/shibuya');
@@ -91,9 +94,12 @@ function styleOf(usage, H, area, hash) {
 }
 
 // ---------------------------------------------------------------- collected geometry, per chunk and layer
+let sampled = 0, faces = 0;
 const chunks = Array.from({ length: CN * CN }, () => ({ bldg: mk(), road: mk(), frn: mk(), veg: mk(), brid: mk(), table: [] }));
-function mk() { return { P: [], N: [], K: [], I: [] }; }
-function addTris(L, P, N, tri, code) { // tri: list of vertex indices (triangles) into P/N; code per vertex or a number
+function mk() { return { P: [], N: [], K: [], I: [], C: [] }; }
+// tri: list of vertex indices (triangles) into P/N; code per vertex or a number; col (optional) per vertex: 4 bytes
+// (the photo's colour, sRGB, and the glass share; 0 in the last when the face has no photo)
+function addTris(L, P, N, tri, code, col) {
   const map = new Map();
   for (const v of tri) {
     let j = map.get(v);
@@ -101,6 +107,7 @@ function addTris(L, P, N, tri, code) { // tri: list of vertex indices (triangles
       j = L.P.length / 3; map.set(v, j);
       L.P.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); L.N.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]);
       L.K.push(typeof code === 'function' ? code(v) : code);
+      if (col) L.C.push(...col(v));
     }
     L.I.push(j);
   }
@@ -111,29 +118,46 @@ const triNormal = (P, a, b, c) => {
   const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
   return [nx / l, ny / l, nz / l, l / 2];
 };
-// a layer's features: per batch id, its triangles (vertex indices), from every primitive of every leaf tile
+// a layer's features: per batch id, its triangles (vertex indices), from every primitive of every leaf tile. A
+// tile's primitives are merged first: a textured tile has a building's photographed faces in one primitive and the
+// rest in another, and a building must come out whole. uv / imgs / tex: the photo coordinates, and per vertex which
+// of the tile's decoded photos (-1: none)
 async function eachFeature(layer, fn) {
   const dir = path.join(SRC, PRE + layer);
   const L = leaves(path.join(dir, 'tileset.json'), BOX);
   let n = 0;
+  sampled = faces = 0;
   for (const l of L) {
     const { doc, bt, rtc } = await readB3dm(path.join(dir, l.uri));
-    for (const p of primitives(doc, rtc)) {
-      const { P, N, has } = local(p.pos, p.nrm);
-      const by = new Map();
-      for (let t = 0; t < p.idx.length; t += 3) {
-        const b = p.batch ? p.batch[p.idx[t]] : 0;
-        let a = by.get(b); if (!a) by.set(b, (a = []));
-        a.push(p.idx[t], p.idx[t + 1], p.idx[t + 2]);
+    forget();
+    const prims = primitives(doc, rtc), imgs = [];
+    let nv = 0, ni = 0;
+    for (const p of prims) { nv += p.pos.length / 3; ni += p.idx.length; }
+    const P = new Float64Array(nv * 3), N = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), tex = new Int16Array(nv).fill(-1);
+    const idx = new Uint32Array(ni), batch = new Uint32Array(nv);
+    let vo = 0, io = 0;
+    for (const p of prims) {
+      const k = p.pos.length / 3, L2 = local(p.pos, p.nrm);
+      P.set(L2.P, vo * 3); N.set(L2.N, vo * 3);
+      if (p.batch) batch.set(p.batch, vo);
+      if (p.uv) { uv.set(p.uv, vo * 2); imgs.push(await decode(p.texture)); tex.fill(imgs.length - 1, vo, vo + k); }
+      for (let t = 0; t < p.idx.length; t++) idx[io + t] = p.idx[t] + vo;
+      if (!L2.has) for (let t = 0; t < p.idx.length; t += 3) { // (no normals: flat ones per triangle, on its corners)
+        const a = p.idx[t] + vo, b = p.idx[t + 1] + vo, c = p.idx[t + 2] + vo, [nx, ny, nz] = triNormal(P, a, b, c);
+        for (const v of [a, b, c]) { N[v * 3] = nx; N[v * 3 + 1] = ny; N[v * 3 + 2] = nz; }
       }
-      if (!has) for (let t = 0; t < p.idx.length; t += 3) { // (no normals: flat ones per triangle, on its corners)
-        const [nx, ny, nz] = triNormal(P, p.idx[t], p.idx[t + 1], p.idx[t + 2]);
-        for (let k = 0; k < 3; k++) { const v = p.idx[t + k]; N[v * 3] = nx; N[v * 3 + 1] = ny; N[v * 3 + 2] = nz; }
-      }
-      for (const [b, tri] of by) { fn({ P, N, tri, attr: (k) => bt[k]?.[b], json: () => { const a = bt.attributes?.[b]; return typeof a === 'string' ? JSON.parse(a) : a || {}; } }); n++; }
+      vo += k; io += p.idx.length;
     }
+    const by = new Map();
+    for (let t = 0; t < idx.length; t += 3) {
+      const b = batch[idx[t]];
+      let a = by.get(b); if (!a) by.set(b, (a = []));
+      a.push(idx[t], idx[t + 1], idx[t + 2]);
+    }
+    for (const [b, tri] of by) { fn({ P, N, tri, uv, imgs, tex, attr: (k) => bt[k]?.[b], json: () => { const a = bt.attributes?.[b]; return typeof a === 'string' ? JSON.parse(a) : a || {}; } }); n++; }
   }
   console.log(`${layer}: ${L.length} tiles, ${n} features`);
+  if (faces) console.log(`  faces with a photo colour: ${sampled} of ${faces}`);
 }
 const centre = (P, tri) => { let x = 0, z = 0; for (const v of tri) { x += P[v * 3]; z += P[v * 3 + 2]; } return [x / tri.length, z / tri.length]; };
 
@@ -165,10 +189,12 @@ function raster(P, tri, val, bit) { // each up-facing triangle's cells: its heig
 // ---------------------------------------------------------------- the layers
 await MeshoptEncoder.ready;
 console.log('reading PLATEAU from', SRC);
-const scramble = new Scramble(ANCHOR); // (what the survey leaves out at the crossing: scramble.mjs)
+const scramble = new Scramble(ANCHOR);
+const signage = new Signage();
+const street = new StreetDetail(); // (kerbs, gutters, grates, lamps, rails off the survey's roads: streetDetail.mjs) // (rooftop billboards and blade signs: signage.mjs) // (what the survey leaves out at the crossing: scramble.mjs)
 
 // buildings: kept whole by their centre; each one's base, height, use and facade style in the chunk's table
-await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2_no_texture', ({ P, N, tri, attr }) => {
+await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, tex, attr }) => {
   const [cx, cz] = centre(P, tri);
   if (!inBox(cx, cz)) return;
   let lo = Infinity, hi = -Infinity, area = 0;
@@ -181,9 +207,40 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2_no_texture', ({ P, N, tri,
   const C = chunks[chunkOf(cx, cz)];
   const bi = C.table.length;
   C.table.push([style, (hash % 997) / 997, +H.toFixed(1), flags, +lo.toFixed(2), +hi.toFixed(2), hash % 4096, +(attr('bldg:storeysAboveGround') || 0)]);
-  addTris(C.bldg, P, N, tri, bi);
+  // each face's real colour and glass share, from the photos (photoColour.mjs), spread onto its corners
+  const F = [];
+  for (let t = 0; t < tri.length; t += 3) {
+    const n = triNormal(P, tri[t], tri[t + 1], tri[t + 2]);
+    const ti = tex[tri[t]];
+    F.push({ roof: Math.abs(n[1]) > 0.5, a: n[3], s: ti >= 0 ? sampleTri(imgs[ti], uv, tri[t], tri[t + 1], tri[t + 2], n[3]) : null });
+  }
+  settle(F);
+  // (faces the survey didn't photograph: the building's own mean wall or roof colour)
+  for (const roof of [false, true]) {
+    let w = 0; const m = [0, 0, 0, 0];
+    for (const f of F) if (f.s && f.roof === roof) { w += f.s.w; for (let k = 0; k < 3; k++) m[k] += f.s.rgb[k] * f.s.w; m[3] += f.s.glass * f.s.w; }
+    if (w > 0) for (const f of F) if (!f.s && f.roof === roof) f.s = { rgb: m.slice(0, 3).map((v) => v / w), glass: m[3] / w, w: Math.max(0.01, f.a) };
+  }
+  const acc = new Map();
+  F.forEach((f, k) => {
+    faces++;
+    if (!f.s) return;
+    sampled++;
+    for (let q = 0; q < 3; q++) {
+      const v = tri[k * 3 + q];
+      let a = acc.get(v); if (!a) acc.set(v, (a = [0, 0, 0, 0, 0]));
+      a[0] += f.s.rgb[0] * f.s.w; a[1] += f.s.rgb[1] * f.s.w; a[2] += f.s.rgb[2] * f.s.w; a[3] += f.s.glass * f.s.w; a[4] += f.s.w;
+    }
+  });
+  const col = (v) => { const a = acc.get(v); if (!a || !a[4]) return [0, 0, 0, 0]; return [a[0] / a[4], a[1] / a[4], a[2] / a[4]].map((x) => Math.round(x * 255)).concat([1 + Math.round((a[3] / a[4]) * 254)]); };
+  // (a building that is mostly glass in the photos draws as a glass tower)
+  let gw = 0, gs = 0;
+  for (const f of F) if (f.s && !f.roof) { gw += f.s.w; gs += f.s.glass * f.s.w; }
+  if (gw > 0 && gs / gw > 0.5 && H >= 25) C.table[bi][0] = 0;
+  addTris(C.bldg, P, N, tri, bi, col);
   raster(P, tri, lo, 2);
   scramble.building(P, N, tri, lo, hi, cx, cz);
+  signage.building(P, tri, lo, hi, cx, cz, attr('bldg:usage'), hash);
 });
 // roads: by triangle (a long road crosses chunks), carriageway / junction / pavement / island
 await eachFeature('tran_3dtiles_lod3', ({ P, N, tri, attr }) => {
@@ -196,14 +253,15 @@ await eachFeature('tran_3dtiles_lod3', ({ P, N, tri, attr }) => {
     let a = by.get(c); if (!a) by.set(c, (a = []));
     a.push(tri[t], tri[t + 1], tri[t + 2]);
   }
-  for (const [c, t] of by) { addTris(chunks[c].road, P, N, t, kind); raster(P, t, null, 1); scramble.roadTris(P, t, kind); }
+  for (const [c, t] of by) { addTris(chunks[c].road, P, N, t, kind); raster(P, t, null, 1); scramble.roadTris(P, t, kind); street.roadTris(P, t, kind); }
 });
 // street furniture: by its centre, coded by what it is
 await eachFeature('frn_3dtiles_lod3', ({ P, N, tri, json }) => {
   const [cx, cz] = centre(P, tri);
   if (!inBox(cx, cz)) return;
-  const j = json();
-  addTris(chunks[chunkOf(cx, cz)].frn, P, N, tri, FRN[j['frn:function']] ?? FRN_OTHER);
+  const j = json(), code = FRN[j['frn:function']] ?? FRN_OTHER;
+  addTris(chunks[chunkOf(cx, cz)].frn, P, N, tri, code);
+  street.furniture(cx, cz, code);
 });
 // street trees: trunk below 40% of the height, crown above
 for (const layer of ['veg_SolitaryVegetationObject_3dtiles_lod3']) {
@@ -267,13 +325,19 @@ const field = {
   height: (x, z) => ground[Math.max(0, Math.min(GN - 1, Math.floor((z + HALF) / CELL))) * GN + Math.max(0, Math.min(GN - 1, Math.floor((x + HALF) / CELL)))],
   covered: (x, z) => MASK[Math.max(0, Math.min(GN - 1, Math.floor((z + HALF) / CELL))) * GN + Math.max(0, Math.min(GN - 1, Math.floor((x + HALF) / CELL)))],
 };
-for (const q of scramble.stripes()) { // the bars and stop lines, flat on the road: street furniture codes 10 / 11
+const quads = scramble.stripes();
+for (const p of street.build(quads.filter((q) => q.code === 10).map((q) => [(q.c[0][0] + q.c[2][0]) / 2, (q.c[0][2] + q.c[2][2]) / 2]))) {
+  // (each piece into the chunk its first corner is in)
+  addTris(chunks[chunkOf(p.P[0], p.P[2])].frn, p.P, p.N, p.I, p.code);
+}
+for (const q of quads) { // the bars and stop lines, flat on the road: street furniture codes 10 / 11
   const [a, b, c, d] = q.c, P = [...a, ...b, ...c, ...d], N = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
   const cx = (a[0] + c[0]) / 2, cz = (a[2] + c[2]) / 2;
   addTris(chunks[chunkOf(cx, cz)].frn, P, N, [0, 2, 1, 0, 3, 2], q.code);
 }
 const statues = scramble.statues(field);
 const screens = scramble.screens();
+const signs = signage.place(field);
 
 // ---------------------------------------------------------------- packing
 // a mesh: positions quantised in the chunk's box (u16 x 3), the surface code (u16), the normal (i8 x 3, pad), then
@@ -287,19 +351,21 @@ function packMesh(L, x0, z0) {
   const ox = x0 - CS * 0.1, oz = z0 - CS * 0.1;
   const idx = Uint32Array.from(L.I);
   const [remap, unique] = MeshoptEncoder.reorderMesh(idx, true, true);
-  const V = new Uint8Array(unique * 12), dv = new DataView(V.buffer);
+  const S = L.C.length ? 16 : 12; // (16: with the photo colour)
+  const V = new Uint8Array(unique * S), dv = new DataView(V.buffer);
   const q = (v, o, s) => Math.max(0, Math.min(65535, Math.round(((v - o) / s) * 65535)));
   for (let i = 0; i < n; i++) {
     const j = remap[i];
     if (j === 0xffffffff) continue;
-    const b = j * 12;
+    const b = j * S;
+    if (S === 16) for (let k = 0; k < 4; k++) V[b + 12 + k] = L.C[i * 4 + k];
     dv.setUint16(b, q(L.P[i * 3], ox, qs), true); dv.setUint16(b + 2, q(L.P[i * 3 + 1], y0, ys), true); dv.setUint16(b + 4, q(L.P[i * 3 + 2], oz, qs), true);
     dv.setUint16(b + 6, L.K[i], true);
     dv.setInt8(b + 8, Math.round(L.N[i * 3] * 127)); dv.setInt8(b + 9, Math.round(L.N[i * 3 + 1] * 127)); dv.setInt8(b + 10, Math.round(L.N[i * 3 + 2] * 127));
   }
-  const vb = MeshoptEncoder.encodeVertexBuffer(V, unique, 12);
+  const vb = MeshoptEncoder.encodeVertexBuffer(V, unique, S);
   const ib = MeshoptEncoder.encodeIndexBuffer(new Uint8Array(idx.buffer), idx.length, 4);
-  return { meta: { v: unique, i: idx.length, ox: +ox.toFixed(3), oz: +oz.toFixed(3), qs: +qs.toFixed(3), y0: +y0.toFixed(3), ys: +ys.toFixed(3), vb: vb.length, ib: ib.length }, bufs: [vb, ib] };
+  return { meta: { s: S, v: unique, i: idx.length, ox: +ox.toFixed(3), oz: +oz.toFixed(3), qs: +qs.toFixed(3), y0: +y0.toFixed(3), ys: +ys.toFixed(3), vb: vb.length, ib: ib.length }, bufs: [vb, ib] };
 }
 function writeFile(name, head, bufs) {
   const J = Buffer.from(JSON.stringify(head));
@@ -308,6 +374,34 @@ function writeFile(name, head, bufs) {
   const z = zlib.deflateRawSync(raw, { level: 9 });
   fs.writeFileSync(path.join(OUT, name), z);
   return z.length;
+}
+// ---------------------------------------------------------------- the photos' colours, corrected
+// Aerial photos come out hazy and blue (the air between the plane and the street, the sky in every window): over the
+// whole zone, the walls' grey is made neutral (grey-world) and their range stretched so the middle walls land where
+// Shibuya's are, light grey, white tile and beige, with the dark glass towers kept dark
+{
+  const Ls = [], sum = [0, 0, 0];
+  let cnt = 0;
+  for (const C of chunks) for (let i = 0; i < C.bldg.C.length; i += 4) {
+    if (!C.bldg.C[i + 3]) continue;
+    const r = C.bldg.C[i], g = C.bldg.C[i + 1], b = C.bldg.C[i + 2];
+    sum[0] += r; sum[1] += g; sum[2] += b; cnt++;
+    Ls.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  }
+  if (cnt) {
+    const grey = (sum[0] + sum[1] + sum[2]) / 3, gain = sum.map((v) => grey / v);
+    Ls.sort((a, b) => a - b);
+    const lo = Ls[Math.floor(Ls.length * 0.05)], mid = Ls[Math.floor(Ls.length * 0.5)], hi = Ls[Math.floor(Ls.length * 0.97)];
+    // luminance: lo → 40, mid → 178, hi → 238 (sRGB), piecewise; the colour kept by scaling all three channels
+    const map = (l) => (l <= mid ? 40 + ((l - lo) / Math.max(1, mid - lo)) * 138 : 178 + ((l - mid) / Math.max(1, hi - mid)) * 60);
+    for (const C of chunks) for (let i = 0; i < C.bldg.C.length; i += 4) {
+      if (!C.bldg.C[i + 3]) continue;
+      const r = C.bldg.C[i] * gain[0], g = C.bldg.C[i + 1] * gain[1], b = C.bldg.C[i + 2] * gain[2];
+      const l = Math.max(1, 0.2126 * r + 0.7152 * g + 0.0722 * b), k = Math.max(0, map(l)) / l;
+      C.bldg.C[i] = Math.min(255, Math.round(r * k)); C.bldg.C[i + 1] = Math.min(255, Math.round(g * k)); C.bldg.C[i + 2] = Math.min(255, Math.round(b * k));
+    }
+    console.log(`photo colours: gains ${gain.map((v) => v.toFixed(2))}, luminance ${lo.toFixed(0)}/${mid.toFixed(0)}/${hi.toFixed(0)} → 40/178/238`);
+  }
 }
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -334,7 +428,7 @@ const meta = {
   source: '「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成',
   sourceUrl: 'https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025',
   licence: 'PDL1.0 (compatible with CC BY 4.0)',
-  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens,
+  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs,
 };
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
 console.log(`wrote ${list.length} chunks + ground, ${(total / 1e6).toFixed(2)} MB`);

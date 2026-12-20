@@ -3,6 +3,7 @@ import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { propMaterial } from './osmShaders.js';
 import { loadKitFile } from './streetKit.js';
 import { WideFeed, WIDE_ASPECT } from './wideScreens.js';
+import { Signs } from './signs.js';
 
 // PLATEAU ZONES IN THE STREET (see src/data/plateau.js): the real city from Japan MLIT's surveyed 3D models, packed
 // by scripts/plateau/build-<id>.mjs. Per zone: 16 chunks of buildings (drawn by the map's own facade shader, so
@@ -74,6 +75,7 @@ export class Plateau {
       }
     }
     if (screens) for (const f of this.feeds) f.update(dt, hour);
+    for (const z of this.zones) z.signs?.update(hour);
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
     if (u) {
@@ -111,6 +113,7 @@ export class Plateau {
   extras(z, meta) {
     z.screens = [];
     z.solids = [];
+    if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
     if (meta.screens?.length) {
       if (!this.feeds.length) this.feeds.push(new WideFeed(0), new WideFeed(1));
       meta.screens.forEach((S, i) => {
