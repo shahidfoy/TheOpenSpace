@@ -144,6 +144,177 @@ vec3 accent(float r) {
   return r < 1.0 ? vec3(1.0, 0.24, 0.55) : r < 2.0 ? vec3(0.1, 0.82, 0.92) : r < 3.0 ? vec3(1.0, 0.84, 0.12)
        : r < 4.0 ? vec3(1.0, 0.45, 0.12) : r < 5.0 ? vec3(0.56, 0.36, 1.0) : vec3(0.3, 0.95, 0.62);
 }
+// ---- GLASS YOU CAN SEE THROUGH
+// Every window is a pane of real glass over a real room. The room is ray-traced here (interior mapping): the view
+// ray enters at the pane and runs on into a box the size of the room behind it (floor, ceiling, side walls, back
+// wall) and the furniture standing in it, so walking past you see into it with true depth and parallax. The glass
+// mirrors the sky and the city across the street by Fresnel: look straight at it and you see in, at a glancing
+// angle it turns to a mirror. All of it is linear light and goes out as emission (the toon sun doesn't shade what
+// you see through or in a pane); the sun's glint stays on top (gSpec).
+
+// what a pane mirrors (R: the reflected ray): the sky with its clouds, the city's blocks standing on the horizon
+// (two rows deep, their windows lit at night) and the street below. sd: per building, so neighbours differ
+vec3 glassRefl(vec3 R, float sd) {
+  float dayK = 1.0 - uNight;
+  float az = atan(R.z, R.x) * 0.159155;
+  vec3 sky = mix(uSkyH, uSkyZ, smoothstep(0.02, 0.55, R.y));
+  vec2 cq = R.xz / max(R.y + 0.15, 0.05) * 1.4 + vec2(uTime * 0.003, 0.0);
+  float cl = vn(cq) * 0.65 + vn(cq * 2.7 + 3.1) * 0.35;
+  sky = mix(sky, uSkyH * 1.1 + 0.04 * dayK, smoothstep(0.5, 0.8, cl) * 0.6 * smoothstep(0.03, 0.3, R.y));
+  float bx = az * 46.0 + sd * 37.0, bx2 = az * 90.0 + sd * 11.0;
+  float h1 = 0.04 + 0.32 * hh(vec2(floor(bx), sd * 9.1)) * hh(vec2(floor(bx), 3.7));
+  float h2 = 0.02 + 0.1 * hh(vec2(floor(bx2), sd));
+  float ew = max(fwidth(R.y), 0.002);
+  float nearB = 1.0 - smoothstep(h1 - ew, h1 + ew, R.y), backB = 1.0 - smoothstep(h2 - ew, h2 + ew, R.y);
+  vec3 cityA = uSkyH * mix(0.42, 0.78, hh(vec2(floor(bx), 1.3))) * mix(vec3(0.95, 0.97, 1.0), vec3(1.04, 0.98, 0.9), hh(vec2(floor(bx), 5.1))) + vec3(0.003);
+  vec3 cityB = uSkyH * 0.8;
+  // their windows: a faint grid by day, lit rooms at night (faded out before they'd shimmer)
+  vec2 wq = vec2(bx * 7.0, R.y * 70.0);
+  float wf = 1.0 - smoothstep(0.25, 0.7, max(fwidth(wq.x), fwidth(wq.y)));
+  float wl = box2(fract(wq), vec2(0.25, 0.3), vec2(0.75, 0.75), vec2(0.08)) * wf;
+  float lon = step(0.7, hh(floor(wq) + sd));
+  cityA = mix(cityA, cityA * 0.72 + uSkyZ * 0.12, wl * dayK);
+  cityA += wl * lon * uNight * mix(vec3(1.0, 0.62, 0.32), vec3(0.62, 0.78, 1.0), step(0.5, hh(floor(wq) + 2.0))) * 0.35;
+  vec3 c = mix(mix(sky, cityB, backB), cityA, nearB);
+  vec3 gnd = uSkyH * 0.34 + uAmb * 0.1 + vec3(0.004);
+  return mix(c, gnd, 1.0 - smoothstep(-0.04, 0.0, R.y));
+}
+// a ray into an axis box [b0, b1]: how far in (1e9: a miss), and the face's normal
+float boxHit(vec3 ro, vec3 rd, vec3 b0, vec3 b1, out vec3 n) {
+  vec3 t0 = (b0 - ro) / rd, t1 = (b1 - ro) / rd;
+  vec3 tn = min(t0, t1), tf = max(t0, t1);
+  float ta = max(max(tn.x, tn.y), tn.z), tb = min(min(tf.x, tf.y), tf.z);
+  n = ta == tn.x ? vec3(-sign(rd.x), 0.0, 0.0) : ta == tn.y ? vec3(0.0, -sign(rd.y), 0.0) : vec3(0.0, 0.0, -sign(rd.z));
+  return ta < tb && ta > 0.0 ? ta : 1e9;
+}
+// a shop's stocked shelving (display colour): rows of goods of uneven widths and brightness on dark boards. q:
+// along the shelf and up it (metres)
+vec3 goods(vec2 q, vec2 rid, float pf) {
+  float row = q.y / 0.38, ri = floor(row);
+  float gx = q.x * (3.0 + 4.0 * hh(vec2(ri, 3.0) + rid)), gi = floor(gx);
+  vec3 gc = mix(vec3(0.84, 0.81, 0.75), accent(hh(vec2(gi, ri) + rid)), 0.38) * mix(0.62, 1.05, hh(vec2(gi, ri + 9.0)));
+  gc = mix(gc, gc * 0.55, step(0.82, fract(gx)) * pf); // the gaps between items
+  return mix(vec3(0.3), gc, step(0.18, fract(row)) * step(0.3, q.y) * step(q.y, 2.1));
+}
+// THE ROOM behind a pane: what the ray sees and how it's lit (linear light). kind: 0 an office floor (rows of
+// desks with screens, chairs and people at them, ceiling tiles and light panels, the core's doors at the back),
+// 1 a home (wood floor, painted walls, a sofa, bed or bookcase, a table, a pot plant, a door and a picture, a
+// ceiling lamp), 2 a shop (tiled floor, strip lights, shelving rows and the back wall stocked, a counter, a
+// customer). ro: where the ray comes in (metres: x across the room, y up from its floor, z 0 at the glass), rd: its
+// direction (z into the room), S: the room's width, height and depth, on: its lights (0 off .. 1), lod: 1 when
+// it's too small on screen for fine patterns
+vec3 roomRad(vec3 ro, vec3 rd, vec3 S, float kind, vec2 rid, float on, vec3 lampL, bool lively, float lod) {
+  float h0 = hh(rid + 0.17), h1 = hh(rid * 1.9 + 3.3), h2 = hh(rid * 2.7 + 7.1), h3 = hh(rid * 3.3 + 1.9);
+  float dayK = 1.0 - uNight, pf = 1.0 - lod;
+  vec3 tp = (step(0.0, rd) * S - ro) / rd;
+  float t = min(min(tp.x, tp.y), tp.z);
+  vec3 n = t == tp.x ? vec3(-sign(rd.x), 0.0, 0.0) : t == tp.y ? vec3(0.0, -sign(rd.y), 0.0) : vec3(0.0, 0.0, -1.0);
+  float obj = 0.0; // 0 the room itself, 1-3 furniture, 4 a screen, 5 a chair, 6 a person
+  vec3 nb; float tb;
+  float zd = 1.3 + h1 * 0.7; // an office's first row of desks
+  if (kind < 0.5) {
+    for (int k = 0; k < 2; k++) {
+      float z0 = zd + float(k) * 3.0;
+      tb = boxHit(ro, rd, vec3(0.3, 0.0, z0), vec3(S.x - 0.3, 0.75, z0 + 0.8), nb);
+      if (tb < t) { t = tb; n = nb; obj = 1.0; }
+      // the screens along the desk, facing the window side
+      float ts = (z0 + 0.5 - ro.z) / rd.z; vec3 ps = ro + rd * ts; float pp = fract(ps.x / 1.6 + h2);
+      if (ts < t && ps.y > 0.8 && ps.y < 1.22 && pp > 0.12 && pp < 0.52 && ps.x > 0.35 && ps.x < S.x - 0.35) { t = ts; n = vec3(0.0, 0.0, -1.0); obj = 4.0; }
+      // a chair at every place, now and then someone in it (seen from behind, at their screen)
+      float tc = (z0 - 0.4 - ro.z) / rd.z; vec3 pc = ro + rd * tc;
+      float cx = (fract(pc.x / 1.6 + h2 + 0.02) - 0.32) * 1.6;
+      bool occ = on > 0.0 && hh(vec2(floor(pc.x / 1.6 + h2 + 0.02), float(k)) + rid) > 0.5;
+      float chair = step(abs(cx), 0.22) * step(0.45, pc.y) * step(pc.y, 1.05);
+      float pers = occ ? max(step(abs(cx), 0.2) * step(0.5, pc.y) * step(pc.y, 1.24), step(length(vec2(cx, pc.y - 1.37)), 0.11)) : 0.0;
+      if (tc < t && pc.x > 0.2 && pc.x < S.x - 0.2 && max(chair, pers) > 0.5) { t = tc; n = vec3(0.0, 0.0, -1.0); obj = pers > 0.5 ? 6.0 : 5.0; }
+    }
+  } else if (kind < 1.5) {
+    // against the back wall a sofa, a bed or a bookcase; a table; a pot plant by the window
+    float fw2 = S.x * (0.45 + 0.3 * h1), fx = (S.x - fw2) * h2;
+    float fy = h3 < 0.4 ? 0.85 : h3 < 0.7 ? 0.55 : 1.9, fd = h3 < 0.4 ? 0.9 : h3 < 0.7 ? 1.9 : 0.42;
+    tb = boxHit(ro, rd, vec3(fx, 0.0, S.z - fd), vec3(fx + fw2, fy, S.z - 0.01), nb);
+    if (tb < t) { t = tb; n = nb; obj = 1.0; }
+    if (h0 > 0.4) { tb = boxHit(ro, rd, vec3(S.x * 0.25, 0.68, 1.2), vec3(S.x * 0.25 + 0.9, 0.74, 1.95), nb); if (tb < t) { t = tb; n = nb; obj = 2.0; } }
+    if (h1 > 0.55) { float px = h2 > 0.5 ? 0.12 : S.x - 0.55; tb = boxHit(ro, rd, vec3(px, 0.0, 0.3), vec3(px + 0.42, 0.45 + 0.9 * h0, 0.72), nb); if (tb < t) { t = tb; n = nb; obj = 3.0; } }
+  } else {
+    // two rows of shelving running in, a counter by the window, now and then a customer
+    for (int k = 0; k < 2; k++) {
+      float xc = S.x * (0.3 + 0.4 * float(k)) + (h1 - 0.5) * 0.3;
+      tb = boxHit(ro, rd, vec3(xc - 0.35, 0.0, 1.9), vec3(xc + 0.35, 1.45, S.z - 1.3), nb);
+      if (tb < t) { t = tb; n = nb; obj = 1.0; }
+    }
+    float cx0 = h2 > 0.5 ? 0.15 : S.x - 1.95;
+    tb = boxHit(ro, rd, vec3(cx0, 0.0, 0.7), vec3(cx0 + 1.8, 0.98, 1.25), nb);
+    if (tb < t) { t = tb; n = nb; obj = 2.0; }
+    if (h3 > 0.35) {
+      float zp = 1.6 + 2.6 * h0, tq = (zp - ro.z) / rd.z; vec3 pq = ro + rd * tq; float dx = pq.x - S.x * (0.2 + 0.6 * h1);
+      float pers = max(step(abs(dx), 0.2 - 0.04 * step(pq.y, 0.85)) * step(0.0, pq.y) * step(pq.y, 1.45), step(length(vec2(dx, pq.y - 1.58)), 0.12));
+      if (tq < t && pers > 0.5) { t = tq; n = vec3(0.0, 0.0, -1.0); obj = 6.0; }
+    }
+  }
+  vec3 p = ro + rd * t;
+  vec3 alb = vec3(0.8), em = vec3(0.0);
+  vec3 wallC = kind < 0.5 ? mix(vec3(0.72, 0.72, 0.7), vec3(0.8, 0.78, 0.74), h0)
+    : kind < 1.5 ? (h0 < 0.3 ? vec3(0.9, 0.86, 0.78) : h0 < 0.5 ? vec3(0.9, 0.9, 0.88) : h0 < 0.65 ? vec3(0.76, 0.83, 0.73) : h0 < 0.8 ? vec3(0.75, 0.8, 0.87) : vec3(0.86, 0.75, 0.63))
+    : (h3 < 0.6 ? vec3(0.8, 0.8, 0.78) : mix(accent(h3 * 5.0), vec3(0.8), 0.72));
+  if (obj < 0.5) {
+    if (n.y > 0.5) { // the floor: carpet tiles, wood planks, shop tiles
+      if (kind < 0.5) alb = mix(vec3(0.34, 0.36, 0.4), vec3(0.42, 0.38, 0.33), step(0.6, h2)) * (1.0 + pf * 0.08 * (hh(floor(p.xz / 0.5) + rid) - 0.5));
+      else if (kind < 1.5) { float pl = floor(p.x / 0.15); alb = mix(vec3(0.56, 0.4, 0.26), vec3(0.74, 0.62, 0.46), step(0.55, h2)) * (1.0 + pf * 0.22 * (hh(vec2(pl, floor(p.z / 1.4 + hh(vec2(pl, 1.0))))) - 0.5)); }
+      else alb = vec3(0.84, 0.84, 0.82) * (1.0 - pf * 0.16 * (1.0 - box2(fract(p.xz / 0.6), vec2(0.03), vec2(0.97), vec2(0.02))));
+      // the shade under the office desks
+      if (kind < 0.5) for (int k = 0; k < 2; k++) { float z0 = zd + float(k) * 3.0; alb *= 1.0 - 0.55 * step(z0 + 0.05, p.z) * step(p.z, z0 + 0.75) * step(0.35, p.x) * step(p.x, S.x - 0.35); }
+    } else if (n.y < -0.5) { // the ceiling and its lights
+      alb = vec3(0.88);
+      if (kind < 0.5) {
+        vec2 cq = p.xz / 0.6, ci = floor(cq);
+        alb *= 1.0 - pf * 0.15 * (1.0 - box2(fract(cq), vec2(0.03), vec2(0.97), vec2(0.03)));
+        float pan = step(1.5, mod(ci.x + floor(h0 * 3.0), 3.0)) * step(0.5, mod(ci.y, 2.0));
+        em = lampL * on * mix(1.6, 3.2, uNight) * pan * box2(fract(cq), vec2(0.06), vec2(0.94), vec2(0.04));
+      } else if (kind < 1.5) em = lampL * on * 3.0 * (1.0 - smoothstep(0.2, 0.24, length(p.xz - vec2(S.x * 0.5, S.z * 0.45))));
+      else em = lampL * on * (lively ? 5.0 : 3.6) * mix(0.4, 1.0, uNight) * band(fract(p.x / 1.2), 0.5, 0.1, 0.02) * step(0.4, p.z);
+    } else if (n.z < -0.5) { // the back wall
+      alb = wallC;
+      if (kind < 0.5) alb = mix(alb * 0.92, vec3(0.5, 0.4, 0.3), step(fract(p.x / 4.5 + h1) * 4.5, 1.0) * step(p.y, 2.2)); // the core's doors
+      else if (kind < 1.5) {
+        float dxp = h1 < 0.5 ? 0.2 : S.x - 1.05; // a door, and a picture or poster
+        alb = mix(alb, mix(vec3(0.62, 0.5, 0.38), vec3(0.92), step(0.5, h3)), step(dxp, p.x) * step(p.x, dxp + 0.85) * step(p.y, 2.05));
+        vec2 pq = (p.xy - vec2(S.x * (0.35 + 0.3 * h2), 1.5)) / vec2(0.45, 0.32);
+        float pm = max(abs(pq.x), abs(pq.y));
+        alb = mix(alb, mix(accent(h2 * 3.0) * 0.7 + 0.1, vec3(0.15), step(0.92, pm)), step(pm, 1.0) * step(0.4, h3));
+      } else alb = mix(wallC, goods(p.xy, rid, pf), step(p.y, 2.15)); // shelving the whole wall
+    } else alb = kind > 1.5 ? mix(wallC, goods(vec2(p.z, p.y), rid + 5.0, pf), step(p.y, 2.15) * step(0.9, p.z)) : wallC; // the side walls (a shop's stocked too)
+    if (abs(n.y) < 0.5) alb = mix(alb, alb * 0.6, step(p.y, 0.09)); // skirting
+  } else if (obj < 1.5) {
+    if (kind < 0.5) alb = n.y > 0.5 ? mix(vec3(0.9, 0.9, 0.88), vec3(0.66, 0.52, 0.38), step(0.6, h3)) : vec3(0.3, 0.31, 0.33);
+    else if (kind < 1.5) {
+      vec3 fc = h1 < 0.3 ? vec3(0.45, 0.5, 0.58) : h1 < 0.55 ? vec3(0.7, 0.66, 0.6) : h1 < 0.75 ? vec3(0.4, 0.52, 0.42) : vec3(0.62, 0.36, 0.3);
+      if (h3 < 0.4) alb = fc;
+      else if (h3 < 0.7) alb = n.y > 0.5 ? vec3(0.92, 0.91, 0.88) : fc;
+      else {
+        float bk = floor(p.x / 0.05), sh = fract(p.y / 0.38);
+        vec3 book = mix(accent(hh(vec2(bk, floor(p.y / 0.38)) + rid)), vec3(0.85, 0.8, 0.7), 0.5) * (0.7 + 0.3 * hh(vec2(bk, 2.0)));
+        alb = n.z < -0.5 ? mix(vec3(0.35, 0.25, 0.17), book, step(0.12, sh) * step(sh, 0.85) * pf + 0.5 * lod) : vec3(0.5, 0.36, 0.24);
+      }
+    } else if (abs(n.x) > 0.5) alb = goods(vec2(p.z, p.y), rid + n.x * 3.0, pf);
+    else alb = n.y > 0.5 ? vec3(0.8) : mix(accent(h2 * 4.0), vec3(0.88), 0.55);
+  } else if (obj < 2.5) alb = kind < 1.5 ? vec3(0.6, 0.45, 0.32) : (n.y > 0.5 ? vec3(0.4) : vec3(0.86, 0.86, 0.84)); // table, counter
+  else if (obj < 3.5) alb = p.y < 0.32 ? vec3(0.66, 0.38, 0.26) : vec3(0.24, 0.44, 0.2) * (0.8 + 0.4 * vn(p.xy * 12.0)); // a pot plant
+  else if (obj < 4.5) { alb = vec3(0.04); em = mix(vec3(0.3, 0.5, 0.95), vec3(0.85, 0.88, 0.92), hh(vec2(floor(p.x / 1.6 + h2), floor(p.z)) + rid)) * 0.5 * step(0.001, on); }
+  else if (obj < 5.5) alb = vec3(0.1, 0.1, 0.12);
+  else alb = h3 < 0.5 ? vec3(0.12, 0.13, 0.18) : vec3(0.55, 0.5, 0.45);
+  alb = pow(alb, vec3(2.2));
+  // daylight in through the window (strongest by the glass, on faces turned to it), and the room's own lights
+  vec3 L = (uAmb * 0.2 + uSunTint * 0.05) * dayK * (0.25 + 0.75 * exp(-p.z / 2.5)) * (0.78 + 0.3 * max(-n.z, 0.0) + 0.12 * n.y);
+  float k;
+  if (kind > 0.5 && kind < 1.5) { vec3 lv = vec3(S.x * 0.5, S.y - 0.2, S.z * 0.45) - p; float dl = length(lv); k = (0.3 + 0.7 * max(dot(n, lv / dl), 0.0)) * 2.4 / (1.0 + 0.3 * dl * dl); }
+  else k = (0.5 + 0.5 * max(n.y, 0.0) - 0.35 * max(-n.y, 0.0)) * (kind > 1.5 ? (lively ? 1.9 : 1.4) * mix(0.22, 1.0, uNight) : mix(0.3, 0.9, uNight));
+  L += lampL * on * k + vec3(0.012, 0.013, 0.02) * uNight;
+  // corners and the foot of the furniture sit in shadow
+  vec3 dd = min(p, S - p); dd.z = S.z - p.z; dd += abs(n) * 9.0;
+  float ao = obj < 0.5 ? 0.45 + 0.55 * smoothstep(0.0, 0.7, min(min(dd.x, dd.y), dd.z)) : 0.7 + 0.3 * smoothstep(0.0, 0.3, p.y);
+  return alb * L * ao + em;
+}
 void facade(inout vec3 alb) {
   // snap the per-building values: interpolation leaves float noise that a hash would turn into speckle
   float st = floor(vFac.x + 0.5), seed = floor(vFac.y * 997.0 + 0.5) / 997.0, H = vFac.z, fl = floor(vFac.w + 0.5);
@@ -178,11 +349,39 @@ void facade(inout vec3 alb) {
       vec3 stone = vec3(0.9, 0.86, 0.76);
       z = mix(z, stone, max(dorm, cap));
       float id = floor(vFUv.x) + seed * 31.0;
-      vec3 inner = mix(vec3(0.1, 0.12, 0.16), vec3(0.75, 0.72, 0.66), 0.35 * step(0.6, hh(vec2(id, 7.0))));
-      z = mix(z, inner, gl);
-      z = mix(z, vec3(0.92), gl * band(c.x, 0.5, 0.025, w.x)); // the casement's centre bar
+      // the dormer's glass: real glass over an attic room (a chambre de bonne), as the facade windows below (see GLASS).
+      // A dormer's window stands upright, so the room and the reflection take the face's level outward direction
+      vec3 V = normalize(cameraPosition - vPw), N = normalize(vNw);
+      vec3 Nh = normalize(vec3(N.x, 0.0, N.z) + vec3(1e-5, 0.0, 0.0)), T0 = vec3(-Nh.z, 0.0, Nh.x);
+      float sgn = dot(dFdx(vPw), T0) * dFdx(vFUv.x) + dot(dFdy(vPw), T0) * dFdy(vFUv.x) < 0.0 ? -1.0 : 1.0;
+      float far = smoothstep(0.22, 0.6, max(w.x, w.y * 0.4));
+      vec2 rid = vec2(id, 47.0);
+      float on = step(hh(rid * 1.7 + 3.0), mix(0.06, 0.4, uNight)) * (0.45 + 0.55 * hh(rid * 5.3));
+      vec3 lampL = pow(hh(rid + 0.31) < 0.6 ? vec3(1.0, 0.8, 0.58) : vec3(0.9, 0.92, 0.96), vec3(2.2));
+      vec3 Np = normalize(Nh + T0 * (hh(rid * 1.31) - 0.5) * 0.02);
+      vec3 refl = glassRefl(reflect(-V, Np), seed);
+      float F = 0.08 + 0.92 * pow(1.0 - clamp(dot(Np, V), 0.0, 1.0), 5.0);
+      vec3 trans = vec3(0.88, 0.93, 0.9);
+      vec3 dayIn = (uAmb * 0.2 + uSunTint * 0.05) * (1.0 - uNight);
+      vec3 glassRad = (dayIn * 0.16 + lampL * on * 0.3) * trans * (1.0 - F) + refl * F;
+      float lod = smoothstep(0.03, 0.14, max(w.x, w.y * 0.4));
+      if (gl * (1.0 - far) > 0.002) {
+        vec3 rdl = vec3(sgn * dot(-V, T0), -V.y, max(dot(-V, -Nh), 0.03));
+        if (abs(rdl.x) < 1e-4) rdl.x = 1e-4;
+        if (abs(rdl.y) < 1e-4) rdl.y = 1e-4;
+        vec3 RS = vec3(2.6, 2.5, 3.5);
+        vec3 ro = vec3(c.x * RS.x, 0.9 + (c.y - 0.16) / 0.5 * 1.3, 0.0);
+        vec3 rad = roomRad(ro, rdl, RS, 1.0, rid, on, lampL, false, lod);
+        // a net curtain over the lower half, now and then
+        rad = mix(rad, pow(vec3(0.86, 0.84, 0.8), vec3(2.2)) * (dayIn * 0.85 + lampL * on * 0.75), 0.6 * step(0.55, hh(rid + 2.0)) * step(c.y, 0.42));
+        glassRad = rad * trans * (1.0 - F) + refl * F;
+      }
+      float bar = gl * max(band(c.x, 0.5, 0.025, w.x), band(c.y, 0.45, 0.02, w.y)); // the casement's centre bar and glazing bar
+      float gw = gl * (1.0 - bar);
+      z = mix(z * (1.0 - gl), vec3(0.92), bar);
       alb = pow(z, vec3(2.2));
-      fEmit = gl * step(hh(vec2(id, 3.0)), 0.4) * uNight * vec3(0.32, 0.2, 0.1);
+      fEmit = glassRad * gw;
+      gSpec = gw * (1.0 - 0.6 * far);
     }
     return;
   }
@@ -278,47 +477,83 @@ void facade(inout vec3 alb) {
   float fascia = 0.0;
   if (shop && s < 0.5) { win = box2(c, vec2(0.05, 0.03), vec2(0.95, 0.72), w); fascia = box2(c, vec2(0.0, 0.76), vec2(1.0, 0.98), w); }
   float frm = can ? clamp(box2(c, a - fw, b + fw, w) - win, 0.0, 1.0) : 0.0;
-  // the glass: sky reflection by angle, a dim interior behind, lit rooms at night
+  // ---- the glass (see GLASS above): the room behind each pane, ray-traced, and what the pane mirrors
   vec3 V = normalize(cameraPosition - vPw), N = normalize(vNw);
-  vec3 Rf = reflect(-V, N);
-  vec3 sky = Rf.y < 0.0 ? uSkyH * 0.55 : mix(uSkyH, uSkyZ, smoothstep(0.0, 0.6, Rf.y));
-  sky = mix(vec3(dot(sky, vec3(0.3, 0.59, 0.11))), sky, 0.42) * vec3(0.94, 1.0, 1.02) + 0.05; // muted, slightly teal glass
-  float fres = 0.3 + 0.7 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  // (curtain walls vary only a little pane to pane, or a tower turns into a checkerboard)
-  // (homes: a lit, lived-in room behind the glass, warm and soft rather than a navy hole)
-  vec3 inner = (st < 1.5 ? vec3(0.15, 0.17, 0.2) : homey || st > 5.5 ? vec3(0.34, 0.33, 0.34) : vec3(0.24, 0.27, 0.32)) * (st < 0.5 ? 0.95 + 0.2 * hh(id * 3.1 + seed) : 0.7 + 0.6 * hh(id * 3.1 + seed));
-  if (shop && s < 0.5) { // a shop interior: warm light, a counter line and shelving silhouettes behind the glass
-    inner = mix(vec3(0.2, 0.17, 0.14), vec3(0.34, 0.27, 0.2), hh(id + 0.5));
-    inner *= 0.75 + 0.35 * step(0.5, fract(c.x * 5.0 + hh(id) * 3.0)) * step(0.3, c.y) * step(c.y, 0.62);
-    inner = mix(inner, vec3(0.08, 0.07, 0.07), step(c.y, 0.22));
+  vec3 T0 = normalize(vec3(-N.z, 0.0, N.x) + vec3(1e-5, 0.0, 0.0)); // along the wall
+  // (which way u counts along this wall: a map wall's bays can run either way round)
+  float sgn = dot(dFdx(vPw), T0) * dFdx(uv.x) + dot(dFdy(vPw), T0) * dFdy(uv.x) < 0.0 ? -1.0 : 1.0;
+  float dayK = 1.0 - uNight;
+  bool towerG = st < 0.5, shopG = shop && s < 0.5, office = !shopG && (st < 1.5 || (st > 4.5 && st < 5.5));
+  float kind = shopG ? 2.0 : office ? 0.0 : 1.0;
+  // the room: an office floor spans several bays (open plan), a shop two, a home's room one; its ceiling just over
+  // the window head (a curtain wall's flush with it)
+  float nbays = shopG ? 2.0 : st < 0.5 ? 4.0 : st < 1.5 ? 3.0 : 1.0;
+  float bwm = st < 0.5 ? 1.5 : st < 1.5 ? 1.8 : st < 2.5 ? 3.0 : st < 3.5 ? 2.6 : st < 4.5 ? 3.0 : st < 5.5 ? 6.0 : st < 6.5 ? 2.8 : 2.6;
+  vec3 RS = vec3(nbays * bwm, shopG ? 0.72 * yh + 0.25 : towerG ? b.y * yh + 0.02 : min(yh - 0.08, b.y * yh + 0.3),
+    shopG ? 6.5 : towerG ? 9.0 : st < 1.5 ? 7.0 : st > 4.5 && st < 5.5 ? 12.0 : haus ? 5.0 : 4.2);
+  vec2 rid = vec2(floor(uv.x / nbays), s) + vec2(seed * 71.3, seed * 13.7);
+  // its lights: shops lit all day, most offices by day too, homes mostly after dark (a lively district's more)
+  float on = step(hh(rid * 1.7 + 3.0), mix(shopG ? 0.9 : office ? 0.7 : 0.08, shopG ? (lively ? 1.01 : 0.95) : lively ? 0.55 : st < 1.5 ? 0.3 : 0.22, uNight));
+  on *= 0.45 + 0.55 * hh(rid * 5.3 + seed); // dim table lamps to bright ceiling lights
+  // rooms at night: warm lamps, cool white LED, and now and then a coloured gaming / neon glow; offices strip-lit
+  float lr = hh(rid + 0.31);
+  vec3 lampC = lr < 0.5 ? vec3(1.0, 0.8, 0.58) : lr < 0.96 ? mix(vec3(0.82, 0.88, 0.96), vec3(1.0, 0.92, 0.8), hh(rid + 4.2)) : mix(accent(lr * 7.0), vec3(1.0), 0.45);
+  if (office) lampC = mix(vec3(0.9, 0.95, 1.0), vec3(1.0, 0.93, 0.82), step(0.65, lr));
+  if (shopG) { float hs = hh(rid * 2.3 + seed); lampC = hs < 0.4 ? lampC : hs < 0.7 ? vec3(0.86, 0.94, 1.0) : vec3(1.0, 0.9, 0.76); }
+  vec3 lampL = pow(lampC, vec3(2.2));
+  if (lively && !shopG) lampL = mix(lampL, vec3(0.8, 0.9, 1.0), 0.65 * step(0.3, hh(rid * 0.7 + seed)));
+  // what the glass mirrors, each pane a hair off true (a tower's sheet breaks up a little at the joints), by Fresnel:
+  // clear glass in homes, a light tint on offices, coated glass on the towers
+  vec3 Np = normalize(N + T0 * (hh(id * 1.31 + seed) - 0.5) * (towerG ? 0.035 : 0.015) + vec3(0.0, (hh(id * 2.17 + seed) - 0.5) * 0.025, 0.0));
+  vec3 refl = glassRefl(reflect(-V, Np), seed);
+  // (F0: a double-glazed unit reflects from all four of its faces, ~10-15% even head-on; coated tower glass more)
+  float F0 = towerG ? 0.2 : st < 1.5 ? 0.14 : shopG ? 0.09 : 0.1;
+  float F = F0 + (1.0 - F0) * pow(1.0 - clamp(dot(Np, V), 0.0, 1.0), 5.0);
+  vec3 trans = towerG ? vec3(0.46, 0.56, 0.6) : st < 1.5 ? vec3(0.62, 0.7, 0.71) : vec3(0.86, 0.92, 0.9);
+  // (too small to trace: the room's average, daylight into it or its lights)
+  vec3 dayIn = (uAmb * 0.2 + uSunTint * 0.05) * dayK;
+  vec3 farIn = dayIn * (shopG ? 0.3 : 0.16) + lampL * on * (shopG ? 0.7 : 0.3);
+  vec3 farGlass = farIn * trans * (1.0 - F) + refl * F;
+  vec3 glassRad = farGlass;
+  float lod = smoothstep(0.03, 0.14, max(w.x, w.y));
+  float slatK = 1.0 - smoothstep(0.25, 0.6, w.y * yh / 0.055); // a blind's slats, while they're bigger than a pixel
+  if (win * (1.0 - far) > 0.002) {
+    vec3 rd0 = -V;
+    vec3 rdl = vec3(sgn * dot(rd0, T0), rd0.y, max(dot(rd0, -N), 0.03));
+    if (abs(rdl.x) < 1e-4) rdl.x = 1e-4;
+    if (abs(rdl.y) < 1e-4) rdl.y = 1e-4;
+    vec3 ro = vec3(clamp(fract(uv.x / nbays) * RS.x, 0.01, RS.x - 0.01), clamp(c.y * yh, 0.01, RS.y - 0.01), 0.0);
+    vec3 rad = roomRad(ro, rdl, RS, kind, rid, on, lampL, lively, lod);
+    // what hangs just behind a home's glass: curtains drawn to the sides (with their folds), a blind part-way down
+    // (light and the room between the slats), net curtains behind French windows. Lit by the day and, from behind,
+    // by the room's lamps
+    if (kind > 0.5 && kind < 1.5) {
+      vec2 pc = ro.xy + rdl.xy * (0.12 / rdl.z);
+      vec2 q = (vec2(pc.x / bwm, pc.y / yh) - a) / max(b - a, vec2(1e-3));
+      float rc = hh(id * 2.7 + seed * 5.1);
+      vec3 cc = rc < 0.25 ? vec3(0.95, 0.9, 0.8) : rc < 0.45 ? vec3(0.96, 0.72, 0.74) : rc < 0.6 ? vec3(0.66, 0.86, 0.8) : rc < 0.75 ? vec3(0.7, 0.78, 0.94) : vec3(0.9, 0.88, 0.86);
+      vec3 back = dayIn * 0.85 + lampL * on * 0.75 + vec3(0.01, 0.011, 0.016) * uNight;
+      float cur = 0.0;
+      if (haus) { cc = vec3(0.86, 0.84, 0.8); cur = 0.6 * step(0.55, r) * step(q.y, 0.7); }
+      else if (rc < 0.55) {
+        float op = 0.18 + 0.2 * hh(id + 9.1);
+        cur = step(q.x, op) + step(1.0 - op * (0.6 + 0.8 * hh(id + 3.3)), q.x);
+        cc *= 0.84 + 0.16 * sin(pc.x * 38.0 + rc * 20.0) * (1.0 - lod);
+      } else if (rc < 0.8) cur = step(1.0 - (0.25 + 0.5 * hh(id + 4.7)), q.y) * mix(0.62, step(0.38, fract(pc.y / 0.055)), slatK);
+      rad = mix(rad, pow(cc, vec3(2.2)) * back, clamp(cur, 0.0, 1.0));
+    }
+    glassRad = rad * trans * (1.0 - F) + refl * F;
+    // the pane itself: a little dust and the odd smudge catch the light, so it reads as a surface
+    glassRad += (refl * 0.5 + dayIn * 0.5) * 0.06 * (0.4 + vn(vPw.xy * 2.3 + vPw.zy * 1.7) + 0.6 * smoothstep(0.65, 0.9, vn(vPw.xz * 0.9 + vPw.y * 1.3)));
   }
-  // a glass tower reflects the sky and the city as one sheet across its whole face (clouds drifting over it,
-  // brighter toward the top where it sees more sky, darker low down where it sees the street), with each pane
-  // only a hair off true so the sheet breaks up a little at the pane joints
-  if (st < 1.5) {
-    vec2 fq = vec2(dot(vPw.xz, vec2(-N.z, N.x)), vPw.y);
-    // (in world space only: a tower mapped as stacked parts must read as one sheet, with no step where they meet)
-    float cl = vn(fq * vec2(0.012, 0.02)) * 0.6 + vn(fq * vec2(0.035, 0.05)) * 0.4;
-    float up = smoothstep(10.0, 200.0, vPw.y);
-    sky *= mix(0.78, 1.1, up) * (0.86 + 0.32 * smoothstep(0.35, 0.75, cl));
-  }
-  vec3 glass = mix(inner, sky * (1.0 - 0.75 * uNight), fres * (st < 0.5 ? 0.9 : 0.65));
-  // the anime glint: two parallel diagonal highlight streaks across the pane, painted rather than reflected
+  // the anime glint: two parallel diagonal highlight streaks across the pane (homes only, and faint: on a glass
+  // tower a streak on every pane reads as rain running down the glass)
   float dg = c.x * 0.9 + c.y * 0.55 + hh(id + seed) * 0.6;
   float glint = max(band(fract(dg), 0.42, 0.13, 0.02), 0.6 * band(fract(dg), 0.6, 0.05, 0.02));
-  // (homes only, and faint: on a glass tower a streak on every pane reads as rain running down the glass)
-  glass = mix(glass, mix(sky, vec3(0.95, 0.97, 1.0), 0.6), glint * 0.3 * (1.0 - uNight) * step(0.6, hh(id * 1.3 + seed)) * step(1.5, st));
-  // lived-in windows (apartments, small blocks, houses, brick): curtains drawn to the sides or blinds half down,
-  // in soft colours, and a lighter sill under the pane; now and then an AC unit hung beside the window
+  glassRad += (refl + 0.2) * glint * 0.12 * dayK * step(0.6, hh(id * 1.3 + seed)) * step(1.5, st);
+  // lived-in windows (apartments, small blocks, houses, brick): a lighter sill under the pane; now and then an AC
+  // unit hung beside the window
   if ((homey || (st > 5.5 && st < 6.5)) && can && s > 0.5) {
-    float rc = hh(id * 2.7 + seed * 5.1);
-    vec3 cc = rc < 0.25 ? vec3(0.95, 0.9, 0.8) : rc < 0.45 ? vec3(0.96, 0.72, 0.74) : rc < 0.6 ? vec3(0.66, 0.86, 0.8) : rc < 0.75 ? vec3(0.7, 0.78, 0.94) : vec3(0.9, 0.88, 0.86);
-    vec2 q = (c - a) / max(b - a, vec2(1e-3)); // 0..1 inside the pane
-    float cur = 0.0;
-    if (rc < 0.55) { float op = 0.18 + 0.2 * hh(id + 9.1); cur = step(q.x, op) + step(1.0 - op * (0.6 + 0.8 * hh(id + 3.3)), q.x); }
-    else if (rc < 0.8) { cur = step(1.0 - (0.25 + 0.5 * hh(id + 4.7)), q.y); cc *= 0.92 + 0.08 * step(0.5, fract(q.y * 14.0)); }
-    cur = clamp(cur, 0.0, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
-    glass = mix(glass, cc * (0.8 + 0.2 * q.y), cur * 0.92);
     float sill = box2(c, vec2(a.x - fw * 1.6, a.y - fw * 2.2), vec2(b.x + fw * 1.6, a.y - fw * 0.6), w);
     wall = mix(wall, min(wall * 1.12 + 0.05, vec3(1.0)), sill);
     wall *= 1.0 - 0.3 * box2(c, vec2(a.x - fw * 1.4, a.y - fw * 3.4), vec2(b.x + fw * 1.4, a.y - fw * 2.2), w); // its shadow
@@ -332,12 +567,12 @@ void facade(inout vec3 alb) {
     }
   }
   // apartments: a balcony rail across the lower part of each window
-  if (st > 1.5 && st < 2.5 && can) { float rail = box2(c, vec2(-0.1, 0.0), vec2(1.1, 0.34), w); glass = mix(glass, wall * 1.04, rail * 0.9); frm *= 1.0 - rail; }
-  // Haussmann: net curtains behind the French windows; wrought-iron balconies (a continuous one on the second and
-  // top storeys, a balconette at every other window)
+  float railM = 0.0;
+  if (st > 1.5 && st < 2.5 && can) { float rail = box2(c, vec2(-0.1, 0.0), vec2(1.1, 0.34), w); railM = rail * 0.9; frm *= 1.0 - rail; }
+  // Haussmann: wrought-iron balconies (a continuous one on the second and top storeys, a balconette at every other
+  // window)
   float iron = 0.0;
   if (haus && can && s > 0.5) {
-    glass = mix(glass, vec3(0.78, 0.76, 0.72), 0.45 * step(0.55, r) * box2(c, a + vec2(0.04, 0.04), b - vec2(0.04, 0.3), w));
     bool cont = (s > 1.5 && s < 2.5) || abs(s - topS) < 0.5;
     vec2 ra = cont ? vec2(-0.1, 0.0) : vec2(a.x - 0.06, a.y), rb = cont ? vec2(1.1, 0.3) : vec2(b.x + 0.06, 0.32);
     float rail = box2(c, ra, rb, w);
@@ -359,13 +594,25 @@ void facade(inout vec3 alb) {
       wall *= 1.0 - 0.25 * box2(c, vec2(-0.1, -0.08), vec2(1.1, 0.0), w);
     }
   }
-  float lit = step(hh(id * 1.7 + seed * 3.0), shop && s < 0.5 ? (lively ? 1.01 : 0.95) : lively ? 0.55 : st < 1.5 ? 0.3 : 0.22);
-  lit *= 0.45 + 0.55 * hh(id * 5.3 + seed); // dim table lamps to bright ceiling lights
-  // rooms at night: warm lamps, cool white LED, and now and then a coloured gaming / neon glow
-  float lr = hh(id + 0.31);
-  vec3 lampC = lr < 0.5 ? vec3(1.0, 0.8, 0.58) : lr < 0.96 ? mix(vec3(0.82, 0.88, 0.96), vec3(1.0, 0.92, 0.8), hh(id + 4.2)) : mix(accent(lr * 7.0), vec3(1.0), 0.45);
   vec3 detail = mix(wall, frame, frm);
-  detail = mix(detail, glass, win);
+  // the glass itself takes no paint: what you see in it is light (glassRad), added below; gw is how much of this
+  // pixel is still open glass once bars, rails, shutters and ironwork are drawn over it
+  float gw = win;
+  detail *= 1.0 - win;
+  // glazing bars: a sliding window's meeting stiles (Japan), a sash window's meeting rail (brick), a French window's
+  // centre bar and glazing bars (Haussmann), an office ribbon's mullions at every bay
+  if (win > 0.0 && !shopG) {
+    float mx = (a.x + b.x) * 0.5, gb = 0.0;
+    if (homey) gb = band(c.x, mx, 0.035, w.x);
+    else if (st > 5.5 && st < 6.5) gb = band(c.y, (a.y + b.y) * 0.5, 0.04, w.y);
+    else if (haus) gb = max(band(c.x, mx, 0.03, w.x), max(band(c.y, mix(a.y, b.y, 0.36), 0.02, w.y), band(c.y, mix(a.y, b.y, 0.68), 0.02, w.y)));
+    else if (st > 0.5 && st < 1.5) gb = band(abs(c.x - 0.5), 0.5, 0.05, w.x);
+    gb *= win * (1.0 - far);
+    detail = mix(detail, frame * 0.92, gb);
+    gw *= 1.0 - gb;
+  }
+  detail = mix(detail, wall * 1.04, railM * win);
+  gw *= 1.0 - railM;
   // shopfronts differ bay to bay (in units of two): some closed behind a roller shutter, some glazed behind a timber
   // lattice (an izakaya's koshi), the rest open glass
   if (shop && s < 0.5 && vg > 0.0) {
@@ -376,9 +623,11 @@ void facade(inout vec3 alb) {
       sc *= 0.86 + 0.14 * band(fract(vg / 0.09), 0.5, 0.5, fwidth(vg) / 0.09);
       detail = mix(detail, sc, sh);
       win *= 1.0 - sh;
+      gw *= 1.0 - sh;
     } else if (ub < 0.32) {
       float sl = band(fract(c.x * 16.0), 0.5, 0.38, fwidth(c.x * 16.0)) * win * (1.0 - far);
       detail = mix(detail, vec3(0.3, 0.2, 0.13), sl * 0.92);
+      gw *= 1.0 - sl * 0.92;
     }
   }
   // the fascia over the shop glass: charcoal, a cream sign panel, dark timber or the building's trim colour, by shop
@@ -386,6 +635,7 @@ void facade(inout vec3 alb) {
   vec3 fasC = trims && fr2 < 0.25 ? trimC * 0.85 : fr2 < 0.25 ? vec3(0.18, 0.19, 0.21) : fr2 < 0.55 ? vec3(0.9, 0.87, 0.8) : fr2 < 0.75 ? vec3(0.36, 0.25, 0.18) : accent(fr2 * 3.0) * 0.8;
   detail = mix(detail, fasC, fascia);
   detail = mix(detail, vec3(0.08, 0.085, 0.1), iron);
+  gw *= 1.0 - iron;
   // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
   // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city.
   if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top) {
@@ -433,60 +683,19 @@ void facade(inout vec3 alb) {
       detail = mix(detail, accent(hh(floor(sq) + 1.7)), st2 * wm);
     }
   }
-  if (top) detail = wall * 1.08 * (1.0 - 0.3 * band(v, H + 0.02, 0.06, fwidth(v)));
-  // far away: the average of the pattern
-  float wa = can ? (b.x - a.x) * (b.y - a.y) : 0.0;
-  vec3 avg = mix(wall, mix(inner, sky, 0.5), clamp(wa, 0.0, 1.0));
-  alb = mix(detail, avg, far);
-  alb = pow(max(alb, 0.0), vec3(2.2)) * (st < 20.0 ? 1.0 : 1.0);
-  // lit rooms glow softly (linear light: ~0.3 reads as a warm window, not a lamp); shops a bit brighter
-  // (lit from inside, the pane's lower half and its curtains glow most; the far average stays dim so a whole tower
-  // doesn't turn into one orange slab)
-  float pane = win * (0.75 + 0.25 * smoothstep(b.y, a.y, c.y));
-  vec3 lampL = pow(lampC, vec3(2.2));
-  float shopPat = 1.0;
-  // (a lively district's offices and shops burn cool strip-light white more than warm home lamps)
-  if (lively) lampL = mix(lampL, vec3(0.8, 0.9, 1.0), 0.65 * step(0.3, hh(id * 0.7 + seed)));
-  if (!(shop && s < 0.5)) {
-    // a home or office seen from the street: drawn curtains, half-closed blinds or an open room, brighter near the
-    // ceiling light; so a lit tower reads as many rooms, not a wall of flat orange tiles
-    float kind = hh(id * 3.1 + seed * 1.3), cw = fwidth(c.x);
-    float curt = 1.0 - 0.55 * smoothstep(0.0, 0.02 + cw, 0.5 - abs(c.x - 0.5) - 0.36 + 0.3 * hh(id + 9.1)); // curtains at the sides
-    float blind = 0.55 + 0.45 * smoothstep(0.35, 0.6, fract(c.y * 14.0));                               // slats
-    float drop = step(c.y, 0.25 + 0.7 * hh(id + 2.7));                                                   // how far a blind is down
-    shopPat = kind < 0.4 ? curt : kind < 0.7 ? mix(1.0, blind * 0.8, 1.0 - drop) : 1.0;
-    shopPat *= 0.55 + 0.6 * smoothstep(0.1, 0.95, c.y) * (0.8 + 0.4 * hh(id + 5.5));                    // the ceiling light
-  }
-  if (shop && s < 0.5) {
-    // a lit shop seen through its glass: mullions, the counter, shelving bands, brighter under the ceiling lights,
-    // now and then a customer's silhouette; each shop in its own light (warm, convenience-store white, neutral)
-    float hs = hh(id * 2.3 + seed);
-    lampL = hs < 0.4 ? lampL : hs < 0.7 ? vec3(0.78, 0.9, 1.0) : vec3(1.0, 0.86, 0.68);
-    float mul = 1.0 - 0.85 * max(band(c.x, 0.34, 0.012, fwidth(c.x)), band(c.x, 0.66, 0.012, fwidth(c.x)));
-    // shelves: a dark board under each row, and on it goods of uneven widths and brightness (boxes, bottles, gaps)
-    float row = floor(c.y * 9.0), gx = c.x * (5.0 + 7.0 * hh(vec2(row, 3.1) + id));
-    float goods = mix(0.55, 1.0, step(0.18 + 0.25 * hh(vec2(row, 1.7) + id), fract(gx))) * mix(0.8, 1.1, hh(vec2(floor(gx), row) + id));
-    float shelf = mix(0.6, goods, step(0.22, fract(c.y * 9.0))) * step(0.24, c.y) * step(c.y, 0.52) + step(0.52, c.y);
-    float counter = mix(0.22, 1.0, step(0.22, c.y));
-    float ceil = 0.65 + 0.6 * smoothstep(0.35, 0.72, c.y);
-    float px0 = hh(id + 7.0), who = step(0.55, hh(id * 5.7 + seed));
-    // (in metres: a pane is about 1.5 m wide and 3 m tall) shoulders ~0.4 m across, a head, cut off by the counter
-    vec2 qb = (c - vec2(0.2 + 0.6 * px0, 0.3)) * vec2(1.5, 3.0);
-    float body = who * (1.0 - smoothstep(0.0, 0.03, length(max(abs(qb) - vec2(0.17 - 0.05 * max(-qb.y, 0.0), 0.55), 0.0)) - 0.05));
-    float head = who * (1.0 - smoothstep(0.11, 0.135, length((c - vec2(0.2 + 0.6 * px0, 0.555)) * vec2(1.5, 3.0))));
-    shopPat = mul * shelf * counter * ceil * (1.0 - 0.85 * max(body, head));
-  }
-  fEmit = (pane * shopPat * (1.0 - far) + wa * far * 0.3) * lit * uNight * lampL * (shop && s < 0.5 ? (lively ? 1.5 : 0.6) : lively ? 0.38 : 0.2);
+  if (top) { detail = wall * 1.08 * (1.0 - 0.3 * band(v, H + 0.02, 0.06, fwidth(v))); gw = 0.0; }
+  // far away: the average of the pattern (the wall, and the glass's average light)
+  float wa = can ? clamp((b.x - a.x) * (b.y - a.y), 0.0, 1.0) : 0.0;
+  alb = mix(detail, wall * (1.0 - wa), far);
+  alb = pow(max(alb, 0.0), vec3(2.2));
+  fEmit = glassRad * gw * (1.0 - far) + farGlass * wa * far;
   if (lively) {
     // the street's glow on the walls: strong at the shopfronts, fading over the first ~5 storeys; tinted by the
     // signs (cool white, magenta, cyan), different along each building
     vec3 tint = mix(vec3(0.95, 0.95, 1.0), accent(seed * 3.7), 0.35);
-    fEmit += pow(wall, vec3(2.2)) * tint * uNight * (0.55 * exp(-max(vg, 0.0) / 9.0) + 0.08);
+    fEmit += pow(wall, vec3(2.2)) * tint * uNight * (0.55 * exp(-max(vg, 0.0) / 9.0) + 0.08) * (1.0 - gw);
   }
-  // shops are lit inside by day too: through the glass, the shelves and counter glow softly
-  if (shop && s < 0.5) fEmit += pane * shopPat * (1.0 - far) * lit * (1.0 - uNight) * lampL * 0.16;
-  fEmit += glass * win * fres * 0.25 * (1.0 - uNight) * (1.0 - far);
-  gSpec = win * (1.0 - 0.6 * far) * (st < 0.5 ? 1.5 : 1.0); // glass catches the sun in a tight glint (see TOON_LIGHT)
+  gSpec = max(gw * (1.0 - far), wa * far) * (1.0 - 0.6 * far) * (towerG ? 1.5 : 1.0); // glass catches the sun in a tight glint (see TOON_LIGHT)
 }`;
 
 export function buildingMaterial(U, ramp) {
