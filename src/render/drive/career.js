@@ -246,7 +246,11 @@ export class Career {
     }
     T.pos.y = v.standAtXZ(T.pos.x, T.pos.z);
     T.gait = 2.6; T.phase += dt * 3;
-    const g = v.gps.target; if (g) { g.x = T.pos.x; g.z = T.pos.z; }
+    const g = v.gps.target;
+    if (g) {
+      if (!g.mover) { g.mover = true; v.gps.set(g); } // (the arrow over their head, not the destination beam)
+      g.x = T.pos.x; g.z = T.pos.z; g.y = T.pos.y;
+    }
     // caught: close enough to grab, on the same level
     if (T.rt > 1.5 && d < 1.9 && Math.abs(T.pos.y - me.y) < 2.2) {
       T.gait = 0; T.thief = false; T.wave = false; T.armsUp = 2.6; T.walkT = 0; T.leaving = false;

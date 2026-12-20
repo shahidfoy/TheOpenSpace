@@ -62,7 +62,18 @@ export class Gps {
     this.ring = new THREE.Mesh(new THREE.RingGeometry(4.2, 5, 40).rotateX(-Math.PI / 2), beamMat.clone());
     this.ring.material.opacity = 0.8;
     this.mark = new THREE.Group();
-    this.mark.add(this.beam, this.ring);
+    // a target that moves (a person you're chasing): no beam or ring round them, which washed them out; a solid
+    // arrow over their head instead, in ink with a bright rim so it reads against sky and street alike
+    const arrow = new THREE.Shape([new THREE.Vector2(-0.42, 0.5), new THREE.Vector2(0.42, 0.5), new THREE.Vector2(0, -0.2)]);
+    const ag = new THREE.ExtrudeGeometry(arrow, { depth: 0.12, bevelEnabled: false }).translate(0, 0, -0.06);
+    this.arrow = new THREE.Group();
+    const rim = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: 0x111114, fog: false, toneMapped: false }));
+    rim.scale.setScalar(1.25); rim.position.y = 0.02;
+    const core = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.55, 0.2), fog: false, toneMapped: false }));
+    core.position.z = 0.02; core.renderOrder = 1;
+    this.arrow.add(rim, core);
+    this.arrow.visible = false;
+    this.mark.add(this.beam, this.ring, this.arrow);
     this.mark.visible = this.ribbon.visible = false;
     view.scene.add(this.ribbon, this.mark);
   }
@@ -181,6 +192,9 @@ export class Gps {
     this.path = null;
     this.planT = 0;
     this.mark.visible = !!target;
+    const mover = !!target?.mover;
+    this.beam.visible = this.ring.visible = !mover;
+    this.arrow.visible = mover;
     if (!target) this.ribbon.visible = false;
   }
 
@@ -219,8 +233,15 @@ export class Gps {
       this.planT = 4;
     }
     // the beacon
-    const gy = this.view.groundAtXZ(T.x, T.z);
+    const gy = T.mover ? T.y ?? this.view.groundAtXZ(T.x, T.z) : this.view.groundAtXZ(T.x, T.z);
     this.mark.position.set(T.x, gy + 0.2, T.z);
+    if (T.mover) {
+      // over their head, bobbing, turned to face the camera, and bigger the further off they are
+      const cam = this.view.camera.position, dd = Math.hypot(cam.x - T.x, cam.z - T.z);
+      this.arrow.position.y = 2.1 + 0.1 * Math.sin(time * 6) + Math.min(1.2, dd * 0.008);
+      this.arrow.rotation.y = Math.atan2(cam.x - T.x, cam.z - T.z);
+      this.arrow.scale.setScalar(THREE.MathUtils.clamp(dd / 18, 0.6, 3));
+    }
     const pulse = 0.85 + 0.15 * Math.sin(time * 4);
     this.ring.scale.setScalar(pulse);
     this.beam.material.opacity = 0.05 + 0.4 * THREE.MathUtils.smoothstep(this._d, 15, 120); // fades away as you arrive
