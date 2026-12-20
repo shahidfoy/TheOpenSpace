@@ -294,7 +294,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
           const f4 = [style, (hash % 997) / 997, h, fl];
           if (sg < 0) quad(pa, pb, pc, pd, [nx, 0, nz], c, f4, [0, bottom, n, bottom, n, top, 0, top], walls);
           else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
-          if (!ri && minH === 0 && bays >= 1 && h < 70 && (style === 2 || style === 3 || style === 6 || style === 7)) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
+          if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 2 || style === 3 || style === 6 || style === 7)) || (fl & 2 && style === 1))) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
         }
       }
       // shop signs: on the outer wall nearest each shop, above the shopfront
