@@ -7,6 +7,7 @@ import { BASE, loadVrmPack, retarget, inkOutline } from './vrmChar.js';
 import { loadPack, retargetPack } from './katanaPack.js';
 import { vrmRig } from './katana.js';
 import { CROWD } from './crowdModels.js';
+import { MeshoptSimplifier } from 'meshoptimizer';
 
 // THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
 // same models the player picks from, see public/characters/CREDITS.txt), everyone further off stays on the light
@@ -31,10 +32,11 @@ const POOL = CROWD; // the models, and the far look each one sets: chars/crowdMo
 const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
 const IN = 40, OUT = 46, SWAP_MARGIN = 4; // metres
 const IN_F = 45, OUT_F = 55, MAX_F = 10;   // fighters: from further off, and up to this many on top of the crowd's K
+const IN_L = 100, OUT_L = 112, HAND = 1.5;  // the distant (lite) figures out to here; a hand-off between the tiers waits this long (s)
 const SKIN_REF = new THREE.Color(0xf6dccb); // the models' own skin, roughly (a look's skin tints relative to it)
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
-const _c = new THREE.Color(), _m = new THREE.Matrix4(), _frus = new THREE.Frustum(), _sph = new THREE.Sphere();
+const _c = new THREE.Color(), _c2 = new THREE.Color(), _m = new THREE.Matrix4(), _frus = new THREE.Frustum(), _sph = new THREE.Sphere();
 const _qx = new THREE.Quaternion(), _qz = new THREE.Quaternion(), _qy = new THREE.Quaternion();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const smooth = (cur, to, k) => cur + (to - cur) * k;
@@ -129,10 +131,126 @@ function shadowProxy(root) {
   for (const o of cast) o.castShadow = false;
 }
 
+// ---------------------------------------------------------------- the distant figure
+// The same model, simpler, for the people further off (40-100 m): every part merged into one skinned mesh on the
+// same skeleton (so it walks the same clips), its textures packed into one small atlas, cut to a few thousand
+// triangles, one toon material. One draw a person. Built here in the browser from the model as loaded, like the
+// recolour (several models' licences allow sharing the file only as it is).
+const PARTS = { hair: 1, top: 2, bottom: 3, shoes: 4, acc: 5, skin: 6 };
+const partOf = (name) => /_HAIR/.test(name) ? 'hair' : /_SKIN/.test(name) ? 'skin' : /_CLOTH/.test(name) ? (/Shoes/.test(name) ? 'shoes' : /Bottoms/.test(name) ? 'bottom' : /Accessory/.test(name) ? 'acc' : 'top') : null;
+const LITE_CELL = 128, LITE_TRIS = 5000;
+async function buildLite(scene) {
+  await MeshoptSimplifier.ready;
+  const src = cloneSkinned(scene);
+  src.updateMatrixWorld(true);
+  const meshes = [];
+  src.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow && o.material && !Array.isArray(o.material) && o.geometry.attributes.uv) meshes.push(o); });
+  if (!meshes.length) return null;
+  const first = meshes[0];
+  // (the clone gives each mesh a skeleton object of its own: the same bones is what counts)
+  const sameBones = (k) => k.bones.length === first.skeleton.bones.length && k.bones.every((x, i) => x === first.skeleton.bones[i]);
+  if (meshes.some((o) => !sameBones(o.skeleton) || !o.bindMatrix.equals(first.bindMatrix) || !o.matrixWorld.equals(first.matrixWorld))) { console.warn('npc lite: parts on different rigs'); return null; }
+  // the atlas: each material's texture times its colour, in a cell of its own (a 1 px inset against bleeding)
+  const cols = Math.ceil(Math.sqrt(meshes.length)), rows = Math.ceil(meshes.length / cols);
+  const cv = document.createElement('canvas'); cv.width = cols * LITE_CELL; cv.height = rows * LITE_CELL;
+  const g = cv.getContext('2d');
+  const geos = [];
+  meshes.forEach((o, i) => {
+    const m = o.material, cx = (i % cols) * LITE_CELL, cy = Math.floor(i / cols) * LITE_CELL, C = LITE_CELL;
+    g.save(); g.beginPath(); g.rect(cx, cy, C, C); g.clip();
+    // (some outfits are made black where lit and take their colour from the shade colour: that is what shows)
+    const lumC = (c) => (c ? 0.299 * c.r + 0.587 * c.g + 0.114 * c.b : 1);
+    let base = m.color && lumC(m.color) < 0.05 && m.shadeColorFactor && lumC(m.shadeColorFactor) > 0.1 ? m.shadeColorFactor : m.color || _c.set(1, 1, 1);
+    // (and some are black in both, lit only by a matcap: a recoloured part then gets a neutral grey to colour)
+    if (lumC(base) < 0.05 && partOf(m.name) && partOf(m.name) !== 'skin') base = _c.setRGB(0.6, 0.6, 0.6);
+    const col = '#' + base.getHexString(THREE.SRGBColorSpace);
+    if (m.map?.image) {
+      g.drawImage(m.map.image, cx, cy, C, C);
+      g.globalCompositeOperation = 'multiply'; g.fillStyle = col; g.fillRect(cx, cy, C, C);
+      g.globalCompositeOperation = 'destination-in'; g.drawImage(m.map.image, cx, cy, C, C); // (its own alpha back)
+    } else { g.fillStyle = col; g.fillRect(cx, cy, C, C); }
+    g.restore();
+    const geo = new THREE.BufferGeometry();
+    for (const a of ['position', 'normal', 'skinIndex', 'skinWeight']) geo.setAttribute(a, o.geometry.attributes[a].clone());
+    const uv = o.geometry.attributes.uv, n = uv.count, out = new Float32Array(n * 2), ins = 1 / C;
+    for (let k = 0; k < n; k++) {
+      const u = THREE.MathUtils.clamp(uv.getX(k), 0, 1), v = THREE.MathUtils.clamp(uv.getY(k), 0, 1);
+      out[k * 2] = ((i % cols) + ins + u * (1 - 2 * ins)) / cols;
+      out[k * 2 + 1] = (Math.floor(i / cols) + ins + v * (1 - 2 * ins)) / rows;
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(out, 2));
+    const part = PARTS[partOf(m.name)] || 0;
+    geo.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1));
+    geo.setAttribute('aGain', new THREE.BufferAttribute(new Float32Array(n).fill(part && part < 6 ? albedoGain({ map: m.map, color: base }) : 1), 1));
+    geo.setIndex(o.geometry.index ? o.geometry.index.clone() : [...Array(n).keys()]);
+    geos.push(geo);
+  });
+  const sig = (q) => Object.keys(q.attributes).sort().map((a) => `${a}${q.attributes[a].itemSize}${q.attributes[a].array.constructor.name}${q.attributes[a].normalized}`).join();
+  if (geos.some((q) => sig(q) !== sig(geos[0]))) { console.warn('npc lite: parts differ', geos.map(sig)); return null; }
+  const geo = mergeGeometries(geos, false);
+  if (!geo) return null;
+  // cut down (meshopt keeps the UV seams closed: split vertices that share a place collapse together)
+  const idx = new Uint32Array(geo.index.array), pos = new Float32Array(geo.attributes.position.array);
+  const [cut] = MeshoptSimplifier.simplify(idx, pos, 3, Math.min(idx.length, LITE_TRIS * 3), 0.02, []);
+  geo.setIndex(new THREE.BufferAttribute(cut, 1));
+  geo.computeBoundingSphere();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 2;
+  const mat = new THREE.MeshToonMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+  mat.name = 'npc_lite';
+  const mesh = new THREE.SkinnedMesh(geo, mat);
+  mesh.name = 'npc_lite';
+  mesh.position.copy(first.position); mesh.quaternion.copy(first.quaternion); mesh.scale.copy(first.scale);
+  mesh.bind(first.skeleton, first.bindMatrix); mesh.bindMode = first.bindMode;
+  mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
+  first.parent.add(mesh);
+  const drop = [];
+  src.traverse((o) => { if (o.isMesh && o !== mesh) drop.push(o); });
+  for (const o of drop) o.removeFromParent();
+  return { scene: src, mat, tris: cut.length / 3 };
+}
+// the distant figure's material: the near figure's recolour per part (hair, top, bottom, shoes, extras), its skin
+// tint, and the shared light floor and white balance
+function liteMaterial(base) {
+  const m = base.clone();
+  const u = (m.userData.lite = { tint: { value: [1, 2, 3, 4, 5].map(() => new THREE.Color()) }, amt: { value: 0 }, skin: { value: new THREE.Color(1, 1, 1) } });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTint = u.tint; sh.uniforms.uAmt = u.amt; sh.uniforms.uSkin = u.skin; sh.uniforms.uFloor = FLOOR; sh.uniforms.uWB = WB;
+    sh.vertexShader = 'attribute float aPart;\nattribute float aGain;\nvarying float vPart;\nvarying float vGain;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart; vGain = aGain;');
+    sh.fragmentShader = 'uniform vec3 uTint[5];\nuniform float uAmt;\nuniform vec3 uSkin;\nuniform float uFloor;\nuniform vec3 uWB;\nvarying float vPart;\nvarying float vGain;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', '#include <map_fragment>\nif (vPart > 5.5) diffuseColor.rgb *= uSkin;')
+      .replace('#include <tonemapping_fragment>', `
+        gl_FragColor.rgb *= uWB;
+        int p = int(vPart + 0.5);
+        if (uAmt > 0.0 && p >= 1 && p <= 5) {
+          float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * vGain;
+          vec3 rc = uTint[p - 1] * (0.12 * uFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uAmt);
+        }
+        #include <tonemapping_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'npc-lite';
+  return m;
+}
+
 // The player's recolour (vrmChar.js) maps the shaded colour's brightness onto the chosen colour with a floor, so
 // black clothes can still turn red. For the street the floor follows the light (one shared uniform), or a recoloured
 // coat would glow at night.
 const FLOOR = { value: 1 };
+// the light's white balance: the sky light's hue divided out (its brightness kept). Under a grey rain sky the blue
+// sky light does most of the lighting, and on VRoid's pink skin shading that reads as purple
+const WB = { value: new THREE.Color(1, 1, 1) };
+function npcBalance(m) {
+  if (m.userData.wb) return; m.userData.wb = true;
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    sh.uniforms.uWB = WB;
+    sh.fragmentShader = 'uniform vec3 uWB;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb *= uWB;\n#include <tonemapping_fragment>');
+    prev?.call(m, sh, r); // (then the recolour, which sets its own hue)
+  };
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|npc-wb';
+  m.needsUpdate = true;
+}
 // how much to lift a material's brightness so its average reads like a light cloth (0.8): measured on a
 // small copy of its texture times its colour, once per texture. Black clothes and hair get up to 25x, white ones ~0.8x, so
 // whatever the model was made in, the recolour lands on the look's own colour (what the far figure shows)
@@ -154,6 +272,8 @@ function albedoGain(m) {
   }
   return THREE.MathUtils.clamp(0.8 / Math.max(1e-3, avg * base), 0.6, 25);
 }
+// a pose rotation written for a VRM 0.x rig, for this rig: a 1.0 rig is the 0.x one turned half round (X, Z flip)
+const toRig = (q, v1) => (v1 ? q.set(-q.x, q.y, -q.z, q.w) : q);
 function npcRecolor(m) {
   const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 }, gain: { value: albedoGain(m) } });
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
@@ -219,6 +339,8 @@ async function buildTemplate(entry) {
   loader.register((p) => new VRMLoaderPlugin(p));
   const [gltf, pack, loco] = await Promise.all([loader.loadAsync(BASE + entry.file), loadVrmPack(), loadPack('loco')]);
   const vrm = gltf.userData.vrm;
+  // VRM 0.x rigs face -Z, VRM 1.0 ones +Z: the hand-made poses below are written for 0.x, and turned round for 1.0
+  const v1 = vrm.meta?.metaVersion !== '0';
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
   VRMUtils.combineSkeletons?.(gltf.scene);
   VRMUtils.rotateVRM0(vrm);
@@ -236,7 +358,7 @@ async function buildTemplate(entry) {
     // stay in step when they blend, and a figure takes over an instanced walker's stride where it was
     const tr = c.tracks.find((t) => t.name === `${lThigh}.quaternion`);
     let best = -9, at = 0;
-    if (tr) for (let i = 0; i < tr.times.length; i++) { const qx = tr.values[i * 4], qw = tr.values[i * 4 + 3]; const ang = 2 * Math.atan2(qx, qw); if (ang > best) { best = ang; at = tr.times[i] / c.duration; } }
+    if (tr) for (let i = 0; i < tr.times.length; i++) { const qx = tr.values[i * 4], qw = tr.values[i * 4 + 3]; const ang = 2 * Math.atan2(v1 ? -qx : qx, qw); if (ang > best) { best = ang; at = tr.times[i] / c.duration; } }
     cyc[n] = { dur: c.duration, stride: speed[n] * c.duration, peak: at };
   }
   // the lean figure: merged meshes, ink outline twins
@@ -292,8 +414,11 @@ async function buildTemplate(entry) {
     vrm.scene.updateMatrixWorld(true);
   }
   const ankle = vrm.humanoid.getRawBoneNode('leftFoot')?.getWorldPosition(_v).y ?? 0.08, toes = vrm.humanoid.getRawBoneNode('leftToes')?.getWorldPosition(_v).y ?? 0.02;
-  const tpl = { entry, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
+  let lite = null;
+  try { lite = await buildLite(vrm.scene); } catch (e) { console.warn('npc lite build failed', e); }
+  const tpl = { entry, v1, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
     rFore: vrm.humanoid.getRawBoneNode('rightLowerArm')?.name, head: vrm.humanoid.getRawBoneNode('head')?.name };
+  if (lite) tpl.lite = { ...tpl, scene: lite.scene, liteMat: lite.mat, tris: lite.tris, isLite: true };
   return tpl;
 }
 export const __template = (e) => template(e); // (QA hooks: build a template, make a figure)
@@ -361,8 +486,13 @@ class Figure {
       }
       o.material = c;
     });
+    if (tpl.isLite) {
+      this.liteMat = liteMaterial(tpl.liteMat); this.mats.push(this.liteMat);
+      scene.traverse((o) => { if (o.name === 'npc_lite') o.material = this.liteMat; });
+    }
     this.allMats = [];
     scene.traverse((o) => { if (o.isMesh && !o.userData.ink && o.material?.isMToonMaterial && !this.allMats.includes(o.material)) this.allMats.push(o.material); });
+    for (const m of this.allMats) npcBalance(m);
     // a phone for filming, texting and calls
     this.phone = new THREE.Mesh(PHONE_GEO, PHONE_MAT);
     this.phone.visible = false;
@@ -381,6 +511,15 @@ class Figure {
   // take on a pedestrian: colours, size, a phase of its own
   dress(s) {
     const L = s.look;
+    if (this.liteMat) {
+      const u = this.liteMat.userData.lite, top = L.top === 'tee' || L.top === 'shirt' || L.top === 'sailor' ? L.shirt : L.jacket;
+      const skirt = L.bottom === 'skirt' || L.bottom === 'longSkirt';
+      u.amt.value = 1;
+      u.tint.value[0].copy(L.hairC); u.tint.value[1].copy(top); u.tint.value[2].copy(skirt ? L.skirt : L.legs);
+      u.tint.value[3].copy(L.shoes); u.tint.value[4].copy(L.headC || L.accC || top);
+      const cl = (x) => THREE.MathUtils.clamp(x, 0.2, 1.06);
+      if (L.skin) u.skin.value.setRGB(cl(L.skin.r / SKIN_REF.r), cl(L.skin.g / SKIN_REF.g), cl(L.skin.b / SKIN_REF.b)); else u.skin.value.setRGB(1, 1, 1);
+    }
     for (const m of this.mats) {
       const k = m.userData.kind, part = m.userData.part;
       if (k === 'hair') { m.userData.recolor.amt.value = 1; m.userData.recolor.tint.value.copy(L.hairC); }
@@ -408,6 +547,12 @@ class Figure {
     this.w.sit = s.sit ? 1 : 0; this.w.cower = s.cower > 0 ? 1 : 0; this.w.armR = this.w.armL = 0; this.w.film = 0;
   }
 
+  // carry on from another figure of the same person (the near/far hand-off): stride, speed, moment, idle
+  inherit(o) {
+    this.phi = o.phi; this.speed = o.speed; this.run = o.run; this.running = o.running;
+    this.last = o.last ? o.last.clone() : null; Object.assign(this.w, o.w);
+    if (o.act.idle && this.act.idle) this.act.idle.time = o.act.idle.time;
+  }
   // drive the figure from the pedestrian state s over dt
   pose(s, dt) {
     const T = this.tpl, R = this.root;
@@ -456,26 +601,26 @@ class Figure {
       const sit = W.sit, cw = W.cower;
       for (const [b, sx, cx, cz] of SEAT_LEGS) {
         const nn = n(b); if (!nn) continue;
-        _e.set(sit * sx + cw * cx, 0, cw * cz); _q.setFromEuler(_e);
+        _e.set(sit * sx + cw * cx, 0, cw * cz); toRig(_q.setFromEuler(_e), T.v1);
         nn.quaternion.slerp(_q, Math.min(1, sit + cw));
       }
       const hp = n('hips');
       if (hp) hp.position.y += (0.5 / k - T.hipsY) * sit + (-0.42) * cw;
-      const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(_q.setFromAxisAngle(X, -0.35 * cw - 0.04 * sit));
+      const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(toRig(_q.setFromAxisAngle(X, -0.35 * cw - 0.04 * sit), T.v1));
     }
-    if (s.lean) { const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(_q.setFromAxisAngle(X, -s.lean)); }
+    if (s.lean) { const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(toRig(_q.setFromAxisAngle(X, -s.lean), T.v1)); }
     for (let i = 0; i < 2; i++) {
       const side = i ? 'left' : 'right', w = i ? W.armL : W.armR, a = i ? W.aL : W.aR, e = i ? W.eL : W.eR;
       if (w < 0.01) continue;
       const up = n(i ? 'leftUpperArm' : 'rightUpperArm'), lo = n(i ? 'leftLowerArm' : 'rightLowerArm');
       const sg = side === 'left' ? 1 : -1;
       // hanging (a = 0) and raised forward by a, the forearm bent up by e
-      if (up) { _qz.setFromAxisAngle(Z, sg * 1.32); _qx.setFromAxisAngle(X, a); _q.multiplyQuaternions(_qx, _qz); up.quaternion.slerp(_q, w); }
-      if (lo) { _q.setFromAxisAngle(Y, -sg * e); lo.quaternion.slerp(_q, w); }
+      if (up) { _qz.setFromAxisAngle(Z, sg * 1.32); _qx.setFromAxisAngle(X, a); toRig(_q.multiplyQuaternions(_qx, _qz), T.v1); up.quaternion.slerp(_q, w); }
+      if (lo) { toRig(_q.setFromAxisAngle(Y, -sg * e), T.v1); lo.quaternion.slerp(_q, w); }
     }
     const head = n('head');
-    if (head && (s.look2 || s.turn)) { _e.set(-(s.look2 || 0), s.turn || 0, 0); head.quaternion.multiply(_q.setFromEuler(_e)); }
-    this.phone.visible = (s.film > 0 || !!s.phone) && !s.weapon;
+    if (head && (s.look2 || s.turn)) { _e.set(-(s.look2 || 0), s.turn || 0, 0); head.quaternion.multiply(toRig(_q.setFromEuler(_e), T.v1)); }
+    this.phone.visible = (s.film > 0 || !!s.phone) && !s.weapon && !T.isLite;
     this.transfer();
     // place it; a fighter going down falls over (the instanced kit's spin, the same way round)
     R.position.set(s.pos.x, s.pos.y + (s.spin ? 0.1 : 0), s.pos.z);
@@ -529,9 +674,13 @@ class Figure {
 // ---------------------------------------------------------------- the tier
 export class NearCrowd {
   // view: the earth view (camera, app.quality, walk.ch); group: where the figures go
-  constructor(view, group) {
+  // lite: the distant tier (the simpler figures, out to 100 m), which the near tier owns and hands people to
+  constructor(view, group, lite = false) {
     this.view = view;
     this.group = group;
+    this.lite = lite;
+    this.IN = lite ? IN_L : IN; this.OUT = lite ? OUT_L : OUT;
+    this.far = lite ? null : new NearCrowd(view, group, true);
     this.slots = new Map(); // look -> { fig, fed, state, stale, leaving, t }
     this.free = [];         // idle figures, kept for reuse
     this.cands = [];        // this pass's candidates (pooled objects)
@@ -540,11 +689,16 @@ export class NearCrowd {
     this.enabled = true;
     this.stats = { figures: 0, ms: 0 };
   }
-  get K() { const q = this.view.app?.quality; return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : 9; }
-  get KF() { return this.view.app?.quality === 'low' ? 5 : MAX_F; }
+  get K() {
+    const q = this.view.app?.quality;
+    if (this.lite) return q === 'low' ? 0 : q === 'ultra' ? 40 : q === 'high' ? 30 : 18;
+    return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : 9;
+  }
+  get KF() { return this.lite ? 0 : this.view.app?.quality === 'low' ? 5 : MAX_F; }
 
   begin() {
-    this.nc = 0; this.created = 0;
+    this.nc = 0; this.created = 0; this.now = performance.now() / 1000;
+    if (this.far) { this.far.enabled = this.enabled; this.far.begin(); }
     for (const sl of this.slots.values()) sl.fedNow = false;
     if (!this.preloaded && this.enabled) {
       // fetch the models one after another in the background (a parse is a few hundred ms of main thread each)
@@ -556,7 +710,9 @@ export class NearCrowd {
           await new Promise((r) => setTimeout(r, 400));
           // one figure of each ready and waiting, its shaders compiled ahead (no hitch when the first one walks up)
           if (t && this.enabled) try {
-            const f = new Figure(t); this.free.push(f); this.group.add(f.root);
+            const ft = this.lite ? t.lite : t;
+            if (!ft) continue;
+            const f = new Figure(ft); this.free.push(f); this.group.add(f.root);
             f.root.visible = true; f.root.position.set(0, -1000, 0);
             const R = this.view.app?.renderer;
             if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
@@ -574,16 +730,25 @@ export class NearCrowd {
   }
   // the models in use, without the outfit the player is wearing right now
   pool() { const me = this.view.walk?.ch?.key; return POOL.filter((e) => e.key !== me && !e.failed); }
-  eligible(s) { return !!s.look && !(s.down > 0) && this.enabled; }
+  eligible(s) { return !!s.look && !(s.down > 0) && this.enabled && !(this.lite && (s.weapon || s.mask)); }
 
-  // PeopleRenderer.draw asks first: true means this tier draws s
-  take(s) {
+  // PeopleRenderer.draw asks first: true means this tier (or the distant one) draws s. donor: the near figure
+  // handing this person over to the distant tier (it is taken whatever its distance, and carries on its stride)
+  take(s, donor = null) {
     const L = s.look;
     if (!L) return false;
     const sl = this.slots.get(L);
     const d = Math.hypot(s.pos.x - this.cam.x, s.pos.y + 1 - this.cam.y, s.pos.z - this.cam.z);
     if (sl) {
-      if (sl.leaving || !this.eligible(s)) { sl.leaving = true; return false; }
+      if (sl.leaving || !this.eligible(s)) {
+        sl.leaving = true;
+        // going back out: drawn here until the distant tier has a figure up for them (no frame of the old crowd)
+        if (this.far && this.far.eligible(s)) {
+          sl.outT ||= this.now;
+          if (this.far.take(s, sl.fig)) return true;
+          if (this.now - sl.outT > HAND) return false;
+        } else return this.far ? this.far.take(s) : false;
+      }
       sl.fedNow = true; sl.d = d;
       const st = sl.state; st.src = s;
       st.pos.x = s.pos.x; st.pos.y = s.pos.y; st.pos.z = s.pos.z;
@@ -591,31 +756,36 @@ export class NearCrowd {
       return true;
     }
     const F = !!s.weapon;
-    if (d < (F ? IN_F : IN) && this.eligible(s)) {
+    if ((donor || d < (F ? IN_F : this.IN)) && this.eligible(s)) {
       _sph.center.set(s.pos.x, s.pos.y + 0.9, s.pos.z); _sph.radius = 1.1;
-      if (_frus.intersectsSphere(_sph)) {
+      if (donor || _frus.intersectsSphere(_sph)) {
         const c = (this.cands[this.nc] ||= { look: null, d: 0, s: { pos: { x: 0, y: 0, z: 0 } } });
-        c.look = L; c.d = d; c.F = F; c.s.src = s;
+        c.look = L; c.d = donor ? 0 : d; c.F = F; c.s.src = s;
+        c.donor = donor || this.far?.slots.get(L)?.fig || null; // (coming in: the distant figure's stride carries on)
         c.s.pos.x = s.pos.x; c.s.pos.y = s.pos.y; c.s.pos.z = s.pos.z;
         for (const k of STATE_KEYS) c.s[k] = s[k];
         this.nc++;
       }
     }
-    return false;
+    return this.far ? this.far.take(s) : false;
   }
 
   end() {
     const t0 = performance.now(), now = t0 / 1000;
+    this.tick = (this.tick || 0) + 1;
     // pose everyone fed this pass; the others are hidden, and let go once they've been missing a moment
     for (const [L, sl] of this.slots) {
       if (sl.fedNow) {
+        sl.stale = 0;
+        // (the distant figures past 60 m move every other frame: half the cost, too small to see)
+        if (this.lite && sl.dressed && sl.d > 60 && ((this.tick + sl.par) & 1)) continue;
         const dt = Math.min(0.1, Math.max(0, now - (sl.t || now)));
-        sl.t = now; sl.stale = 0;
-        if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; }
+        sl.t = now;
+        if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; if (sl.donor) { try { sl.fig.inherit(sl.donor); } catch {} sl.donor = null; } }
         sl.fig.pose(sl.state, dt);
         _sph.center.set(sl.state.pos.x, sl.state.pos.y + 0.9, sl.state.pos.z); _sph.radius = 1.2;
         sl.fig.root.visible = _frus.intersectsSphere(_sph);
-        if (sl.d > (sl.F ? OUT_F : OUT)) sl.leaving = true;
+        if (sl.d > (sl.F ? OUT_F : this.OUT)) sl.leaving = true;
       } else {
         sl.fig.root.visible = false;
         // (missing since it was last fed: a renderer pass can come without it, e.g. a second pass in a frame)
@@ -662,11 +832,17 @@ export class NearCrowd {
       const l = (sun.visible !== false ? sun.intensity * lum(sun.color) * 0.35 : 0) + hemi.intensity * (lum(hemi.color) + lum(hemi.groundColor)) * 0.5;
       this.stats.light = l;
       FLOOR.value = THREE.MathUtils.clamp(l / DAY_LIGHT, 0.08, 1);
+      // the light's colour (sun and sky together), normalised; three quarters of its tint taken back out
+      _c.copy(sun.color).multiplyScalar(sun.visible !== false ? sun.intensity * 0.35 : 0).add(_c2.copy(hemi.color).multiplyScalar(hemi.intensity));
+      const L = lum(_c) || 1;
+      WB.value.setRGB(...[_c.r, _c.g, _c.b].map((x) => THREE.MathUtils.clamp(1 / Math.max(0.05, x / L), 0.7, 1.45) ** 0.75));
+      const wl = lum(WB.value) || 1; WB.value.multiplyScalar(1 / wl);
     }
     let n = 0; for (const sl of this.slots.values()) if (sl.fig.root.visible) n++;
     this.stats.figures = n;
     this.stats.last = performance.now() - t0;
     this.stats.ms = smooth(this.stats.ms, this.stats.last, 0.1);
+    if (this.far) { this.far.end(); this.stats.far = this.far.stats.figures; this.stats.farMs = this.far.stats.ms; }
   }
 
   // the figures in use: the crowd's (F false) or the fighters'
@@ -677,20 +853,22 @@ export class NearCrowd {
     const entry = this.entryFor(L);
     if (!entry) return false;
     if (!entry.tpl) { template(entry); return false; } // still loading: stays instanced for now
+    const tpl = this.lite ? entry.tpl.lite : entry.tpl;
+    if (!tpl) return false;
     let fig = null;
-    const i = this.free.findIndex((f) => f.tpl === entry.tpl);
+    const i = this.free.findIndex((f) => f.tpl === tpl);
     if (i >= 0) fig = this.free.splice(i, 1)[0];
     else {
       if (this.created >= 1) return false; // one new clone per frame
       while (this.slots.size + this.free.length >= this.K + this.KF + 3 && this.free.length) this.free.shift().dispose();
-      fig = new Figure(entry.tpl);
+      fig = new Figure(tpl);
       this.created = (this.created || 0) + 1;
       this.group.add(fig.root);
     }
     const state = { pos: { x: c.s.pos.x, y: c.s.pos.y, z: c.s.pos.z } };
     for (const k of STATE_KEYS) state[k] = c.s[k];
     state.src = c.s.src;
-    this.slots.set(L, { fig, state, F: c.F, fedNow: false, stale: 0, leaving: false, dressed: false, d: c.d, t: 0 });
+    this.slots.set(L, { fig, state, F: c.F, fedNow: false, stale: 0, leaving: false, dressed: false, d: c.d, t: 0, donor: c.donor || null, outT: 0, par: this.slots.size & 1 });
     return true;
   }
   release(L) {
@@ -729,7 +907,7 @@ export class NearCrowd {
       m.rimLightingMixFactor = on ? 1 : r0.x;
     }
   }
-  clear() { for (const L of [...this.slots.keys()]) this.release(L); }
+  clear() { for (const L of [...this.slots.keys()]) this.release(L); this.far?.clear(); }
 }
 const byD = (a, b) => a.d - b.d;
 const SEAT_LEGS = [['leftUpperLeg', 1.52, 1.7, -0.3], ['rightUpperLeg', 1.52, 1.55, 0.3], ['leftLowerLeg', -1.5, -2.3, 0], ['rightLowerLeg', -1.5, -2.2, 0], ['leftFoot', 0.05, 0.6, 0], ['rightFoot', 0.05, 0.6, 0]];
