@@ -1,0 +1,325 @@
+// SHIBUYA FROM PLATEAU: Japan MLIT's open 3D city model of Shibuya-ku (2025 edition, spec V5) cut to a square round
+// the Scramble and packed for the game: public/plateau/shibuya/.
+//
+//   node scripts/plateau/build-shibuya.mjs [path to the unpacked 3D Tiles folder]
+//
+// Source: 「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）
+//   https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025  (PDL1.0, compatible with CC BY 4.0)
+// The download (13113_shibuya-ku_pref_2025_3dtiles_mvt_1_op.zip, ~637 MB) stays outside the repo; unpack its bldg lod2
+// (no texture), tran lod3, frn lod3, veg lod3 and brid lod2 folders and point this at them.
+//
+// What comes out, per 350 m chunk (a 4 x 4 grid over 1.4 km): the buildings (LOD2.2 shapes; the game's facade shader
+// draws their windows and shopfronts from each building's recorded use and height), the road surfaces (LOD3:
+// carriageway, junction, pavement and islands), the street furniture (LOD3, from a vehicle laser survey: crossing
+// stripes, lane and stop lines, gutters, manholes, tactile paving, signals, lamps, signs, fences, subway entrances),
+// the street trees (LOD3) and the bridges (LOD2). And for the whole square: the ground, a 2 m height grid made from
+// the road surfaces and building bases, with a mask of what the roads and buildings already cover.
+// Everything is in metres east (x), up (y, above the geoid, roughly mean sea level) and south (z) of the anchor.
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { MeshoptEncoder } from 'meshoptimizer';
+import { readB3dm, primitives, geodetic, leaves } from './b3dm.mjs';
+
+const SRC = process.argv[2] || 'C:/TAMAMO/game-assets/plateau/x';
+const OUT = path.resolve('public/plateau/shibuya');
+const PRE = '13113_shibuya-ku_pref_2025_citygml_1_op_';
+// the anchor: the middle of the Scramble; the square runs HALF metres each way
+const ANCHOR = { lat: 35.6595, lon: 139.7005 };
+const HALF = 700, CN = 4, CS = (HALF * 2) / CN;
+const GEOID = 36.75; // (the geoid over Shibuya, m above the ellipsoid: PLATEAU's heights are ellipsoidal; the game
+//                      lines the result up with its own terrain anyway, see src/render/osm/plateau.js)
+const CELL = 2, GN = (HALF * 2) / CELL;
+
+// ---------------------------------------------------------------- local frame (east, up, south of the anchor)
+const D = Math.PI / 180, A = 6378137, F = 1 / 298.257222101, E2 = F * (2 - F);
+const ecef = (lat, lon, h) => {
+  const s = Math.sin(lat * D), N = A / Math.sqrt(1 - E2 * s * s);
+  return [(N + h) * Math.cos(lat * D) * Math.cos(lon * D), (N + h) * Math.cos(lat * D) * Math.sin(lon * D), (N * (1 - E2) + h) * s];
+};
+const O = ecef(ANCHOR.lat, ANCHOR.lon, 0);
+const sl = Math.sin(ANCHOR.lat * D), cl = Math.cos(ANCHOR.lat * D), so = Math.sin(ANCHOR.lon * D), co = Math.cos(ANCHOR.lon * D);
+const EAST = [-so, co, 0], NORTH = [-sl * co, -sl * so, cl], UP = [cl * co, cl * so, sl];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function local(pos, nrm) { // ECEF vertices → [x, y, z] local (y: height above the geoid), normals likewise
+  const n = pos.length / 3, P = new Float64Array(n * 3), N = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const d = [pos[i * 3] - O[0], pos[i * 3 + 1] - O[1], pos[i * 3 + 2] - O[2]];
+    const g = geodetic(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+    P[i * 3] = dot(d, EAST); P[i * 3 + 1] = g.h - GEOID; P[i * 3 + 2] = -dot(d, NORTH);
+    if (nrm) { const v = [nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]]; N[i * 3] = dot(v, EAST); N[i * 3 + 1] = dot(v, UP); N[i * 3 + 2] = -dot(v, NORTH); }
+  }
+  return { P, N, has: !!nrm };
+}
+const inBox = (x, z) => x > -HALF && x < HALF && z > -HALF && z < HALF;
+const chunkOf = (x, z) => Math.min(CN - 1, Math.max(0, Math.floor((x + HALF) / CS))) + CN * Math.min(CN - 1, Math.max(0, Math.floor((z + HALF) / CS)));
+const dLat = (HALF + 60) / 111195, dLon = (HALF + 60) / (111195 * cl);
+const BOX = { s: ANCHOR.lat - dLat, n: ANCHOR.lat + dLat, w: ANCHOR.lon - dLon, e: ANCHOR.lon + dLon };
+
+// ---------------------------------------------------------------- what each surface is (kept in the vertex as a code)
+const ROAD = { 車道部: 1, 車道交差部: 2, 歩道部: 3, 島: 4 };
+// street furniture by frn:function: the codes the game colours (src/render/osm/plateau.js FRN)
+const FRN = {
+  横断歩道: 10, 停止線: 11, 車線境界線: 12, 区画線: 12, 車道外側線: 12, 車道中央線: 13, 道路標示: 14, 規制標示: 14, 指示標示: 14,
+  点字ブロック: 20, マンホール: 21, 側溝: 22, 電線共同溝: 23,
+  '柵・壁': 30, 柱: 31, 照明施設: 32, 交通信号機: 33, 規制標識: 34, 指示標識: 34, 警戒標識: 34, 補助標識: 35, 案内標識: 36,
+  '看板（自立式）': 37, 停留所: 38, 地下出入口: 39, 立像: 40, 電話ボックス: 41, 郵便ポスト: 42, 視線誘導標: 43, 道路情報管理施設: 44,
+};
+const FRN_OTHER = 49;
+const TRUNK = 60, CROWN = 61, BRIDGE = 70;
+
+// ---------------------------------------------------------------- building styles (as the map's buildings: osmWorker)
+// style 0 glass tower, 1 office (stone/concrete), 2 mid-rise, 3 small block / apartments, 4 house, 5 big low box
+// (warehouse, mall), 6 brick walk-up, 7 Haussmann. Flags: 1 no windows, 2 shopfront, 8 small tile cladding,
+// 16 dark plinth, 32 coloured trims.
+const hashStr = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+function styleOf(usage, H, area, hash) {
+  const r = (n) => ((hash >>> n) & 1023) / 1024;
+  let style;
+  if (H >= 45) style = r(0) < 0.6 ? 0 : 1;
+  else if (usage === '住宅' && H <= 10) style = 4;
+  else if (area > 2500 && H < 16) style = 5;
+  else if (usage === '業務施設' && H >= 20) style = r(0) < 0.3 ? 0 : 1;
+  else if (usage === '文教厚生施設' || usage === '官公庁施設') style = 1;
+  else if (H >= 20) style = r(0) < 0.15 ? 1 : 2;
+  else style = r(0) < 0.55 ? 3 : 2;
+  const midrise = style === 1 || style === 2 || style === 3;
+  const shop = (usage === '商業施設' || usage === '店舗等併用住宅' || (usage === '業務施設' && r(5) < 0.6) || (usage === '不明' && r(5) < 0.5)) && H > 5;
+  const flags = (shop ? 2 : 0) + (midrise && H < 45 && r(3) < 0.45 ? 8 : 0) + (midrise && r(7) < (shop ? 0.75 : 0.45) ? 16 : 0) + ((style === 2 || style === 3) && r(11) < 0.5 ? 32 : 0);
+  return { style, flags };
+}
+
+// ---------------------------------------------------------------- collected geometry, per chunk and layer
+const chunks = Array.from({ length: CN * CN }, () => ({ bldg: mk(), road: mk(), frn: mk(), veg: mk(), brid: mk(), table: [] }));
+function mk() { return { P: [], N: [], K: [], I: [] }; }
+function addTris(L, P, N, tri, code) { // tri: list of vertex indices (triangles) into P/N; code per vertex or a number
+  const map = new Map();
+  for (const v of tri) {
+    let j = map.get(v);
+    if (j === undefined) {
+      j = L.P.length / 3; map.set(v, j);
+      L.P.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); L.N.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]);
+      L.K.push(typeof code === 'function' ? code(v) : code);
+    }
+    L.I.push(j);
+  }
+}
+const triNormal = (P, a, b, c) => {
+  const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+  const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+  return [nx / l, ny / l, nz / l, l / 2];
+};
+// a layer's features: per batch id, its triangles (vertex indices), from every primitive of every leaf tile
+async function eachFeature(layer, fn) {
+  const dir = path.join(SRC, PRE + layer);
+  const L = leaves(path.join(dir, 'tileset.json'), BOX);
+  let n = 0;
+  for (const l of L) {
+    const { doc, bt, rtc } = await readB3dm(path.join(dir, l.uri));
+    for (const p of primitives(doc, rtc)) {
+      const { P, N, has } = local(p.pos, p.nrm);
+      const by = new Map();
+      for (let t = 0; t < p.idx.length; t += 3) {
+        const b = p.batch ? p.batch[p.idx[t]] : 0;
+        let a = by.get(b); if (!a) by.set(b, (a = []));
+        a.push(p.idx[t], p.idx[t + 1], p.idx[t + 2]);
+      }
+      if (!has) for (let t = 0; t < p.idx.length; t += 3) { // (no normals: flat ones per triangle, on its corners)
+        const [nx, ny, nz] = triNormal(P, p.idx[t], p.idx[t + 1], p.idx[t + 2]);
+        for (let k = 0; k < 3; k++) { const v = p.idx[t + k]; N[v * 3] = nx; N[v * 3 + 1] = ny; N[v * 3 + 2] = nz; }
+      }
+      for (const [b, tri] of by) { fn({ P, N, tri, attr: (k) => bt[k]?.[b], json: () => { const a = bt.attributes?.[b]; return typeof a === 'string' ? JSON.parse(a) : a || {}; } }); n++; }
+    }
+  }
+  console.log(`${layer}: ${L.length} tiles, ${n} features`);
+}
+const centre = (P, tri) => { let x = 0, z = 0; for (const v of tri) { x += P[v * 3]; z += P[v * 3 + 2]; } return [x / tri.length, z / tri.length]; };
+
+// ---------------------------------------------------------------- the ground grid (filled as the layers go by)
+const GH = new Float32Array(GN * GN).fill(Infinity); // lowest road surface or building base per cell
+const MASK = new Uint8Array(GN * GN); // 1 road surface, 2 building
+function raster(P, tri, val, bit) { // each up-facing triangle's cells: its height there (or val), the lowest kept
+  for (let t = 0; t < tri.length; t += 3) {
+    const a = tri[t], b = tri[t + 1], c = tri[t + 2];
+    const [, ny] = triNormal(P, a, b, c);
+    if (Math.abs(ny) < 0.35) continue;
+    const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2];
+    const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(det) < 1e-9) continue;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) + HALF) / CELL)), i1 = Math.min(GN - 1, Math.floor((Math.max(ax, bx, cx) + HALF) / CELL));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) + HALF) / CELL)), j1 = Math.min(GN - 1, Math.floor((Math.max(az, bz, cz) + HALF) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = -HALF + (i + 0.5) * CELL, z = -HALF + (j + 0.5) * CELL;
+      const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det, l3 = 1 - l1 - l2;
+      if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+      const h = val ?? l1 * P[a * 3 + 1] + l2 * P[b * 3 + 1] + l3 * P[c * 3 + 1];
+      const k = j * GN + i;
+      MASK[k] |= bit;
+      if (h < GH[k]) GH[k] = h;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- the layers
+await MeshoptEncoder.ready;
+console.log('reading PLATEAU from', SRC);
+
+// buildings: kept whole by their centre; each one's base, height, use and facade style in the chunk's table
+await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2_no_texture', ({ P, N, tri, attr }) => {
+  const [cx, cz] = centre(P, tri);
+  if (!inBox(cx, cz)) return;
+  let lo = Infinity, hi = -Infinity, area = 0;
+  for (const v of tri) { lo = Math.min(lo, P[v * 3 + 1]); hi = Math.max(hi, P[v * 3 + 1]); }
+  for (let t = 0; t < tri.length; t += 3) { const n = triNormal(P, tri[t], tri[t + 1], tri[t + 2]); if (n[1] > 0.35) area += n[3] * n[1]; }
+  const H = +attr('bldg:measuredHeight') > 0 ? +attr('bldg:measuredHeight') : hi - lo;
+  const id = String(attr('gml_id') || `${cx.toFixed(1)},${cz.toFixed(1)}`);
+  const hash = hashStr(id);
+  const { style, flags } = styleOf(attr('bldg:usage'), H, area, hash);
+  const C = chunks[chunkOf(cx, cz)];
+  const bi = C.table.length;
+  C.table.push([style, (hash % 997) / 997, +H.toFixed(1), flags, +lo.toFixed(2), +hi.toFixed(2), hash % 4096, +(attr('bldg:storeysAboveGround') || 0)]);
+  addTris(C.bldg, P, N, tri, bi);
+  raster(P, tri, lo, 2);
+});
+// roads: by triangle (a long road crosses chunks), carriageway / junction / pavement / island
+await eachFeature('tran_3dtiles_lod3', ({ P, N, tri, attr }) => {
+  const kind = ROAD[attr('tran:function')] || 1;
+  const by = new Map();
+  for (let t = 0; t < tri.length; t += 3) {
+    const [cx, cz] = centre(P, [tri[t], tri[t + 1], tri[t + 2]]);
+    if (!inBox(cx, cz)) continue;
+    const c = chunkOf(cx, cz);
+    let a = by.get(c); if (!a) by.set(c, (a = []));
+    a.push(tri[t], tri[t + 1], tri[t + 2]);
+  }
+  for (const [c, t] of by) { addTris(chunks[c].road, P, N, t, kind); raster(P, t, null, 1); }
+});
+// street furniture: by its centre, coded by what it is
+await eachFeature('frn_3dtiles_lod3', ({ P, N, tri, json }) => {
+  const [cx, cz] = centre(P, tri);
+  if (!inBox(cx, cz)) return;
+  const j = json();
+  addTris(chunks[chunkOf(cx, cz)].frn, P, N, tri, FRN[j['frn:function']] ?? FRN_OTHER);
+});
+// street trees: trunk below 40% of the height, crown above
+for (const layer of ['veg_SolitaryVegetationObject_3dtiles_lod3']) {
+  await eachFeature(layer, ({ P, N, tri }) => {
+    const [cx, cz] = centre(P, tri);
+    if (!inBox(cx, cz)) return;
+    let lo = Infinity, hi = -Infinity;
+    for (const v of tri) { lo = Math.min(lo, P[v * 3 + 1]); hi = Math.max(hi, P[v * 3 + 1]); }
+    addTris(chunks[chunkOf(cx, cz)].veg, P, N, tri, (v) => (P[v * 3 + 1] < lo + (hi - lo) * 0.4 ? TRUNK : CROWN));
+  });
+}
+// bridges and decks
+await eachFeature('brid_3dtiles_lod2', ({ P, N, tri }) => {
+  const by = new Map();
+  for (let t = 0; t < tri.length; t += 3) {
+    const [cx, cz] = centre(P, [tri[t], tri[t + 1], tri[t + 2]]);
+    if (!inBox(cx, cz)) continue;
+    const c = chunkOf(cx, cz);
+    let a = by.get(c); if (!a) by.set(c, (a = []));
+    a.push(tri[t], tri[t + 1], tri[t + 2]);
+  }
+  for (const [c, t] of by) addTris(chunks[c].brid, P, N, t, BRIDGE);
+});
+
+// ---------------------------------------------------------------- the ground: decks out, gaps filled
+// a cell far above its neighbourhood's low ground is a deck (an expressway, a footbridge) with no road under it
+// in the data: the ground there comes from round about instead
+{
+  const R = 8, lowest = new Float32Array(GN * GN);
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+    let m = Infinity;
+    for (let jj = Math.max(0, j - R); jj <= Math.min(GN - 1, j + R); jj += 2) for (let ii = Math.max(0, i - R); ii <= Math.min(GN - 1, i + R); ii += 2) m = Math.min(m, GH[jj * GN + ii]);
+    lowest[j * GN + i] = m;
+  }
+  let decks = 0;
+  for (let k = 0; k < GN * GN; k++) if (GH[k] < Infinity && GH[k] > lowest[k] + 4.5) { GH[k] = Infinity; decks++; }
+  console.log('deck cells dropped from the ground:', decks);
+}
+// fill the gaps: from coarse to fine, each empty cell takes the average of its known neighbours
+function fill(G, n) {
+  if (n <= 8) { let s = 0, c = 0; for (const v of G) if (v < Infinity) { s += v; c++; } return G.map((v) => (v < Infinity ? v : c ? s / c : 0)); }
+  const m = n >> 1, S = new Float32Array(m * m).fill(Infinity);
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+    let s = 0, c = 0;
+    for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const v = G[(j * 2 + b) * n + i * 2 + a]; if (v < Infinity) { s += v; c++; } }
+    if (c) S[j * m + i] = s / c;
+  }
+  const C = fill(S, m), out = Float32Array.from(G);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (!(out[j * n + i] < Infinity)) out[j * n + i] = C[Math.min(m - 1, j >> 1) * m + Math.min(m - 1, i >> 1)];
+  // a few smoothing passes over the filled cells only
+  for (let it = 0; it < 6; it++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+    if (G[j * n + i] < Infinity) continue;
+    out[j * n + i] = (out[j * n + i - 1] + out[j * n + i + 1] + out[(j - 1) * n + i] + out[(j + 1) * n + i]) / 4;
+  }
+  return out;
+}
+const ground = fill(GH, GN);
+
+// ---------------------------------------------------------------- packing
+// a mesh: positions quantised in the chunk's box (u16 x 3), the surface code (u16), the normal (i8 x 3, pad), then
+// meshopt's vertex and index codecs; the whole file is deflated
+function packMesh(L, x0, z0) {
+  const n = L.P.length / 3;
+  if (!n) return null;
+  let y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < n; i++) { y0 = Math.min(y0, L.P[i * 3 + 1]); y1 = Math.max(y1, L.P[i * 3 + 1]); }
+  const qs = CS * 1.2, ys = Math.max(1, y1 - y0); // (x, z: the chunk plus 10% each side, for buildings that overhang it)
+  const ox = x0 - CS * 0.1, oz = z0 - CS * 0.1;
+  const idx = Uint32Array.from(L.I);
+  const [remap, unique] = MeshoptEncoder.reorderMesh(idx, true, true);
+  const V = new Uint8Array(unique * 12), dv = new DataView(V.buffer);
+  const q = (v, o, s) => Math.max(0, Math.min(65535, Math.round(((v - o) / s) * 65535)));
+  for (let i = 0; i < n; i++) {
+    const j = remap[i];
+    if (j === 0xffffffff) continue;
+    const b = j * 12;
+    dv.setUint16(b, q(L.P[i * 3], ox, qs), true); dv.setUint16(b + 2, q(L.P[i * 3 + 1], y0, ys), true); dv.setUint16(b + 4, q(L.P[i * 3 + 2], oz, qs), true);
+    dv.setUint16(b + 6, L.K[i], true);
+    dv.setInt8(b + 8, Math.round(L.N[i * 3] * 127)); dv.setInt8(b + 9, Math.round(L.N[i * 3 + 1] * 127)); dv.setInt8(b + 10, Math.round(L.N[i * 3 + 2] * 127));
+  }
+  const vb = MeshoptEncoder.encodeVertexBuffer(V, unique, 12);
+  const ib = MeshoptEncoder.encodeIndexBuffer(new Uint8Array(idx.buffer), idx.length, 4);
+  return { meta: { v: unique, i: idx.length, ox: +ox.toFixed(3), oz: +oz.toFixed(3), qs: +qs.toFixed(3), y0: +y0.toFixed(3), ys: +ys.toFixed(3), vb: vb.length, ib: ib.length }, bufs: [vb, ib] };
+}
+function writeFile(name, head, bufs) {
+  const J = Buffer.from(JSON.stringify(head));
+  const len = Buffer.alloc(4); len.writeUInt32LE(J.length);
+  const raw = Buffer.concat([Buffer.from('PLT1'), len, J, ...bufs.map((b) => Buffer.from(b.buffer, b.byteOffset, b.byteLength))]);
+  const z = zlib.deflateRawSync(raw, { level: 9 });
+  fs.writeFileSync(path.join(OUT, name), z);
+  return z.length;
+}
+fs.rmSync(OUT, { recursive: true, force: true });
+fs.mkdirSync(OUT, { recursive: true });
+const list = [];
+let total = 0;
+for (let c = 0; c < CN * CN; c++) {
+  const C = chunks[c], x0 = -HALF + (c % CN) * CS, z0 = -HALF + Math.floor(c / CN) * CS;
+  const head = { x0, z0, size: CS, table: C.table, layers: {} }, bufs = [];
+  for (const k of ['bldg', 'road', 'frn', 'veg', 'brid']) {
+    const m = packMesh(C[k], x0, z0);
+    if (!m) continue;
+    head.layers[k] = m.meta; bufs.push(...m.bufs);
+  }
+  const name = `c${c}.bin`, bytes = writeFile(name, head, bufs);
+  total += bytes;
+  list.push({ file: name, x0, z0, size: CS, buildings: C.table.length, tris: Object.fromEntries(Object.entries(head.layers).map(([k, m]) => [k, m.i / 3])) });
+}
+// the ground: heights in cm over the lowest, and the cover mask
+let gmin = Infinity; for (const v of ground) gmin = Math.min(gmin, v);
+const G16 = new Uint16Array(GN * GN);
+for (let k = 0; k < GN * GN; k++) G16[k] = Math.round((ground[k] - gmin) * 100);
+total += writeFile('ground.bin', { n: GN, cell: CELL, half: HALF, min: +gmin.toFixed(2) }, [new Uint8Array(G16.buffer), MASK]);
+const meta = {
+  source: '「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成',
+  sourceUrl: 'https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025',
+  licence: 'PDL1.0 (compatible with CC BY 4.0)',
+  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list,
+};
+fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
+console.log(`wrote ${list.length} chunks + ground, ${(total / 1e6).toFixed(2)} MB`);
+for (const l of list) console.log(l.file, l.buildings, JSON.stringify(l.tris));

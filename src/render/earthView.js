@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PLATEAU_CREDIT } from '../data/plateau.js';
 import { makeSky } from './sky.js';
 import { glowSprite, NOISE } from './shaders.js';
 import { weather, WEATHER_CREDIT } from './weather.js';
@@ -31,7 +32,7 @@ import { SKIFF_CAP } from '../sim/state.js';
 const R = 6371000, D2R = Math.PI / 180;
 const IMAGERY = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`;
 const TERRAIN = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
-export const ATTRIBUTION = `Imagery: Sentinel-2 cloudless 2016 by EOX (CC BY 4.0, modified Copernicus data) · Terrain: AWS Terrain Tiles (SRTM, GMTED, ETOPO1) · ${OSM_CREDIT} · ${WEATHER_CREDIT} · ${LIVE_WEATHER_CREDIT}`;
+export const ATTRIBUTION = `Imagery: Sentinel-2 cloudless 2016 by EOX (CC BY 4.0, modified Copernicus data) · Terrain: AWS Terrain Tiles (SRTM, GMTED, ETOPO1) · ${OSM_CREDIT} · ${PLATEAU_CREDIT} · ${WEATHER_CREDIT} · ${LIVE_WEATHER_CREDIT}`;
 const SEG = 32; // quads per tile edge (+1 skirt ring)
 const K = 2; // tiles each side of the player per level (5 x 5)
 const RECENTER = 30000;
@@ -271,7 +272,7 @@ void main(){
 }`;
 const TERRAIN_FRAG = /* glsl */ `
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
-uniform vec4 uHole; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
+uniform vec4 uHole; uniform vec4 uZone; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform vec4 uCities[4]; uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 uniform sampler2D uUrban; uniform vec4 uUrbanRect;
 float tHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -282,6 +283,7 @@ float gridLine(float x, float s, float w){ float d = abs(fract(x / s + 0.5) - 0.
 varying vec2 vUv; varying vec2 vMerc; varying vec2 vGeo; varying float vWater; varying vec3 vN; varying vec3 vW; varying float vDist;
 void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
+  if (vMerc.x > uZone.x && vMerc.x < uZone.z && vMerc.y > uZone.y && vMerc.y < uZone.w) discard; // a PLATEAU zone's own ground draws here
   vec3 albedo = uHasMap > 0.5 ? texture2D(uMap, uMapXf.xy + vUv * uMapXf.z).rgb : texture2D(uGlobal, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   // down in the streets, the satellite photo under the city is redrawn in the street palette: green stays
   // green (parks, gardens), everything else becomes pale paving, so it sits with the drawn buildings and roads.
@@ -623,6 +625,7 @@ export class EarthView {
     this.scene.add(this.terrain);
     this.meshes = new Map();
     this.levelMats = [];
+    this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) } }; // (shared by every level: plateau.js sets it)
     this.globalTex = planetTexture('earth');
     this.lightsTex = planetTexture('earth_night');
     this.future = new FutureEarth(this);
@@ -836,7 +839,7 @@ export class EarthView {
   levelMat(i) {
     if (this.levelMats[i]) return this.levelMats[i];
     const u = {
-      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uSun: { value: new THREE.Vector3(0, 1, 0) },
+      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZone: this.terrainUniforms.uZone, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex },
       uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
@@ -845,6 +848,14 @@ export class EarthView {
   }
 
   // ---------------- tiles
+  // terrain tiles over a box (degrees) build again (a PLATEAU zone's ground changed under them)
+  refreshTerrainIn(B) {
+    for (const t of CACHE.values()) {
+      const n = 2 ** t.z;
+      if (lonOfCol(t.x + 1, n) < B.w || lonOfCol(t.x, n) > B.e || latOfRow(t.y, n) < B.s || latOfRow(t.y + 1, n) > B.n) continue;
+      t.version = (t.version || 0) + 1;
+    }
+  }
   buildGeometry(t, ux) {
     const n = 2 ** t.z, N = SEG + 3; // grid incl. a skirt ring
     const pos = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2), merc = new Float32Array(N * N * 2), geo = new Float32Array(N * N * 2), water = new Float32Array(N * N);
@@ -858,6 +869,7 @@ export class EarthView {
     // hole cut out of them they hang in the air as a flat grey slab. Until the tile's own heights arrive it sits
     // lower by about that error (the finer tiles' skirts hide the step)
     const sink = hs && hs.k < 1 ? Math.min(400, (size / hs.k / SEG) * 0.15) : 0;
+    const plateau = t.z >= 11 && this.osm?.plateau?.overlaps({ s: latOfRow(t.y + 1, n), n: latOfRow(t.y, n), w: lonOfCol(ux, n), e: lonOfCol(ux + 1, n) }) ? this.osm.plateau : null;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const ci = THREE.MathUtils.clamp(i - 1, 0, SEG), cj = THREE.MathUtils.clamp(j - 1, 0, SEG);
       const skirt = i === 0 || j === 0 || i === N - 1 || j === N - 1;
@@ -867,6 +879,9 @@ export class EarthView {
       let h = hs ? sampleH(hs, ci / SEG, cj / SEG) : 0;
       const wet = !!hs && h <= 0.5;
       h = Math.max(0, h);
+      // in and round a PLATEAU zone: its surveyed ground (blended back to the terrain), so the land round the zone
+      // meets the zone's own ground without a step
+      if (plateau) { const z = plateau.heightAt(lat, lon, () => h); if (z != null) h = z; }
       const k = j * N + i;
       pos.set([tmp.x, h - sink - (skirt ? size * 0.03 : 0), tmp.z], k * 3);
       uv.set([ci / SEG, cj / SEG], k * 2);
@@ -1015,7 +1030,12 @@ export class EarthView {
     return null;
   }
 
+  // the ground: the terrain, or inside a PLATEAU zone (and blended round it) the zone's surveyed ground
   groundHeight(lat = this.info.lat, lon = this.info.lon, raw = false) {
+    const p = this.osm?.plateau?.heightAt(lat, lon, (a, b) => this.terrainHeight(a, b, raw));
+    return p ?? this.terrainHeight(lat, lon, raw);
+  }
+  terrainHeight(lat = this.info.lat, lon = this.info.lon, raw = false) {
     for (let z = this.zc || 10; z >= 1; z--) {
       const [fx, fy] = tileXY(lat, lon, z);
       const t = CACHE.get(`${z}/${Math.floor(fx) % 2 ** z}/${Math.floor(fy)}`);

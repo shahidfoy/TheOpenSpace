@@ -1,0 +1,205 @@
+{
+ "source": "「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成",
+ "sourceUrl": "https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025",
+ "licence": "PDL1.0 (compatible with CC BY 4.0)",
+ "anchor": {
+  "lat": 35.6595,
+  "lon": 139.7005
+ },
+ "half": 700,
+ "geoid": 36.75,
+ "chunks": [
+  {
+   "file": "c0.bin",
+   "x0": -700,
+   "z0": -700,
+   "size": 350,
+   "buildings": 221,
+   "tris": {
+    "bldg": 10654,
+    "road": 2514
+   }
+  },
+  {
+   "file": "c1.bin",
+   "x0": -350,
+   "z0": -700,
+   "size": 350,
+   "buildings": 135,
+   "tris": {
+    "bldg": 20619,
+    "road": 4200,
+    "brid": 68
+   }
+  },
+  {
+   "file": "c2.bin",
+   "x0": 0,
+   "z0": -700,
+   "size": 350,
+   "buildings": 248,
+   "tris": {
+    "bldg": 23591,
+    "road": 5618,
+    "brid": 775
+   }
+  },
+  {
+   "file": "c3.bin",
+   "x0": 350,
+   "z0": -700,
+   "size": 350,
+   "buildings": 392,
+   "tris": {
+    "bldg": 11694,
+    "road": 211
+   }
+  },
+  {
+   "file": "c4.bin",
+   "x0": -700,
+   "z0": -350,
+   "size": 350,
+   "buildings": 249,
+   "tris": {
+    "bldg": 19488,
+    "road": 1993
+   }
+  },
+  {
+   "file": "c5.bin",
+   "x0": -350,
+   "z0": -350,
+   "size": 350,
+   "buildings": 276,
+   "tris": {
+    "bldg": 60422,
+    "road": 8000,
+    "brid": 80
+   }
+  },
+  {
+   "file": "c6.bin",
+   "x0": 0,
+   "z0": -350,
+   "size": 350,
+   "buildings": 150,
+   "tris": {
+    "bldg": 34014,
+    "road": 7862,
+    "frn": 51826,
+    "veg": 13350,
+    "brid": 1083
+   }
+  },
+  {
+   "file": "c7.bin",
+   "x0": 350,
+   "z0": -350,
+   "size": 350,
+   "buildings": 238,
+   "tris": {
+    "bldg": 44359,
+    "road": 6273,
+    "brid": 747
+   }
+  },
+  {
+   "file": "c8.bin",
+   "x0": -700,
+   "z0": 0,
+   "size": 350,
+   "buildings": 455,
+   "tris": {
+    "bldg": 53847,
+    "road": 2624
+   }
+  },
+  {
+   "file": "c9.bin",
+   "x0": -350,
+   "z0": 0,
+   "size": 350,
+   "buildings": 261,
+   "tris": {
+    "bldg": 48651,
+    "road": 5225,
+    "brid": 593
+   }
+  },
+  {
+   "file": "c10.bin",
+   "x0": 0,
+   "z0": 0,
+   "size": 350,
+   "buildings": 108,
+   "tris": {
+    "bldg": 30343,
+    "road": 7672,
+    "frn": 42176,
+    "brid": 5223
+   }
+  },
+  {
+   "file": "c11.bin",
+   "x0": 350,
+   "z0": 0,
+   "size": 350,
+   "buildings": 189,
+   "tris": {
+    "bldg": 38926,
+    "road": 7170,
+    "frn": 4807,
+    "brid": 1575
+   }
+  },
+  {
+   "file": "c12.bin",
+   "x0": -700,
+   "z0": 350,
+   "size": 350,
+   "buildings": 231,
+   "tris": {
+    "bldg": 25703,
+    "road": 4666,
+    "brid": 2695
+   }
+  },
+  {
+   "file": "c13.bin",
+   "x0": -350,
+   "z0": 350,
+   "size": 350,
+   "buildings": 275,
+   "tris": {
+    "bldg": 33308,
+    "road": 2147,
+    "brid": 796
+   }
+  },
+  {
+   "file": "c14.bin",
+   "x0": 0,
+   "z0": 350,
+   "size": 350,
+   "buildings": 300,
+   "tris": {
+    "bldg": 37106,
+    "road": 2033
+   }
+  },
+  {
+   "file": "c15.bin",
+   "x0": 350,
+   "z0": 350,
+   "size": 350,
+   "buildings": 265,
+   "tris": {
+    "bldg": 25325,
+    "road": 5850,
+    "frn": 1230,
+    "brid": 1267
+   }
+  }
+ ]
+}

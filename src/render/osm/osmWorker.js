@@ -2,6 +2,8 @@ import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import earcut from 'earcut';
 import { LANDMARKS } from '../../data/landmarks.js';
+import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
+import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
 
 // Decodes one OpenStreetMap vector tile (OpenMapTiles schema, served by OpenFreeMap) into flat geometry
 // buffers, off the main thread. Everything is in tile-local metres: x east, z south from the tile's NW
@@ -26,39 +28,6 @@ const ROAD = {
   minor: [3.4, 0, 5], service: [2.4, 0, 6], raceway: [5, 0, 7], busway: [3.4, 0, 8], track: [1.8, 2, 9], path: [0.9, 2, 10],
   rail: [1.6, 1, 11], transit: [1.4, 1, 12],
 };
-// facade styles (the shader draws each): 0 glass tower, 1 office bands, 2 apartment balconies, 3 small mixed-use,
-// 4 house, 5 warehouse, 6 classic masonry (brick: London terraces, New York walk-ups with fire escapes),
-// 7 Haussmann (Paris and continental European city blocks: dressed stone, tall French windows, iron balconies,
-// under a zinc mansard roof with dormers and chimney stacks)
-const BAY = [1.5, 1.8, 3.0, 2.6, 3.0, 6.0, 2.8, 2.6];
-// pastel, slightly desaturated walls in the anime-street look; an OSM colour wins where mapped
-const WALLS = [
-  [[0.8, 0.84, 0.86], [0.74, 0.79, 0.84], [0.86, 0.84, 0.8], [0.82, 0.8, 0.76]], // glass: mullion / spandrel tint
-  [[0.9, 0.85, 0.74], [0.86, 0.79, 0.66], [0.84, 0.82, 0.78], [0.88, 0.74, 0.62], [0.8, 0.8, 0.78]], // limestone, sand, warm concrete
-  [[0.95, 0.9, 0.8], [0.93, 0.8, 0.68], [0.9, 0.84, 0.72], [0.84, 0.86, 0.78], [0.94, 0.76, 0.7], [0.82, 0.8, 0.78]],
-  [[0.95, 0.82, 0.68], [0.93, 0.88, 0.76], [0.8, 0.52, 0.4], [0.82, 0.86, 0.74], [0.95, 0.74, 0.68], [0.92, 0.78, 0.5], [0.78, 0.8, 0.82]],
-  [[0.96, 0.94, 0.9], [0.92, 0.86, 0.76], [0.88, 0.9, 0.86], [0.95, 0.88, 0.8], [0.94, 0.8, 0.7]],
-  [[0.78, 0.77, 0.74], [0.84, 0.8, 0.72], [0.66, 0.42, 0.36], [0.7, 0.76, 0.78]],
-  [[0.86, 0.6, 0.5], [0.72, 0.46, 0.38], [0.9, 0.84, 0.72], [0.94, 0.88, 0.76], [0.82, 0.74, 0.62]],
-  [[0.93, 0.88, 0.78], [0.9, 0.85, 0.74], [0.95, 0.91, 0.82], [0.88, 0.83, 0.72]], // Lutetian limestone
-];
-// regional wall palettes (display colour) that replace a style's default where the local architecture says so
-const REGION_WALLS = {
-  uk6: [[0.66, 0.36, 0.28], [0.58, 0.32, 0.26], [0.74, 0.46, 0.34], [0.8, 0.66, 0.5], [0.62, 0.42, 0.34]], // London stock and red brick
-  ny6: [[0.6, 0.38, 0.32], [0.5, 0.33, 0.29], [0.66, 0.46, 0.38], [0.46, 0.35, 0.31], [0.74, 0.58, 0.48]], // walk-up brick, brownstone
-  south7: [[0.92, 0.78, 0.58], [0.88, 0.66, 0.48], [0.94, 0.86, 0.7], [0.84, 0.58, 0.44], [0.9, 0.82, 0.66]], // Mediterranean ochres
-  north7: [[0.86, 0.84, 0.78], [0.78, 0.82, 0.8], [0.92, 0.86, 0.74], [0.84, 0.72, 0.64], [0.74, 0.78, 0.84]], // central / northern pastels
-  // Tokyo mid-rises: cream and beige render, peach and salmon paint, terracotta and brown tile, the odd sage
-  asia: [[0.95, 0.89, 0.77], [0.9, 0.8, 0.66], [0.95, 0.76, 0.62], [0.8, 0.5, 0.38], [0.93, 0.72, 0.68], [0.92, 0.8, 0.56],
-    [0.8, 0.85, 0.74], [0.84, 0.8, 0.74], [0.66, 0.47, 0.37], [0.96, 0.93, 0.86], [0.88, 0.62, 0.46], [0.9, 0.84, 0.7]],
-};
-const lin = (c) => c.map((v) => Math.pow(v, 2.2));
-for (const p of WALLS) for (let i = 0; i < p.length; i++) p[i] = lin(p[i].map((v) => v * 0.82));
-for (const k of Object.keys(REGION_WALLS)) REGION_WALLS[k] = REGION_WALLS[k].map((c) => lin(c.map((v) => v * 0.82)));
-const ZINC = lin([0.42, 0.47, 0.53]), CHIMNEY = lin([0.78, 0.6, 0.48]);
-const ROOFS_PITCHED = [[0.62, 0.3, 0.22], [0.3, 0.33, 0.38], [0.44, 0.3, 0.24], [0.36, 0.42, 0.5], [0.52, 0.52, 0.5]];
-const ROOFS_FLAT = [[0.7, 0.71, 0.72], [0.62, 0.63, 0.64], [0.78, 0.78, 0.76], [0.58, 0.6, 0.62]].map(lin);
-for (let i = 0; i < ROOFS_PITCHED.length; i++) ROOFS_PITCHED[i] = lin(ROOFS_PITCHED[i]);
 // POI classes that get a shopfront and a sign; the rest (bus stops, schools…) don't
 const SHOPS = new Set(['shop', 'grocery', 'fast_food', 'clothing_store', 'bar', 'restaurant', 'cafe', 'bakery', 'bank', 'pharmacy',
   'hairdresser', 'ice_cream', 'alcohol_shop', 'beer', 'laundry', 'butcher', 'art_gallery', 'lodging', 'car', 'bicycle', 'florist',
@@ -187,7 +156,8 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
     // a landmark's own parts: the game draws its model there instead. By the centre of the whole part (the
     // Eiffel Tower's legs are one part of four separate footprints) or of each polygon (Tokyo Tower's body comes
     // in a part that also holds buildings far off)
-    const inSkip = (cx, cz) => skip.some(([x, z, r]) => (cx - x) ** 2 + (cz - z) ** 2 < r * r);
+    // (a skip is a circle [x, z, r], or a PLATEAU zone's box [x0, z0, x1, z1, 'box']: its buildings come from PLATEAU)
+    const inSkip = (cx, cz) => skip.some((q) => (q[4] === 'box' ? cx > q[0] && cx < q[2] && cz > q[1] && cz < q[3] : (cx - q[0]) ** 2 + (cz - q[1]) ** 2 < q[2] * q[2]));
     if (skip.length) {
       let cx = 0, cz = 0, c = 0;
       for (const r of rings) for (const q of r) { cx += q.x * k; cz += q.y * k; c++; }
@@ -1986,6 +1956,12 @@ self.onmessage = async (e) => {
       const s2 = Math.sin((L.lat * Math.PI) / 180);
       const fy = (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y;
       if (fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) skip.push([fx * S, fy * S, L.clear]);
+    }
+    // PLATEAU zones over this tile: the zone draws its own buildings there
+    const mercY = (lat) => { const s2 = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y; };
+    for (const Z of PLATEAU_ZONES) {
+      const B = zoneBox(Z), x0 = ((B.w + 180) / 360) * N - x, x1 = ((B.e + 180) / 360) * N - x, z0 = mercY(B.n), z1 = mercY(B.s);
+      if (x1 > 0 && x0 < 1 && z1 > 0 && z0 < 1) skip.push([x0 * S, z0 * S, x1 * S, z1 * S, 'box']);
     }
     const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia || region.fr || region.nyc || region.uk ? streetIndex(vt.layers.transportation, S) : null) : null;
     const b = B?.out || null;

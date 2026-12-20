@@ -3,6 +3,8 @@ import { toonRamp, streetUniforms, buildingMaterial, roadMaterial } from './osmS
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
 import { Landmarks } from './landmarks.js';
+import { Plateau } from './plateau.js';
+import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 
 // the season on the ground, from today's date where you are: fallen leaves through autumn (a few all year),
 // cherry blossom petals for the fortnight they fall in Japan and Korea. Dev: ?season=autumn|blossom|none
@@ -48,6 +50,37 @@ const CIRC = 40075016.686;
 
 const latOfRow = (y) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * (180 / Math.PI);
 const lonOfCol = (x) => (x / N) * 360 - 180;
+// does tile (x, y) reach into a PLATEAU zone? (then its road surfaces and props in the zone are left out there)
+const ZBOX = PLATEAU_ZONES.map(zoneBox);
+const tileInZone = (x, y) => ZBOX.some((B) => lonOfCol(x + 1) > B.w && lonOfCol(x) < B.e && latOfRow(y) > B.s && latOfRow(y + 1) < B.n);
+// a geometry's triangles (or line segments: step 2) that lie in a zone (every corner), by tile-local position
+// (metres, through matrix M if given): dropped. keep(i): a triangle to keep whatever (by its first vertex)
+const _v = new THREE.Vector3();
+function cutZone(geo, t, S, keep = null, M = null, step = 3) {
+  const P = geo.attributes.position, n = P.count, inZ = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    _v.fromBufferAttribute(P, i);
+    if (M) _v.applyMatrix4(M);
+    inZ[i] = plateauAt(latOfRow(t.y + _v.z / S), lonOfCol(t.x + _v.x / S)) ? 1 : 0;
+  }
+  const I = geo.index ? geo.index.array : Uint32Array.from({ length: n }, (_, i) => i);
+  const out = [], groups = geo.groups.length ? geo.groups : [{ start: 0, count: I.length, materialIndex: 0 }], G = [];
+  for (const g of groups) {
+    const s0 = out.length;
+    for (let k = g.start; k < g.start + g.count; k += step) {
+      let all = true;
+      for (let q = 0; q < step; q++) if (!inZ[I[k + q]]) all = false;
+      if (all && !(keep && keep(I[k]))) continue;
+      for (let q = 0; q < step; q++) out.push(I[k + q]);
+    }
+    G.push({ start: s0, count: out.length - s0, materialIndex: g.materialIndex });
+  }
+  if (out.length === I.length) return false;
+  geo.setIndex(out);
+  geo.clearGroups();
+  if (geo.groups !== groups) for (const g of G) geo.addGroup(g.start, g.count, g.materialIndex);
+  return true;
+}
 
 export class OsmLayer {
   // view: the EarthView; geo.project(lat, lon, out) → scene {x, z}; view.groundHeight(lat, lon)
@@ -68,6 +101,8 @@ export class OsmLayer {
     this.walkMat = roadMaterial(this.U, ramp, true);
     this.props = new StreetProps(this.U, ramp);
     this.landmarks = new Landmarks(this, this.U, ramp);
+    this.ramp = ramp;
+    this.plateau = new Plateau(this);
     setVehicleLook(this.U, ramp); // the hero cars shade like the street
     this.signMats = new Set();
     // where the ground is built up, over the ring of tiles (the terrain paves only there): UM x UM per tile
@@ -144,6 +179,7 @@ export class OsmLayer {
     if (info.wet != null) this.U.uWet.value = info.wet;
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.landmarks.update(dt, info.lat, info.lon, night, info.hour);
+    this.plateau.update(dt, info.lat, info.lon);
     this.U.uAmb.value.setRGB(0.03 + 0.37 * day, 0.035 + 0.365 * day, 0.06 + 0.43 * day); // a cool violet-blue fill: shadows read blue, never black
     if (info.fog) this.U.uFog.value.copy(info.fog);
     if (info.fogK != null) this.U.uFogK.value = info.fogK;
@@ -356,6 +392,7 @@ export class OsmLayer {
   }
   // the roof drawn over (x, z) on a collider's building: its highest surface there, or null
   roofAt(b, x, z) {
+    if (b.roof) return b.roof(x, z); // (a PLATEAU building: its own roof triangles)
     if (!b.t?.mesh) return null;
     let top = null;
     this.surfHeights(b.t, x, z, b.bi, (y) => { if (top == null || y > top) top = y; });
@@ -500,6 +537,7 @@ export class OsmLayer {
       if (!t.mesh || !t.cols) continue;
       for (const b of t.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
     }
+    this.plateau.collidersNear(x, z, r, out);
     return out;
   }
 
@@ -566,10 +604,35 @@ export class OsmLayer {
       color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
     const props = this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
+    if (tileInZone(t.x, t.y)) this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
     t.mesh.add(props);
     t.props = props;
   }
+  // the street props inside a PLATEAU zone: left out (the zone's own surveyed furniture and trees stand there)
+  cutProps(t, props, S) {
+    const m = new THREE.Matrix4(), p = new THREE.Vector3(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    props.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(props.matrixWorld).invert();
+    props.traverse((o) => {
+      if (o.isInstancedMesh) {
+        let cut = 0;
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, m);
+          p.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
+          if (plateauAt(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S))) { o.setMatrixAt(i, zero); cut++; }
+        }
+        if (cut) o.instanceMatrix.needsUpdate = true;
+      } else if ((o.isMesh || o.isLineSegments) && o.geometry?.attributes?.position && o.geometry.attributes.position.count > 64) {
+        // (a merged mesh or the wires: cut by triangle or segment)
+        cutZone(o.geometry, t, S, null, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), o.isLineSegments ? 2 : 3);
+      } else if ((o.isMesh || o.isSprite || o.isLine) && o !== props) {
+        p.set(0, 0, 0).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
+        if (plateauAt(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S))) o.visible = false;
+      }
+    });
+  }
+
   dropProps(t) {
     this.facade?.drop(t);
     t.mesh.remove(t.props);
@@ -739,13 +802,22 @@ export class OsmLayer {
       geo.setAttribute('aMg', new THREE.BufferAttribute(rd.mg || new Float32Array(n * 2), 2));
       geo.setAttribute('aKind', new THREE.BufferAttribute(rd.kind, 1));
       geo.setIndex(new THREE.BufferAttribute(rd.idx, 1));
+      let walkCount = rd.walkCount;
+      if (tileInZone(t.x, t.y)) {
+        // in a PLATEAU zone the surveyed road surfaces are drawn instead; railways stay (cls 11 rail, 12 transit)
+        const cls = rd.rd;
+        geo.addGroup(0, rd.walkCount, 1); geo.addGroup(rd.walkCount, rd.idx.length - rd.walkCount, 0);
+        const rail = (i) => { const c = Math.floor(cls[i * 4]); return c === 11 || c === 12; };
+        if (cutZone(geo, { x: t.x, y: t.y }, S, rail)) walkCount = geo.groups[0].count;
+        geo.clearGroups();
+      }
       // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road
       const nrm = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) nrm[i * 3 + 1] = 1;
       geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
       // sidewalks first (drawn under the roads where they cross a junction), then the carriageways
-      geo.addGroup(0, rd.walkCount, 1);
-      geo.addGroup(rd.walkCount, rd.idx.length - rd.walkCount, 0);
+      geo.addGroup(0, walkCount, 1);
+      geo.addGroup(walkCount, geo.index.count - walkCount, 0);
       const m = new THREE.Mesh(geo, [this.roadMat, this.walkMat]);
       m.frustumCulled = false;
       m.receiveShadow = true;
