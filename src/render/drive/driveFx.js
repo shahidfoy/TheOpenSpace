@@ -141,8 +141,32 @@ export class DriveFx {
     car.braking = false; car.slip = 0;
   }
 
+  // smoke puffs and sparks drift, fade and go
+  age(dt) {
+    for (const p of this.puffs) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      const a = Math.max(0, p.life / p.max);
+      p.s.position.addScaledVector(p.v, dt);
+      p.s.scale.setScalar((0.8 + (1 - a) * 3.2) * p.grow);
+      p.s.material.opacity = a * (p.dark ? 0.6 : 0.45);
+      if (p.life <= 0) p.s.visible = false;
+    }
+    for (const p of this.sparks) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      p.v.y -= 9.8 * dt;
+      p.s.position.addScaledVector(p.v, dt);
+      const a = Math.max(0, p.life / p.max);
+      p.s.scale.setScalar(0.06 + a * 0.16);
+      p.s.material.opacity = a;
+      if (p.life <= 0) p.s.visible = false;
+    }
+  }
+
   // per frame for the player's car: night 0..1, ground(x, z) → height
   update(dt, car, night, ground, camera, time = 0) {
+    if (car.spec.boat) return this.age(dt); // (boats: no lamps, no tyres; spray is the water's)
     const fx = this.rig(car);
     this.lamps(car, night, dt, time);
     const braking = car.braking ? 1 : 0, kit = !!car.rig;
@@ -179,25 +203,7 @@ export class DriveFx {
         if (Math.random() < slip * dt * 30) this.puff(x, y + 0.2, z, slip, 1, 1);
       } else this.last[k] = null;
     });
-    for (const p of this.puffs) {
-      if (p.life <= 0) continue;
-      p.life -= dt;
-      const a = Math.max(0, p.life / p.max);
-      p.s.position.addScaledVector(p.v, dt);
-      p.s.scale.setScalar((0.8 + (1 - a) * 3.2) * p.grow);
-      p.s.material.opacity = a * (p.dark ? 0.6 : 0.45);
-      if (p.life <= 0) p.s.visible = false;
-    }
-    for (const p of this.sparks) {
-      if (p.life <= 0) continue;
-      p.life -= dt;
-      p.v.y -= 9.8 * dt;
-      p.s.position.addScaledVector(p.v, dt);
-      const a = Math.max(0, p.life / p.max);
-      p.s.scale.setScalar(0.06 + a * 0.16);
-      p.s.material.opacity = a;
-      if (p.life <= 0) p.s.visible = false;
-    }
+    this.age(dt);
   }
 
   // flat out (or boosting): streaks rush out past the edge of the view (call after the camera has moved)

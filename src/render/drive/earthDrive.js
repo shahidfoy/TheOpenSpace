@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { vehicleModel, VEHICLE_SPECS } from './vehicleModels.js';
+import { paintMat } from '../water/boats.js';
 import { insidePoly } from '../osm/streetParkour.js';
 import { emit } from '../../sim/state.js';
 import { haptic } from '../../telegram.js';
@@ -41,8 +42,16 @@ export const CARS = {
   motorbike: { vmax: 72, accel: 10.5, brake: 9.5, steer: 0.5, grip: 9, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.75, riderZ: 0.2 },
   moped: { vmax: 17, accel: 5, brake: 7.5, steer: 0.62, grip: 8, wheelbase: 1.22, bike: true, seat: 0.93, wid: 0.6, riderZ: 0.3 },
   bicycle: { vmax: 13, accel: 2.4, brake: 5.5, steer: 0.62, grip: 8, wheelbase: 1.05, bike: true, seat: 0.9, wid: 0.6, riderZ: 0.3, pedal: true },
+  // ON THE WATER (see Car.updateBoat): turn = yaw rate at full lock (rad/s), lat = how fast sideways drift dies,
+  // draft = how deep the hull sits at rest (m), buoy = how stiffly it rides the swell, plane = how much it lifts
+  // onto the plane at speed. ride: the driver shows (seat: saddle or deck height; stand: on the deck at the wheel)
+  jetski: { boat: true, vmax: 25, accel: 8.5, turn: 1.9, lat: 2.4, draft: 0.26, buoy: 3.4, plane: 0.5, wid: 1.15, ride: true, pose: 'bike', seat: 0.78, riderZ: 0.42, engine: 'bike' },
+  speedboat: { boat: true, vmax: 23, accel: 5.5, turn: 1.05, lat: 1.9, draft: 0.42, buoy: 2.3, plane: 0.6, wid: 2.3, ride: true, pose: 'helm', stand: true, seat: 0.66, riderZ: 0.62 },
+  fishingboat: { boat: true, vmax: 8.5, accel: 1.5, turn: 0.5, lat: 1.5, draft: 0.95, buoy: 1.4, plane: 0, wid: 3.1 },
 };
+export const BOATS = new Set(Object.keys(CARS).filter((k) => CARS[k].boat));
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _wc = {}, _wb = {}; // (scratch: the water under and ahead of a vehicle)
 // the underglow's pool of light on the road: a soft rounded rectangle
 let _glowTex = null;
 function glowTexture() {
@@ -73,11 +82,13 @@ export class Car {
     this.len = VEHICLE_SPECS[type]?.len || 4.2; this.wid = this.spec.wid || 1.85;
     vehicleModel(type).then((m) => {
       this.group.add(m);
+      // a boat's body colour is its own (the garage repaints it)
+      if (this.spec.boat) { const pm = (this.boatPaint = paintMat(VEHICLE_SPECS[type]?.color ?? 0xffffff)); m.traverse((o) => { if (o.material?.name === 'boat-paint') o.material = pm; }); }
       this.rig = m.userData.rig || null; // the Blender-kit vehicles: wheels, suspension, switchable lights
       if (this.paint != null && this.rig?.paint) { this.rig.paint.color.setHex(this.paint); this.rig.paintBase = this.rig.paint.color.clone(); } // a car taken from the traffic keeps its colour
       this.loaded = true;
       if (this.custom) this.applyCustom(this.custom);
-      if (m.userData.size && !m.userData.proxy) { this.wid = this.spec.bike ? Math.min(0.9, m.userData.size.x) : Math.min(this.rig ? (m.userData.size.z > 6 ? 2.5 : 1.9) : 2.2, m.userData.size.x); /* (mirrors don't count) */ this.len = m.userData.size.z; }
+      if (m.userData.size && !m.userData.proxy && !this.spec.boat) { this.wid = this.spec.bike ? Math.min(0.9, m.userData.size.x) : Math.min(this.rig ? (m.userData.size.z > 6 ? 2.5 : 1.9) : 2.2, m.userData.size.x); /* (mirrors don't count) */ this.len = m.userData.size.z; }
     });
   }
 
@@ -87,6 +98,7 @@ export class Car {
   applyCustom(cu) {
     this.custom = cu;
     if (!this.loaded) return;
+    if (this.boatPaint) { if (cu.paint != null) this.boatPaint.color.setHex(cu.paint); return; } // (boats: no underglow)
     if (cu.paint != null && this.rig?.paint) { this.rig.paint.color.setHex(cu.paint); this.rig.paintBase = this.rig.paint.color.clone(); }
     if (cu.glow != null && !this.spec.bike) {
       if (!this.glow) {
@@ -133,6 +145,10 @@ export class Car {
 
   // I: { throttle -1..1, steer -1..1 (right +), handbrake, boost }; env: { ground(x, z), cols }
   update(dt, I, env) {
+    if (this.spec.boat) return this.updateBoat(dt, I, env);
+    // driven into deep water: it floats a moment, fills and goes down (the drive gets you out to swim)
+    const wc = env.water?.at(this.pos.x, this.pos.z, _wc);
+    if (wc && (this.flood != null || this.pos.y < wc.y - 0.35)) return this.sink(dt, wc);
     const s = this.spec;
     const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = Math.sin(this.yaw);
     let v = this.vel.x * fx + this.vel.z * fz; // forward
@@ -223,6 +239,128 @@ export class Car {
     this.collide(env.cols);
     this.sync();
     this.animate(dt);
+  }
+
+  // a car in deep water: a big splash going in, then it bobs low for a few seconds with the air in the cabin, noses
+  // down (the engine's weight) and settles on the bed. The engine's dead once it's under
+  sink(dt, w) {
+    if (this.flood == null) { this.flood = 0; this.splashIn = Math.min(1, 0.45 + Math.abs(this.vel.y) / 10 + Math.hypot(this.vel.x, this.vel.z) / 30); }
+    this.flood += dt;
+    this.slip = 0; this.braking = false; this.air = false;
+    const k = Math.exp(-1.6 * dt);
+    this.vel.x *= k; this.vel.z *= k;
+    const floatY = Math.max(w.bed + 0.1, w.y - 0.75 - Math.max(0, this.flood - 1.2) * 0.45);
+    this.vel.y += ((floatY - this.pos.y) * 3 - this.vel.y * 2.2) * dt;
+    this.pos.addScaledVector(this.vel, dt);
+    if (this.pos.y < w.bed) { this.pos.y = w.bed; this.vel.y = Math.max(0, this.vel.y); }
+    this.pitch += (-0.3 - this.pitch) * Math.min(1, dt * 0.6);
+    this.roll += (0.08 - this.roll) * Math.min(1, dt * 0.4);
+    this.health = Math.max(0, this.health - dt * 0.3);
+    this.inThrottle = 0; this.inSteer = 0;
+    this.sync();
+    this.animate(dt);
+  }
+
+  // ON THE WATER. The hull floats where the surface is: four points along it (bow, stern, both sides) read the water
+  // under them, the hull rises and falls toward the mean (buoyancy: pushed up the deeper it sits, gravity otherwise,
+  // so it leaves the water off a crest at speed and lands with a slap) and pitches and rolls with the slope between
+  // them. A propeller (or jet) drives it along the nose; the water drags; sideways it slides until the keel bites,
+  // so a fast turn skids out. At speed a planing hull lifts its bow and rides higher. Shallows and beaches ground it;
+  // quays and banks stop it.
+  updateBoat(dt, I, env) {
+    const s = this.spec, W = env.water;
+    const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = Math.sin(this.yaw);
+    let v = this.vel.x * fx + this.vel.z * fz, side = this.vel.x * rx + this.vel.z * rz;
+    const hb = this.len * 0.4, hw = this.wid * 0.42;
+    const P = this._hull ||= [{}, {}, {}, {}, {}];
+    const probe = (o, a, b) => {
+      const x = this.pos.x + fx * a + rx * b, z = this.pos.z + fz * a + rz * b, w = W?.at(x, z, o.w ||= {});
+      o.x = x; o.z = z; o.wet = !!w; o.y = w ? w.y : null; o.bed = w ? w.bed : env.ground(x, z);
+      return o;
+    };
+    const B = probe(P[0], hb, 0), S = probe(P[1], -hb, 0), L = probe(P[2], 0, -hw), R = probe(P[3], 0, hw), C = probe(P[4], 0, 0);
+    const pts = [B, S, L, R];
+    const wet = pts.filter((q) => q.wet);
+    const surf = wet.length ? wet.reduce((a, q) => a + q.y, 0) / wet.length : C.bed;
+    // planing: up on the plane from about a third of top speed (the hull rides higher, the bow lifts and settles)
+    const spd = Math.abs(v), plane = (s.plane || 0) * THREE.MathUtils.smoothstep(spd, s.vmax * 0.25, s.vmax * 0.55);
+    const draft = s.draft * (1 - 0.45 * plane);
+    // buoyancy along the vertical: how deep the hull's bottom sits in the water
+    const d = wet.length ? surf - (this.pos.y - draft) : -1;
+    const inWater = d > 0;
+    let ay = -G;
+    // (at rest the hull sits `draft` deep; bobbing at about sqrt(g / draft): a jet ski is lively, a fishing boat slow)
+    if (inWater) ay += G * Math.min(d, draft * 2.5) / draft - this.vel.y * 0.7 * Math.sqrt(G / draft);
+    this.vel.y += ay * dt;
+    // aground: the bed (or the land) under the hull
+    const bedTop = Math.max(...pts.map((q) => q.bed), C.bed);
+    const keel = this.pos.y - draft * 1.1;
+    const aground = keel <= bedTop + 0.02;
+    const water = inWater || wet.length >= 2 || aground; // (in the air off a crest the controls go light)
+    if (water) {
+      // (aground, the prop only churns: enough to back off a beach, not to drive up it)
+      const t = (this.wrecked ? 0 : I.throttle) * (aground && !inWater ? 0.35 : 1);
+      this.braking = false; this.slip = 0;
+      // thrust (reverse is weak), with the water's drag (it carries far less way off than a road)
+      if (t > 0) v += s.accel * t * (1 - Math.max(0, v) / (s.vmax * (I.boost ? 1.15 : 1))) * (I.boost ? 1.3 : 1) * dt;
+      else if (t < 0) v += (v > 0.5 ? s.accel * 1.1 : s.accel * 0.4 * (v < -4 ? 0 : 1)) * t * dt;
+      v -= v * (0.06 + 0.004 * Math.abs(v)) * dt + Math.sign(v) * Math.min(Math.abs(v), 0.15 * dt);
+      // steering: a rudder (or the jet nozzle) needs water flowing past it; a jet ski steers on its throttle too
+      const flow = THREE.MathUtils.clamp((Math.abs(v) + (s.pose === 'bike' ? 2.5 * Math.abs(t) : 0.6 * Math.abs(t))) / 6, 0, 1);
+      const want = THREE.MathUtils.clamp(I.steer, -1, 1) * s.turn * flow * (1 - 0.35 * Math.min(1, Math.abs(v) / s.vmax)) * (v < -0.3 ? -1 : 1);
+      this.yawRate = (this.yawRate || 0) + (want - (this.yawRate || 0)) * Math.min(1, dt * 2.6);
+      this.yaw += this.yawRate * dt;
+      // the keel: sideways drift dies off (less so with Space: a jet ski's power slide)
+      side *= Math.exp(-s.lat * (I.handbrake ? 0.35 : 1) * dt);
+      // the swell pushes you down its slope a little
+      const sx = (B.wet && S.wet ? (B.y - S.y) / (2 * hb) : 0), sz = (L.wet && R.wet ? (R.y - L.y) / (2 * hw) : 0);
+      side -= sz * G * 0.25 * dt; v -= sx * G * 0.25 * dt;
+      // spray and wake for the effects (read by the drive)
+      this.wake = Math.min(1, Math.abs(v) / s.vmax);
+    } else { this.yawRate = (this.yawRate || 0) * Math.exp(-dt); this.wake = 0; }
+    if (aground) {
+      // grinding on the bottom or up a beach: it stops fast, and the throttle only shoves a little
+      const k = Math.exp(-(wet.length ? 3 : 6) * dt);
+      v *= k; side *= k;
+      if (this.pos.y < bedTop + draft * 1.1) { this.pos.y = bedTop + draft * 1.1; if (this.vel.y < 0) this.vel.y = 0; }
+    }
+    const nfx = Math.sin(this.yaw), nfz = -Math.cos(this.yaw), nrx = Math.cos(this.yaw), nrz = Math.sin(this.yaw);
+    this.vel.x = nfx * v + nrx * side; this.vel.z = nfz * v + nrz * side;
+    // a quay or a high bank ahead stops the boat (the water's edge where the land stands above the water)
+    const step = (this.len * 0.5 + 0.3) * Math.sign(v || 1);
+    for (const off of [0, -0.4, 0.4]) {
+      const x = this.pos.x + nfx * step + nrx * off * this.wid, z = this.pos.z + nfz * step + nrz * off * this.wid;
+      if (W?.at(x, z, _wb)) continue;
+      const g = env.ground(x, z);
+      if (g > surf + 0.3 || (g > this.pos.y - draft + 0.2)) {
+        const into = this.vel.x * nfx * Math.sign(v || 1) + this.vel.z * nfz * Math.sign(v || 1);
+        if (into > 0) {
+          this.vel.x -= 1.4 * into * nfx * Math.sign(v || 1); this.vel.z -= 1.4 * into * nfz * Math.sign(v || 1);
+          this.vel.x -= off * nrx * into * 0.5; this.vel.z -= off * nrz * into * 0.5;
+          if (into > 4) { this.impact = into * 1.2; this.crash = Math.min(1, into / 18); this.health = Math.max(0, this.health - (into - 4) / 60); haptic(into > 10 ? 'heavy' : 'medium'); audio.hit(Math.min(1, into / 16)); }
+        }
+        break;
+      }
+    }
+    const wasAir = this.air;
+    this.air = !inWater && !aground;
+    this.pos.addScaledVector(this.vel, dt);
+    if (wasAir && inWater && this.vel.y < -2.5) { this.landed = Math.min(1, -this.vel.y / 8); this.slap = this.landed; if (this.vel.y < -5) haptic('medium'); }
+    // the hull's attitude: the surface's slope under it, the bow up on the plane (most as it climbs onto it), into
+    // the turn (a jet ski leans like a bike), a squat under power
+    const pitchW = B.wet && S.wet ? Math.atan((B.y - S.y) / (2 * hb)) : 0, rollW = L.wet && R.wet ? Math.atan((R.y - L.y) / (2 * hw)) : 0;
+    const climb = (s.plane || 0) * THREE.MathUtils.smoothstep(spd, s.vmax * 0.12, s.vmax * 0.35) * (1 - THREE.MathUtils.smoothstep(spd, s.vmax * 0.45, s.vmax * 0.8));
+    const pt = this.air ? this.pitch - 0.25 * dt : pitchW + 0.14 * climb + 0.035 * plane + 0.02 * Math.max(0, I.throttle) * (s.plane ? 1 : 0.4);
+    const lean = s.pose === 'bike' ? 0.85 : s.plane ? 0.3 : 0.15, maxLean = s.pose === 'bike' ? 0.6 : 0.3;
+    const rt = this.air ? this.roll * 0.98 : rollW + THREE.MathUtils.clamp(-Math.atan((v * (this.yawRate || 0)) / G) * lean, -maxLean, maxLean);
+    const kA = (s.buoy || 2) * 1.6;
+    this.pv = (this.pv || 0) + ((pt - this.pitch) * kA * kA - (this.pv || 0) * kA * 0.9) * dt; this.pitch += this.pv * dt;
+    this.rv = (this.rv || 0) + ((rt - this.roll) * kA * kA - (this.rv || 0) * kA * 0.8) * dt; this.roll += this.rv * dt;
+    this.aLong = 0; this.aLat = 0; this.vPrev = v;
+    this.inThrottle = I.throttle; this.inSteer = I.steer;
+    this.surf = surf; this.draftNow = draft;
+    this.collide(env.cols);
+    this.sync();
   }
 
   // three circles along the body against building outlines
@@ -428,12 +566,12 @@ export class EarthDrive {
     const mount = (ch) => {
       if (this.car !== car || !ch) return;
       car.group.add(ch.root);
-      ch.root.position.set(0, car.spec.seat - ch.height * 0.5, car.spec.riderZ ?? 0.12);
+      ch.root.position.set(0, car.spec.stand ? car.spec.seat : car.spec.seat - ch.height * 0.5, car.spec.riderZ ?? 0.12);
       ch.root.rotation.set(0, Math.PI, 0); // the character faces +z, the bike -z
       ch.root.visible = true;
       // on a bicycle the legs turn the cranks, at a cadence that follows the road speed (one turn per ~2 m)
       let crank = 0;
-      setPose(ch, car.spec.pedal ? 'bicycle' : 'bike', car.spec.pedal ? (H, dt) => {
+      setPose(ch, car.spec.pedal ? 'bicycle' : car.spec.pose || 'bike', car.spec.pedal ? (H, dt) => {
         crank += (car.speed / 2.1) * Math.PI * 2 * dt;
         for (const [side, ph] of [['left', 0], ['right', Math.PI]]) {
           const a = Math.sin(crank + ph), b = Math.cos(crank + ph);
@@ -445,7 +583,7 @@ export class EarthDrive {
       } : null);
       this.rider = ch;
     };
-    if (car.spec.bike) { if (this.view.walk.ch) mount(this.view.walk.ch); else this.view.walk.loadChar().then(mount).catch(() => {}); }
+    if (car.spec.bike || car.spec.ride) { if (this.view.walk.ch) mount(this.view.walk.ch); else this.view.walk.loadChar().then(mount).catch(() => {}); }
     this.active = true;
     this.camYaw = car.yaw; this.snap = true; this.colT = 0;
   }
@@ -466,12 +604,69 @@ export class EarthDrive {
     this.car = null;
     if (this.rider) { clearPose(this.rider); this.view.scene.add(this.rider.root); this.rider.root.rotation.set(0, 0, 0); this.rider = null; }
     const lx = -Math.cos(c.yaw), lz = -Math.sin(c.yaw);
+    if (c.flood != null) { const w = this.view.water.at(c.pos.x, c.pos.z, _wb); if (w) { c.pos.y = w.bed; c.pitch = -0.2; c.sync(); } } // (it settles on the bottom)
+    if (c.spec.boat || c.flood != null) {
+      // off a boat (or out of a sinking car): onto a bank or quay within a step or two of either side, else into the water
+      const W = this.view.water;
+      for (const d of [c.wid * 0.5 + 0.7, c.wid * 0.5 + 1.5]) for (const sd of [1, -1]) {
+        const x = c.pos.x + lx * d * sd, z = c.pos.z + lz * d * sd;
+        if (W.at(x, z, _wb)) continue;
+        const g = this.view.standAtXZ(x, z, (c.surf ?? c.pos.y) + 2);
+        if (g < (c.surf ?? c.pos.y) + 2.2) return { pos: new THREE.Vector3(x, g + 0.1, z), yaw: Math.PI - c.yaw };
+      }
+      const w = W.at(c.pos.x, c.pos.z, _wb);
+      return { pos: new THREE.Vector3(c.pos.x + lx * (c.wid * 0.5 + 0.6), (w ? w.y : c.pos.y) - 0.3, c.pos.z + lz * (c.wid * 0.5 + 0.6)), yaw: Math.PI - c.yaw };
+    }
     return { pos: new THREE.Vector3(c.pos.x + lx * (c.wid * 0.5 + 0.8), c.pos.y + 0.3, c.pos.z + lz * (c.wid * 0.5 + 0.8)), yaw: Math.PI - c.yaw };
+  }
+
+  // a boat of yours on the water near (x, z): right there if you're swimming, else the nearest water deep enough
+  // within ~150 m, pointing away from the shore. null if there's none
+  spawnBoat(x, z, type = 'jetski', yawHint = 0) {
+    const W = this.view.water, need = (CARS[type]?.draft || 0.4) * 2 + 0.3;
+    let best = null;
+    const ok = (px, pz) => { const w = W.at(px, pz, _wb); return w && w.depth > need && w.shore > 2.5 ? w.shore : 0; };
+    if (ok(x, z)) best = { x, z };
+    for (let r = 6; r <= 150 && !best; r += 6) {
+      let bs = 0;
+      for (let k = 0, n = Math.ceil(r / 3); k < n; k++) {
+        const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, sh = ok(px, pz);
+        if (sh > bs) { bs = sh; best = { x: px, z: pz }; }
+      }
+    }
+    if (!best) return null;
+    // point it out over the water: the way the shore gets farther
+    let yaw = yawHint, far = -1;
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2, w = W.at(best.x + Math.sin(a) * 12, best.z - Math.cos(a) * 12, _wb);
+      const sh = w ? w.shore + 2 * Math.cos(a - yawHint) : -1;
+      if (sh > far) { far = sh; yaw = a; }
+    }
+    const car = new Car(type);
+    const cu = this.view.app.state.earth?.custom?.[type];
+    if (cu) car.applyCustom(cu);
+    this.view.scene.add(car.group);
+    const w = W.at(best.x, best.z, _wb);
+    car.place(best.x, best.z, yaw, () => w.y);
+    this.view.water.fx.splash(best.x, w.y, best.z, 0.35);
+    this.enter(car);
+    return car;
+  }
+
+  // the boats you left on the water ride the swell where they are
+  floatParked(dt) {
+    const W = this.view.water;
+    for (const c of this.parked) {
+      if (!c.spec.boat || !c.loaded) continue;
+      if (c.pos.distanceToSquared(this.view.camera.position) > 600 * 600) continue;
+      c.updateBoat(Math.min(dt, 0.05), { throttle: 0, steer: 0 }, { water: W, ground: (x, z) => this.view.standAtXZ(x, z, c.pos.y), cols: [] });
+      c.vel.x *= Math.exp(-0.6 * dt); c.vel.z *= Math.exp(-0.6 * dt); // (a mooring, more or less)
+    }
   }
 
   nearestParked(p, r = 4) {
     let best = null, bd = r;
-    for (const c of this.parked) { const d = Math.hypot(c.pos.x - p.x, c.pos.z - p.z); if (d < bd) { bd = d; best = c; } }
+    for (const c of this.parked) { if (c.flood != null) continue; const d = Math.hypot(c.pos.x - p.x, c.pos.z - p.z); if (d < bd + (c.spec.boat ? c.len * 0.4 : 0)) { bd = d; best = c; } } // (a sunk car stays sunk)
     return best;
   }
 
@@ -550,6 +745,35 @@ export class EarthDrive {
   }
 
   // ---------------- per frame
+  // spray and wake: a fan of spray off the bow and a rooster tail off the jet at speed, foam rings left along the
+  // track, a slap when the hull lands; a car going in throws up a wall of water
+  waterFx(dt, c) {
+    const fx = this.view.water.fx;
+    if (c.splashIn) { const w = this.view.water.at(c.pos.x, c.pos.z, _wb); if (w) fx.splash(c.pos.x, w.y, c.pos.z, c.splashIn); c.splashIn = 0; }
+    if (!c.spec.boat || c.surf == null) return;
+    const fwx = Math.sin(c.yaw), fwz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = Math.sin(c.yaw), y = c.surf;
+    const sp = Math.abs(c.speed), k = c.wake || 0;
+    if (c.slap) { fx.splash(c.pos.x, y, c.pos.z, Math.min(0.8, c.slap)); c.slap = 0; }
+    if (c.air || sp < 1.5) fx.wakePoint(null); else fx.wakePoint(c.pos.x - fwx * c.len * 0.45, y, c.pos.z - fwz * c.len * 0.45, c.wid * 0.35);
+    if (c.air) return;
+    this.wakeT = (this.wakeT || 0) - dt;
+    if (sp > 1.2 && this.wakeT <= 0) {
+      this.wakeT = THREE.MathUtils.clamp(2.4 / sp, 0.06, 0.5);
+      const sx = c.pos.x - fwx * c.len * 0.5, sz = c.pos.z - fwz * c.len * 0.5;
+      fx.addRing(sx, y, sz, c.wid * 0.35, 0.8 + sp * 0.12, 3.2, 0.35 + 0.4 * k);
+    }
+    // the bow wave and the stern's spray
+    const n = Math.random() < dt * 60 * k ? 1 + Math.floor(k * 3) : 0;
+    for (let i = 0; i < n; i++) {
+      const sd = Math.random() < 0.5 ? -1 : 1, bx = c.pos.x + fwx * c.len * 0.3 + rx * sd * c.wid * 0.45, bz = c.pos.z + fwz * c.len * 0.3 + rz * sd * c.wid * 0.45;
+      fx.drop(bx, y + 0.1, bz, c.vel.x * 0.4 + rx * sd * (1.5 + sp * 0.12), 1 + sp * 0.07, c.vel.z * 0.4 + rz * sd * (1.5 + sp * 0.12), 0.7);
+      if (c.spec.pose === 'bike' && k > 0.25) { // a jet ski's rooster tail
+        const tx = c.pos.x - fwx * c.len * 0.5, tz = c.pos.z - fwz * c.len * 0.5;
+        fx.drop(tx, y + 0.15, tz, c.vel.x * 0.3 - fwx * (2 + sp * 0.2) + (Math.random() - 0.5), 2.5 + sp * 0.12, c.vel.z * 0.3 - fwz * (2 + sp * 0.2) + (Math.random() - 0.5), 1.0);
+      }
+    }
+  }
+
   update(dtReal, I, camera) {
     const c = this.car;
     // time: a few frames of hit-stop on a big crash; slow motion while flying high off a jump
@@ -565,7 +789,15 @@ export class EarthDrive {
     if (this.colT <= 0) { this.view.osm.collidersNear(c.pos.x, c.pos.z, 120, this.cols); this.view.osm.postsNear(c.pos.x, c.pos.z, 60, this.cols); this.colT = 0.2; }
     // the surface at the level the car is on: up on a bridge deck it stays on the deck, under it on the street
     const ground = (x, z) => this.view.standAtXZ(x, z, c.pos.y);
-    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols });
+    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols, water: this.view.water });
+    this.waterFx(dtReal, c);
+    // a car that went into deep water: once it's filling, out you get, swimming
+    if (c.flood != null && c.flood > 1.6 && !this.bailed) {
+      this.bailed = true;
+      emit('toast', { text: 'The car is flooding · swim for it', kind: 'bad' });
+      haptic('heavy');
+      setTimeout(() => { this.bailed = false; if (this.car === c) this.view.exitCar(); }, 0);
+    }
     this.updateRace(dt);
     this.nearMisses(dt);
     this.rider?.update(dt);
@@ -577,7 +809,8 @@ export class EarthDrive {
     else { const top = c.spec.vmax * 3.6, gear = Math.min(5, Math.floor((kmh / top) * 5)); rpm = Math.min(1, ((kmh / top) * 5 - gear) * 0.75 + 0.12 + gear * 0.04); }
     // a wreck splutters: the revs drop and stumble
     if (c.health < 0.25) rpm = rpm * 0.6 + Math.random() * 0.12 * (1 - c.health * 4);
-    audio.engine.set({ on: !c.spec.pedal && !c.wrecked, rpm, load: Math.max(0, I.move.y) * (I.boost ? 1 : 0.75), kind: bikeK ? 'bike' : 'car' });
+    if (c.spec.boat) rpm = Math.min(1, 0.15 + Math.max(0, I.move.y) * 0.45 + (Math.abs(c.speed) / c.spec.vmax) * 0.45 + (c.air ? 0.2 : 0)); // (a prop or jet: revs with the throttle, and race when it leaves the water)
+    audio.engine.set({ on: !c.spec.pedal && !c.wrecked && c.flood == null, rpm, load: Math.max(0, I.move.y) * (I.boost ? 1 : 0.75), kind: bikeK || c.spec.engine === 'bike' ? 'bike' : 'car' });
     audio.tyres.set(c.slip || 0);
     // chase camera: behind and above, swinging round with the car; drag to look around
     this.camT = (this.camT || 0) + I.lookX * 0.006;
@@ -585,9 +818,15 @@ export class EarthDrive {
     const ky = 1 - Math.exp(-dt * 5);
     this.camYaw += Math.atan2(Math.sin(c.yaw - this.camYaw), Math.cos(c.yaw - this.camYaw)) * ky;
     const yaw = this.camYaw + this.camT, sp = Math.abs(c.speed);
-    const dist = 7.5 + sp * 0.05, hgt = 2.6 + sp * 0.01;
+    const long = c.spec.boat ? Math.max(0, c.len - 4.8) : 0; // (a long boat: the camera stands off further)
+    const dist = 7.5 + sp * 0.05 + long * 1.1, hgt = 2.6 + sp * 0.01 + long * 0.45;
     const want = _v.set(c.pos.x - Math.sin(yaw) * dist, c.pos.y + hgt, c.pos.z + Math.cos(yaw) * dist);
     want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.8);
+    const ws = this.view.water.surfaceAt(want.x, want.z);
+    if (ws != null) want.y = Math.max(want.y, ws + 0.8);
+    // under a bridge (a boat on a river, a car on the street below): keep the camera beneath the deck, not inside it
+    const deck = this.view.osm.streetAt(want.x, want.z, want.y + 3, want.y);
+    if (deck != null && deck > c.pos.y + 1.6 && deck < want.y + 2.2) want.y = Math.max(c.pos.y + 0.9, Math.min(want.y, deck - 1.4));
     if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dtReal * 10));
     if (c.crash) { camera.position.x += (Math.random() - 0.5) * c.crash * 0.4; camera.position.y += (Math.random() - 0.5) * c.crash * 0.3; c.crash *= Math.exp(-dt * 6); if (c.crash < 0.02) c.crash = 0; }
     camera.lookAt(_f.set(c.pos.x + Math.sin(c.yaw) * 4, c.pos.y + 1.2, c.pos.z - Math.cos(c.yaw) * 4));

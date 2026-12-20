@@ -13,13 +13,14 @@ import { live, pollLocal, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from '.
 import { OsmLayer, OSM_CREDIT, ROAD_LIFT } from './osm/osmLayer.js';
 import { EarthWalk } from './earthWalk.js';
 import { EarthDrive } from './drive/earthDrive.js';
+import { EarthWater } from './water/earthWater.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
 import { StreetLife } from './osm/streetLife.js';
 import { Police } from './drive/police.js';
 import { Gps } from './osm/gps.js';
 import { Career } from './drive/career.js';
 import { StreetFight } from './osm/streetFight.js';
-import { Car } from './drive/earthDrive.js';
+import { Car, BOATS } from './drive/earthDrive.js';
 import { ReentryDebris } from './reentryDebris.js';
 import { SKIFF_CAP } from '../sim/state.js';
 
@@ -51,6 +52,7 @@ function flakeTexture() {
   g.fillRect(0, 0, 32, 32);
   return (flakeTex = new THREE.CanvasTexture(c));
 }
+const _wat = {}; // (scratch for the water under a point)
 const CLOUD_BASE = 1900; // cumulus base (m); the deck is ~760 m thick, its middle casts the ground shadows
 
 export const PLACES = [
@@ -274,7 +276,7 @@ const TERRAIN_FRAG = /* glsl */ `
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
 uniform vec4 uHole; uniform vec4 uZone; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform vec4 uCities[4]; uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
-uniform sampler2D uUrban; uniform vec4 uUrbanRect;
+uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect;
 float tHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float tNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -284,13 +286,16 @@ varying vec2 vUv; varying vec2 vMerc; varying vec2 vGeo; varying float vWater; v
 void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
   if (vMerc.x > uZone.x && vMerc.x < uZone.z && vMerc.y > uZone.y && vMerc.y < uZone.w) discard; // a PLATEAU zone's own ground draws here
+  // the OSM water areas round you (rivers, docks and lakes the elevation data is too coarse to show) are water too
+  float wat = vWater, osmWat = 0.0;
+  if (uWaterRect.w > 0.5) { vec2 wq = (vMerc - uWaterRect.xy) / uWaterRect.z; if (wq.x > 0.0 && wq.y > 0.0 && wq.x < 1.0 && wq.y < 1.0) { osmWat = step(0.5, texture2D(uWaterM, wq).r); wat = max(wat, osmWat); } }
   vec3 albedo = uHasMap > 0.5 ? texture2D(uMap, uMapXf.xy + vUv * uMapXf.z).rgb : texture2D(uGlobal, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   // down in the streets, the satellite photo under the city is redrawn in the street palette: green stays
   // green (parks, gardens), everything else becomes pale paving, so it sits with the drawn buildings and roads.
   // Only where it is built up (the OSM layer's city mask): open country, mountains and coasts get natural ground
   float kSt = 0.0;
   if (uStreet > 0.0) {
-    float k = uStreet * (1.0 - smoothstep(700.0, 2600.0, vDist)) * (1.0 - vWater);
+    float k = uStreet * (1.0 - smoothstep(700.0, 2600.0, vDist)) * (1.0 - wat);
     float g = albedo.g - max(albedo.r, albedo.b);
     float lum = dot(albedo, vec3(0.3, 0.59, 0.11));
     vec2 uq = (vMerc - uUrbanRect.xy) / uUrbanRect.z;
@@ -326,6 +331,7 @@ void main(){
     albedo = mix(albedo, mix(nat, town, urb), k);
     kSt = k;
   }
+  albedo = mix(albedo, vec3(0.05, 0.19, 0.23), osmWat * 0.75); // (the drawn water's own colour, past where its mesh reaches)
   vec3 N = normalize(vN), L = normalize(uSun);
   float ndl = max(dot(N, L), 0.0);
   vec3 col = albedo * (vec3(1.0, 0.96, 0.9) * ndl * 1.25 * uDay + uSky * (0.35 * uDay) + vec3(0.025, 0.03, 0.045));
@@ -335,8 +341,8 @@ void main(){
   vec3 lights = texture2D(uLights, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   // (down in the streets the real lamps and windows light the ground instead: the 1 km satellite glow would
   // paint whole blocks flat orange)
-  col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - vWater) * (1.0 - smoothstep(0.0, 0.4, kSt));
-  if (vWater > 0.5) {
+  col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - wat) * (1.0 - smoothstep(0.0, 0.4, kSt));
+  if (wat > 0.5) {
     vec3 V = normalize(uCam - vW);
     float sp = pow(max(dot(reflect(-L, vec3(0.0, 1.0, 0.0)), V), 0.0), 120.0);
     float fr = pow(clamp(1.0 - V.y, 0.0, 1.0), 4.0);
@@ -359,7 +365,7 @@ void main(){
     vec4 c = uCities[i];
     if (c.w < 0.5) continue;
     vec2 q = vW.xz - c.xy;
-    float k = exp(-dot(q, q) / (c.z * c.z * 0.6)) * (1.0 - vWater) * (1.0 - smoothstep(25000.0, 70000.0, vDist));
+    float k = exp(-dot(q, q) / (c.z * c.z * 0.6)) * (1.0 - wat) * (1.0 - smoothstep(25000.0, 70000.0, vDist));
     if (k < 0.01) continue;
     float minor = max(gridLine(q.x, 160.0, 3.0), gridLine(q.y, 160.0, 3.0));
     float major = max(gridLine(q.x, 800.0, 7.0), gridLine(q.y, 800.0, 7.0));
@@ -631,6 +637,8 @@ export class EarthView {
     this.future = new FutureEarth(this);
     // real buildings and roads (OpenStreetMap) near the ground
     this.osm = new OsmLayer(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out) });
+    // seas, rivers and lakes to swim in and drive boats on (the OSM water areas, with waves)
+    this.water = new EarthWater(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out), unproject: (x, z) => unproject(this.origin, x, z) });
     this.walk = new EarthWalk(this); // on foot
     this.drive = new EarthDrive(this); // cars and street races
     this.air = new EarthAir(this); // light aircraft and hang gliders
@@ -842,7 +850,7 @@ export class EarthView {
       uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZone: this.terrainUniforms.uZone, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex },
-      uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
+      uCities: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
     };
     return (this.levelMats[i] = u);
   }
@@ -1003,6 +1011,9 @@ export class EarthView {
   standAtXZ(x, z, hint) {
     const g = this.groundAtXZ(x, z);
     const s = this.osm?.streetAt(x, z, hint, g + ROAD_LIFT);
+    // over water: the bed under it, unless a bridge, a quay or a road crosses there (at or above the water)
+    const w = this.water?.at(x, z, _wat);
+    if (w) return s != null && s > w.base - 0.25 ? s : w.bed;
     if (s === undefined) return g + (this.osm?.surfaceLift(x, z) || 0); // streets here not indexed yet: the estimate
     return s ?? g;
   }
@@ -1374,6 +1385,8 @@ export class EarthView {
     this.wet = Math.max(rainNow, (this.wet || 0) - dt / 600);
     const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.2);
     this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, hour: this.localHour, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
+    this.drive.floatParked(dt);
+    this.water.update(dt, focus, this.camera, { sun: L, sunCol: _C1.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3), day, wind: this.wx?.wind, windFrom: this.wx?.windFrom, originM: this.originM });
     const OU = this.osm.U;
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)
     OU.uRim.value = this.streetRim;
@@ -1434,7 +1447,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1454,6 +1467,7 @@ export class EarthView {
     this.career.shift(dx, dz);
     this.fight.shift(dx, dz);
     this.debris.shift(dx, dz);
+    this.water.shift(dx, dz);
     if (this.walk.active || this.drive.active || this.air.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
     this.pos.x = 0; this.pos.z = 0;
     this.tileAcc = 99;
@@ -1502,8 +1516,18 @@ export class EarthView {
   callCar(type = 'sedan') {
     if (!this.walk.active) return;
     const P = this.walk.pos, yaw = Math.PI - this.walk.ctrl.yaw;
+    if (BOATS.has(type)) return this.callBoat(type, P, yaw);
     this.walk.stop();
     this.drive.spawnNear(P.x, P.z, type, yaw);
+  }
+  // a boat of yours, brought round on the nearest water (from on foot, swimming, or another vehicle at (P, yaw))
+  callBoat(type, P, yaw) {
+    const was = this.walk.active;
+    if (was) this.walk.stop();
+    if (this.drive.spawnBoat(P.x, P.z, type, yaw)) return true;
+    if (was) this.walk.start(P.clone(), Math.PI - yaw);
+    emit('toast', { text: 'No water near enough for a boat here', kind: 'bad' });
+    return false;
   }
   enterParked() {
     const c = this.walk.active && this.drive.nearestParked(this.walk.pos);
@@ -1538,6 +1562,15 @@ export class EarthView {
     if (this.walk.active) return this.callCar(type);
     if (!this.drive.active) return;
     const c = this.drive.car, x = c.pos.x, z = c.pos.z, yaw = c.yaw;
+    if (BOATS.has(type) || c.spec.boat) {
+      // to or from a boat: the boat comes round on the nearest water; a car from a boat waits on the nearest road
+      if (BOATS.has(type)) { const at = c.pos.clone(); this.drive.exit(); if (!this.drive.spawnBoat(at.x, at.z, type, yaw)) { this.drive.enter(c); emit('toast', { text: 'No water near enough for a boat here', kind: 'bad' }); } return; }
+      const r = this.osm.nearestRoad(x, z, 150);
+      if (!r) { emit('toast', { text: 'No road near enough for a car here', kind: 'bad' }); return; }
+      this.drive.exit();
+      this.drive.spawnNear(r.x, r.z, type, yaw);
+      return;
+    }
     this.drive.exit();
     this.drive.spawnNear(x + Math.cos(yaw) * 3, z + Math.sin(yaw) * 3, type, yaw);
   }
