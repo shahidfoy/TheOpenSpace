@@ -50,6 +50,16 @@ export const LOOKS = [
   { id: 'corridor', at: [-19, 73], minH: 8, span: 6, style: 0, flags: 1 << 7, unflag: 2, wall: [196, 200, 205] },
   { id: 'shibunishi', at: [29, 127], minH: 8, span: 6, style: 0, flags: 1 << 7, unflag: 2, wall: [205, 208, 212] },
 ];
+// the billboard frame (frame.mjs) on the block at the crossing's south-west corner, the building with `at` in it: a
+// wall of billboards along its face to Hachikō plaza curving round the corner to the crossing (path: the wall's
+// front, plan x z, corners rounded to r), on the roof at `roof` m over the base up to `top` (the survey's prisms:
+// roof 45.0, frame top 66.0 over a base of 15.3), a space frame `depth` m deep behind it in bays of `bay` m with
+// chords every `lvl` m, and every `rake`-th bay a raking strut to a foot `reach` m in on the roof. From the user's
+// photo over the crossing from Mark City
+export const FRAMES = [
+  { id: 'sw_frame', at: [-53, 30], path: [[-39.6, 55.2], [-39.6, 11.6], [-57, 11.6]], r: 9, inside: [-55, 35],
+    roof: 29.75, top: 50.7, depth: 2.6, bay: 2.4, lvl: 3, rake: 3, reach: 11 },
+];
 const PITCH = 0.9, BAR = 0.45;
 
 export class Scramble {
