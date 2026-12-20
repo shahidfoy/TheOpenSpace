@@ -43,6 +43,12 @@ export const LOOKS = [
   { id: '109', at: [-160, -10], style: 1, flags: 1 | 2 | 64, wall: [208, 210, 214] },   // silver aluminium, windowless
   { id: 'qfront', at: [-12, -43], style: 0, wall: [92, 98, 106] },                       // dark glass curtain wall
   { id: 'magnet', at: [-50, -38], style: 1, wall: [232, 232, 228] },                      // white, the black box on top
+  // the spans over the street, open underneath (`span`: the soffit, m above the street; OSM building:min_level=1,
+  // the decks "地上2階レベル"; Jingū-dōri's buses pass under with room to spare). The JR–Inokashira connecting corridor
+  // (the one with the great mural, windows onto the Scramble): silver fins and glass over a dark slatted soffit on
+  // round grey columns along the kerbs and the median. Its neighbour, the Shibu-nishi deck, likewise
+  { id: 'corridor', at: [-19, 73], minH: 8, span: 6, style: 0, flags: 1 << 7, unflag: 2, wall: [196, 200, 205] },
+  { id: 'shibunishi', at: [29, 127], minH: 8, span: 6, style: 0, flags: 1 << 7, unflag: 2, wall: [205, 208, 212] },
 ];
 const PITCH = 0.9, BAR = 0.45;
 

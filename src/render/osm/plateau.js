@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
-import { propMaterial } from './osmShaders.js';
+import { propMaterial, roadMaterial } from './osmShaders.js';
 import { loadKitFile } from './streetKit.js';
 import { WideFeed, WIDE_ASPECT } from './wideScreens.js';
 import { Signs } from './signs.js';
@@ -30,7 +30,7 @@ function unpack(url, ground = false) {
   }
   return new Promise((res, rej) => { const id = nextJob++; jobs.set(id, { res, rej }); worker.postMessage({ id, url: new URL(url, location.href).href, ground }); });
 }
-const GROUND = new THREE.Color(0x9c978e).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x7b7d82).convertSRGBToLinear();
+const GROUND = new THREE.Color(0x9c978e).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x85878f).convertSRGBToLinear();
 
 export class Plateau {
   constructor(layer) {
@@ -38,7 +38,7 @@ export class Plateau {
     this.view = layer.view;
     const U = layer.U, ramp = layer.ramp;
     this.mats = {
-      road: propMaterial(U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }, 'plt-road'),
+      road: roadMaterial(U, ramp, false), // (the world's own road shader: plateauWorker roadAttrs)
       mark: propMaterial(U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }, 'plt-mark'),
       ground: propMaterial(U, ramp, { vertexColors: true }, 'plt-ground'),
       prop: propMaterial(U, ramp, { vertexColors: true }, 'plt-prop'),
@@ -174,6 +174,13 @@ export class Plateau {
       geo.setAttribute('position', new THREE.BufferAttribute(M.pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(M.nrm, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(M.col, 3));
+      if (M.road) {
+        geo.setAttribute('uv', new THREE.BufferAttribute(M.road.uv, 2));
+        geo.setAttribute('aRd', new THREE.BufferAttribute(M.road.rd, 4));
+        geo.setAttribute('aJn', new THREE.BufferAttribute(M.road.jn, 2));
+        geo.setAttribute('aKind', new THREE.BufferAttribute(M.road.kind, 1));
+        geo.setAttribute('aMg', new THREE.BufferAttribute(M.road.mg, 2));
+      }
       if (M.fac) {
         geo.setAttribute('uv', new THREE.BufferAttribute(M.uv, 2));
         geo.setAttribute('aFac', new THREE.BufferAttribute(M.fac, 4));
@@ -365,13 +372,13 @@ export class Plateau {
     return C.pieces.map((p) => {
       const poly = new Float32Array(p.ring.length);
       for (let k = 0; k < p.ring.length; k += 2) { poly[k] = p.ring[k] + ox; poly[k + 1] = p.ring[k + 1] + oz; }
-      const tris = p.tris;
+      const tris = p.tris, foot = p.span ? 0 : 4; // (a span over the street: open below its soffit)
       return {
         kind: 'solid', poly, plateau: true,
-        min: new THREE.Vector3(p.x0 + ox, p.base + oy - 4, p.z0 + oz), max: new THREE.Vector3(p.x1 + ox, p.top + oy, p.z1 + oz),
+        min: new THREE.Vector3(p.x0 + ox, p.base + oy - foot, p.z0 + oz), max: new THREE.Vector3(p.x1 + ox, p.top + oy, p.z1 + oz),
         // (inside the outline but on none of its triangles: the hole in a parapet's ring, where the roof floor is
         // another piece: nothing here to stand on, so its bottom)
-        roof: (x, z) => roofHeight(tris, x - ox, z - oz, oy) ?? p.base + oy - 4,
+        roof: (x, z) => roofHeight(tris, x - ox, z - oz, oy) ?? p.base + oy - foot,
       };
     });
   }
