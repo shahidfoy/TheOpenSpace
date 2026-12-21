@@ -1027,6 +1027,33 @@ export class EarthView {
     pump();
   }
 
+  // what the drop's loading screen waits for, each 0..1: the ground (the finest terrain level's 3 x 3 tiles round you,
+  // heights and imagery: the rest streams in behind), the street map and the streets and buildings built from it (the 3 x 3 nearest street tiles), a
+  // surveyed zone if you're in one (its chunks), and being set down (a walking or driving drop lands once the streets
+  // under it are in). ready: all of it
+  loadState() {
+    let n = 0, got = 0;
+    const [fx, fy] = tileXY(this.info.lat, this.info.lon, this.zc || 14), cx = Math.floor(fx), cy = Math.floor(fy), N = 2 ** (this.zc || 14);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const t = CACHE.get(`${this.zc}/${(((cx + dx) % N) + N) % N}/${cy + dy}`);
+      n++; if (t?.loaded && t.h) got++;
+    }
+    const ground = n ? got / n : 0;
+    const o = this.osm?.loadState?.() || { n: 0, data: 0, built: 0 };
+    const map = o.n ? o.data / o.n : 0, city = o.n ? o.built / o.n : 0;
+    let zone = null;
+    for (const z of this.osm?.plateau?.zones || []) {
+      if (z.state === 'idle') continue;
+      const total = z.meta?.chunks?.length || 0;
+      zone = { name: z.Z.name || z.Z.id, k: z.state === 'ready' || z.state === 'failed' ? 1 : total ? z.chunks.length / total : 0 };
+    }
+    const landed = !this.dropAGL && this.walkWait == null && !this.dropCar ? 1 : 0;
+    const items = [['TERRAIN', ground], ['STREET MAP', map], ['STREETS & BUILDINGS', city]];
+    if (zone) items.push([`SURVEY · ${zone.name.toUpperCase()}`, zone.k]);
+    items.push(['TOUCHDOWN', landed]);
+    return { items, ready: items.every(([, k]) => k >= 1) };
+  }
+
   // zoom of the finest terrain tile with heights under (lat, lon), or -1
   heightZoom(lat, lon) {
     for (let z = 14; z >= 1; z--) {

@@ -196,13 +196,14 @@ export class OsmLayer {
     const l = THREE.MathUtils.clamp(info.lat, -85, 85) * (Math.PI / 180);
     const fy = ((1 - Math.log(Math.tan(l) + 1 / Math.cos(l)) / Math.PI) / 2) * N;
     const cx = Math.floor(fx), cy = Math.floor(fy);
-    const want = new Set();
+    const want = new Set(), near = new Set();
     const queue = [];
     for (let dy = -K; dy <= K; dy++) for (let dx = -K; dx <= K; dx++) {
       const y = cy + dy, x = (((cx + dx) % N) + N) % N;
       if (y < 0 || y >= N) continue;
       const key = `${x}/${y}`;
       want.add(key);
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) near.add(key);
       let t = this.tiles.get(key);
       if (!t) { t = { key, x, y, state: 'new', mesh: null, origin: null, hz: -1 }; this.tiles.set(key, t); }
       t.used = performance.now();
@@ -217,6 +218,7 @@ export class OsmLayer {
       t.state = 'loading';
       this.worker.postMessage({ id, z: Z, x: t.x, y: t.y, S: this.tileSize(t.y) });
     }
+    this.wantNear = near;
     // build (one per frame: they're big) and keep placement current with the floating origin
     let built = false;
     for (const key of want) {
@@ -524,6 +526,22 @@ export class OsmLayer {
     return a + (b - a) * u;
   }
   // a height hint for standing on the road nearestRoad found (its deck, on a bridge; the street under one, otherwise)
+  // for the drop's loading screen: of the street tiles round you (the 3 x 3 nearest), how many have their map data
+  // (the worker's done) and how many are built (streets, pavements and buildings in the scene); a tile with nothing
+  // on it, or that failed, counts as done
+  loadState() {
+    let n = 0, data = 0, built = 0;
+    for (const key of this.wantNear || []) {
+      const t = this.tiles.get(key);
+      n++;
+      if (!t) continue;
+      if (t.state === 'error' || t.state === 'empty') { data++; built++; continue; }
+      if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
+      if (t.mesh) built++;
+    }
+    return { n, data, built };
+  }
+
   roadHeightAt(h) { return this.view.groundAtXZ(h.x, h.z) + ROAD_LIFT + this.riseOn(h.road, h.i, h.u) + 0.3; }
 
   // every loaded drivable road (for route finding)

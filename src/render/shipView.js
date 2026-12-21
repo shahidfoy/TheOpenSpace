@@ -1,3 +1,4 @@
+import { dropLoader } from '../ui/dropLoader.js';
 import * as THREE from 'three';
 import { VrmChar, CHARACTERS, SWATCHES, applyColours } from './chars/vrmChar.js';
 import { Parkour } from './chars/parkour.js';
@@ -548,6 +549,8 @@ export class ShipView {
     if (!a) return;
     this.$drop.hidden = true;
     const drop = kind === 'act' ? a : { ...a, alt: 1500, heading: 60 };
+    // the world streams in under a loading screen (src/ui/dropLoader.js) until it's all there
+    dropLoader.show({ name: a.name, sub: kind === 'act' ? a.sub : null, lat: a.lat, lon: a.lon });
     this.fade(() => this.app.setMode('earth', drop));
   }
   travel(id, i) {
