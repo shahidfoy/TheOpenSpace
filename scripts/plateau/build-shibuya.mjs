@@ -22,6 +22,7 @@ import { MeshoptEncoder } from 'meshoptimizer';
 import { readB3dm, primitives, geodetic, leaves } from './b3dm.mjs';
 import { Scramble, LOOKS, FRAMES } from './scramble.mjs';
 import { frameLine, nearLine, clipAbove, buildFrame } from './frame.mjs';
+import { dressBridge, splitTowers } from './bridgeDetail.mjs';
 import { Carve } from './carve.mjs';
 import { Signage, nearCore } from './signage.mjs';
 import { StreetDetail } from './streetDetail.mjs';
@@ -341,6 +342,13 @@ for (const layer of ['veg_SolitaryVegetationObject_3dtiles_lod3']) {
   });
 }
 // bridges and decks
+// (the ground under a point: the lowest road or building base in its cell or the ones round it)
+const groundAt = (x, z) => {
+  const i = Math.floor((x + HALF) / CELL), j = Math.floor((z + HALF) / CELL);
+  let g = Infinity;
+  for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < GN && b < GN) g = Math.min(g, GH[b * GN + a]); }
+  return isFinite(g) ? g : null;
+};
 await eachFeature('brid_3dtiles_lod2', ({ P, N, tri }) => {
   const raised = new Set();
   // (the Ginza Line's viaduct runs inside the JR–Inokashira corridor, surveyed as blocks down to the street: in a
@@ -371,7 +379,26 @@ await eachFeature('brid_3dtiles_lod2', ({ P, N, tri }) => {
     a.push(tri[t], tri[t + 1], tri[t + 2]);
   }
   const nearSpan = (t) => spans.some((S) => t.some((v) => P[v * 3] > S.box[0] - 20 && P[v * 3] < S.box[1] + 20 && P[v * 3 + 2] > S.box[2] - 20 && P[v * 3 + 2] < S.box[3] + 20));
-  for (const [c, t] of by) { const cut = nearSpan(t) ? carve.mesh(P, N, t, [], true) : null; if (cut) addTris(chunks[c].brid, cut.P, cut.N, cut.tri, BRIDGE); else addTris(chunks[c].brid, P, N, t, BRIDGE); }
+  for (const [c, all] of by) {
+    // the towers (lift and stair shafts, from the street up to a deck) stay out of the carve, which would leave them
+    // in shards: one standing in a driving lane goes whole (cars first), the rest stay whole
+    const { towers, rest } = splitTowers(P, all, groundAt);
+    const t = rest, keepT = [];
+    for (const g of towers) {
+      if (g.some((v) => carve.roadUnder(P[v * 3], P[v * 3 + 2], P[v * 3 + 1] + 0.5) != null)) continue;
+      // (a slim one is a pier: a painted column, not a glazed shaft)
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const v of g) { x0 = Math.min(x0, P[v * 3]); x1 = Math.max(x1, P[v * 3]); z0 = Math.min(z0, P[v * 3 + 2]); z1 = Math.max(z1, P[v * 3 + 2]); }
+      if (Math.min(x1 - x0, z1 - z0) < 2.0 || (x1 - x0) * (z1 - z0) < 6) {
+        const rev = []; for (let k = 0; k < g.length; k += 3) rev.push(g[k], g[k + 2], g[k + 1]);
+        addTris(chunks[c].brid, P, N, [...g, ...rev], 80);
+      } else keepT.push(...g);
+    }
+    const cut = nearSpan(t) ? carve.mesh(P, N, t, [], true) : null;
+    // dressed as what it is: decks, stairs, railings, towers, the expressway (bridgeDetail.mjs)
+    const M = cut ? { P: cut.P, N: cut.N, tri: [...cut.tri, ...keepT] } : { P, N, tri: [...t, ...keepT] };
+    for (const q of dressBridge(M, groundAt)) addTris(chunks[c].brid, q.P, q.N, q.I, q.code);
+  }
 });
 
 // ---------------------------------------------------------------- the ground: decks out, gaps filled
