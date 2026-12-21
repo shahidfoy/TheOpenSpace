@@ -55,6 +55,7 @@ function carGeo(look) {
   if (kind === 'shinkansen') {
     band(1.45, 0.28, stripe); band(1.85, 0.12, stripe);
     band(2.25, 0.55, glass, 1.2);
+    if (look.top) band(2.85, H - 2.95, look.top); // (the upper body in the trainset's colour: E5 green, E6 red …)
   } else {
     // windows between the doors, the doors themselves, the line's colour band
     const doors = kind === 'tram' ? 2 : L > 18 ? 4 : 3, gap = L / doors;
@@ -96,13 +97,13 @@ function lookOf(T, info, region) {
   const sub = T.sub;
   if (sub === 'tram') return { cars: 1, len: 13, w: 2.3, h: 3.5, body: info?.colour || '#e7e3d6', stripe: '#3a6b4a', kind: 'tram', panto: true, v: 11 };
   if (sub === 'monorail') return { cars: info?.cars || 4, len: info?.carLen || 15, w: 2.98, h: 3.2, body: '#f1f2f3', stripe: info?.colour || '#1f6fb5', kind: 'monorail', panto: false, v: 16 };
-  if (info?.kind === 'shinkansen') return { cars: Math.min(16, info.cars || 16), len: 25, w: 3.38, h: 3.6, body: '#f4f5f6', stripe: info.colour && info.colour !== '#ffffff' ? info.colour : '#1e50a2', kind: 'shinkansen', panto: true, v: 44 };
+  if (info?.kind === 'shinkansen') return { cars: Math.min(16, info.cars || 16), len: 25, w: 3.38, h: 3.6, body: '#f4f5f6', stripe: info.colour && info.colour !== '#ffffff' ? info.colour : '#1e50a2', kind: 'shinkansen', top: info.body || null, panto: true, v: 44 };
   const subway = sub === 'subway' || info?.kind === 'subway';
   const cars = info?.cars || (subway ? 8 : region?.asia ? 10 : 8), len = info?.carLen || 20;
   const steel = '#c9ccd0';
   return {
     cars: Math.min(cars, 12), len, w: len < 17 ? 2.55 : 2.9, h: len < 17 ? 3.45 : 3.65,
-    body: info?.body || steel, stripe: info?.colour || (subway ? '#6b7a8c' : '#3d7a54'),
+    body: info?.body || steel, stripe: info?.band || info?.colour || (subway ? '#6b7a8c' : '#3d7a54'),
     kind: 'emu', panto: !(info?.body && len < 17), v: subway ? 19 : 25, // (the Ginza and Marunouchi take power from a third rail)
   };
 }
@@ -161,7 +162,7 @@ export class Trains {
     const g = new THREE.Group();
     for (let i = 0; i < look.cars; i++) {
       const cab = look.cars === 1 ? 0 : i === 0 ? 1 : i === look.cars - 1 ? -1 : 0; // (the cab end at local +z: the head's front)
-      const m = new THREE.Mesh(carGeo({ len: look.len, w: look.w, h: look.h, body: look.body, stripe: look.stripe, kind: look.kind, cab: look.cars === 1 ? 0 : cab, panto: look.panto && (look.kind === 'tram' || i % 3 === 1) }), mat);
+      const m = new THREE.Mesh(carGeo({ len: look.len, w: look.w, h: look.h, body: look.body, stripe: look.stripe, top: look.top, kind: look.kind, cab: look.cars === 1 ? 0 : cab, panto: look.panto && (look.kind === 'tram' || i % 3 === 1) }), mat);
       m.castShadow = true; m.receiveShadow = true; m.rotation.order = 'YXZ';
       g.add(m);
     }

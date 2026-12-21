@@ -36,7 +36,18 @@ const FORMATIONS = [
   [/新幹線/, 16, 25],
 ];
 const KIND_DEFAULT = { train: [8, 20], subway: [8, 20], light_rail: [4, 16], monorail: [4, 15], tram: [1, 13], shinkansen: [16, 25] };
-const SHINKANSEN_CARS = [[/東北|北海道|秋田|山形|上越|北陸/, 10], [/九州/, 6], [/東海道|山陽/, 16]];
+// the Shinkansen by service (the route relations are named after them): [name, cars, stripe, top colour]: each
+// service's trainset (N700S on the Tōkaidō, E5 on the Tōhoku, E6 on the Akita, E7 on the Hokuriku and Jōetsu …)
+const SHINKANSEN = [
+  [/のぞみ|ひかり|東海道新幹線/, 16, '#1e50a2'], [/こだま/, 16, '#1e50a2'], [/みずほ|さくら|山陽新幹線/, 8, '#1a2c5b'],
+  [/つばめ|九州新幹線/, 6, '#c8102e'], [/かもめ|西九州/, 6, '#c8102e'],
+  [/はやぶさ|はやて|やまびこ|なすの|東北新幹線|北海道新幹線/, 10, '#e4007f', '#00845a'],
+  [/こまち|秋田新幹線/, 7, '#c8c9ca', '#c8102e'], [/つばさ|山形新幹線/, 7, '#f2a900', '#7d4b9f'],
+  [/かがやき|はくたか|つるぎ|あさま|北陸新幹線|とき|たにがわ|上越新幹線/, 12, '#0072bc', '#2f4b8f'],
+];
+// operators whose trains are painted all over (not steel with a band): their body colour
+// [operator, body, band (the body colour again where there is none)]
+const BODIES = [[/京浜急行|京急/, '#d40000', '#f2f2f2'], [/阪急/, '#5b1a1f', '#5b1a1f'], [/名古屋鉄道|名鉄/, '#c8102e', '#c8102e']];
 
 const rels = new Map(), nodes = new Map();
 for (const f of fs.readdirSync(RAW)) {
@@ -58,8 +69,8 @@ for (const r of rels.values()) {
   if (/直通|乗り入れ/.test(t.name || '') || / - .* - /.test(t.name || '')) continue; // (a through-service: its own line's routes say what it is)
   const name = base(t.name), en = base(t['name:en'] || ''), op = (t.operator || '').split(';')[0];
   const ref = (t.ref || '').split(';')[0];
-  const shin = /新幹線|Shinkansen/i.test(t.name + ' ' + (t['name:en'] || ''));
-  const key = `${op}|${ref || name}|${shin}`;
+  const shin = /新幹線|Shinkansen/i.test(t.name + ' ' + (t['name:en'] || '')) || t.service === 'high_speed' || SHINKANSEN.some(([re]) => re.test(t.name || ''));
+  const key = `${op}|${name}|${shin}`; // (by name: a line letter is shared by the services running over it)
   let L = lineOf.get(key);
   if (!L) {
     const kind = shin ? 'shinkansen' : t.route;
@@ -69,11 +80,12 @@ for (const r of rels.values()) {
     const D = KIND_DEFAULT[kind] || KIND_DEFAULT.train;
     L.cars = F ? F[1] : D[0]; L.len = F ? F[2] : D[1];
     if (F?.[3]) L.body = F[3];
-    if (shin) { const s = SHINKANSEN_CARS.find(([re]) => re.test(name)); L.cars = s ? s[1] : 16; L.len = 25; }
+    const B = BODIES.find(([re]) => re.test(`${op} ${name}`)); if (B && !shin) { L.body = B[1]; L.band = B[2]; }
+    if (shin) { const s = SHINKANSEN.find(([re]) => re.test(name)); L.cars = s ? s[1] : 16; L.len = 25; if (s) { L.c = s[2]; L.body = s[3] || null; L.fixed = true; } }
     lineOf.set(key, L); L.i = lines.length; lines.push(L);
   }
   const col = t.colour || t.color;
-  if (col && /^#?[0-9a-f]{6}$/i.test(col.trim()) && !L.c) L.c = (col.startsWith('#') ? col : '#' + col).toLowerCase();
+  if (L.fixed) { /* (a Shinkansen: its trainset's livery) */ } else if (col && /^#?[0-9a-f]{6}$/i.test(col.trim()) && !L.c) L.c = (col.startsWith('#') ? col : '#' + col).toLowerCase();
   else if (col && !L.c && /^[a-z]+$/i.test(col)) L.c = col.toLowerCase();
   if (!L.e && en) L.e = en;
   r._line = L.i;
@@ -91,11 +103,34 @@ for (const r of rels.values()) {
     s.lines.add(r._line);
   }
 }
+// the Shinkansen's own track (OpenStreetMap ways tagged highspeed=yes, raw/_shinkansen.json): polylines simplified to
+// a point every ~40 m, so a track in the game knows whether it is one
+const shin = [];
+{
+  const f = path.join(RAW, '_shinkansen.json');
+  const seen = new Set();
+  if (fs.existsSync(f)) for (const w of JSON.parse(fs.readFileSync(f, 'utf8')).elements) {
+    if (!w.geometry || seen.has(w.id)) continue; // (the regions overlap)
+    seen.add(w.id);
+    const tg = w.tags || {};
+    // standard gauge only (not the maglev test line, not the depots' sidings)
+    if (!/1435/.test(tg.gauge || '1435') || /リニア|車両所|車両基地/.test(tg.name || '') || tg.service) continue;
+    const pts = [];
+    let last = null;
+    for (const g of w.geometry) {
+      if (last && Math.hypot((g.lat - last.lat) * 111195, (g.lon - last.lon) * 90000) < 40 && g !== w.geometry[w.geometry.length - 1]) continue;
+      pts.push(Math.round(g.lat * 1e5), Math.round(g.lon * 1e5)); last = g;
+    }
+    if (pts.length >= 4) shin.push(pts);
+  }
+}
 const out = {
   credit: 'Railway lines and stations © OpenStreetMap contributors (ODbL 1.0)',
-  lines: lines.map(({ i, ...L }) => L),
+  lines: lines.map(({ i, fixed, ...L }) => L),
   st: [...st.values()].map((s) => [Math.round(s.lat * 1e5), Math.round(s.lon * 1e5), [...s.lines], s.name]),
+  shin,
 };
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(out));
+console.log(`${shin.length} Shinkansen track pieces`);
 console.log(`${out.lines.length} lines (${out.lines.filter((l) => l.c).length} with their colour), ${out.st.length} stations → ${OUT} (${Math.round(fs.statSync(OUT).size / 1024)} KB)`);
