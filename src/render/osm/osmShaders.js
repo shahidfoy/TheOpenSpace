@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { patchFoliage } from '../veg/foliage.js';
 
 // THE STREET LOOK. Earth's streets follow an anime city-street reference: cel (toon) shading with crisp
 // soft-edged shadows, pale grey asphalt with clean white markings and zebra crossings, pale pastel
@@ -268,7 +269,7 @@ void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPo
 // per material: [rim, highlight strength, shininess] (by material name; anything else: no rim, matte)
 const RESPONSE = {
   'osm-prop': [1, 0, 30], 'street-person': [1.2, 0, 30], 'street-person-ds': [1.2, 0, 30], 'osm-lamp': [0.6, 0.6, 60],
-  'veh-paint': [0.8, 1.4, 90], 'veh-base': [0.6, 0.5, 50], 'osm-vend': [0.6, 0.8, 70], 'osm-building': [0, 0, 120],
+  'osm-foliage': [1.1, 0, 30], 'veh-paint': [0.8, 1.4, 90], 'veh-base': [0.6, 0.5, 50], 'osm-vend': [0.6, 0.8, 70], 'osm-building': [0, 0, 120],
 };
 
 function bind(mat, U, defs) {
@@ -1057,6 +1058,19 @@ export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
   vColor.xyz = mix(vColor.xyz, color.xyz, aBase);
 #endif`);
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`);
+  });
+}
+// THE PLANTS (src/render/veg): the prop toon with the leaf atlas cut out by its alpha, both faces of the cards drawn
+// with the crown's own normals (so a crown shades as one rounded mass), swaying in the wind (aWind), and a little
+// light let through the leaves on the side turned from the sun
+export function foliageMaterial(U, ramp, map) {
+  const m = new THREE.MeshToonMaterial({ gradientMap: ramp, map, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true });
+  m.name = 'osm-foliage';
+  return bind(m, U, (sh) => {
+    patchFoliage(sh);
+    vertexPatch(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmb * 0.25;');
   });
 }
 // GLOSSY SURFACES (cars: clearcoat paint, dark glass, chrome, rubber, satin trim): physically based, reflecting the car

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { propMaterial, lineMaterial, glowMaterial } from './osmShaders.js';
+import { propMaterial, lineMaterial, glowMaterial, foliageMaterial } from './osmShaders.js';
 import { streetHq, streetKit, loadStreetKit } from './streetKit.js';
 import { vegKit, loadVeg, climate, speciesFor, wildDensity } from './vegetation.js';
+import { foliageAtlas } from '../veg/atlas.js';
 
 // STREET FURNITURE AND SHOP SIGNS for one OSM tile: rounded anime trees, street lamps, utility poles with
 // overhead wires (Asia and the Americas), and a sign over every real shop with its real name from OSM.
@@ -166,6 +167,9 @@ export class StreetProps {
     this.signMat = null;
     this.ramp = ramp;
   }
+
+  // the plants' and green walls' one material (src/render/veg)
+  foliage() { return (this.foliageMat ||= foliageMaterial(this.U, this.ramp, foliageAtlas())); }
 
   setNight(n) {
     // lamp heads glow (bloom picks them up); signs light up
@@ -452,7 +456,7 @@ export class StreetProps {
         cg = new THREE.Group(); cg.userData.cell = { x: (ix + 0.5) * VEG_CELL, z: (iz + 0.5) * VEG_CELL, half: VEG_CELL / 2 };
         g.add(cg); cells.set(ck, cg);
       }
-      if (!this.vegMats.has(sp)) this.vegMats.set(sp, propMaterial(this.U, this.ramp, { map: P.map }, 'osm-veg'));
+      if (!this.vegMats.has(sp)) this.vegMats.set(sp, P.foliage ? this.foliage() : propMaterial(this.U, this.ramp, { map: P.map }, 'osm-veg'));
       const mat = this.vegMats.get(sp), pair = [];
       for (const [lod, geo] of [['near', P.geo], ['far', P.far]]) {
         const m = new THREE.InstancedMesh(geo, mat, cnt);

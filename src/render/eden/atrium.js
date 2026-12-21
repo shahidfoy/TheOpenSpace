@@ -35,6 +35,12 @@ export function buildAtrium(A, view, ctx) {
     A.meshes.push(c); A.collider(x - 0.5, 0, z - 0.5, 1, H, 1);
     put(S, new THREE.CylinderGeometry(0.62, 0.62, 0.08, 8), K.cyan, x, 3, z, { shadow: false });
     put(S, new THREE.CylinderGeometry(0.7, 0.7, 0.3, 8), K.trim, x, 0.15, z);
+    ctx.vines.push({ kind: 'column', x, z, r: 0.6, h: H * 0.85 });
+  }
+  // vines trailing over the mezzanine's edge from planters along its rail
+  for (const [x0, z0, x1, z1, nx, nz] of [[r.x0 + 1.6, r.z0 + 1.6, r.x1 - 1.6, r.z0 + 1.6, 0, 1], [r.x0 + 1.6, r.z1 - 1.6, r.x1 - 1.6, r.z1 - 1.6, 0, -1], [r.x0 + 1.6, r.z0 + 1.6, r.x0 + 1.6, r.z1 - 1.6, 1, 0], [r.x1 - 1.6, r.z0 + 1.6, r.x1 - 1.6, r.z1 - 1.6, -1, 0]]) {
+    const L = Math.hypot(x1 - x0, z1 - z0), ax = (x1 - x0) / L, az = (z1 - z0) / L;
+    for (const [u0, u1] of [[0.4, 5.6], [L - 5.6, L - 0.4]]) ctx.vines.push({ kind: 'drape', o: [x0 + ax * u0 + nx * 0.05, 0, z0 + az * u0 + nz * 0.05], along: [ax, 0, az], out: [nx, 0, nz], w: u1 - u0, h: M + 0.4, reach: 0.5 });
   }
   // floor inlay rings
   for (const [ri, ro, m] of [[6.9, 7.0, K.cyan], [4.2, 4.27, K.gold]]) put(S, new THREE.RingGeometry(ri, ro, 96), m, 0, 0.012, 0, { rx: -Math.PI / 2, shadow: false });
@@ -58,6 +64,11 @@ export function buildAtrium(A, view, ctx) {
 
   // planters with trees at the four quarters between the doors
   ctx.trees.push([-9, 0.7, -9, 7, 'tropical'], [9, 0.7, -9, 7, 'palm'], [-9, 0.7, 9, 6.5, 'maple_jp'], [9, 0.7, 9, 7, 'tropical']);
+  // and a skirt of flowering shrubs, ferns and grass round each tree
+  for (const x of [-9, 9]) for (const z of [-9, 9]) for (let k = 0; k < 7; k++) {
+    const a = k * 0.9 + x * 0.1 + z * 0.07, d = 0.9 + (k % 2) * 0.35;
+    ctx.trees.push([x + Math.cos(a) * d, 0.7, z + Math.sin(a) * d, k % 3 ? 0.55 + (k % 2) * 0.2 : 0.8, ['flowering', 'grass', 'scrub'][k % 3]]);
+  }
   for (const x of [-9, 9]) for (const z of [-9, 9]) {
     put(S, new THREE.CylinderGeometry(1.7, 1.5, 0.7, 24), K.ceramic, x, 0.35, z);
     put(S, new THREE.CylinderGeometry(1.6, 1.6, 0.05, 24), K.moss, x, 0.69, z, { shadow: false });

@@ -107,6 +107,7 @@ Browsers can't read most of these feeds (no CORS), so a **DigitalOcean Function*
 | `src/render/*` | Planet/sky shaders, PBR material generator, GLB loading, station/voyage/surface/map views, lens post pass |
 | `src/ui/*` | HUD panels, touch joystick, keyboard; `edenUi.js` is the navigation table and Eden's station panels |
 | `src/render/eden/*` | Eden's deck, one module per area (bridge, garden, museum, lab, hangar, quarters), plus the shared kit and the galaxy hologram |
+| `src/render/veg/*` | The plants and green walls, built in code: the painted foliage atlas, every species (bark tubes and leaf cards) and the ivy and vines on walls, shared by Earth's streets and Eden |
 | `src/data/destinations.js`, `gameModes.js`, `flora.js`, `collectibles.js` | What the navigation table offers, the game modes, garden species and collectibles: add entries here to extend them |
 | `src/sim/eden.js` | Eden's persistent state: garden, collection, analysis, upgrades, livery, expedition rewards |
 | `src/telegram.js` | Mini App SDK: expand, haptics, back button, CloudStorage |

@@ -18,6 +18,15 @@ All notable changes to this project are documented here. The format follows
   Multiplayer, alien worlds and deep space are marked as planned.
 
 ### Changed
+- New plants everywhere. The generated tree, shrub and grass models are gone. Every species is now built in the game
+  from bark and hand-painted leaf cards in the street's anime style: crowns shade as one soft rounded mass, darker
+  inside and underneath, and sway in the wind. There are zelkova, ginkgo, cherry (in bloom in season), maple, pine,
+  fir, cypress, birch, oak, olive, palm, bamboo, acacia, cactus, hedges, flowering shrubs and grass. Shibuya's
+  surveyed street trees use them too, and city planters now get flowering shrubs.
+- Green walls. Ivy climbs the walls and vines trail from the rooftops on Earth's streets near you, including
+  Shibuya's surveyed buildings. Eden is overgrown: ivy covers the Garden's walls, curtains of vines hang in the Atrium
+  and the Quarters, and the working rooms have vines trailing from their tops. The Garden's lawns are full of grass,
+  ferns and flowering bushes, and its hydroponic towers hold real seedlings.
 - Singapore (the training sim's Marina Bay) has real glass too. Through the towers' curtain walls you see office
   floors (desks, screens, people, ceiling lights) with true depth, and behind the punched windows of the blocks there
   are flats with furniture and curtains. The glass is tinted and reflects the sky and the city by Fresnel, so it

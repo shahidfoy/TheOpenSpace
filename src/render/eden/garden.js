@@ -5,6 +5,8 @@ import { label } from '../worlds/area.js';
 import { plantModel } from './props.js';
 import { eden, MAX_PLOTS } from '../../sim/eden.js';
 import { FLORA } from '../../data/flora.js';
+import { loadVeg, vegKit } from '../osm/vegetation.js';
+import { foliageShared } from '../veg/foliage.js';
 
 // THE GARDEN: Eden's botanical sanctuary under a glass roof. The great tree on its island in the middle (grown from
 // the First Seed) dropping petals, reflecting pools either side of the path, a waterfall down the far wall, vertical
@@ -183,7 +185,9 @@ export function buildGarden(A, view, ctx) {
     towers.push([x, z]);
     A.box(x - 0.6, 0, z - 0.4, 1.2, 6.5, 0.8, K.trim, { tile: 2 });
   }
-  const sprout = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.16, 0), leafMat, towers.length * 5 * 4);
+  loadVeg();
+  const seedling = vegKit()?.flowering;
+  const sprout = new THREE.InstancedMesh(seedling ? seedling.geo : new THREE.IcosahedronGeometry(0.16, 0), seedling ? foliageShared() : leafMat, towers.length * 5 * 4);
   const growLight = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.04, 0.12), K.pink, towers.length * 5);
   const mm = new THREE.Matrix4(), rnd = rngOf(77);
   let si = 0, li = 0;
@@ -191,7 +195,7 @@ export function buildGarden(A, view, ctx) {
     const front = z < 0 ? 0.45 : -0.45;
     for (let t = 0; t < 5; t++) {
       const y = 0.9 + t * 1.2;
-      for (let k = 0; k < 4; k++) sprout.setMatrixAt(si++, mm.makeScale(1, 0.6 + rnd() * 0.8, 1).setPosition(x - 0.42 + k * 0.28, y + 0.1, z + front));
+      for (let k = 0; k < 4; k++) { const sc = seedling ? 0.38 + rnd() * 0.18 : 1; sprout.setMatrixAt(si++, mm.makeScale(sc, sc * (seedling ? 1 : 0.6 + rnd() * 0.8), sc).setPosition(x - 0.42 + k * 0.28, y + (seedling ? -0.02 : 0.1), z + front)); }
       growLight.setMatrixAt(li++, mm.makeTranslation(x, y + 0.75, z + front * 0.9));
     }
   }
@@ -238,6 +242,18 @@ export function buildGarden(A, view, ctx) {
     [-34, 0, -11, 5.5, 'maple_jp'], [-42, 0, 11, 5, 'maple_jp'], [-48, 0, -10, 6, 'cherry_bloom'], [-48, 0, 10, 6.5, 'cherry_bloom'],
     [-33, 0, 11.5, 1.2, 'scrub'], [-45, 0, -11.5, 1.2, 'scrub'], [-50, 0, 6, 1, 'grass'], [-26, 0, 10.5, 1, 'grass'], [-26, 0, -10.5, 1, 'grass'],
   );
+  // the lawns grown in: tufts of grass, ferns and flowering bushes everywhere off the paths, pools and beds
+  const R2 = rngOf(4242);
+  const bedAt = (x, z) => Math.abs(z) > 11.8 && Math.abs(z) < 18 && (z < 0 ? N : Sx).some((bx) => Math.abs(x - bx) < 2.7);
+  const free = (x, z) => !(Math.abs(z) < 3.4 || (x > -27.4 && x < -24.6) || (x > -45.4 && x < -42.6) || Math.hypot(x - TX, z - TZ) < 5.5 ||
+    (x > -32.6 && x < -21.4 && Math.abs(z) > 2.6 && Math.abs(z) < 8.6) || (x < -51.8 && Math.abs(z) < 5.6) || Math.abs(z) > 18.2 || x > -20.2 || x < -57.4 || bedAt(x, z) ||
+    (x > -32 && x < -29 && Math.abs(z) < 2.6));
+  for (let k = 0; k < 420; k++) {
+    const x = -57.4 + R2() * 37, z = -18.2 + R2() * 36.4;
+    if (!free(x, z)) continue;
+    const q = R2();
+    ctx.trees.push(q < 0.55 ? [x, 0.02, z, 0.6 + R2() * 0.5, 'grass'] : q < 0.8 ? [x, 0.02, z, 0.7 + R2() * 0.5, 'flowering'] : [x, 0.02, z, 0.8 + R2() * 0.6, 'scrub']);
+  }
   // ---- light: a warm artificial sun (the roof lamp) and two fills
   const sun = new THREE.Mesh(new THREE.CircleGeometry(2.2, 40), new THREE.MeshBasicMaterial({ color: 0xfff1cc, toneMapped: false }));
   sun.position.set(-26, H - 0.2, -10); sun.rotation.x = Math.PI / 2; S.add(sun);

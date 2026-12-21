@@ -283,7 +283,7 @@ export class OsmLayer {
               }
             }
             // fire escapes, balconies, AC units and window boxes on the walls around you
-            if (near) (this.facade ||= new FacadeKit(this.props.mat, () => this.view.app?.quality, this.props.glowMat, (tt, x, z) => { const S = tt.S || this.tileSize(tt.y); return this.ground(tt.x, tt.y, x / S, z / S); })).update(t, camPos.x - c.x, camPos.z - c.z, info.agl);
+            if (near) (this.facade ||= Object.assign(new FacadeKit(this.props.mat, () => this.view.app?.quality, this.props.glowMat, (tt, x, z) => { const S = tt.S || this.tileSize(tt.y); return this.ground(tt.x, tt.y, x / S, z / S); }), { ivyMat: this.props.foliage() })).update(t, camPos.x - c.x, camPos.z - c.z, info.agl);
             else this.facade?.drop(t);
           }
           if (t.props && (d2 > (S * 1.9) ** 2 || info.agl > 3000)) this.dropProps(t);

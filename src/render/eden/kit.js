@@ -164,6 +164,8 @@ export function shell(A, view, r, { open = {}, glass = {}, roof = 'solid', floor
   };
   const seg = (sd, a, b, y0, y1, mat, collide = true) => {
     if (b - a < 0.01 || y1 - y0 < 0.01) return;
+    // (each wall's inner face, for the green walls: index.js)
+    (A.walls ||= []).push({ room: r.id, side: sd.along, a: Math.max(a, sd.along === 'x' ? r.x0 : r.z0), b: Math.min(b, sd.along === 'x' ? r.x1 : r.z1), y0, y1, H, at: sd.n[0] + sd.n[2] > 0 ? sd.at + t : sd.at, n: sd.n });
     if (sd.along === 'x') A.box(a, y0, sd.at, b - a, y1 - y0, t, mat, { tile, collide });
     else A.box(sd.at, y0, a, t, y1 - y0, b - a, mat, { tile, collide });
   };
