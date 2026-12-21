@@ -108,8 +108,13 @@ for (const r of rels.values()) {
 const shin = [];
 {
   const f = path.join(RAW, '_shinkansen.json');
+  const seen = new Set();
   if (fs.existsSync(f)) for (const w of JSON.parse(fs.readFileSync(f, 'utf8')).elements) {
-    if (!w.geometry) continue;
+    if (!w.geometry || seen.has(w.id)) continue; // (the regions overlap)
+    seen.add(w.id);
+    const tg = w.tags || {};
+    // standard gauge only (not the maglev test line, not the depots' sidings)
+    if (!/1435/.test(tg.gauge || '1435') || /リニア|車両所|車両基地/.test(tg.name || '') || tg.service) continue;
     const pts = [];
     let last = null;
     for (const g of w.geometry) {
