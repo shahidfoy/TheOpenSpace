@@ -1,6 +1,7 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import earcut from 'earcut';
+import { railways } from './railWorker.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
@@ -763,6 +764,42 @@ function elevate(feats, k) {
   return { prof, nodeH, clearOf, gaps, ends, crossings };
 }
 
+// An elevated expressway that passes under a deck or through a building (Tokyo's Route 3 under the Shibuya Cross
+// Tower deck) is mapped as a short tunnel between two plain stretches, with a viaduct a little way along. Left out
+// like a real tunnel, the stretches either side came down to the street and climbed steep banks back up to the
+// viaduct. Such a tunnel (motorway or trunk, under 160 m, the road going on at both ends, a viaduct within 500 m)
+// is drawn as part of the viaduct instead; the plain stretches between it and the viaduct are then a gap in the
+// viaduct, which elevate() raises. → the feature indices to treat as bridges
+function passTunnels(layer, k) {
+  const out = new Set(), tun = [], ends = new Map(), decks = [];
+  const pk = (q) => Math.round(q.x) + ',' + Math.round(q.y);
+  for (let f = 0; f < layer.length; f++) {
+    const feat = layer.feature(f), p = feat.properties;
+    if (feat.type !== 2 || (p.class !== 'motorway' && p.class !== 'trunk')) continue;
+    const geom = feat.loadGeometry();
+    if (p.brunnel === 'tunnel') { tun.push([f, geom]); continue; }
+    for (const line of geom) {
+      for (const q of [line[0], line[line.length - 1]]) ends.set(pk(q), true);
+      if (p.brunnel === 'bridge') for (const q of line) decks.push(q.x * k, q.y * k);
+    }
+  }
+  if (!tun.length || !decks.length) return out;
+  for (const [f, geom] of tun) {
+    let ok = geom.length > 0;
+    for (const line of geom) {
+      let len = 0;
+      for (let i = 1; i < line.length; i++) len += Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y) * k;
+      const a = line[0], b = line[line.length - 1];
+      if (len > 160 || !ends.has(pk(a)) || !ends.has(pk(b))) { ok = false; break; }
+      let near = Infinity;
+      for (let i = 0; i < decks.length; i += 2) near = Math.min(near, Math.hypot(decks[i] - a.x * k, decks[i + 1] - a.y * k));
+      if (near > 500) { ok = false; break; }
+    }
+    if (ok) out.add(f);
+  }
+  return out;
+}
+
 // Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
@@ -794,8 +831,12 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const deg = new Map(), key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
   const feats = [];
   const plazas = []; // pedestrian areas (station squares, shopping plazas): [P (metres, flat), x0, z0, x1, z1]
+  const through = passTunnels(layer, k);
   for (let f = 0; f < layer.length; f++) {
-    const feat = layer.feature(f), p = feat.properties, spec = ROAD[p.class];
+    const feat = layer.feature(f);
+    let p = feat.properties;
+    const spec = ROAD[p.class];
+    if (through.has(f)) p = { ...p, brunnel: 'bridge', layer: 1 };
     if (!spec || p.brunnel === 'tunnel' || p.indoor) continue;
     // walkways on another level (station decks, footbridges, concourses not tagged as tunnels) aren't at street level
     if (spec[1] === 2 && ((p.level || 0) !== 0 || (p.layer || 0) !== 0)) continue;
@@ -1204,7 +1245,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       const pf = kd !== 2 && EL?.prof.get(fi + ':' + li), rp = pf?.f, rz = rp ? run.map(rp) : null, comp = pf ? pf.comp : -1;
       const up = rz ? rz.reduce((a, b) => Math.max(a, b), 0) : 0;
       const riseAt = (i) => (rz ? rz[i] : 0);
-      lines.push({ pts, cls: p.class, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
+      lines.push({ pts, cls: p.class, sub: kd === 1 ? p.subclass || 'rail' : undefined, svc: kd === 1 ? p.service || '' : undefined, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
         rise: up > 0.02 ? Float32Array.from(rz) : null, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, anch: pf?.anch });
       const LI = lines.length - 1;
       if (pf) lineOf.set(fi + ':' + li, LI);
@@ -2064,7 +2105,9 @@ self.onmessage = async (e) => {
     const transfer = [urban.buffer];
     if (water) transfer.push(water.buffer);
     for (const o of [b, rd]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
-    self.postMessage({ id, b, rd, region, dense, urban, water }, transfer);
+    // the railway underground, its walkways and the stations (railWorker.js)
+    const rail = railways(vt, S, S / EXT);
+    self.postMessage({ id, b, rd, region, dense, urban, water, rail }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });
   }

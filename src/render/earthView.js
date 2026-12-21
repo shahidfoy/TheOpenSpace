@@ -1074,6 +1074,9 @@ export class EarthView {
   // of whatever is standing (picks the level under a bridge or on it); without one, the level nearest the estimate.
   standAtXZ(x, z, hint) {
     const g = this.groundAtXZ(x, z);
+    // the railway's floors below the street (stairs, passages, platforms) when the feet are on one
+    const fl = hint != null ? this.osm?.rail?.floorAt(x, z, hint) : null;
+    if (fl != null && (fl < g - 0.05 || fl > g + 0.3)) return fl; // (or up on a platform above it)
     const s = this.osm?.streetAt(x, z, hint, g + ROAD_LIFT);
     // over water: the bed under it, unless a bridge, a quay or a road crosses there (at or above the water)
     const w = this.water?.at(x, z, _wat);
