@@ -21,14 +21,14 @@ import { boatModel, setBoatLook } from '../water/boats.js';
 export const VEHICLE_SPECS = {
   sedan: { name: 'Sedan', len: 4.5, face: Math.PI / 2, color: 0x9aa3ad, kit: 'hatchback', reals: ['prius', 'cedric', 'ae86'] },
   sports: { name: 'Sports coupe', len: 4.4, face: Math.PI / 2, color: 0xd31f2c, kit: 'coupe', reals: ['r34', 'rx7', 'mx5'] },
-  taxi: { name: 'Taxi', len: 5.4, face: Math.PI / 2, color: 0xf2c230, kit: 'taxi', real: 'crownvic', realColor: 0xf2c230 },
-  police: { name: 'Police cruiser', len: 5.4, face: Math.PI / 2, color: 0x1a1b20, kit: 'police', real: 'crownvic', realColor: 0x16171b },
+  taxi: { name: 'Taxi', len: 5.4, face: Math.PI / 2, color: 0xf2c230, kit: 'taxi', real: 'crownvic', realColor: 0xf2c230, roof: 'nyc' },
+  police: { name: 'Police cruiser', len: 5.4, face: Math.PI / 2, color: 0x1a1b20, kit: 'police', real: 'crownvic', realColor: 0x16171b, roof: 'bar' },
   moped: { name: 'Moped', len: 1.7, face: Math.PI, color: 0x74d1b7, kit: 'moped', real: 'vino' },
   van: { name: 'Van', len: 4.7, face: Math.PI / 2, color: 0xeeeeea, kit: 'van', real: 'hiace' },
   bus: { name: 'City bus', len: 10.5, face: Math.PI / 2, color: 0x2a9d8f, kit: 'bus', real: 'erga' },
   truck: { name: 'Box truck', len: 6.0, face: Math.PI / 2, color: 0xe56b1f, kit: 'truck', real: 'elf' },
   kei: { name: 'Kei car', len: 3.4, face: Math.PI / 2, color: 0xf2e6d0, kit: 'kei', real: 'cast' },
-  tokyotaxi: { name: 'Tokyo taxi', len: 4.6, face: Math.PI / 2, color: 0x1a1f38, kit: 'tokyotaxi', real: 'crown' },
+  tokyotaxi: { name: 'Tokyo taxi', len: 4.6, face: Math.PI / 2, color: 0x1a1f38, kit: 'tokyotaxi', real: 'crown', realColor: 0x1b2340, roof: 'andon' },
   londoncab: { name: 'Black cab', len: 4.6, face: Math.PI / 2, color: 0x141416, kit: 'londoncab' },
   muscle: { name: 'Muscle car', len: 5.0, face: Math.PI / 2, color: 0xf26b10, kit: 'muscle', real: 'challenger' },
   supercar: { name: 'Supercar', len: 4.4, face: Math.PI / 2, color: 0x8ee620, kit: 'supercar', reals: ['p930', 'nsx'] },
@@ -436,9 +436,45 @@ function kitInstance(T, spec, hq = null) {
     root.add(n);
     rig.rotors.push({ node: n, axis: r.axis });
   }
+  if (spec.roof && !hq) roofKit(T, spec.roof, inner, rig, add);
   root.userData.size = T.size.clone();
   root.userData.rig = rig;
   return root;
+}
+
+// where the roof is: the middle of the body's highest skin (a real car has no anchor for it)
+function roofSpot(T) {
+  if (T.roofAt) return T.roofAt;
+  let top = -Infinity; const v = new THREE.Vector3(), pts = [];
+  for (const g of [T.paint, ...Object.values(T.surf || {}), ...(T.tex || []).map((P) => P.geo), T.base].filter(Boolean)) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); if (v.y > top - 0.06) { if (v.y > top) top = v.y; pts.push(v.y, v.z, v.x); } }
+  }
+  let z = 0, n = 0, w = 0;
+  for (let i = 0; i < pts.length; i += 3) if (pts[i] > top - 0.04) { z += pts[i + 1]; w = Math.max(w, Math.abs(pts[i + 2])); n++; }
+  return (T.roofAt = { y: top, z: n ? z / n : 0, w: Math.max(0.35, w) });
+}
+// a police light bar (red and blue lenses on a black base: the beacons police.js and street life flash), a New York
+// cab's lit roof sign, or a Tokyo taxi's andon lamp
+const roofGeo = new Map();
+function roofKit(T, kind, parent, rig, add) {
+  const R = roofSpot(T), box = (w, h, d, x, y, z) => { const k = `${w},${h},${d}`; if (!roofGeo.has(k)) roofGeo.set(k, new THREE.BoxGeometry(w, h, d)); const g = roofGeo.get(k).clone(); g.translate(x, y, z); return g; };
+  const lamp = (k) => (rig.lights[k] ||= toon({ emissive: new THREE.Color(...(LIGHT_EMIT[k] || [1, 1, 1])), emissiveIntensity: 0 }, 'veh-light'));
+  const y = R.y - 0.01, z = R.z;
+  if (kind === 'bar') {
+    const W = Math.min(1.25, R.w * 2 + 0.3);
+    add(box(W, 0.06, 0.3, 0, y + 0.03, z), surfMat('trim'), parent);
+    add(box(W * 0.47, 0.09, 0.26, -W * 0.255, y + 0.1, z), lamp('beaconR'), parent, false);
+    add(box(W * 0.47, 0.09, 0.26, W * 0.255, y + 0.1, z), lamp('beaconB'), parent, false);
+    add(box(0.12, 0.1, 0.27, 0, y + 0.1, z), surfMat('chrome'), parent);
+  } else if (kind === 'nyc') {
+    add(box(0.9, 0.05, 0.22, 0, y + 0.025, z), surfMat('trim'), parent);
+    add(box(0.82, 0.24, 0.12, 0, y + 0.17, z), lamp('sign'), parent, false);
+  } else if (kind === 'andon') { // the shell-shaped roof lamp of a Tokyo cab
+    const g = new THREE.CylinderGeometry(0.16, 0.2, 0.17, 14, 1, false, 0, Math.PI); g.rotateZ(Math.PI / 2); g.rotateY(Math.PI / 2); g.scale(1, 1.15, 0.9); g.translate(0, y + 0.0, z);
+    add(g, lamp('sign'), parent, false);
+    add(box(0.46, 0.03, 0.16, 0, y + 0.015, z), surfMat('trim'), parent);
+  }
 }
 
 // THE REAL CARS (scripts/build-cars.mjs → public/cars/<key>.glb): the same kit layout, one file each, loaded when

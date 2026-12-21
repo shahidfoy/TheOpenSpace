@@ -4,6 +4,7 @@ import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
 import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
+import { Railways } from './railways.js';
 import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 
 // the season on the ground, from today's date where you are: fallen leaves through autumn (a few all year),
@@ -32,7 +33,7 @@ import { setVehicleLook, updateCarEnv } from '../drive/vehicleModels.js';
 // terrain shader. The look (toon shading, facades, markings, haze) lives in osmShaders.js; lamps, poles,
 // wires, trees and the real shops' signs in streetProps.js.
 
-export const OSM_CREDIT = 'Buildings & roads: © OpenStreetMap contributors (ODbL) · OpenMapTiles · OpenFreeMap';
+export const OSM_CREDIT = 'Buildings, roads & railways: © OpenStreetMap contributors (ODbL) · OpenMapTiles · OpenFreeMap';
 // roads, paths and pavements are drawn this far above the terrain (clear of the coarse height mesh); people and
 // wheels standing on them use the same lift (OsmLayer.surfaceLift) so feet and tyres sit on the paint, not in it
 export const ROAD_LIFT = 0.12; // (= ROAD_SKIRT in osmWorker.js)
@@ -103,6 +104,7 @@ export class OsmLayer {
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;
     this.plateau = new Plateau(this);
+    this.rail = new Railways(this); // tracks, the subway, its walkways and stations, trains
     setVehicleLook(this.U, ramp); // the hero cars shade like the street
     this.signMats = new Set();
     // where the ground is built up, over the ring of tiles (the terrain paves only there): UM x UM per tile
@@ -180,6 +182,7 @@ export class OsmLayer {
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.landmarks.update(dt, info.lat, info.lon, night, info.hour);
     this.plateau.update(dt, info.lat, info.lon, info.hour);
+    this.rail.update(dt, info, camPos);
     this.U.uAmb.value.setRGB(0.03 + 0.37 * day, 0.035 + 0.365 * day, 0.06 + 0.43 * day); // a cool violet-blue fill: shadows read blue, never black
     if (info.fog) this.U.uFog.value.copy(info.fog);
     if (info.fogK != null) this.U.uFogK.value = info.fogK;
@@ -846,6 +849,8 @@ export class OsmLayer {
       g.add(m);
       t.roadY = pos;
     }
+    t.rail = null;
+    if (t.data.rail || rd?.lines?.some((L) => L.cls === 'rail' || L.cls === 'transit')) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
     t.props = null; // built when you come near (buildProps)
     t.mesh = g;
     t.hz = hz;

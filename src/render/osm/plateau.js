@@ -15,7 +15,9 @@ import { LightPools } from './lightPools.js';
 // Heights: the survey's are above the geoid (~sea level), and so are the terrain tiles', but a few metres apart:
 // the zone is lifted by the median difference round its edge, so its ground meets the terrain there.
 const D2R = Math.PI / 180;
-const BAND = 80;        // the blend from the zone's ground to the terrain, outside the zone (m)
+const BAND = 80;        // the blend from the zone's ground to the terrain, outside the zone (m): at least this wide,
+const MAX_BAND = 480;   // and wider where they're far apart (the survey and the terrain model disagree by up to ~12 m
+const GRADE = 0.045;    // along an edge, one lift can't fit every side): as wide as a gentle street grade needs
 const LOAD = 3500;      // loaded within this far of a zone (m)
 const SINK = 0.04;
 const SHADOW_NEAR = 170; // chunks within this of you cast shadows (m)      // the ground grid under the surveyed road surfaces (m)
@@ -294,7 +296,7 @@ export class Plateau {
     z.origin = null;
     // the map tiles and the terrain drape again on the zone's ground (and the blend round it)
     for (const t of this.layer.tiles.values()) if (t.mesh) t.hz = -1;
-    const pad = (BAND + 100) / 111195;
+    const pad = (MAX_BAND + 100) / 111195;
     this.view.refreshTerrainIn?.({ s: z.B.s - pad, n: z.B.n + pad, w: z.B.w - pad / cl, e: z.B.e + pad / cl });
     void first;
   }
@@ -309,7 +311,7 @@ export class Plateau {
   overlaps(T) {
     for (const z of this.zones) {
       if (z.off == null) continue;
-      const pad = BAND / 111195, cl = Math.cos(z.Z.lat * D2R);
+      const pad = MAX_BAND / 111195, cl = Math.cos(z.Z.lat * D2R);
       if (T.e > z.B.w - pad / cl && T.w < z.B.e + pad / cl && T.n > z.B.s - pad && T.s < z.B.n + pad) return true;
     }
     return false;
@@ -324,7 +326,7 @@ export class Plateau {
       const B = z.B;
       const [x, s] = this.local(z, lat, lon), half = z.Z.half;
       const ox = Math.max(0, Math.abs(x) - half), oz = Math.max(0, Math.abs(s) - half), out = Math.hypot(ox, oz);
-      if (out >= BAND) continue;
+      if (out >= MAX_BAND) continue;
       const f = this.field(z, Math.max(-half, Math.min(half, x)), Math.max(-half, Math.min(half, s))) + z.off;
       if (out <= 0) {
         if (!sink) return f;
@@ -334,7 +336,11 @@ export class Plateau {
       void B;
       const t = terrain(lat, lon);
       if (t == null) return f;
-      const k = out / BAND, w = k * k * (3 - 2 * k);
+      // the band this far out: wide enough that closing the gap stays a gentle grade (a smoothstep's steepest
+      // slope is 1.5 × gap / band); the terrain itself beyond it
+      const band = Math.max(BAND, Math.min(MAX_BAND, (1.5 * Math.abs(t - f)) / GRADE));
+      if (out >= band) return t;
+      const k = out / band, w = k * k * (3 - 2 * k);
       return f + (t - f) * w;
     }
     return null;

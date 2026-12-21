@@ -215,10 +215,14 @@ export class EarthWalk {
       this.camYaw += ex * Math.min(1, dt * 2.2);
       this.camPitch += (0.22 - this.camPitch) * Math.min(1, dt * 1.2);
     }
+    const was = this._was ||= new THREE.Vector3(); was.copy(P.pos);
     P.update(pdt, I, {
       boxes: this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
       water: this.view.water,
     });
+    // below the street, the passages' walls hold you: no floor of the railway under you there, back you go
+    const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8;
+    if (under && rail && rail.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.3) == null) { P.pos.x = was.x; P.pos.z = was.z; P.vel.x = 0; P.vel.z = 0; }
     this.waterFx(dt, P);
     // remember a safe spot to come back to after a bad fall
     if (P.grounded && P.state === 'ground') { this.safeT = (this.safeT || 0) + dt; if (this.safeT > 1) { this.safe.pos.copy(P.pos); this.safe.yaw = P.yaw; this.safeT = 0; } }
@@ -236,7 +240,10 @@ export class EarthWalk {
     for (let s = 0.4; s < dist + 0.15; s += 0.15) if (!clear(Math.min(s, dist))) { dist = Math.max(0.3, s - 0.2); break; }
     const blocked = dist < want0 - 0.01;
     const want = head.clone().addScaledVector(dir, dist);
-    want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.35);
+    if (under) { // in a passage: the camera stays close, under its ceiling
+      want.copy(head).addScaledVector(dir, Math.min(dist, 2.4));
+      want.y = THREE.MathUtils.clamp(want.y, P.pos.y + 0.5, P.pos.y + 2.9);
+    } else want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.35);
     const ws = this.view.water.surfaceAt(want.x, want.z); // (and never under the water)
     if (ws != null) want.y = Math.max(want.y, ws + 0.35);
     this.shakeOff ||= new THREE.Vector3();
