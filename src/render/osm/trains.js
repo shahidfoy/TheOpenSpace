@@ -221,6 +221,15 @@ export class Trains {
     }
     return out;
   }
+  // the piece of track (leg) the point d behind the head is on (d < 0: ahead, on the leg it runs on now)
+  legAt(R, d) {
+    for (let i = R.legs.length - 1; i >= 0; i--) {
+      const L = R.legs[i], from = i === R.legs.length - 1 ? R.s : L.sOut, avail = (from - L.sIn) * L.dir;
+      if (d <= avail || i === 0) return L;
+      d -= avail;
+    }
+    return R.legs[R.legs.length - 1];
+  }
   // near the end of its piece: the piece of track it runs on to (one that passes under the head going the same
   // way and reaches further), or null
   findNext(R) {
