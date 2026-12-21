@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { mats, shell, put, doorFrame, glowSprite } from './kit.js';
 import { ROOM } from './layout.js';
+import { roundRectShape, roundRectPts, ribbon, loopTube } from './curves.js';
 import { label } from '../worlds/area.js';
 
 // THE GRAND ATRIUM: the hub. A tall white hall under a skylight, a mezzanine ring, the Eden sculpture on its dais in
 // the middle, planters, and a sign over each doorway saying where it goes.
 export function buildAtrium(A, view, ctx) {
   const K = mats(), S = A.scene, r = ROOM.atrium, H = r.h;
-  shell(A, view, r, {
+  const SH = shell(A, view, r, {
     open: { n: [[-3, 3, 5]], s: [[-3, 3, 5]], w: [[-3, 3, 5]], e: [[-3, 3, 5]] },
-    roof: { x0: -6, z0: -6, x1: 6, z1: 6 },
+    roof: { x: 0, z: 0, r: 6.2 },
     wall: K.ceramic,
   });
   doorFrame(A, 0, r.z0 - 0.25, 6, 5, 'x'); doorFrame(A, 0, r.z1 + 0.25, 6, 5, 'x', 0xffb040);
@@ -20,15 +21,17 @@ export function buildAtrium(A, view, ctx) {
     ['THE GARDEN', 'botanical sanctuary · quarters', '#9dffb0', r.x0 + 0.5, 0], ['THE COLLECTION', 'museum · research lab', '#ffd38a', r.x1 - 0.5, 0],
   ]) { const l = label(text, sub, col); l.position.set(x, 6.2, z); l.scale.set(4.4, 1.1, 1); S.add(l); }
 
-  // the mezzanine: a ledge round the hall at 5.5 m with a glowing rail
-  const M = 5.5;
-  for (const [x, z, w, d] of [[r.x0, r.z0, r.x1 - r.x0, 1.6], [r.x0, r.z1 - 1.6, r.x1 - r.x0, 1.6], [r.x0, r.z0 + 1.6, 1.6, r.z1 - r.z0 - 3.2], [r.x1 - 1.6, r.z0 + 1.6, 1.6, r.z1 - r.z0 - 3.2]]) {
-    A.box(x, M, z, w, 0.35, d, K.hull, { collide: false });
-  }
-  for (const [x, z, w, d] of [[r.x0 + 1.6, r.z0 + 1.55, r.x1 - r.x0 - 3.2, 0.06], [r.x0 + 1.6, r.z1 - 1.61, r.x1 - r.x0 - 3.2, 0.06], [r.x0 + 1.55, r.z0 + 1.6, 0.06, r.z1 - r.z0 - 3.2], [r.x1 - 1.61, r.z0 + 1.6, 0.06, r.z1 - r.z0 - 3.2]]) {
-    A.box(x, M + 0.35, z, w, 1.0, d, K.glass, { collide: false, shadow: false });
-    A.box(x, M + 1.3, z, w, 0.05, d, K.cyan, { collide: false, shadow: false });
-  }
+  // the mezzanine: a ledge round the hall at 5.5 m following the rounded walls, a glass balustrade with a glowing
+  // handrail along its curved inner edge
+  const M = 5.5, D = 1.6, rc = SH.rc, ri = rc - D;
+  const ledge = roundRectShape(r.x0, r.z0, r.x1, r.z1, rc);
+  ledge.holes.push(roundRectShape(r.x0 + D, r.z0 + D, r.x1 - D, r.z1 - D, ri, true));
+  const lg = new THREE.ExtrudeGeometry(ledge, { depth: 0.3, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 3, curveSegments: 24 });
+  put(S, lg, K.ceramic, 0, M + 0.35, 0, { rx: Math.PI / 2 });
+  const inner = roundRectPts(r.x0 + D - 0.06, r.z0 + D - 0.06, r.x1 - D + 0.06, r.z1 - D + 0.06, ri + 0.06, 192);
+  put(S, ribbon(inner, M + 0.4, M + 1.3), K.glass, 0, 0, 0, { shadow: false });
+  put(S, loopTube(inner, M + 1.32, 0.045), K.chrome, 0, 0, 0, { shadow: false });
+  put(S, loopTube(roundRectPts(r.x0 + D + 0.02, r.z0 + D + 0.02, r.x1 - D - 0.02, r.z1 - D - 0.02, ri - 0.02, 192), M - 0.02, 0.03), K.cyan, 0, 0, 0, { shadow: false });
   // columns at the corners of the skylight
   for (const x of [-6.5, 6.5]) for (const z of [-6.5, 6.5]) {
     const c = put(S, new THREE.CylinderGeometry(0.55, 0.6, H, 8), K.ceramic, x, H / 2, z);
@@ -40,7 +43,7 @@ export function buildAtrium(A, view, ctx) {
   // vines trailing over the mezzanine's edge from planters along its rail
   for (const [x0, z0, x1, z1, nx, nz] of [[r.x0 + 1.6, r.z0 + 1.6, r.x1 - 1.6, r.z0 + 1.6, 0, 1], [r.x0 + 1.6, r.z1 - 1.6, r.x1 - 1.6, r.z1 - 1.6, 0, -1], [r.x0 + 1.6, r.z0 + 1.6, r.x0 + 1.6, r.z1 - 1.6, 1, 0], [r.x1 - 1.6, r.z0 + 1.6, r.x1 - 1.6, r.z1 - 1.6, -1, 0]]) {
     const L = Math.hypot(x1 - x0, z1 - z0), ax = (x1 - x0) / L, az = (z1 - z0) / L;
-    for (const [u0, u1] of [[0.4, 5.6], [L - 5.6, L - 0.4]]) ctx.vines.push({ kind: 'drape', o: [x0 + ax * u0 + nx * 0.05, 0, z0 + az * u0 + nz * 0.05], along: [ax, 0, az], out: [nx, 0, nz], w: u1 - u0, h: M + 0.4, reach: 0.5 });
+    for (const [u0, u1] of [[3.4, 8.2], [L - 8.2, L - 3.4]]) ctx.vines.push({ kind: 'drape', o: [x0 + ax * u0 + nx * 0.05, 0, z0 + az * u0 + nz * 0.05], along: [ax, 0, az], out: [nx, 0, nz], w: u1 - u0, h: M + 0.4, reach: 0.5 });
   }
   // floor inlay rings
   for (const [ri, ro, m] of [[6.9, 7.0, K.cyan], [4.2, 4.27, K.gold]]) put(S, new THREE.RingGeometry(ri, ro, 96), m, 0, 0.012, 0, { rx: -Math.PI / 2, shadow: false });

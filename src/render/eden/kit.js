@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { worldBox } from '../chars/simTextures.js';
+import { roomCurves, roomSurface, arch, tube, archRib, portal, portalGlow, ring, softBox, loopTube, roundRectPts } from './curves.js';
 
 // Shared pieces for Eden's interior: canvas-painted materials (navy hull plating, white ceramic panels, polished
-// deck, walnut, soil, stone), glows, glass, and a room-shell builder that walls a rectangle with doorways and
-// windows onto space (the windows use the ship's live view of space, see ShipView.pane).
+// deck, walnut, soil, stone), glows, glass, and the builders for a room's smooth shell, a corridor and a doorway,
+// with windows onto space (the windows use the ship's live view of space, see ShipView.pane).
 
 let seed = 1;
 const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -60,10 +61,16 @@ function panelTex(base, seam, belt, s = 3) {
   return tex(c);
 }
 function ceilTex() {
-  const n = 256, c = canvas(n), g = c.getContext('2d');
-  g.fillStyle = '#121722'; g.fillRect(0, 0, n, n);
-  g.fillStyle = '#0a0d14'; g.fillRect(0, 0, n, 8); g.fillRect(0, 0, 8, n);
-  g.fillStyle = '#1b2230'; g.fillRect(24, 24, n - 40, n - 40);
+  const n = 512, c = canvas(n), g = c.getContext('2d');
+  g.fillStyle = '#0e121b'; g.fillRect(0, 0, n, n);
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  for (const [x, y] of [[0, 0], [256, 0], [0, 256], [256, 256]]) {
+    const gr = g.createRadialGradient(x + 128, y + 128, 10, x + 128, y + 128, 150);
+    gr.addColorStop(0, '#1c2433'); gr.addColorStop(1, '#141a26');
+    g.fillStyle = gr; rr(x + 10, y + 10, 236, 236, 48); g.fill();
+    g.strokeStyle = 'rgba(140,200,255,0.08)'; g.lineWidth = 2; rr(x + 14, y + 14, 228, 228, 44); g.stroke();
+  }
+  grain(g, n, n, 0.05, 9);
   return tex(c);
 }
 function woodTex() {
@@ -149,96 +156,151 @@ export function put(S, geo, mat, x, y, z, { ry = 0, rx = 0, rz = 0, shadow = tru
   return m;
 }
 
-// A room: floor, ceiling and four walls around the rectangle [x0,x1]×[z0,z1], walls 0.5 m thick outside it.
-// open: { n|s|e|w: [[a, b, h?], ...] } doorways (a..b along the wall, h tall, default to the ceiling)
-// glass: { n|s|e|w: [[a, b, y0, y1], ...] } windows onto space between heights y0 and y1
-// roof: false (none), 'solid', or { x0, z0, x1, z1 } a skylight of glass onto space
-export function shell(A, view, r, { open = {}, glass = {}, roof = 'solid', floor, wall, ceil, inner, tile = 4 } = {}) {
-  const K = mats(), F = floor || K.deck, W = wall || K.hull, C = ceil || K.ceil, t = 0.5, H = r.h;
+// A room: a floor, and walls and ceiling as one smooth skin round the rectangle [x0,x1]×[z0,z1]: rounded corners,
+// a cove at the floor, a vault sweeping over into the ceiling, glowing lines along the vault (curves.js). The
+// colliders stay boxes 0.5 m thick outside it (and fill the rounded corners).
+// open: { n|s|e|w: [[a, b, h?], ...] } doorways (a..b along the wall, h tall, default 5)
+// glass: { n|s|e|w: [[a, b, y0, y1], ...] } windows onto space between heights y0 and y1 (kept clear of the
+//   corners and the vault)
+// roof: 'solid', { x0, z0, x1, z1 } a skylight onto space, or { x, z, r } a round oculus
+export function shell(A, view, r, { open = {}, glass = {}, roof = 'solid', floor, wall, ceil, tile = 4, accent } = {}) {
+  const K = mats(), F = floor || K.deck, W = wall || K.hull, C = ceil || K.ceil, G = accent || K.cyan, t = 0.5, H = r.h, S = A.scene;
   A.box(r.x0, -0.5, r.z0, r.x1 - r.x0, 0.5, r.z1 - r.z0, F, { tile, shadow: false });
+  let top = 0;
+  for (const k in glass) for (const g of glass[k]) top = Math.max(top, g[3]);
+  const { R, rc } = roomCurves(H, r.x1 - r.x0, r.z1 - r.z0, top), wallTop = H - R;
   const sides = {
-    n: { along: 'x', a0: r.x0 - t, a1: r.x1 + t, at: r.z0 - t, n: [0, 0, 1] },
-    s: { along: 'x', a0: r.x0 - t, a1: r.x1 + t, at: r.z1, n: [0, 0, -1] },
-    w: { along: 'z', a0: r.z0, a1: r.z1, at: r.x0 - t, n: [1, 0, 0] },
-    e: { along: 'z', a0: r.z0, a1: r.z1, at: r.x1, n: [-1, 0, 0] },
+    n: { along: 'x', lo: r.x0, hi: r.x1, at: r.z0, n: [0, 0, 1] },
+    s: { along: 'x', lo: r.x0, hi: r.x1, at: r.z1, n: [0, 0, -1] },
+    w: { along: 'z', lo: r.z0, hi: r.z1, at: r.x0, n: [1, 0, 0] },
+    e: { along: 'z', lo: r.z0, hi: r.z1, at: r.x1, n: [-1, 0, 0] },
   };
-  const seg = (sd, a, b, y0, y1, mat, collide = true) => {
+  const holes = {};
+  // (a collider t thick outside the wall line, and a wall piece for the green walls: index.js)
+  const col = (sd, a, b, y0, y1) => {
     if (b - a < 0.01 || y1 - y0 < 0.01) return;
-    // (each wall's inner face, for the green walls: index.js)
-    (A.walls ||= []).push({ room: r.id, side: sd.along, a: Math.max(a, sd.along === 'x' ? r.x0 : r.z0), b: Math.min(b, sd.along === 'x' ? r.x1 : r.z1), y0, y1, H, at: sd.n[0] + sd.n[2] > 0 ? sd.at + t : sd.at, n: sd.n });
-    if (sd.along === 'x') A.box(a, y0, sd.at, b - a, y1 - y0, t, mat, { tile, collide });
-    else A.box(sd.at, y0, a, t, y1 - y0, b - a, mat, { tile, collide });
+    const o = sd.n[0] + sd.n[2] > 0 ? sd.at - t : sd.at;
+    if (sd.along === 'x') A.collider(a, y0, o, b - a, y1 - y0, t); else A.collider(o, y0, a, t, y1 - y0, b - a);
   };
-  const col = (sd, a, b, y0, y1) => { if (sd.along === 'x') A.collider(a, y0, sd.at, b - a, y1 - y0, t); else A.collider(sd.at, y0, a, t, y1 - y0, b - a); };
+  const piece = (sd, a, b, y0, y1) => {
+    a = Math.max(a, sd.lo + rc); b = Math.min(b, sd.hi - rc); y1 = Math.min(y1, wallTop);
+    if (b - a > 0.5 && y1 - y0 > 0.3) (A.walls ||= []).push({ room: r.id, side: sd.along, a, b, y0, y1, H: wallTop, at: sd.at, n: sd.n });
+  };
   for (const k of ['n', 's', 'w', 'e']) {
-    const sd = sides[k];
-    const holes = [...(open[k] || []).map(([a, b, h]) => ({ a, b, door: true, h: h ?? H })), ...(glass[k] || []).map(([a, b, y0, y1]) => ({ a, b, y0, y1 }))].sort((p, q) => p.a - q.a);
-    let cur = sd.a0;
-    const mat = (inner && inner[k]) || W;
-    for (const o of holes) {
-      seg(sd, cur, o.a, 0, H, mat);
-      if (o.door) seg(sd, o.a, o.b, o.h, H, mat);
+    const sd = sides[k], L = (holes[k] = []);
+    for (const [a, b, h = 5] of open[k] || []) L.push({ a, b, y0: 0, y1: h, door: true });
+    for (const [a0, b0, y0, y1] of glass[k] || []) {
+      const a = Math.max(a0, sd.lo + rc + 0.3), b = Math.min(b0, sd.hi - rc - 0.3);
+      if (b - a > 1) L.push({ a, b, y0, y1: Math.min(y1, wallTop - 0.12) });
+    }
+    L.sort((p, q) => p.a - q.a);
+    let cur = sd.lo - t, wcur = sd.lo;
+    for (const o of L) {
+      if (o.door) { col(sd, cur, o.a, 0, H + 1); col(sd, o.a, o.b, o.y1, H + 1); cur = o.b; }
+      piece(sd, wcur, o.a, 0, H);
+      if (o.door) piece(sd, o.a, o.b, o.y1, H);
       else {
-        seg(sd, o.a, o.b, 0, o.y0, mat, false); seg(sd, o.a, o.b, o.y1, H, mat, false);
-        col(sd, o.a, o.b, 0, H);
-        const c = (o.a + o.b) / 2, my = (o.y0 + o.y1) / 2, off = 0.25;
-        const nrm = new THREE.Vector3(...sd.n);
-        if (sd.along === 'x') view.pane(A, c, my, sd.at + off, o.b - o.a, o.y1 - o.y0, nrm);
-        else view.pane(A, sd.at + off, my, c, o.b - o.a, o.y1 - o.y0, nrm);
-        // mullions and a sill
-        const K2 = mats();
-        for (let u = o.a + 4; u < o.b - 1; u += 4) {
-          if (sd.along === 'x') A.box(u - 0.08, o.y0, sd.at + (sd.n[2] > 0 ? t : -0.12), 0.16, o.y1 - o.y0, 0.12, K2.trim, { collide: false, shadow: false });
-          else A.box(sd.at + (sd.n[0] > 0 ? t : -0.12), o.y0, u - 0.08, 0.12, o.y1 - o.y0, 0.16, K2.trim, { collide: false, shadow: false });
+        piece(sd, o.a, o.b, 0, o.y0); piece(sd, o.a, o.b, o.y1, H);
+        // the window: space beyond, a rounded frame, slim mullions
+        const c = (o.a + o.b) / 2, my = (o.y0 + o.y1) / 2, w = o.b - o.a, h = o.y1 - o.y0, nrm = new THREE.Vector3(...sd.n);
+        const out = -0.06;
+        if (sd.along === 'x') view.pane(A, c, my, sd.at + sd.n[2] * out, w + 0.6, h + 0.6, nrm);
+        else view.pane(A, sd.at + sd.n[0] * out, my, c, w + 0.6, h + 0.6, nrm);
+        const fr = put(S, ring(w, h, 0.28, 0.4, Math.min(1.2, h * 0.2)), K.trim, sd.along === 'x' ? c : sd.at, my, sd.along === 'x' ? sd.at : c, { ry: sd.along === 'x' ? 0 : Math.PI / 2, shadow: false });
+        fr.userData.mergeable = true;
+        const nm = Math.round(w / 4);
+        for (let i = 1; i < nm; i++) {
+          const u = o.a + (w * i) / nm, m = put(S, softBox(0.14, h, 0.14), K.trim, sd.along === 'x' ? u : sd.at, my, sd.along === 'x' ? sd.at : u, { shadow: false });
+          m.userData.mergeable = true;
         }
       }
-      cur = o.b;
+      wcur = o.b;
     }
-    seg(sd, cur, sd.a1, 0, H, mat);
+    col(sd, cur, sd.hi + t, 0, H + 1);
+    piece(sd, wcur, sd.hi, 0, H);
   }
-  if (roof === 'solid') A.box(r.x0 - t, H, r.z0 - t, r.x1 - r.x0 + 2 * t, 0.4, r.z1 - r.z0 + 2 * t, C, { tile, collide: false, shadow: false });
-  else if (roof && roof.x0 !== undefined) {
-    const s = roof;
-    const box = (x0, z0, x1, z1) => { if (x1 - x0 > 0.01 && z1 - z0 > 0.01) A.box(x0, H, z0, x1 - x0, 0.4, z1 - z0, C, { tile, collide: false, shadow: false }); };
-    box(r.x0 - t, r.z0 - t, r.x1 + t, s.z0); box(r.x0 - t, s.z1, r.x1 + t, r.z1 + t);
-    box(r.x0 - t, s.z0, s.x0, s.z1); box(s.x1, s.z0, r.x1 + t, s.z1);
-    view.pane(A, (s.x0 + s.x1) / 2, H + 0.3, (s.z0 + s.z1) / 2, s.x1 - s.x0, s.z1 - s.z0, new THREE.Vector3(0, -1, 0));
-    // ribs across the skylight
-    const K2 = mats();
-    for (let x = s.x0 + 4; x < s.x1 - 1; x += 4) A.box(x - 0.12, H - 0.1, s.z0, 0.24, 0.35, s.z1 - s.z0, K2.trim, { collide: false, shadow: false });
+  // (the rounded corners: colliders stepping round each arc, so you can't walk into the space behind it)
+  for (const [cx, cz, sx, sz] of [[r.x0 + rc, r.z0 + rc, -1, -1], [r.x1 - rc, r.z0 + rc, 1, -1], [r.x0 + rc, r.z1 - rc, -1, 1], [r.x1 - rc, r.z1 - rc, 1, 1]]) {
+    for (let i = 0; i < 6; i++) {
+      const th = ((i + 0.5) / 6) * Math.PI / 2, px = cx + sx * rc * Math.cos(th), pz = cz + sz * rc * Math.sin(th);
+      const ex = sx < 0 ? r.x0 : r.x1, ez = sz < 0 ? r.z0 : r.z1;
+      A.collider(Math.min(px, ex), 0, Math.min(pz, ez), Math.abs(px - ex), H, Math.abs(pz - ez));
+    }
   }
+  // the skin
+  const sky = roof && roof !== 'solid' ? roof : null;
+  const { walls, ceil: cg } = roomSurface(r, holes, { tile, skylight: sky, top });
+  const wm = new THREE.Mesh(walls, W); wm.castShadow = true; wm.receiveShadow = true; S.add(wm); A.meshes.push(wm);
+  const cm = new THREE.Mesh(cg, C); cm.receiveShadow = true; S.add(cm);
+  // light: a line where the wall turns into the vault, and a softer one where the vault meets the ceiling
+  put(S, loopTube(roundRectPts(r.x0 + 0.05, r.z0 + 0.05, r.x1 - 0.05, r.z1 - 0.05, rc - 0.05, 160), wallTop + 0.02, 0.035), G, 0, 0, 0, { shadow: false });
+  put(S, loopTube(roundRectPts(r.x0 + R + 0.02, r.z0 + R + 0.02, r.x1 - R - 0.02, r.z1 - R - 0.02, rc - R - 0.02, 160), H - 0.05, 0.05), K.warm, 0, 0, 0, { shadow: false });
+  if (sky) {
+    // the skylight: space above it, a glowing rim, slim ribs across a rectangular one
+    if (sky.r) {
+      view.pane(A, sky.x || 0, H + 0.3, sky.z || 0, sky.r * 2 + 0.4, sky.r * 2 + 0.4, new THREE.Vector3(0, -1, 0));
+      put(S, new THREE.TorusGeometry(sky.r + 0.05, 0.09, 12, 128), K.trim, sky.x || 0, H - 0.02, sky.z || 0, { rx: Math.PI / 2, shadow: false });
+      put(S, new THREE.TorusGeometry(sky.r + 0.22, 0.03, 8, 128), G, sky.x || 0, H - 0.04, sky.z || 0, { rx: Math.PI / 2, shadow: false });
+    } else {
+      view.pane(A, (sky.x0 + sky.x1) / 2, H + 0.3, (sky.z0 + sky.z1) / 2, sky.x1 - sky.x0 + 0.4, sky.z1 - sky.z0 + 0.4, new THREE.Vector3(0, -1, 0));
+      const rr = Math.min(2, (sky.x1 - sky.x0) * 0.15);
+      put(S, loopTube(roundRectPts(sky.x0 - 0.2, sky.z0 - 0.2, sky.x1 + 0.2, sky.z1 + 0.2, rr + 0.2, 128), H - 0.04, 0.03), G, 0, 0, 0, { shadow: false });
+      for (let x = sky.x0 + 4; x < sky.x1 - 1; x += 4) { const m = put(S, softBox(0.2, 0.22, sky.z1 - sky.z0 + 0.2), K.trim, x, H + 0.05, (sky.z0 + sky.z1) / 2, { shadow: false }); m.userData.mergeable = true; }
+    }
+  }
+  return { R, rc, wallTop };
 }
 
-// a corridor along x or z between two rooms: floor, walls on its long sides, ceiling, a light strip
+// a corridor along x or z between two rooms: an arched tube with ribs, a light line along its crown and along
+// both sides of the floor
 export function hall(A, h, H, along) {
-  const K = mats(), t = 0.5;
+  const K = mats(), t = 0.5, S = A.scene;
   A.box(h.x0, -0.5, h.z0, h.x1 - h.x0, 0.5, h.z1 - h.z0, K.deck, { tile: 4, shadow: false });
-  A.box(h.x0 - t, H, h.z0, h.x1 - h.x0 + 2 * t, 0.4, h.z1 - h.z0, K.ceil, { collide: false, shadow: false });
-  if (along === 'z') {
-    A.box(h.x0 - t, 0, h.z0, t, H, h.z1 - h.z0, K.hull, { tile: 4 }); A.box(h.x1, 0, h.z0, t, H, h.z1 - h.z0, K.hull, { tile: 4 });
-    A.box((h.x0 + h.x1) / 2 - 0.4, H - 0.06, h.z0, 0.8, 0.06, h.z1 - h.z0, K.cyan, { collide: false, shadow: false });
-    for (const x of [h.x0 + 0.05, h.x1 - 0.13]) A.box(x, 0.05, h.z0, 0.08, 0.06, h.z1 - h.z0, K.cyan, { collide: false, shadow: false });
-  } else {
-    A.box(h.x0, 0, h.z0 - t, h.x1 - h.x0, H, t, K.hull, { tile: 4 }); A.box(h.x0, 0, h.z1, h.x1 - h.x0, H, t, K.hull, { tile: 4 });
-    A.box(h.x0, H - 0.06, (h.z0 + h.z1) / 2 - 0.4, h.x1 - h.x0, 0.06, 0.8, K.cyan, { collide: false, shadow: false });
-    for (const z of [h.z0 + 0.05, h.z1 - 0.13]) A.box(h.x0, 0.05, z, h.x1 - h.x0, 0.06, 0.08, K.cyan, { collide: false, shadow: false });
-  }
+  const w = along === 'z' ? h.x1 - h.x0 : h.z1 - h.z0, c = along === 'z' ? (h.x0 + h.x1) / 2 : (h.z0 + h.z1) / 2;
+  const a = along === 'z' ? h.z0 : h.x0, b = along === 'z' ? h.z1 : h.x1, sec = arch(w, H);
+  const m = new THREE.Mesh(tube(sec, along, a, b, c), K.hull); m.receiveShadow = true; S.add(m); A.meshes.push(m);
+  if (along === 'z') { A.collider(h.x0 - t, 0, h.z0, t, H, h.z1 - h.z0); A.collider(h.x1, 0, h.z0, t, H, h.z1 - h.z0); }
+  else { A.collider(h.x0, 0, h.z0 - t, h.x1 - h.x0, H, t); A.collider(h.x0, 0, h.z1, h.x1 - h.x0, H, t); }
+  const L = b - a, n = Math.max(1, Math.round(L / 1.6));
+  for (let i = 0; i <= n; i++) put(S, archRib(sec, along, a + 0.5 + ((L - 1) * i) / n, c, 0.05, 0.06), i % 2 ? K.trim : K.chrome, 0, 0, 0, { shadow: false });
+  const at = (x, y, len, wd, ht, mat) => put(S, softBox(along === 'z' ? wd : len, ht, along === 'z' ? len : wd), mat, along === 'z' ? c + x : (a + b) / 2, y, along === 'z' ? (a + b) / 2 : c + x, { shadow: false });
+  const crown = put(S, new THREE.CylinderGeometry(0.06, 0.06, L - 1.4, 12), K.cyan, along === 'z' ? c : (a + b) / 2, H - 0.06, along === 'z' ? (a + b) / 2 : c, { rx: along === 'z' ? Math.PI / 2 : 0, rz: along === 'z' ? 0 : Math.PI / 2, shadow: false });
+  void crown;
+  for (const s of [-1, 1]) at(s * (w / 2 - 0.35), 0.03, L, 0.08, 0.05, K.cyan);
 }
 
-// a door frame: a glowing portal surround on a wall opening, centred at (x, z), facing along the axis
+// a doorway: a rounded plate round an arched opening the shape of the corridor beyond, a glowing line round the
+// arch on both faces and across the threshold; centred at (x, z) on the wall, facing along the axis
 export function doorFrame(A, x, z, w, h, along, color = 0x58e4ff) {
-  const K = mats(), g = new THREE.MeshStandardMaterial({ color: 0x05080c, emissive: color, emissiveIntensity: 1.8 });
-  if (along === 'x') {
-    for (const s of [-1, 1]) A.box(x + s * (w / 2) - (s > 0 ? 0 : 0.35), 0, z - 0.45, 0.35, h, 0.9, K.trim, { collide: false });
-    A.box(x - w / 2 - 0.35, h, z - 0.45, w + 0.7, 0.4, 0.9, K.trim, { collide: false });
-    A.box(x - w / 2, h - 0.08, z - 0.47, w, 0.06, 0.94, g, { collide: false, shadow: false });
-    for (const s of [-1, 1]) A.box(x + s * (w / 2) - 0.03, 0, z - 0.47, 0.06, h, 0.94, g, { collide: false, shadow: false });
-  } else {
-    for (const s of [-1, 1]) A.box(x - 0.45, 0, z + s * (w / 2) - (s > 0 ? 0 : 0.35), 0.9, h, 0.35, K.trim, { collide: false });
-    A.box(x - 0.45, h, z - w / 2 - 0.35, 0.9, 0.4, w + 0.7, K.trim, { collide: false });
-    A.box(x - 0.47, h - 0.08, z - w / 2, 0.94, 0.06, w, g, { collide: false, shadow: false });
-    for (const s of [-1, 1]) A.box(x - 0.47, 0, z + s * (w / 2) - 0.03, 0.94, h, 0.06, g, { collide: false, shadow: false });
-  }
+  const K = mats(), S = A.scene, g = new THREE.MeshStandardMaterial({ color: 0x05080c, emissive: color, emissiveIntensity: 1.8 });
+  const deep = 1.3, ry = along === 'x' ? 0 : Math.PI / 2;
+  put(S, portal(w, h, deep, 0.55, Math.max(h + 0.55, 5.5)), K.trim, x, 0, z, { ry });
+  for (const s of [-1, 1]) put(S, portalGlow(w + 0.2, h + 0.1, s * (deep / 2 + 0.03)), g, x, 0, z, { ry, shadow: false });
+  put(S, softBox(w - 0.4, 0.03, 0.12), g, x, 0.015, z, { ry, shadow: false });
+}
+
+// Smooth everything a wing built from boxes and coarse cylinders: boxes get rounded edges (a big textured slab, a
+// floor, keeps its tiled box), and cylinders and cones get enough sides to read round. Run once over the deck.
+export function smoothen(root) {
+  root.traverse((m) => {
+    if (!m.isMesh || m.isInstancedMesh) return;
+    const g = m.geometry, p = g.parameters;
+    if (!p) return;
+    if (g.constructor === THREE.BoxGeometry) { // (a RoundedBoxGeometry calls itself a 1 m BoxGeometry too: leave those)
+      const big = Math.max(p.width, p.height, p.depth), mat = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (Math.min(p.width, p.height, p.depth) < 0.015) return;
+      const tile = m.userData.tile || (mat?.map && big > 3 ? 4 : 0); // (a box from A.box keeps its tiled texture)
+      m.geometry = softBox(p.width, p.height, p.depth, mat?.map ? tile : 0);
+    } else if (g.type === 'CylinderGeometry' && p.radialSegments < 28) {
+      m.geometry = new THREE.CylinderGeometry(p.radiusTop, p.radiusBottom, p.height, Math.max(40, p.radialSegments), p.heightSegments, p.openEnded, p.thetaStart, p.thetaLength);
+    } else if (g.type === 'ConeGeometry' && p.radialSegments < 28) {
+      m.geometry = new THREE.ConeGeometry(p.radius, p.height, 40, p.heightSegments, p.openEnded, p.thetaStart, p.thetaLength);
+    } else if (g.type === 'TorusGeometry' && p.tubularSegments < 48) {
+      m.geometry = new THREE.TorusGeometry(p.radius, p.tube, Math.max(12, p.radialSegments), 64, p.arc);
+    } else if (g.type === 'SphereGeometry' && p.widthSegments < 20) {
+      m.geometry = new THREE.SphereGeometry(p.radius, 32, 20, p.phiStart, p.phiLength, p.thetaStart, p.thetaLength);
+    }
+  });
 }
 
 // a canvas texture for in-world screens and signs, redrawn by `draw(g, w, h)` on demand

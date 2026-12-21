@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mats, shell, put, doorFrame, glowSprite, at } from './kit.js';
+import { roundRectShape } from './curves.js';
 import { ROOM } from './layout.js';
 import { label } from '../worlds/area.js';
 import { consoleDesk, itemModel } from './props.js';
@@ -12,10 +13,11 @@ import { COLLECTIBLE } from '../../data/collectibles.js';
 
 export function buildLab(A, view, ctx) {
   const K = mats(), S = A.scene, r = ROOM.lab, H = r.h;
-  shell(A, view, r, { open: { n: [[31, 37, 4.5]] }, wall: K.ceramic, glass: { e: [[22, 36, 1.2, 6.5]] } });
+  shell(A, view, r, { open: { n: [[31, 37, 4.5]] }, wall: K.ceramic, glass: { e: [[22, 36, 1.2, 6.5]] }, accent: K.violet });
   doorFrame(A, 34, r.z0 - 0.25, 6, 4.5, 'x', 0xb98bff);
   const ll = label('RESEARCH LAB', 'analyse · research · upgrade', '#c9a8ff'); ll.position.set(34, 5.4, r.z0 + 0.6); ll.scale.set(4.2, 1.05, 1); S.add(ll);
-  for (let x = 23; x < 47; x += 6) put(S, new THREE.PlaneGeometry(4, 1.2), K.warm, x + 1, H - 0.02, 29, { rx: Math.PI / 2, shadow: false });
+  const pill = new THREE.ShapeGeometry(roundRectShape(-2, -0.6, 2, 0.6, 0.59), 16);
+  for (let x = 23; x < 47; x += 6) put(S, pill, K.warm, x + 1, H - 0.03, 29, { rx: Math.PI / 2, shadow: false });
 
   // ---- the analysis chamber
   const C = new THREE.Vector3(34, 0, 29);

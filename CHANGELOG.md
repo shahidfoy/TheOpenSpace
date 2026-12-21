@@ -21,6 +21,12 @@ All notable changes to this project are documented here. The format follows
   when a car slows. Indicators blink before a turn.
 
 ### Changed
+- Eden's interior is smooth and curved instead of blocky. Every room's walls sweep up into a vaulted ceiling,
+  its corners are rounded, and the walls meet the floor in a soft cove. Glowing lines run along the vault in each
+  wing's colour. The corridors are arched tubes with ribs and a light along the crown, and every doorway is an
+  arched portal with a lit edge. Windows have rounded frames, and the atrium has a round oculus onto space and a
+  curved mezzanine with a glass balustrade. Consoles, seats, cases and furniture have rounded edges, and columns
+  are smooth, not faceted.
 - Trains run on along the line across map tiles, junctions, bridges and tunnel portals, instead of turning back at
   the edge of each tile. They stop only where their own track has a platform, and turn back only at the real end
   of the line. Their windows light up at night, and the open doors show on the platform side.
