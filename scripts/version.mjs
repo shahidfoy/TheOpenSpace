@@ -71,8 +71,8 @@ function check(baseVersion, title) {
     } else if (LEVELS.indexOf(step(base, head)) < LEVELS.indexOf(need)) {
       errors.push(`"${title}" needs at least a ${need} bump (→ ${want}), but ${baseVersion} → ${pkg.version} is a ${step(base, head)} bump`);
     }
-    const esc = pkg.version.replace(/\./g, '\\.');
-    if (!new RegExp(`^## \\[${esc}\\]`, 'm').test(readFileSync('CHANGELOG.md', 'utf8')))
+    const heading = `## [${pkg.version}]`;
+    if (!readFileSync('CHANGELOG.md', 'utf8').split('\n').some((l) => l.startsWith(heading)))
       errors.push(`CHANGELOG.md has no "## [${pkg.version}]" heading: move the Unreleased notes under it`);
   }
   for (const e of errors) console.log(`::error::${e}`);
