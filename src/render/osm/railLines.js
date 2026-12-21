@@ -3,7 +3,7 @@
 // station with the lines that stop there. A track takes the line most of the stations along it share.
 // Outside Japan (or before the file arrives) there's no answer and trains wear a plain livery.
 
-let data = null, grid = null, loading = null;
+let data = null, grid = null, shinGrid = null, loading = null;
 const CELL = 0.01; // degrees per grid cell (~1 km)
 
 export function loadLines() {
@@ -12,6 +12,16 @@ export function loadLines() {
     if (!j) return;
     data = j;
     grid = new Map();
+    // the Shinkansen's track: its segments by grid cell
+    shinGrid = new Map();
+    for (const L of j.shin || []) for (let i = 0; i + 3 < L.length; i += 2) {
+      const seg = [L[i] / 1e5, L[i + 1] / 1e5, L[i + 2] / 1e5, L[i + 3] / 1e5];
+      for (const [a, b] of [[seg[0], seg[1]], [seg[2], seg[3]]]) {
+        const k = `${Math.floor(a / CELL)},${Math.floor(b / CELL)}`;
+        if (!shinGrid.has(k)) shinGrid.set(k, []);
+        shinGrid.get(k).push(seg);
+      }
+    }
     for (const s of j.st) {
       const k = `${Math.floor(s[0] / 1e5 / CELL)},${Math.floor(s[1] / 1e5 / CELL)}`;
       if (!grid.has(k)) grid.set(k, []);
@@ -33,10 +43,28 @@ function stationsNear(lat, lon, r) {
   return out;
 }
 
+// is (lat, lon) on the Shinkansen's track (within 18 m of it)?
+function onShinkansen(lat, lon) {
+  if (!shinGrid?.size) return null; // (not known: no track data)
+  const cl = Math.cos((lat * Math.PI) / 180), ci = Math.floor(lat / CELL), cj = Math.floor(lon / CELL);
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const s of shinGrid.get(`${ci + a},${cj + b}`) || []) {
+    const ax = s[1] * cl * 111195, az = s[0] * 111195, ex = (s[3] - s[1]) * cl * 111195, ez = (s[2] - s[0]) * 111195;
+    const px = lon * cl * 111195, pz = lat * 111195, L2 = ex * ex + ez * ez || 1;
+    const u = Math.max(0, Math.min(1, ((px - ax) * ex + (pz - az) * ez) / L2));
+    if (Math.hypot(ax + ex * u - px, az + ez * u - pz) < 18) return true;
+  }
+  return false;
+}
 const KIND_OK = { subway: ['subway'], rail: ['train', 'shinkansen', 'light_rail'], narrow_gauge: ['train'], light_rail: ['light_rail', 'train', 'tram'], monorail: ['monorail'], tram: ['tram', 'light_rail'] };
 function pick(points, sub) {
   if (!data) return null;
-  const ok = KIND_OK[sub] || KIND_OK.rail, votes = new Map();
+  let ok = KIND_OK[sub] || KIND_OK.rail;
+  // the Shinkansen only on its own track, and nothing else there
+  if (sub === 'rail' || sub === 'narrow_gauge') {
+    const on = points.map(([la, lo]) => onShinkansen(la, lo));
+    if (on[0] !== null) ok = on.filter(Boolean).length >= Math.max(1, points.length * 0.6) ? ['shinkansen'] : ok.filter((k) => k !== 'shinkansen');
+  }
+  const votes = new Map();
   for (const [lat, lon] of points) for (const s of stationsNear(lat, lon, 220)) for (const li of s[2]) {
     const L = data.lines[li];
     if (!ok.includes(L.k)) continue;
@@ -44,9 +72,15 @@ function pick(points, sub) {
   }
   let best = null, bv = 0;
   for (const [li, v] of votes) if (v > bv) { bv = v; best = li; }
+  // out on the Shinkansen's own track, far from a station: the service of the nearest station it serves
+  if (best == null && ok.length === 1 && ok[0] === 'shinkansen') {
+    let bd = Infinity;
+    const [la, lo] = points[(points.length / 2) | 0];
+    for (const s of stationsNear(la, lo, 20000)) for (const li of s[2]) if (data.lines[li].k === 'shinkansen' && s[4] < bd) { bd = s[4]; best = li; }
+  }
   if (best == null) return null;
   const L = data.lines[best];
-  return { name: L.n, en: L.e, colour: L.c, ref: L.r, operator: L.o, kind: L.k, cars: L.cars, carLen: L.len, body: L.body || null };
+  return { name: L.n, en: L.e, colour: L.c, ref: L.r, operator: L.o, kind: L.k, cars: L.cars, carLen: L.len, body: L.body || null, band: L.band || null };
 }
 
 // tile (t) local point → lat/lon
