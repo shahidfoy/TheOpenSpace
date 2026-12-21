@@ -222,8 +222,11 @@ export class OsmLayer {
     for (const key of want) {
       const t = this.tiles.get(key);
       if (t.state !== 'ready' && t.state !== 'built') continue;
-      // build when the terrain under it is at full detail; re-drape if it was built on coarser heights
-      const hz = this.view.heightZoom(latOfRow(t.y + 0.5), lonOfCol(t.x + 0.5));
+      // build when the terrain under it is at full detail; re-drape if it was built on coarser heights. (The coarsest
+      // under any of its corners, edges or middle: a street tile can straddle terrain tiles, and draped on a coarser
+      // neighbour's heights that strip kept the old ground, the streets standing a metre or more off it)
+      let hz = Infinity;
+      for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
       if ((t.state === 'ready' || hz > t.hz) && !built && hz >= Math.min(13, this.view.zc || 13)) {
         this.build(t, hz);
         built = true;
