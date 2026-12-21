@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-21
+
+### Fixed
+- No more thin line of sky along the tunnel roof. Where two tracks share one tunnel box, each half of the roof stopped exactly at its own idea of the midline, and on curves the two didn't quite meet. Each half now runs a little past the midline, so the two overlap.
+- No more gaps beside a station hall's ends:
+  - Where a shared tunnel box is wider than the hall it runs into, the strip beside the hall now has a roof and a floor, and the neighbouring tunnel's wall stands at the midline.
+  - Each hall-end opening is now just the width of its tunnel. It used to be as wide as the tunnel's wider side on both sides, which left a slit beside the tunnel's wall.
+  - Where a tunnel sits a little higher or lower than its neighbour, its walls and roof edges reach the neighbour's roof and floor.
+
 ## [0.4.6] - 2026-12-21
 
 ### Fixed
@@ -413,7 +422,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.3...v0.4.4
