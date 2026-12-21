@@ -7,6 +7,7 @@ import { eden, MAX_PLOTS } from '../../sim/eden.js';
 import { FLORA } from '../../data/flora.js';
 import { loadVeg, vegKit } from '../osm/vegetation.js';
 import { foliageShared } from '../veg/foliage.js';
+import { greatTree } from './sakura.js';
 
 // THE GARDEN: Eden's botanical sanctuary under a glass roof. The great tree on its island in the middle (grown from
 // the First Seed) dropping petals, reflecting pools either side of the path, a waterfall down the far wall, vertical
@@ -52,61 +53,6 @@ function fallMat() {
   return { m, U };
 }
 
-// the great tree: a flared trunk splitting into limbs, a canopy of blossom clusters (instanced), hanging lights
-function greatTree(S, x, z) {
-  const g = new THREE.Group(); g.position.set(x, 0.6, z); S.add(g);
-  const bark = new THREE.MeshStandardMaterial({ color: 0x4a3a34, roughness: 0.9 });
-  const rnd = rngOf(1234);
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.5, 5.5, 14, 6), bark); trunk.position.y = 2.75; trunk.castShadow = true;
-  const p = trunk.geometry.attributes.position;
-  for (let i = 0; i < p.count; i++) { const y = p.getY(i), a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + Math.sin(a * 5 + y) * 0.12; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
-  trunk.geometry.computeVertexNormals();
-  g.add(trunk);
-  const tips = [];
-  const limb = (from, to, r0) => {
-    const mid = from.clone().lerp(to, 0.5).add(new THREE.Vector3((rnd() - 0.5) * 1.2, 0.6, (rnd() - 0.5) * 1.2));
-    const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(from, mid, to), 10, r0, 8, false), bark);
-    m.castShadow = true; g.add(m);
-    tips.push(to);
-  };
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + rnd() * 0.4, len = 4 + rnd() * 2.5;
-    const from = new THREE.Vector3(Math.cos(a) * 0.4, 5 + rnd() * 0.5, Math.sin(a) * 0.4);
-    const to = new THREE.Vector3(Math.cos(a) * len, 8 + rnd() * 2.5, Math.sin(a) * len);
-    limb(from, to, 0.42, 0.15);
-    for (let k = 0; k < 2; k++) {
-      const b = a + (rnd() - 0.5) * 1.4, l2 = 1.5 + rnd() * 2;
-      limb(to, to.clone().add(new THREE.Vector3(Math.cos(b) * l2, 0.8 + rnd() * 1.5, Math.sin(b) * l2)), 0.16, 0.06);
-    }
-  }
-  // blossom: clusters round every limb tip and over the crown
-  const n = 260, geo = new THREE.IcosahedronGeometry(1, 1);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) { const k = 0.85 + Math.sin(i * 12.9898) * 0.15; pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k, pos.getZ(i) * k); }
-  geo.computeVertexNormals();
-  const blossom = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, emissive: 0xff5fc0, emissiveIntensity: 0.28, flatShading: true }), n);
-  blossom.castShadow = true;
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), c = new THREE.Color(), e = new THREE.Euler();
-  for (let i = 0; i < n; i++) {
-    const t = tips[i % tips.length], spread = i < tips.length * 3 ? 1.2 : 3.2;
-    const pnt = t.clone().add(new THREE.Vector3((rnd() - 0.5) * spread * 2, (rnd() - 0.3) * spread, (rnd() - 0.5) * spread * 2));
-    const sc = 0.55 + rnd() * 0.75;
-    q.setFromEuler(e.set(rnd() * 3, rnd() * 3, rnd() * 3));
-    blossom.setMatrixAt(i, m.compose(pnt, q, s.set(sc, sc * 0.8, sc)));
-    blossom.setColorAt(i, c.setHSL(0.88 + rnd() * 0.1, 0.65 + rnd() * 0.2, 0.62 + rnd() * 0.18));
-  }
-  g.add(blossom);
-  // hanging lantern-lights under the canopy
-  const lights = [];
-  for (let i = 0; i < 18; i++) {
-    const t = tips[(i * 5) % tips.length], y = t.y - 1.4 - rnd() * 1.5;
-    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, t.y - y, 3), bark); cord.position.set(t.x, (t.y + y) / 2, t.z); g.add(cord);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshStandardMaterial({ color: 0x331a2a, emissive: i % 3 ? 0xffc9f0 : 0x9ff3ff, emissiveIntensity: 2.4 }));
-    bulb.position.set(t.x, y, t.z); g.add(bulb); lights.push(bulb);
-  }
-  return { group: g, lights };
-}
-
 // falling petals and drifting fireflies: points moved in the vertex shader
 function drifters(S, n, box, color, size, fall) {
   const geo = new THREE.BufferGeometry(), p = new Float32Array(n * 3), ph = new Float32Array(n), rnd = rngOf(n * 7 + 3);
@@ -114,7 +60,7 @@ function drifters(S, n, box, color, size, fall) {
   geo.setAttribute('position', new THREE.BufferAttribute(p, 3)); geo.setAttribute('aPh', new THREE.BufferAttribute(ph, 1));
   const U = { uTime: { value: 0 }, uCol: { value: new THREE.Color(color) }, uY0: { value: box[1] }, uYH: { value: box[4] - box[1] } };
   const mat = new THREE.ShaderMaterial({
-    uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: U, transparent: true, depthWrite: false, blending: fall ? THREE.NormalBlending : THREE.AdditiveBlending,
     vertexShader: `attribute float aPh; uniform float uTime, uY0, uYH; varying float vA;
       void main(){
         vec3 q = position;
@@ -122,9 +68,17 @@ function drifters(S, n, box, color, size, fall) {
     : 'q += vec3(sin(uTime * 0.5 + aPh), sin(uTime * 0.7 + aPh * 1.3) * 0.4, cos(uTime * 0.4 + aPh)) * 0.8;'}
         vec4 mv = modelViewMatrix * vec4(q, 1.0); gl_Position = projectionMatrix * mv;
         gl_PointSize = ${size.toFixed(1)} * 300.0 / -mv.z;
-        vA = ${fall ? '1.0' : '0.5 + 0.5 * sin(uTime * 3.0 + aPh * 5.0)'};
+        vA = ${fall ? 'uTime * (1.5 + fract(aPh * 3.1)) + aPh' : '0.5 + 0.5 * sin(uTime * 3.0 + aPh * 5.0)'};
       }`,
-    fragmentShader: `uniform vec3 uCol; varying float vA; void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) discard; gl_FragColor = vec4(uCol * (1.0 - r * 4.0) * vA, 1.0); }`,
+    fragmentShader: fall
+      // (a petal tumbling as it falls: a notched oval turning and foreshortening, pale at the tip, a rose outline)
+      ? `uniform vec3 uCol; varying float vA; void main(){
+          vec2 d = gl_PointCoord - 0.5; float c = cos(vA), s = sin(vA); d = mat2(c, -s, s, c) * d; d.x /= max(0.25, abs(sin(vA * 0.7)));
+          float r = d.x * d.x / 0.045 + (d.y + 0.05) * (d.y + 0.05) / 0.16; float notch = step(0.3, d.y) * step(abs(d.x), 0.05);
+          if (r > 1.0 || notch > 0.5) discard;
+          vec3 col = mix(uCol, vec3(1.0, 0.96, 0.98), smoothstep(-0.2, 0.35, d.y)); col = mix(col, vec3(0.75, 0.25, 0.48), smoothstep(0.72, 1.0, r));
+          gl_FragColor = vec4(col, 0.95); }`
+      : `uniform vec3 uCol; varying float vA; void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) discard; gl_FragColor = vec4(uCol * (1.0 - r * 4.0) * vA, 1.0); }`,
   });
   const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; S.add(pts);
   return U;
@@ -154,11 +108,11 @@ export function buildGarden(A, view, ctx) {
   put(S, new THREE.CylinderGeometry(4.4, 4.4, 0.06, 48), K.moss, TX, 0.62, TZ, { shadow: false });
   put(S, new THREE.TorusGeometry(4.75, 0.04, 6, 96), K.green, TX, 0.6, TZ, { rx: Math.PI / 2, shadow: false });
   A.collider(TX - 3.4, 0, TZ - 3.4, 6.8, 0.6, 6.8); A.collider(TX - 4.6, 0, TZ - 1.9, 9.2, 0.6, 3.8); A.collider(TX - 1.9, 0, TZ - 4.6, 3.8, 0.6, 9.2);
-  A.collider(TX - 1.3, 0.6, TZ - 1.3, 2.6, 6, 2.6);
+  A.collider(TX - 1.6, 0.6, TZ - 1.6, 3.2, 6, 3.2);
   const tree = greatTree(S, TX, TZ);
   A.interact.push({ pos: new THREE.Vector3(TX + 4.2, 0.6, TZ), r: 2.2, text: 'The great tree · grown from the First Seed', act: 'tree' });
-  const tl = label('THE GREAT TREE', '', '#ffc0ea'); tl.position.set(TX, 13.2, TZ); tl.scale.set(3.2, 0.8, 1); S.add(tl);
-  const petals = drifters(S, 380, [TX - 7, 0.2, TZ - 7, TX + 7, 12, TZ + 7], 0xffa6dc, 0.09, true);
+  const tl = label('THE GREAT TREE', '', '#ffc0ea'); tl.position.set(TX, Math.min(H - 2.2, tree.top + 1.2), TZ); tl.scale.set(3.2, 0.8, 1); S.add(tl);
+  const petals = drifters(S, 900, [TX - 9, 0.2, TZ - 9, TX + 9, 11, TZ + 9], 0xffb8de, 0.14, true);
   const flies = drifters(S, 140, [-56, 0.5, -18, -20, 6, 18], 0xc8ff7a, 0.07, false);
 
   // ---- reflecting pools either side of the path, rimmed in stone (stand in them: they're ankle deep)
@@ -265,7 +219,7 @@ export function buildGarden(A, view, ctx) {
   let acc = 1;
   eden.on(() => { acc = 1; });
   ctx.ticks.push((dt, t) => {
-    W.U.uTime.value = t; F.U.uTime.value = t; petals.uTime.value = t; flies.uTime.value = t;
+    W.U.uTime.value = t; F.U.uTime.value = t; petals.uTime.value = t; flies.uTime.value = t; tree.U.uTime.value = t;
     tree.lights.forEach((b, i) => { b.material.emissiveIntensity = 2 + Math.sin(t * 1.5 + i) * 0.6; });
     acc += dt;
     if (acc > 0.5) { acc = 0; for (const p of plots) syncPlot(p, t); }
