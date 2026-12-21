@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-21
+
+### Fixed
+- You can walk into the Garden and the Collection from the atrium again: their square corridors were built facing the wrong way, which put invisible walls across both doorways.
+- Eden's white rooms no longer wash out, most of all on phones. Each room has its own exposure (the atrium, Garden, Collection and quarters are toned down), and the bloom only lights the lamps, not the walls.
+- On a subway ride, the outside view now watches the train from the track ahead of it or behind it, so the camera stays in the tunnel instead of showing the inside of the rock.
+
 ## [0.4.0] - 2026-12-21
 
 ### Changed
@@ -377,7 +384,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.0...v0.2.1

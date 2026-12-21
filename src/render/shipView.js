@@ -20,6 +20,7 @@ import { ACTIVITIES, activityReady } from '../data/activities.js';
 import { portalGate } from './worlds/portal.js';
 import { buildSingapore, SG_SPOTS } from './worlds/singapore.js';
 import { buildEden } from './eden/index.js';
+import { roomAt, EXPOSURE } from './eden/layout.js';
 import { EdenUi } from '../ui/edenUi.js';
 import { eden } from '../sim/eden.js';
 
@@ -93,6 +94,12 @@ export class ShipView {
   }
 
   get scenes() { return [this.deck.scene, this.sim.scene]; }
+  // the exposure for where you stand in Eden (null elsewhere: the other areas keep the default)
+  get exposure() {
+    const p = this.ctrl?.pos;
+    if (this.area !== this.deck || !p) return null;
+    return EXPOSURE[roomAt(p.x, p.z)?.id] ?? 0.9;
+  }
 
   // a glass pane looking into space: a plane at the given centre, facing `normal` (into the room)
   pane(A, cx, cy, cz, w, h, normal) {

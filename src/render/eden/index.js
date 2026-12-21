@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Area } from '../worlds/area.js';
 import { hall, smoothen } from './kit.js';
-import { HALLS, HALL_H, roomAt } from './layout.js';
+import { HALLS, HALL_H, ROOM, roomAt } from './layout.js';
 import { buildAtrium } from './atrium.js';
 import { buildBridge } from './bridge.js';
 import { buildGarden } from './garden.js';
@@ -29,7 +29,11 @@ export function buildEden(view) {
   // every plain box (walls, floors, trims, furniture blocks) is static: tag them, and merge them by material below
   const box0 = A.box.bind(A);
   A.box = (...a) => { const m = box0(...a); m.userData.mergeable = true; m.userData.tile = a[7]?.tile ?? 1; return m; };
-  for (const h of HALLS) hall(A, h, HALL_H, h.x1 - h.x0 > h.z1 - h.z0 ? 'x' : 'z');
+  // (each corridor runs the way its two rooms lie from each other: a square one can't tell from its own shape)
+  for (const h of HALLS) {
+    const a = ROOM[h.a], b = ROOM[h.b];
+    hall(A, h, HALL_H, Math.abs(a.x0 + a.x1 - b.x0 - b.x1) > Math.abs(a.z0 + a.z1 - b.z0 - b.z1) ? 'x' : 'z');
+  }
   buildAtrium(A, view, ctx);
   buildBridge(A, view, ctx);
   buildGarden(A, view, ctx);
