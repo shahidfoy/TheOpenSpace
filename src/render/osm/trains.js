@@ -221,14 +221,16 @@ export class Trains {
     }
     return out;
   }
-  // the piece of track (leg) the point d behind the head is on (d < 0: ahead, on the leg it runs on now)
-  legAt(R, d) {
+  // is the point d behind the head (d < 0: ahead, on the piece it runs on now) inside a drawn tunnel: on a tunnel
+  // piece, and no more than a little off its height there (a ramp easing a step between pieces lifts the train off
+  // the piece it's on, and the tunnel is drawn at the piece's own height)
+  inTunnel(R, d) {
     for (let i = R.legs.length - 1; i >= 0; i--) {
       const L = R.legs[i], from = i === R.legs.length - 1 ? R.s : L.sOut, avail = (from - L.sIn) * L.dir;
-      if (d <= avail || i === 0) return L;
+      if (d <= avail || i === 0) return !!L.T.tunnel && (!L.ramp || Math.abs(rampY(L.ramp, from - L.dir * d)) < 1.5);
       d -= avail;
     }
-    return R.legs[R.legs.length - 1];
+    return false;
   }
   // near the end of its piece: the piece of track it runs on to (one that passes under the head going the same
   // way and reaches further), or null
@@ -277,8 +279,10 @@ export class Trains {
   onto(R, nx) {
     const L = R.legs[R.legs.length - 1];
     L.sOut = R.s;
-    // (a step in height where the pieces meet, a portal's ramp the map leaves out: eased away over the new piece)
-    const dy = (nx.dy || 0) + (L.ramp ? rampY(L.ramp, R.s) : 0);
+    // (a step in height where the pieces meet, a portal's ramp the map leaves out: eased away over the new piece.
+    // nx.dy is measured from where the train really is, a ramp still easing on this piece included: adding that
+    // again doubled it at every join, and trains drifted tens of metres off their track, deep into the rock)
+    const dy = nx.dy || 0;
     R.legs.push({ t: nx.t, T: nx.T, rail: nx.t.rail, dir: nx.dir, sIn: nx.s, ramp: Math.abs(dy) > 0.05 ? { dy, s0: nx.s, len: Math.max(120, Math.abs(dy) * 14) } : null });
     R.s = nx.s; R.dir = nx.dir; R.t = nx.t; R.T = nx.T; R.rail = nx.t.rail;
     // (only as many pieces behind as the train is long)

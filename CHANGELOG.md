@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-21
+
+### Fixed
+- Trains no longer sink tens of metres into the rock under their tunnels, or rise above them, after running from one piece of track to the next. A height step between two pieces was counted twice whenever the train was still easing over an earlier step, so it doubled at every join: one Keio Inokashira train ran 67 m below its tunnel. Each step is now counted once.
+- The subway outside view watches from inside the tunnel wherever the train runs within its tunnel, including on sloped sections between tunnel levels. Before, any slope switched it to the street-level camera, looking down at the ground above the train.
+
 ## [0.4.2] - 2026-12-21
 
 ### Fixed
@@ -389,7 +395,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.3.0...v0.4.0
