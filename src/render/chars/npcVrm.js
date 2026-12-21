@@ -43,10 +43,12 @@ const smooth = (cur, to, k) => cur + (to - cur) * k;
 
 // ---------------------------------------------------------------- templates
 const LEAN_ATTRS = ['position', 'normal', 'uv', 'skinIndex', 'skinWeight'];
-function mergeByMaterial(root) {
+// keepShapes: leave meshes with morph targets (the face's expressions) as they are
+export function mergeByMaterial(root, keepShapes = false) {
   const groups = new Map();
   root.traverse((o) => {
     if (!o.isSkinnedMesh || o.userData.ink) return;
+    if (keepShapes && Object.keys(o.geometry.morphAttributes || {}).length) return;
     let mat = o.material;
     if (Array.isArray(mat)) mat = mat.find((m) => !m.isOutline) || mat[0]; // MToon's own outline: the ink twin replaces it
     const key = `${mat.uuid}|${o.skeleton.uuid}|${o.bindMatrix.elements.map((x) => x.toFixed(4)).join(',')}|${o.matrixWorld.elements.map((x) => x.toFixed(4)).join(',')}`;
@@ -691,10 +693,10 @@ export class NearCrowd {
   }
   get K() {
     const q = this.view.app?.quality;
-    if (this.lite) return q === 'low' ? 0 : q === 'ultra' ? 40 : q === 'high' ? 30 : 18;
-    return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : 9;
+    if (this.lite) return q === 'low' ? 0 : q === 'ultra' ? 40 : q === 'high' ? 30 : q === 'mobile' ? 10 : 18;
+    return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : q === 'mobile' ? 5 : 9;
   }
-  get KF() { return this.lite ? 0 : this.view.app?.quality === 'low' ? 5 : MAX_F; }
+  get KF() { const q = this.view.app?.quality; return this.lite ? 0 : q === 'low' || q === 'mobile' ? 5 : MAX_F; }
 
   begin() {
     this.nc = 0; this.created = 0; this.now = performance.now() / 1000;

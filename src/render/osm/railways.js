@@ -551,6 +551,8 @@ export class Railways {
     for (const [G, m, sh] of [[floor, MM.floor], [guide, MM.tactile], [stairG, MM.stair], [walls, MM.hallWall], [ceil, MM.ceil], [lamps, MM.light], [plat, MM.concrete, true], [platEdge, MM.tactile], [hall, MM.hallWall], [hallCeil, MM.ceil], [hallLamps, MM.light], [canopy, MM.canopy, true], [pit, MM.pit], [glassG, MM.glass], [frame, MM.steel]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
     for (const b of boards) g.add(b);
     for (const m of signs) g.add(m);
+    // (each board and sign is a draw of its own, with its own texture: drawn only near you, see update)
+    (this.small ||= []).push(...boards.map((o) => [o, g]), ...signs.map((o) => [o, g]));
     // a grid over the floors (16 m cells → [floor, segment] pairs): what's under a point, found in a few tests
     const grid = new Map();
     floors.forEach((f, fi) => {
@@ -603,6 +605,13 @@ export class Railways {
       let bi = -1, bd = Infinity;
       this.queue.forEach(([t], i) => { if (!t.box) return; const d = Math.hypot((t.box[0] + t.box[1]) / 2 - camPos.x, (t.box[2] + t.box[3]) / 2 - camPos.z); if (d < bd) { bd = d; bi = i; } });
       if (bi >= 0) { const [t, g] = this.queue.splice(bi, 1)[0]; try { this.buildNow(t, g); } catch (e) { console.warn('rail', e); } }
+    }
+    // the station boards and entrance signs only within reach of reading them (they'd be hundreds of draws)
+    if ((this.smallT = (this.smallT || 0) - dt) <= 0 && this.small?.length) {
+      this.smallT = 0.4;
+      const far = this.view.app?.quality === 'mobile' ? 90 : 160, p = new THREE.Vector3();
+      this.small = this.small.filter(([o, g]) => g.parent);
+      for (const [o] of this.small) { o.getWorldPosition(p); o.visible = Math.hypot(p.x - camPos.x, p.z - camPos.z) < far; }
     }
     this.trains.update(dt, info, camPos);
   }

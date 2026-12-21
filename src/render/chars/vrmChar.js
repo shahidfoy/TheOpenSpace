@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { retargetKatanaVrm } from './katana.js';
 import { Hand } from './handIK.js';
+import { mergeByMaterial } from './npcVrm.js';
 
 // Playable VRM characters (VRoid Hub models, see public/characters/CREDITS.txt) animated with Mixamo clips retargeted
 // at load time onto the VRM humanoid. The retarget follows three-vrm's Mixamo example: every Mixamo bone's rotation
@@ -219,6 +220,10 @@ export class VrmChar {
     VRMUtils.combineSkeletons?.(gltf.scene);
     VRMUtils.rotateVRM0(vrm);             // VRM 0.x faces -Z; face +Z like everything else
     vrm.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    // one draw per material, not one per piece (a VRoid head of hair is ~100 pieces of one material on one
+    // skeleton); the face keeps its own meshes for the expressions
+    vrm.scene.updateMatrixWorld(true);
+    try { mergeByMaterial(vrm.scene, true); } catch (e) { console.warn('vrm merge failed', e); }
     try { inkOutline(vrm); } catch (e) { console.warn('vrm outline failed', e); }
     vrm.scene.updateMatrixWorld(true);
     const pack = await packP;

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import { propMaterial, glossyMaterial } from '../osm/osmShaders.js';
 import { boatModel, setBoatLook } from '../water/boats.js';
 
@@ -439,7 +440,74 @@ function kitInstance(T, spec, hq = null) {
   if (spec.roof && !hq) roofKit(T, spec.roof, inner, rig, add);
   root.userData.size = T.size.clone();
   root.userData.rig = rig;
+  if (!hq && T.tex?.length) farLod(T, root, rig, inner);
   return root;
+}
+
+// ---------------------------------------------------------------- the far car
+// A real car is ~40 meshes (one per material: badges, lamps, grilles, each wheel's tyre and rim …), so a street of
+// them is a thousand draw calls. Past a few tens of metres none of that reads: it becomes one mesh in vertex colours
+// (each textured part in its texture's average colour), wheels baked in, with only its paint (the car's own colour)
+// and its lamps (which light up at night) still apart. rig.lod(far) switches.
+const avgCols = new WeakMap();
+let simplifyReady = false;
+MeshoptSimplifier.ready.then(() => { simplifyReady = true; });
+function avgColor(mat) {
+  if (avgCols.has(mat)) return avgCols.get(mat);
+  const c = mat.color ? mat.color.clone() : new THREE.Color(1, 1, 1), img = mat.map?.image;
+  if (img) try {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 4;
+    const x = cv.getContext('2d', { willReadFrequently: true });
+    x.drawImage(img, 0, 0, 4, 4);
+    const d = x.getImageData(0, 0, 4, 4).data;
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i < 64; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    c.multiply(new THREE.Color().setRGB(r / 4080, g / 4080, b / 4080, THREE.SRGBColorSpace));
+  } catch { /* (an unreadable image: the material's own colour) */ }
+  avgCols.set(mat, c);
+  return c;
+}
+function farLod(T, root, rig, inner) {
+  const lamps = new Set(Object.values(rig.lights)), detail = [];
+  root.updateMatrixWorld(true);
+  if (!T.far) {
+    const geos = [], m = new THREE.Matrix4(), toInner = inner.matrixWorld.clone().invert();
+    root.traverse((o) => {
+      if (!o.isMesh || lamps.has(o.material) || o.material === rig.paint) return;
+      const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, n = src.attributes.position.count;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', src.attributes.position.clone());
+      g.setAttribute('normal', src.attributes.normal ? src.attributes.normal.clone() : new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      const col = new Float32Array(n * 3), mc = o.material.vertexColors ? (o.material.color || new THREE.Color(1, 1, 1)) : avgColor(o.material), vc = o.material.vertexColors && src.attributes.color;
+      for (let i = 0; i < n; i++) {
+        col[i * 3] = mc.r * (vc ? vc.getX(i) : 1); col[i * 3 + 1] = mc.g * (vc ? vc.getY(i) : 1); col[i * 3 + 2] = mc.b * (vc ? vc.getZ(i) : 1);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.applyMatrix4(m.multiplyMatrices(toInner, o.matrixWorld)); // (into the body's frame: it pitches and rolls with it)
+      geos.push(g);
+    });
+    T.far = geos.length ? mergeGeometries(geos) : null;
+    if (T.far && simplifyReady) try {
+      // welded, then cut to about a fifth (a real car is ~25k triangles: far off, a few thousand read the same)
+      const w = mergeVertices(T.far, 1e-4), idx = new Uint32Array(w.index.array), pos = new Float32Array(w.attributes.position.array);
+      const [cut] = MeshoptSimplifier.simplify(idx, pos, 3, Math.max(600, Math.floor(idx.length / 15) * 3), 0.03, []);
+      w.setIndex(new THREE.BufferAttribute(cut, 1));
+      T.far.dispose(); T.far = w;
+    } catch (e) { console.warn('far car', e); }
+    if (T.far) T.far.computeBoundingSphere();
+  }
+  root.traverse((o) => { if (o.isMesh && !lamps.has(o.material) && o.material !== rig.paint) detail.push(o); });
+  if (!T.far) return;
+  const far = new THREE.Mesh(T.far, surfMat('far'));
+  far.castShadow = true; far.receiveShadow = true; far.visible = false;
+  inner.add(far);
+  rig.isFar = false;
+  rig.lod = (on) => {
+    if (on === rig.isFar) return;
+    rig.isFar = on; far.visible = on;
+    for (const o of detail) o.visible = !on;
+  };
 }
 
 // where the roof is: the middle of the body's highest skin (a real car has no anchor for it)

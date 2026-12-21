@@ -34,6 +34,9 @@ import { dropLoader } from './ui/dropLoader.js';
 const QUALITY = {
   ultra: { post: true, msaa: 4, maxPR: 2, bloomScale: 0.75, lens: true, ao: true },
   high: { post: true, msaa: 0, maxPR: 1.5, bloomScale: 0.5, lens: true, ao: true },
+  // MOBILE (a phone's default): the same look at a phone's means: a lower resolution held at 30 fps, a lighter bloom,
+  // a smaller city ring, fewer cars and people, far cars as one mesh each (see the 'mobile' cases across the views)
+  mobile: { post: true, msaa: 0, maxPR: 1.25, minPR: 0.6, bloomScale: 0.35, lens: false, ao: false, fps: 30 },
   low: { post: false, msaa: 0, maxPR: 1, bloomScale: 0.5, lens: false },
 };
 
@@ -65,7 +68,7 @@ async function boot() {
   const savedQ = localStorage.getItem('openspace_quality');
   const app = {
     state, renderer, mode: 'local', dev: params.has('dev'),
-    quality: QUALITY[savedQ] ? savedQ : (/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'high' : 'ultra'),
+    quality: QUALITY[savedQ] ? savedQ : (/Android|iPhone|iPad/i.test(navigator.userAgent) || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600) ? 'mobile' : 'ultra'),
   };
   app.input = createInput(app);
 
@@ -150,8 +153,10 @@ async function boot() {
     if (performance.now() < perf.cool) return;
     const max = Math.min(devicePixelRatio, q.maxPR);
     // ignore throttled background frame rates (< 20 fps): that's the browser, not the GPU
-    if (fps < 48 && fps > 20 && pr > 0.7) { pr = Math.max(0.7, pr - 0.15); applySize(); perf.cool = performance.now() + 3000; }
-    else if (fps > 58 && pr < max) { pr = Math.min(max, pr + 0.1); applySize(); perf.cool = performance.now() + 5000; }
+    // (a phone holds 30 fps: it gives up pixels under 28 and takes them back over 40)
+    const goal = q.fps || 60, minPR = q.minPR || 0.7;
+    if (fps < goal * 0.8 && fps > (q.fps ? 12 : 20) && pr > minPR) { pr = Math.max(minPR, pr - 0.15); applySize(); perf.cool = performance.now() + 3000; }
+    else if (fps > goal * (q.fps ? 1.35 : 0.97) && pr < max) { pr = Math.min(max, pr + 0.1); applySize(); perf.cool = performance.now() + 5000; }
     app.fps = fps;
   }
   addEventListener('resize', resize);
@@ -161,6 +166,7 @@ async function boot() {
     app.quality = q;
     try { localStorage.setItem('openspace_quality', q); } catch {}
     app.surfaceView.applyQuality();
+    app.earthView.applyQuality?.();
     makeComposer();
     resize();
   };

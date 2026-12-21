@@ -443,7 +443,7 @@ export class StreetProps {
     const cells = new Map(), meshes = new Map();
     this.vegMats ||= new Map();
     const q = this.quality?.() || 'ultra';
-    const lodD = q === 'ultra' ? 120 : q === 'high' ? 80 : q === 'medium' ? 40 : 0; // (m from the cell's edge)
+    const lodD = q === 'ultra' ? 120 : q === 'high' ? 80 : q === 'medium' || q === 'mobile' ? 40 : 0; // (m from the cell's edge)
     for (const [k, cnt] of counts) {
       const [ck, sp] = k.split('|'), P = V[sp];
       let cg = cells.get(ck);
