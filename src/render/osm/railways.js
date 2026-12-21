@@ -541,12 +541,25 @@ export class Railways {
       for (const q of T.P) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
       T.bb = [x0, x1, z0, z1];
     }
+  // is (x, z, y) inside a station hall (a tube stops exactly where a hall begins, so there's no gap between)
+    const inHall = (x, z, y) => {
+      for (const H of halls) {
+        if (x < H.bb[0] || x > H.bb[1] || z < H.bb[2] || z > H.bb[3]) continue;
+        let k = 0, bd = Infinity;
+        H.sub.forEach((q, j) => { const d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd) { bd = d; k = j; } });
+        const q = H.sub[k], n = H.sn[k], dx = x - q.x, dz = z - q.z;
+        const along = q.s - H.sub[0].s + dx * n[1] - dz * n[0], o = dx * n[0] + dz * n[1];
+        if (along >= 0 && along <= H.len && Math.abs(o - H.mo) < H.hwH + 0.5 && Math.abs(y - H.sy[k]) < 3) return H;
+      }
+      return null;
+    };
     for (const T of TT) {
       const N = normals(T.P);
       ribbon(tunBed, T.P, N, T.y, -1.3, 1.3, -0.35, 1.2);
       rails(tunSteel, T.P, N, T.y, T.sub === 'rail' && narrow ? 1.067 : 1.435, 0);
       // each point's half-width to either side, and whether that side opens onto a neighbour
       const wl = T.P.map(() => TUN_W), wr = T.P.map(() => TUN_W), ol = T.P.map(() => 0), or = T.P.map(() => 0);
+      const hl = T.P.map(() => 0), hr = T.P.map(() => 0), hw = T.P.map(() => 0); // (how much higher the neighbour's box stands, at the midline)
       for (const O of TT) {
         if (O === T || O.bb[0] > T.bb[1] + TUN_NEAR || O.bb[1] < T.bb[0] - TUN_NEAR || O.bb[2] > T.bb[3] + TUN_NEAR || O.bb[3] < T.bb[2] - TUN_NEAR) continue;
         T.P.forEach((p, i) => {
@@ -561,46 +574,82 @@ export class Railways {
           if (!best || best.d > TUN_NEAR || best.d < 1 || Math.abs(best.y - T.y[i]) > 2.5) return;
           const o = (best.cx - p.x) * N[i][0] + (best.cz - p.z) * N[i][1];
           if (Math.abs(o) < best.d * 0.8) return; // (ahead or behind, not beside: a junction)
-          if (o > 0 && (!ol[i] || o / 2 < wl[i])) { wl[i] = o / 2; ol[i] = 1; }
-          if (o < 0 && (!or[i] || -o / 2 < wr[i])) { wr[i] = -o / 2; or[i] = 1; }
+          if (inHall(best.cx, best.cz, best.y)) { // (the neighbour's in a hall there, not a tube beside this one: wall it, to its height)
+            // (and the wall stands at the midline, as if shared: this side's roof reaches out to it over the hall)
+            if (o > 0 && !ol[i] && (!(hw[i] & 1) || o / 2 < wl[i])) { hl[i] = best.y - T.y[i]; wl[i] = Math.max(TUN_W, o / 2); hw[i] |= 1; }
+            if (o < 0 && !or[i] && (!(hw[i] & 2) || -o / 2 < wr[i])) { hr[i] = best.y - T.y[i]; wr[i] = Math.max(TUN_W, -o / 2); hw[i] |= 2; }
+            return;
+          }
+          if (o > 0 && (!ol[i] || o / 2 < wl[i])) { wl[i] = o / 2; ol[i] = 1; hl[i] = best.y - T.y[i]; }
+          if (o < 0 && (!or[i] || -o / 2 < wr[i])) { wr[i] = -o / 2; or[i] = 1; hr[i] = best.y - T.y[i]; }
         });
       }
-      // each segment's part outside the halls (a tube stops exactly where a hall begins, so there's no gap between)
-      const inHall = (x, z, y) => {
-        for (const H of halls) {
-          if (x < H.bb[0] || x > H.bb[1] || z < H.bb[2] || z > H.bb[3]) continue;
-          let k = 0, bd = Infinity;
-          H.sub.forEach((q, j) => { const d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd) { bd = d; k = j; } });
-          const q = H.sub[k], n = H.sn[k], dx = x - q.x, dz = z - q.z;
-          const along = q.s - H.sub[0].s + dx * n[1] - dz * n[0], o = dx * n[0] + dz * n[1];
-          if (along >= 0 && along <= H.len && Math.abs(o - H.mo) < H.hwH + 0.5 && Math.abs(y - H.sy[k]) < 3) return H;
-        }
-        return null;
-      };
       const lerpP = (i, f) => { const a = T.P[i], b = T.P[i + 1]; return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, s: a.s + (b.s - a.s) * f }; };
       const lerp = (A, i, f) => A[i] + (A[i + 1] - A[i]) * f;
       const inside = T.P.map((q, i) => inHall(q.x, q.z, T.y[i]));
       const at = (q, n, o, y) => [q.x + n[0] * o, y, q.z + n[1] * o];
       for (let i = 0; i + 1 < T.P.length; i++) {
         const A = inside[i], B = inside[i + 1];
-        if (A && B) continue;
         let f0 = 0, f1 = 1;
-        if (A || B) { // (crossing a hall's end: find where)
+        if (A && !B || B && !A) { // (crossing a hall's end: find where)
           let lo = 0, hi = 1;
           for (let it = 0; it < 12; it++) { const m = (lo + hi) / 2, q = lerpP(i, m); if (!!inHall(q.x, q.z, lerp(T.y, i, m)) === !!A) lo = m; else hi = m; }
           const f = (lo + hi) / 2, q = lerpP(i, f), H = A || B;
           if (A) f0 = f; else f1 = f;
-          H.cuts.push({ x: q.x, z: q.z, w: Math.max(lerp(wl, i, f), lerp(wr, i, f)) });
+          const nf = [lerp(N.map((v) => v[0]), i, f), lerp(N.map((v) => v[1]), i, f)], wL = lerp(wl, i, f), wR = lerp(wr, i, f);
+          H.cuts.push({ L: [q.x + nf[0] * wL, q.z + nf[1] * wL], R: [q.x - nf[0] * wR, q.z - nf[1] * wR] }); // (the tube's two edges there)
         }
+        // over a hall, a shared side's box still runs on beside it, where the box is wider than the hall: roof and
+        // floor that strip, from the hall's edge out to the midline (else it's open to the sky beside the hall)
+        if (A || B) {
+          const g0 = A ? 0 : f1, g1 = A && B ? 1 : A ? f0 : 1;
+          const a = lerpP(i, g0), b = lerpP(i, g1), na = N[i], nb = N[i + 1], ya = lerp(T.y, i, g0), yb = lerp(T.y, i, g1);
+          const edge = (q, n, y, sg, w) => { // (how far out the hall goes, this way: no further than w)
+            let lo = 0, hi = w;
+            if (inHall(q.x + n[0] * w * sg, q.z + n[1] * w * sg, y)) return w;
+            for (let it = 0; it < 10; it++) { const m = (lo + hi) / 2; if (inHall(q.x + n[0] * m * sg, q.z + n[1] * m * sg, y)) lo = m; else hi = m; }
+            return Math.max(0, lo - 0.6); // (the hall's wall stands 0.5 inside where inHall stops)
+          };
+          for (const [sg, O, W] of [[1, ol, wl], [-1, or, wr]]) {
+            if (!O[i] && !O[i + 1]) continue;
+            const wa = lerp(W, i, g0), wb = lerp(W, i, g1), ea = edge(a, na, ya, sg, wa), eb = edge(b, nb, yb, sg, wb);
+            if (ea >= wa - 0.05 && eb >= wb - 0.05) continue;
+            for (const [dy, up] of [[TUN_H, -1], [-0.4, 1]]) {
+              const q = [at(a, na, ea * sg, ya + dy), at(b, nb, eb * sg, yb + dy), at(b, nb, wb * sg, yb + dy), at(a, na, wa * sg, ya + dy)];
+              if (sg * up > 0) tun.quad(q[0], q[1], q[2], q[3], [0, 1, 0]); else tun.quad(q[3], q[2], q[1], q[0], [0, 1, 0]);
+            }
+          }
+        }
+        if (A && B) continue;
         const a = lerpP(i, f0), b = lerpP(i, f1), na = N[i], nb = N[i + 1], ya = lerp(T.y, i, f0), yb = lerp(T.y, i, f1);
         const wla = lerp(wl, i, f0), wlb = lerp(wl, i, f1), wra = lerp(wr, i, f0), wrb = lerp(wr, i, f1);
         const v0 = a.s / 4, v1 = b.s / 4;
         // floor and roof, right edge to left edge
-        tun.quad(at(a, na, wla, ya - 0.4), at(b, nb, wlb, yb - 0.4), at(b, nb, -wrb, yb - 0.4), at(a, na, -wra, ya - 0.4), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
-        tun.quad(at(a, na, -wra, ya + TUN_H), at(b, nb, -wrb, yb + TUN_H), at(b, nb, wlb, yb + TUN_H), at(a, na, wla, ya + TUN_H), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
+        // (on a shared side each half runs a little past the midline: the two tracks' midlines don't quite meet on
+        // a curve, or where the tracks aren't parallel, and the slit between would show the sky)
+        const xl = (k, f) => lerp(wl, i, f) + (ol[k] ? 0.35 : 0), xr = (k, f) => lerp(wr, i, f) + (or[k] ? 0.35 : 0);
+        const Wla = xl(i, f0), Wlb = xl(i + 1, f1), Wra = xr(i, f0), Wrb = xr(i + 1, f1);
+        tun.quad(at(a, na, Wla, ya - 0.4), at(b, nb, Wlb, yb - 0.4), at(b, nb, -Wrb, yb - 0.4), at(a, na, -Wra, ya - 0.4), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
+        tun.quad(at(a, na, -Wra, ya + TUN_H), at(b, nb, -Wrb, yb + TUN_H), at(b, nb, Wlb, yb + TUN_H), at(a, na, Wla, ya + TUN_H), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
         // walls where nothing runs beside (either end of the segment open → no wall there)
-        if (!(ol[i] && ol[i + 1])) { const P0 = at(a, na, wla, 0), P1 = at(b, nb, wlb, 0); tun.quad([P0[0], ya - 0.4, P0[2]], [P1[0], yb - 0.4, P1[2]], [P1[0], yb + TUN_H, P1[2]], [P0[0], ya + TUN_H, P0[2]], [na[0], 0, na[1]]); }
-        if (!(or[i] && or[i + 1])) { const P0 = at(a, na, -wra, 0), P1 = at(b, nb, -wrb, 0); tun.quad([P1[0], yb - 0.4, P1[2]], [P0[0], ya - 0.4, P0[2]], [P0[0], ya + TUN_H, P0[2]], [P1[0], yb + TUN_H, P1[2]], [-na[0], 0, -na[1]]); }
+        // (beside a neighbour a little higher or lower, as where sharing begins or ends, the wall reaches up to its
+        // roof and down to its floor: no slit between the two boxes)
+        const up = (h) => TUN_H + Math.max(0, h[i], h[i + 1]), dn = (h) => -0.4 + Math.min(0, h[i], h[i + 1]); // (the whole step along the segment: what stands above the roof is out of sight)
+        if (!(ol[i] && ol[i + 1])) { const P0 = at(a, na, wla, 0), P1 = at(b, nb, wlb, 0); tun.quad([P0[0], ya + dn(hl), P0[2]], [P1[0], yb + dn(hl), P1[2]], [P1[0], yb + up(hl), P1[2]], [P0[0], ya + up(hl), P0[2]], [na[0], 0, na[1]]); }
+        if (!(or[i] && or[i + 1])) { const P0 = at(a, na, -wra, 0), P1 = at(b, nb, -wrb, 0); tun.quad([P1[0], yb + dn(hr), P1[2]], [P0[0], ya + dn(hr), P0[2]], [P0[0], ya + up(hr), P0[2]], [P1[0], yb + up(hr), P1[2]], [-na[0], 0, -na[1]]); }
+        // where the box is shared with a track a little higher or lower, the roofs (and floors) meet at the midline
+        // at two heights: close the step between them (each side closes the part above its roof, below its floor)
+        for (const [sg, O, h, wa, wb] of [[1, ol, hl, wla, wlb], [-1, or, hr, -wra, -wrb]]) {
+          if (!(O[i] && O[i + 1])) continue;
+          const P0 = at(a, na, wa, 0), P1 = at(b, nb, wb, 0);
+          const panel = (y0a, y1a, y0b, y1b) => { // (seen from both sides)
+            const q = [[P0[0], ya + y0a, P0[2]], [P1[0], yb + y0b, P1[2]], [P1[0], yb + y1b, P1[2]], [P0[0], ya + y1a, P0[2]]];
+            tun.quad(q[0], q[1], q[2], q[3], [na[0] * sg, 0, na[1] * sg]); tun.quad(q[1], q[0], q[3], q[2], [-na[0] * sg, 0, -na[1] * sg]);
+          };
+          const hi = Math.max(0, h[i], h[i + 1]), lo = Math.min(0, h[i], h[i + 1]);
+          if (hi > 0.02) panel(TUN_H, TUN_H + hi, TUN_H, TUN_H + hi);
+          if (lo < -0.02) panel(-0.4 + lo, -0.4, -0.4 + lo, -0.4);
+        }
       }
       // lights along a wall (the left one, else the right; none between three tracks)
       for (let i = 0; i < T.P.length; i += 2) {
@@ -616,9 +665,11 @@ export class Railways {
         const E = H.sub[k], n = H.sn[k], y0 = H.sy[k], t = [n[1], -n[0]];
         const gaps = [];
         for (const c of H.cuts) {
-          if (Math.hypot(c.x - E.x, c.z - E.z) > H.hwH + 6) continue;
-          const o = (c.x - E.x) * n[0] + (c.z - E.z) * n[1];
-          gaps.push([o - c.w, o + c.w]);
+          // (the opening is just the tube's width there: a tube shared on one side is wider on that side only)
+          const cx = (c.L[0] + c.R[0]) / 2, cz = (c.L[1] + c.R[1]) / 2;
+          if (Math.hypot(cx - E.x, cz - E.z) > H.hwH + 6) continue;
+          const oL = (c.L[0] - E.x) * n[0] + (c.L[1] - E.z) * n[1], oR = (c.R[0] - E.x) * n[0] + (c.R[1] - E.z) * n[1];
+          gaps.push([Math.min(oL, oR), Math.max(oL, oR)]);
         }
         gaps.sort((p, q) => p[0] - q[0]);
         const lo = H.mo - H.hwH, hi = H.mo + H.hwH, open = [];
