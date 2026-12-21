@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-21
+
+### Added
+- Every merge to `main` is tagged with its version and published as a GitHub Release automatically.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
@@ -325,6 +330,7 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shahidfoy/TheOpenSpace/releases/tag/v0.1.0

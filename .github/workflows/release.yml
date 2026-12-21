@@ -1,14 +1,21 @@
 name: Release
 
+# Runs for every tag: Tag (tag.yml) calls it after tagging a merge to main, and a tag pushed by hand starts it.
 on:
   push:
     tags: ['v*.*.*']
+  workflow_call:
+    inputs:
+      tag:
+        description: The vX.Y.Z tag to release
+        type: string
+        required: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -19,6 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -26,8 +34,9 @@ jobs:
 
       - name: Check the tag
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           VERSION="$(node -p "require('./package.json').version")"
           if [ "$TAG" != "v$VERSION" ]; then
             echo "::error::Tag $TAG does not match package.json version $VERSION. Bump the version in a PR first."; exit 1
@@ -36,19 +45,21 @@ jobs:
             echo "::error::$TAG is a lightweight tag. Use an annotated tag: git tag -a $TAG -m $TAG"; exit 1
           fi
           git fetch origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+          if ! git merge-base --is-ancestor "$(git rev-parse "$TAG^{commit}")" origin/main; then
             echo "::error::$TAG points at a commit that is not on main."; exit 1
           fi
 
       - run: npm ci
       - run: npm run build
       - name: Package the build
-        run: cd dist && zip -qr "../the-open-space-${GITHUB_REF_NAME}.zip" .
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: cd dist && zip -qr "../the-open-space-${TAG}.zip" .
 
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           PRERELEASE=""
           case "$TAG" in *-*) PRERELEASE="--prerelease" ;; esac

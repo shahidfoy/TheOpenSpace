@@ -65,16 +65,11 @@ under a new `## [X.Y.Z]` heading. The **version-bump** check (`.github/workflows
 disagrees, or if the CHANGELOG has no heading for the new version. Dependabot PRs can't bump the version, so their
 updates are merged through a PR of our own that does.
 
-To publish a release of a merged version (maintainers), tag the merge commit on `main` and push the tag:
-
-```bash
-git switch main && git pull
-git tag -a vX.Y.Z -m "vX.Y.Z"
-git push origin vX.Y.Z
-```
-
-The **Release** workflow checks that the tag matches `package.json` and sits on `main`, builds the game and
-publishes a GitHub Release with the built `dist/` attached and notes generated from the merged PRs.
+Merging to `main` releases the new version automatically. The **Tag** workflow (`.github/workflows/tag.yml`) tags
+the merge commit `vX.Y.Z` from `package.json`, then runs the **Release** workflow. That workflow checks the tag
+matches `package.json` and sits on `main`, builds the game and publishes a GitHub Release with the built `dist/`
+attached, with notes generated from the merged PRs. A version that already has a tag is skipped. Pushing an annotated
+`vX.Y.Z` tag by hand still starts a release too.
 
 Release tags are protected: once pushed, a `v*` tag can't be moved or deleted. If a release is broken, ship a
 new patch version instead of retagging.
