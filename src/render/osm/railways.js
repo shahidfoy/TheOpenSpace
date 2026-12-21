@@ -17,6 +17,7 @@ import { lineAt, loadLines } from './railLines.js';
 const LEVEL = 5;          // m per mapped level of a walkway
 const TUN0 = 8, TUN_STEP = 5; // the rail top of a layer -1 tunnel, and each layer below (m under the street)
 const CORR_W = 5, STAIR_W = 3.2, CORR_H = 3.3; // passage width, stair width, headroom (m)
+const TUN_W = 2.7, TUN_H = 5.4, TUN_NEAR = 9; // a tunnel's half-width and height; tracks nearer than TUN_NEAR share one
 const SEG = 8;            // track split (m) so it follows the ground
 const PLAT_Y = 1.1;       // platform above the rail top (m)
 const GC = 16;            // floor grid cell (m)
@@ -516,28 +517,65 @@ export class Railways {
         }
       }
     }
-    // ---- the tunnel tubes: a box seen from inside (floor, walls, roof), lights along one wall; none in a station hall
+    // ---- the tunnel tubes: a box seen from inside (floor, walls, roof), lights along one wall; none in a station hall.
+    // Tracks side by side underground (a double track is two ways ~4 m apart) share one box: no wall on the side
+    // toward the other, the floor and roof running to the midline between them (else each one's wall would cut
+    // through the train on the other)
     const tun = new Geo(), tunSteel = new Geo(), tunLight = new Geo(), tunBed = new Geo();
-    for (const T of tracks) {
-      if (!T.tunnel) continue;
+    const TT = tracks.filter((T) => T.tunnel);
+    for (const T of TT) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const q of T.P) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
+      T.bb = [x0, x1, z0, z1];
+    }
+    for (const T of TT) {
       const N = normals(T.P);
       ribbon(tunBed, T.P, N, T.y, -1.3, 1.3, -0.35, 1.2);
       rails(tunSteel, T.P, N, T.y, T.sub === 'rail' && narrow ? 1.067 : 1.435, 0);
+      // each point's half-width to either side, and whether that side opens onto a neighbour
+      const wl = T.P.map(() => TUN_W), wr = T.P.map(() => TUN_W), ol = T.P.map(() => 0), or = T.P.map(() => 0);
+      for (const O of TT) {
+        if (O === T || O.bb[0] > T.bb[1] + TUN_NEAR || O.bb[1] < T.bb[0] - TUN_NEAR || O.bb[2] > T.bb[3] + TUN_NEAR || O.bb[3] < T.bb[2] - TUN_NEAR) continue;
+        T.P.forEach((p, i) => {
+          if (p.x < O.bb[0] - TUN_NEAR || p.x > O.bb[1] + TUN_NEAR || p.z < O.bb[2] - TUN_NEAR || p.z > O.bb[3] + TUN_NEAR) return;
+          let best = null;
+          for (let k = 0; k + 1 < O.P.length; k++) {
+            const a = O.P[k], b = O.P[k + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1;
+            const f = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / L2));
+            const cx = a.x + dx * f, cz = a.z + dz * f, d = Math.hypot(cx - p.x, cz - p.z);
+            if (!best || d < best.d) best = { d, cx, cz, y: O.y[k] + (O.y[k + 1] - O.y[k]) * f };
+          }
+          if (!best || best.d > TUN_NEAR || best.d < 1 || Math.abs(best.y - T.y[i]) > 2.5) return;
+          const o = (best.cx - p.x) * N[i][0] + (best.cz - p.z) * N[i][1];
+          if (Math.abs(o) < best.d * 0.8) return; // (ahead or behind, not beside: a junction)
+          if (o > 0 && (!ol[i] || o / 2 < wl[i])) { wl[i] = o / 2; ol[i] = 1; }
+          if (o < 0 && (!or[i] || -o / 2 < wr[i])) { wr[i] = -o / 2; or[i] = 1; }
+        });
+      }
       for (let i0 = 0; i0 < T.P.length;) {
         if (T.open[i0]) { i0++; continue; }
         let i1 = i0;
         while (i1 + 1 < T.P.length && !T.open[i1 + 1]) i1++;
-        if (i1 > i0) {
-          const P = T.P.slice(i0, i1 + 1), n = N.slice(i0, i1 + 1), y = T.y.slice(i0, i1 + 1);
-          ribbon(tun, P, n, y, 2.4, -2.4, -0.4, 4);
-          wall(tun, P, n, y, -2.4, -0.4, 4.8, 1); wall(tun, P, n, y, 2.4, -0.4, 4.8, -1);
-          ribbon(tun, P, n, y, -2.4, 2.4, 4.8, 4);
-          for (let i = 0; i < P.length; i += 2) tunLight.box(P[i].x + n[i][0] * 2.3, y[i] + 3.4, P[i].z + n[i][1] * 2.3, 0.08, 0.1, 1.6, Math.atan2(n[i][0], n[i][1]) + Math.PI / 2);
+        for (let i = i0; i < i1; i++) {
+          const a = T.P[i], b = T.P[i + 1], na = N[i], nb = N[i + 1], ya = T.y[i], yb = T.y[i + 1];
+          const at = (q, n, o, y) => [q.x + n[0] * o, y, q.z + n[1] * o];
+          const v0 = a.s / 4, v1 = b.s / 4;
+          // floor and roof, right edge to left edge
+          tun.quad(at(a, na, wl[i], ya - 0.4), at(b, nb, wl[i + 1], yb - 0.4), at(b, nb, -wr[i + 1], yb - 0.4), at(a, na, -wr[i], ya - 0.4), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
+          tun.quad(at(a, na, -wr[i], ya + TUN_H), at(b, nb, -wr[i + 1], yb + TUN_H), at(b, nb, wl[i + 1], yb + TUN_H), at(a, na, wl[i], ya + TUN_H), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
+          // walls where nothing runs beside (either end of the segment open → no wall there)
+          if (!(ol[i] && ol[i + 1])) { const A = at(a, na, wl[i], 0), B = at(b, nb, wl[i + 1], 0); tun.quad([A[0], ya - 0.4, A[2]], [B[0], yb - 0.4, B[2]], [B[0], yb + TUN_H, B[2]], [A[0], ya + TUN_H, A[2]], [na[0], 0, na[1]]); }
+          if (!(or[i] && or[i + 1])) { const A = at(a, na, -wr[i], 0), B = at(b, nb, -wr[i + 1], 0); tun.quad([B[0], yb - 0.4, B[2]], [A[0], ya - 0.4, A[2]], [A[0], ya + TUN_H, A[2]], [B[0], yb + TUN_H, B[2]], [-na[0], 0, -na[1]]); }
+        }
+        // lights along a wall (the left one, else the right; none between three tracks)
+        for (let i = i0; i <= i1; i += 2) {
+          const side = !ol[i] ? 1 : !or[i] ? -1 : 0, q = T.P[i], n = N[i];
+          if (side) tunLight.box(q.x + n[0] * side * ((side > 0 ? wl[i] : wr[i]) - 0.1), T.y[i] + 3.6, q.z + n[1] * side * ((side > 0 ? wl[i] : wr[i]) - 0.1), 0.08, 0.1, 1.6, Math.atan2(n[0], n[1]) + Math.PI / 2);
         }
         i0 = i1 + 1;
       }
     }
-    for (const [G, m] of [[tun, MM.tunnel], [tunBed, MM.bed], [tunSteel, MM.rail], [tunLight, MM.light]]) { const o = G.mesh(m); if (o) g.add(o); }
+    for (const [G, m] of [[tun, MM.tunnel], [tunBed, MM.bed], [tunSteel, MM.rail], [tunLight, MM.light]]) { const o = G.mesh(m); if (o) { if (G === tun) o.userData.railSolid = true; g.add(o); } }
     // ---- entrances: a lit sign on a post beside each stair mouth (the street stays open round it)
     const signs = [];
     for (const E of entrances) {
@@ -548,7 +586,12 @@ export class Railways {
       m.position.set(sx, y0 + 2.55, sz); m.rotation.y = Math.atan2(dx, dz);
       signs.push(m);
     }
-    for (const [G, m, sh] of [[floor, MM.floor], [guide, MM.tactile], [stairG, MM.stair], [walls, MM.hallWall], [ceil, MM.ceil], [lamps, MM.light], [plat, MM.concrete, true], [platEdge, MM.tactile], [hall, MM.hallWall], [hallCeil, MM.ceil], [hallLamps, MM.light], [canopy, MM.canopy, true], [pit, MM.pit], [glassG, MM.glass], [frame, MM.steel]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
+    for (const [G, m, sh] of [[floor, MM.floor], [guide, MM.tactile], [stairG, MM.stair], [walls, MM.hallWall], [ceil, MM.ceil], [lamps, MM.light], [plat, MM.concrete, true], [platEdge, MM.tactile], [hall, MM.hallWall], [hallCeil, MM.ceil], [hallLamps, MM.light], [canopy, MM.canopy, true], [pit, MM.pit], [glassG, MM.glass], [frame, MM.steel]]) {
+      const o = G.mesh(m, sh);
+      if (!o) continue;
+      if (G === walls || G === ceil || G === plat || G === hall || G === hallCeil) o.userData.railSolid = true; // (what a camera down there can't see through: the ride's outside view checks its sight of the train against these)
+      g.add(o);
+    }
     for (const b of boards) g.add(b);
     for (const m of signs) g.add(m);
     // (each board and sign is a draw of its own, with its own texture: drawn only near you, see update)
