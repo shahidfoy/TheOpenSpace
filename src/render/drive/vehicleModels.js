@@ -160,9 +160,13 @@ function toFloat(a) {
 
 // each asset → merged geometries: base (own colours), paint (white, tinted per car), one per light, one per wheel;
 // turned to face -z (the file's front is +z)
+// files built front to -z by mistake (their front door and windscreen were at -z): turned the other way here, so a
+// rebuild without the original download isn't needed. The Erga city bus drove along backwards.
+const BUILT_BACKWARDS = new Set(['erga']);
 function convertKit(scene) {
   scene.updateMatrixWorld(true);
-  const out = {}, turn = new THREE.Matrix4().makeRotationY(Math.PI), m = new THREE.Matrix4(), inv = new THREE.Matrix4();
+  const out = {}, half = new THREE.Matrix4().makeRotationY(Math.PI), none = new THREE.Matrix4(), m = new THREE.Matrix4(), inv = new THREE.Matrix4();
+  let turn = half;
   const prep = (o, M) => {
     const mat0 = Array.isArray(o.material) ? o.material[0] : o.material, mn = mat0?.name || '';
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
@@ -192,6 +196,7 @@ function convertKit(scene) {
   };
   for (const root of scene.children) {
     if (!root.name.startsWith('asset_')) continue;
+    turn = BUILT_BACKWARDS.has(root.name.slice(6)) ? none : half;
     inv.copy(root.matrixWorld).invert();
     const parts = {}, wheels = new Map(), texParts = {};
     let paintCol = null;
@@ -252,9 +257,28 @@ function convertKit(scene) {
     }
     T.size = box.getSize(new THREE.Vector3());
     T.box = box.clone();
+    if (T.wheels.length >= 3) addMissingLamps(T); // (cars, vans, buses and trucks: bikes have their own)
     out[root.name.slice(6)] = T;
   }
   return out;
+}
+
+// a model whose file has no headlights or no tail lights (the bus, the box truck, some real cars): a pair of lamps
+// on its front or rear face, at lamp height near the corners, so every car lights up at night and shows its brakes
+function addMissingLamps(T) {
+  const b = T.box, H = b.max.y - b.min.y, W = b.max.x - b.min.x, big = H > 2.4;
+  const y = b.min.y + (big ? 0.6 : Math.min(0.72, H * 0.45)), x = W / 2 - (big ? 0.3 : 0.28);
+  const lamp = (key, z, sz, w, h) => {
+    if (T.lights[key]) return;
+    const geos = [-x, x].map((px) => new THREE.BoxGeometry(w, h, 0.05).toNonIndexed().translate(px, y, z + sz * 0.02));
+    const g = mergeGeometries(geos);
+    for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
+    T.lights[key] = g;
+    (T.synth ||= new Set()).add(key); // (dark until lit: by day the model's own painted lamps show)
+    T.anchors[key] = [-x, x].map((px) => new THREE.Vector3(px, y, z + sz * 0.05));
+  };
+  lamp('head', b.min.z, -1, big ? 0.36 : 0.3, big ? 0.2 : 0.11);
+  lamp('brake', b.max.z, 1, big ? 0.2 : 0.26, big ? 0.3 : 0.1);
 }
 
 // a fresh rigged vehicle: its own paint and light materials (switched per car), shared geometry
@@ -406,7 +430,7 @@ function kitInstance(T, spec, hq = null) {
   body.position.y = 0.55; inner.position.y = -0.55; // the body pitches and rolls about a point near the axles
   body.add(inner); root.add(body);
   const add = (geo, mat, parent, shadow = true) => { const o = new THREE.Mesh(geo, mat); o.castShadow = shadow; o.receiveShadow = true; parent.add(o); return o; };
-  const rig = { body, wheels: [], rotors: [], lights: {}, paint: null, anchors: T.anchors, seat: T.seat, spin: 0 };
+  const rig = { body, wheels: [], rotors: [], lights: {}, paint: null, anchors: T.anchors, seat: T.seat, spin: 0, synth: T.synth || null };
   if (hq) { add(hq.geo, hq.mat, inner); rig.paint = toon({ color: spec.color }, 'veh-paint'); } // (paint colour: kept for callers, the body has its own)
   else {
     if (T.base) add(T.base, sharedBase(), inner);
@@ -416,7 +440,7 @@ function kitInstance(T, spec, hq = null) {
     for (const P of T.tex || []) add(P.geo, texMat(P.mat), inner);
   }
   for (const [k, g] of Object.entries(T.lights)) {
-    const mat = toon({ emissive: new THREE.Color(...(LIGHT_EMIT[k] || [1, 1, 1])), emissiveIntensity: 0 }, 'veh-light');
+    const mat = toon({ emissive: new THREE.Color(...(LIGHT_EMIT[k] || [1, 1, 1])), emissiveIntensity: 0, ...(T.synth?.has(k) ? { color: 0x1c1c1e } : {}) }, 'veh-light');
     rig.lights[k] = mat;
     add(g, mat, inner, false);
   }
