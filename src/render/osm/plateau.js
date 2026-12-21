@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { propMaterial, roadMaterial } from './osmShaders.js';
 import { loadKitFile } from './streetKit.js';
+import { Builder } from '../veg/foliage.js';
+import { vegKit, loadVeg } from './vegetation.js';
+import { ivyClimb, ivyDrape, growthRng } from '../veg/wallGrowth.js';
 import { WideFeed, WIDE_ASPECT } from './wideScreens.js';
 import { Signs } from './signs.js';
 import { LightPools } from './lightPools.js';
@@ -17,6 +20,8 @@ import { LightPools } from './lightPools.js';
 const D2R = Math.PI / 180;
 const BAND = 80;        // the blend from the zone's ground to the terrain, outside the zone (m): at least this wide,
 const MAX_BAND = 480;   // and wider where they're far apart (the survey and the terrain model disagree by up to ~12 m
+const IVY_NEAR = 220; // m: the green walls are drawn only within this of their chunk
+const VEG_NEAR = 160; // m: the surveyed trees' full models within this of their chunk, the light ones beyond
 const GRADE = 0.045;    // along an edge, one lift can't fit every side): as wide as a gentle street grade needs
 const LOAD = 3500;      // loaded within this far of a zone (m)
 const SINK = 0.04;
@@ -112,6 +117,10 @@ export class Plateau {
         const dx = Math.max(0, C.x0 - px, px - (C.x0 + C.size)), dz = Math.max(0, C.z0 - pz, pz - (C.z0 + C.size));
         const cast = Math.hypot(dx, dz) < SHADOW_NEAR;
         if (cast !== C.cast) { C.cast = cast; for (const m of C.casters) m.castShadow = cast; }
+        // its trees: the full plants within VEG_NEAR, the light ones beyond
+        const near = Math.hypot(dx, dz) < VEG_NEAR;
+        if (near !== C.vegNear) { C.vegNear = near; for (const [a, b] of C.lods || []) { a.visible = near; b.visible = !near; } }
+        if (C.ivy) C.ivy.visible = Math.hypot(dx, dz) < IVY_NEAR;
       }
     }
     if (screens) for (const f of this.feeds) f.update(dt, hour);
@@ -239,7 +248,93 @@ export class Plateau {
       if (m.castShadow) C.casters.push(m);
       z.group.add(m);
     }
+    const ivy = this.ivy(pieces, head.x0 * 7 + head.z0 * 13);
+    if (ivy) { z.group.add(ivy); C.ivy = ivy; }
+    if (data.trees?.length) C.lods = this.trees(z, data.trees);
     return C;
+  }
+  // the surveyed street trees, drawn as the game's own species (vegetation.js): Tokyo's avenue trees (zelkova,
+  // ginkgo), cherries and maples, the small ones as clipped shrubs; per species an instanced mesh for near and far
+  trees(z, T) {
+    loadVeg();
+    const K = vegKit();
+    if (!K) return null;
+    const mat = this.layer.props.foliage(), by = new Map();
+    const pick = (i, h) => {
+      if (h < 2.6) return 'shrub';
+      const r = Math.abs(Math.sin(i * 12.9898 + T[i * 5] * 0.31 + T[i * 5 + 2] * 0.17)) % 1;
+      const bloom = (this.layer.U?.uSeason?.value.y || 0) > 0.05;
+      return r < 0.42 ? 'zelkova' : r < 0.72 ? 'ginkgo' : r < 0.9 ? (bloom ? 'cherry_bloom' : 'cherry_leaf') : 'maple_jp';
+    };
+    for (let i = 0; i < T.length / 5; i++) { const sp = pick(i, T[i * 5 + 3]); if (K[sp]) (by.get(sp) || by.set(sp, []).get(sp)).push(i); }
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), Sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), Cc = new THREE.Color();
+    const lods = [];
+    for (const [sp, list] of by) {
+      const pair = ['geo', 'far'].map((lod) => {
+        const m = new THREE.InstancedMesh(K[sp][lod], mat, list.length);
+        m.name = `plateau-veg:${sp}:${lod}`; m.frustumCulled = false; m.receiveShadow = true;
+        m.castShadow = lod === 'geo' && K[sp].kind === 'tree';
+        m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3);
+        m.visible = lod === 'geo';
+        return m;
+      });
+      list.forEach((i, k) => {
+        const x = T[i * 5], y = T[i * 5 + 1], zz = T[i * 5 + 2], h = Math.max(1, T[i * 5 + 3]), w = T[i * 5 + 4];
+        const sh = K[sp].kind === 'tree' ? h * 1.05 : Math.max(0.9, h), sx = K[sp].kind === 'tree' ? sh * Math.min(1.3, Math.max(0.75, w / (sh * 0.7))) : Math.max(w, 0.9);
+        Q.setFromAxisAngle(up, (i * 2.399) % 6.28);
+        M.compose(P.set(x, y - 0.05, zz), Q, Sv.set(sx, sh, sx));
+        const v = 0.86 + 0.24 * Math.abs(Math.sin(i * 7.1));
+        Cc.setRGB(v * 0.98, v, v * 0.96);
+        for (const m of pair) { m.setMatrixAt(k, M); m.setColorAt(k, Cc); }
+      });
+      for (const m of pair) z.group.add(m);
+      lods.push(pair);
+    }
+    return lods;
+  }
+
+  // green walls on the surveyed buildings (src/render/veg/wallGrowth.js): ivy up from the pavement on some of their
+  // walls, vines down from the roof edge on others, one mesh per chunk
+  ivy(pieces, seed) {
+    if (!pieces?.length) return null;
+    const q = this.view.app?.quality || 'ultra', share = q === 'ultra' ? 1 : q === 'high' ? 0.75 : 0.45;
+    const B = new Builder(), R = growthRng(seed | 0);
+    const o = new THREE.Vector3(), along = new THREE.Vector3(), out = new THREE.Vector3();
+    let budget = Math.round(300 * share); // (patches per chunk: a few hundred triangles each)
+    // each building's outermost outline only (its upper bands are set back inside the floors below: ivy on them
+    // would grow inside the building): the widest pieces first, any piece standing inside one already taken skipped
+    const order = pieces.filter((p) => !p.span).sort((a, b) => (b.x1 - b.x0) * (b.z1 - b.z0) - (a.x1 - a.x0) * (a.z1 - a.z0));
+    const taken = [];
+    for (const p of order) {
+      const H = p.top - p.base, cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2;
+      if (budget <= 0) break;
+      if (H < 3.5 || taken.some((q) => cx > q.x0 && cx < q.x1 && cz > q.z0 && cz < q.z1)) continue;
+      taken.push(p);
+      const roll = R();
+      const climb = roll < 0.6, drape = !climb && roll < 0.95 && H > 7 && H < 60; // (towers keep their glass above the ivy)
+      if (!climb && !drape) continue;
+      const r = p.ring, n = r.length / 2;
+      const inside = (x, z) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = r[i * 2], zi = r[i * 2 + 1], xj = r[j * 2], zj = r[j * 2 + 1]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+      // its two longest walls at most
+      const edges = [];
+      for (let i = 0; i < n; i++) { const j = (i + 1) % n, L = Math.hypot(r[j * 2] - r[i * 2], r[j * 2 + 1] - r[i * 2 + 1]); if (L > 3) edges.push([L, i, j]); }
+      edges.sort((a, b) => b[0] - a[0]);
+      for (const [L, i, j] of edges.slice(0, 1 + (R() < 0.6 ? 1 : 0))) {
+        const ax = r[i * 2], az = r[i * 2 + 1], dx = (r[j * 2] - ax) / L, dz = (r[j * 2 + 1] - az) / L;
+        let nx = dz, nz = -dx;
+        if (inside(ax + dx * L / 2 + nx * 0.4, az + dz * L / 2 + nz * 0.4)) { nx = -nx; nz = -nz; }
+        const w = Math.min(L - 1, 4 + R() * 9), u = R() * (L - w);
+        along.set(dx, 0, dz); out.set(nx, 0, nz);
+        o.set(ax + dx * u + nx * 0.12, p.base - 0.05, az + dz * u + nz * 0.12);
+        budget--;
+        if (climb) ivyClimb(B, R, { o, along, out, w, h: Math.min(H - 0.3, 3 + R() * 9), cover: 1, size: 1.75, dense: 0.32 });
+        else ivyDrape(B, R, { o: o.clone(), along, out, w, h: H, reach: 0.2 + R() * 0.3, size: 1.5, dense: 0.4 });
+      }
+    }
+    if (!B.count) return null;
+    const m = new THREE.Mesh(B.geometry(), this.layer.props.foliage());
+    m.name = 'plateau-ivy'; m.frustumCulled = false; m.receiveShadow = true;
+    return m;
   }
   // the ground grid where neither a road surface nor a building covers it (a cell next to a covered one still gets
   // its quad, sunk a little, so no crack shows at a kerb or a wall foot)

@@ -1,18 +1,15 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { MeshoptSimplifier } from 'meshoptimizer';
+import { buildPlant } from '../veg/foliage.js';
+import { foliageAtlas } from '../veg/atlas.js';
 
 // THE WORLD'S VEGETATION: which plant grows where, and the plants themselves.
 //
-// Species (generated with Tripo3D, scripts/tripo-generate.mjs --veg; shrunk into public/veg by
-// scripts/build-vehicles.mjs --veg) are picked per plant from where it stands: the climate of its latitude and
-// longitude (tropics, deserts, the Mediterranean, temperate and boreal forest, Japan and East Asia), its height
-// above the sea against the local tree line (firs and pines up the mountains, nothing above the line), and what
-// placed it (a street tree, a park, a wood, the wild ground read from the satellite photo: osmWorker.js and
-// streetProps.js). Each species is drawn at two levels of detail: the model near you, a cut-down copy (meshopt)
-// further out.
+// Species (built at start-up from bark tubes and painted leaf cards: src/render/veg) are picked per plant from
+// where it stands: the climate of its latitude and longitude (tropics, deserts, the Mediterranean, temperate and
+// boreal forest, Japan and East Asia), its height above the sea against the local tree line (firs and pines up the
+// mountains, nothing above the line), and what placed it (a street tree, a park, a wood, the wild ground read from
+// the satellite photo: osmWorker.js and streetProps.js). Each species is drawn at two levels of detail: the full
+// plant near you, a dozen big cards further out.
 
 // h: the plant's usual height in metres (each one varies ±25 %); kind: tree, shrub or grass
 export const SPECIES = {
@@ -22,89 +19,21 @@ export const SPECIES = {
   cypress: { h: 12, kind: 'tree' }, olive: { h: 6, kind: 'tree' }, palm: { h: 12, kind: 'tree' },
   tropical: { h: 11, kind: 'tree' }, acacia: { h: 8, kind: 'tree' }, bamboo: { h: 9, kind: 'tree' },
   cactus: { h: 6, kind: 'shrub' }, scrub: { h: 1.3, kind: 'shrub' }, shrub: { h: 1.2, kind: 'shrub' },
-  grass: { h: 0.7, kind: 'grass' },
+  grass: { h: 0.7, kind: 'grass' }, flowering: { h: 1.1, kind: 'shrub' },
 };
-// the files: the earlier street set's trees live in public/hq under other names
-const FILE = { zelkova: 'tree_zelkova', ginkgo: 'tree_ginkgo', shrub: 'shrub' };
-const fileOf = (n) => (FILE[n] ? `hq/${FILE[n]}.glb` : `veg/${n}.glb`);
 
 let kit = null, pending = null;
 export function vegKit() { return kit; }
+// (kept a promise: the plants were downloaded models before; now they're built here, at the first ask)
 export function loadVeg() {
   if (pending) return pending;
-  const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).setDecoderConfig({ type: 'wasm' });
-  const loader = new GLTFLoader().setDRACOLoader(draco);
-  const out = {};
-  pending = MeshoptSimplifier.ready.then(() => Promise.all(Object.keys(SPECIES).map((n) =>
-    loader.loadAsync(`${import.meta.env.BASE_URL}${fileOf(n)}`)
-      .then((g) => { out[n] = plant(g.scene, SPECIES[n]); })
-      .catch(() => {}), // not generated (yet): that species is left out of the picks
-  ))).then(() => { if (Object.keys(out).length) kit = out; return kit; }).finally(() => draco.dispose());
+  try {
+    const map = foliageAtlas(), out = {};
+    for (const [n, sp] of Object.entries(SPECIES)) { const { geo, far } = buildPlant(n); out[n] = { geo, far, map, h: sp.h, kind: sp.kind, foliage: true }; }
+    kit = out;
+  } catch (e) { console.warn('vegetation failed to build', e); }
+  pending = Promise.resolve(kit);
   return pending;
-}
-
-// one model: its meshes in one geometry, standing on y = 0 around the origin, 1 m tall (instances scale it to the
-// species' height); and a cut-down copy (about a tenth of the triangles) for the distance
-function plant(scene, sp) {
-  scene.updateMatrixWorld(true);
-  const geos = []; let map = null;
-  scene.traverse((o) => {
-    if (!o.isMesh) return;
-    const g = o.geometry.clone();
-    for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a);
-    if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
-    g.applyMatrix4(o.matrixWorld);
-    geos.push(g);
-    map ||= (Array.isArray(o.material) ? o.material[0] : o.material)?.map || null;
-  });
-  const g = geos.length > 1 ? mergeGeometries(geos) : geos[0];
-  g.computeBoundingBox();
-  const b = g.boundingBox, hgt = b.max.y - b.min.y || 1;
-  g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
-  g.scale(1 / hgt, 1 / hgt, 1 / hgt);
-  if (!g.attributes.normal) g.computeVertexNormals();
-  g.computeBoundingSphere();
-  // near: at most ~4000 triangles (the older street trees were made for a few dozen per street, not thousands);
-  // far: a few hundred, by clustering (the leaf clumps are separate pieces, which meshopt's careful simplifier will
-  // not merge), enough for a tree's silhouette and colours at 100 m and more
-  const pos = new Float32Array(g.attributes.position.array);
-  const cut = (idx, tris, sloppy) => {
-    if (sloppy) return cluster(idx, pos, tris);
-    try {
-      const [r] = MeshoptSimplifier.simplify(idx, pos, 3, tris * 3, 0.02, []);
-      return r.length >= 9 ? r : idx;
-    } catch { return idx; }
-  };
-  let idx = new Uint32Array(g.index.array);
-  if (idx.length / 3 > 4500) { idx = cut(idx, 4000, false); g.setIndex(new THREE.BufferAttribute(idx, 1)); }
-  const far = g.clone();
-  far.setIndex(new THREE.BufferAttribute(cut(idx, sp.kind === 'tree' ? 320 : 140, true), 1));
-  return { geo: g, far, map, h: sp.h, kind: sp.kind };
-}
-
-// vertex clustering: every vertex snaps to the first vertex of its grid cell, triangles that collapse go; the grid
-// coarsens until at most `tris` are left (the model is 1 m tall, centred: cells from 1/40 m up)
-function cluster(idx, pos, tris) {
-  let best = idx;
-  for (let n = 40; n >= 4; n = Math.floor(n * 0.8)) {
-    const rep = new Map(), map = new Uint32Array(pos.length / 3), out = [], seen = new Set();
-    for (let v = 0; v < map.length; v++) {
-      const k = `${Math.floor((pos[v * 3] + 1) * n)},${Math.floor(pos[v * 3 + 1] * n)},${Math.floor((pos[v * 3 + 2] + 1) * n)}`;
-      let r = rep.get(k);
-      if (r === undefined) { r = v; rep.set(k, v); }
-      map[v] = r;
-    }
-    for (let i = 0; i < idx.length; i += 3) {
-      const a = map[idx[i]], b = map[idx[i + 1]], c = map[idx[i + 2]];
-      if (a === b || b === c || a === c) continue;
-      const k = a < b ? (a < c ? `${a},${b},${c}` : `${c},${a},${b}`) : (b < c ? `${b},${c},${a}` : `${c},${a},${b}`);
-      if (seen.has(k)) continue;
-      seen.add(k); out.push(a, b, c);
-    }
-    best = new Uint32Array(out);
-    if (out.length / 3 <= tris) break;
-  }
-  return best;
 }
 
 // ---------------------------------------------------------------- where what grows
@@ -157,10 +86,10 @@ export function speciesFor(ctx, elev, habitat, r, season = 0) {
   const line = treeLine(ctx.lat), up = elev / Math.max(1, line); // 1 at the tree line
   if (habitat === 'grass') return up > 1.25 ? null : has('grass') ? 'grass' : null;
   // (shrub: the clipped hedge in its planter box, for streets only; everywhere else the loose scrub)
-  if (habitat === 'planter') return one([['shrub', 1]]);
+  if (habitat === 'planter') return one([['shrub', 3], ['flowering', 1.2]]);
   if (habitat === 'shrub') {
     if (ctx.c === 'desert' && up < 0.6) return one([['scrub', 3], ['cactus', ctx.lon < -100 && ctx.lon > -118 ? 1.5 : 0]]);
-    return one([['scrub', 1]]);
+    return one([['scrub', 1], ['flowering', ctx.c === 'tundra' || ctx.c === 'boreal' ? 0.1 : 0.5]]);
   }
   // trees: none above the line; near it, only the hardy mountain conifers, stunted
   if (up > 1.0) return null;

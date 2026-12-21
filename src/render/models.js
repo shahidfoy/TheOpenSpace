@@ -6,6 +6,7 @@ import { PBR, ROCK_NORMAL, SUIT_GLOW } from './materials.js';
 import { buildMechRig, applyPose } from './mech/mechRig.js';
 import { locoPose, newPose } from './mech/swordAnim.js';
 import { loadLivery } from './mech/livery.js';
+import { paintShip } from './eden/livery.js';
 
 // Hero assets come from Blender GLBs (blender/build_models.py); the procedural
 // builders below are fallbacks with the same conventions (forward = +Z, up = +Y).
@@ -170,6 +171,7 @@ export function makeSkiff() {
   addPlumes(g, a, 0.36, 3.4);
   addShipFX(g, a);
   g.userData.muzzle = a.nose;
+  paintShip(g);
   const l = new THREE.PointLight(0xffc890, 3, 12, 2);
   l.position.set(0, 0.6, 4.4);
   g.add(l);

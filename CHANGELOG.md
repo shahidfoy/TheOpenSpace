@@ -6,7 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Eden, the mothership, is a hub you walk around. On the **Command Bridge** you walk up to the navigation table: a
+  galaxy hologram shows each destination's world, and the table lists every place you can go with a preview, its
+  activities and how to arrive. Pick a game mode and launch through a warp into the drop. Return with the new
+  **⌂ EDEN** button for an expedition report of the seeds, discoveries and research data (RD) you brought back.
+  The **Garden** grows those seeds in real time. The **Collection** has a glass case for every find. In the
+  **Research Lab** you analyse finds and spend RD on upgrades. In the **Hangar** you paint your Kestrel, and every
+  Kestrel you fly takes the paint. The **Quarters** have a lounge, bed, wardrobe, storage and a display shelf.
+  Press M for the deck plan. Open World is fully playable; Story, Survival and Creative are partial, and
+  Multiplayer, alien worlds and deep space are marked as planned.
+
 ### Changed
+- New plants everywhere. The generated tree, shrub and grass models are gone. Every species is now built in the game
+  from bark and hand-painted leaf cards in the street's anime style: crowns shade as one soft rounded mass, darker
+  inside and underneath, and sway in the wind. There are zelkova, ginkgo, cherry (in bloom in season), maple, pine,
+  fir, cypress, birch, oak, olive, palm, bamboo, acacia, cactus, hedges, flowering shrubs and grass. Shibuya's
+  surveyed street trees use them too, and city planters now get flowering shrubs.
+- Green walls. Ivy climbs the walls and vines trail from the rooftops on Earth's streets near you, including
+  Shibuya's surveyed buildings. Eden is overgrown: ivy covers the Garden's walls, curtains of vines hang in the Atrium
+  and the Quarters, and the working rooms have vines trailing from their tops. The Garden's lawns are full of grass,
+  ferns and flowering bushes, and its hydroponic towers hold real seedlings.
 - Singapore (the training sim's Marina Bay) has real glass too. Through the towers' curtain walls you see office
   floors (desks, screens, people, ceiling lights) with true depth, and behind the punched windows of the blocks there
   are flats with furniture and curtains. The glass is tinted and reflects the sky and the city by Fresnel, so it

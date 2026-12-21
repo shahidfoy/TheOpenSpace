@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { streetKit } from './streetKit.js';
+import { ivyProto } from '../veg/wallGrowth.js';
 
 // THE FACADE KIT: real 3D pieces on the building walls around you, lined up with the windows the facade shader
 // paints (the same storey heights, window boxes and bay counts, see FACADE in osmShaders.js), so up close a wall
@@ -25,6 +26,9 @@ import { streetKit } from './streetKit.js';
 const NEAR = 100;
 const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_lattice: 260, sf_canopy: 260,
   win_hood: 1400, win_grille: 700, corridor: 700, stair_jp: 160, of_ledge: 900, of_fin: 2600 };
+// ivy climbing the walls (4 m and 9 m stock patches) and vines spilling from the roof edges (src/render/veg)
+const IVY = { ivy_c4: { cap: 700, h: 4, kind: 'climb' }, ivy_c9: { cap: 500, h: 9, kind: 'climb' }, ivy_drape: { cap: 600, h: 6, kind: 'drape' } };
+let ivyGeo = null;
 const GLOW = new Set(['sf_frame', 'corridor']); // pieces with lit parts (the fascia's strip and downlights, corridor lights)
 const QSCALE = { low: 0.4, mobile: 0.35, high: 0.7, ultra: 1 }; // the share of each pool used, by the quality setting
 const SHADOW = new Set(['fescape_a', 'fescape_b']); // (balcony shadows would cost a second pass over thousands)
@@ -89,6 +93,18 @@ export class FacadeKit {
         P[name].push(m);
       }
     }
+    if (this.ivyMat) {
+      ivyGeo ||= Object.fromEntries(Object.entries(IVY).map(([k, v], i) => [k, ivyProto(v.kind, v.h, i + 1)]));
+      for (const [name, v] of Object.entries(IVY)) {
+        const m = new THREE.InstancedMesh(ivyGeo[name], this.ivyMat, v.cap);
+        m.name = `facade:${name}`; m.count = 0; m.frustumCulled = false;
+        m.castShadow = false; m.receiveShadow = true;
+        m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(v.cap * 3), 3);
+        m.userData.tint = true;
+        g.add(m);
+        P[name] = [m];
+      }
+    }
     t.mesh.add(g);
     return (t.facade = { g, P, at: null });
   }
@@ -117,6 +133,7 @@ export class FacadeKit {
     for (const list of Object.values(F.P)) for (const m of list) m.count = 0;
     const cap = {};
     for (const k in CAP) cap[k] = Math.floor(CAP[k] * F.q);
+    for (const k in IVY) cap[k] = Math.floor(IVY[k].cap * F.q);
     // the walls within reach, nearest first
     const near = [];
     for (let o = 0; o < W.length; o += 12) {
@@ -258,9 +275,42 @@ export class FacadeKit {
         }
       }
     }
+    if (F.P.ivy_c4) this.ivy(F, W, near, base, region, put, clear);
     for (const list of Object.values(F.P)) for (const m of list) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // green walls: ivy up from the pavement on some walls (never over a shopfront), vines down from the roof edge on
+  // others; more of both in the green cities (Tokyo's back streets, London), fewer in the dry ones
+  ivy(F, W, near, base, region, put, clear) {
+    const climb = region.asia ? 0.34 : region.uk ? 0.36 : region.americas ? 0.2 : 0.28, drape = climb * 0.6;
+    for (const [, o] of near) {
+      const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
+      const fl = W[o + 7], H = W[o + 9], b = W[o + 11], id = o / 12;
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 3 || H < 3) continue;
+      const dxu = (bx - ax) / L, dzu = (bz - az) / L, rot = Math.atan2(nx, nz), yb = base[b] ?? 0, r = hash(id, 77, 13);
+      let ti = 0;
+      const tint = () => { const v = 0.8 + hash(id, ti++, 5) * 0.32; return [v * (0.92 + hash(id, ti, 6) * 0.12), v, v * 0.94]; };
+      if (r < climb && !(fl & 2)) {
+        const hgt = Math.min(H - 0.4, 2.5 + hash(id, 3, 21) * 11), name = hgt > 6 ? 'ivy_c9' : 'ivy_c4', sy = Math.min(1.4, Math.max(0.6, hgt / IVY[name].h));
+        const cov = 0.35 + 0.65 * hash(id, 5, 22), n = Math.max(1, Math.round((L * cov) / 4.2)), u0 = hash(id, 6, 23) * L * (1 - cov);
+        for (let k = 0; k < n; k++) {
+          const u = Math.min(L - 1.5, Math.max(1.5, u0 + (k + 0.5) * (L * cov) / n)), x = ax + dxu * u, z = az + dzu * u;
+          if (!clear(b, x, z, 0, hgt)) continue;
+          put(name, x + nx * 0.02, yb - 0.05, z + nz * 0.02, rot, Math.min(1.3, Math.max(0.6, (L * cov) / n / 4.6)), tint(), sy);
+        }
+      } else if (r < climb + drape && H > 6) {
+        const n = Math.max(1, Math.round(L / 5.2)), sy = Math.min(1.3, Math.max(0.5, (H * (0.25 + hash(id, 8, 24) * 0.35)) / IVY.ivy_drape.h));
+        for (let k = 0; k < n; k++) {
+          if (n > 2 && hash(id, k, 25) < 0.3) continue;
+          const u = (k + 0.5) * L / n, x = ax + dxu * u, z = az + dzu * u;
+          if (!clear(b, x, z, H - sy * IVY.ivy_drape.h, H)) continue;
+          put('ivy_drape', x + nx * 0.02, yb + H, z + nz * 0.02, rot, Math.min(1.2, L / n / 5), tint(), sy);
+        }
+      }
     }
   }
 

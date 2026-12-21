@@ -29,6 +29,11 @@ coverage, no game assets used):
 - **Painted glass.** Windows get diagonal highlight streaks instead of photographic reflections.
 - **Night.** Navy and violet, with mixed warm, cool-white and neon-tinted windows.
 - **People.** Y2K street wear: loud jackets and sneakers, some dyed hair.
+- **Plants.** Lush and painted, never photographic. Trees are clouds of hand-painted leaf cards (`src/render/veg/`)
+  whose normals point out from the crown, so a crown shades as one soft mass: a lit top, a darker inside and
+  underside, a thin tinted outline on every leaf. Greens stay a little muted so signs keep the accent colour; blossom
+  and flowers are the exceptions. Ivy climbs walls in ragged fingers and vines trail from roof edges, as in the
+  overgrown back streets of the references.
 
 ### What the research says (Dec 2026)
 

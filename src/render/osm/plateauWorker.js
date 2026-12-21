@@ -207,11 +207,45 @@ function roadAttrs(L) {
   }
   return { road: { rd, jn, kind, mg, uv } };
 }
+// the survey's street trees, one feature each (trunk and crown may be separate pieces): their pieces (triangles
+// joined by shared corners) gathered by where they stand, each tree's foot, height and spread: [x, y, z, h, w] ...
+function vegTrees(L) {
+  const { pos, idx } = L, n = pos.length / 3;
+  const key = new Map(), parent = new Int32Array(n).map((_, i) => i);
+  const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  for (let i = 0; i < n; i++) {
+    const k = `${Math.round(pos[i * 3] * 20)},${Math.round(pos[i * 3 + 1] * 20)},${Math.round(pos[i * 3 + 2] * 20)}`;
+    const w = key.get(k);
+    if (w === undefined) key.set(k, i); else parent[find(i)] = find(w);
+  }
+  for (let t = 0; t < idx.length; t += 3) { const a = find(idx[t]); parent[find(idx[t + 1])] = a; parent[find(idx[t + 2])] = a; }
+  const box = new Map();
+  for (let i = 0; i < n; i++) {
+    const r = find(i), x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+    let b = box.get(r);
+    if (!b) box.set(r, (b = [x, y, z, x, y, z]));
+    else { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.min(b[2], z); b[3] = Math.max(b[3], x); b[4] = Math.max(b[4], y); b[5] = Math.max(b[5], z); }
+  }
+  // pieces whose centres are within 1.5 m of each other are one tree
+  const trees = [], grid = new Map();
+  for (const b of box.values()) {
+    const cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2, gk = `${Math.round(cx / 3)},${Math.round(cz / 3)}`;
+    let t = null;
+    for (let dx = -1; dx <= 1 && !t; dx++) for (let dz = -1; dz <= 1 && !t; dz++) {
+      for (const c of grid.get(`${Math.round(cx / 3) + dx},${Math.round(cz / 3) + dz}`) || []) if (Math.hypot(c.cx - cx, c.cz - cz) < 1.5) { t = c; break; }
+    }
+    if (!t) { t = { cx, cz, b: b.slice() }; trees.push(t); (grid.get(gk) || grid.set(gk, []).get(gk)).push(t); continue; }
+    for (let q = 0; q < 3; q++) { t.b[q] = Math.min(t.b[q], b[q]); t.b[q + 3] = Math.max(t.b[q + 3], b[q + 3]); }
+  }
+  const out = new Float32Array(trees.length * 5);
+  trees.forEach((t, i) => out.set([t.cx, t.b[1], t.cz, t.b[4] - t.b[1], Math.max(t.b[3] - t.b[0], t.b[5] - t.b[2])], i * 5));
+  return out;
+}
 async function unpack(url) {
   await MeshoptDecoder.ready;
   const { head, body } = await fetchChunk(url);
   const meshes = [], keep = [];
-  let off = 0, pieces = null;
+  let off = 0, pieces = null, trees = null;
   const put = (kind, L, idx, col, extra = {}) => { meshes.push({ kind, pos: L.pos, nrm: L.nrm, idx, col, ...extra }); };
   for (const k of ['bldg', 'road', 'frn', 'veg', 'brid']) {
     const m = head.layers[k];
@@ -226,6 +260,8 @@ async function unpack(url) {
       const [flat, solid] = split(L, (c) => MARK.has(c)), col = colours(L, FRN_COL);
       if (flat) put('mark', L, flat, col);
       if (solid) put('prop', L, solid, col);
+    } else if (k === 'veg') {
+      trees = vegTrees(L); // (drawn as the game's own plants: src/render/veg)
     } else {
       // (the road surfaces lit as flat ground, like the map's roads: their polygons' own normals would make the toon
       // ramp step from one to the next)
@@ -238,7 +274,8 @@ async function unpack(url) {
   }
   for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
   for (const p of pieces || []) keep.push(p.ring.buffer, p.tris.buffer);
-  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length }, meshes, pieces }, keep };
+  if (trees) keep.push(trees.buffer);
+  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length }, meshes, pieces, trees }, keep };
 }
 async function unpackGround(url) {
   const { head, body } = await fetchChunk(url);
