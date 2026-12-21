@@ -34,6 +34,43 @@ function unpack(url, ground = false) {
 }
 const GROUND = new THREE.Color(0x9c978e).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x85878f).convertSRGBToLinear();
 
+// The open ground of the survey (plazas, forecourts, lots: no road surface, no building on it) re-levelled from the
+// paved surfaces round it alone. The converter filled it from everything near, building bases too, so it could sit a
+// step below the pavement beside it; now it rises to meet the pavement and eases across between the kerbs round it.
+function levelOpenGround(G) {
+  const { n, H, M } = G, open = (k) => M[k] === 0;
+  const h = new Float32Array(n * n), fixed = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) { h[k] = H[k]; fixed[k] = M[k] & 1 ? 1 : 0; }
+  // seed: each open cell from the paved cells it reaches first (the highest of those met in the same pass)
+  let front = [];
+  for (let k = 0; k < n * n; k++) if (fixed[k]) front.push(k);
+  const seen = Uint8Array.from(fixed);
+  for (let pass = 0; pass < 40 && front.length; pass++) {
+    const next = [], best = new Map();
+    for (const k of front) {
+      const i = k % n, j = (k - i) / n;
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ii = i + a, jj = j + b;
+        if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+        const q = jj * n + ii;
+        if (seen[q] || !open(q)) continue;
+        best.set(q, Math.max(best.get(q) ?? -Infinity, h[k]));
+      }
+    }
+    for (const [q, v] of best) { h[q] = v; seen[q] = 1; next.push(q); }
+    front = next;
+  }
+  // then smoothed with the pavement held where it is (the open cells only), never below the kerb beside them
+  for (let it = 0; it < 24; it++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+    const k = j * n + i;
+    if (!seen[k] || fixed[k] || !open(k)) continue;
+    let s = 0, c = 0, lo = -Infinity;
+    for (const q of [k - 1, k + 1, k - n, k + n]) { if (M[q] & 2) continue; s += h[q]; c++; if (fixed[q]) lo = Math.max(lo, h[q]); }
+    if (c) h[k] = Math.max(lo, s / c);
+  }
+  for (let k = 0; k < n * n; k++) if (seen[k] && !fixed[k] && open(k)) H[k] = Math.max(0, Math.min(65535, Math.round(h[k])));
+}
+
 export class Plateau {
   constructor(layer) {
     this.layer = layer;
@@ -96,6 +133,7 @@ export class Plateau {
       // where the converter opened the buildings over a carriageway (carve.mjs): 1 m cells → the opening's top
       z.open = new Map((meta.open || []).map(([i, j, y]) => [i * 65536 + j, y]));
       z.ground = await unpack(base + 'ground.bin', true);
+      levelOpenGround(z.ground);
       z.group = new THREE.Group();
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));

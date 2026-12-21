@@ -48,6 +48,15 @@ function mats() {
     canopy: std({ color: 0xe8e8e4, metalness: 0.2, roughness: 0.5 }),
     glass: std({ color: 0x9fb8c4, metalness: 0.1, roughness: 0.1, transparent: true, opacity: 0.45 }),
     beam: std({ color: 0xb8b5ae }),
+    pit: (() => {
+      const c2 = document.createElement('canvas'); c2.width = 32; c2.height = 64;
+      const q = c2.getContext('2d');
+      for (let i = 0; i < 64; i++) { const v = 150 - i * 1.6; q.fillStyle = `rgb(${v},${v},${v - 4})`; q.fillRect(0, i, 32, 1); }
+      for (let i = 0; i < 64; i += 4) { q.fillStyle = 'rgba(20,20,22,0.55)'; q.fillRect(0, i, 32, 1); }
+      q.fillStyle = '#e0b400'; q.fillRect(0, 0, 32, 2);
+      const tx = new THREE.CanvasTexture(c2); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapT = THREE.ClampToEdgeWrapping; tx.flipY = false; // (the canvas top, the pavement edge, at v = 0)
+      return new THREE.MeshBasicMaterial({ map: tx, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: -2 });
+    })(),
   };
   return M;
 }
@@ -126,6 +135,46 @@ function wall(G, P, N, y, o, y0, y1, facing) {
     if (facing > 0) G.quad(q[1], q[0], q[3], q[2], n); else G.quad(q[0], q[1], q[2], q[3], n);
   }
 }
+// a wall along P at offset o from heights y0[i] up to y1[i] (skipped where it has no height)
+function wallTo(G, P, N, y0, y1, o, facing) {
+  for (let i = 0; i + 1 < P.length; i++) {
+    if (y1[i] - y0[i] < 0.02 && y1[i + 1] - y0[i + 1] < 0.02) continue;
+    const a = P[i], b = P[i + 1], na = N[i], nb = N[i + 1];
+    const A = [a.x + na[0] * o, a.z + na[1] * o], B = [b.x + nb[0] * o, b.z + nb[1] * o];
+    const n = [-na[0] * facing, 0, -na[1] * facing];
+    const t0 = Math.max(y0[i], y1[i]), t1 = Math.max(y0[i + 1], y1[i + 1]);
+    const q = [[A[0], y0[i], A[1]], [B[0], y0[i + 1], B[1]], [B[0], t1, B[1]], [A[0], t0, A[1]]];
+    if (facing > 0) G.quad(q[1], q[0], q[3], q[2], n); else G.quad(q[0], q[1], q[2], q[3], n);
+  }
+}
+// runs of true in a mask: [[first, last], …]
+function runs(mask) {
+  const out = [];
+  for (let i = 0; i < mask.length;) {
+    if (!mask[i]) { i++; continue; }
+    let j = i;
+    while (j + 1 < mask.length && mask[j + 1]) j++;
+    out.push([i, j]); i = j + 1;
+  }
+  return out;
+}
+// the subway sign over an entrance: 地下鉄 / SUBWAY, lit (a plain box, two faces)
+const SIGN_GEO = new THREE.BoxGeometry(0.9, 0.55, 0.12);
+let signM = null;
+function signMat() {
+  if (signM) return signM;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 160;
+  const g = c.getContext('2d');
+  g.fillStyle = '#123a6b'; g.fillRect(0, 0, 256, 160);
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'bold 58px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif'; g.fillText('地下鉄', 128, 62);
+  g.font = '600 30px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillText('SUBWAY', 128, 124);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const side = new THREE.MeshBasicMaterial({ color: 0x123a6b });
+  const face = new THREE.MeshBasicMaterial({ map: t });
+  signM = [side, side, side, side, face, face];
+  return signM;
+}
 // two steel rails (a top and two sides each) at gauge g, rail top at y + top
 function rails(G, P, N, y, gauge, top) {
   for (const side of [-1, 1]) {
@@ -180,6 +229,14 @@ export class Railways {
     const R = t.data.rail, lines = t.data.rd?.lines || [];
     const S = t.S, region = t.data.region || {};
     const gnd = (x, z) => this.layer.ground(t.x, t.y, x / S, z / S);
+    // the walkable surface as drawn at a tile point (the surveyed pavement in a PLATEAU zone, a road, else the ground)
+    const m0 = t.mesh || g, th = m0.rotation.y, cth = Math.cos(th), sth = Math.sin(th);
+    const surf = (x, z) => {
+      const g0 = gnd(x, z);
+      if (!t.mesh) return g0;
+      const s = this.view.standAtXZ(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, g0 + 3);
+      return s != null && Math.abs(s - g0) < 8 ? s : g0;
+    };
     const MM = mats();
     const tracks = []; // what trains run on: {P (dense), y[], kind, sub, tunnel}
     const floors = []; // what you can stand on below the street: corridors {P, N, y[], hw} and pads {x, z, ux, uz, hl, hw, y}
@@ -228,13 +285,59 @@ export class Railways {
     W.forEach((w, wi) => { for (const e of [0, w.P.length - 1]) { const k = key(w.P[e].x, w.P[e].z); if (!at.has(k)) at.set(k, []); at.get(k).push(wi); } });
     const depthOf = (w) => LEVEL * Math.max(1, Math.min(6, -(w.level ?? -1) || 1));
     const entrances = [];
+    const gates = (R?.stations || []).filter((st) => st.kind === 'entrance'); // the mapped station entrances
+    // is (x, z) on a carriageway (a stair never opens in the road: the pavement beside it, or not at all)
+    const CAR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'raceway', 'busway', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
+    const onCarriage = (x, z) => {
+      for (const L of lines) {
+        if (!CAR.has(L.cls) || L.bridge) continue;
+        const P = L.pts, r = (L.hw || 3) + 0.6;
+        for (let k = 0; k + 3 < P.length; k += 2) {
+          const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, LL = ex * ex + ez * ez || 1;
+          if (Math.min(ax, ax + ex) - r > x || Math.max(ax, ax + ex) + r < x || Math.min(az, az + ez) - r > z || Math.max(az, az + ez) + r < z) continue;
+          const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / LL));
+          if (Math.hypot(ax + ex * u - x, az + ez * u - z) < r) return true;
+        }
+      }
+      return false;
+    };
     for (const w of W) {
+      if (w.fixed) continue;
       if (!w.steps) { w.d0 = w.d1 = depthOf(w); continue; }
       // a stair: each end takes the depth of the flat walkway it joins, or comes up to the street
       const end = (e) => { const o = (at.get(key(w.P[e].x, w.P[e].z)) || []).map((i) => W[i]).filter((v) => v !== w && !v.steps); return o.length ? depthOf(o[0]) : null; };
       let a = end(0), b = end(w.P.length - 1);
-      if (a == null && b == null) { a = 0; b = depthOf(w); } else { a ??= 0; b ??= 0; }
-      if (a === b) b = a === 0 ? depthOf(w) : a; // (both ends the same: a short stair within one level)
+      // an end joined to nothing: up to the street only where a station entrance is mapped beside it; otherwise a stair
+      // within the station, ending in a passage the map leaves out (kept a storey under the street)
+      const mouth = (e) => gates.some((G) => Math.hypot(G.x - w.P[e].x, G.z - w.P[e].z) < 20) && !onCarriage(w.P[e].x, w.P[e].z) && !onCarriage(w.P[Math.min(w.P.length - 1, Math.max(0, e ? e - 1 : 1))].x, w.P[Math.min(w.P.length - 1, Math.max(0, e ? e - 1 : 1))].z);
+      const own = depthOf(w);
+      if (a == null) a = mouth(0) ? 0 : null;
+      if (b == null) b = mouth(w.P.length - 1) ? 0 : null;
+      if (a == null && b == null) { a = Math.max(3.6, own - LEVEL); b = own; }
+      else if (a == null) a = b === 0 ? own : Math.max(3.6, b - 3.5);
+      else if (b == null) b = a === 0 ? own : Math.max(3.6, a - 3.5);
+      if (a === b) b = a === 0 ? own : a; // (both ends the same: a short stair within one level)
+      // from the street, a real flight (rise 0.6 m a metre): a mapped stair steeper than that becomes the flight down
+      // from its mouth, its foot joined back to where the map has it end by a level passage. The flight's open top
+      // stays on the pavement: it turns to whichever way keeps it off the carriageway (none: no way in here)
+      if ((a === 0) !== (b === 0)) {
+        const e = a === 0 ? 0 : w.P.length - 1, f = w.P.length - 1 - e, depth = a === 0 ? b : a;
+        const M = w.P[e], F = w.P[f], len = F.s === M.s ? Math.abs(w.P[w.P.length - 1].s) : Math.abs(F.s - M.s);
+        if (depth / Math.max(0.1, len) > 0.65) {
+          const run = depth / 0.6, dx = F.x - M.x, dz = F.z - M.z, dl = Math.hypot(dx, dz) || 1;
+          const ux = dx / dl, uz = dz / dl, dirs = [[ux, uz], [-uz, ux], [uz, -ux], [-ux, -uz]];
+          const ok = dirs.find(([x, z]) => [1, 3, 5, 7].every((d) => !onCarriage(M.x + x * d, M.z + z * d)));
+          if (!ok) { if (a === 0) a = Math.max(3.6, b - 3.5); else b = Math.max(3.6, a - 3.5); }
+          else {
+            const B = { x: M.x + ok[0] * run, z: M.z + ok[1] * run };
+            w.P = dense([M.x, M.z, B.x, B.z], 2); a = 0; b = depth;
+            if (Math.hypot(B.x - F.x, B.z - F.z) > 1) {
+              const link = { steps: false, fixed: true, level: -1, pts: [B.x, B.z, F.x, F.z], P: dense([B.x, B.z, F.x, F.z], 4), d0: depth, d1: depth };
+              W.push(link);
+            }
+          }
+        }
+      }
       w.d0 = a; w.d1 = b;
       if (a === 0) entrances.push({ q: w.P[0], n: w.P[1] }); if (b === 0) entrances.push({ q: w.P[w.P.length - 1], n: w.P[w.P.length - 2] });
     }
@@ -264,11 +367,15 @@ export class Railways {
       for (let a = -n; a <= n; a++) for (let b = -n; b <= n; b++) { const L = J.get(`${cx + a},${cz + b}`); if (L) for (let j = 0; j < L.length; j += 2) if (Math.hypot(L[j] - x, L[j + 1] - z) < r) return true; }
       return false;
     };
-    const guide = new Geo();
+    const guide = new Geo(), pit = new Geo(), glassG = new Geo(), frame = new Geo();
     for (const w of W) {
       const P = w.P, N = normals(P), L = P[P.length - 1].s || 1;
       // the floor eases between its end depths along a stair; a passage keeps its level (under the street above it)
-      const y = P.map((q) => gnd(q.x, q.z) - (w.d0 + ((w.d1 - w.d0) * q.s) / L));
+      const gy = P.map((q) => surf(q.x, q.z)); // (measured from the pavement as drawn: a passage never breaks through it)
+      const y = P.map((q, i) => gy[i] - (w.d0 + ((w.d1 - w.d0) * q.s) / L));
+      // below the street only: walls up to the pavement, the ceiling only where there's headroom under it
+      const top = y.map((v, i) => Math.min(v + CORR_H, gy[i] - 0.02));
+      const covered = y.map((v, i) => v + CORR_H <= gy[i] - 0.25);
       const hw = (w.steps ? STAIR_W : CORR_W) / 2;
       ribbon(w.steps ? stairG : floor, P, N, y, -hw, hw, 0, w.steps ? 0.3 : 1.2);
       const open = P.map((q) => nearJ(q.x, q.z, CORR_W * 0.75 + 0.5));
@@ -277,12 +384,40 @@ export class Railways {
         let i1 = i0 + 1;
         while (i1 + 1 < P.length && !(open[i1] && open[i1 + 1])) i1++;
         const p = P.slice(i0, i1 + 1), n = N.slice(i0, i1 + 1), yy = y.slice(i0, i1 + 1);
-        wall(walls, p, n, yy, -hw, 0, CORR_H, 1); wall(walls, p, n, yy, hw, 0, CORR_H, -1);
+        const tt = top.slice(i0, i1 + 1);
+        wallTo(walls, p, n, yy, tt, -hw, 1); wallTo(walls, p, n, yy, tt, hw, -1);
         i0 = i1;
       }
       if (!w.steps) ribbon(guide, P, N, y, -0.15, 0.15, 0.012, 0.3); // the yellow guide blocks down the middle
-      ribbon(ceil, P, N, y, hw, -hw, CORR_H, 2);
-      if (!w.steps) for (let i = 0; i < P.length; i += 2) lamps.box(P[i].x, y[i] + CORR_H - 0.06, P[i].z, 0.5, 0.05, 1.8, Math.atan2(N[i][0], N[i][1]));
+      for (const [a, b] of runs(covered)) ribbon(ceil, P.slice(a, b + 1), N.slice(a, b + 1), y.slice(a, b + 1), hw, -hw, CORR_H, 2);
+      if (!w.steps) for (let i = 0; i < P.length; i += 2) if (covered[i]) lamps.box(P[i].x, y[i] + CORR_H - 0.06, P[i].z, 0.5, 0.05, 1.8, Math.atan2(N[i][0], N[i][1]));
+      // the stairwell open to the sky: seen from the pavement as steps going down into the dark, a waist-high glass
+      // balustrade in a steel frame along its sides and across its far end (the near end is the way in)
+      if (w.steps) for (const [a, b] of runs(covered.map((c) => !c))) {
+        if (b <= a) continue;
+        const p = P.slice(a, b + 1), n = N.slice(a, b + 1), g0 = gy.slice(a, b + 1);
+        // which end is the way in (the shallow one)
+        const inAtStart = y[a] - gy[a] > y[b] - gy[b];
+        const L0 = p[0].s, L1 = p[p.length - 1].s || 1;
+        for (let i = 0; i + 1 < p.length; i++) {
+          const A = p[i], B = p[i + 1], na = n[i], nb = n[i + 1];
+          const va = (A.s - L0) / (L1 - L0 || 1), vb = (B.s - L0) / (L1 - L0 || 1);
+          const ua = inAtStart ? va : 1 - va, ub = inAtStart ? vb : 1 - vb;
+          // (wound to face up: seen from the pavement only, so from the stair the sky stays open)
+          pit.quad([A.x + na[0] * hw, g0[i] + 0.16, A.z + na[1] * hw], [B.x + nb[0] * hw, g0[i + 1] + 0.16, B.z + nb[1] * hw],
+            [B.x - nb[0] * hw, g0[i + 1] + 0.16, B.z - nb[1] * hw], [A.x - na[0] * hw, g0[i] + 0.16, A.z - na[1] * hw], [0, 1, 0],
+            [1, ua * (L1 - L0) / 3, 1, ub * (L1 - L0) / 3, 0, ub * (L1 - L0) / 3, 0, ua * (L1 - L0) / 3]);
+        }
+        const rail = g0.map((v) => v + 1.05);
+        for (const o of [-hw - 0.05, hw + 0.05]) {
+          wallTo(glassG, p, n, g0, rail, o, 1);
+          ribbon(frame, p, n, rail, o - 0.04, o + 0.04, 0, 4);
+          for (let i = 0; i < p.length; i += 2) frame.box(p[i].x + n[i][0] * o, g0[i], p[i].z + n[i][1] * o, 0.06, 1.05, 0.06);
+        }
+        const k = inAtStart ? p.length - 1 : 0, q = p[k], nn = n[k];
+        frame.box(q.x, g0[k] + 1.0, q.z, 0.08, 0.08, 2 * hw + 0.2, Math.atan2(nn[0], nn[1]));
+        frame.box(q.x, g0[k], q.z, 0.05, 1.0, 2 * hw + 0.1, Math.atan2(nn[0], nn[1]));
+      }
       floors.push({ P, N, y, hw, under: true });
     }
     // ---- stations: the real names; platforms where the track runs past them
@@ -403,20 +538,19 @@ export class Railways {
       }
     }
     for (const [G, m] of [[tun, MM.tunnel], [tunBed, MM.bed], [tunSteel, MM.rail], [tunLight, MM.light]]) { const o = G.mesh(m); if (o) g.add(o); }
-    // ---- entrances: a canopy over each stair mouth, the stair's own walls up to the street
+    // ---- entrances: a lit sign on a post beside each stair mouth (the street stays open round it)
+    const signs = [];
     for (const E of entrances) {
-      const y0 = gnd(E.q.x, E.q.z), ang = Math.atan2(E.n.x - E.q.x, E.n.z - E.q.z);
-      const fx = Math.sin(ang), fz = Math.cos(ang), cx = E.q.x + fx * 2.2, cz = E.q.z + fz * 2.2;
-      canopy.box(cx, y0 + 2.5, cz, 3.8, 0.18, 5.2, ang);                          // roof
-      for (const s of [-1, 1]) {
-        const ox = Math.cos(ang) * s * 1.85, oz = -Math.sin(ang) * s * 1.85;
-        canopy.box(cx + ox, y0, cz + oz, 0.12, 2.5, 5.2, ang);                    // side walls (glass in a frame)
-      }
-      canopy.box(cx + fx * 2.55, y0, cz + fz * 2.55, 3.8, 2.5, 0.12, ang);         // the back
-      this.pits?.push?.(E);
+      const y0 = surf(E.q.x, E.q.z), dx = E.n.x - E.q.x, dz = E.n.z - E.q.z, dl = Math.hypot(dx, dz) || 1;
+      const sx = E.q.x - (dz / dl) * (STAIR_W / 2 + 0.45), sz = E.q.z + (dx / dl) * (STAIR_W / 2 + 0.45);
+      frame.box(sx, y0, sz, 0.09, 2.3, 0.09);
+      const m = new THREE.Mesh(SIGN_GEO, signMat());
+      m.position.set(sx, y0 + 2.55, sz); m.rotation.y = Math.atan2(dx, dz);
+      signs.push(m);
     }
-    for (const [G, m, sh] of [[floor, MM.floor], [guide, MM.tactile], [stairG, MM.stair], [walls, MM.hallWall], [ceil, MM.ceil], [lamps, MM.light], [plat, MM.concrete, true], [platEdge, MM.tactile], [hall, MM.hallWall], [hallCeil, MM.ceil], [hallLamps, MM.light], [canopy, MM.canopy, true]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
+    for (const [G, m, sh] of [[floor, MM.floor], [guide, MM.tactile], [stairG, MM.stair], [walls, MM.hallWall], [ceil, MM.ceil], [lamps, MM.light], [plat, MM.concrete, true], [platEdge, MM.tactile], [hall, MM.hallWall], [hallCeil, MM.ceil], [hallLamps, MM.light], [canopy, MM.canopy, true], [pit, MM.pit], [glassG, MM.glass], [frame, MM.steel]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
     for (const b of boards) g.add(b);
+    for (const m of signs) g.add(m);
     // a grid over the floors (16 m cells → [floor, segment] pairs): what's under a point, found in a few tests
     const grid = new Map();
     floors.forEach((f, fi) => {
