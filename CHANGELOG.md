@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-21
+
+### Fixed
+- Subway trains run through stations where the map tags the platform track at a different depth from the line on either side, as at Omote-sando, instead of shuttling back and forth on the platform. Where tunnel pieces meet end to end, the longer piece now eases to the shorter one's depth, so the line has no step and the platform stays level.
+- Tunnels no longer have holes beside underground stations. A station hall opened every tunnel near its platform, including lines passing 6–14 m above or below it, which left those tracks with no tunnel and no hall around them. Now it opens only tunnels at its own level.
+
 ## [0.4.4] - 2026-12-21
 
 ### Fixed
@@ -402,7 +408,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.1...v0.4.2
