@@ -26,7 +26,7 @@ const NEAR = 100;
 const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_lattice: 260, sf_canopy: 260,
   win_hood: 1400, win_grille: 700, corridor: 700, stair_jp: 160, of_ledge: 900, of_fin: 2600 };
 const GLOW = new Set(['sf_frame', 'corridor']); // pieces with lit parts (the fascia's strip and downlights, corridor lights)
-const QSCALE = { low: 0.4, high: 0.7, ultra: 1 }; // the share of each pool used, by the quality setting
+const QSCALE = { low: 0.4, mobile: 0.35, high: 0.7, ultra: 1 }; // the share of each pool used, by the quality setting
 const SHADOW = new Set(['fescape_a', 'fescape_b']); // (balcony shadows would cost a second pass over thousands)
 // balcony panels (frosted white, pale grey-blue, cream, sage) and downpipes (grey, cream, dark, rust brown)
 const PANELS = [[0.92, 0.93, 0.92], [0.74, 0.8, 0.84], [0.93, 0.88, 0.78], [0.76, 0.82, 0.74], [0.86, 0.84, 0.8]];

@@ -11,7 +11,7 @@ import { lineOfTrack, linesReady } from './railLines.js';
 //  · they run at line speed, stop at each station on the way for half a minute and turn back at the end of the track
 //    (or run on along a joining one). Only the ones near you exist.
 
-const MAX = { ultra: 9, high: 7, medium: 4, low: 2 };
+const MAX = { ultra: 9, high: 7, medium: 4, mobile: 3, low: 2 };
 const NEAR = 1400, FAR = 2200; // m: spawn within, drop beyond
 
 // car shapes (one geometry per formation look, coloured per vertex)

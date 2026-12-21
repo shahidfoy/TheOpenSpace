@@ -35,7 +35,7 @@ const IMAGERY = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3
 const TERRAIN = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 export const ATTRIBUTION = `Imagery: Sentinel-2 cloudless 2016 by EOX (CC BY 4.0, modified Copernicus data) · Terrain: AWS Terrain Tiles (SRTM, GMTED, ETOPO1) · ${OSM_CREDIT} · ${PLATEAU_CREDIT} · ${WEATHER_CREDIT} · ${LIVE_WEATHER_CREDIT}`;
 const SEG = 32; // quads per tile edge (+1 skirt ring)
-const K = 2; // tiles each side of the player per level (5 x 5)
+const KR = 2; // tiles each side of the player per level (5 x 5; 3 x 3 on MOBILE: still ~100 km out)
 const RECENTER = 30000;
 export const EARTH_VIEWS = ['chase', 'free', 'cockpit', 'flyby', 'overhead'];
 const PRECIP_BOX = 160; // metres: the cube of rain / snow kept around the camera
@@ -617,7 +617,7 @@ export class EarthView {
     this.scene.add(this.sunSprite);
     this.sun = new THREE.DirectionalLight(0xfff4e6, 3);
     // crisp cel shadows around you when you're down in the streets (buildings, props, people, cars)
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.setScalar(this.app.quality === 'mobile' || this.app.quality === 'low' ? 1024 : 2048);
     Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 1400 });
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
@@ -982,6 +982,7 @@ export class EarthView {
     const latC = Math.cos(this.info.lat * D2R);
     const zc = THREE.MathUtils.clamp(Math.floor(Math.log2((40075016 * latC) / (agl * 2.2))), 5, 14);
     const levels = [zc, zc - 2, zc - 4].map((z) => Math.max(1, z));
+    const K = this.app.quality === 'mobile' ? 1 : KR;
     const want = new Set();
     for (const t of CACHE.values()) t.wanted = false;
     levels.forEach((z, li) => {
@@ -1193,8 +1194,15 @@ export class EarthView {
   // NIGHT STREET LAMPS: the few lamps nearest you become real lights (warm pools on the pavement, on walls, on
   // people and cars), on top of the painted glow every road has. A fixed number, all switched on or off together
   // (a change in the light count recompiles the street's shaders), only at street level at night, not on LOW.
+  // the quality setting changed (Settings): the shadow map's size, the street's traffic and crowd
+  applyQuality() {
+    const s = this.app.quality === 'mobile' || this.app.quality === 'low' ? 1024 : 2048;
+    if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.mapSize.setScalar(s); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+    this.life?.setQuality(this.app.quality);
+  }
+
   lampLights(dt, k) {
-    const want = k > 0.05 && this.app.quality !== 'low' && this.streetLevel;
+    const want = k > 0.05 && this.app.quality !== 'low' && this.app.quality !== 'mobile' && this.streetLevel;
     if (!this.lamps) {
       // a modest warm light under each head: enough to model people, cars and the wall behind, not to flood a deck
       this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffb978, 0, 11, 2); l.visible = false; this.scene.add(l); return l; });
@@ -1376,7 +1384,7 @@ export class EarthView {
     su.uLow.value = low;
     su.uAgl.value = Math.max(0, camAgl);
     su.uTime.value = this.time;
-    su.uSteps.value = { ultra: 24, high: 18, low: 10 }[this.app.quality] ?? 20;
+    su.uSteps.value = { ultra: 24, high: 18, mobile: 10, low: 10 }[this.app.quality] ?? 20;
     su.uCloudP.value.set(this.originM.x + this.camera.position.x, this.originM.z + this.camera.position.z);
     // fair-weather cumulus at least; more as the live report clouds over
     su.uCov.value = THREE.MathUtils.clamp(Math.max(0.34, (this.wx?.cloud ?? 35) / 100), 0, 0.88);
@@ -1476,7 +1484,7 @@ export class EarthView {
     // the sheets layer correctly whether you are below, inside or above the deck
     const cu = this.cloudU;
     // fewer cumulus sheets on lighter quality settings (each is a full-screen noise pass)
-    const sheets = { ultra: 3, high: 2, low: 1 }[this.app.quality] ?? 3;
+    const sheets = { ultra: 3, high: 2, mobile: 1, low: 1 }[this.app.quality] ?? 3;
     this.cloudLayers.forEach((c, i) => {
       c.visible = i === 0 || i === 1 || (sheets === 3) || (sheets === 2 && i === 3);
       c.position.set(this.camera.position.x, c.userData.h, this.camera.position.z);

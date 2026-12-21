@@ -53,7 +53,9 @@ export class StreetLife {
     const low = (navigator.hardwareConcurrency || 4) <= 4;
     this.maxCars = low ? 22 : 52; // (a Tokyo avenue is never empty: a steady stream in every lane)
     this.maxPeds = low ? 60 : 130;
-    this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, this.maxPeds + 40);
+    this.lodFar = 45;
+    this.setQuality(view.app?.quality);
+    this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, 170);
     this.people.near = new NearCrowd(view, this.group); // the nearest few, drawn with the game's own VRM characters
     this.cafes = [];
     this.lightMat = { head: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.6, 3.8) }), tail: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2) }) };
@@ -330,6 +332,14 @@ export class StreetLife {
 
   // ---------------- per frame
   // focus: where you are (walker, car, aircraft or camera); agl: height above ground
+  // fewer cars and people on a phone, and its far cars nearer
+  setQuality(q) {
+    const low = (navigator.hardwareConcurrency || 4) <= 4;
+    this.maxCars = q === 'mobile' ? 16 : q === 'low' || low ? 22 : 52;
+    this.maxPeds = q === 'mobile' ? 45 : q === 'low' || low ? 60 : 130;
+    this.lodFar = q === 'mobile' ? 20 : q === 'low' ? 30 : q === 'high' ? 40 : 55;
+  }
+
   update(dt, focus, agl, lat, lon) {
     this.clock = (this.clock || 0) + dt;
     const on = agl < 260 && this.osm.group.visible;
@@ -446,6 +456,7 @@ export class StreetLife {
       }
       c.group.position.copy(c.pos);
       c.group.rotation.set(c.pitch, -c.yaw, c.roll, 'YXZ');
+      if (c.rig?.lod) { const d = Math.hypot(c.pos.x - fx, c.pos.z - fz); c.rig.lod(d > (c.rig.isFar ? 0.85 : 1) * this.lodFar); } // (the far car past this)
       const lit = night > 0.35;
       for (const b of c.lights) b.visible = lit;
       if (c.rig) {

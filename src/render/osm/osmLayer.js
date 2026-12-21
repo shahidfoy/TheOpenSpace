@@ -137,6 +137,7 @@ export class OsmLayer {
     if (!t) return;
     if (e.data.error) { t.state = 'error'; t.retryAt = performance.now() + 15000; this.info.error = e.data.error; return; }
     t.data = e.data;
+    t.slim = false;
     t.state = 'ready';
   }
 
@@ -194,17 +195,21 @@ export class OsmLayer {
     this.group.visible = on;
     if (!on) return;
     this.ensureWorker();
-    const K = info.agl < NEAR_AGL ? 2 : 1;
+    // (a phone in the streets: 3 x 3 tiles, ~6 km of city, the far ones hidden past tileFar)
+    const K = info.agl < NEAR_AGL && !(this.view.app?.quality === 'mobile' && info.agl < 700) ? 2 : 1;
     const fx = ((info.lon + 180) / 360) * N;
     const l = THREE.MathUtils.clamp(info.lat, -85, 85) * (Math.PI / 180);
     const fy = ((1 - Math.log(Math.tan(l) + 1 / Math.cos(l)) / Math.PI) / 2) * N;
     const cx = Math.floor(fx), cy = Math.floor(fy);
+    const phoneStreet = this.view.app?.quality === 'mobile' && info.agl < 700;
     const want = new Set(), near = new Set();
     const queue = [];
     for (let dy = -K; dy <= K; dy++) for (let dx = -K; dx <= K; dx++) {
       const y = cy + dy, x = (((cx + dx) % N) + N) % N;
       if (y < 0 || y >= N) continue;
       const key = `${x}/${y}`;
+      // (a phone in the streets: the ring's tiles past the drawn distance are not kept at all, memory is its limit)
+      if (phoneStreet && Math.hypot(Math.max(0, Math.abs(fx - (cx + dx + 0.5)) - 0.5), Math.max(0, Math.abs(fy - (y + 0.5)) - 0.5)) * this.tileSize(y) > 1700) continue;
       want.add(key);
       if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) near.add(key);
       let t = this.tiles.get(key);
@@ -226,17 +231,19 @@ export class OsmLayer {
     let built = false;
     for (const key of want) {
       const t = this.tiles.get(key);
-      if (t.state !== 'ready' && t.state !== 'built') continue;
+      if (t.state !== 'ready' && t.state !== 'built' && !t.mesh) continue; // (a slim tile being fetched again keeps its mesh, placed)
+      const canBuild = t.state === 'ready' || t.state === 'built';
       // build when the terrain under it is at full detail; re-drape if it was built on coarser heights. (The coarsest
       // under any of its corners, edges or middle: a street tile can straddle terrain tiles, and draped on a coarser
       // neighbour's heights that strip kept the old ground, the streets standing a metre or more off it)
       let hz = Infinity;
       for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
-      if ((t.state === 'ready' || hz > t.hz) && !built && hz >= Math.min(13, this.view.zc || 13)) {
-        this.build(t, hz);
-        built = true;
+      if (canBuild && (t.state === 'ready' || hz > t.hz) && !built && hz >= Math.min(13, this.view.zc || 13)) {
+        if (t.slim) { t.slim = false; t.state = 'new'; } // (its drawing data was let go: fetched again, the old mesh shown meanwhile)
+        else { this.build(t, hz); built = true; }
       }
       if (t.mesh && t.origin !== this.view.origin) this.place(t);
+      if (t.mesh && !t.slim && t.state === 'built' && t.hz >= 14 && this.view.app?.quality === 'mobile') this.slim(t);
     }
     this.updateUrban(cx, cy);
     // drop meshes that left the ring; forget their data a while later
@@ -244,10 +251,10 @@ export class OsmLayer {
     // how far detail is drawn, by quality (phones default to HIGH): small street furniture (bikes, bins, cones,
     // signs: under 2.5 m) only near you, and at street level the farthest building tiles not at all
     const q = this.view.app?.quality || 'ultra';
-    const smallFar = q === 'ultra' ? 330 : q === 'high' ? 250 : 200;
-    const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : 330;
-    const hqFar = q === 'ultra' ? 380 : q === 'high' ? 300 : 0; // (cells are 400 m: the camera's own cell and its neighbours' near halves)
-    const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : 2800) : Infinity;
+    const smallFar = q === 'ultra' ? 330 : q === 'high' ? 250 : q === 'mobile' ? 120 : 200;
+    const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : q === 'mobile' ? 240 : 330;
+    const hqFar = q === 'ultra' ? 380 : q === 'high' ? 300 : q === 'mobile' ? 160 : 0; // (cells are 400 m: the camera's own cell and its neighbours' near halves)
+    const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : q === 'mobile' ? 1600 : 2800) : Infinity;
     for (const [key, t] of this.tiles) {
       if (t.state === 'loading') loading++;
       if (want.has(key)) {
@@ -284,10 +291,26 @@ export class OsmLayer {
         continue;
       }
       if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; this.roadVer = (this.roadVer || 0) + 1; }
+      if (t.slim && t.state !== 'loading') { this.tiles.delete(key); continue; } // (its drawing data is gone: fetched afresh if you come back)
       if (t.state !== 'loading' && performance.now() - t.used > 60000) this.tiles.delete(key);
     }
     Object.assign(this.info, { tiles: nt, buildings: nb, loading });
     this.updateSigns(dt, camPos, info.agl);
+  }
+
+  // MOBILE: a phone's memory. A tile built on the finest terrain is never re-draped, so the per-vertex data only the
+  // GPU reads (normals, colours, UVs, facade and road attributes: most of a city's ~1 GB) is let go once it is on the
+  // GPU. Positions, indices and everything the game queries (outlines, lines, roof heights) stay.
+  slim(t) {
+    t.slim = true;
+    const free = function () { this.array = null; };
+    t.mesh.traverse((o) => {
+      if (!o.isMesh || !(o.material === this.wallMat || Array.isArray(o.material))) return;
+      for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && k !== 'aKind' && a.array) { a.onUpload(free); a.needsUpdate = true; } // (sent once more, then let go)
+    });
+    const { b, rd } = t.data;
+    if (b) b.nrm = b.uv = b.col = b.fac = null;
+    if (rd) rd.uv = rd.rd = rd.jn = rd.mg = null;
   }
 
   dispose(m) {
@@ -624,7 +647,7 @@ export class OsmLayer {
     const S = t.S, { b, rd } = t.data;
     // the wild ground for the vegetation: the city mask and the satellite photo's colour (vegetation.js)
     const q = this.view.app?.quality || 'ultra';
-    const env = { S, urban: t.data.urban, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' ? 0.45 : 0.25,
+    const env = { S, urban: t.data.urban, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
       color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
     const props = this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);

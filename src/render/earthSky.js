@@ -174,4 +174,4 @@ export function scatteringShell(R) {
 }
 
 // ultra / high / low: scattering samples and the shaders' detail branches
-export const EARTH_Q = { ultra: { q: 2, steps: 16 }, high: { q: 1, steps: 10 }, low: { q: 0, steps: 6 } };
+export const EARTH_Q = { ultra: { q: 2, steps: 16 }, high: { q: 1, steps: 10 }, mobile: { q: 0, steps: 7 }, low: { q: 0, steps: 6 } };
