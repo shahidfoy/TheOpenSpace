@@ -47,7 +47,7 @@ const SHINKANSEN = [
 ];
 // operators whose trains are painted all over (not steel with a band): their body colour
 // [operator, body, band (the body colour again where there is none)]
-const BODIES = [[/京浜急行|京急/, '#d40000', '#f2f2f2'], [/阪急/, '#5b1a1f', '#5b1a1f'], [/名古屋鉄道|名鉄/, '#c8102e', '#c8102e']];
+const BODIES = [[/京浜急行|京急/, '#d40000', '#f2f2f2'], [/阪急電鉄/, '#5b1a1f', '#5b1a1f'], [/名古屋鉄道|名鉄/, '#c8102e', '#c8102e']];
 
 const rels = new Map(), nodes = new Map();
 for (const f of fs.readdirSync(RAW)) {
@@ -61,7 +61,9 @@ for (const f of fs.readdirSync(RAW)) {
 console.log(`${rels.size} routes, ${nodes.size} stations`);
 
 // a route → its line: names without their direction ("(渋谷 -> 中央林間)", ": 新宿→京王八王子")
-const base = (s) => String(s || '').replace(/\s*[(（].*?[)）]\s*/g, ' ').replace(/\s*[:：].*$/, '').replace(/\s*(上り|下り|inbound|outbound|northbound|southbound|eastbound|westbound)\s*/gi, ' ').trim();
+// (brackets inside brackets too: "天神大牟田線 (西鉄福岡(天神) => 大牟田)": innermost pairs first, then anything left open)
+const unbracket = (s) => { let t = String(s || ''), u; do { u = t; t = t.replace(/[(（][^()（）]*[)）]/g, ' '); } while (t !== u); return t.replace(/\s*[(（].*$/, '').replace(/[)）]/g, ''); };
+const base = (s) => unbracket(s).replace(/\s*[:：].*$/, '').replace(/\s*(上り|下り|inbound|outbound|northbound|southbound|eastbound|westbound)\s*/gi, ' ').trim();
 const lines = [], lineOf = new Map();
 for (const r of rels.values()) {
   const t = r.tags || {};
