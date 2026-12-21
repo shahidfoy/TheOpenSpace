@@ -13,13 +13,15 @@ import { worldOfBoxes } from './chars/bullets.js';
 import { KitTutorial } from '../ui/kitTutorial.js';
 import { LunarArena, ARENA } from './arena.js';
 import { S as MECH_S } from './mech/mechRig.js';
-import { gridTexture, floorTexture, deckTexture, wallTexture, hexStoneTextures, worldBox, concreteTexture, pavingTexture, facadeTexture, brickTexture, ladderTexture } from './chars/simTextures.js';
+import { floorTexture, hexStoneTextures, worldBox, concreteTexture, facadeTexture, brickTexture, ladderTexture } from './chars/simTextures.js';
 import { Area, label } from './worlds/area.js';
-import { BODY } from '../sim/orbits.js';
 import { PLACES } from './earthView.js';
 import { ACTIVITIES, activityReady } from '../data/activities.js';
 import { portalGate } from './worlds/portal.js';
 import { buildSingapore, SG_SPOTS } from './worlds/singapore.js';
+import { buildEden } from './eden/index.js';
+import { EdenUi } from '../ui/edenUi.js';
+import { eden } from '../sim/eden.js';
 
 // Inside the mothership: you dock with the station and walk it as one of the playable characters.
 // Hangar deck: a long hall whose whole outer wall is glass, the airlock back to space, the door to the training
@@ -42,23 +44,6 @@ const DECK_FRAME_INV = (() => {
   return new THREE.Matrix4().makeBasis(NADIR, b, c).transpose();
 })();
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
-
-// a console screen: readouts drawn once
-function screenTexture(seed, tint = '#58e4ff') {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = '#04121a'; g.fillRect(0, 0, 256, 128);
-  let r = seed;
-  const rand = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
-  g.strokeStyle = tint; g.fillStyle = tint; g.lineWidth = 2;
-  g.beginPath();
-  for (let x = 0; x < 120; x += 4) g.lineTo(8 + x, 70 - Math.sin(x * 0.08 + seed) * 18 - rand() * 8);
-  g.stroke();
-  for (let i = 0; i < 6; i++) g.fillRect(140, 14 + i * 17, 20 + rand() * 90, 8);
-  g.globalAlpha = 0.5; g.strokeRect(4, 4, 248, 120);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 
 // Holographic sparring for the mech yard: the lunar arena's enemy waves (lancers, gunners, brutes with telegraphed
 // attacks, parries and dodges) projected by the sim. Nothing here pays out or counts toward your arena record.
@@ -98,12 +83,13 @@ export class ShipView {
           #include <colorspace_fragment>
         }`,
     });
-    this.deck = this.buildDeck();
+    this.deck = buildEden(this);
     this.sim = this.buildSim();
     this.area = this.deck;
     this.scene = this.deck.scene;
     this.ray = new THREE.Raycaster();
     this.buildHud();
+    this.ui = new EdenUi(this, this.hud);
   }
 
   get scenes() { return [this.deck.scene, this.sim.scene]; }
@@ -116,169 +102,6 @@ export class ShipView {
     A.scene.add(m);
     A.meshes.push(m);
     return m;
-  }
-
-  // ---------------- the station interior ----------------
-  buildDeck() {
-    const A = new Area('deck'), S = A.scene;
-    S.background = new THREE.Color(0x020306);
-    const floor = new THREE.MeshStandardMaterial({ map: deckTexture(), metalness: 0.6, roughness: 0.45 });
-    const wall = new THREE.MeshStandardMaterial({ map: wallTexture(), metalness: 0.4, roughness: 0.6 });
-    const trim = new THREE.MeshStandardMaterial({ color: 0x1a1e25, metalness: 0.8, roughness: 0.35 });
-    const glow = new THREE.MeshStandardMaterial({ color: 0x0b1c24, emissive: 0x58e4ff, emissiveIntensity: 1.3 });
-    const amber = new THREE.MeshStandardMaterial({ color: 0x241808, emissive: 0xffb040, emissiveIntensity: 2.2 });
-    const pink = new THREE.MeshStandardMaterial({ color: 0x24101c, emissive: 0xff6ec7, emissiveIntensity: 1.4 });
-    const W = 14, L = 44, H = 7;
-    const X0 = -W / 2, X1 = W / 2, Z0 = -L / 2, Z1 = L / 2;
-
-    // ===== hangar hall =====
-    A.box(X0, -0.5, Z0, W, 0.5, L, floor, { tile: 4 });
-    A.box(X0, H, Z0, W, 0.5, L, trim, { tile: 4, shadow: false });
-    // outer (+x) wall: one long window from knee height to the ceiling, mullions every 5 m
-    A.box(X1, 0, Z0, 0.5, 0.4, L, wall, { tile: 4, collide: false });
-    A.box(X1, 6.6, Z0, 0.5, 0.4, L, wall, { tile: 4, collide: false });
-    A.box(X1, 0, Z0, 0.5, H, 2, wall, { tile: 4, collide: false });
-    A.box(X1, 0, Z1 - 2, 0.5, H, 2, wall, { tile: 4, collide: false });
-    A.collider(X1, 0, Z0, 0.5, H, L);
-    this.pane(A, X1 + 0.15, 3.5, 0, L - 4, 6.2, _v2.set(-1, 0, 0));
-    for (let z = -15; z <= 15; z += 5) A.box(X1 - 0.15, 0.4, z - 0.12, 0.3, 6.2, 0.24, trim, { collide: false });
-    A.box(X1 - 0.6, 0, Z0 + 2, 0.6, 0.9, L - 4, trim);                       // window ledge
-    // inner (-x) wall with the wardrobe door (z 6.5..9.5)
-    A.box(X0 - 0.5, 0, Z0, 0.5, H, 6.5 - Z0, wall, { tile: 4 });
-    A.box(X0 - 0.5, 0, 9.5, 0.5, H, Z1 - 9.5, wall, { tile: 4 });
-    A.box(X0 - 0.5, 3.6, 6.5, 0.5, H - 3.6, 3, wall, { tile: 4 });
-    A.box(X0 - 0.1, 3.6, 6.3, 0.2, 0.2, 3.4, pink, { collide: false, shadow: false });
-    const wdl = label('WARDROBE', '', '#ff9edb'); wdl.position.set(X0 + 0.3, 4.3, 8); wdl.scale.set(3, 0.75, 1); S.add(wdl);
-    // near end: airlock
-    A.box(X0, 0, Z1, W, H, 0.5, wall, { tile: 4 });
-    A.box(-2.5, 0, Z1 - 0.35, 5, 4.6, 0.3, amber, { tile: 2 });
-    const al = label('AIRLOCK', 'back to space · EVA', '#ffc46a'); al.position.set(0, 5.6, Z1 - 1); S.add(al);
-    A.interact.push({ pos: new THREE.Vector3(0, 0, Z1 - 1.5), r: 3, text: 'Cycle the airlock · back to space', act: 'exit' });
-    // far end: opening to the command deck corridor (x -3..3, up to 4.5 m)
-    A.box(X0, 0, Z0 - 0.5, 4, H, 0.5, wall, { tile: 4 });
-    A.box(3, 0, Z0 - 0.5, 4, H, 0.5, wall, { tile: 4 });
-    A.box(-3, 4.5, Z0 - 0.5, 6, H - 4.5, 0.5, wall, { tile: 4 });
-    const cl = label('COMMAND DECK', ''); cl.position.set(0, 5.4, Z0 + 0.4); cl.scale.set(3.2, 0.8, 1); S.add(cl);
-    // training sim gate set into the inner wall
-    const hexMat = new THREE.MeshStandardMaterial({ map: this.hex.map, emissiveMap: this.hex.emissive, emissive: 0xffffff, emissiveIntensity: 1.6, bumpMap: this.hex.bump, bumpScale: 3, roughness: 0.35, metalness: 0.1 });
-    A.box(X0, 0, -15, 0.3, 5, 6, hexMat, { tile: 2 });
-    A.box(X0, 0, -15.6, 0.6, 5.6, 0.6, trim); A.box(X0, 0, -9, 0.6, 5.6, 0.6, trim); A.box(X0, 5, -15.6, 0.6, 0.6, 7.2, trim);
-    const sl = label('TRAINING SIM', 'holo course · mech yard'); sl.position.set(X0 + 1.2, 6.3, -12); S.add(sl);
-    A.interact.push({ pos: new THREE.Vector3(X0 + 1.6, 0, -12), r: 2.8, text: 'Enter the training sim', act: 'sim' });
-    // light strips, pillars, crates
-    for (const x of [-3, 3]) A.box(x - 0.15, H - 0.08, Z0 + 1, 0.3, 0.08, L - 2, glow, { collide: false, shadow: false });
-    A.box(X0 + 0.05, 0.02, Z0 + 1, 0.3, 0.06, L - 2, glow, { collide: false, shadow: false });
-    for (const z of [-19, -5, 3, 13]) A.box(X0, 0, z - 0.5, 0.8, H, 1, trim);
-    A.box(-6.3, 0, 16, 1.4, 1.2, 1.4, trim); A.box(-6.4, 1.2, 16.2, 1.1, 0.9, 1.1, trim); A.box(-4.6, 0, 17.5, 1.2, 0.8, 1.2, trim);
-
-    // ===== wardrobe room (x -17..-7.5, z 3..14) =====
-    const WX0 = -17, WX1 = X0 - 0.5, WZ0 = 3, WZ1 = 14, WH = 4.5;
-    A.box(WX0, -0.5, WZ0, WX1 - WX0, 0.5, WZ1 - WZ0, floor, { tile: 4 });
-    A.box(WX0, WH, WZ0, WX1 - WX0, 0.5, WZ1 - WZ0, trim, { shadow: false });
-    A.box(WX0 - 0.5, 0, WZ0 - 0.5, 0.5, WH, WZ1 - WZ0 + 1, wall, { tile: 4 });
-    A.box(WX0, 0, WZ0 - 0.5, WX1 - WX0, WH, 0.5, wall, { tile: 4 });
-    A.box(WX0, 0, WZ1, WX1 - WX0, WH, 0.5, wall, { tile: 4 });
-    const mirror = new THREE.MeshStandardMaterial({ color: 0xdfe8f0, metalness: 1, roughness: 0.04 });
-    A.box(WX0 + 1, 0.3, WZ1 - 0.12, 4, 3.6, 0.1, mirror, { collide: false });
-    for (let i = 0; i < 2; i++) {
-      const rz = WZ0 + 1.2 + i * 6.8;
-      A.box(WX0 + 0.3, 2.6, rz, 0.08, 0.08, 2.4, trim, { collide: false });
-      const cols = [0x2a1d3a, 0xd7d9de, 0x14161b, 0x7a1830, 0x24344f, 0xe0b0c8];
-      for (let k = 0; k < 6; k++) {
-        const m = new THREE.MeshStandardMaterial({ color: cols[(k + i * 2) % 6], roughness: 0.8 });
-        A.box(WX0 + 0.12, 1.2, rz + 0.1 + k * 0.38, 0.45, 1.35, 0.3, m, { collide: false });
-      }
-      A.collider(WX0, 0, rz, 0.8, 2.8, 2.4);
-    }
-    A.box(WX0 + 0.05, WH - 0.1, WZ0 + 0.5, 0.08, 0.06, WZ1 - WZ0 - 1, pink, { collide: false, shadow: false });
-    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 0.3, 32), trim);
-    const PX = -12, PZ = 8.5;
-    ped.position.set(PX, 0.15, PZ); S.add(ped);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.04, 8, 48), pink);
-    ring.rotation.x = Math.PI / 2; ring.position.set(PX, 0.32, PZ); S.add(ring);
-    this.wardrobeRing = ring;
-    this.pedestal = new THREE.Vector3(PX, 0.3, PZ);
-    const wl = label('WARDROBE', 'choose your character', '#ff9edb'); wl.position.set(PX, 3.4, PZ); S.add(wl);
-    A.collider(PX - 1.3, 0, PZ - 1.3, 2.6, 0.3, 2.6);
-    A.interact.push({ pos: new THREE.Vector3(PX, 0, PZ), r: 2.8, text: 'Change character', act: 'wardrobe' });
-    const wlight = new THREE.PointLight(0xffb0e0, 9, 12, 1.6); wlight.position.set(PX, 3.8, PZ); S.add(wlight);
-
-    // ===== corridor (x -3..3, z -26..-22) =====
-    A.box(-3, -0.5, -26, 6, 0.5, 4, floor, { tile: 4 });
-    A.box(-3.5, 0, -26, 0.5, 4.5, 4, wall, { tile: 4 }); A.box(3, 0, -26, 0.5, 4.5, 4, wall, { tile: 4 });
-    A.box(-3, 4.5, -26, 6, 0.5, 4, trim, { shadow: false });
-    A.box(-0.15, 4.42, -26, 0.3, 0.08, 4, glow, { collide: false, shadow: false });
-
-    // ===== command deck (x -10..10, z -42..-26) =====
-    const CX0 = -10, CX1 = 10, CZ0 = -42, CZ1 = -26, CH = 8;
-    A.box(CX0, -0.5, CZ0, CX1 - CX0, 0.5, CZ1 - CZ0, floor, { tile: 4 });
-    // back wall with the doorway
-    A.box(CX0, 0, CZ1, 7, CH, 0.5, wall, { tile: 4 }); A.box(3, 0, CZ1, 7, CH, 0.5, wall, { tile: 4 });
-    A.box(-3, 4.5, CZ1, 6, CH - 4.5, 0.5, wall, { tile: 4 });
-    // front: glass from 0.8 m to the ceiling
-    A.box(CX0, 0, CZ0 - 0.5, CX1 - CX0, 0.8, 0.5, wall, { tile: 4, collide: false });
-    A.collider(CX0, 0, CZ0 - 0.5, CX1 - CX0, CH, 0.5);
-    this.pane(A, 0, 4.4, CZ0 - 0.25, CX1 - CX0, 7.2, _v2.set(0, 0, 1));
-    // sides: glass for most of their length
-    for (const [x, n] of [[CX0 - 0.5, 1], [CX1, -1]]) {
-      A.box(x, 0, CZ0, 0.5, 1, CZ1 - CZ0, wall, { tile: 4, collide: false });
-      A.box(x, 0, CZ1 - 2, 0.5, CH, 2, wall, { tile: 4, collide: false });
-      A.collider(x, 0, CZ0, 0.5, CH, CZ1 - CZ0);
-      this.pane(A, x + 0.25, 4.5, (CZ0 + CZ1 - 2) / 2, CZ1 - 2 - CZ0, 7, _v2.set(n, 0, 0));
-    }
-    // ceiling with a skylight
-    A.box(CX0, CH, CZ1 - 4, CX1 - CX0, 0.5, 4, trim, { shadow: false });
-    A.box(CX0, CH, CZ0, 3, 0.5, CZ1 - 4 - CZ0, trim, { shadow: false });
-    A.box(CX1 - 3, CH, CZ0, 3, 0.5, CZ1 - 4 - CZ0, trim, { shadow: false });
-    this.pane(A, 0, CH + 0.2, (CZ0 + CZ1 - 4) / 2, CX1 - CX0 - 6, CZ1 - 4 - CZ0, _v2.set(0, -1, 0));
-    for (let x = -4.5; x <= 4.5; x += 3) A.box(x - 0.1, CH - 0.15, CZ0, 0.2, 0.3, CZ1 - 4 - CZ0, trim, { collide: false });
-    for (let x = -7.5; x <= 7.5; x += 3.75) A.box(x - 0.1, 0.8, CZ0 - 0.2, 0.2, 7.2, 0.2, trim, { collide: false });
-    // consoles: two arcs of desks with screens
-    let seed = 3;
-    for (const [r, n] of [[5.5, 7], [8.5, 9]]) {
-      for (let i = 0; i < n; i++) {
-        const a = -0.95 + (1.9 * i) / (n - 1);
-        const cx = Math.sin(a) * r, cz = -30 - Math.cos(a) * r * 0.75;
-        if (r < 6 && Math.abs(cx) < 1.2) continue;           // aisle to the window
-        const desk = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 0.8), trim);
-        desk.position.set(cx, 0.375, cz); desk.rotation.y = -a; desk.castShadow = true; S.add(desk);
-        const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.62), new THREE.MeshBasicMaterial({ map: screenTexture(seed++), toneMapped: false }));
-        scr.position.set(cx + Math.sin(a) * 0.05, 1.0, cz + Math.cos(a) * 0.05); scr.rotation.set(-0.6, -a, 0, 'YXZ'); S.add(scr);
-        A.collider(cx - 0.6, 0, cz - 0.6, 1.2, 0.75, 1.2);
-      }
-    }
-    // helm chair and a holo globe of the world below
-    const chair = new THREE.Group();
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, 0.9), trim); seat.position.y = 0.6;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.3, 0.16), trim); back.position.set(0, 1.25, 0.42);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.25, 0.6, 12), trim); stem.position.y = 0.3;
-    chair.add(seat, back, stem); chair.position.set(0, 0, -30.5); S.add(chair);
-    A.collider(-0.45, 0, -31, 0.9, 0.7, 1);
-    this.helmSeat = new THREE.Vector3(0, 1.45, -30.5);
-    A.interact.push({ pos: new THREE.Vector3(0, 0, -29.6), r: 1.6, text: 'Take the helm · look out', act: 'helm' });
-    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.55, 32, 16), new THREE.MeshBasicMaterial({ color: 0x3aa8ff, wireframe: true, transparent: true, opacity: 0.6, toneMapped: false }));
-    globe.position.set(0, 1.6, -38.5); S.add(globe);
-    this.globe = globe;
-    A.interact.push({ pos: new THREE.Vector3(0, 0, -37.2), r: 1.8, text: 'Earth drop · destinations & activities', act: 'earthdrop' });
-    const gbase = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.75, 0.9, 24), trim); gbase.position.set(0, 0.45, -38.5); S.add(gbase);
-    A.collider(-0.75, 0, -39.25, 1.5, 0.9, 1.5);
-    const bl = label('COMMAND DECK', ''); bl.position.set(0, 6.6, CZ1 - 1); bl.scale.set(3.2, 0.8, 1); S.add(bl);
-
-    // ===== lights =====
-    S.add(new THREE.HemisphereLight(0x9fc8ff, 0x1a1c22, 0.45));
-    for (const z of [-14, 0, 14]) { const l = new THREE.PointLight(0xbfe8ff, 12, 20, 1.6); l.position.set(-2, H - 0.6, z); S.add(l); }
-    const cdl = new THREE.PointLight(0x9fd4ff, 10, 22, 1.6); cdl.position.set(0, 5.5, -32); S.add(cdl);
-    const key = new THREE.DirectionalLight(0xdfeeff, 1.0);
-    key.position.set(10, 16, 6); key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    Object.assign(key.shadow.camera, { left: -26, right: 26, top: 46, bottom: -46, near: 1, far: 60 });
-    key.target.position.set(-4, 0, -10);
-    key.shadow.bias = -0.0005;
-    S.add(key, key.target);
-    A.spawn.pos.set(0, 0, Z1 - 6); A.spawn.yaw = Math.PI;
-    A.title = 'HANGAR DECK';
-    A.zoneTitle = (p) => (p.z < -22 ? 'COMMAND DECK' : p.x < X0 ? 'WARDROBE' : 'HANGAR DECK');
-    return A;
   }
 
   // ---------------- the training sim ----------------
@@ -501,6 +324,8 @@ export class ShipView {
   go(area, at = null) {
     if (this.area === this.sim && area !== this.sim) this.stopMech(false);
     this.setHelm(false);
+    // back on the deck from a simulated area: an expedition launched from the bridge ends here
+    if (area === this.deck && this.area !== this.deck) this.app.finishExpedition?.(['sim']);
     this.area = area;
     this.scene = area.scene;
     const far = area.far || 2000;
@@ -528,30 +353,17 @@ export class ShipView {
     this.$portal.hidden = false;
   }
   closePortal() { this.$portal.hidden = true; }
-  get uiOpen() { return !this.$ward.hidden || !this.$portal.hidden || !this.$drop.hidden; }
+  get uiOpen() { return !this.$ward.hidden || !this.$portal.hidden || !!this.ui?.open; }
 
-  // ---------------- EARTH DROP console (the holo globe on the command deck)
-  openDrop() {
-    const s = this.app.state, over = s.presence === 'earth' && !s.aboard;
-    this.$drop.querySelector('.sh-dnote').innerHTML = over
-      ? '<small class="sh-dok">Holding over Earth · pick where to drop</small>'
-      : `<small class="sh-dno">Your ship is at ${BODY[s.presence]?.base || 'a far world'} · Earth drop works from Eden</small>`;
-    this.$drop.querySelector('.sh-acts').innerHTML = ACTIVITIES.map((a) => {
-      const ok = activityReady(a) && over;
-      return `<button class="sh-act${activityReady(a) ? '' : ' soon'}" data-kind="act" data-drop="${a.id}" ${ok ? '' : 'disabled'}><i>${a.icon}</i><b>${a.name}</b><small>${activityReady(a) ? a.sub : 'coming soon · ' + a.sub}</small></button>`;
-    }).join('');
-    this.$drop.querySelector('.sh-places').innerHTML = PLACES.map((p) =>
-      `<button class="sh-spot" data-kind="place" data-drop="${p.id}" ${over ? '' : 'disabled'}><b>${p.name}</b><small>${Math.abs(p.lat).toFixed(2)}°${p.lat >= 0 ? 'N' : 'S'} ${Math.abs(p.lon).toFixed(2)}°${p.lon >= 0 ? 'E' : 'W'}</small></button>`).join('');
-    this.$drop.hidden = false;
-  }
-  earthDrop(kind, id) {
+  // ---------------- EARTH DROP (launched from the navigation table, ui/edenUi.js)
+  earthDrop(kind, id, instant = false) {
     const a = kind === 'act' ? ACTIVITIES.find((x) => x.id === id) : PLACES.find((x) => x.id === id);
     if (!a) return;
-    this.$drop.hidden = true;
     const drop = kind === 'act' ? a : { ...a, alt: 1500, heading: 60 };
     // the world streams in under a loading screen (src/ui/dropLoader.js) until it's all there
     dropLoader.show({ name: a.name, sub: kind === 'act' ? a.sub : null, lat: a.lat, lon: a.lon });
-    this.fade(() => this.app.setMode('earth', drop));
+    if (instant) this.app.setMode('earth', drop);
+    else this.fade(() => this.app.setMode('earth', drop));
   }
   travel(id, i) {
     const spot = this.portalAreas.find((a) => a.id === id)?.spots[i];
@@ -695,26 +507,29 @@ export class ShipView {
   }
 
   // ---------------- helm (seated, looking out of the command deck) ----------------
-  setHelm(on) {
+  // seated (the helm, or the sofa in the quarters: seat and the way it faces, as a camera yaw)
+  setHelm(on, seat = this.helmSeat, yaw = 0) {
     if (this.helm === on) return;
     this.helm = on;
+    this.seat = seat; this.seatYaw = yaw;
     if (this.char) this.char.root.visible = !on && !this.mechActive;
-    if (on) { this.camYaw = 0; this.camPitch = 0.05; }
+    if (on) { this.camYaw = yaw; this.camPitch = 0.05; }
     else if (this.ctrl) { this.camYaw = 0; this.camPitch = 0.2; this.snapCam = true; }
     this.syncButtons();
   }
 
-  act(a) {
+  act(a, it) {
+    if (this.ui.act(a, it)) return;
     if (a === 'wardrobe') this.openWardrobe();
     else if (a === 'sim') this.fade(() => this.go(this.sim));
     else if (a === 'deck') this.fade(() => this.go(this.deck));
     else if (a === 'exit') this.fade(() => this.app.setMode('local'));
+    else if (a === 'deckmap') this.ui.show('map');
     else if (a === 'mech') this.fade(() => this.startMech());
     else if (a === 'leaveMech') this.fade(() => this.stopMech(true));
     else if (a === 'spar') { if (this.arena && !this.arena.fighting && this.mech?.alive) this.arena.start(); }
     else if (a === 'helm') this.setHelm(!this.helm);
     else if (a === 'portal') this.openPortal();
-    else if (a === 'earthdrop') this.openDrop();
     else if (a === 'offline') this.app.hud?.toast('This gate is offline · that area has not been simulated yet', 'bad');
   }
 
@@ -729,7 +544,7 @@ export class ShipView {
     el.className = 'ship-hud'; el.hidden = true;
     el.innerHTML = `
       <div class="sh-title"></div>
-      <div class="sh-btns"><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="portal" hidden>◎ PORTALS</button><button class="sh-btn" data-act="earthdrop" hidden>🌍 EARTH DROP</button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
+      <div class="sh-btns"><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="portal" hidden>◎ PORTALS</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
       <div class="sh-help"></div>
       <button class="sh-prompt" hidden></button>
       <div class="sh-load" hidden></div>
@@ -745,12 +560,7 @@ export class ShipView {
         <button class="sh-close">DONE</button></div></div>
       <div class="sh-portal" hidden><div class="sh-card-wrap"><h3>PORTAL</h3>
         <div class="sh-sec">SIMULATED AREAS · CHOOSE WHERE TO ARRIVE</div><div class="sh-dests"></div>
-        <button class="sh-close sh-pclose">CLOSE</button></div></div>
-      <div class="sh-portal sh-drop" hidden><div class="sh-card-wrap"><h3>EARTH DROP</h3>
-        <div class="sh-dnote"></div>
-        <div class="sh-sec">ACTIVITIES</div><div class="sh-acts"></div>
-        <div class="sh-sec">DESTINATIONS · FLY IN OVER A REAL PLACE</div><div class="sh-spots sh-places"></div>
-        <button class="sh-close sh-dclose">CLOSE</button></div></div>`;
+        <button class="sh-close sh-pclose">CLOSE</button></div></div>`;
     document.body.appendChild(el);
     this.hud = el;
     this.$title = el.querySelector('.sh-title');
@@ -766,13 +576,6 @@ export class ShipView {
       else if (e.target.closest('.sh-pclose') || e.target === this.$portal) this.closePortal();
     });
     addEventListener('keydown', (e) => { if (e.code === 'Escape' && !this.$portal.hidden) this.closePortal(); });
-    this.$drop = el.querySelector('.sh-drop');
-    this.$drop.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-drop]');
-      if (b && !b.disabled) this.earthDrop(b.dataset.kind, b.dataset.drop);
-      else if (e.target.closest('.sh-dclose') || e.target === this.$drop) this.$drop.hidden = true;
-    });
-    addEventListener('keydown', (e) => { if (e.code === 'Escape' && !this.$drop.hidden) this.$drop.hidden = true; });
     this.$btns = el.querySelector('.sh-btns');
     this.$impact = el.querySelector('.sh-impact');
     this.$stam = el.querySelector('.sh-stam'); this.$stamBar = el.querySelector('.sh-stam i');
@@ -818,7 +621,7 @@ export class ShipView {
       this.renderWardrobe();
     }));
     el.querySelector('.sh-ward .sh-close').addEventListener('click', () => this.closeWardrobe());
-    this.$prompt.addEventListener('click', () => { if (this.near) this.act(this.near.act); });
+    this.$prompt.addEventListener('click', () => { if (this.near) this.act(this.near.act, this.near); });
     this.$btns.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) this.act(b.dataset.act); });
     // X leaves the mech (E is the mech's dodge)
     addEventListener('keydown', (e) => { if (e.code === 'KeyX' && !e.repeat && this.mechActive && this.app.mode === 'ship') this.act('leaveMech'); });
@@ -829,13 +632,14 @@ export class ShipView {
     this.$btns.querySelector('[data-act="leaveMech"]').hidden = !this.mechActive;
     this.$btns.querySelector('[data-act="deck"]').hidden = !inSim;
     this.$btns.querySelector('[data-act="portal"]').hidden = !inSim || this.mechActive;
-    this.$btns.querySelector('[data-act="earthdrop"]').hidden = this.area !== this.deck || this.mechActive;
+    this.$btns.querySelector('[data-act="deckmap"]').hidden = this.area !== this.deck || this.mechActive || this.helm;
     this.$btns.querySelector('[data-act="helm"]').hidden = !this.helm;
     this.$btns.querySelector('[data-act="spar"]').hidden = !this.mechActive || !!this.arena?.fighting;
     this.$help.hidden = this.mechActive;             // the arena HUD shows the mech's controls
     this.$help.textContent = this.mechActive
       ? 'WASD move · Space jump/fly · click attack · wheel swap · gun: right-click aims · E dash · F/right-click block · K awaken · Q ultimate · X leave'
       : this.helm ? 'Drag to look around · E to stand up'
+      : this.area === this.deck ? 'WASD move · Shift sprint · Space jump · drag to look · E interact · M deck map'
       : this.sg && this.area === this.sg ? 'WASD move · Shift sprint · Space jump (again in the air) · climb any wall · drag to look · E interact · ◎ portals'
       : this.area === this.sim ? 'click attack · wheel: sword ⇄ pistol · gun: right-click aims · E dash / interact · F/right-click block · K awaken · Q ultimate · L launcher · Space jump, wall kick'
       : 'WASD move · Shift sprint · Space jump (again in the air) · drag to look · E interact';
@@ -895,7 +699,6 @@ export class ShipView {
     r.setRenderTarget(this.spaceRT);
     r.render(lv.scene, sc);
     r.setRenderTarget(prev);
-    this.globe.rotation.y += 0.004;
   }
 
   // ---------------- per frame ----------------
@@ -921,7 +724,7 @@ export class ShipView {
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004 * sens, kit?.gun ? -1.1 : -0.6, 1.2);
     if (this.mechActive) this.mechDist = THREE.MathUtils.clamp(this.mechDist * I.zoom, 10, 45);
     else this.camDist = THREE.MathUtils.clamp(this.camDist * I.zoom, 1.8, 9);
-    if (this.wardrobeRing) this.wardrobeRing.scale.setScalar(1 + Math.sin(this.time * 3) * 0.03);
+    this.ui.update(dt);
 
     if (this.area === this.sim) { this.updateDummies(dt); this.simFx.update(dt); }
     if (this.mechActive) { this.updateMech(dt, I, adsK); return; }
@@ -937,18 +740,20 @@ export class ShipView {
       if (I.dodge) this.setHelm(false);
       this.char.update(dt);
       const dir = _v2.set(Math.sin(this.camYaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
-      this.camera.position.copy(this.helmSeat);
-      this.camera.lookAt(_v.copy(this.helmSeat).sub(dir));
+      this.camera.position.copy(this.seat || this.helmSeat);
+      this.camera.lookAt(_v.copy(this.camera.position).sub(dir));
     } else {
       // interaction prompt first: E interacts when something is in reach, otherwise it's the dodge
       let near = null;
       if (!this.uiOpen) for (const it of this.area.interact) if (_v.copy(it.pos).setY(P.pos.y).distanceTo(P.pos) < it.r && Math.abs(P.pos.y - it.pos.y) < 2) near = it;
-      if (near !== this.near) {
-        this.near = near;
+      // (a station's text can be live: a bed's growth, the lab's progress)
+      const txt = near ? (typeof near.text === 'function' ? near.text() : near.text) : '';
+      if (near !== this.near || txt !== this.nearText) {
+        this.near = near; this.nearText = txt;
         this.$prompt.hidden = !near;
-        if (near) this.$prompt.innerHTML = `<kbd>E</kbd> ${near.text}`;
+        if (near) this.$prompt.innerHTML = `<kbd>E</kbd> ${txt}`;
       }
-      if (near && I.dodge) { this.act(near.act); I.dodge = 0; }
+      if (near && I.dodge) { this.act(near.act, near); I.dodge = 0; }
       // the katana: drawn in the sim, sheathed on the deck. Its hitstop slows the whole body for a beat
       if (this.sword) this.sword.camYaw = this.camYaw;
       const fighting = this.area === this.sim && !this.uiOpen;
@@ -975,9 +780,14 @@ export class ShipView {
       if (Math.abs(this.camRoll) > 1e-3) this.camera.rotateZ(this.camRoll);
       const hs = Math.hypot(P.vel.x, P.vel.z);
       const fovWant = THREE.MathUtils.lerp(this.area !== this.deck ? 60 + (wr ? 7 : THREE.MathUtils.clamp((hs - 6.5) * 1.2, 0, 4)) : 60, ADS_FOV, adsK);
-      if (Math.abs(this.camera.fov - fovWant) > 0.05) { this.camera.fov += (fovWant - this.camera.fov) * Math.min(1, dt * (adsK > 0 ? 14 : 5)); this.camera.updateProjectionMatrix(); }
+      if (!this.navLook && Math.abs(this.camera.fov - fovWant) > 0.05) { this.camera.fov += (fovWant - this.camera.fov) * Math.min(1, dt * (adsK > 0 ? 14 : 5)); this.camera.updateProjectionMatrix(); }
       const sk = this.sword?.shake || 0;
       if (sk > 0) { const k = sk * sk * 0.12; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; }
+      if ((this.navOpen || this.dive) && this.area === this.deck) this.navCam(dt);
+      else if (this.navLook) {
+        this.navLook = null; this.navShift = this.navShiftY = 0;
+        this.camera.clearViewOffset(); this.char.root.visible = !this.helm && !this.mechActive;
+      }
     }
 
     const zone = this.area.zoneTitle ? this.area.zoneTitle(P.pos) : this.area.title;
@@ -985,6 +795,43 @@ export class ShipView {
     const sun = this.area.sun;
     if (sun) { const o = this.area.sunOff || [30, 60, -20]; sun.position.set(P.pos.x + o[0], P.pos.y + o[1], P.pos.z + o[2]); sun.target.position.copy(P.pos); }
     else { this.app.localView.tickWorld(dt); this.camera.updateMatrixWorld(); this.renderSpace(); }
+  }
+
+  // at the navigation table: the camera rises and circles the hologram slowly; launching dives into it
+  navCam(dt) {
+    const T = this.navTable, C = this.camera;
+    if (!T) return;
+    this.navT = (this.navT || 0) + dt;
+    // a phone held upright: a wider lens so the whole hologram fits the gap between the list and the card
+    const portrait = innerWidth < innerHeight, baseFov = portrait ? 84 : 60;
+    const a = Math.sin(this.navT * 0.12) * 0.35, rad = portrait ? 11.5 : 10.5;
+    const want = _v.set(T.x + Math.sin(a) * rad, portrait ? 8 : 7.6, T.z + Math.cos(a) * rad);
+    const look = _v2.set(T.x, portrait ? 4 : 3.6, T.z);
+    this.char.root.visible = false;
+    // centre the hologram in the gap the table's UI leaves (between the mode column and the destination card)
+    const L = document.querySelector('.evn-left')?.getBoundingClientRect(), R = document.querySelector('.evn-card')?.getBoundingClientRect();
+    const D = document.querySelector('.evn-list')?.getBoundingClientRect();
+    let gapX = innerWidth / 2, gapY = innerHeight / 2;
+    if (!this.dive && L && R) {
+      if (R.left > L.right + 80) gapX = (L.right + R.left) / 2; // side by side: the gap between the columns
+      else if (D && R.top > D.bottom + 80) gapY = (D.bottom + R.top) / 2; // stacked (phones): the gap between list and card
+    }
+    const k = Math.min(1, dt * 4);
+    this.navShift = (this.navShift || 0) + (innerWidth / 2 - gapX - (this.navShift || 0)) * k;
+    this.navShiftY = (this.navShiftY || 0) + (innerHeight / 2 - gapY - (this.navShiftY || 0)) * k;
+    C.setViewOffset(innerWidth, innerHeight, this.navShift, this.navShiftY, innerWidth, innerHeight);
+    if (this.dive) {
+      this.dive.t += dt;
+      const k = Math.min(1, this.dive.t / 1.6), e = k * k * (3 - 2 * k);
+      want.lerp(_v3.set(T.x, 4.4, T.z + 0.2), e);
+      look.set(T.x, 4.4, T.z);
+      C.fov = baseFov + e * 35; C.updateProjectionMatrix();
+    } else if (Math.abs(C.fov - baseFov) > 0.05) { C.fov += (baseFov - C.fov) * Math.min(1, dt * 3); C.updateProjectionMatrix(); }
+    if (!this.navLook) { this.navLook = new THREE.Vector3(); C.getWorldDirection(this.navLook).multiplyScalar(6).add(C.position); }
+    const f = this.dive ? 1 - Math.exp(-dt * 8) : 1 - Math.exp(-dt * 2.6);
+    C.position.lerp(want, f);
+    this.navLook.lerp(look, f);
+    C.lookAt(this.navLook);
   }
 
   updateMech(dt, I, adsK = 0) {

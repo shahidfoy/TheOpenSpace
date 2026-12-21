@@ -115,6 +115,7 @@ const TEMPLATE = `
   <button class="land" id="land" data-act="land"></button>
   <button class="craft-swap" id="craft-swap" data-act="craft"></button>
   <button class="enter-ship" id="enter-ship" data-act="enterShip" hidden></button>
+  <button class="eden-home" id="eden-home" data-act="toEden" hidden title="Back aboard Eden"><small>RETURN</small>⌂ EDEN</button>
   <button class="cam-view" id="cam-view" data-act="camView"></button>
   <button class="hangar-btn" id="hangar-btn" data-open="hangar"><small>FRAME</small>HANGAR</button>
   <div class="earthnav" id="earthnav"></div>
@@ -275,6 +276,7 @@ export class Hud {
       case 'repairCar': this.app.earthView.drive.repair(); return;
       case 'landWalk': this.app.earthView.land(); return;
       case 'takeoff': this.app.earthView.takeOff(); return;
+      case 'toEden': this.close(); this.app.returnToEden(); return;
       case 'toOrbit': this.app.hud.flash(); this.app.setMode('local'); this.toast('Back in orbit · Eden', 'good'); return;
       case 'earthTarget': this.app.earthView.setTarget(arg); this.close(); return;
       case 'autopilot': this.app.earthView.setAutopilot(!this.app.earthView.autopilot); return;
@@ -398,6 +400,7 @@ export class Hud {
     const earth = this.app.mode === 'earth';
     this.root.classList.toggle('mode-earth', earth);
     const surf = this.app.mode === 'surface';
+    this.$('eden-home').hidden = !(earth || surf);
     this.root.querySelector('.hold.mine span').textContent = earth ? (this.app.earthView.walk.active ? 'ATTACK' : 'BRAKE') : surf ? 'ATTACK' : voyage ? 'SALVAGE' : 'MINE';
     this.root.querySelector('.hold.boost').textContent = surf ? 'SPRINT' : 'BOOST';
     this.$('attrib').textContent = earth ? ATTRIBUTION : '';

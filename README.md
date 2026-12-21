@@ -59,6 +59,19 @@ At Eden tap **DESCEND TO EARTH**: you enter the atmosphere 100 km above the stat
 
 **Earth, 2087** (`src/render/futureEarth.js`): the real planet and its real cities, with two pieces of an imagined future in the sky: a space elevator rising from the strait off Singapore (1.3° from the equator) to an equatorial orbital ring at 600 km that arcs across the sky. Day and night still follow the real Sun.
 
+## Eden, the mothership
+
+Eden is the hub you walk around between expeditions (press **E** to use things, **M** for the deck plan). It is one continuous deck with seven areas:
+
+- **Command Bridge**: walk up to the navigation table. A spiral-galaxy hologram shows the selected world, and the table lists every destination with a preview, its activities and how to get there. Pick a game mode, then **LAUNCH**. Shibuya, New York, Singapore, the rest of Earth and the holo-sim are playable now. The Moon and Mars open once you've founded an outpost there with a Seed Ship. Alien worlds and deep space are listed as planned. The ship status and expedition log are on screens around the room.
+- **The Garden**: plant the seeds you bring back from expeditions in hydroponic beds. They grow in real time, even while you're away, and you harvest them for more seeds, research data (RD) and pressed specimens. There's a great tree, pools and a waterfall.
+- **The Collection**: a glass case for every collectible, each with its rarity, category and origin. Ones you haven't found yet show as dim holograms.
+- **Research Lab**: analyse what you found to earn RD, then spend RD on upgrades (faster growth, more garden beds, better expedition finds, faster analysis). The holo-sim gate is here too.
+- **Hangar**: your Kestrel on a turntable. Pick a paint scheme for it here, and every Kestrel you fly takes the same livery.
+- **Quarters**: a lounge with a sofa you can sit on, a bed that dims the lights, a wardrobe, lockers, a display shelf for three favourite finds and the room's accent colour.
+
+**Expeditions**: leave from the bridge and come back with **⌂ EDEN**. You get a report of what you brought home: seeds after 45 s on the ground, discovery rolls after 90 s (the Expedition Scanner upgrade improves the odds) and RD. **Game modes**: Open World is fully playable. Story Missions, Survival and Creative are partial, and the table lists what each one has now and what's still to come. Multiplayer is planned. Eden's state is saved locally (`openspace_eden`).
+
 ## Live weather
 
 Earth's clouds are real: after boot the game downloads the latest global true-colour mosaics from NASA GIBS (VIIRS on Suomi-NPP and NOAA-20, no API key, CORS-enabled), lays today's passes over yesterday's full map with feathered seams, and extracts cloud cover by comparing against the cloud-free Earth map (so deserts and ice caps aren't read as cloud). Each region shows its latest satellite pass, typically under 24 hours old; it refreshes every 30 minutes and falls back to a static cloud map offline. The same map drives the globe in orbit/map views and, during Earth flight, a cloud deck at ~2.2 km where real cover is filled in with fractal detail. Code: `src/render/weather.js`.
@@ -92,7 +105,10 @@ Browsers can't read most of these feeds (no CORS), so a **DigitalOcean Function*
 | `src/sim/orbits.js` | Real-time ephemeris (planets, Ceres, Moon, Europa, Titan), real distances, map projection |
 | `src/sim/state.js` | Sim tick, power/production, trips, offline catch-up, saves |
 | `src/render/*` | Planet/sky shaders, PBR material generator, GLB loading, station/voyage/surface/map views, lens post pass |
-| `src/ui/*` | HUD panels, touch joystick, keyboard |
+| `src/ui/*` | HUD panels, touch joystick, keyboard; `edenUi.js` is the navigation table and Eden's station panels |
+| `src/render/eden/*` | Eden's deck, one module per area (bridge, garden, museum, lab, hangar, quarters), plus the shared kit and the galaxy hologram |
+| `src/data/destinations.js`, `gameModes.js`, `flora.js`, `collectibles.js` | What the navigation table offers, the game modes, garden species and collectibles: add entries here to extend them |
+| `src/sim/eden.js` | Eden's persistent state: garden, collection, analysis, upgrades, livery, expedition rewards |
 | `src/telegram.js` | Mini App SDK: expand, haptics, back button, CloudStorage |
 
 ## Drive ladder (constant cruise)

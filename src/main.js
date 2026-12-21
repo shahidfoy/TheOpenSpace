@@ -29,6 +29,8 @@ import { BODIES } from './data/bodies.js';
 import { createInput } from './ui/input.js';
 import { Hud, fmtDur } from './ui/hud.js';
 import { dropLoader } from './ui/dropLoader.js';
+import { eden } from './sim/eden.js';
+import { paintShip } from './render/eden/livery.js';
 
 // Quality tiers. ULTRA pushes the device: MSAA, full-res bloom, high DPR, adaptive resolution.
 const QUALITY = {
@@ -193,7 +195,7 @@ async function boot() {
   app.setMode = (m, drop) => {
     if (m === 'surface' && app.flight !== 'surface' && !app.canLand()) return;
     if (m === 'ship' && app.mode !== 'ship') {
-      if (app.mode !== 'map' && !app.canEnterShip() && app.flight !== 'ship') return;
+      if (app.mode !== 'map' && !app.canEnterShip() && app.flight !== 'ship' && !drop?.home) return;
       if (app.flight !== 'ship') { app.hud.flash(); app.shipView.enter(BODY[state.presence].base.toUpperCase()); }
     }
     if (app.flight === 'ship' && m !== 'ship' && m !== 'map') app.shipView.leave();
@@ -228,10 +230,35 @@ async function boot() {
       app.surfaceView.setBase(state.presence);
     }
     if (m !== 'map') app.flight = m;
+    const was = app.mode;
     app.mode = m;
+    // home aboard Eden after an expedition launched from the bridge: what you found comes back with you
+    if (m === 'ship' && was !== 'map') app.finishExpedition(['act', 'place', 'base']);
     document.getElementById('labels').style.display = m === 'map' ? '' : 'none';
     if (m === 'map') app.mapView.focus(state.aboard && state.voyage ? 'fleet' : state.presence, 42);
     app.hud.syncNav();
+  };
+
+  // an expedition from the bridge's navigation table ends when you're back aboard: seeds, samples, research data
+  app.finishExpedition = (kinds) => {
+    const x = app.expedition;
+    if (!x || !kinds.includes(x.kind)) return;
+    app.expedition = null;
+    const out = eden.expedition(x.dest, (Date.now() - x.at) / 1000);
+    setTimeout(() => app.shipView.ui.report(out), 700);
+  };
+  // ⌂ EDEN from anywhere: straight back aboard, on foot in the atrium
+  app.returnToEden = () => {
+    if (app.mode === 'ship') return;
+    if (state.aboard) { app.hud.toast('Your mind rides with the fleet · rejoin Eden from BASE', ''); return; }
+    app.hud.flash();
+    if (app.flight === 'earth') app.setMode('local');
+    if (app.flight === 'surface') app.setMode('local');
+    app.setMode('ship', { home: true });
+  };
+  // the livery from the hangar on the ships out in space too
+  app.repaintShips = () => {
+    for (const o of [app.localView.craft, app.localView.parked, app.earthView.craft]) if (o && !o.userData?.parts) paintShip(o);
   };
 
   app.selectBody = (id) => {
