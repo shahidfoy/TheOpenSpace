@@ -40,8 +40,8 @@ const GLOBE_FS = `
     float l = uHas > 0.5 ? dot(texture2D(map, vUv).rgb, vec3(0.3, 0.55, 0.15)) : 0.35 + 0.25 * sin(vUv.x * 40.0) * sin(vUv.y * 30.0);
     float fr = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
     float scan = 0.85 + 0.15 * sin(vY * 140.0 - uTime * 6.0);
-    vec3 c = uCol * (0.25 + l * 1.4) * scan + uCol * fr * 1.6;
-    gl_FragColor = vec4(c, 0.55 + fr * 0.45);
+    vec3 c = uCol * (0.03 + smoothstep(0.08, 0.55, l) * 0.9) * scan + uCol * fr * 0.8;
+    gl_FragColor = vec4(c, 1.0);
   }`;
 const GLOBE_VS = `
   varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vY;
