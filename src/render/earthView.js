@@ -152,23 +152,90 @@ async function fetchBitmap(url) {
 // up to roof height. A grey-scale opening (the lowest height within BUMP_M / 2, then the highest of those) takes out
 // any mound narrower than BUMP_M (the data blurs a tower into a mound some 250 m across) and keeps slopes, valleys and broad hills as they are.
 const BUMP_M = 300;
+// What the opening leaves of a block wider than BUMP_M stands as a step a few metres high and a pixel wide, the roads
+// and pavements climbing it square: two passes of a box blur some SMOOTH_M across make each a slope.
+const SMOOTH_M = 24;
 const tileLat = (z, y) => Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / 2 ** z)));
-function dropTowers(H, r) {
+// (both on an M x M grid; a window is cut short only at the grid's edge)
+function dropTowers(H, M, r) {
   if (!(r >= 1)) return;
-  const N = 256, tmp = new Float32Array(N * N);
+  const tmp = new Float32Array(M * M);
   const pass = (src, dst, take, dx, dy) => {
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      let v = src[y * N + x];
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
+      let v = src[y * M + x];
       for (let k = 1; k <= r; k++) {
         const x0 = x - k * dx, y0 = y - k * dy, x1 = x + k * dx, y1 = y + k * dy;
-        if (x0 >= 0 && y0 >= 0) v = take(v, src[y0 * N + x0]);
-        if (x1 < N && y1 < N) v = take(v, src[y1 * N + x1]);
+        if (x0 >= 0 && y0 >= 0) v = take(v, src[y0 * M + x0]);
+        if (x1 < M && y1 < M) v = take(v, src[y1 * M + x1]);
       }
-      dst[y * N + x] = v;
+      dst[y * M + x] = v;
     }
   };
   pass(H, tmp, Math.min, 1, 0); pass(tmp, H, Math.min, 0, 1); // erode
   pass(H, tmp, Math.max, 1, 0); pass(tmp, H, Math.max, 0, 1); // dilate
+}
+function smoothSteps(H, M, r) {
+  if (!(r >= 1)) return;
+  const tmp = new Float32Array(M * M);
+  const box = (src, dst, dx, dy) => {
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
+      let s = 0, n = 0;
+      for (let k = -r; k <= r; k++) {
+        const xx = x + k * dx, yy = y + k * dy;
+        if (xx < 0 || yy < 0 || xx >= M || yy >= M) continue;
+        s += src[yy * M + xx]; n++;
+      }
+      dst[y * M + x] = s / n;
+    }
+  };
+  for (let p = 0; p < 2; p++) { box(H, tmp, 1, 0); box(tmp, H, 0, 1); }
+}
+// The raw heights of one elevation tile (256 x 256), fetched and decoded once and kept for its neighbours
+const DEM = new Map();
+function demRaw(z, x, y) {
+  const n = 2 ** z;
+  if (y < 0 || y >= n) return Promise.resolve(null);
+  x = ((x % n) + n) % n;
+  const key = `${z}/${x}/${y}`;
+  let p = DEM.get(key);
+  if (!p) {
+    p = fetchBitmap(TERRAIN(z, x, y)).then((bmp) => {
+      hg.drawImage(bmp, 0, 0);
+      const d = hg.getImageData(0, 0, 256, 256).data, H = new Float32Array(256 * 256);
+      for (let k = 0; k < H.length; k++) H[k] = d[k * 4] * 256 + d[k * 4 + 1] + d[k * 4 + 2] / 256 - 32768;
+      return H;
+    }).catch(() => null);
+    DEM.set(key, p);
+    if (DEM.size > 160) DEM.delete(DEM.keys().next().value); // (the oldest)
+  } else { DEM.delete(key); DEM.set(key, p); }
+  return p;
+}
+// A tile's ground, cleaned as above. The cleaning reaches 2 r + 4 s pixels, so it runs on the tile with that much of
+// its eight neighbours round it: done tile by tile with the window cut short at the tile's own edge, the two sides
+// of every tile seam came out metres apart, a straight cliff across the streets. The grid's points are then taken at
+// the tile's true edges, so neighbours read the same heights there.
+async function tileGround(z, x, y) {
+  const C = await demRaw(z, x, y);
+  if (!C) throw new Error('no dem');
+  const mpp = 40075016 * Math.cos(tileLat(z, y)) / 2 ** z / 256; // metres per pixel
+  const r = z >= 11 ? Math.round(BUMP_M / 2 / mpp) : 0, s = z >= 13 ? Math.round(SMOOTH_M / 2 / mpp) : 0;
+  const P = r || s ? 2 * r + 4 * s + 2 : 1, M = 256 + 2 * P, G = new Float32Array(M * M);
+  const nb = await Promise.all([-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => (dx || dy ? demRaw(z, x + dx, y + dy) : C))));
+  for (let gy = 0; gy < M; gy++) for (let gx = 0; gx < M; gx++) {
+    const px = gx - P, py = gy - P, tx = px < 0 ? -1 : px > 255 ? 1 : 0, ty = py < 0 ? -1 : py > 255 ? 1 : 0;
+    const T = nb[(ty + 1) * 3 + tx + 1];
+    G[gy * M + gx] = T ? T[(py - ty * 256) * 256 + (px - tx * 256)] : C[Math.min(255, Math.max(0, py)) * 256 + Math.min(255, Math.max(0, px))];
+  }
+  dropTowers(G, M, r);
+  smoothSteps(G, M, s);
+  const h = new Float32Array((SEG + 1) * (SEG + 1));
+  for (let j = 0; j <= SEG; j++) for (let i = 0; i <= SEG; i++) {
+    // (the tile's edge lies between its last pixel and its neighbour's first: pixel centres are at k + 0.5)
+    const X = (i / SEG) * 256 - 0.5 + P, Y = (j / SEG) * 256 - 0.5 + P, i0 = Math.floor(X), j0 = Math.floor(Y), a = X - i0, b = Y - j0;
+    const g = (ii, jj) => G[Math.min(M - 1, Math.max(0, jj)) * M + Math.min(M - 1, Math.max(0, ii))];
+    h[j * (SEG + 1) + i] = (g(i0, j0) * (1 - a) + g(i0 + 1, j0) * a) * (1 - b) + (g(i0, j0 + 1) * (1 - a) + g(i0 + 1, j0 + 1) * a) * b;
+  }
+  return h;
 }
 const hc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
 const hg = hc.getContext('2d', { willReadFrequently: true });
@@ -186,19 +253,7 @@ async function loadTile(t) {
     tex.needsUpdate = true;
     t.tex = tex;
   }).catch(() => {});
-  const dem = fetchBitmap(TERRAIN(tz, t.x >> (t.z - tz), t.y >> (t.z - tz))).then((bmp) => {
-    hg.drawImage(bmp, 0, 0);
-    const d = hg.getImageData(0, 0, 256, 256).data;
-    const full = new Float32Array(256 * 256);
-    for (let k = 0; k < full.length; k++) full[k] = d[k * 4] * 256 + d[k * 4 + 1] + d[k * 4 + 2] / 256 - 32768;
-    if (tz >= 11) dropTowers(full, Math.round(BUMP_M / 2 / (40075016 * Math.cos(tileLat(tz, t.y >> (t.z - tz))) / 2 ** tz / 256)));
-    const h = new Float32Array((SEG + 1) * (SEG + 1));
-    for (let j = 0; j <= SEG; j++) for (let i = 0; i <= SEG; i++) {
-      const px = Math.min(255, Math.round((i / SEG) * 255)), py = Math.min(255, Math.round((j / SEG) * 255));
-      h[j * (SEG + 1) + i] = full[py * 256 + px];
-    }
-    t.h = h;
-  }).catch(() => {});
+  const dem = tileGround(tz, t.x >> (t.z - tz), t.y >> (t.z - tz)).then((h) => { t.h = h; }).catch(() => {});
   await Promise.all([img, dem]);
   t.loaded = true;
   t.version = (t.version || 0) + 1;
