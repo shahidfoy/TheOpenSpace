@@ -10,6 +10,8 @@
 //   audio.siren.set(level 0..1)                       (per frame: the police chasing you)
 //   audio.rotor.set(level 0..1)                       (per frame: the police helicopter overhead)
 //   audio.scream()                                    (one-shot: a pedestrian's yelp)
+//   audio.train.set(speed m/s, accel m/s², inside)   (per frame: riding a train)
+//   audio.clack(s)  audio.chime(kind)                (one-shots: a rail joint; 'door' / 'close' / 'next')
 
 const KEY = 'openspace_sound';
 
@@ -113,6 +115,35 @@ class Rotor {
   }
 }
 
+// a train from the inside: the rumble of the bogies, the hiss of air past the body and the inverter's whine
+// rising through its steps as it pulls away (and falling as it brakes)
+class TrainSound {
+  constructor(A) { this.A = A; this.o = null; }
+  build() {
+    const c = this.A.ctx;
+    this.rumble = new Noise(this.A, { type: 'lowpass', freq: 140, q: 0.9 });
+    this.air = new Noise(this.A, { type: 'bandpass', freq: 700, q: 0.5 });
+    this.o = c.createOscillator(); this.o.type = 'sawtooth'; this.o.frequency.value = 300;
+    this.o2 = c.createOscillator(); this.o2.type = 'sine'; this.o2.frequency.value = 600;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 4;
+    this.wg = c.createGain(); this.wg.gain.value = 0;
+    this.o.connect(f); this.o2.connect(f); f.connect(this.wg).connect(this.A.bus.engine);
+    this.o.start(); this.o2.start();
+  }
+  set(v = 0, acc = 0, inside = true) {
+    if (!this.A.ready || (!v && !this.o)) return;
+    if (!this.o) this.build();
+    const t = this.A.ctx.currentTime, k = inside ? 1 : 0.5;
+    this.rumble.level(Math.min(0.2, 0.02 + v * 0.009) * k * (v > 0.1 ? 1 : 0.4), 90 + v * 5, 0.3);
+    this.air.level(Math.min(0.05, v * 0.0018) * k, 500 + v * 30, 0.4);
+    // the whine: steps of pitch (the inverter changing modes) while pulling or braking hard, quiet while coasting
+    const step = v < 6 ? 1 : v < 12 ? 1.6 : 2.2, f = (180 + v * 38) / step + v * 14;
+    const pull = Math.min(1, Math.abs(acc) / 0.6) * (v > 0.3 && v < 30 ? 1 : 0);
+    this.o.frequency.setTargetAtTime(f, t, 0.08); this.o2.frequency.setTargetAtTime(f * 2.01, t, 0.08);
+    this.wg.gain.setTargetAtTime(0.03 * pull * k, t, 0.25);
+  }
+}
+
 class AudioEngine {
   constructor() {
     this.ctx = null; this.ready = false;
@@ -144,6 +175,7 @@ class AudioEngine {
       },
     };
     this.siren = new Siren(this);
+    this.train = new TrainSound(this);
     this.rotor = new Rotor(this);
     const unlock = () => this.start();
     for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, unlock, { passive: true });
@@ -202,6 +234,36 @@ class AudioEngine {
     const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 3;
     const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07 * s, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
     o.connect(f).connect(g).connect(this.bus.sfx); o.start(t); vib.start(t); o.stop(t + 0.6); vib.stop(t + 0.6);
+  }
+
+  // the bogie wheels over a rail joint: a dull double knock
+  clack(s = 1) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime;
+    for (const d of [0, 0.085]) {
+      const n = c.createBufferSource(); n.buffer = this.noiseBuf();
+      const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420; f.Q.value = 1.2;
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.16 * s, t + d + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.09);
+      n.connect(f).connect(g).connect(this.bus.sfx); n.start(t + d, Math.random()); n.stop(t + d + 0.12);
+    }
+  }
+  // the chimes in a train: the doors' two-tone ('door' opening, 'close' quicker, three times) and the soft rising
+  // notes before an announcement ('next')
+  chime(kind = 'door') {
+    if (!this.ready) return;
+    const c = this.ctx, t0 = c.currentTime;
+    const notes = kind === 'next' ? [[659, 0], [784, 0.16], [988, 0.32], [1319, 0.48]]
+      : kind === 'close' ? [[880, 0], [698, 0.18], [880, 0.4], [698, 0.58], [880, 0.8], [698, 0.98]]
+      : [[988, 0], [784, 0.35]];
+    for (const [f, d] of notes) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+      const o2 = c.createOscillator(); o2.type = 'sine'; o2.frequency.value = f * 3;
+      const g = c.createGain(), t = t0 + d, len = kind === 'next' ? 0.5 : kind === 'close' ? 0.3 : 0.9;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      const g2 = c.createGain(); g2.gain.value = 0.15;
+      o.connect(g); o2.connect(g2).connect(g); g.connect(this.bus.ui);
+      o.start(t); o2.start(t); o.stop(t + len + 0.05); o2.stop(t + len + 0.05);
+    }
   }
 
   // a short two-note blip for buttons and pickups

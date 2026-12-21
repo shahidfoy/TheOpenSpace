@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+### Added
+- Ride the trains and subways in real time. Stand on a platform beside a train with its doors open and press **E**
+  to step aboard. Inside is a full car: long benches (or Shinkansen rows), poles, straps, hanging adverts, and a
+  screen over each door showing the next station in Japanese and English. Passengers sit, stand on their phones and
+  hold the straps; at each station some get off and others get on, more of them at rush hour. The train runs its
+  own timetable: it pulls away, runs at line speed, brakes to the mark at the next platform, chimes and opens the
+  doors on the platform's side, then dwells and leaves. You hear the rail joints, the motors' whine and the
+  announcements. WASD walks the car, Space sits down or stands up, and the mouse wheel steps outside to watch the
+  train run. Press E at a station to get off onto the platform.
+- Cars have headlights and tail lights. They glow at night and light the road ahead, and the brake lights brighten
+  when a car slows. Indicators blink before a turn.
+
+### Changed
+- Trains run on along the line across map tiles, junctions, bridges and tunnel portals, instead of turning back at
+  the edge of each tile. They stop only where their own track has a platform, and turn back only at the real end
+  of the line. Their windows light up at night, and the open doors show on the platform side.
+- Traffic keeps to through roads, so no more cars on lanes and alleys. Drivers follow the car in front with a safe
+  gap, slow down for bends, steer smoothly into their lane and plan their turns ahead. Bodies dip under braking
+  and lean in corners, and the front wheels steer.
+
+### Fixed
+- Buses drove backwards: the bus model was built facing the other way, and is now turned round when it loads.
+- Traffic cars that lost their road stood frozen in place forever; now they leave the street.
+
 ## [0.2.1] - 2026-12-21
 
 ### Added
@@ -330,7 +356,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shahidfoy/TheOpenSpace/releases/tag/v0.1.0

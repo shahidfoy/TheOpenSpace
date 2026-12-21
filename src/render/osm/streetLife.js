@@ -833,6 +833,7 @@ export class StreetLife {
     // people the jobs put on the street (a fare waving at the kerb, a crew, a passenger walking off)
     for (const p of this.view.career?.people || []) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p);
     for (const c of this.view.fight?.crews || []) for (const p of c.thugs) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p); // street crews
+    for (const p of this.view.ride?.crowd() || []) R.draw(p); // the passengers in the train you're riding
     // café tables at real cafés, with people sitting at them
     const sitter = { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, sit: 1, phase: 0 };
     for (const c of this.cafes) {
