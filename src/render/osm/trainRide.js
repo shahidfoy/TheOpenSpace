@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { isTouch } from '../../ui/tutorial.js';
 
-const _cam = new THREE.Vector3(), _aim = new THREE.Vector3();
+const _cam = new THREE.Vector3(), _aim = new THREE.Vector3(), _q2 = new THREE.Vector3(), _dir = new THREE.Vector3();
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { carDoors } from './trains.js';
 import { randomLook } from './streetPeople.js';
@@ -303,6 +303,25 @@ export class TrainRide {
     else { const s = this.freeSeat(this.x, this.z); if (s) { this.seat = s; s.taken = this; this.yaw = Math.atan2(-s.fx, -s.fz); } }
   }
   // step outside to watch the train run, or back in (the mouse wheel, or the VIEW button on a phone)
+  // how far from the train along the track (ahead of its head, or behind its tail) the outside camera can be and still
+  // see it: the first of d and a few nearer steps with nothing solid (a tunnel, a station hall, another train) between
+  clearDist(R, front, d, len) {
+    const T = this.trains, solids = [];
+    for (const L of R.legs) L.t.mesh?.traverse((o) => { if (o.userData.railSolid && !solids.includes(o)) solids.push(o); });
+    for (const X of T.list) if (X !== R) for (const c of X.g.children) solids.push(c);
+    const Q = T.behind(R, front ? 0.5 : len - 0.5, _aim), ray = (this.ray ||= new THREE.Raycaster());
+    let k = d;
+    for (const step of [d, 10, 7, 4.5]) {
+      if (step > d) continue;
+      k = step;
+      const P = T.behind(R, front ? -step : len + step, _cam);
+      P.y += 1.4; Q.y = T.behind(R, front ? 0.5 : len - 0.5, _q2).y + 1.9;
+      const dir = _dir.subVectors(Q, P), dist = dir.length();
+      ray.set(P, dir.normalize()); ray.far = Math.max(0.1, dist - 1);
+      if (!ray.intersectObjects(solids, false).length) break;
+    }
+    return k;
+  }
   toggleOutside() { if (!this.R) return; this.outside = !this.outside; if (this.outside) this.camDist = 24; }
 
   update(dt, I, camera) {
@@ -401,7 +420,11 @@ export class TrainRide {
         // the head already on the portal's ramp, watch from behind; while the whole train is at the tunnel's mouth,
         // the open-air camera below keeps above the ground.)
         const front = headIn && (Math.cos(this.oyaw) >= 0 || !tailIn);
-        const P = T.behind(R, front ? -d : len + back, _cam), Q = T.behind(R, front ? 0 : len, _aim);
+        // (and close enough to see it: a station hall's wall on a curve, or another train, can stand between; a few
+        // times a second, step in along the track until the sight of the train is clear)
+        if ((this.losT -= dt) <= 0 || this.losFront !== front) { this.losT = 0.25; this.losFront = front; this.losD = this.clearDist(R, front, front ? d : back, len); }
+        const dd = Math.min(front ? d : back, this.losD ?? 99);
+        const P = T.behind(R, front ? -dd : len + dd, _cam), Q = T.behind(R, front ? 0 : len, _aim);
         const ux = Q.x - P.x, uz = Q.z - P.z, ul = Math.hypot(ux, uz) || 1, side = Math.sin(this.oyaw) * 1.1;
         camera.position.set(P.x - (uz / ul) * side, P.y + 1.4 + Math.min(1, Math.max(0, this.opitch)) * 1.2, P.z + (ux / ul) * side);
         camera.lookAt(Q.x, Q.y + 1.9, Q.z);

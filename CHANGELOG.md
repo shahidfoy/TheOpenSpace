@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-21
+
+### Fixed
+- Double-track subway tunnels are now one wide tunnel shared by both tracks. Before, each track had its own narrow tube about 4 m from the other, so one tube's wall cut through trains on the other track: from the outside view, half of the train disappeared into the wall.
+- Single-track tunnels are a little wider and taller (5.4 m by 5.4 m, up from 4.8 m by 4.8 m).
+- The subway outside view moves closer to the train when a station wall or another train would block it.
+
 ## [0.4.3] - 2026-12-21
 
 ### Fixed
@@ -395,7 +402,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.0...v0.4.1
