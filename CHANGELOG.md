@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-21
+
+### Fixed
+- The outside view on a train ride no longer ends up inside another train. A new train could spawn on top of the one you're riding, and nothing kept trains apart, so a following train could run straight into one standing at a platform. The camera ahead of or behind your train then sat inside the other train's body, and you saw its insides. Now:
+  - A train only spawns where it's clear of every other train, with 100 m to spare at each end, whichever piece of track either is on.
+  - A train that comes up behind another going the same way brakes to a stand 40 m short of its last car and waits, as at a red signal, then follows it out.
+  - Trains coming the other way on a line the map draws as a single track still pass each other as before, so they can't block each other for good.
+
 ## [0.4.7] - 2026-12-21
 
 ### Fixed
@@ -422,7 +430,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.4...v0.4.5
