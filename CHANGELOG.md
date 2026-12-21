@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
+### Changed
+- The great tree in Eden's Garden is a full sakura in the anime style:
+  - **Trunk and branches:** a gnarled, flaring trunk with roots gripping the island, and limbs that branch three times into twigs.
+  - **Blossom:** a broad canopy of cel-shaded blossom clouds made from thousands of hand-painted five-petalled flowers, deep rose underneath and pale blush on top, with weeping strands of blossom from the lower limbs.
+  - **Around it:** paper lanterns hang under the canopy and fallen petals carpet the ground.
+  - **Motion:** the whole crown sways gently, and the falling petals tumble as real petal shapes instead of glowing dots.
+- Riding a train on a phone:
+  - The flight readout, coordinates line, map markers and flight pad are hidden.
+  - New SIT / STAND and OUTSIDE / BACK IN buttons sit beside the phone button, and the stick walks the aisle.
+  - Buttons and hints no longer mention keys.
+  - Underground, the outside view watches the train from along the tunnel instead of from inside the rock.
+- On phones, Eden's room name sits under the objective instead of behind it, and stays readable over bright walls.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
@@ -362,7 +377,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.1.0...v0.2.0

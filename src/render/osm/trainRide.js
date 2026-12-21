@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isTouch } from '../../ui/tutorial.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { carDoors } from './trains.js';
 import { randomLook } from './streetPeople.js';
@@ -217,7 +218,7 @@ export class TrainRide {
     this.tick = 0;
     audio.chime('door');
     const nm = this.nameOf(R.atStop?.st);
-    emit('toast', { text: `🚆 ${this.lineName()}${nm ? ` · at ${nm}` : ''} · WASD walk · Space sit · wheel: outside view · E get off at a station` });
+    emit('toast', { text: `🚆 ${this.lineName()}${nm ? ` · at ${nm}` : ''} · ${isTouch() ? 'stick to walk · SIT and OUTSIDE below · GET OFF at a station' : 'WASD walk · Space sit · wheel: outside view · E get off at a station'}` });
   }
 
   lineName() { const i = this.R.info; return i ? i.en || i.name : this.R.look.kind === 'shinkansen' ? 'Shinkansen' : this.R.T.tunnel ? 'Subway' : 'Local train'; }
@@ -293,14 +294,20 @@ export class TrainRide {
     return out;
   }
 
+  // sit in the nearest free seat, or stand up from it (Space, or the SIT button on a phone)
+  toggleSeat() {
+    if (!this.R) return;
+    if (this.seat) { this.seat.taken = null; this.x = this.seat.x - Math.sign(this.seat.x || 1) * 0.5 * (this.seat.fx ? 1 : 0); this.seat = null; }
+    else { const s = this.freeSeat(this.x, this.z); if (s) { this.seat = s; s.taken = this; this.yaw = Math.atan2(-s.fx, -s.fz); } }
+  }
+  // step outside to watch the train run, or back in (the mouse wheel, or the VIEW button on a phone)
+  toggleOutside() { if (!this.R) return; this.outside = !this.outside; if (this.outside) this.camDist = 24; }
+
   update(dt, I, camera) {
     const R = this.R, m = this.m, In = this.I;
     if (!R || !m.parent) return this.lost();
     // ---- you: look, walk, sit
-    if (I.jump && !this.jumpWas) {
-      if (this.seat) { this.seat.taken = null; this.x = this.seat.x - Math.sign(this.seat.x || 1) * 0.5 * (this.seat.fx ? 1 : 0); this.seat = null; }
-      else { const s = this.freeSeat(this.x, this.z); if (s) { this.seat = s; s.taken = this; this.yaw = Math.atan2(-s.fx, -s.fz); } }
-    }
+    if (I.jump && !this.jumpWas) this.toggleSeat();
     this.jumpWas = I.jump;
     if (I.zoom && I.zoom !== 1) {
       if (!this.outside && I.zoom > 1.01) { this.outside = true; this.camDist = 24; }
@@ -379,7 +386,11 @@ export class TrainRide {
     if (this.outside) {
       m.material = this.saved; m.userData.lit.visible = true; R.hideCar = null; this.inside.visible = false;
       const cx = m.position.x, cy = m.position.y + 2, cz = m.position.z;
-      camera.position.set(cx + Math.sin(this.oyaw) * Math.cos(this.opitch) * this.camDist, cy + Math.sin(this.opitch) * this.camDist, cz + Math.cos(this.oyaw) * Math.cos(this.opitch) * this.camDist);
+      if (R.T.tunnel) {
+        // (underground there's only the tunnel: watch from along the track, ahead of the car or behind it, low down)
+        const ry = m.rotation.y, s = Math.cos(this.oyaw) >= 0 ? 1 : -1, d = Math.min(this.camDist, 14), side = Math.sin(this.oyaw) * 0.9;
+        camera.position.set(cx + Math.sin(ry) * s * d + Math.cos(ry) * side, cy - 0.4 + Math.min(1, this.opitch) * 0.8, cz + Math.cos(ry) * s * d - Math.sin(ry) * side);
+      } else camera.position.set(cx + Math.sin(this.oyaw) * Math.cos(this.opitch) * this.camDist, cy + Math.sin(this.opitch) * this.camDist, cz + Math.cos(this.oyaw) * Math.cos(this.opitch) * this.camDist);
       const gh = this.view.groundAtXZ?.(camera.position.x, camera.position.z);
       if (gh != null && !R.T.tunnel && camera.position.y < gh + 1.5) camera.position.y = gh + 1.5;
       camera.lookAt(cx, cy, cz);
