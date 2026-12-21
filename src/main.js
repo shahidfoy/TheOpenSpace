@@ -28,6 +28,7 @@ import { preloadPlanets, setPlanetAnisotropy } from './render/planets.js';
 import { BODIES } from './data/bodies.js';
 import { createInput } from './ui/input.js';
 import { Hud, fmtDur } from './ui/hud.js';
+import { dropLoader } from './ui/dropLoader.js';
 
 // Quality tiers. ULTRA pushes the device: MSAA, full-res bloom, high DPR, adaptive resolution.
 const QUALITY = {
@@ -346,12 +347,16 @@ async function boot() {
     } else if (title.active) {
       view.update(dt, IDLE_INPUT);
       title.update(dt);
+    } else if (dropLoader.active && app.mode === 'earth') {
+      // an Earth drop streaming in under its loading screen: the world loads, you stay put
+      view.update(dt, IDLE_INPUT);
     } else if (photo.active && app.mode === 'earth') {
       // photo mode: the world holds still (a tiny step keeps the sky, lights and streaming alive), the photo camera on top
       view.update(1e-5, IDLE_INPUT);
       photo.camera(view);
     } else view.update(dt, app.input);
 
+    dropLoader.update(dt, app);
     const q = QUALITY[app.quality];
     // the photo is drawn at 2x (at least) whatever the adaptive resolution is doing: the world is frozen, one slow frame is fine
     const shotPr = photo.active && photo.shoot ? pr : 0;
