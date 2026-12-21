@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Area } from '../worlds/area.js';
-import { hall } from './kit.js';
+import { hall, smoothen } from './kit.js';
 import { HALLS, HALL_H, roomAt } from './layout.js';
 import { buildAtrium } from './atrium.js';
 import { buildBridge } from './bridge.js';
@@ -28,7 +28,7 @@ export function buildEden(view) {
   const ctx = { ticks: [], trees: [], vines: [] };
   // every plain box (walls, floors, trims, furniture blocks) is static: tag them, and merge them by material below
   const box0 = A.box.bind(A);
-  A.box = (...a) => { const m = box0(...a); m.userData.mergeable = true; return m; };
+  A.box = (...a) => { const m = box0(...a); m.userData.mergeable = true; m.userData.tile = a[7]?.tile ?? 1; return m; };
   for (const h of HALLS) hall(A, h, HALL_H, h.x1 - h.x0 > h.z1 - h.z0 ? 'x' : 'z');
   buildAtrium(A, view, ctx);
   buildBridge(A, view, ctx);
@@ -38,6 +38,7 @@ export function buildEden(view) {
   buildHangar(A, view, ctx);
   buildQuarters(A, view, ctx);
   A.box = box0;
+  smoothen(S); // (no hard box edges and no faceted columns aboard)
   mergeStatic(A);
 
   S.add(new THREE.HemisphereLight(0xb8d8ff, 0x2a2620, 0.55));
@@ -143,7 +144,16 @@ function mergeStatic(A) {
   const gone = new Set();
   for (const ms of groups.values()) {
     if (ms.length < 2) continue;
-    const geos = ms.map((m) => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); });
+    const geos = ms.map((m) => {
+      m.updateMatrix();
+      let g = m.geometry.clone().applyMatrix4(m.matrix);
+      // (boxes, rounded boxes and extruded frames differ in indexing and extra attributes: make them all alike)
+      if (g.index) { const n = g.toNonIndexed(); g.dispose(); g = n; }
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      g.clearGroups(); g.morphAttributes = {};
+      return g;
+    });
     const geo = mergeGeometries(geos);
     geos.forEach((g) => g.dispose());
     if (!geo) continue;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mats, shell, put, doorFrame } from './kit.js';
+import { loopTube, roundRectPts, roundRectShape } from './curves.js';
 import { ROOM } from './layout.js';
 import { label } from '../worlds/area.js';
 import { sofa, bed, table, lamp, itemModel } from './props.js';
@@ -13,23 +14,22 @@ import { COLLECTIBLE } from '../../data/collectibles.js';
 export function buildQuarters(A, view, ctx) {
   const K = mats(), S = A.scene, r = ROOM.quarters, H = r.h;
   const wallWarm = new THREE.MeshStandardMaterial({ map: K.ceramic.map, color: 0xf0e4d8, roughness: 0.5 });
-  shell(A, view, r, {
+  // accent lines in the room's theme colour (along the vault, the skirting and round the lounge's ceiling cove)
+  const accent = new THREE.MeshStandardMaterial({ color: 0x05080c, emissive: THEMES[eden.s.theme].color, emissiveIntensity: 1.6 });
+  const SH = shell(A, view, r, {
     open: { n: [[-39, -33, 4]] },
     glass: { s: [[-48, -24, 0.5, 5.4]], w: [[27, 43, 0.5, 5.4]] },
     floor: K.wood, wall: wallWarm, tile: 3,
+    accent,
   });
   doorFrame(A, -36, r.z0 - 0.25, 6, 4, 'x', 0xff9edb);
   const ql = label("EDEN'S QUARTERS", 'home', '#ff9edb'); ql.position.set(-36, 4.8, r.z0 + 0.6); ql.scale.set(3.6, 0.9, 1); S.add(ql);
 
-  // accent strips in the room's theme colour (along the ceiling and the skirting)
-  const accent = new THREE.MeshStandardMaterial({ color: 0x05080c, emissive: THEMES[eden.s.theme].color, emissiveIntensity: 1.6 });
-  for (const [x, z, w, d] of [[r.x0, r.z0 + 0.05, r.x1 - r.x0, 0.06], [r.x0 + 0.05, r.z0, 0.06, r.z1 - r.z0], [r.x1 - 0.11, r.z0, 0.06, r.z1 - r.z0]]) {
-    A.box(x, H - 0.25, z, w, 0.05, d, accent, { collide: false, shadow: false });
-    A.box(x, 0.06, z, w, 0.04, d, accent, { collide: false, shadow: false });
-  }
-  // a dropped ceiling cove over the lounge
-  A.box(-34, H - 0.45, 30, 11, 0.12, 14, K.white, { collide: false, shadow: false });
-  A.box(-34.1, H - 0.5, 29.9, 11.2, 0.04, 0.06, accent, { collide: false, shadow: false });
+  put(S, loopTube(roundRectPts(r.x0 + 0.36, r.z0 + 0.36, r.x1 - 0.36, r.z1 - 0.36, SH.rc - 0.36, 160), 0.05, 0.025), accent, 0, 0, 0, { shadow: false });
+  // a floating ceiling cove over the lounge, its rim lit
+  const cove = new THREE.ExtrudeGeometry(roundRectShape(-33.5, 31, -24.5, 43, 2.2), { depth: 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 3, curveSegments: 24 });
+  put(S, cove, K.white, 0, H - 0.42, 0, { rx: Math.PI / 2, shadow: false });
+  put(S, loopTube(roundRectPts(-33.6, 30.9, -24.4, 43.1, 2.3, 128), H - 0.55, 0.03), accent, 0, 0, 0, { shadow: false });
 
   // ---- lounge: an L of sofas facing the window, a rug, a table
   put(S, new THREE.BoxGeometry(9, 0.02, 6.5), new THREE.MeshStandardMaterial({ color: 0x3a3550, roughness: 1 }), -29, 0.01, 39.5, { shadow: false });

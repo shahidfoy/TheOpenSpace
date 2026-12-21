@@ -271,6 +271,8 @@ export class Hud {
       case 'buyHome': this.app.earthView.career.buyHome(); this.renderSheet(); return;
       case 'photo': this.close(); if (this.app.mode === 'earth') photo.open(this.app); return;
       case 'exitCar': this.app.earthView.exitCar(); return;
+      case 'board': this.app.earthView.boardTrain(); return;
+      case 'alight': this.app.earthView.alightTrain(); return;
       case 'startRace': this.app.earthView.drive.startRace(); return;
       case 'endRace': this.app.earthView.drive.endRace(false); return;
       case 'repairCar': this.app.earthView.drive.repair(); return;
@@ -625,6 +627,7 @@ export class Hud {
       setHtml(nav.firstChild, `<span class="job-k">${esc(B.name)} · ${esc(J.contact ? J.contact.toUpperCase() : '')}</span><b>${esc(J.title)}</b><em>${B.k > 0 ? 'hold still…' : B.d < 12 ? 'step into the ring' : `${Math.round(B.d)} m`} · ${J.pay} cr</em><i class="ring-k"><i style="width:${Math.round(B.k * 100)}%"></i></i>`);
     }
     else if (info.job) { const J = info.job, mm = J.t != null ? `${Math.floor(Math.max(0, J.t) / 60)}:${String(Math.floor(Math.max(0, J.t) % 60)).padStart(2, '0')}` : ''; setHtml(nav.firstChild, `<span class="job-k">${J.story ? 'STORY' : J.kind.toUpperCase()} · ${J.n}</span><b>${esc(J.step)}</b><em>${J.dist > 1000 ? (J.dist / 1000).toFixed(1) + ' km' : Math.round(J.dist) + ' m'}${mm ? ` · <i class="${J.t < 20 ? 'hot' : ''}">${mm}</i>` : ''} · ${J.pay} cr${J.hint ? ` · <i class="hot">${esc(J.hint.toUpperCase())}</i>` : ''}</em>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}`); }
+    else if (info.ride) { const D = info.ride; setHtml(nav.firstChild, `<span style="${D.colour ? `color:${D.colour}` : ''}">🚆 ${esc(D.line)}</span><b>${D.at ? `${esc(D.at)} · doors ${D.doors ? 'open' : 'closed'}` : D.next ? `Next · ${esc(D.next)}` : 'Running'}</b><em>${Math.round(D.speed * 3.6)} km/h${!D.at && D.togo != null && D.togo < 20000 ? ` · ${D.togo > 1000 ? (D.togo / 1000).toFixed(1) + ' km' : Math.round(D.togo) + ' m'}` : ''}${isTouch() ? '' : ` · WASD walk · Space ${D.seated ? 'stand' : 'sit'} · wheel ${D.outside ? 'back in' : 'outside view'}${D.doors ? ' · E get off' : ''}`}</em>`); }
     else if (info.driving || info.onFoot) setHtml(nav.firstChild, `<span>${info.driving ? 'DRIVING' : 'ON FOOT'}</span><b>${Math.round(info.speed * 3.6)} km/h</b>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}${isTouch() ? '' : `<em>${info.driving ? 'W/S throttle · A/D steer · Space handbrake · Shift boost' : 'WASD · Shift sprint · Alt walk · Space jump · climb any wall'}</em>`}`); // (keys: not on a phone)
     else setHtml(nav.firstChild, t ? `<span>NAV</span><b>${t.name}</b><em>${fmt(t.km)} km · ETA ${fmtDur(t.eta * 1000)}</em>` : '<span>NAV</span><b>No destination</b><em>pick one under DESTINATIONS</em>');
     const phoneBtn = `<button class="btn sm phone-btn" data-open="phone" title="Phone (P)">📱</button>`;
@@ -633,7 +636,7 @@ export class Hud {
       + (info.repairCost > 0 && info.speed < 1.5 ? `<button class="btn sm" data-act="repairCar">🔧 REPAIR · ${info.repairCost}</button>` : ''));
     // on foot: your phone, then the vehicles you own (buy more on the phone; or take one off the street) and the suit's glider and plane
     else if (info.onFoot) setHtml(nav.lastChild, phoneBtn + (e.app.state.earth?.cars || []).filter((k) => VEH_ICON[k]).map((k) => `<button class="btn sm" data-act="callCar" data-arg="${k}" title="${k}">${VEH_ICON[k]}</button>`).join('') + '<button class="btn sm" data-act="launch" data-arg="glider" title="Hang glider">🪂</button><button class="btn sm" data-act="launch" data-arg="plane" title="Light aircraft">🛩</button>');
-    else if (info.air) setHtml(nav.lastChild, '');
+    else if (info.air || info.ride) setHtml(nav.lastChild, info.ride ? phoneBtn : '');
     else setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
     // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
     if (this.root.classList.contains('earth-foot') !== !!info.onFoot) {
@@ -652,9 +655,10 @@ export class Hud {
     }
     const land = this.$('land');
     land.style.display = '';
-    land.dataset.act = info.air ? 'eject' : info.driving ? 'exitCar' : info.nearCar ? 'enterCar' : info.nearTraffic ? 'takeCar' : info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
-    land.disabled = !info.air && !info.driving && !info.onFoot && !info.canLand && !info.canOrbit;
-    setHtml(land, info.air ? '⏏ EJECT · SUIT' : info.driving ? (info.vehicle === 'motorbike' || info.vehicle === 'bicycle' || info.vehicle === 'moped' || info.vehicle === 'jetski' ? '⏏ GET OFF' : info.boat ? '⏏ LEAVE BOAT' : '⏏ EXIT CAR') : info.nearCar ? (info.nearBoat ? '🚤 BOARD' : '🚗 DRIVE') : info.nearTraffic ? '✊ TAKE CAR · E' : info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
+    const RD = info.ride;
+    land.dataset.act = RD ? (RD.doors ? 'alight' : '') : info.nearTrain ? 'board' : info.air ? 'eject' : info.driving ? 'exitCar' : info.nearCar ? 'enterCar' : info.nearTraffic ? 'takeCar' : info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
+    land.disabled = RD ? !RD.doors : !info.air && !info.driving && !info.onFoot && !info.canLand && !info.canOrbit;
+    setHtml(land, RD ? (RD.doors ? '🚉 GET OFF · E' : '🚆 RIDING') : info.nearTrain ? '🚆 BOARD · E' : info.air ? '⏏ EJECT · SUIT' : info.driving ? (info.vehicle === 'motorbike' || info.vehicle === 'bicycle' || info.vehicle === 'moped' || info.vehicle === 'jetski' ? '⏏ GET OFF' : info.boat ? '⏏ LEAVE BOAT' : '⏏ EXIT CAR') : info.nearCar ? (info.nearBoat ? '🚤 BOARD' : '🚗 DRIVE') : info.nearTraffic ? '✊ TAKE CAR · E' : info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
   }
 
   // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera

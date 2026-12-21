@@ -137,6 +137,7 @@ export function buildGarden(A, view, ctx) {
     glass: { w: [[-14, 14, 2.5, 14]] },
     roof: { x0: -54, z0: -16, x1: -22, z1: 16 },
     floor: K.stone, wall: K.hull,
+    accent: K.green,
   });
   doorFrame(A, r.x1 + 0.25, 0, 6, 5, 'z', 0x7dff9a);
   doorFrame(A, -36, r.z1 + 0.25, 6, 4.5, 'x', 0xff9edb);

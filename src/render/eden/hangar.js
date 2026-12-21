@@ -27,6 +27,7 @@ export function buildHangar(A, view, ctx) {
     open: { n: [[-3, 3, 5]] },
     glass: { s: [[-12, 12, 0.6, 12]] },
     roof: { x0: -8, z0: 28, x1: 8, z1: 52 },
+    accent: K.amber,
   });
   doorFrame(A, 0, r.z0 - 0.25, 6, 5, 'x', 0xffb040);
   const hl = label('HANGAR', 'engineering · launch bay', '#ffc46a'); hl.position.set(0, 6.2, r.z0 + 0.6); hl.scale.set(4, 1, 1); S.add(hl);

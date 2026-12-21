@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mats, shell, put, doorFrame, liveScreen, glowSprite } from './kit.js';
+import { loopTube, roundRectPts } from './curves.js';
 import { ROOM } from './layout.js';
 import { label } from '../worlds/area.js';
 import { itemModel } from './props.js';
@@ -51,13 +52,16 @@ function leviathan(mat) {
 
 export function buildMuseum(A, view, ctx) {
   const K = mats(), S = A.scene, r = ROOM.museum, H = r.h;
-  shell(A, view, r, { open: { w: [[-3, 3, 5]], s: [[31, 37, 4.5]] }, floor: K.deckWarm, wall: K.ceramic });
+  const SH = shell(A, view, r, { open: { w: [[-3, 3, 5]], s: [[31, 37, 4.5]] }, floor: K.deckWarm, wall: K.ceramic, accent: K.amber });
   doorFrame(A, r.x0 - 0.25, 0, 6, 5, 'z', 0xffc46a); doorFrame(A, 34, r.z1 + 0.25, 6, 4.5, 'x', 0xb98bff);
   const ml = label('THE COLLECTION', 'discoveries from every expedition', '#ffd38a'); ml.position.set(r.x0 + 0.6, 6.2, 0); ml.scale.set(4.6, 1.15, 1); S.add(ml);
   const ll = label('RESEARCH LAB', '', '#c9a8ff'); ll.position.set(34, 5.5, r.z1 - 0.6); ll.scale.set(3, 0.75, 1); S.add(ll);
   // gold trim at the floor and a run of lit ceiling coffers
-  for (const z of [r.z0 + 0.02, r.z1 - 0.06]) A.box(r.x0, 0.02, z, r.x1 - r.x0, 0.08, 0.04, K.gold, { collide: false, shadow: false });
-  for (let x = 22; x < 48; x += 4) for (const z of [-8, 0, 8]) put(S, new THREE.PlaneGeometry(2.6, 2.6), K.warm, x + 1, H - 0.02, z, { rx: Math.PI / 2, shadow: false });
+  put(S, loopTube(roundRectPts(r.x0 + 0.36, r.z0 + 0.36, r.x1 - 0.36, r.z1 - 0.36, SH.rc - 0.36, 160), 0.03, 0.03), K.gold, 0, 0, 0, { shadow: false });
+  for (let x = 22; x < 48; x += 4) for (const z of [-8, 0, 8]) {
+    put(S, new THREE.CircleGeometry(1.15, 48), K.warm, x + 1, H - 0.03, z, { rx: Math.PI / 2, shadow: false });
+    put(S, new THREE.TorusGeometry(1.22, 0.07, 10, 64), K.gold, x + 1, H - 0.05, z, { rx: Math.PI / 2, shadow: false });
+  }
 
   // ---- the cases
   const items = COLLECTIBLES.filter((c) => !c.big), slots = caseSlots(items.length);

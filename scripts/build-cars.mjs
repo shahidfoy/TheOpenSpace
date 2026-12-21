@@ -38,7 +38,7 @@ export const CARS = {
   crown: { dir: '2001_toyota_crown_comfort_s10', len: 4.6, turn: 0, rhd: true },
   cast: { dir: '2015_daihastu_cast_sport_saii_la250s', len: 3.4, turn: 0, rhd: true },
   hiace: { dir: 'low_poly_2013_toyota_hiace', len: 4.7, turn: 0, rhd: true },
-  erga: { dir: 'isuzu_erga_mio_bus', len: 10.5, turn: 0, rhd: true },
+  erga: { dir: 'isuzu_erga_mio_bus', len: 10.5, turn: 0, rhd: true }, // (comes out front to -z: the game turns it round, BUILT_BACKWARDS in vehicleModels.js; use turn: 2 and drop it from there on a rebuild)
   elf: { dir: 'isuzu_elf_series', len: 6.0, turn: 0, rhd: true, keep: 0.25, err: 0.01, noGuess: true },
   vino: { dir: '2004_yamaha_vino_50_xc50rsa26j5st', len: 1.68, turn: 0, bike: true },
   h2: { dir: 'kawasaki_ninja_h2_free', len: 2.09, turn: 0, bike: true, keep: 0.25, err: 0.008 },

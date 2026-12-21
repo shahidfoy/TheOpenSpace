@@ -16,6 +16,7 @@ import { EarthDrive } from './drive/earthDrive.js';
 import { EarthWater } from './water/earthWater.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
 import { StreetLife } from './osm/streetLife.js';
+import { TrainRide } from './osm/trainRide.js';
 import { Police } from './drive/police.js';
 import { Gps } from './osm/gps.js';
 import { Career } from './drive/career.js';
@@ -678,6 +679,7 @@ export class EarthView {
     this.water = new EarthWater(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out), unproject: (x, z) => unproject(this.origin, x, z) });
     this.walk = new EarthWalk(this); // on foot
     this.drive = new EarthDrive(this); // cars and street races
+    this.ride = new TrainRide(this); // riding a train
     this.air = new EarthAir(this); // light aircraft and hang gliders
     this.life = new StreetLife(this); // traffic and people on the real streets
     this.police = new Police(this); // the wanted level and the chase
@@ -706,6 +708,7 @@ export class EarthView {
   enter(lat, lon, alt = 100000, heading = 60, opts = {}) {
     this.walk.stop();
     if (this.drive.active) this.drive.exit();
+    if (this.ride.active) this.ride.stop();
     this.air.stop();
     this.dropAir = opts.air || null;
     this.craft.visible = true;
@@ -1212,7 +1215,7 @@ export class EarthView {
     for (const l of this.lamps) l.visible = want;
     const pools = this.osm.U.uLamps?.value;
     if (!want) { if (pools) for (const p of pools) p.w = 0; return; }
-    const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.camera.position;
+    const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.ride.active ? this.ride.eye : this.camera.position;
     if ((this.lampAcc += dt) > 0.6) {
       this.lampAcc = 0;
       const near = [];
@@ -1262,6 +1265,7 @@ export class EarthView {
     const I = input.sample(dt);
     if (this.air.active) return this.updateAirRide(dt, I);
     if (this.drive.active) return this.updateDriving(dt, I);
+    if (this.ride.active) return this.updateRiding(dt, I);
     if (this.walk.active) return this.updateOnFoot(dt, I);
     const alt = this.pos.y;
     const skiff = !this.craft.userData.parts, yaw0 = this.yaw;
@@ -1362,7 +1366,7 @@ export class EarthView {
     this.lastGh = gh || 0;
     const k = suit ? 0.4 : 1;
     const horizon = Math.sqrt(2 * R * Math.max(50, this.pos.y)) * 1.25 + 20000;
-    this.camera.near = this.walk.active ? 0.08 : this.drive.active || this.air.active ? 0.2 : this.view === 'cockpit' ? 0.05 : Math.min((this.pos.y > 20000 ? 4 : 1) * k, this.camera.position.distanceTo(this.pos) * 0.2);
+    this.camera.near = this.ride.active ? (this.ride.outside ? 0.2 : 0.04) : this.walk.active ? 0.08 : this.drive.active || this.air.active ? 0.2 : this.view === 'cockpit' ? 0.05 : Math.min((this.pos.y > 20000 ? 4 : 1) * k, this.camera.position.distanceTo(this.pos) * 0.2);
     this.camera.far = horizon;
     this.camera.updateProjectionMatrix();
 
@@ -1378,7 +1382,7 @@ export class EarthView {
     // street level (smoothed like the terrain's): deep blue and raymarched cumulus, fading out as you climb
     const street = this.levelMats.find(Boolean)?.uStreet.value || 0;
     // (on foot or at the wheel, the ground under you; the craft's ground may not have loaded, or be far away)
-    const under = this.walk.active ? this.walk.pos.y : this.drive.active ? this.drive.car.pos.y : gh;
+    const under = this.walk.active ? this.walk.pos.y : this.drive.active ? this.drive.car.pos.y : this.ride.active ? this.ride.eye.y - 1.6 : gh;
     const camAgl = this.camera.position.y - (under ?? this.camera.position.y);
     const low = street * (1 - THREE.MathUtils.smoothstep(camAgl, 500, 1200));
     su.uLow.value = low;
@@ -1392,9 +1396,9 @@ export class EarthView {
     this.cloudU.uLowSky.value = low;
     this.stars.userData.stars.uniforms.uGain.value = 1.3 * (1 - day * (1 - thin) * 0.97);
     // shadows follow whatever you are (car, walker, glider), snapped to whole metres so they don't crawl
-    const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.air.active ? this.air.pos : this.pos;
+    const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.air.active ? this.air.pos : this.ride.active ? this.ride.eye : this.pos;
     const aglNow = this.pos.y - (gh || 0);
-    this.sun.castShadow = L.y > (this.streetLevel ? 0.004 : 0.02) && (this.walk.active || this.drive.active || this.air.active || aglNow < 400);
+    this.sun.castShadow = L.y > (this.streetLevel ? 0.004 : 0.02) && (this.walk.active || this.drive.active || this.air.active || this.ride.active || aglNow < 400);
     this.sun.target.position.set(Math.round(focus.x), Math.round(focus.y), Math.round(focus.z));
     this.sun.position.copy(L).multiplyScalar(700).add(this.sun.target.position);
     // live weather: rain / snow / lightning around you; under a rain deck the light goes flat and grey
@@ -1508,7 +1512,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, nearTrain: this.walk.active && !this.walk.loading && !!this.ride.near(this.walk.pos), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1529,7 +1533,8 @@ export class EarthView {
     this.fight.shift(dx, dz);
     this.debris.shift(dx, dz);
     this.water.shift(dx, dz);
-    if (this.walk.active || this.drive.active || this.air.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
+    if (this.walk.active || this.drive.active || this.air.active || this.ride.active) { this.camera.position.x -= dx; this.camera.position.z -= dz; }
+    if (this.ride.active) { this.ride.eye.x -= dx; this.ride.eye.z -= dz; }
     this.pos.x = 0; this.pos.z = 0;
     this.tileAcc = 99;
   }
@@ -1640,7 +1645,7 @@ export class EarthView {
     if (at) this.walk.start(at.pos, at.yaw);
   }
   // walking, driving, riding, or flying low over a city
-  get streetLevel() { return this.walk.active || this.drive.active || this.air.active || (this.osm.group.visible && this.pos.y - (this.lastGh || 0) < 400); }
+  get streetLevel() { return this.walk.active || this.drive.active || this.air.active || this.ride.active || (this.osm.group.visible && this.pos.y - (this.lastGh || 0) < 400); }
 
   // ---------------- planes and gliders
   launchAir(kind, at, speed) {
@@ -1683,6 +1688,34 @@ export class EarthView {
     this.updateWorld(dt, fwd, this.groundHeight(), false);
   }
 
+  // ---------------- trains: on at a platform beside one with its doors open, off at a station
+  boardTrain() {
+    const hit = this.walk.active && !this.walk.loading && this.ride.near(this.walk.pos);
+    if (!hit) return false;
+    this.walk.stop();
+    this.ride.board(hit);
+    return true;
+  }
+  alightTrain() {
+    const at = this.ride.active && this.ride.alightAt();
+    if (!at) return false;
+    this.ride.stop();
+    this.walk.start(at.pos, at.yaw);
+    return true;
+  }
+  updateRiding(dt, I) {
+    if (I.dodge && this.alightTrain()) return;
+    this.pos.copy(this.ride.eye.lengthSq() ? this.ride.eye : this.camera.position);
+    this.updateGeo();
+    if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
+    this.speed = this.ride.R?.v || 0;
+    this.craft.visible = false;
+    const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+    this.debrisMarkers = null;
+    this.updateWorld(dt, fwd, this.groundHeight(), false); // (the trains move in here)
+    if (this.ride.active) this.ride.update(dt, I, this.camera); // then you, with the car you're in
+  }
+
   updateDriving(dt, I) {
     Car.night = this.osm.U.uNight.value;
     this.drive.update(dt, I, this.camera);
@@ -1705,7 +1738,7 @@ export class EarthView {
     // slow motion (a perfect dodge, a chain, the last blow of a fight) slows the whole street
     const dt = real * this.fight.timeScale();
     // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)
-    if (I.dodge && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeTraffic()) return; }
+    if (I.dodge && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.boardTrain()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeTraffic()) return; }
     this.walk.update(dt, I, this.camera, this.fight);
     if (this.walk.ctrl) {
       this.fight.update(dt, real, I, this.walk.ctrl, this.walk.sword);

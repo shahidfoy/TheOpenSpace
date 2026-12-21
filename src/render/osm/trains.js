@@ -8,8 +8,9 @@ import { lineOfTrack, linesReady } from './railLines.js';
 //  · a stainless car with the line's colour in a band (JR commuter, most subways), a car painted all over in it
 //    where that's the line's look (the Ginza line's yellow-orange, the Marunouchi's red), the Shinkansen white with
 //    a long nose; a tram one short car; a monorail astride its beam
-//  · they run at line speed, stop at each station on the way for half a minute and turn back at the end of the track
-//    (or run on along a joining one). Only the ones near you exist.
+//  · they run at line speed, stop at each station on the way for half a minute and run on along the next piece of
+//    track (the next tile's, or past a junction), turning back only at the real end of the line. Only the ones near
+//    you exist, and the one you're riding (trainRide.js). At night their windows and lamps are lit.
 
 const MAX = { ultra: 9, high: 7, medium: 4, mobile: 3, low: 2 };
 const NEAR = 1400, FAR = 2200; // m: spawn within, drop beyond
@@ -24,16 +25,34 @@ function paint(g, c) {
   if (g.index) return g.toNonIndexed();
   return g;
 }
+const GLASS = '#1a2027', LAMP = '#fff6d8';
 function piece(parts, sx, sy, sz, x, y, z, c) {
   const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y + sy / 2, z);
-  parts.push(paint(g, col(c)));
+  // (windows and lamps go apart: they light up at night)
+  (c === GLASS || c === LAMP ? parts.lit || parts : parts).push(paint(g, col(c)));
 }
 // look: { len, w, h, body, stripe, kind ('emu'|'shinkansen'|'tram'|'monorail'), cab: -1|0|1 (front at -z / none / +z), panto }
+// one station (its platforms are often mapped as more than one point, a tile apart): the same name, or near
+function sameStation(a, b) { return !!a && !!b && (a === b || (!!a.name && a.name === b.name) || (!!a.en && a.en === b.en)); }
+// the height eased in over a ramp: dy at its start s0, nothing len metres on (either way along)
+function rampY(r, s) { const f = Math.max(0, 1 - Math.abs(s - r.s0) / r.len); return r.dy * f * f * (3 - 2 * f); }
+// the doors of a car: their middles along it (car metres, +z the cab end of a head car)
+export function carDoors(look, cab = 0) {
+  const L = look.len, n = look.kind === 'tram' ? 2 : look.kind === 'shinkansen' ? 2 : L > 18 ? 4 : 3, gap = L / n, out = [];
+  for (let d = 0; d < n; d++) {
+    const z = look.kind === 'shinkansen' ? (d ? 1 : -1) * (L / 2 - 1.6) : -L / 2 + gap * (d + 0.5);
+    if (cab && Math.abs(z * cab - L / 2) < 2.2) continue;
+    if (look.kind === 'shinkansen' && cab && z * cab > 0) continue;
+    out.push(z);
+  }
+  return out;
+}
 function carGeo(look) {
   const key = JSON.stringify(look);
   if (geoCache.has(key)) return geoCache.get(key);
   const { len: L, w: W, h: H, body, stripe, kind, cab, panto } = look;
-  const parts = [], glass = '#1a2027', dark = '#2a2c30', roof = kind === 'shinkansen' ? '#e9ecef' : '#8c9096';
+  const parts = [], glass = GLASS, dark = '#2a2c30', roof = kind === 'shinkansen' ? '#e9ecef' : '#8c9096';
+  parts.lit = [];
   const y0 = kind === 'monorail' ? -1.3 : 0.95; // the body's floor line (a monorail's hangs down round the beam)
   // the body, with a nose shaped into it at a cab end (a Shinkansen's long one, an EMU's slight slope)
   {
@@ -83,14 +102,21 @@ function carGeo(look) {
   if (cab) {
     const z = cab * (L / 2 - (kind === 'shinkansen' ? 7.8 : 0.35));
     if (kind === 'shinkansen') piece(parts, W * 0.5, 0.5, 2.2, 0, 2.35, z, glass);
-    else { piece(parts, W - 0.2, 1.0, 0.12, 0, 1.95, cab * (L / 2 + 0.02), glass); for (const s of [-1, 1]) piece(parts, 0.3, 0.14, 0.1, s * (W / 2 - 0.35), 1.45, cab * (L / 2 + 0.04), '#fff6d8'); }
+    else { piece(parts, W - 0.2, 1.0, 0.12, 0, 1.95, cab * (L / 2 + 0.02), glass); for (const s of [-1, 1]) piece(parts, 0.3, 0.14, 0.1, s * (W / 2 - 0.35), 1.45, cab * (L / 2 + 0.04), LAMP); }
   }
-  const g = mergeGeometries(parts);
-  g.computeBoundingSphere();
+  // the open doorways (on the +x side; mirrored to the platform's): dark, shown while the doors stand open
+  const dw = [];
+  for (const z of carDoors(look, cab)) { const b = new THREE.BoxGeometry(0.06, 1.85, 1.3); b.translate(W / 2 + 0.06, (kind === 'monorail' ? -0.2 : 1.12) + 0.925, z); dw.push(b); }
+  const g = { body: mergeGeometries(parts), lit: mergeGeometries(parts.lit), door: dw.length ? mergeGeometries(dw) : null };
+  g.body.computeBoundingSphere(); g.lit.computeBoundingSphere();
   geoCache.set(key, g);
   return g;
 }
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35 });
+// windows and lamps: dark glass by day; lit from inside at night (the warm glow of a carriage passing)
+const litMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, metalness: 0.3, emissive: new THREE.Color(1, 0.93, 0.8), emissiveIntensity: 0 });
+const doorMat = new THREE.MeshBasicMaterial({ color: 0x0b0c0e });
+const DWELL = [22, 34]; // s at a station: doors open, people on and off
 
 // how a line looks (from what's known of it), and its formation
 function lookOf(T, info, region) {
@@ -115,21 +141,22 @@ export class Trains {
     this.group = new THREE.Group();
     this.spawnT = 0;
     this.added = false;
+    this.ids = 0;
   }
 
   // every track of the tiles near (x, z) in scene space: [{t, T}]
-  tracksNear(cam) {
+  tracksNear(cam, r = NEAR, minLen = 120, svc = false) {
     const out = [];
     for (const t of this.rw.layer.tiles.values()) {
       if (!t.mesh || !t.rail || !t.box) continue;
       const cx = (t.box[0] + t.box[1]) / 2, cz = (t.box[2] + t.box[3]) / 2;
-      if (Math.hypot(cx - cam.x, cz - cam.z) > NEAR + (t.box[1] - t.box[0])) continue;
-      for (const T of t.rail.tracks) if (!T.svc && T.P[T.P.length - 1].s > 120) out.push({ t, T });
+      if (Math.hypot(cx - cam.x, cz - cam.z) > r + (t.box[1] - t.box[0])) continue;
+      for (const T of t.rail.tracks) if ((svc || !T.svc) && T.P[T.P.length - 1].s > minLen) out.push({ t, T });
     }
     return out;
   }
 
-  // tile-local point at distance s along T → scene space (into out)
+  // tile-local point at distance s along T → scene space (into out); out.dx/dz: the track's heading there (+s)
   at(t, T, s, out) {
     const P = T.P, n = P.length;
     s = Math.max(0, Math.min(P[n - 1].s, s));
@@ -138,7 +165,142 @@ export class Trains {
     const a = P[lo], b = P[hi], f = (s - a.s) / (b.s - a.s || 1);
     const lx = a.x + (b.x - a.x) * f, lz = a.z + (b.z - a.z) * f, y = T.y[lo] + (T.y[hi] - T.y[lo]) * f;
     const m = t.mesh, th = m.rotation.y, c = Math.cos(th), sn = Math.sin(th);
+    const ex = b.x - a.x, ez = b.z - a.z, el = Math.hypot(ex, ez) || 1;
+    out.dx = (ex * c + ez * sn) / el; out.dz = (-ex * sn + ez * c) / el;
     return out.set(m.position.x + lx * c + lz * sn, y, m.position.z - lx * sn + lz * c);
+  }
+  toScene(t, lx, lz, out) {
+    const m = t.mesh, th = m.rotation.y, c = Math.cos(th), sn = Math.sin(th);
+    return out.set(m.position.x + lx * c + lz * sn, 0, m.position.z - lx * sn + lz * c);
+  }
+  // the nearest point of track T (tile t) to scene (x, z): { s, d, i }
+  nearestOn(t, T, x, z, step = 1) {
+    const m = t.mesh, th = m.rotation.y, c = Math.cos(th), sn = Math.sin(th);
+    const dx = x - m.position.x, dz = z - m.position.z, lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+    let best = { s: 0, d: Infinity, i: 0 };
+    const P = T.P;
+    for (let i = 0; i + 1 < P.length; i += step) {
+      const a = P[i], b = P[Math.min(P.length - 1, i + step)], ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
+      const u = Math.max(0, Math.min(1, ((lx - a.x) * ex + (lz - a.z) * ez) / L2));
+      const d = Math.hypot(a.x + ex * u - lx, a.z + ez * u - lz);
+      if (d < best.d) best = { s: a.s + (b.s - a.s) * u, d, i };
+    }
+    return best;
+  }
+
+  // ---------------------------------------------------------------- the stations on a train's way
+  // every platform of the loaded tiles beside the track the train is on now (the station's tile may not be the
+  // track's: the tiles overlap), as distances along it
+  stopsOn(R) { const L = R.legs[R.legs.length - 1]; return this.stopsOnPiece(L.t, L.T); }
+  stopsOnPiece(t0, T0) {
+    const L = { t: t0, T: T0 }, out = [], P = new THREE.Vector3();
+    for (const t of this.rw.layer.tiles.values()) {
+      if (!t.mesh || !t.rail) continue;
+      for (const st of t.rail.stations) {
+        if (st.underground !== !!L.T.tunnel) continue;
+        this.toScene(t, st.x, st.z, P);
+        const h = this.nearestOn(L.t, L.T, P.x, P.z, 2);
+        if (h.d > 14 || Math.abs(st.y - 1.1 - (L.T.y[h.i] ?? st.y)) > 3) continue;
+        // (only where a platform is beside this track: not a station whose platform is on the line next door)
+        const Q = this.at(L.t, L.T, h.s, this._q || (this._q = new THREE.Vector3())), y = Q.y + 1.1;
+        if (![1, -1].some((sd) => this.rw.floorAt(Q.x - Q.dz * sd * 2.3, Q.z + Q.dx * sd * 2.3, y) != null)) continue;
+        out.push({ s: h.s, st, t });
+      }
+    }
+    out.sort((a, b) => a.s - b.s);
+    return out;
+  }
+
+  // ---------------------------------------------------------------- along the track and onto the next piece
+  // the point d metres behind the head, back along the pieces of track the train has come over
+  behind(R, d, out) {
+    for (let i = R.legs.length - 1; i >= 0; i--) {
+      const L = R.legs[i], from = i === R.legs.length - 1 ? R.s : L.sOut, avail = (from - L.sIn) * L.dir;
+      if (d <= avail || i === 0) { const s = from - L.dir * d; this.at(L.t, L.T, s, out); if (L.ramp) out.y += rampY(L.ramp, s); return out; }
+      d -= avail;
+    }
+    return out;
+  }
+  // near the end of its piece: the piece of track it runs on to (one that passes under the head going the same
+  // way and reaches further), or null
+  findNext(R) {
+    const A = this.nextOf(R.legs[R.legs.length - 1]);
+    // (and the one after it, when that's short: a platform two pieces on is braked for in time)
+    if (A) { const reach = A.dir > 0 ? A.T.P[A.T.P.length - 1].s - A.s : A.s; if (reach < 600) A.then = this.nextOf({ t: A.t, T: A.T, dir: A.dir, ramp: null }); }
+    return A;
+  }
+  nextOf(L) {
+    // (looked for where this piece ends, where the next one must begin)
+    const sE = L.dir > 0 ? L.T.P[L.T.P.length - 1].s : 0, H = this.at(L.t, L.T, sE, new THREE.Vector3());
+    if (L.ramp) H.y += rampY(L.ramp, sE);
+    const hx = H.dx * L.dir, hz = H.dz * L.dir, left = 0;
+    let best = null;
+    for (const { t, T } of this.tracksNear(H, 600, 0, true)) { // (short pieces too: a bridge, a level crossing; a siding last)
+      if (T === L.T || (T.sub === 'monorail') !== (L.T.sub === 'monorail')) continue;
+      const h = this.nearestOn(t, T, H.x, H.z);
+      if (h.d > 3) continue;
+      const Q = this.at(t, T, h.s, new THREE.Vector3());
+      const dy = H.y - Q.y;
+      if (Math.abs(dy) > 30 || (Math.abs(dy) > 1.5 && !!T.tunnel === !!L.T.tunnel && Math.abs(dy) > 6)) continue; // (a portal: down into the tunnel or up out of it)
+      if (Math.abs(dy) > 1.5 && h.s > 8 && h.s < T.P[T.P.length - 1].s - 8) continue; // (end to end only: not onto a line crossing above or below)
+      const dot = Q.dx * hx + Q.dz * hz;
+      if (Math.abs(dot) < 0.8) continue; // (through a switch the next piece can start at an angle)
+      const dir = dot > 0 ? 1 : -1, reach = dir > 0 ? T.P[T.P.length - 1].s - h.s : h.s;
+      if (reach < left + 0.5) continue;
+      const score = Math.min(reach, 400) * (0.5 + dot * dir) - h.d * 50 - Math.abs(dy) * 20 - (T.svc ? 500 : 0);
+      if (!best || score > best.score) best = { t, T, s: h.s, dir, score, dy };
+    }
+    return best;
+  }
+  // is the end of this piece where the line ends (another loaded tile's railway is there and nothing runs on), or
+  // only where the loaded map does (wait at the signal for the next tile)?
+  lineEnds(R) {
+    if (this.rw.queue?.length) return false; // (a tile's railway still to build: it may run on there)
+    const L = R.legs[R.legs.length - 1], E = this.at(L.t, L.T, L.dir > 0 ? 1e9 : 0, new THREE.Vector3());
+    for (const t of this.rw.layer.tiles.values()) {
+      if (t === L.t || !t.box || !t.rail) continue;
+      const m = R === this.rider ? 300 : 60; // (the train you're on: surer than that before it turns back)
+      if (E.x > t.box[0] + m && E.x < t.box[1] - m && E.z > t.box[2] + m && E.z < t.box[3] - m) return true;
+    }
+    const b = L.t.box; // (well inside its own tile: the end of the line)
+    return !!b && E.x > b[0] + 300 && E.x < b[1] - 300 && E.z > b[2] + 300 && E.z < b[3] - 300;
+  }
+  onto(R, nx) {
+    const L = R.legs[R.legs.length - 1];
+    L.sOut = R.s;
+    // (a step in height where the pieces meet, a portal's ramp the map leaves out: eased away over the new piece)
+    const dy = (nx.dy || 0) + (L.ramp ? rampY(L.ramp, R.s) : 0);
+    R.legs.push({ t: nx.t, T: nx.T, rail: nx.t.rail, dir: nx.dir, sIn: nx.s, ramp: Math.abs(dy) > 0.05 ? { dy, s0: nx.s, len: Math.max(120, Math.abs(dy) * 14) } : null });
+    R.s = nx.s; R.dir = nx.dir; R.t = nx.t; R.T = nx.T; R.rail = nx.t.rail;
+    // (only as many pieces behind as the train is long)
+    let keep = 0, len = 0;
+    for (let i = R.legs.length - 1; i >= 0; i--) { const Q = R.legs[i]; len += Math.abs((i === R.legs.length - 1 ? R.s : Q.sOut) - Q.sIn); keep++; if (len > R.total + 40) break; }
+    R.legs.splice(0, R.legs.length - keep);
+    R.stops = this.stopsOn(R); R.nextT = 0.5; R.ahead = this.findNext(R);
+    if (R.carry) { R.stops = R.stops.filter((o) => !sameStation(o.st, R.carry.st)); R.stops.push({ s: nx.s + nx.dir * (R.carry.at + 1) - (nx.dir * R.total) / 2, st: R.carry.st, t: R.carry.t }); R.stops.sort((a, b) => a.s - b.s); R.carry = null; } // (lastStop kept: the pieces overlap, the platform just left may be on this one too)
+  }
+  // at the end of the line: the driver walks to the other cab; the tail becomes the head
+  reverse(R) {
+    const legs = R.legs, last = legs.length - 1;
+    // where the tail is: which piece, how far along
+    let d = R.total, j = last, sTail = R.s;
+    for (let i = last; i >= 0; i--) {
+      const L = legs[i], from = i === last ? R.s : L.sOut, avail = (from - L.sIn) * L.dir;
+      j = i;
+      if (d <= avail || i === 0) { sTail = from - L.dir * Math.min(d, avail); break; }
+      d -= avail;
+    }
+    const out = [];
+    for (let i = last; i >= j; i--) {
+      const L = legs[i], from = i === last ? R.s : L.sOut;
+      out.push({ t: L.t, T: L.T, rail: L.rail, dir: -L.dir, sIn: from, sOut: L.sIn, ramp: L.ramp });
+    }
+    R.legs = out;
+    const H = out[out.length - 1];
+    R.ahead = null;
+    R.rev = !R.rev; // (the cars stay as they are: the last is now the first, each facing back the way it came)
+    R.s = sTail; R.dir = H.dir; R.t = H.t; R.T = H.T; R.rail = H.rail;
+    R.stops = this.stopsOn(R); R.nextT = 0;
   }
 
   spawn(cam) {
@@ -156,66 +318,135 @@ export class Trains {
     const C = this._c ||= new THREE.Vector3();
     for (let i = 0; i < T.P.length; i += 4) { this.at(t, T, T.P[i].s, C); const d = Math.hypot(C.x - cam.x, C.z - cam.z); if (d < bd) { bd = d; bi = i; } }
     if (bd > NEAR) return;
-    const s = Math.max(total, Math.min(Ls - 1, T.P[bi].s + (Math.random() - 0.5) * 1000));
+    const want = T.P[bi].s + (Math.random() - 0.5) * 1000;
+    const s = dir > 0 ? Math.max(total, Math.min(Ls - 1, want)) : Math.min(Ls - total, Math.max(1, want));
     // not into another train on this track
     if (this.list.some((o) => o.T === T && Math.abs(o.s - s) < total + 150)) return;
     const g = new THREE.Group();
     for (let i = 0; i < look.cars; i++) {
       const cab = look.cars === 1 ? 0 : i === 0 ? 1 : i === look.cars - 1 ? -1 : 0; // (the cab end at local +z: the head's front)
-      const m = new THREE.Mesh(carGeo({ len: look.len, w: look.w, h: look.h, body: look.body, stripe: look.stripe, top: look.top, kind: look.kind, cab: look.cars === 1 ? 0 : cab, panto: look.panto && (look.kind === 'tram' || i % 3 === 1) }), mat);
+      const G = carGeo({ len: look.len, w: look.w, h: look.h, body: look.body, stripe: look.stripe, top: look.top, kind: look.kind, cab: look.cars === 1 ? 0 : cab, panto: look.panto && (look.kind === 'tram' || i % 3 === 1) });
+      const m = new THREE.Mesh(G.body, mat);
       m.castShadow = true; m.receiveShadow = true; m.rotation.order = 'YXZ';
+      const lit = new THREE.Mesh(G.lit, litMat), door = G.door ? new THREE.Mesh(G.door, doorMat) : null;
+      m.add(lit); if (door) { door.visible = false; m.add(door); }
+      m.userData = { lit, door, cab };
       g.add(m);
     }
     this.group.add(g);
-    // the stations along this track, by distance along it
-    const stops = (t.rail.stations || []).filter((st) => st.T === T).map((st) => st.s).sort((a, b) => a - b);
-    this.list.push({ t, T, rail: t.rail, s, dir, v: look.v * 0.6, vmax: look.v, look, total, g, stops, dwell: 0, lastStop: null });
+    const R = { id: ++this.ids, t, T, rail: t.rail, s, dir, v: look.v * 0.6, vmax: look.v, look, total, g, legs: [{ t, T, rail: t.rail, dir, sIn: dir > 0 ? 0 : Ls }], stops: [], dwell: 0, lastStop: null, doors: 0, info: T.info || null, hold: 0, nextT: 0 };
+    R.stops = this.stopsOn(R);
+    this.list.push(R);
   }
 
   update(dt, info, cam) {
     if (!this.added) { this.rw.layer.group.add(this.group); this.added = true; }
     dt = Math.min(dt, 0.1);
-    const q = this.rw.view.app?.quality || 'ultra', max = info.agl < 900 ? MAX[q] ?? 6 : 0;
+    const q = this.rw.view.app?.quality || 'ultra', max = info.agl < 900 || this.rider ? MAX[q] ?? 6 : 0;
     this.spawnT -= dt;
     if (this.spawnT <= 0 && this.list.length < max) { this.spawnT = 0.25; this.spawn(cam); }
+    litMat.emissiveIntensity = 1.1 * THREE.MathUtils.smoothstep(this.rw.layer.U?.uNight?.value ?? 0, 0.2, 0.6);
     const A = this._a ||= new THREE.Vector3(), B = this._b ||= new THREE.Vector3();
+    if (this.rw.ver !== this.ver) { this.ver = this.rw.ver; for (const R of this.list) R.stops = this.stopsOn(R); } // (new platforms built)
     for (let k = this.list.length - 1; k >= 0; k--) {
-      const R = this.list[k];
-      const gone = !R.t.mesh || R.t.rail !== R.rail || this.list.length > max;
+      const R = this.list[k], mine = R === this.rider;
+      const gone = R.legs.some((L) => !L.t.mesh || L.t.rail !== L.rail) || (this.list.length > max && !mine);
       if (!gone) this.at(R.t, R.T, R.s, A);
-      if (gone || Math.hypot(A.x - cam.x, A.z - cam.z) > FAR) { this.group.remove(R.g); this.list.splice(k, 1); continue; }
-      const Ls = R.T.P[R.T.P.length - 1].s, head = R.s;
-      // the next stop ahead, and the track's end
-      let stop = null;
-      for (const s of R.dir > 0 ? R.stops : [...R.stops].reverse()) if ((s - head) * R.dir > 1 && s !== R.lastStop) { stop = s; break; }
-      const end = R.dir > 0 ? Ls - 2 : R.total + 2;
-      const target = stop != null ? stop + (R.dir * R.total) / 2 : end; // (the train's middle at the platform's middle)
-      const togo = (target - head) * R.dir;
-      if (R.dwell > 0) {
-        R.dwell -= dt;
-        if (R.dwell <= 0 && R.turn) { R.dir = -R.dir; R.s += R.dir * R.total; R.turn = false; }
-      } else {
-        // brake to stop at the mark (≈ 0.9 m/s²), else up to line speed (≈ 0.8 m/s²)
-        const vstop = Math.sqrt(Math.max(0, 2 * 0.9 * togo));
-        R.v = Math.min(R.vmax, vstop, R.v + 0.8 * dt);
-        R.v = Math.max(R.v, togo > 0.5 ? 0.6 : 0);
-        R.s += R.dir * R.v * dt;
-        if (togo <= 0.5) {
-          R.v = 0;
-          if (stop != null && Math.abs(target - head) < 3) { R.dwell = 25 + Math.random() * 15; R.lastStop = stop; }
-          else { R.dwell = 40; R.turn = true; R.lastStop = null; } // the end: the driver walks to the other cab
-        }
-      }
+      if (gone || (!mine && Math.hypot(A.x - cam.x, A.z - cam.z) > FAR)) { if (mine) this.onLost?.(R); this.group.remove(R.g); this.list.splice(k, 1); continue; }
+      this.run(R, dt);
       // each car between its two bogies, head first
       for (let i = 0; i < R.g.children.length; i++) {
-        const m = R.g.children[i];
-        const c = R.s - R.dir * (i * R.look.len + R.look.len / 2);
-        this.at(R.t, R.T, c - R.look.len * 0.35, A); this.at(R.t, R.T, c + R.look.len * 0.35, B);
+        const m = R.g.children[i], n = R.g.children.length;
+        const c = (R.rev ? n - 1 - i : i) * R.look.len + R.look.len / 2;
+        this.behind(R, c + R.look.len * 0.35, A); this.behind(R, c - R.look.len * 0.35, B);
         m.position.set((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
         // facing the way it runs (each car's +z), pitched with the grade
-        const fx = (B.x - A.x) * R.dir, fy = (B.y - A.y) * R.dir, fz = (B.z - A.z) * R.dir;
-        m.rotation.set(-Math.atan2(fy, Math.hypot(fx, fz)), Math.atan2(fx, fz), 0);
+        const fx = B.x - A.x, fy = B.y - A.y, fz = B.z - A.z;
+        m.rotation.set(-Math.atan2(fy, Math.hypot(fx, fz)) * (R.rev ? -1 : 1), Math.atan2(fx, fz) + (R.rev ? Math.PI : 0), 0);
       }
+      if (R.needSide) { R.needSide = false; R.side = this.doorSide(R); }
+      const open = R.doors > 0.12;
+      for (const m of R.g.children) { const D = m.userData.door; if (D) { D.visible = open && m !== R.hideCar; D.scale.x = R.side || 1; } }
+    }
+  }
+
+  // which side the platform is on at a stop, in the cars' own x (+1 / -1): a floor beside the middle car, else the
+  // station's side of the track
+  doorSide(R) {
+    const m = R.g.children[(R.g.children.length / 2) | 0], W = R.look.w, ry = m.rotation.y, c = Math.cos(ry), sn = Math.sin(ry);
+    const hint = m.position.y + 1.1;
+    const has = (sd) => { const lx = sd * (W / 2 + 1.1); return this.rw.floorAt(m.position.x + lx * c, m.position.z - lx * sn, hint) != null; };
+    const a = has(1), b = has(-1);
+    if (a !== b) return a ? 1 : -1;
+    const o = R.atStop, P = this.toScene(o.t, o.st.x, o.st.z, new THREE.Vector3());
+    return (P.x - m.position.x) * c - (P.z - m.position.z) * sn >= 0 ? 1 : -1;
+  }
+
+  // the timetable of one train: run to the next stop at line speed, brake to the mark, doors, dwell, on again
+  run(R, dt) {
+    const L = R.legs[R.legs.length - 1], Ls = L.T.P[L.T.P.length - 1].s, head = R.s;
+    R.prevV = R.v;
+    // the next stop ahead on this piece (its middle at the platform's middle)
+    let stop = null;
+    for (const o of R.dir > 0 ? R.stops : [...R.stops].reverse()) {
+      const target = o.s + (R.dir * R.total) / 2;
+      if ((target - head) * R.dir > -1 && !sameStation(o.st, R.lastStop?.st)) { stop = o; break; } // (not the one just left)
+    }
+    R.next = stop;
+    const end = R.dir > 0 ? Ls - 1 : 1;
+    // near the end of the piece: look for the piece it runs on to
+    const toEnd = (end - head) * R.dir;
+    if (toEnd < 450 && (R.nextT -= dt) <= 0) { R.nextT = R.ahead ? 2 : 0.5; const nx = this.findNext(R); if (nx || !R.ahead?.t.mesh) R.ahead = nx; } // (a piece found stays found)
+
+    const target = stop ? stop.s + (R.dir * R.total) / 2 : end;
+    let togo = (target - head) * R.dir;
+    // a stop whose mark is past the end of this piece (a long train at a platform near the end): carried on
+    R.carry = stop && R.ahead && (target - end) * R.dir > 0 ? { st: stop.st, t: stop.t, at: (target - end) * R.dir } : null;
+    if (!stop && R.ahead) {
+      // running on: a stop on the next piece is braked for from here (so the platform's first metres don't surprise it)
+      const A = R.ahead;
+      A.stops ||= this.stopsOnPiece(A.t, A.T);
+      togo = 1e4;
+      const look = (P, base) => {
+        for (const o of P.dir > 0 ? P.stops : [...P.stops].reverse()) {
+          const d = (o.s + (P.dir * R.total) / 2 - P.s) * P.dir;
+          if (d > -1 && !sameStation(o.st, R.lastStop?.st)) { togo = base + Math.max(0, d); R.next = { st: o.st, ahead: true }; return true; }
+        }
+        return false;
+      };
+      const reachA = A.dir > 0 ? A.T.P[A.T.P.length - 1].s - A.s : A.s;
+      if (!look(A, toEnd + 1)) {
+        if (A.then) { A.then.stops ||= this.stopsOnPiece(A.then.t, A.then.T); look(A.then, toEnd + 2 + reachA); }
+        else if (reachA < 600) togo = Math.min(togo, toEnd + 1 + reachA); // (nothing found past it yet: ready to stop at its end)
+      }
+    }
+    R.togo = stop || R.next?.ahead ? togo : null;
+    if (R.dwell > 0) {
+      R.dwell -= dt;
+      // doors: open a moment after stopping, close a few seconds before leaving
+      R.doors = R.atStop ? THREE.MathUtils.clamp(Math.min(R.dwellT - R.dwell - 1.5, R.dwell - 4) / 2, 0, 1) : 0;
+      if (R.dwell <= 0) {
+        R.doors = 0;
+        if (R.turn) { this.reverse(R); R.turn = false; }
+        R.atStop = null;
+      }
+      return;
+    }
+    // brake to stop at the mark (≈ 0.85 m/s²), else up to line speed (≈ 0.75 m/s²), easing into both
+    const vstop = Math.sqrt(Math.max(0, 2 * 0.8 * Math.max(0, togo - 2.5))) + Math.min(1.2, Math.max(0, togo) * 0.4); // (eased in to the mark at a walk)
+    const want = Math.min(R.vmax, vstop);
+    const acc = THREE.MathUtils.clamp((want - R.v) * 1.5, -1.25, 0.75); // (a service brake's hardest, ≈ 4.5 km/h/s)
+    R.acc = (R.acc || 0) + (acc - (R.acc || 0)) * Math.min(1, dt * 3);
+    R.v = Math.max(togo > 0.4 ? 0.35 : 0, R.v + R.acc * dt);
+    if (want < R.v && R.v < 5) R.v = Math.max(want, R.v - 1.25 * dt, togo > 0.4 ? 0.2 : 0); // (the last metres on the curve itself: no lag, no jolt)
+    R.s += R.dir * Math.min(R.v * dt, Math.max(0, togo));
+    // past the end of this piece onto the next
+    if (R.ahead && (end - R.s) * R.dir < 1) { this.onto(R, R.ahead); return; }
+    if (togo <= 0.45) {
+      R.v = 0; R.acc = 0;
+      if (stop) { R.dwell = R.dwellT = DWELL[0] + Math.random() * (DWELL[1] - DWELL[0]); R.lastStop = stop; R.atStop = stop; R.needSide = true; }
+      else if (this.lineEnds(R)) { R.dwell = R.dwellT = 40; R.turn = true; R.lastStop = null; }
+      else { R.dwell = R.dwellT = 2; } // the next tile isn't here yet: wait at the signal
     }
   }
 }
