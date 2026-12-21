@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-21
+
+### Fixed
+- Leaving an underground station on a ride with the outside view on, the camera no longer looks out through a gap at the city above. Tunnels used to stop up to ~17 m short of a station hall, and the hall's ends were open, so a camera at the end of the platform saw out into the void under the streets (at Meiji-jingumae, for one). Tunnels now run right up to the hall, and each end of the hall is closed by a wall that is open only where the tunnels come in.
+
 ## [0.4.5] - 2026-12-21
 
 ### Fixed
@@ -408,7 +413,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.2...v0.4.3
