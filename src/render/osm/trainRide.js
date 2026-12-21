@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { isTouch } from '../../ui/tutorial.js';
+
+const _cam = new THREE.Vector3(), _aim = new THREE.Vector3();
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { carDoors } from './trains.js';
 import { randomLook } from './streetPeople.js';
@@ -387,13 +389,19 @@ export class TrainRide {
       m.material = this.saved; m.userData.lit.visible = true; R.hideCar = null; this.inside.visible = false;
       const cx = m.position.x, cy = m.position.y + 2, cz = m.position.z;
       if (R.T.tunnel) {
-        // (underground there's only the tunnel: watch from along the track, ahead of the car or behind it, low down)
-        const ry = m.rotation.y, s = Math.cos(this.oyaw) >= 0 ? 1 : -1, d = Math.min(this.camDist, 14), side = Math.sin(this.oyaw) * 0.9;
-        camera.position.set(cx + Math.sin(ry) * s * d + Math.cos(ry) * side, cy - 0.4 + Math.min(1, this.opitch) * 0.8, cz + Math.cos(ry) * s * d - Math.sin(ry) * side);
-      } else camera.position.set(cx + Math.sin(this.oyaw) * Math.cos(this.opitch) * this.camDist, cy + Math.sin(this.opitch) * this.camDist, cz + Math.cos(this.oyaw) * Math.cos(this.opitch) * this.camDist);
-      const gh = this.view.groundAtXZ?.(camera.position.x, camera.position.z);
-      if (gh != null && !R.T.tunnel && camera.position.y < gh + 1.5) camera.position.y = gh + 1.5;
-      camera.lookAt(cx, cy, cz);
+        // (underground there's only the tunnel: watch from the track itself, ahead of the train looking back at it
+        // coming, or behind its last car; the track's own curve and grade keep the camera inside the tunnel)
+        const T = this.trains, len = R.g.children.length * R.look.len, d = THREE.MathUtils.clamp(this.camDist * 0.5, 6, 14);
+        const front = Math.cos(this.oyaw) >= 0, P = T.behind(R, front ? -d : len + d, _cam), Q = T.behind(R, front ? 0 : len, _aim);
+        const ux = Q.x - P.x, uz = Q.z - P.z, ul = Math.hypot(ux, uz) || 1, side = Math.sin(this.oyaw) * 1.1;
+        camera.position.set(P.x - (uz / ul) * side, P.y + 1.4 + Math.min(1, Math.max(0, this.opitch)) * 1.2, P.z + (ux / ul) * side);
+        camera.lookAt(Q.x, Q.y + 1.9, Q.z);
+      } else {
+        camera.position.set(cx + Math.sin(this.oyaw) * Math.cos(this.opitch) * this.camDist, cy + Math.sin(this.opitch) * this.camDist, cz + Math.cos(this.oyaw) * Math.cos(this.opitch) * this.camDist);
+        const gh = this.view.groundAtXZ?.(camera.position.x, camera.position.z);
+        if (gh != null && camera.position.y < gh + 1.5) camera.position.y = gh + 1.5;
+        camera.lookAt(cx, cy, cz);
+      }
     } else {
       m.material = HIDE; m.userData.lit.visible = false; R.hideCar = m; this.inside.visible = true;
       camera.position.copy(this.eye);

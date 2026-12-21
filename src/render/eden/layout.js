@@ -24,6 +24,10 @@ export const HALLS = [
 ];
 export const HALL_H = 5;
 
+// each room's exposure: the white rooms (the atrium's ceramic under its oculus, the Garden, the Collection, the
+// quarters) are brought down so they don't wash out, the dark ones (bridge, hangar, lab) keep theirs
+export const EXPOSURE = { atrium: 0.8, garden: 0.86, museum: 0.86, quarters: 0.88, bridge: 1, hangar: 0.96, lab: 0.98 };
+
 export function roomAt(x, z) {
   for (const r of ROOMS) if (x >= r.x0 - 0.3 && x <= r.x1 + 0.3 && z >= r.z0 - 0.3 && z <= r.z1 + 0.3) return r;
   for (const h of HALLS) if (x >= h.x0 && x <= h.x1 && z >= h.z0 && z <= h.z1) return { ...ROOM[h.b], hall: true };

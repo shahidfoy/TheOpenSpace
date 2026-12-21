@@ -96,6 +96,7 @@ async function boot() {
   else { state.aboard = false; app.localView.setBase(state.presence); }
 
   let composer, renderPass, bloom, lens, ink, grade;
+  let edenEx = 0.9; // (Eden's exposure, eased between rooms)
   function makeComposer() {
     composer?.dispose();
     const q = QUALITY[app.quality];
@@ -408,10 +409,14 @@ async function boot() {
       lens.uniforms.uVig.value = street ? 0 : 1; // (the street grade has its own, lighter vignette)
       // the street's light (bright day, overcast, golden hour, night) sets exposure, bloom and the grade's warmth
       const lk = street ? app.earthView.look : null;
-      bloom.threshold = street ? lk.bloomT : 0.88;
-      bloom.strength = street ? lk.bloomS : 0.75;
+      // aboard Eden: a gentler bloom (only the lights glow, not its white walls), and each room's own exposure,
+      // eased as you walk from one to the next
+      const shipEx = app.mode === 'ship' ? app.shipView.exposure : null;
+      if (shipEx != null) edenEx += (shipEx - edenEx) * Math.min(1, dt * 2.5);
+      bloom.threshold = street ? lk.bloomT : shipEx != null ? 0.94 : 0.88;
+      bloom.strength = street ? lk.bloomS : shipEx != null ? 0.5 : 0.75;
       grade.uniforms.uWarm.value = street ? lk.warm : 1;
-      renderer.toneMappingExposure = street ? lk.exposure : 1.05;
+      renderer.toneMappingExposure = street ? lk.exposure : shipEx != null ? edenEx : 1.05;
       // street level tone maps with Khronos PBR Neutral: albedo colours stay true and saturated (ACES greys and darkens
       // the mids), highlights still roll off. Only the output pass changes: the scene renders to a float target.
       const tm = street ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
