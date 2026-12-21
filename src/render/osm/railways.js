@@ -279,6 +279,25 @@ export class Railways {
       const depth = TUN0 + TUN_STEP * (Math.min(5, Math.max(1, -T.layer || 1)) - 1);
       tracks.push({ P, y: P.map((q) => gnd(q.x, q.z) - depth), sub: T.sub, tunnel: true, svc: T.svc, open: new Uint8Array(P.length) });
     }
+    // where tunnel pieces meet end to end at different depths (the map's layer tags step between a station's piece and
+    // the line either side, 10 m and more), the longer piece eases to the shorter one's depth: one line, no step, and
+    // a station's platform piece stays level
+    {
+      const TN = tracks.filter((T) => T.tunnel), ends = [];
+      for (const T of TN) for (const e of [0, T.P.length - 1]) ends.push({ T, e, x: T.P[e].x, z: T.P[e].z, len: T.P[T.P.length - 1].s });
+      for (const A of ends) {
+        let to = null;
+        for (const B of ends) {
+          if (B.T === A.T || Math.abs(B.x - A.x) > 1.5 || Math.abs(B.z - A.z) > 1.5) continue;
+          if (B.len < A.len && (!to || B.len < to.len)) to = B;
+        }
+        if (!to) continue;
+        const d = A.T.y[A.e] - to.T.y[to.e]; // (how far A's end is above the piece it meets)
+        if (Math.abs(d) < 0.05 || Math.abs(d) > 40) continue;
+        const L = Math.min(Math.max(80, Math.abs(d) * 25), A.len * 0.45), s0 = A.T.P[A.e].s;
+        A.T.P.forEach((q, i) => { const f = 1 - Math.abs(q.s - s0) / L; if (f > 0) A.T.y[i] -= d * f * f * (3 - 2 * f); });
+      }
+    }
     // ---- walkways underground: heights from their levels; stairs between the levels at their two ends
     const W = (R?.walks || []).map((w) => ({ ...w, P: dense(w.pts, 4) }));
     const key = (x, z) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
@@ -473,7 +492,8 @@ export class Railways {
           if (q.x < bx0 || q.x > bx1 || q.z < bz0 || q.z > bz1) continue;
           for (let k = 0; k < sub.length; k += 1) {
             const dx = q.x - sub[k].x, dz = q.z - sub[k].z, o = dx * sn[k][0] + dz * sn[k][1];
-            if (Math.hypot(dx, dz) < 9 && Math.abs(o - mo) < hwH + 0.5) { O.open[i] = 1; break; }
+            // (only at the hall's own level: a line crossing above or below it keeps its tube)
+            if (Math.hypot(dx, dz) < 9 && Math.abs(o - mo) < hwH + 0.5 && Math.abs(O.y[i] - sy[k]) < 3) { O.open[i] = 1; break; }
           }
         }
         wall(hall, sub, sn, sy, mo - hwH, -0.5, top, 1); wall(hall, sub, sn, sy, mo + hwH, -0.5, top, -1);

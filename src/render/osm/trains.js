@@ -252,8 +252,9 @@ export class Trains {
       if (h.d > 3) continue;
       const Q = this.at(t, T, h.s, new THREE.Vector3());
       const dy = H.y - Q.y;
-      if (Math.abs(dy) > 30 || (Math.abs(dy) > 1.5 && !!T.tunnel === !!L.T.tunnel && Math.abs(dy) > 6)) continue; // (a portal: down into the tunnel or up out of it)
-      if (Math.abs(dy) > 1.5 && h.s > 8 && h.s < T.P[T.P.length - 1].s - 8) continue; // (end to end only: not onto a line crossing above or below)
+      const endOn = h.d < 1.5 && (h.s <= 8 || h.s >= T.P[T.P.length - 1].s - 8); // (the next piece begins right here)
+      if (Math.abs(dy) > 30 || (Math.abs(dy) > 6 && !!T.tunnel === !!L.T.tunnel && !endOn)) continue; // (a portal: down into the tunnel or up out of it; or one tunnel piece on from another a level down, end to end)
+      if (Math.abs(dy) > 1.5 && !endOn && h.s > 8 && h.s < T.P[T.P.length - 1].s - 8) continue; // (end to end only: not onto a line crossing above or below)
       const dot = Q.dx * hx + Q.dz * hz;
       if (Math.abs(dot) < 0.8) continue; // (through a switch the next piece can start at an angle)
       const dir = dot > 0 ? 1 : -1, reach = dir > 0 ? T.P[T.P.length - 1].s - h.s : h.s;
