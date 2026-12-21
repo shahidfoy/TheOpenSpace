@@ -317,6 +317,58 @@ export class Trains {
     R.stops = this.stopsOn(R); R.nextT = 0;
   }
 
+  // where every train is: points along each, every 5 m, in a 5 m grid (with which way it runs there), so a train can
+  // see one on the track ahead of it whichever piece of track either is on (the map's pieces overlap at joins, and two
+  // pieces can run along the same rails)
+  occupancy() {
+    const G = new Map(), P = new THREE.Vector3(), Q = new THREE.Vector3();
+    for (const R of this.list) {
+      for (let d = 0; d <= R.total; d += 5) {
+        this.behind(R, d, P); this.behind(R, Math.min(d + 5, R.total + 5), Q);
+        const k = `${Math.floor(P.x / 5)},${Math.floor(P.z / 5)}`, hx = P.x - Q.x, hz = P.z - Q.z, hl = Math.hypot(hx, hz) || 1;
+        let c = G.get(k); if (!c) G.set(k, (c = []));
+        c.push({ R, x: P.x, y: P.y, z: P.z, hx: hx / hl, hz: hz / hl });
+      }
+    }
+    return G;
+  }
+  // a train in the grid within 2.5 m of (x, y, z) (not R itself; with a heading, only one running that way)
+  occupied(G, x, y, z, R, hx, hz) {
+    const cx = Math.floor(x / 5), cz = Math.floor(z / 5);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      for (const o of G.get(`${cx + i},${cz + j}`) || []) {
+        if (o.R === R || Math.abs(o.y - y) > 4 || (o.x - x) ** 2 + (o.z - z) ** 2 > 6.25) continue;
+        if (hx !== undefined && o.hx * hx + o.hz * hz < 0.3) continue; // (coming the other way on a line mapped as one track: let it by)
+        return o.R;
+      }
+    }
+    return null;
+  }
+  // the point x m ahead of the head, on along the pieces it runs on to (null past what's known)
+  aheadAt(R, x, out) {
+    const L = R.legs[R.legs.length - 1], Ls = L.T.P[L.T.P.length - 1].s, room = ((L.dir > 0 ? Ls : 0) - R.s) * L.dir;
+    if (x <= room) return this.at(L.t, L.T, R.s + L.dir * x, out);
+    let A = R.ahead, left = x - room;
+    while (A?.t.mesh) {
+      const reach = A.dir > 0 ? A.T.P[A.T.P.length - 1].s - A.s : A.s;
+      if (left <= reach) { this.at(A.t, A.T, A.s + A.dir * left, out); if (Math.abs(A.dy || 0) > 0.05) out.y += rampY({ dy: A.dy, s0: A.s, len: Math.max(120, Math.abs(A.dy) * 14) }, A.s + A.dir * left); return out; }
+      left -= reach; A = A.then;
+    }
+    return null;
+  }
+  // how far ahead (up to `range`) the track is clear of trains running the same way
+  clearAhead(R, G, range) {
+    const P = this._p ||= new THREE.Vector3(), Q = this._q ||= new THREE.Vector3();
+    if (!this.aheadAt(R, 0, Q)) return range;
+    for (let x = 5; x <= range; x += 5) {
+      if (!this.aheadAt(R, x, P)) return range;
+      const hx = P.x - Q.x, hz = P.z - Q.z, hl = Math.hypot(hx, hz) || 1;
+      if (this.occupied(G, P.x, P.y, P.z, R, hx / hl, hz / hl)) return x - 5;
+      Q.copy(P);
+    }
+    return range;
+  }
+
   spawn(cam) {
     const all = this.tracksNear(cam);
     if (!all.length) return;
@@ -336,6 +388,17 @@ export class Trains {
     const s = dir > 0 ? Math.max(total, Math.min(Ls - 1, want)) : Math.min(Ls - total, Math.max(1, want));
     // not into another train on this track
     if (this.list.some((o) => o.T === T && Math.abs(o.s - s) < total + 150)) return;
+    // nor onto (or just ahead of, or behind) one on another piece of track along the same rails: the map's pieces
+    // overlap at joins, and a train's last cars can still be on this one
+    if (this.list.length) {
+      const G = this.occupancy(), P = new THREE.Vector3();
+      for (let d = -100; d <= total + 100; d += 5) {
+        const ss = s - dir * d;
+        if (ss < 0 || ss > Ls) continue;
+        this.at(t, T, ss, P);
+        if (this.occupied(G, P.x, P.y, P.z, null)) return;
+      }
+    }
     const g = new THREE.Group();
     for (let i = 0; i < look.cars; i++) {
       const cab = look.cars === 1 ? 0 : i === 0 ? 1 : i === look.cars - 1 ? -1 : 0; // (the cab end at local +z: the head's front)
@@ -362,6 +425,7 @@ export class Trains {
     litMat.emissiveIntensity = 1.1 * THREE.MathUtils.smoothstep(this.rw.layer.U?.uNight?.value ?? 0, 0.2, 0.6);
     const A = this._a ||= new THREE.Vector3(), B = this._b ||= new THREE.Vector3();
     if (this.rw.ver !== this.ver) { this.ver = this.rw.ver; for (const R of this.list) R.stops = this.stopsOn(R); } // (new platforms built)
+    if ((this.occT = (this.occT ?? 0) - dt) <= 0) { this.occT = 0.5; this.occ = this.occupancy(); for (const R of this.list) R.blockT = 0; } // (where every train is, twice a second)
     for (let k = this.list.length - 1; k >= 0; k--) {
       const R = this.list[k], mine = R === this.rider;
       const gone = R.legs.some((L) => !L.t.mesh || L.t.rail !== L.rail) || (this.list.length > max && !mine);
@@ -435,6 +499,12 @@ export class Trains {
       }
     }
     R.togo = stop || R.next?.ahead ? togo : null;
+    // a train ahead on the same rails, going the same way: stop 40 m short of its last car (a signal at danger),
+    // looked for over as far as it takes to stop from this speed, and a little more
+    if (R.blockT <= 0 && this.occ) { R.blockT = 0.5; const range = Math.min(600, (R.v * R.v) / 1.6 + 120); const c = this.clearAhead(R, this.occ, range); R.block = c < range ? c - 40 : Infinity; }
+    if (R.block !== undefined && R.block !== Infinity) R.block -= R.v * dt; // (closing on it between looks)
+    const blocked = R.block < togo;
+    if (blocked) togo = Math.max(0, R.block);
     if (R.dwell > 0) {
       R.dwell -= dt;
       // doors: open a moment after stopping, close a few seconds before leaving
@@ -458,7 +528,8 @@ export class Trains {
     if (R.ahead && (end - R.s) * R.dir < 1) { this.onto(R, R.ahead); return; }
     if (togo <= 0.45) {
       R.v = 0; R.acc = 0;
-      if (stop) { R.dwell = R.dwellT = DWELL[0] + Math.random() * (DWELL[1] - DWELL[0]); R.lastStop = stop; R.atStop = stop; R.needSide = true; }
+      if (blocked) { R.dwell = R.dwellT = 1; } // (held at the signal: look again in a moment)
+      else if (stop) { R.dwell = R.dwellT = DWELL[0] + Math.random() * (DWELL[1] - DWELL[0]); R.lastStop = stop; R.atStop = stop; R.needSide = true; }
       else if (this.lineEnds(R)) { R.dwell = R.dwellT = 40; R.turn = true; R.lastStop = null; }
       else { R.dwell = R.dwellT = 2; } // the next tile isn't here yet: wait at the signal
     }
