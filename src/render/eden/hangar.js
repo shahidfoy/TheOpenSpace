@@ -42,23 +42,23 @@ export function buildHangar(A, view, ctx) {
   const ship = makeSkiff();
   ship.traverse((o) => { if (o.isPointLight) o.intensity = 0; });
   const box = new THREE.Box3().setFromObject(ship), size = box.getSize(new THREE.Vector3());
-  const k = 12 / Math.max(size.x, size.y, size.z);
+  const k = 16.5 / Math.max(size.x, size.y, size.z);
   ship.scale.setScalar(k);
   const c = box.getCenter(new THREE.Vector3()).multiplyScalar(k);
   const lift = new THREE.Group(); lift.add(ship);
-  ship.position.set(-c.x, -box.min.y * k + 1.6, -c.z);
+  ship.position.set(-c.x, -box.min.y * k + 1.9, -c.z);
   ship.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   spin.add(lift);
   paintShip(ship);
   eden.on((w) => { if (w === 'livery') paintShip(ship); });
   spin.add(at(glowSprite(0xffc070, 9, 0.35), 0, 0.6, 0));
   const hw = Math.min(5.5, size.x * k / 2 + 0.3), hd = Math.min(6.5, size.z * k / 2 + 0.3);
-  A.collider(P.x - Math.max(hw, hd), 0.25, P.z - Math.max(hw, hd), Math.max(hw, hd) * 2, size.y * k + 1.6, Math.max(hw, hd) * 2);
+  A.collider(P.x - Math.max(hw, hd), 0.25, P.z - Math.max(hw, hd), Math.max(hw, hd) * 2, size.y * k + 1.9, Math.max(hw, hd) * 2);
   const sl = label('KESTREL MK II', 'your ship', '#ffc46a'); sl.position.set(P.x, size.y * k + 3.6, P.z); sl.scale.set(3, 0.75, 1); S.add(sl);
-  A.interact.push({ pos: new THREE.Vector3(0, 0, P.z - 7.8), r: 2.2, text: () => `Inspect your ship · ${LIVERIES[eden.s.livery].name} livery`, act: 'livery' });
+  A.interact.push({ pos: new THREE.Vector3(0, 0, P.z - 9), r: 2.4, text: () => `Inspect your ship · ${LIVERIES[eden.s.livery].name} livery`, act: 'livery' });
 
   // ---- robot arms round the pad
-  const arms = [[-9.5, 33], [9.5, 33], [-9.5, 47], [9.5, 47]].map(([x, z], i) => {
+  const arms = [[-11.5, 31], [11.5, 31], [-11.5, 49], [11.5, 49]].map(([x, z], i) => {
     const a = robotArm(i % 2 ? 0x58e4ff : 0xffb040); a.group.position.set(x, 0, z); a.yaw.rotation.y = x < 0 ? -Math.PI / 2 : Math.PI / 2; S.add(a.group);
     a.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     A.collider(x - 0.9, 0, z - 0.9, 1.8, 1.4, 1.8);
@@ -71,8 +71,8 @@ export function buildHangar(A, view, ctx) {
   const beam = put(crane, new THREE.BoxGeometry(31, 0.7, 0.9), K.amber, 0, 11.2, 0);
   beam.material = new THREE.MeshStandardMaterial({ color: 0xd89a28, roughness: 0.5, metalness: 0.4 });
   put(crane, new THREE.BoxGeometry(1.4, 1.2, 1.4), K.trim, 2, 10.3, 0);
-  put(crane, new THREE.CylinderGeometry(0.03, 0.03, 5, 4), K.chrome, 2, 7.2, 0);
-  put(crane, new THREE.BoxGeometry(0.8, 0.3, 0.8), K.trim, 2, 4.7, 0);
+  put(crane, new THREE.CylinderGeometry(0.03, 0.03, 1.6, 4), K.chrome, 2, 8.9, 0);
+  put(crane, new THREE.BoxGeometry(0.8, 0.3, 0.8), K.trim, 2, 8.0, 0);
 
   // ---- catwalks along the side walls
   for (const x of [r.x0, r.x1 - 2]) {
