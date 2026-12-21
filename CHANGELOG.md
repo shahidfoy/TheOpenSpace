@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-21
+
+### Fixed
+- On a subway ride, the outside view no longer shows the underside of the city when a train enters or leaves a tunnel. Behind the train, the camera only goes as far back as the tunnel does: just after entering, you watch from ahead, and climbing out, from behind. While the whole train is at the tunnel's mouth, the camera watches from above the street.
+
 ## [0.4.1] - 2026-12-21
 
 ### Fixed
@@ -384,7 +389,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.1...v0.3.0

@@ -388,11 +388,20 @@ export class TrainRide {
     if (this.outside) {
       m.material = this.saved; m.userData.lit.visible = true; R.hideCar = null; this.inside.visible = false;
       const cx = m.position.x, cy = m.position.y + 2, cz = m.position.z;
-      if (R.T.tunnel) {
+      const T = this.trains, inTunnel = (x) => { const L = T.legAt(R, x); return L.T.tunnel && !L.ramp; };
+      const len = R.g.children.length * R.look.len, d = THREE.MathUtils.clamp(this.camDist * 0.5, 6, 14);
+      let back = d;
+      while (back > 3 && !inTunnel(len + back)) back -= 1.5;
+      const headIn = inTunnel(-1), tailIn = inTunnel(len + back);
+      if (R.T.tunnel && (headIn || tailIn)) {
         // (underground there's only the tunnel: watch from the track itself, ahead of the train looking back at it
-        // coming, or behind its last car; the track's own curve and grade keep the camera inside the tunnel)
-        const T = this.trains, len = R.g.children.length * R.look.len, d = THREE.MathUtils.clamp(this.camDist * 0.5, 6, 14);
-        const front = Math.cos(this.oyaw) >= 0, P = T.behind(R, front ? -d : len + d, _cam), Q = T.behind(R, front ? 0 : len, _aim);
+        // coming, or behind its last car; the track's own curve and grade keep the camera inside the tunnel. Behind,
+        // only as far back as the tunnel goes: a ramp down from the street or an open piece behind would put the
+        // camera under the city with nothing round it; just into the tunnel, watch from ahead. Climbing out, with the
+        // head already on the ramp, watch from behind; while the whole train is at the tunnel's mouth, the open-air
+        // camera below keeps above the ground.)
+        const front = headIn && (Math.cos(this.oyaw) >= 0 || !tailIn);
+        const P = T.behind(R, front ? -d : len + back, _cam), Q = T.behind(R, front ? 0 : len, _aim);
         const ux = Q.x - P.x, uz = Q.z - P.z, ul = Math.hypot(ux, uz) || 1, side = Math.sin(this.oyaw) * 1.1;
         camera.position.set(P.x - (uz / ul) * side, P.y + 1.4 + Math.min(1, Math.max(0, this.opitch)) * 1.2, P.z + (ux / ul) * side);
         camera.lookAt(Q.x, Q.y + 1.9, Q.z);
