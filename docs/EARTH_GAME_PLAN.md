@@ -59,7 +59,7 @@ never match the cel shading. Replace them with a standard **vehicle rig**:
   distance.
 - **Source:** model in Blender, either from `blender/build_vehicles.py` (procedural, like the street kit) or as
   hand-modelled `.blend` files. Licensed CC BY or bought bases can go through the same converter (rig, toon
-  materials, LODs). Generic designs only: no real makes or logos.
+  materials, LODs). Real makes are allowed for vehicles (free CC0 / CC BY models, credited in public/models/CREDITS.txt); building signage still gets original names.
 
 **The fleet (generic designs), 16 vehicles in three tiers:**
 

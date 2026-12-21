@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMaterial, glossyMaterial } from '../osm/osmShaders.js';
 import { boatModel, setBoatLook } from '../water/boats.js';
@@ -18,24 +19,24 @@ import { boatModel, setBoatLook } from '../water/boats.js';
 
 // len: real length (m) along the facing axis; face: yaw (rad) that turns the file's front to -z
 export const VEHICLE_SPECS = {
-  sedan: { name: 'Hatchback', len: 4.1, face: Math.PI / 2, color: 0x9aa3ad, kit: 'hatchback' },
-  sports: { name: 'Sports coupe', len: 4.4, face: Math.PI / 2, color: 0xd31f2c, kit: 'coupe' },
-  taxi: { name: 'Taxi', len: 4.6, face: Math.PI / 2, color: 0xf2c230, kit: 'taxi' },
-  police: { name: 'Police cruiser', len: 4.6, face: Math.PI / 2, color: 0x1a1b20, kit: 'police' },
-  moped: { name: 'Moped', len: 1.8, face: Math.PI, color: 0x74d1b7, kit: 'moped' },
-  van: { name: 'Van', len: 5.0, face: Math.PI / 2, color: 0xeeeeea, kit: 'van' },
-  bus: { name: 'City bus', len: 11, face: Math.PI / 2, color: 0x2a9d8f, kit: 'bus' },
-  truck: { name: 'Box truck', len: 7.2, face: Math.PI / 2, color: 0xe56b1f, kit: 'truck' },
-  kei: { name: 'Kei car', len: 3.4, face: Math.PI / 2, color: 0xf2e6d0, kit: 'kei' },
-  tokyotaxi: { name: 'Tokyo taxi', len: 4.4, face: Math.PI / 2, color: 0x1a1f38, kit: 'tokyotaxi' },
+  sedan: { name: 'Sedan', len: 4.5, face: Math.PI / 2, color: 0x9aa3ad, kit: 'hatchback', reals: ['prius', 'cedric', 'ae86'] },
+  sports: { name: 'Sports coupe', len: 4.4, face: Math.PI / 2, color: 0xd31f2c, kit: 'coupe', reals: ['r34', 'rx7', 'mx5'] },
+  taxi: { name: 'Taxi', len: 5.4, face: Math.PI / 2, color: 0xf2c230, kit: 'taxi', real: 'crownvic', realColor: 0xf2c230 },
+  police: { name: 'Police cruiser', len: 5.4, face: Math.PI / 2, color: 0x1a1b20, kit: 'police', real: 'crownvic', realColor: 0x16171b },
+  moped: { name: 'Moped', len: 1.7, face: Math.PI, color: 0x74d1b7, kit: 'moped', real: 'vino' },
+  van: { name: 'Van', len: 4.7, face: Math.PI / 2, color: 0xeeeeea, kit: 'van', real: 'hiace' },
+  bus: { name: 'City bus', len: 10.5, face: Math.PI / 2, color: 0x2a9d8f, kit: 'bus', real: 'erga' },
+  truck: { name: 'Box truck', len: 6.0, face: Math.PI / 2, color: 0xe56b1f, kit: 'truck', real: 'elf' },
+  kei: { name: 'Kei car', len: 3.4, face: Math.PI / 2, color: 0xf2e6d0, kit: 'kei', real: 'cast' },
+  tokyotaxi: { name: 'Tokyo taxi', len: 4.6, face: Math.PI / 2, color: 0x1a1f38, kit: 'tokyotaxi', real: 'crown' },
   londoncab: { name: 'Black cab', len: 4.6, face: Math.PI / 2, color: 0x141416, kit: 'londoncab' },
-  muscle: { name: 'Muscle car', len: 4.9, face: Math.PI / 2, color: 0xf26b10, kit: 'muscle' },
-  supercar: { name: 'Supercar', len: 4.5, face: Math.PI / 2, color: 0x8ee620, kit: 'supercar' },
+  muscle: { name: 'Muscle car', len: 5.0, face: Math.PI / 2, color: 0xf26b10, kit: 'muscle', real: 'challenger' },
+  supercar: { name: 'Supercar', len: 4.4, face: Math.PI / 2, color: 0x8ee620, kit: 'supercar', reals: ['p930', 'nsx'] },
   ambulance: { name: 'Ambulance', len: 5.8, face: Math.PI / 2, color: 0xf4f4f0, kit: 'ambulance' },
   firetruck: { name: 'Fire engine', len: 8.4, face: Math.PI / 2, color: 0xd11212, kit: 'firetruck' },
-  policebike: { name: 'Police bike', len: 2.1, face: Math.PI, color: 0xf0f0ec, kit: 'policebike' },
+  policebike: { name: 'Police bike', len: 2.5, face: Math.PI, color: 0xf0f0ec, kit: 'policebike', real: 'harley' },
   heli: { name: 'Police helicopter', len: 8.6, face: Math.PI / 2, color: 0x1f2a44, kit: 'heli' },
-  motorbike: { name: 'Sport bike', len: 2.1, face: Math.PI, color: 0x2f6cf2, kit: 'sportbike' },
+  motorbike: { name: 'Sport bike', len: 2.1, face: Math.PI, color: 0x2f6cf2, kit: 'sportbike', real: 'h2' },
   bicycle: { name: 'Bicycle', len: 1.75, face: 0, color: 0x202020 },
   plane: { name: 'Light aircraft', len: 7.3, face: Math.PI / 2, color: 0xf0f0f0 },
   glider: { name: 'Hang glider', len: 3.2, color: 0xff8a2a, build: hangGlider }, // modelled here: Tripo's attempt was a tangle
@@ -52,7 +53,7 @@ let loader = null;
 function gltfLoader() {
   if (loader) return loader;
   const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).setDecoderConfig({ type: 'wasm' });
-  return (loader = new GLTFLoader().setDRACOLoader(draco));
+  return (loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder));
 }
 
 function normalise(obj, spec) {
@@ -143,14 +144,40 @@ function loadKit() {
   return kitP;
 }
 
+// an attribute's values as plain floats (normalised integers scaled back the way glTF defines them); straight over
+// the array, as this runs on the main thread for every part of a car the first time it appears
+function toFloat(a) {
+  const n = a.count * a.itemSize, f = new Float32Array(n);
+  if (a.isInterleavedBufferAttribute) { for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c); return f; }
+  const src = a.array;
+  if (!a.normalized) { for (let i = 0; i < n; i++) f[i] = src[i]; return f; }
+  const k = src instanceof Int8Array ? 127 : src instanceof Uint8Array ? 255 : src instanceof Int16Array ? 32767 : src instanceof Uint16Array ? 65535 : 1;
+  const signed = src instanceof Int8Array || src instanceof Int16Array;
+  for (let i = 0; i < n; i++) f[i] = signed ? Math.max(src[i] / k, -1) : src[i] / k;
+  return f;
+}
+
 // each asset → merged geometries: base (own colours), paint (white, tinted per car), one per light, one per wheel;
 // turned to face -z (the file's front is +z)
 function convertKit(scene) {
   scene.updateMatrixWorld(true);
   const out = {}, turn = new THREE.Matrix4().makeRotationY(Math.PI), m = new THREE.Matrix4(), inv = new THREE.Matrix4();
   const prep = (o, M) => {
-    const mn = (Array.isArray(o.material) ? o.material[0] : o.material)?.name || '';
+    const mat0 = Array.isArray(o.material) ? o.material[0] : o.material, mn = mat0?.name || '';
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    // compressed files (meshopt) store positions, normals and UVs as small normalised integers: back to floats before
+    // anything moves them (a transform written into an Int16 attribute clamps it to ±1)
+    for (const [k, a] of Object.entries(g.attributes)) {
+      if (a.array instanceof Float32Array && !a.normalized && !a.isInterleavedBufferAttribute) continue;
+      g.setAttribute(k, new THREE.BufferAttribute(toFloat(a), a.itemSize));
+    }
+    // X_*: a textured part of a real car (scripts/build-cars.mjs): its UVs and its own material kept
+    if (mn.startsWith('X_') && g.attributes.uv) {
+      for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      g.applyMatrix4(M);
+      return { kind: mn, g, mat: mat0 };
+    }
     for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
     if (!g.attributes.normal) g.computeVertexNormals();
     g.applyMatrix4(M);
@@ -165,12 +192,13 @@ function convertKit(scene) {
   for (const root of scene.children) {
     if (!root.name.startsWith('asset_')) continue;
     inv.copy(root.matrixWorld).invert();
-    const parts = {}, wheels = new Map();
+    const parts = {}, wheels = new Map(), texParts = {};
+    let paintCol = null;
     let seat = null;
     root.traverse((o) => {
       if (/^(wheel|rotor)_/.test(o.name) && !o.isMesh) {
         const pos = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)).applyMatrix4(turn);
-        wheels.set(o, { name: o.name.slice(6), pos, geos: [], kinds: {}, inv: o.matrixWorld.clone().invert() });
+        wheels.set(o, { name: o.name.slice(6), pos, geos: [], kinds: {}, tex: {}, box: new THREE.Box3(), inv: o.matrixWorld.clone().invert() });
       }
       if (o.name.startsWith('seat_driver')) seat = new THREE.Vector3().setFromMatrixPosition(m.multiplyMatrices(inv, o.matrixWorld)).applyMatrix4(turn);
     });
@@ -178,12 +206,23 @@ function convertKit(scene) {
       if (!o.isMesh) return;
       let w = null;
       for (let p = o.parent; p && p !== root; p = p.parent) if (wheels.has(p)) { w = wheels.get(p); break; }
-      if (w) { const P = prep(o, m.multiplyMatrices(turn, w.inv).multiply(o.matrixWorld)); w.geos.push(P.g); (w.kinds[P.kind] ||= []).push(P.g); return; }
-      const { kind, g } = prep(o, m.multiplyMatrices(turn, inv).multiply(o.matrixWorld));
-      (parts[kind] ||= []).push(g);
+      if (w) {
+        const P = prep(o, m.multiplyMatrices(turn, w.inv).multiply(o.matrixWorld));
+        if (P.mat) { (w.tex[P.kind] ||= { mat: P.mat, list: [] }).list.push(P.g); w.box.union(new THREE.Box3().setFromBufferAttribute(P.g.attributes.position)); return; }
+        w.geos.push(P.g); (w.kinds[P.kind] ||= []).push(P.g); return;
+      }
+      const { kind, g, mat } = prep(o, m.multiplyMatrices(turn, inv).multiply(o.matrixWorld));
+      if (mat) (texParts[kind] ||= { mat, list: [] }).list.push(g);
+      else (parts[kind] ||= []).push(g);
+      if (kind === 'paint' && !paintCol) paintCol = (Array.isArray(o.material) ? o.material[0] : o.material).color.clone(); // (a real car's own colour)
     });
-    const T = { lights: {}, anchors: {}, wheels: [], rotors: [], seat, surf: {} };
+    const T = { lights: {}, anchors: {}, wheels: [], rotors: [], seat, surf: {}, tex: [], paintCol };
     const box = new THREE.Box3();
+    for (const { mat, list } of Object.values(texParts)) {
+      const g = mergeGeometries(list);
+      g.computeBoundingBox(); box.union(g.boundingBox);
+      T.tex.push({ geo: g, mat });
+    }
     for (const [k, list] of Object.entries(parts)) {
       const g = mergeGeometries(list);
       g.computeBoundingBox(); box.union(g.boundingBox);
@@ -198,13 +237,16 @@ function convertKit(scene) {
       }
     }
     for (const w of wheels.values()) {
-      const g = mergeGeometries(w.geos);
+      const g = w.geos.length ? mergeGeometries(w.geos) : new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3));
       g.computeBoundingBox();
-      const R = (g.boundingBox.max.y - g.boundingBox.min.y) / 2;
+      if (w.geos.length) w.box.union(g.boundingBox);
+      g.boundingBox = w.box.clone();
+      const R = (w.box.max.y - w.box.min.y) / 2;
       if (w.name.startsWith('main') || w.name.startsWith('tail')) { T.rotors.push({ name: w.name, pos: w.pos, geo: g, axis: w.name.startsWith('main') ? 'y' : 'x' }); continue; }
       box.union(g.boundingBox.clone().translate(w.pos));
       // a wheel with glossy surfaces keeps them apart (tyre, rim, disc), merged per kind
-      const parts2 = Object.keys(w.kinds).some((k) => k.startsWith('S_')) ? Object.entries(w.kinds).map(([k, l]) => ({ kind: k, geo: mergeGeometries(l) })) : null;
+      const parts2 = Object.keys(w.kinds).some((k) => k.startsWith('S_')) || Object.keys(w.tex).length
+        ? [...Object.entries(w.kinds).map(([k, l]) => ({ kind: k, geo: mergeGeometries(l) })), ...Object.values(w.tex).map(({ mat, list }) => ({ kind: 'X', geo: mergeGeometries(list), mat }))] : null;
       T.wheels.push({ name: w.name, pos: w.pos, geo: g, parts: parts2, R, front: w.pos.z < 0 });
     }
     T.size = box.getSize(new THREE.Vector3());
@@ -296,6 +338,21 @@ function surfMat(k) {
   }
   return surfMats.get(k);
 }
+// a real car's textured part (badges, lamps, grilles, wheels, liveries): physically based like the glossy surfaces,
+// reflecting the same environment, its own maps and colour kept (one material per source material, shared by every car)
+const texMats = new WeakMap();
+function texMat(src) {
+  if (!texMats.has(src)) {
+    const glassy = src.transparent || src.opacity < 0.98;
+    const m = look ? glossyMaterial(look.U, { map: src.map, color: src.color, roughness: Math.max(0.12, src.roughness ?? 0.5), metalness: src.metalness ?? 0,
+      roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap, normalMap: src.normalMap, emissive: src.emissive, emissiveMap: src.emissiveMap,
+      transparent: glassy, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side, envMapIntensity: 0.9 }, 'veh-tex') : src;
+    m.envMap = carEnv;
+    texMats.set(src, m);
+    surfMats.set('tex' + surfMats.size, m); // (so the environment updates reach it)
+  }
+  return texMats.get(src);
+}
 function carPaint(color) {
   const m = look ? glossyMaterial(look.U, { color, roughness: 0.32, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.1 }, 'veh-gloss-paint')
     : new THREE.MeshStandardMaterial({ color });
@@ -355,6 +412,7 @@ function kitInstance(T, spec, hq = null) {
     const glossy = Object.keys(T.surf || {}).length > 0; // a detailed car: physically based paint and surfaces
     if (T.paint) { rig.paint = glossy ? carPaint(spec.color) : toon({ color: spec.color }, 'veh-paint'); add(T.paint, rig.paint, inner); }
     for (const [k, g] of Object.entries(T.surf || {})) add(g, surfMat(k), inner, k !== 'glass');
+    for (const P of T.tex || []) add(P.geo, texMat(P.mat), inner);
   }
   for (const [k, g] of Object.entries(T.lights)) {
     const mat = toon({ emissive: new THREE.Color(...(LIGHT_EMIT[k] || [1, 1, 1])), emissiveIntensity: 0 }, 'veh-light');
@@ -366,7 +424,7 @@ function kitInstance(T, spec, hq = null) {
     n.position.copy(w.pos);
     n.rotation.order = 'YXZ';
     if (hq?.wheels[i]) add(hq.wheels[i], hq.mat, n);
-    else if (w.parts) for (const P of w.parts) add(P.geo, P.kind.startsWith('S_') ? surfMat(P.kind.slice(2)) : sharedBase(), n);
+    else if (w.parts) for (const P of w.parts) add(P.geo, P.mat ? texMat(P.mat) : P.kind.startsWith('S_') ? surfMat(P.kind.slice(2)) : P.kind === 'paint' ? rig.paint || sharedBase() : sharedBase(), n);
     else add(w.geo, sharedBase(), n);
     root.add(n);
     rig.wheels.push({ node: n, front: w.front, R: w.R });
@@ -383,9 +441,28 @@ function kitInstance(T, spec, hq = null) {
   return root;
 }
 
+// THE REAL CARS (scripts/build-cars.mjs → public/cars/<key>.glb): the same kit layout, one file each, loaded when
+// first needed; a spec's `real` (or one of `reals`, picked per car) names it. If it fails, the hand-built kit stands in.
+const realCache = new Map();
+function loadReal(key) {
+  if (!realCache.has(key)) realCache.set(key, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}cars/${key}.glb`).then((g) => convertKit(g.scene)[key]));
+  return realCache.get(key);
+}
+
 // → a fresh Object3D for `name`; resolves with the real model when it has loaded, else the stand-in
-export function vehicleModel(name) {
+// (variant: which of a spec's `reals` to use; random if not given)
+export const REAL_CARS = ['r34', 'p930', 'prius', 'challenger', 'crownvic', 'crown', 'cast', 'hiace', 'erga', 'elf', 'vino', 'h2', 'harley', 'ae86', 'rx7', 'mx5', 'nsx', 'cedric'];
+export function vehicleModel(name, variant = null) {
   const spec = VEHICLE_SPECS[name] || VEHICLE_SPECS.sedan;
+  const reals = spec.reals || (spec.real ? [spec.real] : null);
+  if (reals) {
+    const key = variant && reals.includes(variant) ? variant : reals[Math.floor(Math.random() * reals.length)];
+    return loadReal(key).then((T) => { if (!T) throw new Error('empty'); const m = kitInstance(T, { ...spec, color: spec.paints ? spec.paints[Math.floor(Math.random() * spec.paints.length)] : spec.realColor ?? T.paintCol ?? spec.color }); m.userData.real = key; return m; })
+      .catch((e) => { console.warn(`real car ${key}: ${e?.message || e}, using the kit`); return kitModel(name, spec); });
+  }
+  return kitModel(name, spec);
+}
+function kitModel(name, spec) {
   if (spec.kit) {
     return loadKit().then((K) => (K[spec.kit] ? hqBody(spec.kit, K[spec.kit]).then((hq) => kitInstance(K[spec.kit], spec, hq)) : Promise.reject(new Error('not in kit'))))
       .catch((e) => { console.warn(`vehicle kit: ${name} unavailable (${e?.message || e}), using the older model`); return tripoModel(name, spec); });
