@@ -19,7 +19,8 @@ npm run build      # must pass before you open a pull request
    `docs/`, `chore/`, `refactor/`).
 2. Commit in small, focused steps.
 3. Open a pull request against `main` and fill in the template.
-4. The **build** check must pass, and the PR title must follow the format below.
+4. The **build** and **version-bump** checks must pass, and the PR title must follow the format below. Every PR
+   bumps the version (see [Versioning and releases](#versioning-and-releases)).
 5. PRs are **squash-merged**, so the PR title becomes the single commit on `main`. History stays linear.
 
 Force-pushing or deleting `main` is blocked, and so are merges while the build is red or the branch is behind
@@ -43,29 +44,37 @@ Add `!` after the type (`feat!:`) for a change that breaks existing saves or URL
 
 ## Versioning and releases
 
-The game follows [Semantic Versioning](https://semver.org/). `package.json` holds the version, and every
-release is an annotated `vX.Y.Z` tag on `main`:
+The game follows [Semantic Versioning](https://semver.org/). `package.json` holds the version, and **every pull
+request bumps it**, by at least the step its title asks for:
 
-| Change since the last release | Bump |
+| PR title | Bump |
 |---|---|
-| Breaks old saves, removes features, `feat!` / `fix!` | **major** (pre-1.0: minor) |
-| Any `feat` | **minor** |
-| Only `fix` / `perf` / other | **patch** |
+| Breaking change: `feat!` / `fix!` (breaks old saves, removes features) | **major** (pre-1.0: minor) |
+| `feat` | **minor** |
+| `fix`, `perf` and every other type | **patch** |
 
-To cut a release (maintainers):
+Before you open the PR (and again if `main` moves on and you rebase):
 
-1. Open a PR named `chore(release): vX.Y.Z` that runs `npm version X.Y.Z --no-git-tag-version` and moves the
-   `Unreleased` notes in [CHANGELOG.md](CHANGELOG.md) under the new version.
-2. Merge it, then tag the merge commit on `main` and push the tag:
+```bash
+npm run bump -- patch     # or minor / major
+```
 
-   ```bash
-   git switch main && git pull
-   git tag -a vX.Y.Z -m "vX.Y.Z"
-   git push origin vX.Y.Z
-   ```
+This raises `package.json` and `package-lock.json` and moves the `Unreleased` notes in [CHANGELOG.md](CHANGELOG.md)
+under a new `## [X.Y.Z]` heading. The **version-bump** check (`.github/workflows/version-bump.yml`, running
+`scripts/version.mjs check`) fails the PR if the version isn't above `main`'s by at least that step, if the lockfile
+disagrees, or if the CHANGELOG has no heading for the new version. Dependabot PRs can't bump the version, so their
+updates are merged through a PR of our own that does.
 
-3. The **Release** workflow checks that the tag matches `package.json` and sits on `main`, builds the game and
-   publishes a GitHub Release with the built `dist/` attached and notes generated from the merged PRs.
+To publish a release of a merged version (maintainers), tag the merge commit on `main` and push the tag:
+
+```bash
+git switch main && git pull
+git tag -a vX.Y.Z -m "vX.Y.Z"
+git push origin vX.Y.Z
+```
+
+The **Release** workflow checks that the tag matches `package.json` and sits on `main`, builds the game and
+publishes a GitHub Release with the built `dist/` attached and notes generated from the merged PRs.
 
 Release tags are protected: once pushed, a `v*` tag can't be moved or deleted. If a release is broken, ship a
 new patch version instead of retagging.

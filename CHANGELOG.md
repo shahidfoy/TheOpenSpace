@@ -6,7 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
+- Every pull request now raises the version: `feat` a minor step, `fix`, `perf` and the rest a patch step, a
+  breaking change a major step (minor before 1.0). The **version-bump** check fails a PR that doesn't, and
+  `npm run bump -- <level>` makes the bump and moves the Unreleased notes under the new version.
 - Eden, the mothership, is a hub you walk around. On the **Command Bridge** you walk up to the navigation table: a
   galaxy hologram shows each destination's world, and the table lists every place you can go with a preview, its
   activities and how to arrive. Pick a game mode and launch through a warp into the drop. Return with the new
@@ -18,6 +23,7 @@ All notable changes to this project are documented here. The format follows
   Multiplayer, alien worlds and deep space are marked as planned.
 
 ### Changed
+- Updated three.js 0.169 → 0.187, three-vrm 3.6, Vite 6 → 8, meshoptimizer 0.22 → 1.3 and sharp 0.35.
 - New plants everywhere. The generated tree, shrub and grass models are gone. Every species is now built in the game
   from bark and hand-painted leaf cards in the street's anime style: crowns shade as one soft rounded mass, darker
   inside and underneath, and sway in the wind. There are zelkova, ginkgo, cherry (in bloom in season), maple, pine,
@@ -319,5 +325,6 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shahidfoy/TheOpenSpace/releases/tag/v0.1.0
