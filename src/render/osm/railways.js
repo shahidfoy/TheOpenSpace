@@ -448,6 +448,7 @@ export class Railways {
     };
     const plat = new Geo(), platEdge = new Geo(), hall = new Geo(), hallCeil = new Geo(), hallLamps = new Geo(), canopy = new Geo(), boards = [];
     const stations = [];
+    const halls = []; // the underground halls: where the tunnels stop, and their ends are closed round them
     for (const st of R?.stations || []) {
       if (st.kind === 'entrance') continue;
       if (st.x < 0 || st.z < 0 || st.x >= S || st.z >= S) continue; // (each station in one tile only: the tiles overlap)
@@ -483,19 +484,11 @@ export class Railways {
       const cx = mq.x + mn[0] * mo, cz = mq.z + mn[1] * mo, ang = Math.atan2(mn[0], mn[1]);
       if (underground) { // the hall round the platform and its tracks: walls, a ceiling, lights
         const hwH = Math.abs(o1 - o0) / 2 + 4.6, top = 5.2;
-        // the tubes open into the hall: every tunnel point inside it
-        let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
-        for (const q of sub) { bx0 = Math.min(bx0, q.x); bx1 = Math.max(bx1, q.x); bz0 = Math.min(bz0, q.z); bz1 = Math.max(bz1, q.z); }
-        bx0 -= 20; bx1 += 20; bz0 -= 20; bz1 += 20;
-        for (const O of list) for (let i = 0; i < O.P.length; i++) {
-          const q = O.P[i];
-          if (q.x < bx0 || q.x > bx1 || q.z < bz0 || q.z > bz1) continue;
-          for (let k = 0; k < sub.length; k += 1) {
-            const dx = q.x - sub[k].x, dz = q.z - sub[k].z, o = dx * sn[k][0] + dz * sn[k][1];
-            // (only at the hall's own level: a line crossing above or below it keeps its tube)
-            if (Math.hypot(dx, dz) < 9 && Math.abs(o - mo) < hwH + 0.5 && Math.abs(O.y[i] - sy[k]) < 3) { O.open[i] = 1; break; }
-          }
-        }
+        // (the tubes stop at the hall: see the tunnels below)
+        const hb = [Infinity, -Infinity, Infinity, -Infinity];
+        for (const q of sub) { hb[0] = Math.min(hb[0], q.x); hb[1] = Math.max(hb[1], q.x); hb[2] = Math.min(hb[2], q.z); hb[3] = Math.max(hb[3], q.z); }
+        const pad = hwH + 2;
+        halls.push({ sub, sn, sy, mo, hwH, top, len: sub[sub.length - 1].s - sub[0].s, bb: [hb[0] - pad, hb[1] + pad, hb[2] - pad, hb[3] + pad], cuts: [] });
         wall(hall, sub, sn, sy, mo - hwH, -0.5, top, 1); wall(hall, sub, sn, sy, mo + hwH, -0.5, top, -1);
         ribbon(hallCeil, sub, sn, sy, mo + hwH, mo - hwH, top, 3);
         for (let i = 0; i < sub.length; i += 2) hallLamps.box(sub[i].x + sn[i][0] * mo, sy[i] + top - 0.08, sub[i].z + sn[i][1] * mo, 0.4, 0.06, 4, ang);
@@ -572,27 +565,72 @@ export class Railways {
           if (o < 0 && (!or[i] || -o / 2 < wr[i])) { wr[i] = -o / 2; or[i] = 1; }
         });
       }
-      for (let i0 = 0; i0 < T.P.length;) {
-        if (T.open[i0]) { i0++; continue; }
-        let i1 = i0;
-        while (i1 + 1 < T.P.length && !T.open[i1 + 1]) i1++;
-        for (let i = i0; i < i1; i++) {
-          const a = T.P[i], b = T.P[i + 1], na = N[i], nb = N[i + 1], ya = T.y[i], yb = T.y[i + 1];
-          const at = (q, n, o, y) => [q.x + n[0] * o, y, q.z + n[1] * o];
-          const v0 = a.s / 4, v1 = b.s / 4;
-          // floor and roof, right edge to left edge
-          tun.quad(at(a, na, wl[i], ya - 0.4), at(b, nb, wl[i + 1], yb - 0.4), at(b, nb, -wr[i + 1], yb - 0.4), at(a, na, -wr[i], ya - 0.4), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
-          tun.quad(at(a, na, -wr[i], ya + TUN_H), at(b, nb, -wr[i + 1], yb + TUN_H), at(b, nb, wl[i + 1], yb + TUN_H), at(a, na, wl[i], ya + TUN_H), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
-          // walls where nothing runs beside (either end of the segment open → no wall there)
-          if (!(ol[i] && ol[i + 1])) { const A = at(a, na, wl[i], 0), B = at(b, nb, wl[i + 1], 0); tun.quad([A[0], ya - 0.4, A[2]], [B[0], yb - 0.4, B[2]], [B[0], yb + TUN_H, B[2]], [A[0], ya + TUN_H, A[2]], [na[0], 0, na[1]]); }
-          if (!(or[i] && or[i + 1])) { const A = at(a, na, -wr[i], 0), B = at(b, nb, -wr[i + 1], 0); tun.quad([B[0], yb - 0.4, B[2]], [A[0], ya - 0.4, A[2]], [A[0], ya + TUN_H, A[2]], [B[0], yb + TUN_H, B[2]], [-na[0], 0, -na[1]]); }
+      // each segment's part outside the halls (a tube stops exactly where a hall begins, so there's no gap between)
+      const inHall = (x, z, y) => {
+        for (const H of halls) {
+          if (x < H.bb[0] || x > H.bb[1] || z < H.bb[2] || z > H.bb[3]) continue;
+          let k = 0, bd = Infinity;
+          H.sub.forEach((q, j) => { const d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd) { bd = d; k = j; } });
+          const q = H.sub[k], n = H.sn[k], dx = x - q.x, dz = z - q.z;
+          const along = q.s - H.sub[0].s + dx * n[1] - dz * n[0], o = dx * n[0] + dz * n[1];
+          if (along >= 0 && along <= H.len && Math.abs(o - H.mo) < H.hwH + 0.5 && Math.abs(y - H.sy[k]) < 3) return H;
         }
-        // lights along a wall (the left one, else the right; none between three tracks)
-        for (let i = i0; i <= i1; i += 2) {
-          const side = !ol[i] ? 1 : !or[i] ? -1 : 0, q = T.P[i], n = N[i];
-          if (side) tunLight.box(q.x + n[0] * side * ((side > 0 ? wl[i] : wr[i]) - 0.1), T.y[i] + 3.6, q.z + n[1] * side * ((side > 0 ? wl[i] : wr[i]) - 0.1), 0.08, 0.1, 1.6, Math.atan2(n[0], n[1]) + Math.PI / 2);
+        return null;
+      };
+      const lerpP = (i, f) => { const a = T.P[i], b = T.P[i + 1]; return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, s: a.s + (b.s - a.s) * f }; };
+      const lerp = (A, i, f) => A[i] + (A[i + 1] - A[i]) * f;
+      const inside = T.P.map((q, i) => inHall(q.x, q.z, T.y[i]));
+      const at = (q, n, o, y) => [q.x + n[0] * o, y, q.z + n[1] * o];
+      for (let i = 0; i + 1 < T.P.length; i++) {
+        const A = inside[i], B = inside[i + 1];
+        if (A && B) continue;
+        let f0 = 0, f1 = 1;
+        if (A || B) { // (crossing a hall's end: find where)
+          let lo = 0, hi = 1;
+          for (let it = 0; it < 12; it++) { const m = (lo + hi) / 2, q = lerpP(i, m); if (!!inHall(q.x, q.z, lerp(T.y, i, m)) === !!A) lo = m; else hi = m; }
+          const f = (lo + hi) / 2, q = lerpP(i, f), H = A || B;
+          if (A) f0 = f; else f1 = f;
+          H.cuts.push({ x: q.x, z: q.z, w: Math.max(lerp(wl, i, f), lerp(wr, i, f)) });
         }
-        i0 = i1 + 1;
+        const a = lerpP(i, f0), b = lerpP(i, f1), na = N[i], nb = N[i + 1], ya = lerp(T.y, i, f0), yb = lerp(T.y, i, f1);
+        const wla = lerp(wl, i, f0), wlb = lerp(wl, i, f1), wra = lerp(wr, i, f0), wrb = lerp(wr, i, f1);
+        const v0 = a.s / 4, v1 = b.s / 4;
+        // floor and roof, right edge to left edge
+        tun.quad(at(a, na, wla, ya - 0.4), at(b, nb, wlb, yb - 0.4), at(b, nb, -wrb, yb - 0.4), at(a, na, -wra, ya - 0.4), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
+        tun.quad(at(a, na, -wra, ya + TUN_H), at(b, nb, -wrb, yb + TUN_H), at(b, nb, wlb, yb + TUN_H), at(a, na, wla, ya + TUN_H), [0, 1, 0], [0, v0, 0, v1, 1, v1, 1, v0]);
+        // walls where nothing runs beside (either end of the segment open → no wall there)
+        if (!(ol[i] && ol[i + 1])) { const P0 = at(a, na, wla, 0), P1 = at(b, nb, wlb, 0); tun.quad([P0[0], ya - 0.4, P0[2]], [P1[0], yb - 0.4, P1[2]], [P1[0], yb + TUN_H, P1[2]], [P0[0], ya + TUN_H, P0[2]], [na[0], 0, na[1]]); }
+        if (!(or[i] && or[i + 1])) { const P0 = at(a, na, -wra, 0), P1 = at(b, nb, -wrb, 0); tun.quad([P1[0], yb - 0.4, P1[2]], [P0[0], ya - 0.4, P0[2]], [P0[0], ya + TUN_H, P0[2]], [P1[0], yb + TUN_H, P1[2]], [-na[0], 0, -na[1]]); }
+      }
+      // lights along a wall (the left one, else the right; none between three tracks)
+      for (let i = 0; i < T.P.length; i += 2) {
+        if (inside[i]) continue;
+        const side = !ol[i] ? 1 : !or[i] ? -1 : 0, q = T.P[i], n = N[i];
+        if (side) tunLight.box(q.x + n[0] * side * ((side > 0 ? wl[i] : wr[i]) - 0.1), T.y[i] + 3.6, q.z + n[1] * side * ((side > 0 ? wl[i] : wr[i]) - 0.1), 0.08, 0.1, 1.6, Math.atan2(n[0], n[1]) + Math.PI / 2);
+      }
+    }
+    // each hall's two ends: a wall across, open only where the tunnels come in (and over them, up to the tunnel's
+    // roof, which stands a little higher than the hall's ceiling)
+    for (const H of halls) {
+      for (const k of [0, H.sub.length - 1]) {
+        const E = H.sub[k], n = H.sn[k], y0 = H.sy[k], t = [n[1], -n[0]];
+        const gaps = [];
+        for (const c of H.cuts) {
+          if (Math.hypot(c.x - E.x, c.z - E.z) > H.hwH + 6) continue;
+          const o = (c.x - E.x) * n[0] + (c.z - E.z) * n[1];
+          gaps.push([o - c.w, o + c.w]);
+        }
+        gaps.sort((p, q) => p[0] - q[0]);
+        const lo = H.mo - H.hwH, hi = H.mo + H.hwH, open = [];
+        for (const [a, b] of gaps) { const A = Math.max(lo, a), B = Math.min(hi, b); if (B <= A) continue; if (open.length && A <= open[open.length - 1][1]) open[open.length - 1][1] = Math.max(open[open.length - 1][1], B); else open.push([A, B]); }
+        const P = (u, h) => [E.x + n[0] * u, y0 + h, E.z + n[1] * u];
+        const panel = (u0, u1, h0, h1) => { // (seen from both sides)
+          hall.quad(P(u0, h0), P(u1, h0), P(u1, h1), P(u0, h1), [-t[0], 0, -t[1]]);
+          hall.quad(P(u1, h0), P(u0, h0), P(u0, h1), P(u1, h1), [t[0], 0, t[1]]);
+        };
+        let u = lo;
+        for (const [a, b] of open) { if (a > u) panel(u, a, -0.5, TUN_H + 0.05); panel(a, b, H.top, TUN_H + 0.05); u = b; }
+        if (hi > u) panel(u, hi, -0.5, TUN_H + 0.05);
       }
     }
     for (const [G, m] of [[tun, MM.tunnel], [tunBed, MM.bed], [tunSteel, MM.rail], [tunLight, MM.light]]) { const o = G.mesh(m); if (o) { if (G === tun) o.userData.railSolid = true; g.add(o); } }
