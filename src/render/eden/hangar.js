@@ -33,10 +33,10 @@ export function buildHangar(A, view, ctx) {
 
   // ---- the pad: hazard ring, glowing rims, a turntable
   const P = new THREE.Vector3(0, 0, 40);
-  put(S, new THREE.RingGeometry(7.6, 8.2, 96), new THREE.MeshStandardMaterial({ map: hazardTex(), roughness: 0.7 }), P.x, 0.015, P.z, { rx: -Math.PI / 2, shadow: false });
-  const table = put(S, new THREE.CylinderGeometry(7, 7.2, 0.25, 64), K.trim, P.x, 0.125, P.z);
-  for (const [rad, m] of [[7.05, K.amber], [5, K.cyan], [3, K.cyan]]) put(S, new THREE.TorusGeometry(rad, 0.03, 6, 128), m, P.x, 0.27, P.z, { rx: Math.PI / 2, shadow: false });
-  A.collider(P.x - 5, 0, P.z - 5, 10, 0.25, 10);
+  put(S, new THREE.RingGeometry(9.6, 10.2, 112), new THREE.MeshStandardMaterial({ map: hazardTex(), roughness: 0.7 }), P.x, 0.015, P.z, { rx: -Math.PI / 2, shadow: false });
+  const table = put(S, new THREE.CylinderGeometry(9, 9.2, 0.25, 72), K.trim, P.x, 0.125, P.z);
+  for (const [rad, m] of [[9.05, K.amber], [6.5, K.cyan], [4, K.cyan]]) put(S, new THREE.TorusGeometry(rad, 0.03, 6, 128), m, P.x, 0.27, P.z, { rx: Math.PI / 2, shadow: false });
+  A.collider(P.x - 6.4, 0, P.z - 6.4, 12.8, 0.25, 12.8);
   const spin = new THREE.Group(); spin.position.set(P.x, 0.25, P.z); S.add(spin);
   // the ship, scaled to the pad, hovering on its landing field
   const ship = makeSkiff();
@@ -55,7 +55,7 @@ export function buildHangar(A, view, ctx) {
   const hw = Math.min(5.5, size.x * k / 2 + 0.3), hd = Math.min(6.5, size.z * k / 2 + 0.3);
   A.collider(P.x - Math.max(hw, hd), 0.25, P.z - Math.max(hw, hd), Math.max(hw, hd) * 2, size.y * k + 1.9, Math.max(hw, hd) * 2);
   const sl = label('KESTREL MK II', 'your ship', '#ffc46a'); sl.position.set(P.x, size.y * k + 3.6, P.z); sl.scale.set(3, 0.75, 1); S.add(sl);
-  A.interact.push({ pos: new THREE.Vector3(0, 0, P.z - 9), r: 2.4, text: () => `Inspect your ship · ${LIVERIES[eden.s.livery].name} livery`, act: 'livery' });
+  A.interact.push({ pos: new THREE.Vector3(0, 0, P.z - 10.8), r: 2.4, text: () => `Inspect your ship · ${LIVERIES[eden.s.livery].name} livery`, act: 'livery' });
 
   // ---- robot arms round the pad
   const arms = [[-11.5, 31], [11.5, 31], [-11.5, 49], [11.5, 49]].map(([x, z], i) => {
