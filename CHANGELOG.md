@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.4.11] - 2026-12-22
+## [0.5.0] - 2026-12-22
 
 ### Added
 - Shop life in Udagawa-chō and Center Gai. Along the real walls that face the lanes (745 shopfronts), shops now put out what they really do here: standing lit signs, banner flags, menu cases, noren and red lanterns at the food shops, awnings, racks outside fashion shops and drugstores, vending machines, parked bikes and potted plants. The pieces are the map's own street kit, and the shops are made-up (no real names or logos). On a lane narrower than about 4 m, only pieces that stand flat to the wall go out, so the middle stays clear for walking.
@@ -468,7 +468,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.11...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.11...v0.5.0
 [0.4.11]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...v0.4.11
 [0.4.10]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.8...v0.4.9
