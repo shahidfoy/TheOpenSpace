@@ -1621,7 +1621,7 @@ export class EarthView {
     const P = this.walk.pos, yaw = Math.PI - this.walk.ctrl.yaw;
     if (BOATS.has(type)) return this.callBoat(type, P, yaw);
     this.walk.stop();
-    this.drive.spawnNear(P.x, P.z, type, yaw);
+    this.drive.spawnNear(P.x, P.z, type, yaw, P.y);
   }
   // a boat of yours, brought round on the nearest water (from on foot, swimming, or another vehicle at (P, yaw))
   callBoat(type, P, yaw) {
@@ -1664,7 +1664,7 @@ export class EarthView {
   swapVehicle(type) {
     if (this.walk.active) return this.callCar(type);
     if (!this.drive.active) return;
-    const c = this.drive.car, x = c.pos.x, z = c.pos.z, yaw = c.yaw;
+    const c = this.drive.car, x = c.pos.x, y = c.pos.y, z = c.pos.z, yaw = c.yaw;
     if (BOATS.has(type) || c.spec.boat) {
       // to or from a boat: the boat comes round on the nearest water; a car from a boat waits on the nearest road
       if (BOATS.has(type)) { const at = c.pos.clone(); this.drive.exit(); if (!this.drive.spawnBoat(at.x, at.z, type, yaw)) { this.drive.enter(c); emit('toast', { text: 'No water near enough for a boat here', kind: 'bad' }); } return; }
@@ -1675,7 +1675,7 @@ export class EarthView {
       return;
     }
     this.drive.exit();
-    this.drive.spawnNear(x + Math.cos(yaw) * 3, z + Math.sin(yaw) * 3, type, yaw);
+    this.drive.spawnNear(x + Math.cos(yaw) * 3, z + Math.sin(yaw) * 3, type, yaw, y);
   }
   exitCar() {
     const at = this.drive.exit();

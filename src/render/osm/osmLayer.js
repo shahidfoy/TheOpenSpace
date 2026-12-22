@@ -480,11 +480,14 @@ export class OsmLayer {
     this.roadVer = (this.roadVer || 0) + 1;
     // solid street furniture for vehicles: trunks, lamp posts, utility poles, signal posts, hydrants, vending machines
     // and planters, as small octagons in the same form as the building colliders (cars hit them; walkers don't)
+    // (none in a surveyed zone, where the map's furniture and columns aren't drawn: they'd be invisible walls)
     t.posts = [];
+    const SZ = t.S || this.tileSize(t.y), zoned = tileInZone(t.x, t.y) ? (lx, lz) => !!plateauAt(latOfRow(t.y + lz / SZ), lonOfCol(t.x + lx / SZ)) : () => false;
     const items = t.data.rd?.items, S = t.S || this.tileSize(t.y);
     if (items) for (let i = 0; i + 5 < items.length; i += 6) {
       const spec = POST[items[i]];
       if (!spec) continue;
+      if (zoned(items[i + 1], items[i + 2])) continue;
       const lx = items[i + 1], lz = items[i + 2], r = spec[0] * (items[i] <= 1 ? Math.min(1.6, Math.max(0.7, items[i + 4])) : 1);
       const x = lx * c + lz * sn + ox, z = -lx * sn + lz * c + oz, y = this.ground(t.x, t.y, lx / S, lz / S);
       const poly = new Float32Array(16);
@@ -495,6 +498,7 @@ export class OsmLayer {
     const pr = t.data.rd?.piers;
     if (pr) for (let i = 0; i + 4 < pr.length; i += 5) {
       if ((lines[pr[i + 3]]?.riseY?.[pr[i + 4]] || 0) < 4) continue; // a bridge kept low: no room under it, no column
+      if (zoned(pr[i], pr[i + 1])) continue;
       const lx = pr[i], lz = pr[i + 1], r = pr[i + 2], x = lx * c + lz * sn + ox, z = -lx * sn + lz * c + oz, y = this.ground(t.x, t.y, lx / S, lz / S);
       const poly = new Float32Array([x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r]);
       t.posts.push({ kind: 'post', poly, min: new THREE.Vector3(x - r * 1.5, y - 1, z - r * 1.5), max: new THREE.Vector3(x + r * 1.5, y + 4.2, z + r * 1.5), t });
@@ -515,12 +519,13 @@ export class OsmLayer {
   }
 
   // nearest point on a drivable road to (x, z): { x, z, dx, dz (unit, along the line), road, i, d } or null
-  nearestRoad(x, z, maxD = 400, minHw = 2.4, paths = false) {
+  // skip(r): roads to leave out
+  nearestRoad(x, z, maxD = 400, minHw = 2.4, paths = false, skip = null) {
     let best = null, bd = maxD * maxD;
     for (const t of this.tiles.values()) {
       if (!t.mesh || !t.roads) continue;
       for (const r of paths ? t.paths : t.roads) {
-        if (r.hw < minHw) continue;
+        if (r.hw < minHw || skip?.(r)) continue;
         const P = r.pts;
         for (let k = 0; k + 3 < P.length; k += 2) {
           const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, L = ex * ex + ez * ez;
@@ -600,7 +605,11 @@ export class OsmLayer {
     return { n, data, built, props, kit: !!streetKit() };
   }
 
-  roadHeightAt(h) { return this.view.groundAtXZ(h.x, h.z) + ROAD_LIFT + this.riseOn(h.road, h.i, h.u) + 0.3; }
+  roadHeightAt(h) {
+    const d = h.road?.cls === 'motorway' ? this.plateau.expressAt(h.x, h.z) : null; // (a surveyed expressway: its own deck)
+    if (d != null) return d + 0.3;
+    return this.view.groundAtXZ(h.x, h.z) + ROAD_LIFT + this.riseOn(h.road, h.i, h.u) + 0.3;
+  }
 
   // every loaded drivable road (for route finding)
   roads(minHw = 2.4) {

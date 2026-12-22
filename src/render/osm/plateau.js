@@ -404,6 +404,15 @@ export class Plateau {
     for (const Z of this.zones) { if (Z.off == null || !Z.express) continue; const y = Z.express.deckAt(x - Z.group.position.x, z - Z.group.position.z, 3); if (y != null) return y + Z.off; }
     return null;
   }
+  // the expressway's lane at scene (x, y, z) for a car facing yaw (expressway.js laneAt), in the scene; null off it
+  expressLane(x, y, z, yaw) {
+    for (const Z of this.zones) {
+      if (Z.off == null || !Z.express) continue;
+      const g = Z.group.position, l = Z.express.laneAt(x - g.x, z - g.z, y - Z.off, yaw);
+      if (l) return { x: l.x + g.x, y: l.y + Z.off, z: l.z + g.z, yaw: l.yaw };
+    }
+    return null;
+  }
   // the surveyed street trees, drawn as the game's own species (vegetation.js): Tokyo's avenue trees (zelkova,
   // ginkgo), cherries and maples, the small ones as clipped shrubs; per species an instanced mesh for near and far
   trees(z, T) {
@@ -501,6 +510,8 @@ export class Plateau {
       return vid[k];
     };
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      // (not in the expressway's cut: a cell half on its floor and half on the street hung over the lanes as a ragged sheet)
+      if (z.express?.inCut(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 1.3)) continue;
       if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1) continue; // (inside a building; its edge cells are drawn, to its walls)
       if (M[j * n + i] & 1) { // under a road surface: only along its edge
         let edge = false;

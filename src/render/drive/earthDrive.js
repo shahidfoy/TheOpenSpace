@@ -542,15 +542,20 @@ export class EarthDrive {
   }
 
   // spawn a car on the nearest road to (x, z) (or right there if none is loaded) and get in
-  spawnNear(x, z, type = 'sedan', yawHint = 0) {
-    const r = this.view.osm.nearestRoad(x, z, 300);
+  // y: the height you're at, so a car called up on a surveyed expressway comes to its deck, and one called in the
+  // street under it to the street
+  spawnNear(x, z, type = 'sedan', yawHint = 0, y = null) {
+    const P = this.view.osm.plateau, lane = y == null ? null : P?.expressLane(x, y, z, yawHint);
+    const zoned = y != null && !lane && P?.inside(x, z);
+    const r = lane ? null : this.view.osm.nearestRoad(x, z, 300, 2.4, false, zoned ? (q) => q.cls === 'motorway' : null);
     const car = new Car(type);
     const cu = this.view.app.state.earth?.custom?.[type]; // your garage's paint and underglow
     if (cu) car.applyCustom(cu);
     this.view.scene.add(car.group);
     const hint = r ? this.view.osm.roadHeightAt(r) : undefined; // on a bridge: its deck, not the street below
     const ground = (a, b) => this.view.standAtXZ(a, b, hint);
-    if (r) {
+    if (lane) car.place(lane.x, lane.z, lane.yaw, (a, b) => this.view.standAtXZ(a, b, lane.y + 0.5));
+    else if (r) {
       let yaw = Math.atan2(r.dx, -r.dz);
       if (Math.cos(yaw - yawHint) < 0) yaw += Math.PI;
       // keep to the correct side of the centreline on two-way roads (left in Japan, the UK, Australia, ...)
