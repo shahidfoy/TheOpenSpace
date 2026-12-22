@@ -373,6 +373,7 @@ async function boot() {
     saveAcc += dt;
     if (saveAcc > 10) { saveAcc = 0; app.save(); }
 
+    app.earthView.loading = dropLoader.active; // (the city is built faster behind it: osmLayer)
     const view = app.mode === 'local' ? app.localView : app.mode === 'surface' ? app.surfaceView : app.mode === 'earth' ? app.earthView : app.mode === 'ship' ? app.shipView : app.mapView;
     if (app.mode === 'map') {
       view.update(dt, S.simNow(state));
