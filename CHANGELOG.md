@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.4] - 2026-12-22
+
+### Fixed
+- **The game no longer slows down the longer you play.** Parts of the city you had left stayed in memory, about a gigabyte more with every race, until the frame rate halved. They are let go now: racing after racing holds the same speed.
+- Far shorter pauses while the browser tidies its memory, as there is much less for it to go through.
+
 ## [0.12.3] - 2026-12-22
 
 ### Fixed
@@ -654,7 +660,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.4...HEAD
+[0.12.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.0...v0.12.1
