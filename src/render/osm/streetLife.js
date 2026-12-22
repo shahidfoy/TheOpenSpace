@@ -477,6 +477,7 @@ export class StreetLife {
     const crowd = this.osm.plateau?.crowdAt?.(fx, fz) ?? 1;
     this.pedCap = Math.round(this.maxPeds * crowd);
     const wantPeds = Math.round(this.pedCap * (dense ? 1 : 0.3) * (1 - 0.6 * night));
+    this.wantPeds = wantPeds; // (the drop's loading screen waits for the street to fill: EarthView.loadState)
     // fill up: close by while the street is empty, then further out (where they appear less obviously)
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
     for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);

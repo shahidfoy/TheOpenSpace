@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, shutShare, SHUT } from './osmShaders.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
+import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
 import { Railways } from './railways.js';
@@ -248,7 +249,7 @@ export class OsmLayer {
     }
     this.updateUrban(cx, cy);
     // drop meshes that left the ring; forget their data a while later
-    let nb = 0, nt = 0, loading = 0, propsBuilt = false;
+    let nb = 0, nt = 0, loading = 0, propsBuilt = false, propsWant = 0, propsHave = 0;
     // how far detail is drawn, by quality (phones default to HIGH): small street furniture (bikes, bins, cones,
     // signs: under 2.5 m) only near you, and at street level the farthest building tiles not at all
     const q = this.view.app?.quality || 'ultra';
@@ -265,6 +266,7 @@ export class OsmLayer {
           t.mesh.visible = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)) < tileFar;
           const near = info.agl < 700 && d2 < (S * 1.2) ** 2;
           if (near && !t.props && !propsBuilt) { this.buildProps(t); propsBuilt = true; }
+          if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
             t.props.visible = near;
             // only the cells of street furniture around you are drawn (millions of triangles otherwise)
@@ -296,6 +298,7 @@ export class OsmLayer {
       if (t.state !== 'loading' && performance.now() - t.used > 60000) this.tiles.delete(key);
     }
     Object.assign(this.info, { tiles: nt, buildings: nb, loading });
+    this.propsWant = propsWant; this.propsHave = propsHave;
     this.updateSigns(dt, camPos, info.agl);
   }
 
@@ -558,6 +561,7 @@ export class OsmLayer {
   // on it, or that failed, counts as done
   loadState() {
     let n = 0, data = 0, built = 0;
+    const props = this.propsWant ? this.propsHave / this.propsWant : 0;
     for (const key of this.wantNear || []) {
       const t = this.tiles.get(key);
       n++;
@@ -566,7 +570,9 @@ export class OsmLayer {
       if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
       if (t.mesh) built++;
     }
-    return { n, data, built };
+    // props: the share of the tiles round you with their street furniture, plants and shop fronts in (nothing to
+    // build until you're down, below 700 m); kit: the street kit's models are in
+    return { n, data, built, props, kit: !!streetKit() };
   }
 
   roadHeightAt(h) { return this.view.groundAtXZ(h.x, h.z) + ROAD_LIFT + this.riseOn(h.road, h.i, h.u) + 0.3; }

@@ -1098,26 +1098,35 @@ body.title-on #ui, body.title-on .wanted, body.title-on .toasts, body.title-on #
 /* the Earth drop's loading screen (src/ui/dropLoader.js): the drop point from orbit under a scan */
 .drop-load { position: fixed; inset: 0; z-index: 9000; overflow: hidden; pointer-events: auto; background: #04070b; font-family: var(--ui); color: var(--text); transition: opacity 0.7s, transform 0.7s; }
 .drop-load[hidden] { display: none; }
-.drop-load.out { opacity: 0; transform: scale(1.06); pointer-events: none; }
-.dl-map { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: scale(1.05) rotate(-2deg); transition: opacity 1.2s; }
-/* once the city's built it shows through: orbit view hands over to the street */
-.drop-load { transition: opacity 0.7s, transform 0.7s, background-color 1.2s; }
-.drop-load.city { background-color: rgba(4,7,11,0.15); }
-.drop-load.city .dl-map { opacity: 0; }
-.drop-load.city .dl-grade { opacity: 0.4; }
-.drop-load.go .dl-map { animation: dl-push 26s cubic-bezier(.2,.6,.3,1) forwards; }
-@keyframes dl-push { from { transform: scale(1.05) rotate(-2deg) translate(30px, 18px); } to { transform: scale(2.1) rotate(1.5deg) translate(0, 0); } }
-.dl-tiles img { position: absolute; width: 257px; height: 257px; opacity: 0; transition: opacity 0.8s; filter: saturate(0.85) contrast(1.15) brightness(1); }
-.dl-tiles img.in { opacity: 1; }
+.drop-load.out { opacity: 0; pointer-events: none; transition: opacity 0.9s 0.25s; }
+/* the drop (dropLoader.js descend): space, the air, the imagery layers, two cloud decks, re-entry plasma, streaks */
+.drop-load { --heat: 0; --air: 0; }
+.dl-sky { position: absolute; inset: 0; background: radial-gradient(ellipse 140% 90% at 50% 115%, rgba(70,130,200,calc(0.25 + var(--air) * 0.6)), transparent 70%), linear-gradient(180deg, #02040a, rgba(40,80,130,var(--air)) 120%); }
+.dl-map { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.dl-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform, opacity; }
+.dl-layer img { position: absolute; width: 257px; height: 257px; opacity: 0; transition: opacity 0.6s; filter: saturate(0.9) contrast(1.12); }
+.dl-layer img.in { opacity: 1; }
+.dl-deck { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; opacity: 0; background-repeat: repeat; background-position: center; will-change: transform, opacity, background-size; filter: drop-shadow(0 18px 24px rgba(10,20,40,0.35)); }
+.dl-fog { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at 50% 50%, rgba(235,242,250,0.95), rgba(215,226,240,0.9)); }
+.dl-plasma { position: absolute; inset: -4%; opacity: var(--heat); pointer-events: none; mix-blend-mode: screen;
+  background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 52%, rgba(255,120,40,0.45) 74%, rgba(255,190,120,0.85) 92%), radial-gradient(ellipse 60% 40% at 50% 115%, rgba(255,90,30,0.7), transparent 70%);
+  animation: dl-flicker 0.18s steps(2) infinite; }
+@keyframes dl-flicker { 50% { transform: scale(1.012); filter: brightness(1.15); } }
+.dl-streaks { position: absolute; inset: -20%; opacity: 0; pointer-events: none; mix-blend-mode: screen;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, transparent 0deg 3.2deg, rgba(255,230,200,0.18) 3.4deg, transparent 3.7deg 7deg);
+  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 22%, #000 60%); mask: radial-gradient(circle at 50% 50%, transparent 22%, #000 60%);
+  animation: dl-rush 0.5s linear infinite; }
+@keyframes dl-rush { from { transform: scale(1); opacity: inherit; } to { transform: scale(1.18); } }
+.dl-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.drop-load.out .dl-flash { animation: dl-flash 0.9s ease-out; }
+@keyframes dl-flash { 0% { opacity: 0; } 15% { opacity: 0.85; } 100% { opacity: 0; } }
+.dl-phase { margin: -4px 0 10px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.32em; color: var(--ice); }
 .dl-grade { position: absolute; inset: 0; background: linear-gradient(160deg, rgba(10,40,70,0.55), rgba(4,8,14,0.35) 45%, rgba(60,30,0,0.35)); mix-blend-mode: multiply; }
 .dl-grid { position: absolute; inset: -60px; opacity: 0.18;
   background-image: linear-gradient(rgba(127,212,255,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(127,212,255,0.6) 1px, transparent 1px);
   background-size: 64px 64px; animation: dl-grid 8s linear infinite; }
 @keyframes dl-grid { to { transform: translate(64px, 64px); } }
 .dl-lines { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0 1px, transparent 1px 3px); pointer-events: none; }
-.dl-scan { position: absolute; left: 0; right: 0; height: 22vh; top: -22vh; background: linear-gradient(180deg, transparent, rgba(127,212,255,0.13) 80%, rgba(127,212,255,0.5) 99%, transparent);
-  animation: dl-scan 3.2s linear infinite; }
-@keyframes dl-scan { to { top: 100vh; } }
 .dl-vig { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, transparent 35%, rgba(2,4,8,0.85) 100%); }
 .dl-reticle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .dl-reticle i { position: absolute; border: 1px solid var(--amber); border-radius: 50%; transform: translate(-50%, -50%); transition: all 0.9s cubic-bezier(.2,.8,.2,1); }

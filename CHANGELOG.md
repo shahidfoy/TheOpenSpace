@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
+### Changed
+- The Earth drop's loading screen is now the drop itself, from Eden's orbit down to the street. The old screen pushed slowly into one blurry satellite photo on a fixed 26-second timer, whatever was loading. Now you fall as far as the city has loaded. First comes re-entry, with plasma glowing round the edges and streaks rushing past, over the whole region from 400 km. Then, only if the live weather has cloud at the drop point (Open-Meteo's cloud cover, as the game's sky uses), you drop through it: a high deck from 15% cover, a low one too from 50%, each thicker the more overcast it is. On a clear day there's no cloud at all. Below the cloud, the satellite imagery sharpens layer by layer (zoom 6 to 15) as the drop point comes up under the reticle. The panel shows the phase (de-orbit burn, re-entry, through the cloud or descent, final approach, touchdown) and the altitude in km, then metres. A flash ends it on the street.
+- Nothing is playable until everything round you is in. A new stage, STREET LIFE & DETAIL, waits for the street kit, for the street furniture, plants and shopfronts on every tile around you, for a surveyed zone's own shopfronts, for the people's sculpted models and the first detailed characters, and for the street to fill with people. The screen no longer goes see-through midway to show the half-built city. Once everything is in, the shaders are compiled and the world runs for a moment under the curtain, so textures and shadows have settled when it lifts. PLAY NOW now appears after 25 s (was 20 s), and the curtain lifts by itself after 120 s (was 60 s).
+
 ## [0.5.0] - 2026-12-22
 
 ### Added
@@ -468,7 +474,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...v0.5.0
 [0.4.10]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.8...v0.4.9

@@ -1055,9 +1055,19 @@ export class EarthView {
       zone = { name: z.Z.name || z.Z.id, k: z.state === 'ready' || z.state === 'failed' ? 1 : total ? z.chunks.length / total : 0 };
     }
     const landed = !this.dropAGL && this.walkWait == null && !this.dropCar ? 1 : 0;
+    // once you're down: the street furniture, plants and shop fronts round you (the map's tiles and a surveyed zone's),
+    // the people's detailed models, and the street filled with people (each a share; nothing counts before touchdown,
+    // as none of it is built from the air)
+    let life = 0;
+    if (landed) {
+      const L = this.life, warm = L?.people?.near, nearK = !warm || warm.enabled === false ? 1 : warm.warmTotal != null ? (warm.warmTotal ? Math.min(1, warm.warmed / Math.min(2, warm.warmTotal)) : 1) : 0;
+      const crowd = L?.wantPeds ? Math.min(1, L.peds.length / (L.wantPeds * 0.8)) : 0;
+      const parts = [o.kit ? 1 : 0, o.props ?? 1, this.osm?.plateau?.detailState?.() ?? 1, L?.people?.hi ? 1 : 0, nearK, crowd];
+      life = parts.reduce((s, v) => s + v, 0) / parts.length;
+    }
     const items = [['TERRAIN', ground], ['STREET MAP', map], ['STREETS & BUILDINGS', city]];
     if (zone) items.push([`SURVEY · ${zone.name.toUpperCase()}`, zone.k]);
-    items.push(['TOUCHDOWN', landed]);
+    items.push(['TOUCHDOWN', landed], ['STREET LIFE & DETAIL', life >= 0.999 ? 1 : life]);
     return { items, ready: items.every(([, k]) => k >= 1) };
   }
 
