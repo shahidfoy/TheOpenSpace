@@ -37,7 +37,7 @@ function unpack(url, ground = false) {
   }
   return new Promise((res, rej) => { const id = nextJob++; jobs.set(id, { res, rej }); worker.postMessage({ id, url: new URL(url, location.href).href, ground }); });
 }
-const GROUND = new THREE.Color(0x9c978e).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x85878f).convertSRGBToLinear();
+const GROUND = new THREE.Color(0xb9b3a8).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x85878f).convertSRGBToLinear();
 
 // The open ground of the survey (plazas, forecourts, lots: no road surface, no building on it) re-levelled from the
 // paved surfaces round it alone. The converter filled it from everything near, building bases too, so it could sit a
@@ -337,7 +337,9 @@ export class Plateau {
     return m;
   }
   // the ground grid where neither a road surface nor a building covers it (a cell next to a covered one still gets
-  // its quad, sunk a little, so no crack shows at a kerb or a wall foot)
+  // its quad, sunk a little, so no crack shows at a kerb or a wall foot). Drawn as paving, by the road shader as the
+  // survey's own pavements are (plateauWorker roadAttrs): in Shibuya what lies between the pavement and a building's
+  // front, a forecourt, a lot, is paved, and as bare earth it read as a hole beside the street
   groundMesh(z) {
     const { n, cell, half, min, H, M } = z.ground;
     const vid = new Int32Array((n + 1) * (n + 1)).fill(-1), pos = [], idx = [];
@@ -361,12 +363,23 @@ export class Plateau {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    const col = new Float32Array(pos.length);
-    for (let i = 0; i < col.length; i += 3) { col[i] = GROUND.r; col[i + 1] = GROUND.g; col[i + 2] = GROUND.b; }
+    const nv = pos.length / 3, col = new Float32Array(nv * 3), rd = new Float32Array(nv * 4), jn = new Float32Array(nv * 2), kind = new Float32Array(nv), mg = new Float32Array(nv * 2), uv = new Float32Array(nv * 2);
+    for (let i = 0; i < nv; i++) {
+      col[i * 3] = GROUND.r; col[i * 3 + 1] = GROUND.g; col[i * 3 + 2] = GROUND.b;
+      rd.set([3, 30, 1, 13], i * 4); kind[i] = 3;
+      uv[i * 2] = 8; uv[i * 2 + 1] = (pos[i * 3] + pos[i * 3 + 2]) * 0.7071;
+    }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const m = new THREE.Mesh(geo, this.mats.ground);
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('aRd', new THREE.BufferAttribute(rd, 4));
+    geo.setAttribute('aJn', new THREE.BufferAttribute(jn, 2));
+    geo.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
+    geo.setAttribute('aMg', new THREE.BufferAttribute(mg, 2));
+    const m = new THREE.Mesh(geo, this.mats.road);
+    m.name = 'plateau-ground';
     m.frustumCulled = false;
     m.receiveShadow = true;
+    m.renderOrder = 1; // (under the survey's own road surfaces, 2, where they overlap)
     return m;
   }
 

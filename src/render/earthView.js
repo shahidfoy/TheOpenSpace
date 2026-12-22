@@ -621,7 +621,10 @@ export class EarthView {
     this.sun.shadow.mapSize.setScalar(this.app.quality === 'mobile' || this.app.quality === 'low' ? 1024 : 2048);
     Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 1400 });
     this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.04;
+    // pushed out along the surface's normal by over a texel of the map (220 m over 2048: ~11 cm), or the flat street
+    // shadows itself in a speckle under a low sun, which crawls as the map follows you: the road's paint, the tactile
+    // strip and the crossings seemed to fizz in and out as you walked
+    this.sun.shadow.normalBias = (220 / this.sun.shadow.mapSize.x) * 1.3;
     this.scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0x8fb6ff, 0x2a2a28, 0.5);
     this.streetAmb = new THREE.Color(); this.streetRim = 0.8;
@@ -1200,7 +1203,7 @@ export class EarthView {
   // the quality setting changed (Settings): the shadow map's size, the street's traffic and crowd
   applyQuality() {
     const s = this.app.quality === 'mobile' || this.app.quality === 'low' ? 1024 : 2048;
-    if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.mapSize.setScalar(s); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+    if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.mapSize.setScalar(s); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.sun.shadow.normalBias = (220 / s) * 1.3; }
     this.life?.setQuality(this.app.quality);
   }
 

@@ -1375,13 +1375,13 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       // face, and dropped to road level where the street meets a junction (the crossing; the corner pavement disc and
       // the cross street's carriageway are down there too, and the road draws over the pavement where they overlap),
       // and wherever another road runs across it (a side street's mouth, a road merging in at a shallow angle)
+      const lift = (side) => (pc, i) => {
+        if (prof && prof[i][side]) return 0.06;
+        const [d0, d1] = jnAt(pc, i), dj = Math.min(d0, d1);
+        const k2 = Math.min(1, Math.max(0, (dj - KERB_DROP[0]) / (KERB_DROP[1] - KERB_DROP[0])));
+        return 0.06 + (rdrop - KERB - 0.06) * k2; // the old 6 cm below the road (the road wins) up to KERB above it
+      };
       if (walked) {
-        const lift = (side) => (pc, i) => {
-          if (prof && prof[i][side]) return 0.06;
-          const [d0, d1] = jnAt(pc, i), dj = Math.min(d0, d1);
-          const k2 = Math.min(1, Math.max(0, (dj - KERB_DROP[0]) / (KERB_DROP[1] - KERB_DROP[0])));
-          return 0.06 + (rdrop - KERB - 0.06) * k2; // the old 6 cm below the road (the road wins) up to KERB above it
-        };
         const lp = lift(2), lm = lift(3);
         ribbon(hw + sw, hw, 3, walk, [sw, 0], lp); ribbon(-hw, -hw - sw, 3, walk, [0, sw], lm);
         // the kerb faces: road level up to the pavement along the inner edge, and the outer edge down to the ground
@@ -1399,6 +1399,32 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         // so it lies on the land instead of floating as a thin sheet over every dip between its vertices
         const tp = kd === 0 ? rdrop : 0.035;
         face(hw, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0); face(-hw, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0);
+      }
+      // where the line just stops (a footpath ending in a park, a dead-end street and its pavements: no other road or
+      // path meets its last node), its end slopes down into the ground like its sides, instead of ending as an open
+      // slab edge a step up off the grass that you (and the crowd) can't walk off. Not where the tile cuts it (it runs
+      // on in the next tile), nor on a deck
+      if (!bridge && !(up > 0.15)) for (const e of [0, n - 1]) {
+        const L0 = e ? line[line.length - 1] : line[0];
+        if ((deg.get(key(L0.x, L0.y)) || 0) > 1) continue;
+        const ex = pts[e * 2], ez = pts[e * 2 + 1];
+        if (ex < 1 || ez < 1 || ex > S - 1 || ez > S - 1) continue;
+        const o = e ? e - 1 : 1, tl = Math.hypot(ex - pts[o * 2], ez - pts[o * 2 + 1]) || 1, tx = (ex - pts[o * 2]) / tl, tz = (ez - pts[o * 2 + 1]) / tl;
+        const nx = nrmAt[e * 2], nz = nrmAt[e * 2 + 1], pc = pieces.find((q) => e >= q.i0 && e <= q.i1), [d0, d1] = jnAt(pc, e);
+        const cap = (w0, w1, top, kv, len) => {
+          const s0 = pos.length / 3;
+          for (const [w, out] of [[w0, 0], [w1, 0], [w0, len], [w1, len]]) {
+            const x = ex + nx * w + tx * out, z = ez + nz * w + tz * out;
+            pos.push(x, 0, z); drop.push(out ? SKIRT_DEEP : top); rise.push(0); rc.push(comp); mg.push(0, 0);
+            uv.push(Math.abs(w), run[e] + (e ? out : -out)); geo.push(x / S, z / S); kind.push(kv);
+            rd.push(cls, hw, totalLanes, flags); jn.push(d0, d1);
+          }
+          walk.push(s0, s0 + 1, s0 + 2, s0 + 1, s0 + 3, s0 + 2, s0, s0 + 2, s0 + 1, s0 + 1, s0 + 2, s0 + 3);
+        };
+        if (walked) {
+          cap(-hw, hw, rdrop, kd, 1.6);
+          cap(hw, hw + sw, lift(2)(pc, e), 3, 1.6); cap(-hw - sw, -hw, lift(3)(pc, e), 3, 1.6);
+        } else cap(-hw, hw, kd === 0 ? rdrop : 0.035, kd === 0 ? kd : 3, kd === 0 ? 1.6 : 1.0);
       }
       if (C) Object.assign(C, { pts, run, total, rawS, walked, rdv: [cls, hw, totalLanes, flags] });
       // remember the junctions this carriageway meets (ends on a shared node, or passes through one)

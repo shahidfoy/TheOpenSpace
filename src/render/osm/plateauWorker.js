@@ -11,7 +11,7 @@ const ROAD_COL = { 1: lin(0x7b7d82), 2: lin(0x808287), 3: lin(0xb9b3a8), 4: lin(
 const FRN_COL = {
   10: lin(0xf2f2ee), 11: lin(0xf2f2ee), 12: lin(0xf2f2ee), 13: lin(0xf0c419), 14: lin(0xe9e9e4), // markings
   20: lin(0xf2c300), 21: lin(0x3c3a38), 22: lin(0x4a4a4a), 23: lin(0x6f6d68),                     // tactile, manhole, gutter, duct
-  24: lin(0xc9c6bf), 25: lin(0xb3b0a8), 26: lin(0x2e2d2b), 45: lin(0xefefeb), 46: lin(0xfff6dc), 47: lin(0x6a6d72), // kerb, gutter strip, grate, guard rail, lamp head, span column
+  24: lin(0xc9c6bf), 25: lin(0xb3b0a8), 26: lin(0x2e2d2b), 27: lin(0xaaa59a), 45: lin(0xefefeb), 46: lin(0xfff6dc), 47: lin(0x6a6d72), // kerb, gutter strip, grate, pavement side, guard rail, lamp head, span column
   30: lin(0x9aa0a6), 31: lin(0x8c9196), 32: lin(0x7d838a), 33: lin(0x3c4046), 34: lin(0x2f5fb8),   // fence, pole, lamp, signal, sign
   35: lin(0xf4f4f0), 36: lin(0x1f7a4d), 37: lin(0xd8d4cc), 38: lin(0x5b6b7a), 39: lin(0x6b7a86),   // plate, guide sign, board, stop, subway
   40: lin(0x7a6a50), 41: lin(0x4f9a5a), 42: lin(0xc8342c), 43: lin(0xd0d0d0), 44: lin(0x50565c), 49: lin(0x8a8e92),

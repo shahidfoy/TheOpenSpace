@@ -33,6 +33,10 @@ function piece(parts, sx, sy, sz, x, y, z, c) {
 }
 // look: { len, w, h, body, stripe, kind ('emu'|'shinkansen'|'tram'|'monorail'), cab: -1|0|1 (front at -z / none / +z), panto }
 // one station (its platforms are often mapped as more than one point, a tile apart): the same name, or near
+// lines whose trains run on through into each other's track (Tokyo's through services: a Den-en-toshi train goes on
+// into the Hanzōmon Line at Shibuya, a Tōyoko one into the Fukutoshin, and so on), by their line codes
+const THROUGH = [['DT', 'Z'], ['TY', 'F'], ['MG', 'N'], ['MG', 'I'], ['TY', 'MM']];
+const runsOn = (a, b) => a.en === b.en || THROUGH.some(([p, q]) => (a.ref === p && b.ref === q) || (a.ref === q && b.ref === p));
 function sameStation(a, b) { return !!a && !!b && (a === b || (!!a.name && a.name === b.name) || (!!a.en && a.en === b.en)); }
 // the height eased in over a ramp: dy at its start s0, nothing len metres on (either way along)
 function rampY(r, s) { const f = Math.max(0, 1 - Math.abs(s - r.s0) / r.len); return r.dy * f * f * (3 - 2 * f); }
@@ -285,7 +289,7 @@ export class Trains {
       const score = Math.min(reach, 400) * (0.5 + dot * dir) - h.d * 50 - Math.abs(dy) * 20 - (T.svc ? 500 : 0);
       cands.push({ t, T, s: h.s, dir, score, dy });
     }
-    if (info && cands.length > 1) for (const c of cands) { const i = this.lineOf(c.t, c.T); if (i && i.en !== info.en) c.score -= 600; }
+    if (info && cands.length > 1) for (const c of cands) { const i = this.lineOf(c.t, c.T); if (i && !runsOn(i, info)) c.score -= 600; }
     for (const c of cands) if (!best || c.score > best.score) best = c;
     return best;
   }
