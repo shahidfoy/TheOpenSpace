@@ -31,6 +31,8 @@ const CAR_SPEED = { motorway: 27, trunk: 20, primary: 14, secondary: 13, tertiar
 // the roads traffic uses: the through roads. Residential lanes, alleys and service roads (cls minor / service) are
 // left to people (and to you): a bus squeezing down a back street looked wrong.
 const CAR_ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'busway']);
+export const roadId = (r) => `${r.tk}:${r.ri}`; // (the same road after its tile was re-placed)
+const RACE_GAP = 110; // m between cars on a race's course
 const drivable = (r) => CAR_ROADS.has(r.cls) && !(r.bridge && r.hw <= 5 && r.cls !== 'motorway' && r.cls !== 'trunk'); // (an expressway's deck is two lanes, its slip roads one)
 // how traffic drives (the intelligent driver model): comfortable acceleration and braking (m/s²), the time gap it
 // keeps to the car ahead (s), the gap it leaves standing (m), and how hard it takes a bend (lateral m/s²)
@@ -327,6 +329,23 @@ export class StreetLife {
     p.off = r.sw > 0 ? r.hw + r.sw * rand(0.3, 0.75) : r.hw + rand(0.8, 1.4);
   }
 
+  // ---------------- a street race
+  // Traffic on its course is kept thin, a car every RACE_GAP metres at most, so that one lane is always open; the
+  // rest of the city, and the other side of the highway, stay as busy as ever.
+  onCourse(r) { return !!this.view.drive.race?.roads.has(roadId(r)); }
+  crowded(x, z, skip) { return this.cars.some((o) => o.live && o !== skip && this.onCourse(o.r) && Math.hypot(o.pos.x - x, o.pos.z - z) < RACE_GAP); }
+  // as a race starts, the cars too many leave at once; later only those far off, where nobody sees them go
+  thinCourse(fx, fz) {
+    const R = this.view.drive.race, start = R !== this.thinned;
+    this.thinned = R;
+    if (!R) return;
+    for (const c of this.cars) {
+      if (!c.live || c.fresh || !this.onCourse(c.r)) continue;
+      const d = Math.hypot(c.pos.x - fx, c.pos.z - fz);
+      if ((start || d > 180) && this.crowded(c.pos.x, c.pos.z, c)) this.park(c);
+    }
+  }
+
   // ---------------- spawning
   spawnSpot(list, fx, fz, r0, r1, want) {
     if (!list?.length) return null; // (no streets near: a drop in the middle of a park or the countryside)
@@ -341,7 +360,7 @@ export class StreetLife {
     return null;
   }
   spawnCar(fx, fz, r0, r1) {
-    const e = this.spawnSpot(this.idx.car, fx, fz, r0, r1, (q) => drivable(q.r) && !this.cars.some((o) => o.live && Math.abs(o.pos.x - q.x) < 14 && Math.abs(o.pos.z - q.z) < 14));
+    const e = this.spawnSpot(this.idx.car, fx, fz, r0, r1, (q) => drivable(q.r) && !(this.onCourse(q.r) && this.crowded(q.x, q.z)) && !this.cars.some((o) => o.live && Math.abs(o.pos.x - q.x) < 14 && Math.abs(o.pos.z - q.z) < 14));
     if (!e) return null;
     const n = e.r.pts.length / 2;
     let dir = e.r.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
@@ -357,6 +376,7 @@ export class StreetLife {
       c = this.makeCar();
     }
     Object.assign(c, { live: true, r: e.r, v: e.v, dir, t: 0, speed: 0, acc: 0, stun: 0, temper: rand(0.85, 1.1), fresh: true, plans: new Map(), steer: 0, ind: 0 });
+    c.pos.x = e.x; c.pos.z = e.z; // (a reused body lay where it was parked: the next to appear keeps clear of this spot)
     c.shove.set(0, 0, 0);
     this.pickLane(c);
     c.speed = c.vmax * 0.6;
@@ -490,6 +510,7 @@ export class StreetLife {
     for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, crowd > 1 ? 100 : 150);
     this.signals.update(dt, this.osm, this.view.origin, true, fx, fz);
+    this.thinCourse(fx, fz);
     this.updateCars(dt, fx, fz, night);
     this.updatePeds(dt, fx, fz);
   }
