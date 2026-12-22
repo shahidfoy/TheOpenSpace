@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
   - The shadow shaders are compiled in the background ahead of time from stand-ins three.js maps to the same programs. Before, they were built in one 100 ms block when the shadow was first drawn.
   - Textures upload a few per frame.
   - Swapping to a squad-mate still compiles nothing new.
+- Hair now moves with the character. Every VRoid model ties its hair springs to its own root, which cancels the character's movement, so a long braid like Clara's hung stiff while running. The springs now feel part of the body's speed:
+  - Hair hangs straight when standing.
+  - It flows out behind on a run (Clara's braid at about 45°), and further on a sprint.
+  - It swings when starting, stopping, turning and jumping.
+  - A teleport, a squad swap or the street's floating origin doesn't whip it.
+- Hair no longer sinks into the body or clothes. Models only gave their hair colliders on the head, chest and arms. Each character now also gets capsules down the hips and each thigh and shin, for the hair only. They're sized from that model's own body and clothes, skirts and coats included. During a run, Clara's braid stays outside them to within 1.5 cm.
 
 ## [0.8.2] - 2026-12-22
 

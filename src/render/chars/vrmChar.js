@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VRMLoaderPlugin, VRMUtils, VRMSpringBoneCollider, VRMSpringBoneColliderShapeCapsule } from '@pixiv/three-vrm';
 import { retargetKatanaVrm } from './katana.js';
 import { Hand } from './handIK.js';
 import { mergeByMaterial } from './npcVrm.js';
 import { buildAccessories } from './accessories.js';
 
 const WARM = { rt: null }; // (shared by every warm-up)
+// how much of the body's speed the hair feels, and how fast the spring centre follows the body's turns (1/s)
+const SPRING_FLOW = 0.15, SPRING_TURN = 7;
+const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sq = new THREE.Quaternion();
 // hand the main thread back for a frame between the heavy steps of a load, so a character loading in the
 // background (a squad-mate on Earth) costs a few short stalls rather than one long one
 const breathe = () => (globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise((r) => setTimeout(r, 0)));
@@ -194,6 +197,67 @@ function measureRest(vrm) {
 }
 
 // a VRM ready to show: turned to face +Z, merged per material and part, inked, its parts tagged and its rest measured
+// The hair's springs only collide with what the model's author gave them, which for a VRoid is the head, neck,
+// chest and arms: a braid or long hair falls straight through the hips, the skirt and the legs. This adds capsules
+// down the hips and each thigh and shin, for the hair's joints only, sized from the model's own body and clothes
+// at rest (most of what hangs from that bone, skirt or coat included, so the hair rests on the cloth's surface).
+const BODY_SEGS = [ // [owner bone, from, to]
+  ['hips', 'leftUpperLeg', 'rightUpperLeg'],
+  ['leftUpperLeg', 'leftUpperLeg', 'leftLowerLeg'], ['rightUpperLeg', 'rightUpperLeg', 'rightLowerLeg'],
+  ['leftLowerLeg', 'leftLowerLeg', 'leftFoot'], ['rightLowerLeg', 'rightLowerLeg', 'rightFoot'],
+];
+function bodyColliders(vrm) {
+  const sbm = vrm.springBoneManager, H = vrm.humanoid;
+  if (!sbm) return;
+  const raw = (b) => H.getRawBoneNode(b);
+  const head = raw('head');
+  if (!head || !BODY_SEGS.every(([o, a, b]) => raw(o) && raw(a) && raw(b))) return;
+  // each raw bone → the humanoid bone it hangs from (skirt bones → the hips or a thigh)
+  const human = new Map();
+  for (const [, n] of Object.entries(H.rawHumanBones || {})) if (n?.node) human.set(n.node, n.node);
+  const ownerOf = (bone) => { for (let o = bone; o; o = o.parent) if (human.has(o)) return o; return null; };
+  const owners = new Map(BODY_SEGS.map(([o]) => [raw(o), []]));
+  const v = new THREE.Vector3();
+  vrm.scene.updateMatrixWorld(true);
+  vrm.scene.traverse((m) => {
+    if (!m.isSkinnedMesh || m.userData.part !== 'body') return;
+    const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight, n = si.count;
+    const step = Math.max(1, Math.round(n / 6000));
+    for (let i = 0; i < n; i += step) {
+      let best = -1, bw = 0;
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
+      const list = owners.get(ownerOf(m.skeleton.bones[best]));
+      if (!list) continue;
+      m.getVertexPosition(i, v);
+      list.push(v.clone().applyMatrix4(m.matrixWorld));
+    }
+  });
+  const group = { colliders: [], name: 'body (added)' };
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), AB = new THREE.Vector3(), q = new THREE.Vector3();
+  for (const [o, a, b] of BODY_SEGS) {
+    const bone = raw(o);
+    raw(a).getWorldPosition(A); raw(b).getWorldPosition(B); AB.subVectors(B, A);
+    const L2 = AB.lengthSq() || 1, d = [];
+    for (const p of owners.get(bone)) {
+      const t = q.subVectors(p, A).dot(AB) / L2;
+      if (t < 0 || t > 1) continue;
+      d.push(q.copy(A).addScaledVector(AB, t).distanceTo(p));
+    }
+    if (d.length < 20) continue;
+    d.sort((x, y) => x - y);
+    const radius = Math.min(0.22, Math.max(0.035, d[Math.floor(d.length * 0.8)]));
+    const inv = bone.matrixWorld.clone().invert();
+    const shape = new VRMSpringBoneColliderShapeCapsule({ radius, offset: A.clone().applyMatrix4(inv), tail: B.clone().applyMatrix4(inv) });
+    const col = new VRMSpringBoneCollider(shape);
+    col.name = `bodyCollider_${o}`;
+    bone.add(col);
+    group.colliders.push(col);
+  }
+  if (!group.colliders.length) return;
+  const underHead = (bone) => { for (let o = bone; o; o = o.parent) if (o === head) return true; return false; };
+  for (const j of sbm.joints) if (underHead(j.bone)) j.colliderGroups = [...(j.colliderGroups || []), group];
+}
+
 export async function loadModel(file, onProgress) {
   const loader = new GLTFLoader();
   loader.register((p) => new VRMLoaderPlugin(p));
@@ -215,6 +279,8 @@ export async function loadModel(file, onProgress) {
   vrm.scene.updateMatrixWorld(true);
   await breathe();
   try { vrm.rest = measureRest(vrm); } catch (e) { console.warn('vrm measure failed', e); }
+  await breathe();
+  try { bodyColliders(vrm); } catch (e) { console.warn('vrm body colliders failed', e); }
   return vrm;
 }
 
@@ -434,6 +500,38 @@ export class VrmChar {
     this.baseHeight = this.height;
     this.grafts = [];
     this.acc = null;
+    // the hair and cloth springs work relative to this, not to the model's own root (VRoid's export setting, which
+    // cancels every move the character makes, so a braid hangs stiff while you run). It goes along with the body
+    // at only part of its speed, so the hair feels the rest: it flows out behind on a run, swings when you start,
+    // stop and jump, and fans out on a turn.
+    this.spring = { center: new THREE.Object3D(), last: null, flow: SPRING_FLOW };
+    this.springCentre(vrm);
+  }
+
+  // hand vrm's spring joints to this character's trailing centre (the joint moves its tails into the new space)
+  springCentre(vrm) {
+    const m = vrm.springBoneManager;
+    if (!m) return;
+    this.spring.center.updateMatrixWorld(true);
+    for (const j of m.joints) j.center = this.spring.center;
+  }
+
+  // move the spring centre after the body (before the springs are stepped)
+  trailSprings(dt) {
+    const S = this.spring, C = S.center;
+    this.root.updateWorldMatrix(true, false);
+    const p = _sp.setFromMatrixPosition(this.root.matrixWorld);
+    _sq.setFromRotationMatrix(this.root.matrixWorld);
+    if (!S.last) { C.position.copy(p); C.quaternion.copy(_sq); S.last = p.clone(); }
+    else {
+      const move = _sd.subVectors(p, S.last);
+      // a jump of metres in one frame is a teleport (a respawn, a swap, the street's floating origin): the centre
+      // goes all the way with it, so the hair doesn't whip
+      C.position.addScaledVector(move, move.lengthSq() > 4 ? 1 : 1 - S.flow);
+      if (dt > 0) C.quaternion.slerp(_sq, 1 - Math.exp(-SPRING_TURN * Math.min(dt, 0.05)));
+      S.last.copy(p);
+    }
+    C.updateMatrixWorld(true);
   }
 
   addClip(name, clip) {
@@ -457,6 +555,7 @@ export class VrmChar {
   done() { const a = this.current; return !a || (a.loop === THREE.LoopOnce && a.time >= a.getClip().duration - 1e-3); }
 
   update(dt) {
+    this.trailSprings(dt);
     this.mixer.update(dt);
     this.onPose?.(dt);                // overrides on the normalized bones (sword grip) before they reach the mesh
     this.vrm.update(dt);              // humanoid -> raw bones, spring-bone hair and cloth, expressions
@@ -540,6 +639,7 @@ export class VrmChar {
     const K = R.headM.clone().invert().multiply(A);
     const own = this.vrm.springBoneManager;
     if (vrm.springBoneManager && own) for (const j of vrm.springBoneManager.joints) j.colliderGroups = own.colliderGroups;
+    this.springCentre(vrm);
     this.grafts.push({ vrm, G, K, s, show, fresh: true });
   }
   hideParts(parts) {
