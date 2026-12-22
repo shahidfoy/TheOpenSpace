@@ -26,12 +26,13 @@ export class WideFeed {
     this.mat.name = 'plateau-screen';
     this.t = phase * SCENE_S * 1.7; this.acc = 1; this.phase = phase;
   }
-  update(dt, hour = 12) {
+  // redraw: may it be drawn again now? → whether it was
+  update(dt, hour = 12, redraw = true) {
     // after dark a real screen turns itself down; at full white the bloom would smear the lettering away
     const day = THREE.MathUtils.smoothstep(hour, 5.5, 7.5) * (1 - THREE.MathUtils.smoothstep(hour, 17.5, 19.5));
     this.mat.color.setScalar(0.62 + 0.38 * day);
     this.t += dt; this.acc += dt;
-    if (this.acc < 1 / FPS) return;
+    if (this.acc < 1 / FPS || !redraw) return false;
     this.acc = 0;
     const { x, W, H } = this, t = this.t, k = (Math.floor(t / SCENE_S) + this.phase) % SCENES, f = (t % SCENE_S) / SCENE_S;
     const m = Math.min(W, H), tall = H > W * 1.1, cx = W / 2, cy = H / 2;
@@ -97,5 +98,6 @@ export class WideFeed {
     x.lineWidth = m * 0.03; x.strokeStyle = PAL.ink; x.strokeRect(0, 0, W, H);
     x.fillStyle = 'rgba(0,0,0,0.12)'; for (let y = 0; y < H; y += 4) x.fillRect(0, y, W, 1);
     this.tex.needsUpdate = true;
+    return true;
   }
 }

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-22
+
+### Changed
+- **The streets run about twice as fast.** Racing through Shibuya went from about 26 to 55 fps, and walking from 22 to 57, on the same machine; on a phone-sized screen, walking holds 60. Hidden people, parked cars and far trains no longer cost time every frame, and railways are drawn only near you.
+- **No more freezes as the city loads around you.** Driving into a new part of the map froze the game for over half a second, several times in a row; it now loads a little each frame.
+- Less stutter when new people come into view, when shop signs change, and while racing (the job board stops searching for jobs at speed).
+- Uses less memory in the city.
+
 ## [0.12.1] - 2026-12-22
 
 ### Fixed
@@ -636,7 +644,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.2...HEAD
+[0.12.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.0...v0.11.1

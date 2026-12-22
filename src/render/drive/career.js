@@ -306,7 +306,8 @@ export class Career {
     if (!show) { if (B.marks.length) this.clearBoard(); this.boardInfo = null; return; }
     const me = this.me();
     B.t -= dt;
-    if (B.t <= 0) {
+    // (not at speed or in a race: nobody pulls up for a job at 170 km/h, and finding them is a search of every shop)
+    if (B.t <= 0 && !(v.drive.active && (v.drive.race || Math.abs(v.drive.car.speed) > 22))) {
       B.t = 2;
       // a fresh set when none is within reach any more, or after a few minutes with none close by (never while
       // you're heading for one)

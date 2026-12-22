@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, loadLines } from './railLines.js';
+import { cellSteps } from './meshCells.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
 //  · steel rails on concrete sleepers along every surface and elevated track, catenary masts where it's electrified,
@@ -89,10 +90,9 @@ class Geo {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
     g.setIndex(this.i);
-    g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat);
+    const m = new THREE.Mesh(g, mat); // (its cells get their own bounds: buildNow)
     m.receiveShadow = true; m.castShadow = shadow;
-    m.frustumCulled = false;
+    m.userData.track = true; // (buildNow cuts it into cells)
     return m;
   }
 }
@@ -226,7 +226,8 @@ export class Railways {
   // queued: a tile's railway is built a frame or more after the tile (one tile a frame, the nearest first)
   build(t, g) { (this.queue ||= []).push([t, g]); }
 
-  buildNow(t, g) {
+  // (in steps: a dense tile's tunnels and stations take 80 ms, update gives it a few at a time)
+  *buildNow(t, g) {
     const R = t.data.rail, lines = t.data.rd?.lines || [];
     const S = t.S, region = t.data.region || {};
     const gnd = (x, z) => this.layer.ground(t.x, t.y, x / S, z / S);
@@ -238,13 +239,13 @@ export class Railways {
       const s = this.view.standAtXZ(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, g0 + 3);
       return s != null && Math.abs(s - g0) < 8 ? s : g0;
     };
-    const MM = mats();
+    const MM = mats(), had = g.children.length;
     const tracks = []; // what trains run on: {P (dense), y[], kind, sub, tunnel}
     const floors = []; // what you can stand on below the street: corridors {P, N, y[], hw} and pads {x, z, ux, uz, hl, hw, y}
     const narrow = region.lat > 24 && region.lat < 46 && region.lon > 122.5 && region.lon < 146; // Japan's conventional lines: Cape gauge (1067 mm)
     // ---- surface and elevated track (and the monorail beams)
     const bed = new Geo(), steel = new Geo(), masts = new Geo(), beam = new Geo();
-    for (const L of lines) {
+    for (const L of lines) { yield;
       if (L.cls !== 'rail' && L.cls !== 'transit') continue;
       const P = dense(L.pts), N = normals(P);
       const rise = (q) => { const r = L.riseY; if (!r) return 0; const a = r[q.i] || 0, b = r[Math.min(r.length - 1, q.i + 1)] || 0; return a + (b - a) * q.f; };
@@ -274,7 +275,7 @@ export class Railways {
     }
     for (const [G, m, sh] of [[bed, MM.bed, false], [steel, MM.rail, false], [masts, MM.steel, true], [beam, MM.beam, true]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
     // ---- tunnels (their track now; the tube itself once the stations are known: a station hall opens it up)
-    for (const T of R?.tunnels || []) {
+    for (const T of R?.tunnels || []) { yield;
       const P = dense(T.pts);
       const depth = TUN0 + TUN_STEP * (Math.min(5, Math.max(1, -T.layer || 1)) - 1);
       tracks.push({ P, y: P.map((q) => gnd(q.x, q.z) - depth), sub: T.sub, tunnel: true, svc: T.svc, open: new Uint8Array(P.length) });
@@ -321,7 +322,7 @@ export class Railways {
       }
       return false;
     };
-    for (const w of W) {
+    for (const w of W) { yield;
       if (w.fixed) continue;
       if (!w.steps) { w.d0 = w.d1 = depthOf(w); continue; }
       // a stair: each end takes the depth of the flat walkway it joins, or comes up to the street
@@ -388,7 +389,7 @@ export class Railways {
       return false;
     };
     const guide = new Geo(), pit = new Geo(), glassG = new Geo(), frame = new Geo();
-    for (const w of W) {
+    for (const w of W) { yield;
       const P = w.P, N = normals(P), L = P[P.length - 1].s || 1;
       // the floor eases between its end depths along a stair; a passage keeps its level (under the street above it)
       const gy = P.map((q) => surf(q.x, q.z)); // (measured from the pavement as drawn: a passage never breaks through it)
@@ -449,7 +450,7 @@ export class Railways {
     const plat = new Geo(), platEdge = new Geo(), hall = new Geo(), hallCeil = new Geo(), hallLamps = new Geo(), canopy = new Geo(), boards = [];
     const stations = [];
     const halls = []; // the underground halls: where the tunnels stop, and their ends are closed round them
-    for (const st of R?.stations || []) {
+    for (const st of R?.stations || []) { yield;
       if (st.kind === 'entrance') continue;
       if (st.x < 0 || st.z < 0 || st.x >= S || st.z >= S) continue; // (each station in one tile only: the tiles overlap)
       const underground = st.kind === 'subway';
@@ -536,7 +537,7 @@ export class Railways {
     // through the train on the other)
     const tun = new Geo(), tunSteel = new Geo(), tunLight = new Geo(), tunBed = new Geo();
     const TT = tracks.filter((T) => T.tunnel);
-    for (const T of TT) {
+    for (const T of TT) { yield;
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (const q of T.P) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
       T.bb = [x0, x1, z0, z1];
@@ -553,7 +554,7 @@ export class Railways {
       }
       return null;
     };
-    for (const T of TT) {
+    for (const T of TT) { yield;
       const N = normals(T.P);
       ribbon(tunBed, T.P, N, T.y, -1.3, 1.3, -0.35, 1.2);
       rails(tunSteel, T.P, N, T.y, T.sub === 'rail' && narrow ? 1.067 : 1.435, 0);
@@ -660,7 +661,7 @@ export class Railways {
     }
     // each hall's two ends: a wall across, open only where the tunnels come in (and over them, up to the tunnel's
     // roof, which stands a little higher than the hall's ceiling)
-    for (const H of halls) {
+    for (const H of halls) { yield;
       for (const k of [0, H.sub.length - 1]) {
         const E = H.sub[k], n = H.sn[k], y0 = H.sy[k], t = [n[1], -n[0]];
         const gaps = [];
@@ -687,7 +688,7 @@ export class Railways {
     for (const [G, m] of [[tun, MM.tunnel], [tunBed, MM.bed], [tunSteel, MM.rail], [tunLight, MM.light]]) { const o = G.mesh(m); if (o) { if (G === tun) o.userData.railSolid = true; g.add(o); } }
     // ---- entrances: a lit sign on a post beside each stair mouth (the street stays open round it)
     const signs = [];
-    for (const E of entrances) {
+    for (const E of entrances) { yield;
       const y0 = surf(E.q.x, E.q.z), dx = E.n.x - E.q.x, dz = E.n.z - E.q.z, dl = Math.hypot(dx, dz) || 1;
       const sx = E.q.x - (dz / dl) * (STAIR_W / 2 + 0.45), sz = E.q.z + (dx / dl) * (STAIR_W / 2 + 0.45);
       frame.box(sx, y0, sz, 0.09, 2.3, 0.09);
@@ -695,7 +696,7 @@ export class Railways {
       m.position.set(sx, y0 + 2.55, sz); m.rotation.y = Math.atan2(dx, dz);
       signs.push(m);
     }
-    for (const [G, m, sh] of [[floor, MM.floor], [guide, MM.tactile], [stairG, MM.stair], [walls, MM.hallWall], [ceil, MM.ceil], [lamps, MM.light], [plat, MM.concrete, true], [platEdge, MM.tactile], [hall, MM.hallWall], [hallCeil, MM.ceil], [hallLamps, MM.light], [canopy, MM.canopy, true], [pit, MM.pit], [glassG, MM.glass], [frame, MM.steel]]) {
+    for (const [G, m, sh] of [[floor, MM.floor], [guide, MM.tactile], [stairG, MM.stair], [walls, MM.hallWall], [ceil, MM.ceil], [lamps, MM.light], [plat, MM.concrete, true], [platEdge, MM.tactile], [hall, MM.hallWall], [hallCeil, MM.ceil], [hallLamps, MM.light], [canopy, MM.canopy, true], [pit, MM.pit], [glassG, MM.glass], [frame, MM.steel]]) { yield;
       const o = G.mesh(m, sh);
       if (!o) continue;
       if (G === walls || G === ceil || G === plat || G === hall || G === hallCeil) o.userData.railSolid = true; // (what a camera down there can't see through: the ride's outside view checks its sight of the train against these)
@@ -716,6 +717,22 @@ export class Railways {
         for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) { const k = cx * 65536 + cz; let L = grid.get(k); if (!L) grid.set(k, (L = [])); L.push(fi, i); }
       }
     });
+    // the tile's railway in 400 m squares, each drawn only near you (update): the whole ring's track and tunnels, two or
+    // three million triangles, went to the GPU every frame
+    for (const o of g.children.slice(had)) {
+      if (!o.userData.track) continue;
+      g.remove(o);
+      for (const k of ['normal', 'uv']) o.geometry.attributes[k].onUpload(function () { this.array = null; }); // (only the GPU reads these)
+      for (const m of yield* cellSteps(o.geometry, o.material, 5, 5)) {
+        const [x, z, r] = m.userData.cell, A = m.geometry.attributes.position.array, I = m.geometry.index.array;
+        let under = true;
+        for (let k = 0; under && k < I.length; k += Math.max(1, Math.floor(I.length / 60))) { const v = I[k] * 3; if (A[v + 1] > gnd(A[v], A[v + 2]) - 1.5) under = false; }
+        m.userData = { railSolid: o.userData.railSolid, rail: { x, z, r, under } };
+        m.castShadow = o.castShadow; m.receiveShadow = true;
+        g.add(m);
+        (this.cells ||= []).push([m, g]);
+      }
+    }
     t.rail = { tracks, floors, stations, grid };
     this.ver++;
   }
@@ -751,12 +768,20 @@ export class Railways {
     return y < g - 1.8;
   }
 
+  // carry on with the tile in hand for ms milliseconds; true once it's done
+  runJob(ms) {
+    const end = performance.now() + (this.layer.filling ? 60 : ms);
+    try { do { if (this.job.run.next().done) { this.job = null; return true; } } while (performance.now() < end); } catch (e) { console.warn('rail', e); this.job = null; return true; }
+    return false;
+  }
   update(dt, info, camPos) {
-    if (this.queue?.length) {
+    if (this.job && this.job.t.mesh !== this.job.g) this.job = null; // (its tile was rebuilt or dropped)
+    if (this.job) this.runJob(4);
+    if (!this.job && this.queue?.length) {
       this.queue = this.queue.filter(([t, g]) => t.mesh === g); // (rebuilt or dropped since)
       let bi = -1, bd = Infinity;
       this.queue.forEach(([t], i) => { if (!t.box) return; const d = Math.hypot((t.box[0] + t.box[1]) / 2 - camPos.x, (t.box[2] + t.box[3]) / 2 - camPos.z); if (d < bd) { bd = d; bi = i; } });
-      if (bi >= 0) { const [t, g] = this.queue.splice(bi, 1)[0]; try { this.buildNow(t, g); } catch (e) { console.warn('rail', e); } }
+      if (bi >= 0) { const [t, g] = this.queue.splice(bi, 1)[0]; this.job = { t, g, run: this.buildNow(t, g) }; }
     }
     // the station boards and entrance signs only within reach of reading them (they'd be hundreds of draws)
     if ((this.smallT = (this.smallT || 0) - dt) <= 0 && this.small?.length) {
@@ -764,6 +789,13 @@ export class Railways {
       const far = this.view.app?.quality === 'mobile' ? 90 : 160, p = new THREE.Vector3();
       this.small = this.small.filter(([o, g]) => g.parent);
       for (const [o] of this.small) { o.getWorldPosition(p); o.visible = Math.hypot(p.x - camPos.x, p.z - camPos.z) < far; }
+    }
+    if ((this.cellT = (this.cellT || 0) - dt) <= 0 && this.cells?.length) {
+      this.cellT = 0.25;
+      const q = this.view.app?.quality, far = info.agl > 700 ? 2500 : q === 'mobile' || q === 'low' ? 500 : q === 'high' ? 800 : 1100;
+      const down = camPos.y < this.view.groundAtXZ(camPos.x, camPos.z) - 1; // (what's under the street is seen from the street only down a stair)
+      this.cells = this.cells.filter(([, g]) => g.parent);
+      for (const [m, g] of this.cells) { const K = m.userData.rail; m.visible = Math.hypot(camPos.x - g.position.x - K.x, camPos.z - g.position.z - K.z) - K.r < (K.under && !down ? 120 : far); }
     }
     this.trains.update(dt, info, camPos);
   }

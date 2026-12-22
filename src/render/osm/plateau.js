@@ -150,6 +150,8 @@ function edgeProfile({ n, cell, half, min, H, M }) {
   return (x, z, out) => { const k = Math.min(1, Math.max(0, (out - 15) / 150)), t = k * k * (3 - 2 * k), a = val(all[0], x, z); return t ? a + (val(all[1], x, z) - a) * t : a; };
 }
 
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere();
+
 export class Plateau {
   constructor(layer) {
     this.layer = layer;
@@ -163,7 +165,7 @@ export class Plateau {
       paint: structMaterial(U, ramp, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
       struct: structMaterial(U, ramp), // (the bridges, decks and the expressway: what each face is made of)
     };
-    this.feeds = [];
+    this.feeds = []; this.feedAt = 0;
     this.zones = PLATEAU_ZONES.map((Z) => ({ Z, B: zoneBox(Z), state: 'idle', group: null, chunks: [], ground: null, off: null, origin: null, t: 0 }));
   }
 
@@ -203,7 +205,19 @@ export class Plateau {
       this.shopfronts(z, px, pz);
       z.express?.update(px, pz, hour);
     }
-    if (screens) for (const f of this.feeds) f.update(dt, hour);
+    // the big screens: only the ones you can see are redrawn, one a frame (each redraw and upload is over a millisecond)
+    if (screens) {
+      const cam = this.view.camera;
+      _fr.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      const n = this.feeds.length;
+      let drawn = false;
+      for (let k = 0; k < n; k++) {
+        const i = (this.feedAt + k) % n, f = this.feeds[i], m = f.mesh, s = m.geometry.boundingSphere || (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere);
+        _sp.copy(s).applyMatrix4(m.matrixWorld);
+        const seen = f.first !== true || (_sp.center.distanceToSquared(cam.position) < 600 * 600 && _fr.intersectsSphere(_sp));
+        if (f.update(dt, hour, seen && !drawn)) { drawn = true; f.first = true; this.feedAt = (i + 1) % n; }
+      }
+    }
     for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour); }
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
@@ -397,6 +411,7 @@ export class Plateau {
         const m = new THREE.Mesh(geo, feed.mat);
         m.frustumCulled = false;
         m.name = `screen-${S.id}`;
+        feed.mesh = m;
         z.group.add(m);
         z.screens.push(m);
       });

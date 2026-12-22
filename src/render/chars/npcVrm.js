@@ -512,6 +512,9 @@ class Figure {
     for (const [n, c] of Object.entries(tpl.clips)) { const a = this.mixer.clipAction(c); a.play(); a.setEffectiveWeight(n === 'idle' ? 1 : 0); this.act[n] = a; }
     this.w = { sit: 0, cower: 0, armR: 0, armL: 0, film: 0 };
     this.root.visible = false;
+    // a fixed size for the renderer to sort by: it worked out each new figure's own by posing every vertex on the CPU,
+    // 15 to 50 ms the frame someone first came into view (the figures are culled by their own sphere, in update)
+    scene.traverse((o) => { if (o.isSkinnedMesh) o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.2); });
   }
   // take on a pedestrian: colours, size, a phase of its own
   dress(s) {
