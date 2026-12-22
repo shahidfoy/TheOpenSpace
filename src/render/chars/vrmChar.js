@@ -6,6 +6,8 @@ import { Hand } from './handIK.js';
 import { mergeByMaterial } from './npcVrm.js';
 import { buildAccessories } from './accessories.js';
 
+const WARM = { mat: null, rt: null }; // (shared by every warm-up)
+
 // Playable VRM characters (VRoid Hub models, see public/characters/CREDITS.txt) animated with Mixamo clips retargeted
 // at load time onto the VRM humanoid. The retarget follows three-vrm's Mixamo example: every Mixamo bone's rotation
 // is re-expressed relative to its rest pose and applied to the matching normalized VRM bone, and the hips translation
@@ -449,12 +451,35 @@ export class VrmChar {
   }
 
   // Compile its shaders and upload its textures before it's first drawn, so it doesn't freeze the frame that shows it
-  // (a phone takes the better part of a second). Call before it's added to the scene.
-  async warm(renderer, scene, camera) {
+  // (a phone takes the better part of a second). Call before it's added to the scene. target: the render target the
+  // game draws the scene into (its colour space and tone mapping are part of each shader), null for the screen.
+  async warm(renderer, scene, camera, target = null) {
     if (!renderer?.compileAsync) return;
     const vis = this.root.visible;
     this.root.visible = true;
-    try { await renderer.compileAsync(this.root, camera, scene); } catch (e) { console.warn('character warm-up failed', e); }
+    const culled = [];
+    this.root.traverse((o) => { if (o.isMesh && o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    const prev = renderer.getRenderTarget();
+    try {
+      // the shadow shaders only compile when a shadow is drawn: draw it once, alone, with a throwaway sun into a
+      // tiny target (one plain material stands in for its own in that pass, so no extra shaders of those)
+      if (renderer.shadowMap.enabled && !this.root.parent) {
+        const s = new THREE.Scene(), sun = new THREE.DirectionalLight();
+        sun.castShadow = true; sun.shadow.mapSize.set(16, 16);
+        s.add(sun, sun.target, this.root);
+        s.overrideMaterial = (WARM.mat ||= new THREE.MeshBasicMaterial());
+        renderer.setRenderTarget((WARM.rt ||= new THREE.WebGLRenderTarget(1, 1)));
+        renderer.render(s, camera);
+        s.remove(this.root);
+        sun.shadow.dispose(); sun.dispose();
+      }
+      // (the shaders are made in the call itself, for the target set now; the wait is for the driver to finish them)
+      renderer.setRenderTarget(target);
+      const done = renderer.compileAsync(this.root, camera, scene);
+      renderer.setRenderTarget(prev);
+      await done;
+    } catch (e) { renderer.setRenderTarget(prev); console.warn('character warm-up failed', e); }
+    for (const o of culled) o.frustumCulled = true;
     this.root.visible = vis;
     const seen = new Set();
     this.root.traverse((o) => {
