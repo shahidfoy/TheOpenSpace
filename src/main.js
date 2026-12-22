@@ -155,10 +155,10 @@ async function boot() {
     perf.acc = 0; perf.frames = 0;
     if (performance.now() < perf.cool) return;
     const max = Math.min(devicePixelRatio, q.maxPR);
-    // ignore throttled background frame rates (< 20 fps): that's the browser, not the GPU
+    // ignore throttled background frame rates (a few fps): that's the browser, not the GPU
     // (a phone holds 30 fps: it gives up pixels under 28 and takes them back over 40)
     const goal = q.fps || 60, minPR = q.minPR || 0.7;
-    if (fps < goal * 0.8 && fps > (q.fps ? 12 : 20) && pr > minPR) { pr = Math.max(minPR, pr - 0.15); applySize(); perf.cool = performance.now() + 3000; }
+    if (fps < goal * 0.8 && fps > 8 && pr > minPR) { pr = Math.max(minPR, pr - 0.15); applySize(); perf.cool = performance.now() + 3000; }
     else if (fps > goal * (q.fps ? 1.35 : 0.97) && pr < max) { pr = Math.min(max, pr + 0.1); applySize(); perf.cool = performance.now() + 5000; }
     app.fps = fps;
   }

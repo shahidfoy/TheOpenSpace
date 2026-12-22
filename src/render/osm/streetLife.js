@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { onlyShown } from '../liveMatrices.js';
 import { vehicleModel, VEHICLE_SPECS } from '../drive/vehicleModels.js';
 import { PeopleRenderer, randomLook } from './streetPeople.js';
 import { NearCrowd } from '../chars/npcVrm.js';
@@ -55,7 +56,7 @@ export class StreetLife {
   constructor(view) {
     this.view = view;
     this.osm = view.osm;
-    this.group = new THREE.Group();
+    this.group = onlyShown(new THREE.Group());
     this.group.visible = false;
     view.scene.add(this.group);
     this.cars = [];

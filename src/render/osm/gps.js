@@ -102,7 +102,7 @@ export class Gps {
     for (const t of this.osm.tiles.values()) {
       const signs = t.mesh && t.data.b?.signs;
       if (!signs) continue;
-      t.mesh.updateMatrixWorld(true);
+      t.mesh.updateWorldMatrix(true, false);
       for (const s of signs) {
         if (!s.name || seen.has(s.name) || (filter && !filter(s))) continue;
         _v.set(s.x + s.nx * 3.5, 0, s.z + s.nz * 3.5).applyMatrix4(t.mesh.matrixWorld);

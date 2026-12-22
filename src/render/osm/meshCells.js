@@ -8,6 +8,11 @@ import * as THREE from 'three';
 // vertices say; its sphere is that much larger. Returns the meshes, the first standing for the whole (the others
 // carry userData.cellOf, for code that looks a tile's meshes up by their material).
 export function cellMeshes(geo, mat, k, pad = 30) {
+  const G = cellSteps(geo, mat, k, pad);
+  for (;;) { const r = G.next(); if (r.done) return r.value; }
+}
+// the same a little at a time, for a tile built while you drive (osmLayer.buildSteps)
+export function* cellSteps(geo, mat, k, pad = 30) {
   const P = geo.attributes.position.array, I = geo.index.array, groups = geo.groups.length ? geo.groups : [{ start: 0, count: I.length, materialIndex: 0 }];
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (let i = 0; i < P.length; i += 3) { x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]); }
@@ -18,7 +23,8 @@ export function cellMeshes(geo, mat, k, pad = 30) {
   };
   // (counted first, then filled: a typed array per cell, its groups in the same order as the whole's)
   const count = groups.map(() => new Uint32Array(n)), total = new Uint32Array(n);
-  groups.forEach((g, q) => { for (let t = g.start; t < g.start + g.count; t += 3) { const c = cellOf(t); count[q][c] += 3; total[c] += 3; } });
+  let work = 0;
+  for (let q = 0; q < groups.length; q++) { const g = groups[q]; for (let t = g.start; t < g.start + g.count; t += 3) { const c = cellOf(t); count[q][c] += 3; total[c] += 3; if ((++work & 16383) === 0) yield; } }
   const idx = Array.from(total, (v) => (v ? new Uint32Array(v) : null)), at = new Uint32Array(n);
   const box = Array.from({ length: n }, () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
   for (const g of groups) for (let t = g.start; t < g.start + g.count; t += 3) {
@@ -27,6 +33,7 @@ export function cellMeshes(geo, mat, k, pad = 30) {
       const v = I[t + e]; A[at[c]++] = v;
       for (let d = 0; d < 3; d++) { const q = P[v * 3 + d]; if (q < B[d]) B[d] = q; if (q > B[d + 3]) B[d + 3] = q; }
     }
+    if ((++work & 16383) === 0) yield;
   }
   const out = [];
   for (let c = 0; c < n; c++) {
