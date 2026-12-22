@@ -462,7 +462,7 @@ function routeFrom(start, carYaw, height, banned, near, total = 2600, spacing = 
           if (dot < -0.25) continue; // (a right-angle turn is a corner; doubling back isn't)
           level ??= Math.abs(height(r, j, 0, Q[j * 2], Q[j * 2 + 1]) - y) < 2;
           if (!level) continue;
-          const score = dot * 1.6 + r.hw * 0.08 - d * 0.03 + (r.cls === road.cls ? 0.25 : 0) - (r.oneway && dd < 0 ? 0.5 : 0);
+          const score = dot * 1.6 + r.hw * 0.08 - d * 0.03 + (r.cls === road.cls ? 0.25 : 0) - (r.oneway && dd < 0 ? 0.5 : 0) - (r.link && !road.link ? 0.3 : 0); // (stay on the main road, not off at a slip road)
           if (score > bs) { bs = score; best = { r, j, dd }; }
         }
       }
@@ -495,7 +495,7 @@ function roundWalls(view, { path, on, ys }) {
   for (let i = 0; i + 1 < n; i++) {
     run.push(run[i] + Math.hypot(path[i * 2 + 2] - path[i * 2], path[i * 2 + 3] - path[i * 2 + 1]));
     const r = on[i + 1];
-    if ((r.cls !== 'motorway' && r.cls !== 'trunk') || r.hw < 5.5) continue;
+    if ((r.cls !== 'motorway' && r.cls !== 'trunk') || r.hw < 4) continue;
     if (Math.hypot(path[i * 2] - cx, path[i * 2 + 1] - cz) > 40) { cx = path[i * 2]; cz = path[i * 2 + 1]; posts.length = 0; view.osm.postsNear(cx, cz, 66, posts); }
     if (free(i, 0)) continue;
     const o = DODGE.find((v) => Math.abs(v) <= r.hw - 1.6 && free(i, v));
