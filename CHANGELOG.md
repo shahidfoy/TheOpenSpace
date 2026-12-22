@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-22
+
+### Changed
+- **Lighter traffic in races.** Cars on a race's course now keep well apart, so there is always a lane open to pass. The rest of the city, and the other side of the highway, stay as busy as before.
+
 ## [0.13.0] - 2026-12-22
 
 ### Changed
@@ -677,7 +682,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.5...v0.13.0
 [0.12.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.3...v0.12.4

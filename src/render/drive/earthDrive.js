@@ -5,7 +5,7 @@ import { insidePoly } from '../osm/streetParkour.js';
 import { emit } from '../../sim/state.js';
 import { haptic } from '../../telegram.js';
 import { setPose, clearPose } from '../chars/poses.js';
-import { leftHandTraffic } from '../osm/streetLife.js';
+import { leftHandTraffic, roadId } from '../osm/streetLife.js';
 import { DriveFx } from './driveFx.js';
 import { audio } from '../../audio/audio.js';
 
@@ -776,13 +776,13 @@ export class EarthDrive {
         let l = 0; const far = []; for (let i = 0; i < bad.i; i += 2) l += Math.hypot(R.path[i + 2] - R.path[i], R.path[i + 3] - R.path[i + 1]);
         for (const g of R.gates) if (far.length < Math.floor(l / 180)) far.push(g);
         banned.add(R.on[bad.i / 2 + 1]);
-        R.path = R.path.slice(0, bad.i + 2); R.gates = far; R.len = far.length * 180;
+        R.path = R.path.slice(0, bad.i + 2); R.on = R.on.slice(0, bad.i / 2 + 1); R.gates = far; R.len = far.length * 180;
       }
       if (!best || R.len > best.len + 1) best = R;
       if (!bad && R.gates.length >= 12) { best = R; break; }
       if (!bad) { const end = R.on[R.on.length - 1]; if (end === start.road) break; banned.add(end); } // (a dead end: back a road, and another way)
     }
-    const { gates, len, path } = best;
+    const { gates, len, path, on } = best;
     if (gates.length < 4) { emit('toast', { text: 'Not enough road here for a race · drive somewhere busier', kind: 'bad' }); return false; }
     this.endRace(false);
     for (const g of gates) {
@@ -799,7 +799,7 @@ export class EarthDrive {
     const key = `race:${id}:${Math.round(len / 100)}:${at.lat.toFixed(3)},${at.lon.toFixed(3)}:${(Math.round((Math.atan2(g0.dx, -g0.dz) * 4) / Math.PI) + 8) % 8}`;
     let rec = null;
     try { rec = +localStorage.getItem(`openspace_${key}`) || null; } catch {}
-    this.race = { gates, len, path, next: 0, t: -3, key, best: rec, id };
+    this.race = { gates, len, path, next: 0, t: -3, key, best: rec, id, roads: new Set(on.map(roadId)) }; // (roads: StreetLife keeps their traffic thin)
     emit('toast', { text: `Street race · ${gates.length} gates · ${(len / 1000).toFixed(1)} km of real road`, kind: 'good' });
     return true;
   }
