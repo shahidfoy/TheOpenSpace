@@ -1,6 +1,7 @@
 import { dropLoader } from '../ui/dropLoader.js';
 import * as THREE from 'three';
-import { VrmChar, CHARACTERS, SWATCHES, applyColours } from './chars/vrmChar.js';
+import { VrmChar, CHARACTERS, SWATCHES, EYE_SWATCHES, SKIN_SWATCHES, lookKey, resolveOutfit } from './chars/vrmChar.js';
+import { ACCESSORIES } from './chars/accessories.js';
 import { Parkour } from './chars/parkour.js';
 import { MechPilot } from './mech/mechPilot.js';
 import { FRAMES, loadFrame, saveFrame } from './mech/frames.js';
@@ -34,7 +35,7 @@ import { eden } from '../sim/eden.js';
 // take the NEXORION mech out, and a portal atrium whose gates open onto simulated areas (worlds/), each built on its
 // first visit: Singapore's Marina Bay is the first.
 
-const CHAR_KEY = 'openspace_char', MECH_KEY = 'openspace_sim_mech', LOOK_KEY = 'openspace_look';
+const CHAR_KEY = 'openspace_char2', MECH_KEY = 'openspace_sim_mech', LOOK_KEY = 'openspace_look';
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const _size = new THREE.Vector2();
 // deck-frame basis around NADIR (about 52° off straight down, toward the hangar windows and the bridge's front glass)
@@ -396,7 +397,7 @@ export class ShipView {
     }, 320);
   }
 
-  look(id) { return (this.looks[id] ||= { outfit: null, cloth: null, hair: null }); }
+  look(id) { return (this.looks[id] ||= { outfit: null, cloth: null, hair: null }); }   // (the wardrobe adds the rest as it's chosen)
   saveLooks() { store.set(LOOK_KEY, JSON.stringify(this.looks)); }
 
   // load (or switch to) a character in its saved outfit and colours
@@ -404,17 +405,16 @@ export class ShipView {
     id = id || store.get(CHAR_KEY) || CHARACTERS[0].id;
     const def = CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
     const look = this.look(def.id);
-    const outfit = def.outfits.find((o) => o.id === look.outfit) || def.outfits[0];
-    const key = `${def.id}:${outfit.id}`;
-    if (this.char?.key === key) { applyColours(this.char.vrm, look); return; }
+    const key = lookKey(def, look);
+    if (this.char?.key === key) { this.char.applyLook(look); return; }
     if (this.loading === key) return;
     this.loading = key;
     this.$load.hidden = false; this.$load.textContent = `LOADING ${def.name.toUpperCase()}…`;
     try {
-      const c = await VrmChar.load(def, outfit, (k) => { this.$load.textContent = `LOADING ${def.name.toUpperCase()} · ${Math.round(k * 100)}%`; });
+      const c = await VrmChar.loadLook(def, look, (k) => { this.$load.textContent = `LOADING ${def.name.toUpperCase()} · ${Math.round(k * 100)}%`; });
       if (this.loading !== key) { c.dispose(); return; }
       c.key = key;
-      applyColours(c.vrm, this.look(def.id));
+      c.applyLook(this.look(def.id));
       const keep = this.ctrl ? { pos: this.ctrl.pos.clone(), yaw: this.ctrl.yaw } : null;
       this.char?.dispose();
       this.char = c;
@@ -425,7 +425,7 @@ export class ShipView {
       this.area.scene.add(c.root);
       c.root.visible = !this.mechActive && !this.helm;
       if (keep) this.ctrl.spawn(keep.pos, keep.yaw); else this.ctrl.spawn(this.area.spawn.pos, this.area.spawn.yaw);
-      store.set(CHAR_KEY, def.id);
+      if (!this.$ward.hidden) this.renderWardrobe();
     } catch (e) {
       console.error('character load failed', e);
       this.app.hud?.toast(`Couldn't load ${def.name}`, 'bad');
@@ -561,8 +561,20 @@ export class ShipView {
       <div class="sh-ward" hidden><div class="sh-card-wrap"><h3>WARDROBE</h3>
         <div class="sh-sec">CHARACTER</div><div class="sh-cards sh-chars"></div>
         <div class="sh-look"><div class="sh-sec">OUTFIT</div><div class="sh-cards sh-outfits"></div>
-        <div class="sh-sec">OUTFIT COLOUR</div><div class="sh-sw" data-k="cloth"></div>
-        <div class="sh-sec">HAIR COLOUR</div><div class="sh-sw" data-k="hair"></div></div>
+        <details class="sh-more"><summary>BORROW AN OUTFIT</summary><div class="sh-cards sh-borrow"></div></details>
+        <details class="sh-more"><summary>HAIR · YOURS OR ANOTHER'S</summary><div class="sh-cards sh-hairs"></div></details>
+        <div class="sh-sec">COLOURS</div>
+        <div class="sh-crow"><span>OUTFIT</span><div class="sh-sw" data-k="cloth"></div></div>
+        <div class="sh-crow"><span>HAIR</span><div class="sh-sw" data-k="hair"></div></div>
+        <div class="sh-crow"><span>EYES</span><div class="sh-sw" data-k="eyes"></div></div>
+        <div class="sh-crow"><span>SKIN</span><div class="sh-sw" data-k="skin"></div></div>
+        <div class="sh-sec">BODY</div>
+        <label class="sh-slider"><span>HEIGHT</span><input type="range" data-k="height" min="0.9" max="1.1" step="0.01"><b></b></label>
+        <label class="sh-slider"><span>BUILD</span><input type="range" data-k="build" min="0.88" max="1.14" step="0.01"><b></b></label>
+        <div class="sh-sec">ACCESSORIES</div>
+        ${Object.entries(ACCESSORIES).map(([slot, items]) => `<div class="sh-crow"><span>${slot.toUpperCase()}</span><div class="sh-acc" data-slot="${slot}"><button data-id="">None</button>${items.map(([id, n]) => `<button data-id="${id}">${n}</button>`).join('')}</div></div>`).join('')}
+        <div class="sh-crow"><span>COLOUR</span><div class="sh-sw" data-k="accCol"></div></div>
+        <button class="sh-reset">RESET THIS LOOK</button></div>
         <div class="sh-mechnote" hidden>Mechs are piloted in the training sim's mech yard, and on the surface of other worlds.</div>
         <button class="sh-close">DONE</button></div></div>
       <div class="sh-portal" hidden><div class="sh-card-wrap"><h3>PORTAL</h3>
@@ -593,8 +605,14 @@ export class ShipView {
     el.querySelector('.sh-chars').innerHTML = CHARACTERS.map((c) => `
       <button class="sh-card" data-id="${c.id}"><img src="/characters/${c.thumb}" alt=""><b>${c.name}</b><small>${c.blurb}</small></button>`).join('') + FRAMES.map((f) => `
       <button class="sh-card mech" data-id="mech:${f.id}"><div class="sh-mech-pic"><span>${f.name}</span></div><b>${f.name}</b><small>${f.blurb} · mech</small></button>`).join('');
-    const swatches = SWATCHES.map((h) => `<button class="sw${h ? '' : ' orig'}" data-c="${h || ''}" style="${h ? `background:${h}` : ''}" title="${h || 'Original'}"></button>`).join('');
-    el.querySelectorAll('.sh-sw').forEach((d) => (d.innerHTML = swatches));
+    // colour rows: preset swatches, then any colour at all
+    const SW = { cloth: SWATCHES, hair: SWATCHES, eyes: EYE_SWATCHES, skin: SKIN_SWATCHES, accCol: SWATCHES };
+    el.querySelectorAll('.sh-sw').forEach((d) => (d.innerHTML = SW[d.dataset.k].map((h) => `<button class="sw${h ? '' : ' orig'}" data-c="${h || ''}" style="${h ? `background:${h}` : ''}" title="${h || 'Original'}"></button>`).join('')
+      + '<label class="sw pick" title="Any colour"><input type="color"></label>'));
+    const borrow = [];
+    for (const c of CHARACTERS) for (const o of c.outfits) borrow.push(`<button class="sh-card sm" data-id="${c.id}/${o.id}" data-char="${c.id}"><img src="/characters/${o.thumb}" alt="" loading="lazy"><b>${c.name}</b><small>${o.name}</small></button>`);
+    el.querySelector('.sh-borrow').innerHTML = borrow.join('');
+    el.querySelector('.sh-hairs').innerHTML = CHARACTERS.map((c) => `<button class="sh-card sm" data-id="${c.id}"><img src="/characters/${c.thumb}" alt="" loading="lazy"><b>${c.name}</b></button>`).join('');
     el.querySelector('.sh-chars').addEventListener('click', (e) => {
       const b = e.target.closest('.sh-card');
       if (!b) return;
@@ -609,24 +627,45 @@ export class ShipView {
       } else {
         this.simMech = false; store.set(MECH_KEY, '0');
         this.wardSel = b.dataset.id;
+        store.set(CHAR_KEY, b.dataset.id); // (only a pick is kept: until then you're the roster's first, Kuro)
         this.ensureChar(b.dataset.id);
       }
       this.renderWardrobe();
     });
-    el.querySelector('.sh-outfits').addEventListener('click', (e) => {
+    // what's chosen here is saved per character and applied at once: outfit and hair reload the model, the rest is live
+    const edit = (fn, reload = false) => {
+      if (!this.wardSel) return;
+      fn(this.look(this.wardSel)); this.saveLooks();
+      if (reload) this.ensureChar(this.wardSel);
+      else if (this.char?.def.id === this.wardSel) this.char.applyLook(this.look(this.wardSel));
+      this.renderWardrobe();
+    };
+    for (const sel of ['.sh-outfits', '.sh-borrow']) el.querySelector(sel).addEventListener('click', (e) => {
       const b = e.target.closest('.sh-card');
-      if (!b || !this.wardSel) return;
-      this.look(this.wardSel).outfit = b.dataset.id; this.saveLooks();
-      this.ensureChar(this.wardSel);
-      this.renderWardrobe();
+      if (b) edit((L) => { L.outfit = b.dataset.char === this.wardSel ? b.dataset.id.split('/')[1] : b.dataset.id; }, true);
     });
-    el.querySelectorAll('.sh-sw').forEach((d) => d.addEventListener('click', (e) => {
-      const b = e.target.closest('.sw');
-      if (!b || !this.wardSel) return;
-      this.look(this.wardSel)[d.dataset.k] = b.dataset.c || null; this.saveLooks();
-      if (this.char?.def.id === this.wardSel) applyColours(this.char.vrm, this.look(this.wardSel));
-      this.renderWardrobe();
+    el.querySelector('.sh-hairs').addEventListener('click', (e) => {
+      const b = e.target.closest('.sh-card');
+      if (b) edit((L) => { L.hairFrom = b.dataset.id === this.wardSel ? null : b.dataset.id; }, true);
+    });
+    el.querySelectorAll('.sh-sw').forEach((d) => {
+      d.addEventListener('click', (e) => {
+        const b = e.target.closest('button.sw');
+        if (b) edit((L) => { L[d.dataset.k] = b.dataset.c || null; });
+      });
+      d.querySelector('input').addEventListener('input', (e) => edit((L) => { L[d.dataset.k] = e.target.value; }));
+    });
+    el.querySelectorAll('.sh-slider input').forEach((r) => r.addEventListener('input', () => edit((L) => {
+      L[r.dataset.k] = +r.value;
+      if (this.ctrl && this.char?.def.id === this.wardSel) this.ctrl.H = Math.max(1.2, this.char.baseHeight * (L.height || 1) * 0.95);
+    })));
+    el.querySelectorAll('.sh-acc').forEach((d) => d.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (b) edit((L) => { L.acc = { ...L.acc, [d.dataset.slot]: b.dataset.id || null }; });
     }));
+    el.querySelector('.sh-reset').addEventListener('click', () => edit((L) => {
+      for (const k of Object.keys(L)) L[k] = null;
+    }, true));
     el.querySelector('.sh-ward .sh-close').addEventListener('click', () => this.closeWardrobe());
     this.$prompt.addEventListener('click', () => { if (this.near) this.act(this.near.act, this.near); });
     this.$btns.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) this.act(b.dataset.act); });
@@ -671,12 +710,30 @@ export class ShipView {
     W.querySelector('.sh-mechnote').hidden = !mech;
     if (mech) return;
     const def = CHARACTERS.find((c) => c.id === this.wardSel) || CHARACTERS[0], look = this.look(def.id);
-    const cur = look.outfit || def.outfits[0].id;
+    const { outfit, from } = resolveOutfit(def, look.outfit);
     W.querySelector('.sh-outfits').innerHTML = def.outfits.map((o) => `
-      <button class="sh-card sm${o.id === cur ? ' on' : ''}" data-id="${o.id}"><img src="/characters/${o.thumb}" alt=""><b>${o.name}</b></button>`).join('');
+      <button class="sh-card sm${!from && o.id === outfit.id ? ' on' : ''}" data-id="${def.id}/${o.id}" data-char="${def.id}"><img src="/characters/${o.thumb}" alt=""><b>${o.name}</b></button>`).join('');
+    W.querySelectorAll('.sh-borrow .sh-card').forEach((b) => { b.hidden = b.dataset.char === def.id; b.classList.toggle('on', !!from && b.dataset.id === `${from.id}/${outfit.id}`); });
+    const hairFrom = look.hairFrom || def.id;
+    W.querySelectorAll('.sh-hairs .sh-card').forEach((b) => b.classList.toggle('on', b.dataset.id === hairFrom));
+    const can = this.char?.def.id === def.id ? this.char.colourable() : null;
     for (const d of W.querySelectorAll('.sh-sw')) {
+      if (d.dataset.k !== 'accCol') d.closest('.sh-crow').hidden = !!can && !can.has(d.dataset.k);
       const v = look[d.dataset.k] || '';
-      d.querySelectorAll('.sw').forEach((b) => b.classList.toggle('on', b.dataset.c === v));
+      let hit = false;
+      d.querySelectorAll('button.sw').forEach((b) => { const on = b.dataset.c === v; hit ||= on; b.classList.toggle('on', on); });
+      const pick = d.querySelector('.pick');
+      pick.classList.toggle('on', !hit);
+      pick.style.background = !hit && v ? v : '';
+      if (v) pick.querySelector('input').value = v;
+    }
+    for (const r of W.querySelectorAll('.sh-slider input')) {
+      r.value = look[r.dataset.k] || 1;
+      r.nextElementSibling.textContent = `${Math.round((look[r.dataset.k] || 1) * 100)}%`;
+    }
+    for (const d of W.querySelectorAll('.sh-acc')) {
+      const v = look.acc?.[d.dataset.slot] || '';
+      d.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.id === v));
     }
   }
 

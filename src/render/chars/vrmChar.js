@@ -4,6 +4,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { retargetKatanaVrm } from './katana.js';
 import { Hand } from './handIK.js';
 import { mergeByMaterial } from './npcVrm.js';
+import { buildAccessories } from './accessories.js';
 
 // Playable VRM characters (VRoid Hub models, see public/characters/CREDITS.txt) animated with Mixamo clips retargeted
 // at load time onto the VRM humanoid. The retarget follows three-vrm's Mixamo example: every Mixamo bone's rotation
@@ -12,8 +13,11 @@ import { mergeByMaterial } from './npcVrm.js';
 // clip's own bob so loops stay seamless.
 
 // Each character has one or more outfits: separate VRM models of the same character published by its creator
-// (every outfit's file and licence is listed in public/characters/CREDITS.txt). The first outfit is the default.
+// (every outfit's file and licence is listed in public/characters/CREDITS.txt). The first outfit is the default,
+// and the first character is who you are until you pick someone in Eden's wardrobe (Kuro).
 export const CHARACTERS = [
+  { id: 'emo', name: 'Kuro', thumb: 'emo.png', blurb: 'Hoodie runner · steady', by: 'Em0 MFXXX',
+    outfits: [{ id: 'hoodie', name: 'Hoodie', file: 'emo.vrm', thumb: 'emo.png' }] },
   { id: 'rachael', name: 'Rachael', thumb: 'rachael.png', blurb: 'Goth vampire · agile', by: 'Banjo Boi',
     outfits: [
       { id: 'goth', name: 'Goth', file: 'rachael.vrm', thumb: 'rachael.png' },
@@ -32,45 +36,195 @@ export const CHARACTERS = [
       { id: 'hoodie', name: 'Hoodie', file: 'outfits/remi_hoodie.vrm', thumb: 'outfits/remi_hoodie.jpg' },
       { id: 'yukata', name: 'Yukata', file: 'outfits/remi_yukata.vrm', thumb: 'outfits/remi_yukata.jpg' },
     ] },
-  { id: 'emo', name: 'Kuro', thumb: 'emo.png', blurb: 'Hoodie runner · steady', by: 'Em0 MFXXX',
-    outfits: [{ id: 'hoodie', name: 'Hoodie', file: 'emo.vrm', thumb: 'emo.png' }] },
+  // joined from VRoid Hub in v0.8 (licences in public/characters/CREDITS.txt; portraits rendered in game)
+  { id: 'ao', name: 'Ao', thumb: 'ao.jpg', blurb: 'Street style · quick', by: '白い白米',
+    outfits: [
+      { id: 'stylish', name: 'Stylish', file: 'ao.vrm', thumb: 'ao.jpg' },
+      { id: 'gal', name: 'Gal', file: 'outfits/ao_gal.vrm', thumb: 'outfits/ao_gal.jpg' },
+    ] },
+  { id: 'clara', name: 'Clara Eterna', thumb: 'clara.jpg', blurb: 'Masked streetwear', by: 'Xeno',
+    outfits: [{ id: 'street', name: 'Streetwear', file: 'clara.vrm', thumb: 'clara.jpg' }] },
+  { id: 'm9', name: 'M9-200', thumb: 'm9.jpg', blurb: 'Android · techwear', by: 'MercuriusAgency',
+    outfits: [{ id: 'tech', name: 'Techwear', file: 'm9.vrm', thumb: 'm9.jpg' }] },
+  { id: 'akane', name: 'Akane', thumb: 'akane.jpg', blurb: 'Dog ears · hoodie', by: '赤山みんと',
+    outfits: [{ id: 'hoodie', name: 'Hoodie', file: 'akane.vrm', thumb: 'akane.jpg' }] },
+  { id: 'himari', name: 'Himari', thumb: 'himari.jpg', blurb: 'Sunny · everyday', by: 'ゔぁんそこ',
+    outfits: [{ id: 'everyday', name: 'Everyday', file: 'himari.vrm', thumb: 'himari.jpg' }] },
+  { id: 'nemesia', name: 'Nemesia', thumb: 'nemesia.jpg', blurb: 'Gothic · night owl', by: 'あわ',
+    outfits: [{ id: 'pajamas', name: 'Pajamas', file: 'nemesia.vrm', thumb: 'nemesia.jpg' }] },
+  { id: 'tsunoko', name: 'Tsunoko', thumb: 'tsunoko.jpg', blurb: 'Horned · quiet', by: 'ryosios',
+    outfits: [{ id: 'coat', name: 'Coat', file: 'tsunoko.vrm', thumb: 'tsunoko.jpg' }] },
+  { id: 'jiangshi', name: 'Jiangshi Maid', thumb: 'jiangshi.jpg', blurb: 'Undead · on duty', by: 'ryosios',
+    outfits: [{ id: 'maid', name: 'Maid', file: 'jiangshi.vrm', thumb: 'jiangshi.jpg' }] },
+  { id: 'tbb', name: 'TBB', thumb: 'tbb.jpg', blurb: 'Student · steady', by: 'GratiaXJuan',
+    outfits: [{ id: 'uniform', name: 'Uniform', file: 'tbb.vrm', thumb: 'tbb.jpg' }] },
+  { id: 'actor5', name: 'Actor5', thumb: 'actor5.jpg', blurb: 'Vampire coat', by: 'つあ',
+    outfits: [{ id: 'coat', name: 'Coat', file: 'actor5.vrm', thumb: 'actor5.jpg' }] },
+  { id: 'actor3', name: 'Actor3', thumb: 'actor3.jpg', blurb: 'Butler · composed', by: 'つあ',
+    outfits: [{ id: 'butler', name: 'Butler', file: 'actor3.vrm', thumb: 'actor3.jpg' }] },
 ];
 
-// Colourways: a true recolour (not a multiply) of a model's clothing or hair. VRoid exports name their materials
-// *_CLOTH and *_HAIR; those get a small patch at the end of the MToon shader that maps the shaded colour's
-// brightness onto the chosen colour, so even black clothes can turn red and green hair can go silver.
+// Colourways: a true recolour (not a multiply) of a model's clothing, hair or eyes. VRoid exports name their materials
+// *_CLOTH, *_HAIR, *_SKIN and EyeIris; those get a small patch at the end of the MToon shader that maps the shaded
+// colour's brightness onto the chosen colour, so even black clothes can turn red and green hair can go silver. Skin
+// is scaled instead (shade by shade, against a typical VRoid skin), so its warm shadows and blush survive a new tone.
 export const SWATCHES = [
   null, '#1e1e24', '#f2f2f4', '#c41e3a', '#ff7ec4', '#8a5cff', '#3a78ff', '#22c7b8', '#e6b24a', '#b8c0cc',
 ];
-export function applyColours(vrm, { cloth = null, hair = null } = {}) {
+export const EYE_SWATCHES = [null, '#3a78ff', '#22c7b8', '#3fae52', '#e6b24a', '#c41e3a', '#8a5cff', '#7a4a2a', '#b8c0cc'];
+export const SKIN_SWATCHES = [null, '#fbe6dc', '#f3cfb6', '#e2b08c', '#c98e66', '#a36a45', '#7a4a2e', '#55321f'];
+const SKIN_REF = new THREE.Color('#f6d9c9');
+const KINDS = {
+  cloth: (m) => /_CLOTH/.test(m.name),
+  hair: (m, o) => /_HAIR|hair/i.test(m.name) || (o.userData.part === 'hair' && /hair/i.test(o.name)),
+  eyes: (m) => /EyeIris/i.test(m.name),
+  skin: (m) => /_SKIN|hada/i.test(m.name),
+};
+export function applyColours(vrm, look = {}) {
   vrm.scene.traverse((o) => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.userData.ink) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      const kind = /_CLOTH/.test(m.name) ? 'cloth' : /_HAIR/.test(m.name) ? 'hair' : null;
-      if (!kind || !m.isShaderMaterial) continue;
+      if (!m?.isShaderMaterial) continue;
+      const kind = Object.keys(KINDS).find((k) => KINDS[k](m, o));
+      if (!kind) continue;
       if (!m.userData.recolor) patchRecolor(m);
-      const hex = kind === 'cloth' ? cloth : hair;
-      m.userData.recolor.amt.value = hex ? 1 : 0;
-      if (hex) m.userData.recolor.tint.value.set(hex);
+      const hex = look[kind] || null, u = m.userData.recolor;
+      u.amt.value = hex ? 1 : 0;
+      u.mode.value = kind === 'skin' ? 1 : 0;
+      if (hex) u.tint.value.set(hex);
     }
   });
 }
 export function patchRecolor(m) {
-  const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 } });
+  const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 }, mode: { value: 0 }, ref: { value: SKIN_REF } });
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
     prev?.call(m, sh, r);
-    sh.uniforms.uRecolorTint = u.tint; sh.uniforms.uRecolorAmt = u.amt;
-    sh.fragmentShader = 'uniform vec3 uRecolorTint;\nuniform float uRecolorAmt;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', `
+    sh.uniforms.uRecolorTint = u.tint; sh.uniforms.uRecolorAmt = u.amt; sh.uniforms.uRecolorMode = u.mode; sh.uniforms.uRecolorRef = u.ref;
+    sh.fragmentShader = 'uniform vec3 uRecolorTint;\nuniform float uRecolorAmt;\nuniform float uRecolorMode;\nuniform vec3 uRecolorRef;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', `
       if (uRecolorAmt > 0.0) {
-        float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-        vec3 rc = uRecolorTint * (0.12 + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6;
+        vec3 rc;
+        if (uRecolorMode > 0.5) rc = gl_FragColor.rgb * (uRecolorTint / max(uRecolorRef, vec3(0.05)));
+        else {
+          float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+          rc = uRecolorTint * (0.12 + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6;
+        }
         gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uRecolorAmt);
       }
       #include <tonemapping_fragment>`);
   };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|recolor';
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|recolor2';
   m.needsUpdate = true;
+}
+
+// ---- the parts of a model: face, hair (and anything worn on the head) and body ----
+// Each skinned piece is sorted by the bone that carries most of its vertices: under the head it's the face or the
+// hair, elsewhere the body. That's what lets the wardrobe put one character's hair, or whole head, on another's body.
+const STYLE = /hair|tsuno|hat|ribbon|ribon|acc|ohuda|_CLOTH/i;
+export function tagParts(vrm) {
+  const head = vrm.humanoid.getRawBoneNode('head');
+  const under = new Set(); head?.traverse((b) => under.add(b));
+  vrm.scene.traverse((m) => {
+    if (!m.isSkinnedMesh) return;
+    const g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, idx = g.index;
+    let h = 0, n = 0;
+    if (si && sw && head) {
+      const seen = new Uint8Array(si.count), cnt = idx ? idx.count : si.count;
+      for (let k = 0; k < cnt; k++) {
+        const i = idx ? idx.getX(k) : k;
+        if (seen[i]) continue;
+        seen[i] = 1; n++;
+        let bj = 0, bw = -1;
+        for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > bw) { bw = w; bj = si.getComponent(i, c); } }
+        if (under.has(m.skeleton.bones[bj])) h++;
+      }
+    }
+    const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+    m.userData.part = !(n && h / n > 0.5) ? 'body' : STYLE.test(`${m.name} ${mat?.name || ''}`) ? 'hair' : 'face';
+  });
+}
+
+// the rest pose, measured once: the head's pivot and the shapes round it (face, hair, the chest's depth), in the
+// character's own frame (+Z forward, +Y up) relative to that pivot. Grafts and accessories are fitted from these.
+const _p = new THREE.Vector3();
+function measureRest(vrm) {
+  const raw = (n) => vrm.humanoid.getRawBoneNode(n);
+  vrm.scene.updateMatrixWorld(true);
+  const head = raw('head'), chest = raw('upperChest') || raw('chest') || raw('spine');
+  const headM = head.matrixWorld.clone(), hp = new THREE.Vector3().setFromMatrixPosition(headM);
+  const chestM = chest.matrixWorld.clone(), cp = new THREE.Vector3().setFromMatrixPosition(chestM);
+  const pts = { face: [], hair: [], body: [] };
+  vrm.scene.traverse((m) => {
+    if (!m.isSkinnedMesh || m.userData.ink || !pts[m.userData.part]) return;
+    const g = m.geometry, idx = g.index, n = g.attributes.position.count, list = pts[m.userData.part];
+    const used = new Uint8Array(n);
+    if (idx) for (let k = 0; k < idx.count; k++) used[idx.getX(k)] = 1; else used.fill(1);
+    const step = m.userData.part === 'body' ? 3 : 1;
+    for (let i = 0; i < n; i += step) if (used[i]) { m.getVertexPosition(i, _p).applyMatrix4(m.matrixWorld); list.push(_p.x, _p.y, _p.z); }
+  });
+  const box = (a, o) => { const b = new THREE.Box3(); for (let i = 0; i < a.length; i += 3) b.expandByPoint(_p.set(a[i] - o.x, a[i + 1] - o.y, a[i + 2] - o.z)); return b; };
+  const face = box(pts.face, hp), hair = box(pts.hair, hp);
+  const eyeB = raw('leftEye');
+  let eyeY = eyeB ? new THREE.Vector3().setFromMatrixPosition(eyeB.matrixWorld).y - hp.y : NaN;
+  if (!(eyeY > face.min.y && eyeY < face.max.y)) eyeY = face.min.y + (face.max.y - face.min.y) * 0.42;
+  // the face at eye height: how wide, how far forward
+  let halfW = 0, frontZ = -Infinity;
+  const F = pts.face;
+  for (let i = 0; i < F.length; i += 3) if (Math.abs(F[i + 1] - hp.y - eyeY) < 0.015) { halfW = Math.max(halfW, Math.abs(F[i] - hp.x)); frontZ = Math.max(frontZ, F[i + 2] - hp.z); }
+  if (!halfW) { halfW = (face.max.x - face.min.x) / 2; frontZ = face.max.z; }
+  // the top of the head under the hair (long hair's sides and tails left out)
+  let hairTop = face.max.y;
+  const H = pts.hair;
+  for (let i = 0; i < H.length; i += 3) if (Math.abs(H[i] - hp.x) < halfW * 0.7 && H[i + 1] - hp.y > hairTop) hairTop = H[i + 1] - hp.y;
+  // the chest's depth and the shoulders' height, for a backpack
+  let back = Infinity, front = -Infinity;
+  const B = pts.body;
+  for (let i = 0; i < B.length; i += 3) if (Math.abs(B[i + 1] - cp.y) < 0.05 && Math.abs(B[i] - cp.x) < 0.08) { back = Math.min(back, B[i + 2] - cp.z); front = Math.max(front, B[i + 2] - cp.z); }
+  if (!isFinite(back)) { back = -0.1; front = 0.1; }
+  const sh = raw('leftUpperArm');
+  const shoulderY = sh ? new THREE.Vector3().setFromMatrixPosition(sh.matrixWorld).y - cp.y : 0.1;
+  const size = ((face.max.x - face.min.x) + (face.max.y - face.min.y)) / 2 || 0.2;
+  return { headM, hp, chestM, cp, face, hair, eyeY, halfW, frontZ, hairTop, back, front, shoulderY, size };
+}
+
+// a VRM ready to show: turned to face +Z, merged per material and part, inked, its parts tagged and its rest measured
+export async function loadModel(file, onProgress) {
+  const loader = new GLTFLoader();
+  loader.register((p) => new VRMLoaderPlugin(p));
+  const gltf = await loader.loadAsync(BASE + file, (e) => onProgress?.(e.total ? e.loaded / e.total : 0));
+  const vrm = gltf.userData.vrm;
+  VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  VRMUtils.combineSkeletons?.(gltf.scene);
+  VRMUtils.rotateVRM0(vrm);             // VRM 0.x faces -Z; face +Z like everything else
+  vrm.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+  vrm.scene.updateMatrixWorld(true);
+  tagParts(vrm);
+  // one draw per material, not one per piece (a VRoid head of hair is ~100 pieces of one material on one
+  // skeleton); the face keeps its own meshes for the expressions
+  try { mergeByMaterial(vrm.scene, true); } catch (e) { console.warn('vrm merge failed', e); }
+  try { inkOutline(vrm); } catch (e) { console.warn('vrm outline failed', e); }
+  vrm.scene.updateMatrixWorld(true);
+  try { vrm.rest = measureRest(vrm); } catch (e) { console.warn('vrm measure failed', e); }
+  return vrm;
+}
+
+// ---- looks: what the wardrobe saves per character ----
+// look = { outfit, cloth, hair, eyes, skin, height, build, hairFrom, acc: { head, face, ears, back }, accCol }
+// outfit is one of the character's own outfit ids, or 'otherCharacter/outfitId' to borrow one (your head on that
+// outfit); hairFrom is another character's id to wear their hair.
+export function resolveOutfit(def, key) {
+  if (key && key.includes('/')) {
+    const [cid, oid] = key.split('/');
+    const od = CHARACTERS.find((c) => c.id === cid);
+    const o = od?.outfits.find((x) => x.id === oid);
+    if (o && od !== def) return { outfit: o, from: od };
+  }
+  return { outfit: def.outfits.find((o) => o.id === key) || def.outfits[0], from: null };
+}
+export function lookKey(def, look = {}) {
+  const { outfit, from } = resolveOutfit(def, look.outfit);
+  const hair = look.hairFrom && look.hairFrom !== def.id && CHARACTERS.some((c) => c.id === look.hairFrom) ? look.hairFrom : '';
+  return `${def.id}:${from ? from.id + '/' : ''}${outfit.id}:${hair}`;
 }
 
 // clip name -> [file, root mode]: 'loop' strips all drift, 'xz' keeps the vertical motion (jumps, landings)
@@ -90,7 +244,7 @@ export const loadVrmPack = () => (packPromise ||= Promise.all([
   fetch(`${BASE}anims/vrm.bin`).then((r) => { if (!r.ok) throw new Error(`vrm.bin ${r.status}`); return r.arrayBuffer(); }),
 ]).then(([meta, bin]) => ({ meta, bin })).catch((e) => { packPromise = null; throw e; }));
 
-const _v = new THREE.Vector3();
+const _v = new THREE.Vector3(), _gm = new THREE.Matrix4(), _sm = new THREE.Matrix4();
 
 export function retarget(pack, vrm, name, mode, file = name) {
   let curve = null;
@@ -197,6 +351,7 @@ export function inkOutline(vrm) {
     const l = new THREE.SkinnedMesh(o.geometry, Array.isArray(o.material) ? out : out[0]);
     l.name = `${o.name}_ink`;
     l.userData.ink = true;
+    l.userData.part = o.userData.part;
     l.bind(o.skeleton, o.bindMatrix);
     l.bindMode = o.bindMode;
     l.position.copy(o.position); l.quaternion.copy(o.quaternion); l.scale.copy(o.scale);
@@ -211,21 +366,8 @@ export class VrmChar {
   // def: a CHARACTERS entry; outfit: one of its outfits (default: the first)
   static async load(def, outfit, onProgress) {
     outfit = outfit || def.outfits[0];
-    const loader = new GLTFLoader();
-    loader.register((p) => new VRMLoaderPlugin(p));
     const packP = loadVrmPack();
-    const gltf = await loader.loadAsync(BASE + outfit.file, (e) => onProgress?.(e.total ? e.loaded / e.total : 0));
-    const vrm = gltf.userData.vrm;
-    VRMUtils.removeUnnecessaryVertices(gltf.scene);
-    VRMUtils.combineSkeletons?.(gltf.scene);
-    VRMUtils.rotateVRM0(vrm);             // VRM 0.x faces -Z; face +Z like everything else
-    vrm.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
-    // one draw per material, not one per piece (a VRoid head of hair is ~100 pieces of one material on one
-    // skeleton); the face keeps its own meshes for the expressions
-    vrm.scene.updateMatrixWorld(true);
-    try { mergeByMaterial(vrm.scene, true); } catch (e) { console.warn('vrm merge failed', e); }
-    try { inkOutline(vrm); } catch (e) { console.warn('vrm outline failed', e); }
-    vrm.scene.updateMatrixWorld(true);
+    const vrm = await loadModel(outfit.file, onProgress);
     const pack = await packP;
     const c = new VrmChar(def, vrm);
     c.outfit = outfit;
@@ -245,6 +387,25 @@ export class VrmChar {
     return c;
   }
 
+  // a character as the wardrobe left it: its outfit (or one borrowed, with this character's own head on it), hair
+  // (its own or another's), colours, height and build, and accessories
+  static async loadLook(def, look = {}, onProgress) {
+    const { outfit, from } = resolveOutfit(def, look.outfit);
+    const hairDef = look.hairFrom && look.hairFrom !== def.id ? CHARACTERS.find((c) => c.id === look.hairFrom) : null;
+    const hairOnBody = hairDef && from && hairDef.id === from.id;     // the borrowed outfit's own hair
+    const [c, head, hair] = await Promise.all([
+      VrmChar.load(def, outfit, onProgress),
+      from ? loadModel(def.outfits[0].file) : null,
+      hairDef && !hairOnBody ? loadModel(hairDef.outfits[0].file) : null,
+    ]);
+    const hide = new Set();
+    if (head) { c.addGraft(head, new Set(hair || hairOnBody ? ['face'] : ['face', 'hair'])); hide.add('face'); if (!hairOnBody) hide.add('hair'); }
+    if (hair) { c.addGraft(hair, new Set(['hair'])); hide.add('hair'); }
+    c.hideParts(hide);
+    c.applyLook(look);
+    return c;
+  }
+
   constructor(def, vrm) {
     this.def = def;
     this.vrm = vrm;
@@ -255,6 +416,9 @@ export class VrmChar {
     this.current = null; this.currentName = '';
     const box = new THREE.Box3().setFromObject(vrm.scene);
     this.height = box.max.y - box.min.y;
+    this.baseHeight = this.height;
+    this.grafts = [];
+    this.acc = null;
   }
 
   addClip(name, clip) {
@@ -281,10 +445,113 @@ export class VrmChar {
     this.mixer.update(dt);
     this.onPose?.(dt);                // overrides on the normalized bones (sword grip) before they reach the mesh
     this.vrm.update(dt);              // humanoid -> raw bones, spring-bone hair and cloth, expressions
+    if (this.grafts.length) this.syncGrafts(dt);
+  }
+
+  // ---- grafts: another model's head parts riding this body's head ----
+  // The donor stays in its rest pose; a holder carries it so its head pivot sits on this head's pivot (scaled to this
+  // face's size) and turns with it. Its own spring bones still swing its hair, against this body's colliders.
+  addGraft(vrm, show) {
+    const R = this.vrm.rest, D = vrm.rest;
+    if (!R || !D) return;
+    const s = R.size / D.size;
+    vrm.scene.traverse((o) => { if (o.isMesh && o.userData.part) o.visible = show.has(o.userData.part); });
+    const G = new THREE.Group();
+    G.matrixAutoUpdate = false;
+    G.add(vrm.scene);
+    this.root.add(G);
+    const A = new THREE.Matrix4().makeTranslation(R.hp.x, R.hp.y, R.hp.z)
+      .multiply(new THREE.Matrix4().makeScale(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(-D.hp.x, -D.hp.y, -D.hp.z));
+    const K = R.headM.clone().invert().multiply(A);
+    const own = this.vrm.springBoneManager;
+    if (vrm.springBoneManager && own) for (const j of vrm.springBoneManager.joints) j.colliderGroups = own.colliderGroups;
+    this.grafts.push({ vrm, G, K, s, show, fresh: true });
+  }
+  hideParts(parts) {
+    this.vrm.scene.traverse((o) => { if (o.isMesh && o.userData.part) o.visible = !parts.has(o.userData.part); });
+  }
+  syncGrafts(dt) {
+    const head = (this.headRaw ||= this.vrm.humanoid.getRawBoneNode('head'));
+    head.updateWorldMatrix(true, false);
+    _gm.copy(this.root.matrixWorld).invert().multiply(head.matrixWorld);
+    const em = this.vrm.expressionManager;
+    for (const g of this.grafts) {
+      g.G.matrix.multiplyMatrices(_gm, g.K);
+      g.G.updateMatrixWorld(true);
+      const gem = g.vrm.expressionManager;
+      if (em && gem && g.show.has('face')) for (const e of em.expressions) if (gem.getExpression(e.expressionName)) gem.setValue(e.expressionName, em.getValue(e.expressionName) || 0);
+      g.vrm.update(g.fresh ? 0 : dt);
+      if (g.fresh) { g.vrm.springBoneManager?.reset(); g.fresh = false; }
+    }
+  }
+  // the head that shows: its face and hair boxes (round the head pivot) and its fit, whichever model they come from
+  headFit() {
+    const R = this.vrm.rest;
+    const fit = { face: R.face, hair: R.hair, eyeY: R.eyeY, halfW: R.halfW, frontZ: R.frontZ, hairTop: R.hairTop };
+    for (const g of this.grafts) {
+      const D = g.vrm.rest, s = g.s;
+      if (g.show.has('face')) Object.assign(fit, { face: D.face.clone().applyMatrix4(_sm.makeScale(s, s, s)), eyeY: D.eyeY * s, halfW: D.halfW * s, frontZ: D.frontZ * s });
+      if (g.show.has('hair')) Object.assign(fit, { hair: D.hair.clone().applyMatrix4(_sm.makeScale(s, s, s)), hairTop: D.hairTop * s });
+    }
+    return fit;
+  }
+
+  // ---- the rest of a look: colours, height and build, accessories ----
+  // which colour rows mean anything for what's shown (models not exported from VRoid don't name their materials)
+  colourable() {
+    const k = new Set();
+    for (const v of [this.vrm, ...this.grafts.map((g) => g.vrm)]) v.scene.traverse((o) => {
+      if (!o.isMesh || o.userData.ink || !o.visible) return;
+      for (const m of [].concat(o.material)) if (m?.isShaderMaterial) for (const kind in KINDS) if (KINDS[kind](m, o)) k.add(kind);
+    });
+    return k;
+  }
+  applyLook(look = {}) {
+    for (const v of [this.vrm, ...this.grafts.map((g) => g.vrm)]) applyColours(v, look);
+    this.setShape(look.height || 1, look.build || 1);
+    this.setAccessories(look.acc || {}, look.accCol || null);
+  }
+  // height scales the whole figure; build widens the chest and shoulders (the chest grows, the neck and shoulders
+  // shrink back by as much, so the head and arms keep their size: uniform scales, so nothing shears as it moves)
+  setShape(height = 1, build = 1) {
+    this.vrm.scene.scale.setScalar(height);
+    this.height = this.baseHeight * height;
+    const raw = (n) => this.vrm.humanoid.getRawBoneNode(n);
+    const chest = raw('chest') || raw('spine');
+    if (!chest) return;
+    chest.scale.setScalar(build);
+    const inv = 1 / build;
+    raw('neck')?.scale.setScalar(inv);
+    for (const side of ['left', 'right']) (raw(side + 'Shoulder') || raw(side + 'UpperArm'))?.scale.setScalar(inv);
+  }
+  setAccessories(acc = {}, col = null) {
+    const sig = JSON.stringify([acc, col]);
+    if (this.acc?.sig === sig) return;
+    this.acc?.dispose();
+    this.acc = null;
+    if (!this.vrm.rest || !Object.values(acc).some(Boolean)) return;
+    const raw = (n) => this.vrm.humanoid.getRawBoneNode(n);
+    const R = this.vrm.rest;
+    // anchors on the head and chest whose axes are the character's own (+Z forward, +Y up), at each bone's pivot
+    const anchor = (bone, M, p) => {
+      const a = new THREE.Group();
+      a.matrixAutoUpdate = false;
+      a.matrix.copy(M).invert().multiply(_sm.makeTranslation(p.x, p.y, p.z));
+      bone.add(a);
+      return a;
+    };
+    const head = anchor(raw('head'), R.headM, R.hp);
+    const chest = anchor(raw('upperChest') || raw('chest') || raw('spine'), R.chestM, R.cp);
+    const built = buildAccessories(acc, col, { head: this.headFit(), chest: R });
+    for (const o of built.head) head.add(o);
+    for (const o of built.chest) chest.add(o);
+    this.acc = { sig, dispose: () => { for (const a of [head, chest]) { a.removeFromParent(); a.traverse((o) => { o.geometry?.dispose(); }); } built.dispose(); } };
   }
 
   dispose() {
     this.root.removeFromParent();
+    this.acc?.dispose();
+    for (const g of this.grafts) VRMUtils.deepDispose(g.vrm.scene);
     VRMUtils.deepDispose(this.vrm.scene);
   }
 }

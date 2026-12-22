@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-22
+
+### Added
+- Eleven new characters in Eden's wardrobe, all free VRoid Hub models whose authors allow avatar use, commercial use, redistribution and changes: Ao (with two outfits, Stylish and Gal), Clara Eterna, M9-200, Akane, Himari, Nemesia, Tsunoko, the Jiangshi Maid, TBB, Actor5 and Actor3. Each is credited in `public/characters/CREDITS.txt`. They're slimmed for the web (about 225 MB down to 42 MB), and their wardrobe portraits were rendered in game.
+- You can now customise your character in the wardrobe:
+  - Borrow any character's outfit. Your character's own head (face and hair) goes onto it, scaled to fit.
+  - Wear any character's hair. Its spring bones still swing it, and it keeps clear of your shoulders.
+  - Pick outfit, hair, eye and skin colours from presets, or any colour at all. Skin is retoned, so its shading and blush stay.
+  - Set height (90% to 110%) and build (slim to broad shoulders and chest).
+  - Add accessories, modelled in game and fitted to each head: a cap, beanie, headphones or cat ears, glasses or shades, hoop or stud earrings, and a backpack, in any colour.
+  - Each character keeps its own look, and the squad on Earth wears it too. RESET THIS LOOK puts a character back as it was.
+
+### Changed
+- Kuro is now the default character until you pick someone in the wardrobe. A pick made before this version isn't remembered, so you start as Kuro once, and your next pick is saved. Saved outfits and colours are kept.
+- Colour rows a model can't use (models not exported from VRoid don't name their materials) are hidden for that model.
+
 ## [0.7.1] - 2026-12-22
 
 ### Fixed
@@ -489,7 +505,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.5.0...v0.6.0

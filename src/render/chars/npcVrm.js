@@ -51,7 +51,7 @@ export function mergeByMaterial(root, keepShapes = false) {
     if (keepShapes && Object.keys(o.geometry.morphAttributes || {}).length) return;
     let mat = o.material;
     if (Array.isArray(mat)) mat = mat.find((m) => !m.isOutline) || mat[0]; // MToon's own outline: the ink twin replaces it
-    const key = `${mat.uuid}|${o.skeleton.uuid}|${o.bindMatrix.elements.map((x) => x.toFixed(4)).join(',')}|${o.matrixWorld.elements.map((x) => x.toFixed(4)).join(',')}`;
+    const key = `${o.userData.part || ''}|${mat.uuid}|${o.skeleton.uuid}|${o.bindMatrix.elements.map((x) => x.toFixed(4)).join(',')}|${o.matrixWorld.elements.map((x) => x.toFixed(4)).join(',')}`;
     let g = groups.get(key); if (!g) groups.set(key, (g = { mat, meshes: [] }));
     g.meshes.push(o);
   });
@@ -72,6 +72,7 @@ export function mergeByMaterial(root, keepShapes = false) {
     geo.computeBoundingSphere();
     const m = new THREE.SkinnedMesh(geo, mat);
     m.name = first.name + '_npc';
+    m.userData.part = first.userData.part;
     m.position.copy(first.position); m.quaternion.copy(first.quaternion); m.scale.copy(first.scale);
     m.bind(first.skeleton, first.bindMatrix);
     m.bindMode = first.bindMode;
