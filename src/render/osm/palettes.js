@@ -33,3 +33,8 @@ export const ZINC = lin([0.42, 0.47, 0.53]), CHIMNEY = lin([0.78, 0.6, 0.48]);
 export const ROOFS_PITCHED = [[0.62, 0.3, 0.22], [0.3, 0.33, 0.38], [0.44, 0.3, 0.24], [0.36, 0.42, 0.5], [0.52, 0.52, 0.5]];
 export const ROOFS_FLAT = [[0.7, 0.71, 0.72], [0.62, 0.63, 0.64], [0.78, 0.78, 0.76], [0.58, 0.6, 0.62]].map(lin);
 for (let i = 0; i < ROOFS_PITCHED.length; i++) ROOFS_PITCHED[i] = lin(ROOFS_PITCHED[i]);
+
+// THE KERB KIT (sRGB hex): the kerb stones, the gutter strip on the road side of them, its drain grates and the
+// white guard-pipe rail. Shibuya's survey streets (scripts/plateau/streetDetail.mjs, plateauWorker.js) and every other
+// city's map streets (osmWorker.js, kerbKit.js) are built from the same pieces, in the same colours
+export const KIT = { kerb: 0xc9c6bf, gutter: 0xb3b0a8, grate: 0x2e2d2b, rail: 0xefefeb };

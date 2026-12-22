@@ -819,6 +819,11 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const mg = new Buf();
   const nodes = new Map(); // junction key → { x, z, hw, sw, cls, lanes, flags }: a disc fills the wedge gaps there
   const walk = new Buf();
+  // THE KERB KIT: Shibuya's kerb stones, gutter strips, drain grates and (in Japan) white guard-pipe rails, along
+  // every kerbed city street. s: per stretch of kerb [road edge vertex at either end, pavement's kerb-side vertex at
+  // either end, its outer vertex at either end, flags (1 gutter, 2 rail, 4 the rail starts here), pavement width cm];
+  // g: the grates [stretch, how far along it]
+  const kit = { s: new Buf(), g: new Buf() };
   const lines = [];
   // props: [type, x, z, rotY, scale, seed]: 0 tree, 1 conifer, 2 street lamp, 3 utility pole, 4 shrub; from 5 on the
   // scale slot carries the surface lift instead (see ITEM in streetProps.js for the full list)
@@ -1264,8 +1269,10 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       }
       // lower: drop below the lift, a number or (piece, i) => number
       const ribbon = (w0, w1, kindV, into, uvAcross, lower = kindV === 0 ? rdrop : kindV === 3 ? 0.06 : 0.035) => {
+        const starts = []; // (each piece's first vertex: two per point, at w0 then w1)
         for (const pc of pieces) {
           const s = pos.length / 3;
+          starts.push(s);
           for (let i = pc.i0; i <= pc.i1; i++) {
             const x = pts[i * 2], z = pts[i * 2 + 1];
             const nx = nrmAt[i * 2], nz = nrmAt[i * 2 + 1];
@@ -1283,6 +1290,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             if (i > pc.i0) { const q = s + (i - 1 - pc.i0) * 2; if (w0 > w1) into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); else into.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
           }
         }
+        return starts;
       };
       // a vertical strip along offset w: from top(piece, i) (the pavement) to `bottom` (drop below the lift: rdrop the
       // road, ROAD_SKIRT the ground). Both windings, so it shows from either side; skipped where the two meet (dropped kerb)
@@ -1308,6 +1316,31 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             prev = tp;
           }
         }
+      };
+      // the kerb kit along one side (sd: 1 the +normal side, -1 the other): what Shibuya's survey streets get
+      // (scripts/plateau/streetDetail.mjs), one record per stretch of kerb, which the layer builds into kerb stones,
+      // gutter, grates and rails around you (kerbKit.js) from the road and pavement vertices as it placed them. The
+      // gutter and its grates stop where the kerb drops for a crossing; the guard-pipe rail (Japan's main streets) runs
+      // only where the kerb is up at full height, so it stops short of every junction
+      const kerbKit = (sd, roadS, paveS) => {
+        const ro = sd > 0 ? 0 : 1, pk = sd > 0 ? 1 : 0, side = sd > 0 ? 0 : 1, rails = region.asia && cls <= 4; // (Japan's main streets)
+        let grate = 6, prevRail = false;
+        pieces.forEach((pc, p) => {
+          const RV = (i) => roadS[p] + (i - pc.i0) * 2 + ro, PV = (i) => paveS[p] + (i - pc.i0) * 2 + pk, OV = (i) => paveS[p] + (i - pc.i0) * 2 + 1 - pk;
+          for (let i = pc.i0; i < pc.i1; i++) {
+            const j = i + 1, L = run[j] - run[i];
+            if (L < 0.05) continue;
+            // (a side street's mouth: no kerb across it)
+            if (prof && (prof[i][side + 2] || prof[j][side + 2])) { prevRail = false; continue; }
+            const dj = Math.min(...jnAt(pc, i), ...jnAt(pc, j)), gut = dj >= KERB_DROP[0], rail = rails && dj >= KERB_DROP[1] - 0.01 && L <= 40;
+            const seg = kit.s.length / 8;
+            kit.s.push(RV(i), RV(j), PV(i), PV(j), OV(i), OV(j), (gut ? 1 : 0) | (rail ? 2 : 0) | (rail && !prevRail ? 4 : 0), Math.round(sw * 100));
+            if (gut) { for (; grate < run[j]; grate += 12) if (grate >= run[i]) kit.g.push(seg, (grate - run[i]) / L); }
+            else grate = Math.max(grate, run[j] + 3);
+            prevRail = rail;
+          }
+          prevRail = false;
+        });
       };
       const c0 = pos.length / 3;
       // a bridge's body, in concrete (kind 4): a slab under the deck, its edges, and a parapet along both sides. Where
@@ -1364,7 +1397,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           }
         }
       }
-      ribbon(hw, -hw, kd, idx, [0, 1]);
+      const roadS = ribbon(hw, -hw, kd, idx, [0, 1]);
       if (bridge && rz) {
         for (let i = 0; i < n * 2; i++) deck.push(c0 + i, LI, i >> 1);
         bridgeBody(LI);
@@ -1383,7 +1416,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       };
       if (walked) {
         const lp = lift(2), lm = lift(3);
-        ribbon(hw + sw, hw, 3, walk, [sw, 0], lp); ribbon(-hw, -hw - sw, 3, walk, [0, sw], lm);
+        const paveP = ribbon(hw + sw, hw, 3, walk, [sw, 0], lp), paveM = ribbon(-hw, -hw - sw, 3, walk, [0, sw], lm);
+        if (!bridge && !(up > 0.15)) { kerbKit(1, roadS, paveP); kerbKit(-1, roadS, paveM); }
         // the kerb faces: road level up to the pavement along the inner edge, and the outer edge down to the ground
         face(hw, lp, rdrop, walk, 0); face(-hw, lm, rdrop, walk, 0);
         if (up > 0.15) { // raised: a retaining wall
@@ -1622,6 +1656,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     crossings: EL ? EL.crossings.flatMap(([kk, d]) => (lineOf.has(kk) ? [lineOf.get(kk), d] : [])) : [],
     pos: pos.f32(), uv: uv.f32(), geo: geo.f32(), kind: new Float32Array(kind.a), rd: rd.f32(), jn: jn.f32(),
     idx: walk.u32(), walkCount, lines, items, wires, spans,
+    kit: kit.s.length ? { s: kit.s.u32(), g: kit.g.f32() } : null,
   };
 }
 
@@ -1885,7 +1920,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
     const prevS = { 1: -1, [-1]: -1 }; // the last piece on each side of this road
     for (const sd0 of asia ? [1, -1] : [0]) for (let d = (asia ? 3 : 8) + R() * (asia ? 6 : 14); d < L.total - 6; d += asia ? 5.5 + R() * 4.5 : 16 + R() * 18) {
       if (nearJ(d)) continue;
-      const side = sd0 || (R() < 0.5 ? 1 : -1), p = pointAt(P, run, d), off = L.hw + 0.45; // (East Asia: each side its own run)
+      const side = sd0 || (R() < 0.5 ? 1 : -1), p = pointAt(P, run, d), off = L.hw + (asia ? 0.65 : 0.45); // (East Asia: each side its own run; behind the kerb's rail)
       const nx = p.nx * side, nz = p.nz * side, x = p.x + nx * off, z = p.z + nz * off;
       const dx = -p.nz, dz = p.nx; // along the road
       let r = R();
@@ -1896,20 +1931,11 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
         const kd = kind(r);
         if (kd === prevS[side]) continue;
         prevS[side] = kd;
+        // (the kerb itself carries the kerb kit's guard-pipe rail now, the whole way between junctions: no fence
+        // panels or kerb posts of the prop kit on it as well)
+        if (kd <= 1) continue;
         const ra = Math.atan2(-dz, dx);
-        if (kd === 0) { // a run of guard fence, 2-5 panels, stopping short of the next junction
-          const np = 2 + Math.floor(R() * 4), o2 = L.hw + 0.28;
-          let k2 = 0;
-          for (; k2 < np && !nearJ(d + k2 * 2.02 + 1); k2++) {
-            const q = pointAt(P, run, d + k2 * 2.02 + 1);
-            place(IT.rail, q.x + q.nx * side * o2, q.z + q.nz * side * o2, Math.atan2(q.nx, q.nz), 0.9);
-          }
-          d += k2 * 2.02;
-        } else if (kd === 1) { // a row of kerb posts
-          const np = 3 + Math.floor(R() * 3), o2 = L.hw + 0.22;
-          for (let k2 = 0; k2 < np; k2++) { const q = pointAt(P, run, d + k2 * 1.4); place(IT.delin, q.x + q.nx * side * o2, q.z + q.nz * side * o2, 0, 0.12); }
-          d += np * 1.4;
-        } else if (kd === 2) place(IT.signpost, x, z, Math.atan2(dx, dz) + (R() < 0.5 ? Math.PI : 0), 0.2);
+        if (kd === 2) place(IT.signpost, x, z, Math.atan2(dx, dz) + (R() < 0.5 ? Math.PI : 0), 0.2);
         else if (kd === 3) place(IT.planterL, x + nx * 0.15, z + nz * 0.15, ra, 0.95);
         else if (kd === 4) place(IT.cabinet, x + nx * 0.1, z + nz * 0.1, Math.atan2(-nx, -nz), 0.55);
         else if (kd === 5) place(IT.bench, x + nx * 0.45, z + nz * 0.45, Math.atan2(nx, nz), 0.95);
@@ -1959,7 +1985,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
           if (t === prev) t = FILL[(FILL.indexOf(t) + 1) % FILL.length];
           const back = Math.atan2(-nx, -nz); // (its front to the road)
           const rot = t === IT.bike || t === IT.bikeB ? back + Math.PI / 2 : t === IT.plants || t === IT.plantT ? R() * 6.28 : back;
-          for (const o2 of t === IT.delin ? [0.22] : [L.sw - 0.45, L.sw * 0.5, 0.45]) {
+          for (const o2 of t === IT.delin ? [0.22] : [L.sw - 0.45, L.sw * 0.5, 0.45 + FR[t]]) { // (the kerb's last: clear of its rail)
             const x = p.x + nx * (L.hw + o2), z = p.z + nz * (L.hw + o2);
             if (place(t, x, z, rot, FR[t])) { mark(x, z); prev = t; break; }
           }
@@ -2130,7 +2156,7 @@ self.onmessage = async (e) => {
     const water = waterMask(vt.layers.water, S);
     const transfer = [urban.buffer];
     if (water) transfer.push(water.buffer);
-    for (const o of [b, rd]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
+    for (const o of [b, rd, rd?.kit]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     // the railway underground, its walkways and the stations (railWorker.js)
     const rail = railways(vt, S, S / EXT);
     self.postMessage({ id, b, rd, region, dense, urban, water, rail }, transfer);
