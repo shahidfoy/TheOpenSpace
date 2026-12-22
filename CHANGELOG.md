@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-22
+
+### Fixed
+- On Earth, squad-mates loading in the background just after you land no longer make the game hitch. Loading a character used to block the game for 100–300 ms two or three times. Across all eleven new characters there are now three short stalls in total, the longest about 150 ms.
+  - The steps after the model file is read (cleaning, tagging, merging, outlines, measuring, and fitting each animation) now hand the frame back between them.
+  - The shadow shaders are compiled in the background ahead of time from stand-ins three.js maps to the same programs. Before, they were built in one 100 ms block when the shadow was first drawn.
+  - Textures upload a few per frame.
+  - Swapping to a squad-mate still compiles nothing new.
+- Hair now moves with the character. Every VRoid model ties its hair springs to its own root, which cancels the character's movement, so a long braid like Clara's hung stiff while running.
+  - Hair hangs straight when standing, with a slight sway.
+  - On a run it flows out behind (Clara's braid at about 48°, 59° on a sprint).
+  - It swims: a gentle wave runs from the roots to the tips, side to side, like a fish through water, more the faster you go.
+  - The flow comes from a wind against the body's own speed, so it turns with you. Swinging the mouse mid-run sways the braid up to about 35°, where it used to sling it right round. A fast swing standing still moves it about 17°.
+  - A teleport, a squad swap or the street's floating origin doesn't whip it.
+- Hair no longer sinks into the body or clothes. Models only gave their hair colliders on the head, chest and arms, set inside the clothes, so Clara's coat and frills showed through her braid.
+  - Each character now gets capsules for the hair only: up the back (hips, spine, chest) and down each thigh and shin. They're sized from that model's own body and clothes; on the back that's what lies behind the middle line, where long hair falls.
+  - Each strand below the neck collides at its real thickness, measured from the hair mesh, rather than the few centimetres VRoid gives it. A braid now rests on the coat rather than sinking into it.
+
 ## [0.8.2] - 2026-12-22
 
 ### Fixed
@@ -516,7 +534,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.3...HEAD
+[0.8.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.1...v0.8.0

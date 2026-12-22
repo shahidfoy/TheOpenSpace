@@ -1,12 +1,24 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VRMLoaderPlugin, VRMUtils, VRMSpringBoneCollider, VRMSpringBoneColliderShapeCapsule } from '@pixiv/three-vrm';
 import { retargetKatanaVrm } from './katana.js';
 import { Hand } from './handIK.js';
 import { mergeByMaterial } from './npcVrm.js';
 import { buildAccessories } from './accessories.js';
 
-const WARM = { mat: null, rt: null }; // (shared by every warm-up)
+const WARM = { rt: null }; // (shared by every warm-up)
+// how much of the body's speed the hair feels; how much of each frame's turn (at 60 fps); the most turn it feels (rad)
+const SPRING_FLOW = 0.04, SPRING_TURN = 0.12, SPRING_TURN_MAX = 0.2;
+// the wind on a run: gravity added per m/s of the body's speed (up to SPRING_WIND_MAX m/s), and how fast the speed it
+// follows catches up with the body's (1/s)
+const SPRING_WIND = 0.05, SPRING_WIND_MAX = 9, SPRING_VEL_EASE = 6;
+// the swim: its side-to-side push at a run, how often it beats (Hz), and how far it lags per joint down a chain (rad)
+const SWIM_AMP = 0.22, SWIM_HZ = 1.4, SWIM_PHASE = 0.7;
+const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sw = new THREE.Vector3(), _sr = new THREE.Vector3(), _sq = new THREE.Quaternion();
+// hand the main thread back for a frame between the heavy steps of a load, so a character loading in the
+// background (a squad-mate on Earth) costs a few short stalls rather than one long one
+const breathe = () => (globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise((r) => setTimeout(r, 0)));
+const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide }; // (as three's shadow pass)
 
 // Playable VRM characters (VRoid Hub models, see public/characters/CREDITS.txt) animated with Mixamo clips retargeted
 // at load time onto the VRM humanoid. The retarget follows three-vrm's Mixamo example: every Mixamo bone's rotation
@@ -190,23 +202,141 @@ function measureRest(vrm) {
 }
 
 // a VRM ready to show: turned to face +Z, merged per material and part, inked, its parts tagged and its rest measured
+// The hair's springs only collide with what the model's author gave them, which for a VRoid is the head, neck,
+// chest and arms, set inside the clothes: a braid or long hair sinks into the coat on the back, the skirt and the
+// legs. This adds capsules up the back (hips, spine, chest) and down each thigh and shin, for the hair's joints
+// only, sized from the model's own body and clothes at rest: on the torso from what's behind its middle line,
+// where long hair falls (so the hair rests on the coat, not in it), on the legs from all round.
+const BACK_CHAIN = ['hips', 'spine', 'chest', 'upperChest', 'neck'];
+const LEG_SEGS = [ // [owner bone, from, to]
+  ['leftUpperLeg', 'leftUpperLeg', 'leftLowerLeg'], ['rightUpperLeg', 'rightUpperLeg', 'rightLowerLeg'],
+  ['leftLowerLeg', 'leftLowerLeg', 'leftFoot'], ['rightLowerLeg', 'rightLowerLeg', 'rightFoot'],
+];
+const HAIR_MARGIN = 0.015; // (a strand is thicker than its joint's own collision sphere)
+function bodyColliders(vrm) {
+  const sbm = vrm.springBoneManager, H = vrm.humanoid;
+  if (!sbm) return;
+  const raw = (b) => H.getRawBoneNode(b);
+  const head = raw('head');
+  if (!head) return;
+  // the segments: [owner, from, to, back only]
+  const segs = [];
+  if (raw('leftUpperLeg') && raw('rightUpperLeg')) segs.push(['hips', 'leftUpperLeg', 'rightUpperLeg', true]);
+  const chain = BACK_CHAIN.filter((b) => raw(b));
+  for (let i = 0; i + 1 < chain.length; i++) segs.push([chain[i], chain[i], chain[i + 1], true]);
+  for (const s of LEG_SEGS) if (s.every((b) => raw(b))) segs.push([...s, false]);
+  // each raw bone → the humanoid bone it hangs from (skirt and coat bones → the hips, the spine or a thigh)
+  const human = new Set();
+  for (const n of Object.values(H.rawHumanBones || {})) if (n?.node) human.add(n.node);
+  const ownerOf = (bone) => { for (let o = bone; o; o = o.parent) if (human.has(o)) return o; return null; };
+  const owners = new Map(segs.map(([o]) => [raw(o), []]));
+  const v = new THREE.Vector3();
+  vrm.scene.updateMatrixWorld(true);
+  vrm.scene.traverse((m) => {
+    if (!m.isSkinnedMesh || m.userData.part !== 'body') return;
+    const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight, n = si.count;
+    const step = Math.max(1, Math.round(n / 8000));
+    for (let i = 0; i < n; i += step) {
+      let best = -1, bw = 0;
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
+      const list = owners.get(ownerOf(m.skeleton.bones[best]));
+      if (!list) continue;
+      m.getVertexPosition(i, v);
+      list.push(v.clone().applyMatrix4(m.matrixWorld));
+    }
+  });
+  const group = { colliders: [], name: 'body (added)' };
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), AB = new THREE.Vector3(), q = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const [o, a, b, back] of segs) {
+    const bone = raw(o);
+    raw(a).getWorldPosition(A); raw(b).getWorldPosition(B); AB.subVectors(B, A);
+    const L2 = AB.lengthSq() || 1, d = [];
+    for (const p of owners.get(bone)) {
+      const t = q.subVectors(p, A).dot(AB) / L2;
+      if (t < 0 || t > 1) continue;
+      c.copy(A).addScaledVector(AB, t);
+      // (the model faces +z: its back is -z, its middle line x = the axis's)
+      if (back && (p.z > c.z || Math.abs(p.x - c.x) > 0.07)) continue;
+      d.push(c.distanceTo(p));
+    }
+    if (d.length < 12) continue;
+    d.sort((x, y) => x - y);
+    const radius = Math.min(0.26, Math.max(0.035, d[Math.floor(d.length * (back ? 0.92 : 0.8))] + HAIR_MARGIN));
+    const inv = bone.matrixWorld.clone().invert();
+    const shape = new VRMSpringBoneColliderShapeCapsule({ radius, offset: A.clone().applyMatrix4(inv), tail: B.clone().applyMatrix4(inv) });
+    const col = new VRMSpringBoneCollider(shape);
+    col.name = `bodyCollider_${o}`;
+    bone.add(col);
+    group.colliders.push(col);
+  }
+  if (!group.colliders.length) return;
+  const underHead = (bone) => { for (let o = bone; o; o = o.parent) if (o === head) return true; return false; };
+  const hairJoints = [...sbm.joints].filter((j) => underHead(j.bone));
+  for (const j of hairJoints) j.colliderGroups = [...(j.colliderGroups || []), group];
+  hairThickness(vrm, hairJoints);
+}
+
+// A joint collides as a sphere round its bone, but a braid is far thicker than the radius VRoid gives it (a few cm):
+// the strand itself sank into the coat while its bone stayed out. Each joint below the neck (long hair, not the
+// fringe round the face) takes the thickness of the hair it carries, measured from the mesh at rest.
+function hairThickness(vrm, joints) {
+  const neck = vrm.humanoid.getRawBoneNode('neck');
+  if (!neck) return;
+  const neckY = neck.getWorldPosition(new THREE.Vector3()).y;
+  const byBone = new Map();
+  for (const j of joints) {
+    const child = j.child || j.bone.children.find((o) => o.isBone);
+    const A = j.bone.getWorldPosition(new THREE.Vector3());
+    if (!child || A.y > neckY) continue;
+    byBone.set(j.bone, { j, A, B: child.getWorldPosition(new THREE.Vector3()), d: [] });
+  }
+  if (!byBone.size) return;
+  const v = new THREE.Vector3(), q = new THREE.Vector3(), AB = new THREE.Vector3();
+  vrm.scene.traverse((m) => {
+    if (!m.isSkinnedMesh || m.userData.part !== 'hair') return;
+    const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight, n = si.count;
+    const step = Math.max(1, Math.round(n / 8000));
+    for (let i = 0; i < n; i += step) {
+      let best = -1, bw = 0;
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
+      const e = byBone.get(m.skeleton.bones[best]);
+      if (!e) continue;
+      m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
+      AB.subVectors(e.B, e.A);
+      const t = Math.max(0, Math.min(1, q.subVectors(v, e.A).dot(AB) / (AB.lengthSq() || 1)));
+      e.d.push(q.copy(e.A).addScaledVector(AB, t).distanceTo(v));
+    }
+  });
+  for (const { j, d } of byBone.values()) {
+    if (d.length < 8) continue;
+    d.sort((x, y) => x - y);
+    j.settings.hitRadius = Math.max(j.settings.hitRadius, Math.min(0.07, d[Math.floor(d.length * 0.75)]));
+  }
+}
+
 export async function loadModel(file, onProgress) {
   const loader = new GLTFLoader();
   loader.register((p) => new VRMLoaderPlugin(p));
   const gltf = await loader.loadAsync(BASE + file, (e) => onProgress?.(e.total ? e.loaded / e.total : 0));
   const vrm = gltf.userData.vrm;
+  await breathe();
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  await breathe();
   VRMUtils.combineSkeletons?.(gltf.scene);
   VRMUtils.rotateVRM0(vrm);             // VRM 0.x faces -Z; face +Z like everything else
   vrm.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   vrm.scene.updateMatrixWorld(true);
   tagParts(vrm);
+  await breathe();
   // one draw per material, not one per piece (a VRoid head of hair is ~100 pieces of one material on one
   // skeleton); the face keeps its own meshes for the expressions
   try { mergeByMaterial(vrm.scene, true); } catch (e) { console.warn('vrm merge failed', e); }
   try { inkOutline(vrm); } catch (e) { console.warn('vrm outline failed', e); }
   vrm.scene.updateMatrixWorld(true);
+  await breathe();
   try { vrm.rest = measureRest(vrm); } catch (e) { console.warn('vrm measure failed', e); }
+  await breathe();
+  try { bodyColliders(vrm); } catch (e) { console.warn('vrm body colliders failed', e); }
   return vrm;
 }
 
@@ -373,8 +503,13 @@ export class VrmChar {
     const pack = await packP;
     const c = new VrmChar(def, vrm);
     c.outfit = outfit;
-    for (const [name, [file, mode]] of Object.entries(CLIPS)) c.addClip(name, retarget(pack, vrm, name, mode, file));
+    let t0 = performance.now();
+    for (const [name, [file, mode]] of Object.entries(CLIPS)) {
+      c.addClip(name, retarget(pack, vrm, name, mode, file));
+      if (performance.now() - t0 > 12) { await breathe(); t0 = performance.now(); }
+    }
     c.addClip('wallrun_m', mirrorClip(c.actions.wallrun.getClip(), vrm, 'wallrun_m'));
+    await breathe();
     // hands, measured on the rest pose: finger grips and where a handle sits in the fist
     const nb = (b) => vrm.humanoid.getNormalizedBoneNode(b);
     c.hands = { left: new Hand(nb, vrm.scene, 'left'), right: new Hand(nb, vrm.scene, 'right') };
@@ -421,6 +556,70 @@ export class VrmChar {
     this.baseHeight = this.height;
     this.grafts = [];
     this.acc = null;
+    // the hair and cloth springs work relative to this, not to the model's own root (VRoid's export setting, which
+    // cancels every move the character makes, so a braid hangs stiff while you run). It goes along with the body
+    // at nearly its speed, so the hair feels a little of each start, stop, jump and turn. The flow on a run is a
+    // wind against the body's own (smoothed) velocity, added to each joint's gravity: it turns with you, so a
+    // swing of the mouse mid-run doesn't sling the hair round the way it was streaming.
+    this.spring = { center: new THREE.Object3D(), last: null, flow: SPRING_FLOW, turn: SPRING_TURN, wind: SPRING_WIND,
+      vel: new THREE.Vector3(), joints: [] };
+    this.springCentre(vrm);
+  }
+
+  // hand vrm's spring joints to this character's trailing centre (the joint moves its tails into the new space)
+  springCentre(vrm) {
+    const m = vrm.springBoneManager;
+    if (!m) return;
+    this.spring.center.updateMatrixWorld(true);
+    const bones = new Set([...m.joints].map((x) => x.bone));
+    for (const j of m.joints) {
+      j.center = this.spring.center;
+      j.g0 = { dir: j.settings.gravityDir.clone(), power: j.settings.gravityPower }; // (its own gravity, before the wind)
+      let depth = 0; // (how far down its chain: the swim wave travels down it)
+      for (let o = j.bone.parent; o && bones.has(o); o = o.parent) depth++;
+      j.depth = depth;
+      this.spring.joints.push(j);
+    }
+  }
+
+  // move the spring centre after the body (before the springs are stepped)
+  trailSprings(dt) {
+    const S = this.spring, C = S.center;
+    this.root.updateWorldMatrix(true, false);
+    const p = _sp.setFromMatrixPosition(this.root.matrixWorld);
+    _sq.setFromRotationMatrix(this.root.matrixWorld);
+    if (!S.last) { C.position.copy(p); C.quaternion.copy(_sq); S.last = p.clone(); }
+    else {
+      const move = _sd.subVectors(p, S.last);
+      // a jump of metres in one frame is a teleport (a respawn, a swap, the street's floating origin): the centre
+      // goes all the way with it, so the hair doesn't whip
+      const tp = move.lengthSq() > 4;
+      C.position.addScaledVector(move, tp ? 1 : 1 - S.flow);
+      if (!tp && dt > 0) S.vel.lerp(_sw.set(move.x / dt, 0, move.z / dt), 1 - Math.exp(-SPRING_VEL_EASE * Math.min(dt, 0.05)));
+      // turns (a flick of the mouse turns the body in a frame or two): the hair feels only a small share of each
+      // frame's turn, and never more than a few degrees of it all told
+      if (dt > 0) C.quaternion.slerp(_sq, 1 - Math.pow(S.turn, Math.min(dt, 0.05) * 60));
+      const lag = C.quaternion.angleTo(_sq);
+      if (lag > SPRING_TURN_MAX) C.quaternion.rotateTowards(_sq, lag - SPRING_TURN_MAX);
+      S.last.copy(p);
+    }
+    C.updateMatrixWorld(true);
+    // the wind: each joint's own gravity, plus a push against the body's speed (capped at a sprint's), plus a wave
+    // that runs from the roots to the tips, side to side across the way you're going: the hair swims, like a fish
+    // through water, more the faster you go (and only a breath of it standing)
+    const sp = S.vel.length(), k = S.wind * Math.min(sp, SPRING_WIND_MAX) / (sp || 1);
+    S.t = (S.t || 0) + Math.min(dt, 0.05) * SWIM_HZ * 2 * Math.PI * (0.6 + 0.4 * Math.min(1, sp / 6));
+    const swim = SWIM_AMP * (0.08 + 0.92 * Math.min(1, sp / 6));
+    if (sp > 0.3) _sr.set(S.vel.z, 0, -S.vel.x).multiplyScalar(1 / sp); // (across the way you're going)
+    else _sr.set(1, 0, 0).applyQuaternion(C.quaternion);
+    for (const j of S.joints) {
+      const g = j.g0;
+      _sw.copy(g.dir).multiplyScalar(g.power).addScaledVector(S.vel, -k);
+      _sw.addScaledVector(_sr, swim * Math.sin(S.t - j.depth * SWIM_PHASE));
+      const len = _sw.length();
+      j.settings.gravityPower = len;
+      if (len > 1e-6) j.settings.gravityDir.copy(_sw).multiplyScalar(1 / len);
+    }
   }
 
   addClip(name, clip) {
@@ -444,6 +643,7 @@ export class VrmChar {
   done() { const a = this.current; return !a || (a.loop === THREE.LoopOnce && a.time >= a.getClip().duration - 1e-3); }
 
   update(dt) {
+    this.trailSprings(dt);
     this.mixer.update(dt);
     this.onPose?.(dt);                // overrides on the normalized bones (sword grip) before they reach the mesh
     this.vrm.update(dt);              // humanoid -> raw bones, spring-bone hair and cloth, expressions
@@ -461,23 +661,37 @@ export class VrmChar {
     this.root.traverse((o) => { if (o.isMesh && o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
     const prev = renderer.getRenderTarget();
     try {
-      // the shadow shaders only compile when a shadow is drawn: draw it once, alone, with a throwaway sun into a
-      // tiny target (one plain material stands in for its own in that pass, so no extra shaders of those)
-      if (renderer.shadowMap.enabled && !this.root.parent) {
-        const s = new THREE.Scene(), sun = new THREE.DirectionalLight();
-        sun.castShadow = true; sun.shadow.mapSize.set(16, 16);
-        s.add(sun, sun.target, this.root);
-        s.overrideMaterial = (WARM.mat ||= new THREE.MeshBasicMaterial());
-        renderer.setRenderTarget((WARM.rt ||= new THREE.WebGLRenderTarget(1, 1)));
-        renderer.render(s, camera);
-        s.remove(this.root);
-        sun.shadow.dispose(); sun.dispose();
-      }
       // (the shaders are made in the call itself, for the target set now; the wait is for the driver to finish them)
       renderer.setRenderTarget(target);
-      const done = renderer.compileAsync(this.root, camera, scene);
+      let done = renderer.compileAsync(this.root, camera, scene);
       renderer.setRenderTarget(prev);
       await done;
+      // the shadow shaders: three makes them the first time a shadow is drawn, and waits for them there. Depth
+      // materials set up the way its shadow pass sets up its own compile to the very same programs, here in the
+      // background (into a render target, as a shadow map is). They're kept until the character goes, so the
+      // programs stay alive until the real shadow pass takes them up.
+      if (renderer.shadowMap.enabled) {
+        const own = [];
+        this.warmMats ||= [];
+        this.root.traverse((o) => {
+          if (!o.isMesh || !o.castShadow || o.customDepthMaterial) return;
+          own.push([o, o.material]);
+          const depth = (m) => {
+            const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+            for (const k of ['visible', 'wireframe', 'alphaMap', 'alphaTest', 'map', 'displacementMap', 'displacementScale', 'displacementBias']) d[k] = m[k];
+            d.side = m.shadowSide != null ? m.shadowSide : SHADOW_SIDE[m.side];
+            this.warmMats.push(d);
+            return d;
+          };
+          o.material = Array.isArray(o.material) ? o.material.map(depth) : depth(o.material);
+        });
+        renderer.setRenderTarget(target || (WARM.rt ||= new THREE.WebGLRenderTarget(1, 1)));
+        try { done = renderer.compileAsync(this.root, camera, scene); } finally {
+          renderer.setRenderTarget(prev);
+          for (const [o, m] of own) o.material = m;
+        }
+        await done;
+      }
     } catch (e) { renderer.setRenderTarget(prev); console.warn('character warm-up failed', e); }
     for (const o of culled) o.frustumCulled = true;
     this.root.visible = vis;
@@ -489,7 +703,11 @@ export class VrmChar {
         for (const k in m.uniforms || {}) if (m.uniforms[k]?.value?.isTexture) seen.add(m.uniforms[k].value);
       }
     });
-    for (const t of seen) renderer.initTexture(t);
+    let t0 = performance.now();
+    for (const t of seen) {
+      renderer.initTexture(t);
+      if (performance.now() - t0 > 6) { await new Promise((r) => setTimeout(r, 0)); t0 = performance.now(); } // (a few a frame)
+    }
   }
 
   // ---- grafts: another model's head parts riding this body's head ----
@@ -509,6 +727,7 @@ export class VrmChar {
     const K = R.headM.clone().invert().multiply(A);
     const own = this.vrm.springBoneManager;
     if (vrm.springBoneManager && own) for (const j of vrm.springBoneManager.joints) j.colliderGroups = own.colliderGroups;
+    this.springCentre(vrm);
     this.grafts.push({ vrm, G, K, s, show, fresh: true });
   }
   hideParts(parts) {
@@ -595,6 +814,7 @@ export class VrmChar {
   dispose() {
     this.root.removeFromParent();
     this.acc?.dispose();
+    for (const m of this.warmMats || []) m.dispose();
     for (const g of this.grafts) VRMUtils.deepDispose(g.vrm.scene);
     VRMUtils.deepDispose(this.vrm.scene);
   }
