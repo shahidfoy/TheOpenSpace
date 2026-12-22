@@ -64,7 +64,7 @@ export class StreetLife {
     this.maxPeds = low ? 60 : 130;
     this.lodFar = 45;
     this.setQuality(view.app?.quality);
-    this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, 170);
+    this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, 260); // (130 walkers, up to 1.7x in the shopping lanes, and the café sitters)
     this.people.near = new NearCrowd(view, this.group); // the nearest few, drawn with the game's own VRM characters
     this.cafes = [];
     this.lightMat = { head: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.6, 3.8) }), tail: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2) }) };
@@ -406,7 +406,7 @@ export class StreetLife {
     const n = e.r.pts.length / 2;
     let dir = Math.random() < 0.5 ? 1 : -1;
     if (e.v + dir < 0 || e.v + dir > n - 1) dir = -dir;
-    if (this.peds.length >= this.maxPeds) return null;
+    if (this.peds.length >= (this.pedCap ?? this.maxPeds)) return null;
     const idle = Math.random() < 0.18;
     const p = {
       r: e.r, v: e.v, dir, t: idle ? 0 : rand(0, 4), side: 0, off: 0,
@@ -419,7 +419,7 @@ export class StreetLife {
     // everyday moments: walkers texting as they go (Tokyo most of all), people on their own taking a call
     if (!idle && Math.random() < (this.asia ? 0.3 : 0.15)) { p.text = true; p.speed *= 0.85; }
     // people standing about often stand in twos, facing each other
-    if (idle && Math.random() < 0.65 && this.peds.length < this.maxPeds) {
+    if (idle && Math.random() < 0.65 && this.peds.length < (this.pedCap ?? this.maxPeds)) {
       const q = { ...p, look: randomLook(this.wardrobe), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
       q.off = p.off + (p.off > 1 ? -0.85 : 0.85);
       p.buddy = q; q.buddy = p;
@@ -473,11 +473,14 @@ export class StreetLife {
     const night = this.osm.U.uNight.value;
     const dense = this.denseAt(fx, fz);
     const wantCars = Math.round(this.maxCars * (dense ? 1 : 0.55) * (1 - 0.25 * night));
-    const wantPeds = Math.round(this.maxPeds * (dense ? 1 : 0.3) * (1 - 0.6 * night));
+    // (in the shopping lanes, more people, nearer you: plateau.js crowdAt)
+    const crowd = this.osm.plateau?.crowdAt?.(fx, fz) ?? 1;
+    this.pedCap = Math.round(this.maxPeds * crowd);
+    const wantPeds = Math.round(this.pedCap * (dense ? 1 : 0.3) * (1 - 0.6 * night));
     // fill up: close by while the street is empty, then further out (where they appear less obviously)
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
     for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
-    for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, 150);
+    for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, crowd > 1 ? 100 : 150);
     this.signals.update(dt, this.osm, this.view.origin, true, fx, fz);
     this.updateCars(dt, fx, fz, night);
     this.updatePeds(dt, fx, fz);

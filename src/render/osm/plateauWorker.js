@@ -7,7 +7,7 @@ import { BAY, WALLS, REGION_WALLS, ROOFS_FLAT } from './palettes.js';
 // surface colours (linear), by the code the converter keeps per vertex
 const s2l = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const lin = (h) => ({ r: s2l(((h >> 16) & 255) / 255), g: s2l(((h >> 8) & 255) / 255), b: s2l((h & 255) / 255) });
-const ROAD_COL = { 1: lin(0x7b7d82), 2: lin(0x808287), 3: lin(0xb9b3a8), 4: lin(0xa39e95) };
+const ROAD_COL = { 1: lin(0x7b7d82), 2: lin(0x808287), 3: lin(0xb9b3a8), 4: lin(0xa39e95), 5: lin(0xaea596) }; // (5: a shopping lane's tiles, warmer than a pavement's)
 const FRN_COL = {
   10: lin(0xf2f2ee), 11: lin(0xf2f2ee), 12: lin(0xf2f2ee), 13: lin(0xf0c419), 14: lin(0xe9e9e4), // markings
   20: lin(0xf2c300), 21: lin(0x3c3a38), 22: lin(0x4a4a4a), 23: lin(0x6f6d68),                     // tactile, manhole, gutter, duct
