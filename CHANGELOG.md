@@ -469,8 +469,7 @@ First public version: real-time solar system, salvage and mining economy, piloti
 Marina Bay area.
 
 [Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.5.0...HEAD
-[0.5.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.11...v0.5.0
-[0.4.11]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...v0.4.11
+[0.5.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...v0.5.0
 [0.4.10]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.7...v0.4.8
