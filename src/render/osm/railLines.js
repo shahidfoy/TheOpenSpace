@@ -3,7 +3,7 @@
 // station with the lines that stop there. A track takes the line most of the stations along it share.
 // Outside Japan (or before the file arrives) there's no answer and trains wear a plain livery.
 
-let data = null, grid = null, shinGrid = null, loading = null;
+let data = null, grid = null, shinGrid = null, loading = null, canon = null;
 const CELL = 0.01; // degrees per grid cell (~1 km)
 
 export function loadLines() {
@@ -11,6 +11,9 @@ export function loadLines() {
   loading = fetch(`${import.meta.env.BASE_URL}rail/jp-lines.json`).then((r) => (r.ok ? r.json() : null)).then((j) => {
     if (!j) return;
     data = j;
+    // (a line mapped as two routes, one each way, as the Hanzōmon Line is: one line, its votes not split in two)
+    const first = new Map();
+    canon = j.lines.map((L, i) => { const k = `${L.e || L.n}|${L.k}`; if (!first.has(k)) first.set(k, i); return first.get(k); });
     grid = new Map();
     // the Shinkansen's track: its segments by grid cell
     shinGrid = new Map();
@@ -56,7 +59,9 @@ function onShinkansen(lat, lon) {
   return false;
 }
 const KIND_OK = { subway: ['subway'], rail: ['train', 'shinkansen', 'light_rail'], narrow_gauge: ['train'], light_rail: ['light_rail', 'train', 'tram'], monorail: ['monorail'], tram: ['tram', 'light_rail'] };
-function pick(points, sub) {
+// each line's votes from the stations along points (a nearer station counts for more), and the kinds of line that
+// can run there
+function votesFor(points, sub) {
   if (!data) return null;
   let ok = KIND_OK[sub] || KIND_OK.rail;
   // the Shinkansen only on its own track, and nothing else there
@@ -65,11 +70,17 @@ function pick(points, sub) {
     if (on[0] !== null) ok = on.filter(Boolean).length >= Math.max(1, points.length * 0.6) ? ['shinkansen'] : ok.filter((k) => k !== 'shinkansen');
   }
   const votes = new Map();
-  for (const [lat, lon] of points) for (const s of stationsNear(lat, lon, 220)) for (const li of s[2]) {
+  for (const [lat, lon] of points) for (const s of stationsNear(lat, lon, 220)) for (const li of new Set(s[2].map((l) => canon[l]))) {
     const L = data.lines[li];
     if (!ok.includes(L.k)) continue;
     votes.set(li, (votes.get(li) || 0) + 1 / (1 + s[4] / 60));
   }
+  return { votes, ok };
+}
+function pick(points, sub) {
+  const V = votesFor(points, sub);
+  if (!V) return null;
+  const { votes, ok } = V;
   let best = null, bv = 0;
   for (const [li, v] of votes) if (v > bv) { bv = v; best = li; }
   // out on the Shinkansen's own track, far from a station: the service of the nearest station it serves
@@ -78,6 +89,9 @@ function pick(points, sub) {
     const [la, lo] = points[(points.length / 2) | 0];
     for (const s of stationsNear(la, lo, 20000)) for (const li of s[2]) if (data.lines[li].k === 'shinkansen' && s[4] < bd) { bd = s[4]; best = li; }
   }
+  return infoOf(best);
+}
+function infoOf(best) {
   if (best == null) return null;
   const L = data.lines[best];
   return { name: L.n, en: L.e, colour: L.c, ref: L.r, operator: L.o, kind: L.k, cars: L.cars, carLen: L.len, body: L.body || null, band: L.band || null };
@@ -95,10 +109,38 @@ export function lineAt(rw, t, x, z, underground) {
   return pick([tileLatLon(t, x, z)], underground ? 'subway' : 'rail');
 }
 // the line a track (tile t, dense points P) belongs to: stations along it vote
-export function lineOfTrack(t, P, sub) {
+function trackPoints(t, P) {
   const pts = [];
   for (let i = 0; i < P.length; i += 12) pts.push(tileLatLon(t, P[i].x, P[i].z));
   pts.push(tileLatLon(t, P[P.length - 1].x, P[P.length - 1].z));
-  return pick(pts, sub);
+  return pts;
+}
+export function lineOfTrack(t, P, sub) {
+  return pick(trackPoints(t, P), sub);
+}
+// the line its stations make plain (the one they vote for, well ahead of any other: [line, votes]), or null
+function sure(V) {
+  let a = null, va = 0, vb = 0;
+  for (const [li, v] of V.votes) if (v > va) { vb = va; va = v; a = li; } else if (v > vb) vb = v;
+  return a != null && va >= vb * 1.4 ? [a, va] : null;
+}
+// the line of a track, from its own stations and the track it runs on to. At an interchange, where lines' platforms
+// lie side by side or one above another, the stations near it can't tell a short piece's line (Omote-sando's Ginza
+// Line platform came out Chiyoda Line, and the Fukutoshin Line's track under Meiji-dori out of Shibuya, Ginza Line:
+// the Ginza's Shibuya station stands right over it). A line's track runs on to its own next stations, where the lines
+// part: so the pieces it runs on to, either way (chain(dir) → [[t, P, sub], …] in order), vote too, each that's
+// plainly one line's, for that line, less the further on it is. (A piece well clear of the interchange keeps its own
+// stations' line: they outvote what it runs on to.)
+export function lineOfTrackAlong(t, P, sub, chain) {
+  const V = votesFor(trackPoints(t, P), sub);
+  if (!V || (V.ok.length === 1 && V.ok[0] === 'shinkansen')) return lineOfTrack(t, P, sub);
+  const sum = new Map(V.votes);
+  for (const dir of [1, -1]) chain(dir).forEach(([nt, NP, nsub], i) => {
+    const N = votesFor(trackPoints(nt, NP), nsub), S = N && sure(N);
+    if (S && V.ok.includes(data.lines[S[0]].k)) sum.set(S[0], (sum.get(S[0]) || 0) + S[1] * 0.8 ** (i + 1));
+  });
+  let best = null, bv = 0;
+  for (const [li, v] of sum) if (v > bv) { bv = v; best = li; }
+  return infoOf(best) || lineOfTrack(t, P, sub);
 }
 export function linesReady() { return !!data; }
