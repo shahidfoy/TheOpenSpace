@@ -447,6 +447,24 @@ const weaponGeo = (k) => (WEAPON_GEO[k] ||= WEAPONS[k][1]());
 const MASK_GEO = new THREE.SphereGeometry(0.135, 16, 6, Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.52, Math.PI * 0.3);
 const _hw = new THREE.Vector3(), _ew = new THREE.Vector3(), _fw = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 
+// A model's pictures go to the graphics card one a frame, before its first figure is seen: half a dozen of 2048 x 2048
+// went at once when someone new walked up, 50 ms and more. True once they are all there.
+function sendTextures(tpl, renderer) {
+  if (!renderer?.initTexture) return true;
+  if (!tpl.unsent) {
+    const seen = new Set();
+    const of = (m) => {
+      for (const k in m) if (m[k]?.isTexture) seen.add(m[k]);
+      for (const k in m.uniforms || {}) if (m.uniforms[k]?.value?.isTexture) seen.add(m.uniforms[k].value);
+    };
+    tpl.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m) of(m); });
+    if (tpl.liteMat) of(tpl.liteMat);
+    tpl.unsent = [...seen].filter((t) => t.image && !t.isRenderTargetTexture);
+  }
+  if (tpl.unsent.length) renderer.initTexture(tpl.unsent.pop());
+  return !tpl.unsent.length;
+}
+
 class Figure {
   constructor(tpl) {
     this.tpl = tpl;
@@ -705,7 +723,7 @@ export class NearCrowd {
   get KF() { const q = this.view.app?.quality; return this.lite ? 0 : q === 'low' || q === 'mobile' ? 5 : MAX_F; }
 
   begin() {
-    this.nc = 0; this.created = 0; this.now = performance.now() / 1000;
+    this.nc = 0; this.created = 0; this.sent = false; this.now = performance.now() / 1000;
     if (this.far) { this.far.enabled = this.enabled; this.far.begin(); }
     for (const sl of this.slots.values()) sl.fedNow = false;
     if (!this.preloaded && this.enabled) {
@@ -728,6 +746,7 @@ export class NearCrowd {
             if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
             else R?.compile?.(f.root, this.view.camera, this.view.scene);
             f.root.visible = false;
+            while (!sendTextures(ft, R)) await new Promise((r) => setTimeout(r, 40));
           } catch (err) { console.warn('npc warm-up', err); }
         }
       })();
@@ -867,6 +886,10 @@ export class NearCrowd {
     if (!entry.tpl) { template(entry); return false; } // still loading: stays instanced for now
     const tpl = this.lite ? entry.tpl.lite : entry.tpl;
     if (!tpl) return false;
+    if (!tpl.unsent || tpl.unsent.length) { // (drawn as one of the crowd meanwhile)
+      if (!this.sent) { this.sent = true; sendTextures(tpl, this.view.app?.renderer); }
+      return false;
+    }
     let fig = null;
     const i = this.free.findIndex((f) => f.tpl === tpl);
     if (i >= 0) fig = this.free.splice(i, 1)[0];

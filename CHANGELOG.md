@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-22
+
+### Fixed
+- **The quarter-second pause while driving is gone.** The game counted a district's roads once more for every railway block in it, up to 59 times over, and took over a gigabyte of memory doing so.
+- **Cars no longer fall through a raised highway.** Now and then, some way into a long drive, the deck was not there for a moment.
+- Smaller hitches as shop signs, street furniture and new pedestrians appear.
+
 ## [0.14.0] - 2026-12-22
 
 ### Changed
@@ -682,7 +689,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.5...v0.13.0
 [0.12.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.4...v0.12.5

@@ -1,7 +1,7 @@
 {
   "name": "the-open-space",
   "private": true,
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Real-time space economy game set in the real solar system, built with Three.js.",
   "license": "MIT",
   "homepage": "https://tamamogram.com/p/the-open-space",

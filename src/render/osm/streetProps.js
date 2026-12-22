@@ -587,7 +587,8 @@ export class StreetProps {
 
   // entries: [{ s (a sign from the worker), y0 (ground under its building), M (tile → scene matrix), asia }],
   // nearest first; as many as fit in the atlas get drawn
-  signs(entries) {
+  // (painted in steps, see osmLayer.updateSigns; what comes out goes up with hangSigns)
+  *signs(entries) {
     const PX = 32; // pixels per metre
     const cv = document.createElement('canvas');
     cv.width = 2048; cv.height = 2048;
@@ -612,7 +613,9 @@ export class StreetProps {
       idx.push(s, s + 1, s + 2, s, s + 2, s + 3);
     };
     let k = 0;
+    let n = 0;
     for (const e of entries) {
+      if ((++n & 7) === 0) yield;
       const { s, y0 } = e;
       // far signs at half the texel density, so the whole street's worth fits in one atlas
       const px = e.d > 120 ? PX / 2 : PX, pb = e.d > 120 ? 11 : 22, lowRes = e.d > 120;
@@ -793,6 +796,9 @@ export class StreetProps {
     tex.premultiplyAlpha = false;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
+    return { geo, tex };
+  }
+  hangSigns({ geo, tex }) {
     // (one material for every set of signs, only its picture changes: a new one each time had its shaders compiled again,
     // 45 ms at every rebuild)
     const mat = (this.signMat ||= propMaterial(this.U, this.ramp, { map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, side: THREE.DoubleSide }, 'osm-sign'));

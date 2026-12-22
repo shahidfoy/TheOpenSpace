@@ -65,9 +65,10 @@ const tileInZone = (x, y) => ZBOX.some((B) => lonOfCol(x + 1) > B.w && lonOfCol(
 // (metres, through matrix M if given): dropped. keep(i): a triangle to keep whatever (by its first vertex)
 const _v = new THREE.Vector3();
 // taken(lat, lon): does the zone draw its own there?
-function cutZone(geo, t, S, taken, keep = null, M = null, step = 3) {
+function* cutZone(geo, t, S, taken, keep = null, M = null, step = 3) { // (in steps: see runBuild)
   const P = geo.attributes.position, n = P.count, inZ = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
+    if ((i & 4095) === 4095) yield;
     _v.fromBufferAttribute(P, i);
     if (M) _v.applyMatrix4(M);
     inZ[i] = taken(latOfRow(t.y + _v.z / S), lonOfCol(t.x + _v.x / S)) ? 1 : 0;
@@ -76,7 +77,8 @@ function cutZone(geo, t, S, taken, keep = null, M = null, step = 3) {
   const out = [], groups = geo.groups.length ? geo.groups : [{ start: 0, count: I.length, materialIndex: 0 }], G = [];
   for (const g of groups) {
     const s0 = out.length;
-    for (let k = g.start; k < g.start + g.count; k += step) {
+    for (let k = g.start, w = 0; k < g.start + g.count; k += step) {
+      if ((++w & 32767) === 0) yield;
       let all = true;
       for (let q = 0; q < step; q++) if (!inZ[I[k + q]]) all = false;
       if (all && !(keep && keep(I[k]))) continue;
@@ -373,38 +375,37 @@ export class OsmLayer {
     this.makeColliders(t);
   }
 
-  // The drawn ground and roofs of a tile in scene space: every upward-facing triangle of its road and pavement
+  // The drawn ground and roofs of a tile, in the tile's own metres (the scene moves under you as you travel, and an
+  // index in its coordinates had to be made afresh each time: a car on a deck fell through it meanwhile): every upward-facing triangle of its road and pavement
   // ribbons and of its buildings, binned in 8 m cells. Feet and tyres then rest on exactly what is drawn (the
   // terrain-plus-a-fixed-lift estimate was up to 0.4 m off: the ribbons only follow the terrain at their own
   // vertices, and pavements sit lower than roads). Built the first time a query lands in the tile, one tile a frame.
   surfIndex(t) {
     const s = t.surf;
     t.surfAt = performance.now();
-    if (s && s.org === t.origin && s.mesh === t.mesh) return s;
+    if (s && s.mesh === t.mesh) return s;
     let J = t.surfJob;
-    if (!J || J.org !== t.origin || J.mesh !== t.mesh) J = t.surfJob = { org: t.origin, mesh: t.mesh, run: this.surfSteps(t) };
+    if (!J || J.mesh !== t.mesh) J = t.surfJob = { mesh: t.mesh, run: this.surfSteps(t) };
     // (a tile takes 50 ms and more: some milliseconds a frame, shared by the tiles that want one)
     while (this.surfBudget > 0) {
       const t0 = performance.now(), d = J.run.next().done;
       this.surfBudget -= performance.now() - t0;
       if (d) { t.surfJob = null; return t.surf; }
     }
-    return null;
+    return s || null; // (built again on finer terrain: the last one until the new one is in)
   }
   *surfSteps(t) {
-    t.mesh.updateMatrixWorld(true);
-    const e = t.mesh.matrixWorld.elements, C = 8;
+    const C = 8, mesh = t.mesh;
     const parts = [];
     for (const m of t.mesh.children) {
       if (m.userData.cellOf) continue; // (one square of a mesh already taken whole: meshCells.js)
       if (m.material === this.wallMat && t.data.b) parts.push([m.geometry.attributes.position.array, t.data.b.idx.subarray(t.data.b.wallCount), t.data.b.bid]); // roofs only (they follow the walls)
-      else if (Array.isArray(m.material) && t.roadY) parts.push([t.roadY, t.data.rd.idx, null, t.data.rd.kind]);
+      else if (m.material?.[0] === this.roadMat && t.roadY) parts.push([t.roadY, t.data.rd.idx, null, t.data.rd.kind]); // (by its own material: a railway's blocks have several too, and each brought the tile's whole road network in once more, 59 times over in one)
     }
     let cap = 0;
     for (const [, I] of parts) cap += I.length / 3;
     const tri = new Float32Array(cap * 9), own = new Int32Array(cap), at = new Int32Array(cap * 4); // at: the cells each lies in
     let n = 0, ci = Infinity, cj = Infinity, di = -Infinity, dj = -Infinity;
-    const e0 = e[0], e2 = e[2], e8 = e[8], e10 = e[10], e12 = e[12], e13 = e[13], e14 = e[14];
     for (const [P, I, bid, K] of parts) {
       for (let k = 0; k < I.length; k += 3) {
         if (k % 24576 === 24573) yield;
@@ -415,15 +416,12 @@ export class OsmLayer {
         const ny = uz * vx - ux * vz, nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
         if (ny * ny < 0.09 * (nx * nx + ny * ny + nz * nz) || ny === 0) continue; // walls and steep faces aren't stood on
         const o = n * 9;
-        const X0 = e0 * ax + e8 * az + e12, Z0 = e2 * ax + e10 * az + e14;
-        const X1 = e0 * bx + e8 * bz + e12, Z1 = e2 * bx + e10 * bz + e14;
-        const X2 = e0 * cx + e8 * cz + e12, Z2 = e2 * cx + e10 * cz + e14;
-        tri[o] = X0; tri[o + 1] = ay + e13; tri[o + 2] = Z0;
-        tri[o + 3] = X1; tri[o + 4] = by + e13; tri[o + 5] = Z1;
-        tri[o + 6] = X2; tri[o + 7] = cy + e13; tri[o + 8] = Z2;
+        tri[o] = ax; tri[o + 1] = ay; tri[o + 2] = az;
+        tri[o + 3] = bx; tri[o + 4] = by; tri[o + 5] = bz;
+        tri[o + 6] = cx; tri[o + 7] = cy; tri[o + 8] = cz;
         own[n] = bid ? bid[I[k]] : -1;
-        const i0 = Math.floor(Math.min(X0, X1, X2) / C), i1 = Math.floor(Math.max(X0, X1, X2) / C);
-        const j0 = Math.floor(Math.min(Z0, Z1, Z2) / C), j1 = Math.floor(Math.max(Z0, Z1, Z2) / C);
+        const i0 = Math.floor(Math.min(ax, bx, cx) / C), i1 = Math.floor(Math.max(ax, bx, cx) / C);
+        const j0 = Math.floor(Math.min(az, bz, cz) / C), j1 = Math.floor(Math.max(az, bz, cz) / C);
         at[n * 4] = i0; at[n * 4 + 1] = i1; at[n * 4 + 2] = j0; at[n * 4 + 3] = j1;
         if (i0 < ci) ci = i0; if (i1 > di) di = i1; if (j0 < cj) cj = j0; if (j1 > dj) dj = j1;
         n++;
@@ -439,12 +437,15 @@ export class OsmLayer {
     const list = new Uint32Array(off[w * h]), fill = off.slice();
     for (let q = 0; q < n; q++) for (let i = at[q * 4]; i <= at[q * 4 + 1]; i++) for (let j = at[q * 4 + 2]; j <= at[q * 4 + 3]; j++) list[fill[(i - ci) * h + j - cj]++] = q;
     yield;
-    t.surf = { org: t.origin, mesh: t.mesh, ci, cj, w, h, off, list, tri: tri.slice(0, n * 9), own: own.slice(0, n) }; // (sized for every triangle; most are walls and steep faces)
+    t.surf = { mesh, ci, cj, w, h, off, list, tri: tri.slice(0, n * 9), own: own.slice(0, n) }; // (sized for every triangle; most are walls and steep faces)
   }
   // the heights of the surfaces drawn at (x, z) in a tile, for one building (bi) or the streets (bi = -1)
-  surfHeights(t, x, z, bi, visit) {
+  // (false: not known yet)
+  surfHeights(t, X, Z, bi, visit) {
     const s = this.surfIndex(t);
     if (!s) return false;
+    const m = t.mesh, th = m.rotation.y, co = Math.cos(th), sn = Math.sin(th), dx = X - m.position.x, dz = Z - m.position.z;
+    const x = co * dx - sn * dz, z = sn * dx + co * dz; // (in the tile)
     const i = Math.floor(x / 8) - s.ci, j = Math.floor(z / 8) - s.cj;
     if (!(i >= 0 && j >= 0 && i < s.w && j < s.h)) return true;
     const T = s.tri, c = i * s.h + j;
@@ -456,7 +457,7 @@ export class OsmLayer {
       if (Math.abs(d) < 1e-9) continue;
       const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
       if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
-      visit(l1 * T[o + 1] + l2 * T[o + 4] + l3 * T[o + 7]);
+      visit(l1 * T[o + 1] + l2 * T[o + 4] + l3 * T[o + 7] + m.position.y);
     }
     return true;
   }
@@ -464,20 +465,25 @@ export class OsmLayer {
   // feet are now): the highest one no more than a step above it (under a bridge you stay under it). Without: the one
   // nearest ref (the terrain-plus-lift estimate), so traffic and crowds keep to the level they were on.
   streetAt(x, z, hint, ref) {
-    let best = null, bd = Infinity, known = false;
+    let best = null, bd = Infinity, known = false, wait = false;
     for (const t of this.tiles.values()) {
       if (!t.mesh || !t.roadY || !t.box) continue;
       const B = t.box;
       if (x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
-      known = this.surfHeights(t, x, z, -1, (y) => {
+      const got = this.surfHeights(t, x, z, -1, (y) => {
         if (hint != null) { if (y <= hint + 0.6 && (best == null || y > best)) best = y; }
         else { // the top layer near the estimate (a road over its pavement at a junction), else the nearest level
           const d = Math.abs(y - ref) < 0.6 ? -y : 1e3 + Math.abs(y - ref);
           if (d < bd) { bd = d; best = y; }
         }
-      }) || known;
+      });
+      if (got) known = true;
+      else if (!wait) { // (the tile it lies in: a neighbour's index knows nothing of the roads here)
+        const m = t.mesh, th = m.rotation.y, dx = x - m.position.x, dz = z - m.position.z, u = Math.cos(th) * dx - Math.sin(th) * dz, v = Math.sin(th) * dx + Math.cos(th) * dz;
+        wait = u >= 0 && v >= 0 && u <= t.S && v <= t.S;
+      }
     }
-    return known ? best : undefined; // undefined: this part of the city isn't indexed yet (use the estimate)
+    return known && !wait ? best : undefined; // undefined: this part of the city isn't indexed yet (use the estimate)
   }
   // the roof drawn over (x, z) on a collider's building: its highest surface there, or null
   roofAt(b, x, z) {
@@ -551,6 +557,15 @@ export class OsmLayer {
       }
     }
     return best;
+  }
+
+  // the deck of a raised road at (x, z) no more than a step above hint, by its line, or null: until the tile is indexed
+  // (else whatever stood on a viaduct fell to the street)
+  deckGuess(x, z, hint) {
+    let y = null;
+    const r = this.nearestRoad(x, z, 12, 2.4, false, (q) => !q.rise);
+    if (r && r.d < r.road.hw + 0.6 && this.riseOn(r.road, r.i, r.u) > 1) y = this.roadHeightAt(r) - 0.3;
+    return y != null && y <= hint + 1 && y > hint - 3 ? y : null;
   }
 
   // ROAD_LIFT on a road, path or pavement ribbon at (x, z), else 0. The candidate lines near the query point are
@@ -745,6 +760,25 @@ export class OsmLayer {
   // origin shifts). Each sign carries the shop's real name from OpenStreetMap.
   updateSigns(dt, cam, agl) {
     const S = this.sign;
+    if (S.mesh && S.mesh.userData.org !== this.view.origin && S.mesh.visible) { S.mesh.visible = false; S.wait = 0; } // (they lie in the scene as it was before it moved)
+    if (S.job) { // (a new set being painted, a few milliseconds a frame: in one go it took 20 to 50; the old one hangs meanwhile)
+      if (S.origin !== this.view.origin) { S.job = null; S.at.x = 1e9; } // (the scene moved under it: again, from there)
+      else {
+        const end = performance.now() + (this.filling ? 120 : 3);
+        do {
+          const n = S.job.next();
+          if (!n.done) continue;
+          S.job = null;
+          this.dropSigns();
+          S.mesh = this.props.hangSigns(n.value);
+          this.signMats.add(S.mesh.material);
+          S.mesh.userData.org = S.origin;
+          this.group.add(S.mesh);
+          return;
+        } while (performance.now() < end);
+        return;
+      }
+    }
     if ((S.wait -= dt) > 0) return;
     S.wait = 0.5;
     const low = agl < 600;
@@ -774,13 +808,10 @@ export class OsmLayer {
       }
     }
     list.sort((a, b) => a.d - b.d);
-    this.dropSigns();
     S.at.copy(cam); S.origin = this.view.origin;
     S.none = !list.length; // (none in reach: looked for again only once you've moved on, not twice a second)
-    if (S.none) return;
-    S.mesh = this.props.signs(list);
-    this.signMats.add(S.mesh.material);
-    this.group.add(S.mesh);
+    if (S.none) { this.dropSigns(); return; }
+    S.job = this.props.signs(list);
   }
   dropSigns() {
     const m = this.sign.mesh;
@@ -807,33 +838,39 @@ export class OsmLayer {
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
     const props = yield* this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
     yield;
-    if (tileInZone(t.x, t.y)) this.cutProps(t, props, S);
+    if (tileInZone(t.x, t.y)) yield* this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
     t.mesh.add(props);
     t.props = props;
   }
   // the street props inside a PLATEAU zone: left out (the zone's own surveyed furniture and trees stand there)
-  cutProps(t, props, S) {
+  *cutProps(t, props, S) {
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
     props.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(props.matrixWorld).invert();
-    props.traverse((o) => {
+    const all = [];
+    props.traverse((o) => all.push(o));
+    let work = 0;
+    for (const o of all) {
+      if ((++work & 63) === 0) yield;
       if (o.isInstancedMesh) {
         let cut = 0;
         for (let i = 0; i < o.count; i++) {
+          if ((++work & 1023) === 0) yield;
           o.getMatrixAt(i, m);
           p.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
-          if (this.plateau.surveyed(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S)) || this.plateau.openCut(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S))) { o.setMatrixAt(i, zero); cut++; }
+          const la = latOfRow(t.y + p.z / S), lo = lonOfCol(t.x + p.x / S);
+          if (this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo)) { o.setMatrixAt(i, zero); cut++; }
         }
         if (cut) o.instanceMatrix.needsUpdate = true;
       } else if ((o.isMesh || o.isLineSegments) && o.geometry?.attributes?.position && o.geometry.attributes.position.count > 64) {
         // (a merged mesh or the wires: cut by triangle or segment)
-        cutZone(o.geometry, t, S, (la, lo) => this.plateau.surveyed(la, lo), null, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), o.isLineSegments ? 2 : 3);
+        yield* cutZone(o.geometry, t, S, (la, lo) => this.plateau.surveyed(la, lo), null, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), o.isLineSegments ? 2 : 3);
       } else if ((o.isMesh || o.isSprite || o.isLine) && o !== props) {
         p.set(0, 0, 0).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
         if (this.plateau.surveyed(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S))) o.visible = false;
       }
-    });
+    }
   }
 
   dropProps(t) {
@@ -1240,7 +1277,7 @@ export class OsmLayer {
         const cls = rd.rd;
         geo.addGroup(0, rd.walkCount, 1); geo.addGroup(rd.walkCount, rd.idx.length - rd.walkCount, 0);
         const rail = (i) => { const c = Math.floor(cls[i * 4]); return c === 11 || c === 12; };
-        if (cutZone(geo, { x: t.x, y: t.y }, S, (la, lo) => this.plateau.surveyed(la, lo), rail)) walkCount = geo.groups[0].count;
+        if (yield* cutZone(geo, { x: t.x, y: t.y }, S, (la, lo) => this.plateau.surveyed(la, lo), rail)) walkCount = geo.groups[0].count;
         geo.clearGroups();
         walkCount = this.cutExpress(t, geo, cls, S, walkCount);
       }
