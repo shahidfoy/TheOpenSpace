@@ -239,9 +239,9 @@ export class OsmLayer {
     }
     this.wantNear = near;
     // build (one per frame: they're big) and keep placement current with the floating origin
-    // (until the streets round you stand, at the start or a drop, as fast as it goes; the loading screen covers it)
-    this.filling = false;
-    for (const key of near) if (!this.tiles.get(key)?.mesh) this.filling = true;
+    // (behind the loading screen, or with no street under you yet, as fast as it goes. Not whenever a tile near you is
+    // missing: a phone keeps only the nearest, so every tile it drove toward was built that way, 120 ms a frame)
+    this.filling = !!this.view.loading || !this.tiles.get(`${((cx % N) + N) % N}/${cy}`)?.mesh;
     this.runBuild(this.filling ? 120 : 5);
     let built = !!this.building;
     for (const key of [...want].sort((a, b) => this.tiles.get(a).ring - this.tiles.get(b).ring)) {
@@ -298,7 +298,7 @@ export class OsmLayer {
             } else if (kc.mesh && kd > smallFar + 150) { t.mesh.remove(kc.mesh); kc.mesh.geometry.dispose(); kc.mesh = null; }
             else if (kc.mesh) kc.mesh.visible = false;
           }
-          if (near && !t.props && !propsBuilt) { this.buildProps(t); propsBuilt = true; }
+          if (near && !t.props && !propsBuilt) { propsBuilt = true; this.runProps(t, this.filling ? 120 : 5); }
           if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
             t.props.visible = near;
@@ -354,7 +354,7 @@ export class OsmLayer {
     m.traverse((o) => {
       if (o.isInstancedMesh) o.dispose(); // instance buffers; the prop geometry itself is shared
       else o.geometry?.dispose();
-      if (o.userData.sign) { o.material.map.dispose(); o.material.dispose(); this.signMats.delete(o.material); }
+      if (o.userData.sign) o.material.map.dispose(); // (its material is kept for the next ones: props.signs)
     });
   }
 
@@ -545,40 +545,40 @@ export class OsmLayer {
   // ROAD_LIFT on a road, path or pavement ribbon at (x, z), else 0. The candidate lines near the query point are
   // cached and refreshed when the point moves on, so this is cheap enough to call per wheel per frame.
   surfaceLift(x, z) {
-    // a uniform grid of road and path segments (24 m cells), rebuilt when the roads or the floating origin change.
+    // a uniform grid of road and path segments (24 m cells) for each tile, made the first time something stands in it.
     // (It was a single 40 m cache: a crowd spread over a block missed it on nearly every call and rescanned every
-    // road of every tile, 0.7 ms a call, 40 ms a frame in Shibuya.)
-    const S = 24;
-    let I = this.liftGrid;
-    if (!I || I.ver !== this.roadVer || I.org !== this.view.origin || I.n !== this.tiles.size) {
-      I = this.liftGrid = { ver: this.roadVer, org: this.view.origin, n: this.tiles.size, map: new Map() };
-      for (const t of this.tiles.values()) {
-        if (!t.mesh) continue;
-        for (const list of [t.roads, t.paths]) for (const r of list || []) {
-          const P = r.pts, w = r.hw + r.sw + 0.05;
-          for (let k = 0; k + 3 < P.length; k += 2) {
-            const ax = P[k], az = P[k + 1], bx = P[k + 2], bz = P[k + 3];
-            if ((bx - ax) ** 2 + (bz - az) ** 2 < 1e-4) continue;
-            const x0 = Math.floor((Math.min(ax, bx) - w) / S), x1 = Math.floor((Math.max(ax, bx) + w) / S);
-            const z0 = Math.floor((Math.min(az, bz) - w) / S), z1 = Math.floor((Math.max(az, bz) + w) / S);
-            for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
-              const key = (i + 32768) * 65536 + (j + 32768);
-              let c = I.map.get(key);
-              if (!c) I.map.set(key, (c = []));
-              c.push(ax, az, bx - ax, bz - az, w * w);
-            }
-          }
+    // road of every tile, 0.7 ms a call, 40 ms a frame in Shibuya. Then one grid of the whole ring, made afresh for
+    // every tile that arrived: 75 to 130 ms each.)
+    const key = (Math.floor(x / 24) + 32768) * 65536 + (Math.floor(z / 24) + 32768);
+    for (const t of this.tiles.values()) {
+      const B = t.box;
+      if (!t.mesh || !t.roads || !B || x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
+      const c = (t.lift?.roads === t.roads ? t.lift : (t.lift = this.liftGrid(t))).map.get(key);
+      if (!c) continue;
+      for (let k = 0; k < c.length; k += 5) {
+        const ax = c[k], az = c[k + 1], ex = c[k + 2], ez = c[k + 3];
+        let u = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); u = u < 0 ? 0 : u > 1 ? 1 : u;
+        if ((x - ax - ex * u) ** 2 + (z - az - ez * u) ** 2 < c[k + 4]) return ROAD_LIFT;
+      }
+    }
+    return 0;
+  }
+  liftGrid(t) {
+    const S = 24, map = new Map();
+    for (const list of [t.roads, t.paths]) for (const r of list || []) {
+      const P = r.pts, w = r.hw + r.sw + 0.05;
+      for (let k = 0; k + 3 < P.length; k += 2) {
+        const ax = P[k], az = P[k + 1], bx = P[k + 2], bz = P[k + 3];
+        if ((bx - ax) ** 2 + (bz - az) ** 2 < 1e-4) continue;
+        const x0 = Math.floor((Math.min(ax, bx) - w) / S), x1 = Math.floor((Math.max(ax, bx) + w) / S);
+        const z0 = Math.floor((Math.min(az, bz) - w) / S), z1 = Math.floor((Math.max(az, bz) + w) / S);
+        for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+          const key = (i + 32768) * 65536 + (j + 32768), c = map.get(key);
+          if (c) c.push(ax, az, bx - ax, bz - az, w * w); else map.set(key, [ax, az, bx - ax, bz - az, w * w]);
         }
       }
     }
-    const c = I.map.get((Math.floor(x / S) + 32768) * 65536 + (Math.floor(z / S) + 32768));
-    if (!c) return 0;
-    for (let k = 0; k < c.length; k += 5) {
-      const ax = c[k], az = c[k + 1], ex = c[k + 2], ez = c[k + 3];
-      let u = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); u = u < 0 ? 0 : u > 1 ? 1 : u;
-      if ((x - ax - ex * u) ** 2 + (z - az - ez * u) ** 2 < c[k + 4]) return ROAD_LIFT;
-    }
-    return 0;
+    return { roads: t.roads, map };
   }
 
   // how far a road is raised above the draped street at point i + u of its centreline (bridges, the roads up to them)
@@ -780,14 +780,22 @@ export class OsmLayer {
   }
 
   // street furniture for one tile
-  buildProps(t) {
+  // (a few milliseconds a frame, like the tile itself: a tile's thousands of pieces in one go took 150 ms)
+  runProps(t, ms) {
+    let J = this.propsJob;
+    if (!J || J.t !== t || J.mesh !== t.mesh) J = this.propsJob = { t, mesh: t.mesh, run: this.buildProps(t) };
+    const end = performance.now() + ms;
+    do { if (J.run.next().done) { this.propsJob = null; return; } } while (performance.now() < end);
+  }
+  *buildProps(t) {
     const S = t.S, { b, rd } = t.data;
     // the wild ground for the vegetation: the city mask and the satellite photo's colour (vegetation.js)
     const q = this.view.app?.quality || 'ultra';
     const env = { S, urban: t.data.urban, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
       color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
-    const props = this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
+    const props = yield* this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
+    yield;
     if (tileInZone(t.x, t.y)) this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
     t.mesh.add(props);

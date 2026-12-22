@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-22
+
+### Fixed
+- **The half-second freeze when you travel into a new part of the map is gone.** The ground there was worked out all at once; it now takes a sixteenth of the time and is spread over several frames.
+- Smaller hitches along the way are gone too: street furniture is set out a little each frame, shop signs no longer prepare their graphics afresh each time, and phones no longer slow down as each new block loads.
+- Trains no longer trip over track that has just been unloaded.
+
 ## [0.12.2] - 2026-12-22
 
 ### Changed
@@ -647,7 +654,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.3...HEAD
+[0.12.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.1...v0.12.0

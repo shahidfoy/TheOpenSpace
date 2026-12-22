@@ -375,7 +375,10 @@ export class Plateau {
     if (!z.shopG) {
       if (!streetKit() || !this.layer.props) return;
       // (each item's y is the paving under it, in the zone's frame: the builder adds it to a flat 0)
-      z.shopG = this.layer.props.buildKit({ items }, null, null, () => 0.02, { asia: true, lat: z.Z.lat, lon: z.Z.lon });
+      // (all its steps at once: it is small, and built behind the loading screen)
+      const run = this.layer.props.buildKit({ items }, null, null, () => 0.02, { asia: true, lat: z.Z.lat, lon: z.Z.lon });
+      let step; do step = run.next(); while (!step.done);
+      z.shopG = step.value;
       z.shopG.name = 'plateau-shopfronts';
       z.group.add(z.shopG);
     }

@@ -181,12 +181,13 @@ export class StreetProps {
   // items: [type, x, z, rotY, scale, seed] in tile metres; groundY(x, z) → height
   // env (optional): the tile's wild ground for the vegetation: { S, urban (osmWorker urbanMask), color(x, z) → rgb
   // of the satellite photo there or null, density (by quality) }
-  build(rd, b, base, groundY, region, env = null) {
+  // In steps (a generator: osmLayer.runProps)
+  *build(rd, b, base, groundY, region, env = null) {
     if (rd?.items) { // the vegetation's own kinds back to the kit's plain ones (see PLAIN), unless vegetation.js has them
       const it = rd.items;
       if (!vegKit() || !streetKit()) for (let i = 0; i < it.length; i += 6) if (PLAIN[it[i]] != null) it[i] = PLAIN[it[i]];
     }
-    if (streetKit()) return this.buildKit(rd, b, base, groundY, region, env);
+    if (streetKit()) return yield* this.buildKit(rd, b, base, groundY, region, env);
     const g = new THREE.Group();
     const items = rd?.items || [];
     const n = items.length / 6;
@@ -230,12 +231,12 @@ export class StreetProps {
       else if (type === 3) add(poles); // (the kit's other pieces have no simple stand-in)
     }
     for (const m of g.children) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
-    this.wires(g, rd, groundY);
+    yield* this.wires(g, rd, groundY);
     return g;
   }
 
   // the same street furniture from the Blender kit: per type, an instanced mesh for each of base, tint and glow
-  buildKit(rd, b, base, groundY, region, env) {
+  *buildKit(rd, b, base, groundY, region, env) {
     const K = streetKit();
     const g = new THREE.Group();
     let items = rd?.items || [];
@@ -245,6 +246,7 @@ export class StreetProps {
     if (vegKit()) {
       const ctx = climate(region.lat ?? 0, region.lon ?? 0), bloom = this.U ? this.U.uSeason.value.y : 0, keep = [];
       for (let i = 0; i < items.length; i += 6) {
+        if (i % 3072 === 3066) yield;
         const hab = HABITAT[items[i]];
         if (hab) {
           const x = items[i + 1], z = items[i + 2], sp = speciesFor(ctx, groundY(x, z), hab, items[i + 5], bloom);
@@ -254,7 +256,7 @@ export class StreetProps {
         for (let q = 0; q < 6; q++) keep.push(items[i + q]);
       }
       items = keep;
-      if (env) this.wild(env, rd, groundY, ctx, bloom, veg);
+      if (env) yield* this.wild(env, rd, groundY, ctx, bloom, veg);
     }
     const n = items.length / 6;
     // the tile is cut into cells (CELL m square), each its own group of instanced meshes, so the layer can hide
@@ -282,6 +284,7 @@ export class StreetProps {
       return cg;
     };
     for (const [key, cnt] of counts) {
+      yield;
       const cg = groupOf(key);
       cells.set(key, ITEM.map((name, t) => {
         const A = K[name];
@@ -317,6 +320,7 @@ export class StreetProps {
     const C = new THREE.Color(), Sh = new THREE.Matrix4(), RAIL = ITEM.indexOf('guardrail');
     const pick = (list, seed) => C.setRGB(...list[Math.floor(seed * list.length) % list.length].map((v) => v ** 2.2));
     for (let i = 0; i < n; i++) {
+      if ((i & 255) === 255) yield;
       const [type, x, z, rot, sc, seed] = items.slice(i * 6, i * 6 + 6);
       const r = cells.get(cellOf(x, z))[type];
       if (!r) continue;
@@ -382,21 +386,22 @@ export class StreetProps {
         m.count++;
       }
     }
-    if (veg.length) this.buildVeg(g, veg, groundY);
+    if (veg.length) yield* this.buildVeg(g, veg, groundY);
     for (const cg of g.children) for (const m of cg.children) {
       if (m.userData.veg) continue;
+      yield;
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
       m.computeBoundingSphere(); // (frustum culling per cell)
     }
-    this.wires(g, rd, groundY, (x, z) => groupOf(cellOf(x, z)));
+    yield* this.wires(g, rd, groundY, (x, z) => groupOf(cellOf(x, z)));
     return g;
   }
 
   // a detailed prop's textured toon material (one per model, shared by every tile)
   // the wild plants of the tile's open ground, from the satellite photo (vegetation.js wildDensity): forest where it
   // is deep green, meadow where it is light green, dry scrub on brown ground; not in towns, on roads or water
-  wild(env, rd, groundY, ctx, bloom, out) {
+  *wild(env, rd, groundY, ctx, bloom, out) {
     const S = env.S, step = 16, UMx = 64, dens = env.density ?? 1;
     let seed = Math.floor((ctx.lat * 1e4 + ctx.lon * 7e3) % 2147483647) || 7;
     const R = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -419,7 +424,9 @@ export class StreetProps {
     const clear = (x, z) => { const a = Math.floor(x / G), bb = Math.floor(z / G); return a >= 0 && bb >= 0 && a < gn && bb < gn && !road[bb * gn + a]; };
     const count = (v) => { const f = v * dens; let k = Math.floor(f); if (R() < f - k) k++; return k; };
     const area = (step * step) / 100;
+    yield;
     for (let z0 = 0; z0 < S; z0 += step) for (let x0 = 0; x0 < S; x0 += step) {
+      if (x0 === 0) yield;
       const cx = x0 + step / 2, cz = z0 + step / 2;
       const u = env.urban ? env.urban[Math.min(UMx - 1, Math.floor(cz / S * UMx)) * UMx + Math.min(UMx - 1, Math.floor(cx / S * UMx))] / 255 : 0;
       if (u > 0.3) continue;
@@ -442,7 +449,7 @@ export class StreetProps {
 
   // the plants (vegetation.js species), in VEG_CELL cells: per species the full model near you and the cut-down one
   // further out (OsmLayer switches them at userData.lodD), each plant a touch lighter or darker than the next
-  buildVeg(g, veg, groundY) {
+  *buildVeg(g, veg, groundY) {
     const V = vegKit(), n = veg.length / 6;
     const key = (x, z) => `${Math.floor(x / VEG_CELL)},${Math.floor(z / VEG_CELL)}`;
     const counts = new Map();
@@ -477,6 +484,7 @@ export class StreetProps {
     }
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
     for (let i = 0; i < n; i++) {
+      if ((i & 255) === 255) yield;
       const sp = veg[i * 6], x = veg[i * 6 + 1], z = veg[i * 6 + 2], rot = veg[i * 6 + 3], sc = veg[i * 6 + 4], seed = veg[i * 6 + 5];
       const P = V[sp], h = P.h * sc;
       Q.setFromAxisAngle(up, rot);
@@ -486,7 +494,9 @@ export class StreetProps {
       C.setRGB(v * (0.97 + 0.06 * ((seed * 7.1) % 1)), v, v * (0.95 + 0.06 * ((seed * 2.9) % 1)));
       for (const m of meshes.get(key(x, z) + '|' + sp)) { m.setMatrixAt(m.count, M); m.setColorAt(m.count, C); m.count++; }
     }
-    for (const pair of meshes.values()) for (const m of pair) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; m.computeBoundingSphere(); }
+    for (const pair of meshes.values()) for (const m of pair) {
+      yield;
+      m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; m.computeBoundingSphere(); }
   }
 
   hqMat(v) {
@@ -496,7 +506,7 @@ export class StreetProps {
   }
 
   // cellOf(x, z): the group of the cell a tube piece goes in (drawn only near you, like small furniture); none: the tile
-  wires(g, rd, groundY, cellOf = null) {
+  *wires(g, rd, groundY, cellOf = null) {
     // overhead wires: three conductors on the upper arm, one telecom cable below, sagging between poles. Each is drawn
     // twice: a one-pixel line, which carries it in the distance, and a thin three-sided tube (power lines ~2.5 cm,
     // the telecom bundles up to 7 cm thick) that gives it real weight close up
@@ -540,6 +550,7 @@ export class StreetProps {
       }
     };
     for (let i = 0; i < W.length; i += 4) {
+      if (i % 128 === 124) yield;
       const x0 = W[i], z0 = W[i + 1], x1 = W[i + 2], z1 = W[i + 3];
       const y0 = groundY(x0, z0), y1 = groundY(x1, z1);
       const L = Math.hypot(x1 - x0, z1 - z0) || 1, px = -(z1 - z0) / L, pz = (x1 - x0) / L;
@@ -549,6 +560,7 @@ export class StreetProps {
     }
     // single cables: drops to buildings and spans across the street, sagging with their length
     for (let i = 0; i < S.length; i += 6) {
+      if (i % 384 === 378) yield;
       const x0 = S[i], z0 = S[i + 2], x1 = S[i + 3], z1 = S[i + 5];
       const y0 = groundY(x0, z0) + S[i + 1], y1 = groundY(x1, z1) + S[i + 4];
       run(x0, y0, z0, x1, y1, z1, 0.25 + 0.035 * Math.hypot(x1 - x0, z1 - z0), 0.018 + 0.012 * ((i / 6) % 3));
@@ -559,6 +571,7 @@ export class StreetProps {
     lines.frustumCulled = false;
     g.add(lines);
     for (const [cg, { tp, tn, ti }] of tubes) {
+      yield;
       const tg = new THREE.BufferGeometry();
       tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
       tg.setAttribute('normal', new THREE.Float32BufferAttribute(tn, 3));
@@ -780,8 +793,11 @@ export class StreetProps {
     tex.premultiplyAlpha = false;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
-    const mat = propMaterial(this.U, this.ramp, { map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, side: THREE.DoubleSide }, 'osm-sign');
+    // (one material for every set of signs, only its picture changes: a new one each time had its shaders compiled again,
+    // 45 ms at every rebuild)
+    const mat = (this.signMat ||= propMaterial(this.U, this.ramp, { map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, side: THREE.DoubleSide }, 'osm-sign'));
     mat.alphaTest = 0.5; // round signs are cut out of their squares
+    mat.map = mat.emissiveMap = tex;
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
     m.castShadow = true;

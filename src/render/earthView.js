@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dropTowers, smoothSteps } from './groundClean.js';
 import { PLATEAU_CREDIT } from '../data/plateau.js';
 import { makeSky } from './sky.js';
 import { glowSprite, NOISE } from './shaders.js';
@@ -158,39 +159,18 @@ const BUMP_M = 300;
 // and pavements climbing it square: two passes of a box blur some SMOOTH_M across make each a slope.
 const SMOOTH_M = 24;
 const tileLat = (z, y) => Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / 2 ** z)));
-// (both on an M x M grid; a window is cut short only at the grid's edge)
-function dropTowers(H, M, r) {
-  if (!(r >= 1)) return;
-  const tmp = new Float32Array(M * M);
-  const pass = (src, dst, take, dx, dy) => {
-    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
-      let v = src[y * M + x];
-      for (let k = 1; k <= r; k++) {
-        const x0 = x - k * dx, y0 = y - k * dy, x1 = x + k * dx, y1 = y + k * dy;
-        if (x0 >= 0 && y0 >= 0) v = take(v, src[y0 * M + x0]);
-        if (x1 < M && y1 < M) v = take(v, src[y1 * M + x1]);
-      }
-      dst[y * M + x] = v;
-    }
-  };
-  pass(H, tmp, Math.min, 1, 0); pass(tmp, H, Math.min, 0, 1); // erode
-  pass(H, tmp, Math.max, 1, 0); pass(tmp, H, Math.max, 0, 1); // dilate
+// (the two passes: groundClean.js)
+// Work on a tile's ground as it arrives, a few milliseconds a frame: the tiles of a new stretch of ground come in
+// together, and one after another without a break they held up the game
+const turns = [];
+let turning = false;
+function takeTurns() {
+  const end = performance.now() + 5;
+  while (turns.length && performance.now() < end) { const [f, ok, no] = turns.shift(); try { ok(f()); } catch (e) { no(e); } }
+  if (turns.length) setTimeout(takeTurns, 8); else turning = false;
 }
-function smoothSteps(H, M, r) {
-  if (!(r >= 1)) return;
-  const tmp = new Float32Array(M * M);
-  const box = (src, dst, dx, dy) => {
-    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
-      let s = 0, n = 0;
-      for (let k = -r; k <= r; k++) {
-        const xx = x + k * dx, yy = y + k * dy;
-        if (xx < 0 || yy < 0 || xx >= M || yy >= M) continue;
-        s += src[yy * M + xx]; n++;
-      }
-      dst[y * M + x] = s / n;
-    }
-  };
-  for (let p = 0; p < 2; p++) { box(H, tmp, 1, 0); box(tmp, H, 0, 1); }
+function inTurn(f) {
+  return new Promise((ok, no) => { turns.push([f, ok, no]); if (!turning) { turning = true; setTimeout(takeTurns, 0); } });
 }
 // The raw heights of one elevation tile (256 x 256), fetched and decoded once and kept for its neighbours
 const DEM = new Map();
@@ -201,12 +181,12 @@ function demRaw(z, x, y) {
   const key = `${z}/${x}/${y}`;
   let p = DEM.get(key);
   if (!p) {
-    p = fetchBitmap(TERRAIN(z, x, y)).then((bmp) => {
+    p = fetchBitmap(TERRAIN(z, x, y)).then((bmp) => inTurn(() => {
       hg.drawImage(bmp, 0, 0);
       const d = hg.getImageData(0, 0, 256, 256).data, H = new Float32Array(256 * 256);
       for (let k = 0; k < H.length; k++) H[k] = d[k * 4] * 256 + d[k * 4 + 1] + d[k * 4 + 2] / 256 - 32768;
       return H;
-    }).catch(() => null);
+    })).catch(() => null);
     DEM.set(key, p);
     if (DEM.size > 160) DEM.delete(DEM.keys().next().value); // (the oldest)
   } else { DEM.delete(key); DEM.set(key, p); }
@@ -221,8 +201,11 @@ async function tileGround(z, x, y) {
   if (!C) throw new Error('no dem');
   const mpp = 40075016 * Math.cos(tileLat(z, y)) / 2 ** z / 256; // metres per pixel
   const r = z >= 11 ? Math.round(BUMP_M / 2 / mpp) : 0, s = z >= 13 ? Math.round(SMOOTH_M / 2 / mpp) : 0;
-  const P = r || s ? 2 * r + 4 * s + 2 : 1, M = 256 + 2 * P, G = new Float32Array(M * M);
   const nb = await Promise.all([-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => (dx || dy ? demRaw(z, x + dx, y + dy) : C))));
+  return inTurn(() => cleanGround(C, nb, r, s));
+}
+function cleanGround(C, nb, r, s) {
+  const P = r || s ? 2 * r + 4 * s + 2 : 1, M = 256 + 2 * P, G = new Float32Array(M * M);
   for (let gy = 0; gy < M; gy++) for (let gx = 0; gx < M; gx++) {
     const px = gx - P, py = gy - P, tx = px < 0 ? -1 : px > 255 ? 1 : 0, ty = py < 0 ? -1 : py > 255 ? 1 : 0;
     const T = nb[(ty + 1) * 3 + tx + 1];

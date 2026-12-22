@@ -553,7 +553,10 @@ export class Trains {
     if (want < R.v && R.v < 5) R.v = Math.max(want, R.v - 1.25 * dt, togo > 0.4 ? 0.2 : 0); // (the last metres on the curve itself: no lag, no jolt)
     R.s += R.dir * Math.min(R.v * dt, Math.max(0, togo));
     // past the end of this piece onto the next
-    if (R.ahead && (end - R.s) * R.dir < 1) { this.onto(R, R.ahead); return; }
+    if (R.ahead && (end - R.s) * R.dir < 1) {
+      if (!R.ahead.t.mesh || !R.ahead.t.rail?.tracks.includes(R.ahead.T)) R.ahead = this.findNext(R); // (its tile was let go, or built afresh, since it was found)
+      if (R.ahead) { this.onto(R, R.ahead); return; }
+    }
     if (togo <= 0.45) {
       R.v = 0; R.acc = 0;
       if (blocked) { R.dwell = R.dwellT = 1; } // (held at the signal: look again in a moment)
