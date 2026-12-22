@@ -53,6 +53,7 @@ export class EarthWalk {
     return (m.loading ||= (async () => {
       const c = await VrmChar.loadLook(m.def, this.view.app.shipView?.look?.(m.def.id) || {});
       c.key = m.key;
+      await c.warm(this.view.app?.renderer, this.view.scene, this.view.camera);
       c.root.visible = false;
       this.view.scene.add(c.root);
       m.ch = c;

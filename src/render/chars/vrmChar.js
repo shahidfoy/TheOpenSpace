@@ -448,6 +448,25 @@ export class VrmChar {
     if (this.grafts.length) this.syncGrafts(dt);
   }
 
+  // Compile its shaders and upload its textures before it's first drawn, so it doesn't freeze the frame that shows it
+  // (a phone takes the better part of a second). Call before it's added to the scene.
+  async warm(renderer, scene, camera) {
+    if (!renderer?.compileAsync) return;
+    const vis = this.root.visible;
+    this.root.visible = true;
+    try { await renderer.compileAsync(this.root, camera, scene); } catch (e) { console.warn('character warm-up failed', e); }
+    this.root.visible = vis;
+    const seen = new Set();
+    this.root.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const m of [].concat(o.material)) {
+        for (const k in m) if (m[k]?.isTexture) seen.add(m[k]);
+        for (const k in m.uniforms || {}) if (m.uniforms[k]?.value?.isTexture) seen.add(m.uniforms[k].value);
+      }
+    });
+    for (const t of seen) renderer.initTexture(t);
+  }
+
   // ---- grafts: another model's head parts riding this body's head ----
   // The donor stays in its rest pose; a holder carries it so its head pivot sits on this head's pivot (scaled to this
   // face's size) and turns with it. Its own spring bones still swing its hair, against this body's colliders.

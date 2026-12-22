@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-22
+
+### Fixed
+- The new characters run lighter on phones. Their textures are capped at 1024 px, like the original three's, which halves their GPU memory: Ao 295 → 161 MB, Clara 251 → 134 MB, M9-200 196 → 78 MB, Actor5 223 → 90 MB. A squad of three can no longer use the best part of a gigabyte. M9-200's file drops from 9.0 MB to 2.6 MB, because it carried 6 MB of old geometry nothing used. `scripts/slim-vrm.mjs` now drops unused data like that, and takes `--max=1024` to cap texture size.
+- Switching characters in the wardrobe, and your squad-mates loading on Earth, no longer freeze the frame where they first appear. Each character's shaders are compiled and its textures uploaded before it's shown.
+
 ## [0.8.0] - 2026-12-22
 
 ### Added
@@ -505,7 +511,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.6.0...v0.7.0

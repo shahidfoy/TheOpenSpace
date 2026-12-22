@@ -415,6 +415,8 @@ export class ShipView {
       if (this.loading !== key) { c.dispose(); return; }
       c.key = key;
       c.applyLook(this.look(def.id));
+      await c.warm(this.app.renderer, this.area.scene, this.camera);
+      if (this.loading !== key) { c.dispose(); return; }
       const keep = this.ctrl ? { pos: this.ctrl.pos.clone(), yaw: this.ctrl.yaw } : null;
       this.char?.dispose();
       this.char = c;
