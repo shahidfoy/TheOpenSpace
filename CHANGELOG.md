@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-22
+
+### Fixed
+- On Earth, swapping to a squad-mate for the first time no longer freezes the game for half a second or more (about 0.7 s on a desktop, longer on a phone). The 0.8.1 warm-up compiled each character's shaders for the screen. The game draws the street into an off-screen buffer with its own colour settings, and draws shadows with shaders a compile never makes, so all of those were still built on the first frame. The warm-up now compiles for the buffer the game really draws into, and draws the character's shadow once out of sight. The worst frame of a first swap drops from 715 ms to 33 ms, the same fix applies in Eden's wardrobe, and swapping back is free.
+
 ## [0.8.1] - 2026-12-22
 
 ### Fixed
@@ -511,7 +516,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.0...v0.7.1
