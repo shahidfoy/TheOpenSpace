@@ -184,7 +184,7 @@ export class EarthWalk {
     this.camYaw -= I.lookX * 0.006;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004, -0.6, 1.2);
     this.camDist = THREE.MathUtils.clamp(this.camDist * (I.zoom || 1), 1.8, 14);
-    const g = this.view.groundAtXZ(P.pos.x, P.pos.z);
+    const g = this.view.cameraRoom(P.pos.x, P.pos.z, P.pos.y).lo;
     // the sword first: its hit-stop slows the body for a beat (C cycles the camera here, so K alone awakens)
     let pdt = Math.min(dt, 0.05);
     const swimming = P.state === 'swim';
@@ -239,7 +239,7 @@ export class EarthWalk {
     if (under) { // in a passage: the camera stays close, under its ceiling
       want.copy(head).addScaledVector(dir, Math.min(dist, 2.4));
       want.y = THREE.MathUtils.clamp(want.y, P.pos.y + 0.5, P.pos.y + 2.9);
-    } else want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.35);
+    } else { const R = this.view.cameraRoom(want.x, want.z, P.pos.y + 1); want.y = Math.min(Math.max(want.y, R.lo + 0.35), R.hi - 0.35); }
     const ws = this.view.water.surfaceAt(want.x, want.z); // (and never under the water)
     if (ws != null) want.y = Math.max(want.y, ws + 0.35);
     this.shakeOff ||= new THREE.Vector3();

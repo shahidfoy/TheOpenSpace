@@ -15,10 +15,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readB3dm, primitives, geodetic, leaves } from './b3dm.mjs';
 
-const ANCHOR = { lat: 35.6595, lon: 139.7005 }, HALF = 700, GEOID = 36.75, STEP = 4, NAME = /首都高速3号/;
+const ANCHOR = { lat: 35.6595, lon: 139.7005 }, REACH = 1000, GEOID = 36.75, STEP = 4, NAME = /首都高速3号/;
 // where each line starts, and which way it sets off
 const LINES = [
-  { id: 'main', from: [-690, 628], dir: [0.87, -0.5], pick: (id) => !RAMPS.has(id) },
+  { id: 'main', from: [-713, 646], dir: [0.87, -0.5], pick: (id) => !RAMPS.has(id) },
   { id: 'ramp', from: [-441, 422], dir: [0.95, -0.3], pick: (id) => RAMPS.has(id) },
 ];
 const RAMPS = new Set(['tran_7d4534bf-17b2-49a3-8225-08f690796f01']);
@@ -43,7 +43,7 @@ class Bins {
 }
 
 export async function buildExpressway(SRC, OUT) {
-  const cl = Math.cos((ANCHOR.lat * Math.PI) / 180), pad = HALF + 40;
+  const cl = Math.cos((ANCHOR.lat * Math.PI) / 180), pad = REACH;
   const box = { s: ANCHOR.lat - pad / 111195, n: ANCHOR.lat + pad / 111195, w: ANCHOR.lon - pad / 111195 / cl, e: ANCHOR.lon + pad / 111195 / cl };
   const dir = path.join(SRC, '13113_shibuya-ku_pref_2025_citygml_1_op_tran_3dtiles_lod3');
   const deck = new Map(LINES.map((l) => [l.id, new Bins()])), median = new Bins(), car = new Bins(), walk = new Bins(), cross = new Bins();
@@ -68,7 +68,7 @@ export async function buildExpressway(SRC, OUT) {
     let [x, z] = L.from, [tx, tz] = L.dir, y = null;
     { const l = Math.hypot(tx, tz); tx /= l; tz /= l; }
     const at = (px, pz) => { let best = null; for (const h of D.at(px, pz)) if (y == null || Math.abs(h - y) < 2.5) if (best == null || (y == null ? h > best : Math.abs(h - y) < Math.abs(best - y))) best = h; return best; };
-    for (let guard = 0; guard < 500 && Math.abs(x) < HALF && Math.abs(z) < HALF; guard++) {
+    for (let guard = 0; guard < 600 && Math.abs(x) < REACH && Math.abs(z) < REACH; guard++) {
       const nx = -tz, nz = tx; // (to the right, going on: x east, z south)
       // out from the middle both ways to the surface's edges (over gaps up to 3 m: the two carriageways part)
       const edge = (sd) => { let last = null, gap = 0; for (let o = 0; o < 26; o += 0.1) { if (at(x + nx * sd * o, z + nz * sd * o) != null) { last = o; gap = 0; } else if ((gap += 0.1) > (last == null ? 6 : 3)) break; } return last; };
@@ -94,6 +94,9 @@ export async function buildExpressway(SRC, OUT) {
       if (S.length > 2) { const a = S[S.length - 3], dx = cx - a[0], dz = cz - a[2], d = Math.hypot(dx, dz) || 1; tx = tx * 0.5 + (dx / d) * 0.5; tz = tz * 0.5 + (dz / d) * 0.5; const l2 = Math.hypot(tx, tz); tx /= l2; tz /= l2; }
       x = px; z = pz;
     }
+    // (the surface runs on past the zone's square, as far as the survey goes: its last polygon is cut off at a slant,
+    // so the line stops where it is still its full width)
+    { const w = S.map((q) => q[6]).sort((a, b) => a - b)[S.length >> 1]; while (S.length > 9 && S[S.length - 1][6] < w * 0.93) S.pop(); while (S.length > 9 && S[0][6] < w * 0.8) S.shift(); }
     // smoothed (the survey's polygons step a little), the tangents from the smoothed line
     for (let it = 0; it < 6; it++) { const C = S.map((q) => q.slice()); for (let i = 1; i < S.length - 1; i++) for (const k of [0, 1, 2, 5, 6]) S[i][k] = (C[i - 1][k] + 2 * C[i][k] + C[i + 1][k]) / 4; }
     S.forEach((q, i) => { const a = S[Math.max(0, i - 1)], b = S[Math.min(S.length - 1, i + 1)], dx = b[0] - a[0], dz = b[2] - a[2], d = Math.hypot(dx, dz) || 1; q[3] = dx / d; q[4] = dz / d; });

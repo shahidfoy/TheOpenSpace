@@ -588,10 +588,12 @@ export class StreetLife {
       this.where(c, W);
       const rise = this.riseNear(W, c.pos.x, c.pos.z);
       const mway = c.r.cls === 'motorway' && this.osm.plateau;
+      const zoned = this.osm.plateau?.inside(c.pos.x, c.pos.z);
       const surf = (x, z) => {
         const d = mway ? mway.expressAt(x, z) : null; // (a surveyed expressway: its own deck)
         if (d != null) return d + 0.02;
         const e = this.view.groundAtXZ(x, z) + ROAD_LIFT + rise;
+        if (zoned) return this.osm.plateau.levelAt(x, z, e + 0.9) ?? this.view.groundAtXZ(x, z) + 0.02; // (the survey's own deck or street)
         const y = this.osm.streetAt(x, z, e + 1.2, e);
         return y == null ? e : y;
       };
@@ -826,7 +828,7 @@ export class StreetLife {
         p.push.multiplyScalar(Math.exp(-dt * (run ? 0.3 : 0.8)));
         tx += p.push.x; tz += p.push.z;
         const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.film > 0 || p.cheer > 0 || p.point > 0 ? Math.atan2(p.srcX - p.pos.x, -(p.srcZ - p.pos.z)) : still ? p.yaw : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
-        if (p.fresh) { p.pos.set(tx, 0, tz); p.yaw = yawT; p.fresh = false; }
+        if (p.fresh) { p.pos.set(tx, this.view.groundAtXZ(tx, tz) + 0.3, tz); p.yaw = yawT; p.fresh = false; }
         else {
           const k = 1 - Math.exp(-dt * 8);
           p.pos.x += (tx - p.pos.x) * k; p.pos.z += (tz - p.pos.z) * k;
@@ -837,6 +839,7 @@ export class StreetLife {
       }
       p.gait = p.down > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
       this.moment(p, this.clock);
+      if (this.osm.plateau?.below(p.pos.x, p.pos.z, p.pos.y)) continue; // (nobody walks in the expressway's cut or tunnel)
       R.draw(p);
     }
     // people the jobs put on the street (a fare waving at the kerb, a crew, a passenger walking off)

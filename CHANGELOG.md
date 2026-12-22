@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-22
+
+### Added
+- **The expressway's tunnel.** East of Shibuya it now runs under the street as it really does: a lit, panelled tube with a proper mouth, then a ramp up into daylight and on along the map's expressway. Before, you drove into a black wall.
+- **A racing line** for races and jobs. A slim line of arrows runs smoothly along the way to go, and its colour tells you how to take what's ahead at your speed: cyan for flat out, yellow for lift off, pink for brake. A turn sign floats before each sharp bend. It replaces the yellow chevrons, which pointed backwards.
+- **Viaducts have solid parapets.** You can't drive off the side of a raised road any more, anywhere on Earth.
+
+### Changed
+- **Races pick courses that drive well.** Before the start, each course is checked along its whole length: the right level, no steps, nothing standing in the lane. Races keep to the road you're on (a street under a viaduct no longer leads up on to it), go with the traffic on motorways and main roads, and can take right-angle corners. Best times are now kept per course, so earlier records start afresh.
+- **Smoother roads in Shibuya.** Wheels rest on the surveyed road surface that's drawn, and the streets meet the rest of Tokyo without ridges at the edge of the surveyed area. The corners of that area, which had buildings but no streets, have their roads back.
+- Ramps on to raised roads are gentler, and a raised road that crosses another stands a full storey above it.
+- Fewer hitches at speed: shop signs rebuild less often while you drive fast.
+
+### Fixed
+- Raised roads no longer step up or down where two map tiles meet.
+- Trees, poles and columns no longer stand in the lanes of raised roads.
+- Expressway traffic keeps to its real lanes through Shibuya. It ran along the barrier.
+- The GPS no longer sends you the wrong way down one-way roads and motorways where there's another way.
+
 ## [0.11.1] - 2026-12-22
 
 ### Fixed
@@ -607,7 +626,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.9.0...v0.10.0
