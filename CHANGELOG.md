@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-22
+
+### Fixed
+- **No more invisible obstacles on Shibuya's roads.** Trees, poles and bridge columns that the surveyed city replaces were hidden but still solid, so cars stopped dead against nothing, on the expressway too.
+- **A car called on the expressway comes to the expressway.** It used to land on the street 14 m below. In the street underneath, it comes to the street. The same goes for swapping vehicles.
+- The slip road's barrier no longer blocks the main lanes where the two join.
+- Ragged paving no longer hangs over the expressway where it runs below street level.
+
 ## [0.11.0] - 2026-12-22
 
 ### Added
@@ -599,7 +607,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.3...v0.9.0

@@ -147,8 +147,8 @@ export class Expressway {
       if (i % 4 === 0) {
         const e = S[Math.min(S.length - 1, i + 4)];
         for (const sd of [-1, 1]) {
-          const m = at(p, p.h * sd, 0);
-          if (this.joined(line, ...m)) continue;
+          // (none across the mouth where the slip road joins: any of the stretch's sections on the other line)
+          if ([0, 1, 2, 3, 4].some((k) => { const s = S[Math.min(S.length - 1, i + k)]; return this.joined(line, ...at(s, s.h * sd, 0)); })) continue;
           const A = at(p, p.h * sd, 0), Bq = at(p, (p.h + 0.3) * sd, 0), C = at(e, (e.h + 0.3) * sd, 0), D = at(e, e.h * sd, 0), top = cut ? 3 : H_BAR;
           this.solids.push({ ring: [A[0], A[2], Bq[0], Bq[2], C[0], C[2], D[0], D[2]], y0: Math.min(p.y, e.y) - 0.3, y1: Math.max(p.y, e.y) + top });
         }
@@ -292,6 +292,27 @@ export class Expressway {
       if (a < 2.6 && o < q.h + over && a + o * 0.01 < bd) { bd = a + o * 0.01; best = q.y + al * q.slope; }
     }
     return best;
+  }
+  // is local (x, z) in the cut, where the road runs below the street between its walls?
+  inCut(x, z, over = 0) {
+    if (this.deckAt(x, z, over) == null) return false; // (indexed: nearly every point asked about is nowhere near)
+    for (const L of this.lines) for (const q of L.s) {
+      if (q.kind !== 'cut') continue;
+      const dx = x - q.x, dz = z - q.z;
+      if (Math.abs(dx * q.tx + dz * q.tz) < 2.6 && Math.abs(dx * q.nx + dz * q.nz) < q.h + over) return true;
+    }
+    return false;
+  }
+  // a place to put a car on the road surface near local (x, z) at height y: the middle of the lanes going its way
+  // (yaw: 0 north, clockwise; on the left, as Japan drives), or null when that isn't on the expressway
+  laneAt(x, z, y, yaw) {
+    const d = this.deckAt(x, z, 1);
+    if (d == null || Math.abs(d - y) > 2.5) return null;
+    let best = null, bd = 1e9;
+    for (const L of this.lines) for (const q of L.s) { const r = (q.x - x) ** 2 + (q.z - z) ** 2; if (r < bd && Math.abs(q.y - y) < 3) { bd = r; best = q; } }
+    if (!best) return null;
+    const dir = Math.sin(yaw) * best.tx - Math.cos(yaw) * best.tz < 0 ? -1 : 1, o = best.h < 4 ? 0 : -dir * best.h * 0.5;
+    return { x: best.x + best.nx * o, y: best.y, z: best.z + best.nz * o, yaw: Math.atan2(best.tx * dir, -best.tz * dir) };
   }
   update(x, z, hour) {
     for (const l of this.lod) { const d = Math.hypot(l.x - x, l.z - z); l.fine.visible = d < l.far; const c = d < 260; if (l.main.castShadow !== c) l.main.castShadow = c; }
