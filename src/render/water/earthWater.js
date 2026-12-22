@@ -356,13 +356,14 @@ export class EarthWater {
       const ot = this.view.osm.tiles.get(key);
       if (!ot?.data) continue;
       let T = this.tiles.get(key);
-      if (!T || T.data !== ot.data) { T = { x, y, data: ot.data, mask: ot.data.water || null, surf: null, depth: null, hz: -1 }; this.tiles.set(key, T); fresh = true; }
+      if (!T || T.id !== ot.data.id) { T = { x, y, id: ot.data.id, mask: ot.data.water || null, surf: null, depth: null, hz: -1 }; this.tiles.set(key, T); fresh = true; }
       if (!T.mask) continue;
       const hz = this.view.heightZoom(latOfRow(y + 0.5), lonOfCol(x + 0.5));
       if (hz > T.hz && budget > 0) { this.tileGrids(T); T.hz = hz; budget--; fresh = true; }
     }
-    // forget tiles far away
-    if (this.tiles.size > 60) for (const [k, T] of this.tiles) if (Math.abs(T.y - cy) > RR + 2 || Math.min(Math.abs(T.x - cx), NT - Math.abs(T.x - cx)) > RR + 2) this.tiles.delete(k);
+    // forget tiles far away (only their water is kept, never the street tile's own data: that held on to the buildings and
+    // roads of up to 35 tiles you had left, over a gigabyte)
+    if (this.tiles.size > 40) for (const [k, T] of this.tiles) if (Math.abs(T.y - cy) > RR + 2 || Math.min(Math.abs(T.x - cx), NT - Math.abs(T.x - cx)) > RR + 2) this.tiles.delete(k);
     if (fresh) this.compose(cx, cy);
   }
 

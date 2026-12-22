@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 
+// For an attribute's onUpload: let go of its array once the GPU has it. (Out here, not written where it is used: a
+// function made inside a tile's builder keeps everything the builder could see, the whole tile, for as long as the
+// renderer remembers the attribute)
+export function freeArray() { this.array = null; }
+
 // A BIG FLAT MESH, IN CELLS. A street tile's roads or buildings are one mesh of up to half a million triangles over
 // two kilometres, and the whole of it was sent to the GPU every frame (and into every shadow pass) however little of
 // it was on screen. Here its triangles are sorted into k x k squares, each its own mesh over the same vertex buffers

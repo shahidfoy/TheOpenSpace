@@ -505,10 +505,19 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, footprints, signs, roofItems, fwall: fwall.f32(),
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs, roofItems, fwall: fwall.f32(),
     },
     grid, outlines,
   };
+}
+// the outlines end to end in one array, each one's start, height and foot in others: as an object and an array for each
+// of a tile's ten thousand buildings, they made up a tenth of everything the browser goes through when it tidies its memory
+function packRings(F) {
+  const fpOff = new Uint32Array(F.length + 1);
+  F.forEach((f, i) => { fpOff[i + 1] = fpOff[i] + f.ring.length; });
+  const fpXZ = new Float32Array(fpOff[F.length]);
+  F.forEach((f, i) => fpXZ.set(f.ring, fpOff[i]));
+  return { fpXZ, fpOff, fpH: Float32Array.from(F, (f) => f.h), fpMin: Float32Array.from(F, (f) => f.minH || 0) };
 }
 // a ring ([[x, z], ...], open) moved d metres along each edge's normal (sg picks the side), with mitred corners
 // clamped so sharp corners don't shoot out
@@ -2192,7 +2201,8 @@ self.onmessage = async (e) => {
     ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat);
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
-    if (rd && b) for (const v of b.roofItems) rd.items.push(v);
+    if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
+    if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);
     const urban = urbanMask(B?.outlines || [], rd?.lines || [], S);
     const water = waterMask(vt.layers.water, S);
     const transfer = [urban.buffer];

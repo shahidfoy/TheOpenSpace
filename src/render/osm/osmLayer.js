@@ -7,7 +7,7 @@ import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
 import { onlyShown } from '../liveMatrices.js';
-import { cellSteps } from './meshCells.js';
+import { cellSteps, freeArray } from './meshCells.js';
 import { Railways } from './railways.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 
@@ -272,6 +272,7 @@ export class OsmLayer {
     const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : q === 'mobile' ? 1600 : 2800) : Infinity;
     for (const [key, t] of this.tiles) {
       if (t.state === 'loading') loading++;
+      if (t.surf && t.ring > 1.9 && performance.now() - t.surfAt > 20000) t.surf = null; // (nothing stands out there: the railway's stairs asked once)
       if (want.has(key)) {
         if (t.mesh) {
           nt++; nb += t.data.b?.count || 0;
@@ -340,14 +341,14 @@ export class OsmLayer {
   // GPU. Positions, indices and everything the game queries (outlines, lines, roof heights) stay.
   slim(t) {
     t.slim = true;
-    const free = function () { this.array = null; };
     t.mesh.traverse((o) => {
       if (!o.isMesh || !(o.material === this.wallMat || Array.isArray(o.material))) return;
-      for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && k !== 'aKind' && a.array) { a.onUpload(free); a.needsUpdate = true; } // (sent once more, then let go)
+      for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && k !== 'aKind' && a.array) { a.onUpload(freeArray); a.needsUpdate = true; } // (sent once more, then let go)
     });
     const { b, rd } = t.data;
-    if (b) b.nrm = b.uv = b.col = b.fac = null;
-    if (rd) rd.uv = rd.rd = rd.jn = rd.mg = null;
+    // (and what only a rebuild would want: a tile let go like this is fetched afresh for that)
+    if (b) for (const k of ['pos', 'nrm', 'uv', 'col', 'fac', 'samples', 'sampleOff']) b[k] = null;
+    if (rd) for (const k of ['pos', 'geo', 'uv', 'rd', 'jn', 'mg', 'rise', 'riseC', 'drop', 'deck', 'crossings', 'items0']) rd[k] = null;
   }
 
   dispose(m) {
@@ -378,6 +379,7 @@ export class OsmLayer {
   // vertices, and pavements sit lower than roads). Built the first time a query lands in the tile, one tile a frame.
   surfIndex(t) {
     const s = t.surf;
+    t.surfAt = performance.now();
     if (s && s.org === t.origin && s.mesh === t.mesh) return s;
     let J = t.surfJob;
     if (!J || J.org !== t.origin || J.mesh !== t.mesh) J = t.surfJob = { org: t.origin, mesh: t.mesh, run: this.surfSteps(t) };
@@ -391,7 +393,7 @@ export class OsmLayer {
   }
   *surfSteps(t) {
     t.mesh.updateMatrixWorld(true);
-    const e = t.mesh.matrixWorld.elements, C = 8, cells = new Map();
+    const e = t.mesh.matrixWorld.elements, C = 8;
     const parts = [];
     for (const m of t.mesh.children) {
       if (m.userData.cellOf) continue; // (one square of a mesh already taken whole: meshCells.js)
@@ -400,8 +402,8 @@ export class OsmLayer {
     }
     let cap = 0;
     for (const [, I] of parts) cap += I.length / 3;
-    const tri = new Float32Array(cap * 9), own = new Int32Array(cap);
-    let n = 0;
+    const tri = new Float32Array(cap * 9), own = new Int32Array(cap), at = new Int32Array(cap * 4); // at: the cells each lies in
+    let n = 0, ci = Infinity, cj = Infinity, di = -Infinity, dj = -Infinity;
     const e0 = e[0], e2 = e[2], e8 = e[8], e10 = e[10], e12 = e[12], e13 = e[13], e14 = e[14];
     for (const [P, I, bid, K] of parts) {
       for (let k = 0; k < I.length; k += 3) {
@@ -422,24 +424,32 @@ export class OsmLayer {
         own[n] = bid ? bid[I[k]] : -1;
         const i0 = Math.floor(Math.min(X0, X1, X2) / C), i1 = Math.floor(Math.max(X0, X1, X2) / C);
         const j0 = Math.floor(Math.min(Z0, Z1, Z2) / C), j1 = Math.floor(Math.max(Z0, Z1, Z2) / C);
-        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-          const key = (i + 32768) * 65536 + (j + 32768);
-          const l = cells.get(key);
-          if (l) l.push(n); else cells.set(key, [n]);
-        }
+        at[n * 4] = i0; at[n * 4 + 1] = i1; at[n * 4 + 2] = j0; at[n * 4 + 3] = j1;
+        if (i0 < ci) ci = i0; if (i1 > di) di = i1; if (j0 < cj) cj = j0; if (j1 > dj) dj = j1;
         n++;
       }
     }
-    t.surf = { org: t.origin, mesh: t.mesh, cells, tri: tri.slice(0, n * 9), own: own.slice(0, n) }; // (sized for every triangle; most are walls and steep faces)
+    // the cells: every triangle of one after another in one list, and where each cell's begin. (An array for each cell of
+    // each tile was a million objects, and the browser goes through every one each time it tidies its memory)
+    const w = n ? di - ci + 1 : 0, h = n ? dj - cj + 1 : 0, off = new Uint32Array(w * h + 1);
+    yield;
+    for (let q = 0; q < n; q++) for (let i = at[q * 4]; i <= at[q * 4 + 1]; i++) for (let j = at[q * 4 + 2]; j <= at[q * 4 + 3]; j++) off[(i - ci) * h + j - cj + 1]++;
+    for (let c = 0; c < w * h; c++) off[c + 1] += off[c];
+    yield;
+    const list = new Uint32Array(off[w * h]), fill = off.slice();
+    for (let q = 0; q < n; q++) for (let i = at[q * 4]; i <= at[q * 4 + 1]; i++) for (let j = at[q * 4 + 2]; j <= at[q * 4 + 3]; j++) list[fill[(i - ci) * h + j - cj]++] = q;
+    yield;
+    t.surf = { org: t.origin, mesh: t.mesh, ci, cj, w, h, off, list, tri: tri.slice(0, n * 9), own: own.slice(0, n) }; // (sized for every triangle; most are walls and steep faces)
   }
   // the heights of the surfaces drawn at (x, z) in a tile, for one building (bi) or the streets (bi = -1)
   surfHeights(t, x, z, bi, visit) {
     const s = this.surfIndex(t);
     if (!s) return false;
-    const l = s.cells.get((Math.floor(x / 8) + 32768) * 65536 + (Math.floor(z / 8) + 32768));
-    if (!l) return true;
-    const T = s.tri;
-    for (const ti of l) {
+    const i = Math.floor(x / 8) - s.ci, j = Math.floor(z / 8) - s.cj;
+    if (!(i >= 0 && j >= 0 && i < s.w && j < s.h)) return true;
+    const T = s.tri, c = i * s.h + j;
+    for (let q = s.off[c]; q < s.off[c + 1]; q++) {
+      const ti = s.list[q];
       if (s.own[ti] !== bi) continue;
       const o = ti * 9, ax = T[o], az = T[o + 2], bx = T[o + 3], bz = T[o + 5], cx = T[o + 6], cz = T[o + 8];
       const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
@@ -505,20 +515,21 @@ export class OsmLayer {
     t.cols = null; // (the buildings' outlines: made when something first looks for one near this tile, buildingCols)
   }
   buildingCols(t) {
-    const fp = t.data.b?.footprints;
-    if (!fp || !t.base) return [];
-    const th = t.mesh.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = t.mesh.position.x, oz = t.mesh.position.z;
-    return fp.map((f, i) => {
-      const r = f.ring, poly = new Float32Array(r.length);
+    const b = t.data.b;
+    if (!b?.fpOff || !t.base) return [];
+    const th = t.mesh.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = t.mesh.position.x, oz = t.mesh.position.z, out = new Array(b.fpH.length);
+    for (let i = 0; i < out.length; i++) {
+      const o = b.fpOff[i], poly = new Float32Array(b.fpOff[i + 1] - o);
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (let k = 0; k < r.length; k += 2) {
-        const x = r[k] * c + r[k + 1] * sn + ox, z = -r[k] * sn + r[k + 1] * c + oz;
+      for (let k = 0; k < poly.length; k += 2) {
+        const rx = b.fpXZ[o + k], rz = b.fpXZ[o + k + 1], x = rx * c + rz * sn + ox, z = -rx * sn + rz * c + oz;
         poly[k] = x; poly[k + 1] = z;
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
       }
       const base = t.base[i];
-      return { kind: 'solid', poly, min: new THREE.Vector3(x0, base + (f.minH || -4), z0), max: new THREE.Vector3(x1, base + f.h, z1), t, bi: i };
-    });
+      out[i] = { kind: 'solid', poly, min: new THREE.Vector3(x0, base + (b.fpMin[i] || -4), z0), max: new THREE.Vector3(x1, base + b.fpH[i], z1), t, bi: i };
+    }
+    return out;
   }
 
   // nearest point on a drivable road to (x, z): { x, z, dx, dz (unit, along the line), road, i, d } or null
@@ -952,7 +963,7 @@ export class OsmLayer {
       const under = (segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, hw, h]) => { if (h > H) return false; const l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); return (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + r) ** 2; });
       if (!under) for (let k = 0; k < 6; k++) out.push(src[i + k]);
     }
-    rd.items = out;
+    rd.items = Float32Array.from(out);
   }
   // A raised road that runs on into the next tile. Each tile works its bridges' heights out from its own piece of the
   // map, and where a ramp starts just over the edge the two came out metres apart: a wall across the road. The tile

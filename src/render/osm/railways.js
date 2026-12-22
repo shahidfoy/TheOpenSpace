@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, loadLines } from './railLines.js';
-import { cellSteps } from './meshCells.js';
+import { cellSteps, freeArray } from './meshCells.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
 //  · steel rails on concrete sleepers along every surface and elevated track, catenary masts where it's electrified,
@@ -723,7 +723,7 @@ export class Railways {
       if (!o.userData.track) continue;
       g.remove(o);
       // (only the GPU reads these, but for what the ride's outside camera casts rays at: a ray's hit reads both)
-      if (!o.userData.railSolid) for (const k of ['normal', 'uv']) o.geometry.attributes[k].onUpload(function () { this.array = null; });
+      if (!o.userData.railSolid) for (const k of ['normal', 'uv']) o.geometry.attributes[k].onUpload(freeArray);
       for (const m of yield* cellSteps(o.geometry, o.material, 5, 5)) {
         const [x, z, r] = m.userData.cell, A = m.geometry.attributes.position.array, I = m.geometry.index.array;
         let under = true;
