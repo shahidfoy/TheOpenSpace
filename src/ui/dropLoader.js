@@ -5,11 +5,15 @@
 //
 // The curtain is the drop itself, from Eden's orbit down to the street, and how far down you are is how far the
 // city has loaded: re-entry first (the plasma glow round the edges, streaks going by, the whole region below from
-// 400 km), then down through two decks of cloud, then the satellite imagery the game draws the ground with
+// 400 km), then down through the cloud if there really is some there now (Open-Meteo's live cloud cover at the drop
+// point, as the game's sky has it: a clear day none, an overcast one two thick decks), then the satellite imagery the
+// game draws the ground with
 // (Sentinel-2 cloudless, EOX) sharpening layer by layer (zoom 6, 9, 11, 13, 15, each taking over once it fills the
 // screen) as the drop point comes up under the reticle. Once everything is in, the scene's shaders are compiled
 // and it runs a moment under the curtain (textures up, shadows settled), then a flash and you're on the street.
 // A slow line never holds you forever: after HOLD_S you can go anyway, and after GIVE_S it lifts by itself.
+import { pollLocal, sampleLocal } from '../render/liveWeather.js';
+
 const MIN_S = 4.5;  // the drop takes at least this long (even with everything cached)
 const SETTLE_S = 0.9; // the world runs this long under the curtain once it's all in
 const HOLD_S = 25;  // after this, a PLAY NOW button
@@ -35,14 +39,15 @@ function tileXY(lat, lon, z) {
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
-// a deck of cumulus as a tileable texture: soft white puffs in clumps, gaps between (the ground shows through)
-function cloudDeck(seed) {
+// a deck of cumulus as a tileable texture: soft white puffs in clumps, gaps between (the ground shows through);
+// clumps: how many (from the real cloud cover)
+function cloudDeck(seed, clumps) {
   const S = 512, c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d');
   let s = seed * 9301 + 49297;
   const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let k = 0; k < 18; k++) {
+  for (let k = 0; k < clumps; k++) {
     const cx = r() * S, cy = r() * S, n = 6 + Math.floor(r() * 10), rad = 22 + r() * 46;
     for (let i = 0; i < n; i++) {
       const x = cx + (r() - 0.5) * rad * 2.6, y = cy + (r() - 0.5) * rad * 1.6, pr = rad * (0.45 + r() * 0.7);
@@ -91,8 +96,6 @@ class DropLoader {
         <div class="dl-foot"><span class="dl-pct">0%</span><span class="dl-credit">Imagery: Sentinel-2 cloudless by EOX (CC BY 4.0)</span><button class="dl-go" hidden>PLAY NOW</button></div>
       </div>`;
     el.querySelector('.dl-go').addEventListener('click', () => this.lift());
-    const decks = el.querySelectorAll('.dl-deck');
-    DECKS.forEach((d, i) => { decks[i].style.backgroundImage = `url(${cloudDeck(d.seed)})`; });
     document.body.appendChild(el);
     return (this.el = el);
   }
@@ -129,6 +132,10 @@ class DropLoader {
     // screen pixels per metre of ground = K / (km between you and it): the last layer at 1.8x at the end of the drop
     this.K = (1.8 * END_KM) / this.layers[this.layers.length - 1].m;
     this.decks = [...el.querySelectorAll('.dl-deck')];
+    // the clouds come from the live weather at the drop point: none until it's known (and none if it never is)
+    this.drop = drop; this.cover = null; this.deckK = null;
+    for (const e of this.decks) { e.style.backgroundImage = 'none'; e.style.opacity = '0'; }
+    pollLocal(drop.lat, drop.lon);
     el.querySelector('.dl-items').innerHTML = '';
     el.querySelector('.dl-go').hidden = true;
     el.querySelector('.dl-bar i').style.width = '0%';
@@ -165,17 +172,28 @@ class DropLoader {
       if (o > 0.001) L.el.style.transform = `scale(${s.toFixed(4)})`;
     }
     el.querySelector('.dl-map').style.transform = `rotate(${spin.toFixed(2)}deg)`;
-    // the cloud decks, coming up and passed through; a white-out as each goes by
+    // the cloud decks (only as much as the live weather has), coming up and passed through; a white-out as each
+    // goes by. Decided once, high up: clouds don't appear out of nowhere when the forecast arrives late
+    if (this.cover == null) {
+      const w = sampleLocal(this.drop.lat, this.drop.lon);
+      if (w || A < 60) {
+        const c = w ? Math.max(0, Math.min(100, w.cloud)) : 0;
+        this.cover = c;
+        // the high deck from 15% cover, the low one from 50%: an overcast day is cloud all the way down
+        this.deckK = [Math.max(0, (c - 15) / 85), Math.max(0, (c - 50) / 50)];
+        DECKS.forEach((d, i) => { if (this.deckK[i] > 0.02) this.decks[i].style.backgroundImage = `url(${cloudDeck(d.seed, Math.round(6 + 26 * this.deckK[i]))})`; });
+      }
+    }
     let fog = 0;
     DECKS.forEach((d, i) => {
-      const dist = A - d.h, e = this.decks[i];
-      if (dist <= 0.02) { e.style.opacity = '0'; return; }
+      const dist = A - d.h, e = this.decks[i], dk = this.deckK?.[i] ?? 0;
+      if (dist <= 0.02 || dk <= 0.02) { e.style.opacity = '0'; return; }
       const px = (d.field * K) / dist;
       const o = smooth(40, 14, dist) * smooth(0.05, 1.6, dist);
-      e.style.opacity = (o * 0.8).toFixed(3);
+      e.style.opacity = (o * (0.45 + 0.4 * dk)).toFixed(3);
       e.style.backgroundSize = `${px.toFixed(1)}px ${px.toFixed(1)}px`;
       e.style.transform = `rotate(${(spin * 1.4 + i * 37).toFixed(2)}deg)`;
-      fog = Math.max(fog, smooth(1.4, 0.15, dist) * smooth(-0.05, 0.12, dist));
+      fog = Math.max(fog, dk * smooth(1.4, 0.15, dist) * smooth(-0.05, 0.12, dist));
     });
     el.querySelector('.dl-fog').style.opacity = (fog * 0.85).toFixed(3);
     // re-entry: the plasma round the edges and the streaks, strongest about 80 km up
@@ -207,7 +225,8 @@ class DropLoader {
     const A = this.A;
     el.querySelector('.dl-alt b').textContent = A >= 1 ? A.toFixed(1) : String(Math.round(A * 1000));
     el.querySelector('.dl-unit').textContent = A >= 1 ? 'KM' : 'M';
-    const phase = A > 120 ? 'DE-ORBIT BURN' : A > 30 ? 'RE-ENTRY' : A > 2.5 ? 'THROUGH THE CLOUD' : ready ? 'TOUCHDOWN' : 'FINAL APPROACH';
+    const cloudy = (this.deckK?.[0] ?? 0) > 0.02;
+    const phase = A > 120 ? 'DE-ORBIT BURN' : A > 30 ? 'RE-ENTRY' : A > 2.5 ? (cloudy ? 'THROUGH THE CLOUD' : 'DESCENT') : ready ? 'TOUCHDOWN' : 'FINAL APPROACH';
     if (phase !== this.phase) { this.phase = phase; el.querySelector('.dl-phase').textContent = phase; }
     const keys = st.items.map(([n, v]) => n + (v >= 1 ? 1 : Math.floor(v * 10))).join('|');
     if (keys !== this.keys) {
