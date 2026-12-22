@@ -8,7 +8,7 @@ import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
 import { cellMeshes } from './meshCells.js';
 import { Railways } from './railways.js';
-import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
+import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 
 // the season on the ground, from today's date where you are: fallen leaves through autumn (a few all year),
 // cherry blossom petals for the fortnight they fall in Japan and Korea. Dev: ?season=autumn|blossom|none
@@ -45,6 +45,9 @@ export const ROAD_LIFT = 0.12; // (= ROAD_SKIRT in osmWorker.js)
 const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.55, 1.9], 11: [0.4, 0.6], 12: [0.2, 0.85], 14: [0.14, 5], 15: [0.14, 5], 18: [0.1, 0.9],
   23: [0.5, 1.5], 24: [0.3, 1.8], 28: [0.5, 1.4], 29: [0.5, 0.9], 31: [0.06, 2.8], // (+ display cases, sign stands, cabinets, bins, signposts)
   36: [0.55, 1.95], 38: [0.26, 1.3], 44: [0.26, 0.5], 46: [0.08, 0.85], 48: [0.17, 0.8] }; // (+ the second machine, post boxes, tall pots, kerb posts, ashtrays)
+// how tall the street's tall things are, and how far they reach out from where they stand (m), by item type (streetProps.js
+// ITEM): trees, conifers, lamps, poles, signals, the park's and wood's trees
+const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10, 1], 4: [1.6, 0.8], 14: [6.5, 1], 15: [6.5, 1], 49: [13, 3.6], 50: [14, 3.6], 51: [14, 2.6], 52: [1.8, 1] };
 const Z = 14, N = 2 ** Z;
 const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
 const SHOW_AGL = 9000; // only near the ground
@@ -60,12 +63,13 @@ const tileInZone = (x, y) => ZBOX.some((B) => lonOfCol(x + 1) > B.w && lonOfCol(
 // a geometry's triangles (or line segments: step 2) that lie in a zone (every corner), by tile-local position
 // (metres, through matrix M if given): dropped. keep(i): a triangle to keep whatever (by its first vertex)
 const _v = new THREE.Vector3();
-function cutZone(geo, t, S, keep = null, M = null, step = 3) {
+// taken(lat, lon): does the zone draw its own there?
+function cutZone(geo, t, S, taken, keep = null, M = null, step = 3) {
   const P = geo.attributes.position, n = P.count, inZ = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     _v.fromBufferAttribute(P, i);
     if (M) _v.applyMatrix4(M);
-    inZ[i] = plateauAt(latOfRow(t.y + _v.z / S), lonOfCol(t.x + _v.x / S)) ? 1 : 0;
+    inZ[i] = taken(latOfRow(t.y + _v.z / S), lonOfCol(t.x + _v.x / S)) ? 1 : 0;
   }
   const I = geo.index ? geo.index.array : Uint32Array.from({ length: n }, (_, i) => i);
   const out = [], groups = geo.groups.length ? geo.groups : [{ start: 0, count: I.length, materialIndex: 0 }], G = [];
@@ -468,12 +472,12 @@ export class OsmLayer {
     const toScene = (L, ri) => {
       const pts = new Float32Array(L.pts.length);
       for (let k = 0; k < pts.length; k += 2) { pts[k] = L.pts[k] * c + L.pts[k + 1] * sn + ox; pts[k + 1] = -L.pts[k] * sn + L.pts[k + 1] * c + oz; }
-      return { cls: L.cls, hw: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, pts, tk: t.key, ri, org: this.view.origin };
+      return { cls: L.cls, hw: L.lane || L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, pts, tk: t.key, ri, org: this.view.origin };
     };
     t.roads = [];
     t.paths = [];
     for (const L of lines) {
-      if (L.cls === 'rail' || L.cls === 'transit') continue;
+      if (L.cls === 'rail' || L.cls === 'transit' || L.dead) continue;
       const list = L.cls === 'path' || L.cls === 'track' ? t.paths : t.roads;
       list.push(toScene(L, list.length));
     }
@@ -482,7 +486,8 @@ export class OsmLayer {
     // and planters, as small octagons in the same form as the building colliders (cars hit them; walkers don't)
     // (none in a surveyed zone, where the map's furniture and columns aren't drawn: they'd be invisible walls)
     t.posts = [];
-    const SZ = t.S || this.tileSize(t.y), zoned = tileInZone(t.x, t.y) ? (lx, lz) => !!plateauAt(latOfRow(t.y + lz / SZ), lonOfCol(t.x + lx / SZ)) : () => false;
+    t.rails = null; // (made when a car comes near: deckRails)
+    const SZ = t.S || this.tileSize(t.y), zoned = tileInZone(t.x, t.y) ? (lx, lz) => { const la = latOfRow(t.y + lz / SZ), lo = lonOfCol(t.x + lx / SZ); return !!this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo); } : () => false;
     const items = t.data.rd?.items, S = t.S || this.tileSize(t.y);
     if (items) for (let i = 0; i + 5 < items.length; i += 6) {
       const spec = POST[items[i]];
@@ -611,6 +616,14 @@ export class OsmLayer {
     return this.view.groundAtXZ(h.x, h.z) + ROAD_LIFT + this.riseOn(h.road, h.i, h.u) + 0.3;
   }
 
+  // is a car at scene position p up on (or down in) a motorway, not on a street under or beside it?
+  onMotorway(p) {
+    const d = this.plateau.expressAt(p.x, p.z);
+    if (d != null) return Math.abs(d - p.y) < 1.5;
+    const r = this.nearestRoad(p.x, p.z, 14, 2.4, false, (q) => q.cls !== 'motorway');
+    return !!r && Math.abs(this.roadHeightAt(r) - 0.3 - p.y) < 1.5;
+  }
+
   // every loaded drivable road (for route finding)
   roads(minHw = 2.4) {
     const out = [];
@@ -634,8 +647,59 @@ export class OsmLayer {
     for (const t of this.tiles.values()) {
       if (!t.mesh || !t.posts) continue;
       for (const b of t.posts) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+      const B = t.box;
+      if (!B || x < B[0] - r || x > B[1] + r || z < B[2] - r || z > B[3] + r) continue;
+      const g = (t.rails ||= this.deckRails(t));
+      for (let i = Math.floor((x - r) / 80); i <= Math.floor((x + r) / 80); i++) for (let j = Math.floor((z - r) / 80); j <= Math.floor((z + r) / 80); j++) {
+        const l = g.get((i + 32768) * 65536 + j + 32768);
+        if (l) for (const b of l) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+      }
     }
     return out;
+  }
+  // The parapets of a tile's raised roads, solid to vehicles (drawn by the worker's bridgeBody; without this you drove
+  // clean off a viaduct). One box per stretch of edge, 3 m deep on the outside so nothing fast enough steps over it in
+  // a frame; none where another road at that height carries on past the edge: a slip road's mouth, the other half of a
+  // dual carriageway. In 80 m cells; made the first time a car comes near the tile
+  deckRails(t) {
+    const cells = new Map(), segs = new Map(), C = 40, all = t.roads;
+    const y = (r, i) => this.view.groundAtXZ(r.pts[i * 2], r.pts[i * 2 + 1]) + (r.rise ? r.rise[i] : 0);
+    const up = all.filter((r) => r.bridge && r.rise);
+    if (!up.length) return cells;
+    for (const r of all) for (let i = 0; i + 1 < r.pts.length / 2; i++) {
+      const P = r.pts, a = [r, i], w = r.hw + 1;
+      for (let cx = Math.floor((Math.min(P[i * 2], P[i * 2 + 2]) - w) / C); cx <= Math.floor((Math.max(P[i * 2], P[i * 2 + 2]) + w) / C); cx++) for (let cz = Math.floor((Math.min(P[i * 2 + 1], P[i * 2 + 3]) - w) / C); cz <= Math.floor((Math.max(P[i * 2 + 1], P[i * 2 + 3]) + w) / C); cz++) { const k = (cx + 32768) * 65536 + cz + 32768, l = segs.get(k); if (l) l.push(a); else segs.set(k, [a]); }
+    }
+    // is there road at (x, z), height h, that isn't r's own?
+    const road = (x, z, h, r) => (segs.get((Math.floor(x / C) + 32768) * 65536 + Math.floor(z / C) + 32768) || []).some(([q, i]) => {
+      if (q === r) return false;
+      const P = q.pts, ex = P[i * 2 + 2] - P[i * 2], ez = P[i * 2 + 3] - P[i * 2 + 1], l2 = ex * ex + ez * ez;
+      if (l2 < 1e-6) return false;
+      const u = Math.max(0, Math.min(1, ((x - P[i * 2]) * ex + (z - P[i * 2 + 1]) * ez) / l2));
+      if ((P[i * 2] + ex * u - x) ** 2 + (P[i * 2 + 1] + ez * u - z) ** 2 > (q.hw + 0.3) ** 2) return false;
+      return Math.abs(y(q, i) + (y(q, i + 1) - y(q, i)) * u - h) < 1.8;
+    });
+    const Z = this.plateau;
+    for (const r of up) {
+      const P = r.pts;
+      for (let i = 0; i + 1 < P.length / 2; i++) {
+        if (r.rise[i] < 0.9 && r.rise[i + 1] < 0.9) continue; // (down on the street: nothing to fall off)
+        const ax = P[i * 2], az = P[i * 2 + 1], bx = P[i * 2 + 2], bz = P[i * 2 + 3], L = Math.hypot(bx - ax, bz - az);
+        if (L < 0.3) continue;
+        if (Z.insideSurvey((ax + bx) / 2, (az + bz) / 2) || (r.cls === 'motorway' && Z.expressAt((ax + bx) / 2, (az + bz) / 2) != null)) continue; // (the survey has its own)
+        const nx = -(bz - az) / L, nz = (bx - ax) / L, h0 = y(r, i), h1 = y(r, i + 1);
+        for (const s of [-1, 1]) {
+          const o = r.hw * s, f = (r.hw + 3) * s;
+          if ([0.05, 0.5, 0.95].some((u) => road(ax + (bx - ax) * u + nx * (o + s * 0.8), az + (bz - az) * u + nz * (o + s * 0.8), h0 + (h1 - h0) * u, r))) continue;
+          const poly = new Float32Array([ax + nx * o, az + nz * o, bx + nx * o, bz + nz * o, bx + nx * f, bz + nz * f, ax + nx * f, az + nz * f]);
+          const x0 = Math.min(poly[0], poly[2], poly[4], poly[6]), x1 = Math.max(poly[0], poly[2], poly[4], poly[6]), z0 = Math.min(poly[1], poly[3], poly[5], poly[7]), z1 = Math.max(poly[1], poly[3], poly[5], poly[7]);
+          const b = { kind: 'post', poly, min: new THREE.Vector3(x0, Math.min(h0, h1) - 0.6, z0), max: new THREE.Vector3(x1, Math.max(h0, h1) + 1.2, z1), t };
+          const k = (Math.floor((x0 + x1) / 160) + 32768) * 65536 + Math.floor((z0 + z1) / 160) + 32768, l = cells.get(k);
+          if (l) l.push(b); else cells.set(k, [b]);
+        }
+      }
+    }
+    return cells;
   }
 
   // The real shops' signs nearest you, in one mesh and one atlas, rebuilt as you move on (or when the floating
@@ -650,7 +714,7 @@ export class OsmLayer {
     // still loading would otherwise keep only the first few signs until you moved on)
     let ready = 0;
     for (const t of this.tiles.values()) if (t.mesh && t.base && t.data.b?.signs) ready++;
-    if (S.mesh && S.origin === this.view.origin && S.ready === ready && Math.hypot(cam.x - S.at.x, cam.z - S.at.z) < 90) return;
+    if (S.mesh && S.origin === this.view.origin && S.ready === ready && Math.hypot(cam.x - S.at.x, cam.z - S.at.z) < 90 + 6 * Math.max(0, (this.view.drive?.active ? Math.abs(this.view.drive.car.speed) : 0) - 12)) return; // (further apart at speed: each rebuild is a hitch, and nobody reads a shop sign at 150 km/h)
     S.ready = ready;
     const list = [];
     const v = new THREE.Vector3();
@@ -708,15 +772,15 @@ export class OsmLayer {
         for (let i = 0; i < o.count; i++) {
           o.getMatrixAt(i, m);
           p.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
-          if (plateauAt(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S))) { o.setMatrixAt(i, zero); cut++; }
+          if (this.plateau.surveyed(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S)) || this.plateau.openCut(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S))) { o.setMatrixAt(i, zero); cut++; }
         }
         if (cut) o.instanceMatrix.needsUpdate = true;
       } else if ((o.isMesh || o.isLineSegments) && o.geometry?.attributes?.position && o.geometry.attributes.position.count > 64) {
         // (a merged mesh or the wires: cut by triangle or segment)
-        cutZone(o.geometry, t, S, null, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), o.isLineSegments ? 2 : 3);
+        cutZone(o.geometry, t, S, (la, lo) => this.plateau.surveyed(la, lo), null, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), o.isLineSegments ? 2 : 3);
       } else if ((o.isMesh || o.isSprite || o.isLine) && o !== props) {
         p.set(0, 0, 0).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
-        if (plateauAt(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S))) o.visible = false;
+        if (this.plateau.surveyed(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S))) o.visible = false;
       }
     });
   }
@@ -726,6 +790,207 @@ export class OsmLayer {
     t.mesh.remove(t.props);
     this.dispose(t.props);
     t.props = null;
+  }
+
+  // A surveyed zone's expressway runs on past the zone's edge (expressway.js). The map's own line of it is drawn only
+  // from where the survey's ends, and set off from that height: up or down to its own at a gentle climb. And the map's
+  // raised roads inside the zone, which only the traffic, the GPS and the races read, take the survey's real decks
+  // The map's line of an expressway, on the survey's own lanes: it lay up to 7 m off the middle, along the barrier, and
+  // four lanes wide, and the traffic, the races and the GPS all follow it. Eased back to the map's own over its last 50 m
+  toLanes(L, F, S) {
+    const P0 = (L.pts0 ||= L.pts.slice()), m = P0.length / 2, to = new Array(m).fill(null), kx = F.x(1) - F.x(0), ks = F.s(1) - F.s(0);
+    void S;
+    let any = false, narrow = Infinity;
+    for (let i = 0; i < m; i++) {
+      const x = F.x(P0[i * 2]), s = F.s(P0[i * 2 + 1]), q = F.E.at(x, s, 4);
+      if (!q) continue;
+      const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1), dx = P0[b * 2] - P0[a * 2], dz = P0[b * 2 + 1] - P0[a * 2 + 1], l = Math.hypot(dx, dz) || 1, dot = (dx * q.tx + dz * q.tz) / l;
+      if (Math.abs(dot) < 0.96) continue;
+      const ramp = q.h < 4, o = ramp ? 0 : q.c - Math.sign(dot) * (q.h - 0.7 + Math.sign(dot) * q.c) / 2 - Math.sign(dot) * 0.2;
+      const al = (x - q.x) * q.tx + (s - q.z) * q.tz;
+      to[i] = [(q.x + q.tx * al + q.nx * o - F.x(0)) / kx, (q.z + q.tz * al + q.nz * o - F.s(0)) / ks];
+      narrow = Math.min(narrow, ramp ? q.h : q.h / 2 - 0.4);
+      any = true;
+    }
+    if (!any) return;
+    const at = [0];
+    for (let i = 1; i < m; i++) at.push(at[i - 1] + Math.hypot(P0[i * 2] - P0[i * 2 - 2], P0[i * 2 + 1] - P0[i * 2 - 1]));
+    for (let i = 0; i < m; i++) {
+      if (!to[i]) { L.pts[i * 2] = P0[i * 2]; L.pts[i * 2 + 1] = P0[i * 2 + 1]; continue; }
+      let d = Infinity;
+      for (let j = 0; j < m; j++) if (!to[j]) d = Math.min(d, Math.abs(at[j] - at[i]));
+      const k = Math.min(1, d / 50), w = k * k * (3 - 2 * k);
+      L.pts[i * 2] = P0[i * 2] + (to[i][0] - P0[i * 2]) * w; L.pts[i * 2 + 1] = P0[i * 2 + 1] + (to[i][1] - P0[i * 2 + 1]) * w;
+    }
+    L.lane = Math.max(1.6, narrow); // (half the width there is to drive on)
+  }
+  // a tile's own metres → the frame of the zone whose expressway comes near it: { E, off, x(lx), s(lz) } or null (one
+  // linear map for the whole tile: it is far too small to bend, and converting every vertex by lat/lon took seconds)
+  zoneFrame(t, S) {
+    const a = this.plateau.expressNear(latOfRow(t.y + 0.5), lonOfCol(t.x + 0.5), 3500);
+    if (!a) return null;
+    const p = this.plateau.expressNear(latOfRow(t.y), lonOfCol(t.x), 9e3), q = this.plateau.expressNear(latOfRow(t.y + 1), lonOfCol(t.x + 1), 9e3);
+    const kx = (q.x - p.x) / S, ks = (q.s - p.s) / S;
+    return { E: a.E, off: a.off, x: (u) => p.x + u * kx, s: (v) => p.s + v * ks };
+  }
+  meetZone(t, rd, pos, S) {
+    const P = this.plateau, cls = rd.rd, n = pos.length / 3, geo = rd.geo;
+    const F = this.zoneFrame(t, S);
+    if (!F) return;
+    for (let i = 0; i < n; i++) {
+      if (Math.floor(cls[i * 4]) !== 0 || !(rd.rise?.[i] > 0 || (rd.drop ? rd.drop[i] : 0) < ROAD_LIFT + 0.05)) continue; // (motorways; not their skirts, down on the ground)
+      const dr = (rd.drop ? rd.drop[i] : 0) - ROAD_LIFT, y = pos[i * 3 + 1] + dr - F.off;
+      pos[i * 3 + 1] = F.E.meet(F.x(geo[i * 2] * S), F.s(geo[i * 2 + 1] * S), y) - dr + F.off;
+    }
+    for (const L of rd.lines) {
+      const m = L.pts.length / 2;
+      if (L.cls === 'motorway') this.toLanes(L, F, S);
+      if (L.cls !== 'motorway' && !L.riseY) continue;
+      const g = new Float32Array(m), est = new Float32Array(m), opts = [];
+      let any = false;
+      for (let i = 0; i < m; i++) {
+        const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S, la = latOfRow(t.y + v), lo = lonOfCol(t.x + u);
+        g[i] = this.ground(t.x, t.y, u, v); est[i] = g[i] + (L.riseY?.[i] || 0);
+        const way = L.cls === 'motorway', lv = P.levelsAt(la, lo, way);
+        if (lv) {
+          any = true;
+          // (a slip road's end that lies on the expressway itself is on its deck)
+          const on = way && (i === 0 || i === m - 1) ? F.E.deckAt(F.x(u * S), F.s(v * S), -1) : null;
+          opts.push(on != null ? [on + F.off] : lv);
+          continue;
+        }
+        const y = L.cls === 'motorway' ? F.E.meet(F.x(u * S), F.s(v * S), est[i] - F.off) + F.off : est[i];
+        if (Math.abs(y - est[i]) > 0.01) any = true;
+        opts.push([y]);
+      }
+      if (!any) continue;
+      // the levels that make one smooth road of it: near the map's estimate, and no step between one point and the next
+      let cost = opts[0].map((y) => 0.15 * Math.abs(y - est[0])); const back = [null];
+      for (let i = 1; i < m; i++) {
+        const ds = Math.hypot(L.pts[i * 2] - L.pts[i * 2 - 2], L.pts[i * 2 + 1] - L.pts[i * 2 - 1]), prev = opts[i - 1], bk = [];
+        cost = opts[i].map((y) => {
+          let b = Infinity, bi = 0;
+          prev.forEach((p, k) => { const c = cost[k] + 3 * Math.max(0, Math.abs(y - p) - 0.09 * ds - 0.1); if (c < b) { b = c; bi = k; } });
+          bk.push(bi);
+          return b + 0.15 * Math.abs(y - est[i]);
+        });
+        back.push(bk);
+      }
+      let k = cost.indexOf(Math.min(...cost));
+      L.riseY ||= new Float32Array(m);
+      for (let i = m - 1; i >= 0; i--) { L.riseY[i] = opts[i][k] - g[i]; if (back[i]) k = back[i][k]; }
+      // (a slip road the survey hasn't got, off its decks and into the street below in one step: nothing drives it)
+      L.dead = false;
+      if (L.cls === 'motorway') { // (or one it has nothing of along most of its way through the square)
+        let inn = 0, none = 0;
+        for (let i = 0; i < m; i++) { const x = F.x(L.pts[i * 2]), s = F.s(L.pts[i * 2 + 1]); if (Math.abs(x) > F.E.half || Math.abs(s) > F.E.half) continue; inn++; if (F.E.deckAt(x, s, 3) == null) none++; }
+        if (inn > 1 && none > inn * 0.4) L.dead = true;
+      }
+      if (L.cls === 'motorway') for (let i = 1; i < m; i++) if (opts[i].length + opts[i - 1].length > 1 && Math.abs(L.riseY[i] + g[i] - L.riseY[i - 1] - g[i - 1]) > 1.5 + 0.12 * Math.hypot(L.pts[i * 2] - L.pts[i * 2 - 2], L.pts[i * 2 + 1] - L.pts[i * 2 - 1])) L.dead = true;
+    }
+  }
+  // What stands in the street under a raised road and is taller than the deck over it: out (a street tree grew up
+  // through the viaduct, trunk and all, and lamps and poles stood in its lanes)
+  clearDecks(rd) {
+    const src = (rd.items0 ||= rd.items);
+    if (!src?.length) return;
+    const C = 40, segs = new Map();
+    for (const L of rd.lines) {
+      if (!L.riseY) continue;
+      const P = L.pts;
+      for (let i = 0; i + 1 < P.length / 2; i++) {
+        const h = Math.max(L.riseY[i], L.riseY[i + 1]);
+        if (h < 0.4) continue;
+        const s = [P[i * 2], P[i * 2 + 1], P[i * 2 + 2] - P[i * 2], P[i * 2 + 3] - P[i * 2 + 1], L.hw, h], w = L.hw + 5;
+        for (let cx = Math.floor((Math.min(s[0], s[0] + s[2]) - w) / C); cx <= Math.floor((Math.max(s[0], s[0] + s[2]) + w) / C); cx++) for (let cz = Math.floor((Math.min(s[1], s[1] + s[3]) - w) / C); cz <= Math.floor((Math.max(s[1], s[1] + s[3]) + w) / C); cz++) { const k = cx * 4096 + cz, l = segs.get(k); if (l) l.push(s); else segs.set(k, [s]); }
+      }
+    }
+    if (!segs.size) return;
+    const out = [];
+    for (let i = 0; i + 5 < src.length; i += 6) {
+      const x = src[i + 1], z = src[i + 2], [H, r] = TALL[src[i]] || [2.4, 0.4];
+      const under = (segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, hw, h]) => { if (h > H) return false; const l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); return (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + r) ** 2; });
+      if (!under) for (let k = 0; k < 6; k++) out.push(src[i + k]);
+    }
+    rd.items = out;
+  }
+  // A raised road that runs on into the next tile. Each tile works its bridges' heights out from its own piece of the
+  // map, and where a ramp starts just over the edge the two came out metres apart: a wall across the road. The tile
+  // built second brings its deck to its neighbour's height at the edge, easing back to its own over FADE m
+  stitch(t, rd, pos, S) {
+    const FADE = 110, todo = [];
+    const deckOf = (T, L, lx, lz) => { // a line's height where it passes (lx, lz), in its tile's metres
+      const P = L.pts, m = P.length / 2; let b = null, bd = 9;
+      for (let i = 0; i + 1 < m; i++) {
+        const ax = P[i * 2], az = P[i * 2 + 1], ex = P[i * 2 + 2] - ax, ez = P[i * 2 + 3] - az, l2 = ex * ex + ez * ez;
+        if (l2 < 1e-6) continue;
+        const u = Math.max(0, Math.min(1, ((lx - ax) * ex + (lz - az) * ez) / l2)), d = (ax + ex * u - lx) ** 2 + (az + ez * u - lz) ** 2;
+        if (d < bd) { bd = d; const l = Math.sqrt(l2), R = L.riseY; b = { y: this.ground(T.x, T.y, lx / S, lz / S) + (R ? R[i] + (R[i + 1] - R[i]) * u : 0), dx: ex / l, dz: ez / l }; }
+      }
+      return b;
+    };
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = this.tiles.get(`${(((t.x + dx) % N) + N) % N}/${t.y + dz}`), NL = n?.mesh && n.data?.rd?.lines;
+      if (!NL) continue;
+      const edge = dx + dz > 0 ? S : 0, ax = dx ? 0 : 1; // (which coordinate crosses the edge)
+      const near = NL.filter((L) => { if (/rail|transit|path|track/.test(L.cls)) return false; for (let i = ax; i < L.pts.length; i += 2) if (Math.abs(L.pts[i] + (ax ? dz : dx) * S - edge) < 40) return true; return false; });
+      for (const L of rd.lines) {
+        if (/rail|transit|path|track/.test(L.cls)) continue;
+        const P = L.pts;
+        for (let i = 0; i + 3 < P.length; i += 2) {
+          const a = P[i + ax] - edge, b = P[i + 2 + ax] - edge;
+          if (a * b > 0 || a === b) continue;
+          const u = a / (a - b), x = P[i] + (P[i + 2] - P[i]) * u, z = P[i + 1] + (P[i + 3] - P[i + 1]) * u, own = deckOf(t, L, x, z);
+          if (!own) continue;
+          for (const Q of near) {
+            if (Q.cls !== L.cls || (!Q.riseY && !L.riseY)) continue;
+            const o = deckOf(n, Q, x - dx * S, z - dz * S);
+            if (!o || Math.abs(o.dx * own.dx + o.dz * own.dz) < 0.9) continue;
+            const d = o.y - own.y;
+            if (Math.abs(d) < 0.12 || Math.abs(d) > 12) break;
+            if (L.riseY) todo.push({ L, x, z, d });
+            else if (!n.stitched) { n.stitched = true; n.hz = -1; } // (ours lies on the street: the neighbour comes down to it)
+            break;
+          }
+        }
+      }
+    }
+    if (!todo.length) return;
+    const ease = (d) => { const k = 1 - Math.min(1, d / FADE); return k * k * (3 - 2 * k); };
+    for (const { L, x, z, d } of todo) {
+      const P = L.pts, w = L.hw + 1.4;
+      for (let i = 0; i < P.length / 2; i++) L.riseY[i] = Math.max(0, L.riseY[i] + d * ease(Math.hypot(P[i * 2] - x, P[i * 2 + 1] - z)));
+      for (let v = 0; v < pos.length / 3; v++) {
+        const px = pos[v * 3], pz = pos[v * 3 + 2], r = Math.hypot(px - x, pz - z);
+        if (r > FADE || rd.riseC?.[v] !== L.comp || !(rd.rise[v] > 0.02)) continue;
+        let on = false;
+        for (let i = 0; i + 3 < P.length && !on; i += 2) { const ex = P[i + 2] - P[i], ez = P[i + 3] - P[i + 1], l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((px - P[i]) * ex + (pz - P[i + 1]) * ez) / l2)); on = (P[i] + ex * u - px) ** 2 + (P[i + 1] + ez * u - pz) ** 2 < w * w; }
+        if (on) pos[v * 3 + 1] += d * ease(r);
+      }
+    }
+  }
+  // of a tile's road mesh, what lies where a zone's expressway is drawn past the zone's edge (the map's own line of it)
+  // or across its open cut: dropped. Returns the pavements' new share of the index
+  cutExpress(t, geo, cls, S, walkCount) {
+    const F = this.zoneFrame(t, S);
+    if (!F) return walkCount;
+    const R = F.E.beyond;
+    const I = geo.index.array, pos = geo.attributes.position.array, out = [];
+    let w = 0;
+    for (let k = 0; k < I.length; k += 3) {
+      const a = I[k], b = I[k + 1], c = I[k + 2], way = Math.floor(cls[a * 4]) === 0;
+      let gone = way && Math.abs(F.x(pos[a * 3])) < F.E.half && Math.abs(F.s(pos[a * 3 + 2])) < F.E.half; // (in the square the survey has every piece of it)
+      for (const v of [a, b, c]) {
+        const px = F.x(pos[v * 3]), ps = F.s(pos[v * 3 + 2]);
+        if (R.some((q) => px > q[0] - 12 && px < q[2] && ps > q[1] && ps < q[3]) && (way ? F.E.at(px, ps, 9) : F.E.openPast(px, ps, 0.4))) { gone = true; break; }
+      }
+      if (gone) continue;
+      if (k < walkCount) w += 3;
+      out.push(a, b, c);
+    }
+    if (out.length === I.length) return walkCount;
+    geo.setIndex(out);
+    return w;
   }
 
   // Bridges on the real terrain. The worker raised each bridge (and the roads up to it) to clear what it crosses on
@@ -872,6 +1137,9 @@ export class OsmLayer {
       }
       const D = rd.deck;
       if (D) for (let j = 0; j + 2 < D.length; j += 3) { const ex = rd.lines[D[j + 1]].ex; if (ex) pos[D[j] * 3 + 1] += ex[D[j + 2]]; }
+      if (tileInZone(t.x, t.y)) this.meetZone(t, rd, pos, S);
+      this.stitch(t, rd, pos, S);
+      this.clearDecks(rd);
       // footbridges (not raised): span straight between their ends unless the ground rises above that
       for (const L of rd.lines) {
         if (!L.bridge || L.rise) continue;
@@ -893,8 +1161,9 @@ export class OsmLayer {
         const cls = rd.rd;
         geo.addGroup(0, rd.walkCount, 1); geo.addGroup(rd.walkCount, rd.idx.length - rd.walkCount, 0);
         const rail = (i) => { const c = Math.floor(cls[i * 4]); return c === 11 || c === 12; };
-        if (cutZone(geo, { x: t.x, y: t.y }, S, rail)) walkCount = geo.groups[0].count;
+        if (cutZone(geo, { x: t.x, y: t.y }, S, (la, lo) => this.plateau.surveyed(la, lo), rail)) walkCount = geo.groups[0].count;
         geo.clearGroups();
+        walkCount = this.cutExpress(t, geo, cls, S, walkCount);
       }
       // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road
       const nrm = new Float32Array(n * 3);
@@ -906,7 +1175,7 @@ export class OsmLayer {
       for (const m of cellMeshes(geo, [this.roadMat, this.walkMat], 5)) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
       t.roadY = pos;
       // the kerb kit: built cell by cell as you come near (see update)
-      t.kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) ? (x, z) => plateauAt(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) : null } : null;
+      t.kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) ? (x, z) => this.plateau.surveyed(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) || this.plateau.openCut(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) : null } : null;
     }
     t.rail = null;
     if (t.data.rail || rd?.lines?.some((L) => L.cls === 'rail' || L.cls === 'transit')) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }

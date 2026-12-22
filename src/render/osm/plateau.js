@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
+import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 import { propMaterial, roadMaterial, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
@@ -98,6 +98,58 @@ function levelOpenGround(G) {
   G.rim = rim;
 }
 
+// Where the survey has streets: G.cover, 1 within ~14 m of a paved cell. Its road data covers a rounded patch of the
+// square, not its corners; there the map's own roads stay (osmLayer.js), on ground eased flat enough to drive: the grid
+// has only the buildings' feet to go by, each at its own height
+function surveyCover(G) {
+  const { n, H, M } = G, C = new Uint8Array(n * n);
+  let front = [];
+  for (let k = 0; k < n * n; k++) if (M[k] & 1) { C[k] = 1; front.push(k); }
+  for (let d = 0; d < 7; d++) {
+    const next = [];
+    for (const k of front) { const i = k % n; for (const q of [i ? k - 1 : -1, i < n - 1 ? k + 1 : -1, k - n, k + n]) if (q >= 0 && q < n * n && !C[q]) { C[q] = 1; next.push(q); } }
+    front = next;
+  }
+  // (a wide blur of the uncovered cells alone, the covered ones held: 40 passes ≈ 18 m)
+  const un = []; for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) if (!C[j * n + i]) un.push(j * n + i);
+  let a = Float32Array.from(H);
+  for (let it = 0; it < 80; it++) { const b = a.slice(); for (const k of un) b[k] = (a[k] * 2 + a[k - 1] + a[k + 1] + a[k - n] + a[k + n]) / 6; a = b; }
+  for (const k of un) H[k] = Math.max(0, Math.min(65535, Math.round(a[k])));
+  G.cover = C;
+}
+// the streets' heights along the zone's four edges: from the paved cells of its outermost rows alone, the gaps between
+// them taken from what stands there, smoothed over ~25 m. Returns (x, z) on the edge → height
+function edgeProfile({ n, cell, half, min, H, M }) {
+  const side = (R, at) => {
+    // (each place's height and how much it counts: a street's in full, a building's foot or bare ground hardly)
+    const v = new Float64Array(n), w = new Float64Array(n), out = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      let k = at(i, 0);
+      w[i] = 0.06;
+      for (let d = 0; d < 6; d++) if ((M[at(i, d)] & 3) === 1) { k = at(i, d); w[i] = 1; break; }
+      v[i] = min + H[k] / 100;
+    }
+    for (let i = 0; i < n; i++) {
+      let s = 0, t = 0;
+      for (let j = Math.max(0, i - R * 2); j <= Math.min(n - 1, i + R * 2); j++) { const g = w[j] * Math.exp(-((j - i) ** 2) / (R * R * 0.5)); s += g * v[j]; t += g; }
+      out[i] = s / t;
+    }
+    return out;
+  };
+  // (two: as the streets are, for the ground just outside; and broad, over ~200 m, for further off, where a dip in the
+  // edge carried straight out would lie across the land as a ditch)
+  const all = [14, 70].map((R) => [side(R, (i, d) => i * n + d), side(R, (i, d) => i * n + n - 1 - d), side(R, (i, d) => d * n + i), side(R, (i, d) => (n - 1 - d) * n + i)]);
+  const get = (A, t) => { const u = Math.max(0, Math.min(n - 1.001, (t + half) / cell - 0.5)), i = Math.floor(u); return A[i] + (A[i + 1] - A[i]) * (u - i); };
+  const val = ([W, E, N, S], x, z) => {
+    // (at a corner the two edges' profiles meet: weighted by how near each edge is)
+    const dx = half - Math.abs(x), dz = half - Math.abs(z), a = get(x > 0 ? E : W, z), b = get(z > 0 ? S : N, x);
+    if (dx > 40) return b; if (dz > 40) return a;
+    const w = (dz + 0.01) / (dx + dz + 0.02);
+    return a * w + b * (1 - w);
+  };
+  return (x, z, out) => { const k = Math.min(1, Math.max(0, (out - 15) / 150)), t = k * k * (3 - 2 * k), a = val(all[0], x, z); return t ? a + (val(all[1], x, z) - a) * t : a; };
+}
+
 export class Plateau {
   constructor(layer) {
     this.layer = layer;
@@ -118,7 +170,7 @@ export class Plateau {
   // ---------------------------------------------------------------- per frame
   update(dt, lat, lon, hour = 12) {
     const cl = Math.cos(lat * D2R);
-    let hole = null;
+    let hole = null, cut = null;
     let screens = false;
     for (const z of this.zones) {
       const d = Math.hypot((z.Z.lat - lat) * 111195, (z.Z.lon - lon) * 111195 * cl);
@@ -133,6 +185,7 @@ export class Plateau {
       if (z.off == null) continue;
       if (z.origin !== this.view.origin) this.place(z);
       hole = z.B;
+      if (z.express?.hole) cut = z;
       screens ||= d < 1500 && z.screens?.length > 0;
       // shadows only from the chunks near you (the sun's shadow box is ~110 m each way; every chunk drawn into it
       // costs a third of the frame)
@@ -154,8 +207,14 @@ export class Plateau {
     for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour); }
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
+    const m = (la) => { const s = Math.sin(la * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+    const uc = this.view.terrainUniforms?.uCut;
+    if (uc) { // (and over the expressway's open cut, past the zone's edge)
+      if (cut) { const [x0, s0, x1, s1] = cut.express.hole, cl2 = Math.cos(cut.Z.lat * D2R), lo = (x) => cut.Z.lon + x / (111195 * cl2), la = (s) => cut.Z.lat - s / 111195; uc.value.set((lo(x0) + 180) / 360, m(la(s0)), (lo(x1) + 180) / 360, m(la(s1))); }
+      else uc.value.set(2, 2, 2, 2);
+    }
     if (u) {
-      if (hole) { const m = (la) => { const s = Math.sin(la * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); }; u.value.set((hole.w + 180) / 360, m(hole.n), (hole.e + 180) / 360, m(hole.s)); }
+      if (hole) { u.value.set((hole.w + 180) / 360, m(hole.n), (hole.e + 180) / 360, m(hole.s)); }
       else u.value.set(2, 2, 2, 2);
     }
   }
@@ -172,7 +231,10 @@ export class Plateau {
       levelOpenGround(z.ground);
       z.levels = new Map();
       const xw = await fetch(base + 'expressway.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      if (xw) z.express = new Expressway(xw, (x, s) => this.field(z, x, s), this.mats, this.view.app?.quality);
+      if (xw) z.express = new Expressway(xw, (x, s) => this.field(z, x, s), this.mats, this.view.app?.quality, z.Z.half);
+      if (z.express) this.streetOverTunnel(z);
+      surveyCover(z.ground);
+      z.edge = edgeProfile(z.ground);
       z.group = new THREE.Group();
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
@@ -190,6 +252,85 @@ export class Plateau {
       console.warn(`PLATEAU ${z.Z.id} failed to load`, e);
       z.state = 'failed';
     }
+  }
+
+  // at the mouth of the expressway's tunnel the ground grid holds the depth of the cut, and the terrain past the edge
+  // follows that edge: the street over the tunnel sank into a gully. Its cells there take the street's height
+  streetOverTunnel(z) {
+    const G = z.ground, S = z.express.lines[0].s, k0 = S.findIndex((q) => q.kind === 'tube');
+    // (and the streets either side of the cut: their cells had its floor's depth where it comes within a cell of them)
+    for (const q of S) { // (and the street under the deck, where the survey has none just there: its cells had the deck's)
+      if (q.kind !== 'air' || Math.abs(q.x) > G.half + 4) continue;
+      const v = Math.min(q.g, q.L, q.R);
+      for (let a = -2; a <= 2; a += 1) for (let o = -q.h - 3; o <= q.h + 3; o += 1) {
+        const i = Math.floor((q.x + q.tx * a + q.nx * o + G.half) / G.cell), j = Math.floor((q.z + q.tz * a + q.nz * o + G.half) / G.cell);
+        if (i < 0 || j < 0 || i >= G.n || j >= G.n) continue;
+        const k = j * G.n + i;
+        if (G.min + G.H[k] / 100 > q.y - 3 && v < q.y - 4) G.H[k] = Math.max(0, Math.round((v - G.min) * 100));
+      }
+    }
+    for (const q of S) {
+      if (q.kind !== 'cut' || Math.abs(q.x) > G.half) continue;
+      for (let a = -2; a <= 2; a += 1) for (const sd of [-1, 1]) for (let o = q.h + 1.2; o <= q.h + 9; o += 1) {
+        const x = q.x + q.tx * a + q.nx * o * sd, s = q.z + q.tz * a + q.nz * o * sd, i = Math.floor((x + G.half) / G.cell), j = Math.floor((s + G.half) / G.cell), v = sd < 0 ? q.L : q.R;
+        if (i < 0 || j < 0 || i >= G.n || j >= G.n || z.express.at(x, s, 0.6)) continue;
+        const k = j * G.n + i;
+        if (G.min + G.H[k] / 100 < v - 1) G.H[k] = Math.max(0, Math.round((v - G.min) * 100));
+      }
+    }
+    if (k0 < 0) return;
+    for (let k = Math.max(0, k0 - 2); k < S.length; k++) {
+      const q = S[k];
+      if (Math.abs(q.x) > G.half + 4) continue;
+      for (let a = -2; a <= 2; a += 1) for (let o = -q.h - 3; o <= q.h + 3; o += 1) {
+        const x = q.x + q.tx * a + q.nx * o, s = q.z + q.tz * a + q.nz * o, i = Math.floor((x + G.half) / G.cell), j = Math.floor((s + G.half) / G.cell);
+        if (i < 0 || j < 0 || i >= G.n || j >= G.n) continue;
+        const u = Math.max(0, Math.min(1, (o + q.h) / (2 * q.h)));
+        G.H[j * G.n + i] = Math.max(0, Math.round((q.L + (q.R - q.L) * u - G.min) * 100));
+      }
+    }
+  }
+  // down in an expressway's cut or tunnel at scene (x, y, z): { y, roof } in the scene, or null (expressway.js below)
+  below(x, z, y) {
+    for (const Z of this.zones) {
+      if (Z.off == null || !Z.express) continue;
+      const b = Z.express.below(x - Z.group.position.x, z - Z.group.position.z, y - Z.off);
+      if (b) return { y: b.y + Z.off, roof: b.roof == null ? null : b.roof + Z.off };
+    }
+    return null;
+  }
+  // the zone whose expressway runs near (lat, lon), and the place in its frame: { E, off, x, s }, or null
+  expressNear(lat, lon, reach = 1700) {
+    for (const z of this.zones) {
+      if (z.off == null || !z.express) continue;
+      const [x, s] = this.local(z, lat, lon);
+      if (Math.abs(x) < reach && Math.abs(s) < reach) return { E: z.express, off: z.off, x, s };
+    }
+    return null;
+  }
+  // is (lat, lon) over an expressway's open cut? (nothing of the map stands or lies there)
+  openCut(lat, lon) { const e = this.expressNear(lat, lon); return !!e && e.E.openPast(e.x, e.s, 0.4); }
+  // every height the survey has something to stand or drive on at (lat, lon), in the scene: the ground, decks, the
+  // expressway; null outside a zone
+  // (way: for an expressway's own line; the streets under one never take its deck)
+  levelsAt(lat, lon, way = false) {
+    for (const Z of this.zones) {
+      if (Z.state !== 'ready' || Z.off == null) continue;
+      const [x, s] = this.local(Z, lat, lon);
+      if (Math.abs(x) > Z.Z.half || Math.abs(s) > Z.Z.half) continue;
+      if (!this.coverAt(Z, x, s)) return null;
+      const out = [this.field(Z, x, s)], e = way ? Z.express?.deckAt(x, s, 1) : null;
+      const put = (y) => { if (!out.some((v) => Math.abs(v - y) < 0.3)) out.push(y); };
+      if (e != null) put(e);
+      for (const q of Z.levels.get(Math.floor(x / 4) * 4096 + Math.floor(s / 4)) || []) {
+        const det = (q[5] - q[8]) * (q[0] - q[6]) + (q[6] - q[3]) * (q[2] - q[8]);
+        if (Math.abs(det) < 1e-9) continue;
+        const a = ((q[5] - q[8]) * (x - q[6]) + (q[6] - q[3]) * (s - q[8])) / det, b = ((q[8] - q[2]) * (x - q[6]) + (q[0] - q[6]) * (s - q[8])) / det;
+        if (a >= -1e-3 && b >= -1e-3 && a + b <= 1.001) put(a * q[1] + b * q[4] + (1 - a - b) * q[7]);
+      }
+      return out.map((y) => y + Z.off);
+    }
+    return null;
   }
 
   // the zones' own detail is in (for the drop's loading screen): the lanes' shop fronts need the street kit
@@ -319,7 +460,7 @@ export class Plateau {
         geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(keep), 1));
         M.idx = geo.index.array;
       }
-      if (M.kind === 'road') this.addLevels(z, M, (y, f) => Math.abs(y - f) > 0.8);
+      if (M.kind === 'road') this.addLevels(z, M, () => true); // (tyres and feet rest on the surfaces drawn)
       const mat = M.kind === 'bldg' ? this.layer.wallMat : this.mats[M.kind];
       const m = new THREE.Mesh(geo, mat);
       geo.computeBoundingSphere(); geo.boundingSphere.radius += 5; // (bent with the Earth's curve in the shader: a little slack for the culling)
@@ -369,6 +510,7 @@ export class Plateau {
     for (let t = 0; t < I.length; t += 3) {
       const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
       if (N[a + 1] < 0.6) continue;
+      if (Math.abs((P[b] - P[a]) * (P[c + 2] - P[a + 2]) - (P[c] - P[a]) * (P[b + 2] - P[a + 2])) < 1e-3) continue; // (on edge: the skirts under the roads)
       const mx = (P[a] + P[b] + P[c]) / 3, mz = (P[a + 2] + P[b + 2] + P[c + 2]) / 3;
       if (!want((P[a + 1] + P[b + 1] + P[c + 1]) / 3, this.field(z, mx, mz), K?.[I[t]])) continue;
       const q = [P[a], P[a + 1], P[a + 2], P[b], P[b + 1], P[b + 2], P[c], P[c + 1], P[c + 2]];
@@ -376,6 +518,19 @@ export class Plateau {
         for (let j = Math.floor(Math.min(q[2], q[5], q[8]) / 4); j <= Math.floor(Math.max(q[2], q[5], q[8]) / 4); j++) { const k = i * 4096 + j; const l = z.levels.get(k); if (l) l.push(q); else z.levels.set(k, [q]); }
     }
   }
+  // does a zone draw its own streets at (lat, lon)? (until it is in, the whole of its square counts)
+  surveyed(lat, lon) {
+    if (!plateauAt(lat, lon)) return false;
+    for (const Z of this.zones) {
+      if (!Z.ground?.cover) continue;
+      const [x, s] = this.local(Z, lat, lon);
+      if (Math.abs(x) <= Z.Z.half && Math.abs(s) <= Z.Z.half) return this.coverAt(Z, x, s);
+    }
+    return true;
+  }
+  coverAt(Z, x, s) { const G = Z.ground, i = Math.min(G.n - 1, Math.max(0, Math.floor((x + G.half) / G.cell))), j = Math.min(G.n - 1, Math.max(0, Math.floor((s + G.half) / G.cell))); return G.cover[j * G.n + i] === 1; }
+  // the same at scene (x, z)
+  insideSurvey(x, z) { return this.zones.some((Z) => { if (Z.state !== 'ready' || Z.off == null) return false; const lx = x - Z.group.position.x, lz = z - Z.group.position.z; return Math.abs(lx) < Z.Z.half && Math.abs(lz) < Z.Z.half && this.coverAt(Z, lx, lz); }); }
   // is scene (x, z) in a zone that is in?
   inside(x, z) { return this.zones.some((Z) => Z.state === 'ready' && Z.off != null && Math.abs(x - Z.group.position.x) < Z.Z.half && Math.abs(z - Z.group.position.z) < Z.Z.half); }
   // the highest deck, step or bridge at scene (x, z) no more than a step above hint (the feet's height), or null
@@ -555,7 +710,9 @@ export class Plateau {
       const k = (j * (m + 1) + i) * 3;
       pos[k] = -half + i * K * cell; pos[k + 1] = min + lo / 100 - 0.25; pos[k + 2] = -half + j * K * cell;
     }
-    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const a = j * (m + 1) + i, b = a + 1, c = a + m + 2, d = a + m + 1; idx.push(a, d, c, a, c, b); }
+    // (none across the expressway's cut, whose mouth it closed like a wall)
+    const cutAt = (k) => z.express?.inCut(pos[k * 3], pos[k * 3 + 2], 2.5);
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const a = j * (m + 1) + i, b = a + 1, c = a + m + 2, d = a + m + 1; if (cutAt(a) || cutAt(b) || cutAt(c) || cutAt(d)) continue; idx.push(a, d, c, a, c, b); }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setIndex(idx);
@@ -632,15 +789,22 @@ export class Plateau {
       const [x, s] = this.local(z, lat, lon), half = z.Z.half;
       const ox = Math.max(0, Math.abs(x) - half), oz = Math.max(0, Math.abs(s) - half), out = Math.hypot(ox, oz);
       if (out >= MAX_BAND) continue;
-      const f = this.field(z, Math.max(-half, Math.min(half, x)), Math.max(-half, Math.min(half, s))) + z.off;
+      const ex = Math.max(-half, Math.min(half, x)), es = Math.max(-half, Math.min(half, s));
+      let f = this.field(z, ex, es) + z.off;
+      // outside, away from the edge the streets' own heights along it carry on, smooth: the grid holds the buildings'
+      // foundations too, metres off the street beside them, and drawn out over the band those made ridges across it
+      if (out > 0 && z.edge) { const k = Math.min(1, out / 22); f += (z.edge(ex, es, out) + z.off - f) * k * k * (3 - 2 * k); }
       if (out <= 0) {
         if (!sink) return f;
         const inside = Math.min(half - Math.abs(x), half - Math.abs(s)), k = Math.max(0, Math.min(1, inside / 30));
         return f - sink * k * k * (3 - 2 * k);
       }
       void B;
-      const t = terrain(lat, lon);
+      let t = terrain(lat, lon);
       if (t == null) return f;
+      // (beside and over the expressway where it runs on under the street: the survey's own street)
+      const ov = z.express?.street(x, s);
+      if (ov) { const y = ov.y + z.off; if (ov.k >= 1) return y; f += (y - f) * ov.k; t += (y - t) * ov.k; }
       // the band this far out: wide enough that closing the gap stays a gentle grade (a smoothstep's steepest
       // slope is 1.5 × gap / band); the terrain itself beyond it
       const band = Math.max(BAND, Math.min(MAX_BAND, (1.5 * Math.abs(t - f)) / GRADE));

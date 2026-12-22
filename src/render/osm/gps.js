@@ -4,8 +4,8 @@ import * as THREE from 'three';
 //
 // The road graph is the OpenStreetMap centrelines already loaded for the city: every vertex is a node (vertices
 // within 2.5 m of each other, where streets meet, are merged into one) and every segment an edge. A* finds the
-// shortest way; the route is re-planned when you stray off it. On the street the route is a ribbon of chevrons
-// scrolling the way to go, in the game's yellow, and the destination a tall beam of light you can see over the
+// shortest way; the route is re-planned when you stray off it. On the street the route is a slim line of arrows
+// running the way to go, coloured by how fast to take what's ahead, with a sign before each sharp bend, and the destination a tall beam of light you can see over the
 // rooftops. The minimap draws the same route.
 //
 // Places: the real shops, cafés, bars… (their names from the signs on the buildings), for jobs and the phone.
@@ -25,6 +25,17 @@ class Heap {
   get size() { return this.a.length; }
 }
 
+// three fat inked chevrons pointing right, on nothing (the board is mirrored for a left turn)
+function turnTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 192;
+  const g = c.getContext('2d'); g.lineJoin = 'round';
+  const chev = (x) => { g.beginPath(); g.moveTo(x, 24); g.lineTo(x + 62, 24); g.lineTo(x + 122, 96); g.lineTo(x + 62, 168); g.lineTo(x, 168); g.lineTo(x + 60, 96); g.closePath(); };
+  for (const [w, col] of [[34, '#fff8e6'], [20, '#121016']]) { g.lineWidth = w; g.strokeStyle = col; for (const x of [44, 194, 344]) { chev(x); g.stroke(); } }
+  for (const [x, col] of [[44, '#ff8a1f'], [194, '#ff5a3c'], [344, '#ff2e88']]) { chev(x); g.fillStyle = col; g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
 export class Gps {
   constructor(view) {
     this.view = view;
@@ -33,24 +44,27 @@ export class Gps {
     this.target = null; // { x, z, name }
     this.path = null; // [x, z, x, z, ...] from you to the target
     this.planT = 0;
-    // the ribbon on the road
+    // the line on the road: two thin rails with solid arrowheads between them, running the way to go. Its colour says how
+    // to take what's coming at the speed you're doing: cyan flat out, yellow lift off, pink brake (vK, see buildRibbon)
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide,
-      uniforms: { uT: { value: 0 }, uCol: { value: new THREE.Color(1.0, 0.8, 0.12) } },
-      vertexShader: 'attribute float aS; varying vec2 vUv; varying float vS; void main(){ vUv = uv; vS = aS; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      // chevrons pointing along the route, scrolling forward; fading in at your feet and out at the far end
-      fragmentShader: `uniform float uT; uniform vec3 uCol; varying vec2 vUv; varying float vS;
+      uniforms: { uT: { value: 0 } },
+      vertexShader: 'attribute float aS; attribute float aK; varying vec2 vUv; varying float vS; varying float vK; void main(){ vUv = uv; vS = aS; vK = aK; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float uT; varying vec2 vUv; varying float vS; varying float vK;
         void main(){
-          float x = abs(vUv.y - 0.5) * 2.0;
-          float c = fract((vS - uT * 9.0) / 5.0 - x * 0.35);
-          // solid comic chevrons with an ink edge, over a faint band
-          float chev = step(0.0, c) * (1.0 - step(0.42, c));
-          float ink = step(0.42, c) * (1.0 - step(0.5, c)) + step(0.92, c);
-          float edge = 1.0 - step(0.92, x);
-          float fade = smoothstep(4.0, 14.0, vS) * (1.0 - smoothstep(${AHEAD - 80}.0, ${AHEAD}.0, vS));
-          vec3 col = mix(uCol, vec3(0.06, 0.05, 0.08), ink);
-          float a = max(chev * 0.92, ink * 0.75) + 0.12;
-          gl_FragColor = vec4(col, a * edge * fade);
+          float x = abs(vUv.y - 0.5) * 2.0, fx = fwidth(x) + 1e-4;
+          vec3 col = mix(vec3(0.1, 0.85, 1.0), vec3(1.0, 0.86, 0.1), smoothstep(0.86, 1.0, vK));
+          col = mix(col, vec3(1.0, 0.16, 0.42), smoothstep(1.06, 1.2, vK));
+          // an arrowhead every 9 m: its tip ahead, its barbs behind (q: metres from the tip back), notched at the back
+          float q = fract(1.0 - (vS - uT * 7.0) / 9.0) * 9.0, fq = fwidth(vS) + 1e-3;
+          float w = x / 0.62; // (0 at the middle, 1 at the barbs)
+          float head = smoothstep(-fq, fq, q - w * 2.6) * (1.0 - smoothstep(-fq, fq, q - 1.5 - w * 2.6)) * (1.0 - smoothstep(1.0 - fx * 2.0, 1.0, w));
+          float ink = smoothstep(-fq, fq, q + 0.3 - w * 2.6) * (1.0 - smoothstep(-fq, fq, q - 1.8 - w * 2.6)) * (1.0 - smoothstep(1.12 - fx * 2.0, 1.12, w));
+          float rail = smoothstep(0.84 - fx, 0.84, x) * (1.0 - smoothstep(0.95 - fx, 0.95, x));
+          float fade = smoothstep(5.0, 16.0, vS) * (1.0 - smoothstep(${AHEAD - 110}.0, ${AHEAD}.0, vS));
+          float a = max(max(rail * 0.85, head), max(ink * 0.7, 0.07 * step(x, 0.95)));
+          vec3 c = mix(vec3(0.05, 0.05, 0.1), col, clamp(max(head, rail) + step(ink, 0.01), 0.0, 1.0));
+          gl_FragColor = vec4(c, a * fade);
         }`,
     });
     this.ribbon = new THREE.Mesh(new THREE.BufferGeometry(), mat);
@@ -76,6 +90,9 @@ export class Gps {
     this.mark.add(this.beam, this.ring, this.arrow);
     this.mark.visible = this.ribbon.visible = false;
     view.scene.add(this.ribbon, this.mark);
+    // the turn signs: a board of chevrons floating over the road before a sharp bend, pointing round it
+    const st = turnTexture(), sg = new THREE.PlaneGeometry(6.4, 2.4);
+    this.turns = [0, 1].map(() => { const m = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: st, transparent: true, side: THREE.DoubleSide, fog: false, toneMapped: false, depthWrite: false })); m.visible = false; m.renderOrder = 3; view.scene.add(m); return m; });
   }
 
   // ---------------- places
@@ -129,7 +146,8 @@ export class Gps {
         const L = Math.hypot(n.x - prev.x, n.z - prev.z);
         // motorways are quick, service roads and alleys slow: weight the length a little by class
         const w = L * (r.cls === 'motorway' || r.cls === 'trunk' ? 0.7 : r.cls === 'service' ? 1.4 : 1);
-        prev.e.push([n.id, w]); n.e.push([prev.id, w]);
+        // (against the traffic only where there is no other way, and never for long on a motorway)
+        prev.e.push([n.id, w]); n.e.push([prev.id, r.oneway ? w * (r.cls === 'motorway' ? 40 : 6) : w]);
         prev = n;
       }
     }
@@ -195,7 +213,7 @@ export class Gps {
     const mover = !!target?.mover;
     this.beam.visible = this.ring.visible = !mover;
     this.arrow.visible = mover;
-    if (!target) this.ribbon.visible = false;
+    if (!target) this.hide();
   }
 
   // metres left along the route (or straight-line if none)
@@ -248,43 +266,79 @@ export class Gps {
     // the ribbon: a strip ~3 m wide along the first stretch of the route, just above the road
     this.ribbon.material.uniforms.uT.value = time;
     this.ribbon.visible = !!this.path && this.view.drive.active;
-    if (this.ribbon.visible) this.buildRibbon(this.path);
+    if (this.ribbon.visible) this.buildRibbon(this.path); else this.hide();
   }
 
-  buildRibbon(P) {
-    const pos = [], uv = [], sv = [], idx = [];
-    let s = 0, k = 0;
-    const W = 1.6;
+  // the ribbon along a line that isn't a planned route (a race's course: [x, z, ...], `from`: how far along it you were
+  // last, as an index); returns how far along it you are now. null: put it away
+  guide(P, me, time, from = 0) {
+    if (!P || this.target) { if (!this.target) this.hide(); return from; }
+    let bi = from, bd = Infinity;
+    for (let i = from; i + 3 < Math.min(P.length, from + 60); i += 2) {
+      const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((me.x - ax) * ex + (me.z - az) * ez) / l2));
+      const d = (me.x - ax - ex * u) ** 2 + (me.z - az - ez * u) ** 2;
+      if (d < bd) { bd = d; bi = i; }
+    }
+    this.ribbon.material.uniforms.uT.value = time;
+    this.ribbon.visible = true;
+    this.buildRibbon([me.x, me.z, ...P.slice(bi + 2, bi + 62)]);
+    return bi;
+  }
+
+  hide() { this.ribbon.visible = false; for (const t of this.turns) t.visible = false; }
+
+  buildRibbon(P0) {
+    const W = 1.25, ST = 4, car = this.view.drive.car, V = car ? Math.abs(car.speed) : 0;
+    // the course at even steps, its corners rounded off as you'd drive them
+    let X = [P0[0]], Z = [P0[1]], left = ST;
+    for (let i = 2; i < P0.length && X.length * ST < AHEAD; i += 2) {
+      let ax = P0[i - 2], az = P0[i - 1], L = Math.hypot(P0[i] - ax, P0[i + 1] - az);
+      const ux = (P0[i] - ax) / (L || 1), uz = (P0[i + 1] - az) / (L || 1);
+      while (L >= left) { ax += ux * left; az += uz * left; L -= left; left = ST; X.push(ax); Z.push(az); }
+      left -= L;
+    }
+    const n = X.length;
+    if (n < 3) { this.hide(); return; }
+    for (let it = 0; it < 5; it++) { const a = X.slice(), b = Z.slice(); for (let i = 1; i < n - 1; i++) { a[i] = (X[i - 1] + 2 * X[i] + X[i + 1]) / 4; b[i] = (Z[i - 1] + 2 * Z[i] + Z[i + 1]) / 4; } X = a; Z = b; }
+    // how fast each place can be taken (its bend at about 1 g), and so how fast you may come up to it, braking
+    const head = (i) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); return Math.atan2(X[b] - X[a], Z[b] - Z[a]); };
+    const wrap = (d) => Math.atan2(Math.sin(d), Math.cos(d)), H = Array.from({ length: n }, (_, i) => head(i)), lim = new Float64Array(n).fill(90), bend = new Float64Array(n);
+    for (let i = 3; i < n - 3; i++) { const d = wrap(H[i + 3] - H[i - 3]); bend[i] = d; lim[i] = Math.min(90, Math.sqrt((9.5 * 6 * ST) / Math.max(1e-3, Math.abs(d)))); }
+    for (let i = n - 2; i >= 0; i--) lim[i] = Math.min(lim[i], Math.sqrt(lim[i + 1] ** 2 + 2 * 8 * ST));
+    const pos = new Float32Array(n * 6), uv = new Float32Array(n * 4), sv = new Float32Array(n * 2), kv = new Float32Array(n * 2), idx = [];
     // each side follows the level the route is on from the car (up onto a bridge, or along the street under one)
-    const car = this.view.drive.car, lvl = { [-1]: car ? car.pos.y : undefined, [1]: car ? car.pos.y : undefined };
-    for (let i = 0; i < P.length && s < AHEAD; i += 2) {
-      const x = P[i], z = P[i + 1];
-      const px = P[Math.max(0, i - 2)], pz = P[Math.max(1, i - 1)], nx2 = P[Math.min(P.length - 2, i + 2)], nz2 = P[Math.min(P.length - 1, i + 3)];
-      let dx = nx2 - px, dz = nz2 - pz; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-      if (i) s += Math.hypot(x - P[i - 2], z - P[i - 1]);
-      // resample long segments so the strip follows the ground
-      const segs = i ? Math.max(1, Math.ceil(Math.hypot(x - P[i - 2], z - P[i - 1]) / 6)) : 1;
-      for (let q = segs - 1; q >= 0; q--) {
-        const f = q / segs;
-        const cx = i ? x + (P[i - 2] - x) * f : x, cz = i ? z + (P[i - 1] - z) * f : z;
-        const ss = s - (i ? Math.hypot(x - P[i - 2], z - P[i - 1]) * f : 0);
-        for (const side of [-1, 1]) {
-          const X = cx - dz * W * side, Z = cz + dx * W * side;
-          const y = this.view.standAtXZ(X, Z, lvl[side] == null ? undefined : lvl[side] + 0.5);
-          lvl[side] = y;
-          pos.push(X, y + 0.12, Z);
-          uv.push(ss / 5, side < 0 ? 0 : 1);
-          sv.push(ss);
-        }
-        if (k) idx.push((k - 1) * 2, k * 2, (k - 1) * 2 + 1, k * 2, k * 2 + 1, (k - 1) * 2 + 1);
-        k++;
+    let l0 = car ? car.pos.y : null, l1 = l0;
+    for (let i = 0; i < n; i++) {
+      const dx = Math.sin(H[i]), dz = Math.cos(H[i]);
+      for (const side of [0, 1]) {
+        const o = side ? W : -W, x = X[i] - dz * o, z = Z[i] + dx * o, was = side ? l1 : l0, y = this.view.standAtXZ(x, z, was == null ? undefined : was + 0.5), k = i * 2 + side;
+        if (side) l1 = y; else l0 = y;
+        pos[k * 3] = x; pos[k * 3 + 1] = y + 0.12; pos[k * 3 + 2] = z;
+        uv[k * 2] = i * ST; uv[k * 2 + 1] = side; sv[k] = i * ST; kv[k] = V / lim[i];
       }
+      if (i) idx.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2, i * 2 + 1, i * 2 - 1);
     }
     const g = this.ribbon.geometry;
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('aS', new THREE.Float32BufferAttribute(sv, 1));
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('aS', new THREE.BufferAttribute(sv, 1));
+    g.setAttribute('aK', new THREE.BufferAttribute(kv, 1));
     g.setIndex(idx);
+    // the signs: at the next two bends of over ~35° in 40 m, a little before the bend, facing you
+    let at = 0;
+    for (let i = 6; i + 5 < n && at < this.turns.length; i++) {
+      const d = wrap(H[Math.min(n - 1, i + 5)] - H[i - 5]);
+      if (Math.abs(d) < 0.6) continue;
+      let j = i; while (j + 1 < n - 3 && Math.abs(bend[j + 1]) >= Math.abs(bend[j])) j++;
+      const q = Math.max(3, j - 1), m = this.turns[at++], t = this.ribbon.material.uniforms.uT.value, near = Math.min(1, Math.max(0, (q * ST - 8) / 14));
+      m.position.set(X[q], pos[q * 6 + 1] + 4.6, Z[q]);
+      m.rotation.y = H[Math.max(0, q - 5)] + Math.PI; // (the approach's heading, turned to face back along it)
+      m.scale.set((d < 0 ? 1 : -1) * (1 + 0.06 * Math.sin(t * 7)), 1 + 0.06 * Math.sin(t * 7), 1);
+      m.material.opacity = near * Math.min(1, Math.max(0, (AHEAD - q * ST) / 60));
+      m.visible = near > 0.01;
+      i = j + 8;
+    }
+    for (; at < this.turns.length; at++) this.turns[at].visible = false;
   }
 
   shift(dx, dz) {

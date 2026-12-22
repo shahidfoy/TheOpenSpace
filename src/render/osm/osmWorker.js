@@ -582,7 +582,7 @@ function rectOf(P) {
 // river bridge, or one over a quay, stays where its ends are), and over a valley a deck still spans its ends.
 // (each mapped layer above the first adds LAYER_UP, up to three levels: OSM layers count order, not storeys, so a
 // layer=5 deck in a station is not 27 m up)
-const CLEAR = 5.5, SLAB = 0.9, GRADE = 0.06, STEEP = 0.14, LAYER_UP = 2.5;
+const CLEAR = 5.5, SLAB = 0.9, GRADE = 0.06, STEEP = 0.095, LAYER_UP = 2.5, STOREY = 5.4;
 function elevate(feats, k) {
   if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2)) return null;
   const L = [], at = new Map(); // lines; node key → [{ o, i }]
@@ -591,7 +591,7 @@ function elevate(feats, k) {
     const bridge = p.brunnel === 'bridge';
     geom.forEach((line, li) => {
       if (line.length < 2) return;
-      const o = { fi, li, bridge, W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
+      const o = { fi, li, bridge, layer: Math.max(1, p.layer || 1), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
       for (let i = 0; i < line.length; i++) {
         const q = line[i], x = q.x * k, z = q.y * k;
         o.d.push(i ? o.d[i - 1] + Math.hypot(x - o.x[i - 1], z - o.z[i - 1]) : 0);
@@ -606,6 +606,31 @@ function elevate(feats, k) {
   });
   const B = L.filter((o) => o.bridge);
   if (!B.length) return null;
+  // (the raised roads in a grid: for what passes over what, and for the columns: one under an upper deck mustn't stand
+  // in the lanes of a lower)
+  const C = 40, decks = new Map();
+  for (const o of B) for (let i = 1; i < o.x.length; i++) {
+    const s = [o.x[i - 1], o.z[i - 1], o.x[i], o.z[i], o.hw, o];
+    for (let cx = Math.floor((Math.min(s[0], s[2]) - 14) / C); cx <= Math.floor((Math.max(s[0], s[2]) + 14) / C); cx++) for (let cz = Math.floor((Math.min(s[1], s[3]) - 14) / C); cz <= Math.floor((Math.max(s[1], s[3]) + 14) / C); cz++) { const kk = cx + ',' + cz; const a = decks.get(kk); if (a) a.push(s); else decks.set(kk, [s]); }
+  }
+  const segD2 = (s, x, z) => { const ex = s[2] - s[0], ez = s[3] - s[1], l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - s[0]) * ex + (z - s[1]) * ez) / l2)); return (s[0] + ex * u - x) ** 2 + (s[1] + ez * u - z) ** 2; };
+  // a deck that passes over another raised road stands a full storey over that one (LAYER_UP alone left them passing
+  // through each other, and a car on one slipped on to the other). Lowest layer first, so stacks add up
+  for (const o of [...B].sort((a, b) => a.layer - b.layer)) {
+    if (o.layer < 2) continue;
+    const mine = new Set(o.keys);
+    for (let i = 1; i < o.x.length; i++) {
+      const l = o.d[i] - o.d[i - 1], n = Math.max(1, Math.ceil(l / 8));
+      for (let k = 0; k <= n; k++) {
+        const x = o.x[i - 1] + ((o.x[i] - o.x[i - 1]) * k) / n, z = o.z[i - 1] + ((o.z[i] - o.z[i - 1]) * k) / n;
+        for (const s of decks.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+          const q = s[5];
+          if (q.layer >= o.layer || q.W + STOREY <= o.W || segD2(s, x, z) > (q.hw + o.hw * 0.7) ** 2 || q.keys.some((kk) => mine.has(kk))) continue;
+          o.W = Math.min(CLEAR + SLAB + 2 * STOREY, q.W + STOREY);
+        }
+      }
+    }
+  }
   // the bridge network: one node per shared vertex
   const id = new Map(), cap = [], adj = [];
   const node = (kk) => { let v = id.get(kk); if (v == null) { id.set(kk, (v = cap.length)); cap.push(Infinity); adj.push([]); } return v; };
@@ -658,7 +683,7 @@ function elevate(feats, k) {
   }
   // what each bridge crosses: ordinary roads under it (no shared vertex). The deck must clear them by CLEAR over
   // their whole width, so an end ramps up steeper when a street runs under it close to where it lands
-  const C = 40, segs = new Map();
+  const segs = new Map();
   for (const o of L) if (!o.bridge) for (let i = 1; i < o.x.length; i++) {
     const s = [o.x[i - 1], o.z[i - 1], o.x[i], o.z[i], o.hw];
     for (let cx = Math.floor(Math.min(s[0], s[2]) / C); cx <= Math.floor(Math.max(s[0], s[2]) / C); cx++)
@@ -729,8 +754,13 @@ function elevate(feats, k) {
       : (s) => Math.max(h0 * Math.max(0, 1 - s / r0), h1 * Math.max(0, 1 - (T - s) / r1)) });
   }
   // where a column under a deck may stand: not on a carriageway below
-  const clearOf = (x, z) => {
+  const clearOf = (x, z, own) => {
     let ok = true;
+    for (const [ax, az, bx, bz, hw, o] of decks.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+      if (o.fi + ':' + o.li === own) continue;
+      const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
+      if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 1) ** 2) return false;
+    }
     near(x - 10, z - 10, x + 10, z + 10, ([ax, az, bx, bz, hw]) => {
       const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
       if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 1.2) ** 2) ok = false; // just clear of it: a column stands in the median of the avenue below (Route 3 over Route 246)
@@ -1384,7 +1414,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           const pi = t < 0.5 ? i - 1 : i, half = 0.8;
           for (const o of hw >= 5.5 ? [-hw * 0.55, hw * 0.55] : [0]) {
             const x = cx - dz * o, z = cz + dx * o;
-            if (!EL.clearOf(x, z) || inside(x, z)) continue;
+            if (!EL.clearOf(x, z, fi + ':' + li) || inside(x, z)) continue;
             piers.push(x, z, half, LI, pi);
             const s = pos.length / 3;
             for (let c = 0; c < 4; c++) {

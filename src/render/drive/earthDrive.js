@@ -416,13 +416,18 @@ export class Car {
 }
 
 // ---------------------------------------------------------------- races
-function routeFrom(osm, start, carYaw, total = 2600, spacing = 180) {
+// A course along the real roads from where the car stands: gates every `spacing` m. It goes with the traffic on
+// motorways and trunk roads (and where it can on one-way streets), keeps to the level it is on (a street under a viaduct never leads on to the viaduct), and at a junction takes
+// the straightest, widest way on: a race flows, it doesn't turn back on itself or dive into an alley.
+// height(road, i, u, x, z): the road's surface there; banned: roads it may not use; near(x, z): the road vertices round there, [road, index] each
+function routeFrom(start, carYaw, height, banned, near, total = 2600, spacing = 180) {
   const fx = Math.sin(carYaw), fz = -Math.cos(carYaw);
-  let road = start.road, i = start.i, dir = start.dx * fx + start.dz * fz >= 0 ? 1 : -1;
-  const used = new Set([road]);
-  const gates = [];
-  let x = start.x, z = start.z, acc = 0, len = 0;
-  const all = osm.roads();
+  const strict = (r) => r.oneway && (r.cls === 'motorway' || r.cls === 'trunk');
+  let road = start.road, i = start.i, dir = strict(road) || start.dx * fx + start.dz * fz >= 0 ? 1 : -1;
+  const used = new Set([road, ...banned]);
+  const gates = [], path = [start.x, start.z], on = [road], ys = []; // (path: the line of it, for the guide ribbon; the road and height at each point)
+  let x = start.x, z = start.z, y = height(road, i, start.u || 0, x, z), acc = 0, len = 0, hx = start.dx * dir, hz = start.dz * dir;
+  ys.push(y);
   for (let guard = 0; guard < 400 && len < total; guard++) {
     const P = road.pts, n = P.length / 2;
     // walk this road to its end in `dir`
@@ -430,29 +435,34 @@ function routeFrom(osm, start, carYaw, total = 2600, spacing = 180) {
     while (k >= 0 && k < n && len < total) {
       const nx = P[k * 2], nz = P[k * 2 + 1], d = Math.hypot(nx - x, nz - z);
       if (d > 0.01) {
+        const ny = height(road, k, 0, nx, nz);
+        hx = (nx - x) / d; hz = (nz - z) / d;
         let t = 0;
-        while (acc + d - t >= spacing) { t += spacing - acc; acc = 0; const u = t / d; gates.push({ x: x + (nx - x) * u, z: z + (nz - z) * u, dx: (nx - x) / d, dz: (nz - z) / d, hw: road.hw }); }
-        acc += d - t; len += d;
+        while (acc + d - t >= spacing) { t += spacing - acc; acc = 0; const u = t / d; gates.push({ x: x + (nx - x) * u, y: y + (ny - y) * u, z: z + (nz - z) * u, dx: hx, dz: hz, hw: road.hw }); }
+        acc += d - t; len += d; y = ny;
+        path.push(nx, nz); on.push(road); ys.push(ny);
       }
       x = nx; z = nz; k += dir;
     }
     if (len >= total) break;
-    // connect: a road with a vertex within 14 m that heads on the way we're going
-    const hx = gates.length ? gates[gates.length - 1].dx : fx, hz = gates.length ? gates[gates.length - 1].dz : fz;
+    // connect: a road with a vertex within 14 m, at this height, that heads on the way we're going
     let best = null, bs = -Infinity;
-    for (const r of all) {
+    for (const [r, j] of near(x, z)) {
       if (used.has(r)) continue;
       const Q = r.pts, m = Q.length / 2;
-      for (let j = 0; j < m; j++) {
+      {
         const d = Math.hypot(Q[j * 2] - x, Q[j * 2 + 1] - z);
         if (d > 14) continue;
-        for (const dd of [1, -1]) {
+        let level = null;
+        for (const dd of strict(r) ? [1] : [1, -1]) {
           const j2 = j + dd;
           if (j2 < 0 || j2 >= m) continue;
           const ex = Q[j2 * 2] - Q[j * 2], ez = Q[j2 * 2 + 1] - Q[j * 2 + 1], l = Math.hypot(ex, ez) || 1;
           const dot = (ex * hx + ez * hz) / l;
-          if (dot < 0.15) continue;
-          const score = dot + r.hw * 0.08 - d * 0.02;
+          if (dot < -0.25) continue; // (a right-angle turn is a corner; doubling back isn't)
+          level ??= Math.abs(height(r, j, 0, Q[j * 2], Q[j * 2 + 1]) - y) < 2;
+          if (!level) continue;
+          const score = dot * 1.6 + r.hw * 0.08 - d * 0.03 + (r.cls === road.cls ? 0.25 : 0) - (r.oneway && dd < 0 ? 0.5 : 0);
           if (score > bs) { bs = score; best = { r, j, dd }; }
         }
       }
@@ -461,8 +471,29 @@ function routeFrom(osm, start, carYaw, total = 2600, spacing = 180) {
     road = best.r; dir = best.dd; used.add(road);
     x = road.pts[best.j * 2]; z = road.pts[best.j * 2 + 1];
     i = dir > 0 ? best.j : best.j - 1; // the walk above starts at i + 1 (forward) or i (backward)
+    y = height(road, best.j, 0, x, z);
+    path.push(x, z); on.push(road); ys.push(y);
   }
-  return { gates, len };
+  return { gates, len, path, on, ys };
+}
+
+// Driven in the mind before the flag drops: along the course on the surfaces as they are, from the car's own height.
+// Returns where it first goes wrong, { i: index of the path point, x, z }: off on to another level (two ramps mapped one
+// over the other), up a step, or into something standing in the lane; null when it's clean all the way
+function tryCourse(view, { path, ys }, y0) {
+  const cols = [], posts = [];
+  let h = y0, cx = Infinity, cz = Infinity;
+  for (let i = 0; i + 3 < path.length; i += 2) {
+    const ax = path[i], az = path[i + 1], L = Math.hypot(path[i + 2] - ax, path[i + 3] - az), n = Math.max(1, Math.ceil(L / 3)), a = ys[i / 2], b = ys[i / 2 + 1];
+    for (let k = 1; k <= n; k++) {
+      const x = ax + ((path[i + 2] - ax) * k) / n, z = az + ((path[i + 3] - az) * k) / n, y = view.standAtXZ(x, z, h + 0.1);
+      if (Math.abs(y - h) > 0.5 + 0.3 * (L / n) || Math.abs(y - (a + ((b - a) * k) / n)) > 3.6) return { i, x, z };
+      h = y;
+      if (Math.hypot(x - cx, z - cz) > 60) { cx = x; cz = z; view.osm.collidersNear(x, z, 66, cols); posts.length = 0; view.osm.postsNear(x, z, 66, posts); }
+      for (const l of [cols, posts]) for (const c of l) if (x > c.min.x && x < c.max.x && z > c.min.z && z < c.max.z && c.min.y < y + 1.3 && c.max.y > y + 0.3 && insidePoly(c.poly, x, z) && !(c.open && y + 1.4 < (c.open(x, z) ?? -Infinity))) return { i, x, z };
+    }
+  }
+  return null;
 }
 
 function gateMesh(r) {
@@ -681,6 +712,7 @@ export class EarthDrive {
   shift(dx, dz) {
     for (const c of [this.car, ...this.parked]) if (c) { c.pos.x -= dx; c.pos.z -= dz; c.sync(); }
     if (this.race) for (const g of this.race.gates) { g.x -= dx; g.z -= dz; g.mesh.position.x -= dx; g.mesh.position.z -= dz; }
+    if (this.race) for (let i = 0; i < this.race.path.length; i += 2) { this.race.path[i] -= dx; this.race.path[i + 1] -= dz; }
     this.colT = 0;
     this.fx.shift(dx, dz);
   }
@@ -689,24 +721,49 @@ export class EarthDrive {
   startRace(id = 'street') {
     const c = this.car;
     if (!c) return false;
-    const start = this.view.osm.nearestRoad(c.pos.x, c.pos.z, 60);
+    const osm = this.view.osm, height = (r, i, u, x, z) => osm.roadHeightAt({ road: r, i, u, x, z }) - 0.3;
+    // (the road the car is on, by its height: up on a viaduct that, under it the street)
+    const up = osm.onMotorway(c.pos), hx = Math.sin(c.yaw), hz = -Math.cos(c.yaw), other = (r) => (r.cls === 'motorway') !== up;
+    // (and the carriageway that goes the way it faces, where there are two)
+    const against = (r) => { if (!r.oneway || (r.cls !== 'motorway' && r.cls !== 'trunk')) return false; const P = r.pts; let b = 0, bd = Infinity; for (let k = 0; k + 3 < P.length; k += 2) { const d = (P[k] - c.pos.x) ** 2 + (P[k + 1] - c.pos.z) ** 2; if (d < bd) { bd = d; b = k; } } return (P[b + 2] - P[b]) * hx + (P[b + 3] - P[b + 1]) * hz < 0; };
+    const start = osm.nearestRoad(c.pos.x, c.pos.z, 24, 2.4, false, (r) => other(r) || against(r)) || osm.nearestRoad(c.pos.x, c.pos.z, 60, 2.4, false, other);
     if (!start) { emit('toast', { text: 'No road here to race on', kind: 'bad' }); return false; }
-    const { gates, len } = routeFrom(this.view.osm, start, c.yaw);
+    // a course that drives: where one doesn't, that road is ruled out and another way tried; the last resort is the
+    // best of them, up to where it went wrong
+    const banned = new Set(), C = 16, grid = new Map();
+    for (const r of osm.roads()) for (let j = 0; j < r.pts.length / 2; j++) { const k = Math.floor(r.pts[j * 2] / C) * 65536 + Math.floor(r.pts[j * 2 + 1] / C), l = grid.get(k); if (l) l.push([r, j]); else grid.set(k, [[r, j]]); }
+    const near = (x, z) => { const o = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const l = grid.get((Math.floor(x / C) + i) * 65536 + Math.floor(z / C) + j); if (l) o.push(...l); } return o; };
+    let best = null;
+    for (let k = 0; k < 40; k++) {
+      const R = routeFrom(start, c.yaw, height, banned, near), bad = tryCourse(this.view, R, c.pos.y);
+      if (bad) { // (its clean part, by the gates it passes)
+        let l = 0; const far = []; for (let i = 0; i < bad.i; i += 2) l += Math.hypot(R.path[i + 2] - R.path[i], R.path[i + 3] - R.path[i + 1]);
+        for (const g of R.gates) if (far.length < Math.floor(l / 180)) far.push(g);
+        banned.add(R.on[bad.i / 2 + 1]);
+        R.path = R.path.slice(0, bad.i + 2); R.gates = far; R.len = far.length * 180;
+      }
+      if (!best || R.len > best.len + 1) best = R;
+      if (!bad && R.gates.length >= 12) { best = R; break; }
+      if (!bad) { const end = R.on[R.on.length - 1]; if (end === start.road) break; banned.add(end); } // (a dead end: back a road, and another way)
+    }
+    const { gates, len, path } = best;
     if (gates.length < 4) { emit('toast', { text: 'Not enough road here for a race · drive somewhere busier', kind: 'bad' }); return false; }
     this.endRace(false);
     for (const g of gates) {
       const r = Math.max(5, g.hw + 3);
       g.mesh = gateMesh(r);
-      g.mesh.position.set(g.x, this.view.groundAtXZ(g.x, g.z), g.z);
+      g.mesh.position.set(g.x, this.view.standAtXZ(g.x, g.z, g.y + 0.5), g.z);
       g.mesh.rotation.y = Math.atan2(g.dx, g.dz) + Math.PI / 2; // the arch spans the road
       g.mesh.visible = false;
       g.r = r;
       this.gateGroup.add(g.mesh);
     }
-    const key = `race:${id}:${Math.round(len / 100)}`;
-    let best = null;
-    try { best = +localStorage.getItem(`openspace_${key}`) || null; } catch {}
-    this.race = { gates, len, next: 0, t: -3, key, best, id };
+    // (a record per course: by where it starts and which way it goes, not its length alone)
+    const at = this.view.info, g0 = gates[0];
+    const key = `race:${id}:${Math.round(len / 100)}:${at.lat.toFixed(3)},${at.lon.toFixed(3)}:${(Math.round((Math.atan2(g0.dx, -g0.dz) * 4) / Math.PI) + 8) % 8}`;
+    let rec = null;
+    try { rec = +localStorage.getItem(`openspace_${key}`) || null; } catch {}
+    this.race = { gates, len, path, next: 0, t: -3, key, best: rec, id };
     emit('toast', { text: `Street race · ${gates.length} gates · ${(len / 1000).toFixed(1)} km of real road`, kind: 'good' });
     return true;
   }
@@ -716,6 +773,7 @@ export class EarthDrive {
     if (!R) return;
     for (const g of R.gates) this.gateGroup.remove(g.mesh);
     this.race = null;
+    this.view.gps?.guide(null);
     if (!done) return;
     const t = R.t, rec = !R.best || t < R.best;
     if (rec) try { localStorage.setItem(`openspace_${R.key}`, String(t)); } catch {}
@@ -737,9 +795,10 @@ export class EarthDrive {
       g.mesh.visible = i >= R.next && i < R.next + 3;
       if (g.mesh.visible) g.mesh.userData.mat.opacity = i === R.next ? 0.6 + 0.35 * Math.sin(this.view.time * 6) : 0.35;
     });
+    R.on = this.view.gps?.guide(R.path, c.pos, this.view.time, R.on || 0) ?? 0; // (the way to go, on the road ahead)
     if (R.t < 0) { c.vel.multiplyScalar(0); return; } // countdown: hold at the line
     const g = R.gates[R.next];
-    if (Math.hypot(c.pos.x - g.x, c.pos.z - g.z) < g.r + 1.5) {
+    if (Math.hypot(c.pos.x - g.x, c.pos.z - g.z) < g.r + 1.5 && Math.abs(c.pos.y - g.y) < 7) {
       R.next++;
       haptic('light');
       if (R.next >= R.gates.length) this.endRace(true);
@@ -829,7 +888,7 @@ export class EarthDrive {
     const long = c.spec.boat ? Math.max(0, c.len - 4.8) : 0; // (a long boat: the camera stands off further)
     const dist = 7.5 + sp * 0.05 + long * 1.1, hgt = 2.6 + sp * 0.01 + long * 0.45;
     const want = _v.set(c.pos.x - Math.sin(yaw) * dist, c.pos.y + hgt, c.pos.z + Math.cos(yaw) * dist);
-    want.y = Math.max(want.y, this.view.groundAtXZ(want.x, want.z) + 0.8);
+    { const R = this.view.cameraRoom(want.x, want.z, c.pos.y + 1); want.y = Math.min(Math.max(want.y, R.lo + 0.8), R.hi - 0.5); }
     const ws = this.view.water.surfaceAt(want.x, want.z);
     if (ws != null) want.y = Math.max(want.y, ws + 0.8);
     // under a bridge (a boat on a river, a car on the street below): keep the camera beneath the deck, not inside it

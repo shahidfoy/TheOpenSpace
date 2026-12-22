@@ -331,7 +331,7 @@ void main(){
 }`;
 const TERRAIN_FRAG = /* glsl */ `
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
-uniform vec4 uHole; uniform vec4 uZone; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
+uniform vec4 uHole; uniform vec4 uZone; uniform vec4 uCut; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect;
 float tHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -342,6 +342,7 @@ varying vec2 vUv; varying vec2 vMerc; varying vec2 vGeo; varying float vWater; v
 void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
   if (vMerc.x > uZone.x && vMerc.x < uZone.z && vMerc.y > uZone.y && vMerc.y < uZone.w) discard; // a PLATEAU zone's own ground draws here
+  if (vMerc.x > uCut.x && vMerc.x < uCut.z && vMerc.y > uCut.y && vMerc.y < uCut.w) discard; // and its expressway's open cut
   // the OSM water areas round you (rivers, docks and lakes the elevation data is too coarse to show) are water too
   float wat = vWater, osmWat = 0.0;
   if (uWaterRect.w > 0.5) { vec2 wq = (vMerc - uWaterRect.xy) / uWaterRect.z; if (wq.x > 0.0 && wq.y > 0.0 && wq.x < 1.0 && wq.y < 1.0) { osmWat = step(0.5, texture2D(uWaterM, wq).r); wat = max(wat, osmWat); } }
@@ -673,7 +674,7 @@ export class EarthView {
     this.scene.add(this.terrain);
     this.meshes = new Map();
     this.levelMats = [];
-    this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) } }; // (shared by every level: plateau.js sets it)
+    this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) }, uCut: { value: new THREE.Vector4(2, 2, 2, 2) } }; // (shared by every level: plateau.js sets it)
     this.globalTex = planetTexture('earth');
     this.lightsTex = planetTexture('earth_night');
     this.future = new FutureEarth(this);
@@ -891,7 +892,7 @@ export class EarthView {
   levelMat(i) {
     if (this.levelMats[i]) return this.levelMats[i];
     const u = {
-      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZone: this.terrainUniforms.uZone, uSun: { value: new THREE.Vector3(0, 1, 0) },
+      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZone: this.terrainUniforms.uZone, uCut: this.terrainUniforms.uCut, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex },
       uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
@@ -1088,20 +1089,27 @@ export class EarthView {
     return this.groundHeight(g.lat, g.lon, raw) ?? 0;
   }
 
+  // where a camera may hang near height y at (x, z): { lo: over the ground there (in a tunnel, over its road), hi: under
+  // its ceiling }
+  cameraRoom(x, z, y) {
+    const dn = this.osm?.plateau?.below(x, z, y);
+    return dn ? { lo: dn.y, hi: dn.roof ?? Infinity } : { lo: this.groundAtXZ(x, z), hi: Infinity };
+  }
   // where feet and tyres rest at (x, z): the road / pavement drawn there, else the terrain. hint: the current height
   // of whatever is standing (picks the level under a bridge or on it); without one, the level nearest the estimate.
   standAtXZ(x, z, hint) {
+    // down in an expressway's cut or tunnel, under the street (plateau.js)
+    const dn = hint != null ? this.osm?.plateau?.below(x, z, hint) : null;
+    if (dn) return dn.y;
     const g = this.groundAtXZ(x, z);
     // the railway's floors below the street (stairs, passages, platforms) when the feet are on one
     const fl = hint != null ? this.osm?.rail?.floorAt(x, z, hint) : null;
     // a surveyed zone's own decks, stairs and expressway (plateau.js), in place of the map's estimate of them
-    const zoned = hint != null && this.osm?.plateau?.inside(x, z), lv = zoned ? this.osm.plateau.levelAt(x, z, hint) : null;
+    const zoned = this.osm?.plateau?.inside(x, z), lv = zoned ? this.osm.plateau.levelAt(x, z, hint ?? g + 0.4) : null;
     if (fl != null && (fl < g - 0.05 || fl > g + 0.3)) return lv != null && lv > fl ? lv : fl; // (or up on a platform above it)
-    let s = this.osm?.streetAt(x, z, hint, g + ROAD_LIFT);
-    if (zoned) {
-      if (s != null && s > g + 1) s = null;
-      if (lv != null && lv > (s ?? g)) return lv;
-    }
+    // (the survey's own surfaces: the map's streets aren't drawn there, and lie up to a metre off them)
+    if (zoned && (lv != null && lv > g + 1 || this.osm.plateau.insideSurvey(x, z))) return lv != null && lv > g - 0.6 ? lv : g;
+    const s = this.osm?.streetAt(x, z, hint, g + ROAD_LIFT);
     // over water: the bed under it, unless a bridge, a quay or a road crosses there (at or above the water)
     const w = this.water?.at(x, z, _wat);
     if (w) return s != null && s > w.base - 0.25 ? s : w.bed;
