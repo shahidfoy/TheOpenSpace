@@ -734,7 +734,9 @@ export class NearCrowd {
     this.cam = cam.position;
   }
   // the models in use, without the outfit the player is wearing right now
-  pool() { const me = this.view.walk?.ch?.key; return POOL.filter((e) => e.key !== me && !e.failed); }
+  // (not the one you're playing: its look key is the crowd key and then its hair, 'ao:gal:')
+  isMe(e) { const me = this.view.walk?.ch?.key; return !!me && (me === e.key || me.startsWith(e.key + ':')); }
+  pool() { return POOL.filter((e) => !this.isMe(e) && !e.failed); }
   eligible(s) { return !!s.look && !(s.down > 0) && this.enabled && !(this.lite && (s.weapon || s.mask)); }
 
   // PeopleRenderer.draw asks first: true means this tier (or the distant one) draws s. donor: the near figure
@@ -886,7 +888,7 @@ export class NearCrowd {
   // the model a look gets: its sex, then its style, then a stable pick from its signature
   entryFor(L) {
     // fitted when the look was made (its far figure is cut to match); the player's own outfit stays instanced
-    if (L._vrm) return !L._vrm.failed && L._vrm.key !== this.view.walk?.ch?.key ? L._vrm : null;
+    if (L._vrm) return !L._vrm.failed && !this.isMe(L._vrm) ? L._vrm : null;
     if (L._vrm === null) return null;
     const pool = this.pool().filter((e) => e.fem === !!L.fem);
     if (!pool.length) { L._vrm = null; return null; }

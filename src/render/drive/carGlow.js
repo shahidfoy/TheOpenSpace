@@ -24,10 +24,14 @@ function poolTexture() { // an oval, brightest near the car, fading well inside 
 let shared = null;
 function materials() {
   if (shared) return shared;
-  const sprite = (map) => new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, toneMapped: false });
+  // the lamps' glow: a soft disc flat on each lamp, facing out of it (one-sided), so it shines at you from behind
+  // the car (or ahead of it) and thins away as you come round to its side, like light from the lens, never a halo
+  // floating round the car's sides
+  const disc = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, toneMapped: false, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   shared = {
-    head: sprite(radial([[0, 'rgba(255,248,225,1)'], [0.3, 'rgba(255,240,200,0.5)'], [1, 'rgba(255,230,180,0)']])),
-    tail: sprite(radial([[0, 'rgba(255,90,70,1)'], [0.35, 'rgba(255,30,20,0.55)'], [1, 'rgba(255,0,0,0)']])),
+    head: disc(radial([[0, 'rgba(255,248,225,1)'], [0.25, 'rgba(255,240,200,0.45)'], [1, 'rgba(255,230,180,0)']])),
+    tail: disc(radial([[0, 'rgba(255,110,90,1)'], [0.2, 'rgba(255,40,25,0.6)'], [0.55, 'rgba(255,10,5,0.15)'], [1, 'rgba(255,0,0,0)']])),
+    disc: new THREE.PlaneGeometry(1, 1),
     pool: new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     plane: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
   };
@@ -47,8 +51,9 @@ function build(c) {
   const g = new THREE.Group();
   g.name = 'car-glow';
   const pts = (list, z, y) => (list?.length ? list : [new THREE.Vector3(-0.62, y, z), new THREE.Vector3(0.62, y, z)]);
-  const head = pts(A.head, -L / 2, 0.7).map((p) => { const s = new THREE.Sprite(M.head); s.position.set(p.x, p.y, p.z - 0.08); s.scale.setScalar(wide ? 0.8 : 0.6); g.add(s); return s; });
-  const tail = pts(A.brake, L / 2, 0.8).map((p) => { const s = new THREE.Sprite(M.tail); s.position.set(p.x, p.y, p.z + 0.08); s.scale.setScalar(0.4); g.add(s); return s; });
+  // (the plane faces +z: the tail discs as they are, the head discs turned to face forward, -z)
+  const head = pts(A.head, -L / 2, 0.7).map((p) => { const s = new THREE.Mesh(M.disc, M.head); s.position.set(p.x, p.y, p.z - 0.03); s.rotation.y = Math.PI; s.scale.setScalar(wide ? 0.8 : 0.6); s.renderOrder = 3; g.add(s); return s; });
+  const tail = pts(A.brake, L / 2, 0.8).map((p) => { const s = new THREE.Mesh(M.disc, M.tail); s.position.set(p.x, p.y, p.z + 0.03); s.scale.setScalar(0.36); s.renderOrder = 3; g.add(s); return s; });
   const pool = new THREE.Mesh(M.plane, M.pool);
   pool.scale.set(wide ? 9 : 7, 1, 15);
   const front = head.reduce((m, s) => Math.min(m, s.position.z), 0);
@@ -68,6 +73,6 @@ export function updateCarGlow(c, k, braking, d) {
     c.glow = build(c);
   }
   c.glow.g.visible = true;
-  const t = braking ? 0.75 : 0.4;
+  const t = braking ? 0.62 : 0.36;
   for (const s of c.glow.tail) s.scale.setScalar(s.scale.x + (t - s.scale.x) * 0.25);
 }

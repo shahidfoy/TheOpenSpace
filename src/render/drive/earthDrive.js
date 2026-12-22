@@ -35,6 +35,9 @@ export const CARS = {
   londoncab: { vmax: 46, accel: 6.5, brake: 9.5, steer: 0.72, grip: 7, wheelbase: 2.95 }, // the famous tight turning circle
   muscle: { vmax: 80, accel: 13.5, brake: 10, steer: 0.5, grip: 7.5, wheelbase: 3.05 }, // all shove, loose at the back
   supercar: { vmax: 100, accel: 14.5, brake: 12.5, steer: 0.55, grip: 12, wheelbase: 2.74 },
+  suv: { vmax: 54, accel: 7.5, brake: 9.5, steer: 0.56, grip: 7, wheelbase: 2.8, lat: 0.95 },
+  pickup: { vmax: 52, accel: 7.5, brake: 9, steer: 0.5, grip: 6.8, wheelbase: 3.7, lat: 0.9 },
+  minivan: { vmax: 48, accel: 6.5, brake: 9, steer: 0.55, grip: 6.8, wheelbase: 3.0, lat: 0.85 },
   ambulance: { vmax: 46, accel: 6, brake: 8, steer: 0.5, grip: 6.5, wheelbase: 4.0, lat: 0.7, siren: true },
   firetruck: { vmax: 34, accel: 4, brake: 7, steer: 0.44, grip: 6, wheelbase: 5.7, lat: 0.5, siren: true },
   policebike: { vmax: 76, accel: 11, brake: 10, steer: 0.5, grip: 9.5, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.8, riderZ: 0.2, siren: true },

@@ -28,7 +28,8 @@ const OUT = path.resolve('public', 'cars');
 // dir: the download's folder · len: real length (m) · turn: quarter turns about y that bring the front to +z after
 // the long axis is laid along z (0 or 2) · tex: texture size · keep: share of triangles to keep (heavy originals) ·
 // rhd: right-hand drive (the seat) · paint: material names that are the body paint, when the colour test can't tell
-// · lights: material name → lamp, for authors who didn't name theirs
+// · lights: material name → lamp, for authors who didn't name theirs · drop: material names to leave out (a shadow
+// plane, a ground under the car) · zup: the file is modelled z-up
 export const CARS = {
   r34: { dir: 'nissan_skyline_r34_gt-r', len: 4.6, turn: 0, rhd: true },
   p930: { dir: 'porsche_911_930_turbo_1975', len: 4.29, turn: 0 },
@@ -48,6 +49,21 @@ export const CARS = {
   mx5: { dir: 'mazda_miata_mx-5_na', len: 3.97, turn: 0, rhd: true },
   nsx: { dir: 'honda_nsx_1990', len: 4.4, turn: 0, rhd: true, keep: 0.35, err: 0.006 },
   cedric: { dir: 'nissan_cedric_brougham_hy33', len: 4.86, turn: 2, rhd: true },
+  rav4: { dir: '2021_toyota_rav4_hybrid', len: 4.6, turn: 0, keep: 0.5, err: 0.006, paint: ['Silver_Sky_Metallic'] },
+  crv: { dir: '2025_honda_cr-v_1.5_vtec_turbo_cvt', len: 4.7, turn: 0 },
+  gclass: { dir: 'mercedes_benz_g-class_w263', len: 4.66, turn: 0, paint: ['Material.001'] },
+  f150: { dir: 'ford_f-150', len: 5.9, turn: 0, keep: 0.3, err: 0.006 },
+  tx4: { dir: 'lti_tx4_london_taxi', len: 4.57, turn: 0, rhd: true, zup: true, keep: 0.25, err: 0.008 },
+  camry: { dir: 'toyota_camry_2020', len: 4.88, turn: 0, keep: 0.5, err: 0.006 },
+  civic: { dir: 'honda_civic_type_r_-98_free_asset', len: 4.18, turn: 0, rhd: true, keep: 0.4, err: 0.006 },
+  model3: { dir: 'tesla_m3_model', len: 4.69, turn: 0, keep: 0.4, err: 0.006 },
+  mini: { dir: 'mini_cooper_s_facelift', len: 3.88, turn: 0 },
+  lc200: { dir: 'toyota_land_cruiser_j200_2017', len: 4.95, turn: 0, drop: /^(material_0|edge_color\d+)$/, keep: 0.6, err: 0.006 },
+  s14: { dir: 'nissan_200sx_silvia_s14', len: 4.5, turn: 0, rhd: true },
+  fc: { dir: 'mazda_rx-7_fc', len: 4.3, turn: 0, rhd: true, drop: /^Material\.010$/ },
+  ambo: { dir: 'shvan_92_ambulance_-_low_poly_model', len: 5.6, turn: 2 },
+  vellfire: { dir: '2022_toyota_vellfire', len: 4.94, turn: 2, rhd: true, keep: 0.1, err: 0.006 }, // (dark paints only in game: light ones show the simplified panels)
+  wrx: { dir: 'subaru_impreza_wrx_sti_gdb', len: 4.47, turn: 2, rhd: true },
 };
 
 const PROBE = process.argv.includes('--probe');
@@ -74,6 +90,7 @@ async function build(key) {
     const M = node.getWorldMatrix();
     for (const prim of mesh.listPrimitives()) {
       if (prim.getMode() !== 4) continue;
+      if (C.drop && C.drop.test(prim.getMaterial()?.getName() || '')) continue; // (a shadow plane or a ground under the car)
       const pos = prim.getAttribute('POSITION'), nor = prim.getAttribute('NORMAL'), uv = prim.getAttribute('TEXCOORD_0');
       if (!pos) continue;
       const idx = prim.getIndices(), n = idx ? idx.getCount() : pos.getCount();
@@ -84,6 +101,7 @@ async function build(key) {
         if (nor) { nor.getElement(v, a); N.push(...xdir(M, a[0], a[1], a[2])); } else N.push(0, 1, 0);
         if (uv) { uv.getElement(v, b); U.push(b[0], b[1]); }
       }
+      if (C.zup) for (const A of [P, N]) for (let i = 0; i < A.length; i += 3) { const y = A[i + 1]; A[i + 1] = A[i + 2]; A[i + 2] = -y; } // (modelled z-up)
       src.push({ mat: prim.getMaterial(), P: Float32Array.from(P), N: Float32Array.from(N), UV: uv ? Float32Array.from(U) : null });
     }
   });

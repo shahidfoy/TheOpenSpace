@@ -20,8 +20,8 @@ import { boatModel, setBoatLook } from '../water/boats.js';
 
 // len: real length (m) along the facing axis; face: yaw (rad) that turns the file's front to -z
 export const VEHICLE_SPECS = {
-  sedan: { name: 'Sedan', len: 4.5, face: Math.PI / 2, color: 0x9aa3ad, kit: 'hatchback', reals: ['prius', 'cedric', 'ae86'] },
-  sports: { name: 'Sports coupe', len: 4.4, face: Math.PI / 2, color: 0xd31f2c, kit: 'coupe', reals: ['r34', 'rx7', 'mx5'] },
+  sedan: { name: 'Sedan', len: 4.5, face: Math.PI / 2, color: 0x9aa3ad, kit: 'hatchback', reals: ['prius', 'cedric', 'ae86', 'camry', 'civic', 'model3', 'mini'] },
+  sports: { name: 'Sports coupe', len: 4.4, face: Math.PI / 2, color: 0xd31f2c, kit: 'coupe', reals: ['r34', 'rx7', 'mx5', 's14', 'fc', 'wrx'] },
   taxi: { name: 'Taxi', len: 5.4, face: Math.PI / 2, color: 0xf2c230, kit: 'taxi', real: 'crownvic', realColor: 0xf2c230, roof: 'nyc' },
   police: { name: 'Police cruiser', len: 5.4, face: Math.PI / 2, color: 0x1a1b20, kit: 'police', real: 'crownvic', realColor: 0x16171b, roof: 'bar' },
   moped: { name: 'Moped', len: 1.7, face: Math.PI, color: 0x74d1b7, kit: 'moped', real: 'vino' },
@@ -30,10 +30,13 @@ export const VEHICLE_SPECS = {
   truck: { name: 'Box truck', len: 6.0, face: Math.PI / 2, color: 0xe56b1f, kit: 'truck', real: 'elf' },
   kei: { name: 'Kei car', len: 3.4, face: Math.PI / 2, color: 0xf2e6d0, kit: 'kei', real: 'cast' },
   tokyotaxi: { name: 'Tokyo taxi', len: 4.6, face: Math.PI / 2, color: 0x1a1f38, kit: 'tokyotaxi', real: 'crown', realColor: 0x1b2340, roof: 'andon' },
-  londoncab: { name: 'Black cab', len: 4.6, face: Math.PI / 2, color: 0x141416, kit: 'londoncab' },
+  londoncab: { name: 'Black cab', len: 4.6, face: Math.PI / 2, color: 0x141416, kit: 'londoncab', real: 'tx4', realColor: 0x141416 },
   muscle: { name: 'Muscle car', len: 5.0, face: Math.PI / 2, color: 0xf26b10, kit: 'muscle', real: 'challenger' },
   supercar: { name: 'Supercar', len: 4.4, face: Math.PI / 2, color: 0x8ee620, kit: 'supercar', reals: ['p930', 'nsx'] },
-  ambulance: { name: 'Ambulance', len: 5.8, face: Math.PI / 2, color: 0xf4f4f0, kit: 'ambulance' },
+  ambulance: { name: 'Ambulance', len: 5.8, face: Math.PI / 2, color: 0xf4f4f0, kit: 'ambulance', real: 'ambo' },
+  suv: { name: 'SUV', len: 4.75, face: Math.PI / 2, color: 0x3a3d42, kit: 'hatchback', reals: ['rav4', 'crv', 'lc200', 'gclass'] },
+  pickup: { name: 'Pickup', len: 5.9, face: Math.PI / 2, color: 0xd8dade, kit: 'van', real: 'f150' },
+  minivan: { name: 'Minivan', len: 4.94, face: Math.PI / 2, color: 0x16171b, kit: 'van', real: 'vellfire', paints: [0x16171b, 0x16171b, 0x24262b, 0x3a3d42, 0x2a2430] }, // (dark paints: see build-cars.mjs)
   firetruck: { name: 'Fire engine', len: 8.4, face: Math.PI / 2, color: 0xd11212, kit: 'firetruck' },
   policebike: { name: 'Police bike', len: 2.5, face: Math.PI, color: 0xf0f0ec, kit: 'policebike', real: 'harley' },
   heli: { name: 'Police helicopter', len: 8.6, face: Math.PI / 2, color: 0x1f2a44, kit: 'heli' },
@@ -358,9 +361,11 @@ function convertKit(scene) {
       else if (k.startsWith('S_')) T.surf[k.slice(2)] = g;
       else {
         T.lights[k] = g;
-        // where the glow halos go: the middle of each side's cluster (or one in the middle on a bike)
-        const p = g.attributes.position, sides = { l: [0, 0, 0, 0], r: [0, 0, 0, 0] };
-        for (let i = 0; i < p.count; i++) { const S = sides[p.getX(i) < 0 ? 'l' : 'r']; S[0] += p.getX(i); S[1] += p.getY(i); S[2] += p.getZ(i); S[3]++; }
+        // where the glows go: the middle of each side's lens, its outer face (a lamp material can also cover parts
+        // deep inside the body: only the vertices within a few cm of that side's furthest point count)
+        const p = g.attributes.position, sides = { l: [0, 0, 0, 0], r: [0, 0, 0, 0] }, out = k === 'head' ? -1 : 1, far = { l: -1e9, r: -1e9 };
+        for (let i = 0; i < p.count; i++) { const s = p.getX(i) < 0 ? 'l' : 'r'; far[s] = Math.max(far[s], p.getZ(i) * out); }
+        for (let i = 0; i < p.count; i++) { const s = p.getX(i) < 0 ? 'l' : 'r'; if (p.getZ(i) * out < far[s] - 0.15 && !/^(indL|indR|beacon|sign)/.test(k)) continue; const S = sides[s]; S[0] += p.getX(i); S[1] += p.getY(i); S[2] += p.getZ(i); S[3]++; }
         T.anchors[k] = Object.values(sides).filter((S) => S[3]).map((S) => new THREE.Vector3(S[0] / S[3], S[1] / S[3], S[2] / S[3]));
       }
     }
@@ -386,25 +391,43 @@ function convertKit(scene) {
   return out;
 }
 
-// a model whose file has no headlights or no tail lights (the bus, the box truck, some real cars): a pair of lamps
-// on its front or rear face, at lamp height near the corners, so every car lights up at night and shows its brakes
+// a model whose file has no headlights or no tail lights (the bus, the box truck, some real cars, whose lamps are
+// painted into a texture): a pair of lamps on its front or rear face, so every car lights up at night and shows its
+// brakes. They sit on the body itself: at lamp height, a little in from the body's own side there (not the mirrors'
+// or the box's), and on its skin at that spot (not out at the bumper's furthest point), so they read as the car's
+// own lamps rather than floating behind it.
 function addMissingLamps(T) {
-  const b = T.box, H = b.max.y - b.min.y, W = b.max.x - b.min.x, big = H > 2.4;
-  const y = b.min.y + (big ? 0.6 : Math.min(0.72, H * 0.45)), x = W / 2 - (big ? 0.3 : 0.28);
-  const lamp = (key, z, sz, w, h) => {
+  const b = T.box, H = b.max.y - b.min.y, W = b.max.x - b.min.x, Lz = b.max.z - b.min.z, big = H > 2.4;
+  const y = b.min.y + (big ? 0.6 : Math.min(0.72, H * 0.45));
+  // the body's skin: every non-wheel vertex (sampled), paint, plain, glossy and textured parts alike
+  const pts = [];
+  const take = (g) => { const p = g?.attributes?.position; if (!p) return; const step = Math.max(1, Math.floor(p.count / 6000)); for (let i = 0; i < p.count; i += step) pts.push(p.getX(i), p.getY(i), p.getZ(i)); };
+  take(T.base); take(T.paint); Object.values(T.surf || {}).forEach(take); (T.tex || []).forEach((t) => take(t.geo));
+  const fit = (end) => { // end: +1 the rear (+z), -1 the front
+    const band = big ? 0.15 : 0.09, zCut = end > 0 ? b.max.z - Lz * 0.22 : b.min.z + Lz * 0.22;
+    let xMax = 0;
+    for (let i = 0; i < pts.length; i += 3) if (Math.abs(pts[i + 1] - y) < band && (end > 0 ? pts[i + 2] > zCut : pts[i + 2] < zCut)) xMax = Math.max(xMax, Math.abs(pts[i]));
+    if (!xMax) xMax = W / 2;
+    const x = Math.max(0.2, xMax - (big ? 0.3 : 0.2));
+    let z = end > 0 ? -1e9 : 1e9;
+    for (let i = 0; i < pts.length; i += 3) if (Math.abs(Math.abs(pts[i]) - x) < 0.12 && Math.abs(pts[i + 1] - y) < band) z = end > 0 ? Math.max(z, pts[i + 2]) : Math.min(z, pts[i + 2]);
+    if (Math.abs(z) > 1e8) z = end > 0 ? b.max.z : b.min.z;
+    return { x, z };
+  };
+  const lamp = (key, end, w, h) => {
     if (T.lights[key]) return;
-    const geos = [-x, x].map((px) => new THREE.BoxGeometry(w, h, 0.05).toNonIndexed().translate(px, y, z + sz * 0.02));
+    const { x, z } = fit(end);
+    const geos = [-x, x].map((px) => new THREE.BoxGeometry(w, h, 0.04).toNonIndexed().translate(px, y, z - end * 0.012));
     const g = mergeGeometries(geos);
     for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
     T.lights[key] = g;
     (T.synth ||= new Set()).add(key); // (dark until lit: by day the model's own painted lamps show)
-    T.anchors[key] = [-x, x].map((px) => new THREE.Vector3(px, y, z + sz * 0.05));
+    T.anchors[key] = [-x, x].map((px) => new THREE.Vector3(px, y, z + end * 0.01));
   };
-  lamp('head', b.min.z, -1, big ? 0.36 : 0.3, big ? 0.2 : 0.11);
-  lamp('brake', b.max.z, 1, big ? 0.2 : 0.26, big ? 0.3 : 0.1);
+  lamp('head', -1, big ? 0.36 : 0.26, big ? 0.2 : 0.1);
+  lamp('brake', 1, big ? 0.2 : 0.22, big ? 0.3 : 0.09);
 }
 
-// a fresh rigged vehicle: its own paint and light materials (switched per car), shared geometry
 // ---------------------------------------------------------------- the detailed bodies
 // High-detail generated bodies (scripts/tripo-generate.mjs --hq → scripts/build-vehicles.mjs --hq → public/hq/) for
 // the kit vehicles listed here. Each is fitted to its kit vehicle's box (so the kit's wheels, lights and seat line up),
@@ -710,7 +733,7 @@ function loadReal(key) {
 
 // → a fresh Object3D for `name`; resolves with the real model when it has loaded, else the stand-in
 // (variant: which of a spec's `reals` to use; random if not given)
-export const REAL_CARS = ['r34', 'p930', 'prius', 'challenger', 'crownvic', 'crown', 'cast', 'hiace', 'erga', 'elf', 'vino', 'h2', 'harley', 'ae86', 'rx7', 'mx5', 'nsx', 'cedric'];
+export const REAL_CARS = ['r34', 'p930', 'prius', 'challenger', 'crownvic', 'crown', 'cast', 'hiace', 'erga', 'elf', 'vino', 'h2', 'harley', 'ae86', 'rx7', 'mx5', 'nsx', 'cedric', 'rav4', 'crv', 'gclass', 'f150', 'tx4', 'camry', 'civic', 'model3', 'mini', 'lc200', 's14', 'fc', 'ambo', 'vellfire', 'wrx'];
 export function vehicleModel(name, variant = null) {
   const spec = VEHICLE_SPECS[name] || VEHICLE_SPECS.sedan;
   const reals = spec.reals || (spec.real ? [spec.real] : null);

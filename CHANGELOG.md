@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-22
+
+### Added
+- **Fifteen new real cars** on Earth's streets, all free CC BY models from Sketchfab (credited in `public/models/CREDITS.txt`):
+  - **SUVs**, a new type: Toyota RAV4 and Land Cruiser, Honda CR-V, Mercedes G-Class.
+  - **Pickup**, a new type: Ford F-150, mostly in the Americas.
+  - **Minivan**, a new type: Toyota Vellfire, in Tokyo traffic.
+  - **Sedans:** Toyota Camry, Honda Civic Type R, Tesla Model 3, Mini Cooper S.
+  - **Sports cars:** Nissan Silvia S14, Mazda RX-7 FC, Subaru Impreza WRX STi.
+  - **London's black cab** is now a real LTI TX4, and the **ambulance** a real van.
+  - The three new types can be bought in the garage and driven, each with its own handling.
+- **Twelve more VRoid characters in the crowd:** Ao (both outfits), Clara, M9, Akane, Himari, Nemesia, Tsunoko, the jiangshi maid, TBB, Actor5 and the butler now walk the streets as pedestrians, each in the styles that suit them.
+
+### Fixed
+- **Tail lights look like they come from the car.** The red glow is now a flat disc on each lamp, facing out of it, so it fades as you walk round the car's side; before, it was a round halo floating behind the car. The glows sit on the lens's outer face. Cars whose lamps are painted into a texture get stand-in lamps placed on the body itself, at its real width at lamp height, not out at the bumper's corners.
+- Every vehicle in the game was checked to face forward (three of the new models came in backwards and were turned round).
+- The character you're playing no longer turns up as a passer-by in the crowd.
+
 ## [0.9.0] - 2026-12-22
 
 ### Added
@@ -547,7 +565,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.1...v0.8.2
