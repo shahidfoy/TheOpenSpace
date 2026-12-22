@@ -27,6 +27,15 @@ export function toonRamp() {
 
 export const LAMP_POOLS = 16;
 // shared uniforms, updated by the layer every frame
+// shops keep hours: the share of shopfront bays with their shutter down, by the local hour. Open from 10 to 21 (only
+// the empty units closed), most shut from 23 to 9, between them closing and opening. SHUT.v: the one the layer set
+// last (the facade kit's 3D shutters follow it as they're built)
+export const SHUT = { v: 0.16 };
+export function shutShare(hour) {
+  const h = ((hour % 24) + 24) % 24, k = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+  const open = h < 12 ? k(9, 10.5, h) : 1 - k(21, 23, h);
+  return 0.05 + (0.7 - 0.05) * (1 - open);
+}
 export function streetUniforms() {
   return {
     uCam: { value: new THREE.Vector3() },
@@ -39,6 +48,7 @@ export function streetUniforms() {
     uFogK: { value: 0 },
     uAmb: { value: new THREE.Color(0.3, 0.33, 0.4) }, // the soft blue fill that keeps shadows readable
     uSeason: { value: new THREE.Vector2(0.1, 0) }, // fallen leaves 0..1, cherry blossom petals 0..1 (from the real date)
+    uShut: { value: SHUT.v }, // the share of shop bays behind a roller shutter (shutShare: by the hour)
     uRim: { value: 0.8 }, // rim light on people and props (the view sets it: strong at golden hour, faint under cloud)
     uSunTint: { value: new THREE.Color(0.84, 0.76, 0.64) }, // what the toon materials do to the sun's colour (the view sets it)
     // the street lamps nearest you (world x, ground y, z, strength 0..1): their light pools are drawn where the
@@ -206,7 +216,7 @@ vec3 roomRad(vec3 ro, vec3 rd, vec3 S, float kind, vec2 rid, float on, vec3 lamp
 `;
 
 const COMMON = /* glsl */ `
-uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uTime; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason;
+uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uTime; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason; uniform float uShut;
 varying vec3 vPw; varying vec3 vNw; varying float vDist;
 ${GLSL_UTIL}
 `;
@@ -625,18 +635,18 @@ void facade(inout vec3 alb) {
   }
   detail = mix(detail, wall * 1.04, railM * win);
   gw *= 1.0 - railM;
-  // shopfronts differ bay to bay (in units of two): some closed behind a roller shutter, some glazed behind a timber
-  // lattice (an izakaya's koshi), the rest open glass
+  // shopfronts differ bay to bay (in units of two): some closed behind a roller shutter (an empty unit, or a shop
+  // outside its hours: uShut), some glazed behind a timber lattice (an izakaya's koshi), the rest open glass
   if (shop && s < 0.5 && vg > 0.0) {
-    float ub = hh(vec2(floor(uv.x / 2.0) + seed * 13.0, 9.1));
-    if (ub < 0.16) {
+    float ub = hh(vec2(floor(uv.x / 2.0) + seed * 13.0, 9.1)), u2 = hh(vec2(floor(uv.x / 2.0) + seed * 5.0, 3.3));
+    if (u2 < uShut) {
       float sh = box2(c, vec2(0.03, 0.0), vec2(0.97, 0.74), w);
-      vec3 sc = mix(vec3(0.66, 0.67, 0.68), accent(ub * 7.0) * 0.55 + 0.25, step(0.11, ub));
+      vec3 sc = mix(vec3(0.66, 0.67, 0.68), accent(ub * 7.0) * 0.55 + 0.25, step(0.7, ub));
       sc *= 0.86 + 0.14 * band(fract(vg / 0.09), 0.5, 0.5, fwidth(vg) / 0.09);
       detail = mix(detail, sc, sh);
       win *= 1.0 - sh;
       gw *= 1.0 - sh;
-    } else if (ub < 0.32) {
+    } else if (ub < 0.16) {
       float sl = band(fract(c.x * 16.0), 0.5, 0.38, fwidth(c.x * 16.0)) * win * (1.0 - far);
       detail = mix(detail, vec3(0.3, 0.2, 0.13), sl * 0.92);
       gw *= 1.0 - sl * 0.92;

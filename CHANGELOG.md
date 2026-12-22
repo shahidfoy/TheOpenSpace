@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
+### Added
+- Shop life in Udagawa-chō and Center Gai. Along the real walls that face the lanes (745 shopfronts), shops now put out what they really do here: standing lit signs, banner flags, menu cases, noren and red lanterns at the food shops, awnings, racks outside fashion shops and drugstores, vending machines, parked bikes and potted plants. The pieces are the map's own street kit, and the shops are made-up (no real names or logos). On a lane narrower than about 4 m, only pieces that stand flat to the wall go out, so the middle stays clear for walking.
+- More people in the shopping lanes: up to 1.7 times the usual crowd, spawned closer to you.
+
+### Changed
+- Shops keep hours. Shutters are down on most shopfronts from about 23:00 to 09:00 and come up through the morning. In the day only empty units stay shut. Before, the same bays were shuttered at every hour.
+
+### Fixed
+- No more dark, jagged wedges between Shibuya's pavements and the shop walls. The survey's ground left out every 2 m cell that touched a building, so a darker layer showed through along the walls. The building's edge cells are now drawn, at the level of the paving beside them.
+- The narrow lanes of Udagawa-chō and Center Gai are paved flush from wall to wall with warm tiles, as they really are. Before, they drew as ragged strips of asphalt between the shops, because the survey has them as carriageway with no pavement. Only lanes inside the district that have no pavement alongside are changed (54 pieces); the streets with kerbs keep their asphalt.
+
 ## [0.4.10] - 2026-12-22
 
 ### Fixed
@@ -455,7 +468,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...v0.5.0
 [0.4.10]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.7...v0.4.8

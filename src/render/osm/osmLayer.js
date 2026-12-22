@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toonRamp, streetUniforms, buildingMaterial, roadMaterial } from './osmShaders.js';
+import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, shutShare, SHUT } from './osmShaders.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
 import { Landmarks } from './landmarks.js';
@@ -179,6 +179,7 @@ export class OsmLayer {
     const night = 1 - day;
     this.U.uNight.value = night;
     this.U.uTime.value = performance.now() / 1000;
+    if (info.hour != null) this.U.uShut.value = SHUT.v = shutShare(info.hour); // (the shops' hours)
     if (info.wet != null) this.U.uWet.value = info.wet;
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.landmarks.update(dt, info.lat, info.lon, night, info.hour);

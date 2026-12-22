@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { propMaterial, roadMaterial } from './osmShaders.js';
-import { loadKitFile } from './streetKit.js';
+import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
 import { ivyClimb, ivyDrape, growthRng } from '../veg/wallGrowth.js';
@@ -74,6 +74,22 @@ function levelOpenGround(G) {
     if (c) h[k] = Math.max(lo, s / c);
   }
   for (let k = 0; k < n * n; k++) if (seen[k] && !fixed[k] && open(k)) H[k] = Math.max(0, Math.min(65535, Math.round(h[k])));
+  // and the building cells along a building's edge (two deep), up to the paving beside them: a footprint's cells reach
+  // past its walls on the 2 m grid, and left at the building's base they dragged the ground down into a dark wedge at
+  // every wall foot (or, not drawn at all, left a jagged gap down to the underlay). Under the building it's hidden
+  const ring = (k, i, j, ok) => { let m = -1; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if ((a || b) && ii >= 0 && jj >= 0 && ii < n && jj < n && ok(jj * n + ii)) m = Math.max(m, H[jj * n + ii]); } return m; };
+  const rim = new Uint8Array(n * n);
+  for (const depth of [1, 2]) {
+    const up = [];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      if (!(M[k] & 2) || rim[k]) continue;
+      const m = ring(k, i, j, (q) => (depth === 1 ? !(M[q] & 2) : rim[q] === 1));
+      if (m >= 0) up.push(k, Math.max(H[k], m));
+    }
+    for (let q = 0; q < up.length; q += 2) { H[up[q]] = up[q + 1]; rim[up[q]] = depth; }
+  }
+  G.rim = rim;
 }
 
 export class Plateau {
@@ -122,6 +138,7 @@ export class Plateau {
         if (near !== C.vegNear) { C.vegNear = near; for (const [a, b] of C.lods || []) { a.visible = near; b.visible = !near; } }
         if (C.ivy) C.ivy.visible = Math.hypot(dx, dz) < IVY_NEAR;
       }
+      this.shopfronts(z, px, pz);
     }
     if (screens) for (const f of this.feeds) f.update(dt, hour);
     for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour); }
@@ -157,6 +174,43 @@ export class Plateau {
     } catch (e) {
       console.warn(`PLATEAU ${z.Z.id} failed to load`, e);
       z.state = 'failed';
+    }
+  }
+
+  // how crowded the street is at world (x, z), for the street life: the shopping lanes (meta.lanes: Udagawa-cho,
+  // Center Gai) are Tokyo at its busiest on foot, more people and closer together than any street round them
+  crowdAt(x, z) {
+    for (const Z of this.zones) {
+      const B = Z.meta?.lanes;
+      if (!B || Z.state !== 'ready' || !Z.group) continue;
+      const lx = x - Z.group.position.x, lz = z - Z.group.position.z;
+      if (lx > B.x0 && lx < B.x1 && lz > B.z0 && lz < B.z1) return 1.7;
+    }
+    return 1;
+  }
+
+  // the lanes' shop fronts (scripts/plateau/shopfronts.mjs): the map's own street pieces (signs, banner flags, menu
+  // cases, awnings, vending machines, bikes), built once the street kit is in, at the spots the converter found
+  // against the real walls. Drawn like the map's: only the cells near you, the detailed models closest
+  shopfronts(z, px, pz) {
+    const items = z.meta?.shops;
+    if (!items?.length) return;
+    if (!z.shopG) {
+      if (!streetKit() || !this.layer.props) return;
+      // (each item's y is the paving under it, in the zone's frame: the builder adds it to a flat 0)
+      z.shopG = this.layer.props.buildKit({ items }, null, null, () => 0.02, { asia: true, lat: z.Z.lat, lon: z.Z.lon });
+      z.shopG.name = 'plateau-shopfronts';
+      z.group.add(z.shopG);
+    }
+    const q = this.view.app?.quality;
+    const far = q === 'mobile' ? 160 : 260, hq = q === 'ultra' ? 140 : q === 'high' ? 110 : q === 'mobile' ? 40 : 70;
+    for (const cg of z.shopG.children) {
+      const c = cg.userData.cell;
+      if (!c) continue;
+      // (cells are 400 m: by the nearest point of the cell, so a cell you stand in is always near)
+      const d = Math.hypot(Math.max(0, Math.abs(px - c.x) - 200), Math.max(0, Math.abs(pz - c.z) - 200));
+      cg.visible = d < far;
+      if (cg.visible) for (const m of cg.children) if (m.userData.lod) m.visible = (m.userData.lod === 'near') === (d < hq);
     }
   }
 
@@ -350,7 +404,7 @@ export class Plateau {
       return vid[k];
     };
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      if (M[j * n + i] & 2) continue; // (inside a building)
+      if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1) continue; // (inside a building; its edge cells are drawn, to its walls)
       if (M[j * n + i] & 1) { // under a road surface: only along its edge
         let edge = false;
         for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < n && jj < n && !M[jj * n + ii]) edge = true; }

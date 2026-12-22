@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { streetKit } from './streetKit.js';
+import { SHUT } from './osmShaders.js';
 import { ivyProto } from '../veg/wallGrowth.js';
 
 // THE FACADE KIT: real 3D pieces on the building walls around you, lined up with the windows the facade shader
@@ -342,11 +343,11 @@ export class FacadeKit {
       const fas = w.trims && fr2 < 0.25 ? [0.42, 0.4, 0.38] : fr2 < 0.25 ? [0.18, 0.19, 0.21] : fr2 < 0.55 ? [0.9, 0.87, 0.8] : fr2 < 0.75 ? [0.36, 0.25, 0.18] : accent(fr2 * 3).map((v) => v * 0.8);
       put('sf_frame', x, y, z, rot, sx, toLin(fas.map((v) => v * 0.92)));
       // the bay's front, per 2 bays as the shader paints it: a roller shutter, a timber lattice, or open glass
-      const ub = hh(f(Math.floor(u / 2) + f(sd * 13)), 9.1);
-      if (ub < 0.16) {
-        const sc = ub < 0.11 ? [0.66, 0.67, 0.68] : accent(ub * 7).map((v) => v * 0.55 + 0.25);
+      const ub = hh(f(Math.floor(u / 2) + f(sd * 13)), 9.1), u2 = hh(f(Math.floor(u / 2) + f(sd * 5)), 3.3);
+      if (u2 < SHUT.v) { // (shut: an empty unit, or outside the shop's hours, as the shader has it)
+        const sc = ub < 0.7 ? [0.66, 0.67, 0.68] : accent(ub * 7).map((v) => v * 0.55 + 0.25);
         put('sf_shutter', x, y, z, rot, sx, toLin(sc));
-      } else if (ub < 0.32) put('sf_lattice', x, y, z, rot, sx);
+      } else if (ub < 0.16) put('sf_lattice', x, y, z, rot, sx);
       else if (hash(Math.floor(u / 2), seed * 101, 5) < 0.2) put('sf_canopy', x, y, z, rot, sx);
     }
   }

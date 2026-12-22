@@ -25,6 +25,7 @@ import { frameLine, nearLine, clipAbove, buildFrame } from './frame.mjs';
 import { dressBridge, splitTowers } from './bridgeDetail.mjs';
 import { Carve } from './carve.mjs';
 import { Signage, nearCore } from './signage.mjs';
+import { Shopfronts } from './shopfronts.mjs';
 import { StreetDetail } from './streetDetail.mjs';
 import { decode, forget, sampleTri, settle } from './photoColour.mjs';
 
@@ -65,6 +66,11 @@ const BOX = { s: ANCHOR.lat - dLat, n: ANCHOR.lat + dLat, w: ANCHOR.lon - dLon, 
 
 // ---------------------------------------------------------------- what each surface is (kept in the vertex as a code)
 const ROAD = { 車道部: 1, 車道交差部: 2, 歩道部: 3, 島: 4 };
+// 5: a shopping lane's paving. Udagawa-cho and Center Gai (センター街: tiled over the old Udagawa river culvert by
+// its shopkeepers in the 1970s) are lanes of shops paved flush from wall to wall, people walking down the middle;
+// the survey has them as carriageway with no pavement, which drew a ragged strip of asphalt between shopfronts.
+// Inside this box (local metres: x east, z south of ANCHOR), a carriageway with no pavement beside it is paved
+const LANES = { x0: -390, x1: -15, z0: -415, z1: 5 };
 // street furniture by frn:function: the codes the game colours (src/render/osm/plateau.js FRN)
 const FRN = {
   横断歩道: 10, 停止線: 11, 車線境界線: 12, 区画線: 12, 車道外側線: 12, 車道中央線: 13, 道路標示: 14, 規制標示: 14, 指示標示: 14,
@@ -201,6 +207,7 @@ await eachFeature('tran_3dtiles_lod3', ({ P, tri, attr }) => {
   if (kind === 1 || kind === 2) carve.road(P, tri);
 });
 const signage = new Signage();
+const shops = new Shopfronts(LANES); // (the lanes' shop fronts: shopfronts.mjs)
 const street = new StreetDetail(); // (kerbs, gutters, grates, lamps, rails off the survey's roads: streetDetail.mjs) // (rooftop billboards and blade signs: signage.mjs) // (what the survey leaves out at the crossing: scramble.mjs)
 
 // buildings: kept whole by their centre; each one's base, height, use and facade style in the chunk's table
@@ -216,6 +223,7 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
   let { style, flags } = styleOf(attr('bldg:usage'), H, area, hash);
   // the nightlife core round the Scramble, Dogenzaka and Center-gai: shops on every street front, lit up at night
   if (H > 5 && nearCore(cx, cz) > 0.25) flags |= 2 | 64;
+  shops.building(P, tri, lo, H, hash);
   const C = chunks[chunkOf(cx, cz)];
   const bi = C.table.length;
   C.table.push([style, (hash % 997) / 997, +H.toFixed(1), flags, +lo.toFixed(2), +hi.toFixed(2), hash % 4096, +(attr('bldg:storeysAboveGround') || 0)]);
@@ -311,6 +319,7 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
   if (!spanned && !frameFront) signage.building(P, tri, lo, hi, cx, cz, attr('bldg:usage'), hash); // (no rooftop boards on the spans: plain roof edges in the photos)
 });
 // roads: by triangle (a long road crosses chunks), carriageway / junction / pavement / island
+const roadFeats = [];
 await eachFeature('tran_3dtiles_lod3', ({ P, N, tri, attr }) => {
   const kind = ROAD[attr('tran:function')] || 1;
   const by = new Map();
@@ -321,8 +330,27 @@ await eachFeature('tran_3dtiles_lod3', ({ P, N, tri, attr }) => {
     let a = by.get(c); if (!a) by.set(c, (a = []));
     a.push(tri[t], tri[t + 1], tri[t + 2]);
   }
-  for (const [c, t] of by) { addTris(chunks[c].road, P, N, t, kind); raster(P, t, null, 1); scramble.roadTris(P, t, kind); street.roadTris(P, t, kind); }
+  for (const [c, t] of by) { raster(P, t, null, 1); scramble.roadTris(P, t, kind); street.roadTris(P, t, kind); }
+  if (by.size) roadFeats.push({ P, N, by, kind });
 });
+// (now every pavement is in: which of the shopping district's carriageways have none beside them)
+let lanes = 0;
+const laneSurf = new StreetDetail(); // (the lanes' paving, for the shop fronts: its carGrid)
+for (const F of roadFeats) {
+  let { P, N, by, kind } = F;
+  if (kind === 1 || kind === 2) {
+    let n = 0, inside = 0, kerbed = 0;
+    for (const t of by.values()) for (const v of t) {
+      const x = P[v * 3], z = P[v * 3 + 2];
+      n++;
+      if (x > LANES.x0 && x < LANES.x1 && z > LANES.z0 && z < LANES.z1) inside++;
+      if (street.walk.near(x, z, 2, (q) => Math.hypot((q[0] + q[3] + q[6]) / 3 - x, (q[2] + q[5] + q[8]) / 3 - z) < 2.5)) kerbed++;
+    }
+    if (inside > n * 0.5 && kerbed < n * 0.25) { kind = 5; lanes++; } // (a lane can touch a pavement where it meets a street)
+  }
+  for (const [c, t] of by) { addTris(chunks[c].road, P, N, t, kind); if (kind === 5) laneSurf.roadTris(P, t, 1); }
+}
+console.log(`shopping lanes paved: ${lanes} carriageway pieces`);
 // street furniture: by its centre, coded by what it is
 await eachFeature('frn_3dtiles_lod3', ({ P, N, tri, json }) => {
   const [cx, cz] = centre(P, tri);
@@ -443,6 +471,12 @@ const field = {
   height: (x, z) => ground[Math.max(0, Math.min(GN - 1, Math.floor((z + HALF) / CELL))) * GN + Math.max(0, Math.min(GN - 1, Math.floor((x + HALF) / CELL)))],
   covered: (x, z) => MASK[Math.max(0, Math.min(GN - 1, Math.floor((z + HALF) / CELL))) * GN + Math.max(0, Math.min(GN - 1, Math.floor((x + HALF) / CELL)))],
 };
+// the lanes' shop fronts, against the real walls (shopfronts.mjs): on the lanes' paving or a pavement, never in a building
+const shopItems = shops.build(
+  (x, z) => laneSurf.walkY(x, z, laneSurf.carGrid) ?? street.walkY(x, z),
+  (x, z) => (field.covered(x, z) & 2) !== 0,
+);
+console.log(`shop fronts: ${shopItems.fronts} fronts, ${shopItems.items.length / 6} pieces (walls ${JSON.stringify(shopItems.skip)})`);
 const quads = scramble.stripes();
 for (const p of street.build(quads.filter((q) => q.code === 10).map((q) => [(q.c[0][0] + q.c[2][0]) / 2, (q.c[0][2] + q.c[2][2]) / 2]), field.height)) {
   // (each piece into the chunk its first corner is in)
@@ -616,7 +650,7 @@ const meta = {
   source: '「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成',
   sourceUrl: 'https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025',
   licence: 'PDL1.0 (compatible with CC BY 4.0)',
-  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lights: street.lights, open: carve.cells(), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
+  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lanes: LANES, shops: shopItems.items, lights: street.lights, open: carve.cells(), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
 };
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
 console.log(`wrote ${list.length} chunks + ground, ${(total / 1e6).toFixed(2)} MB`);
