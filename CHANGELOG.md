@@ -19,7 +19,7 @@ All notable changes to this project are documented here. The format follows
   - It flows out behind on a run (Clara's braid at about 45°), and further on a sprint.
   - It swings when starting, stopping, turning and jumping.
   - A teleport, a squad swap or the street's floating origin doesn't whip it.
-- Hair no longer sinks into the body or clothes. Models only gave their hair colliders on the head, chest and arms. Each character now also gets capsules down the hips and each thigh and shin, for the hair only. They're sized from that model's own body and clothes, skirts and coats included. During a run, Clara's braid stays outside them to within 1.5 cm.
+- Hair no longer sinks into the body or clothes. Models only gave their hair colliders on the head, chest and arms, set inside the clothes, so Clara's coat and frills showed through her braid. Each character now also gets capsules for the hair only: up the back (hips, spine, chest) and down each thigh and shin. They're sized from that model's own body and clothes. On the back that's what lies behind the middle line, where long hair falls, so the hair rests on the coat rather than in it.
 
 ## [0.8.2] - 2026-12-22
 

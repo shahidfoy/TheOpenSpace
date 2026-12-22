@@ -198,31 +198,39 @@ function measureRest(vrm) {
 
 // a VRM ready to show: turned to face +Z, merged per material and part, inked, its parts tagged and its rest measured
 // The hair's springs only collide with what the model's author gave them, which for a VRoid is the head, neck,
-// chest and arms: a braid or long hair falls straight through the hips, the skirt and the legs. This adds capsules
-// down the hips and each thigh and shin, for the hair's joints only, sized from the model's own body and clothes
-// at rest (most of what hangs from that bone, skirt or coat included, so the hair rests on the cloth's surface).
-const BODY_SEGS = [ // [owner bone, from, to]
-  ['hips', 'leftUpperLeg', 'rightUpperLeg'],
+// chest and arms, set inside the clothes: a braid or long hair sinks into the coat on the back, the skirt and the
+// legs. This adds capsules up the back (hips, spine, chest) and down each thigh and shin, for the hair's joints
+// only, sized from the model's own body and clothes at rest: on the torso from what's behind its middle line,
+// where long hair falls (so the hair rests on the coat, not in it), on the legs from all round.
+const BACK_CHAIN = ['hips', 'spine', 'chest', 'upperChest', 'neck'];
+const LEG_SEGS = [ // [owner bone, from, to]
   ['leftUpperLeg', 'leftUpperLeg', 'leftLowerLeg'], ['rightUpperLeg', 'rightUpperLeg', 'rightLowerLeg'],
   ['leftLowerLeg', 'leftLowerLeg', 'leftFoot'], ['rightLowerLeg', 'rightLowerLeg', 'rightFoot'],
 ];
+const HAIR_MARGIN = 0.015; // (a strand is thicker than its joint's own collision sphere)
 function bodyColliders(vrm) {
   const sbm = vrm.springBoneManager, H = vrm.humanoid;
   if (!sbm) return;
   const raw = (b) => H.getRawBoneNode(b);
   const head = raw('head');
-  if (!head || !BODY_SEGS.every(([o, a, b]) => raw(o) && raw(a) && raw(b))) return;
-  // each raw bone → the humanoid bone it hangs from (skirt bones → the hips or a thigh)
-  const human = new Map();
-  for (const [, n] of Object.entries(H.rawHumanBones || {})) if (n?.node) human.set(n.node, n.node);
+  if (!head) return;
+  // the segments: [owner, from, to, back only]
+  const segs = [];
+  if (raw('leftUpperLeg') && raw('rightUpperLeg')) segs.push(['hips', 'leftUpperLeg', 'rightUpperLeg', true]);
+  const chain = BACK_CHAIN.filter((b) => raw(b));
+  for (let i = 0; i + 1 < chain.length; i++) segs.push([chain[i], chain[i], chain[i + 1], true]);
+  for (const s of LEG_SEGS) if (s.every((b) => raw(b))) segs.push([...s, false]);
+  // each raw bone → the humanoid bone it hangs from (skirt and coat bones → the hips, the spine or a thigh)
+  const human = new Set();
+  for (const n of Object.values(H.rawHumanBones || {})) if (n?.node) human.add(n.node);
   const ownerOf = (bone) => { for (let o = bone; o; o = o.parent) if (human.has(o)) return o; return null; };
-  const owners = new Map(BODY_SEGS.map(([o]) => [raw(o), []]));
+  const owners = new Map(segs.map(([o]) => [raw(o), []]));
   const v = new THREE.Vector3();
   vrm.scene.updateMatrixWorld(true);
   vrm.scene.traverse((m) => {
     if (!m.isSkinnedMesh || m.userData.part !== 'body') return;
     const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight, n = si.count;
-    const step = Math.max(1, Math.round(n / 6000));
+    const step = Math.max(1, Math.round(n / 8000));
     for (let i = 0; i < n; i += step) {
       let best = -1, bw = 0;
       for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
@@ -233,19 +241,22 @@ function bodyColliders(vrm) {
     }
   });
   const group = { colliders: [], name: 'body (added)' };
-  const A = new THREE.Vector3(), B = new THREE.Vector3(), AB = new THREE.Vector3(), q = new THREE.Vector3();
-  for (const [o, a, b] of BODY_SEGS) {
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), AB = new THREE.Vector3(), q = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const [o, a, b, back] of segs) {
     const bone = raw(o);
     raw(a).getWorldPosition(A); raw(b).getWorldPosition(B); AB.subVectors(B, A);
     const L2 = AB.lengthSq() || 1, d = [];
     for (const p of owners.get(bone)) {
       const t = q.subVectors(p, A).dot(AB) / L2;
       if (t < 0 || t > 1) continue;
-      d.push(q.copy(A).addScaledVector(AB, t).distanceTo(p));
+      c.copy(A).addScaledVector(AB, t);
+      // (the model faces +z: its back is -z, its middle line x = the axis's)
+      if (back && (p.z > c.z || Math.abs(p.x - c.x) > 0.07)) continue;
+      d.push(c.distanceTo(p));
     }
-    if (d.length < 20) continue;
+    if (d.length < 12) continue;
     d.sort((x, y) => x - y);
-    const radius = Math.min(0.22, Math.max(0.035, d[Math.floor(d.length * 0.8)]));
+    const radius = Math.min(0.26, Math.max(0.035, d[Math.floor(d.length * (back ? 0.92 : 0.8))] + HAIR_MARGIN));
     const inv = bone.matrixWorld.clone().invert();
     const shape = new VRMSpringBoneColliderShapeCapsule({ radius, offset: A.clone().applyMatrix4(inv), tail: B.clone().applyMatrix4(inv) });
     const col = new VRMSpringBoneCollider(shape);
