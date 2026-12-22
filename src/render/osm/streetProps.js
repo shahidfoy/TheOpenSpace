@@ -314,7 +314,7 @@ export class StreetProps {
     const signals = [];
     g.userData.signals = signals;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    const C = new THREE.Color();
+    const C = new THREE.Color(), Sh = new THREE.Matrix4(), RAIL = ITEM.indexOf('guardrail');
     const pick = (list, seed) => C.setRGB(...list[Math.floor(seed * list.length) % list.length].map((v) => v ** 2.2));
     for (let i = 0; i < n; i++) {
       const [type, x, z, rot, sc, seed] = items.slice(i * 6, i * 6 + 6);
@@ -327,6 +327,12 @@ export class StreetProps {
       Q.setFromAxisAngle(up, rot);
       Sv.setScalar(type < 2 || type === 4 ? sc : 1);
       M.compose(Pv.set(x, y, z), Q, Sv);
+      // a guard-fence panel (2 m along its local x) follows the street's grade: sheared, its posts kept upright, from
+      // the ground under one end to the other's (not a level panel stepping down the hill)
+      if (type === RAIL) {
+        const ax = Math.cos(rot), az = -Math.sin(rot), k = (groundY(x + ax, z + az) - groundY(x - ax, z - az)) / 2;
+        if (Math.abs(k) > 0.002 && Math.abs(k) < 0.3) M.multiply(Sh.set(1, 0, 0, 0, k, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+      }
       // traffic signals: remember where each one's lamps are (tile space), for the junction controller
       if (type === 14 || type === 15) {
         const mk = K[ITEM[type]]?.marks || {};

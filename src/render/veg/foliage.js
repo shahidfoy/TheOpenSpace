@@ -146,7 +146,8 @@ function trunk(B, R, h, r, strip, lean = 0.06, sides = 8, segs = 5) {
   const la = R() * 6.28;
   for (let k = 0; k <= segs; k++) {
     const t = k / segs;
-    pts.push({ p: V3(Math.cos(la) * lean * h * t * t + Math.sin(t * 7 + la) * r * 0.25, h * t, Math.sin(la) * lean * h * t * t), r: r * (1.25 - 0.55 * t) * (k === 0 ? 1.25 : 1) });
+    // (its foot runs on 0.4 m into the ground: planted, not standing on it, where the ground dips under it)
+    pts.push({ p: V3(Math.cos(la) * lean * h * t * t + Math.sin(t * 7 + la) * r * 0.25 * t, k === 0 ? -0.4 : h * t, Math.sin(la) * lean * h * t * t), r: r * (1.25 - 0.55 * t) * (k === 0 ? 1.25 : 1) });
   }
   B.tube(pts, strip, sides, 0, 0.05, 0.4 / r * 0.12);
   return pts[pts.length - 1].p;
@@ -188,11 +189,13 @@ function conifer(o) {
     B.card(V3(0, H * 0.99, 0), V3(1, 0.2, 0).normalize(), H * 0.12, SLOT.needle, 0, V3(0, 1, 0), 0.8, 1);
   };
 }
-// Japanese black pine: a leaning trunk with flat cloud-pruned pads
+// Japanese black pine: a trunk leaning as it climbs (up straight out of the ground, then over: it was 30° off the
+// ground from its very foot, and with its pads off to one side it read as a broken trunk tipping over) with flat
+// cloud-pruned pads
 function pineJp(B, R, far) {
   const H = 8;
   const pts = [], la = R() * 6.28;
-  for (let k = 0; k <= 5; k++) { const t = k / 5; pts.push({ p: V3(Math.cos(la) * Math.sin(t * 2.2) * 1.6, H * 0.75 * t, Math.sin(la) * Math.sin(t * 2.2) * 1.6), r: 0.3 * (1.2 - 0.6 * t) }); }
+  for (let k = 0; k <= 5; k++) { const t = k / 5, o = t * t * 1.1; pts.push({ p: V3(Math.cos(la) * o, k === 0 ? -0.4 : H * 0.75 * t, Math.sin(la) * o), r: 0.3 * (1.2 - 0.6 * t) }); }
   B.tube(pts, BARK.pine, far ? 4 : 7, 0, 0.05, 0.3);
   const pads = far ? 4 : 7;
   for (let k = 0; k < pads; k++) {
@@ -206,7 +209,7 @@ function pineJp(B, R, far) {
 }
 function palm(B, R, far) {
   const H = 12, la = R() * 6.28, pts = [];
-  for (let k = 0; k <= 6; k++) { const t = k / 6; pts.push({ p: V3(Math.cos(la) * t * t * 1.4, H * t, Math.sin(la) * t * t * 1.4), r: 0.24 - t * 0.07 }); }
+  for (let k = 0; k <= 6; k++) { const t = k / 6; pts.push({ p: V3(Math.cos(la) * t * t * 1.4, k === 0 ? -0.4 : H * t, Math.sin(la) * t * t * 1.4), r: 0.24 - t * 0.07 }); }
   B.tube(pts, BARK.palm, far ? 4 : 7, 0, 0.1, 0.5);
   const top = pts[6].p, n = far ? 7 : 18;
   for (let k = 0; k < n; k++) {
@@ -220,7 +223,7 @@ function bamboo(B, R, far) {
   const H = 9, n = far ? 3 : 9;
   for (let k = 0; k < n; k++) {
     const a = R() * 6.28, r = R() * 0.9, lean = (R() - 0.5) * 0.12;
-    const base = V3(Math.cos(a) * r, 0, Math.sin(a) * r), h = H * (0.75 + R() * 0.25);
+    const base = V3(Math.cos(a) * r, -0.3, Math.sin(a) * r), h = H * (0.75 + R() * 0.25);
     const top = base.clone().add(V3(Math.cos(a) * h * 0.18 + lean, h, Math.sin(a) * h * 0.18));
     const mid = base.clone().lerp(top, 0.5);
     B.tube([{ p: base, r: 0.06 }, { p: mid, r: 0.05 }, { p: top, r: 0.025 }], BARK.bamboo, far ? 3 : 5, 0, 0.6, 0.5);
@@ -309,8 +312,9 @@ export function buildPlant(name, seed = 1) {
     RECIPES[name](B, rng(seed * 7919 + name.length * 131 + name.charCodeAt(0)), far);
     const g = B.geometry();
     g.computeBoundingBox();
-    const b = g.boundingBox, h = b.max.y - b.min.y || 1;
-    g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+    // (unit height above its root, which stays where it's planted: not the box's middle, which for a leaning pine
+    // or a one-sided crown is a metre or two off the trunk, nor lifted by the foot that runs into the ground)
+    const h = g.boundingBox.max.y || 1;
     g.scale(1 / h, 1 / h, 1 / h);
     g.computeBoundingSphere();
     return g;

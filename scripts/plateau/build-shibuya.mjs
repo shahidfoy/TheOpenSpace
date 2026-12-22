@@ -403,12 +403,15 @@ await eachFeature('brid_3dtiles_lod2', ({ P, N, tri }) => {
 
 // ---------------------------------------------------------------- the ground: decks out, gaps filled
 // a cell far above its neighbourhood's low ground is a deck (an expressway, a footbridge) with no road under it
-// in the data: the ground there comes from round about instead
+// in the data: the ground there comes from round about instead. The low ground is the streets' alone: a building on
+// a hillside stands on its downhill foot, a storey or two under the street above it, and measured from that the
+// pavement up the hill (Dogenzaka, Center-gai's back streets) was taken for a deck and dropped, leaving it in the
+// air over a ground filled from the building's foot
 {
   const R = 8, lowest = new Float32Array(GN * GN);
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
     let m = Infinity;
-    for (let jj = Math.max(0, j - R); jj <= Math.min(GN - 1, j + R); jj += 2) for (let ii = Math.max(0, i - R); ii <= Math.min(GN - 1, i + R); ii += 2) m = Math.min(m, GH[jj * GN + ii]);
+    for (let jj = Math.max(0, j - R); jj <= Math.min(GN - 1, j + R); jj += 2) for (let ii = Math.max(0, i - R); ii <= Math.min(GN - 1, i + R); ii += 2) if (MASK[jj * GN + ii] & 1) m = Math.min(m, GH[jj * GN + ii]);
     lowest[j * GN + i] = m;
   }
   let decks = 0;
@@ -441,7 +444,7 @@ const field = {
   covered: (x, z) => MASK[Math.max(0, Math.min(GN - 1, Math.floor((z + HALF) / CELL))) * GN + Math.max(0, Math.min(GN - 1, Math.floor((x + HALF) / CELL)))],
 };
 const quads = scramble.stripes();
-for (const p of street.build(quads.filter((q) => q.code === 10).map((q) => [(q.c[0][0] + q.c[2][0]) / 2, (q.c[0][2] + q.c[2][2]) / 2]))) {
+for (const p of street.build(quads.filter((q) => q.code === 10).map((q) => [(q.c[0][0] + q.c[2][0]) / 2, (q.c[0][2] + q.c[2][2]) / 2]), field.height)) {
   // (each piece into the chunk its first corner is in)
   addTris(chunks[chunkOf(p.P[0], p.P[2])].frn, p.P, p.N, p.I, p.code);
 }
@@ -521,6 +524,8 @@ for (const q of quads) { // the bars and stop lines, flat on the road: street fu
 const statues = scramble.statues(field);
 const screens = scramble.screens();
 const signs = signage.place(field);
+// (PLT_DIAG=1: where the pavements stand highest over the ground beside them, to go and look)
+if (process.env.PLT_DIAG) for (const [d, x, z, L] of street.highEdges.slice(0, 25)) console.log(`  pavement ${d} m over the ground at ${(ANCHOR.lat - z / 111195).toFixed(5)}, ${(ANCHOR.lon + x / (111195 * cl)).toFixed(5)} (${L} m)`);
 
 // ---------------------------------------------------------------- packing
 // a mesh: positions quantised in the chunk's box (u16 x 3), the surface code (u16), the normal (i8 x 3, pad), then

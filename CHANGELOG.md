@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.10] - 2026-12-22
+
+### Fixed
+- Shibuya's pavements no longer stand in the air. On the hills (Dōgenzaka and the streets round it) the ground beside a pavement could lie up to 5 m below it, so a light-grey slab hung over a gap in front of the buildings. When the survey's ground was built, every street cell more than 4.5 m above the lowest cell nearby was dropped as an expressway deck. That lowest cell was often the downhill base of a hillside building, so real streets lost their ground. Decks are now measured from the streets alone: 2,778 cells drop instead of 16,450, and the ground meets the pavement.
+- The open ground in Shibuya (between the pavement and a building's front, forecourts, lots) is drawn as paving, not bare brown earth that read as a hole.
+- Where a Shibuya pavement's outer edge still stands above the ground beside it, its side now comes down to the ground.
+- Shibuya's kerb stones and guard rails follow the street's slope. They were level boxes set at one height per kerb edge, so on a hill they stepped down with notches between them, and the rails' posts and bars stood level. Now:
+  - Each kerb stone and rail slopes from one end of its edge to the other.
+  - Kerb stones run 12 cm past their ends, so corners close without a notch.
+  - Rails run unbroken round bends, on the short kerb edges of a curve too, with a post at each end.
+- Guard-fence panels on the map's own streets (outside Shibuya) tilt with the slope of the street, their posts upright, instead of standing level and stepping down hills.
+- Footpaths and dead-end streets that just stop now slope down into the ground at their end, instead of ending as an open slab edge a step up off the grass.
+- Road paint, crossings and the yellow tactile strip no longer fizz in and out as you walk. A low sun's shadow speckled the flat street (shadow acne) and the speckle crawled as the shadow map followed you. The shadow is now pushed off the surface by a little over a texel of the map.
+- Japanese black pines no longer look twisted and floating. Their trunks left the ground at about 30°, and every plant model was centred on its bounding box, which for a one-sided crown moved the trunk off its planting spot. Trunks now rise from the ground and lean higher up, every plant's root stays on its spot, and trunks run 40 cm into the ground.
+- Tokyu Den-en-toshi trains at Shibuya run on into the Hanzōmon Line, as they do in reality, instead of onto the Ginza Line's track. Tokyo's through services (Den-en-toshi–Hanzōmon, Tōyoko–Fukutoshin, Meguro–Namboku and Mita, Tōyoko–Minatomirai) are no longer treated as another line where track divides.
+
 ## [0.4.9] - 2026-12-22
 
 ### Fixed
@@ -439,7 +455,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.9...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...HEAD
+[0.4.10]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.6...v0.4.7
