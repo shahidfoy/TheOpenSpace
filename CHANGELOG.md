@@ -10,9 +10,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - **The streets run about twice as fast.** Racing through Shibuya went from about 26 to 55 fps, and walking from 22 to 57, on the same machine; on a phone-sized screen, walking holds 60. Hidden people, parked cars and far trains no longer cost time every frame, and railways are drawn only near you.
-- **No more freezes as the city loads around you.** Driving into a new part of the map froze the game for over half a second, several times in a row; it now loads a little each frame.
+- **Far fewer freezes as the city loads around you.** Driving into a new part of the map froze the game for over half a second, several times in a row; it now loads a little each frame.
 - Less stutter when new people come into view, when shop signs change, and while racing (the job board stops searching for jobs at speed).
 - Uses less memory in the city.
+
+### Fixed
+- Getting off a train, you look along the platform. The camera used to end up inside the train, with a near-black screen.
 
 ## [0.12.1] - 2026-12-22
 

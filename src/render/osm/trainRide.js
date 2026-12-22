@@ -481,7 +481,7 @@ export class TrainRide {
     const y = this.view.osm.rail.floorAt(P.x, P.z, m.position.y + 1.1);
     P.y = (y ?? m.position.y + 1.1) + 0.05;
     const ry = m.rotation.y, wx = R.side * Math.cos(ry), wz = -R.side * Math.sin(ry);
-    return { pos: P, yaw: Math.PI - Math.atan2(wx, -wz) };
+    return { pos: P, yaw: Math.PI / 2 - Math.atan2(wx, -wz) }; // (looking along the platform: facing away from the train, the camera behind you was inside it)
   }
   stop() {
     const m = this.m;

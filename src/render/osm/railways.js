@@ -722,7 +722,8 @@ export class Railways {
     for (const o of g.children.slice(had)) {
       if (!o.userData.track) continue;
       g.remove(o);
-      for (const k of ['normal', 'uv']) o.geometry.attributes[k].onUpload(function () { this.array = null; }); // (only the GPU reads these)
+      // (only the GPU reads these, but for what the ride's outside camera casts rays at: a ray's hit reads both)
+      if (!o.userData.railSolid) for (const k of ['normal', 'uv']) o.geometry.attributes[k].onUpload(function () { this.array = null; });
       for (const m of yield* cellSteps(o.geometry, o.material, 5, 5)) {
         const [x, z, r] = m.userData.cell, A = m.geometry.attributes.position.array, I = m.geometry.index.array;
         let under = true;
