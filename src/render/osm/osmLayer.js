@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, shutShare, SHUT } from './osmShaders.js';
+import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
+import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
 import { streetKit } from './streetKit.js';
@@ -101,6 +102,8 @@ export class OsmLayer {
     this.wallMat = buildingMaterial(this.U, ramp);
     this.roadMat = roadMaterial(this.U, ramp, false);
     this.walkMat = roadMaterial(this.U, ramp, true);
+    // the kerb kit (kerb stones, gutters, grates, rails): the gutter lies 8 mm over the road, so it's pulled forward
+    this.kitMat = propMaterial(this.U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, 'osm-kit');
     this.props = new StreetProps(this.U, ramp);
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;
@@ -249,7 +252,7 @@ export class OsmLayer {
     }
     this.updateUrban(cx, cy);
     // drop meshes that left the ring; forget their data a while later
-    let nb = 0, nt = 0, loading = 0, propsBuilt = false, propsWant = 0, propsHave = 0;
+    let nb = 0, nt = 0, loading = 0, propsBuilt = false, propsWant = 0, propsHave = 0, kitBuilt = 0;
     // how far detail is drawn, by quality (phones default to HIGH): small street furniture (bikes, bins, cones,
     // signs: under 2.5 m) only near you, and at street level the farthest building tiles not at all
     const q = this.view.app?.quality || 'ultra';
@@ -265,6 +268,17 @@ export class OsmLayer {
           const c = t.mesh.position, S = t.S || 2000, dx = camPos.x - (c.x + S / 2), dz = camPos.z - (c.z + S / 2), d2 = dx * dx + dz * dz;
           t.mesh.visible = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)) < tileFar;
           const near = info.agl < 700 && d2 < (S * 1.2) ** 2;
+          // the kerb kit's cells near you (from their nearest edge): built a few a frame, let go of well behind you
+          if (t.kit) for (const kc of t.kit.cells) {
+            const kd = near ? Math.hypot(Math.max(0, Math.abs(camPos.x - c.x - kc.x) - KIT_CELL / 2), Math.max(0, Math.abs(camPos.z - c.z - kc.z) - KIT_CELL / 2)) : Infinity;
+            if (kd < smallFar) {
+              propsWant++; // (the loading screen waits for these too: loadState)
+              if (kc.mesh === null && kitBuilt < 3) { kitBuilt++; kc.mesh = kitCell(t.data.rd.kit, t.roadY, kc, this.kitMat, t.kit.drop) || false; if (kc.mesh) t.mesh.add(kc.mesh); }
+              if (kc.mesh !== null) propsHave++;
+              if (kc.mesh) kc.mesh.visible = true;
+            } else if (kc.mesh && kd > smallFar + 150) { t.mesh.remove(kc.mesh); kc.mesh.geometry.dispose(); kc.mesh = null; }
+            else if (kc.mesh) kc.mesh.visible = false;
+          }
           if (near && !t.props && !propsBuilt) { this.buildProps(t); propsBuilt = true; }
           if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
@@ -293,7 +307,7 @@ export class OsmLayer {
         }
         continue;
       }
-      if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; this.roadVer = (this.roadVer || 0) + 1; }
+      if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; t.kit = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; this.roadVer = (this.roadVer || 0) + 1; }
       if (t.slim && t.state !== 'loading') { this.tiles.delete(key); continue; } // (its drawing data is gone: fetched afresh if you come back)
       if (t.state !== 'loading' && performance.now() - t.used > 60000) this.tiles.delete(key);
     }
@@ -570,8 +584,8 @@ export class OsmLayer {
       if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
       if (t.mesh) built++;
     }
-    // props: the share of the tiles round you with their street furniture, plants and shop fronts in (nothing to
-    // build until you're down, below 700 m); kit: the street kit's models are in
+    // props: the share of the tiles round you with their street furniture, plants and shop fronts in, and of the
+    // kerb kit's cells round you (nothing to build until you're down, below 700 m); kit: the street kit's models are in
     return { n, data, built, props, kit: !!streetKit() };
   }
 
@@ -878,6 +892,8 @@ export class OsmLayer {
       m.renderOrder = 1;
       g.add(m);
       t.roadY = pos;
+      // the kerb kit: built cell by cell as you come near (see update)
+      t.kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) ? (x, z) => plateauAt(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) : null } : null;
     }
     t.rail = null;
     if (t.data.rail || rd?.lines?.some((L) => L.cls === 'rail' || L.cls === 'transit')) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
