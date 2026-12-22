@@ -534,6 +534,7 @@ export class ShipView {
     else if (a === 'deck') this.fade(() => this.go(this.deck));
     else if (a === 'exit') this.fade(() => this.app.setMode('local'));
     else if (a === 'deckmap') this.ui.show('map');
+    else if (a === 'drop') { if (this.helm) this.setHelm(false); this.ui.quickDrop(); }
     else if (a === 'mech') this.fade(() => this.startMech());
     else if (a === 'leaveMech') this.fade(() => this.stopMech(true));
     else if (a === 'spar') { if (this.arena && !this.arena.fighting && this.mech?.alive) this.arena.start(); }
@@ -553,7 +554,7 @@ export class ShipView {
     el.className = 'ship-hud'; el.hidden = true;
     el.innerHTML = `
       <div class="sh-title"></div>
-      <div class="sh-btns"><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="portal" hidden>◎ PORTALS</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
+      <div class="sh-btns"><div class="sh-drop" hidden><button class="sh-drop-go" data-act="drop"><i>⤓</i><span><b>DROP TO EARTH</b><small></small></span><kbd>T</kbd></button><button class="sh-drop-more" data-act="nav" title="Pick another destination at the navigation table">⋯</button></div><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="portal" hidden>◎ PORTALS</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
       <div class="sh-help"></div>
       <button class="sh-prompt" hidden></button>
       <div class="sh-load" hidden></div>
@@ -673,6 +674,12 @@ export class ShipView {
     this.$btns.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) this.act(b.dataset.act); });
     // X leaves the mech (E is the mech's dodge)
     addEventListener('keydown', (e) => { if (e.code === 'KeyX' && !e.repeat && this.mechActive && this.app.mode === 'ship') this.act('leaveMech'); });
+    // T: drop to Earth from anywhere on the deck
+    addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyT' || e.repeat || this.app.mode !== 'ship' || e.target.closest?.('input,textarea')) return;
+      if (this.area !== this.deck || this.mechActive || this.uiOpen || document.body.classList.contains('title-on')) return;
+      this.act('drop');
+    });
   }
   syncButtons() {
     if (!this.$btns) return;
@@ -681,6 +688,9 @@ export class ShipView {
     this.$btns.querySelector('[data-act="deck"]').hidden = !inSim;
     this.$btns.querySelector('[data-act="portal"]').hidden = !inSim || this.mechActive;
     this.$btns.querySelector('[data-act="deckmap"]').hidden = this.area !== this.deck || this.mechActive || this.helm;
+    const drop = this.$btns.querySelector('.sh-drop');
+    drop.hidden = this.area !== this.deck || this.mechActive;
+    if (!drop.hidden && this.ui) { const t = this.ui.dropTarget(); drop.querySelector('small').textContent = `${t.d.name} · ${t.o?.label?.split(' · ')[0] || 'On foot'}`; }
     this.$btns.querySelector('[data-act="helm"]').hidden = !this.helm;
     this.$btns.querySelector('[data-act="spar"]').hidden = !this.mechActive || !!this.arena?.fighting;
     this.$help.hidden = this.mechActive;             // the arena HUD shows the mech's controls

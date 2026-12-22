@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
+### Added
+- **Drop to Earth** on Eden's deck HUD, with the **T** key. It drops you straight down to the last Earth place you picked at the navigation table (Shibuya at first), in the current game mode, or Open World if that mode has no way down there. The button shows where it'll take you; **⋯** beside it opens the navigation table to pick somewhere else.
+
+### Changed
+- The navigation table is now a holographic astrogation console.
+  - Glass panels with corner brackets, a light that runs along their top edges, and faint scanlines.
+  - A targeting scope framing the hologram, with a sweeping scan line, range ticks, and a readout of the target's name, world, coordinates and launch status.
+  - The target card has numbered sections, a framed preview with a scan line, a spinning reticle and coordinates, and a launch button with a light sweep.
+  - Picking a new destination slides its card in, and the panels slide in from the sides when the table opens.
+  - A system line shows the nav computer's status and a UTC clock.
+
 ## [0.8.3] - 2026-12-22
 
 ### Fixed
@@ -534,7 +547,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.0...v0.8.1
