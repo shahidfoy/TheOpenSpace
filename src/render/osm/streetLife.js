@@ -587,7 +587,10 @@ export class StreetLife {
       // them, and a deck rides on smoothed ground): the estimate picks the level, the drawn surface the height
       this.where(c, W);
       const rise = this.riseNear(W, c.pos.x, c.pos.z);
+      const mway = c.r.cls === 'motorway' && this.osm.plateau;
       const surf = (x, z) => {
+        const d = mway ? mway.expressAt(x, z) : null; // (a surveyed expressway: its own deck)
+        if (d != null) return d + 0.02;
         const e = this.view.groundAtXZ(x, z) + ROAD_LIFT + rise;
         const y = this.osm.streetAt(x, z, e + 1.2, e);
         return y == null ? e : y;

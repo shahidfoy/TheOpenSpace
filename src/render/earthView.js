@@ -1094,8 +1094,14 @@ export class EarthView {
     const g = this.groundAtXZ(x, z);
     // the railway's floors below the street (stairs, passages, platforms) when the feet are on one
     const fl = hint != null ? this.osm?.rail?.floorAt(x, z, hint) : null;
-    if (fl != null && (fl < g - 0.05 || fl > g + 0.3)) return fl; // (or up on a platform above it)
-    const s = this.osm?.streetAt(x, z, hint, g + ROAD_LIFT);
+    // a surveyed zone's own decks, stairs and expressway (plateau.js), in place of the map's estimate of them
+    const zoned = hint != null && this.osm?.plateau?.inside(x, z), lv = zoned ? this.osm.plateau.levelAt(x, z, hint) : null;
+    if (fl != null && (fl < g - 0.05 || fl > g + 0.3)) return lv != null && lv > fl ? lv : fl; // (or up on a platform above it)
+    let s = this.osm?.streetAt(x, z, hint, g + ROAD_LIFT);
+    if (zoned) {
+      if (s != null && s > g + 1) s = null;
+      if (lv != null && lv > (s ?? g)) return lv;
+    }
     // over water: the bed under it, unless a bridge, a quay or a road crosses there (at or above the water)
     const w = this.water?.at(x, z, _wat);
     if (w) return s != null && s > w.base - 0.25 ? s : w.bed;

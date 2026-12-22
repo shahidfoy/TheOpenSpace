@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
-import { propMaterial, roadMaterial } from './osmShaders.js';
+import { propMaterial, roadMaterial, structMaterial } from './osmShaders.js';
+import { Expressway } from './expressway.js';
+import { WestExit } from './westExit.js';
+import { roofKit } from './roofKit.js';
+import { cellMeshes } from './meshCells.js';
 import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
@@ -22,6 +26,7 @@ const D2R = Math.PI / 180;
 const BAND = 80;        // the blend from the zone's ground to the terrain, outside the zone (m): at least this wide,
 const MAX_BAND = 480;   // and wider where they're far apart (the survey and the terrain model disagree by up to ~12 m
 const IVY_NEAR = 220; // m: the green walls are drawn only within this of their chunk
+const ROOF_NEAR = 420; // m: what stands on the roofs, within this of its chunk
 const VEG_NEAR = 160; // m: the surveyed trees' full models within this of their chunk, the light ones beyond
 const GRADE = 0.045;    // along an edge, one lift can't fit every side): as wide as a gentle street grade needs
 const LOAD = 3500;      // loaded within this far of a zone (m)
@@ -103,6 +108,8 @@ export class Plateau {
       mark: propMaterial(U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }, 'plt-mark'),
       ground: propMaterial(U, ramp, { vertexColors: true }, 'plt-ground'),
       prop: propMaterial(U, ramp, { vertexColors: true }, 'plt-prop'),
+      paint: structMaterial(U, ramp, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
+      struct: structMaterial(U, ramp), // (the bridges, decks and the expressway: what each face is made of)
     };
     this.feeds = [];
     this.zones = PLATEAU_ZONES.map((Z) => ({ Z, B: zoneBox(Z), state: 'idle', group: null, chunks: [], ground: null, off: null, origin: null, t: 0 }));
@@ -137,9 +144,11 @@ export class Plateau {
         // its trees: the full plants within VEG_NEAR, the light ones beyond
         const near = Math.hypot(dx, dz) < VEG_NEAR;
         if (near !== C.vegNear) { C.vegNear = near; for (const [a, b] of C.lods || []) { a.visible = near; b.visible = !near; } }
+        if (C.roof) C.roof.visible = Math.hypot(dx, dz) < ROOF_NEAR;
         if (C.ivy) C.ivy.visible = Math.hypot(dx, dz) < IVY_NEAR;
       }
       this.shopfronts(z, px, pz);
+      z.express?.update(px, pz, hour);
     }
     if (screens) for (const f of this.feeds) f.update(dt, hour);
     for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour); }
@@ -161,9 +170,14 @@ export class Plateau {
       z.open = new Map((meta.open || []).map(([i, j, y]) => [i * 65536 + j, y]));
       z.ground = await unpack(base + 'ground.bin', true);
       levelOpenGround(z.ground);
+      z.levels = new Map();
+      const xw = await fetch(base + 'expressway.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (xw) z.express = new Expressway(xw, (x, s) => this.field(z, x, s), this.mats, this.view.app?.quality);
       z.group = new THREE.Group();
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
+      if (z.express) z.group.add(z.express.group);
+      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group); }
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
       const todo = meta.chunks.slice();
@@ -226,9 +240,9 @@ export class Plateau {
   // the statues (blender/build_scramble.py) on their spots, and the big screens on the buildings' walls
   extras(z, meta) {
     z.screens = [];
-    z.solids = [];
+    z.solids = [...(z.express?.solids || []), ...(z.west?.solids || [])];
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
-    if (meta.lights) { z.pools = new LightPools(meta.lights, meta.crossing); z.group.add(z.pools.group); }
+    if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
     if (meta.screens?.length) {
       meta.screens.forEach((S, i) => {
@@ -298,19 +312,97 @@ export class Plateau {
       }
       geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
       geo.computeBoundingSphere();
+      if (M.kind === 'struct') this.structure(z, M, geo);
+      if (z.express && M.kind === 'prop') { // (the survey's bare sign boards and posts up on the expressway: it has its own)
+        const P = M.pos, I = M.idx, keep = [];
+        for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 1.5); if (y == null || P[v + 1] < y - 0.4) keep.push(I[t], I[t + 1], I[t + 2]); }
+        geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(keep), 1));
+        M.idx = geo.index.array;
+      }
+      if (M.kind === 'road') this.addLevels(z, M, (y, f) => Math.abs(y - f) > 0.8);
       const mat = M.kind === 'bldg' ? this.layer.wallMat : this.mats[M.kind];
       const m = new THREE.Mesh(geo, mat);
-      m.frustumCulled = false; // (bent with the Earth's curve in the shader)
+      geo.computeBoundingSphere(); geo.boundingSphere.radius += 5; // (bent with the Earth's curve in the shader: a little slack for the culling)
       m.renderOrder = M.kind === 'mark' ? 3 : M.kind === 'road' ? 2 : 0;
       m.receiveShadow = true;
-      m.castShadow = M.kind === 'bldg' || M.kind === 'prop';
+      m.castShadow = M.kind === 'bldg' || M.kind === 'prop' || M.kind === 'struct';
       if (m.castShadow) C.casters.push(m);
       z.group.add(m);
     }
     const ivy = this.ivy(pieces, head.x0 * 7 + head.z0 * 13);
     if (ivy) { z.group.add(ivy); C.ivy = ivy; }
+    const q = this.view.app?.quality;
+    C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' ? 0.4 : q === 'medium' ? 0.7 : 1);
+    if (C.roof) z.group.add(C.roof);
     if (data.trees?.length) C.lods = this.trees(z, data.trees);
     return C;
+  }
+  // the survey's bridges and decks for structMaterial: what each face is and where on it each corner is (along it,
+  // up from the ground), the expressway's plain solid left out where its own kit stands (expressway.js), and their
+  // tops kept as levels to stand on
+  structure(z, M, geo) {
+    const { pos: P, nrm: N, code: K } = M, n = P.length / 3;
+    if (z.express) {
+      const keep = [], T = new Array(9);
+      for (let t = 0; t < M.idx.length; t += 3) {
+        for (let e = 0; e < 3; e++) for (let k = 0; k < 3; k++) T[e * 3 + k] = P[M.idx[t + e] * 3 + k];
+        if (z.express.covers(T)) continue;
+        keep.push(M.idx[t], M.idx[t + 1], M.idx[t + 2]);
+      }
+      M.idx = Uint32Array.from(keep);
+      geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
+    }
+    const st = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const x = P[i * 3], y = P[i * 3 + 1], s = P[i * 3 + 2], nx = N[i * 3], nz = N[i * 3 + 2], l = Math.hypot(nx, nz);
+      const c = K[i] === 80 ? 93 : K[i] === 77 || K[i] === 78 ? 79 : K[i]; // (their columns as the expressway's piers; steps and rails plain paint)
+      st[i * 4] = c;
+      if (Math.abs(N[i * 3 + 1]) > 0.5 || l < 1e-3) { st[i * 4 + 1] = x; st[i * 4 + 2] = s; }
+      else { st[i * 4 + 1] = (s * nx - x * nz) / l; st[i * 4 + 2] = y - (this.field(z, x, s) ?? y - 5); }
+    }
+    geo.setAttribute('aSt', new THREE.BufferAttribute(st, 4));
+    this.addLevels(z, M, (y, f, c) => c === 71 || c === 72 || c === 77);
+  }
+  // surfaces above (or below) the zone's ground to stand on: triangles facing up, in 4 m bins
+  addLevels(z, M, want) {
+    const { pos: P, nrm: N, idx: I, code: K } = M;
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      if (N[a + 1] < 0.6) continue;
+      const mx = (P[a] + P[b] + P[c]) / 3, mz = (P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+      if (!want((P[a + 1] + P[b + 1] + P[c + 1]) / 3, this.field(z, mx, mz), K?.[I[t]])) continue;
+      const q = [P[a], P[a + 1], P[a + 2], P[b], P[b + 1], P[b + 2], P[c], P[c + 1], P[c + 2]];
+      for (let i = Math.floor(Math.min(q[0], q[3], q[6]) / 4); i <= Math.floor(Math.max(q[0], q[3], q[6]) / 4); i++)
+        for (let j = Math.floor(Math.min(q[2], q[5], q[8]) / 4); j <= Math.floor(Math.max(q[2], q[5], q[8]) / 4); j++) { const k = i * 4096 + j; const l = z.levels.get(k); if (l) l.push(q); else z.levels.set(k, [q]); }
+    }
+  }
+  // is scene (x, z) in a zone that is in?
+  inside(x, z) { return this.zones.some((Z) => Z.state === 'ready' && Z.off != null && Math.abs(x - Z.group.position.x) < Z.Z.half && Math.abs(z - Z.group.position.z) < Z.Z.half); }
+  // the highest deck, step or bridge at scene (x, z) no more than a step above hint (the feet's height), or null
+  levelAt(x, z, hint) {
+    let best = null;
+    for (const Z of this.zones) {
+      if (Z.state !== 'ready' || Z.off == null || !Z.levels) continue;
+      const lx = x - Z.group.position.x, lz = z - Z.group.position.z, H = hint - Z.off + 0.6;
+      if (Math.abs(lx) > Z.Z.half || Math.abs(lz) > Z.Z.half) continue;
+      const e = Z.express?.deckAt(lx, lz);
+      if (e != null && e <= H) best = e;
+      for (const q of Z.levels.get(Math.floor(lx / 4) * 4096 + Math.floor(lz / 4)) || []) {
+        const det = (q[5] - q[8]) * (q[0] - q[6]) + (q[6] - q[3]) * (q[2] - q[8]);
+        if (Math.abs(det) < 1e-9) continue;
+        const a = ((q[5] - q[8]) * (lx - q[6]) + (q[6] - q[3]) * (lz - q[8])) / det, b = ((q[8] - q[2]) * (lx - q[6]) + (q[0] - q[6]) * (lz - q[8])) / det;
+        if (a < -1e-3 || b < -1e-3 || a + b > 1.001) continue;
+        const y = a * q[1] + b * q[4] + (1 - a - b) * q[7];
+        if (y <= H && (best == null || y > best)) best = y;
+      }
+      return best == null ? null : best + Z.off;
+    }
+    return null;
+  }
+  // the expressway's road surface at scene (x, z), for the traffic on it; null off it
+  expressAt(x, z) {
+    for (const Z of this.zones) { if (Z.off == null || !Z.express) continue; const y = Z.express.deckAt(x - Z.group.position.x, z - Z.group.position.z, 3); if (y != null) return y + Z.off; }
+    return null;
   }
   // the surveyed street trees, drawn as the game's own species (vegetation.js): Tokyo's avenue trees (zelkova,
   // ginkgo), cherries and maples, the small ones as clipped shrubs; per species an instanced mesh for near and far
@@ -434,12 +526,10 @@ export class Plateau {
     geo.setAttribute('aJn', new THREE.BufferAttribute(jn, 2));
     geo.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
     geo.setAttribute('aMg', new THREE.BufferAttribute(mg, 2));
-    const m = new THREE.Mesh(geo, this.mats.road);
-    m.name = 'plateau-ground';
-    m.frustumCulled = false;
-    m.receiveShadow = true;
-    m.renderOrder = 1; // (under the survey's own road surfaces, 2, where they overlap)
-    return m;
+    const G = new THREE.Group();
+    G.name = 'plateau-ground';
+    for (const m of cellMeshes(geo, this.mats.road, 8, 5)) { m.receiveShadow = true; m.renderOrder = 1; G.add(m); } // (under the survey's own road surfaces, 2, where they overlap)
+    return G;
   }
 
   // under the whole zone, a coarse asphalt sheet a little below the ground: the survey's road polygons meet edge to
@@ -462,11 +552,10 @@ export class Plateau {
     for (let i = 0; i < pos.length; i += 3) { nrm[i + 1] = 1; col[i] = ASPHALT.r; col[i + 1] = ASPHALT.g; col[i + 2] = ASPHALT.b; }
     geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const mesh = new THREE.Mesh(geo, this.mats.ground);
-    mesh.frustumCulled = false;
     // (no shadow: it lies under the road, so the road's own shadow would make every crack a dark dot)
-    mesh.receiveShadow = false;
-    return mesh;
+    const G = new THREE.Group();
+    G.add(...cellMeshes(geo, this.mats.ground, 6, 5));
+    return G;
   }
 
   // ---------------------------------------------------------------- placement and heights
@@ -567,7 +656,7 @@ export class Plateau {
             const poly = Float32Array.from(S.ring.map((v, k) => v + (k % 2 ? oz : ox)));
             let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
             for (let k = 0; k < poly.length; k += 2) { x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); z0 = Math.min(z0, poly[k + 1]); z1 = Math.max(z1, poly[k + 1]); }
-            return { kind: 'solid', poly, plateau: true, min: new THREE.Vector3(x0, S.y0 + oy - 0.5, z0), max: new THREE.Vector3(x1, S.y1 + oy, z1) };
+            return { kind: 'solid', poly, plateau: true, roof: () => S.y1 + oy, min: new THREE.Vector3(x0, S.y0 + oy - 0.5, z0), max: new THREE.Vector3(x1, S.y1 + oy, z1) };
           });
         }
         for (const b of Z.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);

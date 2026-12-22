@@ -1,0 +1,45 @@
+import * as THREE from 'three';
+
+// A BIG FLAT MESH, IN CELLS. A street tile's roads or buildings are one mesh of up to half a million triangles over
+// two kilometres, and the whole of it was sent to the GPU every frame (and into every shadow pass) however little of
+// it was on screen. Here its triangles are sorted into k x k squares, each its own mesh over the same vertex buffers
+// (nothing is copied but the index), with a bounding sphere so the renderer skips the squares it can't see.
+// pad (m): the street shaders bend the world with the Earth's curve, so a far cell is drawn a little lower than its
+// vertices say; its sphere is that much larger. Returns the meshes, the first standing for the whole (the others
+// carry userData.cellOf, for code that looks a tile's meshes up by their material).
+export function cellMeshes(geo, mat, k, pad = 30) {
+  const P = geo.attributes.position.array, I = geo.index.array, groups = geo.groups.length ? geo.groups : [{ start: 0, count: I.length, materialIndex: 0 }];
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < P.length; i += 3) { x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]); }
+  const sx = k / Math.max(1, x1 - x0), sz = k / Math.max(1, z1 - z0), n = k * k;
+  const cellOf = (t) => {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    return Math.min(k - 1, Math.max(0, Math.floor(((P[a] + P[b] + P[c]) / 3 - x0) * sx))) + k * Math.min(k - 1, Math.max(0, Math.floor(((P[a + 2] + P[b + 2] + P[c + 2]) / 3 - z0) * sz)));
+  };
+  // (counted first, then filled: a typed array per cell, its groups in the same order as the whole's)
+  const count = groups.map(() => new Uint32Array(n)), total = new Uint32Array(n);
+  groups.forEach((g, q) => { for (let t = g.start; t < g.start + g.count; t += 3) { const c = cellOf(t); count[q][c] += 3; total[c] += 3; } });
+  const idx = Array.from(total, (v) => (v ? new Uint32Array(v) : null)), at = new Uint32Array(n);
+  const box = Array.from({ length: n }, () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+  for (const g of groups) for (let t = g.start; t < g.start + g.count; t += 3) {
+    const c = cellOf(t), A = idx[c], B = box[c];
+    for (let e = 0; e < 3; e++) {
+      const v = I[t + e]; A[at[c]++] = v;
+      for (let d = 0; d < 3; d++) { const q = P[v * 3 + d]; if (q < B[d]) B[d] = q; if (q > B[d + 3]) B[d + 3] = q; }
+    }
+  }
+  const out = [];
+  for (let c = 0; c < n; c++) {
+    if (!idx[c]) continue;
+    const g = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(geo.attributes)) g.setAttribute(name, a);
+    g.setIndex(new THREE.BufferAttribute(idx[c], 1));
+    if (geo.groups.length) { let s = 0; groups.forEach((G, q) => { if (count[q][c]) g.addGroup(s, count[q][c], G.materialIndex); s += count[q][c]; }); }
+    const B = box[c], m = new THREE.Mesh(g, mat);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((B[0] + B[3]) / 2, (B[1] + B[4]) / 2, (B[2] + B[5]) / 2), Math.hypot(B[3] - B[0], B[4] - B[1], B[5] - B[2]) / 2 + pad);
+    m.userData.cell = [(B[0] + B[3]) / 2, (B[2] + B[5]) / 2, Math.hypot(B[3] - B[0], B[5] - B[2]) / 2]; // (its middle and reach, plan)
+    if (out.length) m.userData.cellOf = out[0];
+    out.push(m);
+  }
+  return out;
+}

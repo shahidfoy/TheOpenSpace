@@ -26,6 +26,7 @@ import { dressBridge, splitTowers } from './bridgeDetail.mjs';
 import { Carve } from './carve.mjs';
 import { Signage, nearCore } from './signage.mjs';
 import { Shopfronts } from './shopfronts.mjs';
+import { buildExpressway } from './expressway.mjs';
 import { StreetDetail } from './streetDetail.mjs';
 import { decode, forget, sampleTri, settle } from './photoColour.mjs';
 
@@ -653,5 +654,6 @@ const meta = {
   anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lanes: LANES, shops: shopItems.items, lights: street.lights, open: carve.cells(), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
 };
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
+await buildExpressway(SRC, OUT); // (expressway.json: Route 3's cross-sections, for src/render/osm/expressway.js)
 console.log(`wrote ${list.length} chunks + ground, ${(total / 1e6).toFixed(2)} MB`);
 for (const l of list) console.log(l.file, l.buildings, JSON.stringify(l.tris));

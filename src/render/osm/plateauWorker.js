@@ -138,15 +138,41 @@ function split(L, test) {
 // the colour the photos give a corner (sRGB bytes), made linear and nudged toward the game's look: a touch lighter
 // and cleaner than an aerial photo's haze, the hue kept
 const SRGB = new Float32Array(256).map((_, k) => Math.pow(k / 255, 2.2));
-function photoColour(P, i, wall) {
+function photoColour(P, i, wall, pal, pull) {
   let r = SRGB[P[i * 4]], g = SRGB[P[i * 4 + 1]], b = SRGB[P[i * 4 + 2]];
-  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b, sat = 1.15, lift = wall ? 1.0 : 0.95;
-  r = Math.max(0, l + (r - l) * sat) * lift; g = Math.max(0, l + (g - l) * sat) * lift; b = Math.max(0, l + (b - l) * sat) * lift;
-  return [Math.min(0.9, r), Math.min(0.9, g), Math.min(0.9, b)];
+  const sat = 1.15;
+  // (the sky lies blue over every aerial photo, a wall in shade most of all: most of a blue cast goes)
+  const cold = Math.max(0, b - Math.max(r, g * 0.98));
+  b -= cold * 0.8; g -= Math.max(0, g - r) * 0.35;
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  r = Math.max(0, l + (r - l) * sat); g = Math.max(0, l + (g - l) * sat); b = Math.max(0, l + (b - l) * sat);
+  // then toward the game's own paint for it, keeping the photo's light and dark: mid-rises most (Tokyo's cream, peach,
+  // salmon and brown tile), towers barely; and neither blown white nor black
+  const pl = Math.max(0.02, 0.2126 * pal[0] + 0.7152 * pal[1] + 0.0722 * pal[2]);
+  // (a roof's faces were each photographed in their own light: mostly the paint's own, or its triangles show)
+  const L = wall ? Math.min(0.68, Math.max(0.075, l)) : pl * 0.75 + Math.min(0.46, Math.max(0.17, l)) * 0.25, k = L / Math.max(0.01, l);
+  return [r, g, b].map((v, e) => Math.min(0.85, v * k * (1 - pull) + (pal[e] / pl) * L * pull));
+}
+// Tokyo's roofs: grey membrane, green waterproofing, warm screed, the odd brick red
+const ROOF_PAINT = [[0.42, 0.41, 0.4], [0.33, 0.42, 0.36], [0.48, 0.43, 0.36], [0.38, 0.39, 0.43], [0.5, 0.46, 0.4], [0.46, 0.35, 0.29]];
+// how high each wall really goes. The survey's measured height is the building's main roof, or an average: walls past
+// it (a higher wing, a tower on a podium) came out as blank slabs over the last windows. Per flat wall face, its own
+// foot, top and length: a vertex → [foot, top, length]
+function wallFaces(L) {
+  const { pos: P, nrm: N, idx: I, code: K } = L, faces = new Map(), of = new Array(P.length / 3);
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], nx = N[a * 3], nz = N[a * 3 + 2], l = Math.hypot(nx, nz);
+    if (Math.abs(N[a * 3 + 1]) >= 0.5 || l < 1e-3) continue;
+    const ux = nx / l, uz = nz / l, k = `${K[a]},${Math.round(Math.atan2(ux, uz) * 12)},${Math.round((P[a * 3] * ux + P[a * 3 + 2] * uz) * 1.5)}`;
+    let f = faces.get(k); if (!f) faces.set(k, (f = [Infinity, -Infinity, Infinity, -Infinity]));
+    for (let e = 0; e < 3; e++) { const v = I[t + e], y = P[v * 3 + 1], s = P[v * 3] * uz - P[v * 3 + 2] * ux; f[0] = Math.min(f[0], y); f[1] = Math.max(f[1], y); f[2] = Math.min(f[2], s); f[3] = Math.max(f[3], s); of[v] = f; }
+  }
+  return of;
 }
 function buildingAttrs(L, table) {
   const n = L.pos.length / 3;
   const col = new Float32Array(n * 3), fac = new Float32Array(n * 4), uv = new Float32Array(n * 2);
+  const faces = wallFaces(L);
   for (let i = 0; i < n; i++) {
     const T = table[L.code[i]] || table[0];
     const [style, seed, H, flags, base, top, ch] = T;
@@ -156,15 +182,25 @@ function buildingAttrs(L, table) {
       const tx = -nz, tz = nx, tl = Math.hypot(tx, tz) || 1;
       uv[i * 2] = (x * tx + z * tz) / tl / BAY[style];
       uv[i * 2 + 1] = y - base;
-      fac[i * 4] = style; fac[i * 4 + 1] = seed; fac[i * 4 + 2] = H; fac[i * 4 + 3] = flags;
+      fac[i * 4] = style; fac[i * 4 + 1] = seed; fac[i * 4 + 2] = H;
+      const f = faces[i];
+      if (f) {
+        fac[i * 4 + 2] = Math.max(3, f[1] - base);
+        // (a small box up on the roof, its lift room or tank: a louvred screen, no windows)
+        if (f[0] - base > 7 && f[1] - f[0] < 8 && f[3] - f[2] < 11) fac[i * 4] = 26;
+      }
+      fac[i * 4 + 3] = flags;
       const pal = style === 2 || style === 3 || (style === 1 && H < 45) ? REGION_WALLS.asia : WALLS[style];
       c = pal[ch % pal.length];
     } else { // roof (and the odd underside)
       uv[i * 2] = x; uv[i * 2 + 1] = z;
-      fac[i * 4] = 21; fac[i * 4 + 2] = Math.max(0, top - base);
+      fac[i * 4] = 21; fac[i * 4 + 1] = seed; fac[i * 4 + 2] = Math.max(0, top - base);
       c = ROOFS_FLAT[ch % ROOFS_FLAT.length];
     }
-    if (L.photo && L.photo[i * 4 + 3]) c = photoColour(L.photo, i, Math.abs(ny) < 0.5);
+    if (L.photo && L.photo[i * 4 + 3]) {
+      const wall = Math.abs(ny) < 0.5;
+      c = photoColour(L.photo, i, wall, wall ? c : ROOF_PAINT[(ch >> 3) % ROOF_PAINT.length], !wall ? 0.75 : style === 2 || style === 3 ? 0.5 : style === 1 ? 0.3 : style === 0 ? 0.1 : 0.4);
+    }
     col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
   }
   return { col, fac, uv };
@@ -269,10 +305,10 @@ async function unpack(url) {
         for (let i = 0; i < L.nrm.length; i += 3) { L.nrm[i] = 0; L.nrm[i + 1] = 1; L.nrm[i + 2] = 0; }
         skirts(L);
       }
-      put(k === 'road' ? 'road' : 'prop', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL), k === 'road' ? roadAttrs(L) : {});
+      put(k === 'road' ? 'road' : 'struct', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL), k === 'road' ? roadAttrs(L) : { code: L.code });
     }
   }
-  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
+  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, M.code, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
   for (const p of pieces || []) keep.push(p.ring.buffer, p.tris.buffer);
   if (trees) keep.push(trees.buffer);
   return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length }, meshes, pieces, trees }, keep };
