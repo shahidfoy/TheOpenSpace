@@ -7,9 +7,14 @@ import { mergeByMaterial } from './npcVrm.js';
 import { buildAccessories } from './accessories.js';
 
 const WARM = { rt: null }; // (shared by every warm-up)
-// how much of the body's speed the hair feels, and how fast the spring centre follows the body's turns (1/s)
-const SPRING_FLOW = 0.15, SPRING_TURN = 7;
-const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sq = new THREE.Quaternion();
+// how much of the body's speed the hair feels; how much of each frame's turn (at 60 fps); the most turn it feels (rad)
+const SPRING_FLOW = 0.04, SPRING_TURN = 0.12, SPRING_TURN_MAX = 0.2;
+// the wind on a run: gravity added per m/s of the body's speed (up to SPRING_WIND_MAX m/s), and how fast the speed it
+// follows catches up with the body's (1/s)
+const SPRING_WIND = 0.05, SPRING_WIND_MAX = 9, SPRING_VEL_EASE = 6;
+// the swim: its side-to-side push at a run, how often it beats (Hz), and how far it lags per joint down a chain (rad)
+const SWIM_AMP = 0.22, SWIM_HZ = 1.4, SWIM_PHASE = 0.7;
+const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sw = new THREE.Vector3(), _sr = new THREE.Vector3(), _sq = new THREE.Quaternion();
 // hand the main thread back for a frame between the heavy steps of a load, so a character loading in the
 // background (a squad-mate on Earth) costs a few short stalls rather than one long one
 const breathe = () => (globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise((r) => setTimeout(r, 0)));
@@ -266,7 +271,47 @@ function bodyColliders(vrm) {
   }
   if (!group.colliders.length) return;
   const underHead = (bone) => { for (let o = bone; o; o = o.parent) if (o === head) return true; return false; };
-  for (const j of sbm.joints) if (underHead(j.bone)) j.colliderGroups = [...(j.colliderGroups || []), group];
+  const hairJoints = [...sbm.joints].filter((j) => underHead(j.bone));
+  for (const j of hairJoints) j.colliderGroups = [...(j.colliderGroups || []), group];
+  hairThickness(vrm, hairJoints);
+}
+
+// A joint collides as a sphere round its bone, but a braid is far thicker than the radius VRoid gives it (a few cm):
+// the strand itself sank into the coat while its bone stayed out. Each joint below the neck (long hair, not the
+// fringe round the face) takes the thickness of the hair it carries, measured from the mesh at rest.
+function hairThickness(vrm, joints) {
+  const neck = vrm.humanoid.getRawBoneNode('neck');
+  if (!neck) return;
+  const neckY = neck.getWorldPosition(new THREE.Vector3()).y;
+  const byBone = new Map();
+  for (const j of joints) {
+    const child = j.child || j.bone.children.find((o) => o.isBone);
+    const A = j.bone.getWorldPosition(new THREE.Vector3());
+    if (!child || A.y > neckY) continue;
+    byBone.set(j.bone, { j, A, B: child.getWorldPosition(new THREE.Vector3()), d: [] });
+  }
+  if (!byBone.size) return;
+  const v = new THREE.Vector3(), q = new THREE.Vector3(), AB = new THREE.Vector3();
+  vrm.scene.traverse((m) => {
+    if (!m.isSkinnedMesh || m.userData.part !== 'hair') return;
+    const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight, n = si.count;
+    const step = Math.max(1, Math.round(n / 8000));
+    for (let i = 0; i < n; i += step) {
+      let best = -1, bw = 0;
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
+      const e = byBone.get(m.skeleton.bones[best]);
+      if (!e) continue;
+      m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
+      AB.subVectors(e.B, e.A);
+      const t = Math.max(0, Math.min(1, q.subVectors(v, e.A).dot(AB) / (AB.lengthSq() || 1)));
+      e.d.push(q.copy(e.A).addScaledVector(AB, t).distanceTo(v));
+    }
+  });
+  for (const { j, d } of byBone.values()) {
+    if (d.length < 8) continue;
+    d.sort((x, y) => x - y);
+    j.settings.hitRadius = Math.max(j.settings.hitRadius, Math.min(0.07, d[Math.floor(d.length * 0.75)]));
+  }
 }
 
 export async function loadModel(file, onProgress) {
@@ -513,9 +558,11 @@ export class VrmChar {
     this.acc = null;
     // the hair and cloth springs work relative to this, not to the model's own root (VRoid's export setting, which
     // cancels every move the character makes, so a braid hangs stiff while you run). It goes along with the body
-    // at only part of its speed, so the hair feels the rest: it flows out behind on a run, swings when you start,
-    // stop and jump, and fans out on a turn.
-    this.spring = { center: new THREE.Object3D(), last: null, flow: SPRING_FLOW };
+    // at nearly its speed, so the hair feels a little of each start, stop, jump and turn. The flow on a run is a
+    // wind against the body's own (smoothed) velocity, added to each joint's gravity: it turns with you, so a
+    // swing of the mouse mid-run doesn't sling the hair round the way it was streaming.
+    this.spring = { center: new THREE.Object3D(), last: null, flow: SPRING_FLOW, turn: SPRING_TURN, wind: SPRING_WIND,
+      vel: new THREE.Vector3(), joints: [] };
     this.springCentre(vrm);
   }
 
@@ -524,7 +571,15 @@ export class VrmChar {
     const m = vrm.springBoneManager;
     if (!m) return;
     this.spring.center.updateMatrixWorld(true);
-    for (const j of m.joints) j.center = this.spring.center;
+    const bones = new Set([...m.joints].map((x) => x.bone));
+    for (const j of m.joints) {
+      j.center = this.spring.center;
+      j.g0 = { dir: j.settings.gravityDir.clone(), power: j.settings.gravityPower }; // (its own gravity, before the wind)
+      let depth = 0; // (how far down its chain: the swim wave travels down it)
+      for (let o = j.bone.parent; o && bones.has(o); o = o.parent) depth++;
+      j.depth = depth;
+      this.spring.joints.push(j);
+    }
   }
 
   // move the spring centre after the body (before the springs are stepped)
@@ -538,11 +593,33 @@ export class VrmChar {
       const move = _sd.subVectors(p, S.last);
       // a jump of metres in one frame is a teleport (a respawn, a swap, the street's floating origin): the centre
       // goes all the way with it, so the hair doesn't whip
-      C.position.addScaledVector(move, move.lengthSq() > 4 ? 1 : 1 - S.flow);
-      if (dt > 0) C.quaternion.slerp(_sq, 1 - Math.exp(-SPRING_TURN * Math.min(dt, 0.05)));
+      const tp = move.lengthSq() > 4;
+      C.position.addScaledVector(move, tp ? 1 : 1 - S.flow);
+      if (!tp && dt > 0) S.vel.lerp(_sw.set(move.x / dt, 0, move.z / dt), 1 - Math.exp(-SPRING_VEL_EASE * Math.min(dt, 0.05)));
+      // turns (a flick of the mouse turns the body in a frame or two): the hair feels only a small share of each
+      // frame's turn, and never more than a few degrees of it all told
+      if (dt > 0) C.quaternion.slerp(_sq, 1 - Math.pow(S.turn, Math.min(dt, 0.05) * 60));
+      const lag = C.quaternion.angleTo(_sq);
+      if (lag > SPRING_TURN_MAX) C.quaternion.rotateTowards(_sq, lag - SPRING_TURN_MAX);
       S.last.copy(p);
     }
     C.updateMatrixWorld(true);
+    // the wind: each joint's own gravity, plus a push against the body's speed (capped at a sprint's), plus a wave
+    // that runs from the roots to the tips, side to side across the way you're going: the hair swims, like a fish
+    // through water, more the faster you go (and only a breath of it standing)
+    const sp = S.vel.length(), k = S.wind * Math.min(sp, SPRING_WIND_MAX) / (sp || 1);
+    S.t = (S.t || 0) + Math.min(dt, 0.05) * SWIM_HZ * 2 * Math.PI * (0.6 + 0.4 * Math.min(1, sp / 6));
+    const swim = SWIM_AMP * (0.08 + 0.92 * Math.min(1, sp / 6));
+    if (sp > 0.3) _sr.set(S.vel.z, 0, -S.vel.x).multiplyScalar(1 / sp); // (across the way you're going)
+    else _sr.set(1, 0, 0).applyQuaternion(C.quaternion);
+    for (const j of S.joints) {
+      const g = j.g0;
+      _sw.copy(g.dir).multiplyScalar(g.power).addScaledVector(S.vel, -k);
+      _sw.addScaledVector(_sr, swim * Math.sin(S.t - j.depth * SWIM_PHASE));
+      const len = _sw.length();
+      j.settings.gravityPower = len;
+      if (len > 1e-6) j.settings.gravityDir.copy(_sw).multiplyScalar(1 / len);
+    }
   }
 
   addClip(name, clip) {

@@ -14,12 +14,15 @@ All notable changes to this project are documented here. The format follows
   - The shadow shaders are compiled in the background ahead of time from stand-ins three.js maps to the same programs. Before, they were built in one 100 ms block when the shadow was first drawn.
   - Textures upload a few per frame.
   - Swapping to a squad-mate still compiles nothing new.
-- Hair now moves with the character. Every VRoid model ties its hair springs to its own root, which cancels the character's movement, so a long braid like Clara's hung stiff while running. The springs now feel part of the body's speed:
-  - Hair hangs straight when standing.
-  - It flows out behind on a run (Clara's braid at about 45°), and further on a sprint.
-  - It swings when starting, stopping, turning and jumping.
+- Hair now moves with the character. Every VRoid model ties its hair springs to its own root, which cancels the character's movement, so a long braid like Clara's hung stiff while running.
+  - Hair hangs straight when standing, with a slight sway.
+  - On a run it flows out behind (Clara's braid at about 48°, 59° on a sprint).
+  - It swims: a gentle wave runs from the roots to the tips, side to side, like a fish through water, more the faster you go.
+  - The flow comes from a wind against the body's own speed, so it turns with you. Swinging the mouse mid-run sways the braid up to about 35°, where it used to sling it right round. A fast swing standing still moves it about 17°.
   - A teleport, a squad swap or the street's floating origin doesn't whip it.
-- Hair no longer sinks into the body or clothes. Models only gave their hair colliders on the head, chest and arms, set inside the clothes, so Clara's coat and frills showed through her braid. Each character now also gets capsules for the hair only: up the back (hips, spine, chest) and down each thigh and shin. They're sized from that model's own body and clothes. On the back that's what lies behind the middle line, where long hair falls, so the hair rests on the coat rather than in it.
+- Hair no longer sinks into the body or clothes. Models only gave their hair colliders on the head, chest and arms, set inside the clothes, so Clara's coat and frills showed through her braid.
+  - Each character now gets capsules for the hair only: up the back (hips, spine, chest) and down each thigh and shin. They're sized from that model's own body and clothes; on the back that's what lies behind the middle line, where long hair falls.
+  - Each strand below the neck collides at its real thickness, measured from the hair mesh, rather than the few centimetres VRoid gives it. A braid now rests on the coat rather than sinking into it.
 
 ## [0.8.2] - 2026-12-22
 
