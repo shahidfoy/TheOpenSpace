@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-22
+
+### Added
+- Shibuya's kerbs now line the map's own streets in every city. Kerbed streets get the same kerb stones, pale concrete gutter strips with a drain grate every so often, and, on East Asian cities' main roads (tertiary and up), the white guard-pipe rail at the pavement's edge, left open at crossings. The pieces and colours match the surveyed Shibuya streets. They follow each street's slope and dropped kerbs because they're set on the road exactly as drawn.
+- They're built 200 m at a time near you, a few pieces a frame, and dropped once you're well past. A whole city of them would be millions of triangles; around you it's about 70,000. The drop's loading screen waits for the ones around you.
+
+### Changed
+- On East Asian streets, the old separate fence panels and kerb posts along the kerb are gone, since the continuous rail replaces them. Street furniture at the kerb (signposts, bike racks, planters, cabinets) moves back a little, clear of the rail.
+
 ## [0.6.0] - 2026-12-22
 
 ### Changed
@@ -474,7 +483,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...v0.5.0
 [0.4.10]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.9...v0.4.10

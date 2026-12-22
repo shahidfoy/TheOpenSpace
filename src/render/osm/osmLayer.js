@@ -272,7 +272,9 @@ export class OsmLayer {
           if (t.kit) for (const kc of t.kit.cells) {
             const kd = near ? Math.hypot(Math.max(0, Math.abs(camPos.x - c.x - kc.x) - KIT_CELL / 2), Math.max(0, Math.abs(camPos.z - c.z - kc.z) - KIT_CELL / 2)) : Infinity;
             if (kd < smallFar) {
+              propsWant++; // (the loading screen waits for these too: loadState)
               if (kc.mesh === null && kitBuilt < 3) { kitBuilt++; kc.mesh = kitCell(t.data.rd.kit, t.roadY, kc, this.kitMat, t.kit.drop) || false; if (kc.mesh) t.mesh.add(kc.mesh); }
+              if (kc.mesh !== null) propsHave++;
               if (kc.mesh) kc.mesh.visible = true;
             } else if (kc.mesh && kd > smallFar + 150) { t.mesh.remove(kc.mesh); kc.mesh.geometry.dispose(); kc.mesh = null; }
             else if (kc.mesh) kc.mesh.visible = false;
@@ -582,8 +584,8 @@ export class OsmLayer {
       if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
       if (t.mesh) built++;
     }
-    // props: the share of the tiles round you with their street furniture, plants and shop fronts in (nothing to
-    // build until you're down, below 700 m); kit: the street kit's models are in
+    // props: the share of the tiles round you with their street furniture, plants and shop fronts in, and of the
+    // kerb kit's cells round you (nothing to build until you're down, below 700 m); kit: the street kit's models are in
     return { n, data, built, props, kit: !!streetKit() };
   }
 
