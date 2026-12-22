@@ -1008,15 +1008,34 @@ export class OsmLayer {
     }
     if (!todo.length) return;
     const ease = (d) => { const k = 1 - Math.min(1, d / FADE); return k * k * (3 - 2 * k); };
-    for (const { L, x, z, d } of todo) {
-      const P = L.pts, w = L.hw + 1.4;
-      for (let i = 0; i < P.length / 2; i++) L.riseY[i] = Math.max(0, L.riseY[i] + d * ease(Math.hypot(P[i * 2] - x, P[i * 2 + 1] - z)));
-      for (let v = 0; v < pos.length / 3; v++) {
-        const px = pos[v * 3], pz = pos[v * 3 + 2], r = Math.hypot(px - x, pz - z);
-        if (r > FADE || rd.riseC?.[v] !== L.comp || !(rd.rise[v] > 0.02)) continue;
-        let on = false;
-        for (let i = 0; i + 3 < P.length && !on; i += 2) { const ex = P[i + 2] - P[i], ez = P[i + 3] - P[i + 1], l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((px - P[i]) * ex + (pz - P[i + 1]) * ez) / l2)); on = (P[i] + ex * u - px) ** 2 + (P[i + 1] + ez * u - pz) ** 2 < w * w; }
-        if (on) pos[v * 3 + 1] += d * ease(r);
+    // the pieces of road joined on to one that is eased go with it, as far as the easing reaches: left where they were,
+    // a step stood where a highway's next piece began. Each piece with the first crossing that reaches it
+    const seen = new Set(todo.map((q) => q.L)), at = new Map(), pk = (P, i) => Math.round(P[i] * 2) + ',' + Math.round(P[i + 1] * 2);
+    for (const L of rd.lines) if (L.riseY) for (let i = 0; i < L.pts.length; i += 2) { const k = pk(L.pts, i), l = at.get(k); if (l) l.push(L); else at.set(k, [L]); }
+    const groups = todo.map(({ L, x, z, d }) => ({ x, z, d, lines: [L] })), next = groups.map((g) => [g, g.lines[0]]);
+    for (let q = 0; q < next.length; q++) {
+      const [g, L] = next[q], P = L.pts;
+      for (let i = 0; i < P.length; i += 2) {
+        if (Math.hypot(P[i] - g.x, P[i + 1] - g.z) > FADE) continue;
+        for (const M of at.get(pk(P, i)) || []) if (!seen.has(M)) { seen.add(M); g.lines.push(M); next.push([g, M]); }
+      }
+    }
+    for (const { x, z, d, lines } of groups) {
+      const segs = [], comps = new Set(lines.map((L) => L.comp));
+      for (const L of lines) {
+        const P = L.pts;
+        for (let i = 0; i < P.length / 2; i++) L.riseY[i] = Math.max(0, L.riseY[i] + d * ease(Math.hypot(P[i * 2] - x, P[i * 2 + 1] - z)));
+        for (let i = 0; i + 3 < P.length; i += 2) if (Math.min(Math.hypot(P[i] - x, P[i + 1] - z), Math.hypot(P[i + 2] - x, P[i + 3] - z)) < FADE + 40) segs.push([P[i], P[i + 1], P[i + 2] - P[i], P[i + 3] - P[i + 1], (L.hw + 1.4) ** 2]);
+      }
+      for (let v = 0; v < pos.length / 3; v++) { // (each vertex once, whichever of them it belongs to)
+        const px = pos[v * 3], pz = pos[v * 3 + 2];
+        if (Math.abs(px - x) > FADE || Math.abs(pz - z) > FADE || !(rd.rise[v] > 0.02) || !comps.has(rd.riseC?.[v])) continue;
+        const r = Math.hypot(px - x, pz - z);
+        if (r > FADE) continue;
+        for (const [ax, az, ex, ez, w2] of segs) {
+          const u = Math.max(0, Math.min(1, ((px - ax) * ex + (pz - az) * ez) / (ex * ex + ez * ez || 1)));
+          if ((ax + ex * u - px) ** 2 + (az + ez * u - pz) ** 2 < w2) { pos[v * 3 + 1] += d * ease(r); break; }
+        }
       }
     }
   }

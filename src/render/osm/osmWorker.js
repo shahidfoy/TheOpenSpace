@@ -580,6 +580,10 @@ function rectOf(P) {
   return { a, b2, c2, d, short: Math.min(l01, l12) };
 }
 
+// a slip road's share of its road's width. An expressway's is one lane and its shoulders, about 8 m: at three quarters
+// (11 m) it spilled over the main lanes long after the two had parted, and into the next slip road
+function rampK(p) { return !p.ramp ? 1 : p.class === 'motorway' || p.class === 'trunk' ? 0.55 : 0.75; }
+
 // BRIDGES AND OVERPASSES: how far each carriageway is raised above the street (m), so a bridge passes over what it
 // crosses instead of lying on it. A bridge deck stands CLEAR m per layer above the ground (plus its slab); where a
 // bridge ends on a street it comes down at GRADE, steeper (up to STEEP) where it must still clear a street it crosses
@@ -600,7 +604,7 @@ function elevate(feats, k) {
     const bridge = p.brunnel === 'bridge';
     geom.forEach((line, li) => {
       if (line.length < 2) return;
-      const o = { fi, li, bridge, layer: Math.max(1, p.layer || 1), one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
+      const o = { fi, li, bridge, layer: Math.max(1, p.layer || 1), one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * rampK(p), room: spec[0] * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
       for (let i = 0; i < line.length; i++) {
         const q = line[i], x = q.x * k, z = q.y * k;
         o.d.push(i ? o.d[i - 1] + Math.hypot(x - o.x[i - 1], z - o.z[i - 1]) : 0);
@@ -619,10 +623,11 @@ function elevate(feats, k) {
   // in the lanes of a lower)
   const C = 40, decks = new Map();
   for (const o of B) for (let i = 1; i < o.x.length; i++) {
-    const s = [o.x[i - 1], o.z[i - 1], o.x[i], o.z[i], o.hw, o];
+    const s = [o.x[i - 1], o.z[i - 1], o.x[i], o.z[i], o.hw, o, i];
     for (let cx = Math.floor((Math.min(s[0], s[2]) - 14) / C); cx <= Math.floor((Math.max(s[0], s[2]) + 14) / C); cx++) for (let cz = Math.floor((Math.min(s[1], s[3]) - 14) / C); cz <= Math.floor((Math.max(s[1], s[3]) + 14) / C); cz++) { const kk = cx + ',' + cz; const a = decks.get(kk); if (a) a.push(s); else decks.set(kk, [s]); }
   }
   const segD2 = (s, x, z) => { const ex = s[2] - s[0], ez = s[3] - s[1], l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - s[0]) * ex + (z - s[1]) * ez) / l2)); return (s[0] + ex * u - x) ** 2 + (s[1] + ez * u - z) ** 2; };
+  // (room: a little more than its lanes for a slip road, so both halves of a road it brushes against are raised alike)
   // a deck that passes over another raised road stands a full storey over that one (LAYER_UP alone left them passing
   // through each other, and a car on one slipped on to the other). Lowest layer first, so stacks add up
   for (const o of [...B].sort((a, b) => a.layer - b.layer)) {
@@ -634,7 +639,7 @@ function elevate(feats, k) {
         const x = o.x[i - 1] + ((o.x[i] - o.x[i - 1]) * k) / n, z = o.z[i - 1] + ((o.z[i] - o.z[i - 1]) * k) / n;
         for (const s of decks.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
           const q = s[5];
-          if (q.layer >= o.layer || q.W + STOREY <= o.W || segD2(s, x, z) > (q.hw + o.hw * 0.7) ** 2 || q.keys.some((kk) => mine.has(kk))) continue;
+          if (q.layer >= o.layer || q.W + STOREY <= o.W || segD2(s, x, z) > (q.room + o.room * 0.7) ** 2 || q.keys.some((kk) => mine.has(kk))) continue;
           o.W = Math.min(CLEAR + SLAB + 2 * STOREY, q.W + STOREY);
         }
       }
@@ -739,15 +744,93 @@ function elevate(feats, k) {
     H[v] = h; G[v] = g;
   }
   const prof = new Map(), nodeH = new Map();
-  for (const [kk, v] of id) nodeH.set(kk, H[v]);
-  for (const o of B) {
+  const base = (o, s) => { // a deck's height s metres along it, from its nodes
     const { d, v, W } = o;
-    prof.set(o.fi + ':' + o.li, { comp: find(o.v[0]), anch: o.anch || [false, false], f: (s) => {
-      let i = 1; while (i < d.length - 1 && d[i] < s) i++;
-      const a = v[i - 1], b = v[i], t = Math.max(0, s - d[i - 1]), l = d[i] - d[i - 1];
-      return Math.max(0, Math.min(W, H[a] + G[a] * t, H[b] + G[b] * Math.max(0, l - t)));
-    } });
+    let i = 1; while (i < d.length - 1 && d[i] < s) i++;
+    const a = v[i - 1], b = v[i], t = Math.max(0, s - d[i - 1]), l = d[i] - d[i - 1];
+    return Math.max(0, Math.min(W, H[a] + G[a] * t, H[b] + G[b] * Math.max(0, l - t)));
+  };
+  const height = (o, s) => {
+    let h = base(o, s);
+    for (const [q, y] of o.holds || []) h = Math.max(h, y - STEEP * Math.abs(q - s));
+    for (const [q, y] of o.holds || []) h = Math.min(h, y + STEEP * Math.abs(q - s));
+    // (whatever holds it, it goes through its nodes: the roads that meet at one all stand at its height. The nearer has the last word)
+    const { d, v } = o;
+    let i = 1; while (i < d.length - 1 && d[i] < s) i++;
+    for (const j of s - d[i - 1] < d[i] - s ? [i, i - 1] : [i - 1, i]) { const r = 0.12 * Math.abs(s - d[j]); h = Math.max(H[v[j]] - r, Math.min(H[v[j]] + r, h)); }
+    return h;
+  };
+  // A slip road runs level with the road it leaves or joins for as long as the two overlap, as a real one does, and
+  // climbs or drops from where they part. (It set off up its own slope straight from the junction, its edge and its
+  // wall rising in the lanes beside it.) From each end of a narrower road that lies on a wider one going the same way:
+  // held to that one's height, every 4 m, until it is clear of it. Several rounds, for one mapped in several pieces
+  const wider = (o, ref, x, z, tx, tz) => { // the height of the wider road under a point of o (of several, one over another: the one nearest height ref)
+    let best = null;
+    for (const s of decks.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+      const q = s[5];
+      if (q === o || q.hw < o.hw + 0.5) continue; // (not one half of a dual carriageway to the other)
+      const ex = s[2] - s[0], ez = s[3] - s[1], l = Math.hypot(ex, ez), dot = l > 0.1 ? (ex * tx + ez * tz) / l : 0;
+      if ((q.one && o.one ? dot * q.one * o.one : Math.abs(dot)) < 0.85) continue; // (the same way)
+      const u = Math.max(0, Math.min(1, ((x - s[0]) * ex + (z - s[1]) * ez) / (l * l)));
+      if (Math.hypot(s[0] + ex * u - x, s[1] + ez * u - z) > o.hw + q.hw + 0.6) continue;
+      const h = height(q, q.d[s[6] - 1] + l * u);
+      if (best == null || Math.abs(h - ref) < Math.abs(best - ref)) best = h;
+    }
+    return best;
+  };
+  const point = (o, s) => {
+    let i = 1; while (i < o.d.length - 1 && o.d[i] < s) i++;
+    const l = o.d[i] - o.d[i - 1] || 1, t = (s - o.d[i - 1]) / l, ex = o.x[i] - o.x[i - 1], ez = o.z[i] - o.z[i - 1];
+    return [o.x[i - 1] + ex * t, o.z[i - 1] + ez * t, ex / l, ez / l];
+  };
+  const broad = new Float32Array(N); // the widest road through each node
+  for (const o of B) for (const v of o.v) broad[v] = Math.max(broad[v], o.hw);
+  for (let round = 0; round < 5; round++) {
+    let more = false;
+    const moved = new Set();
+    for (const o of B) {
+      const T = o.d[o.d.length - 1];
+      for (const e of [0, 1]) {
+        if (o.held?.[e] || T < 1) continue;
+        const holds = [];
+        let ref = height(o, e ? T : 0);
+        for (let s = 0; s <= T; s += 4) {
+          const q = e ? T - s : s, w = wider(o, ref, ...point(o, q));
+          if (w == null || Math.abs(w - ref) > (s ? 0.8 : 1.5)) break; // (clear of it; or not lying on it, but over or under it)
+          ref = w;
+          let y = Math.min(w, o.W);
+          // (and always such that it still reaches the wider roads it joins, which don't move)
+          o.v.forEach((v, i) => { if (broad[v] > o.hw + 0.4) { const g = STEEP * Math.abs(o.d[i] - q); y = Math.max(H[v] - g, Math.min(H[v] + g, y)); } });
+          for (const a of anchors) { // (no higher than it can still come down from)
+            let i = 1; while (i < o.d.length - 1 && o.d[i] < q) i++;
+            const D = Math.min(a.dist[o.v[i - 1]] + q - o.d[i - 1], a.dist[o.v[i]] + o.d[i] - q);
+            y = Math.min(y, STEEP * (a.A + D));
+          }
+          holds.push([q, y]);
+        }
+        if (!holds.length) continue;
+        (o.held ||= [false, false])[e] = true; more = true;
+        (o.holds ||= []).push(...holds);
+        // its ends, and from them the roads that run on from it
+        const lo = new Array(N).fill(Infinity), hi = new Array(N).fill(Infinity);
+        o.v.forEach((v, i) => { for (const [q, y] of holds) { const r = STEEP * Math.abs(q - o.d[i]); lo[v] = Math.min(lo[v], y + r); hi[v] = Math.min(hi[v], 50 - y + r); } });
+        dijkstra(lo, STEEP, 40); dijkstra(hi, STEEP, 50);
+        for (let v = 0; v < N; v++) {
+          if (broad[v] > o.hw + 0.4) continue; // (the wider road stays as it is, the point they share included)
+          const h = H[v];
+          if (hi[v] < 50) H[v] = Math.max(H[v], Math.min(cap[v], 50 - hi[v]));
+          if (lo[v] < Infinity) H[v] = Math.min(H[v], lo[v]);
+          if (Math.abs(H[v] - h) > 0.01) moved.add(v);
+        }
+      }
+    }
+    if (!more) break;
+    // (no step where a node now stands higher than its neighbours' own slopes reach, or they higher than its. Only round
+    // the nodes that moved: done everywhere, the halves of a dual carriageway came apart in height)
+    for (const v of moved) for (const [u, l] of adj[v]) if (l > 0.5) { G[u] = Math.max(G[u], Math.min(0.2, (H[v] - H[u]) / l)); G[v] = Math.max(G[v], Math.min(0.2, (H[u] - H[v]) / l)); }
   }
+  for (const [kk, v] of id) nodeH.set(kk, H[v]);
+  for (const o of B) prof.set(o.fi + ':' + o.li, { comp: find(o.v[0]), anch: o.anch || [false, false], f: (s) => height(o, s) });
   // ordinary roads ending on a raised deck climb to it: straight if both ends are up (a gap in a viaduct), else from
   // the nearest junction (or the other end) at GRADE, steeper if the road is short
   for (const o of L) {
@@ -911,7 +994,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell
   if (dense) for (const [p, spec, geom] of feats) {
     if (spec[1] !== 0 || p.brunnel === 'bridge') continue;
-    const cl = spec[2], hw0 = spec[0] * (p.ramp ? 0.75 : 1);
+    const cl = spec[2], hw0 = spec[0] * rampK(p);
     const r = hw0 + (cl >= 2 && cl <= 5 ? (cl <= 3 ? 3.2 : 2.4) : 0) + 0.6;
     for (const line of geom) for (let i = 1; i < line.length; i++) {
       const ax = line[i - 1].x * k, az = line[i - 1].y * k, bx = line[i].x * k, bz = line[i].y * k;
@@ -992,7 +1075,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       let len = 0;
       for (let i = 2; i < P.length; i += 2) len += Math.hypot(P[i] - P[i - 2], P[i + 1] - P[i - 1]);
       const link = p.ramp || (p.oneway && len < 45 && ((deg.get(K[0]) || 0) >= 3 || (deg.get(K[K.length - 1]) || 0) >= 3));
-      const C = { id: cw.length, cls: spec[2] + (link ? 0.5 : 0), hw: spec[0] * (p.ramp ? 0.75 : 1), P, K, cont: new Set(), level: 0 };
+      const C = { id: cw.length, cls: spec[2] + (link ? 0.5 : 0), hw: spec[0] * rampK(p), P, K, cont: new Set(), level: 0 };
       cwId.set(fi * 4096 + li, C.id);
       cw.push(C);
       // each segment as a capsule (round where the line bends at an inner vertex, square at the line's own ends)
@@ -1174,7 +1257,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     const [p, spec, geom0] = feats[fi];
     let [hw, kd, cls] = spec;
     const geom = dense && kd === 2 && p.subclass !== 'pedestrian' ? freeRuns(geom0) : geom0;
-    if (p.ramp) hw *= 0.75;
+    hw *= rampK(p);
     // pedestrian streets (Covent Garden, shopping lanes, station plazas) are whole streets paved over, not footpaths
     if (p.class === 'path' && p.subclass === 'pedestrian') hw = 3.6;
     const oneway = !!p.oneway, bridge = p.brunnel === 'bridge';
@@ -1414,6 +1497,9 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         const wall = new Uint8Array(n * 2), one = Math.sign(p.oneway || 0) || 1; // each point's [+offset side, -offset side]
         for (let i = 0; i < n; i++) {
           const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = pts[b * 2] - pts[a * 2], dz = pts[b * 2 + 1] - pts[a * 2 + 1], l = Math.hypot(dx, dz) || 1;
+          // (none past the tile's edge: the next tile has that stretch, and here its neighbours are cut off, some sooner than
+          // others, so a wall came up between two halves of one road)
+          if (pts[i * 2] < -2 || pts[i * 2 + 1] < -2 || pts[i * 2] > S + 2 || pts[i * 2 + 1] > S + 2) continue;
           for (const k of [0, 1]) { const o = (k ? -1 : 1) * (hw + 0.2); wall[i * 2 + k] = EL.wallAt(fi + ':' + li, pts[i * 2] + nrmAt[i * 2] * o, pts[i * 2 + 1] + nrmAt[i * 2 + 1] * o, r(i), (dx / l) * one, (dz / l) * one); }
         }
         lines[LI].wall = wall;

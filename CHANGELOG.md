@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.5] - 2026-12-22
+
+### Fixed
+- **No more slip road walls in the middle of the highway.** A slip road now runs level with the highway for as long as the two overlap, and climbs or drops only once they have parted. The one that stood in the eastbound lanes past Shibuya is gone.
+- Expressway slip roads are one lane wide with a shoulder (about 8 m), not 11 m.
+- No step where one piece of a raised road follows another near the edge of a map tile, and no stray walls there.
+
 ## [0.12.4] - 2026-12-22
 
 ### Fixed
@@ -660,7 +667,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.4...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.5...HEAD
+[0.12.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.1...v0.12.2
