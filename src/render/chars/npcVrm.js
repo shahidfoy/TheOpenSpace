@@ -706,9 +706,11 @@ export class NearCrowd {
       // fetch the models one after another in the background (a parse is a few hundred ms of main thread each)
       this.preloaded = true;
       const pool = this.pool();
+      this.warmTotal = pool.length; this.warmed = 0; // (how far along: the drop's loading screen waits on the first two)
       (async () => {
         for (const e of pool) {
-          const t = await template(e);
+          const t = await template(e).catch(() => null);
+          this.warmed++;
           await new Promise((r) => setTimeout(r, 400));
           // one figure of each ready and waiting, its shaders compiled ahead (no hitch when the first one walks up)
           if (t && this.enabled) try {

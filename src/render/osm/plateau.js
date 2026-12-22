@@ -177,6 +177,13 @@ export class Plateau {
     }
   }
 
+  // the zones' own detail is in (for the drop's loading screen): the lanes' shop fronts need the street kit
+  detailState() {
+    let k = 1;
+    for (const z of this.zones) if (z.state === 'ready' && z.meta?.shops?.length && !z.shopG) k = 0;
+    return k;
+  }
+
   // how crowded the street is at world (x, z), for the street life: the shopping lanes (meta.lanes: Udagawa-cho,
   // Center Gai) are Tokyo at its busiest on foot, more people and closer together than any street round them
   crowdAt(x, z) {
