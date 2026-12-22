@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Trains } from './trains.js';
-import { lineAt, loadLines } from './railLines.js';
+import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray } from './meshCells.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
@@ -449,6 +449,53 @@ export class Railways {
     };
     const plat = new Geo(), platEdge = new Geo(), hall = new Geo(), hallCeil = new Geo(), hallLamps = new Geo(), canopy = new Geo(), boards = [];
     const stations = [];
+    // the platforms of a surface station: along each track of the bundle the station's own (hit) lies in, on the side
+    // with the room for one: half the space to the next track (the two halves make an island), or out past the last.
+    // A track hemmed in on both sides is a through track: none.
+    const platforms = (hit, all, info) => {
+      const H = hit.T, q0 = H.P[hit.i], n0 = normals(H.P)[hit.i], bundle = [];
+      for (const T of all) {
+        if (T.sub === 'tram' || T.sub === 'monorail') continue;
+        const h = T === H ? hit : near(q0.x, q0.z, [T], 70);
+        if (!h) continue;
+        const q = T.P[h.i], n = T === H ? n0 : normals(T.P)[h.i], dx = q.x - q0.x, dz = q.z - q0.z;
+        if (Math.abs(n[0] * n0[0] + n[1] * n0[1]) < 0.94 || Math.abs(dx * n0[1] - dz * n0[0]) > 9 || Math.abs(T.y[h.i] - H.y[hit.i]) > 2.5) continue;
+        bundle.push({ T, i: h.i, o: dx * n0[0] + dz * n0[1] });
+      }
+      bundle.sort((a, b) => a.o - b.o);
+      const me = bundle.findIndex((b) => b.T === H);
+      let a = me, b = me; // (the tracks next to one another, no more than 22 m between: not another line's a street away)
+      while (a > 0 && bundle[a].o - bundle[a - 1].o < 22) a--;
+      while (b < bundle.length - 1 && bundle[b + 1].o - bundle[b].o < 22) b++;
+      const out = [], half = Math.min(220, Math.max(60, (info?.cars || 8) * (info?.carLen || 20) + 10)) / 2;
+      for (const B of bundle.slice(a, b + 1)) {
+        const P = B.T.P, N = normals(P);
+        if (B.T.plats?.some(([u, v]) => P[B.i].s > u - 60 && P[B.i].s < v + 60)) continue; // (this one has its platform, from another of the station's points)
+        // the room to either side at a point: how far off the nearest other track is
+        const room = (i, sd) => {
+          let r = Infinity;
+          for (const X of bundle) {
+            if (X.T === B.T) continue;
+            for (const v of X.T.P) { const dx = v.x - P[i].x, dz = v.z - P[i].z, o = (dx * N[i][0] + dz * N[i][1]) * sd; if (o > 0.3 && o < r && Math.abs(dx * N[i][1] - dz * N[i][0]) < 5) r = o; }
+          }
+          return r;
+        };
+        let best = null;
+        for (const sd of [1, -1]) {
+          let i0 = B.i, i1 = B.i, least = room(B.i, sd);
+          if (least < 5.4) continue;
+          for (let r; i0 > 0 && P[B.i].s - P[i0].s < half && (r = room(i0 - 1, sd)) >= 5.4; i0--) least = Math.min(least, r);
+          for (let r; i1 < P.length - 1 && P[i1].s - P[B.i].s < half && (r = room(i1 + 1, sd)) >= 5.4; i1++) least = Math.min(least, r);
+          const len = P[i1].s - P[i0].s, o1 = Math.min(5.05, least / 2 + 0.1), score = len + o1 * 10 + (least < 30 ? 40 : 0);
+          if (len >= 60 && (!best || score > best.score)) best = { T: B.T, c: B.i, i0, i1, side: sd, o1, score };
+        }
+        if (!best || out.some((J) => Math.abs(J.o - B.o) < 0.6)) continue; // (or drawn twice over in the map)
+        best.o = B.o;
+        (B.T.plats ||= []).push([P[best.i0].s, P[best.i1].s]);
+        out.push(best);
+      }
+      return out.length ? out : [{ T: H, c: hit.i }];
+    };
     const halls = []; // the underground halls: where the tunnels stop, and their ends are closed round them
     for (const st of R?.stations || []) { yield;
       if (st.kind === 'entrance') continue;
@@ -457,27 +504,38 @@ export class Railways {
       const list = tracks.filter((T) => T.tunnel === underground && !T.svc);
       const hit = near(st.x, st.z, list, underground ? 160 : 120);
       if (!hit) continue;
-      const info = lineAt(this, t, st.x, st.z, underground);
-      const len = Math.min(underground ? 200 : 220, Math.max(60, (info?.cars || (underground ? 8 : 8)) * (info?.carLen || 20) + 10));
-      // the platform along the track, centred on the point nearest the station
-      const T = hit.T, P = T.P, N = normals(P), c = hit.i;
-      let i0 = c, i1 = c;
-      while (i0 > 0 && P[c].s - P[i0].s < len / 2) i0--;
-      while (i1 < P.length - 1 && P[i1].s - P[c].s < len / 2) i1++;
+      const info0 = lineAt(this, t, st.x, st.z, underground);
+      // (a tram stop or a hall underground: one platform. A railway station on the surface: one along every track through it)
+      const jobs = !underground && hit.T.sub !== 'tram' && hit.T.sub !== 'monorail' ? platforms(hit, list, info0) : [{ T: hit.T, c: hit.i }];
+      for (const J of jobs) { yield;
+      const T = J.T, P = T.P, N = normals(P), c = J.c;
+      const info = (J.o1 && T !== hit.T && lineOfTrack(t, P, T.sub)) || info0;
+      let i0 = J.i0, i1 = J.i1, o0, o1, other = null;
+      if (i0 == null) {
+        const len = Math.min(underground ? 200 : 220, Math.max(60, (info?.cars || 8) * (info?.carLen || 20) + 10));
+        // the platform along the track, centred on the point nearest the station
+        i0 = i1 = c;
+        while (i0 > 0 && P[c].s - P[i0].s < len / 2) i0--;
+        while (i1 < P.length - 1 && P[i1].s - P[c].s < len / 2) i1++;
+      }
       const sub = P.slice(i0, i1 + 1), sn = N.slice(i0, i1 + 1), sy = T.y.slice(i0, i1 + 1);
       if (sub.length < 3) continue;
-      // which side: toward a parallel track (an island between them), else the station's side
-      const other = list.find((o) => o !== T && near(sub[(sub.length / 2) | 0].x, sub[(sub.length / 2) | 0].z, [o], 7));
-      let side = 1;
-      if (other) { const q = sub[(sub.length / 2) | 0], h = near(q.x, q.z, [other], 7); const n = sn[(sn.length / 2) | 0]; side = Math.sign((h.T.P[h.i].x - q.x) * n[0] + (h.T.P[h.i].z - q.z) * n[1]) || 1; }
-      else { const q = sub[(sub.length / 2) | 0], n = sn[(sn.length / 2) | 0]; side = Math.sign((st.x - q.x) * n[0] + (st.z - q.z) * n[1]) || 1; }
-      const gap = other ? 5.6 : 1.55 + 3.5; // edge 1.55 m from the track centre; an island fills the gap to the next track
-      const o0 = side * 1.55, o1 = side * (other ? gap - 1.55 : gap);
+      let side = J.side;
+      if (side) { o0 = side * 1.55; o1 = side * J.o1; }
+      else {
+        // which side: toward a parallel track (an island between them), else the station's side
+        other = list.find((o) => o !== T && near(sub[(sub.length / 2) | 0].x, sub[(sub.length / 2) | 0].z, [o], 7));
+        side = 1;
+        if (other) { const q = sub[(sub.length / 2) | 0], h = near(q.x, q.z, [other], 7); const n = sn[(sn.length / 2) | 0]; side = Math.sign((h.T.P[h.i].x - q.x) * n[0] + (h.T.P[h.i].z - q.z) * n[1]) || 1; }
+        else { const q = sub[(sub.length / 2) | 0], n = sn[(sn.length / 2) | 0]; side = Math.sign((st.x - q.x) * n[0] + (st.z - q.z) * n[1]) || 1; }
+        const gap = other ? 5.6 : 1.55 + 3.5; // edge 1.55 m from the track centre; an island fills the gap to the next track
+        o0 = side * 1.55; o1 = side * (other ? gap - 1.55 : gap);
+      }
       const lo = Math.min(o0, o1), hi = Math.max(o0, o1);
       const py = sy.map((v) => v + PLAT_Y);
       ribbon(underground ? floor : plat, sub, sn, py, lo, hi, 0, 1.5);
       wall(plat, sub, sn, py, side > 0 ? lo : hi, -PLAT_Y, 0, side > 0 ? -1 : 1);
-      if (other) wall(plat, sub, sn, py, side > 0 ? hi : lo, -PLAT_Y, 0, side > 0 ? 1 : -1);
+      if (other || J.side) wall(plat, sub, sn, py, side > 0 ? hi : lo, -PLAT_Y, 0, side > 0 ? 1 : -1);
       // the yellow tactile strip 0.8 m in from each edge
       ribbon(platEdge, sub, sn, py, o0 + side * 0.75, o0 + side * 1.05, 0.01, 0.3);
       if (other) ribbon(platEdge, sub, sn, py, o1 - side * 1.05, o1 - side * 0.75, 0.01, 0.3);
@@ -529,6 +587,7 @@ export class Railways {
           ribbon(ceil, SP, SN, sy2, STAIR_W / 2, -STAIR_W / 2, CORR_H, 2);
           floors.push({ P: SP, N: SN, y: sy2, hw: STAIR_W / 2, under: true });
         }
+      }
       }
     }
     // ---- the tunnel tubes: a box seen from inside (floor, walls, roof), lights along one wall; none in a station hall.
@@ -807,7 +866,7 @@ export class Railways {
 function onSeg(f, i, x, z) {
   const P = f.P, a = P[i], b = P[i + 1], ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
   const t = ((x - a.x) * ex + (z - a.z) * ez) / L2;
-  if ((t < 0 && i > 0) || (t > 1 && i + 2 < P.length)) return null; // (the neighbouring segment's)
+  if ((t < -0.12 && i > 0) || (t > 1.12 && i + 2 < P.length)) return null; // (the neighbouring segment's; overlapping a little: on the outside of a bend there was a sliver between the two with no floor, and no train stopped at Shibuya, whose middle is on one)
   const u = Math.max(0, Math.min(1, t)), px = a.x + ex * u, pz = a.z + ez * u;
   if (f.plat) { // across: between the platform's two edge offsets (signed, left +)
     const n = f.N[i], o = (x - px) * n[0] + (z - pz) * n[1];

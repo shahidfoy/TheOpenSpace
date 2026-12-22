@@ -228,7 +228,13 @@ export class EarthWalk {
     const dir = _d.set(Math.sin(this.camYaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
     // (fine steps, and a clear margin round the camera itself so the near plane never slices into a wall it slides along)
     // (a building opened over a road, b.open: below the opening it is not there)
-    const solid = (x, y, z) => this.cols.some((b) => y > b.min.y && y < b.max.y && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && insidePoly(b.poly, x, z) && !(b.open && y < (b.open(x, z) ?? -Infinity)));
+    const cars = this.view.osm?.rail?.trains?.carsNear(head.x, head.z) || [];
+    const inCar = (x, y, z) => cars.some(([cx, cz, c, s, w, l, y0, y1]) => y > y0 && y < y1 && Math.abs((x - cx) * c - (z - cz) * s) < w && Math.abs((x - cx) * s + (z - cz) * c) < l);
+    const within = (b, x, y, z) => y > b.min.y && y < b.max.y && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && insidePoly(b.poly, x, z) && !(b.open && y < (b.open(x, z) ?? -Infinity));
+    // (on a platform inside the station's own building, which the survey has in a dozen pieces: they are no walls to the
+    // camera there. It sat in your head)
+    const hall = this.view.osm?.rail?.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.1) != null && this.cols.some((b) => within(b, head.x, head.y, head.z));
+    const solid = (x, y, z) => (cars.length && inCar(x, y, z)) || (!hall && this.cols.some((b) => within(b, x, y, z)));
     const clear = (s) => { const x = head.x + dir.x * s, y = head.y + dir.y * s, z = head.z + dir.z * s; return !solid(x, y, z) && !solid(x + 0.22, y, z) && !solid(x - 0.22, y, z) && !solid(x, y, z + 0.22) && !solid(x, y, z - 0.22); };
     // a fight pulls the camera back a little, so you and the foes around you share the frame
     const want0 = this.camDist + 1.1 * this.fightK * THREE.MathUtils.smoothstep(this.camDist, 1.8, 3.5);

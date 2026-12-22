@@ -4,7 +4,7 @@ import { propMaterial, roadMaterial, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { roofKit } from './roofKit.js';
-import { cellMeshes } from './meshCells.js';
+import { cellMeshes, gpuOnly } from './meshCells.js';
 import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
@@ -486,6 +486,7 @@ export class Plateau {
       m.receiveShadow = true;
       m.castShadow = M.kind === 'bldg' || M.kind === 'prop' || M.kind === 'struct';
       if (m.castShadow) C.casters.push(m);
+      gpuOnly(geo); // (180 MB of Shibuya, on the GPU already)
       z.group.add(m);
     }
     const ivy = this.ivy(pieces, head.x0 * 7 + head.z0 * 13);
