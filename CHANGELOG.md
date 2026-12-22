@@ -18,11 +18,22 @@ All notable changes to this project are documented here. The format follows
   - **London's black cab** is now a real LTI TX4, and the **ambulance** a real van.
   - The three new types can be bought in the garage and driven, each with its own handling.
 - **Twelve more VRoid characters in the crowd:** Ao (both outfits), Clara, M9, Akane, Himari, Nemesia, Tsunoko, the jiangshi maid, TBB, Actor5 and the butler now walk the streets as pedestrians, each in the styles that suit them.
+- **Shibuya goes punk and comic** (the plan is in `docs/SHIBUYA_PUNK_PLAN.md`):
+  - **Posters and stickers on the walls.** About 3,000 paste-ups, drawn in the game: gig bills, manga panels, wanted sheets, rave flyers, sound-effect stickers, slap tags. They're pasted in clusters beside the shopfronts at eye level and take the street's light at night.
+  - **Shopfronts beyond the lanes.** Dogenzaka, Miyashita, the east side and the streets to the south now have stands, flags, lanterns, awnings and bikes in front of their shops, like Center Gai. Before, their street fronts were bare glass.
+  - **Comic signs.** Rooftop boards and blade signs are redrawn in ink with a paper keyline, halftone, bursts and slanted lettering, in pink, yellow, cyan and orange.
+  - **Comic screens.** The big screens play animated comic pages: a title smash on speed lines, a halftone clock, a flashing sound-effect burst, a breaking-news strip and a halftone planet.
+  - **Comic hits.** In street fights, a jagged burst and a katakana sound effect (ドン, バキッ, ズバッ…) pop out where a blow lands. Heavy blows add a ring of speed lines, and a knockout gets a big burst and a KO!.
+  - **Speed lines** rush in from the screen's edges at a flat-out sprint or high road speed. They sit under the HUD.
 
 ### Fixed
 - **Tail lights look like they come from the car.** The red glow is now a flat disc on each lamp, facing out of it, so it fades as you walk round the car's side; before, it was a round halo floating behind the car. The glows sit on the lens's outer face. Cars whose lamps are painted into a texture get stand-in lamps placed on the body itself, at its real width at lamp height, not out at the bumper's corners.
 - Every vehicle in the game was checked to face forward (three of the new models came in backwards and were turned round).
 - The character you're playing no longer turns up as a passer-by in the crowd.
+- **Your character is no longer a black silhouette at night.** A cool blue moonlit rim now outlines the figure after dark, and the crowd gets the same rim.
+- **No more glowing pedestrians.** Some passers-by whose outfits were recoloured came out almost pure white. Recolouring is now capped, so they keep their shading.
+- **The big screens show their whole picture.** Each feed is now drawn at its screen's own shape. Before, the picture was cropped (the "OPEN SPACE" title read "OPEN S"). Screens also turn their brightness down after dark, so the bloom no longer smears their lettering.
+- **Blade signs no longer flicker.** Each was two boxes fighting over the same faces, which showed dark slivers. Each is now one box printed on both sides.
 
 ## [0.9.0] - 2026-12-22
 
