@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-22
+
+### Fixed
+- On Earth, squad-mates loading in the background just after you land no longer make the game hitch. Loading a character used to block the game for 100–300 ms two or three times. Across all eleven new characters there are now three short stalls in total, the longest about 150 ms.
+  - The steps after the model file is read (cleaning, tagging, merging, outlines, measuring, and fitting each animation) now hand the frame back between them.
+  - The shadow shaders are compiled in the background ahead of time from stand-ins three.js maps to the same programs. Before, they were built in one 100 ms block when the shadow was first drawn.
+  - Textures upload a few per frame.
+  - Swapping to a squad-mate still compiles nothing new.
+
 ## [0.8.2] - 2026-12-22
 
 ### Fixed
@@ -516,7 +525,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.3...HEAD
+[0.8.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.1...v0.8.0

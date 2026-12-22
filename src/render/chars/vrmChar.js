@@ -6,7 +6,11 @@ import { Hand } from './handIK.js';
 import { mergeByMaterial } from './npcVrm.js';
 import { buildAccessories } from './accessories.js';
 
-const WARM = { mat: null, rt: null }; // (shared by every warm-up)
+const WARM = { rt: null }; // (shared by every warm-up)
+// hand the main thread back for a frame between the heavy steps of a load, so a character loading in the
+// background (a squad-mate on Earth) costs a few short stalls rather than one long one
+const breathe = () => (globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise((r) => setTimeout(r, 0)));
+const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide }; // (as three's shadow pass)
 
 // Playable VRM characters (VRoid Hub models, see public/characters/CREDITS.txt) animated with Mixamo clips retargeted
 // at load time onto the VRM humanoid. The retarget follows three-vrm's Mixamo example: every Mixamo bone's rotation
@@ -195,17 +199,21 @@ export async function loadModel(file, onProgress) {
   loader.register((p) => new VRMLoaderPlugin(p));
   const gltf = await loader.loadAsync(BASE + file, (e) => onProgress?.(e.total ? e.loaded / e.total : 0));
   const vrm = gltf.userData.vrm;
+  await breathe();
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  await breathe();
   VRMUtils.combineSkeletons?.(gltf.scene);
   VRMUtils.rotateVRM0(vrm);             // VRM 0.x faces -Z; face +Z like everything else
   vrm.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   vrm.scene.updateMatrixWorld(true);
   tagParts(vrm);
+  await breathe();
   // one draw per material, not one per piece (a VRoid head of hair is ~100 pieces of one material on one
   // skeleton); the face keeps its own meshes for the expressions
   try { mergeByMaterial(vrm.scene, true); } catch (e) { console.warn('vrm merge failed', e); }
   try { inkOutline(vrm); } catch (e) { console.warn('vrm outline failed', e); }
   vrm.scene.updateMatrixWorld(true);
+  await breathe();
   try { vrm.rest = measureRest(vrm); } catch (e) { console.warn('vrm measure failed', e); }
   return vrm;
 }
@@ -373,8 +381,13 @@ export class VrmChar {
     const pack = await packP;
     const c = new VrmChar(def, vrm);
     c.outfit = outfit;
-    for (const [name, [file, mode]] of Object.entries(CLIPS)) c.addClip(name, retarget(pack, vrm, name, mode, file));
+    let t0 = performance.now();
+    for (const [name, [file, mode]] of Object.entries(CLIPS)) {
+      c.addClip(name, retarget(pack, vrm, name, mode, file));
+      if (performance.now() - t0 > 12) { await breathe(); t0 = performance.now(); }
+    }
     c.addClip('wallrun_m', mirrorClip(c.actions.wallrun.getClip(), vrm, 'wallrun_m'));
+    await breathe();
     // hands, measured on the rest pose: finger grips and where a handle sits in the fist
     const nb = (b) => vrm.humanoid.getNormalizedBoneNode(b);
     c.hands = { left: new Hand(nb, vrm.scene, 'left'), right: new Hand(nb, vrm.scene, 'right') };
@@ -461,23 +474,37 @@ export class VrmChar {
     this.root.traverse((o) => { if (o.isMesh && o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
     const prev = renderer.getRenderTarget();
     try {
-      // the shadow shaders only compile when a shadow is drawn: draw it once, alone, with a throwaway sun into a
-      // tiny target (one plain material stands in for its own in that pass, so no extra shaders of those)
-      if (renderer.shadowMap.enabled && !this.root.parent) {
-        const s = new THREE.Scene(), sun = new THREE.DirectionalLight();
-        sun.castShadow = true; sun.shadow.mapSize.set(16, 16);
-        s.add(sun, sun.target, this.root);
-        s.overrideMaterial = (WARM.mat ||= new THREE.MeshBasicMaterial());
-        renderer.setRenderTarget((WARM.rt ||= new THREE.WebGLRenderTarget(1, 1)));
-        renderer.render(s, camera);
-        s.remove(this.root);
-        sun.shadow.dispose(); sun.dispose();
-      }
       // (the shaders are made in the call itself, for the target set now; the wait is for the driver to finish them)
       renderer.setRenderTarget(target);
-      const done = renderer.compileAsync(this.root, camera, scene);
+      let done = renderer.compileAsync(this.root, camera, scene);
       renderer.setRenderTarget(prev);
       await done;
+      // the shadow shaders: three makes them the first time a shadow is drawn, and waits for them there. Depth
+      // materials set up the way its shadow pass sets up its own compile to the very same programs, here in the
+      // background (into a render target, as a shadow map is). They're kept until the character goes, so the
+      // programs stay alive until the real shadow pass takes them up.
+      if (renderer.shadowMap.enabled) {
+        const own = [];
+        this.warmMats ||= [];
+        this.root.traverse((o) => {
+          if (!o.isMesh || !o.castShadow || o.customDepthMaterial) return;
+          own.push([o, o.material]);
+          const depth = (m) => {
+            const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+            for (const k of ['visible', 'wireframe', 'alphaMap', 'alphaTest', 'map', 'displacementMap', 'displacementScale', 'displacementBias']) d[k] = m[k];
+            d.side = m.shadowSide != null ? m.shadowSide : SHADOW_SIDE[m.side];
+            this.warmMats.push(d);
+            return d;
+          };
+          o.material = Array.isArray(o.material) ? o.material.map(depth) : depth(o.material);
+        });
+        renderer.setRenderTarget(target || (WARM.rt ||= new THREE.WebGLRenderTarget(1, 1)));
+        try { done = renderer.compileAsync(this.root, camera, scene); } finally {
+          renderer.setRenderTarget(prev);
+          for (const [o, m] of own) o.material = m;
+        }
+        await done;
+      }
     } catch (e) { renderer.setRenderTarget(prev); console.warn('character warm-up failed', e); }
     for (const o of culled) o.frustumCulled = true;
     this.root.visible = vis;
@@ -489,7 +516,11 @@ export class VrmChar {
         for (const k in m.uniforms || {}) if (m.uniforms[k]?.value?.isTexture) seen.add(m.uniforms[k].value);
       }
     });
-    for (const t of seen) renderer.initTexture(t);
+    let t0 = performance.now();
+    for (const t of seen) {
+      renderer.initTexture(t);
+      if (performance.now() - t0 > 6) { await new Promise((r) => setTimeout(r, 0)); t0 = performance.now(); } // (a few a frame)
+    }
   }
 
   // ---- grafts: another model's head parts riding this body's head ----
@@ -595,6 +626,7 @@ export class VrmChar {
   dispose() {
     this.root.removeFromParent();
     this.acc?.dispose();
+    for (const m of this.warmMats || []) m.dispose();
     for (const g of this.grafts) VRMUtils.deepDispose(g.vrm.scene);
     VRMUtils.deepDispose(this.vrm.scene);
   }
