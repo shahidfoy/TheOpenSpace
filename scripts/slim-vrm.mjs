@@ -13,9 +13,11 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // --webp: the textures go through Blender's WebP encoder (blender/webp.py); set BLENDER to its path
+// --max=1024: with --webp, textures bigger than that are scaled down to it (a phone keeps every texture in GPU memory)
 const BLENDER = process.env.BLENDER || 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe';
 const WEBP_PY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'blender', 'webp.py');
 const WEBP_Q = 90;
+const MAX_TEX = +(process.argv.find((a) => a.startsWith('--max='))?.slice(6) || 0);
 
 const ALIGN = (n) => (n + 3) & ~3;
 
@@ -168,12 +170,12 @@ function slim(file, webp) {
     });
     if (list.length) {
       fs.writeFileSync(path.join(dir, 'list.json'), JSON.stringify(list.map(([, a, b]) => [a, b])));
-      execFileSync(BLENDER, ['--background', '--factory-startup', '--python', WEBP_PY, '--', path.join(dir, 'list.json'), String(WEBP_Q)], { stdio: 'ignore' });
+      execFileSync(BLENDER, ['--background', '--factory-startup', '--python', WEBP_PY, '--', path.join(dir, 'list.json'), String(WEBP_Q), String(MAX_TEX)], { stdio: 'ignore' });
     }
     for (const [i, , w] of list) {
       if (!fs.existsSync(w)) continue;
       const im = J.images[i], wb = fs.readFileSync(w), old = J.bufferViews[im.bufferView].byteLength;
-      if (wb.length >= old * 0.9) continue;
+      if (wb.length >= old * 0.9 && !MAX_TEX) continue;
       imgBefore += old; imgAfter += wb.length;
       im.bufferView = -1 - (newViews.push({ bytes: wb }) - 1);
       im.mimeType = 'image/webp';
@@ -185,6 +187,23 @@ function slim(file, webp) {
       for (const k of ['extensionsUsed', 'extensionsRequired']) if (!(J[k] ||= []).includes('EXT_texture_webp')) J[k].push('EXT_texture_webp');
     }
   }
+
+  // 1c. accessors nothing points at (exporters can leave whole old copies of a mesh behind) keep their place in
+  //     the list, so no index moves, but lose their data: an accessor without a bufferView reads as zeros
+  const refd = new Set();
+  for (const m of J.meshes || []) for (const p of m.primitives) {
+    for (const ai of Object.values(p.attributes)) refd.add(ai);
+    if (p.indices != null) refd.add(p.indices);
+    for (const t of p.targets || []) for (const ai of Object.values(t)) refd.add(ai);
+  }
+  for (const s of J.skins || []) if (s.inverseBindMatrices != null) refd.add(s.inverseBindMatrices);
+  for (const an of J.animations || []) for (const s of an.samplers) { refd.add(s.input); refd.add(s.output); }
+  let orphans = 0;
+  J.accessors.forEach((a, i) => {
+    if (refd.has(i) || a.bufferView == null) return;
+    orphans += J.bufferViews[a.bufferView].byteLength;
+    delete a.bufferView; delete a.byteOffset;
+  });
 
   // 2. keep only the bufferViews something still points at, then append the new ones; rebuild the binary chunk
   const used = new Set();
@@ -240,7 +259,7 @@ function slim(file, webp) {
   const res = Buffer.concat([head, jh, js, bh, bin]);
   fs.writeFileSync(file, res);
   const mb = (n) => (n / 1048576).toFixed(1);
-  console.log(`${file}: ${mb(buf.length)} → ${mb(res.length)} MB (morphs ${mb(before)} → ${mb(after)}, vertices ${mb(geoBefore)} → ${mb(geoAfter)}, textures ${mb(imgBefore)} → ${mb(imgAfter)} MB)`);
+  console.log(`${file}: ${mb(buf.length)} → ${mb(res.length)} MB (morphs ${mb(before)} → ${mb(after)}, vertices ${mb(geoBefore)} → ${mb(geoAfter)}, textures ${mb(imgBefore)} → ${mb(imgAfter)} MB${orphans ? `, ${mb(orphans)} MB of unused data dropped` : ''})`);
 }
 
 const args = process.argv.slice(2);
