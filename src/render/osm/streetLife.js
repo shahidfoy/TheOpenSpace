@@ -619,6 +619,7 @@ export class StreetLife {
         for (const w of c.rig.wheels) {
           w.node.rotation.x = c.rig.spin;
           if (w.front) w.node.rotation.y = THREE.MathUtils.clamp(-Math.atan(c.steer * wb), -0.6, 0.6);
+          if (w.hold) w.hold.rotation.y = w.node.rotation.y; // (calipers, forks: steered, not spun)
         }
       }
       // ---- lamps: headlights after dark, brake lights, the indicator before a turn

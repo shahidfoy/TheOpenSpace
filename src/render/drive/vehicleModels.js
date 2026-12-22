@@ -112,6 +112,128 @@ function hangGlider(spec) {
   return g;
 }
 
+// TRUE A WHEEL. A model's wheel piece can carry parts that don't turn on a real car: a brake caliper, a bike's fork
+// or mudguard, a truck's hub carrier. Spun with the wheel they swing round it, and the wheel looks buckled. Each
+// piece is split into its connected parts; a part that isn't round about the axle and either reaches out past the
+// tyre or sits off the hub (a caliper: not reaching in to the middle) is held still (w.still: steered, not spun).
+// Spokes, lug nuts and valves are round enough, or small, or reach the hub, and keep spinning. Then the wheel is
+// squared on its axle and its hub re-centred on what's left (the pivot moves with it), so it rolls true.
+function trueWheel(w) {
+  const all = [...Object.entries(w.kinds).flatMap(([k, l]) => l.map((g) => ({ kind: k, g }))), ...Object.entries(w.tex).flatMap(([k, t]) => t.list.map((g) => ({ kind: k, g, mat: t.mat })))];
+  if (!all.length) return;
+  const pieces = all.flatMap((P) => splitParts(P.g).map((c) => ({ ...P, ...c })));
+  const tyre = pieces.reduce((a, b) => (b.round && b.rmax > (a?.rmax || 0) ? b : a), null);
+  if (!tyre) return;
+  const R = tyre.rmax;
+  const keep = [], still = [];
+  for (const c of pieces) (!c.round && (c.rmax > R * 1.06 || (c.rmin > R * 0.32 && c.size > R * 0.3)) ? still : keep).push(c);
+  if (!keep.length) return;
+  w.geos = []; w.kinds = {}; w.tex = {};
+  for (const c of keep) {
+    if (c.mat) (w.tex[c.kind] ||= { mat: c.mat, list: [] }).list.push(c.geo);
+    else { w.geos.push(c.geo); (w.kinds[c.kind] ||= []).push(c.geo); }
+  }
+  const spin = keep.map((c) => c.geo);
+  squareOnAxle(spin, w.box);
+  // the hub: the middle of the round parts' rim
+  const b = new THREE.Box3();
+  for (const g of spin) { g.computeBoundingBox(); b.union(g.boundingBox); }
+  const cy = (b.min.y + b.max.y) / 2, cz = (b.min.z + b.max.z) / 2;
+  if (Math.hypot(cy, cz) > 0.004) {
+    for (const g of [...spin, ...still.map((c) => c.geo)]) g.translate(0, -cy, -cz);
+    w.pos.y += cy; w.pos.z += cz;
+  }
+  w.box.makeEmpty();
+  for (const g of spin) { g.computeBoundingBox(); w.box.union(g.boundingBox); }
+  w.still = still.length ? still.map((c) => ({ kind: c.kind, geo: c.geo, mat: c.mat || null })) : null;
+}
+
+// a non-indexed geometry's connected parts (triangles sharing a corner, to the millimetre), each with how it sits
+// about the x axle: round (its points all the way round), its reach (rmin, rmax) and size
+function splitParts(g) {
+  const p = g.attributes.position, nT = Math.floor(p.count / 3);
+  const ids = new Map(), vid = new Int32Array(p.count), par = [];
+  const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+  for (let i = 0; i < p.count; i++) {
+    const k = Math.round(p.getX(i) * 1000) + ',' + Math.round(p.getY(i) * 1000) + ',' + Math.round(p.getZ(i) * 1000);
+    let id = ids.get(k);
+    if (id === undefined) { id = par.length; par.push(id); ids.set(k, id); }
+    vid[i] = id;
+  }
+  for (let t = 0; t < nT; t++) { const a = find(vid[t * 3]); for (let j = 1; j < 3; j++) { const b = find(vid[t * 3 + j]); if (a !== b) par[b] = a; } }
+  const comps = new Map();
+  for (let t = 0; t < nT; t++) { const r = find(vid[t * 3]); let c = comps.get(r); if (!c) comps.set(r, (c = [])); c.push(t); }
+  if (comps.size === 1) return [{ geo: g, ...shape(g, 0, p.count) }];
+  const out = [];
+  for (const tris of comps.values()) {
+    const h = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(g.attributes)) {
+      const n = a.itemSize, arr = new a.array.constructor(tris.length * 3 * n);
+      let o = 0;
+      for (const t of tris) for (let v = t * 3; v < t * 3 + 3; v++) for (let q = 0; q < n; q++) arr[o++] = a.array[v * n + q];
+      h.setAttribute(k, new THREE.BufferAttribute(arr, n, a.normalized));
+    }
+    out.push({ geo: h, ...shape(h, 0, tris.length * 3) });
+  }
+  return out;
+}
+function shape(g, i0, i1) {
+  const p = g.attributes.position;
+  let rmin = Infinity, rmax = 0, sec = 0;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = i0; i < i1; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(y, z);
+    rmin = Math.min(rmin, r); rmax = Math.max(rmax, r);
+    if (r > 0.02) sec |= 1 << (Math.floor(((Math.atan2(z, y) + Math.PI) / (2 * Math.PI)) * 16) & 15);
+    lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y); lo[2] = Math.min(lo[2], z);
+    hi[0] = Math.max(hi[0], x); hi[1] = Math.max(hi[1], y); hi[2] = Math.max(hi[2], z);
+  }
+  let n = 0;
+  for (let k = 0; k < 16; k++) if (sec & (1 << k)) n++;
+  return { round: n >= 14, rmin, rmax, size: Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) };
+}
+
+// SQUARE A WHEEL ON ITS AXLE. Some models have a wheel turned on its hub (the taxi's rear pair is toed out about 18
+// degrees in its file). The rig spins every wheel about the car's own axle (x), so a turned wheel sways from side to
+// side as it rolls, like a buckled wheel. A wheel is thinnest along its own axle: that direction is found (the
+// smallest spread of its tyre's outer band, by power iteration on trace(C) - C) and the wheel is turned onto x.
+// box: the wheel's box (its textured parts' share), redone after the turn.
+const _q = new THREE.Quaternion(), _ax = new THREE.Vector3(), _X = new THREE.Vector3(1, 0, 0);
+function squareOnAxle(geos, box) {
+  // the tyre's outer band (the points farthest from the hub): a ring, thinnest along the axle. (All the points
+  // would do for a bare tyre, but a rim face's thousands of points near the hub pull the answer off the axle.)
+  let far = 0;
+  for (const g of geos) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) far = Math.max(far, Math.hypot(p.getX(i), p.getY(i), p.getZ(i))); }
+  const C = [0, 0, 0, 0, 0, 0], m = [0, 0, 0]; // xx yy zz xy xz yz, about the band's middle
+  let n = 0;
+  for (const pass of [0, 1]) for (const g of geos) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      if (Math.hypot(x, y, z) < far * 0.8) continue;
+      if (!pass) { m[0] += x; m[1] += y; m[2] += z; n++; continue; }
+      x -= m[0]; y -= m[1]; z -= m[2];
+      C[0] += x * x; C[1] += y * y; C[2] += z * z; C[3] += x * y; C[4] += x * z; C[5] += y * z;
+    }
+    if (!pass) { if (n < 24) return; m[0] /= n; m[1] /= n; m[2] /= n; }
+  }
+  const tr = C[0] + C[1] + C[2];
+  let v = [1, 0.05, 0.05];
+  for (let k = 0; k < 80; k++) { // (trace(C)·I − C: its largest eigenvector is C's smallest)
+    const w = [tr * v[0] - (C[0] * v[0] + C[3] * v[1] + C[4] * v[2]), tr * v[1] - (C[3] * v[0] + C[1] * v[1] + C[5] * v[2]), tr * v[2] - (C[4] * v[0] + C[5] * v[1] + C[2] * v[2])];
+    const l = Math.hypot(w[0], w[1], w[2]) || 1;
+    v = [w[0] / l, w[1] / l, w[2] / l];
+  }
+  _ax.set(v[0], v[1], v[2]);
+  if (_ax.x < 0) _ax.negate();
+  if (_ax.x > Math.cos(THREE.MathUtils.degToRad(0.5))) return; // (square already)
+  if (_ax.x < Math.cos(THREE.MathUtils.degToRad(30))) return; // (no wheel is set that far off: a misreading, left be)
+  _q.setFromUnitVectors(_ax, _X);
+  box.makeEmpty();
+  for (const g of geos) { g.applyQuaternion(_q); g.computeBoundingBox(); }
+  for (const t of geos) box.union(t.boundingBox);
+}
+
 // a stand-in car: body, cabin, wheels
 function proxy(spec) {
   const g = new THREE.Group();
@@ -243,6 +365,7 @@ function convertKit(scene) {
       }
     }
     for (const w of wheels.values()) {
+      if (!/^(main|tail)/.test(w.name)) trueWheel(w);
       const g = w.geos.length ? mergeGeometries(w.geos) : new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3));
       g.computeBoundingBox();
       if (w.geos.length) w.box.union(g.boundingBox);
@@ -253,7 +376,7 @@ function convertKit(scene) {
       // a wheel with glossy surfaces keeps them apart (tyre, rim, disc), merged per kind
       const parts2 = Object.keys(w.kinds).some((k) => k.startsWith('S_')) || Object.keys(w.tex).length
         ? [...Object.entries(w.kinds).map(([k, l]) => ({ kind: k, geo: mergeGeometries(l) })), ...Object.values(w.tex).map(({ mat, list }) => ({ kind: 'X', geo: mergeGeometries(list), mat }))] : null;
-      T.wheels.push({ name: w.name, pos: w.pos, geo: g, parts: parts2, R, front: w.pos.z < 0 });
+      T.wheels.push({ name: w.name, pos: w.pos, geo: g, parts: parts2, R, front: w.pos.z < 0, still: w.still || null });
     }
     T.size = box.getSize(new THREE.Vector3());
     T.box = box.clone();
@@ -452,7 +575,15 @@ function kitInstance(T, spec, hq = null) {
     else if (w.parts) for (const P of w.parts) add(P.geo, P.mat ? texMat(P.mat) : P.kind.startsWith('S_') ? surfMat(P.kind.slice(2)) : P.kind === 'paint' ? rig.paint || sharedBase() : sharedBase(), n);
     else add(w.geo, sharedBase(), n);
     root.add(n);
-    rig.wheels.push({ node: n, front: w.front, R: w.R });
+    // the parts that don't turn with the wheel (calipers, forks, guards): steered with it, not spun (see trueWheel)
+    let hold = null;
+    if (w.still && !hq?.wheels[i]) {
+      hold = new THREE.Group();
+      hold.position.copy(w.pos);
+      for (const P of w.still) add(P.geo, P.mat ? texMat(P.mat) : P.kind.startsWith('S_') ? surfMat(P.kind.slice(2)) : P.kind === 'paint' ? rig.paint || sharedBase() : sharedBase(), hold);
+      root.add(hold);
+    }
+    rig.wheels.push({ node: n, hold, front: w.front, R: w.R });
   });
   for (const r of T.rotors) {
     const n = new THREE.Group();

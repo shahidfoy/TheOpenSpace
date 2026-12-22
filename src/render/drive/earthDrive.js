@@ -132,7 +132,7 @@ export class Car {
     const R0 = r.wheels[0]?.R || 0.33;
     r.spin -= (this.air ? this.spinAir || 0 : this.speed / R0) * dt;
     if (!this.air) this.spinAir = this.speed / R0;
-    for (const w of r.wheels) w.node.rotation.set(r.spin * (R0 / w.R), w.front ? -this.steer * (bike ? 0.6 : 1.3) : 0, 0);
+    for (const w of r.wheels) { w.node.rotation.set(r.spin * (R0 / w.R), w.front ? -this.steer * (bike ? 0.6 : 1.3) : 0, 0); if (w.hold) w.hold.rotation.y = w.node.rotation.y; }
   }
 
   get speed() { return this.vel.x * Math.sin(this.yaw) - this.vel.z * Math.cos(this.yaw); } // signed, along the nose

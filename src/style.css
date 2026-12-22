@@ -1222,7 +1222,7 @@ body.title-on #ui, body.title-on .wanted, body.title-on .toasts, body.title-on #
 .eden-home small { display: block; font-size: 8.5px; color: rgba(10,14,22,0.65); letter-spacing: 0.18em; }
 .eden-home[hidden] { display: none; }
 .mode-street .eden-home { top: calc(var(--top) + 232px); right: 39px; }
-@media (max-width: 899px) { .mode-street .eden-home { top: calc(var(--top) + 62px); right: 10px; } }
+@media (max-width: 899px) { .mode-street .eden-home { top: calc(var(--top) + 62px); right: 10px; } .mode-street .cam-view { top: calc(var(--top) + 108px); } } /* (the camera button below it, not on its corner) */
 .eden-ui { position: fixed; inset: 0; pointer-events: none; z-index: 6; font-family: var(--mono); color: var(--text); }
 .eden-ui [hidden] { display: none !important; }
 .ev-chip { display: inline-block; padding: 1px 6px; font-size: 9px; letter-spacing: 0.14em; border: 1px solid currentColor; }

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-22
+
+### Fixed
+- Car wheels roll true now, with no wobble. Some models had wheels that were turned or tipped on their hubs (the New York taxi's and police car's rear pair by about 18°, the Tokyo taxi's and the R34's by a few degrees), or that carried parts which shouldn't turn, like brake calipers, bike forks and a truck's hub carriers. Each wheel is now squared on its axle and re-centred on its hub when the model loads. Parts that don't turn steer with the wheel but no longer spin. That covers every car, bike, bus and truck, including the ones you drive.
+- On a phone, on foot or driving, the camera-view button no longer sits on the corner of RETURN EDEN; it now sits just below it.
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
@@ -483,7 +489,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...v0.5.0
