@@ -226,8 +226,8 @@ function liteMaterial(base) {
         gl_FragColor.rgb *= uWB;
         int p = int(vPart + 0.5);
         if (uAmt > 0.0 && p >= 1 && p <= 5) {
-          float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * vGain;
-          vec3 rc = uTint[p - 1] * (0.12 * uFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6;
+          float lum = min(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * vGain, 0.95);
+          vec3 rc = min(uTint[p - 1] * (0.12 * uFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6, vec3(0.92));
           gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uAmt);
         }
         #include <tonemapping_fragment>`);
@@ -286,8 +286,10 @@ function npcRecolor(m) {
     sh.fragmentShader = 'uniform vec3 uRecolorTint;\nuniform float uRecolorAmt;\nuniform float uRecolorFloor;\nuniform float uRecolorGain;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', `
       if (uRecolorAmt > 0.0) {
         // (the texture's brightness evened out first: a black hoodie takes a white tint as white, folds and all)
-        float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * uRecolorGain;
-        vec3 rc = uRecolorTint * (0.12 * uRecolorFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6;
+        // (with a ceiling: the gain lifts a black cloth up to 25x, and its rim and highlights with it, so a pale tint
+        // on a dark suit came out as a white glow that bloom spread round the whole figure)
+        float lum = min(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * uRecolorGain, 0.95);
+        vec3 rc = min(uRecolorTint * (0.12 * uRecolorFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6, vec3(0.92));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uRecolorAmt);
       }
       #include <tonemapping_fragment>`);
@@ -734,7 +736,9 @@ export class NearCrowd {
     this.cam = cam.position;
   }
   // the models in use, without the outfit the player is wearing right now
-  pool() { const me = this.view.walk?.ch?.key; return POOL.filter((e) => e.key !== me && !e.failed); }
+  // (not the one you're playing: its look key is the crowd key and then its hair, 'ao:gal:')
+  isMe(e) { const me = this.view.walk?.ch?.key; return !!me && (me === e.key || me.startsWith(e.key + ':')); }
+  pool() { return POOL.filter((e) => !this.isMe(e) && !e.failed); }
   eligible(s) { return !!s.look && !(s.down > 0) && this.enabled && !(this.lite && (s.weapon || s.mask)); }
 
   // PeopleRenderer.draw asks first: true means this tier (or the distant one) draws s. donor: the near figure
@@ -886,7 +890,7 @@ export class NearCrowd {
   // the model a look gets: its sex, then its style, then a stable pick from its signature
   entryFor(L) {
     // fitted when the look was made (its far figure is cut to match); the player's own outfit stays instanced
-    if (L._vrm) return !L._vrm.failed && L._vrm.key !== this.view.walk?.ch?.key ? L._vrm : null;
+    if (L._vrm) return !L._vrm.failed && !this.isMe(L._vrm) ? L._vrm : null;
     if (L._vrm === null) return null;
     const pool = this.pool().filter((e) => e.fem === !!L.fem);
     if (!pool.length) { L._vrm = null; return null; }
@@ -906,10 +910,10 @@ export class NearCrowd {
     for (const sl of this.slots.values()) for (const m of sl.fig.allMats) {
       const r0 = (m.userData.npcRim0 ||= { c: m.parametricRimColorFactor.clone(), p: m.parametricRimFresnelPowerFactor, l: m.parametricRimLiftFactor, x: m.rimLightingMixFactor });
       m.parametricRimColorFactor.setRGB(r0.c.r + _v2.x, r0.c.g + _v2.y, r0.c.b + _v2.z);
-      const on = src.rimLightingMixFactor === 1;
-      m.parametricRimFresnelPowerFactor = on ? Math.min(r0.p || 5, 4) : r0.p;
-      m.parametricRimLiftFactor = on ? Math.max(r0.l || 0, 0.02) : r0.l;
-      m.rimLightingMixFactor = on ? 1 : r0.x;
+      const st = src.userData.rimState, on = !!st?.on; // (the player's street rim, the neon one after dark too)
+      m.parametricRimFresnelPowerFactor = on ? (st.mix < 1 ? st.pow : Math.min(r0.p || 5, 4)) : r0.p;
+      m.parametricRimLiftFactor = on ? (st.mix < 1 ? st.lift : Math.max(r0.l || 0, 0.02)) : r0.l;
+      m.rimLightingMixFactor = on ? st.mix : r0.x;
     }
   }
   clear() { for (const L of [...this.slots.keys()]) this.release(L); this.far?.clear(); }

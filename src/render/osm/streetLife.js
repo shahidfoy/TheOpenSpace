@@ -365,7 +365,8 @@ export class StreetLife {
     // the local fleet: Tokyo's indigo cabs and kei boxes, London's black cabs, American muscle; a rare supercar
     const r2 = Math.random();
     if (type === 'taxi') type = this.asia ? 'tokyotaxi' : this.lht ? 'londoncab' : 'taxi';
-    else if (type === 'sedan' && this.asia && r2 < 0.45) type = 'kei';
+    else if (type === 'sedan' && this.asia && r2 < 0.45) type = r2 < 0.12 ? 'minivan' : 'kei'; // (Tokyo's Vellfires and Alphards)
+    else if (type === 'sedan' && r2 > (this.americas ? 0.45 : 0.7)) type = this.americas && r2 > 0.8 ? 'pickup' : 'suv'; // (SUVs everywhere, more of them and pickups in the Americas)
     else if (type === 'sports') type = r2 < 0.2 ? 'supercar' : this.americas && r2 < 0.6 ? 'muscle' : 'sports';
     const group = new THREE.Group();
     this.group.add(group);
@@ -374,7 +375,7 @@ export class StreetLife {
       const rig = m.userData.rig;
       if (rig) {
         // the Blender-kit cars: paint per car (taxis in the local livery), their own lamps, rolling wheels
-        if (type === 'sedan' && rig.paint) rig.paint.color.set(pick(PAINT));
+        if ((type === 'sedan' || type === 'suv' || type === 'pickup') && rig.paint) rig.paint.color.set(pick(PAINT));
         if (type === 'londoncab' && rig.paint && Math.random() < 0.25) rig.paint.color.set(pick([0x2c5a3e, 0x6b1420, 0x1e2f5c])); // a few liveried cabs
         if (type === 'kei' && rig.paint) rig.paint.color.set(pick([0xf2e6d0, 0xf4f4f0, 0x9ec9d8, 0xe9b8c4, 0xb9c98a, 0x2a2c33]));
         c.rig = rig;

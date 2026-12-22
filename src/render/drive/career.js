@@ -27,7 +27,7 @@ import { STORY, CONTACTS, cityAt } from '../../data/earthStory.js';
 // GARAGE: the cars you own are the ones the phone can have delivered; anything else you take off the street.
 // SAFEHOUSES: buy one where you stand; near it the police lose you, and your car is fixed for free.
 
-export const CAR_PRICES = { bicycle: 150, moped: 700, kei: 900, sedan: 1200, taxi: 1500, tokyotaxi: 1600, londoncab: 1800, van: 2200, ambulance: 3000, motorbike: 3200, truck: 3800, policebike: 4500, muscle: 5200, firetruck: 5500, sports: 6500, supercar: 14000, jetski: 1800, fishingboat: 4200, speedboat: 6000 };
+export const CAR_PRICES = { bicycle: 150, moped: 700, kei: 900, sedan: 1200, taxi: 1500, tokyotaxi: 1600, londoncab: 1800, van: 2200, suv: 2600, minivan: 2800, pickup: 3400, ambulance: 3000, motorbike: 3200, truck: 3800, policebike: 4500, muscle: 5200, firetruck: 5500, sports: 6500, supercar: 14000, jetski: 1800, fishingboat: 4200, speedboat: 6000 };
 export const START_CARS = ['bicycle', 'moped', 'sedan'];
 const SAFEHOUSE = 5000;
 const NEAR = 9; // arrived (m)

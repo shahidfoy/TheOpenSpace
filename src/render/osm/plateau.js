@@ -5,7 +5,8 @@ import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
 import { ivyClimb, ivyDrape, growthRng } from '../veg/wallGrowth.js';
-import { WideFeed, WIDE_ASPECT } from './wideScreens.js';
+import { WideFeed } from './wideScreens.js';
+import { PasteUps } from './pasteUps.js';
 import { Signs } from './signs.js';
 import { LightPools } from './lightPools.js';
 
@@ -228,20 +229,17 @@ export class Plateau {
     z.solids = [];
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
     if (meta.lights) { z.pools = new LightPools(meta.lights, meta.crossing); z.group.add(z.pools.group); }
+    if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
     if (meta.screens?.length) {
-      if (!this.feeds.length) this.feeds.push(new WideFeed(0), new WideFeed(1));
       meta.screens.forEach((S, i) => {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(S.pos, 3));
-        // (the picture keeps its shape: a screen narrower than the feed shows its middle, a wider one its band)
-        const a = S.w / S.h, uv = Float32Array.from(S.uv);
-        for (let k = 0; k < uv.length; k += 2) {
-          if (a < WIDE_ASPECT) uv[k] = 0.5 + (uv[k] - 0.5) * (a / WIDE_ASPECT);
-          else uv[k + 1] = 0.5 + (uv[k + 1] - 0.5) * (WIDE_ASPECT / a);
-        }
-        geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        // (each screen its own feed, drawn at its own shape: the picture fills it, nothing cut off)
+        geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(S.uv), 2));
         geo.setIndex(S.idx);
-        const m = new THREE.Mesh(geo, this.feeds[i % 2].mat);
+        const feed = new WideFeed(i, S.w / S.h);
+        this.feeds.push(feed);
+        const m = new THREE.Mesh(geo, feed.mat);
         m.frustumCulled = false;
         m.name = `screen-${S.id}`;
         z.group.add(m);

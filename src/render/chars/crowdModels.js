@@ -24,6 +24,30 @@ export const CROWD = [
     shape: { hair: 'bob', top: 'jacket', bottom: 'trousers', boots: true, suit: true, closed: true } },
   { key: 'emo:hoodie', file: 'emo.vrm', h: 1.81, fem: false, arch: { street: 3, casual: 3, y2k: 2 }, cleanFace: true, // (without his face paint: a passer-by, not Kuro)
     shape: { hair: 'messy', top: 'hoodie', bottom: 'trousers', closed: true } },
+  { key: 'ao:stylish', file: 'ao.vrm', h: 1.55, fem: true, arch: { y2k: 3, street: 2, casual: 2 },
+    shape: { hair: 'bob', top: 'hoodie', bottom: 'skirt', thighHigh: true, boots: true, closed: true } },
+  { key: 'ao:gal', file: 'outfits/ao_gal.vrm', h: 1.55, fem: true, arch: { y2k: 4, street: 2 },
+    shape: { hair: 'bob', top: 'hoodie', bottom: 'skirt', thighHigh: true, boots: true, closed: true } },
+  { key: 'clara:street', file: 'clara.vrm', h: 1.61, fem: true, arch: { y2k: 3, street: 2 },
+    shape: { hair: 'long', top: 'shirt', bottom: 'skirt', thighHigh: true, boots: true, dress: true } },
+  { key: 'm9:tech', file: 'm9.vrm', h: 1.81, fem: true, arch: { street: 3, y2k: 3, casual: 1 },
+    shape: { hair: 'short', top: 'crop', bottom: 'trousers' } },
+  { key: 'akane:hoodie', file: 'akane.vrm', h: 1.66, fem: true, arch: { street: 3, y2k: 2, casual: 2 }, // (h without the ears)
+    shape: { hair: 'twin', top: 'jacket', bottom: 'shorts', boots: true } },
+  { key: 'himari:everyday', file: 'himari.vrm', h: 1.67, fem: true, arch: { casual: 4, street: 2 },
+    shape: { hair: 'bob', top: 'hoodie', bottom: 'shorts', thighHigh: true, closed: true } },
+  { key: 'nemesia:pajamas', file: 'nemesia.vrm', h: 1.19, fem: true, arch: { casual: 2, street: 1 },
+    shape: { hair: 'long', top: 'hoodie', bottom: 'trousers', closed: true } },
+  { key: 'tsunoko:coat', file: 'tsunoko.vrm', h: 1.45, fem: true, arch: { school: 2, casual: 2, smart: 2 }, // (h without the horns)
+    shape: { hair: 'long', top: 'coat', bottom: 'skirt' } },
+  { key: 'jiangshi:maid', file: 'jiangshi.vrm', h: 1.37, fem: true, arch: { y2k: 2 }, // (a maid-café promoter)
+    shape: { hair: 'long', top: 'shirt', bottom: 'skirt', boots: true, dress: true } },
+  { key: 'tbb:uniform', file: 'tbb.vrm', h: 2.03, fem: false, arch: { school: 3, office: 3, smart: 2 },
+    shape: { hair: 'short', top: 'shirt', bottom: 'trousers' } },
+  { key: 'actor5:coat', file: 'actor5.vrm', h: 1.79, fem: false, arch: { y2k: 2, smart: 1 },
+    shape: { hair: 'side', top: 'jacket', bottom: 'trousers', boots: true } },
+  { key: 'actor3:butler', file: 'actor3.vrm', h: 1.91, fem: false, arch: { smart: 4, office: 3 },
+    shape: { hair: 'short', top: 'blazer', bottom: 'trousers' } },
   // the crowd's own (public/characters/crowd/)
   { key: 'crowd:kalgang', file: 'crowd/kalgang.vrm', h: 1.77, fem: false, arch: { street: 4, casual: 3, y2k: 1 },
     shape: { hair: 'messy', top: 'hoodie', bottom: 'shorts', closed: true } },

@@ -24,8 +24,10 @@ function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 
 export class Shopfronts {
   constructor(box) { this.box = box; this.walls = []; }
   inBox(x, z) { const B = this.box; return x > B.x0 && x < B.x1 && z > B.z0 && z < B.z1; }
-  // a building's walls at its foot: the bottom edges of its upright faces, each with its outward normal
-  building(P, tri, lo, H, hash) {
+  // a building's walls at its foot: the bottom edges of its upright faces, each with its outward normal. In the
+  // lanes every wall; beyond them (Dogenzaka, Miyashita, the station's east side, the streets south) the walls of the
+  // buildings the survey records with a shop on the ground floor (shop), whose street fronts were bare glass
+  building(P, tri, lo, H, hash, shop = false) {
     if (H < 3) return;
     for (let t = 0; t < tri.length; t += 3) {
       const v = [tri[t], tri[t + 1], tri[t + 2]];
@@ -39,8 +41,10 @@ export class Shopfronts {
         const a = v[e], b = v[(e + 1) % 3];
         if (P[a * 3 + 1] > lo + 0.4 || P[b * 3 + 1] > lo + 0.4) continue;
         const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2];
-        if (Math.hypot(bx - ax, bz - az) < 0.3 || !this.inBox((ax + bx) / 2, (az + bz) / 2)) continue;
-        this.walls.push({ ax, az, bx, bz, nx, nz, hash });
+        if (Math.hypot(bx - ax, bz - az) < 0.3) continue;
+        const lane = this.inBox((ax + bx) / 2, (az + bz) / 2);
+        if (!lane && !shop) continue;
+        this.walls.push({ ax, az, bx, bz, nx, nz, hash, lane });
       }
     }
   }
@@ -55,13 +59,13 @@ export class Shopfronts {
     }
     const out = [];
     for (const ws of by.values()) {
-      const { nx, nz, hash } = ws[0], tx = nz, tz = -nx;
+      const { nx, nz, hash, lane } = ws[0], tx = nz, tz = -nx;
       const ivs = ws.map((w) => { const p = w.ax * tx + w.az * tz, q = w.bx * tx + w.bz * tz; return [Math.min(p, q), Math.max(p, q), w]; }).sort((a, b) => a[0] - b[0]);
       let cur = null;
       const flush = () => {
         if (!cur || cur[1] - cur[0] < 2.4) return;
         const w = cur[2], off = w.ax * nx + w.az * nz;
-        out.push({ x0: tx * cur[0] + nx * off, z0: tz * cur[0] + nz * off, len: cur[1] - cur[0], tx, tz, nx, nz, hash });
+        out.push({ x0: tx * cur[0] + nx * off, z0: tz * cur[0] + nz * off, len: cur[1] - cur[0], tx, tz, nx, nz, hash, lane });
       };
       for (const iv of ivs) {
         if (cur && iv[0] <= cur[1] + 0.2) cur[1] = Math.max(cur[1], iv[1]);
@@ -106,6 +110,7 @@ export class Shopfronts {
         if (w < 2.2) break;
         const c = a + w / 2;
         a += w;
+        if (!W.lane && R() < 0.35) continue; // (beyond the lanes a front is now and then a lobby or a blank wall)
         fronts++;
         let u = R(), cls = KINDS[0][0];
         for (const [k, p] of KINDS) { if (u < p) { cls = k; break; } u -= p; }

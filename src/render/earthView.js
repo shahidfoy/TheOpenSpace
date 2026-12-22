@@ -24,6 +24,7 @@ import { StreetFight } from './osm/streetFight.js';
 import { Car, BOATS } from './drive/earthDrive.js';
 import { ReentryDebris } from './reentryDebris.js';
 import { SKIFF_CAP } from '../sim/state.js';
+import { SpeedLines } from '../ui/speedLines.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -593,7 +594,7 @@ const WX_FORCE = {
 const _SUN_HI = new THREE.Color(0xfff4e6), _SUN_T = new THREE.Color();
 const _HEMI_SKY = new THREE.Color(0x8fb6ff);
 const _HEMI_GND = new THREE.Color(0x2a2a28), _HEMI_GND_ST = new THREE.Color(0x6a5446);
-const _C1 = new THREE.Color();
+const _C1 = new THREE.Color(), _C2 = new THREE.Color();
 
 export class EarthView {
   constructor(app) {
@@ -1183,8 +1184,19 @@ export class EarthView {
     this.info.local = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} local solar time`;
   }
 
-  // the player's rim light: the VRM's own MToon rim, tinted by the street's sun and strengthened at golden hour
-  charRim(low) {
+  // comic speed lines at the screen's edges: a flat-out sprint, or a car well over the city limit
+  speedFx(dt) {
+    let k = 0;
+    if (this.drive.active && this.drive.car && !this.drive.car.spec?.boat) k = THREE.MathUtils.smoothstep(Math.abs(this.drive.car.speed), 24, 50);
+    else if (this.walk.active && this.walk.ctrl?.vel) k = THREE.MathUtils.smoothstep(Math.hypot(this.walk.ctrl.vel.x, this.walk.ctrl.vel.z), 7, 10) * 0.75; // (a run is 6.2 m/s, a sprint 9.6)
+    if (!k && !this.speedLines) return;
+    (this.speedLines ||= new SpeedLines()).set(k, dt);
+  }
+
+  // the player's rim light: the VRM's own MToon rim, tinted by the street's sun and strengthened at golden hour.
+  // After dark it turns into a neon edge, lit by itself: MToon's street rim is multiplied by the light reaching the
+  // figure, which at night is so little that a dark outfit went to a black cut-out against the lit street
+  charRim(low, night = 0) {
     const ch = this.walk.ch;
     if (ch !== this.rimCh) {
       this.rimCh = ch; this.rimMats = [];
@@ -1197,13 +1209,18 @@ export class EarthView {
         }
       });
     }
-    const on = low > 0.5;
+    const on = low > 0.5, nk = on ? THREE.MathUtils.smoothstep(night, 0.35, 0.85) : 0;
+    // (the neon: a cool cyan-violet, the colour the signs throw on the street; the city's own glow)
+    _C2.setRGB(0.35, 0.5, 0.95).multiplyScalar(nk);
+    const st = (this.rimState ||= {});
+    st.on = on; st.pow = on ? 4 + 1.5 * nk : null; st.lift = on ? 0.02 : null; st.mix = on ? 1 - 0.85 * nk : null; // (a tight edge, not a wash)
     for (const m of this.rimMats) {
       const r = m.userData.rim0;
-      m.parametricRimColorFactor.copy(r.c).add(_C1.copy(this.sun.color).multiplyScalar(0.16 * Math.max(0, this.streetRim) * low));
-      m.parametricRimFresnelPowerFactor = on ? Math.min(r.p || 5, 4) : r.p;
-      m.parametricRimLiftFactor = on ? Math.max(r.l || 0, 0.02) : r.l;
-      m.rimLightingMixFactor = on ? 1 : r.x;
+      m.parametricRimColorFactor.copy(r.c).add(_C1.copy(this.sun.color).multiplyScalar(0.16 * Math.max(0, this.streetRim) * low * (1 - nk))).add(_C2);
+      m.parametricRimFresnelPowerFactor = on ? (nk > 0 ? st.pow : Math.min(r.p || 5, 4)) : r.p;
+      m.parametricRimLiftFactor = on ? (nk > 0 ? st.lift : Math.max(r.l || 0, 0.02)) : r.l;
+      m.rimLightingMixFactor = on ? st.mix : r.x;
+      m.userData.rimState = st;
     }
   }
 
@@ -1276,6 +1293,7 @@ export class EarthView {
   update(dt, input) {
     this.time += dt;
     const I = input.sample(dt);
+    this.speedFx(dt);
     if (this.air.active) return this.updateAirRide(dt, I);
     if (this.drive.active) return this.updateDriving(dt, I);
     if (this.ride.active) return this.updateRiding(dt, I);
@@ -1482,7 +1500,7 @@ export class EarthView {
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)
     OU.uRim.value = this.streetRim;
     OU.uSunTint.value.setRGB(0.84, 0.76, 0.64).lerp(_C1.setRGB(1, 0.96, 0.9), low); // (a touch warm: sunlit asphalt in the references ~(162, 155, 151))
-    this.charRim(low);
+    this.charRim(low, night);
     this.lampLights(dt, night * low);
     this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
     for (const lu of this.levelMats) {

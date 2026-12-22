@@ -79,3 +79,18 @@ Makes and model names are the manufacturers' trademarks; the game is not affilia
   cars/h2.glb          "Kawasaki Ninja H2 [free]" by Anshuman_Dutta - https://sketchfab.com/3d-models/0ab38d6e39664b25bfaf9f5c3e0c767c
   cars/harley.glb      "Harley-Davidson FLHTP-Electra Glide Police L.A." by everhard - https://sketchfab.com/3d-models/417dadb8e40a48fd9386ec22a412d964
   cars/cedric.glb      "Nissan Cedric Brougham (HY33)" by Car2022 - https://sketchfab.com/3d-models/47a007c39a014211bbd38f60910608b0
+  cars/rav4.glb        "2021 Toyota RAV4 Hybrid" by tonielpro520 - https://sketchfab.com/3d-models/de74fe4e98004c92b1103947597d1b53
+  cars/crv.glb         "2025 Honda CR-V 1.5 VTEC Turbo CVT" by palma123.jaat - https://sketchfab.com/3d-models/91c6673859444597bf006a0ef8570005
+  cars/gclass.glb      "Mercedes Benz G-class W263" by Lexyc16 - https://sketchfab.com/3d-models/1a2a52b16cad4e618af347461817895c
+  cars/f150.glb        "Ford F-150" by Car2022 - https://sketchfab.com/3d-models/c205cde66b1d4f14b1820b89de7b8d23
+  cars/tx4.glb         "LTI TX4 London Taxi" by niev - https://sketchfab.com/3d-models/9e57abf043744b86adbbc96083da637b
+  cars/camry.glb       "Toyota Camry 2020" by ItsDiyor - https://sketchfab.com/3d-models/236a5a6e2fa6420fbdf641f4800cd544
+  cars/civic.glb       "Honda Civic Type R -98 (Free Asset)" by tiedtke - https://sketchfab.com/3d-models/b9604dd71c6546ec842702682019492a
+  cars/model3.glb      "Tesla M3 model" by wintrez - https://sketchfab.com/3d-models/3a602469d7874d1397efa67182198705
+  cars/mini.glb        "Mini Cooper S Facelift" by Car2022 - https://sketchfab.com/3d-models/2baca439d2494e02b99596014b49ebd3
+  cars/lc200.glb       "Toyota Land Cruiser J200 2017" by David_Holiday - https://sketchfab.com/3d-models/374e85a6e18743429f6d9c0e7bbffb3c
+  cars/s14.glb         "Nissan 200SX Silvia S14" by Lexyc16 - https://sketchfab.com/3d-models/f2a917a924734a89a020e7f970e55e7c
+  cars/fc.glb          "Mazda RX-7 FC" by Lexyc16 - https://sketchfab.com/3d-models/8ac0df459f514950ab83ac37109a06ab
+  cars/ambo.glb        "Shvan '92 Ambulance - Low Poly model" by DanielZhabotinsky - https://sketchfab.com/3d-models/2856dd3c61f940909dced9a5c0379484
+  cars/vellfire.glb    "2022 Toyota Vellfire" by BHP3D - https://sketchfab.com/3d-models/dfb120181c604d419976c64997145eab
+  cars/wrx.glb         "Subaru Impreza WRX STi (GDB)" by Car2022 - https://sketchfab.com/3d-models/0e51cd4c51274256b658ee4b423610cf

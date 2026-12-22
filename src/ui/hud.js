@@ -50,11 +50,11 @@ export function fmtDur(ms) {
   return `${(s / 86400) | 0}d ${((s % 86400) / 3600) | 0}h`;
 }
 // feed text (pulse names, hostnames, group names) goes into innerHTML
-const VEH_ICON = { sedan: '🚗', taxi: '🚕', sports: '🏎', van: '🚐', truck: '🚚', motorbike: '🏍', moped: '🛵', bicycle: '🚲', kei: '🚙', tokyotaxi: '🚕', londoncab: '🚖', muscle: '🚘', supercar: '🏎', ambulance: '🚑', firetruck: '🚒', policebike: '🏍', jetski: '🌊', speedboat: '🚤', fishingboat: '🛥' };
+const VEH_ICON = { sedan: '🚗', taxi: '🚕', sports: '🏎', van: '🚐', truck: '🚚', motorbike: '🏍', moped: '🛵', bicycle: '🚲', kei: '🚙', tokyotaxi: '🚕', londoncab: '🚖', muscle: '🚘', supercar: '🏎', suv: '🚙', pickup: '🛻', minivan: '🚐', ambulance: '🚑', firetruck: '🚒', policebike: '🏍', jetski: '🌊', speedboat: '🚤', fishingboat: '🛥' };
 // the garage's paint shop and neon underglow
 const PAINTS = [['f2f2ee', 'Pearl'], ['16161c', 'Gloss black'], ['e8c21a', 'Cab yellow'], ['d8262e', 'Rosso'], ['ff6a1a', 'Burnt orange'], ['2a6ff0', 'Electric blue'], ['14b8a6', 'Teal'], ['8b5cf6', 'Violet'], ['f0459a', 'Hot pink'], ['3c8a3a', 'Racing green'], ['8f9aa6', 'Gunmetal'], ['c9a46a', 'Champagne']];
 const GLOWS = [['00e5ff', 'Cyan'], ['ff2bd6', 'Magenta'], ['ffb000', 'Amber'], ['7cff4f', 'Acid'], ['8a5cff', 'Ultraviolet'], ['ff3030', 'Red']];
-const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' , kei: 'Kei car', tokyotaxi: 'Tokyo taxi', londoncab: 'Black cab', muscle: 'Muscle car', supercar: 'Supercar', ambulance: 'Ambulance', firetruck: 'Fire engine', policebike: 'Police bike', jetski: 'Jet ski', speedboat: 'Speedboat', fishingboat: 'Fishing boat' };
+const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' , kei: 'Kei car', tokyotaxi: 'Tokyo taxi', londoncab: 'Black cab', muscle: 'Muscle car', supercar: 'Supercar', suv: 'SUV', pickup: 'Pickup truck', minivan: 'Minivan', ambulance: 'Ambulance', firetruck: 'Fire engine', policebike: 'Police bike', jetski: 'Jet ski', speedboat: 'Speedboat', fishingboat: 'Fishing boat' };
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtKm = (km) => (km < 1e6 ? `${fmt(km)} km` : `${(km / 1e6).toFixed(1)}M km`) + (km > AU_KM * 0.05 ? ` · ${(km / AU_KM).toFixed(2)} AU` : '');
 const fmtDist = (m) => (m < 1000 ? `${m.toFixed(0)} m` : `${(m / 1000).toFixed(1)} km`);

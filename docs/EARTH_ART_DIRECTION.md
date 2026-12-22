@@ -52,7 +52,9 @@ target:
   machines, bikes and scooters, planters, A-boards, traffic cones and barriers, chain-link fences in alleys.
 - **Ground:** medium warm-grey asphalt with crisp markings, tiled pavements, manholes and stains; wet reflections at
   night.
-- Halftone, comic panels and scanlines belong to the UI and transitions, not the open-world camera.
+- Halftone, comic panels and scanlines belong to the UI and transitions, not the open-world camera: as a filter over
+  the view. Drawn into the world as print (posters, signs, screens, combat sound effects) they follow
+  `docs/SHIBUYA_PUNK_PLAN.md`.
 
 ## Real architecture by region
 

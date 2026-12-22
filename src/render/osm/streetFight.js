@@ -4,6 +4,7 @@ import { audio } from '../../audio/audio.js';
 import { haptic } from '../../telegram.js';
 import { randomLook } from './streetPeople.js';
 import { insidePoly, nearestEdge } from './streetParkour.js';
+import { ComicFx } from '../art/comicFx.js';
 
 // STREET FIGHTS: the training sim's katana and pistol (chars/katana.js) against crews on the real streets, with the
 // feel of an action anime brawler:
@@ -38,7 +39,7 @@ const SHOUTS = ['This is our block!', 'Wrong street, hero.', 'Get them!', 'You l
 const TELL = 0.28;                     // the glint shows this long before a blow lands
 const MAX_HP = 100;
 const YELLOW = new THREE.Color(1.0, 0.82, 0.15), RED = new THREE.Color(1.0, 0.16, 0.2);
-const _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _k = new THREE.Vector3();
 const ease = (t) => t * t * (3 - 2 * t);
 const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
@@ -86,6 +87,7 @@ export class StreetFight {
       m.visible = false; m.renderOrder = 21; this.group.add(m);
       return { m, t: 0, life: 0, size: 1 };
     });
+    this.comic = new ComicFx(this.group); // the comic page's bursts and sound effects
     this.laserMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.15, 0.12), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
     this.laserGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2); // along +z, from the origin
   }
@@ -185,6 +187,7 @@ export class StreetFight {
     const big = mv.heavy || mv.finisher || mv.launch || counter || mv.chain;
     const at = _w.copy(th.pos).addScaledVector(dir || _v.set(0, 0, 0), -0.25); at.y = th.pos.y + th.height * 0.62;
     this.impact(at, big ? 1.5 : mv.light || mv.gun ? 0.6 : 1.0, counter ? 0x9fe0ff : wasDazed ? 0xffd27a : 0xffffff);
+    if (!mv.gun && (big || !mv.light || Math.random() < 0.5)) this.comic.hit(at, { big }); // (not every jab: the page would fill up)
     this.fx('dmg', { th, n: Math.max(1, Math.round(dmg)), tone: counter ? 'counter' : wasDazed ? 'dazed' : big ? 'big' : mv.gun ? 'gun' : '' });
     if (mv.chain) this.hitStop(0.14);
     if (th.state !== 'dazed') th.daze += dmg * th.T.daze * (th.state === 'tired' ? 2 : 1) * (M && mine ? M.daze : 1) + (mv.finisher ? 0.08 : 0) + (mv.dazeAdd || 0);
@@ -217,6 +220,7 @@ export class StreetFight {
 
   knockOut(th, dir) {
     th.alive = false; th.state = 'down'; th.t = 0; th.hp = 0;
+    this.comic.ko(_k.copy(th.pos).setY(th.pos.y + th.height * 0.6));
     th.vel.copy(dir || _v.set(0, 0, 0)).setY(0).multiplyScalar(5);
     if (this.lock === th) this.lock = null;
     if (this.chain?.th === th) this.chain = null;
@@ -397,6 +401,7 @@ export class StreetFight {
     if (this.slowT > 0) this.slowT -= real;
     if (this.stopT > 0) this.stopT -= real;
     this.updateImpacts(real);
+    this.comic.update(real);
     this.counterT = Math.max(0, this.counterT - real);
     this.assistT = Math.max(0, this.assistT - real);
     this.graceT = Math.max(0, (this.graceT || 0) - dt);

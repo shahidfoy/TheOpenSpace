@@ -223,7 +223,7 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
   let { style, flags } = styleOf(attr('bldg:usage'), H, area, hash);
   // the nightlife core round the Scramble, Dogenzaka and Center-gai: shops on every street front, lit up at night
   if (H > 5 && nearCore(cx, cz) > 0.25) flags |= 2 | 64;
-  shops.building(P, tri, lo, H, hash);
+  shops.building(P, tri, lo, H, hash, (flags & 2) !== 0 && H < 60 && style !== 4); // (and beyond the lanes: buildings with a shop ground floor)
   const C = chunks[chunkOf(cx, cz)];
   const bi = C.table.length;
   C.table.push([style, (hash % 997) / 997, +H.toFixed(1), flags, +lo.toFixed(2), +hi.toFixed(2), hash % 4096, +(attr('bldg:storeysAboveGround') || 0)]);
