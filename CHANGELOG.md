@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-22
+
+### Fixed
+- Subway trains now show the line they actually run on, with that line's livery. Trains on the Chiyoda and Fukutoshin Line tracks at Meiji-jingumae could read "Tokyo Metro Ginza Line" and look like Ginza trains (orange, shorter cars). A track's line comes from the stations along it. At an interchange, where several lines' platforms sit side by side or one above another, a short piece of track could come out as the wrong line. Examples: the Fukutoshin Line's track under Meiji-dōri out of Shibuya came out as Ginza, because the Ginza's Shibuya station stands right over it, and Omote-sando's Ginza platform track came out as Chiyoda. A train kept the line it spawned with, so a "Ginza" train set off on the wrong piece ran on along the Fukutoshin and Chiyoda tracks. Now:
+  - Underground, a track's line also comes from the track it connects to on either side, and a line's track leads on to its own next stations.
+  - A line mapped as two routes, one each way (the Hanzōmon Line), counts as one line.
+  - Where the track divides, a train takes its own line's track over another's.
+  - Around central Tokyo, joins between subway tracks labelled as different lines fell from 223 to 22 of about 970. The ones left are mostly real through-running onto Tokyu track. Surface lines are labelled as before.
+
 ## [0.4.8] - 2026-12-21
 
 ### Fixed
@@ -430,7 +439,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.5...v0.4.6

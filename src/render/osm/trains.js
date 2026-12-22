@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { lineOfTrack, linesReady } from './railLines.js';
+import { lineOfTrack, lineOfTrackAlong, linesReady } from './railLines.js';
 
 // TRAINS on the railway (railways.js): electric multiple units built from boxes in the look of the line they run on.
 //  · the line comes from the stations along the track (railLines.js, OpenStreetMap's routes): its real colour and its
@@ -235,17 +235,40 @@ export class Trains {
   // near the end of its piece: the piece of track it runs on to (one that passes under the head going the same
   // way and reaches further), or null
   findNext(R) {
-    const A = this.nextOf(R.legs[R.legs.length - 1]);
+    const A = this.nextOf(R.legs[R.legs.length - 1], R.info);
     // (and the one after it, when that's short: a platform two pieces on is braked for in time)
-    if (A) { const reach = A.dir > 0 ? A.T.P[A.T.P.length - 1].s - A.s : A.s; if (reach < 600) A.then = this.nextOf({ t: A.t, T: A.T, dir: A.dir, ramp: null }); }
+    if (A) { const reach = A.dir > 0 ? A.T.P[A.T.P.length - 1].s - A.s : A.s; if (reach < 600) A.then = this.nextOf({ t: A.t, T: A.T, dir: A.dir, ramp: null }, R.info); }
     return A;
   }
-  nextOf(L) {
+  // the line a piece of track belongs to (once the stations' lines are known), or null: from the stations along it,
+  // and underground, from the pieces it runs on to as well (railLines.js). (On the surface, where a bundle of lines
+  // run side by side into a terminus, what a piece runs on to says no more than its stations.)
+  lineOf(t, T) {
+    if (T.info === undefined && linesReady()) {
+      T.info = !T.tunnel && T.sub !== 'subway' ? lineOfTrack(t, T.P, T.sub) || false : lineOfTrackAlong(t, T.P, T.sub, (dir) => {
+        const out = [];
+        let L = { t, T, dir, ramp: null }, far = 0;
+        for (let i = 0; i < 6 && far < 2500; i++) {
+          const nx = this.nextOf(L);
+          if (!nx || nx.T === T) break;
+          out.push([nx.t, nx.T.P, nx.T.sub]);
+          far += nx.dir > 0 ? nx.T.P[nx.T.P.length - 1].s - nx.s : nx.s;
+          L = { t: nx.t, T: nx.T, dir: nx.dir, ramp: null };
+        }
+        return out;
+      }) || false;
+    }
+    return T.info || null;
+  }
+  // (info: the train's line. Where the track divides, a piece of its own line before one of another: a train kept
+  // the line it set out on, and ran on to the other line's track where the map joins them)
+  nextOf(L, info = null) {
     // (looked for where this piece ends, where the next one must begin)
     const sE = L.dir > 0 ? L.T.P[L.T.P.length - 1].s : 0, H = this.at(L.t, L.T, sE, new THREE.Vector3());
     if (L.ramp) H.y += rampY(L.ramp, sE);
     const hx = H.dx * L.dir, hz = H.dz * L.dir, left = 0;
     let best = null;
+    const cands = [];
     for (const { t, T } of this.tracksNear(H, 600, 0, true)) { // (short pieces too: a bridge, a level crossing; a siding last)
       if (T === L.T || (T.sub === 'monorail') !== (L.T.sub === 'monorail')) continue;
       const h = this.nearestOn(t, T, H.x, H.z);
@@ -260,8 +283,10 @@ export class Trains {
       const dir = dot > 0 ? 1 : -1, reach = dir > 0 ? T.P[T.P.length - 1].s - h.s : h.s;
       if (reach < left + 0.5) continue;
       const score = Math.min(reach, 400) * (0.5 + dot * dir) - h.d * 50 - Math.abs(dy) * 20 - (T.svc ? 500 : 0);
-      if (!best || score > best.score) best = { t, T, s: h.s, dir, score, dy };
+      cands.push({ t, T, s: h.s, dir, score, dy });
     }
+    if (info && cands.length > 1) for (const c of cands) { const i = this.lineOf(c.t, c.T); if (i && i.en !== info.en) c.score -= 600; }
+    for (const c of cands) if (!best || c.score > best.score) best = c;
     return best;
   }
   // is the end of this piece where the line ends (another loaded tile's railway is there and nothing runs on), or
@@ -374,8 +399,7 @@ export class Trains {
     if (!all.length) return;
     const { t, T } = all[(Math.random() * all.length) | 0];
     const Ls = T.P[T.P.length - 1].s;
-    if (!T.info && linesReady()) T.info = lineOfTrack(t, T.P, T.sub) || false;
-    const look = lookOf(T, T.info || null, t.data.region);
+    const look = lookOf(T, this.lineOf(t, T), t.data.region);
     const total = look.cars * look.len;
     if (Ls < total + 20) return;
     const dir = Math.random() < 0.5 ? 1 : -1;
@@ -411,7 +435,7 @@ export class Trains {
       g.add(m);
     }
     this.group.add(g);
-    const R = { id: ++this.ids, t, T, rail: t.rail, s, dir, v: look.v * 0.6, vmax: look.v, look, total, g, legs: [{ t, T, rail: t.rail, dir, sIn: dir > 0 ? 0 : Ls }], stops: [], dwell: 0, lastStop: null, doors: 0, info: T.info || null, hold: 0, nextT: 0 };
+    const R = { id: ++this.ids, t, T, rail: t.rail, s, dir, v: look.v * 0.6, vmax: look.v, look, total, g, legs: [{ t, T, rail: t.rail, dir, sIn: dir > 0 ? 0 : Ls }], stops: [], dwell: 0, lastStop: null, doors: 0, info: this.lineOf(t, T), hold: 0, nextT: 0 };
     R.stops = this.stopsOn(R);
     this.list.push(R);
   }
