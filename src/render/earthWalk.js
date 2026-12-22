@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { VrmChar, CHARACTERS, applyColours } from './chars/vrmChar.js';
+import { VrmChar, CHARACTERS, lookKey } from './chars/vrmChar.js';
 import { StreetParkour, insidePoly } from './osm/streetParkour.js';
 import { HumanSword } from './chars/katana.js';
 import { SwordFx } from './mech/swordFx.js';
@@ -11,7 +11,7 @@ import { worldOfHeight } from './chars/bullets.js';
 // pulled in when a building gets between it and you. The character carries the training sim's katana and
 // pistol (chars/katana.js): street fights are in osm/streetFight.js.
 
-const CHAR_KEY = 'openspace_char';
+const CHAR_KEY = 'openspace_char2';
 // THE SQUAD: the character picked in the wardrobe leads, the other two come along. 1 / 2 / 3 (or a portrait)
 // switches who you play, each with their own health; in a fight the one coming in dashes in with an assist strike,
 // and swapping just after a parry makes it a PERFECT ASSIST (slow motion, a heavy blow). A benched member makes
@@ -47,17 +47,12 @@ export class EarthWalk {
     this.cur = 0;
   }
   keyOf(def) {
-    const look = this.view.app.shipView?.look?.(def.id) || {};
-    const outfit = def.outfits.find((o) => o.id === look.outfit) || def.outfits[0];
-    return `${def.id}:${outfit.id}`;
+    return lookKey(def, this.view.app.shipView?.look?.(def.id) || {});
   }
   loadMember(m) {
     return (m.loading ||= (async () => {
-      const look = this.view.app.shipView?.look?.(m.def.id) || {};
-      const outfit = m.def.outfits.find((o) => o.id === look.outfit) || m.def.outfits[0];
-      const c = await VrmChar.load(m.def, outfit);
+      const c = await VrmChar.loadLook(m.def, this.view.app.shipView?.look?.(m.def.id) || {});
       c.key = m.key;
-      applyColours(c.vrm, look);
       c.root.visible = false;
       this.view.scene.add(c.root);
       m.ch = c;

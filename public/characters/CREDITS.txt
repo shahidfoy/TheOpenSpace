@@ -21,6 +21,24 @@ Ayame Remi / 文目 冷美 by ゔぁんそこ  (https://hub.vroid.com/en/charact
 "emo" (shown in game as Kuro) by Em0 MFXXX
   https://hub.vroid.com/en/characters/6863584576599604529/models/3401553006779611336  (emo.vrm)
 
+Joined in v0.8 (VRoid Hub; slimmed with scripts/slim-vrm.mjs --webp, which each licence allows). Every model below
+allows avatar use by anyone, violent acts, corporate and individual commercial use, redistribution and alterations;
+credit is not required. Wardrobe portraits were rendered in game.
+
+【Free model】Ao by 白い白米  (https://hub.vroid.com/en/characters/1245908975744054638)
+  Stylish   https://hub.vroid.com/en/characters/1245908975744054638/models/1933176825086822228  (ao.vrm)
+  Gal       https://hub.vroid.com/en/characters/1245908975744054638/models/6703365862776582786  (outfits/ao_gal.vrm)
+Clara Eterna by Xeno            https://hub.vroid.com/en/characters/7357066404388072879/models/8170886645001749380  (clara.vrm)
+M9-200 by MercuriusAgency       https://hub.vroid.com/en/characters/4105378370286582587/models/2782754772329044935  (m9.vrm)
+茜犬 (Akane) by 赤山みんと        https://hub.vroid.com/en/characters/7783212946795266915/models/1034302951678894376  (akane.vrm)
+関口 陽毬 (Himari), 普段着 by ゔぁんそこ  https://hub.vroid.com/en/characters/1031158090009605238/models/945699953669337787  (himari.vrm)
+ネメシア (Nemesia), Pajamas by あわ  https://hub.vroid.com/en/characters/6537582707937615794/models/1313158786536584393  (nemesia.vrm)
+tsunoko by ryosios              https://hub.vroid.com/en/characters/7569930569666642282/models/1801153948541508572  (tsunoko.vrm)
+キョンシーメイドちゃん (Jiangshi Maid) by ryosios  https://hub.vroid.com/en/characters/6238849953868194744/models/4705418682147788428  (jiangshi.vrm)
+Boy TBB by GratiaXJuan          https://hub.vroid.com/en/characters/8755799241991313360/models/7352278248972262517  (tbb.vrm)
+Actor5 by つあ a.k.a 開星 ヨキ    https://hub.vroid.com/en/characters/8103371298964749206/models/1237674191566617492  (actor5.vrm)
+Actor3 (執事) by つあ a.k.a 開星 ヨキ  https://hub.vroid.com/en/characters/757331293546952529/models/8366899687569126803  (actor3.vrm)
+
 Animations: Mixamo (Adobe) clips, baked into the game-only packs vrm.bin and loco.bin (scripts/build-vrm-clips.mjs,
 scripts/build-loco.mjs) and retargeted at runtime onto the VRM humanoid. The raw FBX files are not distributed.
 The sword clips in katana.bin come from an anime katana animation pack, baked the same way (scripts/build-katana.mjs).

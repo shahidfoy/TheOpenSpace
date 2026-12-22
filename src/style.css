@@ -1338,3 +1338,28 @@ body.eden-nav #ui, body.eden-nav #labels, body.eden-nav .ship-hud > :not(.eden-u
 .evp-chipb.on { border-color: #ff9edb; color: #ffd0ee; background: rgba(255,158,219,0.12); }
 .evp-map { display: block; width: min(100%, calc(100vh - 270px)); aspect-ratio: 1; margin: 6px auto 0; background: radial-gradient(circle at 50% 50%, rgba(20,40,60,0.6), rgba(4,8,14,0.9)); border: 1px solid rgba(127,230,255,0.25); }
 .ev-warp { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: auto; }
+
+/* the wardrobe's look: borrowing, colour rows, body sliders, accessories */
+.sh-more { margin: 8px 0 0; }
+.sh-more summary { cursor: pointer; font-size: 10px; letter-spacing: 0.24em; color: var(--dim); padding: 4px 0; }
+.sh-more summary:hover { color: var(--ice); }
+.sh-more .sh-cards { margin-top: 6px; }
+.sh-ward .sh-card.sm { width: 74px; }
+.sh-ward .sh-card.sm small { font-size: 8px; }
+.sh-crow { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; margin: 5px 0; }
+.sh-crow > span, .sh-slider > span { font-size: 9px; letter-spacing: 0.2em; color: var(--dim); }
+.sh-crow .sh-sw { gap: 6px; }
+.sh-crow .sh-sw .sw { width: 22px; height: 22px; }
+.sh-sw .sw.pick { position: relative; overflow: hidden; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+.sh-sw .sw.pick input { position: absolute; inset: -6px; width: 40px; height: 40px; opacity: 0; cursor: pointer; }
+.sh-slider { display: grid; grid-template-columns: 64px 1fr 40px; align-items: center; gap: 8px; margin: 6px 0; }
+.sh-slider input { width: 100%; accent-color: var(--ice); }
+.sh-slider b { font: 10px var(--mono); color: var(--text); text-align: right; }
+.sh-acc { display: flex; flex-wrap: wrap; gap: 5px; }
+.sh-acc button { font: 10px var(--mono); letter-spacing: 0.06em; color: var(--text); background: rgba(10,14,22,0.7); border: 1px solid var(--line-2); padding: 4px 8px; cursor: pointer; }
+.sh-acc button:hover { background: rgba(127,212,255,0.12); }
+.sh-acc button.on { border-color: var(--ice); box-shadow: inset 0 0 0 1px var(--ice); color: var(--ice); }
+.sh-reset { display: block; margin: 12px 0 0; font: 10px var(--mono); letter-spacing: 0.2em; color: var(--dim); background: none; border: 1px solid var(--line-2); padding: 5px 10px; cursor: pointer; }
+.sh-reset:hover { color: var(--ice); border-color: var(--ice); }
+.sh-card[hidden] { display: none; }
+.sh-crow[hidden] { display: none; }
