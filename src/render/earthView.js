@@ -1557,7 +1557,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, nearTrain: this.walk.active && !this.walk.loading && !!this.ride.near(this.walk.pos), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, nearTrain: this.walk.active && !this.walk.loading && !!this.ride.near(this.walk.pos), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1656,7 +1656,7 @@ export class EarthView {
 
   // a traffic car right beside you: pull the driver out and take it
   takeTraffic() {
-    const c = this.walk.active && this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4);
+    const c = this.walk.active && this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y);
     if (!c) return false;
     const t = this.life.yank(c);
     const car = new Car(t.type);
@@ -1665,7 +1665,7 @@ export class EarthView {
     car.place(t.pos.x, t.pos.z, t.yaw, (a, b) => this.standAtXZ(a, b, t.pos.y));
     this.walk.stop();
     this.drive.enter(car);
-    this.police.crime('jack', t.pos.x, t.pos.z);
+    this.police.crime('jack', t.pos.x, t.pos.z, t.pos.y);
     return true;
   }
   // straight into another vehicle of yours, right here (on foot or from the one you're in)
