@@ -584,6 +584,57 @@ function rectOf(P) {
 // (11 m) it spilled over the main lanes long after the two had parted, and into the next slip road
 function rampK(p) { return !p.ramp ? 1 : p.class === 'motorway' || p.class === 'trunk' ? 0.55 : 0.75; }
 
+// THE WIDTH OF AN EXPRESSWAY'S HALVES. Every motorway carriageway was drawn 15 m wide, right for a road of three or four
+// lanes, but a city's run two a side with their middles 8 m apart: the halves lay on each other, with walls in each
+// other's lanes. Where the map has the two closer than they are wide, each takes half the space between them, two
+// lanes at least; one width for all of a road that runs on through the tile, a stretch on its own included.
+// (each such line becomes a feature by itself, its road's entry [half width, kind, class, the usual half width])
+const LEAST = 4.1;
+function ownWidth(feats, k) {
+  const M = [];
+  for (let f = feats.length - 1; f >= 0; f--) {
+    const [p, spec, geom] = feats[f];
+    if (p.class !== 'motorway' || p.ramp || !p.oneway) continue;
+    feats.splice(f, 1, ...geom.map((line) => { const e = [p, spec, [line]]; M.push(e); return e; }));
+  }
+  if (M.length < 2) return;
+  const C = 40, grid = new Map(), at = new Map(), up = M.map((_, i) => i), find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  M.forEach(([p, , [line]], m) => {
+    const one = Math.sign(p.oneway);
+    line.forEach((q, i) => {
+      const kk = Math.round(q.x) + ',' + Math.round(q.y), o = at.get(kk);
+      if (o == null) at.set(kk, m); else up[find(m)] = find(o);
+      if (!i) return;
+      const a = line[i - 1], s = [a.x * k, a.y * k, (q.x - a.x) * k, (q.y - a.y) * k, one, m];
+      for (let cx = Math.floor((Math.min(a.x, q.x) * k - 16) / C); cx <= Math.floor((Math.max(a.x, q.x) * k + 16) / C); cx++) for (let cz = Math.floor((Math.min(a.y, q.y) * k - 16) / C); cz <= Math.floor((Math.max(a.y, q.y) * k + 16) / C); cz++) { const c = cx + ',' + cz, l = grid.get(c); if (l) l.push(s); else grid.set(c, [s]); }
+    });
+  });
+  const G = new Map(); // each road → the space to its other half, every 15 m of it (null: none near)
+  M.forEach(([p, spec, [line]], m) => {
+    const one = Math.sign(p.oneway), g = find(m), out = G.get(g) || G.set(g, []).get(g);
+    for (let i = 1; i < line.length; i++) {
+      const ax = line[i - 1].x * k, az = line[i - 1].y * k, ex = line[i].x * k - ax, ez = line[i].y * k - az, l = Math.hypot(ex, ez), n = Math.max(1, Math.round(l / 15));
+      if (l < 1) continue;
+      for (let j = 0; j < n; j++) {
+        const x = ax + (ex * (j + 0.5)) / n, z = az + (ez * (j + 0.5)) / n;
+        let d = null;
+        for (const [bx, bz, fx, fz, o2, m2] of grid.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+          const l2 = fx * fx + fz * fz;
+          if (m2 === m || l2 < 0.01 || ((ex * fx + ez * fz) / (l * Math.sqrt(l2))) * one * o2 > -0.9) continue; // (the other way, side by side)
+          const u = ((x - bx) * fx + (z - bz) * fz) / l2;
+          if (u < -0.02 || u > 1.02) continue;
+          const D = Math.hypot(bx + fx * u - x, bz + fz * u - z);
+          if (D > 3 && D < 2 * spec[0] && (d == null || D < d)) d = D; // (nearer than 3 m: one over the other)
+        }
+        out.push(d);
+      }
+    }
+  });
+  const W = new Map();
+  for (const [g, D] of G) { const near = D.filter((d) => d != null).sort((a, b) => a - b); if (near.length >= D.length * 0.3) W.set(g, near[near.length >> 1] / 2 - 0.1); }
+  M.forEach((e, m) => { const w = W.get(find(m)); if (w != null) { const s = e[1]; e[1] = [Math.min(s[0], Math.max(LEAST, w)), s[1], s[2], s[0]]; } });
+}
+
 // BRIDGES AND OVERPASSES: how far each carriageway is raised above the street (m), so a bridge passes over what it
 // crosses instead of lying on it. A bridge deck stands CLEAR m per layer above the ground (plus its slab); where a
 // bridge ends on a street it comes down at GRADE, steeper (up to STEEP) where it must still clear a street it crosses
@@ -604,7 +655,7 @@ function elevate(feats, k) {
     const bridge = p.brunnel === 'bridge';
     geom.forEach((line, li) => {
       if (line.length < 2) return;
-      const o = { fi, li, bridge, layer: Math.max(1, p.layer || 1), one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * rampK(p), room: spec[0] * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
+      const o = { fi, li, bridge, layer: Math.max(1, p.layer || 1), one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * rampK(p), room: (spec[3] ?? spec[0]) * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
       for (let i = 0; i < line.length; i++) {
         const q = line[i], x = q.x * k, z = q.y * k;
         o.d.push(i ? o.d[i - 1] + Math.hypot(x - o.x[i - 1], z - o.z[i - 1]) : 0);
@@ -627,7 +678,7 @@ function elevate(feats, k) {
     for (let cx = Math.floor((Math.min(s[0], s[2]) - 14) / C); cx <= Math.floor((Math.max(s[0], s[2]) + 14) / C); cx++) for (let cz = Math.floor((Math.min(s[1], s[3]) - 14) / C); cz <= Math.floor((Math.max(s[1], s[3]) + 14) / C); cz++) { const kk = cx + ',' + cz; const a = decks.get(kk); if (a) a.push(s); else decks.set(kk, [s]); }
   }
   const segD2 = (s, x, z) => { const ex = s[2] - s[0], ez = s[3] - s[1], l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - s[0]) * ex + (z - s[1]) * ez) / l2)); return (s[0] + ex * u - x) ** 2 + (s[1] + ez * u - z) ** 2; };
-  // (room: a little more than its lanes for a slip road, so both halves of a road it brushes against are raised alike)
+  // (room: the width of its kind of road, whatever it is drawn at (ownWidth) and a little more than its lanes for a slip road, so both halves of a road it brushes against are raised alike)
   // a deck that passes over another raised road stands a full storey over that one (LAYER_UP alone left them passing
   // through each other, and a car on one slipped on to the other). Lowest layer first, so stacks add up
   for (const o of [...B].sort((a, b) => a.layer - b.layer)) {
@@ -768,7 +819,7 @@ function elevate(feats, k) {
     let best = null;
     for (const s of decks.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
       const q = s[5];
-      if (q === o || q.hw < o.hw + 0.5) continue; // (not one half of a dual carriageway to the other)
+      if (q === o || q.room < o.room + 0.5) continue; // (not one half of a dual carriageway to the other)
       const ex = s[2] - s[0], ez = s[3] - s[1], l = Math.hypot(ex, ez), dot = l > 0.1 ? (ex * tx + ez * tz) / l : 0;
       if ((q.one && o.one ? dot * q.one * o.one : Math.abs(dot)) < 0.85) continue; // (the same way)
       const u = Math.max(0, Math.min(1, ((x - s[0]) * ex + (z - s[1]) * ez) / (l * l)));
@@ -784,7 +835,7 @@ function elevate(feats, k) {
     return [o.x[i - 1] + ex * t, o.z[i - 1] + ez * t, ex / l, ez / l];
   };
   const broad = new Float32Array(N); // the widest road through each node
-  for (const o of B) for (const v of o.v) broad[v] = Math.max(broad[v], o.hw);
+  for (const o of B) for (const v of o.v) broad[v] = Math.max(broad[v], o.room);
   for (let round = 0; round < 5; round++) {
     let more = false;
     const moved = new Set();
@@ -800,7 +851,7 @@ function elevate(feats, k) {
           ref = w;
           let y = Math.min(w, o.W);
           // (and always such that it still reaches the wider roads it joins, which don't move)
-          o.v.forEach((v, i) => { if (broad[v] > o.hw + 0.4) { const g = STEEP * Math.abs(o.d[i] - q); y = Math.max(H[v] - g, Math.min(H[v] + g, y)); } });
+          o.v.forEach((v, i) => { if (broad[v] > o.room + 0.4) { const g = STEEP * Math.abs(o.d[i] - q); y = Math.max(H[v] - g, Math.min(H[v] + g, y)); } });
           for (const a of anchors) { // (no higher than it can still come down from)
             let i = 1; while (i < o.d.length - 1 && o.d[i] < q) i++;
             const D = Math.min(a.dist[o.v[i - 1]] + q - o.d[i - 1], a.dist[o.v[i]] + o.d[i] - q);
@@ -816,7 +867,7 @@ function elevate(feats, k) {
         o.v.forEach((v, i) => { for (const [q, y] of holds) { const r = STEEP * Math.abs(q - o.d[i]); lo[v] = Math.min(lo[v], y + r); hi[v] = Math.min(hi[v], 50 - y + r); } });
         dijkstra(lo, STEEP, 40); dijkstra(hi, STEEP, 50);
         for (let v = 0; v < N; v++) {
-          if (broad[v] > o.hw + 0.4) continue; // (the wider road stays as it is, the point they share included)
+          if (broad[v] > o.room + 0.4) continue; // (the wider road stays as it is, the point they share included)
           const h = H[v];
           if (hi[v] < 50) H[v] = Math.max(H[v], Math.min(cap[v], 50 - hi[v]));
           if (lo[v] < Infinity) H[v] = Math.min(H[v], lo[v]);
@@ -860,7 +911,7 @@ function elevate(feats, k) {
     return ok;
   };
   // where a raised road has a parapet, asked at its edge (x, z, height h; tx, tz: the way it runs): 1 yes; 2 yes, but a
-  // thin one, with another road just past it; 0 none, as a road carries on there at that height: a slip road's mouth, or
+  // thin one, with another road just past it, at its height or not far off; 0 none, as a road carries on there at that height: a slip road's mouth, or
   // one mapped partly on top of this one, whose wall would stand in its lanes. Two one-way halves side by side keep the
   // wall between them. The drawing (bridgeBody) and what vehicles hit (osmLayer.deckRails) both go by this
   const level = new Map(), tips = new Map(L.map((o) => [o.fi + ':' + o.li, [o.keys[0], o.keys[o.keys.length - 1]]]));
@@ -881,7 +932,9 @@ function elevate(feats, k) {
       const v = ((x - ax) * ex + (z - az) * ez) / l2, u = Math.max(0, Math.min(1, v));
       if ((first && v < 0.001 && mine.includes(q.keys[0])) || (last && v > 0.999 && mine.includes(q.keys[q.keys.length - 1]))) continue; // (the next way in line, not a neighbour)
       const inn = q.hw - Math.hypot(ax + ex * u - x, az + ez * u - z); // how far inside its lanes the edge is
-      if (inn < -3.4 || Math.abs(f(q.d[i - 1] + (q.d[i] - q.d[i - 1]) * u) - h) > 1.8) continue;
+      const dh = Math.abs(f(q.d[i - 1] + (q.d[i] - q.d[i - 1]) * u) - h);
+      if (inn < -3.4 || dh > 6) continue;
+      if (dh > 1.8) { w = 2; continue; } // (a little over or under it: the wall stands, but thin, or its solid back, which nobody sees, reached into that road's lanes)
       const l = Math.sqrt(l2), facing = q.one && ((ex * tx + ez * tz) / l) * q.one < -0.8;
       if (inn < -0.9 || (facing && inn < 1)) w = 2; else return 0;
     }
@@ -992,6 +1045,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   // a city footpath is cut where it runs over a road, its sidewalk or a plaza (the mapped sidewalks and crossings
   // are drawn by the street's own pavements and zebras; drawn again they lie across them as strips of other paving)
   const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell
+  ownWidth(feats, k);
   if (dense) for (const [p, spec, geom] of feats) {
     if (spec[1] !== 0 || p.brunnel === 'bridge') continue;
     const cl = spec[2], hw0 = spec[0] * rampK(p);
@@ -1378,7 +1432,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       const pf = kd !== 2 && EL?.prof.get(fi + ':' + li), rp = pf?.f, rz = rp ? run.map(rp) : null, comp = pf ? pf.comp : -1;
       const up = rz ? rz.reduce((a, b) => Math.max(a, b), 0) : 0;
       const riseAt = (i) => (rz ? rz[i] : 0);
-      lines.push({ pts, cls: p.class, sub: kd === 1 ? p.subclass || 'rail' : undefined, svc: kd === 1 ? p.service || '' : undefined, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
+      lines.push({ pts, cls: p.class, link: !!p.ramp, sub: kd === 1 ? p.subclass || 'rail' : undefined, svc: kd === 1 ? p.service || '' : undefined, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
         rise: up > 0.02 ? Float32Array.from(rz) : null, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, anch: pf?.anch });
       const LI = lines.length - 1;
       if (pf) lineOf.set(fi + ':' + li, LI);

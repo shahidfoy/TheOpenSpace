@@ -497,7 +497,7 @@ export class OsmLayer {
     const toScene = (L, ri) => {
       const pts = new Float32Array(L.pts.length);
       for (let k = 0; k < pts.length; k += 2) { pts[k] = L.pts[k] * c + L.pts[k + 1] * sn + ox; pts[k + 1] = -L.pts[k] * sn + L.pts[k + 1] * c + oz; }
-      return { cls: L.cls, hw: L.lane || L.hw, wide: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, wall: L.wall, pts, tk: t.key, ri, org: this.view.origin };
+      return { cls: L.cls, link: L.link, hw: L.lane || L.hw, wide: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, wall: L.wall, pts, tk: t.key, ri, org: this.view.origin };
     };
     t.roads = [];
     t.paths = [];

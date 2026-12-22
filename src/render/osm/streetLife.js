@@ -31,7 +31,7 @@ const CAR_SPEED = { motorway: 27, trunk: 20, primary: 14, secondary: 13, tertiar
 // the roads traffic uses: the through roads. Residential lanes, alleys and service roads (cls minor / service) are
 // left to people (and to you): a bus squeezing down a back street looked wrong.
 const CAR_ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'busway']);
-const drivable = (r) => CAR_ROADS.has(r.cls) && !(r.bridge && r.hw <= 5);
+const drivable = (r) => CAR_ROADS.has(r.cls) && !(r.bridge && r.hw <= 5 && r.cls !== 'motorway' && r.cls !== 'trunk'); // (an expressway's deck is two lanes, its slip roads one)
 // how traffic drives (the intelligent driver model): comfortable acceleration and braking (m/s²), the time gap it
 // keeps to the car ahead (s), the gap it leaves standing (m), and how hard it takes a bend (lateral m/s²)
 const IDM = { a: 1.7, aHeavy: 0.95, b: 2.4, T: 1.35, s0: 2.6 };

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-22
+
+### Changed
+- **City expressways have their real width.** Each direction was 15 m wide everywhere, though in Tokyo the two run only 8 m apart, so they lay on top of each other with walls in each other's lanes. Where the map has them that close, each side now has two lanes and a proper divider between, the same width as the detailed stretch through Shibuya. Freeways with room between their halves, as in Los Angeles, stay wide.
+
+### Fixed
+- **No more invisible walls on the expressway.** The solid part of a wall reached 3 m past what you could see, into the lanes of a road alongside at a slightly different height.
+- Traffic uses the raised slip roads again.
+- Races stay on the main road rather than turning off at a slip road.
+
 ## [0.12.5] - 2026-12-22
 
 ### Fixed
@@ -667,7 +677,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.5...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.5...v0.13.0
 [0.12.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.2...v0.12.3
