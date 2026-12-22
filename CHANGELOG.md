@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-22
+
+### Fixed
+- On a phone, on foot or driving, the camera-view button no longer sits on the corner of RETURN EDEN; it now sits just below it.
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
@@ -483,7 +488,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.4.10...v0.5.0
