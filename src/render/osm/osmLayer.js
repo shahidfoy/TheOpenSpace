@@ -6,6 +6,7 @@ import { FacadeKit } from './facadeKit.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
+import { cellMeshes } from './meshCells.js';
 import { Railways } from './railways.js';
 import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 
@@ -267,6 +268,15 @@ export class OsmLayer {
           nt++; nb += t.data.b?.count || 0;
           const c = t.mesh.position, S = t.S || 2000, dx = camPos.x - (c.x + S / 2), dz = camPos.z - (c.z + S / 2), d2 = dx * dx + dz * dz;
           t.mesh.visible = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)) < tileFar;
+          // the roads' and buildings' squares (meshCells.js): down in the streets a road past a couple of kilometres is
+          // behind the city, and the sun's shadows reach only the blocks round you
+          for (const m of t.mesh.children) {
+            const K = m.userData.cell;
+            if (!K) continue;
+            const kd = Math.hypot(camPos.x - c.x - K[0], camPos.z - c.z - K[1]) - K[2];
+            if (Array.isArray(m.material)) m.visible = kd < Math.max(1800, info.agl * 40);
+            else m.castShadow = kd < 700;
+          }
           const near = info.agl < 700 && d2 < (S * 1.2) ** 2;
           // the kerb kit's cells near you (from their nearest edge): built a few a frame, let go of well behind you
           if (t.kit) for (const kc of t.kit.cells) {
@@ -366,6 +376,7 @@ export class OsmLayer {
     const e = t.mesh.matrixWorld.elements, C = 8, cells = new Map();
     const parts = [];
     for (const m of t.mesh.children) {
+      if (m.userData.cellOf) continue; // (one square of a mesh already taken whole: meshCells.js)
       if (m.material === this.wallMat && t.data.b) parts.push([m.geometry.attributes.position.array, t.data.b.idx.subarray(t.data.b.wallCount), t.data.b.bid]); // roofs only (they follow the walls)
       else if (Array.isArray(m.material) && t.roadY) parts.push([t.roadY, t.data.rd.idx, null, t.data.rd.kind]);
     }
@@ -812,10 +823,7 @@ export class OsmLayer {
       geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd, 2));
       geo.setIndex(new THREE.BufferAttribute(b.idx, 1));
       geo.computeBoundingSphere();
-      const m = new THREE.Mesh(geo, this.wallMat);
-      m.frustumCulled = false; // the curvature bend moves it off its bounding sphere
-      m.castShadow = m.receiveShadow = true;
-      g.add(m);
+      for (const m of cellMeshes(geo, this.wallMat, 5)) { m.castShadow = m.receiveShadow = true; g.add(m); }
     }
     if (rd && rd.idx.length) {
       const n = rd.pos.length / 3;
@@ -886,11 +894,7 @@ export class OsmLayer {
       // sidewalks first (drawn under the roads where they cross a junction), then the carriageways
       geo.addGroup(0, walkCount, 1);
       geo.addGroup(walkCount, geo.index.count - walkCount, 0);
-      const m = new THREE.Mesh(geo, [this.roadMat, this.walkMat]);
-      m.frustumCulled = false;
-      m.receiveShadow = true;
-      m.renderOrder = 1;
-      g.add(m);
+      for (const m of cellMeshes(geo, [this.roadMat, this.walkMat], 5)) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
       t.roadY = pos;
       // the kerb kit: built cell by cell as you come near (see update)
       t.kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) ? (x, z) => plateauAt(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) : null } : null;

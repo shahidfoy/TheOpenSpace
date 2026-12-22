@@ -123,10 +123,11 @@ export class Signs {
     // a billboard: the panel (its face toward the street: local -z... the sign's heading), a frame round it, and
     // the truss under it: posts at the front and back, a cross brace between each pair
     for (const B of data.boards || []) {
-      const k = (B.seed * 7) % BOARD_COPY.length, u0 = (k % 4) / 4, v1 = 1 - Math.floor(k / 4) / 6, uv = [u0 + 0.002, v1 - 1 / 6 + 0.003, u0 + 0.25 - 0.002, v1 - 0.003];
+      const cell = (k) => { const u0 = (k % 4) / 4, v1 = 1 - Math.floor(k / 4) / 6; return [u0 + 0.002, v1 - 1 / 6 + 0.003, u0 + 0.25 - 0.002, v1 - 0.003]; };
+      const k = (B.seed * 7) % BOARD_COPY.length, uv = cell(k), back = cell((k + 5) % BOARD_COPY.length); // (another on its back: a bare grey board from behind read as unfinished)
       const f0 = faces[0].p.length, s0 = steel.p.length, py = B.lift + B.h / 2;
-      box(faces[0], 0, py, 0, B.w, B.h, 0.25, uv, null); // (its -z face, turned to the heading, is the sign)
-      box(steel, 0, py, 0.25, B.w + 0.3, B.h + 0.3, 0.2, null, STEEL_DK);
+      box(faces[0], 0, py, 0.12, B.w, B.h, 0.5, uv, null, back); // (its -z face, turned to the heading, is the sign)
+      box(steel, 0, py, 0.12, B.w + 0.3, B.h + 0.3, 0.3, null, STEEL_DK);
       const n = Math.max(2, Math.round(B.w / 4) + 1);
       for (let j = 0; j < n; j++) {
         const px = -B.w / 2 + 0.3 + (j / (n - 1)) * (B.w - 0.6);
@@ -156,7 +157,7 @@ export class Signs {
   // lit at night, printed by day (a touch darker than the sky-lit walls round them)
   update(hour) {
     const night = hour < 5.5 || hour > 18.5 ? 1 : hour < 6.5 ? 6.5 - hour : hour > 17.5 ? hour - 17.5 : 0;
-    const k = 0.78 + night * 0.7;
+    const k = 0.78 - night * 0.08; // (the bloom opens up after dark: any brighter and it washes the lettering out to white)
     for (const m of this.mats) m.color.setScalar(k);
   }
 }

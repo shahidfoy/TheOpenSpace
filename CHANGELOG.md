@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-22
+
+### Added
+- **The expressway through Shibuya is built.** Shuto Route 3 runs 1.5 km over Route 246, past the station, on its real line and at its real height:
+  - Concrete barriers, coloured sound walls, steel girders with their cross frames, and piers down the central reserve with hazard stripes, crash drums and throw-ups.
+  - Lane lines, expansion joints, lamps, and gantries with green guide signs and message boards.
+  - Strip lights underneath: warm white, pink and cyan at night.
+  - To the east it drops between trench walls into its tunnel.
+- **The station's west exit** is a bus terminal: canopied islands, numbered stops, buses waiting, a taxi rank, a red bus lane and road markings. Beside it is a works site behind a printed comic hoarding, with a tower crane over it. It was one bare sheet of asphalt.
+- **Rooftops have things on them:** air-conditioning rows, ducts, water tanks, vents, aerials and stair huts across the surveyed city, and landing rings on the tall towers.
+- **You can walk on the decks.** Shibuya's footbridges, their stairs and the expressway now hold you up, and the expressway's barriers stop you.
+
+### Changed
+- **No more bare grey structures in Shibuya.** Footbridges, stairs, retaining walls and columns are drawn as what they're made of: cast concrete with formwork, tie holes and rain streaks, enamelled panels, paving, lit soffits, and graffiti at street level.
+- **Warmer buildings.** Wall colours no longer carry the blue cast of the aerial photos, and mid-rises lean to Tokyo's cream, peach, salmon and brown tile. Roofs are painted in muted greys, greens and brick.
+- **Much less to draw.** Roads and buildings are split into squares, so what's off screen is skipped, and only nearby blocks cast shadows. Under Shibuya's expressway a frame went from 22 to 6 million triangles.
+- Rooftop billboards are printed on both sides.
+
+### Fixed
+- **Windows reach the top of the building.** Walls above the survey's recorded height were blank slabs, up to several storeys of them.
+- **Expressway traffic drives on the deck.** It followed an estimate about 3 m too low and was hidden inside the slab.
+- Billboards are readable at night: the glow washed their lettering out to white.
+
 ## [0.10.0] - 2026-12-22
 
 ### Added
@@ -576,7 +599,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.8.2...v0.8.3

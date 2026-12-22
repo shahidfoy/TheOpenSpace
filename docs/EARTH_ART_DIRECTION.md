@@ -115,6 +115,19 @@ Gaps to iterate on, roughly by impact:
    Tokyo.
 8. **Distance**: fade mid-distance buildings more strongly toward pale blue.
 
+## Built structures (Dec 2026)
+
+Bridges, decks, walls and the expressway are never a flat grey. They share one material, `structMaterial` in
+`osmShaders.js`: each vertex says what its surface is (`aSt.x`: cast concrete, enamelled panel, painted steel, barrier,
+sound wall, pier, lamp, hoarding…) and where on it it is, and the shader draws it. New pieces are made with
+`structMesh.js` (`poly`, `box`, `tube`) and take a kind and a paint colour.
+
+- **The expressway** (`expressway.js`) is swept along `public/plateau/shibuya/expressway.json`, the survey's own line cut
+  into sections every 4 m (`node scripts/plateau/expressway.mjs`, a few seconds; the zone's full build runs it too).
+- **The west exit** (`westExit.js`) and **the roofs** (`roofKit.js`) are made up to be plausible: the survey has nothing there.
+- Structure stays pale and calm (concrete, teal-grey steel); colour comes in stripes, panels, hoardings and lamps.
+- **Large meshes go through `cellMeshes`** (`meshCells.js`), so the renderer can skip what is off screen.
+
 ## How to check
 
 Run `npm run dev`, then open `http://localhost:5173/?drop=tokyo-walk`. In dev builds the `?drop=<activity>`
