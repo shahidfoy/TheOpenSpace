@@ -53,7 +53,7 @@ const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
 const MAX_INFLIGHT = 6;
-const CIRC = 40075016.686;
+const CIRC = 2 * Math.PI * 6371000; // (the same Earth as the projection's, earthView.js R: with the WGS84 radius every tile came out 0.11% too big, 2 m over its neighbour at the far edge)
 
 const latOfRow = (y) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * (180 / Math.PI);
 const lonOfCol = (x) => (x / N) * 360 - 180;
@@ -472,7 +472,7 @@ export class OsmLayer {
     const toScene = (L, ri) => {
       const pts = new Float32Array(L.pts.length);
       for (let k = 0; k < pts.length; k += 2) { pts[k] = L.pts[k] * c + L.pts[k + 1] * sn + ox; pts[k + 1] = -L.pts[k] * sn + L.pts[k + 1] * c + oz; }
-      return { cls: L.cls, hw: L.lane || L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, pts, tk: t.key, ri, org: this.view.origin };
+      return { cls: L.cls, hw: L.lane || L.hw, wide: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, wall: L.wall, pts, tk: t.key, ri, org: this.view.origin };
     };
     t.roads = [];
     t.paths = [];
@@ -657,40 +657,29 @@ export class OsmLayer {
     }
     return out;
   }
-  // The parapets of a tile's raised roads, solid to vehicles (drawn by the worker's bridgeBody; without this you drove
-  // clean off a viaduct). One box per stretch of edge, 3 m deep on the outside so nothing fast enough steps over it in
-  // a frame; none where another road at that height carries on past the edge: a slip road's mouth, the other half of a
-  // dual carriageway. In 80 m cells; made the first time a car comes near the tile
+  // The parapets of a tile's raised roads, solid to vehicles, exactly where the worker drew them (its wallAt, L.wall;
+  // without this you drove clean off a viaduct). One box per stretch of edge, 3 m deep on the outside so nothing fast
+  // enough steps over it in a frame; thin where another road runs just past it. In 80 m cells; made the first time a
+  // car comes near the tile
   deckRails(t) {
-    const cells = new Map(), segs = new Map(), C = 40, all = t.roads;
+    const cells = new Map();
     const y = (r, i) => this.view.groundAtXZ(r.pts[i * 2], r.pts[i * 2 + 1]) + (r.rise ? r.rise[i] : 0);
-    const up = all.filter((r) => r.bridge && r.rise);
-    if (!up.length) return cells;
-    for (const r of all) for (let i = 0; i + 1 < r.pts.length / 2; i++) {
-      const P = r.pts, a = [r, i], w = r.hw + 1;
-      for (let cx = Math.floor((Math.min(P[i * 2], P[i * 2 + 2]) - w) / C); cx <= Math.floor((Math.max(P[i * 2], P[i * 2 + 2]) + w) / C); cx++) for (let cz = Math.floor((Math.min(P[i * 2 + 1], P[i * 2 + 3]) - w) / C); cz <= Math.floor((Math.max(P[i * 2 + 1], P[i * 2 + 3]) + w) / C); cz++) { const k = (cx + 32768) * 65536 + cz + 32768, l = segs.get(k); if (l) l.push(a); else segs.set(k, [a]); }
-    }
-    // is there road at (x, z), height h, that isn't r's own?
-    const road = (x, z, h, r) => (segs.get((Math.floor(x / C) + 32768) * 65536 + Math.floor(z / C) + 32768) || []).some(([q, i]) => {
-      if (q === r) return false;
-      const P = q.pts, ex = P[i * 2 + 2] - P[i * 2], ez = P[i * 2 + 3] - P[i * 2 + 1], l2 = ex * ex + ez * ez;
-      if (l2 < 1e-6) return false;
-      const u = Math.max(0, Math.min(1, ((x - P[i * 2]) * ex + (z - P[i * 2 + 1]) * ez) / l2));
-      if ((P[i * 2] + ex * u - x) ** 2 + (P[i * 2 + 1] + ez * u - z) ** 2 > (q.hw + 0.3) ** 2) return false;
-      return Math.abs(y(q, i) + (y(q, i + 1) - y(q, i)) * u - h) < 1.8;
-    });
+    const up = t.roads.filter((r) => r.wall && r.rise);
     const Z = this.plateau;
     for (const r of up) {
       const P = r.pts;
       for (let i = 0; i + 1 < P.length / 2; i++) {
         if (r.rise[i] < 0.9 && r.rise[i + 1] < 0.9) continue; // (down on the street: nothing to fall off)
-        const ax = P[i * 2], az = P[i * 2 + 1], bx = P[i * 2 + 2], bz = P[i * 2 + 3], L = Math.hypot(bx - ax, bz - az);
+        const AX = P[i * 2], AZ = P[i * 2 + 1], BX = P[i * 2 + 2], BZ = P[i * 2 + 3], L = Math.hypot(BX - AX, BZ - AZ);
         if (L < 0.3) continue;
-        if (Z.insideSurvey((ax + bx) / 2, (az + bz) / 2) || (r.cls === 'motorway' && Z.expressAt((ax + bx) / 2, (az + bz) / 2) != null)) continue; // (the survey has its own)
-        const nx = -(bz - az) / L, nz = (bx - ax) / L, h0 = y(r, i), h1 = y(r, i + 1);
+        if (Z.insideSurvey((AX + BX) / 2, (AZ + BZ) / 2) || (r.cls === 'motorway' && Z.expressAt((AX + BX) / 2, (AZ + BZ) / 2) != null)) continue; // (the survey has its own)
+        const nx = -(BZ - AZ) / L, nz = (BX - AX) / L, h0 = y(r, i), h1 = y(r, i + 1);
         for (const s of [-1, 1]) {
-          const o = r.hw * s, f = (r.hw + 3) * s;
-          if ([0.05, 0.5, 0.95].some((u) => road(ax + (bx - ax) * u + nx * (o + s * 0.8), az + (bz - az) * u + nz * (o + s * 0.8), h0 + (h1 - h0) * u, r))) continue;
+          const k0 = r.wall[i * 2 + (s > 0 ? 0 : 1)], k1 = r.wall[i * 2 + 2 + (s > 0 ? 0 : 1)];
+          if (!k0 && !k1) continue;
+          const o = r.wide * s, f = (r.wide + (k0 === 2 || k1 === 2 ? 0.5 : 3)) * s;
+          // (where the wall ends within the stretch it slopes down to the deck: solid as far as it stands bumper-high)
+          const u0 = k0 ? 0 : 0.4, u1 = k1 ? 1 : 0.6, ax = AX + (BX - AX) * u0, az = AZ + (BZ - AZ) * u0, bx = AX + (BX - AX) * u1, bz = AZ + (BZ - AZ) * u1;
           const poly = new Float32Array([ax + nx * o, az + nz * o, bx + nx * o, bz + nz * o, bx + nx * f, bz + nz * f, ax + nx * f, az + nz * f]);
           const x0 = Math.min(poly[0], poly[2], poly[4], poly[6]), x1 = Math.max(poly[0], poly[2], poly[4], poly[6]), z0 = Math.min(poly[1], poly[3], poly[5], poly[7]), z1 = Math.max(poly[1], poly[3], poly[5], poly[7]);
           const b = { kind: 'post', poly, min: new THREE.Vector3(x0, Math.min(h0, h1) - 0.6, z0), max: new THREE.Vector3(x1, Math.max(h0, h1) + 1.2, z1), t };

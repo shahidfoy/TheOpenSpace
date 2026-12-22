@@ -591,7 +591,7 @@ function elevate(feats, k) {
     const bridge = p.brunnel === 'bridge';
     geom.forEach((line, li) => {
       if (line.length < 2) return;
-      const o = { fi, li, bridge, layer: Math.max(1, p.layer || 1), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
+      const o = { fi, li, bridge, layer: Math.max(1, p.layer || 1), one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
       for (let i = 0; i < line.length; i++) {
         const q = line[i], x = q.x * k, z = q.y * k;
         o.d.push(i ? o.d[i - 1] + Math.hypot(x - o.x[i - 1], z - o.z[i - 1]) : 0);
@@ -767,31 +767,37 @@ function elevate(feats, k) {
     });
     return ok;
   };
-  // where another road leaves a deck (a slip road, a ramp down to the street): no parapet across its mouth.
-  // [from, to, side] in metres along the bridge; side +1 is the ribbon's +offset side
-  const gaps = new Map();
-  for (const o of B) {
-    const g = [], n = o.keys.length;
-    for (let i = 0; i < n; i++) {
-      const others = at.get(o.keys[i]).filter((e) => e.o !== o);
-      if ((i === 0 || i === n - 1) && others.length <= 1) continue; // runs straight on into the next way
-      const j = i < n - 1 ? i + 1 : i - 1, sg = i < n - 1 ? 1 : -1;
-      let fx = (o.x[j] - o.x[i]) * sg, fz = (o.z[j] - o.z[i]) * sg; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
-      for (const e of others) for (const dj of [-1, 1]) {
-        const q = e.i + dj;
-        if (q < 0 || q >= e.o.keys.length) continue;
-        let ex = e.o.x[q] - e.o.x[e.i], ez = e.o.z[q] - e.o.z[e.i]; const el = Math.hypot(ex, ez) || 1; ex /= el; ez /= el;
-        const along = ex * fx + ez * fz, across = ex * -fz + ez * fx;
-        if (Math.abs(across) < 0.02) continue; // straight on
-        const L = Math.min(60, (e.o.hw + 1) / Math.max(0.15, Math.abs(across)));
-        g.push(along >= 0 ? [o.d[i], o.d[i] + L, Math.sign(across)] : [o.d[i] - L, o.d[i], Math.sign(across)]);
-      }
+  // where a raised road has a parapet, asked at its edge (x, z, height h; tx, tz: the way it runs): 1 yes; 2 yes, but a
+  // thin one, with another road just past it; 0 none, as a road carries on there at that height: a slip road's mouth, or
+  // one mapped partly on top of this one, whose wall would stand in its lanes. Two one-way halves side by side keep the
+  // wall between them. The drawing (bridgeBody) and what vehicles hit (osmLayer.deckRails) both go by this
+  const level = new Map(), tips = new Map(L.map((o) => [o.fi + ':' + o.li, [o.keys[0], o.keys[o.keys.length - 1]]]));
+  for (const o of L) {
+    const f = prof.get(o.fi + ':' + o.li)?.f;
+    if (f) for (let i = 1; i < o.x.length; i++) {
+      const s = [o, i, f, i === 1, i === o.x.length - 1], m = o.hw + 4;
+      for (let cx = Math.floor((Math.min(o.x[i - 1], o.x[i]) - m) / C); cx <= Math.floor((Math.max(o.x[i - 1], o.x[i]) + m) / C); cx++) for (let cz = Math.floor((Math.min(o.z[i - 1], o.z[i]) - m) / C); cz <= Math.floor((Math.max(o.z[i - 1], o.z[i]) + m) / C); cz++) { const kk = cx + ',' + cz, a = level.get(kk); if (a) a.push(s); else level.set(kk, [s]); }
     }
-    if (g.length) gaps.set(o.fi + ':' + o.li, g);
   }
+  const wallAt = (own, x, z, h, tx, tz) => {
+    let w = 1;
+    const mine = tips.get(own);
+    for (const [q, i, f, first, last] of level.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+      if (q.fi + ':' + q.li === own) continue;
+      const ax = q.x[i - 1], az = q.z[i - 1], ex = q.x[i] - ax, ez = q.z[i] - az, l2 = ex * ex + ez * ez;
+      if (l2 < 1e-4) continue;
+      const v = ((x - ax) * ex + (z - az) * ez) / l2, u = Math.max(0, Math.min(1, v));
+      if ((first && v < 0.001 && mine.includes(q.keys[0])) || (last && v > 0.999 && mine.includes(q.keys[q.keys.length - 1]))) continue; // (the next way in line, not a neighbour)
+      const inn = q.hw - Math.hypot(ax + ex * u - x, az + ez * u - z); // how far inside its lanes the edge is
+      if (inn < -3.4 || Math.abs(f(q.d[i - 1] + (q.d[i] - q.d[i - 1]) * u) - h) > 1.8) continue;
+      const l = Math.sqrt(l2), facing = q.one && ((ex * tx + ez * tz) / l) * q.one < -0.8;
+      if (inn < -0.9 || (facing && inn < 1)) w = 2; else return 0;
+    }
+    return w;
+  };
   const ends = new Map(); // each bridge line's end nodes, so the layer can follow the terrain along a whole bridge
   for (const o of B) ends.set(o.fi + ':' + o.li, [o.v[0], o.v[o.v.length - 1]]);
-  return { prof, nodeH, clearOf, gaps, ends, crossings };
+  return { prof, nodeH, clearOf, wallAt, ends, crossings };
 }
 
 // An elevated expressway that passes under a deck or through a building (Tokyo's Route 3 under the Shibuya Cross
@@ -1396,9 +1402,14 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       function bridgeBody(LI) {
         const e = hw + 0.35, PAR = 1.0;
         const r = (i) => riseAt(i), low = (i) => r(i) < SLAB + 2.6;
-        const gp = EL.gaps.get(fi + ':' + li) || [];
+        const wall = new Uint8Array(n * 2), one = Math.sign(p.oneway || 0) || 1; // each point's [+offset side, -offset side]
+        for (let i = 0; i < n; i++) {
+          const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = pts[b * 2] - pts[a * 2], dz = pts[b * 2 + 1] - pts[a * 2 + 1], l = Math.hypot(dx, dz) || 1;
+          for (const k of [0, 1]) { const o = (k ? -1 : 1) * (hw + 0.2); wall[i * 2 + k] = EL.wallAt(fi + ':' + li, pts[i * 2] + nrmAt[i * 2] * o, pts[i * 2 + 1] + nrmAt[i * 2 + 1] * o, r(i), (dx / l) * one, (dz / l) * one); }
+        }
+        lines[LI].wall = wall;
         for (const sd of [1, -1]) {
-          const par = (i) => (gp.some(([a, b, s2]) => s2 === sd && run[i] > a - 1 && run[i] < b + 1) ? 0 : -PAR);
+          const par = (i) => (wall[i * 2 + (sd > 0 ? 0 : 1)] ? -PAR : 0);
           strip((i) => [sd * e, par(i), r(i), true], (i) => (low(i) ? [sd * e, GND, 0, false] : [sd * e, SLAB, r(i), true]), 0, 0); // outer face
           strip((i) => [sd * hw, par(i), r(i), true], (i) => [sd * hw, 0, r(i), true], 0, 0); // the parapet's inner face
           strip((i) => [sd > 0 ? e : -hw, par(i), r(i), true], (i) => [sd > 0 ? hw : -e, par(i), r(i), true], 0.5, 1); // its top

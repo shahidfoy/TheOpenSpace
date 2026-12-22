@@ -34,21 +34,23 @@ export class Police {
   }
 
   // any police near (x, z) — pursuers or a patrol car in the traffic
-  copNear(x, z, r = SEE) {
-    for (const c of this.cops) if (Math.hypot(c.pos.x - x, c.pos.z - z) < r) return true;
-    for (const c of this.view.life.cars) if (c.live && c.type === 'police' && Math.hypot(c.pos.x - x, c.pos.z - z) < r) return true;
+  copNear(x, z, r = SEE, y = null) {
+    const on = (c) => y == null || Math.abs(c.pos.y - y) < 4;
+    for (const c of this.cops) if (on(c) && Math.hypot(c.pos.x - x, c.pos.z - z) < r) return true;
+    for (const c of this.view.life.cars) if (c.live && c.type === 'police' && on(c) && Math.hypot(c.pos.x - x, c.pos.z - z) < r) return true;
     return false;
   }
 
-  crime(kind, x, z) {
+  // y: its height, so people and patrol cars on the road over or under it don't see it
+  crime(kind, x, z, y = null) {
     const now = performance.now() / 1000;
     if ((this.coolT[kind] || 0) > now) return; // one crime of a kind counts once every few seconds
     this.coolT[kind] = now + 3;
-    const cop = this.copNear(x, z);
+    const cop = this.copNear(x, z, SEE, y);
     let cap = CAP[kind] || 1;
     if (kind !== 'cop') {
       if (cop) cap = Math.max(cap, 4);
-      else if (kind === 'red' || !this.view.life.witnesses(x, z)) return; // nobody saw it
+      else if (kind === 'red' || !this.view.life.witnesses(x, z, y)) return; // nobody saw it
     }
     if (this.stars >= cap) { this.lostT = 0; return; }
     this.stars = Math.min(cap, this.stars + 1);
@@ -113,7 +115,8 @@ export class Police {
     const life = this.view.life, night = this.view.osm.U.uNight.value;
     // red lights (driving only)
     if (player.car && this.prev) {
-      if (Math.abs(player.car.speed) > 4 && life.signals.ranRed(this.prev.x, this.prev.z, P.x, P.z, player.car.yaw)) this.crime('red', P.x, P.z);
+      if (Math.abs(player.car.speed) > 4 && life.signals.ranRed(this.prev.x, this.prev.z, P.x, P.z, player.car.yaw)
+        && Math.abs(P.y - this.view.groundAtXZ(P.x, P.z)) < 2.6 && !this.view.osm.onMotorway(P)) this.crime('red', P.x, P.z, P.y); // (the light is the street's, not the viaduct's over it)
     }
     this.prev = player.car ? { x: P.x, z: P.z } : null;
     if (!this.stars) {
@@ -128,7 +131,7 @@ export class Police {
     let seen = false, near = Infinity;
     for (const c of [...this.cops]) {
       const rx = P.x - c.pos.x, rz = P.z - c.pos.z, d = Math.hypot(rx, rz);
-      near = Math.min(near, d);
+      if (Math.abs(P.y - c.pos.y) < 4) near = Math.min(near, d); // (no arrest from the street under your bridge)
       if (d < SEE) seen = true;
       // fallen far behind (or wrecked a while): out of the chase, a fresh one comes in
       if (d > 320 || (c.wrecked && (c.ai.deadT = (c.ai.deadT || 0) + dt) > 6)) { this.removeCop(c); continue; }
@@ -193,6 +196,7 @@ export class Police {
 
   // car against car: two circles each, push apart, trade momentum; hard hits hurt
   ram(a, b, quiet = false) {
+    if (Math.abs(a.pos.y - b.pos.y) > 2.6) return; // (one on a deck, the other in the street under it)
     const r = 1.05;
     const af = [Math.sin(a.yaw), -Math.cos(a.yaw)], bf = [Math.sin(b.yaw), -Math.cos(b.yaw)];
     for (const i of [-0.28, 0.28]) for (const j of [-0.28, 0.28]) {
@@ -210,7 +214,7 @@ export class Police {
         a.vel.x += J * nx; a.vel.z += J * nz; b.vel.x -= J * nx; b.vel.z -= J * nz;
         if (-vn > 5) {
           for (const c of [a, b]) c.health = Math.max(0, c.health - (-vn - 4) / 90);
-          if (!quiet) { a.crash = Math.min(1, -vn / 20); a.impact = -vn; audio.hit(Math.min(1, -vn / 22)); if (Math.abs(a.inThrottle || 0) > 0.1 && -(a.vel.x * nx + a.vel.z * nz) > 9) this.crime('cop', b.pos.x, b.pos.z); /* only when you drove into them */ }
+          if (!quiet) { a.crash = Math.min(1, -vn / 20); a.impact = -vn; audio.hit(Math.min(1, -vn / 22)); if (Math.abs(a.inThrottle || 0) > 0.1 && -(a.vel.x * nx + a.vel.z * nz) > 9) this.crime('cop', b.pos.x, b.pos.z, b.pos.y); /* only when you drove into them */ }
         }
       }
       a.sync(); b.sync();

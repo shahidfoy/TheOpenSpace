@@ -46,6 +46,11 @@ function segLen(P, v, dir) { const w = v + dir; return Math.hypot(P[w * 2] - P[v
 
 const PAINT = [0xffffff, 0xffffff, 0xd8dade, 0x9aa0a8, 0x3a3d42, 0x24262b, 0x8c1c22, 0x1f3e7a, 0x2f4f3f, 0xc9b99a];
 
+// are two heights the same level of the street? (up on a viaduct or down in a tunnel you pass over and under people
+// and cars, not into them)
+const LEVEL = 2.6;
+const level = (a, b) => a == null || b == null || Math.abs(a - b) < LEVEL;
+
 export class StreetLife {
   constructor(view) {
     this.view = view;
@@ -515,19 +520,21 @@ export class StreetLife {
       // ---- the car ahead in our lane (other cars, you, people on the road): its gap and speed
       const fwx = Math.sin(c.yaw), fwz = -Math.cos(c.yaw);
       let gap = 1e9, lead = 0;
-      const look = (x, z, r, len, vx = 0, vz = 0) => {
+      const look = (x, y, z, r, len, vx = 0, vz = 0) => {
         const rx = x - c.pos.x, rz = z - c.pos.z, along = rx * fwx + rz * fwz;
         if (along <= 0 || along > 70) return;
         if (Math.abs(rx * -fwz + rz * fwx) > r) return;
+        if (!level(y, c.pos.y + Math.tan(c.pitch || 0) * along)) return; // (on another level: a deck over this road, a street under it)
         const g = along - c.len / 2 - len / 2;
         if (g < gap) { gap = g; lead = Math.max(0, vx * fwx + vz * fwz); }
       };
-      for (const o of live) if (o !== c) look(o.pos.x, o.pos.z, 1.7, o.len, Math.sin(o.yaw) * o.speed, -Math.cos(o.yaw) * o.speed);
-      if (me) look(me.pos.x, me.pos.z, 2.0, me.len || 4.5, me.vel.x, me.vel.z);
-      if (walker) look(walker.x, walker.z, 1.6, 0.6);
-      for (const p of this.peds) if (p.flee > 0 || p.down > 0) look(p.pos.x, p.pos.z, 1.4, 0.6);
+      for (const o of live) if (o !== c) look(o.pos.x, o.pos.y, o.pos.z, 1.7, o.len, Math.sin(o.yaw) * o.speed, -Math.cos(o.yaw) * o.speed);
+      if (me) look(me.pos.x, me.pos.y, me.pos.z, 2.0, me.len || 4.5, me.vel.x, me.vel.z);
+      if (walker) look(walker.x, walker.y, walker.z, 1.6, 0.6);
+      for (const p of this.peds) if (p.flee > 0 || p.down > 0) look(p.pos.x, p.pos.y, p.pos.z, 1.4, 0.6);
       // a red light ahead: the stop line is a car standing still
-      const sd = this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed);
+      // (none on an expressway or up on a deck: those are the street's, under it)
+      const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z)) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed);
       if (sd < 80 && sd - 1.2 < gap) { gap = sd - 1.2; lead = 0; }
       // ---- the way ahead: how fast the bends let us go, and the end of a dead end
       let vCap = c.vmax, turnAt = -1, turn = 0;
@@ -651,12 +658,12 @@ export class StreetLife {
   park(c) { c.live = false; c.group.visible = false; c.fresh = true; }
 
   // something frightening at (x, z): the people around run away, scream, cower, or get their phones out
-  panic(x, z, r = 20, skip = null) {
+  panic(x, z, r = 20, skip = null, y = null) {
     let n = 0;
     for (const p of this.peds) {
       if (p === skip || p.down > 0 || (p.scared || 0) > 0) continue;
       const rx = p.pos.x - x, rz = p.pos.z - z, d = Math.hypot(rx, rz);
-      if (d > r) continue;
+      if (d > r || !level(y, p.pos.y)) continue;
       const k = Math.random();
       p.srcX = x; p.srcZ = z;
       if (k < 0.55 || d < 4) {
@@ -699,16 +706,16 @@ export class StreetLife {
     }
   }
   // standing people within r of (x, z): who would see a crime there
-  witnesses(x, z, r = 30) {
+  witnesses(x, z, y = null, r = 30) {
     let n = 0;
-    for (const p of this.peds) if (p.down <= 0 && Math.hypot(p.pos.x - x, p.pos.z - z) < r) n++;
+    for (const p of this.peds) if (p.down <= 0 && level(y, p.pos.y) && Math.hypot(p.pos.x - x, p.pos.z - z) < r) n++;
     return n;
   }
   // the nearest moving traffic car within r of (x, z)
-  nearestTraffic(x, z, r = 4) {
+  nearestTraffic(x, z, r = 4, y = null) {
     let best = null, bd = r;
     for (const c of this.cars) {
-      if (!c.live) continue;
+      if (!c.live || !level(y, c.pos.y)) continue;
       const d = Math.hypot(c.pos.x - x, c.pos.z - z) - c.len * 0.25;
       if (d < bd) { bd = d; best = c; }
     }
@@ -734,12 +741,13 @@ export class StreetLife {
       p.flee = 5; p.fleeX = lx * side; p.fleeZ = lz * side; p.scared = 9;
     }
     audio.scream(1);
-    this.panic(c.pos.x, c.pos.z, 16);
+    this.panic(c.pos.x, c.pos.z, 16, null, c.pos.y);
     return { type: c.type, paint, pos: c.pos.clone(), yaw: c.yaw };
   }
 
   // your car against a traffic car: three circles each
   bump(me, c, npc = false) {
+    if (!level(me.pos.y, c.pos.y)) return;
     const r = 1.0;
     const mf = [Math.sin(me.yaw), -Math.cos(me.yaw)], cf = [Math.sin(c.yaw), -Math.cos(c.yaw)];
     for (const a of [-0.3, 0, 0.3]) for (const b of [-0.3, 0, 0.3]) {
@@ -757,8 +765,8 @@ export class StreetLife {
         me.vel.x -= 1.4 * vn * nx; me.vel.z -= 1.4 * vn * nz; me.vel.multiplyScalar(0.8);
         if (-vn > 4 && !npc) {
           me.crash = Math.min(1, -vn / 20); haptic(-vn > 12 ? 'heavy' : 'medium'); c.shove.x -= nx * -vn * 0.15; c.shove.z -= nz * -vn * 0.15;
-          if (c.type === 'police' && Math.abs(me.inThrottle || 0) > 0.1) this.view.police?.crime('cop', c.pos.x, c.pos.z); // (not when shoved into one)
-          if (-vn > 9) this.panic(c.pos.x, c.pos.z, 22);
+          if (c.type === 'police' && Math.abs(me.inThrottle || 0) > 0.1) this.view.police?.crime('cop', c.pos.x, c.pos.z, c.pos.y); // (not when shoved into one)
+          if (-vn > 9) this.panic(c.pos.x, c.pos.z, 22, null, c.pos.y);
         }
         c.stun = Math.max(c.stun, 3 + Math.min(5, -vn * 0.3));
         c.speed = 0;
@@ -788,7 +796,7 @@ export class StreetLife {
         if (p.down <= 0) { p.push.set(p.pos.x, 0, p.pos.z); p.spin = 0; p.back = true; }
       } else {
         // a car bearing down: jump clear; your car arriving at speed: knocked over
-        if (me && Math.abs(me.speed) > 3) {
+        if (me && Math.abs(me.speed) > 3 && level(me.pos.y, p.pos.y)) {
           const rx = p.pos.x - me.pos.x, rz = p.pos.z - me.pos.z, d = Math.hypot(rx, rz);
           const sp = Math.abs(me.speed);
           if (d < me.len * 0.5 + 0.5) {
@@ -796,8 +804,8 @@ export class StreetLife {
             p.spin = 0; haptic('medium');
             p.cower = p.film = 0;
             audio.scream(1);
-            this.panic(p.pos.x, p.pos.z, 26, p);
-            this.view.police?.crime('ped', p.pos.x, p.pos.z);
+            this.panic(p.pos.x, p.pos.z, 26, p, p.pos.y);
+            this.view.police?.crime('ped', p.pos.x, p.pos.z, p.pos.y);
           } else if (d < 9 + sp * 0.4 && p.flee <= 0) {
             const vx = me.vel.x / sp, vz = me.vel.z / sp, along = rx * vx + rz * vz;
             const lat = rx * -vz + rz * vx;
@@ -839,7 +847,7 @@ export class StreetLife {
       }
       p.gait = p.down > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
       this.moment(p, this.clock);
-      if (this.osm.plateau?.below(p.pos.x, p.pos.z, p.pos.y)) continue; // (nobody walks in the expressway's cut or tunnel)
+      if (this.osm.plateau?.below(p.pos.x, p.pos.z, p.pos.y)) { this.peds.splice(i, 1); continue; } // (nobody walks in the expressway's cut or tunnel)
       R.draw(p);
     }
     // people the jobs put on the street (a fare waving at the kerb, a crew, a passenger walking off)

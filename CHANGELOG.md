@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-22
+
+### Fixed
+- **No more crimes through the floor.** Racing through the tunnel or along a viaduct "ran over" people on the street above or below, and brought the police with it. People, cars, police, near misses, crashes and carjackings now count only on your own level.
+- Expressway traffic no longer stops for the red lights of the street under it, or for cars on it, and you can't be booked for running one from up there.
+- **No more concrete walls standing in the lanes of raised roads.** Where a slip road is mapped partly on top of a highway, its side wall ran down the highway's lanes and cars drove straight through it. Raised roads now have walls only at their real edges and between opposite directions, and the walls you see there are solid.
+- Race courses move over to the clear lanes where a slip road's wall stands in part of the highway.
+- **Map tiles fit together exactly.** Everywhere on Earth each tile was drawn 0.11% too big, so streets and buildings overlapped by about 2 m at its far edges, and roads crossing from one tile to the next didn't quite line up.
+- **The racing line and the expressway's traffic keep to the middle of the lanes** through Shibuya. They ran up to 3 m to one side, beside the barrier.
+
 ## [0.12.0] - 2026-12-22
 
 ### Added
@@ -626,7 +636,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.10.0...v0.11.0

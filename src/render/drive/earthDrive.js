@@ -477,6 +477,40 @@ function routeFrom(start, carYaw, height, banned, near, total = 2600, spacing = 
   return { gates, len, path, on, ys };
 }
 
+// On a wide road something may stand in part of it (a slip road climbing away beside a highway, its wall over the inside
+// lane): the course moves across to the clear lanes there, easing over and back
+const DODGE = [0, 1.5, -1.5, 3, -3, 4.5, -4.5];
+function roundWalls(view, { path, on, ys }) {
+  const n = path.length / 2, off = new Float32Array(n), run = [0], posts = [];
+  let cx = Infinity, cz = Infinity, any = false;
+  const dir = (i) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = path[b * 2] - path[a * 2], dz = path[b * 2 + 1] - path[a * 2 + 1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+  const free = (i, o) => {
+    const ax = path[i * 2], az = path[i * 2 + 1], ex = path[i * 2 + 2] - ax, ez = path[i * 2 + 3] - az, L = Math.hypot(ex, ez), m = Math.max(1, Math.ceil(L / 3));
+    for (let k = 0; k <= m; k++) for (const w of [-1.1, 0, 1.1]) {
+      const u = k / m, x = ax + ex * u - (ez / (L || 1)) * (o + w), z = az + ez * u + (ex / (L || 1)) * (o + w), y = ys[i] + (ys[i + 1] - ys[i]) * u;
+      for (const c of posts) if (x > c.min.x && x < c.max.x && z > c.min.z && z < c.max.z && c.min.y < y + 1.4 && c.max.y > y + 0.2 && insidePoly(c.poly, x, z)) return false;
+    }
+    return true;
+  };
+  for (let i = 0; i + 1 < n; i++) {
+    run.push(run[i] + Math.hypot(path[i * 2 + 2] - path[i * 2], path[i * 2 + 3] - path[i * 2 + 1]));
+    const r = on[i + 1];
+    if ((r.cls !== 'motorway' && r.cls !== 'trunk') || r.hw < 5.5) continue;
+    if (Math.hypot(path[i * 2] - cx, path[i * 2 + 1] - cz) > 40) { cx = path[i * 2]; cz = path[i * 2 + 1]; posts.length = 0; view.osm.postsNear(cx, cz, 66, posts); }
+    if (free(i, 0)) continue;
+    const o = DODGE.find((v) => Math.abs(v) <= r.hw - 1.6 && free(i, v));
+    if (o) { any = true; for (const j of [i, i + 1]) if (Math.abs(o) > Math.abs(off[j])) off[j] = o; }
+  }
+  if (!any) return;
+  const P = path.slice();
+  for (let i = 0; i < n; i++) {
+    let o = off[i];
+    for (const s of [-1, 1]) for (let j = i + s; j >= 0 && j < n && Math.abs(run[j] - run[i]) < 60; j += s) { const v = off[j] * (1 - Math.abs(run[j] - run[i]) / 60); if (Math.abs(v) > Math.abs(o)) o = v; }
+    if (o) { const [dx, dz] = dir(i); P[i * 2] -= dz * o; P[i * 2 + 1] += dx * o; }
+  }
+  for (let i = 0; i < P.length; i++) path[i] = P[i];
+}
+
 // Driven in the mind before the flag drops: along the course on the surfaces as they are, from the car's own height.
 // Returns where it first goes wrong, { i: index of the path point, x, z }: off on to another level (two ramps mapped one
 // over the other), up a step, or into something standing in the lane; null when it's clean all the way
@@ -547,7 +581,7 @@ export class EarthDrive {
     const fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = Math.sin(c.yaw);
     const fast = Math.abs(c.speed) > 15;
     for (const t of life.cars) {
-      if (!t.live) continue;
+      if (!t.live || Math.abs(t.pos.y - c.pos.y) > 2.6) continue; // (not one on the road over or under yours)
       const dx = t.pos.x - c.pos.x, dz = t.pos.z - c.pos.z;
       const along = dx * fx + dz * fz, side = Math.abs(dx * rx + dz * rz);
       const reach = (t.len || 4.4) / 2 + c.len / 2;
@@ -735,7 +769,9 @@ export class EarthDrive {
     const near = (x, z) => { const o = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const l = grid.get((Math.floor(x / C) + i) * 65536 + Math.floor(z / C) + j); if (l) o.push(...l); } return o; };
     let best = null;
     for (let k = 0; k < 40; k++) {
-      const R = routeFrom(start, c.yaw, height, banned, near), bad = tryCourse(this.view, R, c.pos.y);
+      const R = routeFrom(start, c.yaw, height, banned, near);
+      roundWalls(this.view, R);
+      const bad = tryCourse(this.view, R, c.pos.y);
       if (bad) { // (its clean part, by the gates it passes)
         let l = 0; const far = []; for (let i = 0; i < bad.i; i += 2) l += Math.hypot(R.path[i + 2] - R.path[i], R.path[i + 3] - R.path[i + 1]);
         for (const g of R.gates) if (far.length < Math.floor(l / 180)) far.push(g);
