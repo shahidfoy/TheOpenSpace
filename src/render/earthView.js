@@ -1096,7 +1096,7 @@ export class EarthView {
     // over water: the bed under it, unless a bridge, a quay or a road crosses there (at or above the water)
     const w = this.water?.at(x, z, _wat);
     if (w) return s != null && s > w.base - 0.25 ? s : w.bed;
-    if (s === undefined) return g + (this.osm?.surfaceLift(x, z) || 0); // streets here not indexed yet: the estimate
+    if (s === undefined) return (hint > g + 1.5 ? this.osm.deckGuess(x, z, hint) : null) ?? g + (this.osm?.surfaceLift(x, z) || 0); // streets here not indexed yet: the estimate
     return s ?? g;
   }
 
