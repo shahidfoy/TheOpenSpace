@@ -556,7 +556,7 @@ export class OsmLayer {
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
       }
       const base = t.base[i];
-      out[i] = { kind: 'solid', poly, min: new THREE.Vector3(x0, base + (b.fpMin[i] || -4), z0), max: new THREE.Vector3(x1, base + b.fpH[i], z1), t, bi: i };
+      out[i] = { kind: 'solid', poly, open: this.hall ||= (x, z, y) => this.rail.hallAt(x, z, y), min: new THREE.Vector3(x0, base + (b.fpMin[i] || -4), z0), max: new THREE.Vector3(x1, base + b.fpH[i], z1), t, bi: i };
     }
     return out;
   }

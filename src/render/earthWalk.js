@@ -230,7 +230,7 @@ export class EarthWalk {
     // (a building opened over a road, b.open: below the opening it is not there)
     const cars = this.view.osm?.rail?.trains?.carsNear(head.x, head.z) || [];
     const inCar = (x, y, z) => cars.some(([cx, cz, c, s, w, l, y0, y1]) => y > y0 && y < y1 && Math.abs((x - cx) * c - (z - cz) * s) < w && Math.abs((x - cx) * s + (z - cz) * c) < l);
-    const within = (b, x, y, z) => y > b.min.y && y < b.max.y && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && insidePoly(b.poly, x, z) && !(b.open && y < (b.open(x, z) ?? -Infinity));
+    const within = (b, x, y, z) => y > b.min.y && y < b.max.y && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && insidePoly(b.poly, x, z) && !(b.open && y < (b.open(x, z, y) ?? -Infinity));
     // (on a platform inside the station's own building, which the survey has in a dozen pieces: they are no walls to the
     // camera there. It sat in your head)
     const hall = this.view.osm?.rail?.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.1) != null && this.cols.some((b) => within(b, head.x, head.y, head.z));

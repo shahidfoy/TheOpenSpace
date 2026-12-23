@@ -24,6 +24,7 @@ import { Scramble, LOOKS, FRAMES } from './scramble.mjs';
 import { frameLine, nearLine, clipAbove, buildFrame } from './frame.mjs';
 import { dressBridge, splitTowers } from './bridgeDetail.mjs';
 import { Carve } from './carve.mjs';
+import { RAILWAY, RAIL_CLEAR } from './rail-shibuya.mjs';
 import { Signage, nearCore } from './signage.mjs';
 import { Shopfronts } from './shopfronts.mjs';
 import { buildExpressway } from './expressway.mjs';
@@ -207,6 +208,13 @@ await eachFeature('tran_3dtiles_lod3', ({ P, tri, attr }) => {
   const kind = ROAD[attr('tran:function')] || 1;
   if (kind === 1 || kind === 2) carve.road(P, tri);
 });
+// and the railway, with its own headroom: the station's buildings stood solid across its tracks and platforms
+const rails = new Carve(RAIL_CLEAR);
+let railGone = 0;
+for (let i = 0; i + 1 < RAILWAY.length; i++) {
+  const P = [RAILWAY[i], RAILWAY[i + 1]].flatMap(([x, z, y, x2, z2, y2]) => [x, y, z, x2, y2, z2]);
+  rails.road(P, [0, 1, 2, 1, 3, 2]);
+}
 const signage = new Signage();
 const shops = new Shopfronts(LANES); // (the lanes' shop fronts: shopfronts.mjs)
 const street = new StreetDetail(); // (kerbs, gutters, grates, lamps, rails off the survey's roads: streetDetail.mjs) // (rooftop billboards and blade signs: signage.mjs) // (what the survey leaves out at the crossing: scramble.mjs)
@@ -309,7 +317,8 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
     const nv = P.length / 3, cols = new Float32Array(nv * 5);
     for (const v of new Set(tri)) cols.set(col(v), v * 5);
     cols.w = 5;
-    const cut = carve.mesh(P, N, tri, [cols]);
+    let cut = carve.mesh(P, N, tri, [cols]);
+    { const c0 = cut?.extra[0] || cols; c0.w = 5; cut = rails.mesh(cut?.P || P, cut?.N || N, cut?.tri || tri, [c0]) || cut; }
     if (cut) addTris(C.bldg, cut.P, cut.N, cut.tri, bi, (v) => { const c = cut.extra[0].slice(v * 5, v * 5 + 5); return [Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), Math.max(1, Math.round(c[3])) * (c[3] > 0 ? 1 : 0), c[4] > 0.5 ? 1 : 0]; });
     else addTris(C.bldg, P, N, tri, bi, col);
   }
@@ -425,7 +434,9 @@ await eachFeature('brid_3dtiles_lod2', ({ P, N, tri }) => {
     }
     const cut = nearSpan(t) ? carve.mesh(P, N, t, [], true) : null;
     // dressed as what it is: decks, stairs, railings, towers, the expressway (bridgeDetail.mjs)
-    const M = cut ? { P: cut.P, N: cut.N, tri: [...cut.tri, ...keepT] } : { P, N, tri: [...t, ...keepT] };
+    let M = cut ? { P: cut.P, N: cut.N, tri: [...cut.tri, ...keepT] } : { P, N, tri: [...t, ...keepT] };
+    const way = rails.cutOut(M.P, M.N, M.tri); // (off the railway: a shaft stood across a platform)
+    if (way) { M = way; railGone += way.gone; }
     for (const q of dressBridge(M, groundAt)) addTris(chunks[c].brid, q.P, q.N, q.I, q.code);
   }
 });
@@ -549,6 +560,8 @@ for (const p of street.build(quads.filter((q) => q.code === 10).map((q) => [(q.c
     }
   }
   console.log(`spans: ${spans.map((S) => S.id).join(', ')}: ${cols} columns, ${lamps} soffit lights`);
+  console.log(`railway: ${railGone} bridge pieces cut away`);
+  console.log(`railway: ${rails.lifted} points lifted, ${rails.open.size} m² open`);
   console.log(`carve: ${carve.lifted} points lifted off the carriageways, ${carve.open.size} m² open`);
 }
 for (const q of quads) { // the bars and stop lines, flat on the road: street furniture codes 10 / 11
@@ -651,7 +664,7 @@ const meta = {
   source: '「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成',
   sourceUrl: 'https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025',
   licence: 'PDL1.0 (compatible with CC BY 4.0)',
-  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lanes: LANES, shops: shopItems.items, lights: street.lights, open: carve.cells(), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
+  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lanes: LANES, shops: shopItems.items, lights: street.lights, open: carve.cells(), rail: rails.cells().map((c) => c.join(',')).join(' '), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
 };
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
 await buildExpressway(SRC, OUT); // (expressway.json: Route 3's cross-sections, for src/render/osm/expressway.js)
