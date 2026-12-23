@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray } from './meshCells.js';
+import { TOP, cutHalls, hall, letGo, moved, reached } from './hallCut.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
 //  · steel rails on concrete sleepers along every surface and elevated track, catenary masts where it's electrified,
@@ -794,9 +795,69 @@ export class Railways {
         (this.cells ||= []).push([m, g]);
       }
     }
-    const open = floors.filter((f) => f.plat && !f.under).map((f) => { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (const q of f.P) { b[0] = Math.min(b[0], q.x); b[1] = Math.max(b[1], q.x); b[2] = Math.min(b[2], q.z); b[3] = Math.max(b[3], q.z); } return { f, b }; });
-    t.rail = { tracks, floors, stations, grid, halls: open };
+    t.rail = { tracks, floors, stations, grid, halls: this.hallsOf(tracks, floors) };
+    yield* this.openHalls(t, g);
     this.ver++;
+  }
+
+  // what is open in a surface station (hallCut.js): over each platform and the tracks beside it, and along those tracks
+  // for as far again as a station building may reach past the platform's end
+  hallsOf(tracks, floors) {
+    const out = floors.filter((f) => f.plat && !f.under).map((f) => hall(f.P, f.N, f.y, f.lo - 4.2, f.hi + 4.2)), n = out.length, PAST = 60;
+    if (!n) return out;
+    for (const T of tracks) {
+      if (T.tunnel || T.sub === 'monorail' || T.sub === 'tram') continue;
+      const P = T.P, by = P.map((q, i) => out.some((H, k) => k < n && q.x > H.b[0] && q.x < H.b[1] && q.z > H.b[2] && q.z < H.b[3] && H.y.some((y, m) => Math.abs(y - T.y[i] - 1) < 1 && Math.hypot(H.P[m].x - q.x, H.P[m].z - q.z) < 14)));
+      if (!by.includes(true)) continue;
+      const N = normals(P);
+      let a = -1;
+      const near = P.map((q) => P.some((p, k) => by[k] && Math.abs(p.s - q.s) < PAST));
+      for (let i = 0; i <= P.length; i++) {
+        if (i < P.length && near[i]) { if (a < 0) a = i; continue; }
+        if (a >= 0 && i - a > 1) out.push(hall(P.slice(a, i), N.slice(a, i), T.y.slice(a, i).map((y) => y + 1), -2.2, 2.2));
+        a = -1;
+      }
+    }
+    return out;
+  }
+  // the tile's buildings cut open along its halls, and along those of the tiles round it (a station by a tile's edge:
+  // its building may lie in the next one)
+  *openHalls(t, g) {
+    const L = this.layer, S = t.S, b = t.data?.b, round = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const n = (dx || dz) && L.tiles.get(`${t.x + dx}/${t.y + dz}`); if (n?.mesh) round.push([n, dx, dz]); }
+    const within = (H) => H.b[0] < S && H.b[1] > 0 && H.b[2] < S && H.b[3] > 0;
+    if (t.cutWait) {
+      const halls = (t.halls = t.rail.halls.slice());
+      t.cutWith = new Set();
+      for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
+      const MM = mats();
+      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall });
+      letGo(g, L.wallMat);
+      if (t.facade) t.facade.at = null;
+      // what stood on a roof that was opened, or in the way on the ground (items: type, x, z, turn, scale, seed; on a
+      // roof its height and building in the last two)
+      const I = t.data.rd?.items;
+      if (halls.length && I) {
+        const out = [];
+        for (let i = 0; i + 5 < I.length; i += 6) {
+          if ((i & 4095) === 0) yield;
+          const up = I[i] === 16 || I[i] === 17 || I[i] === 35, x = I[i + 1], z = I[i + 2];
+          if (halls.some((H) => x > H.b[0] - 1 && x < H.b[1] + 1 && z > H.b[2] - 1 && z < H.b[3] + 1)) {
+            const y = up ? (t.base?.[I[i + 5]] ?? 0) + I[i + 4] : L.ground(t.x, t.y, x / S, z / S) + 1, h = this.hallIn(t, x, z, y);
+            if (h != null && y < h) continue;
+          }
+          for (let k = 0; k < 6; k++) out.push(I[i + k]);
+        }
+        if (out.length < I.length) { t.data.rd.items = Float32Array.from(out); t.posts = new Map(); }
+      }
+    }
+    t.cutWait = false;
+    // (and one of those built before this: once more, if ours reach into its buildings)
+    if (t.rail.halls.length) for (const [n, dx, dz] of round) {
+      if (n.cutWait || !n.base || n.cutWith?.has(t.key)) continue;
+      const own = t.rail.halls.map((H) => moved(H, -dx * S, -dz * S)).filter(within);
+      if (own.length && reached(n.data?.b, n.base, own).size) { (n.cutWith ||= new Set()).add(t.key); n.hz = -1; }
+    }
   }
 
   // ----------------------------------------------------------------- queries (scene space)
@@ -828,20 +889,24 @@ export class Railways {
   // platform), or null. A building mapped over them is a roof, not a block: it pushed whoever stood inside out onto the line
   // (y: whose feet, wheels or eyes: under a raised station the street's walls stand)
   hallAt(x, z, y = Infinity) {
-    const W = 10;
     for (const t of this.layer.tiles.values()) {
       if (!t.mesh || !t.rail?.halls?.length || !t.box || x < t.box[0] || x > t.box[1] || z < t.box[2] || z > t.box[3]) continue;
-      const [lx, lz] = this.local(t, x, z);
-      for (const { f, b } of t.rail.halls) {
-        if (lx < b[0] - W || lx > b[1] + W || lz < b[2] - W || lz > b[3] + W) continue;
-        for (let i = 0; i + 1 < f.P.length; i++) {
-          const p = f.P[i], q = f.P[i + 1], ex = q.x - p.x, ez = q.z - p.z, u = ((lx - p.x) * ex + (lz - p.z) * ez) / (ex * ex + ez * ez || 1);
-          if (u < -0.12 || u > 1.12) continue;
-          const o = (lx - p.x - ex * u) * f.N[i][0] + (lz - p.z - ez * u) * f.N[i][1];
-          if (o < f.lo - 4.2 || o > f.hi + 4.2) continue;
-          const h = f.y[i] + (f.y[i + 1] - f.y[i]) * Math.max(0, Math.min(1, u));
-          if (y > h - 3) return h + 4.6;
-        }
+      const [lx, lz] = this.local(t, x, z), h = this.hallIn(t, lx, lz, y);
+      if (h != null) return h;
+    }
+    return null;
+  }
+  // the same at a point in a tile's own metres, for its halls and those that reach in from the tiles round it
+  hallIn(t, lx, lz, y = Infinity) {
+    for (const H of t.halls || t.rail?.halls || []) {
+      if (lx < H.b[0] - 1 || lx > H.b[1] + 1 || lz < H.b[2] - 1 || lz > H.b[3] + 1) continue;
+      for (let i = 0; i + 1 < H.P.length; i++) {
+        const p = H.P[i], q = H.P[i + 1], ex = q.x - p.x, ez = q.z - p.z, u = ((lx - p.x) * ex + (lz - p.z) * ez) / (ex * ex + ez * ez || 1);
+        if (u < -0.12 || u > 1.12) continue;
+        const o = (lx - p.x - ex * u) * H.N[i][0] + (lz - p.z - ez * u) * H.N[i][1];
+        if (o < H.lo || o > H.hi) continue;
+        const h = H.y[i] + (H.y[i + 1] - H.y[i]) * Math.max(0, Math.min(1, u));
+        if (y > h - 3) return h + TOP;
       }
     }
     return null;
@@ -855,7 +920,7 @@ export class Railways {
   // carry on with the tile in hand for ms milliseconds; true once it's done
   runJob(ms) {
     const end = performance.now() + (this.layer.filling ? 60 : ms);
-    try { do { if (this.job.run.next().done) { this.job = null; return true; } } while (performance.now() < end); } catch (e) { console.warn('rail', e); this.job = null; return true; }
+    try { do { if (this.job.run.next().done) { this.job = null; return true; } } while (performance.now() < end); } catch (e) { console.warn('rail', e); this.job.t.cutWait = false; this.job = null; return true; }
     return false;
   }
   update(dt, info, camPos) {

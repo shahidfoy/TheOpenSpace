@@ -148,6 +148,11 @@ export class FacadeKit {
     const put = (name, x, y, z, rot, sx, tint, sy = 1) => {
       const list = F.P[name];
       if (!list || list[0].count >= cap[name]) return false;
+      // (nothing in a station's hall, cut out of the building: hallCut.js. A ledge is as long as its wall: tried along it)
+      if (this.open && t.halls?.length) {
+        const half = name === 'of_ledge' ? sx / 2 : 0, n = half ? Math.ceil(half / 3) : 0, c = Math.cos(rot), s = Math.sin(rot);
+        for (let k = -n; k <= n; k++) { const u = n ? (k / n) * half : 0, h = this.open(t, x + c * u, z - s * u, y + 2.5); if (h != null && y < h) return false; }
+      }
       this._q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot);
       this._m.compose(this._p.set(x, y, z), this._q, this._s.set(sx, sy, 1));
       for (const m of list) {

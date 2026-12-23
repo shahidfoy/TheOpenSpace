@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.5] - 2026-12-23
+
+### Fixed
+- **Station platforms are clear of the buildings mapped over them.** At most surface stations walls and shops stood across the platforms and tracks (at Shinagawa you were in the middle of a bookshop). They are open now from end to end, with a ceiling where the building goes on above and a wall where it goes on beside.
+
 ## [0.15.4] - 2026-12-23
 
 ### Removed
@@ -738,7 +743,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.4...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.5...HEAD
+[0.15.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.4...v0.15.5
 [0.15.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.3...v0.15.4
 [0.15.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.2...v0.15.3
 [0.15.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.1...v0.15.2
