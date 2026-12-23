@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lean } from './lean.js';
 import { dropTowers, smoothSteps } from './groundClean.js';
 import { PLATEAU_CREDIT } from '../data/plateau.js';
 import { makeSky } from './sky.js';
@@ -251,9 +252,10 @@ function pump() {
     if (t.wanted) loadTile(t);
     else CACHE.delete(t.key);
   }
-  if (CACHE.size > 420) {
+  const most = lean() ? 150 : 420; // (the tiles you have passed over: each its photo and heights)
+  if (CACHE.size > most) {
     const old = [...CACHE.values()].filter((t) => !t.wanted && t.loaded).sort((a, b) => a.used - b.used);
-    for (const t of old.slice(0, CACHE.size - 380)) { t.tex?.dispose(); CACHE.delete(t.key); }
+    for (const t of old.slice(0, CACHE.size - most + 40)) { t.tex?.dispose(); CACHE.delete(t.key); }
   }
 }
 

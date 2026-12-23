@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-23
+
+### Changed
+- **Much less memory, above all on phones.** Standing in Shibuya on a phone takes about 1.8 GB in place of 3; after a long drive, 2 GB in place of 4 and rising. Characters', cars' and the city's shapes and pictures are no longer kept twice, and going home to Eden lets the city go.
+
+### Fixed
+- **The game no longer grows the further you travel.** Every new district left its railway behind in memory for good.
+- **Switching apps on a phone.** If the phone takes the graphics chip away meanwhile, the game saves and starts itself again, in place of a black screen.
+- An error when the district a train stood in was let go.
+
 ## [0.15.1] - 2026-12-23
 
 ### Fixed
@@ -710,7 +720,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.2...HEAD
+[0.15.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.0...v0.14.1

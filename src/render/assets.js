@@ -1,3 +1,4 @@
+import { fitTextures } from './lean.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { upgrade } from './materials.js';
@@ -18,19 +19,19 @@ export async function loadAssets(timeoutMs = 15000, onProgress) {
   const base = `${import.meta.env.BASE_URL}models/`;
   let done = 0;
   const all = Promise.all(NAMES.map((n) => loader.loadAsync(`${base}${n}.glb`)
-    .then((g) => { ASSETS[n] = upgrade(g.scene); })
+    .then(async (g) => { await fitTextures(g.scene); ASSETS[n] = upgrade(g.scene); })
     .catch((e) => console.warn(`model ${n} failed, using procedural fallback`, e))
     .finally(() => onProgress?.(++done / NAMES.length))));
   const skins = Promise.all(SKINNED.map((n) => Promise.all([loader.loadAsync(`${base}${n}.glb`), fetch(`${base}${n}.json`).then((r) => r.json())])
     .then(([gltf, meta]) => {
       // the player mech sheds its back fins and belt (see mech/trimMech.js)
       if (n === 'mech_player') { try { trimMechPlayer(gltf); } catch (e) { console.warn('mech trim failed', e); } }
-      SKIN[n] = { gltf, meta };
+      return fitTextures(gltf.scene).then(() => { SKIN[n] = { gltf, meta }; });
     })
     .catch((e) => console.warn(`skinned model ${n} failed, using procedural fallback`, e))));
   // the player's mech frames come as the artists' files and are rigged here (mech/frames.js)
   const frames = Promise.all([['mech_x12', buildX12], ['mech_omega', buildOmega]].map(([n, build]) => loader.loadAsync(`${base}${n}.glb`)
-    .then((gltf) => { const a = build(gltf); if (a) SKIN[n] = a; })
+    .then(async (gltf) => { await fitTextures(gltf.scene); const a = build(gltf); if (a) SKIN[n] = a; })
     .catch((e) => console.warn(`mech frame ${n} failed`, e))));
   await Promise.race([Promise.all([all, skins, frames]), new Promise((r) => setTimeout(r, timeoutMs))]);
   draco.dispose();

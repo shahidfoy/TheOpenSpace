@@ -31,6 +31,7 @@ import { Hud, fmtDur } from './ui/hud.js';
 import { dropLoader } from './ui/dropLoader.js';
 import { eden } from './sim/eden.js';
 import { paintShip } from './render/eden/livery.js';
+import { lean, setLean } from './render/lean.js';
 
 // Quality tiers. ULTRA pushes the device: MSAA, full-res bloom, high DPR, adaptive resolution.
 const QUALITY = {
@@ -72,6 +73,7 @@ async function boot() {
     state, renderer, mode: 'local', dev: params.has('dev'),
     quality: QUALITY[savedQ] ? savedQ : (/Android|iPhone|iPad/i.test(navigator.userAgent) || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600) ? 'mobile' : 'ultra'),
   };
+  setLean(app.quality);
   app.input = createInput(app);
 
   progress(0.2, 'LOADING HANGAR');
@@ -166,7 +168,7 @@ async function boot() {
   tg?.onEvent?.('viewportChanged', resize);
 
   app.setQuality = (q) => {
-    app.quality = q;
+    app.quality = q; setLean(q);
     try { localStorage.setItem('openspace_quality', q); } catch {}
     app.surfaceView.applyQuality();
     app.earthView.applyQuality?.();
@@ -222,6 +224,7 @@ async function boot() {
       const got = S.deposit(state, 'earth', app.earthView.debris.take());
       setTimeout(() => app.hud.toast(`Delivered ${Math.round(got)} t of re-entry salvage to Eden`, 'good'), 900);
     }
+    if (app.flight === 'earth' && m !== 'earth' && m !== 'map' && lean()) app.earthView.osm.release();
     if (app.flight === 'surface' && m !== 'surface' && m !== 'map') {
       if (app.surfaceView.cargoTotal()) app.surfaceView.unload();
       app.surfaceView.leave();
@@ -347,6 +350,10 @@ async function boot() {
 
   addEventListener('visibilitychange', () => { if (document.hidden) { lastCloud = 0; app.save(); } });
   addEventListener('pagehide', () => app.save());
+  // the graphics chip taken from the page (a phone does it to one left in the background): everything drawn is gone, and
+  // most of it is no longer in memory to send again. Saved, and started afresh when the chip is back
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); app.save(); });
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
 
   const bootEl = document.getElementById('boot');
   bootEl.classList.add('done');

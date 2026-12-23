@@ -1,3 +1,4 @@
+import { closeTextures, fitTextures, gpuOnlySkinned, lean } from '../lean.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -339,7 +340,7 @@ function cleanFace(scene) {
 }
 
 const templates = new Map(); // key -> Promise<template>
-async function buildTemplate(entry, small = false) {
+async function buildTemplate(entry) {
   const loader = new GLTFLoader();
   loader.register((p) => new VRMLoaderPlugin(p));
   const [gltf, pack, loco] = await Promise.all([loader.loadAsync(BASE + entry.file), loadVrmPack(), loadPack('loco')]);
@@ -374,6 +375,7 @@ async function buildTemplate(entry, small = false) {
   // one draw for the whole ink line, and one for the whole shadow (instead of one per material for each)
   mergeInk(vrm.scene);
   shadowProxy(vrm.scene);
+  for (const o of [...vrm.scene.children]) if (o._binds) vrm.scene.remove(o); // (its expressions, each holding the face's shapes as they were: 7 MB a model, and the crowd keeps a neutral face)
   // normalized -> raw: raw.q = A · n.q · B (three-vrm's VRMHumanoidRig.update, with its rest rotations folded)
   const rig = vrm.humanoid._normalizedHumanBones;
   const animated = new Set();
@@ -421,26 +423,20 @@ async function buildTemplate(entry, small = false) {
   const ankle = vrm.humanoid.getRawBoneNode('leftFoot')?.getWorldPosition(_v).y ?? 0.08, toes = vrm.humanoid.getRawBoneNode('leftToes')?.getWorldPosition(_v).y ?? 0.02;
   let lite = null;
   try { lite = await buildLite(vrm.scene); } catch (e) { console.warn('npc lite build failed', e); }
-  if (small) try { await shrinkTextures(vrm.scene, 512); } catch (e) { console.warn('npc textures not shrunk', e); }
+  if (lean()) { // (folds pressed into the cloth, too fine for a phone's screen)
+    const gone = new Set();
+    vrm.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.normalMap) { gone.add(m.normalMap.source.data); m.normalMap = null; m.needsUpdate = true; } });
+    for (const im of gone) im?.close?.();
+  }
+  await fitTextures(vrm.scene, 384);
   const tpl = { entry, v1, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
     rFore: vrm.humanoid.getRawBoneNode('rightLowerArm')?.name, head: vrm.humanoid.getRawBoneNode('head')?.name };
   if (lite) tpl.lite = { ...tpl, scene: lite.scene, liteMat: lite.mat, tris: lite.tris, isLite: true };
   return tpl;
 }
-// On a phone the crowd's pictures are cut to this many pixels a side: at 1024 the whole cast took 2 GB, and as much
-// again on the graphics chip, for people a few centimetres tall. (Before any is sent to the GPU)
-async function shrinkTextures(scene, max) {
-  const all = new Map(); // each picture → the textures that show it
-  const of = (t) => { const im = t?.isTexture && t.source?.data; if (im?.width && Math.max(im.width, im.height) > max) { if (!all.has(im)) all.set(im, new Set()); all.get(im).add(t); } };
-  scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { if (!m) continue; for (const k in m) of(m[k]); for (const k in m.uniforms || {}) of(m.uniforms[k]?.value); } });
-  for (const [im, ts] of all) {
-    const k = max / Math.max(im.width, im.height), w = Math.max(1, Math.round(im.width * k)), h = Math.max(1, Math.round(im.height * k));
-    const s = await createImageBitmap(im, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    for (const t of ts) { t.source.data = s; t.needsUpdate = true; }
-    im.close?.();
-  }
-}
-// (and only some of the cast walks the streets there: ten of them, others each time you play)
+// (on a phone the crowd's pictures are cut to 384 pixels: at 1024 the whole cast took 2 GB, and as much again on the
+// graphics chip, for people a few centimetres tall)
+// And only some of the cast walks the streets there: ten of them, others each time you play
 let few = null;
 const FEW = 5; // of each sex
 function someOf(pool) {
@@ -448,8 +444,8 @@ function someOf(pool) {
   return pool.filter((e) => few.has(e));
 }
 export const __template = (e) => template(e); // (QA hooks: build a template, make a figure)
-function template(entry, small = false) {
-  if (!templates.has(entry.key)) templates.set(entry.key, buildTemplate(entry, small).then((t) => { t.ready = true; entry.tpl = t; return t; }).catch((e) => { console.warn('npc vrm', entry.file, e); entry.failed = true; return null; }));
+function template(entry) {
+  if (!templates.has(entry.key)) templates.set(entry.key, buildTemplate(entry).then((t) => { t.ready = true; entry.tpl = t; return t; }).catch((e) => { console.warn('npc vrm', entry.file, e); entry.failed = true; return null; }));
   return templates.get(entry.key);
 }
 
@@ -480,9 +476,17 @@ function sendTextures(tpl, renderer) {
     };
     tpl.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m) of(m); });
     if (tpl.liteMat) of(tpl.liteMat);
+    tpl.maps = new Set();
+    tpl.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.map) tpl.maps.add(m.map); });
     tpl.unsent = [...seen].filter((t) => t.image && !t.isRenderTargetTexture);
   }
-  if (tpl.unsent.length) renderer.initTexture(tpl.unsent.pop());
+  if (tpl.unsent.length) {
+    const t = tpl.unsent.pop();
+    if (tpl.maps.has(t)) albedoGain({ map: t }); // (how bright it is, which the recolour asks of its picture: while the page still has it)
+    renderer.initTexture(t);
+    // (all there: the page's own copies go)
+    if (!tpl.unsent.length && !tpl.isLite) { closeTextures(tpl.scene); gpuOnlySkinned(tpl.scene); }
+  }
   return !tpl.unsent.length;
 }
 
@@ -754,7 +758,7 @@ export class NearCrowd {
       this.warmTotal = pool.length; this.warmed = 0; // (how far along: the drop's loading screen waits on the first two)
       (async () => {
         for (const e of pool) {
-          const t = await template(e, this.phone).catch(() => null);
+          const t = await template(e).catch(() => null);
           this.warmed++;
           await new Promise((r) => setTimeout(r, 400));
           // one figure of each ready and waiting, its shaders compiled ahead (no hitch when the first one walks up)
@@ -782,7 +786,7 @@ export class NearCrowd {
   // (not the one you're playing: its look key is the crowd key and then its hair, 'ao:gal:')
   isMe(e) { const me = this.view.walk?.ch?.key; return !!me && (me === e.key || me.startsWith(e.key + ':')); }
   pool() { const all = POOL.filter((e) => !this.isMe(e) && !e.failed); return this.phone ? someOf(all) : all; }
-  get phone() { const q = this.view.app?.quality; return q === 'mobile' || q === 'low'; }
+  get phone() { return lean(); }
   eligible(s) { return !!s.look && !(s.down > 0) && this.enabled && !(this.lite && (s.weapon || s.mask)); }
 
   // PeopleRenderer.draw asks first: true means this tier (or the distant one) draws s. donor: the near figure
@@ -905,7 +909,7 @@ export class NearCrowd {
     const L = c.look;
     const entry = this.entryFor(L);
     if (!entry) return false;
-    if (!entry.tpl) { template(entry, this.phone); return false; } // still loading: stays instanced for now
+    if (!entry.tpl) { template(entry); return false; } // still loading: stays instanced for now
     const tpl = this.lite ? entry.tpl.lite : entry.tpl;
     if (!tpl) return false;
     if (!tpl.unsent || tpl.unsent.length) { // (drawn as one of the crowd meanwhile)

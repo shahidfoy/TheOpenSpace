@@ -8,6 +8,7 @@ import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray } from './meshCells.js';
+import { gpuOnlyAll, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 
@@ -153,6 +154,18 @@ export class OsmLayer {
     t.state = 'ready';
   }
 
+  // home from Earth on a phone: the streets are let go, not kept for a next visit (they are fetched again on the way down,
+  // behind the drop's loading screen)
+  release() {
+    this.view.life?.clear();
+    this.building = this.propsJob = null;
+    this.dropSigns(); this.sign.job = null; this.sign.none = false; this.sign.origin = null;
+    for (const t of this.tiles.values()) { if (t.mesh) this.unbuild(t); t.data = null; }
+    this.tiles.clear(); // (one still on its way finds no place here: onTile)
+    this.urban.cx = null;
+    this.roadVer = (this.roadVer || 0) + 1;
+  }
+
   // the built-up mask of the tiles around (cx, cy) in one texture (mercator rect: x0, y0, size; see the terrain)
   updateUrban(cx, cy) {
     const U = this.urban, R = 2, W = (2 * R + 1) * UM;
@@ -264,7 +277,7 @@ export class OsmLayer {
     }
     this.updateUrban(cx, cy);
     // drop meshes that left the ring; forget their data a while later
-    let nb = 0, nt = 0, loading = 0, propsBuilt = false, propsWant = 0, propsHave = 0, kitBuilt = 0;
+    let nb = 0, nt = 0, loading = 0, propsBuilt = false, tubesBuilt = false, propsWant = 0, propsHave = 0, kitBuilt = 0;
     // how far detail is drawn, by quality (phones default to HIGH): small street furniture (bikes, bins, cones,
     // signs: under 2.5 m) only near you, and at street level the farthest building tiles not at all
     const q = this.view.app?.quality || 'ultra';
@@ -313,6 +326,12 @@ export class OsmLayer {
               const cd = cc.half ? Math.hypot(Math.max(0, Math.abs(camPos.x - c.x - cc.x) - cc.half), Math.max(0, Math.abs(camPos.z - c.z - cc.z) - cc.half))
                 : Math.hypot(camPos.x - c.x - cc.x, camPos.z - c.z - cc.z);
               cg.visible = cd < propFar;
+              // its cables' tubes: made as you come near (one cell a frame), let go behind you
+              if (cg.userData.wires?.length) {
+                const T = cg.userData.tubes;
+                if (!T && cd < smallFar && !tubesBuilt) { tubesBuilt = true; this.props.wireTubes(cg); }
+                else if (T && cd > smallFar + 100) { cg.remove(T); T.geometry.dispose(); cg.userData.tubes = null; }
+              }
               if (cg.visible) for (const m of cg.children) {
                 if (m.userData.small == null) { const g = m.geometry; if (!g) { m.userData.small = false; continue; } g.boundingBox || g.computeBoundingBox(); m.userData.small = g.boundingBox.max.y - g.boundingBox.min.y < 2.5; }
                 let vis = !m.userData.small || cd < smallFar;
@@ -329,9 +348,9 @@ export class OsmLayer {
         }
         continue;
       }
-      if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); t.mesh = null; t.props = null; t.kit = null; if (t.state === 'built') t.state = 'ready'; t.hz = -1; this.roadVer = (this.roadVer || 0) + 1; }
-      if (t.slim && t.state !== 'loading') { this.tiles.delete(key); continue; } // (its drawing data is gone: fetched afresh if you come back)
-      if (t.state !== 'loading' && performance.now() - t.used > 60000) this.tiles.delete(key);
+      if (t.mesh) { this.unbuild(t); if (t.state === 'built') t.state = 'ready'; t.hz = -1; this.roadVer = (this.roadVer || 0) + 1; }
+      if (t.slim && t.state !== 'loading') { this.tiles.delete(key); t.data = null; continue; } // (its drawing data is gone: fetched afresh if you come back)
+      if (t.state !== 'loading' && performance.now() - t.used > 60000) { this.tiles.delete(key); t.data = null; }
     }
     Object.assign(this.info, { tiles: nt, buildings: nb, loading });
     this.propsWant = propsWant; this.propsHave = propsHave;
@@ -353,6 +372,13 @@ export class OsmLayer {
     if (rd) for (const k of ['pos', 'geo', 'uv', 'rd', 'jn', 'mg', 'rise', 'riseC', 'drop', 'deck', 'crossings', 'items0']) rd[k] = null;
   }
 
+  // a tile's mesh, and all that was made from it, gone. (All of it: a train's last stop, a car's road or a station's list
+  // of stops may still point at the tile, and through it held everywhere you had been, 80 MB a district)
+  unbuild(t) {
+    this.facade?.drop(t);
+    this.group.remove(t.mesh); this.dispose(t.mesh);
+    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.base = t.rise = null;
+  }
   dispose(m) {
     m.traverse((o) => {
       if (o.isInstancedMesh) o.dispose(); // instance buffers; the prop geometry itself is shared
@@ -404,7 +430,7 @@ export class OsmLayer {
     }
     let cap = 0;
     for (const [, I] of parts) cap += I.length / 3;
-    const tri = new Float32Array(cap * 9), own = new Int32Array(cap), at = new Int32Array(cap * 4); // at: the cells each lies in
+    const tri = new Uint32Array(cap * 3), own = new Int32Array(cap), at = new Int32Array(cap * 4); // at: the cells each lies in
     let n = 0, ci = Infinity, cj = Infinity, di = -Infinity, dj = -Infinity;
     for (const [P, I, bid, K] of parts) {
       for (let k = 0; k < I.length; k += 3) {
@@ -415,10 +441,7 @@ export class OsmLayer {
         const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
         const ny = uz * vx - ux * vz, nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
         if (ny * ny < 0.09 * (nx * nx + ny * ny + nz * nz) || ny === 0) continue; // walls and steep faces aren't stood on
-        const o = n * 9;
-        tri[o] = ax; tri[o + 1] = ay; tri[o + 2] = az;
-        tri[o + 3] = bx; tri[o + 4] = by; tri[o + 5] = bz;
-        tri[o + 6] = cx; tri[o + 7] = cy; tri[o + 8] = cz;
+        tri[n * 3] = a; tri[n * 3 + 1] = b; tri[n * 3 + 2] = c; // (where its corners are in the points: a roof's, or a street's)
         own[n] = bid ? bid[I[k]] : -1;
         const i0 = Math.floor(Math.min(ax, bx, cx) / C), i1 = Math.floor(Math.max(ax, bx, cx) / C);
         const j0 = Math.floor(Math.min(az, bz, cz) / C), j1 = Math.floor(Math.max(az, bz, cz) / C);
@@ -437,7 +460,7 @@ export class OsmLayer {
     const list = new Uint32Array(off[w * h]), fill = off.slice();
     for (let q = 0; q < n; q++) for (let i = at[q * 4]; i <= at[q * 4 + 1]; i++) for (let j = at[q * 4 + 2]; j <= at[q * 4 + 3]; j++) list[fill[(i - ci) * h + j - cj]++] = q;
     yield;
-    t.surf = { mesh, ci, cj, w, h, off, list, tri: tri.slice(0, n * 9), own: own.slice(0, n) }; // (sized for every triangle; most are walls and steep faces)
+    t.surf = { mesh, ci, cj, w, h, off, list, tri: tri.slice(0, n * 3), own: own.slice(0, n), roofs: parts.find((q) => q[2])?.[0], streets: parts.find((q) => !q[2])?.[0] }; // (sized for every triangle; most are walls and steep faces)
   }
   // the heights of the surfaces drawn at (x, z) in a tile, for one building (bi) or the streets (bi = -1)
   // (false: not known yet)
@@ -448,16 +471,16 @@ export class OsmLayer {
     const x = co * dx - sn * dz, z = sn * dx + co * dz; // (in the tile)
     const i = Math.floor(x / 8) - s.ci, j = Math.floor(z / 8) - s.cj;
     if (!(i >= 0 && j >= 0 && i < s.w && j < s.h)) return true;
-    const T = s.tri, c = i * s.h + j;
+    const T = s.tri, V = bi < 0 ? s.streets : s.roofs, c = i * s.h + j;
     for (let q = s.off[c]; q < s.off[c + 1]; q++) {
       const ti = s.list[q];
       if (s.own[ti] !== bi) continue;
-      const o = ti * 9, ax = T[o], az = T[o + 2], bx = T[o + 3], bz = T[o + 5], cx = T[o + 6], cz = T[o + 8];
+      const a = T[ti * 3], b = T[ti * 3 + 1], e = T[ti * 3 + 2], ax = V[a], az = V[a + 2], bx = V[b], bz = V[b + 2], cx = V[e], cz = V[e + 2];
       const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
       if (Math.abs(d) < 1e-9) continue;
       const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
       if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
-      visit(l1 * T[o + 1] + l2 * T[o + 4] + l3 * T[o + 7] + m.position.y);
+      visit(l1 * V[a + 1] + l2 * V[b + 1] + l3 * V[e + 1] + m.position.y);
     }
     return true;
   }
@@ -840,6 +863,7 @@ export class OsmLayer {
     yield;
     if (tileInZone(t.x, t.y)) yield* this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
+    gpuOnlyAll(props); // (its wires)
     t.mesh.add(props);
     t.props = props;
   }
@@ -853,6 +877,11 @@ export class OsmLayer {
     let work = 0;
     for (const o of all) {
       if ((++work & 63) === 0) yield;
+      if (o.userData.wires) { // (the cables of its cell, not made yet: those inside the zone, end to end, left out)
+        const W = o.userData.wires, out = [], on = (x, z) => this.plateau.surveyed(latOfRow(t.y + z / S), lonOfCol(t.x + x / S));
+        for (let i = 0; i < W.length; i += 8) if (!(on(W[i], W[i + 2]) && on(W[i + 3], W[i + 5]))) for (let q = 0; q < 8; q++) out.push(W[i + q]);
+        o.userData.wires = Float32Array.from(out);
+      }
       if (o.isInstancedMesh) {
         let cut = 0;
         for (let i = 0; i < o.count; i++) {
@@ -1200,13 +1229,13 @@ export class OsmLayer {
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(b.nrm, 3));
+      geo.setAttribute('normal', packedNormals(b.nrm));
       geo.setAttribute('uv', new THREE.BufferAttribute(b.uv, 2));
       geo.setAttribute('color', new THREE.BufferAttribute(b.col, 3));
       geo.setAttribute('aFac', new THREE.BufferAttribute(b.fac, 4));
       geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd, 2));
       geo.setIndex(new THREE.BufferAttribute(b.idx, 1));
-      for (const m of yield* cellSteps(geo, this.wallMat, 5)) { m.castShadow = m.receiveShadow = true; g.add(m); }
+      for (const m of yield* cellSteps(geo, this.wallMat, 5)) { m.castShadow = m.receiveShadow = true; m.geometry.index.onUpload(freeArray); g.add(m); }
     }
     if (rd && rd.idx.length) {
       const n = rd.pos.length / 3;
@@ -1282,14 +1311,14 @@ export class OsmLayer {
         walkCount = this.cutExpress(t, geo, cls, S, walkCount);
       }
       // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road
-      const nrm = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) nrm[i * 3 + 1] = 1;
-      geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      const nrm = new Int8Array(n * 4);
+      for (let i = 0; i < n; i++) nrm[i * 4 + 1] = 127;
+      geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 4, true));
       // sidewalks first (drawn under the roads where they cross a junction), then the carriageways
       geo.addGroup(0, walkCount, 1);
       geo.addGroup(walkCount, geo.index.count - walkCount, 0);
       yield;
-      for (const m of yield* cellSteps(geo, [this.roadMat, this.walkMat], 5)) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
+      for (const m of yield* cellSteps(geo, [this.roadMat, this.walkMat], 5)) { m.receiveShadow = true; m.renderOrder = 1; m.geometry.index.onUpload(freeArray); g.add(m); } // (the tile's data has the whole index)
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)

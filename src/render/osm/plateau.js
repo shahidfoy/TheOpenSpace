@@ -4,7 +4,8 @@ import { propMaterial, roadMaterial, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { roofKit } from './roofKit.js';
-import { cellMeshes, gpuOnly } from './meshCells.js';
+import { cellMeshes } from './meshCells.js';
+import { gpuOnly, gpuOnlyAll, packedNormals } from '../lean.js';
 import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
@@ -254,12 +255,14 @@ export class Plateau {
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
       if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group); }
+      gpuOnlyAll(z.group); // (before any of it is drawn: let go as it reaches the GPU)
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
       const todo = meta.chunks.slice();
       const next = async () => { for (let c; (c = todo.shift()); ) z.chunks.push(this.buildChunk(z, await unpack(base + c.file))); };
       await Promise.all([next(), next()]);
       this.extras(z, meta);
+      gpuOnlyAll(z.group); // (what came since)
       z.state = 'ready';
       console.info(`PLATEAU ${z.Z.id}: ${z.chunks.length} chunks, ${z.chunks.reduce((s, c) => s + c.buildings, 0)} buildings`);
     } catch (e) {
@@ -455,7 +458,7 @@ export class Plateau {
     for (const M of meshes) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(M.pos, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(M.nrm, 3));
+      geo.setAttribute('normal', packedNormals(M.nrm));
       geo.setAttribute('color', new THREE.BufferAttribute(M.col, 3));
       if (M.road) {
         geo.setAttribute('uv', new THREE.BufferAttribute(M.road.uv, 2));
@@ -486,11 +489,11 @@ export class Plateau {
       m.receiveShadow = true;
       m.castShadow = M.kind === 'bldg' || M.kind === 'prop' || M.kind === 'struct';
       if (m.castShadow) C.casters.push(m);
-      gpuOnly(geo); // (180 MB of Shibuya, on the GPU already)
+      gpuOnly(geo); // (280 MB of Shibuya, on the GPU already)
       z.group.add(m);
     }
     const ivy = this.ivy(pieces, head.x0 * 7 + head.z0 * 13);
-    if (ivy) { z.group.add(ivy); C.ivy = ivy; }
+    if (ivy) { gpuOnlyAll(ivy); z.group.add(ivy); C.ivy = ivy; }
     const q = this.view.app?.quality;
     C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' ? 0.4 : q === 'medium' ? 0.7 : 1);
     if (C.roof) z.group.add(C.roof);

@@ -200,7 +200,7 @@ export class Trains {
   stopsOnPiece(t0, T0) {
     let n = this.rw.ver * 100; for (const t of this.rw.layer.tiles.values()) if (t.mesh && t.rail) n++;
     if (T0.calls?.n !== n) T0.calls = { n, list: this.findStops(t0, T0) };
-    return T0.calls.list.slice();
+    return T0.calls.list.filter((o) => o.t.mesh);
   }
   findStops(t0, T0) {
     const L = { t: t0, T: T0 }, out = [], P = new THREE.Vector3();
@@ -530,6 +530,8 @@ export class Trains {
     if (!this.added) { this.rw.layer.group.add(this.group); this.added = true; }
     dt = Math.min(dt, 0.1);
     const q = this.rw.view.app?.quality || 'ultra', max = info.agl < 900 || this.rider ? MAX[q] ?? 6 : 0;
+    // (a tile let go, or built afresh, takes the trains on it along: before anything asks where they are)
+    for (let k = this.list.length - 1; k >= 0; k--) { const R = this.list[k]; if (R.legs.some((L) => !L.t.mesh || L.t.rail !== L.rail)) { if (R === this.rider) this.onLost?.(R); this.group.remove(R.g); this.list.splice(k, 1); } }
     this.spawnT -= dt;
     if (this.spawnT <= 0 && this.list.length < max) { this.spawnT = 0.25; this.spawn(cam); }
     if (!this.rider && max && (this.callT = (this.callT ?? 3) - dt) <= 0) { this.callT = 2; this.call(cam, max); }
