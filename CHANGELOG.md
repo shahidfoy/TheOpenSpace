@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-23
+
+### Fixed
+- **Shibuya station has a proper hall.** The surveyed station building stood solid across the platforms and tracks. They are clear now from one end to the other, under a ceiling, and the station looks as it did from outside.
+- **You stay on the platform at Harajuku** and other stations with a building mapped over them. It pushed you out onto the line.
+- Ivy no longer hangs in the air where a building was opened.
+
 ## [0.15.2] - 2026-12-23
 
 ### Changed
@@ -720,7 +727,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.3...HEAD
+[0.15.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.2...v0.15.3
 [0.15.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.1...v0.15.0

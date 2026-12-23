@@ -158,6 +158,34 @@ export class Carve {
     }
     return { P: Pn, N: Nn, tri: keep, extra: En };
   }
+  // a bridge's walls and decks where they stand in the way itself, from lo over it up to hi: cut out, in pieces about a
+  // metre across (nothing comes up in their place, as a building's floor does). Returns { P, N, tri }, or null
+  cutOut(P, N, tri, lo = 0.5, hi = this.clear - 0.5) {
+    const Pn = Array.from(P), Nn = Array.from(N), mid = new Map(), out = [], stack = [];
+    let gone = 0;
+    const split = (a, b) => {
+      const k = a < b ? a + '_' + b : b + '_' + a;
+      if (!mid.has(k)) { mid.set(k, Pn.length / 3); for (let e = 0; e < 3; e++) { Pn.push((Pn[a * 3 + e] + Pn[b * 3 + e]) / 2); Nn.push((Nn[a * 3 + e] + Nn[b * 3 + e]) / 2); } }
+      return mid.get(k);
+    };
+    for (let t = 0; t < tri.length; t += 3) stack.push([tri[t], tri[t + 1], tri[t + 2], 0]);
+    while (stack.length) {
+      const [a, b, c, d] = stack.pop(), at = (e) => [Pn[a * 3 + e], Pn[b * 3 + e], Pn[c * 3 + e]];
+      const X = at(0), Y = at(1), Z = at(2), y0 = Math.min(...Y), y1 = Math.max(...Y);
+      if (!this.near(Math.min(...X), Math.max(...X), Math.min(...Z), Math.max(...Z))) { out.push(a, b, c); continue; }
+      const x = (X[0] + X[1] + X[2]) / 3, z = (Z[0] + Z[1] + Z[2]) / 3, y = (Y[0] + Y[1] + Y[2]) / 3;
+      const L = (p, q) => Math.hypot(Pn[p * 3] - Pn[q * 3], Pn[p * 3 + 1] - Pn[q * 3 + 1], Pn[p * 3 + 2] - Pn[q * 3 + 2]);
+      const e = [[a, b, c, L(a, b)], [b, c, a, L(b, c)], [c, a, b, L(c, a)]].sort((u, v) => v[3] - u[3])[0];
+      if (e[3] > 1.2 && d < 16) {
+        // (is any of it in the way? its corners, the middles of its edges and its own)
+        let hit = false;
+        for (const [wa, wb, wc] of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [1 / 3, 1 / 3, 1 / 3]]) if (this.levels(wa * X[0] + wb * X[1] + wc * X[2], wa * Z[0] + wb * Z[1] + wc * Z[2]).some((r) => y1 > r + lo && y0 < r + hi)) { hit = true; break; }
+        if (hit) { const m = split(e[0], e[1]); stack.push([e[0], m, e[2], d + 1], [m, e[1], e[2], d + 1]); continue; }
+      } else if (this.levels(x, z).some((r) => y > r + lo && y < r + hi)) { gone++; continue; }
+      out.push(a, b, c);
+    }
+    return gone ? { P: Pn, N: Nn, tri: out, gone } : null;
+  }
   // the opened cells for the meta: [i, j, y (0.1 m)] runs
   cells() { return [...this.open].map(([k, y]) => { const [i, j] = k.split(',').map(Number); return [i, j, Math.round(y * 10) / 10]; }); }
 }

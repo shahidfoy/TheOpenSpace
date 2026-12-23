@@ -794,7 +794,8 @@ export class Railways {
         (this.cells ||= []).push([m, g]);
       }
     }
-    t.rail = { tracks, floors, stations, grid };
+    const open = floors.filter((f) => f.plat && !f.under).map((f) => { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (const q of f.P) { b[0] = Math.min(b[0], q.x); b[1] = Math.max(b[1], q.x); b[2] = Math.min(b[2], q.z); b[3] = Math.max(b[3], q.z); } return { f, b }; });
+    t.rail = { tracks, floors, stations, grid, halls: open };
     this.ver++;
   }
 
@@ -822,6 +823,28 @@ export class Railways {
       }
     }
     return best;
+  }
+  // a surface station's platforms and the tracks beside them, at (x, z): how high it is open there (4.6 m over the
+  // platform), or null. A building mapped over them is a roof, not a block: it pushed whoever stood inside out onto the line
+  // (y: whose feet, wheels or eyes: under a raised station the street's walls stand)
+  hallAt(x, z, y = Infinity) {
+    const W = 10;
+    for (const t of this.layer.tiles.values()) {
+      if (!t.mesh || !t.rail?.halls?.length || !t.box || x < t.box[0] || x > t.box[1] || z < t.box[2] || z > t.box[3]) continue;
+      const [lx, lz] = this.local(t, x, z);
+      for (const { f, b } of t.rail.halls) {
+        if (lx < b[0] - W || lx > b[1] + W || lz < b[2] - W || lz > b[3] + W) continue;
+        for (let i = 0; i + 1 < f.P.length; i++) {
+          const p = f.P[i], q = f.P[i + 1], ex = q.x - p.x, ez = q.z - p.z, u = ((lx - p.x) * ex + (lz - p.z) * ez) / (ex * ex + ez * ez || 1);
+          if (u < -0.12 || u > 1.12) continue;
+          const o = (lx - p.x - ex * u) * f.N[i][0] + (lz - p.z - ez * u) * f.N[i][1];
+          if (o < f.lo - 4.2 || o > f.hi + 4.2) continue;
+          const h = f.y[i] + (f.y[i + 1] - f.y[i]) * Math.max(0, Math.min(1, u));
+          if (y > h - 3) return h + 4.6;
+        }
+      }
+    }
+    return null;
   }
   // is someone at (x, y, z) below the street, and if so on a floor? (keeps walkers inside the passages)
   below(x, z, y) {

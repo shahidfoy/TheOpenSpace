@@ -242,6 +242,7 @@ export class Plateau {
       z.meta = meta;
       // where the converter opened the buildings over a carriageway (carve.mjs): 1 m cells → the opening's top
       z.open = new Map((meta.open || []).map(([i, j, y]) => [i * 65536 + j, y]));
+      for (const c of (meta.rail || '').split(' ')) { if (!c) continue; const [i, j, y] = c.split(',').map(Number), k = i * 65536 + j; z.open.set(k, Math.max(y, z.open.get(k) ?? -Infinity)); } // (and over the railway: the station's hall)
       z.ground = await unpack(base + 'ground.bin', true);
       levelOpenGround(z.ground);
       z.levels = new Map();
@@ -492,7 +493,7 @@ export class Plateau {
       gpuOnly(geo); // (280 MB of Shibuya, on the GPU already)
       z.group.add(m);
     }
-    const ivy = this.ivy(pieces, head.x0 * 7 + head.z0 * 13);
+    const ivy = this.ivy(pieces, head.x0 * 7 + head.z0 * 13, z.open);
     if (ivy) { gpuOnlyAll(ivy); z.group.add(ivy); C.ivy = ivy; }
     const q = this.view.app?.quality;
     C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' ? 0.4 : q === 'medium' ? 0.7 : 1);
@@ -632,8 +633,10 @@ export class Plateau {
 
   // green walls on the surveyed buildings (src/render/veg/wallGrowth.js): ivy up from the pavement on some of their
   // walls, vines down from the roof edge on others, one mesh per chunk
-  ivy(pieces, seed) {
+  ivy(pieces, seed, open = null) {
     if (!pieces?.length) return null;
+    // (none where a wall was opened over a road or the railway: it hung there on nothing)
+    const gone = (x, z, base) => { for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) { const y = open?.get(Math.floor(x + a) * 65536 + Math.floor(z + b)); if (y != null && y > base + 1) return true; } return false; };
     const q = this.view.app?.quality || 'ultra', share = q === 'ultra' ? 1 : q === 'high' ? 0.75 : 0.45;
     const B = new Builder(), R = growthRng(seed | 0);
     const o = new THREE.Vector3(), along = new THREE.Vector3(), out = new THREE.Vector3();
@@ -663,6 +666,7 @@ export class Plateau {
         const w = Math.min(L - 1, 4 + R() * 9), u = R() * (L - w);
         along.set(dx, 0, dz); out.set(nx, 0, nz);
         o.set(ax + dx * u + nx * 0.12, p.base - 0.05, az + dz * u + nz * 0.12);
+        if ([0, 0.25, 0.5, 0.75, 1].some((f) => gone(o.x + dx * w * f, o.z + dz * w * f, p.base))) continue;
         budget--;
         if (climb) ivyClimb(B, R, { o, along, out, w, h: Math.min(H - 0.3, 3 + R() * 9), cover: 1, size: 1.75, dense: 0.32 });
         else ivyDrape(B, R, { o: o.clone(), along, out, w, h: H, reach: 0.2 + R() * 0.3, size: 1.5, dense: 0.4 });

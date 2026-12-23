@@ -58,7 +58,7 @@ export class StreetParkour extends Parkour {
         const e = nearestEdge(b.poly, p.x, p.z);
         if (!inside && e.d >= R) continue;
         // a building opened over a road (b.open): under the opening, here or at the wall you'd touch, walk on
-        if (b.open) { const o = b.open(inside ? p.x : e.cx, inside ? p.z : e.cz); if (o != null && p.y + this.H <= o) continue; }
+        if (b.open) { const o = b.open(inside ? p.x : e.cx, inside ? p.z : e.cz, p.y); if (o != null && p.y + this.H <= o) continue; }
         // the top here: the drawn roof over this point (a pitched roof's slope, inside a parapet), else the wall tops
         const roof = inside ? this.roof(b, p.x, p.z) : null;
         const top = roof ?? b.max.y;
