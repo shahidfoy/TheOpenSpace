@@ -100,6 +100,7 @@ export class StreetParkour extends Parkour {
       for (const b of boxes) {
         const inside = insidePoly(b.poly, p.x, p.z);
         if (!inside && nearestEdge(b.poly, p.x, p.z).d >= R * 0.6) continue;
+        if (b.open) { const o = b.open(p.x, p.z, p.y); if (o != null && p.y + this.H <= o) continue; } // (opened there: no roof to stand on)
         const top = (inside ? this.roof(b, p.x, p.z) : null) ?? b.max.y, dy = p.y - top;
         if (dy >= -0.05 && dy <= (wasGrounded && this.state !== 'climb' ? 0.35 : 0.05)) { ground = true; p.y = top; v.y = 0; break; }
       }

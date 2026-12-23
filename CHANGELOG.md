@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-23
+
+### Added
+- **Stairs up to elevated stations.** From the Chicago L to Tokyo's viaducts, a stair with the station's name over it goes up from the pavement to nearly every raised platform: through an opening in the platform, or over a footbridge beside it. It keeps clear of the roads, the other tracks and the water, and has a passage through any building in its way. Its glass sides hold you.
+
+### Fixed
+- A station mapped twice no longer gets a second platform laid over its first.
+- You no longer stand on a building's roof where it has been cut open for a station.
+
 ## [0.15.6] - 2026-12-23
 
 ### Fixed
@@ -753,7 +762,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.6...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.6...v0.16.0
 [0.15.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.5...v0.15.6
 [0.15.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.4...v0.15.5
 [0.15.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.3...v0.15.4
