@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-22
+
+### Added
+- **Trains call at Shibuya, Shinjuku and every other surface station.** Each track through a station has its platform where there is room for one; before, a station had a single one, and most trains ran straight through. Wait on a platform and a train comes, usually within 40 seconds.
+
+### Changed
+- **Phones use far less memory.** Ten of the crowd's characters walk the streets there, others each time you play, with smaller textures.
+- Bigger buttons for the phone, the radio and your vehicles on a touch screen.
+
+### Fixed
+- **Touch controls on big phones held sideways, and on tablets.** They had the desktop's layout, with nothing to steer by.
+- **EXIT CAR, BOARD and the camera button can be reached with a phone on its side.** They lay under the driving panel.
+- The sign inside a train names the station it will really stop at.
+- The camera no longer sits inside a train, or in your head on a station platform.
+- The radio's banner covered the minimap on a phone.
+
 ## [0.14.1] - 2026-12-22
 
 ### Fixed
@@ -689,7 +705,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.12.5...v0.13.0

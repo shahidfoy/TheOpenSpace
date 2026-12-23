@@ -151,7 +151,7 @@ b, strong { font-weight: 600; }
 .mapbar.open .legend .chev { transform: rotate(-135deg); margin: 4px 2px 0; }
 .cyber-label small { font-size: inherit; }
 /* phones: map bar shows the view picker + a one-line summary; tap it for layers, options and the full legend */
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   .legend { order: 1; max-width: min(300px, 100%); }
   .mapbar .opt { order: 2; }
   .mapbar:not(.open) .opt { display: none !important; }
@@ -161,7 +161,7 @@ b, strong { font-weight: 600; }
   .mapbar .seg button { flex: none; }
   .cyber-label small { display: none; }
 }
-@media (min-width: 900px) {
+@media (min-width: 900px) and (min-height: 521px), (min-width: 900px) and (pointer: fine) {
   #ui .legend .lg-head { pointer-events: none; }
   .legend .lg-sum, .legend .chev { display: none; }
 }
@@ -448,6 +448,7 @@ b, strong { font-weight: 600; }
 .radio-banner b { font-family: var(--mono); font-size: 20px; letter-spacing: 0.12em; color: var(--tone); text-shadow: 0 0 18px var(--tone); }
 .radio-banner i { font-style: normal; font-family: var(--mono); font-size: 11px; opacity: 0.7; letter-spacing: 0.1em; }
 .radio-banner span { font-size: 12.5px; opacity: 0.9; }
+@media (max-width: 899px) and (orientation: portrait) { .radio-banner { top: calc(env(safe-area-inset-top, 0px) + 226px); } } /* (under the minimap and the wanted stars) */
 @keyframes tin { from { opacity: 0; transform: translateY(-8px); } }
 
 .overlay { position: absolute; inset: 0; display: none; place-items: center; padding: 20px; background: radial-gradient(ellipse at 50% 40%, rgba(10,14,20,0.55), rgba(0,0,0,0.88)); z-index: 10; }
@@ -480,7 +481,7 @@ b, strong { font-weight: 600; }
 .fade.go { animation: flash 0.8s ease-out; }
 @keyframes flash { 0% { opacity: 0; } 40% { opacity: 1; background: #0a0e14; } 100% { opacity: 0; } }
 
-@media (min-width: 900px) {
+@media (min-width: 900px) and (min-height: 521px), (min-width: 900px) and (pointer: fine) {
   .top { right: auto; width: 460px; background: none; }
   .sheet { left: auto; right: 16px; width: 440px; bottom: 84px; max-height: 78%; border: 1px solid var(--line-2); }
   .nav { left: 50%; right: auto; transform: translateX(-50%); width: 540px; bottom: 12px; }
@@ -496,8 +497,20 @@ b, strong { font-weight: 600; }
   .mode-earth .zone { top: auto; bottom: 124px; }
 }
 
+/* a tablet: the desktop's layout, with the stick and the buttons under your thumbs, and what sat there lifted over them.
+   (Phones: every "phone" rule here is for a narrow screen, or a touch screen on its side: a big phone is 930 wide then, and
+   had the desktop's layout, with nothing to steer by) */
+@media (pointer: coarse) and (min-width: 900px) and (min-height: 521px) {
+  .controls .joy { display: block; }
+  .controls .btns { display: grid; }
+  .earthnav { bottom: calc(var(--bot) + 228px); }
+  .readout { bottom: 236px; }
+  .land, .fuel, .craft-swap, .hangar-btn { bottom: 290px; }
+  .mode-earth .cam-view { bottom: 380px; }
+}
+
 /* ---------- phones: keep the flight view clear ---------- */
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   /* resources live in BASE and on the map; while flying they're noise */
   .mode-pilot:not(.mode-map) .res-row { display: none; }
   /* objective: one line (tap it for the full text) */
@@ -522,25 +535,25 @@ b, strong { font-weight: 600; }
   .bracket .b-lab { width: 120px; font-size: 10px; }
   .toasts { top: calc(var(--top) + 96px); }
 }
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   /* EXIT SHIP (left) and DESCEND (right) share a row: each gets at most half of it */
   .mode-pilot .land { max-width: calc(50% - 18px); padding: 7px 10px; font-size: 10.5px; text-align: right; }
   .mode-pilot .land small { display: block; font-size: 9px; font-weight: 400; letter-spacing: 0.06em; }
   .mode-pilot .craft-swap { max-width: calc(50% - 18px); }
 }
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   /* "climb above 80 km" is only a hint: on phones show the button once it does something */
   .mode-earth .land:disabled { display: none; }
   /* data credits: one line, tap to read them all (attribution stays on screen) */
   .attrib { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: auto; bottom: calc(var(--bot) + 64px); }
   .attrib.open { white-space: normal; background: rgba(6,8,11,0.85); padding: 6px 8px; z-index: 5; }
 }
-@media (min-width: 900px) {
+@media (min-width: 900px) and (min-height: 521px), (min-width: 900px) and (pointer: fine) {
   /* Earth flight: the Nav panel sits where the camera chip normally is; lift the chip above it */
   .mode-earth .cam-view { bottom: 344px; }
 }
 /* ---------- phones: smaller, lighter controls (more of the view left clear) ---------- */
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   .top { padding: calc(var(--top) + 6px) 8px 0; gap: 4px; }
   .loc-k { font-size: 8.5px; }
   .loc-n { font-size: 13px; }
@@ -594,7 +607,7 @@ b, strong { font-weight: 600; }
 .mode-surface .hold.up, .mode-surface .hold.boost, .mode-surface .hold.heavy { grid-column: 2; }
 .mode-surface .hold.mine { grid-column: 3; }
 .mode-surface .hold.arc { grid-column: 3; }
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   .mode-surface .controls .btns { grid-template-columns: 44px 48px 68px; }
 }
 
@@ -646,7 +659,7 @@ b, strong { font-weight: 600; }
 @keyframes ah-pulse { 50% { filter: brightness(1.15); } }
 .ah-keys { position: absolute; left: 50%; bottom: calc(var(--bot) + 76px); transform: translateX(-50%); font-size: 10px; letter-spacing: 0.08em; color: var(--dim); white-space: nowrap; background: rgba(6,8,11,0.5); padding: 3px 8px; }
 #ui:has(.arena-hud.on) .goal, #ui:has(.arena-hud.on) .res-row { display: none; }
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   .ah-panel { width: 190px; top: calc(var(--top) + 54px); }
   #ui .ah-start { bottom: calc(var(--bot) + 270px); font-size: 12px; padding: 10px 16px; }
   .ah-combo b { font-size: 34px; }
@@ -700,7 +713,7 @@ b, strong { font-weight: 600; }
 .sh-close { margin-top: 14px; padding: 8px 18px; font-family: var(--mono); letter-spacing: 0.2em; color: var(--text); background: transparent; border: 1px solid var(--line-2); cursor: pointer; }
 @media (max-width: 640px) { .sh-help { display: none; } .sh-card { width: 120px; } }
 /* phones: BOARD / EXIT SHIP (.craft-swap) owns the row at --bot + 236px, so ENTER <station> stacks above it */
-@media (max-width: 899px) { .enter-ship { bottom: calc(var(--bot) + 300px); min-width: 0; padding: 7px 10px; font-size: 11px; } }
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) { .enter-ship { bottom: calc(var(--bot) + 300px); min-width: 0; padding: 7px 10px; font-size: 11px; } }
 .sh-btns { position: absolute; top: calc(var(--top) + 118px); right: 12px; display: grid; gap: 8px; pointer-events: auto; }
 .sh-btn { padding: 8px 12px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; color: var(--text); background: rgba(10,14,22,0.7); border: 1px solid var(--line-2); border-left: 2px solid var(--ice); clip-path: var(--cut); cursor: pointer; }
 .sh-btn[hidden] { display: none; }
@@ -830,7 +843,7 @@ b, strong { font-weight: 600; }
   border: 2px solid rgba(255,209,102,0.85); box-shadow: 0 0 0 3px rgba(10,12,20,0.55), 0 6px 18px rgba(0,0,0,0.35); pointer-events: none; }
 .mode-street .radar { display: block; }
 .mode-street .res-row, .mode-street .goal { display: none; }
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   .radar { width: 104px; height: 104px; top: calc(var(--top) + 62px); right: auto; left: 10px; }
   /* the place / time / weather line runs between the radar (left) and the camera button (right), not across them */
   .mode-street.mode-earth .zone { top: calc(var(--top) + 64px); padding: 0 54px 0 124px; text-align: left; line-height: 1.5; }
@@ -1049,8 +1062,8 @@ body.photo-mode .radio-banner, body.photo-mode .toasts { display: none !importan
 .earth-foot .hold.heavy, .earth-foot .hold.arc { display: grid; grid-row: 3; font-size: 9.5px; color: var(--ice); }
 .earth-foot .hold.up, .earth-foot .hold.boost, .earth-foot .hold.heavy { grid-column: 2; }
 .earth-foot .hold.mine, .earth-foot .hold.arc { grid-column: 3; }
-@media (max-width: 899px) { .earth-foot .controls .btns { grid-template-columns: 44px 48px 68px; } }
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) { .earth-foot .controls .btns { grid-template-columns: 44px 48px 68px; } }
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   .fh-lock { bottom: auto; top: calc(var(--top, 0px) + 150px); right: 10px; }
 }
 
@@ -1190,14 +1203,17 @@ body.title-on #ui, body.title-on .wanted, body.title-on .toasts, body.title-on #
 }
 
 /* ---------- phones in the streets (on foot or driving): the city stays the picture ---------- */
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   /* where you are: the minimap says it; the coordinates line sat across it */
   .mode-street.mode-earth .zone { display: none; }
   /* the ON FOOT / DRIVING panel and the vehicle row: one compact block above the pad, clear of both thumbs */
   .mode-street .earthnav { bottom: calc(var(--bot) + 212px); right: auto; max-width: min(250px, calc(100% - 20px)); gap: 4px; }
   .mode-street .en-t { padding: 4px 8px; }
   .mode-street .en-b { flex-wrap: wrap; gap: 4px; }
-  .mode-street .en-b .btn.sm { padding: 3px 6px; min-width: 0; }
+  .mode-street .en-b .btn.sm { padding: 3px 7px; min-width: 40px; min-height: 36px; } /* (a thumb's worth: they were 26 x 20) */
+  .mode-street.earth-foot .earthnav { max-width: calc(100% - 20px); }
+  .mode-street.earth-foot .en-t { max-width: 207px; }
+  .mode-street.earth-foot .land { bottom: calc(var(--bot) + 254px); min-height: 34px; } /* (above the vehicle row) */
   /* the fighting pad: a little smaller and see-through, so the character and the street show past it */
   .earth-foot .controls .btns { grid-template-columns: 42px 46px 62px; grid-template-rows: 44px 44px 32px; gap: 5px; right: 8px; bottom: calc(var(--bot) + 58px); }
   .earth-foot .controls .btns .hold { background: rgba(10,12,16,0.38); backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -1212,7 +1228,7 @@ body.title-on #ui, body.title-on .wanted, body.title-on .toasts, body.title-on #
   .mode-street .earthnav { bottom: auto; top: calc(var(--top) + 52px); left: auto; right: 10px; max-width: 220px; }
   .mode-street .en-t em { display: none; }
 }
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   /* on foot the speed readout repeats the ON FOOT panel and sat across the pad */
   .earth-foot .readout { display: none; }
 }
@@ -1222,7 +1238,16 @@ body.title-on #ui, body.title-on .wanted, body.title-on .toasts, body.title-on #
 .eden-home small { display: block; font-size: 8.5px; color: rgba(10,14,22,0.65); letter-spacing: 0.18em; }
 .eden-home[hidden] { display: none; }
 .mode-street .eden-home { top: calc(var(--top) + 232px); right: 39px; }
-@media (max-width: 899px) { .mode-street .eden-home { top: calc(var(--top) + 62px); right: 10px; } .mode-street .cam-view { top: calc(var(--top) + 108px); } } /* (the camera button below it, not on its corner) */
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) { .mode-earth .eden-home, .mode-street .eden-home { top: calc(var(--top) + 62px); right: 10px; } .mode-earth .cam-view, .mode-street .cam-view { top: calc(var(--top) + 108px); } .mode-earth:not(.mode-street) .earthnav { max-width: min(250px, calc(100% - 160px)); } } /* (the camera button below it, not on its corner) */
+/* a phone on its side: one row under the top bar, from the minimap: the panel and its buttons, the camera, the action
+   button (EXIT CAR, BOARD, GET OFF…) and the way home. (The action and camera buttons lay under the panel, out of reach) */
+@media (max-height: 520px) and (max-width: 899px), (max-height: 520px) and (pointer: coarse) {
+  .mode-earth .earthnav, .mode-earth.mode-street .earthnav, .mode-street.earth-foot .earthnav { bottom: auto; top: calc(var(--top) + 62px); left: 126px; right: auto; max-width: min(330px, calc(100% - 406px)); }
+  .mode-earth .land, .mode-street.earth-foot .land { bottom: auto; top: calc(var(--top) + 62px); right: 96px; max-width: 132px; min-height: 36px; }
+  .mode-earth .cam-view, .mode-street .cam-view { bottom: auto; left: auto; top: calc(var(--top) + 62px); right: 236px; }
+  .mode-earth .eden-home, .mode-street .eden-home { top: calc(var(--top) + 62px); right: 10px; }
+  .radio-banner { top: 138px; }
+}
 .eden-ui { position: fixed; inset: 0; pointer-events: none; z-index: 6; font-family: var(--mono); color: var(--text); }
 .eden-ui [hidden] { display: none !important; }
 .ev-chip { display: inline-block; padding: 1px 6px; font-size: 9px; letter-spacing: 0.14em; border: 1px solid currentColor; }

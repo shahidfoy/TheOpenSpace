@@ -349,13 +349,13 @@ export class TrainRide {
     const open = R.doors || 0;
     for (const s of [-1, 1]) for (const h of ['a', 'b']) { const o = this.leaves[`${s}${h}`]; if (o) o.position.z = s === R.side ? (h === 'a' ? -1 : 1) * open * 0.64 : 0; }
     // ---- the timetable as you hear it: chimes and announcements
-    // the next station: the timetable's (on this piece of track), else the nearest one ahead along the way it runs
-    if ((this.guessT = (this.guessT || 0) - dt) <= 0) { this.guessT = 1.5; this.guess = R.next ? null : this.ahead(R); }
+    // the next station: the timetable's (on this piece of track), else the next one along the track it will call at
+    if ((this.guessT = (this.guessT || 0) - dt) <= 0) { this.guessT = 1.5; this.guess = R.next ? null : this.trains.nextCall(R); }
     const st = R.atStop?.st, next = R.next?.st || this.guess?.st;
     if (open > 0.05 && this.doorsWas <= 0.05) {
       audio.chime('door');
       const left = (R.side > 0) !== !!R.rev;
-      emit('toast', { text: `🚉 ${this.nameOf(st) || 'Station'} · the doors on the ${left ? 'left' : 'right'} are open${this.view.walk ? ' · E to get off' : ''}` });
+      emit('toast', { text: `🚉 ${this.nameOf(st) || 'Station'} · the doors on the ${left ? 'left' : 'right'} are open${isTouch() ? ' · GET OFF below' : ' · E to get off'}` });
       this.exchange(); this.closing = false;
     }
     if (R.atStop && R.dwell > 0 && R.dwell < 6.5 && !this.closing) { this.closing = true; audio.chime('close'); }
@@ -449,26 +449,6 @@ export class TrainRide {
       at: R.atStop && R.dwell > 0 ? this.nameOf(st) : null, next: this.nameOf(next) || null, togo: Number.isFinite(togo) ? togo : null,
       dwell: R.atStop && R.dwell > 0 ? Math.max(0, R.dwell) / total : 0, sub: !!R.T.tunnel,
     };
-  }
-
-  // a station ahead of the train (within a narrow cone of the way it's heading, below ground or not as it is)
-  ahead(R) {
-    const L = R.legs[R.legs.length - 1], H = this.trains.at(L.t, L.T, R.s, new THREE.Vector3()), hx = H.dx * L.dir, hz = H.dz * L.dir;
-    const P = new THREE.Vector3(), last = R.lastStop?.st;
-    let best = null;
-    for (const t of this.view.osm.tiles.values()) {
-      if (!t.mesh || !t.rail) continue;
-      for (const st of t.rail.stations) {
-        if (st.underground !== !!L.T.tunnel || st === last || (last && st.name && st.name === last.name)) continue;
-        this.trains.toScene(t, st.x, st.z, P);
-        const dx = P.x - H.x, dz = P.z - H.z, d = Math.hypot(dx, dz);
-        if (d < 60 || d > 4000 || (dx * hx + dz * hz) / d < 0.82) continue;
-        // (a station of this line first: another line's just as far ahead is not where it stops)
-        const own = !R.info || !st.info ? 0.5 : st.info.name === R.info.name ? 0 : 1, score = d * (1 + own * 3);
-        if (!best || score < best.score) best = { st, d, score };
-      }
-    }
-    return best;
   }
 
   // off at a station: onto the platform outside the nearest door

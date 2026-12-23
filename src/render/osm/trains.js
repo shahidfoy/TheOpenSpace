@@ -196,7 +196,13 @@ export class Trains {
   // every platform of the loaded tiles beside the track the train is on now (the station's tile may not be the
   // track's: the tiles overlap), as distances along it
   stopsOn(R) { const L = R.legs[R.legs.length - 1]; return this.stopsOnPiece(L.t, L.T); }
+  // (kept with the piece until another tile's platforms come or go)
   stopsOnPiece(t0, T0) {
+    let n = this.rw.ver * 100; for (const t of this.rw.layer.tiles.values()) if (t.mesh && t.rail) n++;
+    if (T0.calls?.n !== n) T0.calls = { n, list: this.findStops(t0, T0) };
+    return T0.calls.list.slice();
+  }
+  findStops(t0, T0) {
     const L = { t: t0, T: T0 }, out = [], P = new THREE.Vector3();
     for (const t of this.rw.layer.tiles.values()) {
       if (!t.mesh || !t.rail) continue;
@@ -306,6 +312,25 @@ export class Trains {
     const b = L.t.box; // (well inside its own tile: the end of the line)
     return !!b && E.x > b[0] + 300 && E.x < b[1] - 300 && E.z > b[2] + 300 && E.z < b[3] - 300;
   }
+  // the station this train calls at next, along the very track it will run on: { st, d } (m from its head to the mark),
+  // or null when none is found within far metres (a station it only runs through isn't one)
+  nextCall(R, far = 5000) {
+    const L0 = R.legs[R.legs.length - 1];
+    let L = { t: L0.t, T: L0.T, dir: L0.dir, ramp: null }, from = R.s, gone = 0;
+    for (let i = 0; i < 24 && gone < far; i++) {
+      let best = null;
+      for (const o of i ? this.stopsOnPiece(L.t, L.T) : R.stops) {
+        const d = (o.s + (L.dir * R.total) / 2 - from) * L.dir;
+        if (d > -1 && !sameStation(o.st, R.lastStop?.st) && (!best || d < best.d)) best = { st: o.st, d };
+      }
+      if (best) return { st: best.st, d: gone + best.d };
+      gone += Math.max(0, (L.dir > 0 ? L.T.P[L.T.P.length - 1].s - from : from));
+      const nx = this.nextOf(L, R.info);
+      if (!nx || !nx.t.mesh) return null;
+      L = { t: nx.t, T: nx.T, dir: nx.dir, ramp: null }; from = nx.s;
+    }
+    return null;
+  }
   onto(R, nx) {
     const L = R.legs[R.legs.length - 1];
     L.sOut = R.s;
@@ -398,21 +423,78 @@ export class Trains {
     return range;
   }
 
-  spawn(cam) {
-    const all = this.tracksNear(cam);
+  // the cars of the trains within r of (x, z), as boxes the walker's camera keeps out of: [middle x, z, cos, sin, half width,
+  // half length, floor y, roof y] (it hung inside the train that pulled in behind you, and all you saw was its wall)
+  carsNear(x, z, r = 25) {
+    const out = [];
+    for (const R of this.list) for (const m of R.g.children) {
+      const p = m.position;
+      if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) out.push([p.x, p.z, Math.cos(m.rotation.y), Math.sin(m.rotation.y), R.look.w / 2, R.look.len / 2, p.y, p.y + (R.look.h || 3.7) + 0.3]);
+    }
+    return out;
+  }
+  // someone waits at a station, and no train is there or on its way: one sets off to it from a few hundred metres up the
+  // line. (They ran at random over every track around, three at a time on a phone: a platform could stay empty for minutes)
+  call(cam, max) {
+    let at = null, bd = 110;
+    const P = new THREE.Vector3(), here = [];
+    for (const t of this.rw.layer.tiles.values()) for (const st of (t.mesh && t.rail?.stations) || []) {
+      this.toScene(t, st.x, st.z, P);
+      const d = Math.hypot(P.x - cam.x, P.z - cam.z);
+      if (d > 160 || Math.abs(st.y - cam.y) > 8) continue;
+      here.push({ t, st });
+      if (d < bd) { bd = d; at = st; }
+    }
+    if (!at) return;
+    const now = performance.now();
+    const same = (st) => sameStation(st, at) && !!st.underground === !!at.underground; // (the subway under it is another station)
+    const own = here.filter((o) => same(o.st)); // (the platform you stand on first)
+    for (const o of own) o.d = this.nearestOn(o.t, o.st.T, cam.x, cam.z).d;
+    own.sort((a, b) => a.d - b.d);
+    const mine = own[0].st; // (a train at another of its platforms is no use to you)
+    if (this.list.some((R) => (R.T === mine.T && (R.atStop || !same(R.lastStop?.st))) || (R.due?.st === mine && now < R.due.until && !same(R.lastStop?.st)))) return;
+    for (let k = 0; k < 4; k++) {
+      const { t, st } = own[Math.min(own.length - 1, k >> 1)], dir = (k & 1) === (this.ids & 1) ? 1 : -1;
+      // back up the line from the platform, against the way it will come
+      let L = { t, T: st.T, dir: -dir, ramp: null }, gone = dir > 0 ? st.s : st.T.P[st.T.P.length - 1].s - st.s;
+      for (let i = 0; i < 6; i++) {
+        const nx = this.nextOf(L);
+        if (!nx) break;
+        const Ls = nx.T.P[nx.T.P.length - 1].s, reach = nx.dir > 0 ? Ls - nx.s : nx.s, need = Math.max(0, 350 - gone);
+        if (reach > need + 5) { // (its head here, and the rest of it behind)
+          const n0 = this.list.length;
+          if (n0 >= max) {
+            const down = cam.y < this.rw.view.groundAtXZ(cam.x, cam.z) - 2;
+            const out = this.list.findIndex((R) => R !== this.rider && (!!R.T.tunnel !== down || Math.hypot(R.g.children[0].position.x - cam.x, R.g.children[0].position.z - cam.z) > 700));
+            if (out < 0) return;
+            this.group.remove(this.list[out].g); this.list.splice(out, 1);
+          }
+          const n = this.list.length;
+          this.spawn(cam, { t: nx.t, T: nx.T, dir: -nx.dir, s: nx.s + nx.dir * (need + 2), info: this.lineOf(t, st.T) }); // (the platform's line)
+          if (this.list.length > n) { this.list[n].due = { st, until: now + 90000 }; return; }
+          break;
+        }
+        gone += reach;
+        L = { t: nx.t, T: nx.T, dir: nx.dir, ramp: null };
+      }
+    }
+  }
+  // on: { t, T, dir, s, info } sets one of a line on a track, else one goes somewhere near
+  spawn(cam, on = null) {
+    const all = on ? [on] : this.tracksNear(cam);
     if (!all.length) return;
     const { t, T } = all[(Math.random() * all.length) | 0];
     const Ls = T.P[T.P.length - 1].s;
-    const look = lookOf(T, this.lineOf(t, T), t.data.region);
+    const info = on?.info || this.lineOf(t, T), look = lookOf(T, info, t.data.region);
     const total = look.cars * look.len;
     if (Ls < total + 20) return;
-    const dir = Math.random() < 0.5 ? 1 : -1;
+    const dir = on ? on.dir : Math.random() < 0.5 ? 1 : -1;
     // somewhere along it near you (its closest point, give or take 500 m)
     let bi = 0, bd = Infinity;
     const C = this._c ||= new THREE.Vector3();
     for (let i = 0; i < T.P.length; i += 4) { this.at(t, T, T.P[i].s, C); const d = Math.hypot(C.x - cam.x, C.z - cam.z); if (d < bd) { bd = d; bi = i; } }
     if (bd > NEAR) return;
-    const want = T.P[bi].s + (Math.random() - 0.5) * 1000;
+    const want = on ? on.s : T.P[bi].s + (Math.random() - 0.5) * 1000;
     const s = dir > 0 ? Math.max(total, Math.min(Ls - 1, want)) : Math.min(Ls - total, Math.max(1, want));
     // not into another train on this track
     if (this.list.some((o) => o.T === T && Math.abs(o.s - s) < total + 150)) return;
@@ -439,7 +521,7 @@ export class Trains {
       g.add(m);
     }
     this.group.add(g);
-    const R = { id: ++this.ids, t, T, rail: t.rail, s, dir, v: look.v * 0.6, vmax: look.v, look, total, g, legs: [{ t, T, rail: t.rail, dir, sIn: dir > 0 ? 0 : Ls }], stops: [], dwell: 0, lastStop: null, doors: 0, info: this.lineOf(t, T), hold: 0, nextT: 0 };
+    const R = { id: ++this.ids, t, T, rail: t.rail, s, dir, v: look.v * 0.6, vmax: look.v, look, total, g, legs: [{ t, T, rail: t.rail, dir, sIn: dir > 0 ? 0 : Ls }], stops: [], dwell: 0, lastStop: null, doors: 0, info, hold: 0, nextT: 0 };
     R.stops = this.stopsOn(R);
     this.list.push(R);
   }
@@ -450,6 +532,7 @@ export class Trains {
     const q = this.rw.view.app?.quality || 'ultra', max = info.agl < 900 || this.rider ? MAX[q] ?? 6 : 0;
     this.spawnT -= dt;
     if (this.spawnT <= 0 && this.list.length < max) { this.spawnT = 0.25; this.spawn(cam); }
+    if (!this.rider && max && (this.callT = (this.callT ?? 3) - dt) <= 0) { this.callT = 2; this.call(cam, max); }
     litMat.emissiveIntensity = 1.1 * THREE.MathUtils.smoothstep(this.rw.layer.U?.uNight?.value ?? 0, 0.2, 0.6);
     const A = this._a ||= new THREE.Vector3(), B = this._b ||= new THREE.Vector3();
     if (this.rw.ver !== this.ver) { this.ver = this.rw.ver; for (const R of this.list) R.stops = this.stopsOn(R); } // (new platforms built)
