@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray } from './meshCells.js';
-import { TOP, cutHalls, hall, letGo, moved, reached } from './hallCut.js';
+import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
+import { plateauAt } from '../../data/plateau.js';
+import { latOfRow, lonOfCol } from './osmLayer.js';
+import { TOP, cutHalls, hall as openHall, letGo, moved, reached } from './hallCut.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
 //  · steel rails on concrete sleepers along every surface and elevated track, catenary masts where it's electrified,
@@ -554,7 +557,60 @@ export class Railways {
         (B.T.plats ||= []).push([P[best.i0].s, P[best.i1].s]);
         out.push(best);
       }
-      return out.length ? out : [{ T: H, c: hit.i }];
+      // (a station mapped twice: its platform is there already. A second one was laid over it)
+      return out.length || H.plats?.some(([u, v]) => H.P[hit.i].s > u - 60 && H.P[hit.i].s < v + 60) ? out : [{ T: H, c: hit.i }];
+    };
+    // the stair up to a raised platform from the street (stationStairs.js), or null: none needed, none fits, or another
+    // platform of the same island has it. (None in a surveyed zone: the station's own building stands there)
+    const todo = [], placeOf = (J) => { // (where a surface platform lies)
+      const P = J.T.P.slice(J.i0, J.i1 + 1), a = J.side * 1.55, b = J.side * J.o1;
+      return { P, N: normals(J.T.P).slice(J.i0, J.i1 + 1), y: J.T.y.slice(J.i0, J.i1 + 1).map((v) => v + PLAT_Y), lo: Math.min(a, b), hi: Math.max(a, b) };
+    };
+    const { tiles } = this.layer, whole = [], stairs = [], noStair = [], guards = [], water = this.view.water, wat = {}, reachIn = new Map();
+    let obs = null;
+    const solid = (x, z, y) => {
+      const k = Math.floor(x / 40) * 65536 + Math.floor(z / 40);
+      for (const { ring: R, y0, y1 } of reachIn.get(k) || []) {
+        if (y0 > y + 2.2 || y1 < y - 0.4) continue; // (a roof right under the feet counts: you step on to it, and are held at its edge)
+        let c = false;
+        for (let a = 0, j = R.length - 2; a < R.length; j = a, a += 2) if ((R[a + 1] > z) !== (R[j + 1] > z) && x < ((R[j] - R[a]) * (z - R[a + 1])) / (R[j + 1] - R[a + 1]) + R[a]) c = !c;
+        if (c) return true;
+      }
+      return false;
+    };
+    const stairFor = function* (own, name, sub, sn, py, side, o0, o1) {
+      const m = sub.length >> 1, q = sub[m];
+      if (py[m] - gnd(q.x, q.z) < UP || plateauAt(latOfRow(t.y + q.z / S), lonOfCol(t.x + q.x / S))) return null;
+      const ex = q.x + sn[m][0] * o1, ez = q.z + sn[m][1] * o1;
+      if (stairs.some((E) => Math.abs(E.y - py[m]) < 0.6 && E.edge.some(([x, z], i) => { const n = E.edge[i + 1]; if (!n) return false; const dx = n[0] - x, dz = n[1] - z, u = Math.max(0, Math.min(1, ((ex - x) * dx + (ez - z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x + dx * u - ex, z + dz * u - ez) < 0.6; }))) return null; // (the other half of its island has one)
+      if (!obs) {
+        obs = new Obstacles(lines.filter((L) => CAR.has(L.cls)).map((L) => ({ pts: L.pts, r: (L.hw || 3) + 0.3, rise: L.riseY })), tracks.filter((T) => !T.tunnel), todo.flatMap((D) => D.jobs.filter((J) => J.side).map((J) => (J.place = placeOf(J)))), gnd);
+        yield;
+        // (the buildings of the tiles round it too: a stair by the edge came down in one of theirs)
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+          const n = dx || dz ? tiles.get(`${t.x + dx}/${t.y + dz}`) : t, B = n?.data?.b;
+          if (!B?.fpOff || !n.base) continue;
+          for (let i = 0; i < B.fpH.length; i++) {
+            if ((i & 511) === 511) yield;
+            const ring = B.fpXZ.slice(B.fpOff[i], B.fpOff[i + 1]);
+            let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+            for (let k = 0; k < ring.length; k += 2) { const x = (ring[k] += dx * S), z = (ring[k + 1] += dz * S); if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+            if (x1 < 0 || z1 < 0 || x0 > S || z0 > S) continue;
+            const e = { ring, y0: n.base[i] + (B.fpMin[i] || 0), y1: n.base[i] + B.fpH[i] };
+            for (let a = Math.floor(x0 / 40); a <= Math.floor(x1 / 40); a++) for (let b = Math.floor(z0 / 40); b <= Math.floor(z1 / 40); b++) { const k = a * 65536 + b, l = reachIn.get(k); if (l) l.push(e); else reachIn.set(k, [e]); }
+          }
+        }
+        yield;
+      }
+      const wet = (x, z) => !!water?.at(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, wat);
+      const plan = yield* planStair({ own: own.place, P: sub, N: sn, y: py, side, o0, o1, S, obs, gnd, wet, solid });
+      if (!plan) { noStair.push(name); return null; }
+      plan.st = name;
+      for (const p of plan.pieces) obs.strip({ P: p.P, N: p.N, y: p.y, lo: -p.hw - 0.3, hi: p.hw + 0.3 }); // (the next one's keeps clear of it)
+      stairs.push({ plan, y: py[m], edge: sub.map((p, i) => [p.x + sn[i][0] * o1, p.z + sn[i][1] * o1]) });
+      drawStair({ rails: guards, stone: stairG, glass: glassG, frame, ribbon, wall, wallTo, gnd, obs }, plan);
+      for (const p of plan.pieces) if (p.kind !== 'passage') floors.push({ P: p.P, N: p.N, y: p.y, hw: p.hw, stair: true });
+      return plan;
     };
     const halls = []; // the underground halls: where the tunnels stop, and their ends are closed round them
     for (const st of R?.stations || []) { yield;
@@ -578,6 +634,10 @@ export class Railways {
       const info0 = lineAt(this, t, st.x, st.z, underground);
       // (a hall underground, a monorail's: one platform. A railway station on the surface: one along every track through it)
       const jobs = !underground && hit.T.sub !== 'monorail' ? platforms(hit, list, info0) : [{ T: hit.T, c: hit.i }];
+      todo.push({ st, hit, underground, info0, jobs, list });
+    }
+    // (all of them known before the first is drawn: a stair keeps clear of the others)
+    for (const { st, hit, underground, info0, jobs, list } of todo) {
       for (const J of jobs) { yield;
       const T = J.T, P = T.P, N = normals(P), c = J.c;
       const info = (J.o1 && T !== hit.T && lineOfTrack(t, P, T.sub)) || info0;
@@ -604,7 +664,21 @@ export class Railways {
       }
       const lo = Math.min(o0, o1), hi = Math.max(o0, o1);
       const py = sy.map((v) => v + PLAT_Y);
-      ribbon(underground ? floor : plat, sub, sn, py, lo, hi, 0, 1.5);
+      const plan = underground || other ? null : yield* stairFor(J, st.en || st.name, sub, sn, py, side, o0, o1);
+      const hole = plan?.hole;
+      if (hole) { // (the platform round the opening its stair goes down by, and the balustrade round that)
+        const L = sub[sub.length - 1].s - sub[0].s, inner = o1 - side * 1.6;
+        for (const [a, b, p, q] of [[0, hole[0], lo, hi], [hole[0], hole[1], Math.min(o0, inner), Math.max(o0, inner)], [hole[1], L, lo, hi]]) {
+          const Q = stretch(sub, sn, py, a, b);
+          ribbon(plat, Q.P, Q.N, Q.y, p, q, 0, 1.5);
+          floors.push({ P: Q.P, N: Q.N, y: Q.y, lo: p, hi: q, plat: true, under: false, part: true });
+        }
+        const Q = stretch(sub, sn, py, hole[0], hole[1]), up = Q.y.map((v) => v + 1.05), far = plan.dir > 0 ? Q.P.length - 1 : 0, e = Q.P[far], n = Q.N[far], c = o1 - side * 0.8;
+        for (const o of [inner, o1 - side * 0.02]) { railing(guards, Q.P, Q.N, Q.y, o); wallTo(glassG, Q.P, Q.N, Q.y, up, o, 1); ribbon(frame, Q.P, Q.N, up, o - 0.03, o + 0.03, 0, 4); for (let i = 0; i < Q.P.length; i++) frame.box(Q.P[i].x + Q.N[i][0] * o, Q.y[i], Q.P[i].z + Q.N[i][1] * o, 0.05, 1.05, 0.05); }
+        guards.push([e.x + n[0] * inner, e.z + n[1] * inner, Q.y[far], e.x + n[0] * o1, e.z + n[1] * o1, Q.y[far]]);
+        frame.box(e.x + n[0] * c, Q.y[far] + 1, e.z + n[1] * c, 0.06, 0.06, 1.6, Math.atan2(n[0], n[1]));
+        frame.box(e.x + n[0] * c, Q.y[far] + 0.5, e.z + n[1] * c, 0.04, 0.04, 1.6, Math.atan2(n[0], n[1]));
+      } else ribbon(underground ? floor : plat, sub, sn, py, lo, hi, 0, 1.5);
       wall(plat, sub, sn, py, side > 0 ? lo : hi, -PLAT_Y, 0, side > 0 ? -1 : 1);
       if (other || J.side) wall(plat, sub, sn, py, side > 0 ? hi : lo, -PLAT_Y, 0, side > 0 ? 1 : -1);
       // the yellow tactile strip 0.8 m in from each edge
@@ -638,13 +712,20 @@ export class Railways {
         m.position.set(bx, by, bz); m.rotation.y = Math.atan2(n[0], n[1]);
         boards.push(m); myBoards.push(m);
       }
-      floors.push({ P: sub, N: sn, y: py, lo, hi, plat: true, under: underground });
+      if (!hole) floors.push({ P: sub, N: sn, y: py, lo, hi, plat: true, under: underground });
+      if (!underground) whole.push({ P: sub, N: sn, y: py, lo, hi });
+      if (plan) { // (its foot: the station's name over the way in)
+        const p = plan.pieces[plan.pieces.length - 1], k = p.P.length - 1, e = p.P[k], n = p.N[k], y0 = p.y[k], a = Math.atan2(n[0], n[1]);
+        for (const u of [-1, 1]) frame.box(e.x + n[0] * u * (p.hw + 0.1), y0, e.z + n[1] * u * (p.hw + 0.1), 0.1, 2.95, 0.1, a);
+        const b = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.55), boardMat(st.name, st.en, colour));
+        b.position.set(e.x, y0 + 2.65, e.z); b.rotation.y = a + Math.PI / 2; boards.push(b); myBoards.push(b);
+      }
       stations.push({ x: cx, z: cz, lx: st.x, lz: st.z, y: py[mid], name: st.name, en: st.en, underground, T, s: mq.s, info, boards: myBoards });
       // underground: a stair from the platform up to the nearest concourse (the mapped walkways rarely reach the
       // platforms themselves)
       if (underground) {
         let best = null;
-        for (const f of floors) if (!f.plat) for (let i = 0; i < f.P.length; i++) { const d = Math.hypot(f.P[i].x - cx, f.P[i].z - cz); if (!best || d < best.d) best = { f, i, d }; }
+        for (const f of floors) if (!f.plat && !f.stair) for (let i = 0; i < f.P.length; i++) { const d = Math.hypot(f.P[i].x - cx, f.P[i].z - cz); if (!best || d < best.d) best = { f, i, d }; }
         const top = best && best.d < 260 ? { x: best.f.P[best.i].x, z: best.f.P[best.i].z, y: best.f.y[best.i] } : null;
         if (top && top.y > py[mid] + 1) {
           // straight up from the platform's middle toward it at 30°, then a level passage the rest of the way
@@ -865,7 +946,7 @@ export class Railways {
         (this.cells ||= []).push([m, g]);
       }
     }
-    t.rail = { tracks, floors, stations, grid, halls: this.hallsOf(tracks, floors) };
+    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g);
     this.ver++;
   }
@@ -873,7 +954,7 @@ export class Railways {
   // what is open in a surface station (hallCut.js): over each platform and the tracks beside it, and along those tracks
   // for as far again as a station building may reach past the platform's end
   hallsOf(tracks, floors) {
-    const out = floors.filter((f) => f.plat && !f.under && !f.tram).map((f) => hall(f.P, f.N, f.y, f.lo - 4.2, f.hi + 4.2)), n = out.length, PAST = 60;
+    const out = floors.map((f) => openHall(f.P, f.N, f.y, f.lo - 4.2, f.hi + 4.2)), n = out.length, PAST = 60;
     if (!n) return out;
     for (const T of tracks) {
       if (T.tunnel || T.sub === 'monorail' || T.sub === 'tram') continue;
@@ -884,7 +965,7 @@ export class Railways {
       const near = P.map((q) => P.some((p, k) => by[k] && Math.abs(p.s - q.s) < PAST));
       for (let i = 0; i <= P.length; i++) {
         if (i < P.length && near[i]) { if (a < 0) a = i; continue; }
-        if (a >= 0 && i - a > 1) out.push(hall(P.slice(a, i), N.slice(a, i), T.y.slice(a, i).map((y) => y + 1), -2.2, 2.2));
+        if (a >= 0 && i - a > 1) out.push(openHall(P.slice(a, i), N.slice(a, i), T.y.slice(a, i).map((y) => y + 1), -2.2, 2.2));
         a = -1;
       }
     }
@@ -981,6 +1062,20 @@ export class Railways {
     }
     return null;
   }
+  // the balustrades of the stations' stairs within r of (x, z), as thin walls for someone on foot
+  railsNear(x, z, r, out) {
+    for (const t of this.layer.tiles.values()) {
+      if (!t.mesh || !t.rail?.guards.length || !t.box || x < t.box[0] - r || x > t.box[1] + r || z < t.box[2] - r || z > t.box[3] + r) continue;
+      const [lx, lz] = this.local(t, x, z);
+      for (const [ax, az, ay, bx, bz, by] of t.rail.guards) {
+        if (Math.abs(ax - lx) > r || Math.abs(az - lz) > r) continue;
+        const l = Math.hypot(bx - ax, bz - az) || 1, nx = (-(bz - az) / l) * 0.03, nz = ((bx - ax) / l) * 0.03, poly = new Float32Array(8), v = this.tmp;
+        [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]].forEach(([u, w], i) => { this.trains.toScene(t, u, w, v); poly[i * 2] = v.x; poly[i * 2 + 1] = v.z; });
+        out.push({ kind: 'rail', roof: () => null, poly, min: new THREE.Vector3(Math.min(poly[0], poly[2], poly[4], poly[6]), Math.min(ay, by), Math.min(poly[1], poly[3], poly[5], poly[7])), max: new THREE.Vector3(Math.max(poly[0], poly[2], poly[4], poly[6]), Math.max(ay, by) + 1.05, Math.max(poly[1], poly[3], poly[5], poly[7])), t });
+      }
+    }
+    return out;
+  }
   // is someone at (x, y, z) below the street, and if so on a floor? (keeps walkers inside the passages)
   below(x, z, y) {
     const g = this.view.groundAtXZ(x, z);
@@ -1025,6 +1120,7 @@ export class Railways {
 function onSeg(f, i, x, z) {
   const P = f.P, a = P[i], b = P[i + 1], ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
   const t = ((x - a.x) * ex + (z - a.z) * ez) / L2;
+  if (f.part && ((i === 0 && t * Math.sqrt(L2) < -0.05) || (i + 2 === P.length && (t - 1) * Math.sqrt(L2) > 0.05))) return null; // (a stretch of platform beside a stair's opening: no further than it goes)
   if ((t < -0.12 && i > 0) || (t > 1.12 && i + 2 < P.length)) return null; // (the neighbouring segment's; overlapping a little: on the outside of a bend there was a sliver between the two with no floor, and no train stopped at Shibuya, whose middle is on one)
   const u = Math.max(0, Math.min(1, t)), px = a.x + ex * u, pz = a.z + ez * u;
   if (f.plat) { // across: between the platform's two edge offsets (signed, left +)

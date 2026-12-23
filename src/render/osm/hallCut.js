@@ -156,8 +156,8 @@ export function* cutHalls(g, b, base, halls, mats) {
         let top = -Infinity;
         for (const i of mine) if (base[i] + (b.fpMin[i] || 0) < h + 1 && base[i] + b.fpH[i] > h + 0.5 && inRing(b.fpXZ, b.fpOff[i], b.fpOff[i + 1], bx, bz)) top = Math.max(top, base[i] + b.fpH[i]);
         if (top === -Infinity) continue;
-        const y1 = Math.min(top, h + TOP), y0 = h - DOWN, e = at(k / n), f = at((k + 1) / n);
-        face(side, [[e[0], y0, e[1]], [f[0], y0, f[1]], [f[0], y1, f[1]], [e[0], y1, e[1]]], [-na[0] * s, 0, -na[1] * s]);
+        const e = at(k / n), f = at((k + 1) / n), he = q.y(...e), hf = q.y(...f); // (along a stair, sloping with it)
+        face(side, [[e[0], he - DOWN, e[1]], [f[0], hf - DOWN, f[1]], [f[0], Math.min(top, hf + TOP), f[1]], [e[0], Math.min(top, he + TOP), e[1]]], [-na[0] * s, 0, -na[1] * s]);
       }
     }
   }

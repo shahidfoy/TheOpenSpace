@@ -180,7 +180,7 @@ export class EarthWalk {
     if (I.squad) this.swapTo(I.squad - 1, fight);
     const P = this.ctrl, S = this.sword;
     this.colT -= dt;
-    if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.colT = 0.25; }
+    if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.view.osm.rail?.railsNear(P.pos.x, P.pos.z, 12, this.cols); this.colT = 0.25; }
     this.camYaw -= I.lookX * 0.006;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004, -0.6, 1.2);
     this.camDist = THREE.MathUtils.clamp(this.camDist * (I.zoom || 1), 1.8, 14);
@@ -234,7 +234,7 @@ export class EarthWalk {
     // (on a platform inside the station's own building, which the survey has in a dozen pieces: they are no walls to the
     // camera there. It sat in your head)
     const hall = this.view.osm?.rail?.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.1) != null && this.cols.some((b) => within(b, head.x, head.y, head.z));
-    const solid = (x, y, z) => (cars.length && inCar(x, y, z)) || (!hall && this.cols.some((b) => within(b, x, y, z)));
+    const solid = (x, y, z) => (cars.length && inCar(x, y, z)) || (!hall && this.cols.some((b) => b.kind !== 'rail' && within(b, x, y, z)));
     const clear = (s) => { const x = head.x + dir.x * s, y = head.y + dir.y * s, z = head.z + dir.z * s; return !solid(x, y, z) && !solid(x + 0.22, y, z) && !solid(x - 0.22, y, z) && !solid(x, y, z + 0.22) && !solid(x, y, z - 0.22); };
     // a fight pulls the camera back a little, so you and the foes around you share the frame
     const want0 = this.camDist + 1.1 * this.fightK * THREE.MathUtils.smoothstep(this.camDist, 1.8, 3.5);
