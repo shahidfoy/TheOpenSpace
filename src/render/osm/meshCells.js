@@ -4,8 +4,6 @@ import * as THREE from 'three';
 // function made inside a tile's builder keeps everything the builder could see, the whole tile, for as long as the
 // renderer remembers the attribute)
 export function freeArray() { this.array = null; }
-// all but where its points are (for a mesh nothing in the game reads or casts rays at: a ray's hit reads its normals too)
-export function gpuOnly(geo) { for (const [k, a] of Object.entries(geo.attributes)) if (k !== 'position' && k !== 'aKind') a.onUpload(freeArray); }
 
 // A BIG FLAT MESH, IN CELLS. A street tile's roads or buildings are one mesh of up to half a million triangles over
 // two kilometres, and the whole of it was sent to the GPU every frame (and into every shadow pass) however little of

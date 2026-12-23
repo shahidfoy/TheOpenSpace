@@ -1,3 +1,4 @@
+import { fitTextures } from '../lean.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -436,11 +437,12 @@ function addMissingLamps(T) {
 // (none at the moment: the generated Tokyo taxi body was taken out, the kit's hand-built body is used)
 export const HQ_BODIES = {};
 const hqCache = new Map();
+const fitted = async (g) => { await fitTextures(g.scene); return g; }; // (a phone: smaller pictures)
 function hqBody(kit, T) {
   const H = HQ_BODIES[kit];
   if (!H) return Promise.resolve(null);
   if (!hqCache.has(kit)) {
-    hqCache.set(kit, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}hq/${kit}.glb`).then((g) => fitBody(g.scene, H, T))
+    hqCache.set(kit, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}hq/${kit}.glb`).then(fitted).then((g) => fitBody(g.scene, H, T))
       .catch((e) => { console.warn(`vehicle body ${kit}: ${e?.message || e}, using the kit body`); return null; }));
   }
   return hqCache.get(kit);
@@ -727,7 +729,7 @@ function roofKit(T, kind, parent, rig, add) {
 // first needed; a spec's `real` (or one of `reals`, picked per car) names it. If it fails, the hand-built kit stands in.
 const realCache = new Map();
 function loadReal(key) {
-  if (!realCache.has(key)) realCache.set(key, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}cars/${key}.glb`).then((g) => convertKit(g.scene)[key]));
+  if (!realCache.has(key)) realCache.set(key, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}cars/${key}.glb`).then(fitted).then((g) => convertKit(g.scene)[key]));
   return realCache.get(key);
 }
 
@@ -755,7 +757,7 @@ function kitModel(name, spec) {
 function tripoModel(name, spec) {
   if (!cache.has(name) && spec.build) cache.set(name, Promise.resolve(spec.build(spec)));
   if (!cache.has(name)) {
-    cache.set(name, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}vehicles/${name}.glb`)
+    cache.set(name, gltfLoader().loadAsync(`${import.meta.env.BASE_URL}vehicles/${name}.glb`).then(fitted)
       .then((g) => normalise(g.scene, spec))
       .catch((e) => { console.warn(`vehicle ${name} missing, using stand-in`, e?.message || e); return proxy(spec); }));
   }

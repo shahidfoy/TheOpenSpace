@@ -781,6 +781,7 @@ export class Railways {
     for (const o of g.children.slice(had)) {
       if (!o.userData.track) continue;
       g.remove(o);
+      o.geometry.dispose(); // (drawn whole for the frames this took: the renderer kept it, and its points, for good. The squares send them again)
       // (only the GPU reads these, but for what the ride's outside camera casts rays at: a ray's hit reads both)
       if (!o.userData.railSolid) for (const k of ['normal', 'uv']) o.geometry.attributes[k].onUpload(freeArray);
       for (const m of yield* cellSteps(o.geometry, o.material, 5, 5)) {

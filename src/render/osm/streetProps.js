@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gpuOnly } from '../lean.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMaterial, lineMaterial, glowMaterial, foliageMaterial } from './osmShaders.js';
 import { streetHq, streetKit, loadStreetKit } from './streetKit.js';
@@ -153,6 +154,7 @@ function tame(hex) {
 const PUB_PAINT = ['#1f3b2c', '#4a1a1f', '#17181c', '#1b2440'];
 const AWNINGS = [['#c0392b', '#f4f1ea'], ['#2a6f4f', '#f4f1ea'], ['#1d3557', '#f1faee'], ['#e9a23b', '#fff8e7']];
 
+const WIRE_SEG = 6; // a cable's straight pieces, one end to the other
 export class StreetProps {
   constructor(U, ramp) {
     this.U = U;
@@ -513,39 +515,15 @@ export class StreetProps {
     const W = rd?.wires || [];
     const S = rd?.spans || [];
     if (!W.length && !S.length) return;
-    const v = [], SEG = 6;
-    const tubes = new Map(); // cell group → { tp, tn, ti }
-    let cur = null;
-    const tubeSeg = (ax, ay, az, bx, by, bz, r) => {
-      const { tp, tn, ti } = cur;
-      let dx = bx - ax, dy = by - ay, dz = bz - az; const L = Math.hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
-      // p1: horizontal, across the wire; p2: up-ish, across both
-      let p1x = -dz, p1z = dx; const l1 = Math.hypot(p1x, p1z) || 1; p1x /= l1; p1z /= l1;
-      const p2x = dy * p1z, p2y = dz * p1x - dx * p1z, p2z = -dy * p1x;
-      const s0 = tp.length / 3;
-      for (let k = 0; k < 3; k++) {
-        const a = Math.PI / 2 + (k * 2 * Math.PI) / 3, c = Math.cos(a), sn = Math.sin(a);
-        const ox = c * p1x + sn * p2x, oy = sn * p2y, oz = c * p1z + sn * p2z;
-        tp.push(ax + ox * r, ay + oy * r, az + oz * r, bx + ox * r, by + oy * r, bz + oz * r);
-        tn.push(ox, oy, oz, ox, oy, oz);
-      }
-      for (let k = 0; k < 3; k++) {
-        const i0 = s0 + k * 2, i1 = s0 + ((k + 1) % 3) * 2;
-        ti.push(i0, i1, i0 + 1, i1, i1 + 1, i0 + 1);
-      }
-    };
+    const v = [], SEG = WIRE_SEG;
+    const cells = new Map(); // cell group → its cables, 8 numbers each: x0, y0, z0, x1, y1, z1, sag, radius
     const run = (x0, y0, z0, x1, y1, z1, sag, r) => {
-      const cg = cellOf ? cellOf((x0 + x1) / 2, (z0 + z1) / 2) : g;
-      cur = tubes.get(cg);
-      if (!cur) tubes.set(cg, (cur = { tp: [], tn: [], ti: [] }));
+      const cg = cellOf ? cellOf((x0 + x1) / 2, (z0 + z1) / 2) : g, l = cells.get(cg);
+      if (l) l.push(x0, y0, z0, x1, y1, z1, sag, r); else cells.set(cg, [x0, y0, z0, x1, y1, z1, sag, r]);
       let px = x0, py = y0, pz = z0;
       for (let s = 1; s <= SEG; s++) {
         const t = s / SEG, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), z = z0 + (z1 - z0) * t;
         v.push(px, py, pz, x, y, z);
-        if (s % 2 === 0) { // (the tube takes every other point: three-sided, in three pieces per span)
-          const t2 = (s - 2) / SEG, qx = x0 + (x1 - x0) * t2, qy = y0 + (y1 - y0) * t2 - sag * 4 * t2 * (1 - t2), qz = z0 + (z1 - z0) * t2;
-          tubeSeg(qx, qy, qz, x, y, z, r);
-        }
         px = x; py = y; pz = z;
       }
     };
@@ -570,19 +548,48 @@ export class StreetProps {
     const lines = new THREE.LineSegments(geo, this.wireMat);
     lines.frustumCulled = false;
     g.add(lines);
-    for (const [cg, { tp, tn, ti }] of tubes) {
-      yield;
-      const tg = new THREE.BufferGeometry();
-      tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
-      tg.setAttribute('normal', new THREE.Float32BufferAttribute(tn, 3));
-      tg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(tp.length).fill(0.012), 3));
-      tg.setIndex(ti);
-      tg.computeBoundingSphere();
-      const m = new THREE.Mesh(tg, this.mat);
-      m.userData.small = true; // (drawn only near you, like the other small pieces)
-      m.name = 'wire-tubes';
-      cg.add(m);
+    // the tubes: made when a cell comes near (osmLayer), let go behind you. (A tile's whole two kilometres of them were 11 MB,
+    // for the few hundred metres they are seen in)
+    for (const [cg, l] of cells) { cg.userData.wires = Float32Array.from(l); if (cg === g) this.wireTubes(cg); }
+  }
+  wireTubes(cg) {
+    const R = cg.userData.wires, tp = [], tn = [], ti = [], SEG = WIRE_SEG;
+    const tubeSeg = (ax, ay, az, bx, by, bz, r) => {
+      let dx = bx - ax, dy = by - ay, dz = bz - az; const L = Math.hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
+      // p1: horizontal, across the wire; p2: up-ish, across both
+      let p1x = -dz, p1z = dx; const l1 = Math.hypot(p1x, p1z) || 1; p1x /= l1; p1z /= l1;
+      const p2x = dy * p1z, p2y = dz * p1x - dx * p1z, p2z = -dy * p1x;
+      const s0 = tp.length / 3;
+      for (let k = 0; k < 3; k++) {
+        const a = Math.PI / 2 + (k * 2 * Math.PI) / 3, c = Math.cos(a), sn = Math.sin(a);
+        const ox = c * p1x + sn * p2x, oy = sn * p2y, oz = c * p1z + sn * p2z;
+        tp.push(ax + ox * r, ay + oy * r, az + oz * r, bx + ox * r, by + oy * r, bz + oz * r);
+        tn.push(ox, oy, oz, ox, oy, oz);
+      }
+      for (let k = 0; k < 3; k++) {
+        const i0 = s0 + k * 2, i1 = s0 + ((k + 1) % 3) * 2;
+        ti.push(i0, i1, i0 + 1, i1, i1 + 1, i0 + 1);
+      }
+    };
+    for (let q = 0; q < R.length; q += 8) {
+      const x0 = R[q], y0 = R[q + 1], z0 = R[q + 2], x1 = R[q + 3], y1 = R[q + 4], z1 = R[q + 5], sag = R[q + 6], r = R[q + 7];
+      let ax = x0, ay = y0, az = z0;
+      for (let s = 2; s <= SEG; s += 2) { // (every other point of the line: three-sided, in three pieces per span)
+        const t = s / SEG, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), z = z0 + (z1 - z0) * t;
+        tubeSeg(ax, ay, az, x, y, z, r);
+        ax = x; ay = y; az = z;
+      }
     }
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
+    tg.setAttribute('normal', new THREE.Float32BufferAttribute(tn, 3));
+    tg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(tp.length).fill(0.012), 3));
+    tg.setIndex(ti);
+    gpuOnly(tg);
+    const m = cg.userData.tubes = new THREE.Mesh(tg, this.mat);
+    m.userData.small = true; // (drawn only near you, like the other small pieces)
+    m.name = 'wire-tubes';
+    cg.add(m);
   }
 
   // entries: [{ s (a sign from the worker), y0 (ground under its building), M (tile → scene matrix), asia }],

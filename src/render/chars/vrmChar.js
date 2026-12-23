@@ -1,3 +1,4 @@
+import { fitTextures } from '../lean.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, VRMSpringBoneCollider, VRMSpringBoneColliderShapeCapsule } from '@pixiv/three-vrm';
@@ -337,6 +338,7 @@ export async function loadModel(file, onProgress) {
   try { vrm.rest = measureRest(vrm); } catch (e) { console.warn('vrm measure failed', e); }
   await breathe();
   try { bodyColliders(vrm); } catch (e) { console.warn('vrm body colliders failed', e); }
+  await fitTextures(vrm.scene);
   return vrm;
 }
 
