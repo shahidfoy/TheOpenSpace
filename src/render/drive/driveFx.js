@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // DRIVING FEEDBACK: skid marks laid on the road when the tyres slide, puffs of tyre smoke, sparks when you scrape
-// a wall or crash, smoke from a damaged engine, anime speed lines when you're flat out, and the car's own lights
+// a wall or crash, smoke from a damaged engine, and the car's own lights
 // (the Blender-kit cars' lamps light up: headlights, brake, reverse, indicators, police beacons, taxi sign; a
 // glow halo sits on each and the headlights throw a pool of light ahead after dark). All of it is cheap: ring
 // buffers of quads and sprites, and a few additive cards.
@@ -9,7 +9,6 @@ import * as THREE from 'three';
 const MARKS = 600;   // skid quads kept (per world; the oldest are reused)
 const PUFFS = 120;
 const SPARKS = 90;
-const LINES = 44;    // speed lines
 
 function glowTexture(stops) {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -56,23 +55,6 @@ export class DriveFx {
       this.sparks.push({ s: sp, life: 0, max: 1, v: new THREE.Vector3() });
     }
     this.sNext = 0;
-    // speed lines: thin tapered streaks round the edge of the view, rushing outward (drawn over everything)
-    const lc = document.createElement('canvas'); lc.width = 4; lc.height = 64;
-    const lg = lc.getContext('2d'), gr = lg.createLinearGradient(0, 0, 0, 64);
-    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    lg.fillStyle = gr; lg.fillRect(0, 0, 4, 64);
-    const lineTex = new THREE.CanvasTexture(lc);
-    this.lineMat = new THREE.MeshBasicMaterial({ map: lineTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false });
-    this.lines = new THREE.Group();
-    this.lines.visible = false;
-    const lgeo = new THREE.PlaneGeometry(1, 1);
-    for (let i = 0; i < LINES; i++) {
-      const m = new THREE.Mesh(lgeo, this.lineMat);
-      m.renderOrder = 999; m.frustumCulled = false;
-      m.userData = { a: Math.random() * Math.PI * 2, r: 0.5 + Math.random() * 0.8, len: 0.15 + Math.random() * 0.35, w: 0.003 + Math.random() * 0.005 };
-      this.lines.add(m);
-    }
-    scene.add(this.lines);
     this.redTex = glowTexture([[0, 'rgba(255,90,70,1)'], [0.35, 'rgba(255,30,20,0.6)'], [1, 'rgba(255,0,0,0)']]);
     this.headTex = glowTexture([[0, 'rgba(255,248,225,1)'], [0.3, 'rgba(255,240,200,0.55)'], [1, 'rgba(255,230,180,0)']]);
     this.poolTex = (() => { // a soft oval pool, brightest near the car
@@ -204,27 +186,6 @@ export class DriveFx {
       } else this.last[k] = null;
     });
     this.age(dt);
-  }
-
-  // flat out (or boosting): streaks rush out past the edge of the view (call after the camera has moved)
-  speedLines(dt, car, camera) {
-    const v = Math.abs(car.speed);
-    const want = THREE.MathUtils.smoothstep(v, 26, 44) * 0.55;
-    this.lineMat.opacity += (want - this.lineMat.opacity) * Math.min(1, dt * 4);
-    this.lines.visible = this.lineMat.opacity > 0.01;
-    if (!this.lines.visible) return;
-    const d = Math.max(1, camera.near * 2), hh = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * d, hw = hh * camera.aspect;
-    this.lines.position.copy(camera.position);
-    this.lines.quaternion.copy(camera.quaternion);
-    for (const m of this.lines.children) {
-      const u = m.userData;
-      u.r += dt * (0.8 + v * 0.05) * (0.6 + u.len);
-      if (u.r > 1.5) { u.r = 0.55 + Math.random() * 0.3; u.a = Math.random() * Math.PI * 2; }
-      const x = Math.cos(u.a) * u.r * hw, y = Math.sin(u.a) * u.r * hh;
-      m.position.set(x, y, -d);
-      m.rotation.set(0, 0, Math.atan2(y, x) - Math.PI / 2);
-      m.scale.set(u.w * hh * 2, u.len * hh * (0.6 + v / 60), 1);
-    }
   }
 
   spark(x, y, z, vel, k) {

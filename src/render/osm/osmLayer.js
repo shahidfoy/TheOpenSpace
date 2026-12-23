@@ -48,8 +48,8 @@ const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.5
   23: [0.5, 1.5], 24: [0.3, 1.8], 28: [0.5, 1.4], 29: [0.5, 0.9], 31: [0.06, 2.8], // (+ display cases, sign stands, cabinets, bins, signposts)
   36: [0.55, 1.95], 38: [0.26, 1.3], 44: [0.26, 0.5], 46: [0.08, 0.85], 48: [0.17, 0.8] }; // (+ the second machine, post boxes, tall pots, kerb posts, ashtrays)
 // how tall the street's tall things are, and how far they reach out from where they stand (m), by item type (streetProps.js
-// ITEM): trees, conifers, lamps, poles, signals, the park's and wood's trees
-const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10, 1], 4: [1.6, 0.8], 14: [6.5, 1], 15: [6.5, 1], 49: [13, 3.6], 50: [14, 3.6], 51: [14, 2.6], 52: [1.8, 1] };
+// ITEM): trees, conifers, lamps, poles, signals, signposts, the park's and wood's trees
+const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10, 1], 4: [1.6, 0.8], 14: [6.5, 1], 15: [6.5, 1], 31: [3.4, 0.5], 49: [13, 3.6], 50: [14, 3.6], 51: [14, 2.6], 52: [1.8, 1] };
 const Z = 14, N = 2 ** Z;
 const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
 const SHOW_AGL = 9000; // only near the ground
@@ -1048,7 +1048,9 @@ export class OsmLayer {
     };
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const n = this.tiles.get(`${(((t.x + dx) % N) + N) % N}/${t.y + dz}`), NL = n?.mesh && n.data?.rd?.lines;
-      if (!NL) continue;
+      // (one whose own heights aren't worked out yet, its map just loaded afresh, has none to give: read as lying on
+      // the street, it brought the expressway down to it. It comes to ours when it is built)
+      if (!NL || !n.data.rd.placed) continue;
       const edge = dx + dz > 0 ? S : 0, ax = dx ? 0 : 1; // (which coordinate crosses the edge)
       const near = NL.filter((L) => { if (/rail|transit|path|track/.test(L.cls)) return false; for (let i = ax; i < L.pts.length; i += 2) if (Math.abs(L.pts[i] + (ax ? dz : dx) * S - edge) < 40) return true; return false; });
       for (const L of rd.lines) {
@@ -1282,6 +1284,7 @@ export class OsmLayer {
       if (tileInZone(t.x, t.y)) this.meetZone(t, rd, pos, S);
       yield;
       this.stitch(t, rd, pos, S);
+      rd.placed = true;
       yield;
       this.clearDecks(rd);
       yield;

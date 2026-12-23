@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.4] - 2026-12-23
+
+### Removed
+- The black and white speed lines round the screen when you drive or sprint fast.
+
+### Fixed
+- **Raised roads no longer dip to the street where two map tiles meet.** Depending on the order the map loaded in, the expressway came down into the traffic and signs below it, and stopped you dead.
+- **Traffic no longer parks on the expressway.** Cars took the edge of a map tile for a dead end and stopped there for good, at the top of a slip road, or behind a car on the street below a low deck.
+- A signpost from the street below no longer sticks up through the expressway's lane, where it could stop you dead.
+- The surveyed expressway's walls turn you along them at their joints, as the other highway walls do.
+
 ## [0.15.3] - 2026-12-23
 
 ### Fixed
@@ -727,7 +738,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.4...HEAD
+[0.15.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.3...v0.15.4
 [0.15.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.2...v0.15.3
 [0.15.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.0...v0.15.1

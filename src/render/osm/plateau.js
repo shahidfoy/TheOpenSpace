@@ -857,7 +857,7 @@ export class Plateau {
             const poly = Float32Array.from(S.ring.map((v, k) => v + (k % 2 ? oz : ox)));
             let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
             for (let k = 0; k < poly.length; k += 2) { x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); z0 = Math.min(z0, poly[k + 1]); z1 = Math.max(z1, poly[k + 1]); }
-            return { kind: 'solid', poly, plateau: true, roof: () => S.y1 + oy, min: new THREE.Vector3(x0, S.y0 + oy - 0.5, z0), max: new THREE.Vector3(x1, S.y1 + oy, z1) };
+            return { kind: 'solid', poly, plateau: true, rail: S.rail, roof: () => S.y1 + oy, min: new THREE.Vector3(x0, S.y0 + oy - 0.5, z0), max: new THREE.Vector3(x1, S.y1 + oy, z1) };
           });
         }
         for (const b of Z.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
