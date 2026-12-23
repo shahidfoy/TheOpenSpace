@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-23
+
+### Added
+- **Shibuya station has a way in.** Follow the sign by the Scramble under the railway bridge: a concourse with ticket gates, and signed stairs up to all four platforms. There is another way in on the east side.
+
+### Changed
+- **The tracks through Shibuya are level.** They fell nine metres off the viaduct into the street and climbed out again. Now they run on over Route 246, which passes under the trains, and come down gently to the ground towards Ebisu. The Ginza Line stays above them.
+- Shibuya's two JR islands are floored right across between their tracks.
+
+### Fixed
+- The dark holes in the pavement round Shibuya station are paved.
+
 ## [0.16.0] - 2026-12-23
 
 ### Added
@@ -762,7 +774,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.6...v0.16.0
 [0.15.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.5...v0.15.6
 [0.15.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.4...v0.15.5
