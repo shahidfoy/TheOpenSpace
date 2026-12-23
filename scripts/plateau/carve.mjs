@@ -159,7 +159,8 @@ export class Carve {
     return { P: Pn, N: Nn, tri: keep, extra: En };
   }
   // a bridge's walls and decks where they stand in the way itself, from lo over it up to hi: cut out, in pieces about a
-  // metre across (nothing comes up in their place, as a building's floor does). Returns { P, N, tri }, or null
+  // metre across, each sliced level at lo and at hi (dropped whole, they left a row of teeth along the ceiling). Nothing
+  // comes up in their place, as a building's floor does. Returns { P, N, tri }, or null
   cutOut(P, N, tri, lo = 0.5, hi = this.clear - 0.5) {
     const Pn = Array.from(P), Nn = Array.from(N), mid = new Map(), out = [], stack = [];
     let gone = 0;
@@ -181,7 +182,22 @@ export class Carve {
         let hit = false;
         for (const [wa, wb, wc] of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [1 / 3, 1 / 3, 1 / 3]]) if (this.levels(wa * X[0] + wb * X[1] + wc * X[2], wa * Z[0] + wb * Z[1] + wc * Z[2]).some((r) => y1 > r + lo && y0 < r + hi)) { hit = true; break; }
         if (hit) { const m = split(e[0], e[1]); stack.push([e[0], m, e[2], d + 1], [m, e[1], e[2], d + 1]); continue; }
-      } else if (this.levels(x, z).some((r) => y > r + lo && y < r + hi)) { gone++; continue; }
+      } else {
+        const r = this.levels(x, z).find((v) => y1 > v + lo + 0.01 && y0 < v + hi - 0.01);
+        if (r != null) {
+          gone++;
+          for (const [h, s] of [[r + hi, 1], [r + lo, -1]]) { // (what of it is over the top of the gap, and under its foot)
+            const v = [a, b, c], poly = [];
+            for (let k = 0; k < 3; k++) {
+              const p = v[k], q = v[(k + 1) % 3], dp = (Pn[p * 3 + 1] - h) * s, dq = (Pn[q * 3 + 1] - h) * s;
+              if (dp >= 0) poly.push(p);
+              if ((dp > 0 && dq < 0) || (dp < 0 && dq > 0)) { const f = dp / (dp - dq), m = Pn.length / 3; for (let e = 0; e < 3; e++) { Pn.push(Pn[p * 3 + e] + (Pn[q * 3 + e] - Pn[p * 3 + e]) * f); Nn.push(Nn[p * 3 + e] + (Nn[q * 3 + e] - Nn[p * 3 + e]) * f); } poly.push(m); }
+            }
+            for (let k = 1; k + 1 < poly.length; k++) out.push(poly[0], poly[k], poly[k + 1]);
+          }
+          continue;
+        }
+      }
       out.push(a, b, c);
     }
     return gone ? { P: Pn, N: Nn, tri: out, gone } : null;

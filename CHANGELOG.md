@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - The dark holes in the pavement round Shibuya station are paved.
+- The ceiling over Shibuya's platforms ends in a straight edge, not a row of teeth.
 
 ## [0.16.0] - 2026-12-23
 
