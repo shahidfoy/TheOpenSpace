@@ -69,6 +69,7 @@ const piece = (kind, hw, pts, y) => {
 
 // the best stair for a platform: { hole: [s0, s1, inner, outer] or null, pieces: [{ kind 'deck' | 'flight' | 'passage',
 // hw, P, N, y, inside }], dir, in: where it leaves the platform }, or null. In steps.
+// foot(x, z): what coming down there costs more (Infinity: not there); aim: where along the platform it should be
 // o: { P, N, y, side, o0, o1, S, obs, gnd, wet(x, z), solid(x, z, y) (in a building there?) }
 export function* planStair(o) {
   const { P, N, y, side, o0, o1, S, obs, gnd } = o, at = frame(P, N), L = P[P.length - 1].s - P[0].s;
@@ -87,6 +88,7 @@ export function* planStair(o) {
       if (solid(q, h, hw)) { cost += 1.5; inside = true; }
       if (cost > limit) return null;
       pts.push(q); ys.push(h);
+      if (end && o.foot) { cost += o.foot(q.x, q.z); if (cost > limit) return null; }
       if (end) return { piece: Object.assign(piece('flight', hw, pts, ys), { inside }), cost: cost + k * 0.2, foot: q };
     }
     return null;
@@ -111,7 +113,7 @@ export function* planStair(o) {
   const wide = Math.abs(o1 - o0);
   for (let s = 6; s <= L - 6; s += 6) {
     yield;
-    const top = yAt(at(s, 0)), away = Math.abs(s - L / 2) * 0.05;
+    const top = yAt(at(s, 0)), away = Math.abs(s - (o.aim ?? L / 2)) * 0.05;
     for (const d of [1, -1]) {
       const lim = () => (best ? best.cost : 60);
       // down through the platform (it stays 1.35 m wide or more beside the opening)

@@ -3,6 +3,8 @@ import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 import { propMaterial, roadMaterial, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
+import { ShibuyaStation } from './shibuyaStation.js';
+import { onJr } from '../../data/shibuyaRail.js';
 import { roofKit } from './roofKit.js';
 import { cellMeshes } from './meshCells.js';
 import { gpuOnly, gpuOnlyAll, packedNormals } from '../lean.js';
@@ -255,7 +257,7 @@ export class Plateau {
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
-      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group); }
+      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group); for (const q of z.station.decks) this.putLevel(z, q); }
       gpuOnlyAll(z.group); // (before any of it is drawn: let go as it reaches the GPU)
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
@@ -402,9 +404,9 @@ export class Plateau {
   // the statues (blender/build_scramble.py) on their spots, and the big screens on the buildings' walls
   extras(z, meta) {
     z.screens = [];
-    z.solids = [...(z.express?.solids || []), ...(z.west?.solids || [])];
+    z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || [])];
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
-    if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
+    if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
     if (meta.screens?.length) {
       meta.screens.forEach((S, i) => {
@@ -537,9 +539,12 @@ export class Plateau {
       const mx = (P[a] + P[b] + P[c]) / 3, mz = (P[a + 2] + P[b + 2] + P[c + 2]) / 3;
       if (!want((P[a + 1] + P[b + 1] + P[c + 1]) / 3, this.field(z, mx, mz), K?.[I[t]])) continue;
       const q = [P[a], P[a + 1], P[a + 2], P[b], P[b + 1], P[b + 2], P[c], P[c + 1], P[c + 2]];
-      for (let i = Math.floor(Math.min(q[0], q[3], q[6]) / 4); i <= Math.floor(Math.max(q[0], q[3], q[6]) / 4); i++)
-        for (let j = Math.floor(Math.min(q[2], q[5], q[8]) / 4); j <= Math.floor(Math.max(q[2], q[5], q[8]) / 4); j++) { const k = i * 4096 + j; const l = z.levels.get(k); if (l) l.push(q); else z.levels.set(k, [q]); }
+      this.putLevel(z, q);
     }
+  }
+  putLevel(z, q) {
+    for (let i = Math.floor(Math.min(q[0], q[3], q[6]) / 4); i <= Math.floor(Math.max(q[0], q[3], q[6]) / 4); i++)
+      for (let j = Math.floor(Math.min(q[2], q[5], q[8]) / 4); j <= Math.floor(Math.max(q[2], q[5], q[8]) / 4); j++) { const k = i * 4096 + j; const l = z.levels.get(k); if (l) l.push(q); else z.levels.set(k, [q]); }
   }
   // does a zone draw its own streets at (lat, lon)? (until it is in, the whole of its square counts)
   surveyed(lat, lon) {
@@ -693,7 +698,9 @@ export class Plateau {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       // (not in the expressway's cut: a cell half on its floor and half on the street hung over the lanes as a ragged sheet)
       if (z.express?.inCut(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 1.3)) continue;
-      if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1) continue; // (inside a building; its edge cells are drawn, to its walls)
+      // (inside a building; its edge cells are drawn, to its walls. Round the railway all of them: the buildings there are
+      // opened under the tracks, or stand over the forecourts, and the ground under them was left a dark hole)
+      if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1 && !(z.Z.id === 'shibuya' && onJr(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 45))) continue;
       if (M[j * n + i] & 1) { // under a road surface: only along its edge
         let edge = false;
         for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < n && jj < n && !M[jj * n + ii]) edge = true; }

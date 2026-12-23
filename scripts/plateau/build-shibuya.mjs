@@ -211,9 +211,11 @@ await eachFeature('tran_3dtiles_lod3', ({ P, tri, attr }) => {
 // and the railway, with its own headroom: the station's buildings stood solid across its tracks and platforms
 const rails = new Carve(RAIL_CLEAR);
 let railGone = 0;
+const below = new Carve(RAIL_CLEAR);
 for (let i = 0; i + 1 < RAILWAY.length; i++) {
   const P = [RAILWAY[i], RAILWAY[i + 1]].flatMap(([x, z, y, x2, z2, y2]) => [x, y, z, x2, y2, z2]);
   rails.road(P, [0, 1, 2, 1, 3, 2]);
+  if (i >= 4 && i < 20) below.road(P, [0, 1, 2, 1, 3, 2]);
 }
 const signage = new Signage();
 const shops = new Shopfronts(LANES); // (the lanes' shop fronts: shopfronts.mjs)
@@ -437,6 +439,8 @@ await eachFeature('brid_3dtiles_lod2', ({ P, N, tri }) => {
     let M = cut ? { P: cut.P, N: cut.N, tri: [...cut.tri, ...keepT] } : { P, N, tri: [...t, ...keepT] };
     const way = rails.cutOut(M.P, M.N, M.tri); // (off the railway: a shaft stood across a platform)
     if (way) { M = way; railGone += way.gone; }
+    const hall = below.cutOut(M.P, M.N, M.tri, -8, 0.6); // (nor in the concourse under the tracks: src/render/osm/shibuyaStation.js)
+    if (hall) { M = hall; railGone += hall.gone; }
     for (const q of dressBridge(M, groundAt)) addTris(chunks[c].brid, q.P, q.N, q.I, q.code);
   }
 });

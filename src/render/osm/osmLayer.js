@@ -11,6 +11,7 @@ import { cellSteps, freeArray } from './meshCells.js';
 import { gpuOnlyAll, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
+import { railAt } from '../../data/shibuyaRail.js';
 
 // the season on the ground, from today's date where you are: fallen leaves through autumn (a few all year),
 // cherry blossom petals for the fortnight they fall in Japan and Korea. Dev: ?season=autumn|blossom|none
@@ -951,6 +952,12 @@ export class OsmLayer {
     const kx = (q.x - p.x) / S, ks = (q.s - p.s) / S;
     return { E: a.E, off: a.off, x: (u) => p.x + u * kx, s: (v) => p.s + v * ks };
   }
+  // how high the rails run at (lx, lz) of tile t where the square's railways have a level of their own (shibuyaRail.js):
+  // the map's height y eased to it; y itself elsewhere. F: zoneFrame(t, S), or null
+  railLevel(F, lx, lz, sub, y) {
+    const r = F && railAt(F.x(lx), F.s(lz), sub);
+    return r ? y + (r.y + F.off - y) * r.w : y;
+  }
   meetZone(t, rd, pos, S) {
     const P = this.plateau, cls = rd.rd, n = pos.length / 3, geo = rd.geo;
     const F = this.zoneFrame(t, S);
@@ -960,6 +967,21 @@ export class OsmLayer {
       const dr = (rd.drop ? rd.drop[i] : 0) - ROAD_LIFT, y = pos[i * 3 + 1] + dr - F.off;
       pos[i * 3 + 1] = F.E.meet(F.x(geo[i * 2] * S), F.s(geo[i * 2 + 1] * S), y) - dr + F.off;
     }
+    // the railways: what is drawn of them (their beds, and a bridge's deck and walls; not what stands on the ground)
+    const RAIL = 0.34; // (the rails' tops over what they are laid on: railways.js)
+    for (let i = 0; i < n; i++) {
+      const c = Math.floor(cls[i * 4]), dr = rd.drop ? rd.drop[i] : 0;
+      if ((c !== 11 && c !== 12) || dr > 3) continue;
+      pos[i * 3 + 1] = this.railLevel(F, geo[i * 2] * S, geo[i * 2 + 1] * S, c === 11 ? 'rail' : 'subway', pos[i * 3 + 1] - ROAD_LIFT + dr + RAIL) - RAIL + ROAD_LIFT - dr;
+    }
+    const level = (L) => {
+      if (L.cls !== 'rail' && L.cls !== 'transit') return;
+      const m = L.pts.length / 2;
+      for (let i = 0; i < m; i++) {
+        const x = L.pts[i * 2], z = L.pts[i * 2 + 1], g = this.ground(t.x, t.y, x / S, z / S), y = g + (L.riseY?.[i] || 0) + RAIL, h = this.railLevel(F, x, z, L.sub, y);
+        if (Math.abs(h - y) > 0.02) (L.riseY ||= new Float32Array(m))[i] = h - RAIL - g;
+      }
+    };
     for (const L of rd.lines) {
       const m = L.pts.length / 2;
       if (L.cls === 'motorway') this.toLanes(L, F, S);
@@ -1014,6 +1036,7 @@ export class OsmLayer {
       }
       if (L.cls === 'motorway') for (let i = 1; i < m; i++) if (opts[i].length + opts[i - 1].length > 1 && Math.abs(L.riseY[i] + g[i] - L.riseY[i - 1] - g[i - 1]) > 1.5 + 0.12 * Math.hypot(L.pts[i * 2] - L.pts[i * 2 - 2], L.pts[i * 2 + 1] - L.pts[i * 2 - 1])) L.dead = true;
     }
+    for (const L of rd.lines) level(L);
   }
   // What stands in the street under a raised road and is taller than the deck over it: out (a street tree grew up
   // through the viaduct, trunk and all, and lamps and poles stood in its lanes)

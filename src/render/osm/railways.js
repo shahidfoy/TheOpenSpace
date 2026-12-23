@@ -4,6 +4,9 @@ import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray } from './meshCells.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
 import { plateauAt } from '../../data/plateau.js';
+import { onJr } from '../../data/shibuyaRail.js';
+import { HALL } from './shibuyaStation.js';
+import { insidePoly } from './streetParkour.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
 import { TOP, cutHalls, hall as openHall, letGo, moved, reached } from './hallCut.js';
 
@@ -245,6 +248,7 @@ export class Railways {
       const s = this.view.standAtXZ(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, g0 + 3);
       return s != null && Math.abs(s - g0) < 8 ? s : g0;
     };
+    const zone = this.layer.zoneFrame(t, S); // (the surveyed square, when this tile is by it: its railways have levels of their own)
     const MM = mats(), had = g.children.length;
     const tracks = []; // what trains run on: {P (dense), y[], kind, sub, tunnel}
     const floors = []; // what you can stand on below the street: corridors {P, N, y[], hw} and pads {x, z, ux, uz, hl, hw, y}
@@ -255,7 +259,7 @@ export class Railways {
       if (L.cls !== 'rail' && L.cls !== 'transit') continue;
       const P = dense(L.pts), N = normals(P);
       const rise = (q) => { const r = L.riseY; if (!r) return 0; const a = r[q.i] || 0, b = r[Math.min(r.length - 1, q.i + 1)] || 0; return a + (b - a) * q.f; };
-      const y = P.map((q) => gnd(q.x, q.z) + rise(q) + 0.14);
+      const y = P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', gnd(q.x, q.z) + rise(q) + 0.34) - 0.2);
       const sub = L.sub || 'rail';
       if (sub === 'monorail') { // a concrete beam on columns, the cars astride it
         for (let i = 0; i < P.length; i++) y[i] += 5.5;
@@ -566,7 +570,7 @@ export class Railways {
       const P = J.T.P.slice(J.i0, J.i1 + 1), a = J.side * 1.55, b = J.side * J.o1;
       return { P, N: normals(J.T.P).slice(J.i0, J.i1 + 1), y: J.T.y.slice(J.i0, J.i1 + 1).map((v) => v + PLAT_Y), lo: Math.min(a, b), hi: Math.max(a, b) };
     };
-    const { tiles } = this.layer, whole = [], stairs = [], noStair = [], guards = [], water = this.view.water, wat = {}, reachIn = new Map();
+    const { tiles, plateau } = this.layer, whole = [], stairs = [], noStair = [], guards = [], water = this.view.water, wat = {}, reachIn = new Map();
     let obs = null;
     const solid = (x, z, y) => {
       const k = Math.floor(x / 40) * 65536 + Math.floor(z / 40);
@@ -578,9 +582,20 @@ export class Railways {
       }
       return false;
     };
+    const jr = (q) => !!zone && this.layer.plateau.zones[0]?.state === 'ready' && !!onJr(zone.x(q.x), zone.s(q.z));
     const stairFor = function* (own, name, sub, sn, py, side, o0, o1) {
       const m = sub.length >> 1, q = sub[m];
-      if (py[m] - gnd(q.x, q.z) < UP || plateauAt(latOfRow(t.y + q.z / S), lonOfCol(t.x + q.x / S))) return null;
+      if (py[m] - gnd(q.x, q.z) < UP || (plateauAt(latOfRow(t.y + q.z / S), lonOfCol(t.x + q.x / S)) && !jr(q))) return null;
+      // (Shibuya's own: down into the concourse under the tracks, clear of what stands there)
+      let more = {};
+      if (jr(q)) {
+        const list = plateau.collidersNear(m0.position.x + q.x * cth + q.z * sth, m0.position.z - q.x * sth + q.z * cth, 230, []).slice(), row = (x, z) => { const j = onJr(zone.x(x), zone.s(z)); return j ? j.row : -1; };
+        let aim = 0, near = Infinity; sub.forEach((p) => { const d = Math.abs(row(p.x, p.z) - 12); if (d < near) { near = d; aim = p.s - sub[0].s; } });
+        more = {
+          aim, foot: (x, z) => { const r = row(x, z); return r > HALL.a + 3 && r < HALL.b - 1 ? 0 : Infinity; },
+          solid: (x, z, y) => { const X = m0.position.x + x * cth + z * sth, Z = m0.position.z - x * sth + z * cth; return list.some((c) => X > c.min.x && X < c.max.x && Z > c.min.z && Z < c.max.z && c.min.y < y + 2.2 && c.max.y > y + 0.3 && !((c.open?.(X, Z, y) ?? -Infinity) > y + 2.2) && insidePoly(c.poly, X, Z)); },
+        };
+      }
       const ex = q.x + sn[m][0] * o1, ez = q.z + sn[m][1] * o1;
       if (stairs.some((E) => Math.abs(E.y - py[m]) < 0.6 && E.edge.some(([x, z], i) => { const n = E.edge[i + 1]; if (!n) return false; const dx = n[0] - x, dz = n[1] - z, u = Math.max(0, Math.min(1, ((ex - x) * dx + (ez - z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x + dx * u - ex, z + dz * u - ez) < 0.6; }))) return null; // (the other half of its island has one)
       if (!obs) {
@@ -603,7 +618,7 @@ export class Railways {
         yield;
       }
       const wet = (x, z) => !!water?.at(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, wat);
-      const plan = yield* planStair({ own: own.place, P: sub, N: sn, y: py, side, o0, o1, S, obs, gnd, wet, solid });
+      const plan = yield* planStair({ own: own.place, P: sub, N: sn, y: py, side, o0, o1, S, obs, gnd, wet, solid, ...more });
       if (!plan) { noStair.push(name); return null; }
       plan.st = name;
       for (const p of plan.pieces) obs.strip({ P: p.P, N: p.N, y: p.y, lo: -p.hw - 0.3, hi: p.hw + 0.3 }); // (the next one's keeps clear of it)
@@ -681,6 +696,20 @@ export class Railways {
       } else ribbon(underground ? floor : plat, sub, sn, py, lo, hi, 0, 1.5);
       wall(plat, sub, sn, py, side > 0 ? lo : hi, -PLAT_Y, 0, side > 0 ? -1 : 1);
       if (other || J.side) wall(plat, sub, sn, py, side > 0 ? hi : lo, -PLAT_Y, 0, side > 0 ? 1 : -1);
+      // (Shibuya: the islands between its tracks are far wider than two platforms' edges: floored across to the middle,
+      // where the other side's meets it)
+      if (J.side && jr(sub[sub.length >> 1])) {
+        const beside = tracks.filter((X) => !X.tunnel && X !== T && near(sub[sub.length >> 1].x, sub[sub.length >> 1].z, [X], 60));
+        const far = sub.map((q, i) => { const r = roomBeside(T, N, i0 + i, side, beside); return r < 26 ? side * (r / 2 + 0.06) : o1; });
+        for (let i = 0; i + 1 < sub.length; i++) {
+          const wide = Math.max(Math.abs(far[i]), Math.abs(far[i + 1]));
+          if (wide < Math.abs(o1) + 0.1) continue;
+          const at = (k, o, dy) => [sub[k].x + sn[k][0] * o, py[k] + dy, sub[k].z + sn[k][1] * o], a = side * Math.max(Math.abs(o1), Math.abs(far[i])), b = side * Math.max(Math.abs(o1), Math.abs(far[i + 1])), q = [at(i, o1, 0), at(i + 1, o1, 0), at(i + 1, b, 0), at(i, a, 0)], uv = [0, sub[i].s / 1.5, 0, sub[i + 1].s / 1.5, Math.abs(b - o1), sub[i + 1].s / 1.5, Math.abs(a - o1), sub[i].s / 1.5];
+          plat.quad(...(side > 0 ? q : [q[3], q[2], q[1], q[0]]), [0, 1, 0], uv);
+          plat.quad(at(i, a, -PLAT_Y), at(i + 1, b, -PLAT_Y), at(i + 1, b, 0), at(i, a, 0), [sn[i][0] * side, 0, sn[i][1] * side]);
+          floors.push({ P: [sub[i], sub[i + 1]], N: [sn[i], sn[i + 1]], y: [py[i], py[i + 1]], lo: Math.min(o1, side * wide), hi: Math.max(o1, side * wide), plat: true, under: false, part: true });
+        }
+      }
       // the yellow tactile strip 0.8 m in from each edge
       ribbon(platEdge, sub, sn, py, o0 + side * 0.75, o0 + side * 1.05, 0.01, 0.3);
       if (other) ribbon(platEdge, sub, sn, py, o1 - side * 1.05, o1 - side * 0.75, 0.01, 0.3);
