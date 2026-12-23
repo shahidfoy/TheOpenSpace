@@ -568,7 +568,7 @@ export class EarthDrive {
     this.gateGroup = new THREE.Group();
     view.scene.add(this.gateGroup);
     this.parked = []; // cars left where you got out
-    this.fx = new DriveFx(view.scene); // skid marks, tyre smoke, sparks, damage smoke, car lights, speed lines
+    this.fx = new DriveFx(view.scene); // skid marks, tyre smoke, sparks, damage smoke, car lights
     this.timeScale = 1; // hit-stop on big crashes, slow motion on big jumps (the world runs at this rate too)
     this.hitStop = 0; this.slow = 1; this.airT = 0;
     this.nearMiss = new Map(); // traffic car → { touched, t } while it's alongside
@@ -952,6 +952,5 @@ export class EarthDrive {
     // speed widens the lens a little
     const fov = 62 + Math.min(14, sp * 0.18);
     if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dtReal * 3); camera.updateProjectionMatrix(); }
-    this.fx.speedLines(dtReal, c, camera);
   }
 }

@@ -177,7 +177,8 @@ export class Expressway {
           // (none across the mouth where the slip road joins: any of the stretch's sections on the other line)
           if ([0, 1, 2, 3, 4].some((k) => { const s = S[Math.min(S.length - 1, i + k)]; return this.joined(line, ...at(s, s.h * sd, 0)); })) continue;
           const A = at(p, p.h * sd, 0), Bq = at(p, (p.h + 0.3) * sd, 0), C = at(e, (e.h + 0.3) * sd, 0), D = at(e, e.h * sd, 0), top = tube ? p.roof : cut ? 3 : H_BAR;
-          this.solids.push({ ring: [A[0], A[2], Bq[0], Bq[2], C[0], C[2], D[0], D[2]], y0: Math.min(p.y, e.y) - 0.3, y1: Math.max(p.y, e.y) + top });
+          // (rail: its road side first, then outward: EarthCar.collide)
+          this.solids.push({ rail: true, ring: [A[0], A[2], D[0], D[2], C[0], C[2], Bq[0], Bq[2]], y0: Math.min(p.y, e.y) - 0.3, y1: Math.max(p.y, e.y) + top });
         }
       }
     }

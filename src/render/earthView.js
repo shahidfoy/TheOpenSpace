@@ -26,7 +26,6 @@ import { StreetFight } from './osm/streetFight.js';
 import { Car, BOATS } from './drive/earthDrive.js';
 import { ReentryDebris } from './reentryDebris.js';
 import { SKIFF_CAP } from '../sim/state.js';
-import { SpeedLines } from '../ui/speedLines.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -1183,15 +1182,6 @@ export class EarthView {
     this.info.local = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} local solar time`;
   }
 
-  // comic speed lines at the screen's edges: a flat-out sprint, or a car well over the city limit
-  speedFx(dt) {
-    let k = 0;
-    if (this.drive.active && this.drive.car && !this.drive.car.spec?.boat) k = THREE.MathUtils.smoothstep(Math.abs(this.drive.car.speed), 24, 50);
-    else if (this.walk.active && this.walk.ctrl?.vel) k = THREE.MathUtils.smoothstep(Math.hypot(this.walk.ctrl.vel.x, this.walk.ctrl.vel.z), 7, 10) * 0.75; // (a run is 6.2 m/s, a sprint 9.6)
-    if (!k && !this.speedLines) return;
-    (this.speedLines ||= new SpeedLines()).set(k, dt);
-  }
-
   // the player's rim light: the VRM's own MToon rim, tinted by the street's sun and strengthened at golden hour.
   // After dark it turns into a neon edge, lit by itself: MToon's street rim is multiplied by the light reaching the
   // figure, which at night is so little that a dark outfit went to a black cut-out against the lit street
@@ -1292,7 +1282,6 @@ export class EarthView {
   update(dt, input) {
     this.time += dt;
     const I = input.sample(dt);
-    this.speedFx(dt);
     if (this.air.active) return this.updateAirRide(dt, I);
     if (this.drive.active) return this.updateDriving(dt, I);
     if (this.ride.active) return this.updateRiding(dt, I);
