@@ -57,6 +57,7 @@ const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
 const MAX_INFLIGHT = 6;
 const CIRC = 2 * Math.PI * 6371000; // (the same Earth as the projection's, earthView.js R: with the WGS84 radius every tile came out 0.11% too big, 2 m over its neighbour at the far edge)
 
+const hasRail = (t) => !!(t.data.rail || t.data.rd?.lines?.some((L) => L.cls === 'rail' || L.cls === 'transit'));
 const latOfRow = (y) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * (180 / Math.PI);
 const lonOfCol = (x) => (x / N) * 360 - 180;
 // does tile (x, y) reach into a PLATEAU zone? (then its road surfaces and props in the zone are left out there)
@@ -273,7 +274,7 @@ export class OsmLayer {
         else { this.building = { t, data: t.data, run: this.buildSteps(t, hz) }; built = true; }
       }
       if (t.mesh && t.origin !== this.view.origin) this.place(t);
-      if (t.mesh && !t.slim && t.state === 'built' && t.hz >= 14) this.slim(t);
+      if (t.mesh && !t.slim && !t.cutWait && t.state === 'built' && t.hz >= 14) this.slim(t);
     }
     this.updateUrban(cx, cy);
     // drop meshes that left the ring; forget their data a while later
@@ -314,7 +315,7 @@ export class OsmLayer {
             } else if (kc.mesh && kd > smallFar + 150) { t.mesh.remove(kc.mesh); kc.mesh.geometry.dispose(); kc.mesh = null; }
             else if (kc.mesh) kc.mesh.visible = false;
           }
-          if (near && !t.props && !propsBuilt) { propsBuilt = true; this.runProps(t, this.filling ? 120 : 5); }
+          if (near && !t.props && !propsBuilt && !t.cutWait) { propsBuilt = true; this.runProps(t, this.filling ? 120 : 5); }
           if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
             t.props.visible = near;
@@ -341,7 +342,7 @@ export class OsmLayer {
               }
             }
             // fire escapes, balconies, AC units and window boxes on the walls around you
-            if (near) (this.facade ||= Object.assign(new FacadeKit(this.props.mat, () => this.view.app?.quality, this.props.glowMat, (tt, x, z) => { const S = tt.S || this.tileSize(tt.y); return this.ground(tt.x, tt.y, x / S, z / S); }), { ivyMat: this.props.foliage() })).update(t, camPos.x - c.x, camPos.z - c.z, info.agl);
+            if (near) (this.facade ||= Object.assign(new FacadeKit(this.props.mat, () => this.view.app?.quality, this.props.glowMat, (tt, x, z) => { const S = tt.S || this.tileSize(tt.y); return this.ground(tt.x, tt.y, x / S, z / S); }), { ivyMat: this.props.foliage(), open: (tt, x, z, y) => this.rail.hallIn(tt, x, z, y) })).update(t, camPos.x - c.x, camPos.z - c.z, info.agl);
             else this.facade?.drop(t);
           }
           if (t.props && (d2 > (S * 1.9) ** 2 || info.agl > 3000)) this.dropProps(t);
@@ -363,7 +364,7 @@ export class OsmLayer {
   slim(t) {
     t.slim = true;
     t.mesh.traverse((o) => {
-      if (!o.isMesh || !(o.material === this.wallMat || Array.isArray(o.material))) return;
+      if (!o.isMesh || !(o.material === this.wallMat || o.material?.[0] === this.roadMat)) return; // (not a station's name boards, which share one box)
       for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && k !== 'aKind' && a.array) { a.onUpload(freeArray); a.needsUpdate = true; } // (sent once more, then let go)
     });
     const { b, rd } = t.data;
@@ -377,7 +378,7 @@ export class OsmLayer {
   unbuild(t) {
     this.facade?.drop(t);
     this.group.remove(t.mesh); this.dispose(t.mesh);
-    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.base = t.rise = null;
+    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.base = t.rise = t.halls = null;
   }
   dispose(m) {
     m.traverse((o) => {
@@ -824,7 +825,7 @@ export class OsmLayer {
       for (const s of signs) {
         v.set(s.x, 0, s.z).applyMatrix4(M);
         const d = Math.hypot(v.x - cam.x, v.z - cam.z);
-        if (d >= 420) continue;
+        if (d >= 420 || this.rail.hallIn(t, s.x, s.z, t.base[s.b] + 4) != null) continue; // (nor one across a station's platforms)
         // (a sign hangs over its shopfront, which follows the street's own level on a slope)
         const y0 = t.base[s.b] + Math.min(Math.max(this.ground(t.x, t.y, s.x / t.S, s.z / t.S) - t.base[s.b], 0), t.rise?.[s.b] || 0);
         list.push({ s, y0, M, asia: !!t.data.region?.asia, uk: !!t.data.region?.uk, nyc: !!t.data.region?.nyc, d });
@@ -1237,7 +1238,8 @@ export class OsmLayer {
       geo.setAttribute('aFac', new THREE.BufferAttribute(b.fac, 4));
       geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd, 2));
       geo.setIndex(new THREE.BufferAttribute(b.idx, 1));
-      for (const m of yield* cellSteps(geo, this.wallMat, 5)) { m.castShadow = m.receiveShadow = true; m.geometry.index.onUpload(freeArray); g.add(m); }
+      // (with a railway in the tile its indices are kept until the station halls are cut out of them: hallCut.js)
+      for (const m of yield* cellSteps(geo, this.wallMat, 5)) { m.castShadow = m.receiveShadow = true; if (!hasRail(t)) m.geometry.index.onUpload(freeArray); g.add(m); }
     }
     if (rd && rd.idx.length) {
       const n = rd.pos.length / 3;
@@ -1332,7 +1334,9 @@ export class OsmLayer {
     if (base) { t.base = base; t.rise = rise; }
     if (roadY) { t.roadY = roadY; t.kit = kit; }
     t.rail = null;
-    if (t.data.rail || rd?.lines?.some((L) => L.cls === 'rail' || L.cls === 'transit')) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
+    t.cutWait = hasRail(t);
+    t.cutWith = t.halls = null;
+    if (hasRail(t)) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
     t.props = null; // built when you come near (buildProps)
     t.mesh = g;
     t.hz = hz;
