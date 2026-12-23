@@ -655,7 +655,7 @@ function elevate(feats, k) {
     const bridge = p.brunnel === 'bridge';
     geom.forEach((line, li) => {
       if (line.length < 2) return;
-      const o = { fi, li, bridge, layer: Math.max(1, p.layer || 1), one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * rampK(p), room: (spec[3] ?? spec[0]) * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
+      const o = { fi, li, bridge, rail: spec[1] === 1, layer: Math.max(1, p.layer || 1), one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * rampK(p), room: (spec[3] ?? spec[0]) * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
       for (let i = 0; i < line.length; i++) {
         const q = line[i], x = q.x * k, z = q.y * k;
         o.d.push(i ? o.d[i - 1] + Math.hypot(x - o.x[i - 1], z - o.z[i - 1]) : 0);
@@ -734,6 +734,9 @@ function elevate(feats, k) {
     if (o.out[i]) continue;
     const here = at.get(o.keys[i]).filter((e) => e.o !== o);
     if (here.some((e) => e.o.bridge)) continue;
+    // (a railway's bridge that leads on to no track on the ground runs on into a building or a tunnel: it stays up. The
+    // Ginza line's sidings into Shibuya Mark City came down in the middle of the road they cross)
+    if (o.rail && !here.length) continue;
     let A = 0;
     if (here.length === 1 && (here[0].i === 0 || here[0].i === here[0].o.keys.length - 1)) {
       const a = here[0].o, n = a.keys.length, dir = here[0].i === 0 ? 1 : -1;
@@ -2349,7 +2352,7 @@ self.onmessage = async (e) => {
     if (water) transfer.push(water.buffer);
     for (const o of [b, rd, rd?.kit]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     // the railway underground, its walkways and the stations (railWorker.js)
-    const rail = railways(vt, S, S / EXT);
+    const rail = railways(vt, S, S / EXT, region);
     self.postMessage({ id, b, rd, region, dense, urban, water, rail }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });

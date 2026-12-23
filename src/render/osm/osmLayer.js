@@ -969,7 +969,10 @@ export class OsmLayer {
       for (let i = 0; i < m; i++) {
         const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S, la = latOfRow(t.y + v), lo = lonOfCol(t.x + u);
         g[i] = this.ground(t.x, t.y, u, v); est[i] = g[i] + (L.riseY?.[i] || 0);
-        const way = L.cls === 'motorway', lv = P.levelsAt(la, lo, way);
+        const way = L.cls === 'motorway';
+        let lv = P.levelsAt(la, lo, way);
+        // (a railway's bridge is never the street under it, whatever the survey has there: its own deck, or the map's height)
+        if (lv && L.bridge && L.riseY[i] > 3 && (L.cls === 'rail' || L.cls === 'transit')) { lv = lv.filter((y) => y > g[i] + 2.5); if (!lv.length) lv = null; }
         if (lv) {
           any = true;
           // (a slip road's end that lies on the expressway itself is on its deck)
@@ -997,6 +1000,11 @@ export class OsmLayer {
       let k = cost.indexOf(Math.min(...cost));
       L.riseY ||= new Float32Array(m);
       for (let i = m - 1; i >= 0; i--) { L.riseY[i] = opts[i][k] - g[i]; if (back[i]) k = back[i][k]; }
+      // (off the survey's deck a railway's bridge comes down as a railway does, not in one step)
+      if (L.bridge && (L.cls === 'rail' || L.cls === 'transit')) for (const d of [1, -1]) for (let i = d > 0 ? 1 : m - 2; i >= 0 && i < m; i += d) {
+        const j = i - d, y = L.riseY[j] + g[j] - 0.05 * Math.hypot(L.pts[i * 2] - L.pts[j * 2], L.pts[i * 2 + 1] - L.pts[j * 2 + 1]);
+        if (L.riseY[i] > 3 && y > L.riseY[i] + g[i]) L.riseY[i] = y - g[i];
+      }
       // (a slip road the survey hasn't got, off its decks and into the street below in one step: nothing drives it)
       L.dead = false;
       if (L.cls === 'motorway') { // (or one it has nothing of along most of its way through the square)

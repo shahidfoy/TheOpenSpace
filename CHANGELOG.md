@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.6] - 2026-12-23
+
+### Fixed
+- The Ginza Line's sidings no longer come down in the middle of the road by Shibuya Mark City: a railway bridge that runs on into a building stays up, on its real deck.
+- Tram stops are tram stops: a kerb-high platform a tram long with a glass shelter, clear of the other track, or a sign at the roadside where the tram runs in the street. They were 175 m railway platforms standing on the track beside them.
+- Elevated metro stations (the Chicago L, New York's Queens lines, Singapore) have their platforms, and railway stations under the street theirs.
+- Station boards and subway signs outside Japan are in the local language, not Japanese.
+- Platforms no longer cover a siding beside them.
+- A train on its way to you takes your branch at a junction, and a tram opens its doors on the side you wait on.
+
 ## [0.15.5] - 2026-12-23
 
 ### Fixed
@@ -743,7 +753,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.5...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.6...HEAD
+[0.15.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.5...v0.15.6
 [0.15.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.4...v0.15.5
 [0.15.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.3...v0.15.4
 [0.15.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.2...v0.15.3

@@ -162,20 +162,22 @@ function runs(mask) {
 }
 // the subway sign over an entrance: 地下鉄 / SUBWAY, lit (a plain box, two faces)
 const SIGN_GEO = new THREE.BoxGeometry(0.9, 0.55, 0.12);
-let signM = null;
-function signMat() {
-  if (signM) return signM;
+const signM = new Map();
+function signMat(region) {
+  const [big, small] = region.asia && region.lon > 129.6 ? ['地下鉄', 'SUBWAY'] : region.uk ? ['UNDERGROUND', ''] : region.americas ? ['SUBWAY', ''] : ['METRO', ''];
+  if (signM.has(big)) return signM.get(big);
   const c = document.createElement('canvas'); c.width = 256; c.height = 160;
   const g = c.getContext('2d');
   g.fillStyle = '#123a6b'; g.fillRect(0, 0, 256, 160);
   g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = 'bold 58px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif'; g.fillText('地下鉄', 128, 62);
-  g.font = '600 30px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillText('SUBWAY', 128, 124);
+  g.font = 'bold 58px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif'; g.fillText(big, 128, small ? 62 : 82, 236);
+  g.font = '600 30px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillText(small, 128, 124);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const side = new THREE.MeshBasicMaterial({ color: 0x123a6b });
   const face = new THREE.MeshBasicMaterial({ map: t });
-  signM = [side, side, side, side, face, face];
-  return signM;
+  const m = [side, side, side, side, face, face];
+  signM.set(big, m);
+  return m;
 }
 // two steel rails (a top and two sides each) at gauge g, rail top at y + top
 function rails(G, P, N, y, gauge, top) {
@@ -196,8 +198,8 @@ function boardMat(name, en, colour) {
   g.fillStyle = '#f7f7f4'; g.fillRect(0, 0, 512, 128);
   g.fillStyle = colour || '#3a3f46'; g.fillRect(0, 100, 512, 28);
   g.fillStyle = '#1d2026'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = 'bold 54px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif'; g.fillText(name || en, 256, 44, 490);
-  g.font = '600 22px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillStyle = '#f7f7f4'; g.fillText(en || '', 256, 114, 490);
+  g.font = 'bold 54px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif'; g.fillText(name || en, 256, 50, 490);
+  g.font = '600 22px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillStyle = '#f7f7f4'; g.fillText(en && en !== name ? en : '', 256, 114, 490);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const m = new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
   boardTex.set(key, m);
@@ -450,6 +452,67 @@ export class Railways {
     };
     const plat = new Geo(), platEdge = new Geo(), hall = new Geo(), hallCeil = new Geo(), hallLamps = new Geo(), canopy = new Geo(), boards = [];
     const stations = [];
+    // the room to one side of a track (sd: +1 its left) at its point i: how far off the nearest other track is
+    const roomBeside = (T, N, i, sd, others) => {
+      const P = T.P, p = P[i], n = N[i];
+      let r = Infinity;
+      for (const X of others) {
+        if (X === T) continue;
+        for (let k = 0; k < X.P.length; k++) { const v = X.P[k], dx = v.x - p.x, dz = v.z - p.z, o = (dx * n[0] + dz * n[1]) * sd; if (o > 0.3 && o < r && Math.abs(dx * n[1] - dz * n[0]) < 5 && Math.abs(X.y[k] - T.y[i]) < 2.5) r = o; }
+      }
+      return r;
+    };
+    // a tram stop: a kerb-high platform a tram long on whichever side has the room for one, clear of the other track and
+    // of the carriageway, with a glass shelter and the stop's name; where there's none (the tram runs in the street, its
+    // track in a lane), only the sign at the roadside, and you board from the street
+    const tramStop = (st, hit) => {
+      const { T, i: c } = hit, P = T.P, N = normals(P), s0 = P[c].s;
+      if (T.plats?.some(([u, v]) => s0 > u - 12 && s0 < v + 12) || stations.some((o) => o.T === T && o.name === st.name && Math.abs(o.s - s0) < 60)) return; // (mapped once for each way: this track has its stop)
+      let i0 = c, i1 = c;
+      while (i0 > 0 && s0 - P[i0].s < 14) i0--;
+      while (i1 < P.length - 1 && P[i1].s - s0 < 14) i1++;
+      if (i1 - i0 < 2) return;
+      const others = tracks.filter((X) => !X.tunnel && X !== T && near(P[c].x, P[c].z, [X], 60));
+      const own = Math.sign((st.x - P[c].x) * N[c][0] + (st.z - P[c].z) * N[c][1]) || 1;
+      let side = 0, wide = 0;
+      for (const sd of [own, -own]) {
+        let w = 2.4;
+        for (let i = i0; i <= i1 && w >= 1.5; i++) {
+          w = Math.min(w, roomBeside(T, N, i, sd, others) - 3); // (1.4 m from its own track's middle, 1.6 from the next one's)
+          if (w >= 1.5 && [1.6, 3.2].some((o) => onCarriage(P[i].x + N[i][0] * sd * o, P[i].z + N[i][1] * sd * o))) w = 0;
+        }
+        if (w >= 1.5) { side = sd; wide = w; break; }
+      }
+      (T.plats ||= []).push([P[i0].s, P[i1].s]);
+      const sub = P.slice(i0, i1 + 1), sn = N.slice(i0, i1 + 1), y = T.y.slice(i0, i1 + 1), m = c - i0, q = P[c], n = N[c], ang = Math.atan2(n[0], n[1]);
+      const mark = (o, h, turn = 0) => { const b = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.425), boardMat(st.name, st.en, null)); b.position.set(q.x + n[0] * o, h, q.z + n[1] * o); b.rotation.y = ang + turn; boards.push(b); return b; };
+      let lo, hi, py, mine;
+      if (side) {
+        const o0 = side * 1.4, o1 = side * (1.4 + wide), ob = o1 - side * 0.25;
+        lo = Math.min(o0, o1); hi = Math.max(o0, o1); py = y;
+        ribbon(plat, sub, sn, py, lo, hi, 0, 1.5);
+        wall(plat, sub, sn, py, lo, -0.4, 0, -1); wall(plat, sub, sn, py, hi, -0.4, 0, 1);
+        for (const k of [0, sub.length - 1]) { // (its two ends)
+          const e = sub[k], en = sn[k], s = k ? 1 : -1, at = (o, h) => [e.x + en[0] * o, py[k] + h, e.z + en[1] * o], f = [en[1] * s, 0, -en[0] * s];
+          if (s > 0) plat.quad(at(hi, -0.4), at(lo, -0.4), at(lo, 0), at(hi, 0), f); else plat.quad(at(lo, -0.4), at(hi, -0.4), at(hi, 0), at(lo, 0), f);
+        }
+        ribbon(platEdge, sub, sn, py, o0 + side * 0.3, o0 + side * 0.6, 0.01, 0.3);
+        // the shelter: a glass back, a flat roof on two posts
+        const h = py[m], at = (u, o) => [q.x + n[0] * o + n[1] * u, q.z + n[1] * o - n[0] * u], [bx, bz] = at(0, ob), [rx, rz] = at(0, ob - side * 0.6);
+        for (const u of [-2, 2]) { const [x, z] = at(u, ob); frame.box(x, h, z, 0.08, 2.4, 0.08, ang); }
+        glassG.box(bx, h + 0.25, bz, 3.9, 1.95, 0.03, ang);
+        canopy.box(rx, h + 2.4, rz, 4.4, 0.08, 1.4, ang);
+        mine = mark(ob - side * 0.12, h + 1.85);
+      } else {
+        lo = -3.4; hi = 3.4; py = y.map((v) => v - 0.2);
+        let o = 0;
+        for (let d = 2.4; d < 14 && !o; d += 0.8) for (const sd of [own, -own]) if (!o && !onCarriage(q.x + n[0] * d * sd, q.z + n[1] * d * sd) && roomBeside(T, N, c, sd, others) > d + 1.6) o = d * sd;
+        if (o) { const x = q.x + n[0] * o, z = q.z + n[1] * o, h = surf(x, z); frame.box(x, h, z, 0.08, 2.9, 0.08, ang); mine = mark(o, h + 2.6, Math.PI / 2); }
+      }
+      floors.push({ P: sub, N: sn, y: py, lo, hi, plat: true, under: false, tram: true });
+      const mo = side ? (lo + hi) / 2 : own * 2.4;
+      stations.push({ x: q.x + n[0] * mo, z: q.z + n[1] * mo, lx: st.x, lz: st.z, y: py[m], name: st.name, en: st.en, underground: false, T, s: s0, rail: [q.x, q.z], at: [t.x + q.x / S, t.y + q.z / S, S], info: null, boards: mine ? [mine] : [] });
+    };
     // the platforms of a surface station: along each track of the bundle the station's own (hit) lies in, on the side
     // with the room for one: half the space to the next track (the two halves make an island), or out past the last.
     // A track hemmed in on both sides is a through track: none.
@@ -468,19 +531,15 @@ export class Railways {
       let a = me, b = me; // (the tracks next to one another, no more than 22 m between: not another line's a street away)
       while (a > 0 && bundle[a].o - bundle[a - 1].o < 22) a--;
       while (b < bundle.length - 1 && bundle[b + 1].o - bundle[b].o < 22) b++;
-      const out = [], half = Math.min(220, Math.max(60, (info?.cars || 8) * (info?.carLen || 20) + 10)) / 2;
+      // (sidings and crossovers too, not only the tracks trains stop on: a platform stood over the one next to it)
+      const there = tracks.filter((T) => !T.tunnel && T.sub !== 'monorail' && near(q0.x, q0.z, [T], 170));
+      const street = H.sub === 'light_rail' && H.y[hit.i] - gnd(q0.x, q0.z) < 1.2; // (a tramway in all but name: short platforms)
+      const out = [], half = Math.min(220, Math.max(60, (info?.cars || (street ? 3 : 8)) * (info?.carLen || 20) + 10)) / 2;
       for (const B of bundle.slice(a, b + 1)) {
         const P = B.T.P, N = normals(P);
         if (B.T.plats?.some(([u, v]) => P[B.i].s > u - 60 && P[B.i].s < v + 60)) continue; // (this one has its platform, from another of the station's points)
         // the room to either side at a point: how far off the nearest other track is
-        const room = (i, sd) => {
-          let r = Infinity;
-          for (const X of bundle) {
-            if (X.T === B.T) continue;
-            for (const v of X.T.P) { const dx = v.x - P[i].x, dz = v.z - P[i].z, o = (dx * N[i][0] + dz * N[i][1]) * sd; if (o > 0.3 && o < r && Math.abs(dx * N[i][1] - dz * N[i][0]) < 5) r = o; }
-          }
-          return r;
-        };
+        const room = (i, sd) => roomBeside(B.T, N, i, sd, there);
         let best = null;
         for (const sd of [1, -1]) {
           let i0 = B.i, i1 = B.i, least = room(B.i, sd);
@@ -501,13 +560,24 @@ export class Railways {
     for (const st of R?.stations || []) { yield;
       if (st.kind === 'entrance') continue;
       if (st.x < 0 || st.z < 0 || st.x >= S || st.z >= S) continue; // (each station in one tile only: the tiles overlap)
-      const underground = st.kind === 'subway';
-      const list = tracks.filter((T) => T.tunnel === underground && !T.svc);
-      const hit = near(st.x, st.z, list, underground ? 160 : 120);
+      let underground = st.kind === 'subway';
+      const down = tracks.filter((T) => T.tunnel && !T.svc), open = tracks.filter((T) => !T.tunnel && !T.svc);
+      let list = open;
+      if (underground) { // a metro's station where its line runs overhead (the Chicago L, New York's Queens lines, Singapore): up there
+        const lines = open.filter((T) => T.sub === 'subway'), over = near(st.x, st.z, lines, 40), under = over && near(st.x, st.z, down, 40);
+        if (over && !(under && under.d <= over.d)) { underground = false; list = lines; }
+      } else if (st.kind !== 'tram_stop') {
+        const lines = open.filter((T) => T.sub !== 'tram');
+        if (near(st.x, st.z, lines, 120)) list = lines; // (not the tram in front of it)
+        else if (near(st.x, st.z, down, 40)) underground = true; // a railway station under the street
+      }
+      if (underground) list = down;
+      const hit = near(st.x, st.z, list, underground ? 160 : st.kind === 'tram_stop' ? 40 : 120);
       if (!hit) continue;
+      if (!underground && (st.kind === 'tram_stop' || hit.T.sub === 'tram')) { tramStop(st, hit); continue; }
       const info0 = lineAt(this, t, st.x, st.z, underground);
-      // (a tram stop or a hall underground: one platform. A railway station on the surface: one along every track through it)
-      const jobs = !underground && hit.T.sub !== 'tram' && hit.T.sub !== 'monorail' ? platforms(hit, list, info0) : [{ T: hit.T, c: hit.i }];
+      // (a hall underground, a monorail's: one platform. A railway station on the surface: one along every track through it)
+      const jobs = !underground && hit.T.sub !== 'monorail' ? platforms(hit, list, info0) : [{ T: hit.T, c: hit.i }];
       for (const J of jobs) { yield;
       const T = J.T, P = T.P, N = normals(P), c = J.c;
       const info = (J.o1 && T !== hit.T && lineOfTrack(t, P, T.sub)) || info0;
@@ -752,7 +822,7 @@ export class Railways {
       const y0 = surf(E.q.x, E.q.z), dx = E.n.x - E.q.x, dz = E.n.z - E.q.z, dl = Math.hypot(dx, dz) || 1;
       const sx = E.q.x - (dz / dl) * (STAIR_W / 2 + 0.45), sz = E.q.z + (dx / dl) * (STAIR_W / 2 + 0.45);
       frame.box(sx, y0, sz, 0.09, 2.3, 0.09);
-      const m = new THREE.Mesh(SIGN_GEO, signMat());
+      const m = new THREE.Mesh(SIGN_GEO, signMat(region));
       m.position.set(sx, y0 + 2.55, sz); m.rotation.y = Math.atan2(dx, dz);
       signs.push(m);
     }
@@ -803,7 +873,7 @@ export class Railways {
   // what is open in a surface station (hallCut.js): over each platform and the tracks beside it, and along those tracks
   // for as far again as a station building may reach past the platform's end
   hallsOf(tracks, floors) {
-    const out = floors.filter((f) => f.plat && !f.under).map((f) => hall(f.P, f.N, f.y, f.lo - 4.2, f.hi + 4.2)), n = out.length, PAST = 60;
+    const out = floors.filter((f) => f.plat && !f.under && !f.tram).map((f) => hall(f.P, f.N, f.y, f.lo - 4.2, f.hi + 4.2)), n = out.length, PAST = 60;
     if (!n) return out;
     for (const T of tracks) {
       if (T.tunnel || T.sub === 'monorail' || T.sub === 'tram') continue;

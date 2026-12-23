@@ -19,7 +19,9 @@ function flat(line, k, S) {
 }
 const num = (v) => (v == null || v === '' ? null : Number(v));
 
-export function railways(vt, S, k) {
+export function railways(vt, S, k, region) {
+  // (a station's name as its own country writes it: the Japanese one only in Japan. New York's boards read ハーレム)
+  const { lat = 0, lon = 0 } = region || {}, japan = lat > 24 && lat < 46 && lon > 122.5 && lon < 146 && !(lat > 33.9 && lat < 39 && lon < 129.6);
   const T = vt.layers.transportation;
   const tunnels = [], walks = [], stations = [];
   if (T) for (let f = 0; f < T.length; f++) {
@@ -55,7 +57,7 @@ export function railways(vt, S, k) {
     if (!g) continue;
     const x = g.x * k, z = g.y * k;
     if (x < -0.1 * S || z < -0.1 * S || x > 1.1 * S || z > 1.1 * S) continue;
-    stations.push({ x, z, kind, name: String(p['name:ja'] || p.name || '').slice(0, 24), en: String(p['name:en'] || p.name_en || p['name:latin'] || '').slice(0, 32) });
+    stations.push({ x, z, kind, name: String((japan && p['name:ja']) || p.name || '').slice(0, japan ? 24 : 32), en: String(p['name:en'] || p.name_en || p['name:latin'] || '').slice(0, 32) });
   }
   if (!tunnels.length && !walks.length && !stations.length) return null;
   return { tunnels, walks, stations };

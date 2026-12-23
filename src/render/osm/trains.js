@@ -37,7 +37,8 @@ function piece(parts, sx, sy, sz, x, y, z, c) {
 // into the Hanzōmon Line at Shibuya, a Tōyoko one into the Fukutoshin, and so on), by their line codes
 const THROUGH = [['DT', 'Z'], ['TY', 'F'], ['MG', 'N'], ['MG', 'I'], ['TY', 'MM']];
 const runsOn = (a, b) => a.en === b.en || THROUGH.some(([p, q]) => (a.ref === p && b.ref === q) || (a.ref === q && b.ref === p));
-function sameStation(a, b) { return !!a && !!b && (a === b || (!!a.name && a.name === b.name) || (!!a.en && a.en === b.en)); }
+// (two tram stops of one name are two stops, one for each way, unless they stand in the same place: at is in map tiles)
+function sameStation(a, b) { return !!a && !!b && (a === b || (a.at && b.at ? Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) * a.at[2] < 60 : (!!a.name && a.name === b.name) || (!!a.en && a.en === b.en))); }
 // the height eased in over a ramp: dy at its start s0, nothing len metres on (either way along)
 function rampY(r, s) { const f = Math.max(0, 1 - Math.abs(s - r.s0) / r.len); return r.dy * f * f * (3 - 2 * f); }
 // the doors of a car: their middles along it (car metres, +z the cab end of a head car)
@@ -210,6 +211,8 @@ export class Trains {
         if (st.underground !== !!L.T.tunnel) continue;
         this.toScene(t, st.x, st.z, P);
         const h = this.nearestOn(L.t, L.T, P.x, P.z, 2);
+        // (a tram stop is its own track's only: the other way's, 100 m on under the same name, was stopped at instead)
+        if (st.rail && this.nearestOn(L.t, L.T, this.toScene(t, st.rail[0], st.rail[1], P).x, P.z, 2).d > 1) continue;
         if (h.d > 14 || Math.abs(st.y - 1.1 - (L.T.y[h.i] ?? st.y)) > 3) continue;
         // (only where a platform is beside this track: not a station whose platform is on the line next door)
         const Q = this.at(L.t, L.T, h.s, this._q || (this._q = new THREE.Vector3())), y = Q.y + 1.1;
@@ -245,9 +248,10 @@ export class Trains {
   // near the end of its piece: the piece of track it runs on to (one that passes under the head going the same
   // way and reaches further), or null
   findNext(R) {
-    const A = this.nextOf(R.legs[R.legs.length - 1], R.info);
+    const to = R.due && performance.now() < R.due.until && !sameStation(R.lastStop?.st, R.due.st) ? R.due.st.T : null; // (where someone waits for it: at a junction, that way)
+    const A = this.nextOf(R.legs[R.legs.length - 1], R.info, to);
     // (and the one after it, when that's short: a platform two pieces on is braked for in time)
-    if (A) { const reach = A.dir > 0 ? A.T.P[A.T.P.length - 1].s - A.s : A.s; if (reach < 600) A.then = this.nextOf({ t: A.t, T: A.T, dir: A.dir, ramp: null }, R.info); }
+    if (A) { const reach = A.dir > 0 ? A.T.P[A.T.P.length - 1].s - A.s : A.s; if (reach < 600) A.then = this.nextOf({ t: A.t, T: A.T, dir: A.dir, ramp: null }, R.info, to); }
     return A;
   }
   // the line a piece of track belongs to (once the stations' lines are known), or null: from the stations along it,
@@ -272,7 +276,7 @@ export class Trains {
   }
   // (info: the train's line. Where the track divides, a piece of its own line before one of another: a train kept
   // the line it set out on, and ran on to the other line's track where the map joins them)
-  nextOf(L, info = null) {
+  nextOf(L, info = null, to = null) {
     // (looked for where this piece ends, where the next one must begin)
     const sE = L.dir > 0 ? L.T.P[L.T.P.length - 1].s : 0, H = this.at(L.t, L.T, sE, new THREE.Vector3());
     if (L.ramp) H.y += rampY(L.ramp, sE);
@@ -296,6 +300,7 @@ export class Trains {
       cands.push({ t, T, s: h.s, dir, score, dy });
     }
     if (info && cands.length > 1) for (const c of cands) { const i = this.lineOf(c.t, c.T); if (i && !runsOn(i, info)) c.score -= 600; }
+    if (to) for (const c of cands) if (c.T === to) c.score += 2000;
     for (const c of cands) if (!best || c.score > best.score) best = c;
     return best;
   }
@@ -569,6 +574,10 @@ export class Trains {
     const has = (sd) => { const lx = sd * (W / 2 + 1.1); return this.rw.floorAt(m.position.x + lx * c, m.position.z - lx * sn, hint) != null; };
     const a = has(1), b = has(-1);
     if (a !== b) return a ? 1 : -1;
+    if (a) { // (a floor on both sides, as at a tram stop in the street: the side you wait on)
+      const C = this.rw.view.camera.position, dx = C.x - m.position.x, dz = C.z - m.position.z;
+      if (Math.hypot(dx, dz) < 60) return dx * c - dz * sn >= 0 ? 1 : -1;
+    }
     const o = R.atStop, P = this.toScene(o.t, o.st.x, o.st.z, new THREE.Vector3());
     return (P.x - m.position.x) * c - (P.z - m.position.z) * sn >= 0 ? 1 : -1;
   }
