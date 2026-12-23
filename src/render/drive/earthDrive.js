@@ -369,15 +369,30 @@ export class Car {
   // three circles along the body against building outlines
   collide(cols) {
     const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw), r = this.wid * 0.5;
-    let hit = 0;
+    let hit = 0, scraped = false;
     for (const k of [-0.32, 0, 0.32]) {
       const cx = this.pos.x + fx * this.len * k, cz = this.pos.z + fz * this.len * k;
       for (const b of cols) {
         if (b.min.y > this.pos.y + 1.4 || b.max.y < this.pos.y + 0.2) continue;
         if (cx < b.min.x - r || cx > b.max.x + r || cz < b.min.z - r || cz > b.max.z + r) continue;
+        const P = b.poly;
+        let nx, nz, push;
+        if (b.rail) {
+          // a highway's wall: it turns you along itself, whichever piece of it you touch. (Each piece is a box, and the
+          // short face at its end counted too: with your side against the wall, every joint, 15 m apart, could stop you
+          // dead from 160 km/h)
+          const ex = P[2] - P[0], ez = P[3] - P[1], L = Math.hypot(ex, ez) || 1, along = ((cx - P[0]) * ex + (cz - P[1]) * ez) / L;
+          if (along < -0.3 || along > L + 0.3) continue;
+          let mx = P[6] - P[0], mz = P[7] - P[1];
+          const W = Math.hypot(mx, mz) || 1; mx /= W; mz /= W; // (from its road side outward)
+          const s = (cx - P[0]) * mx + (cz - P[1]) * mz;
+          if (s <= -r || s >= W + r) continue;
+          const vm = this.vel.x * mx + this.vel.z * mz, back = s < 0 || (s <= W && (vm > 0.01 || (vm > -0.01 && s < W / 2))); // (into it: back the way you came)
+          nx = back ? -mx : mx; nz = back ? -mz : mz;
+          push = Math.min(back ? r + s : r + W - s, 0.9); // (far in, past its open end: eased out, not thrown)
+        } else {
         // nearest edge
         let best = Infinity, px = 0, pz = 0;
-        const P = b.poly;
         for (let i = 0, n = P.length, j = n - 2; i < n; j = i, i += 2) {
           const ax = P[j], az = P[j + 1], ex = P[i] - ax, ez = P[i + 1] - az, L = ex * ex + ez * ez;
           let u = L > 0 ? ((cx - ax) * ex + (cz - az) * ez) / L : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
@@ -388,15 +403,16 @@ export class Car {
         if (!inside && d >= r) continue;
         // a building opened over a road (b.open): drive on under the opening
         if (b.open) { const o = b.open(inside ? cx : px, inside ? cz : pz); if (o != null && this.pos.y + 1.4 < o) continue; }
-        let nx = inside ? px - cx : cx - px, nz = inside ? pz - cz : cz - pz;
+        nx = inside ? px - cx : cx - px; nz = inside ? pz - cz : cz - pz;
         const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
-        const push = inside ? d + r : r - d;
+        push = inside ? d + r : r - d;
+        }
         // scraping along a wall: sparks where the body touches it
         const tang = Math.abs(this.vel.x * -nz + this.vel.z * nx);
         if (tang > 4) this.scrape = { x: cx - nx * r, y: this.pos.y + 0.45, z: cz - nz * r, k: Math.min(1, tang / 20), nx, nz };
         this.pos.x += nx * push; this.pos.z += nz * push;
         const vn = this.vel.x * nx + this.vel.z * nz;
-        if (vn < 0) { hit = Math.max(hit, -vn); this.vel.x -= 1.35 * vn * nx; this.vel.z -= 1.35 * vn * nz; this.vel.multiplyScalar(0.85); }
+        if (vn < 0) { hit = Math.max(hit, -vn); this.vel.x -= 1.35 * vn * nx; this.vel.z -= 1.35 * vn * nz; if (!b.rail || !scraped) this.vel.multiplyScalar(0.85); if (b.rail) scraped = true; } // (once a frame along a wall, however many of its pieces the car touches)
       }
     }
     if (hit > 7) {
