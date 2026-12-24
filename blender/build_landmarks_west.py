@@ -890,6 +890,198 @@ def pisa():
     return k.done()
 
 
+# ---------------------------------------------------------------- Pisa Cathedral and its baptistery, beside the tower
+def pisa_cathedral():
+    k = Kit('pisacathedral')
+    m, m2, band = M((0.94, 0.91, 0.84)), M((0.8, 0.76, 0.68)), M((0.6, 0.6, 0.58))
+    lead, lead2, dark, wood = M((0.6, 0.62, 0.62)), M((0.52, 0.54, 0.55)), M((0.2, 0.2, 0.22)), M((0.36, 0.27, 0.2))
+    tile, win = M((0.62, 0.42, 0.33)), G('window', (1.0, 0.8, 0.5))
+    # the origin is under the dome; +y runs down the nave to the west front, 65 m off; +x is north
+
+    def arcade(P, L, n, z0, z1, r=.24, lit=0):
+        """Blind arches on half-columns along a wall, with a grey course at every other height and a cornice."""
+        w = L / n
+        for i in range(n + 1):
+            k.tube(m, P(i * w, z0, -.12), P(i * w, z1 - w * .5 - 1.1, -.12), r, 4, caps=False)
+            k.pane(m, P, i * w, z1 - w * .5 - 1.1, r * 3, .4, d=-.42)
+        for i in range(n):
+            c, zs = (i + .5) * w, z1 - w * .5 - .7
+            k.rope(m, [P(c - w * .46 * cos(PI * j / 4), zs + w * .46 * sin(PI * j / 4), -.14) for j in range(5)], .17, 3)
+            if i % 2:
+                k.pane(dark if not lit or i % lit else win, P, c, z0 + (zs - z0) * .3, min(1.1, w * .3), (zs - z0) * .5, .5, -.06, True)
+            else:                                       # Pisa's own ornament: a lozenge sunk in the head of the arch
+                q = min(.8, w * .24)
+                k.face(band, [P(c - q, zs - .2, -.07), P(c, zs - .2 - q, -.07), P(c + q, zs - .2, -.07), P(c, zs - .2 + q, -.07)], P(c, 0, -1) - P(c, 0, 0))
+        k.bar(m2, P(0, z1, 0), P(L, z1, 0), .9, .5)
+        for z in (z0 + 1.6, z0 + 3.2, z0 + 4.8):
+            if z < z1 - w * .5 - 1.4:
+                k.bar(band, P(0, z, 0), P(L, z, 0), .1, .3)
+
+    def body(w, d, x, y, z0, z1, bay=5.2, skip=(), lit=0):
+        """A box of a building with arcades on its four walls but those skipped."""
+        k.prism(m, rect(w, d, x, y), z0, z1)
+        for i, (P, L) in enumerate(sides(w, d, x, y)):
+            if i not in skip:
+                arcade(P, L, max(2, round(L / bay)), max(z0, .4), z1, lit=lit)
+
+    # three broad steps of marble all round
+    for i in range(3):
+        g = 5.4 - i * 1.4
+        for w, d, x, y in ((36, 90, 0, 20), (64.6, 25, -.4, -.3)):
+            k.prism(m2, rect(w + g * 2, d + g * 2, x, y), -2, -.1 + i * .2)
+    # the double aisles, the galleries over them, the nave; then the same crosswise for the transepts
+    aisle, gal, top = 13.5, 20.5, 28.0
+    body(36, 53, 0, 38.5, -1, aisle, skip=(0, 2))
+    body(36, 12, 0, -18.8, -1, aisle, skip=(2,))
+    body(64.6, 25, -.4, -.3, -1, aisle)
+    for w, d, x, y, z in ((36, 53, 0, 38.5, 3.2), (36, 12, 0, -18.8, 3.2)):
+        k.prism(lead, rect(w + .8, d + .4, x, y), aisle, aisle + z, rect(24.6, d + .4, x, y))
+    body(24.6, 52.6, 0, 38.5, aisle, gal, 3.9, skip=(0, 2))
+    k.prism(lead, rect(25.2, 53, 0, 38.5), gal, gal + 2.4, rect(14.2, 53, 0, 38.5))
+    body(13.6, 88, 0, 20.5, gal, top, 4.2, skip=(2,), lit=3)
+    k.gable(lead, 14.6, 88.6, top, 4.6, 0, 20.5, 0, m)
+    k.prism(lead, rect(65.4, 25.6, -.4, -.3), aisle, aisle + 3.6, rect(65.4, 12.4, -.4, -.3))
+    body(64.2, 11.8, -.4, -.3, aisle + 3, 24.4, 3.9, lit=3)
+    k.gable(lead, 12.8, 64.8, 24.4, 4.2, -.4, -.3, PI / 2, m)
+    # the round ends: the great apse in the east, a small one on either transept
+    for x, y, r, a0, z1, z2 in ((0, -24.6, 8.6, PI, 14, 22.5), (-32.2, -.3, 5.4, PI / 2, 10, 15), (31.6, -.3, 5.4, -PI / 2, 10, 15)):
+        pts = [(x + r * cos(a0 + PI * i / 14), y + r * sin(a0 + PI * i / 14)) for i in range(15)]
+        k.prism(m, pts, -1, z2)
+        for i in range(0, 14, 2):
+            a, b = pts[i], pts[i + 2]
+            c = pts[i + 1]
+            L = hypot(b[0] - a[0], b[1] - a[1])
+            P = wall(*[v + (q - (e + g_) / 2) for v, q, e, g_ in zip(a, c, a, b)], math.atan2(b[1] - a[1], b[0] - a[0]))
+            arcade(P, L, 1, .4, z1)
+            for j in range(3):                          # an open gallery of little columns above
+                k.tube(m, P((j + .5) * L / 3, z1 + .4, -.5), P((j + .5) * L / 3, z2 - .9, -.5), .16, 5, caps=False)
+            k.pane(dark, P, L / 2, z1 + .9, L * .8, z2 - z1 - 2.4, d=-.05)
+            k.bar(m2, P(-.3, z2 - .4, 0), P(L + .3, z2 - .4, 0), 1.5, .6)
+            k.bar(m2, P(-.3, z1 + .2, 0), P(L + .3, z1 + .2, 0), 1.4, .4)
+            mid = (x + (c[0] - x) * 1.04, y + (c[1] - y) * 1.04)
+            for p, q in ((a, c), (c, b)):
+                k.face(tile, [(x + (p[0] - x) * 1.06, y + (p[1] - y) * 1.06, z2), (x + (q[0] - x) * 1.06, y + (q[1] - y) * 1.06, z2), (x, y, z2 + r * .42)], (mid[0] - x, mid[1] - y, r * 2))
+    # the west front: seven blind arches with three doors, and four galleries of open columns, narrowing with the roofs
+    yf = 65.0
+    k.prism(m, rect(36.4, 1.6, 0, yf + .3), -1, 14.2)
+    P = wall(18.2, yf + 1.1, PI)
+    w = 36.4 / 7
+    for i in range(8):
+        k.tube(m, P(i * w, .4, -.2), P(i * w, 10.2, -.2), .42, 7, caps=False)
+        k.box(m, (1.3, 1.3, .7), P(i * w, 10.4, -.2))
+    for i in range(7):
+        c = (i + .5) * w
+        for rr, mt, t in ((2.42, m, .3), (1.95, band, .2)):
+            k.rope(mt, [P(c - rr * cos(PI * j / 8), 10.8 + rr * sin(PI * j / 8), -.2) for j in range(9)], t, 3)
+        if i in (1, 3, 5):
+            h = 7.2 if i == 3 else 5.6
+            k.pane(m2, P, c, .4, 3.4, h + .5, 1.7, -.08, True)
+            k.pane(wood, P, c, .4, 2.5, h - .2, d=-.16)
+            k.pane(M((0.45, 0.5, 0.55)), P, c, h + .5, 2.5, .3, 1.2, -.16, True)
+        else:
+            k.face(band, [P(c - 1.1, 9.4, -.07), P(c, 8.3, -.07), P(c + 1.1, 9.4, -.07), P(c, 10.5, -.07)], (0, 1, 0))
+    for z in (2.2, 4.4, 6.6):
+        for i in range(7):
+            if i not in (1, 3, 5):
+                k.bar(band, P(i * w + .4, z, 0), P((i + 1) * w - .4, z, 0), .12, .35)
+    k.bar(m2, P(-.3, 14.2, 0), P(36.7, 14.2, 0), 1.8, .7)
+
+    def gallery(z0, h, wd, n, lo=None):
+        """An open gallery across the front, wd wide; `lo`: its ends slope down to this height over the aisles."""
+        k.prism(m2, rect(wd, .8, 0, yf - .5), z0, z0 + h)
+        k.bar(m2, (-wd / 2 - .3, yf + .2, z0 + h), (wd / 2 + .3, yf + .2, z0 + h), 2.2, .55)
+        b = wd / n
+        Q = wall(wd / 2, yf + .9, PI)
+        for i in range(n + 1):
+            k.tube(m, Q(i * b, z0 + .3, .15), Q(i * b, z0 + h - b * .5 - .9, .15), .17, 4, caps=False)
+            k.box(m, (.5, .5, .3), Q(i * b, z0 + h - b * .5 - .8, .15))
+        for i in range(n):
+            k.arch(m, Q, i * b, b, z0 + h - b * .5 - .7, z0 + h, b * .42, z0 + h - b * .5 - .65, .4, None, 4, jamb=False)
+        k.pane(win, Q, wd / 2, z0 + .6, 1.3, h * .5, .6, 1.25, True)
+        for u in (.3, .7):
+            k.pane(dark, Q, wd * u, z0 + .6, 1.1, h * .5, .5, 1.25, True)
+    gallery(14.4, 5.4, 34.6, 18)
+    for sg in (-1, 1):                                  # (the roofs of the aisles show as two slopes beside the next one)
+        k.prism_y(m, [(sg * 9, 19.8), (sg * 17.6, 19.8), (sg * 9, 23.6)], yf - 1, yf + .9)
+        k.bar(m2, (sg * 17.8, yf, 20), (sg * 9, yf, 23.9), 2.2, .5)
+        for i in range(5):
+            x = sg * (10 + i * 1.6)
+            k.tube(m, (x, yf + 1, 19.9), (x, yf + 1, 23.1 - i * .7), .15, 5, caps=False)
+    gallery(19.8, 5.0, 17.6, 9)
+    gallery(24.8, 4.4, 15.4, 8)
+    k.prism_y(m, [(-7.9, 29.2), (7.9, 29.2), (0, 34.4)], yf - 1, yf + .7)
+    k.face(band, [(-4.4, yf + .75, 30), (4.4, yf + .75, 30), (0, yf + .75, 32.9)], (0, 1, 0))
+    for sg in (-1, 1):
+        k.bar(m2, (sg * 8.2, yf, 29.3), (0, yf, 34.7), 2.2, .5)
+    k.cyl(m, .5, 34.4, 36.4, 0, yf, 8, .3)
+    k.ball(m, .5, (0, yf, 36.7), 8, 5)
+    # the oval dome in its crown of little gables
+    rx, ry = 7.6, 9.6
+    k.prism(m, rect(16.4, 19.4), top - 5, 31.2, rect(15.6, 19))
+    k.prism(m, ell(rx, ry, 32), 30.5, 36.2)
+    for i in range(16):
+        a, b = TAU * i / 16, TAU * (i + 1) / 16
+        p, q = (rx * 1.05 * cos(a), ry * 1.05 * sin(a)), (rx * 1.05 * cos(b), ry * 1.05 * sin(b))
+        L = hypot(q[0] - p[0], q[1] - p[1])
+        P = wall(p[0], p[1], math.atan2(q[1] - p[1], q[0] - p[0]))
+        k.tube(m, P(0, 31.2), P(0, 37.8), .26, 5, r2=.12)
+        k.pane(dark if i % 3 else win, P, L / 2, 32, L * .5, 2.4, .7, .12, True)
+        k.face(m, [P(.1, 35.6, -.1), P(L - .1, 35.6, -.1), P(L / 2, 38.2, -.1)], P(0, 0, -1) - P(0, 0, 0))
+        k.bar(m2, P(0, 35.5, 0), P(L, 35.5, 0), .5, .4)
+    k.lathe(lead, [(cos(PI / 2 * i / 7), 35.6 + 10.6 * sin(PI / 2 * i / 7)) for i in range(7)] + [(.08, 46.2)], n=32, sx=rx, sy=ry, smooth=True)
+    for i in range(16):
+        a = TAU * i / 16
+        k.rope(lead2, [(rx * 1.01 * cos(a) * cos(PI / 2 * j / 7), ry * 1.01 * sin(a) * cos(PI / 2 * j / 7), 35.7 + 10.6 * sin(PI / 2 * j / 7)) for j in range(0, 7, 2)], .12, 3)
+    k.cyl(m, .7, 46, 47.4, n=8, r2=.4)
+    k.ball(M((0.85, 0.68, 0.3)), .55, (0, 0, 47.9), 8, 5)
+
+    # the baptistery, 141 m to the west: a drum of twenty arches, a gallery under gables and pinnacles, and its cone of
+    # a dome, half in tiles and half in lead
+    with k.at(-6.2, 141, 0):
+        R = 17.6
+        k.lathe(m2, [(R + 3, -2), (R + 3, .1), (R + 1.8, .1), (R + 1.8, .3), (R, .3)], n=40, cap1=False)
+        k.lathe(m, [(R, -1), (R, 11.6), (R + .8, 11.9), (R + .8, 12.6), (R - .6, 12.6), (R - .6, 19.4), (R, 19.6), (R, 20.2), (R - 1.6, 20.6), (R - 1.6, 30.4), (R - .9, 30.8), (R - .9, 31.4)], n=40, cap1=False)
+        for i in range(20):
+            a = TAU * (i + .5) / 20 + PI / 2
+            # one flat bay of the wall, L wide, at radius r
+            def bay(r):
+                L = 2 * r * math.tan(PI / 20)
+                return wall(r * cos(a) + L / 2 * sin(a), r * sin(a) - L / 2 * cos(a), a + PI / 2), L
+            P, L = bay(R)
+            k.tube(m, P(0, .3, -.1), P(0, 7.8, -.1), .42, 6, caps=False)
+            k.box(m, (1.2, 1.2, .6), P(0, 8, -.1), a)
+            k.rope(m, [P(L / 2 - 2.2 * cos(PI * j / 6), 8.4 + 2.2 * sin(PI * j / 6), -.12) for j in range(7)], .28, 4)
+            if i % 5 == 4:
+                k.pane(m2, P, L / 2, .3, 3.2, 5.4, 1.6, -.14, True)
+                k.pane(wood, P, L / 2, .3, 2.3, 4.9, d=-.22)
+            else:
+                k.pane(win if i % 4 == 1 else dark, P, L / 2, 3.4, 1.1, 3.2, .6, -.1, True)
+            for j in range(3):                          # the gallery
+                k.tube(m, P(L * j / 3, 12.6, -.1), P(L * j / 3, 16.4, -.1), .19, 5, caps=False)
+                k.arch(m, P, L * j / 3, L / 3, 16.4, 19.4, L / 3 * .4, 16.6, .4, None, 4, jamb=False)
+            k.face(m, [P(.2, 19.4, -.4), P(L - .2, 19.4, -.4), P(L / 2, 24.6, -.4)], P(0, 0, -1) - P(0, 0, 0))
+            k.pane(band, P, L / 2, 20, 1.7, .5, .9, -.5, True)
+            k.box(m, (1, 1, 5), P(0, 21.8, -.1), a)
+            k.cyl(m, .7, 24.2, 27.2, *P(0, 0, -.1)[:2], 4, .05)
+            P, L = bay(R - 1.6)
+            k.pane(win if i % 3 == 0 else dark, P, L / 2, 24.6, 1.9, 3.4, .95, -.1, True)
+            k.bar(m, P(0, 20.4, -.1), P(0, 31, -.1), .7, .6)
+            k.face(m, [P(.4, 29.6, -.35), P(L - .4, 29.6, -.35), P(L / 2, 33.6, -.35)], P(0, 0, -1) - P(0, 0, 0))
+        prof = [(16.8, 31.3), (16.2, 34.6), (14.6, 38.4), (12.0, 42.2), (8.6, 45.6), (5.0, 48.2)]
+        for a0, mt in ((PI / 2 + PI, tile), (PI / 2, lead)):
+            for (r0, z0), (r1, z1) in zip(prof, prof[1:]):
+                for i in range(12):
+                    a, b = a0 + PI * i / 12, a0 + PI * (i + 1) / 12
+                    k.face(mt, [(r0 * cos(a), r0 * sin(a), z0), (r0 * cos(b), r0 * sin(b), z0), (r1 * cos(b), r1 * sin(b), z1), (r1 * cos(a), r1 * sin(a), z1)], (cos((a + b) / 2), sin((a + b) / 2), .5))
+        for i in range(12):
+            a = TAU * i / 12
+            k.rope(m2, [((r + .08) * cos(a), (r + .08) * sin(a), z + .05) for r, z in prof], .2, 4)
+        k.cyl(m, 5.3, 47.8, 48.8, n=12)
+        k.cyl(lead2, 4.6, 48.6, 53.4, n=12, r2=.5)
+        k.cyl(M((0.45, 0.42, 0.36)), .3, 53, 55.4, n=6, r2=.2)
+    return k.done()
+
+
 # ---------------------------------------------------------------- the Sagrada Familia (Barcelona; 172.5 m)
 def sagrada():
     k = Kit('sagrada')
@@ -2966,7 +3158,7 @@ def brooklyn():
 # ---------------------------------------------------------------- build and export
 BUILD = [liberty, colosseum, arc, tower_bridge, pisa, sagrada, cristo, london_eye, brandenburg, louvre, notre_dame, st_basil,
          parthenon, space_needle, washington, capitol, stonehenge, st_peters, atomium, chichen, gateway_arch, golden_gate,
-         empire, chrysler, cn_tower, florence, wembley, brooklyn]
+         empire, chrysler, cn_tower, florence, wembley, brooklyn, pisa_cathedral]
 
 if __name__ == '__main__':
     reset()
