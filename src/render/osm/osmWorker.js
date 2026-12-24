@@ -1245,7 +1245,11 @@ function roadCuts(lines, grid, outlines, S) {
       if (!hit[a]) continue;
       let b = a, gap = 0; // (two buildings with a yard between them: one tunnel)
       for (let j = a; j < pts.length && gap < 4; j++) if (hit[j]) { b = j; gap = 0; } else gap++;
-      if (b - a >= 1) { const run = pts.slice(Math.max(0, a - 2), b + 3); if (run.length > 1) out.push([L.hw || 3, ...run.flat()]); }
+      if (b - a >= 1) { const run = pts.slice(Math.max(0, a - 2), b + 3);
+        // (a way that begins or ends at the very wall: on through it, or its front stays shut)
+        const on = (p, q) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + ((p[0] - q[0]) / l) * 4, p[1] + ((p[1] - q[1]) / l) * 4]; };
+        if (a < 2) run.unshift(on(run[0], run[1])); if (b + 2 >= pts.length) run.push(on(run[run.length - 1], run[run.length - 2]));
+        out.push([L.hw || 3, ...run.flat()]); }
       a = b;
     }
   }
@@ -1255,7 +1259,7 @@ function roadCuts(lines, grid, outlines, S) {
 // Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
-function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = []) {
+function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = [], surveyed = []) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
   // the road always wins where they overlap (no z-fighting on the draped ribbons)
@@ -2043,6 +2047,8 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       // and steepens to fit; with no room at all it's a wall again
       const openGround = (() => {
         const m = n >> 1, x = pts[m * 2], z = pts[m * 2 + 1], c = bgrid.c, seen = new Set();
+        // (a surveyed district is town, though its buildings aren't the map's: the railway's bank filled Shibuya's Hachiko gate)
+        if (surveyed.some((q) => x > q[0] && x < q[2] && z > q[1] && z < q[3])) return false;
         // (the ramps of a landmark's bridge keep their masonry, however few houses stand by them)
         if (hung.some((q) => Math.abs((x - q[0]) * q[2] - (z - q[1]) * q[3]) < q[4] + 150 && Math.abs((x - q[0]) * q[3] + (z - q[1]) * q[2]) < q[5])) return false;
         for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const k of bgrid.near(x + a * c, z + b * c)) seen.add(k);
@@ -3186,7 +3192,7 @@ self.onmessage = async (e) => {
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;
     const water = waterMask(vt.layers.water, S);
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares) : null;
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box')) : null;
     if (rd && B) rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S);
     if (rd) greenery([
       // (not the map's park layer: those are national parks and protected sites, the Grand Canyon or the desert round the
