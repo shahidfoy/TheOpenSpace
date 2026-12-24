@@ -122,6 +122,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
   const samples = new Buf(), sampleOff = new Buf();
   const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
   const walls = new Buf(), roofs = new Buf();
+  const gone = []; // the outlines left out for landmarks
   const grid = new Grid(48), outlines = []; // per building: { P (flat outer ring), x0, z0, x1, z1 }
   const signs = [];
   const roofItems = []; // [type, x, z, rotY, height above the building's base, building index]
@@ -161,18 +162,27 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
     // Eiffel Tower's legs are one part of four separate footprints) or of each polygon (Tokyo Tower's body comes
     // in a part that also holds buildings far off)
     // (a skip is a circle [x, z, r], or a PLATEAU zone's box [x0, z0, x1, z1, 'box']: its buildings come from PLATEAU)
-    const inSkip = (cx, cz) => skip.some((q) => (q[4] === 'box' ? cx > q[0] && cx < q[2] && cz > q[1] && cz < q[3] : (cx - q[0]) ** 2 + (cz - q[1]) ** 2 < q[2] * q[2]));
+    const inSkip = (cx, cz) => skip.find((q) => (q[4] === 'box' ? cx > q[0] && cx < q[2] && cz > q[1] && cz < q[3] : (cx - q[0]) ** 2 + (cz - q[1]) ** 2 < q[2] * q[2]));
+    // (the ground under it stays what it was, a built-up place with no trees on it: not the bare desert round old tombs)
+    const leave = (q, ring) => {
+      if (q[4] === 'box' || q[4] === 'bare' || +p.render_min_height > 0) return;
+      const P = []; let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (const v of ring.slice(0, -1)) { const x = v.x * k, z = v.y * k; P.push(x, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      gone.push({ P, x0, z0, x1, z1 });
+    };
     if (skip.length) {
       let cx = 0, cz = 0, c = 0;
       for (const r of rings) for (const q of r) { cx += q.x * k; cz += q.y * k; c++; }
-      if (inSkip(cx / (c || 1), cz / (c || 1))) continue;
+      const q = inSkip(cx / (c || 1), cz / (c || 1));
+      if (q) { for (const poly of polys) leave(q, poly[0]); continue; }
     }
     for (const poly of polys) {
       const outer = poly[0];
       let cx = 0, cy = 0;
       for (const q of outer) { cx += q.x; cy += q.y; }
       cx /= outer.length; cy /= outer.length;
-      if (skip.length && inSkip(cx * k, cy * k)) continue;
+      const q = skip.length && inSkip(cx * k, cy * k);
+      if (q) { leave(q, outer); continue; }
       if (cx < 0 || cx >= EXT || cy < 0 || cy >= EXT) continue; // the tile that owns the centroid draws it
       const area = Math.abs(ringArea(outer)) * k * k / 2;
       const hash = ((f * 2654435761) ^ (cx * 73856093) ^ (cy * 19349663)) >>> 0;
@@ -507,7 +517,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
       wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs, roofItems, fwall: fwall.f32(),
     },
-    grid, outlines,
+    grid, outlines, gone,
   };
 }
 // the outlines end to end in one array, each one's start, height and foot in others: as an object and an array for each
@@ -1918,7 +1928,7 @@ function urbanMask(outlines, lines, S) {
 }
 
 // trees in parks, gardens and woods (real polygons, scattered trees)
-function greenery(layers, S, region, bgrid, outlines, items, lat, water) {
+function greenery(layers, S, region, bgrid, outlines, items, lat, water, gone = []) {
   const wet = (x, z) => water && water[(Math.min(WM - 1, Math.floor(z / S * WM)) * WM + Math.min(WM - 1, Math.floor(x / S * WM))) * 4] > 127; // (a marine park's trees stay ashore)
   const k = S / EXT, R = rng(S * 77 + 3);
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
@@ -1939,7 +1949,7 @@ function greenery(layers, S, region, bgrid, outlines, items, lat, water) {
         let n = Math.min(700, Math.floor(area / per), budget);
         for (let t = 0; t < n * 3 && n > 0; t++) {
           const x = x0 + R() * (x1 - x0), z = z0 + R() * (z1 - z0);
-          if (!inPoly(x, z, P) || inside(x, z) || wet(x, z)) continue;
+          if (!inPoly(x, z, P) || inside(x, z) || wet(x, z) || gone.some((o) => x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P))) continue;
           // a third of a park's planting is shrubs and hedging under and between the trees
           // (the park and wood kinds: 49 park tree, 50 wood tree, 51 wood conifer, 52 park shrub; vegetation.js picks
           // their species by climate and height)
@@ -2414,7 +2424,8 @@ self.onmessage = async (e) => {
       const fx = ((L.lon + 180) / 360) * N - x;
       const s2 = Math.sin((L.lat * Math.PI) / 180);
       const fy = (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y;
-      if (fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) skip.push([fx * S, fy * S, L.clear]);
+      if (fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) skip.push([fx * S, fy * S, L.clear, 0, L.drape && 'bare']);
+      if (L.also && fx > -0.7 && fx < 1.7 && fy > -0.7 && fy < 1.7) for (const [e, n, r] of L.also) skip.push([fx * S + e, fy * S - n, r, 0, L.drape && 'bare']);
     }
     // PLATEAU zones over this tile: the zone draws its own buildings there
     const mercY = (lat) => { const s2 = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y; };
@@ -2431,12 +2442,12 @@ self.onmessage = async (e) => {
       [vt.layers.park, (p) => (p.class === 'nature_reserve' || p.class === 'protected_area' ? 0 : 95)],
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
-    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water);
+    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water, B?.gone);
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
     if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);
-    const urban = urbanMask(B?.outlines || [], rd?.lines || [], S);
+    const urban = urbanMask(B ? B.outlines.concat(B.gone) : [], rd?.lines || [], S);
     const shore = shoreEase(vt, urban, S);
     const transfer = [urban.buffer];
     if (shore) transfer.push(shore.buffer);

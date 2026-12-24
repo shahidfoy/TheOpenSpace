@@ -10,6 +10,11 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //   lit      how strong: dark iron takes more than pale stone
 //   skin     a dressing over the map's own building (clear 0: the building stays, with its shops, roof and
 //            collisions; the model is built on its real footprint, blender/build_landmarks.py SHIBUYA)
+//   also     more circles to clear, for a spread-out site: [metres east, metres north, radius] of its point
+//   solid    what you can't walk through and can stand on: [x, y, width, depth, height] boxes in metres, x to its right
+//            and y to its back before the heading turns it (depth 0: a round one, width its radius); a sixth number is
+//            the height its underside hangs at
+//   drape    laid over the ground: every part rises and falls with the terrain under it (walls over hills, rows of tombs)
 //   kit      the model file it is in (public/models), when not landmarks.glb: one per region, loaded on arrival
 export const LANDMARKS = [
   ...LANDMARKS_WEST, ...LANDMARKS_EAST,
