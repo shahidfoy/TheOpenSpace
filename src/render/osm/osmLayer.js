@@ -1332,7 +1332,7 @@ export class OsmLayer {
         let lo = Infinity, hi = -Infinity;
         for (let j = 0; j < n; j++) { const g = this.ground(t.x, t.y, b.samples[o + 1 + j * 2], b.samples[o + 2 + j * 2]); lo = Math.min(lo, g); hi = Math.max(hi, g); }
         base[i] = lo; rise[i] = Math.min(hi - lo, 12);
-        if (!(b.fpMin[i] > 0)) { const l0 = b.lift ? b.lift[i] : 0; lift[i] = Math.max(0, hi - lo + 3.3 - (b.fpH[i] - l0)); }
+        if (!(b.fpMin[i] > 0)) { const l0 = b.lift ? b.lift[i] : 0; lift[i] = Math.max(0, rise[i] + 3.3 - (b.fpH[i] - l0)); }
         if (lift[i]) anyLift = true;
       }
       if (anyLift || b.lift) { liftBuildings(b, rd, lift); yield; }
