@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.6] - 2026-12-24
+
 ### Added
 - Shibuya's 109 tower has its name round the top, a pink sign over the door, and a poster of one of the game's characters that changes every day of the week.
 
@@ -877,7 +879,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.5...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.6...HEAD
+[0.22.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.5...v0.22.6
 [0.22.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.4...v0.22.5
 [0.22.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.3...v0.22.4
 [0.22.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.2...v0.22.3
