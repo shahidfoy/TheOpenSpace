@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Walk over the Manhattan Bridge.** A path hangs outside the cables on either side, with a long stair down each anchorage to the street. Cherry Street runs through the western anchorage under its vault.
+- Fort Point under the Golden Gate Bridge is a brick fort round an arcaded courtyard, with its little lighthouse. The bridge's cables end in concrete housings, where there were two low warehouses.
+
+### Fixed
+- The hangers and cables of the great suspension bridges stay whole lines from far off. They used to break up into dots.
+- The road at the north end of the Golden Gate Bridge no longer floats almost 3 m above its deck.
+
 ## [0.21.0] - 2026-12-24
 
 ### Added

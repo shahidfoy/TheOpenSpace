@@ -158,18 +158,18 @@ class Kit:
     def ball(self, material, r, c, n=12, m=7, sx=1.0, sy=1.0, sz=1.0):
         self.lathe(material, [(r * sin(PI * i / m), c[2] - r * sz * cos(PI * i / m)) for i in range(m + 1)], c[0], c[1], n, True, 0, sx, sy, False)
 
-    def tube(self, material, a, b, r, n=6, r2=None, caps=True):
+    def tube(self, material, a, b, r, n=6, r2=None, caps=True, smooth=None):
         a, b = Vector(a), Vector(b)
         d = b - a
         if d.length < 1e-4:
             return
         q = d.to_track_quat('Z', 'Y').to_matrix().to_4x4()
         with self.at(m=Matrix.Translation(a) @ q):
-            self.cyl(material, r, 0, d.length, n=n, r2=r2, cap0=caps, cap1=caps, smooth=n > 4)
+            self.cyl(material, r, 0, d.length, n=n, r2=r2, cap0=caps, cap1=caps, smooth=n > 4 if smooth is None else smooth)
 
     def rope(self, material, pts, r, n=5):
         for a, b in zip(pts, pts[1:]):
-            self.tube(material, a, b, r, n, caps=False)
+            self.tube(material, a, b, r, n, caps=False, smooth=True)
 
     def bar(self, material, a, b, w, h):
         """A square beam from a to b, h tall."""
@@ -2562,9 +2562,9 @@ def golden_gate():
             y = (i + .5) * 15.2                              # (every 15 m, in pairs, like the real ones)
             if abs(abs(y) - Y) > 9 and cab(y) > dz(y) + 1:
                 for q in (-.35, .35):
-                    near.bar(o, (sx * TW, y + q, dz(y)), (sx * TW, y + q, cab(y)), .24, .24)
-                if i % 3 == 0:
-                    far.bar(pale, (sx * TW, y, dz(y)), (sx * TW, y, cab(y)), 2.1, 2.1)
+                    near.tube(o, (sx * TW, y + q, dz(y)), (sx * TW, y + q, cab(y)), .12, 4, caps=False, smooth=True)
+                if i % 2 == 0:
+                    far.tube(pale, (sx * TW, y, dz(y)), (sx * TW, y, cab(y)), .3, 3, caps=False, smooth=True)
     # the deck: the road on its deep stiffening truss
     n = 2 * int(E_ / 23)
     Yq = [-E_ + 2 * E_ * i / n for i in range(n + 1)]
@@ -2620,6 +2620,87 @@ def golden_gate():
         k.bar(o2, (-13.2, b, up(b)), (13.2, b, up(b)), .8, .8)
         k.bar(o2, (-13.2 if i % 2 else 13.2, a, lo(a)), (13.2 if i % 2 else -13.2, b, lo(b)), .6, .6)
         k.bar(o2, (-13.2, b, rz(b) - 6.6), (13.2, b, rz(b) - 6.6), .8, .9)
+    # the road goes on over the arch, and over the concrete housings its cables are anchored in at either end
+    for a, b in ((-985, -1040), (-1040, -1102)):
+        k.bar(road, (0, a, rz(a) - .75), (0, b, rz(b) - .75), 26.6, .5)
+        for sx in (-1, 1):
+            k.bar(o2, (sx * 13.4, a, rz(a) + 1.2), (sx * 13.4, b, rz(b) + 1.2), .25, .3)
+    def housing(S, foot):
+        """A run of concrete under the road from its sections (y, left, right): battered walls, buttresses, a parapet."""
+        for (ya, la, ra), (yb, lb, rb) in zip(S, S[1:]):
+            A = [(la, ya), (ra, ya), (rb, yb), (lb, yb)]
+            za, zb = rz(ya) - .5, rz(yb) - .5
+            k.face(road, [(la, ya, za), (ra, ya, za), (rb, yb, zb), (lb, yb, zb)], (0, 0, 1))
+            for (xa, xb, e) in ((la, lb, -1), (ra, rb, 1)):
+                k.face(conc, [(xa, ya, foot), (xb, yb, foot), (xb, yb, zb), (xa, ya, za)], (e, 0, 0))
+                k.bar(conc2, (xa + e * .25, ya, za - 2.2), (xb + e * .25, yb, zb - 2.2), .7, 1.1)
+                k.bar(conc, (xa, ya, za + .8), (xb, yb, zb + .8), .6, 1.9)
+                m = max(1, round(abs(yb - ya) / 7.5))
+                for i in range(m + 1):
+                    t = i / m
+                    x, y, z = xa + (xb - xa) * t, ya + (yb - ya) * t, za + (zb - za) * t
+                    k.prism(conc2, rect(1.8, 1.7, x + e * .3, y), foot, z - 3, rect(1.1, 1.3, x + e * .2, y), cap1=True)
+        for (y, l, r), e in ((S[0], -1), (S[-1], 1)):
+            z = rz(y) - .5
+            k.face(conc, [(l, y, foot), (r, y, foot), (r, y, z), (l, y, z)], (0, e * (1 if S[-1][0] > S[0][0] else -1), 0))
+    housing([(992, -14, 14), (1024, -14, 14), (1058, -14, 14), (1091, -14, 14)], 12)
+    for y0, y1, w, d in ((1014, 1050, 19.4, 7), (1050, 1084, 22.8, 9)):            # (stepped shoulders either side of it)
+        z = rz(y1) - d
+        k.prism(conc, rect(2 * w, y1 - y0, 0, (y0 + y1) / 2), 12, z)
+        k.prism(conc2, rect(2 * w + 1, y1 - y0 + 1, 0, (y0 + y1) / 2), z - 1.6, z - .6, cap0=True)
+        for sx in (-1, 1):
+            for i in range(4):
+                k.box(conc2, (.8, 1.6, z - 15), (sx * (w + .2), y0 + (i + .5) * (y1 - y0) / 4, (z + 11) / 2))
+    housing([(-1102, -14, 14), (-1143, -13.8, 14.2), (-1164, -12, 15.8), (-1188, -7.6, 20), (-1203, -4.4, 23.8)], -4)
+    k.prism(conc, rect(24, 41, -10.2, -1182.5), -4, 36)
+    k.prism(conc2, rect(25, 42, -10.2, -1182.5), 34.4, 35.4, cap0=True)
+    for i in range(5):
+        k.box(conc2, (.8, 1.6, 36), (-22.4, -1165.5 - i * 8.5, 16))
+    # Fort Point under the arch: brick walls round a courtyard, three tiers of arches looking into it
+    brick, brick2, sill = M((0.56, 0.31, 0.24)), M((0.46, 0.25, 0.2)), M((0.7, 0.66, 0.6))
+    gun, yard, white = M((0.17, 0.14, 0.14)), M((0.6, 0.55, 0.48)), M((0.88, 0.88, 0.85))
+    out = [(16.5, -1067.3), (4, -1074.2), (.4, -1071.9), (1.4, -1030.8), (-7.5, -1024.8), (-8.5, -1020.4), (-4.6, -1013.7), (-.3, -1013.1), (9.1, -1018.7),
+           (45.1, -999.3), (49.8, -998.8), (61.1, -1005.5), (70, -1000.7), (74.2, -1002), (77.8, -1009), (77, -1012.7), (67.5, -1018), (66.9, -1039.2)]
+    inn = [(12, -1057), (12, -1029), (46, -1011), (56, -1017), (56, -1034)]
+    to = [0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 3, 3, 3, 3, 4]                     # (the courtyard's corner behind each outer one)
+    F0, F1 = 2.9, 16.4
+    mid = Vector((36, -1031, 0))
+    for i in range(len(out)):
+        (xa, ya), (xb, yb), j = out[i], out[(i + 1) % len(out)], (i + 1) % len(out)
+        L, a = math.hypot(xb - xa, yb - ya), math.atan2(yb - ya, xb - xa)
+        P = wall((xa + xb) / 2, (ya + yb) / 2, a)
+        if (P(0, 0, -1) - P(0, 0, 0)).dot(Vector((xa + xb, ya + yb, 0)) / 2 - mid) < 0:
+            P = wall((xa + xb) / 2, (ya + yb) / 2, a + PI)
+        N = P(0, 0, -1) - P(0, 0, 0)
+        k.face(brick, [P(-L / 2, -3), P(L / 2, -3), P(L / 2, F1 + 1.1), P(-L / 2, F1 + 1.1)], N)
+        k.face(brick2, [P(-L / 2, F1, .9), P(L / 2, F1, .9), P(L / 2, F1 + 1.1, .9), P(-L / 2, F1 + 1.1, .9)], -N)
+        k.face(sill, [P(-L / 2, F1 + 1.1), P(L / 2, F1 + 1.1), P(L / 2, F1 + 1.1, .9), P(-L / 2, F1 + 1.1, .9)], (0, 0, 1))
+        k.bar(sill, P(-L / 2, F1 - .3, -.1), P(L / 2, F1 - .3, -.1), .5, .4)
+        m = int(L // 5.2)
+        for q in range(m):
+            for z in (F0 + 1.7, F0 + 6.0, F0 + 10.2):
+                u = (q + .5 - m / 2) * 5.2
+                k.pane(sill, P, u, z - .15, 1.5, 1.1, .5, -.05, True, 4)
+                k.pane(gun, P, u, z, 1.0, .9, .4, -.09, True, 4)
+        p, q = inn[to[i]], inn[to[j]]
+        k.face(sill, [(xa, ya, F1), (xb, yb, F1), (*q, F1)] + ([(*p, F1)] if p != q else []), (0, 0, 1))
+    k.face(yard, [(*p, F0 + .15) for p in inn], (0, 0, 1))
+    for p, q in zip(inn, inn[1:] + inn[:1]):
+        L, a = math.hypot(q[0] - p[0], q[1] - p[1]), math.atan2(q[1] - p[1], q[0] - p[0])
+        P = wall((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, a)
+        if (P(0, 0, -1) - P(0, 0, 0)).dot(mid - Vector((p[0] + q[0], p[1] + q[1], 0)) / 2) < 0:
+            P = wall((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, a + PI)
+        k.face(brick, [P(-L / 2, 0), P(L / 2, 0), P(L / 2, F1 + 1), P(-L / 2, F1 + 1)], P(0, 0, -1) - P(0, 0, 0))
+        m = max(1, int(L // 4.4))
+        for i in range(m):
+            for t in range(3):
+                k.pane(gun, P, (i + .5 - m / 2) * L / m, F0 + .3 + t * 4.4, L / m - 1.1, 1.9, (L / m - 1.1) / 2, -.06, True, 5)
+        for t in (1, 2, 3):
+            k.bar(sill, P(-L / 2, F0 + t * 4.4 - .2, -.12), P(L / 2, F0 + t * 4.4 - .2, -.12), .35, .3)
+    k.cyl(white, 1.5, F1, F1 + 5.6, 68, -1009, 10, 1.1)                                # its little iron lighthouse
+    k.cyl(gun, 1.7, F1 + 5.6, F1 + 5.9, 68, -1009, 10)
+    k.cyl(G('lamp', (1.0, 0.82, 0.5)), .9, F1 + 5.9, F1 + 7.4, 68, -1009, 8)
+    k.cyl(gun, 1.25, F1 + 7.4, F1 + 8.5, 68, -1009, 8, 0)
     lamp = G('lamp', (1.0, 0.82, 0.5))
     for i in range(-20, 21):
         for sx in (-1, 1):
@@ -3168,7 +3249,7 @@ def brooklyn():
     for x in (-14, -2.7, 2.7, 14):
         near.rope(wire, [(x, y, cab(y)) for y in ys], .34, 6)
         far.rope(pale, [(x, y, cab(y)) for y in ys], .75, 4)
-        thin = lambda p, q, r=.06: near.tube(wire, p, q, r, 3, caps=False)
+        thin = lambda p, q, r=.06: near.tube(wire, p, q, r, 3, caps=False, smooth=True)
         for i in range(-69, 70):
             y = i * 7.6
             if cab(y) > dz(y) + 1.5 and abs(abs(y) - T) > 5:
@@ -3261,8 +3342,18 @@ def manhattan():
         # the anchorage: a great block of granite, the roads going over it between its two walls and their colonnades
         y0, y1, ym = sg * E_, sg * (E_ + 59), sg * (E_ + 29.5)
         zt = dz(E_) - 14.5
-        k.prism(s, rect(49, 59, 0, ym), -14, zt, rect(48.4, 58.4, 0, ym))
-        k.prism(s2, rect(50, 60, 0, ym), -14, 5)
+        # (Cherry Street goes through the Manhattan one, under a vault)
+        for ya, yb in (((-504, -468.5), (-458.5, -445)) if sg < 0 else ((445, 504),)):
+            k.prism(s, rect(49, yb - ya, 0, (ya + yb) / 2), -14, zt)
+            k.prism(s2, rect(50, yb - ya + (1 if sg > 0 else 0), 0, (ya + yb) / 2), -14, 5)
+        if sg < 0:
+            for sx in (-1, 1):
+                V = wall(sx * 24.5, -463.5, PI / 2 * sx)
+                k.arch(s, V, -5, 10, 0, zt, 4.6, 11.2, 24.5, n=12, reveal=s2)
+                for i in range(12):                          # the ring of stones round its mouth
+                    a, b_ = PI * i / 12, PI * (i + 1) / 12
+                    k.bar(s3, V(-5 * cos(a), 11.2 + 5 * sin(a), -.1), V(-5 * cos(b_), 11.2 + 5 * sin(b_), -.1), .5, .9)
+            k.face(s, [(-24.5, -468.5, zt), (24.5, -468.5, zt), (24.5, -458.5, zt), (-24.5, -458.5, zt)], (0, 0, 1))
         for sx in (-1, 1):
             x = sx * 21.4
             k.prism(s, rect(6.4, 59, x, ym), zt - .5, 28.6)
@@ -3272,11 +3363,17 @@ def manhattan():
             k.prism(s, rect(5.6, 58.4, x, ym), 32.2, 33.4)
             P = wall(sx * 24.5, ym, PI / 2 * sx)
             for i in range(-3, 4):                           # tall blind arches along its sides, a round window over each
+                if sg < 0 and abs(P(i * 8, 0).y + 463.5) < 8.5:
+                    k.pane(dark, P, i * 8, 23, 3.0, 2.6, 1.5, -.16, True)
+                    continue
                 k.pane(s2, P, i * 8, 6.5, 6.2, 10.4, 3.1, -.16, True)
                 k.pane(dark, P, i * 8, 6.5, 4.8, 10.2, 2.4, -.26, True)
                 k.pane(dark, P, i * 8, 23, 3.0, 2.6, 1.5, -.16, True)
             for i in range(-4, 4):
-                k.box(s3, (.9, 1.5, 22), (sx * 24.7, ym + (i + .5) * 8, 17))
+                y, z0 = ym + (i + .5) * 8, 6
+                if sg < 0 and abs(y + 463.5) < 6:
+                    z0 = 17.4
+                k.box(s3, (.9, 1.5, 28 - z0), (sx * 24.7, y, (28 + z0) / 2))
         P = wall(0, y0 - sg * .3, 0 if sg > 0 else PI)
         for u in (-12, 0, 12):
             k.pane(dark, P, u, -1, 7.5, max(1, zt - 9), 3.75, -.2, True)
@@ -3307,10 +3404,44 @@ def manhattan():
             y = i * 8.1
             if cab(y) > dz(y) + 2 and abs(abs(y) - T) > 6:
                 for x in (sx * 19.7, sx * 21.3):
-                    near.tube(wire, (x, y, dz(y) - .4), (x, y, cab(y)), .13, 3, caps=False)   # (thinner, they break up into dots)
+                    near.tube(wire, (x, y, dz(y) - .4), (x, y, cab(y)), .09, 3, caps=False, smooth=True)
                 near.bar(b2, (sx * 18.6, y, dz(y) - .4), (sx * 21.5, y, dz(y) - .4), .3, .4)
-                if i % 4 == 0:
-                    far.bar(pale, (sx * 20.5, y, dz(y)), (sx * 20.5, y, cab(y)), .8, .3)
+                if i % 2 == 0:
+                    far.tube(pale, (sx * 20.5, y, dz(y)), (sx * 20.5, y, cab(y)), .2, 3, caps=False, smooth=True)
+    # a path hung outside the cables on either side (walkers on one, bicycles on the other), and a long stair down each
+    # anchorage's flank to the street. (landmarksWest.js manhattanPaths: what you walk on)
+    path, path2 = M((0.6, 0.6, 0.58)), M((0.42, 0.52, 0.47))
+    for sx in (-1, 1):
+        pm = path if sx > 0 else path2
+        for i, (p, q) in enumerate(zip(Y, Y[1:])):
+            za, zb = dz(p), dz(q)
+            k.bar(pm, (sx * 25.15, p, za - .15), (sx * 25.15, q, zb - .15), 3.5, .3)
+            k.bar(b2, (sx * 18.7, p, za - .7), (sx * 26.9, p, za - .7), .4, .8)
+            for x in (23.45, 26.85):
+                k.bar(b, (sx * x, p, za - .35), (sx * x, q, zb - .35), .25, .7)
+                k.bar(b3, (sx * x, p, za + 1.2), (sx * x, q, zb + 1.2), .12, .14)
+                near.bar(b3, (sx * x, p, za + .65), (sx * x, q, zb + .65), .07, .07)
+                for t in range(4):
+                    y, z = p + (q - p) * t / 4, za + (zb - za) * t / 4
+                    near.bar(b2, (sx * x, y, z), (sx * x, y, z + 1.2), .1, .1)
+        for sg in (-1, 1):
+            z0, st = dz(E_), lambda i: dz(E_) - .4 * i
+            k.box(pm, (1.4, 4, .3), (sx * 26.9, sg * (E_ - 2), z0 - .1))
+            ya, yb = sg * E_, sg * (E_ + 57.6)
+            for x in (25.35, 27.55):
+                k.bar(b, (sx * x, ya, z0 - .5), (sx * x, yb, st(64) - .5), .2, .9)
+                k.bar(b3, (sx * x, ya, z0 + 1.0), (sx * x, yb, st(64) + 1.0), .12, .14)
+                for i in range(0, 65, 4):
+                    k.bar(b2, (sx * x, sg * (E_ + i * .9), st(i) - .2), (sx * x, sg * (E_ + i * .9), st(i) + 1.0), .1, .1)
+            k.bar(b2, (sx * 26.45, ya, z0 - .75), (sx * 26.45, yb, st(64) - .75), 2.1, .2)
+            for i in range(64):
+                near.box(pm, (2.1, .96, .4), (sx * 26.45, sg * (E_ + (i + .5) * .9), st(i + 1) - .1))
+            for i in range(6, 56, 8):
+                y = sg * (E_ + i * .9)
+                if sg < 0 and abs(y + 463.5) < 6:
+                    continue
+                k.box(b2, (.45, .45, st(i) + 1), (sx * 27.3, y, (st(i) - 1) / 2 - .6))
+                k.bar(b2, (sx * 24.6, y, st(i) - 1.1), (sx * 27.5, y, st(i) - 1.1), .35, .5)
     lamp = G('lamp', (1.0, 0.88, 0.66))
     for i in range(-14, 15):
         y = i * 31.0

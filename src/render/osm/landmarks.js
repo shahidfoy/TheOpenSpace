@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { plateauAt } from '../../data/plateau.js';
 import { loadKitFile } from './streetKit.js';
-import { glowMaterial } from './osmShaders.js';
+import { glowMaterial, wireMaterial } from './osmShaders.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 
 // LANDMARKS: the Eiffel Tower, Tokyo Tower, Big Ben... at their real places, in place of the boxes the map's
 // building parts make of them (the worker leaves those parts out). Drawn from far away, so they stand on the
 // skyline as you come into a city; floodlit at night in their own colours. Models: blender/build_landmarks.py.
 const D2R = Math.PI / 180;
-const KIT = 'landmarks.glb';
+const KIT = 'landmarks.glb', SIZE = new THREE.Vector2();
 
 // THE BIG SCREENS: the game's own animated graphics (no real adverts or brands), one canvas shared by every screen,
 // redrawn a few times a second: bold title cards, a planet, a clock, sweeping stripes
@@ -114,7 +114,9 @@ export class Landmarks {
     it.fine = ['near', 'far'].map((k) => {
       const F = this.kits[it.L.kit || KIT][`${it.L.id}_${k}`]?.base;
       if (!F) return null;
-      const m = new THREE.Mesh(F, it.mat);
+      if (!it.wire) { it.wire = wireMaterial(this.U, this.ramp); it.wire.emissive.copy(it.mat.emissive); }
+      const m = new THREE.Mesh(F, it.wire);
+      m.onBeforeRender = (r) => { it.wire.px.value = 1 / r.getDrawingBufferSize(SIZE).y; };
       m.frustumCulled = m.visible = false;
       g.add(m);
       return m;
@@ -188,7 +190,9 @@ export class Landmarks {
       if (!it.g?.visible) continue;
       if (it.way && along(it.way, x - it.g.position.x, z - it.g.position.z).d < r + 10) out.push(this.wayCollider(it, x, z));
       if (!it.L.solid) continue;
+      if (it.reach && Math.hypot(x - it.g.position.x, z - it.g.position.z) > it.reach + r) continue;
       if (!it.cols) {
+        it.reach = Math.max(...it.L.solid.map(([a, b, w, dp]) => Math.hypot(a, b) + w + dp));
         const { x: ox, y: oy, z: oz } = it.g.position, th = it.g.rotation.y, c = Math.cos(th), s = Math.sin(th);
         it.cols = it.L.solid.map(([px, py, w, dp, h, lo = -6, turn = 0]) => {
           const ct = Math.cos(turn * D2R), st = Math.sin(turn * D2R);
@@ -230,13 +234,14 @@ export class Landmarks {
       if (it.origin !== this.layer.view.origin || it.t <= 0) {
         const p = new THREE.Vector3();
         this.layer.geo.project(L.lat, L.lon, p);
-        it.g.position.set(p.x, this.layer.view.groundHeight(L.lat, L.lon) ?? 0, p.z);
+        it.g.position.set(p.x, L.foot ?? this.layer.view.groundHeight(L.lat, L.lon) ?? 0, p.z);
         it.origin = this.layer.view.origin;
         it.t = 2;
         it.cols = null; it.long = null;
         if (L.drape) this.drape(it);
       }
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
+      if (it.wire) it.wire.emissiveIntensity = it.mat.emissiveIntensity;
       if (it.fine[0]) { // (from the nearest point of a long bridge, not from its middle)
         const e = (lon - L.lon) * 111195 * cl, n = (lat - L.lat) * 111195, s = Math.sin(L.heading * D2R), c = Math.cos(L.heading * D2R);
         const half = L.deck?.half ?? 0, along = e * s + n * c, off = Math.hypot(e * c - n * s, Math.max(0, Math.abs(along) - half));

@@ -27,6 +27,20 @@ const brooklynSolid = [-1, 1].flatMap((s) => [
 // road under those
 const manhattanRoad = (y) => (Math.abs(y) < 223.2 ? 43.5 - 3.2 * (y / 223.2) ** 2 : 40.3 - (Math.abs(y) - 223.2) * 0.035);
 
+// its paths, hung outside the cables on either side, and the long stairs down the anchorages' flanks to the street
+const manhattanPaths = [-1, 1].flatMap((e) => [
+  ...Array.from({ length: 148 }, (_, i) => { const y = -445 + (i + 0.5) * 890 / 148, z = manhattanRoad(y); return [e * 25.15, y, 3.5, 6.1, z, z - 0.5]; }),
+  ...[-1, 1].flatMap((s) => [[e * 26.9, s * 443, 1.4, 4, manhattanRoad(445), manhattanRoad(445) - 0.5],
+    ...Array.from({ length: 64 }, (_, i) => { const z = manhattanRoad(445) - 0.3 - 0.4 * i; return [e * 26.45, s * (445 + (i + 0.5) * 0.9), 2.2, 0.92, z, z - 0.7]; })]),
+]);
+
+// Golden Gate Bridge: Fort Point's walls round its courtyard, and the housings its cables are anchored in
+const goldenGateEnds = [
+  [7, -1047, 11, 50, 16.4], [38.8, -1048, 60, 12, 16.4, -6, -29.1], [29.7, -1013.9, 44, 11, 16.4, -6, -28.3], [61.5, -1026, 11, 38, 16.4], [53, -1007.5, 16, 13, 16.4],
+  [-2, -1020, 6.5, 0, 16.4], [71, -1008, 6.5, 0, 16.4],
+  [0, 1041.5, 28, 99, 53], [0, 1032, 38.8, 36, 51.6], [0, 1067, 45.6, 34, 47.5], [0, -1122, 28, 41, 50], [1, -1154, 28, 23, 48], [5, -1184, 27, 38, 45], [-10.2, -1182.5, 24, 41, 36],
+];
+
 export const LANDMARKS_WEST = [
   // faces out to the harbour mouth
   { id: 'liberty', name: 'Statue of Liberty', lat: 40.689252, lon: -74.044533, clear: 20, heading: 147, far: 20000, flood: 0xe8fff0, lit: 0.75, kit,
@@ -82,10 +96,10 @@ export const LANDMARKS_WEST = [
     solid: [[0, 0, 55.3, 55.3, 2.67], [0, 0, 51.3, 51.3, 5.33, 2.67], [0, 0, 47.4, 47.4, 8, 5.33], [0, 0, 43.4, 43.4, 10.67, 8], [0, 0, 39.4, 39.4, 13.33, 10.67], [0, 0, 35.5, 35.5, 16, 13.33], [0, 0, 31.5, 31.5, 18.67, 16], [0, 0, 27.5, 27.5, 21.33, 18.67], [0, 0, 23.6, 23.6, 24, 21.33], [0, 0, 13.6, 16.4, 30.2, 24]] },
   { id: 'gatewayarch', name: 'Gateway Arch', lat: 38.624617, lon: -90.184976, clear: 30, also: [[-27.1, -85.8, 26], [-14.4, -45.8, 26], [14.4, 45.8, 26], [27.1, 85.8, 26]], heading: 17.5, far: 25000, flood: 0xeef4ff, lit: 0.6, kit,
     solid: [[0, -88.5, 13, 11, 30], [0, 88.5, 13, 11, 30]] },
-  { id: 'goldengate', name: 'Golden Gate Bridge', lat: 37.819758, lon: -122.478562, clear: 1, also: [[-59, 639.4, 40], [59, -639.4, 40], [107.2, -978.4, 3], [76.6, -981.1, 3], [111.4, -1025.8, 3], [117.1, -1091.3, 3], [86.5, -1094.5, 3], [-76.6, 984.7, 3], [-105.8, 982.3, 3], [-78.9, 1085, 3], [-121.6, 1081.7, 3]], heading: 354.7, far: 40000, flood: 0xffb48c, lit: 0.6, kit,
+  { id: 'goldengate', name: 'Golden Gate Bridge', lat: 37.819758, lon: -122.478562, clear: 1, also: [[-59, 639.4, 40], [59, -639.4, 40], [107.2, -978.4, 3], [76.6, -981.1, 3], [111.4, -1025.8, 3], [117.1, -1091.3, 3], [86.5, -1094.5, 3], [-76.6, 984.7, 3], [-105.8, 982.3, 3], [-78.9, 1085, 3], [-121.6, 1081.7, 3], [-96.1, 1035.6, 12], [104.5, -1148.3, 12], [128.3, -1025.5, 14]], heading: 354.7, foot: -2.8, far: 40000, flood: 0xffb48c, lit: 0.6, kit,
     // (its southern piers stand either side of Fort Point, and an arch between them carries the road over the fort)
-    solid: [[-15, -984, 5, 10.4, 60], [15, -984, 5, 10.4, 60], [-15, -1097.6, 5, 10.4, 52], [15, -1097.6, 5, 10.4, 52], [-15, 988, 5, 10.4, 60], [15, 988, 5, 10.4, 60]],
-    deck: { half: 985, span: [-1106, 994], climb: 0.065, cls: 'motorway', h: (y) => (Math.abs(y) < 642 ? 72.7 - 6 * (y / 642) ** 2 : 66.7 - (Math.abs(y) - 642) * 0.012) } },
+    solid: [[-15, -984, 5, 10.4, 60], [15, -984, 5, 10.4, 60], [-15, -1097.6, 5, 10.4, 52], [15, -1097.6, 5, 10.4, 52], [-15, 988, 5, 10.4, 60], [15, 988, 5, 10.4, 60], ...goldenGateEnds],
+    deck: { half: 985, span: [-1200, 1093], climb: 0.065, cls: 'motorway', h: (y) => (Math.abs(y) < 642 ? 72.7 - 6 * (y / 642) ** 2 : 66.7 - (Math.abs(y) - 642) * 0.012) } },
   // x runs along 34th Street
   { id: 'empire', name: 'Empire State Building', lat: 40.748431, lon: -73.985665, clear: 14, heading: 29.1, far: 30000, flood: 0xfff2dc, lit: 0.3, kit,
     solid: [[0, 1.6, 129.4, 59.6, 24.5], [0, -1.2, 94.3, 50.5, 75.5, 24], [0, -1.2, 71.4, 50.5, 90.5, 75], [0, -1.2, 67.9, 41.5, 115.5, 90], [0, -1.2, 55.8, 41.5, 255.5, 115], [0, -1.2, 51.8, 37.7, 290.5, 255], [0, -1.2, 43.5, 27, 320.5, 290], [0, -1.2, 6, 0, 378, 320]] },
@@ -102,11 +116,13 @@ export const LANDMARKS_WEST = [
   { id: 'wembley', name: 'Wembley Stadium', lat: 51.556000, lon: -0.279600, clear: 110, open: 165, heading: 0, far: 25000, flood: 0xe8f0ff, lit: 0.45, kit,
     solid: [...ovalWall(134, 130, 11, 40, () => 47).map(([x, y, ...q]) => [x, y + 8, ...q]), [-158, 47, 12, 12, 5], [158, 47, 12, 12, 5]] },
   // x to the south-west, +y to Brooklyn
-  { id: 'brooklyn', name: 'Brooklyn Bridge', lat: 40.705685, lon: -73.996345, clear: 1, also: [[-168, 176.2, 16], [168, -176.2, 16], [391, -412.5, 20], [-389.3, 406, 20], [447.7, -471.5, 12], [497.4, -521.8, 12]], heading: 136.4, far: 30000, flood: 0xffe2bc, lit: 0.5, kit,
+  { id: 'brooklyn', name: 'Brooklyn Bridge', lat: 40.705685, lon: -73.996345, clear: 1, also: [[-168, 176.2, 16], [168, -176.2, 16], [391, -412.5, 20], [-389.3, 406, 20], [447.7, -471.5, 12], [497.4, -521.8, 12]], heading: 136.4, foot: -2.8, far: 30000, flood: 0xffe2bc, lit: 0.5, kit,
     solid: brooklynSolid,
     deck: { half: 600, wide: 13, h: brooklynRoad, walk: (y) => 4.5 * Math.min(1, Math.max(0, (526 - Math.abs(y)) / 90)) - 0.2 } },
   // +y to Brooklyn; the towers and the anchorages on their own footprints
-  { id: 'manhattan', name: 'Manhattan Bridge', lat: 40.706964, lon: -73.990463, clear: 1, also: [[-86.7, 205.7, 8], [86.7, -205.7, 8], [184.3, -437.3, 8], [-184.1, 436.8, 8], [200.2, -419.6, 5], [162, -436, 5], [-161.8, 435.7, 5], [-199.2, 418.8, 5]], heading: 157.15, far: 30000, flood: 0xbcd8ff, lit: 0.5, kit,
-    solid: [-1, 1].flatMap((s) => [[0, s * 223.2, 50, 19, 9], ...[-1, 1].flatMap((e) => [[e * 20.6, s * 223.2, 4.2, 8.6, 102], [e * 21.4, s * 474.5, 6.4, 59, 33]])]),
+  { id: 'manhattan', name: 'Manhattan Bridge', lat: 40.706964, lon: -73.990463, clear: 1, also: [[-86.7, 205.7, 8], [86.7, -205.7, 8], [184.3, -437.3, 8], [-184.1, 436.8, 8], [200.2, -419.6, 5], [162, -436, 5], [-161.8, 435.7, 5], [-199.2, 418.8, 5]], heading: 157.15, foot: -2.8, far: 30000, flood: 0xbcd8ff, lit: 0.5, kit,
+    // (Cherry Street runs through the western anchorage, under a vault)
+    solid: [[0, 474.5, 49, 59, 18], [0, -451.75, 49, 13.5, 18], [0, -486.25, 49, 35.5, 18], [0, -463.5, 49, 10, 18, 15.8],
+      ...[-1, 1].flatMap((s) => [[0, s * 223.2, 50, 19, 9], ...[-1, 1].flatMap((e) => [[e * 20.6, s * 223.2, 4.2, 8.6, 102], [e * 21.4, s * 474.5, 6.4, 59, 33, 17.5]])]), ...manhattanPaths],
     deck: { half: 445, wide: 14, span: [-505, 505], h: manhattanRoad, under: (sub, layer) => (sub ? 4.9 : layer < 3 ? 9.6 : 0) } },
 ];
