@@ -1652,7 +1652,9 @@ export class EarthView {
     // what the post passes and the shaders do with it (main.js reads this.look; the toon materials read U)
     const lk = this.look;
     lk.exposure = THREE.MathUtils.lerp(1.05, 1.0 + 0.1 * flat + 0.04 * gold + 0.4 * night, low);
-    lk.bloomT = THREE.MathUtils.lerp(0.97, 0.72, night); lk.bloomS = THREE.MathUtils.lerp(0.32, 0.85, night);
+    // (white paint in full sun comes to about 1.4: by day only what is brighter than that glows, or the Scramble's
+    // stripes and every white table top flood the picture with light)
+    lk.bloomT = THREE.MathUtils.lerp(1.5, 0.72, night); lk.bloomS = THREE.MathUtils.lerp(0.32, 0.85, night);
     lk.warm = (1 + 0.8 * gold) * (1 - 0.7 * flat) * (1 - 0.5 * night);
     this.streetRim = 0.7 + 0.9 * gold - 0.55 * flat - 0.3 * night;
     let fogK = (1 / 160000) * Math.exp(-this.pos.y / 9000) + 1 / 4e6;
