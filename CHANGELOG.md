@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-24
+
+### Added
+- **The sea on Earth is the real sea.** Wave height, period and direction come from a live wave model for the coast you're on, so Nazaré rolls in while Singapore lies nearly flat. Without a connection, the waves follow the wind. By the sea, the weather line shows the waves and the water's temperature.
+- **Surf.** Waves slow, rise and break near the shore, run up the beach and leave foam and wet sand behind. Storms bring whitecaps and spray, and you can hear the breakers.
+- Harbours and bays are sheltered from the swell, and waves on lakes and rivers grow with the wind and the open water it blows over.
+- Calm canals, docks and rivers mirror the city round them (Ultra and High).
+- Beaches and natural coasts slope down into the sea and on under it, so you can wade in. In town, stone quay walls go down to the water, and rivers and lakes have rock and earth banks.
+
+### Changed
+- Earth's water has new colours, light, foam and rain rings, out to the horizon. Boats and swimmers ride exactly the waves you see.
+- Canals and rivers lie below their banks, not level with the street.
+
+### Fixed
+- Trees and bushes no longer grow in the water, and sand no longer pokes up through the sea at the shore.
+- Landing in the middle of a lake no longer holds you on the loading screen.
+
 ## [0.18.1] - 2026-12-24
 
 ## [0.18.0] - 2026-12-24
@@ -779,7 +796,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.16.0...v0.17.0

@@ -425,6 +425,8 @@ export class StreetProps {
     }
     const clear = (x, z) => { const a = Math.floor(x / G), bb = Math.floor(z / G); return a >= 0 && bb >= 0 && a < gn && bb < gn && !road[bb * gn + a]; };
     const count = (v) => { const f = v * dens; let k = Math.floor(f); if (R() < f - k) k++; return k; };
+    // (nothing grows in the water, nor on the sand the waves reach: osmWorker.js waterMask)
+    const WM = 256, wet = (x, z) => env.water && env.water[(Math.min(WM - 1, Math.floor(z / S * WM)) * WM + Math.min(WM - 1, Math.floor(x / S * WM))) * 4] > 0;
     const area = (step * step) / 100;
     yield;
     for (let z0 = 0; z0 < S; z0 += step) for (let x0 = 0; x0 < S; x0 += step) {
@@ -441,7 +443,7 @@ export class StreetProps {
       for (const [hab, v] of [['wild', d.trees], ['shrub', d.shrubs], ['grass', d.grass]]) {
         for (let k = count(v * area); k > 0; k--) {
           const x = x0 + R() * step, z = z0 + R() * step;
-          if (!clear(x, z)) continue;
+          if (!clear(x, z) || wet(x, z)) continue;
           const sp = speciesFor(ctx, y, hab, R(), bloom);
           if (sp) out.push(sp, x, z, R() * 6.28, 0.75 + R() * 0.5, R());
         }
