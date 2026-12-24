@@ -68,7 +68,8 @@ export const SanitizeShader = {
 // scene, before bloom.
 // And WET GROUND (uWet > 0): the picture itself mirrored in level ground, marched through the same depth buffer, so
 // the real windows, signs and lamps down the street stand in the wet paving: clear in the puddles, drawn out into
-// soft streaks on the damp ground between. Water has its own reflections and marks itself with alpha 0.
+// soft streaks on the damp ground between. Only ground that asks for it does this: roads and paving write their alpha
+// as 2 to 3 (3 the hardest, smoothest); grass, sand, roofs, floors indoors and water stay at 1.
 export const InkShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -100,7 +101,7 @@ export const InkShader = {
       float t = 0.25, last = 0.0;
       for (int i = 0; i < 24; i++) {
         if (i >= uSteps) break;
-        vec3 q = P + R * t * (0.85 + 0.3 * j);
+        vec3 q = P + R * t;
         if (q.z > -uNear) break;
         vec2 uv = q.xy * uProj / -q.z * 0.5 + 0.5;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
@@ -108,7 +109,7 @@ export const InkShader = {
         if (d > 0.0 && d < 0.4 + len * 1.6) {
           float a = last, b = t;
           for (int k = 0; k < 5; k++) { // close in on where the ray went behind something
-            float m = (a + b) * 0.5; vec3 w = P + R * m * (0.85 + 0.3 * j);
+            float m = (a + b) * 0.5; vec3 w = P + R * m;
             uv = w.xy * uProj / -w.z * 0.5 + 0.5;
             if (-w.z - lz(uv) > 0.0) b = m; else a = m;
           }
@@ -118,7 +119,7 @@ export const InkShader = {
           vec3 s = vec3(0.0); float st = rough * 0.09, wt = 0.0;
           for (int k = -3; k <= 3; k++) {
             float g = exp(-float(k * k) * 0.16);
-            s += g * min(texture2D(tDiffuse, uv + vec2(0.0, (float(k) + j - 0.5) * st)).rgb, vec3(mix(2.5, 1.2, min(rough * 5.0, 1.0)))); wt += g;
+            s += g * min(texture2D(tDiffuse, uv + vec2(0.0, (float(k) + (j - 0.5) * min(rough * 4.0, 1.0)) * st)).rgb, vec3(1.2)); wt += g;
           }
           return vec4(s / wt, e.x * e.y);
         }
@@ -169,7 +170,8 @@ export const InkShader = {
         occ = clamp(occ / 8.0 * 2.4, 0.0, 1.0) * uAO * (1.0 - smoothstep(60.0, 120.0, z0));
         col *= mix(vec3(1.0), vec3(0.62, 0.6, 0.74), occ);
       }
-      if (uWet > 0.02 && !sky && z0 < 90.0 && c.a > 0.5) {
+      float hard = clamp(c.a - 2.0, 0.0, 1.0), wetK = uWet * smoothstep(0.25, 0.45, uWet); // (a dry night's faint sheen isn't worth the march)
+      if (wetK > 0.0 && hard > 0.05 && z0 < 90.0) {
         vec3 P = vpos(vUv, z0);
         vec3 N = normalize(cross(vpos(vUv + vec2(px.x, 0.0), zr) - vpos(vUv - vec2(px.x, 0.0), zl), vpos(vUv + vec2(0.0, px.y), zu) - vpos(vUv - vec2(0.0, px.y), zd)));
         vec3 up = vec3(uV2W[0].y, uV2W[1].y, uV2W[2].y); // the world's up, seen from the camera
@@ -177,10 +179,10 @@ export const InkShader = {
         float level = smoothstep(0.93, 0.985, dot(N, up)) * (1.0 - smoothstep(55.0, 90.0, z0));
         if (level > 0.01) {
           vec2 w = (uV2W * vec4(P, 1.0)).xz;
-          float pud = smoothstep(0.7 - 0.12 * uWet, 0.75 - 0.1 * uWet, vn(w * 0.16) * 0.65 + vn(w * 0.6) * 0.35) * smoothstep(0.25, 0.6, uWet); // (the road shader's puddles)
+          float pud = smoothstep(0.7 - 0.12 * uWet, 0.75 - 0.1 * uWet, vn(w * 0.16) * 0.65 + vn(w * 0.6) * 0.35) * smoothstep(0.25, 0.6, uWet) * smoothstep(0.3, 1.0, hard); // (the road shader's puddles; paving drains, and keeps its joints)
           float cosV = max(dot(-normalize(P), up), 0.0);
-          float k = level * uWet * mix(0.12 + 0.5 * pow(1.0 - cosV, 3.0), 0.3 + 0.6 * pow(1.0 - cosV, 2.0), pud);
-          vec4 m = mirror(P, normalize(mix(up, N, 0.5)), mix(0.22, 0.03, pud));
+          float k = level * wetK * hard * mix(0.08 + 0.34 * pow(1.0 - cosV, 3.0), 0.3 + 0.6 * pow(1.0 - cosV, 2.0), pud);
+          vec4 m = mirror(P, normalize(mix(up, N, 0.5)), mix(0.34, 0.03, pud));
           col = mix(col, m.rgb, k * m.a);
         }
       }

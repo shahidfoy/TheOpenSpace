@@ -1149,7 +1149,9 @@ export function roadMaterial(U, ramp, under) {
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${COMMON}\n${ROADS}\nvoid main() {`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n  road(diffuseColor.rgb);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += rEmit;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += rEmit;')
+      // (alpha 2 to 3: ground that mirrors the street when wet, and how hard it is; see InkShader)
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = vKind > 1.5 ? 2.6 : 3.0;');
   });
 }
 
@@ -1308,7 +1310,8 @@ export function structMaterial(U, ramp, opts = {}) { // (opts: a polygon offset,
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${COMMON}\n${ACCENT_GLSL}\n${STRUCT}\nvoid main() {`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n  structure(diffuseColor.rgb);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += sEmit;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += sEmit;')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (vSt.x > 70.5 && vSt.x < 72.5) gl_FragColor.a = 2.6; // (deck tiles and asphalt mirror when wet, like the roads)');
   });
 }
 
@@ -1334,6 +1337,8 @@ export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
   vColor.xyz = mix(vColor.xyz, color.xyz, aBase);
 #endif`);
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`);
+    // (the replica's own paving mirrors when wet, its lawns don't; see InkShader)
+    if (name === 'plt-ground') sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (diffuseColor.g < max(diffuseColor.r, diffuseColor.b) + 0.02) gl_FragColor.a = 2.6;');
   });
 }
 // THE PLANTS (src/render/veg): the prop toon with the leaf atlas cut out by its alpha, both faces of the cards drawn

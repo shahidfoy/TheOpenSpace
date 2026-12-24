@@ -221,7 +221,7 @@ export class Plateau {
         if (f.update(dt, hour, seen && !drawn)) { drawn = true; f.first = true; this.feedAt = (i + 1) % n; }
       }
     }
-    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour); }
+    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour, this.layer.U.uWet.value); }
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
     const m = (la) => { const s = Math.sin(la * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };

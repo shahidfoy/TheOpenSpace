@@ -378,7 +378,7 @@ void main(){
   // down in the streets, the satellite photo under the city is redrawn in the street palette: green stays
   // green (parks, gardens), everything else becomes pale paving, so it sits with the drawn buildings and roads.
   // Only where it is built up (the OSM layer's city mask): open country, mountains and coasts get natural ground
-  float kSt = 0.0;
+  float kSt = 0.0, slabs = 0.0;
   if (uStreet > 0.0) {
     float k = uStreet * (1.0 - smoothstep(700.0, 2600.0, vDist)) * (1.0 - wat);
     float g = albedo.g - max(albedo.r, albedo.b);
@@ -414,7 +414,7 @@ void main(){
     pave *= 1.0 + tFade * (0.08 * (th - 0.5) - 0.12 * tj);
     vec3 town = mix(pave, vec3(0.13, 0.3, 0.08), smoothstep(0.0, 0.035, g));
     albedo = mix(albedo, mix(nat, town, urb), k);
-    kSt = k;
+    kSt = k; slabs = k * urb * (1.0 - smoothstep(0.0, 0.035, g));
   }
   albedo *= 1.0 - 0.38 * wetSand; // the beach, where the last wave ran up
   vec3 N = normalize(vN), L = normalize(uSun);
@@ -455,7 +455,7 @@ void main(){
   float farC = smoothstep(90000.0, 160000.0, vDist);
   col = mix(col, vec3(0.88) * (max(uSun.y, 0.0) * 0.75 * uDay + 0.16 * uDay + 0.02), cov * farC * 0.92);
   float f = 1.0 - exp(-vDist * uFogK); // aerial perspective
-  gl_FragColor = vec4(mix(col, uFog, clamp(f, 0.0, 1.0)), wat > 0.5 ? 0.0 : 1.0); // (alpha 0: water, for the wet-ground pass)
+  gl_FragColor = vec4(mix(col, uFog, clamp(f, 0.0, 1.0)), slabs > 0.5 ? 2.6 : 1.0); // (alpha over 2: hard ground that mirrors the street when wet, see InkShader)
 }`;
 
 // ---------------------------------------------------------------- sky
@@ -617,8 +617,8 @@ void main(){
   float nt = uLow * (1.0 - uDay), cover = smoothstep(0.2, 0.7, 1.0 - cl.a);
   vec3 ng = mix(vec3(0.012, 0.02, 0.06), mix(vec3(0.03, 0.04, 0.09), vec3(0.15, 0.1, 0.25), uCity), h);
   // the blue hour: a rose band where the sun went down, through violet, to a clear blue overhead
-  vec3 bh = mix(vec3(0.06, 0.13, 0.36), vec3(0.3, 0.2, 0.46), smoothstep(0.5, 0.12, el));
-  bh = mix(bh, mix(vec3(0.5, 0.24, 0.44), vec3(0.95, 0.4, 0.38), toward), smoothstep(0.24, 0.0, el) * (0.55 + 0.45 * toward));
+  vec3 bh = mix(vec3(0.06, 0.13, 0.36), vec3(0.3, 0.2, 0.46), 1.0 - smoothstep(0.12, 0.5, el));
+  bh = mix(bh, mix(vec3(0.5, 0.24, 0.44), vec3(0.95, 0.4, 0.38), toward), (1.0 - smoothstep(0.0, 0.24, el)) * (0.55 + 0.45 * toward));
   ng = mix(ng, bh, uTwi * (1.0 - 0.7 * uFlat));
   // clouds are dark shapes against the last light, and faintly lit from below once a city's lights take over
   vec3 cn = mix(mix(vec3(0.016, 0.02, 0.045), mix(vec3(0.045, 0.04, 0.1), vec3(0.13, 0.08, 0.19), h), uCity), vec3(0.1, 0.09, 0.22) + vec3(0.16, 0.05, 0.08) * toward * h, uTwi);
