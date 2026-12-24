@@ -24,7 +24,8 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //   plain    the buildings within this many metres carry no posters, graffiti or stickers
 //   deck     a bridge that carries the map's own road: { half, h(y) }, the road's height above the landmark's foot y
 //            metres along it (its y runs along the road), out to half either way. wide: only the roads that keep
-//            within that many metres of its middle; walk(y): a walkway down the middle, this much above the road
+//            within that many metres of its middle; climb: past its ends the roads of class cls come down at this grade until
+  //            they meet their own height (else within 80 m); walk(y): a walkway down the middle, this much above the road
 //   kit      the model file it is in (public/models), when not landmarks.glb: one per region, loaded on arrival
 export const LANDMARKS = [
   ...LANDMARKS_WEST, ...LANDMARKS_EAST,

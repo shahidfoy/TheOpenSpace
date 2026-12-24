@@ -767,7 +767,7 @@ void facade(inout vec3 alb) {
   // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
   // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city; houses keep their
   // fronts clean, and so do the buildings beside a monument (128).
-  if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !house && !top && !door && fl < 127.5) {
+  if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !house && !top && !door && mod(floor(fl / 128.0), 2.0) < 0.5) {
     float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
     // is this whole bay bare at eye level? (no window in it, or one set high up, or a shop's shutter down)
     bool shut = shopG && pick(floor(uv.x / 2.0), seed, 5.0) < uShut;

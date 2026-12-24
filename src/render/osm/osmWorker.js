@@ -335,7 +335,14 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       const rect = poly.length === 1 && outer.length === 5 && (style === 4 || (church === 1 && minH === 0 && area > 60)) && !(church && h > 22) ? rectOf(P) : null;
       const rise = rect ? (church ? Math.min(rect.short * 0.5, h * 0.7, 8) : Math.min(rect.short * 0.38, 3.2)) : 0;
       // (a church's roof slopes up from its walls all round in the same way, in tiles)
-      const nave = church === 1 && !rect && minH === 0 && area > 260;
+      // (only where its slopes fit: round a chapel or a deep corner they ran through each other)
+      const fits = () => poly.every((r, ri) => {
+        const o = r.slice(0, -1).map((q) => [q.x * k, q.y * k]), m = o.length;
+        let A = 0; for (let i = 0; i < m; i++) { const j = (i + 1) % m; A += o[i][0] * o[j][1] - o[j][0] * o[i][1]; }
+        const s = offsetRing(o, 2.2, A > 0 === !ri ? -1 : 1);
+        return o.every((a, i) => { const j = (i + 1) % m, b = o[j], ex = b[0] - a[0], ez = b[1] - a[1], l = Math.hypot(ex, ez); return l < 0.05 || (s[j][0] - s[i][0]) * ex + (s[j][1] - s[i][1]) * ez > 0.1 * l * l; });
+      });
+      const nave = church === 1 && !rect && minH === 0 && area > 260 && fits();
       const mansard = nave || (style === 7 && !rect && minH === 0 && h > 9 && area > 60);
       // a tower's spire, within its mapped height, unless another stage of the tower stands on it
       let spire = 0;
@@ -1296,6 +1303,16 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = []) {
   // a city footpath is cut where it runs over a road, its sidewalk or a plaza (the mapped sidewalks and crossings
   // are drawn by the street's own pavements and zebras; drawn again they lie across them as strips of other paving)
   const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell
+  // (a high bridge's approach comes down over some hundred metres, further than the map calls it a bridge: its short
+  // pieces between two decks stand on columns too, not on a bank as high as a house: osmLayer.js landmarkDeck)
+  for (const q of hung) if (q[6]) for (const F of feats) {
+    if (F[0].class !== q[6] || F[0].brunnel === 'bridge') continue;
+    const on = F[2].every((l) => l.every((v) => {
+      const dx = v.x * k - q[0], dz = v.y * k - q[1], past = Math.abs(dx * q[2] - dz * q[3]) - q[4];
+      return past > -20 && past < 300 && Math.abs(dx * q[3] + dz * q[2]) < 30;
+    }));
+    if (on) F[0] = { ...F[0], brunnel: 'bridge', layer: 1 };
+  }
   ownWidth(feats, k);
   const inStreet = (p) => p.subclass === 'tram' || p.subclass === 'light_rail'; // (railways that may run in the street)
   if (dense || feats.some(([p]) => inStreet(p))) for (const [p, spec, geom] of feats) {
@@ -3093,7 +3110,7 @@ self.onmessage = async (e) => {
         open.push({ P, x0: X - r, z0: Z - r, x1: X + r, z1: Z + r, at: [X, Z, r] });
       }
       if (L.plain && fx > -0.2 && fx < 1.2 && fy > -0.2 && fy < 1.2) quiet.push([fx * S, fy * S, L.plain]);
-      if (L.deck && fx > -1 && fx < 2 && fy > -1 && fy < 2) hung.push([fx * S, fy * S, Math.sin((L.heading * Math.PI) / 180), Math.cos((L.heading * Math.PI) / 180), L.deck.half, L.deck.wide ?? 30]);
+      if (L.deck && fx > -1 && fx < 2 && fy > -1 && fy < 2) hung.push([fx * S, fy * S, Math.sin((L.heading * Math.PI) / 180), Math.cos((L.heading * Math.PI) / 180), L.deck.half, L.deck.wide ?? 30, L.deck.climb && L.deck.cls]);
     }
     // PLATEAU zones over this tile: the zone draws its own buildings there
     const mercY = (lat) => { const s2 = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y; };

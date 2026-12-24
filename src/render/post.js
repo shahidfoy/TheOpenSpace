@@ -121,7 +121,7 @@ export const InkShader = {
             float g = exp(-float(k * k) * 0.16);
             s += g * min(texture2D(tDiffuse, uv + vec2(0.0, (float(k) + (j - 0.5) * min(rough * 4.0, 1.0)) * st)).rgb, vec3(1.2)); wt += g;
           }
-          return vec4(s / wt, e.x * e.y);
+          return vec4(s / wt, e.x * e.y * (1.0 - smoothstep(0.7, 1.0, float(i) / float(uSteps))));
         }
         last = t; t = t * 1.32 + 0.12;
       }
@@ -182,7 +182,9 @@ export const InkShader = {
           float pud = smoothstep(0.7 - 0.12 * uWet, 0.75 - 0.1 * uWet, vn(w * 0.16) * 0.65 + vn(w * 0.6) * 0.35) * smoothstep(0.25, 0.6, uWet) * smoothstep(0.3, 1.0, hard); // (the road shader's puddles; paving drains, and keeps its joints)
           float cosV = max(dot(-normalize(P), up), 0.0);
           float k = level * wetK * hard * mix(0.08 + 0.34 * pow(1.0 - cosV, 3.0), 0.3 + 0.6 * pow(1.0 - cosV, 2.0), pud);
-          vec4 m = mirror(P, normalize(mix(up, N, 0.5)), mix(0.34, 0.03, pud));
+          // (about its own slope only where it really climbs: a flat street is draped in triangles a degree or so apart,
+          // and each mirrored its own piece of the city, cut off along its edges)
+          vec4 m = mirror(P, normalize(mix(up, N, 0.5 * smoothstep(0.035, 0.09, length(cross(N, up))))), mix(0.34, 0.03, pud));
           col = mix(col, m.rgb, k * m.a);
         }
       }

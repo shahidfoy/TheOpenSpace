@@ -33,7 +33,7 @@ export const LANDMARKS_WEST = [
   // +y looks down the Champs-Elysees
   { id: 'arc', name: 'Arc de Triomphe', lat: 48.873778, lon: 2.295040, clear: 25, open: 62, heading: 115.3, far: 12000, flood: 0xfff0d0, lit: 0.6, kit,
     solid: [[-14.9, -7.7, 15.2, 7, 49.5], [14.9, -7.7, 15.2, 7, 49.5], [-14.9, 7.7, 15.2, 7, 49.5], [14.9, 7.7, 15.2, 7, 49.5]] },
-  { id: 'towerbridge', name: 'Tower Bridge', lat: 51.505517, lon: -0.075365, clear: 30, also: [[-16, -38, 22], [16, 38, 22], [-31.9, -75.5, 14], [31.9, 75.5, 14], [-44.4, -105, 14], [44.4, 105, 14], [-53.7, -127.1, 15], [53.7, 127.1, 15]], heading: 22.9, far: 14000, flood: 0xf4f0e4, lit: 0.6, kit,
+  { id: 'towerbridge', name: 'Tower Bridge', lat: 51.505517, lon: -0.075365, clear: 30, also: [[-16, -38, 22], [16, 38, 22], [-31.9, -75.5, 14], [31.9, 75.5, 14], [-44.4, -105, 14], [44.4, 105, 14], [-53.7, -127.1, 15], [53.7, 127.1, 15], [41.5, 146.7, 3], [70.7, 97.9, 3]], heading: 22.9, far: 14000, flood: 0xf4f0e4, lit: 0.6, kit,
     solid: [-138, -41.2, 41.2, 138].flatMap((y) => [-1, 1].map((s) => [s * (Math.abs(y) > 100 ? 7.4 : 6.6), y, Math.abs(y) > 100 ? 4 : 3.9, Math.abs(y) > 100 ? 7 : 12, Math.abs(y) > 100 ? 21 : 48])),
     deck: { half: 140, h: () => 8.2 } },
   // leans due south
@@ -79,7 +79,7 @@ export const LANDMARKS_WEST = [
   { id: 'gatewayarch', name: 'Gateway Arch', lat: 38.624617, lon: -90.184976, clear: 30, also: [[-27.1, -85.8, 26], [-14.4, -45.8, 26], [14.4, 45.8, 26], [27.1, 85.8, 26]], heading: 17.5, far: 25000, flood: 0xeef4ff, lit: 0.6, kit,
     solid: [[0, -88.5, 13, 11, 30], [0, 88.5, 13, 11, 30]] },
   { id: 'goldengate', name: 'Golden Gate Bridge', lat: 37.819758, lon: -122.478562, clear: 1, also: [[-59, 639.4, 40], [59, -639.4, 40]], heading: 354.7, far: 40000, flood: 0xffb48c, lit: 0.6, kit,
-    deck: { half: 985, h: (y) => (Math.abs(y) < 642 ? 72.7 - 6 * (y / 642) ** 2 : 66.7 - (Math.abs(y) - 642) * 0.012) } },
+    deck: { half: 985, climb: 0.065, cls: 'motorway', h: (y) => (Math.abs(y) < 642 ? 72.7 - 6 * (y / 642) ** 2 : 66.7 - (Math.abs(y) - 642) * 0.012) } },
   // x runs along 34th Street
   { id: 'empire', name: 'Empire State Building', lat: 40.748431, lon: -73.985665, clear: 14, heading: 29.1, far: 30000, flood: 0xfff2dc, lit: 0.3, kit,
     solid: [[0, 1.6, 129.4, 59.6, 24.5], [0, -1.2, 94.3, 50.5, 75.5, 24], [0, -1.2, 71.4, 50.5, 90.5, 75], [0, -1.2, 67.9, 41.5, 115.5, 90], [0, -1.2, 55.8, 41.5, 255.5, 115], [0, -1.2, 51.8, 37.7, 290.5, 255], [0, -1.2, 43.5, 27, 320.5, 290], [0, -1.2, 6, 0, 378, 320]] },
@@ -96,7 +96,7 @@ export const LANDMARKS_WEST = [
   { id: 'wembley', name: 'Wembley Stadium', lat: 51.556000, lon: -0.279600, clear: 110, open: 165, heading: 0, far: 25000, flood: 0xe8f0ff, lit: 0.45, kit,
     solid: [...ovalWall(134, 130, 11, 40, () => 47).map(([x, y, ...q]) => [x, y + 8, ...q]), [-158, 47, 12, 12, 5], [158, 47, 12, 12, 5]] },
   // x to the south-west, +y to Brooklyn
-  { id: 'brooklyn', name: 'Brooklyn Bridge', lat: 40.705685, lon: -73.996345, clear: 1, also: [[-168, 176.2, 16], [168, -176.2, 16], [391, -412.5, 20], [-389.3, 406, 20]], heading: 136.4, far: 30000, flood: 0xffe2bc, lit: 0.5, kit,
+  { id: 'brooklyn', name: 'Brooklyn Bridge', lat: 40.705685, lon: -73.996345, clear: 1, also: [[-168, 176.2, 16], [168, -176.2, 16], [391, -412.5, 20], [-389.3, 406, 20], [447.7, -471.5, 12], [497.4, -521.8, 12]], heading: 136.4, far: 30000, flood: 0xffe2bc, lit: 0.5, kit,
     solid: brooklynSolid,
     deck: { half: 600, wide: 13, h: brooklynRoad, walk: (y) => 4.5 * Math.min(1, Math.max(0, (526 - Math.abs(y)) / 90)) - 0.2 } },
 ];

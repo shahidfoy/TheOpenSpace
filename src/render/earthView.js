@@ -1778,7 +1778,7 @@ export class EarthView {
     }
     for (let d = 0; d <= 90; d += 3) for (let k = 0, n = Math.max(1, Math.round(d * 1.2)); k < n; k++) {
       const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
-      if (this.openAt(px, pz, 2.5)) return { x: px, z: pz, yaw: d ? Math.atan2(px - x, pz - z) : Math.PI - this.yaw };
+      if (this.openAt(px, pz, 2.5) && !this.osm.inTraffic(px, pz)) return { x: px, z: pz, yaw: d ? Math.atan2(px - x, pz - z) : Math.PI - this.yaw };
     }
     return null;
   }
@@ -1804,7 +1804,7 @@ export class EarthView {
       const nx = -at.dz, nz = at.dx, side = (x - r.x) * nx + (z - r.z) * nz >= 0 ? 1 : -1;
       for (const s of [side, -side]) {
         const px = at.x + nx * off * s, pz = at.z + nz * off * s;
-        if (this.openAt(px, pz, 0.7)) return { x: px, z: pz, yaw: Math.atan2(at.dx * dir, at.dz * dir) };
+        if (this.openAt(px, pz, 0.7) && !this.osm.inTraffic(px, pz)) return { x: px, z: pz, yaw: Math.atan2(at.dx * dir, at.dz * dir) };
       }
     }
     return null;

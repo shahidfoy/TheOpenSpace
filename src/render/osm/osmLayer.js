@@ -341,6 +341,10 @@ export class OsmLayer {
   *setAprons(t, rd, pos, S) {
     const A = rd.apron;
     if (!A) return;
+    // (what this wrote into the tile's data last time goes back first: on finer ground a drop may be none)
+    const was = rd.walled || [], now = (rd.walled = []);
+    for (const [i, kind, mg] of was) { rd.kind[i] = kind; rd.mg[i * 2 + 1] = mg; }
+    const mark = (i) => now.push([i, rd.kind[i], rd.mg[i * 2 + 1]]);
     const gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S);
     const wet = (x, z) => wetAt(t.data.water, x / S, z / S);
     // by a canal, or over a drop, it isn't a slope but a wall, straight down from the edge (sloping, the whole pavement
@@ -368,6 +372,7 @@ export class OsmLayer {
         pos[f + 1] = Math.min(pos[e + 1] - 1.5, g - w / 2);
         for (const c of [0, 2]) pos[f + c] = pos[e + c] + (pos[f + c] - pos[e + c]) * 0.03;
         // (over water a quay wall of stone, the depth under its top for the coping; over a drop plain concrete)
+        mark(A[j]); mark(A[j + 1]);
         rd.kind[A[j]] = rd.kind[A[j + 1]] = w > 1 ? 6 : 4;
         if (w > 1) { rd.mg[A[j] * 2 + 1] = pos[e + 1] - pos[f + 1]; quay.add(edge); }
         continue;
@@ -380,7 +385,7 @@ export class OsmLayer {
     // the pavement along a quay ends in a row of coping stones: its outer edge says so (mg.y: how wide the pavement is)
     if (quay.size) for (let i = 0; i < rd.kind.length; i++) {
       if (i % 40000 === 39999) yield;
-      if (rd.kind[i] === 3 && rd.uv[i * 2] > 1 && quay.has(pos[i * 3] + ',' + pos[i * 3 + 2])) rd.mg[i * 2 + 1] = rd.uv[i * 2];
+      if (rd.kind[i] === 3 && rd.uv[i * 2] > 1 && quay.has(pos[i * 3] + ',' + pos[i * 3 + 2])) { mark(i); rd.mg[i * 2 + 1] = rd.uv[i * 2]; }
     }
   }
 
@@ -768,6 +773,19 @@ export class OsmLayer {
       }
     }
     return best;
+  }
+
+  // is (x, z) out in the traffic: on any road's carriageway?
+  inTraffic(x, z) {
+    for (const t of this.tiles.values()) {
+      const B = t.box;
+      if (!t.mesh || !t.roads || !B || x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
+      for (const r of t.roads) for (let k = 0, P = r.pts; k + 3 < P.length; k += 2) {
+        const ex = P[k + 2] - P[k], ez = P[k + 3] - P[k + 1], u = Math.max(0, Math.min(1, ((x - P[k]) * ex + (z - P[k + 1]) * ez) / (ex * ex + ez * ez || 1)));
+        if ((x - P[k] - ex * u) ** 2 + (z - P[k + 1] - ez * u) ** 2 < r.hw * r.hw) return true;
+      }
+    }
+    return false;
   }
 
   // the deck of a raised road at (x, z) no more than a step above hint, by its line, or null: until the tile is indexed
@@ -1422,7 +1440,8 @@ export class OsmLayer {
   }
 
   // the landmark bridges over a tile: (x, z) in tile metres → [the deck's height there, how much it counts (1 on the
-  // bridge, easing to 0 past its ends)], or null off them; null when no such bridge is near
+  // bridge, easing to 0 past its ends)], or null off them; null when no such bridge is near. On the long approach of a
+  // high one (climb) the height is only the least the road may have there: a fourth value says so
   landmarkDeck(t, S) {
     const D = LANDMARKS.filter((L) => L.deck).map((L) => {
       const s = Math.sin((L.lat * Math.PI) / 180), a = (L.heading * Math.PI) / 180;
@@ -1432,13 +1451,13 @@ export class OsmLayer {
     // for one road line (its points P): the way to look up a point of it. Where the bridge says how `wide` its deck is,
     // only the roads that keep to it all the way: not the expressways that pass under its ends. A footway down the
     // middle goes up on the bridge's raised walkway, if it has one
-    return (P) => {
+    return (P, cls) => {
       const on = [];
       for (const d of D) {
         let most = 0, sum = 0, n = 0;
         for (let i = 0; i < P.length; i += 2) {
           const dx = P[i] - d.x, dz = P[i + 1] - d.z;
-          if (Math.abs(dx * d.s - dz * d.c) > d.half + 80) continue;
+          if (Math.abs(dx * d.s - dz * d.c) > d.half + (d.climb ? 900 : 80)) continue;
           const off = Math.abs(dx * d.c + dz * d.s);
           most = Math.max(most, off); sum += off; n++;
         }
@@ -1448,9 +1467,13 @@ export class OsmLayer {
       return (x, z) => {
         for (const [d, walk] of on) {
           const dx = x - d.x, dz = z - d.z, y = dx * d.s - dz * d.c;
-          if (Math.abs(dx * d.c + dz * d.s) > 30 || Math.abs(y) > d.half + 80) continue;
-          const at = Math.max(-d.half, Math.min(d.half, y));
-          return [d.g + d.h(at), Math.min(1, (d.half + 80 - Math.abs(y)) / 80), walk ? walk(at) : 0];
+          const at = Math.max(-d.half, Math.min(d.half, y)), past = Math.abs(y - at), off = Math.abs(dx * d.c + dz * d.s);
+          if (d.climb && past > 0) { // (the roads swing out of its line as they go)
+            if (cls !== d.cls || past > 900 || off > 30 + past * 0.5) continue;
+            return [d.g + d.h(at) - past * d.climb, 1, 0, true];
+          }
+          if (off > 30 || past > 80) continue;
+          return [d.g + d.h(at), 1 - past / 80, walk ? walk(at) : 0];
         }
         return null;
       };
@@ -1541,15 +1564,28 @@ export class OsmLayer {
       // the same smoothing in each raised line's rise (its height above the raw ground, which traffic, the player's
       // car hint and the columns read), so cars drive on the drawn deck instead of floating over or sinking into it
       const deckAt = this.landmarkDeck(t, S);
-      for (const L of rd.lines) {
+      const lift = []; // the ordinary roads between a high bridge and the ground: [first vertex, end, lookup]
+      for (let li = 0; li < rd.lines.length; li++) {
+        const L = rd.lines[li], at = deckAt?.(L.pts, L.cls), lineAt = L.ex && at;
+        if (at && !L.ex) {
+          let any = false;
+          for (let i = 0; i < L.pts.length / 2; i++) {
+            const x = L.pts[i * 2], z = L.pts[i * 2 + 1], D = at(x, z);
+            if (!D?.[3]) continue;
+            const g = this.ground(t.x, t.y, x / S, z / S), up = D[0] - g;
+            if (up <= (L.riseY?.[i] || 0)) continue;
+            (L.riseY ||= new Float32Array(L.pts.length / 2))[i] = up; any = true;
+          }
+          if (any) lift.push([L.v0, rd.lines[li + 1]?.v0 ?? n, at]);
+          if (any) continue;
+        }
         if (!L.riseY) continue;
-        const lineAt = L.ex && deckAt?.(L.pts);
         for (let i = 0; i < L.riseY.length; i++) {
           // (on a landmark's bridge the road lies on that bridge's own deck, whatever it stood at before)
           const D = lineAt?.(L.pts[i * 2], L.pts[i * 2 + 1]);
           if (D) {
             const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S, g = this.ground(t.x, t.y, u, v), r = L.rise[i] * (K.get(L.comp) || 0);
-            const y = g + r + L.ex[i] + (r > 0.05 ? (smooth(u, v) - g) * Math.min(1, r / 3) : 0), d = (D[0] - y) * D[1];
+            const y = g + r + L.ex[i] + (r > 0.05 ? (smooth(u, v) - g) * Math.min(1, r / 3) : 0), d = D[3] ? Math.max(0, D[0] - y) : (D[0] - y) * D[1];
             L.ex[i] += d; L.riseY[i] = y + d - g;
             continue;
           }
@@ -1561,6 +1597,11 @@ export class OsmLayer {
       }
       const D = rd.deck;
       if (D) for (let j = 0; j + 2 < D.length; j += 3) { const ex = rd.lines[D[j + 1]].ex; if (ex) pos[D[j] * 3 + 1] += ex[D[j + 2]]; }
+      // (everything of such a road but the feet of its banks, which stay on the ground)
+      for (const [a, b, at] of lift) for (let i = a; i < b; i++) {
+        const drop = rd.drop ? rd.drop[i] : 0, H = Math.abs(drop - ROAD_LIFT - 0.3) > 0.01 ? at(pos[i * 3], pos[i * 3 + 2]) : null;
+        if (H?.[3]) pos[i * 3 + 1] = Math.max(pos[i * 3 + 1], H[0] + ROAD_LIFT - drop);
+      }
       yield;
       if (tileInZone(t.x, t.y)) this.meetZone(t, rd, pos, S);
       yield;

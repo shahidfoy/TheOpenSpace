@@ -231,6 +231,9 @@ function boardMat(name, en, colour) {
   g.font = '600 22px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillStyle = '#f7f7f4'; g.fillText(en && en !== name ? en : '', 256, 114, 490);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const m = new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
+  // (read from behind, a board says the same: the picture turned round, not the letters back to front)
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vec2(gl_FrontFacing ? vMapUv.x : 1.0 - vMapUv.x, vMapUv.y));'); };
+  m.customProgramCacheKey = () => 'station-board';
   boardTex.set(key, m);
   return m;
 }
