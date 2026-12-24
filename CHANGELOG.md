@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-24
+
+### Fixed
+- People in the street no longer slip into a building at the corner where two of them meet.
+
 ## [0.25.0] - 2026-12-24
 
 ### Added
@@ -920,7 +925,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.1...HEAD
+[0.25.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.0...v0.23.1
