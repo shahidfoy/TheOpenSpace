@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-24
+
+### Added
+- Cars are solid when you are on foot: walk round them, climb on them, and mind the moving ones, which knock you aside.
+
+### Fixed
+- Grass no longer covers the roads and pavements in the streets round Shibuya.
+- People in the street keep to pavements and footpaths, walk round buildings instead of through them, and cross junctions at a walk instead of sliding over them.
+
 ## [0.24.0] - 2026-12-24
 
 ### Changed
@@ -911,7 +920,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.6...v0.23.0

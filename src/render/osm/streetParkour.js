@@ -75,7 +75,9 @@ export class StreetParkour extends Parkour {
         let nx, nz;
         if (e.d < 1e-5) continue;
         if (inside) { nx = (e.cx - p.x) / e.d; nz = (e.cz - p.z) / e.d; } else { nx = (p.x - e.cx) / e.d; nz = (p.z - e.cz) / e.d; }
-        p.x = e.cx + nx * R; p.z = e.cz + nz * R;
+        const tx = e.cx + nx * R, tz = e.cz + nz * R;
+        if (b.car && this.walled(boxes, p.x, p.z, tx, tz)) continue; // (a car can't shove you through a wall)
+        p.x = tx; p.z = tz;
         const vn = v.x * nx + v.z * nz;
         if (vn < 0) { v.x -= vn * nx; v.z -= vn * nz; }
         if (!wall) wall = { n: new THREE.Vector3(nx, 0, nz), box: b };
@@ -123,6 +125,22 @@ export class StreetParkour extends Parkour {
     else { this.coyote = Math.max(0, this.coyote - dt); if (this.state === 'ground') this.state = 'air'; }
     this.wall = wall;
     this.lastVy = v.y;
+  }
+
+  // is there a wall anywhere on the way from (x, z) to (tx, tz), at the height you stand?
+  walled(boxes, x, z, tx, tz) {
+    const y = this.pos.y, n = Math.max(1, Math.ceil(Math.hypot(tx - x, tz - z) / 0.12));
+    for (const b of boxes) {
+      if (b.car || y + this.H <= b.min.y || y >= b.max.y - 0.45) continue;
+      if (Math.max(x, tx) < b.min.x || Math.min(x, tx) > b.max.x || Math.max(z, tz) < b.min.z || Math.min(z, tz) > b.max.z) continue;
+      for (let i = 1; i <= n; i++) {
+        const X = x + ((tx - x) * i) / n, Z = z + ((tz - z) * i) / n;
+        if (!insidePoly(b.poly, X, Z)) continue;
+        const o = b.open?.(X, Z, y);
+        if (o == null || y + this.H > o) return true;
+      }
+    }
+    return false;
   }
 
   // mantle only onto a roof whose outline is really under the landing point, and finish on the drawn roof there

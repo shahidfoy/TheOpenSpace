@@ -243,6 +243,23 @@ function roadAttrs(L) {
   }
   return { road: { rd, jn, kind, mg, uv } };
 }
+// where the carriageways are (not the pavements, islands or paved lanes): the half-metre squares whose middle is on one,
+// as (row << 16 | column) from 4 km north-west of the zone's middle. Before the skirts go on
+function carCells(L) {
+  const { pos, idx, code } = L, out = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    if (code[a] !== 1 && code[a] !== 2) continue;
+    const ax = pos[a * 3] * 2 + 8192, az = pos[a * 3 + 2] * 2 + 8192, bx = pos[b * 3] * 2 + 8192, bz = pos[b * 3 + 2] * 2 + 8192, cx = pos[c * 3] * 2 + 8192, cz = pos[c * 3 + 2] * 2 + 8192;
+    const A = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+    if (Math.abs(A) < 1e-3) continue;
+    for (let j = Math.ceil(Math.min(az, bz, cz) - 0.5); j + 0.5 <= Math.max(az, bz, cz); j++) for (let i = Math.ceil(Math.min(ax, bx, cx) - 0.5); i + 0.5 <= Math.max(ax, bx, cx); i++) {
+      const x = i + 0.5 - ax, z = j + 0.5 - az, u = (x * (cz - az) - (cx - ax) * z) / A, v = ((bx - ax) * z - x * (bz - az)) / A;
+      if (u >= 0 && v >= 0 && u + v <= 1) out.push((j << 16) | i);
+    }
+  }
+  return new Uint32Array(out);
+}
 // the survey's street trees, one feature each (trunk and crown may be separate pieces): their pieces (triangles
 // joined by shared corners) gathered by where they stand, each tree's foot, height and spread: [x, y, z, h, w] ...
 function vegTrees(L) {
@@ -281,7 +298,7 @@ async function unpack(url) {
   await MeshoptDecoder.ready;
   const { head, body } = await fetchChunk(url);
   const meshes = [], keep = [];
-  let off = 0, pieces = null, trees = null;
+  let off = 0, pieces = null, trees = null, car = null;
   const put = (kind, L, idx, col, extra = {}) => { meshes.push({ kind, pos: L.pos, nrm: L.nrm, idx, col, ...extra }); };
   for (const k of ['bldg', 'road', 'frn', 'veg', 'brid']) {
     const m = head.layers[k];
@@ -303,6 +320,7 @@ async function unpack(url) {
       // ramp step from one to the next)
       if (k === 'road') {
         for (let i = 0; i < L.nrm.length; i += 3) { L.nrm[i] = 0; L.nrm[i + 1] = 1; L.nrm[i + 2] = 0; }
+        car = carCells(L);
         skirts(L);
       }
       put(k === 'road' ? 'road' : 'struct', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL), k === 'road' ? roadAttrs(L) : { code: L.code });
@@ -311,7 +329,8 @@ async function unpack(url) {
   for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, M.code, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
   for (const p of pieces || []) keep.push(p.ring.buffer, p.tris.buffer);
   if (trees) keep.push(trees.buffer);
-  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length }, meshes, pieces, trees }, keep };
+  if (car) keep.push(car.buffer);
+  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length }, meshes, pieces, trees, car }, keep };
 }
 async function unpackGround(url) {
   const { head, body } = await fetchChunk(url);

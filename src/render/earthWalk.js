@@ -4,6 +4,8 @@ import { StreetParkour, insidePoly } from './osm/streetParkour.js';
 import { HumanSword } from './chars/katana.js';
 import { SwordFx } from './mech/swordFx.js';
 import { worldOfHeight } from './chars/bullets.js';
+import { carBodies, carHit } from './osm/carBodies.js';
+import { haptic } from '../telegram.js';
 
 // ON FOOT ON EARTH: your character (the one picked in the ship's wardrobe) walks, sprints, jumps, climbs and
 // wall-runs anywhere on the real planet. The ground is the streamed terrain; the walls are the OpenStreetMap
@@ -212,10 +214,13 @@ export class EarthWalk {
       this.camPitch += (0.22 - this.camPitch) * Math.min(1, dt * 1.2);
     }
     const was = this._was ||= new THREE.Vector3(); was.copy(P.pos);
+    // (the cars first: between one and a wall, the wall holds)
+    const cars0 = carBodies(this.view, P.pos.x, P.pos.z, 8, (this.carBoxes ||= []));
     P.update(pdt, I, {
-      boxes: this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
+      boxes: cars0.length ? [...cars0, ...this.cols] : this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
       water: this.view.water,
     });
+    if ((this.hitT = (this.hitT || 0) - dt) <= 0 && carHit(cars0, P)) { this.hitT = 1.2; haptic('heavy'); }
     // below the street, the passages' walls hold you: no floor of the railway under you there, back you go
     const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8;
     if (under && rail && rail.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.3) == null) { P.pos.x = was.x; P.pos.z = was.z; P.vel.x = 0; P.vel.z = 0; }

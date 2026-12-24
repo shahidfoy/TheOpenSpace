@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { onlyShown } from '../liveMatrices.js';
 import { vehicleModel, VEHICLE_SPECS } from '../drive/vehicleModels.js';
 import { PeopleRenderer, randomLook } from './streetPeople.js';
+import { insidePoly, nearestEdge } from './streetParkour.js';
 import { NearCrowd } from '../chars/npcVrm.js';
 import { haptic } from '../../telegram.js';
 import { ROAD_LIFT } from './osmLayer.js';
@@ -110,6 +111,7 @@ export class StreetLife {
       for (const r of t.paths || []) add(r, 2);
     }
     this.idx = { map, ver: this.osm.roadVer, org: this.view.origin, x, z, car, ped };
+    this.walls = new Map();
     this.findCafes(x, z);
   }
 
@@ -359,6 +361,48 @@ export class StreetLife {
     }
     return true;
   }
+  // ---------------- where people may walk
+  // the walls round (x, z), by 24 m squares, each looked up once (buildIndex starts them afresh)
+  wallsAt(x, z) {
+    const C = 24, i = Math.floor(x / C), j = Math.floor(z / C), k = i * 65536 + j;
+    let l = this.walls.get(k);
+    if (!l) this.walls.set(k, (l = this.osm.collidersNear((i + 0.5) * C, (j + 0.5) * C, C / 2 + 2, []).filter((b) => b.kind === 'solid')));
+    return l;
+  }
+  // the building someone with feet at y would stand in at (x, z), or come within r of, or null
+  wallIn(x, z, y, r = 0) {
+    for (const b of this.wallsAt(x, z)) {
+      if (y + 1.6 < b.min.y || y > b.max.y - 0.5 || x < b.min.x - r || x > b.max.x + r || z < b.min.z - r || z > b.max.z + r) continue;
+      if (!insidePoly(b.poly, x, z) && !(r && nearestEdge(b.poly, x, z).d < r)) continue;
+      if (b.open && y + 1.6 <= (b.open(x, z, y) ?? -Infinity)) continue; // (a street or a station runs through it here)
+      return b;
+    }
+    return null;
+  }
+  // how far off the middle of its road p should walk at (x, z), the road's line there running (dx, dz): where it wants
+  // to if that is free, else the nearest free strip, off the carriageway if there is one, over the road if it must be.
+  // null: walls on both sides
+  freeOff(p, x, z, dx, dz) {
+    const r = p.r, path = r.cls === 'path' || r.cls === 'track', want = p.off * p.side, y = this.view.standAtXZ(x, z, p.fresh ? undefined : p.pos.y);
+    const edge = path ? 0.4 : r.hw + 0.4, out = path ? 1.6 : r.hw + Math.max(r.sw || 0, 1.4) + (this.osm.plateau?.inside(x, z) ? 6 : 1.6);
+    // (over a side street's mouth it keeps straight on; on the road for more than some 10 s, it goes over to the other side)
+    const onRoad = 12 + Math.min(30, Math.max(0, (p.roadN || 0) - 25) * 2);
+    let best = null, bc = Infinity;
+    const tryAt = (o) => {
+      const X = x - dz * o, Z = z + dx * o;
+      let c = Math.abs(o - want) + (o * p.side < 0 ? 4 : 0);
+      if (!path && Math.abs(o) < r.hw) c += onRoad;
+      if (c >= bc) return;
+      if (!path && Math.abs(o) >= r.hw && this.osm.plateau?.roadAt(X, Z)) c += onRoad; // (a surveyed street is wider than the map's)
+      if (c >= bc || this.wallIn(X, Z, y, 0.35)) return;
+      best = o; bc = c;
+    };
+    tryAt(want);
+    if (bc > 0.01) for (let o = edge; o <= out; o += 0.5) { tryAt(o * p.side); tryAt(-o * p.side); }
+    if (bc >= onRoad && !path) for (const o of [r.hw - 0.5, 0.5 - r.hw]) tryAt(o); // (no pavement at all here: along the edge of the road)
+    p.roadN = !path && bc >= onRoad ? (p.roadN || 0) + 1 : 0;
+    return best;
+  }
   pickSide(p, keep) {
     const r = p.r;
     if (!keep || p.side === 0) p.side = Math.random() < 0.5 ? -1 : 1;
@@ -468,7 +512,8 @@ export class StreetLife {
     return c;
   }
   spawnPed(fx, fz, r0, r1) {
-    const e = this.spawnSpot(this.idx.ped, fx, fz, r0, r1, (q) => q.r.sw > 0 || q.r.cls === 'path' || Math.random() < 0.35);
+    // (on pavements and footpaths; along a road without either only where there is nothing else)
+    const e = this.spawnSpot(this.idx.ped, fx, fz, r0, r1, (q) => q.r.sw > 0 || q.r.cls === 'path' || Math.random() < 0.06);
     if (!e) return null;
     const n = e.r.pts.length / 2;
     let dir = Math.random() < 0.5 ? 1 : -1;
@@ -482,13 +527,21 @@ export class StreetLife {
       look: randomLook(this.wardrobe),
     };
     this.pickSide(p, false);
+    // someone standing about: well along the block, not at the vertex where the streets meet
+    const L = segLen(e.r.pts, e.v, dir);
+    if (idle) { if (L < 7) return null; p.t = Math.min(L - 3, rand(4, 14)); } else p.t = Math.min(p.t, L * 0.9);
+    const W = this.where(p, {}), o = this.freeOff(p, W.x, W.z, W.dx, W.dz);
+    if (o == null || (e.r.cls !== 'path' && e.r.cls !== 'track' && Math.abs(o) < e.r.hw)) return null; // (nowhere to stand here but in a wall or the road)
+    if (Math.random() < 0.8 && this.osm.plateau?.roadAt(W.x - W.dz * o, W.z + W.dx * o)) return null; // (a surveyed street with no pavement: few)
+    p.side = Math.sign(o) || 1; p.off = Math.abs(o); p.free = o;
     this.peds.push(p);
     // everyday moments: walkers texting as they go (Tokyo most of all), people on their own taking a call
     if (!idle && Math.random() < (this.asia ? 0.3 : 0.15)) { p.text = true; p.speed *= 0.85; }
     // people standing about often stand in twos, facing each other
     if (idle && Math.random() < 0.65 && this.peds.length < (this.pedCap ?? this.maxPeds)) {
       const q = { ...p, look: randomLook(this.wardrobe), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
-      q.off = p.off + (p.off > 1 ? -0.85 : 0.85);
+      q.off = p.off + (p.off > 1 && p.off - 0.85 > e.r.hw ? -0.85 : 0.85); q.free = q.off * q.side;
+      if (this.wallIn(W.x - W.dz * q.free, W.z + W.dx * q.free, this.view.standAtXZ(W.x, W.z), 0.3)) return p;
       p.buddy = q; q.buddy = p;
       p.chat = q.chat = true; // chatting: hands going, nods
       this.peds.push(q);
@@ -536,6 +589,7 @@ export class StreetLife {
       this.buildIndex(fx, fz);
       this.idxT = 1.5;
     }
+    if ((this.wallT = (this.wallT || 0) - dt) <= 0) { this.wallT = 5; this.walls.clear(); } // (buildings come in after the streets do)
     if (!this.idx.car.length && !this.idx.ped.length) { this.nobody = (this.nobody || 0) + dt; return; }
     const night = this.osm.U.uNight.value;
     const dense = this.denseAt(fx, fz);
@@ -856,6 +910,7 @@ export class StreetLife {
         p.down -= dt;
         p.fly.y -= 9.81 * dt;
         p.pos.addScaledVector(p.fly, dt);
+        if (this.wallIn(p.pos.x, p.pos.z, p.pos.y, 0.2)) { p.pos.x -= p.fly.x * dt; p.pos.z -= p.fly.z * dt; p.fly.x = p.fly.z = 0; }
         const g = this.view.standAtXZ(p.pos.x, p.pos.z);
         if (p.pos.y <= g) { p.pos.y = g; p.fly.multiplyScalar(0.4); p.fly.y = 0; }
         p.spin = Math.min(Math.PI / 2, p.spin + dt * 9);
@@ -886,9 +941,18 @@ export class StreetLife {
         if (p.point > 0) p.point -= dt;
         const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0);
         const speed = run ? 4.2 : p.speed;
-        if ((!p.idle && !still) || run) this.advance(p, (run ? p.speed : speed) * dt, false);
+        // (not while it is still on its way over to its line, over a crossing or round a wall)
+        if (((!p.idle && !still) || run) && !(p.lag > 1.2)) { const r0 = p.r, d0 = p.dir; this.advance(p, (run ? p.speed : speed) * dt, false); if (p.r !== r0 || p.dir !== d0) { p.free = undefined; p.lookT = 0; } }
         this.where(p, W);
-        let tx = W.x - W.dz * p.off * p.side, tz = W.z + W.dx * p.off * p.side;
+        // the strip that is free here and just ahead, looked for a few times a second
+        if ((p.lookT = (p.lookT ?? Math.random() * 0.4) - dt) <= 0 && !p.idle) {
+          p.lookT = 0.4;
+          const o = this.freeOff(p, W.x + W.dx * 1.2, W.z + W.dz * 1.2, W.dx, W.dz);
+          if (o == null) { p.dir = -p.dir; p.v -= p.dir; p.t = Math.max(0, W.len - p.t); p.side = -p.side; p.free = undefined; this.where(p, W); } // (walled in: back the way it came)
+          else p.free = o;
+        }
+        const off = p.idle ? p.off * p.side : p.free ?? p.off * p.side;
+        let tx = W.x - W.dz * off, tz = W.z + W.dx * off;
         if (run) { p.push.x += p.fleeX * 4.2 * dt; p.push.z += p.fleeZ * 4.2 * dt; }
         // step round you
         if (walker) {
@@ -902,11 +966,28 @@ export class StreetLife {
         p.push.multiplyScalar(Math.exp(-dt * (run ? 0.3 : 0.8)));
         tx += p.push.x; tz += p.push.z;
         const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.film > 0 || p.cheer > 0 || p.point > 0 ? Math.atan2(p.srcX - p.pos.x, -(p.srcZ - p.pos.z)) : still ? p.yaw : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
+        if (p.fresh && this.wallIn(tx, tz, this.view.groundAtXZ(tx, tz) + 0.3, 0.25)) { this.peds.splice(i, 1); continue; }
         if (p.fresh) { p.pos.set(tx, this.view.groundAtXZ(tx, tz) + 0.3, tz); p.yaw = yawT; p.fresh = false; }
         else {
-          const k = 1 - Math.exp(-dt * 8);
-          p.pos.x += (tx - p.pos.x) * k; p.pos.z += (tz - p.pos.z) * k;
-          p.yaw += Math.atan2(Math.sin(yawT - p.yaw), Math.cos(yawT - p.yaw)) * (1 - Math.exp(-dt * 6));
+          // at a walk, or a run: eased straight to its line it slid across the junctions
+          const k = 1 - Math.exp(-dt * 8), ox = tx - p.pos.x, oz = tz - p.pos.z, d = Math.hypot(ox, oz);
+          const st = Math.min(d * k, Math.max(run ? 6 : p.speed * 1.5, 1.6) * dt + Math.hypot(p.push.x, p.push.z) * 0.1);
+          let nx = p.pos.x + (d ? (ox / d) * st : 0), nz = p.pos.z + (d ? (oz / d) * st : 0);
+          // a wall stops everybody: along it, never into it
+          for (let g = 0; g < 2; g++) {
+            const b = this.wallIn(nx, nz, p.pos.y, 0.28);
+            if (!b) break;
+            const e = nearestEdge(b.poly, nx, nz), s = (insidePoly(b.poly, nx, nz) ? -1 : 1) / (e.d || 1);
+            if (e.d < 1e-4) { nx = p.pos.x; nz = p.pos.z; break; }
+            nx = e.cx + (nx - e.cx) * s * 0.3; nz = e.cz + (nz - e.cz) * s * 0.3;
+          }
+          p.pos.x = nx; p.pos.z = nz;
+          p.lag = p.idle ? 0 : Math.hypot(tx - nx, tz - nz);
+          // held up behind a wall for a while: gone, once you can't see it happen
+          p.stuck = p.lag > 1.2 && st > 0 ? (p.stuck || 0) + dt : 0;
+          if (p.stuck > 14 || (p.stuck > 3 && Math.hypot(nx - fx, nz - fz) > 40)) { this.peds.splice(i, 1); continue; }
+          const face = p.lag > 0.8 && !run && !still ? Math.atan2(ox, -oz) : yawT; // (crossing over: the way it goes)
+          p.yaw += Math.atan2(Math.sin(face - p.yaw), Math.cos(face - p.yaw)) * (1 - Math.exp(-dt * 6));
         }
         p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z, p.pos.y); // (the level it is on: under a bridge or up a raised approach)
         p.phase += dt * (p.idle && !run ? 0 : speed * 4.3);

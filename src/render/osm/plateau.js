@@ -407,6 +407,7 @@ export class Plateau {
   extras(z, meta) {
     z.screens = [];
     z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || [])];
+    z.cols = null;
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
     if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
@@ -459,6 +460,10 @@ export class Plateau {
   // ---------------------------------------------------------------- meshes
   buildChunk(z, data) {
     const { head, meshes, pieces } = data;
+    if (data.car) { // (one bit per half metre of the zone: roadAt)
+      const n = Math.ceil(z.Z.half * 4), o = 8192 - n / 2, B = (z.car ||= { n, bits: new Uint8Array((n * n >> 3) + 1) }).bits;
+      for (const c of data.car) { const i = (c & 65535) - o, j = (c >>> 16) - o; if (i >= 0 && j >= 0 && i < n && j < n) { const k = j * n + i; B[k >> 3] |= 1 << (k & 7); } }
+    }
     const C = { x0: head.x0, z0: head.z0, size: head.size, buildings: head.buildings, pieces, cols: null, colOrigin: null, casters: [], cast: true };
     for (const M of meshes) {
       const geo = new THREE.BufferGeometry();
@@ -567,6 +572,7 @@ export class Plateau {
         if (o && lo < o[5] + 0.3 && hi > o[4] - 0.3) { o[4] = Math.min(o[4], lo); o[5] = Math.max(o[5], hi); continue; } // (the other half of the same face)
         seen.set(key, w);
         const c2 = Math.floor((w[0] + w[2]) / 16) * 4096 + Math.floor((w[1] + w[3]) / 16), L = z.walls.get(c2); if (L) L.push(w); else z.walls.set(c2, [w]);
+        z.wallCols?.delete(c2); // (someone may have looked for walls here before this part of the zone was in)
       }
     }
   }
@@ -604,6 +610,16 @@ export class Plateau {
   insideSurvey(x, z) { return this.zones.some((Z) => { if (Z.state !== 'ready' || Z.off == null) return false; const lx = x - Z.group.position.x, lz = z - Z.group.position.z; return Math.abs(lx) < Z.Z.half && Math.abs(lz) < Z.Z.half && this.coverAt(Z, lx, lz); }); }
   // is scene (x, z) in a zone that is in?
   inside(x, z) { return this.zones.some((Z) => Z.state === 'ready' && Z.off != null && Math.abs(x - Z.group.position.x) < Z.Z.half && Math.abs(z - Z.group.position.z) < Z.Z.half); }
+  // is scene (x, z) on a surveyed carriageway?
+  roadAt(x, z) {
+    for (const Z of this.zones) {
+      const C = Z.car;
+      if (Z.state !== 'ready' || Z.off == null || !C) continue;
+      const i = Math.floor((x - Z.group.position.x) * 2 + C.n / 2), j = Math.floor((z - Z.group.position.z) * 2 + C.n / 2);
+      if (i >= 0 && j >= 0 && i < C.n && j < C.n) { const k = j * C.n + i; return (C.bits[k >> 3] >> (k & 7) & 1) === 1; }
+    }
+    return false;
+  }
   // the highest deck, step or bridge at scene (x, z) no more than a step above hint (the feet's height), or null
   levelAt(x, z, hint) {
     let best = null;
@@ -845,7 +861,8 @@ export class Plateau {
     this.layer.geo.project(z.Z.lat, z.Z.lon, p);
     z.group.position.set(p.x, z.off, p.z);
     z.origin = this.view.origin;
-    z.cols = null;
+    z.cols = z.wallOrigin = null; // (walls made for where it stood before)
+    for (const c of z.chunks || []) c.cols = null;
   }
   // does a box (degrees) reach a lined-up zone or its blend? (a terrain tile there takes the zone's ground)
   overlaps(T) {
@@ -855,6 +872,17 @@ export class Plateau {
       if (T.e > z.B.w - pad / cl && T.w < z.B.e + pad / cl && T.n > z.B.s - pad && T.s < z.B.n + pad) return true;
     }
     return false;
+  }
+  // how far (lat, lon) lies from the nearest lined-up zone's square (m; under 0 inside it), and how far its blend may reach
+  get blend() { return MAX_BAND; }
+  toZone(lat, lon) {
+    let d = Infinity;
+    for (const z of this.zones) {
+      if (z.off == null) continue;
+      const [x, s] = this.local(z, lat, lon), ox = Math.abs(x) - z.Z.half, oz = Math.abs(s) - z.Z.half;
+      d = Math.min(d, ox > 0 || oz > 0 ? Math.hypot(Math.max(0, ox), Math.max(0, oz)) : Math.max(ox, oz));
+    }
+    return d;
   }
   // the ground height at lat/lon from a zone (inside it; blended into terrain(lat, lon) just outside), or null
   // sink (m, optional, the terrain mesh only): how far under the zone's ground the terrain lies inside it, coming in
