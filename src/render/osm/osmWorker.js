@@ -398,6 +398,20 @@ function buildings(layer, S, region, pois, skip, streets, worship) {
       let maxL = 0;
       if (asia && style === 3) for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) maxL = Math.max(maxL, Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]));
       const outBy = (e) => (!asia || h >= 70 ? 0 : style === 2 ? 1.15 : style === 3 && e.L > 6.5 && e.L > maxL - 0.2 && kitHash(b, 61, 5) < 0.6 ? 1.35 : 0);
+      // the stretch of a wall [from, to] (m) its signs have to themselves between the fire escapes (facadeKit.js hangs one on
+      // two bays in every five), whose landings and stairs ran through them: the one round the shop, or the longest
+      const freeOf = (e, t) => {
+        const n = Math.round(e.L / BAY[style]), bw = e.L / n;
+        if (!(flags & 4) || n < 2) return null;
+        let from = 0, best = null;
+        for (let i = (((1 - Math.floor(((hash % 997) / 997) * 5)) % 5) + 5) % 5; ; i += 5) {
+          const last = i + 1 >= n, to = last ? n : i;
+          if (to - from >= 1 && (!best || (t * n >= from && t * n <= to) || (to - from > best[1] - best[0] && !(t * n >= best[0] && t * n <= best[1])))) best = [from, to];
+          if (last) break;
+          from = i + 2;
+        }
+        return best ? [best[0] * bw + 0.1, best[1] * bw - 0.1] : [0, 0];
+      };
       // shop signs: on the outer wall nearest each shop, above the shopfront
       let billed = false;
       if (shop) for (const s of shop.slice(0, 3)) {
@@ -415,7 +429,7 @@ function buildings(layer, S, region, pois, skip, streets, worship) {
         const tall = asia ? h > 7 && R() < 0.85 : h > 10 && R() < 0.3;
         const bill = !billed && h > 13 && e.L > 7 && R() < (asia ? 0.7 : 0.35);
         if (bill) billed = true;
-        signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
+        signs.push({ out: outBy(e), free: freeOf(e, t), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
       }
       // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
       // ramen counter, a dentist) get a generic sign on the building's longest wall
@@ -457,9 +471,9 @@ function buildings(layer, S, region, pois, skip, streets, worship) {
           const ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
           let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
           if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
-          if (asia) signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
+          if (asia) signs.push({ out: outBy(e), free: freeOf(e, t), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
           // Paris: blade signs and café awnings; New York: neon in the window and awnings; London: hanging pub signs
-          else signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, tall: false, bill: false,
+          else signs.push({ out: outBy(e), free: freeOf(e, t), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, tall: false, bill: false,
             awning: AWNING.has(cls) || (region.nyc && R() < 0.45),
             round: R() < (region.fr ? 0.65 : region.uk ? 0.5 : 0.2),
             neon: R() < (region.nyc ? 0.7 : region.uk ? 0.25 : 0.2) ? NEON[Math.floor(R() * NEON.length)] : null });
