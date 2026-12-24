@@ -1452,7 +1452,7 @@ export class OsmLayer {
     // for one road line (its points P): the way to look up a point of it. Where the bridge says how `wide` its deck is,
     // only the roads that keep to it all the way: not the expressways that pass under its ends. A footway down the
     // middle goes up on the bridge's raised walkway, if it has one
-    return (P, cls) => {
+    return ({ pts: P, cls, sub, layer }) => {
       const on = [];
       for (const d of D) {
         let most = 0, sum = 0, n = 0;
@@ -1474,7 +1474,7 @@ export class OsmLayer {
             return [d.g + d.h(at) - past * d.climb, 1, 0, true];
           }
           if (off > 30 || past > 80) continue;
-          return [d.g + d.h(at), 1 - past / 80, walk ? walk(at) : 0];
+          return [d.g + d.h(at) - (d.under ? d.under(sub, layer) : 0), 1 - past / 80, walk ? walk(at) : 0];
         }
         return null;
       };
@@ -1567,7 +1567,7 @@ export class OsmLayer {
       const deckAt = this.landmarkDeck(t, S);
       const lift = []; // the ordinary roads between a high bridge and the ground: [first vertex, end, lookup]
       for (let li = 0; li < rd.lines.length; li++) {
-        const L = rd.lines[li], at = deckAt?.(L.pts, L.cls), lineAt = L.ex && at;
+        const L = rd.lines[li], at = deckAt?.(L), lineAt = L.ex && at;
         if (at && !L.ex) {
           let any = false;
           for (let i = 0; i < L.pts.length / 2; i++) {
@@ -1619,7 +1619,7 @@ export class OsmLayer {
         const cnt = L.pts.length, v0 = L.v0; // 2 vertices per point
         const a = pos[v0 * 3 + 1], z = pos[(v0 + cnt - 1) * 3 + 1];
         for (let i = 0; i < cnt; i++) { const k = Math.floor(i / 2) / Math.max(1, cnt / 2 - 1); pos[(v0 + i) * 3 + 1] = Math.max(pos[(v0 + i) * 3 + 1], a + (z - a) * k); }
-        const lineAt = deckAt?.(L.pts);
+        const lineAt = deckAt?.(L);
         if (lineAt) for (let i = 0; i < cnt; i++) { const p = (v0 + i) * 3, D = lineAt(pos[p], pos[p + 2]); if (D) pos[p + 1] += (D[0] + D[2] + 0.15 - pos[p + 1]) * D[1]; } // (a footway along a landmark's bridge)
       }
       const geo = new THREE.BufferGeometry();

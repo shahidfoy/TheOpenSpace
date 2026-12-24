@@ -1229,7 +1229,7 @@ function passTunnels(layer, k) {
 // Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
-function roads(layer, S, region, dense, bgrid, outlines, water, hung = []) {
+function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = []) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
   // the road always wins where they overlap (no z-fighting on the draped ribbons)
@@ -1265,7 +1265,8 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = []) {
   // junction degrees from the raw vertices of every drivable line
   const deg = new Map(), key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
   const feats = [];
-  const plazas = []; // pedestrian areas (station squares, shopping plazas): [P (metres, flat), x0, z0, x1, z1]
+  // pedestrian areas (station squares, shopping plazas; a landmark's own): [P (metres, flat), x0, z0, x1, z1]
+  const plazas = squares.map((q) => [q.P, q.x0, q.z0, q.x1, q.z1]);
   const through = passTunnels(layer, k);
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
@@ -1901,7 +1902,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = []) {
       let pv = kd === 1 && inStreet(p) ? pavedRun(pts, run, bridge, p) : null;
       // (a light railway's own ramp up to its viaduct keeps its bed, whatever street lies under it)
       if (pv && !bridge && rz && p.subclass === 'light_rail') { for (let i = 0; i < n; i++) if (rz[i] > 0.6) pv[i] = 0; if (!pv.some((v) => v)) pv = null; }
-      lines.push({ pts, cls: p.class, link: !!p.ramp, sub: kd === 1 ? p.subclass || 'rail' : undefined, svc: kd === 1 ? p.service || '' : undefined, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
+      lines.push({ pts, cls: p.class, link: !!p.ramp, sub: kd === 1 ? p.subclass || 'rail' : undefined, svc: kd === 1 ? p.service || '' : undefined, layer: +p.layer || 0, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
         paved: pv, poles: kd === 1 && !bridge && !p.service && inStreet(p) && (pv || p.subclass === 'tram') ? wirePoles(pts, run) : null, rise: up > 0.02 ? Float32Array.from(rz) : null, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, anch: pf?.anch });
       const LI = lines.length - 1;
       if (pf) lineOf.set(fi + ':' + li, LI);
@@ -2072,7 +2073,8 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = []) {
           const cx = pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * t, cz = pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * t;
           let dx = pts[i * 2] - pts[i * 2 - 2], dz = pts[i * 2 + 1] - pts[i * 2 - 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
           const pi = t < 0.5 ? i - 1 : i, half = 0.8;
-          if (hung.some((q) => Math.abs((cx - q[0]) * q[2] - (cz - q[1]) * q[3]) < q[4] && Math.abs((cx - q[0]) * q[3] + (cz - q[1]) * q[2]) < q[5])) continue; // (a landmark's towers and cables carry it)
+          // (a landmark's towers, cables and arches carry it)
+          if (hung.some((q) => { const y = (cx - q[0]) * q[2] - (cz - q[1]) * q[3]; return y > q[7] && y < q[8] && Math.abs((cx - q[0]) * q[3] + (cz - q[1]) * q[2]) < q[5]; })) continue;
           // a block of the structure on its own four corners (plan), from under the deck's slab down to drop t1 (hung from the deck), or to the ground
           const block = (Q, t1, down) => {
             const s = pos.length / 3;
@@ -3117,8 +3119,9 @@ self.onmessage = async (e) => {
     }
     // landmarks in this tile (tile metres)
     // grounds: the landmarks' own terraces, as outlines; open: their open ground; quiet: where buildings stay plain;
-    // hung: the bridges among them, [x, z, sin, cos of the way they run, half length, half width]
-    const skip = [], grounds = [], open = [], quiet = [], hung = [];
+    // hung: the bridges among them, [x, z, sin, cos of the way they run, half length, half width, the class of road that
+    // climbs to them, from and to where along them the model itself carries the road]
+    const skip = [], grounds = [], open = [], quiet = [], hung = [], squares = []; // (squares: paved outlines of their own)
     for (const L of LANDMARKS) {
       const fx = ((L.lon + 180) / 360) * N - x;
       const s2 = Math.sin((L.lat * Math.PI) / 180);
@@ -3134,8 +3137,12 @@ self.onmessage = async (e) => {
         for (let a = 0; a < 16; a++) P.push(X + r * Math.cos(a * Math.PI / 8), Z + r * Math.sin(a * Math.PI / 8));
         open.push({ P, x0: X - r, z0: Z - r, x1: X + r, z1: Z + r, at: [X, Z, r] });
       }
+      if (L.paved && fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) {
+        const P = L.paved.flatMap(([e, n]) => [fx * S + e, fy * S - n]), X = P.filter((_, i) => i % 2 === 0), Z = P.filter((_, i) => i % 2);
+        squares.push({ P, x0: Math.min(...X), z0: Math.min(...Z), x1: Math.max(...X), z1: Math.max(...Z) });
+      }
       if (L.plain && fx > -0.2 && fx < 1.2 && fy > -0.2 && fy < 1.2) quiet.push([fx * S, fy * S, L.plain]);
-      if (L.deck && fx > -1 && fx < 2 && fy > -1 && fy < 2) hung.push([fx * S, fy * S, Math.sin((L.heading * Math.PI) / 180), Math.cos((L.heading * Math.PI) / 180), L.deck.half, L.deck.wide ?? 30, L.deck.climb && L.deck.cls]);
+      if (L.deck && fx > -1 && fx < 2 && fy > -1 && fy < 2) hung.push([fx * S, fy * S, Math.sin((L.heading * Math.PI) / 180), Math.cos((L.heading * Math.PI) / 180), L.deck.half, L.deck.wide ?? 30, L.deck.climb && L.deck.cls, L.deck.span?.[0] ?? -L.deck.half, L.deck.span?.[1] ?? L.deck.half]);
     }
     // PLATEAU zones over this tile: the zone draws its own buildings there
     const mercY = (lat) => { const s2 = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y; };
@@ -3148,13 +3155,13 @@ self.onmessage = async (e) => {
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;
     const water = waterMask(vt.layers.water, S);
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung) : null;
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares) : null;
     if (rd) greenery([
       // (not the map's park layer: those are national parks and protected sites, the Grand Canyon or the desert round the
       // Pyramids, planted like a city park. City parks are in the ground cover)
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
-    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water, rd.lines, gone.concat(open));
+    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water, rd.lines, gone.concat(open, squares));
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines, B.doorsAt);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }

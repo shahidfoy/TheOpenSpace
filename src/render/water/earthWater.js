@@ -428,7 +428,8 @@ export class EarthWater {
     S.uGust.value.set((ox / 140 - wx * this.t * this.wind / 140) % 1000, (oz / 140 - wz * this.t * this.wind / 140) % 1000);
     S.uWSun.value.copy(env.sun); S.uSunCol.value.copy(env.sunCol); S.uWDay.value = env.day;
     S.uRainK.value = THREE.MathUtils.clamp((env.rain || 0) / 4, 0, 0.9); S.uWT.value = this.t % 1000;
-    if ((this.tintT = (this.tintT ?? 0) - dt) < 0) { this.tintT = 2; this.retint(focus); }
+    // (at once the first time: a first frame that takes no time at all left it with no colour to go to)
+    if ((this.tintT = (this.tintT ?? 0) - dt) < 0 || !this.tintD) { this.tintT = 2; this.retint(focus); }
     const ez = 1 - Math.exp(-dt * 0.7);
     S.uDeepC.value.lerp(this.tintD, ez); S.uShoalC.value.lerp(this.tintH, ez); S.uClear.value += (this.clear - S.uClear.value) * ez;
     if (camera.position.y < 60000) this.detail.render(this.view.app.renderer, this.t);
