@@ -1432,7 +1432,9 @@ export class EarthView {
     const gh = this.groundHeight();
     // a low drop waits for the terrain under it, then settles at the asked height above it
     if (this.dropAGL) {
-      if (gh !== null && this.heightZoom(this.info.lat, this.info.lon) >= 11) {
+      // (from that height the finest level loaded is 11, but 10 beyond some 60° north or south, where the map's tiles cover
+      // less ground: waiting for 11 there, a drop on Reykjavík never came down)
+      if (gh !== null && this.heightZoom(this.info.lat, this.info.lon) >= Math.min(11, Math.max(9, this.zc || 11))) {
         this.pos.y = gh + this.dropAGL; this.dropAGL = 0; this.camOff = null;
         if (this.dropWalk) { this.dropWalk = false; this.walkWait = 0; } // steps out once the streets have streamed in (below)
         if (this.dropAir) { const k = this.dropAir; this.dropAir = null; this.launchAir(k, this.pos.clone()); }
