@@ -1141,7 +1141,7 @@ def taipei101():
 def oriental_pearl():
     k = K('pearl')
     conc, conc2 = M((0.68, 0.68, 0.67)), M((0.56, 0.57, 0.58))
-    pink, pink2, steel = M((0.66, 0.26, 0.38)), M((0.52, 0.19, 0.31)), M((0.7, 0.72, 0.74))
+    pink, pink2, steel = M((0.56, 0.27, 0.36)), M((0.45, 0.2, 0.29)), M((0.7, 0.72, 0.74))
 
     def pearl(r, z, n=28, band=True):
         """A sphere in facets of rosy glass, a gallery round its middle."""
@@ -1316,6 +1316,18 @@ def hagia_sophia():
         k.lathe(stone, [(r, -4), (r, h)], 8, x, y, smooth=False)
         k.lathe(LEAD, [(r * 1.06, h)] + cap(r * 0.98, r * 0.72, h + 0.4), 16, x, y)
         finial(k, h + r * 0.72, 2, x, y)
+    # the sultans' three tombs in its garden, eight-sided under lead domes
+    for x, y, r in ((-5.9, -85.0, 10.6), (11.9, -71.9, 11.8), (35.5, -76.2, 11.8)):
+        with k.at(x, y, 0, 22.5):
+            k.lathe(stone, [(r, -4), (r, 12.4)], 8, smooth=False, top=False)
+            k.lathe(LEAD2, [(r + 0.5, 12.4), (r + 0.5, 12.9), (r * 0.82, 13.6)], 8, smooth=False)
+            k.lathe(stone, [(r * 0.8, 13), (r * 0.8, 16)], 16, smooth=False, top=False)
+            k.lathe(LEAD, [(r * 0.85, 16)] + cap(r * 0.82, r * 0.62, 16.2, 6), 20)
+            finial(k, 16 + r * 0.62, 2.6)
+            for q in k.around(8, r * math.cos(math.pi / 8), 22.5):
+                for z, h, sp in ((1.4, 3.6, None), (6.6, 3.8, 2.6)):
+                    for sx in (-1, 1):
+                        k.panel(SHADE, 1.5, h, sp, sx * r * 0.17, -0.05, z)
     return k.done()
 
 
