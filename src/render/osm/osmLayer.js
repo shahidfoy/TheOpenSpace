@@ -202,8 +202,15 @@ export class OsmLayer {
 
   // ground height (m) at tile-space (x + u, y + v), and how fine the terrain tile it came from is
   ground(x, y, u, v) {
-    const h = this.view.groundHeight(latOfRow(y + v), lonOfCol(x + u));
-    return h ?? 0;
+    const V = this.view;
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) {
+      // over the tile's edge, where the next one's ground isn't there yet, or only from far coarser data (a tile waits for
+      // its own ground only, and isn't built again for a neighbour's): this one's edge, which reads the same. A street's
+      // end there hung down to sea level, or stood up 140 m on a fjord's side, a wall of asphalt
+      const e = 1e-4, c = (q) => Math.min(1 - e, Math.max(e, q)), la = latOfRow(y + c(v)), lo = lonOfCol(x + c(u));
+      if (V.heightZoom(latOfRow(y + v), lonOfCol(x + u)) < V.heightZoom(la, lo)) return V.groundHeight(la, lo) ?? 0;
+    }
+    return V.groundHeight(latOfRow(y + v), lonOfCol(x + u)) ?? 0;
   }
 
   // ROADS OVER THE GROUND. Each road vertex sits ROAD_LIFT over the ground under it, but the ribbon is flat between its
