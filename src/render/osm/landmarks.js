@@ -8,6 +8,7 @@ import { LANDMARKS } from '../../data/landmarks.js';
 // building parts make of them (the worker leaves those parts out). Drawn from far away, so they stand on the
 // skyline as you come into a city; floodlit at night in their own colours. Models: blender/build_landmarks.py.
 const D2R = Math.PI / 180;
+const KIT = 'landmarks.glb';
 
 // THE BIG SCREENS: the game's own animated graphics (no real adverts or brands), one canvas shared by every screen,
 // redrawn a few times a second: bold title cards, a planet, a clock, sweeping stripes
@@ -70,8 +71,7 @@ export class Landmarks {
     this.layer = layer;
     this.U = U;
     this.ramp = ramp;
-    this.kit = null;
-    this.loading = false;
+    this.kits = {}; // each region's models by file: null while they load, fetched when you first come near one
     this.glow = glowMaterial(U, ramp);
     // (inside a PLATEAU zone the surveyed buildings stand there instead: their skins would not fit them)
     this.items = LANDMARKS.filter((L) => !plateauAt(L.lat, L.lon)).map((L) => ({ L, g: null, mat: null, origin: null, t: 0 }));
@@ -79,7 +79,7 @@ export class Landmarks {
   }
 
   make(it) {
-    const A = this.kit?.[it.L.id];
+    const A = this.kits[it.L.kit || KIT]?.[it.L.id];
     if (!A) return;
     const g = new THREE.Group();
     g.name = `landmark-${it.L.id}`;
@@ -110,10 +110,11 @@ export class Landmarks {
       const { L } = it;
       const d = Math.hypot((L.lat - lat) * 111195, (L.lon - lon) * 111195 * cl);
       const want = d < L.far;
-      if (want && !this.kit) {
-        if (!this.loading) {
-          this.loading = true;
-          loadKitFile('landmarks.glb').then((k) => { this.kit = k; }).catch((e) => console.warn('landmarks failed to load', e));
+      const file = L.kit || KIT;
+      if (want && !this.kits[file]) {
+        if (!(file in this.kits)) {
+          this.kits[file] = null;
+          loadKitFile(file).then((k) => { this.kits[file] = k; }).catch((e) => console.warn('landmarks failed to load', file, e));
         }
         continue;
       }
@@ -131,7 +132,7 @@ export class Landmarks {
         it.t = 2;
       }
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
-      screens ||= !!this.kit[L.id]?.screen && d < 1500;
+      screens ||= !!this.kits[file][L.id]?.screen && d < 1500;
     }
     if (screens && this.feed) this.feed.update(dt, hour);
     this.glow.emissiveIntensity = 0.25 + 2.2 * night;
