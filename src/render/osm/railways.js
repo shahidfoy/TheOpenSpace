@@ -271,11 +271,22 @@ export class Railways {
       const s = this.view.standAtXZ(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, g0 + 3);
       return s != null && Math.abs(s - g0) < 8 ? s : g0;
     };
-    // the street's surface as drawn there, near height e (null: none; undefined: not known yet, ask again next frame)
-    const street = (x, z, e) => {
-      let best = null;
-      const got = this.layer.surfHeights(t, m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, -1, (w) => { const v = w - m0.position.y; if (Math.abs(v - e) < 1.2 && (best == null || v > best)) best = v; });
-      return got || t.mesh !== g ? best : undefined;
+    // the street surfaces drawn over a tile point, as heights (undefined: not known yet, ask again next frame)
+    const street = (x, z) => {
+      const all = [];
+      const got = this.layer.surfHeights(t, m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, -1, (w) => all.push(w - m0.position.y));
+      return got || t.mesh !== g ? all : undefined;
+    };
+    // of those, the street a tramway runs on, point by point. Mostly the one near the height worked out for it (e); but a
+    // road's bridge and its ramps stand at a height of their own, so from there on it is followed from the last point, and
+    // a tramway that is all on a bridge is on the top one. (null: no street there)
+    const follow = (S0, e, onBridge) => {
+      const n = S0.length, out = new Array(n).fill(null), near = (l, v, d) => { let b = null; for (const h of l) if (Math.abs(h - v) < d && (b == null || (d > 1 ? h > b : Math.abs(h - v) < Math.abs(b - v)))) b = h; return b; };
+      if (!onBridge) for (let i = 0; i < n; i++) if (S0[i].length === 1 && Math.abs(S0[i][0] - e[i]) < 0.4) out[i] = S0[i][0];
+      if (out.every((v) => v == null)) for (let i = 0; i < n; i++) if (S0[i].length) { out[i] = onBridge ? Math.max(...S0[i]) : near(S0[i], e[i], 1.2); if (out[i] != null) break; }
+      for (const [a, b, st] of [[1, n, 1], [n - 2, -1, -1]]) for (let i = a, last = out[a - st]; i !== b; i += st) { if (out[i] == null && last != null) out[i] = near(S0[i], last, 0.9); last = out[i] ?? last; }
+      for (let i = 0; i < n; i++) out[i] ??= near(S0[i], e[i], 1.2) ?? near(S0[i], out[i - 1] ?? e[i], 0.9) ?? (S0[i].length ? S0[i].reduce((a, b) => (Math.abs(b - (out[i - 1] ?? e[i])) < Math.abs(a - (out[i - 1] ?? e[i])) ? b : a)) : null); // (at worst the nearest: never in the air)
+      return out;
     };
     const zone = this.layer.zoneFrame(t, S); // (the surveyed square, when this tile is by it: its railways have levels of their own)
     const MM = mats(), had = g.children.length;
@@ -324,10 +335,16 @@ export class Railways {
       if (L.paved) {
         for (let i = 0; i < P.length; i++) if (!i || inSt[i - 1]) inSt[i] ||= L.paved[P[i].i + (P[i].f > 0.99 ? 1 : 0)] ? 1 : 0; // (a run's last point)
         const h = [[], []], est = y.map((v) => v - 0.02); // (0.12 over the ground: the road's own lift)
-        for (let i = 0; i < P.length; i++) {
-          if ((i & 31) === 31) yield;
-          if (!inSt[i]) { h[0].push(y[i] + 0.2); h[1].push(y[i] + 0.2); continue; }
-          for (const e of [0, 1]) { const o = (e ? 0.5 : -0.5) * gauge, x = P[i].x + N[i][0] * o, z = P[i].z + N[i][1] * o; let v; while ((v = street(x, z, est[i])) === undefined) yield; h[e].push(v ?? est[i]); }
+        for (const e of [0, 1]) {
+          const o = (e ? 0.5 : -0.5) * gauge, all = [];
+          for (let i = 0; i < P.length; i++) {
+            if ((i & 31) === 31) yield;
+            if (!inSt[i]) { all.push([]); continue; }
+            let v; while ((v = street(P[i].x + N[i][0] * o, P[i].z + N[i][1] * o)) === undefined) yield;
+            all.push(v);
+          }
+          const on = follow(all, est, L.bridge);
+          for (let i = 0, last = null; i < P.length; i++) { if (on[i] != null) last = on[i] - est[i]; h[e].push(!inSt[i] ? y[i] + 0.2 : on[i] ?? est[i] + (last || 0)); }
         }
         for (const [a, b] of runs(inSt)) {
           const p = P.slice(a, b + 1), n = N.slice(a, b + 1);

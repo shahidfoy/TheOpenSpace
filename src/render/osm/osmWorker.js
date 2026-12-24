@@ -1056,16 +1056,16 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     const r = hw0 + (dense && !deck && cl >= 2 && cl <= 5 ? (cl <= 3 ? 3.2 : 2.4) : 0) + (deck ? 0.2 : 0.6);
     for (const line of geom) for (let i = 1; i < line.length; i++) {
       const ax = line[i - 1].x * k, az = line[i - 1].y * k, bx = line[i].x * k, bz = line[i].y * k;
-      const seg = [ax, az, bx, bz, r, deck];
+      const seg = [ax, az, bx, bz, r, deck, p];
       for (let cx = Math.floor((Math.min(ax, bx) - r) / CC); cx <= Math.floor((Math.max(ax, bx) + r) / CC); cx++)
         for (let cz = Math.floor((Math.min(az, bz) - r) / CC); cz <= Math.floor((Math.max(az, bz) + r) / CC); cz++) {
           const kk = cx + ',' + cz; let a = cover.get(kk); if (!a) cover.set(kk, (a = [])); a.push(seg);
         }
     }
   }
-  const covered = (x, z, onDeck = false) => {
+  const covered = (x, z) => {
     for (const [ax, az, bx, bz, r, deck] of cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
-      if (deck !== onDeck) continue;
+      if (deck) continue;
       const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
       if ((ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r) return true;
     }
@@ -1076,9 +1076,23 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   // (railways.js) and no bed of its own is drawn: on ballast and sleepers it stood up out of the roadway like a
   // railway. One flag per point of the line; a gap in the street of less than 30 m (a junction, a square's edge) is
   // paved over too, so the track doesn't change back and forth
-  const pavedRun = (pts, run, bridge) => {
-    const n = run.length, on = Uint8Array.from(run, (_, i) => (covered(pts[i * 2], pts[i * 2 + 1], bridge) ? 1 : 0));
-    if (bridge) return on.every((v) => v) ? on : null; // (a tram on its own bridge keeps its deck and its bed)
+  // the deck of a road's bridge a tram rides over on: one it runs along, on its level (not a motorway's, nor one it only
+  // passes over or under: a light railway's own viaduct lost its deck there, and its rails hung in the air)
+  const shares = (x, z, tx, tz, own) => (cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []).some(([ax, az, bx, bz, r, deck, p]) => {
+    if (!deck || /^(motorway|trunk)/.test(p.class) || (p.layer || 1) !== (own.layer || 1)) return false;
+    const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+    return (ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r && Math.abs(dx * tx + dz * tz) > 0.94 * Math.sqrt(L2);
+  });
+  const pavedRun = (pts, run, bridge, p) => {
+    const n = run.length;
+    if (bridge) { // (a tram on its own bridge keeps its deck and its bed)
+      for (let i = 1; i < n; i++) {
+        const ax = pts[i * 2 - 2], az = pts[i * 2 - 1], dx = pts[i * 2] - ax, dz = pts[i * 2 + 1] - az, l = Math.hypot(dx, dz) || 1, m = Math.max(1, Math.ceil(l / 12));
+        for (let q = 0; q < m; q++) if (!shares(ax + (dx * (q + 0.5)) / m, az + (dz * (q + 0.5)) / m, dx / l, dz / l, p)) return null;
+      }
+      return new Uint8Array(n).fill(1);
+    }
+    const on = Uint8Array.from(run, (_, i) => (covered(pts[i * 2], pts[i * 2 + 1]) ? 1 : 0));
     for (let i = 0; i < n;) {
       if (on[i]) { i++; continue; }
       let j = i;
@@ -1506,7 +1520,9 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       const pf = kd !== 2 && EL?.prof.get(fi + ':' + li), rp = pf?.f, rz = rp ? run.map(rp) : null, comp = pf ? pf.comp : -1;
       const up = rz ? rz.reduce((a, b) => Math.max(a, b), 0) : 0;
       const riseAt = (i) => (rz ? rz[i] : 0);
-      const pv = kd === 1 && inStreet(p) ? pavedRun(pts, run, bridge) : null;
+      let pv = kd === 1 && inStreet(p) ? pavedRun(pts, run, bridge, p) : null;
+      // (a light railway's own ramp up to its viaduct keeps its bed, whatever street lies under it)
+      if (pv && !bridge && rz && p.subclass === 'light_rail') { for (let i = 0; i < n; i++) if (rz[i] > 0.6) pv[i] = 0; if (!pv.some((v) => v)) pv = null; }
       lines.push({ pts, cls: p.class, link: !!p.ramp, sub: kd === 1 ? p.subclass || 'rail' : undefined, svc: kd === 1 ? p.service || '' : undefined, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
         paved: pv, poles: kd === 1 && !bridge && !p.service && inStreet(p) && (pv || p.subclass === 'tram') ? wirePoles(pts, run) : null, rise: up > 0.02 ? Float32Array.from(rz) : null, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, anch: pf?.anch });
       const LI = lines.length - 1;
