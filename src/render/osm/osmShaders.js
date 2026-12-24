@@ -454,13 +454,13 @@ void facade(inout vec3 alb) {
   bool rowCut = false;
   if (vg >= G && vL < G) { float k = floor((vL - G) / fh); y0 = G + k * fh; yh = fh; c.y = (vL - y0) / fh; s = 100.0 - k; rowCut = y0 + lgm < lg + G - 0.05; }
   vec2 id = vec2(floor(uv.x), s);
-  vec2 w = max(fwidth(vec2(uv.x, v / yh)), vec2(1e-4)) * 0.9;
+  vec2 w = max(vec2(fwidth(uv.x), fwidth(v) / yh), vec2(1e-4)) * 0.9; // (yh jumps between storeys: outside the fwidth, or a dotted line runs along the join)
   float far = smoothstep(0.22, 0.6, max(w.x, w.y)); // too small to draw: average them out
   float r = hh(id + seed * 57.3);
   // the wall itself: soft grime, contact darkening at the foot, brick courses on masonry, ribs on sheds
   wall *= 0.95 + 0.08 * vn(vec2(uv.x * 3.0, v * 0.3) + seed * 9.0);
   wall *= mix(0.82, 1.0, smoothstep(0.0, 1.0, vg));
-  if (st > 5.5) {
+  if (st > 5.5 && !haus) {
     vec2 bk = vec2(uv.x * 12.0 + mod(floor(v / 0.077), 2.0) * 0.5, v / 0.077);
     float m = max(smoothstep(0.9, 0.97, fract(bk.x)), smoothstep(0.82, 0.95, fract(bk.y)));
     wall = mix(wall, wall * 1.18 + 0.04, m * (1.0 - smoothstep(0.08, 0.3, max(fwidth(bk.x), fwidth(bk.y)))));
@@ -480,7 +480,11 @@ void facade(inout vec3 alb) {
   // Haussmann: rusticated (grooved) stone at the base, a cornice over every storey, heavier at the first and second
   float topS = floor((H - lgm - G) / fh + 0.001);
   if (haus) {
-    if (s < 0.5) wall *= 1.0 - 0.28 * band(fract(v / 0.55), 0.0, 0.07, fwidth(v / 0.55));
+    if (s < 0.5) { // (big dressed blocks, 0.55 m high and half a bay long, each course set half a block on)
+      vec2 bl = vec2(uv.x * 2.0 + 0.25 + 0.5 * mod(floor(v / 0.55), 2.0), v / 0.55), bw2 = fwidth(bl);
+      wall *= 0.97 + 0.05 * hh(floor(bl) + seed);
+      wall *= 1.0 - 0.28 * max(band(fract(bl.y), 0.0, 0.07, bw2.y), 0.6 * band(fract(bl.x), 0.0, 0.022, bw2.x) * (1.0 - smoothstep(0.02, 0.1, bw2.x)));
+    }
     else {
       float heavy = (s < 1.5 || s > 1.5 && s < 2.5) ? 1.0 : 0.0;
       wall = mix(wall, min(wall * 1.12 + 0.04, vec3(1.0)), band(c.y, 0.97, 0.06 + 0.06 * heavy, w.y));
@@ -500,9 +504,9 @@ void facade(inout vec3 alb) {
     wall = mix(wall, mix(trimC, wall, 0.2), bnd);
   }
   bool top = v > H - 0.05;
-  bool can = !noWin && !top && !rowCut && y0 + yh <= H - lgm + 0.05 && vg > 0.0;
+  bool can = !noWin && !top && !rowCut && y0 + yh <= H - lgm + 0.05 && vg > 0.0
+    && !(st > 3.5 && st < 4.5 && r < 0.28);                                 // (houses: some blind bays)
   float win = can ? box2(c, a, b, w) : 0.0;
-  if (st > 3.5 && st < 4.5 && r < 0.28) win = 0.0;                          // houses: some blind bays
   // shopfront: wide glass and a fascia above it (the real shop's sign is mounted there)
   float fascia = 0.0;
   if (shop && s < 0.5) { win = box2(c, vec2(0.05, 0.03), vec2(0.95, 0.72), w); fascia = box2(c, vec2(0.0, 0.76), vec2(1.0, 0.98), w); }
@@ -670,19 +674,30 @@ void facade(inout vec3 alb) {
   // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city.
   if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top) {
     float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
-    bool bare = win < 0.5 || noWin;
+    // is this whole bay bare at eye level? (no window in it, or one set high up, or a shop's shutter down)
+    bool shut = shopG && hh(vec2(floor(uv.x / 2.0) + seed * 5.0, 3.3)) < uShut;
+    bool bare = shopG ? shut : !can || a.y * G > 3.2, paint = !shopG || shut;
     float mv = fwidth(vg);
-    float wm = 1.0 - max(win, fascia); // paint and paper go on the wall, never over the glass
-    if (bare && r2 < 0.26 && !haus) { // a roller shutter, ribbed, often tagged
+    // paint and paper go on the wall, clear of the window with its frame and sill
+    vec2 wa0 = vec2(a.x - fw, a.y - fw * 3.0), wa1 = b + fw;
+    float wm = shopG ? 1.0 - max(win, fascia) : bare ? 1.0 : 1.0 - box2(c, wa0, wa1, w);
+    if (bare && r2 < 0.26 && !haus && !shopG) { // a roller shutter, ribbed, often tagged
       float sh = box2(vec2(c.x, vg), vec2(0.06, 0.0), vec2(0.94, min(G * 0.72, 3.0)), vec2(w.x, mv));
       vec3 sc = mix(vec3(0.62, 0.64, 0.66), accent(r3) * 0.55 + 0.25, step(0.7, r3));
       sc *= 0.86 + 0.14 * band(fract(vg / 0.09), 0.5, 0.5, mv / 0.09);
       detail = mix(detail, sc, sh);
     }
-    if (r2 > 0.3 && r2 < 0.58) { // a cluster of posters, pasted over each other
+    // the bare strip each side of a window, in bays: a poster is hung there only where a whole one fits
+    float side = wa0.x - 0.05;
+    if (r2 > 0.3 && r2 < 0.58 && paint && (bare || side * bwm > 0.3)) { // a cluster of posters, pasted over each other
       for (int k = 0; k < 3; k++) {
         float fk = float(k), rk = hh(id + vec2(fk * 3.1, seed));
         vec2 p0 = vec2(0.12 + fk * 0.26 + rk * 0.05, 1.05 + rk * 0.3), sz = vec2(0.22 + rk * 0.06, 0.75 + rk * 0.3);
+        if (!bare) { // (beside a window: one on either side of it at most)
+          if (k == 2 || rk < 0.35) continue;
+          sz = vec2(side, side * bwm * 1.42);
+          p0.x = k == 0 ? 0.025 : 0.975 - side;
+        }
         vec2 q = vec2((c.x - p0.x) / sz.x, (vg - p0.y) / sz.y);
         float pst = box2(q, vec2(0.0), vec2(1.0), vec2(w.x / sz.x, mv / sz.y));
         vec3 pc = mix(vec3(0.95, 0.93, 0.88), accent(rk + fk * 0.37), step(0.55, q.y));
@@ -692,12 +707,21 @@ void facade(inout vec3 alb) {
         detail = mix(detail, pc, pst * wm);
       }
     }
-    if (r2 > (haus ? 0.94 : 0.8) || (bare && !haus && r2 < 0.1)) { // graffiti: chunky outlined lettering low on the wall
+    // (between windows a tag fills the pier, from one window to the next, so it is picked by the pier, not the bay;
+    // houses keep their fronts clean)
+    float rg = bare ? r2 : hh(vec2(floor(uv.x + 0.5), 1.0) + seed * 13.1 + 0.37);
+    if (paint && (bare || side * bwm > 0.3 && (st < 3.5 || st > 4.5) && uv.x > 0.5) && (rg > (haus ? 0.94 : 0.8) || (bare && !haus && rg < 0.1))) { // graffiti: chunky outlined lettering low on the wall
       vec2 gq = vec2(uv.x * 3.2 + seed * 11.0, vg * 1.4);
       float f = vn(gq) * 0.65 + vn(gq * 2.3 + 4.0) * 0.35;
-      float zone = box2(vec2(c.x, vg), vec2(0.04, 0.25), vec2(0.96, 1.9), vec2(0.05, 0.12)) * wm;
+      // (it closes up its outline short of a window, as a painter works round one, rather than being cut by the frame)
+      if (!bare) {
+        vec2 gd = max(wa0 - c, c - wa1) * vec2(bwm, G);
+        f += 0.1 - 0.34 * (1.0 - smoothstep(0.02, 0.26, max(gd.x, gd.y)));
+      }
+      float zone = box2(vec2(c.x, vg), vec2(bare ? 0.04 : -1.0, 0.25), vec2(bare ? 0.96 : 2.0, 1.9), vec2(0.05, 0.12)) * wm;
       float fill = smoothstep(0.54, 0.56, f) * zone, edge = (smoothstep(0.49, 0.51, f) - smoothstep(0.54, 0.56, f)) * zone;
-      vec3 g1 = accent(r3), g2 = accent(r3 + 0.33);
+      float gk = bare ? r3 : rg * 5.0;
+      vec3 g1 = accent(gk), g2 = accent(gk + 0.33);
       vec3 gc = mix(g1, g2, smoothstep(0.3, 1.7, vg + 0.3 * sin(uv.x * 9.0)));
       gc = mix(gc, vec3(1.0), 0.6 * band(f, 0.6, 0.015, 0.01)); // a highlight stroke
       detail = mix(detail, gc, fill);
@@ -710,7 +734,7 @@ void facade(inout vec3 alb) {
     if (r3 > 0.8) { // stickers
       vec2 sq = vec2(c.x * 9.0, vg * 6.0);
       float st2 = step(0.86, hh(floor(sq) + seed)) * box2(fract(sq), vec2(0.15), vec2(0.85), vec2(0.05)) * box2(vec2(c.x, vg), vec2(0.0, 0.9), vec2(1.0, 2.0), vec2(0.01));
-      detail = mix(detail, accent(hh(floor(sq) + 1.7)), st2 * wm);
+      detail = mix(detail, accent(hh(floor(sq) + 1.7)), st2 * wm * (paint ? 1.0 : 0.0));
     }
   }
   if (top) { detail = wall * 1.08 * (1.0 - 0.3 * band(v, H + 0.02, 0.06, fwidth(v))); gw = 0.0; }
