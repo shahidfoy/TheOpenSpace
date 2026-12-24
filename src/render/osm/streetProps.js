@@ -613,7 +613,7 @@ export class StreetProps {
       const r = [cx, cy]; cx += w + 2; rowH = Math.max(rowH, h); return r;
     };
     let M = null;
-    const quad = (p0, p1, p2, p3, n, r, w, h) => { // corners: bottom-left, bottom-right, top-right, top-left (tile space)
+    const quad = (p0, p1, p2, p3, n, r, w, h, both) => { // corners: bottom-left, bottom-right, top-right, top-left (tile space)
       const s = pos.length / 3;
       for (const p of [p0, p1, p2, p3]) { tv.set(p[0], p[1], p[2]).applyMatrix4(M); pos.push(tv.x, tv.y, tv.z); }
       tv.set(n[0], n[1], n[2]).transformDirection(M);
@@ -621,6 +621,7 @@ export class StreetProps {
       const u0 = r[0] / cv.width, u1 = (r[0] + w) / cv.width, v0 = 1 - (r[1] + h) / cv.height, v1 = 1 - r[1] / cv.height;
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
       idx.push(s, s + 1, s + 2, s, s + 2, s + 3);
+      if (both) idx.push(s, s + 2, s + 1, s, s + 3, s + 2);
     };
     // a sign sticking out from the wall, d0 to d1 from it, read from up and down the street: a face each way, a little
     // apart (back to back in one plane, one of them always showed through the other, its lettering reversed)
@@ -632,7 +633,12 @@ export class StreetProps {
       const e0 = [r[0] + 1, r[1] + 1];
       quad(B(d1, yb, -T), B(d1, yb, T), B(d1, yt, T), B(d1, yt, -T), [-tz, 0, tx], e0, 1, 1);
       quad(B(d0, yb, T), B(d1, yb, T), B(d1, yb, -T), B(d0, yb, -T), [0, -1, 0], e0, 1, 1);
+      quad(B(d0, yt, -T), B(d1, yt, -T), B(d1, yt, T), B(d0, yt, T), [0, 1, 0], e0, 1, 1);
     };
+    // what holds a sign that hangs clear of the balconies: two dark arms from the wall
+    const dark = place(4, 4);
+    ctx.fillStyle = '#24232b'; ctx.fillRect(dark[0], dark[1], 4, 4);
+    const arms = (A, d, y0, y1, tx, tz) => { for (const y of [y0, y1]) blade(A, 0, d, y, y + 0.09, tx, tz, dark, 4, 4); };
     let k = 0;
     let n = 0;
     for (const e of entries) {
@@ -663,19 +669,31 @@ export class StreetProps {
           blade(A, d0, d1, yb, yt, tx, tz, r, pbw, pfh);
         });
         if (full) break;
+        if (s.out) arms(A, d0, y0 + 5, y0 + 4 + fh * s.tower.length, tx, tz);
         continue;
       }
       const [bg0, fg] = SIGN_COLORS[s.cls] || PALETTE[(k++ * 7 + s.name.length) % PALETTE.length], bg = tame(bg0);
       const tx = s.nz, tz = -s.nx; // along the wall, left to right as you face the sign
       // the horizontal sign over the shopfront
       // New York boards run the width of the storefront and stand taller, readable from the avenue
-      const w = e.nyc ? Math.max(s.w, Math.min((s.wallL || s.w) - 0.6, 6.5, s.w + 2.5)) : s.w, h = e.nyc ? 1.3 : 0.85;
+      // (on a 3D shopfront it fits between the fascia's ledge and its cap)
+      let w = e.nyc ? Math.max(s.w, Math.min((s.wallL || s.w) - 0.6, 6.5, s.w + 2.5)) : s.w;
+      const h = s.front ? 0.9 : e.nyc ? 1.3 : 0.85;
       // where the wall ends, left and right of the sign: a board is moved along to keep on it, and nothing that sticks out
       // from the wall is hung past its corner, in the air
       let end0 = s.at > 0 ? -s.at : s.at < 0 ? -s.wallL - s.at : -Infinity, end1 = s.at > 0 ? s.wallL - s.at : s.at < 0 ? -s.at : Infinity;
+      // (the stretch between the fire escapes: all of it but a shopfront's board, which is under them)
+      let f0 = end0, f1 = end1;
+      if (s.free && s.at) [f0, f1] = s.at > 0 ? [s.free[0] - s.at, s.free[1] - s.at] : [-s.at - s.free[1], -s.at - s.free[0]];
+      if (!s.front) {
+        [end0, end1] = [f0, f1];
+        if (end1 - end0 < 1.8) continue;
+        w = Math.min(w, end1 - end0 - 0.2);
+      }
       const onWall = (hw) => (end1 - end0 < hw * 2 ? (end0 + end1) / 2 : Math.max(end0 + hw, Math.min(0, end1 - hw)));
       const mv = onWall(w / 2 + 0.1);
-      if (mv) { s = { ...s, x: s.x + tx * mv, z: s.z + tz * mv }; end0 -= mv; end1 -= mv; }
+      if (mv) { s = { ...s, x: s.x + tx * mv, z: s.z + tz * mv }; f0 -= mv; f1 -= mv; }
+      [end0, end1] = [f0, f1];
       const pw = Math.round(w * px), ph = Math.round(h * px);
       const r = place(pw, ph);
       if (!r) break;
@@ -688,7 +706,7 @@ export class StreetProps {
       // (on the front of the 3D shopfront's fascia where there is one: set back in it, its pilasters and cap cut the
       // board into strips)
       // (elsewhere it stands clear of a downpipe)
-      const o = s.front ? 0.48 : 0.3, yb = y0 + 3.35, yt = yb + h;
+      const o = s.front ? 0.56 : 0.3, yb = y0 + (s.front ? 3.28 : 3.35), yt = yb + h;
       const X = (a, y, d = o) => [s.x + tx * a + s.nx * d, y, s.z + tz * a + s.nz * d];
       quad(X(-w / 2, yb), X(w / 2, yb), X(w / 2, yt), X(-w / 2, yt), [s.nx, 0, s.nz], r, pw, ph);
       // a box, not a sheet: its ends, top and underside back to the wall, in the board's own colour
@@ -752,8 +770,8 @@ export class StreetProps {
           for (const side of [-1, 1]) {
             const a0 = side * (w / 2 + 0.45), yb4 = y0 + 2.85;
             const B = (al, d, y) => [s.x + tx * (a0 + al) + s.nx * d, y, s.z + tz * (a0 + al) + s.nz * d];
-            quad(B(-D / 2, 0.55, yb4), B(D / 2, 0.55, yb4), B(D / 2, 0.55, yb4 + D), B(-D / 2, 0.55, yb4 + D), [s.nx, 0, s.nz], rbk, pb, pb);
-            quad(B(0, 0.2, yb4), B(0, 0.9, yb4), B(0, 0.9, yb4 + D), B(0, 0.2, yb4 + D), [tx, 0, tz], rbk, pb, pb);
+            quad(B(-D / 2, 0.55, yb4), B(D / 2, 0.55, yb4), B(D / 2, 0.55, yb4 + D), B(-D / 2, 0.55, yb4 + D), [s.nx, 0, s.nz], rbk, pb, pb, true);
+            quad(B(0, 0.2, yb4), B(0, 0.9, yb4), B(0, 0.9, yb4 + D), B(0, 0.2, yb4 + D), [tx, 0, tz], rbk, pb, pb, true);
           }
         }
       }
@@ -765,11 +783,11 @@ export class StreetProps {
         if (ra) {
           for (let i = 0; i < aw; i += 8) { ctx.fillStyle = (i / 8) % 2 ? c2 : c1; ctx.fillRect(ra[0] + i, ra[1], Math.min(8, aw - i), ah); }
           const ay = y0 + 3.2, a0 = -(w + 0.6) / 2, a1 = (w + 0.6) / 2;
-          quad(X(a0, ay - 0.55, 1.4), X(a1, ay - 0.55, 1.4), X(a1, ay, 0.1), X(a0, ay, 0.1), [s.nx * 0.4, 0.92, s.nz * 0.4], ra, aw, ah);
+          quad(X(a0, ay - 0.55, 1.4), X(a1, ay - 0.55, 1.4), X(a1, ay, 0.1), X(a0, ay, 0.1), [s.nx * 0.4, 0.92, s.nz * 0.4], ra, aw, ah, true);
         }
       }
       // a round projecting sign: pictogram for what the shop is, seen from up and down the street
-      if (s.round) {
+      if (s.round && end1 - end0 > 0.3) {
         const D = 0.95, pd = lowRes ? 20 : 40;
         const rr = place(pd, pd);
         if (rr) {
@@ -780,15 +798,15 @@ export class StreetProps {
           ctx.fillStyle = cf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.font = `bold ${Math.round(pd * (pic.length > 1 && !/\p{Extended_Pictographic}/u.test(pic) ? 0.4 : 0.55))}px ${font}`;
           ctx.fillText(pic, rr[0] + pd / 2, rr[1] + pd / 2 + 1);
-          const ex = Math.max(-w / 2 - 0.25, end0 + 0.15), yb2 = Math.max(y0 + 4.15, yt + 0.05);
+          const ex = Math.min(Math.max(-w / 2 - 0.25, end0 + 0.15), end1 - 0.15), yb2 = Math.max(y0 + (s.front ? 4.36 : 4.15), yt + 0.05);
           const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
           blade(A, 0.2, 0.2 + D, yb2, yb2 + D, tx, tz, rr, pd, pd, true);
         }
       }
       // a billboard up the wall of a taller building: the shop's name, big, with its pictogram
       if (s.bill) {
-        const bw = Math.min(s.wallL - 1, 7.5), bh = Math.min(4.2, bw * 0.62), pbw = Math.round(bw * pb), pbh = Math.round(bh * pb);
-        const rb = place(pbw, pbh);
+        const bw = Math.min(s.wallL - 1, 7.5, end1 - end0 - 0.6), bh = Math.min(4.2, bw * 0.62), pbw = Math.round(bw * pb), pbh = Math.round(bh * pb);
+        const rb = bw > 2.4 ? place(pbw, pbh) : null;
         if (rb) {
           const [bb, bf] = PALETTE[(s.name.length * 7 + 3) % PALETTE.length];
           const g = ctx.createLinearGradient(rb[0], rb[1], rb[0] + pbw, rb[1] + pbh);
@@ -809,7 +827,7 @@ export class StreetProps {
         }
       }
       // tall vertical signs sticking out from the wall (Asian streets)
-      if (s.tall) {
+      if (s.tall && end1 - end0 > 0.3) {
         const vh = 3.4, vw = 0.75, pvw = Math.round(vw * px), pvh = Math.round(vh * px);
         const rv = place(pvw, pvh);
         if (rv) {
@@ -819,9 +837,10 @@ export class StreetProps {
           const chars = [...s.name].slice(0, 7), step = pvh / (chars.length + 0.6);
           ctx.font = `bold ${Math.min(pvw * 0.8, step * 0.85)}px ${font}`;
           chars.forEach((ch, i) => ctx.fillText(ch, rv[0] + pvw / 2, rv[1] + step * (i + 0.8)));
-          const ex = Math.min(w / 2 + 0.3, end1 - 0.15), vb0 = Math.max(y0 + 4.6, yt + 0.05), vt = vb0 + vh;
+          const ex = Math.max(Math.min(w / 2 + 0.3, end1 - 0.15), end0 + 0.15), vb0 = Math.max(y0 + 4.6, yt + 0.05), vt = vb0 + vh;
           const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
           blade(A, 0.15 + (s.out || 0), 0.15 + (s.out || 0) + vw, vb0, vt, tx, tz, rv, pvw, pvh);
+          if (s.out) arms(A, 0.15 + s.out, vb0 + 0.3, vt - 0.4, tx, tz);
         }
       }
     }
@@ -838,8 +857,9 @@ export class StreetProps {
   }
   hangSigns({ geo, tex }) {
     // (one material for every set of signs, only its picture changes: a new one each time had its shaders compiled again,
-    // 45 ms at every rebuild)
-    const mat = (this.signMat ||= propMaterial(this.U, this.ramp, { map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, side: THREE.DoubleSide }, 'osm-sign'));
+    // 45 ms at every rebuild). One-sided, as the walls are: with the camera behind a wall its board stood in the air, the
+    // name back to front
+    const mat = (this.signMat ||= propMaterial(this.U, this.ramp, { map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, shadowSide: THREE.DoubleSide }, 'osm-sign'));
     mat.alphaTest = 0.5; // round signs are cut out of their squares
     mat.map = mat.emissiveMap = tex;
     const m = new THREE.Mesh(geo, mat);

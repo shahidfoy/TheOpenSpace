@@ -30,6 +30,7 @@ const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_
 // ivy climbing the walls (4 m and 9 m stock patches) and vines spilling from the roof edges (src/render/veg)
 const IVY = { ivy_c4: { cap: 700, h: 4, kind: 'climb' }, ivy_c9: { cap: 500, h: 9, kind: 'climb' }, ivy_drape: { cap: 600, h: 6, kind: 'drape' } };
 let ivyGeo = null;
+const TALL = new Set([5, 24, 27, 28, 36, 38]); // (osmWorker.js IT)
 const GLOW = new Set(['sf_frame', 'corridor']); // pieces with lit parts (the fascia's strip and downlights, corridor lights)
 const QSCALE = { low: 0.4, mobile: 0.35, high: 0.7, ultra: 1 }; // the share of each pool used, by the quality setting
 const SHADOW = new Set(['fescape_a', 'fescape_b']); // (balcony shadows would cost a second pass over thousands)
@@ -53,7 +54,9 @@ function hh(x, y) {
   return fr(f(f(px + py) * px));
 }
 // (the shader's pick: the bay-by-bay choices, the same in both to the last one)
-const pick = (i, seed, k) => { const s = Math.floor(seed * 997 + 0.5); return ((i * 37 + s * k + i * i * 17 + s * s) % 101) / 101; };
+const perm = (x) => { x %= 289; return ((34 * x + 1) * x) % 289; };
+const pick = (i, seed, k) => perm(perm(perm(i) + Math.floor(seed * 997 + 0.5)) + k) / 289;
+const blindBay = (i, s, seed) => (i + s + Math.floor(seed * 997 + 0.5)) % 2 === 0 && pick(i + s * 64, seed, 31) < 0.45;
 const TRIM = [[0.88, 0.42, 0.2], [0.2, 0.5, 0.55], [0.74, 0.22, 0.18], [0.93, 0.7, 0.24], [0.28, 0.28, 0.31], [0.36, 0.55, 0.38]];
 const ACC = [[1.0, 0.24, 0.55], [0.1, 0.82, 0.92], [1.0, 0.84, 0.12], [1.0, 0.45, 0.12], [0.56, 0.36, 1.0], [0.3, 0.95, 0.62]];
 const accent = (r) => ACC[Math.min(5, Math.floor(fr(r) * 6))];
@@ -210,6 +213,8 @@ export class FacadeKit {
       const topS = Math.floor((H - rs - G) / fh + 0.001);
       const at = (u) => [ax + dxu * u * bw, az + dzu * u * bw];
       const id = o / 12;
+      // the front door's bay, as the shader has it (-1: none in this wall): nothing on the piers beside it
+      const door = (fl >> 8) - 1, atDoor = (i) => door >= 0 && (i === door || (st !== 4 && (i - door) % 9 === 0)), byDoor = (i) => atDoor(i) || atDoor(i - 1);
       hid = HID[id] ? yb + HID[id] - 0.3 : -Infinity;
       if (st === 6 && fesc && region.americas) {
         // fire escapes over bays (i, i + 1) where the shader's bx is 1 (one pair in every five bays)
@@ -232,14 +237,16 @@ export class FacadeKit {
         const pc = PIPES[Math.floor(hash(b, 5, 2) * PIPES.length)].map((v) => v ** 2.2);
         const i1 = 1 + Math.floor(hash(id, 1, 3) * (n - 1));
         for (const i of n >= 6 ? [i1, (i1 + Math.floor(n / 2)) % (n - 1) + 1] : [i1]) {
-          const [x, z] = at(i);
+          const p = byDoor(i) ? [i + 1, i - 1, i + 2, i - 2].find((j) => j > 0 && j < n && !byDoor(j)) : i;
+          if (!p) continue;
+          const [x, z] = at(p);
           put('pipe', x, yb - 0.2, z, rot, 1, pc, H + 0.2);
         }
       }
       // meters and conduits by the door of a small block (on the pier, not over a window)
       if ((st === 3 || st === 6) && !shop && rs < 0.3 && n >= 2 && (region.asia || region.americas) && hash(id, 2, 9) < 0.55) {
-        const [x, z] = at(1 + Math.floor(hash(id, 4, 4) * (n - 1)));
-        put('meters', x, y00, z, rot, 1);
+        const i = 1 + Math.floor(hash(id, 4, 4) * (n - 1)), [x, z] = at(i);
+        if (!byDoor(i)) put('meters', x, y00, z, rot, 1);
       }
       // small Japanese blocks: an open corridor along some walls (not over a shopfront), a steel stair at its end
       const jpSmall = region.asia && (st === 3 || st === 4);
@@ -263,8 +270,7 @@ export class FacadeKit {
           for (let s = shop || rs > 0.3 ? 1 : 0; s <= nS; s++) {
             const y0 = s ? y00 + G + (s - 1) * fh : yb;
             if (corr && s) put('corridor', x, y0, z, rot, bw / 2.6, rail);
-            if (st === 4 && pick(i + s * 7, seed, 31) < 0.28) continue;
-            if (!s && st === 3 && (i + Math.floor(seed * 5)) % 5 === 2) continue; // (the front door: osmShaders.js)
+            if ((st === 4 && blindBay(i, s, seed)) || (!s && atDoor(i))) continue;
             if (!clear(b, x, z, y0 - yb, y0 - yb + fh)) continue;
             const wy = y0 + S.ay * fh;
             if (corr || (s <= 1 && hash(id, i, 31 + s) < 0.6)) put('win_grille', x, wy, z, rot, ws, null, wsy);
@@ -314,6 +320,10 @@ export class FacadeKit {
   // the wall between the windows (osmShaders.js ivyMaterial)
   ivy(t, F, W, near, base, region, put, clear) {
     const climb = region.asia ? 0.34 : region.uk ? 0.36 : region.americas ? 0.2 : 0.28, drape = climb * 0.6;
+    // (what stands tall against the walls, vending machines, cabinets, crates, stands: no climb over the front of one)
+    const it = t.data.rd?.items;
+    if (it && t.tallOf !== it) { t.tallOf = it; t.tall = []; for (let i = 0; i + 5 < it.length; i += 6) if (TALL.has(it[i])) t.tall.push(it[i + 1], it[i + 2]); }
+    const free = (x, z) => { for (let i = 0, T = t.tall || []; i < T.length; i += 2) if (Math.abs(T[i] - x) < 2.4 && Math.abs(T[i + 1] - z) < 2.4 && Math.hypot(T[i] - x, T[i + 1] - z) < 2.4) return false; return true; };
     for (const [, o] of near) {
       const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
       const fl = W[o + 7], H = W[o + 9], b = W[o + 11], id = o / 12;
@@ -327,7 +337,7 @@ export class FacadeKit {
         const m = F.P[name][0], i = m.count;
         if (!put(name, x + nx * 0.02, yb + y, z + nz * 0.02, rot, sx, tint(), sy)) return;
         m.geometry.attributes.aWall.setXYZW(i, u / bw, dir * sx / bw, st + (shop ? 16 : 0), rs);
-        m.geometry.attributes.aWall2.setXYZW(i, y, H, lg, W[o + 10]);
+        m.geometry.attributes.aWall2.setXYZW(i, y, H, lg, W[o + 10] + 512 * (fl >> 8));
       };
       let ti = 0;
       const tint = () => { const v = 0.8 + hash(id, ti++, 5) * 0.32; return [v * (0.92 + hash(id, ti, 6) * 0.12), v, v * 0.94]; };
@@ -337,7 +347,7 @@ export class FacadeKit {
         const cov = 0.35 + 0.65 * hash(id, 5, 22), n = Math.max(1, Math.round((L * cov) / 4.2)), u0 = hash(id, 6, 23) * L * (1 - cov);
         for (let k = 0; k < n; k++) {
           const u = Math.min(L - 1.5, Math.max(1.5, u0 + (k + 0.5) * (L * cov) / n)), x = ax + dxu * u, z = az + dzu * u;
-          if (!clear(b, x, z, 0, hgt)) continue;
+          if (!clear(b, x, z, 0, hgt) || !free(x, z)) continue;
           const lg = lift(x, z);
           hang(name, x, z, u, lg - 0.05, Math.min(1.3, Math.max(0.6, (L * cov) / n / 4.6)), Math.min(sy, (H - lg) / IVY[name].h), lg);
         }
