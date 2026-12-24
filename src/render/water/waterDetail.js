@@ -119,7 +119,12 @@ export class WaterMirror {
     renderer.shadowMap.autoUpdate = false; renderer.autoClear = true;
     renderer.setClearColor(0x000000, 0);
     renderer.setRenderTarget(this.rt);
+    // (only what is shown is put in its place: three.js would do the whole scene, and again for the picture proper)
+    const placed = scene.matrixWorldAutoUpdate;
+    scene.matrixWorldAutoUpdate = false;
+    for (const o of show) o.updateMatrixWorld();
     renderer.render(scene, cam);
+    scene.matrixWorldAutoUpdate = placed;
     renderer.setRenderTarget(prev); renderer.setClearColor(_col, a);
     renderer.shadowMap.autoUpdate = shadow; renderer.autoClear = auto;
     scene.children.forEach((o, i) => { o.visible = was[i]; });

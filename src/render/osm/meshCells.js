@@ -55,3 +55,45 @@ export function* cellSteps(geo, mat, k, pad = 30) {
   }
   return out;
 }
+
+// THE SAME CELLS AS ONE, FOR AFAR. Two dozen tiles of 25 squares each are hundreds of meshes to place, test and draw,
+// and the squares only pay for themselves near you. This puts the cells' triangles one after another in a single index
+// (the cells keep drawing their own stretch of it) and returns one more mesh that draws the lot, for when the tile is
+// far away: show either the cells or this one. Its triangles go by material, so it takes one draw for each.
+export function joinCells(cells) {
+  const first = cells[0].geometry, grouped = first.groups.length > 0;
+  // (a square cut open for a station draws only the start of its index: hallCut.js)
+  const drawn = (g) => Math.min(g.index.count, g.drawRange.count);
+  let n = 0, mats = 1;
+  for (const m of cells) { n += drawn(m.geometry); for (const g of m.geometry.groups) mats = Math.max(mats, g.materialIndex + 1); }
+  const array = new Uint32Array(n), index = new THREE.BufferAttribute(array, 1), geo = new THREE.BufferGeometry(), groups = cells.map(() => []);
+  let at = 0;
+  for (let q = 0; q < mats; q++) {
+    const from = at;
+    cells.forEach((m, i) => {
+      const I = m.geometry.index.array;
+      for (const g of grouped ? m.geometry.groups : [{ start: 0, count: drawn(m.geometry), materialIndex: 0 }]) {
+        if (g.materialIndex !== q) continue;
+        array.set(I.subarray(g.start, g.start + g.count), at);
+        groups[i].push({ start: at, count: g.count, materialIndex: q });
+        at += g.count;
+      }
+    });
+    if (grouped && at > from) geo.addGroup(from, at - from, q);
+  }
+  for (const [name, a] of Object.entries(first.attributes)) geo.setAttribute(name, a);
+  geo.setIndex(index);
+  geo.boundingSphere = first.boundingSphere.clone();
+  cells.forEach((m, i) => {
+    const g = m.geometry;
+    geo.boundingSphere.union(g.boundingSphere);
+    g.setIndex(index);
+    if (grouped) g.groups = groups[i]; else if (groups[i].length) g.setDrawRange(groups[i][0].start, groups[i][0].count);
+    m.userData.joined = true;
+  });
+  index.onUpload(freeArray);
+  const all = new THREE.Mesh(geo, cells[0].material);
+  all.receiveShadow = cells[0].receiveShadow; all.renderOrder = cells[0].renderOrder; all.visible = false;
+  all.userData.whole = true; all.userData.cellOf = cells[0];
+  return all;
+}

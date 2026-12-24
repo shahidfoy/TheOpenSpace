@@ -309,7 +309,7 @@ export class StreetProps {
           // only the tall pieces cast shadows (trees, lamps, poles, signals, roof tanks): small furniture's would be
           // a few pixels, for a second full pass over it
           m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || (t >= 14 && t <= 17) || t === 19 || t === 20); m.receiveShadow = true;
-          if (k === 'tint' || k === 'all') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3), 3);
+          if (k !== 'glow') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3).fill(1), 3); // (white if untinted: see facadeKit)
           if (r.hq && k !== 'glow') m.userData.lod = 'far';
           cg.add(m);
           r[k] = m;

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Busy cities on Earth run faster: far-off city blocks, empty details and the sword and pistol take far fewer drawing steps, and the street radar and water reflections do less work each frame.
+
+### Fixed
+- The picture no longer turns blurry in busy cities on High and Ultra. The game lowered its resolution whenever it ran slowly, even where that didn't help; now it only keeps a lower resolution that makes it faster.
+
 ## [0.22.3] - 2026-12-24
 
 ### Changed
