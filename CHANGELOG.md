@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The landmarks of Europe and the Americas are a third smaller to download (1.5 MB instead of 2.2 MB).
+
 ## [0.22.2] - 2026-12-24
 
 ### Fixed

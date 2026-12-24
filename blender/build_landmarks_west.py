@@ -12,7 +12,10 @@ import bpy
 import math
 import os
 import random
+import shutil
+import subprocess
 import sys
+import tempfile
 from mathutils import Vector, Matrix
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
@@ -3488,9 +3491,15 @@ if __name__ == '__main__':
     for i, f in enumerate(b for b in BUILD if not ONLY or b.__name__ in ONLY):
         place(f(), i * 400.0)
     path = os.path.join(OUT, 'landmarks_west.glb')
-    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_apply=True,
-                              export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
-                              export_draco_position_quantization=15, export_draco_normal_quantization=8)
+    raw = os.path.join(tempfile.mkdtemp(), 'landmarks_west.glb')
+    bpy.ops.export_scene.gltf(filepath=raw, export_format='GLB', export_yup=True, export_apply=True)
+    # packed by a script of the game's own, which leaves out what the game can work out itself (needs npm install)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    subprocess.run(['node', os.path.join(root, 'scripts', 'slim-landmarks.mjs'), raw, os.path.abspath(path)], check=True, cwd=root)
+    if os.environ.get('KEEP_RAW'):
+        print(f'RAW {raw}')
+    else:
+        shutil.rmtree(os.path.dirname(raw))
     print(f'EXPORTED {path} ({os.path.getsize(path) // 1024} KB)')
     preview(PREVIEW, view=(0.8, 1.3, 0.35), dist=2.3, size=700)
     print('DONE')
