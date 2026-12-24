@@ -134,8 +134,10 @@ export function wildDensity(rgb, urban, elev, ctx, steep) {
     shrubs = 0.15 + forest * 0.2;
     grass = (1 - forest) * 2.5;
   } else if (r > b + 0.02) { // brown: dry ground
-    trees = ctx.c === 'savanna' ? 0.06 : 0.015;
-    shrubs = 0.3; grass = ctx.c === 'desert' ? 0.2 : 0.8;
+    // (open desert is bare: a tuft here and there)
+    const bare = ctx.c === 'desert';
+    trees = bare ? 0 : ctx.c === 'savanna' ? 0.06 : 0.015;
+    shrubs = bare ? 0.015 : 0.3; grass = bare ? 0.02 : 0.8;
   } else return null; // grey: rock, concrete, water's edge
   if (up > 0.85) { trees *= Math.max(0, (1.0 - up) / 0.15); grass *= 0.6; }
   if (up > 1.0) { shrubs *= 0.4; }
