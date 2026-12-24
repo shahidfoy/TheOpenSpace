@@ -29,6 +29,7 @@ export const LANDMARKS_EAST = [
   // (the hotel's three towers and the ship across them; its mall and podium stay the map's)
   { id: 'mbs', name: 'Marina Bay Sands', lat: 1.2835, lon: 103.8607, clear: 0, also: [[-1, 10, 14], [-57.5, -92, 14], [32, 116, 14], [8.3, 61, 14]], heading: 0, far: 30000, flood: 0xfff0dc, lit: 0.45, kit,
     solid: [[-57.5, -92.2, 30, 58, 193, -6, 34.6], [-1.1, 9.9, 30, 61, 193, -6, 24.8], [33, 106.5, 28, 58, 193, -6, 15.7]] },
+  { id: 'merlion', name: 'Merlion', lat: 1.286784, lon: 103.854505, clear: 6, heading: 280, far: 4000, flood: 0xfff4e0, lit: 0.8, kit, solid: [[0, 0, 3.2, 0, 8]] },
   { id: 'skytree', name: 'Tokyo Skytree', lat: 35.710045, lon: 139.810715, clear: 14, heading: -6.7, far: 40000, flood: 0xbfe0ff, lit: 0.6, kit, solid: [[0, 0, 22, 0, 350]] },
   { id: 'taipei101', name: 'Taipei 101', lat: 25.033666, lon: 121.56481, clear: 30, heading: 1.2, far: 40000, flood: 0xd8fff0, lit: 0.45, kit, solid: [[0, 0, 54, 54, 112]] },
   { id: 'pearl', name: 'Oriental Pearl Tower', lat: 31.241893, lon: 121.495261, clear: 60, heading: -40, far: 30000, flood: 0xffc0dc, lit: 0.6, kit, solid: [[0, 0, 33, 0, 8], [0, 0, 13, 0, 120]] },
