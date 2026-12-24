@@ -198,6 +198,61 @@ export class OsmLayer {
     return h ?? 0;
   }
 
+  // ROADS OVER THE GROUND. Each road vertex sits ROAD_LIFT over the ground under it, but the ribbon is flat between its
+  // vertices and the terrain isn't: across a slope the terrain's triangles fold along their diagonals, and where a fold
+  // runs under a road (a ridge between two of its vertices) the grass came up through the asphalt in a green wedge, up
+  // to half a metre on Gotemba's hills. Every surface triangle on the ground (road, pavement, path) is tested at its
+  // middle and along its edges; where the ground there stands within CLEAR of it, the surface round that spot is raised
+  // (a field over the tile, so the road, its kerb faces and the pavement beside it all rise together and nothing
+  // splits). Only up: the road wins, and its skirts reach further down to the ground.
+  *clearGround(t, rd, pos, S, K) {
+    const CLEAR = 0.06, CELL = 4, n = pos.length / 3, idx = rd.idx, G = Math.ceil(S / CELL) + 2;
+    const top = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const r = rd.rise && rd.rise[i] ? rd.rise[i] * (K.get(rd.riseC[i]) || 0) : 0;
+      top[i] = r < 0.05 && (rd.drop ? rd.drop[i] : 0) < ROAD_LIFT - 0.005 ? 1 : 0;
+    }
+    const need = new Float32Array(G * G);
+    const cellOf = (x, z) => (Math.min(G - 1, Math.max(0, Math.floor(z / CELL) + 1))) * G + Math.min(G - 1, Math.max(0, Math.floor(x / CELL) + 1));
+    // (the terrain under a point, cached on a 1 m lattice: neighbouring triangles share most of their samples)
+    const memo = new Map();
+    const gnd = (x, z) => {
+      const k = Math.round(x) * 8192 + Math.round(z);
+      let h = memo.get(k);
+      if (h === undefined) { h = this.ground(t.x, t.y, x / S, z / S); memo.set(k, h); }
+      return h;
+    };
+    const W = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.75, 0.25, 0], [0.25, 0.75, 0], [0, 0.75, 0.25], [0, 0.25, 0.75], [0.75, 0, 0.25], [0.25, 0, 0.75]];
+    let raised = 0;
+    for (let f = 0; f + 2 < idx.length; f += 3) {
+      if ((f & 8191) === 8190) yield;
+      const a = idx[f], b = idx[f + 1], c = idx[f + 2];
+      if (!top[a] || !top[b] || !top[c]) continue;
+      const ax = pos[a * 3], az = pos[a * 3 + 2], bx = pos[b * 3], bz = pos[b * 3 + 2], cx = pos[c * 3], cz = pos[c * 3 + 2];
+      if ((bx - ax) * (cz - az) - (bz - az) * (cx - ax) === 0) continue; // (a sliver)
+      let dm = 0;
+      for (const [wa, wb, wc] of W) {
+        const x = ax * wa + bx * wb + cx * wc, z = az * wa + bz * wb + cz * wc;
+        const y = pos[a * 3 + 1] * wa + pos[b * 3 + 1] * wb + pos[c * 3 + 1] * wc;
+        const d = gnd(x, z) + CLEAR - y;
+        if (d > dm) dm = d;
+      }
+      // (the whole triangle up by that: its corners then share it, through the field, with the vertices beside them)
+      if (dm > 0.005) for (const v of [a, b, c]) { const q = cellOf(pos[v * 3], pos[v * 3 + 2]); need[q] = Math.max(need[q], Math.min(1.5, dm)); }
+    }
+    // each vertex rises by the most any cell round it needs (the kerb face and the pavement edge at a road vertex are
+    // vertices of their own, and must rise with it)
+    for (let i = 0; i < n; i++) {
+      if ((i & 8191) === 8191) yield;
+      if (!top[i]) continue;
+      const q = cellOf(pos[i * 3], pos[i * 3 + 2]);
+      let m = 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const v = need[q + dz * G + dx]; if (v > m) m = v; }
+      if (m > 0) { pos[i * 3 + 1] += m; raised++; }
+    }
+    return raised;
+  }
+
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
     this.surfBudget = this.filling ? 60 : 5; // milliseconds for the surface indexes this frame (see surfIndex)
@@ -1300,6 +1355,7 @@ export class OsmLayer {
         if (r > 0.05) g += (smooth(u, v) - g) * Math.min(1, r / 3); // (ramps meet the street on its real ground)
         pos[i * 3 + 1] = g + ROAD_LIFT - (rd.drop ? rd.drop[i] : 0) + r;
       }
+      yield* this.clearGround(t, rd, pos, S, K);
       // the same smoothing in each raised line's rise (its height above the raw ground, which traffic, the player's
       // car hint and the columns read), so cars drive on the drawn deck instead of floating over or sinking into it
       for (const L of rd.lines) {

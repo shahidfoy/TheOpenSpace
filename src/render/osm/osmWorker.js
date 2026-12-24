@@ -1532,13 +1532,30 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       // the deck is still low (the ramps at its ends) the sides come down to the ground as a solid embankment wall.
       // Columns stand under long elevated stretches where they don't land on a carriageway below
       const GND = ROAD_SKIRT + 0.3; // a drop that reaches just under the ground
-      const strip = (A, B, u, wind) => { // concrete: A, B: (i) → [offset, drop, rise, follows the deck]; wind 1 up, -1 down, 0 both
+      // OUT IN THE OPEN a raised road stands on an earth bank, not a wall: its sides slope down to the ground at about
+      // 1 in 1.8, sown with grass. In town (buildings close round it) it keeps its retaining walls. The bank's foot
+      // stops short of any other road and of the buildings beside it (the roads win: a bank never spills onto one),
+      // and steepens to fit; with no room at all it's a wall again
+      const openGround = (() => {
+        const m = n >> 1, x = pts[m * 2], z = pts[m * 2 + 1], c = bgrid.c, seen = new Set();
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const k of bgrid.near(x + a * c, z + b * c)) seen.add(k);
+        return seen.size < 8;
+      })();
+      const bankRun = (i, sd, e, h) => {
+        let out = 1.8 * h + 0.4;
+        for (; out > 0.6; out *= 0.7) {
+          const o = sd * (e + out), x = pts[i * 2] + nrmAt[i * 2] * o, z = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * o;
+          if (EL.clearOf(x, z, fi + ':' + li) && !inside(x, z)) return out;
+        }
+        return 0;
+      };
+      const strip = (A, B, u, wind, kv = 4) => { // concrete (kv 4; 5 a grass bank): A, B: (i) → [offset, drop, rise, follows the deck]; wind 1 up, -1 down, 0 both
           const s = pos.length / 3;
           for (let i = 0; i < n; i++) {
             for (const P of [A(i), B(i)]) {
               const x = pts[i * 2] + nrmAt[i * 2] * P[0], z = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * P[0];
               if (P[3]) deck.push(pos.length / 3, LI, i);
-              pos.push(x, 0, z); drop.push(P[1]); rise.push(P[2]); rc.push(comp); mg.push(0, 0); uv.push(u, run[i]); geo.push(x / S, z / S); kind.push(4);
+              pos.push(x, 0, z); drop.push(P[1]); rise.push(P[2]); rc.push(comp); mg.push(0, 0); uv.push(u, run[i]); geo.push(x / S, z / S); kind.push(kv);
               rd.push(cls, hw, totalLanes, flags); jn.push(1e4, 1e4);
             }
             if (i) {
@@ -1565,6 +1582,11 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           strip((i) => [sd * e, par(i), r(i), true], (i) => (low(i) ? [sd * e, GND, 0, false] : [sd * e, SLAB, r(i), true]), 0, 0); // outer face
           strip((i) => [sd * hw, par(i), r(i), true], (i) => [sd * hw, 0, r(i), true], 0, 0); // the parapet's inner face
           strip((i) => [sd > 0 ? e : -hw, par(i), r(i), true], (i) => [sd > 0 ? hw : -e, par(i), r(i), true], 0.5, 1); // its top
+          // out in the open, the low ends (on fill) on banks down to the ground in front of that wall
+          if (openGround) {
+            const runs = Array.from({ length: n }, (_, i) => (low(i) ? bankRun(i, sd, e, r(i)) : 0));
+            if (runs.some((q) => q > 0)) strip((i) => [sd * e, 0.25, r(i), true], (i) => (runs[i] > 0 ? [sd * (e + runs[i]), GND, 0, false] : [sd * e, 0.25, r(i), true]), 0, 0, 5);
+          }
         }
         strip((i) => [e, SLAB, r(i), true], (i) => [-e, SLAB, r(i), true], 1, -1); // the underside
         // columns
@@ -1594,8 +1616,13 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       if (bridge && rz) {
         for (let i = 0; i < n * 2; i++) deck.push(c0 + i, LI, i >> 1);
         bridgeBody(LI);
-      } else if (up > 0.15 && !walked) { // a road climbing to a deck: retaining walls down to the ground
-        for (const sd of [1, -1]) strip((i) => [sd * hw, 0, riseAt(i), false], (i) => [sd * hw, GND, 0, false], 0, 0);
+      } else if (up > 0.15 && !walked) { // a road climbing to a deck: retaining walls down to the ground, or out in the open its banks
+        for (const sd of [1, -1]) {
+          if (openGround) {
+            const runs = Array.from({ length: n }, (_, i) => bankRun(i, sd, hw, riseAt(i)));
+            strip((i) => [sd * hw, 0, riseAt(i), false], (i) => [sd * (hw + runs[i]), GND, 0, false], 0, 0, runs.some((r) => r > 0) ? 5 : 4);
+          } else strip((i) => [sd * hw, 0, riseAt(i), false], (i) => [sd * hw, GND, 0, false], 0, 0);
+        }
       }
       // sidewalks both sides of city streets (u = metres out from the kerb), raised KERB above the road behind a kerb
       // face, and dropped to road level where the street meets a junction (the crossing; the corner pavement disc and
