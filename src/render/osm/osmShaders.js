@@ -765,8 +765,9 @@ void facade(inout vec3 alb) {
     stained = pow(pane * 1.6, vec3(2.2)) * vec3(1.0, 0.85, 0.65) * win * uNight * 0.8 * (1.0 - far);
   }
   // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
-  // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city.
-  if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top && !door) {
+  // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city; houses keep their
+  // fronts clean.
+  if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !house && !top && !door) {
     float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
     // is this whole bay bare at eye level? (no window in it, or one set high up, or a shop's shutter down)
     bool shut = shopG && pick(floor(uv.x / 2.0), seed, 5.0) < uShut;
@@ -783,7 +784,7 @@ void facade(inout vec3 alb) {
     }
     // the bare strip each side of a window, in bays: a poster is hung there only where a whole one fits
     float side = wa0.x - 0.05;
-    if (r2 > 0.3 && r2 < 0.58 && paint && (st < 3.5 || st > 4.5) && (bare || side * bwm > 0.3)) { // a cluster of posters, pasted over each other
+    if (r2 > 0.3 && r2 < 0.58 && paint && (bare || side * bwm > 0.3)) { // a cluster of posters, pasted over each other
       for (int k = 0; k < 3; k++) {
         float fk = float(k), rk = hh(id + vec2(fk * 3.1, seed));
         vec2 p0 = vec2(0.12 + fk * 0.26 + rk * 0.05, 1.05 + rk * 0.3), sz = vec2(0.22 + rk * 0.06, 0.75 + rk * 0.3);
@@ -801,10 +802,11 @@ void facade(inout vec3 alb) {
         detail = mix(detail, pc, pst * wm);
       }
     }
-    // (between windows a tag fills the pier, from one window to the next, so it is picked by the pier, not the bay;
-    // houses keep their fronts clean, of posters too)
+    // (between windows a tag fills the pier, from one window to the next, so it is picked by the pier, not the bay; one at
+    // most in every seven bays, or the same writer's turned up twice on a wall)
+    float tagU = bare ? floor(uv.x) : floor(uv.x + 0.5), tagAt = floor(pick(floor(tagU / 7.0), seed, 23.0) * 7.0);
     float rg = bare ? r2 : hh(vec2(floor(uv.x + 0.5), 1.0) + seed * 13.1 + 0.37);
-    if (paint && (st < 3.5 || st > 4.5) && (bare || side * bwm > 0.3 && uv.x > 0.5) && (rg > (haus ? 0.94 : 0.8) || (bare && !haus && rg < 0.1))) { // graffiti: chunky outlined lettering low on the wall
+    if (paint && abs(tagU - floor(tagU / 7.0) * 7.0 - tagAt) < 0.5 && (bare || side * bwm > 0.3 && uv.x > 0.5) && (rg > (haus ? 0.94 : 0.8) || (bare && !haus && rg < 0.1))) { // graffiti: chunky outlined lettering low on the wall
       vec2 gq = vec2(uv.x * 3.2 + seed * 11.0, vg * 1.4);
       float f = vn(gq) * 0.65 + vn(gq * 2.3 + 4.0) * 0.35;
       // (it closes up its outline short of a window, as a painter works round one, rather than being cut by the frame)
@@ -1403,9 +1405,9 @@ void ivyClear(inout vec3 p) {
   u = uc;
   if (y - (aCard.w > 0.5 ? half_ * 0.8 : half_ * 0.5) > head) { p.x += slip; return; }
   float vg = y - lg, vL = y - rs, yh = fh, cy;
+  if (vg < 3.4 && dbay > -0.5 && abs(floor(u) - dbay) < 0.5) { ax = min(ax, 0.5 - 1.1 / bw); ay = 0.0; } // (a door: down to its foot)
   if (vg < G) { yh = G; cy = max(vg, 0.0) / G; } else cy = fract((vL - G) / fh);
   float cx = fract(u), off = cx - floor(cx + 0.5), pier = ax * bw; // (off: from the middle of the nearest pier, in bays)
-  if (vg < 3.4 && dbay > -0.5 && abs(floor(u) - dbay) < 0.5) { ax = min(ax, 0.5 - 1.1 / bw); ay = 0.0; } // (a door: down to its foot)
   float dy = cy > by ? min((cy - by) * yh, (1.0 - cy + ay) * fh) : cy < ay ? (ay - cy) * yh : 0.0;
   bool foot = shop > 0.5 && vg < G + 0.3;
   if (aWall2.x > H - 0.1 || foot) { // (a hanging vine keeps its line: each strand is there or it isn't)
