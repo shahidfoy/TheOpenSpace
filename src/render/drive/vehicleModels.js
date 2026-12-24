@@ -39,6 +39,8 @@ export const VEHICLE_SPECS = {
   pickup: { name: 'Pickup', len: 5.9, face: Math.PI / 2, color: 0xd8dade, kit: 'van', real: 'f150' },
   minivan: { name: 'Minivan', len: 4.94, face: Math.PI / 2, color: 0x16171b, kit: 'van', real: 'vellfire', paints: [0x16171b, 0x16171b, 0x24262b, 0x3a3d42, 0x2a2430] }, // (dark paints: see build-cars.mjs)
   firetruck: { name: 'Fire engine', len: 8.4, face: Math.PI / 2, color: 0xd11212, kit: 'firetruck' },
+  // Japan's ambulance: a high-roof van (white, red line, red beacons)
+  jpambulance: { name: 'Ambulance', len: 5.65, face: Math.PI / 2, color: 0xf4f4f0, kit: 'ambulance', real: 'jambo', realColor: 0xf2f2ee },
   policebike: { name: 'Police bike', len: 2.5, face: Math.PI, color: 0xf0f0ec, kit: 'policebike', real: 'harley' },
   heli: { name: 'Police helicopter', len: 8.6, face: Math.PI / 2, color: 0x1f2a44, kit: 'heli' },
   motorbike: { name: 'Sport bike', len: 2.1, face: Math.PI, color: 0x2f6cf2, kit: 'sportbike', real: 'h2' },
@@ -735,7 +737,7 @@ function loadReal(key) {
 
 // → a fresh Object3D for `name`; resolves with the real model when it has loaded, else the stand-in
 // (variant: which of a spec's `reals` to use; random if not given)
-export const REAL_CARS = ['r34', 'p930', 'prius', 'challenger', 'crownvic', 'crown', 'cast', 'hiace', 'erga', 'elf', 'vino', 'h2', 'harley', 'ae86', 'rx7', 'mx5', 'nsx', 'cedric', 'rav4', 'crv', 'gclass', 'f150', 'tx4', 'camry', 'civic', 'model3', 'mini', 'lc200', 's14', 'fc', 'ambo', 'vellfire', 'wrx'];
+export const REAL_CARS = ['r34', 'p930', 'prius', 'challenger', 'crownvic', 'crown', 'cast', 'hiace', 'erga', 'elf', 'vino', 'h2', 'harley', 'ae86', 'rx7', 'mx5', 'nsx', 'cedric', 'rav4', 'crv', 'gclass', 'f150', 'tx4', 'camry', 'civic', 'model3', 'mini', 'lc200', 's14', 'fc', 'ambo', 'vellfire', 'wrx', 'jambo'];
 export function vehicleModel(name, variant = null) {
   const spec = VEHICLE_SPECS[name] || VEHICLE_SPECS.sedan;
   const reals = spec.reals || (spec.real ? [spec.real] : null);

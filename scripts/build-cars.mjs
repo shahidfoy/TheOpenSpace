@@ -64,6 +64,8 @@ export const CARS = {
   ambo: { dir: 'shvan_92_ambulance_-_low_poly_model', len: 5.6, turn: 2 },
   vellfire: { dir: '2022_toyota_vellfire', len: 4.94, turn: 2, rhd: true, keep: 0.1, err: 0.006 }, // (dark paints only in game: light ones show the simplified panels)
   wrx: { dir: 'subaru_impreza_wrx_sti_gdb', len: 4.47, turn: 2, rhd: true },
+  // Japan's ambulance (a Toyota Himedic-style high-roof van): the lamps by material name
+  jambo: { dir: 'japanese_ambulance_van', len: 5.65, turn: 0, rhd: true, paint: ['Body'], lights: { Flashlights: 'beaconR', White_Lights: 'head', Rear_Glass: 'brake' } },
 };
 
 const PROBE = process.argv.includes('--probe');

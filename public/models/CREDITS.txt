@@ -94,3 +94,4 @@ Makes and model names are the manufacturers' trademarks; the game is not affilia
   cars/ambo.glb        "Shvan '92 Ambulance - Low Poly model" by DanielZhabotinsky - https://sketchfab.com/3d-models/2856dd3c61f940909dced9a5c0379484
   cars/vellfire.glb    "2022 Toyota Vellfire" by BHP3D - https://sketchfab.com/3d-models/dfb120181c604d419976c64997145eab
   cars/wrx.glb         "Subaru Impreza WRX STi (GDB)" by Car2022 - https://sketchfab.com/3d-models/0e51cd4c51274256b658ee4b423610cf
+  cars/jambo.glb       "Japanese Ambulance Van" by Pavel Gorbachev (paul_sawyer_11) - https://sketchfab.com/3d-models/8785bdc40ea64f19907bcefe86aabb11

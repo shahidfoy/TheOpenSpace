@@ -429,12 +429,13 @@ export class StreetLife {
     // the local fleet: Tokyo's indigo cabs and kei boxes, London's black cabs, American muscle; a rare supercar
     const r2 = Math.random();
     if (type === 'taxi') type = this.asia ? 'tokyotaxi' : this.lht ? 'londoncab' : 'taxi';
+    else if (type === 'ambulance' && this.asia) type = 'jpambulance'; // (Japan's high-roof ambulance van)
     else if (type === 'sedan' && this.asia && r2 < 0.45) type = r2 < 0.12 ? 'minivan' : 'kei'; // (Tokyo's Vellfires and Alphards)
     else if (type === 'sedan' && r2 > (this.americas ? 0.45 : 0.7)) type = this.americas && r2 > 0.8 ? 'pickup' : 'suv'; // (SUVs everywhere, more of them and pickups in the Americas)
     else if (type === 'sports') type = r2 < 0.2 ? 'supercar' : this.americas && r2 < 0.6 ? 'muscle' : 'sports';
     const group = new THREE.Group();
     this.group.add(group);
-    const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: VEHICLE_SPECS[type]?.len || 4.2, lights: [], heavy: type === 'bus' || type === 'truck' || type === 'firetruck', blues: type === 'ambulance' || type === 'firetruck' };
+    const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: VEHICLE_SPECS[type]?.len || 4.2, lights: [], heavy: type === 'bus' || type === 'truck' || type === 'firetruck', blues: type === 'ambulance' || type === 'jpambulance' || type === 'firetruck' };
     vehicleModel(type).then((m) => {
       const rig = m.userData.rig;
       if (rig) {
