@@ -26,6 +26,7 @@ const ROAD_SKIRT = 0.12; // = ROAD_LIFT (osmLayer.js)
 // how far below the ground a skirt reaches: the terrain mesh between two ribbon vertices can dip under the line
 // joining them, so a skirt that stops at the ground leaves a slit of daylight under the edge (a floating sheet)
 const SKIRT_DEEP = ROAD_SKIRT + 0.45;
+const BACK = 2, PATH_EDGE = 0.6; // how far out a pavement's back / a path's edges slope down to the ground (m)
 // road class → [half width m, kind, class id]: kind 0 asphalt, 1 rail, 2 path / track
 const ROAD = {
   motorway: [7.5, 0, 0], trunk: [6.5, 0, 1], primary: [5.5, 0, 2], secondary: [4.8, 0, 3], tertiary: [4.2, 0, 4],
@@ -996,6 +997,9 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const rise = new Buf(), rc = new Buf(); // rc: the bridge structure each raised vertex belongs to (-1 none)
   const lineOf = new Map(); // elevate's line key → index in lines
   const deck = []; // [vertex, line, point]: vertices that follow a deck the layer lifts further (spanning a valley)
+  // the feet of the slopes from a pavement's back or a path's edges down to the ground: [foot, the top it slopes from,
+  // the foot before it along the same edge (or itself)]. The layer sets them on the ground (setAprons)
+  const apron = new Buf();
   const piers = []; // [x, z, half size, line, point]: columns under elevated decks (solid for cars)
   // per-vertex: how far in from the ribbon's u = 0 and u = 1 edges a carriageway lies under another road (m): the
   // shader paints no lines there, so the road on top shows its own markings through and nothing lies across them;
@@ -1493,17 +1497,19 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       // road, ROAD_SKIRT the ground). Both windings, so it shows from either side; skipped where the two meet (dropped kerb)
       // kv: the surface kind it is drawn as; out: its foot set this far further out from the line than its top (a
       // sloping apron rather than a wall)
-      const face = (w, top, bottom, into, u, kv = 3, out = 0) => {
+      // (du: how far u runs on over that slope)
+      const face = (w, top, bottom, into, u, kv = 3, out = 0, du = out) => {
         const wb = w + Math.sign(w) * out;
         for (const pc of pieces) {
           const s = pos.length / 3;
           let prev = 0;
           for (let i = pc.i0; i <= pc.i1; i++) {
+            if (out > 0.3) { const f = pos.length / 3 + 1; apron.push(f, f - 1, i > pc.i0 ? f - 2 : f); }
             const x = pts[i * 2] + nrmAt[i * 2] * w, z = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * w, tp = top(pc, i);
             const xb = pts[i * 2] + nrmAt[i * 2] * wb, zb = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * wb;
             pos.push(x, 0, z, xb, 0, zb);
             drop.push(tp, bottom); rise.push(riseAt(i), bottom >= ROAD_SKIRT ? 0 : riseAt(i)); rc.push(comp, comp); // a skirt reaches the ground
-            uv.push(u, run[i], u + out, run[i]);
+            uv.push(u, run[i], u + du, run[i]);
             geo.push(x / S, z / S, xb / S, zb / S);
             kind.push(kv, kv);
             rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags);
@@ -1656,15 +1662,16 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           const pcOf = (i) => pieces.find((pc) => i >= pc.i0 && i <= pc.i1);
           for (const sd of [1, -1]) strip((i) => [sd * (hw + sw), (sd > 0 ? lp : lm)(pcOf(i), i), riseAt(i), false], (i) => [sd * (hw + sw), GND, 0, false], 0, 0);
         } else {
-          // the back of the pavement slopes down into the ground over 1.6 m (the paved ground behind it carries on
-          // from there), instead of standing as a slab on the ground with a wall face at its edge
-          face(hw + sw, lp, SKIRT_DEEP, walk, sw, 3, 1.6); face(-hw - sw, lm, SKIRT_DEEP, walk, sw, 3, 1.6);
+          // the back of the pavement slopes down into the ground over BACK metres (the paved ground behind it carries
+          // on from there), instead of standing as a slab on the ground with a wall face at its edge
+          face(hw + sw, lp, SKIRT_DEEP, walk, sw, 3, BACK); face(-hw - sw, lm, SKIRT_DEEP, walk, sw, 3, BACK);
         }
       } else if (!bridge && !(up > 0.15)) {
         // a road, path or track with no pavement: its edges go down into the ground (a kerb of concrete for a road),
         // so it lies on the land instead of floating as a thin sheet over every dip between its vertices
         const tp = kd === 0 ? rdrop : 0.035;
-        face(hw, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0); face(-hw, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0);
+        // (a path's edges slope away in its own paving: cut straight down it lay on the ground like a plank)
+        for (const w of [hw, -hw]) if (kd === 2) face(w, () => tp, SKIRT_DEEP, walk, w > 0 ? 0 : 1, 2, PATH_EDGE, 0); else face(w, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0);
       }
       // where the line just stops (a footpath ending in a park, a dead-end street and its pavements: no other road or
       // path meets its last node), its end slopes down into the ground like its sides, instead of ending as an open
@@ -1677,20 +1684,25 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         if (ex < 1 || ez < 1 || ex > S - 1 || ez > S - 1) continue;
         const o = e ? e - 1 : 1, tl = Math.hypot(ex - pts[o * 2], ez - pts[o * 2 + 1]) || 1, tx = (ex - pts[o * 2]) / tl, tz = (ez - pts[o * 2 + 1]) / tl;
         const nx = nrmAt[e * 2], nz = nrmAt[e * 2 + 1], pc = pieces.find((q) => e >= q.i0 && e <= q.i1), [d0, d1] = jnAt(pc, e);
-        const cap = (w0, w1, top, kv, len) => {
+        // (e0, e1: how far the slope along its side at w0 / w1 reaches out, 0 none: the end's slope is flared to meet it)
+        const cap = (w0, w1, top, kv, len, e0 = 0, e1 = 0) => {
           const s0 = pos.length / 3;
-          for (const [w, out] of [[w0, 0], [w1, 0], [w0, len], [w1, len]]) {
+          apron.push(s0 + 2, s0, s0 + 2, s0 + 3, s0 + 1, s0 + 2, s0 + 4, s0, s0 + 2, s0 + 5, s0 + 1, s0 + 3);
+          for (const [w, out] of [[w0, 0], [w1, 0], [w0 - e0, len], [w1 + e1, len], [w0 - e0, 0], [w1 + e1, 0]]) {
             const x = ex + nx * w + tx * out, z = ez + nz * w + tz * out;
-            pos.push(x, 0, z); drop.push(out ? SKIRT_DEEP : top); rise.push(0); rc.push(comp); mg.push(0, 0);
-            uv.push(Math.abs(w), run[e] + (e ? out : -out)); geo.push(x / S, z / S); kind.push(kv);
+            pos.push(x, 0, z); drop.push(out || w < w0 || w > w1 ? SKIRT_DEEP : top); rise.push(0); rc.push(comp); mg.push(0, 0);
+            uv.push(kv === 2 ? (w < 0 ? 1 : 0) : Math.abs(w), run[e] + (e ? out : -out)); geo.push(x / S, z / S); kind.push(kv);
             rd.push(cls, hw, totalLanes, flags); jn.push(d0, d1);
           }
           walk.push(s0, s0 + 1, s0 + 2, s0 + 1, s0 + 3, s0 + 2, s0, s0 + 2, s0 + 1, s0 + 1, s0 + 2, s0 + 3);
+          if (e0) walk.push(s0, s0 + 2, s0 + 4, s0, s0 + 4, s0 + 2);
+          if (e1) walk.push(s0 + 1, s0 + 3, s0 + 5, s0 + 1, s0 + 5, s0 + 3);
         };
         if (walked) {
           cap(-hw, hw, rdrop, kd, 1.6);
-          cap(hw, hw + sw, lift(2)(pc, e), 3, 1.6); cap(-hw - sw, -hw, lift(3)(pc, e), 3, 1.6);
-        } else cap(-hw, hw, kd === 0 ? rdrop : 0.035, kd === 0 ? kd : 3, kd === 0 ? 1.6 : 1.0);
+          cap(hw, hw + sw, lift(2)(pc, e), 3, 1.6, 0, BACK); cap(-hw - sw, -hw, lift(3)(pc, e), 3, 1.6, BACK, 0);
+        } else if (kd === 2) cap(-hw, hw, 0.035, 2, 1.0, PATH_EDGE, PATH_EDGE);
+        else cap(-hw, hw, kd === 0 ? rdrop : 0.035, kd === 0 ? kd : 3, kd === 0 ? 1.6 : 1.0);
       }
       if (C) Object.assign(C, { pts, run, total, rawS, walked, rdv: [cls, hw, totalLanes, flags] });
       // remember the junctions this carriageway meets (ends on a shared node, or passes through one)
@@ -1884,7 +1896,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const walkCount = walk.length;
   for (const i of idx.a) walk.push(i);
   return {
-    drop: drop.f32(), mg: mg.f32(), rise: rise.f32(), riseC: new Int32Array(rc.a), deck: new Uint32Array(deck), piers,
+    drop: drop.f32(), mg: mg.f32(), rise: rise.f32(), riseC: new Int32Array(rc.a), deck: new Uint32Array(deck), apron: apron.u32(), piers,
     crossings: EL ? EL.crossings.flatMap(([kk, d]) => (lineOf.has(kk) ? [lineOf.get(kk), d] : [])) : [],
     pos: pos.f32(), uv: uv.f32(), geo: geo.f32(), kind: new Float32Array(kind.a), rd: rd.f32(), jn: jn.f32(),
     idx: walk.u32(), walkCount, lines, items, wires, spans,

@@ -260,6 +260,25 @@ export class OsmLayer {
     return raised;
   }
 
+  // THE SLOPES behind the pavements and along the paths: each one's foot goes just under the ground where it stands, and
+  // never higher than the edge it slopes from. At a fixed depth under the ground they fell steeply at every pavement's
+  // back, and on the uphill side of a hill street the pavement dived into a trench before the ground came up again; so
+  // there it runs on level until the hill meets it. Where the ground dips between two feet, both go down with it.
+  *setAprons(t, rd, pos, S) {
+    const A = rd.apron;
+    if (!A) return;
+    const gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S);
+    for (let j = 0; j < A.length; j += 3) {
+      if (j % 1536 === 1533) yield;
+      const f = A[j] * 3, p = A[j + 2] * 3;
+      pos[f + 1] = Math.min(pos[A[j + 1] * 3 + 1] - 0.01, gnd(pos[f], pos[f + 2]) - 0.08);
+      if (p === f) continue;
+      let dip = 0;
+      for (const u of [0.25, 0.5, 0.75]) dip = Math.max(dip, pos[p + 1] + (pos[f + 1] - pos[p + 1]) * u + 0.03 - gnd(pos[p] + (pos[f] - pos[p]) * u, pos[p + 2] + (pos[f + 2] - pos[p + 2]) * u));
+      if (dip > 0) { dip = Math.min(dip, 0.6); pos[f + 1] -= dip; pos[p + 1] -= dip; }
+    }
+  }
+
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
     this.surfBudget = this.filling ? 60 : 5; // milliseconds for the surface indexes this frame (see surfIndex)
@@ -1381,6 +1400,8 @@ export class OsmLayer {
       yield;
       this.stitch(t, rd, pos, S);
       rd.placed = true;
+      yield;
+      yield* this.setAprons(t, rd, pos, S);
       yield;
       this.clearDecks(rd);
       yield;
