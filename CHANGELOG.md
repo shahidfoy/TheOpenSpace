@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-24
+
 ### Added
 - **The Manhattan Bridge.** Blue steel towers, cables and stone anchorages at their real places, with the roads on the upper deck, the subway a deck lower and the middle road under it. Its towers used to be drawn as two office blocks standing in the road.
 - The Golden Gate Bridge has its concrete piers, and the steel arch that carries the road over Fort Point. No column passes through the fort any more.
@@ -828,7 +830,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.0...v0.18.1
