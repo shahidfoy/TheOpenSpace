@@ -320,6 +320,10 @@ export class FacadeKit {
   // the wall between the windows (osmShaders.js ivyMaterial)
   ivy(t, F, W, near, base, region, put, clear) {
     const climb = region.asia ? 0.34 : region.uk ? 0.36 : region.americas ? 0.2 : 0.28, drape = climb * 0.6;
+    // (what stands tall against the walls, vending machines, cabinets, crates, stands: no climb over the front of one)
+    const it = t.data.rd?.items;
+    if (it && t.tallOf !== it) { t.tallOf = it; t.tall = []; for (let i = 0; i + 5 < it.length; i += 6) if (TALL.has(it[i])) t.tall.push(it[i + 1], it[i + 2]); }
+    const free = (x, z) => { for (let i = 0, T = t.tall || []; i < T.length; i += 2) if (Math.abs(T[i] - x) < 2.4 && Math.abs(T[i + 1] - z) < 2.4 && Math.hypot(T[i] - x, T[i + 1] - z) < 2.4) return false; return true; };
     for (const [, o] of near) {
       const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
       const fl = W[o + 7], H = W[o + 9], b = W[o + 11], id = o / 12;
@@ -343,7 +347,7 @@ export class FacadeKit {
         const cov = 0.35 + 0.65 * hash(id, 5, 22), n = Math.max(1, Math.round((L * cov) / 4.2)), u0 = hash(id, 6, 23) * L * (1 - cov);
         for (let k = 0; k < n; k++) {
           const u = Math.min(L - 1.5, Math.max(1.5, u0 + (k + 0.5) * (L * cov) / n)), x = ax + dxu * u, z = az + dzu * u;
-          if (!clear(b, x, z, 0, hgt)) continue;
+          if (!clear(b, x, z, 0, hgt) || !free(x, z)) continue;
           const lg = lift(x, z);
           hang(name, x, z, u, lg - 0.05, Math.min(1.3, Math.max(0.6, (L * cov) / n / 4.6)), Math.min(sy, (H - lg) / IVY[name].h), lg);
         }
