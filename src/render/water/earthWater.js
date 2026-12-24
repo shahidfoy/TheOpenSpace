@@ -543,6 +543,13 @@ class Banks {
       const [x0, z0, x1, z1, nx0, nz0, nx1, nz1] = S.subarray(J.i, J.i + 8), X0 = x0 - nx0 * m, Z0 = z0 - nz0 * m, X1 = x1 - nx1 * m, Z1 = z1 - nz1 * m, g0 = ground(X0, Z0), g1 = ground(X1, Z1);
       const b0 = W.gridAt(W.surf, x0, z0), b1 = W.gridAt(W.surf, x1, z1);
       // (even a lawn's edge a hand above the water: from eye height the sky showed through under it)
+      // where the ground by a lake or river lies lower than the water, a low bank rises to its edge from the land side: else
+      // you looked in under the water there
+      if (g0 < b0 - 0.05 || g1 < b1 - 0.05) {
+        const w0 = 1 + Math.min(6, Math.max(0, b0 - g0) * 1.5), w1 = 1 + Math.min(6, Math.max(0, b1 - g1) * 1.5);
+        const A = [x0 + nx0 * m, b0 + 0.06, z0 + nz0 * m, nx0, nz0], B = [x1 + nx1 * m, b1 + 0.06, z1 + nz1 * m, nx1, nz1], a = [x0 - nx0 * m * w0, Math.min(g0, b0) - 0.4, z0 - nz0 * m * w0, nx0, nz0], c = [x1 - nx1 * m * w1, Math.min(g1, b1) - 0.4, z1 - nz1 * m * w1, nx1, nz1];
+        for (const p of [A, B, a, B, c, a]) { J.pos.push(p[0], p[1], p[2]); J.at.push(1, 0, -p[3], -p[4]); }
+      }
       if (g0 < b0 + 0.02 && g1 < b1 + 0.02) continue;
       const u0 = v.osm.urbanAt(X + x0, Y + z0), u1 = v.osm.urbanAt(X + x1, Y + z1), l0 = b0 - 2.5, l1 = b1 - 2.5;
       // upright in town; elsewhere a bank that slopes out under the water
