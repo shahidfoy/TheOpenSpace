@@ -338,7 +338,7 @@ export class FacadeKit {
           const lg = lift(x, z);
           hang(name, x, z, u, lg - 0.05, Math.min(1.3, Math.max(0.6, (L * cov) / n / 4.6)), Math.min(sy, (H - lg) / IVY[name].h), lg);
         }
-      } else if (r < climb + drape && H > 6) {
+      } else if (r < climb + drape && H > 6 && st !== 1) {
         const n = Math.max(1, Math.round(L / 5.2)), sy = Math.min(1.3, Math.max(0.5, (H * (0.25 + hash(id, 8, 24) * 0.35)) / IVY.ivy_drape.h));
         for (let k = 0; k < n; k++) {
           if (n > 2 && hash(id, k, 25) < 0.3) continue;

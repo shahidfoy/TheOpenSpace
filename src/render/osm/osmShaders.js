@@ -537,7 +537,7 @@ void facade(inout vec3 alb) {
   // shopfront: wide glass and a fascia above it (the real shop's sign is mounted there)
   float fascia = 0.0;
   if (shop && s < 0.5) { win = box2(c, vec2(0.05, 0.03), vec2(0.95, 0.72), w); fascia = box2(c, vec2(0.0, 0.76), vec2(1.0, 0.98), w); }
-  float frm = can ? clamp(box2(c, a - fw, b + fw, w) - win, 0.0, 1.0) : 0.0;
+  float frm = can ? clamp(box2(c, a - fw, b + fw, w) * archF - win, 0.0, 1.0) : 0.0;
   // ---- the glass (see GLASS above): the room behind each pane, ray-traced, and what the pane mirrors
   vec3 V = normalize(cameraPosition - vPw), N = normalize(vNw);
   vec3 T0 = normalize(vec3(-N.z, 0.0, N.x) + vec3(1e-5, 0.0, 0.0)); // along the wall
@@ -686,7 +686,8 @@ void facade(inout vec3 alb) {
       win *= 1.0 - sh;
       gw *= 1.0 - sh;
     } else if (ub < 0.16) {
-      float sl = band(fract(c.x * 16.0), 0.5, 0.38, fwidth(c.x * 16.0)) * win * (1.0 - far);
+      float sl = band(fract(c.x * 16.0), 0.5, 0.38, fwidth(c.x * 16.0)) * win * (1.0 - far)
+        * smoothstep(60.0, 90.0, vDist); // (the kit's real slats stand here near you: through them these made a moire)
       detail = mix(detail, vec3(0.3, 0.2, 0.13), sl * 0.92);
       gw *= 1.0 - sl * 0.92;
     }
@@ -697,7 +698,6 @@ void facade(inout vec3 alb) {
   detail = mix(detail, fasC, fascia);
   detail = mix(detail, vec3(0.08, 0.085, 0.1), iron);
   gw *= 1.0 - iron;
-  // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
   // stained glass: leaded panes in deep colours, dark by day from outside, glowing softly after dark
   vec3 stained = vec3(0.0);
   if (church && win > 0.0) {
@@ -709,6 +709,7 @@ void facade(inout vec3 alb) {
     gw *= 1.0 - win;
     stained = pow(pane * 1.6, vec3(2.2)) * vec3(1.0, 0.85, 0.65) * win * uNight * 0.8 * (1.0 - far);
   }
+  // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
   // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city.
   if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top) {
     float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
@@ -727,7 +728,7 @@ void facade(inout vec3 alb) {
     }
     // the bare strip each side of a window, in bays: a poster is hung there only where a whole one fits
     float side = wa0.x - 0.05;
-    if (r2 > 0.3 && r2 < 0.58 && paint && (bare || side * bwm > 0.3)) { // a cluster of posters, pasted over each other
+    if (r2 > 0.3 && r2 < 0.58 && paint && (st < 3.5 || st > 4.5) && (bare || side * bwm > 0.3)) { // a cluster of posters, pasted over each other
       for (int k = 0; k < 3; k++) {
         float fk = float(k), rk = hh(id + vec2(fk * 3.1, seed));
         vec2 p0 = vec2(0.12 + fk * 0.26 + rk * 0.05, 1.05 + rk * 0.3), sz = vec2(0.22 + rk * 0.06, 0.75 + rk * 0.3);
@@ -746,7 +747,7 @@ void facade(inout vec3 alb) {
       }
     }
     // (between windows a tag fills the pier, from one window to the next, so it is picked by the pier, not the bay;
-    // houses keep their fronts clean)
+    // houses keep their fronts clean, of posters too)
     float rg = bare ? r2 : hh(vec2(floor(uv.x + 0.5), 1.0) + seed * 13.1 + 0.37);
     if (paint && (bare || side * bwm > 0.3 && (st < 3.5 || st > 4.5) && uv.x > 0.5) && (rg > (haus ? 0.94 : 0.8) || (bare && !haus && rg < 0.1))) { // graffiti: chunky outlined lettering low on the wall
       vec2 gq = vec2(uv.x * 3.2 + seed * 11.0, vg * 1.4);
@@ -1356,17 +1357,18 @@ void ivyClear(inout vec3 p) {
     p.x += slip;
     return;
   }
-  float d = max(dy, pier - abs(off) * bw), move = 0.0;
+  float d = max(dy, pier - abs(off) * bw), move = 0.0, tall = 1.0;
   if (dy < half_ * 0.6 && pier > 0.15) { // beside or over a window: gathered in onto the pier
     float o2 = off * 2.0 * max(pier - 0.3, 0.05) / bw;
     float at = floor(u + 0.5), corner = at < 0.5 ? 1.0 : at > n - 0.5 ? -1.0 : 0.0;
     if (corner != 0.0) o2 = corner * 0.5 * pier / bw; // (half a pier, at the wall's end)
     move = (o2 - off) / aWall.y;
+    tall = 1.6; // (grown into one another up it, not a string of tufts)
     d = max(dy, corner != 0.0 ? pier * 0.5 : pier - abs(o2) * bw);
   }
   float k = clamp((d + 0.1) / half_, 0.0, 1.0);
   k = k < 0.25 ? 0.0 : k;
-  p.xy = aCard.xy + (p.xy - aCard.xy) * k; p.z *= mix(0.6, 1.0, k);
+  p.xy = aCard.xy + (p.xy - aCard.xy) * vec2(k, k * tall); p.z *= mix(0.6, 1.0, k);
   p.x += move + slip;
 }
 `;
