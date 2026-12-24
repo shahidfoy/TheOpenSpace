@@ -822,15 +822,17 @@ def bike_rack():
 
 
 def signpost():
-    """A street signpost: a slim galvanised pole with a round regulatory sign and a rectangular blue plate (blank
-    symbols only)."""
+    """A street signpost: a slim galvanised pole with a no-entry disc (red, a white bar) and a rectangular blue plate,
+    both with plain grey backs. The symbols lie on the front faces only: as deep as the discs they came through the
+    back and flickered there."""
     e = asset('signpost')
     cyl(e, M('steel'), 0.035, 2.8, (0, 0, 1.4), verts=8)
-    cyl(e, M('red'), 0.3, 0.03, (0, -0.05, 2.45), rot=(math.pi / 2, 0, 0), verts=20)
-    cyl(e, M('blue'), 0.24, 0.032, (0, -0.052, 2.45), rot=(math.pi / 2, 0, 0), verts=20)
-    box(e, M('white'), (0.3, 0.036, 0.06), (0, -0.053, 2.45))
-    box(e, M('blue'), (0.5, 0.03, 0.3), (0, -0.05, 1.98), bevel=0.01)
-    box(e, M('white'), (0.12, 0.034, 0.16), (-0.12, -0.052, 1.98))
+    cyl(e, M('red'), 0.3, 0.02, (0, -0.055, 2.45), rot=(math.pi / 2, 0, 0), verts=20)
+    cyl(e, M('steel'), 0.3, 0.012, (0, -0.041, 2.45), rot=(math.pi / 2, 0, 0), verts=20)
+    box(e, M('white'), (0.42, 0.012, 0.1), (0, -0.069, 2.45))
+    box(e, M('blue'), (0.5, 0.02, 0.3), (0, -0.055, 1.98))
+    box(e, M('steel'), (0.5, 0.012, 0.3), (0, -0.041, 1.98))
+    box(e, M('white'), (0.12, 0.012, 0.16), (-0.12, -0.069, 1.98))
     cyl(e, M('steel'), 0.04, 0.04, (0, 0, 2.8), verts=8)
     return e
 
