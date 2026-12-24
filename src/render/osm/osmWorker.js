@@ -1088,6 +1088,28 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     }
     return on.some((v) => v) ? on : null;
   };
+  // where two ways of one bridge or railway meet end to end: the way the other one leaves that point, so both ribbons
+  // end on the same mitre. (Each was cut square to itself: on a curve a wedge of daylight stood open in the deck and its
+  // parapet, and the rails jogged)
+  const tail = new Map();
+  feats.forEach(([p, spec, geom], fi) => {
+    if (spec[1] === 2) return;
+    geom.forEach((line, li) => {
+      const n = line.length;
+      if (n < 2) return;
+      line.forEach((q, i) => {
+        const kk = spec[1] + ':' + key(q.x, q.y); let a = tail.get(kk); if (!a) tail.set(kk, (a = []));
+        const o = line[i ? n - 2 : 1], l = Math.hypot(o.x - q.x, o.y - q.y) || 1;
+        a.push({ fi, li, end: i === 0 || i === n - 1, deck: p.brunnel === 'bridge' || spec[1] === 1, dx: (o.x - q.x) / l, dz: (o.y - q.y) / l });
+      });
+    });
+  });
+  const onward = (kd, q, fi, li) => { // the direction the next way leaves q in, or null (none, a junction, or a hairpin)
+    const a = tail.get(kd + ':' + key(q.x, q.y));
+    if (a?.length !== 2 || !a[0].end || !a[1].end || !(a[0].deck || a[1].deck)) return null;
+    const o = a[0].fi === fi && a[0].li === li ? a[1] : a[0];
+    return o.fi === fi && o.li === li ? null : [o.dx, o.dz];
+  };
   // the tracks on the ground, by cell: nothing may stand on them
   const track = new Map();
   for (const [p, spec, geom] of feats) if (spec[1] === 1 && p.brunnel !== 'bridge') for (const line of geom) for (let i = 1; i < line.length; i++) {
@@ -1493,7 +1515,9 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       const nrmAt = [];
       for (let i = 0; i < n; i++) {
         const sx = (i0, i1) => { const dx = pts[i1 * 2] - pts[i0 * 2], dz = pts[i1 * 2 + 1] - pts[i0 * 2 + 1], L = Math.hypot(dx, dz) || 1; return [-dz / L, dx / L]; };
-        const n0 = i > 0 ? sx(i - 1, i) : null, n1 = i < n - 1 ? sx(i, i + 1) : null;
+        let n0 = i > 0 ? sx(i - 1, i) : null, n1 = i < n - 1 ? sx(i, i + 1) : null;
+        if (!n0 && kd !== 2) { const o = onward(kd, line[0], fi, li); if (o && -o[0] * n1[1] + o[1] * n1[0] > 0.3) n0 = [o[1], -o[0]]; }
+        else if (!n1 && kd !== 2) { const o = onward(kd, line[line.length - 1], fi, li); if (o && o[0] * n0[1] - o[1] * n0[0] > 0.3) n1 = [-o[1], o[0]]; }
         let mx, mz, sc = 1;
         if (n0 && n1) {
           mx = n0[0] + n1[0]; mz = n0[1] + n1[1];
