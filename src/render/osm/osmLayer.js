@@ -267,12 +267,33 @@ export class OsmLayer {
   *setAprons(t, rd, pos, S) {
     const A = rd.apron;
     if (!A) return;
-    const gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S);
+    const gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S), M = t.data.water, WM = 256; // (the water mask's size: osmWorker.js)
+    const wet = (x, z) => { const i = Math.floor(x / S * WM), k = Math.floor(z / S * WM); return !!M && i >= 0 && k >= 0 && i < WM && k < WM && M[(k * WM + i) * 4] > 100; };
+    // by a canal, or over a drop, it isn't a slope but a wall, straight down from the edge (sloping, the whole pavement
+    // tipped into the water). The feet on either side are walls too, or the wall ends in a wedge with a hole beside it
+    const wall = new Uint8Array(rd.kind.length); // (how far under the ground its foot goes, in half metres)
     for (let j = 0; j < A.length; j += 3) {
       if (j % 1536 === 1533) yield;
-      const f = A[j] * 3, p = A[j + 2] * 3;
-      pos[f + 1] = Math.min(pos[A[j + 1] * 3 + 1] - 0.01, gnd(pos[f], pos[f + 2]) - 0.08);
-      if (p === f) continue;
+      const f = A[j] * 3, x = pos[f], z = pos[f + 2];
+      const w = wet(x, z) ? 10 : pos[A[j + 1] * 3 + 1] - gnd(x, z) > 1 ? 1 : 0; // (well under the water: the ground's own height is still the quay's there)
+      if (w) wall[A[j]] = w;
+    }
+    const by = wall.slice();
+    for (let j = 0; j < A.length; j += 3) {
+      const f = A[j], p = A[j + 2];
+      by[f] = Math.max(by[f], wall[p]); by[p] = Math.max(by[p], wall[f]);
+    }
+    for (let j = 0; j < A.length; j += 3) {
+      if (j % 1536 === 1533) yield;
+      const f = A[j] * 3, p = A[j + 2] * 3, e = A[j + 1] * 3, g = gnd(pos[f], pos[f + 2]), w = by[A[j]];
+      pos[f + 1] = Math.min(pos[e + 1] - 0.01, g - 0.08);
+      if (w) {
+        pos[f + 1] = Math.min(pos[e + 1] - 1.5, g - w / 2);
+        for (const c of [0, 2]) pos[f + c] = pos[e + c] + (pos[f + c] - pos[e + c]) * 0.03;
+        rd.kind[A[j]] = rd.kind[A[j + 1]] = 4;
+        continue;
+      }
+      if (p === f || by[A[j + 2]]) continue;
       let dip = 0;
       for (const u of [0.25, 0.5, 0.75]) dip = Math.max(dip, pos[p + 1] + (pos[f + 1] - pos[p + 1]) * u + 0.03 - gnd(pos[p] + (pos[f] - pos[p]) * u, pos[p + 2] + (pos[f + 2] - pos[p + 2]) * u));
       if (dip > 0) { dip = Math.min(dip, 0.6); pos[f + 1] -= dip; pos[p + 1] -= dip; }
