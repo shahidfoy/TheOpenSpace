@@ -408,17 +408,41 @@ RUINS = json.loads(
 def giza_tombs():
     k = K('giza_tombs')
     R = random.Random(9)
+    def ruin(r):
+        h = R.uniform(2.6, 4.4)
+        k.prism(SAND3, r, -2.5, 0.7)
+        for a, b in zip(r, r[1:] + r[:1]):                         # its walls, standing to all heights, gone in places
+            L = math.dist(a, b)
+            n = max(1, round(L / 5.5))
+            if L < 1.5:
+                continue
+            for i in range(n):
+                t = R.uniform(0.3, 1.0)
+                if t < 0.38:
+                    continue
+                x, y = lerp(a[0], b[0], (i + 0.5) / n), lerp(a[1], b[1], (i + 0.5) / n)
+                k.box(R.choice((SAND, SAND2, SAND2, SAND3)), L / n + 0.5, R.uniform(1.3, 2.1), h * t + 0.6, x, y, 0.4, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])), 0.94)
+
     for t in TOMBS.split():
         x, y, w, d, a = (int(v) for v in t.split(','))
         h = min(5.0, 1.6 + 0.16 * min(w, d)) * R.uniform(0.7, 1.05)
         m = R.choice((SAND, SAND2, SAND2, SAND3))
+        if w * d > 900:                                            # (the great ones are temples: walls round open courts)
+            c, s = math.cos(math.radians(90 - a)), math.sin(math.radians(90 - a))
+            for f, g in ((1, 1), (0.62, 0.5)):
+                ruin([(x + px * c - py * s, y + px * s + py * c) for px, py in rect(w * f, d * g)])
+            continue
         with k.at(x, y, 0, 90 - a):
-            k.loft(m, [(rect(w, d), -2.5), (rect(w - 1.0, d - 1.0), h)], top=False)
-            k.face(R.choice((SAND, SAND2)), rect3(w - 1.0, d - 1.0, h), (0, 0, 1))
+            lo = [(px, py, -2.5) for px, py in rect(w, d)]          # (worn down: no two corners the same height)
+            up = [(px, py, h * R.uniform(0.55, 1.1)) for px, py in rect(w - 1.0, d - 1.0)]
+            for i in range(4):
+                a, b = lo[i], lo[(i + 1) % 4]
+                k.face(m, [a, b, up[(i + 1) % 4], up[i]], (a[0] + b[0], a[1] + b[1], 0))
+            t = R.choice((SAND, SAND2))
+            k.face(t, up[:3], (0, 0, 1))
+            k.face(t, [up[0], up[2], up[3]], (0, 0, 1))
     for r in RUINS:
-        r = ccw([tuple(p) for p in r])
-        h = R.uniform(2.2, 4.0)
-        k.prism(R.choice((SAND2, SAND3)), r, -2.5, h)
+        ruin(ccw([tuple(p) for p in r]))
     return k.done()
 
 
@@ -1256,6 +1280,24 @@ def minaret(k, x, y, h, r, stone, trim, balconies, base=9.0, sq=None, cone=LEAD)
         finial(k, h * 0.945, h * 0.055)
 
 
+def outbuilding(k, m, poly, h, x, y, r, n=8, deg=22.5, wins=0):
+    """A low stone annexe on the map's own outline, under a lead roof and a shallow dome."""
+    p = ccw(poly)
+    c = (sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p))
+    grow = lambda f: [(c[0] + (q[0] - c[0]) * f, c[1] + (q[1] - c[1]) * f) for q in p]
+    k.loft(m, [(p, -4), (p, h)], top=False)
+    k.loft(LEAD2, [(grow(1.05), h), (grow(1.05), h + 0.35), (grow(0.86), h + 1.1)], bottom=True)
+    with k.at(x, y, 0, deg):
+        k.lathe(m, [(r, h + 0.4), (r, h + 1.9)], n, smooth=False, top=False)
+        k.lathe(LEAD, [(r * 0.96, h + 1.8), (r * 1.05, h + 1.9)] + cap(r * 1.02, r * 0.6, h + 2.0, 5), 16)
+        finial(k, h + 2.0 + r * 0.6, 1.4)
+    for a, b in zip(p, p[1:] + p[:1]):
+        L = math.dist(a, b)
+        with k.at(*a, 0, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))):
+            for i in range(int(L / 3.4)):
+                k.panel(SHADE, 1.2, h * 0.5, h * 0.36, L * (i + 0.5) / int(L / 3.4), -0.06, h * 0.24, 4)
+
+
 def hagia_sophia():
     """+x runs down the nave to the apse (south-east); -y faces the square."""
     k = K('hagiasophia')
@@ -1314,15 +1356,22 @@ def hagia_sophia():
     # the domed tombs and the fountain's kiosk that lean on it
     for x, y, r, h in ((-33, -41, 7.5, 9), (56, 14.6, 7.0, 8)):
         k.lathe(stone, [(r, -4), (r, h)], 8, x, y, smooth=False)
-        k.lathe(LEAD, [(r * 1.06, h)] + cap(r * 0.98, r * 0.72, h + 0.4), 16, x, y)
+        k.lathe(LEAD, [(r * 0.96, h - 0.1), (r * 1.06, h)] + cap(r * 0.98, r * 0.72, h + 0.4), 16, x, y)
         finial(k, h + r * 0.72, 2, x, y)
+    # what else stands in its yard, all of it low and domed: the fountain, the school, the clock-keeper's house, a store
+    octo = lambda x, y, r: [(x + r * math.cos(math.radians(22.5 + 45 * i)), y + r * math.sin(math.radians(22.5 + 45 * i))) for i in range(8)]
+    outbuilding(k, stone, octo(-27.6, -54.0, 8.6), 5.2, -27.6, -54.0, 7.0)
+    outbuilding(k, stone, octo(-15.6, -77.7, 4.7), 3.6, -15.6, -77.7, 3.8)
+    outbuilding(k, stone, octo(-61.8, -67.2, 8.2), 5.4, -61.8, -67.2, 6.6)
+    outbuilding(k, stone, [(-42.4, -85.2), (-32.1, -86.0), (-33.0, -96.3), (-43.0, -95.7)], 5.0, -37.6, -90.8, 4.4)
+    outbuilding(k, stone, [(-68.1, -81.9), (-54.9, -84.1), (-57.0, -94.0), (-69.8, -91.6)], 4.8, -62.4, -87.9, 4.2)
     # the sultans' three tombs in its garden, eight-sided under lead domes
     for x, y, r in ((-5.9, -85.0, 10.6), (11.9, -71.9, 11.8), (35.5, -76.2, 11.8)):
         with k.at(x, y, 0, 22.5):
             k.lathe(stone, [(r, -4), (r, 12.4)], 8, smooth=False, top=False)
             k.lathe(LEAD2, [(r + 0.5, 12.4), (r + 0.5, 12.9), (r * 0.82, 13.6)], 8, smooth=False)
             k.lathe(stone, [(r * 0.8, 13), (r * 0.8, 16)], 16, smooth=False, top=False)
-            k.lathe(LEAD, [(r * 0.85, 16)] + cap(r * 0.82, r * 0.62, 16.2, 6), 20)
+            k.lathe(LEAD, [(r * 0.77, 15.9), (r * 0.85, 16)] + cap(r * 0.82, r * 0.62, 16.2, 6), 20)
             finial(k, 16 + r * 0.62, 2.6)
             for q in k.around(8, r * math.cos(math.pi / 8), 22.5):
                 for z, h, sp in ((1.4, 3.6, None), (6.6, 3.8, 2.6)):
@@ -1400,6 +1449,8 @@ def blue_mosque():
         for y in (28.6, -26.4):
             minaret(k, s * 32.0, y, 64, 1.9, st3, st2, (26, 35, 44), 11, 5.6)
         minaret(k, s * 31.4, y0 + 1.6, 55, 1.8, st3, st2, (24, 34), 10, 5.2)
+    # the sultan's pavilion at its corner: two low wings of the same grey stone
+    outbuilding(k, st2, [(-60, 22), (-60, 43), (-49, 43), (-49, 30), (-39, 30), (-39, 20), (-45, 20), (-45, 22)], 7.5, -54.5, 36.5, 4.2)
     return k.done()
 
 
@@ -1501,6 +1552,146 @@ def heaven():
     with k.at(0, -12.6, Z + 16.0):                                  # the name board under the top eaves
         k.box(blue, 1.8, 0.3, 2.6, bottom=True)
         k.panel(gold, 1.1, 1.9, None, 0, -0.2, 0.35)
+    return k.done()
+
+
+# ================================================================ Beijing: the three great halls of the Forbidden City (1420, 1695)
+# the outlines of their marble terrace, one list a tier, from OpenStreetMap
+THREE_HALLS = json.loads(
+    '[[[[-66.9,123.0],[-66.6,131.3],[-68.4,131.3],[-68.2,154.1],[64.2,153.3],[64.1,132.7],[62.2,132.7],[62.4,123.5],[57.3,123.7],[57.6,146.1],[-59.2,147.0]'
+    ',[-59.5,123.2]],[[63.7,-10.6],[33.5,-10.6],[33.4,19.6],[-33.4,19.9],[-33.5,-11.3],[-66.5,-10.7],[-66.7,-3.3],[-68.0,-3.3],[-67.1,43.3],[-38.2,42.9],[-'
+    '37.3,71.7],[-68.9,72.3],[-68.6,113.9],[-66.7,113.8],[-66.4,120.7],[-26.1,120.4],[-26.5,109.8],[26.3,109.5],[26.6,121.0],[62.3,120.8],[62.2,115.3],[64.'
+    '0,115.2],[63.5,73.1],[34.2,73.2],[34.2,43.8],[65.4,43.4],[65.3,-3.4],[63.4,-3.3]],[[-66.5,-12.5],[-33.5,-12.7],[-33.7,-19.5],[33.2,-19.8],[33.4,-12.9]'
+    ',[63.6,-12.9],[63.8,-20.7],[65.2,-20.8],[65.1,-39.6],[43.5,-39.8],[43.3,-76.4],[-44.7,-75.4],[-44.5,-40.6],[-68.3,-40.4],[-68.2,-21.2],[-66.8,-21.2]]]'
+    ',[[[-59.5,123.2],[-59.2,147.0],[57.6,146.1],[57.3,123.7],[52.8,123.8],[52.8,140.7],[-54.4,141.9],[-54.5,123.1]],[[-59.2,-12.7],[-33.5,-12.7],[-33.7,-1'
+    '9.5],[33.2,-19.8],[33.4,-12.9],[58.5,-12.7],[58.9,-34.3],[38.6,-34.1],[38.5,-67.0],[-38.4,-66.5],[-38.3,-35.3],[-59.0,-35.2]],[[-59.2,-10.9],[-59.0,37'
+    '.2],[-29.2,37.1],[-28.9,77.4],[-60.0,77.9],[-59.5,120.5],[-26.1,120.4],[-26.5,109.8],[26.3,109.5],[26.6,121.0],[57.2,121.0],[57.3,77.9],[26.6,77.9],[2'
+    '6.7,37.7],[58.8,37.1],[58.6,-10.9],[33.5,-10.6],[33.4,19.6],[-33.4,19.9],[-33.5,-11.3]]],[[[3.9,-59.2],[-32.7,-58.9],[-32.6,-27.8],[-53.3,-28.0],[-53.'
+    '2,-12.4],[-33.5,-12.7],[-33.7,-19.5],[33.2,-19.8],[33.4,-12.9],[53.5,-13.1],[53.5,-28.6],[32.9,-28.4],[32.8,-59.6]],[[-53.2,-11.1],[-52.7,32.0],[-23.0'
+    ',31.9],[-22.7,82.8],[-54.8,82.8],[-54.5,120.4],[-26.1,120.4],[-26.5,109.8],[26.3,109.5],[26.6,121.0],[52.7,121.1],[52.4,82.6],[21.2,82.7],[21.0,32.4],'
+    '[54.0,31.8],[53.6,-10.8],[33.5,-10.6],[33.4,19.6],[-33.4,19.9],[-33.5,-11.3]]]]')
+
+
+def forbidden_city():
+    """The Hall of Supreme Harmony, with the Halls of Central and of Preserving Harmony behind it on one marble terrace."""
+    k = K('forbidden')
+    marble, marble2, pave = M((0.7, 0.7, 0.68)), M((0.55, 0.55, 0.54)), M((0.5, 0.49, 0.47))
+    red, red2, gold = M((0.5, 0.17, 0.13)), M((0.36, 0.11, 0.09)), M((0.78, 0.58, 0.22))
+    tile, tile2, green = M((0.57, 0.43, 0.2)), M((0.43, 0.31, 0.15)), M((0.14, 0.33, 0.33))
+    Z = 8.7
+
+    def inside(x, y, P):
+        n = False
+        for (x0, y0), (x1, y1) in zip(P, P[1:] + P[:1]):
+            if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
+                n = not n
+        return n
+    for i, tier in enumerate(THREE_HALLS):
+        tier = tier + [rect(69, 41), rect(55, 30, (0, 123.4))] if i == 2 else tier   # (the halls' own floors)
+        z = i * 2.9
+        for j, P in enumerate(tier):
+            P = ccw([tuple(q) for q in P])
+            k.prism(marble2, P, z - (5 if not i else 0), z + 2.4, top=False)
+            k.prism(marble, P, z + 2.4, z + 2.9, top=False)
+            k.face(pave, [(x, y, z + 2.9) for x, y in P], (0, 0, 1))
+            for a, b in zip(P, P[1:] + P[:1]):                     # the balustrade, broken for the stairs
+                L = math.dist(a, b)
+                n = max(1, round(L / 6.5))
+                nx, ny = (b[1] - a[1]) / L, (a[0] - b[0]) / L
+                with k.at(*a, z + 2.9, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))):
+                    for q in range(n):
+                        t = (q + 0.5) / n
+                        x, y = lerp(a[0], b[0], t), lerp(a[1], b[1], t)
+                        if any(inside(x + nx * 2.2, y + ny * 2.2, o) for m, o in enumerate(tier) if m != j) or (abs(ny) > 0.7 and abs(x) < 14 and not -57 < y < 140):
+                            continue
+                        k.box(marble, 0.4, 0.4, 1.5, L * q / n + 0.2, 0.25, 0)
+                        k.box(marble, L / n - 0.4, 0.2, 0.95, L * t + 0.2, 0.25, 0)
+        k.box(marble2, (134, 117, 106)[i], 5, 2.9 + (5 if not i else 0), 0, -12, z - (5 if not i else 0) - 0.01)   # (the seam between two outlines)
+    # the long stairs, south and north: the emperor's way between two others
+    for y0, d in ((-58.5, -1), (141, 1)):
+        for x, w in ((0.6, 9.0), (-10.3, 5.0), (11.3, 5.0)):
+            for i in range(20):
+                k.box(marble if i % 2 else marble2, w, 1.75, 1.6, x, y0 + d * (1.6 * i + 0.8), Z - 0.435 * (i + 1) - 1.6)
+        for x in (-13.1, -5.9, 7.1, 14.1):
+            k.beam(marble, (x, y0, Z + 0.35), (x, y0 + d * 32, 0.35), 0.45, 0.9)
+
+    def body(w, d, z0, z1, nx, ny, doors):
+        """Red columns in a row round red walls; latticed doors between them on the sides named."""
+        k.box(red2, w - 1.4, d - 1.4, z1 - z0, 0, 0, z0)
+        for q in range(4):
+            a, e, n = (w, d, nx) if q % 2 == 0 else (d, w, ny)
+            with k.at(deg=90 * q):
+                for i in range(n + 1):
+                    k.cyl(red, 0.5, z0, z1, (i / n - 0.5) * (a - 1.0), -e / 2 + 0.3, 8, top=False)
+                k.panel(green, a, 1.5, None, 0, -e / 2 + 0.28, z1 - 1.5)
+                k.panel(gold, a, 0.25, None, 0, -e / 2 + 0.22, z1 - 1.7)
+                if q in doors:
+                    b = (a - 1.0) / n
+                    for i in range(n):
+                        for s in (-1, 1):
+                            x = (i + 0.5 - n / 2) * b + s * b * 0.21
+                            k.panel(red, b * 0.38, z1 - z0 - 2.3, None, x, -e / 2 + 0.62, z0 + 0.2)
+                            k.panel(gold, b * 0.27, (z1 - z0) * 0.36, None, x, -e / 2 + 0.56, z0 + (z1 - z0) * 0.34)
+                            k.panel(red2, b * 0.21, (z1 - z0) * 0.32, None, x, -e / 2 + 0.52, z0 + (z1 - z0) * 0.36)
+
+    def ribs(w0, d0, z0, w1, d1, z1, step):
+        """The runs of round tiles down each slope."""
+        g = lambda t: 0.62 * t + 0.38 * t * t
+        f = lambda t: z0 + (z1 - z0) * lerp(g(int(t * 2.999) / 3), g((int(t * 2.999) + 1) / 3), t * 3 - int(t * 2.999)) + 0.1   # (the roof's own three flats)
+        for q in range(4):
+            a0, e0, a1, e1 = (w0, d0, w1, d1) if q % 2 == 0 else (d0, w0, d1, w1)
+            n = int(a0 * 0.9 / step)
+            with k.at(deg=90 * q):
+                for i in range(n):
+                    x = (i - (n - 1) / 2) * step
+                    top = min(1.0, (a0 / 2 - abs(x)) / max(0.01, (a0 - a1) / 2)) if abs(x) > a1 / 2 else 1.0
+                    ts = [0.02] + [q for q in (1 / 3, 2 / 3) if q < top - 0.03] + [top]
+                    for t, u in zip(ts, ts[1:]):
+                        k.face(tile2, [(x - 0.13, -lerp(e0, e1, t) / 2 - 0.05, f(t)), (x + 0.13, -lerp(e0, e1, t) / 2 - 0.05, f(t)), (x + 0.13, -lerp(e0, e1, u) / 2 - 0.05, f(u)), (x - 0.13, -lerp(e0, e1, u) / 2 - 0.05, f(u))], (0, -1, 1))
+
+    def roof(w0, d0, z0, w1, d1, z1, wall, lift=1.0, step=2.5):
+        eaves(k, tile, tile2, green, w0, d0, z0, w1, d1, z1, lift, 6, 3, 0.6, wall)
+        ribs(w0, d0, z0, w1, d1, z1, step)
+
+    def ridge(L, z):
+        k.box(tile2, L, 0.9, 1.0, 0, 0, z - 0.2)
+        for s in (-1, 1):                                          # the dragons that bite its ends
+            k.box(tile, 1.5, 0.9, 2.6, s * L / 2, 0, z - 0.2, taper=0.7)
+            k.box(tile2, 0.9, 0.7, 0.8, s * (L / 2 - 0.9), 0, z + 1.9)
+    # the Hall of Supreme Harmony
+    k.box(marble, 64, 37, 0.8, 0, 0, Z)
+    body(60, 32.5, Z + 0.8, Z + 9.0, 11, 5, (0, 2))
+    roof(67, 39.4, Z + 9.0, 54, 26.4, Z + 13.4, (58, 30.5))
+    body(53.4, 25.8, Z + 13.2, Z + 17.2, 11, 5, ())
+    roof(60.2, 32.6, Z + 17.4, 33, 0.8, Z + 27.4, (51, 23.6), 1.2)
+    ridge(33, Z + 27.4)
+    with k.at(0, -13.4, Z + 14.0):
+        k.box(M((0.12, 0.2, 0.4)), 2.6, 0.4, 2.8, bottom=True)
+        k.panel(gold, 1.6, 1.9, None, 0, -0.26, 0.45)
+    # the Hall of Central Harmony, square under a gold ball
+    with k.at(0, 64.5, 0):
+        k.box(marble, 24, 24, 0.7, 0, 0, Z)
+        body(21.6, 21.6, Z + 0.7, Z + 7.4, 5, 5, (0, 1, 2, 3))
+        roof(27, 27, Z + 7.6, 1.6, 1.6, Z + 17.4, (20, 20), 1.0)
+        k.lathe(gold, [(1.2, Z + 17.2), (1.3, Z + 17.9), (0.7, Z + 18.2), (1.1, Z + 19.0), (0.9, Z + 19.8), (0.1, Z + 20.6)], 12)
+    # the Hall of Preserving Harmony
+    with k.at(0, 123.4, 0):
+        k.box(marble, 50, 25, 0.8, 0, 0, Z)
+        body(46, 21.5, Z + 0.8, Z + 7.6, 9, 4, (0, 2))
+        roof(53, 27.6, Z + 7.6, 41, 16, Z + 11.4, (44, 19.5))
+        body(40.4, 15.4, Z + 11.2, Z + 14.4, 9, 4, ())
+        roof(46.6, 21.6, Z + 14.6, 31, 0.8, Z + 22.8, (38, 13.4), 1.1)
+        ridge(31, Z + 22.8)
+    # the red walls either side that shut the inner court off
+    for y in (0, 123.4):
+        for s in (-1, 1):
+            x0, x1 = (34, 51) if y == 0 else (27.5, 52)
+            k.box(red, x1 - x0, 1.6, 5.6, s * (x0 + x1) / 2, y, Z - 0.5)
+            k.gable(tile, x1 - x0, 2.8, 1.4, s * (x0 + x1) / 2, y, Z + 5.1)
+    # bronze censers and the two great vats before the first hall
+    for s in (-1, 1):
+        for i in range(4):
+            k.lathe(tile2, [(0.3, Z), (0.9, Z + 0.7), (0.8, Z + 1.4), (0.3, Z + 1.7), (0.7, Z + 2.2), (0.1, Z + 2.8)], 8, s * (9 + i * 6), -30 - i * 0.5)
     return k.done()
 
 
@@ -1721,8 +1912,8 @@ def wat_arun():
 def angkor():
     """Angkor Wat, facing west: three galleries one above and inside the other, and five lotus-bud towers on the topmost."""
     k = K('angkor')
-    st, st2, st3 = M((0.45, 0.42, 0.36)), M((0.37, 0.35, 0.31)), M((0.29, 0.28, 0.26))
-    pale, earth = M((0.52, 0.48, 0.41)), M((0.5, 0.44, 0.35))
+    st, st2, st3 = M((0.47, 0.45, 0.41)), M((0.39, 0.38, 0.355)), M((0.3, 0.295, 0.28))
+    pale, earth = M((0.54, 0.51, 0.46)), M((0.45, 0.43, 0.37))
 
     def extrude(m, q, L, out=True):
         """The profile q (y, z) drawn out along x."""
@@ -2342,101 +2533,108 @@ def hassan():
 def petra():
     """Al-Khazneh, cut into its cliff: the porch of six columns, the broken pediment and the round tholos over it."""
     k = K('petra')
-    rock, rock2, rock3 = M((0.6, 0.41, 0.32)), M((0.5, 0.32, 0.25)), M((0.67, 0.49, 0.38))
-    cut, cut2, dark = M((0.69, 0.5, 0.4)), M((0.56, 0.38, 0.3)), M((0.2, 0.12, 0.1))
+    rock, rock2, rock3 = M((0.52, 0.4, 0.33)), M((0.46, 0.34, 0.28)), M((0.57, 0.45, 0.37))
+    cut, cut2, dark = M((0.63, 0.49, 0.4)), M((0.51, 0.38, 0.31)), M((0.2, 0.12, 0.1))
     R = random.Random(11)
-    # the cliff: towers of rock in sloping bands, a clean bay cut in the front of it
-    W, B = 13.0, 5.0                                                # half the bay's width; how deep it is cut
-    H = 47.0
-    zs = [-8 + 55 * i / 11 for i in range(12)]
-    xs = [-34, -29, -24, -19.5, -16, -W]
+    # the cliff: a mass of weathered sandstone in soft bands, running back into the hill on the left and falling away on
+    # the right; a clean bay cut in the front of it, its floor FL above the slope's own middle
+    W, B, FL, LOW, BROW = 13.0, 5.0, 3.4, -16.0, 44.0                # half the bay's width; how deep it is cut; ...
+    xs = [-74, -70, -63, -56, -50, -44, -38, -33, -28, -23, -18, -W, -7, 0, 7, W, 18, 23, 28, 33, 38, 43, 47, 50]
+    tops = [(-74, 16), (-63, 30), (-50, 40), (-38, 44), (-28, 52), (-13, 54), (0, 55), (13, 53), (23, 50), (33, 38), (43, 24), (50, -6)]
+    lev = [LOW, -8, -2, 4, 10, 16, 21, 27, 33, 38.5, BROW]
+    cols = []
+    for i, x in enumerate(xs):
+        bay = abs(x) <= W
+        h = prof(tops, x) + (R.uniform(-1, 1) if bay else (-2.4, 2.8, 1.6, -1.8, 0.6, 3.2, -0.6)[i % 7])
+        y0 = -1.0 if bay else (1.6, -2.4, -0.8, 2.6, 0.2, -2.8, -1.4)[i % 7] + max(0, abs(x) - 26) * (0.16 if x < 0 else 0.5)
+        side = max(0, abs(x) - 40) * 0.12
+        q = []
+        for z in lev:
+            zz = z if bay else lerp(LOW, h - 5, (z - LOW) / (BROW - LOW))
+            q.append((x, y0 + max(0, zz) * 0.05 + (0 if bay else R.uniform(-0.7, 0.7)), zz))
+        y1 = q[-1][1]
+        q += [(x * 0.99, y1 + 0.8, h - 2.4), (x * 0.98, y1 + 3.6, h), (x * 0.96, y1 + 13, h + 2.5), (x * 0.95, y1 + 26 - side, h - 1), (x * 0.94, y1 + 38 - side * 2, h - 13), (x * 0.94, y1 + 46 - side * 3, LOW)]
+        cols.append(q)
+    tones = (rock2, rock2, rock, rock, rock3, rock, rock, rock2, rock, rock3, rock3, rock3, rock, rock, rock, rock2)
+    for c, d in zip(cols, cols[1:]):
+        inside = abs(c[0][0]) <= W and abs(d[0][0]) <= W
+        for j in range(len(c) - 1):
+            if inside and j < len(lev) - 1:
+                continue
+            out = (0, -1, 0.2) if j < len(lev) + 1 else (0, 0, 1) if j < len(lev) + 3 else (0, 1, 0.3)
+            k.face(tones[j], [c[j], d[j], d[j + 1], c[j + 1]], out)
+    for q, s in ((cols[0], -1), (cols[-1], 1)):
+        k.face(rock2, q, (s, 0, 0))
+    for q in cols:                                                  # the bay's sides, and the brow over it
+        if abs(q[0][0]) == W:
+            for j in range(len(lev) - 1):
+                a, b = q[j], q[j + 1]
+                k.face(cut2, [a, (a[0], B, a[2]), (b[0], B, b[2]), b], (-a[0], 0, 0))
+    m = len(lev) - 1
+    for c, d in zip(cols, cols[1:]):
+        if abs(c[0][0]) <= W and abs(d[0][0]) <= W:
+            k.face(cut2, [c[m], d[m], (d[m][0], B, BROW), (c[m][0], B, BROW)], (0, 0, -1))
+    # the smooth back of the bay; a broad flight cut in the rock down to the valley's path
+    k.face(cut, [(-W, B, -4), (W, B, -4), (W, B, BROW), (-W, B, BROW)], (0, -1, 0))
+    k.box(cut2, 2 * W, 6.2, 8.0, 0, 2.3, FL - 7.4)
+    for i in range(28):
+        z = FL + 0.6 - 0.43 * (i + 1)
+        k.box(rock3 if i % 2 else rock, 30, 1.6, 1.4, 1, -1.5 - 0.8 * i, z - 1.4)
+    for x in (-15, 17):                                              # its rough shoulders
+        for i in range(6):
+            k.box(rock2, 3.4, 4.2, 9, x + R.uniform(-0.5, 0.5), -2.6 - 3.9 * i, FL - 0.4 - 1.95 * i - 8.0, R.uniform(-8, 8), 0.86)
 
-    def crag(sx, seed):
-        r = random.Random(seed)
-        amp = [r.uniform(-1.6, 1.6) for _ in xs]
-        rows = []
-        for j, z in enumerate(zs):
-            lean = max(0, z) * 0.06
-            rows.append([(sx * x, (-1.0 if i == len(xs) - 1 else amp[i] + r.uniform(-0.6, 0.6)) + lean + (0 if i == len(xs) - 1 else abs(x + W) * 0.12), z) for i, x in enumerate(xs)])
-        for j in range(len(rows) - 1):
-            m = (rock, rock2, rock, rock3)[j % 4]
-            for i in range(len(xs) - 1):
-                k.face(m, [rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]], (0, -1, 0))
-            a, b = rows[j][-1], rows[j + 1][-1]
-            k.face(cut2, [a, (a[0], B, a[2]), (b[0], B, b[2]), b], (1 if a[0] < 0 else -1, 0, 0))
-            a, b = rows[j][0], rows[j + 1][0]
-            k.face(m, [a, (a[0] * 0.93, 24, a[2]), (b[0] * 0.93, 24, b[2]), b], (1 if a[0] > 0 else -1, 0, 0))
-        return rows[-1]
-    L, Rr = crag(1, 3), crag(-1, 7)
-    # the brow over the bay
-    top = [(x, -1.0 + 0.06 * 41 + (0.9 if i % 2 else 0), 0) for i, x in enumerate((-13, -8, -3, 3, 8, 13))]
-    for a, b in zip(top, top[1:]):
-        k.face(rock3, [(a[0], a[1], 40.6), (b[0], b[1], 40.6), (b[0], b[1], 47), (a[0], a[1], 47)], (0, -1, 0))
-        k.face(cut2, [(a[0], a[1], 40.6), (b[0], b[1], 40.6), (b[0], B, 40.6), (a[0], B, 40.6)], (0, 0, -1))
-    edge = [(p[0], p[1]) for p in L] + [(p[0], p[1]) for p in top] + [(p[0], p[1]) for p in Rr[::-1]]
-    crown = [(x * 0.8, max(y, 0) + 7, 51 + R.uniform(-1.5, 2.5)) for x, y in edge]
-    for i in range(len(edge) - 1):
-        a, b = edge[i], edge[i + 1]
-        k.face(rock if i % 2 else rock2, [(a[0], a[1], 47), (b[0], b[1], 47), crown[i + 1], crown[i]], (0, -1, 1))
-        k.face(rock, [crown[i], crown[i + 1], (crown[i + 1][0], 24, 50), (crown[i][0], 24, 50)], (0, 0, 1))
-    for s in (0, -1):
-        e, c = edge[s], crown[s]
-        k.face(rock2, [(e[0], e[1], 47), c, (c[0], 24, 50), (e[0] * 0.93, 24, 47)], (e[0], 0, 0))
-    k.face(rock2, [(-31.6, 24, -8), (31.6, 24, -8), (31.6, 24, 47), (27, 24, 50), (-27, 24, 50), (-31.6, 24, 47)], (0, 1, 0))
-    # the smooth back of the bay
-    k.face(cut, [(-W, B, -4), (W, B, -4), (W, B, 40.6), (-W, B, 40.6)], (0, -1, 0))
-    k.box(cut2, 2 * W, 6, 4.6, 0, 2.4, -4)
-
-    def column(x, y, z, h, r, m=cut):
-        k.lathe(m, [(r * 1.4, z), (r * 1.4, z + 0.35), (r * 1.05, z + 0.6), (r, z + 0.8), (r * 0.88, z + h - 1.7)], 12, x, y, top=False)
-        k.lathe(cut2, [(r * 0.9, z + h - 1.7), (r * 1.25, z + h - 1.1), (r * 1.15, z + h - 1.0), (r * 1.5, z + h - 0.3)], 10, x, y)
-        k.box(m, r * 3, r * 3, 0.3, x, y, z + h - 0.3, bottom=True)
-    # below: six columns, the porch behind the middle four, the door in its shade
-    C = [-11.2, -6.6, -2.7, 2.7, 6.6, 11.2]
-    for i, x in enumerate(C):
-        column(x, 0.6 if 0 < i < 5 else 1.6, 0.6, 12.6, 0.82)
-    k.box(cut, 5.2, 3.6, 12.6, -10.9, 3.4, 0.6)
-    k.box(cut, 5.2, 3.6, 12.6, 10.9, 3.4, 0.6)
-    k.face(cut2, [(-8.3, 4.6, 0.6), (8.3, 4.6, 0.6), (8.3, 4.6, 13.2), (-8.3, 4.6, 13.2)], (0, -1, 0))
-    k.panel(cut, 4.6, 9.6, None, 0, 4.5, 0.6)
-    k.panel(dark, 3.2, 8.2, None, 0, 4.4, 0.6)
-    for s in (-1, 1):
-        k.panel(dark, 1.7, 5.4, None, s * 6.0, 4.5, 0.6)
-        k.lathe(cut2, [(0.7, 3.4), (0.55, 5.0), (0.85, 6.6), (0.4, 7.6), (0.5, 8.3), (0.1, 8.9)], 8, s * 10.9, 1.6)      # worn riders between the outer columns
-    k.box(cut, 25.2, 3.6, 1.0, 0, 2.0, 13.2, bottom=True)
-    k.box(cut2, 24.8, 3.4, 1.5, 0, 2.1, 14.2)
-    for i in range(12):
-        k.box(cut, 0.7, 0.3, 0.9, (i - 5.5) * 2.0, 0.35, 14.5, bottom=True)
-    k.box(cut, 25.8, 4.2, 0.7, 0, 1.9, 15.7, bottom=True)
-    with k.at(0, 1.2, 16.4):                                        # the low pediment
-        k.face(cut2, [(-8.4, 0, 0), (8.4, 0, 0), (0, 0, 2.9)], (0, -1, 0))
+    with k.at(z=FL):
+        def column(x, y, z, h, r, m=cut):
+            k.lathe(m, [(r * 1.4, z), (r * 1.4, z + 0.35), (r * 1.05, z + 0.6), (r, z + 0.8), (r * 0.88, z + h - 1.7)], 12, x, y, top=False)
+            k.lathe(cut2, [(r * 0.9, z + h - 1.7), (r * 1.25, z + h - 1.1), (r * 1.15, z + h - 1.0), (r * 1.5, z + h - 0.3)], 10, x, y)
+            k.box(m, r * 3, r * 3, 0.3, x, y, z + h - 0.3, bottom=True)
+        # below: six columns, the porch behind the middle four, the door in its shade
+        C = [-11.2, -6.6, -2.7, 2.7, 6.6, 11.2]
+        for i, x in enumerate(C):
+            column(x, 0.6 if 0 < i < 5 else 1.6, 0.6, 12.6, 0.82)
+        k.box(cut, 5.2, 3.6, 12.6, -10.9, 3.4, 0.6)
+        k.box(cut, 5.2, 3.6, 12.6, 10.9, 3.4, 0.6)
+        k.face(cut2, [(-8.3, 4.6, 0.6), (8.3, 4.6, 0.6), (8.3, 4.6, 13.2), (-8.3, 4.6, 13.2)], (0, -1, 0))
+        k.panel(cut, 4.6, 9.6, None, 0, 4.5, 0.6)
+        k.panel(dark, 3.2, 8.2, None, 0, 4.4, 0.6)
         for s in (-1, 1):
-            k.beam(cut, (s * 8.9, -0.4, 0.2), (0, -0.4, 3.2), 1.6, 0.6)
-        k.lathe(cut, [(0.5, 2.9), (0.8, 3.5), (0.2, 4.6)], 8)
-    k.box(cut2, 25.0, 3.4, 3.4, 0, 3.0, 16.4)
-    k.box(cut, 25.6, 3.8, 0.6, 0, 2.9, 19.6, bottom=True)
-    # above: the tholos between two halves of a broken pediment
-    U = 20.2
-    for s in (-1, 1):
-        for x in (6.3, 11.3):
-            column(s * x, 2.2, U, 9.6, 0.62)
-        k.box(cut2, 6.4, 2.6, 9.6, s * 8.8, 4.4, U)
-        k.lathe(cut, [(0.8, U + 1), (0.6, U + 2.6), (0.95, U + 4.4), (0.5, U + 5.6), (0.55, U + 6.4), (0.1, U + 7.0)], 8, s * 8.8, 2.8)
-        k.box(cut, 7.4, 3.8, 1.7, s * 8.8, 3.0, U + 9.6, bottom=True)
-        k.box(cut2, 7.8, 4.2, 0.5, s * 8.8, 2.9, U + 11.3, bottom=True)
-        for y in (0.9,):
-            k.face(cut2, [(s * 12.6, y + 0.3, U + 11.8), (s * 5.0, y + 0.3, U + 11.8), (s * 5.0, y + 0.3, U + 15.0)], (0, -1, 0))
-            k.beam(cut, (s * 12.9, 2.6, U + 12.0), (s * 4.9, 2.6, U + 15.3), 4.0, 0.6)
-        k.face(cut2, [(s * 5.0, 1.2, U + 11.8), (s * 5.0, B, U + 11.8), (s * 5.0, B, U + 15.0), (s * 5.0, 1.2, U + 15.0)], (-s, 0, 0))
-        k.lathe(cut, [(0.7, U + 15.2), (0.4, U + 16.0), (0.7, U + 16.6), (0.1, U + 17.2)], 8, s * 10.6, 2.6)
-    k.lathe(cut2, [(2.7, U), (2.7, U + 9.6)], 16, 0, 3.0, top=False)
-    for i in range(6):
-        a = math.pi * (1 + (i + 0.5) / 6)
-        column(3.2 * math.cos(a), 3.0 + 3.2 * math.sin(a), U, 9.6, 0.42)
-    k.lathe(cut, [(3.9, U + 9.6), (3.9, U + 11.2), (4.3, U + 11.4), (4.3, U + 11.9)], 20, 0, 3.0, smooth=False)
-    k.lathe(cut, [(4.2, U + 11.9), (3.0, U + 13.6), (1.6, U + 15.2), (0.8, U + 16.2)], 20, 0, 3.0)
-    k.lathe(cut2, [(1.1, U + 16.2), (0.7, U + 16.7), (1.25, U + 17.6), (1.2, U + 18.6), (0.5, U + 19.3), (0.1, U + 20.0)], 12, 0, 3.0)   # the urn
-    k.lathe(cut, [(0.7, U + 1.2), (0.55, U + 3.2), (0.8, U + 4.8), (0.35, U + 5.9), (0.45, U + 6.7), (0.1, U + 7.4)], 8, 0, -0.1)
+            k.panel(dark, 1.7, 5.4, None, s * 6.0, 4.5, 0.6)
+            k.lathe(cut2, [(0.7, 3.4), (0.55, 5.0), (0.85, 6.6), (0.4, 7.6), (0.5, 8.3), (0.1, 8.9)], 8, s * 10.9, 1.6)      # worn riders between the outer columns
+        k.box(cut, 25.2, 3.6, 1.0, 0, 2.0, 13.2, bottom=True)
+        k.box(cut2, 24.8, 3.4, 1.5, 0, 2.1, 14.2)
+        for i in range(12):
+            k.box(cut, 0.7, 0.3, 0.9, (i - 5.5) * 2.0, 0.35, 14.5, bottom=True)
+        k.box(cut, 25.8, 4.2, 0.7, 0, 1.9, 15.7, bottom=True)
+        with k.at(0, 1.2, 16.4):                                        # the low pediment
+            k.face(cut2, [(-8.4, 0, 0), (8.4, 0, 0), (0, 0, 2.9)], (0, -1, 0))
+            for s in (-1, 1):
+                k.beam(cut, (s * 8.9, -0.4, 0.2), (0, -0.4, 3.2), 1.6, 0.6)
+            k.lathe(cut, [(0.5, 2.9), (0.8, 3.5), (0.2, 4.6)], 8)
+        k.box(cut2, 25.0, 3.4, 3.4, 0, 3.0, 16.4)
+        k.box(cut, 25.6, 3.8, 0.6, 0, 2.9, 19.6, bottom=True)
+        # above: the tholos between two halves of a broken pediment
+        U = 20.2
+        for s in (-1, 1):
+            for x in (6.3, 11.3):
+                column(s * x, 2.2, U, 9.6, 0.62)
+            k.box(cut2, 6.4, 2.6, 9.6, s * 8.8, 4.4, U)
+            k.lathe(cut, [(0.8, U + 1), (0.6, U + 2.6), (0.95, U + 4.4), (0.5, U + 5.6), (0.55, U + 6.4), (0.1, U + 7.0)], 8, s * 8.8, 2.8)
+            k.box(cut, 7.4, 3.8, 1.7, s * 8.8, 3.0, U + 9.6, bottom=True)
+            k.box(cut2, 7.8, 4.2, 0.5, s * 8.8, 2.9, U + 11.3, bottom=True)
+            for y in (0.9,):
+                k.face(cut2, [(s * 12.6, y + 0.3, U + 11.8), (s * 5.0, y + 0.3, U + 11.8), (s * 5.0, y + 0.3, U + 15.0)], (0, -1, 0))
+                k.beam(cut, (s * 12.9, 2.6, U + 12.0), (s * 4.9, 2.6, U + 15.3), 4.0, 0.6)
+            k.face(cut2, [(s * 5.0, 1.2, U + 11.8), (s * 5.0, B, U + 11.8), (s * 5.0, B, U + 15.0), (s * 5.0, 1.2, U + 15.0)], (-s, 0, 0))
+            k.lathe(cut, [(0.7, U + 15.2), (0.4, U + 16.0), (0.7, U + 16.6), (0.1, U + 17.2)], 8, s * 10.6, 2.6)
+        k.lathe(cut2, [(2.7, U), (2.7, U + 9.6)], 16, 0, 3.0, top=False)
+        for i in range(6):
+            a = math.pi * (1 + (i + 0.5) / 6)
+            column(3.2 * math.cos(a), 3.0 + 3.2 * math.sin(a), U, 9.6, 0.42)
+        k.lathe(cut, [(3.9, U + 9.6), (3.9, U + 11.2), (4.3, U + 11.4), (4.3, U + 11.9)], 20, 0, 3.0, smooth=False)
+        k.lathe(cut, [(4.2, U + 11.9), (3.0, U + 13.6), (1.6, U + 15.2), (0.8, U + 16.2)], 20, 0, 3.0)
+        k.lathe(cut2, [(1.1, U + 16.2), (0.7, U + 16.7), (1.25, U + 17.6), (1.2, U + 18.6), (0.5, U + 19.3), (0.1, U + 20.0)], 12, 0, 3.0)   # the urn
+        k.lathe(cut, [(0.7, U + 1.2), (0.55, U + 3.2), (0.8, U + 4.8), (0.35, U + 5.9), (0.45, U + 6.7), (0.1, U + 7.4)], 8, 0, -0.1)
     return k.done()
 
 
@@ -2516,7 +2714,7 @@ def great_wall():
 
 
 # ---------------------------------------------------------------- the lot
-LANDMARKS = [khufu, khafre, menkaure, giza_tombs, sphinx, taj, opera, harbour, burj_al_arab, marina_bay_sands, merlion, skytree, taipei101, oriental_pearl, hagia_sophia, blue_mosque, heaven, torii, dome_rock, wat_arun, angkor, osaka_castle, n_seoul, gateway, india_gate, hassan, petra, great_wall]
+LANDMARKS = [khufu, khafre, menkaure, giza_tombs, sphinx, taj, opera, harbour, burj_al_arab, marina_bay_sands, merlion, skytree, taipei101, oriental_pearl, hagia_sophia, blue_mosque, heaven, forbidden_city, torii, dome_rock, wat_arun, angkor, osaka_castle, n_seoul, gateway, india_gate, hassan, petra, great_wall]
 
 
 def export():
