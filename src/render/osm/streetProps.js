@@ -613,7 +613,7 @@ export class StreetProps {
       const r = [cx, cy]; cx += w + 2; rowH = Math.max(rowH, h); return r;
     };
     let M = null;
-    const quad = (p0, p1, p2, p3, n, r, w, h) => { // corners: bottom-left, bottom-right, top-right, top-left (tile space)
+    const quad = (p0, p1, p2, p3, n, r, w, h, both) => { // corners: bottom-left, bottom-right, top-right, top-left (tile space)
       const s = pos.length / 3;
       for (const p of [p0, p1, p2, p3]) { tv.set(p[0], p[1], p[2]).applyMatrix4(M); pos.push(tv.x, tv.y, tv.z); }
       tv.set(n[0], n[1], n[2]).transformDirection(M);
@@ -621,6 +621,7 @@ export class StreetProps {
       const u0 = r[0] / cv.width, u1 = (r[0] + w) / cv.width, v0 = 1 - (r[1] + h) / cv.height, v1 = 1 - r[1] / cv.height;
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
       idx.push(s, s + 1, s + 2, s, s + 2, s + 3);
+      if (both) idx.push(s, s + 2, s + 1, s, s + 3, s + 2);
     };
     // a sign sticking out from the wall, d0 to d1 from it, read from up and down the street: a face each way, a little
     // apart (back to back in one plane, one of them always showed through the other, its lettering reversed)
@@ -632,6 +633,7 @@ export class StreetProps {
       const e0 = [r[0] + 1, r[1] + 1];
       quad(B(d1, yb, -T), B(d1, yb, T), B(d1, yt, T), B(d1, yt, -T), [-tz, 0, tx], e0, 1, 1);
       quad(B(d0, yb, T), B(d1, yb, T), B(d1, yb, -T), B(d0, yb, -T), [0, -1, 0], e0, 1, 1);
+      quad(B(d0, yt, -T), B(d1, yt, -T), B(d1, yt, T), B(d0, yt, T), [0, 1, 0], e0, 1, 1);
     };
     // what holds a sign that hangs clear of the balconies: two dark arms from the wall
     const dark = place(4, 4);
@@ -768,8 +770,8 @@ export class StreetProps {
           for (const side of [-1, 1]) {
             const a0 = side * (w / 2 + 0.45), yb4 = y0 + 2.85;
             const B = (al, d, y) => [s.x + tx * (a0 + al) + s.nx * d, y, s.z + tz * (a0 + al) + s.nz * d];
-            quad(B(-D / 2, 0.55, yb4), B(D / 2, 0.55, yb4), B(D / 2, 0.55, yb4 + D), B(-D / 2, 0.55, yb4 + D), [s.nx, 0, s.nz], rbk, pb, pb);
-            quad(B(0, 0.2, yb4), B(0, 0.9, yb4), B(0, 0.9, yb4 + D), B(0, 0.2, yb4 + D), [tx, 0, tz], rbk, pb, pb);
+            quad(B(-D / 2, 0.55, yb4), B(D / 2, 0.55, yb4), B(D / 2, 0.55, yb4 + D), B(-D / 2, 0.55, yb4 + D), [s.nx, 0, s.nz], rbk, pb, pb, true);
+            quad(B(0, 0.2, yb4), B(0, 0.9, yb4), B(0, 0.9, yb4 + D), B(0, 0.2, yb4 + D), [tx, 0, tz], rbk, pb, pb, true);
           }
         }
       }
@@ -781,7 +783,7 @@ export class StreetProps {
         if (ra) {
           for (let i = 0; i < aw; i += 8) { ctx.fillStyle = (i / 8) % 2 ? c2 : c1; ctx.fillRect(ra[0] + i, ra[1], Math.min(8, aw - i), ah); }
           const ay = y0 + 3.2, a0 = -(w + 0.6) / 2, a1 = (w + 0.6) / 2;
-          quad(X(a0, ay - 0.55, 1.4), X(a1, ay - 0.55, 1.4), X(a1, ay, 0.1), X(a0, ay, 0.1), [s.nx * 0.4, 0.92, s.nz * 0.4], ra, aw, ah);
+          quad(X(a0, ay - 0.55, 1.4), X(a1, ay - 0.55, 1.4), X(a1, ay, 0.1), X(a0, ay, 0.1), [s.nx * 0.4, 0.92, s.nz * 0.4], ra, aw, ah, true);
         }
       }
       // a round projecting sign: pictogram for what the shop is, seen from up and down the street
@@ -855,8 +857,9 @@ export class StreetProps {
   }
   hangSigns({ geo, tex }) {
     // (one material for every set of signs, only its picture changes: a new one each time had its shaders compiled again,
-    // 45 ms at every rebuild)
-    const mat = (this.signMat ||= propMaterial(this.U, this.ramp, { map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, side: THREE.DoubleSide }, 'osm-sign'));
+    // 45 ms at every rebuild). One-sided, as the walls are: with the camera behind a wall its board stood in the air, the
+    // name back to front
+    const mat = (this.signMat ||= propMaterial(this.U, this.ramp, { map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, shadowSide: THREE.DoubleSide }, 'osm-sign'));
     mat.alphaTest = 0.5; // round signs are cut out of their squares
     mat.map = mat.emissiveMap = tex;
     const m = new THREE.Mesh(geo, mat);
