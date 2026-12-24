@@ -2365,7 +2365,9 @@ function shoreEase(vt, urban, S) {
     if (d > REACH) continue;
     const p = d <= 0 ? 1 : (1 - sm(0, REACH, d)) * Math.max(beach, 1 - sm(0.35, 0.75, town(i, j)));
     out[(j * n + i) * 2] = Math.round(p * 255);
-    out[(j * n + i) * 2 + 1] = Math.round(Math.min(3, Math.max(0, -d) * cell * 0.15) * 80);
+    // (from a third of a cell out: begun at the shoreline itself, the straight run between two points had the ground
+    // down under the water before the water began, and you saw in under its edge)
+    out[(j * n + i) * 2 + 1] = Math.round(Math.min(3, Math.max(0, -d - 0.35) * cell * 0.15) * 80);
     any ||= p > 0;
   }
   return any ? out : null;

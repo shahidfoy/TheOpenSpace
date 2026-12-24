@@ -152,6 +152,7 @@ function sampleH(s, u, v) {
 const SUB = 256 / SEG, SN = 257;
 function takeShore(t, shore) {
   if (!shore || t.shore === shore) return;
+const SHORE_Y = 0.2; // how high the ground stands at the shoreline: just over the still water, so the two always meet
   t.shore = shore;
   const C = (t.shoreCells = new Uint8Array(SEG * SEG));
   for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
@@ -174,7 +175,7 @@ function gridH(h, u, v) {
 // the ground at point (i, j) of the fine grid
 function shoreH(t, i, j) {
   const k = (j * SN + i) * 2, p = t.shore[k] / 255, g = p < 1 ? gridH(t.h, i / SUB, j / SUB) : 0;
-  return g * (1 - p) - (p * t.shore[k + 1]) / 80;
+  return g * (1 - p) + p * (SHORE_Y - t.shore[k + 1] / 80);
 }
 async function fetchBitmap(url) {
   const r = await fetch(url, { mode: 'cors' });
@@ -362,7 +363,7 @@ void main(){
   if (vMerc.x > uZone.x && vMerc.x < uZone.z && vMerc.y > uZone.y && vMerc.y < uZone.w) discard; // a PLATEAU zone's own ground draws here
   if (vMerc.x > uCut.x && vMerc.x < uCut.z && vMerc.y > uCut.y && vMerc.y < uCut.w) discard; // and its expressway's open cut
   // the OSM water areas round you (rivers, docks and lakes the elevation data is too coarse to show) are water too
-  float wat = vWater, osmWat = 0.0, wShore = 90.0, wetSand = 0.0;
+  float wat = vWater, osmWat = 0.0, wShore = 90.0, wetSand = 0.0, bed = 0.0;
   // (looked up through the tile's own coordinates: the whole world's in one float is only good to a couple of metres)
   if (uWaterRect.w > 0.5) { vec2 wq = uWaterXf.xy + vUv * uWaterXf.z; if (wq.x > 0.0 && wq.y > 0.0 && wq.x < 1.0 && wq.y < 1.0) {
     vec4 wm = texture2D(uWaterM, wq);
@@ -371,7 +372,9 @@ void main(){
       wShore = wm.g * 127.5;
       // the water with waves draws here (water/earthWater.js); the ground goes on a little way under the sea's edge
       vec2 off = vW.xz - uCam.xz;
-      if (length(off) < uWaterCut && !(wm.b > 0.9 && wShore < 5.0 && vW.y + dot(off, off) / 12742000.0 < 0.06)) discard;
+      // (what a wave's trough or the backwash bares there is the bed, not more water: drawn as sea it mirrored the sky, and
+      // looked like a gap along the shore)
+      if (length(off) < uWaterCut) { if (wm.b > 0.9 && wShore < 5.0 && vW.y + dot(off, off) / 12742000.0 < 0.22) { bed = 1.0; wat = 0.0; wetSand = 1.0; } else discard; }
     } else wetSand = smoothstep(0.03, 0.3, wm.r) * smoothstep(0.75, 0.95, wm.b);
   } }
   vec3 albedo = uHasMap > 0.5 ? texture2D(uMap, uMapXf.xy + vUv * uMapXf.z).rgb : texture2D(uGlobal, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
@@ -1240,7 +1243,7 @@ export class EarthView {
           const D = shoreH(t, p + 1, q + 1);
           return D + (1 - c) * (C - D) + (1 - d) * (B - D);
         }
-        if (t.shore[(j * SUB * SN + i * SUB) * 2] === 255) return -3; // (out at sea)
+        if (t.shore[(j * SUB * SN + i * SUB) * 2] === 255) return SHORE_Y - 3; // (out at sea)
       }
       const H = (ii, jj) => (raw ? t.h[jj * (SEG + 1) + ii] : Math.max(0, t.h[jj * (SEG + 1) + ii]));
       // on the mesh's own triangles (each cell is split along its (i+1, j)–(i, j+1) diagonal), not bilinear: across a

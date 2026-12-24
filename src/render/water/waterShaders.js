@@ -96,7 +96,7 @@ float surfAt(vec2 p, float d, float H, out float foam) {
 
 export const waterVert = ({ SIDE, HG, HN, R }) => /* glsl */ `
 uniform vec3 uCam; uniform vec2 uCenter;
-uniform vec2 uA; uniform vec2 uT0; uniform mat2 uJi; uniform vec2 uC0;
+uniform vec2 uA; uniform vec2 uT0; uniform mat2 uJi; // (uT0: the anchor's place on the raster, in tiles)
 uniform sampler2D uMask, uField, uSurfH; uniform float uRef;
 ${WAVES}
 varying vec3 vW; varying vec2 vUv; varying vec2 vP; varying float vH;
@@ -110,7 +110,7 @@ float surfaceBase(vec2 c) {
 }
 void main() {
   vec2 p = position.xz + uCenter;
-  vec2 c = uT0 + uJi * (p - uA) - uC0;
+  vec2 c = uT0 + uJi * (p - uA);
   vUv = c / ${f(SIDE)}; vP = p;
   vec4 m = textureLod(uMask, vUv, 0.0), fld = textureLod(uField, vUv, 0.0);
   float sea = smoothstep(0.8, 0.95, m.b), inl = smoothstep(0.45, 0.6, m.b) * (1.0 - sea), d = m.g * 127.5;
@@ -217,10 +217,10 @@ void main() {
 // the waterline
 export const bankVert = (R) => /* glsl */ `
 attribute vec4 aBank; // height above the still water, 1 in town, the way it faces (x, z)
-uniform vec2 uA, uT0, uC0; uniform mat2 uJ; uniform vec3 uCam;
+uniform vec2 uA, uT0; uniform mat2 uJ; uniform vec3 uCam;
 varying vec3 vW, vN; varying vec2 vB;
 void main() {
-  vec2 p = uA + uJ * (position.xz + uC0 - uT0), dc = p - uCam.xz;
+  vec2 p = uA + uJ * (position.xz - uT0), dc = p - uCam.xz;
   vW = vec3(p.x, position.y - dot(dc, dc) / (2.0 * ${f(R)}), p.y);
   vB = aBank.xy; vN = vec3(aBank.z, 0.0, aBank.w);
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
