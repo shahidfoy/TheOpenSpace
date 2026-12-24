@@ -13,8 +13,12 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //   also     more circles to clear, for a spread-out site: [metres east, metres north, radius] of its point
 //   solid    what you can't walk through and can stand on: [x, y, width, depth, height] boxes in metres, x to its right
 //            and y to its back before the heading turns it (depth 0: a round one, width its radius); a sixth number is
-//            the height its underside hangs at
-//   drape    laid over the ground: every part rises and falls with the terrain under it (walls over hills, rows of tombs)
+//            the height its underside hangs at, a seventh its own turn (degrees clockwise)
+//   bare     what it clears leaves open ground (sand), not the paving of a built-up place
+//   drape    laid over the ground: every part rises and falls with the terrain under it (rows of tombs)
+//   path     [[east, north], ...]: a draped wall's line. It rises and falls with the ground along the line, stays level
+//            across, and level through its towers (level: [[east, north, radius], ...]); wall: its { width, height },
+//            solid, with the walkway on top
 //   kit      the model file it is in (public/models), when not landmarks.glb: one per region, loaded on arrival
 export const LANDMARKS = [
   ...LANDMARKS_WEST, ...LANDMARKS_EAST,

@@ -66,6 +66,18 @@ class ScreenFeed {
   }
 }
 
+// the nearest point of a line [x, z, height] to (x, z): how far off it is, and the line's height there
+function along(way, x, z) {
+  let d = Infinity, y = 0;
+  for (let i = 0; i + 1 < way.length; i++) {
+    const a = way[i], b = way[i + 1], ex = b[0] - a[0], ez = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1)));
+    const q = (a[0] + ex * t - x) ** 2 + (a[1] + ez * t - z) ** 2;
+    if (q < d) { d = q; y = a[2] + (b[2] - a[2]) * t; }
+  }
+  return { d: Math.sqrt(d), y };
+}
+
 export class Landmarks {
   constructor(layer, U, ramp) {
     this.layer = layer;
@@ -107,10 +119,10 @@ export class Landmarks {
   drape(it) {
     const { x: ox, y: oy, z: oz } = it.g.position, th = it.g.rotation.y, c = Math.cos(th), s = Math.sin(th);
     const at = (x, z) => this.layer.view.groundAtXZ(ox + x * c + z * s, oz - x * s + z * c) - oy;
-    it.g.updateMatrixWorld();
+    const { path } = it.L, p0 = it.g.children[0].geometry.attributes.position;
     let sum = 0;
-    const p0 = it.g.children[0].geometry.attributes.position;
-    for (let k = 0; k < 40; k++) { const i = Math.floor((k * p0.count) / 40); sum += at(p0.getX(i), p0.getZ(i)) * (1 + k * 0.1); }
+    if (path) { it.way = this.ridge(it.L, at); it.way.forEach((q, k) => { sum += q[2] * (1 + (k % 7) * 0.1); }); }
+    else for (let k = 0; k < 40; k++) { const i = Math.floor((k * p0.count) / 40); sum += at(p0.getX(i), p0.getZ(i)) * (1 + k * 0.1); }
     if (Math.abs(sum - (it.sum ?? Infinity)) < 0.05) return;
     it.sum = sum;
     const seen = new Map(); // (corners shared by many triangles: the ground looked up once each)
@@ -120,23 +132,58 @@ export class Landmarks {
       for (let i = 0; i < p.count; i++) {
         const x = flat[i * 3], z = flat[i * 3 + 2], key = `${x.toFixed(1)},${z.toFixed(1)}`;
         let y = seen.get(key);
-        if (y == null) seen.set(key, (y = at(x, z)));
+        if (y == null) seen.set(key, (y = path ? along(it.way, x, z).y : at(x, z)));
         p.array[i * 3 + 1] = flat[i * 3 + 1] + y;
       }
       p.needsUpdate = true;
     }
   }
 
+  // a wall's line over the hills: [x, z, height], eased from one rise to the next, and level through each of its towers
+  ridge(L, at) {
+    let h = L.path.map(([e, n]) => at(e, -n));
+    for (let k = 0; k < 2; k++) h = h.map((v, i) => (h[Math.max(0, i - 1)] + 2 * v + h[Math.min(h.length - 1, i + 1)]) / 4);
+    const way = L.path.map(([e, n], i) => [e, -n, h[i]]);
+    for (const [e, n, r] of L.level || []) {
+      const { y } = along(way, e, -n);
+      for (const q of way) { const t = (Math.hypot(q[0] - e, q[1] + n) - r) / 12; if (t < 1) q[2] = y + (q[2] - y) * Math.max(0, t); }
+    }
+    return way;
+  }
+
+  // the wall as one long collider down both its sides: its top is its walkway, under your feet wherever you are on it
+  wayCollider(it, x, z) {
+    const { x: ox, y: oy, z: oz } = it.g.position, { width: w, height: h } = it.L.wall;
+    if (!it.long) {
+      const L = [], R = [];
+      it.way.forEach((q, i) => {
+        const a = it.way[Math.max(0, i - 1)], b = it.way[Math.min(it.way.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const nx = (-(b[1] - a[1]) / l) * w / 2, nz = ((b[0] - a[0]) / l) * w / 2;
+        L.push([q[0] + nx + ox, q[1] + nz + oz]); R.push([q[0] - nx + ox, q[1] - nz + oz]);
+      });
+      const poly = Float32Array.from(L.concat(R.reverse()).flat()), box = new THREE.Box3();
+      for (let i = 0; i < poly.length; i += 2) box.expandByPoint(new THREE.Vector3(poly[i], 0, poly[i + 1]));
+      it.long = { kind: 'solid', poly, roof: (px, pz) => oy + along(it.way, px - ox, pz - oz).y + h, min: box.min, max: box.max };
+    }
+    // (up and down hills it has no one top: the one beside you)
+    const y = oy + along(it.way, x - ox, z - oz).y;
+    it.long.min.y = y - 40; it.long.max.y = y + h;
+    return it.long;
+  }
+
   // the landmarks' solid parts within r of scene (x, z), appended to out, in the form of the map's building colliders
   collidersNear(x, z, r, out) {
     for (const it of this.items) {
-      if (!it.g?.visible || !it.L.solid) continue;
+      if (!it.g?.visible) continue;
+      if (it.way && along(it.way, x - it.g.position.x, z - it.g.position.z).d < r + 10) out.push(this.wayCollider(it, x, z));
+      if (!it.L.solid) continue;
       if (!it.cols) {
         const { x: ox, y: oy, z: oz } = it.g.position, th = it.g.rotation.y, c = Math.cos(th), s = Math.sin(th);
-        it.cols = it.L.solid.map(([px, py, w, dp, h, lo = -6]) => {
+        it.cols = it.L.solid.map(([px, py, w, dp, h, lo = -6, turn = 0]) => {
+          const ct = Math.cos(turn * D2R), st = Math.sin(turn * D2R);
           const ring = dp ? [[-w / 2, -dp / 2], [w / 2, -dp / 2], [w / 2, dp / 2], [-w / 2, dp / 2]]
             : Array.from({ length: 12 }, (_, i) => [w * Math.cos(i * Math.PI / 6), w * Math.sin(i * Math.PI / 6)]);
-          const poly = Float32Array.from(ring.flatMap(([a, b]) => { const X = px + a, Z = -(py + b); return [ox + X * c + Z * s, oz - X * s + Z * c]; }));
+          const poly = Float32Array.from(ring.flatMap(([a, b]) => { const X = px + a * ct + b * st, Z = -(py - a * st + b * ct); return [ox + X * c + Z * s, oz - X * s + Z * c]; }));
           let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
           for (let k = 0; k < poly.length; k += 2) { x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); z0 = Math.min(z0, poly[k + 1]); z1 = Math.max(z1, poly[k + 1]); }
           return { kind: 'solid', poly, roof: () => oy + h, min: new THREE.Vector3(x0, oy + lo, z0), max: new THREE.Vector3(x1, oy + h, z1) };
@@ -175,7 +222,7 @@ export class Landmarks {
         it.g.position.set(p.x, this.layer.view.groundHeight(L.lat, L.lon) ?? 0, p.z);
         it.origin = this.layer.view.origin;
         it.t = 2;
-        it.cols = null;
+        it.cols = null; it.long = null;
         if (L.drape) this.drape(it);
       }
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
