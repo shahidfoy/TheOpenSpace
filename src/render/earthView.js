@@ -1199,9 +1199,10 @@ export class EarthView {
     // as none of it is built from the air)
     let life = 0;
     if (landed) {
-      const L = this.life, warm = L?.people?.near, nearK = !warm || warm.enabled === false ? 1 : warm.warmTotal != null ? (warm.warmTotal ? Math.min(1, warm.warmed / Math.min(2, warm.warmTotal)) : 1) : 0;
+      // (nor on a glacier or a bare mountain, where no road or path runs near)
+      const L = this.life, warm = L?.people?.near, bare = L?.nobody > 2.5, nearK = bare || !warm || warm.enabled === false ? 1 : warm.warmTotal != null ? (warm.warmTotal ? Math.min(1, warm.warmed / Math.min(2, warm.warmTotal)) : 1) : 0;
       // (set down in the water, there is no street to fill)
-      const crowd = this.walk.active && this.walk.ctrl && this.water.at(this.walk.pos.x, this.walk.pos.z, _wat) ? 1 : L?.wantPeds ? Math.min(1, L.peds.length / (L.wantPeds * 0.8)) : 0;
+      const crowd = bare || this.walk.active && this.walk.ctrl && this.water.at(this.walk.pos.x, this.walk.pos.z, _wat) ? 1 : L?.wantPeds ? Math.min(1, L.peds.length / (L.wantPeds * 0.8)) : 0;
       const parts = [o.kit ? 1 : 0, o.props ?? 1, this.osm?.plateau?.detailState?.() ?? 1, L?.people?.hi ? 1 : 0, nearK, crowd];
       life = parts.reduce((s, v) => s + v, 0) / parts.length;
     }
