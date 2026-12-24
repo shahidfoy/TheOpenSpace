@@ -174,7 +174,7 @@ function findChurches(parts, worship, shops, region, k) {
   }
   return out;
 }
-function buildings(layer, S, region, pois, skip = [], streets = null, worship = []) {
+function buildings(layer, S, region, pois, skip, streets, worship) {
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
   const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
@@ -186,6 +186,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
   // [ax, az, bx, bz, nx, nz, style, flags, seed, h, bays, building] per outer wall edge, as the facade shader sees it
   const fwall = new Buf();
   let nb = 0;
+  const doorWalls = []; // per building with a front door: [its index, a house?, wall, ...] (a wall: [first vertex, its place in fwall or -1, ax, az, bx, bz, nx, nz, bays])
   const k = S / EXT;
   const quad = (a, b, c, d, n, color, f, uvs, into) => { // a b c d counter-clockwise seen from outside
     const s = pos.length / 3;
@@ -344,6 +345,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
       const front = !!shopFloor && (style === 1 || (h < 70 && (style === 2 || style === 3 || style === 6)) || (style === 4 && asia));
       const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
       const top = h + parapet;
+      const doors = minH === 0 && !shopFloor && h > 3.2 && (style === 2 || style === 3 || style === 4 || style === 6 || style === 7) ? [b, style === 4] : null;
       // walls: every edge of every ring. u counts window bays (a whole number per edge, so windows never cut at a
       // corner), v is metres up from the ground
       for (let ri = 0; ri < poly.length; ri++) {
@@ -383,9 +385,14 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
           const f4 = [style, (hash % 997) / 997, h, fl];
           if (sg < 0) quad(pa, pb, pc, pd, [nx, 0, nz], c, f4, [0, bottom, n, bottom, n, top, 0, top], walls);
           else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
-          if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 1 || style === 2 || style === 3 || style === 6 || style === 7)) || (style === 4 && asia) || (fl & 2 && style === 1))) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
+          if (doors && !ri && bays >= 1) doors.push([pos.length / 3 - 4, -1, ax2, az2, bx2, bz2, nx, nz, n]);
+          if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 1 || style === 2 || style === 3 || style === 6 || style === 7)) || (style === 4 && asia) || (fl & 2 && style === 1))) {
+            if (doors) doors[doors.length - 1][1] = fwall.length;
+            fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
+          }
         }
       }
+      if (doors?.length > 2) doorWalls.push(doors);
       // how far out from the wall its projecting signs start: past the balconies of an East Asian apartment block, or the
       // open corridor along a small block's longest wall (the same rule as facadeKit.js), which cut them in two
       let maxL = 0;
@@ -421,7 +428,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
           const L = Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]);
           if (L < 3.5) continue;
           let score = -L * 0.001;
-          if (streets) {
+          {
             const mx = (P[i] + P[j]) / 2, mz = (P[i + 1] + P[j + 1]) / 2;
             let nx = -(P[i + 1] - P[j + 1]) / L, nz = (P[i] - P[j]) / L;
             if (inPoly(mx + nx * 0.5, mz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
@@ -617,6 +624,35 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
       }
     }
   }
+  // the front doors: one bay of the wall that faces the nearest street (near the wall's middle, a longer wall winning a
+  // near tie), where no other building stands against it; a big block of flats has one in each long street wall. The bay
+  // goes to the facade shader and the kit in the wall's flags (from bit 8, counted from 1), and its place to the street's
+  // clutter, which keeps clear of it
+  const doorsAt = [];
+  for (const D of doorWalls) {
+    const [b, house] = D, walls2 = [];
+    for (let i = 2; i < D.length; i++) {
+      const w = D[i], L = Math.hypot(w[4] - w[2], w[5] - w[3]), d = streets.near((w[2] + w[4]) / 2 + w[6] * 5, (w[3] + w[5]) / 2 + w[7] * 5);
+      walls2.push([(d === Infinity ? 1000 : d) - Math.min(L, 40) * 0.15, w, d]);
+    }
+    walls2.sort((p, q) => p[0] - q[0]);
+    let made = 0;
+    for (const [, w, d] of walls2) {
+      if (made && (house || w[8] < 7 || d > 20)) continue;
+      const n = w[8], mid = Math.min(n - 1, Math.floor(n / 2 + (house ? kitHash(b, 7, 9) * 2 - 1 : 0)));
+      for (let t = 0; t < Math.min(n, 5); t++) {
+        const i = mid + (t & 1 ? (t + 1) >> 1 : -(t >> 1));
+        if (i < 0 || i >= n) continue;
+        const u = (i + 0.5) / n, x = w[2] + (w[4] - w[2]) * u, z = w[3] + (w[5] - w[3]) * u, ox = x + w[6] * 0.9, oz = z + w[7] * 0.9;
+        if (grid.near(ox, oz).some((j) => footprints[j].minH < 3 && ox > outlines[j].x0 && ox < outlines[j].x1 && oz > outlines[j].z0 && oz < outlines[j].z1 && inPoly(ox, oz, outlines[j].P))) continue;
+        for (let v = w[0]; v < w[0] + 4; v++) fac.a[v * 4 + 3] += 256 * (i + 1);
+        if (w[1] >= 0) fwall.a[w[1] + 7] += 256 * (i + 1);
+        for (let j = house ? i : i % 9; j < (house ? i + 1 : n); j += 9) { const q = (j + 0.5) / n; doorsAt.push(w[2] + (w[4] - w[2]) * q + w[6] * 0.5, w[3] + (w[5] - w[3]) * q + w[7] * 0.5); }
+        made++;
+        break;
+      }
+    }
+  }
   // how high another building stands right against each street wall, all along it (0: open to the street or the air):
   // nothing is hung on that part of it (facadeKit.js), or it came out through the neighbour's wall and at the joint
   const fhide = new Float32Array(fwall.length / 12), FW = fwall.a;
@@ -646,7 +682,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
       wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs: open, roofItems, fwall: fwall.f32(), fhide,
     },
-    grid, outlines,
+    grid, outlines, doorsAt,
   };
 }
 // the outlines end to end in one array, each one's start, height and foot in others: as an object and an array for each
@@ -2125,7 +2161,7 @@ const IT = { vending: 5, bike: 6, scooter: 7, aboard: 10, planter: 11, trash: 13
 // the second variant of a piece, so two of a kind side by side are never the same model
 const OTHER = { [IT.vending]: IT.vendingB, [IT.vendingB]: IT.vending, [IT.bike]: IT.bikeB, [IT.bikeB]: IT.bike, [IT.nobori]: IT.noboriB,
   [IT.noboriB]: IT.nobori, [IT.planter]: IT.plantT, [IT.plantT]: IT.planter };
-function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
+function shopfronts(signs, region, bgrid, outlines, items, S, lines, doorsAt) {
   const R = rng(S * 31 + 7);
   // road and pavement segments in 24 m cells, for the surface queries below
   const CS = 24, segs = new Map();
@@ -2175,6 +2211,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
     return true;
   };
   const take = (x, z, r) => { const k = Math.floor(x / 4) * 65536 + Math.floor(z / 4); let a = taken.get(k); if (!a) taken.set(k, (a = [])); a.push([x, z, r]); };
+  for (let i = 0; i < doorsAt.length; i += 2) take(doorsAt[i], doorsAt[i + 1], 1.2); // (nothing is left standing across a front door)
   // r: its footprint radius (0: hung on the wall overhead, takes no pavement); dy: a height offset on the lift
   const place = (type, x, z, rot, r = 0.4, seed = R(), dy = 0) => {
     if (x < 0 || z < 0 || x > S || z > S || inside(x, z)) return false;
@@ -2582,7 +2619,7 @@ self.onmessage = async (e) => {
       const B = zoneBox(Z), x0 = ((B.w + 180) / 360) * N - x, x1 = ((B.e + 180) / 360) * N - x, z0 = mercY(B.n), z1 = mercY(B.s);
       if (x1 > 0 && x0 < 1 && z1 > 0 && z0 < 1) skip.push([x0 * S, z0 * S, x1 * S, z1 * S, 'box']);
     }
-    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia || region.fr || region.nyc || region.uk ? streetIndex(vt.layers.transportation, S) : null, worship) : null;
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, streetIndex(vt.layers.transportation, S), worship) : null;
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
@@ -2592,7 +2629,7 @@ self.onmessage = async (e) => {
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
     ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water);
-    if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines);
+    if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines, B.doorsAt);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
     if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);

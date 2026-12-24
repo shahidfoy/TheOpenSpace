@@ -212,6 +212,8 @@ export class FacadeKit {
       const topS = Math.floor((H - rs - G) / fh + 0.001);
       const at = (u) => [ax + dxu * u * bw, az + dzu * u * bw];
       const id = o / 12;
+      // the front door's bay, as the shader has it (-1: none in this wall): nothing on the piers beside it
+      const door = (fl >> 8) - 1, atDoor = (i) => door >= 0 && (i === door || (st !== 4 && (i - door) % 9 === 0)), byDoor = (i) => atDoor(i) || atDoor(i - 1);
       hid = HID[id] ? yb + HID[id] - 0.3 : -Infinity;
       if (st === 6 && fesc && region.americas) {
         // fire escapes over bays (i, i + 1) where the shader's bx is 1 (one pair in every five bays)
@@ -234,14 +236,16 @@ export class FacadeKit {
         const pc = PIPES[Math.floor(hash(b, 5, 2) * PIPES.length)].map((v) => v ** 2.2);
         const i1 = 1 + Math.floor(hash(id, 1, 3) * (n - 1));
         for (const i of n >= 6 ? [i1, (i1 + Math.floor(n / 2)) % (n - 1) + 1] : [i1]) {
-          const [x, z] = at(i);
+          const p = byDoor(i) ? [i + 1, i - 1, i + 2, i - 2].find((j) => j > 0 && j < n && !byDoor(j)) : i;
+          if (!p) continue;
+          const [x, z] = at(p);
           put('pipe', x, yb - 0.2, z, rot, 1, pc, H + 0.2);
         }
       }
       // meters and conduits by the door of a small block (on the pier, not over a window)
       if ((st === 3 || st === 6) && !shop && rs < 0.3 && n >= 2 && (region.asia || region.americas) && hash(id, 2, 9) < 0.55) {
-        const [x, z] = at(1 + Math.floor(hash(id, 4, 4) * (n - 1)));
-        put('meters', x, y00, z, rot, 1);
+        const i = 1 + Math.floor(hash(id, 4, 4) * (n - 1)), [x, z] = at(i);
+        if (!byDoor(i)) put('meters', x, y00, z, rot, 1);
       }
       // small Japanese blocks: an open corridor along some walls (not over a shopfront), a steel stair at its end
       const jpSmall = region.asia && (st === 3 || st === 4);
@@ -265,8 +269,7 @@ export class FacadeKit {
           for (let s = shop || rs > 0.3 ? 1 : 0; s <= nS; s++) {
             const y0 = s ? y00 + G + (s - 1) * fh : yb;
             if (corr && s) put('corridor', x, y0, z, rot, bw / 2.6, rail);
-            if (st === 4 && blindBay(i, s, seed)) continue;
-            if (!s && st === 3 && (i + Math.floor(seed * 5)) % 5 === 2) continue; // (the front door: osmShaders.js)
+            if ((st === 4 && blindBay(i, s, seed)) || (!s && atDoor(i))) continue;
             if (!clear(b, x, z, y0 - yb, y0 - yb + fh)) continue;
             const wy = y0 + S.ay * fh;
             if (corr || (s <= 1 && hash(id, i, 31 + s) < 0.6)) put('win_grille', x, wy, z, rot, ws, null, wsy);
@@ -329,7 +332,7 @@ export class FacadeKit {
         const m = F.P[name][0], i = m.count;
         if (!put(name, x + nx * 0.02, yb + y, z + nz * 0.02, rot, sx, tint(), sy)) return;
         m.geometry.attributes.aWall.setXYZW(i, u / bw, dir * sx / bw, st + (shop ? 16 : 0), rs);
-        m.geometry.attributes.aWall2.setXYZW(i, y, H, lg, W[o + 10]);
+        m.geometry.attributes.aWall2.setXYZW(i, y, H, lg, W[o + 10] + 512 * (fl >> 8));
       };
       let ti = 0;
       const tint = () => { const v = 0.8 + hash(id, ti++, 5) * 0.32; return [v * (0.92 + hash(id, ti, 6) * 0.12), v, v * 0.94]; };

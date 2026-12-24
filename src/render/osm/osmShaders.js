@@ -537,11 +537,11 @@ void facade(inout vec3 alb) {
     wall = mix(wall, mix(trimC, wall, 0.2), bnd);
   }
   bool top = v > H - 0.05;
-  // the front door: a house has one in a blind bay, a block of flats (with no shop) one in every fifth bay. facadeKit.js
-  // hangs no window grille there (the same rule)
-  bool door = s < 0.5 && !noWin && !shop && !church && (homey || st > 5.5) && H - lg > 2.9
-    && (st > 3.5 && st < 4.5 ? blindBay(id, seed) : mod(floor(uv.x) + floor(seed * 5.0), 5.0) > 1.5 && mod(floor(uv.x) + floor(seed * 5.0), 5.0) < 2.5);
+  // the front door: the wall and the bay the map worker chose, facing the street (its bay from 1 in the flags); a long
+  // block of flats has more, every ninth bay
+  float dbay = floor(fl / 256.0) - 1.0, doff = abs(floor(uv.x) - dbay);
   bool house = st > 3.5 && st < 4.5;
+  bool door = s < 0.5 && dbay > -0.5 && H - lg > 2.9 && (doff < 0.5 || (!house && mod(doff + 0.5, 9.0) < 1.0));
   bool fits = !noWin && !top && !rowCut && !door && (s < 0.5 ? lg + G : y0 + yh + lgm) <= H + 0.05 && vg > 0.0;
   bool blind = house && fits && blindBay(id, seed), can = fits && !blind;
   float win = can ? box2(c, a, b, w) : 0.0;
@@ -1399,12 +1399,13 @@ void ivyClear(inout vec3 p) {
   // the head of the top row of windows: above it the wall is bare
   float nS = floor((H - rs - G + 0.05) / fh), head = nS < 0.5 ? lg + G * by : rs + G + (nS - 1.0 + by) * fh;
   // (nor out past the wall's own ends, round the corner of the building)
-  float n = aWall2.w, em = min(half_ * 0.7 / bw, n * 0.5), uc = clamp(u, em, n - em), slip = (uc - u) / aWall.y;
+  float n = mod(aWall2.w, 512.0), dbay = floor(aWall2.w / 512.0) - 1.0, em = min(half_ * 0.7 / bw, n * 0.5), uc = clamp(u, em, n - em), slip = (uc - u) / aWall.y;
   u = uc;
   if (y - (aCard.w > 0.5 ? half_ * 0.8 : half_ * 0.5) > head) { p.x += slip; return; }
   float vg = y - lg, vL = y - rs, yh = fh, cy;
   if (vg < G) { yh = G; cy = max(vg, 0.0) / G; } else cy = fract((vL - G) / fh);
   float cx = fract(u), off = cx - floor(cx + 0.5), pier = ax * bw; // (off: from the middle of the nearest pier, in bays)
+  if (vg < 3.4 && dbay > -0.5 && abs(floor(u) - dbay) < 0.5) { ax = min(ax, 0.5 - 1.1 / bw); ay = 0.0; } // (a door: down to its foot)
   float dy = cy > by ? min((cy - by) * yh, (1.0 - cy + ay) * fh) : cy < ay ? (ay - cy) * yh : 0.0;
   bool foot = shop > 0.5 && vg < G + 0.3;
   if (aWall2.x > H - 0.1 || foot) { // (a hanging vine keeps its line: each strand is there or it isn't)
