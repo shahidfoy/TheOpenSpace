@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { gpuOnly } from '../lean.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { propMaterial, lineMaterial, glowMaterial, foliageMaterial } from './osmShaders.js';
+import { propMaterial, lineMaterial, glowMaterial, foliageMaterial, ivyMaterial } from './osmShaders.js';
 import { streetHq, streetKit, loadStreetKit } from './streetKit.js';
 import { vegKit, loadVeg, climate, speciesFor, wildDensity } from './vegetation.js';
 import { foliageAtlas } from '../veg/atlas.js';
@@ -172,6 +172,7 @@ export class StreetProps {
 
   // the plants' and green walls' one material (src/render/veg)
   foliage() { return (this.foliageMat ||= foliageMaterial(this.U, this.ramp, foliageAtlas())); }
+  ivy() { return (this.ivyMat ||= ivyMaterial(this.U, this.ramp, foliageAtlas())); }
 
   setNight(n) {
     // lamp heads glow (bloom picks them up); signs light up
@@ -621,17 +622,30 @@ export class StreetProps {
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
       idx.push(s, s + 1, s + 2, s, s + 2, s + 3);
     };
+    // a sign sticking out from the wall, d0 to d1 from it, read from up and down the street: a face each way, a little
+    // apart (back to back in one plane, one of them always showed through the other, its lettering reversed)
+    const blade = (A, d0, d1, yb, yt, tx, tz, r, w, h, round) => {
+      const T = round ? 0.02 : 0.05, B = (d, y, o) => { const p = A(d, y); return [p[0] + tx * o, y, p[2] + tz * o]; };
+      quad(B(d0, yb, -T), B(d1, yb, -T), B(d1, yt, -T), B(d0, yt, -T), [-tx, 0, -tz], r, w, h);
+      quad(B(d1, yb, T), B(d0, yb, T), B(d0, yt, T), B(d1, yt, T), [tx, 0, tz], r, w, h);
+      if (round) return;
+      const e0 = [r[0] + 1, r[1] + 1];
+      quad(B(d1, yb, -T), B(d1, yb, T), B(d1, yt, T), B(d1, yt, -T), [-tz, 0, tx], e0, 1, 1);
+      quad(B(d0, yb, T), B(d1, yb, T), B(d1, yb, -T), B(d0, yb, -T), [0, -1, 0], e0, 1, 1);
+    };
     let k = 0;
     let n = 0;
     for (const e of entries) {
       if ((++n & 7) === 0) yield;
-      const { s, y0 } = e;
+      const { y0 } = e;
+      let { s } = e;
       // far signs at half the texel density, so the whole street's worth fits in one atlas
       const px = e.d > 120 ? PX / 2 : PX, pb = e.d > 120 ? 11 : 22, lowRes = e.d > 120;
       M = e.M;
       const font = e.asia ? fontAsia : fontWest;
       if (s.tower) { // a tenant board: one coloured block per floor, sticking out from the corner on a bracket
-        const tx = s.nz, tz = -s.nx, bw = 1.1, fh = 3.2, d0 = 0.25, d1 = d0 + bw;
+        const tx = s.nz, tz = -s.nx, bw = 1.1, fh = 3.2, d0 = 0.25 + (s.out || 0), // (out: clear of the balconies)
+          d1 = d0 + bw;
         const pbw = Math.round(bw * px), pfh = Math.round(fh * px);
         const A = (d, y) => [s.x + s.nx * d, y, s.z + s.nz * d];
         let full = false;
@@ -646,8 +660,7 @@ export class StreetProps {
           ctx.font = `bold ${Math.min(pbw * 0.72, st * 0.86)}px ${font}`;
           ch.forEach((c, j) => ctx.fillText(c, r[0] + pbw / 2, r[1] + st * (j + 0.75)));
           const yb = y0 + 4.4 + fh * i, yt = yb + fh;
-          quad(A(d0, yb), A(d1, yb), A(d1, yt), A(d0, yt), [tx, 0, tz], r, pbw, pfh);
-          quad(A(d1, yb), A(d0, yb), A(d0, yt), A(d1, yt), [-tx, 0, -tz], r, pbw, pfh);
+          blade(A, d0, d1, yb, yt, tx, tz, r, pbw, pfh);
         });
         if (full) break;
         continue;
@@ -657,6 +670,12 @@ export class StreetProps {
       // the horizontal sign over the shopfront
       // New York boards run the width of the storefront and stand taller, readable from the avenue
       const w = e.nyc ? Math.max(s.w, Math.min((s.wallL || s.w) - 0.6, 6.5, s.w + 2.5)) : s.w, h = e.nyc ? 1.3 : 0.85;
+      // where the wall ends, left and right of the sign: a board is moved along to keep on it, and nothing that sticks out
+      // from the wall is hung past its corner, in the air
+      let end0 = s.at > 0 ? -s.at : s.at < 0 ? -s.wallL - s.at : -Infinity, end1 = s.at > 0 ? s.wallL - s.at : s.at < 0 ? -s.at : Infinity;
+      const onWall = (hw) => (end1 - end0 < hw * 2 ? (end0 + end1) / 2 : Math.max(end0 + hw, Math.min(0, end1 - hw)));
+      const mv = onWall(w / 2 + 0.1);
+      if (mv) { s = { ...s, x: s.x + tx * mv, z: s.z + tz * mv }; end0 -= mv; end1 -= mv; }
       const pw = Math.round(w * px), ph = Math.round(h * px);
       const r = place(pw, ph);
       if (!r) break;
@@ -666,9 +685,20 @@ export class StreetProps {
       let fs = ph * 0.62; ctx.font = `bold ${fs}px ${font}`;
       const tw = ctx.measureText(s.name).width; if (tw > pw - 12) { fs *= (pw - 12) / tw; ctx.font = `bold ${fs}px ${font}`; }
       ctx.fillText(s.name, r[0] + pw / 2, r[1] + ph / 2 + 1);
-      const o = 0.14, yb = y0 + 3.35, yt = yb + h;
+      // (on the front of the 3D shopfront's fascia where there is one: set back in it, its pilasters and cap cut the
+      // board into strips)
+      // (elsewhere it stands clear of a downpipe)
+      const o = s.front ? 0.48 : 0.3, yb = y0 + 3.35, yt = yb + h;
       const X = (a, y, d = o) => [s.x + tx * a + s.nx * d, y, s.z + tz * a + s.nz * d];
       quad(X(-w / 2, yb), X(w / 2, yb), X(w / 2, yt), X(-w / 2, yt), [s.nx, 0, s.nz], r, pw, ph);
+      // a box, not a sheet: its ends, top and underside back to the wall, in the board's own colour
+      const e0 = [r[0] + 1, r[1] + 1];
+      for (const [a, n] of [[-w / 2, -1], [w / 2, 1]]) {
+        const p = [X(a, yb, 0), X(a, yb), X(a, yt), X(a, yt, 0)];
+        if (n > 0) quad(p[1], p[0], p[3], p[2], [tx, 0, tz], e0, 1, 1); else quad(p[0], p[1], p[2], p[3], [-tx, 0, -tz], e0, 1, 1);
+      }
+      quad(X(-w / 2, yt), X(w / 2, yt), X(w / 2, yt, 0), X(-w / 2, yt, 0), [0, 1, 0], e0, 1, 1);
+      quad(X(-w / 2, yb, 0), X(w / 2, yb, 0), X(w / 2, yb), X(-w / 2, yb), [0, -1, 0], e0, 1, 1);
       // a neon sign behind the shop window (New York, some London and Paris shops): glowing tubes, no backing
       if (s.neon) {
         const [txt, col] = s.neon, nw = Math.min(w * 0.45, 0.28 * txt.length + 0.5), nh = 0.55;
@@ -750,10 +780,9 @@ export class StreetProps {
           ctx.fillStyle = cf; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.font = `bold ${Math.round(pd * (pic.length > 1 && !/\p{Extended_Pictographic}/u.test(pic) ? 0.4 : 0.55))}px ${font}`;
           ctx.fillText(pic, rr[0] + pd / 2, rr[1] + pd / 2 + 1);
-          const ex = -w / 2 - 0.25, yb2 = y0 + 4.15;
+          const ex = Math.max(-w / 2 - 0.25, end0 + 0.15), yb2 = Math.max(y0 + 4.15, yt + 0.05);
           const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
-          quad(A(0.2, yb2), A(0.2 + D, yb2), A(0.2 + D, yb2 + D), A(0.2, yb2 + D), [-tx, 0, -tz], rr, pd, pd);
-          quad(A(0.2 + D, yb2), A(0.2, yb2), A(0.2, yb2 + D), A(0.2 + D, yb2 + D), [tx, 0, tz], rr, pd, pd);
+          blade(A, 0.2, 0.2 + D, yb2, yb2 + D, tx, tz, rr, pd, pd, true);
         }
       }
       // a billboard up the wall of a taller building: the shop's name, big, with its pictogram
@@ -775,7 +804,8 @@ export class StreetProps {
           ctx.fillText(s.name, rb[0] + pbw * 0.33, rb[1] + pbh * 0.5);
           ctx.strokeStyle = '#1b1a22'; ctx.lineWidth = 3; ctx.strokeRect(rb[0] + 1.5, rb[1] + 1.5, pbw - 3, pbh - 3);
           const yb3 = y0 + THREE.MathUtils.clamp(s.h * 0.55, 7.5, s.h - bh - 1);
-          quad(X(-bw / 2, yb3, 0.2), X(bw / 2, yb3, 0.2), X(bw / 2, yb3 + bh, 0.2), X(-bw / 2, yb3 + bh, 0.2), [s.nx, 0, s.nz], rb, pbw, pbh);
+          const c0 = onWall(bw / 2 + 0.3) - bw / 2, c1 = c0 + bw, db = 0.2 + (s.out || 0);
+          quad(X(c0, yb3, db), X(c1, yb3, db), X(c1, yb3 + bh, db), X(c0, yb3 + bh, db), [s.nx, 0, s.nz], rb, pbw, pbh);
         }
       }
       // tall vertical signs sticking out from the wall (Asian streets)
@@ -789,10 +819,9 @@ export class StreetProps {
           const chars = [...s.name].slice(0, 7), step = pvh / (chars.length + 0.6);
           ctx.font = `bold ${Math.min(pvw * 0.8, step * 0.85)}px ${font}`;
           chars.forEach((ch, i) => ctx.fillText(ch, rv[0] + pvw / 2, rv[1] + step * (i + 0.8)));
-          const ex = w / 2 + 0.3, vb0 = y0 + 4.6, vt = vb0 + vh;
+          const ex = Math.min(w / 2 + 0.3, end1 - 0.15), vb0 = Math.max(y0 + 4.6, yt + 0.05), vt = vb0 + vh;
           const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
-          quad(A(0.15, vb0), A(0.15 + vw, vb0), A(0.15 + vw, vt), A(0.15, vt), [tx, 0, tz], rv, pvw, pvh);
-          quad(A(0.15 + vw, vb0), A(0.15, vb0), A(0.15, vt), A(0.15 + vw, vt), [-tx, 0, -tz], rv, pvw, pvh);
+          blade(A, 0.15 + (s.out || 0), 0.15 + (s.out || 0) + vw, vb0, vt, tx, tz, rv, pvw, pvh);
         }
       }
     }

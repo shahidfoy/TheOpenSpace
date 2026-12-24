@@ -25,7 +25,7 @@ import { ivyProto } from '../veg/wallGrowth.js';
 // (from farther away the painted balconies and fire escapes read just as well).
 
 const NEAR = 100;
-const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_lattice: 260, sf_canopy: 260,
+const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_canopy: 260,
   win_hood: 1400, win_grille: 700, corridor: 700, stair_jp: 160, of_ledge: 900, of_fin: 2600 };
 // ivy climbing the walls (4 m and 9 m stock patches) and vines spilling from the roof edges (src/render/veg)
 const IVY = { ivy_c4: { cap: 700, h: 4, kind: 'climb' }, ivy_c9: { cap: 500, h: 9, kind: 'climb' }, ivy_drape: { cap: 600, h: 6, kind: 'drape' } };
@@ -52,6 +52,8 @@ function hh(x, y) {
   px = f(px + d); py = f(py + d);
   return fr(f(f(px + py) * px));
 }
+// (the shader's pick: the bay-by-bay choices, the same in both to the last one)
+const pick = (i, seed, k) => { const s = Math.floor(seed * 997 + 0.5); return ((i * 37 + s * k + i * i * 17 + s * s) % 101) / 101; };
 const TRIM = [[0.88, 0.42, 0.2], [0.2, 0.5, 0.55], [0.74, 0.22, 0.18], [0.93, 0.7, 0.24], [0.28, 0.28, 0.31], [0.36, 0.55, 0.38]];
 const ACC = [[1.0, 0.24, 0.55], [0.1, 0.82, 0.92], [1.0, 0.84, 0.12], [1.0, 0.45, 0.12], [0.56, 0.36, 1.0], [0.3, 0.95, 0.62]];
 const accent = (r) => ACC[Math.min(5, Math.floor(fr(r) * 6))];
@@ -97,7 +99,13 @@ export class FacadeKit {
     if (this.ivyMat) {
       ivyGeo ||= Object.fromEntries(Object.entries(IVY).map(([k, v], i) => [k, ivyProto(v.kind, v.h, i + 1)]));
       for (const [name, v] of Object.entries(IVY)) {
-        const m = new THREE.InstancedMesh(ivyGeo[name], this.ivyMat, v.cap);
+        // (the patch's own leaves, and where on its wall each one hangs, for the material to keep them off the windows)
+        const geo = new THREE.BufferGeometry(), src = ivyGeo[name];
+        for (const k in src.attributes) geo.setAttribute(k, src.attributes[k]);
+        geo.setIndex(src.index);
+        geo.setAttribute('aWall', new THREE.InstancedBufferAttribute(new Float32Array(v.cap * 4), 4));
+        geo.setAttribute('aWall2', new THREE.InstancedBufferAttribute(new Float32Array(v.cap * 4), 4));
+        const m = new THREE.InstancedMesh(geo, this.ivyMat, v.cap);
         m.name = `facade:${name}`; m.count = 0; m.frustumCulled = false;
         m.castShadow = false; m.receiveShadow = true;
         m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(v.cap * 3), 3);
@@ -113,7 +121,13 @@ export class FacadeKit {
   drop(t) {
     if (!t.facade) return;
     t.facade.g.parent?.remove(t.facade.g);
-    for (const m of t.facade.g.children) m.dispose();
+    for (const m of t.facade.g.children) {
+      m.dispose();
+      if (!m.geometry.attributes.aWall) continue;
+      // (its own wall data goes; the leaves are every tile's, so they are let go of first)
+      for (const k in m.geometry.attributes) if (!k.startsWith('aWall')) m.geometry.deleteAttribute(k);
+      m.geometry.setIndex(null); m.geometry.dispose();
+    }
     t.facade = null;
   }
 
@@ -130,7 +144,7 @@ export class FacadeKit {
   }
 
   fill(t, F, cx, cz) {
-    const W = t.data.b.fwall, base = t.base, region = t.data.region || {};
+    const W = t.data.b.fwall, HID = t.data.b.fhide || [], base = t.base, region = t.data.region || {};
     for (const list of Object.values(F.P)) for (const m of list) m.count = 0;
     const cap = {};
     for (const k in CAP) cap[k] = Math.floor(CAP[k] * F.q);
@@ -145,7 +159,9 @@ export class FacadeKit {
       if (d < NEAR) near.push([d, o]);
     }
     near.sort((a, b) => a[0] - b[0]);
+    let hid = -Infinity; // how high the building next door stands against the wall in hand: nothing goes on it below that
     const put = (name, x, y, z, rot, sx, tint, sy = 1) => {
+      if (y < hid) return false;
       const list = F.P[name];
       if (!list || list[0].count >= cap[name]) return false;
       // (nothing in a station's hall, cut out of the building: hallCut.js. A ledge is as long as its wall: tried along it)
@@ -194,6 +210,7 @@ export class FacadeKit {
       const topS = Math.floor((H - rs - G) / fh + 0.001);
       const at = (u) => [ax + dxu * u * bw, az + dzu * u * bw];
       const id = o / 12;
+      hid = HID[id] ? yb + HID[id] - 0.3 : -Infinity;
       if (st === 6 && fesc && region.americas) {
         // fire escapes over bays (i, i + 1) where the shader's bx is 1 (one pair in every five bays)
         for (let i = 0; i + 1 < n; i++) {
@@ -240,13 +257,14 @@ export class FacadeKit {
       // their windows (and a house's): the ground floor's too where it isn't a shop (on the flat), skipping the blind
       // bays the shader leaves on houses
       if (jpSmall) {
-        const ws = (S.ww * bw) / 1.46, wsy = st === 4 ? (0.48 * fh) / 1.73 : 1, k = f(sd * f(57.3));
+        const ws = (S.ww * bw) / 1.46, wsy = st === 4 ? (0.48 * fh) / 1.73 : 1;
         for (let i = 0; i < n; i++) {
           const [x, z] = at(i + 0.5);
           for (let s = shop || rs > 0.3 ? 1 : 0; s <= nS; s++) {
             const y0 = s ? y00 + G + (s - 1) * fh : yb;
             if (corr && s) put('corridor', x, y0, z, rot, bw / 2.6, rail);
-            if (st === 4 && hh(f(i + k), f(s + k)) < 0.28) continue;
+            if (st === 4 && pick(i + s * 7, seed, 31) < 0.28) continue;
+            if (!s && st === 3 && (i + Math.floor(seed * 5)) % 5 === 2) continue; // (the front door: osmShaders.js)
             if (!clear(b, x, z, y0 - yb, y0 - yb + fh)) continue;
             const wy = y0 + S.ay * fh;
             if (corr || (s <= 1 && hash(id, i, 31 + s) < 0.6)) put('win_grille', x, wy, z, rot, ws, null, wsy);
@@ -281,40 +299,55 @@ export class FacadeKit {
         }
       }
     }
-    if (F.P.ivy_c4) this.ivy(F, W, near, base, region, put, clear);
+    hid = -Infinity;
+    if (F.P.ivy_c4) this.ivy(t, F, W, near, base, region, put, clear);
     for (const list of Object.values(F.P)) for (const m of list) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      const A = m.geometry.attributes;
+      if (A.aWall) A.aWall.needsUpdate = A.aWall2.needsUpdate = true;
     }
   }
 
   // green walls: ivy up from the pavement on some walls (never over a shopfront), vines down from the roof edge on
-  // others; more of both in the green cities (Tokyo's back streets, London), fewer in the dry ones
-  ivy(F, W, near, base, region, put, clear) {
+  // others; more of both in the green cities (Tokyo's back streets, London), fewer in the dry ones. Its leaves keep to
+  // the wall between the windows (osmShaders.js ivyMaterial)
+  ivy(t, F, W, near, base, region, put, clear) {
     const climb = region.asia ? 0.34 : region.uk ? 0.36 : region.americas ? 0.2 : 0.28, drape = climb * 0.6;
     for (const [, o] of near) {
       const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
       const fl = W[o + 7], H = W[o + 9], b = W[o + 11], id = o / 12;
-      const L = Math.hypot(bx - ax, bz - az);
-      if (L < 3 || H < 3) continue;
+      const L = Math.hypot(bx - ax, bz - az), st = W[o + 6], shop = (fl & 2) !== 0;
+      if (L < 3 || H < 3 || (t.data.b.fhide?.[id] || 0) > (H > 9 ? H - 3 : 0)) continue; // (nor in the gap against the house next door)
       const dxu = (bx - ax) / L, dzu = (bz - az) / L, rot = Math.atan2(nx, nz), yb = base[b] ?? 0, r = hash(id, 77, 13);
+      const rs = t.rise?.[b] || 0, bw = L / W[o + 10], dir = dxu * nz - dzu * nx > 0 ? 1 : -1;
+      // (the street's level at the wall there, above the building's base: where a climb starts on a slope)
+      const lift = (x, z) => (this.gnd && rs > 0.05 ? Math.min(Math.max(this.gnd(t, x, z) - yb, 0), rs) : 0);
+      const hang = (name, x, z, u, y, sx, sy, lg) => {
+        const m = F.P[name][0], i = m.count;
+        if (!put(name, x + nx * 0.02, yb + y, z + nz * 0.02, rot, sx, tint(), sy)) return;
+        m.geometry.attributes.aWall.setXYZW(i, u / bw, dir * sx / bw, st + (shop ? 16 : 0), rs);
+        m.geometry.attributes.aWall2.setXYZW(i, y, H, lg, W[o + 10]);
+      };
       let ti = 0;
       const tint = () => { const v = 0.8 + hash(id, ti++, 5) * 0.32; return [v * (0.92 + hash(id, ti, 6) * 0.12), v, v * 0.94]; };
-      if (r < climb && !(fl & 2)) {
-        const hgt = Math.min(H - 0.4, 2.5 + hash(id, 3, 21) * 11), name = hgt > 6 ? 'ivy_c9' : 'ivy_c4', sy = Math.min(1.4, Math.max(0.6, hgt / IVY[name].h));
+      // (none up an office's ribbon of glass; under an apartment block's balconies, not through them)
+      if (r < climb && !shop && st !== 1 && !t.data.b.fhide?.[id]) {
+        const hgt = Math.min(H - 0.4, st === 2 ? 2.8 : 20, 2.5 + hash(id, 3, 21) * 11), name = hgt > 6 ? 'ivy_c9' : 'ivy_c4', sy = Math.min(1.4, Math.max(0.6, hgt / IVY[name].h));
         const cov = 0.35 + 0.65 * hash(id, 5, 22), n = Math.max(1, Math.round((L * cov) / 4.2)), u0 = hash(id, 6, 23) * L * (1 - cov);
         for (let k = 0; k < n; k++) {
           const u = Math.min(L - 1.5, Math.max(1.5, u0 + (k + 0.5) * (L * cov) / n)), x = ax + dxu * u, z = az + dzu * u;
           if (!clear(b, x, z, 0, hgt)) continue;
-          put(name, x + nx * 0.02, yb - 0.05, z + nz * 0.02, rot, Math.min(1.3, Math.max(0.6, (L * cov) / n / 4.6)), tint(), sy);
+          const lg = lift(x, z);
+          hang(name, x, z, u, lg - 0.05, Math.min(1.3, Math.max(0.6, (L * cov) / n / 4.6)), Math.min(sy, (H - lg) / IVY[name].h), lg);
         }
-      } else if (r < climb + drape && H > 6) {
+      } else if (r < climb + drape && H > 6 && st !== 1) {
         const n = Math.max(1, Math.round(L / 5.2)), sy = Math.min(1.3, Math.max(0.5, (H * (0.25 + hash(id, 8, 24) * 0.35)) / IVY.ivy_drape.h));
         for (let k = 0; k < n; k++) {
           if (n > 2 && hash(id, k, 25) < 0.3) continue;
           const u = (k + 0.5) * L / n, x = ax + dxu * u, z = az + dzu * u;
           if (!clear(b, x, z, H - sy * IVY.ivy_drape.h, H)) continue;
-          put('ivy_drape', x + nx * 0.02, yb + H, z + nz * 0.02, rot, Math.min(1.2, L / n / 5), tint(), sy);
+          hang('ivy_drape', x, z, u, H, Math.min(1.2, L / n / 5), sy, lift(x, z));
         }
       }
     }
@@ -344,16 +377,15 @@ export class FacadeKit {
     for (let i = 0; i < n; i++) {
       const u = i + 0.5, x = ax + dxu * u * bw, z = az + dzu * u * bw, y = yb + la + (lb - la) * (u / n);
       // the fascia's colour (charcoal, a cream panel, dark timber or an accent), as the shader picks it per 3 bays
-      const sd = f(seed), fr2 = hh(f(Math.floor(u / 3) + f(sd * 17)), 5.5);
+      const fr2 = pick(Math.floor(u / 3), seed, 19);
       const fas = w.trims && fr2 < 0.25 ? [0.42, 0.4, 0.38] : fr2 < 0.25 ? [0.18, 0.19, 0.21] : fr2 < 0.55 ? [0.9, 0.87, 0.8] : fr2 < 0.75 ? [0.36, 0.25, 0.18] : accent(fr2 * 3).map((v) => v * 0.8);
       put('sf_frame', x, y, z, rot, sx, toLin(fas.map((v) => v * 0.92)));
       // the bay's front, per 2 bays as the shader paints it: a roller shutter, a timber lattice, or open glass
-      const ub = hh(f(Math.floor(u / 2) + f(sd * 13)), 9.1), u2 = hh(f(Math.floor(u / 2) + f(sd * 5)), 3.3);
+      const ub = pick(Math.floor(u / 2), seed, 13), u2 = pick(Math.floor(u / 2), seed, 5);
       if (u2 < SHUT.v) { // (shut: an empty unit, or outside the shop's hours, as the shader has it)
         const sc = ub < 0.7 ? [0.66, 0.67, 0.68] : accent(ub * 7).map((v) => v * 0.55 + 0.25);
         put('sf_shutter', x, y, z, rot, sx, toLin(sc));
-      } else if (ub < 0.16) put('sf_lattice', x, y, z, rot, sx);
-      else if (hash(Math.floor(u / 2), seed * 101, 5) < 0.2) put('sf_canopy', x, y, z, rot, sx);
+      } else if (ub >= 0.16 && hash(Math.floor(u / 2), seed * 101, 5) < 0.2) put('sf_canopy', x, y, z, rot, sx);
     }
   }
 }

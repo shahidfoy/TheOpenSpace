@@ -91,6 +91,14 @@ class Grid {
 
 // points along every street (sampled every 6 m, in 24 m cells), so a building's signs can go on the wall that
 // faces one; the full road build runs after the buildings
+// facadeKit.js's hash, for what both must decide alike
+const kitHash = (a, b, c) => { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+// is (x, y) inside this ring of tile points?
+function ringHas(r, x, y) {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i].y > y) !== (r[j].y > y) && x < ((r[j].x - r[i].x) * (y - r[i].y)) / (r[j].y - r[i].y) + r[i].x) c = !c;
+  return c;
+}
 function streetIndex(layer, S) {
   const k = S / EXT, C = 24, cells = new Map(), key = (x, z) => (Math.floor(x / C) + 512) * 4096 + Math.floor(z / C) + 512;
   if (layer) for (let f = 0; f < layer.length; f++) {
@@ -117,7 +125,7 @@ function streetIndex(layer, S) {
     },
   };
 }
-function buildings(layer, S, region, pois, skip = [], streets = null) {
+function buildings(layer, S, region, pois, skip = [], streets = null, worship = []) {
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
   const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
@@ -143,11 +151,27 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
   };
   // shops by position, matched to the building they stand in
   const shopAt = pois.map((p) => ({ ...p, used: false }));
+  // the raised parts of mapped buildings (a tower's upper stages): what stands under one gets no spire of its own
+  const raised = [], grounded = [];
+  for (let f = 0; f < layer.length; f++) {
+    const feat = layer.feature(f), m = +feat.properties.render_min_height || 0;
+    if (!feat.properties.hide_3d) for (const r of feat.loadGeometry()) if (r.length > 3) {
+      let x = 0, z = 0;
+      for (let i = 1; i < r.length; i++) { x += r[i].x; z += r[i].y; }
+      (m > 0 ? raised : grounded).push([(x * k) / (r.length - 1), (z * k) / (r.length - 1), m, +feat.properties.render_height || 0]);
+    }
+  }
+  const standsUnder = (r, h) => {
+    const on = (q) => ringHas(r, q[0] / k, q[1] / k);
+    return raised.some((q) => Math.abs(q[2] - h) < 1.5 && on(q)) && !raised.some((q) => q[2] < h - 3 && q[3] > h - 3 && on(q)) && !grounded.some((q) => q[3] > h - 3 && on(q));
+  };
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
     const p = feat.properties;
-    if (p.hide_3d) continue;
     const rings = feat.loadGeometry();
+    // (hidden, as its parts stand in for it. But where a part begins right at its roof and none is mapped under that, it
+    // is the bottom of the tower itself: without it the top hung in the air)
+    if (p.hide_3d && !(+p.render_height > 12 && standsUnder(rings[0], +p.render_height))) continue;
     const polys = [];
     let outerNeg;
     for (const r of rings) {
@@ -181,12 +205,26 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
       let h = +p.render_height || 0;
       const minH = +p.render_min_height || 0;
       if (h <= 5.01 && minH === 0) h = area < 260 ? 6 + R() * 2.5 : area < 1500 ? 9 + Math.floor(R() * 4) * 3 : 8 + R() * 5;
+      // a church (or another house of worship), and in Europe any tall slender tower, a town hall's or a city gate's: old
+      // stone with lancet windows, a tiled roof and a spire. By their height alone they came out as glass office towers
+      let church = 0; // 2: with a flat roof (a mosque)
+      const px = cx * k, pz = cy * k;
+      for (const w of worship) {
+        const d = Math.hypot(w.x - px, w.z - pz);
+        if (d < 45 && (minH > 0 || (area < 260 && h >= 22)) || (minH === 0 && d < 90 && ringHas(outer, w.x / k, w.z / k))) { church = w.flat ? 2 : 1; break; }
+      }
+      if (!church && region.eu && area < 150 && h >= 28) church = 1;
+      if (church && minH === 0 && area > 200) { // (one block mapped as high as its dome or tower: the nave's height instead)
+        if (+p.render_height <= 5.01) h = 7 + Math.min(9, Math.sqrt(area) * 0.25);
+        else if (area > 600) h = Math.min(h, 14 + Math.sqrt(area) * 0.5);
+      }
       h = Math.max(3, h);
       if (h - minH < 0.5) continue;
       // facade style from what we know
       const asia = region.asia, r1 = R();
       let style;
-      if (minH > 0 && h - minH < 8) style = 1;
+      if (church) style = 8;
+      else if (minH > 0 && h - minH < 8) style = 1;
       else if (h >= 45) style = r1 < 0.6 ? 0 : 1;
       else if (area > 2000 && h < (region.eu ? 9 : 16)) style = 5;
       else if (h <= 10 && area < 260) style = region.uk && r1 < 0.6 ? 6 : 4;
@@ -214,18 +252,26 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
       for (let i = 0; i < outer.length - 1; i++) samples.push(outer[i].x / EXT, outer[i].y / EXT);
       // a shop inside (or right at) this building makes its ground floor a shopfront
       let shop = null;
-      if (minH === 0) {
+      if (minH === 0 && !church) {
         for (const s of shopAt) {
           if (s.used || s.x < x0 - 4 || s.x > x1 + 4 || s.z < z0 - 4 || s.z > z1 + 4) continue;
           if (inPoly(s.x, s.z, P) || nearEdge(s.x, s.z, P) < 4) { s.used = true; (shop ||= []).push(s); }
         }
       }
       // roof shape: small simple near-rectangles get a pitched roof (gable or hipped), the rest are flat with a parapet
-      const rect = poly.length === 1 && outer.length === 5 && style === 4 ? rectOf(P) : null;
-      const rise = rect ? Math.min(rect.short * 0.38, 3.2) : 0;
-      const mansard = style === 7 && !rect && minH === 0 && h > 9 && area > 60;
-      const parapet = !rect && !mansard && h > 6 && minH === 0 ? 0.9 : 0;
-      const mRise = mansard ? Math.min(3.4, 1.6 + h * 0.06) : 0, mIn = mansard ? Math.min(1.7, mRise * 0.55) : 0;
+      const rect = poly.length === 1 && outer.length === 5 && (style === 4 || (church === 1 && minH === 0 && area > 60)) && !(church && h > 22) ? rectOf(P) : null;
+      const rise = rect ? (church ? Math.min(rect.short * 0.5, h * 0.7, 8) : Math.min(rect.short * 0.38, 3.2)) : 0;
+      // (a church's roof slopes up from its walls all round in the same way, in tiles)
+      const nave = church === 1 && !rect && minH === 0 && area > 260;
+      const mansard = nave || (style === 7 && !rect && minH === 0 && h > 9 && area > 60);
+      // a tower's spire, within its mapped height, unless another stage of the tower stands on it
+      let spire = 0;
+      if (church === 1 && !rect && !nave && poly.length === 1 && h > 14 && h - minH > 2 && !raised.some((q) => q[2] > h - 5 && q[2] < h + 5 && inPoly(q[0], q[1], P))) {
+        spire = Math.min(Math.sqrt(area) * 1.6, (h - minH) * 0.5, 20);
+        h -= spire;
+      }
+      const parapet = !rect && !mansard && !spire && h > 6 && minH === 0 ? 0.9 : 0;
+      const mRise = nave ? 3 : mansard ? Math.min(3.4, 1.6 + h * 0.06) : 0, mIn = nave ? 2.2 : mansard ? Math.min(1.7, mRise * 0.55) : 0;
       // the collider stops at the wall tops (eaves, parapet); above that you stand on the drawn roof (osmLayer.roofAt)
       footprints.push({ ring: P, h: h + parapet, minH });
       // a water tank on some flat roofs: wooden towers in New York, panel tanks in East Asia
@@ -244,6 +290,8 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         + (asia && midrise && h < 45 && hb(3) < 0.45 ? 8 : 0)
         + (midrise && hb(7) < (asia ? (shop ? 0.75 : 0.45) : 0.25) ? 16 : 0)
         + ((style === 2 || style === 3) && hb(11) < (asia ? 0.5 : 0.2) ? 32 : 0);
+      // (its ground floor gets 3D shopfronts, their fascia box 0.46 m out: facadeKit.js)
+      const front = !!shopFloor && (style === 1 || (h < 70 && (style === 2 || style === 3 || style === 6)) || (style === 4 && asia));
       const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
       const top = h + parapet;
       // walls: every edge of every ring. u counts window bays (a whole number per edge, so windows never cut at a
@@ -288,6 +336,11 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
           if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 1 || style === 2 || style === 3 || style === 6 || style === 7)) || (style === 4 && asia) || (fl & 2 && style === 1))) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
         }
       }
+      // how far out from the wall its projecting signs start: past the balconies of an East Asian apartment block, or the
+      // open corridor along a small block's longest wall (the same rule as facadeKit.js), which cut them in two
+      let maxL = 0;
+      if (asia && style === 3) for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) maxL = Math.max(maxL, Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]));
+      const outBy = (e) => (!asia || h >= 70 ? 0 : style === 2 ? 1.15 : style === 3 && e.L > 6.5 && e.L > maxL - 0.2 && kitHash(b, 61, 5) < 0.6 ? 1.35 : 0);
       // shop signs: on the outer wall nearest each shop, above the shopfront
       let billed = false;
       if (shop) for (const s of shop.slice(0, 3)) {
@@ -305,12 +358,12 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         const tall = asia ? h > 7 && R() < 0.85 : h > 10 && R() < 0.3;
         const bill = !billed && h > 13 && e.L > 7 && R() < (asia ? 0.7 : 0.35);
         if (bill) billed = true;
-        signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
+        signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
       }
       // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
       // ramen counter, a dentist) get a generic sign on the building's longest wall
       // the wall for generated signs: the one facing the nearest street (a longer wall wins a near tie), else the longest
-      const filler = asia ? FILLER : region.fr ? FILLER_FR : region.nyc ? FILLER_NYC : region.uk ? FILLER_UK : null;
+      const filler = asia ? fillerAsia(region) : region.fr ? FILLER_FR : region.nyc ? FILLER_NYC : region.uk ? FILLER_UK : null;
       let longE = null;
       if (filler && minH === 0 && h > (asia ? 8 : 5)) {
         let bestS = Infinity;
@@ -335,20 +388,21 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
         const floors = Math.min(7, Math.floor((h - 5) / 3.2));
         const tenants = [];
-        for (let f = 0; f < floors; f++) tenants.push(FILLER[Math.floor(R() * FILLER.length)][0]);
-        signs.push({ x: ox, z: oz, nx, nz, w: 0, b, h, wallL: e.L, name: '', cls: '', tower: tenants });
+        for (let f = 0; f < floors; f++) tenants.push(filler[Math.floor(R() * filler.length)][0]);
+        signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w: 0, b, h, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: '', cls: '', tower: tenants });
       }
       if (longE && !shop && h < (asia ? 140 : 60) && R() < (asia ? 0.5 : 0.45)) {
         const e = longE;
         {
           const [name, cls] = filler[Math.floor(R() * filler.length)];
           const w = Math.min(e.L - 0.6, Math.max(2.2, (asia ? 0.55 : 0.32) * name.length + 1.2), 7);
-          const t = 0.3 + R() * 0.4, ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
+          const t0 = 0.3 + R() * 0.4, half = w / 2 / e.L + 0.02, t = Math.min(Math.max(t0, half), Math.max(1 - half, 0.5)); // (all of the board on its wall)
+          const ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
           let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
           if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
-          if (asia) signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
+          if (asia) signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
           // Paris: blade signs and café awnings; New York: neon in the window and awnings; London: hanging pub signs
-          else signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, tall: false, bill: false,
+          else signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, tall: false, bill: false,
             awning: AWNING.has(cls) || (region.nyc && R() < 0.45),
             round: R() < (region.fr ? 0.65 : region.uk ? 0.5 : 0.2),
             neon: R() < (region.nyc ? 0.7 : region.uk ? 0.25 : 0.2) ? NEON[Math.floor(R() * NEON.length)] : null });
@@ -404,30 +458,40 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
               const mx = (a0[0] + b0[0]) / 2, mz = (a0[2] + b0[2]) / 2, ix = (a1[0] + b1[0]) / 2, iz = (a1[2] + b1[2]) / 2;
               const outward = (mx - ix) * nrmF[0] + (mz - iz) * nrmF[2] > 0;
               const nb2 = Math.max(1, Math.round(L / BAY[7]));
-              const f4 = [24, (hash % 997) / 997, h + mRise, 0];
-              if (outward) quad(a0, b0, b1, a1, nrmF, ZINC, f4, [0, 0, nb2, 0, nb2, 1, 0, 1], walls);
-              else { nrmF = nrmF.map((v) => -v); quad(b0, a0, a1, b1, nrmF, ZINC, f4, [nb2, 0, 0, 0, 0, 1, nb2, 1], walls); }
+              const f4 = [nave ? 20 : 24, (hash % 997) / 997, h + mRise, 0], skin = nave ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : ZINC;
+              if (outward) quad(a0, b0, b1, a1, nrmF, skin, f4, [0, 0, nb2, 0, nb2, 1, 0, 1], walls);
+              else { nrmF = nrmF.map((v) => -v); quad(b0, a0, a1, b1, nrmF, skin, f4, [nb2, 0, 0, 0, 0, 1, nb2, 1], walls); }
             }
           }
           for (let ri = 0; ri < insetRings.length; ri++) { if (ri) holes.push(flat.length / 2); for (const q of insetRings[ri]) flat.push(q[0], q[1]); }
           roofH = h + mRise;
           // chimney stacks along the ridge line: tall dressed-stone boxes, a Paris roofline's signature
-          const nCh = Math.min(6, 1 + Math.floor(area / 220));
+          const nCh = nave ? 0 : Math.min(6, 1 + Math.floor(area / 220));
           const ring0 = insetRings[0];
           for (let j = 0; j < nCh && ring0.length > 2; j++) {
             const q = ring0[Math.floor(R() * ring0.length)], q2 = ring0[(ring0.indexOf(q) + 1) % ring0.length];
             const t = R(), px = q[0] + (q2[0] - q[0]) * t, pz = q[1] + (q2[1] - q[1]) * t;
-            box(px, roofH - 0.2, pz, 0.7 + R() * 1.4, 1.3 + R() * 0.8, 0.5, CHIMNEY, 23);
+            box(px, roofH - 0.2, pz, 0.7 + R() * 1.4, 1.3 + R() * 0.8, 0.5, CHIMNEY, 23, Math.atan2(-(q2[1] - q[1]), q2[0] - q[0])); // (square to the wall it rises over)
           }
         } else for (let ri = 0; ri < poly.length; ri++) {
           if (ri) holes.push(flat.length / 2);
           const r = poly[ri];
           for (let i = 0; i < r.length - 1; i++) flat.push(r[i].x * k, r[i].y * k);
         }
+        if (spire) {
+          const m = P.length / 2, sc = ROOFS_PITCHED[1 + (hash % 2) * 2], top3 = [px, h + spire, pz];
+          for (let i = 0; i < m; i++) {
+            let p = [P[i * 2], h, P[i * 2 + 1]], q = [P[((i + 1) % m) * 2], h, P[((i + 1) % m) * 2 + 1]], n = faceN(p, q, top3);
+            if (n[1] < 0) { [p, q] = [q, p]; n = faceN(p, q, top3); }
+            const s = pos.length / 3;
+            for (const v of [p, q, top3]) { pos.push(v[0], v[1], v[2]); nrm.push(n[0], n[1], n[2]); col.push(sc[0], sc[1], sc[2]); bid.push(b); fac.push(20, 0, h, 0); uv.push(v[0] + v[2], v[1]); }
+            roofs.push(s, s + 1, s + 2);
+          }
+        }
         const tri = earcut(flat, holes, 2);
         const s = pos.length / 3;
         for (let i = 0; i < flat.length; i += 2) {
-          const rcc = mansard ? ZINC : rc;
+          const rcc = nave ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : mansard ? ZINC : rc;
           pos.push(flat[i], roofH, flat[i + 1]); nrm.push(0, 1, 0); col.push(rcc[0], rcc[1], rcc[2]); bid.push(b); fac.push(21, 0, roofH, 0);
           uv.push(flat[i], flat[i + 1]);
         }
@@ -447,10 +511,10 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
             const ti = Math.floor(R() * (tri.length / 3)) * 3;
             const px = (flat[tri[ti] * 2] + flat[tri[ti + 1] * 2] + flat[tri[ti + 2] * 2]) / 3, pz = (flat[tri[ti] * 2 + 1] + flat[tri[ti + 1] * 2 + 1] + flat[tri[ti + 2] * 2 + 1]) / 3;
             const sx = 1.2 + R() * (j ? 2 : 3.5), sz = 1.2 + R() * (j ? 2 : 3.5), sy = j ? 0.9 + R() * 1.1 : 2.4;
-            if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * (sx / 2 + 0.6), pz + v * (sz / 2 + 0.6), P))) continue;
+            if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * (sx / 2 + 0.6) * ec + v * (sz / 2 + 0.6) * es, pz - u * (sx / 2 + 0.6) * es + v * (sz / 2 + 0.6) * ec, P))) continue;
             // (the kit's unit is 3.4 x 1.1 m; it stands only where all of it is on the roof)
             if (j && [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * 1.9 * ec + v * 0.75 * es, pz - u * 1.9 * es + v * 0.75 * ec, P))) roofItems.push(35, px, pz, ea, h, b);
-            else box(px, h, pz, sx, sy, sz, j ? lin([0.82, 0.83, 0.84]) : c.map((v) => v * 0.85), j ? 22 : 23);
+            else box(px, h, pz, sx, sy, sz, j ? lin([0.82, 0.83, 0.84]) : c.map((v) => v * 0.85), j ? 22 : 27, ea);
           }
         }
         // a tower's crown: a louvred screen set back from the edge, hiding the plant (Tokyo's office towers end in
@@ -489,23 +553,48 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
           }
         }
       }
-      function box(x, y, z, sx, sy, sz, color, st) {
-        const X0 = x - sx / 2, X1 = x + sx / 2, Z0 = z - sz / 2, Z1 = z + sz / 2, Y1 = y + sy;
-        const f4 = [st, 0, y + sy, 1];
-        quad([X0, Y1, Z1], [X1, Y1, Z1], [X1, Y1, Z0], [X0, Y1, Z0], [0, 1, 0], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
-        quad([X0, y, Z1], [X1, y, Z1], [X1, Y1, Z1], [X0, Y1, Z1], [0, 0, 1], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
-        quad([X1, y, Z0], [X0, y, Z0], [X0, Y1, Z0], [X1, Y1, Z0], [0, 0, -1], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
-        quad([X1, y, Z1], [X1, y, Z0], [X1, Y1, Z0], [X1, Y1, Z1], [1, 0, 0], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
-        quad([X0, y, Z0], [X0, y, Z1], [X0, Y1, Z1], [X0, Y1, Z0], [-1, 0, 0], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
+      // (ang: turned about its middle; the stair housing, style 27, is laid out in metres, its door on one side)
+      function box(x, y, z, sx, sy, sz, color, st, ang = 0) {
+        const X0 = x - sx / 2, X1 = x + sx / 2, Z0 = z - sz / 2, Z1 = z + sz / 2, Y1 = y + sy, ca = Math.cos(ang), sa = Math.sin(ang);
+        const T = ([px, py, pz]) => [x + (px - x) * ca + (pz - z) * sa, py, z - (px - x) * sa + (pz - z) * ca];
+        const side = (a, b2, c2, d, n, w, door = 0) => quad(T(a), T(b2), T(c2), T(d), [n[0] * ca + n[2] * sa, n[1], -n[0] * sa + n[2] * ca], color, [st, st === 27 ? door : 0, y + sy, 1],
+          st === 27 && w ? [-w / 2, 0, w / 2, 0, w / 2, sy, -w / 2, sy] : [0, 0, 1, 0, 1, 1, 0, 1], roofs);
+        side([X0, Y1, Z1], [X1, Y1, Z1], [X1, Y1, Z0], [X0, Y1, Z0], [0, 1, 0], 0);
+        side([X0, y, Z1], [X1, y, Z1], [X1, Y1, Z1], [X0, Y1, Z1], [0, 0, 1], sx, 1);
+        side([X1, y, Z0], [X0, y, Z0], [X0, Y1, Z0], [X1, Y1, Z0], [0, 0, -1], sx);
+        side([X1, y, Z1], [X1, y, Z0], [X1, Y1, Z0], [X1, Y1, Z1], [1, 0, 0], sz);
+        side([X0, y, Z0], [X0, y, Z1], [X0, Y1, Z1], [X0, Y1, Z0], [-1, 0, 0], sz);
       }
     }
   }
+  // how high another building stands right against each street wall, all along it (0: open to the street or the air):
+  // nothing is hung on that part of it (facadeKit.js), or it came out through the neighbour's wall and at the joint
+  const fhide = new Float32Array(fwall.length / 12), FW = fwall.a;
+  for (let i = 0; i < fhide.length; i++) {
+    const o = i * 12, b = FW[o + 11];
+    let hid = Infinity;
+    for (const u of [0.15, 0.5, 0.85]) {
+      const x = FW[o] + (FW[o + 2] - FW[o]) * u + FW[o + 4] * 0.5, z = FW[o + 1] + (FW[o + 3] - FW[o + 1]) * u + FW[o + 5] * 0.5;
+      let top = 0;
+      for (const j of grid.near(x, z)) {
+        const O = outlines[j];
+        if (j !== b && x > O.x0 && x < O.x1 && z > O.z0 && z < O.z1 && !footprints[j].minH && footprints[j].h > top && inPoly(x, z, O.P)) top = footprints[j].h;
+      }
+      if ((hid = Math.min(hid, top)) === 0) break;
+    }
+    fhide[i] = hid;
+  }
+  // a shop's sign on a wall with another building standing right against it came out half through that building's front
+  const open = signs.filter((s) => {
+    const x = s.x + s.nx * 0.6, z = s.z + s.nz * 0.6;
+    return !grid.near(x, z).some((j) => j !== s.b && !footprints[j].minH && footprints[j].h > 3 && inPoly(x, z, outlines[j].P));
+  });
   const wallCount = walls.length;
   for (const i of roofs.a) walls.push(i);
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs, roofItems, fwall: fwall.f32(),
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs: open, roofItems, fwall: fwall.f32(), fhide,
     },
     grid, outlines,
   };
@@ -555,6 +644,22 @@ const FILLER = [['カラオケ', 'karaoke'], ['ラーメン', 'restaurant'], ['�
   ['薬', 'pharmacy'], ['歯科', 'pharmacy'], ['BAR', 'bar'], ['喫茶', 'cafe'], ['美容室', 'hairdresser'], ['ホテル', 'hotel'],
   ['中華料理', 'restaurant'], ['不動産', 'bank'], ['漫画喫茶', 'books'], ['ゲーム', 'music'], ['英会話', 'books'],
   ['クリニック', 'pharmacy'], ['立ち飲み', 'beer'], ['そば', 'restaurant'], ['質', 'bank'], ['占い', 'gift'], ['スナック', 'bar']];
+const FILLER_ZH = [['茶餐廳', 'cafe'], ['藥房', 'pharmacy'], ['火鍋', 'restaurant'], ['點心', 'restaurant'], ['酒樓', 'restaurant'], ['麵家', 'restaurant'],
+  ['便利店', 'convenience'], ['髮廊', 'hairdresser'], ['珠寶', 'gift'], ['書店', 'books'], ['酒店', 'hotel'], ['牙科', 'pharmacy'],
+  ['超級市場', 'grocery'], ['卡拉OK', 'karaoke'], ['地產', 'bank'], ['奶茶', 'cafe'], ['燒臘', 'restaurant'], ['服裝', 'clothing_store']];
+const FILLER_KO = [['치킨', 'restaurant'], ['노래방', 'karaoke'], ['약국', 'pharmacy'], ['카페', 'cafe'], ['편의점', 'convenience'], ['미용실', 'hairdresser'],
+  ['PC방', 'music'], ['고기집', 'restaurant'], ['호프', 'beer'], ['치과', 'pharmacy'], ['학원', 'books'], ['분식', 'restaurant'],
+  ['부동산', 'bank'], ['꽃집', 'florist'], ['호텔', 'hotel'], ['서점', 'books']];
+const FILLER_EN = [['CAFE', 'cafe'], ['HOTEL', 'hotel'], ['PHARMACY', 'pharmacy'], ['TAILOR', 'clothing_store'], ['BAKERY', 'bakery'], ['SWEETS', 'gift'],
+  ['MOBILE', 'music'], ['BOOKS', 'books'], ['SALON', 'hairdresser'], ['DENTAL', 'pharmacy'], ['GENERAL STORE', 'grocery'], ['TRAVEL', 'bank'],
+  ['JEWELLERS', 'gift'], ['RESTAURANT', 'restaurant'], ['FLORIST', 'florist'], ['JUICE', 'cafe']];
+// (in the country's own writing: Japanese in Japan, not in Hong Kong or Mumbai; Latin where neither is read)
+function fillerAsia({ lat, lon }) {
+  if (lat > 24 && lat < 46 && lon > 122.8 && (lon > 129.6 || lat < 32.5)) return FILLER;
+  if (lat > 33 && lat < 38.7 && lon > 125.8) return FILLER_KO;
+  if ((lat > 21.4 && lat < 53 && lon > 105 && lon < 135) || (lat > 27.5 && lat < 45 && lon > 88)) return FILLER_ZH;
+  return FILLER_EN;
+}
 function nearestEdge(x, z, P) {
   let best = null;
   for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
@@ -2397,10 +2502,14 @@ self.onmessage = async (e) => {
     region.nyc = lon > -80 && lon < -70 && lat > 38 && lat < 43;
     region.lht = region.uk || (lon > 128 && lon < 146 && lat > 30 && lat < 46); // drive on the left: Britain, Japan
     // shops and the like, with their real names (ground floor only)
-    const pois = [];
+    const pois = [], worship = [];
     const P = vt.layers.poi, k = S / EXT;
     if (P) for (let i = 0; i < P.length; i++) {
       const f = P.feature(i), p = f.properties;
+      if (p.class === 'place_of_worship' && f.type === 1 && (!region.asia || p.subclass === 'christian')) { // (temples and shrines aren't churches)
+        const g = f.loadGeometry()[0][0];
+        worship.push({ x: g.x * k, z: g.y * k, flat: p.subclass === 'muslim' });
+      }
       if (!SHOPS.has(p.class) && !SHOPS.has(p.subclass)) continue;
       if (p.level && +p.level !== 0) continue;
       const name = p['name:latin'] && !region.asia ? p['name:latin'] : p.name;
@@ -2422,7 +2531,7 @@ self.onmessage = async (e) => {
       const B = zoneBox(Z), x0 = ((B.w + 180) / 360) * N - x, x1 = ((B.e + 180) / 360) * N - x, z0 = mercY(B.n), z1 = mercY(B.s);
       if (x1 > 0 && x0 < 1 && z1 > 0 && z0 < 1) skip.push([x0 * S, z0 * S, x1 * S, z1 * S, 'box']);
     }
-    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia || region.fr || region.nyc || region.uk ? streetIndex(vt.layers.transportation, S) : null) : null;
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia || region.fr || region.nyc || region.uk ? streetIndex(vt.layers.transportation, S) : null, worship) : null;
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;

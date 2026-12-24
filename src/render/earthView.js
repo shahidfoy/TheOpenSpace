@@ -1701,21 +1701,56 @@ export class EarthView {
   // the pavement (or road edge) of the nearest street within 60 m, clear of buildings, facing along the street:
   // the low look-down-the-street framing of an anime city frame, instead of nose to a wall
   streetSpot(x, z) {
-    // a street, else a pedestrian street or footpath (stood on, not beside)
-    const r = this.osm.nearestRoad(x, z, 60) || this.osm.nearestRoad(x, z, 60, 0, true);
-    if (!r) return null;
-    const nx = -r.dz, nz = r.dx, side = (x - r.x) * nx + (z - r.z) * nz >= 0 ? 1 : -1;
-    const foot = r.road.cls === 'path' || r.road.cls === 'track';
-    const off = foot ? Math.max(0, r.road.hw - 1.2) : r.road.hw + (r.road.sw ? r.road.sw * 0.5 : 1.1);
-    const cols = this.osm.collidersNear(r.x, r.z, 10);
-    for (const s of [side, -side]) {
-      const px = r.x + nx * off * s, pz = r.z + nz * off * s;
-      if (cols.some((b) => px > b.min.x && px < b.max.x && pz > b.min.z && pz < b.max.z && insideRing(b.poly, px, pz))) continue;
-      // look the longer way down the street
-      const dir = r.i + r.u < (r.road.pts.length / 2 - 1) / 2 ? 1 : -1;
-      return { x: px, z: pz, yaw: Math.atan2(r.dx * dir, r.dz * dir) };
+    // a street, else a pedestrian street or footpath (stood on, not beside). Where all of it near you runs through or
+    // hard against a building (a gateway, an arcade, a courtyard), the next one, then any open ground
+    for (const paths of [false, true]) {
+      const r = this.osm.nearestRoad(x, z, 60, paths ? 0 : 2.4, paths), at = r && this.spotOn(r, x, z);
+      if (at) return at;
+    }
+    for (let d = 0; d <= 90; d += 3) for (let k = 0, n = Math.max(1, Math.round(d * 1.2)); k < n; k++) {
+      const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      if (this.openAt(px, pz, 2.5)) return { x: px, z: pz, yaw: d ? Math.atan2(px - x, pz - z) : Math.PI - this.yaw };
     }
     return null;
+  }
+  // a place to stand along the road r (osm.nearestRoad): beside its nearest point, else up to 60 m either way along it
+  spotOn(r, x, z) {
+    const P = r.road.pts, last = P.length / 2 - 2, foot = r.road.cls === 'path' || r.road.cls === 'track';
+    const off = foot ? Math.max(0, r.road.hw - 1.2) : r.road.hw + (r.road.sw ? r.road.sw * 0.5 : 1.1);
+    // look the longer way down the street
+    const dir = r.i + r.u < (P.length / 2 - 1) / 2 ? 1 : -1;
+    for (let d = 0; d <= 60; d += 5) for (const w of d ? [dir, -dir] : [dir]) {
+      let i = r.i, left = d, at = r;
+      if (d) { // (d metres on along its line)
+        let ax = r.x, az = r.z;
+        for (at = null; ; i += w) {
+          const j = w > 0 ? i + 1 : i;
+          if (i < 0 || i > last) break;
+          const ex = P[j * 2] - ax, ez = P[j * 2 + 1] - az, L = Math.hypot(ex, ez);
+          if (L >= left && L > 0) { at = { x: ax + ex / L * left, z: az + ez / L * left, dx: ex / L * w, dz: ez / L * w }; break; }
+          left -= L; ax = P[j * 2]; az = P[j * 2 + 1];
+        }
+        if (!at) continue;
+      }
+      const nx = -at.dz, nz = at.dx, side = (x - r.x) * nx + (z - r.z) * nz >= 0 ? 1 : -1;
+      for (const s of [side, -side]) {
+        const px = at.x + nx * off * s, pz = at.z + nz * off * s;
+        if (this.openAt(px, pz, 0.7)) return { x: px, z: pz, yaw: Math.atan2(at.dx * dir, at.dz * dir) };
+      }
+    }
+    return null;
+  }
+  // is (x, z) out in the open: under no building, and m metres clear of every wall?
+  openAt(x, z, m) {
+    return !this.osm.collidersNear(x, z, m).some((b) => {
+      const P = b.poly;
+      if (insideRing(P, x, z)) return true;
+      for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+        const ex = P[i] - P[j], ez = P[i + 1] - P[j + 1], u = Math.max(0, Math.min(1, ((x - P[j]) * ex + (z - P[j + 1]) * ez) / (ex * ex + ez * ez || 1)));
+        if (Math.hypot(P[j] + ex * u - x, P[j + 1] + ez * u - z) < m) return true;
+      }
+      return false;
+    });
   }
   // call the craft back and fly off from where you stand
   takeOff() {
