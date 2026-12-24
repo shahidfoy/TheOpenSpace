@@ -426,6 +426,7 @@ void main(){
     // (the photo sees roofs and yards in a town, not its ground: there it's what grows in that climate, uClime.x. Never
     // on sand)
     green = max(mix(green, max(green, uClime.x), urb.r) * (1.0 - cov.g), max(cov.r, cov.b));
+    green *= 1.0 - smoothstep(1.15, 1.4, vW.y / uClime.y) * (1.0 - cov.r); // (bare rock above the last alpine meadows)
     // snow is white with no warmth in it, and only high or far north enough (uClime.y): a bright beach and the Sahara
     // aren't snow, though the photo has them as pale
     float warmth = (albedo.r - albedo.b) / max(lum, 0.05), pale = smoothstep(0.42, 0.7, lum) * (1.0 - green);

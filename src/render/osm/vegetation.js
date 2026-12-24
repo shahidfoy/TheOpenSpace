@@ -54,7 +54,8 @@ export function climate(lat, lon) {
   const asia = lon > 95 && lon < 150 && lat > 18 && lat < 50;
   const japan = lon > 128 && lon < 146.5 && lat > 30 && lat < 46;
   let c;
-  if (a > 66) c = 'tundra';
+  // (with the treeless islands of the cold seas: Iceland, the Faroes, southern Greenland, the Falklands, South Georgia)
+  if (a > 66 || (lat > 61 && lon > -56 && lon < -6) || (lat < -50 && lon > -62)) c = 'tundra';
   else if (a > 52) c = 'boreal';
   // deserts: the Sahara and Arabia, the US south-west and northern Mexico, inner Australia, the Atacama
   else if ((lat > 15 && lat < 32 && lon > -17 && lon < 60) || (lat > 23 && lat < 37 && lon > -118 && lon < -103) ||
@@ -93,6 +94,8 @@ export function speciesFor(ctx, elev, habitat, r, season = 0) {
   }
   // trees: none above the line; near it, only the hardy mountain conifers, stunted
   if (up > 1.0) return null;
+  // (the woods on the map of the treeless north are knee-high scrub for the most part)
+  if (ctx.c === 'tundra' && habitat !== 'street' && (r * 7) % 1 > 0.2) return null;
   const cherry = season > 0.05 ? 'cherry_bloom' : 'cherry_leaf';
   const mountain = up > 0.4 || (habitat === 'conifer' && up > 0.25);
   if (ctx.japan) {
@@ -105,7 +108,7 @@ export function speciesFor(ctx, elev, habitat, r, season = 0) {
   }
   if (mountain) return one([['fir', 5], ['birch', ctx.c === 'boreal' || ctx.c === 'temperate' ? 1 : 0], ['pine_jp', ctx.asia ? 1 : 0]]);
   switch (ctx.c) {
-    case 'tundra': return one([['birch', 1], ['fir', 1]]);
+    case 'tundra': return one([['birch', 5], ['fir', 1]]);
     case 'boreal': return one([['fir', 4], ['birch', 3]]);
     case 'desert': return habitat === 'street' || habitat === 'park' ? one([['palm', 4], ['olive', 1]]) : one([['acacia', 1], ['palm', 0.4]]);
     case 'med': return habitat === 'street' ? one([['oak', 1], ['palm', 1.5], ['olive', 1], ['cypress', 0.6]]) : one([['olive', 3], ['cypress', 2], ['oak', 1.5], ['pine_jp', 0.8], ['palm', habitat === 'park' ? 1 : 0]]);
@@ -142,5 +145,6 @@ export function wildDensity(rgb, urban, elev, ctx, steep) {
   if (up > 0.85) { trees *= Math.max(0, (1.0 - up) / 0.15); grass *= 0.6; }
   if (up > 1.0) { shrubs *= 0.4; }
   trees *= 1 - steep * 0.6;
+  if (ctx.c === 'tundra') trees *= 0.06; // (dwarf birch in the hollows, no forest)
   return { trees, shrubs, grass };
 }
