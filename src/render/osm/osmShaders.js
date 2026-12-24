@@ -1231,7 +1231,8 @@ const NEAR_FADE = `{
       if (smoothstep(1.4, 2.6, camD) < n) discard;
     }
   }`;
-export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
+// solid: no near dissolve (kerbs: they lie on the ground, and dissolving they left a dark slot along the pavement)
+export function propMaterial(U, ramp, { solid = false, ...opts } = {}, name = 'osm-prop') {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, ...opts });
   m.name = name;
   return bind(m, U, (sh) => {
@@ -1242,7 +1243,7 @@ export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
 #if defined( USE_INSTANCING_COLOR ) && defined( USE_COLOR )
   vColor.xyz = mix(vColor.xyz, color.xyz, aBase);
 #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`);
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${solid ? '' : NEAR_FADE}`);
   });
 }
 // THE PLANTS (src/render/veg): the prop toon with the leaf atlas cut out by its alpha, both faces of the cards drawn

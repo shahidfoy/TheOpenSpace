@@ -1005,7 +1005,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const walk = new Buf();
   // THE KERB KIT: Shibuya's kerb stones, gutter strips, drain grates and (in Japan) white guard-pipe rails, along
   // every kerbed city street. s: per stretch of kerb [road edge vertex at either end, pavement's kerb-side vertex at
-  // either end, its outer vertex at either end, flags (1 gutter, 2 rail, 4 the rail starts here), pavement width cm];
+  // either end, its outer vertex at either end, flags (1 gutter, 2 rail, 4 the rail starts here, 8 the road's other edge
+  // is the vertex before, not after), pavement width cm];
   // g: the grates [stretch, how far along it]
   const kit = { s: new Buf(), g: new Buf() };
   const lines = [];
@@ -1519,7 +1520,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             if (prof && (prof[i][side + 2] || prof[j][side + 2])) { prevRail = false; continue; }
             const dj = Math.min(...jnAt(pc, i), ...jnAt(pc, j)), gut = dj >= KERB_DROP[0], rail = rails && dj >= KERB_DROP[1] - 0.01 && L <= 40;
             const seg = kit.s.length / 8;
-            kit.s.push(RV(i), RV(j), PV(i), PV(j), OV(i), OV(j), (gut ? 1 : 0) | (rail ? 2 : 0) | (rail && !prevRail ? 4 : 0), Math.round(sw * 100));
+            kit.s.push(RV(i), RV(j), PV(i), PV(j), OV(i), OV(j), (gut ? 1 : 0) | (rail ? 2 : 0) | (rail && !prevRail ? 4 : 0) | (ro ? 8 : 0), Math.round(sw * 100));
             if (gut) { for (; grate < run[j]; grate += 12) if (grate >= run[i]) kit.g.push(seg, (grate - run[i]) / L); }
             else grate = Math.max(grate, run[j] + 3);
             prevRail = rail;
