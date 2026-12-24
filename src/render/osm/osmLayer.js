@@ -278,7 +278,7 @@ export class OsmLayer {
       const w = wet(x, z) ? 10 : pos[A[j + 1] * 3 + 1] - gnd(x, z) > 1 ? 1 : 0; // (well under the water: the ground's own height is still the quay's there)
       if (w) wall[A[j]] = w;
     }
-    const by = wall.slice();
+    const by = wall.slice(), quay = new Set();
     for (let j = 0; j < A.length; j += 3) {
       const f = A[j], p = A[j + 2];
       by[f] = Math.max(by[f], wall[p]); by[p] = Math.max(by[p], wall[f]);
@@ -288,15 +288,23 @@ export class OsmLayer {
       const f = A[j] * 3, p = A[j + 2] * 3, e = A[j + 1] * 3, g = gnd(pos[f], pos[f + 2]), w = by[A[j]];
       pos[f + 1] = Math.min(pos[e + 1] - 0.01, g - 0.08);
       if (w) {
+        const edge = pos[e] + ',' + pos[e + 2];
         pos[f + 1] = Math.min(pos[e + 1] - 1.5, g - w / 2);
         for (const c of [0, 2]) pos[f + c] = pos[e + c] + (pos[f + c] - pos[e + c]) * 0.03;
-        rd.kind[A[j]] = rd.kind[A[j + 1]] = 4;
+        // (over water a quay wall of stone, the depth under its top for the coping; over a drop plain concrete)
+        rd.kind[A[j]] = rd.kind[A[j + 1]] = w > 1 ? 6 : 4;
+        if (w > 1) { rd.mg[A[j] * 2 + 1] = pos[e + 1] - pos[f + 1]; quay.add(edge); }
         continue;
       }
       if (p === f || by[A[j + 2]]) continue;
       let dip = 0;
       for (const u of [0.25, 0.5, 0.75]) dip = Math.max(dip, pos[p + 1] + (pos[f + 1] - pos[p + 1]) * u + 0.03 - gnd(pos[p] + (pos[f] - pos[p]) * u, pos[p + 2] + (pos[f + 2] - pos[p + 2]) * u));
       if (dip > 0) { dip = Math.min(dip, 0.6); pos[f + 1] -= dip; pos[p + 1] -= dip; }
+    }
+    // the pavement along a quay ends in a row of coping stones: its outer edge says so (mg.y: how wide the pavement is)
+    if (quay.size) for (let i = 0; i < rd.kind.length; i++) {
+      if (i % 40000 === 39999) yield;
+      if (rd.kind[i] === 3 && rd.uv[i * 2] > 1 && quay.has(pos[i * 3] + ',' + pos[i * 3 + 2])) rd.mg[i * 2 + 1] = rd.uv[i * 2];
     }
   }
 
