@@ -48,6 +48,8 @@ export const LOOKS = [
   // (the one with the great mural, windows onto the Scramble): silver fins and glass over a dark slatted soffit on
   // round grey columns along the kerbs and the median. Its neighbour, the Shibu-nishi deck, likewise
   { id: 'corridor', at: [-19, 73], minH: 8, span: 6, style: 0, flags: 1 << 7, unflag: 2, wall: [196, 200, 205] },
+  // the glazed footbridge between Hikarie and Scramble Square, over Meiji-dori beside the Ginza line's station
+  { id: 'hikarie-deck', at: [200, 76], minH: 8, span: 7.6, style: 0, flags: 1 << 7, unflag: 2, wall: [206, 214, 218] },
   { id: 'shibunishi', at: [29, 127], minH: 8, span: 6, style: 0, flags: 1 << 7, unflag: 2, wall: [205, 208, 212] },
 ];
 // the billboard frame (frame.mjs) on the block at the crossing's south-west corner, the building with `at` in it: a

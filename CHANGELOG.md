@@ -6,10 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.22.7] - 2026-12-24
+## [0.23.1] - 2026-12-24
 
 ### Fixed
-- **Shops beside a station platform keep their fronts.** A building that lines a platform (a station building, a row of shops) was opened 4 m back from the platform's edge and showed a plain wall there. The opening now reaches only a step past the platform's far side, and stays wide over the tracks.
+- Buildings that line a station platform keep their shopfronts and windows, instead of a plain wall set back from the platform.
+
+## [0.23.0] - 2026-12-24
+
+### Added
+- The Ginza Line's station over Meiji-dori in Shibuya: a glass and metal tube on columns, with platforms you can walk up to and trains you can board.
+- Shibuya station's Hachiko Gate: walk in from the Hachiko plaza to the ticket gates and the JR platforms, or straight through to the Ginza Line, with signs all the way.
+
+### Changed
+- Roads come first everywhere on Earth: where a street runs into a building, the building opens up as a tunnel you can walk or drive through.
+
+### Removed
+- The raised footpath strips that ran across plazas, parks and the countryside. Sidewalks, pedestrian streets and footbridges stay.
+
+### Fixed
+- Meiji-dori is no longer blocked by a building under the Ginza Line.
+- You bump into the walls of Shibuya's railway viaducts and bridges instead of walking through them.
+- Trains no longer come up through the road where a line goes underground, and lines that dive into a tunnel run on into it.
+- No more grass banks inside Shibuya station and along its tracks.
 
 ## [0.22.6] - 2026-12-24
 
@@ -884,8 +902,9 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.7...HEAD
-[0.22.7]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.6...v0.22.7
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.1...HEAD
+[0.23.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.0...v0.23.1
+[0.23.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.6...v0.23.0
 [0.22.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.5...v0.22.6
 [0.22.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.4...v0.22.5
 [0.22.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.3...v0.22.4

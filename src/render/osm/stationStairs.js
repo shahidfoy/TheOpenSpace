@@ -69,12 +69,14 @@ const piece = (kind, hw, pts, y) => {
 
 // the best stair for a platform: { hole: [s0, s1, inner, outer] or null, pieces: [{ kind 'deck' | 'flight' | 'passage',
 // hw, P, N, y, inside }], dir, in: where it leaves the platform }, or null. In steps.
-// foot(x, z): what coming down there costs more (Infinity: not there); aim: where along the platform it should be
+// foot(x, z): what coming down there costs more (Infinity: not there); aim: where along the platform it should be;
+// through: only by an opening in the platform (there is more platform beyond its edge); from(q): may it
+// start there? (and then over the tile's edge too)
 // o: { P, N, y, side, o0, o1, S, obs, gnd, wet(x, z), solid(x, z, y) (in a building there?) }
 export function* planStair(o) {
   const { P, N, y, side, o0, o1, S, obs, gnd } = o, at = frame(P, N), L = P[P.length - 1].s - P[0].s;
   const yAt = (q) => y[q.i] + (y[q.i + 1] - y[q.i]) * q.f;
-  const free = (q, h, w) => q.x > 1 && q.z > 1 && q.x < S - 1 && q.z < S - 1 && obs.clear(q.x, q.z, h, w, o.own) && (h > gnd(q.x, q.z) + 1 || !o.wet(q.x, q.z));
+  const edge = o.from ? -60 : 1, free = (q, h, w) => q.x > edge && q.z > edge && q.x < S - edge && q.z < S - edge && obs.clear(q.x, q.z, h, w, o.own) && (h > gnd(q.x, q.z) + 1 || !o.wet(q.x, q.z));
   // (across its whole width, and a shoulder's beyond)
   const solid = (q, h, w) => o.solid(q.x, q.z, h) || o.solid(q.x + q.nx * (w + 0.35), q.z + q.nz * (w + 0.35), h) || o.solid(q.x - q.nx * (w + 0.35), q.z - q.nz * (w + 0.35), h);
   let best = null;
@@ -111,8 +113,9 @@ export function* planStair(o) {
     return win;
   };
   const wide = Math.abs(o1 - o0);
-  for (let s = 6; s <= L - 6; s += 6) {
+  for (let s = 6; s <= L - 6; s += o.from ? 2 : 6) {
     yield;
+    if (o.from && !o.from(at(s, 0))) continue;
     const top = yAt(at(s, 0)), away = Math.abs(s - (o.aim ?? L / 2)) * 0.05;
     for (const d of [1, -1]) {
       const lim = () => (best ? best.cost : 60);
@@ -123,6 +126,7 @@ export function* planStair(o) {
         if (E && F.cost + away + E.cost < lim()) best = { cost: F.cost + away + E.cost, hole: d > 0 ? [s, s + HOLE] : [s - HOLE, s], pieces: [F.piece, ...E.pieces], dir: d, in: at(s - d, o1 - side * (HW_IN + 0.05)) };
       }
       // over a footbridge from its outer edge
+      if (o.through) continue;
       let through = 0;
       for (let w = 0, from = 0; w <= 40 && 5 + w + away + through < lim(); w += 2) {
         yield;
