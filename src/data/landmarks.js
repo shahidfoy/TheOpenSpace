@@ -1,3 +1,6 @@
+import { LANDMARKS_WEST } from './landmarksWest.js';
+import { LANDMARKS_EAST } from './landmarksEast.js';
+
 // LANDMARKS: real structures the map's 3D buildings can't draw (they stack them as boxes), replaced by models
 // built in Blender (blender/build_landmarks.py → public/models/landmarks.glb) at their real coordinates.
 //   clear    the map's building parts whose centre is within this many metres are left out (the tower's own parts)
@@ -7,7 +10,19 @@
 //   lit      how strong: dark iron takes more than pale stone
 //   skin     a dressing over the map's own building (clear 0: the building stays, with its shops, roof and
 //            collisions; the model is built on its real footprint, blender/build_landmarks.py SHIBUYA)
+//   also     more circles to clear, for a spread-out site: [metres east, metres north, radius] of its point
+//   solid    what you can't walk through and can stand on: [x, y, width, depth, height] boxes in metres, x to its right
+//            and y to its back before the heading turns it (depth 0: a round one, width its radius); a sixth number is
+//            the height its underside hangs at, a seventh its own turn (degrees clockwise)
+//   grounds  a terrace of its own this far round its point (metres): paved, with no trees on it
+//   bare     what it clears leaves open ground (sand), not the paving of a built-up place
+//   drape    laid over the ground: every part rises and falls with the terrain under it (rows of tombs)
+//   path     [[east, north], ...]: a draped wall's line. It rises and falls with the ground along the line, stays level
+//            across, and level through its towers (level: [[east, north, radius], ...]); wall: its { width, height },
+//            solid, with the walkway on top
+//   kit      the model file it is in (public/models), when not landmarks.glb: one per region, loaded on arrival
 export const LANDMARKS = [
+  ...LANDMARKS_WEST, ...LANDMARKS_EAST,
   { id: 'eiffel', name: 'Eiffel Tower', lat: 48.85826, lon: 2.29451, clear: 20, heading: 44.2, far: 30000, flood: 0xfff2c8, lit: 1.5 },
   { id: 'tokyotower', name: 'Tokyo Tower', lat: 35.65858, lon: 139.74543, clear: 10, heading: 34.0, far: 30000, flood: 0xffe6c8, lit: 0.8 },
   // Shibuya, around the Scramble: the station tower, the glass corner block with the giant screen over the crossing,

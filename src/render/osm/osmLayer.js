@@ -874,6 +874,7 @@ export class OsmLayer {
       t.cols ||= this.buildingCols(t);
       for (const b of t.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
     }
+    this.landmarks.collidersNear(x, z, r, out);
     this.plateau.collidersNear(x, z, r, out);
     return out;
   }
