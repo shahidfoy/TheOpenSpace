@@ -281,7 +281,8 @@ export class EarthWater {
     const W = SIDE * WM, D = this.spare || new Uint8Array(W * W * 4), surf = new Float32Array(HN * HN), depth = new Float32Array(HN * HN), known = new Uint8Array(SIDE * SIDE);
     this.spare = null;
     D.fill(0);
-    // the heights are stored round a reference (16 bits, 1/64 m): the ground where you are
+    // the heights are stored round a reference (24 bits, 1/64 m). (In 16, a lake more than 512 m below the
+    // reference, a mountain's corner of the first tile, was drawn far too high, with a hole along its shore)
     let ref = null, any = false;
     for (let dy = -RR; dy <= RR; dy++) for (let dx = -RR; dx <= RR; dx++) {
       const x = (((cx + dx) % NT) + NT) % NT, y = cy + dy;
@@ -319,8 +320,8 @@ export class EarthWater {
     if (j.field) { this.field = j.field; this.fieldTex.image.data = j.field; this.fieldTex.needsUpdate = true; }
     const S = this.surfData;
     for (let k = 0; k < HN * HN; k++) {
-      const v = THREE.MathUtils.clamp(Math.round((this.surf[k] - this.ref) * 64 + 32768), 0, 65535);
-      S[k * 4] = v >> 8; S[k * 4 + 1] = v & 255; S[k * 4 + 3] = 255;
+      const v = THREE.MathUtils.clamp(Math.round((this.surf[k] - this.ref) * 64 + 8388608), 0, 16777215);
+      S[k * 4] = v >> 16; S[k * 4 + 1] = (v >> 8) & 255; S[k * 4 + 2] = v & 255; S[k * 4 + 3] = 255;
     }
     this.maskTex.image.data = this.mask;
     this.maskTex.needsUpdate = true; this.surfTex.needsUpdate = true;

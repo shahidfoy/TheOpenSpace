@@ -100,7 +100,7 @@ uniform vec2 uA; uniform vec2 uT0; uniform mat2 uJi; // (uT0: the anchor's place
 uniform sampler2D uMask, uField, uSurfH; uniform float uRef;
 ${WAVES}
 varying vec3 vW; varying vec2 vUv; varying vec2 vP; varying float vH;
-float dec(vec4 t) { return (t.r * 65280.0 + t.g * 255.0 - 32768.0) / 64.0 + uRef; }
+float dec(vec4 t) { return (floor(t.r * 255.0 + 0.5) * 65536.0 + floor(t.g * 255.0 + 0.5) * 256.0 + floor(t.b * 255.0 + 0.5) - 8388608.0) / 64.0 + uRef; }
 float surfaceBase(vec2 c) {
   vec2 g = clamp(c * ${f(HG)}, vec2(0.0), vec2(${f(HN - 1)} - 0.001));
   ivec2 i = ivec2(floor(g)); vec2 f = fract(g);
