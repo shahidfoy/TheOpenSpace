@@ -91,7 +91,7 @@ export class Landmarks {
     if (A.screen && !this.feed) this.feed = new ScreenFeed();
     for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['screen', this.feed?.mat]]) {
       if (!A[k]) continue;
-      const m = new THREE.Mesh(A[k], mat);
+      const m = new THREE.Mesh(it.L.drape ? A[k].clone() : A[k], mat);
       m.castShadow = k === 'base' && !it.L.skin; // (a skin's building casts the shadow already)
       m.receiveShadow = true;
       m.frustumCulled = false; // (the shader bends it with the Earth's curve: its own bounds don't know that)
@@ -100,6 +100,51 @@ export class Landmarks {
     g.rotation.y = -it.L.heading * D2R;
     this.layer.group.add(g);
     it.g = g;
+  }
+
+  // lay a landmark over the ground: each vertex up by what the terrain under it is above the landmark's own point.
+  // (Again only where the ground has changed, by a few points of it: finer terrain comes in as you get near.)
+  drape(it) {
+    const { x: ox, y: oy, z: oz } = it.g.position, th = it.g.rotation.y, c = Math.cos(th), s = Math.sin(th);
+    const at = (x, z) => this.layer.view.groundAtXZ(ox + x * c + z * s, oz - x * s + z * c) - oy;
+    it.g.updateMatrixWorld();
+    let sum = 0;
+    const p0 = it.g.children[0].geometry.attributes.position;
+    for (let k = 0; k < 40; k++) { const i = Math.floor((k * p0.count) / 40); sum += at(p0.getX(i), p0.getZ(i)) * (1 + k * 0.1); }
+    if (Math.abs(sum - (it.sum ?? Infinity)) < 0.05) return;
+    it.sum = sum;
+    const seen = new Map(); // (corners shared by many triangles: the ground looked up once each)
+    for (const m of it.g.children) {
+      const p = m.geometry.attributes.position, flat = (it.flat ||= new Map()).get(m) || p.array.slice();
+      it.flat.set(m, flat);
+      for (let i = 0; i < p.count; i++) {
+        const x = flat[i * 3], z = flat[i * 3 + 2], key = `${x.toFixed(1)},${z.toFixed(1)}`;
+        let y = seen.get(key);
+        if (y == null) seen.set(key, (y = at(x, z)));
+        p.array[i * 3 + 1] = flat[i * 3 + 1] + y;
+      }
+      p.needsUpdate = true;
+    }
+  }
+
+  // the landmarks' solid parts within r of scene (x, z), appended to out, in the form of the map's building colliders
+  collidersNear(x, z, r, out) {
+    for (const it of this.items) {
+      if (!it.g?.visible || !it.L.solid) continue;
+      if (!it.cols) {
+        const { x: ox, y: oy, z: oz } = it.g.position, th = it.g.rotation.y, c = Math.cos(th), s = Math.sin(th);
+        it.cols = it.L.solid.map(([px, py, w, dp, h, lo = -6]) => {
+          const ring = dp ? [[-w / 2, -dp / 2], [w / 2, -dp / 2], [w / 2, dp / 2], [-w / 2, dp / 2]]
+            : Array.from({ length: 12 }, (_, i) => [w * Math.cos(i * Math.PI / 6), w * Math.sin(i * Math.PI / 6)]);
+          const poly = Float32Array.from(ring.flatMap(([a, b]) => { const X = px + a, Z = -(py + b); return [ox + X * c + Z * s, oz - X * s + Z * c]; }));
+          let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+          for (let k = 0; k < poly.length; k += 2) { x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); z0 = Math.min(z0, poly[k + 1]); z1 = Math.max(z1, poly[k + 1]); }
+          return { kind: 'solid', poly, roof: () => oy + h, min: new THREE.Vector3(x0, oy + lo, z0), max: new THREE.Vector3(x1, oy + h, z1) };
+        });
+      }
+      for (const b of it.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+    }
+    return out;
   }
 
   // lat, lon: where you are; night 0..1
@@ -130,6 +175,8 @@ export class Landmarks {
         it.g.position.set(p.x, this.layer.view.groundHeight(L.lat, L.lon) ?? 0, p.z);
         it.origin = this.layer.view.origin;
         it.t = 2;
+        it.cols = null;
+        if (L.drape) this.drape(it);
       }
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
       screens ||= !!this.kits[file][L.id]?.screen && d < 1500;

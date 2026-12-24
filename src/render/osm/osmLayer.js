@@ -10,6 +10,7 @@ import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray } from './meshCells.js';
 import { gpuOnlyAll, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
+import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { railAt } from '../../data/shibuyaRail.js';
 
@@ -751,6 +752,7 @@ export class OsmLayer {
       t.cols ||= this.buildingCols(t);
       for (const b of t.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
     }
+    this.landmarks.collidersNear(x, z, r, out);
     this.plateau.collidersNear(x, z, r, out);
     return out;
   }
@@ -1289,6 +1291,24 @@ export class OsmLayer {
     return K;
   }
 
+  // the landmark bridges over a tile: (x, z) in tile metres → [the deck's height there, how much it counts (1 on the
+  // bridge, easing to 0 past its ends)], or null off them; null when no such bridge is near
+  landmarkDeck(t, S) {
+    const D = LANDMARKS.filter((L) => L.deck).map((L) => {
+      const s = Math.sin((L.lat * Math.PI) / 180), a = (L.heading * Math.PI) / 180;
+      return { ...L.deck, x: (((L.lon + 180) / 360) * N - t.x) * S, z: ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N - t.y) * S, s: Math.sin(a), c: Math.cos(a), g: this.view.groundHeight(L.lat, L.lon) ?? 0 };
+    }).filter((d) => Math.abs(d.x - S / 2) < S * 1.5 && Math.abs(d.z - S / 2) < S * 1.5);
+    if (!D.length) return null;
+    return (x, z) => {
+      for (const d of D) {
+        const dx = x - d.x, dz = z - d.z, y = dx * d.s - dz * d.c;
+        if (Math.abs(dx * d.c + dz * d.s) > 30 || Math.abs(y) > d.half + 80) continue;
+        return [d.g + d.h(Math.max(-d.half, Math.min(d.half, y))), Math.min(1, (d.half + 80 - Math.abs(y)) / 80)];
+      }
+      return null;
+    };
+  }
+
   // A tile's meshes from its data and the terrain under it. In steps, a few milliseconds a frame (runBuild): done in one
   // go, a dense tile froze the game for 0.7 s, five times over each time you drove across a tile's edge. What stood
   // there before stays until the new one is whole
@@ -1365,9 +1385,18 @@ export class OsmLayer {
       yield* this.clearGround(t, rd, pos, S, K);
       // the same smoothing in each raised line's rise (its height above the raw ground, which traffic, the player's
       // car hint and the columns read), so cars drive on the drawn deck instead of floating over or sinking into it
+      const deckAt = this.landmarkDeck(t, S);
       for (const L of rd.lines) {
         if (!L.riseY) continue;
         for (let i = 0; i < L.riseY.length; i++) {
+          // (on a landmark's bridge the road lies on that bridge's own deck, whatever it stood at before)
+          const D = L.ex && deckAt?.(L.pts[i * 2], L.pts[i * 2 + 1]);
+          if (D) {
+            const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S, g = this.ground(t.x, t.y, u, v), r = L.rise[i] * (K.get(L.comp) || 0);
+            const y = g + r + L.ex[i] + (r > 0.05 ? (smooth(u, v) - g) * Math.min(1, r / 3) : 0), d = (D[0] - y) * D[1];
+            L.ex[i] += d; L.riseY[i] = y + d - g;
+            continue;
+          }
           const r = L.riseY[i];
           if (!(r > 0.05)) continue;
           const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S;
@@ -1390,6 +1419,7 @@ export class OsmLayer {
         const cnt = L.pts.length, v0 = L.v0; // 2 vertices per point
         const a = pos[v0 * 3 + 1], z = pos[(v0 + cnt - 1) * 3 + 1];
         for (let i = 0; i < cnt; i++) { const k = Math.floor(i / 2) / Math.max(1, cnt / 2 - 1); pos[(v0 + i) * 3 + 1] = Math.max(pos[(v0 + i) * 3 + 1], a + (z - a) * k); }
+        if (deckAt) for (let i = 0; i < cnt; i++) { const p = (v0 + i) * 3, D = deckAt(pos[p], pos[p + 2]); if (D) pos[p + 1] += (D[0] + 0.15 - pos[p + 1]) * D[1]; } // (a footway along a landmark's bridge)
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
