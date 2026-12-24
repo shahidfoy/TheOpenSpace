@@ -644,7 +644,8 @@ export class StreetProps {
       M = e.M;
       const font = e.asia ? fontAsia : fontWest;
       if (s.tower) { // a tenant board: one coloured block per floor, sticking out from the corner on a bracket
-        const tx = s.nz, tz = -s.nx, bw = 1.1, fh = 3.2, d0 = 0.25, d1 = d0 + bw;
+        const tx = s.nz, tz = -s.nx, bw = 1.1, fh = 3.2, d0 = 0.25 + (s.out || 0), // (out: clear of the balconies)
+          d1 = d0 + bw;
         const pbw = Math.round(bw * px), pfh = Math.round(fh * px);
         const A = (d, y) => [s.x + s.nx * d, y, s.z + s.nz * d];
         let full = false;
@@ -803,8 +804,8 @@ export class StreetProps {
           ctx.fillText(s.name, rb[0] + pbw * 0.33, rb[1] + pbh * 0.5);
           ctx.strokeStyle = '#1b1a22'; ctx.lineWidth = 3; ctx.strokeRect(rb[0] + 1.5, rb[1] + 1.5, pbw - 3, pbh - 3);
           const yb3 = y0 + THREE.MathUtils.clamp(s.h * 0.55, 7.5, s.h - bh - 1);
-          const c0 = onWall(bw / 2 + 0.3) - bw / 2, c1 = c0 + bw;
-          quad(X(c0, yb3, 0.2), X(c1, yb3, 0.2), X(c1, yb3 + bh, 0.2), X(c0, yb3 + bh, 0.2), [s.nx, 0, s.nz], rb, pbw, pbh);
+          const c0 = onWall(bw / 2 + 0.3) - bw / 2, c1 = c0 + bw, db = 0.2 + (s.out || 0);
+          quad(X(c0, yb3, db), X(c1, yb3, db), X(c1, yb3 + bh, db), X(c0, yb3 + bh, db), [s.nx, 0, s.nz], rb, pbw, pbh);
         }
       }
       // tall vertical signs sticking out from the wall (Asian streets)
@@ -820,7 +821,7 @@ export class StreetProps {
           chars.forEach((ch, i) => ctx.fillText(ch, rv[0] + pvw / 2, rv[1] + step * (i + 0.8)));
           const ex = Math.min(w / 2 + 0.3, end1 - 0.15), vb0 = Math.max(y0 + 4.6, yt + 0.05), vt = vb0 + vh;
           const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
-          blade(A, 0.15, 0.15 + vw, vb0, vt, tx, tz, rv, pvw, pvh);
+          blade(A, 0.15 + (s.out || 0), 0.15 + (s.out || 0) + vw, vb0, vt, tx, tz, rv, pvw, pvh);
         }
       }
     }

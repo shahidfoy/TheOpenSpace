@@ -91,6 +91,8 @@ class Grid {
 
 // points along every street (sampled every 6 m, in 24 m cells), so a building's signs can go on the wall that
 // faces one; the full road build runs after the buildings
+// facadeKit.js's hash, for what both must decide alike
+const kitHash = (a, b, c) => { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 // is (x, y) inside this ring of tile points?
 function ringHas(r, x, y) {
   let c = false;
@@ -334,6 +336,11 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
           else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
           if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 1 || style === 2 || style === 3 || style === 6 || style === 7)) || (style === 4 && asia) || (fl & 2 && style === 1))) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
         }
+      // how far out from the wall its projecting signs start: past the balconies of an East Asian apartment block, or the
+      // open corridor along a small block's longest wall (the same rule as facadeKit.js), which cut them in two
+      let maxL = 0;
+      if (asia && style === 3) for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) maxL = Math.max(maxL, Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]));
+      const outBy = (e) => (!asia || h >= 70 ? 0 : style === 2 ? 1.15 : style === 3 && e.L > 6.5 && e.L > maxL - 0.2 && kitHash(b, 61, 5) < 0.6 ? 1.35 : 0);
       }
       // shop signs: on the outer wall nearest each shop, above the shopfront
       let billed = false;
@@ -352,7 +359,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
         const tall = asia ? h > 7 && R() < 0.85 : h > 10 && R() < 0.3;
         const bill = !billed && h > 13 && e.L > 7 && R() < (asia ? 0.7 : 0.35);
         if (bill) billed = true;
-        signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
+        signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
       }
       // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
       // ramen counter, a dentist) get a generic sign on the building's longest wall
@@ -383,7 +390,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
         const floors = Math.min(7, Math.floor((h - 5) / 3.2));
         const tenants = [];
         for (let f = 0; f < floors; f++) tenants.push(filler[Math.floor(R() * filler.length)][0]);
-        signs.push({ x: ox, z: oz, nx, nz, w: 0, b, h, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: '', cls: '', tower: tenants });
+        signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w: 0, b, h, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: '', cls: '', tower: tenants });
       }
       if (longE && !shop && h < (asia ? 140 : 60) && R() < (asia ? 0.5 : 0.45)) {
         const e = longE;
@@ -394,9 +401,9 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
           const ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
           let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
           if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
-          if (asia) signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
+          if (asia) signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
           // Paris: blade signs and café awnings; New York: neon in the window and awnings; London: hanging pub signs
-          else signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, tall: false, bill: false,
+          else signs.push({ out: outBy(e), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, tall: false, bill: false,
             awning: AWNING.has(cls) || (region.nyc && R() < 0.45),
             round: R() < (region.fr ? 0.65 : region.uk ? 0.5 : 0.2),
             neon: R() < (region.nyc ? 0.7 : region.uk ? 0.25 : 0.2) ? NEON[Math.floor(R() * NEON.length)] : null });
