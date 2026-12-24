@@ -121,7 +121,7 @@ export class StreetLife {
       if (!signs) continue;
       t.mesh.updateMatrixWorld(true);
       signs.forEach((sg, i) => {
-        if (!sg.awning) return;
+        if (!sg.awning || sg.table === false) return; // (no room between the wall and the road)
         v.set(sg.x + sg.nx * 1.75, 0, sg.z + sg.nz * 1.75).applyMatrix4(t.mesh.matrixWorld);
         const d = Math.hypot(v.x - x, v.z - z);
         if (d > 220) return;
@@ -293,7 +293,7 @@ export class StreetLife {
         const { c: cc, s: side } = cosTo(Q, e.v, d);
         if (cc < -0.55) continue; // no U-turns, no doubling back into a side road
         // straight on through the junction most of all, turns now and then; bigger roads draw more traffic
-        opts.push({ r: e.r, v: e.v, dir: d, c: cc, side, w: (cc > 0.75 ? 2.2 : cc > -0.2 ? 0.8 : 0.3) * (0.6 + e.r.hw / 8) });
+        opts.push({ r: e.r, v: e.v, dir: d, c: cc, side, w: (cc > 0.75 ? 2.2 : cc > -0.2 ? 0.8 : 0.3) * (0.6 + e.r.hw / 8) * (c.heavy && cc < 0.75 ? 0.03 : 1) }); // (a bus or a lorry turns off only where it must: round a street corner its side swept over the pavement)
       }
     }
     let o = null;
@@ -307,7 +307,7 @@ export class StreetLife {
       // the lane on the new road: keep yours going straight on; turning toward the kerb, the outside lane; across
       // the traffic, the inside one (side > 0 is a right turn)
       const n2 = this.lanes(o.r), kerbTurn = this.lht ? o.side < 0 : o.side > 0;
-      const k = o.c > 0.75 ? Math.min(c.k, n2 - 1) : kerbTurn ? n2 - 1 : 0;
+      const k = o.c > 0.75 ? Math.min(c.k, n2 - 1) : kerbTurn && !c.heavy ? n2 - 1 : 0; // (the long ones swing wide)
       out = { r: o.r, v: o.v, dir: o.dir, k, turn: o.c > 0.75 ? 0 : o.side || 1 };
     } else if (this.onward(r, v, dir)) out = { ...this.onward(r, v, dir), k: c.k, turn: 0 };
     else if (!r.oneway) out = { r, v, dir: -dir, k: c.k, turn: 2 }; // a dead end: round in the turning space
@@ -535,7 +535,7 @@ export class StreetLife {
       this.buildIndex(fx, fz);
       this.idxT = 1.5;
     }
-    if (!this.idx.car.length && !this.idx.ped.length) return;
+    if (!this.idx.car.length && !this.idx.ped.length) { this.nobody = (this.nobody || 0) + dt; return; }
     const night = this.osm.U.uNight.value;
     const dense = this.denseAt(fx, fz);
     const wantCars = Math.round(this.maxCars * (dense ? 1 : 0.55) * (1 - 0.25 * night));
@@ -548,6 +548,8 @@ export class StreetLife {
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
     for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, crowd > 1 ? 100 : 150);
+    // (how long there has been nowhere to put anyone, on a glacier or a mountain: the loading screen doesn't wait for them)
+    this.nobody = this.peds.length > np || np >= wantPeds * 0.8 ? 0 : (this.nobody || 0) + dt;
     this.signals.update(dt, this.osm, this.view.origin, true, fx, fz);
     this.thinCourse(fx, fz);
     this.updateCars(dt, fx, fz, night);

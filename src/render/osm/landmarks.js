@@ -8,6 +8,7 @@ import { LANDMARKS } from '../../data/landmarks.js';
 // building parts make of them (the worker leaves those parts out). Drawn from far away, so they stand on the
 // skyline as you come into a city; floodlit at night in their own colours. Models: blender/build_landmarks.py.
 const D2R = Math.PI / 180;
+const KIT = 'landmarks.glb';
 
 // THE BIG SCREENS: the game's own animated graphics (no real adverts or brands), one canvas shared by every screen,
 // redrawn a few times a second: bold title cards, a planet, a clock, sweeping stripes
@@ -65,13 +66,24 @@ class ScreenFeed {
   }
 }
 
+// the nearest point of a line [x, z, height] to (x, z): how far off it is, and the line's height there
+function along(way, x, z) {
+  let d = Infinity, y = 0;
+  for (let i = 0; i + 1 < way.length; i++) {
+    const a = way[i], b = way[i + 1], ex = b[0] - a[0], ez = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1)));
+    const q = (a[0] + ex * t - x) ** 2 + (a[1] + ez * t - z) ** 2;
+    if (q < d) { d = q; y = a[2] + (b[2] - a[2]) * t; }
+  }
+  return { d: Math.sqrt(d), y };
+}
+
 export class Landmarks {
   constructor(layer, U, ramp) {
     this.layer = layer;
     this.U = U;
     this.ramp = ramp;
-    this.kit = null;
-    this.loading = false;
+    this.kits = {}; // each region's models by file: null while they load, fetched when you first come near one
     this.glow = glowMaterial(U, ramp);
     // (inside a PLATEAU zone the surveyed buildings stand there instead: their skins would not fit them)
     this.items = LANDMARKS.filter((L) => !plateauAt(L.lat, L.lon)).map((L) => ({ L, g: null, mat: null, origin: null, t: 0 }));
@@ -79,7 +91,7 @@ export class Landmarks {
   }
 
   make(it) {
-    const A = this.kit?.[it.L.id];
+    const A = this.kits[it.L.kit || KIT]?.[it.L.id];
     if (!A) return;
     const g = new THREE.Group();
     g.name = `landmark-${it.L.id}`;
@@ -91,15 +103,106 @@ export class Landmarks {
     if (A.screen && !this.feed) this.feed = new ScreenFeed();
     for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['screen', this.feed?.mat]]) {
       if (!A[k]) continue;
-      const m = new THREE.Mesh(A[k], mat);
+      const m = new THREE.Mesh(it.L.drape ? A[k].clone() : A[k], mat);
       m.castShadow = k === 'base' && !it.L.skin; // (a skin's building casts the shadow already)
       m.receiveShadow = true;
       m.frustumCulled = false; // (the shader bends it with the Earth's curve: its own bounds don't know that)
       g.add(m);
     }
+    // parts too fine to draw from afar (a suspension bridge's hangers break up into dots): <id>_near is drawn close
+    // to, the sparser and stouter <id>_far from further off, neither from miles away
+    it.fine = ['near', 'far'].map((k) => {
+      const F = this.kits[it.L.kit || KIT][`${it.L.id}_${k}`]?.base;
+      if (!F) return null;
+      const m = new THREE.Mesh(F, it.mat);
+      m.frustumCulled = m.visible = false;
+      g.add(m);
+      return m;
+    });
     g.rotation.y = -it.L.heading * D2R;
     this.layer.group.add(g);
     it.g = g;
+  }
+
+  // lay a landmark over the ground: each vertex up by what the terrain under it is above the landmark's own point.
+  // (Again only where the ground has changed, by a few points of it: finer terrain comes in as you get near.)
+  drape(it) {
+    const { x: ox, y: oy, z: oz } = it.g.position, th = it.g.rotation.y, c = Math.cos(th), s = Math.sin(th);
+    const at = (x, z) => this.layer.view.groundAtXZ(ox + x * c + z * s, oz - x * s + z * c) - oy;
+    it.g.updateMatrixWorld();
+    const { path } = it.L, p0 = it.g.children[0].geometry.attributes.position;
+    let sum = 0;
+    if (path) { it.way = this.ridge(it.L, at); it.way.forEach((q, k) => { sum += q[2] * (1 + (k % 7) * 0.1); }); }
+    else for (let k = 0; k < 40; k++) { const i = Math.floor((k * p0.count) / 40); sum += at(p0.getX(i), p0.getZ(i)) * (1 + k * 0.1); }
+    if (Math.abs(sum - (it.sum ?? Infinity)) < 0.05) return;
+    it.sum = sum;
+    const seen = new Map(); // (corners shared by many triangles: the ground looked up once each)
+    for (const m of it.g.children) {
+      const p = m.geometry.attributes.position, flat = (it.flat ||= new Map()).get(m) || p.array.slice();
+      it.flat.set(m, flat);
+      for (let i = 0; i < p.count; i++) {
+        const x = flat[i * 3], z = flat[i * 3 + 2], key = `${x.toFixed(1)},${z.toFixed(1)}`;
+        let y = seen.get(key);
+        if (y == null) seen.set(key, (y = path ? along(it.way, x, z).y : at(x, z)));
+        p.array[i * 3 + 1] = flat[i * 3 + 1] + y;
+      }
+      p.needsUpdate = true;
+    }
+  }
+
+  // a wall's line over the hills: [x, z, height], eased from one rise to the next, and level through each of its towers
+  ridge(L, at) {
+    let h = L.path.map(([e, n]) => at(e, -n));
+    for (let k = 0; k < 2; k++) h = h.map((v, i) => (h[Math.max(0, i - 1)] + 2 * v + h[Math.min(h.length - 1, i + 1)]) / 4);
+    const way = L.path.map(([e, n], i) => [e, -n, h[i]]);
+    for (const [e, n, r] of L.level || []) {
+      const { y } = along(way, e, -n);
+      for (const q of way) { const t = (Math.hypot(q[0] - e, q[1] + n) - r) / 12; if (t < 1) q[2] = y + (q[2] - y) * Math.max(0, t); }
+    }
+    return way;
+  }
+
+  // the wall as one long collider down both its sides: its top is its walkway, under your feet wherever you are on it
+  wayCollider(it, x, z) {
+    const { x: ox, y: oy, z: oz } = it.g.position, { width: w, height: h } = it.L.wall;
+    if (!it.long) {
+      const L = [], R = [];
+      it.way.forEach((q, i) => {
+        const a = it.way[Math.max(0, i - 1)], b = it.way[Math.min(it.way.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const nx = (-(b[1] - a[1]) / l) * w / 2, nz = ((b[0] - a[0]) / l) * w / 2;
+        L.push([q[0] + nx + ox, q[1] + nz + oz]); R.push([q[0] - nx + ox, q[1] - nz + oz]);
+      });
+      const poly = Float32Array.from(L.concat(R.reverse()).flat()), box = new THREE.Box3();
+      for (let i = 0; i < poly.length; i += 2) box.expandByPoint(new THREE.Vector3(poly[i], 0, poly[i + 1]));
+      it.long = { kind: 'solid', poly, roof: (px, pz) => oy + along(it.way, px - ox, pz - oz).y + h, min: box.min, max: box.max };
+    }
+    // (up and down hills it has no one top: the one beside you)
+    const y = oy + along(it.way, x - ox, z - oz).y;
+    it.long.min.y = y - 40; it.long.max.y = y + h;
+    return it.long;
+  }
+
+  // the landmarks' solid parts within r of scene (x, z), appended to out, in the form of the map's building colliders
+  collidersNear(x, z, r, out) {
+    for (const it of this.items) {
+      if (!it.g?.visible) continue;
+      if (it.way && along(it.way, x - it.g.position.x, z - it.g.position.z).d < r + 10) out.push(this.wayCollider(it, x, z));
+      if (!it.L.solid) continue;
+      if (!it.cols) {
+        const { x: ox, y: oy, z: oz } = it.g.position, th = it.g.rotation.y, c = Math.cos(th), s = Math.sin(th);
+        it.cols = it.L.solid.map(([px, py, w, dp, h, lo = -6, turn = 0]) => {
+          const ct = Math.cos(turn * D2R), st = Math.sin(turn * D2R);
+          const ring = dp ? [[-w / 2, -dp / 2], [w / 2, -dp / 2], [w / 2, dp / 2], [-w / 2, dp / 2]]
+            : Array.from({ length: 12 }, (_, i) => [w * Math.cos(i * Math.PI / 6), w * Math.sin(i * Math.PI / 6)]);
+          const poly = Float32Array.from(ring.flatMap(([a, b]) => { const X = px + a * ct + b * st, Z = -(py - a * st + b * ct); return [ox + X * c + Z * s, oz - X * s + Z * c]; }));
+          let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+          for (let k = 0; k < poly.length; k += 2) { x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); z0 = Math.min(z0, poly[k + 1]); z1 = Math.max(z1, poly[k + 1]); }
+          return { kind: 'solid', poly, roof: () => oy + h, min: new THREE.Vector3(x0, oy + lo, z0), max: new THREE.Vector3(x1, oy + h, z1) };
+        });
+      }
+      for (const b of it.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+    }
+    return out;
   }
 
   // lat, lon: where you are; night 0..1
@@ -110,10 +213,11 @@ export class Landmarks {
       const { L } = it;
       const d = Math.hypot((L.lat - lat) * 111195, (L.lon - lon) * 111195 * cl);
       const want = d < L.far;
-      if (want && !this.kit) {
-        if (!this.loading) {
-          this.loading = true;
-          loadKitFile('landmarks.glb').then((k) => { this.kit = k; }).catch((e) => console.warn('landmarks failed to load', e));
+      const file = L.kit || KIT;
+      if (want && !this.kits[file]) {
+        if (!(file in this.kits)) {
+          this.kits[file] = null;
+          loadKitFile(file).then((k) => { this.kits[file] = k; }).catch((e) => console.warn('landmarks failed to load', file, e));
         }
         continue;
       }
@@ -129,9 +233,17 @@ export class Landmarks {
         it.g.position.set(p.x, this.layer.view.groundHeight(L.lat, L.lon) ?? 0, p.z);
         it.origin = this.layer.view.origin;
         it.t = 2;
+        it.cols = null; it.long = null;
+        if (L.drape) this.drape(it);
       }
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
-      screens ||= !!this.kit[L.id]?.screen && d < 1500;
+      if (it.fine[0]) { // (from the nearest point of a long bridge, not from its middle)
+        const e = (lon - L.lon) * 111195 * cl, n = (lat - L.lat) * 111195, s = Math.sin(L.heading * D2R), c = Math.cos(L.heading * D2R);
+        const half = L.deck?.half ?? 0, along = e * s + n * c, off = Math.hypot(e * c - n * s, Math.max(0, Math.abs(along) - half));
+        it.fine[0].visible = off < 220;
+        if (it.fine[1]) it.fine[1].visible = off >= 220 && off < 3000;
+      }
+      screens ||= !!this.kits[file][L.id]?.screen && d < 1500;
     }
     if (screens && this.feed) this.feed.update(dt, hour);
     this.glow.emissiveIntensity = 0.25 + 2.2 * night;

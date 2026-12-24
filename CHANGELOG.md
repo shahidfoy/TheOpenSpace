@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-24
+
+### Added
+- **The world's great landmarks stand in their real places.** More than fifty: in Europe and the Americas from the Colosseum, Notre-Dame, the Sagrada Família and Florence's cathedral to the Statue of Liberty, Christ the Redeemer, Chichén Itzá and the CN Tower; in Asia, Africa and Oceania from the Pyramids, the Taj Mahal, Angkor Wat and the Forbidden City to Petra, Marina Bay Sands and the Sydney Opera House. They are floodlit at night, and nearly all of them stop you instead of letting you walk through.
+- **Bridges you can cross.** Traffic drives over the Golden Gate, Brooklyn and Tower Bridges, and Brooklyn's has its wooden walkway. You can also walk along the top of the Great Wall at Badaling.
+- **Rain at night.** Wet roads and paving mirror the lit windows, signs and lamps (Ultra and High).
+- **Blue hour.** Dusk has a colour of its own, and at night the city lights up the haze and the clouds above it.
+
+### Changed
+- Churches and old towers are stone, with stained glass and spires. Houses are free of posters and graffiti, and so are the buildings beside monuments.
+- Shop signs are solid boards that fit their shopfronts, clear of balconies and fire escapes, with local writing in Hong Kong, Korea and India.
+- Deserts, beaches, parks and high plateaus have ground of their own, and deserts and national parks are no longer strewn with palms.
+- Trams in the street run on flush rails and follow the bridges. Elevated railways keep one height and stand on supports.
+- No-entry signs look like the real ones.
+
+### Fixed
+- **Roads:** no speckled asphalt, doubled pavements, walls of asphalt or loose squares of road. Kerbs, gutters and drains follow the hills, paths lie on steep slopes, and pedestrian streets join up.
+- **Buildings:** houses on steep hills no longer sink or stand too high, tower tops don't float, fronts have a door on the street, and signs, ivy and rooftop housings no longer poke through walls and windows.
+- **Land:** no gaps along shores or steps between map tiles, mountain lakes lie in their beds, and trees stay out of roads, pavements and houses.
+- **Landing:** you no longer start inside a building, up against a tree or out in the traffic. Drops in the far north and south, onto glaciers and beside motorways finish loading.
+- White road paint no longer glares at midday.
+- Café tables, benches and lorries keep off the road, the guide strips and the pavement corners.
+- Hilly streets load faster.
+
 ## [0.19.0] - 2026-12-24
 
 ### Added
@@ -796,7 +820,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.17.0...v0.18.0

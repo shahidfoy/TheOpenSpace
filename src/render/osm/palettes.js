@@ -4,7 +4,7 @@
 // 4 house, 5 warehouse, 6 classic masonry (brick: London terraces, New York walk-ups with fire escapes),
 // 7 Haussmann (Paris and continental European city blocks: dressed stone, tall French windows, iron balconies,
 // under a zinc mansard roof with dormers and chimney stacks)
-export const BAY = [1.5, 1.8, 3.0, 2.6, 3.0, 6.0, 2.8, 2.6];
+export const BAY = [1.5, 1.8, 3.0, 2.6, 3.0, 6.0, 2.8, 2.6, 4.5];
 // pastel, slightly desaturated walls in the anime-street look; an OSM colour wins where mapped
 export const WALLS = [
   [[0.8, 0.84, 0.86], [0.74, 0.79, 0.84], [0.86, 0.84, 0.8], [0.82, 0.8, 0.76]], // glass: mullion / spandrel tint
@@ -15,6 +15,7 @@ export const WALLS = [
   [[0.78, 0.77, 0.74], [0.84, 0.8, 0.72], [0.66, 0.42, 0.36], [0.7, 0.76, 0.78]],
   [[0.86, 0.6, 0.5], [0.72, 0.46, 0.38], [0.9, 0.84, 0.72], [0.94, 0.88, 0.76], [0.82, 0.74, 0.62]],
   [[0.93, 0.88, 0.78], [0.9, 0.85, 0.74], [0.95, 0.91, 0.82], [0.88, 0.83, 0.72]], // Lutetian limestone
+  [[0.8, 0.76, 0.68], [0.74, 0.7, 0.62], [0.84, 0.78, 0.66], [0.72, 0.71, 0.68]], // old stone: churches, bell towers
 ];
 // regional wall palettes (display colour) that replace a style's default where the local architecture says so
 export const REGION_WALLS = {

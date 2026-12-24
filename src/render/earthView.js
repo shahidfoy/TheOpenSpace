@@ -13,6 +13,7 @@ import { haptic } from '../telegram.js';
 import { FutureEarth } from './futureEarth.js';
 import { live, pollLocal, pollSea, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
 import { OsmLayer, OSM_CREDIT, ROAD_LIFT } from './osm/osmLayer.js';
+import { climate, treeLine } from './osm/vegetation.js';
 import { EarthWalk } from './earthWalk.js';
 import { EarthDrive } from './drive/earthDrive.js';
 import { EarthWater } from './water/earthWater.js';
@@ -56,6 +57,7 @@ function flakeTexture() {
   g.fillRect(0, 0, 32, 32);
   return (flakeTex = new THREE.CanvasTexture(c));
 }
+const LUSH = { tropical: 1, temperate: 1, boreal: 1, med: 0.5, savanna: 0.35, tundra: 0.7, desert: 0 }; // (how green the climates of vegetation.js are)
 const _wat = {}; // (scratch for the water under a point)
 const CLOUD_BASE = 1900; // cumulus base (m); the deck is ~760 m thick, its middle casts the ground shadows
 
@@ -150,9 +152,29 @@ function sampleH(s, u, v) {
 // grid SUB times finer than the elevation's, in the cells the shoreline comes near. t.shore: per point of that grid, the
 // share the ground is drawn down (0..255) and how deep it lies (1/80 m); t.shoreCells: 1 for the cells drawn finely
 const SUB = 256 / SEG, SN = 257;
+const SHORE_Y = 0.2; // how high the ground stands at the shoreline: just over the still water, so the two always meet
 function takeShore(t, shore) {
   if (!shore || t.shore === shore) return;
   t.shore = shore;
+  shoreCells(t);
+  // how far the ground comes down by the sea in a town is each street tile's own reckoning, and along the edge of two they
+  // could differ: a step in the ground. Both take the lower
+  const n = 2 ** t.z;
+  for (const [dx, dy, a0, b0, st] of [[1, 0, SN - 1, 0, SN], [-1, 0, 0, SN - 1, SN], [0, 1, SN * (SN - 1), 0, 1], [0, -1, 0, SN * (SN - 1), 1]]) {
+    const o = CACHE.get(`${t.z}/${(t.x + dx + n) % n}/${t.y + dy}`);
+    if (!o?.shore) continue;
+    let mine = false, its = false;
+    for (let q = 0; q < SN; q++) for (let c = 0; c < 2; c++) {
+      const a = (a0 + q * st) * 2 + c, b = (b0 + q * st) * 2 + c, m = Math.max(t.shore[a], o.shore[b]);
+      if (t.shore[a] !== m) { t.shore[a] = m; mine = true; }
+      if (o.shore[b] !== m) { o.shore[b] = m; its = true; }
+    }
+    if (mine) shoreCells(t);
+    if (its) { shoreCells(o); o.version = (o.version || 0) + 1; }
+  }
+}
+function shoreCells(t) {
+  const shore = t.shore;
   const C = (t.shoreCells = new Uint8Array(SEG * SEG));
   for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
     // (all dry, or all deep: flat enough for the coarse grid)
@@ -174,7 +196,7 @@ function gridH(h, u, v) {
 // the ground at point (i, j) of the fine grid
 function shoreH(t, i, j) {
   const k = (j * SN + i) * 2, p = t.shore[k] / 255, g = p < 1 ? gridH(t.h, i / SUB, j / SUB) : 0;
-  return g * (1 - p) - (p * t.shore[k + 1]) / 80;
+  return g * (1 - p) + p * (SHORE_Y - t.shore[k + 1] / 80);
 }
 async function fetchBitmap(url) {
   const r = await fetch(url, { mode: 'cors' });
@@ -335,6 +357,7 @@ const TERRAIN_VERT = /* glsl */ `
 attribute vec2 aMerc; attribute vec2 aGeo; attribute float aWater;
 uniform vec3 uCam;
 varying vec2 vUv; varying vec2 vMerc; varying vec2 vGeo; varying float vWater; varying vec3 vN; varying vec3 vW; varying float vDist;
+#include <shadowmap_pars_vertex>
 void main(){
   vec3 p = position;
   vec2 d = p.xz - uCam.xz;
@@ -343,8 +366,15 @@ void main(){
   vUv = uv; vMerc = aMerc; vGeo = aGeo; vWater = aWater; vN = normal; vW = p;
   vDist = sqrt(dd + (p.y - uCam.y) * (p.y - uCam.y));
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+    vDirectionalShadowCoord[0] = directionalShadowMatrix[0] * vec4(position + normal * directionalLightShadows[0].shadowNormalBias, 1.0);
+  #endif
 }`;
 const TERRAIN_FRAG = /* glsl */ `
+#define PI2 6.283185307179586
+#include <packing>
+#include <shadowmap_pars_fragment>
+uniform sampler2D uCover; uniform vec4 uUrbanXf; uniform vec3 uSunTint; uniform vec2 uClime;
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
 uniform vec4 uHole; uniform vec4 uZone; uniform vec4 uCut; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
@@ -362,7 +392,7 @@ void main(){
   if (vMerc.x > uZone.x && vMerc.x < uZone.z && vMerc.y > uZone.y && vMerc.y < uZone.w) discard; // a PLATEAU zone's own ground draws here
   if (vMerc.x > uCut.x && vMerc.x < uCut.z && vMerc.y > uCut.y && vMerc.y < uCut.w) discard; // and its expressway's open cut
   // the OSM water areas round you (rivers, docks and lakes the elevation data is too coarse to show) are water too
-  float wat = vWater, osmWat = 0.0, wShore = 90.0, wetSand = 0.0;
+  float wat = vWater, osmWat = 0.0, wShore = 90.0, wetSand = 0.0, bed = 0.0;
   // (looked up through the tile's own coordinates: the whole world's in one float is only good to a couple of metres)
   if (uWaterRect.w > 0.5) { vec2 wq = uWaterXf.xy + vUv * uWaterXf.z; if (wq.x > 0.0 && wq.y > 0.0 && wq.x < 1.0 && wq.y < 1.0) {
     vec4 wm = texture2D(uWaterM, wq);
@@ -371,39 +401,56 @@ void main(){
       wShore = wm.g * 127.5;
       // the water with waves draws here (water/earthWater.js); the ground goes on a little way under the sea's edge
       vec2 off = vW.xz - uCam.xz;
-      if (length(off) < uWaterCut && !(wm.b > 0.9 && wShore < 5.0 && vW.y + dot(off, off) / 12742000.0 < 0.06)) discard;
+      // (what a wave's trough or the backwash bares there is the bed, not more water: drawn as sea it mirrored the sky, and
+      // looked like a gap along the shore)
+      if (length(off) < uWaterCut) { if (wm.b > 0.9 && wShore < 5.0 && vW.y + dot(off, off) / 12742000.0 < 0.22) { bed = 1.0; wat = 0.0; wetSand = 1.0; } else discard; }
     } else wetSand = smoothstep(0.03, 0.3, wm.r) * smoothstep(0.75, 0.95, wm.b);
   } }
   vec3 albedo = uHasMap > 0.5 ? texture2D(uMap, uMapXf.xy + vUv * uMapXf.z).rgb : texture2D(uGlobal, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   // down in the streets, the satellite photo under the city is redrawn in the street palette: green stays
   // green (parks, gardens), everything else becomes pale paving, so it sits with the drawn buildings and roads.
   // Only where it is built up (the OSM layer's city mask): open country, mountains and coasts get natural ground
-  float kSt = 0.0;
+  float kSt = 0.0, slabs = 0.0;
   if (uStreet > 0.0) {
     float k = uStreet * (1.0 - smoothstep(700.0, 2600.0, vDist)) * (1.0 - wat);
     float g = albedo.g - max(albedo.r, albedo.b);
     float lum = dot(albedo, vec3(0.3, 0.59, 0.11));
-    vec2 uq = (vMerc - uUrbanRect.xy) / uUrbanRect.z;
-    float urb = uUrbanRect.w > 0.5 && uq.x > 0.0 && uq.y > 0.0 && uq.x < 1.0 && uq.y < 1.0 ? smoothstep(0.15, 0.6, texture2D(uUrban, uq).r) : 0.0;
+    vec2 uq = uUrbanXf.xy + vUv * uUrbanXf.z, urb = vec2(0.0); vec4 cov = vec4(0.0);
+    if (uUrbanRect.w > 0.5 && uq.x > 0.0 && uq.y > 0.0 && uq.x < 1.0 && uq.y < 1.0) { urb = texture2D(uUrban, uq).rg; urb.r = smoothstep(0.15, 0.6, urb.r); cov = smoothstep(0.3, 0.7, texture2D(uCover, uq)); }
     // natural ground, in the street's flat anime palette: grass where the photo is green, bare earth where it is
     // brown, rock on steep or grey ground, snow where it is white; mottled close up (clumps, patches, stones)
     vec3 Nn = normalize(vN);
     float steep = smoothstep(0.62, 0.86, 1.0 - Nn.y);
     // (winter lawns and dry meadows are barely green in the photo: anything not clearly brown or grey reads as grass)
     float green = smoothstep(-0.035, 0.02, g) * smoothstep(0.09, 0.03, albedo.r - albedo.b);
-    float snow = smoothstep(0.52, 0.7, lum) * (1.0 - green);
+    // (the photo sees roofs and yards in a town, not its ground: there it's what grows in that climate, uClime.x. Never
+    // on sand)
+    green = max(mix(green, max(green, uClime.x), urb.r) * (1.0 - cov.g), max(cov.r, cov.b));
+    green *= 1.0 - smoothstep(1.15, 1.4, vW.y / uClime.y) * (1.0 - cov.r); // (bare rock above the last alpine meadows)
+    // snow is white with no warmth in it, and only high or far north enough (uClime.y): a bright beach and the Sahara
+    // aren't snow, though the photo has them as pale
+    float warmth = (albedo.r - albedo.b) / max(lum, 0.05), pale = smoothstep(0.42, 0.7, lum) * (1.0 - green);
+    float snow = max(pale * smoothstep(0.22, 0.08, warmth) * smoothstep(0.55, 0.85, vW.y / uClime.y) * (1.0 - urb.r), cov.a);
     float m1 = 0.6 * tNoise(vW.xz / 9.0) + 0.4 * tNoise(vW.xz / 3.7), m2 = tNoise(vW.xz / 1.3), m3 = tNoise(vW.xz / 31.0);
-    float nFade = 1.0 - smoothstep(60.0, 420.0, vDist);
-    vec3 grassC = mix(vec3(0.17, 0.33, 0.1), vec3(0.4, 0.53, 0.17), clamp(lum * 3.2 + (m3 - 0.5) * 0.5, 0.0, 1.0));
-    grassC *= 1.0 + nFade * (0.1 * (m1 - 0.5) + 0.06 * (m2 - 0.5));
-    vec3 earthC = mix(vec3(0.42, 0.33, 0.23), vec3(0.66, 0.56, 0.42), clamp(lum * 2.6, 0.0, 1.0)) * (1.0 + nFade * 0.08 * (m1 - 0.5));
-    vec3 rockC = mix(vec3(0.33, 0.32, 0.31), vec3(0.6, 0.58, 0.55), clamp(lum * 2.2 + (m3 - 0.5) * 0.4, 0.0, 1.0));
+    float nFade = 1.0 - smoothstep(60.0, 420.0, vDist), cFade = 1.0 - smoothstep(12.0, 45.0, vDist);
+    float tuft = cFade > 0.0 ? tNoise(vW.xz / 0.42) * 0.6 + tNoise(vW.xz / 0.13) * 0.4 - 0.5 : 0.0;
+    vec3 grassC = mix(vec3(0.16, 0.265, 0.075), vec3(0.27, 0.38, 0.12), clamp((lum * 3.2 + (m3 - 0.5) * 0.5) * (1.0 - 0.6 * cov.b), 0.0, 1.0));
+    grassC = mix(vec3(0.36, 0.33, 0.16) * (0.75 + 0.5 * lum), grassC, clamp(0.35 + 0.65 * uClime.x + 0.6 * cov.r, 0.0, 1.0)); // (dry country's scrub is olive and straw; its watered lawns aren't)
+    grassC *= 1.0 + nFade * (0.16 * (m1 - 0.5) + 0.08 * (m2 - 0.5)) + cFade * 0.45 * tuft;
+    // bare ground keeps the place's own hue (red Utah, the orange of the Sahara, grey lava), in the palette's lightness
+    vec3 hue = clamp(albedo / max(lum, 0.03), vec3(0.35), vec3(1.9));
+    float el = mix(0.27, 0.5, clamp(lum * 1.9, 0.0, 1.0));
+    vec3 earthC = el * mix(vec3(1.18, 0.97, 0.72), hue, 0.5) * (1.0 + nFade * 0.1 * (m1 - 0.5) + cFade * 0.1 * tuft);
+    vec3 rockC = mix(0.26, 0.46, clamp(lum * 2.0 + (m3 - 0.5) * 0.4, 0.0, 1.0)) * mix(vec3(1.03, 1.0, 0.95), hue, 0.55);
     rockC *= 1.0 - nFade * 0.14 * smoothstep(0.66, 0.76, m2); // loose stones
+    // (wind ripples on sand, close to)
+    vec3 sandC = vec3(0.55, 0.47, 0.34) * (0.94 + 0.1 * m1) * (1.0 + cFade * 0.07 * sin(vW.x * 5.0 + vW.z * 9.0 + 7.0 * tNoise(vW.xz / 2.1)) + cFade * 0.08 * tuft);
     vec3 nat = mix(earthC, grassC, green);
-    nat = mix(nat, rockC, max(steep, smoothstep(0.08, 0.0, abs(albedo.r - albedo.b)) * (1.0 - green) * 0.6));
-    nat = mix(nat, vec3(0.9, 0.92, 0.96) * (0.95 + 0.05 * m1), snow);
+    nat = mix(nat, rockC, max(steep, smoothstep(0.08, 0.0, abs(albedo.r - albedo.b)) * (1.0 - green) * 0.6) * (1.0 - cov.g));
+    nat = mix(nat, sandC, cov.g);
+    nat = mix(nat, vec3(0.8, 0.84, 0.9) * (0.95 + 0.05 * m1), snow);
     // (as pale as the drawn pavements: the leftover ground between roads must read as more pavement, not holes)
-    vec3 pave = vec3(0.56, 0.55, 0.52) * (0.92 + 0.16 * clamp(lum * 3.0, 0.0, 1.0));
+    vec3 pave = vec3(0.33, 0.31, 0.27) * (0.94 + 0.12 * clamp(lum * 3.0, 0.0, 1.0));
     // plaza paving close up: 1.2 m slabs in a running bond, each a touch lighter or darker, with dark joints
     vec2 tq = vW.xz / vec2(1.2, 0.6);
     tq.x += 0.5 * mod(floor(tq.y), 2.0);
@@ -411,17 +458,27 @@ void main(){
     float tFade = 1.0 - smoothstep(0.15, 0.5, max(tw.x, tw.y));
     float tj = max(1.0 - smoothstep(0.0, 0.04 + tw.x, min(tf.x, 1.0 - tf.x)), 1.0 - smoothstep(0.0, 0.07 + tw.y, min(tf.y, 1.0 - tf.y)));
     float th = fract(sin(dot(tc, vec2(12.9898, 78.233))) * 43758.5453);
-    pave *= 1.0 + tFade * (0.08 * (th - 0.5) - 0.12 * tj);
-    vec3 town = mix(pave, vec3(0.13, 0.3, 0.08), smoothstep(0.0, 0.035, g));
-    albedo = mix(albedo, mix(nat, town, urb), k);
-    kSt = k;
+    pave *= 1.0 + tFade * (0.1 * (th - 0.5) - 0.24 * tj);
+    // paved only where the houses stand close (urb.g), and not over what the map or the photo has as green, or sand
+    float paved = urb.r * smoothstep(0.35, 0.65, urb.g) * (1.0 - max(max(cov.r, cov.b), cov.g)) * (1.0 - smoothstep(0.006, 0.026, g)) * (1.0 - steep);
+    nat = mix(nat, pave, paved);
+    albedo = mix(albedo, mix(nat, vec3(0.3, 0.27, 0.2), bed * 0.8), k);
+    kSt = k; slabs = k * paved;
   }
   albedo *= 1.0 - 0.38 * wetSand; // the beach, where the last wave ran up
   vec3 N = normalize(vN), L = normalize(uSun);
   float ndl = max(dot(N, L), 0.0);
   vec3 col = albedo * (vec3(1.0, 0.96, 0.9) * ndl * 1.25 * uDay + uSky * (0.35 * uDay) + vec3(0.025, 0.03, 0.045));
-  // lit like the street materials (soft sun, neutral blue-grey fill) so the ground matches them
-  col = mix(col, albedo * (vec3(1.0, 0.96, 0.9) * ndl * 0.72 * uDay + vec3(0.34, 0.37, 0.46) * uDay + vec3(0.035, 0.06, 0.17) * (1.0 - uDay) + vec3(0.03, 0.035, 0.06)), kSt); // (at night as lit as the streets' own paving)
+  // down in the streets lit just as they are (osmShaders.js toonRamp: the same sun, fill and cast shadows), so grass, plaza
+  // and pavement are one ground; a slope is lighter or darker than the flat as it leans to the sun or away
+  if (kSt > 0.0) {
+    float rx = L.y * 0.5 + 0.5, flatL = 0.1 + 0.76 * smoothstep(0.49, 0.57, rx) + 0.14 * smoothstep(0.57, 0.8, rx);
+    float s = flatL * smoothstep(0.0, clamp(L.y, 0.02, 0.1), ndl) * clamp(0.45 + 0.55 * ndl / max(L.y, 0.05), 0.0, 1.2);
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+      if (vDist < 420.0) s *= getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias, directionalLightShadows[0].shadowRadius, vDirectionalShadowCoord[0]);
+    #endif
+    col = mix(col, albedo * (s * uSunCol * 0.955 * uSunTint + uAmb), kSt);
+  }
   // night side: real city lights (NASA Black Marble via the 2k Earth night map)
   vec3 lights = texture2D(uLights, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   // (down in the streets the real lamps and windows light the ground instead: the 1 km satellite glow would
@@ -455,7 +512,7 @@ void main(){
   float farC = smoothstep(90000.0, 160000.0, vDist);
   col = mix(col, vec3(0.88) * (max(uSun.y, 0.0) * 0.75 * uDay + 0.16 * uDay + 0.02), cov * farC * 0.92);
   float f = 1.0 - exp(-vDist * uFogK); // aerial perspective
-  gl_FragColor = vec4(mix(col, uFog, clamp(f, 0.0, 1.0)), 1.0);
+  gl_FragColor = vec4(mix(col, uFog, clamp(f, 0.0, 1.0)), slabs > 0.5 ? 2.6 : 1.0); // (alpha over 2: hard ground that mirrors the street when wet, see InkShader)
 }`;
 
 // ---------------------------------------------------------------- sky
@@ -545,7 +602,7 @@ void main(){
 // undersides in blue shade, fading into the haze toward the horizon. Coverage follows the live weather.
 const SKY_FRAG = /* glsl */ `
 uniform vec3 uSun; uniform float uAlt; uniform float uDay;
-uniform float uLow; uniform float uFlat; uniform float uCov; uniform float uTime; uniform float uAgl; uniform float uSteps; uniform vec2 uCloudP; uniform vec3 uSunCol;
+uniform float uLow; uniform float uFlat; uniform float uCov; uniform float uTime; uniform float uAgl; uniform float uSteps; uniform vec2 uCloudP; uniform vec3 uSunCol; uniform float uTwi; uniform float uCity;
 varying vec3 vP;
 ${NOISE}
 const float CB = 1300.0, CT = 2900.0;
@@ -559,10 +616,11 @@ float cdens(vec3 p){
   return clamp((b - (0.8 - 0.42 * uCov) - (1.0 - prof) * 0.22) * 5.0, 0.0, 1.0);
 }
 float hg(float c, float g){ return (1.0 - g * g) / (4.0 * 3.14159 * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
-vec3 cloudLayer(vec3 d, vec3 L, vec3 sky, vec3 amb){
-  if (d.y < 0.012 || uAgl > CB) return sky;
+// the clouds' own light, and how much of the sky shows through them (in alpha)
+vec4 cloudLayer(vec3 d, vec3 L, vec3 amb){
+  if (d.y < 0.012 || uAgl > CB) return vec4(0.0, 0.0, 0.0, 1.0);
   float t0 = (CB - uAgl) / d.y, t1 = min((CT - uAgl) / d.y, t0 + 9000.0);
-  if (t0 > 60000.0) return sky;
+  if (t0 > 60000.0) return vec4(0.0, 0.0, 0.0, 1.0);
   float dt = (t1 - t0) / uSteps;
   float jit = 0.5 + 0.6 * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5); // interleaved gradient: even, not speckled
   float cosT = dot(d, L);
@@ -582,8 +640,7 @@ vec3 cloudLayer(vec3 d, vec3 L, vec3 sky, vec3 amb){
     acc += T * a * lc;
     T *= 1.0 - a;
   }
-  vec3 c = sky * T + acc;
-  return mix(c, sky, smoothstep(9000.0, 45000.0, t0)); // far clouds melt into the haze
+  return mix(vec4(acc, T), vec4(0.0, 0.0, 0.0, 1.0), smoothstep(9000.0, 45000.0, t0)); // far clouds melt into the haze
 }
 void main(){
   vec3 d = normalize(vP), L = normalize(uSun);
@@ -605,14 +662,28 @@ void main(){
   col += vec3(1.0, 0.85, 0.6) * mie * 0.8 * (1.0 - thin * 0.7);
   // overcast (street level): the blue goes to a pale, even grey before the cloud deck is drawn over it
   col = mix(col, mix(vec3(0.5, 0.53, 0.58), vec3(0.72, 0.74, 0.77), h), uFlat * 0.85);
-  if (uLow > 0.01) col = mix(col, cloudLayer(d, L, col, mix(horizon, zenith, 0.35) * 1.1), uLow);
+  vec4 cl = vec4(0.0, 0.0, 0.0, 1.0);
+  if (uLow > 0.01) cl = cloudLayer(d, L, mix(horizon, zenith, 0.35) * 1.1);
+  col = mix(col, col * cl.a + cl.rgb, uLow);
   col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(0.96, 0.98, 1.02), uFlat * 0.6);
   col *= uDay;
   float a = uDay * (1.0 - thin * 0.92);
-  // a city night down in the streets: deep navy overhead, a violet glow of light pollution low down (stars still show)
-  float nt = uLow * (1.0 - uDay);
-  col += nt * mix(vec3(0.012, 0.02, 0.06), vec3(0.07, 0.055, 0.13), h);
-  a = max(a, nt * 0.8);
+  // night down in the streets: deep navy overhead and, over a city, a violet glow of its own lights low down
+  // (the stars still show, except through cloud)
+  // (cut to clean painted shapes after dark: no soft fringe to show the ray steps)
+  float nt = uLow * (1.0 - uDay), cover = smoothstep(0.2, 0.7, 1.0 - cl.a);
+  vec3 ng = mix(vec3(0.012, 0.02, 0.06), mix(vec3(0.03, 0.04, 0.09), vec3(0.15, 0.1, 0.25), uCity), h);
+  // the blue hour: a rose band where the sun went down, through violet, to a clear blue overhead
+  vec3 bh = mix(vec3(0.06, 0.13, 0.36), vec3(0.3, 0.2, 0.46), 1.0 - smoothstep(0.12, 0.5, el));
+  bh = mix(bh, mix(vec3(0.5, 0.24, 0.44), vec3(0.95, 0.4, 0.38), toward), (1.0 - smoothstep(0.0, 0.24, el)) * (0.55 + 0.45 * toward));
+  ng = mix(ng, bh, uTwi * (1.0 - 0.7 * uFlat));
+  // clouds are dark shapes against the last light, and faintly lit from below once a city's lights take over
+  vec3 cn = mix(mix(vec3(0.016, 0.02, 0.045), mix(vec3(0.045, 0.04, 0.1), vec3(0.13, 0.08, 0.19), h), uCity), vec3(0.1, 0.09, 0.22) + vec3(0.16, 0.05, 0.08) * toward * h, uTwi);
+  cn *= mix(1.5, 0.75, smoothstep(0.35, 0.85, cl.g / max(1.0 - cl.a, 0.05))); // bases catch the city's light, tops stay dark
+  // under a full deck there is no clear sky to see: a low, dull lid with no stars
+  cover = max(cover, uFlat * 0.75);
+  col += nt * mix(ng, cn, cover * 0.85);
+  a = max(a, nt * mix(0.8, 1.0, max(max(cover, uTwi), max(h * h, uFlat))));
   gl_FragColor = vec4(col, a);
 }`;
 
@@ -640,7 +711,7 @@ export class EarthView {
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
       uniforms: {
         uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 },
-        uLow: { value: 0 }, uFlat: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) },
+        uLow: { value: 0 }, uFlat: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uTwi: { value: 0 }, uCity: { value: 0 },
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       // drawn in the opaque pass (before terrain) but still alpha-blended over the stars
@@ -707,6 +778,7 @@ export class EarthView {
     this.scene.add(this.terrain);
     this.meshes = new Map();
     this.levelMats = [];
+    this.clime = { value: new THREE.Vector2(1, 2000) }; // how green this climate's yards and verges are 0..1, and its snow line (m)
     this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) }, uCut: { value: new THREE.Vector4(2, 2, 2, 2) } }; // (shared by every level: plateau.js sets it)
     this.globalTex = planetTexture('earth');
     this.lightsTex = planetTexture('earth_night');
@@ -715,6 +787,7 @@ export class EarthView {
     this.osm = new OsmLayer(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out) });
     // seas, rivers and lakes to swim in and drive boats on (the OSM water areas, with waves)
     this.water = new EarthWater(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out), unproject: (x, z) => unproject(this.origin, x, z) });
+    { const w = this.water.U; Object.assign(this.osm.U, { uQH: w.uSurfH, uQRef: w.uRef, uQA: w.uA, uQT: w.uT0, uQJi: w.uJi }); } // (the water's level, for the quay walls under the pavements)
     this.walk = new EarthWalk(this); // on foot
     this.drive = new EarthDrive(this); // cars and street races
     this.ride = new TrainRide(this); // riding a train
@@ -932,8 +1005,8 @@ export class EarthView {
     const u = {
       uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZone: this.terrainUniforms.uZone, uCut: this.terrainUniforms.uCut, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
-      uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex },
-      uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uWaterCut: this.water.cut, ...this.water.shared, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
+      uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+      uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uCover: { value: this.osm.urban.cover }, uSunTint: this.osm.U.uSunTint, uClime: this.clime, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uWaterCut: this.water.cut, ...this.water.shared, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
     };
     return (this.levelMats[i] = u);
   }
@@ -1052,12 +1125,12 @@ export class EarthView {
   makeMesh(t, ux, level) {
     const lu = this.levelMat(level);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { ...lu, uMap: { value: null }, uHasMap: { value: 0 }, uMapXf: { value: new THREE.Vector3(0, 0, 1) }, uWaterXf: { value: new THREE.Vector4() } },
-      vertexShader: TERRAIN_VERT, fragmentShader: TERRAIN_FRAG,
+      uniforms: { ...lu, uMap: { value: null }, uHasMap: { value: 0 }, uMapXf: { value: new THREE.Vector3(0, 0, 1) }, uWaterXf: { value: new THREE.Vector4() }, uUrbanXf: { value: new THREE.Vector4() } },
+      vertexShader: TERRAIN_VERT, fragmentShader: TERRAIN_FRAG, lights: true,
     });
     const m = new THREE.Mesh(this.buildGeometry(t, ux), mat);
     m.userData = { t, ux, level, shore: t.shore, version: t.version || 0, hsrc: heightSource(t)?.t.key, origin: this.origin };
-    m.frustumCulled = true;
+    m.frustumCulled = m.receiveShadow = true;
     return m;
   }
 
@@ -1142,9 +1215,10 @@ export class EarthView {
     // as none of it is built from the air)
     let life = 0;
     if (landed) {
-      const L = this.life, warm = L?.people?.near, nearK = !warm || warm.enabled === false ? 1 : warm.warmTotal != null ? (warm.warmTotal ? Math.min(1, warm.warmed / Math.min(2, warm.warmTotal)) : 1) : 0;
+      // (nor on a glacier or a bare mountain, where no road or path runs near)
+      const L = this.life, warm = L?.people?.near, bare = L?.nobody > 2.5, nearK = bare || !warm || warm.enabled === false ? 1 : warm.warmTotal != null ? (warm.warmTotal ? Math.min(1, warm.warmed / Math.min(2, warm.warmTotal)) : 1) : 0;
       // (set down in the water, there is no street to fill)
-      const crowd = this.walk.active && this.walk.ctrl && this.water.at(this.walk.pos.x, this.walk.pos.z, _wat) ? 1 : L?.wantPeds ? Math.min(1, L.peds.length / (L.wantPeds * 0.8)) : 0;
+      const crowd = bare || this.walk.active && this.walk.ctrl && this.water.at(this.walk.pos.x, this.walk.pos.z, _wat) ? 1 : L?.wantPeds ? Math.min(1, L.peds.length / (L.wantPeds * 0.8)) : 0;
       const parts = [o.kit ? 1 : 0, o.props ?? 1, this.osm?.plateau?.detailState?.() ?? 1, L?.people?.hi ? 1 : 0, nearK, crowd];
       life = parts.reduce((s, v) => s + v, 0) / parts.length;
     }
@@ -1195,7 +1269,8 @@ export class EarthView {
     const w = this.water?.at(x, z, _wat);
     if (w) return s != null && s > w.base - 0.25 ? s : w.bed;
     if (s === undefined) return (hint > g + 1.5 ? this.osm.deckGuess(x, z, hint) : null) ?? g + (this.osm?.surfaceLift(x, z) || 0); // streets here not indexed yet: the estimate
-    return s ?? g;
+    // (the street's edges run on into the ground: there you stand on the ground, not in it)
+    return s != null && s > g - 0.6 ? Math.max(s, g) : s ?? g;
   }
 
   // ground height under a scene-space point
@@ -1240,7 +1315,7 @@ export class EarthView {
           const D = shoreH(t, p + 1, q + 1);
           return D + (1 - c) * (C - D) + (1 - d) * (B - D);
         }
-        if (t.shore[(j * SUB * SN + i * SUB) * 2] === 255) return -3; // (out at sea)
+        if (t.shore[(j * SUB * SN + i * SUB) * 2] === 255) return SHORE_Y - 3; // (out at sea)
       }
       const H = (ii, jj) => (raw ? t.h[jj * (SEG + 1) + ii] : Math.max(0, t.h[jj * (SEG + 1) + ii]));
       // on the mesh's own triangles (each cell is split along its (i+1, j)–(i, j+1) diagonal), not bilinear: across a
@@ -1254,6 +1329,9 @@ export class EarthView {
 
   updateGeo() {
     const g = unproject(this.origin, this.pos.x, this.pos.z);
+    // (the high plateaus of the tropics are bare and dry: La Paz, Lhasa, Cusco)
+    const high = Math.abs(g.lat) < 32 ? Math.min(1, Math.max(0, ((this.groundHeight(g.lat, g.lon) ?? 0) - 2400) / 900)) : 0;
+    this.clime.value.set(LUSH[climate(g.lat, g.lon).c] * (1 - 0.85 * high), Math.max(150, treeLine(g.lat) * 1.1));
     this.info.lat = g.lat;
     this.info.lon = g.lon;
   }
@@ -1432,7 +1510,9 @@ export class EarthView {
     const gh = this.groundHeight();
     // a low drop waits for the terrain under it, then settles at the asked height above it
     if (this.dropAGL) {
-      if (gh !== null && this.heightZoom(this.info.lat, this.info.lon) >= 11) {
+      // (from that height the finest level loaded is 11, but 10 beyond some 60° north or south, where the map's tiles cover
+      // less ground: waiting for 11 there, a drop on Reykjavík never came down)
+      if (gh !== null && this.heightZoom(this.info.lat, this.info.lon) >= Math.min(11, Math.max(9, this.zc || 11))) {
         this.pos.y = gh + this.dropAGL; this.dropAGL = 0; this.camOff = null;
         if (this.dropWalk) { this.dropWalk = false; this.walkWait = 0; } // steps out once the streets have streamed in (below)
         if (this.dropAir) { const k = this.dropAir; this.dropAir = null; this.launchAir(k, this.pos.clone()); }
@@ -1537,6 +1617,12 @@ export class EarthView {
     const flat = Math.max(gloom, cloudy);
     const gold = day * (1 - THREE.MathUtils.smoothstep(L.y, 0.1, 0.3)) * (1 - flat);
     const night = 1 - day;
+    this.stars.userData.stars.uniforms.uGain.value *= 1 - flat * low; // (no stars through a full deck)
+    // the blue hour, from sundown until the sun is some 14 degrees under; and how built-up it is round here, eased as
+    // the streets load, for the glow a city puts into its own haze (out in the country the nights stay dark)
+    const twi = THREE.MathUtils.smoothstep(L.y, -0.24, -0.07) * (1 - THREE.MathUtils.smoothstep(L.y, -0.02, 0.05));
+    this.cityK = (this.cityK || 0) + (this.osm.urban.k - (this.cityK || 0)) * Math.min(1, dt * 0.8);
+    su.uTwi.value = twi * low; su.uCity.value = this.cityK;
     // (down in the streets the sun fades out as it touches the horizon, with its shadows: no glowing walls at sunset)
     this.sun.intensity = THREE.MathUtils.lerp(3 * Math.max(0.02, day) * (1 - 0.7 * gloom), 3.3 * Math.max(0.02, day) * (1 - 0.9 * flat) * THREE.MathUtils.smoothstep(L.y, 0.0, 0.035), low);
     this.hemi.intensity = (0.15 + 0.45 * day) * (1 - 0.3 * gloom) + wxNow.flash * 2.5;
@@ -1547,7 +1633,7 @@ export class EarthView {
     // the fill: cyan-blue by day, violet at golden hour, bright grey under cloud, navy at night
     // (cyan-blue rather than lavender: the reference streets' shade reads ~(64, 96, 117) on asphalt)
     const amb = this.streetAmb.setRGB(0.42, 0.56, 0.68).lerp(_C1.setRGB(0.47, 0.37, 0.45), gold).lerp(_C1.setRGB(0.64, 0.66, 0.72), flat)
-      .lerp(_C1.setRGB(0.075, 0.08, 0.13), THREE.MathUtils.smoothstep(night, 0.2, 1));
+      .lerp(_C1.setRGB(0.075, 0.08, 0.13).lerp(_C2.setRGB(0.17, 0.16, 0.29), twi), THREE.MathUtils.smoothstep(night, 0.2, 1));
     this.hemi.color.copy(_HEMI_SKY).lerp(_C1.copy(amb).multiplyScalar(1.6), warm);
     this.hemi.groundColor.copy(_HEMI_GND).lerp(_HEMI_GND_ST, warm);
     this.hemi.intensity *= 1 + 0.35 * warm * day;
@@ -1562,13 +1648,15 @@ export class EarthView {
     // street level: warm pale peach haze by day, peach-orange at golden hour, grey under cloud, navy-violet at night
     // (by day a cool pale blue-cyan, as the reference's distant towers ~(144, 184, 195); warm only at golden hour)
     const haze = new THREE.Color(0.68, 0.8, 0.86).lerp(_C1.setRGB(0.96, 0.66, 0.44), gold).lerp(_C1.setRGB(0.7, 0.72, 0.76), flat).multiplyScalar(Math.max(0.15, day))
-      .lerp(_C1.setRGB(0.07, 0.075, 0.15), THREE.MathUtils.smoothstep(night, 0.3, 1));
+      .lerp(_C1.setRGB(0.035, 0.045, 0.095).lerp(_C2.setRGB(0.15, 0.1, 0.25), this.cityK).lerp(_C2.setRGB(0.38, 0.25, 0.47), twi * (1 - 0.7 * flat)), THREE.MathUtils.smoothstep(night, 0.3, 1));
     fog.lerp(haze, low * 0.9);
     skyCol.lerp(new THREE.Color(0.3, 0.58, 0.84).lerp(_C1.setRGB(0.4, 0.42, 0.46), flat), low); // a clear, slightly cyan anime blue overhead
     // what the post passes and the shaders do with it (main.js reads this.look; the toon materials read U)
     const lk = this.look;
     lk.exposure = THREE.MathUtils.lerp(1.05, 1.0 + 0.1 * flat + 0.04 * gold + 0.4 * night, low);
-    lk.bloomT = THREE.MathUtils.lerp(0.97, 0.72, night); lk.bloomS = THREE.MathUtils.lerp(0.32, 0.85, night);
+    // (white paint in full sun comes to about 1.4: by day only what is brighter than that glows, or the Scramble's
+    // stripes and every white table top flood the picture with light)
+    lk.bloomT = THREE.MathUtils.lerp(1.5, 0.72, night); lk.bloomS = THREE.MathUtils.lerp(0.32, 0.85, night);
     lk.warm = (1 + 0.8 * gold) * (1 - 0.7 * flat) * (1 - 0.5 * night);
     this.streetRim = 0.7 + 0.9 * gold - 0.55 * flat - 0.3 * night;
     let fogK = (1 / 160000) * Math.exp(-this.pos.y / 9000) + 1 / 4e6;
@@ -1587,7 +1675,10 @@ export class EarthView {
     const rainNow = THREE.MathUtils.clamp((wxNow?.mmh || 0) / 1.5, 0, 1) * (wxNow?.under ?? 1);
     this.wet = Math.max(rainNow, (this.wet || 0) - dt / 600);
     const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.2);
-    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, hour: this.localHour, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
+    // what glass and puddles mirror: the haze by day; after dark a cooler blue than the haze, or every window goes maroon
+    const skyH = fog.clone().lerp(_C1.setRGB(0.05, 0.065, 0.16).lerp(_C2.setRGB(0.17, 0.2, 0.42), twi), night * low * 0.8);
+    const skyZ = skyCol.clone().multiplyScalar(Math.max(0.03, day)).lerp(_C1.setRGB(0.06, 0.12, 0.32), twi * night * low);
+    this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, hour: this.localHour, skyZ, skyH }, this.camera.position, day);
     this.drive.floatParked(dt);
     this.water.update(dt, focus, this.camera, { sun: L, sunCol: _C1.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3), day, wind: this.wx?.wind, windFrom: this.wx?.windFrom, marine: this.sea, rain: wxNow.under * (this.wx?.snow ? 0 : wxNow.mmh), originM: this.originM });
     const OU = this.osm.U;
@@ -1628,8 +1719,9 @@ export class EarthView {
     // parent (same satellite mosaic, just softer) rather than the 2k global map, which differs in
     // colour and showed up as squares while tiles streamed in
     for (const m of this.meshes.values()) {
-      const t = m.userData.t, u = m.material.uniforms, wr = this.water.rect, tn = 2 ** t.z;
+      const t = m.userData.t, u = m.material.uniforms, wr = this.water.rect, ur = this.osm.urban.rect, tn = 2 ** t.z;
       u.uWaterXf.value.set((m.userData.ux / tn - wr.x) / wr.z, (t.y / tn - wr.y) / wr.z, 1 / tn / wr.z, 0);
+      u.uUrbanXf.value.set((m.userData.ux / tn - ur.x) / ur.z, (t.y / tn - ur.y) / ur.z, 1 / tn / ur.z, 0);
       if (t.tex && u.uMap.value === t.tex && u.uHasMap.value) continue;
       const src = t.tex ? { t, k: 1, ox: 0, oy: 0 } : ancestor(t, 'tex');
       u.uMap.value = src ? src.t.tex : null;
@@ -1678,21 +1770,57 @@ export class EarthView {
   // the pavement (or road edge) of the nearest street within 60 m, clear of buildings, facing along the street:
   // the low look-down-the-street framing of an anime city frame, instead of nose to a wall
   streetSpot(x, z) {
-    // a street, else a pedestrian street or footpath (stood on, not beside)
-    const r = this.osm.nearestRoad(x, z, 60) || this.osm.nearestRoad(x, z, 60, 0, true);
-    if (!r) return null;
-    const nx = -r.dz, nz = r.dx, side = (x - r.x) * nx + (z - r.z) * nz >= 0 ? 1 : -1;
-    const foot = r.road.cls === 'path' || r.road.cls === 'track';
-    const off = foot ? Math.max(0, r.road.hw - 1.2) : r.road.hw + (r.road.sw ? r.road.sw * 0.5 : 1.1);
-    const cols = this.osm.collidersNear(r.x, r.z, 10);
-    for (const s of [side, -side]) {
-      const px = r.x + nx * off * s, pz = r.z + nz * off * s;
-      if (cols.some((b) => px > b.min.x && px < b.max.x && pz > b.min.z && pz < b.max.z && insideRing(b.poly, px, pz))) continue;
-      // look the longer way down the street
-      const dir = r.i + r.u < (r.road.pts.length / 2 - 1) / 2 ? 1 : -1;
-      return { x: px, z: pz, yaw: Math.atan2(r.dx * dir, r.dz * dir) };
+    // a street, else a pedestrian street or footpath (stood on, not beside). Where all of it near you runs through or
+    // hard against a building (a gateway, an arcade, a courtyard), the next one, then any open ground
+    for (const paths of [false, true]) {
+      const r = this.osm.nearestRoad(x, z, 60, paths ? 0 : 2.4, paths), at = r && this.spotOn(r, x, z);
+      if (at) return at;
+    }
+    for (let d = 0; d <= 90; d += 3) for (let k = 0, n = Math.max(1, Math.round(d * 1.2)); k < n; k++) {
+      const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      if (this.openAt(px, pz, 2.5) && !this.osm.inTraffic(px, pz)) return { x: px, z: pz, yaw: d ? Math.atan2(px - x, pz - z) : Math.PI - this.yaw };
     }
     return null;
+  }
+  // a place to stand along the road r (osm.nearestRoad): beside its nearest point, else up to 60 m either way along it
+  spotOn(r, x, z) {
+    const P = r.road.pts, last = P.length / 2 - 2, foot = r.road.cls === 'path' || r.road.cls === 'track';
+    const off = foot ? Math.max(0, r.road.hw - 1.2) : r.road.hw + (r.road.sw ? r.road.sw * 0.5 : 1.1);
+    // look the longer way down the street
+    const dir = r.i + r.u < (P.length / 2 - 1) / 2 ? 1 : -1;
+    for (let d = 0; d <= 60; d += 5) for (const w of d ? [dir, -dir] : [dir]) {
+      let i = r.i, left = d, at = r;
+      if (d) { // (d metres on along its line)
+        let ax = r.x, az = r.z;
+        for (at = null; ; i += w) {
+          const j = w > 0 ? i + 1 : i;
+          if (i < 0 || i > last) break;
+          const ex = P[j * 2] - ax, ez = P[j * 2 + 1] - az, L = Math.hypot(ex, ez);
+          if (L >= left && L > 0) { at = { x: ax + ex / L * left, z: az + ez / L * left, dx: ex / L * w, dz: ez / L * w }; break; }
+          left -= L; ax = P[j * 2]; az = P[j * 2 + 1];
+        }
+        if (!at) continue;
+      }
+      const nx = -at.dz, nz = at.dx, side = (x - r.x) * nx + (z - r.z) * nz >= 0 ? 1 : -1;
+      for (const s of [side, -side]) {
+        const px = at.x + nx * off * s, pz = at.z + nz * off * s;
+        if (this.openAt(px, pz, 0.7) && !this.osm.inTraffic(px, pz)) return { x: px, z: pz, yaw: Math.atan2(at.dx * dir, at.dz * dir) };
+      }
+    }
+    return null;
+  }
+  // is (x, z) out in the open: under no building, m metres clear of every wall, and not nose to a tree or a vending machine?
+  openAt(x, z, m) {
+    if (this.osm.postsNear(x, z, 0.9, []).length) return false;
+    return !this.osm.collidersNear(x, z, m).some((b) => {
+      const P = b.poly;
+      if (insideRing(P, x, z)) return true;
+      for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+        const ex = P[i] - P[j], ez = P[i + 1] - P[j + 1], u = Math.max(0, Math.min(1, ((x - P[j]) * ex + (z - P[j + 1]) * ez) / (ex * ex + ez * ez || 1)));
+        if (Math.hypot(P[j] + ex * u - x, P[j + 1] + ez * u - z) < m) return true;
+      }
+      return false;
+    });
   }
   // call the craft back and fly off from where you stand
   takeOff() {

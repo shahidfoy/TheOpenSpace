@@ -111,7 +111,7 @@ export class EarthWater {
     const U = view.osm.U, W = this.waves, V4 = (n) => Array.from({ length: n }, () => new THREE.Vector4());
     this.U = {
       uCam: { value: new THREE.Vector3() }, uCenter: { value: new THREE.Vector2() },
-      uA: { value: new THREE.Vector2() }, uT0: { value: new THREE.Vector2() }, uJi: { value: new THREE.Matrix2() }, uC0: { value: new THREE.Vector2() },
+      uA: { value: new THREE.Vector2() }, uT0: { value: new THREE.Vector2() }, uJi: { value: new THREE.Matrix2() },
       uMask: { value: this.maskTex }, uField: { value: this.fieldTex }, uSurfH: { value: this.surfTex }, uRef: { value: 0 },
       uWk: { value: V4(NW) }, uWq: { value: Array.from({ length: NW }, () => new THREE.Vector3()) },
       uSurf: { value: new THREE.Vector4() }, uBend: { value: V4(W.bend.length) }, uGain: { value: 1 }, uSpc: { value: this.spc }, uCrest: { value: 0.1 },
@@ -204,7 +204,7 @@ export class EarthWater {
     this.A.set(p0.x, p0.z); this.T0.set(tx, ty);
     this.anchorOrigin = this.view.origin;
     const U = this.U;
-    U.uA.value.copy(this.A); U.uT0.value.copy(this.T0);
+    U.uA.value.copy(this.A);
     U.uJi.value.set(this.ji[0], this.ji[2], this.ji[1], this.ji[3]); // (Matrix2.set is row-major)
     this.banks.U.uJ.value.set(a, c, b, d);
   }
@@ -269,7 +269,7 @@ export class EarthWater {
       // never in a trench where the land falls steeply or the elevation data has a pit. A pool is level with the ground round it.
       const sk = seaK(kind[k]), ik = inlandK(kind[k]);
       if (sk > 0.5) lvl = 0;
-      const base = lvl === Infinity ? g : sk > 0.5 ? Math.max(0, Math.min(g, 0.25)) : ik > 0.5 ? Math.max(lvl, about - 2) - FREE : Math.max(lvl, Math.min(g, lvl + 8));
+      const base = lvl === Infinity ? g : sk > 0.5 ? 0 : ik > 0.5 ? Math.max(lvl, about - 2) - FREE : Math.max(lvl, Math.min(g, lvl + 8));
       surf[k] = base + LIFT;
     }
     T.surf = surf; T.depth = depth;
@@ -281,7 +281,8 @@ export class EarthWater {
     const W = SIDE * WM, D = this.spare || new Uint8Array(W * W * 4), surf = new Float32Array(HN * HN), depth = new Float32Array(HN * HN), known = new Uint8Array(SIDE * SIDE);
     this.spare = null;
     D.fill(0);
-    // the heights are stored round a reference (16 bits, 1/64 m): the ground where you are
+    // the heights are stored round a reference (24 bits, 1/64 m). (In 16, a lake more than 512 m below the
+    // reference, a mountain's corner of the first tile, was drawn far too high, with a hole along its shore)
     let ref = null, any = false;
     for (let dy = -RR; dy <= RR; dy++) for (let dx = -RR; dx <= RR; dx++) {
       const x = (((cx + dx) % NT) + NT) % NT, y = cy + dy;
@@ -319,13 +320,12 @@ export class EarthWater {
     if (j.field) { this.field = j.field; this.fieldTex.image.data = j.field; this.fieldTex.needsUpdate = true; }
     const S = this.surfData;
     for (let k = 0; k < HN * HN; k++) {
-      const v = THREE.MathUtils.clamp(Math.round((this.surf[k] - this.ref) * 64 + 32768), 0, 65535);
-      S[k * 4] = v >> 8; S[k * 4 + 1] = v & 255; S[k * 4 + 3] = 255;
+      const v = THREE.MathUtils.clamp(Math.round((this.surf[k] - this.ref) * 64 + 8388608), 0, 16777215);
+      S[k * 4] = v >> 16; S[k * 4 + 1] = (v >> 8) & 255; S[k * 4 + 2] = v & 255; S[k * 4 + 3] = 255;
     }
     this.maskTex.image.data = this.mask;
     this.maskTex.needsUpdate = true; this.surfTex.needsUpdate = true;
     this.U.uRef.value = this.ref;
-    this.U.uC0.value.set(cx - RR, cy - RR);
     this.cx = cx; this.cy = cy;
     this.rect.set((cx - RR) / NT, (cy - RR) / NT, SIDE / NT, this.any ? 1 : 0);
     this.banks.start(j.shore);
@@ -440,6 +440,10 @@ export class EarthWater {
     const [fx, fy] = tileXY(g.lat, g.lon);
     if (this.anchorOrigin !== this.view.origin || Math.hypot(focus.x - this.A.x, focus.z - this.A.y) > 600) this.anchor(focus.x, focus.z);
     this.sync(Math.floor(fx), Math.floor(fy));
+    // (taken from the raster's corner here, in double precision: a z14 tile number in the shader's floats is only good to
+    // a metre or two, which cut the shoreline into steps and set it off from the ground's own edge)
+    U.uT0.value.set(this.T0.x - (this.cx - RR), this.T0.y - (this.cy - RR));
+    const B0 = this.banks.C0; if (B0) this.banks.U.uT0.value.set(this.T0.x - B0[0], this.T0.y - B0[1]);
     this.cam.set(camera.position.x, camera.position.z);
     for (let i = 0; i < NW; i++) { U.uWk.value[i].set(W.kx[i], W.kz[i], W.a[i], W.ph[i]); U.uWq.value[i].set(W.qa[i], W.k[i], 0); }
     U.uSurf.value.set(W.surf.H, W.surf.ph, W.surf.C, 0);
@@ -522,7 +526,7 @@ class Banks {
   constructor(W) {
     this.W = W;
     const U = W.U;
-    this.U = { uA: U.uA, uT0: U.uT0, uC0: { value: new THREE.Vector2() }, uJ: { value: new THREE.Matrix2() }, uCam: U.uCam, uFog: U.uFog, uFogK: U.uFogK, uWSun: U.uWSun, uSunCol: U.uSunCol, uAmb: U.uAmb, uWaterCut: W.cut };
+    this.U = { uA: U.uA, uT0: { value: new THREE.Vector2() }, uJ: { value: new THREE.Matrix2() }, uCam: U.uCam, uFog: U.uFog, uFogK: U.uFogK, uWSun: U.uWSun, uSunCol: U.uSunCol, uAmb: U.uAmb, uWaterCut: W.cut };
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: bankVert(R_EARTH), fragmentShader: BANK_FRAG, side: THREE.DoubleSide }));
     this.mesh.frustumCulled = false; this.mesh.visible = false;
     W.view.scene.add(this.mesh);
@@ -538,7 +542,15 @@ class Banks {
       // (its top reaches a step in under the ground, so no gap shows along the edge)
       const [x0, z0, x1, z1, nx0, nz0, nx1, nz1] = S.subarray(J.i, J.i + 8), X0 = x0 - nx0 * m, Z0 = z0 - nz0 * m, X1 = x1 - nx1 * m, Z1 = z1 - nz1 * m, g0 = ground(X0, Z0), g1 = ground(X1, Z1);
       const b0 = W.gridAt(W.surf, x0, z0), b1 = W.gridAt(W.surf, x1, z1);
-      if (g0 < b0 + 0.15 && g1 < b1 + 0.15) continue;
+      // (even a lawn's edge a hand above the water: from eye height the sky showed through under it)
+      // where the ground by a lake or river lies lower than the water, a low bank rises to its edge from the land side: else
+      // you looked in under the water there
+      if (g0 < b0 - 0.05 || g1 < b1 - 0.05) {
+        const w0 = 1 + Math.min(6, Math.max(0, b0 - g0) * 1.5), w1 = 1 + Math.min(6, Math.max(0, b1 - g1) * 1.5);
+        const A = [x0 + nx0 * m, b0 + 0.06, z0 + nz0 * m, nx0, nz0], B = [x1 + nx1 * m, b1 + 0.06, z1 + nz1 * m, nx1, nz1], a = [x0 - nx0 * m * w0, Math.min(g0, b0) - 0.4, z0 - nz0 * m * w0, nx0, nz0], c = [x1 - nx1 * m * w1, Math.min(g1, b1) - 0.4, z1 - nz1 * m * w1, nx1, nz1];
+        for (const p of [A, B, a, B, c, a]) { J.pos.push(p[0], p[1], p[2]); J.at.push(1, 0, -p[3], -p[4]); }
+      }
+      if (g0 < b0 + 0.02 && g1 < b1 + 0.02) continue;
       const u0 = v.osm.urbanAt(X + x0, Y + z0), u1 = v.osm.urbanAt(X + x1, Y + z1), l0 = b0 - 2.5, l1 = b1 - 2.5;
       // upright in town; elsewhere a bank that slopes out under the water
       const o0 = (1 - u0) * Math.min(6, (g0 - l0) * 0.9) * m, o1 = (1 - u1) * Math.min(6, (g1 - l1) * 0.9) * m;
@@ -550,7 +562,7 @@ class Banks {
     g.setAttribute('position', new THREE.Float32BufferAttribute(J.pos, 3));
     g.setAttribute('aBank', new THREE.Float32BufferAttribute(J.at, 4));
     this.mesh.geometry.dispose(); this.mesh.geometry = g;
-    this.U.uC0.value.set(X, Y);
+    this.C0 = [X, Y];
     this.job = null;
   }
 }
