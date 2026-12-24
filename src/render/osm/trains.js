@@ -135,7 +135,7 @@ function lookOf(T, info, region) {
   return {
     cars: Math.min(cars, 12), len, w: len < 17 ? 2.55 : 2.9, h: len < 17 ? 3.45 : 3.65,
     body: info?.body || steel, stripe: info?.band || info?.colour || (subway ? '#6b7a8c' : '#3d7a54'),
-    kind: 'emu', panto: !(info?.body && len < 17), v: subway ? 19 : 25, // (the Ginza and Marunouchi take power from a third rail)
+    kind: 'emu', panto: !(info?.body && len < 17) && !(sub === 'subway' && !region?.asia), v: subway ? 19 : 25, // (the Ginza and Marunouchi take power from a third rail, and so do the metros outside Asia: no wire there, railways.js)
   };
 }
 

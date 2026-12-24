@@ -322,15 +322,18 @@ export class Railways {
         rails(steel, p, n, yy, gauge, 0.2);
       }
       // catenary: a mast every ~50 m beside the track, an arm over it (not on trams' or yards' sidings)
-      if (sub !== 'tram' && !L.svc) for (let i = 0; i < P.length; i += 6) {
+      // (nor on metros outside Asia: New York, Chicago, London and Berlin take their power from a third rail)
+      const wired = sub !== 'tram' && !L.svc && !(sub === 'subway' && !region.asia);
+      if (wired) for (let i = 0; i < P.length; i += 6) {
         if (inSt[i]) continue;
-        const q = P[i], n = N[i], mx = q.x + n[0] * 2.6, mz = q.z + n[1] * 2.6;
+        // (on a viaduct it stands on the parapet; beside the track on the ground it hung in the air next to the deck)
+        const q = P[i], n = N[i], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
         masts.box(mx, y[i], mz, 0.25, 7.2, 0.25);
         const ang = Math.atan2(n[0], n[1]);
-        masts.box(q.x + n[0] * 1.3, y[i] + 6.6, q.z + n[1] * 1.3, 0.12, 0.14, 2.8, ang);
+        masts.box(q.x + n[0] * mo * 0.5, y[i] + 6.6, q.z + n[1] * mo * 0.5, 0.12, 0.14, mo + 0.2, ang);
       }
       // the contact wire over the track, and the catenary above it
-      if (sub !== 'tram' && !L.paved && !L.svc) { ribbon(masts, P, N, y, -0.025, 0.025, 5.4, 4); ribbon(masts, P, N, y, -0.02, 0.02, 6.5, 4); }
+      if (wired && !L.paved) { ribbon(masts, P, N, y, -0.025, 0.025, 5.4, 4); ribbon(masts, P, N, y, -0.02, 0.02, 6.5, 4); }
       else if (sub === 'tram' || L.paved) {
         ribbon(masts, P, N, y, -0.025, 0.025, 5.8, 4);
         // what holds it up: a pole at the kerb (osmWorker wirePoles) and a bracket out over the track
