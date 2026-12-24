@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Shibuya's 109 tower has its name round the top, a pink sign over the door, and a poster of one of the game's characters that changes every day of the week.
+
+### Fixed
+- Landing in Shibuya no longer starts with the station's underground passages standing in the street: the loading screen waits until the streets are finished.
+
 ## [0.22.5] - 2026-12-24
 
 ### Changed

@@ -463,7 +463,9 @@ export class OsmLayer {
       // under any of its corners, edges or middle: a street tile can straddle terrain tiles, and draped on a coarser
       // neighbour's heights that strip kept the old ground, the streets standing a metre or more off it)
       // (a tile that stands is asked about a few times a second, in turn: this is most of what a settled city costs)
-      const ask = canBuild && !built && (t.state === 'ready' || (this.turn + t.x + t.y * 5) % 12 === 0);
+      // (one to be built again, its ground having changed, at once: waiting its turn, new tiles always came first, and
+      // Shibuya station's passages stood in the street for most of a minute)
+      const ask = canBuild && !built && (t.state === 'ready' || t.hz < 0 || (this.turn + t.x + t.y * 5) % 12 === 0);
       let hz = ask ? Infinity : -1;
       if (ask) for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
       if (ask && (t.state === 'ready' || hz > t.hz) && hz >= Math.min(13, this.view.zc || 13)) {
@@ -871,7 +873,7 @@ export class OsmLayer {
       if (!t) continue;
       if (t.state === 'error' || t.state === 'empty') { data++; built++; continue; }
       if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
-      if (t.mesh) built++;
+      if (t.mesh && t.hz >= 0) built++; // (not one still standing on ground that has changed since)
     }
     // props: the share of the tiles round you with their street furniture, plants and shop fronts in, and of the
     // kerb kit's cells round you (nothing to build until you're down, below 700 m); kit: the street kit's models are in
