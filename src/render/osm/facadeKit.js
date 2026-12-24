@@ -93,7 +93,9 @@ export class FacadeKit {
         m.name = `facade:${name}:${k}`;
         m.count = 0; m.frustumCulled = false;
         m.castShadow = SHADOW.has(name) && k !== 'glow'; m.receiveShadow = k !== 'glow';
-        if (k !== 'base' && k !== 'glow') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+        // (the untinted ones get a white of their own: batches with and without colours on one material had three.js set
+        // the material up again at every change from one kind to the other)
+        if (k !== 'glow') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
         m.userData.tint = k !== 'base' && k !== 'glow';
         g.add(m);
         P[name].push(m);
@@ -307,9 +309,14 @@ export class FacadeKit {
     }
     hid = -Infinity;
     if (F.P.ivy_c4) this.ivy(t, F, W, near, base, region, put, clear);
+    F.fills = (F.fills || 0) + 1;
     for (const list of Object.values(F.P)) for (const m of list) {
+      // (an empty batch costs as much to send as a full one. The ivy is let through once: its shader is made then, behind
+      // the loading screen, not when you first come to a green wall)
+      m.visible = m.count > 0 || (F.fills === 1 && m.material === this.ivyMat);
+      if (!m.count) continue;
       m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      if (m.userData.tint) m.instanceColor.needsUpdate = true;
       const A = m.geometry.attributes;
       if (A.aWall) A.aWall.needsUpdate = A.aWall2.needsUpdate = true;
     }

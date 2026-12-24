@@ -5,6 +5,7 @@ import { Beam } from '../mech/swordFx.js';
 import { twoBoneIK } from './handIK.js';
 import { BladeKit, KIT, RAGE_COLOR, shotgun, wound, woundMul, slow, makeLane, setLane, distToLane, strafeLegs } from './bladeKit.js';
 import { makePistol, PISTOL_LEN } from './gun.js';
+import { oneMeshEach } from './oneMesh.js';
 import { mountFps } from './gunView.js';
 import { Bullets } from './bullets.js';
 
@@ -137,6 +138,7 @@ export function makeKatana(L = 0.85) {
   for (let i = 0; i < ep.count; i++) { const y = ep.getY(i) + L * 0.47, k = y / L; ep.setX(i, 0.015 * (1 - 0.35 * k) - 0.035 * k * k); ep.setY(i, y); }
   const edgeM = new THREE.Mesh(eg, edge); edgeM.position.y = 0.01;
   g.add(handle, kashira, tsuba, blade, edgeM);
+  oneMeshEach(g);
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   g.userData.length = L;
   g.userData.edge = edge;
