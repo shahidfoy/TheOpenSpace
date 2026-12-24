@@ -6,6 +6,7 @@ import { Obstacles, UP, drawStair, planStair, railing, stretch } from './station
 import { plateauAt } from '../../data/plateau.js';
 import { onJr } from '../../data/shibuyaRail.js';
 import { HALL } from './shibuyaStation.js';
+import { WELL, along, inTube } from './ginzaStation.js';
 import { insidePoly } from './streetParkour.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
 import { TOP, cutHalls, hall as openHall, letGo, moved, reached } from './hallCut.js';
@@ -401,6 +402,16 @@ export class Railways {
     // a station's platform piece stays level
     {
       const TN = tracks.filter((T) => T.tunnel), ends = [];
+      // (first, a tunnel's mouth: where it runs on from track in the open it comes up to just under the ground there,
+      // however many levels down the map has it. The Ginza line's went in 29 m under its own viaduct)
+      for (const T of TN) for (const e of [0, T.P.length - 1]) {
+        const q = T.P[e], O = tracks.find((X) => !X.tunnel && [0, X.P.length - 1].some((i) => Math.abs(X.P[i].x - q.x) < 1.5 && Math.abs(X.P[i].z - q.z) < 1.5));
+        if (!O) continue;
+        const oy = O.y[Math.hypot(O.P[0].x - q.x, O.P[0].z - q.z) < 2.2 ? 0 : O.P.length - 1], d = Math.min(oy, gnd(q.x, q.z) - 6.5) - T.y[e], len = T.P[T.P.length - 1].s;
+        if (d < 1) continue;
+        const L = Math.min(Math.max(80, d * 25), len * 0.45);
+        T.P.forEach((p, i) => { const f = 1 - Math.abs(p.s - q.s) / L; if (f > 0) T.y[i] += d * f * f * (3 - 2 * f); });
+      }
       for (const T of TN) for (const e of [0, T.P.length - 1]) ends.push({ T, e, x: T.P[e].x, z: T.P[e].z, len: T.P[T.P.length - 1].s });
       for (const A of ends) {
         let to = null;
@@ -653,12 +664,14 @@ export class Railways {
         if (B.T.plats?.some(([u, v]) => P[B.i].s > u - 60 && P[B.i].s < v + 60)) continue; // (this one has its platform, from another of the station's points)
         // the room to either side at a point: how far off the nearest other track is
         const room = (i, sd) => roomBeside(B.T, N, i, sd, there);
+        // (in the Ginza line's tube its platform ends where the tracks draw together, wide enough till then for its stair)
+        const need = zone && inTube(zone.x(P[B.i].x), zone.s(P[B.i].z)) ? 10.2 : 5.4;
         let best = null;
         for (const sd of [1, -1]) {
           let i0 = B.i, i1 = B.i, least = room(B.i, sd);
-          if (least < 5.4) continue;
-          for (let r; i0 > 0 && P[B.i].s - P[i0].s < half && (r = room(i0 - 1, sd)) >= 5.4; i0--) least = Math.min(least, r);
-          for (let r; i1 < P.length - 1 && P[i1].s - P[B.i].s < half && (r = room(i1 + 1, sd)) >= 5.4; i1++) least = Math.min(least, r);
+          if (least < need) continue;
+          for (let r; i0 > 0 && P[B.i].s - P[i0].s < half && (r = room(i0 - 1, sd)) >= need; i0--) least = Math.min(least, r);
+          for (let r; i1 < P.length - 1 && P[i1].s - P[B.i].s < half && (r = room(i1 + 1, sd)) >= need; i1++) least = Math.min(least, r);
           const len = P[i1].s - P[i0].s, o1 = Math.min(5.05, least / 2 + 0.1), score = len + o1 * 10 + (least < 30 ? 40 : 0);
           if (len >= 60 && (!best || score > best.score)) best = { T: B.T, c: B.i, i0, i1, side: sd, o1, score };
         }
@@ -688,24 +701,28 @@ export class Railways {
       }
       return false;
     };
+    const tube = (q) => !!zone && this.layer.plateau.zones[0]?.state === 'ready' && inTube(zone.x(q.x), zone.s(q.z));
     const jr = (q) => !!zone && this.layer.plateau.zones[0]?.state === 'ready' && !!onJr(zone.x(q.x), zone.s(q.z));
     const stairFor = function* (own, name, sub, sn, py, side, o0, o1) {
       const m = sub.length >> 1, q = sub[m];
-      if (py[m] - gnd(q.x, q.z) < UP || (plateauAt(latOfRow(t.y + q.z / S), lonOfCol(t.x + q.x / S)) && !jr(q))) return null;
+      if (py[m] - gnd(q.x, q.z) < UP || (plateauAt(latOfRow(t.y + q.z / S), lonOfCol(t.x + q.x / S)) && !jr(q) && !tube(q))) return null;
       // (Shibuya's own: down into the concourse under the tracks, clear of what stands there)
       let more = {};
-      if (jr(q)) {
+      if (jr(q) || tube(q)) {
         const list = plateau.collidersNear(m0.position.x + q.x * cth + q.z * sth, m0.position.z - q.x * sth + q.z * cth, 230, []).slice(), row = (x, z) => { const j = onJr(zone.x(x), zone.s(z)); return j ? j.row : -1; };
         let aim = 0, near = Infinity; sub.forEach((p) => { const d = Math.abs(row(p.x, p.z) - 12); if (d < near) { near = d; aim = p.s - sub[0].s; } });
+        // (the Ginza line's: down through its well to the ground beside the street)
+        const ginza = tube(q); if (ginza) { near = Infinity; sub.forEach((p) => { const s = along(zone.x(p.x), zone.s(p.z))[0], d = Math.abs(s - 24); if (d < near) { near = d; aim = p.s - sub[0].s; } }); }
+        const well = (x, z) => { const [s, o] = along(zone.x(x), zone.s(z)); return s > WELL.s[0] + 1 && s < WELL.s[1] - 1 && o > WELL.o[0] - 0.2 && o < WELL.o[1] + 0.2; };
         more = {
-          aim, foot: (x, z) => { const r = row(x, z); return r > HALL.a + 3 && r < HALL.b - 1 ? 0 : Infinity; },
+          through: true, from: ginza ? (p) => { const [s] = along(zone.x(p.x), zone.s(p.z)); return s > WELL.s[0] + 2 && s < WELL.s[1] - 2; } : null,          aim, foot: ginza ? (x, z) => (well(x, z) ? 0 : Infinity) : (x, z) => { const r = row(x, z); return r > HALL.a + 3 && r < HALL.b - 1 ? 0 : Infinity; },
           solid: (x, z, y) => { const X = m0.position.x + x * cth + z * sth, Z = m0.position.z - x * sth + z * cth; return list.some((c) => X > c.min.x && X < c.max.x && Z > c.min.z && Z < c.max.z && c.min.y < y + 2.2 && c.max.y > y + 0.3 && !((c.open?.(X, Z, y) ?? -Infinity) > y + 2.2) && insidePoly(c.poly, X, Z)); },
         };
       }
       const ex = q.x + sn[m][0] * o1, ez = q.z + sn[m][1] * o1;
       if (stairs.some((E) => Math.abs(E.y - py[m]) < 0.6 && E.edge.some(([x, z], i) => { const n = E.edge[i + 1]; if (!n) return false; const dx = n[0] - x, dz = n[1] - z, u = Math.max(0, Math.min(1, ((ex - x) * dx + (ez - z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x + dx * u - ex, z + dz * u - ez) < 0.6; }))) return null; // (the other half of its island has one)
       if (!obs) {
-        obs = new Obstacles(lines.filter((L) => CAR.has(L.cls)).map((L) => ({ pts: L.pts, r: (L.hw || 3) + 0.3, rise: L.riseY })), tracks.filter((T) => !T.tunnel), todo.flatMap((D) => D.jobs.filter((J) => J.side).map((J) => (J.place = placeOf(J)))), gnd);
+        obs = new Obstacles(lines.filter((L) => CAR.has(L.cls) && !(L.cls === 'service' && zone && L.pts.some((v, i) => !(i & 1) && inTube(zone.x(v), zone.s(L.pts[i + 1]))))).map((L) => ({ pts: L.pts, r: (L.hw || 3) + 0.3, rise: L.riseY })), tracks.filter((T) => !T.tunnel), todo.flatMap((D) => D.jobs.filter((J) => J.side).map((J) => (J.place = placeOf(J)))), gnd);
         yield;
         // (the buildings of the tiles round it too: a stair by the edge came down in one of theirs)
         for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
@@ -742,7 +759,8 @@ export class Railways {
       let list = open;
       if (underground) { // a metro's station where its line runs overhead (the Chicago L, New York's Queens lines, Singapore): up there
         const lines = open.filter((T) => T.sub === 'subway'), over = near(st.x, st.z, lines, 40), under = over && near(st.x, st.z, down, 40);
-        if (over && !(under && under.d <= over.d)) { underground = false; list = lines; }
+        // (the Ginza line's at Shibuya is up in its tube, with other lines' tunnels nearer under it)
+        if (over && (!(under && under.d <= over.d) || (zone && inTube(zone.x(st.x), zone.s(st.z))))) { underground = false; list = lines; }
       } else if (st.kind !== 'tram_stop') {
         const lines = open.filter((T) => T.sub !== 'tram');
         if (near(st.x, st.z, lines, 120)) list = lines; // (not the tram in front of it)
@@ -804,7 +822,7 @@ export class Railways {
       if (other || J.side) wall(plat, sub, sn, py, side > 0 ? hi : lo, -PLAT_Y, 0, side > 0 ? 1 : -1);
       // (Shibuya: the islands between its tracks are far wider than two platforms' edges: floored across to the middle,
       // where the other side's meets it)
-      if (J.side && jr(sub[sub.length >> 1])) {
+      if (J.side && (jr(sub[sub.length >> 1]) || tube(sub[sub.length >> 1]))) {
         const beside = tracks.filter((X) => !X.tunnel && X !== T && near(sub[sub.length >> 1].x, sub[sub.length >> 1].z, [X], 60));
         const far = sub.map((q, i) => { const r = roomBeside(T, N, i0 + i, side, beside); return r < 26 ? side * (r / 2 + 0.06) : o1; });
         for (let i = 0; i + 1 < sub.length; i++) {
@@ -1081,11 +1099,15 @@ export class Railways {
         (this.cells ||= []).push([m, g]);
       }
     }
-    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
+    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g);
     this.ver++;
   }
 
+  // the streets through the tile's buildings (osmWorker roadCuts), each open to a lorry's height, kerbs and all
+  roadHalls(t, gnd) {
+    return (t.data.rd?.cuts || []).map(([hw, ...p]) => { const P = dense(p, 6); return openHall(P, normals(P), P.map((q) => gnd(q.x, q.z) + 0.12), -hw - 0.9, hw + 0.9); });
+  }
   // what is open in a surface station (hallCut.js): over each platform and the tracks beside it, and along those tracks
   // for as far again as a station building may reach past the platform's end
   hallsOf(tracks, floors) {

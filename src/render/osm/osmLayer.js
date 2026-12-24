@@ -62,7 +62,8 @@ const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
 const MAX_INFLIGHT = 6;
 const CIRC = 2 * Math.PI * 6371000; // (the same Earth as the projection's, earthView.js R: with the WGS84 radius every tile came out 0.11% too big, 2 m over its neighbour at the far edge)
 
-const hasRail = (t) => !!(t.data.rail || t.data.rd?.lines?.some((L) => L.cls === 'rail' || L.cls === 'transit'));
+// (or a street through a building: both have something for railways.js to open in the buildings)
+const hasRail = (t) => !!(t.data.rail || t.data.rd?.cuts?.length || t.data.rd?.lines?.some((L) => L.cls === 'rail' || L.cls === 'transit'));
 export const latOfRow = (y) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * (180 / Math.PI);
 export const lonOfCol = (x) => (x / N) * 360 - 180;
 // does tile (x, y) reach into a PLATEAU zone? (then its road surfaces and props in the zone are left out there)

@@ -5,6 +5,7 @@ import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { tower109 } from './tower109.js';
 import { ShibuyaStation } from './shibuyaStation.js';
+import { GinzaStation } from './ginzaStation.js';
 import { onJr } from '../../data/shibuyaRail.js';
 import { roofKit } from './roofKit.js';
 import { cellMeshes } from './meshCells.js';
@@ -258,7 +259,7 @@ export class Plateau {
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
-      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, tower109(this.layer.U)); for (const q of z.station.decks) this.putLevel(z, q); }
+      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
       gpuOnlyAll(z.group); // (before any of it is drawn: let go as it reaches the GPU)
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
@@ -405,9 +406,9 @@ export class Plateau {
   // the statues (blender/build_scramble.py) on their spots, and the big screens on the buildings' walls
   extras(z, meta) {
     z.screens = [];
-    z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || [])];
+    z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || [])];
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
-    if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
+    if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
     if (meta.screens?.length) {
       meta.screens.forEach((S, i) => {
@@ -529,6 +530,7 @@ export class Plateau {
     }
     geo.setAttribute('aSt', new THREE.BufferAttribute(st, 4));
     this.addLevels(z, M, (y, f, c) => c === 71 || c === 72 || c === 77);
+    this.addWalls(z, M);
   }
   // surfaces above (or below) the zone's ground to stand on: triangles facing up, in 4 m bins
   addLevels(z, M, want) {
@@ -541,6 +543,46 @@ export class Plateau {
       if (!want((P[a + 1] + P[b + 1] + P[c + 1]) / 3, this.field(z, mx, mz), K?.[I[t]])) continue;
       const q = [P[a], P[a + 1], P[a + 2], P[b], P[b + 1], P[b + 2], P[c], P[c + 1], P[c + 2]];
       this.putLevel(z, q);
+    }
+  }
+  // the bridges' upright faces, solid: a viaduct's side walls, piers, parapets (they were only drawn: you walked into the
+  // railway's viaduct at the Scramble and out of its other side). In plan each is a line, [x0, z0, x1, z1, foot, top], no
+  // longer than 3 m so that a sloping one is no taller than it is there; in 8 m bins
+  addWalls(z, M) {
+    const { pos: P, idx: I } = M, seen = new Map(); z.walls ||= new Map();
+    for (let t = 0; t < I.length; t += 3) {
+      const v = [I[t], I[t + 1], I[t + 2]].map((i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]), [a, b, c] = v;
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2], ny = uz * wx - ux * wz, l = Math.hypot(uy * wz - uz * wy, ny, ux * wy - uy * wx);
+      if (l < 1e-4 || Math.abs(ny) / l > 0.3 || Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]) < 0.7) continue;
+      let far = -1, p = a, q = b;
+      for (const [e, f] of [[a, b], [b, c], [c, a]]) { const d = Math.hypot(e[0] - f[0], e[2] - f[2]); if (d > far) { far = d; p = e; q = f; } }
+      if (far < 0.12) continue;
+      if (p[0] > q[0] || (p[0] === q[0] && p[2] > q[2])) [p, q] = [q, p];
+      const dx = (q[0] - p[0]) / far, dz = (q[2] - p[2]) / far, n = Math.ceil(far / 3), at = v.map((e) => [(e[0] - p[0]) * dx + (e[2] - p[2]) * dz, e[1]]);
+      const span = (s) => { let lo = Infinity, hi = -Infinity; for (let k = 0; k < 3; k++) { const [s0, y0] = at[k], [s1, y1] = at[(k + 1) % 3]; if (Math.abs(s1 - s0) < 1e-3) { if (Math.abs(s - s0) < 0.02) { lo = Math.min(lo, y0, y1); hi = Math.max(hi, y0, y1); } continue; } const f = (s - s0) / (s1 - s0); if (f < -0.001 || f > 1.001) continue; const y = y0 + (y1 - y0) * f; lo = Math.min(lo, y); hi = Math.max(hi, y); } return [lo, hi]; };
+      for (let k = 0; k < n; k++) {
+        const s0 = (far * k) / n, s1 = (far * (k + 1)) / n, A = span(s0), B = span(s1), lo = Math.min(A[0], B[0]), hi = Math.max(A[1], B[1]);
+        if (!(hi - lo > 0.3)) continue;
+        const w = [p[0] + dx * s0, p[2] + dz * s0, p[0] + dx * s1, p[2] + dz * s1, lo, hi], key = w.slice(0, 4).map((e) => Math.round(e * 5)).join(), o = seen.get(key);
+        if (o && lo < o[5] + 0.3 && hi > o[4] - 0.3) { o[4] = Math.min(o[4], lo); o[5] = Math.max(o[5], hi); continue; } // (the other half of the same face)
+        seen.set(key, w);
+        const c2 = Math.floor((w[0] + w[2]) / 16) * 4096 + Math.floor((w[1] + w[3]) / 16), L = z.walls.get(c2); if (L) L.push(w); else z.walls.set(c2, [w]);
+      }
+    }
+  }
+  wallsNear(Z, lx, lz, r, out) {
+    if (!Z.walls) return;
+    if (Z.wallOrigin !== this.view.origin) { Z.wallOrigin = this.view.origin; Z.wallCols = new Map(); }
+    const ox = Z.group.position.x, oz = Z.group.position.z, oy = Z.off, R = Math.min(r, 24);
+    for (let i = Math.floor((lx - R) / 8); i <= Math.floor((lx + R) / 8); i++) for (let j = Math.floor((lz - R) / 8); j <= Math.floor((lz + R) / 8); j++) {
+      const k = i * 4096 + j, W = Z.walls.get(k);
+      if (!W) continue;
+      let C = Z.wallCols.get(k);
+      if (!C) Z.wallCols.set(k, (C = W.filter((w) => w[5] - w[4] > 0.7).map(([x0, z0, x1, z1, y0, y1]) => {
+        const l = Math.hypot(x1 - x0, z1 - z0) || 1, nx = (-(z1 - z0) / l) * 0.12, nz = ((x1 - x0) / l) * 0.12, poly = new Float32Array([x0 + nx + ox, z0 + nz + oz, x1 + nx + ox, z1 + nz + oz, x1 - nx + ox, z1 - nz + oz, x0 - nx + ox, z0 - nz + oz]);
+        return { kind: 'solid', poly, plateau: true, rail: true, roof: () => y1 + oy, min: new THREE.Vector3(Math.min(poly[0], poly[2], poly[4], poly[6]), y0 + oy, Math.min(poly[1], poly[3], poly[5], poly[7])), max: new THREE.Vector3(Math.max(poly[0], poly[2], poly[4], poly[6]), y1 + oy, Math.max(poly[1], poly[3], poly[5], poly[7])) };
+      })));
+      for (const c of C) out.push(c);
     }
   }
   putLevel(z, q) {
@@ -872,6 +914,7 @@ export class Plateau {
         }
         for (const b of Z.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
       }
+      this.wallsNear(Z, lx, lz, r, out);
       for (const C of Z.chunks) {
         if (lx < C.x0 - C.size * 0.1 - r || lx > C.x0 + C.size * 1.1 + r || lz < C.z0 - C.size * 0.1 - r || lz > C.z0 + C.size * 1.1 + r) continue;
         if (!C.cols || C.colOrigin !== this.view.origin) { C.cols = this.chunkColliders(C, ox, oy, oz, Z); C.colOrigin = this.view.origin; }
