@@ -127,6 +127,7 @@ export class StreetParkour extends Parkour {
 
   // mantle only onto a roof whose outline is really under the landing point, and finish on the drawn roof there
   tryMantle(b, n) {
+    if (b.fence) return false; // (a railing has nothing to stand on: you'd be set down on the far side of it)
     const end = this.pos.clone().addScaledVector(n, -(this.R + 0.45));
     const saved = this.boxes;
     this.boxes = saved.filter((o) => o === b || insidePoly(o.poly, end.x, end.z));

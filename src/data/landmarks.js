@@ -16,6 +16,7 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //   solid    what you can't walk through and can stand on: [x, y, width, depth, height] boxes in metres, x to its right
 //            and y to its back before the heading turns it (depth 0: a round one, width its radius); a sixth number is
 //            the height its underside hangs at, a seventh its own turn (degrees clockwise)
+//   rails    railings, in the same form as solid: they stop you, and you can jump them but not climb onto them
 //   grounds  a terrace of its own this far round its point (metres): paved, with no trees on it
 //   paved    a square or a quay of its own the map has as lawn: its outline, [[metres east, north], ...] of its point
 //   bare     what it clears leaves open ground (sand), not the paving of a built-up place

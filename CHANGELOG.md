@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-24
+
+### Fixed
+- The railings along the Manhattan Bridge's paths and stairs are solid, so you can't walk or run off the edge.
+
 ## [0.22.0] - 2026-12-24
 
 ### Added
@@ -840,7 +845,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.19.0...v0.20.0

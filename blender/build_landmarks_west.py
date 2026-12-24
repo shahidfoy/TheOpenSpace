@@ -3419,14 +3419,24 @@ def manhattan():
             k.bar(b2, (sx * 18.7, p, za - .7), (sx * 26.9, p, za - .7), .4, .8)
             for x in (23.45, 26.85):
                 k.bar(b, (sx * x, p, za - .35), (sx * x, q, zb - .35), .25, .7)
-                k.bar(b3, (sx * x, p, za + 1.2), (sx * x, q, zb + 1.2), .12, .14)
-                near.bar(b3, (sx * x, p, za + .65), (sx * x, q, zb + .65), .07, .07)
+                # (the outer rail stops short of the ends, where the path widens to the head of the stairs)
+                y0, y1 = (max(p, -441), min(q, 441)) if x > 25 else (p, q)
+                k.bar(b3, (sx * x, y0, dz(y0) + 1.2), (sx * x, y1, dz(y1) + 1.2), .12, .14)
+                near.bar(b3, (sx * x, y0, dz(y0) + .65), (sx * x, y1, dz(y1) + .65), .07, .07)
                 for t in range(4):
-                    y, z = p + (q - p) * t / 4, za + (zb - za) * t / 4
+                    y = y0 + (y1 - y0) * t / 4
+                    z = dz(y)
                     near.bar(b2, (sx * x, y, z), (sx * x, y, z + 1.2), .1, .1)
         for sg in (-1, 1):
             z0, st = dz(E_), lambda i: dz(E_) - .4 * i
             k.box(pm, (1.4, 4, .3), (sx * 26.9, sg * (E_ - 2), z0 - .1))
+            # the rails round the head of the stairs, and across the path's end beside them
+            for c in ([(26.85, 441), (27.55, 441), (27.55, 445)], [(23.45, 444.9), (25.35, 444.9)]):
+                for (xa, ya), (xb, yb) in zip(c, c[1:]):
+                    for h, w in ((1.2, .13), (.65, .07)):
+                        k.bar(b3, (sx * xa, sg * ya, dz(ya) + h), (sx * xb, sg * yb, dz(yb) + h), w, w)
+                for x, y in c:
+                    k.bar(b2, (sx * x, sg * y, dz(y)), (sx * x, sg * y, dz(y) + 1.2), .1, .1)
             ya, yb = sg * E_, sg * (E_ + 57.6)
             for x in (25.35, 27.55):
                 k.bar(b, (sx * x, ya, z0 - .5), (sx * x, yb, st(64) - .5), .2, .9)
