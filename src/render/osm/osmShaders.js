@@ -445,7 +445,9 @@ void facade(inout vec3 alb) {
   else if (st < 4.5) { fh = 2.9; a = vec2(0.27, 0.32); b = vec2(0.73, 0.8); }
   else if (st < 5.5) { fh = 5.5; a = vec2(0.08, 0.72); b = vec2(0.92, 0.9); frame = wall * 0.8; }
   else if (st < 6.5) { fh = 3.5; a = vec2(0.3, 0.2); b = vec2(0.7, 0.86); frame = vec3(0.97, 0.95, 0.9); }
-  else               { fh = 3.2; a = vec2(0.28, 0.08); b = vec2(0.72, 0.9); frame = min(wall * 1.1 + 0.03, vec3(1.0)); fw = 0.07; }
+  else if (st < 7.5) { fh = 3.2; a = vec2(0.28, 0.08); b = vec2(0.72, 0.9); frame = min(wall * 1.1 + 0.03, vec3(1.0)); fw = 0.07; }
+  else               { fh = 7.5; a = vec2(0.37, 0.2); b = vec2(0.63, 0.84); frame = min(wall * 1.12 + 0.03, vec3(1.0)); fw = 0.045; }
+  bool church = st > 7.5;
   bool haus = st > 6.5 && st < 7.5;
   // pale walls get aluminium sashes, not white ones (white on cream vanishes and leaves bare black holes)
   bool homey = st > 1.5 && st < 4.5;
@@ -470,7 +472,15 @@ void facade(inout vec3 alb) {
   // the wall itself: soft grime, contact darkening at the foot, brick courses on masonry, ribs on sheds
   wall *= 0.95 + 0.08 * vn(vec2(uv.x * 3.0, v * 0.3) + seed * 9.0);
   wall *= mix(0.82, 1.0, smoothstep(0.0, 1.0, vg));
-  if (st > 5.5 && !haus) {
+  if (church) { // coursed stone, and a moulding round the building at each stage
+    vec2 bl = vec2(uv.x * 4.5 + 0.5 * mod(floor(v / 0.45), 2.0), v / 0.45), bw2 = fwidth(bl);
+    float bf = 1.0 - smoothstep(0.15, 0.5, max(bw2.x, bw2.y));
+    wall *= 1.0 + bf * 0.08 * (hh(floor(bl) + seed) - 0.5);
+    wall *= 1.0 - 0.2 * bf * max(band(fract(bl.y), 0.0, 0.05, bw2.y), band(fract(bl.x), 0.0, 0.03, bw2.x));
+    wall = mix(wall, min(wall * 1.12 + 0.03, vec3(1.0)), band(c.y, 0.96, 0.045, w.y));
+    wall *= 1.0 - 0.25 * band(c.y, 0.93, 0.02, w.y);
+  }
+  if (st > 5.5 && st < 6.5) {
     vec2 bk = vec2(uv.x * 12.0 + mod(floor(v / 0.077), 2.0) * 0.5, v / 0.077);
     float m = max(smoothstep(0.9, 0.97, fract(bk.x)), smoothstep(0.82, 0.95, fract(bk.y)));
     wall = mix(wall, wall * 1.18 + 0.04, m * (1.0 - smoothstep(0.08, 0.3, max(fwidth(bk.x), fwidth(bk.y)))));
@@ -517,6 +527,13 @@ void facade(inout vec3 alb) {
   bool can = !noWin && !top && !rowCut && (s < 0.5 ? lg + G : y0 + yh + lgm) <= H + 0.05 && vg > 0.0
     && !(st > 3.5 && st < 4.5 && r < 0.28);                                 // (houses: some blind bays)
   float win = can ? box2(c, a, b, w) : 0.0;
+  float arch = 1.0, archF = 1.0; // (a church's windows come to a point)
+  if (church) {
+    float ax = abs(c.x - 0.5), wy = w.y + 0.004;
+    arch = 1.0 - smoothstep(-wy, wy, c.y - b.y + 0.22 * pow(min(ax / 0.13, 1.0), 1.7));
+    archF = 1.0 - smoothstep(-wy, wy, c.y - b.y - 0.025 + 0.22 * pow(min(ax / 0.175, 1.0), 1.7));
+    win *= arch;
+  }
   // shopfront: wide glass and a fascia above it (the real shop's sign is mounted there)
   float fascia = 0.0;
   if (shop && s < 0.5) { win = box2(c, vec2(0.05, 0.03), vec2(0.95, 0.72), w); fascia = box2(c, vec2(0.0, 0.76), vec2(1.0, 0.98), w); }
@@ -681,6 +698,17 @@ void facade(inout vec3 alb) {
   detail = mix(detail, vec3(0.08, 0.085, 0.1), iron);
   gw *= 1.0 - iron;
   // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
+  // stained glass: leaded panes in deep colours, dark by day from outside, glowing softly after dark
+  vec3 stained = vec3(0.0);
+  if (church && win > 0.0) {
+    vec2 lq = vec2(c.x * 4.5 / 0.24, c.y * yh / 0.34), lw = fwidth(vec2(uv.x * 4.5 / 0.24, v / 0.34));
+    vec3 pane = mix(vec3(0.12, 0.16, 0.26), accent(hh(floor(lq) + id) * 4.0) * 0.42, 0.5 * (1.0 - smoothstep(0.3, 0.9, max(lw.x, lw.y))));
+    float lead = max(band(fract(lq.x), 0.0, 0.1, lw.x), band(fract(lq.y), 0.0, 0.07, lw.y)) * (1.0 - smoothstep(0.2, 0.7, max(lw.x, lw.y)));
+    pane = mix(pane, vec3(0.06, 0.06, 0.08), max(lead, band(c.x, 0.5, 0.012, w.x)));
+    detail = mix(detail, pane, win);
+    gw *= 1.0 - win;
+    stained = pow(pane * 1.6, vec3(2.2)) * vec3(1.0, 0.85, 0.65) * win * uNight * 0.8 * (1.0 - far);
+  }
   // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city.
   if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top) {
     float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
@@ -749,10 +777,10 @@ void facade(inout vec3 alb) {
   }
   if (top) { detail = wall * 1.08 * (1.0 - 0.3 * band(v, H + 0.02, 0.06, fwidth(v))); gw = 0.0; }
   // far away: the average of the pattern (the wall, and the glass's average light)
-  float wa = can ? clamp((b.x - a.x) * (b.y - a.y), 0.0, 1.0) : 0.0;
+  float wa = can && !church ? clamp((b.x - a.x) * (b.y - a.y), 0.0, 1.0) : 0.0;
   alb = mix(detail, wall * (1.0 - wa), far);
   alb = pow(max(alb, 0.0), vec3(2.2));
-  fEmit = glassRad * gw * (1.0 - far) + farGlass * wa * far;
+  fEmit = glassRad * gw * (1.0 - far) + farGlass * wa * far + stained;
   if (lively) {
     // the street's glow on the walls: strong at the shopfronts, fading over the first ~5 storeys; tinted by the
     // signs (cool white, magenta, cyan), different along each building
