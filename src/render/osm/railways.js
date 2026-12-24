@@ -284,6 +284,18 @@ export class Railways {
     const narrow = region.lat > 24 && region.lat < 46 && region.lon > 122.5 && region.lon < 146; // Japan's conventional lines: Cape gauge (1067 mm)
     // ---- surface and elevated track (and the monorail beams)
     const bed = new Geo(), steel = new Geo(), flush = new Geo(), masts = new Geo(), beam = new Geo();
+    // the underside of the lowest deck standing over a tile point, at least 3 m above height y (Infinity: open sky)
+    const decks = lines.filter((L) => L.bridge && L.riseY?.some((v) => v > 3));
+    const soffit = (x, z, y) => {
+      let low = Infinity;
+      for (const { pts: p, riseY: R, hw } of decks) for (let i = 0; i + 3 < p.length; i += 2) {
+        const ex = p[i + 2] - p[i], ez = p[i + 3] - p[i + 1], u = Math.max(0, Math.min(1, ((x - p[i]) * ex + (z - p[i + 1]) * ez) / (ex * ex + ez * ez || 1)));
+        if ((p[i] + ex * u - x) ** 2 + (p[i + 1] + ez * u - z) ** 2 > (hw + 1) ** 2) continue;
+        const h = gnd(x, z) + R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u - 0.9;
+        if (h > y + 3 && h < low) low = h;
+      }
+      return low;
+    };
     for (const L of lines) { yield;
       if (L.cls !== 'rail' && L.cls !== 'transit') continue;
       const P = L.paved ? rounded(dense(L.pts, 4)) : dense(L.pts), N = normals(P);
@@ -324,16 +336,18 @@ export class Railways {
       // catenary: a mast every ~50 m beside the track, an arm over it (not on trams' or yards' sidings)
       // (nor on metros outside Asia: New York, Chicago, London and Berlin take their power from a third rail)
       const wired = sub !== 'tram' && !L.svc && !(sub === 'subway' && !region.asia);
+      const roof = wired && decks.length ? P.map((q, i) => soffit(q.x, q.z, y[i])) : P.map(() => Infinity);
       if (wired) for (let i = 0; i < P.length; i += 6) {
         if (inSt[i]) continue;
         // (on a viaduct it stands on the parapet; beside the track on the ground it hung in the air next to the deck)
         const q = P[i], n = N[i], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
+        if (roof[i] < y[i] + 7.6 || soffit(mx, mz, y[i]) < y[i] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
         masts.box(mx, y[i], mz, 0.25, 7.2, 0.25);
         const ang = Math.atan2(n[0], n[1]);
         masts.box(q.x + n[0] * mo * 0.5, y[i] + 6.6, q.z + n[1] * mo * 0.5, 0.12, 0.14, mo + 0.2, ang);
       }
       // the contact wire over the track, and the catenary above it
-      if (wired && !L.paved) { ribbon(masts, P, N, y, -0.025, 0.025, 5.4, 4); ribbon(masts, P, N, y, -0.02, 0.02, 6.5, 4); }
+      if (wired && !L.paved) { for (const [o, h] of [[0.025, 5.4], [0.02, 6.5]]) ribbon(masts, P, N, y.map((v, i) => Math.min(v + h, roof[i] - 0.1 - o * 4)), -o, o, 0, 4); }
       else if (sub === 'tram' || L.paved) {
         ribbon(masts, P, N, y, -0.025, 0.025, 5.8, 4);
         // what holds it up: a pole at the kerb (osmWorker wirePoles) and a bracket out over the track
