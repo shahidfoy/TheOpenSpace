@@ -43,4 +43,11 @@ export const LANDMARKS_EAST = [
   { id: 'osaka', name: 'Osaka Castle', lat: 34.687373, lon: 135.525855, clear: 12, also: [[-8.1, -24.9, 5], [-1.2, -37.4, 5]], heading: 5.2, far: 12000, flood: 0xfff0d4, lit: 0.65, kit,
     solid: [[0, 0, 36, 40, 14], [0, 0, 29.5, 33.5, 23], [0, 0, 16, 18, 45], [1.5, -28, 31.4, 20, 6], [-7, -42.1, 14.4, 10.2, 6],
       ...Array.from({ length: 14 }, (_, i) => [5.8, -37.6 - (9.6 * (14 - i)) / 28, 10.6, (9.6 * (14 - i)) / 14, ((i + 1) * 6) / 14])] }, // (its front stair)
+  { id: 'nseoul', name: 'N Seoul Tower', lat: 37.551199, lon: 126.988221, clear: 3, heading: 0, far: 30000, flood: 0xbfdcff, lit: 0.6, kit, solid: [[0, 0, 12.8, 0, 7], [0, 0, 5, 0, 110]] },
+  // (every arch can be walked through)
+  { id: 'gateway', name: 'Gateway of India', lat: 18.921966, lon: 72.834565, clear: 27, heading: -38.5, far: 8000, flood: 0xffd8a0, lit: 0.65, kit,
+    solid: [[-7.5, 0, 5.2, 21, 21], [7.5, 0, 5.2, 21, 21], [-15.8, 0, 11.2, 13.4, 17], [15.8, 0, 11.2, 13.4, 17], [0, 0, 9.8, 20, 22, 16.5]] },
+  { id: 'indiagate', name: 'India Gate', lat: 28.612932, lon: 77.229493, clear: 15, heading: -88, far: 10000, flood: 0xffd8a0, lit: 0.65, kit,
+    solid: [...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [x * 9.2, y * 6.1, 9.3, 5.7, 32]), [0, 0, 28, 18, 38, 23.5]] },
+  { id: 'rock', name: 'Dome of the Rock', lat: 31.778015, lon: 35.235296, clear: 8, heading: -8.5, far: 10000, flood: 0xffe2b0, lit: 0.6, kit, solid: [[0, 0, 24, 0, 13], [0, 0, 11.5, 0, 30]] },
 ];
