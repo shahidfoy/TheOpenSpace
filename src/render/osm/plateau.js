@@ -791,6 +791,8 @@ export class Plateau {
     z.origin = null;
     // the map tiles and the terrain drape again on the zone's ground (and the blend round it)
     for (const t of this.layer.tiles.values()) if (t.mesh) t.hz = -1;
+    // (and the one being built just now, begun on the old ground: it kept it, Shibuya station's passages standing in the street)
+    if (this.layer.building) this.layer.building.stale = true;
     const pad = (MAX_BAND + 100) / 111195;
     this.view.refreshTerrainIn?.({ s: z.B.s - pad, n: z.B.n + pad, w: z.B.w - pad / cl, e: z.B.e + pad / cl });
     void first;

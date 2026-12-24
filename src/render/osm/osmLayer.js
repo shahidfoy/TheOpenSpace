@@ -483,6 +483,10 @@ export class OsmLayer {
     const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : q === 'mobile' ? 240 : 330;
     const hqFar = q === 'ultra' ? 380 : q === 'high' ? 300 : q === 'mobile' ? 160 : 0; // (cells are 400 m: the camera's own cell and its neighbours' near halves)
     const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : q === 'mobile' ? 1600 : 2800) : Infinity;
+    // (which cells of street furniture show hardly changes from one frame to the next: gone through when you have moved
+    // a metre or so, and otherwise a few times a second, for what was built meanwhile)
+    const moved = !this.cellCam || this.cellCam.distanceToSquared(camPos) > 1.5 || this.cellOrg !== this.view.origin || this.turn % 10 === 0;
+    if (moved) { (this.cellCam ||= new THREE.Vector3()).copy(camPos); this.cellOrg = this.view.origin; }
     for (const [key, t] of this.tiles) {
       if (t.state === 'loading') loading++;
       if (t.surf && t.ring > 1.9 && performance.now() - t.surfAt > 20000) t.surf = null; // (nothing stands out there: the railway's stairs asked once)
@@ -519,9 +523,11 @@ export class OsmLayer {
           if (near && !t.props && !propsBuilt && !t.cutWait) { propsBuilt = true; this.runProps(t, this.filling ? 120 : 5); }
           if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
+            const cells = near && (moved || !t.props.visible || t.cellsOf !== t.props);
             t.props.visible = near;
             // only the cells of street furniture around you are drawn (millions of triangles otherwise)
-            if (near) for (const cg of t.props.children) {
+            if (cells) t.cellsOf = t.props;
+            if (cells) for (const cg of t.props.children) {
               const cc = cg.userData.cell;
               if (!cc) continue;
               // (the vegetation's cells, cc.half: measured from their nearest edge)
@@ -1676,7 +1682,7 @@ export class OsmLayer {
     if (hasRail(t)) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
     t.props = null; // built when you come near (buildProps)
     t.mesh = g;
-    t.hz = hz;
+    t.hz = this.building?.t === t && this.building.stale ? -1 : hz; // (the ground changed under it meanwhile: once more: plateau.js)
     t.state = 'built';
     this.group.add(g);
     this.place(t);

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Streets full of people run faster on Earth: each person in the crowd takes far less work to move and draw, and looks the same.
+
+### Fixed
+- Shibuya station's underground passages no longer sometimes stand in the middle of the street after you land there.
+
 ## [0.22.4] - 2026-12-24
 
 ### Changed

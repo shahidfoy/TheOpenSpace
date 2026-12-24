@@ -9,6 +9,7 @@ import { loadPack, retargetPack } from './katanaPack.js';
 import { vrmRig } from './katana.js';
 import { CROWD } from './crowdModels.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
+import { foldBones } from './foldBones.js';
 
 // THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
 // same models the player picks from, see public/characters/CREDITS.txt), everyone further off stays on the light
@@ -143,7 +144,8 @@ function shadowProxy(root) {
 const PARTS = { hair: 1, top: 2, bottom: 3, shoes: 4, acc: 5, skin: 6 };
 const partOf = (name) => /_HAIR/.test(name) ? 'hair' : /_SKIN/.test(name) ? 'skin' : /_CLOTH/.test(name) ? (/Shoes/.test(name) ? 'shoes' : /Bottoms/.test(name) ? 'bottom' : /Accessory/.test(name) ? 'acc' : 'top') : null;
 const LITE_CELL = 128, LITE_TRIS = 5000;
-async function buildLite(scene) {
+// held: the names of the bones that move at that distance; still: the pose the others are fixed in (bone -> turn)
+async function buildLite(scene, held, still) {
   await MeshoptSimplifier.ready;
   const src = cloneSkinned(scene);
   src.updateMatrixWorld(true);
@@ -211,6 +213,9 @@ async function buildLite(scene) {
   const drop = [];
   src.traverse((o) => { if (o.isMesh && o !== mesh) drop.push(o); });
   for (const o of drop) o.removeFromParent();
+  for (const [n, q] of still) src.getObjectByName(n)?.quaternion.copy(q);
+  src.updateMatrixWorld(true);
+  foldBones(src, held, true);
   return { scene: src, mat, tris: cut.length / 3 };
 }
 // the distant figure's material: the near figure's recolour per part (hair, top, bottom, shoes, extras), its skin
@@ -420,18 +425,36 @@ async function buildTemplate(entry) {
     for (const b of bones) vrm.humanoid.getNormalizedBoneNode(b.name).quaternion.identity();
     vrm.scene.updateMatrixWorld(true);
   }
+  let tplBones = null;
   const ankle = vrm.humanoid.getRawBoneNode('leftFoot')?.getWorldPosition(_v).y ?? 0.08, toes = vrm.humanoid.getRawBoneNode('leftToes')?.getWorldPosition(_v).y ?? 0.02;
+  // (only the bones the clips turn, and the hand, forearm and head that things are held to or worn on; the normalized rig
+  // is lifted out of each figure whole: see Figure)
+  const held = new Set(), still = new Map(), FINGER = /Thumb|Index|Middle|Ring|Little/;
+  try {
+    const R = (n) => vrm.humanoid.getRawBoneNode(n)?.name;
+    for (const n of [...bones.filter((b) => b.anim).map((b) => b.raw), rawHips.name, R('rightHand'), R('rightLowerArm'), R('head')]) held.add(n);
+    nRoot.traverse((o) => held.add(o.name));
+    tplBones = foldBones(vrm.scene, held);
+  } catch (e) { console.warn('npc bones', e); }
+  // (the distant figures' fingers, a pixel or two there, stay curled as the idle clip starts)
+  const fingers = bones.filter((b) => FINGER.test(b.name)), fNorm = new Set(fingers.map((b) => b.norm));
+  for (const b of fingers) {
+    held.delete(b.raw);
+    const t = clips.idle?.tracks.find((k) => k.name === `${b.norm}.quaternion`);
+    if (t) still.set(b.raw, b.A.clone().multiply(_q.fromArray(t.values)).multiply(b.B));
+  }
   let lite = null;
-  try { lite = await buildLite(vrm.scene); } catch (e) { console.warn('npc lite build failed', e); }
+  try { lite = await buildLite(vrm.scene, held, still); } catch (e) { console.warn('npc lite build failed', e); }
   if (lean()) { // (folds pressed into the cloth, too fine for a phone's screen)
     const gone = new Set();
     vrm.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.normalMap) { gone.add(m.normalMap.source.data); m.normalMap = null; m.needsUpdate = true; } });
     for (const im of gone) im?.close?.();
   }
   await fitTextures(vrm.scene, 384);
-  const tpl = { entry, v1, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
+  const tpl = { entry, folded: tplBones, v1, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
     rFore: vrm.humanoid.getRawBoneNode('rightLowerArm')?.name, head: vrm.humanoid.getRawBoneNode('head')?.name };
-  if (lite) tpl.lite = { ...tpl, scene: lite.scene, liteMat: lite.mat, tris: lite.tris, isLite: true };
+  const without = (c) => { const k = c.clone(); k.tracks = k.tracks.filter((t) => !fNorm.has(t.name.split('.')[0])); return k; };
+  if (lite) tpl.lite = { ...tpl, clips: Object.fromEntries(Object.entries(clips).map(([n, c]) => [n, without(c)])), scene: lite.scene, liteMat: lite.mat, tris: lite.tris, isLite: true };
   return tpl;
 }
 // (on a phone the crowd's pictures are cut to 384 pixels: at 1024 the whole cast took 2 GB, and as much again on the
@@ -506,7 +529,7 @@ class Figure {
     const skels = [];
     scene.traverse((o) => {
       if (!o.isSkinnedMesh) return;
-      const same = skels.find((k) => k.bones.length === o.skeleton.bones.length && k.bones.every((b, i) => b === o.skeleton.bones[i]));
+      const same = skels.find((k) => k.bones.length === o.skeleton.bones.length && k.bones.every((b, i) => b === o.skeleton.bones[i] && k.boneInverses[i].equals(o.skeleton.boneInverses[i]))); // (and bound alike: a hat and an ear both hang from the head)
       if (same) { if (same !== o.skeleton) o.bind(same, o.bindMatrix); } else skels.push(o.skeleton);
     });
     this.skeletons = skels.length;
@@ -836,12 +859,15 @@ export class NearCrowd {
         sl.stale = 0;
         // (the distant figures past 60 m move every other frame: half the cost, too small to see)
         if (this.lite && sl.dressed && sl.d > 60 && ((this.tick + sl.par) & 1)) continue;
+        _sph.center.set(sl.state.pos.x, sl.state.pos.y + 0.9, sl.state.pos.z); _sph.radius = 1.2;
+        const seen = _frus.intersectsSphere(_sph);
+        // (out of view nobody poses, but a fighter, whose weapon's end others ask for: back in view, the stride goes on)
+        if (!seen && sl.dressed && !sl.F) { sl.fig.root.visible = false; sl.fig.last = null; sl.t = now; if (sl.d > this.OUT) sl.leaving = true; continue; }
         const dt = Math.min(0.1, Math.max(0, now - (sl.t || now)));
         sl.t = now;
         if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; if (sl.donor) { try { sl.fig.inherit(sl.donor); } catch {} sl.donor = null; } }
         sl.fig.pose(sl.state, dt);
-        _sph.center.set(sl.state.pos.x, sl.state.pos.y + 0.9, sl.state.pos.z); _sph.radius = 1.2;
-        sl.fig.root.visible = _frus.intersectsSphere(_sph);
+        sl.fig.root.visible = seen;
         if (sl.d > (sl.F ? OUT_F : this.OUT)) sl.leaving = true;
       } else {
         sl.fig.root.visible = false;
