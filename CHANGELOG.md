@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.3] - 2026-12-24
+
 ### Changed
 - The landmarks of Europe and the Americas are a third smaller to download (1.5 MB instead of 2.2 MB).
 
@@ -853,7 +855,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.3...HEAD
+[0.22.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.2...v0.22.3
 [0.22.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.1...v0.22.2
 [0.22.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.21.0...v0.22.0
