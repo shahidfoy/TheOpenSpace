@@ -681,6 +681,8 @@ function farLod(T, root, rig, inner) {
   }
   root.traverse((o) => { if (o.isMesh && !lamps.has(o.material) && o.material !== rig.paint) detail.push(o); });
   if (!T.far) return;
+  // (and the wheels' own nodes, once all they carry is hidden: a dozen a car the renderer still walked through)
+  const nodes = rig.wheels.flatMap((w) => [w.node, w.hold]).concat(rig.rotors.map((r) => r.node)).filter((n) => n && n.children.length && n.children.every((o) => detail.includes(o)));
   const far = new THREE.Mesh(T.far, surfMat('far'));
   far.castShadow = true; far.receiveShadow = true; far.visible = false;
   inner.add(far);
@@ -689,6 +691,7 @@ function farLod(T, root, rig, inner) {
     if (on === rig.isFar) return;
     rig.isFar = on; far.visible = on;
     for (const o of detail) o.visible = !on;
+    for (const n of nodes) n.visible = !on;
   };
 }
 

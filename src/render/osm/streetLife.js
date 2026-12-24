@@ -463,6 +463,7 @@ export class StreetLife {
         group.add(b); c.lights.push(b);
       }
     });
+    c.id4 = this.cars.length & 3;
     this.cars.push(c);
     return c;
   }
@@ -570,6 +571,7 @@ export class StreetLife {
     const me = drive.active ? drive.car : null;
     const walker = walk.active && walk.ctrl ? walk.ctrl.pos : null;
     const live = this.cars.filter((c) => c.live);
+    this.carTurn = (this.carTurn || 0) + 1;
     const glowK = carGlowNight(night);
     for (const c of live) {
       if (!this.resolve(c)) { this.park(c); continue; } // (its road's tile was rebuilt under it: it would stand frozen)
@@ -670,13 +672,14 @@ export class StreetLife {
       c.pos.y = surf(c.pos.x, c.pos.z);
       // sit on the slope: nose up or down a hill and leaning with the camber, like the player's car (level, the
       // wheels sank into the road going uphill and floated off it going down)
-      {
+      // (a car further off feels it out every fourth frame, in turn: four more looks at the ground each)
+      if (dist < 60 || placed || ((this.carTurn + c.id4) & 3) === 0) {
         const ax = Math.sin(c.yaw), az = -Math.cos(c.yaw), hl = (c.len || 4.4) * 0.38, hw = 0.8;
         const near = dist < 140; // (close by: the drawn surface; far off, the terrain will do)
         const gh = near ? surf : (x, z) => this.view.groundAtXZ(x, z);
         const pT = Math.atan2(gh(c.pos.x + ax * hl, c.pos.z + az * hl) - gh(c.pos.x - ax * hl, c.pos.z - az * hl) + (near ? 0 : W.climb * 2 * hl * Math.sign(W.dx * ax + W.dz * az || 1)), 2 * hl);
         const rT = Math.atan2(gh(c.pos.x - az * hw, c.pos.z + ax * hw) - gh(c.pos.x + az * hw, c.pos.z - ax * hw), 2 * hw) * 0.7;
-        const kt = placed ? 1 : 1 - Math.exp(-dt * 10);
+        const kt = placed ? 1 : 1 - Math.exp(-dt * (dist < 60 ? 10 : 40));
         c.pitch = (c.pitch || 0) + (pT - (c.pitch || 0)) * kt; c.roll = (c.roll || 0) + (rT - (c.roll || 0)) * kt;
       }
       c.group.position.copy(c.pos);
