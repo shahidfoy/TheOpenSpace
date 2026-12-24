@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.4] - 2026-12-24
+
 ### Changed
 - Busy cities on Earth run faster: far-off city blocks, empty details and the sword and pistol take far fewer drawing steps, and the street radar and water reflections do less work each frame.
 
@@ -861,7 +863,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.4...HEAD
+[0.22.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.3...v0.22.4
 [0.22.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.2...v0.22.3
 [0.22.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.1...v0.22.2
 [0.22.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.0...v0.22.1
