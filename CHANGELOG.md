@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The Brooklyn Bridge's wooden walkway is whole from end to end. Its railings are solid, the holes in its floor beside the towers are closed, and there are no more ledges to climb on the way.
+
 ## [0.22.1] - 2026-12-24
 
 ### Fixed
