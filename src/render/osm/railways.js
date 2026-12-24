@@ -124,13 +124,16 @@ function normals(P) {
     return [-dz / L, dx / L];
   });
 }
-// a ribbon along P: offsets o0..o1 across (left +), at heights y(i) + dy
+// a ribbon along P: offsets o0..o1 across (left +), at heights y(i) + dy. From the lower offset to the higher it faces up,
+// the other way round down (a ceiling). (Its front must be on the side its normal points to: the materials are double-sided
+// and turn the normal round on a back face, which had every track bed and platform lit from below, nearly black)
 function ribbon(G, P, N, y, o0, o1, dy, v = 0.6) {
+  const up = [0, o1 > o0 ? 1 : -1, 0];
   for (let i = 0; i + 1 < P.length; i++) {
     const a = P[i], b = P[i + 1], na = N[i], nb = N[i + 1];
-    G.quad([a.x + na[0] * o0, y[i] + dy, a.z + na[1] * o0], [b.x + nb[0] * o0, y[i + 1] + dy, b.z + nb[1] * o0],
-      [b.x + nb[0] * o1, y[i + 1] + dy, b.z + nb[1] * o1], [a.x + na[0] * o1, y[i] + dy, a.z + na[1] * o1],
-      [0, 1, 0], [0, a.s / v, 0, b.s / v, 1, b.s / v, 1, a.s / v]);
+    G.quad([a.x + na[0] * o0, y[i] + dy, a.z + na[1] * o0], [a.x + na[0] * o1, y[i] + dy, a.z + na[1] * o1],
+      [b.x + nb[0] * o1, y[i + 1] + dy, b.z + nb[1] * o1], [b.x + nb[0] * o0, y[i + 1] + dy, b.z + nb[1] * o0],
+      up, [0, a.s / v, 1, a.s / v, 1, b.s / v, 0, b.s / v]);
   }
 }
 // a wall along P at offset o, from y+y0 to y+y1, facing toward `inward` (+1: toward the left side)
