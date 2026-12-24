@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { gpuOnly } from '../lean.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { propMaterial, lineMaterial, glowMaterial, foliageMaterial } from './osmShaders.js';
+import { propMaterial, lineMaterial, glowMaterial, foliageMaterial, ivyMaterial } from './osmShaders.js';
 import { streetHq, streetKit, loadStreetKit } from './streetKit.js';
 import { vegKit, loadVeg, climate, speciesFor, wildDensity } from './vegetation.js';
 import { foliageAtlas } from '../veg/atlas.js';
@@ -172,6 +172,7 @@ export class StreetProps {
 
   // the plants' and green walls' one material (src/render/veg)
   foliage() { return (this.foliageMat ||= foliageMaterial(this.U, this.ramp, foliageAtlas())); }
+  ivy() { return (this.ivyMat ||= ivyMaterial(this.U, this.ramp, foliageAtlas())); }
 
   setNight(n) {
     // lamp heads glow (bloom picks them up); signs light up

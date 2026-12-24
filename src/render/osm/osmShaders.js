@@ -281,7 +281,7 @@ void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPo
 // per material: [rim, highlight strength, shininess] (by material name; anything else: no rim, matte)
 const RESPONSE = {
   'osm-prop': [1, 0, 30], 'street-person': [1.2, 0, 30], 'street-person-ds': [1.2, 0, 30], 'osm-lamp': [0.6, 0.6, 60],
-  'osm-foliage': [1.1, 0, 30], 'veh-paint': [0.8, 1.4, 90], 'veh-base': [0.6, 0.5, 50], 'osm-vend': [0.6, 0.8, 70], 'osm-building': [0, 0, 120], 'plt-struct': [0.35, 0, 60],
+  'osm-foliage': [1.1, 0, 30], 'osm-ivy': [1.1, 0, 30], 'veh-paint': [0.8, 1.4, 90], 'veh-base': [0.6, 0.5, 50], 'osm-vend': [0.6, 0.8, 70], 'osm-building': [0, 0, 120], 'plt-struct': [0.35, 0, 60],
 };
 
 function bind(mat, U, defs) {
@@ -1281,6 +1281,60 @@ export function foliageMaterial(U, ramp, map) {
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmb * 0.25;');
   });
+}
+// THE STREET'S IVY (facadeKit.js): the same leaves, kept to the wall. A gardener cuts ivy back round a window, so each
+// card over a window is moved to the pier beside it and those at its edge drawn small enough to clear it; a vine from
+// the roof hangs past the top windows only down the piers. The wall is reckoned as the facade shader does (facade()):
+// aWall: bays along the wall at the patch's middle, bays per metre across it (signed), style (+16: a shop), the
+// slope's rise; aWall2: the patch's height above the building's base, the wall's height, the street's level there.
+const IVY_CLEAR = /* glsl */ `
+attribute vec4 aCard; attribute vec4 aWall; attribute vec3 aWall2;
+void ivyClear(inout vec3 p) {
+  float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz), half_ = aCard.z * max(sx, sy);
+  float shop = step(15.5, aWall.z), st = aWall.z - 16.0 * shop, bw = sx / abs(aWall.y), rs = aWall.w, H = aWall2.y, lg = aWall2.z;
+  float u = aWall.x + aCard.x * aWall.y, y = aWall2.x + aCard.y * sy;
+  // the window with its frame, in a bay by a storey: how far in from the sides it starts, its bottom and top
+  float fh, ax, ay, by;
+  if (st < 1.5) { fh = 3.6; ax = 0.0; ay = 0.3; by = 0.9; }
+  else if (st < 2.5) { fh = 3.0; ax = 0.03; ay = 0.0; by = 0.85; }
+  else if (st < 3.5) { fh = 3.2; ax = 0.16; ay = 0.2; by = 0.9; }
+  else if (st < 4.5) { fh = 2.9; ax = 0.21; ay = 0.22; by = 0.86; }
+  else if (st < 6.5) { fh = 3.5; ax = 0.24; ay = 0.1; by = 0.92; }
+  else { fh = 3.2; ax = 0.2; ay = 0.0; by = 0.98; }
+  float G = st > 6.5 ? 4.8 : shop > 0.5 ? 4.3 : fh;
+  // the head of the top row of windows: above it the wall is bare
+  float nS = floor((H - rs - G + 0.05) / fh), head = nS < 0.5 ? lg + G * by : rs + G + (nS - 1.0 + by) * fh;
+  if (y - (aCard.w > 0.5 ? half_ * 0.8 : half_ * 0.5) > head) return;
+  float vg = y - lg, vL = y - rs, yh = fh, cy;
+  if (vg < G) { yh = G; cy = max(vg, 0.0) / G; } else cy = fract((vL - G) / fh);
+  float cx = fract(u), off = cx - floor(cx + 0.5), pier = ax * bw; // (off: from the middle of the nearest pier, in bays)
+  float dy = cy > by ? min((cy - by) * yh, (1.0 - cy + ay) * fh) : cy < ay ? (ay - cy) * yh : 0.0;
+  bool foot = shop > 0.5 && vg < G + 0.3;
+  if (aCard.w > 0.5 || foot) { // (a strand hangs whole: it is there or it isn't)
+    if (foot || abs(off) * bw > pier + 0.05) p = vec3(aCard.xy, 0.0);
+    return;
+  }
+  float d = max(dy, pier - abs(off) * bw), move = 0.0;
+  if (dy < half_ * 0.6 && pier > 0.15) { // beside or over a window: gathered in onto the pier
+    float o2 = off * 2.0 * max(pier - 0.3, 0.05) / bw;
+    move = (o2 - off) / aWall.y;
+    d = max(dy, pier - abs(o2) * bw);
+  }
+  float k = clamp((d + 0.1) / half_, 0.0, 1.0);
+  k = k < 0.25 ? 0.0 : k;
+  p.xy = aCard.xy + (p.xy - aCard.xy) * k; p.z *= mix(0.6, 1.0, k);
+  p.x += move;
+}
+`;
+export function ivyMaterial(U, ramp, map) {
+  const m = foliageMaterial(U, ramp, map), base = m.onBeforeCompile;
+  m.name = 'osm-ivy';
+  m.onBeforeCompile = (sh) => {
+    base(sh);
+    sh.vertexShader = sh.vertexShader.replace('void main() {', `${IVY_CLEAR}\nvoid main() {`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  ivyClear(transformed);');
+  };
+  return m;
 }
 // GLOSSY SURFACES (cars: clearcoat paint, dark glass, chrome, rubber, satin trim): physically based, reflecting the car
 // environment the view keeps (see vehicleModels.updateCarEnv), with the street's bend and haze so they sit in the
