@@ -16,14 +16,14 @@ All notable changes to this project are documented here. The format follows
 - Churches and old towers are stone, with stained glass and spires. Houses are free of posters and graffiti, and so are the buildings beside monuments.
 - Shop signs are solid boards that fit their shopfronts, clear of balconies and fire escapes, with local writing in Hong Kong, Korea and India.
 - Deserts, beaches, parks and high plateaus have ground of their own, and deserts and national parks are no longer strewn with palms.
-- Trams run on flush rails and follow the bridges. Elevated railways keep one height and stand on supports.
+- Trams in the street run on flush rails and follow the bridges. Elevated railways keep one height and stand on supports.
 - No-entry signs look like the real ones.
 
 ### Fixed
 - **Roads:** no speckled asphalt, doubled pavements, walls of asphalt or loose squares of road. Kerbs, gutters and drains follow the hills, paths lie on steep slopes, and pedestrian streets join up.
 - **Buildings:** houses on steep hills no longer sink or stand too high, tower tops don't float, fronts have a door on the street, and signs, ivy and rooftop housings no longer poke through walls and windows.
 - **Land:** no gaps along shores or steps between map tiles, mountain lakes lie in their beds, and trees stay out of roads, pavements and houses.
-- **Landing:** you no longer start inside a building or up against a tree. Drops in the far north and south, onto glaciers and beside motorways finish loading.
+- **Landing:** you no longer start inside a building, up against a tree or out in the traffic. Drops in the far north and south, onto glaciers and beside motorways finish loading.
 - White road paint no longer glares at midday.
 - Café tables, benches and lorries keep off the road, the guide strips and the pavement corners.
 - Hilly streets load faster.
