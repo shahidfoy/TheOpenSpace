@@ -900,13 +900,17 @@ function elevate(feats, k) {
       : (s) => Math.max(h0 * Math.max(0, 1 - s / r0), h1 * Math.max(0, 1 - (T - s) / r1)) });
   }
   // where a column under a deck may stand: not on a carriageway below
-  const clearOf = (x, z, own) => {
-    let ok = true;
+  const byDeck = (x, z, own) => { // another deck stands over that point
     for (const [ax, az, bx, bz, hw, o] of decks.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
       if (o.fi + ':' + o.li === own) continue;
       const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
-      if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 1) ** 2) return false;
+      if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 1) ** 2) return true;
     }
+    return false;
+  };
+  const clearOf = (x, z, own) => {
+    if (byDeck(x, z, own)) return false;
+    let ok = true;
     near(x - 10, z - 10, x + 10, z + 10, ([ax, az, bx, bz, hw]) => {
       const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
       if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 1.2) ** 2) ok = false; // just clear of it: a column stands in the median of the avenue below (Route 3 over Route 246)
@@ -945,7 +949,7 @@ function elevate(feats, k) {
   };
   const ends = new Map(); // each bridge line's end nodes, so the layer can follow the terrain along a whole bridge
   for (const o of B) ends.set(o.fi + ':' + o.li, [o.v[0], o.v[o.v.length - 1]]);
-  return { prof, nodeH, clearOf, wallAt, ends, crossings };
+  return { prof, nodeH, clearOf, byDeck, wallAt, ends, crossings };
 }
 
 // An elevated expressway that passes under a deck or through a building (Tokyo's Route 3 under the Shibuya Cross
@@ -1710,7 +1714,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           }
           // over a street with no room for one under the deck (the L down Lake Street, a line over an avenue): a frame
           // astride the road, a column at each kerb and a beam across under the deck. One frame for tracks side by side
-          if (!stood && !piers.some((v, q) => q % 5 === 0 && Math.hypot(v - cx, piers[q + 1] - cz) < 14)) {
+          // (not for a road that shares its deck with a tramway: the frame stood out beside the bridge, in the river)
+          if (!stood && (kd === 1 || !EL.byDeck(cx, cz, fi + ':' + li)) && !piers.some((v, q) => q % 5 === 0 && Math.hypot(v - cx, piers[q + 1] - cz) < 14)) {
             const foot = [1, -1].map((sd) => { for (let o = 1.5; o < 14; o += 0.5) if (free(cx - dz * o * sd, cz + dx * o * sd)) return o * sd; return null; });
             if (foot[0] != null && foot[1] != null && cx > 0 && cz > 0 && cx < S && cz < S) {
               for (const o of foot) column(cx - dz * o, cz + dx * o, 0.5); // (slim ones: they stand on the pavement)
