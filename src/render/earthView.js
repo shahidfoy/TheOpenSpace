@@ -4,6 +4,9 @@ import { dropTowers, smoothSteps } from './groundClean.js';
 import { PLATEAU_CREDIT } from '../data/plateau.js';
 import { makeSky } from './sky.js';
 import { glowSprite, NOISE } from './shaders.js';
+import { SKY_FRAG } from './streetSky.js';
+import { charLight } from './chars/charLight.js';
+import { NightLights } from './osm/nightLights.js';
 import { weather, WEATHER_CREDIT } from './weather.js';
 import { makeCraft, poseFrame, setThrust, portraitPullback, updateShipFX } from './models.js';
 import { bodyQuat, planetTexture } from './planets.js';
@@ -594,96 +597,6 @@ void main(){
   col *= mix(vec3(1.0, 0.65, 0.45), vec3(1.0), smoothstep(0.0, 0.25, L.y));
   col += vec3(1.0, 0.92, 0.8) * pow(max(dot(V, L), 0.0), 12.0) * 0.8 * uDay;
   col = mix(col, uFog, clamp(1.0 - exp(-vDist * uFogK * 0.4), 0.0, 1.0));
-  gl_FragColor = vec4(col, a);
-}`;
-
-// Street level: a deep, saturated blue (the anime-street look) and a raymarched cumulus layer 1.3–2.9 km
-// up: fair-weather clouds with flat bases and rounded, sunlit tops, self-shadowed toward the Sun, their
-// undersides in blue shade, fading into the haze toward the horizon. Coverage follows the live weather.
-const SKY_FRAG = /* glsl */ `
-uniform vec3 uSun; uniform float uAlt; uniform float uDay;
-uniform float uLow; uniform float uFlat; uniform float uCov; uniform float uTime; uniform float uAgl; uniform float uSteps; uniform vec2 uCloudP; uniform vec3 uSunCol; uniform float uTwi; uniform float uCity;
-varying vec3 vP;
-${NOISE}
-const float CB = 1300.0, CT = 2900.0;
-float cdens(vec3 p){
-  float h = (p.y - CB) / (CT - CB);
-  if (h < 0.0 || h > 1.0) return 0.0;
-  vec3 q = vec3(p.x + uTime * 6.0, p.y * 1.3, p.z + uTime * 2.0);
-  float b = noise(q / 3400.0) * 0.56 + noise(q / 1250.0 + 3.1) * 0.29 + noise(q / 420.0 + 7.3) * 0.15;
-  // flat bases, tops that round off and narrow
-  float prof = smoothstep(0.0, 0.07, h) * (1.0 - smoothstep(0.25, 1.0, h));
-  return clamp((b - (0.8 - 0.42 * uCov) - (1.0 - prof) * 0.22) * 5.0, 0.0, 1.0);
-}
-float hg(float c, float g){ return (1.0 - g * g) / (4.0 * 3.14159 * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
-// the clouds' own light, and how much of the sky shows through them (in alpha)
-vec4 cloudLayer(vec3 d, vec3 L, vec3 amb){
-  if (d.y < 0.012 || uAgl > CB) return vec4(0.0, 0.0, 0.0, 1.0);
-  float t0 = (CB - uAgl) / d.y, t1 = min((CT - uAgl) / d.y, t0 + 9000.0);
-  if (t0 > 60000.0) return vec4(0.0, 0.0, 0.0, 1.0);
-  float dt = (t1 - t0) / uSteps;
-  float jit = 0.5 + 0.6 * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5); // interleaved gradient: even, not speckled
-  float cosT = dot(d, L);
-  float ph = mix(hg(cosT, 0.55), hg(cosT, -0.25), 0.35) * 4.0 * 3.14159 * 0.55 + 0.25;
-  float T = 1.0; vec3 acc = vec3(0.0);
-  for (int i = 0; i < 28; i++) {
-    if (float(i) >= uSteps || T < 0.03) break;
-    float t = t0 + (float(i) + jit) * dt;
-    vec3 p = vec3(uCloudP.x, uAgl, uCloudP.y) + d * t;
-    float den = cdens(p);
-    if (den <= 0.0) continue;
-    float od = cdens(p + L * 140.0) + cdens(p + L * 380.0) + cdens(p + L * 800.0);
-    float h = (p.y - CB) / (CT - CB);
-    float beer = exp(-od * 1.5) * (1.0 - exp(-den * 3.0) * 0.5); // powder: dark-ish edges facing you
-    vec3 lc = uSunCol * beer * ph * 1.35 + amb * (0.45 + 0.75 * h);
-    float a = 1.0 - exp(-den * 0.018 * dt);
-    acc += T * a * lc;
-    T *= 1.0 - a;
-  }
-  return mix(vec4(acc, T), vec4(0.0, 0.0, 0.0, 1.0), smoothstep(9000.0, 45000.0, t0)); // far clouds melt into the haze
-}
-void main(){
-  vec3 d = normalize(vP), L = normalize(uSun);
-  float thin = smoothstep(15000.0, 75000.0, uAlt); // above ~75 km the sky is black
-  float el = d.y;
-  // (street level: a pale, bright cyan, measured off the reference street frames: ~(203, 237, 243) high up, near
-  // white-cyan at the horizon; a deep saturated blue read as a photo filter, not an anime sky)
-  vec3 zenith = mix(mix(vec3(0.09, 0.26, 0.72), vec3(0.3, 0.6, 0.84), uLow), vec3(0.0), thin);
-  vec3 horizon = mix(mix(vec3(0.62, 0.76, 0.95), vec3(0.66, 0.84, 0.93), uLow), vec3(0.18, 0.35, 0.75), thin);
-  float h = pow(1.0 - clamp(el + 0.05, 0.0, 1.0), mix(3.0, 4.5, uLow));
-  vec3 col = mix(zenith, horizon, h);
-  float sunEl = L.y;
-  float dusk = smoothstep(0.25, 0.0, abs(sunEl)) * (1.0 - thin);
-  float toward = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(L.x, 0.0, L.z))), 0.0), 3.0);
-  col = mix(col, vec3(1.0, 0.45, 0.18), dusk * h * (0.35 + 0.65 * toward) * 0.85);
-  // golden hour: a broad peach wash up the sky, warmest toward the sun (street level)
-  col = mix(col, vec3(1.0, 0.66, 0.46), uLow * dusk * pow(1.0 - clamp(el, 0.0, 1.0), 1.2) * (0.42 + 0.4 * toward) * step(0.0, sunEl));
-  float mie = pow(max(dot(d, L), 0.0), 60.0);
-  col += vec3(1.0, 0.85, 0.6) * mie * 0.8 * (1.0 - thin * 0.7);
-  // overcast (street level): the blue goes to a pale, even grey before the cloud deck is drawn over it
-  col = mix(col, mix(vec3(0.5, 0.53, 0.58), vec3(0.72, 0.74, 0.77), h), uFlat * 0.85);
-  vec4 cl = vec4(0.0, 0.0, 0.0, 1.0);
-  if (uLow > 0.01) cl = cloudLayer(d, L, mix(horizon, zenith, 0.35) * 1.1);
-  col = mix(col, col * cl.a + cl.rgb, uLow);
-  col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(0.96, 0.98, 1.02), uFlat * 0.6);
-  col *= uDay;
-  float a = uDay * (1.0 - thin * 0.92);
-  // night down in the streets: deep navy overhead and, over a city, a violet glow of its own lights low down
-  // (the stars still show, except through cloud)
-  // (cut to clean painted shapes after dark: no soft fringe to show the ray steps)
-  float nt = uLow * (1.0 - uDay), cover = smoothstep(0.2, 0.7, 1.0 - cl.a);
-  vec3 ng = mix(vec3(0.012, 0.02, 0.06), mix(vec3(0.03, 0.04, 0.09), vec3(0.15, 0.1, 0.25), uCity), h);
-  // the blue hour: a rose band where the sun went down, through violet, to a clear blue overhead
-  vec3 bh = mix(vec3(0.06, 0.13, 0.36), vec3(0.3, 0.2, 0.46), 1.0 - smoothstep(0.12, 0.5, el));
-  bh = mix(bh, mix(vec3(0.5, 0.24, 0.44), vec3(0.95, 0.4, 0.38), toward), (1.0 - smoothstep(0.0, 0.24, el)) * (0.55 + 0.45 * toward));
-  ng = mix(ng, bh, uTwi * (1.0 - 0.7 * uFlat));
-  // clouds are dark shapes against the last light, and faintly lit from below once a city's lights take over
-  vec3 cn = mix(mix(vec3(0.016, 0.02, 0.045), mix(vec3(0.045, 0.04, 0.1), vec3(0.13, 0.08, 0.19), h), uCity), vec3(0.1, 0.09, 0.22) + vec3(0.16, 0.05, 0.08) * toward * h, uTwi);
-  cn *= mix(1.5, 0.75, smoothstep(0.35, 0.85, cl.g / max(1.0 - cl.a, 0.05))); // bases catch the city's light, tops stay dark
-  // under a full deck there is no clear sky to see: a low, dull lid with no stars
-  cover = max(cover, uFlat * 0.75);
-  col += nt * mix(ng, cn, cover * 0.85);
-  a = max(a, nt * mix(0.8, 1.0, max(max(cover, uTwi), max(h * h, uFlat))));
   gl_FragColor = vec4(col, a);
 }`;
 
@@ -1366,37 +1279,6 @@ export class EarthView {
     this.info.local = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} local solar time`;
   }
 
-  // the player's rim light: the VRM's own MToon rim, tinted by the street's sun and strengthened at golden hour.
-  // After dark it turns into a neon edge, lit by itself: MToon's street rim is multiplied by the light reaching the
-  // figure, which at night is so little that a dark outfit went to a black cut-out against the lit street
-  charRim(low, night = 0) {
-    const ch = this.walk.ch;
-    if (ch !== this.rimCh) {
-      this.rimCh = ch; this.rimMats = [];
-      ch?.root.traverse((o) => {
-        if (!o.isMesh) return;
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-          if (!m?.isMToonMaterial || m.userData.rim0) continue;
-          m.userData.rim0 = { c: m.parametricRimColorFactor.clone(), p: m.parametricRimFresnelPowerFactor, l: m.parametricRimLiftFactor, x: m.rimLightingMixFactor };
-          this.rimMats.push(m);
-        }
-      });
-    }
-    const on = low > 0.5, nk = on ? THREE.MathUtils.smoothstep(night, 0.35, 0.85) : 0;
-    // (the neon: a cool cyan-violet, the colour the signs throw on the street; the city's own glow)
-    _C2.setRGB(0.35, 0.5, 0.95).multiplyScalar(nk);
-    const st = (this.rimState ||= {});
-    st.on = on; st.pow = on ? 4 + 1.5 * nk : null; st.lift = on ? 0.02 : null; st.mix = on ? 1 - 0.85 * nk : null; // (a tight edge, not a wash)
-    for (const m of this.rimMats) {
-      const r = m.userData.rim0;
-      m.parametricRimColorFactor.copy(r.c).add(_C1.copy(this.sun.color).multiplyScalar(0.16 * Math.max(0, this.streetRim) * low * (1 - nk))).add(_C2);
-      m.parametricRimFresnelPowerFactor = on ? (nk > 0 ? st.pow : Math.min(r.p || 5, 4)) : r.p;
-      m.parametricRimLiftFactor = on ? (nk > 0 ? st.lift : Math.max(r.l || 0, 0.02)) : r.l;
-      m.rimLightingMixFactor = on ? st.mix : r.x;
-      m.userData.rimState = st;
-    }
-  }
-
   // NIGHT STREET LAMPS: the few lamps nearest you become real lights (warm pools on the pavement, on walls, on
   // people and cars), on top of the painted glow every road has. A fixed number, all switched on or off together
   // (a change in the light count recompiles the street's shaders), only at street level at night, not on LOW.
@@ -1685,8 +1567,9 @@ export class EarthView {
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)
     OU.uRim.value = this.streetRim;
     OU.uSunTint.value.setRGB(0.84, 0.76, 0.64).lerp(_C1.setRGB(1, 0.96, 0.9), low); // (a touch warm: sunlit asphalt in the references ~(162, 155, 151))
-    this.charRim(low, night);
+    charLight(this, low, night);
     this.lampLights(dt, night * low);
+    if (low > 0.5) (this.nightLights ||= new NightLights(this)).update(dt, night);
     this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
     for (const lu of this.levelMats) {
       if (!lu) continue;
