@@ -3239,11 +3239,25 @@ def brooklyn():
                 near.tube(tan, (x, a, wa + .6), (x, b, wb + .6), .05, 3, caps=False)
         for x in (-2.7, 2.7):
             k.tube(tan, (x, a, za - .5), (x, a, wa + 1.15), .14, 4, caps=False)
-    for sg in (-1, 1):                                       # (it parts in two to go round the middle pier of each tower)
-        for x in (-1, 1):
-            k.bar(wood, (x * 4.85, sg * T - 17.8, wz(T) - .12), (x * 4.85, sg * T + 17.8, wz(T) - .12), 3.3, .24)
-            k.bar(tan, (x * 6.5, sg * T - 17.8, wz(T) + 1.15), (x * 6.5, sg * T + 17.8, wz(T) + 1.15), .16, .16)
-            k.bar(wood2, (0, sg * T + x * 8.6, wz(T) - .13), (0, sg * T + x * 17.8, wz(T) - .13), 6.6, .24)
+    # it parts in two to go round the middle pier of each tower, between the ends of the deck's own pieces, and rises and
+    # falls with the rest of it. (landmarksWest.js brooklynWalk: what you walk on, and the rails)
+    ya, yb = Y[63], Y[66]
+    for sg in (-1, 1):
+        R = [ya + (yb - ya) * i / 6 for i in range(7)]
+        for p, q in zip(R, R[1:]):
+            for x in (-1, 1):
+                k.bar(wood, (x * 4.85, sg * p, wz(p) - .12), (x * 4.85, sg * q, wz(q) - .12), 3.3, .24)
+                k.bar(tan, (x * 6.5, sg * p, wz(p) - .45), (x * 6.5, sg * q, wz(q) - .45), .24, .5)
+                k.tube(tan, (x * 6.5, sg * p, wz(p) + 1.15), (x * 6.5, sg * q, wz(q) + 1.15), .09, 4, caps=False)
+                near.tube(tan, (x * 6.5, sg * p, wz(p) + .6), (x * 6.5, sg * q, wz(q) + .6), .05, 3, caps=False)
+                k.tube(tan, (x * 6.5, sg * p, wz(p) - .5), (x * 6.5, sg * p, wz(p) + 1.15), .1, 4, caps=False)
+        for p, q in ((ya, T - 7.6), (T + 7.6, yb)):
+            k.bar(wood2, (0, sg * p, wz(p) - .13), (0, sg * q, wz(q) - .13), 6.6, .24)
+        for y in (ya, yb):
+            for x in (-1, 1):
+                k.tube(tan, (x * 2.7, sg * y, wz(y) + 1.15), (x * 6.5, sg * y, wz(y) + 1.15), .09, 4, caps=False)
+                near.tube(tan, (x * 2.7, sg * y, wz(y) + .6), (x * 6.5, sg * y, wz(y) + .6), .05, 3, caps=False)
+                k.tube(tan, (x * 6.5, sg * y, wz(y) - .5), (x * 6.5, sg * y, wz(y) + 1.15), .1, 4, caps=False)
     # four main cables, the hangers, and the stays fanning out from the tower tops that make its spider's web
     ys = [-E_ + (E_ - T) * i / 12 for i in range(12)] + [-T + 2 * T * i / 32 for i in range(33)] + [T + (E_ - T) * (i + 1) / 12 for i in range(12)]
     for x in (-14, -2.7, 2.7, 14):
