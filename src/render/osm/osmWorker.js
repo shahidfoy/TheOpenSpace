@@ -159,7 +159,8 @@ function findChurches(parts, worship, shops, region, k) {
   if (eu) for (const q of parts) {
     if (q.area >= 150 || q.h < 28 || out.has(q.ring) || (q.area < 80 && q.ring.length > 12 && !(q.m > 0))) continue; // (small, round and from the ground up: a factory chimney)
     const by = near(q.x, q.z, 60);
-    if (by.some((o) => o.area >= 150 && o.h > q.h * 0.7 && !out.has(o.ring))) continue;
+    // (but for the gallery it stands on itself: a thin stage a little wider than the tower)
+    if (by.some((o) => o.area >= 150 && o.h > q.h * 0.7 && !out.has(o.ring) && !(o.m > 0 && o.h - o.m < 6 && o.area < 260 && inRing(o.ring, q.x, q.z)))) continue;
     // the whole column: its stages, turrets and oriels, in the stone of the lowest
     const col = by.filter((o) => o.area < 150 && !out.has(o.ring) && (o === q || o.ring.some((v) => near1(q.ring, v)) || inRing(q.ring, o.x, o.z) || inRing(o.ring, q.x, q.z)));
     const foot = col.reduce((a, o) => (o.area > 80 && o.m < a.m ? o : a), q), e = entry(foot, 1, false);
