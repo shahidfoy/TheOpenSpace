@@ -1647,18 +1647,36 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           const cx = pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * t, cz = pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * t;
           let dx = pts[i * 2] - pts[i * 2 - 2], dz = pts[i * 2 + 1] - pts[i * 2 - 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
           const pi = t < 0.5 ? i - 1 : i, half = 0.8;
-          for (const o of hw >= 5.5 ? [-hw * 0.55, hw * 0.55] : [0]) {
-            const x = cx - dz * o, z = cz + dx * o;
-            if (!EL.clearOf(x, z, fi + ':' + li) || inside(x, z)) continue;
-            piers.push(x, z, half, LI, pi);
+          // a block of the structure on its own four corners (plan), from under the deck's slab down to drop t1 (hung from the deck), or to the ground
+          const block = (Q, t1, down) => {
             const s = pos.length / 3;
-            for (let c = 0; c < 4; c++) {
-              const a = (c / 4) * Math.PI * 2 + Math.PI / 4, X = x + Math.cos(a) * half * Math.SQRT2, Z = z + Math.sin(a) * half * Math.SQRT2;
-              deck.push(pos.length / 3, LI, pi);
-              pos.push(X, 0, Z, X, 0, Z); drop.push(SLAB, GND); rise.push(h, 0); rc.push(comp, comp); mg.push(0, 0, 0, 0); uv.push(2, 0, 2, h);
+            for (const [X, Z] of Q) {
+              deck.push(pos.length / 3, LI, pi); if (down) deck.push(pos.length / 3 + 1, LI, pi);
+              pos.push(X, 0, Z, X, 0, Z); drop.push(SLAB, t1); rise.push(h, down ? h : 0); rc.push(comp, comp); mg.push(0, 0, 0, 0); uv.push(2, 0, 2, h);
               geo.push(X / S, Z / S, X / S, Z / S); kind.push(4, 4); rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags); jn.push(1e4, 1e4, 1e4, 1e4);
             }
             for (let c = 0; c < 4; c++) { const q = s + c * 2, w = s + ((c + 1) % 4) * 2; walk.push(q, w, q + 1, q + 1, w, w + 1, q, q + 1, w, q + 1, w + 1, w); }
+            if (down) for (const e of [0, 1]) walk.push(s + e, s + 2 + e, s + 4 + e, s + e, s + 4 + e, s + 6 + e, s + e, s + 4 + e, s + 2 + e, s + e, s + 6 + e, s + 4 + e);
+          };
+          const free = (x, z) => EL.clearOf(x, z, fi + ':' + li) && !inside(x, z) && !onTrack(x, z, half + 1.6);
+          const column = (x, z, half) => {
+            piers.push(x, z, half, LI, pi);
+            block([0, 1, 2, 3].map((c) => { const a = (c / 4) * Math.PI * 2 + Math.PI / 4; return [x + Math.cos(a) * half * Math.SQRT2, z + Math.sin(a) * half * Math.SQRT2]; }), GND, false);
+          };
+          let stood = false;
+          for (const o of hw >= 5.5 ? [-hw * 0.55, hw * 0.55] : [0]) {
+            const x = cx - dz * o, z = cz + dx * o;
+            if (free(x, z)) { column(x, z, half); stood = true; }
+          }
+          // over a street with no room for one under the deck (the L down Lake Street, a line over an avenue): a frame
+          // astride the road, a column at each kerb and a beam across under the deck. One frame for tracks side by side
+          if (!stood && !piers.some((v, q) => q % 5 === 0 && Math.hypot(v - cx, piers[q + 1] - cz) < 14)) {
+            const foot = [1, -1].map((sd) => { for (let o = 1.5; o < 14; o += 0.5) if (free(cx - dz * o * sd, cz + dx * o * sd)) return o * sd; return null; });
+            if (foot[0] != null && foot[1] != null && cx > 0 && cz > 0 && cx < S && cz < S) {
+              for (const o of foot) column(cx - dz * o, cz + dx * o, 0.5); // (slim ones: they stand on the pavement)
+              const q = (o, e) => [cx - dz * o + dx * e, cz + dx * o + dz * e], u = foot[0] + 0.6, v = foot[1] - 0.6;
+              block([q(u, 0.45), q(u, -0.45), q(v, -0.45), q(v, 0.45)], SLAB + 1.1, true);
+            }
           }
         }
       }
@@ -1881,6 +1899,18 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         }
       }
     }
+  }
+  // (what was put where a column under a deck came to stand: out)
+  if (piers.length) {
+    const at = new Set();
+    for (let q = 0; q < piers.length; q += 5) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) at.add(Math.floor(piers[q] / 4) + a + ',' + (Math.floor(piers[q + 1] / 4) + b));
+    let w = 0;
+    for (let i = 0; i < items.length; i += 6) {
+      const x = items[i + 1], z = items[i + 2];
+      if (at.has(Math.floor(x / 4) + ',' + Math.floor(z / 4)) && piers.some((v, q) => q % 5 === 0 && Math.hypot(v - x, piers[q + 1] - z) < piers[q + 2] + 1)) continue;
+      for (let e = 0; e < 6; e++) items[w++] = items[i + e];
+    }
+    items.length = w;
   }
   // plazas: paved in the sidewalk's world-space paving, so square, sidewalks and corners are one surface
   for (const [P] of plazas) {
