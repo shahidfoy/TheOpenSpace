@@ -222,14 +222,22 @@ export class OsmLayer {
     }
     const need = new Float32Array(G * G);
     const cellOf = (x, z) => (Math.min(G - 1, Math.max(0, Math.floor(z / CELL) + 1))) * G + Math.min(G - 1, Math.max(0, Math.floor(x / CELL) + 1));
-    // (the terrain under a point, cached on a 1 m lattice: neighbouring triangles share most of their samples)
+    // (the terrain under a point, read between the corners of a cached 1 m lattice: neighbouring triangles share most of
+    // their samples. The nearest corner's own height is up to a metre out on a steep hill, and lifted every path there)
     const memo = new Map();
-    const gnd = (x, z) => {
-      const k = Math.round(x) * 8192 + Math.round(z);
+    const node = (i, j) => {
+      const k = i * 8192 + j;
       let h = memo.get(k);
-      if (h === undefined) { h = this.ground(t.x, t.y, x / S, z / S); memo.set(k, h); }
+      if (h === undefined) { h = this.ground(t.x, t.y, i / S, j / S); memo.set(k, h); }
       return h;
     };
+    const gnd = (x, z) => {
+      const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j;
+      return (node(i, j) * (1 - u) + node(i + 1, j) * u) * (1 - v) + (node(i, j + 1) * (1 - u) + node(i + 1, j + 1) * u) * v;
+    };
+    // a path on its own lifts only its own corners, each by its share: the whole field round a ridge lifted a hill path
+    // off the slope like a wall
+    const own = new Map(), at = (v) => Math.round(pos[v * 3] * 50) * 262144 + Math.round(pos[v * 3 + 2] * 50);
     const W = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.75, 0.25, 0], [0.25, 0.75, 0], [0, 0.75, 0.25], [0, 0.25, 0.75], [0.75, 0, 0.25], [0.25, 0, 0.75]];
     let raised = 0;
     for (let f = 0; f + 2 < idx.length; f += 3) {
@@ -238,6 +246,18 @@ export class OsmLayer {
       if (!top[a] || !top[b] || !top[c]) continue;
       const ax = pos[a * 3], az = pos[a * 3 + 2], bx = pos[b * 3], bz = pos[b * 3 + 2], cx = pos[c * 3], cz = pos[c * 3 + 2];
       if ((bx - ax) * (cz - az) - (bz - az) * (cx - ax) === 0) continue; // (a sliver)
+      if (rd.kind[a] === 2 && rd.kind[b] === 2 && rd.kind[c] === 2) {
+        const V = [a, b, c], K3 = V.map(at), up = K3.map((q) => own.get(q) || 0);
+        for (const w of W) {
+          let d = CLEAR - w[0] * (pos[a * 3 + 1] + up[0]) - w[1] * (pos[b * 3 + 1] + up[1]) - w[2] * (pos[c * 3 + 1] + up[2]);
+          d += gnd(ax * w[0] + bx * w[1] + cx * w[2], az * w[0] + bz * w[1] + cz * w[2]);
+          if (d < 0.005) continue;
+          d /= w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+          for (let q = 0; q < 3; q++) up[q] = Math.min(1.5, up[q] + d * w[q]);
+        }
+        for (let q = 0; q < 3; q++) if (up[q] > 0) own.set(K3[q], up[q]);
+        continue;
+      }
       let dm = 0;
       for (const [wa, wb, wc] of W) {
         const x = ax * wa + bx * wb + cx * wc, z = az * wa + bz * wb + cz * wc;
@@ -256,6 +276,7 @@ export class OsmLayer {
       const q = cellOf(pos[i * 3], pos[i * 3 + 2]);
       let m = 0;
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const v = need[q + dz * G + dx]; if (v > m) m = v; }
+      if (own.size) m = Math.max(m, own.get(at(i)) || 0);
       if (m > 0) { pos[i * 3 + 1] += m; raised++; }
     }
     return raised;

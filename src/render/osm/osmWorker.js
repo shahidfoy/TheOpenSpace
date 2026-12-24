@@ -1388,7 +1388,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water) {
         const x = line[i].x * k, z = line[i].y * k;
         if (i) {
           const px = pts[pts.length - 2], pz = pts[pts.length - 1];
-          const L = Math.hypot(x - px, z - pz), n = Math.ceil(L / 16);
+          const L = Math.hypot(x - px, z - pz), n = Math.ceil(L / (kd === 2 ? 6 : 16)); // (a path follows the lie of the land)
           for (let j = 1; j < n; j++) pts.push(px + ((x - px) * j) / n, pz + ((z - pz) * j) / n);
         }
         pts.push(x, z);
