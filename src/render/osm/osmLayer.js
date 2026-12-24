@@ -1312,6 +1312,13 @@ export class OsmLayer {
     // expressways (motorway and trunk viaducts, their ramps) are elevated structures wherever they run: always their
     // full clearance, so every tile a viaduct crosses lifts it the same and it never steps at a tile edge
     for (const L of rd.lines) if (L.rise && L.bridge && /^(motorway|trunk)/.test(L.cls)) K.set(L.comp, 1);
+    // and so are city railways (the Chicago L, elevated subways and light rail), whichever roads happen to cross them in
+    // this tile: one tile kept the L at 9 m, the next at 6.4, and a piece that crossed nothing there lay down on the street
+    // under it. The main lines' viaducts too, where a piece runs on over the tile's edge in a town
+    for (const L of rd.lines) if (L.rise && L.bridge && L.sub !== 'monorail') {
+      if (L.cls === 'transit') K.set(L.comp, 1);
+      else if (L.cls === 'rail' && t.data.dense && !K.get(L.comp)) { const P = L.pts, e = P.length - 2, out = (i) => P[i] < 0 || P[i + 1] < 0 || P[i] > S || P[i + 1] > S; if (out(0) || out(e)) K.set(L.comp, 1); }
+    }
     for (const L of rd.lines) if (L.rise) { const k = K.get(L.comp) || 0; L.riseY = L.rise.map((r) => r * k); }
     for (const { L, g, R, m, at, T } of BL) {
       // the lift over low ground comes in with the ramp (an end that lands on a street stays on it)

@@ -245,7 +245,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
       }
       const b = nb++;
-      outlines.push({ P, x0, z0, x1, z1 });
+      outlines.push({ P, x0, z0, x1, z1, h: minH === 0 ? h : 0 });
       grid.add(b, x0, z0, x1, z1);
       sampleOff.push(samples.length);
       samples.push(outer.length - 1);
@@ -1007,13 +1007,17 @@ function elevate(feats, k) {
       : (s) => Math.max(h0 * Math.max(0, 1 - s / r0), h1 * Math.max(0, 1 - (T - s) / r1)) });
   }
   // where a column under a deck may stand: not on a carriageway below
-  const clearOf = (x, z, own) => {
-    let ok = true;
+  const byDeck = (x, z, own) => { // another deck stands over that point
     for (const [ax, az, bx, bz, hw, o] of decks.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
       if (o.fi + ':' + o.li === own) continue;
       const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
-      if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 1) ** 2) return false;
+      if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 1) ** 2) return true;
     }
+    return false;
+  };
+  const clearOf = (x, z, own) => {
+    if (byDeck(x, z, own)) return false;
+    let ok = true;
     near(x - 10, z - 10, x + 10, z + 10, ([ax, az, bx, bz, hw]) => {
       const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
       if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + 1.2) ** 2) ok = false; // just clear of it: a column stands in the median of the avenue below (Route 3 over Route 246)
@@ -1052,7 +1056,7 @@ function elevate(feats, k) {
   };
   const ends = new Map(); // each bridge line's end nodes, so the layer can follow the terrain along a whole bridge
   for (const o of B) ends.set(o.fi + ':' + o.li, [o.v[0], o.v[o.v.length - 1]]);
-  return { prof, nodeH, clearOf, wallAt, ends, crossings };
+  return { prof, nodeH, clearOf, byDeck, wallAt, ends, crossings };
 }
 
 // An elevated expressway that passes under a deck or through a building (Tokyo's Route 3 under the Shibuya Cross
@@ -1156,13 +1160,14 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   // are drawn by the street's own pavements and zebras; drawn again they lie across them as strips of other paving)
   const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell
   ownWidth(feats, k);
-  if (dense) for (const [p, spec, geom] of feats) {
-    if (spec[1] !== 0 || p.brunnel === 'bridge') continue;
-    const cl = spec[2], hw0 = spec[0] * rampK(p);
-    const r = hw0 + (cl >= 2 && cl <= 5 ? (cl <= 3 ? 3.2 : 2.4) : 0) + 0.6;
+  const inStreet = (p) => p.subclass === 'tram' || p.subclass === 'light_rail'; // (railways that may run in the street)
+  if (dense || feats.some(([p]) => inStreet(p))) for (const [p, spec, geom] of feats) {
+    if (spec[1] !== 0) continue;
+    const cl = spec[2], hw0 = spec[0] * rampK(p), deck = p.brunnel === 'bridge';
+    const r = hw0 + (dense && !deck && cl >= 2 && cl <= 5 ? (cl <= 3 ? 3.2 : 2.4) : 0) + (deck ? 0.2 : 0.6);
     for (const line of geom) for (let i = 1; i < line.length; i++) {
       const ax = line[i - 1].x * k, az = line[i - 1].y * k, bx = line[i].x * k, bz = line[i].y * k;
-      const seg = [ax, az, bx, bz, r];
+      const seg = [ax, az, bx, bz, r, deck, p];
       for (let cx = Math.floor((Math.min(ax, bx) - r) / CC); cx <= Math.floor((Math.max(ax, bx) + r) / CC); cx++)
         for (let cz = Math.floor((Math.min(az, bz) - r) / CC); cz <= Math.floor((Math.max(az, bz) + r) / CC); cz++) {
           const kk = cx + ',' + cz; let a = cover.get(kk); if (!a) cover.set(kk, (a = [])); a.push(seg);
@@ -1170,11 +1175,78 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     }
   }
   const covered = (x, z) => {
-    for (const [ax, az, bx, bz, r] of cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
+    for (const [ax, az, bx, bz, r, deck] of cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
+      if (deck) continue;
       const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
       if ((ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r) return true;
     }
     for (const [P, x0, z0, x1, z1] of plazas) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) return true;
+    return false;
+  };
+  // TRAMS IN THE STREET. Where a tramway runs along a road, its pavement or a square, its rails lie flush in the paving
+  // (railways.js) and no bed of its own is drawn: on ballast and sleepers it stood up out of the roadway like a
+  // railway. One flag per point of the line; a gap in the street of less than 30 m (a junction, a square's edge) is
+  // paved over too, so the track doesn't change back and forth
+  // the deck of a road's bridge a tram rides over on: one it runs along, on its level (not a motorway's, nor one it only
+  // passes over or under: a light railway's own viaduct lost its deck there, and its rails hung in the air)
+  const shares = (x, z, tx, tz, own) => (cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []).some(([ax, az, bx, bz, r, deck, p]) => {
+    if (!deck || /^(motorway|trunk)/.test(p.class) || (p.layer || 1) !== (own.layer || 1)) return false;
+    const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+    return (ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r && Math.abs(dx * tx + dz * tz) > 0.94 * Math.sqrt(L2);
+  });
+  const pavedRun = (pts, run, bridge, p) => {
+    const n = run.length;
+    if (bridge) { // (a tram on its own bridge keeps its deck and its bed)
+      for (let i = 1; i < n; i++) {
+        const ax = pts[i * 2 - 2], az = pts[i * 2 - 1], dx = pts[i * 2] - ax, dz = pts[i * 2 + 1] - az, l = Math.hypot(dx, dz) || 1, m = Math.max(1, Math.ceil(l / 12));
+        for (let q = 0; q < m; q++) if (!shares(ax + (dx * (q + 0.5)) / m, az + (dz * (q + 0.5)) / m, dx / l, dz / l, p)) return null;
+      }
+      return new Uint8Array(n).fill(1);
+    }
+    const on = Uint8Array.from(run, (_, i) => (covered(pts[i * 2], pts[i * 2 + 1]) ? 1 : 0));
+    for (let i = 0; i < n;) {
+      if (on[i]) { i++; continue; }
+      let j = i;
+      while (j + 1 < n && !on[j + 1]) j++;
+      if (run[Math.min(n - 1, j + 1)] - run[Math.max(0, i - 1)] < 30) on.fill(1, i, j + 1);
+      i = j + 1;
+    }
+    return on.some((v) => v) ? on : null;
+  };
+  // where two ways of one bridge or railway meet end to end: the way the other one leaves that point, so both ribbons
+  // end on the same mitre. (Each was cut square to itself: on a curve a wedge of daylight stood open in the deck and its
+  // parapet, and the rails jogged)
+  const tail = new Map();
+  feats.forEach(([p, spec, geom], fi) => {
+    if (spec[1] === 2) return;
+    geom.forEach((line, li) => {
+      const n = line.length;
+      if (n < 2) return;
+      line.forEach((q, i) => {
+        const kk = spec[1] + ':' + key(q.x, q.y); let a = tail.get(kk); if (!a) tail.set(kk, (a = []));
+        const o = line[i ? n - 2 : 1], l = Math.hypot(o.x - q.x, o.y - q.y) || 1;
+        a.push({ fi, li, end: i === 0 || i === n - 1, deck: p.brunnel === 'bridge' || spec[1] === 1, dx: (o.x - q.x) / l, dz: (o.y - q.y) / l });
+      });
+    });
+  });
+  const onward = (kd, q, fi, li) => { // the direction the next way leaves q in, or null (none, a junction, or a hairpin)
+    const a = tail.get(kd + ':' + key(q.x, q.y));
+    if (a?.length !== 2 || !a[0].end || !a[1].end || !(a[0].deck || a[1].deck)) return null;
+    const o = a[0].fi === fi && a[0].li === li ? a[1] : a[0];
+    return o.fi === fi && o.li === li ? null : [o.dx, o.dz];
+  };
+  // the tracks on the ground, by cell: nothing may stand on them
+  const track = new Map();
+  for (const [p, spec, geom] of feats) if (spec[1] === 1 && p.brunnel !== 'bridge') for (const line of geom) for (let i = 1; i < line.length; i++) {
+    const s = [line[i - 1].x * k, line[i - 1].y * k, line[i].x * k, line[i].y * k];
+    for (let cx = Math.floor((Math.min(s[0], s[2]) - 2) / CC); cx <= Math.floor((Math.max(s[0], s[2]) + 2) / CC); cx++)
+      for (let cz = Math.floor((Math.min(s[1], s[3]) - 2) / CC); cz <= Math.floor((Math.max(s[1], s[3]) + 2) / CC); cz++) { const kk = cx + ',' + cz, a = track.get(kk); if (a) a.push(s); else track.set(kk, [s]); }
+  }
+  const onTrack = (x, z, r = 1.9) => {
+    for (const [ax, az, bx, bz] of track.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
+      const dx = bx - ax, dz = bz - az, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if ((ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r) return true;
+    }
     return false;
   };
   // a footpath cut into the runs that are on open ground (in tile units, like the source geometry)
@@ -1415,6 +1487,23 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     }
     return false;
   };
+  // the poles that hold up a tram's wire: every 32 m, on whichever side the first free spot off the road lies, clear of
+  // the other tracks and the buildings (none within 12 m: that one is left out). [pole x, z, track x, z]
+  const NONE = { id: -1, cont: new Set() };
+  const wirePoles = (pts, run) => {
+    const out = [], total = run[run.length - 1];
+    for (let d = 10; d < total - 4; d += 32) {
+      const q = pointAt(pts, run, d);
+      if (q.x < 0 || q.z < 0 || q.x > S || q.z > S) continue;
+      let hit = null;
+      for (let o = 2.3; o < 12 && !hit; o += 0.5) for (const sd of [1, -1]) {
+        const x = q.x + q.nx * o * sd, z = q.z + q.nz * o * sd;
+        if (!hit && !onTrack(x, z, 2) && !onRoad(x, z, NONE) && !inside(x, z)) hit = [x, z, q.x, q.z];
+      }
+      if (hit) out.push(hit);
+    }
+    return out;
+  };
   const R = rng(S * 1000);
   const EL = elevate(feats, k);
   for (let fi = 0; fi < feats.length; fi++) {
@@ -1542,15 +1631,20 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       const pf = kd !== 2 && EL?.prof.get(fi + ':' + li), rp = pf?.f, rz = rp ? run.map(rp) : null, comp = pf ? pf.comp : -1;
       const up = rz ? rz.reduce((a, b) => Math.max(a, b), 0) : 0;
       const riseAt = (i) => (rz ? rz[i] : 0);
+      let pv = kd === 1 && inStreet(p) ? pavedRun(pts, run, bridge, p) : null;
+      // (a light railway's own ramp up to its viaduct keeps its bed, whatever street lies under it)
+      if (pv && !bridge && rz && p.subclass === 'light_rail') { for (let i = 0; i < n; i++) if (rz[i] > 0.6) pv[i] = 0; if (!pv.some((v) => v)) pv = null; }
       lines.push({ pts, cls: p.class, link: !!p.ramp, sub: kd === 1 ? p.subclass || 'rail' : undefined, svc: kd === 1 ? p.service || '' : undefined, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
-        rise: up > 0.02 ? Float32Array.from(rz) : null, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, anch: pf?.anch });
+        paved: pv, poles: kd === 1 && !bridge && !p.service && inStreet(p) && (pv || p.subclass === 'tram') ? wirePoles(pts, run) : null, rise: up > 0.02 ? Float32Array.from(rz) : null, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, anch: pf?.anch });
       const LI = lines.length - 1;
       if (pf) lineOf.set(fi + ':' + li, LI);
       // mitred normals: at a bend the ribbon keeps its full width instead of pinching (clamped on hairpins)
       const nrmAt = [];
       for (let i = 0; i < n; i++) {
         const sx = (i0, i1) => { const dx = pts[i1 * 2] - pts[i0 * 2], dz = pts[i1 * 2 + 1] - pts[i0 * 2 + 1], L = Math.hypot(dx, dz) || 1; return [-dz / L, dx / L]; };
-        const n0 = i > 0 ? sx(i - 1, i) : null, n1 = i < n - 1 ? sx(i, i + 1) : null;
+        let n0 = i > 0 ? sx(i - 1, i) : null, n1 = i < n - 1 ? sx(i, i + 1) : null;
+        if (!n0 && kd !== 2) { const o = onward(kd, line[0], fi, li); if (o && -o[0] * n1[1] + o[1] * n1[0] > 0.3) n0 = [o[1], -o[0]]; }
+        else if (!n1 && kd !== 2) { const o = onward(kd, line[line.length - 1], fi, li); if (o && o[0] * n0[1] - o[1] * n0[0] > 0.3) n1 = [-o[1], o[0]]; }
         let mx, mz, sc = 1;
         if (n0 && n1) {
           mx = n0[0] + n1[0]; mz = n0[1] + n1[1];
@@ -1579,7 +1673,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             const [d0, d1] = jnAt(pc, i);
             jn.push(d0, d1, d0, d1);
             if (kindV === 0 && prof) { const P = prof[i], a = P[0] || (P[4] ? -1 : 0), b = P[1] || (P[5] ? -1 : 0); mg.push(a, b, a, b); } else mg.push(0, 0, 0, 0);
-            if (i > pc.i0) { const q = s + (i - 1 - pc.i0) * 2; if (w0 > w1) into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); else into.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+            if (i > pc.i0 && !(pv && pv[i] && pv[i - 1])) { const q = s + (i - 1 - pc.i0) * 2; if (w0 > w1) into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); else into.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
           }
         }
         return starts;
@@ -1604,7 +1698,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags);
             const [d0, d1] = jnAt(pc, i);
             jn.push(d0, d1, d0, d1); mg.push(0, 0, 0, 0);
-            if (i > pc.i0 && (bottom - tp > 0.01 || bottom - prev > 0.01)) { const q = s + (i - 1 - pc.i0) * 2; into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3, q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+            if (i > pc.i0 && !(pv && pv[i] && pv[i - 1]) && (bottom - tp > 0.01 || bottom - prev > 0.01)) { const q = s + (i - 1 - pc.i0) * 2; into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3, q, q + 1, q + 2, q + 1, q + 3, q + 2); }
             prev = tp;
           }
         }
@@ -1704,26 +1798,45 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           const cx = pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * t, cz = pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * t;
           let dx = pts[i * 2] - pts[i * 2 - 2], dz = pts[i * 2 + 1] - pts[i * 2 - 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
           const pi = t < 0.5 ? i - 1 : i, half = 0.8;
-          for (const o of hw >= 5.5 ? [-hw * 0.55, hw * 0.55] : [0]) {
-            const x = cx - dz * o, z = cz + dx * o;
-            if (!EL.clearOf(x, z, fi + ':' + li) || inside(x, z)) continue;
-            piers.push(x, z, half, LI, pi);
+          // a block of the structure on its own four corners (plan), from under the deck's slab down to drop t1 (hung from the deck), or to the ground
+          const block = (Q, t1, down) => {
             const s = pos.length / 3;
-            for (let c = 0; c < 4; c++) {
-              const a = (c / 4) * Math.PI * 2 + Math.PI / 4, X = x + Math.cos(a) * half * Math.SQRT2, Z = z + Math.sin(a) * half * Math.SQRT2;
-              deck.push(pos.length / 3, LI, pi);
-              pos.push(X, 0, Z, X, 0, Z); drop.push(SLAB, GND); rise.push(h, 0); rc.push(comp, comp); mg.push(0, 0, 0, 0); uv.push(2, 0, 2, h);
+            for (const [X, Z] of Q) {
+              deck.push(pos.length / 3, LI, pi); if (down) deck.push(pos.length / 3 + 1, LI, pi);
+              pos.push(X, 0, Z, X, 0, Z); drop.push(SLAB, t1); rise.push(h, down ? h : 0); rc.push(comp, comp); mg.push(0, 0, 0, 0); uv.push(2, 0, 2, h);
               geo.push(X / S, Z / S, X / S, Z / S); kind.push(4, 4); rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags); jn.push(1e4, 1e4, 1e4, 1e4);
             }
             for (let c = 0; c < 4; c++) { const q = s + c * 2, w = s + ((c + 1) % 4) * 2; walk.push(q, w, q + 1, q + 1, w, w + 1, q, q + 1, w, q + 1, w + 1, w); }
+            if (down) for (const e of [0, 1]) walk.push(s + e, s + 2 + e, s + 4 + e, s + e, s + 4 + e, s + 6 + e, s + e, s + 4 + e, s + 2 + e, s + e, s + 6 + e, s + 4 + e);
+          };
+          const free = (x, z) => EL.clearOf(x, z, fi + ':' + li) && !inside(x, z) && !onTrack(x, z, half + 1.6);
+          const column = (x, z, half) => {
+            piers.push(x, z, half, LI, pi);
+            block([0, 1, 2, 3].map((c) => { const a = (c / 4) * Math.PI * 2 + Math.PI / 4; return [x + Math.cos(a) * half * Math.SQRT2, z + Math.sin(a) * half * Math.SQRT2]; }), GND, false);
+          };
+          let stood = false;
+          for (const o of hw >= 5.5 ? [-hw * 0.55, hw * 0.55] : [0]) {
+            const x = cx - dz * o, z = cz + dx * o;
+            if (free(x, z)) { column(x, z, half); stood = true; }
+          }
+          // over a street with no room for one under the deck (the L down Lake Street, a line over an avenue): a frame
+          // astride the road, a column at each kerb and a beam across under the deck. One frame for tracks side by side
+          // (not for a road that shares its deck with a tramway: the frame stood out beside the bridge, in the river)
+          if (!stood && (kd === 1 || !EL.byDeck(cx, cz, fi + ':' + li)) && !piers.some((v, q) => q % 5 === 0 && Math.hypot(v - cx, piers[q + 1] - cz) < 14)) {
+            const foot = [1, -1].map((sd) => { for (let o = 1.5; o < 14; o += 0.5) if (free(cx - dz * o * sd, cz + dx * o * sd)) return o * sd; return null; });
+            if (foot[0] != null && foot[1] != null && cx > 0 && cz > 0 && cx < S && cz < S) {
+              for (const o of foot) column(cx - dz * o, cz + dx * o, 0.5); // (slim ones: they stand on the pavement)
+              const q = (o, e) => [cx - dz * o + dx * e, cz + dx * o + dz * e], u = foot[0] + 0.6, v = foot[1] - 0.6;
+              block([q(u, 0.45), q(u, -0.45), q(v, -0.45), q(v, 0.45)], SLAB + 1.1, true);
+            }
           }
         }
       }
       const roadS = ribbon(hw, -hw, kd, idx, [0, 1]);
-      if (bridge && rz) {
+      if (bridge && rz && !pv) { // (a tram over a road's bridge has that bridge's deck)
         for (let i = 0; i < n * 2; i++) deck.push(c0 + i, LI, i >> 1);
         bridgeBody(LI);
-      } else if (up > 0.15 && !walked) { // a road climbing to a deck: retaining walls down to the ground, or out in the open its banks
+      } else if (up > 0.15 && !walked && !pv) { // a road climbing to a deck: retaining walls down to the ground, or out in the open its banks
         for (const sd of [1, -1]) {
           if (openGround) {
             const runs = Array.from({ length: n }, (_, i) => bankRun(i, sd, hw, riseAt(i)));
@@ -1766,6 +1879,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       // slab edge a step up off the grass that you (and the crowd) can't walk off. Not where the tile cuts it (it runs
       // on in the next tile), nor on a deck
       if (!bridge && !(up > 0.15)) for (const e of [0, n - 1]) {
+        if (pv && pv[e]) continue;
         const L0 = e ? line[line.length - 1] : line[0];
         if ((deg.get(key(L0.x, L0.y)) || 0) > 1) continue;
         const ex = pts[e * 2], ez = pts[e * 2 + 1];
@@ -1804,7 +1918,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       if (up > 0.15 && (region.asia || (region.americas && !region.nyc)) && cls >= 4 && cls <= 6) continue; // (pole wires)
       const i0 = items.length;
       // nothing stands in another road where it crosses or joins this one (a side street's mouth)
-      const blocked = (x, z) => inside(x, z) || (C && onRoad(x, z, C));
+      const blocked = (x, z) => inside(x, z) || (C && onRoad(x, z, C)) || onTrack(x, z);
       // (a tree wants room round its trunk: against a wall it grew through the corner of the house)
       const noTree = (x, z) => { if (blocked(x, z)) return true; for (let q = 0; q < 8; q++) if (inside(x + Math.cos(q * 0.785) * 1.3, z + Math.sin(q * 0.785) * 1.3)) return true; return false; };
       const endJ = (e) => jx.find((J) => J.s === (e ? total : 0));
@@ -1817,6 +1931,20 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         const x = pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * t, z = pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * t;
         let dx = pts[i * 2] - pts[i * 2 - 2], dz = pts[i * 2 + 1] - pts[i * 2 - 1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
         return { x: x - dz * side, z: z + dx * side, dx, dz, nx: -dz * side, nz: dx * side };
+      };
+      // a single cable from the pole at P, through Q, on to the first house wall behind it (under its eaves). None within
+      // reach: no cable (it was tied to where a wall ought to be, and over a yard or a car park it ended in mid-air)
+      const span = (P, Q, y0, y1) => {
+        const dx = Q.x - P.x, dz = Q.z - P.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
+        for (let e = Math.max(0.5, L - 3); e < L + 9; e += 0.4) {
+          const x = P.x + ux * e, z = P.z + uz * e;
+          for (const i of bgrid.near(x, z)) {
+            const o = outlines[i];
+            if (x <= o.x0 || x >= o.x1 || z <= o.z0 || z >= o.z1 || !inPoly(x, z, o.P)) continue;
+            if (o.h > 3.6) spans.push(P.x, y0, P.z, x, Math.min(y1, o.h - 0.5), z);
+            return;
+          }
+        }
       };
       if (polesHere || lampHere) {
         let prev = null;
@@ -1832,9 +1960,9 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             const far = hw + (city ? sw : 2) + 0.4; // the far side: building faces across the street
             const n2 = 1 + (R() < 0.5 ? 1 : 0);
             for (let q = 0; q < n2; q++) {
-              if (R() < 0.6) { const Q = at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 14)), -side * far); spans.push(P.x, 8.9 - q * 0.5, P.z, Q.x, 5.2 + R() * 2.4, Q.z); }
+              if (R() < 0.6) span(P, at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 14)), -side * far), 8.9 - q * 0.5, 5.2 + R() * 2.4);
             }
-            if (R() < 0.75) { const Q = at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 10)), side * (off + 2.2)); spans.push(P.x, 8.6, P.z, Q.x, 4.6 + R() * 2, Q.z); }
+            if (R() < 0.75) span(P, at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 10)), side * (off + 2.2)), 8.6, 4.6 + R() * 2);
           }
         }
       }
@@ -1927,6 +2055,18 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         }
       }
     }
+  }
+  // (what was put where a column under a deck came to stand: out)
+  if (piers.length) {
+    const at = new Set();
+    for (let q = 0; q < piers.length; q += 5) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) at.add(Math.floor(piers[q] / 4) + a + ',' + (Math.floor(piers[q + 1] / 4) + b));
+    let w = 0;
+    for (let i = 0; i < items.length; i += 6) {
+      const x = items[i + 1], z = items[i + 2];
+      if (at.has(Math.floor(x / 4) + ',' + Math.floor(z / 4)) && piers.some((v, q) => q % 5 === 0 && Math.hypot(v - x, piers[q + 1] - z) < piers[q + 2] + 1)) continue;
+      for (let e = 0; e < 6; e++) items[w++] = items[i + e];
+    }
+    items.length = w;
   }
   // plazas: paved in the sidewalk's world-space paving, so square, sidewalks and corners are one surface
   for (const [P] of plazas) {
@@ -2177,6 +2317,9 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
     const P = (along, out) => [s.x + tx * along + s.nx * out, s.z + tz * along + s.nz * out];
     const put = (type, along, out, rot, r, seed, dy) => { const [x, z] = P(along, out); return place(type, x, z, rot, r, seed, dy); };
     const clearOut = (along, out) => { const [x, z] = P(along, out); lift(x, z); return !road && !inside(x, z); };
+    // room for a café table and its two chairs out front (streetLife), off the carriageway: where the road runs right by
+    // the wall they stood among the cars
+    if (s.awning) s.table = [-0.95, 0, 0.95].every((o) => clearOut(o, 1.75) && clearOut(o, 2.1));
     const face = Math.atan2(s.nx, s.nz), w = s.w || 2.4;
     const food = FOOD.has(s.cls);
     // a deep fabric awning over the shop's glass: modules of 2.4 m side by side (Asian food shops, cafés,
@@ -2300,7 +2443,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
         if (kd === 2) place(IT.signpost, x, z, Math.atan2(dx, dz) + (R() < 0.5 ? Math.PI : 0), 0.2);
         else if (kd === 3) place(IT.planterL, x + nx * 0.15, z + nz * 0.15, ra, 0.95);
         else if (kd === 4) place(IT.cabinet, x + nx * 0.1, z + nz * 0.1, Math.atan2(-nx, -nz), 0.55);
-        else if (kd === 5) place(IT.bench, x + nx * 0.45, z + nz * 0.45, Math.atan2(nx, nz), 0.95);
+        else if (kd === 5) place(IT.bench, x + nx * 1.1, z + nz * 1.1, Math.atan2(nx, nz), 0.95); // (behind the yellow guide strip, not on it)
         else if (kd === 6) place(IT.post, x + nx * 0.1, z + nz * 0.1, Math.atan2(nx, nz), 0.3);
         else if (kd === 7) place(IT.bins, x, z, Math.atan2(-nx, -nz), 0.6);
         else place(IT.vendingB, x + nx * 0.2, z + nz * 0.2, Math.atan2(nx, nz), 0.57);
@@ -2360,7 +2503,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
 // building opposite, at second- or third-floor height, on top of the pole-to-pole wires
 function streetCables(fw, bgrid, outlines, spans, S) {
   const R = rng(S * 17 + 3);
-  const insideAny = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  const insideAny = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return o; } return null; };
   for (let o = 0; o < fw.length; o += 12) {
     const ax = fw[o], az = fw[o + 1], bx = fw[o + 2], bz = fw[o + 3], nx = fw[o + 4], nz = fw[o + 5], h = fw[o + 9];
     const L = Math.hypot(bx - ax, bz - az);
@@ -2373,9 +2516,15 @@ function streetCables(fw, bgrid, outlines, spans, S) {
       if (hit < 9) continue; // nothing opposite, or just a gap between two buildings
       if (x0 < 0 || z0 < 0 || x0 > S || z0 > S) continue;
       const sk = (R() - 0.5) * Math.min(8, hit * 0.4), tx = -nz, tz = nx; // a little skew along the street
-      const x1 = x0 + nx * (hit - 0.4) + tx * sk, z1 = z0 + nz * (hit - 0.4) + tz * sk;
-      if (!insideAny(x1 + nx * 0.6, z1 + nz * 0.6)) continue; // the far end must land on a wall
-      const y0 = Math.min(h - 0.6, 4.6 + R() * 3.2), y1 = Math.min(y0 + (R() - 0.5) * 2.4, 9);
+      // both ends on a wall, and under its top: on along the skewed line to the wall it really meets (it stopped short
+      // of it), and no higher than that building (over a low one the cable ended in the air)
+      const ex = nx * hit + tx * sk, ez = nz * hit + tz * sk;
+      let far = null, u = 0.7;
+      for (; u < 1.3 && !(far = insideAny(x0 + ex * u, z0 + ez * u)); u += 0.2 / hit);
+      const own = insideAny(x0 - nx * 0.5, z0 - nz * 0.5), top0 = Math.min(h, own?.h || 0) - 0.6, top1 = (far?.h || 0) - 0.6;
+      if (top0 < 4.4 || top1 < 4.4) continue;
+      const x1 = x0 + ex * u, z1 = z0 + ez * u;
+      const y0 = Math.min(top0, 4.6 + R() * 3.2), y1 = Math.min(y0 + (R() - 0.5) * 2.4, 9, top1);
       spans.push(x0, y0, z0, x1, Math.max(4.2, y1), z1);
       if (R() < 0.5) spans.push(x0 + tx * 0.25, y0 - 0.3, z0 + tz * 0.25, x1 + tx * 0.25, Math.max(4.0, y1 - 0.35), z1 + tz * 0.25);
     }
