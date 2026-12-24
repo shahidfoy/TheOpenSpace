@@ -936,7 +936,7 @@ float lampPools() {
 float farPools() { return smoothstep(55.0, 75.0, vDist); }
 // the water's still level at a cell of its grid (earthWater.js surfData)
 uniform sampler2D uQH; uniform float uQRef; uniform vec2 uQA, uQT; uniform mat2 uQJi;
-float quayLv(ivec2 i) { vec4 t = texelFetch(uQH, i, 0); return uQRef + (t.r * 65280.0 + t.g * 255.0 - 32768.0) / 64.0; }
+float quayLv(ivec2 i) { vec4 t = texelFetch(uQH, i, 0); return uQRef + (floor(t.r * 255.0 + 0.5) * 65536.0 + floor(t.g * 255.0 + 0.5) * 256.0 + floor(t.b * 255.0 + 0.5) - 8388608.0) / 64.0; } // (as waterShaders.js dec)
 void roadDry(inout vec3 alb) {
   // (whole numbers, the same at every corner, but interpolated they come out a hair off: 3.99999 for 4 flipped the
   // flags and the hashes below from pixel to pixel, a black speckle over the asphalt and holes in its paint)

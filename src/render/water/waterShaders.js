@@ -206,6 +206,7 @@ void main() {
     vec4 q = uMirrorM * vec4(vP.x, uMirrorY, vP.y, 1.0);
     vec2 uv = q.xy / q.w + S * vec2(0.05, 0.12) / (1.0 + dist * 0.004);
     mirror = texture2D(uMirror, clamp(uv, 0.002, 0.998));
+    mirror.a = min(mirror.a, 1.0); // (roads write 2 and more there, for the ink pass's wet streets)
     mirror.a *= uMirrorK * (1.0 - smoothstep(0.02, 0.12, var)) * (1.0 - smoothstep(4.0, 12.0, abs(vW.y - vH - uMirrorY + dist * dist / 12742000.0)));
   }
   vec3 col = waterLit(V, S, var, lit, foam * 0.94, mirror);
