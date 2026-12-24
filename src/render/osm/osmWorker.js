@@ -345,12 +345,12 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
         const tall = asia ? h > 7 && R() < 0.85 : h > 10 && R() < 0.3;
         const bill = !billed && h > 13 && e.L > 7 && R() < (asia ? 0.7 : 0.35);
         if (bill) billed = true;
-        signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
+        signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
       }
       // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
       // ramen counter, a dentist) get a generic sign on the building's longest wall
       // the wall for generated signs: the one facing the nearest street (a longer wall wins a near tie), else the longest
-      const filler = asia ? FILLER : region.fr ? FILLER_FR : region.nyc ? FILLER_NYC : region.uk ? FILLER_UK : null;
+      const filler = asia ? fillerAsia(region) : region.fr ? FILLER_FR : region.nyc ? FILLER_NYC : region.uk ? FILLER_UK : null;
       let longE = null;
       if (filler && minH === 0 && h > (asia ? 8 : 5)) {
         let bestS = Infinity;
@@ -375,20 +375,21 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
         if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
         const floors = Math.min(7, Math.floor((h - 5) / 3.2));
         const tenants = [];
-        for (let f = 0; f < floors; f++) tenants.push(FILLER[Math.floor(R() * FILLER.length)][0]);
-        signs.push({ x: ox, z: oz, nx, nz, w: 0, b, h, wallL: e.L, name: '', cls: '', tower: tenants });
+        for (let f = 0; f < floors; f++) tenants.push(filler[Math.floor(R() * filler.length)][0]);
+        signs.push({ x: ox, z: oz, nx, nz, w: 0, b, h, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: '', cls: '', tower: tenants });
       }
       if (longE && !shop && h < (asia ? 140 : 60) && R() < (asia ? 0.5 : 0.45)) {
         const e = longE;
         {
           const [name, cls] = filler[Math.floor(R() * filler.length)];
           const w = Math.min(e.L - 0.6, Math.max(2.2, (asia ? 0.55 : 0.32) * name.length + 1.2), 7);
-          const t = 0.3 + R() * 0.4, ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
+          const t0 = 0.3 + R() * 0.4, half = w / 2 / e.L + 0.02, t = Math.min(Math.max(t0, half), Math.max(1 - half, 0.5)); // (all of the board on its wall)
+          const ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
           let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
           if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
-          if (asia) signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
+          if (asia) signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
           // Paris: blade signs and café awnings; New York: neon in the window and awnings; London: hanging pub signs
-          else signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, name, cls, tall: false, bill: false,
+          else signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name, cls, tall: false, bill: false,
             awning: AWNING.has(cls) || (region.nyc && R() < 0.45),
             round: R() < (region.fr ? 0.65 : region.uk ? 0.5 : 0.2),
             neon: R() < (region.nyc ? 0.7 : region.uk ? 0.25 : 0.2) ? NEON[Math.floor(R() * NEON.length)] : null });
@@ -464,7 +465,6 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
           const r = poly[ri];
           for (let i = 0; i < r.length - 1; i++) flat.push(r[i].x * k, r[i].y * k);
         }
-        const tri = earcut(flat, holes, 2);
         if (spire) {
           const m = P.length / 2, sc = ROOFS_PITCHED[1 + (hash % 2) * 2], top3 = [px, h + spire, pz];
           for (let i = 0; i < m; i++) {
@@ -475,6 +475,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
             roofs.push(s, s + 1, s + 2);
           }
         }
+        const tri = earcut(flat, holes, 2);
         const s = pos.length / 3;
         for (let i = 0; i < flat.length; i += 2) {
           const rcc = nave ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : mansard ? ZINC : rc;
@@ -570,12 +571,17 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
     }
     fhide[i] = hid;
   }
+  // a shop's sign on a wall with another building standing right against it came out half through that building's front
+  const open = signs.filter((s) => {
+    const x = s.x + s.nx * 0.6, z = s.z + s.nz * 0.6;
+    return !grid.near(x, z).some((j) => j !== s.b && !footprints[j].minH && footprints[j].h > 3 && inPoly(x, z, outlines[j].P));
+  });
   const wallCount = walls.length;
   for (const i of roofs.a) walls.push(i);
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs, roofItems, fwall: fwall.f32(), fhide,
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs: open, roofItems, fwall: fwall.f32(), fhide,
     },
     grid, outlines,
   };
@@ -625,6 +631,22 @@ const FILLER = [['カラオケ', 'karaoke'], ['ラーメン', 'restaurant'], ['�
   ['薬', 'pharmacy'], ['歯科', 'pharmacy'], ['BAR', 'bar'], ['喫茶', 'cafe'], ['美容室', 'hairdresser'], ['ホテル', 'hotel'],
   ['中華料理', 'restaurant'], ['不動産', 'bank'], ['漫画喫茶', 'books'], ['ゲーム', 'music'], ['英会話', 'books'],
   ['クリニック', 'pharmacy'], ['立ち飲み', 'beer'], ['そば', 'restaurant'], ['質', 'bank'], ['占い', 'gift'], ['スナック', 'bar']];
+const FILLER_ZH = [['茶餐廳', 'cafe'], ['藥房', 'pharmacy'], ['火鍋', 'restaurant'], ['點心', 'restaurant'], ['酒樓', 'restaurant'], ['麵家', 'restaurant'],
+  ['便利店', 'convenience'], ['髮廊', 'hairdresser'], ['珠寶', 'gift'], ['書店', 'books'], ['酒店', 'hotel'], ['牙科', 'pharmacy'],
+  ['超級市場', 'grocery'], ['卡拉OK', 'karaoke'], ['地產', 'bank'], ['奶茶', 'cafe'], ['燒臘', 'restaurant'], ['服裝', 'clothing_store']];
+const FILLER_KO = [['치킨', 'restaurant'], ['노래방', 'karaoke'], ['약국', 'pharmacy'], ['카페', 'cafe'], ['편의점', 'convenience'], ['미용실', 'hairdresser'],
+  ['PC방', 'music'], ['고기집', 'restaurant'], ['호프', 'beer'], ['치과', 'pharmacy'], ['학원', 'books'], ['분식', 'restaurant'],
+  ['부동산', 'bank'], ['꽃집', 'florist'], ['호텔', 'hotel'], ['서점', 'books']];
+const FILLER_EN = [['CAFE', 'cafe'], ['HOTEL', 'hotel'], ['PHARMACY', 'pharmacy'], ['TAILOR', 'clothing_store'], ['BAKERY', 'bakery'], ['SWEETS', 'gift'],
+  ['MOBILE', 'music'], ['BOOKS', 'books'], ['SALON', 'hairdresser'], ['DENTAL', 'pharmacy'], ['GENERAL STORE', 'grocery'], ['TRAVEL', 'bank'],
+  ['JEWELLERS', 'gift'], ['RESTAURANT', 'restaurant'], ['FLORIST', 'florist'], ['JUICE', 'cafe']];
+// (in the country's own writing: Japanese in Japan, not in Hong Kong or Mumbai; Latin where neither is read)
+function fillerAsia({ lat, lon }) {
+  if (lat > 24 && lat < 46 && lon > 122.8 && (lon > 129.6 || lat < 32.5)) return FILLER;
+  if (lat > 33 && lat < 38.7 && lon > 125.8) return FILLER_KO;
+  if ((lat > 21.4 && lat < 53 && lon > 105 && lon < 135) || (lat > 27.5 && lat < 45 && lon > 88)) return FILLER_ZH;
+  return FILLER_EN;
+}
 function nearestEdge(x, z, P) {
   let best = null;
   for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
@@ -2471,6 +2493,10 @@ self.onmessage = async (e) => {
     const P = vt.layers.poi, k = S / EXT;
     if (P) for (let i = 0; i < P.length; i++) {
       const f = P.feature(i), p = f.properties;
+      if (p.class === 'place_of_worship' && f.type === 1 && (!region.asia || p.subclass === 'christian')) { // (temples and shrines aren't churches)
+        const g = f.loadGeometry()[0][0];
+        worship.push({ x: g.x * k, z: g.y * k, flat: p.subclass === 'muslim' });
+      }
       if (!SHOPS.has(p.class) && !SHOPS.has(p.subclass)) continue;
       if (p.level && +p.level !== 0) continue;
       const name = p['name:latin'] && !region.asia ? p['name:latin'] : p.name;
@@ -2493,10 +2519,6 @@ self.onmessage = async (e) => {
       if (x1 > 0 && x0 < 1 && z1 > 0 && z0 < 1) skip.push([x0 * S, z0 * S, x1 * S, z1 * S, 'box']);
     }
     const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia || region.fr || region.nyc || region.uk ? streetIndex(vt.layers.transportation, S) : null, worship) : null;
-      if (p.class === 'place_of_worship' && f.type === 1 && (!region.asia || p.subclass === 'christian')) { // (temples and shrines aren't churches)
-        const g = f.loadGeometry()[0][0];
-        worship.push({ x: g.x * k, z: g.y * k, flat: p.subclass === 'muslim' });
-      }
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
