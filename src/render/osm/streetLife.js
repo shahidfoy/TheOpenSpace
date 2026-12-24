@@ -535,7 +535,7 @@ export class StreetLife {
       this.buildIndex(fx, fz);
       this.idxT = 1.5;
     }
-    if (!this.idx.car.length && !this.idx.ped.length) return;
+    if (!this.idx.car.length && !this.idx.ped.length) { this.nobody = (this.nobody || 0) + dt; return; }
     const night = this.osm.U.uNight.value;
     const dense = this.denseAt(fx, fz);
     const wantCars = Math.round(this.maxCars * (dense ? 1 : 0.55) * (1 - 0.25 * night));
@@ -548,6 +548,8 @@ export class StreetLife {
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
     for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, crowd > 1 ? 100 : 150);
+    // (how long there has been nowhere to put anyone, on a glacier or a mountain: the loading screen doesn't wait for them)
+    this.nobody = this.peds.length > np || np >= wantPeds * 0.8 ? 0 : (this.nobody || 0) + dt;
     this.signals.update(dt, this.osm, this.view.origin, true, fx, fz);
     this.thinCourse(fx, fz);
     this.updateCars(dt, fx, fz, night);
