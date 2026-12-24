@@ -407,6 +407,7 @@ export class Plateau {
   extras(z, meta) {
     z.screens = [];
     z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || [])];
+    z.cols = null;
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
     if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
@@ -571,6 +572,7 @@ export class Plateau {
         if (o && lo < o[5] + 0.3 && hi > o[4] - 0.3) { o[4] = Math.min(o[4], lo); o[5] = Math.max(o[5], hi); continue; } // (the other half of the same face)
         seen.set(key, w);
         const c2 = Math.floor((w[0] + w[2]) / 16) * 4096 + Math.floor((w[1] + w[3]) / 16), L = z.walls.get(c2); if (L) L.push(w); else z.walls.set(c2, [w]);
+        z.wallCols?.delete(c2); // (someone may have looked for walls here before this part of the zone was in)
       }
     }
   }
@@ -859,7 +861,8 @@ export class Plateau {
     this.layer.geo.project(z.Z.lat, z.Z.lon, p);
     z.group.position.set(p.x, z.off, p.z);
     z.origin = this.view.origin;
-    z.cols = null;
+    z.cols = z.wallOrigin = null; // (walls made for where it stood before)
+    for (const c of z.chunks || []) c.cols = null;
   }
   // does a box (degrees) reach a lined-up zone or its blend? (a terrain tile there takes the zone's ground)
   overlaps(T) {
