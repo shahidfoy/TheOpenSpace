@@ -2362,7 +2362,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
 // building opposite, at second- or third-floor height, on top of the pole-to-pole wires
 function streetCables(fw, bgrid, outlines, spans, S) {
   const R = rng(S * 17 + 3);
-  const insideAny = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  const insideAny = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return o; } return null; };
   for (let o = 0; o < fw.length; o += 12) {
     const ax = fw[o], az = fw[o + 1], bx = fw[o + 2], bz = fw[o + 3], nx = fw[o + 4], nz = fw[o + 5], h = fw[o + 9];
     const L = Math.hypot(bx - ax, bz - az);
@@ -2375,9 +2375,15 @@ function streetCables(fw, bgrid, outlines, spans, S) {
       if (hit < 9) continue; // nothing opposite, or just a gap between two buildings
       if (x0 < 0 || z0 < 0 || x0 > S || z0 > S) continue;
       const sk = (R() - 0.5) * Math.min(8, hit * 0.4), tx = -nz, tz = nx; // a little skew along the street
-      const x1 = x0 + nx * (hit - 0.4) + tx * sk, z1 = z0 + nz * (hit - 0.4) + tz * sk;
-      if (!insideAny(x1 + nx * 0.6, z1 + nz * 0.6)) continue; // the far end must land on a wall
-      const y0 = Math.min(h - 0.6, 4.6 + R() * 3.2), y1 = Math.min(y0 + (R() - 0.5) * 2.4, 9);
+      // both ends on a wall, and under its top: on along the skewed line to the wall it really meets (it stopped short
+      // of it), and no higher than that building (over a low one the cable ended in the air)
+      const ex = nx * hit + tx * sk, ez = nz * hit + tz * sk;
+      let far = null, u = 0.7;
+      for (; u < 1.3 && !(far = insideAny(x0 + ex * u, z0 + ez * u)); u += 0.2 / hit);
+      const own = insideAny(x0 - nx * 0.5, z0 - nz * 0.5), top0 = Math.min(h, own?.h || 0) - 0.6, top1 = (far?.h || 0) - 0.6;
+      if (top0 < 4.4 || top1 < 4.4) continue;
+      const x1 = x0 + ex * u, z1 = z0 + ez * u;
+      const y0 = Math.min(top0, 4.6 + R() * 3.2), y1 = Math.min(y0 + (R() - 0.5) * 2.4, 9, top1);
       spans.push(x0, y0, z0, x1, Math.max(4.2, y1), z1);
       if (R() < 0.5) spans.push(x0 + tx * 0.25, y0 - 0.3, z0 + tz * 0.25, x1 + tx * 0.25, Math.max(4.0, y1 - 0.35), z1 + tz * 0.25);
     }
