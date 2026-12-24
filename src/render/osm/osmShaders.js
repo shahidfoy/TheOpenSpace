@@ -935,7 +935,7 @@ float lampPools() {
 // the estimated pools are only for the distance, beyond the real lamps the view tracks
 float farPools() { return smoothstep(55.0, 75.0, vDist); }
 // the water's still level at a cell of its grid (earthWater.js surfData)
-uniform sampler2D uQH; uniform float uQRef; uniform vec2 uQA, uQT, uQC; uniform mat2 uQJi;
+uniform sampler2D uQH; uniform float uQRef; uniform vec2 uQA, uQT; uniform mat2 uQJi;
 float quayLv(ivec2 i) { vec4 t = texelFetch(uQH, i, 0); return uQRef + (t.r * 65280.0 + t.g * 255.0 - 32768.0) / 64.0; }
 void roadDry(inout vec3 alb) {
   // (whole numbers, the same at every corner, but interpolated they come out a hair off: 3.99999 for 4 flipped the
@@ -950,7 +950,7 @@ void roadDry(inout vec3 alb) {
   bool poles = (asia || am) && cls > 3.5 && cls < 6.5;
   bool lamps = (dense && cls < 5.5) || cls < 2.5 || poles;
   if (kd > 5.5) { // ---- a quay wall under a pavement: the stone courses and the weedy waterline of the banks (waterShaders.js BANK_FRAG)
-    vec2 g = clamp((uQT - uQC + uQJi * (vPw.xz - uQA)) * 64.0, vec2(0.0), vec2(319.0)), gf = fract(g); // (the water's grid: HG cells a tile)
+    vec2 g = clamp((uQT + uQJi * (vPw.xz - uQA)) * 64.0, vec2(0.0), vec2(319.0)), gf = fract(g); // (the water's grid: HG cells a tile)
     ivec2 gi = ivec2(g);
     float h = vPw.y - mix(mix(quayLv(gi), quayLv(gi + ivec2(1, 0)), gf.x), mix(quayLv(gi + ivec2(0, 1)), quayLv(gi + ivec2(1, 1)), gf.x), gf.y);
     float top = vMg.y; // metres under the pavement's edge
