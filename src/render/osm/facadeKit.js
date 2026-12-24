@@ -25,7 +25,7 @@ import { ivyProto } from '../veg/wallGrowth.js';
 // (from farther away the painted balconies and fire escapes read just as well).
 
 const NEAR = 100;
-const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_lattice: 260, sf_canopy: 260,
+const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_canopy: 260,
   win_hood: 1400, win_grille: 700, corridor: 700, stair_jp: 160, of_ledge: 900, of_fin: 2600 };
 // ivy climbing the walls (4 m and 9 m stock patches) and vines spilling from the roof edges (src/render/veg)
 const IVY = { ivy_c4: { cap: 700, h: 4, kind: 'climb' }, ivy_c9: { cap: 500, h: 9, kind: 'climb' }, ivy_drape: { cap: 600, h: 6, kind: 'drape' } };
@@ -52,6 +52,8 @@ function hh(x, y) {
   px = f(px + d); py = f(py + d);
   return fr(f(f(px + py) * px));
 }
+// (the shader's pick: the bay-by-bay choices, the same in both to the last one)
+const pick = (i, seed, k) => { const s = Math.floor(seed * 997 + 0.5); return ((i * 37 + s * k + i * i * 17 + s * s) % 101) / 101; };
 const TRIM = [[0.88, 0.42, 0.2], [0.2, 0.5, 0.55], [0.74, 0.22, 0.18], [0.93, 0.7, 0.24], [0.28, 0.28, 0.31], [0.36, 0.55, 0.38]];
 const ACC = [[1.0, 0.24, 0.55], [0.1, 0.82, 0.92], [1.0, 0.84, 0.12], [1.0, 0.45, 0.12], [0.56, 0.36, 1.0], [0.3, 0.95, 0.62]];
 const accent = (r) => ACC[Math.min(5, Math.floor(fr(r) * 6))];
@@ -255,13 +257,14 @@ export class FacadeKit {
       // their windows (and a house's): the ground floor's too where it isn't a shop (on the flat), skipping the blind
       // bays the shader leaves on houses
       if (jpSmall) {
-        const ws = (S.ww * bw) / 1.46, wsy = st === 4 ? (0.48 * fh) / 1.73 : 1, k = f(sd * f(57.3));
+        const ws = (S.ww * bw) / 1.46, wsy = st === 4 ? (0.48 * fh) / 1.73 : 1;
         for (let i = 0; i < n; i++) {
           const [x, z] = at(i + 0.5);
           for (let s = shop || rs > 0.3 ? 1 : 0; s <= nS; s++) {
             const y0 = s ? y00 + G + (s - 1) * fh : yb;
             if (corr && s) put('corridor', x, y0, z, rot, bw / 2.6, rail);
-            if (st === 4 && hh(f(i + k), f(s + k)) < 0.28) continue;
+            if (st === 4 && pick(i + s * 7, seed, 31) < 0.28) continue;
+            if (!s && st === 3 && (i + Math.floor(seed * 5)) % 5 === 2) continue; // (the front door: osmShaders.js)
             if (!clear(b, x, z, y0 - yb, y0 - yb + fh)) continue;
             const wy = y0 + S.ay * fh;
             if (corr || (s <= 1 && hash(id, i, 31 + s) < 0.6)) put('win_grille', x, wy, z, rot, ws, null, wsy);
@@ -374,16 +377,15 @@ export class FacadeKit {
     for (let i = 0; i < n; i++) {
       const u = i + 0.5, x = ax + dxu * u * bw, z = az + dzu * u * bw, y = yb + la + (lb - la) * (u / n);
       // the fascia's colour (charcoal, a cream panel, dark timber or an accent), as the shader picks it per 3 bays
-      const sd = f(seed), fr2 = hh(f(Math.floor(u / 3) + f(sd * 17)), 5.5);
+      const fr2 = pick(Math.floor(u / 3), seed, 19);
       const fas = w.trims && fr2 < 0.25 ? [0.42, 0.4, 0.38] : fr2 < 0.25 ? [0.18, 0.19, 0.21] : fr2 < 0.55 ? [0.9, 0.87, 0.8] : fr2 < 0.75 ? [0.36, 0.25, 0.18] : accent(fr2 * 3).map((v) => v * 0.8);
       put('sf_frame', x, y, z, rot, sx, toLin(fas.map((v) => v * 0.92)));
       // the bay's front, per 2 bays as the shader paints it: a roller shutter, a timber lattice, or open glass
-      const ub = hh(f(Math.floor(u / 2) + f(sd * 13)), 9.1), u2 = hh(f(Math.floor(u / 2) + f(sd * 5)), 3.3);
+      const ub = pick(Math.floor(u / 2), seed, 13), u2 = pick(Math.floor(u / 2), seed, 5);
       if (u2 < SHUT.v) { // (shut: an empty unit, or outside the shop's hours, as the shader has it)
         const sc = ub < 0.7 ? [0.66, 0.67, 0.68] : accent(ub * 7).map((v) => v * 0.55 + 0.25);
         put('sf_shutter', x, y, z, rot, sx, toLin(sc));
-      } else if (ub < 0.16) put('sf_lattice', x, y, z, rot, sx);
-      else if (hash(Math.floor(u / 2), seed * 101, 5) < 0.2) put('sf_canopy', x, y, z, rot, sx);
+      } else if (ub >= 0.16 && hash(Math.floor(u / 2), seed * 101, 5) < 0.2) put('sf_canopy', x, y, z, rot, sx);
     }
   }
 }

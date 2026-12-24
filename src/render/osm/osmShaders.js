@@ -339,6 +339,12 @@ vec3 glassRefl(vec3 R, float sd) {
   return mix(c, gnd, 1.0 - smoothstep(-0.04, 0.0, R.y));
 }
 ${ROOM_GLSL}
+// a choice the shader and the 3D kit (facadeKit.js pick) must make alike, bay by bay: in whole numbers, which come out
+// the same on every GPU and in JavaScript (hh doesn't: a quarter of the bays got the other's shutter or lattice)
+float pick(float i, float sd, float k) {
+  float s = floor(sd * 997.0 + 0.5), n = i * 37.0 + s * k + i * i * 17.0 + s * s;
+  return (n - 101.0 * floor((n + 0.5) / 101.0)) / 101.0;
+}
 void facade(inout vec3 alb) {
   // snap the per-building values: interpolation leaves float noise that a hash would turn into speckle
   float st = floor(vFac.x + 0.5), seed = floor(vFac.y * 997.0 + 0.5) / 997.0, H = vFac.z, fl = floor(vFac.w + 0.5);
@@ -468,7 +474,7 @@ void facade(inout vec3 alb) {
   vec2 id = vec2(floor(uv.x), s);
   vec2 w = max(vec2(fwidth(uv.x), fwidth(v) / yh), vec2(1e-4)) * 0.9; // (yh jumps between storeys: outside the fwidth, or a dotted line runs along the join)
   float far = smoothstep(0.22, 0.6, max(w.x, w.y)); // too small to draw: average them out
-  float r = hh(id + seed * 57.3);
+  float r = hh(id + seed * 57.3), blind = pick(id.x + s * 7.0, seed, 31.0);
   // the wall itself: soft grime, contact darkening at the foot, brick courses on masonry, ribs on sheds
   wall *= 0.95 + 0.08 * vn(vec2(uv.x * 3.0, v * 0.3) + seed * 9.0);
   wall *= mix(0.82, 1.0, smoothstep(0.0, 1.0, vg));
@@ -677,7 +683,7 @@ void facade(inout vec3 alb) {
   // shopfronts differ bay to bay (in units of two): some closed behind a roller shutter (an empty unit, or a shop
   // outside its hours: uShut), some glazed behind a timber lattice (an izakaya's koshi), the rest open glass
   if (shop && s < 0.5 && vg > 0.0) {
-    float ub = hh(vec2(floor(uv.x / 2.0) + seed * 13.0, 9.1)), u2 = hh(vec2(floor(uv.x / 2.0) + seed * 5.0, 3.3));
+    float ub = pick(floor(uv.x / 2.0), seed, 13.0), u2 = pick(floor(uv.x / 2.0), seed, 5.0);
     if (u2 < uShut) {
       float sh = box2(c, vec2(0.03, 0.0), vec2(0.97, 0.74), w);
       vec3 sc = mix(vec3(0.66, 0.67, 0.68), accent(ub * 7.0) * 0.55 + 0.25, step(0.7, ub));
@@ -686,14 +692,15 @@ void facade(inout vec3 alb) {
       win *= 1.0 - sh;
       gw *= 1.0 - sh;
     } else if (ub < 0.16) {
-      float sl = band(fract(c.x * 16.0), 0.5, 0.38, fwidth(c.x * 16.0)) * win * (1.0 - far)
-        * smoothstep(60.0, 90.0, vDist); // (the kit's real slats stand here near you: through them these made a moire)
+      // (upright slats on three rails. Painted, so they blend away smoothly with distance: 3D ones broke up into a moire)
+      float sl = max(band(fract(c.x * 20.0), 0.5, 0.36, fwidth(uv.x) * 20.0), max(band(vg, 0.12, 0.2, fwidth(vg)), max(band(vg, 1.15, 0.07, fwidth(vg)), band(vg, 2.25, 0.07, fwidth(vg)))));
+      sl *= win * (1.0 - far);
       detail = mix(detail, vec3(0.3, 0.2, 0.13), sl * 0.92);
       gw *= 1.0 - sl * 0.92;
     }
   }
   // the fascia over the shop glass: charcoal, a cream sign panel, dark timber or the building's trim colour, by shop
-  float fr2 = hh(vec2(floor(uv.x / 3.0) + seed * 17.0, 5.5));
+  float fr2 = pick(floor(uv.x / 3.0), seed, 19.0);
   vec3 fasC = trims && fr2 < 0.25 ? trimC * 0.85 : fr2 < 0.25 ? vec3(0.18, 0.19, 0.21) : fr2 < 0.55 ? vec3(0.9, 0.87, 0.8) : fr2 < 0.75 ? vec3(0.36, 0.25, 0.18) : accent(fr2 * 3.0) * 0.8;
   detail = mix(detail, fasC, fascia);
   detail = mix(detail, vec3(0.08, 0.085, 0.1), iron);
@@ -714,7 +721,7 @@ void facade(inout vec3 alb) {
   if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top) {
     float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
     // is this whole bay bare at eye level? (no window in it, or one set high up, or a shop's shutter down)
-    bool shut = shopG && hh(vec2(floor(uv.x / 2.0) + seed * 5.0, 3.3)) < uShut;
+    bool shut = shopG && pick(floor(uv.x / 2.0), seed, 5.0) < uShut;
     bool bare = shopG ? shut : !can || a.y * G > 3.2, paint = !shopG || shut;
     float mv = fwidth(vg);
     // paint and paper go on the wall, clear of the window with its frame and sill
