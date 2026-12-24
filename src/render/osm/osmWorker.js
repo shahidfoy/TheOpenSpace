@@ -207,7 +207,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
       }
       const b = nb++;
-      outlines.push({ P, x0, z0, x1, z1 });
+      outlines.push({ P, x0, z0, x1, z1, lo: minH });
       grid.add(b, x0, z0, x1, z1);
       sampleOff.push(samples.length);
       samples.push(outer.length - 1);
@@ -984,6 +984,32 @@ function passTunnels(layer, k) {
   return out;
 }
 
+// ROADS FIRST: where a street on the ground runs into a building, the building is what gives way: it is opened up along
+// the street as a tunnel (railways.js openHalls, which does the same for a station's platforms). Often it is one in truth:
+// an arcade, a gatehouse, a block built over a lane. → the stretches inside, each [half-width, x, z, x, z, ...]
+const DRIVEN = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'busway']);
+function roadCuts(lines, grid, outlines, S) {
+  const out = [], STEP = 2;
+  const under = (x, z) => { for (const i of grid.near(x, z)) { const o = outlines[i]; if (o.lo < 4 && x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  for (const L of lines) {
+    if (!DRIVEN.has(L.cls) || L.bridge || L.rise) continue;
+    const pts = [];
+    for (let i = 0; i + 3 < L.pts.length; i += 2) {
+      const ax = L.pts[i], az = L.pts[i + 1], bx = L.pts[i + 2], bz = L.pts[i + 3], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / STEP));
+      for (let k = i ? 1 : 0; k <= n; k++) pts.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+    }
+    const hit = pts.map(([x, z]) => x > -30 && z > -30 && x < S + 30 && z < S + 30 && under(x, z));
+    for (let a = 0; a < pts.length; a++) {
+      if (!hit[a]) continue;
+      let b = a, gap = 0; // (two buildings with a yard between them: one tunnel)
+      for (let j = a; j < pts.length && gap < 4; j++) if (hit[j]) { b = j; gap = 0; } else gap++;
+      if (b - a >= 1) { const run = pts.slice(Math.max(0, a - 2), b + 3); if (run.length > 1) out.push([L.hw || 3, ...run.flat()]); }
+      a = b;
+    }
+  }
+  return out;
+}
+
 // Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
@@ -1026,6 +1052,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     let p = feat.properties;
     const spec = ROAD[p.class];
     if (through.has(f)) p = { ...p, brunnel: 'bridge', layer: 1 };
+    // (a street mapped as a tunnel that isn't under the ground: the passage under a building. Drawn like the rest of it)
+    if (spec && spec[1] === 0 && p.brunnel === 'tunnel' && !(p.layer < 0) && feat.type === 2 && feat.loadGeometry().every((line) => { let len = 0; for (let i = 1; i < line.length; i++) len += Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y) * k; const m = line[line.length >> 1], q = line[(line.length >> 1) - 1] || m; return len < 150 && inside(((m.x + q.x) / 2) * k, ((m.y + q.y) / 2) * k); })) p = { ...p, brunnel: undefined };
     if (!spec || p.brunnel === 'tunnel' || p.indoor) continue;
     // walkways on another level (station decks, footbridges, concourses not tagged as tunnels) aren't at street level
     if (spec[1] === 2 && ((p.level || 0) !== 0 || (p.layer || 0) !== 0)) continue;
@@ -1313,6 +1341,9 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   for (let fi = 0; fi < feats.length; fi++) {
     const [p, spec, geom0] = feats[fi];
     let [hw, kd, cls] = spec;
+    // no footpaths: laid over ground that is paved already they were strips of raised pavement across every plaza and
+    // forecourt, with the crowd marching along them in file. (Whole streets for walkers stay, and footbridges)
+    if (p.class === 'path' && p.subclass !== 'pedestrian' && p.brunnel !== 'bridge') continue;
     const geom = dense && kd === 2 && p.subclass !== 'pedestrian' ? freeRuns(geom0) : geom0;
     hw *= rampK(p);
     // pedestrian streets (Covent Garden, shopping lanes, station plazas) are whole streets paved over, not footpaths
@@ -2337,6 +2368,7 @@ self.onmessage = async (e) => {
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
+    if (rd && B) rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S);
     if (rd) greenery([
       [vt.layers.park, (p) => (p.class === 'nature_reserve' || p.class === 'protected_area' ? 0 : 95)],
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],

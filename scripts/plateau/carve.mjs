@@ -179,7 +179,8 @@ export class Carve {
       const e = [[a, b, c, L(a, b)], [b, c, a, L(b, c)], [c, a, b, L(c, a)]].sort((u, v) => v[3] - u[3])[0];
       if (e[3] > 1.2 && d < 16) {
         // (is any of it in the way? its corners, the middles of its edges and its own)
-        let hit = false;
+        // (a long one is split before it is asked: a forty-metre wall's few points all missed the doorway in it)
+        let hit = e[3] > 5;
         for (const [wa, wb, wc] of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [1 / 3, 1 / 3, 1 / 3]]) if (this.levels(wa * X[0] + wb * X[1] + wc * X[2], wa * Z[0] + wb * Z[1] + wc * Z[2]).some((r) => y1 > r + lo && y0 < r + hi)) { hit = true; break; }
         if (hit) { const m = split(e[0], e[1]); stack.push([e[0], m, e[2], d + 1], [m, e[1], e[2], d + 1]); continue; }
       } else {

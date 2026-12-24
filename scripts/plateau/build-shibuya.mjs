@@ -24,6 +24,8 @@ import { Scramble, LOOKS, FRAMES } from './scramble.mjs';
 import { frameLine, nearLine, clipAbove, buildFrame } from './frame.mjs';
 import { dressBridge, splitTowers } from './bridgeDetail.mjs';
 import { Carve } from './carve.mjs';
+import { missingRoads } from './roadsFirst.mjs';
+import { PASSAGES, REBUILT } from './passages-shibuya.mjs';
 import { RAILWAY, RAIL_CLEAR } from './rail-shibuya.mjs';
 import { Signage, nearCore } from './signage.mjs';
 import { Shopfronts } from './shopfronts.mjs';
@@ -208,6 +210,22 @@ await eachFeature('tran_3dtiles_lod3', ({ P, tri, attr }) => {
   const kind = ROAD[attr('tran:function')] || 1;
   if (kind === 1 || kind === 2) carve.road(P, tri);
 });
+const footprint = new Set(); // 1 m cells under a building
+await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, tri }) => {
+  for (let t = 0; t < tri.length; t += 3) {
+    const [a, b, c] = [tri[t], tri[t + 1], tri[t + 2]].map((v) => [P[v * 3], P[v * 3 + 2]]), det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+    if (Math.abs(det) < 0.05) continue;
+    for (let i = Math.floor(Math.min(a[0], b[0], c[0])); i <= Math.max(a[0], b[0], c[0]); i++) for (let j = Math.floor(Math.min(a[1], b[1], c[1])); j <= Math.max(a[1], b[1], c[1]); j++) {
+      const x = i + 0.5, z = j + 0.5, u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (z - c[1])) / det, v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (z - c[1])) / det;
+      if (u >= 0 && v >= 0 && u + v <= 1) footprint.add(i * 65536 + j);
+    }
+  }
+});
+const gaps = missingRoads((x, z) => carve.levels(x, z), (x, z) => footprint.has(Math.floor(x) * 65536 + Math.floor(z)), HALF); // (the streets the survey lost under buildings: roadsFirst.mjs)
+for (const g of gaps) carve.road(g.P, g.tri);
+// the ways on foot through a building (the station's exits), a storey high
+const foot = new Carve(4.3);
+for (const q of PASSAGES) foot.road(q.flat(), [0, 1, 2, 0, 2, 3]);
 // and the railway, with its own headroom: the station's buildings stood solid across its tracks and platforms
 const rails = new Carve(RAIL_CLEAR);
 let railGone = 0;
@@ -225,6 +243,7 @@ const street = new StreetDetail(); // (kerbs, gutters, grates, lamps, rails off 
 await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, tex, attr }) => {
   const [cx, cz] = centre(P, tri);
   if (!inBox(cx, cz)) return;
+  if (REBUILT.some((r) => r.is(P, tri))) { console.log('left out, built in the game:', REBUILT.find((r) => r.is(P, tri)).id); return; }
   let lo = Infinity, hi = -Infinity, area = 0;
   for (const v of tri) { lo = Math.min(lo, P[v * 3 + 1]); hi = Math.max(hi, P[v * 3 + 1]); }
   for (let t = 0; t < tri.length; t += 3) { const n = triNormal(P, tri[t], tri[t + 1], tri[t + 2]); if (n[1] > 0.35) area += n[3] * n[1]; }
@@ -320,7 +339,7 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
     for (const v of new Set(tri)) cols.set(col(v), v * 5);
     cols.w = 5;
     let cut = carve.mesh(P, N, tri, [cols]);
-    { const c0 = cut?.extra[0] || cols; c0.w = 5; cut = rails.mesh(cut?.P || P, cut?.N || N, cut?.tri || tri, [c0]) || cut; }
+    { const c0 = cut?.extra[0] || cols; c0.w = 5; cut = rails.mesh(cut?.P || P, cut?.N || N, cut?.tri || tri, [c0]) || cut; const c1 = cut?.extra[0] || cols; c1.w = 5; cut = foot.mesh(cut?.P || P, cut?.N || N, cut?.tri || tri, [c1]) || cut; }
     if (cut) addTris(C.bldg, cut.P, cut.N, cut.tri, bi, (v) => { const c = cut.extra[0].slice(v * 5, v * 5 + 5); return [Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), Math.max(1, Math.round(c[3])) * (c[3] > 0 ? 1 : 0), c[4] > 0.5 ? 1 : 0]; });
     else addTris(C.bldg, P, N, tri, bi, col);
   }
@@ -345,12 +364,13 @@ await eachFeature('tran_3dtiles_lod3', ({ P, N, tri, attr }) => {
   for (const [c, t] of by) { raster(P, t, null, 1); scramble.roadTris(P, t, kind); street.roadTris(P, t, kind); }
   if (by.size) roadFeats.push({ P, N, by, kind });
 });
+for (const g of gaps) { const by = new Map(); for (let t = 0; t < g.tri.length; t += 3) { const [cx, cz] = centre(g.P, g.tri.slice(t, t + 3)), c = chunkOf(cx, cz); let a = by.get(c); if (!a) by.set(c, (a = [])); a.push(g.tri[t], g.tri[t + 1], g.tri[t + 2]); } for (const t of by.values()) { raster(g.P, t, null, 1); street.roadTris(g.P, t, 1); } roadFeats.push({ P: g.P, N: g.N, by, kind: 1, laid: true }); }
 // (now every pavement is in: which of the shopping district's carriageways have none beside them)
 let lanes = 0;
 const laneSurf = new StreetDetail(); // (the lanes' paving, for the shop fronts: its carGrid)
 for (const F of roadFeats) {
   let { P, N, by, kind } = F;
-  if (kind === 1 || kind === 2) {
+  if ((kind === 1 || kind === 2) && !F.laid) {
     let n = 0, inside = 0, kerbed = 0;
     for (const t of by.values()) for (const v of t) {
       const x = P[v * 3], z = P[v * 3 + 2];
@@ -441,6 +461,8 @@ await eachFeature('brid_3dtiles_lod2', ({ P, N, tri }) => {
     if (way) { M = way; railGone += way.gone; }
     const hall = below.cutOut(M.P, M.N, M.tri, -8, 0.6); // (nor in the concourse under the tracks: src/render/osm/shibuyaStation.js)
     if (hall) { M = hall; railGone += hall.gone; }
+    const way2 = foot.cutOut(M.P, M.N, M.tri, 0.15, 4.25); // (nor across a way in on foot: the viaduct's side wall by Hachiko's)
+    if (way2) { M = way2; railGone += way2.gone; }
     for (const q of dressBridge(M, groundAt)) addTris(chunks[c].brid, q.P, q.N, q.I, q.code);
   }
 });
@@ -668,7 +690,7 @@ const meta = {
   source: '「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成',
   sourceUrl: 'https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025',
   licence: 'PDL1.0 (compatible with CC BY 4.0)',
-  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lanes: LANES, shops: shopItems.items, lights: street.lights, open: carve.cells(), rail: rails.cells().map((c) => c.join(',')).join(' '), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
+  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lanes: LANES, shops: shopItems.items, lights: street.lights, open: [...carve.cells(), ...foot.cells()], rail: rails.cells().map((c) => c.join(',')).join(' '), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
 };
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
 await buildExpressway(SRC, OUT); // (expressway.json: Route 3's cross-sections, for src/render/osm/expressway.js)
