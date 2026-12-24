@@ -1313,7 +1313,9 @@ export class EarthView {
 
   updateGeo() {
     const g = unproject(this.origin, this.pos.x, this.pos.z);
-    this.clime.value.set(LUSH[climate(g.lat, g.lon).c], Math.max(150, treeLine(g.lat) * 1.1));
+    // (the high plateaus of the tropics are bare and dry: La Paz, Lhasa, Cusco)
+    const high = Math.abs(g.lat) < 32 ? Math.min(1, Math.max(0, ((this.groundHeight(g.lat, g.lon) ?? 0) - 2400) / 900)) : 0;
+    this.clime.value.set(LUSH[climate(g.lat, g.lon).c] * (1 - 0.85 * high), Math.max(150, treeLine(g.lat) * 1.1));
     this.info.lat = g.lat;
     this.info.lon = g.lon;
   }
