@@ -15,6 +15,7 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //            and y to its back before the heading turns it (depth 0: a round one, width its radius); a sixth number is
 //            the height its underside hangs at, a seventh its own turn (degrees clockwise)
 //   grounds  a terrace of its own this far round its point (metres): paved, with no trees on it
+//   paved    a square or a quay of its own the map has as lawn: its outline, [[metres east, north], ...] of its point
 //   bare     what it clears leaves open ground (sand), not the paving of a built-up place
 //   drape    laid over the ground: every part rises and falls with the terrain under it (rows of tombs)
 //   path     [[east, north], ...]: a draped wall's line. It rises and falls with the ground along the line, stays level
@@ -26,6 +27,9 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //            metres along it (its y runs along the road), out to half either way. wide: only the roads that keep
 //            within that many metres of its middle; climb: past its ends the roads of class cls come down at this grade until
   //            they meet their own height (else within 80 m); walk(y): a walkway down the middle, this much above the road
+//            under(sub, layer): on a bridge of two decks, how far below its road the tracks (sub) and the lower road
+//            (by the map's layer) run; span: [from, to] along it, where the model carries the road and the map's own
+//            columns are left out (else half either way)
 //   kit      the model file it is in (public/models), when not landmarks.glb: one per region, loaded on arrival
 export const LANDMARKS = [
   ...LANDMARKS_WEST, ...LANDMARKS_EAST,

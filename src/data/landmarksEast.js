@@ -29,7 +29,11 @@ export const LANDMARKS_EAST = [
   // (the hotel's three towers and the ship across them; its mall and podium stay the map's)
   { id: 'mbs', name: 'Marina Bay Sands', lat: 1.2835, lon: 103.8607, clear: 0, also: [[-1, 10, 14], [-57.5, -92, 14], [32, 116, 14], [8.3, 61, 14]], heading: 0, far: 30000, flood: 0xfff0dc, lit: 0.45, kit,
     solid: [[-57.5, -92.2, 30, 58, 193, -6, 34.6], [-1.1, 9.9, 30, 61, 193, -6, 24.8], [33, 106.5, 28, 58, 193, -6, 15.7]] },
-  { id: 'merlion', name: 'Merlion', lat: 1.286784, lon: 103.854505, clear: 6, heading: 280, far: 4000, flood: 0xfff4e0, lit: 0.8, kit, solid: [[0, 0, 3.2, 0, 8]] },
+  { id: 'merlion', name: 'Merlion', lat: 1.286784, lon: 103.854505, clear: 6,
+    // (its quay, from the promenade out to the water, and the jetty beside it: along the shore as it is drawn)
+    paved: [[-7.5, -54], [0.3, -47], [5.5, -35], [9.3, -30], [10.8, -27], [12.2, -18], [10, -14.1], [6, -10.1], [4.8, -8], [3.3, 11], [5.4, 20], [5, 21.4], [12.6, 23.4], [13, 20.7], [19.9, 17], [27, 13.1], [30, 16.4], [32.7, 20.2],
+      [31.6, 22.5], [29.5, 24.6], [24.3, 26.9], [23, 27.7], [20.8, 30.8], [18.2, 32.9], [16.2, 32.9], [11, 30.4], [-2, 25.2], [-12, 22.4], [-19, 18.7], [-10.1, 17.9], [-5.3, -20.4], [-4.7, -30.5], [-7.1, -40.7]],
+    heading: 280, far: 4000, flood: 0xfff4e0, lit: 0.8, kit, solid: [[0, 0, 3.2, 0, 8]] },
   { id: 'skytree', name: 'Tokyo Skytree', lat: 35.710045, lon: 139.810715, clear: 14, heading: -6.7, far: 40000, flood: 0xbfe0ff, lit: 0.6, kit, solid: [[0, 0, 22, 0, 350]] },
   { id: 'taipei101', name: 'Taipei 101', lat: 25.033666, lon: 121.56481, clear: 30, heading: 1.2, far: 40000, flood: 0xd8fff0, lit: 0.45, kit, solid: [[0, 0, 54, 54, 112]] },
   { id: 'pearl', name: 'Oriental Pearl Tower', lat: 31.241893, lon: 121.495261, clear: 60, heading: -40, far: 30000, flood: 0xffc0dc, lit: 0.6, kit, solid: [[0, 0, 33, 0, 8], [0, 0, 13, 0, 120]] },

@@ -2581,6 +2581,45 @@ def golden_gate():
             for q in (-1, 1):                                # (closed in behind the truss, or from afar only its dots are left)
                 k.face(o2, [(x - sx * .3, a, za - 8), (x - sx * .3, b, zb - 8), (x - sx * .3, b, zb - .5), (x - sx * .3, a, za - .5)], (q, 0, 0))
         k.bar(o2, (-TW, a, za - 7.8), (TW, a, za - 7.8), .6, .8)
+    # the concrete piers at the ends of the side spans, and the steel arch that carries the road over Fort Point
+    rz = lambda y: dz(y) if abs(y) < 985 else dz(985) - (abs(y) - 985) * .065          # (the road comes down from there)
+    conc2 = M((0.62, 0.59, 0.54))
+    for y in (-984, -1097.6, 988):
+        z1 = rz(y)
+        for sx in (-1, 1):
+            k.prism(conc2, rect(7, 12.6, sx * 15, y), -22, 5, rect(6.4, 12, sx * 15, y))
+            k.prism(conc, rect(5.4, 11, sx * 15, y), 5, z1 - 9, rect(4.8, 10.4, sx * 15, y))
+            for q in (-1, 0, 1):                                                       # flutes up its outer face
+                k.box(conc2, (.5, 1.5, z1 - 26), (sx * 17.7, y + q * 3.1, z1 / 2 - 1))
+            k.prism(conc2, rect(5.8, 11.4, sx * 15, y), z1 - 9, z1 - 7.6, cap0=True)
+            k.prism(conc, rect(3.2, 9.6, sx * 15.8, y), z1 - 7.6, z1 + 3.4, rect(2.8, 8.4, sx * 15.8, y))
+            k.box(conc2, (3.2, 8.8, .6), (sx * 15.8, y, z1 + 3.6))
+        for z in (z1 * .45, z1 - 10.5):
+            k.box(conc, (26, 5, 3.4), (0, y, z))
+    a0, a1 = -989.4, -1092.2
+    ym, hw = (a0 + a1) / 2, (a0 - a1) / 2
+    lo = lambda y: 15 + (rz(ym) - 27) * (1 - ((y - ym) / hw) ** 2)                       # the arch's lower and upper ribs
+    up = lambda y: lo(y) + 3.6 + 1.6 * ((y - ym) / hw) ** 2
+    A = [a0 + (a1 - a0) * i / 12 for i in range(13)]
+    for i, (a, b) in enumerate(zip(A, A[1:])):
+        for sx in (-1, 1):
+            x = sx * 13.2
+            k.bar(o, (x, a, lo(a)), (x, b, lo(b)), 1.3, 1.2)
+            k.bar(o, (x, a, up(a)), (x, b, up(b)), 1.3, 1.2)
+            k.bar(o2, (x, a, lo(a) if i % 2 else up(a)), (x, b, up(b) if i % 2 else lo(b)), .7, .7)
+            k.bar(o2, (x, b, lo(b)), (x, b, up(b)), .7, .7)
+            # the truss under the road, and the posts that stand on the arch
+            za, zb = rz(a) - 1.4, rz(b) - 1.4
+            k.bar(o, (x, a, za), (x, b, zb), 1.0, 1.4)
+            k.bar(o, (x, a, za - 5.2), (x, b, zb - 5.2), .9, 1.1)
+            k.bar(o, (x, a, za - (0 if i % 2 else 5.2)), (x, b, zb - (5.2 if i % 2 else 0)), .7, .7)
+            k.bar(o, (x, b, zb), (x, b, zb - 5.2), .7, .7)
+            if i < 11 and zb - 5.2 - up(b) > 1:
+                k.bar(o, (x, b, up(b)), (x, b, zb - 5.2), 1.0, 1.0)
+        k.bar(o2, (-13.2, b, lo(b)), (13.2, b, lo(b)), .8, .8)
+        k.bar(o2, (-13.2, b, up(b)), (13.2, b, up(b)), .8, .8)
+        k.bar(o2, (-13.2 if i % 2 else 13.2, a, lo(a)), (13.2 if i % 2 else -13.2, b, lo(b)), .6, .6)
+        k.bar(o2, (-13.2, b, rz(b) - 6.6), (13.2, b, rz(b) - 6.6), .8, .9)
     lamp = G('lamp', (1.0, 0.82, 0.5))
     for i in range(-20, 21):
         for sx in (-1, 1):
@@ -3155,10 +3194,139 @@ def brooklyn():
     return k.done()
 
 
+# ---------------------------------------------------------------- the Manhattan Bridge (New York, 1909; towers 102 m, span 447 m)
+def manhattan():
+    """Slender blue steel towers, two cables down either side, and a deep double-decked truss: roads above, the subway
+    a deck lower. The map draws the roads and the tracks themselves (their heights: landmarksWest.js manhattanRoad)."""
+    k, near, far = Kit('manhattan'), Kit('manhattan_near'), Kit('manhattan_far')
+    b, b2, b3 = M((0.39, 0.5, 0.6)), M((0.3, 0.39, 0.48)), M((0.49, 0.6, 0.69))
+    s, s2, s3 = M((0.66, 0.62, 0.56)), M((0.54, 0.51, 0.46)), M((0.74, 0.7, 0.64))
+    wire, pale, dark = M((0.34, 0.44, 0.54)), M((0.52, 0.62, 0.72)), M((0.3, 0.29, 0.28))
+    T, E_, X = 223.2, 445.0, 20.6                            # the towers and the anchorages from mid-span; the legs' distance from the middle
+    dz = lambda y: 43.5 - 3.2 * (y / T) ** 2 if abs(y) < T else 40.3 - (abs(y) - T) * .035
+    cab = lambda y: 46.5 + 50.5 * (y / T) ** 2 if abs(y) <= T else 97 - (abs(y) - T) / (E_ - T) * 62 - 9 * sin(PI * (abs(y) - T) / (E_ - T))
+    for sg in (-1, 1):
+        with k.at(0, sg * T):
+            zr = dz(T)
+            k.prism(s2, rect(52, 21), -22, 3, rect(51, 20))
+            k.prism(s, rect(50, 19), 3, 8.4, rect(49.4, 18.4))
+            k.prism(s3, rect(51, 20), 8.4, 9.2, cap0=True)
+            for sx in (-1, 1):
+                # each leg: a box of plates narrowing as it climbs, ribbed at its corners, on a stepped foot
+                tiers = [(9.2, 30, 4.2, 8.6), (30, 56, 3.9, 7.8), (56, 80, 3.6, 7.0), (80, 94, 3.4, 6.2)]
+                k.box(b2, (5.4, 10.4, 1.6), (sx * X, 0, 10))
+                for z0, z1, w, d in tiers:
+                    k.box(b, (w, d, z1 - z0), (sx * X, 0, (z0 + z1) / 2))
+                    for q in (-1, 1):
+                        k.box(b3, (w + .3, .7, z1 - z0), (sx * X, q * (d / 2 - .3), (z0 + z1) / 2))
+                    k.box(b2, (w * .45, d + .16, z1 - z0 - 3), (sx * X, 0, (z0 + z1) / 2))
+                    k.box(b3, (w + .7, d + .7, .8), (sx * X, 0, z1))
+                # the saddle's hood and the ball on its crown
+                k.box(b2, (5.2, 9.4, 1.6), (sx * X, 0, 95))
+                k.box(b, (4.2, 8.0, 2.6), (sx * X, 0, 97), 0, (3.4, 6.2))
+                k.lathe(b3, [(1.5, 98.3), (1.1, 98.9), (.6, 99.4)], sx * X, 0, 10)
+                k.ball(b3, 1.35, (sx * X, 0, 100.6), 12, 8)
+                # curved brackets from the legs to the beam over the road
+                for i in range(5):
+                    t0, t1 = PI / 2 * i / 5, PI / 2 * (i + 1) / 5
+                    f = lambda t: (sx * (X - 1.8 - 7 * (1 - cos(t))), 0, zr + 9 + 7.6 * sin(t))
+                    k.bar(b, f(t0), f(t1), 1.6, 3.0)
+            # the beam over the road, the lattice above it, and the arched head between the two crowns
+            k.box(b, (2 * X, 4.6, 4.4), (0, 0, zr + 18.6))
+            k.box(b3, (2 * X, 5.2, .6), (0, 0, zr + 21))
+            k.box(b3, (2 * X, 5.2, .6), (0, 0, zr + 16.4))
+            for i in range(-5, 6):
+                k.box(b2, (.6, 5.0, 3.6), (i * 3.3, 0, zr + 18.6))
+            zb, zt = zr + 21.3, 86.0
+            for y in (-1.7, 1.7):
+                for sx in (-1, 1):
+                    for n in range(2):                       # two X braces side by side, meeting at the pair of posts in the middle
+                        u0, u1 = (1.9, X - 1.8) if n else (X - 1.8, 1.9)
+                        k.bar(b, (sx * u0, y, zb), (sx * u1, y, zt), .9, 1.2)
+                    k.bar(b, (sx * 1.9, y, zb), (sx * 1.9, y, zt), 1.1, 1.1)
+            k.box(b, (2 * X, 4.4, 3.0), (0, 0, zt + 1.4))
+            H = [(-X + 2 * X * i / 16, zt + 2.9 + 6.2 * (1 - (2 * i / 16 - 1) ** 2)) for i in range(17)]
+            for p, q in zip(H, H[1:]):
+                k.bar(b3, (p[0], 0, p[1]), (q[0], 0, q[1]), 3.6, 1.2)
+                m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+                if m[1] - zt > 4:
+                    k.bar(b2, (m[0], 0, zt + 2.8), (m[0], 0, m[1]), 1.6, .5)
+            k.box(b3, (4.4, 4.6, 2.2), (0, 0, zt + 9.6))      # the cartouche in the middle
+            # below the decks: crossed braces down to the pier
+            for z0, z1 in ((10.5, zr - 12.4),):
+                for y in (-2.4, 2.4):
+                    k.bar(b, (-X, y, z0), (X, y, z1), 1.2, 1.5)
+                    k.bar(b, (X, y, z0), (-X, y, z1), 1.2, 1.5)
+                k.box(b, (2 * X, 6, 2.2), (0, 0, z1 + .3))
+        # the anchorage: a great block of granite, the roads going over it between its two walls and their colonnades
+        y0, y1, ym = sg * E_, sg * (E_ + 59), sg * (E_ + 29.5)
+        zt = dz(E_) - 14.5
+        k.prism(s, rect(49, 59, 0, ym), -14, zt, rect(48.4, 58.4, 0, ym))
+        k.prism(s2, rect(50, 60, 0, ym), -14, 5)
+        for sx in (-1, 1):
+            x = sx * 21.4
+            k.prism(s, rect(6.4, 59, x, ym), zt - .5, 28.6)
+            k.prism(s2, rect(7.4, 60, x, ym), 28.6, 29.6, cap0=True)
+            k.prism(s3, rect(6.6, 59.2, x, ym), 29.6, 31.4)
+            k.prism(s2, rect(7.4, 60, x, ym), 31.4, 32.2, cap0=True)
+            k.prism(s, rect(5.6, 58.4, x, ym), 32.2, 33.4)
+            P = wall(sx * 24.5, ym, PI / 2 * sx)
+            for i in range(-3, 4):                           # tall blind arches along its sides, a round window over each
+                k.pane(s2, P, i * 8, 6.5, 6.2, 10.4, 3.1, -.16, True)
+                k.pane(dark, P, i * 8, 6.5, 4.8, 10.2, 2.4, -.26, True)
+                k.pane(dark, P, i * 8, 23, 3.0, 2.6, 1.5, -.16, True)
+            for i in range(-4, 4):
+                k.box(s3, (.9, 1.5, 22), (sx * 24.7, ym + (i + .5) * 8, 17))
+        P = wall(0, y0 - sg * .3, 0 if sg > 0 else PI)
+        for u in (-12, 0, 12):
+            k.pane(dark, P, u, -1, 7.5, max(1, zt - 9), 3.75, -.2, True)
+    # the deck: a deep truss either side, the lower road's floor and the beams under the tracks
+    n = 76
+    Y = [-E_ + 2 * E_ * i / n for i in range(n + 1)]
+    for i, (p, q) in enumerate(zip(Y, Y[1:])):
+        za, zb = dz(p), dz(q)
+        for sx in (-1, 1):
+            x = sx * 18.75
+            k.bar(b, (x, p, za - .3), (x, q, zb - .3), .7, 1.7)
+            k.bar(b, (x, p, za - 5.8), (x, q, zb - 5.8), .5, .8)
+            k.bar(b, (x, p, za - 11.4), (x, q, zb - 11.4), .7, 1.5)
+            k.bar(b2, (x, p, za - (.5 if i % 2 else 11)), (x, q, zb - (11 if i % 2 else .5)), .55, .8)
+            k.bar(b2, (x, p, za - .5), (x, p, za - 11), .55, .7)
+            k.bar(b3, (x, p, za + 1.5), (x, q, zb + 1.5), .2, .25)
+            near.bar(b3, (x, p, za + 1.0), (x, q, zb + 1.0), .1, .1)
+            k.bar(b2, (x, p, za + .4), (x, p, za + 1.6), .2, .2)
+        k.bar(b2, (-18.7, p, za - 11.3), (18.7, p, za - 11.3), .7, 1.3)
+        k.bar(b2, (-18.7, p, za - 6.4), (18.7, p, za - 6.4), .6, .9)
+    # two cables down either side, their hangers, and lamps along the rails
+    ys = [-E_ + (E_ - T) * i / 11 for i in range(11)] + [-T + 2 * T * i / 32 for i in range(33)] + [T + (E_ - T) * (i + 1) / 11 for i in range(11)]
+    for sx in (-1, 1):
+        for x in (sx * 19.7, sx * 21.3):
+            near.rope(wire, [(x, y, cab(y)) for y in ys], .36, 6)
+        far.rope(pale, [(sx * 20.5, y, cab(y)) for y in ys], .95, 4)
+        for i in range(-54, 55):
+            y = i * 8.1
+            if cab(y) > dz(y) + 2 and abs(abs(y) - T) > 6:
+                for x in (sx * 19.7, sx * 21.3):
+                    near.tube(wire, (x, y, dz(y) - .4), (x, y, cab(y)), .13, 3, caps=False)   # (thinner, they break up into dots)
+                near.bar(b2, (sx * 18.6, y, dz(y) - .4), (sx * 21.5, y, dz(y) - .4), .3, .4)
+                if i % 4 == 0:
+                    far.bar(pale, (sx * 20.5, y, dz(y)), (sx * 20.5, y, cab(y)), .8, .3)
+    lamp = G('lamp', (1.0, 0.88, 0.66))
+    for i in range(-14, 15):
+        y = i * 31.0
+        if abs(abs(y) - T) > 8:
+            for sx in (-1, 1):
+                k.tube(b2, (sx * 18.75, y, dz(y)), (sx * 18.75, y, dz(y) + 6.4), .13, 4, caps=False)
+                k.box(lamp, (1.0, .5, .35), (sx * 18.3, y, dz(y) + 6.5))
+    near.done()
+    far.done()
+    return k.done()
+
+
 # ---------------------------------------------------------------- build and export
 BUILD = [liberty, colosseum, arc, tower_bridge, pisa, sagrada, cristo, london_eye, brandenburg, louvre, notre_dame, st_basil,
          parthenon, space_needle, washington, capitol, stonehenge, st_peters, atomium, chichen, gateway_arch, golden_gate,
-         empire, chrysler, cn_tower, florence, wembley, brooklyn, pisa_cathedral]
+         empire, chrysler, cn_tower, florence, wembley, brooklyn, pisa_cathedral, manhattan]
 
 if __name__ == '__main__':
     reset()

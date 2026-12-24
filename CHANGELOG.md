@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **The Manhattan Bridge.** Blue steel towers, cables and stone anchorages at their real places, with the roads on the upper deck, the subway a deck lower and the middle road under it. Its towers used to be drawn as two office blocks standing in the road.
+- The Golden Gate Bridge has its concrete piers, and the steel arch that carries the road over Fort Point. No column passes through the fort any more.
+
+### Fixed
+- The quay and the jetty by Singapore's Merlion are paved to the water's edge, not strips of lawn over the stone.
+- A game that starts on Earth no longer logs errors from the water in its first moments.
+
 ## [0.20.0] - 2026-12-24
 
 ### Added
