@@ -163,7 +163,8 @@ function findChurches(parts, worship, shops, region, k) {
     // the whole column: its stages, turrets and oriels, in the stone of the lowest
     const col = by.filter((o) => o.area < 150 && !out.has(o.ring) && (o === q || o.ring.some((v) => near1(q.ring, v)) || inRing(q.ring, o.x, o.z) || inRing(o.ring, q.x, q.z)));
     const foot = col.reduce((a, o) => (o.area > 80 && o.m < a.m ? o : a), q), e = entry(foot, 1, false);
-    for (const o of col) out.set(o.ring, e);
+    // (what leans on something taller ends flat: a spire on it came out through the tower)
+    for (const o of col) out.set(o.ring, { ...e, flat: !(o.m > 0) && col.some((t) => t.h > o.h + 3 && t.area > o.area * 0.5) });
   }
   // (within a couple of metres of a ring's corners' box)
   function near1(r, v) {
@@ -316,7 +317,7 @@ function buildings(layer, S, region, pois, skip, streets, worship) {
       const mansard = nave || (style === 7 && !rect && minH === 0 && h > 9 && area > 60);
       // a tower's spire, within its mapped height, unless another stage of the tower stands on it
       let spire = 0;
-      if (church === 1 && !rect && !nave && poly.length === 1 && h > 14 && h - minH > 2 && !raised.some((q) => q.m > h - 5 && q.m < h + 5 && inPoly(q.x, q.z, P))) {
+      if (church === 1 && !ch.flat && !rect && !nave && poly.length === 1 && h > 14 && h - minH > 2 && !raised.some((q) => q.m > h - 5 && q.m < h + 5 && inPoly(q.x, q.z, P))) {
         spire = Math.min(Math.sqrt(area) * 1.6, (h - minH) * 0.5, 20);
         h -= spire;
       }
