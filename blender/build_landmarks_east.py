@@ -1718,6 +1718,222 @@ def wat_arun():
 
 
 # ================================================================ Osaka Castle (the 1931 keep; 58 m)
+def angkor():
+    """Angkor Wat, facing west: three galleries one above and inside the other, and five lotus-bud towers on the topmost."""
+    k = K('angkor')
+    st, st2, st3 = M((0.45, 0.42, 0.36)), M((0.37, 0.35, 0.31)), M((0.29, 0.28, 0.26))
+    pale, earth = M((0.52, 0.48, 0.41)), M((0.5, 0.44, 0.35))
+
+    def extrude(m, q, L, out=True):
+        """The profile q (y, z) drawn out along x."""
+        for (y0, z0), (y1, z1) in zip(q, q[1:]):
+            k.face(m, [(-L / 2, y0, z0), (L / 2, y0, z0), (L / 2, y1, z1), (-L / 2, y1, z1)], (0, z0 - z1, y1 - y0) if out else (0, z1 - z0, y0 - y1))
+
+    def vault(L, w, z, h, ends=(-1, 1), m=st2, crest=True):
+        """A corbelled roof: steep, a little swollen, with a crested ridge; w wide on the top of its walls."""
+        q = [(-w / 2 - 0.35, z), (-w * 0.44, z + h * 0.4), (-w * 0.25, z + h * 0.78), (0, z + h), (w * 0.25, z + h * 0.78), (w * 0.44, z + h * 0.4), (w / 2 + 0.35, z)]
+        extrude(m, q, L)
+        if crest:
+            k.box(st3, L, 0.35, 0.55, 0, 0, z + h - 0.1)
+        if ends:
+            for s in ends:
+                # the leaf-shaped pediment standing over the end
+                P = [(y * 1.18, z + (zz - z) * 1.22 - 0.2) for y, zz in q]
+                k.face(st, [(s * (L / 2 + 0.35), y, zz) for y, zz in P], (s, 0, 0))
+                k.face(st, [(s * (L / 2 - 0.1), y, zz) for y, zz in P], (-s, 0, 0))
+                for (y0, z0), (y1, z1) in zip(P, P[1:]):
+                    k.face(pale, [(s * (L / 2 - 0.1), y0, z0), (s * (L / 2 + 0.35), y0, z0), (s * (L / 2 + 0.35), y1, z1), (s * (L / 2 - 0.1), y1, z1)], (0, z0 - z1, y1 - y0))
+
+    def porch(w, h, L, z, doors=True):
+        """An arm reaching out along -y from the middle, L long, with a doorway in its gable and stairs down."""
+        with k.at(0, -L / 2, 0, 90):
+            k.box(st, L, w, h, 0, 0, z)
+            vault(L + 0.2, w, z + h, w * 0.62, ends=(-1,), crest=False)
+        if doors:
+            with k.at(0, -L, z):
+                k.panel(SHADE, w * 0.42, h * 0.78, None, 0, -0.06, 0)
+                for s in (-1, 1):
+                    k.box(pale, w * 0.12, 0.4, h * 0.86, s * w * 0.29, -0.2, 0)
+                k.box(pale, w * 0.8, 0.45, h * 0.13, 0, -0.22, h * 0.8, bottom=True)
+
+    def steps(w, z0, z1, run):
+        """A stair down along -y from the edge at y = 0."""
+        n = max(4, round((z1 - z0) / 1.05))
+        for i in range(n):
+            k.box(pale if i % 2 else st, w, run * (n - i) / n, (z1 - z0) / n, 0, -run * (n - i) / n / 2, z0 + (z1 - z0) * i / n)
+        for s in (-1, 1):
+            for j in range(2):
+                k.box(st2, w * 0.14 + 0.5, run * (0.5 if j else 1.0), (z1 - z0) * 0.5, s * (w * 0.57 + 0.25), -run * (0.25 if j else 0.5), z0 + (z1 - z0) * 0.5 * j)
+
+    def plinth(w, d, x, y, z0, z1, bands=2, lean=0.8):
+        """A moulded base: courses that step in, each with its lip."""
+        for i in range(bands):
+            a, b, o = lerp(z0, z1, i / bands), lerp(z0, z1, (i + 1) / bands), lean * (bands - 1 - i) * 2
+            h = b - a
+            k.loft(st if i % 2 else st2, [([(px + x, py + y) for px, py in rect(w + o + g, d + o + g)], a + h * t) for g, t in ((0.9, 0), (0.9, 0.16), (0.1, 0.3), (0.1, 0.72), (0.7, 0.84), (0.7, 1))])
+
+    def gallery(L, z, h, w, aisle=2.6, step=4.0):
+        """A run of gallery along x, open to -y: square pillars and a half vault before the wall, the main vault behind."""
+        k.box(st, L, 0.7, h, 0, w / 2 - 0.35, z)
+        k.face(st3, [(-L / 2, -w / 2, z), (L / 2, -w / 2, z), (L / 2, -w / 2, z + h * 0.72), (-L / 2, -w / 2, z + h * 0.72)], (0, -1, 0))
+        k.face(st, [(-L / 2, -w / 2, z + h * 0.7), (L / 2, -w / 2, z + h * 0.7), (L / 2, -w / 2, z + h), (-L / 2, -w / 2, z + h)], (0, -1, 0))
+        vault(L, w, z + h, w * 0.5, ends=False)
+        a, e = -w / 2 - aisle, h * 0.6
+        extrude(st2, [(a - 0.35, z + e), (a + aisle * 0.25, z + e + 0.55), (-w / 2, z + h * 0.84)], L)
+        k.box(pale, L, 0.6, 0.45, 0, a, z + e - 0.4, bottom=True)
+        n = max(2, round(L / step))
+        for i in range(n + 1):
+            k.box(st, 0.55, 0.55, e - 0.4, -L / 2 + L * i / n, a, z)
+
+    def tower(P, z, porchw, porchh, reach, tiers):
+        """A lotus-bud tower: a cross of porches, then many-cornered tiers drawing in, each set about with pointed leaves."""
+        def plan(w):
+            a, s = w / 2, w * 0.1
+            q = [(a, a - 3 * s), (a - s, a - 3 * s), (a - s, a - 2 * s), (a - 2 * s, a - 2 * s), (a - 2 * s, a - s), (a - 3 * s, a - s), (a - 3 * s, a)]
+            out = []
+            for i in range(4):
+                c, s_ = round(math.cos(i * math.pi / 2)), round(math.sin(i * math.pi / 2))
+                out += [(x * c - y * s_, x * s_ + y * c) for x, y in q]
+            return out
+        w = P[0][1]
+        k.prism(st, plan(w), z, z + P[1][0])
+        for q in range(4):
+            with k.at(deg=90 * q):
+                porch(porchw, porchh, reach, z)
+                with k.at(0, 0, 0):
+                    porch(porchw * 0.8, porchh * 1.45, reach * 0.72, z, doors=False)
+        a0, a1 = P[1][0], P[-1][0]
+        for i in range(tiers):                                     # thinner tiers as they climb
+            f = lambda t: a0 + (a1 - a0) * (1 - (1 - t) ** 1.35)
+            a, b = f(i / tiers), f((i + 1) / tiers)
+            wa, wb = prof(P, a), prof(P, b)
+            h = b - a
+            k.loft(st2 if i % 2 else st, [(plan(wa * 1.0), z + a), (plan(wa * 1.06), z + a + h * 0.2), (plan(wa * 1.04), z + a + h * 0.3), (plan(wa * 0.9), z + a + h * 0.36), (plan(wb * 0.92), z + b)])
+            for q in range(4):
+                with k.at(0, 0, z + a + h * 0.3, 90 * q):
+                    for x, y, s in ((0, 0.5, 1.25), (-0.2, 0.49, 0.95), (0.2, 0.49, 0.95), (-0.33, 0.4, 0.95), (0.33, 0.4, 0.95), (0.42, 0.3, 0.9)):
+                        r, hh = wa * 0.075 * s, h * 0.85 * s
+                        c = [(x * wa - r, -y * wa - r * 0.5, 0), (x * wa + r, -y * wa - r * 0.5, 0), (x * wa + r, -y * wa + r * 0.6, 0), (x * wa - r, -y * wa + r * 0.6, 0)]
+                        for (c0, c1), o in zip(((c[0], c[1]), (c[1], c[2]), (c[3], c[0])), ((0, -1, 0.3), (1, 0, 0.3), (-1, 0, 0.3))):
+                            k.face(st if (i + q) % 2 else st2, [c0, c1, (x * wa, -y * wa * 0.93, hh)], o)
+        t = P[-1][1] / 2
+        k.lathe(st2, [(t * 1.05, z + a1 - 0.2), (t * 1.25, z + a1 + t * 0.5), (t * 0.9, z + a1 + t * 1.1), (t * 0.55, z + a1 + t * 1.3), (t * 0.6, z + a1 + t * 1.7), (0.05, z + a1 + t * 2.7)], 10)
+
+    # the first level: a broad terrace, its gallery looking outward on all four sides
+    cx, cy, W, D = -13, 1, 202, 172
+    plinth(W + 15, D + 15, cx, cy, -3, 4, 2, 0.9)
+    k.face(earth, [(x + cx, y + cy, 4.02) for x, y in rect(W - 4, D - 4)], (0, 0, 1))
+    for q in range(4):
+        L, e = (W, D) if q % 2 == 0 else (D, W)
+        with k.at(cx, cy, 0, 90 * q):
+            with k.at(0, -e / 2):
+                gallery(L, 4, 4.2, 4.4)
+                with k.at(L / 2, 0):                                # the corner pavilion
+                    for t in range(4):
+                        with k.at(deg=90 * t):
+                            if t in (0, 1):
+                                porch(5.6, 5.0, 8.5, 4)
+                            porch(4.4, 6.8, 6.0, 4, doors=False)
+                doors = [(0, 1.0)] if q % 2 == 0 else [(0, 1.25), (-23, 0.95), (23, 0.95)]
+                for x, s in doors:
+                    with k.at(x - (cy if q == 1 else -cy if q == 3 else 0), 0):
+                        for t in range(4):
+                            with k.at(deg=90 * t):
+                                if t in (0, 2):
+                                    porch(6 * s, 5.2 * s, (10 if t == 0 else 8) * s, 4)
+                                porch(4.8 * s, 7.4 * s, 6.5 * s, 4, doors=False)
+                        with k.at(0, -10 * s):
+                            steps(4.4 * s, -1, 4, 6)
+    # the cross-shaped cloister that joins the west gate to the second level, and the libraries either side of it
+    for y in (-21, 1, 25):
+        for s in (-1, 1):
+            with k.at(-89.5, y - s * 0.01, 0, 0 if s > 0 else 180):
+                gallery(47, 4, 4.4, 4.0, 2.2, 4.4)
+    for s in (-1, 1):
+        with k.at(-91, 2, 0, 90 * s):
+            gallery(44, 4, 4.4, 4.0, 2.2, 4.4)
+        for x, y, z, L, w in ((-90, 2 + s * 68, 4, 16, 6), (-48, 1.5 + s * 15, 10.5, 9, 4.6)):
+            with k.at(x, y):
+                plinth(L + 3, w + 3, 0, 0, z, z + 1.6, 1)
+                k.box(st, L, w, 3.8, 0, 0, z + 1.6)
+                vault(L, w, z + 5.4, 2.4)
+                for e in (0, 180):
+                    with k.at(deg=e):
+                        for i in range(4):
+                            k.panel(SHADE, L * 0.1, 1.9, None, (i - 1.5) * L * 0.21, -w / 2 - 0.05, z + 2.6)
+                    with k.at(deg=90 + e):
+                        with k.at(0, -L / 2 + 0.5):
+                            porch(w * 0.6, 3.0, 3.0, z + 1.6)
+    # the second level: a high base, a closed gallery with barred windows, stubs of towers at the corners
+    cx, cy, W, D = -7.5, 2, 115, 97
+    plinth(W + 7, D + 7, cx, cy, 4, 10.5, 2, 0.7)
+    for q in range(4):
+        L, e = (W, D) if q % 2 == 0 else (D, W)
+        with k.at(cx, cy, 10.5, 90 * q):
+            with k.at(0, -e / 2):
+                k.box(st, L, 4.2, 4.2)
+                vault(L, 4.2, 4.2, 2.3, ends=False)
+                n = round(L / 6)
+                for i in range(n):
+                    x = (i - (n - 1) / 2) * L / n
+                    if abs(x) > 5 and abs(x) < L / 2 - 5:
+                        k.panel(SHADE, 2.6, 2.2, None, x, -2.15, 1.1)
+                        for j in range(4):
+                            k.panel(pale, 0.24, 2.2, None, x + (j - 1.5) * 0.65, -2.22, 1.1)
+                for x, w, h in ((0, 5.4, 5.2), (L / 2, 6.0, 5.4)):
+                    with k.at(x, 0):
+                        for t in range(4):
+                            with k.at(deg=90 * t):
+                                porch(w, h, 5.6, 0, doors=t < 2 if x else t % 2 == 0)
+                        for i in range(3 if x else 1):
+                            k.box(st2 if i % 2 else st, 6.4 - i * 1.0, 6.4 - i * 1.0, 1.7, 0, 0, h + 1.4 + i * 1.7, taper=0.9)
+                with k.at(0, -5.6):
+                    steps(3.6, -6.5, 0, 5)
+    # the third level: a steep mountain of a base, a stair up it at every corner and gate, and the five towers
+    cx, cy, R = -0.5, 0.7, 25.2
+    plinth(2 * R + 8, 2 * R + 8, cx, cy, 10.5, 23, 3, 2.0)
+    for q in range(4):
+        with k.at(cx, cy, 0, 90 * q):
+            for x in (-R, 0, R):
+                with k.at(x, -R - 4.4):
+                    steps(3.4, 10.5, 23, 7.4)
+            with k.at(0, -R, 23):
+                k.box(st, 2 * R, 4.0, 3.6)
+                vault(2 * R, 4.0, 3.6, 2.4, ends=False)
+                for i in range(12):
+                    x = (i - 5.5) * 3.6
+                    if abs(x) > 4:
+                        k.panel(SHADE, 2.2, 1.9, None, x, -2.05, 1.0)
+                        for j in range(3):
+                            k.panel(pale, 0.22, 1.9, None, x + (j - 1) * 0.65, -2.12, 1.0)
+                for t in range(4):
+                    with k.at(deg=90 * t):
+                        porch(4.6, 4.4, 4.6, 0, doors=t % 2 == 0)
+            with k.at(0, -R / 2, 23, 90):                           # the arm of the cross that leads in to the middle
+                k.box(st, R, 5.0, 4.4)
+                vault(R, 5.0, 4.4, 2.8, ends=False)
+            with k.at(R, -R):
+                tower([(0, 8.6), (6.0, 8.6), (8.5, 8.8), (12, 7.9), (15, 6.4), (17.2, 4.4), (18.4, 2.6)], 23, 4.4, 4.2, 6.6, 7)
+    tower([(0, 12.4), (12.5, 12.4), (17, 12.4), (23, 11.4), (28.5, 9.2), (33, 6.2), (36, 3.2)], 23, 6.4, 8.0, 11, 9)
+    # the terrace before the west gate, where the causeway arrives, with its lions and serpent rail
+    with k.at(-157, 2):
+        for w, d in ((37, 11), (17, 23)):
+            plinth(w, d, 0, 0, -2, 2.6, 1)
+        k.box(st, 22, 9, 4.4, 26, 0, -2)
+        for x, y, L, t in ((-13, 5, 11, 0), (-13, -5, 11, 0), (13, 5, 11, 0), (13, -5, 11, 0), (0, 11, 16, 0), (0, -11, 16, 0)):
+            k.box(st2, L, 0.45, 0.45, x, y, 3.2, bottom=True)
+            for i in range(4):
+                k.box(st2, 0.4, 0.4, 0.65, x + (i - 1.5) * L * 0.3, y, 2.6)
+        for q, r in ((0, 11.6), (180, 11.6), (270, 18.6)):
+            with k.at(deg=q):
+                with k.at(0, -r):
+                    steps(5, -1, 2.6, 4.5)
+                    for s in (-1, 1):
+                        k.box(st2, 0.9, 1.5, 1.3, s * 4.1, 0.9, 2.6, taper=0.7)
+                        k.cyl(st2, 0.5, 3.7, 4.7, s * 4.1, 0.3, 8, 0.35)
+    return k.done()
+
+
 def osaka_castle():
     k = K('osaka')
     wall, wall2, black = M((0.7, 0.7, 0.68)), M((0.54, 0.54, 0.53)), M((0.1, 0.11, 0.12))
@@ -1739,6 +1955,30 @@ def osaka_castle():
                         t = b / a
                         k.face(st2, [((x + 0.1), -e0 / 2 - 0.05, z), ((x + n - 0.1), -e0 / 2 - 0.05, z), ((x + n - 0.1) * t, -e1 / 2 - 0.05, z + 1.86), ((x + 0.1) * t, -e1 / 2 - 0.05, z + 1.86)], (0, -1, 0.2))
                     x += n
+
+    # the lower base before it: a stair up from the south to a walled court, and the way in
+    def court(x0, y0, x1, y1, z0, z1, faces):
+        w, d, x, y = x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2
+        k.loft(st, [([(px + x, py + y) for px, py in rect(w + g, d + g)], z) for z, g in ((z0, 1.6), (z0 + (z1 - z0) * 0.4, 0.8), (z1, 0.2))])
+        for deg, L, e in faces:                                    # its great blocks, and the parapet along its edge
+            with k.at(x, y, 0, deg):
+                u = -L / 2 + 0.3
+                while u < L / 2 - 1.5:
+                    n = min(R.uniform(2.0, 4.2), L / 2 - 0.3 - u)
+                    t = R.randrange(3)
+                    k.box(st2, n - 0.2, 0.5, (z1 - z0) * 0.26, u + n / 2, -e / 2 - (0.42, 0.2, 0.02)[t], max(z0, 0) + (z1 - max(z0, 0)) * (0.05 + t * 0.32))
+                    u += n
+                k.box(wall, L, 0.5, 1.0, 0, -e / 2 + 0.3, z1)
+                k.box(roof, L + 0.3, 1.0, 0.3, 0, -e / 2 + 0.3, z1 + 1.0, bottom=True)
+    court(-14.2, -38, 17.2, -18, -4, 6, ((90, 20, 31.4), (270, 20, 31.4)))
+    court(-14.2, -47.2, 0.2, -37, -4, 6, ((0, 14.4, 10.2), (270, 10.2, 14.4)))
+    for i in range(14):
+        k.box(st2 if i % 2 else st, 10.6, 9.6 * (14 - i) / 14, 6 / 14, 5.8, -37.6 - 9.6 * (14 - i) / 28, i * 6 / 14)
+    k.box(st, 1.0, 9.6, 3.4, 11.4, -42.4)
+    k.panel(black, 3.6, 4.2, None, 0, -20.3, 6)
+    for x in (-2.2, 2.2):
+        k.box(wall2, 0.6, 1.0, 4.6, x, -20.2, 6)
+    k.box(roof, 6.6, 3.4, 0.5, 0, -20.6, 10.6, taper=0.8, bottom=True)
 
     def storey(w, d, z, h, band=black, nw=6, nd=7):
         """White plaster with a dark boarded skirt, and small paired windows."""
@@ -2276,13 +2516,13 @@ def great_wall():
 
 
 # ---------------------------------------------------------------- the lot
-LANDMARKS = [khufu, khafre, menkaure, giza_tombs, sphinx, taj, opera, harbour, burj_al_arab, marina_bay_sands, merlion, skytree, taipei101, oriental_pearl, hagia_sophia, blue_mosque, heaven, torii, dome_rock, wat_arun, osaka_castle, n_seoul, gateway, india_gate, hassan, petra, great_wall]
+LANDMARKS = [khufu, khafre, menkaure, giza_tombs, sphinx, taj, opera, harbour, burj_al_arab, marina_bay_sands, merlion, skytree, taipei101, oriental_pearl, hagia_sophia, blue_mosque, heaven, torii, dome_rock, wat_arun, angkor, osaka_castle, n_seoul, gateway, india_gate, hassan, petra, great_wall]
 
 
 def export():
     path = os.path.join(OUT, 'landmarks_east.glb')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_apply=True,
-                              export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7)
+                              export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7, export_draco_normal_quantization=8)
     print(f'EXPORTED {path} ({os.path.getsize(path) // 1024} KB)')
 
 

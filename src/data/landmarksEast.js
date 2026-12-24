@@ -30,6 +30,17 @@ export const LANDMARKS_EAST = [
   { id: 'skytree', name: 'Tokyo Skytree', lat: 35.710045, lon: 139.810715, clear: 14, heading: -6.7, far: 40000, flood: 0xbfe0ff, lit: 0.6, kit, solid: [[0, 0, 22, 0, 350]] },
   { id: 'taipei101', name: 'Taipei 101', lat: 25.033666, lon: 121.56481, clear: 30, heading: 1.2, far: 40000, flood: 0xd8fff0, lit: 0.45, kit, solid: [[0, 0, 54, 54, 112]] },
   { id: 'pearl', name: 'Oriental Pearl Tower', lat: 31.241893, lon: 121.495261, clear: 60, heading: -40, far: 30000, flood: 0xffc0dc, lit: 0.6, kit, solid: [[0, 0, 33, 0, 8], [0, 0, 13, 0, 120]] },
+  { id: 'hagiasophia', name: 'Hagia Sophia', lat: 41.008527, lon: 28.980048, clear: 58, also: [[-23.4, 62, 8], [65.7, 4.5, 8], [-62.6, 1.3, 5], [-29.5, -68.6, 5], [-13.8, -85.4, 5], [-51.7, -70, 5]], heading: 32.9, far: 12000, flood: 0xffd2a0, lit: 0.6, kit,
+    solid: [[0, 0, 77, 74, 17], [-48, 0, 19, 72, 9], [0, 0, 39.5, 45, 39], [-53.3, 39.4, 7.5, 7.5, 38], [-53.3, -32.9, 7.5, 7.5, 38], [52.7, 39.5, 7, 7, 37], [43.5, -33.1, 7.4, 7.4, 37], [-5.9, -85, 10.6, 0, 16], [11.9, -71.9, 11.8, 0, 16], [35.5, -76.2, 11.8, 0, 16]] },
   { id: 'bluemosque', name: 'Blue Mosque', lat: 41.0052525, lon: 28.9768845, clear: 52, also: [[-19.5, 17.2, 62]], heading: 132.6, far: 12000, flood: 0xffe6c4, lit: 0.6, kit,
     solid: [[0, 1, 66, 58, 8], [0, 0, 53.5, 53.5, 21], [0, 0, 32, 32, 32], [-28, -56, 8, 54, 10], [28, -56, 8, 54, 10], [-19, -79, 28, 8, 10], [19, -79, 28, 8, 10]] },
+  // (the hall stands on three round terraces the map leaves out; stairs climb them on the north and south)
+  { id: 'heaven', name: 'Temple of Heaven', lat: 39.88225, lon: 116.406622, clear: 10, grounds: 48, heading: 0, far: 10000, flood: 0xffe0b0, lit: 0.6, kit,
+    solid: [[0, 0, 44, 0, 2], [0, 0, 39, 0, 4], [0, 0, 33.5, 0, 6], [0, 0, 13.8, 0, 32],
+      ...[44, 39, 33.5].flatMap((r, i) => [-1, 1].flatMap((s) => [1.67, 1.33, 1, 0.67, 0.33].map((h, j) => [0, s * (r + 0.5 + j * 0.55), 8, 0.7, i * 2 + h])))] },
+  { id: 'torii', name: 'Itsukushima Torii', lat: 34.297296, lon: 132.318141, clear: 9, heading: -50, far: 8000, flood: 0xffc8a0, lit: 0.7, kit,
+    solid: [-1, 1].flatMap((s) => [[s * 5.4, 0, 1.7, 0, 13], [s * 5.4, -4.3, 0.9, 0, 9], [s * 5.4, 4.3, 0.9, 0, 9]]) },
+  { id: 'osaka', name: 'Osaka Castle', lat: 34.687373, lon: 135.525855, clear: 12, also: [[-8.1, -24.9, 5], [-1.2, -37.4, 5]], heading: 5.2, far: 12000, flood: 0xfff0d4, lit: 0.65, kit,
+    solid: [[0, 0, 36, 40, 14], [0, 0, 29.5, 33.5, 23], [0, 0, 16, 18, 45], [1.5, -28, 31.4, 20, 6], [-7, -42.1, 14.4, 10.2, 6],
+      ...Array.from({ length: 14 }, (_, i) => [5.8, -37.6 - (9.6 * (14 - i)) / 28, 10.6, (9.6 * (14 - i)) / 14, ((i + 1) * 6) / 14])] }, // (its front stair)
 ];
