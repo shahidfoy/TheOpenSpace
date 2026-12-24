@@ -631,7 +631,9 @@ function ownWidth(feats, k) {
     }
   });
   const W = new Map();
-  for (const [g, D] of G) { const near = D.filter((d) => d != null).sort((a, b) => a - b); if (near.length >= D.length * 0.3) W.set(g, near[near.length >> 1] / 2 - 0.1); }
+  // (a stub under a metre, cut off by the tile's edge, has no measurements at all: its width came out NaN, and the search
+  // along its cross-section never ended)
+  for (const [g, D] of G) { const near = D.filter((d) => d != null).sort((a, b) => a - b); if (near.length && near.length >= D.length * 0.3) W.set(g, near[near.length >> 1] / 2 - 0.1); }
   M.forEach((e, m) => { const w = W.get(find(m)); if (w != null) { const s = e[1]; e[1] = [Math.min(s[0], Math.max(LEAST, w)), s[1], s[2], s[0]]; } });
 }
 
