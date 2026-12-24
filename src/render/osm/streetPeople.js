@@ -355,7 +355,7 @@ function makeLook(w = {}) {
 const _B = new THREE.Matrix4(), _M = new THREE.Matrix4(), _J = new THREE.Matrix4(), _K = new THREE.Matrix4(), _R = new THREE.Matrix4();
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const WEAPON = new THREE.Color(0x2a2a30), GLASSES = new THREE.Color(0x1a1a20);
-const EYE = new THREE.Color(P.eyes), WOOD = new THREE.Color(0xe8e4dc), CHAIR = new THREE.Color(0x3a3d44);
+const EYE = new THREE.Color(P.eyes), WOOD = new THREE.Color(0x7a604a), CHAIR = new THREE.Color(0x3a3d44);
 const SHINE = new THREE.Color(0xffffff), CHAIN = new THREE.Color(0xb8bcc4), STRAP = new THREE.Color(0x1a1a1e);
 const _W = new THREE.Matrix4();
 const HAT_CODE = { cap: 1, beanie: 2, bucket: 3, beret: 4 }; // which hat the hair is tucked under (personLook.js)
