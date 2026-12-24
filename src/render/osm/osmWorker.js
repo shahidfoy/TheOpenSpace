@@ -207,7 +207,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
       }
       const b = nb++;
-      outlines.push({ P, x0, z0, x1, z1 });
+      outlines.push({ P, x0, z0, x1, z1, h: minH === 0 ? h : 0 });
       grid.add(b, x0, z0, x1, z1);
       sampleOff.push(samples.length);
       samples.push(outer.length - 1);
@@ -1760,6 +1760,20 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         let dx = pts[i * 2] - pts[i * 2 - 2], dz = pts[i * 2 + 1] - pts[i * 2 - 1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
         return { x: x - dz * side, z: z + dx * side, dx, dz, nx: -dz * side, nz: dx * side };
       };
+      // a single cable from the pole at P, through Q, on to the first house wall behind it (under its eaves). None within
+      // reach: no cable (it was tied to where a wall ought to be, and over a yard or a car park it ended in mid-air)
+      const span = (P, Q, y0, y1) => {
+        const dx = Q.x - P.x, dz = Q.z - P.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
+        for (let e = Math.max(0.5, L - 3); e < L + 9; e += 0.4) {
+          const x = P.x + ux * e, z = P.z + uz * e;
+          for (const i of bgrid.near(x, z)) {
+            const o = outlines[i];
+            if (x <= o.x0 || x >= o.x1 || z <= o.z0 || z >= o.z1 || !inPoly(x, z, o.P)) continue;
+            if (o.h > 3.6) spans.push(P.x, y0, P.z, x, Math.min(y1, o.h - 0.5), z);
+            return;
+          }
+        }
+      };
       if (polesHere || lampHere) {
         let prev = null;
         for (let d = 16, kk = 0; d < total - 4; d += 32, kk++) {
@@ -1774,9 +1788,9 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             const far = hw + (city ? sw : 2) + 0.4; // the far side: building faces across the street
             const n2 = 1 + (R() < 0.5 ? 1 : 0);
             for (let q = 0; q < n2; q++) {
-              if (R() < 0.6) { const Q = at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 14)), -side * far); spans.push(P.x, 8.9 - q * 0.5, P.z, Q.x, 5.2 + R() * 2.4, Q.z); }
+              if (R() < 0.6) span(P, at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 14)), -side * far), 8.9 - q * 0.5, 5.2 + R() * 2.4);
             }
-            if (R() < 0.75) { const Q = at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 10)), side * (off + 2.2)); spans.push(P.x, 8.6, P.z, Q.x, 4.6 + R() * 2, Q.z); }
+            if (R() < 0.75) span(P, at(Math.min(total - 1, Math.max(1, d + (R() - 0.5) * 10)), side * (off + 2.2)), 8.6, 4.6 + R() * 2);
           }
         }
       }
