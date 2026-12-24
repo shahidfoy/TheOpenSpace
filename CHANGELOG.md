@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-12-24
+
+### Fixed
+- **Shops beside a station platform keep their fronts.** A building that lines a platform (a station building, a row of shops) was opened 4 m back from the platform's edge and showed a plain wall there. The opening now reaches only a step past the platform's far side, and stays wide over the tracks.
+
 ## [0.22.1] - 2026-12-24
 
 ### Fixed
@@ -845,7 +850,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.2...HEAD
+[0.22.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.1...v0.22.2
 [0.22.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.20.0...v0.21.0
