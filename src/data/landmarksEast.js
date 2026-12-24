@@ -1,6 +1,8 @@
 // Landmarks of Asia, Africa, the Middle East and Oceania (the fields are explained in landmarks.js).
 // Models: blender/build_landmarks_east.py → public/models/landmarks_east.glb
 // Points and headings: measured on the buildings' own footprints in OpenStreetMap.
+import { GREAT_WALL } from './greatWall.js';
+
 const kit = 'landmarks_east.glb';
 // a pyramid's solid steps: the climb up it, ledge by ledge
 const steps = (base, h, n, x = 0, y = 0) => Array.from({ length: n }, (_, i) => { const w = base * (1 - i / n); return [x, y, w, w, (h * (i + 1)) / n]; });
@@ -38,6 +40,11 @@ export const LANDMARKS_EAST = [
   { id: 'heaven', name: 'Temple of Heaven', lat: 39.88225, lon: 116.406622, clear: 10, grounds: 48, heading: 0, far: 10000, flood: 0xffe0b0, lit: 0.6, kit,
     solid: [[0, 0, 44, 0, 2], [0, 0, 39, 0, 4], [0, 0, 33.5, 0, 6], [0, 0, 13.8, 0, 32],
       ...[44, 39, 33.5].flatMap((r, i) => [-1, 1].flatMap((s) => [1.67, 1.33, 1, 0.67, 0.33].map((h, j) => [0, s * (r + 0.5 + j * 0.55), 8, 0.7, i * 2 + h])))] },
+  { id: 'forbidden', name: 'Forbidden City', lat: 39.915895, lon: 116.390814, clear: 54, also: [[-2, 60, 14], [-38, 58, 5], [30, 60, 5], [-4, 125, 44], [2, -75, 16]], heading: -1.8, far: 12000, flood: 0xffe0b0, lit: 0.6, kit,
+    solid: [[0, -2, 133, 82, 2.9], [0, -2, 122, 72, 5.8], [0, -2, 104, 66, 8.7], [0, -40, 88, 74, 2.9], [0, -40, 77, 60, 5.8], [0, -40, 66, 40, 8.7],
+      [0, 60, 70, 62, 2.9], [0, 60, 58, 62, 5.8], [0, 60, 44, 66, 8.7], [0, 112, 133, 80, 2.9], [0, 112, 118, 70, 5.8], [0, 112, 108, 60, 8.7],
+      [0, 0, 59, 31.5, 22], [0, 64.5, 20.6, 20.6, 18], [0, 123.4, 45, 20.5, 20],
+      ...[[-58.5, -1], [141, 1]].flatMap(([y, d]) => Array.from({ length: 20 }, (_, i) => [0.6, y + d * (1.6 * i + 0.8), 26, 1.75, 8.7 - 0.435 * (i + 1)]))] },
   { id: 'torii', name: 'Itsukushima Torii', lat: 34.297296, lon: 132.318141, clear: 9, heading: -50, far: 8000, flood: 0xffc8a0, lit: 0.7, kit,
     solid: [-1, 1].flatMap((s) => [[s * 5.4, 0, 1.7, 0, 13], [s * 5.4, -4.3, 0.9, 0, 9], [s * 5.4, 4.3, 0.9, 0, 9]]) },
   { id: 'osaka', name: 'Osaka Castle', lat: 34.687373, lon: 135.525855, clear: 12, also: [[-8.1, -24.9, 5], [-1.2, -37.4, 5]], heading: 5.2, far: 12000, flood: 0xfff0d4, lit: 0.65, kit,
@@ -56,6 +63,12 @@ export const LANDMARKS_EAST = [
     solid: [[-13, 1, 217, 187, 4], [-157, 2, 37, 11, 2.6], [-157, 2, 17, 23, 2.6], [-131, 2, 22, 9, 2.4],
       ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([x, y]) => [[-13 + x * 52.5, 1 + y * 88, 97, 0.7, 10], [-13 + x * 103, 1 + y * 45, 0.7, 82, 10], [-7.5 + x * 30.5, 2 + y * 48.5, 55, 4.2, 16.5], [-7.5 + x * 57.5, 2 + y * 26, 4.2, 46, 16.5], [-0.5 + x * 25.2, 0.7 + y * 25.2, 9, 9, 40], [-90 + x, 2 + y * 68, 14, 6, 10]]),
       [-7.5, 2, 122, 104, 10.5], [-0.5, 0.7, 66, 66, 14.7], [-0.5, 0.7, 62, 62, 18.8], [-0.5, 0.7, 58, 58, 23], [0, 0, 12, 12, 56]] },
+  { id: 'hassan', name: 'Hassan II Mosque', lat: 33.608567, lon: -7.632742, clear: 30, also: [[-4.6, -63, 8], [-55.6, 6, 10], [58.2, -0.9, 10], [-9, -91.1, 5], [-5.8, -118.7, 5], [-60.8, -89.4, 5], [47.9, -85.7, 5], [141.9, -15, 5], [110.8, -40.8, 5], [120.4, -9, 10]], heading: 3.3, far: 25000, flood: 0xe6ffe8, lit: 0.55, kit,
+    solid: [[0, 0, 200, 96, 23], [0, 0, 183, 82, 38], [-1, -63.2, 25, 25, 160, -6, 45],
+      [-58.4, -67, 8.4, 25, 13.5], [53.7, -67, 9, 25, 13.5], [-30, -105, 63, 10, 13.5, -6, 28], [28.5, -104.5, 59, 10, 13.5, -6, -29.6], [-59, -90, 12, 20, 17], [54.5, -87, 12, 20, 17], [-1.5, -120, 20, 14, 17], [114.5, -3, 23, 86, 14.5], [126, -3, 40, 0, 14.5]] },
+  // (the restored stretch, North 8th tower and all: 2.9 km)
+  { id: 'greatwall', name: 'Great Wall at Badaling', lat: 40.356, lon: 116.017, clear: 0, also: GREAT_WALL.towers.map(([e, n]) => [e, n, 8]), bare: true, drape: true,
+    path: GREAT_WALL.path, level: GREAT_WALL.towers.map(([e, n, l]) => [e, n, l / 2 + 1]), wall: { width: 5.8, height: 6 }, heading: 0, far: 9000, flood: 0xffdca8, lit: 0.45, kit },
   { id: 'petra', name: 'The Treasury, Petra', lat: 30.322075, lon: 35.451526, clear: 5, heading: -111, far: 5000, flood: 0xffc890, lit: 0.6, kit, solid: [[0, 25, 26, 40, 54], [-37, 24, 48, 44, 45], [25, 22, 24, 40, 45], [0, 2.3, 26, 6.2, 4],
     ...Array.from({ length: 28 }, (_, i) => [1, -1.5 - 0.8 * i, 30, 1.6, 4 - 0.43 * (i + 1), -16])] }, // (the flight before it)
 ];
