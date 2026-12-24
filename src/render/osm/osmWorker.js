@@ -1352,6 +1352,25 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = []) {
     const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
     return (ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r && Math.abs(dx * tx + dz * tz) > 0.94 * Math.sqrt(L2);
   });
+  // the other track of a pair lies in the same paving: beside the road's middle one was flush and its neighbour, a metre
+  // outside the carriageway, stood on sleepers
+  let tracks = null;
+  const besidePaved = (x, z, tx, tz) => {
+    if (!tracks) {
+      tracks = new Map();
+      for (const [q, spec, geom] of feats) if (spec[1] === 1 && q.brunnel !== 'bridge' && inStreet(q)) for (const l of geom) for (let i = 1; i < l.length; i++) {
+        const g = [l[i - 1].x * k, l[i - 1].y * k, l[i].x * k, l[i].y * k];
+        for (let a = Math.floor((Math.min(g[0], g[2]) - 6) / CC); a <= Math.floor((Math.max(g[0], g[2]) + 6) / CC); a++) for (let b = Math.floor((Math.min(g[1], g[3]) - 6) / CC); b <= Math.floor((Math.max(g[1], g[3]) + 6) / CC); b++) {
+          const kk = a + ',' + b, c = tracks.get(kk); if (c) c.push(g); else tracks.set(kk, [g]);
+        }
+      }
+    }
+    return (tracks.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []).some(([ax, az, bx, bz]) => {
+      const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+      const qx = ax + dx * u, qz = az + dz * u, d2 = (qx - x) ** 2 + (qz - z) ** 2;
+      return d2 > 1 && d2 < 30 && Math.abs(dx * tx + dz * tz) > 0.96 * Math.sqrt(L2) && covered(qx, qz);
+    });
+  };
   const pavedRun = (pts, run, bridge, p) => {
     const n = run.length;
     if (bridge) { // (a tram on its own bridge keeps its deck and its bed)
@@ -1361,7 +1380,11 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = []) {
       }
       return new Uint8Array(n).fill(1);
     }
-    const on = Uint8Array.from(run, (_, i) => (covered(pts[i * 2], pts[i * 2 + 1]) ? 1 : 0));
+    const on = Uint8Array.from(run, (_, i) => {
+      const x = pts[i * 2], z = pts[i * 2 + 1], a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+      const tx = pts[b * 2] - pts[a * 2], tz = pts[b * 2 + 1] - pts[a * 2 + 1], l = Math.hypot(tx, tz) || 1;
+      return covered(x, z) || besidePaved(x, z, tx / l, tz / l) ? 1 : 0;
+    });
     for (let i = 0; i < n;) {
       if (on[i]) { i++; continue; }
       let j = i;
@@ -1988,6 +2011,8 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = []) {
       // and steepens to fit; with no room at all it's a wall again
       const openGround = (() => {
         const m = n >> 1, x = pts[m * 2], z = pts[m * 2 + 1], c = bgrid.c, seen = new Set();
+        // (the ramps of a landmark's bridge keep their masonry, however few houses stand by them)
+        if (hung.some((q) => Math.abs((x - q[0]) * q[2] - (z - q[1]) * q[3]) < q[4] + 150 && Math.abs((x - q[0]) * q[3] + (z - q[1]) * q[2]) < q[5])) return false;
         for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const k of bgrid.near(x + a * c, z + b * c)) seen.add(k);
         return seen.size < 8;
       })();

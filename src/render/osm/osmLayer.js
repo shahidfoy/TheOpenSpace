@@ -343,7 +343,8 @@ export class OsmLayer {
     if (!A) return;
     // (what this wrote into the tile's data last time goes back first: on finer ground a drop may be none)
     const was = rd.walled || [], now = (rd.walled = []);
-    for (const [i, kind, mg] of was) { rd.kind[i] = kind; rd.mg[i * 2 + 1] = mg; }
+    // (last first: a corner two slopes share was written down twice)
+    for (const [i, kind, mg] of was.reverse()) { rd.kind[i] = kind; rd.mg[i * 2 + 1] = mg; }
     const mark = (i) => now.push([i, rd.kind[i], rd.mg[i * 2 + 1]]);
     const gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S);
     const wet = (x, z) => wetAt(t.data.water, x / S, z / S);
