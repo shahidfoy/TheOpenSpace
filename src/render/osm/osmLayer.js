@@ -229,16 +229,18 @@ export class OsmLayer {
     }
     const need = new Float32Array(G * G);
     const cellOf = (x, z) => (Math.min(G - 1, Math.max(0, Math.floor(z / CELL) + 1))) * G + Math.min(G - 1, Math.max(0, Math.floor(x / CELL) + 1));
-    // (the terrain under a point, read between the corners of a cached 1 m lattice: neighbouring triangles share most of
-    // their samples. The nearest corner's own height is up to a metre out on a steep hill, and lifted every path there)
-    const memo = new Map();
+    // (the terrain under a point, read between the corners of a 2 m lattice, each looked up once: neighbouring triangles
+    // share most of their samples. The nearest corner's own height is up to a metre out on a steep hill, and lifted
+    // every path there)
+    const D = 2, M = Math.ceil(S / D) + 66, memo = new Float32Array(M * M).fill(NaN);
     const node = (i, j) => {
-      const k = i * 8192 + j;
-      let h = memo.get(k);
-      if (h === undefined) { h = this.ground(t.x, t.y, i / S, j / S); memo.set(k, h); }
-      return h;
+      const a = i + 32, b = j + 32;
+      if (a < 0 || b < 0 || a >= M || b >= M) return this.ground(t.x, t.y, (i * D) / S, (j * D) / S);
+      const h = memo[b * M + a];
+      return h === h ? h : (memo[b * M + a] = this.ground(t.x, t.y, (i * D) / S, (j * D) / S));
     };
     const gnd = (x, z) => {
+      x /= D; z /= D;
       const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j;
       return (node(i, j) * (1 - u) + node(i + 1, j) * u) * (1 - v) + (node(i, j + 1) * (1 - u) + node(i + 1, j + 1) * u) * v;
     };
