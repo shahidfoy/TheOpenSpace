@@ -1326,13 +1326,45 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   };
   const R = rng(S * 1000);
   const EL = elevate(feats, k);
+  // THE PEDESTRIAN STREETS (path/pedestrian: whole streets paved over): their stretches by cell, before anything is built
+  const PED = 3.6, isPed = (p) => p.class === 'path' && p.subclass === 'pedestrian';
+  const walkWays = [], pedWay = new Map(), pedSegs = new Map(); // (walkWays: every path on the ground, its vertices from .. to)
+  for (let fi = 0; fi < feats.length; fi++) {
+    if (!isPed(feats[fi][0]) || feats[fi][0].brunnel === 'bridge') continue;
+    feats[fi][2].forEach((line, li) => {
+      const W = { hw: PED, from: 0, to: 0, id: walkWays.length }, own = [];
+      let d = 0;
+      for (let i = 1; i < line.length; i++) {
+        const g = { W, ax: line[i - 1].x * k, az: line[i - 1].y * k, bx: line[i].x * k, bz: line[i].y * k, r0: d, r1: 0, total: 0 };
+        const L = Math.hypot(g.bx - g.ax, g.bz - g.az), m = Math.max(1, Math.ceil(L / CI)), seen = new Set(), o = CI * 0.75;
+        d = g.r1 = d + L;
+        own.push(g);
+        for (let q = 0; q <= m; q++) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+          const kk = cellOf(g.ax + (g.bx - g.ax) * q / m + a * o, g.az + (g.bz - g.az) * q / m + b * o);
+          if (seen.has(kk)) continue;
+          seen.add(kk);
+          const l = pedSegs.get(kk);
+          if (l) l.push(g); else pedSegs.set(kk, [g]);
+        }
+      }
+      for (const g of own) g.total = d;
+      walkWays.push(W); pedWay.set(fi * 4096 + li, W);
+    });
+  }
+  // is (x, z) on this stretch, `inset` m in from its edge (at the street's own two ends it stops square)
+  const onPed = (g, x, z, inset) => {
+    const ex = g.bx - g.ax, ez = g.bz - g.az, u = ((x - g.ax) * ex + (z - g.az) * ez) / (ex * ex + ez * ez || 1);
+    if ((u < 0 && g.r0 < 0.01) || (u > 1 && g.r1 > g.total - 0.01)) return -1;
+    const c = Math.max(0, Math.min(1, u));
+    return (g.ax + ex * c - x) ** 2 + (g.az + ez * c - z) ** 2 < (g.W.hw - inset) ** 2 ? g.r0 + (g.r1 - g.r0) * c : -1;
+  };
   for (let fi = 0; fi < feats.length; fi++) {
     const [p, spec, geom0] = feats[fi];
     let [hw, kd, cls] = spec;
     const geom = dense && kd === 2 && p.subclass !== 'pedestrian' ? freeRuns(geom0) : geom0;
     hw *= rampK(p);
     // pedestrian streets (Covent Garden, shopping lanes, station plazas) are whole streets paved over, not footpaths
-    if (p.class === 'path' && p.subclass === 'pedestrian') hw = 3.6;
+    if (p.class === 'path' && p.subclass === 'pedestrian') hw = PED;
     const oneway = !!p.oneway, bridge = p.brunnel === 'bridge';
     const totalLanes = oneway ? Math.max(1, Math.floor((2 * hw) / 3.1)) : 2 * Math.max(1, Math.floor(hw / 3.1));
     const flags = (oneway ? 1 : 0) + (region.americas ? 2 : 0) + (dense ? 4 : 0) + (region.asia ? 8 : 0);
@@ -1365,6 +1397,28 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         pts.splice(i * 2, 0, pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * u, pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * u);
         run.splice(i, 0, d); n++;
       };
+      // a pedestrian street's border stones stop where that side of it runs into another one (its paving goes on)
+      const PW = pedWay.get(fi * 4096 + li), inPed = [[], []];
+      if (PW) {
+        const at = (d, sd) => {
+          let i = 1; while (i < n - 1 && run[i] < d) i++;
+          const L = run[i] - run[i - 1] || 1, t = (d - run[i - 1]) / L, dx = (pts[i * 2] - pts[i * 2 - 2]) / L, dz = (pts[i * 2 + 1] - pts[i * 2 - 1]) / L;
+          const o = (sd ? -1 : 1) * (hw - 0.3), x = pts[i * 2 - 2] + dx * L * t - dz * o, z = pts[i * 2 - 1] + dz * L * t + dx * o;
+          return (pedSegs.get(cellOf(x, z)) || []).some((g) => g.W !== PW && onPed(g, x, z, 0.3) >= 0);
+        };
+        const cuts = [];
+        for (const sd of [0, 1]) {
+          let was = at(0, sd), from = was ? -1 : 0;
+          for (let d = 0.25; d <= total + 0.25; d += 0.25) {
+            const is = d <= total && at(d, sd);
+            if (is === was) continue;
+            if (is) from = d; else inPed[sd].push([from, d > total ? total + 1 : d - 0.25]);
+            cuts.push(is ? [d - 0.35, d] : [d - 0.25, d + 0.1]);
+            was = is;
+          }
+        }
+        for (const c of cuts) for (const d of c) insertAt(d);
+      }
       // this carriageway in the at-grade road network (bridges and paths aren't)
       const C = kd === 0 && !bridge ? cw[cwId.get(fi * 4096 + li)] : null;
       const rdrop = C ? 0.0025 * Math.min(C.cls, 8.5) + 0.0006 * C.level : 0; // the more important road on top
@@ -1487,7 +1541,10 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags);
             const [d0, d1] = jnAt(pc, i);
             jn.push(d0, d1, d0, d1);
-            if (kindV === 0 && prof) { const P = prof[i], a = P[0] || (P[4] ? -1 : 0), b = P[1] || (P[5] ? -1 : 0); mg.push(a, b, a, b); } else mg.push(0, 0, 0, 0);
+            if (kindV === 0 && prof) { const P = prof[i], a = P[0] || (P[4] ? -1 : 0), b = P[1] || (P[5] ? -1 : 0); mg.push(a, b, a, b); } else if (PW) {
+              const f = (sd) => (inPed[sd].some(([a, b]) => run[i] > a - 0.02 && run[i] < b + 0.02) ? 1 : 0), a = f(0), b = f(1);
+              mg.push(a, b, a, b);
+            } else mg.push(0, 0, 0, 0);
             if (i > pc.i0) { const q = s + (i - 1 - pc.i0) * 2; if (w0 > w1) into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); else into.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
           }
         }
@@ -1630,6 +1687,12 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           }
         }
       }
+      let own = null;
+      if (kd === 2 && !bridge && !(up > 0.15)) {
+        own = PW || { hw, from: 0, to: 0, id: walkWays.length };
+        if (!PW) walkWays.push(own);
+        own.from = kind.length;
+      }
       const roadS = ribbon(hw, -hw, kd, idx, [0, 1]);
       if (bridge && rz) {
         for (let i = 0; i < n * 2; i++) deck.push(c0 + i, LI, i >> 1);
@@ -1704,6 +1767,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         } else if (kd === 2) cap(-hw, hw, 0.035, 2, 1.0, PATH_EDGE, PATH_EDGE);
         else cap(-hw, hw, kd === 0 ? rdrop : 0.035, kd === 0 ? kd : 3, kd === 0 ? 1.6 : 1.0);
       }
+      if (own) own.to = kind.length;
       if (C) Object.assign(C, { pts, run, total, rawS, walked, rdv: [cls, hw, totalLanes, flags] });
       // remember the junctions this carriageway meets (ends on a shared node, or passes through one)
       if (kd === 0) for (let i = 0; i < line.length; i++) {
@@ -1907,6 +1971,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     if (l) l.push(J); else fills.set(kk, [J]);
   }
   const under = (x, z) => {
+    if (way && pedAt(x, z, way)) return true;
     const kk = cellOf(x, z);
     for (const s of segs.get(kk) || []) {
       const ex = s.bx - s.ax, ez = s.bz - s.az, u = ((x - s.ax) * ex + (z - s.az) * ez) / (ex * ex + ez * ez || 1);
@@ -1917,6 +1982,21 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     for (const J of fills.get(kk) || []) if ((J.x - x) ** 2 + (J.z - z) ** 2 < (J.hw - IN) ** 2) return true;
     return false;
   };
+  // Where pedestrian streets and paths meet, only one of them is drawn: both lay at one height, and the paving and the
+  // border stones of the one flickered through the other. A path gives way to a street, a street that ends to the one
+  // that runs on past it, else the later one to the earlier
+  const END = 4.5, pedAt = (x, z, W) => {
+    let mine = null, best = null;
+    for (const g of pedSegs.get(cellOf(x, z)) || []) {
+      const d = onPed(g, x, z, g.W === W ? -0.5 : IN);
+      if (d < 0) continue;
+      const rank = (d < END || d > g.total - END ? 1e6 : 0) + g.W.id;
+      if (g.W === W) mine = mine === null ? rank : Math.min(mine, rank);
+      else best = best === null ? rank : Math.min(best, rank);
+    }
+    return best !== null && (W.hw <= 2 || (mine ?? 1e6 + W.id) > best);
+  };
+  let way = null; // (the path whose triangle is being looked at)
   const known = new Uint8Array(kind.length); // (each vertex is in half a dozen triangles: 1 not under, 2 under)
   const underV = (v) => {
     if (v >= known.length) return under(pos.a[v * 3], pos.a[v * 3 + 2]);
@@ -1934,7 +2014,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   };
   {
     // (one partly under is split until its pieces are under 3 m, and those under go)
-    const out = [], mids = new Map(), ATT = [[pos, 3], [uv, 2], [geo, 2], [kind, 1], [rd, 4], [jn, 2], [drop, 1], [rise, 1], [rc, 1], [mg, 2]];
+    let out = [];
+    const mids = new Map(), ATT = [[pos, 3], [uv, 2], [geo, 2], [kind, 1], [rd, 4], [jn, 2], [drop, 1], [rise, 1], [rc, 1], [mg, 2]];
     const mid = (a, b) => {
       const kk = a < b ? a * 4194304 + b : b * 4194304 + a;
       let m = mids.get(kk);
@@ -1953,16 +2034,26 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       if (!n || !big) {
         out.push(a, b, c);
         // (its corners under the road go down another few centimetres: nobody sees them there, and it stays under)
-        if (n && kind.a[a] < 3.5) for (const v of [a, b, c]) if (drop.a[v] < 0.1 && underV(v)) drop.a[v] = 0.1;
+        const low = way ? 0.05 : 0.1; // (a path under a path only a little, or the ground comes through)
+        if (n && kind.a[a] < 3.5) for (const v of [a, b, c]) if (drop.a[v] < low && underV(v)) drop.a[v] = low;
         return;
       }
       if (m === ab) { const e = mid(a, b); put(a, e, c, d + 1); put(e, b, c, d + 1); }
       else if (m === bc) { const e = mid(b, c); put(a, b, e, d + 1); put(a, e, c, d + 1); }
       else { const e = mid(c, a); put(a, b, e, d + 1); put(e, b, c, d + 1); }
     };
-    const W = walk.a;
-    for (let i = 0; i < W.length; i += 3) put(W[i], W[i + 1], W[i + 2], 0);
+    const wayOf = new Int32Array(known.length);
+    for (const w of walkWays) wayOf.fill(w.id + 1, w.from, w.to);
+    const W = walk.a, I = idx.a;
+    for (let i = 0; i < W.length; i += 3) { way = walkWays[wayOf[W[i]] - 1] || null; put(W[i], W[i + 1], W[i + 2], 0); }
     walk.a = out;
+    // (the paths' own surfaces are among the roads')
+    out = [];
+    for (let i = 0; i < I.length; i += 3) {
+      way = walkWays[wayOf[I[i]] - 1] || null;
+      if (way) put(I[i], I[i + 1], I[i + 2], 0); else out.push(I[i], I[i + 1], I[i + 2]);
+    }
+    idx.a = out; way = null;
   }
   lines.plazas = plazas;
   const walkCount = walk.length;

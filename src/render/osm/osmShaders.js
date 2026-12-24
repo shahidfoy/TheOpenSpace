@@ -916,7 +916,7 @@ void roadDry(inout vec3 alb) {
     float rb = hh(floor(b));
     vec3 sett = mix(vec3(0.66, 0.58, 0.54), vec3(0.58, 0.56, 0.58), step(0.55, rb)) * (0.92 + 0.14 * hh(floor(b) + 3.7));
     sett = mix(sett, vec3(0.62, 0.6, 0.58), 1.0 - fade) * (1.0 - 0.22 * jt * fade);
-    float edge = step(hw - 0.6, abs(x));
+    float edge = step(hw - 0.6, abs(x)) * step(x < 0.0 ? vMg.x : vMg.y, 0.5); // (none where that side runs into another such street)
     vec3 stone = vec3(0.76, 0.75, 0.72) * (1.0 - 0.15 * band(fract(along / 0.9), 0.0, 0.04, fwa / 0.9));
     alb = pow(mix(sett, stone, edge), vec3(2.2));
     rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
