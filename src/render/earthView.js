@@ -1807,8 +1807,9 @@ export class EarthView {
     }
     return null;
   }
-  // is (x, z) out in the open: under no building, and m metres clear of every wall?
+  // is (x, z) out in the open: under no building, m metres clear of every wall, and not nose to a tree or a vending machine?
   openAt(x, z, m) {
+    if (this.osm.postsNear(x, z, 0.9, []).length) return false;
     return !this.osm.collidersNear(x, z, m).some((b) => {
       const P = b.poly;
       if (insideRing(P, x, z)) return true;
