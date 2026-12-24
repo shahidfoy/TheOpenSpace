@@ -1111,7 +1111,10 @@ export class Railways {
   // what is open in a surface station (hallCut.js): over each platform and the tracks beside it, and along those tracks
   // for as far again as a station building may reach past the platform's end
   hallsOf(tracks, floors) {
-    const out = floors.map((f) => openHall(f.P, f.N, f.y, f.lo - 4.2, f.hi + 4.2)), n = out.length, PAST = 60;
+    // (4.2 m past the platform's edge on its track's side, over the track; on its far side only a step, so a building
+    // that lines the platform keeps its own shopfronts)
+    const EDGE = 0.6, wide = (f) => Math.abs(f.lo) < Math.abs(f.hi) ? [f.lo - 4.2, f.hi + EDGE] : [f.lo - EDGE, f.hi + 4.2];
+    const out = floors.map((f) => openHall(f.P, f.N, f.y, ...wide(f))), n = out.length, PAST = 60;
     if (!n) return out;
     for (const T of tracks) {
       if (T.tunnel || T.sub === 'monorail' || T.sub === 'tram') continue;
