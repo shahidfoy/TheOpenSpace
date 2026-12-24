@@ -2176,6 +2176,9 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
     const P = (along, out) => [s.x + tx * along + s.nx * out, s.z + tz * along + s.nz * out];
     const put = (type, along, out, rot, r, seed, dy) => { const [x, z] = P(along, out); return place(type, x, z, rot, r, seed, dy); };
     const clearOut = (along, out) => { const [x, z] = P(along, out); lift(x, z); return !road && !inside(x, z); };
+    // room for a café table and its two chairs out front (streetLife), off the carriageway: where the road runs right by
+    // the wall they stood among the cars
+    if (s.awning) s.table = [-0.95, 0, 0.95].every((o) => clearOut(o, 1.75) && clearOut(o, 2.1));
     const face = Math.atan2(s.nx, s.nz), w = s.w || 2.4;
     const food = FOOD.has(s.cls);
     // a deep fabric awning over the shop's glass: modules of 2.4 m side by side (Asian food shops, cafés,

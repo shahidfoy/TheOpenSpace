@@ -121,7 +121,7 @@ export class StreetLife {
       if (!signs) continue;
       t.mesh.updateMatrixWorld(true);
       signs.forEach((sg, i) => {
-        if (!sg.awning) return;
+        if (!sg.awning || sg.table === false) return; // (no room between the wall and the road)
         v.set(sg.x + sg.nx * 1.75, 0, sg.z + sg.nz * 1.75).applyMatrix4(t.mesh.matrixWorld);
         const d = Math.hypot(v.x - x, v.z - z);
         if (d > 220) return;
