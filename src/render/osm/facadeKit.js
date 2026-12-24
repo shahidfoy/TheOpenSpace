@@ -30,6 +30,7 @@ const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_
 // ivy climbing the walls (4 m and 9 m stock patches) and vines spilling from the roof edges (src/render/veg)
 const IVY = { ivy_c4: { cap: 700, h: 4, kind: 'climb' }, ivy_c9: { cap: 500, h: 9, kind: 'climb' }, ivy_drape: { cap: 600, h: 6, kind: 'drape' } };
 let ivyGeo = null;
+const TALL = new Set([5, 24, 27, 28, 36, 38]); // (osmWorker.js IT)
 const GLOW = new Set(['sf_frame', 'corridor']); // pieces with lit parts (the fascia's strip and downlights, corridor lights)
 const QSCALE = { low: 0.4, mobile: 0.35, high: 0.7, ultra: 1 }; // the share of each pool used, by the quality setting
 const SHADOW = new Set(['fescape_a', 'fescape_b']); // (balcony shadows would cost a second pass over thousands)

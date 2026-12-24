@@ -218,10 +218,19 @@ function buildings(layer, S, region, pois, skip, streets, worship) {
     }
   }
   const raised = parts.filter((q) => q.m > 0 && !q.hide), grounded = parts.filter((q) => !(q.m > 0) && !q.hide);
+  const middle = (r) => { let x = 0, y = 0; for (let i = 1; i < r.length; i++) { x += r[i].x; y += r[i].y; } return [x / (r.length - 1), y / (r.length - 1)]; };
   const standsUnder = (r, h) => {
-    const on = (q) => ringHas(r, q.x / k, q.z / k);
+    const [rx, rz] = middle(r), on = (q) => ringHas(r, q.x / k, q.z / k) || ringHas(q.ring, rx, rz);
     return raised.some((q) => Math.abs(q.m - h) < 1.5 && on(q)) && !raised.some((q) => q.m < h - 3 && q.h > h - 3 && on(q)) && !grounded.some((q) => q.h > h - 3 && on(q));
   };
+  // (some have nothing mapped under them at all, or only a podium that is hidden: a big tower that starts a few floors up
+  // over open ground, no street under it, is drawn down to the ground)
+  const footed = new Set();
+  for (const q of raised) {
+    if (q.m > 20 || q.h - q.m < 25 || q.area < 200) continue;
+    const under = (o) => o !== q && o.m < q.m - 1 && o.h > q.m - 1.5 && (ringHas(o.ring, q.x / k, q.z / k) || ringHas(q.ring, o.x / k, o.z / k));
+    if (!grounded.some(under) && !raised.some(under) && streets.near(q.x, q.z) > 9) footed.add(q.ring);
+  }
   const churches = findChurches(parts, worship, shopAt, region, k);
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
@@ -261,7 +270,7 @@ function buildings(layer, S, region, pois, skip, streets, worship) {
       const R = rng(hash);
       // height: OpenMapTiles fills unmapped buildings with 5 m; give those a believable storey count instead
       let h = +p.render_height || 0;
-      const minH = +p.render_min_height || 0;
+      const minH = footed.has(outer) ? 0 : +p.render_min_height || 0;
       if (h <= 5.01 && minH === 0) h = area < 260 ? 6 + R() * 2.5 : area < 1500 ? 9 + Math.floor(R() * 4) * 3 : 8 + R() * 5;
       // a church, a mosque or an old European tower: stone, whatever its height says (findChurches)
       const px = cx * k, pz = cy * k;
