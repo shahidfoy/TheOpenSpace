@@ -1850,11 +1850,17 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   // ribbon ends don't leave wedge-shaped holes; and a pavement disc under it at city corners, so the kerb turns the
   // corner instead of stopping short
   const disc = (J, R, kindV, into, uIn, uOut, lower) => {
-    const s = pos.length / 3, M = 18;
+    // (a pavement's in rings a couple of metres wide: one flat fan 10 m across stood out of the ground on a hill, and
+    // the part of it under the roads can be left out: see coveredWalk)
+    const s = pos.length / 3, M = kindV === 3 ? 24 : 18, K = kindV === 3 ? Math.max(1, Math.round(R / 2.5)) : 1;
     const put = (x, z, u) => { pos.push(x, 0, z); uv.push(u, 0); geo.push(x / S, z / S); kind.push(kindV); rd.push(J.cls, kindV === 3 ? R : J.hw, J.lanes, J.flags); jn.push(0, 0); drop.push(lower); rise.push(0); rc.push(-1); mg.push(0, 0); };
     put(J.x, J.z, uIn);
-    for (let m = 0; m < M; m++) { const a = (m / M) * Math.PI * 2; put(J.x + Math.cos(a) * R, J.z + Math.sin(a) * R, uOut); }
+    for (let q = 1; q <= K; q++) for (let m = 0; m < M; m++) { const a = (m / M) * Math.PI * 2, r = R * q / K; put(J.x + Math.cos(a) * r, J.z + Math.sin(a) * r, uIn + (uOut - uIn) * q / K); }
     for (let m = 0; m < M; m++) into.push(s, s + 1 + ((m + 1) % M), s + 1 + m);
+    for (let q = 1; q < K; q++) for (let m = 0; m < M; m++) {
+      const a = s + 1 + (q - 1) * M + m, b = s + 1 + (q - 1) * M + ((m + 1) % M);
+      into.push(a, b, a + M, b, b + M, a + M);
+    }
   };
   for (const J of nodes.values()) {
     if (J.bridge) continue;
@@ -1891,6 +1897,72 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     for (let i = 0; i + 1 < v.length / 4; i++) t.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2);
     const W = L.cls <= M.cls ? L : M;
     flat(v, t, 0, idx, 0.026, W.rdv, 0.5);
+  }
+  // PAVEMENT UNDER THE ROADS: where pavements, corners and paths run on under a carriageway they lie only a few
+  // centimetres down, and on a hill, where the two are draped at different points, they came up through the asphalt as
+  // patches of paving on the crossings. What lies wholly under a road or a junction's fill isn't drawn at all
+  const IN = 0.05, fills = new Map(); // (IN: this far in from the road's edge)
+  for (const J of nodes.values()) if (!J.bridge) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const kk = cellOf(J.x + a * CI, J.z + b * CI), l = fills.get(kk);
+    if (l) l.push(J); else fills.set(kk, [J]);
+  }
+  const under = (x, z) => {
+    const kk = cellOf(x, z);
+    for (const s of segs.get(kk) || []) {
+      const ex = s.bx - s.ax, ez = s.bz - s.az, u = ((x - s.ax) * ex + (z - s.az) * ez) / (ex * ex + ez * ez || 1);
+      if ((u < 0 && !s.capA) || (u > 1 && !s.capB)) continue;
+      const c = Math.max(0, Math.min(1, u)), r = cw[s.id].hw - IN;
+      if ((s.ax + ex * c - x) ** 2 + (s.az + ez * c - z) ** 2 < r * r) return true;
+    }
+    for (const J of fills.get(kk) || []) if ((J.x - x) ** 2 + (J.z - z) ** 2 < (J.hw - IN) ** 2) return true;
+    return false;
+  };
+  const known = new Uint8Array(kind.length); // (each vertex is in half a dozen triangles: 1 not under, 2 under)
+  const underV = (v) => {
+    if (v >= known.length) return under(pos.a[v * 3], pos.a[v * 3 + 2]);
+    return (known[v] ||= under(pos.a[v * 3], pos.a[v * 3 + 2]) ? 2 : 1) === 2;
+  };
+  // how much of a triangle is under them, of 7 points: 0 none, 7 all of it
+  const coveredWalk = (a, b, c, big) => {
+    const k = kind.a[a];
+    if (k < 1.5 || k > 4.5 || rise.a[a] || rise.a[b] || rise.a[c]) return 0;
+    const n = underV(a) + underV(b) + underV(c);
+    if (n < 3 && !big) return n; // (too small to split: some of it shows, so it stays)
+    const P = pos.a, ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2];
+    return n + under((ax + bx + cx) / 3, (az + bz + cz) / 3)
+      + under((ax + bx) / 2, (az + bz) / 2) + under((bx + cx) / 2, (bz + cz) / 2) + under((cx + ax) / 2, (cz + az) / 2);
+  };
+  {
+    // (one partly under is split until its pieces are under 3 m, and those under go)
+    const out = [], mids = new Map(), ATT = [[pos, 3], [uv, 2], [geo, 2], [kind, 1], [rd, 4], [jn, 2], [drop, 1], [rise, 1], [rc, 1], [mg, 2]];
+    const mid = (a, b) => {
+      const kk = a < b ? a * 4194304 + b : b * 4194304 + a;
+      let m = mids.get(kk);
+      if (m === undefined) {
+        mids.set(kk, (m = kind.length));
+        for (const [B, n] of ATT) for (let i = 0; i < n; i++) B.a.push((B.a[a * n + i] + B.a[b * n + i]) / 2);
+      }
+      return m;
+    };
+    const L2 = (a, b) => (pos.a[a * 3] - pos.a[b * 3]) ** 2 + (pos.a[a * 3 + 2] - pos.a[b * 3 + 2]) ** 2;
+    const put = (a, b, c, d) => {
+      const ab = L2(a, b), bc = L2(b, c), ca = L2(c, a), m = Math.max(ab, bc, ca);
+      const big = m > 7 && d < 9 && kind.a[a] < 3.5 && Math.max(drop.a[a], drop.a[b], drop.a[c]) <= ROAD_SKIRT;
+      const n = coveredWalk(a, b, c, big);
+      if (n === 7) return;
+      if (!n || !big) {
+        out.push(a, b, c);
+        // (its corners under the road go down another few centimetres: nobody sees them there, and it stays under)
+        if (n && kind.a[a] < 3.5) for (const v of [a, b, c]) if (drop.a[v] < 0.1 && underV(v)) drop.a[v] = 0.1;
+        return;
+      }
+      if (m === ab) { const e = mid(a, b); put(a, e, c, d + 1); put(e, b, c, d + 1); }
+      else if (m === bc) { const e = mid(b, c); put(a, b, e, d + 1); put(a, e, c, d + 1); }
+      else { const e = mid(c, a); put(a, b, e, d + 1); put(e, b, c, d + 1); }
+    };
+    const W = walk.a;
+    for (let i = 0; i < W.length; i += 3) put(W[i], W[i + 1], W[i + 2], 0);
+    walk.a = out;
   }
   lines.plazas = plazas;
   const walkCount = walk.length;
