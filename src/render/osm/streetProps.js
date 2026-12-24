@@ -444,6 +444,7 @@ export class StreetProps {
         for (let k = count(v * area); k > 0; k--) {
           const x = x0 + R() * step, z = z0 + R() * step;
           if (!clear(x, z) || wet(x, z)) continue;
+          if (hab !== 'grass' && env.open?.some((o) => (x - o[0]) ** 2 + (z - o[1]) ** 2 < o[2] ** 2)) continue; // (a landmark's open ground)
           const sp = speciesFor(ctx, y, hab, R(), bloom);
           if (sp) out.push(sp, x, z, R() * 6.28, 0.75 + R() * 0.5, R());
         }

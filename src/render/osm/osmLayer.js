@@ -922,7 +922,7 @@ export class OsmLayer {
     const S = t.S, { b, rd } = t.data;
     // the wild ground for the vegetation: the city mask and the satellite photo's colour (vegetation.js)
     const q = this.view.app?.quality || 'ultra';
-    const env = { S, urban: t.data.urban, water: t.data.water, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
+    const env = { S, urban: t.data.urban, water: t.data.water, open: t.data.open, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
       color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
     const props = yield* this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
@@ -1299,13 +1299,31 @@ export class OsmLayer {
       return { ...L.deck, x: (((L.lon + 180) / 360) * N - t.x) * S, z: ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N - t.y) * S, s: Math.sin(a), c: Math.cos(a), g: this.view.groundHeight(L.lat, L.lon) ?? 0 };
     }).filter((d) => Math.abs(d.x - S / 2) < S * 1.5 && Math.abs(d.z - S / 2) < S * 1.5);
     if (!D.length) return null;
-    return (x, z) => {
+    // for one road line (its points P): the way to look up a point of it. Where the bridge says how `wide` its deck is,
+    // only the roads that keep to it all the way: not the expressways that pass under its ends. A footway down the
+    // middle goes up on the bridge's raised walkway, if it has one
+    return (P) => {
+      const on = [];
       for (const d of D) {
-        const dx = x - d.x, dz = z - d.z, y = dx * d.s - dz * d.c;
-        if (Math.abs(dx * d.c + dz * d.s) > 30 || Math.abs(y) > d.half + 80) continue;
-        return [d.g + d.h(Math.max(-d.half, Math.min(d.half, y))), Math.min(1, (d.half + 80 - Math.abs(y)) / 80)];
+        let most = 0, sum = 0, n = 0;
+        for (let i = 0; i < P.length; i += 2) {
+          const dx = P[i] - d.x, dz = P[i + 1] - d.z;
+          if (Math.abs(dx * d.s - dz * d.c) > d.half + 80) continue;
+          const off = Math.abs(dx * d.c + dz * d.s);
+          most = Math.max(most, off); sum += off; n++;
+        }
+        if (n && (!d.wide || most < d.wide)) on.push([d, d.walk && sum / n < 3 ? d.walk : null]);
       }
-      return null;
+      if (!on.length) return null;
+      return (x, z) => {
+        for (const [d, walk] of on) {
+          const dx = x - d.x, dz = z - d.z, y = dx * d.s - dz * d.c;
+          if (Math.abs(dx * d.c + dz * d.s) > 30 || Math.abs(y) > d.half + 80) continue;
+          const at = Math.max(-d.half, Math.min(d.half, y));
+          return [d.g + d.h(at), Math.min(1, (d.half + 80 - Math.abs(y)) / 80), walk ? walk(at) : 0];
+        }
+        return null;
+      };
     };
   }
 
@@ -1388,9 +1406,10 @@ export class OsmLayer {
       const deckAt = this.landmarkDeck(t, S);
       for (const L of rd.lines) {
         if (!L.riseY) continue;
+        const lineAt = L.ex && deckAt?.(L.pts);
         for (let i = 0; i < L.riseY.length; i++) {
           // (on a landmark's bridge the road lies on that bridge's own deck, whatever it stood at before)
-          const D = L.ex && deckAt?.(L.pts[i * 2], L.pts[i * 2 + 1]);
+          const D = lineAt?.(L.pts[i * 2], L.pts[i * 2 + 1]);
           if (D) {
             const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S, g = this.ground(t.x, t.y, u, v), r = L.rise[i] * (K.get(L.comp) || 0);
             const y = g + r + L.ex[i] + (r > 0.05 ? (smooth(u, v) - g) * Math.min(1, r / 3) : 0), d = (D[0] - y) * D[1];
@@ -1419,7 +1438,8 @@ export class OsmLayer {
         const cnt = L.pts.length, v0 = L.v0; // 2 vertices per point
         const a = pos[v0 * 3 + 1], z = pos[(v0 + cnt - 1) * 3 + 1];
         for (let i = 0; i < cnt; i++) { const k = Math.floor(i / 2) / Math.max(1, cnt / 2 - 1); pos[(v0 + i) * 3 + 1] = Math.max(pos[(v0 + i) * 3 + 1], a + (z - a) * k); }
-        if (deckAt) for (let i = 0; i < cnt; i++) { const p = (v0 + i) * 3, D = deckAt(pos[p], pos[p + 2]); if (D) pos[p + 1] += (D[0] + 0.15 - pos[p + 1]) * D[1]; } // (a footway along a landmark's bridge)
+        const lineAt = deckAt?.(L.pts);
+        if (lineAt) for (let i = 0; i < cnt; i++) { const p = (v0 + i) * 3, D = lineAt(pos[p], pos[p + 2]); if (D) pos[p + 1] += (D[0] + D[2] + 0.15 - pos[p + 1]) * D[1]; } // (a footway along a landmark's bridge)
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));

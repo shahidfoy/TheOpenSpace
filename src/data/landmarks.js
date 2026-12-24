@@ -15,8 +15,10 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //            and y to its back before the heading turns it (depth 0: a round one, width its radius); a sixth number is
 //            the height its underside hangs at
 //   open     no trees within this many metres: open ground round it (Stonehenge's plain)
+//   plain    the buildings within this many metres carry no posters, graffiti or stickers
 //   deck     a bridge that carries the map's own road: { half, h(y) }, the road's height above the landmark's foot y
-//            metres along it (its y runs along the road), out to half either way
+//            metres along it (its y runs along the road), out to half either way. wide: only the roads that keep
+//            within that many metres of its middle; walk(y): a walkway down the middle, this much above the road
 //   drape    laid over the ground: every part rises and falls with the terrain under it (walls over hills, rows of tombs)
 //   kit      the model file it is in (public/models), when not landmarks.glb: one per region, loaded on arrival
 export const LANDMARKS = [

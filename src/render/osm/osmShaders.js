@@ -668,7 +668,7 @@ void facade(inout vec3 alb) {
   gw *= 1.0 - iron;
   // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
   // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city.
-  if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top) {
+  if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top && fl < 127.5) { // (128: beside a monument, plain)
     float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
     bool bare = win < 0.5 || noWin;
     float mv = fwidth(vg);

@@ -97,6 +97,16 @@ export class Landmarks {
       m.frustumCulled = false; // (the shader bends it with the Earth's curve: its own bounds don't know that)
       g.add(m);
     }
+    // parts too fine to draw from afar (a suspension bridge's hangers break up into dots): <id>_near is drawn close
+    // to, the sparser and stouter <id>_far from further off, neither from miles away
+    it.fine = ['near', 'far'].map((k) => {
+      const F = this.kits[it.L.kit || KIT][`${it.L.id}_${k}`]?.base;
+      if (!F) return null;
+      const m = new THREE.Mesh(F, it.mat);
+      m.frustumCulled = m.visible = false;
+      g.add(m);
+      return m;
+    });
     g.rotation.y = -it.L.heading * D2R;
     this.layer.group.add(g);
     it.g = g;
@@ -179,6 +189,12 @@ export class Landmarks {
         if (L.drape) this.drape(it);
       }
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
+      if (it.fine[0]) { // (from the nearest point of a long bridge, not from its middle)
+        const e = (lon - L.lon) * 111195 * cl, n = (lat - L.lat) * 111195, s = Math.sin(L.heading * D2R), c = Math.cos(L.heading * D2R);
+        const half = L.deck?.half ?? 0, along = e * s + n * c, off = Math.hypot(e * c - n * s, Math.max(0, Math.abs(along) - half));
+        it.fine[0].visible = off < 220;
+        if (it.fine[1]) it.fine[1].visible = off >= 220 && off < 3000;
+      }
       screens ||= !!this.kits[file][L.id]?.screen && d < 1500;
     }
     if (screens && this.feed) this.feed.update(dt, hour);
