@@ -815,7 +815,9 @@ float lampPools() {
 // the estimated pools are only for the distance, beyond the real lamps the view tracks
 float farPools() { return smoothstep(55.0, 75.0, vDist); }
 void roadDry(inout vec3 alb) {
-  float cls = vRd.x, hw = vRd.y, lanes = vRd.z, fl = vRd.w;
+  // (whole numbers, the same at every corner, but interpolated they come out a hair off: 3.99999 for 4 flipped the
+  // flags and the hashes below from pixel to pixel, a black speckle over the asphalt and holes in its paint)
+  float cls = floor(vRd.x + 0.5), hw = vRd.y, lanes = floor(vRd.z + 0.5), fl = floor(vRd.w + 0.5);
   bool oneway = mod(fl, 2.0) > 0.5, am = mod(floor(fl / 2.0), 2.0) > 0.5, dense = mod(floor(fl / 4.0), 2.0) > 0.5, asia = fl > 7.5;
   float along = vRUv.y;
   float kd = floor(vKind + 0.5);
