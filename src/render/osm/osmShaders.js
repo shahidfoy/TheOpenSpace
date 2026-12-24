@@ -824,6 +824,14 @@ void roadDry(inout vec3 alb) {
   float k = floor(along / 32.0);
   bool poles = (asia || am) && cls > 3.5 && cls < 6.5;
   bool lamps = (dense && cls < 5.5) || cls < 2.5 || poles;
+  if (kd > 4.5) { // ---- a raised road's earth bank, out in the open: rough mown grass, worn paler near the top
+    vec2 gq = vPw.xz + vec2(vPw.y * 0.8, -vPw.y * 0.6); // (the slope's own surface, not its plan: no streaks down it)
+    float gn = vn(gq * 0.45) * 0.6 + vn(gq * 2.3) * 0.4;
+    vec3 grass = mix(vec3(0.3, 0.37, 0.19), vec3(0.4, 0.45, 0.24), gn);
+    grass = mix(grass, vec3(0.48, 0.45, 0.33), 0.35 * smoothstep(0.65, 0.9, vn(gq * 0.12 + 7.0))); // dry patches
+    alb = pow(grass * (0.92 + 0.12 * vn(gq * 9.0)), vec3(2.2));
+    return;
+  }
   if (kd > 3.5) { // ---- a bridge's concrete: u 0 its sides and parapets, 0.5 the parapet's top, 1 the slab's underside, 2 columns
     float u = vRUv.x;
     vec3 con = vec3(0.6, 0.59, 0.56) * (0.9 + 0.12 * vn(vPw.xz * 0.35 + vPw.y * 0.5)) * (0.96 + 0.06 * vn(vPw.xz * 3.1));
