@@ -667,9 +667,19 @@ export class StreetProps {
       let fs = ph * 0.62; ctx.font = `bold ${fs}px ${font}`;
       const tw = ctx.measureText(s.name).width; if (tw > pw - 12) { fs *= (pw - 12) / tw; ctx.font = `bold ${fs}px ${font}`; }
       ctx.fillText(s.name, r[0] + pw / 2, r[1] + ph / 2 + 1);
-      const o = 0.14, yb = y0 + 3.35, yt = yb + h;
+      // (on the front of the 3D shopfront's fascia where there is one: set back in it, its pilasters and cap cut the
+      // board into strips)
+      const o = s.front ? 0.48 : 0.14, yb = y0 + 3.35,  yt = yb + h;
       const X = (a, y, d = o) => [s.x + tx * a + s.nx * d, y, s.z + tz * a + s.nz * d];
       quad(X(-w / 2, yb), X(w / 2, yb), X(w / 2, yt), X(-w / 2, yt), [s.nx, 0, s.nz], r, pw, ph);
+      // a box, not a sheet: its ends, top and underside back to the wall, in the board's own colour
+      const e0 = [r[0] + 1, r[1] + 1];
+      for (const [a, n] of [[-w / 2, -1], [w / 2, 1]]) {
+        const p = [X(a, yb, 0), X(a, yb), X(a, yt), X(a, yt, 0)];
+        if (n > 0) quad(p[1], p[0], p[3], p[2], [tx, 0, tz], e0, 1, 1); else quad(p[0], p[1], p[2], p[3], [-tx, 0, -tz], e0, 1, 1);
+      }
+      quad(X(-w / 2, yt), X(w / 2, yt), X(w / 2, yt, 0), X(-w / 2, yt, 0), [0, 1, 0], e0, 1, 1);
+      quad(X(-w / 2, yb, 0), X(w / 2, yb, 0), X(w / 2, yb), X(-w / 2, yb), [0, -1, 0], e0, 1, 1);
       // a neon sign behind the shop window (New York, some London and Paris shops): glowing tubes, no backing
       if (s.neon) {
         const [txt, col] = s.neon, nw = Math.min(w * 0.45, 0.28 * txt.length + 0.5), nh = 0.55;

@@ -244,6 +244,8 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         + (asia && midrise && h < 45 && hb(3) < 0.45 ? 8 : 0)
         + (midrise && hb(7) < (asia ? (shop ? 0.75 : 0.45) : 0.25) ? 16 : 0)
         + ((style === 2 || style === 3) && hb(11) < (asia ? 0.5 : 0.2) ? 32 : 0);
+      // (its ground floor gets 3D shopfronts, their fascia box 0.46 m out: facadeKit.js)
+      const front = !!shopFloor && (style === 1 || (h < 70 && (style === 2 || style === 3 || style === 6)) || (style === 4 && asia));
       const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
       const top = h + parapet;
       // walls: every edge of every ring. u counts window bays (a whole number per edge, so windows never cut at a
@@ -305,7 +307,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
         const tall = asia ? h > 7 && R() < 0.85 : h > 10 && R() < 0.3;
         const bill = !billed && h > 13 && e.L > 7 && R() < (asia ? 0.7 : 0.35);
         if (bill) billed = true;
-        signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
+        signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
       }
       // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
       // ramen counter, a dentist) get a generic sign on the building's longest wall
@@ -346,9 +348,9 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
           const t = 0.3 + R() * 0.4, ox = e.ax + (e.bx - e.ax) * t, oz = e.az + (e.bz - e.az) * t;
           let nx = -(e.bz - e.az) / e.L, nz = (e.bx - e.ax) / e.L;
           if (inPoly(ox + nx * 0.5, oz + nz * 0.5, P)) { nx = -nx; nz = -nz; }
-          if (asia) signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
+          if (asia) signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, name, cls, awning: false, tall: R() < 0.8, bill: h > 13 && e.L > 7 && R() < 0.45, round: R() < 0.3 });
           // Paris: blade signs and café awnings; New York: neon in the window and awnings; London: hanging pub signs
-          else signs.push({ x: ox, z: oz, nx, nz, w, b, h, wallL: e.L, name, cls, tall: false, bill: false,
+          else signs.push({ x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, name, cls, tall: false, bill: false,
             awning: AWNING.has(cls) || (region.nyc && R() < 0.45),
             round: R() < (region.fr ? 0.65 : region.uk ? 0.5 : 0.2),
             neon: R() < (region.nyc ? 0.7 : region.uk ? 0.25 : 0.2) ? NEON[Math.floor(R() * NEON.length)] : null });
