@@ -1700,6 +1700,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       const i0 = items.length;
       // nothing stands in another road where it crosses or joins this one (a side street's mouth)
       const blocked = (x, z) => inside(x, z) || (C && onRoad(x, z, C));
+      // (a tree wants room round its trunk: against a wall it grew through the corner of the house)
+      const noTree = (x, z) => { if (blocked(x, z)) return true; for (let q = 0; q < 8; q++) if (inside(x + Math.cos(q * 0.785) * 1.3, z + Math.sin(q * 0.785) * 1.3)) return true; return false; };
       const endJ = (e) => jx.find((J) => J.s === (e ? total : 0));
       const polesHere = (region.asia || (region.americas && !region.nyc)) && cls >= 4 && cls <= 6; // Manhattan's power runs underground
       const lampHere = (dense && cls <= 5) || cls <= 2;
@@ -1788,16 +1790,18 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         for (let d = 6; d < total - 6; d += step) {
           if (!clear(d)) continue;
           for (const side of cls <= 3 || R() < 0.6 ? [1, -1] : [R() < 0.5 ? 1 : -1]) {
-            const P = at(d, side * edge);
-            if (!blocked(P.x, P.z)) items.push(0, P.x, P.z, R() * 6.28, 1.25 + R() * 0.3, 0.35 + R() * 0.3);
+            let P = at(d, side * edge);
+            if (city && noTree(P.x, P.z)) P = at(d, side * (hw + 0.9)); // (by the kerb, where the houses stand close)
+            if (!noTree(P.x, P.z)) items.push(0, P.x, P.z, R() * 6.28, 1.25 + R() * 0.3, 0.35 + R() * 0.3);
           }
         }
       } else if (cls >= 2 && cls <= 6 && !polesHere) {
         for (let d = 7; d < total - 7; d += 10) {
           if (R() > (dense ? 0.6 : 0.45) || !clear(d)) continue;
           const side = R() < 0.5 ? 1 : -1;
-          const P = at(d, side * edge);
-          if (blocked(P.x, P.z)) continue;
+          let P = at(d, side * edge);
+          if (city && noTree(P.x, P.z)) P = at(d, side * (hw + 0.9));
+          if (noTree(P.x, P.z)) continue;
           items.push(0, P.x, P.z, R() * 6.28, 0.8 + R() * 0.5, R());
           if (city && R() < 0.5) { const Q = at(Math.min(total - 1, d + 1.6), side * edge); if (!blocked(Q.x, Q.z)) items.push(4, Q.x, Q.z, R() * 6.28, 0.6 + R() * 0.3, R()); }
         }
