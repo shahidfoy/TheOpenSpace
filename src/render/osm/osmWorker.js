@@ -178,7 +178,7 @@ function findChurches(parts, worship, shops, region, k) {
   }
   return out;
 }
-function buildings(layer, S, region, pois, skip, streets, worship) {
+function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
   const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
@@ -358,12 +358,13 @@ function buildings(layer, S, region, pois, skip, streets, worship) {
       const hb = (n) => ((hash >>> n) & 1023) / 1024; // (from the hash, so the rest of the random stream is unchanged)
       const midrise = style === 1 || style === 2 || style === 3;
       // (East Asian and New York streets: most ground floors are shops, mapped or not)
-      const shopFloor = shop || (minH === 0 && h > 6 && (midrise || style === 6) && hb(13) < (asia ? 0.7 : region.nyc ? 0.45 : 0));
+      const plain = quiet.some((q) => (cx * k - q[0]) ** 2 + (cy * k - q[1]) ** 2 < q[2] * q[2]); // (128: no posters, paint or stickers beside a monument)
+      const shopFloor = shop || (!plain && minH === 0 && h > 6 && (midrise || style === 6) && hb(13) < (asia ? 0.7 : region.nyc ? 0.45 : 0));
       const flags = (shopFloor ? 2 : 0) + (style === 6 && region.americas && h > 9 && R() < 0.75 ? 4 : 0)
         + (asia && midrise && h < 45 && hb(3) < 0.45 ? 8 : 0)
         + (midrise && hb(7) < (asia ? (shop ? 0.75 : 0.45) : 0.25) ? 16 : 0)
         + ((style === 2 || style === 3) && hb(11) < (asia ? 0.5 : 0.2) ? 32 : 0)
-        + (church && !ch.stained ? 128 : 0);
+        + ((church ? !ch.stained : plain) ? 128 : 0); // (one flag, two meanings: a church carries no posters anyway)
       // (its ground floor gets 3D shopfronts, their fascia box 0.46 m out: facadeKit.js)
       const front = !!shopFloor && (style === 1 || (h < 70 && (style === 2 || style === 3 || style === 6)) || (style === 4 && asia));
       const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
@@ -1221,7 +1222,7 @@ function passTunnels(layer, k) {
 // Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
-function roads(layer, S, region, dense, bgrid, outlines, water) {
+function roads(layer, S, region, dense, bgrid, outlines, water, hung = []) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
   // the road always wins where they overlap (no z-fighting on the draped ribbons)
@@ -2029,6 +2030,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water) {
           const cx = pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * t, cz = pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * t;
           let dx = pts[i * 2] - pts[i * 2 - 2], dz = pts[i * 2 + 1] - pts[i * 2 - 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
           const pi = t < 0.5 ? i - 1 : i, half = 0.8;
+          if (hung.some((q) => Math.abs((cx - q[0]) * q[2] - (cz - q[1]) * q[3]) < q[4] && Math.abs((cx - q[0]) * q[3] + (cz - q[1]) * q[2]) < q[5])) continue; // (a landmark's towers and cables carry it)
           // a block of the structure on its own four corners (plan), from under the deck's slab down to drop t1 (hung from the deck), or to the ground
           const block = (Q, t1, down) => {
             const s = pos.length / 3;
@@ -3072,7 +3074,9 @@ self.onmessage = async (e) => {
       pois.push({ x: g.x * k, z: g.y * k, name: String(name).slice(0, 28), cls: SHOPS.has(p.subclass) ? p.subclass : p.class });
     }
     // landmarks in this tile (tile metres)
-    const skip = [], grounds = []; // (grounds: their own terraces, as outlines)
+    // grounds: the landmarks' own terraces, as outlines; open: their open ground; quiet: where buildings stay plain;
+    // hung: the bridges among them, [x, z, sin, cos of the way they run, half length, half width]
+    const skip = [], grounds = [], open = [], quiet = [], hung = [];
     for (const L of LANDMARKS) {
       const fx = ((L.lon + 180) / 360) * N - x;
       const s2 = Math.sin((L.lat * Math.PI) / 180);
@@ -3083,6 +3087,13 @@ self.onmessage = async (e) => {
         const r = L.grounds, X = fx * S, Z = fy * S, P = Array.from({ length: 32 }, (_, i) => (i % 2 ? Z + r * Math.sin(((i >> 1) * Math.PI) / 8) : X + r * Math.cos(((i >> 1) * Math.PI) / 8)));
         grounds.push({ P, x0: X - r, z0: Z - r, x1: X + r, z1: Z + r });
       }
+      if (L.open && fx > -0.2 && fx < 1.2 && fy > -0.2 && fy < 1.2) {
+        const X = fx * S, Z = fy * S, r = L.open, P = [];
+        for (let a = 0; a < 16; a++) P.push(X + r * Math.cos(a * Math.PI / 8), Z + r * Math.sin(a * Math.PI / 8));
+        open.push({ P, x0: X - r, z0: Z - r, x1: X + r, z1: Z + r, at: [X, Z, r] });
+      }
+      if (L.plain && fx > -0.2 && fx < 1.2 && fy > -0.2 && fy < 1.2) quiet.push([fx * S, fy * S, L.plain]);
+      if (L.deck && fx > -1 && fx < 2 && fy > -1 && fy < 2) hung.push([fx * S, fy * S, Math.sin((L.heading * Math.PI) / 180), Math.cos((L.heading * Math.PI) / 180), L.deck.half, L.deck.wide ?? 30]);
     }
     // PLATEAU zones over this tile: the zone draws its own buildings there
     const mercY = (lat) => { const s2 = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y; };
@@ -3090,18 +3101,18 @@ self.onmessage = async (e) => {
       const B = zoneBox(Z), x0 = ((B.w + 180) / 360) * N - x, x1 = ((B.e + 180) / 360) * N - x, z0 = mercY(B.n), z1 = mercY(B.s);
       if (x1 > 0 && x0 < 1 && z1 > 0 && z0 < 1) skip.push([x0 * S, z0 * S, x1 * S, z1 * S, 'box']);
     }
-    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, streetIndex(vt.layers.transportation, S), worship) : null;
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, streetIndex(vt.layers.transportation, S), worship, quiet) : null;
     const b = B?.out || null;
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;
     const water = waterMask(vt.layers.water, S);
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water) : null;
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung) : null;
     if (rd) greenery([
       // (not the map's park layer: those are national parks and protected sites, the Grand Canyon or the desert round the
       // Pyramids, planted like a city park. City parks are in the ground cover)
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
-    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water, rd.lines, gone);
+    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water, rd.lines, gone.concat(open));
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines, B.doorsAt);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
@@ -3115,7 +3126,7 @@ self.onmessage = async (e) => {
     for (const o of [b, rd, rd?.kit]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     // the railway underground, its walkways and the stations (railWorker.js)
     const rail = railways(vt, S, S / EXT, region);
-    self.postMessage({ id, b, rd, region, dense, urban, built, cover, water, shore, rail }, transfer);
+    self.postMessage({ id, b, rd, region, dense, urban, built, cover, water, shore, rail, open: open.map((o) => o.at) }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });
   }
