@@ -430,6 +430,10 @@ async function boot() {
       const tm = street ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
       if (renderer.toneMapping !== tm) renderer.toneMapping = tm;
       ink.uniforms.uAO.value = street && q.ao ? 1 : 0;
+      // wet ground mirrors the street where there is power to spare (phones keep the darkened asphalt and lamp pools)
+      ink.uniforms.uWet.value = street && q.ao ? app.earthView.osm.U.uWet.value : 0;
+      ink.uniforms.uSteps.value = app.quality === 'ultra' ? 24 : 16;
+      ink.uniforms.uV2W.value.copy(view.camera.matrixWorld);
       ink.uniforms.uProj.value.set(view.camera.projectionMatrix.elements[0], view.camera.projectionMatrix.elements[5]);
       // the street look: ink outlines and the punchy grade, eased in as you come down to the streets
       const sk = street ? 1 : 0;

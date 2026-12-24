@@ -123,7 +123,7 @@ export class OsmLayer {
     setVehicleLook(this.U, ramp); // the hero cars shade like the street
     this.signMats = new Set();
     // where the ground is built up, over the ring of tiles (the terrain paves only there): UM x UM per tile
-    this.urban = { tex: new THREE.DataTexture(new Uint8Array(5 * UM * 5 * UM), 5 * UM, 5 * UM, THREE.RedFormat, THREE.UnsignedByteType), rect: new THREE.Vector4(2, 2, 1, 0), cx: null, cy: null };
+    this.urban = { tex: new THREE.DataTexture(new Uint8Array(5 * UM * 5 * UM), 5 * UM, 5 * UM, THREE.RedFormat, THREE.UnsignedByteType), rect: new THREE.Vector4(2, 2, 1, 0), cx: null, cy: null, k: 0 };
     this.urban.tex.magFilter = this.urban.tex.minFilter = THREE.LinearFilter; this.urban.tex.needsUpdate = true;
     this.sign = { mesh: null, at: new THREE.Vector3(1e9, 0, 0), origin: null, wait: 0 };
     this.info = { tiles: 0, buildings: 0, loading: 0, error: null };
@@ -187,6 +187,10 @@ export class OsmLayer {
       for (let j = 0; j < UM; j++) D.set(m.subarray(j * UM, j * UM + UM), (oy + j) * W + ox);
     }
     U.tex.needsUpdate = true;
+    // how much of the few kilometres around is built up: the night glow (earthView.js updateWorld)
+    let sum = 0;
+    for (let j = UM; j < 4 * UM; j += 4) for (let i = UM; i < 4 * UM; i += 4) sum += D[j * W + i];
+    U.k = Math.min(1, sum / (255 * (3 * UM / 4) ** 2) / 0.6);
     U.cx = cx; U.cy = cy;
     U.rect.set((cx - R) / N, (cy - R) / N, (2 * R + 1) / N, 1);
   }

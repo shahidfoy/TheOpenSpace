@@ -210,7 +210,7 @@ void main() {
   }
   vec3 col = waterLit(V, S, var, lit, foam * 0.94, mirror);
   float fg = 1.0 - exp(-dist * uFogK);
-  gl_FragColor = vec4(mix(col, uFog, clamp(fg, 0.0, 1.0)), 1.0);
+  gl_FragColor = vec4(mix(col, uFog, clamp(fg, 0.0, 1.0)), 0.0); // (opaque; alpha 0 tells the wet-ground pass this is water)
 }`;
 
 // ---- the banks and quay walls (earthWater.js Banks): stone blocks in town, earth and rock elsewhere, wet and weedy by
