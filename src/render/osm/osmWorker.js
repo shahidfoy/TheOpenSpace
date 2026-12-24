@@ -1051,6 +1051,15 @@ function roads(layer, S, region, dense, bgrid, outlines, water) {
     if (spec[1] !== 0) continue;
     for (const line of geom) line.forEach((q, i) => { const kk = key(q.x, q.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); });
   }
+  // a scrap of a road under 4 m that doesn't join two others isn't drawn: a driveway through an arcade, cut to a metre
+  // or two in the map, lay in Florence's paving as a loose square of asphalt
+  for (const [p, spec, geom] of feats) if (spec[1] === 0 && p.brunnel !== 'bridge') for (let i = geom.length - 1; i >= 0; i--) {
+    const l = geom[i], a = l[0], b = l[l.length - 1];
+    let len = 0;
+    for (let j = 1; j < l.length; j++) len += Math.hypot(l[j].x - l[j - 1].x, l[j].y - l[j - 1].y) * k;
+    if (len > 4 || (deg.get(key(a.x, a.y)) > 1 && deg.get(key(b.x, b.y)) > 1)) continue;
+    if ([a, b].every((q) => q.x * k > 1 && q.y * k > 1 && q.x * k < S - 1 && q.y * k < S - 1)) geom.splice(i, 1); // (at the tile's edge it goes on)
+  }
   // a city footpath is cut where it runs over a road, its sidewalk or a plaza (the mapped sidewalks and crossings
   // are drawn by the street's own pavements and zebras; drawn again they lie across them as strips of other paving)
   const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell
