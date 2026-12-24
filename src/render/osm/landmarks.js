@@ -194,14 +194,16 @@ export class Landmarks {
       if (!it.cols) {
         it.reach = Math.max(...it.L.solid.map(([a, b, w, dp]) => Math.hypot(a, b) + w + dp));
         const { x: ox, y: oy, z: oz } = it.g.position, th = it.g.rotation.y, c = Math.cos(th), s = Math.sin(th);
-        it.cols = it.L.solid.map(([px, py, w, dp, h, lo = -6, turn = 0]) => {
+        const solid = it.L.solid.length;
+        it.cols = it.L.solid.concat(it.L.rails || []).map(([px, py, w, dp, h, lo = -6, turn = 0], i) => {
+          const rail = i >= solid;
           const ct = Math.cos(turn * D2R), st = Math.sin(turn * D2R);
           const ring = dp ? [[-w / 2, -dp / 2], [w / 2, -dp / 2], [w / 2, dp / 2], [-w / 2, dp / 2]]
             : Array.from({ length: 12 }, (_, i) => [w * Math.cos(i * Math.PI / 6), w * Math.sin(i * Math.PI / 6)]);
           const poly = Float32Array.from(ring.flatMap(([a, b]) => { const X = px + a * ct + b * st, Z = -(py - a * st + b * ct); return [ox + X * c + Z * s, oz - X * s + Z * c]; }));
           let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
           for (let k = 0; k < poly.length; k += 2) { x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); z0 = Math.min(z0, poly[k + 1]); z1 = Math.max(z1, poly[k + 1]); }
-          return { kind: 'solid', poly, roof: () => oy + h, min: new THREE.Vector3(x0, oy + lo, z0), max: new THREE.Vector3(x1, oy + h, z1) };
+          return { kind: rail ? 'rail' : 'solid', fence: rail, poly, roof: () => (rail ? null : oy + h), min: new THREE.Vector3(x0, oy + lo, z0), max: new THREE.Vector3(x1, oy + h, z1) };
         });
       }
       for (const b of it.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);

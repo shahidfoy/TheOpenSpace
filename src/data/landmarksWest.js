@@ -34,6 +34,16 @@ const manhattanPaths = [-1, 1].flatMap((e) => [
     ...Array.from({ length: 64 }, (_, i) => { const z = manhattanRoad(445) - 0.3 - 0.4 * i; return [e * 26.45, s * (445 + (i + 0.5) * 0.9), 2.2, 0.92, z, z - 0.7]; })]),
 ]);
 
+// the rails along those paths, round the heads of the stairs and down them
+const manhattanRails = [-1, 1].flatMap((e) => [
+  ...Array.from({ length: 74 }, (_, i) => { const y = -445 + (i + 0.5) * 890 / 74, z = manhattanRoad(y); return [e * 23.45, y, 0.08, 12.1, z + 1.2, z - 0.4]; }),
+  ...Array.from({ length: 74 }, (_, i) => { const y = -441 + (i + 0.5) * 882 / 74, z = manhattanRoad(y); return [e * 26.85, y, 0.08, 12, z + 1.2, z - 0.4]; }),
+  ...[-1, 1].flatMap((s) => { const z = manhattanRoad(445); return [
+    [e * 27.2, s * 441, 0.78, 0.08, z + 1.3, z - 0.4], [e * 27.55, s * 443, 0.08, 4.1, z + 1.3, z - 0.4], [e * 24.4, s * 444.9, 1.98, 0.08, z + 1.3, z - 0.4],
+    ...Array.from({ length: 16 }, (_, i) => [25.35, 27.55].map((x) => [e * x, s * (446.8 + i * 3.6), 0.08, 3.66, z + 0.8 - 1.6 * i, z - 2 - 1.6 * i])).flat(),
+  ]; }),
+]);
+
 // Golden Gate Bridge: Fort Point's walls round its courtyard, and the housings its cables are anchored in
 const goldenGateEnds = [
   [7, -1047, 11, 50, 16.4], [38.8, -1048, 60, 12, 16.4, -6, -29.1], [29.7, -1013.9, 44, 11, 16.4, -6, -28.3], [61.5, -1026, 11, 38, 16.4], [53, -1007.5, 16, 13, 16.4],
@@ -124,5 +134,6 @@ export const LANDMARKS_WEST = [
     // (Cherry Street runs through the western anchorage, under a vault)
     solid: [[0, 474.5, 49, 59, 18], [0, -451.75, 49, 13.5, 18], [0, -486.25, 49, 35.5, 18], [0, -463.5, 49, 10, 18, 15.8],
       ...[-1, 1].flatMap((s) => [[0, s * 223.2, 50, 19, 9], ...[-1, 1].flatMap((e) => [[e * 20.6, s * 223.2, 4.2, 8.6, 102], [e * 21.4, s * 474.5, 6.4, 59, 33, 17.5]])]), ...manhattanPaths],
+    rails: manhattanRails,
     deck: { half: 445, wide: 14, span: [-505, 505], h: manhattanRoad, under: (sub, layer) => (sub ? 4.9 : layer < 3 ? 9.6 : 0) } },
 ];

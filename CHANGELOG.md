@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The railings along the Manhattan Bridge's paths and stairs are solid, so you can't walk or run off the edge.
+
 ## [0.22.0] - 2026-12-24
 
 ### Added
