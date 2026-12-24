@@ -1884,7 +1884,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
 // and the kerbed city streets, spread out a few cells and softened. Down in the streets the terrain shader paves
 // the leftover ground only inside it: open country, mountains and coasts keep their natural ground.
 const UM = 64;
-function urbanMask(outlines, lines, S) {
+function urbanMask(outlines, lines, S, zones) {
   const c = S / UM, g = new Float32Array(UM * UM);
   const add = (x, z, w) => { const i = Math.floor(x / c), j = Math.floor(z / c); if (i >= 0 && j >= 0 && i < UM && j < UM) g[j * UM + i] += w; };
   for (const o of outlines) {
@@ -1892,6 +1892,13 @@ function urbanMask(outlines, lines, S) {
     // (a footprint's area spread over the cells its box covers)
     const n = Math.max(1, Math.ceil((o.x1 - o.x0) / c) * Math.ceil((o.z1 - o.z0) / c));
     for (let x = o.x0; x <= o.x1 + 1e-3; x += c) for (let z = o.z0; z <= o.z1 + 1e-3; z += c) add(Math.min(x, o.x1), Math.min(z, o.z1), a / n);
+  }
+  // the share of each cell under a building (a surveyed zone draws its own: call it half): how close-set the place is
+  // decides, further on, whether its open ground is paved (osmLayer.js updateUrban)
+  const built = Uint8Array.from(g, (v) => Math.round(Math.min(1, v / (c * c)) * 255));
+  for (const [x0, z0, x1, z1, kind] of zones) if (kind === 'box') for (let j = 0; j < UM; j++) for (let i = 0; i < UM; i++) {
+    const x = (i + 0.5) * c, z = (j + 0.5) * c;
+    if (x > x0 && x < x1 && z > z0 && z < z1) built[j * UM + i] = 128;
   }
   for (const L of lines) {
     if (!(L.sw > 0)) continue; // kerbed streets: a town's, not a mountain road's
@@ -1914,7 +1921,7 @@ function urbanMask(outlines, lines, S) {
     }
     out[j * UM + i] = Math.round(Math.min(1, m) * 255);
   }
-  return out;
+  return { urban: out, built };
 }
 
 // trees in parks, gardens and woods (real polygons, scattered trees)
@@ -2246,18 +2253,11 @@ function streetCables(fw, bgrid, outlines, spans, S) {
 const FOOD = new Set(['cafe', 'restaurant', 'fast_food', 'bar', 'pub', 'bakery', 'ice_cream', 'beer', 'sushi']);
 
 // THE WATER (Earth): the tile's water areas (sea, rivers, lakes, docks, pools) as a WM x WM raster, RGBA:
-// R how much of the cell is water (2 x 2 samples, so the shoreline lands between cells), G the distance to the
+// R how much of the cell is water (its area, so the shoreline runs smoothly between cells), G the distance to the
 // nearest shore (0.5 m per step, up to 127 m: depth, foam and waves follow it), B the kind of water (255 sea, 170
 // river / lake / dock, 85 swimming pool). Null when the tile has none. Culverts (brunnel=tunnel) and seasonal water
 // are left out. See water/earthWater.js
 const WM = 256;
-function waterMask(layer, S) {
-  if (!layer) return null;
-  const SS = WM * 2, sub = new Uint8Array(SS * SS), cls = new Uint8Array(WM * WM);
-  const kindOf = (c) => (c === 'ocean' ? 255 : c === 'swimming_pool' ? 85 : c === 'lake' || c === 'river' || c === 'dock' || c === 'pond' ? 170 : 0);
-  let any = false;
-  const xs = [];
-  for (let f = 0; f < layer.length; f++) {
 // how much of each cell of an n x n raster over the tile a polygon covers, added to D (channel c of nc): four lines a
 // cell, each span's ends counted by how far into the cell they reach. each(cell): called for every cell it touches
 function areaCover(feat, n, D, c, nc, each) {
@@ -2300,6 +2300,12 @@ function coverMask(vt) {
   return Uint8Array.from(D, (v) => Math.round(Math.min(1, v) * 255));
 }
 
+function waterMask(layer, S) {
+  if (!layer) return null;
+  const cov = new Float32Array(WM * WM), cls = new Uint8Array(WM * WM);
+  const kindOf = (c) => (c === 'ocean' ? 255 : c === 'swimming_pool' ? 85 : c === 'lake' || c === 'river' || c === 'dock' || c === 'pond' ? 170 : 0);
+  let any = false;
+  for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f), p = feat.properties;
     if (feat.type !== 3 || p.brunnel === 'tunnel' || +p.intermittent === 1) continue;
     const kind = kindOf(p.class);
@@ -2307,11 +2313,10 @@ function coverMask(vt) {
   }
   if (!any) return null;
   const out = new Uint8Array(WM * WM * 4), dist = new Float32Array(WM * WM), BIG = 1e9;
-  for (let j = 0; j < WM; j++) for (let i = 0; i < WM; i++) {
-    const a = j * 2 * SS + i * 2, cov = sub[a] + sub[a + 1] + sub[a + SS] + sub[a + SS + 1];
-    const c = j * WM + i;
-    out[c * 4] = Math.round((cov / 4) * 255);
-    dist[c] = cov >= 2 ? BIG : 0;
+  for (let c = 0; c < WM * WM; c++) {
+    const k = Math.min(1, cov[c]);
+    out[c * 4] = Math.round(k * 255);
+    dist[c] = k >= 0.5 ? BIG : 0;
   }
   // chamfer distance to the shore (cells), two passes; the tile's own edges are no shore
   const D1 = 1, D2 = Math.SQRT2;
@@ -2467,15 +2472,16 @@ self.onmessage = async (e) => {
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
     if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);
-    const urban = urbanMask(B?.outlines || [], rd?.lines || [], S);
+    const { urban, built } = urbanMask(B?.outlines || [], rd?.lines || [], S, skip), cover = coverMask(vt);
     const shore = shoreEase(vt, urban, S);
-    const transfer = [urban.buffer];
+    const transfer = [urban.buffer, built.buffer];
+    if (cover) transfer.push(cover.buffer);
     if (shore) transfer.push(shore.buffer);
     if (water) transfer.push(water.buffer);
     for (const o of [b, rd, rd?.kit]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     // the railway underground, its walkways and the stations (railWorker.js)
     const rail = railways(vt, S, S / EXT, region);
-    self.postMessage({ id, b, rd, region, dense, urban, water, shore, rail }, transfer);
+    self.postMessage({ id, b, rd, region, dense, urban, built, cover, water, shore, rail }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });
   }

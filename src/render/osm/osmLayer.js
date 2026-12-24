@@ -53,6 +53,7 @@ const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.5
 const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10, 1], 4: [1.6, 0.8], 14: [6.5, 1], 15: [6.5, 1], 31: [3.4, 0.5], 49: [13, 3.6], 50: [14, 3.6], 51: [14, 2.6], 52: [1.8, 1] };
 const Z = 14, N = 2 ** Z;
 const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
+const CM = 128; // and the ground cover's (coverMask)
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
 const MAX_INFLIGHT = 6;
@@ -122,9 +123,10 @@ export class OsmLayer {
     this.rail = new Railways(this); // tracks, the subway, its walkways and stations, trains
     setVehicleLook(this.U, ramp); // the hero cars shade like the street
     this.signMats = new Set();
-    // where the ground is built up, over the ring of tiles (the terrain paves only there): UM x UM per tile
-    this.urban = { tex: new THREE.DataTexture(new Uint8Array(5 * UM * 5 * UM), 5 * UM, 5 * UM, THREE.RedFormat, THREE.UnsignedByteType), rect: new THREE.Vector4(2, 2, 1, 0), cx: null, cy: null };
-    this.urban.tex.magFilter = this.urban.tex.minFilter = THREE.LinearFilter; this.urban.tex.needsUpdate = true;
+    // where the ground is built up, over the ring of tiles: UM x UM per tile, R a town, G a close-built one (the terrain
+    // paves only there); and what the map says covers the ground (parks, beaches, woods, ice), CM x CM per tile
+    const raster = (n, ch, fmt) => { const t = new THREE.DataTexture(new Uint8Array(n * n * ch), n, n, fmt, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
+    this.urban = { tex: raster(5 * UM, 2, THREE.RGFormat), cover: raster(5 * CM, 4, THREE.RGBAFormat), rect: new THREE.Vector4(2, 2, 1, 0), cx: null, cy: null };
     this.sign = { mesh: null, at: new THREE.Vector3(1e9, 0, 0), origin: null, wait: 0 };
     this.info = { tiles: 0, buildings: 0, loading: 0, error: null };
     this.worker = null;
@@ -178,15 +180,30 @@ export class OsmLayer {
       if (t?.data?.urban && !t.urbanIn) { fresh = true; break; }
     }
     if (!fresh) return;
-    const D = U.tex.image.data; D.fill(0);
+    const D = U.tex.image.data, C = U.cover.image.data, built = new Float32Array(W * W), CW = (2 * R + 1) * CM;
+    D.fill(0); C.fill(0);
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-      const t = this.tiles.get(`${(((cx + dx) % N) + N) % N}/${cy + dy}`), m = t?.data?.urban;
+      const t = this.tiles.get(`${(((cx + dx) % N) + N) % N}/${cy + dy}`), m = t?.data?.urban, bl = t?.data?.built, c = t?.data?.cover;
       if (!m) continue;
       t.urbanIn = true;
       const ox = (dx + R) * UM, oy = (dy + R) * UM;
-      for (let j = 0; j < UM; j++) D.set(m.subarray(j * UM, j * UM + UM), (oy + j) * W + ox);
+      for (let j = 0; j < UM; j++) for (let i = 0, k = (oy + j) * W + ox; i < UM; i++, k++) { D[k * 2] = m[j * UM + i]; built[k] = bl[j * UM + i]; }
+      if (c) for (let j = 0; j < CM; j++) C.set(c.subarray(j * CM * 4, (j + 1) * CM * 4), (((dy + R) * CM + j) * CW + (dx + R) * CM) * 4);
     }
-    U.tex.needsUpdate = true;
+    // close-built: the share of the ground under buildings, evened out over some 300 m across the tiles' edges. A city
+    // paves the ground its streets leave over (from about a quarter); a village's is its gardens, yards and fields
+    const r = Math.max(1, Math.round(75 / (this.tileSize(cy) / UM))), tmp = new Float32Array(W * W);
+    const blur = (A, B, along, across) => { // (a running mean along one axis)
+      for (let l = 0; l < W; l++) {
+        const at = (k) => A[l * across + Math.min(W - 1, Math.max(0, k)) * along];
+        let sum = 0;
+        for (let k = -r - 1; k < r; k++) sum += at(k);
+        for (let k = 0; k < W; k++) { sum += at(k + r) - at(k - r - 1); B[l * across + k * along] = sum / (2 * r + 1); }
+      }
+    };
+    for (let p = 0; p < 2; p++) { blur(built, tmp, 1, W); blur(tmp, built, W, 1); }
+    for (let k = 0; k < W * W; k++) D[k * 2 + 1] = THREE.MathUtils.smoothstep(built[k] / 255, 0.13, 0.24) * 255;
+    U.tex.needsUpdate = true; U.cover.needsUpdate = true;
     U.cx = cx; U.cy = cy;
     U.rect.set((cx - R) / N, (cy - R) / N, (2 * R + 1) / N, 1);
   }
