@@ -150,21 +150,28 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
   // shops by position, matched to the building they stand in
   const shopAt = pois.map((p) => ({ ...p, used: false }));
   // the raised parts of mapped buildings (a tower's upper stages): what stands under one gets no spire of its own
-  const raised = [];
+  const raised = [], grounded = [];
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f), m = +feat.properties.render_min_height || 0;
     if (m > 0 && !feat.properties.hide_3d) for (const r of feat.loadGeometry()) if (r.length > 3) {
       let x = 0, z = 0;
       for (let i = 1; i < r.length; i++) { x += r[i].x; z += r[i].y; }
-      raised.push([(x * k) / (r.length - 1), (z * k) / (r.length - 1), m]);
+      (m > 0 ? raised : grounded).push([(x * k) / (r.length - 1), (z * k) / (r.length - 1), m, +feat.properties.render_height || 0]);
     }
   }
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
+  const standsUnder = (r, h) => {
+    const on = (q) => ringHas(r, q[0] / k, q[1] / k);
+    return raised.some((q) => Math.abs(q[2] - h) < 1.5 && on(q)) && !raised.some((q) => q[2] < h - 3 && q[3] > h - 3 && on(q)) && !grounded.some((q) => q[3] > h - 3 && on(q));
+  };
     const p = feat.properties;
     if (p.hide_3d) continue;
     const rings = feat.loadGeometry();
     const polys = [];
+    // (hidden, as its parts stand in for it. But where a part begins right at its roof and none is mapped under that, it
+    // is the bottom of the tower itself: without it the top hung in the air)
+    if (p.hide_3d && !(+p.render_height > 12 && standsUnder(rings[0], +p.render_height))) continue;
     let outerNeg;
     for (const r of rings) {
       if (r.length < 4) continue;
