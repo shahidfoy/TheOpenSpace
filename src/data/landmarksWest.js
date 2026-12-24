@@ -88,7 +88,7 @@ export const LANDMARKS_WEST = [
   { id: 'cntower', name: 'CN Tower', lat: 43.642590, lon: -79.387087, clear: 22, heading: 0, far: 40000, flood: 0xffd8d8, lit: 0.5, kit,
     solid: [[0, 0, 17, 0, 20], [0, 0, 11, 0, 330, 20], [0, 0, 22.5, 0, 356, 335]] },
   // the origin is under the dome, +y the way to the west front; the baptistery is part of it
-  { id: 'pisacathedral', name: 'Pisa Cathedral', lat: 43.723325, lon: 10.395950, clear: 23, also: [[-141, -6.3, 20], [-32, -4.5, 7], [-67, -3, 6], [27, -3, 5], [-2.6, 25, 5], [-3.6, -34.3, 5]], open: 75, plain: 200, heading: 270, far: 14000, flood: 0xfff2d8, lit: 0.55, kit,
+  { id: 'pisacathedral', name: 'Pisa Cathedral', lat: 43.723325, lon: 10.395950, clear: 23, also: [[-141, -6.3, 20], [-32, -4.5, 7], [-67, -3, 6], [27, -3, 5], [-2.6, 25, 5], [-3.6, -34.3, 5]], open: 165, plain: 200, heading: 270, far: 14000, flood: 0xfff2d8, lit: 0.55, kit,
     solid: [[0, 38.5, 36, 53, 14], [0, -18.8, 36, 12, 14], [-0.4, -0.3, 64.6, 25, 14], [0, 20.5, 14, 89, 28, 14], [0, -25, 8.6, 0, 22], [-32.2, -0.3, 5.4, 0, 15], [31.6, -0.3, 5.4, 0, 15], [0, 0, 8.5, 0, 46, 28], [-6.2, 141, 17.6, 0, 31]] },
   // the origin is the middle of the dome, +y the way to the west front; the bell tower and the baptistery are part of it
   { id: 'florence', name: 'Florence Cathedral', lat: 43.773120, lon: 11.256957, clear: 42, also: [[-59, 3, 20], [-101, -29.5, 10], [-157, 3, 24]], heading: 271.3, far: 20000, flood: 0xffeed8, lit: 0.55, kit,
