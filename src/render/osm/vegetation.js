@@ -99,13 +99,15 @@ export function speciesFor(ctx, elev, habitat, r, season = 0) {
   const cherry = season > 0.05 ? 'cherry_bloom' : 'cherry_leaf';
   const mountain = up > 0.4 || (habitat === 'conifer' && up > 0.25);
   if (ctx.japan) {
-    if (mountain) return one([['fir', 4], ['pine_jp', 2], ['birch', up > 0.7 ? 1 : 0]]);
+    if (mountain && habitat !== 'street') return one([['fir', 4], ['pine_jp', 2], ['birch', up > 0.7 ? 1 : 0]]);
     if (habitat === 'street') return one([['zelkova', 3], ['ginkgo', 3], [cherry, 2.5], ['maple_jp', 0.6]]);
     if (habitat === 'park') return one([[cherry, 4], ['pine_jp', 2], ['maple_jp', 2], ['zelkova', 1.5], ['ginkgo', 1]]);
     if (habitat === 'conifer') return one([['pine_jp', 3], ['fir', 2]]);
     // woods and the wild: mixed broadleaf and pine in the lowlands, bamboo groves in the south
     return one([['zelkova', 2], ['oak', 2], ['pine_jp', 2.5], ['fir', 1 + up * 3], ['maple_jp', 0.4], ['bamboo', ctx.lat < 38 && up < 0.2 ? 1.2 : 0], [cherry, 0.5]]);
   }
+  // (never a fir on a street: its skirt of low branches hangs over the whole pavement and the road)
+  if (habitat === 'street' && (mountain || ctx.c === 'boreal' || ctx.c === 'tundra')) return one([['birch', 3], ['oak', ctx.c === 'tundra' ? 0 : 2], ['zelkova', ctx.c === 'tundra' ? 0 : 1]]);
   if (mountain) return one([['fir', 5], ['birch', ctx.c === 'boreal' || ctx.c === 'temperate' ? 1 : 0], ['pine_jp', ctx.asia ? 1 : 0]]);
   switch (ctx.c) {
     case 'tundra': return one([['birch', 5], ['fir', 1]]);
