@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { StructMesh } from './structMesh.js';
+import { nightSign } from './signLight.js';
 import { railAt } from '../../data/shibuyaRail.js';
 
 // THE GINZA LINE'S STATION: a tube laid across Meiji-dori on piers, the street running under it. The survey has it as one
@@ -119,7 +120,7 @@ export class GinzaStation {
     }
     const G = new THREE.BufferGeometry();
     G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setIndex(idx);
-    const m = new THREE.Mesh(G, new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+    const m = new THREE.Mesh(G, nightSign(new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })));
     m.frustumCulled = false; m.name = 'ginza-station-sign';
     return m;
   }

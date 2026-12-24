@@ -25,9 +25,10 @@ export function missingRoads(levels, under, half) {
       let b = a; while (b < S.length && S[b].y == null) b++;
       const A = S[a - 1], B = S[b];
       if (B && B.s - A.s <= MAX && B.s - A.s > 3 && Math.abs(A.y - B.y) < 0.12 * (B.s - A.s) + 0.3 && S.slice(a, b).every((q) => Math.abs(q.x) < half - 5 && Math.abs(q.z) < half - 5) && S.slice(a, b).filter((q) => under(q.x, q.z)).length > (b - a) * 0.4) {
-        const run = S.slice(a - 1, b + 1), P = [], N = [], tri = [];
+        // (on over the survey's own road a little at both ends: its edge is ragged there, and left holes in Meiji-dori)
+        const from = Math.max(0, a - 6), run = S.slice(from, b + 6).filter((q, i) => { const k = from + i; return (k >= a - 1 && k <= b) || q.y != null; }), P = [], N = [], tri = [];
         run.forEach((q, i) => {
-          const u = run[Math.max(0, i - 1)], v = run[Math.min(run.length - 1, i + 1)], dx = v.x - u.x, dz = v.z - u.z, l = Math.hypot(dx, dz) || 1, y = A.y + ((B.y - A.y) * (q.s - A.s)) / (B.s - A.s) + 0.012;
+          const u = run[Math.max(0, i - 1)], v = run[Math.min(run.length - 1, i + 1)], dx = v.x - u.x, dz = v.z - u.z, l = Math.hypot(dx, dz) || 1, y = (q.y != null && (q.s < A.s || q.s > B.s) ? q.y : A.y + ((B.y - A.y) * (q.s - A.s)) / (B.s - A.s)) + 0.012;
           for (const o of [hw, -hw]) { P.push(q.x - (dz / l) * o, y, q.z + (dx / l) * o); N.push(0, 1, 0); }
           if (i) { const k = i * 2; tri.push(k - 2, k, k - 1, k - 1, k, k + 1); }
         });

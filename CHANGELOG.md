@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-24
+
+### Changed
+- Railways come first too: where a train, subway or tram line in the open runs into a building, the building opens up as a tunnel along it. Lines that run side by side share one opening.
+
+### Fixed
+- Shibuya station's signs and lamps no longer turn into white glare at night, and station name boards everywhere stay readable after dark.
+- The bare brown patch in Meiji-dori under the Ginza Line's station is paved.
+
 ## [0.23.1] - 2026-12-24
 
 ### Fixed
@@ -902,7 +911,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.6...v0.23.0
 [0.22.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.5...v0.22.6
