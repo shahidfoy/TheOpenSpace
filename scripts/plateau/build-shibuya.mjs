@@ -665,7 +665,7 @@ function writeFile(name, head, bufs) {
     console.log(`photo colours: gains ${gain.map((v) => v.toFixed(2))}, luminance ${lo.toFixed(0)}/${mid.toFixed(0)}/${hi.toFixed(0)} → 40/178/238`);
   }
 }
-fs.rmSync(OUT, { recursive: true, force: true });
+if (fs.existsSync(OUT)) for (const f of fs.readdirSync(OUT)) if (f !== 'posters') fs.rmSync(OUT + (/[\\/]$/.test(OUT) ? '' : '/') + f, { recursive: true, force: true }); // (the 109's posters are shot from the game, not built here)
 fs.mkdirSync(OUT, { recursive: true });
 const list = [];
 let total = 0;

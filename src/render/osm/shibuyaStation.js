@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { StructMesh } from './structMesh.js';
+import { nightSign } from './signLight.js';
 import { JR_WAY, jrLevel } from '../../data/shibuyaRail.js';
 
 // SHIBUYA STATION, under its tracks. The survey has the station's buildings but not the railway through them, and with
@@ -194,7 +195,7 @@ export class ShibuyaStation {
     // (on the viaduct's side by the crossing: the way round to the front)
     const G = new THREE.BufferGeometry();
     G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setIndex(idx);
-    const M = new THREE.Mesh(G, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, color: 0xf0f0f0 }));
+    const M = new THREE.Mesh(G, nightSign(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, color: 0xf0f0f0 })));
     M.frustumCulled = false; M.name = 'shibuya-station-signs';
     return M;
   }

@@ -1,3 +1,4 @@
+import { NIGHT } from './signLight.js';
 import * as THREE from 'three';
 import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
@@ -398,7 +399,7 @@ export class OsmLayer {
     this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
     this.uCam.value.copy(camPos);
     const night = 1 - day;
-    this.U.uNight.value = night;
+    this.U.uNight.value = NIGHT.value = night;
     this.U.uTime.value = performance.now() / 1000;
     if (info.hour != null) this.U.uShut.value = SHUT.v = shutShare(info.hour); // (the shops' hours)
     if (info.wet != null) this.U.uWet.value = info.wet;

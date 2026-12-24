@@ -9,6 +9,7 @@ import { HALL } from './shibuyaStation.js';
 import { WELL, along, inTube } from './ginzaStation.js';
 import { insidePoly } from './streetParkour.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
+import { nightSign } from './signLight.js';
 import { TOP, cutHalls, hall as openHall, letGo, moved, reached } from './hallCut.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
@@ -204,7 +205,7 @@ function signMat(region) {
   g.font = '600 30px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillText(small, 128, 124);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const side = new THREE.MeshBasicMaterial({ color: 0x123a6b });
-  const face = new THREE.MeshBasicMaterial({ map: t });
+  const face = nightSign(new THREE.MeshBasicMaterial({ map: t }));
   const m = [side, side, side, side, face, face];
   signM.set(big, m);
   return m;
@@ -235,6 +236,7 @@ function boardMat(name, en, colour) {
   // (read from behind, a board says the same: the picture turned round, not the letters back to front)
   m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vec2(gl_FrontFacing ? vMapUv.x : 1.0 - vMapUv.x, vMapUv.y));'); };
   m.customProgramCacheKey = () => 'station-board';
+  nightSign(m);
   boardTex.set(key, m);
   return m;
 }
@@ -1099,7 +1101,7 @@ export class Railways {
         (this.cells ||= []).push([m, g]);
       }
     }
-    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
+    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, tracks)), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g);
     this.ver++;
   }
@@ -1107,6 +1109,76 @@ export class Railways {
   // the streets through the tile's buildings (osmWorker roadCuts), each open to a lorry's height, kerbs and all
   roadHalls(t, gnd) {
     return (t.data.rd?.cuts || []).map(([hw, ...p]) => { const P = dense(p, 6); return openHall(P, normals(P), P.map((q) => gnd(q.x, q.z) + 0.12), -hw - 0.9, hw + 0.9); });
+  }
+  // TRACKS FIRST, as roads are: where a line in the open, on the ground or up on its viaduct, runs into a building, the
+  // building gives way along it as a tunnel (often it is one in truth: a train shed, a block built over the cutting)
+  *trackHalls(t, tracks) {
+    const B = t.data.b, out = [], G = 40, grid = new Map();
+    if (!B?.fpOff || !t.base) return out;
+    for (let i = 0; i < B.fpH.length; i++) {
+      if ((i & 511) === 511) yield;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let k = B.fpOff[i]; k < B.fpOff[i + 1]; k += 2) { const x = B.fpXZ[k], z = B.fpXZ[k + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      for (let a = Math.floor(x0 / G); a <= Math.floor(x1 / G); a++) for (let b = Math.floor(z0 / G); b <= Math.floor(z1 / G); b++) { const k = a * 65536 + b, l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); }
+    }
+    // (in a building's walls, from the rails up to a train's roof)
+    const blocked = (x, z, y) => (grid.get(Math.floor(x / G) * 65536 + Math.floor(z / G)) || []).some((i) => {
+      if (y + 0.4 > t.base[i] + B.fpH[i] || y + 4 < t.base[i] + (B.fpMin[i] || 0)) return false;
+      let c = false; const o = B.fpOff[i], e = B.fpOff[i + 1], F = B.fpXZ;
+      for (let a = o, b = e - 2; a < e; b = a, a += 2) if ((F[a + 1] > z) !== (F[b + 1] > z) && x < ((F[b] - F[a]) * (z - F[a + 1])) / (F[b + 1] - F[a + 1]) + F[a]) c = !c;
+      return c;
+    });
+    const lines = [], C = 16, pts = new Map(); // (every line's points, for who runs beside whom)
+    for (const T of tracks) {
+      if (T.tunnel) continue;
+      yield;
+      const Q = [], w = T.sub === 'tram' ? 1.9 : T.sub === 'monorail' ? 2.6 : 2.3; // (a point every 2 m along it)
+      for (let i = 0; i + 1 < T.P.length; i++) {
+        const p = T.P[i], q = T.P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 2));
+        for (let k = i ? 1 : 0; k <= n; k++) { const f = k / n; Q.push({ x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f, y: T.y[i] + (T.y[i + 1] - T.y[i]) * f }); }
+      }
+      lines.push({ Q, w });
+      for (const q of Q) { q.of = Q; const k = Math.floor(q.x / C) * 65536 + Math.floor(q.z / C), l = pts.get(k); if (l) l.push(q); else pts.set(k, [q]); }
+    }
+    // how far it is open to one side at q (n: across the line): to a line that runs beside it, halfway over and a little
+    // more, so that side by side they share one hall. Each in a slot of its own, a terminus was a row of thin walls
+    const reach = (q, n, w) => {
+      let L = w, H = w;
+      const a = Math.floor(q.x / C), b = Math.floor(q.z / C);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of pts.get((a + i) * 65536 + b + j) || []) {
+        if (p.of === q.of || Math.abs(p.y - q.y) > 1.6) continue;
+        const dx = p.x - q.x, dz = p.z - q.z, o = dx * n[0] + dz * n[1], along = Math.abs(dx * n[1] - dz * n[0]);
+        if (along > 1.5 || Math.abs(o) > 15) continue;
+        if (o > 0) H = Math.max(H, o / 2 + 0.4); else L = Math.max(L, -o / 2 + 0.4);
+      }
+      return [L, H];
+    };
+    for (const { Q, w } of lines) {
+      yield;
+      const hit = Q.map((q) => blocked(q.x, q.z, q.y));
+      for (let a = 0; a < Q.length; a++) {
+        if (!hit[a]) continue;
+        let b = a, gap = 0; // (two buildings with a yard between them: one tunnel)
+        for (let j = a; j < Q.length && gap < 5; j++) if (hit[j]) { b = j; gap = 0; } else gap++;
+        const R = Q.slice(Math.max(0, a - 2), b + 3);
+        // (a piece of track that begins or ends at the very wall: on through it)
+        const on = (p, q) => { const l = Math.hypot(p.x - q.x, p.z - q.z) || 1; return { x: p.x + ((p.x - q.x) / l) * 4, z: p.z + ((p.z - q.z) / l) * 4, y: p.y }; };
+        if (R.length > 1) {
+          if (a < 2) R.unshift(on(R[0], R[1]));
+          if (b + 2 >= Q.length) R.push(on(R[R.length - 1], R[R.length - 2]));
+          const P = R.filter((_, i) => i % 3 === 0 || i === R.length - 1), N = normals(P), W = P.map((q, i) => reach(q, N[i], w)); // (every 6 m does)
+          // (in stretches as wide as they need to be)
+          for (let i = 0; i + 1 < P.length;) {
+            let j = i + 1, lo = Math.max(W[i][0], W[j][0]), hi = Math.max(W[i][1], W[j][1]);
+            while (j + 1 < P.length && Math.abs(W[j + 1][0] - lo) < 0.8 && Math.abs(W[j + 1][1] - hi) < 0.8) { j++; lo = Math.max(lo, W[j][0]); hi = Math.max(hi, W[j][1]); }
+            out.push(openHall(P.slice(i, j + 1), N.slice(i, j + 1), P.slice(i, j + 1).map((q) => q.y + 1), -lo, hi));
+            i = j;
+          }
+        }
+        a = b;
+      }
+    }
+    return out;
   }
   // what is open in a surface station (hallCut.js): over each platform and the tracks beside it, and along those tracks
   // for as far again as a station building may reach past the platform's end

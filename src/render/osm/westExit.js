@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { StructMesh } from './structMesh.js';
+import { nightSign } from './signLight.js';
 import { vehicleModel } from '../drive/vehicleModels.js';
 
 // THE WEST EXIT: the forecourt between the station and Route 246. The survey has one bare sheet of asphalt there (its
@@ -185,7 +186,7 @@ export class WestExit {
     }
     const G = new THREE.BufferGeometry();
     G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setIndex(idx);
-    const m = new THREE.Mesh(G, new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide, color: 0xe8e8e8 }));
+    const m = new THREE.Mesh(G, nightSign(new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide, color: 0xe8e8e8 })));
     m.frustumCulled = false; m.name = 'west-exit-boards';
     return m;
   }

@@ -1261,7 +1261,7 @@ void structure(inout vec3 alb) {
     vec2 l = vec2(fract(u / 3.6) * 3.6 - 1.8, fract(v / 4.8) * 4.8 - 2.4);
     float lamp = box2(l, vec2(-0.09, -1.0), vec2(0.09, 1.0), vec2(fwidth(u), fwidth(v)));
     c = mix(c, vec3(0.97, 0.96, 0.9), lamp);
-    sEmit = vec3(1.0, 0.93, 0.8) * lamp * mix(0.35, 2.2, uNight) + pow(c, vec3(2.2)) * vec3(1.0, 0.85, 0.65) * 0.22 * uNight;
+    sEmit = vec3(1.0, 0.93, 0.8) * lamp * mix(0.35, 1.25, uNight) + pow(c, vec3(2.2)) * vec3(1.0, 0.85, 0.65) * 0.22 * uNight;
   } else if (kd < 74.5) { // the slab over the girders: pour lines, damp blooms
     c *= 0.9 + 0.14 * grime;
     c *= 1.0 - 0.18 * sline(u / 4.0, 0.012) * sfade(u, 4.0);
@@ -1333,7 +1333,7 @@ void structure(inout vec3 alb) {
     float dg = fract((u + v) * 0.35);
     sEmit = mix(uSkyH, uSkyZ, 0.25) * (0.3 + 0.2 * band(dg, 0.5, 0.16, 0.02)) * (1.0 - fr);
     c = mix(c * 0.62, vec3(0.42, 0.47, 0.5), fr);
-  } else if (kd < 96.5) { sEmit = alb * mix(0.55, 4.0, uNight); }
+  } else if (kd < 96.5) { sEmit = alb * mix(0.55, 1.5, uNight); } // (bright, with a small halo: at 4.0 a hall of them was white fog)
   else { // a hoarding: white steel sheets printed right across with a comic strip (panels, dots, bursts, speed lines)
     float pw = 5.4, pi = floor(u / pw), r = hh(vec2(pi, 3.0 + sd)), r2 = hh(vec2(pi, 9.0 + sd));
     vec2 q = vec2(fract(u / pw) * pw - pw * 0.5, v - 1.5);
