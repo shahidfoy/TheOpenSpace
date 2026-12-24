@@ -2299,7 +2299,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines) {
         if (kd === 2) place(IT.signpost, x, z, Math.atan2(dx, dz) + (R() < 0.5 ? Math.PI : 0), 0.2);
         else if (kd === 3) place(IT.planterL, x + nx * 0.15, z + nz * 0.15, ra, 0.95);
         else if (kd === 4) place(IT.cabinet, x + nx * 0.1, z + nz * 0.1, Math.atan2(-nx, -nz), 0.55);
-        else if (kd === 5) place(IT.bench, x + nx * 0.45, z + nz * 0.45, Math.atan2(nx, nz), 0.95);
+        else if (kd === 5) place(IT.bench, x + nx * 1.1, z + nz * 1.1, Math.atan2(nx, nz), 0.95); // (behind the yellow guide strip, not on it)
         else if (kd === 6) place(IT.post, x + nx * 0.1, z + nz * 0.1, Math.atan2(nx, nz), 0.3);
         else if (kd === 7) place(IT.bins, x, z, Math.atan2(-nx, -nz), 0.6);
         else place(IT.vendingB, x + nx * 0.2, z + nz * 0.2, Math.atan2(nx, nz), 0.57);
