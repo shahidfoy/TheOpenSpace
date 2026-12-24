@@ -530,8 +530,12 @@ void facade(inout vec3 alb) {
     wall = mix(wall, mix(trimC, wall, 0.2), bnd);
   }
   bool top = v > H - 0.05;
-  bool can = !noWin && !top && !rowCut && (s < 0.5 ? lg + G : y0 + yh + lgm) <= H + 0.05 && vg > 0.0
-    && !(st > 3.5 && st < 4.5 && r < 0.28);                                 // (houses: some blind bays)
+  // the front door: a house has one in a blind bay, a block of flats (with no shop) one in every fifth bay. facadeKit.js
+  // hangs no window grille there (the same rule)
+  bool door = s < 0.5 && !noWin && !shop && !church && (homey || st > 5.5) && H - lg > 2.9
+    && (st > 3.5 && st < 4.5 ? blind < 0.2 : mod(floor(uv.x) + floor(seed * 5.0), 5.0) > 1.5 && mod(floor(uv.x) + floor(seed * 5.0), 5.0) < 2.5);
+  bool can = !noWin && !top && !rowCut && !door && (s < 0.5 ? lg + G : y0 + yh + lgm) <= H + 0.05 && vg > 0.0
+    && !(st > 3.5 && st < 4.5 && blind < 0.28);                                 // (houses: some blind bays)
   float win = can ? box2(c, a, b, w) : 0.0;
   float arch = 1.0, archF = 1.0; // (a church's windows come to a point)
   if (church) {
@@ -666,6 +670,23 @@ void facade(inout vec3 alb) {
   // pixel is still open glass once bars, rails, shutters and ironwork are drawn over it
   float gw = win;
   detail *= 1.0 - win;
+  if (door && vg > 0.0) { // in metres from the middle of the bay: a frame, the leaf (two in a carriage door) with its panels, a light over it
+    vec2 dq = vec2((c.x - 0.5) * bwm, vg), dw = max(vec2(fwidth(uv.x) * bwm, fwidth(v)), vec2(1e-3));
+    vec2 ds = haus ? vec2(1.0, 3.3) : st < 4.5 && st > 3.5 ? vec2(0.5, 2.2) : vec2(0.68, 2.6);
+    float hd = hh(vec2(seed * 41.0, 6.6)), leafN = haus || st < 3.5 ? 2.0 : 1.0;
+    vec3 dc = hd < 0.2 ? vec3(0.17, 0.3, 0.27) : hd < 0.4 ? vec3(0.19, 0.25, 0.4) : hd < 0.6 ? vec3(0.46, 0.17, 0.15) : hd < 0.8 ? vec3(0.42, 0.28, 0.18) : vec3(0.22, 0.22, 0.25);
+    float leaf = box2(dq, vec2(-ds.x, 0.0), ds, dw), lite = box2(dq, vec2(-ds.x + 0.08, ds.y - 0.42), ds - 0.08, dw);
+    vec2 pq = vec2(fract((dq.x + ds.x) / (2.0 * ds.x) * leafN), dq.y / (ds.y - 0.5) * 2.0), pw = vec2(dw.x / (2.0 * ds.x) * leafN, dw.y / (ds.y - 0.5) * 2.0);
+    float pan = box2(vec2(pq.x, fract(pq.y)), vec2(0.17, 0.12), vec2(0.83, 0.9), pw) * step(pq.y, 2.0);
+    float panIn = box2(vec2(pq.x, fract(pq.y)), vec2(0.23, 0.16), vec2(0.77, 0.86), pw) * step(pq.y, 2.0);
+    dc *= 1.0 - 0.35 * (pan - panIn);
+    if (leafN > 1.5) dc *= 1.0 - 0.6 * band(dq.x, 0.0, 0.03, dw.x);
+    dc = mix(dc, mix(vec3(0.2, 0.25, 0.3), vec3(1.0, 0.8, 0.5), uNight * 0.8), lite);
+    dc = mix(dc, vec3(0.8, 0.72, 0.5), box2(dq, vec2(ds.x * (leafN > 1.5 ? 0.12 : 0.66), 0.98), vec2(ds.x * (leafN > 1.5 ? 0.12 : 0.66) + 0.07, 1.14), dw));
+    detail = mix(detail, frame, box2(dq, vec2(-ds.x - 0.12, 0.0), ds + 0.12, dw));
+    detail = mix(detail, dc, leaf);
+    detail = mix(detail, vec3(0.62, 0.61, 0.59), box2(dq, vec2(-ds.x - 0.25, 0.0), vec2(ds.x + 0.25, 0.1), dw)); // the step
+  }
   // glazing bars: a sliding window's meeting stiles (Japan), a sash window's meeting rail (brick), a French window's
   // centre bar and glazing bars (Haussmann), an office ribbon's mullions at every bay
   if (win > 0.0 && !shopG) {
@@ -718,7 +739,7 @@ void facade(inout vec3 alb) {
   }
   // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
   // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city.
-  if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top) {
+  if (s < 0.5 && vg > 0.0 && vg < G && st < 7.5 && !top && !door) {
     float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
     // is this whole bay bare at eye level? (no window in it, or one set high up, or a shop's shutter down)
     bool shut = shopG && pick(floor(uv.x / 2.0), seed, 5.0) < uShut;
@@ -756,7 +777,7 @@ void facade(inout vec3 alb) {
     // (between windows a tag fills the pier, from one window to the next, so it is picked by the pier, not the bay;
     // houses keep their fronts clean, of posters too)
     float rg = bare ? r2 : hh(vec2(floor(uv.x + 0.5), 1.0) + seed * 13.1 + 0.37);
-    if (paint && (bare || side * bwm > 0.3 && (st < 3.5 || st > 4.5) && uv.x > 0.5) && (rg > (haus ? 0.94 : 0.8) || (bare && !haus && rg < 0.1))) { // graffiti: chunky outlined lettering low on the wall
+    if (paint && (st < 3.5 || st > 4.5) && (bare || side * bwm > 0.3 && uv.x > 0.5) && (rg > (haus ? 0.94 : 0.8) || (bare && !haus && rg < 0.1))) { // graffiti: chunky outlined lettering low on the wall
       vec2 gq = vec2(uv.x * 3.2 + seed * 11.0, vg * 1.4);
       float f = vn(gq) * 0.65 + vn(gq * 2.3 + 4.0) * 0.35;
       // (it closes up its outline short of a window, as a painter works round one, rather than being cut by the frame)

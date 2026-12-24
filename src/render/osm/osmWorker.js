@@ -155,25 +155,24 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
   const raised = [], grounded = [];
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f), m = +feat.properties.render_min_height || 0;
-    if (m > 0 && !feat.properties.hide_3d) for (const r of feat.loadGeometry()) if (r.length > 3) {
+    if (!feat.properties.hide_3d) for (const r of feat.loadGeometry()) if (r.length > 3) {
       let x = 0, z = 0;
       for (let i = 1; i < r.length; i++) { x += r[i].x; z += r[i].y; }
       (m > 0 ? raised : grounded).push([(x * k) / (r.length - 1), (z * k) / (r.length - 1), m, +feat.properties.render_height || 0]);
     }
   }
-  for (let f = 0; f < layer.length; f++) {
-    const feat = layer.feature(f);
   const standsUnder = (r, h) => {
     const on = (q) => ringHas(r, q[0] / k, q[1] / k);
     return raised.some((q) => Math.abs(q[2] - h) < 1.5 && on(q)) && !raised.some((q) => q[2] < h - 3 && q[3] > h - 3 && on(q)) && !grounded.some((q) => q[3] > h - 3 && on(q));
   };
+  for (let f = 0; f < layer.length; f++) {
+    const feat = layer.feature(f);
     const p = feat.properties;
-    if (p.hide_3d) continue;
     const rings = feat.loadGeometry();
-    const polys = [];
     // (hidden, as its parts stand in for it. But where a part begins right at its roof and none is mapped under that, it
     // is the bottom of the tower itself: without it the top hung in the air)
     if (p.hide_3d && !(+p.render_height > 12 && standsUnder(rings[0], +p.render_height))) continue;
+    const polys = [];
     let outerNeg;
     for (const r of rings) {
       if (r.length < 4) continue;
@@ -336,12 +335,12 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
           else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
           if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 1 || style === 2 || style === 3 || style === 6 || style === 7)) || (style === 4 && asia) || (fl & 2 && style === 1))) fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
         }
+      }
       // how far out from the wall its projecting signs start: past the balconies of an East Asian apartment block, or the
       // open corridor along a small block's longest wall (the same rule as facadeKit.js), which cut them in two
       let maxL = 0;
       if (asia && style === 3) for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) maxL = Math.max(maxL, Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1]));
       const outBy = (e) => (!asia || h >= 70 ? 0 : style === 2 ? 1.15 : style === 3 && e.L > 6.5 && e.L > maxL - 0.2 && kitHash(b, 61, 5) < 0.6 ? 1.35 : 0);
-      }
       // shop signs: on the outer wall nearest each shop, above the shopfront
       let billed = false;
       if (shop) for (const s of shop.slice(0, 3)) {
