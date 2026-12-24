@@ -102,7 +102,7 @@ export class FacadeKit {
         for (const k in src.attributes) geo.setAttribute(k, src.attributes[k]);
         geo.setIndex(src.index);
         geo.setAttribute('aWall', new THREE.InstancedBufferAttribute(new Float32Array(v.cap * 4), 4));
-        geo.setAttribute('aWall2', new THREE.InstancedBufferAttribute(new Float32Array(v.cap * 3), 3));
+        geo.setAttribute('aWall2', new THREE.InstancedBufferAttribute(new Float32Array(v.cap * 4), 4));
         const m = new THREE.InstancedMesh(geo, this.ivyMat, v.cap);
         m.name = `facade:${name}`; m.count = 0; m.frustumCulled = false;
         m.castShadow = false; m.receiveShadow = true;
@@ -142,7 +142,7 @@ export class FacadeKit {
   }
 
   fill(t, F, cx, cz) {
-    const W = t.data.b.fwall, base = t.base, region = t.data.region || {};
+    const W = t.data.b.fwall, HID = t.data.b.fhide || [], base = t.base, region = t.data.region || {};
     for (const list of Object.values(F.P)) for (const m of list) m.count = 0;
     const cap = {};
     for (const k in CAP) cap[k] = Math.floor(CAP[k] * F.q);
@@ -157,7 +157,9 @@ export class FacadeKit {
       if (d < NEAR) near.push([d, o]);
     }
     near.sort((a, b) => a[0] - b[0]);
+    let hid = -Infinity; // how high the building next door stands against the wall in hand: nothing goes on it below that
     const put = (name, x, y, z, rot, sx, tint, sy = 1) => {
+      if (y < hid) return false;
       const list = F.P[name];
       if (!list || list[0].count >= cap[name]) return false;
       // (nothing in a station's hall, cut out of the building: hallCut.js. A ledge is as long as its wall: tried along it)
@@ -206,6 +208,7 @@ export class FacadeKit {
       const topS = Math.floor((H - rs - G) / fh + 0.001);
       const at = (u) => [ax + dxu * u * bw, az + dzu * u * bw];
       const id = o / 12;
+      hid = HID[id] ? yb + HID[id] - 0.3 : -Infinity;
       if (st === 6 && fesc && region.americas) {
         // fire escapes over bays (i, i + 1) where the shader's bx is 1 (one pair in every five bays)
         for (let i = 0; i + 1 < n; i++) {
@@ -293,6 +296,7 @@ export class FacadeKit {
         }
       }
     }
+    hid = -Infinity;
     if (F.P.ivy_c4) this.ivy(t, F, W, near, base, region, put, clear);
     for (const list of Object.values(F.P)) for (const m of list) {
       m.instanceMatrix.needsUpdate = true;
@@ -311,7 +315,7 @@ export class FacadeKit {
       const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
       const fl = W[o + 7], H = W[o + 9], b = W[o + 11], id = o / 12;
       const L = Math.hypot(bx - ax, bz - az), st = W[o + 6], shop = (fl & 2) !== 0;
-      if (L < 3 || H < 3) continue;
+      if (L < 3 || H < 3 || (t.data.b.fhide?.[id] || 0) > (H > 9 ? H - 3 : 0)) continue; // (nor in the gap against the house next door)
       const dxu = (bx - ax) / L, dzu = (bz - az) / L, rot = Math.atan2(nx, nz), yb = base[b] ?? 0, r = hash(id, 77, 13);
       const rs = t.rise?.[b] || 0, bw = L / W[o + 10], dir = dxu * nz - dzu * nx > 0 ? 1 : -1;
       // (the street's level at the wall there, above the building's base: where a climb starts on a slope)
@@ -320,12 +324,12 @@ export class FacadeKit {
         const m = F.P[name][0], i = m.count;
         if (!put(name, x + nx * 0.02, yb + y, z + nz * 0.02, rot, sx, tint(), sy)) return;
         m.geometry.attributes.aWall.setXYZW(i, u / bw, dir * sx / bw, st + (shop ? 16 : 0), rs);
-        m.geometry.attributes.aWall2.setXYZ(i, y, H, lg);
+        m.geometry.attributes.aWall2.setXYZW(i, y, H, lg, W[o + 10]);
       };
       let ti = 0;
       const tint = () => { const v = 0.8 + hash(id, ti++, 5) * 0.32; return [v * (0.92 + hash(id, ti, 6) * 0.12), v, v * 0.94]; };
       // (none up an office's ribbon of glass; under an apartment block's balconies, not through them)
-      if (r < climb && !shop && st !== 1) {
+      if (r < climb && !shop && st !== 1 && !t.data.b.fhide?.[id]) {
         const hgt = Math.min(H - 0.4, st === 2 ? 2.8 : 20, 2.5 + hash(id, 3, 21) * 11), name = hgt > 6 ? 'ivy_c9' : 'ivy_c4', sy = Math.min(1.4, Math.max(0.6, hgt / IVY[name].h));
         const cov = 0.35 + 0.65 * hash(id, 5, 22), n = Math.max(1, Math.round((L * cov) / 4.2)), u0 = hash(id, 6, 23) * L * (1 - cov);
         for (let k = 0; k < n; k++) {

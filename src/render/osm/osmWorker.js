@@ -452,7 +452,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
             if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * (sx / 2 + 0.6) * ec + v * (sz / 2 + 0.6) * es, pz - u * (sx / 2 + 0.6) * es + v * (sz / 2 + 0.6) * ec, P))) continue;
             // (the kit's unit is 3.4 x 1.1 m; it stands only where all of it is on the roof)
             if (j && [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * 1.9 * ec + v * 0.75 * es, pz - u * 1.9 * es + v * 0.75 * ec, P))) roofItems.push(35, px, pz, ea, h, b);
-            else box(px, h, pz, sx, sy, sz, j ? lin([0.82, 0.83, 0.84]) : c.map((v) => v * 0.85), j ? 22 : 23);
+            else box(px, h, pz, sx, sy, sz, j ? lin([0.82, 0.83, 0.84]) : c.map((v) => v * 0.85), j ? 22 : 27, ea);
           }
         }
         // a tower's crown: a louvred screen set back from the edge, hiding the plant (Tokyo's office towers end in
@@ -505,12 +505,29 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
       }
     }
   }
+  // how high another building stands right against each street wall, all along it (0: open to the street or the air):
+  // nothing is hung on that part of it (facadeKit.js), or it came out through the neighbour's wall and at the joint
+  const fhide = new Float32Array(fwall.length / 12), FW = fwall.a;
+  for (let i = 0; i < fhide.length; i++) {
+    const o = i * 12, b = FW[o + 11];
+    let hid = Infinity;
+    for (const u of [0.15, 0.5, 0.85]) {
+      const x = FW[o] + (FW[o + 2] - FW[o]) * u + FW[o + 4] * 0.5, z = FW[o + 1] + (FW[o + 3] - FW[o + 1]) * u + FW[o + 5] * 0.5;
+      let top = 0;
+      for (const j of grid.near(x, z)) {
+        const O = outlines[j];
+        if (j !== b && x > O.x0 && x < O.x1 && z > O.z0 && z < O.z1 && !footprints[j].minH && footprints[j].h > top && inPoly(x, z, O.P)) top = footprints[j].h;
+      }
+      if ((hid = Math.min(hid, top)) === 0) break;
+    }
+    fhide[i] = hid;
+  }
   const wallCount = walls.length;
   for (const i of roofs.a) walls.push(i);
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs, roofItems, fwall: fwall.f32(),
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs, roofItems, fwall: fwall.f32(), fhide,
     },
     grid, outlines,
   };

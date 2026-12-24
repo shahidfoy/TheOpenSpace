@@ -1296,9 +1296,9 @@ export function foliageMaterial(U, ramp, map) {
 // card over a window is moved to the pier beside it and those at its edge drawn small enough to clear it; a vine from
 // the roof hangs past the top windows only down the piers. The wall is reckoned as the facade shader does (facade()):
 // aWall: bays along the wall at the patch's middle, bays per metre across it (signed), style (+16: a shop), the
-// slope's rise; aWall2: the patch's height above the building's base, the wall's height, the street's level there.
+// slope's rise; aWall2: the patch's height above the building's base, the wall's height, the street's level there, bays.
 const IVY_CLEAR = /* glsl */ `
-attribute vec4 aCard; attribute vec4 aWall; attribute vec3 aWall2;
+attribute vec4 aCard; attribute vec4 aWall; attribute vec4 aWall2;
 void ivyClear(inout vec3 p) {
   float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz), half_ = aCard.z * max(sx, sy);
   float shop = step(15.5, aWall.z), st = aWall.z - 16.0 * shop, bw = sx / abs(aWall.y), rs = aWall.w, H = aWall2.y, lg = aWall2.z;
@@ -1314,7 +1314,10 @@ void ivyClear(inout vec3 p) {
   float G = st > 6.5 ? 4.8 : shop > 0.5 ? 4.3 : fh;
   // the head of the top row of windows: above it the wall is bare
   float nS = floor((H - rs - G + 0.05) / fh), head = nS < 0.5 ? lg + G * by : rs + G + (nS - 1.0 + by) * fh;
-  if (y - (aCard.w > 0.5 ? half_ * 0.8 : half_ * 0.5) > head) return;
+  // (nor out past the wall's own ends, round the corner of the building)
+  float n = aWall2.w, em = min(half_ * 0.7 / bw, n * 0.5), uc = clamp(u, em, n - em), slip = (uc - u) / aWall.y;
+  u = uc;
+  if (y - (aCard.w > 0.5 ? half_ * 0.8 : half_ * 0.5) > head) { p.x += slip; return; }
   float vg = y - lg, vL = y - rs, yh = fh, cy;
   if (vg < G) { yh = G; cy = max(vg, 0.0) / G; } else cy = fract((vL - G) / fh);
   float cx = fract(u), off = cx - floor(cx + 0.5), pier = ax * bw; // (off: from the middle of the nearest pier, in bays)
@@ -1328,13 +1331,15 @@ void ivyClear(inout vec3 p) {
   float d = max(dy, pier - abs(off) * bw), move = 0.0;
   if (dy < half_ * 0.6 && pier > 0.15) { // beside or over a window: gathered in onto the pier
     float o2 = off * 2.0 * max(pier - 0.3, 0.05) / bw;
+    float at = floor(u + 0.5), corner = at < 0.5 ? 1.0 : at > n - 0.5 ? -1.0 : 0.0;
+    if (corner != 0.0) o2 = corner * 0.5 * pier / bw; // (half a pier, at the wall's end)
     move = (o2 - off) / aWall.y;
-    d = max(dy, pier - abs(o2) * bw);
+    d = max(dy, corner != 0.0 ? pier * 0.5 : pier - abs(o2) * bw);
   }
   float k = clamp((d + 0.1) / half_, 0.0, 1.0);
   k = k < 0.25 ? 0.0 : k;
   p.xy = aCard.xy + (p.xy - aCard.xy) * k; p.z *= mix(0.6, 1.0, k);
-  p.x += move;
+  p.x += move + slip;
 }
 `;
 export function ivyMaterial(U, ramp, map) {
