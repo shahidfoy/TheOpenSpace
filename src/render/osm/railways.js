@@ -300,7 +300,15 @@ export class Railways {
       if (L.cls !== 'rail' && L.cls !== 'transit') continue;
       const P = L.paved ? rounded(dense(L.pts, 4)) : dense(L.pts), N = normals(P);
       const rise = (q) => { const r = L.riseY; if (!r) return 0; const a = r[q.i] || 0, b = r[Math.min(r.length - 1, q.i + 1)] || 0; return a + (b - a) * q.f; };
-      const y = P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', gnd(q.x, q.z) + rise(q) + 0.34) - 0.2);
+      // (a raised deck is drawn straight from point to point: laid on the ground's bumps between them, the track dipped
+      // under its own deck and came up again)
+      const level = (q) => {
+        const p = L.pts, R = L.riseY, j = Math.min(p.length / 2 - 1, q.i + 1), raw = gnd(q.x, q.z) + rise(q);
+        if (!L.bridge || !R || L.paved) return raw;
+        const a = gnd(p[q.i * 2], p[q.i * 2 + 1]) + (R[q.i] || 0), b = gnd(p[j * 2], p[j * 2 + 1]) + (R[j] || 0);
+        return raw + (a + (b - a) * q.f - raw) * Math.min(1, rise(q) / 2);
+      };
+      const y = P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', level(q) + 0.34) - 0.2);
       const sub = L.sub || 'rail';
       if (sub === 'monorail') { // a concrete beam on columns, the cars astride it
         for (let i = 0; i < P.length; i++) y[i] += 5.5;
