@@ -53,7 +53,9 @@ function hh(x, y) {
   return fr(f(f(px + py) * px));
 }
 // (the shader's pick: the bay-by-bay choices, the same in both to the last one)
-const pick = (i, seed, k) => { const s = Math.floor(seed * 997 + 0.5); return ((i * 37 + s * k + i * i * 17 + s * s) % 101) / 101; };
+const perm = (x) => { x %= 289; return ((34 * x + 1) * x) % 289; };
+const pick = (i, seed, k) => perm(perm(perm(i) + Math.floor(seed * 997 + 0.5)) + k) / 289;
+const blindBay = (i, s, seed) => (i + s + Math.floor(seed * 997 + 0.5)) % 2 === 0 && pick(i + s * 64, seed, 31) < 0.45;
 const TRIM = [[0.88, 0.42, 0.2], [0.2, 0.5, 0.55], [0.74, 0.22, 0.18], [0.93, 0.7, 0.24], [0.28, 0.28, 0.31], [0.36, 0.55, 0.38]];
 const ACC = [[1.0, 0.24, 0.55], [0.1, 0.82, 0.92], [1.0, 0.84, 0.12], [1.0, 0.45, 0.12], [0.56, 0.36, 1.0], [0.3, 0.95, 0.62]];
 const accent = (r) => ACC[Math.min(5, Math.floor(fr(r) * 6))];
@@ -263,7 +265,7 @@ export class FacadeKit {
           for (let s = shop || rs > 0.3 ? 1 : 0; s <= nS; s++) {
             const y0 = s ? y00 + G + (s - 1) * fh : yb;
             if (corr && s) put('corridor', x, y0, z, rot, bw / 2.6, rail);
-            if (st === 4 && pick(i + s * 7, seed, 31) < 0.28) continue;
+            if (st === 4 && blindBay(i, s, seed)) continue;
             if (!s && st === 3 && (i + Math.floor(seed * 5)) % 5 === 2) continue; // (the front door: osmShaders.js)
             if (!clear(b, x, z, y0 - yb, y0 - yb + fh)) continue;
             const wy = y0 + S.ay * fh;

@@ -341,9 +341,16 @@ vec3 glassRefl(vec3 R, float sd) {
 ${ROOM_GLSL}
 // a choice the shader and the 3D kit (facadeKit.js pick) must make alike, bay by bay: in whole numbers, which come out
 // the same on every GPU and in JavaScript (hh doesn't: a quarter of the bays got the other's shutter or lattice)
+float mod289(float x) { return x - 289.0 * floor((x + 0.5) / 289.0); }
+float perm(float x) { x = mod289(x); return mod289((34.0 * x + 1.0) * x); }
 float pick(float i, float sd, float k) {
-  float s = floor(sd * 997.0 + 0.5), n = i * 37.0 + s * k + i * i * 17.0 + s * s;
-  return (n - 101.0 * floor((n + 0.5) / 101.0)) / 101.0;
+  float s = floor(sd * 997.0 + 0.5);
+  return perm(perm(perm(i) + s) + k) / 289.0;
+}
+// a house's blind bays: never two side by side, nor one over the other
+bool blindBay(vec2 id, float sd) {
+  float q = id.x + id.y + floor(sd * 997.0 + 0.5);
+  return q - 2.0 * floor(q / 2.0 + 0.25) < 0.5 && pick(id.x + id.y * 64.0, sd, 31.0) < 0.45;
 }
 void facade(inout vec3 alb) {
   // snap the per-building values: interpolation leaves float noise that a hash would turn into speckle
@@ -474,7 +481,7 @@ void facade(inout vec3 alb) {
   vec2 id = vec2(floor(uv.x), s);
   vec2 w = max(vec2(fwidth(uv.x), fwidth(v) / yh), vec2(1e-4)) * 0.9; // (yh jumps between storeys: outside the fwidth, or a dotted line runs along the join)
   float far = smoothstep(0.22, 0.6, max(w.x, w.y)); // too small to draw: average them out
-  float r = hh(id + seed * 57.3), blind = pick(id.x + s * 7.0, seed, 31.0);
+  float r = hh(id + seed * 57.3);
   // the wall itself: soft grime, contact darkening at the foot, brick courses on masonry, ribs on sheds
   wall *= 0.95 + 0.08 * vn(vec2(uv.x * 3.0, v * 0.3) + seed * 9.0);
   wall *= mix(0.82, 1.0, smoothstep(0.0, 1.0, vg));
@@ -533,9 +540,10 @@ void facade(inout vec3 alb) {
   // the front door: a house has one in a blind bay, a block of flats (with no shop) one in every fifth bay. facadeKit.js
   // hangs no window grille there (the same rule)
   bool door = s < 0.5 && !noWin && !shop && !church && (homey || st > 5.5) && H - lg > 2.9
-    && (st > 3.5 && st < 4.5 ? blind < 0.2 : mod(floor(uv.x) + floor(seed * 5.0), 5.0) > 1.5 && mod(floor(uv.x) + floor(seed * 5.0), 5.0) < 2.5);
-  bool can = !noWin && !top && !rowCut && !door && (s < 0.5 ? lg + G : y0 + yh + lgm) <= H + 0.05 && vg > 0.0
-    && !(st > 3.5 && st < 4.5 && blind < 0.28);                                 // (houses: some blind bays)
+    && (st > 3.5 && st < 4.5 ? blindBay(id, seed) : mod(floor(uv.x) + floor(seed * 5.0), 5.0) > 1.5 && mod(floor(uv.x) + floor(seed * 5.0), 5.0) < 2.5);
+  bool house = st > 3.5 && st < 4.5;
+  bool fits = !noWin && !top && !rowCut && !door && (s < 0.5 ? lg + G : y0 + yh + lgm) <= H + 0.05 && vg > 0.0;
+  bool blind = house && fits && blindBay(id, seed), can = fits && !blind;
   float win = can ? box2(c, a, b, w) : 0.0;
   float arch = 1.0, archF = 1.0; // (a church's windows come to a point)
   if (church) {
@@ -670,6 +678,24 @@ void facade(inout vec3 alb) {
   // pixel is still open glass once bars, rails, shutters and ironwork are drawn over it
   float gw = win;
   detail *= 1.0 - win;
+  if (blind) { // not left bare: a small frosted window (a bathroom's), a vent, or a panel set into the wall
+    vec2 q = vec2((c.x - 0.5) * bwm, c.y * yh), qw = max(vec2(fwidth(uv.x) * bwm, fwidth(v)), vec2(1e-3));
+    float kd = pick(id.x + s * 64.0, seed, 7.0);
+    if (kd < 0.6) {
+      detail = mix(detail, frame, box2(q, vec2(-0.36, 1.25), vec2(0.36, 2.15), qw));
+      vec3 fg = mix(vec3(0.62, 0.7, 0.74), vec3(1.0, 0.86, 0.62), uNight * step(0.65, r)) * mix(1.0, 0.5, uNight * step(r, 0.65));
+      detail = mix(detail, fg * (0.94 + 0.08 * step(0.0, q.x)), box2(q, vec2(-0.29, 1.32), vec2(0.29, 2.08), qw));
+      detail = mix(detail, frame * 0.95, box2(q, vec2(-0.29, 1.68), vec2(0.29, 1.72), qw));
+      detail = mix(detail, wall * 0.72, box2(q, vec2(-0.42, 1.13), vec2(0.42, 1.19), qw));
+    } else if (kd < 0.8) {
+      detail = mix(detail, vec3(0.7, 0.71, 0.72), box2(q, vec2(-0.2, 2.0), vec2(0.2, 2.36), qw));
+      detail = mix(detail, vec3(0.36, 0.37, 0.39), box2(q, vec2(-0.16, 2.04), vec2(0.16, 2.32), qw) * band(fract(q.y / 0.07), 0.5, 0.5, qw.y / 0.07));
+    } else {
+      float rim = box2(c, a, b, w);
+      detail = mix(detail, wall * 0.93, rim);
+      detail = mix(detail, wall * 0.72, rim * (1.0 - box2(c, a + vec2(0.012, -0.1), b - vec2(0.012, 0.03), w)));
+    }
+  }
   if (door && vg > 0.0) { // in metres from the middle of the bay: a frame, the leaf (two in a carriage door) with its panels, a light over it
     vec2 dq = vec2((c.x - 0.5) * bwm, vg), dw = max(vec2(fwidth(uv.x) * bwm, fwidth(v)), vec2(1e-3));
     vec2 ds = haus ? vec2(1.0, 3.3) : st < 4.5 && st > 3.5 ? vec2(0.5, 2.2) : vec2(0.68, 2.6);
