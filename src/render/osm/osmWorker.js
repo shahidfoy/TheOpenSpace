@@ -1927,10 +1927,29 @@ function urbanMask(outlines, lines, S, zones) {
 }
 
 // trees in parks, gardens and woods (real polygons, scattered trees)
-function greenery(layers, S, region, bgrid, outlines, items, lat, water) {
+function greenery(layers, S, region, bgrid, outlines, items, lat, water, lines) {
   const wet = (x, z) => water && water[(Math.min(WM - 1, Math.floor(z / S * WM)) * WM + Math.min(WM - 1, Math.floor(x / S * WM))) * 4] > 127; // (a marine park's trees stay ashore)
   const k = S / EXT, R = rng(S * 77 + 3);
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  // clear of the streets and paths that cross a park (r: the plant's own reach), and of the walls beside it: a wide fir
+  // set a metre from a house grew through its corner
+  const C = 24, segs = new Map();
+  for (const L of lines || []) {
+    if (L.bridge) continue;
+    const P = L.pts, w = (L.hw || 1) + (L.sw || 0);
+    for (let q = 0; q + 3 < P.length; q += 2) {
+      const s = [P[q], P[q + 1], P[q + 2] - P[q], P[q + 3] - P[q + 1], w], m = w + 3;
+      for (let a = Math.floor((Math.min(P[q], P[q + 2]) - m) / C); a <= Math.floor((Math.max(P[q], P[q + 2]) + m) / C); a++) for (let b = Math.floor((Math.min(P[q + 1], P[q + 3]) - m) / C); b <= Math.floor((Math.max(P[q + 1], P[q + 3]) + m) / C); b++) { const c = a + ',' + b, l = segs.get(c); if (l) l.push(s); else segs.set(c, [s]); }
+    }
+  }
+  const crowded = (x, z, r) => {
+    for (const [ax, az, ex, ez, w] of segs.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+      const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+      if (Math.hypot(ax + ex * u - x, az + ez * u - z) < w + Math.min(r, 3)) return true;
+    }
+    for (let q = 0; q < 8; q++) if (inside(x + Math.cos(q * 0.785) * r, z + Math.sin(q * 0.785) * r)) return true;
+    return false;
+  };
   let budget = 7000;
   for (const [layer, pick] of layers) {
     if (!layer) continue;
@@ -1956,8 +1975,9 @@ function greenery(layers, S, region, bgrid, outlines, items, lat, water) {
           // (the park and wood kinds: 49 park tree, 50 wood tree, 51 wood conifer, 52 park shrub; vegetation.js picks
           // their species by climate and height)
           const wood = per < 70;
-          if (R() < 0.33) { items.push(52, x, z, R() * 6.28, 0.6 + R() * 0.6, R()); n--; budget--; continue; }
+          if (R() < 0.33) { if (crowded(x, z, 0.8)) continue; items.push(52, x, z, R() * 6.28, 0.6 + R() * 0.6, R()); n--; budget--; continue; }
           const conifer = R() < (Math.abs(lat) > 45 ? 0.55 : 0.12) * (per < 100 ? 1.4 : 0.6);
+          if (crowded(x, z, conifer ? 3.5 : 2.5)) continue;
           items.push(conifer ? 51 : wood ? 50 : 49, x, z, R() * 6.28, 0.75 + R() * 0.6, R());
           n--; budget--;
         }
@@ -2469,7 +2489,7 @@ self.onmessage = async (e) => {
       // Pyramids, planted like a city park. City parks are in the ground cover)
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
-    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water);
+    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water, rd.lines);
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
