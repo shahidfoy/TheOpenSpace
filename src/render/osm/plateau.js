@@ -3,6 +3,7 @@ import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 import { propMaterial, roadMaterial, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
+import { tower109 } from './tower109.js';
 import { ShibuyaStation } from './shibuyaStation.js';
 import { onJr } from '../../data/shibuyaRail.js';
 import { roofKit } from './roofKit.js';
@@ -257,7 +258,7 @@ export class Plateau {
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
-      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group); for (const q of z.station.decks) this.putLevel(z, q); }
+      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, tower109(this.layer.U)); for (const q of z.station.decks) this.putLevel(z, q); }
       gpuOnlyAll(z.group); // (before any of it is drawn: let go as it reaches the GPU)
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
@@ -791,6 +792,8 @@ export class Plateau {
     z.origin = null;
     // the map tiles and the terrain drape again on the zone's ground (and the blend round it)
     for (const t of this.layer.tiles.values()) if (t.mesh) t.hz = -1;
+    // (and the one being built just now, begun on the old ground: it kept it, Shibuya station's passages standing in the street)
+    if (this.layer.building) this.layer.building.stale = true;
     const pad = (MAX_BAND + 100) / 111195;
     this.view.refreshTerrainIn?.({ s: z.B.s - pad, n: z.B.n + pad, w: z.B.w - pad / cl, e: z.B.e + pad / cl });
     void first;

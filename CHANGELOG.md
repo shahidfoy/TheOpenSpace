@@ -6,10 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.22.4] - 2026-12-24
+## [0.22.7] - 2026-12-24
 
 ### Fixed
 - **Shops beside a station platform keep their fronts.** A building that lines a platform (a station building, a row of shops) was opened 4 m back from the platform's edge and showed a plain wall there. The opening now reaches only a step past the platform's far side, and stays wide over the tracks.
+
+## [0.22.6] - 2026-12-24
+
+### Added
+- Shibuya's 109 tower has its name round the top, a pink sign over the door, and a poster of one of the game's characters that changes every day of the week.
+
+### Fixed
+- Landing in Shibuya no longer starts with the station's underground passages standing in the street: the loading screen waits until the streets are finished.
+
+## [0.22.5] - 2026-12-24
+
+### Changed
+- Streets full of people run faster on Earth: each person in the crowd takes far less work to move and draw, and looks the same.
+
+### Fixed
+- Shibuya station's underground passages no longer sometimes stand in the middle of the street after you land there.
+
+## [0.22.4] - 2026-12-24
+
+### Changed
+- Busy cities on Earth run faster: far-off city blocks, empty details and the sword and pistol take far fewer drawing steps, and the street radar and water reflections do less work each frame.
+
+### Fixed
+- The picture no longer turns blurry in busy cities on High and Ultra. The game lowered its resolution whenever it ran slowly, even where that didn't help; now it only keeps a lower resolution that makes it faster.
 
 ## [0.22.3] - 2026-12-24
 
@@ -860,7 +884,10 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.4...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.7...HEAD
+[0.22.7]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.6...v0.22.7
+[0.22.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.5...v0.22.6
+[0.22.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.4...v0.22.5
 [0.22.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.3...v0.22.4
 [0.22.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.2...v0.22.3
 [0.22.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.1...v0.22.2

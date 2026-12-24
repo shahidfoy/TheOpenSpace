@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { freeArray } from './meshCells.js';
+import { joinCells } from './meshCells.js';
 
 // STATION HALLS: the map's buildings stand on their outlines from the street up, and a station's is laid right over
 // its platforms: walls ran across them, and you stood in the middle of a shop. Here a tile's buildings are cut open
@@ -188,7 +188,8 @@ export function* cutHalls(g, b, base, halls, mats) {
     add(geo, mat);
   }
 }
-// the buildings' indices, kept until the halls were cut, let go
+// the buildings' squares, kept apart until the halls were cut, joined for when they are far away (and their indices let go)
 export function letGo(g, wall) {
-  for (const o of g.children) if (o.material === wall && o.geometry.index?.array) { o.geometry.index.onUpload(freeArray); o.geometry.index.needsUpdate = true; }
+  const cells = g.children.filter((o) => o.material === wall && o.userData.cell && !o.userData.joined);
+  if (cells.length) g.add(joinCells(cells));
 }

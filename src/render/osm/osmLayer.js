@@ -7,7 +7,7 @@ import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
 import { onlyShown } from '../liveMatrices.js';
-import { cellSteps, freeArray } from './meshCells.js';
+import { cellSteps, freeArray, joinCells } from './meshCells.js';
 import { wetAt } from './waterMask.js';
 import { gpuOnlyAll, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
@@ -56,6 +56,7 @@ const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10, 1], 4: [1.6, 0.8
 const Z = 14, N = 2 ** Z;
 const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
 const CM = 128; // and the ground cover's (coverMask)
+const WHOLE_FAR = 1200; // a tile whose edge is farther than this (m) is drawn whole, not in squares
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
 const MAX_INFLIGHT = 6;
@@ -453,6 +454,7 @@ export class OsmLayer {
     this.filling = !!this.view.loading || !this.tiles.get(`${((cx % N) + N) % N}/${cy}`)?.mesh;
     this.runBuild(this.filling ? 120 : 5);
     let built = !!this.building;
+    this.turn = (this.turn || 0) + 1;
     for (const key of [...want].sort((a, b) => this.tiles.get(a).ring - this.tiles.get(b).ring)) {
       const t = this.tiles.get(key);
       if (t.state !== 'ready' && t.state !== 'built' && !t.mesh) continue; // (a slim tile being fetched again keeps its mesh, placed)
@@ -460,9 +462,13 @@ export class OsmLayer {
       // build when the terrain under it is at full detail; re-drape if it was built on coarser heights. (The coarsest
       // under any of its corners, edges or middle: a street tile can straddle terrain tiles, and draped on a coarser
       // neighbour's heights that strip kept the old ground, the streets standing a metre or more off it)
-      let hz = Infinity;
-      for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
-      if (canBuild && (t.state === 'ready' || hz > t.hz) && !built && hz >= Math.min(13, this.view.zc || 13)) {
+      // (a tile that stands is asked about a few times a second, in turn: this is most of what a settled city costs)
+      // (one to be built again, its ground having changed, at once: waiting its turn, new tiles always came first, and
+      // Shibuya station's passages stood in the street for most of a minute)
+      const ask = canBuild && !built && (t.state === 'ready' || t.hz < 0 || (this.turn + t.x + t.y * 5) % 12 === 0);
+      let hz = ask ? Infinity : -1;
+      if (ask) for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
+      if (ask && (t.state === 'ready' || hz > t.hz) && hz >= Math.min(13, this.view.zc || 13)) {
         if (t.slim) { t.slim = false; t.state = 'new'; } // (its drawing data was let go: fetched again, the old mesh shown meanwhile)
         else { this.building = { t, data: t.data, run: this.buildSteps(t, hz) }; built = true; }
       }
@@ -479,6 +485,10 @@ export class OsmLayer {
     const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : q === 'mobile' ? 240 : 330;
     const hqFar = q === 'ultra' ? 380 : q === 'high' ? 300 : q === 'mobile' ? 160 : 0; // (cells are 400 m: the camera's own cell and its neighbours' near halves)
     const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : q === 'mobile' ? 1600 : 2800) : Infinity;
+    // (which cells of street furniture show hardly changes from one frame to the next: gone through when you have moved
+    // a metre or so, and otherwise a few times a second, for what was built meanwhile)
+    const moved = !this.cellCam || this.cellCam.distanceToSquared(camPos) > 1.5 || this.cellOrg !== this.view.origin || this.turn % 10 === 0;
+    if (moved) { (this.cellCam ||= new THREE.Vector3()).copy(camPos); this.cellOrg = this.view.origin; }
     for (const [key, t] of this.tiles) {
       if (t.state === 'loading') loading++;
       if (t.surf && t.ring > 1.9 && performance.now() - t.surfAt > 20000) t.surf = null; // (nothing stands out there: the railway's stairs asked once)
@@ -489,9 +499,13 @@ export class OsmLayer {
           t.mesh.visible = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)) < tileFar;
           // the roads' and buildings' squares (meshCells.js): down in the streets a road past a couple of kilometres is
           // behind the city, and the sun's shadows reach only the blocks round you
+          // (a tile well away from you draws its squares as one: joinCells)
+          const edge = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)), whole = edge > WHOLE_FAR;
           for (const m of t.mesh.children) {
+            if (m.userData.whole) { m.visible = whole && (!Array.isArray(m.material) || edge < Math.max(1800, info.agl * 40)); continue; }
             const K = m.userData.cell;
             if (!K) continue;
+            if (m.userData.joined) { m.visible = !whole; if (whole) continue; }
             const kd = Math.hypot(camPos.x - c.x - K[0], camPos.z - c.z - K[1]) - K[2];
             if (Array.isArray(m.material)) m.visible = kd < Math.max(1800, info.agl * 40);
             else m.castShadow = kd < 700;
@@ -511,9 +525,11 @@ export class OsmLayer {
           if (near && !t.props && !propsBuilt && !t.cutWait) { propsBuilt = true; this.runProps(t, this.filling ? 120 : 5); }
           if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
+            const cells = near && (moved || !t.props.visible || t.cellsOf !== t.props);
             t.props.visible = near;
             // only the cells of street furniture around you are drawn (millions of triangles otherwise)
-            if (near) for (const cg of t.props.children) {
+            if (cells) t.cellsOf = t.props;
+            if (cells) for (const cg of t.props.children) {
               const cc = cg.userData.cell;
               if (!cc) continue;
               // (the vegetation's cells, cc.half: measured from their nearest edge)
@@ -857,7 +873,7 @@ export class OsmLayer {
       if (!t) continue;
       if (t.state === 'error' || t.state === 'empty') { data++; built++; continue; }
       if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
-      if (t.mesh) built++;
+      if (t.mesh && t.hz >= 0) built++; // (not one still standing on ground that has changed since)
     }
     // props: the share of the tiles round you with their street furniture, plants and shop fronts in, and of the
     // kerb kit's cells round you (nothing to build until you're down, below 700 m); kit: the street kit's models are in
@@ -1531,7 +1547,9 @@ export class OsmLayer {
       geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd, 2));
       geo.setIndex(new THREE.BufferAttribute(b.idx, 1));
       // (with a railway in the tile its indices are kept until the station halls are cut out of them: hallCut.js)
-      for (const m of yield* cellSteps(geo, this.wallMat, 5)) { m.castShadow = m.receiveShadow = true; if (!hasRail(t)) m.geometry.index.onUpload(freeArray); g.add(m); }
+      const cells = yield* cellSteps(geo, this.wallMat, 5);
+      for (const m of cells) { m.castShadow = m.receiveShadow = true; g.add(m); }
+      if (!hasRail(t) && cells.length) g.add(joinCells(cells));
     }
     if (rd && rd.idx.length) {
       const n = rd.pos.length / 3;
@@ -1648,7 +1666,9 @@ export class OsmLayer {
       geo.addGroup(0, walkCount, 1);
       geo.addGroup(walkCount, geo.index.count - walkCount, 0);
       yield;
-      for (const m of yield* cellSteps(geo, [this.roadMat, this.walkMat], 5)) { m.receiveShadow = true; m.renderOrder = 1; m.geometry.index.onUpload(freeArray); g.add(m); } // (the tile's data has the whole index)
+      const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], 5);
+      for (const m of cells) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
+      if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)
@@ -1664,7 +1684,7 @@ export class OsmLayer {
     if (hasRail(t)) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
     t.props = null; // built when you come near (buildProps)
     t.mesh = g;
-    t.hz = hz;
+    t.hz = this.building?.t === t && this.building.stale ? -1 : hz; // (the ground changed under it meanwhile: once more: plateau.js)
     t.state = 'built';
     this.group.add(g);
     this.place(t);
