@@ -1918,7 +1918,8 @@ function urbanMask(outlines, lines, S) {
 }
 
 // trees in parks, gardens and woods (real polygons, scattered trees)
-function greenery(layers, S, region, bgrid, outlines, items, lat) {
+function greenery(layers, S, region, bgrid, outlines, items, lat, water) {
+  const wet = (x, z) => water && water[(Math.min(WM - 1, Math.floor(z / S * WM)) * WM + Math.min(WM - 1, Math.floor(x / S * WM))) * 4] > 127; // (a marine park's trees stay ashore)
   const k = S / EXT, R = rng(S * 77 + 3);
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
   let budget = 7000;
@@ -1938,7 +1939,7 @@ function greenery(layers, S, region, bgrid, outlines, items, lat) {
         let n = Math.min(700, Math.floor(area / per), budget);
         for (let t = 0; t < n * 3 && n > 0; t++) {
           const x = x0 + R() * (x1 - x0), z = z0 + R() * (z1 - z0);
-          if (!inPoly(x, z, P) || inside(x, z)) continue;
+          if (!inPoly(x, z, P) || inside(x, z) || wet(x, z)) continue;
           // a third of a park's planting is shrubs and hedging under and between the trees
           // (the park and wood kinds: 49 park tree, 50 wood tree, 51 wood conifer, 52 park shrub; vegetation.js picks
           // their species by climate and height)
@@ -2364,17 +2365,17 @@ self.onmessage = async (e) => {
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
+    const water = waterMask(vt.layers.water, S);
     if (rd) greenery([
       [vt.layers.park, (p) => (p.class === 'nature_reserve' || p.class === 'protected_area' ? 0 : 95)],
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
-    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat);
+    ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water);
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
     if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);
     const urban = urbanMask(B?.outlines || [], rd?.lines || [], S);
-    const water = waterMask(vt.layers.water, S);
     const transfer = [urban.buffer];
     if (water) transfer.push(water.buffer);
     for (const o of [b, rd, rd?.kit]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);

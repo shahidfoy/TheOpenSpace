@@ -457,6 +457,7 @@ async function boot() {
     const ev = app.earthView, earthOn = app.mode === 'earth';
     const near = onStreet && ev.life?.peds ? ev.life.peds.reduce((n, p) => n + (p.pos && p.pos.distanceToSquared(ev.camera.position) < 900 ? 1 : 0), 0) : 0;
     audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, Math.min(1, near / 14), earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0, dt);
+    audio.sea.set(earthOn ? ev.water.near.sea : 0, ev.water.beat());
     radio.update(dt, { on: title.active || (earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal), context: radioContext });
     adapt(dt);
   }

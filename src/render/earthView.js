@@ -11,11 +11,12 @@ import { BODY, helioAU } from '../sim/orbits.js';
 import { simNow, emit } from '../sim/state.js';
 import { haptic } from '../telegram.js';
 import { FutureEarth } from './futureEarth.js';
-import { live, pollLocal, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
+import { live, pollLocal, pollSea, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
 import { OsmLayer, OSM_CREDIT, ROAD_LIFT } from './osm/osmLayer.js';
 import { EarthWalk } from './earthWalk.js';
 import { EarthDrive } from './drive/earthDrive.js';
 import { EarthWater } from './water/earthWater.js';
+import { WATER_U, WATER_LIT } from './water/waterShaders.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
 import { StreetLife } from './osm/streetLife.js';
 import { TrainRide } from './osm/trainRide.js';
@@ -317,7 +318,10 @@ const TERRAIN_FRAG = /* glsl */ `
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
 uniform vec4 uHole; uniform vec4 uZone; uniform vec4 uCut; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
-uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect;
+uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect; uniform float uWaterCut; uniform vec4 uWaterXf;
+${WATER_U}
+${WATER_LIT}
+float erfcish(float z){ return exp(-0.717 * z - 0.416 * z * z); } // the share of a bell curve beyond z (x 2)
 float tHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float tNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -328,8 +332,16 @@ void main(){
   if (vMerc.x > uZone.x && vMerc.x < uZone.z && vMerc.y > uZone.y && vMerc.y < uZone.w) discard; // a PLATEAU zone's own ground draws here
   if (vMerc.x > uCut.x && vMerc.x < uCut.z && vMerc.y > uCut.y && vMerc.y < uCut.w) discard; // and its expressway's open cut
   // the OSM water areas round you (rivers, docks and lakes the elevation data is too coarse to show) are water too
-  float wat = vWater, osmWat = 0.0;
-  if (uWaterRect.w > 0.5) { vec2 wq = (vMerc - uWaterRect.xy) / uWaterRect.z; if (wq.x > 0.0 && wq.y > 0.0 && wq.x < 1.0 && wq.y < 1.0) { osmWat = step(0.5, texture2D(uWaterM, wq).r); wat = max(wat, osmWat); } }
+  float wat = vWater, osmWat = 0.0, wShore = 90.0, wetSand = 0.0;
+  // (looked up through the tile's own coordinates: the whole world's in one float is only good to a couple of metres)
+  if (uWaterRect.w > 0.5) { vec2 wq = uWaterXf.xy + vUv * uWaterXf.z; if (wq.x > 0.0 && wq.y > 0.0 && wq.x < 1.0 && wq.y < 1.0) {
+    vec4 wm = texture2D(uWaterM, wq);
+    osmWat = step(0.5, wm.r); wat = wm.a > 0.5 ? osmWat : wat; // (where the map has the ground, it decides)
+    if (osmWat > 0.5) {
+      wShore = wm.g * 127.5;
+      if (length(vW.xz - uCam.xz) < uWaterCut) discard; // the water with waves draws here (water/earthWater.js)
+    } else wetSand = smoothstep(0.03, 0.3, wm.r) * smoothstep(0.75, 0.95, wm.b);
+  } }
   vec3 albedo = uHasMap > 0.5 ? texture2D(uMap, uMapXf.xy + vUv * uMapXf.z).rgb : texture2D(uGlobal, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
   // down in the streets, the satellite photo under the city is redrawn in the street palette: green stays
   // green (parks, gardens), everything else becomes pale paving, so it sits with the drawn buildings and roads.
@@ -372,7 +384,7 @@ void main(){
     albedo = mix(albedo, mix(nat, town, urb), k);
     kSt = k;
   }
-  albedo = mix(albedo, vec3(0.05, 0.19, 0.23), osmWat * 0.75); // (the drawn water's own colour, past where its mesh reaches)
+  albedo *= 1.0 - 0.38 * wetSand; // the beach, where the last wave ran up
   vec3 N = normalize(vN), L = normalize(uSun);
   float ndl = max(dot(N, L), 0.0);
   vec3 col = albedo * (vec3(1.0, 0.96, 0.9) * ndl * 1.25 * uDay + uSky * (0.35 * uDay) + vec3(0.025, 0.03, 0.045));
@@ -384,10 +396,14 @@ void main(){
   // paint whole blocks flat orange)
   col += lights * lights * vec3(1.0, 0.75, 0.45) * (1.0 - uDay) * (1.0 - wat) * (1.0 - smoothstep(0.0, 0.4, kSt));
   if (wat > 0.5) {
+    // the sea beyond the drawn water: the same light on the same small waves, the big ones only as roughness. From high
+    // up its colour is the satellite's own (reefs, silt, the deep)
     vec3 V = normalize(uCam - vW);
-    float sp = pow(max(dot(reflect(-L, vec3(0.0, 1.0, 0.0)), V), 0.0), 120.0);
-    float fr = pow(clamp(1.0 - V.y, 0.0, 1.0), 4.0);
-    col = mix(col, uSky * (0.4 * uDay + 0.03), fr * 0.6) + vec3(1.0, 0.92, 0.8) * sp * 2.0 * uDay;
+    vec4 det = wDetail(vW.xz, 0.9);
+    vec3 body = waterBody(0.12 + wShore * 0.11, 0.0) * wLight();
+    body = mix(body, albedo * wLight() * 1.1, 0.75 * smoothstep(3000.0, 15000.0, vDist));
+    float caps = 0.5 * erfcish(uCap) * (0.5 + wNoise(vW.xz / 60.0));
+    col = waterLit(V, det.xy, det.z + uVarW, body, clamp(caps, 0.0, 0.3), vec4(0.0));
   }
   // cloud shadows: follow the ray toward the Sun up to the middle of the cumulus deck
   if (L.y > 0.04 && uDay > 0.05 && vDist < 90000.0) {
@@ -398,7 +414,7 @@ void main(){
     float sh = cloudA(cloudN(sp.xz + uOffset - uWindOff), sc, 0.02);
     // under rain clouds the whole landscape goes grey, not just the shadow patches
     sh = max(sh, smoothstep(0.3, 6.0, wxRain(wx)) * 0.8);
-    col *= 1.0 - 0.38 * sh * uDay * (1.0 - smoothstep(60000.0, 90000.0, vDist));
+    col *= 1.0 - 0.38 * sh * uDay * (1.0 - smoothstep(60000.0, 90000.0, vDist)) * mix(1.0, smoothstep(4000.0, 9000.0, vDist), wat); // (the water near you has none: no seam)
   }
   col += albedo * uFlash * 0.9; // lightning lights up the ground
   // seen from high up, today's real cloud cover lies over the distant ground
@@ -572,6 +588,7 @@ void main(){
 const WX_FORCE = {
   clear: { code: 0, text: 'Clear sky', mmh: 0, snow: false, thunder: false, temp: 22, cloud: 8, wind: 3, windFrom: 250, gust: 6, vis: 40000 },
   overcast: { code: 3, text: 'Overcast', mmh: 0, snow: false, thunder: false, temp: 14, cloud: 96, wind: 5, windFrom: 250, gust: 9, vis: 14000 },
+  storm: { code: 95, text: 'Thunderstorm', mmh: 6, snow: false, thunder: true, temp: 11, cloud: 100, wind: 19, windFrom: 230, gust: 29, vis: 6000 },
   rain: { code: 63, text: 'Moderate rain', mmh: 2.5, snow: false, thunder: false, temp: 12, cloud: 100, wind: 7, windFrom: 230, gust: 14, vis: 5000 },
 };
 
@@ -777,10 +794,15 @@ export class EarthView {
       this.wxAcc = 0;
       pollLocal(this.info.lat, this.info.lon);
       pollStorms();
+      if (this.info.alt < 30000) pollSea(this.info.lat, this.info.lon);
       this.wx = sampleLocal(this.info.lat, this.info.lon);
       // dev / art review: ?wx=clear|overcast|rain (or earthView.wxOverride from the console) forces the conditions
       const force = this.wxOverride ?? (import.meta.env.DEV ? new URLSearchParams(location.search).get('wx') : null);
-      if (force && WX_FORCE[force]) this.wx = { ...WX_FORCE[force] };
+      this.sea = live.sea;
+      if (force && WX_FORCE[force]) { this.wx = { ...WX_FORCE[force] }; this.sea = this.wx.sea ?? null; }
+      // (?sea=<height m>,<period s>,<from deg> forces the swell)
+      const fs = this.seaOverride ?? (import.meta.env.DEV ? new URLSearchParams(location.search).get('sea') : null);
+      if (fs) { const [h, t, from] = fs.split(',').map(Number); this.sea = { h, t, from, wind: { h: h * 0.4, t: Math.max(3, t * 0.55), from }, swell: [{ h: h * 0.85, t, from }, { h: h * 0.35, t: t * 0.8, from: from + 25 }], sst: live.sea?.sst ?? null }; }
       // cyclones within reach of the cloud deck, in scene metres
       const tmpP = { x: 0, z: 0 };
       const near = live.storms.map((s) => ({ s, d: gc(this.info.lat, this.info.lon, s.lat, s.lon).d })).sort((a, b) => a.d - b.d);
@@ -879,7 +901,7 @@ export class EarthView {
       uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZone: this.terrainUniforms.uZone, uCut: this.terrainUniforms.uCut, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex },
-      uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
+      uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uWaterCut: this.water.cut, ...this.water.shared, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
     };
     return (this.levelMats[i] = u);
   }
@@ -960,7 +982,7 @@ export class EarthView {
   makeMesh(t, ux, level) {
     const lu = this.levelMat(level);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { ...lu, uMap: { value: null }, uHasMap: { value: 0 }, uMapXf: { value: new THREE.Vector3(0, 0, 1) } },
+      uniforms: { ...lu, uMap: { value: null }, uHasMap: { value: 0 }, uMapXf: { value: new THREE.Vector3(0, 0, 1) }, uWaterXf: { value: new THREE.Vector4() } },
       vertexShader: TERRAIN_VERT, fragmentShader: TERRAIN_FRAG,
     });
     const m = new THREE.Mesh(this.buildGeometry(t, ux), mat);
@@ -1047,7 +1069,8 @@ export class EarthView {
     let life = 0;
     if (landed) {
       const L = this.life, warm = L?.people?.near, nearK = !warm || warm.enabled === false ? 1 : warm.warmTotal != null ? (warm.warmTotal ? Math.min(1, warm.warmed / Math.min(2, warm.warmTotal)) : 1) : 0;
-      const crowd = L?.wantPeds ? Math.min(1, L.peds.length / (L.wantPeds * 0.8)) : 0;
+      // (set down in the water, there is no street to fill)
+      const crowd = this.walk.active && this.walk.ctrl && this.water.at(this.walk.pos.x, this.walk.pos.z, _wat) ? 1 : L?.wantPeds ? Math.min(1, L.peds.length / (L.wantPeds * 0.8)) : 0;
       const parts = [o.kit ? 1 : 0, o.props ?? 1, this.osm?.plateau?.detailState?.() ?? 1, L?.people?.hi ? 1 : 0, nearK, crowd];
       life = parts.reduce((s, v) => s + v, 0) / parts.length;
     }
@@ -1483,7 +1506,7 @@ export class EarthView {
     const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.2);
     this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, hour: this.localHour, skyZ: skyCol.clone().multiplyScalar(Math.max(0.03, day)), skyH: fog }, this.camera.position, day);
     this.drive.floatParked(dt);
-    this.water.update(dt, focus, this.camera, { sun: L, sunCol: _C1.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3), day, wind: this.wx?.wind, windFrom: this.wx?.windFrom, originM: this.originM });
+    this.water.update(dt, focus, this.camera, { sun: L, sunCol: _C1.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3), day, wind: this.wx?.wind, windFrom: this.wx?.windFrom, marine: this.sea, rain: wxNow.under * (this.wx?.snow ? 0 : wxNow.mmh), originM: this.originM });
     const OU = this.osm.U;
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)
     OU.uRim.value = this.streetRim;
@@ -1522,7 +1545,8 @@ export class EarthView {
     // parent (same satellite mosaic, just softer) rather than the 2k global map, which differs in
     // colour and showed up as squares while tiles streamed in
     for (const m of this.meshes.values()) {
-      const t = m.userData.t, u = m.material.uniforms;
+      const t = m.userData.t, u = m.material.uniforms, wr = this.water.rect, tn = 2 ** t.z;
+      u.uWaterXf.value.set((m.userData.ux / tn - wr.x) / wr.z, (t.y / tn - wr.y) / wr.z, 1 / tn / wr.z, 0);
       if (t.tex && u.uMap.value === t.tex && u.uHasMap.value) continue;
       const src = t.tex ? { t, k: 1, ox: 0, oy: 0 } : ancestor(t, 'tex');
       u.uMap.value = src ? src.t.tex : null;

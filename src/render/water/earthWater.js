@@ -1,19 +1,26 @@
 import * as THREE from 'three';
-import { waveNormalMap } from '../worlds/water.js';
+import { NW, FETCH_MAX, FIELD, Waves, seaState, toward, smooth, whitecaps } from './seaState.js';
+import { waterVert, waterFrag, bankVert, BANK_FRAG } from './waterShaders.js';
+import { WaterDetail, WaterMirror, foamTexture, TILE_A, TILE_B } from './waterDetail.js';
+import { lean } from '../lean.js';
 
 // THE WATER ON EARTH: seas, rivers, lakes, docks and pools you can swim in and drive boats on.
 //
 // Where the water is comes from the OpenStreetMap water areas in each street tile (osmWorker.js waterMask): a
 // 256 x 256 raster per tile with how much of each cell is water, how far it is to the shore and what kind of water it
 // is. Until a tile's raster arrives (or beyond the tiles round you) the terrain's own sea (below sea level in the
-// elevation data) stands in, flat and without waves.
+// elevation data) stands in, flat.
 //
-// The surface: for each patch of water, its level is the lowest ground under the water near it (the elevation data
-// is far coarser than a river, so the river's real level is about the lowest the terrain gets there); toward the
-// banks the surface follows the ground up a little, so the coarse terrain never comes up through it. On top of that,
-// a few long swells (amplitude from the kind of water, the distance to the shore and the live wind) move the
-// surface; the very same sum moves the drawn mesh and floats swimmers and boats, so what you see is what holds you.
-// Short ripples are only drawn (a scrolling normal map).
+// The level: for each patch of water, the lowest ground under the water near it (the elevation data is far coarser than
+// a river, so the river's real level is about the lowest the terrain gets there), and a little under that. The sea is at
+// sea level. The terrain isn't drawn where this water is (earthView.js uWaterCut); walls go down to it from the ground's
+// edge (Banks).
+//
+// The waves: the real sea there now (seaState.js), from the live wave model and wind (liveWeather.js). A worker
+// (waterField.js) works out how sheltered each spot is, so an ocean swell stops at the harbour wall and a lake's waves
+// grow down the wind. Near a beach the waves slow, bunch up, rise and break as surf. The very same sums move the drawn
+// mesh and float swimmers and boats, so what you see is what holds you. Ripples too small for that are only drawn
+// (waterDetail.js).
 //
 // Depth: shallow at the shore, deeper out; the open sea goes as deep as the elevation data's sea floor.
 //
@@ -26,11 +33,8 @@ const Z = 14, NT = 2 ** Z, RR = 2, SIDE = 2 * RR + 1; // the 5 x 5 street tiles 
 const HN = SIDE * HG + 1;
 const R_EARTH = 6371000, D2R = Math.PI / 180;
 const MESH_R = 4200;   // how far out the drawn water reaches (m)
-// how far the surface sits above the ground under it at most, for each kind (room for the wave troughs)
-const LIFT = 0.1, SEA_AMAX = 0.7, INLAND_AMAX = 0.12;
-// the swells: wavelength (m), direction (rad, from the wind's), share of the amplitude, phase
-const WAVES = [[52, 0, 0.34, 0.0], [33, 0.55, 0.24, 1.7], [24, -0.6, 0.18, 4.1], [18, 1.45, 0.13, 2.3], [14, -1.8, 0.11, 5.2]];
-const NW = WAVES.length;
+const FREE = 0.6;      // how far inland water lies below its lowest bank (m)
+const LIFT = 0.1;      // how far the surface sits above the ground under it (m)
 
 const latOfRow = (y) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / NT))) / D2R;
 const lonOfCol = (x) => (x / NT) * 360 - 180;
@@ -38,114 +42,27 @@ function tileXY(lat, lon) {
   const l = THREE.MathUtils.clamp(lat, -85, 85) * D2R;
   return [((lon + 180) / 360) * NT, ((1 - Math.log(Math.tan(l) + 1 / Math.cos(l)) / Math.PI) / 2) * NT];
 }
-const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // what the kind byte (0..1) makes of a cell: sea and inland shares (pools: neither, so no waves)
 const seaK = (b) => smooth(0.8, 0.95, b), inlandK = (b) => smooth(0.45, 0.6, b) * (1 - seaK(b));
 // depth (m) from the distance to the shore (m): a shelving bank
 const ramp = (d) => 0.35 + d * 0.11;
 
-const WATER_VERT = /* glsl */ `
-uniform vec3 uCam; uniform vec2 uCenter;
-uniform vec2 uA; uniform vec2 uT0; uniform mat2 uJi; uniform vec2 uC0;
-uniform sampler2D uMask; uniform sampler2D uSurf; uniform float uRef;
-uniform vec4 uWv[${NW}]; uniform vec2 uWa[${NW}]; uniform vec2 uOrg; uniform float uT; uniform vec2 uAmp; uniform float uFade;
-varying vec3 vW; varying vec2 vUv; varying vec3 vN; varying float vDist; varying vec2 vWp; varying float vH;
-float dec(vec4 t) { return (t.r * 65280.0 + t.g * 255.0 - 32768.0) / 64.0 + uRef; }
-float surfAt(vec2 c) {
-  vec2 g = clamp(c * ${HG}.0, vec2(0.0), vec2(${HN - 1}.0 - 0.001));
-  ivec2 i = ivec2(floor(g)); vec2 f = fract(g);
-  float a = dec(texelFetch(uSurf, i, 0)), b = dec(texelFetch(uSurf, i + ivec2(1, 0), 0));
-  float d = dec(texelFetch(uSurf, i + ivec2(0, 1), 0)), e = dec(texelFetch(uSurf, i + ivec2(1, 1), 0));
-  return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
-}
-void main() {
-  vec2 p = position.xz + uCenter;
-  vec2 c = uT0 + uJi * (p - uA) - uC0;
-  vUv = c / ${SIDE}.0;
-  vec4 m = textureLod(uMask, vUv, 0.0);
-  float base = surfAt(c);
-  float sea = smoothstep(0.8, 0.95, m.b), inl = smoothstep(0.45, 0.6, m.b) * (1.0 - sea);
-  vec2 dc = p - uCam.xz;
-  float dist = length(dc);
-  float amp = (sea * uAmp.x + inl * uAmp.y) * smoothstep(2.0, 30.0, m.g * 127.5) * (1.0 - smoothstep(uFade * 0.5, uFade, dist));
-  vec2 wp = p + uOrg;
-  float h = 0.0; vec2 gr = vec2(0.0);
-  for (int i = 0; i < ${NW}; i++) {
-    float ph = dot(uWv[i].xy, wp) * uWv[i].z - uWv[i].w * uT + uWa[i].y;
-    h += uWa[i].x * sin(ph);
-    gr += uWa[i].x * cos(ph) * uWv[i].z * uWv[i].xy;
-  }
-  vH = h;
-  vN = normalize(vec3(-amp * gr.x, 1.0, -amp * gr.y));
-  vec3 w = vec3(p.x, base + amp * h, p.y);
-  vWp = wp;
-  w.y -= dot(dc, dc) / (2.0 * ${R_EARTH}.0); // the planet's curvature, as the terrain does
-  vW = w;
-  vDist = length(w - uCam);
-  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
-}`;
-
-const WATER_FRAG = /* glsl */ `
-uniform vec3 uCam; uniform sampler2D uMask; uniform sampler2D uNrm; uniform float uT;
-uniform vec3 uSun; uniform vec3 uSunCol; uniform float uDay; uniform float uNight;
-uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec3 uAmb;
-varying vec3 vW; varying vec2 vUv; varying vec3 vN; varying float vDist; varying vec2 vWp; varying float vH;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
-void main() {
-  vec4 m = texture(uMask, vUv);
-  if (m.r < 0.5) discard; // dry land
-  float shore = m.g * 127.5, sea = smoothstep(0.8, 0.95, m.b), pool = 1.0 - smoothstep(0.25, 0.45, m.b);
-  // ripples: two scrolling layers of the wave normal map, calmer far away (where they'd only shimmer)
-  vec2 q = vWp;
-  vec3 r1 = texture(uNrm, q / 11.0 + uT * vec2(0.021, 0.013)).xyz * 2.0 - 1.0;
-  vec3 r2 = texture(uNrm, q / 4.3 - uT * vec2(0.017, -0.029)).xyz * 2.0 - 1.0;
-  float rk = (0.22 - 0.12 * pool) * (1.0 - smoothstep(40.0, 700.0, vDist));
-  vec3 N = normalize(vN + vec3(r1.x + r2.x * 0.6, 0.0, r1.y + r2.y * 0.6) * rk);
-  vec3 V = normalize(uCam - vW), L = normalize(uSun);
-  float ndv = max(dot(N, V), 0.0);
-  // (a toned-down Fresnel: the anime look keeps the water's colour, with the sky only washing over it far out)
-  float fres = 0.02 + 0.7 * pow(1.0 - ndv, 5.0);
-  vec3 R = reflect(-V, N);
-  vec3 sky = mix(uSkyH, uSkyZ, smoothstep(0.0, 0.4, R.y)) * (0.2 + 0.6 * uDay) + vec3(0.01, 0.015, 0.03);
-  // the body of the water: clear turquoise over the shallows, deep blue-green further out (teal in rivers, a
-  // painted pale blue in pools), lit by the sun and the sky's fill
-  vec3 deepC = mix(vec3(0.03, 0.15, 0.17), vec3(0.02, 0.12, 0.22), sea);
-  vec3 shallowC = mix(vec3(0.1, 0.32, 0.3), vec3(0.12, 0.45, 0.48), sea);
-  vec3 body = mix(shallowC, deepC, smoothstep(1.0, 22.0, shore));
-  body = mix(body, vec3(0.25, 0.68, 0.82), pool);
-  body *= uAmb * 1.4 + uSunCol * max(L.y, 0.0) * 0.55;
-  vec3 col = mix(body, sky, fres * (1.0 - 0.4 * pool));
-  // the sun's glint: sharp, with a softer sheen round it
-  float sd = max(dot(R, L), 0.0);
-  col += uSunCol * (pow(sd, 380.0) * 5.0 + pow(sd, 40.0) * 0.07) * smoothstep(-0.02, 0.06, L.y);
-  // foam: a broken white line where the water meets the shore, and on the sea's crests in a wind
-  float fn = vnoise(q * 0.45 + uT * 0.35) * 0.6 + vnoise(q * 1.7 - uT * 0.5) * 0.4;
-  float edge = (1.0 - smoothstep(0.5, 0.62, m.r)) + (1.0 - smoothstep(0.4, 2.6, shore)) * (1.0 - pool);
-  float crest = sea * smoothstep(0.55, 0.9, vH) * (1.0 - smoothstep(120.0, 600.0, vDist));
-  float foam = clamp(edge * smoothstep(0.35, 0.6, fn) + crest * smoothstep(0.55, 0.8, fn) * 0.7, 0.0, 1.0);
-  col = mix(col, vec3(0.92, 0.96, 1.0) * (uAmb * 1.2 + uSunCol * max(L.y, 0.0) * 0.8), foam * 0.85);
-  float f = 1.0 - exp(-vDist * uFogK);
-  gl_FragColor = vec4(mix(col, uFog, clamp(f, 0.0, 1.0)), 1.0);
-}`;
-
-// a disc of rings round (0, 0): a dense centre, then rings that widen out to MESH_R
-function discGeometry() {
-  const SEGS = 160, radii = [0];
+// a disc of rings round (0, 0): a dense centre, then rings that widen out to MESH_R by a constant share
+function discGeometry(SEGS, grow) {
+  const radii = [0];
   let r = 0.6;
-  while (r < 14) { radii.push(r); r += 0.6; }
-  while (r < MESH_R) { radii.push(r); r *= 1.042; }
+  while (r < 0.6 / (grow - 1)) { radii.push(r); r += 0.6; }
+  while (r < MESH_R) { radii.push(r); r *= grow; }
   radii.push(MESH_R);
   const pos = [0, 0, 0], idx = [];
   for (let i = 1; i < radii.length; i++) for (let s = 0; s < SEGS; s++) {
-    const a = (s / SEGS) * Math.PI * 2;
+    const a = ((s + (i % 2) * 0.5) / SEGS) * Math.PI * 2;
     pos.push(Math.cos(a) * radii[i], 0, Math.sin(a) * radii[i]);
   }
   for (let s = 0; s < SEGS; s++) idx.push(0, 1 + ((s + 1) % SEGS), 1 + s);
   for (let i = 1; i < radii.length - 1; i++) for (let s = 0; s < SEGS; s++) {
-    const a = 1 + (i - 1) * SEGS + s, b = 1 + (i - 1) * SEGS + ((s + 1) % SEGS), c = a + SEGS, d = b + SEGS;
-    idx.push(a, b, c, b, d, c);
+    const n = (s + 1) % SEGS, a = 1 + (i - 1) * SEGS + s, b = 1 + (i - 1) * SEGS + n, c = 1 + i * SEGS + s, d = 1 + i * SEGS + n;
+    if (i % 2) idx.push(a, b, c === d ? c : d, a, d, c); else idx.push(a, b, c, b, d, c);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -162,63 +79,108 @@ export class EarthWater {
     this.t = 0;
     this.tiles = new Map(); // key → { x, y, mask (Uint8Array | null), surf, depth (Float32Array HG+1 squared), hz }
     this.mask = new Uint8Array(SIDE * WM * SIDE * WM * 4);
+    this.field = new Uint8Array(FIELD * FIELD * 4).fill(128);
     this.surf = new Float32Array(HN * HN);
     this.depth = new Float32Array(HN * HN);
     this.known = new Uint8Array(SIDE * SIDE); // which of the 25 tiles have reported (water or none)
     this.rect = new THREE.Vector4(2, 2, 1, 0); // the raster's mercator rect (x0, y0, size, on), for the terrain's shading
     this.cx = null; this.cy = null;
     this.ref = 0;
-    this.amp = { sea: 0.3, inland: 0.05 };
-    this.wind = 0;
+    this.waves = new Waves();
+    this.wind = 5; this.windFrom = 250;
     this.org = new THREE.Vector2();
     this.cam = new THREE.Vector2();
-    this.fade = MESH_R * 0.5;
     // scene → tile coordinates (an affine fit round an anchor near you; re-fitted as you move)
     this.A = new THREE.Vector2(1e9, 1e9); this.T0 = new THREE.Vector2();
     this.ji = [1, 0, 0, 1];
     this.anchorOrigin = null;
 
-    const maskTex = new THREE.DataTexture(this.mask, SIDE * WM, SIDE * WM, THREE.RGBAFormat, THREE.UnsignedByteType);
-    maskTex.magFilter = maskTex.minFilter = THREE.LinearFilter; maskTex.generateMipmaps = false;
-    const surfData = new Uint8Array(HN * HN * 4);
-    const surfTex = new THREE.DataTexture(surfData, HN, HN, THREE.RGBAFormat, THREE.UnsignedByteType);
-    surfTex.magFilter = surfTex.minFilter = THREE.NearestFilter; surfTex.generateMipmaps = false;
-    this.maskTex = maskTex; this.surfTex = surfTex; this.surfData = surfData;
-    const nrm = waveNormalMap(256, 11);
-    const U = view.osm.U;
+    const tex = (data, n, filter) => {
+      const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+      t.magFilter = t.minFilter = filter; t.generateMipmaps = false; t.needsUpdate = true;
+      return t;
+    };
+    this.maskTex = tex(this.mask, SIDE * WM, THREE.LinearFilter);
+    this.fieldTex = tex(this.field, FIELD, THREE.LinearFilter);
+    this.surfData = new Uint8Array(HN * HN * 4);
+    this.surfTex = tex(this.surfData, HN, THREE.NearestFilter);
+    const small = lean(), grow = small ? 1.042 : 1.03;
+    this.spc = grow - 1;
+    this.detail = new WaterDetail(small ? 128 : 256);
+    this.mirror = null;
+    const U = view.osm.U, W = this.waves, V4 = (n) => Array.from({ length: n }, () => new THREE.Vector4());
     this.U = {
       uCam: { value: new THREE.Vector3() }, uCenter: { value: new THREE.Vector2() },
       uA: { value: new THREE.Vector2() }, uT0: { value: new THREE.Vector2() }, uJi: { value: new THREE.Matrix2() }, uC0: { value: new THREE.Vector2() },
-      uMask: { value: maskTex }, uSurf: { value: surfTex }, uRef: { value: 0 }, uNrm: { value: nrm },
-      uWv: { value: WAVES.map(() => new THREE.Vector4()) }, uWa: { value: WAVES.map(([, , s, ph]) => new THREE.Vector2(s, ph)) },
-      uOrg: { value: this.org }, uT: { value: 0 }, uAmp: { value: new THREE.Vector2() }, uFade: { value: this.fade },
-      uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uDay: { value: 1 },
-      uNight: U.uNight, uSkyZ: U.uSkyZ, uSkyH: U.uSkyH, uFog: U.uFog, uFogK: U.uFogK, uAmb: U.uAmb,
+      uMask: { value: this.maskTex }, uField: { value: this.fieldTex }, uSurfH: { value: this.surfTex }, uRef: { value: 0 },
+      uWk: { value: V4(NW) }, uWq: { value: Array.from({ length: NW }, () => new THREE.Vector3()) },
+      uSurf: { value: new THREE.Vector4() }, uBend: { value: V4(W.bend.length) }, uGain: { value: 1 }, uSpc: { value: this.spc }, uCrest: { value: 0.1 },
+      uFog: U.uFog, uFogK: U.uFogK, uNight: U.uNight,
+      uMirror: { value: null }, uMirrorM: { value: new THREE.Matrix4() }, uMirrorK: { value: 0 }, uMirrorY: { value: 0 },
     };
-    const mat = new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, });
-    this.mesh = new THREE.Mesh(discGeometry(), mat);
+    // what the far sea in the terrain's shader reads too (waterShaders.js WATER_U)
+    this.shared = {
+      uDetA: { value: this.detail.a.texture }, uDetB: { value: this.detail.b.texture }, uFoamT: { value: foamTexture(small ? 256 : 512) },
+      uDetO: { value: new THREE.Vector4() }, uDetT: { value: new THREE.Vector2(TILE_A, TILE_B) }, uFoamO: { value: new THREE.Vector4() },
+      uWSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uWDay: { value: 1 },
+      uSkyZ: U.uSkyZ, uSkyH: U.uSkyH, uAmb: U.uAmb,
+      uDeepC: { value: new THREE.Color(0.02, 0.12, 0.2) }, uShoalC: { value: new THREE.Color(0.1, 0.42, 0.44) }, uSandC: { value: new THREE.Color(0.62, 0.55, 0.4) },
+      uClear: { value: 5 }, uCap: { value: 3 }, uVarW: { value: 0 }, uRainK: { value: 0 }, uWT: { value: 0 }, uGust: { value: new THREE.Vector2() },
+    };
+    this.cut = { value: 0 }; // how far round you the terrain leaves the water to this mesh (m)
+    Object.assign(this.U, this.shared);
+    const mat = new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: waterVert({ SIDE, HG, HN, R: R_EARTH }), fragmentShader: waterFrag(), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -40 }); // (over sand at its own height, the water wins)
+    this.mesh = new THREE.Mesh(discGeometry(small ? 160 : 224, grow), mat);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.mesh.renderOrder = -1;
     view.scene.add(this.mesh);
+    this.banks = new Banks(this);
     this.fx = new WaterFx(view.scene);
-    this.setWind(5, 250);
+    this.near = { sea: 0, calm: 0, y: 0 }; // the water about you (for the sound of it, and the reflections)
+    this.applySea(seaState(null, 5, 250));
   }
 
-  // the live wind (m/s, and where it blows from, degrees): the sea's swell grows with it
-  setWind(speed, from) {
-    this.wind = speed;
-    this.amp.sea = THREE.MathUtils.clamp(0.16 + speed * 0.045, 0.14, SEA_AMAX);
-    this.amp.inland = THREE.MathUtils.clamp(0.025 + speed * 0.006, 0.02, INLAND_AMAX);
-    const toward = (from + 180) * D2R; // the waves run with the wind
-    const bx = Math.sin(toward), bz = -Math.cos(toward);
-    this.waves = WAVES.map(([len, dir, share, ph], i) => {
-      const c = Math.cos(dir), s = Math.sin(dir), k = (Math.PI * 2) / len;
-      const dx = bx * c - bz * s, dz = bx * s + bz * c;
-      this.U.uWv.value[i].set(dx, dz, k, Math.sqrt(9.81 * k));
-      return [dx, dz, k, Math.sqrt(9.81 * k), share, ph];
-    });
-    this.U.uAmp.value.set(this.amp.sea, this.amp.inland);
+  // ---------------------------------------------------------------- the sea state
+  // the live sea and wind. A change too big to slide into (a new swell, the wind gone round) waits for the waves to die
+  // down, a couple of seconds, and gets up as the new ones: turned while running, every crest would jump
+  setSea(marine, wind, from) {
+    const s = seaState(marine, wind, from), o = (this.nextSea || this.waves.state);
+    const turn = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+    const far = Math.abs(s.hs - o.hs) > 0.1 * o.hs + 0.05 || Math.abs(s.tp - o.tp) > 0.8 || (turn(s.from, o.from) > 12) || Math.abs(s.U - o.U) > 1 || (s.U > 1.5 && turn(s.windFrom, o.windFrom) > 20) || s.live !== o.live;
+    if (far) { this.nextSea = s; if (!this.settled) { this.applySea(s); this.nextSea = null; } }
+  }
+  applySea(s) {
+    this.waves.setState(s);
+    this.detail.setWind(s.U, s.windFrom);
+    this.wind = s.U; this.windFrom = s.windFrom;
+    const W = this.waves, S = this.shared;
+    this.U.uCrest.value = Math.max(0.02, W.crestS);
+    S.uVarW.value = W.slopeVar;
+    // how steep a crest has to be to break, so that as much of the sea turns white as really does in this wind
+    // (the tail of a bell curve, and more than its share: foam lingers behind the crest)
+    const c = Math.min(0.4, whitecaps(s.U) * 3 + 1e-5);
+    let z = 4.2; for (let q = 0; q <= 4.2; q += 0.05) if (0.5 * Math.exp(-0.717 * q - 0.416 * q * q) < c) { z = q; break; }
+    S.uCap.value = z;
+    this.restale = true; // (the shelter depends on where the waves come from)
+  }
+  // the water's colour: turquoise in warm clear seas, grey-green in cold rich ones; a river's own, from the satellite photo
+  tint(lat, lon, photo) {
+    const S = this.shared, sst = this.waves.state.sst, a = Math.abs(lat);
+    const warm = smooth(15, 27, sst ?? 29 - 0.0095 * a * a), D = S.uDeepC.value, H = S.uShoalC.value;
+    this.tintD ||= new THREE.Color(); this.tintH ||= new THREE.Color();
+    this.tintD.setRGB(0.022, 0.08, 0.105).lerp(_c1.setRGB(0.006, 0.085, 0.19), warm);
+    this.tintH.setRGB(0.12, 0.3, 0.29).lerp(_c1.setRGB(0.07, 0.5, 0.52), warm);
+    let clear = 2.6 + 4.2 * warm;
+    if (photo) {
+      // (the photo is dark: only its hue counts. Brown or green water is silt or algae, and murky)
+      const m = Math.max(0.02, ...photo), r = photo[0] / m, g = photo[1] / m, b = photo[2] / m, silt = smooth(0.45, 0.95, r) * 0.8 + smooth(0.0, 0.35, g - b) * 0.4;
+      const k = Math.min(0.85, silt);
+      this.tintD.lerp(_c1.setRGB(0.16 * r, 0.16 * g, 0.16 * b), k); this.tintH.lerp(_c1.setRGB(0.32 * r, 0.32 * g, 0.32 * b), k);
+      clear *= 1 - 0.7 * k;
+    }
+    if (!this.tinted) { D.copy(this.tintD); H.copy(this.tintH); this.tinted = true; }
+    this.clear = clear;
   }
 
   // ---------------------------------------------------------------- data
@@ -244,25 +206,28 @@ export class EarthWater {
     const U = this.U;
     U.uA.value.copy(this.A); U.uT0.value.copy(this.T0);
     U.uJi.value.set(this.ji[0], this.ji[2], this.ji[1], this.ji[3]); // (Matrix2.set is row-major)
+    this.banks.U.uJ.value.set(a, c, b, d);
   }
 
   // a street tile's water arrived (or the terrain under it got finer): its surface and depth grids
   tileGrids(T) {
     const m = T.mask, n = HG + 1, view = this.view;
     const surf = new Float32Array(n * n), depth = new Float32Array(n * n), ground = new Float32Array(n * n), wet = new Uint8Array(n * n);
-    const kind = new Float32Array(n * n), shore = new Float32Array(n * n);
+    const kind = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const k = j * n + i;
       // the raster under this node (nearest cell)
       const ci = Math.min(WM - 1, Math.floor((i / HG) * WM)), cj = Math.min(WM - 1, Math.floor((j / HG) * WM)), c = (cj * WM + ci) * 4;
       // wet if any raster cell round the node is water (so the surface reaches the shoreline)
-      let w = 0;
-      for (let dj = -3; dj <= 3 && !w; dj += 3) for (let di = -3; di <= 3; di += 3) {
-        const a = Math.min(WM - 1, Math.max(0, ci + di)), b = Math.min(WM - 1, Math.max(0, cj + dj));
-        if (m[(b * WM + a) * 4] > 64) { w = 1; break; }
+      // (and of that water's kind: a node on the quay beside a canal is still the canal's)
+      let w = 0, best = -1, kd = m[c + 2];
+      for (let dj = -3; dj <= 3; dj += 3) for (let di = -3; di <= 3; di += 3) {
+        const a = Math.min(WM - 1, Math.max(0, ci + di)), b = Math.min(WM - 1, Math.max(0, cj + dj)), q = (b * WM + a) * 4;
+        if (m[q] > 64) w = 1;
+        if (m[q] > Math.max(64, best)) { best = m[q]; kd = m[q + 2]; }
       }
       wet[k] = w;
-      kind[k] = m[c + 2] / 255; shore[k] = m[c + 1] * 0.5;
+      kind[k] = kd / 255;
       const lat = latOfRow(T.y + j / HG), lon = lonOfCol(T.x + i / HG);
       ground[k] = view.groundHeight(lat, lon) ?? 0;
       if (w) {
@@ -286,95 +251,113 @@ export class EarthWater {
     const B = 4;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const k = j * n + i;
-      let lvl = Infinity;
+      let lvl = Infinity, about = -Infinity; // (about: the ground's mean height along the water here)
       if (low[k] !== Infinity) {
-        let sum = 0, cnt = 0;
+        let sum = 0, cnt = 0, gs = 0;
         for (let dj = -B; dj <= B; dj++) for (let di = -B; di <= B; di++) {
           const a = i + di, b = j + dj;
           if (a < 0 || b < 0 || a >= n || b >= n) continue;
           const q = b * n + a;
-          if (wet[q] && low[q] !== Infinity) { sum += low[q]; cnt++; }
+          if (wet[q] && low[q] !== Infinity) { sum += low[q]; gs += ground[q]; cnt++; }
         }
         lvl = cnt ? Math.min(low[k] + 0.5, sum / cnt) : low[k];
+        if (cnt) about = gs / cnt;
       }
       const g = ground[k];
-      // Toward the banks the surface rides up over the coarse ground (a 75 m elevation grid can't see a 40 m river
-      // or a canal: its triangles span from bank to bank), so the drawn ground never comes up through the water.
-      // The sea stays at sea level: where the elevation data has land under it (a pier, a newer quay), that ground
-      // shows through, drawn as water.
+      // The sea stays at sea level, whatever land the elevation data has under it (a pier, a newer quay). A river, canal or
+      // lake lies a little below its lowest bank (nothing of the ground is drawn over it: the banks go down to it), but
+      // never in a trench where the land falls steeply or the elevation data has a pit. A pool is level with the ground round it.
       const sk = seaK(kind[k]), ik = inlandK(kind[k]);
       if (sk > 0.5) lvl = 0;
-      const base = lvl === Infinity ? g : Math.max(lvl, Math.min(g, lvl + (sk > 0.5 ? 0.5 : 8)));
-      surf[k] = base + LIFT + (sk * SEA_AMAX + ik * INLAND_AMAX) * smooth(2, 30, shore[k]);
+      const base = lvl === Infinity ? g : sk > 0.5 ? Math.max(0, Math.min(g, 0.25)) : ik > 0.5 ? Math.max(lvl, about - 2) - FREE : Math.max(lvl, Math.min(g, lvl + 8));
+      surf[k] = base + LIFT;
     }
     T.surf = surf; T.depth = depth;
   }
 
-  // the 25 tiles round (cx, cy) into the textures and the arrays the physics reads
+  // the 25 tiles round (cx, cy) put together, and off to the worker for the shore and the shelter; what comes back goes
+  // into the textures and the arrays the physics reads in one go (commit)
   compose(cx, cy) {
-    const W = SIDE * WM, D = this.mask;
-    D.fill(0); this.surf.fill(0); this.depth.fill(0); this.known.fill(0);
+    const W = SIDE * WM, D = this.spare || new Uint8Array(W * W * 4), surf = new Float32Array(HN * HN), depth = new Float32Array(HN * HN), known = new Uint8Array(SIDE * SIDE);
+    this.spare = null;
+    D.fill(0);
     // the heights are stored round a reference (16 bits, 1/64 m): the ground where you are
-    let ref = null;
+    let ref = null, any = false;
     for (let dy = -RR; dy <= RR; dy++) for (let dx = -RR; dx <= RR; dx++) {
       const x = (((cx + dx) % NT) + NT) % NT, y = cy + dy;
       const T = this.tiles.get(`${x}/${y}`);
       if (!T) continue;
-      this.known[(dy + RR) * SIDE + dx + RR] = 1;
-      if (!T.mask) continue;
+      known[(dy + RR) * SIDE + dx + RR] = 1;
       const ox = (dx + RR) * WM, oy = (dy + RR) * WM;
+      // (alpha: the map has spoken here. Below sea level but no water on the map: a polder, not the sea)
+      if (!T.mask) { for (let j = 0; j < WM; j++) for (let i = 0, k = ((oy + j) * W + ox) * 4 + 3; i < WM; i++, k += 4) D[k] = 255; continue; }
+      any = true;
       for (let j = 0; j < WM; j++) D.set(T.mask.subarray(j * WM * 4, (j + 1) * WM * 4), ((oy + j) * W + ox) * 4);
       if (!T.surf) continue;
       const gx = (dx + RR) * HG, gy = (dy + RR) * HG, n = HG + 1;
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const k = (gy + j) * HN + gx + i;
-        this.surf[k] = T.surf[j * n + i]; this.depth[k] = T.depth[j * n + i];
+        surf[k] = T.surf[j * n + i]; depth[k] = T.depth[j * n + i];
         if (ref == null) ref = T.surf[j * n + i];
       }
     }
-    this.ref = Math.round(ref ?? 0);
+    const out = { cx, cy, surf, depth, known, any, ref: Math.round(ref ?? 0) };
+    if (!any) { out.mask = D; this.commit(out); return; }
+    if (!this.worker) {
+      this.worker = new Worker(new URL('./waterField.js', import.meta.url), { type: 'module' });
+      this.worker.onmessage = ({ data }) => { const j = this.job; this.job = null; j.mask = data.mask; j.field = data.field; j.shore = data.shore; this.commit(j); };
+      this.worker.onerror = (e) => { console.warn('the water field worker failed', e.message || e); this.job = null; };
+    }
+    this.job = out;
+    const s = this.waves.state, big = [...s.swell].sort((a, b) => b.h - a.h)[0], cell = (40075016 / NT) * Math.cos(latOfRow(cy + 0.5) * D2R) / WM;
+    this.worker.postMessage({ W, mask: D, known, side: SIDE, cell, swell: toward(big ? big.from : s.wind.from), wind: toward(s.windFrom), fmax: FETCH_MAX }, [D.buffer]);
+  }
+  commit(j) {
+    const { cx, cy } = j;
+    this.spare = this.mask; this.mask = j.mask;
+    this.surf = j.surf; this.depth = j.depth; this.known = j.known; this.ref = j.ref; this.any = j.any;
+    if (j.field) { this.field = j.field; this.fieldTex.image.data = j.field; this.fieldTex.needsUpdate = true; }
     const S = this.surfData;
     for (let k = 0; k < HN * HN; k++) {
       const v = THREE.MathUtils.clamp(Math.round((this.surf[k] - this.ref) * 64 + 32768), 0, 65535);
-      S[k * 4] = v >> 8; S[k * 4 + 1] = v & 255; S[k * 4 + 2] = 0; S[k * 4 + 3] = 255;
+      S[k * 4] = v >> 8; S[k * 4 + 1] = v & 255; S[k * 4 + 3] = 255;
     }
+    this.maskTex.image.data = this.mask;
     this.maskTex.needsUpdate = true; this.surfTex.needsUpdate = true;
     this.U.uRef.value = this.ref;
     this.U.uC0.value.set(cx - RR, cy - RR);
     this.cx = cx; this.cy = cy;
-    this.any = false;
-    for (let dy = -RR; dy <= RR && !this.any; dy++) for (let dx = -RR; dx <= RR; dx++) if (this.tiles.get(`${(((cx + dx) % NT) + NT) % NT}/${cy + dy}`)?.mask) { this.any = true; break; }
     this.rect.set((cx - RR) / NT, (cy - RR) / NT, SIDE / NT, this.any ? 1 : 0);
+    this.banks.start(j.shore);
   }
 
   // pick up the street tiles' water (the OSM layer holds the tiles)
   sync(cx, cy) {
-    let fresh = cx !== this.cx || cy !== this.cy;
+    if (cx !== this.wantX || cy !== this.wantY) { this.wantX = cx; this.wantY = cy; this.restale = true; }
     let budget = 1; // grids built per frame (each reads ~4000 terrain heights)
     for (let dy = -RR; dy <= RR; dy++) for (let dx = -RR; dx <= RR; dx++) {
       const x = (((cx + dx) % NT) + NT) % NT, y = cy + dy, key = `${x}/${y}`;
       const ot = this.view.osm.tiles.get(key);
       if (!ot?.data) continue;
       let T = this.tiles.get(key);
-      if (!T || T.id !== ot.data.id) { T = { x, y, id: ot.data.id, mask: ot.data.water || null, surf: null, depth: null, hz: -1 }; this.tiles.set(key, T); fresh = true; }
+      if (!T || T.id !== ot.data.id) { T = { x, y, id: ot.data.id, mask: ot.data.water || null, surf: null, depth: null, hz: -1 }; this.tiles.set(key, T); this.restale = true; }
       if (!T.mask) continue;
       const hz = this.view.heightZoom(latOfRow(y + 0.5), lonOfCol(x + 0.5));
-      if (hz > T.hz && budget > 0) { this.tileGrids(T); T.hz = hz; budget--; fresh = true; }
+      if (hz > T.hz && budget > 0) { this.tileGrids(T); T.hz = hz; budget--; this.restale = true; }
     }
     // forget tiles far away (only their water is kept, never the street tile's own data: that held on to the buildings and
     // roads of up to 35 tiles you had left, over a gigabyte)
     if (this.tiles.size > 40) for (const [k, T] of this.tiles) if (Math.abs(T.y - cy) > RR + 2 || Math.min(Math.abs(T.x - cx), NT - Math.abs(T.x - cx)) > RR + 2) this.tiles.delete(k);
-    if (fresh) this.compose(cx, cy);
+    if (this.restale && !this.job) { this.restale = false; this.compose(cx, cy); }
   }
 
   // ---------------------------------------------------------------- queries (the physics)
-  // bilinear read of the raster at composite tile coords (cu, cv) → [cover, shore m, kind 0..1]
-  maskAt(cu, cv, out) {
-    const W = SIDE * WM, fx = cu * WM - 0.5, fy = cv * WM - 0.5;
-    const i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j, D = this.mask;
-    const at = (ii, jj, ch) => { ii = Math.min(W - 1, Math.max(0, ii)); jj = Math.min(W - 1, Math.max(0, jj)); return D[(jj * W + ii) * 4 + ch]; };
-    for (let ch = 0; ch < 3; ch++) out[ch] = ((at(i, j, ch) * (1 - a) + at(i + 1, j, ch) * a) * (1 - b) + (at(i, j + 1, ch) * (1 - a) + at(i + 1, j + 1, ch) * a) * b) / 255;
-    out[1] *= 127.5;
+  // bilinear read of an n x n RGBA raster over the 5 x 5 tiles at tile coords (cu, cv) → out (0..1 each)
+  read(D, n, cu, cv, out) {
+    const fx = (cu / SIDE) * n - 0.5, fy = (cv / SIDE) * n - 0.5, i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j;
+    const i0 = Math.min(n - 1, Math.max(0, i)), i1 = Math.min(n - 1, Math.max(0, i + 1)), j0 = Math.min(n - 1, Math.max(0, j)) * n, j1 = Math.min(n - 1, Math.max(0, j + 1)) * n;
+    const w00 = (1 - a) * (1 - b) / 255, w10 = a * (1 - b) / 255, w01 = (1 - a) * b / 255, w11 = a * b / 255;
+    for (let c = 0; c < 4; c++) out[c] = D[(j0 + i0) * 4 + c] * w00 + D[(j0 + i1) * 4 + c] * w10 + D[(j1 + i0) * 4 + c] * w01 + D[(j1 + i1) * 4 + c] * w11;
     return out;
   }
   gridAt(A, cu, cv) {
@@ -382,76 +365,192 @@ export class EarthWater {
     const i = Math.floor(g0), j = Math.floor(g1), a = g0 - i, b = g1 - j, k = j * HN + i;
     return (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + HN] * (1 - a) + A[k + HN + 1] * a) * b;
   }
-  // the swell's height (before scaling) and slope at a scene point
-  swell(x, z, out) {
-    const px = x + this.org.x, pz = z + this.org.y;
-    let h = 0, gx = 0, gz = 0;
-    for (const [dx, dz, k, w, share, ph] of this.waves) {
-      const p = (dx * px + dz * pz) * k - w * this.t + ph;
-      h += share * Math.sin(p);
-      const c = share * Math.cos(p) * k;
-      gx += c * dx; gz += c * dz;
-    }
-    out.h = h; out.gx = gx; out.gz = gz;
-    return out;
-  }
 
-  // the water at scene point (x, z): null on dry land, else { y: the surface there now (with the swell), base: the
+  // the water at scene point (x, z): null on dry land, else { y: the surface there now (with the waves), base: the
   // still surface, depth (m, from the still surface to the bed), bed, kind ('sea' | 'inland' | 'pool'), shore (m),
-  // amp: the swell's amplitude here }. The same numbers move the drawn mesh.
+  // slopeX, slopeZ, foam: how white the surf is there, front: on a breaking wave's face }. The same numbers move the
+  // drawn mesh.
   at(x, z, out = {}) {
     const tc = this.toTile(x, z, _tc);
     const cu = tc[0] - (this.cx - RR), cv = tc[1] - (this.cy - RR);
     const inside = this.cx != null && this.anchorOrigin === this.view.origin && cu >= 0 && cv >= 0 && cu < SIDE && cv < SIDE;
+    out.foam = out.front = 0;
     if (inside && this.known[Math.floor(cv) * SIDE + Math.floor(cu)]) {
-      const m = this.maskAt(cu, cv, _m);
+      const m = this.read(this.mask, SIDE * WM, cu, cv, _m);
       if (m[0] < 0.5) return null;
-      const base = this.gridAt(this.surf, cu, cv);
+      const d = m[1] * 127.5, base = this.gridAt(this.surf, cu, cv);
       const kind = m[2] > 0.8 ? 'sea' : m[2] > 0.45 ? 'inland' : 'pool';
       // shelving from the shore; pools 1.7 m, rivers and lakes to 7 m, the sea as deep as its floor in the elevation data
       const cap = kind === 'pool' ? 1.7 : kind === 'inland' ? 7 : Math.max(7, this.gridAt(this.depth, cu, cv));
-      const depth = Math.max(0.3, Math.min(cap, ramp(m[1])));
-      const fade = 1 - smooth(this.fade * 0.5, this.fade, Math.hypot(x - this.cam.x, z - this.cam.y));
-      const amp = (seaK(m[2]) * this.amp.sea + inlandK(m[2]) * this.amp.inland) * smooth(2, 30, m[1]) * fade;
-      this.swell(x, z, _sw);
-      out.base = base; out.y = base + amp * _sw.h; out.depth = depth; out.bed = base - depth; out.kind = kind; out.shore = m[1]; out.amp = amp;
-      out.slopeX = amp * _sw.gx; out.slopeZ = amp * _sw.gz;
+      const depth = Math.max(0.3, Math.min(cap, ramp(d)));
+      out.base = base; out.y = base; out.depth = depth; out.bed = base - depth; out.kind = kind; out.shore = d; out.slopeX = 0; out.slopeZ = 0; out.expo = 0;
+      if (kind === 'pool') return out;
+      const f = this.read(this.field, FIELD, cu, cv, _f), W = this.waves;
+      const sh = W.shares(d, f[3], f[2], seaK(m[2]), inlandK(m[2]), _sh);
+      W.open(x, z, sh, Math.max(0.6, Math.hypot(x - this.cam.x, z - this.cam.y) * this.spc), _sw);
+      out.y += _sw.h; out.slopeX = _sw.gx; out.slopeZ = _sw.gz; out.expo = f[3];
+      if (sh.H > 0.04 && d < 125) {
+        const nx = f[0] * 2 - 1, nz = f[1] * 2 - 1, l = Math.hypot(nx, nz), k = smooth(0.1, 0.4, l);
+        const h1 = W.breaker(x, z, d + 0.5, sh.H, sh.W, _b), h0 = W.breaker(x, z, d, sh.H, sh.W, _b), s = THREE.MathUtils.clamp((h1 - h0) * 2, -1.2, 1.2) * k / Math.max(l, 0.01);
+        out.y += h0 * k; out.slopeX -= nx * s; out.slopeZ -= nz * s;
+        out.foam = _b.foam * k; out.front = _b.front * k; out.toX = nx; out.toZ = nz;
+      }
+      // (a trough never bares the bed)
+      out.y = Math.max(out.y, out.bed + 0.15);
       return out;
     }
     // no street tile here yet: the terrain's own sea (below sea level in the elevation data), flat
     const raw = this.view.groundAtXZ(x, z, true);
     if (!(raw < -1)) return null;
-    out.base = 0; out.y = 0; out.depth = Math.min(40, -raw); out.bed = -out.depth; out.kind = 'sea'; out.shore = 99; out.amp = 0; out.slopeX = 0; out.slopeZ = 0;
+    out.base = 0; out.y = 0; out.depth = Math.min(40, -raw); out.bed = -out.depth; out.kind = 'sea'; out.shore = 99; out.slopeX = 0; out.slopeZ = 0; out.expo = 0;
     return out;
   }
   // just the surface height (or null)
   surfaceAt(x, z) { const w = this.at(x, z, _q); return w ? w.y : null; }
 
   // ---------------------------------------------------------------- per frame
-  // focus: where you are (scene); env: { sun (dir), sunCol (Color), day, wind, windFrom, originM }
+  // focus: where you are (scene); env: { sun (dir), sunCol (Color), day, wind, windFrom, marine (the live waves), rain
+  // (mm/h), originM }
   update(dt, focus, camera, env) {
     this.t += dt;
-    const osm = this.view.osm, on = osm.group.visible;
+    const osm = this.view.osm, on = osm.group.visible, W = this.waves, U = this.U, S = this.shared;
+    // the sea dies down before a new one gets up (setSea); the first takes over at once
+    if (env.wind != null) { this.setSea(env.marine, env.wind, env.windFrom ?? 250); this.settled = true; }
+    if (this.nextSea) { W.gain = Math.max(0, W.gain - dt / 2.5); if (W.gain === 0) { this.applySea(this.nextSea); this.nextSea = null; } } else W.gain = Math.min(1, W.gain + dt / 3);
+    this.org.set(env.originM.x, env.originM.z);
+    const ox = this.org.x, oz = this.org.y;
+    W.tick(this.t, ox, oz);
+    // the small waves and the light on them, for the sea far out too
+    const m1 = (v, t) => ((v % t) + t) % t / t;
+    S.uDetO.value.set(m1(ox, TILE_A), m1(oz, TILE_A), m1(ox, TILE_B), m1(oz, TILE_B));
+    S.uFoamO.value.set(m1(ox, 9), m1(oz, 9), m1(ox, 2.7), m1(oz, 2.7));
+    const [wx, wz] = toward(this.windFrom);
+    S.uGust.value.set((ox / 140 - wx * this.t * this.wind / 140) % 1000, (oz / 140 - wz * this.t * this.wind / 140) % 1000);
+    S.uWSun.value.copy(env.sun); S.uSunCol.value.copy(env.sunCol); S.uWDay.value = env.day;
+    S.uRainK.value = THREE.MathUtils.clamp((env.rain || 0) / 4, 0, 0.9); S.uWT.value = this.t % 1000;
+    if ((this.tintT = (this.tintT ?? 0) - dt) < 0) { this.tintT = 2; this.retint(focus); }
+    const ez = 1 - Math.exp(-dt * 0.7);
+    S.uDeepC.value.lerp(this.tintD, ez); S.uShoalC.value.lerp(this.tintH, ez); S.uClear.value += (this.clear - S.uClear.value) * ez;
+    if (camera.position.y < 60000) this.detail.render(this.view.app.renderer, this.t);
     this.mesh.visible = on && this.any;
-    if (!on) return;
-    if (env.wind != null && (Math.abs(env.wind - this.wind) > 0.3 || this.windFrom !== env.windFrom)) { this.windFrom = env.windFrom; this.setWind(env.wind, env.windFrom ?? 250); }
+    this.cut.value = this.mesh.visible ? MESH_R * 0.95 : 0;
+    this.banks.mesh.visible = this.mesh.visible;
+    if (!on) { U.uMirrorK.value = 0; this.near.sea = 0; return; }
     const g = this.geo.unproject(focus.x, focus.z);
     const [fx, fy] = tileXY(g.lat, g.lon);
     if (this.anchorOrigin !== this.view.origin || Math.hypot(focus.x - this.A.x, focus.z - this.A.y) > 600) this.anchor(focus.x, focus.z);
     this.sync(Math.floor(fx), Math.floor(fy));
-    this.org.set(env.originM.x, env.originM.z);
     this.cam.set(camera.position.x, camera.position.z);
-    const U = this.U;
-    U.uT.value = this.t;
+    for (let i = 0; i < NW; i++) { U.uWk.value[i].set(W.kx[i], W.kz[i], W.a[i], W.ph[i]); U.uWq.value[i].set(W.qa[i], W.k[i], 0); }
+    U.uSurf.value.set(W.surf.H, W.surf.ph, W.surf.C, 0);
+    W.bend.forEach((b, i) => U.uBend.value[i].set(b.x, b.z, b.ph, 0));
+    U.uGain.value = W.gain;
     U.uCam.value.copy(camera.position);
     // the disc follows the camera in 4 m steps (its rings are fixed to the camera, not the water)
     U.uCenter.value.set(Math.round(camera.position.x / 4) * 4, Math.round(camera.position.z / 4) * 4);
-    U.uSun.value.copy(env.sun); U.uSunCol.value.copy(env.sunCol); U.uDay.value = env.day;
+    this.banks.step();
+    this.look(dt, camera);
+    this.reflect(camera);
+    this.spray(dt, focus);
     this.fx.update(dt, 0.25 + 0.75 * env.day);
   }
+
+  retint(focus) {
+    const g = this.geo.unproject(focus.x, focus.z);
+    let n = 0; const c = [0, 0, 0];
+    if (this.any) for (let i = 0; i < 48 && n < 12; i++) {
+      const a = i * 2.4, r = 30 + i * 22, x = focus.x + Math.cos(a) * r, z = focus.z + Math.sin(a) * r, w = this.at(x, z, _q);
+      if (!w || w.shore < 12 || w.kind === 'pool') continue;
+      const p = this.geo.unproject(x, z), k = this.view.groundColor(p.lat, p.lon);
+      if (k) { c[0] += k[0]; c[1] += k[1]; c[2] += k[2]; n++; }
+    }
+    this.tint(g.lat, g.lon, n > 3 ? c.map((v) => v / n) : null);
+  }
+
+  // what water is about you, a few times a second: how near and how rough the sea is (the sound), and whether there's
+  // calm water near to mirror the city
+  look(dt, camera) {
+    if ((this.lookT = (this.lookT || 0) - dt) > 0) return;
+    this.lookT = 0.4;
+    const N = this.near; let sea = 0, calm = 0, y = 0, cy = 0;
+    const up = Math.max(0, camera.position.y - (this.at(camera.position.x, camera.position.z, _q)?.y ?? this.lastY ?? camera.position.y));
+    for (const r of [0, 12, 30, 70, 140]) for (let k = 0; k < (r ? 8 : 1); k++) {
+      const w = this.at(camera.position.x + Math.cos(k * 0.785) * r, camera.position.z + Math.sin(k * 0.785) * r, _q);
+      if (!w || w.kind === 'pool') continue;
+      sea = Math.max(sea, (1 - r / 220) * (w.expo * Math.min(1, this.waves.surf.H * 0.6) + 0.06));
+      if (w.expo * this.waves.surf.H < 0.35) { calm += 1; y += w.base; cy++; }
+    }
+    if (cy) this.lastY = y / cy;
+    N.sea = sea * (1 - smooth(60, 400, up)); N.calm = Math.min(1, calm / 3) * (1 - smooth(90, 200, up)); N.y = cy ? y / cy : N.y;
+  }
+
+  // the city in calm water near you (not on phones): drawn small, every other frame or third
+  reflect(camera) {
+    const q = this.view.app.quality, every = { ultra: 2, high: 3 }[q], U = this.U;
+    const rough = smooth(5, 12, this.wind);
+    if (!every || this.near.calm <= 0 || rough >= 1 || camera.position.y < this.near.y + 0.1) { U.uMirrorK.value = Math.max(0, U.uMirrorK.value - 0.05); return; }
+    if ((this.frame = (this.frame || 0) + 1) % every === 0) {
+      this.mirror ||= new WaterMirror();
+      this.mirror.render(this.view.app.renderer, this.view.scene, [this.view.osm.group, this.banks.mesh], camera, this.near.y, q === 'ultra' ? 0.4 : 0.3);
+      U.uMirror.value = this.mirror.rt.texture; U.uMirrorM.value.copy(this.mirror.M); U.uMirrorY.value = this.near.y;
+    }
+    if (U.uMirror.value) U.uMirrorK.value += (this.near.calm * (1 - rough) * 0.95 - U.uMirrorK.value) * 0.06;
+  }
+
+  // spray thrown off the breaking crests near you, and off a steep sea in a gale
+  spray(dt, focus) {
+    const H = this.waves.surf.H * this.waves.gain;
+    if (H < 0.35 || this.near.sea < 0.05) return;
+    const n = Math.min(24, Math.round(dt * 60 * 14)), [wx, wz] = toward(this.windFrom);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.283, r = 6 + Math.random() * 65, x = focus.x + Math.cos(a) * r, z = focus.z + Math.sin(a) * r, w = this.at(x, z, _q);
+      if (!w || w.kind !== 'sea') continue;
+      const crest = w.front > 0.8 || (w.foam > 0.85 && w.expo > 0.3);
+      if (!crest || Math.random() > 0.3 + H * 0.3) continue;
+      const v = 0.8 + H * 0.9;
+      for (let k = 0; k < 4; k++) this.fx.drop(x + Math.random() * 1.5, w.y + 0.05, z + Math.random() * 1.5, (w.toX || 0) * v * 1.6 + wx * this.wind * 0.12 + Math.random() - 0.5, v * (0.5 + Math.random()), (w.toZ || 0) * v * 1.6 + wz * this.wind * 0.12 + Math.random() - 0.5, 0.5 + Math.random() * 0.7);
+    }
+  }
+  // where the surf is in its wave, for the sound of it: 1 as one breaks, easing off as it drains back
+  beat() { const q = (this.waves.surf.ph / (Math.PI * 2)) % 1; return q < 0.2 ? smooth(0, 0.2, q) : Math.pow(1 - (q - 0.2) / 0.8, 1.5); }
   shift(dx, dz) { this.fx.shift(dx, dz); }
 }
-const _tc = [0, 0], _m = [0, 0, 0], _sw = { h: 0, gx: 0, gz: 0 }, _q = {};
+
+// THE BANKS: the drawn land stops at the map's shoreline, and stands above the water there on a quay or a steep coast. A
+// wall goes down along the shoreline from the ground's edge to under the water. (On a beach the two meet: no wall.)
+class Banks {
+  constructor(W) {
+    this.W = W;
+    const U = W.U;
+    this.U = { uA: U.uA, uT0: U.uT0, uC0: { value: new THREE.Vector2() }, uJ: { value: new THREE.Matrix2() }, uCam: U.uCam, uFog: U.uFog, uFogK: U.uFogK, uWSun: U.uWSun, uSunCol: U.uSunCol, uAmb: U.uAmb, uWaterCut: W.cut };
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: bankVert(R_EARTH), fragmentShader: BANK_FRAG, side: THREE.DoubleSide }));
+    this.mesh.frustumCulled = false; this.mesh.visible = false;
+    W.view.scene.add(this.mesh);
+  }
+  start(shore) { this.job = shore ? { S: shore, i: 0, pos: [], at: [], cx: this.W.cx, cy: this.W.cy } : null; if (!shore) this.mesh.geometry.setDrawRange(0, 0); }
+  // a few hundred pieces a frame (each reads the ground at both ends)
+  step() {
+    const J = this.job;
+    if (!J) return;
+    const { W } = this, S = J.S, v = W.view, X = J.cx - RR, Y = J.cy - RR, end = Math.min(S.length, J.i + 400 * 6);
+    const ground = (u, w) => v.groundHeight(latOfRow(Y + w), lonOfCol(X + u)) ?? 0;
+    for (; J.i < end; J.i += 6) {
+      const [x0, z0, x1, z1, nx, nz] = S.subarray(J.i, J.i + 6), g0 = ground(x0, z0), g1 = ground(x1, z1);
+      const b = W.gridAt(W.surf, (x0 + x1) / 2, (z0 + z1) / 2);
+      if (Math.max(g0, g1) < b + 0.15) continue;
+      const town = v.osm.urbanAt ? v.osm.urbanAt(X + x0, Y + z0) : 0, lo = b - 2.5, A = [x0, g0, z0], B = [x1, g1, z1], a = [x0, lo, z0], c = [x1, lo, z1];
+      for (const p of [A, B, a, B, c, a]) { J.pos.push(...p); J.at.push(p[1] - b, town, nx, nz); }
+    }
+    if (J.i < S.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(J.pos, 3));
+    g.setAttribute('aBank', new THREE.Float32BufferAttribute(J.at, 4));
+    this.mesh.geometry.dispose(); this.mesh.geometry = g;
+    this.U.uC0.value.set(X, Y);
+    this.job = null;
+  }
+}
+const _tc = [0, 0], _m = [0, 0, 0, 0], _f = [0, 0, 0, 0], _sw = { h: 0, gx: 0, gz: 0 }, _sh = {}, _b = {}, _q = {}, _c1 = new THREE.Color();
 
 // ---------------------------------------------------------------- splashes, spray and wakes
 // Spray: a pool of droplets thrown up and falling back (white, added on top, dimmer at night). Rings: foam rings that

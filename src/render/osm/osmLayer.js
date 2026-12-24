@@ -190,6 +190,12 @@ export class OsmLayer {
     U.rect.set((cx - R) / N, (cy - R) / N, (2 * R + 1) / N, 1);
   }
 
+  // how built-up the ground is (0..1) at tile coordinates (x, y)
+  urbanAt(x, y) {
+    const m = this.tiles.get(`${((Math.floor(x) % N) + N) % N}/${Math.floor(y)}`)?.data?.urban;
+    return m ? m[Math.min(UM - 1, Math.floor((y - Math.floor(y)) * UM)) * UM + Math.min(UM - 1, Math.floor((x - Math.floor(x)) * UM))] / 255 : 0;
+  }
+
   tileSize(y) { return (CIRC * Math.cos(latOfRow(y + 0.5) * (Math.PI / 180))) / N; }
 
   // ground height (m) at tile-space (x + u, y + v), and how fine the terrain tile it came from is
@@ -913,7 +919,7 @@ export class OsmLayer {
     const S = t.S, { b, rd } = t.data;
     // the wild ground for the vegetation: the city mask and the satellite photo's colour (vegetation.js)
     const q = this.view.app?.quality || 'ultra';
-    const env = { S, urban: t.data.urban, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
+    const env = { S, urban: t.data.urban, water: t.data.water, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
       color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
     const props = yield* this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
