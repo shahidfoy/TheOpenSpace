@@ -1446,7 +1446,7 @@ export class OsmLayer {
   landmarkDeck(t, S) {
     const D = LANDMARKS.filter((L) => L.deck).map((L) => {
       const s = Math.sin((L.lat * Math.PI) / 180), a = (L.heading * Math.PI) / 180;
-      return { ...L.deck, x: (((L.lon + 180) / 360) * N - t.x) * S, z: ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N - t.y) * S, s: Math.sin(a), c: Math.cos(a), g: this.view.groundHeight(L.lat, L.lon) ?? 0 };
+      return { ...L.deck, x: (((L.lon + 180) / 360) * N - t.x) * S, z: ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N - t.y) * S, s: Math.sin(a), c: Math.cos(a), g: L.foot ?? this.view.groundHeight(L.lat, L.lon) ?? 0 };
     }).filter((d) => Math.abs(d.x - S / 2) < S * 1.5 && Math.abs(d.z - S / 2) < S * 1.5);
     if (!D.length) return null;
     // for one road line (its points P): the way to look up a point of it. Where the bridge says how `wide` its deck is,

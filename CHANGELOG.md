@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-24
+
+### Added
+- **Walk over the Manhattan Bridge.** A path hangs outside the cables on either side, with a long stair down each anchorage to the street. Cherry Street runs through the western anchorage under its vault.
+- Fort Point under the Golden Gate Bridge is a brick fort round an arcaded courtyard, with its little lighthouse. The bridge's cables end in concrete housings, where there were two low warehouses.
+
+### Fixed
+- The hangers and cables of the great suspension bridges stay whole lines from far off. They used to break up into dots.
+- The road at the north end of the Golden Gate Bridge no longer floats almost 3 m above its deck.
+
 ## [0.21.0] - 2026-12-24
 
 ### Added
@@ -830,7 +840,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.1...v0.19.0

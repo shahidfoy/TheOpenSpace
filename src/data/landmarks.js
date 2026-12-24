@@ -5,6 +5,8 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 // built in Blender (blender/build_landmarks.py → public/models/landmarks.glb) at their real coordinates.
 //   clear    the map's building parts whose centre is within this many metres are left out (the tower's own parts)
 //   heading  the structure's turn from north, degrees clockwise (read off its footprint in OpenStreetMap)
+//   foot     the height it stands at (m above the sea), for a bridge whose middle is over water: the sea bed there
+//            changes as finer terrain comes in, and its road and its model would come to stand at different heights
 //   far      drawn up to this far away (m): the skyline marks you see across a city
 //   flood    its floodlights at night, times its own colours (the Eiffel Tower's bronze comes out gold)
 //   lit      how strong: dark iron takes more than pale stone

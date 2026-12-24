@@ -1506,6 +1506,22 @@ export function glowMaterial(U, ramp) {
       .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor.rgb;');
   });
 }
+// THIN THINGS SEEN FROM FAR OFF (a bridge's hangers and cables): under a pixel wide they break up into dots, so each is
+// drawn at least a pixel or so wide, its round sides pushed out along their normals. uPx: how much of the screen's
+// height a pixel is (set as it is drawn)
+export function wireMaterial(U, ramp) {
+  const m = new THREE.MeshToonMaterial({ gradientMap: ramp, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 });
+  m.name = 'osm-landmark-wire';
+  m.px = { value: 1 / 720 };
+  return bind(m, U, (sh) => {
+    sh.uniforms.uPx = m.px;
+    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed += objectNormal * clamp(1.1 * uPx * length((modelMatrix * vec4(transformed, 1.0)).xyz - uCam) / projectionMatrix[1][1] - 0.1, 0.0, 2.5);`);
+    vertexPatch(sh, 'uniform float uPx;');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`)
+      .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor.rgb;');
+  });
+}
 export function lineMaterial(U, color) {
   const m = new THREE.LineBasicMaterial({ color });
   m.name = 'osm-wire';
