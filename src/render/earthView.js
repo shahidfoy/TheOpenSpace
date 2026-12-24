@@ -146,6 +146,36 @@ function sampleH(s, u, v) {
   const H = (ii, jj) => s.t.h[jj * (SEG + 1) + ii];
   return (H(i, j) * (1 - a) + H(i + 1, j) * a) * (1 - b) + (H(i, j + 1) * (1 - a) + H(i + 1, j + 1) * a) * b;
 }
+// THE SHORE: at a natural coast or a beach the ground goes down to the sea and on under it (osmWorker.js shoreEase), on a
+// grid SUB times finer than the elevation's, in the cells the shoreline comes near. t.shore: per point of that grid, the
+// share the ground is drawn down (0..255) and how deep it lies (1/80 m); t.shoreCells: 1 for the cells drawn finely
+const SUB = 256 / SEG, SN = 257;
+function takeShore(t, shore) {
+  if (!shore || t.shore === shore) return;
+  t.shore = shore;
+  const C = (t.shoreCells = new Uint8Array(SEG * SEG));
+  for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
+    // (all dry, or all deep: flat enough for the coarse grid)
+    const k0 = (j * SUB * SN + i * SUB) * 2, p0 = shore[k0], s0 = shore[k0 + 1];
+    let same = p0 === 0 || (p0 === 255 && s0 === 240);
+    for (let b = 0; b <= SUB && same; b++) for (let a = 0; a <= SUB; a++) { const k = k0 + (b * SN + a) * 2; if (shore[k] !== p0 || (p0 && shore[k + 1] !== s0)) { same = false; break; } }
+    C[j * SEG + i] = same ? 0 : 1;
+  }
+}
+// the elevation grid's own ground at (u, v) in grid cells, on the triangles it is drawn with (each cell is split along its
+// (i+1, j)–(i, j+1) diagonal)
+function gridH(h, u, v) {
+  const i = Math.min(SEG - 1, Math.floor(u)), j = Math.min(SEG - 1, Math.floor(v)), a = u - i, b = v - j, k = j * (SEG + 1) + i;
+  const B = Math.max(0, h[k + 1]), C = Math.max(0, h[k + SEG + 1]);
+  if (a + b <= 1) { const A = Math.max(0, h[k]); return A + a * (B - A) + b * (C - A); }
+  const D = Math.max(0, h[k + SEG + 2]);
+  return D + (1 - a) * (C - D) + (1 - b) * (B - D);
+}
+// the ground at point (i, j) of the fine grid
+function shoreH(t, i, j) {
+  const k = (j * SN + i) * 2, p = t.shore[k] / 255, g = p < 1 ? gridH(t.h, i / SUB, j / SUB) : 0;
+  return g * (1 - p) - (p * t.shore[k + 1]) / 80;
+}
 async function fetchBitmap(url) {
   const r = await fetch(url, { mode: 'cors' });
   if (!r.ok) throw new Error(r.status);
@@ -339,7 +369,9 @@ void main(){
     osmWat = step(0.5, wm.r); wat = wm.a > 0.5 ? osmWat : wat; // (where the map has the ground, it decides)
     if (osmWat > 0.5) {
       wShore = wm.g * 127.5;
-      if (length(vW.xz - uCam.xz) < uWaterCut) discard; // the water with waves draws here (water/earthWater.js)
+      // the water with waves draws here (water/earthWater.js); the ground goes on a little way under the sea's edge
+      vec2 off = vW.xz - uCam.xz;
+      if (length(off) < uWaterCut && !(wm.b > 0.9 && wShore < 5.0 && vW.y + dot(off, off) / 12742000.0 < 0.06)) discard;
     } else wetSand = smoothstep(0.03, 0.3, wm.r) * smoothstep(0.75, 0.95, wm.b);
   } }
   vec3 albedo = uHasMap > 0.5 ? texture2D(uMap, uMapXf.xy + vUv * uMapXf.z).rgb : texture2D(uGlobal, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
@@ -929,6 +961,7 @@ export class EarthView {
     // lower by about that error (the finer tiles' skirts hide the step)
     const sink = hs && hs.k < 1 ? Math.min(400, (size / hs.k / SEG) * 0.15) : 0;
     const plateau = t.z >= 11 && this.osm?.plateau?.overlaps({ s: latOfRow(t.y + 1, n), n: latOfRow(t.y, n), w: lonOfCol(ux, n), e: lonOfCol(ux + 1, n) }) ? this.osm.plateau : null;
+    const eased = t.shore && t.h ? t.shoreCells : null;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const ci = THREE.MathUtils.clamp(i - 1, 0, SEG), cj = THREE.MathUtils.clamp(j - 1, 0, SEG);
       const skirt = i === 0 || j === 0 || i === N - 1 || j === N - 1;
@@ -937,7 +970,7 @@ export class EarthView {
       project(this.origin, lat, lon, tmp);
       let h = hs ? sampleH(hs, ci / SEG, cj / SEG) : 0;
       const wet = !!hs && h <= 0.5;
-      h = Math.max(0, h);
+      h = eased ? shoreH(t, ci * SUB, cj * SUB) : Math.max(0, h);
       // in and round a PLATEAU zone: its surveyed ground (blended back to the terrain), so the land round the zone
       // meets the zone's own ground without a step
       if (plateau) { const z = plateau.heightAt(lat, lon, () => h, 1.5); if (z != null) h = z; }
@@ -950,6 +983,8 @@ export class EarthView {
     }
     const idx = [];
     for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+      // (the cells by the shore are drawn finely, below; no skirt at their edge, which it would stand up over)
+      if (eased && eased[THREE.MathUtils.clamp(j - 1, 0, SEG - 1) * SEG + THREE.MathUtils.clamp(i - 1, 0, SEG - 1)]) continue;
       const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
       idx.push(a, c, b, b, c, d);
     }
@@ -974,9 +1009,44 @@ export class EarthView {
       nrm.set([vs.x, vs.y, vs.z], (j * N + i) * 3);
     }
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    if (eased?.includes(1)) this.shorePatches(g, { t, ux, n, N, size, eased, pos, uv, merc, geo, water, nrm, idx, plateau });
     g.computeBoundingSphere();
     g.boundingSphere.radius += size; // curvature is applied in the shader
     return g;
+  }
+
+  // the cells by the shore, each SUB x SUB, added to a tile's coarse grid. Their light is the coarse grid's, turned by how
+  // the way down to the sea leans, so no seam shows where the two meet
+  shorePatches(g, { t, ux, n, N, size, eased, pos, uv, merc, geo, water, nrm, idx, plateau }) {
+    const cells = [];
+    for (let k = 0; k < SEG * SEG; k++) if (eased[k]) cells.push(k);
+    const Q = SUB + 1, V = N * N, T = V + cells.length * Q * Q, cell = size / 256, tmp = { x: 0, z: 0 }, nv = new THREE.Vector3();
+    const grow = (A, k) => { const B = new Float32Array(T * k); B.set(A); return B; };
+    const p3 = grow(pos, 3), u2 = grow(uv, 2), m2 = grow(merc, 2), g2 = grow(geo, 2), w1 = grow(water, 1), n3 = grow(nrm, 3);
+    const lean = (i, j) => { i = Math.min(256, Math.max(0, i)); j = Math.min(256, Math.max(0, j)); return shoreH(t, i, j) - gridH(t.h, i / SUB, j / SUB); };
+    let o = V;
+    for (const c of cells) {
+      const ci = c % SEG, cj = (c - ci) / SEG, K = (cj + 1) * N + ci + 1;
+      for (let b = 0; b < Q; b++) for (let a = 0; a < Q; a++) {
+        const k = o + b * Q + a, i = ci * SUB + a, j = cj * SUB + b, fx = ux + i / 256, fy = t.y + j / 256, lat = latOfRow(fy, n), lon = lonOfCol(fx, n), u = a / SUB, v = b / SUB;
+        let h = shoreH(t, i, j);
+        if (plateau) { const z = plateau.heightAt(lat, lon, () => h, 1.5); if (z != null) h = z; }
+        project(this.origin, lat, lon, tmp);
+        p3.set([tmp.x, h, tmp.z], k * 3);
+        u2.set([i / 256, j / 256], k * 2);
+        m2.set([fx / n, fy / n], k * 2);
+        g2.set([lat, lon], k * 2);
+        w1[k] = t.shore[(j * SN + i) * 2 + 1] > 0 ? 1 : 0;
+        for (let q = 0; q < 3; q++) nv.setComponent(q, (nrm[K * 3 + q] * (1 - u) + nrm[K * 3 + 3 + q] * u) * (1 - v) + (nrm[(K + N) * 3 + q] * (1 - u) + nrm[(K + N) * 3 + 3 + q] * u) * v);
+        nv.x -= nv.y * (lean(i + 1, j) - lean(i - 1, j)) / (2 * cell);
+        nv.z -= nv.y * (lean(i, j + 1) - lean(i, j - 1)) / (2 * cell);
+        nv.normalize().toArray(n3, k * 3);
+      }
+      for (let b = 0; b < SUB; b++) for (let a = 0; a < SUB; a++) { const q = o + b * Q + a; idx.push(q, q + Q, q + 1, q + 1, q + Q, q + Q + 1); }
+      o += Q * Q;
+    }
+    for (const [name, A, k] of [['position', p3, 3], ['uv', u2, 2], ['aMerc', m2, 2], ['aGeo', g2, 2], ['aWater', w1, 1], ['normal', n3, 3]]) g.setAttribute(name, new THREE.BufferAttribute(A, k));
+    g.setIndex(idx);
   }
 
   makeMesh(t, ux, level) {
@@ -986,7 +1056,7 @@ export class EarthView {
       vertexShader: TERRAIN_VERT, fragmentShader: TERRAIN_FRAG,
     });
     const m = new THREE.Mesh(this.buildGeometry(t, ux), mat);
-    m.userData = { t, ux, level, version: t.version || 0, hsrc: heightSource(t)?.t.key, origin: this.origin };
+    m.userData = { t, ux, level, shore: t.shore, version: t.version || 0, hsrc: heightSource(t)?.t.key, origin: this.origin };
     m.frustumCulled = true;
     return m;
   }
@@ -1016,12 +1086,13 @@ export class EarthView {
         if (y < 0 || y >= n) continue;
         const ux = cx + dx, x = ((ux % n) + n) % n;
         const t = tileData(z, x, y);
+        if (z === 14 && !t.shore) takeShore(t, this.osm?.tiles.get(`${x}/${y}`)?.data?.shore);
         t.wanted = true;
         t.prio = 10 - li * 3 - Math.hypot(dx, dy);
         const key = `${li}|${z}/${ux}/${y}`;
         want.add(key);
         let m = this.meshes.get(key);
-        if (m && (m.userData.version !== (t.version || 0) || m.userData.hsrc !== heightSource(t)?.t.key || m.userData.origin !== this.origin)) {
+        if (m && (m.userData.shore !== t.shore || m.userData.version !== (t.version || 0) || m.userData.hsrc !== heightSource(t)?.t.key || m.userData.origin !== this.origin)) {
           this.terrain.remove(m); m.geometry.dispose(); m.material.dispose();
           this.meshes.delete(key);
           m = null;
@@ -1041,6 +1112,9 @@ export class EarthView {
     this.zc = zc;
     pump();
   }
+
+  // a street tile's shore has come in (osmLayer.js onTile)
+  setShore(x, y, shore) { const t = CACHE.get(`14/${x}/${y}`); if (t) takeShore(t, shore); }
 
   // what the drop's loading screen waits for, each 0..1: the ground (the finest terrain level's 3 x 3 tiles round you,
   // heights and imagery: the rest streams in behind), the street map and the streets and buildings built from it (the 3 x 3 nearest street tiles), a
@@ -1159,6 +1233,15 @@ export class EarthView {
       if (!t?.h) continue;
       const u = (fx % 1) * SEG, v = (fy % 1) * SEG;
       const i = Math.min(SEG - 1, Math.floor(u)), j = Math.min(SEG - 1, Math.floor(v)), a = u - i, b = v - j;
+      if (!raw && t.shore) {
+        if (t.shoreCells[j * SEG + i]) { // (by the shore: on the fine grid's triangles)
+          const x = u * SUB, y = v * SUB, p = Math.min(255, Math.floor(x)), q = Math.min(255, Math.floor(y)), c = x - p, d = y - q, B = shoreH(t, p + 1, q), C = shoreH(t, p, q + 1);
+          if (c + d <= 1) { const A = shoreH(t, p, q); return A + c * (B - A) + d * (C - A); }
+          const D = shoreH(t, p + 1, q + 1);
+          return D + (1 - c) * (C - D) + (1 - d) * (B - D);
+        }
+        if (t.shore[(j * SUB * SN + i * SUB) * 2] === 255) return -3; // (out at sea)
+      }
       const H = (ii, jj) => (raw ? t.h[jj * (SEG + 1) + ii] : Math.max(0, t.h[jj * (SEG + 1) + ii]));
       // on the mesh's own triangles (each cell is split along its (i+1, j)–(i, j+1) diagonal), not bilinear: across a
       // 60 m cell in a valley (Shibuya's Scramble) the two differ by up to a metre, and the drawn ground then comes

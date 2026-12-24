@@ -2310,6 +2310,67 @@ function waterMask(layer, S) {
   return out;
 }
 
+// The ground's way down to the sea. The elevation data (75 m between points as drawn) knows nothing of the shoreline: a
+// hillside just stops at the water, metres up. So for a (WM + 1)² grid of points: how far the ground there is drawn down to
+// sea level (1 at the waterline and under the sea, 0 about 26 m inland), and how deep it lies under the sea.
+// Not in town, where a quay wall goes down to the water, unless there's a beach.
+// The map's tiles carry a margin of 4 cells round them: with it, both sides of a tile's edge come out alike.
+const PAD = 4, REACH = 3.6; // (cells)
+function shoreEase(vt, urban, S) {
+  const M = (WM + 2 * PAD) * 2, sea = new Uint8Array(M * M), sand = new Uint8Array(M * M);
+  const fill = (layer, D, want) => {
+    let any = false;
+    const xs = [];
+    for (let f = 0; layer && f < layer.length; f++) {
+      const feat = layer.feature(f);
+      if (feat.type !== 3 || !want(feat.properties)) continue;
+      const rings = feat.loadGeometry().map((r) => r.map((q) => [((q.x / EXT) * WM + PAD) * 2, ((q.y / EXT) * WM + PAD) * 2]));
+      let y0 = M, y1 = 0;
+      for (const r of rings) for (const q of r) { y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+      for (let j = Math.max(0, Math.floor(y0)); j < Math.min(M, Math.ceil(y1)); j++) {
+        const yc = j + 0.5;
+        xs.length = 0;
+        for (const r of rings) for (let i = 0, k = r.length - 1; i < r.length; k = i++) {
+          const a = r[k], b = r[i];
+          if ((a[1] > yc) !== (b[1] > yc)) xs.push(a[0] + ((yc - a[1]) / (b[1] - a[1])) * (b[0] - a[0]));
+        }
+        xs.sort((a, b) => a - b);
+        for (let q = 0; q + 1 < xs.length; q += 2) for (let i = Math.max(0, Math.round(xs[q])), e = Math.min(M, Math.round(xs[q + 1])); i < e; i++) { D[j * M + i] = 1; any = true; }
+      }
+    }
+    return any;
+  };
+  if (!fill(vt.layers.water, sea, (p) => p.class === 'ocean' && p.brunnel !== 'tunnel')) return null;
+  fill(vt.layers.landcover, sand, (p) => p.class === 'sand');
+  // distance (half cells) to the nearest cell that is (or isn't) sea
+  const far = (v) => {
+    const d = new Float32Array(M * M), r2 = Math.SQRT2;
+    for (let k = 0; k < M * M; k++) d[k] = sea[k] === v ? 0 : 1e9;
+    const at = (i, j) => (i < 0 || j < 0 || i >= M || j >= M ? 1e9 : d[j * M + i]);
+    for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const k = j * M + i; if (d[k]) d[k] = Math.min(d[k], at(i - 1, j) + 1, at(i, j - 1) + 1, at(i - 1, j - 1) + r2, at(i + 1, j - 1) + r2); }
+    for (let j = M - 1; j >= 0; j--) for (let i = M - 1; i >= 0; i--) { const k = j * M + i; if (d[k]) d[k] = Math.min(d[k], at(i + 1, j) + 1, at(i, j + 1) + 1, at(i + 1, j + 1) + r2, at(i - 1, j + 1) + r2); }
+    return d;
+  };
+  const land = far(1), wet = far(0), n = WM + 1, out = new Uint8Array(n * n * 2), cell = S / WM, sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const town = (i, j) => { // (bilinear in the built-up mask)
+    const x = Math.min(UM - 1, Math.max(0, (i / WM) * UM - 0.5)), y = Math.min(UM - 1, Math.max(0, (j / WM) * UM - 0.5)), a = Math.floor(x), b = Math.floor(y), a1 = Math.min(UM - 1, a + 1), b1 = Math.min(UM - 1, b + 1), u = x - a, v = y - b;
+    return ((urban[b * UM + a] * (1 - u) + urban[b * UM + a1] * u) * (1 - v) + (urban[b1 * UM + a] * (1 - u) + urban[b1 * UM + a1] * u) * v) / 255;
+  };
+  let any = false;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    // the four half cells round the point: their mean distance to the shore, in cells, inland positive
+    const k = (j + PAD) * 2 * M + (i + PAD) * 2;
+    let d = 0, beach = 0;
+    for (const q of [k, k - 1, k - M, k - M - 1]) { d += (land[q] - wet[q]) / 8; beach += sand[q] / 4; }
+    if (d > REACH) continue;
+    const p = d <= 0 ? 1 : (1 - sm(0, REACH, d)) * Math.max(beach, 1 - sm(0.35, 0.75, town(i, j)));
+    out[(j * n + i) * 2] = Math.round(p * 255);
+    out[(j * n + i) * 2 + 1] = Math.round(Math.min(3, Math.max(0, -d) * cell * 0.15) * 80);
+    any ||= p > 0;
+  }
+  return any ? out : null;
+}
+
 let tileURL = null;
 async function template() {
   if (tileURL) return tileURL;
@@ -2376,12 +2437,14 @@ self.onmessage = async (e) => {
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
     if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);
     const urban = urbanMask(B?.outlines || [], rd?.lines || [], S);
+    const shore = shoreEase(vt, urban, S);
     const transfer = [urban.buffer];
+    if (shore) transfer.push(shore.buffer);
     if (water) transfer.push(water.buffer);
     for (const o of [b, rd, rd?.kit]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     // the railway underground, its walkways and the stations (railWorker.js)
     const rail = railways(vt, S, S / EXT, region);
-    self.postMessage({ id, b, rd, region, dense, urban, water, rail }, transfer);
+    self.postMessage({ id, b, rd, region, dense, urban, water, shore, rail }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });
   }

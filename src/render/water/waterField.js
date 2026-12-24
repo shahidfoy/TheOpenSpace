@@ -7,7 +7,7 @@
 // in:  { seq, W, mask (RGBA: cover, shore, kind), known, side, cell (m), swell: [x, z], wind: [x, z], fmax }
 //   - the line of the shore itself, for the banks and quay walls (earthWater.js Banks)
 // out: { seq, mask (its G rewritten), field (F x F RGBA: direction to the shore x, z; root of the wind's fetch; swell),
-//   shore (per piece of shoreline: x0, z0, x1, z1 in tiles from the corner, water on its left; the way to the water x, z) }
+//   shore (per piece of shoreline: x0, z0, x1, z1 in tiles from the corner, water on its left; the way to the water at each end x, z, x, z) }
 
 import { FIELD as F, smooth } from './seaState.js';
 
@@ -74,7 +74,17 @@ function shoreline(mask, n, wm) {
       out.push(f(P[q], i), f(P[q + 1], j), f(P[q + 2], i), f(P[q + 3], j), gx, gz);
     }
   }
-  return Float32Array.from(out);
+  // each end faces the mean way of the pieces that meet there, so that they join up however the bank leans
+  const ends = new Map(), key = (x, z) => Math.round(x * wm * 512) * 4194304 + Math.round(z * wm * 512);
+  const add = (x, z, nx, nz) => { const k = key(x, z), e = ends.get(k); if (e) { e[0] += nx; e[1] += nz; } else ends.set(k, [nx, nz]); };
+  for (let q = 0; q < out.length; q += 6) { add(out[q], out[q + 1], out[q + 4], out[q + 5]); add(out[q + 2], out[q + 3], out[q + 4], out[q + 5]); }
+  for (const e of ends.values()) { const l = Math.hypot(e[0], e[1]) || 1; e[0] /= l; e[1] /= l; }
+  const S = new Float32Array((out.length / 6) * 8);
+  for (let q = 0, o = 0; q < out.length; q += 6, o += 8) {
+    const a = ends.get(key(out[q], out[q + 1])), b = ends.get(key(out[q + 2], out[q + 3]));
+    S.set([out[q], out[q + 1], out[q + 2], out[q + 3], a[0], a[1], b[0], b[1]], o);
+  }
+  return S;
 }
 
 self.onmessage = (e) => {

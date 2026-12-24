@@ -532,14 +532,18 @@ class Banks {
   step() {
     const J = this.job;
     if (!J) return;
-    const { W } = this, S = J.S, v = W.view, X = J.cx - RR, Y = J.cy - RR, end = Math.min(S.length, J.i + 400 * 6);
-    const ground = (u, w) => v.groundHeight(latOfRow(Y + w), lonOfCol(X + u)) ?? 0;
-    for (; J.i < end; J.i += 6) {
-      const [x0, z0, x1, z1, nx, nz] = S.subarray(J.i, J.i + 6), g0 = ground(x0, z0), g1 = ground(x1, z1);
-      const b = W.gridAt(W.surf, (x0 + x1) / 2, (z0 + z1) / 2);
-      if (Math.max(g0, g1) < b + 0.15) continue;
-      const town = v.osm.urbanAt ? v.osm.urbanAt(X + x0, Y + z0) : 0, lo = b - 2.5, A = [x0, g0, z0], B = [x1, g1, z1], a = [x0, lo, z0], c = [x1, lo, z1];
-      for (const p of [A, B, a, B, c, a]) { J.pos.push(...p); J.at.push(p[1] - b, town, nx, nz); }
+    const { W } = this, S = J.S, v = W.view, X = J.cx - RR, Y = J.cy - RR, end = Math.min(S.length, J.i + 400 * 8);
+    const ground = (u, w) => v.groundHeight(latOfRow(Y + w), lonOfCol(X + u)) ?? 0, m = 1 / v.osm.tileSize(J.cy);
+    for (; J.i < end; J.i += 8) {
+      // (its top reaches a step in under the ground, so no gap shows along the edge)
+      const [x0, z0, x1, z1, nx0, nz0, nx1, nz1] = S.subarray(J.i, J.i + 8), X0 = x0 - nx0 * m, Z0 = z0 - nz0 * m, X1 = x1 - nx1 * m, Z1 = z1 - nz1 * m, g0 = ground(X0, Z0), g1 = ground(X1, Z1);
+      const b0 = W.gridAt(W.surf, x0, z0), b1 = W.gridAt(W.surf, x1, z1);
+      if (g0 < b0 + 0.15 && g1 < b1 + 0.15) continue;
+      const u0 = v.osm.urbanAt(X + x0, Y + z0), u1 = v.osm.urbanAt(X + x1, Y + z1), l0 = b0 - 2.5, l1 = b1 - 2.5;
+      // upright in town; elsewhere a bank that slopes out under the water
+      const o0 = (1 - u0) * Math.min(6, (g0 - l0) * 0.9) * m, o1 = (1 - u1) * Math.min(6, (g1 - l1) * 0.9) * m;
+      const A = [X0, g0, Z0, b0, u0, nx0, nz0], B = [X1, g1, Z1, b1, u1, nx1, nz1], a = [x0 + nx0 * o0, l0, z0 + nz0 * o0, b0, u0, nx0, nz0], c = [x1 + nx1 * o1, l1, z1 + nz1 * o1, b1, u1, nx1, nz1];
+      for (const p of [A, B, a, B, c, a]) { J.pos.push(p[0], p[1], p[2]); J.at.push(p[1] - p[3], p[4], p[5], p[6]); }
     }
     if (J.i < S.length) return;
     const g = new THREE.BufferGeometry();

@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format follows
 - **Surf.** Waves slow, rise and break near the shore, run up the beach and leave foam and wet sand behind. Storms bring whitecaps and spray, and you can hear the breakers.
 - Harbours and bays are sheltered from the swell, and waves on lakes and rivers grow with the wind and the open water it blows over.
 - Calm canals, docks and rivers mirror the city round them (Ultra and High).
-- Stone quay walls in town, and rock and earth banks elsewhere, go down to the water.
+- Beaches and natural coasts slope down into the sea and on under it, so you can wade in. In town, stone quay walls go down to the water, and rivers and lakes have rock and earth banks.
 
 ### Changed
 - Earth's water has new colours, light, foam and rain rings, out to the horizon. Boats and swimmers ride exactly the waves you see.

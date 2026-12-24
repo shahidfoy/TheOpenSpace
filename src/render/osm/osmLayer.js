@@ -152,6 +152,7 @@ export class OsmLayer {
     if (!t) return;
     if (e.data.error) { t.state = 'error'; t.retryAt = performance.now() + 15000; this.info.error = e.data.error; return; }
     t.data = e.data;
+    this.view.setShore(t.x, t.y, e.data.shore); // (before anything is stood on the ground there)
     t.slim = false;
     t.state = 'ready';
   }

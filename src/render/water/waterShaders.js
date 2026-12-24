@@ -218,21 +218,23 @@ void main() {
 export const bankVert = (R) => /* glsl */ `
 attribute vec4 aBank; // height above the still water, 1 in town, the way it faces (x, z)
 uniform vec2 uA, uT0, uC0; uniform mat2 uJ; uniform vec3 uCam;
-varying vec3 vW, vN; varying vec2 vB; varying float vAlong;
+varying vec3 vW, vN; varying vec2 vB;
 void main() {
   vec2 p = uA + uJ * (position.xz + uC0 - uT0), dc = p - uCam.xz;
   vW = vec3(p.x, position.y - dot(dc, dc) / (2.0 * ${f(R)}), p.y);
-  vB = aBank.xy; vN = vec3(aBank.z, 0.0, aBank.w); vAlong = abs(aBank.z) > abs(aBank.w) ? p.y : p.x;
+  vB = aBank.xy; vN = vec3(aBank.z, 0.0, aBank.w);
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
 }`;
 export const BANK_FRAG = /* glsl */ `
 uniform vec3 uCam, uFog, uWSun, uAmb; uniform vec3 uSunCol; uniform float uFogK, uWaterCut;
-varying vec3 vW, vN; varying vec2 vB; varying float vAlong;
+varying vec3 vW, vN; varying vec2 vB;
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
 void main() {
   float dist = length(uCam - vW);
   if (dist > uWaterCut) discard;
+  vec3 fn = cross(dFdx(vW), dFdy(vW)); // (the face's own way: the corners' is a mean of two faces')
+  float vAlong = abs(fn.x) > abs(fn.z) ? vW.z : vW.x;
   vec2 q = vec2(vAlong / 1.5, vB.x / 0.62); q.x += 0.5 * mod(floor(q.y), 2.0);
   vec2 o = fract(q), w = fwidth(q) + 0.02;
   float joint = max(1.0 - smoothstep(0.015, 0.03 + w.x, min(o.x, 1.0 - o.x)), 1.0 - smoothstep(0.03, 0.06 + w.y, min(o.y, 1.0 - o.y))) * (1.0 - smoothstep(0.3, 0.9, max(w.x, w.y)));
