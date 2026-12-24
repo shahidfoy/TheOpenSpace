@@ -633,6 +633,10 @@ export class StreetProps {
       quad(B(d1, yb, -T), B(d1, yb, T), B(d1, yt, T), B(d1, yt, -T), [-tz, 0, tx], e0, 1, 1);
       quad(B(d0, yb, T), B(d1, yb, T), B(d1, yb, -T), B(d0, yb, -T), [0, -1, 0], e0, 1, 1);
     };
+    // what holds a sign that hangs clear of the balconies: two dark arms from the wall
+    const dark = place(4, 4);
+    ctx.fillStyle = '#24232b'; ctx.fillRect(dark[0], dark[1], 4, 4);
+    const arms = (A, d, y0, y1, tx, tz) => { for (const y of [y0, y1]) blade(A, 0, d, y, y + 0.09, tx, tz, dark, 4, 4); };
     let k = 0;
     let n = 0;
     for (const e of entries) {
@@ -663,6 +667,7 @@ export class StreetProps {
           blade(A, d0, d1, yb, yt, tx, tz, r, pbw, pfh);
         });
         if (full) break;
+        if (s.out) arms(A, d0, y0 + 5, y0 + 4 + fh * s.tower.length, tx, tz);
         continue;
       }
       const [bg0, fg] = SIGN_COLORS[s.cls] || PALETTE[(k++ * 7 + s.name.length) % PALETTE.length], bg = tame(bg0);
@@ -675,12 +680,6 @@ export class StreetProps {
       // where the wall ends, left and right of the sign: a board is moved along to keep on it, and nothing that sticks out
       // from the wall is hung past its corner, in the air
       let end0 = s.at > 0 ? -s.at : s.at < 0 ? -s.wallL - s.at : -Infinity, end1 = s.at > 0 ? s.wallL - s.at : s.at < 0 ? -s.at : Infinity;
-      const onWall = (hw) => (end1 - end0 < hw * 2 ? (end0 + end1) / 2 : Math.max(end0 + hw, Math.min(0, end1 - hw)));
-      const mv = onWall(w / 2 + 0.1);
-      if (mv) { s = { ...s, x: s.x + tx * mv, z: s.z + tz * mv }; f0 -= mv; f1 -= mv; }
-      [end0, end1] = [f0, f1];
-      const pw = Math.round(w * px), ph = Math.round(h * px);
-      const r = place(pw, ph);
       // (the stretch between the fire escapes: all of it but a shopfront's board, which is under them)
       let f0 = end0, f1 = end1;
       if (s.free && s.at) [f0, f1] = s.at > 0 ? [s.free[0] - s.at, s.free[1] - s.at] : [-s.at - s.free[1], -s.at - s.free[0]];
@@ -689,6 +688,12 @@ export class StreetProps {
         if (end1 - end0 < 1.8) continue;
         w = Math.min(w, end1 - end0 - 0.2);
       }
+      const onWall = (hw) => (end1 - end0 < hw * 2 ? (end0 + end1) / 2 : Math.max(end0 + hw, Math.min(0, end1 - hw)));
+      const mv = onWall(w / 2 + 0.1);
+      if (mv) { s = { ...s, x: s.x + tx * mv, z: s.z + tz * mv }; f0 -= mv; f1 -= mv; }
+      [end0, end1] = [f0, f1];
+      const pw = Math.round(w * px), ph = Math.round(h * px);
+      const r = place(pw, ph);
       if (!r) break;
       ctx.fillStyle = bg; ctx.fillRect(r[0], r[1], pw, ph);
       ctx.strokeStyle = fg; ctx.globalAlpha = 0.5; ctx.lineWidth = 2; ctx.strokeRect(r[0] + 3, r[1] + 3, pw - 6, ph - 6); ctx.globalAlpha = 1;
@@ -833,6 +838,7 @@ export class StreetProps {
           const ex = Math.max(Math.min(w / 2 + 0.3, end1 - 0.15), end0 + 0.15), vb0 = Math.max(y0 + 4.6, yt + 0.05), vt = vb0 + vh;
           const A = (d, y) => [s.x + tx * ex + s.nx * d, y, s.z + tz * ex + s.nz * d];
           blade(A, 0.15 + (s.out || 0), 0.15 + (s.out || 0) + vw, vb0, vt, tx, tz, rv, pvw, pvh);
+          if (s.out) arms(A, 0.15 + s.out, vb0 + 0.3, vt - 0.4, tx, tz);
         }
       }
     }
