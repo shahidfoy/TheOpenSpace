@@ -96,6 +96,27 @@ function* cutZone(geo, t, S, taken, keep = null, M = null, step = 3) { // (in st
   return true;
 }
 
+// raise the tops of a tile's buildings by lift[i] metres, walls stretched and roofs carried up with them (instead of
+// what an earlier build on coarser ground gave them): in the worker's data, so everything set by a building's height
+// (its windows, colliders, signs, roof plant, facade kit) agrees
+function liftBuildings(b, rd, lift) {
+  const add = b.lift ? lift.map((v, i) => v - b.lift[i]) : lift;
+  b.lift = lift;
+  for (let i = 0; i < b.bid.length; i++) {
+    const d = add[b.bid[i]];
+    if (!d) continue;
+    b.fac[i * 4 + 2] += d;
+    if (!(b.pos[i * 3 + 1] > 0)) continue; // (the foot stays in the ground)
+    b.pos[i * 3 + 1] += d;
+    if (b.fac[i * 4] < 19.5) b.uv[i * 2 + 1] += d;
+  }
+  for (let i = 0; i < add.length; i++) if (add[i]) b.fpH[i] += add[i];
+  for (let o = 0; o < b.fwall.length; o += 12) b.fwall[o + 9] += add[b.fwall[o + 11]];
+  for (const s of b.signs) s.h += add[s.b];
+  const I = rd?.items;
+  if (I) for (let i = 0; i + 5 < I.length; i += 6) if (I[i] === 16 || I[i] === 17 || I[i] === 35) I[i + 4] += add[I[i + 5]];
+}
+
 export class OsmLayer {
   // view: the EarthView; geo.project(lat, lon, out) → scene {x, z}; view.groundHeight(lat, lon)
   constructor(view, geo) {
@@ -1301,13 +1322,20 @@ export class OsmLayer {
     if (b && b.count) {
       // each building stands on the lowest ground under its outline
       base = new Float32Array(b.count); rise = new Float32Array(b.count); // rise: how far the ground climbs across each building's outline (its storeys are counted from the top)
+      // on a steep hillside the ground climbs more than a low house is high, and it went under with only its roof lying
+      // in the street above: such a house gets as many metres more as leave it a storey over its uphill side
+      const lift = new Float32Array(b.count);
+      let anyLift = false;
       for (let i = 0; i < b.count; i++) {
         if ((i & 255) === 255) yield;
         const o = b.sampleOff[i], n = b.samples[o];
         let lo = Infinity, hi = -Infinity;
         for (let j = 0; j < n; j++) { const g = this.ground(t.x, t.y, b.samples[o + 1 + j * 2], b.samples[o + 2 + j * 2]); lo = Math.min(lo, g); hi = Math.max(hi, g); }
         base[i] = lo; rise[i] = Math.min(hi - lo, 12);
+        if (!(b.fpMin[i] > 0)) { const l0 = b.lift ? b.lift[i] : 0; lift[i] = Math.max(0, hi - lo + 3.3 - (b.fpH[i] - l0)); }
+        if (lift[i]) anyLift = true;
       }
+      if (anyLift || b.lift) { liftBuildings(b, rd, lift); yield; }
       const pos = b.pos.slice();
       for (let i = 0; i < pos.length / 3; i++) pos[i * 3 + 1] += base[b.bid[i]];
       // per wall vertex: the ground under it above the building's base, and the building's rise, so on a slope the

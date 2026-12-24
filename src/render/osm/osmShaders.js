@@ -504,7 +504,7 @@ void facade(inout vec3 alb) {
     wall = mix(wall, mix(trimC, wall, 0.2), bnd);
   }
   bool top = v > H - 0.05;
-  bool can = !noWin && !top && !rowCut && y0 + yh <= H - lgm + 0.05 && vg > 0.0
+  bool can = !noWin && !top && !rowCut && (s < 0.5 ? lg + G : y0 + yh + lgm) <= H + 0.05 && vg > 0.0
     && !(st > 3.5 && st < 4.5 && r < 0.28);                                 // (houses: some blind bays)
   float win = can ? box2(c, a, b, w) : 0.0;
   // shopfront: wide glass and a fascia above it (the real shop's sign is mounted there)
