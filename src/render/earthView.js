@@ -787,6 +787,7 @@ export class EarthView {
     this.osm = new OsmLayer(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out) });
     // seas, rivers and lakes to swim in and drive boats on (the OSM water areas, with waves)
     this.water = new EarthWater(this, { project: (lat, lon, out) => project(this.origin, lat, lon, out), unproject: (x, z) => unproject(this.origin, x, z) });
+    { const w = this.water.U; Object.assign(this.osm.U, { uQH: w.uSurfH, uQRef: w.uRef, uQA: w.uA, uQT: w.uT0, uQC: w.uC0, uQJi: w.uJi }); } // (the water's level, for the quay walls under the pavements)
     this.walk = new EarthWalk(this); // on foot
     this.drive = new EarthDrive(this); // cars and street races
     this.ride = new TrainRide(this); // riding a train
@@ -1268,7 +1269,8 @@ export class EarthView {
     const w = this.water?.at(x, z, _wat);
     if (w) return s != null && s > w.base - 0.25 ? s : w.bed;
     if (s === undefined) return (hint > g + 1.5 ? this.osm.deckGuess(x, z, hint) : null) ?? g + (this.osm?.surfaceLift(x, z) || 0); // streets here not indexed yet: the estimate
-    return s ?? g;
+    // (the street's edges run on into the ground: there you stand on the ground, not in it)
+    return s != null && s > g - 0.6 ? Math.max(s, g) : s ?? g;
   }
 
   // ground height under a scene-space point

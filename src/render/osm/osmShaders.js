@@ -934,8 +934,13 @@ float lampPools() {
 }
 // the estimated pools are only for the distance, beyond the real lamps the view tracks
 float farPools() { return smoothstep(55.0, 75.0, vDist); }
+// the water's still level at a cell of its grid (earthWater.js surfData)
+uniform sampler2D uQH; uniform float uQRef; uniform vec2 uQA, uQT, uQC; uniform mat2 uQJi;
+float quayLv(ivec2 i) { vec4 t = texelFetch(uQH, i, 0); return uQRef + (t.r * 65280.0 + t.g * 255.0 - 32768.0) / 64.0; }
 void roadDry(inout vec3 alb) {
-  float cls = vRd.x, hw = vRd.y, lanes = vRd.z, fl = vRd.w;
+  // (whole numbers, the same at every corner, but interpolated they come out a hair off: 3.99999 for 4 flipped the
+  // flags and the hashes below from pixel to pixel, a black speckle over the asphalt and holes in its paint)
+  float cls = floor(vRd.x + 0.5), hw = vRd.y, lanes = floor(vRd.z + 0.5), fl = floor(vRd.w + 0.5);
   bool oneway = mod(fl, 2.0) > 0.5, am = mod(floor(fl / 2.0), 2.0) > 0.5, dense = mod(floor(fl / 4.0), 2.0) > 0.5, asia = fl > 7.5;
   float along = vRUv.y;
   float kd = floor(vKind + 0.5);
@@ -944,6 +949,27 @@ void roadDry(inout vec3 alb) {
   float k = floor(along / 32.0);
   bool poles = (asia || am) && cls > 3.5 && cls < 6.5;
   bool lamps = (dense && cls < 5.5) || cls < 2.5 || poles;
+  if (kd > 5.5) { // ---- a quay wall under a pavement: the stone courses and the weedy waterline of the banks (waterShaders.js BANK_FRAG)
+    vec2 g = clamp((uQT - uQC + uQJi * (vPw.xz - uQA)) * 64.0, vec2(0.0), vec2(319.0)), gf = fract(g); // (the water's grid: HG cells a tile)
+    ivec2 gi = ivec2(g);
+    float h = vPw.y - mix(mix(quayLv(gi), quayLv(gi + ivec2(1, 0)), gf.x), mix(quayLv(gi + ivec2(0, 1)), quayLv(gi + ivec2(1, 1)), gf.x), gf.y);
+    float top = vMg.y; // metres under the pavement's edge
+    vec3 fn = cross(dFdx(vPw), dFdy(vPw));
+    float al = abs(fn.x) > abs(fn.z) ? vPw.z : vPw.x;
+    vec2 q = vec2(al / 1.5, h / 0.62); q.x += 0.5 * mod(floor(q.y), 2.0);
+    vec2 o = fract(q), w = fwidth(q) + 0.02;
+    float joint = max(1.0 - smoothstep(0.015, 0.03 + w.x, min(o.x, 1.0 - o.x)), 1.0 - smoothstep(0.03, 0.06 + w.y, min(o.y, 1.0 - o.y))) * (1.0 - smoothstep(0.3, 0.9, max(w.x, w.y)));
+    // (darker than there: a road's surface is lit as flat ground, and this stands upright)
+    alb = vec3(0.265, 0.26, 0.245) * (0.9 + 0.2 * hh(floor(q))) * (1.0 - 0.35 * joint);
+    float r = vn(vec2(al * 0.35, h * 1.1)) * 0.6 + vn(vec2(al * 1.3, h * 2.6)) * 0.4;
+    alb = mix(alb, vec3(0.06, 0.09, 0.045), 0.85 * (1.0 - smoothstep(0.2, 0.8, h + 0.3 * r - 0.1)));
+    // the coping: one row of long pale stones, and its shadow on the wall
+    float ft = fwidth(top), cj = band(fract(al / 1.2), 0.0, 0.02, fwidth(al) / 1.2) * near(fwidth(al), 0.3);
+    alb *= 1.0 - 0.45 * smoothstep(0.42, 0.26, top);
+    alb = mix(vec3(0.4, 0.39, 0.36) * (1.0 - 0.3 * cj), alb, smoothstep(0.26 - ft, 0.26 + ft, top));
+    rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
+    return;
+  }
   if (kd > 4.5) { // ---- a raised road's earth bank, out in the open: rough mown grass, worn paler near the top
     vec2 gq = vPw.xz + vec2(vPw.y * 0.8, -vPw.y * 0.6); // (the slope's own surface, not its plan: no streaks down it)
     float gn = vn(gq * 0.45) * 0.6 + vn(gq * 2.3) * 0.4;
@@ -969,6 +995,12 @@ void roadDry(inout vec3 alb) {
     pave *= 0.94 + 0.08 * hh(floor(t)) - 0.12 * joints;
     pave = mix(pave, vec3(0.76, 0.75, 0.72), step(u, 0.3));     // kerb stones
     float fwu = fwidth(u);
+    // along a quay (vMg.y runs up to the pavement's width at that edge) it ends in the wall's coping stones
+    if (vMg.y > 0.5) {
+      float wd = cls < 3.5 ? 3.2 : 2.4, cop = smoothstep(wd - 0.45 - fwu, wd - 0.45 + fwu, u) * step(wd - 0.6, vMg.y);
+      float cj = max(band(fract(along / 1.2), 0.0, 0.02, fwa / 1.2) * near(fwa, 0.3), 1.0 - smoothstep(0.0, 0.03 + fwu, abs(u - wd + 0.45)));
+      pave = mix(pave, vec3(0.78, 0.77, 0.73) * (1.0 - 0.18 * cj), cop);
+    }
     // Tokyo: the yellow tactile guide strip down the pavement, ribbed along the way you walk
     if (asia && dense) {
       float strip = box2(vec2(u, 0.0), vec2(1.05, -1.0), vec2(1.35, 1.0), vec2(fwu));
@@ -1034,7 +1066,7 @@ void roadDry(inout vec3 alb) {
     float rb = hh(floor(b));
     vec3 sett = mix(vec3(0.66, 0.58, 0.54), vec3(0.58, 0.56, 0.58), step(0.55, rb)) * (0.92 + 0.14 * hh(floor(b) + 3.7));
     sett = mix(sett, vec3(0.62, 0.6, 0.58), 1.0 - fade) * (1.0 - 0.22 * jt * fade);
-    float edge = step(hw - 0.6, abs(x));
+    float edge = step(hw - 0.6, abs(x)) * step(x < 0.0 ? vMg.x : vMg.y, 0.5); // (none where that side runs into another such street)
     vec3 stone = vec3(0.76, 0.75, 0.72) * (1.0 - 0.15 * band(fract(along / 0.9), 0.0, 0.04, fwa / 0.9));
     alb = pow(mix(sett, stone, edge), vec3(2.2));
     rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
@@ -1354,7 +1386,8 @@ const NEAR_FADE = `{
       if (smoothstep(1.4, 2.6, camD) < n) discard;
     }
   }`;
-export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
+// solid: no near dissolve (kerbs: they lie on the ground, and dissolving they left a dark slot along the pavement)
+export function propMaterial(U, ramp, { solid = false, ...opts } = {}, name = 'osm-prop') {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, ...opts });
   m.name = name;
   return bind(m, U, (sh) => {
@@ -1365,7 +1398,7 @@ export function propMaterial(U, ramp, opts = {}, name = 'osm-prop') {
 #if defined( USE_INSTANCING_COLOR ) && defined( USE_COLOR )
   vColor.xyz = mix(vColor.xyz, color.xyz, aBase);
 #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`);
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${solid ? '' : NEAR_FADE}`);
     // (the replica's own paving mirrors when wet, its lawns don't; see InkShader)
     if (name === 'plt-ground') sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (diffuseColor.g < max(diffuseColor.r, diffuseColor.b) + 0.02) gl_FragColor.a = 2.6;');
   });

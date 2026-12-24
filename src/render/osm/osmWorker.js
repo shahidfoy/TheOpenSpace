@@ -2,6 +2,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import earcut from 'earcut';
 import { railways } from './railWorker.js';
+import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
@@ -26,6 +27,7 @@ const ROAD_SKIRT = 0.12; // = ROAD_LIFT (osmLayer.js)
 // how far below the ground a skirt reaches: the terrain mesh between two ribbon vertices can dip under the line
 // joining them, so a skirt that stops at the ground leaves a slit of daylight under the edge (a floating sheet)
 const SKIRT_DEEP = ROAD_SKIRT + 0.45;
+const BACK = 2, PATH_EDGE = 0.6; // how far out a pavement's back / a path's edges slope down to the ground (m)
 // road class → [half width m, kind, class id]: kind 0 asphalt, 1 rail, 2 path / track
 const ROAD = {
   motorway: [7.5, 0, 0], trunk: [6.5, 0, 1], primary: [5.5, 0, 2], secondary: [4.8, 0, 3], tertiary: [4.2, 0, 4],
@@ -1209,7 +1211,7 @@ function passTunnels(layer, k) {
 // Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
-function roads(layer, S, region, dense, bgrid, outlines) {
+function roads(layer, S, region, dense, bgrid, outlines, water) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
   // the road always wins where they overlap (no z-fighting on the draped ribbons)
@@ -1218,6 +1220,9 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const rise = new Buf(), rc = new Buf(); // rc: the bridge structure each raised vertex belongs to (-1 none)
   const lineOf = new Map(); // elevate's line key → index in lines
   const deck = []; // [vertex, line, point]: vertices that follow a deck the layer lifts further (spanning a valley)
+  // the feet of the slopes from a pavement's back or a path's edges down to the ground: [foot, the top it slopes from,
+  // the foot before it along the same edge (or itself)]. The layer sets them on the ground (setAprons)
+  const apron = new Buf();
   const piers = []; // [x, z, half size, line, point]: columns under elevated decks (solid for cars)
   // per-vertex: how far in from the ribbon's u = 0 and u = 1 edges a carriageway lies under another road (m): the
   // shader paints no lines there, so the road on top shows its own markings through and nothing lies across them;
@@ -1227,7 +1232,8 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   const walk = new Buf();
   // THE KERB KIT: Shibuya's kerb stones, gutter strips, drain grates and (in Japan) white guard-pipe rails, along
   // every kerbed city street. s: per stretch of kerb [road edge vertex at either end, pavement's kerb-side vertex at
-  // either end, its outer vertex at either end, flags (1 gutter, 2 rail, 4 the rail starts here), pavement width cm];
+  // either end, its outer vertex at either end, flags (1 gutter, 2 rail, 4 the rail starts here, 8 the road's other edge
+  // is the vertex before, not after), pavement width cm];
   // g: the grates [stretch, how far along it]
   const kit = { s: new Buf(), g: new Buf() };
   const lines = [];
@@ -1267,6 +1273,15 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     if (spec[1] !== 0) continue;
     for (const line of geom) line.forEach((q, i) => { const kk = key(q.x, q.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); });
   }
+  // a scrap of a road under 4 m that doesn't join two others isn't drawn: a driveway through an arcade, cut to a metre
+  // or two in the map, lay in Florence's paving as a loose square of asphalt
+  for (const [p, spec, geom] of feats) if (spec[1] === 0 && p.brunnel !== 'bridge') for (let i = geom.length - 1; i >= 0; i--) {
+    const l = geom[i], a = l[0], b = l[l.length - 1];
+    let len = 0;
+    for (let j = 1; j < l.length; j++) len += Math.hypot(l[j].x - l[j - 1].x, l[j].y - l[j - 1].y) * k;
+    if (len > 4 || (deg.get(key(a.x, a.y)) > 1 && deg.get(key(b.x, b.y)) > 1)) continue;
+    if ([a, b].every((q) => q.x * k > 1 && q.y * k > 1 && q.x * k < S - 1 && q.y * k < S - 1)) geom.splice(i, 1); // (at the tile's edge it goes on)
+  }
   // a city footpath is cut where it runs over a road, its sidewalk or a plaza (the mapped sidewalks and crossings
   // are drawn by the street's own pavements and zebras; drawn again they lie across them as strips of other paving)
   const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell
@@ -1275,20 +1290,24 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   if (dense || feats.some(([p]) => inStreet(p))) for (const [p, spec, geom] of feats) {
     if (spec[1] !== 0) continue;
     const cl = spec[2], hw0 = spec[0] * rampK(p), deck = p.brunnel === 'bridge';
-    const r = hw0 + (dense && !deck && cl >= 2 && cl <= 5 ? (cl <= 3 ? 3.2 : 2.4) : 0) + (deck ? 0.2 : 0.6);
+    const paved = dense && !deck && cl >= 2 && cl <= 5, r0 = hw0 + (paved ? (cl <= 3 ? 3.2 : 2.4) : 0) + (deck ? 0.2 : 0.6);
+    // (a mapped sidewalk runs beside its street, and where the real street is wider than ours it lay outside our
+    // pavement: a second pavement along the first with a trench between them. Along the street it is covered further out)
+    const r = r0 + (paved && !p.ramp ? 3.5 : 0);
     for (const line of geom) for (let i = 1; i < line.length; i++) {
       const ax = line[i - 1].x * k, az = line[i - 1].y * k, bx = line[i].x * k, bz = line[i].y * k;
-      const seg = [ax, az, bx, bz, r, deck, p];
+      const seg = [ax, az, bx, bz, r0, r, deck, p];
       for (let cx = Math.floor((Math.min(ax, bx) - r) / CC); cx <= Math.floor((Math.max(ax, bx) + r) / CC); cx++)
         for (let cz = Math.floor((Math.min(az, bz) - r) / CC); cz <= Math.floor((Math.max(az, bz) + r) / CC); cz++) {
           const kk = cx + ',' + cz; let a = cover.get(kk); if (!a) cover.set(kk, (a = [])); a.push(seg);
         }
     }
   }
-  const covered = (x, z) => {
-    for (const [ax, az, bx, bz, r, deck] of cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
+  const covered = (x, z, px, pz) => { // (px, pz: which way the path runs there, a unit vector)
+    for (const [ax, az, bx, bz, r0, r1, deck] of cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
       if (deck) continue;
       const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+      const r = Math.abs(px * dx + pz * dz) > 0.94 * Math.sqrt(L2) ? r1 : r0;
       if ((ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r) return true;
     }
     for (const [P, x0, z0, x1, z1] of plazas) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) return true;
@@ -1300,7 +1319,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   // paved over too, so the track doesn't change back and forth
   // the deck of a road's bridge a tram rides over on: one it runs along, on its level (not a motorway's, nor one it only
   // passes over or under: a light railway's own viaduct lost its deck there, and its rails hung in the air)
-  const shares = (x, z, tx, tz, own) => (cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []).some(([ax, az, bx, bz, r, deck, p]) => {
+  const shares = (x, z, tx, tz, own) => (cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []).some(([ax, az, bx, bz, r, , deck, p]) => {
     if (!deck || /^(motorway|trunk)/.test(p.class) || (p.layer || 1) !== (own.layer || 1)) return false;
     const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
     return (ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r && Math.abs(dx * tx + dz * tz) > 0.94 * Math.sqrt(L2);
@@ -1365,17 +1384,35 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     const out = [];
     for (const line of geom) {
       let run = [];
-      const flush = () => { if (run.length >= 2) out.push(run); run = []; };
+      // (a scrap under 4 m left between two streets or by a corner isn't a path)
+      const flush = () => {
+        let len = 0;
+        for (let i = 1; i < run.length; i++) len += Math.hypot(run[i].x - run[i - 1].x, run[i].y - run[i - 1].y) * k;
+        if (run.length >= 2 && (len > 4 || run.length === line.length)) out.push(run);
+        run = [];
+      };
+      const dir = (i) => { const a = line[Math.max(0, i - 1)], b = line[Math.max(1, i)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return [(b.x - a.x) / l, (b.y - a.y) / l]; };
+      // (cut where it really meets the pavement or the square, and a hand's breadth in under it: cut at the last of these
+      // 3 m steps, it stopped short, with a strip of bare ground before the pavement it leads to)
+      let last = null;
+      const edge = (a, b, px, pz) => { // (a in the open, b covered)
+        for (let q = 0; q < 5; q++) { const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (covered(x * k, y * k, px, pz)) b = { x, y }; else a = { x, y }; }
+        const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        return { x: b.x + (b.x - a.x) / l * 0.2 / k, y: b.y + (b.y - a.y) / l * 0.2 / k };
+      };
+      const add = (x, y, px, pz, q = { x, y }) => {
+        const c = covered(x * k, y * k, px, pz);
+        if (last && c !== last.c) run.push(c ? edge(last.q, q, px, pz) : edge(q, last.q, px, pz));
+        if (c) flush(); else run.push(q);
+        last = { q, c };
+      };
       for (let i = 0; i < line.length; i++) {
-        const q = line[i];
+        const q = line[i], [px, pz] = dir(i);
         if (i) {
           const a = line[i - 1], n = Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) * k / 3);
-          for (let j = 1; j < n; j++) {
-            const x = a.x + ((q.x - a.x) * j) / n, y = a.y + ((q.y - a.y) * j) / n;
-            if (covered(x * k, y * k)) flush(); else run.push({ x, y });
-          }
+          for (let j = 1; j < n; j++) add(a.x + ((q.x - a.x) * j) / n, a.y + ((q.y - a.y) * j) / n, px, pz);
         }
-        if (covered(q.x * k, q.y * k)) flush(); else run.push(q);
+        add(q.x, q.y, px, pz, q);
       }
       flush();
     }
@@ -1617,13 +1654,45 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   };
   const R = rng(S * 1000);
   const EL = elevate(feats, k);
+  // THE PEDESTRIAN STREETS (path/pedestrian: whole streets paved over): their stretches by cell, before anything is built
+  const PED = 3.6, isPed = (p) => p.class === 'path' && p.subclass === 'pedestrian';
+  const walkWays = [], pedWay = new Map(), pedSegs = new Map(); // (walkWays: every path on the ground, its vertices from .. to)
+  for (let fi = 0; fi < feats.length; fi++) {
+    if (!isPed(feats[fi][0]) || feats[fi][0].brunnel === 'bridge') continue;
+    feats[fi][2].forEach((line, li) => {
+      const W = { hw: PED, from: 0, to: 0, id: walkWays.length }, own = [];
+      let d = 0;
+      for (let i = 1; i < line.length; i++) {
+        const g = { W, ax: line[i - 1].x * k, az: line[i - 1].y * k, bx: line[i].x * k, bz: line[i].y * k, r0: d, r1: 0, total: 0 };
+        const L = Math.hypot(g.bx - g.ax, g.bz - g.az), m = Math.max(1, Math.ceil(L / CI)), seen = new Set(), o = CI * 0.75;
+        d = g.r1 = d + L;
+        own.push(g);
+        for (let q = 0; q <= m; q++) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+          const kk = cellOf(g.ax + (g.bx - g.ax) * q / m + a * o, g.az + (g.bz - g.az) * q / m + b * o);
+          if (seen.has(kk)) continue;
+          seen.add(kk);
+          const l = pedSegs.get(kk);
+          if (l) l.push(g); else pedSegs.set(kk, [g]);
+        }
+      }
+      for (const g of own) g.total = d;
+      walkWays.push(W); pedWay.set(fi * 4096 + li, W);
+    });
+  }
+  // is (x, z) on this stretch, `inset` m in from its edge (at the street's own two ends it stops square)
+  const onPed = (g, x, z, inset) => {
+    const ex = g.bx - g.ax, ez = g.bz - g.az, u = ((x - g.ax) * ex + (z - g.az) * ez) / (ex * ex + ez * ez || 1);
+    if ((u < 0 && g.r0 < 0.01) || (u > 1 && g.r1 > g.total - 0.01)) return -1;
+    const c = Math.max(0, Math.min(1, u));
+    return (g.ax + ex * c - x) ** 2 + (g.az + ez * c - z) ** 2 < (g.W.hw - inset) ** 2 ? g.r0 + (g.r1 - g.r0) * c : -1;
+  };
   for (let fi = 0; fi < feats.length; fi++) {
     const [p, spec, geom0] = feats[fi];
     let [hw, kd, cls] = spec;
     const geom = dense && kd === 2 && p.subclass !== 'pedestrian' ? freeRuns(geom0) : geom0;
     hw *= rampK(p);
     // pedestrian streets (Covent Garden, shopping lanes, station plazas) are whole streets paved over, not footpaths
-    if (p.class === 'path' && p.subclass === 'pedestrian') hw = 3.6;
+    if (p.class === 'path' && p.subclass === 'pedestrian') hw = PED;
     const oneway = !!p.oneway, bridge = p.brunnel === 'bridge';
     const totalLanes = oneway ? Math.max(1, Math.floor((2 * hw) / 3.1)) : 2 * Math.max(1, Math.floor(hw / 3.1));
     const flags = (oneway ? 1 : 0) + (region.americas ? 2 : 0) + (dense ? 4 : 0) + (region.asia ? 8 : 0);
@@ -1635,7 +1704,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         const x = line[i].x * k, z = line[i].y * k;
         if (i) {
           const px = pts[pts.length - 2], pz = pts[pts.length - 1];
-          const L = Math.hypot(x - px, z - pz), n = Math.ceil(L / 16);
+          const L = Math.hypot(x - px, z - pz), n = Math.ceil(L / (kd === 2 ? 6 : 16)); // (a path follows the lie of the land)
           for (let j = 1; j < n; j++) pts.push(px + ((x - px) * j) / n, pz + ((z - pz) * j) / n);
         }
         pts.push(x, z);
@@ -1656,6 +1725,28 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         pts.splice(i * 2, 0, pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * u, pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * u);
         run.splice(i, 0, d); n++;
       };
+      // a pedestrian street's border stones stop where that side of it runs into another one (its paving goes on)
+      const PW = pedWay.get(fi * 4096 + li), inPed = [[], []];
+      if (PW) {
+        const at = (d, sd) => {
+          let i = 1; while (i < n - 1 && run[i] < d) i++;
+          const L = run[i] - run[i - 1] || 1, t = (d - run[i - 1]) / L, dx = (pts[i * 2] - pts[i * 2 - 2]) / L, dz = (pts[i * 2 + 1] - pts[i * 2 - 1]) / L;
+          const o = (sd ? -1 : 1) * (hw - 0.3), x = pts[i * 2 - 2] + dx * L * t - dz * o, z = pts[i * 2 - 1] + dz * L * t + dx * o;
+          return (pedSegs.get(cellOf(x, z)) || []).some((g) => g.W !== PW && onPed(g, x, z, 0.3) >= 0);
+        };
+        const cuts = [];
+        for (const sd of [0, 1]) {
+          let was = at(0, sd), from = was ? -1 : 0;
+          for (let d = 0.25; d <= total + 0.25; d += 0.25) {
+            const is = d <= total && at(d, sd);
+            if (is === was) continue;
+            if (is) from = d; else inPed[sd].push([from, d > total ? total + 1 : d - 0.25]);
+            cuts.push(is ? [d - 0.35, d] : [d - 0.25, d + 0.1]);
+            was = is;
+          }
+        }
+        for (const c of cuts) for (const d of c) insertAt(d);
+      }
       // this carriageway in the at-grade road network (bridges and paths aren't)
       const C = kd === 0 && !bridge ? cw[cwId.get(fi * 4096 + li)] : null;
       const rdrop = C ? 0.0025 * Math.min(C.cls, 8.5) + 0.0006 * C.level : 0; // the more important road on top
@@ -1684,6 +1775,20 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       // city streets: a vertex where the raised kerb starts dropping for the crossing, and one where it meets the road
       // (KERB_DROP), so the dropped kerb is a short ramp rather than a slope over a whole 16 m segment
       if (city) for (const J of jx) for (const d of KERB_DROP) { if (J.s > 0.1) insertAt(J.s - d - (J.cB - 5)); if (J.s < total - 0.1) insertAt(J.s + d + (J.cF - 5)); }
+      // by the water a pavement's back is a quay wall (osmLayer.js setAprons): points where its edge meets the water and
+      // leaves it, or the wall ran on along dry land to the next point, up to 16 m away
+      if (water && !bridge && (walked || kd === 2)) {
+        const cuts = [], o = walked ? hw + sw + BACK : hw + PATH_EDGE, wet = (x, z) => wetAt(water, x / S, z / S);
+        for (const sd of [o, -o]) for (let i = 1, was = null; i < n; i++) {
+          const L = run[i] - run[i - 1] || 1, dx = (pts[i * 2] - pts[i * 2 - 2]) / L, dz = (pts[i * 2 + 1] - pts[i * 2 - 1]) / L, m = Math.max(1, Math.ceil(L));
+          for (let q = 0; q < m; q++) {
+            const d = (L * q) / m, is = wet(pts[i * 2 - 2] + dx * d - dz * sd, pts[i * 2 - 1] + dz * d + dx * sd);
+            if (was !== null && is !== was) cuts.push(run[i - 1] + d - 1, run[i - 1] + d);
+            was = is;
+          }
+        }
+        for (const d of cuts) insertAt(d);
+      }
       // where other carriageways lie across it, metre by metre: how far in from each edge (its paint stops there)
       // and whether each sidewalk is on another road; vertices go in where that changes, so it is drawn sharp
       let prof = null;
@@ -1783,7 +1888,10 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags);
             const [d0, d1] = jnAt(pc, i);
             jn.push(d0, d1, d0, d1);
-            if (kindV === 0 && prof) { const P = prof[i], a = P[0] || (P[4] ? -1 : 0), b = P[1] || (P[5] ? -1 : 0); mg.push(a, b, a, b); } else mg.push(0, 0, 0, 0);
+            if (kindV === 0 && prof) { const P = prof[i], a = P[0] || (P[4] ? -1 : 0), b = P[1] || (P[5] ? -1 : 0); mg.push(a, b, a, b); } else if (PW) {
+              const f = (sd) => (inPed[sd].some(([a, b]) => run[i] > a - 0.02 && run[i] < b + 0.02) ? 1 : 0), a = f(0), b = f(1);
+              mg.push(a, b, a, b);
+            } else mg.push(0, 0, 0, 0);
             if (i > pc.i0 && !(pv && pv[i] && pv[i - 1])) { const q = s + (i - 1 - pc.i0) * 2; if (w0 > w1) into.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); else into.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
           }
         }
@@ -1793,17 +1901,19 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       // road, ROAD_SKIRT the ground). Both windings, so it shows from either side; skipped where the two meet (dropped kerb)
       // kv: the surface kind it is drawn as; out: its foot set this far further out from the line than its top (a
       // sloping apron rather than a wall)
-      const face = (w, top, bottom, into, u, kv = 3, out = 0) => {
+      // (du: how far u runs on over that slope)
+      const face = (w, top, bottom, into, u, kv = 3, out = 0, du = out) => {
         const wb = w + Math.sign(w) * out;
         for (const pc of pieces) {
           const s = pos.length / 3;
           let prev = 0;
           for (let i = pc.i0; i <= pc.i1; i++) {
+            if (out > 0.3) { const f = pos.length / 3 + 1; apron.push(f, f - 1, i > pc.i0 ? f - 2 : f); }
             const x = pts[i * 2] + nrmAt[i * 2] * w, z = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * w, tp = top(pc, i);
             const xb = pts[i * 2] + nrmAt[i * 2] * wb, zb = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * wb;
             pos.push(x, 0, z, xb, 0, zb);
             drop.push(tp, bottom); rise.push(riseAt(i), bottom >= ROAD_SKIRT ? 0 : riseAt(i)); rc.push(comp, comp); // a skirt reaches the ground
-            uv.push(u, run[i], u + out, run[i]);
+            uv.push(u, run[i], u + du, run[i]);
             geo.push(x / S, z / S, xb / S, zb / S);
             kind.push(kv, kv);
             rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags);
@@ -1831,7 +1941,7 @@ function roads(layer, S, region, dense, bgrid, outlines) {
             if (prof && (prof[i][side + 2] || prof[j][side + 2])) { prevRail = false; continue; }
             const dj = Math.min(...jnAt(pc, i), ...jnAt(pc, j)), gut = dj >= KERB_DROP[0], rail = rails && dj >= KERB_DROP[1] - 0.01 && L <= 40;
             const seg = kit.s.length / 8;
-            kit.s.push(RV(i), RV(j), PV(i), PV(j), OV(i), OV(j), (gut ? 1 : 0) | (rail ? 2 : 0) | (rail && !prevRail ? 4 : 0), Math.round(sw * 100));
+            kit.s.push(RV(i), RV(j), PV(i), PV(j), OV(i), OV(j), (gut ? 1 : 0) | (rail ? 2 : 0) | (rail && !prevRail ? 4 : 0) | (ro ? 8 : 0), Math.round(sw * 100));
             if (gut) { for (; grate < run[j]; grate += 12) if (grate >= run[i]) kit.g.push(seg, (grate - run[i]) / L); }
             else grate = Math.max(grate, run[j] + 3);
             prevRail = rail;
@@ -1943,6 +2053,12 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           }
         }
       }
+      let own = null;
+      if (kd === 2 && !bridge && !(up > 0.15)) {
+        own = PW || { hw, from: 0, to: 0, id: walkWays.length };
+        if (!PW) walkWays.push(own);
+        own.from = kind.length;
+      }
       const roadS = ribbon(hw, -hw, kd, idx, [0, 1]);
       if (bridge && rz && !pv) { // (a tram over a road's bridge has that bridge's deck)
         for (let i = 0; i < n * 2; i++) deck.push(c0 + i, LI, i >> 1);
@@ -1975,15 +2091,16 @@ function roads(layer, S, region, dense, bgrid, outlines) {
           const pcOf = (i) => pieces.find((pc) => i >= pc.i0 && i <= pc.i1);
           for (const sd of [1, -1]) strip((i) => [sd * (hw + sw), (sd > 0 ? lp : lm)(pcOf(i), i), riseAt(i), false], (i) => [sd * (hw + sw), GND, 0, false], 0, 0);
         } else {
-          // the back of the pavement slopes down into the ground over 1.6 m (the paved ground behind it carries on
-          // from there), instead of standing as a slab on the ground with a wall face at its edge
-          face(hw + sw, lp, SKIRT_DEEP, walk, sw, 3, 1.6); face(-hw - sw, lm, SKIRT_DEEP, walk, sw, 3, 1.6);
+          // the back of the pavement slopes down into the ground over BACK metres (the paved ground behind it carries
+          // on from there), instead of standing as a slab on the ground with a wall face at its edge
+          face(hw + sw, lp, SKIRT_DEEP, walk, sw, 3, BACK); face(-hw - sw, lm, SKIRT_DEEP, walk, sw, 3, BACK);
         }
       } else if (!bridge && !(up > 0.15)) {
         // a road, path or track with no pavement: its edges go down into the ground (a kerb of concrete for a road),
         // so it lies on the land instead of floating as a thin sheet over every dip between its vertices
         const tp = kd === 0 ? rdrop : 0.035;
-        face(hw, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0); face(-hw, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0);
+        // (a path's edges slope away in its own paving: cut straight down it lay on the ground like a plank)
+        for (const w of [hw, -hw]) if (kd === 2) face(w, () => tp, SKIRT_DEEP, walk, w > 0 ? 0 : 1, 2, PATH_EDGE, 0); else face(w, () => tp, SKIRT_DEEP, walk, 0, kd === 0 ? 4 : 3, kd === 0 ? 0.25 : 0);
       }
       // where the line just stops (a footpath ending in a park, a dead-end street and its pavements: no other road or
       // path meets its last node), its end slopes down into the ground like its sides, instead of ending as an open
@@ -1997,21 +2114,27 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         if (ex < 1 || ez < 1 || ex > S - 1 || ez > S - 1) continue;
         const o = e ? e - 1 : 1, tl = Math.hypot(ex - pts[o * 2], ez - pts[o * 2 + 1]) || 1, tx = (ex - pts[o * 2]) / tl, tz = (ez - pts[o * 2 + 1]) / tl;
         const nx = nrmAt[e * 2], nz = nrmAt[e * 2 + 1], pc = pieces.find((q) => e >= q.i0 && e <= q.i1), [d0, d1] = jnAt(pc, e);
-        const cap = (w0, w1, top, kv, len) => {
+        // (e0, e1: how far the slope along its side at w0 / w1 reaches out, 0 none: the end's slope is flared to meet it)
+        const cap = (w0, w1, top, kv, len, e0 = 0, e1 = 0) => {
           const s0 = pos.length / 3;
-          for (const [w, out] of [[w0, 0], [w1, 0], [w0, len], [w1, len]]) {
+          apron.push(s0 + 2, s0, s0 + 2, s0 + 3, s0 + 1, s0 + 2, s0 + 4, s0, s0 + 2, s0 + 5, s0 + 1, s0 + 3);
+          for (const [w, out] of [[w0, 0], [w1, 0], [w0 - e0, len], [w1 + e1, len], [w0 - e0, 0], [w1 + e1, 0]]) {
             const x = ex + nx * w + tx * out, z = ez + nz * w + tz * out;
-            pos.push(x, 0, z); drop.push(out ? SKIRT_DEEP : top); rise.push(0); rc.push(comp); mg.push(0, 0);
-            uv.push(Math.abs(w), run[e] + (e ? out : -out)); geo.push(x / S, z / S); kind.push(kv);
+            pos.push(x, 0, z); drop.push(out || w < w0 || w > w1 ? SKIRT_DEEP : top); rise.push(0); rc.push(comp); mg.push(0, 0);
+            uv.push(kv === 2 ? (w < 0 ? 1 : 0) : Math.abs(w), run[e] + (e ? out : -out)); geo.push(x / S, z / S); kind.push(kv);
             rd.push(cls, hw, totalLanes, flags); jn.push(d0, d1);
           }
           walk.push(s0, s0 + 1, s0 + 2, s0 + 1, s0 + 3, s0 + 2, s0, s0 + 2, s0 + 1, s0 + 1, s0 + 2, s0 + 3);
+          if (e0) walk.push(s0, s0 + 2, s0 + 4, s0, s0 + 4, s0 + 2);
+          if (e1) walk.push(s0 + 1, s0 + 3, s0 + 5, s0 + 1, s0 + 5, s0 + 3);
         };
         if (walked) {
           cap(-hw, hw, rdrop, kd, 1.6);
-          cap(hw, hw + sw, lift(2)(pc, e), 3, 1.6); cap(-hw - sw, -hw, lift(3)(pc, e), 3, 1.6);
-        } else cap(-hw, hw, kd === 0 ? rdrop : 0.035, kd === 0 ? kd : 3, kd === 0 ? 1.6 : 1.0);
+          cap(hw, hw + sw, lift(2)(pc, e), 3, 1.6, 0, BACK); cap(-hw - sw, -hw, lift(3)(pc, e), 3, 1.6, BACK, 0);
+        } else if (kd === 2) cap(-hw, hw, 0.035, 2, 1.0, PATH_EDGE, PATH_EDGE);
+        else cap(-hw, hw, kd === 0 ? rdrop : 0.035, kd === 0 ? kd : 3, kd === 0 ? 1.6 : 1.0);
       }
+      if (own) own.to = kind.length;
       if (C) Object.assign(C, { pts, run, total, rawS, walked, rdv: [cls, hw, totalLanes, flags] });
       // remember the junctions this carriageway meets (ends on a shared node, or passes through one)
       if (kd === 0) for (let i = 0; i < line.length; i++) {
@@ -2188,11 +2311,17 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   // ribbon ends don't leave wedge-shaped holes; and a pavement disc under it at city corners, so the kerb turns the
   // corner instead of stopping short
   const disc = (J, R, kindV, into, uIn, uOut, lower) => {
-    const s = pos.length / 3, M = 18;
+    // (a pavement's in rings a couple of metres wide: one flat fan 10 m across stood out of the ground on a hill, and
+    // the part of it under the roads can be left out: see coveredWalk)
+    const s = pos.length / 3, M = kindV === 3 ? 24 : 18, K = kindV === 3 ? Math.max(1, Math.round(R / 2.5)) : 1;
     const put = (x, z, u) => { pos.push(x, 0, z); uv.push(u, 0); geo.push(x / S, z / S); kind.push(kindV); rd.push(J.cls, kindV === 3 ? R : J.hw, J.lanes, J.flags); jn.push(0, 0); drop.push(lower); rise.push(0); rc.push(-1); mg.push(0, 0); };
     put(J.x, J.z, uIn);
-    for (let m = 0; m < M; m++) { const a = (m / M) * Math.PI * 2; put(J.x + Math.cos(a) * R, J.z + Math.sin(a) * R, uOut); }
+    for (let q = 1; q <= K; q++) for (let m = 0; m < M; m++) { const a = (m / M) * Math.PI * 2, r = R * q / K; put(J.x + Math.cos(a) * r, J.z + Math.sin(a) * r, uIn + (uOut - uIn) * q / K); }
     for (let m = 0; m < M; m++) into.push(s, s + 1 + ((m + 1) % M), s + 1 + m);
+    for (let q = 1; q < K; q++) for (let m = 0; m < M; m++) {
+      const a = s + 1 + (q - 1) * M + m, b = s + 1 + (q - 1) * M + ((m + 1) % M);
+      into.push(a, b, a + M, b, b + M, a + M);
+    }
   };
   for (const J of nodes.values()) {
     if (J.bridge) continue;
@@ -2230,11 +2359,104 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     const W = L.cls <= M.cls ? L : M;
     flat(v, t, 0, idx, 0.026, W.rdv, 0.5);
   }
+  // PAVEMENT UNDER THE ROADS: where pavements, corners and paths run on under a carriageway they lie only a few
+  // centimetres down, and on a hill, where the two are draped at different points, they came up through the asphalt as
+  // patches of paving on the crossings. What lies wholly under a road or a junction's fill isn't drawn at all
+  const IN = 0.05, fills = new Map(); // (IN: this far in from the road's edge)
+  for (const J of nodes.values()) if (!J.bridge) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const kk = cellOf(J.x + a * CI, J.z + b * CI), l = fills.get(kk);
+    if (l) l.push(J); else fills.set(kk, [J]);
+  }
+  const under = (x, z) => {
+    if (way && pedAt(x, z, way)) return true;
+    const kk = cellOf(x, z);
+    for (const s of segs.get(kk) || []) {
+      const ex = s.bx - s.ax, ez = s.bz - s.az, u = ((x - s.ax) * ex + (z - s.az) * ez) / (ex * ex + ez * ez || 1);
+      if ((u < 0 && !s.capA) || (u > 1 && !s.capB)) continue;
+      const c = Math.max(0, Math.min(1, u)), r = cw[s.id].hw - IN;
+      if ((s.ax + ex * c - x) ** 2 + (s.az + ez * c - z) ** 2 < r * r) return true;
+    }
+    for (const J of fills.get(kk) || []) if ((J.x - x) ** 2 + (J.z - z) ** 2 < (J.hw - IN) ** 2) return true;
+    return false;
+  };
+  // Where pedestrian streets and paths meet, only one of them is drawn: both lay at one height, and the paving and the
+  // border stones of the one flickered through the other. A path gives way to a street, a street that ends to the one
+  // that runs on past it, else the later one to the earlier
+  const END = 4.5, pedAt = (x, z, W) => {
+    let mine = null, best = null;
+    for (const g of pedSegs.get(cellOf(x, z)) || []) {
+      const d = onPed(g, x, z, g.W === W ? -0.5 : IN);
+      if (d < 0) continue;
+      const rank = (d < END || d > g.total - END ? 1e6 : 0) + g.W.id;
+      if (g.W === W) mine = mine === null ? rank : Math.min(mine, rank);
+      else best = best === null ? rank : Math.min(best, rank);
+    }
+    return best !== null && (W.hw <= 2 || (mine ?? 1e6 + W.id) > best);
+  };
+  let way = null; // (the path whose triangle is being looked at)
+  const known = new Uint8Array(kind.length); // (each vertex is in half a dozen triangles: 1 not under, 2 under)
+  const underV = (v) => {
+    if (v >= known.length) return under(pos.a[v * 3], pos.a[v * 3 + 2]);
+    return (known[v] ||= under(pos.a[v * 3], pos.a[v * 3 + 2]) ? 2 : 1) === 2;
+  };
+  // how much of a triangle is under them, of 7 points: 0 none, 7 all of it
+  const coveredWalk = (a, b, c, big) => {
+    const k = kind.a[a];
+    if (k < 1.5 || k > 4.5 || rise.a[a] || rise.a[b] || rise.a[c]) return 0;
+    const n = underV(a) + underV(b) + underV(c);
+    if (n < 3 && !big) return n; // (too small to split: some of it shows, so it stays)
+    const P = pos.a, ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2];
+    return n + under((ax + bx + cx) / 3, (az + bz + cz) / 3)
+      + under((ax + bx) / 2, (az + bz) / 2) + under((bx + cx) / 2, (bz + cz) / 2) + under((cx + ax) / 2, (cz + az) / 2);
+  };
+  {
+    // (one partly under is split until its pieces are under 3 m, and those under go)
+    let out = [];
+    const mids = new Map(), ATT = [[pos, 3], [uv, 2], [geo, 2], [kind, 1], [rd, 4], [jn, 2], [drop, 1], [rise, 1], [rc, 1], [mg, 2]];
+    const mid = (a, b) => {
+      const kk = a < b ? a * 4194304 + b : b * 4194304 + a;
+      let m = mids.get(kk);
+      if (m === undefined) {
+        mids.set(kk, (m = kind.length));
+        for (const [B, n] of ATT) for (let i = 0; i < n; i++) B.a.push((B.a[a * n + i] + B.a[b * n + i]) / 2);
+      }
+      return m;
+    };
+    const L2 = (a, b) => (pos.a[a * 3] - pos.a[b * 3]) ** 2 + (pos.a[a * 3 + 2] - pos.a[b * 3 + 2]) ** 2;
+    const put = (a, b, c, d) => {
+      const ab = L2(a, b), bc = L2(b, c), ca = L2(c, a), m = Math.max(ab, bc, ca);
+      const big = m > 7 && d < 9 && kind.a[a] < 3.5 && Math.max(drop.a[a], drop.a[b], drop.a[c]) <= ROAD_SKIRT;
+      const n = coveredWalk(a, b, c, big);
+      if (n === 7) return;
+      if (!n || !big) {
+        out.push(a, b, c);
+        // (its corners under the road go down another few centimetres: nobody sees them there, and it stays under)
+        const low = way ? 0.05 : 0.1; // (a path under a path only a little, or the ground comes through)
+        if (n && kind.a[a] < 3.5) for (const v of [a, b, c]) if (drop.a[v] < low && underV(v)) drop.a[v] = low;
+        return;
+      }
+      if (m === ab) { const e = mid(a, b); put(a, e, c, d + 1); put(e, b, c, d + 1); }
+      else if (m === bc) { const e = mid(b, c); put(a, b, e, d + 1); put(a, e, c, d + 1); }
+      else { const e = mid(c, a); put(a, b, e, d + 1); put(e, b, c, d + 1); }
+    };
+    const wayOf = new Int32Array(known.length);
+    for (const w of walkWays) wayOf.fill(w.id + 1, w.from, w.to);
+    const W = walk.a, I = idx.a;
+    for (let i = 0; i < W.length; i += 3) { way = walkWays[wayOf[W[i]] - 1] || null; put(W[i], W[i + 1], W[i + 2], 0); }
+    walk.a = out;
+    // (the paths' own surfaces are among the roads')
+    out = [];
+    for (let i = 0; i < I.length; i += 3) {
+      way = walkWays[wayOf[I[i]] - 1] || null;
+      if (way) put(I[i], I[i + 1], I[i + 2], 0); else out.push(I[i], I[i + 1], I[i + 2]);
+    }
+    idx.a = out; way = null;
+  }
   lines.plazas = plazas;
   const walkCount = walk.length;
   for (const i of idx.a) walk.push(i);
   return {
-    drop: drop.f32(), mg: mg.f32(), rise: rise.f32(), riseC: new Int32Array(rc.a), deck: new Uint32Array(deck), piers,
+    drop: drop.f32(), mg: mg.f32(), rise: rise.f32(), riseC: new Int32Array(rc.a), deck: new Uint32Array(deck), apron: apron.u32(), piers,
     crossings: EL ? EL.crossings.flatMap(([kk, d]) => (lineOf.has(kk) ? [lineOf.get(kk), d] : [])) : [],
     pos: pos.f32(), uv: uv.f32(), geo: geo.f32(), kind: new Float32Array(kind.a), rd: rd.f32(), jn: jn.f32(),
     idx: walk.u32(), walkCount, lines, items, wires, spans,
@@ -2649,7 +2871,6 @@ const FOOD = new Set(['cafe', 'restaurant', 'fast_food', 'bar', 'pub', 'bakery',
 // nearest shore (0.5 m per step, up to 127 m: depth, foam and waves follow it), B the kind of water (255 sea, 170
 // river / lake / dock, 85 swimming pool). Null when the tile has none. Culverts (brunnel=tunnel) and seasonal water
 // are left out. See water/earthWater.js
-const WM = 256;
 // how much of each cell of an n x n raster over the tile a polygon covers, added to D (channel c of nc): four lines a
 // cell, each span's ends counted by how far into the cell they reach. each(cell): called for every cell it touches
 function areaCover(feat, n, D, c, nc, each) {
@@ -2857,8 +3078,8 @@ self.onmessage = async (e) => {
     const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, streetIndex(vt.layers.transportation, S), worship) : null;
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
     const water = waterMask(vt.layers.water, S);
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water) : null;
     if (rd) greenery([
       // (not the map's park layer: those are national parks and protected sites, the Grand Canyon or the desert round the
       // Pyramids, planted like a city park. City parks are in the ground cover)

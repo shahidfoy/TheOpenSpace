@@ -8,6 +8,7 @@ import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray } from './meshCells.js';
+import { wetAt } from './waterMask.js';
 import { gpuOnlyAll, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
@@ -136,7 +137,7 @@ export class OsmLayer {
     this.roadMat = roadMaterial(this.U, ramp, false);
     this.walkMat = roadMaterial(this.U, ramp, true);
     // the kerb kit (kerb stones, gutters, grates, rails): the gutter lies 8 mm over the road, so it's pulled forward
-    this.kitMat = propMaterial(this.U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, 'osm-kit');
+    this.kitMat = propMaterial(this.U, ramp, { solid: true, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, 'osm-kit');
     this.props = new StreetProps(this.U, ramp);
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;
@@ -243,8 +244,15 @@ export class OsmLayer {
 
   // ground height (m) at tile-space (x + u, y + v), and how fine the terrain tile it came from is
   ground(x, y, u, v) {
-    const h = this.view.groundHeight(latOfRow(y + v), lonOfCol(x + u));
-    return h ?? 0;
+    const V = this.view;
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) {
+      // over the tile's edge, where the next one's ground isn't there yet, or only from far coarser data (a tile waits for
+      // its own ground only, and isn't built again for a neighbour's): this one's edge, which reads the same. A street's
+      // end there hung down to sea level, or stood up 140 m on a fjord's side, a wall of asphalt
+      const e = 1e-4, c = (q) => Math.min(1 - e, Math.max(e, q)), la = latOfRow(y + c(v)), lo = lonOfCol(x + c(u));
+      if (V.heightZoom(latOfRow(y + v), lonOfCol(x + u)) < V.heightZoom(la, lo)) return V.groundHeight(la, lo) ?? 0;
+    }
+    return V.groundHeight(latOfRow(y + v), lonOfCol(x + u)) ?? 0;
   }
 
   // ROADS OVER THE GROUND. Each road vertex sits ROAD_LIFT over the ground under it, but the ribbon is flat between its
@@ -263,14 +271,24 @@ export class OsmLayer {
     }
     const need = new Float32Array(G * G);
     const cellOf = (x, z) => (Math.min(G - 1, Math.max(0, Math.floor(z / CELL) + 1))) * G + Math.min(G - 1, Math.max(0, Math.floor(x / CELL) + 1));
-    // (the terrain under a point, cached on a 1 m lattice: neighbouring triangles share most of their samples)
-    const memo = new Map();
-    const gnd = (x, z) => {
-      const k = Math.round(x) * 8192 + Math.round(z);
-      let h = memo.get(k);
-      if (h === undefined) { h = this.ground(t.x, t.y, x / S, z / S); memo.set(k, h); }
-      return h;
+    // (the terrain under a point, read between the corners of a 2 m lattice, each looked up once: neighbouring triangles
+    // share most of their samples. The nearest corner's own height is up to a metre out on a steep hill, and lifted
+    // every path there)
+    const D = 2, M = Math.ceil(S / D) + 66, memo = new Float32Array(M * M).fill(NaN);
+    const node = (i, j) => {
+      const a = i + 32, b = j + 32;
+      if (a < 0 || b < 0 || a >= M || b >= M) return this.ground(t.x, t.y, (i * D) / S, (j * D) / S);
+      const h = memo[b * M + a];
+      return h === h ? h : (memo[b * M + a] = this.ground(t.x, t.y, (i * D) / S, (j * D) / S));
     };
+    const gnd = (x, z) => {
+      x /= D; z /= D;
+      const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j;
+      return (node(i, j) * (1 - u) + node(i + 1, j) * u) * (1 - v) + (node(i, j + 1) * (1 - u) + node(i + 1, j + 1) * u) * v;
+    };
+    // a path on its own lifts only its own corners, each by its share: the whole field round a ridge lifted a hill path
+    // off the slope like a wall
+    const own = new Map(), at = (v) => Math.round(pos[v * 3] * 50) * 262144 + Math.round(pos[v * 3 + 2] * 50);
     const W = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.75, 0.25, 0], [0.25, 0.75, 0], [0, 0.75, 0.25], [0, 0.25, 0.75], [0.75, 0, 0.25], [0.25, 0, 0.75]];
     let raised = 0;
     for (let f = 0; f + 2 < idx.length; f += 3) {
@@ -279,6 +297,18 @@ export class OsmLayer {
       if (!top[a] || !top[b] || !top[c]) continue;
       const ax = pos[a * 3], az = pos[a * 3 + 2], bx = pos[b * 3], bz = pos[b * 3 + 2], cx = pos[c * 3], cz = pos[c * 3 + 2];
       if ((bx - ax) * (cz - az) - (bz - az) * (cx - ax) === 0) continue; // (a sliver)
+      if (rd.kind[a] === 2 && rd.kind[b] === 2 && rd.kind[c] === 2) {
+        const V = [a, b, c], K3 = V.map(at), up = K3.map((q) => own.get(q) || 0);
+        for (const w of W) {
+          let d = CLEAR - w[0] * (pos[a * 3 + 1] + up[0]) - w[1] * (pos[b * 3 + 1] + up[1]) - w[2] * (pos[c * 3 + 1] + up[2]);
+          d += gnd(ax * w[0] + bx * w[1] + cx * w[2], az * w[0] + bz * w[1] + cz * w[2]);
+          if (d < 0.005) continue;
+          d /= w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+          for (let q = 0; q < 3; q++) up[q] = Math.min(1.5, up[q] + d * w[q]);
+        }
+        for (let q = 0; q < 3; q++) if (up[q] > 0) own.set(K3[q], up[q]);
+        continue;
+      }
       let dm = 0;
       for (const [wa, wb, wc] of W) {
         const x = ax * wa + bx * wb + cx * wc, z = az * wa + bz * wb + cz * wc;
@@ -297,9 +327,60 @@ export class OsmLayer {
       const q = cellOf(pos[i * 3], pos[i * 3 + 2]);
       let m = 0;
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const v = need[q + dz * G + dx]; if (v > m) m = v; }
+      if (own.size) m = Math.max(m, own.get(at(i)) || 0);
       if (m > 0) { pos[i * 3 + 1] += m; raised++; }
     }
     return raised;
+  }
+
+  // THE SLOPES behind the pavements and along the paths: each one's foot goes just under the ground where it stands, and
+  // never higher than the edge it slopes from. At a fixed depth under the ground they fell steeply at every pavement's
+  // back, and on the uphill side of a hill street the pavement dived into a trench before the ground came up again; so
+  // there it runs on level until the hill meets it. Where the ground dips between two feet, both go down with it.
+  *setAprons(t, rd, pos, S) {
+    const A = rd.apron;
+    if (!A) return;
+    const gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S);
+    const wet = (x, z) => wetAt(t.data.water, x / S, z / S);
+    // by a canal, or over a drop, it isn't a slope but a wall, straight down from the edge (sloping, the whole pavement
+    // tipped into the water). The feet on either side are walls too, or the wall ends in a wedge with a hole beside it
+    const wall = new Uint8Array(rd.kind.length); // (how far under the ground its foot goes, in half metres)
+    for (let j = 0; j < A.length; j += 3) {
+      if (j % 1536 === 1533) yield;
+      const f = A[j] * 3, x = pos[f], z = pos[f + 2];
+      const w = wet(x, z) ? 10 : pos[A[j + 1] * 3 + 1] - gnd(x, z) > 1 ? 1 : 0; // (well under the water: the ground's own height is still the quay's there)
+      if (w) wall[A[j]] = w;
+    }
+    const by = wall.slice(), quay = new Set();
+    for (let j = 0; j < A.length; j += 3) {
+      const f = A[j], p = A[j + 2];
+      // (a quay's only next to it: the worker puts points where the water starts)
+      const far = (pos[f * 3] - pos[p * 3]) ** 2 + (pos[f * 3 + 2] - pos[p * 3 + 2]) ** 2 > 9, a = far && wall[p] > 1 ? 0 : wall[p], b = far && wall[f] > 1 ? 0 : wall[f];
+      by[f] = Math.max(by[f], a); by[p] = Math.max(by[p], b);
+    }
+    for (let j = 0; j < A.length; j += 3) {
+      if (j % 1536 === 1533) yield;
+      const f = A[j] * 3, p = A[j + 2] * 3, e = A[j + 1] * 3, g = gnd(pos[f], pos[f + 2]), w = by[A[j]];
+      pos[f + 1] = Math.min(pos[e + 1] - 0.01, g - 0.08);
+      if (w) {
+        const edge = pos[e] + ',' + pos[e + 2];
+        pos[f + 1] = Math.min(pos[e + 1] - 1.5, g - w / 2);
+        for (const c of [0, 2]) pos[f + c] = pos[e + c] + (pos[f + c] - pos[e + c]) * 0.03;
+        // (over water a quay wall of stone, the depth under its top for the coping; over a drop plain concrete)
+        rd.kind[A[j]] = rd.kind[A[j + 1]] = w > 1 ? 6 : 4;
+        if (w > 1) { rd.mg[A[j] * 2 + 1] = pos[e + 1] - pos[f + 1]; quay.add(edge); }
+        continue;
+      }
+      if (p === f || by[A[j + 2]]) continue;
+      let dip = 0;
+      for (const u of [0.25, 0.5, 0.75]) dip = Math.max(dip, pos[p + 1] + (pos[f + 1] - pos[p + 1]) * u + 0.03 - gnd(pos[p] + (pos[f] - pos[p]) * u, pos[p + 2] + (pos[f + 2] - pos[p + 2]) * u));
+      if (dip > 0) { dip = Math.min(dip, 0.6); pos[f + 1] -= dip; pos[p + 1] -= dip; }
+    }
+    // the pavement along a quay ends in a row of coping stones: its outer edge says so (mg.y: how wide the pavement is)
+    if (quay.size) for (let i = 0; i < rd.kind.length; i++) {
+      if (i % 40000 === 39999) yield;
+      if (rd.kind[i] === 3 && rd.uv[i * 2] > 1 && quay.has(pos[i * 3] + ',' + pos[i * 3 + 2])) rd.mg[i * 2 + 1] = rd.uv[i * 2];
+    }
   }
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
@@ -1437,6 +1518,8 @@ export class OsmLayer {
       yield;
       this.stitch(t, rd, pos, S);
       rd.placed = true;
+      yield;
+      yield* this.setAprons(t, rd, pos, S);
       yield;
       this.clearDecks(rd);
       yield;
