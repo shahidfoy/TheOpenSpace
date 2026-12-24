@@ -459,6 +459,10 @@ export class Plateau {
   // ---------------------------------------------------------------- meshes
   buildChunk(z, data) {
     const { head, meshes, pieces } = data;
+    if (data.car) { // (one bit per half metre of the zone: roadAt)
+      const n = Math.ceil(z.Z.half * 4), o = 8192 - n / 2, B = (z.car ||= { n, bits: new Uint8Array((n * n >> 3) + 1) }).bits;
+      for (const c of data.car) { const i = (c & 65535) - o, j = (c >>> 16) - o; if (i >= 0 && j >= 0 && i < n && j < n) { const k = j * n + i; B[k >> 3] |= 1 << (k & 7); } }
+    }
     const C = { x0: head.x0, z0: head.z0, size: head.size, buildings: head.buildings, pieces, cols: null, colOrigin: null, casters: [], cast: true };
     for (const M of meshes) {
       const geo = new THREE.BufferGeometry();
@@ -604,6 +608,16 @@ export class Plateau {
   insideSurvey(x, z) { return this.zones.some((Z) => { if (Z.state !== 'ready' || Z.off == null) return false; const lx = x - Z.group.position.x, lz = z - Z.group.position.z; return Math.abs(lx) < Z.Z.half && Math.abs(lz) < Z.Z.half && this.coverAt(Z, lx, lz); }); }
   // is scene (x, z) in a zone that is in?
   inside(x, z) { return this.zones.some((Z) => Z.state === 'ready' && Z.off != null && Math.abs(x - Z.group.position.x) < Z.Z.half && Math.abs(z - Z.group.position.z) < Z.Z.half); }
+  // is scene (x, z) on a surveyed carriageway?
+  roadAt(x, z) {
+    for (const Z of this.zones) {
+      const C = Z.car;
+      if (Z.state !== 'ready' || Z.off == null || !C) continue;
+      const i = Math.floor((x - Z.group.position.x) * 2 + C.n / 2), j = Math.floor((z - Z.group.position.z) * 2 + C.n / 2);
+      if (i >= 0 && j >= 0 && i < C.n && j < C.n) { const k = j * C.n + i; return (C.bits[k >> 3] >> (k & 7) & 1) === 1; }
+    }
+    return false;
+  }
   // the highest deck, step or bridge at scene (x, z) no more than a step above hint (the feet's height), or null
   levelAt(x, z, hint) {
     let best = null;
@@ -855,6 +869,17 @@ export class Plateau {
       if (T.e > z.B.w - pad / cl && T.w < z.B.e + pad / cl && T.n > z.B.s - pad && T.s < z.B.n + pad) return true;
     }
     return false;
+  }
+  // how far (lat, lon) lies from the nearest lined-up zone's square (m; under 0 inside it), and how far its blend may reach
+  get blend() { return MAX_BAND; }
+  toZone(lat, lon) {
+    let d = Infinity;
+    for (const z of this.zones) {
+      if (z.off == null) continue;
+      const [x, s] = this.local(z, lat, lon), ox = Math.abs(x) - z.Z.half, oz = Math.abs(s) - z.Z.half;
+      d = Math.min(d, ox > 0 || oz > 0 ? Math.hypot(Math.max(0, ox), Math.max(0, oz)) : Math.max(ox, oz));
+    }
+    return d;
   }
   // the ground height at lat/lon from a zone (inside it; blended into terrain(lat, lon) just outside), or null
   // sink (m, optional, the terrain mesh only): how far under the zone's ground the terrain lies inside it, coming in
