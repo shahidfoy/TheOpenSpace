@@ -4,10 +4,12 @@ import * as THREE from 'three';
 //   Local conditions: Open-Meteo (open-meteo.com, no key, CORS) "current" weather on a 5 x 5 grid
 //     about 50 km apart around you, refreshed every few minutes and when you fly off the grid.
 //     It drives rain and snow, thunderstorms, wind, visibility and how heavy the clouds look.
+//   Waves: Open-Meteo Marine (marine-api.open-meteo.com, no key, CORS), the sea nearest you: the wind waves and the
+//     swells with their height, period and direction, and the water's temperature. It drives water/seaState.js.
 //   Tropical cyclones: our /api/weather/storms function (GDACS + NOAA NHC), polled every 10 min.
 // Everything degrades quietly: with no data the sky is simply fair.
 
-export const LIVE_WEATHER_CREDIT = 'Weather: Open-Meteo · Storms: GDACS, NOAA NHC';
+export const LIVE_WEATHER_CREDIT = 'Weather & waves: Open-Meteo · Storms: GDACS, NOAA NHC';
 const STORMS = `${import.meta.env.BASE_URL}api/weather/storms`;
 const N = 5, STEP = 0.45; // grid points per side, degrees apart
 const VARS = 'weather_code,precipitation,rain,showers,snowfall,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,temperature_2m,visibility';
@@ -97,6 +99,29 @@ export async function pollLocal(lat, lon) {
   } finally {
     busy = false;
   }
+}
+
+// THE LIVE SEA where you are: { h, t, from (all waves together), wind: { h, t, from }, swell: [{ h, t, from }], sst, name },
+// null where the wave model has no sea near (inland), or before it has answered
+const SEA_VARS = 'wave_height,wave_direction,wave_period,wind_wave_height,wind_wave_direction,wind_wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,secondary_swell_wave_height,secondary_swell_wave_period,secondary_swell_wave_direction,sea_surface_temperature';
+live.sea = null; live.seaAt = 0; live.seaPos = null;
+let seaBusy = false;
+export async function pollSea(lat, lon) {
+  const now = Date.now(), P = live.seaPos;
+  const moved = P ? Math.hypot(lat - P.lat, (((lon - P.lon + 540) % 360) - 180) * Math.cos(lat * Math.PI / 180)) : Infinity;
+  if (seaBusy || (moved < 0.1 && now - live.seaAt < 15 * 60e3) || now - (live.seaTried || 0) < 20e3) return;
+  seaBusy = true; live.seaTried = now;
+  try {
+    const r = await fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=${SEA_VARS}`);
+    if (!r.ok) throw new Error(`open-meteo marine ${r.status}`);
+    const c = (await r.json()).current || {};
+    const one = (k) => ({ h: c[`${k}_height`] || 0, t: c[`${k}_period`] || 0, from: c[`${k}_direction`] || 0 });
+    live.sea = c.wave_height == null ? null : { ...one('wave'), wind: one('wind_wave'), swell: [one('swell_wave'), one('secondary_swell_wave')], sst: c.sea_surface_temperature ?? null };
+    live.seaPos = { lat, lon }; live.seaAt = Date.now(); live.seaError = null;
+  } catch (e) {
+    live.seaError = String(e.message || e);
+    if (moved > 1) live.sea = null; // (a sea from far away is worse than one worked out from the wind)
+  } finally { seaBusy = false; }
 }
 
 export async function pollStorms() {

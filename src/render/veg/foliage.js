@@ -357,7 +357,19 @@ export function patchFoliage(sh) {
     transformed.z += cos(uTime * 1.1 + ph * 1.3) * 0.016 * aWind;
     transformed.y += sin(uTime * 3.7 + position.x * 9.0 + ph) * 0.006 * aWind;
   }`);
-  sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal); nonPerturbedNormal = normal;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal); nonPerturbedNormal = normal;')
+    // the leaves hold their shape with distance: each smaller mip averages a leaf's edge with the gaps round it, so
+    // its alpha sinks under the 0.5 cut and a crown 300 m off thinned to a few scraps on a bare trunk. Alpha is raised
+    // by the mip level the pixel reads from (the coverage the full-size leaves had)
+    .replace('#include <map_fragment>', `#include <map_fragment>
+  #ifdef USE_MAP
+  {
+    vec2 tq = vMapUv * vec2(textureSize(map, 0));
+    vec2 qx = dFdx(tq), qy = dFdy(tq);
+    float lod = 0.5 * log2(max(max(dot(qx, qx), dot(qy, qy)), 1e-8));
+    diffuseColor.a *= 1.0 + max(0.0, lod) * 0.25;
+  }
+  #endif`);
 }
 
 // one shared Eden material (its sway clock: tickFoliage)

@@ -45,6 +45,13 @@ function mats() {
   const bed = new THREE.CanvasTexture(c); bed.wrapS = bed.wrapT = THREE.RepeatWrapping; bed.colorSpace = THREE.SRGBColorSpace; bed.anisotropy = 4;
   M = {
     bed: std({ map: bed }),
+    street: (() => { // a rail laid in the street, across: the sealed joint in the paving, the steel's running face, its groove, the lip
+      const c2 = document.createElement('canvas'); c2.width = 32; c2.height = 4;
+      const q = c2.getContext('2d');
+      for (const [x, w, v] of [[0, 32, '#3b3c40'], [9, 7, '#b4b8be'], [16, 5, '#17181b'], [21, 3, '#8e9298']]) { q.fillStyle = v; q.fillRect(x, 0, w, 4); }
+      const tx = new THREE.CanvasTexture(c2); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 8;
+      return std({ map: tx, side: THREE.FrontSide, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }); // (over the road's own: osmShaders.js)
+    })(),
     rail: std({ color: 0x8a8d92, metalness: 0.85, roughness: 0.35 }),
     concrete: std({ color: 0x9a978f, emissive: 0x262523 }),
     tunnel: std({ color: 0x7d7b76, emissive: 0x1c1b1a }),
@@ -117,6 +124,19 @@ function dense(pts, step = SEG) {
   }
   return out;
 }
+// the corners of a street tramway's mapped line rounded off, as its rails must be (its ends stay: the next piece meets them)
+function rounded(P, passes = 5) {
+  for (let k = 0; k < passes; k++) {
+    let px = P[0].x, pz = P[0].z;
+    for (let i = 1; i + 1 < P.length; i++) {
+      const q = P[i], n = P[i + 1], x = q.x, z = q.z;
+      q.x += ((px + n.x) / 2 - x) * 0.5; q.z += ((pz + n.z) / 2 - z) * 0.5;
+      px = x; pz = z;
+    }
+  }
+  for (let i = 1; i < P.length; i++) P[i].s = P[i - 1].s + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z);
+  return P;
+}
 // left normal at each point of a dense line
 function normals(P) {
   return P.map((q, i) => {
@@ -125,13 +145,16 @@ function normals(P) {
     return [-dz / L, dx / L];
   });
 }
-// a ribbon along P: offsets o0..o1 across (left +), at heights y(i) + dy
+// a ribbon along P: offsets o0..o1 across (left +), at heights y(i) + dy. From the lower offset to the higher it faces up,
+// the other way round down (a ceiling). (Its front must be on the side its normal points to: the materials are double-sided
+// and turn the normal round on a back face, which had every track bed and platform lit from below, nearly black)
 function ribbon(G, P, N, y, o0, o1, dy, v = 0.6) {
+  const up = [0, o1 > o0 ? 1 : -1, 0];
   for (let i = 0; i + 1 < P.length; i++) {
     const a = P[i], b = P[i + 1], na = N[i], nb = N[i + 1];
-    G.quad([a.x + na[0] * o0, y[i] + dy, a.z + na[1] * o0], [b.x + nb[0] * o0, y[i + 1] + dy, b.z + nb[1] * o0],
-      [b.x + nb[0] * o1, y[i + 1] + dy, b.z + nb[1] * o1], [a.x + na[0] * o1, y[i] + dy, a.z + na[1] * o1],
-      [0, 1, 0], [0, a.s / v, 0, b.s / v, 1, b.s / v, 1, a.s / v]);
+    G.quad([a.x + na[0] * o0, y[i] + dy, a.z + na[1] * o0], [a.x + na[0] * o1, y[i] + dy, a.z + na[1] * o1],
+      [b.x + nb[0] * o1, y[i + 1] + dy, b.z + nb[1] * o1], [b.x + nb[0] * o0, y[i + 1] + dy, b.z + nb[1] * o0],
+      up, [0, a.s / v, 1, a.s / v, 1, b.s / v, 0, b.s / v]);
   }
 }
 // a wall along P at offset o, from y+y0 to y+y1, facing toward `inward` (+1: toward the left side)
@@ -209,6 +232,9 @@ function boardMat(name, en, colour) {
   g.font = '600 22px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillStyle = '#f7f7f4'; g.fillText(en && en !== name ? en : '', 256, 114, 490);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const m = new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
+  // (read from behind, a board says the same: the picture turned round, not the letters back to front)
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vec2(gl_FrontFacing ? vMapUv.x : 1.0 - vMapUv.x, vMapUv.y));'); };
+  m.customProgramCacheKey = () => 'station-board';
   boardTex.set(key, m);
   return m;
 }
@@ -249,18 +275,55 @@ export class Railways {
       const s = this.view.standAtXZ(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, g0 + 3);
       return s != null && Math.abs(s - g0) < 8 ? s : g0;
     };
+    // the street surfaces drawn over a tile point, as heights (undefined: not known yet, ask again next frame)
+    const street = (x, z) => {
+      const all = [];
+      const got = this.layer.surfHeights(t, m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, -1, (w) => all.push(w - m0.position.y));
+      return got || t.mesh !== g ? all : undefined;
+    };
+    // of those, the street a tramway runs on, point by point. Mostly the one near the height worked out for it (e); but a
+    // road's bridge and its ramps stand at a height of their own, so from there on it is followed from the last point, and
+    // a tramway that is all on a bridge is on the top one. (null: no street there)
+    const follow = (S0, e, onBridge) => {
+      const n = S0.length, out = new Array(n).fill(null), near = (l, v, d) => { let b = null; for (const h of l) if (Math.abs(h - v) < d && (b == null || (d > 1 ? h > b : Math.abs(h - v) < Math.abs(b - v)))) b = h; return b; };
+      if (!onBridge) for (let i = 0; i < n; i++) if (S0[i].length === 1 && Math.abs(S0[i][0] - e[i]) < 0.4) out[i] = S0[i][0];
+      if (out.every((v) => v == null)) for (let i = 0; i < n; i++) if (S0[i].length) { out[i] = onBridge ? Math.max(...S0[i]) : near(S0[i], e[i], 1.2); if (out[i] != null) break; }
+      for (const [a, b, st] of [[1, n, 1], [n - 2, -1, -1]]) for (let i = a, last = out[a - st]; i !== b; i += st) { if (out[i] == null && last != null) out[i] = near(S0[i], last, 0.9); last = out[i] ?? last; }
+      for (let i = 0; i < n; i++) out[i] ??= near(S0[i], e[i], 1.2) ?? near(S0[i], out[i - 1] ?? e[i], 0.9) ?? (S0[i].length ? S0[i].reduce((a, b) => (Math.abs(b - (out[i - 1] ?? e[i])) < Math.abs(a - (out[i - 1] ?? e[i])) ? b : a)) : null); // (at worst the nearest: never in the air)
+      return out;
+    };
     const zone = this.layer.zoneFrame(t, S); // (the surveyed square, when this tile is by it: its railways have levels of their own)
     const MM = mats(), had = g.children.length;
     const tracks = []; // what trains run on: {P (dense), y[], kind, sub, tunnel}
     const floors = []; // what you can stand on below the street: corridors {P, N, y[], hw} and pads {x, z, ux, uz, hl, hw, y}
     const narrow = region.lat > 24 && region.lat < 46 && region.lon > 122.5 && region.lon < 146; // Japan's conventional lines: Cape gauge (1067 mm)
     // ---- surface and elevated track (and the monorail beams)
-    const bed = new Geo(), steel = new Geo(), masts = new Geo(), beam = new Geo();
+    const bed = new Geo(), steel = new Geo(), flush = new Geo(), masts = new Geo(), beam = new Geo();
+    // the underside of the lowest deck standing over a tile point, at least 3 m above height y (Infinity: open sky)
+    const decks = lines.filter((L) => L.bridge && L.riseY?.some((v) => v > 3));
+    const soffit = (x, z, y) => {
+      let low = Infinity;
+      for (const { pts: p, riseY: R, hw } of decks) for (let i = 0; i + 3 < p.length; i += 2) {
+        const ex = p[i + 2] - p[i], ez = p[i + 3] - p[i + 1], u = Math.max(0, Math.min(1, ((x - p[i]) * ex + (z - p[i + 1]) * ez) / (ex * ex + ez * ez || 1)));
+        if ((p[i] + ex * u - x) ** 2 + (p[i + 1] + ez * u - z) ** 2 > (hw + 1) ** 2) continue;
+        const h = gnd(x, z) + R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u - 0.9;
+        if (h > y + 3 && h < low) low = h;
+      }
+      return low;
+    };
     for (const L of lines) { yield;
       if (L.cls !== 'rail' && L.cls !== 'transit') continue;
-      const P = dense(L.pts), N = normals(P);
+      const P = L.paved ? rounded(dense(L.pts, 4)) : dense(L.pts), N = normals(P);
       const rise = (q) => { const r = L.riseY; if (!r) return 0; const a = r[q.i] || 0, b = r[Math.min(r.length - 1, q.i + 1)] || 0; return a + (b - a) * q.f; };
-      const y = P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', gnd(q.x, q.z) + rise(q) + 0.34) - 0.2);
+      // (a raised deck is drawn straight from point to point: laid on the ground's bumps between them, the track dipped
+      // under its own deck and came up again)
+      const level = (q) => {
+        const p = L.pts, R = L.riseY, j = Math.min(p.length / 2 - 1, q.i + 1), raw = gnd(q.x, q.z) + rise(q);
+        if (!L.bridge || !R || L.paved) return raw;
+        const a = gnd(p[q.i * 2], p[q.i * 2 + 1]) + (R[q.i] || 0), b = gnd(p[j * 2], p[j * 2 + 1]) + (R[j] || 0);
+        return raw + (a + (b - a) * q.f - raw) * Math.min(1, rise(q) / 2);
+      };
+      const y = P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', level(q) + 0.34) - 0.2);
       const sub = L.sub || 'rail';
       if (sub === 'monorail') { // a concrete beam on columns, the cars astride it
         for (let i = 0; i < P.length; i++) y[i] += 5.5;
@@ -270,21 +333,64 @@ export class Railways {
         continue;
       }
       const gauge = sub === 'subway' || sub === 'light_rail' || !narrow ? 1.435 : 1.067;
-      ribbon(bed, P, N, y, -1.35, 1.35, 0.02, 1.2);
-      rails(steel, P, N, y, gauge, 0.2);
+      // in the street (osmWorker pavedRun): the two rails flush in the road as it is drawn, each on its own height across
+      // the camber; elsewhere on its ballast
+      const inSt = P.map((q) => (L.paved && L.paved[q.i] && L.paved[Math.min(L.paved.length - 1, q.i + 1)] ? 1 : 0));
+      if (L.paved) {
+        for (let i = 0; i < P.length; i++) if (!i || inSt[i - 1]) inSt[i] ||= L.paved[P[i].i + (P[i].f > 0.99 ? 1 : 0)] ? 1 : 0; // (a run's last point)
+        const h = [[], []], est = y.map((v) => v - 0.02); // (0.12 over the ground: the road's own lift)
+        for (const e of [0, 1]) {
+          const o = (e ? 0.5 : -0.5) * gauge, all = [];
+          for (let i = 0; i < P.length; i++) {
+            if ((i & 31) === 31) yield;
+            if (!inSt[i]) { all.push([]); continue; }
+            let v; while ((v = street(P[i].x + N[i][0] * o, P[i].z + N[i][1] * o)) === undefined) yield;
+            all.push(v);
+          }
+          const on = follow(all, est, L.bridge);
+          for (let i = 0, last = null; i < P.length; i++) { if (on[i] != null) last = on[i] - est[i]; h[e].push(!inSt[i] ? y[i] + 0.2 : on[i] ?? est[i] + (last || 0)); }
+        }
+        for (const [a, b] of runs(inSt)) {
+          const p = P.slice(a, b + 1), n = N.slice(a, b + 1);
+          for (const e of [0, 1]) { const o = (e ? 0.5 : -0.5) * gauge; ribbon(flush, p, n, h[e].slice(a, b + 1), o - 0.11, o + 0.11, 0.012, 1); if (e) for (let k = flush.u.length - 8 * (b - a); k < flush.u.length; k += 2) flush.u[k] = 1 - flush.u[k]; } // (each rail's groove on the inside)
+        }
+        for (let i = 0; i < P.length; i++) if (inSt[i]) y[i] = (h[0][i] + h[1][i]) / 2 - 0.2; // (from here on as on its bed: the rail's top 0.2 over y)
+      }
+      for (const [a, b] of runs(inSt.map((v, i) => !v || (i > 0 && !inSt[i - 1]) || (i + 1 < P.length && !inSt[i + 1])))) {
+        if (b === a) continue;
+        const p = P.slice(a, b + 1), n = N.slice(a, b + 1), yy = y.slice(a, b + 1);
+        ribbon(bed, p, n, yy, -1.35, 1.35, 0.02, 1.2);
+        rails(steel, p, n, yy, gauge, 0.2);
+      }
       // catenary: a mast every ~50 m beside the track, an arm over it (not on trams' or yards' sidings)
-      if (sub !== 'tram' && !L.svc) for (let i = 0; i < P.length; i += 6) {
-        const q = P[i], n = N[i], mx = q.x + n[0] * 2.6, mz = q.z + n[1] * 2.6;
+      // (nor on metros outside Asia: New York, Chicago, London and Berlin take their power from a third rail)
+      const wired = sub !== 'tram' && !L.svc && !(sub === 'subway' && !region.asia);
+      const roof = wired && decks.length ? P.map((q, i) => soffit(q.x, q.z, y[i])) : P.map(() => Infinity);
+      if (wired) for (let i = 0; i < P.length; i += 6) {
+        if (inSt[i]) continue;
+        // (on a viaduct it stands on the parapet; beside the track on the ground it hung in the air next to the deck)
+        const q = P[i], n = N[i], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
+        if (roof[i] < y[i] + 7.6 || soffit(mx, mz, y[i]) < y[i] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
         masts.box(mx, y[i], mz, 0.25, 7.2, 0.25);
         const ang = Math.atan2(n[0], n[1]);
-        masts.box(q.x + n[0] * 1.3, y[i] + 6.6, q.z + n[1] * 1.3, 0.12, 0.14, 2.8, ang);
+        masts.box(q.x + n[0] * mo * 0.5, y[i] + 6.6, q.z + n[1] * mo * 0.5, 0.12, 0.14, mo + 0.2, ang);
       }
       // the contact wire over the track, and the catenary above it
-      if (sub !== 'tram' && !L.svc) { ribbon(masts, P, N, y, -0.025, 0.025, 5.4, 4); ribbon(masts, P, N, y, -0.02, 0.02, 6.5, 4); }
-      else if (sub === 'tram') ribbon(masts, P, N, y, -0.025, 0.025, 5.8, 4);
-      tracks.push({ P, y: y.map((v) => v + 0.2), sub, tunnel: false, svc: L.svc });
+      if (wired && !L.paved) { for (const [o, h] of [[0.025, 5.4], [0.02, 6.5]]) ribbon(masts, P, N, y.map((v, i) => Math.min(v + h, roof[i] - 0.1 - o * 4)), -o, o, 0, 4); }
+      else if (sub === 'tram' || L.paved) {
+        ribbon(masts, P, N, y, -0.025, 0.025, 5.8, 4);
+        // what holds it up: a pole at the kerb (osmWorker wirePoles) and a bracket out over the track
+        for (const [x, z, tx, tz] of L.poles || []) {
+          const h = surf(x, z), top = gnd(tx, tz) + 6.3, l = Math.hypot(tx - x, tz - z), ang = Math.atan2(tx - x, tz - z);
+          if (top - h < 4 || top - h > 9) continue;
+          masts.box(x, h, z, 0.16, top - h + 0.35, 0.16, ang);
+          masts.box((x + tx) / 2, top, (z + tz) / 2, 0.06, 0.06, l, ang);
+          masts.box(tx, top - 0.42, tz, 0.04, 0.42, 0.04, ang);
+        }
+      }
+      tracks.push({ P, y: y.map((v) => v + 0.2), sub, tunnel: false, svc: L.svc, street: L.paved ? inSt : null });
     }
-    for (const [G, m, sh] of [[bed, MM.bed, false], [steel, MM.rail, false], [masts, MM.steel, true], [beam, MM.beam, true]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
+    for (const [G, m, sh] of [[bed, MM.bed, false], [steel, MM.rail, false], [flush, MM.street, false], [masts, MM.steel, true], [beam, MM.beam, true]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
     // ---- tunnels (their track now; the tube itself once the stations are known: a station hall opens it up)
     for (const T of R?.tunnels || []) { yield;
       const P = dense(T.pts);
@@ -507,7 +613,7 @@ export class Railways {
       let lo, hi, py, mine;
       if (side) {
         const o0 = side * 1.4, o1 = side * (1.4 + wide), ob = o1 - side * 0.25;
-        lo = Math.min(o0, o1); hi = Math.max(o0, o1); py = y;
+        lo = Math.min(o0, o1); hi = Math.max(o0, o1); py = T.street?.[c] ? y.map((v) => v + 0.22) : y; // (a kerb over the street its rails lie in)
         ribbon(plat, sub, sn, py, lo, hi, 0, 1.5);
         wall(plat, sub, sn, py, lo, -0.4, 0, -1); wall(plat, sub, sn, py, hi, -0.4, 0, 1);
         for (const k of [0, sub.length - 1]) { // (its two ends)
@@ -522,7 +628,7 @@ export class Railways {
         canopy.box(rx, h + 2.4, rz, 4.4, 0.08, 1.4, ang);
         mine = mark(ob - side * 0.12, h + 1.85);
       } else {
-        lo = -3.4; hi = 3.4; py = y.map((v) => v - 0.2);
+        lo = -3.4; hi = 3.4; py = T.street?.[c] ? y : y.map((v) => v - 0.2);
         let o = 0;
         for (let d = 2.4; d < 14 && !o; d += 0.8) for (const sd of [own, -own]) if (!o && !onCarriage(q.x + n[0] * d * sd, q.z + n[1] * d * sd) && roomBeside(T, N, c, sd, others) > d + 1.6) o = d * sd;
         if (o) { const x = q.x + n[0] * o, z = q.z + n[1] * o, h = surf(x, z); frame.box(x, h, z, 0.08, 2.9, 0.08, ang); mine = mark(o, h + 2.6, Math.PI / 2); }

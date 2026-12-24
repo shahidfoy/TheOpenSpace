@@ -3,9 +3,9 @@ import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 import { propMaterial, roadMaterial, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
-import { ShibuyaStation } from './shibuyaStation.js';
-import { GinzaStation, inTube } from './ginzaStation.js';
 import { tower109 } from './tower109.js';
+import { ShibuyaStation } from './shibuyaStation.js';
+import { GinzaStation } from './ginzaStation.js';
 import { onJr } from '../../data/shibuyaRail.js';
 import { roofKit } from './roofKit.js';
 import { cellMeshes } from './meshCells.js';
@@ -223,7 +223,7 @@ export class Plateau {
         if (f.update(dt, hour, seen && !drawn)) { drawn = true; f.first = true; this.feedAt = (i + 1) % n; }
       }
     }
-    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour); }
+    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour, this.layer.U.uWet.value); }
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
     const m = (la) => { const s = Math.sin(la * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -259,7 +259,7 @@ export class Plateau {
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
-      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109()); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
+      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
       gpuOnlyAll(z.group); // (before any of it is drawn: let go as it reaches the GPU)
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
@@ -834,6 +834,8 @@ export class Plateau {
     z.origin = null;
     // the map tiles and the terrain drape again on the zone's ground (and the blend round it)
     for (const t of this.layer.tiles.values()) if (t.mesh) t.hz = -1;
+    // (and the one being built just now, begun on the old ground: it kept it, Shibuya station's passages standing in the street)
+    if (this.layer.building) this.layer.building.stale = true;
     const pad = (MAX_BAND + 100) / 111195;
     this.view.refreshTerrainIn?.({ s: z.B.s - pad, n: z.B.n + pad, w: z.B.w - pad / cl, e: z.B.e + pad / cl });
     void first;

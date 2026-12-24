@@ -174,6 +174,13 @@ class AudioEngine {
         wind.level(wd * 0.09, 250 + wd * 700, 0.4);
       },
     };
+    // THE SEA: a low rumble and the hiss of foam, swelling and drawing back with each wave
+    const roll = new Noise(this, { type: 'lowpass', freq: 380, q: 0.5, bus: 'amb' });
+    const wash = new Noise(this, { type: 'bandpass', freq: 1500, q: 0.4, bus: 'amb' });
+    this.sea = {
+      // k 0..1 how near and how rough, beat 0..1 where in the wave (1 as it breaks)
+      set: (k = 0, beat = 0) => { roll.level(k * (0.1 + 0.12 * beat), 260 + 260 * beat, 0.35); wash.level(k * (0.015 + 0.075 * beat * beat), 1100 + 900 * beat, 0.3); },
+    };
     this.siren = new Siren(this);
     this.train = new TrainSound(this);
     this.rotor = new Rotor(this);

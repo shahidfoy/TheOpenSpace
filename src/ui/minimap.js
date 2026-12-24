@@ -3,6 +3,7 @@
 // built from), traffic as dots, the next race gate, and you as an arrow in the middle.
 
 const R = 120; // metres from the centre to the rim
+const PAD = 50; // how far you go before the streets are drawn afresh (m)
 
 export class Minimap {
   constructor(canvas) {
@@ -10,6 +11,35 @@ export class Minimap {
     this.ctx = canvas.getContext('2d');
     this.cols = [];
     this.t = 0;
+  }
+
+  // the roads and buildings round you, north up, on a canvas of their own. (They are most of the radar's work, and stand
+  // still: drawn again only once you have gone a way, the streets round you have changed, or every few seconds)
+  ground(ev, me, k, dpr) {
+    const now = performance.now(), M = (this.map ||= { cv: document.createElement('canvas'), at: -1e9 });
+    const same = M.k === k && M.origin === ev.origin && M.ver === ev.osm.roadVer && Math.hypot(me.x - M.x, me.z - M.z) < PAD;
+    if (same && now - M.at < 4000) return M;
+    const r = R + PAD + 4, W = Math.ceil(r * k) * 2;
+    if (M.cv.width !== W) M.cv.width = M.cv.height = W;
+    Object.assign(M, { k, x: me.x, z: me.z, at: now, origin: ev.origin, ver: ev.osm.roadVer });
+    const g = M.cv.getContext('2d'), X = (x) => W / 2 + (x - M.x) * k, Y = (z) => W / 2 + (z - M.z) * k;
+    const trace = (P) => { g.beginPath(); for (let i = 0; i < P.length; i += 2) i ? g.lineTo(X(P[i]), Y(P[i + 1])) : g.moveTo(X(P[i]), Y(P[i + 1])); };
+    g.clearRect(0, 0, W, W);
+    // roads: pale ribbons at their real widths
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(132,138,156,0.95)';
+    for (const q of ev.osm.roads(1.5)) {
+      const P = q.pts;
+      let near = false;
+      for (let i = 0; i < P.length; i += 8) if (Math.abs(P[i] - me.x) < r * 1.5 && Math.abs(P[i + 1] - me.z) < r * 1.5) { near = true; break; }
+      if (!near) continue;
+      g.lineWidth = Math.max(1.5 * dpr, q.hw * 2 * k);
+      trace(P); g.stroke();
+    }
+    // buildings: flat blocks
+    g.fillStyle = 'rgba(70,74,98,0.95)';
+    for (const b of ev.osm.collidersNear(me.x, me.z, r * 1.5, this.cols)) { trace(b.poly); g.closePath(); g.fill(); }
+    return M;
   }
 
   draw(dt, ev) {
@@ -30,27 +60,12 @@ export class Minimap {
     g.clearRect(0, 0, W, W);
     g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 1, 0, Math.PI * 2); g.clip();
     g.fillStyle = 'rgba(20,22,32,0.82)'; g.fillRect(0, 0, W, W);
-    // roads: pale ribbons at their real widths
-    g.lineCap = 'round'; g.lineJoin = 'round';
-    g.strokeStyle = 'rgba(132,138,156,0.95)';
-    for (const r of ev.osm.roads(1.5)) {
-      const P = r.pts;
-      let near = false;
-      for (let i = 0; i < P.length; i += 8) if (Math.abs(P[i] - me.x) < R * 1.5 && Math.abs(P[i + 1] - me.z) < R * 1.5) { near = true; break; }
-      if (!near) continue;
-      g.lineWidth = Math.max(1.5 * dpr, r.hw * 2 * k);
-      g.beginPath();
-      for (let i = 0; i < P.length; i += 2) { const [x, y] = tx(P[i], P[i + 1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }
-      g.stroke();
-    }
-    // buildings: flat blocks
-    g.fillStyle = 'rgba(70,74,98,0.95)';
-    for (const b of ev.osm.collidersNear(me.x, me.z, R * 1.5, this.cols)) {
-      const P = b.poly;
-      g.beginPath();
-      for (let i = 0; i < P.length; i += 2) { const [x, y] = tx(P[i], P[i + 1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }
-      g.closePath(); g.fill();
-    }
+    // the streets and blocks: a picture of the ground round you, turned and slid under the arrow
+    const M = this.ground(ev, me, k, dpr);
+    g.save();
+    g.translate(W / 2, W / 2); g.rotate(-head); g.translate((M.x - me.x) * k, (M.z - me.z) * k);
+    g.drawImage(M.cv, -M.cv.width / 2, -M.cv.height / 2);
+    g.restore();
     // traffic
     g.fillStyle = 'rgba(255,209,102,0.9)';
     for (const c of ev.life?.cars || []) {

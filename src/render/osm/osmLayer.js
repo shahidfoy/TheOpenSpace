@@ -7,9 +7,11 @@ import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
 import { onlyShown } from '../liveMatrices.js';
-import { cellSteps, freeArray } from './meshCells.js';
+import { cellSteps, freeArray, joinCells } from './meshCells.js';
+import { wetAt } from './waterMask.js';
 import { gpuOnlyAll, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
+import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { railAt } from '../../data/shibuyaRail.js';
 
@@ -53,6 +55,8 @@ const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.5
 const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10, 1], 4: [1.6, 0.8], 14: [6.5, 1], 15: [6.5, 1], 31: [3.4, 0.5], 49: [13, 3.6], 50: [14, 3.6], 51: [14, 2.6], 52: [1.8, 1] };
 const Z = 14, N = 2 ** Z;
 const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
+const CM = 128; // and the ground cover's (coverMask)
+const WHOLE_FAR = 1200; // a tile whose edge is farther than this (m) is drawn whole, not in squares
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
 const MAX_INFLIGHT = 6;
@@ -97,6 +101,27 @@ function* cutZone(geo, t, S, taken, keep = null, M = null, step = 3) { // (in st
   return true;
 }
 
+// raise the tops of a tile's buildings by lift[i] metres, walls stretched and roofs carried up with them (instead of
+// what an earlier build on coarser ground gave them): in the worker's data, so everything set by a building's height
+// (its windows, colliders, signs, roof plant, facade kit) agrees
+function liftBuildings(b, rd, lift) {
+  const add = b.lift ? lift.map((v, i) => v - b.lift[i]) : lift;
+  b.lift = lift;
+  for (let i = 0; i < b.bid.length; i++) {
+    const d = add[b.bid[i]];
+    if (!d) continue;
+    b.fac[i * 4 + 2] += d;
+    if (!(b.pos[i * 3 + 1] > 0)) continue; // (the foot stays in the ground)
+    b.pos[i * 3 + 1] += d;
+    if (b.fac[i * 4] < 19.5) b.uv[i * 2 + 1] += d;
+  }
+  for (let i = 0; i < add.length; i++) if (add[i]) b.fpH[i] += add[i];
+  for (let o = 0; o < b.fwall.length; o += 12) b.fwall[o + 9] += add[b.fwall[o + 11]];
+  for (const s of b.signs) s.h += add[s.b];
+  const I = rd?.items;
+  if (I) for (let i = 0; i + 5 < I.length; i += 6) if (I[i] === 16 || I[i] === 17 || I[i] === 35) I[i + 4] += add[I[i + 5]];
+}
+
 export class OsmLayer {
   // view: the EarthView; geo.project(lat, lon, out) → scene {x, z}; view.groundHeight(lat, lon)
   constructor(view, geo) {
@@ -115,7 +140,7 @@ export class OsmLayer {
     this.roadMat = roadMaterial(this.U, ramp, false);
     this.walkMat = roadMaterial(this.U, ramp, true);
     // the kerb kit (kerb stones, gutters, grates, rails): the gutter lies 8 mm over the road, so it's pulled forward
-    this.kitMat = propMaterial(this.U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, 'osm-kit');
+    this.kitMat = propMaterial(this.U, ramp, { solid: true, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, 'osm-kit');
     this.props = new StreetProps(this.U, ramp);
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;
@@ -123,9 +148,10 @@ export class OsmLayer {
     this.rail = new Railways(this); // tracks, the subway, its walkways and stations, trains
     setVehicleLook(this.U, ramp); // the hero cars shade like the street
     this.signMats = new Set();
-    // where the ground is built up, over the ring of tiles (the terrain paves only there): UM x UM per tile
-    this.urban = { tex: new THREE.DataTexture(new Uint8Array(5 * UM * 5 * UM), 5 * UM, 5 * UM, THREE.RedFormat, THREE.UnsignedByteType), rect: new THREE.Vector4(2, 2, 1, 0), cx: null, cy: null };
-    this.urban.tex.magFilter = this.urban.tex.minFilter = THREE.LinearFilter; this.urban.tex.needsUpdate = true;
+    // where the ground is built up, over the ring of tiles: UM x UM per tile, R a town, G a close-built one (the terrain
+    // paves only there); and what the map says covers the ground (parks, beaches, woods, ice), CM x CM per tile
+    const raster = (n, ch, fmt) => { const t = new THREE.DataTexture(new Uint8Array(n * n * ch), n, n, fmt, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
+    this.urban = { tex: raster(5 * UM, 2, THREE.RGFormat), cover: raster(5 * CM, 4, THREE.RGBAFormat), rect: new THREE.Vector4(2, 2, 1, 0), cx: null, cy: null, k: 0 };
     this.sign = { mesh: null, at: new THREE.Vector3(1e9, 0, 0), origin: null, wait: 0 };
     this.info = { tiles: 0, buildings: 0, loading: 0, error: null };
     this.worker = null;
@@ -153,6 +179,7 @@ export class OsmLayer {
     if (!t) return;
     if (e.data.error) { t.state = 'error'; t.retryAt = performance.now() + 15000; this.info.error = e.data.error; return; }
     t.data = e.data;
+    this.view.setShore(t.x, t.y, e.data.shore); // (before anything is stood on the ground there)
     t.slim = false;
     t.state = 'ready';
   }
@@ -178,25 +205,191 @@ export class OsmLayer {
       if (t?.data?.urban && !t.urbanIn) { fresh = true; break; }
     }
     if (!fresh) return;
-    const D = U.tex.image.data; D.fill(0);
+    const D = U.tex.image.data, C = U.cover.image.data, built = new Float32Array(W * W), CW = (2 * R + 1) * CM;
+    D.fill(0); C.fill(0);
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-      const t = this.tiles.get(`${(((cx + dx) % N) + N) % N}/${cy + dy}`), m = t?.data?.urban;
+      const t = this.tiles.get(`${(((cx + dx) % N) + N) % N}/${cy + dy}`), m = t?.data?.urban, bl = t?.data?.built, c = t?.data?.cover;
       if (!m) continue;
       t.urbanIn = true;
       const ox = (dx + R) * UM, oy = (dy + R) * UM;
-      for (let j = 0; j < UM; j++) D.set(m.subarray(j * UM, j * UM + UM), (oy + j) * W + ox);
+      for (let j = 0; j < UM; j++) for (let i = 0, k = (oy + j) * W + ox; i < UM; i++, k++) { D[k * 2] = m[j * UM + i]; built[k] = bl[j * UM + i]; }
+      if (c) for (let j = 0; j < CM; j++) C.set(c.subarray(j * CM * 4, (j + 1) * CM * 4), (((dy + R) * CM + j) * CW + (dx + R) * CM) * 4);
     }
-    U.tex.needsUpdate = true;
+    // how much of the few kilometres around is built up: the night glow (earthView.js updateWorld)
+    let sum = 0;
+    for (let j = UM; j < 4 * UM; j += 4) for (let i = UM; i < 4 * UM; i += 4) sum += D[(j * W + i) * 2];
+    U.k = Math.min(1, sum / (255 * (3 * UM / 4) ** 2) / 0.6);
+    // close-built: the share of the ground under buildings, evened out over some 300 m across the tiles' edges. A city
+    // paves the ground its streets leave over (from about a quarter); a village's is its gardens, yards and fields
+    const r = Math.max(1, Math.round(75 / (this.tileSize(cy) / UM))), tmp = new Float32Array(W * W);
+    const blur = (A, B, along, across) => { // (a running mean along one axis)
+      for (let l = 0; l < W; l++) {
+        const at = (k) => A[l * across + Math.min(W - 1, Math.max(0, k)) * along];
+        let sum = 0;
+        for (let k = -r - 1; k < r; k++) sum += at(k);
+        for (let k = 0; k < W; k++) { sum += at(k + r) - at(k - r - 1); B[l * across + k * along] = sum / (2 * r + 1); }
+      }
+    };
+    for (let p = 0; p < 2; p++) { blur(built, tmp, 1, W); blur(tmp, built, W, 1); }
+    for (let k = 0; k < W * W; k++) D[k * 2 + 1] = THREE.MathUtils.smoothstep(built[k] / 255, 0.13, 0.24) * 255;
+    U.tex.needsUpdate = true; U.cover.needsUpdate = true;
     U.cx = cx; U.cy = cy;
     U.rect.set((cx - R) / N, (cy - R) / N, (2 * R + 1) / N, 1);
+  }
+
+  // how built-up the ground is (0..1) at tile coordinates (x, y)
+  urbanAt(x, y) {
+    const m = this.tiles.get(`${((Math.floor(x) % N) + N) % N}/${Math.floor(y)}`)?.data?.urban;
+    return m ? m[Math.min(UM - 1, Math.floor((y - Math.floor(y)) * UM)) * UM + Math.min(UM - 1, Math.floor((x - Math.floor(x)) * UM))] / 255 : 0;
   }
 
   tileSize(y) { return (CIRC * Math.cos(latOfRow(y + 0.5) * (Math.PI / 180))) / N; }
 
   // ground height (m) at tile-space (x + u, y + v), and how fine the terrain tile it came from is
   ground(x, y, u, v) {
-    const h = this.view.groundHeight(latOfRow(y + v), lonOfCol(x + u));
-    return h ?? 0;
+    const V = this.view;
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) {
+      // over the tile's edge, where the next one's ground isn't there yet, or only from far coarser data (a tile waits for
+      // its own ground only, and isn't built again for a neighbour's): this one's edge, which reads the same. A street's
+      // end there hung down to sea level, or stood up 140 m on a fjord's side, a wall of asphalt
+      const e = 1e-4, c = (q) => Math.min(1 - e, Math.max(e, q)), la = latOfRow(y + c(v)), lo = lonOfCol(x + c(u));
+      if (V.heightZoom(latOfRow(y + v), lonOfCol(x + u)) < V.heightZoom(la, lo)) return V.groundHeight(la, lo) ?? 0;
+    }
+    return V.groundHeight(latOfRow(y + v), lonOfCol(x + u)) ?? 0;
+  }
+
+  // ROADS OVER THE GROUND. Each road vertex sits ROAD_LIFT over the ground under it, but the ribbon is flat between its
+  // vertices and the terrain isn't: across a slope the terrain's triangles fold along their diagonals, and where a fold
+  // runs under a road (a ridge between two of its vertices) the grass came up through the asphalt in a green wedge, up
+  // to half a metre on Gotemba's hills. Every surface triangle on the ground (road, pavement, path) is tested at its
+  // middle and along its edges; where the ground there stands within CLEAR of it, the surface round that spot is raised
+  // (a field over the tile, so the road, its kerb faces and the pavement beside it all rise together and nothing
+  // splits). Only up: the road wins, and its skirts reach further down to the ground.
+  *clearGround(t, rd, pos, S, K) {
+    const CLEAR = 0.06, CELL = 4, n = pos.length / 3, idx = rd.idx, G = Math.ceil(S / CELL) + 2;
+    const top = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const r = rd.rise && rd.rise[i] ? rd.rise[i] * (K.get(rd.riseC[i]) || 0) : 0;
+      top[i] = r < 0.05 && (rd.drop ? rd.drop[i] : 0) < ROAD_LIFT - 0.005 ? 1 : 0;
+    }
+    const need = new Float32Array(G * G);
+    const cellOf = (x, z) => (Math.min(G - 1, Math.max(0, Math.floor(z / CELL) + 1))) * G + Math.min(G - 1, Math.max(0, Math.floor(x / CELL) + 1));
+    // (the terrain under a point, read between the corners of a 2 m lattice, each looked up once: neighbouring triangles
+    // share most of their samples. The nearest corner's own height is up to a metre out on a steep hill, and lifted
+    // every path there)
+    const D = 2, M = Math.ceil(S / D) + 66, memo = new Float32Array(M * M).fill(NaN);
+    const node = (i, j) => {
+      const a = i + 32, b = j + 32;
+      if (a < 0 || b < 0 || a >= M || b >= M) return this.ground(t.x, t.y, (i * D) / S, (j * D) / S);
+      const h = memo[b * M + a];
+      return h === h ? h : (memo[b * M + a] = this.ground(t.x, t.y, (i * D) / S, (j * D) / S));
+    };
+    const gnd = (x, z) => {
+      x /= D; z /= D;
+      const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j;
+      return (node(i, j) * (1 - u) + node(i + 1, j) * u) * (1 - v) + (node(i, j + 1) * (1 - u) + node(i + 1, j + 1) * u) * v;
+    };
+    // a path on its own lifts only its own corners, each by its share: the whole field round a ridge lifted a hill path
+    // off the slope like a wall
+    const own = new Map(), at = (v) => Math.round(pos[v * 3] * 50) * 262144 + Math.round(pos[v * 3 + 2] * 50);
+    const W = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.75, 0.25, 0], [0.25, 0.75, 0], [0, 0.75, 0.25], [0, 0.25, 0.75], [0.75, 0, 0.25], [0.25, 0, 0.75]];
+    let raised = 0;
+    for (let f = 0; f + 2 < idx.length; f += 3) {
+      if ((f & 8191) === 8190) yield;
+      const a = idx[f], b = idx[f + 1], c = idx[f + 2];
+      if (!top[a] || !top[b] || !top[c]) continue;
+      const ax = pos[a * 3], az = pos[a * 3 + 2], bx = pos[b * 3], bz = pos[b * 3 + 2], cx = pos[c * 3], cz = pos[c * 3 + 2];
+      if ((bx - ax) * (cz - az) - (bz - az) * (cx - ax) === 0) continue; // (a sliver)
+      if (rd.kind[a] === 2 && rd.kind[b] === 2 && rd.kind[c] === 2) {
+        const V = [a, b, c], K3 = V.map(at), up = K3.map((q) => own.get(q) || 0);
+        for (const w of W) {
+          let d = CLEAR - w[0] * (pos[a * 3 + 1] + up[0]) - w[1] * (pos[b * 3 + 1] + up[1]) - w[2] * (pos[c * 3 + 1] + up[2]);
+          d += gnd(ax * w[0] + bx * w[1] + cx * w[2], az * w[0] + bz * w[1] + cz * w[2]);
+          if (d < 0.005) continue;
+          d /= w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+          for (let q = 0; q < 3; q++) up[q] = Math.min(1.5, up[q] + d * w[q]);
+        }
+        for (let q = 0; q < 3; q++) if (up[q] > 0) own.set(K3[q], up[q]);
+        continue;
+      }
+      let dm = 0;
+      for (const [wa, wb, wc] of W) {
+        const x = ax * wa + bx * wb + cx * wc, z = az * wa + bz * wb + cz * wc;
+        const y = pos[a * 3 + 1] * wa + pos[b * 3 + 1] * wb + pos[c * 3 + 1] * wc;
+        const d = gnd(x, z) + CLEAR - y;
+        if (d > dm) dm = d;
+      }
+      // (the whole triangle up by that: its corners then share it, through the field, with the vertices beside them)
+      if (dm > 0.005) for (const v of [a, b, c]) { const q = cellOf(pos[v * 3], pos[v * 3 + 2]); need[q] = Math.max(need[q], Math.min(1.5, dm)); }
+    }
+    // each vertex rises by the most any cell round it needs (the kerb face and the pavement edge at a road vertex are
+    // vertices of their own, and must rise with it)
+    for (let i = 0; i < n; i++) {
+      if ((i & 8191) === 8191) yield;
+      if (!top[i]) continue;
+      const q = cellOf(pos[i * 3], pos[i * 3 + 2]);
+      let m = 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const v = need[q + dz * G + dx]; if (v > m) m = v; }
+      if (own.size) m = Math.max(m, own.get(at(i)) || 0);
+      if (m > 0) { pos[i * 3 + 1] += m; raised++; }
+    }
+    return raised;
+  }
+
+  // THE SLOPES behind the pavements and along the paths: each one's foot goes just under the ground where it stands, and
+  // never higher than the edge it slopes from. At a fixed depth under the ground they fell steeply at every pavement's
+  // back, and on the uphill side of a hill street the pavement dived into a trench before the ground came up again; so
+  // there it runs on level until the hill meets it. Where the ground dips between two feet, both go down with it.
+  *setAprons(t, rd, pos, S) {
+    const A = rd.apron;
+    if (!A) return;
+    // (what this wrote into the tile's data last time goes back first: on finer ground a drop may be none)
+    const was = rd.walled || [], now = (rd.walled = []);
+    // (last first: a corner two slopes share was written down twice)
+    for (const [i, kind, mg] of was.reverse()) { rd.kind[i] = kind; rd.mg[i * 2 + 1] = mg; }
+    const mark = (i) => now.push([i, rd.kind[i], rd.mg[i * 2 + 1]]);
+    const gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S);
+    const wet = (x, z) => wetAt(t.data.water, x / S, z / S);
+    // by a canal, or over a drop, it isn't a slope but a wall, straight down from the edge (sloping, the whole pavement
+    // tipped into the water). The feet on either side are walls too, or the wall ends in a wedge with a hole beside it
+    const wall = new Uint8Array(rd.kind.length); // (how far under the ground its foot goes, in half metres)
+    for (let j = 0; j < A.length; j += 3) {
+      if (j % 1536 === 1533) yield;
+      const f = A[j] * 3, x = pos[f], z = pos[f + 2];
+      const w = wet(x, z) ? 10 : pos[A[j + 1] * 3 + 1] - gnd(x, z) > 1 ? 1 : 0; // (well under the water: the ground's own height is still the quay's there)
+      if (w) wall[A[j]] = w;
+    }
+    const by = wall.slice(), quay = new Set();
+    for (let j = 0; j < A.length; j += 3) {
+      const f = A[j], p = A[j + 2];
+      // (a quay's only next to it: the worker puts points where the water starts)
+      const far = (pos[f * 3] - pos[p * 3]) ** 2 + (pos[f * 3 + 2] - pos[p * 3 + 2]) ** 2 > 9, a = far && wall[p] > 1 ? 0 : wall[p], b = far && wall[f] > 1 ? 0 : wall[f];
+      by[f] = Math.max(by[f], a); by[p] = Math.max(by[p], b);
+    }
+    for (let j = 0; j < A.length; j += 3) {
+      if (j % 1536 === 1533) yield;
+      const f = A[j] * 3, p = A[j + 2] * 3, e = A[j + 1] * 3, g = gnd(pos[f], pos[f + 2]), w = by[A[j]];
+      pos[f + 1] = Math.min(pos[e + 1] - 0.01, g - 0.08);
+      if (w) {
+        const edge = pos[e] + ',' + pos[e + 2];
+        pos[f + 1] = Math.min(pos[e + 1] - 1.5, g - w / 2);
+        for (const c of [0, 2]) pos[f + c] = pos[e + c] + (pos[f + c] - pos[e + c]) * 0.03;
+        // (over water a quay wall of stone, the depth under its top for the coping; over a drop plain concrete)
+        mark(A[j]); mark(A[j + 1]);
+        rd.kind[A[j]] = rd.kind[A[j + 1]] = w > 1 ? 6 : 4;
+        if (w > 1) { rd.mg[A[j] * 2 + 1] = pos[e + 1] - pos[f + 1]; quay.add(edge); }
+        continue;
+      }
+      if (p === f || by[A[j + 2]]) continue;
+      let dip = 0;
+      for (const u of [0.25, 0.5, 0.75]) dip = Math.max(dip, pos[p + 1] + (pos[f + 1] - pos[p + 1]) * u + 0.03 - gnd(pos[p] + (pos[f] - pos[p]) * u, pos[p + 2] + (pos[f + 2] - pos[p + 2]) * u));
+      if (dip > 0) { dip = Math.min(dip, 0.6); pos[f + 1] -= dip; pos[p + 1] -= dip; }
+    }
+    // the pavement along a quay ends in a row of coping stones: its outer edge says so (mg.y: how wide the pavement is)
+    if (quay.size) for (let i = 0; i < rd.kind.length; i++) {
+      if (i % 40000 === 39999) yield;
+      if (rd.kind[i] === 3 && rd.uv[i * 2] > 1 && quay.has(pos[i * 3] + ',' + pos[i * 3 + 2])) { mark(i); rd.mg[i * 2 + 1] = rd.uv[i * 2]; }
+    }
   }
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
@@ -262,6 +455,7 @@ export class OsmLayer {
     this.filling = !!this.view.loading || !this.tiles.get(`${((cx % N) + N) % N}/${cy}`)?.mesh;
     this.runBuild(this.filling ? 120 : 5);
     let built = !!this.building;
+    this.turn = (this.turn || 0) + 1;
     for (const key of [...want].sort((a, b) => this.tiles.get(a).ring - this.tiles.get(b).ring)) {
       const t = this.tiles.get(key);
       if (t.state !== 'ready' && t.state !== 'built' && !t.mesh) continue; // (a slim tile being fetched again keeps its mesh, placed)
@@ -269,9 +463,13 @@ export class OsmLayer {
       // build when the terrain under it is at full detail; re-drape if it was built on coarser heights. (The coarsest
       // under any of its corners, edges or middle: a street tile can straddle terrain tiles, and draped on a coarser
       // neighbour's heights that strip kept the old ground, the streets standing a metre or more off it)
-      let hz = Infinity;
-      for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
-      if (canBuild && (t.state === 'ready' || hz > t.hz) && !built && hz >= Math.min(13, this.view.zc || 13)) {
+      // (a tile that stands is asked about a few times a second, in turn: this is most of what a settled city costs)
+      // (one to be built again, its ground having changed, at once: waiting its turn, new tiles always came first, and
+      // Shibuya station's passages stood in the street for most of a minute)
+      const ask = canBuild && !built && (t.state === 'ready' || t.hz < 0 || (this.turn + t.x + t.y * 5) % 12 === 0);
+      let hz = ask ? Infinity : -1;
+      if (ask) for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
+      if (ask && (t.state === 'ready' || hz > t.hz) && hz >= Math.min(13, this.view.zc || 13)) {
         if (t.slim) { t.slim = false; t.state = 'new'; } // (its drawing data was let go: fetched again, the old mesh shown meanwhile)
         else { this.building = { t, data: t.data, run: this.buildSteps(t, hz) }; built = true; }
       }
@@ -288,6 +486,10 @@ export class OsmLayer {
     const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : q === 'mobile' ? 240 : 330;
     const hqFar = q === 'ultra' ? 380 : q === 'high' ? 300 : q === 'mobile' ? 160 : 0; // (cells are 400 m: the camera's own cell and its neighbours' near halves)
     const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : q === 'mobile' ? 1600 : 2800) : Infinity;
+    // (which cells of street furniture show hardly changes from one frame to the next: gone through when you have moved
+    // a metre or so, and otherwise a few times a second, for what was built meanwhile)
+    const moved = !this.cellCam || this.cellCam.distanceToSquared(camPos) > 1.5 || this.cellOrg !== this.view.origin || this.turn % 10 === 0;
+    if (moved) { (this.cellCam ||= new THREE.Vector3()).copy(camPos); this.cellOrg = this.view.origin; }
     for (const [key, t] of this.tiles) {
       if (t.state === 'loading') loading++;
       if (t.surf && t.ring > 1.9 && performance.now() - t.surfAt > 20000) t.surf = null; // (nothing stands out there: the railway's stairs asked once)
@@ -298,9 +500,13 @@ export class OsmLayer {
           t.mesh.visible = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)) < tileFar;
           // the roads' and buildings' squares (meshCells.js): down in the streets a road past a couple of kilometres is
           // behind the city, and the sun's shadows reach only the blocks round you
+          // (a tile well away from you draws its squares as one: joinCells)
+          const edge = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)), whole = edge > WHOLE_FAR;
           for (const m of t.mesh.children) {
+            if (m.userData.whole) { m.visible = whole && (!Array.isArray(m.material) || edge < Math.max(1800, info.agl * 40)); continue; }
             const K = m.userData.cell;
             if (!K) continue;
+            if (m.userData.joined) { m.visible = !whole; if (whole) continue; }
             const kd = Math.hypot(camPos.x - c.x - K[0], camPos.z - c.z - K[1]) - K[2];
             if (Array.isArray(m.material)) m.visible = kd < Math.max(1800, info.agl * 40);
             else m.castShadow = kd < 700;
@@ -320,9 +526,11 @@ export class OsmLayer {
           if (near && !t.props && !propsBuilt && !t.cutWait) { propsBuilt = true; this.runProps(t, this.filling ? 120 : 5); }
           if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
+            const cells = near && (moved || !t.props.visible || t.cellsOf !== t.props);
             t.props.visible = near;
             // only the cells of street furniture around you are drawn (millions of triangles otherwise)
-            if (near) for (const cg of t.props.children) {
+            if (cells) t.cellsOf = t.props;
+            if (cells) for (const cg of t.props.children) {
               const cc = cg.userData.cell;
               if (!cc) continue;
               // (the vegetation's cells, cc.half: measured from their nearest edge)
@@ -344,7 +552,7 @@ export class OsmLayer {
               }
             }
             // fire escapes, balconies, AC units and window boxes on the walls around you
-            if (near) (this.facade ||= Object.assign(new FacadeKit(this.props.mat, () => this.view.app?.quality, this.props.glowMat, (tt, x, z) => { const S = tt.S || this.tileSize(tt.y); return this.ground(tt.x, tt.y, x / S, z / S); }), { ivyMat: this.props.foliage(), open: (tt, x, z, y) => this.rail.hallIn(tt, x, z, y) })).update(t, camPos.x - c.x, camPos.z - c.z, info.agl);
+            if (near) (this.facade ||= Object.assign(new FacadeKit(this.props.mat, () => this.view.app?.quality, this.props.glowMat, (tt, x, z) => { const S = tt.S || this.tileSize(tt.y); return this.ground(tt.x, tt.y, x / S, z / S); }), { ivyMat: this.props.ivy(), open: (tt, x, z, y) => this.rail.hallIn(tt, x, z, y) })).update(t, camPos.x - c.x, camPos.z - c.z, info.agl);
             else this.facade?.drop(t);
           }
           if (t.props && (d2 > (S * 1.9) ** 2 || info.agl > 3000)) this.dropProps(t);
@@ -585,6 +793,19 @@ export class OsmLayer {
     return best;
   }
 
+  // is (x, z) out in the traffic: on any road's carriageway?
+  inTraffic(x, z) {
+    for (const t of this.tiles.values()) {
+      const B = t.box;
+      if (!t.mesh || !t.roads || !B || x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
+      for (const r of t.roads) for (let k = 0, P = r.pts; k + 3 < P.length; k += 2) {
+        const ex = P[k + 2] - P[k], ez = P[k + 3] - P[k + 1], u = Math.max(0, Math.min(1, ((x - P[k]) * ex + (z - P[k + 1]) * ez) / (ex * ex + ez * ez || 1)));
+        if ((x - P[k] - ex * u) ** 2 + (z - P[k + 1] - ez * u) ** 2 < r.hw * r.hw) return true;
+      }
+    }
+    return false;
+  }
+
   // the deck of a raised road at (x, z) no more than a step above hint, by its line, or null: until the tile is indexed
   // (else whatever stood on a viaduct fell to the street)
   deckGuess(x, z, hint) {
@@ -653,7 +874,7 @@ export class OsmLayer {
       if (!t) continue;
       if (t.state === 'error' || t.state === 'empty') { data++; built++; continue; }
       if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
-      if (t.mesh) built++;
+      if (t.mesh && t.hz >= 0) built++; // (not one still standing on ground that has changed since)
     }
     // props: the share of the tiles round you with their street furniture, plants and shop fronts in, and of the
     // kerb kit's cells round you (nothing to build until you're down, below 700 m); kit: the street kit's models are in
@@ -690,6 +911,7 @@ export class OsmLayer {
       t.cols ||= this.buildingCols(t);
       for (const b of t.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
     }
+    this.landmarks.collidersNear(x, z, r, out);
     this.plateau.collidersNear(x, z, r, out);
     return out;
   }
@@ -859,7 +1081,7 @@ export class OsmLayer {
     const S = t.S, { b, rd } = t.data;
     // the wild ground for the vegetation: the city mask and the satellite photo's colour (vegetation.js)
     const q = this.view.app?.quality || 'ultra';
-    const env = { S, urban: t.data.urban, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
+    const env = { S, urban: t.data.urban, water: t.data.water, open: t.data.open, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
       color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
     const props = yield* this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
@@ -1209,6 +1431,13 @@ export class OsmLayer {
     // expressways (motorway and trunk viaducts, their ramps) are elevated structures wherever they run: always their
     // full clearance, so every tile a viaduct crosses lifts it the same and it never steps at a tile edge
     for (const L of rd.lines) if (L.rise && L.bridge && /^(motorway|trunk)/.test(L.cls)) K.set(L.comp, 1);
+    // and so are city railways (the Chicago L, elevated subways and light rail), whichever roads happen to cross them in
+    // this tile: one tile kept the L at 9 m, the next at 6.4, and a piece that crossed nothing there lay down on the street
+    // under it. The main lines' viaducts too, where a piece runs on over the tile's edge in a town
+    for (const L of rd.lines) if (L.rise && L.bridge && L.sub !== 'monorail') {
+      if (L.cls === 'transit') K.set(L.comp, 1);
+      else if (L.cls === 'rail' && t.data.dense && !K.get(L.comp)) { const P = L.pts, e = P.length - 2, out = (i) => P[i] < 0 || P[i + 1] < 0 || P[i] > S || P[i + 1] > S; if (out(0) || out(e)) K.set(L.comp, 1); }
+    }
     for (const L of rd.lines) if (L.rise) { const k = K.get(L.comp) || 0; L.riseY = L.rise.map((r) => r * k); }
     for (const { L, g, R, m, at, T } of BL) {
       // the lift over low ground comes in with the ramp (an end that lands on a street stays on it)
@@ -1228,6 +1457,47 @@ export class OsmLayer {
     return K;
   }
 
+  // the landmark bridges over a tile: (x, z) in tile metres → [the deck's height there, how much it counts (1 on the
+  // bridge, easing to 0 past its ends)], or null off them; null when no such bridge is near. On the long approach of a
+  // high one (climb) the height is only the least the road may have there: a fourth value says so
+  landmarkDeck(t, S) {
+    const D = LANDMARKS.filter((L) => L.deck).map((L) => {
+      const s = Math.sin((L.lat * Math.PI) / 180), a = (L.heading * Math.PI) / 180;
+      return { ...L.deck, x: (((L.lon + 180) / 360) * N - t.x) * S, z: ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N - t.y) * S, s: Math.sin(a), c: Math.cos(a), g: L.foot ?? this.view.groundHeight(L.lat, L.lon) ?? 0 };
+    }).filter((d) => Math.abs(d.x - S / 2) < S * 1.5 && Math.abs(d.z - S / 2) < S * 1.5);
+    if (!D.length) return null;
+    // for one road line (its points P): the way to look up a point of it. Where the bridge says how `wide` its deck is,
+    // only the roads that keep to it all the way: not the expressways that pass under its ends. A footway down the
+    // middle goes up on the bridge's raised walkway, if it has one
+    return ({ pts: P, cls, sub, layer }) => {
+      const on = [];
+      for (const d of D) {
+        let most = 0, sum = 0, n = 0;
+        for (let i = 0; i < P.length; i += 2) {
+          const dx = P[i] - d.x, dz = P[i + 1] - d.z;
+          if (Math.abs(dx * d.s - dz * d.c) > d.half + (d.climb ? 900 : 80)) continue;
+          const off = Math.abs(dx * d.c + dz * d.s);
+          most = Math.max(most, off); sum += off; n++;
+        }
+        if (n && (!d.wide || most < d.wide)) on.push([d, d.walk && sum / n < 3 ? d.walk : null]);
+      }
+      if (!on.length) return null;
+      return (x, z) => {
+        for (const [d, walk] of on) {
+          const dx = x - d.x, dz = z - d.z, y = dx * d.s - dz * d.c;
+          const at = Math.max(-d.half, Math.min(d.half, y)), past = Math.abs(y - at), off = Math.abs(dx * d.c + dz * d.s);
+          if (d.climb && past > 0) { // (the roads swing out of its line as they go)
+            if (cls !== d.cls || past > 900 || off > 30 + past * 0.5) continue;
+            return [d.g + d.h(at) - past * d.climb, 1, 0, true];
+          }
+          if (off > 30 || past > 80) continue;
+          return [d.g + d.h(at) - (d.under ? d.under(sub, layer) : 0), 1 - past / 80, walk ? walk(at) : 0];
+        }
+        return null;
+      };
+    };
+  }
+
   // A tile's meshes from its data and the terrain under it. In steps, a few milliseconds a frame (runBuild): done in one
   // go, a dense tile froze the game for 0.7 s, five times over each time you drove across a tile's edge. What stood
   // there before stays until the new one is whole
@@ -1240,13 +1510,20 @@ export class OsmLayer {
     if (b && b.count) {
       // each building stands on the lowest ground under its outline
       base = new Float32Array(b.count); rise = new Float32Array(b.count); // rise: how far the ground climbs across each building's outline (its storeys are counted from the top)
+      // on a steep hillside the ground climbs more than a low house is high, and it went under with only its roof lying
+      // in the street above: such a house gets as many metres more as leave it a storey over its uphill side
+      const lift = new Float32Array(b.count);
+      let anyLift = false;
       for (let i = 0; i < b.count; i++) {
         if ((i & 255) === 255) yield;
         const o = b.sampleOff[i], n = b.samples[o];
         let lo = Infinity, hi = -Infinity;
         for (let j = 0; j < n; j++) { const g = this.ground(t.x, t.y, b.samples[o + 1 + j * 2], b.samples[o + 2 + j * 2]); lo = Math.min(lo, g); hi = Math.max(hi, g); }
         base[i] = lo; rise[i] = Math.min(hi - lo, 12);
+        if (!(b.fpMin[i] > 0)) { const l0 = b.lift ? b.lift[i] : 0; lift[i] = Math.max(0, rise[i] + 3.3 - (b.fpH[i] - l0)); }
+        if (lift[i]) anyLift = true;
       }
+      if (anyLift || b.lift) { liftBuildings(b, rd, lift); yield; }
       const pos = b.pos.slice();
       for (let i = 0; i < pos.length / 3; i++) pos[i * 3 + 1] += base[b.bid[i]];
       // per wall vertex: the ground under it above the building's base, and the building's rise, so on a slope the
@@ -1271,7 +1548,9 @@ export class OsmLayer {
       geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd, 2));
       geo.setIndex(new THREE.BufferAttribute(b.idx, 1));
       // (with a railway in the tile its indices are kept until the station halls are cut out of them: hallCut.js)
-      for (const m of yield* cellSteps(geo, this.wallMat, 5)) { m.castShadow = m.receiveShadow = true; if (!hasRail(t)) m.geometry.index.onUpload(freeArray); g.add(m); }
+      const cells = yield* cellSteps(geo, this.wallMat, 5);
+      for (const m of cells) { m.castShadow = m.receiveShadow = true; g.add(m); }
+      if (!hasRail(t) && cells.length) g.add(joinCells(cells));
     }
     if (rd && rd.idx.length) {
       const n = rd.pos.length / 3;
@@ -1301,11 +1580,35 @@ export class OsmLayer {
         if (r > 0.05) g += (smooth(u, v) - g) * Math.min(1, r / 3); // (ramps meet the street on its real ground)
         pos[i * 3 + 1] = g + ROAD_LIFT - (rd.drop ? rd.drop[i] : 0) + r;
       }
+      yield* this.clearGround(t, rd, pos, S, K);
       // the same smoothing in each raised line's rise (its height above the raw ground, which traffic, the player's
       // car hint and the columns read), so cars drive on the drawn deck instead of floating over or sinking into it
-      for (const L of rd.lines) {
+      const deckAt = this.landmarkDeck(t, S);
+      const lift = []; // the ordinary roads between a high bridge and the ground: [first vertex, end, lookup]
+      for (let li = 0; li < rd.lines.length; li++) {
+        const L = rd.lines[li], at = deckAt?.(L), lineAt = L.ex && at;
+        if (at && !L.ex) {
+          let any = false;
+          for (let i = 0; i < L.pts.length / 2; i++) {
+            const x = L.pts[i * 2], z = L.pts[i * 2 + 1], D = at(x, z);
+            if (!D?.[3]) continue;
+            const g = this.ground(t.x, t.y, x / S, z / S), up = D[0] - g;
+            if (up <= (L.riseY?.[i] || 0)) continue;
+            (L.riseY ||= new Float32Array(L.pts.length / 2))[i] = up; any = true;
+          }
+          if (any) lift.push([L.v0, rd.lines[li + 1]?.v0 ?? n, at]);
+          if (any) continue;
+        }
         if (!L.riseY) continue;
         for (let i = 0; i < L.riseY.length; i++) {
+          // (on a landmark's bridge the road lies on that bridge's own deck, whatever it stood at before)
+          const D = lineAt?.(L.pts[i * 2], L.pts[i * 2 + 1]);
+          if (D) {
+            const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S, g = this.ground(t.x, t.y, u, v), r = L.rise[i] * (K.get(L.comp) || 0);
+            const y = g + r + L.ex[i] + (r > 0.05 ? (smooth(u, v) - g) * Math.min(1, r / 3) : 0), d = D[3] ? Math.max(0, D[0] - y) : (D[0] - y) * D[1];
+            L.ex[i] += d; L.riseY[i] = y + d - g;
+            continue;
+          }
           const r = L.riseY[i];
           if (!(r > 0.05)) continue;
           const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S;
@@ -1314,11 +1617,18 @@ export class OsmLayer {
       }
       const D = rd.deck;
       if (D) for (let j = 0; j + 2 < D.length; j += 3) { const ex = rd.lines[D[j + 1]].ex; if (ex) pos[D[j] * 3 + 1] += ex[D[j + 2]]; }
+      // (everything of such a road but the feet of its banks, which stay on the ground)
+      for (const [a, b, at] of lift) for (let i = a; i < b; i++) {
+        const drop = rd.drop ? rd.drop[i] : 0, H = Math.abs(drop - ROAD_LIFT - 0.3) > 0.01 ? at(pos[i * 3], pos[i * 3 + 2]) : null;
+        if (H?.[3]) pos[i * 3 + 1] = Math.max(pos[i * 3 + 1], H[0] + ROAD_LIFT - drop);
+      }
       yield;
       if (tileInZone(t.x, t.y)) this.meetZone(t, rd, pos, S);
       yield;
       this.stitch(t, rd, pos, S);
       rd.placed = true;
+      yield;
+      yield* this.setAprons(t, rd, pos, S);
       yield;
       this.clearDecks(rd);
       yield;
@@ -1328,6 +1638,8 @@ export class OsmLayer {
         const cnt = L.pts.length, v0 = L.v0; // 2 vertices per point
         const a = pos[v0 * 3 + 1], z = pos[(v0 + cnt - 1) * 3 + 1];
         for (let i = 0; i < cnt; i++) { const k = Math.floor(i / 2) / Math.max(1, cnt / 2 - 1); pos[(v0 + i) * 3 + 1] = Math.max(pos[(v0 + i) * 3 + 1], a + (z - a) * k); }
+        const lineAt = deckAt?.(L);
+        if (lineAt) for (let i = 0; i < cnt; i++) { const p = (v0 + i) * 3, D = lineAt(pos[p], pos[p + 2]); if (D) pos[p + 1] += (D[0] + D[2] + 0.15 - pos[p + 1]) * D[1]; } // (a footway along a landmark's bridge)
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -1355,7 +1667,9 @@ export class OsmLayer {
       geo.addGroup(0, walkCount, 1);
       geo.addGroup(walkCount, geo.index.count - walkCount, 0);
       yield;
-      for (const m of yield* cellSteps(geo, [this.roadMat, this.walkMat], 5)) { m.receiveShadow = true; m.renderOrder = 1; m.geometry.index.onUpload(freeArray); g.add(m); } // (the tile's data has the whole index)
+      const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], 5);
+      for (const m of cells) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
+      if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)
@@ -1371,7 +1685,7 @@ export class OsmLayer {
     if (hasRail(t)) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
     t.props = null; // built when you come near (buildProps)
     t.mesh = g;
-    t.hz = hz;
+    t.hz = this.building?.t === t && this.building.stale ? -1 : hz; // (the ground changed under it meanwhile: once more: plateau.js)
     t.state = 'built';
     this.group.add(g);
     this.place(t);

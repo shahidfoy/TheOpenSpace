@@ -611,7 +611,9 @@ export class Hud {
     // live weather where you are (Open-Meteo, a few minutes old at most)
     const w = info.wx;
     const wxTxt = w ? ` · ${w.text} ${Math.round(w.temp)}°C · wind ${Math.round(w.wind)} m/s ${compass(w.windFrom)}${w.vis && w.vis < 10000 ? ` · vis ${(w.vis / 1000).toFixed(1)} km` : ''}` : liveWx.error ? ' · weather offline' : '';
-    this.$('zone').textContent = `${Math.abs(la).toFixed(3)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(3)}°${lo >= 0 ? 'E' : 'W'} · ${info.local}${wxTxt}`;
+    // the live sea, when you're by it: height, period and where the waves come from
+    const sea = e.sea, seaTxt = sea && e.water.near.sea > 0 ? ` · waves ${sea.h.toFixed(1)} m ${Math.round(sea.t)} s ${compass(sea.from)}${sea.sst != null ? ` · sea ${Math.round(sea.sst)}°C` : ''}` : '';
+    this.$('zone').textContent = `${Math.abs(la).toFixed(3)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(3)}°${lo >= 0 ? 'E' : 'W'} · ${info.local}${wxTxt}${seaTxt}`;
     const t = info.target;
     // text and buttons are separate boxes, each only rewritten when it changes (this runs every
     // frame; rebuilding a button between pointer-down and pointer-up swallows the click)

@@ -121,7 +121,7 @@ export class StreetLife {
       if (!signs) continue;
       t.mesh.updateMatrixWorld(true);
       signs.forEach((sg, i) => {
-        if (!sg.awning) return;
+        if (!sg.awning || sg.table === false) return; // (no room between the wall and the road)
         v.set(sg.x + sg.nx * 1.75, 0, sg.z + sg.nz * 1.75).applyMatrix4(t.mesh.matrixWorld);
         const d = Math.hypot(v.x - x, v.z - z);
         if (d > 220) return;
@@ -293,7 +293,7 @@ export class StreetLife {
         const { c: cc, s: side } = cosTo(Q, e.v, d);
         if (cc < -0.55) continue; // no U-turns, no doubling back into a side road
         // straight on through the junction most of all, turns now and then; bigger roads draw more traffic
-        opts.push({ r: e.r, v: e.v, dir: d, c: cc, side, w: (cc > 0.75 ? 2.2 : cc > -0.2 ? 0.8 : 0.3) * (0.6 + e.r.hw / 8) });
+        opts.push({ r: e.r, v: e.v, dir: d, c: cc, side, w: (cc > 0.75 ? 2.2 : cc > -0.2 ? 0.8 : 0.3) * (0.6 + e.r.hw / 8) * (c.heavy && cc < 0.75 ? 0.03 : 1) }); // (a bus or a lorry turns off only where it must: round a street corner its side swept over the pavement)
       }
     }
     let o = null;
@@ -307,7 +307,7 @@ export class StreetLife {
       // the lane on the new road: keep yours going straight on; turning toward the kerb, the outside lane; across
       // the traffic, the inside one (side > 0 is a right turn)
       const n2 = this.lanes(o.r), kerbTurn = this.lht ? o.side < 0 : o.side > 0;
-      const k = o.c > 0.75 ? Math.min(c.k, n2 - 1) : kerbTurn ? n2 - 1 : 0;
+      const k = o.c > 0.75 ? Math.min(c.k, n2 - 1) : kerbTurn && !c.heavy ? n2 - 1 : 0; // (the long ones swing wide)
       out = { r: o.r, v: o.v, dir: o.dir, k, turn: o.c > 0.75 ? 0 : o.side || 1 };
     } else if (this.onward(r, v, dir)) out = { ...this.onward(r, v, dir), k: c.k, turn: 0 };
     else if (!r.oneway) out = { r, v, dir: -dir, k: c.k, turn: 2 }; // a dead end: round in the turning space
@@ -429,12 +429,13 @@ export class StreetLife {
     // the local fleet: Tokyo's indigo cabs and kei boxes, London's black cabs, American muscle; a rare supercar
     const r2 = Math.random();
     if (type === 'taxi') type = this.asia ? 'tokyotaxi' : this.lht ? 'londoncab' : 'taxi';
+    else if (type === 'ambulance' && this.asia) type = 'jpambulance'; // (Japan's high-roof ambulance van)
     else if (type === 'sedan' && this.asia && r2 < 0.45) type = r2 < 0.12 ? 'minivan' : 'kei'; // (Tokyo's Vellfires and Alphards)
     else if (type === 'sedan' && r2 > (this.americas ? 0.45 : 0.7)) type = this.americas && r2 > 0.8 ? 'pickup' : 'suv'; // (SUVs everywhere, more of them and pickups in the Americas)
     else if (type === 'sports') type = r2 < 0.2 ? 'supercar' : this.americas && r2 < 0.6 ? 'muscle' : 'sports';
     const group = new THREE.Group();
     this.group.add(group);
-    const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: VEHICLE_SPECS[type]?.len || 4.2, lights: [], heavy: type === 'bus' || type === 'truck' || type === 'firetruck', blues: type === 'ambulance' || type === 'firetruck' };
+    const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: VEHICLE_SPECS[type]?.len || 4.2, lights: [], heavy: type === 'bus' || type === 'truck' || type === 'firetruck', blues: type === 'ambulance' || type === 'jpambulance' || type === 'firetruck' };
     vehicleModel(type).then((m) => {
       const rig = m.userData.rig;
       if (rig) {
@@ -462,6 +463,7 @@ export class StreetLife {
         group.add(b); c.lights.push(b);
       }
     });
+    c.id4 = this.cars.length & 3;
     this.cars.push(c);
     return c;
   }
@@ -534,7 +536,7 @@ export class StreetLife {
       this.buildIndex(fx, fz);
       this.idxT = 1.5;
     }
-    if (!this.idx.car.length && !this.idx.ped.length) return;
+    if (!this.idx.car.length && !this.idx.ped.length) { this.nobody = (this.nobody || 0) + dt; return; }
     const night = this.osm.U.uNight.value;
     const dense = this.denseAt(fx, fz);
     const wantCars = Math.round(this.maxCars * (dense ? 1 : 0.55) * (1 - 0.25 * night));
@@ -547,6 +549,8 @@ export class StreetLife {
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
     for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, crowd > 1 ? 100 : 150);
+    // (how long there has been nowhere to put anyone, on a glacier or a mountain: the loading screen doesn't wait for them)
+    this.nobody = this.peds.length > np || np >= wantPeds * 0.8 ? 0 : (this.nobody || 0) + dt;
     this.signals.update(dt, this.osm, this.view.origin, true, fx, fz);
     this.thinCourse(fx, fz);
     this.updateCars(dt, fx, fz, night);
@@ -567,6 +571,7 @@ export class StreetLife {
     const me = drive.active ? drive.car : null;
     const walker = walk.active && walk.ctrl ? walk.ctrl.pos : null;
     const live = this.cars.filter((c) => c.live);
+    this.carTurn = (this.carTurn || 0) + 1;
     const glowK = carGlowNight(night);
     for (const c of live) {
       if (!this.resolve(c)) { this.park(c); continue; } // (its road's tile was rebuilt under it: it would stand frozen)
@@ -667,13 +672,14 @@ export class StreetLife {
       c.pos.y = surf(c.pos.x, c.pos.z);
       // sit on the slope: nose up or down a hill and leaning with the camber, like the player's car (level, the
       // wheels sank into the road going uphill and floated off it going down)
-      {
+      // (a car further off feels it out every fourth frame, in turn: four more looks at the ground each)
+      if (dist < 60 || placed || ((this.carTurn + c.id4) & 3) === 0) {
         const ax = Math.sin(c.yaw), az = -Math.cos(c.yaw), hl = (c.len || 4.4) * 0.38, hw = 0.8;
         const near = dist < 140; // (close by: the drawn surface; far off, the terrain will do)
         const gh = near ? surf : (x, z) => this.view.groundAtXZ(x, z);
         const pT = Math.atan2(gh(c.pos.x + ax * hl, c.pos.z + az * hl) - gh(c.pos.x - ax * hl, c.pos.z - az * hl) + (near ? 0 : W.climb * 2 * hl * Math.sign(W.dx * ax + W.dz * az || 1)), 2 * hl);
         const rT = Math.atan2(gh(c.pos.x - az * hw, c.pos.z + ax * hw) - gh(c.pos.x + az * hw, c.pos.z - ax * hw), 2 * hw) * 0.7;
-        const kt = placed ? 1 : 1 - Math.exp(-dt * 10);
+        const kt = placed ? 1 : 1 - Math.exp(-dt * (dist < 60 ? 10 : 40));
         c.pitch = (c.pitch || 0) + (pT - (c.pitch || 0)) * kt; c.roll = (c.roll || 0) + (rT - (c.roll || 0)) * kt;
       }
       c.group.position.copy(c.pos);

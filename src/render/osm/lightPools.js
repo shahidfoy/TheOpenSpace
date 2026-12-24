@@ -36,10 +36,11 @@ export class LightPools {
       this.group.add(w);
     }
   }
-  update(hour) {
+  update(hour, wet = 0) {
     const night = hour < 5.5 || hour > 18.5 ? 1 : hour < 6.5 ? 6.5 - hour : hour > 17.5 ? hour - 17.5 : 0;
-    this.lamp.opacity = 0.42 * night;
-    this.wash.opacity = 0.13 * night;
+    const dark = 1 - 0.5 * wet; // (wet asphalt is darker: it soaks the light up, and mirrors the lamps instead)
+    this.lamp.opacity = 0.42 * night * dark;
+    this.wash.opacity = 0.13 * night * dark * dark;
     this.group.visible = night > 0;
   }
 }

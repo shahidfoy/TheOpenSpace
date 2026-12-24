@@ -6,6 +6,110 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.6] - 2026-12-24
+
+### Added
+- Shibuya's 109 tower has its name round the top, a pink sign over the door, and a poster of one of the game's characters that changes every day of the week.
+
+### Fixed
+- Landing in Shibuya no longer starts with the station's underground passages standing in the street: the loading screen waits until the streets are finished.
+
+## [0.22.5] - 2026-12-24
+
+### Changed
+- Streets full of people run faster on Earth: each person in the crowd takes far less work to move and draw, and looks the same.
+
+### Fixed
+- Shibuya station's underground passages no longer sometimes stand in the middle of the street after you land there.
+
+## [0.22.4] - 2026-12-24
+
+### Changed
+- Busy cities on Earth run faster: far-off city blocks, empty details and the sword and pistol take far fewer drawing steps, and the street radar and water reflections do less work each frame.
+
+### Fixed
+- The picture no longer turns blurry in busy cities on High and Ultra. The game lowered its resolution whenever it ran slowly, even where that didn't help; now it only keeps a lower resolution that makes it faster.
+
+## [0.22.3] - 2026-12-24
+
+### Changed
+- The landmarks of Europe and the Americas are a third smaller to download (1.5 MB instead of 2.2 MB).
+
+## [0.22.2] - 2026-12-24
+
+### Fixed
+- The Brooklyn Bridge's wooden walkway is whole from end to end. Its railings are solid, the holes in its floor beside the towers are closed, and there are no more ledges to climb on the way.
+
+## [0.22.1] - 2026-12-24
+
+### Fixed
+- The railings along the Manhattan Bridge's paths and stairs are solid, so you can't walk or run off the edge.
+
+## [0.22.0] - 2026-12-24
+
+### Added
+- **Walk over the Manhattan Bridge.** A path hangs outside the cables on either side, with a long stair down each anchorage to the street. Cherry Street runs through the western anchorage under its vault.
+- Fort Point under the Golden Gate Bridge is a brick fort round an arcaded courtyard, with its little lighthouse. The bridge's cables end in concrete housings, where there were two low warehouses.
+
+### Fixed
+- The hangers and cables of the great suspension bridges stay whole lines from far off. They used to break up into dots.
+- The road at the north end of the Golden Gate Bridge no longer floats almost 3 m above its deck.
+
+## [0.21.0] - 2026-12-24
+
+### Added
+- **The Manhattan Bridge.** Blue steel towers, cables and stone anchorages at their real places, with the roads on the upper deck, the subway a deck lower and the middle road under it. Its towers used to be drawn as two office blocks standing in the road.
+- The Golden Gate Bridge has its concrete piers, and the steel arch that carries the road over Fort Point. No column passes through the fort any more.
+
+### Fixed
+- The quay and the jetty by Singapore's Merlion are paved to the water's edge, not strips of lawn over the stone.
+- A game that starts on Earth no longer logs errors from the water in its first moments.
+
+## [0.20.0] - 2026-12-24
+
+### Added
+- **The world's great landmarks stand in their real places.** More than fifty: in Europe and the Americas from the Colosseum, Notre-Dame, the Sagrada Família and Florence's cathedral to the Statue of Liberty, Christ the Redeemer, Chichén Itzá and the CN Tower; in Asia, Africa and Oceania from the Pyramids, the Taj Mahal, Angkor Wat and the Forbidden City to Petra, Marina Bay Sands and the Sydney Opera House. They are floodlit at night, and nearly all of them stop you instead of letting you walk through.
+- **Bridges you can cross.** Traffic drives over the Golden Gate, Brooklyn and Tower Bridges, and Brooklyn's has its wooden walkway. You can also walk along the top of the Great Wall at Badaling.
+- **Rain at night.** Wet roads and paving mirror the lit windows, signs and lamps (Ultra and High).
+- **Blue hour.** Dusk has a colour of its own, and at night the city lights up the haze and the clouds above it.
+
+### Changed
+- Churches and old towers are stone, with stained glass and spires. Houses are free of posters and graffiti, and so are the buildings beside monuments.
+- Shop signs are solid boards that fit their shopfronts, clear of balconies and fire escapes, with local writing in Hong Kong, Korea and India.
+- Deserts, beaches, parks and high plateaus have ground of their own, and deserts and national parks are no longer strewn with palms.
+- Trams in the street run on flush rails and follow the bridges. Elevated railways keep one height and stand on supports.
+- No-entry signs look like the real ones.
+
+### Fixed
+- **Roads:** no speckled asphalt, doubled pavements, walls of asphalt or loose squares of road. Kerbs, gutters and drains follow the hills, paths lie on steep slopes, and pedestrian streets join up.
+- **Buildings:** houses on steep hills no longer sink or stand too high, tower tops don't float, fronts have a door on the street, and signs, ivy and rooftop housings no longer poke through walls and windows.
+- **Land:** no gaps along shores or steps between map tiles, mountain lakes lie in their beds, and trees stay out of roads, pavements and houses.
+- **Landing:** you no longer start inside a building, up against a tree or out in the traffic. Drops in the far north and south, onto glaciers and beside motorways finish loading.
+- White road paint no longer glares at midday.
+- Café tables, benches and lorries keep off the road, the guide strips and the pavement corners.
+- Hilly streets load faster.
+
+## [0.19.0] - 2026-12-24
+
+### Added
+- **The sea on Earth is the real sea.** Wave height, period and direction come from a live wave model for the coast you're on, so Nazaré rolls in while Singapore lies nearly flat. Without a connection, the waves follow the wind. By the sea, the weather line shows the waves and the water's temperature.
+- **Surf.** Waves slow, rise and break near the shore, run up the beach and leave foam and wet sand behind. Storms bring whitecaps and spray, and you can hear the breakers.
+- Harbours and bays are sheltered from the swell, and waves on lakes and rivers grow with the wind and the open water it blows over.
+- Calm canals, docks and rivers mirror the city round them (Ultra and High).
+- Beaches and natural coasts slope down into the sea and on under it, so you can wade in. In town, stone quay walls go down to the water, and rivers and lakes have rock and earth banks.
+
+### Changed
+- Earth's water has new colours, light, foam and rain rings, out to the horizon. Boats and swimmers ride exactly the waves you see.
+- Canals and rivers lie below their banks, not level with the street.
+
+### Fixed
+- Trees and bushes no longer grow in the water, and sand no longer pokes up through the sea at the shore.
+- Landing in the middle of a lake no longer holds you on the loading screen.
+
+## [0.18.1] - 2026-12-24
+
+## [0.18.0] - 2026-12-24
+
 ## [0.17.0] - 2026-12-23
 
 ### Added
@@ -775,7 +879,19 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.6...HEAD
+[0.22.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.5...v0.22.6
+[0.22.5]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.4...v0.22.5
+[0.22.4]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.3...v0.22.4
+[0.22.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.2...v0.22.3
+[0.22.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.1...v0.22.2
+[0.22.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.22.0...v0.22.1
+[0.22.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.21.0...v0.22.0
+[0.21.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.20.0...v0.21.0
+[0.20.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.19.0...v0.20.0
+[0.19.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.1...v0.19.0
+[0.18.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.18.0...v0.18.1
+[0.18.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.6...v0.16.0
 [0.15.6]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.15.5...v0.15.6

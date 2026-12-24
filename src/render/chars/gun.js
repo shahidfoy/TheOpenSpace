@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { oneMeshEach } from './oneMesh.js';
 
 // The Hunter's sidearm, a pulse pistol: a squared slide with lit channels down each flank, an emitter at the muzzle,
 // a glowing cell under the barrel and lit sights. Built for the frame of a closed hand (chars/handIK.js Hand.q): +X
@@ -38,6 +39,7 @@ export function makePistol(size = PISTOL_LEN, { metal = 0x2b3038, trim = 0x14171
   add(box(0.006, 0.008, 0.004), energy, 0.168, 0.085, 0);
   for (const z of [0.008, -0.008]) add(box(0.006, 0.008, 0.004), energy, -0.018, 0.085, z);
 
+  oneMeshEach(g);
   // muzzle flash: a short additive burst, hidden until a shot
   const flashMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(glow).lerp(new THREE.Color(0xffffff), 0.5).multiplyScalar(3), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
   const flash = new THREE.Group();

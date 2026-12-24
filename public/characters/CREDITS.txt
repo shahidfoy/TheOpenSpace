@@ -39,6 +39,9 @@ Boy TBB by GratiaXJuan          https://hub.vroid.com/en/characters/875579924199
 Actor5 by つあ a.k.a 開星 ヨキ    https://hub.vroid.com/en/characters/8103371298964749206/models/1237674191566617492  (actor5.vrm)
 Actor3 (執事) by つあ a.k.a 開星 ヨキ  https://hub.vroid.com/en/characters/757331293546952529/models/8366899687569126803  (actor3.vrm)
 
+The seven posters on Shibuya's 109 (public/plateau/shibuya/posters/) are pictures of models above, whose licences allow
+alterations: emo, m9, remi_rider, ao, clara (Clara Eterna), rachael_vampire and akane (scripts/posters/shoot.js).
+
 Animations: Mixamo (Adobe) clips, baked into the game-only packs vrm.bin and loco.bin (scripts/build-vrm-clips.mjs,
 scripts/build-loco.mjs) and retargeted at runtime onto the VRM humanoid. The raw FBX files are not distributed.
 The sword clips in katana.bin come from an anime katana animation pack, baked the same way (scripts/build-katana.mjs).

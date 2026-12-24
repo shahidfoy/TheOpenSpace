@@ -18,7 +18,7 @@ function band(a0, a1, y0, y1, r = R, n = 24) {
 }
 const mesh = (g, map, opts = {}) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, ...opts })); m.frustumCulled = false; return m; };
 
-export function tower109() {
+export function tower109(U) {
   const G = new THREE.Group(); G.name = 'tower-109';
   const red = '#e02b20';
   // the crown: SHIBUYA small over the figures, on a pale ring, red and edged so they stand off it
@@ -28,7 +28,8 @@ export function tower109() {
     [...'SHIBUYA'].forEach((c, i) => { const x = w / 2 + (i - 3) * 92, y = 74 + (i - 3) ** 2 * 3.2; g.strokeText(c, x, y); g.fillText(c, x, y); });
     g.font = 'italic 900 350px "Arial Black", "Segoe UI", sans-serif'; g.lineWidth = 26; g.strokeStyle = '#ffffff'; g.strokeText('109', w / 2 - 14, 326, 900); g.fillStyle = '#8f1712'; g.fillText('109', w / 2 - 6, 334, 900); g.fillStyle = red; g.fillText('109', w / 2 - 14, 326, 900);
   });
-  G.add(mesh(band(-0.92, 0.92, 58.6, 65.4, R + 0.12), crown, { transparent: true }));
+  const top = mesh(band(-0.92, 0.92, 58.6, 65.4, R + 0.12), crown, { transparent: true });
+  G.add(top);
   // the ring lines of its panels are the survey's; the poster, two thirds of the way up
   const bill = mesh(band(-0.66, 0.66, 42.5, 57, R + 0.08), null, { color: 0xd9dbdd }), M = bill.material;
   let up = -1;
@@ -36,9 +37,14 @@ export function tower109() {
     const day = new Date().getDay();
     if (day === up) return;
     up = day;
-    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}plateau/shibuya/posters/${day}.webp`, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; M.map?.dispose(); M.map = t; M.color.set(0xffffff); M.needsUpdate = true; });
+    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}plateau/shibuya/posters/${day}.webp`, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; M.map?.dispose(); M.map = t; M.needsUpdate = true; });
   };
-  let seen = 0; bill.onBeforeRender = () => { if (performance.now() > seen) { seen = performance.now() + 60000; hang(); } };
+  // (lit from below at night, not a lamp itself: at full white the bloom swallowed it)
+  const signs = [top.material];
+  let seen = 0; bill.onBeforeRender = () => {
+    const n = U?.uNight?.value ?? 0; M.color.setScalar(1 - 0.62 * n); for (const s of signs) s.color.setScalar(1 - 0.4 * n);
+    if (performance.now() > seen) { seen = performance.now() + 60000; hang(); }
+  };
   G.add(bill);
   // slot windows down its front, every floor, each with a small hood
   const slot = new THREE.MeshBasicMaterial({ color: 0x23282e, side: THREE.DoubleSide }), hood = new THREE.MeshLambertMaterial({ color: 0xb9bcc0, side: THREE.DoubleSide });
@@ -49,6 +55,7 @@ export function tower109() {
     g.fillStyle = 'rgba(255,255,255,0.18)'; for (let x = 0; x < w; x += 48) g.fillRect(x, 0, 20, h);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.font = 'italic 900 170px "Arial Black", sans-serif'; g.fillText('109', w / 2, 112); g.font = '800 40px "Segoe UI", sans-serif'; g.fillText('SHIBUYA', w / 2, 220);
   });
-  G.add(mesh(band(-0.85, 0.85, BASE + 4.2, BASE + 7, R + 0.25), door));
+  const over = mesh(band(-0.85, 0.85, BASE + 4.2, BASE + 7, R + 0.25), door);
+  signs.push(over.material); G.add(over);
   return G;
 }

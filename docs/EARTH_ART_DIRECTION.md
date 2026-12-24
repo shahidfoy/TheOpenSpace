@@ -147,6 +147,17 @@ colours stay true. The toon ramp has one soft terminator: form shadow and cast s
 People, props and cars get a rim light; glass and car paint a tight sun highlight (`TOON_LIGHT` in osmShaders.js;
 a material sets `gSpec` to opt in). The ink pass adds a cheap contact shade on HIGH and ULTRA.
 
+**Blue hour, city glow and wet streets** (Dec 2026, round 5). Between sunset and night the sky passes through a deep
+blue of its own, and over a big city (`cityK`) the haze and the clouds take a violet and amber glow, so far rooftops
+stand in layers against it. Rain makes the hard ground a mirror: roads, pavements and paved squares write 2 to 3 into
+the frame's alpha, and the ink pass (`InkShader` in `post.js`) reflects the street in those pixels only. Lawns, sand
+and roofs write 1 and stay matt; a new kind of paving has to opt in. Lamp pools dim as the street gets wet, since the
+reflections carry their light.
+
+**Landmarks** live in `src/data/landmarksWest.js` and `landmarksEast.js`, one Blender script and one model file per
+region. Position and heading come from the building's OpenStreetMap outline, checked from above in the game. `plain`
+keeps posters and graffiti off the buildings beside them.
+
 The real sun means real seasons: in a December New York the sun never climbs above ~26°, golden hour is around
 16:00 and it is dark by 17:00 local solar time. In dev builds `&wx=clear|overcast|rain` forces the weather
 (or `earthView.wxOverride = 'overcast'` from the console), alongside `&hour=`.

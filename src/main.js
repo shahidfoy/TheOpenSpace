@@ -32,6 +32,7 @@ import { dropLoader } from './ui/dropLoader.js';
 import { eden } from './sim/eden.js';
 import { paintShip } from './render/eden/livery.js';
 import { lean, setLean } from './render/lean.js';
+import { PixelBudget } from './render/pixelBudget.js';
 
 // Quality tiers. ULTRA pushes the device: MSAA, full-res bloom, high DPR, adaptive resolution.
 const QUALITY = {
@@ -127,9 +128,10 @@ async function boot() {
   // the post passes, for dev tools and the QA harness (read-only use: main sets their uniforms every frame)
   app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; } };
 
-  // Adaptive resolution: hold ~55+ fps by trading pixel density.
+  // Adaptive resolution: hold ~55+ fps by trading pixel density, where that helps (pixelBudget.js)
+  const budget = new PixelBudget();
   let pr = 1;
-  const perf = { acc: 0, frames: 0, cool: 0 };
+  const perf = { acc: 0, frames: 0, cool: 0, busy: 0 };
   function applySize() {
     const w = innerWidth, h = innerHeight, q = QUALITY[app.quality];
     renderer.setPixelRatio(pr);
@@ -147,21 +149,19 @@ async function boot() {
   }
   function resize() {
     pr = Math.min(devicePixelRatio, QUALITY[app.quality].maxPR);
+    budget.reset();
     applySize();
   }
   function adapt(dt) {
     const q = QUALITY[app.quality];
     perf.acc += dt; perf.frames++;
     if (perf.acc < 2 || document.hidden || photo.active) return;
-    const fps = perf.frames / perf.acc;
-    perf.acc = 0; perf.frames = 0;
+    const fps = perf.frames / perf.acc, busy = perf.busy / perf.frames;
+    perf.acc = perf.frames = perf.busy = 0;
     if (performance.now() < perf.cool) return;
-    const max = Math.min(devicePixelRatio, q.maxPR);
-    // ignore throttled background frame rates (a few fps): that's the browser, not the GPU
-    // (a phone holds 30 fps: it gives up pixels under 28 and takes them back over 40)
-    const goal = q.fps || 60, minPR = q.minPR || 0.7;
-    if (fps < goal * 0.8 && fps > 8 && pr > minPR) { pr = Math.max(minPR, pr - 0.15); applySize(); perf.cool = performance.now() + 3000; }
-    else if (fps > goal * (q.fps ? 1.35 : 0.97) && pr < max) { pr = Math.min(max, pr + 0.1); applySize(); perf.cool = performance.now() + 5000; }
+    const now = performance.now(), b = budget.next({ fps, busy, now, pr, min: q.minPR || 0.7, max: Math.min(devicePixelRatio, q.maxPR), goal: q.fps || 60, phone: !!q.fps });
+    if (b.pr !== pr) { pr = b.pr; applySize(); }
+    perf.cool = now + b.wait;
     app.fps = fps;
   }
   addEventListener('resize', resize);
@@ -362,6 +362,7 @@ async function boot() {
   let last = performance.now(), tickAcc = 0, saveAcc = 0;
   function frame(now) {
     requestAnimationFrame(frame);
+    const began = performance.now();
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
 
@@ -430,6 +431,11 @@ async function boot() {
       const tm = street ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
       if (renderer.toneMapping !== tm) renderer.toneMapping = tm;
       ink.uniforms.uAO.value = street && q.ao ? 1 : 0;
+      // wet ground mirrors the street where there is power to spare (phones keep the darkened asphalt and lamp pools)
+      ink.uniforms.uWet.value = street && q.ao ? app.earthView.osm.U.uWet.value : 0;
+      ink.uniforms.uSteps.value = app.quality === 'ultra' ? 24 : 16;
+      view.camera.updateMatrixWorld(); // (this frame's, or the puddles trail behind a fast car)
+      ink.uniforms.uV2W.value.copy(view.camera.matrixWorld);
       ink.uniforms.uProj.value.set(view.camera.projectionMatrix.elements[0], view.camera.projectionMatrix.elements[5]);
       // the street look: ink outlines and the punchy grade, eased in as you come down to the streets
       const sk = street ? 1 : 0;
@@ -457,7 +463,9 @@ async function boot() {
     const ev = app.earthView, earthOn = app.mode === 'earth';
     const near = onStreet && ev.life?.peds ? ev.life.peds.reduce((n, p) => n + (p.pos && p.pos.distanceToSquared(ev.camera.position) < 900 ? 1 : 0), 0) : 0;
     audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, Math.min(1, near / 14), earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0, dt);
+    audio.sea.set(earthOn ? ev.water.near.sea : 0, ev.water.beat());
     radio.update(dt, { on: title.active || (earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal), context: radioContext });
+    perf.busy += performance.now() - began;
     adapt(dt);
   }
   requestAnimationFrame(frame);

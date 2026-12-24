@@ -66,6 +66,10 @@ export const SanitizeShader = {
 // The same pass adds CONTACT SHADE (uAO > 0, a cheap horizon-style ambient occlusion from the depth buffer): a soft
 // lavender darkening where the street meets a wall, under kerbs and props, in window reveals. Runs on the HDR
 // scene, before bloom.
+// And WET GROUND (uWet > 0): the picture itself mirrored in level ground, marched through the same depth buffer, so
+// the real windows, signs and lamps down the street stand in the wet paving: clear in the puddles, drawn out into
+// soft streaks on the damp ground between. Only ground that asks for it does this: roads and paving write their alpha
+// as 2 to 3 (3 the hardest, smoothest); grass, sand, roofs, floors indoors and water stay at 1.
 export const InkShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -77,14 +81,52 @@ export const InkShader = {
     uInk: { value: new THREE.Color(0.11, 0.08, 0.2) }, // navy-violet, never black
     uAO: { value: 0 },
     uProj: { value: new THREE.Vector2(1, 1) }, // projectionMatrix [0][0], [1][1]
+    uWet: { value: 0 }, uSteps: { value: 20 },
+    uV2W: { value: new THREE.Matrix4() }, // camera.matrixWorld: puddles lie still in the world
     uDq: { value: 1 / 65536 }, // the depth buffer's step: creases finer than its noise aren't inked
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse, tDepth; uniform vec2 uRes; uniform float uNear, uFar, uAmt, uAO; uniform vec3 uInk; uniform vec2 uProj; uniform float uDq;
+    uniform sampler2D tDiffuse, tDepth; uniform vec2 uRes; uniform float uNear, uFar, uAmt, uAO; uniform vec3 uInk; uniform vec2 uProj; uniform float uDq; uniform float uWet; uniform int uSteps; uniform mat4 uV2W;
     varying vec2 vUv;
     float lz(vec2 uv) { float z = texture2D(tDepth, uv).x * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
     vec3 vpos(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0) / uProj * z, -z); }
+    float hh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
+    float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x), mix(hh(i + vec2(0, 1)), hh(i + vec2(1, 1)), f.x), f.y); }
+    // what a level mirror at P (view space) shows: rgb, and how sure it is in alpha
+    vec4 mirror(vec3 P, vec3 up, float rough) {
+      vec3 R = reflect(normalize(P), up);
+      float j = hh(gl_FragCoord.xy * 0.013 + 0.37);
+      float t = 0.25, last = 0.0;
+      for (int i = 0; i < 24; i++) {
+        if (i >= uSteps) break;
+        vec3 q = P + R * t;
+        if (q.z > -uNear) break;
+        vec2 uv = q.xy * uProj / -q.z * 0.5 + 0.5;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+        float d = -q.z - lz(uv), len = t - last;
+        if (d > 0.0 && d < 0.4 + len * 1.6) {
+          float a = last, b = t;
+          for (int k = 0; k < 5; k++) { // close in on where the ray went behind something
+            float m = (a + b) * 0.5; vec3 w = P + R * m;
+            uv = w.xy * uProj / -w.z * 0.5 + 0.5;
+            if (-w.z - lz(uv) > 0.0) b = m; else a = m;
+          }
+          vec2 e = smoothstep(vec2(0.0), vec2(0.08), uv) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - uv);
+          // damp ground draws its lights out up and down: an even blur of what the ray met (jittering the ray instead
+          // breaks a lamp into glitter), with the brightest held back so one hot pixel can't sparkle
+          vec3 s = vec3(0.0); float st = rough * 0.09, wt = 0.0;
+          for (int k = -3; k <= 3; k++) {
+            float g = exp(-float(k * k) * 0.16);
+            s += g * min(texture2D(tDiffuse, uv + vec2(0.0, (float(k) + (j - 0.5) * min(rough * 4.0, 1.0)) * st)).rgb, vec3(1.2)); wt += g;
+          }
+          return vec4(s / wt, e.x * e.y * (1.0 - smoothstep(0.7, 1.0, float(i) / float(uSteps))));
+        }
+        last = t; t = t * 1.32 + 0.12;
+      }
+      return vec4(0.0);
+    }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
       if (uAmt <= 0.0) { gl_FragColor = c; return; }
@@ -127,6 +169,24 @@ export const InkShader = {
         }
         occ = clamp(occ / 8.0 * 2.4, 0.0, 1.0) * uAO * (1.0 - smoothstep(60.0, 120.0, z0));
         col *= mix(vec3(1.0), vec3(0.62, 0.6, 0.74), occ);
+      }
+      float hard = clamp(c.a - 2.0, 0.0, 1.0), wetK = uWet * smoothstep(0.25, 0.45, uWet); // (a dry night's faint sheen isn't worth the march)
+      if (wetK > 0.0 && hard > 0.05 && z0 < 90.0) {
+        vec3 P = vpos(vUv, z0);
+        vec3 N = normalize(cross(vpos(vUv + vec2(px.x, 0.0), zr) - vpos(vUv - vec2(px.x, 0.0), zl), vpos(vUv + vec2(0.0, px.y), zu) - vpos(vUv - vec2(0.0, px.y), zd)));
+        vec3 up = vec3(uV2W[0].y, uV2W[1].y, uV2W[2].y); // the world's up, seen from the camera
+        // (streets climb: anything within ~12 degrees of level counts, and mirrors about its own slope)
+        float level = smoothstep(0.93, 0.985, dot(N, up)) * (1.0 - smoothstep(55.0, 90.0, z0));
+        if (level > 0.01) {
+          vec2 w = (uV2W * vec4(P, 1.0)).xz;
+          float pud = smoothstep(0.7 - 0.12 * uWet, 0.75 - 0.1 * uWet, vn(w * 0.16) * 0.65 + vn(w * 0.6) * 0.35) * smoothstep(0.25, 0.6, uWet) * smoothstep(0.3, 1.0, hard); // (the road shader's puddles; paving drains, and keeps its joints)
+          float cosV = max(dot(-normalize(P), up), 0.0);
+          float k = level * wetK * hard * mix(0.08 + 0.34 * pow(1.0 - cosV, 3.0), 0.3 + 0.6 * pow(1.0 - cosV, 2.0), pud);
+          // (about its own slope only where it really climbs: a flat street is draped in triangles a degree or so apart,
+          // and each mirrored its own piece of the city, cut off along its edges)
+          vec4 m = mirror(P, normalize(mix(up, N, 0.5 * smoothstep(0.035, 0.09, length(cross(N, up))))), mix(0.34, 0.03, pud));
+          col = mix(col, m.rgb, k * m.a);
+        }
       }
       // the line: a mild tinted ink that only ever darkens (lighter on dark surfaces, so night isn't a wireframe)
       float lum = dot(col, vec3(0.3, 0.59, 0.11));

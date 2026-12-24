@@ -86,7 +86,16 @@ export function ivyProto(kind, h, seed = 1) {
   const o = new THREE.Vector3(-2.5, kind === 'drape' ? -h : 0, 0), along = new THREE.Vector3(1, 0, 0), out = new THREE.Vector3(0, 0, 1);
   if (kind === 'drape') ivyDrape(B, R, { o, along, out, w: 5, h, reach: 0.9, size: 1.35, dense: 0.85 });
   else ivyClimb(B, R, { o, along, out, w: 5, h, cover: 1, size: 1.5, dense: 0.5 });
-  const g = B.geometry();
+  const g = B.geometry(), n = B.count, P = g.attributes.position.array, card = new Float32Array(n * 4);
+  // each leaf card's middle (x, y), half its size and whether it is a hanging strand, on all four of its corners: the
+  // street's material moves whole cards clear of the windows by them (osmShaders.js, ivyMaterial)
+  for (let i = 0; i + 3 < n; i += 4) {
+    const cx = (P[i * 3] + P[i * 3 + 6]) / 2, cy = (P[i * 3 + 1] + P[i * 3 + 7]) / 2;
+    const side = (a, b) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]);
+    const w = side(i, i + 1), h = side(i + 1, i + 2);
+    for (let k = i; k < i + 4; k++) card.set([cx, cy, Math.max(w, h) / 2, Math.abs(w - h) > 0.02 ? 1 : 0], k * 4);
+  }
+  g.setAttribute('aCard', new THREE.BufferAttribute(card, 4));
   g.computeBoundingBox(); g.computeBoundingSphere();
   return g;
 }

@@ -54,7 +54,8 @@ export function climate(lat, lon) {
   const asia = lon > 95 && lon < 150 && lat > 18 && lat < 50;
   const japan = lon > 128 && lon < 146.5 && lat > 30 && lat < 46;
   let c;
-  if (a > 66) c = 'tundra';
+  // (with the treeless islands of the cold seas: Iceland, the Faroes, southern Greenland, the Falklands, South Georgia)
+  if (a > 66 || (lat > 61 && lon > -56 && lon < -6) || (lat < -50 && lon > -62)) c = 'tundra';
   else if (a > 52) c = 'boreal';
   // deserts: the Sahara and Arabia, the US south-west and northern Mexico, inner Australia, the Atacama
   else if ((lat > 15 && lat < 32 && lon > -17 && lon < 60) || (lat > 23 && lat < 37 && lon > -118 && lon < -103) ||
@@ -93,19 +94,23 @@ export function speciesFor(ctx, elev, habitat, r, season = 0) {
   }
   // trees: none above the line; near it, only the hardy mountain conifers, stunted
   if (up > 1.0) return null;
+  // (the woods on the map of the treeless north are knee-high scrub for the most part)
+  if (ctx.c === 'tundra' && habitat !== 'street' && (r * 7) % 1 > 0.2) return null;
   const cherry = season > 0.05 ? 'cherry_bloom' : 'cherry_leaf';
   const mountain = up > 0.4 || (habitat === 'conifer' && up > 0.25);
   if (ctx.japan) {
-    if (mountain) return one([['fir', 4], ['pine_jp', 2], ['birch', up > 0.7 ? 1 : 0]]);
+    if (mountain && habitat !== 'street') return one([['fir', 4], ['pine_jp', 2], ['birch', up > 0.7 ? 1 : 0]]);
     if (habitat === 'street') return one([['zelkova', 3], ['ginkgo', 3], [cherry, 2.5], ['maple_jp', 0.6]]);
     if (habitat === 'park') return one([[cherry, 4], ['pine_jp', 2], ['maple_jp', 2], ['zelkova', 1.5], ['ginkgo', 1]]);
     if (habitat === 'conifer') return one([['pine_jp', 3], ['fir', 2]]);
     // woods and the wild: mixed broadleaf and pine in the lowlands, bamboo groves in the south
     return one([['zelkova', 2], ['oak', 2], ['pine_jp', 2.5], ['fir', 1 + up * 3], ['maple_jp', 0.4], ['bamboo', ctx.lat < 38 && up < 0.2 ? 1.2 : 0], [cherry, 0.5]]);
   }
+  // (never a fir on a street: its skirt of low branches hangs over the whole pavement and the road)
+  if (habitat === 'street' && (mountain || ctx.c === 'boreal' || ctx.c === 'tundra')) return one([['birch', 3], ['oak', ctx.c === 'tundra' ? 0 : 2], ['zelkova', ctx.c === 'tundra' ? 0 : 1]]);
   if (mountain) return one([['fir', 5], ['birch', ctx.c === 'boreal' || ctx.c === 'temperate' ? 1 : 0], ['pine_jp', ctx.asia ? 1 : 0]]);
   switch (ctx.c) {
-    case 'tundra': return one([['birch', 1], ['fir', 1]]);
+    case 'tundra': return one([['birch', 5], ['fir', 1]]);
     case 'boreal': return one([['fir', 4], ['birch', 3]]);
     case 'desert': return habitat === 'street' || habitat === 'park' ? one([['palm', 4], ['olive', 1]]) : one([['acacia', 1], ['palm', 0.4]]);
     case 'med': return habitat === 'street' ? one([['oak', 1], ['palm', 1.5], ['olive', 1], ['cypress', 0.6]]) : one([['olive', 3], ['cypress', 2], ['oak', 1.5], ['pine_jp', 0.8], ['palm', habitat === 'park' ? 1 : 0]]);
@@ -134,11 +139,14 @@ export function wildDensity(rgb, urban, elev, ctx, steep) {
     shrubs = 0.15 + forest * 0.2;
     grass = (1 - forest) * 2.5;
   } else if (r > b + 0.02) { // brown: dry ground
-    trees = ctx.c === 'savanna' ? 0.06 : 0.015;
-    shrubs = 0.3; grass = ctx.c === 'desert' ? 0.2 : 0.8;
+    // (open desert is bare: a tuft here and there)
+    const bare = ctx.c === 'desert';
+    trees = bare ? 0 : ctx.c === 'savanna' ? 0.06 : 0.015;
+    shrubs = bare ? 0.015 : 0.3; grass = bare ? 0.02 : 0.8;
   } else return null; // grey: rock, concrete, water's edge
   if (up > 0.85) { trees *= Math.max(0, (1.0 - up) / 0.15); grass *= 0.6; }
   if (up > 1.0) { shrubs *= 0.4; }
   trees *= 1 - steep * 0.6;
+  if (ctx.c === 'tundra') trees *= 0.06; // (dwarf birch in the hollows, no forest)
   return { trees, shrubs, grass };
 }
