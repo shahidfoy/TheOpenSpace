@@ -15,13 +15,24 @@ const colonnade = (w, d, nx, ny, r, h) => {
 // Brooklyn Bridge: its road's height over the river, and what stands on it: the towers' piers, the anchorages and the
 // wooden walkway over the traffic (it parts in two round each tower's middle pier)
 const brooklynRoad = (y) => (Math.abs(y) < 243.5 ? 41 - 5 * (y / 243.5) ** 2 : 36 - (Math.abs(y) - 243.5) * 0.032);
+const brooklynWalk = (y) => brooklynRoad(y) + 4.6 * Math.min(1, Math.max(0, (526 - Math.abs(y)) / 90)) + 0.12;
+// a strip from y0 to y1 in pieces short enough to step from one to the next: piece(middle, length, height there)
+const strip = (y0, y1, len, piece) => { const n = Math.ceil((y1 - y0) / len), l = (y1 - y0) / n; return Array.from({ length: n }, (_, i) => { const y = y0 + (i + 0.5) * l; return piece(y, l + 0.1, brooklynWalk(y)); }); };
+const WALK0 = 227.14, WALK1 = 263; // (either side of each tower, where the walkway parts and where it joins again)
 const brooklynSolid = [-1, 1].flatMap((s) => [
   [0, s * 243.5, 43, 16.6, 34], [0, s * 243.5, 6.2, 15, 77], [-17, s * 243.5, 8.9, 14, 77], [17, s * 243.5, 8.9, 14, 77], [0, s * 243.5, 43, 8.4, 84, 73],
-  [-4.85, s * 243.5, 3.3, 35, 40.7, 40.3], [4.85, s * 243.5, 3.3, 35, 40.7, 40.3], [0, s > 0 ? 570 : -558.5, 32, s > 0 ? 88 : 65, 23.4],
-]).concat(Array.from({ length: 88 }, (_, i) => {
-  const y = -526 + (i + 0.5) * 1052 / 88, z = brooklynRoad(y) + 4.6 * Math.min(1, (526 - Math.abs(y)) / 90) + 0.12;
-  return [0, y, 5.2, 12, z, z - 0.3];
-}).filter(([, y]) => Math.abs(Math.abs(y) - 243.5) > 14));
+  [0, s > 0 ? 570 : -558.5, 32, s > 0 ? 88 : 65, 23.4],
+  ...strip(WALK1, 526, 3, (y, l, z) => [0, s * y, 5.2, l, z, z - 0.3]),
+  ...[-4.85, 4.85].flatMap((x) => strip(WALK0, WALK1, 3, (y, l, z) => [x, s * y, 3.3, l, z, z - 0.3])),
+  ...[[WALK0, 236.1], [250.9, WALK1]].flatMap(([a, b]) => strip(a, b, 3, (y, l, z) => [0, s * y, 6.6, l, z, z - 0.3])),
+]).concat(strip(-WALK0, WALK0, 3, (y, l, z) => [0, y, 5.2, l, z, z - 0.3]));
+const brooklynRails = [-1, 1].flatMap((e) => {
+  const rail = (x, s = 1) => (y, l, z) => [e * x, s * y, 0.08, l, z + 1.2, z - 0.4];
+  return [...strip(-WALK0, WALK0, 6, rail(2.65)), ...[-1, 1].flatMap((s) => [
+    ...strip(WALK1, 526, 6, rail(2.65, s)), ...strip(WALK0, WALK1, 6, rail(6.45, s)),
+    ...[WALK0, WALK1].map((y) => [e * 4.6, s * y, 3.9, 0.08, brooklynWalk(y) + 1.2, brooklynWalk(y) - 0.4]),
+  ])];
+});
 
 // Manhattan Bridge: the height of its upper roads over the river. The subway's tracks run a deck lower, and the middle
 // road under those
@@ -128,6 +139,7 @@ export const LANDMARKS_WEST = [
   // x to the south-west, +y to Brooklyn
   { id: 'brooklyn', name: 'Brooklyn Bridge', lat: 40.705685, lon: -73.996345, clear: 1, also: [[-168, 176.2, 16], [168, -176.2, 16], [391, -412.5, 20], [-389.3, 406, 20], [447.7, -471.5, 12], [497.4, -521.8, 12]], heading: 136.4, foot: -2.8, far: 30000, flood: 0xffe2bc, lit: 0.5, kit,
     solid: brooklynSolid,
+    rails: brooklynRails,
     deck: { half: 600, wide: 13, h: brooklynRoad, walk: (y) => 4.5 * Math.min(1, Math.max(0, (526 - Math.abs(y)) / 90)) - 0.2 } },
   // +y to Brooklyn; the towers and the anchorages on their own footprints
   { id: 'manhattan', name: 'Manhattan Bridge', lat: 40.706964, lon: -73.990463, clear: 1, also: [[-86.7, 205.7, 8], [86.7, -205.7, 8], [184.3, -437.3, 8], [-184.1, 436.8, 8], [200.2, -419.6, 5], [162, -436, 5], [-161.8, 435.7, 5], [-199.2, 418.8, 5]], heading: 157.15, foot: -2.8, far: 30000, flood: 0xbcd8ff, lit: 0.5, kit,
