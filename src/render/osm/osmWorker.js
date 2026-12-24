@@ -125,6 +125,55 @@ function streetIndex(layer, S) {
     },
   };
 }
+// WHICH OUTLINES ARE CHURCHES: ring → { kind, stained, colour, hash }, one entry shared by all the parts of one. A house
+// of worship on the map is a point, and in a big city it is as often a chapel in an office tower or a hall over a shop as a
+// building of its own. So an outline with one inside counts only if nothing on it is taller than a nave but a slender tower
+// or a dome, and only what stands on that outline goes with it. In Europe a tall slender tower with nothing as high beside it
+// (a town hall's, a city gate's) is old stone too; and what clings to its foot is of a piece with it.
+function findChurches(parts, worship, shops, region, k) {
+  const out = new Map(), C = 48, cells = new Map(), eu = region.eu;
+  for (const q of parts) { const key = Math.floor(q.x / C) * 4096 + Math.floor(q.z / C), c = cells.get(key); if (c) c.push(q); else cells.set(key, [q]); }
+  const near = (x, z, r) => {
+    const l = [];
+    for (let i = Math.floor((x - r) / C); i <= Math.floor((x + r) / C); i++) for (let j = Math.floor((z - r) / C); j <= Math.floor((z + r) / C); j++) for (const q of cells.get(i * 4096 + j) || []) if (Math.hypot(q.x - x, q.z - z) < r) l.push(q);
+    return l;
+  };
+  const inRing = (r, x, z) => ringHas(r, x / k, z / k);
+  const entry = (q, kind, stained) => ({ kind, stained, colour: q.colour, hash: (Math.round(q.x * 7) * 73856093 ^ Math.round(q.z * 7) * 19349663) >>> 0 });
+  for (const w of worship) {
+    for (const F of near(w.x, w.z, 90).sort((a, b) => b.area - a.area)) {
+      if (F.m > 0 || F.area > 15000 || out.has(F.ring) || !inRing(F.ring, w.x, w.z)) continue;
+      const on = near(F.x, F.z, 90).filter((q) => q !== F && inRing(F.ring, q.x, q.z));
+      const inside = shops.reduce((n, s) => n + (Math.abs(s.x - F.x) < 90 && Math.abs(s.z - F.z) < 90 && inRing(F.ring, s.x, s.z) ? 1 : 0), 0);
+      // (a nave: the corners of an apse and transepts set a tall one apart from an office outside Europe)
+      const nave = (q) => q.h <= 35 || (eu ? q.h <= 65 : !region.asia && q.h <= 46 && q.ring.length > 12);
+      const tower = (q) => q.hide || nave(q) || (!region.asia && F.area > 300 && (q.area < 150 || (eu && (q.area < 260 || q.area < Math.min(2500, F.area * 0.4)))));
+      const itself = F.hide || nave(F) || (eu && (F.area < 260 || (F.ring.length > 24 && F.h < 160)));
+      if (!itself || !on.every(tower) || inside >= (F.area < 600 ? 1 : 3)) continue;
+      // (whole: one outline and one height, that of its dome or its tower: the nave's is guessed)
+      const e = { ...entry(F, w.flat ? 2 : 1, !w.flat), whole: !F.hide && !on.length };
+      out.set(F.ring, e);
+      for (const q of on) out.set(q.ring, e);
+    }
+  }
+  if (eu) for (const q of parts) {
+    if (q.area >= 150 || q.h < 28 || out.has(q.ring) || (q.area < 80 && q.ring.length > 12 && !(q.m > 0))) continue; // (small, round and from the ground up: a factory chimney)
+    const by = near(q.x, q.z, 60);
+    if (by.some((o) => o.area >= 150 && o.h > q.h * 0.7 && !out.has(o.ring))) continue;
+    // the whole column: its stages, turrets and oriels, in the stone of the lowest
+    const col = by.filter((o) => o.area < 150 && !out.has(o.ring) && (o === q || o.ring.some((v) => near1(q.ring, v)) || inRing(q.ring, o.x, o.z) || inRing(o.ring, q.x, q.z)));
+    const foot = col.reduce((a, o) => (o.area > 80 && o.m < a.m ? o : a), q), e = entry(foot, 1, false);
+    for (const o of col) out.set(o.ring, e);
+  }
+  // (within a couple of metres of a ring's corners' box)
+  function near1(r, v) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of r) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    const g = 0.5 / k;
+    return v.x > x0 - g && v.x < x1 + g && v.y > y0 - g && v.y < y1 + g;
+  }
+  return out;
+}
 function buildings(layer, S, region, pois, skip = [], streets = null, worship = []) {
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
@@ -151,24 +200,30 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
   };
   // shops by position, matched to the building they stand in
   const shopAt = pois.map((p) => ({ ...p, used: false }));
-  // the raised parts of mapped buildings (a tower's upper stages): what stands under one gets no spire of its own
-  const raised = [], grounded = [];
+  // every outline first, on its own: which are churches, and what stands on what, can't be told one at a time
+  const geoms = [], parts = [];
   for (let f = 0; f < layer.length; f++) {
-    const feat = layer.feature(f), m = +feat.properties.render_min_height || 0;
-    if (!feat.properties.hide_3d) for (const r of feat.loadGeometry()) if (r.length > 3) {
+    const feat = layer.feature(f), q = feat.properties, m = +q.render_min_height || 0;
+    const rings = geoms[f] = feat.loadGeometry();
+    let neg;
+    for (const r of rings) {
+      const a = r.length > 3 ? ringArea(r) : 0;
+      if (a === 0 || (neg ??= a < 0) !== a < 0) continue;
       let x = 0, z = 0;
       for (let i = 1; i < r.length; i++) { x += r[i].x; z += r[i].y; }
-      (m > 0 ? raised : grounded).push([(x * k) / (r.length - 1), (z * k) / (r.length - 1), m, +feat.properties.render_height || 0]);
+      parts.push({ ring: r, x: (x * k) / (r.length - 1), z: (z * k) / (r.length - 1), m, h: +q.render_height || 0, area: (Math.abs(a) * k * k) / 2, hide: !!q.hide_3d, colour: q.colour });
     }
   }
+  const raised = parts.filter((q) => q.m > 0 && !q.hide), grounded = parts.filter((q) => !(q.m > 0) && !q.hide);
   const standsUnder = (r, h) => {
-    const on = (q) => ringHas(r, q[0] / k, q[1] / k);
-    return raised.some((q) => Math.abs(q[2] - h) < 1.5 && on(q)) && !raised.some((q) => q[2] < h - 3 && q[3] > h - 3 && on(q)) && !grounded.some((q) => q[3] > h - 3 && on(q));
+    const on = (q) => ringHas(r, q.x / k, q.z / k);
+    return raised.some((q) => Math.abs(q.m - h) < 1.5 && on(q)) && !raised.some((q) => q.m < h - 3 && q.h > h - 3 && on(q)) && !grounded.some((q) => q.h > h - 3 && on(q));
   };
+  const churches = findChurches(parts, worship, shopAt, region, k);
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
     const p = feat.properties;
-    const rings = feat.loadGeometry();
+    const rings = geoms[f];
     // (hidden, as its parts stand in for it. But where a part begins right at its roof and none is mapped under that, it
     // is the bottom of the tower itself: without it the top hung in the air)
     if (p.hide_3d && !(+p.render_height > 12 && standsUnder(rings[0], +p.render_height))) continue;
@@ -205,16 +260,10 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
       let h = +p.render_height || 0;
       const minH = +p.render_min_height || 0;
       if (h <= 5.01 && minH === 0) h = area < 260 ? 6 + R() * 2.5 : area < 1500 ? 9 + Math.floor(R() * 4) * 3 : 8 + R() * 5;
-      // a church (or another house of worship), and in Europe any tall slender tower, a town hall's or a city gate's: old
-      // stone with lancet windows, a tiled roof and a spire. By their height alone they came out as glass office towers
-      let church = 0; // 2: with a flat roof (a mosque)
+      // a church, a mosque or an old European tower: stone, whatever its height says (findChurches)
       const px = cx * k, pz = cy * k;
-      for (const w of worship) {
-        const d = Math.hypot(w.x - px, w.z - pz);
-        if (d < 45 && (minH > 0 || (area < 260 && h >= 22)) || (minH === 0 && d < 90 && ringHas(outer, w.x / k, w.z / k))) { church = w.flat ? 2 : 1; break; }
-      }
-      if (!church && region.eu && area < 150 && h >= 28) church = 1;
-      if (church && minH === 0 && area > 200) { // (one block mapped as high as its dome or tower: the nave's height instead)
+      const ch = churches.get(outer), church = ch ? ch.kind : 0; // 1: tiled roof and spire, 2: flat roof
+      if (church && minH === 0 && area > 200 && (ch.whole || +p.render_height <= 5.01)) { // (one block mapped as high as its dome or tower: the nave's height instead)
         if (+p.render_height <= 5.01) h = 7 + Math.min(9, Math.sqrt(area) * 0.25);
         else if (area > 600) h = Math.min(h, 14 + Math.sqrt(area) * 0.5);
       }
@@ -235,9 +284,9 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
       const pal = (style === 6 && region.uk && REGION_WALLS.uk6) || (style === 6 && region.americas && REGION_WALLS.ny6)
         || (asia && (style === 2 || style === 3 || (style === 1 && h < 45)) && REGION_WALLS.asia)
         || (style === 7 && !region.fr && (region.south ? REGION_WALLS.south7 : REGION_WALLS.north7)) || WALLS[style];
-      let c = hexRGB(p.colour);
+      let c = hexRGB(ch ? ch.colour : p.colour);
       if (c) c = lin(c.map((v) => v * 0.8 + 0.2)); // OSM colour, lifted into the pastel range
-      else c = pal[hash % pal.length];
+      else c = pal[(ch ? ch.hash : hash) % pal.length]; // (all of one church in one stone)
       const P = [];
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       for (let i = 0; i < outer.length - 1; i++) {
@@ -266,7 +315,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
       const mansard = nave || (style === 7 && !rect && minH === 0 && h > 9 && area > 60);
       // a tower's spire, within its mapped height, unless another stage of the tower stands on it
       let spire = 0;
-      if (church === 1 && !rect && !nave && poly.length === 1 && h > 14 && h - minH > 2 && !raised.some((q) => q[2] > h - 5 && q[2] < h + 5 && inPoly(q[0], q[1], P))) {
+      if (church === 1 && !rect && !nave && poly.length === 1 && h > 14 && h - minH > 2 && !raised.some((q) => q.m > h - 5 && q.m < h + 5 && inPoly(q.x, q.z, P))) {
         spire = Math.min(Math.sqrt(area) * 1.6, (h - minH) * 0.5, 20);
         h -= spire;
       }
@@ -289,7 +338,8 @@ function buildings(layer, S, region, pois, skip = [], streets = null, worship = 
       const flags = (shopFloor ? 2 : 0) + (style === 6 && region.americas && h > 9 && R() < 0.75 ? 4 : 0)
         + (asia && midrise && h < 45 && hb(3) < 0.45 ? 8 : 0)
         + (midrise && hb(7) < (asia ? (shop ? 0.75 : 0.45) : 0.25) ? 16 : 0)
-        + ((style === 2 || style === 3) && hb(11) < (asia ? 0.5 : 0.2) ? 32 : 0);
+        + ((style === 2 || style === 3) && hb(11) < (asia ? 0.5 : 0.2) ? 32 : 0)
+        + (church && !ch.stained ? 128 : 0);
       // (its ground floor gets 3D shopfronts, their fascia box 0.46 m out: facadeKit.js)
       const front = !!shopFloor && (style === 1 || (h < 70 && (style === 2 || style === 3 || style === 6)) || (style === 4 && asia));
       const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
@@ -2506,7 +2556,8 @@ self.onmessage = async (e) => {
     const P = vt.layers.poi, k = S / EXT;
     if (P) for (let i = 0; i < P.length; i++) {
       const f = P.feature(i), p = f.properties;
-      if (p.class === 'place_of_worship' && f.type === 1 && (!region.asia || p.subclass === 'christian')) { // (temples and shrines aren't churches)
+      // (a synagogue, a temple or a shrine isn't a church; one whose faith isn't mapped is taken for one, but not in Asia)
+      if (p.class === 'place_of_worship' && f.type === 1 && (p.subclass === 'christian' || (!region.asia && (p.subclass === 'muslim' || !p.subclass || p.subclass === 'place_of_worship')))) {
         const g = f.loadGeometry()[0][0];
         worship.push({ x: g.x * k, z: g.y * k, flat: p.subclass === 'muslim' });
       }

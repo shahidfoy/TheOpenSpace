@@ -733,6 +733,7 @@ void facade(inout vec3 alb) {
     vec3 pane = mix(vec3(0.12, 0.16, 0.26), accent(hh(floor(lq) + id) * 4.0) * 0.42, 0.5 * (1.0 - smoothstep(0.3, 0.9, max(lw.x, lw.y))));
     float lead = max(band(fract(lq.x), 0.0, 0.1, lw.x), band(fract(lq.y), 0.0, 0.07, lw.y)) * (1.0 - smoothstep(0.2, 0.7, max(lw.x, lw.y)));
     pane = mix(pane, vec3(0.06, 0.06, 0.08), max(lead, band(c.x, 0.5, 0.012, w.x)));
+    if (mod(floor(fl / 128.0), 2.0) > 0.5) pane = mix(vec3(0.16, 0.19, 0.23), vec3(0.06, 0.06, 0.08), lead); // (a town hall's tower, a mosque: plain leaded glass)
     detail = mix(detail, pane, win);
     gw *= 1.0 - win;
     stained = pow(pane * 1.6, vec3(2.2)) * vec3(1.0, 0.85, 0.65) * win * uNight * 0.8 * (1.0 - far);
