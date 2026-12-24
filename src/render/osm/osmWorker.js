@@ -1053,19 +1053,23 @@ function roads(layer, S, region, dense, bgrid, outlines) {
   if (dense) for (const [p, spec, geom] of feats) {
     if (spec[1] !== 0 || p.brunnel === 'bridge') continue;
     const cl = spec[2], hw0 = spec[0] * rampK(p);
-    const r = hw0 + (cl >= 2 && cl <= 5 ? (cl <= 3 ? 3.2 : 2.4) : 0) + 0.6;
+    const paved = cl >= 2 && cl <= 5, r0 = hw0 + (paved ? (cl <= 3 ? 3.2 : 2.4) : 0) + 0.6;
+    // (a mapped sidewalk runs beside its street, and where the real street is wider than ours it lay outside our
+    // pavement: a second pavement along the first with a trench between them. Along the street it is covered further out)
+    const r = r0 + (paved && !p.ramp ? 3.5 : 0);
     for (const line of geom) for (let i = 1; i < line.length; i++) {
       const ax = line[i - 1].x * k, az = line[i - 1].y * k, bx = line[i].x * k, bz = line[i].y * k;
-      const seg = [ax, az, bx, bz, r];
+      const seg = [ax, az, bx, bz, r0, r];
       for (let cx = Math.floor((Math.min(ax, bx) - r) / CC); cx <= Math.floor((Math.max(ax, bx) + r) / CC); cx++)
         for (let cz = Math.floor((Math.min(az, bz) - r) / CC); cz <= Math.floor((Math.max(az, bz) + r) / CC); cz++) {
           const kk = cx + ',' + cz; let a = cover.get(kk); if (!a) cover.set(kk, (a = [])); a.push(seg);
         }
     }
   }
-  const covered = (x, z) => {
-    for (const [ax, az, bx, bz, r] of cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
+  const covered = (x, z, px, pz) => { // (px, pz: which way the path runs there, a unit vector)
+    for (const [ax, az, bx, bz, r0, r1] of cover.get(Math.floor(x / CC) + ',' + Math.floor(z / CC)) || []) {
       const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+      const r = Math.abs(px * dx + pz * dz) > 0.94 * Math.sqrt(L2) ? r1 : r0;
       if ((ax + dx * u - x) ** 2 + (az + dz * u - z) ** 2 < r * r) return true;
     }
     for (const [P, x0, z0, x1, z1] of plazas) if (x > x0 && x < x1 && z > z0 && z < z1 && inPoly(x, z, P)) return true;
@@ -1076,17 +1080,24 @@ function roads(layer, S, region, dense, bgrid, outlines) {
     const out = [];
     for (const line of geom) {
       let run = [];
-      const flush = () => { if (run.length >= 2) out.push(run); run = []; };
+      // (a scrap under 4 m left between two streets or by a corner isn't a path)
+      const flush = () => {
+        let len = 0;
+        for (let i = 1; i < run.length; i++) len += Math.hypot(run[i].x - run[i - 1].x, run[i].y - run[i - 1].y) * k;
+        if (run.length >= 2 && (len > 4 || run.length === line.length)) out.push(run);
+        run = [];
+      };
+      const dir = (i) => { const a = line[Math.max(0, i - 1)], b = line[Math.max(1, i)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return [(b.x - a.x) / l, (b.y - a.y) / l]; };
       for (let i = 0; i < line.length; i++) {
-        const q = line[i];
+        const q = line[i], [px, pz] = dir(i);
         if (i) {
           const a = line[i - 1], n = Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) * k / 3);
           for (let j = 1; j < n; j++) {
             const x = a.x + ((q.x - a.x) * j) / n, y = a.y + ((q.y - a.y) * j) / n;
-            if (covered(x * k, y * k)) flush(); else run.push({ x, y });
+            if (covered(x * k, y * k, px, pz)) flush(); else run.push({ x, y });
           }
         }
-        if (covered(q.x * k, q.y * k)) flush(); else run.push(q);
+        if (covered(q.x * k, q.y * k, px, pz)) flush(); else run.push(q);
       }
       flush();
     }
