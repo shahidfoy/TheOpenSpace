@@ -419,7 +419,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
           for (let j = 0; j < nCh && ring0.length > 2; j++) {
             const q = ring0[Math.floor(R() * ring0.length)], q2 = ring0[(ring0.indexOf(q) + 1) % ring0.length];
             const t = R(), px = q[0] + (q2[0] - q[0]) * t, pz = q[1] + (q2[1] - q[1]) * t;
-            box(px, roofH - 0.2, pz, 0.7 + R() * 1.4, 1.3 + R() * 0.8, 0.5, CHIMNEY, 23);
+            box(px, roofH - 0.2, pz, 0.7 + R() * 1.4, 1.3 + R() * 0.8, 0.5, CHIMNEY, 23, Math.atan2(-(q2[1] - q[1]), q2[0] - q[0])); // (square to the wall it rises over)
           }
         } else for (let ri = 0; ri < poly.length; ri++) {
           if (ri) holes.push(flat.length / 2);
@@ -449,7 +449,7 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
             const ti = Math.floor(R() * (tri.length / 3)) * 3;
             const px = (flat[tri[ti] * 2] + flat[tri[ti + 1] * 2] + flat[tri[ti + 2] * 2]) / 3, pz = (flat[tri[ti] * 2 + 1] + flat[tri[ti + 1] * 2 + 1] + flat[tri[ti + 2] * 2 + 1]) / 3;
             const sx = 1.2 + R() * (j ? 2 : 3.5), sz = 1.2 + R() * (j ? 2 : 3.5), sy = j ? 0.9 + R() * 1.1 : 2.4;
-            if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * (sx / 2 + 0.6), pz + v * (sz / 2 + 0.6), P))) continue;
+            if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * (sx / 2 + 0.6) * ec + v * (sz / 2 + 0.6) * es, pz - u * (sx / 2 + 0.6) * es + v * (sz / 2 + 0.6) * ec, P))) continue;
             // (the kit's unit is 3.4 x 1.1 m; it stands only where all of it is on the roof)
             if (j && [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([u, v]) => inPoly(px + u * 1.9 * ec + v * 0.75 * es, pz - u * 1.9 * es + v * 0.75 * ec, P))) roofItems.push(35, px, pz, ea, h, b);
             else box(px, h, pz, sx, sy, sz, j ? lin([0.82, 0.83, 0.84]) : c.map((v) => v * 0.85), j ? 22 : 23);
@@ -491,14 +491,17 @@ function buildings(layer, S, region, pois, skip = [], streets = null) {
           }
         }
       }
-      function box(x, y, z, sx, sy, sz, color, st) {
-        const X0 = x - sx / 2, X1 = x + sx / 2, Z0 = z - sz / 2, Z1 = z + sz / 2, Y1 = y + sy;
-        const f4 = [st, 0, y + sy, 1];
-        quad([X0, Y1, Z1], [X1, Y1, Z1], [X1, Y1, Z0], [X0, Y1, Z0], [0, 1, 0], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
-        quad([X0, y, Z1], [X1, y, Z1], [X1, Y1, Z1], [X0, Y1, Z1], [0, 0, 1], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
-        quad([X1, y, Z0], [X0, y, Z0], [X0, Y1, Z0], [X1, Y1, Z0], [0, 0, -1], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
-        quad([X1, y, Z1], [X1, y, Z0], [X1, Y1, Z0], [X1, Y1, Z1], [1, 0, 0], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
-        quad([X0, y, Z0], [X0, y, Z1], [X0, Y1, Z1], [X0, Y1, Z0], [-1, 0, 0], color, f4, [0, 0, 1, 0, 1, 1, 0, 1], roofs);
+      // (ang: turned about its middle; the stair housing, style 27, is laid out in metres, its door on one side)
+      function box(x, y, z, sx, sy, sz, color, st, ang = 0) {
+        const X0 = x - sx / 2, X1 = x + sx / 2, Z0 = z - sz / 2, Z1 = z + sz / 2, Y1 = y + sy, ca = Math.cos(ang), sa = Math.sin(ang);
+        const T = ([px, py, pz]) => [x + (px - x) * ca + (pz - z) * sa, py, z - (px - x) * sa + (pz - z) * ca];
+        const side = (a, b2, c2, d, n, w, door = 0) => quad(T(a), T(b2), T(c2), T(d), [n[0] * ca + n[2] * sa, n[1], -n[0] * sa + n[2] * ca], color, [st, st === 27 ? door : 0, y + sy, 1],
+          st === 27 && w ? [-w / 2, 0, w / 2, 0, w / 2, sy, -w / 2, sy] : [0, 0, 1, 0, 1, 1, 0, 1], roofs);
+        side([X0, Y1, Z1], [X1, Y1, Z1], [X1, Y1, Z0], [X0, Y1, Z0], [0, 1, 0], 0);
+        side([X0, y, Z1], [X1, y, Z1], [X1, Y1, Z1], [X0, Y1, Z1], [0, 0, 1], sx, 1);
+        side([X1, y, Z0], [X0, y, Z0], [X0, Y1, Z0], [X1, Y1, Z0], [0, 0, -1], sx);
+        side([X1, y, Z1], [X1, y, Z0], [X1, Y1, Z0], [X1, Y1, Z1], [1, 0, 0], sz);
+        side([X0, y, Z0], [X0, y, Z1], [X0, Y1, Z1], [X0, Y1, Z0], [-1, 0, 0], sz);
       }
     }
   }

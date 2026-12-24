@@ -367,6 +367,16 @@ void facade(inout vec3 alb) {
       float lv = vPw.y / 0.35;
       alb *= 0.82 + 0.22 * smoothstep(0.35, 0.65, fract(lv)) * (1.0 - smoothstep(0.1, 0.5, fwidth(lv)));
       alb *= 1.0 - 0.3 * band(fract(vFUv.x), 0.5, 0.03, fwidth(vFUv.x)); // mullions every bay
+    } else if (st > 26.5 && st < 27.5) { // the stair housing on a flat roof: a coping round its top, a steel door on one side
+      vec2 hq = vFUv, hw = max(fwidth(hq), vec2(1e-4));
+      alb *= 0.92 + 0.1 * vn(hq * 1.7);
+      alb *= 1.0 - 0.35 * band(hq.y, 2.13, 0.06, hw.y);
+      alb = mix(alb, min(alb * 1.2 + 0.03, vec3(1.0)), smoothstep(2.16 - hw.y, 2.16 + hw.y, hq.y));
+      if (seed > 0.5) {
+        alb = mix(alb, vec3(0.6), box2(hq, vec2(-0.53, 0.0), vec2(0.53, 2.02), hw));
+        alb = mix(alb, vec3(0.16, 0.2, 0.23), box2(hq, vec2(-0.45, 0.06), vec2(0.45, 1.95), hw));
+        alb = mix(alb, vec3(0.6), box2(hq, vec2(0.28, 0.95), vec2(0.36, 1.15), hw));
+      }
     } else if (st > 23.5 && st < 24.5) { // zinc mansard: standing seams and a dormer window in every bay
       vec2 c = vec2(fract(vFUv.x), vFUv.y);
       vec2 w = max(fwidth(vec2(vFUv.x, vFUv.y)), vec2(1e-4));
@@ -1310,8 +1320,9 @@ void ivyClear(inout vec3 p) {
   float cx = fract(u), off = cx - floor(cx + 0.5), pier = ax * bw; // (off: from the middle of the nearest pier, in bays)
   float dy = cy > by ? min((cy - by) * yh, (1.0 - cy + ay) * fh) : cy < ay ? (ay - cy) * yh : 0.0;
   bool foot = shop > 0.5 && vg < G + 0.3;
-  if (aCard.w > 0.5 || foot) { // (a strand hangs whole: it is there or it isn't)
-    if (foot || abs(off) * bw > pier + 0.05) p = vec3(aCard.xy, 0.0);
+  if (aWall2.x > H - 0.1 || foot) { // (a hanging vine keeps its line: each strand is there or it isn't)
+    if (foot || aCard.w < 0.5 || abs(off) * bw > max(pier - 0.2, 0.15)) p = vec3(aCard.xy, 0.0);
+    p.x += slip;
     return;
   }
   float d = max(dy, pier - abs(off) * bw), move = 0.0;
