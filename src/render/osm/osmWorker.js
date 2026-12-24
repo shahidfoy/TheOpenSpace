@@ -2,6 +2,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import earcut from 'earcut';
 import { railways } from './railWorker.js';
+import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
@@ -988,7 +989,7 @@ function passTunnels(layer, k) {
 // Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
-function roads(layer, S, region, dense, bgrid, outlines) {
+function roads(layer, S, region, dense, bgrid, outlines, water) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
   // the road always wins where they overlap (no z-fighting on the draped ribbons)
@@ -1092,16 +1093,27 @@ function roads(layer, S, region, dense, bgrid, outlines) {
         run = [];
       };
       const dir = (i) => { const a = line[Math.max(0, i - 1)], b = line[Math.max(1, i)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return [(b.x - a.x) / l, (b.y - a.y) / l]; };
+      // (cut where it really meets the pavement or the square, and a hand's breadth in under it: cut at the last of these
+      // 3 m steps, it stopped short, with a strip of bare ground before the pavement it leads to)
+      let last = null;
+      const edge = (a, b, px, pz) => { // (a in the open, b covered)
+        for (let q = 0; q < 5; q++) { const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (covered(x * k, y * k, px, pz)) b = { x, y }; else a = { x, y }; }
+        const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        return { x: b.x + (b.x - a.x) / l * 0.2 / k, y: b.y + (b.y - a.y) / l * 0.2 / k };
+      };
+      const add = (x, y, px, pz, q = { x, y }) => {
+        const c = covered(x * k, y * k, px, pz);
+        if (last && c !== last.c) run.push(c ? edge(last.q, q, px, pz) : edge(q, last.q, px, pz));
+        if (c) flush(); else run.push(q);
+        last = { q, c };
+      };
       for (let i = 0; i < line.length; i++) {
         const q = line[i], [px, pz] = dir(i);
         if (i) {
           const a = line[i - 1], n = Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) * k / 3);
-          for (let j = 1; j < n; j++) {
-            const x = a.x + ((q.x - a.x) * j) / n, y = a.y + ((q.y - a.y) * j) / n;
-            if (covered(x * k, y * k, px, pz)) flush(); else run.push({ x, y });
-          }
+          for (let j = 1; j < n; j++) add(a.x + ((q.x - a.x) * j) / n, a.y + ((q.y - a.y) * j) / n, px, pz);
         }
-        if (covered(q.x * k, q.y * k, px, pz)) flush(); else run.push(q);
+        add(q.x, q.y, px, pz, q);
       }
       flush();
     }
@@ -1447,6 +1459,20 @@ function roads(layer, S, region, dense, bgrid, outlines) {
       // city streets: a vertex where the raised kerb starts dropping for the crossing, and one where it meets the road
       // (KERB_DROP), so the dropped kerb is a short ramp rather than a slope over a whole 16 m segment
       if (city) for (const J of jx) for (const d of KERB_DROP) { if (J.s > 0.1) insertAt(J.s - d - (J.cB - 5)); if (J.s < total - 0.1) insertAt(J.s + d + (J.cF - 5)); }
+      // by the water a pavement's back is a quay wall (osmLayer.js setAprons): points where its edge meets the water and
+      // leaves it, or the wall ran on along dry land to the next point, up to 16 m away
+      if (water && !bridge && (walked || kd === 2)) {
+        const cuts = [], o = walked ? hw + sw + BACK : hw + PATH_EDGE, wet = (x, z) => wetAt(water, x / S, z / S);
+        for (const sd of [o, -o]) for (let i = 1, was = null; i < n; i++) {
+          const L = run[i] - run[i - 1] || 1, dx = (pts[i * 2] - pts[i * 2 - 2]) / L, dz = (pts[i * 2 + 1] - pts[i * 2 - 1]) / L, m = Math.max(1, Math.ceil(L));
+          for (let q = 0; q < m; q++) {
+            const d = (L * q) / m, is = wet(pts[i * 2 - 2] + dx * d - dz * sd, pts[i * 2 - 1] + dz * d + dx * sd);
+            if (was !== null && is !== was) cuts.push(run[i - 1] + d - 1, run[i - 1] + d);
+            was = is;
+          }
+        }
+        for (const d of cuts) insertAt(d);
+      }
       // where other carriageways lie across it, metre by metre: how far in from each edge (its paint stops there)
       // and whether each sidewalk is on another road; vertices go in where that changes, so it is drawn sharp
       let prof = null;
@@ -2434,7 +2460,6 @@ const FOOD = new Set(['cafe', 'restaurant', 'fast_food', 'bar', 'pub', 'bakery',
 // nearest shore (0.5 m per step, up to 127 m: depth, foam and waves follow it), B the kind of water (255 sea, 170
 // river / lake / dock, 85 swimming pool). Null when the tile has none. Culverts (brunnel=tunnel) and seasonal water
 // are left out. See water/earthWater.js
-const WM = 256;
 function waterMask(layer, S) {
   if (!layer) return null;
   const SS = WM * 2, sub = new Uint8Array(SS * SS), cls = new Uint8Array(WM * WM);
@@ -2612,8 +2637,8 @@ self.onmessage = async (e) => {
     const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, region.asia || region.fr || region.nyc || region.uk ? streetIndex(vt.layers.transportation, S) : null) : null;
     const b = B?.out || null;
     const dense = (b?.count || 0) > 250;
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || []) : null;
     const water = waterMask(vt.layers.water, S);
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water) : null;
     if (rd) greenery([
       [vt.layers.park, (p) => (p.class === 'nature_reserve' || p.class === 'protected_area' ? 0 : 95)],
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],

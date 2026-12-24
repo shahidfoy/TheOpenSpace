@@ -8,6 +8,7 @@ import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray } from './meshCells.js';
+import { wetAt } from './waterMask.js';
 import { gpuOnlyAll, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
@@ -267,8 +268,8 @@ export class OsmLayer {
   *setAprons(t, rd, pos, S) {
     const A = rd.apron;
     if (!A) return;
-    const gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S), M = t.data.water, WM = 256; // (the water mask's size: osmWorker.js)
-    const wet = (x, z) => { const i = Math.floor(x / S * WM), k = Math.floor(z / S * WM); return !!M && i >= 0 && k >= 0 && i < WM && k < WM && M[(k * WM + i) * 4] > 100; };
+    const gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S);
+    const wet = (x, z) => wetAt(t.data.water, x / S, z / S);
     // by a canal, or over a drop, it isn't a slope but a wall, straight down from the edge (sloping, the whole pavement
     // tipped into the water). The feet on either side are walls too, or the wall ends in a wedge with a hole beside it
     const wall = new Uint8Array(rd.kind.length); // (how far under the ground its foot goes, in half metres)
@@ -281,7 +282,9 @@ export class OsmLayer {
     const by = wall.slice(), quay = new Set();
     for (let j = 0; j < A.length; j += 3) {
       const f = A[j], p = A[j + 2];
-      by[f] = Math.max(by[f], wall[p]); by[p] = Math.max(by[p], wall[f]);
+      // (a quay's only next to it: the worker puts points where the water starts)
+      const far = (pos[f * 3] - pos[p * 3]) ** 2 + (pos[f * 3 + 2] - pos[p * 3 + 2]) ** 2 > 9, a = far && wall[p] > 1 ? 0 : wall[p], b = far && wall[f] > 1 ? 0 : wall[f];
+      by[f] = Math.max(by[f], a); by[p] = Math.max(by[p], b);
     }
     for (let j = 0; j < A.length; j += 3) {
       if (j % 1536 === 1533) yield;
