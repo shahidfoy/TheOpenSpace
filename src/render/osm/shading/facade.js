@@ -345,7 +345,12 @@ void facade(inout vec3 alb) {
   vec3 lampC = lr < 0.5 ? vec3(1.0, 0.8, 0.58) : lr < 0.96 ? mix(vec3(0.82, 0.88, 0.96), vec3(1.0, 0.92, 0.8), hh(rid + 4.2)) : mix(accent(lr * 7.0), vec3(1.0), 0.45);
   if (office) lampC = mix(vec3(0.9, 0.95, 1.0), vec3(1.0, 0.93, 0.82), step(0.65, lr));
   // (a shop's lamps are in its picture. After dark some have gone home with the shutter still up: a night light left on)
-  if (shopG) { lampC = vec3(0.93, 0.86, 0.78); on = mix(1.0, step(mix(0.05, 0.02, lively ? 1.0 : 0.0) + 0.3 * smoothstep(0.35, 0.65, uShut), pick(SU.k + floor(vShop.y + 0.5) * 7.0, seed, 41.0)) * 0.9 + 0.1, uNight); }
+  if (shopG) {
+    lampC = vec3(0.93, 0.86, 0.78);
+    // (by its trade as well as its place, or both sides of a corner went dark together; those who live off the evening stay)
+    bool eve = SU.set < 1.5 || abs(SU.set - 4.0) < 0.5 || abs(SU.set - 7.0) < 0.5;
+    on = mix(1.0, step((eve ? 0.0 : lively ? 0.04 : 0.1) + 0.3 * smoothstep(0.35, 0.65, uShut), pick(SU.k + floor(vShop.y + 0.5) * 7.0 + SU.set * 23.0, seed, 41.0)) * 0.9 + 0.1, uNight);
+  }
   vec3 lampL = pow(lampC, vec3(2.2));
   if (lively && !shopG) lampL = mix(lampL, vec3(0.8, 0.9, 1.0), 0.65 * step(0.3, hh(rid * 0.7 + seed)));
   // what the glass mirrors, each pane a hair off true (a tower's sheet breaks up a little at the joints), by Fresnel:
