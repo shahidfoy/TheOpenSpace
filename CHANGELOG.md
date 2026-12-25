@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- People hit by a car fall as bodies do: they fold over the bonnet or are shoved over, tumble, come to rest against the
+  street, walls and cars, and then sit up or push themselves up and walk on. Street crews go down the same way.
+
+### Fixed
+
+- The game no longer stops at the Scramble when more of the city loads in while people are on their way across.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added

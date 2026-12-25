@@ -198,7 +198,7 @@ export class Crossing {
         if (s.value && s.value.ends.length && s.value.places.length) {
           const first = !this.map;
           this.map = s.value; this.on = true;
-          for (const p of this.life.peds) if (p.at) { p.at.spot = null; p.at.plan = null; }
+          for (const p of this.life.peds) if (p.at) { p.at.spot = p.at.over = null; p.at.team.plan = null; }
           if (first) this.fill(want);
         }
       }
@@ -354,7 +354,8 @@ export class Crossing {
     else if (at.fixed != null) { face = at.fixed; at.idle = true; firm = 0; }
     else if (at.lost || (here !== FREE && !at.over)) {
       // out on the road or knocked off their way: to the nearest pavement, then on with a new plan
-      const c = this.nearFree(M.kind, at.x, at.z, 14, M.region);
+      let c = this.nearFree(M.kind, at.x, at.z, 14, M.region);
+      if (c < 0) c = this.nearFree(M.kind, at.x, at.z, 34, M.region); // (thrown far out by a car)
       road = true; at.over = null;
       if (c >= 0) {
         const x = AREA.x0 + (c % NX + 0.5) * CELL - at.x, z = AREA.z0 + (Math.floor(c / NX) + 0.5) * CELL - at.z, d = Math.hypot(x, z) || 1;

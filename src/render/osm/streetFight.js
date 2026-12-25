@@ -6,6 +6,7 @@ import { randomLook } from './streetPeople.js';
 import { insidePoly, nearestEdge } from './streetParkour.js';
 import { ComicFx, struck } from '../art/comicFx.js';
 import { studio } from '../art/portrait.js';
+import { ranInto } from './carBodies.js';
 import { reduced } from '../../ui/motion.js';
 
 // STREET FIGHTS: the training sim's katana and pistol (chars/katana.js) against crews on the real streets, with the
@@ -557,8 +558,10 @@ export class StreetFight {
     const slow = th.slowUntil > (sword?.now ?? 0) ? 0.45 : 1;
     th.gait = 0; th.lean = 0; th.armL = null; th.spin = 0;
     // run over by your car
-    if (car && th.alive && Math.abs(car.speed) > 6 && d < 2) { this.aggro(crew); this.knockOut(th, _v.set(-dx / d, 0, -dz / d)); audio.hit(0.7); }
+    const run = car && Math.abs(car.speed) > 6 && Math.abs(car.pos.y - th.pos.y) < 2.6 && ranInto(car, th.pos, 0.3), dolls = this.view.life?.dolls;
+    if (run && th.alive) { this.aggro(crew); this.knockOut(th, _v.set(-dx / d, 0, -dz / d)); audio.hit(0.7); th.stay = true; dolls?.start(th, car); }
     if (th.state === 'down') {
+      if (th.rag) { th.rag.step(dt); return; } // (limp: chars/ragdoll.js. They stay down)
       th.pos.addScaledVector(th.vel, dt); th.vel.multiplyScalar(Math.exp(-dt * 6));
       th.spin = Math.min(1.5, th.t * 6); th.armR = 2.8; th.elbowR = 0.2; th.armL = 2.8;
       return;
