@@ -105,8 +105,27 @@ class Site {
       }
     }
     this.all = all;
+    this.shine();
     this.cols = this.lamps = this.lights = this.puffs = null;
     return true;
+  }
+
+  // a soft halo at each lamp's head and a pool of its light on the paving, as in Shibuya (HeroStretch.shed), gone by day
+  shine() {
+    this.unshine();
+    const pools = [], heads = [];
+    for (const p of this.all) {
+      const K = this.kinds[p.t], q = K?.light, lantern = K?.lamp || /lamp|globe|lantern|sconce/.test(p.t);
+      if (!K || !(K.lamp || q)) continue;
+      const out = (K.lamp ? K.out : q.out) || 0, x = p.x + Math.sin(p.a) * out, z = p.z + Math.cos(p.a) * out;
+      if (lantern) heads.push([x, p.y + (K.lamp || q.h), z, K.lamp || K.box ? 1.8 : 1.1]);
+      pools.push([x, z, K.lamp ? 6 : q.r * 0.6, q?.color ?? 0xffa955, p.y - p.up]);
+    }
+    if (pools.length) this.shed(pools, heads);
+  }
+  unshine() {
+    for (const m of [this.pools, this.halos]) if (m) { this.group.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); m.dispose?.(); }
+    this.pools = this.halos = null;
   }
 
   update(px, pz) {
@@ -131,7 +150,7 @@ class Site {
   }
   dispose() {
     this.gone = true;
-    this.empty();
+    this.empty(); this.unshine();
     this.mat?.map?.dispose(); this.mat?.dispose(); this.glow?.dispose();
     this.layer.group.remove(this.group);
     this.kit = null;
@@ -178,7 +197,7 @@ class Site {
   }
 }
 // (the drawing is the Shibuya stretch's: its cells, its two materials, its three tiers)
-for (const [k, from] of [['build', 'build'], ['fill', 'fill'], ['meshes', 'meshes'], ['show', 'update']]) Site.prototype[k] = HeroStretch.prototype[from];
+for (const [k, from] of [['build', 'build'], ['fill', 'fill'], ['meshes', 'meshes'], ['shed', 'shed'], ['show', 'update']]) Site.prototype[k] = HeroStretch.prototype[from];
 
 export class CityStretches {
   constructor(layer) { this.layer = layer; this.live = new Map(); this.state = { want: 0, have: 0 }; }

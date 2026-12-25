@@ -70,7 +70,7 @@ export class HeroStretch {
   // And drawn here: a pool on the paving under each, lying on its slope, and a small soft halo at the lamps' heads, kept
   // low: the light should lie on the street, not blaze at you
   shine(all) {
-    this.lights = []; const pools = [], heads = [], C = new THREE.Color();
+    this.lights = []; const pools = [], heads = [];
     for (const P of all) {
       const G = GIVES[P.t];
       if (!G) continue;
@@ -80,7 +80,12 @@ export class HeroStretch {
       if (P.t === 'lamp') for (const [d, h] of [[1.6, 6.92], [-0.88, 5.78]]) heads.push([P.x + Math.sin(P.a) * d, P.y + h, P.z + Math.cos(P.a) * d, 1.7]);
       if (P.t === 'walllamp') heads.push([P.x + Math.sin(P.a) * 0.4, P.y + 2.5, P.z + Math.cos(P.a) * 0.4, 1]);
     }
-    const c = document.createElement('canvas'); c.width = c.height = 64;
+    this.shed(pools, heads);
+  }
+
+  // pools: [x, z, across, colour, height of the paving there?]; heads: [x, y, z, size] (cityStretch.js has its lamps shine with it too)
+  shed(pools, heads) {
+    const C = new THREE.Color(), c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d'), R = g.createRadialGradient(32, 32, 0, 32, 32, 32);
     for (const [a, b] of [[0, 1], [0.25, 0.62], [0.6, 0.16], [1, 0]]) R.addColorStop(a, `rgba(255,255,255,${b})`);
     g.fillStyle = R; g.fillRect(0, 0, 64, 64);
@@ -88,10 +93,10 @@ export class HeroStretch {
     const M = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
     this.poolMat = groundGlow(new THREE.MeshBasicMaterial({ ...glow, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     this.pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.poolMat, pools.length);
-    pools.forEach(([x, z, w, col], i) => {
+    pools.forEach(([x, z, w, col, y = this.ground(x, z)], i) => {
       const e = w * 0.35, gx = (this.ground(x + e, z) - this.ground(x - e, z)) / (2 * e), gz = (this.ground(x, z + e) - this.ground(x, z - e)) / (2 * e), ok = Math.abs(gx) < 0.35 && Math.abs(gz) < 0.35;
       X.set(w, ok ? gx * w : 0, 0); Y.set(0, 1, 0); Z.set(0, ok ? gz * w : 0, w);
-      this.pools.setMatrixAt(i, M.makeBasis(X, Y, Z).setPosition(x, this.ground(x, z) + 0.07, z));
+      this.pools.setMatrixAt(i, M.makeBasis(X, Y, Z).setPosition(x, y + 0.07, z));
       this.pools.setColorAt(i, C.set(col));
     });
     this.pools.frustumCulled = false; this.pools.renderOrder = 2;
@@ -212,7 +217,7 @@ export class HeroStretch {
     if (!this.glow) return;
     this.glow.emissiveIntensity = this.props.glowMat.emissiveIntensity * 0.8;
     const n = Math.max(0, (this.props.glowMat.emissiveIntensity - 0.18) / 1.05); // (how far into the night)
-    if (this.pools) { // (Shibuya's own: the city stretches light theirs through cityStretch.js)
+    if (this.pools) {
       this.pools.visible = this.halos.visible = n > 0.02;
       this.poolMat.opacity = 0.46 * n; this.haloMat.opacity = 0.42 * n;
     }

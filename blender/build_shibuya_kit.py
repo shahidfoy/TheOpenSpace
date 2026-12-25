@@ -18,13 +18,14 @@ import math
 import os
 import random
 import sys
+import tempfile
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 OUT = os.path.abspath(argv[0] if argv else 'public/models')
 PREVIEW = os.path.abspath(argv[1]) if len(argv) > 1 and argv[1] != '-' else None
-WORK = PREVIEW or os.path.join(bpy.app.tempdir or OUT, 'kit')
+WORK = PREVIEW or tempfile.mkdtemp(prefix='kit-')  # (not Blender's own: that goes at every reset)
 os.makedirs(WORK, exist_ok=True)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from toolkit import lin, preview, reset  # noqa: E402
@@ -277,7 +278,7 @@ def draw_sheet():
     c.fall(120, 16, ORANGE).down('ここは渋谷', 32, 70, 440, PAPER, 40, bold=0.03)
     c = Cell('gate', 10, 2, PINK)
     c.slats('#ff5c9f', 64, 30).rect(0, 0, 640, 9, '#e09a1e').rect(0, 119, 640, 9, '#e09a1e')  # (a deep yellow: it is lit from behind, and a pale one blazes)
-    c.text('センター街', 300, 64, 82, PAPER, bold=0.045, wide=420).disc(566, 64, 40, '#e8a824').text('渋', 566, 64, 54, INK, bold=0.04).disc(44, 64, 26, '#e8a824').arc(44, 64, 40, 6, PAPER, 200, 520)
+    c.text('センター街', 302, 66, 88, INK, bold=0.13, wide=440).text('センター街', 300, 62, 84, '#fffdf4', bold=0.05, wide=425).disc(566, 64, 40, '#e8a824').text('渋', 566, 64, 54, INK, bold=0.04).disc(44, 64, 26, '#e8a824').arc(44, 64, 40, 6, PAPER, 200, 520)
     c = Cell('under', 8, 1, INK)
     c.rect(0, 0, 512, 5, CYAN).text('地下鉄入口', 150, 34, 40, PAPER, bold=0.04).text('TO THE TRAINS', 372, 34, 30, CYAN, 'en', 0.03)
     c = Cell('gacha', 2, 3, PAPER)

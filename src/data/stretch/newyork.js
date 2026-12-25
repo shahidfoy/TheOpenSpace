@@ -30,7 +30,7 @@ const KIND = {
 
 const PLACES = [
   // ---- the west pavement, up the street from where you land: past the nail bar and the noodle shop
-  ['mailbox', 11.0, -3.85, 270], ['basket', 10.1, -3.85, 90], ['lamp', 9.2, -3.8, 90], ['meter', 4.5, -3.65, 270], ['hydrant', 2.2, -3.8, 90],
+  ['basket', 10.1, -3.85, 90], ['lamp', 9.2, -3.8, 90], ['meter', 4.5, -3.65, 270], ['hydrant', 2.2, -3.8, 90],
   ['winbox', 3.42, -6.14, 86.7, 0.45],
   // the bare brick between the money changer's door and the corner: a bookshop's window
   ['bookshop', -2.0, -5.84, 86.7], ['globe', -4.4, -3.8, 90],
@@ -41,7 +41,7 @@ const PLACES = [
   ['signs', -20.2, 4.0, 0], ['stack', -13.2, 3.95, 270], ['shed_a', -10.6, 4.95, 270], ['shed_b', -7.6, 4.95, 270],
   ['cart', -1.3, 4.1, 270], ['winbox', -0.8, 6.58, 270, 0.45],
   ['winbox', 2.15, 6.62, 272.8, 0.45], ['stoop', 4.1, 6.71, 272.8], ['newsstand', 6.72, 6.14, 272.8],
-  ['stoop_b', 9.73, 6.91, 270], ['standpipe', 11.0, 6.91, 270], ['winbox', 12.6, 6.91, 270, 0.45],
+  ['mailbox', 12, 3.85, 90], ['stoop_b', 9.73, 6.91, 270], ['standpipe', 11.0, 6.91, 270], ['winbox', 12.6, 6.91, 270, 0.45],
   // the coffee shop (its tables, like the noodle shop's and the restaurant's, are the map's: 1.75 m out from the
   // awnings at s 17, 7 and -15.7; nothing at the kerb beside them)
   ['tub', 13.9, 6.45, 270], ['lamp', 19.6, 3.8, 270], ['meter', 21.4, 3.65, 90], ['basket', 22.4, 3.85, 270],
@@ -53,7 +53,7 @@ const LINES = [
   [-3.7, -5.75, -4.9, 6.5, 0.6, 5.2, 5.4], [-3.75, -7.4, -6.5, -7.8, 0.2, 3.7, 3.7], [-3.9, -9.6, -6.6, -10, 0.2, 3.7, 3.7],
 ].map(([s0, o0, s1, o1, sag, h0, h1]) => [...at(s0, o0), ...at(s1, o1), sag, h0, h1]);
 
-// the map's own: the sign that stood where you land, and the tub by the letter box
+// the map's own: the sign that stood where you land, and a tub by the basket
 const CLEAR = [[15, -4.6, 2.4], [11.05, -4.04, 0.9]].map(([s, o, r]) => [...at(s, o), r]);
 
 export default { id: 'newyork', lat: 40.7347, lon: -74.003, kit: 'newyork_kit.glb', KIND, PLACES, LINES, LINE_H: 5.3, CLEAR };
