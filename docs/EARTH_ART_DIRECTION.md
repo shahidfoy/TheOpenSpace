@@ -144,7 +144,7 @@ the grade's shadows and highlights, and the **two hues that city lets sing** whi
 
 | Place | Day | Night | Hues that sing |
 |---|---|---|---|
-| **Shibuya** (half as strong in the rest of East Asia) | clear blue shade | violet and indigo, a pink-orange street glow | orange, hot pink |
+| **Shibuya** (half as strong in the rest of East Asia) | clear blue shade | **blue with a little violet in it** (a hue near 235 degrees); the violet itself only on the clouds and in the lit air, or the whole street goes purple; a pink-orange street glow | orange, hot pink |
 | **Paris** (half in the rest of Europe) | warm stone, dove-grey haze | slate, with amber streets | amber, pale blue |
 | **New York** (half in the rest of North America) | steel shade with a breath of green | steel blue-green, brick-warm streets | signal red, taxi yellow |
 | **London** | pewter | pewter, lamplight | post-box red, blue |
@@ -162,7 +162,7 @@ plain middle of it, for rooms and people. The view sets the sides in `setAir` (`
 roofs and sky are one air. A material that calls `vertexPatch` has it; add `HAZE` at the end of its fragment shader.
 
 What to aim for on screen (0 to 255): by day a middle of 100 to 118 and shaded asphalt at 0.62 to 0.70 of the sunlit
-brightness, its hue 200 to 215 degrees. At night a middle of 48 to 62, unlit walls 45 to 70, no more than a quarter of
+brightness, its hue 200 to 215 degrees. At night a middle of 48 to 62 in quiet streets and up to 95 round the big screens, unlit walls 45 to 70, no more than a quarter of
 the picture under 40, and **no white glare**: only lamps and signs themselves bloom, with a small halo. If the night is
 too dark, raise its fill (`fillN`), never the exposure, which lifts the lights with it.
 

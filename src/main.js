@@ -98,7 +98,7 @@ async function boot() {
   if (state.voyage && state.aboard) app.localView.setVoyage();
   else { state.aboard = false; app.localView.setBase(state.presence); }
 
-  let composer, renderPass, bloom, lens, ink, grade;
+  let composer, renderPass, clean, bloom, lens, ink, grade;
   let edenEx = 0.9; // (Eden's exposure, eased between rooms)
   function makeComposer() {
     composer?.dispose();
@@ -118,7 +118,7 @@ async function boot() {
     grade = new ShaderPass(GradeShader);
     composer.addPass(renderPass);
     composer.addPass(ink);
-    composer.addPass(new ShaderPass(SanitizeShader));
+    composer.addPass((clean = new ShaderPass(SanitizeShader)));
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
     composer.addPass(grade);
@@ -425,6 +425,7 @@ async function boot() {
       bloom.threshold = street ? lk.bloomT : shipEx != null ? 0.94 : 0.88;
       bloom.strength = street ? lk.bloomS : shipEx != null ? 0.5 : 0.75;
       grade.uniforms.uWarm.value = street ? lk.warm : 1;
+      clean.uniforms.uPeak.value = street ? lk.peak ?? 64 : 64;
       if (lk?.key) gradeKey(grade.uniforms, lk); // the city's own colours
       renderer.toneMappingExposure = street ? lk.exposure : shipEx != null ? edenEx : 1.05;
       // street level tone maps with Khronos PBR Neutral: albedo colours stay true and saturated (ACES greys and darkens

@@ -8,9 +8,10 @@ import { AIR_GLSL } from './osm/shading/common.js';
 //  sh / hi: what the grade adds to shadows and highlights by day, shN / hiN after dark (display colour)
 //  a1, a2: the two hues it lets sing; quiet: how far it holds the others back
 const KEYS = {
-  // violet and indigo, orange and hot pink
-  shibuya: { shade: [1, 1, 1.02], sun: [1, 1, 1], haze: [0.97, 0.99, 1.05], fillN: [0.2, 0.21, 0.385], hazeN: [0.185, 0.165, 0.46], glowN: [0.24, 0.075, 0.12],
-    sh: [-0.012, 0.004, 0.03], hi: [0.02, 0.008, -0.012], shN: [0.004, -0.008, 0.045], hiN: [0.03, -0.004, 0.012], a1: [1, 0.42, 0.1], a2: [1, 0.15, 0.6], quiet: 0.06 },
+  // blue with a little violet in it, orange and hot pink (the violet is for the clouds and the lit air: with it in the
+  // fill as well the whole street went purple)
+  shibuya: { shade: [1, 1, 1.02], sun: [1, 1, 1], haze: [0.97, 0.99, 1.05], fillN: [0.165, 0.2, 0.385], hazeN: [0.115, 0.155, 0.43], glowN: [0.17, 0.085, 0.13],
+    sh: [-0.012, 0.004, 0.03], hi: [0.02, 0.008, -0.012], shN: [-0.006, 0.0, 0.04], hiN: [0.03, -0.004, 0.012], a1: [1, 0.42, 0.1], a2: [1, 0.15, 0.6], quiet: 0.06 },
   // slate and dove grey, amber
   paris: { shade: [1.12, 0.99, 1.06], sun: [1, 0.96, 0.88], haze: [1.08, 1.02, 1.02], fillN: [0.235, 0.24, 0.36], hazeN: [0.2, 0.215, 0.36], glowN: [0.3, 0.165, 0.05],
     sh: [0.002, 0.0, 0.022], hi: [0.035, 0.018, -0.03], shN: [-0.004, 0.0, 0.028], hiN: [0.045, 0.018, -0.035], a1: [1, 0.62, 0.15], a2: [0.45, 0.6, 1], quiet: 0.2 },
@@ -18,10 +19,10 @@ const KEYS = {
   newyork: { shade: [0.95, 1.0, 1.02], sun: [1, 0.98, 0.93], haze: [0.9, 1.0, 0.97], fillN: [0.14, 0.135, 0.255], hazeN: [0.165, 0.1, 0.4], glowN: [0.3, 0.11, 0.16],
     sh: [-0.028, 0.012, 0.016], hi: [0.026, 0.02, -0.022], shN: [0.002, -0.006, 0.026], hiN: [0.04, 0.008, -0.012], a1: [1, 0.2, 0.12], a2: [1, 0.75, 0.15], quiet: 0.16 },
   // pewter and rain, post-box red
-  london: { shade: [0.96, 0.99, 1.02], sun: [1, 0.97, 0.9], haze: [0.98, 1.0, 1.0], fillN: [0.21, 0.23, 0.33], hazeN: [0.195, 0.205, 0.335], glowN: [0.27, 0.13, 0.055],
+  london: { shade: [0.96, 0.99, 1.02], sun: [1, 0.97, 0.9], haze: [0.98, 1.0, 1.0], fillN: [0.21, 0.23, 0.33], hazeN: [0.195, 0.205, 0.335], glowN: [0.22, 0.135, 0.08],
     sh: [-0.008, 0.004, 0.018], hi: [0.028, 0.014, -0.022], shN: [-0.004, -0.002, 0.026], hiN: [0.04, 0.01, -0.02], a1: [1, 0.15, 0.15], a2: [0.3, 0.55, 1], quiet: 0.18 },
   // anywhere else
-  open: { shade: [1, 1, 1], sun: [1, 1, 1], haze: [1, 1, 1], fillN: [0.2, 0.22, 0.365], hazeN: [0.19, 0.185, 0.4], glowN: [0.24, 0.11, 0.06],
+  open: { shade: [1, 1, 1], sun: [1, 1, 1], haze: [1, 1, 1], fillN: [0.17, 0.21, 0.365], hazeN: [0.13, 0.165, 0.38], glowN: [0.22, 0.11, 0.06],
     sh: [-0.012, 0.008, 0.03], hi: [0.02, 0.01, -0.015], shN: [0, -0.002, 0.034], hiN: [0.03, 0.006, -0.01], a1: [1, 0.45, 0.12], a2: [0.2, 0.75, 1], quiet: 0.06 },
   // down in a station: cool, bright and even, no street in it
   station: { shade: [1, 1, 1], sun: [1, 1, 1], haze: [1, 1, 1], fillN: [0.15, 0.17, 0.21], hazeN: [0.18, 0.21, 0.27], glowN: [0, 0, 0],
@@ -141,11 +142,11 @@ float heaps(vec3 d, vec3 L){
   return cv;
 }
 // the clouds' colour, and how much of the sky shows through them (in alpha)
-vec4 cloudLayer(vec3 d, vec3 L, vec3 amb){
+vec4 cloudLayer(vec3 d, vec3 L, vec3 amb, vec3 sun){
   float deck = smoothstep(0.5, 0.7, uCov), cv = 0.0;
   if (deck < 0.99) cv = heaps(d, L) * (1.0 - deck);
   if (deck > 0.01) { vec2 k = cloudK; float c = marched(d, L) * deck; cloudK = mix(k, cloudK, c / max(c + cv, 1e-3)); cv = max(cv, c); }
-  vec3 hi = amb * 0.32 + uSunCol * 0.82, md = mix(amb, hi, 0.5);
+  vec3 hi = amb * 0.32 + uSunCol * sun * 0.82, md = mix(amb, hi, 0.5);
   vec3 c = mix(mix(amb, md, smoothstep(0.12, 0.18, cloudK.x)), hi, smoothstep(0.42, 0.48, cloudK.x));
   return vec4(c * cv, 1.0 - cv);
 }
@@ -163,16 +164,18 @@ void main(){
   float dusk = smoothstep(0.25, 0.0, abs(sunEl)) * (1.0 - thin);
   float toward = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(L.x, 0.0, L.z))), 0.0), 3.0);
   col = mix(col, vec3(1.0, 0.45, 0.18), dusk * h * (0.35 + 0.65 * toward) * 0.85);
-  // golden hour: a broad peach wash up the sky, warmest toward the sun (street level)
-  col = mix(col, vec3(1.0, 0.66, 0.46), uLow * dusk * pow(1.0 - clamp(el, 0.0, 1.0), 1.2) * (0.42 + 0.4 * toward) * step(0.0, sunEl));
-  float mie = pow(max(dot(d, L), 0.0), 60.0);
-  col += vec3(1.0, 0.85, 0.6) * mie * 0.8 * (1.0 - thin * 0.7);
+  // golden hour: a broad peach wash up the sky, warmest toward the sun, rose away from it (street level)
+  float gold = uLow * (1.0 - smoothstep(0.1, 0.3, sunEl)) * smoothstep(-0.08, 0.02, sunEl) * (1.0 - uFlat);
+  col = mix(col, mix(vec3(0.86, 0.56, 0.58), vec3(1.0, 0.63, 0.34), toward), gold * pow(1.0 - clamp(el, 0.0, 1.0), 1.6) * (0.62 + 0.28 * toward));
+  // the glow round the sun: in the streets a small one, or a white hole hangs over the roofs at noon
+  float sd = max(dot(d, L), 0.0);
+  col += vec3(1.0, 0.85, 0.6) * mix(pow(sd, 60.0) * 0.8, pow(sd, 420.0) * 0.6 + pow(sd, 24.0) * 0.1, uLow) * (1.0 - thin * 0.7);
   // overcast (street level): the blue goes to a pale, even grey before the cloud deck is drawn over it
   col = mix(col, mix(vec3(0.5, 0.53, 0.58), vec3(0.72, 0.74, 0.77), h), uFlat * 0.85);
   // the lowest sky is the street's haze (hazeCol: warmer toward the sun), so the last roofs stand in the same air
   col = mix(col, hazeCol(uHazeC / max(uDay, 0.15), d), uLow * 0.8 * (1.0 - smoothstep(0.0, 0.16, el)));
   vec4 cl = vec4(0.0, 0.0, 0.0, 1.0);
-  if (uLow > 0.01) cl = cloudLayer(d, L, mix(vec3(0.42, 0.56, 0.76), vec3(0.62, 0.42, 0.5), dusk * step(0.0, sunEl)));
+  if (uLow > 0.01) cl = cloudLayer(d, L, mix(vec3(0.42, 0.56, 0.76), vec3(0.52, 0.38, 0.56), gold), mix(vec3(1.0), vec3(1.0, 0.8, 0.56), gold));
   col = mix(col, col * cl.a + cl.rgb, uLow);
   col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(0.96, 0.98, 1.02), uFlat * 0.6);
   col *= uDay;

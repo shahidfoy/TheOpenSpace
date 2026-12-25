@@ -46,16 +46,19 @@ export const LensShader = {
 // bloom can blur them into large black blocks. Some GPU drivers (Direct3D via ANGLE) produce NaN
 // where others don't, so this keeps one bad pixel from blacking out the screen.
 export const SanitizeShader = {
-  uniforms: { tDiffuse: { value: null } },
+  // uPeak: the brightest a light may be before the bloom sees it. A headlight is many times white, and down in the streets
+  // at night its halo swallowed the whole car: there it is held down (the lamp stays white, the cloud round it goes)
+  uniforms: { tDiffuse: { value: null }, uPeak: { value: 64 } },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uPeak; varying vec2 vUv;
     // isnan() can be optimised away by some drivers, so also test the value against itself and a range
     bool bad(float x){ return isnan(x) || isinf(x) || !(x == x) || !(abs(x) < 1e6); }
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       if (bad(c.r) || bad(c.g) || bad(c.b)) c = vec4(0.0, 0.0, 0.0, 1.0);
-      gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), 1.0);
+      c.rgb = clamp(c.rgb, 0.0, 64.0);
+      gl_FragColor = vec4(c.rgb * min(1.0, uPeak / max(max(c.r, max(c.g, c.b)), 1e-3)), 1.0);
     }`,
 };
 
@@ -209,6 +212,7 @@ export function gradeKey(u, { key, night = 0 }) {
   mix(u.uSh.value, key.sh, key.shN); mix(u.uHi.value, key.hi, key.hiN);
   // (a hue as a direction round the grey axis, whatever its strength or lightness)
   for (const [v, a] of [[u.uA1.value, key.a1], [u.uA2.value, key.a2]]) { v.fromArray(a); v.addScaledVector(_w, -v.dot(_w)).normalize(); }
+  u.uInkC.value.set(0.055 - 0.015 * night, 0.05 + 0.002 * night, 0.09); // (bluer after dark)
   u.uQuiet.value = key.quiet; u.uInk.value = 0.45 + 0.75 * night;
 }
 export const GradeShader = {
@@ -220,11 +224,11 @@ export const GradeShader = {
     uVig: { value: 1 },
     uWarm: { value: 1 }, // the warm push in mids and highlights (golden hour more, overcast and night less)
     uSh: { value: new THREE.Vector3(-0.012, 0.008, 0.03) }, uHi: { value: new THREE.Vector3() }, // what the place adds to shadows and highlights
-    uA1: { value: new THREE.Vector3(1, 0, 0) }, uA2: { value: new THREE.Vector3(1, 0, 0) }, uQuiet: { value: 0 }, uInk: { value: 0 }, // the two hues it lets sing, and how far the rest step back
+    uA1: { value: new THREE.Vector3(1, 0, 0) }, uA2: { value: new THREE.Vector3(1, 0, 0) }, uQuiet: { value: 0 }, uInk: { value: 0 }, uInkC: { value: new THREE.Vector3(0.055, 0.05, 0.09) }, // the two hues it lets sing, and how far the rest step back
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uAmt, uAspect, uFilter, uVig, uWarm, uQuiet, uInk; uniform vec3 uSh, uHi, uA1, uA2; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uAmt, uAspect, uFilter, uVig, uWarm, uQuiet, uInk; uniform vec3 uSh, uHi, uA1, uA2, uInkC; varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
@@ -241,7 +245,7 @@ export const GradeShader = {
       float sh = 1.0 - smoothstep(0.0, 0.55, l), hi = smoothstep(0.55, 1.0, l), mid = 1.0 - abs(l - 0.5) * 2.0;
       // the place's own shadows and lights, under sunny warm mids and highlights (the late-afternoon light of the street references)
       // (nothing in a printed picture is blacker than its ink: the darks rest on a deep tone of the same key)
-      g += (vec3(0.055, 0.05, 0.09) + uSh * 0.8) * uInk * (1.0 - g);
+      g += (uInkC + uSh * 0.8) * uInk * (1.0 - g);
       g += uSh * sh + uHi * hi + (vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi) * uWarm;
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
       g *= 1.0 - 0.16 * uVig * smoothstep(0.45, 1.1, length(q));  // a light vignette
