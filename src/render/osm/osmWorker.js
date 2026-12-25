@@ -253,6 +253,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
   // street walls for the facade kit (fire escapes, balconies, AC units, window boxes, placed near the camera):
   // [ax, az, bx, bz, nx, nz, style, flags, seed, h, bays, building] per outer wall edge, as the facade shader sees it
   const fwall = new Buf();
+  const fronts = new Buf(); // a point on the pavement every few metres along every shop wall: x, z (nightLights.js lights them)
   let nb = 0;
   const shopWalls = []; // the building in hand's shop walls: [first vertex, its place in fwall or -1, ax, az, bx, bz, bays]
   const doorWalls = []; // per building with a front door: [its index, a house?, wall, ...] (a wall: [first vertex, its place in fwall or -1, ax, az, bx, bz, nx, nz, bays])
@@ -485,6 +486,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
           if (sg < 0) quad(pa, pb, pc, pd, [nx, 0, nz], c, f4, [0, bottom, n, bottom, n, top, 0, top], walls);
           else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
           if (fl & 2) shopWalls.push([pos.length / 3 - 4, -1, ax2, az2, bx2, bz2, n]);
+          if (fl & 2) for (let k = 0, m = Math.max(1, Math.round(L / 9)); k < m; k++) fronts.push(ax2 + ((bx2 - ax2) * (k + 0.5)) / m + nx * 1.5, az2 + ((bz2 - az2) * (k + 0.5)) / m + nz * 1.5);
           if (doors && !ri && bays >= 1) doors.push([pos.length / 3 - 4, -1, ax2, az2, bx2, bz2, nx, nz, n]);
           if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 1 || style === 2 || style === 3 || style === 6 || style === 7)) || (style === 4 && asia) || (fl & 2 && style === 1))) {
             if (doors) doors[doors.length - 1][1] = fwall.length;
@@ -821,7 +823,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs: open, roofItems, fwall: fwall.f32(), fhide,
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs: open, roofItems, fwall: fwall.f32(), fhide, fronts: fronts.f32(),
     },
     grid, outlines, doorsAt, gone,
   };

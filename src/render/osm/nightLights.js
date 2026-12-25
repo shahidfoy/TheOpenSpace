@@ -8,7 +8,7 @@ import { LIGHTS_109 } from './tower109.js';
 // signs, the shops' fronts (their awnings, lanterns, menu cases, standing signs and drinks machines), the lamps, the big
 // screens (in the colour of the picture they are showing) and the nearest cars' headlights. Chosen again every 0.6 s; a
 // light that joins or leaves is eased, so nothing jumps as you walk. By day the whole of it is one comparison.
-const SHOP = '#ffb05e', LANTERN = '#ff7a42', COOL = '#cfe4ff', LAMP = '#ffc98f', HEAD = '#fff0d2';
+const SHOP = '#ffb05e', LANTERN = '#ff7a42', COOL = '#cfe4ff', LAMP = '#ffc98f', HEAD = '#fff0d2', ARCADE = '#ff6fb0';
 // the shop pieces that give light: type (osmWorker.js IT) → colour ('lead': the block's own), strength, height, and how
 // far out of the wall the light hangs
 const GIVES = {
@@ -20,16 +20,17 @@ const _c = new THREE.Color(), _v = new THREE.Vector3(), _f = new THREE.Vector3()
 
 // a shop row's pieces gathered into one light every ten metres, reaching less than that: islands of light with the blue
 // night between them (closer together they ran into one brown wash the whole length of the street). items: [type, x, z, rot, y, seed]…
-// fronts: the real shops' own windows (their signs in the tile: osmWorker.js), outside Shibuya, where few shops have pieces out
+// fronts: points before every lit shopfront of a map tile, x, z… (osmWorker.js), whose goods are the light: warm mostly, now and
+// then an arcade's pink or a chemist's blue-white
 function shopLights(items, lead, fronts = []) {
   const cells = new Map(), out = [];
-  for (const f of fronts) {
-    if (f.tower || f.bill || !f.name) continue;
-    const x = f.x + f.nx * 1.6, z = f.z + f.nz * 1.6, key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`, w = 0.9;
+  for (let i = 0; i + 1 < fronts.length; i += 2) {
+    const x = fronts[i], z = fronts[i + 1], a = Math.floor(x / CELL), b = Math.floor(z / CELL), key = `${a},${b}`;
     let C = cells.get(key);
     if (!C) cells.set(key, (C = { x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, w: 0 }));
-    _c.set(SHOP);
-    C.x += x * w; C.z += z * w; C.y += 2 * w; C.r += _c.r * w; C.g += _c.g * w; C.b += _c.b * w; C.w += w;
+    const h = Math.abs(Math.sin(a * 12.9898 + b * 78.233) * 43758.5453) % 1;
+    _c.set(h < 0.7 ? SHOP : h < 0.86 ? ARCADE : COOL);
+    C.x += x; C.z += z; C.y += 1.8; C.r += _c.r; C.g += _c.g; C.b += _c.b; C.w += 1;
   }
   for (let i = 0; i + 5 < items.length; i += 6) {
     const G = GIVES[items[i]];
@@ -42,7 +43,7 @@ function shopLights(items, lead, fronts = []) {
     const w = G[1];
     C.x += x * w; C.z += z * w; C.y += (items[i + 4] + G[2]) * w; C.r += _c.r * w; C.g += _c.g * w; C.b += _c.b * w; C.w += w;
   }
-  for (const C of cells.values()) out.push({ x: C.x / C.w, y: C.y / C.w, z: C.z / C.w, color: new THREE.Color(C.r / C.w, C.g / C.w, C.b / C.w), k: Math.min(0.5, 0.16 + C.w * 0.18), r: 7.5 });
+  for (const C of cells.values()) out.push({ x: C.x / C.w, y: C.y / C.w, z: C.z / C.w, color: new THREE.Color(C.r / C.w, C.g / C.w, C.b / C.w), k: Math.min(0.55, 0.16 + C.w * (fronts.length ? 0.32 : 0.18)), r: fronts.length ? 9 : 7.5 });
   return out;
 }
 
@@ -91,7 +92,7 @@ export class NightLights {
     for (const t of this.view.osm.tiles?.values() || []) {
       const it = t.data?.rd?.items, M = t.mesh;
       if (!it || !M || !t.props) continue;
-      const F = t.data.b?.signs || null;
+      const F = t.data.b?.fronts || null;
       let L = this.byTile.get(it);
       if (!L || L.of !== F) { this.byTile.set(it, (L = shopLights(it, null, F || []))); L.of = F; }
       const c = Math.cos(M.rotation.y), s = Math.sin(M.rotation.y);
