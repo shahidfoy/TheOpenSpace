@@ -369,7 +369,7 @@ def parasol(p):
 def awning(p, cell, col):
     """a striped awning over a shopfront, 3.2 m wide, 1.35 m deep: its point is the foot of its rail on the wall, at the
     pavement; five bulbs under its front edge"""
-    W, z0, z1, D = 1.6, 2.82, 2.42, 1.35
+    W, z0, z1, D = 1.6, 2.98, 2.42, 1.35
     p.box(IRON, (2 * W + 0.06, 0.12, 0.12), (0, -0.06, z0 + 0.03), 0.02)
     n = 14
     for i in range(n):
