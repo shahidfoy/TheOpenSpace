@@ -38,7 +38,7 @@ export class Minimap {
     }
     // buildings: flat blocks
     g.fillStyle = 'rgba(70,74,98,0.95)';
-    for (const b of ev.osm.collidersNear(me.x, me.z, r * 1.5, this.cols)) { trace(b.poly); g.closePath(); g.fill(); }
+    for (const b of ev.osm.collidersNear(me.x, me.z, r * 1.5, this.cols)) { if (b.green) continue; trace(b.poly); g.closePath(); g.fill(); }
     return M;
   }
 

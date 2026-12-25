@@ -13,6 +13,7 @@ import { gpuOnly, gpuOnlyAll, packedNormals } from '../lean.js';
 import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
+import { ShibuyaGreen } from './shibuyaGreen.js';
 import { ivyClimb, ivyDrape, growthRng } from '../veg/wallGrowth.js';
 import { WideFeed } from './wideScreens.js';
 import { PasteUps } from './pasteUps.js';
@@ -208,6 +209,7 @@ export class Plateau {
         if (C.ivy) C.ivy.visible = Math.hypot(dx, dz) < IVY_NEAR;
       }
       this.shopfronts(z, px, pz);
+      z.green?.update(px, pz);
       z.express?.update(px, pz, hour);
     }
     // the big screens: only the ones you can see are redrawn, one a frame (each redraw and upload is over a millisecond)
@@ -406,6 +408,7 @@ export class Plateau {
   // the statues (blender/build_scramble.py) on their spots, and the big screens on the buildings' walls
   extras(z, meta) {
     z.screens = [];
+    if (z.Z.id === 'shibuya' && this.layer.props) { z.green = new ShibuyaGreen(this.mats, this.layer.props.foliage(), this.view.app?.quality); z.group.add(z.green.group); }
     z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || [])];
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
     if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
@@ -914,6 +917,16 @@ export class Plateau {
         }
         for (const b of Z.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
       }
+      // (the street green's trunks, beds and seats: found by cell, there are a thousand)
+      Z.green?.solidsNear(lx, lz, r, (S) => {
+        if (S.origin !== this.view.origin || S.oy !== oy) {
+          S.origin = this.view.origin; S.oy = oy;
+          const poly = Float32Array.from(S.ring.map((v, k) => v + (k % 2 ? oz : ox))), X = poly.filter((_, k) => !(k % 2)), D = poly.filter((_, k) => k % 2);
+          S.col = { kind: 'solid', poly, plateau: true, green: true, roof: () => S.y1 + oy, min: new THREE.Vector3(Math.min(...X), S.y0 + oy, Math.min(...D)), max: new THREE.Vector3(Math.max(...X), S.y1 + oy, Math.max(...D)) };
+        }
+        const b = S.col;
+        if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+      });
       this.wallsNear(Z, lx, lz, r, out);
       for (const C of Z.chunks) {
         if (lx < C.x0 - C.size * 0.1 - r || lx > C.x0 + C.size * 1.1 + r || lz < C.z0 - C.size * 0.1 - r || lz > C.z0 + C.size * 1.1 + r) continue;
