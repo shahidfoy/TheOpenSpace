@@ -938,7 +938,7 @@ export class EarthView {
     // (day: sky blue from above, slate in the shade, sand off the sunlit pavement. Night: the glow on the clouds from
     // above, the street's lamps and shops from below. In a hall it is even, from the ceiling)
     const mix3 = (d, g, n) => d.map((v, i) => S.lerp(S.lerp(v, g[i], gold), n[i], night));
-    set(A.uFillUp, ...mix3([1.3, 1.34, 1.36], [1.15, 1.17, 1.3], [1.0, 1.0, 1.05]));
+    set(A.uFillUp, ...mix3([1.3, 1.34, 1.36], [1.15, 1.17, 1.3], [1.2, 1.06, 0.72])); // (after dark a greyer blue on the ground than on the walls, or the asphalt goes ultramarine)
     set(A.uFillSun, ...mix3([1.28, 1.12, 1.02], [1.25, 1.0, 0.86], [1.06, 1.0, 1.0]));
     set(A.uFillOff, ...mix3([1.0, 1.02, 1.05], [0.82, 0.86, 1.02], [0.92, 0.96, 1.02]));
     set(A.uFillDown, ...mix3([0.86, 0.6, 0.44], [0.85, 0.62, 0.5], [0.8, 0.66, 0.66]));
