@@ -59,14 +59,14 @@ const SHADE = /* glsl */ `
     #else
       // many models paint black clothes with a lit colour of pure black and keep the cloth in the shade colour and the
       // picture (its folds, seams and drawstrings): take the lighter of the two, and lift what is still near black
-      // (in its own colour, however little of it there is: a brown hoodie lifted in blue came out grey and violet)
+      // (in its own colour where it has one, else a warm black, as in the old light: lifted in blue, a brown hoodie came out violet)
       #if CK_KIND >= 3
         A = max(A, material.shadeColor);
         float L0 = dot(A, vec3(0.3, 0.59, 0.11)), Lt = 0.5;
         #ifdef USE_MAP
           Lt = sqrt(dot(sampledDiffuseColor.rgb, vec3(0.3, 0.59, 0.11)));
         #endif
-        A += uCkLift * (0.35 + Lt) * mix(vec3(1.04, 0.97, 1.0), min(A / max(L0, 0.002), 2.2), 0.85 * smoothstep(0.0008, 0.008, L0)) * (1.0 - smoothstep(0.02, 0.18, L0));
+        A += uCkLift * (0.35 + Lt) * mix(vec3(1.3, 0.94, 0.78), min(A / max(L0, 0.002), 2.2), 0.6 * smoothstep(0.0008, 0.008, L0)) * (1.0 - smoothstep(0.02, 0.18, L0));
       #endif
       vec3 K = normalize(mix(vec3(-0.497, 0.5, 0.709), (viewMatrix * vec4(uCkDir.xyz, 0.0)).xyz, uCkDir.w)); // (35 degrees to the left, 30 up)
       float nk = dot(ckN, K);
