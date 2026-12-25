@@ -38,8 +38,8 @@ export const PLACES = [
   // the letter box, the city's cabinets, a tub of green
   ['lamp', -42.0, 4.35, 172], ['letterbox', -48.0, 3.75, 4], ['transformer', -49.7, 3.7, 4], ['transformer_b', -51.3, 3.6, 4], ['planter', -52.9, 3.5, 4],
   ['cloth_b', -47.91, 2.52, 176.1], ['cloth_a', -53.0, 2.12, 176], ['lamp', -60.4, 3.0, 180],
-  // the bus stop
-  ['shelter', -68.3, 4.35, 183], ['busstop', -65.7, 3.45, 183], ['bins', -61.9, 3.35, 0],
+  // the bus stop, east of the subway's stair (x -71.8 to -68.4: nothing may stand in its mouth)
+  ['shelter', -66.1, 4.4, 183], ['busstop', -67.3, 2.8, 183], ['bins', -61.9, 3.35, 0],
   ['umbrellas', -77.0, 9.95, 180], ['lamp', -80.0, 5.2, 188], ['cloth_b', -77.8, 4.0, 187], ['planter', -82.9, 5.9, 190],
   // bikes
   ['bike_rack', -85.3, 6.65, 191], ['scooter', -87.4, 6.9, 196], ['trolley', -92.7, 12.35, 192],
