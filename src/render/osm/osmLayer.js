@@ -49,6 +49,7 @@ export const OSM_CREDIT = 'Buildings, roads & railways: © OpenStreetMap contrib
 // roads, paths and pavements are drawn this far above the terrain (clear of the coarse height mesh); people and
 // wheels standing on them use the same lift (OsmLayer.surfaceLift) so feet and tyres sit on the paint, not in it
 export const ROAD_LIFT = 0.12; // (= ROAD_SKIRT in osmWorker.js)
+const KERB = 0.13; // (= KERB in osmWorker.js)
 // item type (the worker's street props) → [radius m, height m] of the post a vehicle hits: tree and conifer trunks
 // (radius scaled with the tree), lamp, utility pole, vending machine, planter, hydrant, signal posts, bollard
 const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.55, 1.9], 11: [0.4, 0.6], 12: [0.2, 0.85], 14: [0.14, 5], 15: [0.14, 5], 18: [0.1, 0.9],
@@ -667,7 +668,7 @@ export class OsmLayer {
     for (const [P, I, bid, K] of parts) {
       for (let k = 0; k < I.length; k += 3) {
         if (k % 24576 === 24573) yield;
-        if (K && K[I[k]] > 3.5) continue; // a bridge's body (parapets, slab, columns) isn't stood on
+        if (K && K[I[k]] > 3.5 && K[I[k]] !== 5) continue; // a bridge's body (parapets, slab, columns) isn't stood on; the grass bank of a road climbing to one is
         const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3;
         const ax = P[a], ay = P[a + 1], az = P[a + 2], bx = P[b], by = P[b + 1], bz = P[b + 2], cx = P[c], cy = P[c + 1], cz = P[c + 2];
         const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
@@ -836,7 +837,8 @@ export class OsmLayer {
     return y != null && y <= hint + 1 && y > hint - 3 ? y : null;
   }
 
-  // ROAD_LIFT on a road, path or pavement ribbon at (x, z), else 0. The candidate lines near the query point are
+  // ROAD_LIFT on a road or path at (x, z), a kerb more on a pavement, else 0: about where the street is drawn, until the
+  // tile is indexed (streetAt). The candidate lines near the query point are
   // cached and refreshed when the point moves on, so this is cheap enough to call per wheel per frame.
   surfaceLift(x, z) {
     // a uniform grid of road and path segments (24 m cells) for each tile, made the first time something stands in it.
@@ -844,23 +846,26 @@ export class OsmLayer {
     // road of every tile, 0.7 ms a call, 40 ms a frame in Shibuya. Then one grid of the whole ring, made afresh for
     // every tile that arrived: 75 to 130 ms each.)
     const key = (Math.floor(x / 24) + 32768) * 65536 + (Math.floor(z / 24) + 32768);
+    let up = 0;
     for (const t of this.tiles.values()) {
       const B = t.box;
       if (!t.mesh || !t.roads || !B || x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
       const c = (t.lift?.roads === t.roads ? t.lift : (t.lift = this.liftGrid(t))).map.get(key);
       if (!c) continue;
-      for (let k = 0; k < c.length; k += 5) {
+      for (let k = 0; k < c.length; k += 6) {
         const ax = c[k], az = c[k + 1], ex = c[k + 2], ez = c[k + 3];
         let u = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); u = u < 0 ? 0 : u > 1 ? 1 : u;
-        if ((x - ax - ex * u) ** 2 + (z - az - ez * u) ** 2 < c[k + 4]) return ROAD_LIFT;
+        const d2 = (x - ax - ex * u) ** 2 + (z - az - ez * u) ** 2;
+        if (d2 < c[k + 5]) return ROAD_LIFT; // (a road wins over the pavements it crosses)
+        if (d2 < c[k + 4]) up = ROAD_LIFT + KERB;
       }
     }
-    return 0;
+    return up;
   }
   liftGrid(t) {
     const S = 24, map = new Map();
     for (const list of [t.roads, t.paths]) for (const r of list || []) {
-      const P = r.pts, w = r.hw + r.sw + 0.05;
+      const P = r.pts, w = r.hw + r.sw + 0.05, own = r.sw ? r.hw ** 2 : w * w;
       for (let k = 0; k + 3 < P.length; k += 2) {
         const ax = P[k], az = P[k + 1], bx = P[k + 2], bz = P[k + 3];
         if ((bx - ax) ** 2 + (bz - az) ** 2 < 1e-4) continue;
@@ -868,7 +873,7 @@ export class OsmLayer {
         const z0 = Math.floor((Math.min(az, bz) - w) / S), z1 = Math.floor((Math.max(az, bz) + w) / S);
         for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
           const key = (i + 32768) * 65536 + (j + 32768), c = map.get(key);
-          if (c) c.push(ax, az, bx - ax, bz - az, w * w); else map.set(key, [ax, az, bx - ax, bz - az, w * w]);
+          if (c) c.push(ax, az, bx - ax, bz - az, w * w, own); else map.set(key, [ax, az, bx - ax, bz - az, w * w, own]);
         }
       }
     }

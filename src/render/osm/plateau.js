@@ -294,7 +294,9 @@ export class Plateau {
       if (z.state !== 'ready') continue;
       const want = d < LOAD + 1500;
       z.group.visible = want;
-      if (!want) continue;
+      // (far away it isn't anywhere in the scene: left standing where it last was, near the middle of every other city you
+      // went to next, its square there still counted as surveyed ground, with no pavements, and everyone's feet sank in)
+      if (!want) { z.origin = null; z.group.position.set(1e7, 0, 1e7); continue; }
       // lined up with the terrain round its edge (again now and then: finer terrain arrives as you come near)
       z.t -= dt;
       if (z.t <= 0) { z.t = 2; this.align(z); }
@@ -990,7 +992,10 @@ export class Plateau {
     const { n, cell, half, min, H, M, wasDeck } = z.ground;
     let tar = 0;
     const vid = new Int32Array((n + 1) * (n + 1) * 2).fill(-1), pos = [], idx = [], tarred = [];
-    const h = (i, j) => min + H[Math.min(n - 1, j) * n + Math.min(n - 1, i)] / 100;
+    // (as in field(), which feet go by: a cell's height is its middle's, so a corner is between the four round it. It took
+    // one cell's, and the ground was drawn a metre along from where you walked: up to 10 cm under your feet on a slope)
+    const at = (i, j) => H[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))];
+    const h = (i, j) => min + (at(i - 1, j - 1) + at(i, j - 1) + at(i - 1, j) + at(i, j)) / 400;
     const v = (i, j) => {
       const k = (j * (n + 1) + i) * 2 + tar;
       if (vid[k] < 0) { vid[k] = pos.length / 3; tarred.push(tar); pos.push(-half + i * cell, h(i, j) - SINK, -half + j * cell); }

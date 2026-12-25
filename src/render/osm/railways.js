@@ -692,7 +692,7 @@ export class Railways {
         for (let d = 2.4; d < 14 && !o; d += 0.8) for (const sd of [own, -own]) if (!o && !onCarriage(q.x + n[0] * d * sd, q.z + n[1] * d * sd) && roomBeside(T, N, c, sd, others) > d + 1.6) o = d * sd;
         if (o) { const x = q.x + n[0] * o, z = q.z + n[1] * o, h = surf(x, z); frame.box(x, h, z, 0.08, 2.9, 0.08, ang); mine = mark(o, h + 2.6, Math.PI / 2); }
       }
-      floors.push({ P: sub, N: sn, y: py, lo, hi, plat: true, under: false, tram: true });
+      floors.push({ P: sub, N: sn, y: py, lo, hi, plat: true, under: false, tram: true, road: !side && !!T.street?.[c] });
       const mo = side ? (lo + hi) / 2 : own * 2.4;
       stations.push({ x: q.x + n[0] * mo, z: q.z + n[1] * mo, lx: st.x, lz: st.z, y: py[m], name: st.name, en: st.en, underground: false, T, s: s0, rail: [q.x, q.z], at: [t.x + q.x / S, t.y + q.z / S, S], info: null, boards: mine ? [mine] : [] });
     };
@@ -1320,8 +1320,9 @@ export class Railways {
     return [dx * c - dz * s, dx * s + dz * c];
   }
   // the floor under (x, z) nearest to `hint` (a walker's feet now) among the stairs, passages and platforms, if one is
-  // within reach of it (a step down or up); null if none
-  floorAt(x, z, hint) {
+  // within reach of it (a step down or up); null if none. feet: to stand on, so not a tram stop in the street itself,
+  // which has no platform: its floor is the track's own even line, up to a metre over or under a steep street
+  floorAt(x, z, hint, feet = false) {
     if (hint == null) return null;
     let best = null;
     for (const t of this.layer.tiles.values()) {
@@ -1331,7 +1332,9 @@ export class Railways {
       const L = t.rail.grid.get(Math.floor(lx / GC) * 65536 + Math.floor(lz / GC));
       if (!L) continue;
       for (let j = 0; j < L.length; j += 2) {
-        const y = onSeg(t.rail.floors[L[j]], L[j + 1], lx, lz);
+        const f = t.rail.floors[L[j]];
+        if (feet && f.road) continue;
+        const y = onSeg(f, L[j + 1], lx, lz);
         if (y == null || y > hint + 0.55 || y < hint - 1.6) continue;
         if (best == null || Math.abs(y - hint) < Math.abs(best - hint)) best = y;
       }

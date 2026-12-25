@@ -306,7 +306,7 @@ export class Crossing {
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
       const cx = Math.floor(x - AREA.x0) + i, cz = Math.floor(z - AREA.z0) + j;
       if (cx < 0 || cz < 0 || cx >= W) continue;
-      for (let k = this.head[cz * W + cx] ?? -1; k >= 0; k = peds[k]?.at?.next ?? -1) { const q = peds[k]; if (q && q !== but && Math.hypot(q.at.x - x, q.at.z - z) < r) return q; }
+      for (let k = this.head[cz * W + cx] ?? -1; k >= 0; k = peds[k]?.at?.next ?? -1) { const q = peds[k]; if (q?.at && q !== but && Math.hypot(q.at.x - x, q.at.z - z) < r) return q; }
     }
     return null;
   }
