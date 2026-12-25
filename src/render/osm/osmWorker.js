@@ -921,6 +921,69 @@ function rectOf(P) {
 // (11 m) it spilled over the main lanes long after the two had parted, and into the next slip road
 function rampK(p) { return !p.ramp ? 1 : p.class === 'motorway' || p.class === 'trunk' ? 0.55 : 0.75; }
 
+// THE LANE THAT STOPS SHORT: a road that just ends a few metres from the side of another (the map has a flight of steps
+// there, a gate, or nothing), so a strip of paving lay between the two, across the way in. It is carried on to the
+// other road's line and joined to it there with a node of its own: one road surface, one corner, one crossing, and the
+// traffic can use it. Only straight on (within 50 degrees of its way), only over open ground, never up to a deck, a
+// motorway or a main road mapped as one, and never where the tile's own edge has cut the line
+const JOIN_GAP = 5.5; // m of open ground between its end and the other's kerb
+function joinEnds(feats, k, S, deg, key, inside, surveyed) {
+  const C = 40, grid = new Map(), ends = [];
+  const fits = (p, spec) => spec[1] === 0 && spec[2] >= 2 && spec[2] !== 7 && p.brunnel !== 'bridge' && p.brunnel !== 'ford' && !p.ramp && !(p.layer < 0);
+  for (const [p, spec, geom] of feats) {
+    if (!fits(p, spec)) continue;
+    const hw = spec[0] * rampK(p);
+    for (const line of geom) {
+      if (line.length < 2) continue;
+      for (let i = 1; i < line.length; i++) {
+        const a = line[i - 1], b = line[i], s = { line, a, b, hw };
+        for (let cx = Math.floor((Math.min(a.x, b.x) * k - 12) / C); cx <= Math.floor((Math.max(a.x, b.x) * k + 12) / C); cx++)
+          for (let cz = Math.floor((Math.min(a.y, b.y) * k - 12) / C); cz <= Math.floor((Math.max(a.y, b.y) * k + 12) / C); cz++) { const kk = cx + ',' + cz, l = grid.get(kk); if (l) l.push(s); else grid.set(kk, [s]); }
+      }
+      if (spec[2] >= 4) for (const e of [0, line.length - 1]) if (deg.get(key(line[e].x, line[e].y)) === 1) ends.push([line, e > 0, hw]);
+    }
+  }
+  for (const [line, last, own] of ends) {
+    const E = line[last ? line.length - 1 : 0], x = E.x * k, z = E.y * k;
+    if (deg.get(key(E.x, E.y)) !== 1 || x < -12 || z < -12 || x > S + 12 || z > S + 12) continue; // (another has come to it since; cut off by the tile)
+    if (surveyed.some((q) => x > q[0] && x < q[2] && z > q[1] && z < q[3])) continue; // (a surveyed district's streets are measured)
+    // (which way it is going at its end: over its last 6 m)
+    let B = E, far = 0;
+    for (let i = 1; i < line.length && far < 6; i++) { B = line[last ? line.length - 1 - i : i]; far = Math.hypot(E.x - B.x, E.y - B.y) * k; }
+    if (far < 2) continue;
+    const dx = ((E.x - B.x) * k) / far, dz = ((E.y - B.y) * k) / far;
+    let best = null, bd = 1e9;
+    for (const s of grid.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+      if (s.line === line) continue;
+      const ax = s.a.x * k, az = s.a.y * k, ex = s.b.x * k - ax, ez = s.b.y * k - az, L2 = ex * ex + ez * ez;
+      if (L2 < 0.01) continue;
+      // (the two ends of a long one, or anywhere along it: a corner of the other within 3 m is taken as the place)
+      let t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
+      const L = Math.sqrt(L2);
+      if (t * L < 3) t = 0; else if ((1 - t) * L < 3) t = 1;
+      const px = ax + ex * t - x, pz = az + ez * t - z, d = Math.hypot(px, pz);
+      if (d < 0.6 || d > s.hw + JOIN_GAP || d >= bd || (px * dx + pz * dz) / d < 0.64) continue;
+      bd = d; best = { s, t };
+    }
+    if (!best) continue;
+    const { s, t } = best, q = t === 0 ? s.a : t === 1 ? s.b : { x: s.a.x + (s.b.x - s.a.x) * t, y: s.a.y + (s.b.y - s.a.y) * t };
+    const gx = (q.x - E.x) * k, gz = (q.y - E.y) * k;
+    let open = true;
+    for (let d = 0.5; d < bd && open; d += 1) for (const o of [0, own, -own]) if (inside(x + (gx * d - gz * o) / bd, z + (gz * d + gx * o) / bd)) open = false;
+    if (!open) continue;
+    if (t > 0 && t < 1) {
+      const i = s.line.findIndex((v, i) => i && v === s.b && s.line[i - 1] === s.a);
+      if (i < 1) continue; // (that stretch has had a node put in already: too close to another lane to be worth a second)
+      s.line.splice(i, 0, q);
+      deg.set(key(q.x, q.y), (deg.get(key(q.x, q.y)) || 0) + 2);
+    }
+    const end = { x: q.x, y: q.y };
+    if (last) line.push(end); else line.unshift(end);
+    deg.set(key(E.x, E.y), 2);
+    deg.set(key(q.x, q.y), (deg.get(key(q.x, q.y)) || 0) + 1);
+  }
+}
+
 // THE WIDTH OF AN EXPRESSWAY'S HALVES. Every motorway carriageway was drawn 15 m wide, right for a road of three or four
 // lanes, but a city's run two a side with their middles 8 m apart: the halves lay on each other, with walls in each
 // other's lanes. Where the map has the two closer than they are wide, each takes half the space between them, two
@@ -1434,6 +1497,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     if (len > 4 || (deg.get(key(a.x, a.y)) > 1 && deg.get(key(b.x, b.y)) > 1)) continue;
     if ([a, b].every((q) => q.x * k > 1 && q.y * k > 1 && q.x * k < S - 1 && q.y * k < S - 1)) geom.splice(i, 1); // (at the tile's edge it goes on)
   }
+  joinEnds(feats, k, S, deg, key, inside, surveyed);
   // a city footpath is cut where it runs over a road, its sidewalk or a plaza (the mapped sidewalks and crossings
   // are drawn by the street's own pavements and zebras; drawn again they lie across them as strips of other paving)
   const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell

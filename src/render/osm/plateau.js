@@ -14,6 +14,7 @@ import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
 import { ShibuyaGreen } from './shibuyaGreen.js';
+import { BareGround } from './bareGround.js';
 import { ivyClimb, ivyDrape, growthRng } from '../veg/wallGrowth.js';
 import { WideFeed } from './wideScreens.js';
 import { PasteUps } from './pasteUps.js';
@@ -299,6 +300,7 @@ export class Plateau {
       }
       this.shopfronts(z, px, pz);
       z.green?.update(px, pz);
+      this.bareGround(z, px, pz);
       z.express?.update(px, pz, hour);
     }
     // the big screens: only the ones you can see are redrawn, one a frame (each redraw and upload is over a millisecond)
@@ -501,6 +503,18 @@ export class Plateau {
       cg.visible = d < far;
       if (cg.visible) for (const m of cg.children) if (m.userData.lod) m.visible = (m.userData.lod === 'near') === (d < hq);
     }
+  }
+
+  // the open corner where the survey runs out, planted and laid out (bareGround.js): once you are within 500 m of it, when the
+  // map's own streets and buildings beside it are in, since it keeps clear of them
+  bareGround(z, px, pz) {
+    if (z.bare) { z.bare.update?.(px, pz, this.view.app?.quality); return; }
+    const E = z.ground?.wasAt?.[0];
+    if (!E || !vegKit() || !this.layer.props || Math.hypot(px - E[0], pz - E[1]) > 500) return;
+    const cl = Math.cos(z.Z.lat * D2R), at = (x, s) => { const la = z.Z.lat - s / 111195, lo = z.Z.lon + x / (111195 * cl); for (const t of this.layer.tiles.values()) if (la < latOfRow(t.y) && la > latOfRow(t.y + 1) && lo > lonOfCol(t.x) && lo < lonOfCol(t.x + 1)) return !!t.mesh && !!t.roads; return false; };
+    if (![-60, 60].every((a) => [-60, 60].every((b) => at(E[0] + a, E[1] + b)))) return;
+    z.bare = new BareGround(z, this.layer, (x, s) => this.field(z, x, s), this.mats, this.view.app?.quality);
+    z.group.add(z.bare.group);
   }
 
   // ---------------------------------------------------------------- what the survey leaves out (scripts/plateau/scramble.mjs)
@@ -1136,7 +1150,7 @@ export class Plateau {
         for (const b of Z.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
       }
       // (the street green's trunks, beds and seats: found by cell, there are a thousand)
-      Z.green?.solidsNear(lx, lz, r, (S) => {
+      for (const g of [Z.green, Z.bare]) g?.solidsNear?.(lx, lz, r, (S) => {
         if (S.origin !== this.view.origin || S.oy !== oy) {
           S.origin = this.view.origin; S.oy = oy;
           const poly = Float32Array.from(S.ring.map((v, k) => v + (k % 2 ? oz : ox))), X = poly.filter((_, k) => !(k % 2)), D = poly.filter((_, k) => k % 2);

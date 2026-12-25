@@ -12,7 +12,7 @@ const GREEN = 11, AMBER = 2.6, CLEAR = 1.4, CYCLE = 2 * (GREEN + AMBER + CLEAR);
 // THE SCRAMBLE has a third phase: every car stands and everyone on foot crosses at once, whichever way they like. WALK_GO
 // s of the walk light, WALK_FLASH while it blinks (those out on the paint finish), a moment of red all round, then the
 // two streets in turn.
-const WALK_GO = 22, WALK_FLASH = 9, WALK_END = WALK_GO + WALK_FLASH + 3, TURN = 11, BIG = WALK_END + 2 * (TURN + AMBER + CLEAR + 0.8);
+const WALK_GO = 22, WALK_FLASH = 9, WALK_END = WALK_GO + WALK_FLASH + 3, TURN = 16, BIG = WALK_END + 2 * (TURN + AMBER + CLEAR + 0.8);
 const COL = [new THREE.Color(0.15, 3.2, 1.6), new THREE.Color(3.4, 1.7, 0.1), new THREE.Color(3.4, 0.25, 0.18)]; // green, amber, red (glowing)
 const WALK = [new THREE.Color(0.2, 2.6, 1.4), new THREE.Color(3, 0.3, 0.2)];
 const MAX = 480;
