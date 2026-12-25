@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-25
+
+### Fixed
+- Buildings no longer float above the pavement: in Shibuya every building's walls now reach the ground, and its ground floor follows the slope of the street.
+- Where a street or the railway passes under a building in Shibuya, columns hold the building up, clear of the lanes and the tracks. What was left of two buildings that stood wholly in a road or on the railway is gone.
+- In other cities, the upper parts of buildings no longer hang in the air: each one rests on what is below it, reaches down to the ground or stands on posts. Podiums that were missing under some towers are back.
+
 ## [0.25.1] - 2026-12-24
 
 ### Fixed
@@ -925,7 +932,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.2...HEAD
+[0.25.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.23.1...v0.24.0

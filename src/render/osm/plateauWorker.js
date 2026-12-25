@@ -115,7 +115,7 @@ function roofPieces(L, table) {
       const tris = new Float32Array(tl.length * 9);
       tl.forEach((t, q) => { for (let e = 0; e < 3; e++) { const v = T[t * 3 + e]; tris[q * 9 + e * 3] = pos[v * 3]; tris[q * 9 + e * 3 + 1] = pos[v * 3 + 1]; tris[q * 9 + e * 3 + 2] = pos[v * 3 + 2]; top = Math.max(top, pos[v * 3 + 1]); } });
       const row = table[G.bi] || table[0];
-      out.push({ ring: Float32Array.from(best), x0, x1, z0, z1, base: row[4], span: (row[3] & 128) > 0, top, tris });
+      out.push({ ring: Float32Array.from(best), x0, x1, z0, z1, bi: G.bi, base: row[4], span: (row[3] & 128) > 0, top, tris });
     }
   }
   return out;
@@ -204,6 +204,28 @@ function buildingAttrs(L, table) {
     col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
   }
   return { col, fac, uv };
+}
+// where the walls end at the bottom: the corners of every wall's lower edge with nothing of the same building straight
+// under them (plateau.js footing brings them down to the ground)
+function wallFeet(L) {
+  const { pos: P, nrm: N, idx: I, code: K } = L, n = P.length / 3, low = new Map(), key = new Float64Array(n), feet = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = key[i] = (K[i] * 32768 + Math.round(P[i * 3] * 20) + 16384) * 32768 + Math.round(P[i * 3 + 2] * 20) + 16384, y = low.get(k);
+    if (y === undefined || P[i * 3 + 1] < y) low.set(k, P[i * 3 + 1]);
+  }
+  const at = (i) => P[i * 3 + 1] < low.get(key[i]) + 0.06;
+  for (let t = 0; t < I.length; t += 3) {
+    if (Math.abs(N[I[t] * 3 + 1]) >= 0.5) continue;
+    for (let e = 0; e < 3; e++) {
+      const a = I[t + e], b = I[t + (e + 1) % 3], c = I[t + (e + 2) % 3];
+      if (P[c * 3 + 1] > Math.max(P[a * 3 + 1], P[b * 3 + 1]) + 0.05 && at(a) && at(b)) feet[a] = feet[b] = 1; // (not a gable's peak: its wall is under it)
+    }
+  }
+  // (and every other wall corner at the same spot: each face has its own, and one left behind tore the wall open)
+  const foot = new Set();
+  for (let i = 0; i < n; i++) if (feet[i]) foot.add(key[i]);
+  for (let i = 0; i < n; i++) feet[i] = foot.has(key[i]) && at(i) && Math.abs(N[i * 3 + 1]) < 0.5 ? 1 : 0;
+  return feet;
 }
 // the road polygons meet edge to edge but not corner to corner: hairline cracks between them, through which the
 // ground 0.3 m down showed as rows of dark dots. Every open edge gets a short skirt hanging under it in the road's
@@ -307,7 +329,7 @@ async function unpack(url) {
     off = L.next;
     if (k === 'bldg') {
       const A = buildingAttrs(L, head.table);
-      put('bldg', L, L.idx, A.col, { fac: A.fac, uv: A.uv });
+      put('bldg', L, L.idx, A.col, { fac: A.fac, uv: A.uv, bid: Uint16Array.from(L.code), feet: wallFeet(L) });
       pieces = roofPieces(L, head.table);
     } else if (k === 'frn') {
       const [flat, solid] = split(L, (c) => MARK.has(c)), col = colours(L, FRN_COL);
@@ -326,11 +348,11 @@ async function unpack(url) {
       put(k === 'road' ? 'road' : 'struct', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL), k === 'road' ? roadAttrs(L) : { code: L.code });
     }
   }
-  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, M.code, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
+  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, M.code, M.bid, M.feet, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
   for (const p of pieces || []) keep.push(p.ring.buffer, p.tris.buffer);
   if (trees) keep.push(trees.buffer);
   if (car) keep.push(car.buffer);
-  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length }, meshes, pieces, trees, car }, keep };
+  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length, base: Float32Array.from(head.table, (T) => T[4]), span: Uint8Array.from(head.table, (T) => (T[3] & 128 ? 1 : 0)) }, meshes, pieces, trees, car }, keep };
 }
 async function unpackGround(url) {
   const { head, body } = await fetchChunk(url);

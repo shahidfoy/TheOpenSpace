@@ -157,6 +157,18 @@ function edgeProfile({ n, cell, half, min, H, M }) {
 
 const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere();
 
+// a building that stood wholly in a road or on the railway (posts-shibuya.mjs): the opening left only its roof in the air
+function leaveOut(data, gone) {
+  if (!gone) return data;
+  for (const M of data.meshes) {
+    if (M.kind !== 'bldg') continue;
+    const keep = [];
+    for (let t = 0; t < M.idx.length; t += 3) if (!gone.includes(M.bid[M.idx[t]])) keep.push(M.idx[t], M.idx[t + 1], M.idx[t + 2]);
+    M.idx = Uint32Array.from(keep);
+  }
+  data.pieces = data.pieces?.filter((p) => !gone.includes(p.bi));
+  return data;
+}
 export class Plateau {
   constructor(layer) {
     this.layer = layer;
@@ -264,8 +276,9 @@ export class Plateau {
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
       const todo = meta.chunks.slice();
-      const next = async () => { for (let c; (c = todo.shift()); ) z.chunks.push(this.buildChunk(z, await unpack(base + c.file))); };
+      const next = async () => { for (let c; (c = todo.shift()); ) z.chunks.push(this.buildChunk(z, leaveOut(await unpack(base + c.file), meta.gone?.[c.file]))); };
       await Promise.all([next(), next()]);
+      if (meta.posts?.length) this.posts(z, meta.posts);
       this.extras(z, meta);
       gpuOnlyAll(z.group); // (what came since)
       z.state = 'ready';
@@ -458,6 +471,43 @@ export class Plateau {
   }
 
   // ---------------------------------------------------------------- meshes
+  // EVERY BUILDING MEETS THE GROUND. The survey gives each one a flat foot at one height, measured off the photographs: on
+  // a slope, or where it was taken a little high, there was air under it. As the map's buildings do (osmLayer.js
+  // buildSteps), each stands on the lowest ground under its outline: the foot of its walls goes down to just under
+  // that, and its ground floor follows the street. Returns aGnd: per vertex the ground above the foot, and its rise along
+  // the outline. (Where a street or the railway runs through, z.open, it stays open; a span keeps its piers)
+  footing(z, M, head, pieces) {
+    const { pos, nrm, uv, fac, bid, feet } = M, n = pos.length / 3, nb = head.base.length, gnd = new Float32Array(n * 2);
+    const lo = new Float32Array(nb).fill(Infinity), hi = new Float32Array(nb).fill(-Infinity), G = new Float32Array(n);
+    const opened = (x, s) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if (z.open.has(Math.floor(x + i) * 65536 + Math.floor(s + j))) return true; return false; };
+    for (let i = 0; i < n; i++) {
+      const b = bid[i];
+      if (!feet[i]) continue;
+      const x = pos[i * 3], s = pos[i * 3 + 2], g = G[i] = this.field(z, x, s), y = pos[i * 3 + 1];
+      // (a wall that ends more than a storey or two up, on a building that stands on others: an upper floor held out over the street)
+      if (head.span[b] || (y > head.base[b] + 0.06 && y - g > 6) || opened(x, s)) { feet[i] = 0; continue; }
+      if (g < lo[b]) lo[b] = g;
+      if (g > hi[b]) hi[b] = g;
+    }
+    // (and along its walls: the ground can dip between two corners)
+    for (let t = 0; t < M.idx.length; t += 3) for (let e = 0; e < 3; e++) {
+      const a = M.idx[t + e], c = M.idx[t + (e + 1) % 3], b = bid[a];
+      if (!feet[a] || !feet[c]) continue;
+      const x = pos[a * 3], s = pos[a * 3 + 2], dx = pos[c * 3] - x, ds = pos[c * 3 + 2] - s, k = Math.ceil(Math.hypot(dx, ds) / 4);
+      for (let q = 1; q < k; q++) { const g = this.field(z, x + (dx * q) / k, s + (ds * q) / k); if (g < lo[b]) lo[b] = g; }
+    }
+    for (let i = 0; i < n; i++) {
+      const b = bid[i];
+      if (lo[b] === Infinity || Math.abs(nrm[i * 3 + 1]) >= 0.5) continue;
+      const g0 = Math.min(head.base[b], lo[b]), d = head.base[b] - g0, rise = Math.min(Math.max(hi[b] - g0, 0), 12);
+      uv[i * 2 + 1] += d; fac[i * 4 + 2] += d;
+      gnd[i * 2 + 1] = rise;
+      gnd[i * 2] = Math.min(Math.max((feet[i] ? G[i] : this.field(z, pos[i * 3], pos[i * 3 + 2])) - g0, 0), rise);
+      if (feet[i] && pos[i * 3 + 1] > g0 - 0.5) { const y = g0 - 0.5; uv[i * 2 + 1] += y - pos[i * 3 + 1]; pos[i * 3 + 1] = y; }
+    }
+    for (const p of pieces || []) if (lo[p.bi] < p.base) p.base = lo[p.bi];
+    return gnd;
+  }
   buildChunk(z, data) {
     const { head, meshes, pieces } = data;
     if (data.car) { // (one bit per half metre of the zone: roadAt)
@@ -466,6 +516,7 @@ export class Plateau {
     }
     const C = { x0: head.x0, z0: head.z0, size: head.size, buildings: head.buildings, pieces, cols: null, colOrigin: null, casters: [], cast: true };
     for (const M of meshes) {
+      const gnd = M.kind === 'bldg' ? this.footing(z, M, head, pieces) : null;
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(M.pos, 3));
       geo.setAttribute('normal', packedNormals(M.nrm));
@@ -480,7 +531,7 @@ export class Plateau {
       if (M.fac) {
         geo.setAttribute('uv', new THREE.BufferAttribute(M.uv, 2));
         geo.setAttribute('aFac', new THREE.BufferAttribute(M.fac, 4));
-        geo.setAttribute('aGnd', new THREE.BufferAttribute(new Float32Array((M.pos.length / 3) * 2), 2));
+        geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd || new Float32Array((M.pos.length / 3) * 2), 2));
       }
       geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
       geo.computeBoundingSphere();
@@ -536,6 +587,29 @@ export class Plateau {
     geo.setAttribute('aSt', new THREE.BufferAttribute(st, 4));
     this.addLevels(z, M, (y, f, c) => c === 71 || c === 72 || c === 77);
     this.addWalls(z, M);
+  }
+  // columns under the buildings a street or the railway was opened through (posts-shibuya.mjs: [x, z, soffit] each, clear of
+  // the lanes): what is over the opening stood on nothing
+  posts(z, list) {
+    const pos = [], nrm = [], idx = [], n = 12, R = 0.45;
+    for (const [x, s, top] of list) {
+      const foot = this.field(z, x, s) - 0.4, ring = (r, y0, y1) => {
+        const b = pos.length / 3;
+        for (let k = 0; k <= n; k++) { const a = (k / n) * Math.PI * 2, c = Math.cos(a), d = Math.sin(a); pos.push(x + c * r, y0, s + d * r, x + c * r, y1, s + d * r); nrm.push(c, 0, d, c, 0, d); }
+        for (let k = 0; k < n; k++) { const a = b + k * 2; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+      };
+      ring(R, foot, top + 0.1); ring(R + 0.12, foot, foot + 0.75); ring(R + 0.12, top - 0.35, top + 0.1); // (a collar at the foot and at the head)
+    }
+    const M = { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), code: new Uint16Array(pos.length / 3).fill(80), idx: Uint32Array.from(idx) }, geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(M.pos, 3));
+    geo.setAttribute('normal', packedNormals(M.nrm));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.length).fill(0.36), 3));
+    geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
+    this.structure(z, M, geo);
+    const m = new THREE.Mesh(geo, this.mats.struct);
+    geo.computeBoundingSphere(); geo.boundingSphere.radius += 5;
+    m.receiveShadow = m.castShadow = true;
+    z.group.add(m);
   }
   // surfaces above (or below) the zone's ground to stand on: triangles facing up, in 4 m bins
   addLevels(z, M, want) {
