@@ -64,8 +64,8 @@ export function railBridges(lines, ground, S) {
         box(q, v, Math.min(sd * (e + 0.08), sd * (e + 0.27)), Math.max(sd * (e + 0.08), sd * (e + 0.27)), -DOWN, UP, C.dark);
       }
     }
-    // cross girders under the deck
-    for (let i = 0; i < n; i += 2) { const q = K[i], v = [q[0] + q[3] * 0.25, q[1] + q[4] * 0.25, q[2], q[3], q[4]]; box(q, v, -L.hw - 0.3, L.hw + 0.3, -DOWN - 0.02, -0.85, C.dark); }
+    // a girder under either rail, from one abutment to the other
+    for (const o of [0.72, -0.72]) for (let i = 0; i < n; i++) { box(K[i], K[i + 1], o - 0.05, o + 0.05, -DOWN + 0.05, -0.85, C.green); box(K[i], K[i + 1], o - 0.2, o + 0.2, -DOWN - 0.02, -DOWN + 0.05, C.dark); }
     // the piers in the middle of the road, between two carriageways that lie apart
     const W = roads.filter((r) => /^(trunk|primary|secondary)$/.test(r.L.cls));
     for (let i = 1; i < W.length; i++) {
