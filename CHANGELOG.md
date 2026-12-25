@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Ayame Remi wears her hoodie by default. The swimsuit is still in the wardrobe.
+
 ## [0.26.0] - 2026-12-25
 
 ### Added
