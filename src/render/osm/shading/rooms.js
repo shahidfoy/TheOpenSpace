@@ -124,7 +124,7 @@ export const SET = { ramen: 0, izakaya: 1, konbini: 2, clothes: 3, bar: 4, cafe:
 export function setOf(cls, asia) {
   switch (cls) {
     case 'restaurant': case 'fast_food': return asia ? 0 : 5;
-    case 'sushi': return 1;
+    case 'sushi': return asia ? 1 : 5;
     case 'bar': case 'pub': case 'beer': return asia ? 1 : 4;
     case 'alcohol_shop': case 'nightclub': return 4;
     case 'cafe': case 'ice_cream': return 5;
@@ -143,6 +143,12 @@ export function setOf(cls, asia) {
 // Side by side they are three apart on this list, so two neighbours never match and light follows dark
 export const OWNER = [[0.122, 0.31, 0.659], [0.122, 0.42, 0.322], [0.784, 0.251, 0.173], [0.851, 0.635, 0.153], [0.42, 0.227, 0.431], [0.13, 0.12, 0.17], [0.93, 0.9, 0.83], [0.16, 0.5, 0.53]];
 const UNIT = 5.4, STEPS = [1, 5, 7, 11];
+// OUTSIDE ASIA (the script a wall is given: 2 French, 3 English there; 0 and 1 are Asia's) the ramen counter and the izakaya
+// are left out, and what is lettered in Japanese in the other ten rooms is painted over (KANA)
+export const west = (code) => code > 1.5;
+const STEPS_W = [1, 3, 7, 9];
+// [the shop, then left, right, top, foot of the lettering on its picture (1024 x 572)]: the colour beside it is drawn across
+const KANA = [[2, 386, 485, 176, 208], [2, 232, 291, 292, 318], [2, 510, 600, 292, 318], [6, 448, 529, 166, 198], [6, 311, 377, 296, 328], [6, 648, 714, 296, 328], [7, 226, 366, 466, 504], [7, 660, 800, 466, 504], [8, 449, 497, 239, 267], [10, 616, 669, 154, 182]];
 const perm = (x) => { x = ((x % 289) + 289) % 289; return ((34 * x + 1) * x) % 289; };
 const pick = (i, seed, k) => perm(perm(perm(i) + Math.floor(seed * 997 + 0.5)) + k) / 289;
 // how a wall of n bays is cut up: how many units, and the bay each one starts at
@@ -151,9 +157,9 @@ export const unitsOf = (n, bw) => Math.max(1, Math.floor((n * bw) / UNIT + 0.5))
 // type: the mapped shop's set + 1 (0: none), at unit tk
 // turn: which wall of the building it is (0, 1, 0, 1 .. on the map's; counted right round on the city's own, or every facet
 // of a curved front came out as the same shop): the two sides of a corner must never match
-export function shopUnit(k, n, bw, seed, type = 0, tk = 0, turn = 0) {
-  const i0 = Math.floor(n + 0.5), base = Math.floor(pick(i0, seed, 3) * 12) + turn * 6 + (turn >> 1), step = STEPS[Math.floor(pick(i0, seed, 9) * 4)];
-  const at = (j) => (base + j * step) % 12;
+export function shopUnit(k, n, bw, seed, type = 0, tk = 0, turn = 0, w = false) {
+  const i0 = Math.floor(n + 0.5), base = Math.floor(pick(i0, seed, 3) * 12) + turn * 6 + (turn >> 1), step = (w ? STEPS_W : STEPS)[Math.floor(pick(i0, seed, 9) * 4)];
+  const at = (j) => (w ? 2 + ((base + j * step) % 10) : (base + j * step) % 12);
   const q = k + i0 * 7 + (turn >> 1) * 13;
   let set = at(k);
   if (type) { if (k === tk) set = type - 1; else if (set === type - 1) set = at(tk); } // (the two change places, so there is still only one of each)
@@ -186,6 +192,11 @@ const MARKS = [
   (g, h) => { g.beginPath(); g.arc(50, 50, 44, 0, 7); g.fill(); h(() => { g.lineWidth = 3; for (const r of [24, 32]) { g.beginPath(); g.arc(50, 50, r, 0.3, 2.2); g.stroke(); g.beginPath(); g.arc(50, 50, r, 3.4, 5.3); g.stroke(); } g.beginPath(); g.arc(50, 50, 12, 0, 7); g.fill(); }); g.beginPath(); g.arc(50, 50, 4, 0, 7); g.fill(); },
   (g, h) => { for (let i = 0; i < 6; i++) { g.beginPath(); g.ellipse(50 + 23 * Math.cos(i * 1.047), 40 + 23 * Math.sin(i * 1.047), 16, 12, i * 1.047, 0, 7); g.fill(); } g.fillRect(47, 60, 6, 36); h(() => { g.beginPath(); g.arc(50, 40, 9, 0, 7); g.fill(); }); },
 ];
+// a made-up name for the map's kind of shop (osmWorker.js, its class): French or English, n picks which
+export function madeUpName(cls, french, n) {
+  const s = setOf(cls, false);
+  return NAMES[french ? 2 : 1][s < 0 ? 2 + (n % 10) : s][(n >> 4) % 3];
+}
 // all the names in one picture: red the lettering, green the mark. Colours come from the shop's owner, in the shader
 function signAtlas(k) {
   const c = document.createElement('canvas');
@@ -231,12 +242,12 @@ export function shopUniforms() {
 export const SHOP_GLSL = /* glsl */ `
 uniform sampler2D uRoomTex; uniform sampler2D uRoomDat; uniform sampler2D uSignTex; uniform vec2 uRoomK;
 varying vec4 vShop; // along the wall (bays, from its start), its bays, what is mapped there (shopWord), units with a real sign on them
-struct Unit { float k, x, w, set, own, var, shut, art, code, sign; bool front; };
+struct Unit { float k, x, w, set, own, var, shut, art, code, sign; bool front, west; };
 // the unit at this point of the wall: x metres along it of its w, and all it is (shopUnit in rooms.js: the same sums)
 Unit shopUnit(float seed, float bwm) {
   Unit U; float n = max(vShop.y, 0.01), i0 = floor(n + 0.5), nu = max(1.0, floor(n * bwm / ${UNIT.toFixed(1)} + 0.5));
   float word = floor(vShop.z + 0.5), type = mod(word, 16.0), mask = floor(vShop.w + 0.5);
-  U.front = mod(floor(word / 16.0), 2.0) > 0.5; U.code = mod(floor(word / 32.0), 4.0); float turn = floor(word / 128.0), t2 = floor(turn * 0.5 + 0.01);
+  U.front = mod(floor(word / 16.0), 2.0) > 0.5; U.code = mod(floor(word / 32.0), 4.0); U.west = U.code > 1.5; if (U.code > 2.5) U.code = 1.0; float turn = floor(word / 128.0), t2 = floor(turn * 0.5 + 0.01);
   // (with the 3D pieces on, a unit starts where a bay does; painted, they share the wall out evenly)
   float u = clamp(vShop.x, 0.0, n - 0.0005), k = min(floor(u * nu / n), nu - 1.0), a = k * n / nu, b = (k + 1.0) * n / nu;
   if (!U.front) {
@@ -245,11 +256,13 @@ Unit shopUnit(float seed, float bwm) {
   }
   U.k = k; U.x = (u - a) * bwm; U.w = max((b - a) * bwm, 0.1);
   float base = floor(pick(i0, seed, 3.0) * 12.0) + turn * 6.0 + t2, sp = floor(pick(i0, seed, 9.0) * 4.0), stp = sp < 0.5 ? 1.0 : sp < 1.5 ? 5.0 : sp < 2.5 ? 7.0 : 11.0;
-  U.set = mod(base + k * stp + 0.5, 12.0) - 0.5;
+  float sets = 12.0, s0 = 0.0;
+  if (U.west) { sets = 10.0; s0 = 2.0; stp = sp < 0.5 ? 1.0 : sp < 1.5 ? 3.0 : sp < 2.5 ? 7.0 : 9.0; }
+  U.set = s0 + mod(base + k * stp + 0.5, sets) - 0.5;
   U.sign = mod(floor(mask / exp2(k) + 0.001), 2.0) * step(k, 9.5);
   if (type > 0.5) {
     float tk = 0.0; for (int i = 0; i < 9; i++) { if (mod(floor(mask / exp2(tk) + 0.001), 2.0) > 0.5) break; tk += 1.0; }
-    if (abs(k - tk) < 0.5) U.set = type - 1.0; else if (abs(U.set - type + 1.0) < 0.5) U.set = mod(base + tk * stp + 0.5, 12.0) - 0.5;
+    if (abs(k - tk) < 0.5) U.set = type - 1.0; else if (abs(U.set - type + 1.0) < 0.5) U.set = s0 + mod(base + tk * stp + 0.5, sets) - 0.5;
   }
   U.set = floor(U.set + 0.5);
   U.own = floor(mod(floor(pick(i0, seed, 17.0) * 8.0) + turn * 4.0 + t2 + k * 3.0 + 0.5, 8.0));
@@ -272,11 +285,17 @@ vec2 signAt(float code, float set, float var, vec2 q, vec2 dx, vec2 dy) {
 }
 // THE LINE: 12 degrees off upright, the slant everything in this city's print is cut on
 const float SLANT = 0.2126;
+// (outside Asia) the point of shop i's picture to read for q (0..1 across, 0..1 up), clear of its Japanese lettering
+vec2 noKana(float i, vec2 q) {
+  vec2 p = vec2(q.x * 1024.0, (1.0 - q.y) * 572.0);
+${KANA.map(([s, a, b, c, d]) => `  if (abs(i - ${s}.0) < 0.5 && p.x > ${a}.0 && p.x < ${b}.0 && p.y > ${c}.0 && p.y < ${d}.0) q.x = ${(a / 1024).toFixed(5)};`).join('\n')}
+  return q;
+}
 // THE ROOM of shop i. p: where the ray comes in (metres from the middle of the pane, and up from its foot), rd: its way
 // (z into the room), mpp: metres to a pixel here. Returns the picture (linear) and, in w, how much of it glows.
 // The picture was taken by a pinhole 7 m out from the glass, so any point of the room has one place in it, and the depth
 // kept with it says whether the ray has reached what stands there yet: true parallax out of one picture
-vec4 shopRad(float i, vec2 p, vec3 rd, float mpp, float lod) {
+vec4 shopRad(float i, vec2 p, vec3 rd, float mpp, float lod, bool west) {
   const vec3 R = vec3(6.0, 3.35, 5.0); const float E = 7.0;
   vec3 ro = vec3(clamp(p.x, -2.99, 2.99), clamp(p.y, 0.01, 3.34), 0.0);
   vec3 lim = vec3(rd.x > 0.0 ? 3.0 : -3.0, rd.y > 0.0 ? R.y : 0.0, R.z), te = (lim - ro) / rd;
@@ -305,6 +324,7 @@ vec4 shopRad(float i, vec2 p, vec3 rd, float mpp, float lod) {
     s0 = sj;
   }
   vec2 uv = ROOM_UV(mix(a, b, s));
+  if (west) { vec2 q = uv / S - org, k = noKana(i, q); if (k.x < q.x) { uv = (org + k) * S; side = 0.0; } }
   vec2 g = textureLod(uRoomDat, uv, 0.0).rg;
   // (come to the wall behind something that stands before it in the picture: nobody saw what is there. In its shade)
   float hid = hit ? 0.0 : smoothstep(0.15, 0.3, pe.z - g.x * R.z), l = clamp(log2(max(mpp * uRoomK.x / R.x, 1.0)), 0.0, 5.0);

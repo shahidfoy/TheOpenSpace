@@ -65,6 +65,7 @@ export function streetUniforms() {
     ...airUniforms(),
     uSeason: { value: new THREE.Vector2(0.1, 0) }, // fallen leaves 0..1, cherry blossom petals 0..1 (from the real date)
     uShut: { value: SHUT.v }, // the share of shop bays behind a roller shutter (shutShare: by the hour)
+    uUk: { value: 0 }, // 1 in Britain (no air-conditioners on its fronts)
     uRim: { value: 0.8 }, // rim light on people and props (the view sets it: strong at golden hour, faint under cloud)
     uSunTint: { value: new THREE.Color(0.84, 0.76, 0.64) }, // what the toon materials do to the sun's colour (the view sets it)
     // the street lamps nearest you (world x, ground y, z, strength 0..1): their light pools are drawn where the
@@ -122,7 +123,7 @@ vec3 haze(vec3 c, vec3 fog, float k, vec3 p, float dist) {
 }
 `;
 export const COMMON = /* glsl */ `
-uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uTime; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason; uniform float uShut;
+uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uUk; uniform float uTime; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason; uniform float uShut;
 varying vec3 vPw; varying vec3 vNw; varying float vDist;
 ${GLSL_UTIL}
 ${NEON_GLSL}

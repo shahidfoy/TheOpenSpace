@@ -360,7 +360,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       const asia = region.asia, r1 = R();
       let style;
       if (church) style = 8;
-      else if (minH > 0 && h - minH < 8) style = 1;
+      else if (minH > 0 && h - minH < 8) style = region.uk && h < 20 ? 6 : 1; // (in Britain's low streets an upper storey is brick and sashes: Covent Garden's market was a strip of office glass)
       else if (h >= 45) style = r1 < 0.6 ? 0 : 1;
       else if (area > 2000 && h < (region.eu ? 9 : 16)) style = 5;
       else if (h <= 10 && area < 260) style = region.uk && r1 < 0.6 ? 6 : 4;
@@ -481,7 +481,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
           const oa = off ? off[i] : [0, 0], ob = off ? off[(i + 1) % m] : [0, 0];
           const ax2 = ax + oa[0], az2 = az + oa[1], bx2 = bx + ob[0], bz2 = bz + ob[1];
           const bays = Math.round(L / BAY[style]);
-          const fl = flags | (bays < 1 || ri ? 1 : 0);
+          const fl = (flags | (bays < 1 || ri ? 1 : 0)) + (minH > 0 && !asia && style > 1 && style < 8 ? 256 * (1000 + Math.round((h - minH) * 4)) : 0); // (a raised part says how tall it is: shading/facade.js)
           const n = Math.max(bays, 1);
           // keep the quad outward-facing: (a, b) runs with the interior on the side sg says
           const pa = [ax2, bottom, az2], pb = [bx2, bottom, bz2], pc = [bx2, top, bz2], pd = [ax2, top, az2];
@@ -535,7 +535,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
         const tall = asia ? h > 7 && R() < 0.85 : h > 10 && R() < 0.3;
         const bill = !billed && h > 13 && e.L > 7 && R() < (asia ? 0.7 : 0.35);
         if (bill) billed = true;
-        signs.push({ out: outBy(e), free: freeOf(e, t), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: s.name, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
+        signs.push({ out: outBy(e), free: freeOf(e, t), x: ox, z: oz, nx, nz, w, b, h, front, wallL: e.L, at: Math.hypot(ox - e.ax, oz - e.az) * (nz * (e.bx - e.ax) - nx * (e.bz - e.az) > 0 ? 1 : -1), name: s.name, mapped: 1, cls: s.cls, awning: AWNING.has(s.cls), tall, bill, round: !tall && R() < 0.55 });
       }
       // Asian streets without a mapped shop still glow: the tenants nobody tagged (karaoke on the 3rd floor, a
       // ramen counter, a dentist) get a generic sign on the building's longest wall
@@ -588,7 +588,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       // which shop is where along each shop wall, for the rooms behind the glass and the names over them (rooms.js
       // shopUnit): packed over the wall's flags its bays, the mapped shop's kind and the street's language, over its
       // seed a bit for every unit a real sign hangs on
-      const script = !asia ? (region.fr ? 2 : 1) : filler === FILLER ? 0 : 1;
+      const script = !asia ? (region.fr ? 2 : 3) : filler === FILLER ? 0 : 1;
       for (let wi = 0; wi < shopWalls.length; wi++) {
         const q = shopWalls[wi];
         const [v0, fw, ax, az, bx, bz, n] = q, L = Math.hypot(bx - ax, bz - az) || 1, nu = unitsOf(n, BAY[style]);

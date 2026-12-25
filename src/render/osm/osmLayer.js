@@ -1,5 +1,6 @@
 import { signFrame } from './signLight.js';
 import * as THREE from 'three';
+import { ownNames } from './stretchNames.js';
 import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
@@ -403,6 +404,7 @@ export class OsmLayer {
     const night = 1 - day;
     this.U.uNight.value = signFrame(this.U, night);
     this.U.uTime.value = performance.now() / 1000;
+    this.U.uUk.value = info.lon > -8.2 && info.lon < 1.9 && info.lat > 49.9 && info.lat < 58.7 ? 1 : 0;
     if (info.hour != null) this.U.uShut.value = SHUT.v = shutShare(info.hour); // (the shops' hours)
     if (info.wet != null) this.U.uWet.value = info.wet;
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
@@ -1052,6 +1054,7 @@ export class OsmLayer {
     for (const t of this.tiles.values()) {
       const signs = t.mesh && t.base && t.data.b?.signs;
       if (!signs) continue;
+      ownNames(t);
       const B = t.box;
       if (B && (cam.x < B[0] - 420 || cam.x > B[1] + 420 || cam.z < B[2] - 420 || cam.z > B[3] + 420)) continue;
       t.mesh.updateWorldMatrix(true, false);

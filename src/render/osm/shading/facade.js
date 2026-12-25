@@ -282,7 +282,11 @@ void facade(inout vec3 alb) {
   bool top = v > H - 0.05;
   // the front door: the wall and the bay the map worker chose, facing the street (its bay from 1 in the flags); a long
   // block of flats has more, every ninth bay
-  float dbay = floor(fl / 256.0) - 1.0, doff = abs(floor(uv.x) - dbay);
+  // a part that starts some way up (osmWorker.js, not in Asia: 1000 + its height in quarter metres, in the door's place): no
+  // door, and no row of windows that what it stands on, or a shopfront under it, would cut across
+  float up = floor(fl / 256.0 + 0.001) - 1000.0; bool raised = up > -0.5;
+  if (raised && (s < 0.5 ? lg + a.y * G : y0 + a.y * yh + lgm) < H - up * 0.25 - 0.45) rowCut = true;
+  float dbay = raised ? -1.0 : floor(fl / 256.0) - 1.0, doff = abs(floor(uv.x) - dbay);
   bool house = st > 3.5 && st < 4.5;
   bool door = s < 0.5 && dbay > -0.5 && H - lg > 2.9 && (doff < 0.5 || (!house && mod(doff + 0.5, 9.0) < 1.0));
   bool fits = !noWin && !top && !rowCut && !door && (s < 0.5 ? lg + G : y0 + yh + lgm) <= H + 0.05 && vg > 0.0;
@@ -412,7 +416,7 @@ void facade(inout vec3 alb) {
       // (by day you look from the sun into a dimmer room; at night the room is what lights the street)
       float sx = min(1.0, 6.0 / SU.w);
       vec3 rS = vec3(-sgn * rdl.x * sx, rdl.yz);
-      vec4 rm = shopRad(SU.set, sq * vec2(sx, 3.35 / (GH + 0.25)) + rS.xy * (SU.front ? 0.26 / rS.z : 0.0), rS, mpp, smoothstep(0.012, 0.06, mpp));
+      vec4 rm = shopRad(SU.set, sq * vec2(sx, 3.35 / (GH + 0.25)) + rS.xy * (SU.front ? 0.26 / rS.z : 0.0), rS, mpp, smoothstep(0.012, 0.06, mpp), SU.west);
       rad = rm.rgb * (on * mix(0.62, 0.88, uNight) + dayIn * 0.9) + rm.rgb * rm.w * on * mix(0.5, 0.4, uNight);
       // (a white tube or a game's screen may glow, not burn: past the point where the bloom begins it hardly climbs)
       float pk = max(rad.r, max(rad.g, rad.b));
@@ -452,7 +456,7 @@ void facade(inout vec3 alb) {
     float sill = box2(c, vec2(a.x - fw * 1.6, a.y - fw * 2.2), vec2(b.x + fw * 1.6, a.y - fw * 0.6), w);
     wall = mix(wall, min(wall * 1.12 + 0.05, vec3(1.0)), sill);
     wall *= 1.0 - 0.3 * box2(c, vec2(a.x - fw * 1.4, a.y - fw * 3.4), vec2(b.x + fw * 1.4, a.y - fw * 2.2), w); // its shadow
-    if (hh(id * 4.1 + seed) > 0.78 && b.x < 0.8) { // an outdoor AC unit with its round fan grille
+    if (uUk < 0.5 && hh(id * 4.1 + seed) > 0.78 && b.x < 0.8) { // an outdoor AC unit with its round fan grille
       vec2 ac = vec2((c.x - (b.x + 0.04)) / 0.17, (c.y - a.y) / 0.24);
       float body = box2(ac, vec2(0.0), vec2(1.0), w / vec2(0.17, 0.24));
       float fan = band(length((ac - vec2(0.42, 0.5)) * vec2(1.0, 0.7)), 0.0, 0.62, 0.06);
@@ -610,7 +614,7 @@ void facade(inout vec3 alb) {
   // STREET DRESSING at eye level, the urban-anime layer: roller shutters, layered posters, graffiti and hazard
   // stripes on the walls that aren't shopfront glass. A lot of it, in loud accents over the muted city; houses keep their
   // fronts clean, and so do the buildings beside a monument (128).
-  if (s < 0.5 && vg > 0.0 && vg < G && !shopG && st < 7.5 && !house && !top && !door && mod(floor(fl / 128.0), 2.0) < 0.5) {
+  if (s < 0.5 && vg > 0.0 && vg < G && !shopG && !raised && st < 7.5 && !house && !top && !door && mod(floor(fl / 128.0), 2.0) < 0.5) {
     float r2 = hh(id + seed * 13.1 + 0.37), r3 = hh(id * 2.3 + seed * 7.7);
     // is this whole bay bare at eye level? (no window in it, or one set high up)
     bool bare = !can || a.y * G > 3.2, paint = true;
@@ -669,7 +673,7 @@ void facade(inout vec3 alb) {
       float hz = box2(vec2(c.x, vg), vec2(-0.1, 0.0), vec2(1.1, 0.7), vec2(w.x, mv));
       detail = mix(detail, mix(vec3(0.08), vec3(1.0, 0.8, 0.1), step(0.5, fract((uv.x * 2.0 + vg) * 1.2))), hz);
     }
-    if (r3 > 0.8) { // stickers
+    if (r3 > 0.8 && (st < 5.5 || st > 6.5)) { // stickers (not on brick: a few loose ones beside a window were specks in the air)
       vec2 sq = vec2(c.x * 9.0, vg * 6.0);
       float st2 = step(0.86, hh(floor(sq) + seed)) * box2(fract(sq), vec2(0.15), vec2(0.85), vec2(0.05)) * box2(vec2(c.x, vg), vec2(0.0, 0.9), vec2(1.0, 2.0), vec2(0.01));
       detail = mix(detail, accent(hh(floor(sq) + 1.7)), st2 * wm * (paint ? 1.0 : 0.0));
@@ -724,7 +728,7 @@ function makeShutter(U, ramp) {
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${COMMON}\nvarying vec4 vUnit; varying vec4 vUnit2; varying vec2 vFUv;\n${PICK_GLSL}${SHOP_GLSL}\nvoid main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-  Unit U; U.set = floor(vUnit.x + 0.5); U.own = floor(vUnit.y + 0.5); U.var = floor(vUnit.z + 0.5); U.code = floor(vUnit.w + 0.5); U.art = vUnit2.x; U.k = floor(vUnit2.y + 0.5);
+  Unit U; U.set = floor(vUnit.x + 0.5); U.own = floor(vUnit.y + 0.5); U.var = floor(vUnit.z + 0.5); U.code = floor(vUnit.w + 0.5); U.west = false; U.art = vUnit2.x; U.k = floor(vUnit2.y + 0.5);
   vec2 q = vFUv * vec2(vUnit2.w, 3.1);
   diffuseColor.rgb = pow(max(shutterC(q, vec2(vUnit2.w, 3.1), U, max(fwidth(q), vec2(1e-3)), floor(vUnit2.z * 997.0 + 0.5) / 997.0), 0.0), vec3(2.2));`);
   });
