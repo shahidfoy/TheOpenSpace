@@ -144,6 +144,34 @@ function shadowProxy(root) {
 // recolour (several models' licences allow sharing the file only as it is).
 const PARTS = { hair: 1, top: 2, bottom: 3, shoes: 4, acc: 5, skin: 6 };
 const partOf = (name) => /_HAIR/.test(name) ? 'hair' : /_SKIN/.test(name) ? 'skin' : /_CLOTH/.test(name) ? (/Shoes/.test(name) ? 'shoes' : /Bottoms/.test(name) ? 'bottom' : /Accessory/.test(name) ? 'acc' : 'top') : null;
+// the body under the clothes: cut down to a few thousand triangles, a thigh comes through its trousers. Skin with cloth
+// close over it is left out, and what is left near a hem is drawn in a little
+function underCloth(geos) {
+  const R = 0.045, H = new Map(), key = (x, y, z) => Math.floor(x / R) + 512 + 1024 * (Math.floor(y / R) + 512 + 1024 * (Math.floor(z / R) + 512));
+  const part = (q) => q.attributes.aPart.array[0];
+  for (const q of geos) if (part(q) >= PARTS.top && part(q) <= PARTS.shoes) {
+    const P = q.attributes.position;
+    for (let i = 0; i < P.count; i++) { const k = key(P.getX(i), P.getY(i), P.getZ(i)); let l = H.get(k); if (!l) H.set(k, (l = [])); l.push(P.getX(i), P.getY(i), P.getZ(i)); }
+  }
+  if (!H.size) return;
+  for (const q of geos) if (part(q) === PARTS.skin) {
+    const P = q.attributes.position, N = q.attributes.normal, under = new Uint8Array(P.count);
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
+      for (let c = 0; c < 27 && !under[i]; c++) {
+        const l = H.get(key(x + ((c % 3) - 1) * R, y + ((Math.floor(c / 3) % 3) - 1) * R, z + (Math.floor(c / 9) - 1) * R));
+        if (l) for (let k = 0; k < l.length; k += 3) {
+          const dx = l[k] - x, dy = l[k + 1] - y, dz = l[k + 2] - z;
+          if (dx * dx + dy * dy + dz * dz < R * R && dx * nx + dy * ny + dz * nz > 0.0005) { under[i] = 1; break; }
+        }
+      }
+    }
+    const I = q.index.array, out = [];
+    for (let t = 0; t < I.length; t += 3) if (!(under[I[t]] && under[I[t + 1]] && under[I[t + 2]])) out.push(I[t], I[t + 1], I[t + 2]);
+    q.setIndex(out);
+    for (let i = 0; i < P.count; i++) if (under[i]) P.setXYZ(i, P.getX(i) - N.getX(i) * 0.012, P.getY(i) - N.getY(i) * 0.012, P.getZ(i) - N.getZ(i) * 0.012);
+  }
+}
 const LITE_CELL = 128, LITE_TRIS = 5000;
 // held: the names of the bones that move at that distance; still: the pose the others are fixed in (bone -> turn)
 async function buildLite(scene, held, still) {
@@ -192,6 +220,7 @@ async function buildLite(scene, held, still) {
     geo.setIndex(o.geometry.index ? o.geometry.index.clone() : [...Array(n).keys()]);
     geos.push(geo);
   });
+  underCloth(geos);
   const sig = (q) => Object.keys(q.attributes).sort().map((a) => `${a}${q.attributes[a].itemSize}${q.attributes[a].array.constructor.name}${q.attributes[a].normalized}`).join();
   if (geos.some((q) => sig(q) !== sig(geos[0]))) { console.warn('npc lite: parts differ', geos.map(sig)); return null; }
   const geo = mergeGeometries(geos, false);

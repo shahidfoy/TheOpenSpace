@@ -224,14 +224,18 @@ export class Crossing {
     // the cars by the crossing: people give them room
     this.cars.length = 0;
     for (const c of this.life.cars) if (c.live && Math.hypot(c.pos.x - this.gx, c.pos.z - this.gz) < 48) this.cars.push({ x: c.pos.x - this.gx, z: c.pos.z - this.gz, s: Math.sin(c.yaw), c: -Math.cos(c.yaw), l: (c.len || 4.5) / 2, w: (c.wid || 1.85) / 2, v: c.speed });
+    // (set down somewhere new: the people there were there all along)
+    if (Math.hypot(fx - this.gx - (this.lx ?? fx - this.gx), fz - this.gz - (this.lz ?? fz - this.gz)) > 25) this.freshT = 1.2;
+    this.lx = fx - this.gx; this.lz = fz - this.gz; this.freshT = Math.max(0, (this.freshT || 0) - dt);
+    const fresh = this.freshT > 0;
     // more of them, or fewer, out of your sight
-    if (this.count < want) this.arrive(fx, fz);
-    else if (peds.length) for (let k = 0; k < 8; k++) {
+    if (this.count < want) for (let k = fresh ? 6 : 1; k > 0; k--) this.arrive(fx, fz, fresh);
+    if (this.count >= want - 6 && peds.length) for (let k = 0, n = fresh ? 5 : 1; k < 24 && n > 0; k++) {
       // (whoever is far off and out of sight is worth more round here: they turn up from round a corner)
       const i = (Math.random() * peds.length) | 0, p = peds[i];
       if (!p.at || p.at.fixed != null || p.crossing || p.down > 0) continue;
       const d = Math.hypot(p.pos.x - fx, p.pos.z - fz);
-      if (this.count > want * 1.12 ? d > 45 && !this.seen(p.pos.x, p.pos.z) : d > 62 && (d > 95 || !this.seen(p.pos.x, p.pos.z))) { this.leave(p.at); p.at.team.all.splice(p.at.team.all.indexOf(p), 1); p.at = null; peds.splice(i, 1); this.count--; break; }
+      if (this.count > want * 1.12 ? d > 45 && !this.seen(p.pos.x, p.pos.z) : d > 50 && (fresh || d > 95 || !this.seen(p.pos.x, p.pos.z))) { this.leave(p.at); p.at.team.all.splice(p.at.team.all.indexOf(p), 1); p.at = null; peds.splice(i, 1); this.count--; n--; }
     }
   }
   // the street already in full swing when you land
@@ -247,11 +251,11 @@ export class Crossing {
       n += this.group(x, z);
     }
   }
-  arrive(fx, fz) {
+  arrive(fx, fz, fresh = false) {
     for (let k = 0; k < 6; k++) {
       const q = this.pick(this.map.places), x = q.x + rand(-9, 9), z = q.z + rand(-9, 9);
       const d = Math.hypot(x + this.gx - fx, z + this.gz - fz);
-      if (d < 14 || (d < 90 && this.seen(x + this.gx, z + this.gz))) continue;
+      if (d < (fresh ? 5 : 14) || (!fresh && d < 90 && this.seen(x + this.gx, z + this.gz))) continue;
       if (this.group(x, z)) return;
     }
   }
@@ -430,6 +434,8 @@ export class Crossing {
         const f = ((R - d) / R) * 2.4 * firm; vx += (x / d) * f; vz += (z / d) * f;
       }
     }
+    const cam = this.view.camera.position, qx = p.pos.x - cam.x, qz = p.pos.z - cam.z, qd = Math.hypot(qx, qz);
+    if (qd < 2.4 && qd > 1e-3 && Math.abs(cam.y - p.pos.y) < 3) { const f = (2.4 - qd) * 3; vx += (qx / qd) * f; vz += (qz / qd) * f; } // (and not through where you look from)
     if (walker) { // (you: they step round you)
       const x = p.pos.x - walker.x, z = p.pos.z - walker.z, d = Math.hypot(x, z);
       if (d < 1.15 && d > 1e-3 && Math.abs(p.pos.y - walker.y) < 2) { const f = (1.15 - d) * 5; vx += (x / d) * f; vz += (z / d) * f; }

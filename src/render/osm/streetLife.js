@@ -580,7 +580,7 @@ export class StreetLife {
     const low = (navigator.hardwareConcurrency || 4) <= 4;
     this.maxCars = q === 'mobile' ? 16 : q === 'low' || low ? 22 : 52;
     this.maxPeds = q === 'mobile' ? 45 : q === 'low' || low ? 60 : 130;
-    this.maxCross = q === 'mobile' ? 34 : q === 'low' || low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
+    this.maxCross = q === 'mobile' ? 46 : q === 'low' || low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
     this.lodFar = q === 'mobile' ? 20 : q === 'low' ? 30 : q === 'high' ? 40 : 55;
   }
 
@@ -885,7 +885,7 @@ export class StreetLife {
     } else if (p.point > 0) {
       p.armR = 1.5; p.elbowR = 0.05; p.look2 = -0.05;
     } else if (p.umb) {
-      p.armR = 0.62; p.elbowR = 1.95; // (the handle in front of the shoulder)
+      p.armR = 0.32; p.elbowR = 2.2; // (the handle in front of the shoulder)
     } else if (p.text) {
       p.armR = 0.7; p.elbowR = 1.6; p.armL = 0.55; p.elbowL = 1.45; p.phone = true; p.look2 = 0.4;
     } else if (p.call) {
@@ -1024,7 +1024,8 @@ export class StreetLife {
           if (p.gy != null) p.pos.y += (p.gy - p.pos.y) * (1 - Math.exp(-dt * 14));
           p.phase += dt * p.gait * 5.8;
           this.moment(p, this.clock);
-          R.draw(p);
+          const C = this.view.camera.position;
+          if ((C.x - p.pos.x) ** 2 + (C.z - p.pos.z) ** 2 > 0.8 || C.y > p.pos.y + 2.6) R.draw(p); // (nobody's hair over the whole picture)
           continue;
         }
         const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0);

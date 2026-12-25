@@ -123,7 +123,7 @@ export function fitLook(L, e = pickModel(L)) {
 //
 // [name, poses, what the person is doing (npcVrm.js pose), seconds a loop (0: paced by their stride)]
 const SWAY = (k, n) => Math.sin((k / n) * Math.PI * 2);
-const UP = { armR: 0.62, elbowR: 1.95 }; // (an umbrella's handle in front of the shoulder)
+const UP = { armR: 0.32, elbowR: 2.2 }; // (an umbrella's handle in front of the shoulder)
 const CLIPS = [
   ['walk', 32, () => ({ gait: 1 })],
   ['walkText', 32, () => ({ gait: 0.9, armR: 0.7, elbowR: 1.6, armL: 0.55, elbowL: 1.45, look2: 0.4 })],
@@ -294,7 +294,7 @@ export class BakedCrowd {
     fig.dispose();
     const M = { entry, near, far, rows, hands, stride: { walk: tpl.cyc.walk?.stride || 1.7, run: tpl.cyc.sprint?.stride || 3 }, height: tpl.height, idle: this.idleDur || 8 };
     try { this.view.app?.renderer?.initTexture(map); this.view.app?.renderer?.initTexture(pose); } catch {}
-    near.castShadow = far.castShadow = !!this.shadows;
+    near.castShadow = !!this.shadows; far.castShadow = !!this.farShadows;
     this.models.set(entry, M);
     return M;
   }
@@ -317,7 +317,9 @@ export class BakedCrowd {
     _bm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_bm);
     this.cam = cam.position;
     const S = q !== 'mobile' && q !== 'low';
-    if (S !== this.shadows) { this.shadows = S; for (const M of this.models.values()) M.near.castShadow = M.far.castShadow = S; }
+    this.farShadows = q === 'ultra'; // (elsewhere the dark under their feet does for those further off)
+    if (S !== this.shadows) { this.shadows = S; for (const M of this.models.values()) M.near.castShadow = S; }
+    for (const M of this.models.values()) M.far.castShadow = this.farShadows;
   }
   // the model this person is drawn as: their own, or while that is still on its way another one that is here
   modelFor(L) {
