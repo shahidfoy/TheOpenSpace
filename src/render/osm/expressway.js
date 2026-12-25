@@ -458,6 +458,8 @@ export class Expressway {
   // deck, sides and soffit, and the walls down from them to the street (its stand-ins for piers and abutments); not a
   // footbridge passing under it, whose top is well below the deck
   covers(P) {
+    // (the cutting's old walls, which stood out from its own and hung into the lane beside the tunnel; not a bridge over it)
+    for (let k = 0; k < 9; k += 3) { const q = this.at(P[k], P[k + 2], 0.5, false); if (q && q.kind === 'cut' && Math.min(P[1], P[4], P[7]) < q.y + 4.6 && Math.min(P[1], P[4], P[7]) > q.y - 12) return true; }
     let top = -Infinity;
     for (let k = 0; k < 9; k += 3) {
       let y = null;

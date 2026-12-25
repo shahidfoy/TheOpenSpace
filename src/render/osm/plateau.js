@@ -385,8 +385,8 @@ export class Plateau {
       z.ground = await unpack(base + 'ground.bin', true);
       z.levels = new Map();
       const xw = await fetch(base + 'expressway.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      deckOffGround(z.ground, xw); // (by the survey's own lines: tidy() runs the slip road on 110 m further)
       tidy(xw);
-      deckOffGround(z.ground, xw);
       levelOpenGround(z.ground);
       groundUnderSlip(z.ground, xw);
       if (xw) z.express = new Expressway(xw, (x, s) => this.field(z, x, s), this.mats, this.view.app?.quality, z.Z.half);
@@ -717,7 +717,7 @@ export class Plateau {
           return Math.max(...q) - Math.min(...q) > 5 && Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 2] - P[b * 3 + 2]) + Math.hypot(P[a * 3] - P[c * 3], P[a * 3 + 2] - P[c * 3 + 2]) > 4
             && z.ground.wasAt.some(([x, s]) => (P[a * 3] - x) ** 2 + (P[a * 3 + 2] - s) ** 2 < 120 * 120) && !!(z.boards ||= []).push([a, b, c].flatMap((k) => [0, 1, 2].map((e) => Math.round(P[k * 3 + e]))));
         };
-        const clear = (I, keep) => { for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 1.5); if ((y == null || P[v + 1] < y - 0.4) && !blank(I[t], I[t + 1], I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]); } return Uint32Array.from(keep); };
+        const clear = (I, keep) => { for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 3.5); if ((y == null || P[v + 1] < y - 0.4) && !blank(I[t], I[t + 1], I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]); } return Uint32Array.from(keep); };
         geo.setIndex(new THREE.BufferAttribute(clear(I, keep), 1));
         M.idx = geo.index.array;
         if (M.far) { const had = z.boards?.length; M.far = clear(M.far, []); if (had != null) z.boards.length = had; else z.boards = undefined; }
