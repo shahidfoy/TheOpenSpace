@@ -96,7 +96,7 @@ export function* cutHalls(g, b, base, halls, mats) {
   const A = Object.entries(cells[0].geometry.attributes).sort(([k]) => (k === 'position' ? -1 : 1)), size = A.reduce((n, [, a]) => n + a.itemSize, 0);
   const P = A[0][1].array, fac = cells[0].geometry.attributes.aFac;
   const corner = (v) => { const o = new Array(size); let n = 0; for (const [, a] of A) for (let k = 0; k < a.itemSize; k++) o[n++] = a.array[v * a.itemSize + k]; return o; };
-  const kept = [], ceil = { p: [], n: [], i: [] }, side = { p: [], n: [], i: [] };
+  const kept = [], bin = () => ({ p: [], n: [], i: [] }), ceil = bin(), side = bin(), road = bin(), trim = bin(), light = bin();
   const face = (M, poly, n) => { const s = M.p.length / 3; for (const v of poly) { M.p.push(v[0], v[1], v[2]); M.n.push(...n); } for (let k = 1; k + 1 < poly.length; k++) M.i.push(s, s + k, s + k + 1); };
   let work = 0;
   for (const m of cells) {
@@ -121,7 +121,7 @@ export function* cutHalls(g, b, base, halls, mats) {
             if (roof && y1 > q.y0 + DOWN + TOP && low < q.y1) {
               let c = v.map((k) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]);
               for (const p of [...q.side, q.top.map((e) => -e)]) { c = split(c, p)[0]; if (!c) break; }
-              if (c) face(ceil, c.map((e) => [e[0], q.y(e[0], e[2]) + TOP, e[2]]), [0, -1, 0]);
+              if (c) face(halls[q.hi].road ? road : ceil, c.map((e) => [e[0], q.y(e[0], e[2]) + TOP, e[2]]), [0, -1, 0]);
             }
             if (y1 < q.y0 || y0 > q.y1) continue;
             const next = [];
@@ -157,10 +157,48 @@ export function* cutHalls(g, b, base, halls, mats) {
         for (const i of mine) if (base[i] + (b.fpMin[i] || 0) < h + 1 && base[i] + b.fpH[i] > h + 0.5 && inRing(b.fpXZ, b.fpOff[i], b.fpOff[i + 1], bx, bz)) top = Math.max(top, base[i] + b.fpH[i]);
         if (top === -Infinity) continue;
         const e = at(k / n), f = at((k + 1) / n), he = q.y(...e), hf = q.y(...f); // (along a stair, sloping with it)
-        face(side, [[e[0], he - DOWN, e[1]], [f[0], hf - DOWN, f[1]], [f[0], Math.min(top, hf + TOP), f[1]], [e[0], Math.min(top, he + TOP), e[1]]], [-na[0] * s, 0, -na[1] * s]);
+        face(H.road ? road : side, [[e[0], he - DOWN, e[1]], [f[0], hf - DOWN, f[1]], [f[0], Math.min(top, hf + TOP), f[1]], [e[0], Math.min(top, he + TOP), e[1]]], [-na[0] * s, 0, -na[1] * s]);
       }
     }
   }
+  yield;
+  // a road's tunnel: a concrete frame round each mouth, and two rows of lights along its ceiling
+  const box = (M, c, ux, uz, hx, hz, y0, y1) => { // (centre [x, z], along u hx, across it hz)
+    const C = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, d]) => [c[0] + ux * hx * a - uz * hz * d, c[1] + uz * hx * a + ux * hz * d]);
+    C.forEach((p, k) => { const r = C[(k + 1) % 4], l = Math.hypot(r[0] - p[0], r[1] - p[1]) || 1; face(M, [[p[0], y1, p[1]], [r[0], y1, r[1]], [r[0], y0, r[1]], [p[0], y0, p[1]]], [(r[1] - p[1]) / l, 0, -(r[0] - p[0]) / l]); });
+    face(M, C.map((p) => [p[0], y0, p[1]]), [0, -1, 0]); face(M, [...C].reverse().map((p) => [p[0], y1, p[1]]), [0, 1, 0]);
+  };
+  // (in a building that goes on above the tunnel, at a point)
+  const roofed = (x, z, y) => list.some((i) => base[i] + (b.fpMin[i] || 0) < y + 1 && base[i] + b.fpH[i] > y + TOP + 0.4 && inRing(b.fpXZ, b.fpOff[i], b.fpOff[i + 1], x, z));
+  halls.forEach((H, hi) => {
+    if (!H.road) return;
+    let run = 0; const was = [null, null, null], last = [null, null, null];
+    const O = [H.lo, 0, H.hi], mouths = [[], [], []];
+    for (let i = 0; i + 1 < H.P.length; i++) {
+      const a = H.P[i], c = H.P[i + 1], l = Math.hypot(c.x - a.x, c.z - a.z), ux = (c.x - a.x) / (l || 1), uz = (c.z - a.z) / (l || 1), n = Math.max(1, Math.ceil(l / 0.5));
+      for (let k = i ? 1 : 0; k <= n; k++) {
+        const u = k / n, y = H.y[i] + (H.y[i + 1] - H.y[i]) * u, nx = H.N[i][0] + (H.N[i + 1][0] - H.N[i][0]) * u, nz = H.N[i][1] + (H.N[i + 1][1] - H.N[i][1]) * u, x = a.x + (c.x - a.x) * u, z = a.z + (c.z - a.z) * u;
+        O.forEach((o, e) => {
+          const p = [x + nx * o, z + nz * o], is = roofed(p[0], p[1], y);
+          if (was[e] !== null && is !== was[e]) mouths[e].push({ p: is ? p : last[e], y, s: run + u * l, into: is, ux, uz });
+          was[e] = is; last[e] = p;
+        });
+        if (Math.floor((run + u * l) / 5) !== Math.floor((run + (k - 1) / n * l) / 5)) for (const o of [H.lo * 0.5, H.hi * 0.5]) {
+          const p = [x + nx * o, z + nz * o]; if (roofed(p[0], p[1], y) && roofed(p[0] + ux, p[1] + uz, y) && roofed(p[0] - ux, p[1] - uz, y)) box(light, p, ux, uz, 1, 0.12, y + TOP - 0.09, y + TOP - 0.02);
+        }
+      }
+      run += l;
+    }
+    // (each mouth along the building's own face, from one side of the road to the other)
+    for (const A of mouths[0]) {
+      const B2 = mouths[2].filter((m) => m.into === A.into && Math.abs(m.s - A.s) < (H.hi - H.lo) * 1.3).sort((m, k) => Math.abs(m.s - A.s) - Math.abs(k.s - A.s))[0];
+      if (!B2) continue;
+      const dx = B2.p[0] - A.p[0], dz = B2.p[1] - A.p[1], l = Math.hypot(dx, dz) || 1, y = Math.min(A.y, B2.y);
+      if (l < (H.hi - H.lo) * 0.7 || Math.abs(dx * A.ux + dz * A.uz) > l * 0.8) continue;
+      box(trim, [(A.p[0] + B2.p[0]) / 2, (A.p[1] + B2.p[1]) / 2], dx / l, dz / l, l / 2 + 0.3, 0.35, y + TOP - 0.05, Math.max(A.y, B2.y) + TOP + 0.75);
+      for (const m of [A, B2]) if (!over(m.p[0] + (m === A ? -dx : dx) / l * 0.5, m.p[1] + (m === A ? -dz : dz) / l * 0.5, m.y, hi)) box(trim, m.p, dx / l, dz / l, 0.3, 0.35, m.y - DOWN, m.y + TOP + 0.1);
+    }
+  });
   yield;
   const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.name = 'station-hall'; m.userData.hallCut = true; m.userData.cellOf = cells[0]; m.castShadow = m.receiveShadow = true; g.add(m); };
   if (kept.length) {
@@ -178,7 +216,7 @@ export function* cutHalls(g, b, base, halls, mats) {
     geo.setIndex(idx);
     add(geo, mats.wall);
   }
-  for (const [M, mat] of [[ceil, mats.ceil], [side, mats.side]]) {
+  for (const [M, mat] of [[ceil, mats.ceil], [side, mats.side], [road, mats.road], [trim, mats.trim], [light, mats.light]]) {
     if (!M.i.length) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(M.p, 3));

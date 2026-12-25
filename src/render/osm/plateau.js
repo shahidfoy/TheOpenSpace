@@ -80,6 +80,21 @@ function deckOffGround(G, xw) {
       }
     });
   }
+  // and beside the slip road up from Dogenzaka-ue: the street under the expressway there lay 1 to 3 m up, in ridges, and
+  // nothing was drawn on it (a dark hole with a saw-tooth edge). Down to the street, all but the slip road's own strip
+  const [main, ...slips] = xw?.lines || [];
+  for (const q of main?.s || []) {
+    const near = slips.flatMap((L) => L.s).filter((e) => Math.hypot(e[0] - q[0], e[2] - q[2]) < 45), u = q[11] > -900 ? q[11] : q[12];
+    if (!near.length || !(u > -900) || q[1] < u + 4) continue;
+    const R = (q[6] - q[5]) / 2 + 12;
+    for (let x = q[0] - R; x <= q[0] + R; x += cell) for (let z = q[2] - R; z <= q[2] + R; z += cell) {
+      const a = Math.floor((x + half) / cell), b = Math.floor((z + half) / cell), k = b * n + a;
+      if (a < 0 || b < 0 || a >= n || b >= n || out[k] || M[k] !== 1 || min + H[k] / 100 < u + 0.5) continue;
+      const cx = -half + (a + 0.5) * cell, cz = -half + (b + 0.5) * cell;
+      if (near.some((e) => Math.hypot(cx - e[0], cz - e[2]) < (e[6] - e[5]) / 2 + 1.6)) continue;
+      out[k] = 1; gone.push(k);
+    }
+  }
   if (!gone.length) return;
   // the open ground within 110 m of it, filled again from what is left: outward from it, then smoothed
   const T = Math.round(110 / cell), todo = [];
@@ -279,7 +294,9 @@ export class Plateau {
       if (z.state !== 'ready') continue;
       const want = d < LOAD + 1500;
       z.group.visible = want;
-      if (!want) continue;
+      // (far away it isn't anywhere in the scene: left standing where it last was, near the middle of every other city you
+      // went to next, its square there still counted as surveyed ground, with no pavements, and everyone's feet sank in)
+      if (!want) { z.origin = null; z.group.position.set(1e7, 0, 1e7); continue; }
       // lined up with the terrain round its edge (again now and then: finer terrain arrives as you come near)
       z.t -= dt;
       if (z.t <= 0) { z.t = 2; this.align(z); }
@@ -355,6 +372,7 @@ export class Plateau {
       deckOffGround(z.ground, xw);
       levelOpenGround(z.ground);
       if (xw) z.express = new Expressway(xw, (x, s) => this.field(z, x, s), this.mats, this.view.app?.quality, z.Z.half);
+      for (const [a, b, c, d] of z.express?.paved || []) { this.putLevel(z, [...a, ...b, ...c]); this.putLevel(z, [...a, ...c, ...d]); } // (the slip road's own surface)
       if (z.express) this.streetOverTunnel(z);
       surveyCover(z.ground);
       z.edge = edgeProfile(z.ground, xw);
@@ -657,9 +675,10 @@ export class Plateau {
           return i >= 0 && j >= 0 && i < G.n && j < G.n && G.wasDeck[j * G.n + i] === 1 && P[v * 3 + 1] > this.field(z, x, s) + 1.2;
         };
         const deck = (v) => { const y = z.express?.deckAt(P[v * 3], P[v * 3 + 2], 3); return y != null && Math.abs(P[v * 3 + 1] - y) < 0.7; }; // (the deck's own surface stays)
+        const slip = (...v) => { const m = [0, 1, 2].map((k) => v.reduce((n, i) => n + P[i * 3 + k], 0) / 3), q = z.express?.at(m[0], m[2], 0.2, true); return !!q && Math.abs(m[1] - q.y) < 0.8; }; // (the kit lays the slip road)
         for (let t = 0; t < I.length; t += 3) {
           const a = I[t], b = I[t + 1], c = I[t + 2];
-          if ((!up(a) && !up(b) && !up(c)) || (deck(a) && deck(b) && deck(c))) keep.push(a, b, c);
+          if ((!up(a) && !up(b) && !up(c)) || (deck(a) && deck(b) && deck(c))) { if (!slip(a, b, c)) keep.push(a, b, c); }
         }
         if (keep.length < I.length) M.idx = Uint32Array.from(keep);
       }
@@ -968,12 +987,18 @@ export class Plateau {
   // survey's own pavements are (plateauWorker roadAttrs): in Shibuya what lies between the pavement and a building's
   // front, a forecourt, a lot, is paved, and as bare earth it read as a hole beside the street
   groundMesh(z) {
-    const { n, cell, half, min, H, M } = z.ground;
-    const vid = new Int32Array((n + 1) * (n + 1)).fill(-1), pos = [], idx = [];
-    const h = (i, j) => min + H[Math.min(n - 1, j) * n + Math.min(n - 1, i)] / 100;
+    // (where the expressway's deck was taken off the street (deckOffGround) the survey's road surface under it went with it,
+    // and between the avenue's carriageways, under the viaduct, a ragged dark hole was left: asphalt there)
+    const { n, cell, half, min, H, M, wasDeck } = z.ground;
+    let tar = 0;
+    const vid = new Int32Array((n + 1) * (n + 1) * 2).fill(-1), pos = [], idx = [], tarred = [];
+    // (as in field(), which feet go by: a cell's height is its middle's, so a corner is between the four round it. It took
+    // one cell's, and the ground was drawn a metre along from where you walked: up to 10 cm under your feet on a slope)
+    const at = (i, j) => H[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))];
+    const h = (i, j) => min + (at(i - 1, j - 1) + at(i, j - 1) + at(i - 1, j) + at(i, j)) / 400;
     const v = (i, j) => {
-      const k = j * (n + 1) + i;
-      if (vid[k] < 0) { vid[k] = pos.length / 3; pos.push(-half + i * cell, h(i, j) - SINK, -half + j * cell); }
+      const k = (j * (n + 1) + i) * 2 + tar;
+      if (vid[k] < 0) { vid[k] = pos.length / 3; tarred.push(tar); pos.push(-half + i * cell, h(i, j) - SINK, -half + j * cell); }
       return vid[k];
     };
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -982,7 +1007,8 @@ export class Plateau {
       // (inside a building; its edge cells are drawn, to its walls. Round the railway all of them: the buildings there are
       // opened under the tracks, or stand over the forecourts, and the ground under them was left a dark hole)
       if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1 && !(z.Z.id === 'shibuya' && onJr(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 45))) continue;
-      if (M[j * n + i] & 1) { // under a road surface: only along its edge
+      tar = wasDeck?.[j * n + i] ? 1 : 0;
+      if (M[j * n + i] & 1 && !tar) { // under a road surface: only along its edge
         let edge = false;
         for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < n && jj < n && !M[jj * n + ii]) edge = true; }
         if (!edge) continue;
@@ -997,8 +1023,9 @@ export class Plateau {
     const nv = pos.length / 3, col = new Float32Array(nv * 3), rd = new Float32Array(nv * 4), jn = new Float32Array(nv * 2), kind = new Float32Array(nv), mg = new Float32Array(nv * 2), uv = new Float32Array(nv * 2);
     for (let i = 0; i < nv; i++) {
       col[i * 3] = GROUND.r; col[i * 3 + 1] = GROUND.g; col[i * 3 + 2] = GROUND.b;
-      rd.set([3, 30, 1, 13], i * 4); kind[i] = 3;
-      uv[i * 2] = 8; uv[i * 2 + 1] = (pos[i * 3] + pos[i * 3 + 2]) * 0.7071;
+      rd.set([3, 30, 1, 13], i * 4); kind[i] = tarred[i] ? 0 : 3;
+      if (tarred[i]) col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 1;
+      uv[i * 2] = tarred[i] ? 0.5 : 8; uv[i * 2 + 1] = (pos[i * 3] + pos[i * 3 + 2]) * 0.7071;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));

@@ -29,7 +29,8 @@ import { patchCharLight, headMiddle, CK } from './charLight.js';
 // leave past 46 m, and a newcomer only displaces someone clearly further away) so nobody flickers between the two.
 // Street crews (streetFight.js) are drawn here too, ahead of pedestrians and from further off: their weapon in the
 // fist (and its tip reported back for the tell's glint), the crew's bandana over the face, the fight's arm poses,
-// and the fall when they go down. Pedestrians knocked flat by a car go to the lighter tier.
+// and the fall when they go down. Whoever a car knocks down is drawn here too, on a figure of their own beyond K (grab),
+// its bones driven by the falling body (ragdoll.js).
 
 const POOL = CROWD; // the models, and the far look each one sets: chars/crowdModels.js
 const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
@@ -695,6 +696,7 @@ class Figure {
     const head = n('head');
     if (head && (s.look2 || s.turn)) { _e.set(-(s.look2 || 0), s.turn || 0, 0); head.quaternion.multiply(toRig(_q.setFromEuler(_e), T.v1)); }
     this.phone.visible = (s.film > 0 || !!s.phone) && !s.weapon && !T.isLite;
+    if (s.rag) { this.speed = 0; this.phone.visible = false; s.rag.apply(this, s); }
     this.transfer();
     // place it; a fighter going down falls over (the instanced kit's spin, the same way round)
     R.position.set(s.pos.x, s.pos.y + (s.spin ? 0.1 : 0), s.pos.z);
@@ -732,7 +734,13 @@ class Figure {
     }
     if (this.mask?.visible && this.headN) {
       this.headN.getWorldPosition(_hw); R.worldToLocal(_hw);
-      this.mask.position.set(_hw.x, _hw.y + 0.085, _hw.z + 0.005);
+      this.mask.position.set(_hw.x, _hw.y + 0.085, _hw.z + 0.005); this.mask.quaternion.identity();
+      if (s.rag) { // (the head may lie any way: the cloth stays on the face)
+        const h = this.byName.head; _q.set(0, 0, 0, 1);
+        for (let o = h?.normN; o && o !== this.rig; o = o.parent) _q.premultiply(o.quaternion);
+        if (!this.tpl.v1) _q.set(-_q.x, _q.y, -_q.z, _q.w);
+        this.mask.quaternion.copy(_q); this.mask.position.copy(_hw).add(_fw.set(0, 0.085, 0.005).applyQuaternion(_q));
+      }
       this.mask.scale.set(1.08, 1.05, 1.12);
       this.mask.material.color.copy(s.mask);
     }
@@ -817,7 +825,27 @@ export class NearCrowd {
     return out;
   }
   get phone() { return lean(); }
-  eligible(s) { return !!s.look && !(s.down > 0) && this.enabled; }
+  eligible(s) { return !!s.look && (!(s.down > 0) || !!s.rag) && this.enabled; }
+  // someone a car has just hit: their figure, in the pose they are in, whatever tier they were on. null: none to be had now
+  grab(s) {
+    const L = s.look;
+    let sl = this.slots.get(L);
+    if (!sl) {
+      const e = this.enabled && L ? L._tmp || L._vrm || this.entryFor(L) : null; // (also whoever happens to wear your own outfit)
+      if (!e?.tpl) return null;
+      while (!sendTextures(e.tpl, this.view.app?.renderer)); // (a model not seen close by yet: its pictures all at once, the one time a short halt goes unnoticed)
+      const c = { look: L, d: 0, F: !!s.weapon, s: { ...s, src: s }, donor: this.far.stride(L) };
+      this.created = 0;
+      if (!this.assign(c, e)) return null;
+      sl = this.slots.get(L);
+    }
+    for (const k of STATE_KEYS) sl.state[k] = s[k];
+    sl.state.src = s; sl.state.pos.x = s.pos.x; sl.state.pos.y = s.pos.y; sl.state.pos.z = s.pos.z;
+    if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; if (sl.donor) { try { sl.fig.inherit(sl.donor); } catch {} sl.donor = null; } }
+    if (!s.rag) sl.fig.pose(sl.state, 0);
+    sl.R = true; sl.leaving = false; sl.outT = 0; sl.t = performance.now() / 1000;
+    return sl.fig;
+  }
 
   // PeopleRenderer.draw asks first: true means this tier (or the lighter one) draws s
   take(s) {
@@ -826,6 +854,7 @@ export class NearCrowd {
     const sl = this.slots.get(L);
     const d = Math.hypot(s.pos.x - this.cam.x, s.pos.y + 1 - this.cam.y, s.pos.z - this.cam.z);
     if (sl) {
+      sl.R = !!s.rag;
       if (sl.leaving || !this.eligible(s)) {
         sl.leaving = true;
         // going back out: drawn here until the distant tier has a figure up for them (no frame of the old crowd)
@@ -861,17 +890,17 @@ export class NearCrowd {
     for (const [L, sl] of this.slots) {
       if (sl.fedNow) {
         sl.stale = 0;
-        _sph.center.set(sl.state.pos.x, sl.state.pos.y + 0.9, sl.state.pos.z); _sph.radius = 1.2;
+        _sph.center.set(sl.state.pos.x, sl.R ? sl.state.rag.x[7] : sl.state.pos.y + 0.9, sl.state.pos.z); _sph.radius = 1.2;
         const seen = _frus.intersectsSphere(_sph);
         // (out of view nobody poses, but a fighter, whose weapon's end others ask for: back in view, the stride goes on)
-        if (!seen && sl.dressed && !sl.F) { sl.fig.root.visible = false; sl.fig.last = null; sl.t = now; if (sl.d > this.OUT) sl.leaving = true; continue; }
+        if (!seen && sl.dressed && !sl.F) { sl.fig.root.visible = false; sl.fig.last = null; sl.t = now; if (sl.d > this.OUT && !sl.R) sl.leaving = true; continue; }
         const dt = Math.min(0.1, Math.max(0, now - (sl.t || now)));
         sl.t = now;
         if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; if (sl.donor) { try { sl.fig.inherit(sl.donor); } catch {} sl.donor = null; } }
         sl.fig.pose(sl.state, dt);
         sl.fig.root.visible = seen;
-        if (seen && !sl.state.sit) this.far.foot(sl.state.pos, sl.fig.k, sl.state.yaw || 0);
-        if (sl.d > (sl.F ? OUT_F : this.OUT)) sl.leaving = true;
+        if (seen && !sl.state.sit && !(sl.R && sl.state.rag.x[7] > sl.state.pos.y + 1.2)) this.far.foot(sl.state.pos, sl.fig.k, sl.state.yaw || 0);
+        if (sl.d > (sl.F ? OUT_F : this.OUT) && !sl.R) sl.leaving = true;
       } else {
         sl.fig.root.visible = false;
         // (missing since it was last fed: a renderer pass can come without it, e.g. a second pass in a frame)
@@ -883,7 +912,7 @@ export class NearCrowd {
     // (fewer allowed now, e.g. the quality went down: the furthest go back to the crowd)
     while (this.live() > this.K) {
       let far = null;
-      for (const sl of this.slots.values()) if (!sl.leaving && !sl.F && (!far || sl.d > far.d)) far = sl;
+      for (const sl of this.slots.values()) if (!sl.leaving && !sl.F && !sl.R && (!far || sl.d > far.d)) far = sl;
       far.leaving = true;
     }
     if (this.nc) {
@@ -903,7 +932,7 @@ export class NearCrowd {
         if (added >= 2) break;
         if (this.live() >= this.K) {
           let far = null;
-          for (const sl of this.slots.values()) if (!sl.leaving && !sl.F && sl.fedNow && (!far || sl.d > far.d)) far = sl;
+          for (const sl of this.slots.values()) if (!sl.leaving && !sl.F && !sl.R && sl.fedNow && (!far || sl.d > far.d)) far = sl;
           if (!far || c.d > far.d - SWAP_MARGIN) break;
           far.leaving = true;
         }
@@ -937,12 +966,11 @@ export class NearCrowd {
     this.far.end(); this.stats.far = this.far.stats.figures;
   }
 
-  // the figures in use: the crowd's (F false) or the fighters'
-  live(F = false) { let n = 0; for (const sl of this.slots.values()) if (!sl.leaving && !!sl.F === F) n++; return n; }
+  // the figures in use: the crowd's (F false) or the fighters' (those knocked down count for neither)
+  live(F = false) { let n = 0; for (const sl of this.slots.values()) if (!sl.leaving && !sl.R && !!sl.F === F) n++; return n; }
   // a figure for this look: the model its look calls for, from the pool if one is free
-  assign(c) {
+  assign(c, entry = this.entryFor(c.look)) {
     const L = c.look;
-    const entry = this.entryFor(L);
     if (!entry) return false;
     if (!entry.tpl) { template(entry); return false; } // still loading: stays instanced for now
     const tpl = entry.tpl;
@@ -992,5 +1020,5 @@ export class NearCrowd {
 }
 const byD = (a, b) => a.d - b.d;
 const SEAT_LEGS = [['leftUpperLeg', 1.52, 1.7, -0.3], ['rightUpperLeg', 1.52, 1.55, 0.3], ['leftLowerLeg', -1.5, -2.3, 0], ['rightLowerLeg', -1.5, -2.2, 0], ['leftFoot', 0.05, 0.6, 0], ['rightFoot', 0.05, 0.6, 0]];
-const STATE_KEYS = ['yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'weaponC', 'mask', 'down'];
+const STATE_KEYS = ['yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'weaponC', 'mask', 'down', 'rag'];
 export { Figure as __Figure };

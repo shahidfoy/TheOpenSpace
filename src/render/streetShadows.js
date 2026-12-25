@@ -163,7 +163,7 @@ export class GroundShade {
     for (const c of L?.cars || []) if (c.live) auto(c);
     for (const p of L?.peds || []) {
       const d = Math.hypot(p.pos.x - focus.x, p.pos.z - focus.z);
-      if (d < 45 && !(p.down > 0)) person(p.pos, p.yaw || 0, p.pos.y, 1 - THREE.MathUtils.smoothstep(d, 30, 45));
+      if (d < 45 && (!(p.down > 0) || (p.rag && p.rag.x[7] < p.pos.y + 1))) person(p.pos, p.yaw || 0, p.pos.y, 1 - THREE.MathUtils.smoothstep(d, 30, 45));
     }
     M.instanceMatrix.needsUpdate = true; this.k.needsUpdate = true;
   }

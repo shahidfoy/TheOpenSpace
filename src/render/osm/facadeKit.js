@@ -192,6 +192,8 @@ export class FacadeKit {
       if (this.open && t.halls?.length) {
         const half = name === 'of_ledge' ? sx / 2 : 0, n = half ? Math.ceil(half / 3) : 0, c = Math.cos(rot), s = Math.sin(rot);
         for (let k = -n; k <= n; k++) { const u = n ? (k / n) * half : 0, h = this.open(t, x + c * u, z - s * u, y + 2.5); if (h != null && y < h) return false; }
+        // (a shopfront stands on the pavement and is 4.3 m tall: a highway's deck can come through at its sign)
+        if (name.startsWith('sf_')) { const h = this.open(t, x, z, y + 4.5 + 4.6); if (h != null && h - 4.6 - 1.5 < y + 4.4) return false; }
       }
       this._q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot);
       this._m.compose(this._p.set(x, y, z), this._q, this._s.set(sx, sy, 1));

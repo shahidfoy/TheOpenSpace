@@ -60,7 +60,8 @@ function mats() {
     floor: std({ color: 0xc9c5bc, roughness: 0.6, emissive: 0x3c3a36 }),
     stair: std({ color: 0xb5b0a6, roughness: 0.7, emissive: 0x34322e }),
     ceil: std({ color: 0xd9d6cf, emissive: 0x6a6862 }),
-    light: new THREE.MeshBasicMaterial({ color: 0xfff6e0 }),
+    roadHall: std({ color: 0x8f8d87, emissive: 0x2c2a26, side: THREE.DoubleSide }), // (a road's tunnel through a building: concrete)
+    light: new THREE.MeshBasicMaterial({ color: 0xfff6e0, side: THREE.DoubleSide }),
     tactile: std({ color: 0xf2c200, roughness: 0.6 }),
     steel: std({ color: 0x6e737a, metalness: 0.6, roughness: 0.45 }),
     canopy: std({ color: 0xe8e8e4, metalness: 0.2, roughness: 0.5 }),
@@ -292,6 +293,7 @@ function boardMat(name, en, colour) {
   return m;
 }
 
+const ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'busway']);
 export class Railways {
   constructor(layer) {
     this.layer = layer;
@@ -691,7 +693,7 @@ export class Railways {
         for (let d = 2.4; d < 14 && !o; d += 0.8) for (const sd of [own, -own]) if (!o && !onCarriage(q.x + n[0] * d * sd, q.z + n[1] * d * sd) && roomBeside(T, N, c, sd, others) > d + 1.6) o = d * sd;
         if (o) { const x = q.x + n[0] * o, z = q.z + n[1] * o, h = surf(x, z); frame.box(x, h, z, 0.08, 2.9, 0.08, ang); mine = mark(o, h + 2.6, Math.PI / 2); }
       }
-      floors.push({ P: sub, N: sn, y: py, lo, hi, plat: true, under: false, tram: true });
+      floors.push({ P: sub, N: sn, y: py, lo, hi, plat: true, under: false, tram: true, road: !side && !!T.street?.[c] });
       const mo = side ? (lo + hi) / 2 : own * 2.4;
       stations.push({ x: q.x + n[0] * mo, z: q.z + n[1] * mo, lx: st.x, lz: st.z, y: py[m], name: st.name, en: st.en, underground: false, T, s: s0, rail: [q.x, q.z], at: [t.x + q.x / S, t.y + q.z / S, S], info: null, boards: mine ? [mine] : [] });
     };
@@ -1159,14 +1161,26 @@ export class Railways {
       }
     }
     for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
-    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, tracks)), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
+    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g);
     this.ver++;
   }
 
   // the streets through the tile's buildings (osmWorker roadCuts), each open to a lorry's height, kerbs and all
   roadHalls(t, gnd) {
-    return (t.data.rd?.cuts || []).map(([hw, ...p]) => { const P = dense(p, 6); return openHall(P, normals(P), P.map((q) => gnd(q.x, q.z) + 0.12), -hw - 0.9, hw + 0.9); });
+    return (t.data.rd?.cuts || []).map(([hw, ...p]) => { const P = dense(p, 6); return Object.assign(openHall(P, normals(P), P.map((q) => gnd(q.x, q.z) + 0.12), -hw - 0.9, hw + 0.9), { road: true }); });
+  }
+  // the raised roads, as lines for trackHalls: a highway up on its deck goes through a building as a railway does
+  raisedRoads(t, gnd) {
+    const out = [];
+    for (const L of t.data.rd?.lines || []) {
+      const R = L.riseY || L.rise; // (riseY: as it was settled in the end, osmLayer.js)
+      if (!R || !ROADS.has(L.cls)) continue;
+      const P = [], y = [];
+      for (let i = 0; i * 2 + 1 < L.pts.length; i++) { const x = L.pts[i * 2], z = L.pts[i * 2 + 1]; P.push({ x, z }); y.push(gnd(x, z) + (R[i] || 0)); }
+      if (P.length > 1) out.push({ P, y, w: (L.hw || 3) + 0.9, up: 0.12 });
+    }
+    return out;
   }
   // TRACKS FIRST, as roads are: where a line in the open, on the ground or up on its viaduct, runs into a building, the
   // building gives way along it as a tunnel (often it is one in truth: a train shed, a block built over the cutting)
@@ -1190,12 +1204,12 @@ export class Railways {
     for (const T of tracks) {
       if (T.tunnel) continue;
       yield;
-      const Q = [], w = T.sub === 'tram' ? 1.9 : T.sub === 'monorail' ? 2.6 : 2.3; // (a point every 2 m along it)
+      const Q = [], w = T.w || (T.sub === 'tram' ? 1.9 : T.sub === 'monorail' ? 2.6 : 2.3); // (a point every 2 m along it)
       for (let i = 0; i + 1 < T.P.length; i++) {
         const p = T.P[i], q = T.P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 2));
         for (let k = i ? 1 : 0; k <= n; k++) { const f = k / n; Q.push({ x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f, y: T.y[i] + (T.y[i + 1] - T.y[i]) * f }); }
       }
-      lines.push({ Q, w });
+      lines.push({ Q, w, up: T.up ?? 1, road: T.up != null });
       for (const q of Q) { q.of = Q; const k = Math.floor(q.x / C) * 65536 + Math.floor(q.z / C), l = pts.get(k); if (l) l.push(q); else pts.set(k, [q]); }
     }
     // how far it is open to one side at q (n: across the line): to a line that runs beside it, halfway over and a little
@@ -1211,7 +1225,7 @@ export class Railways {
       }
       return [L, H];
     };
-    for (const { Q, w } of lines) {
+    for (const { Q, w, up, road } of lines) {
       yield;
       const hit = Q.map((q) => blocked(q.x, q.z, q.y));
       for (let a = 0; a < Q.length; a++) {
@@ -1229,7 +1243,7 @@ export class Railways {
           for (let i = 0; i + 1 < P.length;) {
             let j = i + 1, lo = Math.max(W[i][0], W[j][0]), hi = Math.max(W[i][1], W[j][1]);
             while (j + 1 < P.length && Math.abs(W[j + 1][0] - lo) < 0.8 && Math.abs(W[j + 1][1] - hi) < 0.8) { j++; lo = Math.max(lo, W[j][0]); hi = Math.max(hi, W[j][1]); }
-            out.push(openHall(P.slice(i, j + 1), N.slice(i, j + 1), P.slice(i, j + 1).map((q) => q.y + 1), -lo, hi));
+            out.push(Object.assign(openHall(P.slice(i, j + 1), N.slice(i, j + 1), P.slice(i, j + 1).map((q) => q.y + up), -lo, hi), { road }));
             i = j;
           }
         }
@@ -1272,7 +1286,7 @@ export class Railways {
       t.cutWith = new Set();
       for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
       const MM = mats();
-      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall });
+      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall, road: MM.roadHall, trim: MM.concrete, light: MM.light });
       letGo(g, L.wallMat);
       if (t.facade) t.facade.at = null;
       // what stood on a roof that was opened, or in the way on the ground (items: type, x, z, turn, scale, seed; on a
@@ -1308,8 +1322,9 @@ export class Railways {
     return [dx * c - dz * s, dx * s + dz * c];
   }
   // the floor under (x, z) nearest to `hint` (a walker's feet now) among the stairs, passages and platforms, if one is
-  // within reach of it (a step down or up); null if none
-  floorAt(x, z, hint) {
+  // within reach of it (a step down or up); null if none. feet: to stand on, so not a tram stop in the street itself,
+  // which has no platform: its floor is the track's own even line, up to a metre over or under a steep street
+  floorAt(x, z, hint, feet = false) {
     if (hint == null) return null;
     let best = null;
     for (const t of this.layer.tiles.values()) {
@@ -1319,7 +1334,9 @@ export class Railways {
       const L = t.rail.grid.get(Math.floor(lx / GC) * 65536 + Math.floor(lz / GC));
       if (!L) continue;
       for (let j = 0; j < L.length; j += 2) {
-        const y = onSeg(t.rail.floors[L[j]], L[j + 1], lx, lz);
+        const f = t.rail.floors[L[j]];
+        if (feet && f.road) continue;
+        const y = onSeg(f, L[j + 1], lx, lz);
         if (y == null || y > hint + 0.55 || y < hint - 1.6) continue;
         if (best == null || Math.abs(y - hint) < Math.abs(best - hint)) best = y;
       }

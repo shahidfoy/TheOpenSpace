@@ -6,6 +6,8 @@ import { Crossing } from './crossing.js';
 import { insidePoly, nearestEdge } from './streetParkour.js';
 import { stretchTables } from './stretchTables.js';
 import { NearCrowd } from '../chars/npcVrm.js';
+import { Ragdolls } from '../chars/ragdoll.js';
+import { ranInto } from './carBodies.js';
 import { haptic } from '../../telegram.js';
 import { ROAD_LIFT } from './osmLayer.js';
 import { TrafficSignals } from './trafficSignals.js';
@@ -18,8 +20,8 @@ import { carGlowNight, updateCarGlow } from '../drive/carGlow.js';
 // Everyone moves along OpenStreetMap centrelines (the same ones the roads are drawn from): cars keep to their
 // lane on the correct side for the country, follow one-way streets, turn at real junctions, queue behind each
 // other and stop for you; people walk the sidewalks and footpaths, stand about, jump out of the way of a car
-// coming at them and get knocked flat if you don't brake. Only the ones near you exist: as you move, those left
-// behind are recycled ahead.
+// coming at them and get knocked down if you don't brake (they fall as bodies do: chars/ragdoll.js). Only the ones
+// near you exist: as you move, those left behind are recycled ahead.
 //
 // A junction is where two roads share a vertex; a spatial hash of the road vertices around you finds them.
 
@@ -82,6 +84,7 @@ export class StreetLife {
     this.setQuality(view.app?.quality);
     this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, 260); // (130 walkers, up to 1.7x in the shopping lanes, and the café sitters)
     this.people.near = new NearCrowd(view, this.group); // the nearest few, drawn with the game's own VRM characters
+    this.dolls = new Ragdolls(view);
     this.cafes = [];
     this.lightMat = { head: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.6, 3.8) }), tail: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2) }) };
     this.lightGeo = new THREE.BoxGeometry(0.32, 0.12, 0.05);
@@ -895,8 +898,10 @@ export class StreetLife {
         const gh = near ? surf : (x, z) => this.view.groundAtXZ(x, z);
         const pT = Math.atan2(gh(c.pos.x + ax * hl, c.pos.z + az * hl) - gh(c.pos.x - ax * hl, c.pos.z - az * hl) + (near ? 0 : W.climb * 2 * hl * Math.sign(W.dx * ax + W.dz * az || 1)), 2 * hl);
         const rT = Math.atan2(gh(c.pos.x - az * hw, c.pos.z + ax * hw) - gh(c.pos.x + az * hw, c.pos.z - ax * hw), 2 * hw) * 0.7;
-        const kt = placed ? 1 : 1 - Math.exp(-dt * (dist < 60 ? 10 : 40));
-        c.pitch = (c.pitch || 0) + (pT - (c.pitch || 0)) * kt; c.roll = (c.roll || 0) + (rT - (c.roll || 0)) * kt;
+        const kt = placed ? 1 : 1 - Math.exp(-dt * (dist < 60 ? 10 : 40)), most = (v, m) => Math.max(-m, Math.min(m, v));
+        // (no road is steeper than the steepest street there is, or leans like a roof: where one wheel felt another level,
+        // a deck beside the street, a bus stood on its nose)
+        c.pitch = (c.pitch || 0) + (most(pT, 0.33) - (c.pitch || 0)) * kt; c.roll = (c.roll || 0) + (most(rT, 0.1) - (c.roll || 0)) * kt;
       }
       c.group.position.copy(c.pos);
       c.group.rotation.set(c.pitch, -c.yaw, c.roll, 'YXZ');
@@ -1078,6 +1083,7 @@ export class StreetLife {
     const walker = walk.active && walk.ctrl ? walk.ctrl.pos : null;
     const R = this.people;
     this.pedTurn = (this.pedTurn || 0) + 1;
+    this.dolls.begin();
     R.begin();
     for (let i = this.peds.length - 1; i >= 0; i--) {
       const p = this.peds[i];
@@ -1090,27 +1096,36 @@ export class StreetLife {
       if (!p.at && !this.resolve(p)) continue;
       if (Math.hypot(p.pos.x - fx, p.pos.z - fz) > 190 && !p.fresh) { this.peds.splice(i, 1); continue; }
       if (p.down > 0) {
-        // knocked flat: fly, land, lie there, get up
-        p.down -= dt;
-        p.fly.y -= 9.81 * dt;
-        p.pos.addScaledVector(p.fly, dt);
-        if (this.wallIn(p.pos.x, p.pos.z, p.pos.y, 0.2)) { p.pos.x -= p.fly.x * dt; p.pos.z -= p.fly.z * dt; p.fly.x = p.fly.z = 0; }
-        const g = this.view.standAtXZ(p.pos.x, p.pos.z);
-        if (p.pos.y <= g) { p.pos.y = g; p.fly.multiplyScalar(0.4); p.fly.y = 0; }
-        p.spin = Math.min(Math.PI / 2, p.spin + dt * 9);
-        if (p.down <= 0) { p.push.set(p.pos.x, 0, p.pos.z); p.spin = 0; p.back = true; if (p.at) p.at.lost = true; }
+        // knocked down: they fall, land, lie there and get up
+        if (p.rag) {
+          if (me && Math.abs(me.speed) > 3 && p.rag.state === 'rise' && level(me.pos.y, p.pos.y) && ranInto(me, p.pos, 0.3)) this.dolls.start(p, me); // (hit again, half up)
+          const on = p.rag.step(dt);
+          if (p.rag.gone) { this.dolls.end(p.rag); this.peds.splice(i, 1); continue; }
+          if (on && R.near.slots.get(p.look)?.fig === p.rag.fig) { if (!this.osm.plateau?.below(p.pos.x, p.pos.z, p.pos.y)) { R.draw(p); continue; } } else p.down = 0;
+        } else {
+          // (too many at once, or their figure not in yet: a plain fall, tipped over the way they were pushed)
+          p.down -= dt;
+          p.fly.y -= 9.81 * dt;
+          p.pos.addScaledVector(p.fly, dt);
+          if (this.wallIn(p.pos.x, p.pos.z, p.pos.y, 0.2)) { p.pos.x -= p.fly.x * dt; p.pos.z -= p.fly.z * dt; p.fly.x = p.fly.z = 0; }
+          const g = this.view.standAtXZ(p.pos.x, p.pos.z, p.pos.y), flat = (Math.PI / 2) * (p.tip || 1);
+          if (p.pos.y <= g) { p.pos.y = g; p.fly.multiplyScalar(0.4); p.fly.y = 0; }
+          p.spin = p.down < 0.7 ? flat * Math.max(0, p.down / 0.7) : flat * Math.min(1, Math.abs(p.spin / flat) + dt * 3.5);
+        }
+        if (p.down <= 0) { if (p.rag) this.dolls.end(p.rag); p.down = 0; p.push.set(p.pos.x, 0, p.pos.z); p.spin = 0; p.back = true; if (p.at) { p.at.lost = true; p.at.fixed = null; } }
       } else {
         // a car bearing down: jump clear; your car arriving at speed: knocked over
         if (me && Math.abs(me.speed) > 3 && level(me.pos.y, p.pos.y)) {
           const rx = p.pos.x - me.pos.x, rz = p.pos.z - me.pos.z, d = Math.hypot(rx, rz);
           const sp = Math.abs(me.speed);
-          if (d < me.len * 0.5 + 0.5) {
+          if (ranInto(me, p.pos, 0.3)) {
             p.down = 4; p.fly.set(me.vel.x * 0.7 + (rx / (d || 1)) * 2, 2 + sp * 0.12, me.vel.z * 0.7 + (rz / (d || 1)) * 2);
-            p.spin = 0; haptic('medium');
-            p.cower = p.film = 0;
+            p.spin = 0; p.tip = Math.sin(p.yaw) * p.fly.x - Math.cos(p.yaw) * p.fly.z < 0 ? -1 : 1; haptic('medium');
+            p.cower = p.film = p.cheer = p.point = p.flee = 0;
             audio.scream(1);
             this.panic(p.pos.x, p.pos.z, 26, p, p.pos.y);
             this.view.police?.crime('ped', p.pos.x, p.pos.z, p.pos.y);
+            this.dolls.start(p, me);
           } else if (d < 9 + sp * 0.4 && p.flee <= 0) {
             const vx = me.vel.x / sp, vz = me.vel.z / sp, along = rx * vx + rz * vz;
             const lat = rx * -vz + rz * vx;
@@ -1160,10 +1175,7 @@ export class StreetLife {
             if (t < 1) { const qx = p.pos.x - C.x - lx * t, qz = p.pos.z - C.z - lz * t, q = Math.hypot(qx, qz); if (q < 1 && q > 1e-3) { const f = (1 - q) * Math.min(1, dt * 6); p.push.x += (qx / q) * f; p.push.z += (qz / q) * f; } }
           }
         }
-        if (p.back) { // getting back to the pavement after a fall
-          p.push.set(p.pos.x - tx, 0, p.pos.z - tz);
-          p.back = false;
-        }
+        if (p.back) { p.push.set(0, 0, 0); p.back = false; p.home = true; } // getting back to the pavement after a fall: on foot, however far they were thrown
         p.push.multiplyScalar(Math.exp(-dt * (run ? 0.3 : 0.8)));
         tx += p.push.x; tz += p.push.z;
         const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.film > 0 || p.cheer > 0 || p.point > 0 ? Math.atan2(p.srcX - p.pos.x, -(p.srcZ - p.pos.z)) : still ? p.yaw : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
@@ -1187,10 +1199,12 @@ export class StreetLife {
             nx = p.pos.x; nz = p.pos.z;
             if ((p.wedge = (p.wedge || 0) + dt) > 0.8 && !p.idle) { p.wedge = 0; p.dir = -p.dir; p.v -= p.dir; p.t = Math.max(0, W.len - p.t); p.side = -p.side; p.free = undefined; p.lookT = 0; }
           } else p.wedge = 0;
+          const gone = Math.hypot(nx - p.pos.x, nz - p.pos.z);
           p.pos.x = nx; p.pos.z = nz;
           p.lag = p.idle ? 0 : Math.hypot(tx - nx, tz - nz);
           // held up behind a wall for a while: gone, once you can't see it happen
-          p.stuck = p.lag > 1.2 && st > 0 ? (p.stuck || 0) + dt : 0;
+          if (p.home && p.lag < 1.2) p.home = false;
+          p.stuck = p.lag > 1.2 && st > 0 && !(p.home && gone > st * 0.5) ? (p.stuck || 0) + dt : 0;
           if (p.stuck > 14 || (p.stuck > 3 && Math.hypot(nx - fx, nz - fz) > 40)) { this.peds.splice(i, 1); continue; }
           const face = p.lag > 0.8 && !run && !still ? Math.atan2(ox, -oz) : yawT; // (crossing over: the way it goes)
           p.yaw += Math.atan2(Math.sin(face - p.yaw), Math.cos(face - p.yaw)) * (1 - Math.exp(-dt * 6));
@@ -1230,6 +1244,7 @@ export class StreetLife {
 
   // floating origin moved: everything we placed in scene space moves with it
   shift(dx, dz) {
+    this.dolls.shift(dx, dz);
     for (const c of this.cars) { c.pos.x -= dx; c.pos.z -= dz; c.group.position.copy(c.pos); }
     for (const p of this.peds) { p.pos.x -= dx; p.pos.z -= dz; }
     for (const c of this.cafes) { c.x -= dx; c.z -= dz; }
@@ -1241,6 +1256,7 @@ export class StreetLife {
     this.cafes = [];
     this.signals.clear();
     this.crossing.clearAll();
+    this.dolls.clear();
     this.people.begin(); this.people.end();
     this.people.near.clear();
     this.group.visible = false;

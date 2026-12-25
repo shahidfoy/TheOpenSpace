@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-25
+
+### Added
+
+- Osaka: the Gate Tower Building, round, with an expressway ramp through it. Toll gates stand on the expressway's deck
+  under a folded roof, where they were blocks of flats with the road through them.
+
+### Changed
+
+- People hit by a car fall as bodies do: they fold over the bonnet or are shoved over, tumble, come to rest against the
+  street, walls and cars, and then sit up or push themselves up and walk on. Street crews go down the same way.
+
+### Fixed
+
+- Highways all over the Earth: slip roads climb to the highway and join its lanes level, instead of ending in a step or
+  a gap. No wall stands across a lane where two roads join, and decks that pass over each other keep their distance.
+- Shibuya: the ramp by Route 3 is one clean road from the street to the expressway, and the street under the
+  expressway is paved, with no holes or stray sheets of road.
+- Highways over steep ground keep an even slope on columns, instead of draping over every dip, and a raised highway goes
+  through a building in its way as a tunnel, as it does in New York by the George Washington Bridge.
+- Tunnels through buildings are lined, lit and framed, and no tree or shop sign hangs in them.
+- Highways carry on without a bump where one square of the map meets the next, and traffic no longer tips over there.
+- No stubs of wall between two ramps that run together.
+- Post boxes, planters, bikes and vending machines no longer stand in the lanes of slip roads.
+- Nobody's feet sink into the pavements and roads any more: after a visit to Shibuya, you, the people and the cars stood
+  up to 30 cm too low in the middle of every other city.
+- The game no longer stops at the Scramble when more of the city loads in while people are on their way across.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added
@@ -1041,7 +1069,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.26.0...v0.27.0

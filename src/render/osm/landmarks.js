@@ -3,6 +3,7 @@ import { plateauAt } from '../../data/plateau.js';
 import { loadKitFile } from './streetKit.js';
 import { glowMaterial, wireMaterial } from './osmShaders.js';
 import { LANDMARKS } from '../../data/landmarks.js';
+import { gateTower } from './overRoad.js';
 
 // LANDMARKS: the Eiffel Tower, Tokyo Tower, Big Ben... at their real places, in place of the boxes the map's
 // building parts make of them (the worker leaves those parts out). Drawn from far away, so they stand on the
@@ -85,14 +86,27 @@ export class Landmarks {
     this.ramp = ramp;
     this.kits = {}; // each region's models by file: null while they load, fetched when you first come near one
     this.glow = glowMaterial(U, ramp);
+    this.plain = glowMaterial(U, ramp); // (the same, unlit: overRoad.js's toll gates)
+    this.plain.emissiveIntensity = 0;
     // (inside a PLATEAU zone the surveyed buildings stand there instead: their skins would not fit them)
     this.items = LANDMARKS.filter((L) => !plateauAt(L.lat, L.lon)).map((L) => ({ L, g: null, mat: null, origin: null, t: 0 }));
     this.feed = null; // (made when the first landmark with a screen is)
   }
 
+  // one drawn here instead, round the road as its tile has it (overRoad.js): again when the road has come out elsewhere
+  drawn(it) {
+    const { L } = it, W = this.layer.roadsAt(L.lat, L.lon), foot = this.layer.view.groundHeight(L.lat, L.lon);
+    if (!W || foot == null) return null;
+    const sum = W.lines.reduce((s, q) => { if (!q.riseY || !/^(motorway|trunk)$/.test(q.cls)) return s; for (let i = 0; i < q.riseY.length; i++) if (Math.hypot(q.pts[i * 2] - W.x, q.pts[i * 2 + 1] - W.z) < 60) s += q.riseY[i] * (1 + i * 0.01); return s; }, foot);
+    if (it.g && Math.abs(sum - it.road) < 0.1) return null;
+    it.road = sum;
+    return gateTower(W.lines, W.ground, W.S, W.x, W.z, foot);
+  }
+
   make(it) {
-    const A = this.kits[it.L.kit || KIT]?.[it.L.id];
+    const A = it.L.drawn ? this.drawn(it) : this.kits[it.L.kit || KIT]?.[it.L.id];
     if (!A) return;
+    if (A.solid) it.L.solid = A.solid;
     const g = new THREE.Group();
     g.name = `landmark-${it.L.id}`;
     // (the glow material's emissive follows each part's own colour: lit, the lattice still reads girder by girder)
@@ -112,7 +126,7 @@ export class Landmarks {
     // parts too fine to draw from afar (a suspension bridge's hangers break up into dots): <id>_near is drawn close
     // to, the sparser and stouter <id>_far from further off, neither from miles away
     it.fine = ['near', 'far'].map((k) => {
-      const F = this.kits[it.L.kit || KIT][`${it.L.id}_${k}`]?.base;
+      const F = !it.L.drawn && this.kits[it.L.kit || KIT][`${it.L.id}_${k}`]?.base;
       if (!F) return null;
       if (!it.wire) { it.wire = wireMaterial(this.U, this.ramp); it.wire.emissive.copy(it.mat.emissive); }
       const m = new THREE.Mesh(F, it.wire);
@@ -220,7 +234,7 @@ export class Landmarks {
       const d = Math.hypot((L.lat - lat) * 111195, (L.lon - lon) * 111195 * cl);
       const want = d < L.far;
       const file = L.kit || KIT;
-      if (want && !this.kits[file]) {
+      if (want && !L.drawn && !this.kits[file]) {
         if (!(file in this.kits)) {
           this.kits[file] = null;
           loadKitFile(file).then((k) => { this.kits[file] = k; }).catch((e) => console.warn('landmarks failed to load', file, e));
@@ -233,6 +247,10 @@ export class Landmarks {
       if (!want) continue;
       // placed on the ground; again now and then, as finer terrain arrives and when the scene's origin moves
       it.t -= dt;
+      if (L.drawn && it.t <= 0) { // (its road settled again meanwhile: drawn afresh round it)
+        const old = it.g, mat = it.mat; this.make(it);
+        if (it.g !== old) { this.layer.group.remove(old); old.traverse((o) => o.geometry?.dispose()); mat.dispose(); it.origin = null; it.g.visible = true; }
+      }
       if (it.origin !== this.layer.view.origin || it.t <= 0) {
         const p = new THREE.Vector3();
         this.layer.geo.project(L.lat, L.lon, p);
@@ -250,7 +268,7 @@ export class Landmarks {
         it.fine[0].visible = off < 220;
         if (it.fine[1]) it.fine[1].visible = off >= 220 && off < 3000;
       }
-      screens ||= !!this.kits[file][L.id]?.screen && d < 1500;
+      screens ||= !L.drawn && !!this.kits[file][L.id]?.screen && d < 1500;
     }
     if (screens && this.feed) this.feed.update(dt, hour);
     this.glow.emissiveIntensity = 0.25 + 2.2 * night;
