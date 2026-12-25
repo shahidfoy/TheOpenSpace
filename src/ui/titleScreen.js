@@ -1,12 +1,14 @@
 // THE TITLE SCREEN, with attract mode behind it: the camera tours real cities on their real streets, each shot
 // a slow cinematic move (an orbit, a crane up, a dolly past) at a time of day picked for the place: Shibuya and
-// Times Square at night, the Eiffel Tower at golden hour. A black title card covers each cut while the next city
+// Times Square at night, the Eiffel Tower at golden hour. An ink title card, wiped across along the falling line, covers each cut while the next city
 // streams in. The car radio plays underneath. The first tap or key unlocks sound and shows the menu; START puts you
 // back where the game left you (aboard Eden).
 //
 //   title.open(app, onStart)      title.active
 //   title.update(dt)              per frame, after the world update: holds the craft, places the camera, runs the cuts
 import * as THREE from 'three';
+import { icon } from './icons.js';
+import './reentry.css';
 
 const SHOTS = [
   { city: 'TOKYO', place: 'SHIBUYA SCRAMBLE', lat: 35.6595, lon: 139.7005, hour: 21, kind: 'orbit', r: 95, h: 42, look: 6, a0: 0.4 },
@@ -29,11 +31,11 @@ class TitleScreen {
     el.className = 'title-screen';
     el.innerHTML = `
       <div class="ts-curtain"><b></b><i></i></div>
-      <div class="ts-bars"></div>
-      <div class="ts-logo"><small>YEAR 2087 · THE REAL EARTH · LIVE</small><h1>THE OPEN<br><span>SPACE</span></h1><p>Real cities. Real weather. Real time.</p></div>
+      <div class="ts-bars"></div><div class="ts-line"></div>
+      <div class="ts-logo"><small>YEAR 2087 · THE REAL EARTH · LIVE</small><h1><b>THE OPEN<br>SPACE</b><b aria-hidden="true">THE OPEN<br>SPACE</b></h1><p>Real cities. Real weather. Real time.</p></div>
       <div class="ts-tag"><b></b><i></i></div>
-      <div class="ts-press">PRESS ANY KEY · TAP TO BEGIN</div>
-      <div class="ts-menu"><button class="ts-start" data-t="start">▶ START</button><small>Eden station is waiting in low orbit. The cities below are live.</small></div>
+      <div class="ts-press">${matchMedia('(pointer: coarse)').matches ? 'TAP TO BEGIN' : 'PRESS ANY KEY'}</div>
+      <div class="ts-menu"><button class="ts-start" data-t="start">${icon('chev')}START</button><small>Eden station is waiting in low orbit. The cities below are live.</small></div>
 `;
     document.body.appendChild(el);
     document.body.classList.add('title-on');
@@ -84,6 +86,9 @@ class TitleScreen {
   update(dt) {
     if (!this.active) return;
     const E = this.app.earthView, S = this.shot;
+    // (a gamepad: any button for the menu, A or START to go)
+    const pad = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected), hit = pad ? pad.buttons.findIndex((b) => b.pressed) : -1;
+    if (hit >= 0 && !this.hit) { this.hit = true; if (!this.menu) this.showMenu(); else if (hit === 0 || hit === 9) { this.start(); return; } } else if (hit < 0) this.hit = false;
     E.speed = 0; E.craft.visible = false;
     if (this.el.classList.contains('cut')) {
       this.loading += dt;

@@ -25,6 +25,7 @@ import { CAR_PRICES } from '../render/drive/career.js';
 import { CONTACTS } from '../data/earthStory.js';
 import { applyTokens, CARD, reduced } from './motion.js';
 import { icon, vehicleIcon, vehicleShot, CONTACT_ICON } from './icons.js';
+import { PauseMenu } from './pauseMenu.js';
 
 const VIEW_NAMES = { chase: 'CHASE', free: 'FREE LOOK', cockpit: 'COCKPIT', flyby: 'FLY-BY', overhead: 'OVERHEAD', wide: 'WIDE' };
 
@@ -88,6 +89,8 @@ const CONTROLS = [
 ];
 // the credits, one line each: the string is one run of "Label: who · who" (earthView.js)
 const CREDITS = () => ATTRIBUTION.split(/ · (?=[A-Z0-9][^·:]*:)/).map((l) => { const i = l.indexOf(':'); return `<p><b>${esc(l.slice(0, i))}</b>${esc(l.slice(i + 1))}</p>`; }).join('');
+// what happens out in the street, or takes you off it: the menu gets out of the way first (at once, where the street itself goes)
+const LEAVE = { takeoff: 0, exitCar: 0, eject: 0, alight: 0, camView: 0, startRace: 0, endRace: 0, repairCar: 0, jobCancel: 0, deliverCar: 0, launchAir: 0, jobTake: 0, storyTake: 0, gpsTo: 0, gpsHome: 0, photo: 1, help: 1, toEden: 1, toOrbit: 1 };
 const wide = (name) => (name.length > 12 ? ' long' : '');
 
 const ICONS = {
@@ -200,14 +203,17 @@ export class Hud {
     this.radar = new Minimap(this.$('radar'));
     this.perf = new URLSearchParams(location.search).has('perf') ? new PerfOverlay(root, app) : null;
     this.keyboard = matchMedia('(hover: hover) and (pointer: fine)').matches;
+    this.pause = new PauseMenu(this, { names: VEH_NAME, esc, fmt });
 
     root.addEventListener('click', (e) => {
-      const t = e.target.closest('[data-open],[data-mode],[data-close],[data-act]');
+      const t = e.target.closest('[data-open],[data-mode],[data-close],[data-act],[data-mate]');
       if (!t) return;
       haptic('light');
-      // (what you pick in the menu happens in the street behind it: the menu steps out of the way first)
+      if (this.pause.leaving) return;
+      if (t.dataset.act in LEAVE && this.pause.active) { const { act, arg, arg2 } = t.dataset; this.leave(() => this.act(act, arg, arg2), LEAVE[act]); return; }
       if (t.dataset.act && this.panel?.startsWith('menu')) this.close();
-      if (t.dataset.mode) { this.close(); t.dataset.mode === 'local' ? app.resumePilot() : app.setMode(t.dataset.mode); }
+      if (t.dataset.mate !== undefined) this.pause.swap(+t.dataset.mate);
+      else if (t.dataset.mode) this.go(t.dataset.mode);
       else if (t.dataset.open) this.panel === t.dataset.open ? this.close() : this.open(t.dataset.open);
       else if (t.dataset.close !== undefined) this.close();
       else this.act(t.dataset.act, t.dataset.arg, t.dataset.arg2);
@@ -375,6 +381,19 @@ export class Hud {
     this.renderSheet();
   }
 
+  // the space tabs and the menu's own. (PILOT down in the street: up into your craft. It is Earth flight that is going on
+  // here, so going back to the flight you were on went nowhere at all)
+  go(mode) {
+    const street = this.street();
+    this.leave(() => { this.close(); if (mode !== 'local') this.app.setMode(mode); else if (street) this.act('toOrbit'); else this.app.resumePilot(); }, true);
+  }
+  // out of the menu, and then: once he has jumped back into the street, or at once
+  leave(then, instant) {
+    if (!this.pause.active) { then(); return; }
+    this.close(); this.pause.close(then);
+    if (instant) this.pause.finish();
+  }
+
   open(panel) {
     if (panel.startsWith('body:') && this.panel !== panel) this.escortSel = null;
     if (panel === 'hangar' && this.app.mode === 'surface') {
@@ -383,12 +402,22 @@ export class Hud {
       sv.camYaw = sv.pilot.yaw + 0.45; sv.camDist = 12; sv.camPitch = 0.1;
     }
     this.panel = panel;
+    if (panel === 'menu') { // (drawn over the whole screen: pauseMenu.js)
+      this.done('menu');
+      this.$('sheet').classList.remove('open'); this.root.classList.add('sheet-open');
+      document.exitPointerLock?.();
+      backButton(true, () => this.close());
+      this.pause.open();
+      this.syncNav();
+      return;
+    }
+    if (this.pause.active) this.pause.sub(panel);
     this.$('sheet').classList.add('open');
     this.renderSheet(true);
     backButton(true, () => this.close());
     this.root.classList.add('sheet-open');
     document.exitPointerLock?.(); // (aiming holds the mouse: a panel needs it back)
-    if (panel.startsWith('menu')) { this.done('menu'); if (!isTouch()) this.$('sheet-body').querySelector('button')?.focus({ preventScroll: true }); }
+    if (this.pause.active && !isTouch()) (this.$('sheet-body').querySelector('button:not(:disabled)') || this.$('sheet').querySelector('.to-menu'))?.focus({ preventScroll: true });
     this.syncNav();
   }
   close() {
@@ -396,6 +425,7 @@ export class Hud {
     this.panel = null;
     this.$('sheet').classList.remove('open');
     this.root.classList.remove('sheet-open');
+    this.pause.close();
     backButton(false);
     if (this.app.mapView) this.app.mapView.select(null);
     this.syncNav();
@@ -513,6 +543,7 @@ export class Hud {
   frame(dt) {
     const s = this.app.state;
     (this.fightHud ||= new FightHud(this.app)).frame();
+    this.pause.pad();
     this.acc += dt;
     this.sheetAcc += dt;
     if (this.acc > 0.25) {
@@ -855,22 +886,25 @@ export class Hud {
   }
 
   // ---------- the menu: every feature that is not on the street's screen
-  // M or the button. Arrows move, Enter picks, M or Esc closes. While it is open those keys are the menu's alone (the
+  // M, the button or START on a gamepad. Arrows move, Enter picks, M or Esc closes. While it is open those keys are the menu's alone (the
   // game reads the same keys to walk and turn, so they are caught before it).
   menuKeys(e) {
     if (e.target.closest?.('input,textarea') || photo.active || document.body.classList.contains('title-on') || !this.street() || this.$('overlay').classList.contains('show')) return;
     const own = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (this.app.earthView.loading) return;
-    if (!this.panel) { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey) { own(); this.done('menu'); this.open('menu'); } return; }
+    if (this.pause.active && this.panel === 'menu') { this.pause.key(e); return; }
+    if (!this.panel) { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey) { own(); this.open('menu'); } return; }
     if (e.code === 'Escape' || (e.code === 'KeyM' && !e.repeat)) { own(); if (e.code === 'Escape' && this.panel !== 'menu') this.open('menu'); else this.close(); return; }
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter', 'Space'].includes(e.code)) return;
     e.stopImmediatePropagation();
     if (e.code === 'Enter' || e.code === 'Space' || e.code === 'Tab') return; // (the browser's own: press the button, or go to the next)
     e.preventDefault();
-    const all = [...this.$('sheet').querySelectorAll('button:not(:disabled)')].filter((b) => b.offsetParent), at = document.activeElement, a = at?.getBoundingClientRect?.();
-    if (!all.includes(at)) { all.find((b) => b.closest('.sheet-body'))?.focus(); return; }
-    // the nearest button that way, sideways steps counting double
-    const [dx, dy] = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.code];
+    this.step(...{ ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.code], this.$('sheet'));
+  }
+  // the focus to the nearest button that way in a panel, sideways steps counting double. True if there was one
+  step(dx, dy, box) {
+    const all = [...box.querySelectorAll('button:not(:disabled)')].filter((b) => b.offsetParent), at = document.activeElement, a = at?.getBoundingClientRect?.();
+    if (!all.includes(at)) { (all.find((b) => b.closest('.sheet-body')) || all[0])?.focus(); return true; }
     let best = null, bs = 1e9;
     for (const b of all) {
       const q = b.getBoundingClientRect(), x = (dx ? q.left - a.left : Math.max(0, q.left - a.right, a.left - q.right)), y = q.top + q.height / 2 - a.top - a.height / 2;
@@ -878,32 +912,17 @@ export class Hud {
       if (b !== at && along > 4 && along + off * 2 < bs) { bs = along + off * 2; best = b; }
     }
     best?.focus();
+    return !!best;
   }
 
+  // two pages of it are plain panels (the menu itself is pauseMenu.js)
   pMenu(tab) {
-    const e = this.app.earthView, info = e.info, s = this.app.state, back = { title: 'Menu', kicker: 'Street' };
+    const back = { title: 'Menu', kicker: 'Street' };
     if (tab === 'credits') return { ...back, title: 'Data credits', html: `<div class="mn-cred">${CREDITS()}<p><b>Font</b> Chakra Petch, Share Tech Mono (SIL OFL 1.1)</p></div>` };
-    if (tab === 'controls') {
+    {
       const k = isTouch() ? 3 : 2;
       return { ...back, title: 'Controls', html: CONTROLS.map((c) => `<h3>${icon(c[1])}${c[0]}</h3><div class="mn-keys">${c[k].map(([a, b]) => `<p><kbd>${a}</kbd><span>${b}</span></p>`).join('')}</div>`).join('') };
     }
-    const D = this.placeNow || this.cityOf(info), w = info.wx, sea = e.sea, base = s.bases[s.presence], p = base._power || { prod: 0, use: 0 };
-    const la = info.lat, lo = info.lon;
-    // where, when, the weather and the sea: what the long line at the bottom of the screen used to say
-    const facts = [esc((info.local || '').slice(0, 5)), w ? `${esc(w.text)} ${Math.round(w.temp)}°C` : liveWx.error ? 'weather offline' : '', w ? `wind ${Math.round(w.wind)} m/s ${compass(w.windFrom)}` : '', w?.vis && w.vis < 10000 ? `sees ${(w.vis / 1000).toFixed(1)} km` : '',
-      sea && e.water.near.sea > 0 ? `waves ${sea.h.toFixed(1)} m ${Math.round(sea.t)} s ${compass(sea.from)}${sea.sst != null ? ` · sea ${Math.round(sea.sst)}°C` : ''}` : '', `${Math.abs(la).toFixed(3)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(3)}°${lo >= 0 ? 'E' : 'W'}`].filter(Boolean).join(' · ');
-    const go = info.ride ? (info.ride.doors ? ['alight', 'exit', 'GET OFF', 'the doors are open'] : null) : info.air ? ['eject', 'exit', 'EJECT', 'fly on in your suit'] : info.driving ? ['exitCar', 'exit', 'GET OUT', 'leave it here'] : info.onFoot ? ['takeoff', 'up', 'TAKE OFF', 'fly over the city'] : null;
-    const row = (at, ic, name, sub, key = '') => `<button class="mn-row" ${at}>${icon(ic)}<b>${name}</b><small>${sub}</small>${key && !isTouch() ? `<kbd>${key}</kbd>` : ''}</button>`;
-    const tile = (at, ic, name) => `<button class="mn-tile" ${at}>${icon(ic)}<span>${name}</span></button>`;
-    const veh = (k) => { const shot = vehicleShot(this.app, k, () => { if (this.panel) this.dirty = true; }); return `<button class="mn-veh" data-act="${k === 'glider' || k === 'plane' ? 'launchAir' : 'deliverCar'}" data-arg="${k}" aria-label="${VEH_NAME[k] || k}">${shot ? `<img src="${shot}" alt="">` : icon(vehicleIcon(k))}<span>${VEH_NAME[k] || k}</span></button>`; };
-    const cars = info.onFoot || info.driving ? (s.earth?.cars || []).filter((k) => VEH_NAME[k]) : [];
-    return {
-      title: D ? D.name : 'Menu', kicker: facts,
-      html: `<div class="mn-list">${row('data-close', 'chev', 'RESUME', 'back to the street', 'M')}${row('data-open="phone"', 'phone', 'PHONE', 'jobs · GPS · garage · home · radio', 'P')}${row('data-mode="map"', 'map', 'MAP', 'the solar system')}${go ? row(`data-act="${go[0]}"`, go[1], go[2], go[3]) : ''}${row('data-act="toEden"', 'eden', 'RETURN EDEN', 'home to orbit')}${row('data-open="settings"', 'gear', 'SETTINGS', 'graphics · sound · save')}</div>
-        ${cars.length ? `<h3>Bring me a ride</h3><div class="mn-vehs">${cars.map(veh).join('')}${info.onFoot ? veh('glider') + veh('plane') : ''}</div>` : ''}
-        <h3>In the street</h3><div class="mn-tiles">${tile('data-act="camView"', 'eye', 'CAMERA')}${tile('data-act="photo"', 'camera', 'PHOTO')}${tile('data-open="phone:radio"', 'radio', 'RADIO')}${info.driving ? (info.race ? tile('data-act="endRace"', 'flag', 'END RACE') : tile('data-act="startRace"', 'flag', 'STREET RACE')) : ''}${info.job ? tile('data-act="jobCancel"', 'x', 'CANCEL JOB') : ''}${info.driving && info.repairCost > 0 ? tile('data-act="repairCar"', 'fix', `REPAIR ${info.repairCost}`) : ''}${tile('data-open="menu:controls"', 'pad', 'CONTROLS')}${tile('data-act="help"', 'help', 'HOW TO PLAY')}${tile('data-open="menu:credits"', 'info', 'CREDITS')}</div>
-        <h3>Eden command<small>${fmt(s.wallet.credits)} cr · ${fmt(s.wallet.rp)} rp · ${fmt(p.prod)}/${fmt(p.use)} MW</small></h3><div class="mn-tiles">${tile('data-mode="local"', 'pilot', 'PILOT')}${tile('data-open="base"', 'base', 'BASE')}${tile('data-open="tech"', 'tech', 'TECH')}${tile('data-open="fleet"', 'fleet', 'FLEET')}${tile('data-open="market"', 'market', 'MARKET')}${tile('data-open="goals"', 'goal', 'OBJECTIVES')}</div>`,
-    };
   }
 
   // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera
@@ -1116,6 +1135,7 @@ export class Hud {
     this.sheetAcc = 0;
     this.dirty = false;
     if (!this.panel) return;
+    if (this.panel === 'menu') { this.pause.stale = true; return; }
     const [name, arg, sub] = this.panel.split(':');
     const body = this.$('sheet-body');
     const keep = body.scrollTop;
