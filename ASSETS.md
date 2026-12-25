@@ -13,6 +13,7 @@ Full per-file credits live next to the files:
 | `public/characters/anims/` | Character animation clips, baked into game-only `.bin` packs | Mixamo (Adobe) and the katana pack's terms (see note below) | [CREDITS.txt](public/characters/CREDITS.txt) |
 | `public/vehicles/` | Cars and other vehicles | Generated with the Tripo3D API on the owner's paid account (outputs owned by the account holder) | [CREDITS.txt](public/vehicles/CREDITS.txt) |
 | `public/textures/veg/` | Leaf, flower and bark atlas for the plants | Procedural (MIT): modelled and baked by `blender/build_foliage.py`, no outside sources | this row |
+| `public/textures/rooms/` | The twelve shop interiors behind the streets' glass (colour, and depth with what glows) | MIT, like the code: modelled from plain shapes, lit and rendered by [`blender/build_rooms.py`](blender/build_rooms.py). Every shop, label and record sleeve is made up. Lettering is set in the fonts Blender ships (Noto Sans CJK and Inter, SIL OFL 1.1) | this row |
 | `public/planets/` | Planet and moon surface maps | CC BY 4.0 (Solar System Scope) and NASA / USGS public domain | [CREDITS.txt](public/planets/CREDITS.txt) |
 | `public/sky/` | Star catalogue, constellation lines and names | BSD-3-Clause (d3-celestial, Olaf Frohn) | [LICENSE-d3-celestial.txt](public/sky/LICENSE-d3-celestial.txt) |
 | `public/data/cables.json` | Submarine cable routes | **CC BY-NC-SA 3.0** (TeleGeography): non-commercial, share-alike | [planets/CREDITS.txt](public/planets/CREDITS.txt) |
