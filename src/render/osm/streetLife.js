@@ -52,6 +52,7 @@ const PAINT = [0xffffff, 0xffffff, 0xd8dade, 0x9aa0a8, 0x3a3d42, 0x24262b, 0x8c1
 
 // are two heights the same level of the street? (up on a viaduct or down in a tunnel you pass over and under people
 // and cars, not into them)
+const PATH = [0, 5, 10, 15, 21, 28]; // m ahead of a car: where its way is kept for the others to see (updateCars)
 const LEVEL = 2.6;
 const CARS = 1.7; // (between cars: a low deck is 2.4 m over the street, and traffic on it stood waiting for the cars below)
 const level = (a, b, tol = LEVEL) => a == null || b == null || Math.abs(a - b) < tol;
@@ -507,7 +508,7 @@ export class StreetLife {
         group.add(b); c.lights.push(b);
       }
     });
-    c.id4 = this.cars.length & 3;
+    c.id4 = this.cars.length & 3; c.uid = this.cars.length;
     this.cars.push(c);
     return c;
   }
@@ -647,7 +648,8 @@ export class StreetLife {
         const g = along - c.len / 2 - len / 2;
         if (g < gap) { gap = g; lead = Math.max(0, vx * fwx + vz * fwz); }
       };
-      for (const o of live) if (o !== c) look(o.pos.x, o.pos.y, o.pos.z, 1.7, o.len, Math.sin(o.yaw) * o.speed, -Math.cos(o.yaw) * o.speed);
+      // (two that touch all the same: the first of them pulls clear while the other stands, or they'd both brake for ever)
+      for (const o of live) if (o !== c && !(o.uid > c.uid && Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z) < (c.len + o.len) * 0.42 && Math.abs(Math.sin(o.yaw - c.yaw)) > 0.2)) look(o.pos.x, o.pos.y, o.pos.z, 1.7, o.len, Math.sin(o.yaw) * o.speed, -Math.cos(o.yaw) * o.speed);
       // cars crossing our way: whoever is nearer the crossing point goes first, and nobody drives into the side of one
       // that is already in it (look() only knows what stands in our own lane). A knot of cars all giving way to each
       // other comes undone when one has waited long enough
@@ -658,10 +660,17 @@ export class StreetLife {
         if (Math.abs(rx) > 40 || Math.abs(rz) > 40) continue;
         const ox = Math.sin(o.yaw), oz = -Math.cos(o.yaw), side = ox * -fwz + oz * fwx;
         if (Math.abs(side) < 0.35) continue;
-        const so = -(rx * -fwz + rz * fwx) / side, sc = rx * fwx + rz * fwz + so * (ox * fwx + oz * fwz); // how far each still has to the point
+        // how far each still has to the point: along the ways they will really drive (a turn, two roads into one), else straight on
+        let so = -(rx * -fwz + rz * fwx) / side, sc = rx * fwx + rz * fwz + so * (ox * fwx + oz * fwz);
+        if (c.path && o.path && !o.fresh) {
+          let m = 1e9;
+          for (let i = 1; i < 6; i++) for (let j = 0; j < 6; j++) {
+            if (PATH[i] + PATH[j] < m && Math.hypot(c.path[i * 2] - o.path[j * 2], c.path[i * 2 + 1] - o.path[j * 2 + 1]) < 3) { m = PATH[i] + PATH[j]; sc = PATH[i]; so = PATH[j]; }
+          }
+        }
         const room = sc - c.len / 2 - 1.6, half = o.len / 2 + 1.3;
         if (room < 0 || sc > 34 || so < -half) continue; // (we are in it already: clear it; or it has gone by)
-        if (so > half && !(o.speed > 1 && so / o.speed < 4 && (so < sc || (so === sc && o.id4 < c.id4)))) continue;
+        if (so > half && !(o.speed > 1 && so / o.speed < 4 && (so < sc || (so === sc && o.uid < c.uid)))) continue;
         if (!level(o.pos.y, c.pos.y + Math.tan(c.pitch || 0) * sc, CARS + 0.4)) continue;
         if (room < gap) { gap = room; lead = 0; held = true; }
       }
@@ -675,10 +684,12 @@ export class StreetLife {
       if (sd < 80 && sd - 1.2 < gap) { gap = sd - 1.2; lead = 0; }
       // ---- the way ahead: how fast the bends let us go, and the end of a dead end
       let vCap = c.vmax, turnAt = -1, turn = 0;
-      let px, pz, ps = 0; this.route(c, 0, A); px = A.dx; pz = A.dz;
+      let px, pz, ps = 0, np = 1; this.route(c, 0, A); px = A.dx; pz = A.dz;
+      const path = (c.path ||= new Float32Array(12)); path.fill(1e7); path[0] = c.pos.x; path[1] = c.pos.z;
       for (const s of [5, 10, 15, 21, 28, 37, 48, 62]) {
         this.route(c, s, W);
         if (W.turnAt >= 0 && turnAt < 0) { turnAt = W.turnAt; turn = W.turn; }
+        if (np < 6 && !W.end) { path[np * 2] = W.x; path[np * 2 + 1] = W.z; np++; }
         if (W.end) { if (W.endAt - 1 < gap) { gap = W.endAt - 1; lead = 0; } break; }
         const da = Math.acos(THREE.MathUtils.clamp(px * W.dx + pz * W.dz, -1, 1));
         if (da > 0.04) {
