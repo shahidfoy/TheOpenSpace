@@ -32,6 +32,8 @@ const KIND = {
   aboard_a: { box: [0.32, 0.34, 1.08, 0] }, aboard_b: { box: [0.32, 0.34, 1.08, 0] },
   wall_lantern: { wall: true, big: true, light: { h: 0.2, color: GLOW, k: 0.35, r: 5, out: 0.6 } },
   wall_basket: { wall: true, big: true },
+  shop_a: { wall: true, big: true }, shop_b: { wall: true, big: true }, shop_c: { wall: true, big: true }, shop_d: { wall: true, big: true },
+  wall_hook: { wall: true, big: true },
   garland_a: { wall: true, big: true }, garland_b: { wall: true, big: true }, garland_c: { wall: true, big: true },
 };
 
@@ -64,15 +66,24 @@ const PLACES = [
   ['wall_basket', -4.62, 6.86, 35, 4.75], ['wall_lantern', -0.78, 4.16, 35, 4.5],
   ['wall_basket', 1.1, 2.84, 35, 4.75], ['wall_basket', 7.15, -1.42, 35, 4.75],
   ['wall_lantern', 8.55, -2.39, 35, 4.5], ['wall_basket', 12.88, -5.44, 35, 4.75],
+  // ---- the market's shop names, in the band between its brick and its open front, and the hooks the strings are tied to
+  ['shop_a', 6.06, 17.81, 215, 2.88], ['shop_b', 10.36, 14.71, 215, 2.88], ['shop_c', 14.67, 11.62, 215, 2.88],
+  ['shop_d', 18.97, 8.52, 215, 2.88], ['shop_a', 23.27, 5.43, 215, 2.88], ['shop_b', 27.57, 2.33, 215, 2.88],
+  ['shop_c', 32.99, -2.74, 215, 2.88], ['shop_d', 39.63, -6.34, 215, 2.88], ['shop_a', 43.93, -9.43, 215, 2.88],
+  ['shop_b', 48.23, -12.53, 215, 2.88], ['shop_c', 52.53, -15.62, 215, 2.88], ['shop_d', 56.84, -18.72, 215, 2.88],
+  ['shop_a', 61.14, -21.81, 215, 2.88], ['wall_hook', 8.39, 16.16, 215, 5.0], ['wall_hook', 17.15, 9.85, 215, 5.0],
+  ['wall_hook', 24.62, 4.48, 215, 5.0], ['wall_hook', 46.05, -10.93, 215, 5.0],
 ];
 
 // the strings of bulbs, from the brick wall to the edge of the market's roof and back, and one over the pub's benches
 const LINES = [
-  [-2.95, 5.76, 8.2, 15.89, 0.7, 6.2, 5.0],
-  [3.84, 0.99, 8.2, 15.89, 0.7, 6.2, 5.0],
-  [3.84, 0.99, 17.03, 9.68, 0.7, 6.2, 5.0],
-  [10.71, -3.84, 17.03, 9.68, 0.7, 6.2, 5.0],
-  [10.71, -3.84, 24.56, 4.39, 0.7, 6.2, 5.0],
+  [-2.95, 5.76, 8.26, 15.98, 0.7, 6.2, 5.0],
+  [3.84, 0.99, 8.26, 15.98, 0.7, 6.2, 5.0],
+  [3.84, 0.99, 17.03, 9.67, 0.7, 6.2, 5.0],
+  [10.71, -3.84, 17.03, 9.67, 0.7, 6.2, 5.0],
+  [10.71, -3.84, 24.5, 4.3, 0.7, 6.2, 5.0],
+  [31.57, -18.5, 45.93, -11.11, 0.7, 6.6, 5.0],
+  [43.34, -26.78, 45.93, -11.11, 0.7, 6.6, 5.0],
   [-12.38, 16.18, -4.16, 10.65, 0.45, 3.95, 3.95],
 ];
 
