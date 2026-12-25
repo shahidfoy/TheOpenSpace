@@ -23,6 +23,7 @@ export class TrafficSignals {
   constructor(scene) {
     this.junctions = [];
     this.t = 0;
+    this.inBox = []; // the cars in the middle of the Scramble
     this.collectT = 0;
     const mat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
     this.group = scene;
@@ -50,8 +51,10 @@ export class TrafficSignals {
   // (nobody sets off while a car is still on its way out of the middle: the walk light waits for the last of them)
   waitClear(dt) {
     const j = this.junctions.find((q) => q.box);
+    this.inBox.length = 0;
+    if (j) for (const c of this.cars || []) if (c.live && Math.abs(c.pos.x - j.x) < 40 && Math.abs(c.pos.z - j.z) < 40 && inPoly(j.box, c.pos.x, c.pos.z)) this.inBox.push(c);
     if (!j || this.big(j) < BIG - 0.4) { this.held = 0; return; }
-    if ((this.held = (this.held || 0) + dt) < 12 && this.cars?.some((c) => c.live && Math.abs(c.pos.x - j.x) < 40 && Math.abs(c.pos.z - j.z) < 40 && inPoly(j.box, c.pos.x, c.pos.z))) this.lag = (this.lag || 0) + dt;
+    if ((this.held = (this.held || 0) + dt) < 20 && this.inBox.length) this.lag = (this.lag || 0) + dt;
   }
   big(j) { return this.hold ?? (((this.t + j.off - (this.lag || 0)) % BIG) + BIG) % BIG; } // (hold: a moment of the cycle kept, for pictures)
   // the Scramble's walk phase: go (the light is green), on (people may be out on it), t (s since it came on), left (s
@@ -202,13 +205,17 @@ export class TrafficSignals {
       // cars at a stand in there or just past it)
       else if (s > -1.5 && d < 25) {
         const stuck = (q, w, far) => { const rx = q.x - x, rz = q.z - z, l = rx * fx + rz * fz; return l > d && l < d + far && Math.abs(-rx * fz + rz * fx) < w; };
-        if ((this.me && stuck(this.me, 3, 48)) || this.cars?.some((c) => c.live && c.speed < 1 && Math.sin(c.yaw) * fx - Math.cos(c.yaw) * fz > 0.6 && stuck(c.pos, 2.2, 52))) out = Math.max(0, s);
+        const same = (c) => Math.sin(c.yaw) * fx - Math.cos(c.yaw) * fz;
+        // (nor before the other street's last cars are out of it: two streams nose to nose in there never come apart)
+        if ((this.me && stuck(this.me, 3, 48)) || this.inBox.some((c) => Math.abs(same(c)) < 0.6 || (c.speed < 1 && same(c) > 0)) || this.cars?.some((c) => c.live && c.speed < 1 && same(c) > 0.6 && stuck(c.pos, 2.2, 52))) out = Math.max(0, s);
       }
     }
     if (inside || d < 25) for (const p of this.walkers || []) {
-      if (!p.crossing) continue;
+      // (a car already in the middle has to get out of it: it stops for whoever is walking across its bonnet, and those
+      // who stand waiting for it to go let it by)
+      if (!p.crossing || (inside && !(p.at?.v > 0.35))) continue;
       const rx = p.pos.x - x, rz = p.pos.z - z, along = rx * fx + rz * fz;
-      if (along > 1 && along < 24 && Math.abs(-rx * fz + rz * fx) < 1.9) out = Math.min(out, Math.max(0, along - 3.6));
+      if (along > 1 && along < (inside ? 8 : 24) && Math.abs(-rx * fz + rz * fx) < 1.9) out = Math.min(out, Math.max(0, along - 3.6));
     }
     return out;
   }
