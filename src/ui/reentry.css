@@ -50,7 +50,7 @@ body.pm-on .wanted, body.pm-on .kit-hud, body.pm-on [class^="fh-"], body.pm-on .
 @keyframes pm-tile { from { transform: translate(8px, -22px); } }
 .pm-mates { display: flex; gap: 8px; width: 100%; }
 .pm-mate { position: relative; flex: 1; min-width: 0; height: 148px; padding: 0 10px 12px 14px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; text-align: left; background: #5d5869; clip-path: polygon(calc(148px * var(--tan)) 0, 100% 0, calc(100% - 148px * var(--tan)) 100%, 0 100%); }
-.pm-mate img { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 58px); object-fit: cover; object-position: 50% 52%; }
+.pm-mate img { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 58px); object-fit: cover; object-position: 50% 36%; } .pm-mate img:not([src$=".png"]) { object-position: 50% 8%; } /* (a portrait taken in the game stands lower in its frame) */
 .pm-mate::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 58px; background: var(--ink); }
 .pm-mate b, .pm-mate small, .pm-mate > i { position: relative; z-index: 1; }
 .pm-mate b { font: 700 15px/1 var(--display); white-space: nowrap; }
@@ -75,7 +75,7 @@ body.pm-on .wanted, body.pm-on .kit-hud, body.pm-on [class^="fh-"], body.pm-on .
 @keyframes pm-head { from { clip-path: polygon(-5% -20%, -5% -20%, -25% 130%, -25% 130%); } to { clip-path: polygon(-5% -20%, 130% -20%, 110% 130%, -25% 130%); } }
 .pm.out > * { transition: transform 110ms cubic-bezier(.6,0,.9,.4), clip-path 110ms; pointer-events: none; }
 .pm.out .pm-head, .pm.out .pm-keys, .pm.out .pm-x { visibility: hidden; }
-.pm.out .pm-list { transform: translate(-56vw, 0); }
+.pm.out .pm-list { transform: translate(-110vw, 0); }
 .pm.out .pm-tray { transform: translate(-14vh, 70vh); }
 .pm.out .pm-line, .pm.out .pm-mark { visibility: hidden; }
 /* a panel is open beside him: the entries step out of its way */
@@ -96,6 +96,7 @@ body.pm-on .sheet { z-index: 6; }
 .pm.tall .pm-tray::before { transform: none; } .pm.tall .pm-tray::after { transform: none; inset: 6px -6px -6px 6px; }
 .pm.tall .pm-tray h3 { font-size: 23px; margin-bottom: 10px; }
 .pm.tall .mn-tile { height: 46px; padding: 0 13px 0 11px; font-size: 13px; }
+.pm.tall .pm-tray:has(.mn-tile:nth-of-type(6)) .mn-tile { height: 40px; padding: 0 8px 0 7px; font-size: 12px; } /* (three rows, not four over the last entry) */
 .pm.tall .mn-vehs { flex-wrap: nowrap; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; } .pm.tall .pm-tray .mn-veh { flex: none; width: 88px; height: 68px; }
 .pm.tall .pm-mate { height: 118px; padding-left: 12px; clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
 .pm.tall .pm-x { right: 12px; top: calc(var(--top) + 12px); }

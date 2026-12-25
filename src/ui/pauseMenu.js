@@ -208,7 +208,8 @@ export class PauseMenu {
     if (this.leaving) { if (then) { const a = this.leaving; this.leaving = () => { a(); then(); }; } return; }
     this.leaving = then || (() => {});
     this.t = 0; this.el.classList.add('out'); this.el.classList.remove('go');
-    if (instant || !this.shot) { this.finish(); return; }
+    // (the graphics were changed in here: the new passes have no street of their own until it runs again, so straight back to it)
+    if (instant || !this.shot || this.by !== this.app.post.composer) { this.finish(); return; }
     this.fresh = true; // (the street as it stands, with you in it, is what comes out from under the paper)
     this.pose('leap', 0.1);
   }
@@ -274,7 +275,7 @@ export class PauseMenu {
     cam.projectionMatrix.elements[8] = -(((L.x - bx) / bw) * 2 - 1);
     cam.projectionMatrix.elements[9] = -(1 - ((L.foot - by) / bh) * 2 + (f * eye) / D);
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); cam.updateMatrixWorld();
-    const r = ch.root; r.position.copy(at); r.rotation.order = 'YXZ';
+    const r = ch.root; r.position.copy(at); if (L.tallP) r.position.x += M.b.x * H; r.rotation.order = 'YXZ';
     r.rotation.set(M.b.pitch, M.b.yaw, 0);
     if (ch.vrm.lookAt) ch.vrm.lookAt.target = cam;
     ch.update(dt);
@@ -390,7 +391,7 @@ export class PauseMenu {
     radio.update(dt, { on: !!(e.drive.active && !e.drive.car?.spec?.pedal), context: null });
     if (this.stale) { this.stale = false; if (!this.panel) { this.fill(); this.layout(); this.pick(this.sel); } else this.hud.dirty = true; }
     if (this.panel && this.hud.dirty) this.hud.renderSheet();
-    if (!this.shot) { this.capture(false); this.nameplate(); this.shot = true; this.t = 0; } else if (this.fresh) { this.fresh = false; this.capture(true); this.t = 0; }
+    if (!this.shot) { this.capture(false); this.nameplate(); this.shot = true; this.by = this.app.post.composer; this.t = 0; } else if (this.fresh) { this.fresh = false; this.capture(true); this.t = 0; }
     // the panel's place, eased over
     const k = this.panel ? 1 : 0;
     if (this.k !== k) { this.k = this.calm ? k : Math.abs(k - this.k) < 0.02 ? k : this.k + (k - this.k) * Math.min(1, dt * 18); this.layout(); this.still = 0; }

@@ -85,7 +85,7 @@ export function photoPose(ch, key, face, prev) {
 
 // ---------------- THE STREET MENU'S POSES
 // One per entry (ui/pauseMenu.js). As above, plus: yaw (the whole body turned, 0 facing you), pitch (tipped forward),
-// near (drawn that much larger), reach (hands led by IK, because arms differ from one character to the next: to a bone and
+// near (drawn that much larger), x (aside on a narrow screen, in heights), reach (hands led by IK, because arms differ from one character to the next: to a bone and
 // off it, or at a spot on the ground), air (no foot on the ground) and move (what keeps going).
 const LOOSE = Object.assign({}, ...['left', 'right'].map((s) => ({ ...curl(s, ['Index'], 0.22), ...curl(s, ['Middle'], 0.3), ...curl(s, ['Ring', 'Little'], 0.38) })));
 const FIST_L = curl('left', ['Index', 'Middle', 'Ring', 'Little'], 1.4);
@@ -112,7 +112,7 @@ export const MENU_POSES = {
   },
   // the map: down on one knee, a hand to the ground, looking up at where to drop
   map: {
-    yaw: 1.0, near: 1.22, face: { angry: 0.15 }, bones: {
+    yaw: 1.0, near: 1.22, x: -0.1, face: { angry: 0.15 }, bones: {
       ...LOOSE, hips: [-0.2, 0, 0], spine: [-0.34, -0.1, 0], chest: [-0.16, -0.12, 0], neck: [0.36, -0.2, 0], head: [0.3, -0.42, 0.04],
       leftUpperLeg: [1.95, 0, -0.4], leftLowerLeg: [-1.95, 0, 0], leftFoot: [0.25, 0, 0.25], rightUpperLeg: [0.45, 0, 0.3], rightLowerLeg: [-1.95, 0, 0], rightFoot: [-0.35, 0, 0],
       leftUpperArm: [0, -0.8, 0.75], leftLowerArm: [0, -0.8, 0], rightUpperArm: [0, 0.6, -1.1], rightLowerArm: [0, 0.2, 0], rightHand: [0, 0, 0.9],
@@ -180,7 +180,7 @@ export class PoseMover {
     this.n = MOVED.map((b) => [b, H.getNormalizedBoneNode(b)]).filter(([, n]) => n);
     this.by = Object.fromEntries(this.n.map(([b, n], i) => [b, i]));
     this.cur = this.n.map(() => [0, 0, 0]); this.from = this.n.map(() => [0, 0, 0]); this.to = this.n.map(() => [0, 0, 0]);
-    this.b = { dy: 0, yaw: 0, pitch: 0, near: 1 }; this.b0 = { ...this.b }; this.b1 = { ...this.b };
+    this.b = { dy: 0, yaw: 0, pitch: 0, near: 1, x: 0 }; this.b0 = { ...this.b }; this.b1 = { ...this.b };
     this.hips = H.getNormalizedBoneNode('hips');
     this.rest = new THREE.Vector3().fromArray(H.normalizedRestPose?.hips?.position || this.hips.position.toArray());
     this.size = this.rest.y / 0.9; // (a crouch drops as far as this body's legs are long)
@@ -190,7 +190,7 @@ export class PoseMover {
     const P = (this.P = MENU_POSES[key] || MENU_POSES.resume);
     this.key = key; this.held = 0; this.k = 0; this.dur = this.calm ? 0.001 : s;
     this.n.forEach(([b], i) => { this.from[i] = this.cur[i].slice(); this.to[i] = P.bones[b] || [0, 0, 0]; });
-    this.b0 = { ...this.b }; this.b1 = { dy: P.air ? 0 : this.stand(), yaw: P.yaw || 0, pitch: P.pitch || 0, near: P.near || 1 };
+    this.b0 = { ...this.b }; this.b1 = { dy: P.air ? 0 : this.stand(), yaw: P.yaw || 0, pitch: P.pitch || 0, near: P.near || 1, x: P.x || 0 };
   }
   // how far the hips drop so that the lowest of toes, heels and knees is on the ground in the pose to come
   stand() {
