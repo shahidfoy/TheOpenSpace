@@ -23,6 +23,19 @@ function rod(a, b, r, mat) {
   return m;
 }
 
+// A phone, for the glance at it while standing about (chars/stances.js): in the hand's frame, +Y toward the fingertips, the
+// screen on +Z. The screen gives its own light, held well under the glow
+export function makePhone() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.146, 0.009, 2, 0.004), new THREE.MeshStandardMaterial({ color: 0x17151c, roughness: 0.5 }));
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.134), new THREE.MeshBasicMaterial({ color: 0x9fb4c8 }));
+  screen.position.z = 0.0052;
+  g.add(body, screen);
+  g.traverse((o) => { o.frustumCulled = false; });
+  g.userData.dispose = () => { for (const m of [body, screen]) { m.geometry.dispose(); m.material.dispose(); } };
+  return g;
+}
+
 export function buildAccessories(acc, col, fit) {
   const mats = [];
   const toon = (hex) => { const m = new THREE.MeshToonMaterial({ color: col || hex }); mats.push(m); return m; };

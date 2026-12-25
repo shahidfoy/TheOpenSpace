@@ -201,8 +201,19 @@ function measureRest(vrm) {
   if (!isFinite(back)) { back = -0.1; front = 0.1; }
   const sh = raw('leftUpperArm');
   const shoulderY = sh ? new THREE.Vector3().setFromMatrixPosition(sh.matrixWorld).y - cp.y : 0.1;
+  // the hips with whatever is worn over them: half their width, and how far they go forward and back of the hip bone
+  // (the 85th in a hundred, so a flared skirt or a coat's hem does not hold a sword a foot off the body)
+  const hb = new THREE.Vector3().setFromMatrixPosition(raw('hips').matrixWorld), hx = [], hf = [], hk = [];
+  for (let i = 0; i < B.length; i += 3) {
+    const x = B[i] - hb.x, y = B[i + 1] - hb.y, z = B[i + 2] - hb.z;
+    if (y < -0.02 || y > 0.07 || Math.abs(x) > 0.3) continue;
+    if (Math.abs(z) < 0.05) hx.push(Math.abs(x));
+    if (Math.abs(x) < 0.08) (z > 0 ? hf : hk).push(Math.abs(z));
+  }
+  const most = (a, d, lo, hi) => (a.length < 6 ? d : THREE.MathUtils.clamp(a.sort((p, q) => p - q)[Math.floor(a.length * 0.85)], lo, hi));
+  const hip = { w: most(hx, 0.15, 0.1, 0.2), front: most(hf, 0.1, 0.06, 0.16), back: most(hk, 0.1, 0.06, 0.17) };
   const size = ((face.max.x - face.min.x) + (face.max.y - face.min.y)) / 2 || 0.2;
-  return { headM, hp, chestM, cp, face, hair, eyeY, halfW, frontZ, hairTop, back, front, shoulderY, size };
+  return { hip, headM, hp, chestM, cp, face, hair, eyeY, halfW, frontZ, hairTop, back, front, shoulderY, size };
 }
 
 // a VRM ready to show: turned to face +Z, merged per material and part, inked, its parts tagged and its rest measured

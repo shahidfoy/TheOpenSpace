@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadKatanaPack, loadPack, retargetPack, layerClip, rmAt } from './katanaPack.js';
 import { makeWarp, clipTime, clipRate } from '../mech/mechSkin.js';
 import { Beam } from '../mech/swordFx.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { twoBoneIK } from './handIK.js';
 import { BladeKit, KIT, RAGE_COLOR, shotgun, wound, woundMul, slow, makeLane, setLane, distToLane, strafeLegs } from './bladeKit.js';
 import { makePistol, PISTOL_LEN } from './gun.js';
@@ -147,7 +148,67 @@ export function makeKatana(L = 0.85) {
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   g.userData.length = L;
   g.userData.edge = edge;
+  g.userData.steel = g.children.filter((o) => o.material === steel || o.material === edge); // (hidden while it is in its scabbard)
   return g;
+}
+
+// THE SCABBARD, in the sword's own frame (so the sheathed sword sits in it at the origin): ink lacquer over the blade's own
+// curve, a horn mouth, a wrap of orange cord, one paper band cut on the slant, a metal foot, and two short straps toward
+// the belt. One mesh: its colours are in its vertices.
+const INK = [0.016, 0.014, 0.022], ORANGE = [0.86, 0.1, 0.012], PAPER = [0.82, 0.76, 0.6], HORN = [0.05, 0.035, 0.03], BRASS = [0.42, 0.26, 0.06];
+const tinted = (geo, c) => {
+  geo = geo.index ? geo.toNonIndexed() : geo;
+  const n = geo.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const k = typeof c === 'function' ? c(geo.attributes.position, i - (i % 3)) : c; a.set(k, i * 3); }
+  geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  return geo;
+};
+const SAGEO = 0.15; // (where along it the cord is tied)
+export function makeScabbard(L) {
+  const len = L * 1.04, bend = (y) => -0.035 * (y / L) * (y / L);
+  // a tube of an oval cut, rings along y: [y, half width along the blade, half thickness]
+  const tube = (y0, y1, a, b, rings, cap = true) => {
+    const c = new THREE.CylinderGeometry(1, 1, 1, 14, rings, !cap), p = c.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const k = p.getY(i) + 0.5, y = y0 + (y1 - y0) * k, t = 1 - 0.22 * (y / len);
+      p.setXYZ(i, p.getX(i) * a * t + bend(y), y, p.getZ(i) * b * t);
+    }
+    c.computeVertexNormals();
+    return c;
+  };
+  const parts = [
+    tinted(tube(0.008, len, 0.0235, 0.0155, 60), (p, i) => {
+      // (the band is cut 12 degrees off square, like every line of ours; whole triangles, so its edge is clean)
+      const y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3, s = (y + z * 0.9) / len;
+      return s > 0.3 && s < 0.37 ? PAPER : s > 0.385 && s < 0.4 ? ORANGE : INK;
+    }),
+    tinted(tube(0.006, 0.03, 0.0262, 0.0182, 1), HORN),
+    tinted(tube(len - 0.05, len + 0.006, 0.0262, 0.0182, 2), BRASS),
+  ];
+  for (let i = 0; i < 6; i++) parts.push(tinted(tube(L * SAGEO + i * 0.0095, L * SAGEO + i * 0.0095 + 0.0085, 0.0272, 0.0195, 1), ORANGE));
+  for (const y of [L * 0.07, L * 0.27]) {
+    parts.push(tinted(tube(y, y + 0.02, 0.0265, 0.0185, 1), HORN));
+    parts.push(tinted(new THREE.BoxGeometry(0.018, 0.018, 0.05).translate(bend(y), y + 0.01, 0.036), HORN));
+  }
+  const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 }));
+  m.material.onBeforeCompile = calmSteel;
+  m.castShadow = true; m.frustumCulled = false;
+  return m;
+}
+// the cord's loose end: a loop and two tails hanging from the knot (its origin), straight down. It swings about that point
+export function makeCord() {
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), rope = (pts, r = 0.0048) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, r, 5);
+  const parts = [
+    new THREE.IcosahedronGeometry(0.013, 1),
+    rope([V(0, 0, 0), V(0.004, -0.06, 0.03), V(0.006, -0.135, 0.018), V(0.004, -0.14, -0.012), V(0.002, -0.07, -0.022), V(0, 0, 0)]),
+    rope([V(0, 0, 0), V(0.012, -0.09, 0.008), V(0.01, -0.205, 0.014)]),
+    rope([V(0, 0, 0), V(0.01, -0.08, -0.01), V(0.014, -0.17, -0.016)]),
+    new THREE.CylinderGeometry(0.006, 0.0105, 0.036, 7).translate(0.01, -0.218, 0.014),
+    new THREE.CylinderGeometry(0.006, 0.0105, 0.036, 7).translate(0.014, -0.184, -0.016),
+  ].map((g) => tinted(g, ORANGE));
+  const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+  m.castShadow = true; m.frustumCulled = false;
+  return m;
 }
 
 // ---------------- the fighter ----------------
@@ -183,12 +244,21 @@ export class HumanSword {
     this.hits = new Set();
     this.katana = makeKatana(k.grip.length * 0.95);
     this.edgeMat = this.katana.userData.edge;
+    // the scabbard at the left hip, always there; the sword sits in it until it is drawn. mount: the point on the belt;
+    // scab swings a little about it, the cord a lot
+    this.mount = new THREE.Group();
+    this.scab = new THREE.Group();
+    this.scab.add(makeScabbard(this.katana.userData.length));
+    this.cord = makeCord();
+    this.mount.add(this.scab, this.cord);
+    this.swing = { was: null, at: new THREE.Vector3(), vel: new THREE.Vector3(), x: 0, z: 0, vx: 0, vz: 0 };
     const H = ch.vrm.humanoid;
     this.handNode = H.getNormalizedBoneNode('rightHand');
     this.hipNode = H.getNormalizedBoneNode('hips');
     this.feet = ['leftFoot', 'rightFoot', 'leftToes', 'rightToes'].map((b) => H.getNormalizedBoneNode(b)).filter(Boolean);
     this.footRest = this.footHeight();
     this.sheathPose();
+    this.hipNode.add(this.mount);
     const nb = (b) => H.getNormalizedBoneNode(b);
     this.hands = ch.hands;                                                   // measured on the rest pose (vrmChar)
     this.spineNodes = ['spine', 'chest', 'upperChest'].map(nb).filter(Boolean);
@@ -208,7 +278,8 @@ export class HumanSword {
     this.lane = makeLane();
     scene.add(this.lane);
     this.hold('');
-    ch.onPose = () => this.pose();
+    this.stance = null;                      // how they stand while nothing happens (chars/stances.js), set by the street
+    ch.onPose = (dt) => this.pose(dt);
   }
 
   get busy() { return !!this.act; }
@@ -231,10 +302,23 @@ export class HumanSword {
     const hips = p('hips'), lleg = p('leftUpperLeg'), rleg = p('rightUpperLeg'), head = p('head');
     const left = lleg.clone().sub(rleg).normalize();
     const fwd = new THREE.Vector3().crossVectors(left, head.clone().sub(hips).normalize()).normalize();
+    // the sword: its guard just ahead of the left hip, outside whatever is worn there (measured on this body), the grip
+    // rising forward, the scabbard falling away behind and out, so from the back it is a slant beside the legs. Worn edge up
+    const w = this.ch.vrm.rest?.hip?.w || lleg.distanceTo(rleg) * 0.85, u = this.ch.baseHeight / 1.65;
+    const dir = fwd.clone().multiplyScalar(-0.72).addScaledVector(UP, -0.62).addScaledVector(left, 0.26).normalize();
+    const edge = UP.clone().addScaledVector(dir, -UP.dot(dir)).normalize();
     this.sheath = {
-      p: lleg.clone().sub(hips).multiplyScalar(1.7).addScaledVector(fwd, 0.04).add(new THREE.Vector3(0, 0.04, 0)),
-      q: new THREE.Quaternion().setFromUnitVectors(UP, fwd.clone().multiplyScalar(-0.85).addScaledVector(UP, -0.5).normalize()),
+      p: left.clone().multiplyScalar(w + 0.024).addScaledVector(fwd, 0.085 * u).addScaledVector(UP, 0.025 * u),
+      q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(edge, dir, new THREE.Vector3().crossVectors(edge, dir))),
+      left, fwd,
+      // (against a wall, or a car: turned in behind the leg)
+      in: new THREE.Quaternion(),
     };
+    const dir2 = fwd.clone().multiplyScalar(-0.42).addScaledVector(UP, -0.9).addScaledVector(left, -0.05).normalize(), edge2 = UP.clone().addScaledVector(dir2, -UP.dot(dir2)).normalize();
+    this.sheath.in.setFromRotationMatrix(new THREE.Matrix4().makeBasis(edge2, dir2, new THREE.Vector3().crossVectors(edge2, dir2)));
+    this.mount.position.copy(this.sheath.p);
+    this.scab.quaternion.copy(this.sheath.q);
+    this.cord.position.set(-0.02, this.katana.userData.length * (SAGEO + 0.03), -0.012).applyQuaternion(this.sheath.q);
     // holster: on the right thigh, barrels down, the grip to the rear
     const down = new THREE.Vector3(0, -1, 0);
     this.holster = {
@@ -254,14 +338,22 @@ export class HumanSword {
       this.handNode.add(k); k.quaternion.copy(R.q); k.scale.set(1, 1, 1);
       k.position.copy(R.centre).addScaledVector(R.axis, R.width * 0.5 + 0.02 * R.size);
     } else if (what === 'sword') { this.handNode.add(k); k.position.copy(g.p); k.quaternion.copy(g.q); k.scale.set(1, 1, 1).divide(g.handScale); }
-    else { this.hipNode.add(k); k.position.copy(this.sheath.p); k.quaternion.copy(this.sheath.q); k.scale.set(1, 1, 1); }
+    else { this.scab.add(k); k.position.set(0, 0, 0); k.quaternion.identity(); k.scale.set(1, 1, 1); }
+    // (on the street the stowed pistol is out of sight: it sat half inside the thigh, where a hand goes now)
+    gun.visible = what.startsWith('gun') || !this.stance;
+    // (in the scabbard only its guard and grip show: the bare blade stuck out behind the legs)
+    for (const m of k.userData.steel) m.visible = this.drawn;
     if (what === 'gunfps') { /* on the camera: mounted each frame in update */ }
     else if (what === 'gun' && R?.ok) { this.handNode.add(gun); gun.quaternion.copy(R.q); gun.position.copy(R.centre); gun.scale.set(1, 1, 1); gun.rotation.order = 'XYZ'; }
     else { this.hipNode.add(gun); gun.position.copy(this.holster.p); gun.quaternion.copy(this.holster.q); gun.scale.set(1, 1, 1); }
   }
 
   // after the clip is applied, before the humanoid drives the mesh: the grip, the gun arm, the feet on the ground
-  pose() {
+  pose(dt = 0) {
+    // (a clip writes the hips only when its own value changes: with time stopped, what is added below would add up)
+    const hp = this.hipNode.position, W = (this.hipWas ||= { base: hp.clone(), end: new THREE.Vector3(NaN) });
+    if (hp.equals(W.end)) hp.copy(W.base); else W.base.copy(hp);
+    this.stance?.pose(dt, this);
     // hips turned into a strafe: the spine twists back so the chest stays on the aim
     const leg = this.legs?.leg || 0;
     if (Math.abs(leg) > 0.01 && this.spineNodes.length) {
@@ -277,6 +369,41 @@ export class HumanSword {
       off = this.ground === 'full' ? clamp(off, -0.35, 0.3) : clamp(off, 0, 0.3);
       if (Math.abs(off) > 1e-4) this.hipNode.position.y += off;
     }
+    W.end.copy(hp);
+    this.swingCord(dt);
+  }
+
+  // Is the scabbard's end (as it hangs when nothing is in its way) in something? Then it folds in. solid(x, y, z): a wall there
+  foldScabbard(dt, solid) {
+    let hit = false;
+    for (const k of [0.55, 1]) {
+      _a.set(-0.035 * k * k, this.katana.userData.length * k + 0.06, 0).applyQuaternion(this.sheath.q).applyMatrix4(this.mount.matrixWorld);
+      if (solid(_a.x, _a.y, _a.z)) hit = true;
+    }
+    this.fold = clamp((this.fold || 0) + (hit ? dt : -dt) * 4, 0, 1);
+  }
+
+  // the cord and the scabbard hang from the hip by a spring each start, stop and step pulls at: they trail the way
+  // you go and settle
+  swingCord(dt) {
+    const S = this.swing;
+    if (!(dt > 0)) return;
+    this.mount.updateWorldMatrix(true, false);
+    const p = _p.setFromMatrixPosition(this.mount.matrixWorld);
+    if (!S.was || S.was.distanceToSquared(p) > 4) { (S.was ||= new THREE.Vector3()).copy(p); return; } // (a teleport is no jerk)
+    const k = Math.min(dt, 0.033);
+    S.at.lerp(_a.subVectors(p, S.was).divideScalar(dt), 1 - Math.exp(-k * 18)); S.was.copy(p);
+    _a.copy(S.at).applyQuaternion(this.mount.getWorldQuaternion(_q).invert());        // the hip's speed, in the hip's own frame
+    const f = clamp(_a.dot(this.sheath.fwd) * 0.13, -0.9, 0.9), l = clamp(_a.dot(this.sheath.left) * -0.13, -0.6, 0.6);
+    const side = _b.copy(this.sheath.left);
+    for (let i = 0; i < 2; i++) {
+      const h = k / 2;
+      S.vx += ((f - S.x) * 95 - S.vx * 6.5) * h; S.x += S.vx * h;
+      S.vz += ((l - S.z) * 95 - S.vz * 6.5) * h; S.z += S.vz * h;
+    }
+    S.x = clamp(S.x, -1.2, 1.2); S.z = clamp(S.z, -0.2, 0.7); // (toward the leg it soon lies on it)
+    this.cord.quaternion.setFromAxisAngle(side, S.x).multiply(_q2.setFromAxisAngle(_c.copy(this.sheath.fwd), S.z));
+    this.scab.quaternion.setFromAxisAngle(side, clamp(S.x * 0.16 + S.vx * 0.006, -0.16, 0.16)).multiply(_q2.copy(this.sheath.q).slerp(this.sheath.in, (this.fold || 0) * (this.fold || 0) * (3 - 2 * (this.fold || 0))));
   }
 
   // The right hand closes around the handle; in the pack's two-handed frames the left hand is brought onto the
@@ -902,6 +1029,8 @@ export class HumanSword {
   }
 
   dispose() {
+    this.mount.removeFromParent(); this.mount.traverse((o) => { if (o.isMesh && o.parent !== this.katana) { o.geometry.dispose(); o.material.dispose(); } });
+    this.stance?.dispose();
     this.katana.removeFromParent(); this.gun.removeFromParent(); this.lane.removeFromParent();
     this.trail.on = false; this.trail.mesh.visible = false;
     this.beam.hide();
