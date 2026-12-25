@@ -160,6 +160,9 @@ const COAT = (shine) => /* glsl */ `{
   // after dark the edges keep a thin violet light: a black car is a shape, not a hole
   outgoingLight += (uAmb * 0.35 + uSkyH * 0.15) * uNight * shine * smoothstep(0.45, 0.95, g) * 0.5;
   outgoingLight += (sky * 0.5 + r * 0.4) * wet.z * smoothstep(0.3, 0.8, wet.y - wet.x * 0.5 + 0.3) * 0.5;
+  // (a white car in the one shaft of low sun, everything round it in the shade, shone like a lamp: paint stays paint)
+  float hot = dot(outgoingLight, vec3(0.3, 0.55, 0.15));
+  if (hot > 0.72) outgoingLight *= (0.72 + (hot - 0.72) * 0.22) / hot;
 }
 #include <opaque_fragment>`;
 

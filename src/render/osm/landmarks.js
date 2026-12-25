@@ -4,6 +4,9 @@ import { loadKitFile } from './streetKit.js';
 import { glowMaterial, wireMaterial } from './osmShaders.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { gateTower } from './overRoad.js';
+import { ohashiJunction } from './ohashi.js';
+import { ShibuyaGreen } from './shibuyaGreen.js';
+import { vegKit, loadVeg } from './vegetation.js';
 
 // LANDMARKS: the Eiffel Tower, Tokyo Tower, Big Ben... at their real places, in place of the boxes the map's
 // building parts make of them (the worker leaves those parts out). Drawn from far away, so they stand on the
@@ -95,6 +98,11 @@ export class Landmarks {
 
   // one drawn here instead, round the road as its tile has it (overRoad.js): again when the road has come out elsewhere
   drawn(it) {
+    if (it.L.id === 'ohashi') { // (once, when its garden's plants are here)
+      if (it.g) return null;
+      loadVeg();
+      return vegKit() && this.layer.props ? ohashiJunction() : null;
+    }
     const { L } = it, W = this.layer.roadsAt(L.lat, L.lon), foot = this.layer.view.groundHeight(L.lat, L.lon);
     if (!W || foot == null) return null;
     const sum = W.lines.reduce((s, q) => { if (!q.riseY || !/^(motorway|trunk)$/.test(q.cls)) return s; for (let i = 0; i < q.riseY.length; i++) if (Math.hypot(q.pts[i * 2] - W.x, q.pts[i * 2 + 1] - W.z) < 60) s += q.riseY[i] * (1 + i * 0.01); return s; }, foot);
@@ -135,6 +143,7 @@ export class Landmarks {
       g.add(m);
       return m;
     });
+    if (A.plants) { it.green = new ShibuyaGreen({ prop: this.plain }, this.layer.props.foliage(), this.layer.view.app?.quality, A.plants); g.add(it.green.group); }
     g.rotation.y = -it.L.heading * D2R;
     this.layer.group.add(g);
     it.g = g;
@@ -260,6 +269,7 @@ export class Landmarks {
         it.cols = null; it.long = null;
         if (L.drape) this.drape(it);
       }
+      it.green?.update((lon - L.lon) * 111195 * cl, (L.lat - lat) * 111195);
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
       if (it.wire) it.wire.emissiveIntensity = it.mat.emissiveIntensity;
       if (it.fine[0]) { // (from the nearest point of a long bridge, not from its middle)

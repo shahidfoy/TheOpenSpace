@@ -8,6 +8,7 @@ import { FacadeKit } from './facadeKit.js';
 import { tierKit } from './kitTiers.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
+import { highwayKit } from './highwayKit.js';
 import { tollGate } from './overRoad.js';
 import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
@@ -671,7 +672,7 @@ export class OsmLayer {
     m.traverse((o) => {
       if (o.isInstancedMesh) o.dispose(); // instance buffers; the prop geometry itself is shared
       else o.geometry?.dispose();
-      if (o.userData.sign) o.material.map.dispose(); // (its material is kept for the next ones: props.signs)
+      if (o.userData.sign) { o.material.map.dispose(); if (o.name === 'highway-signs') { this.signMats.delete(o.material); o.material.dispose(); } } // (its material is kept for the next ones: props.signs)
     });
   }
 
@@ -815,7 +816,7 @@ export class OsmLayer {
     const toScene = (L, ri) => {
       const pts = new Float32Array(L.pts.length);
       for (let k = 0; k < pts.length; k += 2) { pts[k] = L.pts[k] * c + L.pts[k + 1] * sn + ox; pts[k + 1] = -L.pts[k] * sn + L.pts[k + 1] * c + oz; }
-      return { cls: L.cls, link: L.link, hw: L.lane || L.hw, wide: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, wall: L.wall, pts, tk: t.key, ri, org: this.view.origin };
+      return { cls: L.cls, link: L.link, hw: L.lane || L.hw, wide: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, wall: L.wall, edge: L.edge, lanes: L.lanes, lw: L.lw, mouth: L.mouth || 0, pts, tk: t.key, ri, org: this.view.origin };
     };
     t.roads = [];
     t.paths = [];
@@ -1076,16 +1077,25 @@ export class OsmLayer {
         for (const s of [-1, 1]) {
           const k0 = r.wall[i * 2 + (s > 0 ? 0 : 1)], k1 = r.wall[i * 2 + 2 + (s > 0 ? 0 : 1)];
           if (!k0 && !k1) continue;
-          const o = r.wide * s, f = (r.wide + (k0 === 2 || k1 === 2 ? 0.5 : 3)) * s;
           // (where the wall ends within the stretch it slopes down to the deck: solid as far as it stands bumper-high)
           const u0 = k0 ? 0 : 0.4, u1 = k1 ? 1 : 0.6, ax = AX + (BX - AX) * u0, az = AZ + (BZ - AZ) * u0, bx = AX + (BX - AX) * u1, bz = AZ + (BZ - AZ) * u1;
-          const poly = new Float32Array([ax + nx * o, az + nz * o, bx + nx * o, bz + nz * o, bx + nx * f, bz + nz * f, ax + nx * f, az + nz * f]);
+          // (a highway's edge isn't the same all along: highway.js)
+          const E = r.edge, q = s > 0 ? 0 : 1, e0 = E ? E[i * 2 + q] : r.wide * s, e1 = E ? E[i * 2 + 2 + q] : r.wide * s, o = e0 + (e1 - e0) * u0, o2 = e0 + (e1 - e0) * u1, dp = (k0 === 2 || k1 === 2 ? 0.5 : 3) * s;
+          const poly = new Float32Array([ax + nx * o, az + nz * o, bx + nx * o2, bz + nz * o2, bx + nx * (o2 + dp), bz + nz * (o2 + dp), ax + nx * (o + dp), az + nz * (o + dp)]);
           const x0 = Math.min(poly[0], poly[2], poly[4], poly[6]), x1 = Math.max(poly[0], poly[2], poly[4], poly[6]), z0 = Math.min(poly[1], poly[3], poly[5], poly[7]), z1 = Math.max(poly[1], poly[3], poly[5], poly[7]);
           const b = { kind: 'post', rail: true, poly, min: new THREE.Vector3(x0, Math.min(h0, h1) - 0.6, z0), max: new THREE.Vector3(x1, Math.max(h0, h1) + 1.2, z1), t };
           const k = (Math.floor((x0 + x1) / 160) + 32768) * 65536 + Math.floor((z0 + z1) / 160) + 32768, l = cells.get(k);
           if (l) l.push(b); else cells.set(k, [b]);
         }
       }
+    }
+    // (a tunnel's mouth is closed to you some way in: the city has no tunnel behind it)
+    for (const q of t.mouths || []) {
+      const P = (a, c) => { const x = q.x + q.dx * a - q.dz * c, z = q.z + q.dz * a + q.dx * c; return [x * co + z * sn + m.position.x, -x * sn + z * co + m.position.z]; };
+      const poly = new Float32Array([...P(q.a, -q.w), ...P(q.a, q.w), ...P(q.b, q.w), ...P(q.b, -q.w)]), X = [0, 2, 4, 6].map((i) => poly[i]), Y = [1, 3, 5, 7].map((i) => poly[i]);
+      const x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Y), z1 = Math.max(...Y), b = { kind: 'post', rail: true, poly, min: new THREE.Vector3(x0, q.lo, z0), max: new THREE.Vector3(x1, q.hi, z1), t };
+      const k = (Math.floor((x0 + x1) / 160) + 32768) * 65536 + Math.floor((z0 + z1) / 160) + 32768, l = cells.get(k);
+      if (l) l.push(b); else cells.set(k, [b]);
     }
     return cells;
   }
@@ -1790,7 +1800,7 @@ export class OsmLayer {
   // there before stays until the new one is whole
   *buildSteps(t, hz) {
     const g = new THREE.Group();
-    let base = null, rise = null, kit = null, roadY = null;
+    let base = null, rise = null, kit = null, roadY = null, mouths = null;
     const { b, rd } = t.data;
     const S = this.tileSize(t.y);
     t.S = S;
@@ -1986,6 +1996,16 @@ export class OsmLayer {
         const A = tollGate(ring, rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S);
         for (const k of ['base', 'glow']) if (A?.[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'toll-gate'; g.add(m); }
       }
+      { // what stands along its highways
+        const out = tileInZone(t.x, t.y) ? (x, z) => { const la = latOfRow(t.y + z / S), lo = lonOfCol(t.x + x / S); return this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo); } : null;
+        const A = yield* highwayKit(rd, S, (u, v) => this.ground(t.x, t.y, u, v), t.data.region || {}, t.data.dense, out);
+        for (const k of ['base', 'glow']) if (A[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = k === 'base'; m.receiveShadow = true; m.name = 'highway-kit'; g.add(m); yield; }
+        if (A.signs) {
+          const m = new THREE.Mesh(A.signs.geo, propMaterial(this.U, this.ramp, { map: A.signs.map, emissiveMap: A.signs.map, emissive: 0xffffff, emissiveIntensity: 0 }, 'osm-sign'));
+          m.userData.sign = true; m.name = 'highway-signs'; this.signMats.add(m.material); g.add(m);
+        }
+        mouths = A.solid;
+      }
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)
@@ -1994,7 +2014,7 @@ export class OsmLayer {
     yield;
     if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); }
     if (base) { t.base = base; t.rise = rise; }
-    if (roadY) { t.roadY = roadY; t.kit = kit; }
+    if (roadY) { t.roadY = roadY; t.kit = kit; t.mouths = mouths; }
     t.rail = null;
     t.cutWait = hasRail(t);
     t.cutWith = t.halls = null;

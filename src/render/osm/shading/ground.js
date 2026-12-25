@@ -226,6 +226,34 @@ vec3 pavingAt(vec2 p, float place, bool dense) {
 const ROADS = /* glsl */ `
 varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind; varying vec2 vMg;
 void roadDry(inout vec3 alb);
+// A HIGHWAY'S SURFACE: one even course of asphalt, kept in repair. Nobody digs it up and no covers sit in it; what shows
+// is the paler shoulder, the tyres' tracks down each lane and crisp paint. x: m across from its middle (- on the right
+// of the way it runs), past hw where the wedge beside a slip road is paved (vMg -2; -1: that slip road's lane is there)
+vec3 highway(float x, float along, float hw, float lanes, bool oneway, bool am, bool asia, bool deck, bool box) {
+  float fx = fwidth(x), fa = fwidth(along), ax = abs(x), side = x < 0.0 ? vMg.x : vMg.y;
+  float LW = asia ? 3.3 : 3.6, HL = lanes < 1.5 ? min(hw - 0.8, 2.6) : min(lanes * LW * 0.5, hw - 0.5), lw = 2.0 * HL / lanes;
+  vec3 c = vec3(0.475, 0.475, 0.485) * (0.97 + 0.06 * vn(vec2(x * 0.7, along * 0.013) + 3.0)); // (long streaks, the way the paver went)
+  float inL = 1.0 - smoothstep(HL - 0.1, HL + 0.1, ax), f = (x + HL) / lw, fl2 = fract(f);
+  c *= 1.0 - 0.07 * inL * (band(fl2, 0.25, 0.2, 0.09) + band(fl2, 0.75, 0.2, 0.09)); // where the tyres run
+  c = mix(c * 1.07, c, inL); // the shoulder, that nothing polishes
+  float kn = surfNear(vDist, 20.0);
+  if (kn > 0.01) { vec4 d = surfAt(SURF_ASPHALT, vPw.xz, 1.3, kn); c *= 1.0 + (d.a - 0.55) * 0.18 * kn; gBend += d.xy * 0.7; }
+  if (am && !box) c *= 1.0 - 0.3 * band(ax, HL + 0.55, 0.35, fx) * band(fract(along / 0.3), 0.5, 0.45, fa / 0.3) * near(fa, 0.3); // the rumble strip
+  if (deck) { float j = abs(fract(along / 36.0 + 0.5) - 0.5) * 36.0; c = mix(c, vec3(0.3, 0.3, 0.31), (1.0 - smoothstep(0.07, 0.09 + fa, j)) * near(fa, 0.6)); } // the joint between two spans
+  if (box) return c;
+  vec3 pc = PAINT, yellow = vec3(0.86, 0.62, 0.13); float paint = 0.0;
+  bool lane = side < -0.5 && side > -1.5, gore = side <= -1.5;
+  float e = band(ax, HL, 0.17, fx);
+  if (lane) e = band(ax, HL, 0.3, fx) * step(fract(along / (am ? 3.66 : 4.0)), am ? 0.34 : 0.5); // (short thick ones beside the lane that joins or leaves)
+  if (am && oneway && lanes > 1.5 && x > 0.0 && !lane) pc = yellow;
+  paint = e;
+  if (gore) { float g = smoothstep(HL + 0.35, HL + 0.35 + fx, ax) * band(fract((along + ax * 1.2) / 3.2), 0.5, 0.3, fwidth(along + ax * 1.2) / 3.2); if (g > paint) { paint = g; pc = PAINT; } }
+  float i = floor(f + 0.5);
+  bool centre = !oneway && abs(i - lanes * 0.5) < 0.1;
+  if (centre) { float y = max(band(x, -0.15, 0.13, fx), band(x, 0.15, 0.13, fx)); if (y > paint) { paint = y; pc = am ? yellow : PAINT; } }
+  else if (i > 0.5 && i < lanes - 0.5) { float d = band(f, i, 0.15 / lw, fx / lw) * step(fract(along / (asia ? 15.0 : am ? 12.2 : 18.0)), asia ? 0.4 : am ? 0.25 : 0.33); if (d > paint) { paint = d; pc = PAINT; } }
+  return paintOn(c, pc, vPw.xz, paint, 0.03);
+}
 void road(inout vec3 alb) {
   roadDry(alb);
   wetGround(alb, floor(vKind + 0.5) > 1.5 ? 0.6 : 1.0); // (pavements and setts drain better)
@@ -237,7 +265,7 @@ void roadDry(inout vec3 alb) {
   // (whole numbers, the same at every corner, but interpolated they come out a hair off: 3.99999 for 4 flipped the
   // flags and the hashes below from pixel to pixel, a black speckle over the asphalt and holes in its paint)
   float cls = floor(vRd.x + 0.5), hw = vRd.y, lanes = floor(vRd.z + 0.5), fl = floor(vRd.w + 0.5);
-  bool oneway = mod(fl, 2.0) > 0.5, am = mod(floor(fl / 2.0), 2.0) > 0.5, dense = mod(floor(fl / 4.0), 2.0) > 0.5, asia = fl > 7.5;
+  bool oneway = mod(fl, 2.0) > 0.5, am = mod(floor(fl / 2.0), 2.0) > 0.5, dense = mod(floor(fl / 4.0), 2.0) > 0.5, asia = mod(floor(fl / 8.0), 2.0) > 0.5;
   float along = vRUv.y;
   float kd = floor(vKind + 0.5);
   float fwa = fwidth(along);
@@ -384,6 +412,15 @@ void roadDry(inout vec3 alb) {
     alb = mix(alb, vec3(0.3, 0.24, 0.2), band(fract(along / 0.65), 0.5, 0.35, fwa / 0.65) * step(abs(x), 1.25));
     alb = mix(alb, vec3(0.6, 0.6, 0.62), max(band(x, -0.72, 0.08, fwx), band(x, 0.72, 0.08, fwx)));
     alb = pow(alb, vec3(2.2));
+    return;
+  }
+  if (fl > 15.5) { // ---- a highway (highway.js; 32: up on a deck)
+    alb = pow(highway(x, along, hw, lanes, oneway, am, asia, fl > 31.5, min(vJn.x, vJn.y) < 5.0), vec3(2.2));
+    if (lamps) {
+      float side = mod(k, 2.0) > 0.5 ? 1.0 : -1.0, lx = -side * (hw + 0.55), dz = along - (k * 32.0 + 16.0);
+      rEmit = alb * vec3(1.0, 0.86, 0.68) * exp(-dz * dz / 50.0 - (x - lx) * (x - lx) / 18.0) * uNight * 0.8 * farPools();
+    }
+    rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
     return;
   }
   // ---- asphalt: pale grey, patched, with tyre-polished lanes

@@ -282,15 +282,19 @@ export class StreetLife {
 
   // lanes on road r (each way on a two-way road), and the offset of lane k from the centreline, to the right of
   // travel (left where they drive on the left); a higher k is further out, toward the kerb
-  lanes(r) { return r.oneway ? Math.max(1, Math.floor((2 * r.hw) / 3.1)) : Math.max(1, Math.floor(r.hw / 3.1)); }
+  lanes(r) { return r.lanes ? (r.oneway ? r.lanes : Math.max(1, r.lanes >> 1)) : r.oneway ? Math.max(1, Math.floor((2 * r.hw) / 3.1)) : Math.max(1, Math.floor(r.hw / 3.1)); }
   // (a: how far along the stretch from vertex v0 to v1, 0..1)
   laneOff(r, k, v0, v1, a) {
     const n = this.lanes(r); k = Math.min(k, n - 1);
     if (r.oneway) {
       const S = this.sides(r), lo = S[v0 * 2] + (S[v1 * 2] - S[v0 * 2]) * a, hi = S[v0 * 2 + 1] + (S[v1 * 2 + 1] - S[v0 * 2 + 1]) * a, u = ((k + 0.5) * (hi - lo)) / n;
+      if (r.lanes) { // (a highway's lanes as painted, where nothing stands in for half of it: ground.js highway)
+        const w = n > 1 ? Math.min(r.lw, (2 * r.hw - 1) / n) : r.lw, o = (k + 0.5 - n / 2) * w;
+        if (o - 1.2 >= lo && o + 1.2 <= hi && -o - 1.2 >= lo && -o + 1.2 <= hi) return this.lht ? -o : o;
+      }
       return this.lht ? hi - u : lo + u;
     }
-    const off = ((k + 0.5) * r.hw) / n;
+    const off = r.lanes ? (k + 0.5) * Math.min(r.lw, (r.hw - 0.5) / n) : ((k + 0.5) * r.hw) / n;
     return this.lht ? -off : off;
   }
   // How far a one-way street's traffic may keep to its left and right (m from its middle line), at each vertex. The two
@@ -323,6 +327,8 @@ export class StreetLife {
     r.keep = { ver: this.osm.roadVer, org: this.view.origin, S };
     return S;
   }
+  // does road r go on underground from its vertex v? (highway.js mouths)
+  under(r, v) { return !!r.mouth && ((v <= 0 && !!(r.mouth & 1)) || (v >= r.pts.length / 2 - 1 && !!(r.mouth & 2))); }
   pickLane(c) {
     c.k = (Math.random() * this.lanes(c.r)) | 0;
     c.vmax = (CAR_SPEED[c.r.cls] || 9) * c.temper * (c.heavy ? 0.8 : 1);
@@ -450,7 +456,7 @@ export class StreetLife {
       if (i >= n) break;
       gone += L; v += dir;
       const nx = this.choose(c, r, v, dir);
-      if (!nx) { out.end = gone; break; }
+      if (!nx) { out.end = gone; out.under = this.under(r, v); break; } // (into a tunnel's mouth: it drives on)
       if (nx.turn && out.turnAt < 0) { out.turnAt = gone; out.turn = nx.turn; }
       cut = this.corner(r, k, v, dir, nx); r = nx.r; v = nx.v; dir = nx.dir; k = nx.k; t = nx.t || 0; gone -= t;
     }
@@ -814,7 +820,7 @@ export class StreetLife {
       // ---- the way ahead: how fast the bends let us go, and the end of a dead end
       c.stood = c.speed < 0.3 ? (c.stood || 0) + dt : c.speed > 2 ? 0 : c.stood || 0;
       const T = c.T, turnAt = T.turnAt, turn = T.turn;
-      if (T.end < Infinity) F.hold(c, T.end - 1, 0, 'end');
+      if (T.end < Infinity && !T.under) F.hold(c, T.end - 1, 0, 'end');
       let vCap = c.vmax, px = T.dx[0], pz = T.dz[0], ps = 0;
       for (const s of BENDS) {
         const q = Math.round(s / c.ds);
@@ -868,6 +874,7 @@ export class StreetLife {
       const ex = c.pos.x - W.x, ez = c.pos.z - W.z, along = ex * W.dx + ez * W.dz;
       // (always on by a little: with the point it steers for standing inside its tightest circle, a car drove round and round it)
       if (!this.step(c, Math.max(jam ? 0 : c.speed * dt * 0.35, c.speed * dt + along * Math.min(1, dt * 3)))) {
+        if (this.under(c.r, c.v + c.dir) || this.under(c.r, c.v)) { this.park(c); continue; } // gone, in the dark of a tunnel's mouth
         if (dist > 90 && !this.seen(c.pos.x, c.pos.y, c.pos.z)) { this.park(c); continue; } // a one-way dead end: gone, once out of sight
         c.speed = 0;
       }
