@@ -1013,6 +1013,10 @@ export class Plateau {
     // (where the expressway's deck was taken off the street (deckOffGround) the survey's road surface under it went with it,
     // and between the avenue's carriageways, under the viaduct, a ragged dark hole was left: asphalt there)
     const { n, cell, half, min, H, M, wasDeck } = z.ground;
+    // (and where the slip road's lane joins: the survey saw only the deck from above, and has no street under it. Its marks
+    // for one covered the place, 40 m of nothing with a strip of paving stones beside it)
+    const lost = z.express && new Set(), S = z.express?.lines[0].s || [];
+    if (z.Z.id === 'shibuya') for (let k = 118; k < 135 && S[k]; k++) for (let a = 0; a < 4; a += cell * 0.5) for (let o = -17; o <= 17; o += cell * 0.5) lost.add(Math.floor((S[k].z + S[k].tz * a + S[k].nz * o + half) / cell) * n + Math.floor((S[k].x + S[k].tx * a + S[k].nx * o + half) / cell));
     let tar = 0;
     const vid = new Int32Array((n + 1) * (n + 1) * 2).fill(-1), pos = [], idx = [], tarred = [];
     // (as in field(), which feet go by: a cell's height is its middle's, so a corner is between the four round it. It took
@@ -1030,7 +1034,7 @@ export class Plateau {
       // (inside a building; its edge cells are drawn, to its walls. Round the railway all of them: the buildings there are
       // opened under the tracks, or stand over the forecourts, and the ground under them was left a dark hole)
       if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1 && !(z.Z.id === 'shibuya' && onJr(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 45))) continue;
-      tar = wasDeck?.[j * n + i] ? 1 : 0;
+      tar = wasDeck?.[j * n + i] || lost?.has(j * n + i) ? 1 : 0;
       if (M[j * n + i] & 1 && !tar) { // under a road surface: only along its edge
         let edge = false;
         for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < n && jj < n && !M[jj * n + ii]) edge = true; }
