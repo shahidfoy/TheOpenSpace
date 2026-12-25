@@ -280,7 +280,8 @@ export class EarthWalk {
     const out = (yaw, side) => { const c = Math.cos(yaw), s = -Math.sin(yaw), g = Math.sign(side), n = Math.abs(side); for (let d = 0.15; d < n + 0.15; d += 0.15) { const e = Math.min(d, n) * g; if (!open(P.pos.x + c * e, pivY, P.pos.z + s * e, 0.22)) return Math.max(0, d - 0.2) * g; } return side; };
     const back = (yaw, side, far, m) => {
       const d = camTo(yaw), x0 = P.pos.x + Math.cos(yaw) * side, z0 = P.pos.z - Math.sin(yaw) * side;
-      for (let s = 0.4; s < far + 0.15; s += 0.15) { const t = Math.min(s, far); if (!open(x0 + d.x * t, pivY + d.y * t, z0 + d.z * t, m)) return Math.max(0.3, s - 0.2); }
+      // (with your back to the wall there may be no room at all: it stays in your head, and you are not drawn)
+      for (let s = 0.1; s < far + 0.15; s += 0.15) { const t = Math.min(s, far); if (!open(x0 + d.x * t, pivY + d.y * t, z0 + d.z * t, m)) return Math.max(0.04, s - 0.2); }
       return far;
     };
     const A = this.arrivals; A.camYaw = this.camYaw;
