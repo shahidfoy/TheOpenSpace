@@ -14,6 +14,7 @@ import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
 import { ShibuyaGreen } from './shibuyaGreen.js';
+import { HeroStretch } from './heroStretch.js';
 import { ivyClimb, ivyDrape, growthRng } from '../veg/wallGrowth.js';
 import { WideFeed } from './wideScreens.js';
 import { PasteUps } from './pasteUps.js';
@@ -298,7 +299,7 @@ export class Plateau {
         if (C.ivy) C.ivy.visible = Math.hypot(dx, dz) < IVY_NEAR;
       }
       this.shopfronts(z, px, pz);
-      z.green?.update(px, pz);
+      z.green?.update(px, pz); z.hero?.update(px, pz);
       z.express?.update(px, pz, hour);
     }
     // the big screens: only the ones you can see are redrawn, one a frame (each redraw and upload is over a millisecond)
@@ -510,6 +511,7 @@ export class Plateau {
     if (z.Z.id === 'shibuya' && this.layer.props) { z.green = new ShibuyaGreen(this.mats, this.layer.props.foliage(), this.view.app?.quality); z.group.add(z.green.group); }
     z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || [])];
     z.cols = null;
+    if (z.green) z.hero = new HeroStretch(z, (x, s) => this.field(z, x, s), this.layer.props, this.view.app?.quality); // (before the lights: it brings its own lamps)
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
     if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
