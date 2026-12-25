@@ -85,15 +85,20 @@ export class Car {
     this.len = VEHICLE_SPECS[type]?.len || 4.2; this.wid = this.spec.wid || 1.85;
     vehicleModel(type).then((m) => {
       this.group.add(m);
+      this.hgt = m.userData.size?.y;
       // a boat's body colour is its own (the garage repaints it)
       if (this.spec.boat) { const pm = (this.boatPaint = paintMat(VEHICLE_SPECS[type]?.color ?? 0xffffff)); m.traverse((o) => { if (o.material?.name === 'boat-paint') o.material = pm; }); }
       this.rig = m.userData.rig || null; // the Blender-kit vehicles: wheels, suspension, switchable lights
       if (this.paint != null && this.rig?.paint) { this.rig.paint.color.setHex(this.paint); this.rig.paintBase = this.rig.paint.color.clone(); } // a car taken from the traffic keeps its colour
       this.loaded = true;
+      if (this.driver !== undefined) this.rig?.setDriver?.(this.driver);
       if (this.custom) this.applyCustom(this.custom);
       if (m.userData.size && !m.userData.proxy && !this.spec.boat) { this.wid = this.spec.bike ? Math.min(0.9, m.userData.size.x) : Math.min(this.rig ? (m.userData.size.z > 6 ? 2.5 : 1.9) : 2.2, m.userData.size.x); /* (mirrors don't count) */ this.len = m.userData.size.z; }
     });
   }
+
+  // who is seen at the wheel: a character's id, or null for nobody (never told: a passer-by, as in a patrol car)
+  setDriver(id) { this.driver = id; this.rig?.setDriver?.(id); }
 
   get wrecked() { return this.health <= 0; }
 
@@ -651,6 +656,7 @@ export class EarthDrive {
   enter(car) {
     this.parked = this.parked.filter((c) => c !== car);
     this.car = car;
+    car.setDriver(this.view.walk.ch?.def?.id || 'emo');
     // bikes carry your character on the saddle (loaded first if you arrived without walking)
     const mount = (ch) => {
       if (this.car !== car || !ch) return;
@@ -686,6 +692,7 @@ export class EarthDrive {
     c.braking = false; c.slip = 0;
     audio.engine.set({ on: false }); audio.tyres.set(0);
     this.fx.park(c);
+    c.setDriver(null);
     this.timeScale = 1; this.slow = 1; this.hitStop = 0;
     this.parked.push(c);
     if (this.parked.length > 4) { const old = this.parked.shift(); this.view.scene.remove(old.group); }
@@ -893,6 +900,9 @@ export class EarthDrive {
     }
   }
 
+  // whoever could be drawing a light trail: you, the patrol cars, the traffic
+  *fast(c) { if (!c.spec.boat) yield c; yield* this.view.police?.cops || []; for (const t of this.view.life?.cars || []) if (t.live) yield t; }
+
   update(dtReal, I, camera) {
     const c = this.car;
     // time: a few frames of hit-stop on a big crash; slow motion while flying high off a jump
@@ -920,7 +930,8 @@ export class EarthDrive {
     this.updateRace(dt);
     this.nearMisses(dt);
     this.rider?.update(dt);
-    this.fx.update(dt, c, this.view.osm.U.uNight.value, ground, camera, this.view.time);
+    this.fx.update(dt, c, this.view.osm.U.uNight.value, ground, camera, this.view.time, this.view.osm.U.uWet.value);
+    this.fx.trails.update(dt, this.fast(c), this.view.osm.U.uNight.value, camera);
     // sound: revs follow the road speed through a simple gearbox (cars) or rise straight up (bikes)
     const kmh = Math.abs(c.speed) * 3.6, bikeK = c.spec.bike && !c.spec.pedal;
     let rpm;
@@ -938,7 +949,9 @@ export class EarthDrive {
     this.camYaw += Math.atan2(Math.sin(c.yaw - this.camYaw), Math.cos(c.yaw - this.camYaw)) * ky;
     const yaw = this.camYaw + this.camT, sp = Math.abs(c.speed);
     const long = c.spec.boat ? Math.max(0, c.len - 4.8) : 0; // (a long boat: the camera stands off further)
-    const dist = 7.5 + sp * 0.05 + long * 1.1, hgt = 2.6 + sp * 0.01 + long * 0.45;
+    // low and close behind a car, so the street stands up round you; up over a tall one's roof, and further off a long one
+    const boat = c.spec.boat, over = boat ? 0 : Math.max(0, c.len - 5), tall = boat ? 0 : Math.max(0, (c.hgt || 1.4) - 1.6);
+    const dist = (boat ? 7.5 : 6.3) + sp * (boat ? 0.05 : 0.02) + long * 1.1 + over * 0.9, hgt = (boat ? 2.6 : 1.9) + sp * 0.006 + long * 0.45 + tall * 1.15;
     const want = _v.set(c.pos.x - Math.sin(yaw) * dist, c.pos.y + hgt, c.pos.z + Math.cos(yaw) * dist);
     { const R = this.view.cameraRoom(want.x, want.z, c.pos.y + 1); want.y = Math.min(Math.max(want.y, R.lo + 0.8), R.hi - 0.5); }
     const ws = this.view.water.surfaceAt(want.x, want.z);
@@ -946,11 +959,16 @@ export class EarthDrive {
     // under a bridge (a boat on a river, a car on the street below): keep the camera beneath the deck, not inside it
     const deck = this.view.osm.streetAt(want.x, want.z, want.y + 3, want.y);
     if (deck != null && deck > c.pos.y + 1.6 && deck < want.y + 2.2) want.y = Math.max(c.pos.y + 0.9, Math.min(want.y, deck - 1.4));
-    if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dtReal * 10));
+    if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.addScaledVector(c.vel, boat ? 0 : dt * 0.6).lerp(want, 1 - Math.exp(-dtReal * 10));
     if (c.crash) { camera.position.x += (Math.random() - 0.5) * c.crash * 0.4; camera.position.y += (Math.random() - 0.5) * c.crash * 0.3; c.crash *= Math.exp(-dt * 6); if (c.crash < 0.02) c.crash = 0; }
-    camera.lookAt(_f.set(c.pos.x + Math.sin(c.yaw) * 4, c.pos.y + 1.2, c.pos.z - Math.cos(c.yaw) * 4));
+    // it looks where you are going: further up the road with speed, into the bend, and it leans into it with the car
+    const bend = boat ? 0 : THREE.MathUtils.clamp((c.aLat || 0) / G, -1, 1);
+    this.camLean = (this.camLean || 0) + (bend - (this.camLean || 0)) * (1 - Math.exp(-dt * 3.5));
+    const ahead = boat ? 4 : 6 + sp * 0.2, off = this.camLean * (1 + sp * 0.06);
+    camera.lookAt(_f.set(c.pos.x + Math.sin(c.yaw) * ahead + Math.cos(c.yaw) * off, c.pos.y + (boat ? 1.2 : 1.45 + tall * 0.5), c.pos.z - Math.cos(c.yaw) * ahead + Math.sin(c.yaw) * off));
+    if (Math.abs(this.camLean) > 0.001) camera.rotateZ(-this.camLean * 0.065);
     // speed widens the lens a little
-    const fov = 62 + Math.min(14, sp * 0.18);
+    const fov = 60 + 14 * THREE.MathUtils.smoothstep(sp, 6, 45);
     if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dtReal * 3); camera.updateProjectionMatrix(); }
   }
 }
