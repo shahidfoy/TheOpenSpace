@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
-import { propMaterial, roadMaterial, structMaterial } from './osmShaders.js';
+import { propMaterial, roadMaterial, groundMarkMaterial, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { tower109 } from './tower109.js';
@@ -164,7 +164,7 @@ export class Plateau {
     const U = layer.U, ramp = layer.ramp;
     this.mats = {
       road: roadMaterial(U, ramp, false), // (the world's own road shader: plateauWorker roadAttrs)
-      mark: propMaterial(U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }, 'plt-mark'),
+      mark: groundMarkMaterial(U, ramp, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }, 'plt-mark'),
       ground: propMaterial(U, ramp, { vertexColors: true }, 'plt-ground'),
       prop: propMaterial(U, ramp, { vertexColors: true }, 'plt-prop'),
       paint: structMaterial(U, ramp, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),

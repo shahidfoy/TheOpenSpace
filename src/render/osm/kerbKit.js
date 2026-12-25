@@ -27,13 +27,16 @@ export function kitCells(kit, Y) {
   return [...cells.values()];
 }
 
+const RAIL = [[0, 0, 3], [0, 0, 3], [0, 0, 3], [0, 0, 3]];
 // a cell's geometry: the kerb kit along its stretches. Y: the tile's road positions as placed; drop(x, z): where a
 // piece must go (a PLATEAU zone draws its own)
 export function kitCell(kit, Y, cell, mat, drop = null) {
-  const P = [], N = [], C = [], I = [];
-  const quad = (pts, n, col) => { // pts: 4 corners [x, y, z]; wound to face n
+  const P = [], N = [], C = [], K = [], I = [];
+  // pts: 4 corners [x, y, z]; wound to face n. kb: what the shader draws on it (ground.js kerbMaterial): each corner's
+  // metres along the stretch and across the piece, and the kind of piece
+  const quad = (pts, n, col, kb = RAIL) => {
     const b = P.length / 3;
-    for (const p of pts) { P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); C.push(col.r, col.g, col.b); }
+    pts.forEach((p, i) => { P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); C.push(col.r, col.g, col.b); K.push(...kb[i]); });
     const ux = pts[1][0] - pts[0][0], uy = pts[1][1] - pts[0][1], uz = pts[1][2] - pts[0][2];
     const vx = pts[2][0] - pts[0][0], vy = pts[2][1] - pts[0][1], vz = pts[2][2] - pts[0][2];
     if ((uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] >= 0) I.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -67,15 +70,17 @@ export function kitCell(kit, Y, cell, mat, drop = null) {
     const out = [(O0[0] - P0[0] + O1[0] - P1[0]) / 2, 0, (O0[2] - P0[2] + O1[2] - P1[2]) / 2], ol = Math.hypot(out[0], out[2]) || 1;
     out[0] /= ol; out[2] /= ol;
     const into = [-out[0], 0, -out[2]];
+    // (the corners of a strip run end to end, then back: along, and across from a to b)
+    const len = Math.hypot(R1[0] - R0[0], R1[2] - R0[2]), lay = (k, a, b) => [[0, a, k], [len, a, k], [len, b, k], [0, b, k]];
     // the kerb stone: from under the road up to 4 cm over the pavement, 0.18 m deep
     const roadFoot = (end) => { const p = at(end, -0.03, 0); p[1] = (end ? R1 : R0)[1] - 0.05; return p; };
     // (its front edge as high as its back one: at the road's height there, the pavement's own dark edge showed over it)
     const kTop = (end, w) => { const p = at(end, w, 0.04); if (w < 0) p[1] = at(end, 0, 0.04)[1]; p[1] = Math.max(p[1], (end ? R1 : R0)[1] - 0.05); return p; };
-    quad([roadFoot(0), roadFoot(1), kTop(1, -0.03), kTop(0, -0.03)], into, COL.kerb);
-    quad([kTop(0, -0.03), kTop(1, -0.03), kTop(1, 0.15), kTop(0, 0.15)], [0, 1, 0], COL.kerb);
-    quad([at(0, 0.15, -0.03), at(1, 0.15, -0.03), kTop(1, 0.15), kTop(0, 0.15)], out, COL.kerb);
+    quad([roadFoot(0), roadFoot(1), kTop(1, -0.03), kTop(0, -0.03)], into, COL.kerb, lay(0, -0.15, -0.03));
+    quad([kTop(0, -0.03), kTop(1, -0.03), kTop(1, 0.15), kTop(0, 0.15)], [0, 1, 0], COL.kerb, lay(0, 0.01, 0.15));
+    quad([at(0, 0.15, -0.03), at(1, 0.15, -0.03), kTop(1, 0.15), kTop(0, 0.15)], out, COL.kerb, lay(0, 0.22, 0.15));
     // the gutter: 0.4 m of pale concrete on the road
-    if (fl & 1) quad([at(0, -0.03, 0.008), at(1, -0.03, 0.008), at(1, -0.43, 0.008), at(0, -0.43, 0.008)], [0, 1, 0], COL.gutter);
+    if (fl & 1) quad([at(0, -0.03, 0.008), at(1, -0.03, 0.008), at(1, -0.43, 0.008), at(0, -0.43, 0.008)], [0, 1, 0], COL.gutter, lay(1, 0, 0.4));
     // the guard-pipe rail: posts every ~2 m (and one where the run starts), two rails
     if (fl & 2) {
       const a = at(0, 0.35, 0), b = at(1, 0.35, 0), L = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, n = Math.max(1, Math.round(L / 2));
@@ -98,13 +103,14 @@ export function kitCell(kit, Y, cell, mat, drop = null) {
     // (lying in the gutter: along the street's slope and across its tilt. Level, it stuck out of a hill as a black sliver)
     const F = v(S[o] + (S[o + 6] & 8 ? -1 : 1)), al = (R1[1] - R0[1]) / L, ac = (R0[1] - F[1]) / (Math.hypot(F[0] - R0[0], F[2] - R0[2]) || 1);
     if (drop && drop(cx, cz)) continue;
-    quad([[-0.3, -0.18], [0.3, -0.18], [0.3, 0.18], [-0.3, 0.18]].map(([u, w]) => [cx + tx * u + nx * w, y + al * u + ac * (w - 0.23), cz + tz * u + nz * w]), [0, 1, 0], COL.grate);
+    quad([[-0.3, -0.18], [0.3, -0.18], [0.3, 0.18], [-0.3, 0.18]].map(([u, w]) => [cx + tx * u + nx * w, y + al * u + ac * (w - 0.23), cz + tz * u + nz * w]), [0, 1, 0], COL.grate, [[-0.3, -0.18, 2], [0.3, -0.18, 2], [0.3, 0.18, 2], [-0.3, 0.18, 2]]);
   }
   if (!I.length) return null;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  geo.setAttribute('aKb', new THREE.Float32BufferAttribute(K, 3));
   geo.setIndex(I);
   const m = new THREE.Mesh(geo, mat);
   m.name = 'kerb-kit';

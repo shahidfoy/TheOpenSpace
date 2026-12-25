@@ -3,6 +3,6 @@
 export { toonRamp, LAMP_POOLS, SHUT, shutShare, streetUniforms, GLSL_UTIL } from './shading/common.js';
 export { ROOM_GLSL } from './shading/rooms.js';
 export { buildingMaterial } from './shading/facade.js';
-export { roadMaterial } from './shading/ground.js';
+export { roadMaterial, groundMarkMaterial, kerbMaterial } from './shading/ground.js';
 export { structMaterial } from './shading/struct.js';
 export { propMaterial, foliageMaterial, ivyMaterial, glossyMaterial, glowMaterial, wireMaterial, lineMaterial } from './shading/props.js';
