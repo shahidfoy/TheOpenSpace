@@ -149,13 +149,15 @@ const pick = (i, seed, k) => perm(perm(perm(i) + Math.floor(seed * 997 + 0.5)) +
 export const unitsOf = (n, bw) => Math.max(1, Math.floor((n * bw) / UNIT + 0.5));
 // unit k of a wall of n bays (style's nominal bay width bw): { set, owner, var, shut (0..1: down when under SHUT.v), ... }
 // type: the mapped shop's set + 1 (0: none), at unit tk
-// turn: 1 on every other wall of a building, or the two sides of a corner would come out as the same shop
+// turn: which wall of the building it is (0, 1, 0, 1 .. on the map's; counted right round on the city's own, or every facet
+// of a curved front came out as the same shop): the two sides of a corner must never match
 export function shopUnit(k, n, bw, seed, type = 0, tk = 0, turn = 0) {
-  const i0 = Math.floor(n + 0.5), base = Math.floor(pick(i0, seed, 3) * 12) + turn * 6, step = STEPS[Math.floor(pick(i0, seed, 9) * 4)];
+  const i0 = Math.floor(n + 0.5), base = Math.floor(pick(i0, seed, 3) * 12) + turn * 6 + (turn >> 1), step = STEPS[Math.floor(pick(i0, seed, 9) * 4)];
   const at = (j) => (base + j * step) % 12;
+  const q = k + i0 * 7 + (turn >> 1) * 13;
   let set = at(k);
   if (type) { if (k === tk) set = type - 1; else if (set === type - 1) set = at(tk); } // (the two change places, so there is still only one of each)
-  return { set, owner: (Math.floor(pick(i0, seed, 17) * 8) + turn * 4 + k * 3) % 8, var: Math.floor(pick(k + i0 * 7, seed, 23) * 3), shut: pick(k + i0 * 7, seed, 5), art: pick(k + i0 * 7, seed, 29) };
+  return { set, owner: (Math.floor(pick(i0, seed, 17) * 8) + turn * 4 + (turn >> 1) + k * 3) % 8, var: Math.floor(pick(q, seed, 23) * 3), shut: pick(q, seed, 5), art: pick(q, seed, 29) };
 }
 
 // ------------------------------------------------------------------ the signs over them
@@ -231,10 +233,10 @@ uniform sampler2D uRoomTex; uniform sampler2D uRoomDat; uniform sampler2D uSignT
 varying vec4 vShop; // along the wall (bays, from its start), its bays, what is mapped there (shopWord), units with a real sign on them
 struct Unit { float k, x, w, set, own, var, shut, art, code, sign; bool front; };
 // the unit at this point of the wall: x metres along it of its w, and all it is (shopUnit in rooms.js: the same sums)
-Unit shopUnit(float seed, float bwm, bool own) {
+Unit shopUnit(float seed, float bwm) {
   Unit U; float n = max(vShop.y, 0.01), i0 = floor(n + 0.5), nu = max(1.0, floor(n * bwm / ${UNIT.toFixed(1)} + 0.5));
   float word = floor(vShop.z + 0.5), type = mod(word, 16.0), mask = floor(vShop.w + 0.5);
-  U.front = own || mod(floor(word / 16.0), 2.0) > 0.5; U.code = mod(floor(word / 32.0), 4.0); float turn = floor(word / 128.0);
+  U.front = mod(floor(word / 16.0), 2.0) > 0.5; U.code = mod(floor(word / 32.0), 4.0); float turn = floor(word / 128.0), t2 = floor(turn * 0.5 + 0.01);
   // (with the 3D pieces on, a unit starts where a bay does; painted, they share the wall out evenly)
   float u = clamp(vShop.x, 0.0, n - 0.0005), k = min(floor(u * nu / n), nu - 1.0), a = k * n / nu, b = (k + 1.0) * n / nu;
   if (!U.front) {
@@ -242,7 +244,7 @@ Unit shopUnit(float seed, float bwm, bool own) {
     if (u >= b) { k += 1.0; a = b; b = floor((k + 1.0) * n / nu + 0.001); }
   }
   U.k = k; U.x = (u - a) * bwm; U.w = max((b - a) * bwm, 0.1);
-  float base = floor(pick(i0, seed, 3.0) * 12.0) + turn * 6.0, sp = floor(pick(i0, seed, 9.0) * 4.0), stp = sp < 0.5 ? 1.0 : sp < 1.5 ? 5.0 : sp < 2.5 ? 7.0 : 11.0;
+  float base = floor(pick(i0, seed, 3.0) * 12.0) + turn * 6.0 + t2, sp = floor(pick(i0, seed, 9.0) * 4.0), stp = sp < 0.5 ? 1.0 : sp < 1.5 ? 5.0 : sp < 2.5 ? 7.0 : 11.0;
   U.set = mod(base + k * stp + 0.5, 12.0) - 0.5;
   U.sign = mod(floor(mask / exp2(k) + 0.001), 2.0) * step(k, 9.5);
   if (type > 0.5) {
@@ -250,8 +252,8 @@ Unit shopUnit(float seed, float bwm, bool own) {
     if (abs(k - tk) < 0.5) U.set = type - 1.0; else if (abs(U.set - type + 1.0) < 0.5) U.set = mod(base + tk * stp + 0.5, 12.0) - 0.5;
   }
   U.set = floor(U.set + 0.5);
-  U.own = floor(mod(floor(pick(i0, seed, 17.0) * 8.0) + turn * 4.0 + k * 3.0 + 0.5, 8.0));
-  float q = k + i0 * 7.0;
+  U.own = floor(mod(floor(pick(i0, seed, 17.0) * 8.0) + turn * 4.0 + t2 + k * 3.0 + 0.5, 8.0));
+  float q = k + i0 * 7.0 + t2 * 13.0;
   U.var = floor(pick(q, seed, 23.0) * 3.0); U.shut = pick(q, seed, 5.0); U.art = pick(q, seed, 29.0);
   return U;
 }

@@ -2,7 +2,7 @@
 labels, lit and rendered into one atlas that the street shader looks into (src/render/osm/shading/rooms.js).
 
   blender -b --factory-startup --python-exit-code 1 --python blender/build_rooms.py -- [--only 0,3] [--size 1024]
-          [--spp 96] [--work <scratch folder>] [--out public/textures/rooms]
+          [--spp 96] [--work <scratch folder>] [--out public/textures/rooms] [--depth]
 
 Each room is ROOM metres (6 wide, 5 deep, 3.35 high), seen by a pinhole EYE metres out in front of the glass, whose
 picture is exactly the pane. Two pictures come out of it: how it looks lit by its own lamps (rooms.webp), and how deep
@@ -11,7 +11,7 @@ from wherever you stand, so the furniture has true parallax out of one picture.
 
 The painted look is made afterwards from the render: light in a few soft steps, richer colour, and a violet ink line
 wherever one thing stops and another begins. A room already rendered stays in the work folder (npz), so --only redoes
-one and the atlas is put together again from the rest. MIT, like the kits; no outside models, pictures or fonts beyond
+one and the atlas is put together again from the rest; --depth keeps their light and takes only the depth anew. MIT, like the kits; no outside models, pictures or fonts beyond
 the ones Blender ships."""
 import math
 import os
@@ -156,6 +156,12 @@ def rod(m, a, b, r, n=8):
     o = cyl(m, *a, r, (b - a).length, n)
     o.rotation_euler = (b - a).to_track_quat('Z', 'Y').to_euler()
     return o
+
+
+def cord(x, y, z, r):
+    """what a lamp hangs from. In the picture but not in its depth (render): one texel wide and metres before the wall, it
+    came apart into a ladder of dashes as soon as you looked at it from the side"""
+    rod(INKY, (x, y, z), (x, y, H), r)['cord'] = 1
 
 
 def ring(m, x, y, z, r, t, rot=(0, 0, 0), n=28, a0=0.0, a1=math.tau):
@@ -388,7 +394,7 @@ def lantern(x, y, z, r, c, s=None, glow=1.6):
         ring(mat(tuple(v * 0.75 for v in rgb(c)), glow * 0.6), x, y, z + r * (0.35 + i * 0.42), r * (0.93 if i in (0, 4) else 1.0), 0.006)
     cyl(INKY, x, y, z - 0.03, r * 0.56, 0.05, 14)
     cyl(INKY, x, y, z + r * 2.38, r * 0.56, 0.05, 14)
-    rod(INKY, (x, y, z + r * 2.4), (x, y, H), 0.008)
+    cord(x, y, z + r * 2.4, 0.008)
     if s:
         text(s, x, y - r * 1.02, z + r * 1.2, r * 0.42 if len(s) > 1 else r * 0.8, INKY, up=len(s) > 1, bold=0.03)
 
@@ -400,7 +406,7 @@ def pend(x, y, z, r, c, inside='#ffe0a0', glow=6, k=0):
     else:
         ball(mat(inside, glow), x, y, z + r, r)
         cyl(c, x, y, z + r * 1.8, r * 0.4, r * 0.4, 12)
-    rod(INKY, (x, y, z + r), (x, y, H), 0.007)
+    cord(x, y, z + r, 0.007)
 
 
 def tee(x, y, z, c, face=0.0, s=1.0, long=False, art=True):
@@ -1168,7 +1174,7 @@ def records():
         cyl(c, 2.1, 3.9 - (0.7 - r) * 0.02, 2.55, r, 0.02, 40, rot=(math.pi / 2, 0, 0))
     for r in (0.3, 0.38, 0.46, 0.54):
         ring('#4a4658', 2.1, 3.87, 2.55, r, 0.006, (math.pi / 2, 0, 0), 40)
-    rod(INKY, (2.1, 3.9, 3.1), (2.1, 3.9, H), 0.01)
+    cord(2.1, 3.9, 3.1, 0.01)
     neon([(.42 * math.cos(a / 24 * math.tau) * 1.6, .42 * math.sin(a / 24 * math.tau) * 1.6) for a in range(25)], 2.1, 3.94, 2.55, '#ff5a1f', 1.0, 0.022)
     for x in (-2, -0.65, 0.65, 2):
         for y in (1.2, 3.0):
@@ -1224,7 +1230,7 @@ def florist():
         flower(2.25 + R.uniform(-.2, .2), 2.68, 1.48 + R.uniform(-.05, .1), pal[i % 8], 0.07)
     for i in range(9):
         x, y = -2.6 + i * 0.65, 0.9 + (i % 3) * 0.9
-        rod(INKY, (x, y, 2.75), (x, y, H), 0.006)
+        cord(x, y, 2.75, 0.006)
         cyl('#d8683a', x, y, 2.56, 0.1, 0.18, 14, 0.14)
         for k in range(26):  # (a mop of leaves spilling over the rim)
             a, d = k * 2.4, k / 26
@@ -1337,7 +1343,8 @@ def render(i):
     c.samples, c.use_denoising, c.max_bounces = SPP, True, 5
     c.caustics_reflective = c.caustics_refractive = False
     c.sample_clamp_indirect = 4
-    lit = shot(sc, 'lit')
+    f = os.path.join(WORK, f'{i}.npz')
+    lit = np.load(f)['lit'] if '--depth' in A else shot(sc, 'lit')
     c.samples, c.use_denoising, c.pixel_filter_type = 1, False, 'BOX'
     sc.render.filter_size = c.filter_width = 0.01
     vl = bpy.context.view_layer
@@ -1345,7 +1352,11 @@ def render(i):
     data = shot(sc, 'data')
     vl.material_override = probe('normal')
     nrm = shot(sc, 'nrm')
-    np.savez_compressed(os.path.join(WORK, f'{i}.npz'), lit=lit.astype(np.float16), data=data, nrm=nrm.astype(np.float16))
+    vl.material_override = probe('data')
+    for o in bpy.data.objects:
+        o.hide_render = o.hide_render or 'cord' in o
+    back = shot(sc, 'back')[..., 0]
+    np.savez_compressed(f, lit=lit.astype(np.float16), data=data, back=back, nrm=nrm.astype(np.float16))
 
 
 def smooth(a, b, x):
@@ -1384,7 +1395,7 @@ def paint(i):
     h2, w2 = h // 2, w // 2
     small = d[:h2 * 2, :w2 * 2].reshape(h2, 2, w2, 2, 3).mean((1, 3))
     # depth: the nearer of each four (a thin thing in front keeps its place); 1 at the back wall
-    dd = np.clip(dep[:h2 * 2, :w2 * 2].reshape(h2, 2, w2, 2).min((1, 3)) / D, 0, 1)
+    dd = np.clip(z['back'][:h2 * 2, :w2 * 2].reshape(h2, 2, w2, 2).min((1, 3)) / D, 0, 1)
     gg = glow[:h2 * 2, :w2 * 2].reshape(h2, 2, w2, 2).mean((1, 3))
     return small, np.stack([dd, gg, np.zeros_like(dd)], -1)
 

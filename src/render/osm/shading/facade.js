@@ -271,9 +271,11 @@ void facade(inout vec3 alb) {
   float fascia = 0.0, isShut = 0.0, mpp = max(fwidth(uv.x) * bwm, fwidth(v));
   Unit SU; vec2 sq = vec2(0.0), sf = max(vec2(fwidth(uv.x) * bwm, fwidth(v)), vec2(1e-3)); vec3 front = vec3(0.0); float frontM = 0.0;
   float GH = 0.72 * G; // (how high its glass goes)
+  bool koshi = false; // an izakaya's timber lattice
   if (shop && s < 0.5) {
-    // (the 3D pieces stand on these styles, near you: facadeKit.js. The others are drawn here, frame and all)
-    SU = shopUnit(seed, bwm, st < 0.5 || st > 6.5 || (st > 3.5 && st < 5.5) || (H > 70.0 && st > 1.5));
+    // (SU.front: nothing 3D from facadeKit.js stands on this wall, so it is drawn here, frame and all)
+    SU = shopUnit(seed, bwm);
+    koshi = abs(SU.set - 1.0) < 0.5 && SU.art < 0.4;
     float room = step(1.5, vShop.y * bwm); // (a sliver of wall is just wall)
     // (from here on x runs from left to right as you stand before it, whichever way the bays count, or half the names
     // in town read backwards)
@@ -286,7 +288,7 @@ void facade(inout vec3 alb) {
     else {
       // a front set 0.26 m back into the wall: walk past and its cheeks, its sill and the underside of the beam slide by
       vec3 o = ownerC(SU.own);
-      vec3 paint = haus ? o * 0.9 : SU.art < 0.3 ? vec3(0.16, 0.15, 0.18) : SU.art < 0.6 ? vec3(0.72, 0.74, 0.76) : SU.art < 0.8 ? vec3(0.42, 0.28, 0.18) : o * 0.85;
+      vec3 paint = koshi ? vec3(0.27, 0.18, 0.12) : haus ? o * 0.9 : SU.art < 0.3 ? vec3(0.16, 0.15, 0.18) : SU.art < 0.6 ? vec3(0.72, 0.74, 0.76) : SU.art < 0.8 ? vec3(0.42, 0.28, 0.18) : o * 0.85;
       float hw = SU.w * 0.5 - 0.2;
       win = box2(sq, vec2(-hw, 0.0), vec2(hw, GH), sf) * room;
       vec2 q = sq + rdS.xy * (0.26 / rdS.z);
@@ -314,7 +316,7 @@ void facade(inout vec3 alb) {
         float dc = 1.0 - smoothstep(0.19 - mpp, 0.19 + mpp, length(q - vec2(px, 1.52)));
         if (dc > 0.0) {
           vec2 K = vec2(0.14, 0.8) / 0.28;
-          jc = mix(jc, mix(o, vec3(0.94, 0.91, 0.84), signAt(SU.code, SU.set, SU.var, vec2(0.0156, 0.09) + clamp(mk, 0.0, 1.0) * vec2(0.14, 0.8), dFdx(sq) * K, dFdy(sq) * K).y), dc);
+          jc = mix(jc, mix(o, pale(SU.own) ? vec3(0.1, 0.085, 0.13) : vec3(0.94, 0.91, 0.84), signAt(SU.code, SU.set, SU.var, vec2(0.0156, 0.09) + clamp(mk, 0.0, 1.0) * vec2(0.14, 0.8), dFdx(sq) * K, dFdy(sq) * K).y), dc);
           m = max(m, dc);
         }
         float card = box2(q, vec2(dx - 0.11, 1.62), vec2(dx + 0.11, 1.9), sf);
@@ -369,7 +371,10 @@ void facade(inout vec3 alb) {
       float sx = min(1.0, 6.0 / SU.w);
       vec3 rS = vec3(-sgn * rdl.x * sx, rdl.yz);
       vec4 rm = shopRad(SU.set, sq * vec2(sx, 3.35 / (GH + 0.25)) + rS.xy * (SU.front ? 0.26 / rS.z : 0.0), rS, mpp, smoothstep(0.012, 0.06, mpp));
-      rad = rm.rgb * (on * mix(0.62, 1.0, uNight) + dayIn * 0.9) + rm.rgb * rm.w * on * mix(0.5, 0.7, uNight);
+      rad = rm.rgb * (on * mix(0.62, 0.88, uNight) + dayIn * 0.9) + rm.rgb * rm.w * on * mix(0.5, 0.4, uNight);
+      // (a white tube or a game's screen may glow, not burn: past the point where the bloom begins it hardly climbs)
+      float pk = max(rad.r, max(rad.g, rad.b));
+      rad *= mix(1.0, (min(pk, 0.42) + 0.22 * max(pk - 0.42, 0.0)) / max(pk, 1e-3), uNight);
     } else rad = roomRad(ro, rdl, RS, kind, rid, on, lampL, lively, lod);
     // what hangs just behind a home's glass: curtains drawn to the sides (with their folds), a blind part-way down
     // (light and the room between the slats), net curtains behind French windows. Lit by the day and, from behind,
@@ -506,7 +511,7 @@ void facade(inout vec3 alb) {
     } else {
       detail = mix(detail, front, frontM * win);
       gw *= 1.0 - frontM;
-      if (abs(SU.set - 1.0) < 0.5 && SU.art < 0.4) {
+      if (koshi) {
         // (upright slats on three rails. Painted, so they blend away smoothly with distance: 3D ones broke up into a moire)
         float sl = max(band(fract(sq.x * 6.5), 0.5, 0.36, sf.x * 6.5), max(band(vg, 0.12, 0.2, sf.y), max(band(vg, 1.15, 0.07, sf.y), band(vg, 2.25, 0.07, sf.y))));
         sl *= win * (1.0 - far);
@@ -522,12 +527,12 @@ void facade(inout vec3 alb) {
     // first and the mark alone on the next, or the posts ate a letter out of every name)
     float bay = SU.front ? 0.0 : floor(min(SU.x, SU.w - 0.01) / bwm), post = SU.front ? 0.0 : 0.047 * bwm, bx = SU.x - bay * bwm - post, bW = (SU.front ? SU.w : bwm) - 2.0 * post;
     float FH = 0.22 * G, fy = vg - 0.76 * G, fx = bx + (fy - FH * 0.5) * SLANT; // (fx: along the slant all this street's print is cut on)
-    float cw = min(bW - (SU.front ? 0.3 : 0.12), 5.0), ch = cw * 0.175, x0 = SU.front ? 0.12 : 0.05, wd = cw * 0.165 + x0 + 0.06; // the name's cell, and the mark's end of the board
-    vec2 cd = vec2(cw, ch), q = (vec2(bx - x0, fy - (FH - ch) * 0.5)) / cd, dx = dFdx(vec2(-sgn * uv.x * bwm, v)) / cd, dy = dFdy(vec2(-sgn * uv.x * bwm, v)) / cd;
+    float cw = min(bW - (SU.front ? 0.3 : 0.34), 5.0), ch = cw * 0.175, x0 = SU.front ? 0.12 : 0.1, wd = cw * 0.165 + x0 + (SU.front ? 0.06 : -0.02); // the name's cell, and the mark's end of the board
+    vec2 cd = vec2(cw, ch) * (bay > 0.5 ? 1.7 : 1.0), q = (vec2(bx - x0, fy - (FH - cd.y) * 0.5)) / cd, dx = dFdx(vec2(-sgn * uv.x * bwm, v)) / cd, dy = dFdy(vec2(-sgn * uv.x * bwm, v)) / cd;
     float markEnd = 1.0 - smoothstep(wd - sf.x, wd + sf.x, fx);
     vec3 fc = mix(o, o2, markEnd);
-    fc = mix(fc, pap, band(fx, wd + 0.05, 0.07, sf.x));
-    if (bay > 0.5) { fc = o2; q.x = (bx - bW * 0.5) / cw + 0.086; if (q.x > 0.165) q.x = -1.0; }
+    fc = mix(fc, pap, band(fx, wd + (SU.front ? 0.05 : 0.02), SU.front ? 0.07 : 0.035, sf.x));
+    if (bay > 0.5) { fc = o2; q.x = (bx - bW * 0.5) / cd.x + 0.086; if (q.x > 0.165) q.x = -1.0; }
     // three strokes of the second colour running out at the far end
     float tx = bW - fx; fc = mix(fc, bay > 0.5 ? o : o2, step(wd + 0.6, fx) * step(tx, 0.75) * band(fract(tx / 0.24), 0.5, 0.42, sf.x / 0.24));
     if (SU.sign < 0.5) { // (where the map's own shop hangs its board, no second name behind it)
@@ -536,7 +541,7 @@ void facade(inout vec3 alb) {
       fc = mix(fc, pale(SU.own) ? o2 : ink, off.x * 0.7); // (the second colour's plate a finger's width out of register)
       fc = mix(fc, lt, sg.x);
       fc = mix(fc, pale(SU.own + 3.0) ? ink : pap, sg.y);
-      board = 0.14 + 0.22 * max(sg.x, sg.y);
+      board = (lively ? 0.14 : 0.24) + (lively ? 0.22 : 0.4) * max(sg.x, sg.y); // (a quiet street has no glow of its own to read it by)
     } else board = 0.14;
     // a box with an edge: a lit lip along its top, shade under it, a joint where one shop ends and the next begins
     fc = mix(fc, min(fc * 1.25 + 0.05, vec3(1.0)), band(fy, FH - 0.03, 0.05, sf.y));
