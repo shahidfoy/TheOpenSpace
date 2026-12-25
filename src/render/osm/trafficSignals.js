@@ -48,17 +48,26 @@ export class TrafficSignals {
     return p < GREEN ? 'G' : p < GREEN + AMBER ? 'A' : 'R';
   }
 
+  // s until the Scramble's lights belong to somebody else than direction ax, which has the green
+  leftOf(j, ax) { return TURN + AMBER + CLEAR + 0.8 - (this.big(j) - WALK_END - (ax === 1 ? BIG / 2 - WALK_END / 2 : 0)); }
+
   // (nobody sets off while a car is still on its way out of the middle: the walk light waits for the last of them)
   waitClear(dt) {
     const j = this.junctions.find((q) => q.box);
     this.inBox.length = 0;
-    if (j) for (const c of this.cars || []) if (c.live && Math.abs(c.pos.x - j.x) < 40 && Math.abs(c.pos.z - j.z) < 40 && inPoly(j.box, c.pos.x, c.pos.z)) this.inBox.push(c);
+    if (j) for (const c of this.cars || []) if (c.live && Math.abs(c.pos.x - j.x) < 48 && Math.abs(c.pos.z - j.z) < 48 && this.bodyIn(j.box, c)) this.inBox.push(c);
     // (nor is a street's green run down by the other street's last cars still turning in there: it starts when they're out)
     const p = j ? this.big(j) - WALK_END : -1, ax = p >= 0 && p < 0.4 ? 0 : p >= BIG / 2 - WALK_END / 2 && p < BIG / 2 - WALK_END / 2 + 0.4 ? 1 : -1;
     if (ax < 0) this.wait = 0;
     else if (this.inBox.some((c) => this.axis(j, c.yaw) !== ax) && (this.wait = (this.wait || 0) + dt) < 14) this.lag = (this.lag || 0) + dt;
     if (!j || this.big(j) < BIG - 0.4) { this.held = 0; return; }
     if ((this.held = (this.held || 0) + dt) < 20 && this.inBox.length) this.lag = (this.lag || 0) + dt;
+  }
+  // any of its body, not only the middle of it: a bus with its tail still on the paint counted as gone, and the walk light
+  // came on round it
+  bodyIn(box, c) {
+    const l = (c.len || 4.4) * 0.45, s = Math.sin(c.yaw) * l, k = -Math.cos(c.yaw) * l;
+    return inPoly(box, c.pos.x, c.pos.z) || inPoly(box, c.pos.x + s, c.pos.z + k) || inPoly(box, c.pos.x - s, c.pos.z - k);
   }
   big(j) { return this.hold ?? (((this.t + j.off - (this.lag || 0)) % BIG) + BIG) % BIG; } // (hold: a moment of the cycle kept, for pictures)
   // the Scramble's walk phase: go (the light is green), on (people may be out on it), t (s since it came on), left (s
@@ -173,11 +182,12 @@ export class TrafficSignals {
 
   // a car at (x, z) heading yaw at speed v: how far ahead must it stop (Infinity if it needn't)?
   // (room: how far it is to where it would have to stand behind the cars ahead; wait: how long it has stood)
-  stopAhead(x, z, yaw, v = 0, room = Infinity, wait = 0) {
+  // (len: how long it is, bumper to bumper)
+  stopAhead(x, z, yaw, v = 0, room = Infinity, wait = 0, len = 4.2) {
     const fx = Math.sin(yaw), fz = -Math.cos(yaw);
     let best = Infinity, best2 = Infinity, first = Infinity; // (the first line we come to: held at two at once, with their greens never together, a car stood for good)
     for (const j of this.junctions) {
-      if (j.box) { best = Math.min(best, this.stopBox(j, x, z, yaw, v, fx, fz)); continue; }
+      if (j.box) { best = Math.min(best, this.stopBox(j, x, z, yaw, v, fx, fz, len)); continue; }
       const rx = j.x - x, rz = j.z - z, along = rx * fx + rz * fz;
       if (along < 3 || along > 60) continue;
       if (Math.abs(rx * -fz + rz * fx) > 10) continue;
@@ -194,21 +204,21 @@ export class TrafficSignals {
 
   // the same for the Scramble: the line is where our way comes to the crossings' edge. And whoever is out on the paint
   // in front of us, light or no light, is let over
-  stopBox(j, x, z, yaw, v, fx, fz) {
+  stopBox(j, x, z, yaw, v, fx, fz, len = 4.2) {
     if (Math.abs(x - j.x) > 95 || Math.abs(z - j.z) > 95) return Infinity;
-    let d = Infinity, inside = false;
+    let d = Infinity, far = 0, inside = false;
     const B = j.box;
     for (let i = 0, k = B.length - 1; i < B.length; k = i++) {
       const [ax, az] = B[k], [bx, bz] = B[i], ex = bx - ax, ez = bz - az, den = fx * ez - fz * ex;
       if ((az > z) !== (bz > z) && x < (ex * (z - az)) / ez + ax) inside = !inside;
       if (Math.abs(den) < 1e-6) continue;
       const t = ((ax - x) * ez - (az - z) * ex) / den, u = ((ax - x) * fz - (az - z) * fx) / den;
-      if (t > 0 && u >= 0 && u <= 1) d = Math.min(d, t);
+      if (t > 0 && u >= 0 && u <= 1) { d = Math.min(d, t); far = Math.max(far, t); }
     }
     let out = Infinity;
     if (!inside && d < 60) {
-      const s = d - 3; // (the bonnet, not the driver, stops at the line)
-      const st = this.state(j, this.axis(j, yaw));
+      const s = d - 0.9 - len / 2; // (the bonnet, not the middle of it, stops at the line: a lorry held as if it were a car stood with its front on the paint)
+      const ax = this.axis(j, yaw), st = this.state(j, ax);
       if (st !== 'G' && s > -1.5 && !(st === 'A' && s < (v * v) / 10)) out = Math.max(0, s);
       // (and with the green, not into a crossing we couldn't get out of: someone standing about in the middle of it, or
       // cars at a stand in there or just past it)
@@ -216,6 +226,9 @@ export class TrafficSignals {
         const stuck = (q, w, far) => { const rx = q.x - x, rz = q.z - z, l = rx * fx + rz * fz; return l > d && l < d + far && Math.abs(-rx * fz + rz * fx) < w; };
         const same = (c) => Math.sin(c.yaw) * fx - Math.cos(c.yaw) * fz;
         // (nor before the other street's last cars are out of it: two streams nose to nose in there never come apart)
+        // (nor so late that the walk light would find it out there: a bus takes twice as long over it as a car)
+        const slow = len > 5.5, time = (far + len / 2) / (slow ? 5.5 : 6.5) + (v < 3 ? (slow ? 5 : 3) : 0);
+        if (s > (v * v) / 7 && time > this.leftOf(j, ax) + 3) out = Math.max(0, s);
         if ((this.me && stuck(this.me, 3, 48)) || this.inBox.some((c) => Math.abs(same(c)) < 0.6 || (c.speed < 1 && same(c) > 0)) || this.cars?.some((c) => c.live && c.speed < 1 && same(c) > 0.6 && stuck(c.pos, 2.2, 52))) out = Math.max(0, s);
       }
     }
@@ -224,7 +237,7 @@ export class TrafficSignals {
       // who stand waiting for it to go let it by)
       if (!p.crossing || (inside && !(p.at?.v > 0.35))) continue;
       const rx = p.pos.x - x, rz = p.pos.z - z, along = rx * fx + rz * fz;
-      if (along > 1 && along < (inside ? 8 : 24) && Math.abs(-rx * fz + rz * fx) < 1.9) out = Math.min(out, Math.max(0, along - 3.6));
+      if (along > 1 && along < (inside ? 5.9 + len / 2 : 24) && Math.abs(-rx * fz + rz * fx) < 1.9) out = Math.min(out, Math.max(0, along - 1.5 - len / 2));
     }
     return out;
   }

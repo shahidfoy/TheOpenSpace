@@ -33,6 +33,7 @@ INK, PAPER, ORANGE = '#1d1b26', '#f1ebdc', '#ff5a1f'
 STEEL, GREY, DARK, CONC, WOOD = '#8f9aa3', '#b9bab6', '#3a3c47', '#bdb7aa', '#a8713f'
 TEAL, MUSTARD, RED, PINK, CYAN, GREEN, NAVY = '#1f8a8c', '#f2b01e', '#d8322b', '#ff3f8e', '#35c4e8', '#2f9a5a', '#26356b'
 GLASS, RUBBER = '#7fb0bd', '#24232b'
+AMBER = '#ffb14d'  # what a lamp gives after dark
 
 
 def rgb(c):
@@ -271,6 +272,39 @@ def draw_sheet():
     c = Cell('share', 3, 1, CYAN)
     c.text('KOROGARI', 96, 32, 28, INK, 'en', 0.03, 0, 168)
     c = Cell('white', 1, 1, '#ffffff')
+    # the streets off the crossing, each with a hand of its own
+    c = Cell('spine', 1, 8, INK)
+    c.fall(120, 16, ORANGE).down('ここは渋谷', 32, 70, 440, PAPER, 40, bold=0.03)
+    c = Cell('gate', 10, 2, PINK)
+    c.slats('#ff5c9f', 64, 30).rect(0, 0, 640, 9, '#ffe14d').rect(0, 119, 640, 9, '#ffe14d')
+    c.text('センター街', 300, 64, 82, PAPER, bold=0.045, wide=420).disc(566, 64, 40, '#ffe14d').text('渋', 566, 64, 54, INK, bold=0.04).disc(44, 64, 26, '#ffe14d').arc(44, 64, 40, 6, PAPER, 200, 520)
+    c = Cell('gacha', 2, 3, PAPER)
+    c.rect(0, 0, 128, 96, '#bfe0ea')
+    R = random.Random(3)
+    for i in range(30):
+        x, y = 12 + (i % 6) * 21 + R.random() * 4, 88 - (i // 6) * 17 - R.random() * 5
+        c.disc(x, y, 10.5, (PINK, MUSTARD, CYAN, GREEN, ORANGE, '#7b4bd0')[R.randrange(6)], 14).poly([(x - 10, y), (x + 10, y), (x + 7, y + 7), (x, y + 10), (x - 7, y + 7)], PAPER)
+    c.rect(0, 94, 128, 26, ORANGE).text('ガチャ', 64, 107, 22, PAPER, bold=0.03).disc(44, 150, 21, INK).disc(44, 150, 15, STEEL).rect(26, 146, 36, 8, INK).rect(84, 132, 30, 40, INK).text('300', 99, 184, 14, INK, 'en', 0.02)
+    c = Cell('chochin', 2, 3, '#ff7a2a')
+    for y in range(20, 180, 14):
+        c.rect(0, y, 128, 3, '#e05a14')
+    c.rect(0, 0, 128, 14, INK).rect(0, 178, 128, 14, INK).down('道玄坂', 64, 20, 174, INK, 46, bold=0.04)
+    c = Cell('live', 4, 6, INK)
+    for i in range(7):
+        c.poly([(128, 210), (128 + math.cos(i * 0.9 - 0.2) * 330, 210 + math.sin(i * 0.9 - 0.2) * 330), (128 + math.cos(i * 0.9 + 0.12) * 330, 210 + math.sin(i * 0.9 + 0.12) * 330)], (CYAN, ORANGE, '#7b4bd0')[i % 3])
+    c.disc(128, 210, 74, PAPER).disc(128, 210, 66, INK).disc(128, 210, 22, ORANGE).arc(128, 210, 50, 3, '#5f5c66').arc(128, 210, 38, 3, '#5f5c66')
+    c.rect(0, 0, 256, 84, INK).text('坂の上音頭', 128, 42, 46, PAPER, bold=0.035, wide=230).rect(0, 326, 256, 58, ORANGE).text('今夜 25時  B2F', 128, 355, 28, INK, bold=0.03, wide=226)
+    c = Cell('tile', 5, 4, '#f3e6cc')
+    for i in range(10):
+        for y in (0, 224):
+            c.poly([(i * 32, y + 16), (i * 32 + 16, y), (i * 32 + 32, y + 16), (i * 32 + 16, y + 32)], ('#1f5fa8', '#d8752b')[i % 2])
+    for i in range(8):
+        for x in (0, 288):
+            c.poly([(x, i * 32 + 16), (x + 16, i * 32), (x + 32, i * 32 + 16), (x + 16, i * 32 + 32)], ('#d8752b', '#1f5fa8')[i % 2])
+    c.text('スペイン坂', 160, 96, 48, '#1f5fa8', bold=0.035, wide=226).text('SPAIN-ZAKA', 160, 146, 22, '#b4532a', 'en', 0.015).arc(160, 210, 46, 5, '#d8752b', 200, 340)
+    c = Cell('park', 4, 2, '#1d6f8a')
+    hills(c, 10, '#2f8aa5', 7, 9, 3)
+    c.text('みやした', 128, 50, 48, PAPER, bold=0.035, wide=200).text('ROOFTOP PARK', 128, 96, 19, '#ffe14d', 'en', 0.012)
 
 
 def pack():
@@ -512,9 +546,12 @@ def lamp(p):
     p.box(DARK, (0.17, 0.05, 0.34), (0, -0.19, 0.55), 0.01, fine=True)
     for s, L, z in ((-1, 1.75, 7.05), (1, 0.95, 5.9)):
         p.tube(INK, [(0, 0, z - 0.75), (0, s * L * 0.42, z - 0.1), (0, s * L * 0.72, z)], 0.055)
-        p.slab(PAPER, [(s * L * 0.6, z + 0.1), (s * L * 0.68, z + 0.17), (s * (L + 0.28), z + 0.12), (s * (L + 0.36), z), (s * L * 0.6, z - 0.03)], -0.17, 0.17, axis='x')
+        p.slab(INK, [(s * L * 0.6, z + 0.1), (s * L * 0.68, z + 0.17), (s * (L + 0.28), z + 0.12), (s * (L + 0.36), z), (s * L * 0.6, z - 0.03)], -0.17, 0.17, axis='x')
         p.slab(ORANGE, [(s * (L + 0.22), z + 0.15), (s * (L + 0.29), z + 0.14), (s * (L + 0.37), z + 0.01), (s * (L + 0.3), z + 0.01)], -0.176, 0.176, fine=True, axis='x')
-        p.box('#fff0cf', (0.25, 0.62, 0.05), (0, s * (L * 0.98 - 0.05), z - 0.04), 0.01, 'G')
+        # (a deep amber glass under the head, seen from the side as well as from below: a thin white plate looked pale)
+        y0, y1 = L * 0.64, L + 0.26
+        p.slab(AMBER, [(s * y0, z - 0.02), (s * y1, z + 0.005), (s * (y1 - 0.1), z - 0.13), (s * (y0 + 0.12), z - 0.15)], -0.135, 0.135, 'G', axis='x')
+        p.box('#fff0cf', (0.12, (y1 - y0) * 0.5, 0.012), (0, s * (y0 + y1) / 2, z - 0.147), 0, 'G')
     for s, cell in ((-1, 'ban_a'), (1, 'ban_b')):
         x = s * 0.47
         for z in (3.02, 5.0):
@@ -539,9 +576,13 @@ def shelter(p):
         x = (i - 1) * 1.13
         p.box(DARK, (1.12, 0.06, 0.07), (x, 0.44, 0.34), 0.01)
         p.box(DARK, (1.12, 0.06, 0.07), (x, 0.44, 2.28), 0.01)
-        p.box('#a7c8cf', (1.06, 0.02, 1.86), (x, 0.44, 1.31), 0)
-        p.slab('#cfe4e6', [(x - 0.42, 0.4), (x - 0.22, 0.4), (x + 0.16, 2.2), (x - 0.04, 2.2)], 0.422, 0.43)
-        p.print('slant', 1.06, 0.12, (x, 0.424, 1.25), tint='#e8e4dc')
+        # (nothing is painted where the glass is: a flat pane of any colour read as a board. Its cut edge, two glints on
+        # the falling line and the printed band say it is there)
+        for e in (-0.53, 0.53):
+            p.box('#a9cfd4', (0.014, 0.022, 1.86), (x + e, 0.44, 1.31), 0, fine=True)
+        for a, w in ((-0.3, 0.05), (-0.2, 0.018)):
+            p.slab('#d3e8ea', [(x + a, 0.42), (x + a + w, 0.42), (x + a + w + 0.38, 2.2), (x + a + 0.38, 2.2)], 0.436, 0.444)
+        print2(p, 'slant', 1.06, 0.12, (x, 0.44, 1.25), 0.008, tint='#e8e4dc')
     for x in (-0.565, 0.565):
         p.box(INK, (0.07, 0.08, 2.1), (x, 0.44, 1.3), 0.01)
     # the bench: three slats on two feet, an arm between the seats
@@ -909,6 +950,7 @@ def guide(p):
         p.print('way_a', 0.86, 0.17, (0, -0.128, 0.84))
         p.print('way_c', 0.86, 0.17, (0, -0.128, 0.65))
         p.print('way_b', 0.86, 0.17, (0, -0.128, 0.46))
+        p.at(rot=(0, 0, r + 90)).print('spine', 0.21, 1.9, (0, -0.498, 1.24), kind='G')
     p.at()
 
 
@@ -1125,6 +1167,7 @@ def shutter_a(p, cell='shut_a', hood=ORANGE):
     for s in (-1, 1):
         p.box(GREY, (0.12, 0.17, 2.62), (s * 1.44, -0.085, 1.31), 0.015)
     p.box(hood, (3.06, 0.34, 0.36), (0, -0.17, 2.74), 0.05)
+    p.box(AMBER, (2.5, 0.09, 0.04), (0, -0.27, 2.545), 0, 'G')
     p.box(DARK, (2.78, 0.12, 0.1), (0, -0.09, 0.06), 0.015)
     p.box(DARK, (0.2, 0.03, 0.06), (0, -0.16, 0.1), 0.008, fine=True)
 
@@ -1165,6 +1208,226 @@ def cloth_a(p, cell='cloth_a'):
 @piece('cloth_b', True)
 def cloth_b(p):
     cloth_a(p, 'cloth_b')
+
+
+# ---------------------------------------------------------------- Center-gai: loud and young
+@piece('gate')
+def gate(p):
+    """the arch over the mouth of the lane: two stout posts and the street's name, lit, on both sides"""
+    W = 3.7
+    for s in (-1, 1):
+        x = s * W
+        p.box(DARK, (0.62, 0.62, 0.16), (x, 0, 0.08), 0.03)
+        p.box('#ffe14d', (0.44, 0.44, 0.9), (x, 0, 0.6), 0.04)
+        p.box(INK, (0.34, 0.34, 4.0), (x, 0, 3.0), 0.03)
+        for z in (1.35, 1.75, 2.15):
+            p.slab(PINK, [(x - 0.18, z), (x + 0.18, z + 0.08), (x + 0.18, z + 0.26), (x - 0.18, z + 0.18)], -0.18, 0.18)
+        p.lathe('#ffd36b', [(0.1, 0), (0.17, 0.08), (0.17, 0.22), (0.06, 0.34), (0, 0.35)], (x, 0, 5.62), 14, 'G')
+        p.box(INK, (0.26, 0.26, 0.6), (x, 0, 5.3), 0.02)
+    p.box(INK, (W * 2 + 0.9, 0.36, 1.42), (0, 0, 5.05 - 0.2), 0.05)
+    print2(p, 'gate', W * 2 + 0.7, 1.3, (0, 0, 4.85), 0.19, kind='G')
+    # the arch over it: a band bent up in the middle, with bulbs along it
+    n = 14 if not p.lo else 7
+    for i in range(n):
+        a, b = (i / n - 0.5) * 2, ((i + 1) / n - 0.5) * 2
+        f = lambda t: 5.6 + 0.72 * (1 - t * t)
+        p.slab('#ffe14d', [(a * (W + 0.35), f(a)), (b * (W + 0.35), f(b)), (b * (W + 0.35), f(b) + 0.16), (a * (W + 0.35), f(a) + 0.16)], -0.12, 0.12)
+        p.lathe('#fff0c0', [(0, -0.05), (0.06, 0), (0, 0.06)], ((a + b) / 2 * (W + 0.35), -0.15, f((a + b) / 2) + 0.07), 6, 'G', fine=True)
+        p.lathe('#fff0c0', [(0, -0.05), (0.06, 0), (0, 0.06)], ((a + b) / 2 * (W + 0.35), 0.15, f((a + b) / 2) + 0.07), 6, 'G', fine=True)
+    for x in (-2.2, 0, 2.2):
+        p.tube(INK, [(x, 0, 5.5), (x, 0, 5.66 + 0.72 * (1 - (x / 4.05) ** 2))], 0.03, 6)
+
+
+@piece('gacha')
+def gacha(p):
+    """two rows of capsule machines on a rack"""
+    p.box(DARK, (1.86, 0.5, 0.14), (0, 0, 0.07), 0.02)
+    for r in range(2):
+        for i in range(4):
+            x, z = -0.69 + i * 0.46, 0.5 + r * 0.7
+            col = (PINK, '#ffe14d', CYAN, ORANGE)[(i + r * 2) % 4]
+            p.box(col, (0.44, 0.42, 0.68), (x, 0.01, z), 0.03)
+            p.print('gacha', 0.38, 0.57, (x, -0.204, z), kind='G' if r else 'K')
+            p.box('#14131a', (0.12, 0.05, 0.08), (x + 0.1, -0.21, z - 0.25), 0.01, fine=True)
+    p.box(PINK, (1.9, 0.46, 0.1), (0, 0, 1.6), 0.03)
+    p.box('#ffe9a8', (1.7, 0.05, 0.05), (0, -0.21, 1.57), 0, 'G')
+
+
+@piece('tees')
+def tees(p):
+    """a rail of old clothes put out on the pavement"""
+    for s in (-1, 1):
+        p.tube(STEEL, [(s * 0.72, 0, 0.1), (s * 0.72, 0, 1.52)], 0.024, 6)
+        p.tube(STEEL, [(s * 0.72, -0.26, 0.09), (s * 0.72, 0.26, 0.09)], 0.026, 6)
+        for y in (-0.26, 0.26):
+            p.cyl(RUBBER, 0.045, 0.04, (s * 0.72 - 0.02, y, 0.045), 8, rot=(0, 90, 0), fine=True)
+    p.tube(STEEL, [(-0.78, 0, 1.5), (0.78, 0, 1.5)], 0.024, 6)
+    p.tube(STEEL, [(-0.72, 0, 0.2), (0.72, 0, 0.2)], 0.018, 5)
+    cols = (RED, NAVY, MUSTARD, PAPER, '#6a4fc0', TEAL, '#7a5a3c', PINK, INK, '#7d9a4c')
+    n = 13 if not p.lo else 7
+    for i in range(n):
+        x, L, w = -0.62 + 1.24 * i / (n - 1), 0.62 + (i * 5 % 4) * 0.09, 0.23 + (i % 3) * 0.02
+        p.at((x, 0, 0), (0, 0, (i * 7 % 5 - 2) * 5))
+        t = 0.03 if not p.lo else 0.06
+        # (shoulders, a sleeve either side, the hem)
+        p.slab(cols[i % 10], [(-0.07, 1.42), (0.07, 1.42), (w, 1.34), (w + 0.05, 1.02), (w - 0.03, 1.0), (w - 0.04, 1.42 - L), (-w + 0.04, 1.42 - L), (-w + 0.03, 1.0), (-w - 0.05, 1.02), (-w, 1.34)], -t, t, axis='x')
+        p.tube(DARK, [(0, 0, 1.42), (0, 0, 1.5)], 0.008, 4, True)
+    p.at()
+    p.box(PAPER, (0.34, 0.02, 0.24), (0.3, -0.33, 1.2), 0.005, rot=(0, 0, 0), fine=True)
+    p.box(RED, (0.3, 0.012, 0.08), (0.3, -0.344, 1.25), 0, fine=True)
+    p.tube(DARK, [(0.3, -0.33, 1.32), (0.3, 0, 1.5)], 0.008, 4, True)
+
+
+# ---------------------------------------------------------------- Dogenzaka: lanterns up the hill, and what is on tonight
+@piece('chochin')
+def chochin(p):
+    """a stand of paper lanterns, two rows of four"""
+    for s in (-1, 1):
+        p.box(WOOD, (0.11, 0.11, 2.75), (s * 1.02, 0, 1.38), 0.015)
+        p.box(DARK, (0.2, 0.52, 0.1), (s * 1.02, 0, 0.05), 0.02)
+        p.tube(WOOD, [(s * 1.02, 0.24, 0.08), (s * 1.02, 0.02, 0.8)], 0.03, 5)
+    for z in (0.86, 1.75, 2.66):
+        p.box(WOOD, (2.3, 0.09, 0.09), (0, 0, z), 0.012)
+    p.slab(INK, [(-0.32, 2.74), (0, 2.9), (0.32, 2.74), (0.32, 2.68), (0, 2.83), (-0.32, 2.68)], -1.32, 1.32, axis='x')
+    for r in range(2):
+        for i in range(4):
+            x, z = -0.735 + i * 0.49, 0.98 + r * 0.89
+            p.lathe('#ff8a35', [(0.1, 0), (0.19, 0.08), (0.215, 0.32), (0.19, 0.56), (0.1, 0.64)], (x, 0, z), 12, 'G')
+            for h in (-0.03, 0.62):
+                p.cyl(INK, 0.115, 0.05, (x, 0, z + h), 10, bevel=0)
+            p.print('chochin', 0.27, 0.42, (x, -0.2, z + 0.32), kind='G', bow=0.035, n=1 if p.lo else 3)
+
+
+@piece('pillar')
+def pillar(p):
+    """a round column of bills: what is on tonight, up and down the hill"""
+    p.lathe(INK, [(0.56, 0), (0.56, 0.14), (0.47, 0.2)], n=20)
+    p.lathe('#e8dfca', [(0.45, 0.18), (0.45, 2.56)], n=20)
+    p.lathe(INK, [(0.47, 2.52), (0.6, 2.58), (0.6, 2.68), (0.3, 2.92), (0.09, 2.98), (0, 3.12)], n=20)
+    p.lathe(AMBER, [(0.5, 2.5), (0.56, 2.56)], n=20, kind='G')
+    n = 1 if p.lo else 5
+    for k, cell in enumerate(('live', 'ad_c', 'live', 'ad_b')):
+        # (each bill bent round the column, in strips)
+        c = CELLS[cell]
+        a0 = math.radians(k * 90 - 90 - 38)
+        for i in range(n):
+            a, b = a0 + math.radians(76) * i / n, a0 + math.radians(76) * (i + 1) / n
+            V = [(math.cos(t) * 0.458, math.sin(t) * 0.458, z) for t, z in ((a, 0.72), (b, 0.72), (b, 1.68), (a, 1.68))]
+            u = [(c.x + 2 + (c.w - 4) * t) / SW for t in (i / n, (i + 1) / n)]
+            v = [1 - (c.y + c.h - 2) / SH, 1 - (c.y + 2) / SH]
+            for d in (0, 0.92) if k % 2 else (0.42,):
+                p.add([(q[0], q[1], q[2] + d - (0.36 if k % 2 else 0)) for q in V], [[0, 1, 2, 3]], '#ffffff', 'K', False, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])])
+
+
+# ---------------------------------------------------------------- Miyashita: the park let down onto the pavement
+@piece('blocks')
+def blocks(p):
+    """seats cut like steps, two colours, and grass growing between them"""
+    p.box(CYAN, (0.86, 0.72, 0.42), (-0.86, 0, 0.21), 0.04)
+    p.box('#ffe14d', (0.66, 0.72, 0.66), (0.98, 0, 0.33), 0.04)
+    p.box(CONC, (1.02, 0.72, 0.5), (0.12, 0, 0.25), 0.03)
+    p.box('#4b3c34', (0.88, 0.58, 0.03), (0.12, 0, 0.5), 0)
+    p.print('park', 0.8, 0.36, (0.12, -0.364, 0.25))
+    p.print('park', 0.8, 0.36, (0.12, 0.364, 0.25), (0, 0, 180))
+    R = random.Random(11)
+    for i in range(34 if not p.lo else 12):
+        x, y, a, h, out = 0.12 + (R.random() - 0.5) * 0.78, (R.random() - 0.5) * 0.5, R.random() * 6.283, 0.3 + R.random() * 0.4, 0.05 + R.random() * 0.2
+        c, s, w = math.cos(a), math.sin(a), 0.022 if not p.lo else 0.05
+        q = [(x, y, 0.5, w), (x + c * out * 0.4, y + s * out * 0.4, 0.5 + h * 0.6, w * 0.8), (x + c * out, y + s * out, 0.5 + h, 0.004)]
+        for A, B in zip(q, q[1:]):
+            V = [(A[0] - s * A[3], A[1] + c * A[3], A[2]), (A[0] + s * A[3], A[1] - c * A[3], A[2]), (B[0] + s * B[3], B[1] - c * B[3], B[2]), (B[0] - s * B[3], B[1] + c * B[3], B[2])]
+            col = ('#7fae4a', '#5c9a4e', '#b7b45a')[i % 3]
+            p.add(V, [[0, 1, 2, 3]], col)
+            p.add(V[::-1], [[0, 1, 2, 3]], col)
+
+
+@piece('glowpost')
+def glowpost(p):
+    """a waist-high lamp along the park's edge"""
+    p.lathe(INK, [(0.17, 0), (0.17, 0.07), (0.1, 0.12), (0.1, 0.66)], n=14)
+    p.lathe('#a9eef2', [(0.085, 0.66), (0.085, 0.88)], n=14, kind='G')
+    p.lathe(INK, [(0.12, 0.88), (0.12, 0.95), (0.05, 1.0), (0, 1.0)], n=14)
+    for a in range(3):
+        p.box(INK, (0.02, 0.02, 0.24), (math.cos(a * 2.094) * 0.095, math.sin(a * 2.094) * 0.095, 0.77), 0, fine=True)
+
+
+@piece('decks')
+def decks(p):
+    """a rack of skateboards for hire"""
+    p.box(INK, (1.3, 0.5, 0.08), (0, 0, 0.04), 0.02)
+    for z, y in ((0.42, -0.1), (0.95, 0.06)):
+        p.tube(CYAN, [(-0.62, y, z), (0.62, y, z)], 0.026, 6)
+    for s in (-1, 1):
+        p.tube(CYAN, [(s * 0.62, -0.2, 0.06), (s * 0.62, 0.12, 1.12), (s * 0.62, 0.22, 0.06)], 0.026, 6)
+    for i, col in enumerate((ORANGE, '#ffe14d', PINK, TEAL, PAPER)):
+        p.at((-0.46 + i * 0.23, -0.12, 0.09), (-9, 0, 0))
+        p.slab(col, [(-0.07, 0), (-0.1, 0.06), (-0.1, 0.74), (-0.07, 0.8), (0.07, 0.8), (0.1, 0.74), (0.1, 0.06), (0.07, 0)], -0.012, 0.012)
+        p.slab(INK, [(-0.1, 0.34), (0.1, 0.38), (0.1, 0.46), (-0.1, 0.42)], -0.016, -0.012, fine=True)
+        for z in (0.16, 0.64):
+            p.box(STEEL, (0.15, 0.035, 0.035), (0, -0.04, z), 0.005, fine=True)
+            for s in (-1, 1):
+                p.cyl(PAPER if col != PAPER else ORANGE, 0.03, 0.035, (s * 0.08 - 0.017, -0.05, z), 8, rot=(0, 90, 0), fine=True)
+    p.at()
+
+
+# ---------------------------------------------------------------- Spain-zaka: pots, tiles and lamps on the walls
+def lathe_pot(p, x, y, r, h, col, leaf, bloom, seed):
+    p.lathe(col, [(r * 0.62, 0), (r * 0.98, h * 0.86), (r * 1.1, h * 0.88), (r * 1.1, h), (r * 0.9, h), (0, h * 0.94)], (x, y, 0), 14)
+    R = random.Random(seed)
+    # (a mound of leaves, faceted like a gem, with the flowers standing on it)
+    k, H = 1.35 * r, h * 0.92
+    p.lathe(leaf, [(k * 0.75, 0), (k * 1.05, r * 0.5), (k * 0.8, r * 1.15), (k * 0.35, r * 1.5), (0, r * 1.6)], (x, y, H), 9, smooth=False)
+    for i in range(16 if not p.lo else 6):
+        a, e = R.random() * 6.283, 0.25 + R.random() * 1.1
+        q = (x + math.cos(a) * math.cos(e) * k * 1.06, y + math.sin(a) * math.cos(e) * k * 1.06, H + r * 0.3 + math.sin(e) * r * 1.25)
+        s = 0.035 + R.random() * 0.02
+        p.lathe(bloom[i % len(bloom)], [(0, -s * 0.5), (s, 0), (0, s * 0.8)], q, 6, smooth=False)
+
+
+@piece('pots')
+def pots(p):
+    """three terracotta pots in flower"""
+    lathe_pot(p, -0.42, 0.02, 0.24, 0.44, '#c4663a', '#3f8a4c', ('#ff5a6e', '#ff8a96'), 2)
+    lathe_pot(p, 0.12, -0.06, 0.18, 0.3, '#d98a52', '#5a9a48', ('#fff0dc', '#ffd84a'), 3)
+    lathe_pot(p, 0.5, 0.06, 0.21, 0.56, '#2f69ad', '#3f8a4c', ('#ff7a2a', '#ffb14d'), 4)
+
+
+@piece('walllamp', True)
+def walllamp(p):
+    """a wrought bracket and its lantern"""
+    p.box(INK, (0.1, 0.03, 0.44), (0, -0.015, 2.72), 0.01)
+    p.tube(INK, [(0, -0.02, 2.62), (0, -0.2, 2.86), (0, -0.4, 2.9), (0, -0.4, 2.8)], 0.017, 6)
+    p.tube(INK, [(0, -0.02, 2.82), (0, -0.14, 2.76), (0, -0.2, 2.86)], 0.012, 5, True)
+    p.lathe(INK, [(0.03, 0.34), (0.15, 0.24), (0.15, 0.2)], (0, -0.4, 2.46), 6, smooth=False)
+    p.lathe(AMBER, [(0.07, -0.1), (0.12, 0.2)], (0, -0.4, 2.46), 6, 'G', smooth=False)
+    p.lathe(INK, [(0, -0.15), (0.08, -0.12), (0.08, -0.09)], (0, -0.4, 2.46), 6, smooth=False)
+
+
+@piece('tiles', True)
+def tiles(p):
+    """the street's name in painted tiles, a little roof over it"""
+    p.box('#b4532a', (1.36, 0.05, 1.12), (0, -0.025, 1.8), 0.012)
+    p.print('tile', 1.25, 1.0, (0, -0.053, 1.8))
+    p.slab('#c4663a', [(-0.24, 2.36), (-0.24, 2.4), (0, 2.52), (0, 2.4)], -0.76, 0.76, axis='x')
+    for i in range(7):
+        p.tube('#d27a4a', [(-0.66 + i * 0.22, -0.25, 2.4), (-0.66 + i * 0.22, 0, 2.53)], 0.05, 6, True)
+
+
+@piece('cafe')
+def cafe(p):
+    """a round table for two"""
+    p.lathe(INK, [(0.2, 0), (0.2, 0.03), (0.035, 0.07), (0.03, 0.7)], n=12)
+    p.lathe('#2f69ad', [(0, 0.7), (0.33, 0.7), (0.34, 0.715), (0.34, 0.735), (0, 0.735)], n=20)
+    p.lathe(PAPER, [(0.04, 0.735), (0.05, 0.8), (0.04, 0.8), (0, 0.75)], (0.12, -0.08, 0), 10, fine=True)
+    for s in (-1, 1):
+        p.at((s * 0.6, 0.04, 0), (0, 0, s * 80))
+        p.cyl('#d8752b', 0.19, 0.035, (0, 0, 0.44), 14)
+        for a in range(4):
+            c, q = math.cos(a * 1.5708 + 0.785), math.sin(a * 1.5708 + 0.785)
+            p.tube(INK, [(c * 0.13, q * 0.13, 0.44), (c * 0.2, q * 0.2, 0.0)], 0.013, 5)
+        p.tube(INK, [(-0.16, 0.12, 0.45), (-0.17, 0.2, 0.84), (0, 0.24, 0.92), (0.17, 0.2, 0.84), (0.16, 0.12, 0.45)], 0.015, 5)
+        p.tube(INK, [(-0.165, 0.18, 0.7), (0.165, 0.18, 0.7)], 0.012, 4, True)
+    p.at()
 
 
 def garland(p, col, cut):
