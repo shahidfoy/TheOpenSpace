@@ -1503,14 +1503,17 @@ function passTunnels(layer, k) {
 const DRIVEN = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'busway']);
 function roadCuts(lines, grid, outlines, S) {
   const out = [], STEP = 2;
-  const under = (x, z) => { for (const i of grid.near(x, z)) { const o = outlines[i]; if (o.lo < 4 && x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
+  const under = (x, z, lo = 4) => { for (const i of grid.near(x, z)) { const o = outlines[i]; if (o.lo < lo && x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
   for (const L of lines) {
-    if (!DRIVEN.has(L.cls) || L.bridge || L.rise) continue;
+    if (!DRIVEN.has(L.cls) || ((L.bridge || L.rise) && out.meets)) continue;
     const pts = [];
     for (let i = 0; i + 3 < L.pts.length; i += 2) {
       const ax = L.pts[i], az = L.pts[i + 1], bx = L.pts[i + 2], bz = L.pts[i + 3], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / STEP));
       for (let k = i ? 1 : 0; k <= n; k++) pts.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
     }
+    // (up on a deck: only that it meets a building at all. Where it is opened hangs on the ground's height, which the
+    // layer knows: railways.js raisedRoads)
+    if (L.bridge || L.rise) { out.meets = pts.some(([x, z]) => under(x, z, Infinity)); continue; }
     const hit = pts.map(([x, z]) => x > -30 && z > -30 && x < S + 30 && z < S + 30 && under(x, z));
     for (let a = 0; a < pts.length; a++) {
       if (!hit[a]) continue;
@@ -3499,7 +3502,7 @@ self.onmessage = async (e) => {
     const dense = (b?.count || 0) > 250;
     const water = waterMask(vt.layers.water, S);
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box')) : null;
-    if (rd && B) rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S);
+    if (rd && B) { rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S); rd.meets = !!rd.cuts.meets; }
     if (rd) greenery([
       // (not the map's park layer: those are national parks and protected sites, the Grand Canyon or the desert round the
       // Pyramids, planted like a city park. City parks are in the ground cover)

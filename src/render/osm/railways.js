@@ -292,6 +292,7 @@ function boardMat(name, en, colour) {
   return m;
 }
 
+const ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'busway']);
 export class Railways {
   constructor(layer) {
     this.layer = layer;
@@ -1159,7 +1160,7 @@ export class Railways {
       }
     }
     for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
-    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, tracks)), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
+    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g);
     this.ver++;
   }
@@ -1167,6 +1168,17 @@ export class Railways {
   // the streets through the tile's buildings (osmWorker roadCuts), each open to a lorry's height, kerbs and all
   roadHalls(t, gnd) {
     return (t.data.rd?.cuts || []).map(([hw, ...p]) => { const P = dense(p, 6); return openHall(P, normals(P), P.map((q) => gnd(q.x, q.z) + 0.12), -hw - 0.9, hw + 0.9); });
+  }
+  // the raised roads, as lines for trackHalls: a highway up on its deck goes through a building as a railway does
+  raisedRoads(t, gnd) {
+    const out = [];
+    for (const L of t.data.rd?.lines || []) {
+      if (!L.rise || !ROADS.has(L.cls)) continue;
+      const P = [], y = [];
+      for (let i = 0; i * 2 + 1 < L.pts.length; i++) { const x = L.pts[i * 2], z = L.pts[i * 2 + 1]; P.push({ x, z }); y.push(gnd(x, z) + L.rise[i]); }
+      if (P.length > 1) out.push({ P, y, w: (L.hw || 3) + 0.9, up: 0.12 });
+    }
+    return out;
   }
   // TRACKS FIRST, as roads are: where a line in the open, on the ground or up on its viaduct, runs into a building, the
   // building gives way along it as a tunnel (often it is one in truth: a train shed, a block built over the cutting)
@@ -1190,12 +1202,12 @@ export class Railways {
     for (const T of tracks) {
       if (T.tunnel) continue;
       yield;
-      const Q = [], w = T.sub === 'tram' ? 1.9 : T.sub === 'monorail' ? 2.6 : 2.3; // (a point every 2 m along it)
+      const Q = [], w = T.w || (T.sub === 'tram' ? 1.9 : T.sub === 'monorail' ? 2.6 : 2.3); // (a point every 2 m along it)
       for (let i = 0; i + 1 < T.P.length; i++) {
         const p = T.P[i], q = T.P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 2));
         for (let k = i ? 1 : 0; k <= n; k++) { const f = k / n; Q.push({ x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f, y: T.y[i] + (T.y[i + 1] - T.y[i]) * f }); }
       }
-      lines.push({ Q, w });
+      lines.push({ Q, w, up: T.up ?? 1 });
       for (const q of Q) { q.of = Q; const k = Math.floor(q.x / C) * 65536 + Math.floor(q.z / C), l = pts.get(k); if (l) l.push(q); else pts.set(k, [q]); }
     }
     // how far it is open to one side at q (n: across the line): to a line that runs beside it, halfway over and a little
@@ -1211,7 +1223,7 @@ export class Railways {
       }
       return [L, H];
     };
-    for (const { Q, w } of lines) {
+    for (const { Q, w, up } of lines) {
       yield;
       const hit = Q.map((q) => blocked(q.x, q.z, q.y));
       for (let a = 0; a < Q.length; a++) {
@@ -1229,7 +1241,7 @@ export class Railways {
           for (let i = 0; i + 1 < P.length;) {
             let j = i + 1, lo = Math.max(W[i][0], W[j][0]), hi = Math.max(W[i][1], W[j][1]);
             while (j + 1 < P.length && Math.abs(W[j + 1][0] - lo) < 0.8 && Math.abs(W[j + 1][1] - hi) < 0.8) { j++; lo = Math.max(lo, W[j][0]); hi = Math.max(hi, W[j][1]); }
-            out.push(openHall(P.slice(i, j + 1), N.slice(i, j + 1), P.slice(i, j + 1).map((q) => q.y + 1), -lo, hi));
+            out.push(openHall(P.slice(i, j + 1), N.slice(i, j + 1), P.slice(i, j + 1).map((q) => q.y + up), -lo, hi));
             i = j;
           }
         }
