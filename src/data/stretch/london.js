@@ -8,6 +8,7 @@
 // and kiosk are islands of warm light, and the bulbs over the lane tie them together.
 const GLOW = 0xffb45e;
 
+const SHOP = { wall: true, big: true, light: { h: 0.9, color: GLOW, k: 0.4, r: 5, out: 0.8 } }; // (its board, under three small lamps)
 const KIND = {
   lamp: { box: [0.28, 0.28, 4.9, 0], big: true, lamp: 4.4 },
   lamp_b: { box: [0.28, 0.28, 4.9, 0], big: true, light: { h: 4.2, color: GLOW, k: 0.5, r: 7, out: 0.3 } }, // (at the landing: the full lamp turned the cobbles orange)
@@ -32,7 +33,7 @@ const KIND = {
   aboard_a: { box: [0.32, 0.34, 1.08, 0] }, aboard_b: { box: [0.32, 0.34, 1.08, 0] },
   wall_lantern: { wall: true, big: true, light: { h: 0.2, color: GLOW, k: 0.35, r: 5, out: 0.6 } },
   wall_basket: { wall: true, big: true },
-  shop_a: { wall: true, big: true }, shop_b: { wall: true, big: true }, shop_c: { wall: true, big: true }, shop_d: { wall: true, big: true },
+  shop_a: SHOP, shop_b: SHOP, shop_c: SHOP, shop_d: SHOP,
   wall_hook: { wall: true, big: true },
   garland_a: { wall: true, big: true }, garland_b: { wall: true, big: true }, garland_c: { wall: true, big: true },
 };

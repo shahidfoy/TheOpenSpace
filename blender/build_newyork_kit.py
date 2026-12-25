@@ -14,8 +14,9 @@ import random
 
 _here = os.path.dirname(os.path.abspath(__file__))
 _kit = open(os.path.join(_here, 'build_shibuya_kit.py'), encoding='utf-8').read().rstrip()
-assert _kit.endswith('\nmain()') and "'shibuya_kit.glb'" in _kit
-exec(compile(_kit[:-len('main()')].replace("'shibuya_kit.glb'", "'newyork_kit.glb'"), 'kit tools', 'exec'))
+_end = _kit.index("\nif __name__ == '__main__'")
+assert "'shibuya_kit.glb'" in _kit
+exec(compile(_kit[:_end].replace("'shibuya_kit.glb'", "'newyork_kit.glb'"), 'kit tools', 'exec'))
 PIECES.clear()
 SW, SH = 2048, 1024
 
