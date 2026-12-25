@@ -4,6 +4,7 @@ import { vehicleModel, VEHICLE_SPECS } from '../drive/vehicleModels.js';
 import { PeopleRenderer, randomLook, quietLook, umbrella, carry } from './streetPeople.js';
 import { Crossing } from './crossing.js';
 import { insidePoly, nearestEdge } from './streetParkour.js';
+import { stretchTables } from './stretchTables.js';
 import { NearCrowd } from '../chars/npcVrm.js';
 import { haptic } from '../../telegram.js';
 import { ROAD_LIFT } from './osmLayer.js';
@@ -1208,9 +1209,9 @@ export class StreetLife {
     for (const p of this.view.ride?.crowd() || []) R.draw(p); // the passengers in the train you're riding
     // café tables at real cafés, with people sitting at them
     const sitter = { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, sit: 1, phase: 0 };
-    for (const c of this.cafes) {
+    for (const c of [...this.cafes, ...stretchTables(this.osm, this.wardrobe, this.guests ||= [])]) {
       if (Math.hypot(c.x - fx, c.z - fz) > 160) continue;
-      R.table(c.x, c.y, c.z, c.yaw);
+      if (!c.own) R.table(c.x, c.y, c.z, c.yaw); // (a hand-set street has its own)
       const ax = Math.cos(c.yaw), az = Math.sin(c.yaw);
       c.diners.forEach((d, k) => {
         if (!d) return;
