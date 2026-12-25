@@ -1404,4 +1404,5 @@ def shots():
         bpy.ops.render.render(write_still=True)
 
 
-main()
+if __name__ == '__main__':  # (the cities' kits borrow its shapes: build_paris_kit.py)
+    main()
