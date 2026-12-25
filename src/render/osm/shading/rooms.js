@@ -201,9 +201,9 @@ function signAtlas(k) {
     MARKS[set](g, (f) => { g.globalCompositeOperation = 'destination-out'; f(); g.globalCompositeOperation = 'source-over'; });
     g.restore(); g.save(); g.beginPath(); g.rect(x + 112, y + 2, CW - 116, CH - 4); g.clip();
     g.fillStyle = '#f00'; g.textBaseline = 'middle'; g.textAlign = 'left';
-    let px = 84; g.font = W0[v].replace('%', px);
+    let px = 84; g.font = W0[v].replaceAll('%', px);
     const w = g.measureText(name).width;
-    if (w > CW - 140) { px *= (CW - 140) / w; g.font = W0[v].replace('%', px); }
+    if (w > CW - 140) { px *= (CW - 140) / w; g.font = W0[v].replaceAll('%', px); }
     g.fillText(name, x + 122, y + CH / 2 + 4);
     g.restore();
   })));
