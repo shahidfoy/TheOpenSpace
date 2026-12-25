@@ -895,8 +895,10 @@ export class StreetLife {
         const gh = near ? surf : (x, z) => this.view.groundAtXZ(x, z);
         const pT = Math.atan2(gh(c.pos.x + ax * hl, c.pos.z + az * hl) - gh(c.pos.x - ax * hl, c.pos.z - az * hl) + (near ? 0 : W.climb * 2 * hl * Math.sign(W.dx * ax + W.dz * az || 1)), 2 * hl);
         const rT = Math.atan2(gh(c.pos.x - az * hw, c.pos.z + ax * hw) - gh(c.pos.x + az * hw, c.pos.z - ax * hw), 2 * hw) * 0.7;
-        const kt = placed ? 1 : 1 - Math.exp(-dt * (dist < 60 ? 10 : 40));
-        c.pitch = (c.pitch || 0) + (pT - (c.pitch || 0)) * kt; c.roll = (c.roll || 0) + (rT - (c.roll || 0)) * kt;
+        const kt = placed ? 1 : 1 - Math.exp(-dt * (dist < 60 ? 10 : 40)), most = (v, m) => Math.max(-m, Math.min(m, v));
+        // (no road is steeper than the steepest street there is, or leans like a roof: where one wheel felt another level,
+        // a deck beside the street, a bus stood on its nose)
+        c.pitch = (c.pitch || 0) + (most(pT, 0.33) - (c.pitch || 0)) * kt; c.roll = (c.roll || 0) + (most(rT, 0.1) - (c.roll || 0)) * kt;
       }
       c.group.position.copy(c.pos);
       c.group.rotation.set(c.pitch, -c.yaw, c.roll, 'YXZ');

@@ -18,6 +18,7 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //            the height its underside hangs at, a seventh its own turn (degrees clockwise)
 //   rails    railings, in the same form as solid: they stop you, and you can jump them but not climb onto them
 //   grounds  a terrace of its own this far round its point (metres): paved, with no trees on it
+//   drawn    no model: drawn by the game itself, round the road that runs through it (render/osm/overRoad.js)
 //   paved    a square or a quay of its own the map has as lawn: its outline, [[metres east, north], ...] of its point
 //   bare     what it clears leaves open ground (sand), not the paving of a built-up place
 //   drape    laid over the ground: every part rises and falls with the terrain under it (rows of tombs)

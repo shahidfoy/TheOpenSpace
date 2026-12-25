@@ -165,6 +165,28 @@ function restingPlaces(parts, standsUnder, streets, k) {
   for (const [q, m] of moved) q.m = m; // (the mapped heights again, for whoever asks after this)
   return out;
 }
+// THE HIGHWAYS UP ON THEIR DECKS, for what stands on them: how much of an outline (corners x k metres) lies over their lanes
+function deckIndex(layer, S) {
+  const k = S / EXT, seg = [];
+  if (layer) for (let f = 0; f < layer.length; f++) {
+    const feat = layer.feature(f), p = feat.properties;
+    if (feat.type !== 2 || !/^(motorway|trunk)$/.test(p.class) || !p.brunnel || p.brunnel === 'ford' || p.layer < 0) continue;
+    for (const line of feat.loadGeometry()) for (let i = 1; i < line.length; i++) seg.push([line[i - 1].x * k, line[i - 1].y * k, line[i].x * k, line[i].y * k, p.brunnel === 'bridge']);
+  }
+  return (r) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const v of r) { x0 = Math.min(x0, v.x * k); x1 = Math.max(x1, v.x * k); z0 = Math.min(z0, v.y * k); z1 = Math.max(z1, v.y * k); }
+    const by = seg.filter((s) => Math.min(s[0], s[2]) < x1 + 5 && Math.max(s[0], s[2]) > x0 - 5 && Math.min(s[1], s[3]) < z1 + 5 && Math.max(s[1], s[3]) > z0 - 5);
+    if (!by.some((s) => s[4])) return 0;
+    let n = 0, on = 0;
+    for (let x = x0 + 0.5; x < x1; x++) for (let z = z0 + 0.5; z < z1; z++) {
+      if (!ringHas(r, x / k, z / k)) continue;
+      n++;
+      if (by.some((s) => { const ex = s[2] - s[0], ez = s[3] - s[1], u = Math.max(0, Math.min(1, ((x - s[0]) * ex + (z - s[1]) * ez) / (ex * ex + ez * ez || 1))); return (s[0] + ex * u - x) ** 2 + (s[1] + ez * u - z) ** 2 < 20; })) on++;
+    }
+    return n ? on / n : 0;
+  };
+}
 function streetIndex(layer, S) {
   const k = S / EXT, C = 24, cells = new Map(), key = (x, z) => (Math.floor(x / C) + 512) * 4096 + Math.floor(z / C) + 512;
   if (layer) for (let f = 0; f < layer.length; f++) {
@@ -242,7 +264,8 @@ function findChurches(parts, worship, shops, region, k) {
   }
   return out;
 }
-function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
+function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], onDeck = null) {
+  const gates = [];
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
   const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
@@ -346,6 +369,8 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       let h = +p.render_height || 0;
       const rest = rests.get(outer), minH = rest ? rest.m : +p.render_min_height || 0;
       if (rest?.gone) continue;
+      // (small, tall enough to reach up there, and mostly highway: a toll gate, on the deck and not on the ground: overRoad.js)
+      if (onDeck && minH === 0 && h > 11 && h < 45 && area > 40 && area < 800 && onDeck(outer) > 0.55) { gates.push(outer.slice(0, -1).flatMap((v) => [v.x * k, v.y * k])); continue; }
       if (h <= 5.01 && minH === 0) h = area < 260 ? 6 + R() * 2.5 : area < 1500 ? 9 + Math.floor(R() * 4) * 3 : 8 + R() * 5;
       // a church, a mosque or an old European tower: stone, whatever its height says (findChurches)
       const px = cx * k, pz = cy * k;
@@ -828,7 +853,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
       wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs: open, roofItems, fwall: fwall.f32(), fhide, fronts: fronts.f32(),
     },
-    grid, outlines, doorsAt, gone,
+    grid, outlines, doorsAt, gone, gates,
   };
 }
 // the outlines end to end in one array, each one's start, height and foot in others: as an object and an array for each
@@ -1499,8 +1524,9 @@ function passTunnels(layer, k) {
 
 // ROADS FIRST: what was put on a pavement that turned out to lie in another road's lanes (a slip road beside its street
 // has a pavement only on paper) is taken out. Not the roadworks and their cones, which belong there, and not what stands
-// under a deck.
-function offRoads(items, lines) {
+// under a deck. Nor does anything stand past the tile's own edge: the tile next door sets out its own pavements there, and
+// a tree put 17 m over the line grew up through a highway this tile knows nothing of.
+function offRoads(items, lines, S) {
   const C = 24, grid = new Map();
   for (const L of lines) {
     if (!DRIVEN.has(L.cls) || L.cls === 'service') continue;
@@ -1515,6 +1541,7 @@ function offRoads(items, lines) {
   let w = 0;
   for (let i = 0; i + 5 < items.length; i += 6) {
     const x = items[i + 1], z = items[i + 2];
+    if (x < -1 || z < -1 || x > S + 1 || z > S + 1) continue;
     if (items[i] !== 8 && items[i] !== 9 && (grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, r]) => {
       const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
       return (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < r * r;
@@ -2411,6 +2438,14 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
           // others, so a wall came up between two halves of one road)
           if (pts[i * 2] < -2 || pts[i * 2 + 1] < -2 || pts[i * 2] > S + 2 || pts[i * 2 + 1] > S + 2) continue;
           for (const k of [0, 1]) { const o = (k ? -1 : 1) * (hw + 0.2); wall[i * 2 + k] = EL.wallAt(fi + ':' + li, pts[i * 2] + nrmAt[i * 2] * o, pts[i * 2 + 1] + nrmAt[i * 2 + 1] * o, r(i), (dx / l) * one, (dz / l) * one); }
+        }
+        // (between two roads that run together, a stub of the thin wall left with an opening either end stood in the lanes)
+        for (const k of [0, 1]) for (let i = 1; i < n; i++) {
+          if (wall[i * 2 + k] !== 2 || wall[i * 2 - 2 + k]) continue;
+          let j = i, len = 0;
+          while (j < n && wall[j * 2 + k] === 2) { j++; if (j < n) len += Math.hypot(pts[j * 2] - pts[j * 2 - 2], pts[j * 2 + 1] - pts[j * 2 - 1]); }
+          if (j < n && !wall[j * 2 + k] && len < 26) for (let q = i; q < j; q++) wall[q * 2 + k] = 0;
+          i = j;
         }
         lines[LI].wall = wall;
         for (const sd of [1, -1]) {
@@ -3524,7 +3559,7 @@ self.onmessage = async (e) => {
       const B = zoneBox(Z), x0 = ((B.w + 180) / 360) * N - x, x1 = ((B.e + 180) / 360) * N - x, z0 = mercY(B.n), z1 = mercY(B.s);
       if (x1 > 0 && x0 < 1 && z1 > 0 && z0 < 1) skip.push([x0 * S, z0 * S, x1 * S, z1 * S, 'box', gapsOf(Z.id, x0 * S, z0 * S, x1 * S, z1 * S)]);
     }
-    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, streetIndex(vt.layers.transportation, S), worship, quiet) : null;
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, streetIndex(vt.layers.transportation, S), worship, quiet, deckIndex(vt.layers.transportation, S)) : null;
     const b = B?.out || null;
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;
@@ -3539,7 +3574,7 @@ self.onmessage = async (e) => {
     ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water, rd.lines, gone.concat(open, squares));
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines, B.doorsAt);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
-    if (rd) offRoads(rd.items, rd.lines);
+    if (rd) offRoads(rd.items, rd.lines, S);
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
     if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);
     const { urban, built } = urbanMask(gone.concat(B?.outlines || []), rd?.lines || [], S, skip), cover = coverMask(vt);
@@ -3551,7 +3586,7 @@ self.onmessage = async (e) => {
     for (const o of [b, rd, rd?.kit]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     // the railway underground, its walkways and the stations (railWorker.js)
     const rail = railways(vt, S, S / EXT, region);
-    self.postMessage({ id, b, rd, region, dense, urban, built, cover, water, shore, rail, open: open.map((o) => o.at) }, transfer);
+    self.postMessage({ id, b, rd, region, dense, urban, built, cover, water, shore, rail, open: open.map((o) => o.at), gates: B?.gates || [] }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });
   }

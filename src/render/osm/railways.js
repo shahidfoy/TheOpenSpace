@@ -60,7 +60,8 @@ function mats() {
     floor: std({ color: 0xc9c5bc, roughness: 0.6, emissive: 0x3c3a36 }),
     stair: std({ color: 0xb5b0a6, roughness: 0.7, emissive: 0x34322e }),
     ceil: std({ color: 0xd9d6cf, emissive: 0x6a6862 }),
-    light: new THREE.MeshBasicMaterial({ color: 0xfff6e0 }),
+    roadHall: std({ color: 0x8f8d87, emissive: 0x2c2a26, side: THREE.DoubleSide }), // (a road's tunnel through a building: concrete)
+    light: new THREE.MeshBasicMaterial({ color: 0xfff6e0, side: THREE.DoubleSide }),
     tactile: std({ color: 0xf2c200, roughness: 0.6 }),
     steel: std({ color: 0x6e737a, metalness: 0.6, roughness: 0.45 }),
     canopy: std({ color: 0xe8e8e4, metalness: 0.2, roughness: 0.5 }),
@@ -1167,15 +1168,16 @@ export class Railways {
 
   // the streets through the tile's buildings (osmWorker roadCuts), each open to a lorry's height, kerbs and all
   roadHalls(t, gnd) {
-    return (t.data.rd?.cuts || []).map(([hw, ...p]) => { const P = dense(p, 6); return openHall(P, normals(P), P.map((q) => gnd(q.x, q.z) + 0.12), -hw - 0.9, hw + 0.9); });
+    return (t.data.rd?.cuts || []).map(([hw, ...p]) => { const P = dense(p, 6); return Object.assign(openHall(P, normals(P), P.map((q) => gnd(q.x, q.z) + 0.12), -hw - 0.9, hw + 0.9), { road: true }); });
   }
   // the raised roads, as lines for trackHalls: a highway up on its deck goes through a building as a railway does
   raisedRoads(t, gnd) {
     const out = [];
     for (const L of t.data.rd?.lines || []) {
-      if (!L.rise || !ROADS.has(L.cls)) continue;
+      const R = L.riseY || L.rise; // (riseY: as it was settled in the end, osmLayer.js)
+      if (!R || !ROADS.has(L.cls)) continue;
       const P = [], y = [];
-      for (let i = 0; i * 2 + 1 < L.pts.length; i++) { const x = L.pts[i * 2], z = L.pts[i * 2 + 1]; P.push({ x, z }); y.push(gnd(x, z) + L.rise[i]); }
+      for (let i = 0; i * 2 + 1 < L.pts.length; i++) { const x = L.pts[i * 2], z = L.pts[i * 2 + 1]; P.push({ x, z }); y.push(gnd(x, z) + (R[i] || 0)); }
       if (P.length > 1) out.push({ P, y, w: (L.hw || 3) + 0.9, up: 0.12 });
     }
     return out;
@@ -1207,7 +1209,7 @@ export class Railways {
         const p = T.P[i], q = T.P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 2));
         for (let k = i ? 1 : 0; k <= n; k++) { const f = k / n; Q.push({ x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f, y: T.y[i] + (T.y[i + 1] - T.y[i]) * f }); }
       }
-      lines.push({ Q, w, up: T.up ?? 1 });
+      lines.push({ Q, w, up: T.up ?? 1, road: T.up != null });
       for (const q of Q) { q.of = Q; const k = Math.floor(q.x / C) * 65536 + Math.floor(q.z / C), l = pts.get(k); if (l) l.push(q); else pts.set(k, [q]); }
     }
     // how far it is open to one side at q (n: across the line): to a line that runs beside it, halfway over and a little
@@ -1223,7 +1225,7 @@ export class Railways {
       }
       return [L, H];
     };
-    for (const { Q, w, up } of lines) {
+    for (const { Q, w, up, road } of lines) {
       yield;
       const hit = Q.map((q) => blocked(q.x, q.z, q.y));
       for (let a = 0; a < Q.length; a++) {
@@ -1241,7 +1243,7 @@ export class Railways {
           for (let i = 0; i + 1 < P.length;) {
             let j = i + 1, lo = Math.max(W[i][0], W[j][0]), hi = Math.max(W[i][1], W[j][1]);
             while (j + 1 < P.length && Math.abs(W[j + 1][0] - lo) < 0.8 && Math.abs(W[j + 1][1] - hi) < 0.8) { j++; lo = Math.max(lo, W[j][0]); hi = Math.max(hi, W[j][1]); }
-            out.push(openHall(P.slice(i, j + 1), N.slice(i, j + 1), P.slice(i, j + 1).map((q) => q.y + up), -lo, hi));
+            out.push(Object.assign(openHall(P.slice(i, j + 1), N.slice(i, j + 1), P.slice(i, j + 1).map((q) => q.y + up), -lo, hi), { road }));
             i = j;
           }
         }
@@ -1284,7 +1286,7 @@ export class Railways {
       t.cutWith = new Set();
       for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
       const MM = mats();
-      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall });
+      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall, road: MM.roadHall, trim: MM.concrete, light: MM.light });
       letGo(g, L.wallMat);
       if (t.facade) t.facade.at = null;
       // what stood on a roof that was opened, or in the way on the ground (items: type, x, z, turn, scale, seed; on a
