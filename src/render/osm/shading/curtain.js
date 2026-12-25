@@ -252,7 +252,7 @@ vec3 curtain(vec2 uv, float wu, float wv, float st, float seed, float top, float
     vec3 T0 = normalize(vec3(-N.z, 0.0, N.x) + vec3(1e-5, 0.0, 0.0));
     vec3 Np = normalize(N + T0 * (hh(id * 1.31 + seed) - 0.5) * 0.03 * (1.0 - far) + vec3(0.0, (hh(id * 2.17 + seed) - 0.5) * 0.03 * (1.0 - far), 0.0));
     vec3 refl = glassRefl(reflect(-V, Np), N, seed) * mix(coat, vec3(1.0), 0.15);
-    refl = max(mix(vec3(dot(refl, vec3(0.2126, 0.7152, 0.0722))), refl, 1.0 + 0.5 * dayK), 0.0); // (painted glass: the colour of the sky before its brightness)
+    refl = max(mix(vec3(dot(refl, vec3(0.2126, 0.7152, 0.0722))), refl, 1.0 + dayK * mix(0.5, -0.05, smoothstep(0.045, 0.12, mpp))), 0.0); // (painted glass: the colour of the sky before its brightness; calmer down the street, or whole towers were one flat cyan)
     // (long strokes of light down the whole face, on the slant all our print is cut on. They slide as you walk past)
     float sl = (q.x * sgn + q.y * 0.2126) / 13.0 + dot(V, T0) * 1.6 + seed * 5.0, sw2 = mpp / 13.0 + 0.004;
     refl *= 1.0 + dayK * (0.5 * band(fract(sl), 0.5, 0.24, sw2) + 0.32 * band(fract(sl), 0.72, 0.05, sw2));
