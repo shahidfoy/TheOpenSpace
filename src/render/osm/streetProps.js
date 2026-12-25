@@ -115,6 +115,7 @@ const ITEM = ['tree', 'conifer', 'lamp', 'pole', 'shrub', 'vending', 'bicycle', 
   'tree_park', 'tree_wood', 'conifer_wood', 'shrub_park'];
 const PLAIN = { 49: 0, 50: 0, 51: 1, 52: 4 };
 const HABITAT = { 0: 'street', 1: 'conifer', 4: 'planter', 49: 'park', 50: 'wood', 51: 'conifer', 52: 'shrub' };
+const POTS = { 11: 'pot_box', 26: 'pot_door', 32: 'pot_long', 44: 'pot_tall', 45: 'pot_styro' }; // the kit's planters and pots → the leaves in them (vegetation.js)
 const VEG_CELL = 200; // m: the vegetation's own cells (finer than CELL: the near models are drawn only close by)
 const ROOFTOP = (type) => type === 16 || type === 17 || type === 35; // water towers, tanks and AC plant stand on a roof
 const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
@@ -253,10 +254,11 @@ export class StreetProps {
         const hab = HABITAT[items[i]];
         if (hab) {
           const x = items[i + 1], z = items[i + 2], sp = speciesFor(ctx, groundY(x, z), hab, items[i + 5], bloom);
-          if (sp) veg.push(sp, x, z, items[i + 3], Math.min(1.5, Math.max(0.6, items[i + 4])), items[i + 5]);
+          if (sp) veg.push(sp, x, z, items[i + 3], Math.min(1.5, Math.max(0.6, items[i + 4])) * (hab === 'street' ? -1 : 1), items[i + 5]); // (below 0: it stands on the pavement)
           continue;
         }
         for (let q = 0; q < 6; q++) keep.push(items[i + q]);
+        if (POTS[items[i]]) veg.push(POTS[items[i]], items[i + 1], items[i + 2], items[i + 3], items[i + 4], items[i + 5]); // (its scale is the pavement's lift)
       }
       items = keep;
       if (env) yield* this.wild(env, rd, groundY, ctx, bloom, veg);
@@ -491,11 +493,12 @@ export class StreetProps {
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), Pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
     for (let i = 0; i < n; i++) {
       if ((i & 255) === 255) yield;
-      const sp = veg[i * 6], x = veg[i * 6 + 1], z = veg[i * 6 + 2], rot = veg[i * 6 + 3], sc = veg[i * 6 + 4], seed = veg[i * 6 + 5];
-      const P = V[sp], h = P.h * sc;
+      const sp = veg[i * 6], x = veg[i * 6 + 1], z = veg[i * 6 + 2], rot = veg[i * 6 + 3], sc = Math.abs(veg[i * 6 + 4]), paved = veg[i * 6 + 4] < 0 ? 0.14 : 0, seed = veg[i * 6 + 5];
+      const P = V[sp], h = P.pot ? P.h : P.h * sc;
       Q.setFromAxisAngle(up, rot);
       Sv.set(h * (0.9 + 0.2 * ((seed * 3.7) % 1)), h, h * (0.9 + 0.2 * ((seed * 5.3) % 1)));
-      M.compose(Pv.set(x, groundY(x, z) - 0.08 * Math.min(1, h), z), Q, Sv);
+      if (P.pot) Sv.setScalar(h);
+      M.compose(Pv.set(x, groundY(x, z) + (P.pot ? sc - 0.02 : paved - 0.08 * Math.min(1, h)), z), Q, Sv);
       const v = 0.86 + 0.24 * ((seed * 11.3) % 1);
       C.setRGB(v * (0.97 + 0.06 * ((seed * 7.1) % 1)), v, v * (0.95 + 0.06 * ((seed * 2.9) % 1)));
       for (const m of meshes.get(key(x, z) + '|' + sp)) { m.setMatrixAt(m.count, M); m.setColorAt(m.count, C); m.count++; }

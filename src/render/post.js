@@ -150,6 +150,7 @@ export const InkShader = {
       float e = clamp(max(sil * (1.0 - smoothstep(25.0, 200.0, z0)), crease * (1.0 - smoothstep(12.0, 60.0, z0))), 0.0, 1.0);
       bool sky = z0 > uFar * 0.5;
       if (sky) e = 0.0;                     // never on the sky
+      if (c.a > 1.2 && c.a < 1.8) e *= 0.22; // (leaves, shading/props.js: a hint of a line, or a crown is a scribble)
       vec3 col = c.rgb;
       // contact shade: for a few directions, how far the depth rises above this pixel's tangent plane nearby
       if (uAO > 0.0 && !sky && z0 < 120.0) {

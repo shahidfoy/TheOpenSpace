@@ -789,7 +789,7 @@ export class Plateau {
       if (H < 3.5 || taken.some((q) => cx > q.x0 && cx < q.x1 && cz > q.z0 && cz < q.z1)) continue;
       taken.push(p);
       const roll = R();
-      const climb = roll < 0.6, drape = !climb && roll < 0.95 && H > 7 && H < 60; // (towers keep their glass above the ivy)
+      const climb = roll < 0.32, drape = !climb && roll < 0.62 && H > 7 && H < 60; // (towers keep their glass above the ivy)
       if (!climb && !drape) continue;
       const r = p.ring, n = r.length / 2;
       const inside = (x, z) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = r[i * 2], zi = r[i * 2 + 1], xj = r[j * 2], zj = r[j * 2 + 1]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
