@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Nobody's feet sink into the pavements and roads any more: after a visit to Shibuya, you, the people and the cars stood
+  up to 30 cm too low in the middle of every other city.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added

@@ -515,7 +515,7 @@ export class StreetFight {
           const n = nearestEdge(b.poly, th.pos.x, th.pos.z), ex = n.cx - th.pos.x, ez = n.cz - th.pos.z, el = Math.hypot(ex, ez) || 1;
           th.pos.x = n.cx + ex / el * 0.35; th.pos.z = n.cz + ez / el * 0.35;
         }
-        th.pos.y = this.view.standAtXZ(th.pos.x, th.pos.z);
+        th.pos.y = this.view.standAtXZ(th.pos.x, th.pos.z, th.pos.y);
       }
     }
     // crews you've left behind, or that are done, fade out

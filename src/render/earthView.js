@@ -1270,7 +1270,7 @@ export class EarthView {
     if (dn) return dn.y;
     const g = this.groundAtXZ(x, z);
     // the railway's floors below the street (stairs, passages, platforms) when the feet are on one
-    const fl = hint != null ? this.osm?.rail?.floorAt(x, z, hint) : null;
+    const fl = hint != null ? this.osm?.rail?.floorAt(x, z, hint, true) : null;
     // a surveyed zone's own decks, stairs and expressway (plateau.js), in place of the map's estimate of them
     const zoned = this.osm?.plateau?.inside(x, z), lv = zoned ? this.osm.plateau.levelAt(x, z, hint ?? g + 0.4) : null;
     if (fl != null && (fl < g - 0.05 || fl > g + 0.3)) return lv != null && lv > fl ? lv : fl; // (or up on a platform above it)
