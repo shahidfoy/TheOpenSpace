@@ -125,10 +125,10 @@ vec3 asphaltAt(vec2 p, float place, vec2 cp, float cutK) {
     if (fw < 0.4) { // (far off the marks are finer than a pixel)
       { // what the ground did: cracks, and the tar poured over them
         vec2 id = floor(p / 7.0); float r = hh(id + 3.1), h2 = hh(id + 5.7);
-        float a = place < 0.5 ? 0.1 : place < 1.5 ? 0.34 : 0.2, b = a + (place < 0.5 ? 0.1 : place < 1.5 ? 0.3 : 0.14);
+        float a = place < 0.5 ? 0.03 : place < 1.5 ? 0.18 : 0.1, b = a + (place < 0.5 ? 0.1 : place < 1.5 ? 0.3 : 0.14);
         if (r < b) {
           vec2 m = markAt(p, dx, dy, r < a ? WEAR_CRACKS : WEAR_TAR, (id + 0.5 + (vec2(h2, hh(id + 8.3)) - 0.5) * 0.28) * 7.0, h2 * 40.0, vec2(5.0));
-          c *= 1.0 + (m.x - 0.5) * 1.7; tar = max(tar, r < a ? 0.0 : m.y);
+          c *= 1.0 + (m.x - 0.5) * 1.05; tar = max(tar, r < a ? 0.0 : m.y);
         }
       }
       { // what people did: rubber laid in a hurry, oil, and the surveyors' marks for the next hole

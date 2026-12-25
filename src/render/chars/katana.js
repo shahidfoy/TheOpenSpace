@@ -104,11 +104,16 @@ function chainOf(meta, rm, clip, { minPeak = 16, gap = 0.12, limit = 9, speed = 
   });
 }
 
+// polished steel throws a lamp back many times brighter than the street, and at night that bloomed into a white bar: what
+// it reflects stops short of the glow (its own fire, when the frenzy lights the edge, does not)
+const calmSteel = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(0.6) + totalEmissiveRadiance);\n#include <opaque_fragment>'); };
+
 // A katana, +Y along the blade, +X the cutting edge: wrapped grip, gold tsuba, slightly curved steel blade.
 export function makeKatana(L = 0.85) {
   const g = new THREE.Group();
   const steel = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, metalness: 1, roughness: 0.16, envMapIntensity: 1.6 });
   const edge = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.06, emissive: 0x9fd8ff, emissiveIntensity: 0.25 });
+  for (const m of [steel, edge]) m.onBeforeCompile = calmSteel;
   const wrap = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85 });
   const gold = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.9, roughness: 0.3 });
   const grip = L * 0.3;
