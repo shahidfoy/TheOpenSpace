@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { onlyShown } from '../liveMatrices.js';
 import { vehicleModel, VEHICLE_SPECS } from '../drive/vehicleModels.js';
-import { PeopleRenderer, randomLook } from './streetPeople.js';
+import { PeopleRenderer, randomLook, quietLook, umbrella, carry } from './streetPeople.js';
+import { Crossing } from './crossing.js';
 import { insidePoly, nearestEdge } from './streetParkour.js';
 import { NearCrowd } from '../chars/npcVrm.js';
 import { haptic } from '../../telegram.js';
@@ -81,6 +82,9 @@ export class StreetLife {
     this.lightMat = { head: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.6, 3.8) }), tail: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2) }) };
     this.lightGeo = new THREE.BoxGeometry(0.32, 0.12, 0.05);
     this.signals = new TrafficSignals(this.group); // junction phases, lit lamps, stop lines
+    this.crossing = new Crossing(this); // the Scramble's own crowd
+    this.signals.walkers = this.crossing.out;
+    this.signals.cars = this.cars;
   }
 
   // ---------------- the junction index: road vertices around (x, z), hashed
@@ -512,6 +516,23 @@ export class StreetLife {
     this.cars.push(c);
     return c;
   }
+  // someone new at scene (x, z), dressed for the street and the weather
+  newPed(x, z) {
+    if (this.peds.length >= this.maxPeds * 2) return null;
+    const p = {
+      r: null, v: 0, dir: 1, t: 0, side: 0, off: 0, speed: rand(1.05, 1.6), scale: rand(0.92, 1.06), phase: rand(0, 6.3), idle: false,
+      pos: new THREE.Vector3(x, this.view.standAtXZ(x, z), z), yaw: rand(-Math.PI, Math.PI), fresh: false, push: new THREE.Vector3(), down: 0, fly: new THREE.Vector3(), spin: 0, flee: 0,
+      look: quietLook(randomLook(this.wardrobe)),
+    };
+    this.kitOut(p);
+    this.peds.push(p);
+    return p;
+  }
+  // what they have with them: the shopping or a case, and whether they took an umbrella
+  kitOut(p) {
+    p.bag = Math.random() < 0.34 ? carry(p.look) : null;
+    p.brolly = Math.random() < 0.7 ? umbrella() : null;
+  }
   spawnPed(fx, fz, r0, r1) {
     // (on pavements and footpaths; along a road without either only where there is nothing else)
     const e = this.spawnSpot(this.idx.ped, fx, fz, r0, r1, (q) => q.r.sw > 0 || q.r.cls === 'path' || Math.random() < 0.06);
@@ -525,14 +546,16 @@ export class StreetLife {
       r: e.r, v: e.v, dir, t: idle ? 0 : rand(0, 4), side: 0, off: 0,
       speed: idle ? 0 : rand(1.05, 1.6), scale: rand(0.92, 1.06), phase: rand(0, 6.3), idle,
       pos: new THREE.Vector3(), yaw: rand(-Math.PI, Math.PI), fresh: true, push: new THREE.Vector3(), down: 0, fly: new THREE.Vector3(), spin: 0, flee: 0,
-      look: randomLook(this.wardrobe),
+      look: quietLook(randomLook(this.wardrobe)),
     };
+    this.kitOut(p);
     this.pickSide(p, false);
     // someone standing about: well along the block, not at the vertex where the streets meet
     const L = segLen(e.r.pts, e.v, dir);
     if (idle) { if (L < 7) return null; p.t = Math.min(L - 3, rand(4, 14)); } else p.t = Math.min(p.t, L * 0.9);
     const W = this.where(p, {}), o = this.freeOff(p, W.x, W.z, W.dx, W.dz);
     if (o == null || (e.r.cls !== 'path' && e.r.cls !== 'track' && Math.abs(o) < e.r.hw)) return null; // (nowhere to stand here but in a wall or the road)
+    if (this.crossing.owns(W.x - W.dz * o, W.z + W.dx * o)) return null; // (the Scramble has its own)
     if (Math.random() < 0.8 && this.osm.plateau?.roadAt(W.x - W.dz * o, W.z + W.dx * o)) return null; // (a surveyed street with no pavement: few)
     p.side = Math.sign(o) || 1; p.off = Math.abs(o); p.free = o;
     this.peds.push(p);
@@ -540,9 +563,10 @@ export class StreetLife {
     if (!idle && Math.random() < (this.asia ? 0.3 : 0.15)) { p.text = true; p.speed *= 0.85; }
     // people standing about often stand in twos, facing each other
     if (idle && Math.random() < 0.65 && this.peds.length < (this.pedCap ?? this.maxPeds)) {
-      const q = { ...p, look: randomLook(this.wardrobe), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
+      const q = { ...p, look: quietLook(randomLook(this.wardrobe)), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
       q.off = p.off + (p.off > 1 && p.off - 0.85 > e.r.hw ? -0.85 : 0.85); q.free = q.off * q.side;
       if (this.wallIn(W.x - W.dz * q.free, W.z + W.dx * q.free, this.view.standAtXZ(W.x, W.z), 0.3)) return p;
+      this.kitOut(q);
       p.buddy = q; q.buddy = p;
       p.chat = q.chat = true; // chatting: hands going, nods
       this.peds.push(q);
@@ -557,6 +581,7 @@ export class StreetLife {
     const low = (navigator.hardwareConcurrency || 4) <= 4;
     this.maxCars = q === 'mobile' ? 16 : q === 'low' || low ? 22 : 52;
     this.maxPeds = q === 'mobile' ? 45 : q === 'low' || low ? 60 : 130;
+    this.maxCross = q === 'mobile' ? 46 : q === 'low' || low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
     this.lodFar = q === 'mobile' ? 20 : q === 'low' ? 30 : q === 'high' ? 40 : 55;
   }
 
@@ -598,7 +623,12 @@ export class StreetLife {
     // (in the shopping lanes, more people, nearer you: plateau.js crowdAt)
     const crowd = this.osm.plateau?.crowdAt?.(fx, fz) ?? 1;
     this.pedCap = Math.round(this.maxPeds * crowd);
-    const wantPeds = Math.round(this.pedCap * (dense ? 1 : 0.3) * (1 - 0.6 * night));
+    // (at the Scramble most of them are the crossing's: how many by day, a third fewer at night; the rest, the streets round it)
+    const X = this.crossing, own = X.on ? Math.round(this.maxCross * (1 - 0.3 * night)) : 0;
+    X.update(dt, fx, fz, Math.round(this.maxCross * (1 - 0.3 * night)));
+    if (own) this.pedCap = Math.round(this.pedCap * 0.45) + own;
+    const wantPeds = own ? own + Math.round((this.pedCap - own) * (1 - 0.6 * night)) : Math.round(this.pedCap * (dense ? 1 : 0.3) * (1 - 0.6 * night));
+    const wx = this.view.info?.wx; this.raining = (wx?.mmh || 0) > 0.15;
     this.wantPeds = wantPeds; // (the drop's loading screen waits for the street to fill: EarthView.loadState)
     // fill up: close by while the street is empty, then further out (where they appear less obviously)
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
@@ -606,6 +636,7 @@ export class StreetLife {
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, crowd > 1 ? 100 : 150);
     // (how long there has been nowhere to put anyone, on a glacier or a mountain: the loading screen doesn't wait for them)
     this.nobody = this.peds.length > np || np >= wantPeds * 0.8 ? 0 : (this.nobody || 0) + dt;
+    this.signals.me = this.view.walk?.active && this.view.walk.ctrl ? this.view.walk.ctrl.pos : null;
     this.signals.update(dt, this.osm, this.view.origin, true, fx, fz);
     this.thinCourse(fx, fz);
     this.updateCars(dt, fx, fz, night);
@@ -834,6 +865,16 @@ export class StreetLife {
       p.srcX = x; p.srcZ = z;
     }
   }
+  // someone tearing past, or with a blade out: a few of those close by get their phones up for it, or point
+  notice(p, walker, dt) {
+    if (!walker || p.scared > 0 || p.at?.fixed != null || p.crossing) return;
+    const W = this.view.walk, v = W.ctrl?.vel, fast = v ? Math.hypot(v.x, v.z) > 6.5 || v.y < -9 : false, armed = W.sword?.drawnT > 0;
+    if (!fast && !armed) return;
+    const x = walker.x - p.pos.x, z = walker.z - p.pos.z, d = Math.hypot(x, z);
+    if (d > 11 || d < 1.5 || Math.random() > dt * (fast ? 0.5 : 0.12)) return;
+    p.srcX = walker.x; p.srcZ = walker.z;
+    if (Math.random() < 0.6) { p.film = 3 + Math.random() * 3; p.scared = p.film + 8; } else { p.point = 1.6 + Math.random(); p.scared = p.point + 8; }
+  }
   // the arms, head and phone for whatever moment someone is in (fighters and job people pose their own)
   moment(p, t) {
     p.armR = p.armL = p.elbowR = p.elbowL = undefined; p.phone = false; p.armsUp = 0;
@@ -845,6 +886,8 @@ export class StreetLife {
       p.pos.y += Math.max(0, b) * 0.09; p.look2 = -0.15;
     } else if (p.point > 0) {
       p.armR = 1.5; p.elbowR = 0.05; p.look2 = -0.05;
+    } else if (p.umb) {
+      p.armR = 0.32; p.elbowR = 2.2; // (the handle in front of the shoulder)
     } else if (p.text) {
       p.armR = 0.7; p.elbowR = 1.6; p.armL = 0.55; p.elbowL = 1.45; p.phone = true; p.look2 = 0.4;
     } else if (p.call) {
@@ -929,10 +972,17 @@ export class StreetLife {
     const me = drive.active ? drive.car : null;
     const walker = walk.active && walk.ctrl ? walk.ctrl.pos : null;
     const R = this.people;
+    this.pedTurn = (this.pedTurn || 0) + 1;
     R.begin();
     for (let i = this.peds.length - 1; i >= 0; i--) {
       const p = this.peds[i];
-      if (!this.resolve(p)) continue;
+      p.umb = this.raining ? p.brolly : null;
+      if (!p.at && this.crossing.on && !p.fresh && this.crossing.owns(p.pos.x, p.pos.z)) { // (walked in from a street round it: the crossing's now, if it has room)
+        if (this.crossing.count < this.maxCross * 1.1) { this.crossing.adopt(p); this.crossing.count++; } else if (p.down <= 0 && !p.turned) { p.turned = 6; p.dir = -p.dir; p.v -= p.dir; p.t = Math.max(0, segLen(p.r.pts, p.v, p.dir) - p.t); p.side = -p.side; p.free = undefined; }
+      }
+      if (p.turned) p.turned = Math.max(0, p.turned - dt);
+      if (p.at && !this.crossing.on) { this.peds.splice(i, 1); continue; }
+      if (!p.at && !this.resolve(p)) continue;
       if (Math.hypot(p.pos.x - fx, p.pos.z - fz) > 190 && !p.fresh) { this.peds.splice(i, 1); continue; }
       if (p.down > 0) {
         // knocked flat: fly, land, lie there, get up
@@ -943,7 +993,7 @@ export class StreetLife {
         const g = this.view.standAtXZ(p.pos.x, p.pos.z);
         if (p.pos.y <= g) { p.pos.y = g; p.fly.multiplyScalar(0.4); p.fly.y = 0; }
         p.spin = Math.min(Math.PI / 2, p.spin + dt * 9);
-        if (p.down <= 0) { p.push.set(p.pos.x, 0, p.pos.z); p.spin = 0; p.back = true; }
+        if (p.down <= 0) { p.push.set(p.pos.x, 0, p.pos.z); p.spin = 0; p.back = true; if (p.at) p.at.lost = true; }
       } else {
         // a car bearing down: jump clear; your car arriving at speed: knocked over
         if (me && Math.abs(me.speed) > 3 && level(me.pos.y, p.pos.y)) {
@@ -962,12 +1012,24 @@ export class StreetLife {
             if (along > 0 && Math.abs(lat) < 2.5) { p.flee = 1.6; p.fleeX = -vz * Math.sign(lat || 1); p.fleeZ = vx * Math.sign(lat || 1); }
           }
         }
+        this.notice(p, walker, dt);
         const run = p.flee > 0;
         p.flee -= dt; p.scared = (p.scared || 0) - dt;
         if (p.cower > 0) p.cower -= dt;
         if (p.film > 0) p.film -= dt;
         if (p.cheer > 0) p.cheer -= dt;
         if (p.point > 0) p.point -= dt;
+        if (p.at) {
+          this.crossing.step(p, dt, walker, me);
+          // (its height: every frame close by, every third further off)
+          if ((this.pedTurn + i) % 3 === 0 || (p.pos.x - fx) ** 2 + (p.pos.z - fz) ** 2 < 400) p.gy = this.view.standAtXZ(p.pos.x, p.pos.z, p.pos.y);
+          if (p.gy != null) p.pos.y += (p.gy - p.pos.y) * (1 - Math.exp(-dt * 14));
+          p.phase += dt * p.gait * 5.8;
+          this.moment(p, this.clock);
+          const C = this.view.camera.position;
+          if ((C.x - p.pos.x) ** 2 + (C.z - p.pos.z) ** 2 > 0.8 || C.y > p.pos.y + 2.6) R.draw(p); // (nobody's hair over the whole picture)
+          continue;
+        }
         const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0);
         const speed = run ? 4.2 : p.speed;
         // (not while it is still on its way over to its line, over a crossing or round a wall)
@@ -987,6 +1049,12 @@ export class StreetLife {
         if (walker) {
           const rx = p.pos.x - walker.x, rz = p.pos.z - walker.z, d = Math.hypot(rx, rz);
           if (d < 0.9 && d > 1e-3) { p.push.x += (rx / d) * (0.9 - d); p.push.z += (rz / d) * (0.9 - d); }
+          // and out of the line from the camera to you
+          const C = this.view.camera.position, lx = walker.x - C.x, lz = walker.z - C.z, L = Math.hypot(lx, lz);
+          if (d < 9 && L > 0.5 && L < 9 && Math.abs(C.y - p.pos.y) < 3) {
+            const t = Math.max(0, ((p.pos.x - C.x) * lx + (p.pos.z - C.z) * lz) / (L * L));
+            if (t < 1) { const qx = p.pos.x - C.x - lx * t, qz = p.pos.z - C.z - lz * t, q = Math.hypot(qx, qz); if (q < 1 && q > 1e-3) { const f = (1 - q) * Math.min(1, dt * 6); p.push.x += (qx / q) * f; p.push.z += (qz / q) * f; } }
+          }
         }
         if (p.back) { // getting back to the pavement after a fall
           p.push.set(p.pos.x - tx, 0, p.pos.z - tz);
@@ -1068,6 +1136,7 @@ export class StreetLife {
     this.peds.length = 0;
     this.cafes = [];
     this.signals.clear();
+    this.crossing.clearAll();
     this.people.begin(); this.people.end();
     this.people.near.clear();
     this.group.visible = false;

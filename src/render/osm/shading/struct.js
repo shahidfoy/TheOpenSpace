@@ -145,6 +145,16 @@ void structure(inout vec3 alb) {
     c *= 1.0 - 0.14 * sline(u / 0.9, 0.03) * sfade(u, 0.9); // the sheets' joints
     c *= 0.97 + 0.03 * fine;
   }
+  // enamel and painted steel take a little of the sky, sheet by sheet, and a tight glint of the sun; their edges are worn
+  // light. Cast concrete stays matt, darker where the damp climbs from its foot
+  if ((kd > 74.5 && kd < 75.5) || (kd > 89.5 && kd < 90.5) || (kd > 91.5 && kd < 92.5)) {
+    vec3 V = normalize(cameraPosition - vPw);
+    float fr = pow(1.0 - clamp(abs(dot(normalize(vNw), V)), 0.0, 1.0), 3.0), th = hh(floor(vec2(u / 1.8, v / 1.2)) + sd);
+    sEmit += mix(uSkyH, uSkyZ, 0.3 + 0.5 * th) * (0.02 + 0.26 * fr) * (0.6 + 0.8 * th);
+    gSpec = 0.3 + 0.4 * th;
+    c = mix(c, min(c * 1.16 + 0.03, vec3(1.0)), 0.6 * max(sline(u / 1.8 + 0.03, 0.02), sline(v / 1.2 + 0.03, 0.02)) * sfade(u / 1.8 + v / 1.2, 1.0));
+  } else if ((kd > 75.5 && kd < 76.5) || (kd > 90.5 && kd < 91.5) || (kd > 92.5 && kd < 93.5))
+    c *= mix(vec3(0.8, 0.79, 0.76), vec3(1.0), smoothstep(0.0, 0.7, v + 0.5 * vn(vec2(u * 1.3, sd * 9.0)) - 0.1));
   alb = pow(max(c, 0.0), vec3(2.2));
   sEmit += alb * vec3(1.0, 0.82, 0.6) * uNight * 0.06; // the city's own glow on it after dark
 }`;

@@ -4,9 +4,9 @@ import { radio } from './audio/radio.js';
 import { photo } from './ui/photoMode.js';
 import { title } from './ui/titleScreen.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -21,7 +21,7 @@ import { EarthView } from './render/earthView.js';
 import { ShipView } from './render/shipView.js';
 import { loadAssets } from './render/assets.js';
 import { setAnisotropy } from './render/materials.js';
-import { LensShader, SanitizeShader, InkShader, GradeShader, gradeKey } from './render/post.js';
+import { LensShader, ScenePass, ContactPass, MirrorPass, InkPass, GradePass, gradeKey } from './render/post.js';
 import { loadSky } from './render/sky.js';
 import { startWeather } from './render/weather.js';
 import { preloadPlanets, setPlanetAnisotropy } from './render/planets.js';
@@ -85,7 +85,7 @@ async function boot() {
 
   const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // (what three draws for the soft one too, since it dropped that)
   app.localView = new LocalView(app);
   app.mapView = new MapView(app);
   app.surfaceView = new SurfaceView(app);
@@ -98,30 +98,31 @@ async function boot() {
   if (state.voyage && state.aboard) app.localView.setVoyage();
   else { state.aboard = false; app.localView.setBase(state.presence); }
 
-  let composer, renderPass, clean, bloom, lens, ink, grade;
+  let composer, renderPass, contact, mirror, bloom, lens, ink, grade;
   let edenEx = 0.9; // (Eden's exposure, eased between rooms)
   function makeComposer() {
+    for (const p of composer?.passes || []) p.dispose?.();
     composer?.dispose();
     const q = QUALITY[app.quality];
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.msaa });
-    rt.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType); // read by the street ink pass
-    composer = new EffectComposer(renderer, rt);
-    // its second buffer is a clone of rt, and a cloned depth texture shares rt's image source (so the same GL texture):
-    // without MSAA the ink pass would then read the depth attached to the buffer it draws into (a feedback loop that
-    // blacks the screen). Give it a depth texture of its own.
-    composer.renderTarget2.depthTexture.dispose();
-    composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
-    renderPass = new RenderPass(app.localView.scene, app.localView.camera);
+    // (the passes work in two plain buffers; the scene has a target of its own, with the depth and the multisampling)
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
+    renderPass = new ScenePass(q.msaa);
+    contact = q.ao ? new ContactPass(renderPass.rt) : null;
+    mirror = q.ao ? new MirrorPass(renderPass.rt) : null;
+    ink = new InkPass(renderPass.rt, contact, mirror);
     bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.75, 0.55, 0.88);
+    grade = new GradePass();
     lens = new ShaderPass(LensShader);
-    ink = new ShaderPass(InkShader);
-    grade = new ShaderPass(GradeShader);
     composer.addPass(renderPass);
+    if (contact) { composer.addPass(contact); composer.addPass(mirror); }
     composer.addPass(ink);
-    composer.addPass((clean = new ShaderPass(SanitizeShader)));
     composer.addPass(bloom);
-    composer.addPass(new OutputPass());
     composer.addPass(grade);
+    // the last of the stair steps, on the finished picture: it sees the ink lines and signs as the eye does. (Its two
+    // small working pictures hold nothing finer than 8 bits)
+    const aa = q.lens ? new SMAAPass() : new FXAAPass();
+    for (const rt of [aa._edgesRT, aa._weightsRT]) if (rt) rt.texture.type = THREE.UnsignedByteType;
+    composer.addPass(aa);
     if (q.lens) composer.addPass(lens);
   }
 
@@ -142,7 +143,6 @@ async function boot() {
       bloom.setSize(w * pr * q.bloomScale, h * pr * q.bloomScale);
       lens.uniforms.uAspect.value = w / h;
       grade.uniforms.uAspect.value = w / h;
-      ink.uniforms.uRes.value.set(w * pr, h * pr);
     }
     labels.setSize(w, h);
     for (const cam of [app.localView.camera, app.mapView.camera, app.surfaceView.camera, app.earthView.camera, app.shipView.camera]) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
@@ -413,9 +413,10 @@ async function boot() {
       // down in Earth's streets the image is drawn clean, like an anime frame: no colour fringing, light grain,
       // and bloom only for real lights
       const street = app.mode === 'earth' && app.earthView.streetLevel;
-      lens.uniforms.uCA.value = street ? 0 : 0.012;
-      lens.uniforms.uGrain.value = street ? 0.012 : 0.035;
-      lens.uniforms.uVig.value = street ? 0 : 1; // (the street grade has its own, lighter vignette)
+      // (so nothing is left for the lens pass to do there: the grade adds the grain, and has its own, lighter vignette)
+      lens.enabled = !street;
+      grade.uniforms.uGrain.value = street && q.lens ? 0.012 : 0;
+      grade.uniforms.uTime.value = now * 0.001 % 100;
       // the street's light (bright day, overcast, golden hour, night) sets exposure, bloom and the grade's warmth
       const lk = street ? app.earthView.look : null;
       // aboard Eden: a gentler bloom (only the lights glow, not its white walls), and each room's own exposure,
@@ -425,28 +426,31 @@ async function boot() {
       bloom.threshold = street ? lk.bloomT : shipEx != null ? 0.94 : 0.88;
       bloom.strength = street ? lk.bloomS : shipEx != null ? 0.5 : 0.75;
       grade.uniforms.uWarm.value = street ? lk.warm : 1;
-      clean.uniforms.uPeak.value = street ? lk.peak ?? 64 : 64;
+      ink.uniforms.uPeak.value = street ? lk.peak ?? 64 : 64;
       if (lk?.key) gradeKey(grade.uniforms, lk); // the city's own colours
       renderer.toneMappingExposure = street ? lk.exposure : shipEx != null ? edenEx : 1.05;
       // street level tone maps with Khronos PBR Neutral: albedo colours stay true and saturated (ACES greys and darkens
       // the mids), highlights still roll off. Only the output pass changes: the scene renders to a float target.
       const tm = street ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
       if (renderer.toneMapping !== tm) renderer.toneMapping = tm;
+      const wet = street && q.ao ? app.earthView.osm.U.uWet.value : 0; // wet ground mirrors the street where there is power to spare (phones keep the darkened asphalt and lamp pools)
       ink.uniforms.uAO.value = street && q.ao ? 1 : 0;
-      // wet ground mirrors the street where there is power to spare (phones keep the darkened asphalt and lamp pools)
-      ink.uniforms.uWet.value = street && q.ao ? app.earthView.osm.U.uWet.value : 0;
-      ink.uniforms.uSteps.value = app.quality === 'ultra' ? 24 : 16;
+      ink.uniforms.uWet.value = wet;
+      ink.uniforms.uHaze.value.copy(app.earthView.osm.U.uSkyH.value);
       view.camera.updateMatrixWorld(); // (this frame's, or the puddles trail behind a fast car)
       ink.uniforms.uV2W.value.copy(view.camera.matrixWorld);
       ink.uniforms.uProj.value.set(view.camera.projectionMatrix.elements[0], view.camera.projectionMatrix.elements[5]);
+      if (contact) {
+        contact.enabled = !!street; mirror.enabled = wet > 0.25; // (no pass at all where it would show nothing)
+        for (const p of [contact, mirror]) p.camera(view.camera);
+        contact.uniforms.uOn.value = 1; contact.uniforms.uTaps.value = app.quality === 'ultra' ? 12 : 8;
+        mirror.uniforms.uV2W.value.copy(view.camera.matrixWorld); mirror.uniforms.uSteps.value = app.quality === 'ultra' ? 24 : 16;
+      }
       // the street look: ink outlines and the punchy grade, eased in as you come down to the streets
       const sk = street ? 1 : 0;
       ink.uniforms.uAmt.value += (sk - ink.uniforms.uAmt.value) * Math.min(1, dt * 3);
       grade.uniforms.uAmt.value = ink.uniforms.uAmt.value;
       ink.uniforms.uNear.value = view.camera.near; ink.uniforms.uFar.value = view.camera.far;
-      // the render pass draws into whichever buffer is the composer's read buffer this frame (they swap): read that
-      // one's depth, never the one the ink pass writes to (a feedback loop that blacks the screen without MSAA)
-      ink.uniforms.tDepth.value = composer.readBuffer.depthTexture;
       photo.post(grade, ink);
       composer.render();
     } else {

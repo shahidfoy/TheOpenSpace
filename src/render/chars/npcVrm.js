@@ -7,14 +7,14 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { BASE, loadVrmPack, retarget, inkOutline } from './vrmChar.js';
 import { loadPack, retargetPack } from './katanaPack.js';
 import { vrmRig } from './katana.js';
-import { CROWD } from './crowdModels.js';
+import { CROWD, BakedCrowd } from './crowdModels.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { foldBones } from './foldBones.js';
-import { CK, patchCharLight, headMiddle } from './charLight.js';
+import { patchCharLight, headMiddle, CK } from './charLight.js';
 
 // THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
-// same models the player picks from, see public/characters/CREDITS.txt), everyone further off stays on the light
-// instanced kit (streetPeople.js). PeopleRenderer asks take(s) for every person it is about to draw; a person this
+// same models the player picks from, see public/characters/CREDITS.txt), everyone else is a lighter figure of the same
+// character, drawn by the dozen (crowdModels.js BakedCrowd). PeopleRenderer asks take(s) for every person it is about to draw; a person this
 // tier owns is drawn here instead and skipped there.
 //
 // Each model file is loaded once and turned into a lean template: its many small primitives merged into one mesh
@@ -29,13 +29,13 @@ import { CK, patchCharLight, headMiddle } from './charLight.js';
 // leave past 46 m, and a newcomer only displaces someone clearly further away) so nobody flickers between the two.
 // Street crews (streetFight.js) are drawn here too, ahead of pedestrians and from further off: their weapon in the
 // fist (and its tip reported back for the tell's glint), the crew's bandana over the face, the fight's arm poses,
-// and the fall when they go down. Only pedestrians knocked flat by a car stay instanced.
+// and the fall when they go down. Pedestrians knocked flat by a car go to the lighter tier.
 
 const POOL = CROWD; // the models, and the far look each one sets: chars/crowdModels.js
 const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
 const IN = 40, OUT = 46, SWAP_MARGIN = 4; // metres
 const IN_F = 45, OUT_F = 55, MAX_F = 10;   // fighters: from further off, and up to this many on top of the crowd's K
-const IN_L = 100, OUT_L = 112, HAND = 1.5;  // the distant (lite) figures out to here; a hand-off between the tiers waits this long (s)
+const HAND = 1.5;                          // a hand-off to the lighter tier waits at most this long (s)
 const SKIN_REF = new THREE.Color(0xf6dccb); // the models' own skin, roughly (a look's skin tints relative to it)
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
@@ -144,6 +144,34 @@ function shadowProxy(root) {
 // recolour (several models' licences allow sharing the file only as it is).
 const PARTS = { hair: 1, top: 2, bottom: 3, shoes: 4, acc: 5, skin: 6 };
 const partOf = (name) => /_HAIR/.test(name) ? 'hair' : /_SKIN/.test(name) ? 'skin' : /_CLOTH/.test(name) ? (/Shoes/.test(name) ? 'shoes' : /Bottoms/.test(name) ? 'bottom' : /Accessory/.test(name) ? 'acc' : 'top') : null;
+// the body under the clothes: cut down to a few thousand triangles, a thigh comes through its trousers. Skin with cloth
+// close over it is left out, and what is left near a hem is drawn in a little
+function underCloth(geos) {
+  const R = 0.045, H = new Map(), key = (x, y, z) => Math.floor(x / R) + 512 + 1024 * (Math.floor(y / R) + 512 + 1024 * (Math.floor(z / R) + 512));
+  const part = (q) => q.attributes.aPart.array[0];
+  for (const q of geos) if (part(q) >= PARTS.top && part(q) <= PARTS.shoes) {
+    const P = q.attributes.position;
+    for (let i = 0; i < P.count; i++) { const k = key(P.getX(i), P.getY(i), P.getZ(i)); let l = H.get(k); if (!l) H.set(k, (l = [])); l.push(P.getX(i), P.getY(i), P.getZ(i)); }
+  }
+  if (!H.size) return;
+  for (const q of geos) if (part(q) === PARTS.skin) {
+    const P = q.attributes.position, N = q.attributes.normal, under = new Uint8Array(P.count);
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
+      for (let c = 0; c < 27 && !under[i]; c++) {
+        const l = H.get(key(x + ((c % 3) - 1) * R, y + ((Math.floor(c / 3) % 3) - 1) * R, z + (Math.floor(c / 9) - 1) * R));
+        if (l) for (let k = 0; k < l.length; k += 3) {
+          const dx = l[k] - x, dy = l[k + 1] - y, dz = l[k + 2] - z;
+          if (dx * dx + dy * dy + dz * dz < R * R && dx * nx + dy * ny + dz * nz > 0.0005) { under[i] = 1; break; }
+        }
+      }
+    }
+    const I = q.index.array, out = [];
+    for (let t = 0; t < I.length; t += 3) if (!(under[I[t]] && under[I[t + 1]] && under[I[t + 2]])) out.push(I[t], I[t + 1], I[t + 2]);
+    q.setIndex(out);
+    for (let i = 0; i < P.count; i++) if (under[i]) P.setXYZ(i, P.getX(i) - N.getX(i) * 0.012, P.getY(i) - N.getY(i) * 0.012, P.getZ(i) - N.getZ(i) * 0.012);
+  }
+}
 const LITE_CELL = 128, LITE_TRIS = 5000;
 // held: the names of the bones that move at that distance; still: the pose the others are fixed in (bone -> turn)
 async function buildLite(scene, held, still) {
@@ -192,6 +220,7 @@ async function buildLite(scene, held, still) {
     geo.setIndex(o.geometry.index ? o.geometry.index.clone() : [...Array(n).keys()]);
     geos.push(geo);
   });
+  underCloth(geos);
   const sig = (q) => Object.keys(q.attributes).sort().map((a) => `${a}${q.attributes[a].itemSize}${q.attributes[a].array.constructor.name}${q.attributes[a].normalized}`).join();
   if (geos.some((q) => sig(q) !== sig(geos[0]))) { console.warn('npc lite: parts differ', geos.map(sig)); return null; }
   const geo = mergeGeometries(geos, false);
@@ -219,30 +248,6 @@ async function buildLite(scene, held, still) {
   foldBones(src, held, true);
   return { scene: src, mat, tris: cut.length / 3 };
 }
-// the distant figure's material: the near figure's recolour per part (hair, top, bottom, shoes, extras), its skin
-// tint, and the shared light floor and white balance
-function liteMaterial(base) {
-  const m = base.clone();
-  const u = (m.userData.lite = { tint: { value: [1, 2, 3, 4, 5].map(() => new THREE.Color()) }, amt: { value: 0 }, skin: { value: new THREE.Color(1, 1, 1) } });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTint = u.tint; sh.uniforms.uAmt = u.amt; sh.uniforms.uSkin = u.skin; sh.uniforms.uFloor = FLOOR; sh.uniforms.uWB = WB; sh.uniforms.uCkFar = CK.uCkFar;
-    sh.vertexShader = 'attribute float aPart;\nattribute float aGain;\nvarying float vPart;\nvarying float vGain;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart; vGain = aGain;');
-    sh.fragmentShader = 'uniform vec3 uTint[5];\nuniform float uAmt;\nuniform vec3 uSkin;\nuniform float uFloor;\nuniform vec3 uWB;\nuniform vec3 uCkFar;\nvarying float vPart;\nvarying float vGain;\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', '#include <map_fragment>\nif (vPart > 5.5) diffuseColor.rgb *= uSkin;')
-      .replace('#include <tonemapping_fragment>', `
-        gl_FragColor.rgb = max(gl_FragColor.rgb * uWB, diffuseColor.rgb * uCkFar); // (never darker than the near figures' shade)
-        int p = int(vPart + 0.5);
-        if (uAmt > 0.0 && p >= 1 && p <= 5) {
-          float lum = min(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * vGain, 0.95);
-          vec3 rc = min(uTint[p - 1] * (0.12 * uFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6, vec3(0.92));
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uAmt);
-        }
-        #include <tonemapping_fragment>`);
-  };
-  m.customProgramCacheKey = () => 'npc-lite';
-  return m;
-}
-
 // The player's recolour (vrmChar.js) maps the shaded colour's brightness onto the chosen colour with a floor, so
 // black clothes can still turn red. For the street the floor follows the light (one shared uniform), or a recoloured
 // coat would glow at night.
@@ -563,10 +568,6 @@ class Figure {
       }
       o.material = c;
     });
-    if (tpl.isLite) {
-      this.liteMat = liteMaterial(tpl.liteMat); this.mats.push(this.liteMat);
-      scene.traverse((o) => { if (o.name === 'npc_lite') o.material = this.liteMat; });
-    }
     this.allMats = [];
     scene.traverse((o) => { if (o.isMesh && !o.userData.ink && o.material?.isMToonMaterial && !this.allMats.includes(o.material)) this.allMats.push(o.material); });
     this.heads = []; // (where the head is, for the shading of the face and hair: only on materials that are this figure's own)
@@ -592,15 +593,6 @@ class Figure {
   // take on a pedestrian: colours, size, a phase of its own
   dress(s) {
     const L = s.look;
-    if (this.liteMat) {
-      const u = this.liteMat.userData.lite, top = L.top === 'tee' || L.top === 'shirt' || L.top === 'sailor' ? L.shirt : L.jacket;
-      const skirt = L.bottom === 'skirt' || L.bottom === 'longSkirt';
-      u.amt.value = 1;
-      u.tint.value[0].copy(L.hairC); u.tint.value[1].copy(top); u.tint.value[2].copy(skirt ? L.skirt : L.legs);
-      u.tint.value[3].copy(L.shoes); u.tint.value[4].copy(L.headC || L.accC || top);
-      const cl = (x) => THREE.MathUtils.clamp(x, 0.2, 1.06);
-      if (L.skin) u.skin.value.setRGB(cl(L.skin.r / SKIN_REF.r), cl(L.skin.g / SKIN_REF.g), cl(L.skin.b / SKIN_REF.b)); else u.skin.value.setRGB(1, 1, 1);
-    }
     for (const m of this.mats) {
       const k = m.userData.kind, part = m.userData.part;
       if (k === 'hair') { m.userData.recolor.amt.value = 1; m.userData.recolor.tint.value.copy(L.hairC); }
@@ -755,13 +747,12 @@ class Figure {
 // ---------------------------------------------------------------- the tier
 export class NearCrowd {
   // view: the earth view (camera, app.quality, walk.ch); group: where the figures go
-  // lite: the distant tier (the simpler figures, out to 100 m), which the near tier owns and hands people to
-  constructor(view, group, lite = false) {
+  // far: the lighter tier, everyone these few aren't
+  constructor(view, group) {
     this.view = view;
     this.group = group;
-    this.lite = lite;
-    this.IN = lite ? IN_L : IN; this.OUT = lite ? OUT_L : OUT;
-    this.far = lite ? null : new NearCrowd(view, group, true);
+    this.IN = IN; this.OUT = OUT;
+    this.far = new BakedCrowd(view, group, { FLOOR, WB, skinRef: SKIN_REF });
     this.slots = new Map(); // look -> { fig, fed, state, stale, leaving, t }
     this.free = [];         // idle figures, kept for reuse
     this.cands = [];        // this pass's candidates (pooled objects)
@@ -772,14 +763,12 @@ export class NearCrowd {
   }
   get K() {
     const q = this.view.app?.quality;
-    if (this.lite) return q === 'low' ? 0 : q === 'ultra' ? 40 : q === 'high' ? 30 : q === 'mobile' ? 10 : 18;
     return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : q === 'mobile' ? 5 : 9;
   }
-  get KF() { const q = this.view.app?.quality; return this.lite ? 0 : q === 'low' || q === 'mobile' ? 5 : MAX_F; }
+  get KF() { const q = this.view.app?.quality; return q === 'low' || q === 'mobile' ? 5 : MAX_F; }
 
   begin() {
     this.nc = 0; this.created = 0; this.sent = false; this.now = performance.now() / 1000;
-    if (this.far) { this.far.enabled = this.enabled; this.far.begin(); }
     for (const sl of this.slots.values()) sl.fedNow = false;
     if (!this.preloaded && this.enabled) {
       // fetch the models one after another in the background (a parse is a few hundred ms of main thread each)
@@ -793,15 +782,15 @@ export class NearCrowd {
           await new Promise((r) => setTimeout(r, 400));
           // one figure of each ready and waiting, its shaders compiled ahead (no hitch when the first one walks up)
           if (t && this.enabled) try {
-            const ft = this.lite ? t.lite : t;
-            if (!ft) continue;
-            const f = new Figure(ft); this.free.push(f); this.group.add(f.root);
+            // (the light one first: it is what fills the street)
+            if (t.lite) await this.far.bake(e, t.lite, Figure);
+            const f = new Figure(t); this.free.push(f); this.group.add(f.root);
             f.root.visible = true; f.root.position.set(0, -1000, 0);
             const R = this.view.app?.renderer;
             if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
             else R?.compile?.(f.root, this.view.camera, this.view.scene);
             f.root.visible = false;
-            while (!sendTextures(ft, R)) await new Promise((r) => setTimeout(r, 40));
+            while (!sendTextures(t, R)) await new Promise((r) => setTimeout(r, 40));
           } catch (err) { console.warn('npc warm-up', err); }
         }
       })();
@@ -811,17 +800,22 @@ export class NearCrowd {
     _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     _frus.setFromProjectionMatrix(_m);
     this.cam = cam.position;
+    this.far.enabled = this.enabled; this.far.begin(this.now);
   }
   // the models in use, without the outfit the player is wearing right now
   // (not the one you're playing: its look key is the crowd key and then its hair, 'ao:gal:')
   isMe(e) { const me = this.view.walk?.ch?.key; return !!me && (me === e.key || me.startsWith(e.key + ':')); }
-  pool() { const all = POOL.filter((e) => !this.isMe(e) && !e.failed); return this.phone ? someOf(all) : all; }
+  // (women and men in turn: the first few in are who the street is filled with until the rest arrive)
+  pool() {
+    const all = POOL.filter((e) => !this.isMe(e) && !e.failed), use = this.phone ? someOf(all) : all, f = use.filter((e) => e.fem), m = use.filter((e) => !e.fem), out = [];
+    for (let i = 0; i < Math.max(f.length, m.length); i++) { if (m[i]) out.push(m[i]); if (f[i]) out.push(f[i]); }
+    return out;
+  }
   get phone() { return lean(); }
-  eligible(s) { return !!s.look && !(s.down > 0) && this.enabled && !(this.lite && (s.weapon || s.mask)); }
+  eligible(s) { return !!s.look && !(s.down > 0) && this.enabled; }
 
-  // PeopleRenderer.draw asks first: true means this tier (or the distant one) draws s. donor: the near figure
-  // handing this person over to the distant tier (it is taken whatever its distance, and carries on its stride)
-  take(s, donor = null) {
+  // PeopleRenderer.draw asks first: true means this tier (or the lighter one) draws s
+  take(s) {
     const L = s.look;
     if (!L) return false;
     const sl = this.slots.get(L);
@@ -830,11 +824,9 @@ export class NearCrowd {
       if (sl.leaving || !this.eligible(s)) {
         sl.leaving = true;
         // going back out: drawn here until the distant tier has a figure up for them (no frame of the old crowd)
-        if (this.far && this.far.eligible(s)) {
-          sl.outT ||= this.now;
-          if (this.far.take(s, sl.fig)) return true;
-          if (this.now - sl.outT > HAND) return false;
-        } else return this.far ? this.far.take(s) : false;
+        sl.outT ||= this.now;
+        if (this.far.take(s, sl.fig)) return true;
+        if (!this.eligible(s) || this.now - sl.outT > HAND) return false;
       }
       sl.fedNow = true; sl.d = d;
       const st = sl.state; st.src = s;
@@ -843,18 +835,18 @@ export class NearCrowd {
       return true;
     }
     const F = !!s.weapon;
-    if ((donor || d < (F ? IN_F : this.IN)) && this.eligible(s)) {
+    if (d < (F ? IN_F : this.IN) && this.eligible(s)) {
       _sph.center.set(s.pos.x, s.pos.y + 0.9, s.pos.z); _sph.radius = 1.1;
-      if (donor || _frus.intersectsSphere(_sph)) {
+      if (_frus.intersectsSphere(_sph)) {
         const c = (this.cands[this.nc] ||= { look: null, d: 0, s: { pos: { x: 0, y: 0, z: 0 } } });
-        c.look = L; c.d = donor ? 0 : d; c.F = F; c.s.src = s;
-        c.donor = donor || this.far?.slots.get(L)?.fig || null; // (coming in: the distant figure's stride carries on)
+        c.look = L; c.d = d; c.F = F; c.s.src = s;
+        c.donor = this.far.stride(L); // (coming in: the lighter figure's stride carries on)
         c.s.pos.x = s.pos.x; c.s.pos.y = s.pos.y; c.s.pos.z = s.pos.z;
         for (const k of STATE_KEYS) c.s[k] = s[k];
         this.nc++;
       }
     }
-    return this.far ? this.far.take(s) : false;
+    return this.far.take(s);
   }
 
   end() {
@@ -864,8 +856,6 @@ export class NearCrowd {
     for (const [L, sl] of this.slots) {
       if (sl.fedNow) {
         sl.stale = 0;
-        // (the distant figures past 60 m move every other frame: half the cost, too small to see)
-        if (this.lite && sl.dressed && sl.d > 60 && ((this.tick + sl.par) & 1)) continue;
         _sph.center.set(sl.state.pos.x, sl.state.pos.y + 0.9, sl.state.pos.z); _sph.radius = 1.2;
         const seen = _frus.intersectsSphere(_sph);
         // (out of view nobody poses, but a fighter, whose weapon's end others ask for: back in view, the stride goes on)
@@ -875,6 +865,7 @@ export class NearCrowd {
         if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; if (sl.donor) { try { sl.fig.inherit(sl.donor); } catch {} sl.donor = null; } }
         sl.fig.pose(sl.state, dt);
         sl.fig.root.visible = seen;
+        if (seen && !sl.state.sit) this.far.foot(sl.state.pos, sl.fig.k, sl.state.yaw || 0);
         if (sl.d > (sl.F ? OUT_F : this.OUT)) sl.leaving = true;
       } else {
         sl.fig.root.visible = false;
@@ -914,7 +905,7 @@ export class NearCrowd {
         if (this.assign(c)) added++;
       }
     }
-    if (!this.lite) {
+    {
       CROWD_LIGHT.z = this.view.app?.quality === 'mobile' || this.view.app?.quality === 'low' ? 0 : 0.33;
       for (const sl of this.slots.values()) if (sl.fig.headN && sl.fig.root.visible) for (const h of sl.fig.heads) headMiddle(sl.fig.headN, h.value);
     }
@@ -938,7 +929,7 @@ export class NearCrowd {
     this.stats.figures = n;
     this.stats.last = performance.now() - t0;
     this.stats.ms = smooth(this.stats.ms, this.stats.last, 0.1);
-    if (this.far) { this.far.end(); this.stats.far = this.far.stats.figures; this.stats.farMs = this.far.stats.ms; }
+    this.far.end(); this.stats.far = this.far.stats.figures;
   }
 
   // the figures in use: the crowd's (F false) or the fighters'
@@ -949,8 +940,7 @@ export class NearCrowd {
     const entry = this.entryFor(L);
     if (!entry) return false;
     if (!entry.tpl) { template(entry); return false; } // still loading: stays instanced for now
-    const tpl = this.lite ? entry.tpl.lite : entry.tpl;
-    if (!tpl) return false;
+    const tpl = entry.tpl;
     if (!tpl.unsent || tpl.unsent.length) { // (drawn as one of the crowd meanwhile)
       if (!this.sent) { this.sent = true; sendTextures(tpl, this.view.app?.renderer); }
       return false;
@@ -968,7 +958,7 @@ export class NearCrowd {
     const state = { pos: { x: c.s.pos.x, y: c.s.pos.y, z: c.s.pos.z } };
     for (const k of STATE_KEYS) state[k] = c.s[k];
     state.src = c.s.src;
-    this.slots.set(L, { fig, state, F: c.F, fedNow: false, stale: 0, leaving: false, dressed: false, d: c.d, t: 0, donor: c.donor || null, outT: 0, par: this.slots.size & 1 });
+    this.slots.set(L, { fig, state, F: c.F, fedNow: false, stale: 0, leaving: false, dressed: false, d: c.d, t: 0, donor: c.donor || null, outT: 0 });
     return true;
   }
   release(L) {
@@ -980,6 +970,7 @@ export class NearCrowd {
   }
   // the model a look gets: its sex, then its style, then a stable pick from its signature
   entryFor(L) {
+    if (L._tmp) return L._tmp.failed || this.isMe(L._tmp) ? null : L._tmp; // (whoever the lighter tier shows them as while their own model loads)
     // fitted when the look was made (its far figure is cut to match); the player's own outfit stays instanced
     if (L._vrm) return !L._vrm.failed && !this.isMe(L._vrm) ? L._vrm : null;
     if (L._vrm === null) return null;
@@ -992,7 +983,7 @@ export class NearCrowd {
     for (let i = 0; i < pool.length; i++) { r -= ws[i]; if (r <= 0) { pick = pool[i]; break; } }
     return (L._vrm = pick);
   }
-  clear() { for (const L of [...this.slots.keys()]) this.release(L); this.far?.clear(); }
+  clear() { for (const L of [...this.slots.keys()]) this.release(L); this.far.clear(); }
 }
 const byD = (a, b) => a.d - b.d;
 const SEAT_LEGS = [['leftUpperLeg', 1.52, 1.7, -0.3], ['rightUpperLeg', 1.52, 1.55, 0.3], ['leftLowerLeg', -1.5, -2.3, 0], ['rightLowerLeg', -1.5, -2.2, 0], ['leftFoot', 0.05, 0.6, 0], ['rightFoot', 0.05, 0.6, 0]];

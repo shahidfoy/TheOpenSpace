@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { StreetShadow, GroundShade } from './streetShadows.js';
 import { lean } from './lean.js';
 import { dropTowers, smoothSteps } from './groundClean.js';
 import { PLATEAU_CREDIT } from '../data/plateau.js';
@@ -152,6 +153,14 @@ function sampleH(s, u, v) {
   const H = (ii, jj) => s.t.h[jj * (SEG + 1) + ii];
   return (H(i, j) * (1 - a) + H(i + 1, j) * a) * (1 - b) + (H(i, j + 1) * (1 - a) + H(i + 1, j + 1) * a) * b;
 }
+// how far the ground bends between the points of the part of a height source that is read (m, the most there is)
+function bendOf(s) {
+  const h = s.t.h, W = SEG + 1, c = (v) => Math.min(SEG - 1, Math.max(1, v));
+  const i0 = c(Math.floor(s.ox * SEG)), i1 = c(Math.ceil((s.ox + s.k) * SEG)), j0 = c(Math.floor(s.oy * SEG)), j1 = c(Math.ceil((s.oy + s.k) * SEG));
+  let m = 0;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * W + i; m = Math.max(m, Math.abs(h[k - 1] + h[k + 1] - 2 * h[k]), Math.abs(h[k - W] + h[k + W] - 2 * h[k])); }
+  return m;
+}
 // THE SHORE: at a natural coast or a beach the ground goes down to the sea and on under it (osmWorker.js shoreEase), on a
 // grid SUB times finer than the elevation's, in the cells the shoreline comes near. t.shore: per point of that grid, the
 // share the ground is drawn down (0..255) and how deep it lies (1/80 m); t.shoreCells: 1 for the cells drawn finely
@@ -202,6 +211,10 @@ function shoreH(t, i, j) {
   const k = (j * SN + i) * 2, p = t.shore[k] / 255, g = p < 1 ? gridH(t.h, i / SUB, j / SUB) : 0;
   return g * (1 - p) + p * (SHORE_Y - t.shore[k + 1] / 80);
 }
+// a download that failed is tried again, twice, a little later each time
+async function again(f) {
+  for (let k = 0; ; k++) { try { return await f(); } catch (e) { if (k === 2 || /^40[34]$/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 700 * 3 ** k)); } }
+}
 async function fetchBitmap(url) {
   const r = await fetch(url, { mode: 'cors' });
   if (!r.ok) throw new Error(r.status);
@@ -238,12 +251,12 @@ function demRaw(z, x, y) {
   const key = `${z}/${x}/${y}`;
   let p = DEM.get(key);
   if (!p) {
-    p = fetchBitmap(TERRAIN(z, x, y)).then((bmp) => inTurn(() => {
+    p = again(() => fetchBitmap(TERRAIN(z, x, y))).then((bmp) => inTurn(() => {
       hg.drawImage(bmp, 0, 0);
       const d = hg.getImageData(0, 0, 256, 256).data, H = new Float32Array(256 * 256);
       for (let k = 0; k < H.length; k++) H[k] = d[k * 4] * 256 + d[k * 4 + 1] + d[k * 4 + 2] / 256 - 32768;
       return H;
-    })).catch(() => null);
+    })).catch(() => { DEM.delete(key); return null; }); // (asked for afresh the next time)
     DEM.set(key, p);
     if (DEM.size > 160) DEM.delete(DEM.keys().next().value); // (the oldest)
   } else { DEM.delete(key); DEM.set(key, p); }
@@ -286,7 +299,7 @@ const cg = cc.getContext('2d', { willReadFrequently: true }); // (the imagery's 
 async function loadTile(t) {
   inflight++;
   const tz = Math.min(t.z, 14); // terrain tiles stop at z15; z14 is plenty
-  const img = fetchBitmap(IMAGERY(t.z, t.x, t.y)).then((bmp) => {
+  const img = t.tex ? null : fetchBitmap(IMAGERY(t.z, t.x, t.y)).then((bmp) => {
     const tex = new THREE.Texture(bmp);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
@@ -300,6 +313,8 @@ async function loadTile(t) {
   t.loaded = true;
   t.version = (t.version || 0) + 1;
   inflight--;
+  // (no heights: the ground there would lie on a far coarser tile's for good, off the streets. Once more in a while)
+  if (!t.h && (t.tries = (t.tries || 0) + 1) < 6) setTimeout(() => { if (CACHE.get(t.key) === t && !t.h) queue.push(t); }, 4000 * t.tries);
 }
 function pump() {
   queue.sort((a, b) => b.prio - a.prio);
@@ -380,7 +395,7 @@ const TERRAIN_FRAG = /* glsl */ `
 #include <shadowmap_pars_fragment>
 uniform sampler2D uCover; uniform vec4 uUrbanXf; uniform vec3 uSunTint; uniform vec2 uClime;
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
-uniform vec4 uHole; uniform vec4 uZone; uniform vec4 uCut; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
+uniform vec4 uHole; uniform vec4 uZoneM; uniform vec4 uCutM; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect; uniform float uWaterCut; uniform vec4 uWaterXf;
 ${AIR_GLSL}
@@ -394,8 +409,8 @@ ${CLOUD_LIB}
 varying vec2 vUv; varying vec2 vMerc; varying vec2 vGeo; varying float vWater; varying vec3 vN; varying vec3 vW; varying float vDist;
 void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
-  if (vMerc.x > uZone.x && vMerc.x < uZone.z && vMerc.y > uZone.y && vMerc.y < uZone.w) discard; // a PLATEAU zone's own ground draws here
-  if (vMerc.x > uCut.x && vMerc.x < uCut.z && vMerc.y > uCut.y && vMerc.y < uCut.w) discard; // and its expressway's open cut
+  if (vW.x > uZoneM.x && vW.x < uZoneM.z && vW.z > uZoneM.y && vW.z < uZoneM.w) discard; // a PLATEAU zone's own ground draws here
+  if (vW.x > uCutM.x && vW.x < uCutM.z && vW.z > uCutM.y && vW.z < uCutM.w) discard; // and its expressway's open cut
   // the OSM water areas round you (rivers, docks and lakes the elevation data is too coarse to show) are water too
   float wat = vWater, osmWat = 0.0, wShore = 90.0, wetSand = 0.0, bed = 0.0;
   // (looked up through the tile's own coordinates: the whole world's in one float is only good to a couple of metres)
@@ -639,14 +654,9 @@ export class EarthView {
     this.sunSprite = glowSprite(0xfff2d8, 420, 3);
     this.scene.add(this.sunSprite);
     this.sun = new THREE.DirectionalLight(0xfff4e6, 3);
-    // crisp cel shadows around you when you're down in the streets (buildings, props, people, cars)
-    this.sun.shadow.mapSize.setScalar(this.app.quality === 'mobile' || this.app.quality === 'low' ? 1024 : 2048);
-    Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 1400 });
-    this.sun.shadow.bias = -0.0004;
-    // pushed out along the surface's normal by over a texel of the map (220 m over 2048: ~11 cm), or the flat street
-    // shadows itself in a speckle under a low sun, which crawls as the map follows you: the road's paint, the tactile
-    // strip and the crossings seemed to fizz in and out as you walked
-    this.sun.shadow.normalBias = (220 / this.sun.shadow.mapSize.x) * 1.3;
+    // crisp cel shadows around you when you're down in the streets (buildings, props, people, cars): streetShadows.js
+    this.sun.shadow = new StreetShadow(this.app.quality, this.sun);
+    this.groundShade = new GroundShade(this.scene);
     this.scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0x8fb6ff, 0x2a2a28, 0.5);
     this.streetAmb = new THREE.Color(); this.streetRim = 0.8;
@@ -695,7 +705,7 @@ export class EarthView {
     this.meshes = new Map();
     this.levelMats = [];
     this.clime = { value: new THREE.Vector2(1, 2000) }; // how green this climate's yards and verges are 0..1, and its snow line (m)
-    this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) }, uCut: { value: new THREE.Vector4(2, 2, 2, 2) } }; // (shared by every level: plateau.js sets it)
+    this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) }, uCut: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: { value: new THREE.Vector4(1, 1, 0, 0) }, uCutM: { value: new THREE.Vector4(1, 1, 0, 0) } }; // (shared by every level: plateau.js sets it)
     this.globalTex = planetTexture('earth');
     this.lightsTex = planetTexture('earth_night');
     this.future = new FutureEarth(this);
@@ -919,7 +929,7 @@ export class EarthView {
   levelMat(i) {
     if (this.levelMats[i]) return this.levelMats[i];
     const u = {
-      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZone: this.terrainUniforms.uZone, uCut: this.terrainUniforms.uCut, uSun: { value: new THREE.Vector3(0, 1, 0) },
+      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: this.terrainUniforms.uZoneM, uCutM: this.terrainUniforms.uCutM, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uCover: { value: this.osm.urban.cover }, uSunTint: this.osm.U.uSunTint, ...this.airU, uClime: this.clime, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uWaterCut: this.water.cut, ...this.water.shared, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
@@ -975,7 +985,9 @@ export class EarthView {
     // flanks) its few big flat facets ride hundreds of metres above the real slope, and with the finer level's
     // hole cut out of them they hang in the air as a flat grey slab. Until the tile's own heights arrive it sits
     // lower by about that error (the finer tiles' skirts hide the step)
-    const sink = hs && hs.k < 1 ? Math.min(400, (size / hs.k / SEG) * 0.15) : 0;
+    // (by no more than that ground bends, though: on a city's gentle slopes the whole share dropped it 9 to 18 m under the
+    // streets, which stood in the air until the tile's own heights came)
+    const sink = hs && hs.k < 1 ? Math.min(400, (size / hs.k / SEG) * 0.15, bendOf(hs) * 1.5) : 0;
     const plateau = t.z >= 11 && this.osm?.plateau?.overlaps({ s: latOfRow(t.y + 1, n), n: latOfRow(t.y, n), w: lonOfCol(ux, n), e: lonOfCol(ux + 1, n) }) ? this.osm.plateau : null;
     const eased = t.shore && t.h ? t.shoreCells : null;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -1130,7 +1142,8 @@ export class EarthView {
   updateTiles() {
     const agl = Math.max(200, this.pos.y - (this.groundHeight() || 0));
     const latC = Math.cos(this.info.lat * D2R);
-    const zc = THREE.MathUtils.clamp(Math.floor(Math.log2((40075016 * latC) / (agl * 2.2))), 5, 14);
+    // (the finest one up to where the streets round you go to their wide ring: they lie on its heights)
+    const zc = agl < 4000 ? 14 : THREE.MathUtils.clamp(Math.floor(Math.log2((40075016 * latC) / (agl * 2.2))), 5, 14);
     const levels = [zc, zc - 2, zc - 4].map((z) => Math.max(1, z));
     const K = this.app.quality === 'mobile' ? 1 : KR;
     const want = new Set();
@@ -1295,7 +1308,9 @@ export class EarthView {
     return p ?? this.terrainHeight(lat, lon, raw);
   }
   terrainHeight(lat = this.info.lat, lon = this.info.lon, raw = false) {
-    for (let z = this.zc || 10; z >= 1; z--) {
+    // (from the finest there is, as heightZoom counts it, not from the level drawn at your height: a street laid while you
+    // were high up took the coarse ground's heights and was marked as laid on the finest, and stayed metres off it)
+    for (let z = 14; z >= 1; z--) {
       const [fx, fy] = tileXY(lat, lon, z);
       const t = CACHE.get(`${z}/${Math.floor(fx) % 2 ** z}/${Math.floor(fy)}`);
       if (!t?.h) continue;
@@ -1364,8 +1379,7 @@ export class EarthView {
   // (a change in the light count recompiles the street's shaders), only at street level at night, not on LOW.
   // the quality setting changed (Settings): the shadow map's size, the street's traffic and crowd
   applyQuality() {
-    const s = this.app.quality === 'mobile' || this.app.quality === 'low' ? 1024 : 2048;
-    if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.mapSize.setScalar(s); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.sun.shadow.normalBias = (220 / s) * 1.3; }
+    this.sun.shadow.setQuality(this.app.quality);
     this.life?.setQuality(this.app.quality);
   }
 
@@ -1566,7 +1580,9 @@ export class EarthView {
     const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.air.active ? this.air.pos : this.ride.active ? this.ride.eye : this.pos;
     const aglNow = this.pos.y - (gh || 0);
     this.sun.castShadow = L.y > (this.streetLevel ? 0.004 : 0.02) && (this.walk.active || this.drive.active || this.air.active || this.ride.active || aglNow < 400);
-    this.sun.target.position.set(Math.round(focus.x), Math.round(focus.y), Math.round(focus.z));
+    // (their middle a little way ahead of you: the ground behind the camera needs none)
+    const eye = this.camera.matrixWorld.elements, ahead = -8 / (Math.hypot(eye[8], eye[10]) || 1);
+    this.sun.target.position.set(Math.round(focus.x + eye[8] * ahead * low), Math.round(focus.y), Math.round(focus.z + eye[10] * ahead * low));
     this.sun.position.copy(L).multiplyScalar(700).add(this.sun.target.position);
     // live weather: rain / snow / lightning around you; under a rain deck the light goes flat and grey
     const wxNow = this.updateWeather(dt, fwd, day);
@@ -1657,6 +1673,7 @@ export class EarthView {
     this.lampLights(dt, night * low);
     if (low > 0.5) (this.nightLights ||= new NightLights(this)).update(dt, night);
     this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
+    this.groundShade.update(this, focus, low > 0.5); // (once everyone has taken their step)
     for (const lu of this.levelMats) {
       if (!lu) continue;
       lu.uTime.value = this.time;

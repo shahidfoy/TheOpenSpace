@@ -1,4 +1,4 @@
-import { fitTextures } from '../lean.js';
+import { fitTextures, lean } from '../lean.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -6,6 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { propMaterial, glossyMaterial } from '../osm/osmShaders.js';
+import { drawPano, carPaintMaterial, carTexMaterial, carGlassMaterial, carFarMaterial, carLampMaterial, carDriverMaterial, setDriverSheet, FAR_GLASS } from '../osm/shading/gloss.js';
 import { boatModel, setBoatLook } from '../water/boats.js';
 
 // THE HERO VEHICLES (kit: ...) are modelled in Blender (blender/build_vehicles.py → public/models/vehicles.glb) to
@@ -127,6 +128,7 @@ function hangGlider(spec) {
 function trueWheel(w) {
   const all = [...Object.entries(w.kinds).flatMap(([k, l]) => l.map((g) => ({ kind: k, g }))), ...Object.entries(w.tex).flatMap(([k, t]) => t.list.map((g) => ({ kind: k, g, mat: t.mat })))];
   if (!all.length) return;
+  rightSideOut(all.map((P) => P.g));
   const pieces = all.flatMap((P) => splitParts(P.g).map((c) => ({ ...P, ...c })));
   const tyre = pieces.reduce((a, b) => (b.round && b.rmax > (a?.rmax || 0) ? b : a), null);
   if (!tyre) return;
@@ -152,6 +154,34 @@ function trueWheel(w) {
   w.box.makeEmpty();
   for (const g of spin) { g.computeBoundingBox(); w.box.union(g.boundingBox); }
   w.still = still.length ? still.map((c) => ({ kind: c.kind, geo: c.geo, mat: c.mat || null })) : null;
+}
+
+// A WHEEL INSIDE OUT. A model's left wheels are often its right ones mirrored, and the New York taxi's were mirrored
+// without turning their triangles over: from outside you looked through the tyre and rim at their far side, in shreds.
+// The tyre is a closed ring, so the volume its triangles close in comes out negative then: every part of that wheel is
+// turned over (and its normals, where they point in too). Rims and discs are open shells, the tyre answers for them.
+function rightSideOut(geos) {
+  let R = 0, share = 0;
+  for (const g of geos) {
+    const p = g.attributes.position.array;
+    let vol = 0, all = 0, r = 0;
+    for (let i = 0; i + 8 < p.length; i += 9) {
+      const t = p[i] * (p[i + 4] * p[i + 8] - p[i + 5] * p[i + 7]) + p[i + 1] * (p[i + 5] * p[i + 6] - p[i + 3] * p[i + 8]) + p[i + 2] * (p[i + 3] * p[i + 7] - p[i + 4] * p[i + 6]);
+      vol += t; all += Math.abs(t); r = Math.max(r, Math.hypot(p[i + 1], p[i + 2]));
+    }
+    if (r > R) { R = r; share = vol / (all || 1); }
+  }
+  if (share > -0.9) return;
+  for (const g of geos) {
+    const p = g.attributes.position.array, n = g.attributes.normal?.array;
+    let agree = 0;
+    if (n) for (let i = 0; i + 8 < p.length; i += 9) {
+      const ux = p[i + 3] - p[i], uy = p[i + 4] - p[i + 1], uz = p[i + 5] - p[i + 2], vx = p[i + 6] - p[i], vy = p[i + 7] - p[i + 1], vz = p[i + 8] - p[i + 2];
+      agree += n[i] * (uy * vz - uz * vy) + n[i + 1] * (uz * vx - ux * vz) + n[i + 2] * (ux * vy - uy * vx);
+    }
+    for (const a of Object.values(g.attributes)) for (let i = 0, k = a.itemSize, d = a.array; i + 2 < a.count; i += 3) for (let c = 0; c < k; c++) { const t = d[(i + 1) * k + c]; d[(i + 1) * k + c] = d[(i + 2) * k + c]; d[(i + 2) * k + c] = t; }
+    if (agree > 0) for (let i = 0; i < n.length; i++) n[i] = -n[i];
+  }
 }
 
 // a non-indexed geometry's connected parts (triangles sharing a corner, to the millimetre), each with how it sits
@@ -262,8 +292,9 @@ export function setVehicleLook(U, ramp) { look = { U, ramp }; setBoatLook(U, ram
 
 // light colours (linear, glowing) and the materials shared by every kit vehicle
 export const LIGHT_KEYS = ['head', 'brake', 'rev', 'indL', 'indR', 'beaconR', 'beaconB', 'sign'];
-const LIGHT_EMIT = { head: [1, 0.93, 0.8], brake: [1, 0.04, 0.03], rev: [1, 1, 1], indL: [1, 0.45, 0.02], indR: [1, 0.45, 0.02], beaconR: [1, 0.05, 0.08], beaconB: [0.08, 0.25, 1], sign: [1, 0.8, 0.3] };
-const toon = (opts, name) => (look ? propMaterial(look.U, look.ramp, { vertexColors: true, ...opts }, name) : Object.assign(new THREE.MeshToonMaterial({ vertexColors: true, ...opts }), { name }));
+const LIGHT_EMIT = { head: [1, 0.93, 0.8], brake: [1, 0.04, 0.03], rev: [1, 1, 1], indL: [1, 0.45, 0.02], indR: [1, 0.45, 0.02], beaconR: [1, 0.05, 0.08], beaconB: [0.08, 0.25, 1], sign: [0.66, 0.5, 0.18] };
+// (solid: a car doesn't dissolve in dots when you stand beside it, only things the camera may pass through do)
+const toon = (opts, name) => (look ? propMaterial(look.U, look.ramp, { vertexColors: true, solid: true, ...opts }, name) : Object.assign(new THREE.MeshToonMaterial({ vertexColors: true, ...opts }), { name }));
 let baseMat = null;
 const sharedBase = () => baseMat || (baseMat = toon({}, 'veh-base'));
 
@@ -291,12 +322,78 @@ function toFloat(a) {
 // files built front to -z by mistake (their front door and windscreen were at -z): turned the other way here, so a
 // rebuild without the original download isn't needed. The Erga city bus drove along backwards.
 const BUILT_BACKWARDS = new Set(['erga']);
+// a real car whose windows came under another name: which of its parts are glass
+const GLASS_PARTS = { crownvic: ['S_trim_0'], ae86: ['base_6'], rx7: ['S_trim_4'] };
+// … and which part is the bodywork, where the build script took it for chrome, black trim or a plain part: half the sports
+// cars had no lacquer at all, and could not be repainted
+const PAINT_PART = { r34: 'base_0', nsx: 'S_chrome_0', rx7: 'S_chrome_3', p930: 'S_trim_3', mx5: 'base_0', wrx: 'base_8', fc: 'S_chrome_1', s14: 'S_chrome_0', challenger: 'S_trim_8', model3: 'base_0' };
+// the triangles of a part that sit up among the windows (a see-through textured part: windows, but also lamp covers)
+const splitHigh = (g, y) => split(g, (cx, cy) => cy > y);
+// a part in two: the triangles whose middle passes the test, and the rest (null: none)
+function split(g, test) {
+  const p = g.attributes.position, pick = (hi) => {
+    const t = [];
+    for (let i = 0; i < p.count; i += 3) { let x = 0, y = 0, z = 0; for (let k = i; k < i + 3; k++) { x += p.getX(k) / 3; y += p.getY(k) / 3; z += p.getZ(k) / 3; } if (test(x, y, z) === hi) t.push(i, i + 1, i + 2); }
+    if (!t.length) return null;
+    const o = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(g.attributes)) { const n = a.itemSize, d = new Float32Array(t.length * n); t.forEach((v, i) => { for (let c = 0; c < n; c++) d[i * n + c] = a.array[v * n + c]; }); o.setAttribute(k, new THREE.BufferAttribute(d, n)); }
+    return o;
+  };
+  return [pick(true), pick(false)];
+}
+// the cabin behind a car's windows (osm/shading/gloss.js looks into it): the box its glass stands round, where the
+// windows begin, and where whoever drives sits
+function cabinOf(T, turned) {
+  const g = T.surf.glass, H = T.box.max.y;
+  // (the bus is one picture: its windows are found by their colour, and its cabin is measured here)
+  if (!g) return T.size.z > 9 && T.tex.length ? { a: new THREE.Vector3(-1.2, 0.75, T.box.min.z + 0.12), b: new THREE.Vector3(1.2, H - 0.35, T.box.max.z - 0.15), belt: 1.02, scale: 1, seat: new THREE.Vector3(0.68, 1.0, T.box.min.z + 1), lit: 1, panes: true } : null;
+  const p = g.attributes.position, xs = [], ys = [], zs = [];
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > H * (H > 1.75 ? 0.5 : 0.6)) { xs.push(Math.abs(p.getX(i))); ys.push(p.getY(i)); zs.push(p.getZ(i)); }
+  if (xs.length < 12) return null;
+  const at = (l, q) => l.sort((a, b) => a - b)[Math.floor((l.length - 1) * q)];
+  const x = at(xs, 0.96), belt = at(ys, 0.06), top = Math.min(H - 0.03, at(ys, 0.99) + 0.03), z0 = at(zs, 0.01), z1 = Math.max(at(zs, 0.99), z0 + 1), tall = H > 1.75;
+  const hip = tall ? belt - 0.3 : Math.max(belt - 0.45, top - 0.98);
+  // (the file's seat is on the wrong side once the car is turned round; a big vehicle's driver sits right up at the front)
+  const side = Math.sign(T.seat?.x || 1) * (turned ? -1 : 1);
+  return { a: new THREE.Vector3(-x, belt - 0.45, z0), b: new THREE.Vector3(x, top, z1), belt, scale: Math.min(1, (top - 0.02 - hip) / 0.94),
+    seat: new THREE.Vector3(side * Math.min(H > 2.4 ? 0.72 : 0.37, x * 0.52), hip, z0 + (tall ? 0.85 : Math.min(1.3, (z1 - z0) * 0.5))) };
+}
+// WHICH PARTS ARE LAMPS. The build script guessed by place and colour, and took white grilles and badges for headlamps (a
+// whole number plate's width blazed at night), while the real lamps sat behind covers that are opaque here. The middle
+// of the nose becomes chrome; the clear covers at the front corners are the headlamps; a red speck in the middle of the
+// tail is no brake light (addMissingLamps sees to it).
+function sortLamps(parts, roof) {
+  const tint = (g, v) => { g.attributes.color.array.fill(v); return g; };
+  const add = (k, g, v) => { if (g) (parts[k] ||= []).push(tint(g, v)); };
+  const both = (list, test) => { const a = [], b = []; for (const g of list) { const [x, y] = split(g, test); if (x) a.push(x); if (y) b.push(y); } return [a, b]; };
+  if (parts.head) {
+    const [mid, side] = both(parts.head, (x) => Math.abs(x) < 0.34);
+    for (const g of mid) add('S_chrome', g, 0.22);
+    if (side.length) parts.head = side; else delete parts.head;
+  }
+  if (parts.brake && !both(parts.brake, (x) => Math.abs(x) > 0.34)[0].length) { for (const g of parts.brake) add('base', g, 0.1); delete parts.brake; }
+  if (parts.S_glass) {
+    // (black trim that takes in the windows: what sits lower stays trim)
+    const [win, black] = both(parts.S_glass.filter((g) => g.userData.trim), (x, y) => y > roof * 0.6);
+    if (black.length) (parts.S_trim ||= []).push(...black);
+    parts.S_glass = [...parts.S_glass.filter((g) => !g.userData.trim), ...win];
+    let z0 = 1e9, z1 = -1e9;
+    for (const g of parts.S_glass) { g.computeBoundingBox(); z0 = Math.min(z0, g.boundingBox.min.z); z1 = Math.max(z1, g.boundingBox.max.z); }
+    const low = (y) => y < roof * 0.6 && y > roof * 0.25, noBrake = !parts.brake;
+    const [front, rest] = both(parts.S_glass, (x, y, z) => low(y) && z < -1.45 && z < z0 + 0.7 && Math.abs(x) > 0.3);
+    const [rear, glass] = noBrake ? both(rest, (x, y, z) => low(y) && z > 1.45 && z > z1 - 0.4 && Math.abs(x) > 0.3) : [[], rest];
+    for (const g of front) add('head', g, 0.55);
+    for (const g of rear) { add('brake', g, 0.2); const c = g.attributes.color.array; for (let i = 0; i < c.length; i += 3) c[i + 1] = c[i + 2] = 0.01; }
+    if (glass.length) parts.S_glass = glass; else delete parts.S_glass;
+  }
+}
 function convertKit(scene) {
   scene.updateMatrixWorld(true);
   const out = {}, half = new THREE.Matrix4().makeRotationY(Math.PI), none = new THREE.Matrix4(), m = new THREE.Matrix4(), inv = new THREE.Matrix4();
   let turn = half;
+  let glassy = null, body = null;
   const prep = (o, M) => {
-    const mat0 = Array.isArray(o.material) ? o.material[0] : o.material, mn = mat0?.name || '';
+    const mat0 = Array.isArray(o.material) ? o.material[0] : o.material, named = mat0?.name || '', mn = glassy?.includes(named) ? 'S_glass' : body ? (named === body ? 'T_paint' : named.startsWith('T_') ? 'base_paint' : named) : named;
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     // compressed files (meshopt) store positions, normals and UVs as small normalised integers: back to floats before
     // anything moves them (a transform written into an Int16 attribute clamps it to ±1)
@@ -320,11 +417,13 @@ function convertKit(scene) {
     const n = g.attributes.position.count, c = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    if (glassy?.includes(named)) g.userData.trim = true;
     return { kind, g };
   };
   for (const root of scene.children) {
     if (!root.name.startsWith('asset_')) continue;
     turn = BUILT_BACKWARDS.has(root.name.slice(6)) ? none : half;
+    glassy = GLASS_PARTS[root.name.slice(6)] || null; body = PAINT_PART[root.name.slice(6)] || null;
     inv.copy(root.matrixWorld).invert();
     const parts = {}, wheels = new Map(), texParts = {};
     let paintCol = null;
@@ -352,11 +451,22 @@ function convertKit(scene) {
     });
     const T = { lights: {}, anchors: {}, wheels: [], rotors: [], seat, surf: {}, tex: [], paintCol };
     const box = new THREE.Box3();
+    const roof = Math.max(...[...Object.values(texParts).flatMap((t) => t.list), ...Object.values(parts).flat()].map((g) => { g.computeBoundingBox(); return g.boundingBox.max.y; }));
     for (const { mat, list } of Object.values(texParts)) {
-      const g = mergeGeometries(list);
+      let g = mergeGeometries(list);
+      if (mat.transparent) { // (windows drawn as a see-through picture: glass like any other)
+        const [hi, lo] = splitHigh(g, roof * 0.62);
+        if (hi) {
+          hi.deleteAttribute('uv'); hi.setAttribute('color', new THREE.BufferAttribute(new Float32Array(hi.attributes.position.count * 3).fill(0.06), 3));
+          (parts.S_glass ||= []).push(hi);
+          if (!lo) { hi.computeBoundingBox(); continue; }
+          g = lo;
+        }
+      }
       g.computeBoundingBox(); box.union(g.boundingBox);
       T.tex.push({ geo: g, mat });
     }
+    if (wheels.size >= 3) sortLamps(parts, roof);
     for (const [k, list] of Object.entries(parts)) {
       const g = mergeGeometries(list);
       g.computeBoundingBox(); box.union(g.boundingBox);
@@ -388,7 +498,10 @@ function convertKit(scene) {
     }
     T.size = box.getSize(new THREE.Vector3());
     T.box = box.clone();
-    if (T.wheels.length >= 3) addMissingLamps(T); // (cars, vans, buses and trucks: bikes have their own)
+    T.cab = T.wheels.length >= 3 ? cabinOf(T, turn === half) : null;
+    T.open = root.name === 'asset_mx5';
+    if (T.wheels.length >= 3) addMissingLamps(T);
+    if (T.anchors.brake && root.name === 'asset_r34') T.anchors.brake.forEach((p, i) => p.set(i ? 0.64 : -0.64, 0.8, p.z)); // (its four round lamps are in its picture) // (cars, vans, buses and trucks: bikes have their own)
     out[root.name.slice(6)] = T;
   }
   return out;
@@ -401,7 +514,7 @@ function convertKit(scene) {
 // own lamps rather than floating behind it.
 function addMissingLamps(T) {
   const b = T.box, H = b.max.y - b.min.y, W = b.max.x - b.min.x, Lz = b.max.z - b.min.z, big = H > 2.4;
-  const y = b.min.y + (big ? 0.6 : Math.min(0.72, H * 0.45));
+  let y = b.min.y + (big ? 0.6 : Math.min(0.72, H * 0.45));
   // the body's skin: every non-wheel vertex (sampled), paint, plain, glossy and textured parts alike
   const pts = [];
   const take = (g) => { const p = g?.attributes?.position; if (!p) return; const step = Math.max(1, Math.floor(p.count / 6000)); for (let i = 0; i < p.count; i += step) pts.push(p.getX(i), p.getY(i), p.getZ(i)); };
@@ -411,7 +524,7 @@ function addMissingLamps(T) {
     let xMax = 0;
     for (let i = 0; i < pts.length; i += 3) if (Math.abs(pts[i + 1] - y) < band && (end > 0 ? pts[i + 2] > zCut : pts[i + 2] < zCut)) xMax = Math.max(xMax, Math.abs(pts[i]));
     if (!xMax) xMax = W / 2;
-    const x = Math.max(0.2, xMax - (big ? 0.3 : 0.2));
+    const x = Math.max(0.2, xMax - (big ? 0.3 : 0.27));
     let z = end > 0 ? -1e9 : 1e9;
     for (let i = 0; i < pts.length; i += 3) if (Math.abs(Math.abs(pts[i]) - x) < 0.12 && Math.abs(pts[i + 1] - y) < band) z = end > 0 ? Math.max(z, pts[i + 2]) : Math.min(z, pts[i + 2]);
     if (Math.abs(z) > 1e8) z = end > 0 ? b.max.z : b.min.z;
@@ -420,7 +533,7 @@ function addMissingLamps(T) {
   const lamp = (key, end, w, h) => {
     if (T.lights[key]) return;
     const { x, z } = fit(end);
-    const geos = [-x, x].map((px) => new THREE.BoxGeometry(w, h, 0.04).toNonIndexed().translate(px, y, z - end * 0.012));
+    const geos = [-x, x].map((px) => new THREE.BoxGeometry(w, h, big ? 0.04 : 0.1).toNonIndexed().rotateY(big ? 0 : -Math.sign(px) * end * -0.16).translate(px, y, z - end * (big ? 0.012 : 0.05)));
     const g = mergeGeometries(geos);
     for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
     T.lights[key] = g;
@@ -428,7 +541,8 @@ function addMissingLamps(T) {
     T.anchors[key] = [-x, x].map((px) => new THREE.Vector3(px, y, z + end * 0.01));
   };
   lamp('head', -1, big ? 0.36 : 0.26, big ? 0.2 : 0.1);
-  lamp('brake', 1, big ? 0.2 : 0.22, big ? 0.3 : 0.09);
+  if (!big) y = b.min.y + Math.min(0.85, H * 0.56); // (tail lamps sit higher than headlamps, over the bumper)
+  lamp('brake', 1, big ? 0.2 : 0.17, big ? 0.3 : 0.07);
 }
 
 // ---------------------------------------------------------------- the detailed bodies
@@ -495,8 +609,8 @@ function fitBody(scene, H, T) {
 }
 
 // ---------------------------------------------------------------- glossy car surfaces
-// The environment they reflect: a small sky / street panorama redrawn from the live sky colours (and, at night, the
-// city's lights along the horizon), turned into a PMREM map every few seconds by the view (updateCarEnv).
+// The environment they reflect: a small panorama of the sky and street round you, drawn by the graphics chip from the live
+// sky and the real lights near you (osm/shading/gloss.js), and turned into a PMREM map for chrome and trim (updateCarEnv).
 const SURF = {
   glass: { roughness: 0.04, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6 },
   chrome: { roughness: 0.14, metalness: 1.0, envMapIntensity: 1.3 },
@@ -507,7 +621,7 @@ const surfMats = new Map(), paints = new Set();
 let carEnv = null;
 function surfMat(k) {
   if (!surfMats.has(k)) {
-    const m = look ? glossyMaterial(look.U, { vertexColors: true, ...(SURF[k] || SURF.trim) }, 'veh-' + k) : new THREE.MeshStandardMaterial({ vertexColors: true });
+    const m = look ? k === 'far' ? carFarMaterial(look.U) : glossyMaterial(look.U, { vertexColors: true, ...(SURF[k] || SURF.trim) }, 'veh-' + k) : new THREE.MeshStandardMaterial({ vertexColors: true });
     m.envMap = carEnv;
     surfMats.set(k, m);
   }
@@ -515,13 +629,17 @@ function surfMat(k) {
 }
 // a real car's textured part (badges, lamps, grilles, wheels, liveries): physically based like the glossy surfaces,
 // reflecting the same environment, its own maps and colour kept (one material per source material, shared by every car)
-const texMats = new WeakMap();
-function texMat(src) {
+const texMats = new WeakMap(), bodyMats = new WeakMap();
+function texMat(src, body = false) {
+  if (body && look) { // (the bodywork: lacquered whatever its file says of its roughness)
+    if (!bodyMats.has(src)) { const m = carTexMaterial(look.U, { map: src.map, color: src.color, roughness: Math.max(0.2, src.roughness ?? 0.5), metalness: Math.min(0.3, src.metalness ?? 0), normalMap: src.normalMap, emissive: src.emissive, emissiveMap: src.emissiveMap, transparent: src.transparent || src.opacity < 0.98, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side }, null, true); m.envMap = carEnv; bodyMats.set(src, m); paints.add(m); }
+    return bodyMats.get(src);
+  }
   if (!texMats.has(src)) {
     const glassy = src.transparent || src.opacity < 0.98;
-    const m = look ? glossyMaterial(look.U, { map: src.map, color: src.color, roughness: Math.max(0.12, src.roughness ?? 0.5), metalness: src.metalness ?? 0,
+    const m = look ? carTexMaterial(look.U, { map: src.map, color: src.color, roughness: Math.max(0.12, src.roughness ?? 0.5), metalness: src.metalness ?? 0,
       roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap, normalMap: src.normalMap, emissive: src.emissive, emissiveMap: src.emissiveMap,
-      transparent: glassy, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side, envMapIntensity: 0.9 }, 'veh-tex') : src;
+      transparent: glassy, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side }) : src;
     m.envMap = carEnv;
     texMats.set(src, m);
     surfMats.set('tex' + surfMats.size, m); // (so the environment updates reach it)
@@ -529,49 +647,36 @@ function texMat(src) {
   return texMats.get(src);
 }
 function carPaint(color) {
-  const m = look ? glossyMaterial(look.U, { color, roughness: 0.32, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.1 }, 'veh-gloss-paint')
-    : new THREE.MeshStandardMaterial({ color });
+  const m = look ? carPaintMaterial(look.U, color) : new THREE.MeshStandardMaterial({ color });
   m.envMap = carEnv;
   paints.add(m);
   return m;
 }
-let envAt = -1e9, envSig = '', pmrem = null, envCanvas = null;
+// drawn again when the sky has changed, when you have gone 25 m, or when other lights are near you; at most every 2.5 s
+let envAt = -1e9, envSig = '', pmrem = null, envRt = null;
+const envPos = new THREE.Vector3(1e9, 0, 0);
 export function updateCarEnv(renderer, U, now) {
   if (!U || now - envAt < 2.5) return;
-  const zen = U.uSkyZ.value, hor = U.uSkyH.value, night = U.uNight.value;
-  const sig = [zen.r, zen.g, zen.b, hor.r, hor.g, hor.b, night].map((v) => v.toFixed(2)).join();
-  if (sig === envSig && carEnv) return;
-  envAt = now; envSig = sig;
-  envCanvas ||= document.createElement('canvas');
-  const c = envCanvas; c.width = 256; c.height = 128;
-  const x = c.getContext('2d'), css = (col, k = 1) => `rgb(${Math.min(255, col.r * k * 255) | 0},${Math.min(255, col.g * k * 255) | 0},${Math.min(255, col.b * k * 255) | 0})`;
-  const sky = x.createLinearGradient(0, 0, 0, 64);
-  sky.addColorStop(0, css(zen, 1.2)); sky.addColorStop(1, css(hor, 1.25));
-  x.fillStyle = sky; x.fillRect(0, 0, 256, 64);
-  // the street below the horizon: dark asphalt, buildings standing on the horizon
-  const gnd = x.createLinearGradient(0, 64, 0, 128);
-  gnd.addColorStop(0, css(hor, 0.45)); gnd.addColorStop(1, 'rgb(18,18,22)');
-  x.fillStyle = gnd; x.fillRect(0, 64, 256, 64);
-  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 40; i++) {
-    const w = 3 + rnd() * 8, h = 6 + rnd() * 26, bx = rnd() * 256;
-    x.fillStyle = css(hor, 0.35 + rnd() * 0.15); x.fillRect(bx, 64 - h, w, h);
-    if (night > 0.3) for (let k = 0; k < h / 3; k++) if (rnd() < 0.45) {
-      const hue = rnd(); x.fillStyle = hue < 0.6 ? 'rgb(255,190,120)' : hue < 0.8 ? 'rgb(120,220,255)' : 'rgb(255,90,180)';
-      x.globalAlpha = night; x.fillRect(bx + rnd() * w, 64 - h + k * 3, 1.2, 1.2); x.globalAlpha = 1;
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const zen = U.uSkyZ.value, hor = U.uSkyH.value, night = U.uNight.value, cam = U.uCam.value;
+  const sig = [zen.r, zen.g, zen.b, hor.r, hor.g, hor.b, night].map((v) => v.toFixed(2)).join() + (night > 0.3 ? U.uNeonN?.value : '');
+  if (sig === envSig && carEnv && envPos.distanceToSquared(cam) < 625) return;
+  envAt = now; envSig = sig; envPos.copy(cam);
   pmrem ||= new THREE.PMREMGenerator(renderer);
-  const rt = pmrem.fromEquirectangular(tex);
-  tex.dispose();
-  const old = carEnv;
-  carEnv = rt.texture;
+  envRt = pmrem.fromEquirectangular(drawPano(renderer, U, lean()), envRt); // (into the same target each time: no material has to be told)
+  if (carEnv === envRt.texture) return;
+  carEnv = envRt.texture;
   for (const m of surfMats.values()) m.envMap = carEnv;
   for (const m of paints) m.envMap = carEnv;
-  old?.dispose();
+}
+
+// WHO IS DRIVING. The people of public/cars/drivers.webp, in its order (two to a row): the ones you can play, then the
+// crowd's. rig.setDriver(id) puts one at the wheel (one who isn't there: Kuro), rig.setDriver(null) empties the seat.
+// Traffic is driven by the grown-ups among them (from tbb on), never by someone you might be playing with.
+const DRIVERS = ['emo', 'rachael', 'remi', 'ao', 'clara', 'm9', 'akane', 'himari', 'nemesia', 'tsunoko', 'jiangshi', 'tbb', 'actor5', 'actor3', 'yesterday', 'blue', 'shamu', 'distil', 'kalgang', 'haku'], PASSERBY = 11;
+let sheet = null, sitGeo = null;
+function driverSheet() {
+  sheet ||= new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}cars/drivers.webp`, (t) => setDriverSheet(t), undefined, () => {});
+  sheet.flipY = false; sheet.colorSpace = THREE.SRGBColorSpace; sheet.generateMipmaps = false; sheet.minFilter = THREE.LinearFilter;
 }
 
 function kitInstance(T, spec, hq = null) {
@@ -586,12 +691,29 @@ function kitInstance(T, spec, hq = null) {
     if (T.base) add(T.base, sharedBase(), inner);
     const glossy = Object.keys(T.surf || {}).length > 0; // a detailed car: physically based paint and surfaces
     if (T.paint) { rig.paint = glossy ? carPaint(spec.color) : toon({ color: spec.color }, 'veh-paint'); add(T.paint, rig.paint, inner); }
-    for (const [k, g] of Object.entries(T.surf || {})) add(g, surfMat(k), inner, k !== 'glass');
-    for (const P of T.tex || []) add(P.geo, texMat(P.mat), inner);
+    for (const [k, g] of Object.entries(T.surf || {})) {
+      if (k !== 'glass' || !look || !T.cab) { add(g, surfMat(k), inner, k !== 'glass'); continue; }
+      driverSheet();
+      const m = carGlassMaterial(look.U, T.cab), who = (f) => (f == null ? -1 : Math.max(0, DRIVERS.indexOf(f)));
+      m.cab.uDrv.value = PASSERBY + Math.floor(Math.random() * (DRIVERS.length - PASSERBY));
+      rig.setDriver = (f) => { m.cab.uDrv.value = who(f); };
+      if (T.open) { // (no roof to look in under: whoever drives also sits there in the open)
+        const at = T.cab.seat, s = T.cab.scale, d = new THREE.Mesh(sitGeo ||= new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), carDriverMaterial(look.U, m.cab));
+        d.position.copy(at); d.scale.setScalar(s); d.name = 'driver'; inner.add(d); rig.sitter = d;
+      }
+      add(g, m, inner, false);
+    }
+    for (const P of T.tex || []) {
+      if (!T.cab?.panes || !look) { add(P.geo, texMat(P.mat, T.wheels.length >= 3), inner); continue; }
+      driverSheet();
+      T.bus ||= carTexMaterial(look.U, { map: P.mat.map, color: P.mat.color, roughness: 0.4, metalness: 0, side: P.mat.side }, T.cab); // (one for every bus)
+      T.bus.cab.uDrv.value = 14; paints.add(T.bus); T.bus.envMap = carEnv;
+      add(P.geo, T.bus, inner);
+    }
   }
   for (const [k, g] of Object.entries(T.lights)) {
-    const mat = toon({ emissive: new THREE.Color(...(LIGHT_EMIT[k] || [1, 1, 1])), emissiveIntensity: 0, ...(T.synth?.has(k) ? { color: 0x1c1c1e } : {}) }, 'veh-light');
-    rig.lights[k] = mat;
+    const mat = toon({ side: THREE.DoubleSide, emissive: new THREE.Color(...(LIGHT_EMIT[k] || [1, 1, 1])), emissiveIntensity: 0, ...(T.synth?.has(k) ? { color: k === 'brake' ? 0x4a0808 : 0x1c1c1e } : {}) }, 'veh-light');
+    rig.lights[k] = /^(head|brake)$/.test(k) && look ? carLampMaterial(mat, T.anchors[k], T.size.y > 2.4) : mat;
     add(g, mat, inner, false);
   }
   T.wheels.forEach((w, i) => {
@@ -656,13 +778,15 @@ function farLod(T, root, rig, inner) {
   if (!T.far) {
     const geos = [], m = new THREE.Matrix4(), toInner = inner.matrixWorld.clone().invert();
     root.traverse((o) => {
-      if (!o.isMesh || lamps.has(o.material) || o.material === rig.paint) return;
+      if (!o.isMesh || lamps.has(o.material) || o.material === rig.paint || o === rig.sitter) return;
       const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, n = src.attributes.position.count;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', src.attributes.position.clone());
       g.setAttribute('normal', src.attributes.normal ? src.attributes.normal.clone() : new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       const col = new Float32Array(n * 3), mc = o.material.vertexColors ? (o.material.color || new THREE.Color(1, 1, 1)) : avgColor(o.material), vc = o.material.vertexColors && src.attributes.color;
+      const pane = o.material.name === 'veh-glass2';
       for (let i = 0; i < n; i++) {
+        if (pane) { col.set(FAR_GLASS, i * 3); continue; }
         col[i * 3] = mc.r * (vc ? vc.getX(i) : 1); col[i * 3 + 1] = mc.g * (vc ? vc.getY(i) : 1); col[i * 3 + 2] = mc.b * (vc ? vc.getZ(i) : 1);
       }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));

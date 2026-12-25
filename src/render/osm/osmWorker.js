@@ -6,6 +6,7 @@ import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
+import { PLATEAU_GAPS } from '../../data/plateauGaps.js';
 import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
 
 // Decodes one OpenStreetMap vector tile (OpenMapTiles schema, served by OpenFreeMap) into flat geometry
@@ -327,7 +328,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       let cx = 0, cz = 0, c = 0;
       for (const r of rings) for (const q of r) { cx += q.x * k; cz += q.y * k; c++; }
       const q = inSkip(cx / (c || 1), cz / (c || 1));
-      if (q) { for (const poly of polys) leave(q, poly[0]); continue; }
+      if (q && q[4] !== 'box') { for (const poly of polys) leave(q, poly[0]); continue; }
     }
     for (const poly of polys) {
       const outer = poly[0];
@@ -335,7 +336,8 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       for (const q of outer) { cx += q.x; cy += q.y; }
       cx /= outer.length; cy /= outer.length;
       const q = skip.length && inSkip(cx * k, cy * k);
-      if (q) { leave(q, outer); continue; }
+      // (in a zone's box: kept where the survey has nothing at all, every corner of it)
+      if (q && !(q[5] && q[5](cx * k, cy * k) && outer.every((v) => q[5](v.x * k, v.y * k)))) { leave(q, outer); continue; }
       if (cx < 0 || cx >= EXT || cy < 0 || cy >= EXT) continue; // the tile that owns the centroid draws it
       const area = Math.abs(ringArea(outer)) * k * k / 2;
       const hash = ((f * 2654435761) ^ (cx * 73856093) ^ (cy * 19349663)) >>> 0;
@@ -370,6 +372,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
         || (asia && (style === 2 || style === 3 || (style === 1 && h < 45)) && REGION_WALLS.asia)
         || (style === 7 && !region.fr && (region.south ? REGION_WALLS.south7 : REGION_WALLS.north7)) || WALLS[style];
       let c = hexRGB(ch ? ch.colour : p.colour);
+      if (c && style === 6 && c[2] > c[0] * 1.08) c = null; // (brick is never blue: that was the colour of its glass, or of nothing)
       if (c) c = lin(c.map((v) => v * 0.8 + 0.2)); // OSM colour, lifted into the pastel range
       else c = pal[(ch ? ch.hash : hash) % pal.length]; // (all of one church in one stone)
       const P = [];
@@ -3217,6 +3220,18 @@ async function template() {
   return (tileURL = j.tiles[0]);
 }
 
+// is tile point (x, z) where a zone's survey has nothing (outside its square too)? (plateauGaps.js)
+const gapBits = {};
+function gapsOf(id, x0, z0, x1, z1) {
+  const G = PLATEAU_GAPS[id];
+  if (!G) return null;
+  const B = (gapBits[id] ||= Uint8Array.from(atob(G.bits), (c) => c.charCodeAt(0)));
+  return (x, z) => {
+    if (x < x0 || x > x1 || z < z0 || z > z1) return true;
+    const i = Math.min(G.n - 1, Math.floor(((x - x0) / (x1 - x0)) * G.n)), j = Math.min(G.n - 1, Math.floor(((z - z0) / (z1 - z0)) * G.n)), k = j * G.n + i;
+    return (B[k >> 3] >> (k & 7) & 1) === 1;
+  };
+}
 self.onmessage = async (e) => {
   const { id, z, x, y, S } = e.data;
   try {
@@ -3283,7 +3298,7 @@ self.onmessage = async (e) => {
     const mercY = (lat) => { const s2 = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y; };
     for (const Z of PLATEAU_ZONES) {
       const B = zoneBox(Z), x0 = ((B.w + 180) / 360) * N - x, x1 = ((B.e + 180) / 360) * N - x, z0 = mercY(B.n), z1 = mercY(B.s);
-      if (x1 > 0 && x0 < 1 && z1 > 0 && z0 < 1) skip.push([x0 * S, z0 * S, x1 * S, z1 * S, 'box']);
+      if (x1 > 0 && x0 < 1 && z1 > 0 && z0 < 1) skip.push([x0 * S, z0 * S, x1 * S, z1 * S, 'box', gapsOf(Z.id, x0 * S, z0 * S, x1 * S, z1 * S)]);
     }
     const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, streetIndex(vt.layers.transportation, S), worship, quiet) : null;
     const b = B?.out || null;

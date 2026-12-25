@@ -19,6 +19,7 @@ import { WideFeed } from './wideScreens.js';
 import { PasteUps } from './pasteUps.js';
 import { Signs } from './signs.js';
 import { LightPools } from './lightPools.js';
+import { latOfRow, lonOfCol } from './osmLayer.js';
 
 // PLATEAU ZONES IN THE STREET (see src/data/plateau.js): the real city from Japan MLIT's surveyed 3D models, packed
 // by scripts/plateau/build-<id>.mjs. Per zone: 16 chunks of buildings (drawn by the map's own facade shader, so
@@ -54,6 +55,50 @@ const GROUND = new THREE.Color(0xb9b3a8).convertSRGBToLinear(), ASPHALT = new TH
 // The open ground of the survey (plazas, forecourts, lots: no road surface, no building on it) re-levelled from the
 // paved surfaces round it alone. The converter filled it from everything near, building bases too, so it could sit a
 // step below the pavement beside it; now it rises to meet the pavement and eases across between the kerbs round it.
+// (first, the expressway's deck out of it: over the last 60 m to the square's west edge the survey has no street under
+// it, so the converter took the deck itself, 11 m up, for the street. The open ground was filled up to it in a hill, and
+// the blend past the edge carried that on into the city outside. xw: expressway.json)
+function deckOffGround(G, xw) {
+  const { n, cell, half, min, H, M } = G, gone = [], out = new Uint8Array(n * n);
+  for (const L of xw?.lines || []) {
+    const S = L.s, g = S.map((q) => (q[9] > -900 ? q[9] : q[11] > -900 ? q[11] : q[12]));
+    S.forEach((q, i) => {
+      let u = g[i];
+      for (let d = 1; !(u > -900) && d < 40; d++) u = g[i - d] > -900 ? g[i - d] : g[i + d] ?? -999;
+      const at = (x, z) => { const a = Math.floor((x + half) / cell), b = Math.floor((z + half) / cell); return a < 0 || b < 0 || a >= n || b >= n ? -1 : b * n + a; };
+      const c = at(q[0], q[2]);
+      if (!(u > -900) || q[1] < u + 4 || c < 0 || min + H[c] / 100 < u + 3) return; // (the street is there under it)
+      (G.wasAt ||= []).push([q[0], q[2]]);
+      const R = (q[6] - q[5]) / 2 + 10;
+      for (let x = q[0] - R; x <= q[0] + R; x += cell) for (let z = q[2] - R; z <= q[2] + R; z += cell) {
+        const k = at(x, z);
+        if (k >= 0 && !out[k] && M[k] === 1 && min + H[k] / 100 > u + 0.8 && Math.hypot(x - q[0], z - q[2]) < R) { out[k] = 1; gone.push(k); }
+      }
+    });
+  }
+  if (!gone.length) return;
+  // the open ground within 110 m of it, filled again from what is left: outward from it, then smoothed
+  const T = Math.round(110 / cell), todo = [];
+  for (const k of gone) M[k] = 0;
+  const near = new Uint8Array(n * n);
+  let f = gone.slice(); for (const k of f) near[k] = 1;
+  for (let p = 0; p < T && f.length; p++) { const nx = []; for (const k of f) { const i = k % n; for (const q of [i ? k - 1 : -1, i < n - 1 ? k + 1 : -1, k - n, k + n]) if (q >= 0 && q < n * n && !near[q] && !M[q]) { near[q] = 1; nx.push(q); } } f = nx; }
+  const h = Float32Array.from(H), set = new Uint8Array(n * n).fill(1);
+  for (let k = 0; k < n * n; k++) if (near[k]) { set[k] = 0; todo.push(k); }
+  const nb = (k) => { const i = k % n; return [i ? k - 1 : -1, i < n - 1 ? k + 1 : -1, k - n, k + n].filter((q) => q >= 0 && q < n * n); };
+  for (let left = todo; left.length;) {
+    const put = [], rest = [];
+    for (const k of left) { let t = 0, c = 0; for (const q of nb(k)) if (set[q]) { t += h[q]; c++; } if (c) put.push([k, t / c]); else rest.push(k); }
+    if (!put.length) break;
+    for (const [k, v] of put) { h[k] = v; set[k] = 1; }
+    left = rest;
+  }
+  for (let it = 0; it < 60; it++) for (const k of todo) { const N = nb(k); let t = 0; for (const q of N) t += h[q]; h[k] = t / N.length; }
+  for (const k of todo) H[k] = Math.round(h[k]);
+  // (the places it was, and 6 m round them: the survey's road surfaces slope down there from the deck to the street)
+  const was = (G.wasDeck = new Uint8Array(n * n)), r = Math.ceil(6 / cell);
+  for (const k of gone) { const i = k % n, j = (k - i) / n; for (let b = Math.max(0, j - r); b <= Math.min(n - 1, j + r); b++) for (let a = Math.max(0, i - r); a <= Math.min(n - 1, i + r); a++) was[b * n + a] = 1; }
+}
 function levelOpenGround(G) {
   const { n, H, M } = G, open = (k) => M[k] === 0;
   const h = new Float32Array(n * n), fixed = new Uint8Array(n * n);
@@ -125,7 +170,16 @@ function surveyCover(G) {
 }
 // the streets' heights along the zone's four edges: from the paved cells of its outermost rows alone, the gaps between
 // them taken from what stands there, smoothed over ~25 m. Returns (x, z) on the edge → height
-function edgeProfile({ n, cell, half, min, H, M }) {
+// (and where the expressway goes under the street at the edge, the street over it, not its trench: that was read as the
+// street, and drew the land outside down after it by up to 5 m)
+function edgeProfile({ n, cell, half, min, H, M }, xw) {
+  const cuts = [];
+  for (const L of xw?.lines || []) for (const q of L.s) {
+    if (Math.abs(q[0]) < half - 40 && Math.abs(q[2]) < half - 40) continue;
+    const g = [q[11], q[12]].filter((v) => v > -900);
+    if (g.length && q[1] < Math.min(...g) - 1.5) cuts.push([q[0], q[2], (q[6] - q[5]) / 2 + 20, g.reduce((a, b) => a + b) / g.length]);
+  }
+  const street = (x, z) => { let b = null, bd = 1e9; for (const c of cuts) { const d = Math.hypot(x - c[0], z - c[1]); if (d < c[2] && d < bd) { bd = d; b = c[3]; } } return b; };
   const side = (R, at) => {
     // (each place's height and how much it counts: a street's in full, a building's foot or bare ground hardly)
     const v = new Float64Array(n), w = new Float64Array(n), out = new Float64Array(n);
@@ -134,6 +188,8 @@ function edgeProfile({ n, cell, half, min, H, M }) {
       w[i] = 0.06;
       for (let d = 0; d < 6; d++) if ((M[at(i, d)] & 3) === 1) { k = at(i, d); w[i] = 1; break; }
       v[i] = min + H[k] / 100;
+      const e = at(i, 0), y = cuts.length ? street((e % n + 0.5) * cell - half, (Math.floor(e / n) + 0.5) * cell - half) : null;
+      if (y != null) { v[i] = y; w[i] = 1; }
     }
     for (let i = 0; i < n; i++) {
       let s = 0, t = 0;
@@ -153,7 +209,9 @@ function edgeProfile({ n, cell, half, min, H, M }) {
     const w = (dz + 0.01) / (dx + dz + 0.02);
     return a * w + b * (1 - w);
   };
-  return (x, z, out) => { const k = Math.min(1, Math.max(0, (out - 15) / 150)), t = k * k * (3 - 2 * k), a = val(all[0], x, z); return t ? a + (val(all[1], x, z) - a) * t : a; };
+  const f = (x, z, out) => { const k = Math.min(1, Math.max(0, (out - 15) / 150)), t = k * k * (3 - 2 * k), a = val(all[0], x, z); return t ? a + (val(all[1], x, z) - a) * t : a; };
+  f.cut = (x, z) => cuts.length > 0 && street(x, z) != null;
+  return f;
 }
 
 const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere();
@@ -265,6 +323,14 @@ export class Plateau {
       if (cut) { const [x0, s0, x1, s1] = cut.express.hole, cl2 = Math.cos(cut.Z.lat * D2R), lo = (x) => cut.Z.lon + x / (111195 * cl2), la = (s) => cut.Z.lat - s / 111195; uc.value.set((lo(x0) + 180) / 360, m(la(s0)), (lo(x1) + 180) / 360, m(la(s1))); }
       else uc.value.set(2, 2, 2, 2);
     }
+    // (the same two in the scene's own metres, which is what the shader cuts by: a map coordinate in 32 bits is good to
+    // 2.4 m, and the ground's edge frayed into specks along the zone's border)
+    const T = this.view.terrainUniforms, um = T?.uZoneM, cm = T?.uCutM;
+    if (um) {
+      const Z = this.zones.find((q) => q.B === hole), p = Z?.group.position, h = Z?.Z.half;
+      if (Z) um.value.set(p.x - h, p.z - h, p.x + h, p.z + h); else um.value.set(1, 1, 0, 0);
+      if (cut) { const [a, b, c, d] = cut.express.hole, q = cut.group.position; cm.value.set(q.x + a, q.z + b, q.x + c, q.z + d); } else cm.value.set(1, 1, 0, 0);
+    }
     if (u) {
       if (hole) { u.value.set((hole.w + 180) / 360, m(hole.n), (hole.e + 180) / 360, m(hole.s)); }
       else u.value.set(2, 2, 2, 2);
@@ -281,13 +347,14 @@ export class Plateau {
       z.open = new Map((meta.open || []).map(([i, j, y]) => [i * 65536 + j, y]));
       for (const c of (meta.rail || '').split(' ')) { if (!c) continue; const [i, j, y] = c.split(',').map(Number), k = i * 65536 + j; z.open.set(k, Math.max(y, z.open.get(k) ?? -Infinity)); } // (and over the railway: the station's hall)
       z.ground = await unpack(base + 'ground.bin', true);
-      levelOpenGround(z.ground);
       z.levels = new Map();
       const xw = await fetch(base + 'expressway.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      deckOffGround(z.ground, xw);
+      levelOpenGround(z.ground);
       if (xw) z.express = new Expressway(xw, (x, s) => this.field(z, x, s), this.mats, this.view.app?.quality, z.Z.half);
       if (z.express) this.streetOverTunnel(z);
       surveyCover(z.ground);
-      z.edge = edgeProfile(z.ground);
+      z.edge = edgeProfile(z.ground, xw);
       z.group = new THREE.Group();
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
@@ -556,12 +623,32 @@ export class Plateau {
         geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd || new Float32Array((M.pos.length / 3) * 2), 2));
         geo.setAttribute('aShop', new THREE.BufferAttribute(shopWalls(M), 4));
       }
+      if (M.kind === 'road' && z.ground.wasDeck) { // (a ramp of nothing, from the expressway's deck down to the street under it)
+        const G = z.ground, P = M.pos, I = M.idx, keep = [];
+        const up = (v) => {
+          const x = P[v * 3], s = P[v * 3 + 2], i = Math.floor((x + G.half) / G.cell), j = Math.floor((s + G.half) / G.cell);
+          return i >= 0 && j >= 0 && i < G.n && j < G.n && G.wasDeck[j * G.n + i] === 1 && P[v * 3 + 1] > this.field(z, x, s) + 1.2;
+        };
+        const deck = (v) => { const y = z.express?.deckAt(P[v * 3], P[v * 3 + 2], 3); return y != null && Math.abs(P[v * 3 + 1] - y) < 0.7; }; // (the deck's own surface stays)
+        for (let t = 0; t < I.length; t += 3) {
+          const a = I[t], b = I[t + 1], c = I[t + 2];
+          if ((!up(a) && !up(b) && !up(c)) || (deck(a) && deck(b) && deck(c))) keep.push(a, b, c);
+        }
+        if (keep.length < I.length) M.idx = Uint32Array.from(keep);
+      }
       geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
       geo.computeBoundingSphere();
       if (M.kind === 'struct') this.structure(z, M, geo);
       if (z.express && M.kind === 'prop') { // (the survey's bare sign boards and posts up on the expressway: it has its own)
         const P = M.pos, I = M.idx, keep = [];
-        for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 1.5); if (y == null || P[v + 1] < y - 0.4) keep.push(I[t], I[t + 1], I[t + 2]); }
+        // (and a blank board as tall as the viaduct, stood across the street where the survey runs out of it)
+        const blank = (a, b, c) => {
+          if (!z.ground.wasAt) return false;
+          const q = [a, b, c].map((k) => P[k * 3 + 1]);
+          return Math.max(...q) - Math.min(...q) > 5 && Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 2] - P[b * 3 + 2]) + Math.hypot(P[a * 3] - P[c * 3], P[a * 3 + 2] - P[c * 3 + 2]) > 4
+            && z.ground.wasAt.some(([x, s]) => (P[a * 3] - x) ** 2 + (P[a * 3 + 2] - s) ** 2 < 120 * 120) && !!(z.boards ||= []).push([a, b, c].flatMap((k) => [0, 1, 2].map((e) => Math.round(P[k * 3 + e]))));
+        };
+        for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 1.5); if ((y == null || P[v + 1] < y - 0.4) && !blank(I[t], I[t + 1], I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]); }
         geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(keep), 1));
         M.idx = geo.index.array;
       }
@@ -932,13 +1019,21 @@ export class Plateau {
   // the median gap between the terrain and the zone's ground round its edge: the zone's lift
   align(z) {
     const T = (la, lo) => this.view.terrainHeight(la, lo, true);
+    let fine = 0;
     const d = [], half = z.Z.half * 0.97, cl = Math.cos(z.Z.lat * D2R);
     for (let k = 0; k < 48; k++) {
       const a = (k / 48) * Math.PI * 2, x = Math.max(-half, Math.min(half, Math.cos(a) * half * 1.4)), s = Math.max(-half, Math.min(half, Math.sin(a) * half * 1.4));
-      const t = T(z.Z.lat - s / 111195, z.Z.lon + x / (111195 * cl));
-      if (t != null) d.push(t - this.field(z, x, s));
+      const la = z.Z.lat - s / 111195, lo = z.Z.lon + x / (111195 * cl), t = T(la, lo);
+      if (t == null) continue;
+      d.push(t - this.field(z, x, s));
+      if (this.view.heightZoom(la, lo) >= 14) fine++;
     }
     if (d.length < 24) return;
+    // (once measured on the finest ground all the way round, that's that. Measured again and again on whatever was there, it
+    // moved each time you went off and came back, by metres, and the ground round the zone with it at once: the streets
+    // there, built again one tile at a time, lay under it for minutes)
+    if (z.sure) return;
+    z.sure = fine === d.length && fine >= 48;
     d.sort((a, b) => a - b);
     const off = d[d.length >> 1];
     if (z.off != null && Math.abs(off - z.off) < 0.3) return;
@@ -946,7 +1041,8 @@ export class Plateau {
     z.off = off;
     z.origin = null;
     // the map tiles and the terrain drape again on the zone's ground (and the blend round it)
-    for (const t of this.layer.tiles.values()) if (t.mesh) t.hz = -1;
+    // (those it reaches: every other tile was built again for nothing, and these waited for them)
+    for (const t of this.layer.tiles.values()) if (t.mesh && this.overlaps({ s: latOfRow(t.y + 1), n: latOfRow(t.y), w: lonOfCol(t.x), e: lonOfCol(t.x + 1) })) t.hz = -1;
     // (and the one being built just now, begun on the old ground: it kept it, Shibuya station's passages standing in the street)
     if (this.layer.building) this.layer.building.stale = true;
     const pad = (MAX_BAND + 100) / 111195;
@@ -996,7 +1092,7 @@ export class Plateau {
       let f = this.field(z, ex, es) + z.off;
       // outside, away from the edge the streets' own heights along it carry on, smooth: the grid holds the buildings'
       // foundations too, metres off the street beside them, and drawn out over the band those made ridges across it
-      if (out > 0 && z.edge) { const k = Math.min(1, out / 22); f += (z.edge(ex, es, out) + z.off - f) * k * k * (3 - 2 * k); }
+      if (out > 0 && z.edge) { const k = z.edge.cut(ex, es) ? 1 : Math.min(1, out / 22); f += (z.edge(ex, es, out) + z.off - f) * k * k * (3 - 2 * k); }
       if (out <= 0) {
         if (!sink) return f;
         const inside = Math.min(half - Math.abs(x), half - Math.abs(s)), k = Math.max(0, Math.min(1, inside / 30));

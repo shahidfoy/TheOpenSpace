@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { VrmChar, CHARACTERS, lookKey } from './chars/vrmChar.js';
 import { StreetParkour, insidePoly } from './osm/streetParkour.js';
 import { HumanSword } from './chars/katana.js';
+import { Stances } from './chars/stances.js';
+import { Arrivals, Composer } from './vistas.js';
 import { SwordFx } from './mech/swordFx.js';
 import { worldOfHeight } from './chars/bullets.js';
 import { carBodies, carHit } from './osm/carBodies.js';
@@ -24,6 +26,15 @@ export const ROLES = {
   emo: { role: 'BREAKER', col: '#ffb020', dmg: 1.32, daze: 0.85, line: 'Move.', assist: 'My turn.' },
 };
 export const SWAP_CD = 1.2;
+// WHERE YOU STAND IN THE PICTURE. true: left of the middle and head to foot, the camera at chest height looking a little up,
+// so the street's far end is beside you and not behind your back. false: in the middle and closer, as it was. Fights, a
+// target locked on, a phone held upright, the water and the passages under the street have the old framing either way.
+export const OFF_CENTRE = true;
+// (side: how far right of you the camera goes, per metre of its distance; far: its distance against the zoom's own; high: the
+// height it circles, a share of yours; down: how much lower it flies than the zoomed-in camera, rad; up: how far above that
+// height it aims, per metre of distance)
+const WIDE = { side: 0.205, far: 1.22, high: 0.7, down: 0.1, up: 0.1 };
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3();
 
 export class EarthWalk {
@@ -34,6 +45,9 @@ export class EarthWalk {
     this.cols = []; this.colT = 0;
     this.camYaw = 0; this.camPitch = 0.1; this.camDist = 3.0;
     this.loading = null;
+    this.wideK = OFF_CENTRE ? 1 : 0; this.side = 0;
+    this.arrivals = new Arrivals(view); this.composer = new Composer(view);
+    this.compose = true; // (false: the camera never turns by itself; for taking pictures)
   }
 
   // the squad, the leader (the wardrobe's pick) first
@@ -84,6 +98,7 @@ export class EarthWalk {
     this.sword?.dispose();
     this.sword = c.katana ? new HumanSword(c, this.fx, this.view.scene) : null;
     if (this.sword) {
+      this.sword.stance = new Stances(c, this.view); this.sword.gun.visible = false;
       this.sword.flashCb = (col, a) => this.view.fight?.fx('flash', { col, a });
       this.sword.punchCb = (k) => { this.punch = Math.max(this.punch || 0, k); this.view.fight?.fx('punch', { k }); };
       this.sword.stopCb = (t) => { if (this.view.fight) this.view.fight.hitStop(t); else this.sword.hitstop = Math.max(this.sword.hitstop, t); };
@@ -197,6 +212,7 @@ export class EarthWalk {
       pdt = S.update(pdt, { ...I, rage: 0 }, P, fight ? fight.targets(P) : [], true);
       this.fx.update(dt);
     }
+    if (S?.stance) S.stance.P = P;
     // locked on: the camera swings round behind you to hold the target
     if (I.lookX || I.lookY) this.lookT = 0; else this.lookT = (this.lookT || 0) + dt;
     const foe = fight?.lock || (fight && this.framed(P, fight));
@@ -230,7 +246,6 @@ export class EarthWalk {
 
     // camera: orbit behind, pulled in front of buildings, kept above the ground
     const head = _v.copy(P.pos); head.y += P.H * 0.88;
-    const dir = _d.set(Math.sin(this.camYaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
     // (fine steps, and a clear margin round the camera itself so the near plane never slices into a wall it slides along)
     // (a building opened over a road, b.open: below the opening it is not there)
     const cars = this.view.osm?.rail?.trains?.carsNear(head.x, head.z) || [];
@@ -239,28 +254,97 @@ export class EarthWalk {
     // (on a platform inside the station's own building, which the survey has in a dozen pieces: they are no walls to the
     // camera there. It sat in your head)
     const hall = this.view.osm?.rail?.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.1) != null && this.cols.some((b) => within(b, head.x, head.y, head.z));
-    const solid = (x, y, z) => (cars.length && inCar(x, y, z)) || (!hall && this.cols.some((b) => b.kind !== 'rail' && within(b, x, y, z)));
-    const clear = (s) => { const x = head.x + dir.x * s, y = head.y + dir.y * s, z = head.z + dir.z * s; return !solid(x, y, z) && !solid(x + 0.22, y, z) && !solid(x - 0.22, y, z) && !solid(x, y, z + 0.22) && !solid(x, y, z - 0.22); };
+    // the framing: the old one in the middle, or off centre (OFF_CENTRE), eased from one to the other
+    const upright = camera.aspect < 1, plain = !OFF_CENTRE || upright || under || hall || swimming || !!foe || !!fight?.lock;
+    this.wideK = this.snap ? (plain ? 0 : 1) : THREE.MathUtils.clamp(this.wideK + (plain ? -dt : dt) * 1.7, 0, 1);
+    const wk = this.wideK * this.wideK * (3 - 2 * this.wideK), mix = (a, b, k) => a + (b - a) * k;
+    // an arrival (vistas.js) borrows the camera: low on the pavement, looking up. What is held down goes on; a new press ends it
+    const busy = under || hall || swimming || !!foe || !!fight?.lock || P.state !== 'ground' || !!S?.act;
+    const press = !!(I.attack || I.jump || I.dodge || I.heavy || I.spin || I.guard || I.launch || I.swap || I.squad || I.attackHold), stick = Math.hypot(I.move.x, I.move.y) > 0.3;
+    const touched = (press && !this.pressed) || (stick && !this.stuck) || Math.abs(I.lookX) + Math.abs(I.lookY) > 1.5;
+    this.pressed = press; this.stuck = stick;
     // a fight pulls the camera back a little, so you and the foes around you share the frame
-    const want0 = this.camDist + 1.1 * this.fightK * THREE.MathUtils.smoothstep(this.camDist, 1.8, 3.5);
-    let dist = want0;
-    for (let s = 0.4; s < dist + 0.15; s += 0.15) if (!clear(Math.min(s, dist))) { dist = Math.max(0.3, s - 0.2); break; }
-    const blocked = dist < want0 - 0.01;
-    const want = head.clone().addScaledVector(dir, dist);
+    const far0 = this.camDist + 1.1 * this.fightK * THREE.MathUtils.smoothstep(this.camDist, 1.8, 3.5);
+    const far1 = far0 * mix(1, WIDE.far, wk);
+    // only what the camera could reach is asked about, some of it many times over. Cars standing still are walls to it too
+    const reach = Math.max(far1, 4.1) + 2.2, near = (this.nearCols ||= []); near.length = 0;
+    const by = (b) => { if (b.kind !== 'rail' && head.x > b.min.x - reach && head.x < b.max.x + reach && head.z > b.min.z - reach && head.z < b.max.z + reach) near.push(b); };
+    if (!hall) this.cols.forEach(by);
+    for (const b of cars0) if (Math.abs(b.car.vel ? Math.hypot(b.car.vel.x, b.car.vel.z) : b.car.speed || 0) < 0.5 && !within(b, head.x, P.pos.y + 0.4, head.z)) by(b);
+    const solid = (x, y, z) => (cars.length && inCar(x, y, z)) || near.some((b) => within(b, x, y, z));
+    const open = (x, y, z, m) => !solid(x, y, z) && !solid(x + m, y, z) && !solid(x - m, y, z) && !solid(x, y, z + m) && !solid(x, y, z - m);
+    let pivY = P.pos.y + 0.8, pitch = 0;
+    // the camera's yaw; `side` metres to its right first, then `dist` back. out: how much of the side step is free;
+    // back: how far it can go from there
+    const camTo = (yaw) => _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    const out = (yaw, side) => { const c = Math.cos(yaw), s = -Math.sin(yaw), g = Math.sign(side), n = Math.abs(side); for (let d = 0.15; d < n + 0.15; d += 0.15) { const e = Math.min(d, n) * g; if (!open(P.pos.x + c * e, pivY, P.pos.z + s * e, 0.22)) return Math.max(0, d - 0.2) * g; } return side; };
+    const back = (yaw, side, far, m) => {
+      const d = camTo(yaw), x0 = P.pos.x + Math.cos(yaw) * side, z0 = P.pos.z - Math.sin(yaw) * side;
+      // (with your back to the wall there may be no room at all: it stays in your head, and you are not drawn)
+      for (let s = 0.1; s < far + 0.15; s += 0.15) { const t = Math.min(s, far); if (!open(x0 + d.x * t, pivY + d.y * t, z0 + d.z * t, m)) return Math.max(0.04, s - 0.2); }
+      return far;
+    };
+    const A = this.arrivals; A.camYaw = this.camYaw;
+    A.update(dt, P, busy, touched, upright || this.view.app?.quality === 'mobile', (y) => back(y, 0, 4.1, 0.3) / 4.1);
+    const ak = A.on ? A.k : 0;
+    const want0 = mix(far1, 4.1, ak);
+    pitch = mix(this.camPitch - WIDE.down * wk, 0, ak);
+    pivY = P.pos.y + mix(P.H * mix(0.88, WIDE.high, wk), A.on?.low ?? 0, ak);
+    // standing about: it turns to the best view (vistas.js), and any input gives it back
+    const idle = !touched && !press && !stick && !I.lookX && !I.lookY && (I.zoom || 1) === 1 && !busy && !S?.kit.gun && S?.held !== 'sword' && !A.on && !upright && this.compose;
+    if (!idle) this.composer.reset();
+    else {
+      const Y = P.pos.y;
+      this.camYaw = this.composer.update(dt, P, this.camYaw, false,
+        (x, y, z) => this.cols.some((b) => b.kind !== 'rail' && b.max.y > Y + 3 && within(b, x, y, z)), (yaw) => back(yaw, out(yaw, want0 * WIDE.side * wk), want0, 0.4) / want0);
+      if (this.composer.go) this.camPitch += (0.1 - this.camPitch) * Math.min(1, dt * 0.9);
+    }
+    const yaw = this.camYaw + (A.on ? wrap(A.yaw - this.camYaw) * ak : 0);
+    // a wall on that side: the camera slides across in front of it before it comes any closer
+    const wish = Math.min(want0 * WIDE.side * wk, 1.5);
+    if (wish < 0.02) this.sideTo = wish;
+    else if ((this.sideT = (this.sideT || 0) - dt) <= 0 || this.snap) {
+      this.sideT = 0.12;
+      let bs = -Infinity, bk = 1;
+      for (const k of [1, 0.45, 0, -0.5, -1]) {
+        const o = out(yaw, wish * k), s = Math.min(want0, back(yaw, o, want0, 0.4)) - Math.abs(k * wish - o) - (1 - k) * 0.35 + (k === this.sideK ? 0.3 : 0);
+        if (s > bs) { bs = s; bk = k; }
+      }
+      this.sideK = bk;
+    }
+    if (wish >= 0.02) this.sideTo = wish * (this.sideK ?? 1);
+    this.side = this.snap ? this.sideTo : this.side + (this.sideTo - this.side) * (1 - Math.exp(-dt * 5));
+    if (Math.abs(this.side) > 0.01) { const o = out(yaw, this.side); if (Math.abs(o) < Math.abs(this.side)) this.side = o; }
+    let sd = this.side, free = back(yaw, sd, want0, 0.22);
+    // (pulled in, the step aside shrinks with it, or you leave the picture)
+    if (Math.abs(sd) > 0.26 * free) { sd = Math.sign(sd) * 0.26 * free; free = Math.min(free, back(yaw, sd, free, 0.22)); }
+    // (squeezed right up behind you it climbs back to your head: from the chest it had your back for a view)
+    const close = (1 - THREE.MathUtils.smoothstep(free, 1.3, 2.7)) * Math.max(wk, ak), low = pivY;
+    if (close > 0) { pivY = mix(low, P.pos.y + P.H * 0.92, close); free = back(yaw, sd, Math.min(want0, free + 0.3), 0.22); }
+    const blocked = free < want0 - 0.01;
+    // in at once, out again at a walk: past a pole it does not pump
+    this.boom = this.snap || !(this.boom > 0) ? free : Math.min(free, this.boom + dt * (2.5 + want0 * 1.4));
+    const dist = this.boom, dir = camTo(yaw);
+    const piv = (this.piv ||= new THREE.Vector3()).set(P.pos.x + Math.cos(yaw) * sd, pivY, P.pos.z - Math.sin(yaw) * sd);
+    const want = piv.clone().addScaledVector(dir, dist);
     if (under) { // in a passage: the camera stays close, under its ceiling
-      want.copy(head).addScaledVector(dir, Math.min(dist, 2.4));
+      want.copy(piv).addScaledVector(dir, Math.min(dist, 2.4));
       want.y = THREE.MathUtils.clamp(want.y, P.pos.y + 0.5, P.pos.y + 2.9);
     } else { const R = this.view.cameraRoom(want.x, want.z, P.pos.y + 1); want.y = Math.min(Math.max(want.y, R.lo + 0.35), R.hi - 0.35); }
     const ws = this.view.water.surfaceAt(want.x, want.z); // (and never under the water)
     if (ws != null) want.y = Math.max(want.y, ws + 0.35);
     this.shakeOff ||= new THREE.Vector3();
     camera.position.sub(this.shakeOff); this.shakeOff.set(0, 0, 0);        // (last frame's shake comes off first)
-    if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * 14));
+    if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * mix(14, 22, ak)));
     // eased out, never in: when a wall cuts in the camera jumps to the safe distance at once (no frames inside it)
-    if (blocked && camera.position.distanceTo(head) > dist + 0.05) camera.position.sub(head).setLength(dist).add(head);
+    if (blocked && camera.position.distanceTo(piv) > dist + 0.05) camera.position.sub(piv).setLength(dist).add(piv);
+    // (and whatever it is still easing across, it never eases through a wall)
+    if (near.length && !open(camera.position.x, camera.position.y, camera.position.z, 0.12)) camera.position.copy(want);
     // frame like the references: aim a little above the head, so you stand just below the middle of the screen with
-    // the street ahead in view (less so when the camera is pulled in close or looks down from high)
-    const aim = _a.copy(head); aim.y += 0.3 * THREE.MathUtils.smoothstep(dist, 0.8, 2.4) * (1 - THREE.MathUtils.smoothstep(this.camPitch, 0.5, 1.1));
+    // the street ahead in view (less so when the camera is pulled in close or looks down from high). Off centre the aim is
+    // beside you and rises with the distance, which keeps your feet in the picture at any zoom
+    const aim = _a.copy(piv);
+    aim.y += mix(mix(0.3, WIDE.up * dist, wk) * THREE.MathUtils.smoothstep(dist, 0.8, 2.4) * (1 - THREE.MathUtils.smoothstep(this.camPitch, 0.5, 1.1)), Math.tan((A.on?.tilt || 0) * Math.PI / 180) * dist, ak);
     // the target's pull: the aim leans a quarter of the way toward the foe, so both stay in shot
     if (foe && this.fightK > 0) {
       const w = 0.25 * this.fightK * Math.min(1, 6 / Math.max(1, Math.hypot(foe.pos.x - head.x, foe.pos.z - head.z)));
@@ -273,8 +357,9 @@ export class EarthWalk {
     // (a heavy blow punches the lens in for a moment, in real time so it plays through the hit-stop)
     const rdt = this.view.fight ? dt / Math.max(0.03, this.view.fight.timeScale()) : dt;
     this.punch = Math.max(0, (this.punch || 0) - rdt * 4);
-    const fov = (camera.aspect < 1 ? 62 : 55) - this.punch * 6;
-    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, this.punch > 0 ? 1 : dt * 3); camera.updateProjectionMatrix(); }
+    const fov = mix(camera.aspect < 1 ? 62 : 55, A.on?.fov ?? 55, ak) - this.punch * 6;
+    if (ak > 0) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    else if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, this.punch > 0 ? 1 : dt * 3); camera.updateProjectionMatrix(); }
     // the shake: a kick along the blow, then a jitter that dies away
     const sk = S?.shake || 0;
     if (sk > 0) {
@@ -283,6 +368,7 @@ export class EarthWalk {
       camera.position.add(this.shakeOff);
     }
     camera.near = 0.08;
+    S?.foldScabbard(dt, solid);
     // squeezed against a wall the camera would sit inside your head: hide the body instead
     if (this.ch) this.ch.root.visible = camera.position.distanceTo(head) > 0.75;
   }
