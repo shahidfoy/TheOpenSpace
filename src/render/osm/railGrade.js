@@ -36,13 +36,13 @@ export function railGrade(lines, LV) {
     }
     for (let j = 1; j < o.v.length; j++) if (o.v[j] !== o.v[j - 1]) E.push([o.v[j - 1], o.v[j], o.s[j] - o.s[j - 1]]);
   }
-  if (!R.some((o) => o.bridge)) return;
+  if (!lines.some((o) => o.bridge)) return;
   for (const l of ends.values()) for (let i = 1; i < l.length; i++) for (let j = 0; j < i; j++) if (l[i][1] !== l[j][1] && (l[i][2] || l[j][2])) E.push([l[j][1], l[i][1], 0]); // (one that ends there joins what it ends on)
   const N = px.length, segs = new Map(), same = [], put = (o, i, r, k) => {
     const a = [o.x[i - 1], o.z[i - 1], o.x[i] - o.x[i - 1], o.z[i] - o.z[i - 1], o, i];
     for (let p = Math.floor((Math.min(o.x[i - 1], o.x[i]) - r) / C); p <= Math.floor((Math.max(o.x[i - 1], o.x[i]) + r) / C); p++) for (let q = Math.floor((Math.min(o.z[i - 1], o.z[i]) - r) / C); q <= Math.floor((Math.max(o.z[i - 1], o.z[i]) + r) / C); q++) { const kk = k + p + ',' + q, l = segs.get(kk); if (l) l.push(a); else segs.set(kk, [a]); }
   };
-  for (const o of X) for (let i = 1; i < o.x.length; i++) put(o, i, 0, 'x');
+  for (const o of X) { o.d = [0]; for (let i = 1; i < o.x.length; i++) { put(o, i, 0, 'x'); o.d.push(o.d[i - 1] + Math.hypot(o.x[i] - o.x[i - 1], o.z[i] - o.z[i - 1])); } }
   for (const o of R) for (let i = 1; i < o.x.length; i++) put(o, i, SIDE, 'r');
   // (two tiles' pieces of one track lie over each other for some metres past the edge between them: joined where either ends)
   for (const o of R) for (const e of [0, o.x.length - 1]) {
@@ -55,7 +55,7 @@ export function railGrade(lines, LV) {
       if (o.bridge && w.bridge) same.push([o, w]);
     }
   }
-  const need = new Float64Array(N), up = new Float64Array(N).fill(1e6), over = []; // over: [line, along it, half width, lower line, along that]
+  const need = new Float64Array(N), up = new Float64Array(N).fill(1e6), over = [], under = [], plain = []; // over: [line, along it, half width, lower line, along that]
   const hold = (o, s, w, y, A = need, f = Math.max) => { // (and the point before and after: no corner of it hangs lower)
     const n = o.s.length; let a = 0, b = n - 1;
     while (a < n - 1 && o.s[a + 1] <= s - w) a++; while (b > 0 && o.s[b - 1] >= s + w) b--;
@@ -69,10 +69,11 @@ export function railGrade(lines, LV) {
       const den = ex * a[3] - ez * a[2], L2 = Math.hypot(a[2], a[3]), sin = Math.abs(den) / (l * L2 || 1);
       if (sin < 0.12) continue;
       const t = ((a[0] - ax) * a[3] - (a[1] - az) * a[2]) / den, u = ((a[0] - ax) * ez - (a[1] - az) * ex) / den;
-      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+      if (t < -1e-3 || t > 1.001 || u < -1e-3 || u > 1.001) continue; // (often at a point they share)
       const s = o.d[i - 1] + t * l;
       if (!w.rail) {
-        if (!o.bridge && !w.bridge) { if (w.car) hold(o, s, 0, 0, up, Math.min); } // (a level crossing)
+        if (w.bridge && lev(w) > lev(o)) under.push([o, s, Math.min(40, (w.hw + 2) / sin), w, w.d[a[5] - 1] + u * L2]);
+        else if (!o.bridge && !w.bridge) { if (w.car) plain.push([o, s, Math.min(30, (w.hw + 2.5) / sin)]); } // (a level crossing)
         else if (o.bridge && lev(o) > lev(w)) hold(o, s, Math.min(40, (w.hw + 4) / sin), LV.over + (w.bridge ? LV.storey + LV.up * (Math.min(3, w.layer || 1) - 1) : 0));
       } else if (lev(o) > lev(w) && t > 0.001 && t < 0.999) over.push([o, s, Math.min(25, 4 / sin), w, w.d[a[5] - 1] + u * L2, sin]);
     }
@@ -117,11 +118,54 @@ export function railGrade(lines, LV) {
     }
     if (more) spread(Y, G);
   }
-  const least = need.slice(); spread(least, STEEP);
-  for (let v = 0; v < N; v++) up[v] = -up[v];
-  spread(up, STEEP);
-  for (let v = 0; v < N; v++) Y[v] = Math.max(least[v], Math.min(Y[v], -up[v]));
-  for (const o of R) o.g = { s: o.s, y: o.v.map((v) => Y[v]) };
+  // a level crossing holds the track down. Where that can't be, close by a bridge, the street goes through under the track:
+  // an opening in its bank as wide as the road and its pavements
+  for (let it = 0; it < 3; it++) {
+    const low = need.slice(); spread(low, STEEP);
+    let more = false;
+    for (const q of plain) if (!q.open) {
+      const [o, s, w] = q; let top = 0; o.s.forEach((v, j) => { if (Math.abs(v - s) <= STEP) top = Math.max(top, low[o.v[j]]); });
+      if (top > 1) { q.open = more = true; hold(o, s, w, LV.over); hold(o, s, w, LV.over, Y); (o.open ||= []).push([s - w, s + w]); }
+    }
+    if (!more) break;
+    spread(Y, G);
+  }
+  for (const q of plain) if (!q.open) hold(q[0], q[1], 0, 0, up, Math.min);
+  // a street over the railway with no room to climb (Jingu-bashi by Harajuku, the bridges at Ebisu and Meguro) stays about
+  // level, and the railway goes under it in a cutting. A level crossing or a bridge of its own close by holds it up
+  const dip = new Float64Array(N).fill(1e6), room = climbs(X);
+  for (const [o, s, w, q, sq] of under) {
+    const h = q.main ? LV.over : Math.min(LV.over, room(q, sq)), y = LV.over - h < 0.6 ? 0 : h - LV.over; // (what the street climbs, the railway needn't go down)
+    if (y < 0) hold(o, s, w, y, dip, Math.min);
+    (q.under ||= []).push([o, s, sq]);
+  }
+  const neg = (A) => { for (let v = 0; v < N; v++) A[v] = -A[v]; }, least = need.slice();
+  for (let v = 0; v < N; v++) if (!(need[v] > 0)) least[v] = up[v] < 1 ? up[v] : -1e6; // (up: still only where a level crossing or a flyover holds it)
+  spread(least, STEEP);
+  neg(up); spread(up, STEEP); neg(up); neg(dip); spread(dip, G); neg(dip);
+  for (let v = 0; v < N; v++) Y[v] = Math.max(least[v], Math.min(Y[v], up[v], dip[v]));
+  for (const q of X) if (q.under) q.rails = q.under.map(([o, s, sq]) => [sq, gradeAt({ s: o.s, y: o.v.map((v) => Y[v]) }, s)]);
+  for (const o of R) o.g = { s: o.s, y: o.v.map((v) => Y[v]), open: o.open };
+}
+// how high a street's bridge gets where it crosses a railway: from its next junction on either side, which stays on the
+// ground, up a slope of 1 in 25. (line, metres along it) → m
+function climbs(X) {
+  const at = new Map(), key = (o, i) => Math.round(o.x[i] * 2) + ',' + Math.round(o.z[i] * 2);
+  for (const o of X) if (o.car) for (let i = 0; i < o.x.length; i++) {
+    const k = key(o, i); let a = at.get(k); if (!a) at.set(k, (a = { on: [], ways: [] })); a.on.push([o, i]);
+    for (const j of [i - 1, i + 1]) if (o.x[j] != null) { const d = Math.atan2(o.z[j] - o.z[i], o.x[j] - o.x[i]); if (!a.ways.some((e) => Math.cos(e - d) > 0.94)) a.ways.push(d); }
+  }
+  const run = (o, i, dir, D, deep) => { // on along the road to where it meets another
+    for (;;) {
+      const a = at.get(key(o, i)); if (a?.ways.length > 2 || D > 170) return D;
+      if (o.x[i + dir] == null) {
+        const n = deep < 12 && a?.on.find(([q, j]) => q !== o && (j === 0 || j === q.x.length - 1) && !(Math.abs(q.d[q.d.length - 1] - o.d[o.d.length - 1]) < 0.5 && a.on.length > 1 && q.x[j ? j - 1 : 1] === o.x[i - dir]));
+        return n ? run(n[0], n[1] + (n[1] ? -1 : 1), n[1] ? -1 : 1, D + Math.abs(n[0].d[n[1]] - n[0].d[n[1] + (n[1] ? -1 : 1)]), deep + 1) : 1e3; // (an end on nothing: the map goes on past there)
+      }
+      D += Math.abs(o.d[i + dir] - o.d[i]); i += dir;
+    }
+  };
+  return (o, s) => { let i = 1; while (i < o.d.length - 1 && o.d[i] < s) i++; return 0.04 * Math.min(run(o, i, 1, o.d[i] - s, 0), run(o, i - 1, -1, s - o.d[i - 1], 0)); };
 }
 // a line's height, metres along it
 export function gradeAt({ s, y }, d) {
@@ -129,18 +173,18 @@ export function gradeAt({ s, y }, d) {
   let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (s[m] <= d) a = m; else b = m; }
   return y[a] + ((y[b] - y[a]) * (d - s[a])) / Math.max(1e-6, s[b] - s[a]);
 }
-// the railway beside a place on a track: beside(id, x, z, nx, nz, h) → how far off its middle is to that side (m; 0: none
+// the railway beside a place on a track: beside(id, x, z, nx, nz, h, reach) → how far off its middle is to that side (m; 0: none
 // there at the like height). The deck goes on to the middle between two tracks, with no wall there
 export function trackSides(L) {
   const g = new Map(), Q = 24;
-  for (const o of L) if (o.own) for (let i = 1; i < o.x.length; i++) for (let p = Math.floor((Math.min(o.x[i - 1], o.x[i]) - 7) / Q); p <= Math.floor((Math.max(o.x[i - 1], o.x[i]) + 7) / Q); p++) for (let q = Math.floor((Math.min(o.z[i - 1], o.z[i]) - 7) / Q); q <= Math.floor((Math.max(o.z[i - 1], o.z[i]) + 7) / Q); q++) { const k = p + ',' + q, l = g.get(k); if (l) l.push([o, i]); else g.set(k, [[o, i]]); }
-  return (id, x, z, nx, nz, h) => {
+  for (const o of L) if (o.own) for (let i = 1; i < o.x.length; i++) for (let p = Math.floor((Math.min(o.x[i - 1], o.x[i]) - 18) / Q); p <= Math.floor((Math.max(o.x[i - 1], o.x[i]) + 18) / Q); p++) for (let q = Math.floor((Math.min(o.z[i - 1], o.z[i]) - 18) / Q); q <= Math.floor((Math.max(o.z[i - 1], o.z[i]) + 18) / Q); q++) { const k = p + ',' + q, l = g.get(k); if (l) l.push([o, i]); else g.set(k, [[o, i]]); }
+  return (id, x, z, nx, nz, h, reach) => {
     let best = 0;
     for (const [o, i] of g.get(Math.floor(x / Q) + ',' + Math.floor(z / Q)) || []) {
       if (o.fi + ':' + o.li === id) continue;
       const ex = o.x[i] - o.x[i - 1], ez = o.z[i] - o.z[i - 1], den = nx * ez - nz * ex; if (Math.abs(den) < 1e-6) continue; // (straight across from here)
       const t = ((o.x[i - 1] - x) * ez - (o.z[i - 1] - z) * ex) / den, u = ((o.x[i - 1] - x) * nz - (o.z[i - 1] - z) * nx) / den;
-      if (t < 0.3 || t > 7 || u < -0.02 || u > 1.02) continue;
+      if (t < 0.3 || t > reach || u < -0.02 || u > 1.02) continue;
       const y = o.grade ? gradeAt(o.grade, o.d[i - 1] + (o.d[i] - o.d[i - 1]) * u) : 0;
       if (Math.abs(y - h) < 1.3 && (!best || t < best)) best = t;
     }
@@ -164,6 +208,6 @@ function gather(layer, k, roadOf, out, ox, oy, keep) {
   for (let f = 0; f < layer.length; f++) {
     const e = layer.feature(f), p = e.properties, w = roadOf(p); if (e.type !== 2 || w == null || p.brunnel === 'tunnel' || p.indoor) continue;
     const rail = isRail(p); if (!rail && (p.class === 'rail' || p.class === 'transit')) continue;
-    for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push({ x: l.map((q) => (q.x + ox) * k), z: l.map((q) => (q.y + oy) * k), rail, bridge: p.brunnel === 'bridge', layer: +p.layer || 0, hw: w, car: p.class !== 'service' });
+    for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push({ x: l.map((q) => (q.x + ox) * k), z: l.map((q) => (q.y + oy) * k), rail, bridge: p.brunnel === 'bridge', layer: +p.layer || 0, hw: w, car: p.class !== 'service', main: p.class === 'motorway' || p.class === 'trunk' });
   }
 }

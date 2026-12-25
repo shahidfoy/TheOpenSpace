@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray } from './meshCells.js';
+import { cutGuards, cutStair, nearCut, nearLine } from './cutStair.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
 import { plateauAt } from '../../data/plateau.js';
 import { onJr } from '../../data/shibuyaRail.js';
@@ -360,13 +361,13 @@ export class Railways {
     // ---- surface and elevated track (and the monorail beams)
     const bed = new Geo(), steel = new Geo(), flush = new Geo(), masts = new Geo(), beam = new Geo();
     // the underside of the lowest deck standing over a tile point, at least 3 m above height y (Infinity: open sky)
-    const decks = lines.filter((L) => L.bridge && L.riseY?.some((v) => v > 3));
+    const decks = lines.filter((L) => L.bridge && (L.cls !== 'rail' && L.cls !== 'transit' || L.riseY?.some((v) => v > 3)));
     const soffit = (x, z, y) => {
       let low = Infinity;
       for (const { pts: p, riseY: R, hw } of decks) for (let i = 0; i + 3 < p.length; i += 2) {
         const ex = p[i + 2] - p[i], ez = p[i + 3] - p[i + 1], u = Math.max(0, Math.min(1, ((x - p[i]) * ex + (z - p[i + 1]) * ez) / (ex * ex + ez * ez || 1)));
         if ((p[i] + ex * u - x) ** 2 + (p[i + 1] + ez * u - z) ** 2 > (hw + 1) ** 2) continue;
-        const h = gnd(x, z) + R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u - 0.9;
+        const h = gnd(x, z) + (R ? R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u : 0) - 0.9;
         if (h > y + 3 && h < low) low = h;
       }
       return low;
@@ -750,6 +751,7 @@ export class Railways {
       return { P, N: normals(J.T.P).slice(J.i0, J.i1 + 1), y: J.T.y.slice(J.i0, J.i1 + 1).map((v) => v + PLAT_Y), lo: Math.min(a, b), hi: Math.max(a, b) };
     };
     const { tiles, plateau } = this.layer, whole = [], stairs = [], noStair = [], guards = [], water = this.view.water, wat = {}, reachIn = new Map();
+    for (const L of lines) if (L.para) guards.push(...cutGuards(L, gnd));
     let obs = null;
     const solid = (x, z, y) => {
       const k = Math.floor(x / 40) * 65536 + Math.floor(z / 40);
@@ -864,6 +866,10 @@ export class Railways {
       const lo = Math.min(o0, o1), hi = Math.max(o0, o1);
       const py = sy.map((v) => v + PLAT_Y);
       const plan = underground || other ? null : yield* stairFor(J, st.en || st.name, sub, sn, py, side, o0, o1);
+      if (!underground && !plan) { // (a platform down in a cutting: up over its wall to the street)
+        const D = cutStair({ P: sub, N: sn, y: py, side, o0, o1, S, gnd, inCut: (x, z) => lines.some((L) => L.own && L.riseY && nearCut(L, x, z)), solid, road: (x, z) => lines.some((L) => CAR.has(L.cls) && nearLine(L, x, z, (L.hw || 3) + 1)) });
+        if (D) { drawStair({ rails: guards, stone: stairG, glass: glassG, frame, ribbon, wall, wallTo, gnd, obs: { clear: () => false } }, D); for (const p of D.pieces) floors.push({ P: p.P, N: p.N, y: p.y, hw: p.hw, stair: true }); }
+      }
       const hole = plan?.hole;
       if (hole) { // (the platform round the opening its stair goes down by, and the balustrade round that)
         const L = sub[sub.length - 1].s - sub[0].s, inner = o1 - side * 1.6;

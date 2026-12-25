@@ -79,3 +79,44 @@ export function railBridges(lines, ground, S) {
   }
   return B.p.length ? B.geometry() : null;
 }
+
+// A STREET'S BRIDGE OVER A RAILWAY: between its parapets a kerbed pavement either side, and over the tracks the tall fence
+// that stands on every such bridge in Japan (and most elsewhere): posts, rails, and close bars
+export function streetBridges(lines, ground, S) {
+  const B = new Bin(), K = { kerb: [0.36, 0.35, 0.33], walk: [0.27, 0.26, 0.255], post: [0.30, 0.34, 0.33], bar: [0.36, 0.41, 0.40] };
+  const rails = lines.filter((L) => L.own);
+  if (!rails.length) return null;
+  for (const L of lines) {
+    if (!L.bridge || !/^(primary|secondary|tertiary|minor)$/.test(L.cls)) continue;
+    const P = L.pts, X = []; let d = 0;
+    for (let i = 0; i + 3 < P.length; i += 2) {
+      const ex = P[i + 2] - P[i], ez = P[i + 3] - P[i + 1], l = Math.hypot(ex, ez);
+      for (const R of rails) if ((R.layer || 0) <= (L.layer || 1) && !(R.bridge && (R.layer || 1) >= (L.layer || 1))) for (let j = 0; j + 3 < R.pts.length; j += 2) {
+        const Q = R.pts, fx = Q[j + 2] - Q[j], fz = Q[j + 3] - Q[j + 1], den = ex * fz - ez * fx; if (Math.abs(den) < 1e-6) continue;
+        const t = ((Q[j] - P[i]) * fz - (Q[j + 1] - P[i + 1]) * fx) / den, u = ((Q[j] - P[i]) * ez - (Q[j + 1] - P[i + 1]) * ex) / den;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) X.push(d + t * l);
+      }
+      d += l;
+    }
+    if (!X.length) continue;
+    const a = Math.max(0, Math.min(...X) - 6), b = Math.min(d, Math.max(...X) + 6), m = P.length / 2, run = [0]; for (let i = 1; i < m; i++) run.push(run[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]));
+    const at = (s) => { let i = 1; while (i < m - 1 && run[i] < s) i++; const l = Math.max(1e-3, run[i] - run[i - 1]), t = Math.max(0, Math.min(1, (s - run[i - 1]) / l)), x = P[i * 2 - 2] + (P[i * 2] - P[i * 2 - 2]) * t, z = P[i * 2 - 1] + (P[i * 2 + 1] - P[i * 2 - 1]) * t, R = L.riseY; return [x, z, ground(x / S, z / S) + 0.12 + (R ? R[i - 1] + (R[i] - R[i - 1]) * t : 0), (P[i * 2] - P[i * 2 - 2]) / l, (P[i * 2 + 1] - P[i * 2 - 1]) / l, t < 0.5 ? i - 1 : i]; };
+    const c = at((a + b) / 2); if (c[0] < 0 || c[1] < 0 || c[0] > S || c[1] > S) continue;
+    const box = (q, r, o0, o1, lo, hi, col, top) => { const k = (w, o) => [w[0] - w[4] * o, w[1] + w[3] * o], Q = [k(q, o0), k(q, o1), k(r, o1), k(r, o0)], y = [q[2], q[2], r[2], r[2]]; B.prism(Q, (v) => y[Q.indexOf(v)] + lo, (v) => y[Q.indexOf(v)] + hi, col, top); };
+    for (const sd of [1, -1]) {
+      const wall = (q) => L.wall?.[q[5] * 2 + (sd > 0 ? 0 : 1)] === 1, span = (o0, o1) => [Math.min(sd * o0, sd * o1), Math.max(sd * o0, sd * o1)];
+      if (!L.oneway || L.hw > 4.5) for (let s = 0, n = Math.max(1, Math.ceil(d / 6)); s < n; s++) { // (the pavement, over the whole bridge)
+        const q = at((d * s) / n), r = at((d * (s + 1)) / n); if (!wall(q) || !wall(r)) continue;
+        box(q, r, ...span(L.hw - 1.1, L.hw), -0.1, 0.14, K.walk); box(q, r, ...span(L.hw - 1.25, L.hw - 1.1), -0.1, 0.15, K.kerb);
+      }
+      for (let s = 0, n = Math.max(1, Math.round((b - a) / 2)); s < n; s++) { // the fence, on the parapet
+        const q = at(a + ((b - a) * s) / n), r = at(a + ((b - a) * (s + 1)) / n), l = Math.hypot(r[0] - q[0], r[1] - q[1]) || 1; if (!wall(q) && !wall(r)) continue;
+        const e = L.hw + 0.17, mix = (t) => q.map((v, i) => (i < 3 ? v + (r[i] - v) * t : v));
+        box(q, mix(0.07 / l), ...span(e - 0.04, e + 0.04), 0.95, 2.75, K.post);
+        for (const h of [1.12, 1.9, 2.68]) box(q, r, ...span(e - 0.02, e + 0.02), h, h + 0.045, K.post);
+        for (let k = 1, w = Math.round(l / 0.16); k < w; k++) { const p = mix(k / w), t = mix(k / w + 0.022 / l), o = sd * e; B.leaf([p[0] - p[4] * o, p[2] + 1.12, p[1] + p[3] * o], [t[0] - t[4] * o, t[2] + 1.12, t[1] + t[3] * o], [t[0] - t[4] * o, t[2] + 2.7, t[1] + t[3] * o], [p[0] - p[4] * o, p[2] + 2.7, p[1] + p[3] * o], K.bar); }
+      }
+    }
+  }
+  return B.p.length ? B.geometry() : null;
+}

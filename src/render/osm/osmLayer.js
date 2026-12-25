@@ -9,7 +9,8 @@ import { tierKit } from './kitTiers.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { tollGate } from './overRoad.js';
-import { railBridges } from './railBridges.js';
+import { railBridges, streetBridges } from './railBridges.js';
+import { RailCuts } from './railCuts.js';
 import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
@@ -204,6 +205,7 @@ export class OsmLayer {
     // the kerb kit (kerb stones, gutters, grates, rails): the gutter lies 8 mm over the road, so it's pulled forward
     this.kitMat = kerbMaterial(this.U, ramp);
     this.props = new StreetProps(this.U, ramp);
+    this.railCuts = new RailCuts(this);
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;
     this.plateau = new Plateau(this);
@@ -467,6 +469,7 @@ export class OsmLayer {
     if (info.hour != null) this.U.uShut.value = SHUT.v = shutShare(info.hour); // (the shops' hours)
     if (info.wet != null) this.U.uWet.value = info.wet;
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
+    this.railCuts.update(camPos);
     this.landmarks.update(dt, info.lat, info.lon, night, info.hour);
     this.plateau.update(dt, info.lat, info.lon, info.hour);
     this.rail.update(dt, info, camPos);
@@ -1984,7 +1987,7 @@ export class OsmLayer {
       const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], 5);
       for (const m of cells) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
       if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
-      { const A = railBridges(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; g.add(m); } }
+      for (const build of [railBridges, streetBridges]) { const A = build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; g.add(m); } }
       for (const ring of t.data.gates || []) {
         const A = tollGate(ring, rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S);
         for (const k of ['base', 'glow']) if (A?.[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'toll-gate'; g.add(m); }
