@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { streetKit } from './streetKit.js';
+import { KitTiers } from './kitTiers.js';
 import { SHUT } from './osmShaders.js';
 import { shopUnit, unitsOf, west, OWNER } from './shading/rooms.js';
 import { BAY } from './palettes.js';
@@ -85,7 +86,8 @@ export class FacadeKit {
     if (!K || !t.data.b?.fwall?.length || !t.base) return null;
     const g = new THREE.Group();
     g.name = 'facade-kit';
-    const P = {};
+    // (each piece in as much shape as can be seen from where you are, and only those in the picture: kitTiers.js)
+    const P = {}, tiers = new KitTiers(g);
     for (const [name, cap] of Object.entries(CAP)) {
       const A = K[name];
       if (!A) continue;
@@ -100,7 +102,7 @@ export class FacadeKit {
         // the material up again at every change from one kind to the other)
         if (k !== 'glow') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
         m.userData.tint = k !== 'base' && k !== 'glow';
-        g.add(m);
+        tiers.take(m);
         P[name].push(m);
       }
     }
@@ -132,12 +134,13 @@ export class FacadeKit {
       g.add(sheet);
     }
     t.mesh.add(g);
-    return (t.facade = { g, P, sheet, at: null });
+    return (t.facade = { g, P, sheet, tiers, at: null });
   }
 
   drop(t) {
     if (!t.facade) return;
     t.facade.g.parent?.remove(t.facade.g);
+    t.facade.tiers.dispose();
     for (const m of t.facade.g.children) {
       m.dispose();
       if (m === t.facade.sheet) m.geometry.dispose();
@@ -159,6 +162,7 @@ export class FacadeKit {
     if (F.at && F.q === q && Math.hypot(cx - F.at.x, cz - F.at.z) < 12) return;
     F.at = { x: cx, z: cz }; F.q = q;
     this.fill(t, F, cx, cz);
+    F.tiers.changed();
   }
 
   fill(t, F, cx, cz) {

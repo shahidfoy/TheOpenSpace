@@ -43,3 +43,23 @@ export class PixelBudget {
     return keep;
   }
 }
+
+// AND WHEN FEWER PIXELS ARE NOT ENOUGH, on a phone: a little less of the city, a step at a time. Asked with next(), after the
+// pixels are settled; returns 0 (all of it), 1 or 2, which the street furniture's reach and how many people are drawn in full
+// go by (kitTiers.js, crowdModels.js, npcVrm.js). A step down after six slow seconds, a step back only after a long quick stretch at full
+// sharpness, and each time that turns out too soon it waits twice as long: no going back and forth. The light never changes.
+export class Ease {
+  constructor() { this.reset(); }
+  reset() { this.level = 0; this.slow = this.quick = 0; this.till = 0; this.backAt = -1e9; this.patience = 30000; }
+  next({ fps, busy, now, goal, atLeast, atMost }) {
+    if (fps <= 8 || now < this.till) return this.level; // (a tab in the background; or it has only just changed)
+    const slow = fps < goal * 0.8 && (atLeast || busy * 1.25 > 1000 / fps);
+    this.slow = slow ? this.slow + 1 : 0;
+    if (!(fps > goal * 1.5 && atMost)) this.quick = 0; else if (!this.quick) this.quick = now;
+    if (this.slow >= 3 && this.level < 2) {
+      if (now - this.backAt < 90000) this.patience = Math.min(960000, this.patience * 2);
+      this.level++; this.slow = this.quick = 0; this.till = now + 10000;
+    } else if (this.level && this.quick && now - this.quick > this.patience) { this.level--; this.backAt = now; this.slow = this.quick = 0; this.till = now + 10000; }
+    return this.level;
+  }
+}

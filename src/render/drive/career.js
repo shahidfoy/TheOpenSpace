@@ -316,6 +316,10 @@ export class Career {
       // you're heading for one)
       const dMin = Math.min(Infinity, ...B.marks.map((m) => Math.hypot(m.userData.spot.x - me.x, m.userData.spot.z - me.z)));
       if (!B.marks.length || dMin > 450 || (performance.now() - (B.made || 0) > 180000 && dMin > 60)) {
+        // (one marker is made first and kept for good, never shown: its shaders with it. Let go with each set and made again
+        // with the next, they waited behind whatever else was being made, once for a whole second)
+        if (!this.pattern) { this.pattern = this.marker({ kind: 'taxi', pay: 0 }); Promise.resolve(v.madeReady?.(this.pattern)).then(() => { this.patternMade = true; }); }
+        if (!this.patternMade) return;
         this.clearBoard();
         B.list = this.offers(true).filter((j) => j.steps[0]?.place).slice(0, 7);
         B.made = performance.now();

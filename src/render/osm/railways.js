@@ -76,7 +76,58 @@ function mats() {
       return new THREE.MeshBasicMaterial({ map: tx, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: -2 });
     })(),
   };
+  // ALL THE PLAIN COLOURS IN ONE. A dozen paints (steel, concrete, tile, tactile yellow …) in squares of 400 m were a
+  // hundred draws round a big station. A tile's pieces go together by what they do (cast a shadow, stop the ride's
+  // camera, lie under the street: paintOver), each point carrying the number of its paint, and look just as they did
+  M.paints = ['rail', 'concrete', 'tunnel', 'hallWall', 'floor', 'stair', 'ceil', 'tactile', 'steel', 'canopy', 'beam'].map((k) => M[k]);
+  M.all = std({});
+  const n = M.paints.length, U = { uPaint: { value: M.paints.map((m) => m.color) }, uGlow: { value: M.paints.map((m) => m.emissive) }, uFeel: { value: M.paints.map((m) => new THREE.Vector2(m.roughness, m.metalness)) } };
+  M.all.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = `attribute float aPaint;\nuniform vec3 uPaint[${n}];\nuniform vec3 uGlow[${n}];\nuniform vec2 uFeel[${n}];\nvarying vec3 vPaint;\nvarying vec3 vGlow;\nvarying vec2 vFeel;\n${sh.vertexShader}`
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  int pk = int(aPaint + 0.5); vPaint = uPaint[pk]; vGlow = uGlow[pk]; vFeel = uFeel[pk];');
+    sh.fragmentShader = `varying vec3 vPaint;\nvarying vec3 vGlow;\nvarying vec2 vFeel;\n${sh.fragmentShader}`
+      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vPaint;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFeel.x;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFeel.y;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vGlow;');
+  };
+  M.all.customProgramCacheKey = () => 'rail-paints';
   return M;
+}
+// → the pieces to cut into squares: those in plain paints put together, the rest as they are
+function* paintOver(list, MM) {
+  const out = [], sets = new Map();
+  for (const o of list) {
+    const k = MM.paints.indexOf(o.material);
+    if (k < 0) { out.push(o); continue; }
+    const key = `${!!o.castShadow}|${!!o.userData.railSolid}|${!!o.userData.down}`;
+    let L = sets.get(key); if (!L) sets.set(key, (L = []));
+    L.push([o, k]);
+  }
+  for (const L of sets.values()) {
+    if (L.length === 1) { out.push(L[0][0]); continue; }
+    yield;
+    let nv = 0, ni = 0;
+    for (const [o] of L) { nv += o.geometry.attributes.position.count; ni += o.geometry.index.count; }
+    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), K = new Uint8Array(nv), I = new Uint32Array(ni);
+    let v = 0, i = 0;
+    for (const [o, k] of L) {
+      const G = o.geometry, X = G.index.array, n = G.attributes.position.count;
+      P.set(G.attributes.position.array, v * 3); N.set(G.attributes.normal.array, v * 3); K.fill(k, v, v + n);
+      for (let j = 0; j < X.length; j++) I[i++] = X[j] + v;
+      v += n;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    geo.setAttribute('aPaint', new THREE.BufferAttribute(K, 1));
+    geo.setIndex(new THREE.BufferAttribute(I, 1));
+    const m = new THREE.Mesh(geo, MM.all);
+    m.castShadow = L[0][0].castShadow; m.userData.railSolid = L[0][0].userData.railSolid;
+    out.push(m);
+  }
+  return out;
 }
 
 // --------------------------------------------------------------- geometry helpers (into flat arrays)
@@ -296,6 +347,11 @@ export class Railways {
     };
     const zone = this.layer.zoneFrame(t, S); // (the surveyed square, when this tile is by it: its railways have levels of their own)
     const MM = mats(), had = g.children.length;
+    if (!this.painted) { // (its shader, before the first squares stand: EarthView.madeReady)
+      this.painted = true;
+      const q = new THREE.PlaneGeometry(1, 1); q.setAttribute('aPaint', new THREE.BufferAttribute(new Uint8Array(4), 1));
+      this.view.madeReady?.(new THREE.Mesh(q, MM.all));
+    }
     const tracks = []; // what trains run on: {P (dense), y[], kind, sub, tunnel}
     const floors = []; // what you can stand on below the street: corridors {P, N, y[], hw} and pads {x, z, ux, uz, hl, hw, y}
     const narrow = region.lat > 24 && region.lat < 46 && region.lon > 122.5 && region.lon < 146; // Japan's conventional lines: Cape gauge (1067 mm)
@@ -1051,7 +1107,7 @@ export class Railways {
         if (hi > u) panel(u, hi, -0.5, TUN_H + 0.05);
       }
     }
-    for (const [G, m] of [[tun, MM.tunnel], [tunBed, MM.bed], [tunSteel, MM.rail], [tunLight, MM.light]]) { const o = G.mesh(m); if (o) { if (G === tun) o.userData.railSolid = true; g.add(o); } }
+    for (const [G, m] of [[tun, MM.tunnel], [tunBed, MM.bed], [tunSteel, MM.rail], [tunLight, MM.light]]) { const o = G.mesh(m); if (o) { if (G === tun) o.userData.railSolid = true; o.userData.down = true; g.add(o); } }
     // ---- entrances: a lit sign on a post beside each stair mouth (the street stays open round it)
     const signs = [];
     for (const E of entrances) { yield;
@@ -1066,6 +1122,7 @@ export class Railways {
       const o = G.mesh(m, sh);
       if (!o) continue;
       if (G === walls || G === ceil || G === plat || G === hall || G === hallCeil) o.userData.railSolid = true; // (what a camera down there can't see through: the ride's outside view checks its sight of the train against these)
+      o.userData.down = G === floor || G === guide || G === stairG || G === walls || G === ceil || G === hall || G === hallCeil; // (its squares are let go when they are all under the street: update)
       g.add(o);
     }
     for (const b of boards) g.add(b);
@@ -1085,12 +1142,12 @@ export class Railways {
     });
     // the tile's railway in 400 m squares, each drawn only near you (update): the whole ring's track and tunnels, two or
     // three million triangles, went to the GPU every frame
-    for (const o of g.children.slice(had)) {
-      if (!o.userData.track) continue;
-      g.remove(o);
-      o.geometry.dispose(); // (drawn whole for the frames this took: the renderer kept it, and its points, for good. The squares send them again)
+    const track = g.children.slice(had).filter((o) => o.userData.track), whole1 = yield* paintOver(track, MM);
+    for (const o of whole1) {
+      // (drawn whole for the frames this took: the renderer kept it, and its points, for good. The squares send them again)
+      if (track.includes(o)) { g.remove(o); o.geometry.dispose(); }
       // (only the GPU reads these, but for what the ride's outside camera casts rays at: a ray's hit reads both)
-      if (!o.userData.railSolid) for (const k of ['normal', 'uv']) o.geometry.attributes[k].onUpload(freeArray);
+      if (!o.userData.railSolid) for (const k of ['normal', 'uv', 'aPaint']) o.geometry.attributes[k]?.onUpload(freeArray);
       for (const m of yield* cellSteps(o.geometry, o.material, 5, 5)) {
         const [x, z, r] = m.userData.cell, A = m.geometry.attributes.position.array, I = m.geometry.index.array;
         let under = true;
@@ -1101,6 +1158,7 @@ export class Railways {
         (this.cells ||= []).push([m, g]);
       }
     }
+    for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
     t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, tracks)), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g);
     this.ver++;

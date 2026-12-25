@@ -252,7 +252,10 @@ class DropLoader {
       if (!this.warm) {
         this.warm = 1;
         el.querySelector('.dl-lock').textContent = 'DROPPING';
-        try { app.renderer.compile(E.scene, E.camera); } catch { /* the first frames compile it instead */ }
+        // (for the target the scene is drawn into: its colour space is part of every shader. Made for the screen, they
+        // were all the wrong ones, twice the shaders, and the right ones were waited for one by one)
+        const R = app.renderer, was = R.getRenderTarget();
+        try { R.setRenderTarget(app.post?.target || null); R.compile(E.scene, E.camera); } catch { /* the first frames compile it instead */ } finally { R.setRenderTarget(was); }
         return;
       }
       if ((this.settle += dt) >= SETTLE_S) this.lift();

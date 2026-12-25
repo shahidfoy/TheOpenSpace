@@ -473,8 +473,9 @@ async function buildTemplate(entry) {
 // And only some of the cast walks the streets there: ten of them, others each time you play
 let few = null;
 const FEW = 5; // of each sex
+const HEAVY = /^crowd\/(misa|sofia|blue|yumewatari|haku|clara)\.vrm$/; // (fifteen megabytes and more to fetch, each: not for a phone)
 function someOf(pool) {
-  if (!few) { few = new Set(); for (const fem of [true, false]) pool.filter((e) => !!e.fem === fem).map((e) => [Math.random(), e]).sort((a, b) => a[0] - b[0]).slice(0, FEW).forEach(([, e]) => few.add(e)); }
+  if (!few) { few = new Set(); for (const fem of [true, false]) pool.filter((e) => !!e.fem === fem && !HEAVY.test(e.file)).map((e) => [Math.random(), e]).sort((a, b) => a[0] - b[0]).slice(0, FEW).forEach(([, e]) => few.add(e)); }
   return pool.filter((e) => few.has(e));
 }
 export const __template = (e) => template(e); // (QA hooks: build a template, make a figure)
@@ -763,7 +764,7 @@ export class NearCrowd {
   }
   get K() {
     const q = this.view.app?.quality;
-    return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : q === 'mobile' ? 5 : 9;
+    return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : q === 'mobile' ? 5 - (this.view.app.ease || 0) : 9;
   }
   get KF() { const q = this.view.app?.quality; return q === 'low' || q === 'mobile' ? 5 : MAX_F; }
 
@@ -787,8 +788,12 @@ export class NearCrowd {
             const f = new Figure(t); this.free.push(f); this.group.add(f.root);
             f.root.visible = true; f.root.position.set(0, -1000, 0);
             const R = this.view.app?.renderer;
-            if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
-            else R?.compile?.(f.root, this.view.camera, this.view.scene);
+            // (for the target the scene is drawn into: streetFight.js prime)
+            const was = R?.getRenderTarget?.(); R?.setRenderTarget?.(this.view.app?.post?.target || null);
+            try {
+              if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
+              else R?.compile?.(f.root, this.view.camera, this.view.scene);
+            } finally { R?.setRenderTarget?.(was); }
             f.root.visible = false;
             while (!sendTextures(t, R)) await new Promise((r) => setTimeout(r, 40));
           } catch (err) { console.warn('npc warm-up', err); }

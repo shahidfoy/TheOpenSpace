@@ -5,6 +5,7 @@ import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, kerbMaterial,
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
+import { tierKit } from './kitTiers.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
@@ -12,7 +13,7 @@ import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
 import { wetAt } from './waterMask.js';
-import { gpuOnlyAll, packedNormals } from '../lean.js';
+import { gpuOnlyAll, lean, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
@@ -59,6 +60,7 @@ const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10, 1], 4: [1.6, 0.8
 const Z = 14, N = 2 ** Z;
 const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
 const CM = 128; // and the ground cover's (coverMask)
+const HOUSE = 10, TALL_FAR = 1400; // down in the streets, what a tile past this (m) shows is its buildings over ten metres
 const WHOLE_FAR = 1200; // a tile whose edge is farther than this (m) is drawn whole, not in squares
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
@@ -494,6 +496,7 @@ export class OsmLayer {
     const smallFar = q === 'ultra' ? 330 : q === 'high' ? 250 : q === 'mobile' ? 120 : 200;
     const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : q === 'mobile' ? 240 : 330;
     const hqFar = q === 'ultra' ? 380 : q === 'high' ? 300 : q === 'mobile' ? 160 : 0; // (cells are 400 m: the camera's own cell and its neighbours' near halves)
+    const roadFar = Math.max(q === 'mobile' || q === 'low' ? 1000 : q === 'ultra' ? 1800 : 1200, info.agl * 40); // (the streets of the squares further off: behind the city)
     const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : q === 'mobile' ? 1600 : 2800) : Infinity;
     // (which cells of street furniture show hardly changes from one frame to the next: gone through when you have moved
     // a metre or so, and otherwise a few times a second, for what was built meanwhile)
@@ -510,14 +513,16 @@ export class OsmLayer {
           // the roads' and buildings' squares (meshCells.js): down in the streets a road past a couple of kilometres is
           // behind the city, and the sun's shadows reach only the blocks round you
           // (a tile well away from you draws its squares as one: joinCells)
-          const edge = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)), whole = edge > WHOLE_FAR;
+          const edge = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)), whole = edge > WHOLE_FAR, far = edge > TALL_FAR && info.agl < 60 && q !== 'ultra';
           for (const m of t.mesh.children) {
-            if (m.userData.whole) { m.visible = whole && (!Array.isArray(m.material) || edge < Math.max(1800, info.agl * 40)); continue; }
+            if (m.userData.tall) { m.visible = whole && far; continue; }
+            if (m.userData.whole) { m.visible = whole && !(far && m.userData.short) && (!Array.isArray(m.material) || edge < roadFar); continue; }
+            if (m.userData.hallCut) { m.visible = m.material === this.wallMat || edge < 600; continue; } // (the ceilings and sides of the ways through its buildings: nothing to see from across the city)
             const K = m.userData.cell;
             if (!K) continue;
             if (m.userData.joined) { m.visible = !whole; if (whole) continue; }
             const kd = Math.hypot(camPos.x - c.x - K[0], camPos.z - c.z - K[1]) - K[2];
-            if (Array.isArray(m.material)) m.visible = kd < Math.max(1800, info.agl * 40);
+            if (Array.isArray(m.material)) m.visible = kd < roadFar;
             else m.castShadow = kd < 700;
           }
           const near = info.agl < 700 && d2 < (S * 1.2) ** 2;
@@ -526,7 +531,11 @@ export class OsmLayer {
             const kd = near ? Math.hypot(Math.max(0, Math.abs(camPos.x - c.x - kc.x) - KIT_CELL / 2), Math.max(0, Math.abs(camPos.z - c.z - kc.z) - KIT_CELL / 2)) : Infinity;
             if (kd < smallFar) {
               propsWant++; // (the loading screen waits for these too: loadState)
-              if (kc.mesh === null && kitBuilt < 3) { kitBuilt++; kc.mesh = kitCell(t.data.rd.kit, t.roadY, kc, this.kitMat, t.kit.drop) || false; if (kc.mesh) t.mesh.add(kc.mesh); }
+              if (kc.mesh === null && kitBuilt < 3) { kitBuilt++; kc.mesh = kitCell(t.data.rd.kit, t.roadY, kc, this.kitMat, t.kit.drop) || false; if (kc.mesh) {
+                // (the first of all once its shader is made: EarthView.madeReady)
+                const m = kc.mesh, g = t.mesh;
+                if (this.kitMade || !this.view.madeReady) g.add(m); else this.view.madeReady(m).then(() => { this.kitMade = true; if (kc.mesh === m && t.mesh === g) g.add(m); });
+              } }
               if (kc.mesh !== null) propsHave++;
               if (kc.mesh) kc.mesh.visible = true;
             } else if (kc.mesh && kd > smallFar + 150) { t.mesh.remove(kc.mesh); kc.mesh.geometry.dispose(); kc.mesh = null; }
@@ -601,6 +610,8 @@ export class OsmLayer {
     t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.base = t.rise = t.halls = null;
   }
   dispose(m) {
+    const T = []; m.traverse((o) => { if (o.userData.tiers) T.push(o.userData.tiers); });
+    for (const k of T) k.dispose();
     m.traverse((o) => {
       if (o.isInstancedMesh) o.dispose(); // instance buffers; the prop geometry itself is shared
       else o.geometry?.dispose();
@@ -1103,6 +1114,7 @@ export class OsmLayer {
     if (tileInZone(t.x, t.y)) yield* this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
     gpuOnlyAll(props); // (its wires)
+    if (streetKit()) tierKit(props);
     t.mesh.add(props);
     t.props = props;
   }
@@ -1616,7 +1628,28 @@ export class OsmLayer {
       // (with a railway in the tile its indices are kept until the station halls are cut out of them: hallCut.js)
       const cells = yield* cellSteps(geo, this.wallMat, 5);
       for (const m of cells) { m.castShadow = m.receiveShadow = true; g.add(m); }
-      if (!hasRail(t) && cells.length) g.add(joinCells(cells));
+      if (!hasRail(t) && cells.length) {
+        const all = joinCells(cells); g.add(all);
+        // (and only what stands taller than a house, for a tile so far off that a house is five pixels behind the city:
+        // a fifth of all that was drawn at the Scramble at high quality lay out there. Not where the ground climbs: the
+        // houses on a hillside show over the city, however far off)
+        let lo = Infinity, hi = -Infinity;
+        for (const y of base) { if (y < lo) lo = y; if (y > hi) hi = y; }
+        if (!lean() && hi - lo < 45) {
+          yield;
+          const top = new Float32Array(b.count).fill(-Infinity), low = new Float32Array(b.count).fill(Infinity), I = [];
+          for (let i = 0; i < b.bid.length; i++) { const y = pos[i * 3 + 1], k = b.bid[i]; if (y > top[k]) top[k] = y; if (y < low[k]) low[k] = y; }
+          yield;
+          for (let i = 0; i < b.idx.length; i += 3) { const k = b.bid[b.idx[i]]; if (top[k] - low[k] > HOUSE) I.push(b.idx[i], b.idx[i + 1], b.idx[i + 2]); }
+          if (I.length < b.idx.length * 0.8) {
+            const tg = new THREE.BufferGeometry(); for (const k in geo.attributes) tg.setAttribute(k, geo.attributes[k]);
+            tg.setIndex(new THREE.BufferAttribute(Uint32Array.from(I), 1)); tg.index.onUpload(freeArray); tg.boundingSphere = all.geometry.boundingSphere;
+            const m = new THREE.Mesh(tg, this.wallMat); m.receiveShadow = true; m.visible = false;
+            m.userData.whole = m.userData.tall = true; m.userData.cellOf = cells[0]; all.userData.short = m;
+            g.add(m);
+          }
+        }
+      }
     }
     if (rd && rd.idx.length) {
       const n = rd.pos.length / 3;
