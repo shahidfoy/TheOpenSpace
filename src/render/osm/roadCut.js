@@ -7,7 +7,7 @@ import { Bin, vary } from './overRoad.js';
 // camera go by its floor down there (stand, below).
 const LIFT = 0.12, SKIRT = 0.12; // (= ROAD_LIFT, ROAD_SKIRT)
 const PIECES = 18; // (the shader's room for them: earthView.js)
-const C = { wall: [0.235, 0.205, 0.165], wall2: [0.205, 0.178, 0.142], base: [0.115, 0.10, 0.082], stain: [0.155, 0.134, 0.106], cope: [0.33, 0.31, 0.27], inner: [0.34, 0.33, 0.305], ceil: [0.20, 0.192, 0.176], beam: [0.15, 0.142, 0.13], brick: [0.115, 0.062, 0.042], steel: [0.10, 0.125, 0.12], floor: [0.085, 0.085, 0.09], pave: [0.27, 0.262, 0.245], pipe: [0.11, 0.105, 0.10], bar: [0.36, 0.35, 0.325], lamp: [1, 0.93, 0.78],
+const C = { wall: [0.235, 0.205, 0.165], wall2: [0.205, 0.178, 0.142], base: [0.15, 0.131, 0.106], stain: [0.18, 0.157, 0.125], cope: [0.33, 0.31, 0.27], inner: [0.34, 0.33, 0.305], ceil: [0.20, 0.192, 0.176], beam: [0.15, 0.142, 0.13], brick: [0.115, 0.062, 0.042], steel: [0.10, 0.125, 0.12], floor: [0.20, 0.20, 0.205], pave: [0.27, 0.262, 0.245], pipe: [0.11, 0.105, 0.10], bar: [0.36, 0.35, 0.325], lamp: [1, 0.93, 0.78],
   tower: [0.52, 0.50, 0.455], tower2: [0.47, 0.452, 0.41], rib: [0.60, 0.58, 0.535], slab: [0.55, 0.53, 0.49], rail: [0.37, 0.395, 0.40], glass: [0.035, 0.055, 0.075], glass2: [0.07, 0.10, 0.125], blind: [0.27, 0.262, 0.24], lit: [0.55, 0.42, 0.24], frame: [0.30, 0.30, 0.29], green: [0.008, 0.115, 0.052], white: [0.78, 0.80, 0.78], blue: [0.01, 0.05, 0.22] };
 
 export class RoadCuts {
@@ -109,7 +109,7 @@ export class RoadCuts {
     }
     return () => {
       for (const [v, h] of feet) {
-        const [s, c] = T.at(pos[v * 3], pos[v * 3 + 2]), base = inCut(K, s, c, 1) ? table(K.floor, s) : gnd(pos[v * 3], pos[v * 3 + 2]);
+        const [s, c] = T.at(pos[v * 3], pos[v * 3 + 2]), base = inCut(K, s, c, 1) ? covered(K, s) && h > this.top(K, s, c) - 1.5 ? this.top(K, s, c) : table(K.floor, s) : gnd(pos[v * 3], pos[v * 3 + 2]);
         pos[v * 3 + 1] = Math.min(h - 0.05, base - 0.15);
       }
     };
@@ -188,7 +188,7 @@ function build(R, K) {
       face(0, 1, 0, 1.1, 0, on ? C.stain : C.base); face(0, 1, 1.1, -1e-4, 0, col);
       if (!on) { // courses of stone, a pilaster at each joint, streaks where water comes down
         const n = Math.floor((Math.min(ya - fa, yb - fb) - 1.1) / 1.3);
-        for (let k = 0; k < n; k++) { const h = 1.35 + k * 1.3; face(0, 1, h, h + 0.05, 0.015, C.base); for (let q = 0; q < 3; q++) if (vary(i * 7 + q, k + side) < 0.3) face(q / 3 + 0.01, (q + 1) / 3 - 0.01, h + 0.08, h + 1.2, 0.012, vary(q, i + k) < 0.5 ? C.stain : C.wall2); }
+        for (let k = 0; k < n; k++) { const h = 1.35 + k * 1.3; face(0, 1, h, h + 0.05, 0.015, C.base); for (let q = 0; q < 3; q++) if (vary(i * 7 + q, k + side) < 0.18) face(q / 3 + 0.01, (q + 1) / 3 - 0.01, h + 0.08, h + 1.2, 0.012, vary(q, i + k) < 0.5 ? C.stain : C.wall2); }
         for (let q = 0; q < 2; q++) { const u = vary(i * 3 + q, side * 5); if (u < 0.6) face(u, u + 0.03 + 0.05 * vary(q, i), 1.1, -0.2, 0.02, C.stain); }
       }
       run(a - 0.35, ca + d * 0.12, a + 0.35, ca + d * 0.12, 0.3, fa - 0.3, ya, fa - 0.3, ya, on ? C.inner : C.wall);
@@ -222,7 +222,7 @@ function build(R, K) {
       const p = lo + ((hi - lo) * k) / n, q = lo + ((hi - lo) * (k + 1)) / n, tp = R.top(K, s, p), tq = R.top(K, s, q);
       run(e, p, e, q, 0.4, tp - 1.45, tp + 0.12, tq - 1.45, tq + 0.12, street ? C.steel : C.brick);
       if (street) { for (let j = 0; j < 3; j++) { const c = p + ((q - p) * (j + 0.5)) / 3; box(s + d * 0.38 - 0.06, s + d * 0.38 + 0.06, c - 0.05, c + 0.05, tp - 1.4, tp + 0.05, C.beam); } run(s + d * 0.42, p, s + d * 0.42, q, 0.3, tp - 1.5, tp - 1.4, tq - 1.5, tq - 1.4, C.beam); }
-      rail(s - d * 0.1, p, s - d * 0.1, q, tp, tq, street ? C.cope : C.brick);
+      if (!lane(s, (p + q) / 2)) rail(s - d * 0.1, p, s - d * 0.1, q, tp, tq, street ? C.cope : C.brick);
     }
   }
   // the barriers between the carriageways, and the columns that carry the roofs
@@ -266,6 +266,11 @@ function sign(B, V, box, Q, y) {
 // its long faces, balconies one over the other at its corners, and the lift house on its roof
 function tower(B, G, V, box, solid, T, top) {
   const [p0, p1] = T.s, [q0, q1] = T.c, foot = top(T.at[0], T.at[1]), POD = 4.6;
+  // (one side of each face is enough, the one away from the tower's middle)
+  const mid = V(T.at[0], T.at[1], 0), out = (bin, p, q, r, u, col) => {
+    const ax = q[0] - p[0], ay = q[1] - p[1], az = q[2] - p[2], bx = r[0] - p[0], by = r[1] - p[1], bz = r[2] - p[2];
+    if ((ay * bz - az * by) * (p[0] - mid[0]) + (ax * by - ay * bx) * (p[2] - mid[2]) > 0) bin.quad(p, q, r, u, col); else bin.quad(u, r, q, p, col);
+  };
   // the platform's low front, with doors and a few shop windows to the streets either side
   const pod = [p0 + 1.6, p1 - 1.6, q0 + 2.4, q1 - 2.4], base = Math.min(top(p0, q0), top(p1, q0), top(p0, q1), top(p1, q1)) - 0.4, roof = foot + POD;
   box(pod[0], pod[1], pod[2], pod[3], base, roof, C.brick, C.pave, true);
@@ -274,9 +279,9 @@ function tower(B, G, V, box, solid, T, top) {
     const u0 = axis ? pod[2] : pod[0], u1 = axis ? pod[3] : pod[1], n = Math.floor((u1 - u0 - 2) / 3.4), P = (u, o, y) => (axis ? V(at + d * o, u, y) : V(u, at + d * o, y));
     for (let k = 0; k < n; k++) {
       const a = u0 + 1 + ((u1 - u0 - 2) * k) / n + 0.3, b = u0 + 1 + ((u1 - u0 - 2) * (k + 1)) / n - 0.3, g = axis ? top(at, (a + b) / 2) : top((a + b) / 2, at), door = k % 4 === 1, y0 = g + (door ? 0.1 : 0.8), y1 = roof - 0.95, lit = vary(k, at) < 0.35;
-      B.leaf(P(a - 0.1, 0.05, y0 - 0.1), P(b + 0.1, 0.05, y0 - 0.1), P(b + 0.1, 0.05, y1 + 0.1), P(a - 0.1, 0.05, y1 + 0.1), C.frame);
-      (lit ? G : B).leaf(P(a, 0.09, y0), P(b, 0.09, y0), P(b, 0.09, y1), P(a, 0.09, y1), lit ? C.lit : C.glass2);
-      B.leaf(P((a + b) / 2 - 0.05, 0.12, y0), P((a + b) / 2 + 0.05, 0.12, y0), P((a + b) / 2 + 0.05, 0.12, y1), P((a + b) / 2 - 0.05, 0.12, y1), C.frame);
+      out(B, P(a - 0.1, 0.05, y0 - 0.1), P(b + 0.1, 0.05, y0 - 0.1), P(b + 0.1, 0.05, y1 + 0.1), P(a - 0.1, 0.05, y1 + 0.1), C.frame);
+      out(lit ? G : B, P(a, 0.09, y0), P(b, 0.09, y0), P(b, 0.09, y1), P(a, 0.09, y1), lit ? C.lit : C.glass2);
+      out(B, P((a + b) / 2 - 0.05, 0.12, y0), P((a + b) / 2 + 0.05, 0.12, y0), P((a + b) / 2 + 0.05, 0.12, y1), P((a + b) / 2 - 0.05, 0.12, y1), C.frame);
     }
   }
   const [s, c] = T.at, X = 10.5, Z = 22, N = 32, y0 = roof, h = (foot + T.h - 4.5 - y0) / N, y1 = y0 + N * h;
@@ -286,12 +291,12 @@ function tower(B, G, V, box, solid, T, top) {
   const BAL = 4.6, bays = 10, bw = (Z * 2 - BAL * 2) / bays;
   const pane = (P, a, b, lo, hi, seed) => { // a window: its frame, two panes, some with the blind half down, some lit
     const r = vary(seed, a * 3 + 7), lit = r < 0.13, blind = r > 0.6 ? 0.25 + 0.5 * vary(seed + 3, b) : 0;
-    B.leaf(P(a, 0.03, lo), P(b, 0.03, lo), P(b, 0.03, hi), P(a, 0.03, hi), C.frame);
+    out(B, P(a, 0.03, lo), P(b, 0.03, lo), P(b, 0.03, hi), P(a, 0.03, hi), C.frame);
     const m = (a + b) / 2, g = lit ? C.lit : vary(seed, b) < 0.5 ? C.glass : C.glass2;
     for (const [p, q] of [[a + 0.07, m - 0.04], [m + 0.04, b - 0.07]]) {
       const cut = hi - 0.07 - (hi - lo) * blind;
-      (lit ? G : B).leaf(P(p, 0.06, lo + 0.07), P(q, 0.06, lo + 0.07), P(q, 0.06, cut), P(p, 0.06, cut), g);
-      if (blind) B.leaf(P(p, 0.06, cut), P(q, 0.06, cut), P(q, 0.06, hi - 0.07), P(p, 0.06, hi - 0.07), C.blind);
+      out(lit ? G : B, P(p, 0.06, lo + 0.07), P(q, 0.06, lo + 0.07), P(q, 0.06, cut), P(p, 0.06, cut), g);
+      if (blind) out(B, P(p, 0.06, cut), P(q, 0.06, cut), P(q, 0.06, hi - 0.07), P(p, 0.06, hi - 0.07), C.blind);
     }
   };
   for (const d of [-1, 1]) { // the long faces
@@ -299,8 +304,8 @@ function tower(B, G, V, box, solid, T, top) {
     for (let k = 0; k <= bays; k++) for (const e of k < bays ? [0, 0.5] : [0]) { const u = -Z + BAL + (k + e) * bw, w = e ? 0.1 : 0.2; box(s + d * X - (d < 0 ? 0.42 : 0), s + d * X + (d < 0 ? 0 : 0.42), c + u - w, c + u + w, y0, y1 + 0.4, C.rib); }
     for (let f = 0; f < N; f++) {
       const y = y0 + f * h;
-      B.leaf(P(-Z + BAL, 0.16, y - 0.18), P(Z - BAL, 0.16, y - 0.18), P(Z - BAL, 0.16, y + 0.2), P(-Z + BAL, 0.16, y + 0.2), C.slab);
-      B.leaf(P(-Z + BAL, 0.02, y + 0.2), P(Z - BAL, 0.02, y + 0.2), P(Z - BAL, 0.02, y + 0.92), P(-Z + BAL, 0.02, y + 0.92), f % 2 ? C.tower : C.tower2);
+      out(B, P(-Z + BAL, 0.16, y - 0.18), P(Z - BAL, 0.16, y - 0.18), P(Z - BAL, 0.16, y + 0.2), P(-Z + BAL, 0.16, y + 0.2), C.slab);
+      out(B, P(-Z + BAL, 0.02, y + 0.2), P(Z - BAL, 0.02, y + 0.2), P(Z - BAL, 0.02, y + 0.92), P(-Z + BAL, 0.02, y + 0.92), f % 2 ? C.tower : C.tower2);
       for (let k = 0; k < bays * 2; k++) { const u = -Z + BAL + (k * bw) / 2; pane(P, u + 0.27, u + bw / 2 - 0.22, y + 0.95, y + h - 0.32, f * 41 + k + d * 5); }
     }
   }
@@ -308,21 +313,21 @@ function tower(B, G, V, box, solid, T, top) {
     const P = (u, o, y) => V(s + u, c + e * (Z + o), y);
     for (let f = 0; f < N; f++) {
       const y = y0 + f * h;
-      B.leaf(P(-X, 0.05, y - 0.12), P(X, 0.05, y - 0.12), P(X, 0.05, y + 0.12), P(-X, 0.05, y + 0.12), C.slab);
+      out(B, P(-X, 0.05, y - 0.12), P(X, 0.05, y - 0.12), P(X, 0.05, y + 0.12), P(-X, 0.05, y + 0.12), C.slab);
       for (const u of [-3.4, 0.6]) pane(P, u, u + 2.8, y + 0.95, y + h - 0.35, f * 17 + u + e);
     }
     for (const u of [-5.2, 0, 5.2]) box(s + u - 0.18, s + u + 0.18, c + e * Z - (e < 0 ? 0.3 : 0), c + e * Z + (e < 0 ? 0 : 0.3), y0, y1 + 0.4, C.rib);
   }
   for (const d of [-1, 1]) for (const e of [-1, 1]) for (let f = 0; f < N; f++) { // the balconies, round each corner
-    const y = y0 + f * h, out = 1.35, sa = s + d * (X - 4.6), sb = s + d * (X + out), ca = c + e * (Z - BAL + 0.35), cb = c + e * (Z + out), O = (p, q) => [Math.min(p, q), Math.max(p, q)];
+    const y = y0 + f * h, far = 1.35, sa = s + d * (X - 4.6), sb = s + d * (X + far), ca = c + e * (Z - BAL + 0.35), cb = c + e * (Z + far), O = (p, q) => [Math.min(p, q), Math.max(p, q)];
     const [a0, a1] = O(sa, sb), [b0, b1] = O(ca, cb), [w0, w1] = O(s + d * X, sb), [z0, z1] = O(c + e * Z, cb);
     box(w0, w1, b0, b1, y - 0.14, y + 0.06, C.slab); box(a0, a1, z0, z1, y - 0.14, y + 0.06, C.slab);
     const [r0, r1] = O(sb - d * 0.08, sb), [t0, t1] = O(cb - e * 0.08, cb);
     box(r0, r1, b0, b1, y + 0.06, y + 1.08, C.rail, C.frame); box(a0, a1, t0, t1, y + 0.06, y + 1.08, C.rail, C.frame);
     // (the dark doors behind them)
     const P = (u, o, v) => V(s + d * (X + 0.03), c + e * (Z - u), v), Q = (u, o, v) => V(s + d * (X - u), c + e * (Z + 0.03), v), lit = vary(f, d * 3 + e) < 0.16, g = lit ? G : B, col = lit ? C.lit : C.glass;
-    g.leaf(P(0.6, 0, y + 0.1), P(3.4, 0, y + 0.1), P(3.4, 0, y + h - 0.35), P(0.6, 0, y + h - 0.35), col);
-    B.leaf(Q(0.6, 0, y + 0.1), Q(3.4, 0, y + 0.1), Q(3.4, 0, y + h - 0.35), Q(0.6, 0, y + h - 0.35), C.glass2);
+    out(g, P(0.6, 0, y + 0.1), P(3.4, 0, y + 0.1), P(3.4, 0, y + h - 0.35), P(0.6, 0, y + h - 0.35), col);
+    out(B, Q(0.6, 0, y + 0.1), Q(3.4, 0, y + 0.1), Q(3.4, 0, y + h - 0.35), Q(0.6, 0, y + h - 0.35), C.glass2);
   }
   box(s - 5, s + 5, c - 7, c + 7, y1, y1 + 4.6, C.tower2, C.pave); box(s - 2.6, s + 2.6, c + 8.5, c + 12, y1, y1 + 2.8, C.tower, C.pave);
 }

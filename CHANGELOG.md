@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- New York: the Trans-Manhattan Expressway runs in its cut between 178th and 179th Streets, as the real one does, and
+  goes on through its tunnel under the bus station to the George Washington Bridge. The avenues cross over it level with
+  the street, and the four Bridge Apartments stand over it on their platforms: it was up on columns, and ran into them.
+
 ## [0.30.0] - 2026-12-25
 
 ### Added

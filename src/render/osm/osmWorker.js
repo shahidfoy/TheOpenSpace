@@ -5,7 +5,7 @@ import { railways } from './railWorker.js';
 import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
-import { cutOfTile, planned, inCut, inBore, table } from '../../data/cuts.js';
+import { cutOfTile, planned, inCut, inBore, onCross, table } from '../../data/cuts.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { PLATEAU_GAPS } from '../../data/plateauGaps.js';
 import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
@@ -1075,7 +1075,7 @@ function ownWidth(feats, k) {
 // (each mapped layer above the first adds LAYER_UP, up to three levels: OSM layers count order, not storeys, so a
 // layer=5 deck in a station is not 27 m up)
 const CLEAR = 5.5, SLAB = 0.9, LAYER_UP = 2.5, STOREY = 5.4;
-function elevate(feats, k) {
+function elevate(feats, k, plan = null) {
   if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2)) return null;
   const L = [], at = new Map(); // lines; node key → [{ o, i }]
   feats.forEach(([p, spec, geom], fi) => {
@@ -1455,6 +1455,8 @@ function elevate(feats, k) {
   // thin one, with another road just past it, at its height or not far off; 0 none, as a road carries on there at that height: a slip road's mouth, or
   // one mapped partly on top of this one, whose wall would stand in its lanes. Two one-way halves side by side keep the
   // wall between them. The drawing (bridgeBody) and what vehicles hit (osmLayer.deckRails) both go by this
+  // (in a highway's cut the plan's own heights instead)
+  if (plan) for (const o of L) { const q = prof.get(o.fi + ':' + o.li); if (q && !o.cls && !o.rail) q.f = plan(o, q.f); }
   const ground = () => 0, level = new Map(), tips = new Map(L.map((o) => [o.fi + ':' + o.li, [o.keys[0], o.keys[o.keys.length - 1]]]));
   for (const o of L) {
     const f = prof.get(o.fi + ':' + o.li)?.f || (!o.rail && o.cls <= 6 ? ground : null); // (the streets too: no wall across them where a road comes down)
@@ -1626,12 +1628,15 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   const deg = new Map(), key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
   const feats = [];
   // (in a highway's cut a lane stands over the cut's floor, not over the street: no parapets on lanes that lie on it)
-  const sunk = (r, P, p) => {
-    if (trench && p.class === 'motorway') for (let i = 0; i < r.length; i++) {
-      const [s, c] = trench.at(P[i * 2], P[i * 2 + 1]), q = inCut(trench.C, s, c, 3) && planned(trench.C, s, c, !!p.ramp);
-      if (q) { const y = q[0] - table(trench.C.floor, s); r[i] = y < 0.4 ? 0 : y; }
-    }
-    return r;
+  // (o: its points x, z and how far along each lies, f: its rise so far along) → its rise there
+  const sunk = (o, f) => (d) => {
+    let i = 1;
+    while (i < o.d.length - 1 && o.d[i] < d) i++;
+    const u = Math.max(0, Math.min(1, (d - o.d[i - 1]) / (o.d[i] - o.d[i - 1] || 1))), [s, c] = trench.at(o.x[i - 1] + (o.x[i] - o.x[i - 1]) * u, o.z[i - 1] + (o.z[i] - o.z[i - 1]) * u);
+    const q = inCut(trench.C, s, c, 3) && planned(trench.C, s, c, o.ramp);
+    if (!q) return f(d);
+    const y = q[0] - table(trench.C.floor, s);
+    return y < 0.4 || (y > 5 && onCross(trench.C, s)) ? 0 : y; // (on an avenue over it: down on that street)
   };
   // pedestrian areas (station squares, shopping plazas; a landmark's own): [P (metres, flat), x0, z0, x1, z1]
   const plazas = squares.map((q) => [q.P, q.x0, q.z0, q.x1, q.z1]);
@@ -1698,7 +1703,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   ownWidth(feats, k);
   // (four carriageways side by side between two walls: as wide as their real lanes)
   if (trench) for (let f = feats.length - 1; f >= 0; f--) if (feats[f][0].class === 'motorway' && feats[f][2].length > 1) feats.splice(f, 1, ...feats[f][2].map((line) => [feats[f][0], feats[f][1], [line]]));
-  if (trench) for (const F of feats) if (F[0].class === 'motorway' && F[1][0] > 5.6 && F[2].flat().some((q) => { const [s, c] = trench.at(q.x * k, q.y * k); return inCut(trench.C, s, c, 2) && planned(trench.C, s, c, !!F[0].ramp); })) F[1] = [5.6, ...F[1].slice(1)];
+  if (trench) for (const F of feats) if (F[0].class === 'motorway' && F[1][0] > 5.6 && F[2].flat().some((q) => { const [s, c] = trench.at(q.x * k, q.y * k); return (!F[0].ramp || s < 200) && inCut(trench.C, s, c, 2) && planned(trench.C, s, c, !!F[0].ramp); })) F[1] = [5.6, ...F[1].slice(1)];
   const inStreet = (p) => p.subclass === 'tram' || p.subclass === 'light_rail'; // (railways that may run in the street)
   if (dense || feats.some(([p]) => inStreet(p))) for (const [p, spec, geom] of feats) {
     if (spec[1] !== 0) continue;
@@ -2089,7 +2094,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     return out;
   };
   const R = rng(S * 1000);
-  const EL = elevate(feats, k);
+  const EL = elevate(feats, k, trench && sunk);
   // THE PEDESTRIAN STREETS (path/pedestrian: whole streets paved over): their stretches by cell, before anything is built
   const PED = 3.6, isPed = (p) => p.class === 'path' && p.subclass === 'pedestrian';
   const walkWays = [], pedWay = new Map(), pedSegs = new Map(); // (walkWays: every path on the ground, its vertices from .. to)
@@ -2303,7 +2308,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       // v0: its first ribbon vertex; sw: sidewalk width each side (0: none drawn); jx: its junctions [along, reach
       // back, reach on, ...] (the dropped kerbs, for the shopfront clutter)
       // how far each point is raised (bridges, and the roads climbing onto them)
-      const pf = kd !== 2 && EL?.prof.get(fi + ':' + li), rp = pf?.f, rz = rp ? sunk(run.map(rp), pts, p) : null, comp = pf ? pf.comp : -1;
+      const pf = kd !== 2 && EL?.prof.get(fi + ':' + li), rp = pf?.f, rz = rp ? run.map(rp) : null, comp = pf ? pf.comp : -1;
       const up = rz ? rz.reduce((a, b) => Math.max(a, b), 0) : 0;
       const riseAt = (i) => (rz ? rz[i] : 0);
       let pv = kd === 1 && inStreet(p) ? pavedRun(pts, run, bridge, p) : null;
