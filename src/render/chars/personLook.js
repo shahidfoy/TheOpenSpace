@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { propMaterial } from '../osm/osmShaders.js';
+import { CK } from './charLight.js';
 
 // THE PEDESTRIANS' LOOK: the shading, the faces and the sculpted parts for the instanced street people
 // (osm/streetPeople.js). The parts come from public/models/people.glb (blender/build_people.py): each carries
@@ -155,6 +156,7 @@ const VERT_MAIN = /* glsl */ `
   #endif
 `;
 const FRAG_DECL = /* glsl */ `
+uniform vec3 uCkFar;
 varying vec3 vFx; varying vec3 vPz; varying vec2 vPk; varying vec2 vPh; varying vec3 vC2; varying vec3 vC3;
 varying vec3 vObj; varying vec3 vObjN; varying float vVar; varying vec2 vFaceUv;
 #ifdef PERSON_FACE
@@ -241,16 +243,18 @@ const FRAG_OUT = /* glsl */ `
       outgoingLight += sp * sunC * 0.5;
     }
     outgoingLight += diffuseColor.rgb * pGlow * (0.15 + uAmb * 0.6);
+    outgoingLight = max(outgoingLight, diffuseColor.rgb * uCkFar); // (the same least light as the VRoid figures, chars/charLight.js)
   }
   #include <opaque_fragment>
 `;
 
 export function personMaterial(U, ramp, { face = false, side = THREE.FrontSide } = {}) {
-  const name = `street-person-v2${face ? '-face' : ''}${side === THREE.DoubleSide ? '-ds' : ''}`;
+  const name = `street-person-v3${face ? '-face' : ''}${side === THREE.DoubleSide ? '-ds' : ''}`;
   const m = propMaterial(U, ramp, { side }, name);
   const base = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     base(sh, r);
+    sh.uniforms.uCkFar = CK.uCkFar;
     if (face) { sh.uniforms.uFace = { value: faceAtlas() }; sh.defines = { ...(sh.defines || {}), PERSON_FACE: 1 }; }
     sh.vertexShader = sh.vertexShader
       .replace('void main() {', `${VERT_DECL}\nvoid main() {${VERT_MAIN}`)

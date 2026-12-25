@@ -10,6 +10,7 @@ import { vrmRig } from './katana.js';
 import { CROWD } from './crowdModels.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { foldBones } from './foldBones.js';
+import { CK, patchCharLight, headMiddle } from './charLight.js';
 
 // THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
 // same models the player picks from, see public/characters/CREDITS.txt), everyone further off stays on the light
@@ -224,12 +225,12 @@ function liteMaterial(base) {
   const m = base.clone();
   const u = (m.userData.lite = { tint: { value: [1, 2, 3, 4, 5].map(() => new THREE.Color()) }, amt: { value: 0 }, skin: { value: new THREE.Color(1, 1, 1) } });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTint = u.tint; sh.uniforms.uAmt = u.amt; sh.uniforms.uSkin = u.skin; sh.uniforms.uFloor = FLOOR; sh.uniforms.uWB = WB;
+    sh.uniforms.uTint = u.tint; sh.uniforms.uAmt = u.amt; sh.uniforms.uSkin = u.skin; sh.uniforms.uFloor = FLOOR; sh.uniforms.uWB = WB; sh.uniforms.uCkFar = CK.uCkFar;
     sh.vertexShader = 'attribute float aPart;\nattribute float aGain;\nvarying float vPart;\nvarying float vGain;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart; vGain = aGain;');
-    sh.fragmentShader = 'uniform vec3 uTint[5];\nuniform float uAmt;\nuniform vec3 uSkin;\nuniform float uFloor;\nuniform vec3 uWB;\nvarying float vPart;\nvarying float vGain;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform vec3 uTint[5];\nuniform float uAmt;\nuniform vec3 uSkin;\nuniform float uFloor;\nuniform vec3 uWB;\nuniform vec3 uCkFar;\nvarying float vPart;\nvarying float vGain;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', '#include <map_fragment>\nif (vPart > 5.5) diffuseColor.rgb *= uSkin;')
       .replace('#include <tonemapping_fragment>', `
-        gl_FragColor.rgb *= uWB;
+        gl_FragColor.rgb = max(gl_FragColor.rgb * uWB, diffuseColor.rgb * uCkFar); // (never darker than the near figures' shade)
         int p = int(vPart + 0.5);
         if (uAmt > 0.0 && p >= 1 && p <= 5) {
           float lum = min(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * vGain, 0.95);
@@ -249,11 +250,16 @@ const FLOOR = { value: 1 };
 // the light's white balance: the sky light's hue divided out (its brightness kept). Under a grey rain sky the blue
 // sky light does most of the lighting, and on VRoid's pink skin shading that reads as purple
 const WB = { value: new THREE.Color(1, 1, 1) };
+// (the near figures' own: they stand in the character light, chars/charLight.js, which has no sky tint to take out)
+const WB_NEAR = { value: new THREE.Color(1, 1, 1) };
+// how brightly the near people stand in the character light up close and at 40 m, against the player's 1, and how much
+// of his rim they get: he is always the best-lit person in the picture
+const CROWD_LIGHT = new THREE.Vector3(0.86, 0.66, 0.33);
 function npcBalance(m) {
   if (m.userData.wb) return; m.userData.wb = true;
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
-    sh.uniforms.uWB = WB;
+    sh.uniforms.uWB = WB_NEAR;
     sh.fragmentShader = 'uniform vec3 uWB;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb *= uWB;\n#include <tonemapping_fragment>');
     prev?.call(m, sh, r); // (then the recolour, which sets its own hue)
   };
@@ -563,7 +569,8 @@ class Figure {
     }
     this.allMats = [];
     scene.traverse((o) => { if (o.isMesh && !o.userData.ink && o.material?.isMToonMaterial && !this.allMats.includes(o.material)) this.allMats.push(o.material); });
-    for (const m of this.allMats) npcBalance(m);
+    this.heads = []; // (where the head is, for the shading of the face and hair: only on materials that are this figure's own)
+    for (const m of this.allMats) { npcBalance(m); const h = patchCharLight(m, CROWD_LIGHT); if (h && this.mats.includes(m)) this.heads.push(h); }
     // a phone for filming, texting and calls
     this.phone = new THREE.Mesh(PHONE_GEO, PHONE_MAT);
     this.phone.visible = false;
@@ -907,7 +914,10 @@ export class NearCrowd {
         if (this.assign(c)) added++;
       }
     }
-    this.rim(this.view.rimMats?.[0]);
+    if (!this.lite) {
+      CROWD_LIGHT.z = this.view.app?.quality === 'mobile' || this.view.app?.quality === 'low' ? 0 : 0.33;
+      for (const sl of this.slots.values()) if (sl.fig.headN && sl.fig.root.visible) for (const h of sl.fig.heads) headMiddle(sl.fig.headN, h.value);
+    }
     // the recolour's floor, by how much light there is (1 in daylight, low at night)
     const sun = this.view.sun, hemi = this.view.hemi;
     if (sun && hemi) {
@@ -920,6 +930,9 @@ export class NearCrowd {
       const L = lum(_c) || 1;
       WB.value.setRGB(...[_c.r, _c.g, _c.b].map((x) => THREE.MathUtils.clamp(1 / Math.max(0.05, x / L), 0.7, 1.45) ** 0.75));
       const wl = lum(WB.value) || 1; WB.value.multiplyScalar(1 / wl);
+      const on = CK.uCkOn.value; // (in the character light the floor is that light's shade)
+      WB_NEAR.value.copy(WB.value).lerp(_c.setRGB(1, 1, 1), on);
+      FLOOR.value = Math.max(FLOOR.value, on * Math.min(1, lum(CK.uCkShade.value)));
     }
     let n = 0; for (const sl of this.slots.values()) if (sl.fig.root.visible) n++;
     this.stats.figures = n;
@@ -978,21 +991,6 @@ export class NearCrowd {
     let pick = pool[0];
     for (let i = 0; i < pool.length; i++) { r -= ws[i]; if (r <= 0) { pick = pool[i]; break; } }
     return (L._vrm = pick);
-  }
-  // the player's street rim light, on the figures too
-  rim(src) {
-    if (!src) return;
-    const r = src.userData.rim0;
-    if (!r) return;
-    _v2.set(src.parametricRimColorFactor.r - r.c.r, src.parametricRimColorFactor.g - r.c.g, src.parametricRimColorFactor.b - r.c.b);
-    for (const sl of this.slots.values()) for (const m of sl.fig.allMats) {
-      const r0 = (m.userData.npcRim0 ||= { c: m.parametricRimColorFactor.clone(), p: m.parametricRimFresnelPowerFactor, l: m.parametricRimLiftFactor, x: m.rimLightingMixFactor });
-      m.parametricRimColorFactor.setRGB(r0.c.r + _v2.x, r0.c.g + _v2.y, r0.c.b + _v2.z);
-      const st = src.userData.rimState, on = !!st?.on; // (the player's street rim, the neon one after dark too)
-      m.parametricRimFresnelPowerFactor = on ? (st.mix < 1 ? st.pow : Math.min(r0.p || 5, 4)) : r0.p;
-      m.parametricRimLiftFactor = on ? (st.mix < 1 ? st.lift : Math.max(r0.l || 0, 0.02)) : r0.l;
-      m.rimLightingMixFactor = on ? st.mix : r0.x;
-    }
   }
   clear() { for (const L of [...this.slots.keys()]) this.release(L); this.far?.clear(); }
 }
