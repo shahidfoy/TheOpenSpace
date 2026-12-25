@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadKitFile } from './streetKit.js';
 import { HeroStretch } from './heroStretch.js';
+import { lean } from '../lean.js';
 
 // THE CITY STRETCHES: at the place you land in New York, Paris or London, some fifty metres of street finished by hand
 // with the city's own things (src/data/stretch/<city>.js, built in blender/build_<city>_kit.py), as heroStretch.js does
@@ -50,7 +51,8 @@ class Site {
     this.group = new THREE.Group(); this.group.name = `city-stretch-${def.id}`;
     this.cells = []; this.all = null; this.sig = null; this.t = 0; this.origin = null; this.gone = false;
     this.fx = colOf(def.lon); this.fy = rowOf(def.lat);
-    this.pieces = def.PLACES.map(([t, x, z, a, up = 0]) => ({ t, x, z, a: a * D2R, up }));
+    // (a phone draws only the big ones: the others must not be there to walk into either)
+    this.pieces = def.PLACES.filter(([t]) => !lean() || def.KIND[t].big).map(([t, x, z, a, up = 0]) => ({ t, x, z, a: a * D2R, up }));
     const B = this.box = [Infinity, Infinity, -Infinity, -Infinity];
     for (const p of this.pieces) { B[0] = Math.min(B[0], p.x); B[1] = Math.min(B[1], p.z); B[2] = Math.max(B[2], p.x); B[3] = Math.max(B[3], p.z); }
     layer.group.add(this.group);
