@@ -18,6 +18,8 @@ import { HeroStretch } from './heroStretch.js';
 //           end, H0 and H1
 //   KIND    as in data/heroStretch.js: { box: [half width, half depth, height, how far its middle lies in front] } is solid
 //           to you and to people; big: drawn far off and on a phone; wall: hung on a wall, level whatever the street does.
+//             posts: [[x, z, half width, half depth, height], ...]   solid only there, measured from its middle (z in
+//                                 front): a shed you walk under. Instead of box.
 //           And what it gives off (all optional):
 //             lamp: h             a street lamp, its light h metres up: one of the few real lights when it is near you
 //             light: { h, color, k, r, out? }   a small light of its own colour (nightLights.js): k strength 0.2 to 0.6,
@@ -36,6 +38,8 @@ const rowOf = (lat) => ((1 - Math.log(Math.tan(lat * D2R) + 1 / Math.cos(lat * D
 // the map's items (streetProps.js ITEM) that stay whatever: trees, lamps, poles, signals; and what hangs on a wall or
 // stands on a roof
 const TALL = new Set([0, 1, 2, 3, 14, 15, 49, 50, 51]), HUNG = new Set([16, 17, 19, 20, 21, 25, 34, 35]);
+// the ground a kind takes up: [half width, half depth, height, middle in front, middle aside], ...
+const solidsOf = (K) => (K?.posts ? K.posts.map(([x, z, w, d, h]) => [w, d, h, z, x]) : K?.box ? [K.box] : []);
 const LINE = ['garland_a', 'garland_b', 'garland_a', 'garland_c'];
 
 class Site {
@@ -146,15 +150,15 @@ class Site {
 
   collidersNear(x, z, r, out) {
     if (!this.all) return;
-    this.cols ||= this.all.filter((p) => this.kinds[p.t]?.box).map((p) => {
-      const B = this.kinds[p.t].box, c = Math.cos(p.a), s = Math.sin(p.a), poly = new Float32Array(8), y1 = p.y + B[2];
+    this.cols ||= this.all.flatMap((p) => solidsOf(this.kinds[p.t]).map((B) => {
+      const c = Math.cos(p.a), s = Math.sin(p.a), poly = new Float32Array(8), y1 = p.y + B[2];
       let k = 0;
       for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        const a = u * B[0], b = v * B[1] + (B[3] || 0), lx = p.x + c * a + s * b, lz = p.z - s * a + c * b;
+        const a = u * B[0] + (B[4] || 0), b = v * B[1] + (B[3] || 0), lx = p.x + c * a + s * b, lz = p.z - s * a + c * b;
         poly[k++] = this.sx(lx, lz); poly[k++] = this.sz(lx, lz);
       }
-      return { kind: 'solid', poly, stretch: true, roof: () => y1, min: new THREE.Vector3(Math.min(poly[0], poly[2], poly[4], poly[6]), p.y + (p.up || 0 ? 0 : -0.5), Math.min(poly[1], poly[3], poly[5], poly[7])), max: new THREE.Vector3(Math.max(poly[0], poly[2], poly[4], poly[6]), y1, Math.max(poly[1], poly[3], poly[5], poly[7])) };
-    });
+      return { kind: 'solid', poly, stretch: true, roof: () => y1, min: new THREE.Vector3(Math.min(poly[0], poly[2], poly[4], poly[6]), p.y - (p.up ? 0 : 0.5), Math.min(poly[1], poly[3], poly[5], poly[7])), max: new THREE.Vector3(Math.max(poly[0], poly[2], poly[4], poly[6]), y1, Math.max(poly[1], poly[3], poly[5], poly[7])) };
+    }));
     for (const b of this.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
   }
 
@@ -164,10 +168,9 @@ class Site {
     for (const [cx, cz, r, all] of this.def.CLEAR || []) if ((all || !TALL.has(type)) && Math.hypot(x - cx, z - cz) < r) return true;
     if (TALL.has(type)) return false;
     for (const p of this.pieces) {
-      const B = this.kinds[p.t]?.box;
-      if (!B || p.up) continue;
-      const dx = x - p.x, dz = z - p.z, c = Math.cos(p.a), s = Math.sin(p.a);
-      if (Math.abs(dx * c - dz * s) < B[0] + 0.45 && Math.abs(dx * s + dz * c - (B[3] || 0)) < B[1] + 0.45) return true;
+      if (p.up) continue;
+      const dx = x - p.x, dz = z - p.z, c = Math.cos(p.a), s = Math.sin(p.a), u = dx * c - dz * s, v = dx * s + dz * c;
+      for (const B of solidsOf(this.kinds[p.t])) if (Math.abs(u - (B[4] || 0)) < B[0] + 0.45 && Math.abs(v - (B[3] || 0)) < B[1] + 0.45) return true;
     }
     return false;
   }
