@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PAL, SPOT, SFX, halftone, speedLines, dashLines, burst, inkText, inkTextV } from '../art/punkArt.js';
+import { nightSign } from './signLight.js';
 
 // THE SCRAMBLE'S BIG SCREENS: the game's own animated comic pages (no real adverts, brands or broadcasts), in the
 // street's punk comic style (docs/SHIBUYA_PUNK_PLAN.md, A4): a title smash on speed lines, a halftone clock, a sound
@@ -9,6 +10,13 @@ import { PAL, SPOT, SFX, halftone, speedLines, dashLines, burst, inkText, inkTex
 const SCENES = 5, SCENE_S = 6, FPS = 10;
 const HEADLINES = ['EDEN COLONY HITS 1 MILLION', 'SALVAGE CREWS RETURN FROM LEO', 'MARS FERRY ON TIME TODAY', 'NEW MECH LEAGUE SEASON OPENS', 'SHIBUYA NIGHT MARKET THIS WEEKEND'];
 const BG = [PAL.ink, '#2a0b2e', '#06222a', '#2b1405', '#0b1630'];
+
+// THE LIGHT THEY THROW: the colour of the picture now showing, roughly mixed from its big areas as it is drawn (reading
+// the canvas back would stall the frame). Each feed keeps its own (nightLights.js); SCREEN_GLOW is all of them together,
+// for the wash over the crossing (lightPools.js)
+export const SCREEN_GLOW = new THREE.Color(0.85, 0.9, 1);
+const _a = new THREE.Color(), _b = new THREE.Color();
+function mixOf(out, parts) { out.setRGB(0, 0, 0); for (const [hex, w] of parts) { _b.set(hex); out.r += _b.r * w; out.g += _b.g * w; out.b += _b.b * w; } return out; }
 
 export class WideFeed {
   // aspect: the screen's width over its height
@@ -22,15 +30,16 @@ export class WideFeed {
     this.x = this.c.getContext('2d');
     this.tex = new THREE.CanvasTexture(this.c);
     this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.mat = new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false, fog: true, side: THREE.DoubleSide });
+    // after dark a real screen turns itself down; at full white the bloom would smear the lettering away
+    this.mat = nightSign(new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false, side: THREE.DoubleSide }), 0.46);
+    this.glow = new THREE.Color(0.4, 0.4, 0.5); this.goal = new THREE.Color(0.4, 0.4, 0.5);
     this.mat.name = 'plateau-screen';
     this.t = phase * SCENE_S * 1.7; this.acc = 1; this.phase = phase;
   }
   // redraw: may it be drawn again now? → whether it was
   update(dt, hour = 12, redraw = true) {
-    // after dark a real screen turns itself down; at full white the bloom would smear the lettering away
-    const day = THREE.MathUtils.smoothstep(hour, 5.5, 7.5) * (1 - THREE.MathUtils.smoothstep(hour, 17.5, 19.5));
-    this.mat.color.setScalar(0.62 + 0.38 * day);
+    this.glow.lerp(this.goal, Math.min(1, dt * 2.5)); // (eased: the street doesn't strobe when a picture flashes)
+    SCREEN_GLOW.lerp(this.glow, Math.min(1, dt * 0.4));
     this.t += dt; this.acc += dt;
     if (this.acc < 1 / FPS || !redraw) return false;
     this.acc = 0;
@@ -39,6 +48,9 @@ export class WideFeed {
     const acc = SPOT[(Math.floor(t / SCENE_S) + this.phase) % SPOT.length], acc2 = SPOT[(Math.floor(t / SCENE_S) + this.phase + 2) % SPOT.length];
     // in: a slam (overshoot then settle) over the first quarter second
     const e = Math.min(1, f * SCENE_S / 0.35), slam = e < 1 ? 1 + Math.sin(e * Math.PI) * 0.25 * (1 - e) + (1 - e) * 1.2 : 1;
+    // (a scene's light: its two spot colours by the room they take, a little paper, brought up to an even brightness)
+    mixOf(_a, k === 0 ? [[acc, 0.5], [acc2, 0.35]] : k === 1 ? [[acc, 0.45], [PAL.paper, 0.3]] : k === 2 ? [[acc, 0.6], [PAL.yellow, 0.25]] : k === 3 ? [[acc, 0.4], [PAL.red, 0.3], [PAL.paper, 0.1]] : [['#1d6fd0', 0.6], [acc, 0.3]]);
+    this.goal.copy(_a).multiplyScalar(0.8 / Math.max(0.05, _a.r, _a.g, _a.b)).lerp(_b.setRGB(0.8, 0.85, 1), 0.06);
     x.save();
     x.fillStyle = BG[k]; x.fillRect(0, 0, W, H);
     if (k === 0) { // title smash

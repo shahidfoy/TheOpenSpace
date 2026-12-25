@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NEON_GLSL } from './neon.js';
+import { NEON_GLSL, NEON_U } from './neon.js';
 
 // THE STREET LOOK. Earth's streets follow an anime city-street reference: cel (toon) shading with crisp
 // soft-edged shadows, pale grey asphalt with clean white markings and zebra crossings, pale pastel
@@ -38,6 +38,7 @@ export function shutShare(hour) {
 }
 export function streetUniforms() {
   return {
+    ...NEON_U, // the lights near you after dark
     uCam: { value: new THREE.Vector3() },
     uNight: { value: 0 },
     uTime: { value: 0 }, // seconds (the aviation lights blink)
@@ -152,7 +153,7 @@ export function bind(mat, U, defs) {
     const [rim, spec, shin] = RESPONSE[mat.name] || [0, 0, 30];
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <lights_toon_pars_fragment>', `#define RIM_ON ${rim > 0 ? 1 : 0}\n#define RIM_K ${rim.toFixed(2)}\n#define SPEC_K ${spec.toFixed(2)}\n#define SHIN_K ${shin.toFixed(1)}\n${TOON_LIGHT}`)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= uSunTint; // a warm anime sun, softer than the photographic terrain light\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * (uAmb + neonLight(vPw, vNw)); // our own fill (the view sets it per light), not the blue hemisphere');
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= uSunTint; // a warm anime sun, softer than the photographic terrain light\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * (uAmb + neonLight(vPw, inverseTransformDirection(normal, viewMatrix))); // our own fill (the view sets it per light), not the blue hemisphere');
     sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', HAZE);
   };
   mat.customProgramCacheKey = () => mat.name;
