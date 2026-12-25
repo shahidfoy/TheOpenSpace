@@ -9,6 +9,7 @@ import { tierKit } from './kitTiers.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { tollGate } from './overRoad.js';
+import { railBridges } from './railBridges.js';
 import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
@@ -1717,6 +1718,7 @@ export class OsmLayer {
     // full clearance, so every tile a viaduct crosses lifts it the same and it never steps at a tile edge
     const high = new Set(); // (these keep their height over the smoothed ground all along: a lift of its own per piece of road left steps where the pieces meet)
     for (const L of rd.lines) if (L.rise && L.bridge && /^(motorway|trunk)/.test(L.cls)) { K.set(L.comp, 1); high.add(L.comp); }
+    for (const L of rd.lines) if (L.rise && L.own) { K.set(L.comp, 1); high.add(L.comp); } // (a railway's height is settled for the whole line: railGrade.js)
     // and so are city railways (the Chicago L, elevated subways and light rail), whichever roads happen to cross them in
     // this tile: one tile kept the L at 9 m, the next at 6.4, and a piece that crossed nothing there lay down on the street
     // under it. The main lines' viaducts too, where a piece runs on over the tile's edge in a town
@@ -1982,6 +1984,7 @@ export class OsmLayer {
       const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], 5);
       for (const m of cells) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
       if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
+      { const A = railBridges(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; g.add(m); } }
       for (const ring of t.data.gates || []) {
         const A = tollGate(ring, rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S);
         for (const k of ['base', 'glow']) if (A?.[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'toll-gate'; g.add(m); }

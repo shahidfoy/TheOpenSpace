@@ -1,0 +1,169 @@
+// THE RAILWAYS' OWN HEIGHTS. A railway over a street was settled with the roads: a switch held it to the ground like a
+// street's junction does, each track took its own way up, and a tile knew nothing of a bridge just past its edge. North of
+// Shinjuku eleven tracks lay across Yasukuni-dori at eleven heights. Here a railway's height at a place follows from the map
+// round it alone, so every track of a line, and the tile next door, come to the same one: it stands clear of what it
+// bridges, and goes down from there on both sides no steeper than G (a railway's bank); tracks side by side are level.
+// A level crossing holds it down, as far as STEEP allows.
+const STEP = 8, G = 0.03, STEEP = 0.055, SIDE = 6.2, NEAR = 350, LONG = 80, C = 24;
+export const RAIL_REACH = 300; // how far past the tile's edge the map matters (m)
+const SKIP = new Set(['tram', 'monorail', 'funicular']);
+export const isRail = (p) => (p.class === 'rail' || p.class === 'transit') && !SKIP.has(p.subclass);
+
+// lines: [{ x, z (points, m), rail, bridge, layer }], roads and railways, the tile's own and what lies round it
+// → each railway line's heights { s: metres along, y }, on line.g; LV: { over (over a street), up (per layer), storey }
+export function railGrade(lines, LV) {
+  const R = [], X = [], at = new Map(), px = [], pz = [], own = [], E = [];
+  const lev = (o) => (o.bridge ? Math.max(1, o.layer) : 0), ends = new Map();
+  // (a bridge and the plain track it ends on share their point; two levels crossing at one point of the map do not)
+  const node = (x, z, o) => {
+    const i0 = Math.round(x * 2), j0 = Math.round(z * 2);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const v = at.get(((i0 + a) * 65536 + j0 + b) * 8 + lev(o)); if (v != null && Math.hypot(px[v] - x, pz[v] - z) < 0.5) return v; }
+    const v = px.length; px.push(x); pz.push(z); own.push(o); at.set((i0 * 65536 + j0) * 8 + lev(o), v); return v;
+  };
+  for (const o of lines) {
+    if (!o.rail) { X.push(o); continue; }
+    R.push(o); o.v = []; o.s = []; o.d = [];
+    let d = 0;
+    for (let i = 0; i < o.x.length; i++) {
+      if (i) {
+        const l = Math.hypot(o.x[i] - o.x[i - 1], o.z[i] - o.z[i - 1]), n = Math.ceil(l / STEP);
+        for (let k = 1; k < n; k++) { o.s.push(d + (l * k) / n); const v = px.length; px.push(o.x[i - 1] + ((o.x[i] - o.x[i - 1]) * k) / n); pz.push(o.z[i - 1] + ((o.z[i] - o.z[i - 1]) * k) / n); own.push(o); o.v.push(v); }
+        d += l;
+      }
+      o.d.push(d); o.s.push(d);
+      const v = node(o.x[i], o.z[i], o); o.v.push(v);
+      { const k = Math.round(o.x[i] * 2) + ',' + Math.round(o.z[i] * 2), l = ends.get(k), e = [o, v, !i || i === o.x.length - 1]; if (l) l.push(e); else ends.set(k, [e]); }
+    }
+    for (let j = 1; j < o.v.length; j++) if (o.v[j] !== o.v[j - 1]) E.push([o.v[j - 1], o.v[j], o.s[j] - o.s[j - 1]]);
+  }
+  if (!R.some((o) => o.bridge)) return;
+  for (const l of ends.values()) for (let i = 1; i < l.length; i++) for (let j = 0; j < i; j++) if (l[i][1] !== l[j][1] && (l[i][2] || l[j][2])) E.push([l[j][1], l[i][1], 0]); // (one that ends there joins what it ends on)
+  const N = px.length, segs = new Map(), same = [], put = (o, i, r, k) => {
+    const a = [o.x[i - 1], o.z[i - 1], o.x[i] - o.x[i - 1], o.z[i] - o.z[i - 1], o, i];
+    for (let p = Math.floor((Math.min(o.x[i - 1], o.x[i]) - r) / C); p <= Math.floor((Math.max(o.x[i - 1], o.x[i]) + r) / C); p++) for (let q = Math.floor((Math.min(o.z[i - 1], o.z[i]) - r) / C); q <= Math.floor((Math.max(o.z[i - 1], o.z[i]) + r) / C); q++) { const kk = k + p + ',' + q, l = segs.get(kk); if (l) l.push(a); else segs.set(kk, [a]); }
+  };
+  for (const o of X) for (let i = 1; i < o.x.length; i++) put(o, i, 0, 'x');
+  for (const o of R) for (let i = 1; i < o.x.length; i++) put(o, i, SIDE, 'r');
+  // (two tiles' pieces of one track lie over each other for some metres past the edge between them: joined where either ends)
+  for (const o of R) for (const e of [0, o.x.length - 1]) {
+    const x = o.x[e], z = o.z[e], f = e ? e - 1 : 1, tx = o.x[f] - x, tz = o.z[f] - z, tl = Math.hypot(tx, tz) || 1;
+    for (const c of segs.get('r' + Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+      const w = c[4], l2 = c[2] * c[2] + c[3] * c[3]; if (w === o || l2 < 0.01 || lev(w) !== lev(o) || Math.abs(tx * c[2] + tz * c[3]) < 0.98 * tl * Math.sqrt(l2)) continue;
+      const u = ((x - c[0]) * c[2] + (z - c[1]) * c[3]) / l2; if (u < 0 || u > 1 || Math.hypot(c[0] + c[2] * u - x, c[1] + c[3] * u - z) > 0.9) continue;
+      const sw = w.d[c[5] - 1] + u * Math.sqrt(l2), v = o.v[e ? o.v.length - 1 : 0]; let k = 0; while (k < w.s.length - 2 && w.s[k + 1] < sw) k++;
+      E.push([v, w.v[k], Math.abs(sw - w.s[k])], [v, w.v[k + 1], Math.abs(w.s[k + 1] - sw)]);
+      if (o.bridge && w.bridge) same.push([o, w]);
+    }
+  }
+  const need = new Float64Array(N), up = new Float64Array(N).fill(1e6), over = []; // over: [line, along it, half width, lower line, along that]
+  const hold = (o, s, w, y, A = need, f = Math.max) => { // (and the point before and after: no corner of it hangs lower)
+    const n = o.s.length; let a = 0, b = n - 1;
+    while (a < n - 1 && o.s[a + 1] <= s - w) a++; while (b > 0 && o.s[b - 1] >= s + w) b--;
+    for (let j = a; j <= b; j++) A[o.v[j]] = f(A[o.v[j]], y);
+  };
+  for (const o of R) for (let i = 1; i < o.x.length; i++) {
+    const ax = o.x[i - 1], az = o.z[i - 1], ex = o.x[i] - ax, ez = o.z[i] - az, l = Math.hypot(ex, ez), seen = new Set();
+    if (l < 0.3) continue;
+    for (let p = Math.floor(Math.min(ax, ax + ex) / C); p <= Math.floor(Math.max(ax, ax + ex) / C); p++) for (let q = Math.floor(Math.min(az, az + ez) / C); q <= Math.floor(Math.max(az, az + ez) / C); q++) for (const k of ['x', 'r']) for (const a of segs.get(k + p + ',' + q) || []) {
+      const w = a[4]; if (seen.has(a) || w === o) continue; seen.add(a);
+      const den = ex * a[3] - ez * a[2], L2 = Math.hypot(a[2], a[3]), sin = Math.abs(den) / (l * L2 || 1);
+      if (sin < 0.12) continue;
+      const t = ((a[0] - ax) * a[3] - (a[1] - az) * a[2]) / den, u = ((a[0] - ax) * ez - (a[1] - az) * ex) / den;
+      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+      const s = o.d[i - 1] + t * l;
+      if (!w.rail) {
+        if (!o.bridge && !w.bridge) { if (w.car) hold(o, s, 0, 0, up, Math.min); } // (a level crossing)
+        else if (o.bridge && lev(o) > lev(w)) hold(o, s, Math.min(40, (w.hw + 4) / sin), LV.over + (w.bridge ? LV.storey + LV.up * (Math.min(3, w.layer || 1) - 1) : 0));
+      } else if (lev(o) > lev(w) && t > 0.001 && t < 0.999) over.push([o, s, Math.min(25, 4 / sin), w, w.d[a[5] - 1] + u * L2, sin]);
+    }
+  }
+  // a long bridge is a viaduct, and stands at its height all along: its pieces, end to end
+  const top = R.map((_, i) => i), find = (i) => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; }, id = new Map(R.map((o, i) => [o, i])), box = new Map();
+  for (const l of ends.values()) { const B = l.filter(([o,, e]) => o.bridge && e); for (let i = 1; i < B.length; i++) top[find(id.get(B[i][0]))] = find(id.get(B[0][0])); }
+  for (const [a, b] of same) top[find(id.get(a))] = find(id.get(b));
+  for (const o of R) if (o.bridge) { const f = find(id.get(o)), b = box.get(f) || [1e9, 1e9, -1e9, -1e9]; for (let i = 0; i < o.x.length; i++) { b[0] = Math.min(b[0], o.x[i]); b[1] = Math.min(b[1], o.z[i]); b[2] = Math.max(b[2], o.x[i]); b[3] = Math.max(b[3], o.z[i]); } box.set(f, b); }
+  for (const o of R) if (o.bridge) { const b = box.get(find(id.get(o))); if (Math.hypot(b[2] - b[0], b[3] - b[1]) > LONG) for (const v of o.v) need[v] = Math.max(need[v], LV.over + LV.up * (Math.min(3, Math.max(1, o.layer)) - 1)); }
+  // (each value handed on along the lines, less g a metre: the highest that reaches a point stays)
+  const spread = (A, g) => { for (let it = 0, more = true; more && it < 80; it++) { more = false; for (const [a, b, l] of E) { if (A[a] - g * l > A[b] + 1e-4) { A[b] = A[a] - g * l; more = true; } if (A[b] - g * l > A[a] + 1e-4) { A[a] = A[b] - g * l; more = true; } } E.reverse(); } };
+  // how far each point is from a bridge of its own line: a plain track beside a bridge goes up with it if it comes to one
+  // itself close by (the map's bridges don't all begin at the same place); one that doesn't stays down beside the ramp
+  const far = new Float64Array(N).fill(-1e6); for (const o of R) if (o.bridge) for (const v of o.v) far[v] = 0;
+  spread(far, 1); for (let v = 0; v < N; v++) far[v] = -far[v];
+  // tracks side by side
+  for (const o of R) for (let j = 0; j < o.v.length; j++) {
+    const v = o.v[j], x = px[v], z = pz[v], a = o.v[Math.max(0, j - 1)], b = o.v[Math.min(o.v.length - 1, j + 1)], tx = px[b] - px[a], tz = pz[b] - pz[a], tl = Math.hypot(tx, tz) || 1;
+    for (const s of segs.get('r' + Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+      const w = s[4]; if (w === o) continue;
+      const l2 = s[2] * s[2] + s[3] * s[3]; if (l2 < 0.01) continue;
+      const u = ((x - s[0]) * s[2] + (z - s[1]) * s[3]) / l2; if (u < 0 || u > 1 || Math.abs(tx * s[2] + tz * s[3]) < 0.96 * tl * Math.sqrt(l2)) continue;
+      if (Math.hypot(s[0] + s[2] * u - x, s[1] + s[3] * u - z) > SIDE) continue;
+      const sw = w.d[s[5] - 1] + u * Math.sqrt(l2); let k = 0; while (k < w.s.length - 2 && w.s[k + 1] < sw) k++;
+      const near = far[v] < NEAR, nearW = Math.min(far[w.v[k]], far[w.v[k + 1]]) < NEAR;
+      if (o.bridge && w.bridge ? lev(o) !== lev(w) : near !== nearW) continue;
+      E.push([v, w.v[k], Math.abs(sw - w.s[k])], [v, w.v[k + 1], Math.abs(w.s[k + 1] - sw)]);
+    }
+  }
+  // one railway over another, from the lowest up. The lower one keeps the height it has without the upper: the two are
+  // often one line further on, and would push each other up without end
+  const Y = need.slice(); spread(Y, G);
+  for (let l = 0; l < 4; l++) {
+    const X = over.filter(([,,, q]) => lev(q) === l).map(([o, s, w, q, sq, sin]) => { let k = 0; while (k < q.s.length - 2 && q.s[k + 1] < sq) k++; return [o, s, w, q, sq, sin, k, Math.max(Y[q.v[k]], Y[q.v[k + 1]])]; });
+    let more = false;
+    for (const [o, s, w, q, sq, sin, k, y0] of X) {
+      if (sin < 0.4 && far[q.v[k]] < 80) continue; // (a crossover between two tracks of one line, not a flyover)
+      hold(q, sq, Math.min(25, 4 / sin), y0, up, Math.min);
+      const y = y0 + LV.storey + 0.3;
+      if (o.s.some((v, j) => Math.abs(v - s) <= w + STEP && Y[o.v[j]] < y - 0.05)) { hold(o, s, w, y, Y); hold(o, s, w, y); more = true; }
+    }
+    if (more) spread(Y, G);
+  }
+  const least = need.slice(); spread(least, STEEP);
+  for (let v = 0; v < N; v++) up[v] = -up[v];
+  spread(up, STEEP);
+  for (let v = 0; v < N; v++) Y[v] = Math.max(least[v], Math.min(Y[v], -up[v]));
+  for (const o of R) o.g = { s: o.s, y: o.v.map((v) => Y[v]) };
+}
+// a line's height, metres along it
+export function gradeAt({ s, y }, d) {
+  const n = s.length; if (d <= s[0]) return y[0]; if (d >= s[n - 1]) return y[n - 1];
+  let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (s[m] <= d) a = m; else b = m; }
+  return y[a] + ((y[b] - y[a]) * (d - s[a])) / Math.max(1e-6, s[b] - s[a]);
+}
+// the railway beside a place on a track: beside(id, x, z, nx, nz, h) → how far off its middle is to that side (m; 0: none
+// there at the like height). The deck goes on to the middle between two tracks, with no wall there
+export function trackSides(L) {
+  const g = new Map(), Q = 24;
+  for (const o of L) if (o.own) for (let i = 1; i < o.x.length; i++) for (let p = Math.floor((Math.min(o.x[i - 1], o.x[i]) - 7) / Q); p <= Math.floor((Math.max(o.x[i - 1], o.x[i]) + 7) / Q); p++) for (let q = Math.floor((Math.min(o.z[i - 1], o.z[i]) - 7) / Q); q <= Math.floor((Math.max(o.z[i - 1], o.z[i]) + 7) / Q); q++) { const k = p + ',' + q, l = g.get(k); if (l) l.push([o, i]); else g.set(k, [[o, i]]); }
+  return (id, x, z, nx, nz, h) => {
+    let best = 0;
+    for (const [o, i] of g.get(Math.floor(x / Q) + ',' + Math.floor(z / Q)) || []) {
+      if (o.fi + ':' + o.li === id) continue;
+      const ex = o.x[i] - o.x[i - 1], ez = o.z[i] - o.z[i - 1], den = nx * ez - nz * ex; if (Math.abs(den) < 1e-6) continue; // (straight across from here)
+      const t = ((o.x[i - 1] - x) * ez - (o.z[i - 1] - z) * ex) / den, u = ((o.x[i - 1] - x) * nz - (o.z[i - 1] - z) * nx) / den;
+      if (t < 0.3 || t > 7 || u < -0.02 || u > 1.02) continue;
+      const y = o.grade ? gradeAt(o.grade, o.d[i - 1] + (o.d[i] - o.d[i - 1]) * u) : 0;
+      if (Math.abs(y - h) < 1.3 && (!best || t < best)) best = t;
+    }
+    return best;
+  };
+}
+// what lies past the tile's edges: the transportation layers of those of its neighbours that a railway of its own comes near
+// (load(dx, dy) → a tile's layer or null) → [{ x, z, rail, bridge, layer, hw, car }]
+export async function railsRound(layer, k, ext, roadOf, load) {
+  if (!layer) return [];
+  const m = RAIL_REACH / k, side = new Set();
+  for (let f = 0; f < layer.length; f++) {
+    const e = layer.feature(f); if (e.type !== 2 || !isRail(e.properties) || e.properties.brunnel === 'tunnel') continue;
+    for (const l of e.loadGeometry()) for (const q of l) { const a = [q.x < m ? -1 : 0, q.x > ext - m ? 1 : 0], b = [q.y < m ? -1 : 0, q.y > ext - m ? 1 : 0]; for (const dx of a) for (const dy of b) if (dx || dy) side.add(dx + ',' + dy); }
+  }
+  const out = [];
+  await Promise.all([...side].map(async (q) => { const [dx, dy] = q.split(',').map(Number), L = await load(dx, dy).catch(() => null); if (L) gather(L, k, roadOf, out, dx * ext, dy * ext, (x, z) => x > -m && z > -m && x < ext + m && z < ext + m); }));
+  return out;
+}
+function gather(layer, k, roadOf, out, ox, oy, keep) {
+  for (let f = 0; f < layer.length; f++) {
+    const e = layer.feature(f), p = e.properties, w = roadOf(p); if (e.type !== 2 || w == null || p.brunnel === 'tunnel' || p.indoor) continue;
+    const rail = isRail(p); if (!rail && (p.class === 'rail' || p.class === 'transit')) continue;
+    for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push({ x: l.map((q) => (q.x + ox) * k), z: l.map((q) => (q.y + oy) * k), rail, bridge: p.brunnel === 'bridge', layer: +p.layer || 0, hw: w, car: p.class !== 'service' });
+  }
+}

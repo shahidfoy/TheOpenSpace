@@ -2,6 +2,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import earcut from 'earcut';
 import { railways } from './railWorker.js';
+import { railGrade, gradeAt, railsRound, trackSides, isRail } from './railGrade.js';
 import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
@@ -1074,15 +1075,15 @@ function ownWidth(feats, k) {
 // (each mapped layer above the first adds LAYER_UP, up to three levels: OSM layers count order, not storeys, so a
 // layer=5 deck in a station is not 27 m up)
 const CLEAR = 5.5, SLAB = 0.9, LAYER_UP = 2.5, STOREY = 5.4;
-function elevate(feats, k) {
-  if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2)) return null;
+function elevate(feats, k, round = []) { // round: the map past the tile's edges, for its railways (railGrade.js)
+  if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2) && !round.some((q) => q.rail && q.bridge)) return null;
   const L = [], at = new Map(); // lines; node key → [{ o, i }]
   feats.forEach(([p, spec, geom], fi) => {
     if (spec[1] === 2) return; // paths stay on the ground
     const bridge = p.brunnel === 'bridge';
     geom.forEach((line, li) => {
       if (line.length < 2) return;
-      const o = { fi, li, bridge, rail: spec[1] === 1, layer: Math.max(1, p.layer || 1), cls: spec[2], ramp: !!p.ramp, one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * rampK(p), room: (spec[3] ?? spec[0]) * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
+      const o = { fi, li, bridge, rail: spec[1] === 1, own: spec[1] === 1 && isRail(p), layer: Math.max(1, p.layer || 1), cls: spec[2], ramp: !!p.ramp, one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * rampK(p), room: (spec[3] ?? spec[0]) * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
       for (let i = 0; i < line.length; i++) {
         const q = line[i], x = q.x * k, z = q.y * k;
         o.d.push(i ? o.d[i - 1] + Math.hypot(x - o.x[i - 1], z - o.z[i - 1]) : 0);
@@ -1096,7 +1097,11 @@ function elevate(feats, k) {
     });
   });
   const B = L.filter((o) => o.bridge);
-  if (!B.length) return null;
+  // (the railways first, and on their own)
+  const RL = L.filter((o) => !o.rail || o.own).map((o) => ({ x: o.x.slice(), z: o.z.slice(), rail: o.rail, bridge: o.bridge, layer: feats[o.fi][0].layer || 0, hw: o.hw, car: o.cls !== 6, o }));
+  railGrade(RL.concat(round), { over: CLEAR + SLAB, up: LAYER_UP, storey: STOREY });
+  for (const q of RL) if (q.rail && q.g) q.o.grade = q.g;
+  if (!B.length && !L.some((o) => o.grade?.y.some((y) => y > 0.05))) return null;
   // (an expressway over an avenue, each with a point at the same spot on the map's half-metre grid: two roads going
   // through there on two levels don't meet. What only ends there joins the one nearest its own level)
   for (const [kk, E] of [...at]) {
@@ -1249,6 +1254,7 @@ function elevate(feats, k) {
       }
     }
   }
+  for (const o of L) if (!o.p && o.grade?.y.some((y) => y > 0.05)) lay(o);
   // (and whatever of those roads lies past where the climb ends stays on the ground)
   for (const o of lines) if (!o.bridge) o.keys.forEach((kk, i) => { if (!reach.has(kk)) pin[net.get(kk)] = 1; });
   // (a road that goes on the ground from there: its last point holds it down)
@@ -1336,6 +1342,7 @@ function elevate(feats, k) {
   }
   // (past the tile's edge, a height the tile next door gives it as well: a bridge's by its layer, any other road's by how far it is from a bridge)
   for (const br of [false, true]) for (const o of lines) if (o.bridge === br) o.keys.forEach((kk, i) => { if (o.out[i]) { const v = o.p[o.at[i]]; H[v] = br ? (rank(o) === 3 ? Math.min(flat(o), Math.max(2, cap[v])) : flat(o)) : pin[v] ? 0 : Math.max(0, CLEAR + SLAB - 0.065 * (reach.get(kk) ?? 1e3)); held[v] = 1; rim.add(v); } });
+  for (const o of lines) if (o.grade) o.p.forEach((v, j) => { H[v] = gradeAt(o.grade, o.s[j]); held[v] = 1; });
   for (let R = 0; R < 4; R++) {
     const X = lines.filter((o) => rank(o) === R), pts = []; let T = ties.filter((t) => Math.max(rank(t[6]), rank(t[7])) === R);
     if (!X.length) continue;
@@ -1483,7 +1490,7 @@ function elevate(feats, k) {
   };
   const ends = new Map(); // each bridge line's end nodes, so the layer can follow the terrain along a whole bridge
   for (const o of B) ends.set(o.fi + ':' + o.li, [o.p[0], o.p[o.p.length - 1]]);
-  return { prof, nodeH, clearOf, byDeck, wallAt, ends, crossings, pairs };
+  return { prof, nodeH, clearOf, byDeck, wallAt, ends, crossings, pairs, beside: trackSides(L) };
 }
 
 // An elevated expressway that passes under a deck or through a building (Tokyo's Route 3 under the Shibuya Cross
@@ -1588,7 +1595,7 @@ function roadCuts(lines, grid, outlines, S) {
 // Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
-function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = [], surveyed = []) {
+function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = [], surveyed = [], round = []) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
   // the road always wins where they overlap (no z-fighting on the draped ribbons)
@@ -2067,7 +2074,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     return out;
   };
   const R = rng(S * 1000);
-  const EL = elevate(feats, k);
+  const EL = elevate(feats, k, round);
   // THE PEDESTRIAN STREETS (path/pedestrian: whole streets paved over): their stretches by cell, before anything is built
   const PED = 3.6, isPed = (p) => p.class === 'path' && p.subclass === 'pedestrian';
   const walkWays = [], pedWay = new Map(), pedSegs = new Map(); // (walkWays: every path on the ground, its vertices from .. to)
@@ -2288,7 +2295,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       // (a light railway's own ramp up to its viaduct keeps its bed, whatever street lies under it)
       if (pv && !bridge && rz && p.subclass === 'light_rail') { for (let i = 0; i < n; i++) if (rz[i] > 0.6) pv[i] = 0; if (!pv.some((v) => v)) pv = null; }
       lines.push({ pts, cls: p.class, link: !!p.ramp, sub: kd === 1 ? p.subclass || 'rail' : undefined, svc: kd === 1 ? p.service || '' : undefined, layer: +p.layer || 0, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
-        paved: pv, poles: kd === 1 && !bridge && !p.service && inStreet(p) && (pv || p.subclass === 'tram') ? wirePoles(pts, run) : null, rise: up > 0.02 ? Float32Array.from(rz) : null, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, anch: pf?.anch });
+        paved: pv, poles: kd === 1 && !bridge && !p.service && inStreet(p) && (pv || p.subclass === 'tram') ? wirePoles(pts, run) : null, rise: up > 0.02 ? Float32Array.from(rz) : null, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, anch: pf?.anch, own: kd === 1 && isRail(p) });
       const LI = lines.length - 1;
       if (pf) lineOf.set(fi + ':' + li, LI);
       // mitred normals: at a bend the ribbon keeps its full width instead of pinching (clamped on hairpins)
@@ -2428,8 +2435,13 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
             }
           }
         };
+      // a railway's sides: how far its deck or bank goes to meet the track beside it (0: it ends there, with a wall)
+      const gap = kd === 1 && EL && isRail(p) && rz ? new Float32Array(n * 2) : null;
+      if (gap) for (let i = 0; i < n; i++) for (const c of [0, 1]) { const l = Math.hypot(nrmAt[i * 2], nrmAt[i * 2 + 1]) || 1, s = c ? -1 : 1, t = rz[i] > 0.05 ? EL.beside(fi + ':' + li, pts[i * 2], pts[i * 2 + 1], (nrmAt[i * 2] / l) * s, (nrmAt[i * 2 + 1] / l) * s, rz[i]) : 0; gap[i * 2 + c] = t ? Math.max(hw, t / 2 + 0.06) / l : 0; }
+      if (gap) lines[LI].gap = gap;
+      const gapAt = (i, sd) => (gap ? gap[i * 2 + (sd > 0 ? 0 : 1)] : 0);
       function bridgeBody(LI) {
-        const e = hw + 0.35, PAR = 1.0;
+        const e = hw + 0.35, PAR = 1.0, E = (i, sd) => gapAt(i, sd) || e;
         const r = (i) => riseAt(i), low = (i) => r(i) < SLAB + 2.6;
         const wall = new Uint8Array(n * 2), one = Math.sign(p.oneway || 0) || 1; // each point's [+offset side, -offset side]
         for (let i = 0; i < n; i++) {
@@ -2447,19 +2459,20 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
           if (j < n && !wall[j * 2 + k] && len < 26) for (let q = i; q < j; q++) wall[q * 2 + k] = 0;
           i = j;
         }
+        if (gap) for (let i = 0; i < n * 2; i++) wall[i] = gap[i] ? 0 : 1;
         lines[LI].wall = wall;
         for (const sd of [1, -1]) {
           const par = (i) => (wall[i * 2 + (sd > 0 ? 0 : 1)] ? -PAR * Math.max(0, Math.min(1, (r(i) - 0.25) / 0.7)) : 0); // (it tapers down where the road comes down to the street)
-          strip((i) => [sd * e, par(i), r(i), true], (i) => (low(i) ? [sd * e, GND, 0, false] : [sd * e, SLAB, r(i), true]), 0, 0); // outer face
-          strip((i) => [sd * hw, par(i), r(i), true], (i) => [sd * hw, 0, r(i), true], 0, 0); // the parapet's inner face
-          strip((i) => [sd > 0 ? e : -hw, par(i), r(i), true], (i) => [sd > 0 ? hw : -e, par(i), r(i), true], 0.5, 1); // its top
+          strip((i) => [sd * E(i, sd), par(i), r(i), true], (i) => (gapAt(i, sd) ? [sd * E(i, sd), 0.06, r(i), true] : low(i) ? [sd * e, GND, 0, false] : [sd * e, SLAB, r(i), true]), 0, 0); // outer face
+          strip((i) => [sd * hw, par(i), r(i), true], (i) => [sd * (gapAt(i, sd) || hw), gapAt(i, sd) ? 0.06 : 0, r(i), true], 0, 0); // the parapet's inner face (or the deck between two tracks)
+          strip((i) => [sd > 0 ? E(i, 1) : -hw, par(i) + (gapAt(i, sd) ? 0.07 : 0), r(i), true], (i) => [sd > 0 ? hw : -E(i, -1), par(i) + (gapAt(i, sd) ? 0.07 : 0), r(i), true], 0.5, 1); // its top
           // out in the open, the low ends (on fill) on banks down to the ground in front of that wall
           if (openGround) {
-            const runs = Array.from({ length: n }, (_, i) => (low(i) ? bankRun(i, sd, e, r(i)) : 0));
+            const runs = Array.from({ length: n }, (_, i) => (low(i) && !gapAt(i, sd) ? bankRun(i, sd, e, r(i)) : 0));
             if (runs.some((q) => q > 0)) strip((i) => [sd * e, 0.25, r(i), true], (i) => (runs[i] > 0 ? [sd * (e + runs[i]), GND, 0, false] : [sd * e, 0.25, r(i), true]), 0, 0, 5);
           }
         }
-        strip((i) => [e, SLAB, r(i), true], (i) => [-e, SLAB, r(i), true], 1, -1); // the underside
+        strip((i) => [E(i, 1), SLAB, r(i), true], (i) => [-E(i, -1), SLAB, r(i), true], 1, -1); // the underside
         // columns
         for (let d = 14; d < total - 14; d += 28) {
           let i = 1; while (i < n - 1 && run[i] < d) i++;
@@ -2517,9 +2530,9 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       } else if (up > 0.15 && !walked && !pv) { // a road climbing to a deck: retaining walls down to the ground, or out in the open its banks
         for (const sd of [1, -1]) {
           if (openGround) {
-            const runs = Array.from({ length: n }, (_, i) => bankRun(i, sd, hw, riseAt(i)));
-            strip((i) => [sd * hw, 0, riseAt(i), false], (i) => [sd * (hw + runs[i]), GND, 0, false], 0, 0, runs.some((r) => r > 0) ? 5 : 4);
-          } else strip((i) => [sd * hw, 0, riseAt(i), false], (i) => [sd * hw, GND, 0, false], 0, 0);
+            const runs = Array.from({ length: n }, (_, i) => (gapAt(i, sd) ? 0 : bankRun(i, sd, hw, riseAt(i))));
+            strip((i) => [sd * hw, 0, riseAt(i), false], (i) => (gapAt(i, sd) ? [sd * gapAt(i, sd), 0.06, riseAt(i), false] : [sd * (hw + runs[i]), GND, 0, false]), 0, 0, runs.some((r) => r > 0) ? 5 : 4);
+          } else strip((i) => [sd * hw, 0, riseAt(i), false], (i) => (gapAt(i, sd) ? [sd * gapAt(i, sd), 0.06, riseAt(i), false] : [sd * hw, GND, 0, false]), 0, 0);
         }
       }
       // sidewalks both sides of city streets (u = metres out from the kerb), raised KERB above the road behind a kerb
@@ -3564,7 +3577,7 @@ self.onmessage = async (e) => {
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;
     const water = waterMask(vt.layers.water, S);
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box')) : null;
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), await railsRound(vt.layers.transportation, k, EXT, (p) => (ROAD[p.class] && ROAD[p.class][1] < 2 ? ROAD[p.class][0] : null), async (dx, dy) => { const n = await fetch((await template()).replace('{z}', z).replace('{x}', (x + dx + N) % N).replace('{y}', y + dy)); return n.ok ? new VectorTile(new Pbf(new Uint8Array(await n.arrayBuffer()))).layers.transportation : null; })) : null;
     if (rd && B) { rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S); rd.meets = !!rd.cuts.meets; }
     if (rd) greenery([
       // (not the map's park layer: those are national parks and protected sites, the Grand Canyon or the desert round the
