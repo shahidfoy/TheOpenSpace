@@ -134,7 +134,7 @@ export class OsmLayer {
     this.inflight = 0;
     this.nextId = 1;
     this.jobs = new Map();
-    this.U = streetUniforms();
+    this.U = Object.assign(streetUniforms(), view.airU); // (the air is one with the sky's and the ground's)
     this.uCam = this.U.uCam;
     const ramp = toonRamp();
     this.wallMat = buildingMaterial(this.U, ramp);

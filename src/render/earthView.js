@@ -4,7 +4,8 @@ import { dropTowers, smoothSteps } from './groundClean.js';
 import { PLATEAU_CREDIT } from '../data/plateau.js';
 import { makeSky } from './sky.js';
 import { glowSprite, NOISE } from './shaders.js';
-import { SKY_FRAG } from './streetSky.js';
+import { SKY_FRAG, placeKey, easeKey } from './streetSky.js';
+import { AIR_GLSL, airUniforms } from './osm/shading/common.js';
 import { charLight } from './chars/charLight.js';
 import { NightLights } from './osm/nightLights.js';
 import { weather, WEATHER_CREDIT } from './weather.js';
@@ -382,6 +383,7 @@ uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; un
 uniform vec4 uHole; uniform vec4 uZone; uniform vec4 uCut; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect; uniform float uWaterCut; uniform vec4 uWaterXf;
+${AIR_GLSL}
 ${WATER_U}
 ${WATER_LIT}
 float erfcish(float z){ return exp(-0.717 * z - 0.416 * z * z); } // the share of a bell curve beyond z (x 2)
@@ -480,7 +482,7 @@ void main(){
     #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
       if (vDist < 420.0) s *= getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias, directionalLightShadows[0].shadowRadius, vDirectionalShadowCoord[0]);
     #endif
-    col = mix(col, albedo * (s * uSunCol * 0.955 * uSunTint + uAmb), kSt);
+    col = mix(col, albedo * (s * uSunCol * 0.955 * uSunTint + fillLight(uAmb, vW, vec3(0.0, 1.0, 0.0))), kSt);
   }
   // night side: real city lights (NASA Black Marble via the 2k Earth night map)
   vec3 lights = texture2D(uLights, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).rgb;
@@ -514,8 +516,7 @@ void main(){
   float cov = coverAt(vW.xz, texture2D(uClouds, vec2(fract(vGeo.y / 360.0 + 0.5), 0.5 + vGeo.x / 180.0)).r, vec4(0.0));
   float farC = smoothstep(90000.0, 160000.0, vDist);
   col = mix(col, vec3(0.88) * (max(uSun.y, 0.0) * 0.75 * uDay + 0.16 * uDay + 0.02), cov * farC * 0.92);
-  float f = 1.0 - exp(-vDist * uFogK); // aerial perspective
-  gl_FragColor = vec4(mix(col, uFog, clamp(f, 0.0, 1.0)), slabs > 0.5 ? 2.6 : 1.0); // (alpha over 2: hard ground that mirrors the street when wet, see InkShader)
+  gl_FragColor = vec4(haze(col, uFog, uFogK, vW, vDist), slabs > 0.5 ? 2.6 : 1.0); // (alpha over 2: hard ground that mirrors the street when wet, see InkShader)
 }`;
 
 // ---------------------------------------------------------------- sky
@@ -621,10 +622,12 @@ export class EarthView {
     this.camera = new THREE.PerspectiveCamera(62, 1, 1, 2e6);
     this.stars = makeSky({ mw: 0.16 });
     this.scene.add(this.stars);
+    this.airU = airUniforms(); // one set for the sky, the ground and every street material
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
       uniforms: {
         uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 },
         uLow: { value: 0 }, uFlat: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uTwi: { value: 0 }, uCity: { value: 0 },
+        uHazeC: { value: new THREE.Color() }, uGlowN: { value: new THREE.Color() }, ...this.airU,
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       // drawn in the opaque pass (before terrain) but still alpha-blended over the stars
@@ -919,9 +922,36 @@ export class EarthView {
       uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZone: this.terrainUniforms.uZone, uCut: this.terrainUniforms.uCut, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
-      uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uCover: { value: this.osm.urban.cover }, uSunTint: this.osm.U.uSunTint, uClime: this.clime, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uWaterCut: this.water.cut, ...this.water.shared, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
+      uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uCover: { value: this.osm.urban.cover }, uSunTint: this.osm.U.uSunTint, ...this.airU, uClime: this.clime, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uWaterCut: this.water.cut, ...this.water.shared, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
     };
     return (this.levelMats[i] = u);
+  }
+
+  // THE AIR (AIR_GLSL in osm/shading/common.js): the fill's six sides, made out of the one fill colour the rooms and the
+  // people read (uAmb), and the haze's light. low: how far down in the streets you are (0: all of it plain)
+  setAir(low, { day, night, gold, flat, twi, inHall, key, fog, L }) {
+    const A = this.airU, amb = this.osm.U.uAmb.value, clearDay = day * (1 - flat) * (1 - gold), S = THREE.MathUtils;
+    A.uFillK.value = low;
+    A.uGround.value = this.walk.active ? this.walk.pos.y : this.drive.active ? this.drive.car.pos.y : (this.lastGh || 0);
+    const h = Math.hypot(L.x, L.z) || 1; A.uSunH.value.set(L.x / h, L.z / h);
+    const set = (c, r, g, b) => c.value.setRGB(amb.r * r, amb.g * g, amb.b * b);
+    // (day: sky blue from above, slate in the shade, sand off the sunlit pavement. Night: the glow on the clouds from
+    // above, the street's lamps and shops from below. In a hall it is even, from the ceiling)
+    const mix3 = (d, g, n) => d.map((v, i) => S.lerp(S.lerp(v, g[i], gold), n[i], night));
+    set(A.uFillUp, ...mix3([1.3, 1.34, 1.36], [1.15, 1.17, 1.3], [1.0, 1.0, 1.05]));
+    set(A.uFillSun, ...mix3([1.28, 1.12, 1.02], [1.25, 1.0, 0.86], [1.06, 1.0, 1.0]));
+    set(A.uFillOff, ...mix3([1.0, 1.02, 1.05], [0.82, 0.86, 1.02], [0.92, 0.96, 1.02]));
+    set(A.uFillDown, ...mix3([0.86, 0.6, 0.44], [0.85, 0.62, 0.5], [0.8, 0.66, 0.66]));
+    A.uFillLow.value.setRGB(0.13, 0.095, 0.055).multiplyScalar(0.35 + 0.65 * clearDay).multiplyScalar(day)
+      .add(_C1.setRGB(key.glowN[0], key.glowN[1], key.glowN[2]).multiplyScalar(0.32 * night * this.cityK * (1 - inHall)));
+    A.uHz.value.set(40 * low, low * (1 - flat) / 260, 1 - 0.12 * low);
+    const k = low * day * (1 - flat);
+    A.uHzSun.value.setRGB(1, 1, 1).lerp(_C1.setRGB(1.12, 1.03, 0.93).lerp(_C2.setRGB(1.12, 0.98, 0.82), gold), k);
+    A.uHzOff.value.setRGB(1, 1, 1).lerp(_C1.setRGB(0.88, 0.95, 1.0).lerp(_C2.setRGB(0.5, 0.72, 1.12), gold), k);
+    A.uHzLow.value.setRGB(key.glowN[0], key.glowN[1], key.glowN[2]).multiplyScalar(0.55 * low * night * this.cityK * (1 - 0.4 * twi) * (1 - inHall));
+    const su = this.skyDome.material.uniforms;
+    su.uHazeC.value.copy(fog);
+    su.uGlowN.value.setRGB(key.hazeN[0], key.hazeN[1], key.hazeN[2]).multiplyScalar(0.85).add(_C1.setRGB(key.glowN[0], key.glowN[1], key.glowN[2]).multiplyScalar(0.35));
   }
 
   // ---------------- tiles
@@ -1542,14 +1572,17 @@ export class EarthView {
     const wxNow = this.updateWeather(dt, fwd, day);
     const gloom = wxNow.under * Math.min(1, (this.wx ? Math.max(this.wx.cloud / 100 - 0.4, 0) * 1.2 + wxNow.mmh / 6 : 0));
     // STREET LIGHT, four looks blended by the sun's height and the weather (see docs/EARTH_ART_DIRECTION.md):
-    //  bright day: clean warm-white sun, lavender-blue shade, peach haze; golden hour: a low orange sun, violet shade,
-    //  peach-orange sky; overcast: no sun to speak of, a bright grey fill, no hard shadows; night: navy fill, the city's
-    //  own lights (windows, signs, lamps) doing the work, with bloom
+    //  bright day: clean warm-white sun, blue-teal shade, cool haze; golden hour: a low orange sun, violet shade,
+    //  peach-orange sky; overcast: no sun to speak of, a bright grey fill, no hard shadows; night: a violet-blue fill you
+    //  can see the city by, with its own lights (windows, signs, lamps) as warm islands in it. Each city leans its own
+    //  way (streetSky.js KEYS), eased as you travel
+    const inHall = this.walk.active && this.streetLevel ? THREE.MathUtils.smoothstep(this.groundAtXZ(this.walk.pos.x, this.walk.pos.z) - this.walk.pos.y, 2.5, 4.5) : 0;
+    const key = this.look.key = easeKey(this.look.key, inHall > 0.5 ? ['station', 1] : placeKey(this.info.lat, this.info.lon), dt), rgb = (c, a) => c.setRGB(a[0], a[1], a[2]);
     const cloudy = wxNow.under * THREE.MathUtils.smoothstep((this.wx?.cloud ?? 35) / 100, 0.6, 0.92);
     const flat = Math.max(gloom, cloudy);
     const gold = day * (1 - THREE.MathUtils.smoothstep(L.y, 0.1, 0.3)) * (1 - flat);
     const night = 1 - day;
-    this.stars.userData.stars.uniforms.uGain.value *= 1 - flat * low; // (no stars through a full deck)
+    this.stars.userData.stars.uniforms.uGain.value *= (1 - flat * low) * (1 - 0.9 * low * (this.cityK || 0)); // (no stars through a full deck, and hardly any over a lit city)
     // the blue hour, from sundown until the sun is some 14 degrees under; and how built-up it is round here, eased as
     // the streets load, for the glow a city puts into its own haze (out in the country the nights stay dark)
     const twi = THREE.MathUtils.smoothstep(L.y, -0.24, -0.07) * (1 - THREE.MathUtils.smoothstep(L.y, -0.02, 0.05));
@@ -1560,12 +1593,12 @@ export class EarthView {
     this.hemi.intensity = (0.15 + 0.45 * day) * (1 - 0.3 * gloom) + wxNow.flash * 2.5;
     if (low > 0.5 && flat > 0.75) this.sun.castShadow = false; // overcast: soft light from everywhere, no cast shadows
     const warm = low * (1 - gloom);
-    _SUN_T.setRGB(1, 0.9, 0.78).lerp(_C1.setRGB(1, 0.52, 0.22), gold).lerp(_C1.setRGB(0.86, 0.9, 1), flat);
+    _SUN_T.setRGB(1, 0.9, 0.78).lerp(_C1.setRGB(1, 0.52, 0.22), gold).lerp(_C1.setRGB(0.86, 0.9, 1), flat).multiply(rgb(_C1, key.sun));
     this.sun.color.setRGB(1, 0.62, 0.38).lerp(_SUN_HI, THREE.MathUtils.smoothstep(L.y, 0.02, 0.4)).lerp(_SUN_T, low);
     // the fill: cyan-blue by day, violet at golden hour, bright grey under cloud, navy at night
     // (cyan-blue rather than lavender: the reference streets' shade reads ~(64, 96, 117) on asphalt)
-    const amb = this.streetAmb.setRGB(0.42, 0.56, 0.68).lerp(_C1.setRGB(0.47, 0.37, 0.45), gold).lerp(_C1.setRGB(0.64, 0.66, 0.72), flat)
-      .lerp(_C1.setRGB(0.075, 0.08, 0.13).lerp(_C2.setRGB(0.17, 0.16, 0.29), twi), THREE.MathUtils.smoothstep(night, 0.2, 1));
+    const amb = this.streetAmb.setRGB(0.42, 0.54, 0.68).lerp(_C1.setRGB(0.47, 0.37, 0.45), gold).lerp(_C1.setRGB(0.64, 0.66, 0.72), flat).multiply(rgb(_C1, key.shade))
+      .lerp(rgb(_C1, key.fillN).lerp(_C2.setRGB(0.23, 0.22, 0.39), twi), THREE.MathUtils.smoothstep(night, 0.2, 1));
     this.hemi.color.copy(_HEMI_SKY).lerp(_C1.copy(amb).multiplyScalar(1.6), warm);
     this.hemi.groundColor.copy(_HEMI_GND).lerp(_HEMI_GND_ST, warm);
     this.hemi.intensity *= 1 + 0.35 * warm * day;
@@ -1577,25 +1610,27 @@ export class EarthView {
     this.sunSprite.visible = L.y > -0.05 && flat < 0.8;
     const skyCol = new THREE.Color().setRGB(0.42, 0.6, 0.92).lerp(new THREE.Color(0.05, 0.08, 0.2), thin).lerp(new THREE.Color(0.32, 0.35, 0.4), gloom * 0.8);
     const fog = new THREE.Color().setRGB(0.62, 0.74, 0.9).lerp(new THREE.Color(0.25, 0.42, 0.8), thin).lerp(new THREE.Color(0.5, 0.53, 0.58), gloom).multiplyScalar(Math.max(0.02, day)).addScalar(wxNow.flash * 0.35);
-    // street level: warm pale peach haze by day, peach-orange at golden hour, grey under cloud, navy-violet at night
     // (by day a cool pale blue-cyan, as the reference's distant towers ~(144, 184, 195); warm only at golden hour)
-    const haze = new THREE.Color(0.68, 0.8, 0.86).lerp(_C1.setRGB(0.96, 0.66, 0.44), gold).lerp(_C1.setRGB(0.7, 0.72, 0.76), flat).multiplyScalar(Math.max(0.15, day))
-      .lerp(_C1.setRGB(0.035, 0.045, 0.095).lerp(_C2.setRGB(0.15, 0.1, 0.25), this.cityK).lerp(_C2.setRGB(0.38, 0.25, 0.47), twi * (1 - 0.7 * flat)), THREE.MathUtils.smoothstep(night, 0.3, 1));
+    const haze = new THREE.Color(0.55, 0.73, 0.86).lerp(_C1.setRGB(0.96, 0.66, 0.44), gold).lerp(_C1.setRGB(0.7, 0.72, 0.76), flat).multiply(rgb(_C1, key.haze)).multiplyScalar(Math.max(0.15, day))
+      .lerp(_C1.setRGB(0.035, 0.045, 0.095).lerp(rgb(_C2, key.hazeN), this.cityK).lerp(_C2.setRGB(0.38, 0.25, 0.47), twi * (1 - 0.7 * flat)), THREE.MathUtils.smoothstep(night, 0.3, 1));
     fog.lerp(haze, low * 0.9);
     skyCol.lerp(new THREE.Color(0.3, 0.58, 0.84).lerp(_C1.setRGB(0.4, 0.42, 0.46), flat), low); // a clear, slightly cyan anime blue overhead
     // what the post passes and the shaders do with it (main.js reads this.look; the toon materials read U)
-    const lk = this.look;
-    lk.exposure = THREE.MathUtils.lerp(1.05, 1.0 + 0.1 * flat + 0.04 * gold + 0.4 * night, low);
+    const lk = this.look; lk.night = THREE.MathUtils.smoothstep(night, 0.2, 1);
+    lk.exposure = THREE.MathUtils.lerp(1.05, 1.0 + 0.1 * flat + 0.04 * gold + 0.15 * night, low);
     // (white paint in full sun comes to about 1.4: by day only what is brighter than that glows, or the Scramble's
     // stripes and every white table top flood the picture with light)
-    lk.bloomT = THREE.MathUtils.lerp(1.5, 0.72, night); lk.bloomS = THREE.MathUtils.lerp(0.32, 0.85, night);
+    lk.bloomT = THREE.MathUtils.lerp(1.5, 0.95, night); lk.bloomS = THREE.MathUtils.lerp(0.32, 0.5, night); // (and after dark only the lights themselves, with a small halo: a shop's vending machine was a white cloud)
     lk.warm = (1 + 0.8 * gold) * (1 - 0.7 * flat) * (1 - 0.5 * night);
     this.streetRim = 0.7 + 0.9 * gold - 0.55 * flat - 0.3 * night;
     let fogK = (1 / 160000) * Math.exp(-this.pos.y / 9000) + 1 / 4e6;
     // reported visibility (rain, snow, fog, haze) closes the view in when you're down in it
     if (this.wx?.vis > 0) fogK = Math.max(fogK, (2.3 / Math.max(300, this.wx.vis)) * wxNow.under);
     // the anime-street look: a cool blue haze that softens the city a few hundred metres out
-    fogK = Math.max(fogK, (1 / (2100 - 800 * flat - 500 * gold)) * (1 - THREE.MathUtils.smoothstep(this.pos.y - (gh || 0), 150, 3000)));
+    // (down in them it starts 40 m off: about 10 % at 150 m, a third at 500, two thirds at 1.2 km, never quite all; see
+    // haze() in osm/shading/common.js. From the air it opens out again, to see the city by)
+    const hAgl = this.pos.y - (gh || 0), near = 1 - THREE.MathUtils.smoothstep(hAgl, 60, 500);
+    fogK = Math.max(fogK, (1 / THREE.MathUtils.lerp(2100 - 800 * flat - 500 * gold, 1080 - 380 * flat - 120 * gold, near)) * (1 - THREE.MathUtils.smoothstep(hAgl, 150, 3000)));
     // the imagined 2087 layer: the space elevator and the orbital ring
     const tmpP = { x: 0, z: 0 };
     this.future.update(dt, {
@@ -1606,7 +1641,7 @@ export class EarthView {
     const forceWet = import.meta.env.DEV ? parseFloat(new URLSearchParams(location.search).get('wet')) : NaN;
     const rainNow = THREE.MathUtils.clamp((wxNow?.mmh || 0) / 1.5, 0, 1) * (wxNow?.under ?? 1);
     this.wet = Math.max(rainNow, (this.wet || 0) - dt / 600);
-    const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * 0.2);
+    const wet = Number.isFinite(forceWet) ? forceWet : Math.max(this.wet, (1 - day) * (0.2 + 0.2 * this.cityK));
     // what glass and puddles mirror: the haze by day; after dark a cooler blue than the haze, or every window goes maroon
     const skyH = fog.clone().lerp(_C1.setRGB(0.05, 0.065, 0.16).lerp(_C2.setRGB(0.17, 0.2, 0.42), twi), night * low * 0.8);
     const skyZ = skyCol.clone().multiplyScalar(Math.max(0.03, day)).lerp(_C1.setRGB(0.06, 0.12, 0.32), twi * night * low);
@@ -1616,6 +1651,7 @@ export class EarthView {
     const OU = this.osm.U;
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)
     OU.uRim.value = this.streetRim;
+    this.setAir(low, { day, night, gold, flat, twi, inHall, key, fog, L });
     OU.uSunTint.value.setRGB(0.84, 0.76, 0.64).lerp(_C1.setRGB(1, 0.96, 0.9), low); // (a touch warm: sunlit asphalt in the references ~(162, 155, 151))
     charLight(this, low, night);
     this.lampLights(dt, night * low);

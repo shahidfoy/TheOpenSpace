@@ -21,7 +21,7 @@ import { EarthView } from './render/earthView.js';
 import { ShipView } from './render/shipView.js';
 import { loadAssets } from './render/assets.js';
 import { setAnisotropy } from './render/materials.js';
-import { LensShader, SanitizeShader, InkShader, GradeShader } from './render/post.js';
+import { LensShader, SanitizeShader, InkShader, GradeShader, gradeKey } from './render/post.js';
 import { loadSky } from './render/sky.js';
 import { startWeather } from './render/weather.js';
 import { preloadPlanets, setPlanetAnisotropy } from './render/planets.js';
@@ -425,6 +425,7 @@ async function boot() {
       bloom.threshold = street ? lk.bloomT : shipEx != null ? 0.94 : 0.88;
       bloom.strength = street ? lk.bloomS : shipEx != null ? 0.5 : 0.75;
       grade.uniforms.uWarm.value = street ? lk.warm : 1;
+      if (lk?.key) gradeKey(grade.uniforms, lk); // the city's own colours
       renderer.toneMappingExposure = street ? lk.exposure : shipEx != null ? edenEx : 1.05;
       // street level tone maps with Khronos PBR Neutral: albedo colours stay true and saturated (ACES greys and darkens
       // the mids), highlights still roll off. Only the output pass changes: the scene renders to a float target.

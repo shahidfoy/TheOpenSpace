@@ -43,7 +43,8 @@ target:
 - **"Luxury gray" plus neon.** The hub's brightness and saturation are deliberately lowered; colour comes from
   signage, graffiti and posters in complementary accents. The producer describes the city as built from signs and
   advertisements.
-- **Haze is warm, not blue.** Pale peach by day, violet at dusk and night. The sky overhead stays a clear cyan blue.
+- **Haze is cool by day**, a clear pale blue, a little warmer only toward the sun. It turns peach at golden hour and takes
+  each city's own night colour after dark. The sky is a real blue overhead and pale only near the horizon.
 - **Mild, tinted outlines.** ZZZ's outlines are lighter than in similar games, so characters sit in the scene. Our ink
   is a thin navy-violet line at about three quarters strength, fading with distance; never heavy black.
 - **Softly shaded environment.** Gentle shading steps with blue-violet shadows and some ambient darkening in creases;
@@ -72,8 +73,8 @@ The facade style follows where you are (see `region` in `osmWorker.js`):
 
 | Element | Target |
 |---|---|
-| **Sky** | Saturated clear blue, deeper at the top. A few soft white clouds. Never grey or washed out at midday. |
-| **Haze** | Cool, light blue aerial perspective. Mid-distance buildings fade to pale blue-grey; nearby ones stay crisp. |
+| **Sky** | Saturated clear blue, deeper at the top. A few big clusters of painted cloud in three clean tones with firm edges, open sky between. Never grey or washed out at midday. |
+| **Haze** | Cool, light blue aerial perspective in layers: none for 40 m, then about 10 % at 150 m, a third at 500 m, two thirds at 1.2 km, never quite all. It thins with height, so towers stand out of it. |
 | **Light** | Strong warm sun with **hard-edged cast shadows** (poles, wires, people, buildings). Shadows are cool blue-grey, never black. Two or three shading bands (toon ramp), no soft gradients. |
 | **Asphalt** | Pale, warm grey, lighter than real asphalt. Subtle wear. Crisp **white** zebra crossings and lane lines with slightly worn paint. |
 | **Pavements** | Light concrete or paving with a visible kerb. |
@@ -135,13 +136,43 @@ parameter jumps straight into a drop, and `&hour=13` sets the local solar time (
 review the look at midday whatever the real time is. Compare the view side by side with the reference images. Also try
 `paris-walk`, `london-walk`, `nyc-walk`, `nyc-drive`, and a night visit (`&hour=21`).
 
+## Light and air: one key per place (Dec 2026, round 6)
+
+A city should be known from a thumbnail by its light alone. `KEYS` in `src/render/streetSky.js` holds a colour key for
+each: what the shade and the haze lean to by day, the fill, the haze and the glow of the streets at night, the tint of
+the grade's shadows and highlights, and the **two hues that city lets sing** while the others step back.
+
+| Place | Day | Night | Hues that sing |
+|---|---|---|---|
+| **Shibuya** (half as strong in the rest of East Asia) | clear blue shade | violet and indigo, a pink-orange street glow | orange, hot pink |
+| **Paris** (half in the rest of Europe) | warm stone, dove-grey haze | slate, with amber streets | amber, pale blue |
+| **New York** (half in the rest of North America) | steel shade with a breath of green | steel blue-green, brick-warm streets | signal red, taxi yellow |
+| **London** | pewter | pewter, lamplight | post-box red, blue |
+| **Underground stations** | cool, bright and even | the same | as anywhere |
+
+Keys ease into one another over a couple of seconds (`easeKey`), and the view hands them to the fill, the haze, the sky
+and the grade (`gradeKey` in `post.js`).
+
+**The fill has six sides** (`fillLight` in `src/render/osm/shading/common.js`): sky from above, a paler and warmer light
+on walls that look toward the sun, a cool one on those that look away, little from below, and what the street throws back
+on the lowest 8 m. Walls also lighten as they rise, and darken in the last 80 cm above the pavement. `uAmb` is still the
+plain middle of it, for rooms and people. The view sets the sides in `setAir` (`earthView.js`).
+
+**The haze** is `haze()` in the same file, shared by every street material, the terrain and the sky's lowest band, so far
+roofs and sky are one air. A material that calls `vertexPatch` has it; add `HAZE` at the end of its fragment shader.
+
+What to aim for on screen (0 to 255): by day a middle of 100 to 118 and shaded asphalt at 0.62 to 0.70 of the sunlit
+brightness, its hue 200 to 215 degrees. At night a middle of 48 to 62, unlit walls 45 to 70, no more than a quarter of
+the picture under 40, and **no white glare**: only lamps and signs themselves bloom, with a small halo. If the night is
+too dark, raise its fill (`fillN`), never the exposure, which lifts the lights with it.
+
 ## Street light (Dec 2026, round 4)
 
 Down in the streets the light is one of four looks, blended by the real sun's height and the cloud cover
-(`updateWorld` in `src/render/earthView.js`): **bright day** (warm-white sun, lavender-blue shade, pale peach haze),
+(`updateWorld` in `src/render/earthView.js`): **bright day** (warm-white sun, blue-teal shade, cool haze),
 **golden hour** (sun under ~17°: orange sun, mauve shade, a peach wash up the sky, a warmer grade), **overcast**
-(cloud cover over ~60%: the sun all but gone, a bright grey fill, no cast shadows, grey sky) and **night** (navy
-fill, the four nearest street lamps as real warm lights, bloom opened up). The view publishes exposure, bloom and
+(cloud cover over ~60%: the sun all but gone, a bright grey fill, no cast shadows, grey sky) and **night** (a
+violet-blue fill, the nearest street lamps as real warm lights, bloom on the lights only). The view publishes exposure, bloom and
 grade warmth in `earthView.look` for the post passes. Street level tone maps with Khronos PBR Neutral, so albedo
 colours stay true. The toon ramp has one soft terminator: form shadow and cast shadow are the same fill colour.
 People, props and cars get a rim light; glass and car paint a tight sun highlight (`TOON_LIGHT` in osmShaders.js;
