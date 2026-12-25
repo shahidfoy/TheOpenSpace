@@ -25,6 +25,7 @@ SW, SH = 2048, 768
 INK, IRON, GOLD, PAPER = '#1b1a22', '#25252f', '#dba43c', '#f3ead6'
 RED, OXBLOOD, GREEN, BLUE, ORANGE = '#cf2a1e', '#7c2030', '#1e5142', '#27477f', '#ff5a1f'
 OAK, OAK_B, OAK_D, STONE, STEEL, GLASS = '#a56f3e', '#96633a', '#70472a', '#b9b1a2', '#98a1a8', '#b9d3d6'
+LAMP = '#f0b25e'
 LEAF, LEAF_D, LEAF_L = '#4f8a45', '#2f6340', '#83ad4e'
 WARM, WARMER = '#ffdf9e', '#ffc873'
 PINK, LILAC, YELLOW, WHITE = '#ef5f8c', '#8f6ad0', '#ffc832', '#fff6e6'
@@ -124,7 +125,7 @@ def draw_sheet():
 def leaves(p, x, y, z, r, seed, flowers=(PINK, WHITE), n=26, squash=0.75, hang=0.0, size=1.0):
     """a round of plants: a dark heart, leaves turned out of it, blossom on top. hang: how far it trails over its pot"""
     R = random.Random(seed)
-    p.lathe(LEAF_D, [(0, -r * squash * 0.6), (r * 0.76, -r * squash * 0.42), (r * 0.94, r * squash * 0.05), (r * 0.7, r * squash * 0.6), (0, r * squash * 0.86)], (x, y, z), 9)
+    p.lathe(LEAF_D if hang else '#3a7340', [(0, -r * squash * 0.6), (r * 0.76, -r * squash * 0.42), (r * 0.94, r * squash * 0.05), (r * 0.7, r * squash * 0.6), (0, r * squash * 0.86)], (x, y, z), 9)
     if p.lo:  # (from further off: a few big patches of its colours)
         s = r * 0.3
         for i in range(5):
@@ -136,7 +137,7 @@ def leaves(p, x, y, z, r, seed, flowers=(PINK, WHITE), n=26, squash=0.75, hang=0
         F = list(range(len(V)))
         p.add([tuple(q) for q in V], [F], col)
         p.add([tuple(q) for q in V], [F[::-1]], back)
-    for i in range(int(n * 1.3)):
+    for i in range(int(n * 1.2)):
         a, h = R.random() * 6.283, R.random() * 1.25 - 0.35
         q = math.sqrt(max(0, 1 - h * h * 0.8))
         d = Vector((math.cos(a) * q, math.sin(a) * q, h * squash))
@@ -144,12 +145,13 @@ def leaves(p, x, y, z, r, seed, flowers=(PINK, WHITE), n=26, squash=0.75, hang=0
         s = r * (0.24 + R.random() * 0.14) * size
         t = Vector((-math.sin(a), math.cos(a), 0))
         u = (d * 0.65 + Vector((0, 0, 0.55 - R.random() * 0.9))).normalized()
-        both([c - t * s * 0.5, c + t * s * 0.5 + u * s * 0.1, c + u * s * 1.35, c - t * s * 0.4 + u * s * 0.6], (LEAF, LEAF_L, LEAF_D, LEAF)[R.randrange(4)])
+        both([c - t * s * 0.3, c + t * s * 0.3, c + t * s * 0.55 + u * s * 0.5, c + t * s * 0.25 + u * s * 0.95, c - t * s * 0.25 + u * s * 0.95, c - t * s * 0.55 + u * s * 0.5], (LEAF, LEAF_L, LEAF_L, LEAF)[R.randrange(4)], LEAF)
+    n = int(n * 1.5)
     for i in range(n):  # blossom: a five-sided cup with a light eye
         a, h = i * 2.399963 + seed, 0.05 + 0.92 * ((i + 0.5) / n)
         d = Vector((math.cos(a) * math.sqrt(1 - h * h), math.sin(a) * math.sqrt(1 - h * h), h * squash))
         c = Vector((x, y, z)) + d * r * (0.88 + R.random() * 0.08)
-        s = r * (0.13 + R.random() * 0.07) * size
+        s = r * (0.17 + R.random() * 0.08) * size
         dn = d.normalized()
         t = dn.orthogonal().normalized()
         bt = dn.cross(t)
@@ -162,7 +164,19 @@ def leaves(p, x, y, z, r, seed, flowers=(PINK, WHITE), n=26, squash=0.75, hang=0
         a, L = i * 0.698 + seed, hang * (0.6 + R.random() * 0.5)
         q = Vector((x + math.cos(a) * r * 0.92, y + math.sin(a) * r * 0.92, z - r * 0.1))
         t, o = Vector((-math.sin(a), math.cos(a), 0)) * r * 0.13, Vector((math.cos(a), math.sin(a), 0)) * r * 0.16
-        both([q - t, q + t, q + t * 0.8 + o - Vector((0, 0, L * 0.5)), q + o * 0.6 - Vector((0, 0, L)), q - t * 0.8 + o - Vector((0, 0, L * 0.5))], (LEAF, LEAF_L)[i % 2])
+        both([q - t, q + t, q + t * 0.8 + o - Vector((0, 0, L * 0.45)), q + t * 0.45 + o * 0.6 - Vector((0, 0, L * 0.85)), q - t * 0.45 + o * 0.6 - Vector((0, 0, L * 0.85)), q - t * 0.8 + o - Vector((0, 0, L * 0.5))], (LEAF, LEAF_L)[i % 2], LEAF)
+
+
+def ball(p, x, y, z, r, seed):
+    """a clipped ball of box: facets of three greens, lighter on top"""
+    R, n, m = random.Random(seed), 8 if p.lo else 16, 5 if p.lo else 10
+    at = lambda i, j: (x + math.cos(i / n * 6.283185) * math.sin(j / m * math.pi) * r, y + math.sin(i / n * 6.283185) * math.sin(j / m * math.pi) * r, z - math.cos(j / m * math.pi) * r)
+    for j in range(m):
+        for i in range(n):
+            col = (LEAF_D, '#3a7340', LEAF, LEAF_L)[min(3, max(0, int(j / m * 2.6 + R.random() * 1.3)))]
+            q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
+            q = q[1:] if j == 0 else q[:3] if j == m - 1 else q
+            p.add(q, [list(range(len(q)))], col)
 
 
 def basket(p, x, y, z, seed, cols=(PINK, WHITE, LILAC)):
@@ -181,7 +195,7 @@ def lantern(p, x, y, z, s=1.0):
     for i in range(4):
         (u0, v0), (u1, v1) = C[i], C[(i + 1) % 4]
         V = [(x + u0 * a, y + v0 * a, z + 0.05 * s), (x + u1 * a, y + v1 * a, z + 0.05 * s), (x + u1 * b, y + v1 * b, z + h), (x + u0 * b, y + v0 * b, z + h)]
-        p.add(V, [[0, 1, 2, 3]], WARM, 'G')
+        p.add(V, [[0, 1, 2, 3]], LAMP, 'G')
         p.tube(IRON, [V[0], V[3]], 0.017 * s, 4)
         p.tube(IRON, [V[3], V[2]], 0.02 * s, 4)
     q = b * 1.18
@@ -501,7 +515,7 @@ def planter(p):
         p.at(rot=(0, 0, a * 90)).box(GOLD, (0.5, 0.012, 0.025), (0, -0.365, 0.5), 0, fine=True)
     p.at()
     p.tube(OAK_D, [(0, 0, 0.6), (0, 0, 1.2)], 0.035, 6)
-    leaves(p, 0, 0, 1.42, 0.42, 31, (LEAF_L, LEAF), 40, 1.0, size=0.72)
+    ball(p, 0, 0, 1.44, 0.4, 31)
     for i in range(4):
         a = 0.785 + i * 1.571
         leaves(p, math.cos(a) * 0.29, math.sin(a) * 0.29, 0.74, 0.19, 50 + i, ((PINK, WHITE), (LILAC, WHITE))[i % 2], 8, 0.8, size=1.2)

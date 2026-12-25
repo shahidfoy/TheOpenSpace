@@ -42,17 +42,17 @@ const PLACES = [
   ['aboard_a', -3.24, 9.88, 105], ['trough', -14.92, 17.6, 35],
   // ---- bollards along the kerb, and the flower barrow with its stock behind it
   ['bollard', -1.71, 8.92, 0], ['bollard', -0.4, 8.0, 0], ['bollard', 0.91, 7.08, 0], ['bollard', 2.22, 6.16, 0],
-  ['lamp', 6.08, 3.32, 35], ['aboard_b', 7.48, 2.34, 115], ['barrow_flowers', 9.37, 0.52, 35],
+  ['lamp', 5.43, 3.78, 35], ['aboard_b', 7.48, 2.34, 115], ['barrow_flowers', 9.37, 0.52, 35],
   ['crates', 11.08, -1.05, 43], ['planter', 12.78, -1.75, 35], ['bench', 14.05, -3.26, 35],
-  ['lamp', 16.39, -3.92, 35], ['planter', 17.69, -5.2, 35],
+  ['planter', 17.69, -5.2, 35],
   // ---- the market side: a player's pitch, the fruit barrow, the red boxes
   ['trough', 0.29, 20.47, 215], ['busker', 2.28, 17.73, 223], ['planter', 4.28, 15.71, 215],
-  ['barrow_fruit', 6.4, 13.85, 215], ['crates', 8.54, 12.72, 209], ['lamp', 10.86, 10.11, 215],
+  ['barrow_fruit', 6.4, 13.85, 215], ['crates', 8.54, 12.72, 209], ['trough', 10.99, 11.0, 215],
   ['phone_box', 13.14, 9.36, 215], ['phone_box', 14.29, 8.56, 215], ['pillar_box', 15.48, 7.47, 215],
   ['bins', 16.93, 6.58, 215], ['guide', 18.39, 5.18, 215], ['railing', 16.88, 8.94, 215],
   ['railing', 18.59, 7.73, 215], ['railing', 20.31, 6.52, 215],
   // ---- the tea kiosk and its tables
-  ['lamp', 21.16, 2.87, 215], ['kiosk', 23.87, 2.19, 215], ['cafe', 26.13, 0.72, 227], ['cafe', 27.84, -0.85, 195],
+  ['lamp', 20.67, 3.21, 215], ['kiosk', 23.87, 2.19, 215], ['cafe', 26.13, 0.72, 227], ['cafe', 27.84, -0.85, 195],
   ['planter', 29.31, -1.88, 215], ['trough', 31.23, -2.99, 215], ['lamp', 32.94, -5.41, 215],
   ['bench', 35.37, -6.14, 215],
   // ---- James Street's mouth: bollards either side, nothing in it
@@ -60,18 +60,18 @@ const PLACES = [
   ['bollard', 28.28, -16.56, 0],
   // ---- on the brick wall, over the shopfronts
   ['wall_basket', -10.51, 11.0, 35, 4.75], ['wall_lantern', -7.57, 8.93, 35, 4.5],
-  ['wall_basket', -4.62, 6.86, 35, 4.75], ['wall_lantern', -1.68, 4.79, 35, 4.5],
+  ['wall_basket', -4.62, 6.86, 35, 4.75], ['wall_lantern', -0.78, 4.16, 35, 4.5],
   ['wall_basket', 1.1, 2.84, 35, 4.75], ['wall_basket', 7.15, -1.42, 35, 4.75],
-  ['wall_lantern', 9.94, -3.37, 35, 4.5], ['wall_basket', 12.88, -5.44, 35, 4.75],
+  ['wall_lantern', 8.55, -2.39, 35, 4.5], ['wall_basket', 12.88, -5.44, 35, 4.75],
 ];
 
 // the strings of bulbs, from the brick wall to the edge of the market's roof and back, and one over the pub's benches
 const LINES = [
-  [-3.53, 6.17, 8.2, 15.89, 0.7, 6.2, 5.0],
+  [-2.95, 5.76, 8.2, 15.89, 0.7, 6.2, 5.0],
   [3.84, 0.99, 8.2, 15.89, 0.7, 6.2, 5.0],
   [3.84, 0.99, 16.38, 10.14, 0.7, 6.2, 5.0],
-  [11.61, -4.47, 16.38, 10.14, 0.7, 6.2, 5.0],
-  [11.61, -4.47, 24.56, 4.39, 0.7, 6.2, 5.0],
+  [10.71, -3.84, 16.38, 10.14, 0.7, 6.2, 5.0],
+  [10.71, -3.84, 24.56, 4.39, 0.7, 6.2, 5.0],
   [-12.38, 16.18, -4.16, 10.65, 0.45, 3.95, 3.95],
 ];
 

@@ -360,7 +360,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       const asia = region.asia, r1 = R();
       let style;
       if (church) style = 8;
-      else if (minH > 0 && h - minH < 8) style = 1;
+      else if (minH > 0 && h - minH < 8) style = region.uk && h < 20 ? 6 : 1; // (in Britain's low streets an upper storey is brick and sashes: Covent Garden's market was a strip of office glass)
       else if (h >= 45) style = r1 < 0.6 ? 0 : 1;
       else if (area > 2000 && h < (region.eu ? 9 : 16)) style = 5;
       else if (h <= 10 && area < 260) style = region.uk && r1 < 0.6 ? 6 : 4;
