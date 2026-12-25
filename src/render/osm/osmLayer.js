@@ -1,6 +1,6 @@
 import { NIGHT } from './signLight.js';
 import * as THREE from 'three';
-import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
+import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
@@ -141,7 +141,7 @@ export class OsmLayer {
     this.roadMat = roadMaterial(this.U, ramp, false);
     this.walkMat = roadMaterial(this.U, ramp, true);
     // the kerb kit (kerb stones, gutters, grates, rails): the gutter lies 8 mm over the road, so it's pulled forward
-    this.kitMat = propMaterial(this.U, ramp, { solid: true, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, 'osm-kit');
+    this.kitMat = kerbMaterial(this.U, ramp);
     this.props = new StreetProps(this.U, ramp);
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;

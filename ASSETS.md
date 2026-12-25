@@ -15,6 +15,7 @@ Full per-file credits live next to the files:
 | `public/planets/` | Planet and moon surface maps | CC BY 4.0 (Solar System Scope) and NASA / USGS public domain | [CREDITS.txt](public/planets/CREDITS.txt) |
 | `public/sky/` | Star catalogue, constellation lines and names | BSD-3-Clause (d3-celestial, Olaf Frohn) | [LICENSE-d3-celestial.txt](public/sky/LICENSE-d3-celestial.txt) |
 | `public/data/cables.json` | Submarine cable routes | **CC BY-NC-SA 3.0** (TeleGeography): non-commercial, share-alike | [planets/CREDITS.txt](public/planets/CREDITS.txt) |
+| `public/textures/detail/` | Ground detail: material grain (asphalt, concrete, tile, brick, metal, paving) and street wear (cracks, tar, cuts, oil, worn paint, a manhole cover) | MIT, like the source: painted from code by [`scripts/build-detail.mjs`](scripts/build-detail.mjs), no photo, scan or font in them | the script |
 | `public/draco/` | Draco mesh decoder | Apache-2.0 (Google) | three.js distribution |
 
 Data fetched at runtime (not stored in this repo): AWS Terrain Tiles, Sentinel-2 cloudless by EOX (CC BY 4.0),
