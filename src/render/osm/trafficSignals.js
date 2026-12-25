@@ -12,7 +12,7 @@ const GREEN = 11, AMBER = 2.6, CLEAR = 1.4, CYCLE = 2 * (GREEN + AMBER + CLEAR);
 // THE SCRAMBLE has a third phase: every car stands and everyone on foot crosses at once, whichever way they like. WALK_GO
 // s of the walk light, WALK_FLASH while it blinks (those out on the paint finish), a moment of red all round, then the
 // two streets in turn.
-const WALK_GO = 22, WALK_FLASH = 9, WALK_END = WALK_GO + WALK_FLASH + 3, TURN = 9.5, BIG = WALK_END + 2 * (TURN + AMBER + CLEAR + 0.8);
+const WALK_GO = 22, WALK_FLASH = 9, WALK_END = WALK_GO + WALK_FLASH + 3, TURN = 11, BIG = WALK_END + 2 * (TURN + AMBER + CLEAR + 0.8);
 const COL = [new THREE.Color(0.15, 3.2, 1.6), new THREE.Color(3.4, 1.7, 0.1), new THREE.Color(3.4, 0.25, 0.18)]; // green, amber, red (glowing)
 const WALK = [new THREE.Color(0.2, 2.6, 1.4), new THREE.Color(3, 0.3, 0.2)];
 const MAX = 480;
@@ -53,6 +53,10 @@ export class TrafficSignals {
     const j = this.junctions.find((q) => q.box);
     this.inBox.length = 0;
     if (j) for (const c of this.cars || []) if (c.live && Math.abs(c.pos.x - j.x) < 40 && Math.abs(c.pos.z - j.z) < 40 && inPoly(j.box, c.pos.x, c.pos.z)) this.inBox.push(c);
+    // (nor is a street's green run down by the other street's last cars still turning in there: it starts when they're out)
+    const p = j ? this.big(j) - WALK_END : -1, ax = p >= 0 && p < 0.4 ? 0 : p >= BIG / 2 - WALK_END / 2 && p < BIG / 2 - WALK_END / 2 + 0.4 ? 1 : -1;
+    if (ax < 0) this.wait = 0;
+    else if (this.inBox.some((c) => this.axis(j, c.yaw) !== ax) && (this.wait = (this.wait || 0) + dt) < 14) this.lag = (this.lag || 0) + dt;
     if (!j || this.big(j) < BIG - 0.4) { this.held = 0; return; }
     if ((this.held = (this.held || 0) + dt) < 20 && this.inBox.length) this.lag = (this.lag || 0) + dt;
   }
@@ -99,9 +103,12 @@ export class TrafficSignals {
       j.off = hash(j.id) * CYCLE;
       for (const s of j.sigs) s.ax = this.axis(j, s.yaw);
     }
+    // (the two halves of one big crossing, over a divided road: one set of lights. Each had its own time, and the cars
+    // let into the middle by the one stood there before the other)
+    J.forEach((j, i) => { const q = J.slice(0, i).find((o) => o.c.distanceTo(j.c) < 62 && Math.abs(Math.sin(2 * (o.yaw0 - j.yaw0))) < 0.5); if (q) { j.off = q.off; j.yaw0 = q.yaw0; for (const s of j.sigs) s.ax = this.axis(j, s.yaw); } });
     const S = this.scramble(osm);
-    if (S) J.push(S);
-    this.junctions = J;
+    // (the map's own lights in the middle of it go: a car let into the crossing stood there at them, and shut it)
+    this.junctions = S ? [...J.filter((j) => Math.hypot(j.x - S.x, j.z - S.z) > 32), S] : J;
     this.origin = origin;
   }
 
@@ -165,22 +172,24 @@ export class TrafficSignals {
   }
 
   // a car at (x, z) heading yaw at speed v: how far ahead must it stop (Infinity if it needn't)?
-  stopAhead(x, z, yaw, v = 0) {
+  // (room: how far it is to where it would have to stand behind the cars ahead; wait: how long it has stood)
+  stopAhead(x, z, yaw, v = 0, room = Infinity, wait = 0) {
     const fx = Math.sin(yaw), fz = -Math.cos(yaw);
-    let best = Infinity;
+    let best = Infinity, best2 = Infinity, first = Infinity; // (the first line we come to: held at two at once, with their greens never together, a car stood for good)
     for (const j of this.junctions) {
       if (j.box) { best = Math.min(best, this.stopBox(j, x, z, yaw, v, fx, fz)); continue; }
       const rx = j.x - x, rz = j.z - z, along = rx * fx + rz * fz;
       if (along < 3 || along > 60) continue;
       if (Math.abs(rx * -fz + rz * fx) > 10) continue;
-      const st = this.state(j, this.axis(j, yaw));
-      if (st === 'G') continue;
       const d = along - 12; // the stop line: back from the middle of the junction
-      if (d < -1.5) continue; // already over the line: clear the junction
+      if (d < -1.5 || d >= first) continue; // already over the line: clear the junction
+      first = d; best2 = Infinity;
+      const st = this.state(j, this.axis(j, yaw));
+      if (st === 'G' && !(room < along + 7 && d > -0.5 && wait < 9)) continue; // (green, but no room beyond: it would stand in the other street's way)
       if (st === 'A' && d < (v * v) / 10) continue; // too close to stop on amber: go
-      best = Math.min(best, Math.max(0, d));
+      best2 = Math.max(0, d);
     }
-    return best;
+    return Math.min(best, best2);
   }
 
   // the same for the Scramble: the line is where our way comes to the crossings' edge. And whoever is out on the paint

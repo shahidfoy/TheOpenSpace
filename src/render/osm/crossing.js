@@ -390,6 +390,7 @@ export class Crossing {
         // whoever comes the other way: each a step to their left, in good time
         const q = this.oncoming(p, at, dx, dz);
         if (q) { const m = 0.75 * q; vx += dz * m; vz += -dx * m; }
+        at.kerb = s > -0.7; // (there, but for the people standing at the kerb: the cars needn't wait for that)
         if (s > 0.9) { at.over = null; at.i++; }
       } else {
         // up to the kerb, to a place in the rows; over when the light says so, the front row first
@@ -464,7 +465,7 @@ export class Crossing {
     if (face != null) p.yaw = turnTo(p.yaw, face, 1 - Math.exp(-dt * (gone > 0.35 ? 7 : 3)));
     at.v = (at.v || 0) + (gone - (at.v || 0)) * (1 - Math.exp(-dt * 8));
     p.gait = still || at.v < 0.16 ? 0 : at.v / 1.35;
-    p.crossing = !!at.over;
+    p.crossing = !!at.over && !at.kerb; if (!at.over) at.kerb = false;
     at.off = here !== FREE && at.v < 0.1 ? (at.off || 0) + dt : 0; // (boxed in between a post and the kerb: somebody else takes their place when you look away)
   }
   // which way from here, by a table of ways (felt out a few times a second)
