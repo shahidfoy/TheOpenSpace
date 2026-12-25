@@ -899,7 +899,7 @@ export class Hud {
     const cars = info.onFoot || info.driving ? (s.earth?.cars || []).filter((k) => VEH_NAME[k]) : [];
     return {
       title: D ? D.name : 'Menu', kicker: facts,
-      html: `<div class="mn-list">${row('data-close', 'chev', 'RESUME', 'back to the street', 'M')}${row('data-open="phone"', 'phone', 'PHONE', 'jobs · GPS · garage · home · radio', 'P')}${row('data-mode="map"', 'map', 'MAP', 'the solar system')}${go ? row(`data-act="${go[0]}"`, go[1], go[2], go[3]) : ''}${row('data-act="toEden"', 'eden', 'RETURN EDEN', 'home, with what you found')}${row('data-open="settings"', 'gear', 'SETTINGS', 'graphics · sound · save')}</div>
+      html: `<div class="mn-list">${row('data-close', 'chev', 'RESUME', 'back to the street', 'M')}${row('data-open="phone"', 'phone', 'PHONE', 'jobs · GPS · garage · home · radio', 'P')}${row('data-mode="map"', 'map', 'MAP', 'the solar system')}${go ? row(`data-act="${go[0]}"`, go[1], go[2], go[3]) : ''}${row('data-act="toEden"', 'eden', 'RETURN EDEN', 'home to orbit')}${row('data-open="settings"', 'gear', 'SETTINGS', 'graphics · sound · save')}</div>
         ${cars.length ? `<h3>Bring me a ride</h3><div class="mn-vehs">${cars.map(veh).join('')}${info.onFoot ? veh('glider') + veh('plane') : ''}</div>` : ''}
         <h3>In the street</h3><div class="mn-tiles">${tile('data-act="camView"', 'eye', 'CAMERA')}${tile('data-act="photo"', 'camera', 'PHOTO')}${tile('data-open="phone:radio"', 'radio', 'RADIO')}${info.driving ? (info.race ? tile('data-act="endRace"', 'flag', 'END RACE') : tile('data-act="startRace"', 'flag', 'STREET RACE')) : ''}${info.job ? tile('data-act="jobCancel"', 'x', 'CANCEL JOB') : ''}${info.driving && info.repairCost > 0 ? tile('data-act="repairCar"', 'fix', `REPAIR ${info.repairCost}`) : ''}${tile('data-open="menu:controls"', 'pad', 'CONTROLS')}${tile('data-act="help"', 'help', 'HOW TO PLAY')}${tile('data-open="menu:credits"', 'info', 'CREDITS')}</div>
         <h3>Eden command<small>${fmt(s.wallet.credits)} cr · ${fmt(s.wallet.rp)} rp · ${fmt(p.prod)}/${fmt(p.use)} MW</small></h3><div class="mn-tiles">${tile('data-mode="local"', 'pilot', 'PILOT')}${tile('data-open="base"', 'base', 'BASE')}${tile('data-open="tech"', 'tech', 'TECH')}${tile('data-open="fleet"', 'fleet', 'FLEET')}${tile('data-open="market"', 'market', 'MARKET')}${tile('data-open="goals"', 'goal', 'OBJECTIVES')}</div>`,
@@ -1128,6 +1128,7 @@ export class Hud {
     const at = body.contains(document.activeElement) ? [...body.querySelectorAll('button')].indexOf(document.activeElement) : -1;
     if (scrollTop) body._html = null;
     this.$('sheet').dataset.panel = name; this.$('sheet').dataset.sub = arg || '';
+    this.$('sheet').classList.toggle('again', !scrollTop); // (a redraw, say once a vehicle's picture is ready, must not slide everything in anew)
     setHtml(body, html);
     if (at >= 0) body.querySelectorAll('button')[at]?.focus({ preventScroll: true });
     body.scrollTop = scrollTop ? 0 : keep;
