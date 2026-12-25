@@ -192,3 +192,19 @@ keeps posters and graffiti off the buildings beside them.
 The real sun means real seasons: in a December New York the sun never climbs above ~26°, golden hour is around
 16:00 and it is dark by 17:00 local solar time. In dev builds `&wx=clear|overcast|rain` forces the weather
 (or `earthView.wxOverride = 'overcast'` from the console), alongside `&hour=`.
+
+## Finished stretches (Dec 2026)
+
+Where you land, some fifty metres of street are finished by hand; everything beyond is made by rule from the map.
+
+| Place | Data | Kit (built in Blender) | Loader |
+|---|---|---|---|
+| Shibuya, Hachiko to the 109 | `src/data/heroStretch.js` | `blender/build_shibuya_kit.py` | `src/render/osm/heroStretch.js` |
+| Center-gai, Dogenzaka, Miyashita, Spain-zaka | `src/data/stretchStreets.js` | the same | the same |
+| New York, Christopher Street | `src/data/stretch/newyork.js` | `blender/build_newyork_kit.py` | `src/render/osm/cityStretch.js` |
+| Paris, the Marais | `src/data/stretch/paris.js` | `blender/build_paris_kit.py` | the same |
+| London, Covent Garden | `src/data/stretch/london.js` | `blender/build_london_kit.py` | the same |
+
+A new city needs a data file and a kit; the format is described at the top of `cityStretch.js`. The rules that hold
+everywhere: at least 1.8 m of pavement stays free, no piece stands in a doorway, on a road or in a wall, nothing stands
+between the landing camera and the player, every name and poster is made up, and a kit stays under about 1.6 MB.

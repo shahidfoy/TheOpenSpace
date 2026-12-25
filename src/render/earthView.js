@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { sortKit } from './osm/kitTiers.js';
+import { whenMade } from './drive/vehicleModels.js';
 import { StreetShadow, GroundShade } from './streetShadows.js';
 import { lean } from './lean.js';
 import { dropTowers, smoothSteps } from './groundClean.js';
@@ -638,6 +640,8 @@ export class EarthView {
     this.camera = new THREE.PerspectiveCamera(62, 1, 1, 2e6);
     this.stars = makeSky({ mw: 0.16 });
     this.scene.add(this.stars);
+    this.scene.onBeforeRender = (r, s, cam) => sortKit(cam, r, this.app.quality, this.sun.castShadow, this.app.ease); // (the street furniture, for the very picture about to be drawn)
+    whenMade((o) => this.madeReady(o));
     this.airU = airUniforms(); // one set for the sky, the ground and every street material
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
       uniforms: {
@@ -685,7 +689,8 @@ export class EarthView {
       ...this.wxU,
     };
     this.buildPrecip();
-    const deckGeo = new THREE.PlaneGeometry(330000, 330000, 120, 120).rotateX(-Math.PI / 2);
+    // (squares of 8 km: each lies within three metres of the Earth's curve, a deck of 29,000 triangles had it to the decimetre)
+    const deckGeo = new THREE.PlaneGeometry(330000, 330000, 40, 40).rotateX(-Math.PI / 2);
     const layer = (h, frag, extra, order) => {
       const m = new THREE.Mesh(deckGeo, new THREE.ShaderMaterial({
         uniforms: { ...this.cloudU, ...extra }, vertexShader: CLOUD_VERT, fragmentShader: frag,
@@ -1413,6 +1418,7 @@ export class EarthView {
           if (d < 4900) near.push({ x, z, d, h: ty === 2 ? 6.4 : 5.4 });
         }
       }
+      this.osm.cities.lampsNear(focus, near); // (and those of a hand-set street)
       near.sort((a, b) => a.d - b.d);
       near.length = Math.min(near.length, 16);
       for (const n of near) n.y = this.groundAtXZ(n.x, n.z);
@@ -1438,6 +1444,17 @@ export class EarthView {
     // dense air near the ground; hypersonic corridor above ~30 km; orbital speed at the edge of space
     const k = THREE.MathUtils.smoothstep(alt, 8000, 90000);
     return 280 + Math.pow(k, 1.3) * 7500;
+  }
+
+  // the shaders of something new, made in the background before it joins the street (done when they are, or after three
+  // seconds, whichever is first): the first picture of it would wait for them otherwise, and everything with it
+  async madeReady(o) {
+    const R = this.app.renderer;
+    if (!R?.compileAsync || !R.extensions.has('KHR_parallel_shader_compile')) return;
+    const was = R.getRenderTarget();
+    let done = null;
+    try { R.setRenderTarget(this.app.post?.target || null); done = R.compileAsync(o, this.camera, this.scene); } catch (e) { console.warn('shaders ahead', e); } finally { R.setRenderTarget(was); }
+    await Promise.race([done, new Promise((r) => setTimeout(r, 3000))]);
   }
 
   update(dt, input) {
@@ -1500,7 +1517,7 @@ export class EarthView {
     if (this.walkWait != null && !this.dropAGL) {
       this.walkWait += dt;
       this.speed = 0;
-      if (this.osm.nearestRoad(this.pos.x, this.pos.z, 150) || this.osm.nearestRoad(this.pos.x, this.pos.z, 60, 0, true) || this.walkWait > 12) { this.walkWait = null; this.land(); }
+      if ((this.osm.hereIn && (this.osm.nearestRoad(this.pos.x, this.pos.z, 150) || this.osm.nearestRoad(this.pos.x, this.pos.z, 60, 0, true))) || this.walkWait > 12) { this.walkWait = null; this.land(); }
     }
     // a driving drop waits on the ground until the streets around have streamed in
     if (this.dropCar && !this.dropAGL && gh !== null) {

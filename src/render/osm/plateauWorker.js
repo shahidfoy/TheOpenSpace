@@ -1,4 +1,4 @@
-import { MeshoptDecoder } from 'meshoptimizer';
+import { MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
 import { BAY, WALLS, REGION_WALLS, ROOFS_FLAT, KIT } from './palettes.js';
 
 // PLATEAU CHUNKS, unpacked off the main thread (see plateau.js): the file fetched and inflated, the meshes decoded,
@@ -316,6 +316,16 @@ function vegTrees(L) {
   trees.forEach((t, i) => out.set([t.cx, t.b[1], t.cz, t.b[4] - t.b[1], Math.max(t.b[3] - t.b[0], t.b[5] - t.b[2])], i * 5));
   return out;
 }
+// the same furniture for a chunk some way off: the triangles that still tell when it may be 5 cm out (over the same points)
+async function plainer(L, idx, col) {
+  try {
+    await MeshoptSimplifier.ready;
+    const n = L.pos.length / 3, A = new Float32Array(n * 6);
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { A[i * 6 + k] = L.nrm[i * 3 + k]; A[i * 6 + 3 + k] = col[i * 3 + k]; }
+    const [far] = MeshoptSimplifier.simplifyWithAttributes(idx, L.pos, 3, A, 6, [0.004, 0.004, 0.004, 0.05, 0.05, 0.05], null, 0, 0.05, ['ErrorAbsolute', 'Prune']);
+    return far.length && far.length < idx.length * 0.75 ? far : null;
+  } catch { return null; }
+}
 async function unpack(url) {
   await MeshoptDecoder.ready;
   const { head, body } = await fetchChunk(url);
@@ -334,7 +344,7 @@ async function unpack(url) {
     } else if (k === 'frn') {
       const [flat, solid] = split(L, (c) => MARK.has(c)), col = colours(L, FRN_COL);
       if (flat) put('mark', L, flat, col);
-      if (solid) put('prop', L, solid, col);
+      if (solid) put('prop', L, solid, col, { far: await plainer(L, solid, col) });
     } else if (k === 'veg') {
       trees = vegTrees(L); // (drawn as the game's own plants: src/render/veg)
     } else {
@@ -348,7 +358,7 @@ async function unpack(url) {
       put(k === 'road' ? 'road' : 'struct', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL), k === 'road' ? roadAttrs(L) : { code: L.code });
     }
   }
-  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, M.code, M.bid, M.feet, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
+  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.far, M.col, M.fac, M.uv, M.code, M.bid, M.feet, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
   for (const p of pieces || []) keep.push(p.ring.buffer, p.tris.buffer);
   if (trees) keep.push(trees.buffer);
   if (car) keep.push(car.buffer);

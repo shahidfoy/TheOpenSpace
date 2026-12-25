@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { streetKit } from './streetKit.js';
+import { KitTiers } from './kitTiers.js';
 import { SHUT } from './osmShaders.js';
-import { shopUnit, unitsOf, OWNER } from './shading/rooms.js';
+import { shopUnit, unitsOf, west, OWNER } from './shading/rooms.js';
 import { BAY } from './palettes.js';
 import { shutterMat } from './shading/facade.js';
 import { ivyProto } from '../veg/wallGrowth.js';
@@ -85,7 +86,8 @@ export class FacadeKit {
     if (!K || !t.data.b?.fwall?.length || !t.base) return null;
     const g = new THREE.Group();
     g.name = 'facade-kit';
-    const P = {};
+    // (each piece in as much shape as can be seen from where you are, and only those in the picture: kitTiers.js)
+    const P = {}, tiers = new KitTiers(g);
     for (const [name, cap] of Object.entries(CAP)) {
       const A = K[name];
       if (!A) continue;
@@ -100,7 +102,7 @@ export class FacadeKit {
         // the material up again at every change from one kind to the other)
         if (k !== 'glow') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
         m.userData.tint = k !== 'base' && k !== 'glow';
-        g.add(m);
+        tiers.take(m);
         P[name].push(m);
       }
     }
@@ -132,12 +134,13 @@ export class FacadeKit {
       g.add(sheet);
     }
     t.mesh.add(g);
-    return (t.facade = { g, P, sheet, at: null });
+    return (t.facade = { g, P, sheet, tiers, at: null });
   }
 
   drop(t) {
     if (!t.facade) return;
     t.facade.g.parent?.remove(t.facade.g);
+    t.facade.tiers.dispose();
     for (const m of t.facade.g.children) {
       m.dispose();
       if (m === t.facade.sheet) m.geometry.dispose();
@@ -159,6 +162,7 @@ export class FacadeKit {
     if (F.at && F.q === q && Math.hypot(cx - F.at.x, cz - F.at.z) < 12) return;
     F.at = { x: cx, z: cz }; F.q = q;
     this.fill(t, F, cx, cz);
+    F.tiers.changed();
   }
 
   fill(t, F, cx, cz) {
@@ -417,7 +421,7 @@ export class FacadeKit {
     const BW = BAY[w.st] || 3, nu = unitsOf(n, BW), type = Math.floor(w.word / 256) % 16, code = Math.floor(w.word / (256 * 32)) % 4, turn = Math.floor(w.word / (256 * 128));
     let tk = 0; while (tk < 9 && !((w.mask >> tk) & 1)) tk++; // (the unit the mapped shop is in, as the shader finds it)
     for (let k = 0; k < nu; k++) {
-      const i0 = Math.floor((k * n) / nu + 0.001), i1 = Math.floor(((k + 1) * n) / nu + 0.001), S = shopUnit(k, n, BW, seed, type, tk, turn);
+      const i0 = Math.floor((k * n) / nu + 0.001), i1 = Math.floor(((k + 1) * n) / nu + 0.001), S = shopUnit(k, n, BW, seed, type, tk, turn, west(code));
       const own = OWNER[S.owner], shut = S.shut <= SHUT.v; // (shut: an empty unit, or outside the shop's hours, as the shader has it)
       const canopy = !shut && S.set !== 1 && hash(k, seed * 101, 5) < 0.2;
       for (let i = i0; i < i1; i++) {
@@ -433,7 +437,7 @@ export class FacadeKit {
       this._m.compose(this._p.set(ax + dxu * um * bw + w.nx * 0.23, yb + la + (lb - la) * (um / n), az + dzu * um * bw + w.nz * 0.23), this._q, this._s.set(wd, 3.1, 1));
       const A = m.geometry.attributes, c = m.count++;
       m.setMatrixAt(c, this._m);
-      A.aUnit.setXYZW(c, S.set, S.owner, S.var, code);
+      A.aUnit.setXYZW(c, S.set, S.owner, S.var, code > 2 ? 1 : code);
       A.aUnit2.setXYZW(c, S.art, k, seed, wd);
     }
   }

@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-25
+
+### Added
+
+- New York: you land on a finished stretch of Christopher Street, with a newsstand, a hot dog cart that steams, a lit
+  bookshop, front steps, a scaffold shed, old street lamps and strings of bulbs.
+- Paris: you land beside a café terrace with guests at its tables, a flower stall, a newspaper kiosk and a poster column,
+  and the walking street beyond it has lanterns, planters and benches.
+- London: Covent Garden has telephone boxes, a pillar box, iron lamps with flower baskets, market barrows, a tea kiosk
+  and a pub corner under strings of bulbs.
+- Shibuya: Center-gai has its arch, and Dogenzaka, Miyashita and Spain-zaka each have lamps, stalls, seats and flags of
+  their own.
+
+### Changed
+
+- Far less is drawn for the same picture, most of all on phones: every piece of street furniture, plant and car is drawn
+  only as finely as it can be seen. Dropping into Shibuya is quicker, and new vehicles no longer stop the picture.
+- Six of the people in the crowd, each a download of fifteen megabytes or more, no longer walk the streets on phones.
+- At the Scramble people walk round the camera, and long vehicles stop short of the crossing.
+- Shibuya's street lamps are a warm amber, and its bus shelter is clear glass.
+- Outside Asia, shop rooms no longer carry Japanese lettering. Shops on the finished stretches have made-up names.
+
+### Fixed
+
+- Walking drops no longer now and then land you one street over.
+- You no longer stand on bikes, clothes rails and café tables.
+- British brick fronts carry no air conditioners or stickers, and Covent Garden's shopfronts no longer cut through a row
+  of windows.
+- The bare boxes on Miyashita's pavement are lit poster cases, cabinets and a telephone cabin.
+
 ## [0.28.0] - 2026-12-25
 
 ### Added
@@ -1011,7 +1041,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.2...v0.26.0
