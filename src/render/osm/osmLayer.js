@@ -455,7 +455,9 @@ export class OsmLayer {
     // build (one per frame: they're big) and keep placement current with the floating origin
     // (behind the loading screen, or with no street under you yet, as fast as it goes. Not whenever a tile near you is
     // missing: a phone keeps only the nearest, so every tile it drove toward was built that way, 120 ms a frame)
-    this.filling = !!this.view.loading || !this.tiles.get(`${((cx % N) + N) % N}/${cy}`)?.mesh;
+    const here = this.tiles.get(`${((cx % N) + N) % N}/${cy}`);
+    this.hereIn = !!here?.mesh || here?.state === 'empty' || here?.state === 'error'; // (a walking drop waits for this: a neighbour tile in first set you down in a street of its own)
+    this.filling = !!this.view.loading || !here?.mesh;
     this.runBuild(this.filling ? 120 : 5);
     let built = !!this.building;
     this.turn = (this.turn || 0) + 1;
