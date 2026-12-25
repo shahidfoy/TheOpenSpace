@@ -29,7 +29,7 @@ vec3 floorRad(vec3 ro, vec3 rd, vec3 S, vec2 rid, float prog, float on, vec3 lam
       L = mix(band(fract(a), 0.5, 0.09, 0.015), 0.1, lod);
       alb = vec3(0.74, 0.76, 0.78);
     } else if (lounge) { // timber slats
-      alb = vec3(0.56, 0.37, 0.22) * (1.0 - 0.4 * pf * band(fract(p.x / 0.3), 0.5, 0.35, 0.08));
+      alb = vec3(0.6, 0.44, 0.3) * (1.0 - 0.4 * pf * band(fract(p.x / 0.3), 0.5, 0.35, 0.08));
       L = 0.05;
     } else { // services painted dark, spots on a track
       alb = vec3(0.16, 0.16, 0.2);
@@ -39,7 +39,7 @@ vec3 floorRad(vec3 ro, vec3 rd, vec3 S, vec2 rid, float prog, float on, vec3 lam
     em = lampL * on * L * mix(0.9, 1.25, uNight);
   } else if (t == tp.y) alb = lounge ? vec3(0.42, 0.28, 0.18) : vec3(0.32, 0.34, 0.38);
   else if (t == tp.z) { // the back wall: now and then in the house colour, a door, a board
-    alb = studio ? acc : lounge ? vec3(0.62, 0.42, 0.28) : mix(vec3(0.74, 0.73, 0.7), acc, step(0.6, h1) * 0.75);
+    alb = studio ? acc : lounge ? mix(vec3(0.66, 0.5, 0.38), acc, 0.3 * step(0.5, h1)) : mix(vec3(0.74, 0.73, 0.7), acc, step(0.6, h1) * 0.75);
     alb = mix(alb, alb * 0.5, step(fract(p.x / 4.5 + h1) * 4.5, 1.0) * step(p.y, 2.2));
     if (prog > 3.5) alb = mix(alb, vec3(0.42, 0.34, 0.28) * (0.6 + 0.7 * hh(floor(vec2(p.x / 0.5, p.y / 0.55)) + rid)), pf * step(0.1, fract(p.y / 0.55)));
   } else alb = lounge ? vec3(0.6, 0.45, 0.33) : vec3(0.72, 0.72, 0.7);
@@ -56,7 +56,7 @@ vec3 floorRad(vec3 ro, vec3 rd, vec3 S, vec2 rid, float prog, float on, vec3 lam
     } else if (lounge) {
       if (q.y < 0.76 && abs(x) < 0.45 && (q.y > 0.7 || abs(x) < 0.05)) { m = 1.0; c = vec3(0.3, 0.18, 0.1); }
       float ld = length(vec2(x, (q.y - S.y + 0.85) * 1.3)); // a hanging lamp over every table
-      if (ld < 0.24) { m = 1.0; c = vec3(0.9, 0.7, 0.4); em = lampL * vec3(1.0, 0.8, 0.5) * on * 1.3; }
+      if (ld < 0.24) { m = 1.0; c = vec3(0.9, 0.7, 0.4); em = lampL * vec3(1.0, 0.82, 0.52) * on * 1.5; }
       else if (abs(x) < 0.015 && q.y > S.y - 0.85) { m = pf; c = vec3(0.08); }
     } else if (!studio && q.y < 1.1 + r * 0.9 && abs(x) < 0.7) { m = 1.0; c = mix(vec3(0.6, 0.5, 0.38), acc, step(0.75, r)); }
     // someone there: standing by the window, sitting at a desk or a table
@@ -246,13 +246,13 @@ vec3 curtain(vec2 uv, float wu, float wv, float st, float seed, float top, float
     on = mix(step(tr, 0.72), on, uNight) * (0.6 + 0.4 * tr);
     float pr = pick(s + 9.0, seed, 95.0), prog = s < 0.5 && lively ? (pr < 0.6 ? 2.0 : 3.0) : pr < 0.34 ? 0.0 : pr < 0.66 ? 1.0 : pr < 0.82 ? 2.0 : pr < 0.92 ? 3.0 : 4.0;
     if (s < 0.5 && lively) on = 0.9; // (the floor over the shops is a restaurant or a studio, open late)
-    vec3 lampC = prog > 1.5 && prog < 2.5 ? vec3(1.0, 0.76, 0.48) : prog > 2.5 && prog < 3.5 ? mix(vec3(1.0, 0.9, 0.85), acc, 0.4) : fr * 7.0 - floor(fr * 7.0) < 0.55 ? vec3(1.0, 0.88, 0.7) : vec3(0.84, 0.93, 1.0);
+    vec3 lampC = prog > 1.5 && prog < 2.5 ? vec3(1.0, 0.85, 0.64) : prog > 2.5 && prog < 3.5 ? mix(vec3(1.0, 0.9, 0.85), acc, 0.4) : fr * 7.0 - floor(fr * 7.0) < 0.55 ? vec3(1.0, 0.88, 0.7) : vec3(0.84, 0.93, 1.0);
     vec3 lampL = pow(lampC, vec3(2.2));
     // the pane: what it mirrors
     vec3 T0 = normalize(vec3(-N.z, 0.0, N.x) + vec3(1e-5, 0.0, 0.0));
     vec3 Np = normalize(N + T0 * (hh(id * 1.31 + seed) - 0.5) * 0.03 * (1.0 - far) + vec3(0.0, (hh(id * 2.17 + seed) - 0.5) * 0.03 * (1.0 - far), 0.0));
     vec3 refl = glassRefl(reflect(-V, Np), N, seed) * mix(coat, vec3(1.0), 0.15);
-    refl = max(mix(vec3(dot(refl, vec3(0.2126, 0.7152, 0.0722))), refl, 1.0 + 0.7 * dayK), 0.0); // (painted glass: the colour of the sky before its brightness)
+    refl = max(mix(vec3(dot(refl, vec3(0.2126, 0.7152, 0.0722))), refl, 1.0 + 0.5 * dayK), 0.0); // (painted glass: the colour of the sky before its brightness)
     // (long strokes of light down the whole face, on the slant all our print is cut on. They slide as you walk past)
     float sl = (q.x * sgn + q.y * 0.2126) / 13.0 + dot(V, T0) * 1.6 + seed * 5.0, sw2 = mpp / 13.0 + 0.004;
     refl *= 1.0 + dayK * (0.5 * band(fract(sl), 0.5, 0.24, sw2) + 0.32 * band(fract(sl), 0.72, 0.05, sw2));
