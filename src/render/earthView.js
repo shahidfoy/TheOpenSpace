@@ -1501,7 +1501,7 @@ export class EarthView {
     if (this.walkWait != null && !this.dropAGL) {
       this.walkWait += dt;
       this.speed = 0;
-      if (this.osm.nearestRoad(this.pos.x, this.pos.z, 150) || this.osm.nearestRoad(this.pos.x, this.pos.z, 60, 0, true) || this.walkWait > 12) { this.walkWait = null; this.land(); }
+      if ((this.osm.hereIn && (this.osm.nearestRoad(this.pos.x, this.pos.z, 150) || this.osm.nearestRoad(this.pos.x, this.pos.z, 60, 0, true))) || this.walkWait > 12) { this.walkWait = null; this.land(); }
     }
     // a driving drop waits on the ground until the streets around have streamed in
     if (this.dropCar && !this.dropAGL && gh !== null) {
