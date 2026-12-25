@@ -1633,6 +1633,7 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
 .mn-row:hover kbd, .mn-row:focus kbd { color: var(--paper); background: var(--ink); }
 .mn-row:nth-child(1) { margin-left: 50px; } .mn-row:nth-child(2) { margin-left: 40px; animation-delay: var(--stagger); } .mn-row:nth-child(3) { margin-left: 30px; animation-delay: calc(var(--stagger) * 2); }
 .mn-row:nth-child(4) { margin-left: 20px; animation-delay: calc(var(--stagger) * 3); } .mn-row:nth-child(5) { margin-left: 10px; animation-delay: calc(var(--stagger) * 4); } .mn-row:nth-child(6) { animation-delay: calc(var(--stagger) * 5); }
+.sheet.again .mn-row { animation: none; }
 @keyframes mn-in { from { opacity: 0; transform: translateX(-60px); } }
 .mn-tiles, .mn-vehs { display: flex; flex-wrap: wrap; gap: 6px; max-width: 500px; }
 .mn-vehs { max-width: min(524px, calc(56vw - 170px)); }
