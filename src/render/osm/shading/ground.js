@@ -193,7 +193,7 @@ vec3 pavingAt(vec2 p, float place, bool dense) {
     float r = hh(id + 2.2), e = min(f.x, f.y), fe = max(fw.x, fw.y), far = near(fe, 0.4);
     c = vec3(0.63, 0.615, 0.585) * (1.0 + (0.16 * (r - 0.5) + 0.12 * step(0.9, r)) * far);
     c *= 1.0 + 0.06 * (1.0 - smoothstep(0.05 - fe, 0.05 + fe, e)) * near(fe, 0.08);
-    c *= 1.0 - 0.45 * (1.0 - smoothstep(0.006, 0.012 + fe, e)) * near(fe, 0.12);
+    c *= 1.0 - 0.26 * (1.0 - smoothstep(0.006, 0.012 + fe, e)) * near(fe, 0.12);
     float k = surfNear(vDist, 24.0);
     if (k > 0.01) { vec4 d = surfAt(SURF_CONCRETE, p + floor(r * 7.0) * 0.61, 2.4, k); c *= 1.0 + (d.a - 0.6) * 0.5 * k; gBend += d.xy * 1.2; }
   } else if (place > 1.5) { // Europe: sawn stone flags in courses, their joints broken, no two quite the same grey

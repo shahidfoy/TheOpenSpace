@@ -648,6 +648,24 @@ export class StreetLife {
         if (g < gap) { gap = g; lead = Math.max(0, vx * fwx + vz * fwz); }
       };
       for (const o of live) if (o !== c) look(o.pos.x, o.pos.y, o.pos.z, 1.7, o.len, Math.sin(o.yaw) * o.speed, -Math.cos(o.yaw) * o.speed);
+      // cars crossing our way: whoever is nearer the crossing point goes first, and nobody drives into the side of one
+      // that is already in it (look() only knows what stands in our own lane). A knot of cars all giving way to each
+      // other comes undone when one has waited long enough
+      let held = false;
+      if (!(c.crossT > 7)) for (const o of live) {
+        if (o === c || o.fresh) continue;
+        const rx = o.pos.x - c.pos.x, rz = o.pos.z - c.pos.z;
+        if (Math.abs(rx) > 40 || Math.abs(rz) > 40) continue;
+        const ox = Math.sin(o.yaw), oz = -Math.cos(o.yaw), side = ox * -fwz + oz * fwx;
+        if (Math.abs(side) < 0.35) continue;
+        const so = -(rx * -fwz + rz * fwx) / side, sc = rx * fwx + rz * fwz + so * (ox * fwx + oz * fwz); // how far each still has to the point
+        const room = sc - c.len / 2 - 1.6, half = o.len / 2 + 1.3;
+        if (room < 0 || sc > 34 || so < -half) continue; // (we are in it already: clear it; or it has gone by)
+        if (so > half && !(o.speed > 1 && so / o.speed < 4 && (so < sc || (so === sc && o.id4 < c.id4)))) continue;
+        if (!level(o.pos.y, c.pos.y + Math.tan(c.pitch || 0) * sc, CARS + 0.4)) continue;
+        if (room < gap) { gap = room; lead = 0; held = true; }
+      }
+      c.crossT = c.crossT > 7 ? (c.crossT > 10 ? 0 : c.crossT + dt) : held && c.speed < 0.5 ? (c.crossT || 0) + dt : 0;
       if (me) look(me.pos.x, me.pos.y, me.pos.z, 2.0, me.len || 4.5, me.vel.x, me.vel.z);
       if (walker) look(walker.x, walker.y, walker.z, 1.6, 0.6);
       for (const p of this.peds) if (p.flee > 0 || p.down > 0) look(p.pos.x, p.pos.y, p.pos.z, 1.4, 0.6);

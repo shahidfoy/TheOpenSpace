@@ -41,7 +41,7 @@ function materials() {
 // how lit the glows are (0 by day → 1 at night); once per frame
 export function carGlowNight(night) {
   const M = materials(), k = THREE.MathUtils.smoothstep(night, 0.25, 0.6);
-  M.head.opacity = 0.9 * k; M.tail.opacity = 0.85 * k; M.pool.opacity = 0.55 * k;
+  M.head.opacity = 0.9 * k; M.tail.opacity = 0.85 * k; M.pool.opacity = 0.36 * k;
   return k;
 }
 
@@ -55,9 +55,9 @@ function build(c) {
   const head = pts(A.head, -L / 2, 0.7).map((p) => { const s = new THREE.Mesh(M.disc, M.head); s.position.set(p.x, p.y, p.z - 0.03); s.rotation.y = Math.PI; s.scale.setScalar(wide ? 0.8 : 0.6); s.renderOrder = 3; g.add(s); return s; });
   const tail = pts(A.brake, L / 2, 0.8).map((p) => { const s = new THREE.Mesh(M.disc, M.tail); s.position.set(p.x, p.y, p.z + 0.03); s.scale.setScalar(0.36); s.renderOrder = 3; g.add(s); return s; });
   const pool = new THREE.Mesh(M.plane, M.pool);
-  pool.scale.set(wide ? 9 : 7, 1, 15);
+  pool.scale.set(wide ? 7 : 5.4, 1, 11.5);
   const front = head.reduce((m, s) => Math.min(m, s.position.z), 0);
-  pool.position.set(0, 0.07, front - 7);
+  pool.position.set(0, 0.07, front - 5.4);
   pool.renderOrder = 2;
   g.add(pool);
   c.group.add(g);
