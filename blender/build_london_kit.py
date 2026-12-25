@@ -13,12 +13,13 @@ Conventions as there: front = -Y, up = +Z; a piece for a wall has its back at y 
 # flake8: noqa: F821,F811 (the names come from the Shibuya kit)
 import os
 
-# the Shibuya kit's tools, without its last line (which would build Shibuya) and without its pieces
+# the Shibuya kit's tools, without its last lines (which would build Shibuya) and without its pieces
 _src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'build_shibuya_kit.py')
 with open(_src, encoding='utf-8') as _f:
     _code = _f.read().rstrip()
-assert _code.endswith('\nmain()')
-exec(compile(_code[:-len('main()')], _src, 'exec'), globals())
+_end = _code.rfind("\nif __name__ == '__main__':")
+assert _end > 0
+exec(compile(_code[:_end] + '\n', _src, 'exec'), globals())
 PIECES.clear()
 SW, SH = 2048, 768
 
@@ -61,6 +62,10 @@ def draw_sheet():
     c.text('PIP & SONS   FRUITERERS', 256, 32, 38, PAPER, 'en', 0.03, 0, 470)
     c = Cell('tea', 8, 1, BLUE)
     c.text('SECOND CUP  TEA & BUNS', 256, 32, 38, PAPER, 'en', 0.03, 0, 460)
+    # the market's shop names, over its open front
+    for n, t, col in (('shop_a', 'LARK & LANTERN', GREEN), ('shop_b', 'THISTLE & TWINE', OXBLOOD), ('shop_c', 'NUMBER NINE', BLUE), ('shop_d', 'MARKET ROW', INK)):
+        c = Cell(n, 8, 1, col)
+        c.rect(6, 5, 500, 2, GOLD).rect(6, 57, 500, 2, GOLD).text(t, 256, 32, 40, PAPER, 'en', 0.03, 0, 440)
     # awning cloth: broad stripes, a gold hem
     for n, a in (('cloth_g', GREEN), ('cloth_r', RED)):
         c = Cell(n, 6, 2, PAPER)
@@ -365,8 +370,8 @@ def barrow_fruit(p):
         p.at((-0.72 + (k % 4) * 0.48, -0.24 + (k // 4) * 0.46, 0.92 + (k // 4) * 0.2), (14, 0, 0))
         p.box(OAK, (0.45, 0.42, 0.05), (0, 0, -0.06), 0)
         for s in (-1, 1):
-            p.box(OAK, (0.45, 0.025, 0.14), (0, s * 0.21, 0), 0.005)
-            p.box(OAK_D, (0.025, 0.42, 0.14), (s * 0.215, 0, 0), 0.005)
+            p.box(OAK, (0.45, 0.025, 0.14), (0, s * 0.21, 0), 0)
+            p.box(OAK_D, (0.025, 0.42, 0.14), (s * 0.215, 0, 0), 0)
         p.box(cols[k], (0.4, 0.37, 0.09), (0, 0, 0.0), 0)
         for i in range(0 if p.lo else 11):
             f = 0.88 + R.random() * 0.2
@@ -374,7 +379,7 @@ def barrow_fruit(p):
         p.print(('tag_a', 'tag_b', 'tag_c')[k % 3], 0.2, 0.1, (0.04, -0.2, 0.16), (-14, 0, 0), fine=k % 2 == 0)
     p.at()
     for i, x in enumerate((-0.6, 0.0, 0.58)):  # and full crates below
-        p.box((OAK, '#b98a4e')[i % 2], (0.52, 0.36, 0.3), (x, -0.76, 0.15), 0.012)
+        p.box((OAK, '#b98a4e')[i % 2], (0.52, 0.36, 0.3), (x, -0.76, 0.15), 0)
         for z in (0.1, 0.2):
             p.box(OAK_D, (0.53, 0.37, 0.018), (x, -0.76, z), 0, fine=True)
         p.box(cols[i * 2 + 1], (0.45, 0.3, 0.09), (x, -0.76, 0.32), 0.035)
@@ -499,6 +504,65 @@ def wall_basket(p):
     p.tube(IRON, [(0, -0.02, 0.1), (0, -0.46, 0.12)], 0.016, 5)
     p.tube(IRON, [(0, -0.02, -0.28), (0, -0.2, -0.06), (0, -0.36, 0.11)], 0.013, 5)
     basket(p, 0, -0.44, 0.11, 14, (RED, PINK, WHITE))
+
+
+def fascia(p, col, cell, cloth):
+    """the top of a market shop, 5.3 m of it, hung under the brick: a painted board with its name between two brackets, a
+    moulded cornice, small lamps over it, a striped awning, and a plain panel behind that down to the shop's glass"""
+    w = 5.3
+    p.box(col, (w, 0.06, 0.68), (0, -0.01, -0.34), 0)
+    p.box(PAPER, (w, 0.12, 0.07), (0, -0.04, -0.68), 0)
+    p.box(col, (w, 0.1, 1.0), (0, -0.03, 0.5), 0)
+    p.box(PAPER, (w, 0.2, 0.08), (0, -0.08, 0.02), 0)
+    p.box(PAPER, (w, 0.22, 0.09), (0, -0.09, 0.97), 0)
+    p.box(PAPER, (w, 0.36, 0.08), (0, -0.16, 1.055), 0.015)
+    p.box(col, (4.52, 0.05, 0.64), (0, -0.1, 0.49), 0)
+    p.print(cell, 4.4, 0.55, (0, -0.128, 0.49))
+    for x in (-w / 2 + 0.13, w / 2 - 0.13):
+        p.box(PAPER, (0.26, 0.2, 0.86), (x, -0.08, 0.49), 0)
+        p.box(PAPER, (0.2, 0.14, 0.2), (x, -0.2, 0.82), 0)
+        p.box(GOLD, (0.12, 0.03, 0.34), (x, -0.19, 0.42), 0, fine=True)
+    for x in (-1.5, 0, 1.5):
+        p.tube(IRON, [(x, -0.3, 1.0), (x, -0.42, 0.98), (x, -0.42, 0.93)], 0.014, 4, True)
+        p.box(WARMER, (0.34, 0.07, 0.05), (x, -0.42, 0.9), 0, 'G')
+    y0, z0, y1, z1 = -0.12, -0.02, -0.98, -0.5
+    L, ang = math.hypot(y1 - y0, z1 - z0), math.degrees(math.atan2(z0 - z1, y0 - y1))
+    for x in (-1.26, 1.26):  # (two widths of the cloth, so its stripes stay narrow)
+        at = (x, (y0 + y1) / 2, (z0 + z1) / 2)
+        p.print(cloth, 2.52, L, at, (ang - 90, 0, 0), part=(0, 0, 1, 0.6))
+        p.print(cloth, 2.52, L, (x, at[1], at[2] - 0.02), (ang + 90, 0, 0), part=(0, 0, 1, 0.6), tint='#c9b8a0')
+        p.print(cloth, 2.52, 0.2, (x, y1 - 0.01, z1 - 0.09), part=(0, 0.45, 1, 1))
+        p.print(cloth, 2.52, 0.2, (x, y1 + 0.01, z1 - 0.09), (0, 0, 180), part=(0, 0.45, 1, 1), tint='#c9b8a0')
+    for x in (-2.5, 2.5):
+        p.tube(IRON, [(x, -0.02, -0.02), (x, y1, z1)], 0.018, 4)
+
+
+@piece('shop_a', True)
+def shop_a(p):
+    fascia(p, GREEN, 'shop_a', 'cloth_g')
+
+
+@piece('shop_b', True)
+def shop_b(p):
+    fascia(p, OXBLOOD, 'shop_b', 'cloth_r')
+
+
+@piece('shop_c', True)
+def shop_c(p):
+    fascia(p, BLUE, 'shop_c', 'cloth_g')
+
+
+@piece('shop_d', True)
+def shop_d(p):
+    fascia(p, INK, 'shop_d', 'cloth_r')
+
+
+@piece('wall_hook', True)
+def wall_hook(p):
+    """where the strings of bulbs are made fast: an iron plate with an eye"""
+    p.box(IRON, (0.16, 0.05, 0.3), (0, -0.02, 0), 0)
+    p.tube(IRON, [(0, -0.02, 0.0), (0, -0.2, 0.0), (0, -0.24, 0.05)], 0.022, 4)
+    p.box(GOLD, (0.09, 0.09, 0.09), (0, -0.22, 0.03), 0)
 
 
 def aboard(p, cell):
@@ -636,8 +700,8 @@ def crates(p):
         p.at((x, 0, z), (0, 0, a))
         for s in (-1, 1):
             for h in (0.07, 0.17, 0.27):
-                p.box(OAK, (w, 0.022, 0.08), (0, s * 0.19, h), 0.005)
-                p.box(OAK_B, (0.022, 0.36, 0.08), (s * (w / 2 - 0.012), 0, h), 0.005)
+                p.box(OAK, (w, 0.022, 0.08), (0, s * 0.19, h), 0)
+                p.box(OAK_B, (0.022, 0.36, 0.08), (s * (w / 2 - 0.012), 0, h), 0)
         p.box(OAK_D, (w - 0.03, 0.36, 0.03), (0, 0, 0.03), 0)
         p.box(fill, (w - 0.06, 0.34, 0.12), (0, 0, 0.24), 0.04)
         for i in range(12):
