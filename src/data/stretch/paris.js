@@ -38,8 +38,8 @@ const PLACES = [
   ['chalk', -7.22, 10.73, 320],
   // its terrace, out in the square, where you see it as you land: four tables, two parasols, the
   // twin lamp at their end
-  ['cafe_a', -8.59, 19.34, 234], ['cafe_c', -10, 21.28, 234], ['cafe_c', -7.1, 20.42, 234], ['cafe_a', -8.51, 22.36, 234],
-  ['parasol', -7.73, 19.72, 234], ['parasol', -9.37, 21.98, 234], ['lamp_twin', -6.93, 18.63, 234],
+  ['cafe_a', -8.24, 18.89, 234], ['cafe_c', -9.65, 20.83, 234], ['cafe_c', -6.75, 19.97, 234], ['cafe_a', -8.16, 21.91, 234],
+  ['parasol', -7.38, 19.27, 234], ['parasol', -9.02, 21.53, 234], ['lamp_twin', -6.58, 18.18, 234],
   // the florist's stall, between her door and the bar's
   ['flowers', -2.6, 16.9, 245],
   // by the walking street: the newspaper kiosk, two bicycles at its back
