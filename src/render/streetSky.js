@@ -12,14 +12,14 @@ const KEYS = {
   // fill as well the whole street went purple)
   shibuya: { shade: [1, 1, 1.02], sun: [1, 1, 1], haze: [0.97, 0.99, 1.05], fillN: [0.165, 0.2, 0.385], hazeN: [0.115, 0.155, 0.43], glowN: [0.17, 0.085, 0.13],
     sh: [-0.012, 0.004, 0.03], hi: [0.02, 0.008, -0.012], shN: [-0.006, 0.0, 0.04], hiN: [0.03, -0.004, 0.012], a1: [1, 0.42, 0.1], a2: [1, 0.15, 0.6], quiet: 0.06 },
-  // slate and dove grey, amber
-  paris: { shade: [1.12, 0.99, 1.06], sun: [1, 0.96, 0.88], haze: [1.08, 1.02, 1.02], fillN: [0.235, 0.24, 0.36], hazeN: [0.2, 0.215, 0.36], glowN: [0.3, 0.165, 0.05],
+  // slate and dove grey, amber; after dark deep blue, and all the warmth in its windows and lamps
+  paris: { shade: [1.12, 0.99, 1.06], sun: [1, 0.96, 0.88], haze: [1.08, 1.02, 1.02], fillN: [0.15, 0.135, 0.225], hazeN: [0.135, 0.115, 0.31], glowN: [0.42, 0.21, 0.06],
     sh: [0.002, 0.0, 0.022], hi: [0.035, 0.018, -0.03], shN: [-0.004, 0.0, 0.028], hiN: [0.045, 0.018, -0.035], a1: [1, 0.62, 0.15], a2: [0.45, 0.6, 1], quiet: 0.2 },
   // steel and verdigris, brick and signal red; after dark a deep violet between the towers, warm windows against it
   newyork: { shade: [0.95, 1.0, 1.02], sun: [1, 0.98, 0.93], haze: [0.9, 1.0, 0.97], fillN: [0.14, 0.135, 0.255], hazeN: [0.165, 0.1, 0.4], glowN: [0.3, 0.11, 0.16],
     sh: [-0.028, 0.012, 0.016], hi: [0.026, 0.02, -0.022], shN: [0.002, -0.006, 0.026], hiN: [0.04, 0.008, -0.012], a1: [1, 0.2, 0.12], a2: [1, 0.75, 0.15], quiet: 0.16 },
   // pewter and rain, post-box red
-  london: { shade: [0.96, 0.99, 1.02], sun: [1, 0.97, 0.9], haze: [0.98, 1.0, 1.0], fillN: [0.21, 0.23, 0.33], hazeN: [0.195, 0.205, 0.335], glowN: [0.22, 0.135, 0.08],
+  london: { shade: [0.96, 0.99, 1.02], sun: [1, 0.97, 0.9], haze: [0.98, 1.0, 1.0], fillN: [0.165, 0.17, 0.255], hazeN: [0.155, 0.155, 0.3], glowN: [0.22, 0.135, 0.08],
     sh: [-0.008, 0.004, 0.018], hi: [0.028, 0.014, -0.022], shN: [-0.004, -0.002, 0.026], hiN: [0.04, 0.01, -0.02], a1: [1, 0.15, 0.15], a2: [0.3, 0.55, 1], quiet: 0.18 },
   // anywhere else
   open: { shade: [1, 1, 1], sun: [1, 1, 1], haze: [1, 1, 1], fillN: [0.17, 0.21, 0.365], hazeN: [0.13, 0.165, 0.38], glowN: [0.22, 0.11, 0.06],

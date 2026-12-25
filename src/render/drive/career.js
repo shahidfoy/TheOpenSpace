@@ -274,8 +274,11 @@ export class Career {
   marker(job) {
     const col = new THREE.Color(KIND_COL[job.kind] || '#ffffff');
     const g = new THREE.Group();
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 60, 20, 1, true).translate(0, 30, 0),
-      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false }));
+    // (its light runs out on the way up: at one strength to the top it stood in the sky as a flat bar)
+    const tube = new THREE.CylinderGeometry(1.1, 1.4, 34, 20, 6, true).translate(0, 17, 0), P = tube.attributes.position;
+    tube.setAttribute('color', new THREE.Float32BufferAttribute(Float32Array.from({ length: P.count * 3 }, (_, i) => (1 - P.getY((i / 3) | 0) / 34) ** 1.6), 3));
+    const beam = new THREE.Mesh(tube,
+      new THREE.MeshBasicMaterial({ color: col, vertexColors: true, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false }));
     const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.1, 48).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
     ring.position.y = 0.12;
