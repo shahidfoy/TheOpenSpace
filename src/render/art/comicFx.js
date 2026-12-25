@@ -180,16 +180,18 @@ export class ComicFx {
       c.m.position.set(pos.x, ground + 0.03, pos.z); c.m.scale.setScalar(K.crack); cu.uSeed.value = Math.floor(R() * 40); cu.uT.value = 0;
       Object.assign(c, { t: 0, life: 1.6 }); c.m.visible = true;
     }
-    if (K.word) this.word(rank, pos, K.word, a);
+    if (K.word) this.word(rank, pos, K.word, a, camera);
   }
   // one word, beside the blow and above it, on the side that has more room
-  word(rank, pos, high, a) {
+  word(rank, pos, high, a, camera) {
     this.warm();
     const W = this.words[this.wi++ % 2], list = WORDS[rank], i = ALL.indexOf(list[Math.floor(this.R() * list.length)]), uv = W.m.geometry.attributes.uv, n = ALL.length;
     if (!W.m.material.map) { W.m.material.map = this.sheet; W.m.material.needsUpdate = true; }
     uv.setXY(0, 0, 1 - i / n); uv.setXY(1, 1, 1 - i / n); uv.setXY(2, 0, 1 - (i + 1) / n); uv.setXY(3, 1, 1 - (i + 1) / n); uv.needsUpdate = true;
     const side = Math.cos(a) >= 0 ? 1 : -1;
     W.side.copy(_r).multiplyScalar(side * high * 1.55).addScaledVector(_u, high * 0.95);
+    // (a phone held upright has no side to put it on: smaller, and over them in the middle of the screen)
+    if (camera.aspect < 0.8) { high *= 0.52; W.side.copy(_r).multiplyScalar(_v.setFromMatrixPosition(camera.matrixWorld).sub(pos).dot(_r)).addScaledVector(_u, 1.5); }
     W.p0.copy(pos).add(W.side); W.high = high; W.t = 0; W.life = rank === 'ko' ? 0.95 : 0.6; W.m.visible = true;
   }
 

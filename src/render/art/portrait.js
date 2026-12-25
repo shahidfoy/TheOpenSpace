@@ -246,7 +246,7 @@ class Studio {
   async shootTo(ch, mood, S, hide = []) {
     const shot = SHOTS[mood], rt = this.target(S, S);
     await this.warm(ch, shot, rt, hide);
-    this.borrow(ch, shot, hide, () => { this.aim(ch, shot, S, S, 0.46, 0.105); this.render(ch, rt); });
+    this.borrow(ch, shot, hide, () => { this.aim(ch, shot, S, S, 0.6, 0.05); this.render(ch, rt); });
     return sticker(await this.read(rt, S, S), S);
   }
   async shoot(ch, mood, S, hide) { return this.url(await this.shootTo(ch, mood, S, hide)); }

@@ -65,7 +65,7 @@
 
 /* ---------- the fight ---------- */
 /* nobody's colour but ours on the cards: the one you play is the bright one, raised, with the orange foot */
-.fight-hud .fh-mem .pic { background-color: var(--ink2); background-position: 50% 68%; background-size: 180%; }
+.fight-hud .fh-mem .pic { background-color: var(--ink2); background-position: 50% 50%; background-size: 170%; }
 .fight-hud .fh-mem.on { box-shadow: inset 0 -5px 0 var(--orange); }
 .fight-hud .fh-mem.on .pic { background-color: var(--orange); box-shadow: none; }
 .fight-hud .fh-mem small { color: var(--paper); }
@@ -109,6 +109,9 @@
 @keyframes fc-push { from { transform: scale(1.16) translateX(2.5%); } to { transform: none; } }
 @keyframes fc-who { 0%, 8% { transform: translateX(-130%); } 20% { transform: translateX(2%); } 25%, 88% { transform: none; opacity: 1; } 100% { transform: translateX(-130%); } }
 @media (max-width: 600px) { .fc-gash { top: 25%; height: 24vh; left: -22%; right: -8%; } .fc-who { top: 60%; left: 5%; } .fight-hud .fh-call, .fight-hud .fh-call.banner { top: 41%; } }
+
+/* (upright screens: the gash is taller than one frame of the film strip is wide, so the strip is fitted to its height) */
+@media (max-aspect-ratio: 9/8) { .fc-gash i.e { background-size: auto 300%; } }
 
 /* asked for less motion: nothing flies, slams or shakes; things are there, then gone */
 @media (prefers-reduced-motion: reduce) {

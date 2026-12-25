@@ -202,7 +202,7 @@ export class StreetFight {
     const rank = last ? 'ko' : dead || counter || mv.launch ? 'wedge' : big ? 'heavy' : 'light';
     if (mv.gun && !dead) this.impact(at, 0.4);
     else if (!mv.light || dead || Math.random() < 0.5) this.mark(at, rank, th, dir, counter); // (not every one of a flurry: the page would fill up)
-    if (rank !== 'light') this.strikeFrame(th);
+    if (rank !== 'light') this.strikeFrame(th, mine);
     if (mv.finisher && !dead) this.slow(0.4, 0.26); // (the end of the last cut is held where you can see it)
     this.fx('dmg', { th, n: Math.max(1, Math.round(dmg)), tone: counter ? 'counter' : wasDazed ? 'dazed' : big ? 'big' : mv.gun ? 'gun' : '' });
     if (mv.chain) this.hitStop(0.14);
@@ -231,11 +231,12 @@ export class StreetFight {
   }
   // two frames in two colours, you and the one you hit (comicFx.js struck): not for those who asked for less motion, and
   // never twice inside half a second
-  strikeFrame(th) {
+  // (a squad-mate's blow leaves you as you are)
+  strikeFrame(th, mine = true) {
     const now = performance.now() / 1000;
     if (this.unstrike || now - this.struckAt < 0.5 || reduced()) return;
     this.struckAt = now;
-    const foe = this.view.life?.people?.near?.slots.get(th.look)?.fig.scene, a = struck(this.view.walk?.ch?.vrm.scene, false), b = struck(foe, true);
+    const foe = this.view.life?.people?.near?.slots.get(th.look)?.fig.scene, a = struck(mine ? this.view.walk?.ch?.vrm.scene : null, false), b = struck(foe, true);
     this.unstrike = () => { a(); b(); }; this.struckN = 0; this.struckT = 0;
   }
   // before the first blow: the two-colour shaders and the lettering are made, and the squad sits for its pictures.
