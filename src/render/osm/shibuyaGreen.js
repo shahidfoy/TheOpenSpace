@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { vegKit, loadVeg } from './vegetation.js';
-import { TREES, BEDS, PATCH, SEATS } from '../../data/shibuyaGreen.js';
+import * as STREET from '../../data/shibuyaGreen.js';
 
 // CENTRAL SHIBUYA'S STREET GREEN: the kerbside trees, the clipped hedges in their stone-edged beds, the planted island
 // by Hachiko and the round seats under the plaza's trees. Where each stands, and what it keeps clear of, is worked out
@@ -18,7 +18,7 @@ const cellKey = (x, z) => Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
 const rnd = (i, k) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
 
 // flat-shaded faces into one shape
-class Faces {
+export class Faces {
   constructor() { this.p = []; this.n = []; this.c = []; }
   quad(a, b, c, d, col) {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
@@ -56,8 +56,8 @@ class Faces {
 }
 
 export class ShibuyaGreen {
-  // mats: plateau.js's; leaves: the plants' material
-  constructor(mats, leaves, quality) {
+  // mats: plateau.js's; leaves: the plants' material; the last: what stands where (another place's: bareGround.js)
+  constructor(mats, leaves, quality, { TREES, BEDS, PATCH, SEATS } = STREET) {
     this.group = new THREE.Group(); this.group.name = 'shibuya-green';
     this.cells = new Map();
     this.solids = new Map(); // cell → what stands in it, to bump into: { ring, y0, y1 }
