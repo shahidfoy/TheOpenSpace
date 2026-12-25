@@ -6,6 +6,7 @@ import { retargetKatanaVrm } from './katana.js';
 import { Hand } from './handIK.js';
 import { mergeByMaterial } from './npcVrm.js';
 import { buildAccessories } from './accessories.js';
+import { INK_K } from './charLight.js';
 
 const WARM = { rt: null }; // (shared by every warm-up)
 // how much of the body's speed the hair feels; how much of each frame's turn (at 60 fps); the most turn it feels (rad)
@@ -107,6 +108,8 @@ export function applyColours(vrm, look = {}) {
       u.amt.value = hex ? 1 : 0;
       u.mode.value = kind === 'skin' ? 1 : 0;
       if (hex) u.tint.value.set(hex);
+      const line = INK_OF.get(m)?.userData.tint; // (its ink line takes the new colour too)
+      if (line) { line.w = hex && kind !== 'skin' ? 1 : 0; if (hex) { _ic.set(hex); line.x = _ic.r; line.y = _ic.g; line.z = _ic.b; } }
     }
   });
 }
@@ -332,7 +335,7 @@ export async function loadModel(file, onProgress) {
   // one draw per material, not one per piece (a VRoid head of hair is ~100 pieces of one material on one
   // skeleton); the face keeps its own meshes for the expressions
   try { mergeByMaterial(vrm.scene, true); } catch (e) { console.warn('vrm merge failed', e); }
-  try { inkOutline(vrm); } catch (e) { console.warn('vrm outline failed', e); }
+  try { inkOutline(vrm, true); } catch (e) { console.warn('vrm outline failed', e); }
   vrm.scene.updateMatrixWorld(true);
   await breathe();
   try { vrm.rest = measureRest(vrm); } catch (e) { console.warn('vrm measure failed', e); }
@@ -444,30 +447,44 @@ function mirrorClip(clip, vrm, name) {
 
 // THE INK LINE. VRoid exports often ship with MToon's own outline switched off (width 0), which left the player
 // as the one thing in the street without the cel outline every pedestrian has. So each skinned mesh gets a twin
-// that shares its geometry, skeleton and morphs: a back-face shell pushed out along the skinned normals (thin up
-// close, a little thicker further off so it still reads), in the outline colour the model's own materials name.
-// The eyes, brows, lashes and mouth get none (they're decals on the face), and neither do double-sided or cut-out
-// cards such as hair strands.
+// that shares its geometry, skeleton and morphs: a back-face shell pushed out along the skinned normals, so many
+// pixels wide whatever the distance. The eyes, brows, lashes and mouth get none (they're decals on the face).
+// The player's line (own) is the colour of what it goes round, darkened: brown round brown hair, navy round navy cloth,
+// and nearly black after dark, when an unlit colour would glow. His garments and hair are double-sided and cut out of
+// their pictures, so the shell is cut out the same way. The crowd's is one dark line for the whole figure, one draw.
 const NO_INK = /EYE|Eyeline|Eyelash|Brow|Mouth|FaceEye/i;
-function inkMaterial(col) {
+const INK_OF = new WeakMap(), _ic = new THREE.Color(); // a material -> its line's
+function inkMaterial(col, src = null) {
   const m = new THREE.MeshBasicMaterial({ color: col, side: THREE.BackSide });
   m.name = 'vrm-ink';
+  const px = src ? 1.9 : 1.2;
+  if (src) { m.map = src.map; m.alphaTest = src.alphaTest || 0; m.userData.tint = new THREE.Vector4(); INK_OF.set(src, m); }
   m.onBeforeCompile = (sh) => {
+    // (px: pixels on a 1080-line screen; never thicker than a finger, and the crowd's is gone by 40 m)
     sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `#include <skinning_vertex>
       {
-        vec4 vpI = modelViewMatrix * vec4(transformed, 1.0);
+        float dI = length((modelViewMatrix * vec4(transformed, 1.0)).xyz);
         float nl = length(objectNormal);
-        if (nl > 1e-4) transformed += objectNormal / nl * clamp(0.0016 + 0.0007 * length(vpI.xyz), 0.0, 0.012);
+        float wI = ${px.toFixed(2)} * dI / (540.0 * projectionMatrix[1][1])${src ? '' : ' * (1.0 - smoothstep(24.0, 40.0, dI))'};
+        if (nl > 1e-4) transformed += objectNormal / nl * clamp(wI, 0.0006, 0.012);
       }`);
+    if (!src) return;
+    sh.uniforms.uInkK = INK_K; sh.uniforms.uInkTint = { value: m.userData.tint };
+    sh.fragmentShader = 'uniform float uInkK;\nuniform vec4 uInkTint;\n' + sh.fragmentShader.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+      diffuseColor.rgb = min(mix(diffuseColor.rgb, uInkTint.rgb, uInkTint.w), vec3(0.7)) * uInkK * vec3(0.95, 0.85, 1.0) + vec3(0.004, 0.003, 0.006);`);
   };
-  m.customProgramCacheKey = () => 'vrm-ink';
+  m.customProgramCacheKey = () => (src ? 'vrm-ink-own' : 'vrm-ink');
   return m;
 }
-export function inkOutline(vrm) {
+export function inkOutline(vrm, own = false) {
   const meshes = [];
   vrm.scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink) meshes.push(o); });
   const cache = new Map();
   const ink = (src) => {
+    if (own) {
+      if (!src || src.isOutline || NO_INK.test(src.name || '') || src.transparent) return null;
+      return INK_OF.get(src) || inkMaterial(src.color ? src.color.clone() : new THREE.Color(1, 1, 1), src);
+    }
     // single-sided, opaque surfaces only: a shell round a double-sided or cut-out card (hair strands, lace) shows as a solid dark sheet
     if (!src || src.isOutline || NO_INK.test(src.name || '') || src.transparent || src.alphaTest > 0 || src.side !== THREE.FrontSide) return null;
     const c = src.outlineColorFactor ? src.outlineColorFactor.clone() : new THREE.Color(0x2a1a22);
