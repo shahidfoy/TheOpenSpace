@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-25
+
 ### Added
 
 - New York: you land on a finished stretch of Christopher Street, with a newsstand, a hot dog cart that steams, a lit
@@ -1039,7 +1041,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.2...v0.26.0
