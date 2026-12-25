@@ -21,16 +21,28 @@ function box(i, c, wid, from, to, h) {
   return b;
 }
 
+// a vehicle's body seen as a box with a lower bonnet and boot: half its length and width, its height, its bonnet's
+const _s = { L: 0, w: 0, h: 0, hood: 0 };
+export function carShape(c) {
+  const type = c.type, h = c.spec?.bike ? 0.95 : TALL[type] || 1.45;
+  _s.L = (c.len || 4.2) / 2 - 0.05; _s.w = c.spec?.bike ? 0.3 : (c.wid || (c.heavy ? 2.45 : type === 'kei' ? 1.5 : 1.8)) / 2; _s.h = h;
+  _s.hood = h > 1.8 || c.spec?.bike ? h : h * 0.64;
+  return _s;
+}
+// is p (feet) within pad of it?
+export function ranInto(c, p, pad) {
+  const S = carShape(c), fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), dx = p.x - c.pos.x, dz = p.z - c.pos.z;
+  return Math.abs(dx * fx + dz * fz) < S.L + pad && Math.abs(dz * fx - dx * fz) < S.w + pad;
+}
+
 // the boxes of the vehicles within r of (x, z), into out (used up within the frame: the boxes are lent)
 export function carBodies(view, x, z, r, out) {
   out.length = 0;
   const add = (c) => {
     if (!c || c.spec?.boat || c.flood != null || Math.abs(c.pos.x - x) > r + 6 || Math.abs(c.pos.z - z) > r + 6) return;
-    const type = c.type, L = (c.len || 4.2) / 2 - 0.05, h = TALL[type] || 1.45;
-    if (c.spec?.bike) { out.push(box(out.length, c, 0.6, -L, L, 0.95)); return; }
-    const wid = c.wid || (c.heavy ? 2.45 : type === 'kei' ? 1.5 : 1.8);
-    if (h > 1.8) out.push(box(out.length, c, wid, -L, L, h));
-    else { out.push(box(out.length, c, wid, -L, L, h * 0.64)); out.push(box(out.length, c, wid * 0.86, -L * 0.72, L * 0.38, h)); }
+    const { L, w, h, hood } = carShape(c), wid = w * 2;
+    if (hood === h) out.push(box(out.length, c, wid, -L, L, h));
+    else { out.push(box(out.length, c, wid, -L, L, hood)); out.push(box(out.length, c, wid * 0.86, -L * 0.72, L * 0.38, h)); }
   };
   for (const c of view.life?.cars || []) if (c.live) add(c);
   for (const c of view.police?.cops || []) add(c);

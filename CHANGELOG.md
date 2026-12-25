@@ -11,6 +11,11 @@ All notable changes to this project are documented here. The format follows
 - Osaka: the Gate Tower Building, round, with an expressway ramp through it. Toll gates stand on the expressway's deck
   under a folded roof, where they were blocks of flats with the road through them.
 
+### Changed
+
+- People hit by a car fall as bodies do: they fold over the bonnet or are shoved over, tumble, come to rest against the
+  street, walls and cars, and then sit up or push themselves up and walk on. Street crews go down the same way.
+
 ### Fixed
 
 - Highways all over the Earth: slip roads climb to the highway and join its lanes level, instead of ending in a step or
@@ -25,6 +30,7 @@ All notable changes to this project are documented here. The format follows
 - Post boxes, planters, bikes and vending machines no longer stand in the lanes of slip roads.
 - Nobody's feet sink into the pavements and roads any more: after a visit to Shibuya, you, the people and the cars stood
   up to 30 cm too low in the middle of every other city.
+- The game no longer stops at the Scramble when more of the city loads in while people are on their way across.
 
 ## [0.29.0] - 2026-12-25
 
