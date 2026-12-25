@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { StreetShadow, GroundShade } from './streetShadows.js';
 import { lean } from './lean.js';
 import { dropTowers, smoothSteps } from './groundClean.js';
 import { PLATEAU_CREDIT } from '../data/plateau.js';
@@ -639,14 +640,9 @@ export class EarthView {
     this.sunSprite = glowSprite(0xfff2d8, 420, 3);
     this.scene.add(this.sunSprite);
     this.sun = new THREE.DirectionalLight(0xfff4e6, 3);
-    // crisp cel shadows around you when you're down in the streets (buildings, props, people, cars)
-    this.sun.shadow.mapSize.setScalar(this.app.quality === 'mobile' || this.app.quality === 'low' ? 1024 : 2048);
-    Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 1400 });
-    this.sun.shadow.bias = -0.0004;
-    // pushed out along the surface's normal by over a texel of the map (220 m over 2048: ~11 cm), or the flat street
-    // shadows itself in a speckle under a low sun, which crawls as the map follows you: the road's paint, the tactile
-    // strip and the crossings seemed to fizz in and out as you walked
-    this.sun.shadow.normalBias = (220 / this.sun.shadow.mapSize.x) * 1.3;
+    // crisp cel shadows around you when you're down in the streets (buildings, props, people, cars): streetShadows.js
+    this.sun.shadow = new StreetShadow(this.app.quality, this.sun);
+    this.groundShade = new GroundShade(this.scene);
     this.scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0x8fb6ff, 0x2a2a28, 0.5);
     this.streetAmb = new THREE.Color(); this.streetRim = 0.8;
@@ -1364,8 +1360,7 @@ export class EarthView {
   // (a change in the light count recompiles the street's shaders), only at street level at night, not on LOW.
   // the quality setting changed (Settings): the shadow map's size, the street's traffic and crowd
   applyQuality() {
-    const s = this.app.quality === 'mobile' || this.app.quality === 'low' ? 1024 : 2048;
-    if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.mapSize.setScalar(s); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.sun.shadow.normalBias = (220 / s) * 1.3; }
+    this.sun.shadow.setQuality(this.app.quality);
     this.life?.setQuality(this.app.quality);
   }
 
@@ -1566,7 +1561,9 @@ export class EarthView {
     const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.air.active ? this.air.pos : this.ride.active ? this.ride.eye : this.pos;
     const aglNow = this.pos.y - (gh || 0);
     this.sun.castShadow = L.y > (this.streetLevel ? 0.004 : 0.02) && (this.walk.active || this.drive.active || this.air.active || this.ride.active || aglNow < 400);
-    this.sun.target.position.set(Math.round(focus.x), Math.round(focus.y), Math.round(focus.z));
+    // (their middle a little way ahead of you: the ground behind the camera needs none)
+    const eye = this.camera.matrixWorld.elements, ahead = -8 / (Math.hypot(eye[8], eye[10]) || 1);
+    this.sun.target.position.set(Math.round(focus.x + eye[8] * ahead * low), Math.round(focus.y), Math.round(focus.z + eye[10] * ahead * low));
     this.sun.position.copy(L).multiplyScalar(700).add(this.sun.target.position);
     // live weather: rain / snow / lightning around you; under a rain deck the light goes flat and grey
     const wxNow = this.updateWeather(dt, fwd, day);
@@ -1657,6 +1654,7 @@ export class EarthView {
     this.lampLights(dt, night * low);
     if (low > 0.5) (this.nightLights ||= new NightLights(this)).update(dt, night);
     this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
+    this.groundShade.update(this, focus, low > 0.5); // (once everyone has taken their step)
     for (const lu of this.levelMats) {
       if (!lu) continue;
       lu.uTime.value = this.time;
