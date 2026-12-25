@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
-import { propMaterial, roadMaterial, groundMarkMaterial, structMaterial } from './osmShaders.js';
+import { propMaterial, roadMaterial, groundMarkMaterial, groundWash, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { tower109 } from './tower109.js';
@@ -223,7 +223,7 @@ export class Plateau {
         if (f.update(dt, hour, seen && !drawn)) { drawn = true; f.first = true; this.feedAt = (i + 1) % n; }
       }
     }
-    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour, this.layer.U.uWet.value); }
+    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour, this.layer.U.uWet.value); groundWash(z.pools); }
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
     const m = (la) => { const s = Math.sin(la * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
