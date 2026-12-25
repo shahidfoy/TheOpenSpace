@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Highways all over the Earth: slip roads climb to the highway and join its lanes level, instead of ending in a step or
+  a gap. No wall stands across a lane where two roads join, and decks that pass over each other keep their distance.
+- Shibuya: the ramp by Route 3 is one clean road from the street to the expressway, and the street under the
+  expressway is paved, with no holes or stray sheets of road.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added
