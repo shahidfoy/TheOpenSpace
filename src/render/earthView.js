@@ -9,6 +9,7 @@ import { SKY_FRAG, placeKey, easeKey } from './streetSky.js';
 import { AIR_GLSL, airUniforms } from './osm/shading/common.js';
 import { charLight } from './chars/charLight.js';
 import { NightLights } from './osm/nightLights.js';
+import { AmbientFx } from './ambientFx.js';
 import { weather, WEATHER_CREDIT } from './weather.js';
 import { makeCraft, poseFrame, setThrust, portraitPullback, updateShipFX } from './models.js';
 import { bodyQuat, planetTexture } from './planets.js';
@@ -1674,6 +1675,7 @@ export class EarthView {
     if (low > 0.5) (this.nightLights ||= new NightLights(this)).update(dt, night);
     this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
     this.groundShade.update(this, focus, low > 0.5); // (once everyone has taken their step)
+    if (this.ambientFx || low > 0.5) (this.ambientFx ||= new AmbientFx(this)).update(dt, focus, { on: low > 0.5, day, night, gold, flat, inHall, rain: this.wx?.snow ? 0 : rainNow }); // (steam, leaves, splashes, dust)
     for (const lu of this.levelMats) {
       if (!lu) continue;
       lu.uTime.value = this.time;
