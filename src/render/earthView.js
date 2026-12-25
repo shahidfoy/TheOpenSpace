@@ -967,8 +967,12 @@ export class EarthView {
       geo.set([lat, lon], k * 2);
       water[k] = wet ? 1 : 0;
     }
+    // (round a PLATEAU zone the ground bends from the survey's to the terrain's between the grid's points, 60 m apart: the
+    // cells where that shows are drawn finely, or the grass stands over the streets, which follow the bend)
+    const bent = plateau && hs?.k === 1 && t.h && !eased ? this.zoneCells(t, n, plateau, pos, N) : null;
     const idx = [];
     for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+      if (bent && i > 0 && j > 0 && i <= SEG && j <= SEG && bent.has((j - 1) * SEG + i - 1)) continue;
       // (the cells by the shore are drawn finely, below; no skirt at their edge, which it would stand up over)
       if (eased && eased[THREE.MathUtils.clamp(j - 1, 0, SEG - 1) * SEG + THREE.MathUtils.clamp(i - 1, 0, SEG - 1)]) continue;
       const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
@@ -995,10 +999,56 @@ export class EarthView {
       nrm.set([vs.x, vs.y, vs.z], (j * N + i) * 3);
     }
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    if (bent?.size) this.zonePatches(g, { ux, n, N, cell: size / SEG, bent, t, pos, uv, merc, geo, water, nrm, idx });
     if (eased?.includes(1)) this.shorePatches(g, { t, ux, n, N, size, eased, pos, uv, merc, geo, water, nrm, idx, plateau });
     g.computeBoundingSphere();
     g.boundingSphere.radius += size; // curvature is applied in the shader
     return g;
+  }
+
+  // which cells of a tile's grid the ground round a PLATEAU zone bends in by more than 3 cm, and its heights there: a
+  // SUB x SUB lattice with one more row all round (for the light)
+  zoneCells(t, n, plateau, pos, N) {
+    const out = new Map(), H = (i, j) => Math.max(0, t.h[j * (SEG + 1) + i]);
+    const tri = (A, B, C, D, a, b) => (a + b <= 1 ? A + a * (B - A) + b * (C - A) : D + (1 - a) * (C - D) + (1 - b) * (B - D)); // (as terrainHeight reads it)
+    for (let cj = 0; cj < SEG; cj++) for (let ci = 0; ci < SEG; ci++) {
+      const mid = plateau.toZone(latOfRow(t.y + (cj + 0.5) / SEG, n), lonOfCol(t.x + (ci + 0.5) / SEG, n));
+      if (!(mid > -45 && mid < plateau.blend + 45)) continue; // (well inside a zone its own ground is drawn, not this)
+      const at = (a, b) => {
+        const la = latOfRow(t.y + (cj + b) / SEG, n), lo = lonOfCol(t.x + (ci + a) / SEG, n);
+        let h = null;
+        const land = () => (h ??= this.terrainHeight(la, lo) ?? tri(H(ci, cj), H(ci + 1, cj), H(ci, cj + 1), H(ci + 1, cj + 1), a, b));
+        return plateau.heightAt(la, lo, land, 1.5) ?? land();
+      };
+      const K = (cj + 1) * N + ci + 1, g = (k) => pos[k * 3 + 1], drawn = (a, b) => tri(g(K), g(K + 1), g(K + N), g(K + N + 1), a, b);
+      let off = false;
+      for (let b = 0; b <= 4 && !off; b++) for (let a = 0; a <= 4 && !off; a++) off = Math.abs(at(a / 4, b / 4) - drawn(a / 4, b / 4)) > 0.03;
+      if (!off) continue;
+      const Q = SUB + 3, h = new Float32Array(Q * Q);
+      for (let b = 0; b < Q; b++) for (let a = 0; a < Q; a++) h[b * Q + a] = at((a - 1) / SUB, (b - 1) / SUB);
+      out.set(cj * SEG + ci, h);
+    }
+    return out;
+  }
+  // those cells, each SUB x SUB, added to the tile's coarse grid
+  zonePatches(g, { ux, n, N, cell, bent, t, pos, uv, merc, geo, water, nrm, idx }) {
+    const Q = SUB + 1, W = SUB + 3, V = N * N, T = V + bent.size * Q * Q, d = (2 * cell) / SUB, tmp = { x: 0, z: 0 }, nv = new THREE.Vector3();
+    const grow = (A, k) => { const B = new Float32Array(T * k); B.set(A); return B; };
+    const p3 = grow(pos, 3), u2 = grow(uv, 2), m2 = grow(merc, 2), g2 = grow(geo, 2), w1 = grow(water, 1), n3 = grow(nrm, 3);
+    let o = V;
+    for (const [c, h] of bent) {
+      const ci = c % SEG, cj = (c - ci) / SEG;
+      for (let b = 0; b < Q; b++) for (let a = 0; a < Q; a++) {
+        const k = o + b * Q + a, u = (ci + a / SUB) / SEG, v = (cj + b / SUB) / SEG, lat = latOfRow(t.y + v, n), lon = lonOfCol(ux + u, n), q = (b + 1) * W + a + 1;
+        project(this.origin, lat, lon, tmp);
+        p3.set([tmp.x, h[q], tmp.z], k * 3); u2.set([u, v], k * 2); m2.set([(ux + u) / n, (t.y + v) / n], k * 2); g2.set([lat, lon], k * 2);
+        nv.set((h[q - 1] - h[q + 1]) / d, 1, (h[q - W] - h[q + W]) / d).normalize().toArray(n3, k * 3);
+      }
+      for (let b = 0; b < SUB; b++) for (let a = 0; a < SUB; a++) { const q = o + b * Q + a; idx.push(q, q + Q, q + 1, q + 1, q + Q, q + Q + 1); }
+      o += Q * Q;
+    }
+    for (const [name, A, k] of [['position', p3, 3], ['uv', u2, 2], ['aMerc', m2, 2], ['aGeo', g2, 2], ['aWater', w1, 1], ['normal', n3, 3]]) g.setAttribute(name, new THREE.BufferAttribute(A, k));
+    g.setIndex(idx);
   }
 
   // the cells by the shore, each SUB x SUB, added to a tile's coarse grid. Their light is the coarse grid's, turned by how

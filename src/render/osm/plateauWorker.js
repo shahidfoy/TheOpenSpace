@@ -115,7 +115,7 @@ function roofPieces(L, table) {
       const tris = new Float32Array(tl.length * 9);
       tl.forEach((t, q) => { for (let e = 0; e < 3; e++) { const v = T[t * 3 + e]; tris[q * 9 + e * 3] = pos[v * 3]; tris[q * 9 + e * 3 + 1] = pos[v * 3 + 1]; tris[q * 9 + e * 3 + 2] = pos[v * 3 + 2]; top = Math.max(top, pos[v * 3 + 1]); } });
       const row = table[G.bi] || table[0];
-      out.push({ ring: Float32Array.from(best), x0, x1, z0, z1, base: row[4], span: (row[3] & 128) > 0, top, tris });
+      out.push({ ring: Float32Array.from(best), x0, x1, z0, z1, bi: G.bi, base: row[4], span: (row[3] & 128) > 0, top, tris });
     }
   }
   return out;
@@ -205,6 +205,28 @@ function buildingAttrs(L, table) {
   }
   return { col, fac, uv };
 }
+// where the walls end at the bottom: the corners of every wall's lower edge with nothing of the same building straight
+// under them (plateau.js footing brings them down to the ground)
+function wallFeet(L) {
+  const { pos: P, nrm: N, idx: I, code: K } = L, n = P.length / 3, low = new Map(), key = new Float64Array(n), feet = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = key[i] = (K[i] * 32768 + Math.round(P[i * 3] * 20) + 16384) * 32768 + Math.round(P[i * 3 + 2] * 20) + 16384, y = low.get(k);
+    if (y === undefined || P[i * 3 + 1] < y) low.set(k, P[i * 3 + 1]);
+  }
+  const at = (i) => P[i * 3 + 1] < low.get(key[i]) + 0.06;
+  for (let t = 0; t < I.length; t += 3) {
+    if (Math.abs(N[I[t] * 3 + 1]) >= 0.5) continue;
+    for (let e = 0; e < 3; e++) {
+      const a = I[t + e], b = I[t + (e + 1) % 3], c = I[t + (e + 2) % 3];
+      if (P[c * 3 + 1] > Math.max(P[a * 3 + 1], P[b * 3 + 1]) + 0.05 && at(a) && at(b)) feet[a] = feet[b] = 1; // (not a gable's peak: its wall is under it)
+    }
+  }
+  // (and every other wall corner at the same spot: each face has its own, and one left behind tore the wall open)
+  const foot = new Set();
+  for (let i = 0; i < n; i++) if (feet[i]) foot.add(key[i]);
+  for (let i = 0; i < n; i++) feet[i] = foot.has(key[i]) && at(i) && Math.abs(N[i * 3 + 1]) < 0.5 ? 1 : 0;
+  return feet;
+}
 // the road polygons meet edge to edge but not corner to corner: hairline cracks between them, through which the
 // ground 0.3 m down showed as rows of dark dots. Every open edge gets a short skirt hanging under it in the road's
 // own colour and light (both faces), so a crack shows road
@@ -242,6 +264,23 @@ function roadAttrs(L) {
     uv[i * 2 + 1] = (L.pos[i * 3] + L.pos[i * 3 + 2]) * 0.7071;
   }
   return { road: { rd, jn, kind, mg, uv } };
+}
+// where the carriageways are (not the pavements, islands or paved lanes): the half-metre squares whose middle is on one,
+// as (row << 16 | column) from 4 km north-west of the zone's middle. Before the skirts go on
+function carCells(L) {
+  const { pos, idx, code } = L, out = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    if (code[a] !== 1 && code[a] !== 2) continue;
+    const ax = pos[a * 3] * 2 + 8192, az = pos[a * 3 + 2] * 2 + 8192, bx = pos[b * 3] * 2 + 8192, bz = pos[b * 3 + 2] * 2 + 8192, cx = pos[c * 3] * 2 + 8192, cz = pos[c * 3 + 2] * 2 + 8192;
+    const A = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+    if (Math.abs(A) < 1e-3) continue;
+    for (let j = Math.ceil(Math.min(az, bz, cz) - 0.5); j + 0.5 <= Math.max(az, bz, cz); j++) for (let i = Math.ceil(Math.min(ax, bx, cx) - 0.5); i + 0.5 <= Math.max(ax, bx, cx); i++) {
+      const x = i + 0.5 - ax, z = j + 0.5 - az, u = (x * (cz - az) - (cx - ax) * z) / A, v = ((bx - ax) * z - x * (bz - az)) / A;
+      if (u >= 0 && v >= 0 && u + v <= 1) out.push((j << 16) | i);
+    }
+  }
+  return new Uint32Array(out);
 }
 // the survey's street trees, one feature each (trunk and crown may be separate pieces): their pieces (triangles
 // joined by shared corners) gathered by where they stand, each tree's foot, height and spread: [x, y, z, h, w] ...
@@ -281,7 +320,7 @@ async function unpack(url) {
   await MeshoptDecoder.ready;
   const { head, body } = await fetchChunk(url);
   const meshes = [], keep = [];
-  let off = 0, pieces = null, trees = null;
+  let off = 0, pieces = null, trees = null, car = null;
   const put = (kind, L, idx, col, extra = {}) => { meshes.push({ kind, pos: L.pos, nrm: L.nrm, idx, col, ...extra }); };
   for (const k of ['bldg', 'road', 'frn', 'veg', 'brid']) {
     const m = head.layers[k];
@@ -290,7 +329,7 @@ async function unpack(url) {
     off = L.next;
     if (k === 'bldg') {
       const A = buildingAttrs(L, head.table);
-      put('bldg', L, L.idx, A.col, { fac: A.fac, uv: A.uv });
+      put('bldg', L, L.idx, A.col, { fac: A.fac, uv: A.uv, bid: Uint16Array.from(L.code), feet: wallFeet(L) });
       pieces = roofPieces(L, head.table);
     } else if (k === 'frn') {
       const [flat, solid] = split(L, (c) => MARK.has(c)), col = colours(L, FRN_COL);
@@ -303,15 +342,17 @@ async function unpack(url) {
       // ramp step from one to the next)
       if (k === 'road') {
         for (let i = 0; i < L.nrm.length; i += 3) { L.nrm[i] = 0; L.nrm[i + 1] = 1; L.nrm[i + 2] = 0; }
+        car = carCells(L);
         skirts(L);
       }
       put(k === 'road' ? 'road' : 'struct', L, L.idx, colours(L, k === 'road' ? ROAD_COL : FRN_COL), k === 'road' ? roadAttrs(L) : { code: L.code });
     }
   }
-  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, M.code, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
+  for (const M of meshes) for (const a of [M.pos, M.nrm, M.idx, M.col, M.fac, M.uv, M.code, M.bid, M.feet, ...(M.road ? Object.values(M.road) : [])]) if (a && !keep.includes(a.buffer)) keep.push(a.buffer);
   for (const p of pieces || []) keep.push(p.ring.buffer, p.tris.buffer);
   if (trees) keep.push(trees.buffer);
-  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length }, meshes, pieces, trees }, keep };
+  if (car) keep.push(car.buffer);
+  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length, base: Float32Array.from(head.table, (T) => T[4]), span: Uint8Array.from(head.table, (T) => (T[3] & 128 ? 1 : 0)) }, meshes, pieces, trees, car }, keep };
 }
 async function unpackGround(url) {
   const { head, body } = await fetchChunk(url);

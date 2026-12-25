@@ -101,6 +101,68 @@ function ringHas(r, x, y) {
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i].y > y) !== (r[j].y > y) && x < ((r[j].x - r[i].x) * (y - r[i].y)) / (r[j].y - r[i].y) + r[i].x) c = !c;
   return c;
 }
+// WHAT STANDS ON WHAT. Many buildings are mapped in parts, the upper ones starting some way up (render_min_height). Where
+// nothing drawn reaches up to one, it hung in the air. Each raised part's ring → where it starts: m (its own height, or
+// down on the highest thing under it, or 0: the ground), sink (how far its walls go on into what it stands on), posts
+// (a thin canopy: at its corners) or gone (over a street, with nothing to hold it). bears: the rings something stands on
+function restingPlaces(parts, standsUnder, streets, k) {
+  const out = new Map(), bears = out.bears = new Set(), moved = [], cells = new Map(), C = 64, box = (r) => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const p of r) { a = Math.min(a, p.x * k); b = Math.min(b, p.y * k); c = Math.max(c, p.x * k); d = Math.max(d, p.y * k); } return [a, b, c, d]; };
+  const drawn = parts.filter((q) => !q.hide || (q.h > 12 && standsUnder(q.ring, q.h)));
+  for (const q of drawn) {
+    const B = q.box = box(q.ring);
+    for (let i = Math.floor(B[0] / C); i <= Math.floor(B[2] / C); i++) for (let j = Math.floor(B[1] / C); j <= Math.floor(B[3] / C); j++) { const c = i * 65536 + j, l = cells.get(c); if (l) l.push(q); else cells.set(c, [q]); }
+  }
+  let on = null; // (the ring of what `at` found)
+  const at = (x, z, f) => { let best = 0; on = null; for (const o of cells.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) || []) { const B = o.box; if (x < B[0] || x > B[2] || z < B[1] || z > B[3] || !f(o) || !ringHas(o.ring, x / k, z / k) || o.holes?.some((h) => ringHas(h, x / k, z / k))) continue; if (o.h > best || !on) { best = Math.max(o.h, 0.01); on = o.ring; } } return best; };
+  // (lowest first: what one comes down to is there for the next one up)
+  for (const q of drawn.filter((o) => o.m > 0).sort((a, b) => a.m - b.m)) {
+    const [x0, z0, x1, z1] = q.box, tops = [], under = new Set();
+    let street = false;
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
+      const x = x0 + ((x1 - x0) * (i + 0.5)) / 6, z = z0 + ((z1 - z0) * (j + 0.5)) / 6;
+      if (!ringHas(q.ring, x / k, z / k)) continue;
+      const t = at(x, z, (o) => o !== q && o.m < q.m - 0.5);
+      tops.push(t);
+      if (t > q.m - 1.5) under.add(on);
+      if (t < 1 && streets.near(x, z) < 3) street = true;
+    }
+    if (!tops.length) tops.push(at(q.x, q.z, (o) => o !== q && o.m < q.m - 0.5));
+    const held = tops.filter((t) => t > q.m - 1.5).length / tops.length;
+    // (a tower over a narrower core or half on a podium: the rest of its foot hung a few storeys up. Down to what is there)
+    if (held > 0.5 && held < 0.9 && q.h - q.m >= 25 && q.m <= 20 && !street) {
+      const m = Math.min(...tops) > 1 ? Math.min(...tops) : 0;
+      moved.push([q, q.m]); q.m = m;
+      out.set(q.ring, { m, sink: m ? 0.5 : 0 });
+      continue;
+    }
+    if (held > 0.5) { for (const o of under) bears.add(o); out.set(q.ring, { m: q.m, sink: held > 0.99 ? Math.min(8, q.m * 0.6) : 0.5 }); continue; }
+    // held at its side, by a building as high as it? (a balcony, an awning, a bridge between two)
+    const n = q.ring.length - 1, side = [];
+    for (let i = 0; i < n; i++) {
+      const a = q.ring[i], b = q.ring[i + 1], dx = (b.x - a.x) * k, dz = (b.y - a.y) * k, L = Math.hypot(dx, dz) || 1, mx = (a.x * k + b.x * k) / 2, mz = (a.y * k + b.y * k) / 2;
+      for (const e of [0.7, -0.7]) if (at(mx - (dz / L) * e, mz + (dx / L) * e, (o) => o !== q && o.m < q.m - 0.5 && o.h > q.m + 0.3)) { side.push(L); break; }
+    }
+    const thin = q.h - q.m < 3.5;
+    if (side.length && (thin || q.area < 60 || street)) { out.set(q.ring, { m: q.m, sink: 0 }); continue; }
+    if (thin && q.m < 16) {
+      if (q.area < 6) { out.set(q.ring, { gone: true }); continue; }
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, posts = [];
+      for (let i = 0; i < n; i++) { // (a post in from each corner, not one on top of another, nor in a street)
+        const x = q.ring[i].x * k, z = q.ring[i].y * k, d = Math.hypot(cx - x, cz - z) || 1, X = x + ((cx - x) / d) * Math.min(0.5, d * 0.3), Z = z + ((cz - z) / d) * Math.min(0.5, d * 0.3);
+        if (streets.near(X, Z) > 2.5 && !posts.some((p) => Math.hypot(p[0] - X, p[1] - Z) < 3)) posts.push([X, Z]);
+      }
+      out.set(q.ring, posts.length > 1 ? { m: q.m, sink: 0, posts } : { gone: true });
+      continue;
+    }
+    if (street && q.m > 4.5) { out.set(q.ring, held > 0 ? { m: q.m, sink: 0.5 } : { gone: true }); continue; }
+    // down to what most of it is over: a lower roof, or the ground
+    const some = tops.filter((t) => t > 1).sort((a, b) => a - b), m = some.length > tops.length * 0.5 ? some[0] : 0;
+    moved.push([q, q.m]); q.m = m;
+    out.set(q.ring, { m, sink: m ? Math.min(8, m * 0.6) : 0 });
+  }
+  for (const [q, m] of moved) q.m = m; // (the mapped heights again, for whoever asks after this)
+  return out;
+}
 function streetIndex(layer, S) {
   const k = S / EXT, C = 24, cells = new Map(), key = (x, z) => (Math.floor(x / C) + 512) * 4096 + Math.floor(z / C) + 512;
   if (layer) for (let f = 0; f < layer.length; f++) {
@@ -214,7 +276,8 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
     let neg;
     for (const r of rings) {
       const a = r.length > 3 ? ringArea(r) : 0;
-      if (a === 0 || (neg ??= a < 0) !== a < 0) continue;
+      if (a !== 0 && (neg ??= a < 0) !== a < 0) { (parts[parts.length - 1].holes ||= []).push(r); continue; } // (a courtyard, or the place of a taller part)
+      if (a === 0) continue;
       let x = 0, z = 0;
       for (let i = 1; i < r.length; i++) { x += r[i].x; z += r[i].y; }
       parts.push({ ring: r, x: (x * k) / (r.length - 1), z: (z * k) / (r.length - 1), m, h: +q.render_height || 0, area: (Math.abs(a) * k * k) / 2, hide: !!q.hide_3d, colour: q.colour });
@@ -226,14 +289,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
     const [rx, rz] = middle(r), on = (q) => ringHas(r, q.x / k, q.z / k) || ringHas(q.ring, rx, rz);
     return raised.some((q) => Math.abs(q.m - h) < 1.5 && on(q)) && !raised.some((q) => q.m < h - 3 && q.h > h - 3 && on(q)) && !grounded.some((q) => q.h > h - 3 && on(q));
   };
-  // (some have nothing mapped under them at all, or only a podium that is hidden: a big tower that starts a few floors up
-  // over open ground, no street under it, is drawn down to the ground)
-  const footed = new Set();
-  for (const q of raised) {
-    if (q.m > 20 || q.h - q.m < 25 || q.area < 200) continue;
-    const under = (o) => o !== q && o.m < q.m - 1 && o.h > q.m - 1.5 && (ringHas(o.ring, q.x / k, q.z / k) || ringHas(q.ring, o.x / k, o.z / k));
-    if (!grounded.some(under) && !raised.some(under) && streets.near(q.x, q.z) > 9) footed.add(q.ring);
-  }
+  const rests = restingPlaces(parts, standsUnder, streets, k); // (what each raised part stands on)
   const churches = findChurches(parts, worship, shopAt, region, k);
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
@@ -241,8 +297,8 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
     const rings = geoms[f];
     // (hidden, as its parts stand in for it. But where a part begins right at its roof and none is mapped under that, it
     // is the bottom of the tower itself: without it the top hung in the air)
-    if (p.hide_3d && !(+p.render_height > 12 && standsUnder(rings[0], +p.render_height))) continue;
-    const polys = [];
+    if (p.hide_3d && !(+p.render_height > 12)) continue;
+    let polys = [];
     let outerNeg;
     for (const r of rings) {
       if (r.length < 4) continue;
@@ -251,6 +307,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       if (outerNeg === undefined) outerNeg = a < 0;
       if (outerNeg === a < 0 || !polys.length) polys.push([r]); else polys[polys.length - 1].push(r);
     }
+    if (p.hide_3d) { polys = polys.filter((q) => standsUnder(q[0], +p.render_height)); if (!polys.length) continue; } // (each block on its own: several can come as one)
     // a landmark's own parts: the game draws its model there instead. By the centre of the whole part (the
     // Eiffel Tower's legs are one part of four separate footprints) or of each polygon (Tokyo Tower's body comes
     // in a part that also holds buildings far off)
@@ -282,14 +339,15 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       const R = rng(hash);
       // height: OpenMapTiles fills unmapped buildings with 5 m; give those a believable storey count instead
       let h = +p.render_height || 0;
-      const minH = footed.has(outer) ? 0 : +p.render_min_height || 0;
+      const rest = rests.get(outer), minH = rest ? rest.m : +p.render_min_height || 0;
+      if (rest?.gone) continue;
       if (h <= 5.01 && minH === 0) h = area < 260 ? 6 + R() * 2.5 : area < 1500 ? 9 + Math.floor(R() * 4) * 3 : 8 + R() * 5;
       // a church, a mosque or an old European tower: stone, whatever its height says (findChurches)
       const px = cx * k, pz = cy * k;
       const ch = churches.get(outer), church = ch ? ch.kind : 0; // 1: tiled roof and spire, 2: flat roof
-      if (church && minH === 0 && area > 200 && (ch.whole || +p.render_height <= 5.01)) { // (one block mapped as high as its dome or tower: the nave's height instead)
+      if (church && minH === 0 && area > 200 && (ch.whole || +p.render_height <= 5.01)) { // (one block mapped as high as its dome or tower: the nave's height instead, unless the dome is mapped too and stands on it)
         if (+p.render_height <= 5.01) h = 7 + Math.min(9, Math.sqrt(area) * 0.25);
-        else if (area > 600) h = Math.min(h, 14 + Math.sqrt(area) * 0.5);
+        else if (area > 600 && !rests.bears.has(outer)) h = Math.min(h, 14 + Math.sqrt(area) * 0.5);
       }
       h = Math.max(3, h);
       if (h - minH < 0.5) continue;
@@ -374,9 +432,15 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
         + ((church ? !ch.stained : plain) ? 128 : 0); // (one flag, two meanings: a church carries no posters anyway)
       // (its ground floor gets 3D shopfronts, their fascia box 0.46 m out: facadeKit.js)
       const front = !!shopFloor && (style === 1 || (h < 70 && (style === 2 || style === 3 || style === 6)) || (style === 4 && asia));
-      const bottom = minH > 0 ? minH : -4; // ground floors sink into slopes
+      // ground floors sink into slopes; a raised part goes some way into what it stands on (each has its own lowest ground:
+      // on a slope the upper one hung a little over the lower one's roof)
+      const bottom = minH > 0 ? minH - (rest?.sink || 0) : -4;
       const top = h + parapet;
       const doors = minH === 0 && !shopFloor && h > 3.2 && (style === 2 || style === 3 || style === 4 || style === 6 || style === 7) ? [b, style === 4] : null;
+      if (rest?.posts) for (const [x, z] of rest.posts) for (const [nx, nz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { // (a canopy's posts)
+        const e = 0.14, A = [x + (nx - nz) * e, z + (nz + nx) * e], B = [x + (nx + nz) * e, z + (nz - nx) * e];
+        quad([A[0], -4, A[1]], [B[0], -4, B[1]], [B[0], minH + 0.1, B[1]], [A[0], minH + 0.1, A[1]], [nx, 0, nz], [0.32, 0.33, 0.35], [style, 0, h, 1], [0, -4, 0, -4, 0, minH, 0, minH], walls);
+      }
       // walls: every edge of every ring. u counts window bays (a whole number per edge, so windows never cut at a
       // corner), v is metres up from the ground
       for (let ri = 0; ri < poly.length; ri++) {
