@@ -46,16 +46,19 @@ export const LensShader = {
 // bloom can blur them into large black blocks. Some GPU drivers (Direct3D via ANGLE) produce NaN
 // where others don't, so this keeps one bad pixel from blacking out the screen.
 export const SanitizeShader = {
-  uniforms: { tDiffuse: { value: null } },
+  // uPeak: the brightest a light may be before the bloom sees it. A headlight is many times white, and down in the streets
+  // at night its halo swallowed the whole car: there it is held down (the lamp stays white, the cloud round it goes)
+  uniforms: { tDiffuse: { value: null }, uPeak: { value: 64 } },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uPeak; varying vec2 vUv;
     // isnan() can be optimised away by some drivers, so also test the value against itself and a range
     bool bad(float x){ return isnan(x) || isinf(x) || !(x == x) || !(abs(x) < 1e6); }
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       if (bad(c.r) || bad(c.g) || bad(c.b)) c = vec4(0.0, 0.0, 0.0, 1.0);
-      gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), 1.0);
+      c.rgb = clamp(c.rgb, 0.0, 64.0);
+      gl_FragColor = vec4(c.rgb * min(1.0, uPeak / max(max(c.r, max(c.g, c.b)), 1e-3)), 1.0);
     }`,
 };
 
@@ -150,6 +153,7 @@ export const InkShader = {
       float e = clamp(max(sil * (1.0 - smoothstep(25.0, 200.0, z0)), crease * (1.0 - smoothstep(12.0, 60.0, z0))), 0.0, 1.0);
       bool sky = z0 > uFar * 0.5;
       if (sky) e = 0.0;                     // never on the sky
+      if (c.a > 1.2 && c.a < 1.8) e *= 0.22; // (leaves, shading/props.js: a hint of a line, or a crown is a scribble)
       vec3 col = c.rgb;
       // contact shade: for a few directions, how far the depth rises above this pixel's tangent plane nearby
       if (uAO > 0.0 && !sky && z0 < 120.0) {
@@ -200,6 +204,17 @@ export const InkShader = {
 // THE STREET GRADE: a soft city base with vivid accents (signs, paint, clothes), lavender shadows, warm sunny mids and
 // highlights, a gentle S-curve
 // and a soft vignette, in display colour after tone mapping.
+// Every city has a key of its own (streetSky.js KEYS): its shadows and lights lean its way, and of all the colours in the
+// street two are let through at full voice while the rest step back a little. gradeKey hands the view's look over.
+const _w = new THREE.Vector3(1, 1, 1).normalize();
+export function gradeKey(u, { key, night = 0 }) {
+  const mix = (v, a, b) => v.set(a[0] + (b[0] - a[0]) * night, a[1] + (b[1] - a[1]) * night, a[2] + (b[2] - a[2]) * night);
+  mix(u.uSh.value, key.sh, key.shN); mix(u.uHi.value, key.hi, key.hiN);
+  // (a hue as a direction round the grey axis, whatever its strength or lightness)
+  for (const [v, a] of [[u.uA1.value, key.a1], [u.uA2.value, key.a2]]) { v.fromArray(a); v.addScaledVector(_w, -v.dot(_w)).normalize(); }
+  u.uInkC.value.set(0.055 - 0.015 * night, 0.05 + 0.002 * night, 0.09); // (bluer after dark)
+  u.uQuiet.value = key.quiet; u.uInk.value = 0.45 + 0.75 * night;
+}
 export const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -208,10 +223,12 @@ export const GradeShader = {
     uFilter: { value: 0 }, // photo mode: 0 ZZZ, 1 manga, 2 film, 3 neon, 4 noir, 5 off
     uVig: { value: 1 },
     uWarm: { value: 1 }, // the warm push in mids and highlights (golden hour more, overcast and night less)
+    uSh: { value: new THREE.Vector3(-0.012, 0.008, 0.03) }, uHi: { value: new THREE.Vector3() }, // what the place adds to shadows and highlights
+    uA1: { value: new THREE.Vector3(1, 0, 0) }, uA2: { value: new THREE.Vector3(1, 0, 0) }, uQuiet: { value: 0 }, uInk: { value: 0 }, uInkC: { value: new THREE.Vector3(0.055, 0.05, 0.09) }, // the two hues it lets sing, and how far the rest step back
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uAmt, uAspect, uFilter, uVig, uWarm; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uAmt, uAspect, uFilter, uVig, uWarm, uQuiet, uInk; uniform vec3 uSh, uHi, uA1, uA2, uInkC; varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
@@ -221,10 +238,15 @@ export const GradeShader = {
       // vibrance, not saturation: the city's greys stay muted and cool while signs, paint and clothes pop
       float mx = max(g.r, max(g.g, g.b)), mn = min(g.r, min(g.g, g.b)), sat = (mx - mn) / max(mx, 1e-3);
       g = mix(vec3(l), g, 1.0 + 0.32 * smoothstep(0.12, 0.6, sat) * (1.0 - 0.6 * smoothstep(0.6, 0.9, sat)) - 0.04 * (1.0 - smoothstep(0.05, 0.2, sat)));
+      vec3 ch = g - dot(g, vec3(1.0 / 3.0)); ch /= max(length(ch), 0.02);
+      float sing = max(smoothstep(0.72, 0.94, dot(ch, uA1)), smoothstep(0.72, 0.94, dot(ch, uA2)));
+      g = mix(vec3(l), g, 1.0 + 0.1 * sing * smoothstep(0.25, 0.5, sat) - uQuiet * (1.0 - sing));
       g = mix(g, g * g * (3.0 - 2.0 * g), 0.35);                   // a gentle S-curve: shade stays soft
       float sh = 1.0 - smoothstep(0.0, 0.55, l), hi = smoothstep(0.55, 1.0, l), mid = 1.0 - abs(l - 0.5) * 2.0;
-      // lifted cool blue-cyan shadows, sunny warm mids and highlights (the late-afternoon light of the street references)
-      g += vec3(-0.012, 0.008, 0.03) * sh + (vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi) * uWarm;
+      // the place's own shadows and lights, under sunny warm mids and highlights (the late-afternoon light of the street references)
+      // (nothing in a printed picture is blacker than its ink: the darks rest on a deep tone of the same key)
+      g += (uInkC + uSh * 0.8) * uInk * (1.0 - g);
+      g += uSh * sh + uHi * hi + (vec3(0.03, 0.014, -0.012) * mid + vec3(0.045, 0.022, -0.035) * hi) * uWarm;
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
       g *= 1.0 - 0.16 * uVig * smoothstep(0.45, 1.1, length(q));  // a light vignette
       g = clamp(g, 0.0, 1.0);

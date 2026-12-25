@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { punkAtlas, rng } from '../art/punkArt.js';
+import { NEON_GLSL, NEON_U } from './shading/neon.js';
 
 // SHIBUYA'S PASTE-UPS: layered gig bills, manga sheets, wanted posters and die-cut stickers on the lanes' walls at
 // eye level (docs/SHIBUYA_PUNK_PLAN.md, A2). They go where the survey hung things flat on the real walls
 // (scripts/plateau/shopfronts.mjs: awnings, noren, lanterns, cloth valances), beside the shop and clear of its door:
 // a cluster of posters pasted over each other, stickers on top. One instanced quad from the punk atlas
-// (src/render/art/punkArt.js), lit like the street, so it is a printed thing: dark at night, never glowing.
+// (src/render/art/punkArt.js), lit like the street, so it is a printed thing: dark at night, never glowing,
+// but it takes the colour of the signs near it. Printed cheaply too: its red plate sits a little off the others, down the
+// game's one falling line (as the signs', signs.js).
 
 // the wall-hung shop items: type → how far out of the wall it was placed, and the height offset it was stored with
 const ON_WALL = { 19: [0.05, -0.25], 20: [0.05, -0.25], 21: [0.04, 0], 25: [0.04, 0], 34: [0.02, -0.25] };
@@ -21,9 +24,20 @@ export class PasteUps {
     mat.name = 'pasteups';
     // each instance's corner of the atlas (u0, v0, du, dv) in its own attribute
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = 'attribute vec4 aRect;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = aRect.xy + uv * aRect.zw;');
+      Object.assign(sh.uniforms, NEON_U);
+      sh.vertexShader = 'attribute vec4 aRect; varying vec4 vRect; varying vec3 vPw; varying vec3 vNw; varying float vDist;\n' + sh.vertexShader
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = aRect.xy + uv * aRect.zw; vRect = aRect;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vec4 wpP = modelMatrix * instanceMatrix * vec4(transformed, 1.0); vPw = wpP.xyz; vDist = -mvPosition.z;
+          vNw = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('void main() {', `varying vec4 vRect; varying vec3 vPw; varying vec3 vNw; varying float vDist;\n${NEON_GLSL.replace(/vec3 signGlow[\s\S]*$/, '')}\nvoid main() {`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          { vec2 q = clamp(vMapUv + vec2(-0.0035, 0.0165) * vRect.zw, vRect.xy + 0.004 * vRect.zw, vRect.xy + 0.996 * vRect.zw);
+            vec4 off = texture2D(map, q); if (off.a > 0.9) diffuseColor.r = off.r; }`)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += diffuseColor.rgb * neonLight(vPw, vNw) * 0.4; // (white paper right under a lit awning: held back, or it glares)');
     };
-    mat.customProgramCacheKey = () => 'pasteups';
+    mat.customProgramCacheKey = () => 'pasteups2';
     const keep = quality === 'mobile' || quality === 'low' ? 0.3 : 0.65;
     const out = []; // [x, y, z, rotY, roll, w, h, piece]
     const taken = new Set(), cell = (x, z) => `${Math.round(x / 1.6)},${Math.round(z / 1.6)}`;

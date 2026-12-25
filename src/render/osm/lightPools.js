@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { SCREEN_GLOW } from './wideScreens.js';
 
-// LIGHT ON THE GROUND AT NIGHT: a soft warm pool under every street lamp, and over the Scramble the cool white wash
-// its screens and shopfronts throw across the crossing. Flat additive glows a few cm over the road; one draw call for
+// LIGHT ON THE GROUND AT NIGHT: a soft warm pool under every street lamp, and over the Scramble the wash its
+// screens throw across the crossing, in the colour of what they are showing. The nearest lights are lit properly, by the
+// street's own materials (nightLights.js); this carries them on into the distance. Flat additive glows a few cm over the road; one draw call for
 // the lamps, one for the crossing; invisible by day.
 function glowTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -39,8 +41,9 @@ export class LightPools {
   update(hour, wet = 0) {
     const night = hour < 5.5 || hour > 18.5 ? 1 : hour < 6.5 ? 6.5 - hour : hour > 17.5 ? hour - 17.5 : 0;
     const dark = 1 - 0.5 * wet; // (wet asphalt is darker: it soaks the light up, and mirrors the lamps instead)
-    this.lamp.opacity = 0.42 * night * dark;
-    this.wash.opacity = 0.13 * night * dark * dark;
+    this.lamp.opacity = 0.26 * night * dark;
+    this.wash.opacity = 0.1 * night * dark * dark;
+    this.wash.color.copy(SCREEN_GLOW);
     this.group.visible = night > 0;
   }
 }

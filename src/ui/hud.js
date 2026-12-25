@@ -23,6 +23,8 @@ import { FightHud } from './fightHud.js';
 import { KIND_COL } from '../render/drive/career.js';
 import { CAR_PRICES } from '../render/drive/career.js';
 import { CONTACTS } from '../data/earthStory.js';
+import { applyTokens, CARD, reduced } from './motion.js';
+import { icon, vehicleIcon, vehicleShot, CONTACT_ICON } from './icons.js';
 
 const VIEW_NAMES = { chase: 'CHASE', free: 'FREE LOOK', cockpit: 'COCKPIT', flyby: 'FLY-BY', overhead: 'OVERHEAD', wide: 'WIDE' };
 
@@ -49,12 +51,11 @@ export function fmtDur(ms) {
   if (s < 86400) return `${(s / 3600) | 0}h ${((s % 3600) / 60) | 0}m`;
   return `${(s / 86400) | 0}d ${((s % 86400) / 3600) | 0}h`;
 }
-// feed text (pulse names, hostnames, group names) goes into innerHTML
-const VEH_ICON = { sedan: '🚗', taxi: '🚕', sports: '🏎', van: '🚐', truck: '🚚', motorbike: '🏍', moped: '🛵', bicycle: '🚲', kei: '🚙', tokyotaxi: '🚕', londoncab: '🚖', muscle: '🚘', supercar: '🏎', suv: '🚙', pickup: '🛻', minivan: '🚐', ambulance: '🚑', firetruck: '🚒', policebike: '🏍', jetski: '🌊', speedboat: '🚤', fishingboat: '🛥' };
 // the garage's paint shop and neon underglow
 const PAINTS = [['f2f2ee', 'Pearl'], ['16161c', 'Gloss black'], ['e8c21a', 'Cab yellow'], ['d8262e', 'Rosso'], ['ff6a1a', 'Burnt orange'], ['2a6ff0', 'Electric blue'], ['14b8a6', 'Teal'], ['8b5cf6', 'Violet'], ['f0459a', 'Hot pink'], ['3c8a3a', 'Racing green'], ['8f9aa6', 'Gunmetal'], ['c9a46a', 'Champagne']];
 const GLOWS = [['00e5ff', 'Cyan'], ['ff2bd6', 'Magenta'], ['ffb000', 'Amber'], ['7cff4f', 'Acid'], ['8a5cff', 'Ultraviolet'], ['ff3030', 'Red']];
-const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' , kei: 'Kei car', tokyotaxi: 'Tokyo taxi', londoncab: 'Black cab', muscle: 'Muscle car', supercar: 'Supercar', suv: 'SUV', pickup: 'Pickup truck', minivan: 'Minivan', ambulance: 'Ambulance', firetruck: 'Fire engine', policebike: 'Police bike', jetski: 'Jet ski', speedboat: 'Speedboat', fishingboat: 'Fishing boat' };
+const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' , kei: 'Kei car', tokyotaxi: 'Tokyo taxi', londoncab: 'Black cab', muscle: 'Muscle car', supercar: 'Supercar', suv: 'SUV', pickup: 'Pickup truck', minivan: 'Minivan', ambulance: 'Ambulance', firetruck: 'Fire engine', policebike: 'Police bike', jetski: 'Jet ski', speedboat: 'Speedboat', fishingboat: 'Fishing boat', glider: 'Hang glider', plane: 'Aircraft' };
+// feed text (pulse names, hostnames, group names) goes into innerHTML
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtKm = (km) => (km < 1e6 ? `${fmt(km)} km` : `${(km / 1e6).toFixed(1)}M km`) + (km > AU_KM * 0.05 ? ` · ${(km / AU_KM).toFixed(2)} AU` : '');
 const fmtDist = (m) => (m < 1000 ? `${m.toFixed(0)} m` : `${(m / 1000).toFixed(1)} km`);
@@ -66,6 +67,28 @@ const ago = (t) => {
   return m < 1 ? `${Math.round(m * 60)} s ago` : m < 60 ? `${Math.round(m)} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
 const pct = (k) => `${Math.max(0, Math.min(100, k * 100)).toFixed(1)}%`;
+
+// The street teaches its controls one line at a time, where the action prompt stands: each goes away once you have done
+// it, and for good after three visits (kept in the save). [the keys, what they do, id]
+const TEACH = {
+  foot: [[['W', 'A', 'S', 'D'], 'MOVE', 'move'], [['SHIFT'], 'SPRINT', 'sprint'], [['SPACE'], 'JUMP', 'jump'], [['W'], 'RUN AT A WALL TO CLIMB', 'climb'], [['M'], 'MENU', 'menu']],
+  car: [[['W', 'S'], 'DRIVE · BRAKE', 'gas'], [['A', 'D'], 'STEER', 'steer'], [['SPACE'], 'HANDBRAKE', 'hand'], [['SHIFT'], 'BOOST', 'boost'], [['.'], 'RADIO', 'radio']],
+};
+const DID = { foot: { KeyW: 'move', KeyA: 'move', KeyS: 'move', KeyD: 'move', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyM: 'menu' }, car: { KeyW: 'gas', KeyS: 'gas', KeyA: 'steer', KeyD: 'steer', Space: 'hand', ShiftLeft: 'boost', ShiftRight: 'boost', Period: 'radio', Comma: 'radio' } };
+// every street control, for the menu's CONTROLS page: [title, icon, [keys, what] for a keyboard, [button, what] for a thumb]
+const CONTROLS = [
+  ['ON FOOT', 'shoe', [['W A S D', 'Move'], ['Drag', 'Look round'], ['Shift', 'Sprint'], ['Alt', 'Walk'], ['Space', 'Jump · twice for a double jump'], ['W at a wall', 'Climb it, or run along it'], ['E', 'Take a car, board a train'], ['C', 'Camera'], ['O', 'Photo mode'], ['P', 'Phone'], ['M', 'Menu']],
+    [['Stick', 'Move'], ['Drag', 'Look round'], ['SPRINT', 'Sprint'], ['▲', 'Jump · twice for a double jump'], ['Stick at a wall', 'Climb it, or run along it'], ['The orange prompt', 'Take a car, board a train'], ['MENU', 'Everything else']]],
+  ['FIGHTING', 'crew', [['Click · J', 'Attack'], ['R', 'Sword or pistol'], ['E', 'Dash'], ['F · right click', 'Block: just before the hit, a parry'], ['K', 'Awakening'], ['Q', 'Ultimate'], ['L', 'Launcher'], ['Tab', 'Lock on'], ['1 2 3', 'Swap to a squad member']],
+    [['ATTACK', 'Attack'], ['SWAP', 'Sword or pistol'], ['DASH', 'Dash'], ['BLOCK', 'Block: just before the hit, a parry'], ['AWAKEN', 'Awakening'], ['ULT', 'Ultimate']]],
+  ['DRIVING', 'car', [['W S', 'Drive, brake and reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['Shift', 'Boost'], [', .', 'Radio station'], ['E', 'Leave the car (once you have slowed)']],
+    [['Stick', 'Drive and steer'], ['BRAKE', 'Handbrake'], ['BOOST', 'Boost'], ['GET OUT', 'Leave the car (once you have slowed)']]],
+  ['IN THE AIR', 'plane', [['A D', 'Bank'], ['W S', 'Glider: bar · plane: throttle'], ['R F', 'Plane: pitch']], [['Stick', 'Bank and pitch'], ['EJECT', 'Leave it in your suit']]],
+  ['ON A TRAIN', 'train', [['W A S D', 'Walk the car'], ['Space', 'Sit or stand'], ['Wheel', 'Look from outside'], ['E', 'Get off at a station']], [['Stick', 'Walk the car'], ['SIT · OUTSIDE', 'On the panel'], ['GET OFF', 'At a station, doors open']]],
+];
+// the credits, one line each: the string is one run of "Label: who · who" (earthView.js)
+const CREDITS = () => ATTRIBUTION.split(/ · (?=[A-Z0-9][^·:]*:)/).map((l) => { const i = l.indexOf(':'); return `<p><b>${esc(l.slice(0, i))}</b>${esc(l.slice(i + 1))}</p>`; }).join('');
+const wide = (name) => (name.length > 12 ? ' long' : '');
 
 const ICONS = {
   pilot: '<svg viewBox="0 0 24 24"><path d="M12 3 5 19l7-3.5 7 3.5z"/><path d="M12 3v12.5" fill="none"/></svg>',
@@ -110,7 +133,11 @@ const TEMPLATE = `
   <div class="readout" id="spd"></div>
   <div class="dockline" id="dock"></div>
   <div class="zone" id="zone"></div>
-  <canvas class="radar" id="radar"></canvas>
+  <button class="menu-btn" id="menu-btn" data-open="menu" aria-label="Menu">${icon('menu')}<b>MENU</b><kbd>M</kbd></button>
+  <div class="mapw" id="mapw"><div class="mapc"><canvas class="radar" id="radar"></canvas></div><div class="mapn" id="mapn"></div></div>
+  <div class="edges" id="edges"></div>
+  <div class="teach" id="teach"></div>
+  <div class="drv" id="drv"><svg viewBox="0 0 220 120" aria-hidden="true"><path class="trk" d="M22 108A92 92 0 0 1 206 60"/><path class="rev" id="drv-rev" pathLength="100" d="M22 108A92 92 0 0 1 206 60"/><path class="red" pathLength="100" d="M22 108A92 92 0 0 1 206 60"/></svg><b id="drv-n">0</b><small>KM/H</small><i id="drv-g">N</i><div class="drv-hp" id="drv-hp"><i></i></div></div>
   <div class="fuel" id="fuel"><span id="grav"></span><div class="bar"><i id="fuel-b"></i></div></div>
   <button class="land" id="land" data-act="land"></button>
   <button class="craft-swap" id="craft-swap" data-act="craft"></button>
@@ -145,7 +172,7 @@ const TEMPLATE = `
 </nav>
 <section class="sheet" id="sheet">
   <div class="grip"></div>
-  <header><div><small id="sheet-kicker"></small><h2 id="sheet-title"></h2></div><button class="x" data-close>✕</button></header>
+  <header><button class="to-menu" data-open="menu" aria-label="Back to the menu">${icon('back')}</button><div><small id="sheet-kicker"></small><h2 id="sheet-title"></h2></div><button class="x" data-close>✕</button></header>
   <div class="sheet-body" id="sheet-body"></div>
 </section>
 <div class="toasts" id="toasts"></div>
@@ -158,6 +185,7 @@ export class Hud {
     this.app = app;
     const root = (this.root = document.getElementById('ui'));
     root.innerHTML = TEMPLATE;
+    applyTokens();
     this.$ = (id) => document.getElementById(id);
     this.panel = null;
     this.acc = 1;
@@ -177,6 +205,8 @@ export class Hud {
       const t = e.target.closest('[data-open],[data-mode],[data-close],[data-act]');
       if (!t) return;
       haptic('light');
+      // (what you pick in the menu happens in the street behind it: the menu steps out of the way first)
+      if (t.dataset.act && this.panel?.startsWith('menu')) this.close();
       if (t.dataset.mode) { this.close(); t.dataset.mode === 'local' ? app.resumePilot() : app.setMode(t.dataset.mode); }
       else if (t.dataset.open) this.panel === t.dataset.open ? this.close() : this.open(t.dataset.open);
       else if (t.dataset.close !== undefined) this.close();
@@ -191,9 +221,14 @@ export class Hud {
     });
 
     // B: board your ship / step out on EVA · C: cycle camera views
+    addEventListener('keydown', (e) => this.menuKeys(e), true);
     addEventListener('keydown', (e) => {
+      if (!e.repeat && !this.panel && this.street()) this.did(e.code);
       if (e.repeat || this.panel || photo.active || document.body.classList.contains('title-on') || e.target.closest?.('input,textarea')) return;
       if (e.code === 'KeyB') this.act('craft');
+      // out of a car on the key that takes one. (A moment later: the same press is also read as "take a car" on foot, and
+      // would put you straight back in)
+      else if (e.code === 'KeyE' && this.app.mode === 'earth' && this.app.earthView.drive.active && this.slow()) setTimeout(() => this.app.earthView.drive.active && this.act('exitCar'), 90);
       else if (e.code === 'KeyG' && this.app.canEnterShip()) this.act('enterShip');
       else if (e.code === 'KeyC') this.act('camView');
       else if (e.code === 'KeyO' && this.app.mode === 'earth') this.act('photo');
@@ -252,7 +287,8 @@ export class Hud {
       case 'arena': { const sv = this.app.surfaceView; if (sv.arena.info.inside && sv.pilot.alive) sv.arena.start(); return; }
       case 'descend': this.app.setMode('earth'); return;
       case 'callCar': this.app.earthView.callCar(arg || 'sedan'); return;
-      case 'launch': this.app.earthView.launchFromFoot(arg); return;
+      // (its own name: as 'launch' the fleet's launch above took it, and the glider never flew)
+      case 'launchAir': this.app.earthView.launchFromFoot(arg); return;
       case 'eject': this.app.earthView.ejectAir(); return;
       case 'enterCar': this.app.earthView.enterParked(); return;
       case 'takeCar': this.app.earthView.takeTraffic(); return;
@@ -351,9 +387,12 @@ export class Hud {
     this.renderSheet(true);
     backButton(true, () => this.close());
     this.root.classList.add('sheet-open');
+    document.exitPointerLock?.(); // (aiming holds the mouse: a panel needs it back)
+    if (panel.startsWith('menu')) { this.done('menu'); if (!isTouch()) this.$('sheet-body').querySelector('button')?.focus({ preventScroll: true }); }
     this.syncNav();
   }
   close() {
+    if (this.$('sheet').contains(document.activeElement)) document.activeElement.blur(); // (or Space presses it again)
     this.panel = null;
     this.$('sheet').classList.remove('open');
     this.root.classList.remove('sheet-open');
@@ -403,11 +442,12 @@ export class Hud {
     this.root.classList.toggle('mode-voyage', voyage);
     const earth = this.app.mode === 'earth';
     this.root.classList.toggle('mode-earth', earth);
+    if (!earth) this.root.classList.remove('earth-foot', 'earth-ride', 'mode-drive'); // (going home from the street left its fighting pad on in space)
     const surf = this.app.mode === 'surface';
     this.$('eden-home').hidden = !(earth || surf);
     this.root.querySelector('.hold.mine span').textContent = earth ? (this.app.earthView.walk.active ? 'ATTACK' : 'BRAKE') : surf ? 'ATTACK' : voyage ? 'SALVAGE' : 'MINE';
-    this.root.querySelector('.hold.boost').textContent = surf ? 'SPRINT' : 'BOOST';
-    this.$('attrib').textContent = earth ? ATTRIBUTION : '';
+    this.root.querySelector('.hold.boost').textContent = surf || (earth && this.app.earthView.walk.active) ? 'SPRINT' : 'BOOST';
+    const at = this.$('attrib'); at.textContent = earth ? ATTRIBUTION : ''; at._html = null;
     this.$('hint').textContent = earth
       ? 'Stick: turn and climb · ▲ throttle · BOOST burn · BRAKE · drag to look'
       : surf
@@ -455,7 +495,7 @@ export class Hud {
     const box = this.$('toasts');
     const el = document.createElement('div');
     el.className = `toast ${kind}`;
-    el.textContent = text;
+    el.textContent = this.street() ? String(text).replace(/\p{Extended_Pictographic}\uFE0F?\s*|⌂\s*/gu, '') : text; // (no emoji in the street's print)
     box.appendChild(el);
     while (box.children.length > 3) box.firstChild.remove();
     setTimeout(() => el.classList.add('out'), 3200);
@@ -482,12 +522,13 @@ export class Hud {
       const voyage = this.app.mode === 'local' && this.app.localView.mode === 'voyage';
       if (voyage !== this.root.classList.contains('mode-voyage')) this.syncNav();
       // down on the street the space HUD (cargo, the orbital objective) gives way to a radar
-      this.root.classList.toggle('mode-street', this.street());
+      this.setStreet(this.street());
     }
-    if (this.street()) this.radar.draw(dt, this.app.earthView);
+    if (this.street()) this.streetFrame(dt);
+    else this.kitOn = null;
     this.perf?.frame(dt);
     // (the hangar holds live colour pickers: re-rendering it would close them mid-drag)
-    if (this.panel && ((this.sheetAcc > 1 && this.panel !== 'hangar') || this.dirty)) this.renderSheet();
+    if (this.panel && ((this.sheetAcc > 1 && this.panel !== 'hangar' && !this.panel.startsWith('menu')) || this.dirty)) this.renderSheet();
     if (this.app.mode === 'map' && this.app.mapView.view === 'cyber' && (this.cyAcc = (this.cyAcc || 0) + dt) > 2) { this.cyAcc = 0; this.$('legend').innerHTML = this.cyberLegend(); }
     this.syncView();
     if (this.app.mode !== 'earth' && this.wantedEl) this.wantedEl.style.display = 'none';
@@ -499,7 +540,7 @@ export class Hud {
       es.hidden = !canEnter;
       if (canEnter) setHtml(es, `<small>DOCKING RANGE</small>⬢ ENTER ${BODY[s.presence].base.toUpperCase()}${isTouch() ? '' : ' <kbd>G</kbd>'}`);
     }
-    this.kitHud.update(this.app.mode === 'surface' ? this.app.surfaceView.pilot?.kit : null);
+    this.kitHud.update(this.app.mode === 'surface' ? this.app.surfaceView.pilot?.kit : this.kitOn);
     if (this.app.mode === 'surface') this.arenaHud.update(this.app.surfaceView, this.keyboard);
     else if (this.app.mode === 'ship' && this.app.shipView.mechActive && this.app.shipView.arenaView) this.arenaHud.update(this.app.shipView.arenaView, this.keyboard);
     else this.arenaHud.hide();
@@ -603,8 +644,10 @@ export class Hud {
   updateEarth() {
     const e = this.app.earthView, info = e.info;
     this.$('bracket').style.display = 'none';
-    this.updateMarkers(info.ride ? [] : info.markers); // (no map markers inside a train car)
+    const street = this.street();
+    this.updateMarkers(street ? [] : info.markers); // (the street has its own two, streetEdges; none inside a train car)
     this.root.classList.toggle('earth-ride', !!info.ride);
+    if (street) return this.updateStreet(e, info);
     const altTxt = info.alt >= 10000 ? `${(info.alt / 1000).toFixed(1)} km` : `${Math.round(info.alt).toLocaleString()} m`;
     this.$('spd').innerHTML = `<b>${Math.round(info.speed * 3.6).toLocaleString()}</b><small>KM/H · MACH ${info.mach.toFixed(1)}</small><span>ALT ${altTxt} · AGL ${Math.max(0, info.agl / 1000).toFixed(1)} km</span>${info.salvage || info.alt > 70000 ? `<span>SALVAGE ${info.salvage || 0}/${info.salvageCap} t${info.salvage ? ' · delivered to Eden on return to orbit' : ' · fly close to debris'}</span>` : ''}`;
     const la = info.lat, lo = info.lon;
@@ -619,98 +662,297 @@ export class Hud {
     // frame; rebuilding a button between pointer-down and pointer-up swallows the click)
     const nav = this.$('earthnav');
     if (!nav.firstChild) nav.innerHTML = '<div class="en-t"></div><div class="en-b"></div>';
-    // jobs and street pickups get the comic panel, in the job kind's colour
-    const kindCol = info.job ? (KIND_COL[info.job.kind] || '#ffd23f') : info.board ? info.board.col : null;
-    nav.classList.toggle('job', !!kindCol);
-    if (kindCol && nav.dataset.c !== kindCol) { nav.dataset.c = kindCol; nav.style.setProperty('--jc', kindCol); }
-    const R = info.race;
-    if (R) setHtml(nav.firstChild, `<span>RACE</span><b>${R.t < 0 ? `START IN ${Math.ceil(-R.t)}` : `${R.t.toFixed(1)} s`}</b><em>gate ${Math.min(R.gate + 1, R.gates)}/${R.gates} · ${R.km.toFixed(1)} km${R.best ? ` · best ${R.best.toFixed(1)} s` : ''}</em>`);
-    else if (info.air) { const A = info.air; setHtml(nav.firstChild, `<span>${A.kind === 'glider' ? 'HANG GLIDER' : 'LIGHT AIRCRAFT'}</span><b>${Math.round(A.speed * 3.6)} km/h · ${A.vy >= 0 ? '▲' : '▼'} ${Math.abs(A.vy).toFixed(1)} m/s</b><em>${A.throttle != null ? `throttle ${Math.round(A.throttle * 100)}% · W/S throttle · R/F pitch · A/D bank` : `lift ${A.lift.toFixed(1)} m/s · A/D bank · W/S bar · find ridges and thermals`}</em>`); }
-    else if (!info.job && info.board) {
-      // a street pickup close by: what it is, what it pays, and the ring filling while you stand in it
-      const B = info.board, J = B.job;
-      setHtml(nav.firstChild, `<span class="job-k">${esc(B.name)} · ${esc(J.contact ? J.contact.toUpperCase() : '')}</span><b>${esc(J.title)}</b><em>${B.k > 0 ? 'hold still…' : B.d < 12 ? 'step into the ring' : `${Math.round(B.d)} m`} · ${J.pay} cr</em><i class="ring-k"><i style="width:${Math.round(B.k * 100)}%"></i></i>`);
-    }
-    else if (info.job) { const J = info.job, mm = J.t != null ? `${Math.floor(Math.max(0, J.t) / 60)}:${String(Math.floor(Math.max(0, J.t) % 60)).padStart(2, '0')}` : ''; setHtml(nav.firstChild, `<span class="job-k">${J.story ? 'STORY' : J.kind.toUpperCase()} · ${J.n}</span><b>${esc(J.step)}</b><em>${J.dist > 1000 ? (J.dist / 1000).toFixed(1) + ' km' : Math.round(J.dist) + ' m'}${mm ? ` · <i class="${J.t < 20 ? 'hot' : ''}">${mm}</i>` : ''} · ${J.pay} cr${J.hint ? ` · <i class="hot">${esc(J.hint.toUpperCase())}</i>` : ''}</em>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}`); }
-    else if (info.ride) { const D = info.ride; setHtml(nav.firstChild, `<span style="${D.colour ? `color:${D.colour}` : ''}">🚆 ${esc(D.line)}</span><b>${D.at ? `${esc(D.at)} · doors ${D.doors ? 'open' : 'closed'}` : D.next ? `Next · ${esc(D.next)}` : 'Running'}</b><em>${Math.round(D.speed * 3.6)} km/h${!D.at && D.togo != null && D.togo < 20000 ? ` · ${D.togo > 1000 ? (D.togo / 1000).toFixed(1) + ' km' : Math.round(D.togo) + ' m'}` : ''}${isTouch() ? '' : ` · WASD walk · Space ${D.seated ? 'stand' : 'sit'} · wheel ${D.outside ? 'back in' : 'outside view'}${D.doors ? ' · E get off' : ''}`}</em>`); }
-    else if (info.driving || info.onFoot) setHtml(nav.firstChild, `<span>${info.driving ? 'DRIVING' : 'ON FOOT'}</span><b>${Math.round(info.speed * 3.6)} km/h</b>${info.driving ? `<i class="hp${info.carHealth < 0.3 ? ' low' : ''}" title="Damage"><i style="width:${Math.round(info.carHealth * 100)}%"></i></i>` : ''}${isTouch() ? '' : `<em>${info.driving ? 'W/S throttle · A/D steer · Space handbrake · Shift boost' : 'WASD · Shift sprint · Alt walk · Space jump · climb any wall'}</em>`}`); // (keys: not on a phone)
-    else setHtml(nav.firstChild, t ? `<span>NAV</span><b>${t.name}</b><em>${fmt(t.km)} km · ETA ${fmtDur(t.eta * 1000)}</em>` : '<span>NAV</span><b>No destination</b><em>pick one under DESTINATIONS</em>');
-    const phoneBtn = `<button class="btn sm phone-btn" data-open="phone" title="Phone (P)">📱</button>`;
-    if (info.job) setHtml(nav.lastChild, phoneBtn + '<button class="btn sm ghost" data-act="jobCancel">CANCEL JOB</button>' + (info.driving && info.repairCost > 0 && info.speed < 1.5 ? `<button class="btn sm" data-act="repairCar">🔧 ${info.repairCost}</button>` : ''));
-    else if (info.driving) setHtml(nav.lastChild, phoneBtn + '<button class="btn sm" data-act="radio" data-arg="next" title="Radio: next station (.)">📻</button>' + (info.race ? '<button class="btn sm ghost" data-act="endRace">END RACE</button>' : '<button class="btn sm" data-act="startRace">🏁 STREET RACE</button>')
-      + (info.repairCost > 0 && info.speed < 1.5 ? `<button class="btn sm" data-act="repairCar">🔧 REPAIR · ${info.repairCost}</button>` : ''));
-    // on foot: your phone, then the vehicles you own (buy more on the phone; or take one off the street) and the suit's glider and plane
-    else if (info.onFoot) setHtml(nav.lastChild, phoneBtn + (e.app.state.earth?.cars || []).filter((k) => VEH_ICON[k]).map((k) => `<button class="btn sm" data-act="callCar" data-arg="${k}" title="${k}">${VEH_ICON[k]}</button>`).join('') + '<button class="btn sm" data-act="launch" data-arg="glider" title="Hang glider">🪂</button><button class="btn sm" data-act="launch" data-arg="plane" title="Light aircraft">🛩</button>');
-    else if (info.ride) setHtml(nav.lastChild, phoneBtn + `<button class="btn sm" data-act="rideSit">${info.ride.seated ? '🧍 STAND' : '💺 SIT'}</button><button class="btn sm" data-act="rideView">${info.ride.outside ? '🚆 BACK IN' : '👁 OUTSIDE'}</button>`);
-    else if (info.air) setHtml(nav.lastChild, '');
-    else setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
-    // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
-    if (this.root.classList.contains('earth-foot') !== !!info.onFoot) {
-      this.root.classList.toggle('earth-foot', !!info.onFoot);
-      this.root.querySelector('.hold.mine span').textContent = info.onFoot ? 'ATTACK' : 'BRAKE';
-      this.root.querySelector('.hold.boost').textContent = info.onFoot ? 'SPRINT' : 'BOOST';
-    }
-    // the wanted level: stars across the top; they blink while the police have lost sight of you
-    if (!this.wantedEl) { this.wantedEl = document.createElement('div'); this.wantedEl.className = 'wanted'; document.body.appendChild(this.wantedEl); }
-    const Wn = info.wanted;
-    const wv = Wn && Wn.stars && (info.driving || info.onFoot);
-    this.wantedEl.style.display = wv ? '' : 'none';
-    if (wv) {
-      this.wantedEl.classList.toggle('lost', !Wn.seen);
-      setHtml(this.wantedEl, `<b>${'★'.repeat(Wn.stars)}<i>${'★'.repeat(5 - Wn.stars)}</i></b>${Wn.bust > 0.05 ? `<span class="bust"><i style="width:${Math.round(Wn.bust * 100)}%"></i></span><em>BUSTED IN ${Math.ceil(3 - Wn.bust * 3)}</em>` : `<em>${Wn.seen ? 'WANTED · lose them' : 'OUT OF SIGHT · keep hidden'}</em>`}`);
-    }
+    setHtml(nav.firstChild, t ? `<span>NAV</span><b>${t.name}</b><em>${fmt(t.km)} km · ETA ${fmtDur(t.eta * 1000)}</em>` : '<span>NAV</span><b>No destination</b><em>pick one under DESTINATIONS</em>');
+    setHtml(nav.lastChild, `<button class="btn sm ${t ? 'ghost' : ''}" data-open="earthnav">DESTINATIONS</button>${t ? `<button class="btn sm ${info.autopilot ? '' : 'ghost'}" data-act="autopilot">${info.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT'}</button>` : ''}`);
+    nav.classList.remove('job');
+    this.padLabels(info);
+    this.updateWanted(info);
     const land = this.$('land');
-    land.style.display = '';
-    const RD = info.ride;
-    land.dataset.act = RD ? (RD.doors ? 'alight' : '') : info.nearTrain ? 'board' : info.air ? 'eject' : info.driving ? 'exitCar' : info.nearCar ? 'enterCar' : info.nearTraffic ? 'takeCar' : info.onFoot ? 'takeoff' : info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
-    land.disabled = RD ? !RD.doors : !info.air && !info.driving && !info.onFoot && !info.canLand && !info.canOrbit;
-    setHtml(land, RD ? (RD.doors ? (isTouch() ? '🚉 GET OFF' : '🚉 GET OFF · E') : '🚆 RIDING') : info.nearTrain ? (isTouch() ? '🚆 BOARD' : '🚆 BOARD · E') : info.air ? '⏏ EJECT · SUIT' : info.driving ? (info.vehicle === 'motorbike' || info.vehicle === 'bicycle' || info.vehicle === 'moped' || info.vehicle === 'jetski' ? '⏏ GET OFF' : info.boat ? '⏏ LEAVE BOAT' : '⏏ EXIT CAR') : info.nearCar ? (info.nearBoat ? '🚤 BOARD' : '🚗 DRIVE') : info.nearTraffic ? (isTouch() ? '✊ TAKE CAR' : '✊ TAKE CAR · E') : info.onFoot ? '⬆ TAKE OFF' : info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
+    land.style.display = ''; land.classList.remove('off');
+    land.dataset.act = info.canLand ? 'landWalk' : info.canOrbit ? 'toOrbit' : '';
+    land.disabled = !info.canLand && !info.canOrbit;
+    setHtml(land, info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
+  }
+
+  // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
+  padLabels(info) {
+    if (this.root.classList.contains('earth-foot') === !!info.onFoot) return;
+    this.root.classList.toggle('earth-foot', !!info.onFoot);
+    this.root.querySelector('.hold.mine span').textContent = info.onFoot ? 'ATTACK' : 'BRAKE';
+    this.root.querySelector('.hold.boost').textContent = info.onFoot ? 'SPRINT' : 'BOOST';
+  }
+
+  // the wanted level: falling chevrons at the top, one per level; they blink while the police have lost sight of you
+  updateWanted(info) {
+    if (!this.wantedEl) { this.wantedEl = document.createElement('div'); this.wantedEl.className = 'wanted'; document.body.appendChild(this.wantedEl); }
+    const Wn = info.wanted, wv = Wn && Wn.stars && (info.driving || info.onFoot);
+    this.wantedEl.style.display = wv ? '' : 'none';
+    if (!wv) return;
+    this.wantedEl.classList.toggle('lost', !Wn.seen);
+    setHtml(this.wantedEl, `<b>${icon('chev').repeat(Wn.stars)}<i>${icon('chev').repeat(5 - Wn.stars)}</i></b>${Wn.bust > 0.05 ? `<span class="bust"><i style="width:${Math.round(Wn.bust * 100)}%"></i></span><em>BUSTED IN ${Math.ceil(3 - Wn.bust * 3)}</em>` : `<em>${Wn.seen ? 'WANTED · LOSE THEM' : 'OUT OF SIGHT · KEEP HIDDEN'}</em>`}`);
+  }
+
+  // ================= THE STREET (on foot, driving, in the air, on a train)
+  // Walking and calm there is only the map, one prompt, MENU and the credit line. A panel comes for a job, a race, a
+  // flight or a train ride; the car has its cluster; health and weapon show in a fight and a few seconds after a change.
+  setStreet(on) {
+    if (this.root.classList.contains('mode-street') === on) return;
+    this.root.classList.toggle('mode-street', on);
+    document.body.classList.toggle('street', on); // (the fight HUD, the wanted level and the radio live outside #ui)
+    this.syncNav();
+    if (!on) { document.body.classList.remove('vitals'); if (this.panel?.startsWith('menu')) this.close(); } // (the menu is the street's: up in the air the tabs are back)
+  }
+  slow() { return Math.abs(this.app.earthView.drive.car?.speed || 0) < (isTouch() ? 8 : 4); }
+
+  streetFrame(dt) {
+    const e = this.app.earthView, now = performance.now(), info = e.info;
+    if (!info.ride) this.radar.draw(dt, e);
+    // the name of the part of town: on the map, and on a card the first time you come to it (a name must hold for two
+    // seconds: between two stations it would flicker from one to the other)
+    if ((this.placeAcc = (this.placeAcc || 0) + dt) > 1) {
+      this.placeAcc = 0;
+      const D = this.radar.district(e) || this.cityOf(info), key = D?.name || '';
+      this.placeN = key === this.placeKey ? (this.placeN || 0) + 1 : 0; this.placeKey = key;
+      if (D && (this.placeN >= 2 || !this.placeNow)) {
+        this.placeNow = D;
+        setHtml(this.$('mapn'), `${D.jp ? `<i>${esc(D.jp)}</i>` : ''}<b>${esc(D.name)}</b>`);
+      }
+    }
+    const covered = e.loading || this.panel || photo.active || document.body.classList.contains('title-on') || this.$('overlay').classList.contains('show');
+    if (this.placeNow && !covered && !info.ride && !(this.seenPlaces ||= new Set()).has(this.placeNow.name)) { this.seenPlaces.add(this.placeNow.name); this.arrive(this.placeNow, info); }
+    // health, weapon and squad: in a fight, for four seconds after they change, and while you are badly hurt
+    const F = info.fight, W = e.walk, kit = W.active ? W.sword?.kit : null;
+    const sig = `${F ? Math.round(F.hp * 20) : 20}|${kit?.weapon}|${W.cur}`;
+    if (sig !== this.vitSig) { if (this.vitSig) this.vitT = now; this.vitSig = sig; }
+    const vit = !!F && (F.fighting || F.hp < 0.3) || now - (this.vitT || -1e9) < 4000;
+    if (vit !== this.vit) { this.vit = vit; document.body.classList.toggle('vitals', vit); }
+    this.kitOn = vit ? kit : null;
+    this.streetEdges(e);
+  }
+  // no station near: the city, if this is one we know
+  cityOf(info) {
+    let best = null, bd = 60e3;
+    for (const p of PLACES) { const { d } = gc(info.lat, info.lon, p.lat, p.lon); if (d < bd) { bd = d; best = p; } }
+    return best && { name: best.name.split(',')[0].toUpperCase(), jp: '' };
+  }
+
+  // the arrival card: the place's name cut along the falling line, its halves sliding to, the hour and the weather
+  arrive(D, info) {
+    const el = document.createElement('div'), w = info.wx, big = D.jp || D.name;
+    el.className = `arrive${D.jp ? ' jp' : wide(D.name)}`;
+    el.innerHTML = `<div class="ar-n" data-t="${esc(big)}"><b>${esc(big)}</b><b>${esc(big)}</b></div><div class="ar-s">${D.jp ? `<b>${esc(D.name)}</b>` : ''}<span>${esc((info.local || '').slice(0, 5))}</span>${w ? `<span>${esc(w.text.toUpperCase())} ${Math.round(w.temp)}°</span>` : ''}</div>`;
+    this.root.appendChild(el);
+    setTimeout(() => el.classList.add('out'), CARD + (reduced() ? 0 : 250));
+    setTimeout(() => el.remove(), CARD + 700);
+  }
+
+  // at most two things to head for, held at the screen's edge when they're out of view: the job or GPS target, and the
+  // place you set from orbit
+  streetEdges(e) {
+    const box = this.$('edges'), T = [], W = innerWidth, H = innerHeight, cam = e.camera, me = cam.position;
+    const add = (x, y, z, name, ic) => {
+      const v = (this._e ||= me.clone()).set(x, y, z), d = Math.hypot(x - me.x, z - me.z);
+      v.applyMatrix4(cam.matrixWorldInverse); const behind = v.z > 0; v.applyMatrix4(cam.projectionMatrix);
+      T.push({ sx: (behind ? -v.x : v.x) * W / 2, sy: (behind ? 1 : -1) * v.y * H / 2, behind, d, name, ic });
+    };
+    const R = e.drive.race, gt = R?.gates[R.next], g = e.gps.target;
+    if (e.info.ride) { /* the line takes you */ } else if (gt) add(gt.x, me.y, gt.z, 'gate', 'flag');
+    else if (g) add(g.x, me.y, g.z, g.name, e.info.job ? 'jobs' : 'gps');
+    const far = e.info.markers.find((m) => m.kind === 'dest');
+    if (far) T.push({ sx: far.x - W / 2, sy: far.y - H / 2, behind: far.behind, d: far.km * 1000, name: far.label, ic: 'map' });
+    while (box.children.length < T.length) box.appendChild(document.createElement('div')).className = 'edge';
+    const low = H <= 520, mx = W / 2 - (low ? 270 : 46), up = Math.max(30, H / 2 - 210), dn = Math.max(30, H / 2 - (low ? 110 : W < 900 ? 280 : 170)); // (clear of the map, the pad and the car's cluster)
+    [...box.children].forEach((el, i) => {
+      const t = T[i];
+      el.style.display = t && t.d > 12 ? '' : 'none';
+      if (!t) return;
+      // (behind you: at the side to turn to, not on top of your own back)
+      if (t.behind) { t.sx = t.sx < 0 ? -mx : mx; t.sy = dn * 0.3; }
+      const q = Math.max(Math.abs(t.sx) / mx, t.sy < 0 ? -t.sy / up : t.sy / dn, t.behind ? 1.0001 : 0), out = q > 1;
+      const x = out ? t.sx / q : t.sx, y = out ? t.sy / q : t.sy;
+      el.style.transform = `translate(${(W / 2 + x).toFixed(1)}px, ${Math.min(H / 2 + y, out ? H : H * 0.4).toFixed(1)}px)`; // (straight ahead it hangs over the street, not on your own back)
+      el.classList.toggle('out', out);
+      el.style.setProperty('--rot', `${Math.atan2(y, x).toFixed(2)}rad`);
+      setHtml(el, `${icon(t.ic)}<b>${fmtDist(t.d)}</b><i></i>`);
+    });
+  }
+
+  // a control has been used: the lesson for it is over for now, and for good the third time
+  did(code) { const k = DID[this.app.earthView.drive.active ? 'car' : 'foot'][code]; if (k) this.done(k); }
+  done(k) {
+    const n = (this.app.state.taught ||= {});
+    if ((this.taughtNow ||= new Set()).has(k)) return;
+    this.taughtNow.add(k); n[k] = (n[k] || 0) + 1;
+  }
+
+  updateStreet(e, info) {
+    const root = this.root, touch = isTouch(), R = info.race, RD = info.ride, J = info.job, B = !J && info.board;
+    this.padLabels(info);
+    this.updateWanted(info);
+    // (the short line names who asks to be named on screen; a press opens every source in full)
+    setHtml(this.$('attrib'), `<span>© OpenStreetMap contributors · PLATEAU · Sentinel-2 by EOX</span><b>CREDITS</b><div>${CREDITS()}</div>`);
+    // ---- the panel
+    const nav = this.$('earthnav');
+    if (!nav.firstChild) nav.innerHTML = '<div class="en-t"></div><div class="en-b"></div>';
+    const time = (t) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
+    const m = (d) => (d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`);
+    let html = '', btns = '';
+    if (R) {
+      html = `<span class="job-k">${icon('flag')}RACE</span><b>${R.t < 0 ? `START IN ${Math.ceil(-R.t)}` : `${R.t.toFixed(1)} s`}</b><em>gate ${Math.min(R.gate + 1, R.gates)}/${R.gates} · ${R.km.toFixed(1)} km${R.best ? ` · best ${R.best.toFixed(1)} s` : ''}</em>`;
+      btns = '<button class="btn sm ghost" data-act="endRace">END RACE</button>';
+    } else if (info.air) {
+      const A = info.air;
+      html = `<span class="job-k">${icon(A.kind === 'glider' ? 'glider' : 'plane')}${A.kind === 'glider' ? 'GLIDER' : 'PLANE'}</span><b>${Math.round(A.speed * 3.6)} km/h</b><em>${A.vy >= 0 ? 'climbing' : 'sinking'} ${Math.abs(A.vy).toFixed(1)} m/s · ${m(Math.max(0, info.agl))} up</em><em>${A.throttle != null ? `throttle ${Math.round(A.throttle * 100)}%${touch ? '' : ' · W S throttle · R F pitch · A D bank'}` : `lift ${A.lift.toFixed(1)} m/s${touch ? '' : ' · A D bank · W S bar'} · find ridges and thermals`}</em>`;
+    } else if (RD) {
+      html = `<span class="job-k">${icon('train')}${esc(RD.line)}</span><b>${RD.at ? `${esc(RD.at)} · doors ${RD.doors ? 'open' : 'closed'}` : RD.next ? `Next · ${esc(RD.next)}` : 'Running'}</b><em>${Math.round(RD.speed * 3.6)} km/h${!RD.at && RD.togo != null && RD.togo < 20000 ? ` · ${m(RD.togo)}` : ''}</em>`;
+      btns = `<button class="btn sm" data-act="rideSit">${icon(RD.seated ? 'stand' : 'seat')}${RD.seated ? 'STAND' : 'SIT'}</button><button class="btn sm" data-act="rideView">${icon(RD.outside ? 'train' : 'eye')}${RD.outside ? 'BACK IN' : 'OUTSIDE'}</button>`;
+    } else if (B) {
+      // a street pickup close by: what it is, what it pays, and the ring filling while you stand in it
+      const j = B.job;
+      html = `<span class="job-k">${icon(CONTACT_ICON[j.contact] || 'jobs')}${esc(B.name)}</span><b>${esc(j.title)}</b><em>${B.k > 0 ? 'hold still…' : B.d < 12 ? 'step into the ring' : `${Math.round(B.d)} m`} · ${j.pay} cr</em><i class="ring-k"><i style="width:${Math.round(B.k * 100)}%"></i></i>`;
+    } else if (J) {
+      html = `<span class="job-k">${icon(J.story ? 'phone' : 'jobs')}${J.story ? 'STORY' : J.kind.toUpperCase()} · ${J.n}</span><b>${esc(J.step)}</b><em>${m(J.dist)}${J.t != null ? ` · <i class="${J.t < 20 ? 'hot' : ''}">${time(J.t)}</i>` : ''} · ${J.pay} cr${J.hint ? ` · <i class="hot">${esc(J.hint.toUpperCase())}</i>` : ''}</em>`;
+    }
+    nav.classList.toggle('calm', !html);
+    setHtml(nav.firstChild, html); setHtml(nav.lastChild, btns);
+    // ---- the one prompt: what you can do right here. (Getting out of a car waits until you've slowed; it is always in
+    // the menu too, as TAKE OFF and the way back to Eden are)
+    const land = this.$('land'), bike = ['motorbike', 'bicycle', 'moped', 'jetski', 'policebike'].includes(info.vehicle);
+    const P = RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
+      : info.air ? ['eject', 'exit', 'EJECT']
+        : info.driving ? (this.slow() ? ['exitCar', 'exit', bike ? 'GET OFF' : info.boat ? 'LEAVE BOAT' : 'GET OUT', 'E'] : null)
+          : info.nearTrain ? ['board', 'train', 'BOARD', 'E']
+            : info.nearCar ? ['enterCar', info.nearBoat ? 'boat' : 'car', info.nearBoat ? 'BOARD' : 'DRIVE', 'E']
+              : info.nearTraffic ? ['takeCar', 'fist', 'TAKE CAR', 'E'] : null;
+    const fix = info.driving && info.repairCost > 0 && info.speed < 1.5;
+    land.style.display = P ? '' : 'none'; land.disabled = false;
+    if (P) { land.dataset.act = P[0]; setHtml(land, `${touch || !P[3] ? icon(P[1]) : `<kbd>${P[3]}</kbd>`}<b>${P[2]}</b>`); }
+    // ---- the lesson, in the prompt's place while there is none (a thumb has its buttons labelled already)
+    const set = info.driving ? 'car' : info.onFoot ? 'foot' : null, n = this.app.state.taught || {};
+    if (info.onFoot && ['climb', 'wallrun', 'mantle'].includes(e.walk.ctrl?.state)) this.done('climb');
+    const L = !touch && !P && !html && set && !info.fight?.fighting ? TEACH[set].find(([, , id]) => (n[id] || 0) < 3 && !this.taughtNow?.has(id)) : null;
+    const T = this.$('teach');
+    setHtml(T, fix ? `<button class="fix" data-act="repairCar">${icon('fix')}<b>REPAIR</b><span>${info.repairCost} cr</span></button>` : L ? `<span>${L[0].map((k) => `<kbd>${k}</kbd>`).join('')}<b>${L[1]}</b></span>` : '');
+    T.classList.toggle('up', !!(fix && P));
+    // ---- the car's cluster
+    root.classList.toggle('mode-drive', !!info.driving);
+    if (info.driving) this.cluster(e.drive.car, info);
+  }
+
+  // speed, gear and revs (the same simple gearbox the engine's sound uses), and the damage for six seconds after a knock
+  cluster(c, info) {
+    const kmh = Math.abs(c.speed) * 3.6, x = Math.min(0.999, kmh / (c.spec.vmax * 3.6)) * 5, geared = !c.spec.pedal && !c.spec.boat && !c.spec.bike, gear = Math.min(4, Math.floor(x));
+    const rev = geared ? Math.min(1, (x - gear) * 0.75 + 0.12 + gear * 0.04) : x / 5;
+    this.revK = (this.revK ?? 0) + (rev - (this.revK ?? 0)) * 0.35;
+    const r = Math.round(this.revK * 100), n = Math.round(kmh);
+    if (r !== this.revN) { this.revN = r; this.$('drv-rev').style.strokeDasharray = `${r} 200`; }
+    if (n !== this.spdN) { this.spdN = n; this.$('drv-n').textContent = n; }
+    const g = c.speed < -0.3 ? 'R' : n < 1 ? 'N' : geared ? gear + 1 : '';
+    if (g !== this.gearN) { this.gearN = g; this.$('drv-g').textContent = g; }
+    const h = Math.round(info.carHealth * 100), now = performance.now(), hp = this.$('drv-hp');
+    if (h !== this.hpN) { if (h < this.hpN && c === this.hpCar) this.hpT = now; this.hpN = h; this.hpCar = c; hp.firstChild.style.transform = `scaleX(${h / 100})`; }
+    hp.classList.toggle('on', h < 100 && (h < 35 || now - (this.hpT || -1e9) < 6000)); hp.classList.toggle('low', h < 35);
+  }
+
+  // ---------- the menu: every feature that is not on the street's screen
+  // M or the button. Arrows move, Enter picks, M or Esc closes. While it is open those keys are the menu's alone (the
+  // game reads the same keys to walk and turn, so they are caught before it).
+  menuKeys(e) {
+    if (e.target.closest?.('input,textarea') || photo.active || document.body.classList.contains('title-on') || !this.street() || this.$('overlay').classList.contains('show')) return;
+    const own = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (this.app.earthView.loading) return;
+    if (!this.panel) { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey) { own(); this.done('menu'); this.open('menu'); } return; }
+    if (e.code === 'Escape' || (e.code === 'KeyM' && !e.repeat)) { own(); if (e.code === 'Escape' && this.panel !== 'menu') this.open('menu'); else this.close(); return; }
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter', 'Space'].includes(e.code)) return;
+    e.stopImmediatePropagation();
+    if (e.code === 'Enter' || e.code === 'Space' || e.code === 'Tab') return; // (the browser's own: press the button, or go to the next)
+    e.preventDefault();
+    const all = [...this.$('sheet').querySelectorAll('button:not(:disabled)')].filter((b) => b.offsetParent), at = document.activeElement, a = at?.getBoundingClientRect?.();
+    if (!all.includes(at)) { all.find((b) => b.closest('.sheet-body'))?.focus(); return; }
+    // the nearest button that way, sideways steps counting double
+    const [dx, dy] = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.code];
+    let best = null, bs = 1e9;
+    for (const b of all) {
+      const q = b.getBoundingClientRect(), x = (dx ? q.left - a.left : Math.max(0, q.left - a.right, a.left - q.right)), y = q.top + q.height / 2 - a.top - a.height / 2;
+      const along = dx ? x * dx : y * dy, off = dx ? Math.abs(y) : Math.abs(x);
+      if (b !== at && along > 4 && along + off * 2 < bs) { bs = along + off * 2; best = b; }
+    }
+    best?.focus();
+  }
+
+  pMenu(tab) {
+    const e = this.app.earthView, info = e.info, s = this.app.state, back = { title: 'Menu', kicker: 'Street' };
+    if (tab === 'credits') return { ...back, title: 'Data credits', html: `<div class="mn-cred">${CREDITS()}<p><b>Font</b> Chakra Petch, Share Tech Mono (SIL OFL 1.1)</p></div>` };
+    if (tab === 'controls') {
+      const k = isTouch() ? 3 : 2;
+      return { ...back, title: 'Controls', html: CONTROLS.map((c) => `<h3>${icon(c[1])}${c[0]}</h3><div class="mn-keys">${c[k].map(([a, b]) => `<p><kbd>${a}</kbd><span>${b}</span></p>`).join('')}</div>`).join('') };
+    }
+    const D = this.placeNow || this.cityOf(info), w = info.wx, sea = e.sea, base = s.bases[s.presence], p = base._power || { prod: 0, use: 0 };
+    const la = info.lat, lo = info.lon;
+    // where, when, the weather and the sea: what the long line at the bottom of the screen used to say
+    const facts = [esc((info.local || '').slice(0, 5)), w ? `${esc(w.text)} ${Math.round(w.temp)}°C` : liveWx.error ? 'weather offline' : '', w ? `wind ${Math.round(w.wind)} m/s ${compass(w.windFrom)}` : '', w?.vis && w.vis < 10000 ? `sees ${(w.vis / 1000).toFixed(1)} km` : '',
+      sea && e.water.near.sea > 0 ? `waves ${sea.h.toFixed(1)} m ${Math.round(sea.t)} s ${compass(sea.from)}${sea.sst != null ? ` · sea ${Math.round(sea.sst)}°C` : ''}` : '', `${Math.abs(la).toFixed(3)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(3)}°${lo >= 0 ? 'E' : 'W'}`].filter(Boolean).join(' · ');
+    const go = info.ride ? (info.ride.doors ? ['alight', 'exit', 'GET OFF', 'the doors are open'] : null) : info.air ? ['eject', 'exit', 'EJECT', 'fly on in your suit'] : info.driving ? ['exitCar', 'exit', 'GET OUT', 'leave it here'] : info.onFoot ? ['takeoff', 'up', 'TAKE OFF', 'fly over the city'] : null;
+    const row = (at, ic, name, sub, key = '') => `<button class="mn-row" ${at}>${icon(ic)}<b>${name}</b><small>${sub}</small>${key && !isTouch() ? `<kbd>${key}</kbd>` : ''}</button>`;
+    const tile = (at, ic, name) => `<button class="mn-tile" ${at}>${icon(ic)}<span>${name}</span></button>`;
+    const veh = (k) => { const shot = vehicleShot(this.app, k, () => { if (this.panel) this.dirty = true; }); return `<button class="mn-veh" data-act="${k === 'glider' || k === 'plane' ? 'launchAir' : 'deliverCar'}" data-arg="${k}" aria-label="${VEH_NAME[k] || k}">${shot ? `<img src="${shot}" alt="">` : icon(vehicleIcon(k))}<span>${VEH_NAME[k] || k}</span></button>`; };
+    const cars = info.onFoot || info.driving ? (s.earth?.cars || []).filter((k) => VEH_NAME[k]) : [];
+    return {
+      title: D ? D.name : 'Menu', kicker: facts,
+      html: `<div class="mn-list">${row('data-close', 'chev', 'RESUME', 'back to the street', 'M')}${row('data-open="phone"', 'phone', 'PHONE', 'jobs · GPS · garage · home · radio', 'P')}${row('data-mode="map"', 'map', 'MAP', 'the solar system')}${go ? row(`data-act="${go[0]}"`, go[1], go[2], go[3]) : ''}${row('data-act="toEden"', 'eden', 'RETURN EDEN', 'home to orbit')}${row('data-open="settings"', 'gear', 'SETTINGS', 'graphics · sound · save')}</div>
+        ${cars.length ? `<h3>Bring me a ride</h3><div class="mn-vehs">${cars.map(veh).join('')}${info.onFoot ? veh('glider') + veh('plane') : ''}</div>` : ''}
+        <h3>In the street</h3><div class="mn-tiles">${tile('data-act="camView"', 'eye', 'CAMERA')}${tile('data-act="photo"', 'camera', 'PHOTO')}${tile('data-open="phone:radio"', 'radio', 'RADIO')}${info.driving ? (info.race ? tile('data-act="endRace"', 'flag', 'END RACE') : tile('data-act="startRace"', 'flag', 'STREET RACE')) : ''}${info.job ? tile('data-act="jobCancel"', 'x', 'CANCEL JOB') : ''}${info.driving && info.repairCost > 0 ? tile('data-act="repairCar"', 'fix', `REPAIR ${info.repairCost}`) : ''}${tile('data-open="menu:controls"', 'pad', 'CONTROLS')}${tile('data-act="help"', 'help', 'HOW TO PLAY')}${tile('data-open="menu:credits"', 'info', 'CREDITS')}</div>
+        <h3>Eden command<small>${fmt(s.wallet.credits)} cr · ${fmt(s.wallet.rp)} rp · ${fmt(p.prod)}/${fmt(p.use)} MW</small></h3><div class="mn-tiles">${tile('data-mode="local"', 'pilot', 'PILOT')}${tile('data-open="base"', 'base', 'BASE')}${tile('data-open="tech"', 'tech', 'TECH')}${tile('data-open="fleet"', 'fleet', 'FLEET')}${tile('data-open="market"', 'market', 'MARKET')}${tile('data-open="goals"', 'goal', 'OBJECTIVES')}</div>`,
+    };
   }
 
   // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera
   pPhone(tab = 'jobs', sub) {
     const e = this.app.earthView, C = e.career, s = this.app.state, E = s.earth;
-    const tabs = [['jobs', '💼 JOBS'], ['gps', '🧭 GPS'], ['garage', '🚗 GARAGE'], ['home', '🏠 HOME'], ['radio', '📻 RADIO'], ['camera', '📷 CAMERA']]
-      .map(([k, l]) => `<button class="btn sm ${k === tab ? '' : 'ghost'}" data-open="phone:${k}">${l}</button>`).join('');
+    const tabs = [['jobs', 'jobs', 'JOBS'], ['gps', 'gps', 'GPS'], ['garage', 'car', 'GARAGE'], ['home', 'home', 'HOME'], ['radio', 'radio', 'RADIO'], ['camera', 'camera', 'CAMERA']]
+      .map(([k, ic, l]) => `<button class="btn sm ${k === tab ? '' : 'ghost'}" data-open="phone:${k}">${icon(ic)}${l}</button>`).join('');
     let html = '';
+    const face = (K) => icon(CONTACT_ICON[Object.keys(CONTACTS).find((k) => CONTACTS[k] === K)] || 'jobs');
+    // the vehicles you own by their picture, the rest of the price list by their kind's icon
+    const pic = (k) => { const shot = E.cars.includes(k) ? vehicleShot(this.app, k, () => { if (this.panel) this.dirty = true; }) : null; return `<i class="ph-veh">${shot ? `<img src="${shot}" alt="">` : icon(vehicleIcon(k))}</i>`; };
     if (tab === 'jobs') {
       const J = C.job, m = C.story();
       html += J ? `<div class="ph-card on"><b>On a job · ${esc(J.title)}</b><small>${esc(C.info?.step || '')}</small><button class="btn sm ghost" data-act="jobCancel">CANCEL</button></div>` : '';
-      if (m) { const K = CONTACTS[m.contact]; html += `<div class="ph-card story" style="--tone:${K.tone}"><span class="ph-face">${K.face}</span><div><small>STORY · ${esc(K.name)}</small><b>${esc(m.title)}</b><em>${m.pay} credits</em></div><button class="btn sm" data-act="storyTake">PLAY</button></div>`; }
+      if (m) { const K = CONTACTS[m.contact]; html += `<div class="ph-card story" style="--tone:${K.tone}"><span class="ph-face">${face(K)}</span><div><small>STORY · ${esc(K.name)}</small><b>${esc(m.title)}</b><em>${m.pay} credits</em></div><button class="btn sm" data-act="storyTake">PLAY</button></div>`; }
       const offers = C.offers();
-      html += offers.map((o, i) => { const K = CONTACTS[o.contact]; return `<div class="ph-card" style="--tone:${K.tone}"><span class="ph-face">${K.face}</span><div><small>${esc(K.name)}</small><b>${esc(o.title)}</b><em>${(o.d / 1000).toFixed(1)} km · ${o.pay} credits${o.time ? ` · ${Math.round(o.time / 60 * 10) / 10} min` : ''}${o.bike ? ' · two wheels' : ''}${o.fragile ? ' · fragile' : ''}</em></div><button class="btn sm" data-act="jobTake" data-arg="${i}" ${J ? 'disabled' : ''}>TAKE</button></div>`; }).join('')
+      html += offers.map((o, i) => { const K = CONTACTS[o.contact]; return `<div class="ph-card" style="--tone:${K.tone}"><span class="ph-face">${face(K)}</span><div><small>${esc(K.name)}</small><b>${esc(o.title)}</b><em>${(o.d / 1000).toFixed(1)} km · ${o.pay} credits${o.time ? ` · ${Math.round(o.time / 60 * 10) / 10} min` : ''}${o.bike ? ' · two wheels' : ''}${o.fragile ? ' · fragile' : ''}</em></div><button class="btn sm" data-act="jobTake" data-arg="${i}" ${J ? 'disabled' : ''}>TAKE</button></div>`; }).join('')
         || '<p class="note">No work around here: the city around you is still loading, or there are no named shops nearby. Head somewhere busier.</p>';
       html += `<p class="note">Jobs done ${E.jobs} · earned ${E.earned.toLocaleString()} credits. Earth money is the same credits that buy ships and tech in space. <button class="btn sm ghost" data-act="jobsRefresh">NEW OFFERS</button></p>`;
     } else if (tab === 'gps') {
       const P = C.me();
       this.gpsList = e.gps.places(P.x, P.z, 2500).slice(0, 30);
       html += e.gps.target ? `<div class="ph-card on"><b>Route to ${esc(e.gps.target.name)}</b><small>${Math.round(e.gps.left || 0)} m</small><button class="btn sm ghost" data-act="gpsClear">CLEAR</button></div>` : '';
-      html += C.homes().map((h, i) => `<div class="row"><span>🏠 Safehouse<small>${esc(h.name)}</small></span><span>${(h.d / 1000).toFixed(1)} km</span><button class="btn sm" data-act="gpsHome" data-arg="${i}">GO</button></div>`).join('');
+      html += C.homes().map((h, i) => `<div class="row"><span>${icon('home')} Safehouse<small>${esc(h.name)}</small></span><span>${(h.d / 1000).toFixed(1)} km</span><button class="btn sm" data-act="gpsHome" data-arg="${i}">GO</button></div>`).join('');
       html += `<div class="table">${this.gpsList.map((p, i) => `<div class="row"><span>${esc(p.name)}<small>${esc((p.cls || '').replace(/_/g, ' '))}</small></span><span>${p.d > 1000 ? (p.d / 1000).toFixed(1) + ' km' : Math.round(p.d) + ' m'}</span><button class="btn sm" data-act="gpsTo" data-arg="${i}">GO</button></div>`).join('') || '<p class="note">No named places loaded around you yet.</p>'}</div>`;
     } else if (tab === 'garage' && sub && E.cars.includes(sub)) {
       // one car: paint and underglow
       const cu = E.custom?.[sub] || {}, bike = ['bicycle', 'moped', 'motorbike', 'policebike', 'jetski', 'speedboat', 'fishingboat'].includes(sub);
       const sw = (what, hex, label) => { const on = (cu[what] ?? null) === (hex === 'off' ? null : parseInt(hex, 16)); return `<button class="swatch ${on ? 'on' : ''}" style="--c:${hex === 'off' ? 'transparent' : '#' + hex}" data-act="custom" data-arg="${sub}:${what}:${hex}" title="${label}">${hex === 'off' ? '✕' : ''}</button>`; };
-      html += `<button class="btn sm ghost" data-open="phone:garage">← GARAGE</button><h3 class="ph-h">${VEH_ICON[sub] || '🚗'} ${VEH_NAME[sub] || sub}</h3>`;
+      html += `<button class="btn sm ghost" data-open="phone:garage">${icon('back')}GARAGE</button><h3 class="ph-h">${pic(sub)}${VEH_NAME[sub] || sub}</h3>`;
       html += `<p class="note">PAINT · 150 cr</p><div class="swatches">${PAINTS.map(([h, n]) => sw('paint', h, n)).join('')}</div>`;
       if (!bike) html += `<p class="note">NEON UNDERGLOW · 400 cr · brightest after dark</p><div class="swatches">${sw('glow', 'off', 'off')}${GLOWS.map(([h, n]) => sw('glow', h, n)).join('')}</div>`;
       html += `<button class="btn" data-act="deliverCar" data-arg="${sub}">DELIVER IT HERE</button>`;
     } else if (tab === 'garage') {
       html += `<p class="note">Cars you own can be delivered wherever you are. Anything else, take off the street (E beside a car).</p><div class="table garage-list">` + Object.entries(CAR_PRICES).map(([k, price]) => {
         const own = E.cars.includes(k);
-        return `<div class="row"><span>${VEH_ICON[k] || '🚗'} ${VEH_NAME[k] || k}</span><span>${own ? 'owned' : `${price.toLocaleString()} cr`}</span>${own ? `<button class="btn sm ghost" data-act="garageCar" data-arg="${k}" title="Paint and underglow">🎨</button><button class="btn sm" data-act="deliverCar" data-arg="${k}">DELIVER</button>` : `<button class="btn sm ${s.wallet.credits >= price ? '' : 'ghost'}" data-act="buyCar" data-arg="${k}">BUY</button>`}</div>`;
+        return `<div class="row"><span>${pic(k)}${VEH_NAME[k] || k}</span><span>${own ? 'owned' : `${price.toLocaleString()} cr`}</span>${own ? `<button class="btn sm ghost" data-act="garageCar" data-arg="${k}" title="Paint and underglow">${icon('paint')}</button><button class="btn sm" data-act="deliverCar" data-arg="${k}">DELIVER</button>` : `<button class="btn sm ${s.wallet.credits >= price ? '' : 'ghost'}" data-act="buyCar" data-arg="${k}">BUY</button>`}</div>`;
       }).join('') + '</div>';
     } else if (tab === 'home') {
       html += `<p class="note">A safehouse is yours in that city: lie low there and the police lose you, and your car is repaired for free. Buy one where you're standing for 5,000 credits.</p>`;
-      html += C.homes().map((h) => `<div class="row"><span>🏠 ${esc(h.name)}<small>${esc(h.city || '')}</small></span><span>${(h.d / 1000).toFixed(1)} km</span></div>`).join('');
+      html += C.homes().map((h) => `<div class="row"><span>${icon('home')} ${esc(h.name)}<small>${esc(h.city || '')}</small></span><span>${(h.d / 1000).toFixed(1)} km</span></div>`).join('');
       html += `<button class="btn" data-act="buyHome">BUY A SAFEHOUSE HERE · 5,000</button>`;
     } else if (tab === 'radio') {
       const cur = radio.want;
-      html += STATIONS.map((st, i) => `<div class="ph-card${cur === i ? ' on' : ''}" style="--tone:${st.tone}"><span class="ph-face">📻</span><div><small>${st.freq} FM</small><b>${st.name}</b><em>${esc(st.tag)}${cur === i && radio.now ? ` · now: ${esc(radio.now.track.artist)} – ${esc(radio.now.track.title)}` : ''}</em></div><button class="btn sm ${cur === i ? '' : 'ghost'}" data-act="radio" data-arg="${i}">${cur === i ? 'ON' : 'TUNE'}</button></div>`).join('')
-        + `<div class="ph-card${cur < 0 ? ' on' : ''}"><span class="ph-face">🔇</span><div><b>Radio off</b></div><button class="btn sm ghost" data-act="radio" data-arg="-1">OFF</button></div>`
-        + '<p class="note">The radio plays in any car or motorbike. Change station with , and . on a keyboard, or the 📻 button. All the music is original and made live in your browser; the DJ reads the time and the real weather where you are.</p>';
+      html += STATIONS.map((st, i) => `<div class="ph-card${cur === i ? ' on' : ''}" style="--tone:${st.tone}"><span class="ph-face">${icon('radio')}</span><div><small>${st.freq} FM</small><b>${st.name}</b><em>${esc(st.tag)}${cur === i && radio.now ? ` · now: ${esc(radio.now.track.artist)} – ${esc(radio.now.track.title)}` : ''}</em></div><button class="btn sm ${cur === i ? '' : 'ghost'}" data-act="radio" data-arg="${i}">${cur === i ? 'ON' : 'TUNE'}</button></div>`).join('')
+        + `<div class="ph-card${cur < 0 ? ' on' : ''}"><span class="ph-face">${icon('mute')}</span><div><b>Radio off</b></div><button class="btn sm ghost" data-act="radio" data-arg="-1">OFF</button></div>`
+        + '<p class="note">The radio plays in any car or motorbike. Change station with , and . on a keyboard, or here. All the music is original and made live in your browser; the DJ reads the time and the real weather where you are.</p>';
     } else if (tab === 'camera') {
-      html += `<p class="note">The world freezes. Orbit the camera freely and set the lens, the time of day, a filter and a frame, then press the shutter (or Space) to save a PNG. O opens it from the street; ✕ or Esc leaves.</p><button class="btn" data-act="photo">📷 PHOTO MODE</button>`;
+      html += `<p class="note">The world freezes. Orbit the camera freely and set the lens, the time of day, a filter and a frame, then press the shutter (or Space) to save a PNG. O opens it from the street; ✕ or Esc leaves.</p><button class="btn" data-act="photo">${icon('camera')}PHOTO MODE</button>`;
     }
     return { title: 'Phone', kicker: `${s.wallet.credits.toLocaleString()} credits`, html: `<div class="ph-tabs">${tabs}</div>${html}` };
   }
@@ -877,11 +1119,18 @@ export class Hud {
     const [name, arg, sub] = this.panel.split(':');
     const body = this.$('sheet-body');
     const keep = body.scrollTop;
-    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone }[name];
+    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone, menu: this.pMenu }[name];
     const { title, kicker = '', html } = fn.call(this, arg, sub);
     this.$('sheet-title').textContent = title;
     this.$('sheet-kicker').textContent = kicker;
-    body.innerHTML = html;
+    // (an unchanged panel is left alone: rewriting it dropped the key focus, and any press in progress. Its colour
+    // pickers and the like only ever change through a new panel)
+    const at = body.contains(document.activeElement) ? [...body.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+    if (scrollTop) body._html = null;
+    this.$('sheet').dataset.panel = name; this.$('sheet').dataset.sub = arg || '';
+    this.$('sheet').classList.toggle('again', !scrollTop); // (a redraw, say once a vehicle's picture is ready, must not slide everything in anew)
+    setHtml(body, html);
+    if (at >= 0) body.querySelectorAll('button')[at]?.focus({ preventScroll: true });
     body.scrollTop = scrollTop ? 0 : keep;
   }
 
@@ -1060,7 +1309,7 @@ export class Hud {
     };
   }
 
-  street() { return this.app.mode === 'earth' && !!this.app.earthView && (this.app.earthView.walk.active || this.app.earthView.drive.active || this.app.earthView.air.active); }
+  street() { return this.app.mode === 'earth' && !!this.app.earthView && (this.app.earthView.walk.active || this.app.earthView.drive.active || this.app.earthView.air.active || this.app.earthView.ride.active); }
 
   pSettings() {
     const q = this.app.quality, c = this.app.state.craft;

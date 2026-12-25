@@ -1,6 +1,6 @@
-import { NIGHT } from './signLight.js';
+import { signFrame } from './signLight.js';
 import * as THREE from 'three';
-import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
+import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
@@ -134,14 +134,14 @@ export class OsmLayer {
     this.inflight = 0;
     this.nextId = 1;
     this.jobs = new Map();
-    this.U = streetUniforms();
+    this.U = Object.assign(streetUniforms(), view.airU); // (the air is one with the sky's and the ground's)
     this.uCam = this.U.uCam;
     const ramp = toonRamp();
     this.wallMat = buildingMaterial(this.U, ramp);
     this.roadMat = roadMaterial(this.U, ramp, false);
     this.walkMat = roadMaterial(this.U, ramp, true);
     // the kerb kit (kerb stones, gutters, grates, rails): the gutter lies 8 mm over the road, so it's pulled forward
-    this.kitMat = propMaterial(this.U, ramp, { solid: true, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, 'osm-kit');
+    this.kitMat = kerbMaterial(this.U, ramp);
     this.props = new StreetProps(this.U, ramp);
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;
@@ -399,7 +399,7 @@ export class OsmLayer {
     this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
     this.uCam.value.copy(camPos);
     const night = 1 - day;
-    this.U.uNight.value = NIGHT.value = night;
+    this.U.uNight.value = signFrame(this.U, night);
     this.U.uTime.value = performance.now() / 1000;
     if (info.hour != null) this.U.uShut.value = SHUT.v = shutShare(info.hour); // (the shops' hours)
     if (info.wet != null) this.U.uWet.value = info.wet;

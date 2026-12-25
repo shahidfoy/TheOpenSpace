@@ -2,6 +2,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import earcut from 'earcut';
 import { railways } from './railWorker.js';
+import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
@@ -252,7 +253,9 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
   // street walls for the facade kit (fire escapes, balconies, AC units, window boxes, placed near the camera):
   // [ax, az, bx, bz, nx, nz, style, flags, seed, h, bays, building] per outer wall edge, as the facade shader sees it
   const fwall = new Buf();
+  const fronts = new Buf(); // a point on the pavement every few metres along every shop wall: x, z (nightLights.js lights them)
   let nb = 0;
+  const shopWalls = []; // the building in hand's shop walls: [first vertex, its place in fwall or -1, ax, az, bx, bz, bays]
   const doorWalls = []; // per building with a front door: [its index, a house?, wall, ...] (a wall: [first vertex, its place in fwall or -1, ax, az, bx, bz, nx, nz, bays])
   const k = S / EXT;
   const quad = (a, b, c, d, n, color, f, uvs, into) => { // a b c d counter-clockwise seen from outside
@@ -425,6 +428,8 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
       // (East Asian and New York streets: most ground floors are shops, mapped or not)
       const plain = quiet.some((q) => (cx * k - q[0]) ** 2 + (cy * k - q[1]) ** 2 < q[2] * q[2]); // (128: no posters, paint or stickers beside a monument)
       const shopFloor = shop || (!plain && minH === 0 && h > 6 && (midrise || style === 6) && hb(13) < (asia ? 0.7 : region.nyc ? 0.45 : 0));
+      shopWalls.length = 0;
+      const signs0 = signs.length;
       const flags = (shopFloor ? 2 : 0) + (style === 6 && region.americas && h > 9 && R() < 0.75 ? 4 : 0)
         + (asia && midrise && h < 45 && hb(3) < 0.45 ? 8 : 0)
         + (midrise && hb(7) < (asia ? (shop ? 0.75 : 0.45) : 0.25) ? 16 : 0)
@@ -480,9 +485,12 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
           const f4 = [style, (hash % 997) / 997, h, fl];
           if (sg < 0) quad(pa, pb, pc, pd, [nx, 0, nz], c, f4, [0, bottom, n, bottom, n, top, 0, top], walls);
           else quad(pb, pa, pd, pc, [nx, 0, nz], c, f4, [n, bottom, 0, bottom, 0, top, n, top], walls);
+          if (fl & 2) shopWalls.push([pos.length / 3 - 4, -1, ax2, az2, bx2, bz2, n]);
+          if (fl & 2) for (let k = 0, m = Math.max(1, Math.round(L / 9)); k < m; k++) fronts.push(ax2 + ((bx2 - ax2) * (k + 0.5)) / m + nx * 1.5, az2 + ((bz2 - az2) * (k + 0.5)) / m + nz * 1.5);
           if (doors && !ri && bays >= 1) doors.push([pos.length / 3 - 4, -1, ax2, az2, bx2, bz2, nx, nz, n]);
           if (!ri && minH === 0 && bays >= 1 && ((h < 70 && (style === 1 || style === 2 || style === 3 || style === 6 || style === 7)) || (style === 4 && asia) || (fl & 2 && style === 1))) {
             if (doors) doors[doors.length - 1][1] = fwall.length;
+            if (fl & 2) shopWalls[shopWalls.length - 1][1] = fwall.length;
             fwall.push(ax2, az2, bx2, bz2, nx, nz, style, fl, f4[1], h, n, b);
           }
         }
@@ -573,6 +581,32 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
             round: R() < (region.fr ? 0.65 : region.uk ? 0.5 : 0.2),
             neon: R() < (region.nyc ? 0.7 : region.uk ? 0.25 : 0.2) ? NEON[Math.floor(R() * NEON.length)] : null });
         }
+      }
+      // which shop is where along each shop wall, for the rooms behind the glass and the names over them (rooms.js
+      // shopUnit): packed over the wall's flags its bays, the mapped shop's kind and the street's language, over its
+      // seed a bit for every unit a real sign hangs on
+      const script = !asia ? (region.fr ? 2 : 1) : filler === FILLER ? 0 : 1;
+      for (let wi = 0; wi < shopWalls.length; wi++) {
+        const q = shopWalls[wi];
+        const [v0, fw, ax, az, bx, bz, n] = q, L = Math.hypot(bx - ax, bz - az) || 1, nu = unitsOf(n, BAY[style]);
+        let mask = 0, kind = 0, kb = Infinity;
+        for (let i = signs0; i < signs.length; i++) {
+          const g = signs[i];
+          if (g.tower || !(g.w > 0)) continue;
+          const u = ((g.x - ax) * (bx - ax) + (g.z - az) * (bz - az)) / L, off = Math.abs((g.x - ax) * (bz - az) - (g.z - az) * (bx - ax)) / L;
+          if (off > 0.3 || u < 0 || u > L) continue;
+          for (let k = 0; k < Math.min(nu, 10); k++) {
+            const a = (k * L) / nu, b = ((k + 1) * L) / nu;
+            if (u + g.w / 2 > a + 0.4 && u - g.w / 2 < b - 0.4) mask |= 1 << k;
+            // (one kind to a wall: the first unit with a board on it takes it)
+            if (u >= a && u < b && k < kb) { const t = setOf(g.cls, asia); if (t >= 0) { kb = k; kind = t + 1; } }
+          }
+        }
+        // (16: no 3D frames stand on it, so the shader draws the whole front: facadeKit.js knows only the walls in fwall)
+        const bare = fw < 0 || style === 7 ? 16 : 0;
+        const word = 256 * (Math.min(n, 255) + 256 * (kind + bare + 32 * script + 128 * (wi % 2))); // (128: every other wall, or a corner's two sides would be the same shop)
+        for (let v = v0; v < v0 + 4; v++) { fac.a[v * 4 + 3] += word; fac.a[v * 4 + 1] += mask; }
+        if (fw >= 0) { fwall.a[fw + 7] += word; fwall.a[fw + 8] += mask; }
       }
       // roof
       const rc = rect ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : ROOFS_FLAT[hash % ROOFS_FLAT.length];
@@ -789,7 +823,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs: open, roofItems, fwall: fwall.f32(), fhide,
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs: open, roofItems, fwall: fwall.f32(), fhide, fronts: fronts.f32(),
     },
     grid, outlines, doorsAt, gone,
   };

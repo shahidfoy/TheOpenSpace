@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { streetKit } from './streetKit.js';
 import { SHUT } from './osmShaders.js';
+import { shopUnit, unitsOf, OWNER } from './shading/rooms.js';
+import { BAY } from './palettes.js';
+import { shutterMat } from './shading/facade.js';
 import { ivyProto } from '../veg/wallGrowth.js';
 
 // THE FACADE KIT: real 3D pieces on the building walls around you, lined up with the windows the facade shader
@@ -18,14 +21,14 @@ import { ivyProto } from '../veg/wallGrowth.js';
 //              between the bays, or both
 //   shops      (every region but Paris) a 3D shopfront on each ground-floor bay of a shop: pilasters, an aluminium
 //              frame and door over the painted glass, a lit fascia box around the sign band; closed bays behind a
-//              roller shutter, izakaya bays behind a timber lattice, some under a concrete canopy. Bays pick the same
-//              shutter / lattice / glass and fascia colour the shader paints, so the walls carry on past NEAR
+//              roller shutter, izakaya bays behind a timber lattice, some under a concrete canopy. Units pick the same
+//              shop, shutter and owner's colour the shader paints (rooms.js shopUnit), so the walls carry on past NEAR
 // Pieces come from the street kit (blender/build_street.py). Each tile keeps a few fixed pools of instances that
 // are refilled, nearest walls first, whenever you have moved a little: only the walls within NEAR metres matter
 // (from farther away the painted balconies and fire escapes read just as well).
 
 const NEAR = 100;
-const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_shutter: 260, sf_canopy: 260,
+const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_canopy: 260,
   win_hood: 1400, win_grille: 700, corridor: 700, stair_jp: 160, of_ledge: 900, of_fin: 2600 };
 // ivy climbing the walls (4 m and 9 m stock patches) and vines spilling from the roof edges (src/render/veg)
 const IVY = { ivy_c4: { cap: 700, h: 4, kind: 'climb' }, ivy_c9: { cap: 500, h: 9, kind: 'climb' }, ivy_drape: { cap: 600, h: 6, kind: 'drape' } };
@@ -119,8 +122,17 @@ export class FacadeKit {
         P[name] = [m];
       }
     }
+    let sheet = null;
+    if (shutterMat.mat) { // (the roller shutters: a sheet standing on its foot, its middle at 0)
+      const geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), uv = geo.attributes.uv, cap = 320;
+      for (let i = 0; i < 4; i++) uv.setXY(i, geo.attributes.position.getX(i), geo.attributes.position.getY(i));
+      for (const k of ['aUnit', 'aUnit2']) geo.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4));
+      sheet = new THREE.InstancedMesh(geo, shutterMat.mat, cap);
+      sheet.name = 'facade:shutters'; sheet.count = 0; sheet.frustumCulled = false; sheet.receiveShadow = true;
+      g.add(sheet);
+    }
     t.mesh.add(g);
-    return (t.facade = { g, P, at: null });
+    return (t.facade = { g, P, sheet, at: null });
   }
 
   drop(t) {
@@ -128,6 +140,7 @@ export class FacadeKit {
     t.facade.g.parent?.remove(t.facade.g);
     for (const m of t.facade.g.children) {
       m.dispose();
+      if (m === t.facade.sheet) m.geometry.dispose();
       if (!m.geometry.attributes.aWall) continue;
       // (its own wall data goes; the leaves are every tile's, so they are let go of first)
       for (const k in m.geometry.attributes) if (!k.startsWith('aWall')) m.geometry.deleteAttribute(k);
@@ -151,6 +164,8 @@ export class FacadeKit {
   fill(t, F, cx, cz) {
     const W = t.data.b.fwall, HID = t.data.b.fhide || [], base = t.base, region = t.data.region || {};
     for (const list of Object.values(F.P)) for (const m of list) m.count = 0;
+    this.F = F;
+    if (F.sheet) F.sheet.count = 0;
     const cap = {};
     for (const k in CAP) cap[k] = Math.floor(CAP[k] * F.q);
     for (const k in IVY) cap[k] = Math.floor(IVY[k].cap * F.q);
@@ -202,7 +217,7 @@ export class FacadeKit {
     const clear = (b, x, z, y0, y1) => { for (const [kx, kz, r, k0, k1] of keep.get(b) || []) if (Math.hypot(x - kx, z - kz) < r && y1 > k0 && y0 < k1) return false; return true; };
     for (const [, o] of near) {
       const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
-      const st = W[o + 6], fl = W[o + 7], seed = Math.floor(W[o + 8] * 997 + 0.5) / 997, H = W[o + 9], n = W[o + 10], b = W[o + 11];
+      const st = W[o + 6], word = W[o + 7], sd8 = W[o + 8], fl = word & 2 ? word & 255 : word, seed = Math.floor((sd8 - Math.floor(sd8)) * 997 + 0.5) / 997, H = W[o + 9], n = W[o + 10], b = W[o + 11];
       const S = ST[st];
       if (!S || fl & 1) continue;
       const shop = (fl & 2) !== 0, fesc = (fl & 4) !== 0;
@@ -233,7 +248,7 @@ export class FacadeKit {
       const jpBalc = region.asia && st === 2 && hash(id, 99, 7) < 0.85 && bw > 2.2;
       const panel = PANELS[Math.floor(hash(b, 3, 1) * PANELS.length)].map((v) => v ** 2.2);
       // a downpipe from the roof to the pavement at a pier between two bays (two on a long wall)
-      if (shop && st !== 7) this.shopfront(t, put, { ax, az, bx, bz, dxu, dzu, bw, n, rot, yb, rs, seed, trims: (fl & 32) !== 0 });
+      if (shop && st !== 7) this.shopfront(t, put, { ax, az, bx, bz, dxu, dzu, bw, n, rot, yb, rs, seed, st, nx, nz, word: Math.floor(word / 256), mask: Math.floor(sd8) });
       if (st === 1) { if (H < 70) this.office(put, { ax, az, dxu, dzu, bw, n, rot, y00, G, fh, nS, yb, H, L, b, id }); continue; }
       if (n >= 2 && (region.asia || region.americas || region.uk) && st !== 7) {
         const pc = PIPES[Math.floor(hash(b, 5, 2) * PIPES.length)].map((v) => v ** 2.2);
@@ -310,6 +325,10 @@ export class FacadeKit {
     hid = -Infinity;
     if (F.P.ivy_c4) this.ivy(t, F, W, near, base, region, put, clear);
     F.fills = (F.fills || 0) + 1;
+    if (F.sheet) {
+      F.sheet.visible = F.sheet.count > 0 || F.fills === 1;
+      F.sheet.instanceMatrix.needsUpdate = F.sheet.geometry.attributes.aUnit.needsUpdate = F.sheet.geometry.attributes.aUnit2.needsUpdate = true;
+    }
     for (const list of Object.values(F.P)) for (const m of list) {
       // (an empty batch costs as much to send as a full one. The ivy is let through once: its shader is made then, behind
       // the loading screen, not when you first come to a green wall)
@@ -333,7 +352,7 @@ export class FacadeKit {
     const free = (x, z) => { for (let i = 0, T = t.tall || []; i < T.length; i += 2) if (Math.abs(T[i] - x) < 2.4 && Math.abs(T[i + 1] - z) < 2.4 && Math.hypot(T[i] - x, T[i + 1] - z) < 2.4) return false; return true; };
     for (const [, o] of near) {
       const ax = W[o], az = W[o + 1], bx = W[o + 2], bz = W[o + 3], nx = W[o + 4], nz = W[o + 5];
-      const fl = W[o + 7], H = W[o + 9], b = W[o + 11], id = o / 12;
+      const fl = W[o + 7] & 2 ? W[o + 7] & 255 : W[o + 7], H = W[o + 9], b = W[o + 11], id = o / 12;
       const L = Math.hypot(bx - ax, bz - az), st = W[o + 6], shop = (fl & 2) !== 0;
       if (L < 3 || H < 3 || (t.data.b.fhide?.[id] || 0) > (H > 9 ? H - 3 : 0)) continue; // (nor in the gap against the house next door)
       const dxu = (bx - ax) / L, dzu = (bz - az) / L, rot = Math.atan2(nx, nz), yb = base[b] ?? 0, r = hash(id, 77, 13);
@@ -391,18 +410,27 @@ export class FacadeKit {
     const lift = (x, z) => (this.gnd && rs > 0.05 ? Math.min(Math.max(this.gnd(t, x, z) - yb, 0), rs) : 0);
     const la = lift(ax, az), lb = lift(bx, bz);
     const sx = bw / 3.0;
-    for (let i = 0; i < n; i++) {
-      const u = i + 0.5, x = ax + dxu * u * bw, z = az + dzu * u * bw, y = yb + la + (lb - la) * (u / n);
-      // the fascia's colour (charcoal, a cream panel, dark timber or an accent), as the shader picks it per 3 bays
-      const fr2 = pick(Math.floor(u / 3), seed, 19);
-      const fas = w.trims && fr2 < 0.25 ? [0.42, 0.4, 0.38] : fr2 < 0.25 ? [0.18, 0.19, 0.21] : fr2 < 0.55 ? [0.9, 0.87, 0.8] : fr2 < 0.75 ? [0.36, 0.25, 0.18] : accent(fr2 * 3).map((v) => v * 0.8);
-      put('sf_frame', x, y, z, rot, sx, toLin(fas.map((v) => v * 0.92)));
-      // the bay's front, per 2 bays as the shader paints it: a roller shutter, a timber lattice, or open glass
-      const ub = pick(Math.floor(u / 2), seed, 13), u2 = pick(Math.floor(u / 2), seed, 5);
-      if (u2 < SHUT.v) { // (shut: an empty unit, or outside the shop's hours, as the shader has it)
-        const sc = ub < 0.7 ? [0.66, 0.67, 0.68] : accent(ub * 7).map((v) => v * 0.55 + 0.25);
-        put('sf_shutter', x, y, z, rot, sx, toLin(sc));
-      } else if (ub >= 0.16 && hash(Math.floor(u / 2), seed * 101, 5) < 0.2) put('sf_canopy', x, y, z, rot, sx);
+    const BW = BAY[w.st] || 3, nu = unitsOf(n, BW), type = Math.floor(w.word / 256) % 16, code = Math.floor(w.word / (256 * 32)) % 4, turn = Math.floor(w.word / (256 * 128));
+    let tk = 0; while (tk < 9 && !((w.mask >> tk) & 1)) tk++; // (the unit the mapped shop is in, as the shader finds it)
+    for (let k = 0; k < nu; k++) {
+      const i0 = Math.floor((k * n) / nu + 0.001), i1 = Math.floor(((k + 1) * n) / nu + 0.001), S = shopUnit(k, n, BW, seed, type, tk, turn);
+      const own = OWNER[S.owner], shut = S.shut <= SHUT.v; // (shut: an empty unit, or outside the shop's hours, as the shader has it)
+      const canopy = !shut && S.set !== 1 && hash(k, seed * 101, 5) < 0.2;
+      for (let i = i0; i < i1; i++) {
+        const u = i + 0.5, x = ax + dxu * u * bw, z = az + dzu * u * bw, y = yb + la + (lb - la) * (u / n);
+        put('sf_frame', x, y, z, rot, sx, toLin(own.map((v) => v * 0.8)));
+        if (canopy) put('sf_canopy', x, y, z, rot, sx);
+      }
+      if (!shut || i1 <= i0) continue;
+      // one sheet of shutter across the whole unit, just before the frames' middle posts, painted by the shader (its slats, name and dirt): shading/facade.js
+      const m = this.F?.sheet, um = (i0 + i1) / 2, wd = (i1 - i0) * bw - 0.16;
+      if (!m || m.count >= m.instanceMatrix.count) continue;
+      this._q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot);
+      this._m.compose(this._p.set(ax + dxu * um * bw + w.nx * 0.23, yb + la + (lb - la) * (um / n), az + dzu * um * bw + w.nz * 0.23), this._q, this._s.set(wd, 3.1, 1));
+      const A = m.geometry.attributes, c = m.count++;
+      m.setMatrixAt(c, this._m);
+      A.aUnit.setXYZW(c, S.set, S.owner, S.var, code);
+      A.aUnit2.setXYZW(c, S.art, k, seed, wd);
     }
   }
 }

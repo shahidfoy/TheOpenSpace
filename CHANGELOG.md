@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-25
+
+### Added
+- The streets' shops are real shops: twelve different interiors behind the glass (bakery, arcade, florist, chemist, record shop and more) with names over the doors, in Tokyo, Paris, London, New York and every other city.
+- After dark, signs, shopfronts, screens and lamps light the pavement, the walls and the people near them.
+- Street trees, clipped hedges and planted beds in central Shibuya, and new leaves, trunks and ivy everywhere.
+- Roads and pavements have grain, patches, worn paint, joints and stone kerbs.
+
+### Changed
+- A new street display: one MENU button, a slanted map with the district's name and a single hint. Everything else (phone, map, vehicles, camera, settings, the way back to Eden) is in the menu, on the M key.
+- Each great city has its own light and night: Shibuya blue and pink, New York violet, Paris amber, London pewter and red. Nights are easier to see in and no longer glare.
+- Your character is lit so that they never turn into a dark outline.
+- The sky over the streets has painted clouds.
+
+### Fixed
+- Cars give way to each other where their ways cross, instead of driving through one another.
+- The sword no longer glows white beside a lamp, and the marker of a street job no longer stands in the sky as a solid bar.
+
 ## [0.25.2] - 2026-12-25
 
 ### Fixed
@@ -932,7 +950,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.24.0...v0.25.0

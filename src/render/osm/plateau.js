@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
-import { propMaterial, roadMaterial, structMaterial } from './osmShaders.js';
+import { propMaterial, roadMaterial, groundMarkMaterial, groundWash, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { tower109 } from './tower109.js';
@@ -13,6 +13,7 @@ import { gpuOnly, gpuOnlyAll, packedNormals } from '../lean.js';
 import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
+import { ShibuyaGreen } from './shibuyaGreen.js';
 import { ivyClimb, ivyDrape, growthRng } from '../veg/wallGrowth.js';
 import { WideFeed } from './wideScreens.js';
 import { PasteUps } from './pasteUps.js';
@@ -169,6 +170,25 @@ function leaveOut(data, gone) {
   data.pieces = data.pieces?.filter((p) => !gone.includes(p.bi));
   return data;
 }
+// where each shop's wall begins and how long it is, in bays: the survey's bays are counted from the city's corner, not
+// the wall's, so without this a shopfront began and ended wherever a multiple of 2.6 m fell. Per corner of the mesh:
+// [its wall's first bay, how many, 16 (nothing 3D stands on it: the whole front is painted) + 128 x which of its
+// building's walls it is, 0] (facade.js aShop)
+function shopWalls(M) {
+  const { pos: P, nrm: N, idx: I, fac: F, uv } = M, n = P.length / 3, out = new Float32Array(n * 4), walls = new Map(), of = new Array(n), count = new Map();
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t];
+    if (F[a * 4] > 19.5 || !(F[a * 4 + 3] & 2)) continue;
+    const nx = N[a * 3], nz = N[a * 3 + 2], l = Math.hypot(nx, nz) || 1, ux = nx / l, uz = nz / l;
+    const k = `${F[a * 4 + 1].toFixed(4)},${Math.round(Math.atan2(ux, uz) * 12)},${Math.round((P[a * 3] * ux + P[a * 3 + 2] * uz) * 1.5)}`;
+    let f = walls.get(k); if (!f) { const b = k.split(',')[0], c = count.get(b) || 0; count.set(b, c + 1); walls.set(k, (f = [Infinity, -Infinity, c % 24])); }
+    const low = Math.min(uv[a * 2 + 1], uv[I[t + 1] * 2 + 1], uv[I[t + 2] * 2 + 1]) < 3; // (only what comes down to the street)
+    for (let e = 0; e < 3; e++) { const v = I[t + e]; of[v] = f; if (low) { f[0] = Math.min(f[0], uv[v * 2]); f[1] = Math.max(f[1], uv[v * 2]); } }
+  }
+  for (let v = 0; v < n; v++) { const f = of[v]; if (f && f[1] > f[0]) out.set([f[0], f[1] - f[0], 16 + 128 * f[2], 0], v * 4); }
+  return out;
+}
+
 export class Plateau {
   constructor(layer) {
     this.layer = layer;
@@ -176,7 +196,7 @@ export class Plateau {
     const U = layer.U, ramp = layer.ramp;
     this.mats = {
       road: roadMaterial(U, ramp, false), // (the world's own road shader: plateauWorker roadAttrs)
-      mark: propMaterial(U, ramp, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }, 'plt-mark'),
+      mark: groundMarkMaterial(U, ramp, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }, 'plt-mark'),
       ground: propMaterial(U, ramp, { vertexColors: true }, 'plt-ground'),
       prop: propMaterial(U, ramp, { vertexColors: true }, 'plt-prop'),
       paint: structMaterial(U, ramp, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
@@ -220,6 +240,7 @@ export class Plateau {
         if (C.ivy) C.ivy.visible = Math.hypot(dx, dz) < IVY_NEAR;
       }
       this.shopfronts(z, px, pz);
+      z.green?.update(px, pz);
       z.express?.update(px, pz, hour);
     }
     // the big screens: only the ones you can see are redrawn, one a frame (each redraw and upload is over a millisecond)
@@ -235,7 +256,7 @@ export class Plateau {
         if (f.update(dt, hour, seen && !drawn)) { drawn = true; f.first = true; this.feedAt = (i + 1) % n; }
       }
     }
-    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour, this.layer.U.uWet.value); }
+    for (const z of this.zones) { z.signs?.update(hour); z.pools?.update(hour, this.layer.U.uWet.value); groundWash(z.pools); }
     // the terrain steps aside inside the zone (Mercator box for its shader)
     const u = this.view.terrainUniforms?.uZone;
     const m = (la) => { const s = Math.sin(la * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -419,6 +440,7 @@ export class Plateau {
   // the statues (blender/build_scramble.py) on their spots, and the big screens on the buildings' walls
   extras(z, meta) {
     z.screens = [];
+    if (z.Z.id === 'shibuya' && this.layer.props) { z.green = new ShibuyaGreen(this.mats, this.layer.props.foliage(), this.view.app?.quality); z.group.add(z.green.group); }
     z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || [])];
     z.cols = null;
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
@@ -532,6 +554,7 @@ export class Plateau {
         geo.setAttribute('uv', new THREE.BufferAttribute(M.uv, 2));
         geo.setAttribute('aFac', new THREE.BufferAttribute(M.fac, 4));
         geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd || new Float32Array((M.pos.length / 3) * 2), 2));
+        geo.setAttribute('aShop', new THREE.BufferAttribute(shopWalls(M), 4));
       }
       geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
       geo.computeBoundingSphere();
@@ -789,7 +812,7 @@ export class Plateau {
       if (H < 3.5 || taken.some((q) => cx > q.x0 && cx < q.x1 && cz > q.z0 && cz < q.z1)) continue;
       taken.push(p);
       const roll = R();
-      const climb = roll < 0.6, drape = !climb && roll < 0.95 && H > 7 && H < 60; // (towers keep their glass above the ivy)
+      const climb = roll < 0.32, drape = !climb && roll < 0.62 && H > 7 && H < 60; // (towers keep their glass above the ivy)
       if (!climb && !drape) continue;
       const r = p.ring, n = r.length / 2;
       const inside = (x, z) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = r[i * 2], zi = r[i * 2 + 1], xj = r[j * 2], zj = r[j * 2 + 1]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
@@ -1016,6 +1039,16 @@ export class Plateau {
         }
         for (const b of Z.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
       }
+      // (the street green's trunks, beds and seats: found by cell, there are a thousand)
+      Z.green?.solidsNear(lx, lz, r, (S) => {
+        if (S.origin !== this.view.origin || S.oy !== oy) {
+          S.origin = this.view.origin; S.oy = oy;
+          const poly = Float32Array.from(S.ring.map((v, k) => v + (k % 2 ? oz : ox))), X = poly.filter((_, k) => !(k % 2)), D = poly.filter((_, k) => k % 2);
+          S.col = { kind: 'solid', poly, plateau: true, green: true, roof: () => S.y1 + oy, min: new THREE.Vector3(Math.min(...X), S.y0 + oy, Math.min(...D)), max: new THREE.Vector3(Math.max(...X), S.y1 + oy, Math.max(...D)) };
+        }
+        const b = S.col;
+        if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+      });
       this.wallsNear(Z, lx, lz, r, out);
       for (const C of Z.chunks) {
         if (lx < C.x0 - C.size * 0.1 - r || lx > C.x0 + C.size * 1.1 + r || lz < C.z0 - C.size * 0.1 - r || lz > C.z0 + C.size * 1.1 + r) continue;
