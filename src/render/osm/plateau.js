@@ -1008,7 +1008,7 @@ export class Plateau {
     geo.setAttribute('aMg', new THREE.BufferAttribute(mg, 2));
     const G = new THREE.Group();
     G.name = 'plateau-ground';
-    for (const m of cellMeshes(geo, this.mats.road, 8, 5)) { m.receiveShadow = true; m.renderOrder = 1; G.add(m); } // (under the survey's own road surfaces, 2, where they overlap)
+    for (const m of cellMeshes(geo, this.mats.road, 5, 5)) { m.receiveShadow = true; m.renderOrder = 1; G.add(m); } // (under the survey's own road surfaces, 2, where they overlap)
     return G;
   }
 
@@ -1036,7 +1036,7 @@ export class Plateau {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     // (no shadow: it lies under the road, so the road's own shadow would make every crack a dark dot)
     const G = new THREE.Group();
-    G.add(...cellMeshes(geo, this.mats.ground, 6, 5));
+    G.add(...cellMeshes(geo, this.mats.ground, 3, 5));
     return G;
   }
 

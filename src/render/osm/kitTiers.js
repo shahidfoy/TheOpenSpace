@@ -19,9 +19,13 @@ let ready = false;
 MeshoptSimplifier.ready.then(() => { ready = true; }, () => {});
 
 // one point for each corner that is the same in every way (the kit's shapes come with three to a triangle)
-function weld(geo) {
-  if (geo.index) return { index: Uint32Array.from(geo.index.array), geo };
-  const A = Object.entries(geo.attributes), n = geo.attributes.position.count, W = A.reduce((s, [, a]) => s + a.itemSize, 0), K = new Int32Array(n * W);
+export function weld(geo) {
+  const A = Object.entries(geo.attributes), n = geo.attributes.position.count;
+  if (geo.index || A.some(([, a]) => a.isInterleavedBufferAttribute)) { // (its points are its own already)
+    const g = new THREE.BufferGeometry(); for (const [k, a] of A) g.setAttribute(k, a);
+    return { index: geo.index ? Uint32Array.from(geo.index.array) : Uint32Array.from({ length: n }, (_, i) => i), geo: g };
+  }
+  const W = A.reduce((s, [, a]) => s + a.itemSize, 0), K = new Int32Array(n * W);
   for (let i = 0; i < n; i++) { let o = i * W; for (const [, a] of A) for (let k = 0; k < a.itemSize; k++) K[o++] = Math.round(a.array[i * a.itemSize + k] * 8192); }
   let cap = 16; while (cap < n * 2) cap *= 2;
   const slot = new Int32Array(cap).fill(-1), index = new Uint32Array(n), from = [];

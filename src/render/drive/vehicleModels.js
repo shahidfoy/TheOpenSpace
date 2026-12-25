@@ -1,9 +1,10 @@
 import { fitTextures, lean } from '../lean.js';
 import * as THREE from 'three';
+import { weld } from '../osm/kitTiers.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { propMaterial, glossyMaterial } from '../osm/osmShaders.js';
 import { drawPano, carPaintMaterial, carTexMaterial, carGlassMaterial, carFarMaterial, carLampMaterial, carDriverMaterial, setDriverSheet, FAR_GLASS } from '../osm/shading/gloss.js';
@@ -772,6 +773,27 @@ function avgColor(mat) {
   avgCols.set(mat, c);
   return c;
 }
+// a car's shape, or one part of it, for the distance: a tenth of it or so, nowhere more than 3 cm out, its colours in place.
+// (Cutting it by whole seams only had stopped at 49,000 triangles for some cars, in a street where they are 30 pixels long)
+const plain = new WeakMap();
+function plainCar(geo) {
+  if (!simplifyReady || geo.attributes.position.count < 900) return geo;
+  let out = plain.get(geo);
+  if (out) return out;
+  out = geo;
+  try {
+    const w = weld(geo), P = w.geo.attributes, n = P.position.count, A = new Float32Array(n * 6), pos = Float32Array.from({ length: n * 3 }, (_, i) => P.position.getComponent(Math.floor(i / 3), i % 3));
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { if (P.normal) A[i * 6 + k] = P.normal.getComponent(i, k); if (P.color) A[i * 6 + 3 + k] = P.color.getComponent(i, k); }
+    let I = w.index;
+    for (const e of [0.012, 0.03]) { // (as little as does it)
+      [I] = MeshoptSimplifier.simplifyWithAttributes(I, pos, 3, A, 6, [0.01, 0.01, 0.01, 0.03, 0.03, 0.03], null, Math.min(I.length, 9000), e, ['ErrorAbsolute', 'Prune', 'Permissive']);
+      if (I.length <= 12000) break;
+    }
+    if (I.length < w.index.length * 0.8) { out = w.geo; out.setIndex(new THREE.BufferAttribute(n > 65535 ? I : Uint16Array.from(I), 1)); }
+  } catch (e) { console.warn('far car', e); }
+  plain.set(geo, out);
+  return out;
+}
 function farLod(T, root, rig, inner) {
   const lamps = new Set(Object.values(rig.lights)), detail = [];
   root.updateMatrixWorld(true);
@@ -794,16 +816,11 @@ function farLod(T, root, rig, inner) {
       geos.push(g);
     });
     T.far = geos.length ? mergeGeometries(geos) : null;
-    if (T.far && simplifyReady) try {
-      // welded, then cut to about a fifth (a real car is ~25k triangles: far off, a few thousand read the same)
-      const w = mergeVertices(T.far, 1e-4), idx = new Uint32Array(w.index.array), pos = new Float32Array(w.attributes.position.array);
-      const [cut] = MeshoptSimplifier.simplify(idx, pos, 3, Math.max(600, Math.floor(idx.length / 15) * 3), 0.03, []);
-      w.setIndex(new THREE.BufferAttribute(cut, 1));
-      T.far.dispose(); T.far = w;
-    } catch (e) { console.warn('far car', e); }
+    if (T.far) T.far = plainCar(T.far);
     if (T.far) T.far.computeBoundingSphere();
   }
-  root.traverse((o) => { if (o.isMesh && !lamps.has(o.material) && o.material !== rig.paint) detail.push(o); });
+  const stay = []; // (what stays its own mesh far off: the paint and the lamps, in their plain shapes)
+  root.traverse((o) => { if (!o.isMesh) return; if (!lamps.has(o.material) && o.material !== rig.paint) detail.push(o); else if (o !== rig.sitter) stay.push([o, o.geometry]); });
   if (!T.far) return;
   // (and the wheels' own nodes, once all they carry is hidden: a dozen a car the renderer still walked through)
   const nodes = rig.wheels.flatMap((w) => [w.node, w.hold]).concat(rig.rotors.map((r) => r.node)).filter((n) => n && n.children.length && n.children.every((o) => detail.includes(o)));
@@ -814,6 +831,7 @@ function farLod(T, root, rig, inner) {
   rig.lod = (on) => {
     if (on === rig.isFar) return;
     rig.isFar = on; far.visible = on;
+    for (const s of stay) s[0].geometry = on ? (s[2] ||= plainCar(s[1])) : s[1];
     for (const o of detail) o.visible = !on;
     for (const n of nodes) n.visible = !on;
   };
