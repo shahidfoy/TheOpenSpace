@@ -278,6 +278,8 @@ def draw_sheet():
     c = Cell('gate', 10, 2, PINK)
     c.slats('#ff5c9f', 64, 30).rect(0, 0, 640, 9, '#e09a1e').rect(0, 119, 640, 9, '#e09a1e')  # (a deep yellow: it is lit from behind, and a pale one blazes)
     c.text('センター街', 300, 64, 82, PAPER, bold=0.045, wide=420).disc(566, 64, 40, '#e8a824').text('渋', 566, 64, 54, INK, bold=0.04).disc(44, 64, 26, '#e8a824').arc(44, 64, 40, 6, PAPER, 200, 520)
+    c = Cell('under', 8, 1, INK)
+    c.rect(0, 0, 512, 5, CYAN).text('地下鉄入口', 150, 34, 40, PAPER, bold=0.04).text('TO THE TRAINS', 372, 34, 30, CYAN, 'en', 0.03)
     c = Cell('gacha', 2, 3, PAPER)
     c.rect(0, 0, 128, 96, '#bfe0ea')
     R = random.Random(3)
@@ -1352,6 +1354,61 @@ def glowpost(p):
     p.lathe(INK, [(0.12, 0.88), (0.12, 0.95), (0.05, 1.0), (0, 1.0)], n=14)
     for a in range(3):
         p.box(INK, (0.02, 0.02, 0.24), (math.cos(a * 2.094) * 0.095, math.sin(a * 2.094) * 0.095, 0.77), 0, fine=True)
+
+
+@piece('panel')
+def panel(p):
+    """a case of bills lit from inside, on both its faces: it stands round what the survey has as a bare box by the kerb"""
+    p.box(DARK, (2.06, 0.64, 0.14), (0, 0, 0.07), 0.03)
+    p.box(INK, (1.98, 0.54, 1.96), (0, 0, 1.06), 0.04)
+    p.slab(CYAN, [(-1.03, 2.04), (-1.03, 2.12), (1.03, 2.24), (1.03, 2.04)], -0.31, 0.31)
+    for r, cells in ((0, ('ad_b', 'live')), (180, ('ad_c', 'ad_a'))):
+        p.at(rot=(0, 0, r))
+        for x, cell in zip((-0.47, 0.47), cells):
+            p.print(cell, 0.86, 1.29, (x, -0.278, 1.24), kind='G')
+        p.print('park', 0.6, 0.3, (-0.6, -0.278, 0.38))
+        p.box('#39c6d2', (1.9, 0.02, 0.04), (0, -0.28, 0.2), 0, 'G')
+    p.at()
+    for s in (-1, 1):
+        p.print('spine', 0.2, 1.6, (s * 0.998, 0, 1.1), (0, 0, s * 90), kind='G')
+
+
+@piece('booth')
+def booth(p):
+    """the same for the survey's bare telephone box: a cabin with frosted panes, lit"""
+    p.box(DARK, (1.12, 1.12, 0.12), (0, 0, 0.06), 0.03)
+    p.box('#d9d2b8', (0.96, 0.96, 1.5), (0, 0, 1.52), 0, 'G')
+    p.box(TEAL, (0.98, 0.98, 0.66), (0, 0, 0.44), 0.02)
+    for x in (-0.48, 0.48):
+        for y in (-0.48, 0.48):
+            p.box(TEAL, (0.1, 0.1, 2.24), (x, y, 1.2), 0.02)
+    for a in range(4):
+        p.at(rot=(0, 0, a * 90))
+        p.box(TEAL, (0.9, 0.05, 0.07), (0, -0.49, 1.5), 0.01)
+        p.print('phone', 0.8, 0.22, (0, -0.545, 2.38), kind='G')
+    p.at()
+    p.slab(TEAL, [(-0.54, 2.24), (-0.54, 2.5), (-0.4, 2.62), (0.4, 2.62), (0.54, 2.5), (0.54, 2.24)], -0.54, 0.54)
+
+
+@piece('stairtrim')
+def stairtrim(p):
+    """what the survey's stair heads went without: a name and a light over the way in, and a line of light along their
+    walls. Its middle is the stair head's own, the way in to the front"""
+    p.box(INK, (2.44, 0.12, 0.46), (0, -6.2, 3.38), 0.02)
+    p.print('under', 2.3, 0.34, (0, -6.264, 3.38), kind='G')
+    p.print('under', 2.3, 0.34, (0, -6.136, 3.38), (0, 0, 180), kind='G')
+    p.box(AMBER, (0.16, 2.9, 0.05), (0, -4.4, 3.2), 0, 'G')
+    p.box(INK, (0.24, 3.0, 0.05), (0, -4.4, 3.235), 0.01)
+    for s in (-1, 1):
+        p.box(PAPER, (0.024, 9.9, 0.3), (s * 1.15, 0, 0.5), 0)
+        p.box(CYAN, (0.03, 9.9, 0.07), (s * 1.152, 0, 0.28), 0)
+        p.box(PAPER, (0.024, 9.6, 0.2), (s * 0.965, 0, 0.5), 0)  # (and inside, along the way down)
+        p.box('#39c6d2', (0.03, 9.6, 0.03), (s * 0.965, 0, 0.66), 0, 'G')
+        for i in range(9 if not p.lo else 5):
+            n = 9 if not p.lo else 5
+            y = -4.9 + (i + 0.5) * 9.8 / n
+            p.slab(ORANGE, [(y - 0.12, 0.36), (y, 0.36), (y + 0.06, 0.64), (y - 0.06, 0.64)], min(s * 1.14, s * 1.168), max(s * 1.14, s * 1.168), axis='x')
+        p.box('#39c6d2', (0.03, 9.9, 0.03), (s * 1.152, 0, 0.7), 0, 'G')
 
 
 @piece('decks')

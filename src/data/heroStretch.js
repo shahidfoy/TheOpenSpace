@@ -33,6 +33,7 @@ export const KIND = {
   gate: { feet: [[-3.7, 0.34], [3.7, 0.34]], h: 6.2, big: true }, gacha: { box: [0.95, 0.27, 1.65, 0], big: true }, tees: { box: [0.8, 0.32, 1.6, 0], big: true, thin: true },
   chochin: { box: [1.15, 0.3, 2.9, 0], big: true }, pillar: { box: [0.58, 0.58, 3.1, 0], big: true },
   blocks: { box: [1.32, 0.38, 0.66, 0], big: true }, glowpost: { box: [0.17, 0.17, 1, 0], big: true }, decks: { box: [0.68, 0.27, 1.2, 0], thin: true },
+  panel: { box: [1.03, 0.32, 2.2, 0], big: true }, booth: { box: [0.56, 0.56, 2.6, 0], big: true }, stairtrim: { wall: true, big: true }, // (round what the survey has bare: SURVEY_BOXES)
   pots: { box: [0.75, 0.32, 0.95, 0], big: true }, cafe: { box: [0.88, 0.4, 0.95, 0], thin: true }, walllamp: { wall: true, big: true }, tiles: { wall: true, big: true },
 };
 
@@ -66,7 +67,7 @@ export const PLACES = [
   ['lamp', -96.6, -17.1, 24], ['aboard', -100.2, -22.1, 24], ['transformer', -106.5, -21.9, 204], ['lamp', -109.0, -23.3, 25],
 
   // ---- Hachiko's square: the low building's blank sides, somewhere to sit by the dog
-  ['postboard', 29.0, 40.2, 188.5], ['vend_pair', 32.2, 39.25, 188.5], ['shutter_a', 35.61, 39.28, 188.1], ['pipes', 37.81, 38.96, 188.1], ['meters', 39.0, 38.75, 188.5],
+  ['postboard', 29.0, 40.2, 188.5], ['vend_pair', 32.2, 39.25, 188.5], ['shutter_a', 35.61, 39.28, 188.1], ['meters', 39.0, 38.75, 188.5],
   ['ac_stack', 27.12, 42.0, 264.5], ['shutter_b', 27.45, 45.2, 275], ['phone_box', 27.05, 48.9, 264.5],
   ['crates', 34.6, 52.55, 8.5], ['postboard', 36.8, 51.86, 8.1], ['vend_pair', 39.9, 51.85, 8.5],
   ['planter', 28.4, 28.6, 20], ['bench', 30.2, 28.0, 20], ['planter', 32.0, 27.4, 20], ['bench', 30.5, 29.1, 200], ['planter', 32.4, 28.7, 20], ['bins', 34.6, 27.2, 20],
@@ -91,5 +92,6 @@ export const GIVES = {
   lamp: ['#ff9d42', 0, 0, 0, 0, 9.5], shutter_a: ['#ffb05e', 0.5, 6.5, 2.1, 1.3, 3.6], shutter_b: ['#ffb05e', 0.5, 6.5, 2.1, 1.3, 3.6], walllamp: ['#ffa24a', 0.45, 6.5, 2.3, 0.8, 4],
   postboard: ['#ffc98f', 0.32, 5, 2, 0.8, 2.6], stall: ['#ff8a42', 0.45, 7, 1.9, 1.1, 4.5], vend_pair: ['#cfe4ff', 0.3, 4.5, 1.3, 0.9, 0], phone_box: ['#fff0d2', 0.3, 4.5, 1.9, 0.9, 3],
   chochin: ['#ff7a32', 0.5, 7, 1.7, 0.6, 4.5], pillar: ['#ffb05e', 0.3, 5, 2.2, 0.8, 3.4], gate: ['#ff5c9f', 0.5, 10, 3.6, 0, 7], gacha: ['#ff7fb4', 0.32, 4.5, 1.2, 0.8, 2.6],
+  panel: ['#8fe6ee', 0.4, 6, 1.4, 0, 6], booth: ['#ffe2b0', 0.4, 5.5, 1.8, 0, 4.4], stairtrim: ['#ffb866', 0.5, 7.5, 2.9, 4.6, 6],
   glowpost: ['#4fd4e4', 0.4, 5.5, 0.9, 0.2, 5], blocks: ['#4fd4e4', 0.3, 4.5, 0.6, 0.9, 4.2], decks: ['#4fd4e4', 0, 0, 0, 0.6, 3.4], shelter: ['#ffe0b0', 0.34, 5.5, 2.3, 0.1, 4],
 };
