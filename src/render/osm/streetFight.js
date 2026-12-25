@@ -4,7 +4,9 @@ import { audio } from '../../audio/audio.js';
 import { haptic } from '../../telegram.js';
 import { randomLook } from './streetPeople.js';
 import { insidePoly, nearestEdge } from './streetParkour.js';
-import { ComicFx } from '../art/comicFx.js';
+import { ComicFx, struck } from '../art/comicFx.js';
+import { studio } from '../art/portrait.js';
+import { reduced } from '../../ui/motion.js';
 
 // STREET FIGHTS: the training sim's katana and pistol (chars/katana.js) against crews on the real streets, with the
 // feel of an action anime brawler:
@@ -15,9 +17,11 @@ import { ComicFx } from '../art/comicFx.js';
 //   DAZE       hits fill a foe's daze meter; when it's full they're stunned and take more damage, and the CHAIN prompt
 //              comes up: attack in time and one of your contacts cuts in for a team strike on everyone near
 //   LOCK-ON    Tab (or LOCK): the camera holds the target; Tab again for the next one
-//   FINISH     the last foe of a crew goes down in slow motion with a colour flash and a halftone burst
-//   FEEDBACK   every hit stops the whole street for a beat (hit-stop, 30-140 ms by weight), flashes white where it
-//              lands and throws up its damage number; a full daze meter BREAKS with a slow-motion beat
+//   FINISH     the last foe of a crew goes down in slow motion against one tall printed tear
+//   FEEDBACK   every hit stops the whole street for a beat (hit-stop, 30-140 ms by weight), leaves a mark whose size is
+//              its weight (art/comicFx.js) and throws up its damage number; a heavy one prints the two of you in two
+//              colours for two frames; a full daze meter BREAKS with a slow-motion beat
+//   THE CITY   steps back while you fight: a quarter less colour and a little darker, so the fighters stand out of it
 // CREWS are street gangs (original): they loiter at real places in the city and show on the radar; walk up and they
 // come for you. The phone's contacts also hand out jobs to clear a crew, and the story uses them.
 // The foes are drawn by the street's own people renderer (streetPeople.js), with a weapon and a bandana.
@@ -39,7 +43,7 @@ const SHOUTS = ['This is our block!', 'Wrong street, hero.', 'Get them!', 'You l
 const TELL = 0.28;                     // the glint shows this long before a blow lands
 const MAX_HP = 100;
 const YELLOW = new THREE.Color(1.0, 0.82, 0.15), RED = new THREE.Color(1.0, 0.16, 0.2);
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _k = new THREE.Vector3();
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _k = new THREE.Vector3(), _d = new THREE.Vector3();
 const ease = (t) => t * t * (3 - 2 * t);
 const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
@@ -75,6 +79,13 @@ export class StreetFight {
     this.info = null;
     this.group = new THREE.Group(); this.group.name = 'street-fight';
     view.scene.add(this.group);
+    studio.use(view.app);
+    // the city's step back (moodK): its brightness goes through the street's exposure, which the character light works
+    // against, so the people keep theirs; its colour through the grade's hold on the hues that are not the place's own
+    this.moodK = 0; this.quietOff = 0; this.moodAt = 0;
+    let ex = view.look.exposure;
+    Object.defineProperty(view.look, 'exposure', { enumerable: true, configurable: true, get: () => ex * (1 - 0.13 * (performance.now() - this.moodAt < 400 ? this.moodK : 0)), set: (v) => { ex = v; } });
+    this.struckT = 0; this.struckAt = -1; this.unstrike = null;
     const tex = starTexture();
     this.glints = Array.from({ length: 10 }, () => {
       const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: YELLOW, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
@@ -182,19 +193,24 @@ export class StreetFight {
     const wasDazed = th.state === 'dazed';
     if (wasDazed) dmg *= 1.5;
     th.hp -= dmg;
-    // the feedback: a white flash on the body where it lands (toward you), the number, a beat of hit-stop for blows
-    // that don't come through the sword (its own cuts set theirs: HumanSword.hit)
+    // the feedback: a mark on the body where it lands (toward you), the number, a beat of hit-stop for blows that don't
+    // come through the sword (its own cuts set theirs: HumanSword.hit)
     const big = mv.heavy || mv.finisher || mv.launch || counter || mv.chain;
     const at = _w.copy(th.pos).addScaledVector(dir || _v.set(0, 0, 0), -0.25); at.y = th.pos.y + th.height * 0.62;
-    this.impact(at, big ? 1.5 : mv.light || mv.gun ? 0.6 : 1.0, counter ? 0x9fe0ff : wasDazed ? 0xffd27a : 0xffffff);
-    if (!mv.gun && (big || !mv.light || Math.random() < 0.5)) this.comic.hit(at, { big }); // (not every jab: the page would fill up)
+    // the mark it leaves, by its weight. The last of a crew gets the big one, whatever felled him
+    const dead = th.hp <= 0, last = dead && th.crew.thugs.every((t) => t === th || !t.alive);
+    const rank = last ? 'ko' : dead || counter || mv.launch ? 'wedge' : big ? 'heavy' : 'light';
+    if (mv.gun && !dead) this.impact(at, 0.4);
+    else if (!mv.light || dead || Math.random() < 0.5) this.mark(at, rank, th, dir, counter); // (not every one of a flurry: the page would fill up)
+    if (rank !== 'light') this.strikeFrame(th);
+    if (mv.finisher && !dead) this.slow(0.4, 0.26); // (the end of the last cut is held where you can see it)
     this.fx('dmg', { th, n: Math.max(1, Math.round(dmg)), tone: counter ? 'counter' : wasDazed ? 'dazed' : big ? 'big' : mv.gun ? 'gun' : '' });
     if (mv.chain) this.hitStop(0.14);
     if (th.state !== 'dazed') th.daze += dmg * th.T.daze * (th.state === 'tired' ? 2 : 1) * (M && mine ? M.daze : 1) + (mv.finisher ? 0.08 : 0) + (mv.dazeAdd || 0);
     this.combo++; this.comboT = 2.4;
     audio.hit(mv.light ? 0.25 : mv.heavy || mv.finisher || counter ? 0.8 : 0.45);
     if (counter) { this.fx('counter'); this.slow(0.3, 0.22); this.view.walk.sword?.fx.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 3, { color: 0x7fd4ff, life: 0.4 }); }
-    if (th.hp <= 0) return this.knockOut(th, dir);
+    if (dead) return this.knockOut(th, dir, true);
     if (th.daze >= 1 && th.state !== 'dazed') {
       this.breakDaze(th);
       return;
@@ -204,6 +220,44 @@ export class StreetFight {
     if (th.state === 'charge') return;                       // ... and nothing stops a charge
     th.state = 'stagger'; th.t = 0;
     th.vel.copy(dir).setY(0).multiplyScalar(big ? 6.5 : mv.light ? 1.2 : 3);
+  }
+
+  // the printed mark, lying the way the blade was going (or the blow, when it was not the blade's)
+  mark(at, rank, th, dir, pale = false) {
+    const T = this.view.walk?.sword?.trail, along = _d.set(0, 0, 0);
+    if (T && this.view.walk.sword.act?.mv) along.subVectors(T.tip[0], T.tip[2]);
+    if (along.lengthSq() < 0.004 || along.lengthSq() > 9) along.copy(dir || along);
+    this.comic.hit(at, rank, this.view.camera, { along: along.normalize(), ground: th.pos.y, tint: pale, still: reduced() });
+  }
+  // two frames in two colours, you and the one you hit (comicFx.js struck): not for those who asked for less motion, and
+  // never twice inside half a second
+  strikeFrame(th) {
+    const now = performance.now() / 1000;
+    if (this.unstrike || now - this.struckAt < 0.5 || reduced()) return;
+    this.struckAt = now;
+    const foe = this.view.life?.people?.near?.slots.get(th.look)?.fig.scene, a = struck(this.view.walk?.ch?.vrm.scene, false), b = struck(foe, true);
+    this.unstrike = () => { a(); b(); }; this.struckN = 0; this.struckT = 0;
+  }
+  // before the first blow: the two-colour shaders and the lettering are made, and the squad sits for its pictures.
+  // Asked again while a fight is on, for a foe or a squad-mate who was still loading
+  prime() {
+    const W = this.view.walk, near = this.view.life?.people?.near;
+    if (!W?.ch) return;
+    const foe = near && [...near.slots.values()].find((s) => s.F && s.fig?.scene)?.fig, key = `${W.ch.key}|${W.squad.filter((m) => m.ch).length}`;
+    this.comic.warm();
+    this.madeFor ||= new Set();
+    const make = (o, k, id) => {
+      const r = this.view.app.renderer;
+      if (!o || this.madeFor.has(id) || !r.compileAsync) return;
+      this.madeFor.add(id);
+      const was = r.getRenderTarget(), back = struck(o, k);
+      try { r.setRenderTarget(this.view.app.post?.composer?.readBuffer || null); r.compileAsync(o, this.view.camera).catch(() => {}); } finally { r.setRenderTarget(was); back(); }
+    };
+    if (!reduced()) { make(W.ch.vrm.scene, false, W.ch.key); if (foe) make(foe.scene, true, foe.tpl); }
+    if (this.primed === key) return;
+    this.primed = key;
+    const S = W.sword, hide = S ? [S.mount, S.katana, S.gun] : [];
+    for (const m of [W.member, ...W.squad.filter((x) => x !== W.member)]) if (m?.ch) { studio.face(m, 'calm', m.ch === W.ch ? hide : []); studio.gash(m, m.ch === W.ch ? hide : []); }
   }
 
   // the daze meter fills: the foe BREAKS. A slow-motion beat, a gold shockwave, then the chain prompt
@@ -218,9 +272,9 @@ export class StreetFight {
     audio.blip(true);
   }
 
-  knockOut(th, dir) {
+  knockOut(th, dir, marked = false) {
     th.alive = false; th.state = 'down'; th.t = 0; th.hp = 0;
-    this.comic.ko(_k.copy(th.pos).setY(th.pos.y + th.height * 0.6));
+    if (!marked) this.mark(_k.copy(th.pos).setY(th.pos.y + th.height * 0.6), th.crew.thugs.every((t) => !t.alive) ? 'ko' : 'wedge', th, dir);
     th.vel.copy(dir || _v.set(0, 0, 0)).setY(0).multiplyScalar(5);
     if (this.lock === th) this.lock = null;
     if (this.chain?.th === th) this.chain = null;
@@ -349,9 +403,9 @@ export class StreetFight {
     // a benched squad member cuts in (or, with nobody on the bench, one of your phone's contacts)
     const W = this.view.walk, bench = (W?.squad || []).filter((m) => m !== W.member && !m.down);
     const sq = bench.length ? bench[(Math.random() * bench.length) | 0] : null;
-    const who = sq ? [sq.def.name, '', sq.col, sq.line, sq.thumb, sq.role]
-      : [['Kiko', '🛵', '#ff4fa3', 'Coming through!'], ['Rosa', '🚕', '#ffd23f', 'Need a lift? Ha!'], ['Vee', '🥋', '#7b5cff', 'My turn.'], ['The Fixer', '🎭', '#e8343f', 'Allow me.']][(Math.random() * 4) | 0];
-    this.fx('chain', { who: who[0], face: who[1], tone: who[2], line: who[3], img: who[4], role: who[5] });
+    const who = sq ? [sq.def.name, null, sq.col, sq.line, sq.thumb, sq.role]
+      : [['Kiko', 'Kiko', '#ff4fa3', 'Coming through!'], ['Rosa', 'Rosa', '#ffd23f', 'Need a lift? Ha!'], ['Vee', 'Vee', '#7b5cff', 'My turn.'], ['The Fixer', 'The Fixer', '#e8343f', 'Allow me.']][(Math.random() * 4) | 0];
+    this.fx('chain', { who: who[0], tone: who[2], line: who[3], role: who[5], m: sq, cast: who[1] });
     this.slow(0.12, 0.85);
     audio.blip(true);
     this.pending.push({ t: 0.5, run: () => {
@@ -362,7 +416,6 @@ export class StreetFight {
         this.damage(t, t === th ? 70 : 26, _w.set(t.pos.x - P.pos.x, 0, t.pos.z - P.pos.z).normalize(), { heavy: true, chain: true });
       }
       fxs?.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 8, { color: new THREE.Color(who[2]).getHex(), life: 0.6 });
-      this.fx('burst', { col: who[2] });
       audio.hit(1);
     } });
   }
@@ -401,7 +454,11 @@ export class StreetFight {
     if (this.slowT > 0) this.slowT -= real;
     if (this.stopT > 0) this.stopT -= real;
     this.updateImpacts(real);
-    this.comic.update(real);
+    this.comic.update(real, this.view.camera);
+    sword?.fx.setPrint(true); // (the swings in the same three inks as the marks: mech/swordFx.js)
+    // (counted in frames as well as time: a slow machine still shows it, a fast one does not miss it)
+    if (this.unstrike) { this.struckT += real; if (++this.struckN > 2 && this.struckT > 0.045) { this.unstrike(); this.unstrike = null; } }
+    this.mood(dt, real, P ? P.pos : car ? car.pos : null);
     this.counterT = Math.max(0, this.counterT - real);
     this.assistT = Math.max(0, this.assistT - real);
     this.graceT = Math.max(0, (this.graceT || 0) - dt);
@@ -470,6 +527,21 @@ export class StreetFight {
     });
     this.updateGlints(real);
     this.updateInfo(me);
+  }
+
+  // the city steps back while a fight is on near you, in 0.4 s, and comes forward again in as long
+  mood(dt, real, me) {
+    if (performance.now() - this.moodAt > 400) { this.moodK = 0; this.quietOff = 0; } // (you were away: up in the air, or aboard)
+    this.moodAt = performance.now();
+    const on = !!me && this.crews.some((c) => c.state === 'fight' && c.thugs.some((t) => t.alive && Math.hypot(t.pos.x - me.x, t.pos.z - me.z) < 20));
+    if (on && (this.primeT = (this.primeT || 0) - real) <= 0) { this.primeT = 1; this.prime(); }
+    this.moodK = THREE.MathUtils.clamp(this.moodK + (on ? real : -real) / 0.4, 0, 1);
+    const key = this.view.look.key;
+    if (!key) return;
+    // (the place's key is eased toward its own values once a frame, after this: the offset is taken off, and put back
+    // that much larger, so what the grade reads is exactly the place's hold plus ours)
+    const off = 0.24 * this.moodK;
+    key.quiet += off * Math.exp(dt * 1.8) - this.quietOff; this.quietOff = off;
   }
 
   // one foe's mind and body
@@ -664,6 +736,7 @@ export class StreetFight {
   markers() { return this.crews.filter((c) => c.state === 'idle' || c.state === 'fight').map((c) => ({ x: c.x, z: c.z, fight: c.state === 'fight', job: c.job })); }
 
   shift(dx, dz) {
+    this.comic.shift(dx, dz);
     for (const c of this.crews) { c.x -= dx; c.z -= dz; for (const t of c.thugs) { t.pos.x -= dx; t.pos.z -= dz; } }
   }
 }
