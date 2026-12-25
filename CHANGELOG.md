@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-25
+
 ### Added
 
 - Shibuya: a crowd at the Scramble. When the light goes green people cross from every side at once, each on their own way,
@@ -981,7 +983,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.0...v0.25.1
