@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lean } from '../lean.js';
 
 // DRIVING FEEDBACK: skid marks laid on the road when the tyres slide, puffs of tyre smoke, sparks when you scrape
 // a wall or crash, smoke from a damaged engine, and the car's own lights
@@ -9,6 +10,71 @@ import * as THREE from 'three';
 const MARKS = 600;   // skid quads kept (per world; the oldest are reused)
 const PUFFS = 120;
 const SPARKS = 90;
+
+// LIGHT TRAILS: past 60 km/h after dark a car's tail lamps draw a short red line behind them (where they were over the
+// last third of a second), yours and any other going that fast. One mesh for all of them, its ribbons turned to the camera.
+const TRAIL_T = 0.35, TRAIL_N = 9, TRAIL_LEN = 4.5; // (seconds, points a ribbon, and the most it reaches, m)
+const _p = new THREE.Vector3(), _d = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Vector3();
+class Trails {
+  constructor(scene, max) {
+    this.max = max;
+    this.on = new Map(); // car → { lines: [[x, y, z, age]…] a lamp, k: how strong }
+    const n = max * 2 * TRAIL_N * 2, g = new THREE.BufferGeometry(), idx = [];
+    this.pos = new Float32Array(n * 3); this.col = new Float32Array(n * 3);
+    for (let r = 0; r < max * 2; r++) for (let i = 0; i < TRAIL_N - 1; i++) { const a = (r * TRAIL_N + i) * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(idx);
+    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
+    this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = 3;
+    scene.add(this.mesh);
+  }
+  update(dt, cars, night, camera) {
+    if (night > 0.3) for (const c of cars) {
+      if (this.on.size >= this.max) break;
+      if (this.on.has(c) || !c.rig?.anchors?.brake || c.group.visible === false || Math.abs(c.speed) < 16.7 || c.group.position.distanceToSquared(camera.position) > 14400) continue;
+      this.on.set(c, { lines: c.rig.anchors.brake.slice(0, 2).map(() => []), k: 0 });
+    }
+    if (!this.on.size) { this.mesh.visible = false; return; }
+    let r = 0;
+    for (const [c, T] of this.on) {
+      const fast = night > 0.3 && c.speed > 15 && c.group.visible && c.group.parent;
+      T.k += ((fast ? THREE.MathUtils.smoothstep(c.speed, 15, 24) : 0) - T.k) * Math.min(1, dt * 6);
+      if (!c.group.parent || (!fast && T.k < 0.02)) { this.on.delete(c); continue; }
+      c.group.updateMatrixWorld();
+      T.lines.forEach((L, i) => {
+        _p.copy(c.rig.anchors.brake[i]).applyMatrix4(c.group.matrixWorld);
+        for (const q of L) q[3] += dt;
+        L.unshift([_p.x, _p.y, _p.z, 0]);
+        while (L.length > 2 && L[L.length - 1][3] > TRAIL_T) L.pop();
+        this.ribbon(r++, L, T.k, camera);
+      });
+    }
+    for (let i = r * TRAIL_N * 6; i < (this.used || 0) * TRAIL_N * 6; i++) this.pos[i] = 0; // (ribbons no longer used shrink to nothing)
+    this.used = r;
+    this.mesh.visible = r > 0;
+    this.mesh.geometry.attributes.position.needsUpdate = true; this.mesh.geometry.attributes.color.needsUpdate = true;
+  }
+  ribbon(r, L, k, camera) {
+    // the line cut into even steps by time
+    let j = 0, len = 0; _c.set(L[0][0], L[0][1], L[0][2]);
+    for (let i = 0; i < TRAIL_N; i++) {
+      const t = (i / (TRAIL_N - 1)) * Math.min(TRAIL_T, L[L.length - 1][3]);
+      while (j < L.length - 2 && L[j + 1][3] < t) j++;
+      const a = L[j], b = L[Math.min(j + 1, L.length - 1)], f = b[3] > a[3] ? Math.min(1, Math.max(0, (t - a[3]) / (b[3] - a[3]))) : 0;
+      _p.set(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f);
+      _d.subVectors(_p, _c); len += _d.length(); _c.copy(_p);
+      if (_d.lengthSq() < 1e-6) _d.set(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      _w.subVectors(camera.position, _p); const near = _w.length();
+      _w.cross(_d).normalize().multiplyScalar(0.032 * (1 - 0.7 * i / (TRAIL_N - 1)));
+      const u = Math.max(0, 1 - len / TRAIL_LEN), s = k * u * u * 0.6 * THREE.MathUtils.smoothstep(near, 2, 4.5), o = (r * TRAIL_N + i) * 6;
+      this.pos.set([_p.x - _w.x, _p.y - _w.y, _p.z - _w.z, _p.x + _w.x, _p.y + _w.y, _p.z + _w.z], o);
+      this.col.set([s, s * 0.09, s * 0.05, s, s * 0.09, s * 0.05], o);
+    }
+  }
+  shift(dx, dz) { for (const T of this.on.values()) for (const L of T.lines) for (const q of L) { q[0] -= dx; q[2] -= dz; } }
+  clear() { this.on.clear(); this.mesh.visible = false; }
+}
 
 function glowTexture(stops) {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -22,6 +88,7 @@ function glowTexture(stops) {
 export class DriveFx {
   constructor(scene) {
     this.scene = scene;
+    this.trails = new Trails(scene, lean() ? 6 : 24);
     // skid marks: MARKS quads, each two triangles, written in place; the alpha fades with age in the colour
     const g = new THREE.BufferGeometry();
     this.mPos = new Float32Array(MARKS * 4 * 3);
@@ -121,6 +188,7 @@ export class DriveFx {
     if (car.fx) { for (const m of [...car.fx.brake, ...car.fx.head, car.fx.pool]) m.material.opacity = 0; car.fx.pool.visible = false; }
     if (car.rig) for (const [k, m] of Object.entries(car.rig.lights)) m.emissiveIntensity = k === 'sign' ? 0.5 : 0;
     car.braking = false; car.slip = 0;
+    this.trails.clear();
   }
 
   // smoke puffs and sparks drift, fade and go
@@ -131,7 +199,7 @@ export class DriveFx {
       const a = Math.max(0, p.life / p.max);
       p.s.position.addScaledVector(p.v, dt);
       p.s.scale.setScalar((0.8 + (1 - a) * 3.2) * p.grow);
-      p.s.material.opacity = a * (p.dark ? 0.6 : 0.45);
+      p.s.material.opacity = a * (p.wet || (p.dark ? 0.6 : 0.45));
       if (p.life <= 0) p.s.visible = false;
     }
     for (const p of this.sparks) {
@@ -147,7 +215,7 @@ export class DriveFx {
   }
 
   // per frame for the player's car: night 0..1, ground(x, z) → height
-  update(dt, car, night, ground, camera, time = 0) {
+  update(dt, car, night, ground, camera, time = 0, wet = 0) {
     if (car.spec.boat) return this.age(dt); // (boats: no lamps, no tyres; spray is the water's)
     const fx = this.rig(car);
     this.lamps(car, night, dt, time);
@@ -184,6 +252,14 @@ export class DriveFx {
         if (!p || Math.hypot(x - p.x, z - p.z) > 0.25) this.last[k] = { x, y, z };
         if (Math.random() < slip * dt * 30) this.puff(x, y + 0.2, z, slip, 1, 1);
       } else this.last[k] = null;
+      // on a wet road the tyres throw up a low haze of spray that hangs behind the car
+      const v = Math.abs(car.speed);
+      if (wet > 0.35 && v > 6 && !car.air && Math.random() < Math.min(22, v * 0.9) * dt) {
+        const p = this.puff(x, y + 0.12, z, 0, 1, 0.28 + v * 0.008);
+        p.max = p.life = 0.45 + Math.random() * 0.25; p.wet = 0.1 + Math.min(0.1, v * 0.004);
+        p.s.material.color.setRGB(0.78, 0.84, 0.92).multiplyScalar(1 - 0.72 * night);
+        p.v.set(car.vel.x * 0.25 + (Math.random() - 0.5), 0.9 + v * 0.03, car.vel.z * 0.25 + (Math.random() - 0.5));
+      }
     });
     this.age(dt);
   }
@@ -215,10 +291,11 @@ export class DriveFx {
   puff(x, y, z, slip, tone = 1, grow = 1) {
     const p = this.puffs[this.pNext]; this.pNext = (this.pNext + 1) % PUFFS;
     p.max = p.life = (0.9 + Math.random() * 0.8 * slip) * (tone < 1 ? 1.6 : 1);
-    p.grow = grow; p.dark = tone < 1;
+    p.grow = grow; p.dark = tone < 1; p.wet = 0;
     p.s.material.color.setScalar(tone);
     p.s.position.set(x, y, z); p.s.visible = true;
     p.v.set((Math.random() - 0.5) * 1.2, (0.6 + Math.random() * 0.6) * (tone < 1 ? 2 : 1), (Math.random() - 0.5) * 1.2);
+    return p;
   }
 
   // the floating origin moved the world
@@ -227,6 +304,7 @@ export class DriveFx {
     for (let i = 0; i < P.length; i += 3) { P[i] -= dx; P[i + 2] -= dz; }
     this.marks.geometry.attributes.position.needsUpdate = true;
     for (const p of [...this.puffs, ...this.sparks]) { p.s.position.x -= dx; p.s.position.z -= dz; }
+    this.trails.shift(dx, dz);
     for (const l of this.last) if (l) { l.x -= dx; l.z -= dz; }
   }
 
@@ -234,5 +312,6 @@ export class DriveFx {
     this.mPos.fill(0); this.mCol.fill(0);
     this.marks.geometry.attributes.position.needsUpdate = true; this.marks.geometry.attributes.color.needsUpdate = true;
     this.last = [null, null];
+    this.trails.clear();
   }
 }
