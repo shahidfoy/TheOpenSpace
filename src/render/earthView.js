@@ -1323,7 +1323,7 @@ export class EarthView {
     const want = k > 0.05 && this.app.quality !== 'low' && this.app.quality !== 'mobile' && this.streetLevel;
     if (!this.lamps) {
       // a modest warm light under each head: enough to model people, cars and the wall behind, not to flood a deck
-      this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffb978, 0, 11, 2); l.visible = false; this.scene.add(l); return l; });
+      this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffa862, 0, 11, 2); l.visible = false; this.scene.add(l); return l; });
       this.lampAcc = 99;
       this.lampNear = [];
     }
@@ -1364,8 +1364,8 @@ export class EarthView {
         if (Math.hypot(p.x - n.x, p.z - n.z) > 0.5) p.set(n.x, n.y, n.z, 0); // fades in where it stands
       });
     }
-    for (const l of this.lamps) l.intensity += ((l.userData.want || 0) * 11 * k - l.intensity) * Math.min(1, dt * 2.5);
-    if (pools) pools.forEach((p, i) => { p.w += ((this.lampNear[i] ? 1 : 0) - p.w) * Math.min(1, dt * 2.5); });
+    for (const l of this.lamps) l.intensity += ((l.userData.want || 0) * 9 * k - l.intensity) * Math.min(1, dt * 2.5);
+    if (pools) pools.forEach((p, i) => { p.w += ((this.lampNear[i] ? 0.7 : 0) - p.w) * Math.min(1, dt * 2.5); });
   }
 
   // ---------------- flight
@@ -1547,8 +1547,8 @@ export class EarthView {
     this.sun.color.setRGB(1, 0.62, 0.38).lerp(_SUN_HI, THREE.MathUtils.smoothstep(L.y, 0.02, 0.4)).lerp(_SUN_T, low);
     // the fill: cyan-blue by day, violet at golden hour, bright grey under cloud, navy at night
     // (cyan-blue rather than lavender: the reference streets' shade reads ~(64, 96, 117) on asphalt)
-    const amb = this.streetAmb.setRGB(0.42, 0.54, 0.68).lerp(_C1.setRGB(0.47, 0.37, 0.45), gold).lerp(_C1.setRGB(0.64, 0.66, 0.72), flat).multiply(rgb(_C1, key.shade))
-      .lerp(rgb(_C1, key.fillN).lerp(_C2.setRGB(0.23, 0.22, 0.39), twi), THREE.MathUtils.smoothstep(night, 0.2, 1));
+    const amb = this.streetAmb.setRGB(0.42, 0.54, 0.68).lerp(_C1.setRGB(0.42, 0.355, 0.51), gold).lerp(_C1.setRGB(0.64, 0.66, 0.72), flat).multiply(rgb(_C1, key.shade))
+      .lerp(rgb(_C1, key.fillN).lerp(_C2.setRGB(0.21, 0.225, 0.41), twi), THREE.MathUtils.smoothstep(night, 0.2, 1));
     this.hemi.color.copy(_HEMI_SKY).lerp(_C1.copy(amb).multiplyScalar(1.6), warm);
     this.hemi.groundColor.copy(_HEMI_GND).lerp(_HEMI_GND_ST, warm);
     this.hemi.intensity *= 1 + 0.35 * warm * day;
@@ -1562,7 +1562,7 @@ export class EarthView {
     const fog = new THREE.Color().setRGB(0.62, 0.74, 0.9).lerp(new THREE.Color(0.25, 0.42, 0.8), thin).lerp(new THREE.Color(0.5, 0.53, 0.58), gloom).multiplyScalar(Math.max(0.02, day)).addScalar(wxNow.flash * 0.35);
     // (by day a cool pale blue-cyan, as the reference's distant towers ~(144, 184, 195); warm only at golden hour)
     const haze = new THREE.Color(0.55, 0.73, 0.86).lerp(_C1.setRGB(0.96, 0.66, 0.44), gold).lerp(_C1.setRGB(0.7, 0.72, 0.76), flat).multiply(rgb(_C1, key.haze)).multiplyScalar(Math.max(0.15, day))
-      .lerp(_C1.setRGB(0.035, 0.045, 0.095).lerp(rgb(_C2, key.hazeN), this.cityK).lerp(_C2.setRGB(0.38, 0.25, 0.47), twi * (1 - 0.7 * flat)), THREE.MathUtils.smoothstep(night, 0.3, 1));
+      .lerp(_C1.setRGB(0.035, 0.045, 0.095).lerp(rgb(_C2, key.hazeN), this.cityK).lerp(_C2.setRGB(0.3, 0.24, 0.48), twi * (1 - 0.7 * flat)), THREE.MathUtils.smoothstep(night, 0.3, 1));
     fog.lerp(haze, low * 0.9);
     skyCol.lerp(new THREE.Color(0.3, 0.58, 0.84).lerp(_C1.setRGB(0.4, 0.42, 0.46), flat), low); // a clear, slightly cyan anime blue overhead
     // what the post passes and the shaders do with it (main.js reads this.look; the toon materials read U)
@@ -1570,7 +1570,7 @@ export class EarthView {
     lk.exposure = THREE.MathUtils.lerp(1.05, 1.0 + 0.1 * flat + 0.04 * gold + 0.15 * night, low);
     // (white paint in full sun comes to about 1.4: by day only what is brighter than that glows, or the Scramble's
     // stripes and every white table top flood the picture with light)
-    lk.bloomT = THREE.MathUtils.lerp(1.5, 0.95, night); lk.bloomS = THREE.MathUtils.lerp(0.32, 0.5, night); // (and after dark only the lights themselves, with a small halo: a shop's vending machine was a white cloud)
+    lk.bloomT = THREE.MathUtils.lerp(1.5, 0.95, night); lk.bloomS = THREE.MathUtils.lerp(0.32, 0.45, night); lk.peak = low > 0.5 ? THREE.MathUtils.lerp(12, 2.4, night) : 64; // (and after dark only the lights themselves, with a small halo: a shop's vending machine was a white cloud)
     lk.warm = (1 + 0.8 * gold) * (1 - 0.7 * flat) * (1 - 0.5 * night);
     this.streetRim = 0.7 + 0.9 * gold - 0.55 * flat - 0.3 * night;
     let fogK = (1 / 160000) * Math.exp(-this.pos.y / 9000) + 1 / 4e6;
@@ -1580,7 +1580,7 @@ export class EarthView {
     // (down in them it starts 40 m off: about 10 % at 150 m, a third at 500, two thirds at 1.2 km, never quite all; see
     // haze() in osm/shading/common.js. From the air it opens out again, to see the city by)
     const hAgl = this.pos.y - (gh || 0), near = 1 - THREE.MathUtils.smoothstep(hAgl, 60, 500);
-    fogK = Math.max(fogK, (1 / THREE.MathUtils.lerp(2100 - 800 * flat - 500 * gold, 1080 - 380 * flat - 120 * gold, near)) * (1 - THREE.MathUtils.smoothstep(hAgl, 150, 3000)));
+    fogK = Math.max(fogK, (1 / THREE.MathUtils.lerp(2100 - 800 * flat - 500 * gold, 1080 - 380 * flat - 300 * gold, near)) * (1 - THREE.MathUtils.smoothstep(hAgl, 150, 3000)));
     // the imagined 2087 layer: the space elevator and the orbital ring
     const tmpP = { x: 0, z: 0 };
     this.future.update(dt, {
