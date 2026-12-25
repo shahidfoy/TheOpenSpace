@@ -441,7 +441,7 @@ export class Plateau {
       const b = Z.express.below(x - Z.group.position.x, z - Z.group.position.z, y - Z.off);
       if (b) return { y: b.y + Z.off, roof: b.roof == null ? null : b.roof + Z.off };
     }
-    return null;
+    return this.layer.cuts.below(x, z, y);
   }
   // the zone whose expressway runs near (lat, lon), and the place in its frame: { E, off, x, s }, or null
   expressNear(lat, lon, reach = 1700) {
@@ -453,7 +453,7 @@ export class Plateau {
     return null;
   }
   // is (lat, lon) over an expressway's open cut? (nothing of the map stands or lies there)
-  openCut(lat, lon) { const e = this.expressNear(lat, lon); return !!e && e.E.openPast(e.x, e.s, 0.4); }
+  openCut(lat, lon) { const e = this.expressNear(lat, lon); return !!e && e.E.openPast(e.x, e.s, 0.4) || this.layer.cuts.bare(lat, lon); }
   // every height the survey has something to stand or drive on at (lat, lon), in the scene: the ground, decks, the
   // expressway; null outside a zone
   // (way: for an expressway's own line; the streets under one never take its deck)

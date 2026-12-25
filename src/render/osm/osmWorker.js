@@ -5,6 +5,7 @@ import { railways } from './railWorker.js';
 import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
+import { cutOfTile, planned, inCut, inBore, table } from '../../data/cuts.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { PLATEAU_GAPS } from '../../data/plateauGaps.js';
 import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
@@ -339,7 +340,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
     // Eiffel Tower's legs are one part of four separate footprints) or of each polygon (Tokyo Tower's body comes
     // in a part that also holds buildings far off)
     // (a skip is a circle [x, z, r], or a PLATEAU zone's box [x0, z0, x1, z1, 'box']: its buildings come from PLATEAU)
-    const inSkip = (cx, cz) => skip.find((q) => (q[4] === 'box' ? cx > q[0] && cx < q[2] && cz > q[1] && cz < q[3] : (cx - q[0]) ** 2 + (cz - q[1]) ** 2 < q[2] * q[2]));
+    const inSkip = (cx, cz) => skip.find((q) => (q[6] ? q[6](cx, cz) : q[4] === 'box' ? cx > q[0] && cx < q[2] && cz > q[1] && cz < q[3] : (cx - q[0]) ** 2 + (cz - q[1]) ** 2 < q[2] * q[2]));
     // (the ground under it stays what it was, a built-up place with no trees on it: not the bare desert round old tombs)
     const leave = (q, ring) => {
       if (q[4] === 'box' || q[4] === 'bare' || +p.render_min_height > 0) return;
@@ -1588,7 +1589,7 @@ function roadCuts(lines, grid, outlines, S) {
 // Road ribbons, split to ≤ 16 m so they drape over the terrain. Each vertex carries its class, half width, lane
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
-function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = [], surveyed = []) {
+function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = [], surveyed = [], trench = null) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
   // the road always wins where they overlap (no z-fighting on the draped ribbons)
@@ -1624,6 +1625,14 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   // junction degrees from the raw vertices of every drivable line
   const deg = new Map(), key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
   const feats = [];
+  // (in a highway's cut a lane stands over the cut's floor, not over the street: no parapets on lanes that lie on it)
+  const sunk = (r, P, p) => {
+    if (trench && p.class === 'motorway') for (let i = 0; i < r.length; i++) {
+      const [s, c] = trench.at(P[i * 2], P[i * 2 + 1]), q = inCut(trench.C, s, c, 3) && planned(trench.C, s, c, !!p.ramp);
+      if (q) { const y = q[0] - table(trench.C.floor, s); r[i] = y < 0.4 ? 0 : y; }
+    }
+    return r;
+  };
   // pedestrian areas (station squares, shopping plazas; a landmark's own): [P (metres, flat), x0, z0, x1, z1]
   const plazas = squares.map((q) => [q.P, q.x0, q.z0, q.x1, q.z1]);
   const through = passTunnels(layer, k);
@@ -1634,6 +1643,16 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     if (through.has(f)) p = { ...p, brunnel: 'bridge', layer: 1 };
     // (a street mapped as a tunnel that isn't under the ground: the passage under a building. Drawn like the rest of it)
     if (spec && spec[1] === 0 && p.brunnel === 'tunnel' && !(p.layer < 0) && feat.type === 2 && feat.loadGeometry().every((line) => { let len = 0; for (let i = 1; i < line.length; i++) len += Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y) * k; const m = line[line.length >> 1], q = line[(line.length >> 1) - 1] || m; return len < 150 && inside(((m.x + q.x) / 2) * k, ((m.y + q.y) / 2) * k); })) p = { ...p, brunnel: undefined };
+    // (a highway in its cut (data/cuts.js): neither a tunnel nor a bridge there, a road on the cut's floor; and the avenues
+    // over it lie at the street's own height)
+    if (trench && spec && spec[1] === 0 && p.brunnel && feat.type === 2) {
+      const way = p.class === 'motorway', geom = feat.loadGeometry(), low = geom.map((line) => {
+        const all = line.map((q) => trench.at(q.x * k, q.y * k));
+        return way ? all.every(([s, c]) => inCut(trench.C, s, c, 4)) && (p.brunnel === 'tunnel' || !p.ramp || all.every(([s]) => s < 200)) : p.brunnel === 'bridge' && (p.layer || 0) < 2 && trench.C.cross.some(([a, b]) => all.every(([s]) => s > a && s < b));
+      });
+      const add = (q, G) => { if (!G.length) return; feats.push([q, spec, G]); for (const line of G) line.forEach((v, i) => { const kk = key(v.x, v.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); }); };
+      if (low.some((v) => v)) { add({ ...p, brunnel: '', layer: 0 }, geom.filter((_, i) => low[i])); if (p.brunnel !== 'tunnel') add(p, geom.filter((_, i) => !low[i])); continue; }
+    }
     if (!spec || p.brunnel === 'tunnel' || p.indoor) continue;
     // walkways on another level (station decks, footbridges, concourses not tagged as tunnels) aren't at street level
     if (spec[1] === 2 && ((p.level || 0) !== 0 || (p.layer || 0) !== 0)) continue;
@@ -1677,6 +1696,9 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     if (on) F[0] = { ...F[0], brunnel: 'bridge', layer: 1 };
   }
   ownWidth(feats, k);
+  // (four carriageways side by side between two walls: as wide as their real lanes)
+  if (trench) for (let f = feats.length - 1; f >= 0; f--) if (feats[f][0].class === 'motorway' && feats[f][2].length > 1) feats.splice(f, 1, ...feats[f][2].map((line) => [feats[f][0], feats[f][1], [line]]));
+  if (trench) for (const F of feats) if (F[0].class === 'motorway' && F[1][0] > 5.6 && F[2].flat().some((q) => { const [s, c] = trench.at(q.x * k, q.y * k); return inCut(trench.C, s, c, 2) && planned(trench.C, s, c, !!F[0].ramp); })) F[1] = [5.6, ...F[1].slice(1)];
   const inStreet = (p) => p.subclass === 'tram' || p.subclass === 'light_rail'; // (railways that may run in the street)
   if (dense || feats.some(([p]) => inStreet(p))) for (const [p, spec, geom] of feats) {
     if (spec[1] !== 0) continue;
@@ -2281,7 +2303,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       // v0: its first ribbon vertex; sw: sidewalk width each side (0: none drawn); jx: its junctions [along, reach
       // back, reach on, ...] (the dropped kerbs, for the shopfront clutter)
       // how far each point is raised (bridges, and the roads climbing onto them)
-      const pf = kd !== 2 && EL?.prof.get(fi + ':' + li), rp = pf?.f, rz = rp ? run.map(rp) : null, comp = pf ? pf.comp : -1;
+      const pf = kd !== 2 && EL?.prof.get(fi + ':' + li), rp = pf?.f, rz = rp ? sunk(run.map(rp), pts, p) : null, comp = pf ? pf.comp : -1;
       const up = rz ? rz.reduce((a, b) => Math.max(a, b), 0) : 0;
       const riseAt = (i) => (rz ? rz[i] : 0);
       let pv = kd === 1 && inStreet(p) ? pavedRun(pts, run, bridge, p) : null;
@@ -3553,6 +3575,9 @@ self.onmessage = async (e) => {
       if (L.plain && fx > -0.2 && fx < 1.2 && fy > -0.2 && fy < 1.2) quiet.push([fx * S, fy * S, L.plain]);
       if (L.deck && fx > -1 && fx < 2 && fy > -1 && fy < 2) hung.push([fx * S, fy * S, Math.sin((L.heading * Math.PI) / 180), Math.cos((L.heading * Math.PI) / 180), L.deck.half, L.deck.wide ?? 30, L.deck.climb && L.deck.cls, L.deck.span?.[0] ?? -L.deck.half, L.deck.span?.[1] ?? L.deck.half]);
     }
+    // (nothing of the map's stands over a highway's cut but where that is a tunnel: roadCut.js has its houses)
+    const cut = cutOfTile(x, y, S);
+    if (cut) skip.push([0, 0, 0, 0, 'bare', null, (X, Z) => { const [s, c] = cut.at(X, Z); return inCut(cut.C, s, c, 4) && !inBore(cut.C, s); }]);
     // PLATEAU zones over this tile: the zone draws its own buildings there
     const mercY = (lat) => { const s2 = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y; };
     for (const Z of PLATEAU_ZONES) {
@@ -3564,7 +3589,7 @@ self.onmessage = async (e) => {
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;
     const water = waterMask(vt.layers.water, S);
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box')) : null;
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), cut) : null;
     if (rd && B) { rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S); rd.meets = !!rd.cuts.meets; }
     if (rd) greenery([
       // (not the map's park layer: those are national parks and protected sites, the Grand Canyon or the desert round the

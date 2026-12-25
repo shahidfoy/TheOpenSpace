@@ -89,12 +89,13 @@ export class Landmarks {
     this.plain = glowMaterial(U, ramp); // (the same, unlit: overRoad.js's toll gates)
     this.plain.emissiveIntensity = 0;
     // (inside a PLATEAU zone the surveyed buildings stand there instead: their skins would not fit them)
-    this.items = LANDMARKS.filter((L) => !plateauAt(L.lat, L.lon)).map((L) => ({ L, g: null, mat: null, origin: null, t: 0 }));
+    this.items = LANDMARKS.filter((L) => !plateauAt(L.lat, L.lon)).map((L) => ({ L, g: null, mat: null, origin: null, t: 0 })).concat(layer.cuts.items());
     this.feed = null; // (made when the first landmark with a screen is)
   }
 
   // one drawn here instead, round the road as its tile has it (overRoad.js): again when the road has come out elsewhere
   drawn(it) {
+    if (it.L.cut) return this.layer.cuts.model(it); // (a highway's trench, and what stands over it: roadCut.js)
     const { L } = it, W = this.layer.roadsAt(L.lat, L.lon), foot = this.layer.view.groundHeight(L.lat, L.lon);
     if (!W || foot == null) return null;
     const sum = W.lines.reduce((s, q) => { if (!q.riseY || !/^(motorway|trunk)$/.test(q.cls)) return s; for (let i = 0; i < q.riseY.length; i++) if (Math.hypot(q.pts[i * 2] - W.x, q.pts[i * 2 + 1] - W.z) < 60) s += q.riseY[i] * (1 + i * 0.01); return s; }, foot);

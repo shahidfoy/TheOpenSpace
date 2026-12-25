@@ -8,6 +8,7 @@ import { FacadeKit } from './facadeKit.js';
 import { tierKit } from './kitTiers.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
+import { RoadCuts } from './roadCut.js';
 import { tollGate } from './overRoad.js';
 import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
@@ -203,6 +204,7 @@ export class OsmLayer {
     // the kerb kit (kerb stones, gutters, grates, rails): the gutter lies 8 mm over the road, so it's pulled forward
     this.kitMat = kerbMaterial(this.U, ramp);
     this.props = new StreetProps(this.U, ramp);
+    this.cuts = new RoadCuts(this); // the highways that run in a trench under the streets
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;
     this.plateau = new Plateau(this);
@@ -466,6 +468,7 @@ export class OsmLayer {
     if (info.hour != null) this.U.uShut.value = SHUT.v = shutShare(info.hour); // (the shops' hours)
     if (info.wet != null) this.U.uWet.value = info.wet;
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
+    this.cuts.update();
     this.landmarks.update(dt, info.lat, info.lon, night, info.hour);
     this.plateau.update(dt, info.lat, info.lon, info.hour);
     this.rail.update(dt, info, camPos);
@@ -1018,7 +1021,7 @@ export class OsmLayer {
     t.posts.set(key, (out = []));
     const th = t.mesh.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = t.mesh.position.x, oz = t.mesh.position.z, S = t.S || this.tileSize(t.y);
     // (none in a surveyed zone, where the map's furniture and columns aren't drawn: they'd be invisible walls)
-    const zoned = tileInZone(t.x, t.y) ? (lx, lz) => { const la = latOfRow(t.y + lz / S), lo = lonOfCol(t.x + lx / S); return !!this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo); } : () => false;
+    const zoned = tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (lx, lz) => { const la = latOfRow(t.y + lz / S), lo = lonOfCol(t.x + lx / S); return !!this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo); } : () => false;
     for (const q of list) {
       const pier = q < 0, i = pier ? -1 - q : q, lx = pier ? piers[i] : items[i + 1], lz = pier ? piers[i + 1] : items[i + 2];
       if (pier && (t.data.rd.lines[piers[i + 3]]?.riseY?.[piers[i + 4]] || 0) < 4) continue; // a bridge kept low: no room under it, no column
@@ -1174,7 +1177,7 @@ export class OsmLayer {
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
     const props = yield* this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
     yield;
-    if (tileInZone(t.x, t.y)) yield* this.cutProps(t, props, S);
+    if (tileInZone(t.x, t.y) || this.cuts.of(t, S)) yield* this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
     gpuOnlyAll(props); // (its wires)
     if (streetKit()) tierKit(props);
@@ -1208,7 +1211,7 @@ export class OsmLayer {
         if (cut) o.instanceMatrix.needsUpdate = true;
       } else if ((o.isMesh || o.isLineSegments) && o.geometry?.attributes?.position && o.geometry.attributes.position.count > 64) {
         // (a merged mesh or the wires: cut by triangle or segment)
-        yield* cutZone(o.geometry, t, S, (la, lo) => this.plateau.surveyed(la, lo), null, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), o.isLineSegments ? 2 : 3);
+        yield* cutZone(o.geometry, t, S, (la, lo) => this.plateau.surveyed(la, lo) || this.cuts.bare(la, lo), null, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), o.isLineSegments ? 2 : 3);
       } else if ((o.isMesh || o.isSprite || o.isLine) && o !== props) {
         p.set(0, 0, 0).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
         if (this.plateau.surveyed(latOfRow(t.y + p.z / S), lonOfCol(t.x + p.x / S))) o.visible = false;
@@ -1464,6 +1467,7 @@ export class OsmLayer {
             if (Math.abs(d) < 0.12 || Math.abs(d) > (/^(motorway|trunk)/.test(L.cls) ? 30 : 12)) break;
             // (the lower of the two comes up to the higher, whichever was built first: one tile knows of a bridge just past
             // the edge, the other only of the road's flat end, and the highway was at times pulled down on to the street)
+            if (this.cuts.holds(t, S, x, z)) break;
             if (d < -0.6 && L.riseY && Q.riseY && (n.lifts || 0) < 2) { lift = true; break; }
             if (L.riseY) todo.push({ L, x, z, d });
             else if (!n.stitched) { n.stitched = true; n.hz = -1; } // (ours lies on the street: the neighbour comes down to it)
@@ -1936,9 +1940,11 @@ export class OsmLayer {
       if (tileInZone(t.x, t.y)) this.meetZone(t, rd, pos, S);
       yield;
       this.stitch(t, rd, pos, S);
+      const inCut = this.cuts.lay(t, rd, pos, S);
       rd.placed = true;
       yield;
       yield* this.setAprons(t, rd, pos, S);
+      inCut?.();
       yield;
       this.clearDecks(rd);
       yield;
@@ -1989,7 +1995,7 @@ export class OsmLayer {
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)
-      kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) ? (x, z) => this.plateau.surveyed(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) || this.plateau.openCut(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) : null } : null;
+      kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (x, z) => this.plateau.surveyed(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) || this.plateau.openCut(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) : null } : null;
     }
     yield;
     if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); }
