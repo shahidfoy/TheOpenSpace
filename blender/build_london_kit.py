@@ -213,6 +213,7 @@ def lantern(p, x, y, z, s=1.0):
 
 
 # ================================================================ the pieces
+@piece('lamp_b')  # (the same lamp with a softer light: src/data/stretch/london.js)
 @piece('lamp')
 def lamp(p):
     """the street's lamp: a turned iron post with a gold band, a big lantern, two baskets under it"""
@@ -347,11 +348,11 @@ def barrow_flowers(p):
     for k in range(8):
         x, y, z = -0.72 + (k % 4) * 0.48, (-0.28, 0.18)[k // 4], (0.83, 0.98)[k // 4]
         pot(p, x, y, z, 0.15, 0.26, (STEEL, '#6f8f8b')[k % 2])
-        leaves(p, x, y, z + 0.4, 0.21, 20 + k, sets[k], 10, 0.85, size=1.3)
+        leaves(p, x, y, z + 0.4, 0.21, 20 + k, sets[k], 8, 0.85, size=1.4)
     for i, x in enumerate((-0.62, -0.18, 0.3, 0.72)):  # buckets on the ground before it
         y = -0.8 - 0.05 * (i % 2)
         pot(p, x, y, 0, 0.16, 0.32, (STEEL, '#54706c', STEEL, OXBLOOD)[i])
-        leaves(p, x, y, 0.5, 0.22, 40 + i, sets[(i * 3 + 1) % 8], 10, 0.9, size=1.3)
+        leaves(p, x, y, 0.5, 0.22, 40 + i, sets[(i * 3 + 1) % 8], 8, 0.9, size=1.4)
     p.print('tag_a', 0.24, 0.13, (0.05, -0.545, 1.0), (-10, 0, 0))
 
 
@@ -366,10 +367,10 @@ def barrow_fruit(p):
         for s in (-1, 1):
             p.box(OAK, (0.45, 0.025, 0.14), (0, s * 0.21, 0), 0.005)
             p.box(OAK_D, (0.025, 0.42, 0.14), (s * 0.215, 0, 0), 0.005)
-        p.box(cols[k], (0.4, 0.37, 0.09), (0, 0, 0.0), 0.03)
-        for i in range(0 if p.lo else 20):
+        p.box(cols[k], (0.4, 0.37, 0.09), (0, 0, 0.0), 0)
+        for i in range(0 if p.lo else 11):
             f = 0.88 + R.random() * 0.2
-            p.lathe(tuple(min(1, q * f) for q in rgb(cols[k])), [(0.046, 0), (0.034, 0.032), (0, 0.045)], ((i % 5 - 2) * 0.078 + R.random() * 0.012, (i // 5 - 1.5) * 0.088, 0.075 + 0.02 * R.random()), 6)
+            p.lathe(tuple(min(1, q * f) for q in rgb(cols[k])), [(0.056, 0), (0.042, 0.038), (0, 0.054)], ((i % 4 - 1.5) * 0.098 + R.random() * 0.012, (i // 4 - 1) * 0.115, 0.07 + 0.02 * R.random()), 5)
         p.print(('tag_a', 'tag_b', 'tag_c')[k % 3], 0.2, 0.1, (0.04, -0.2, 0.16), (-14, 0, 0), fine=k % 2 == 0)
     p.at()
     for i, x in enumerate((-0.6, 0.0, 0.58)):  # and full crates below
