@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { nightSign } from './signLight.js';
 
 // THE 109: what is on the silver cylinder at the top of the Scramble's west street. The survey has its shape; its name
 // round the crown, the poster hung down its front, the slot windows and the pink sign over the door are put on here, in
@@ -6,6 +7,8 @@ import * as THREE from 'three';
 // the week (scripts/posters/shoot.js).
 const C = [-134.9, -7.3], R = 5.95, FRONT = Math.atan2(7.3, 134.9); // its middle, a little over its radius, and the way it faces: the crossing
 const BASE = 16.2;
+// what its door sign throws on the street (nightLights.js), in the square's metres
+export const LIGHTS_109 = [{ x: C[0] + Math.cos(FRONT) * 9, y: BASE + 4, z: C[1] + Math.sin(FRONT) * 9, color: new THREE.Color('#ff3f9e'), k: 0.9, r: 17 }];
 
 function canvas(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
 // a panel bent round the cylinder: from angle a0 to a1 (as you face it, left to right), y0 to y1
@@ -16,7 +19,7 @@ function band(a0, a1, y0, y1, r = R, n = 24) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
   return g;
 }
-const mesh = (g, map, opts = {}) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, ...opts })); m.frustumCulled = false; return m; };
+const mesh = (g, map, opts = {}, keep = 0.5, tube = 0) => { const m = new THREE.Mesh(g, nightSign(new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, ...opts }), keep, tube)); m.frustumCulled = false; return m; };
 
 export function tower109(U) {
   const G = new THREE.Group(); G.name = 'tower-109';
@@ -28,7 +31,7 @@ export function tower109(U) {
     [...'SHIBUYA'].forEach((c, i) => { const x = w / 2 + (i - 3) * 92, y = 74 + (i - 3) ** 2 * 3.2; g.strokeText(c, x, y); g.fillText(c, x, y); });
     g.font = 'italic 900 350px "Arial Black", "Segoe UI", sans-serif'; g.lineWidth = 26; g.strokeStyle = '#ffffff'; g.strokeText('109', w / 2 - 14, 326, 900); g.fillStyle = '#8f1712'; g.fillText('109', w / 2 - 6, 334, 900); g.fillStyle = red; g.fillText('109', w / 2 - 14, 326, 900);
   });
-  const top = mesh(band(-0.92, 0.92, 58.6, 65.4, R + 0.12), crown, { transparent: true });
+  const top = mesh(band(-0.92, 0.92, 58.6, 65.4, R + 0.12), crown, { transparent: true }, 0.5, 1.5); // (its white outline is the tube)
   G.add(top);
   // the ring lines of its panels are the survey's; the poster, two thirds of the way up
   const bill = mesh(band(-0.66, 0.66, 42.5, 57, R + 0.08), null, { color: 0xd9dbdd }), M = bill.material;
@@ -39,10 +42,8 @@ export function tower109(U) {
     up = day;
     new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}plateau/shibuya/posters/${day}.webp`, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; M.map?.dispose(); M.map = t; M.needsUpdate = true; });
   };
-  // (lit from below at night, not a lamp itself: at full white the bloom swallowed it)
-  const signs = [top.material];
+  // (lit from below at night, not a lamp itself: at full white the bloom swallowed it. signLight.js holds it back)
   let seen = 0; bill.onBeforeRender = () => {
-    const n = U?.uNight?.value ?? 0; M.color.setScalar(1 - 0.62 * n); for (const s of signs) s.color.setScalar(1 - 0.4 * n);
     if (performance.now() > seen) { seen = performance.now() + 60000; hang(); }
   };
   G.add(bill);
@@ -53,9 +54,10 @@ export function tower109(U) {
   const door = canvas(1024, 256, (g, w, h) => {
     const l = g.createLinearGradient(0, 0, w, 0); l.addColorStop(0, '#ff4f9a'); l.addColorStop(1, '#c03bd0'); g.fillStyle = l; g.fillRect(0, 0, w, h);
     g.fillStyle = 'rgba(255,255,255,0.18)'; for (let x = 0; x < w; x += 48) g.fillRect(x, 0, 20, h);
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.font = 'italic 900 170px "Arial Black", sans-serif'; g.fillText('109', w / 2, 112); g.font = '800 40px "Segoe UI", sans-serif'; g.fillText('SHIBUYA', w / 2, 220);
+    g.strokeStyle = '#ffffff'; g.lineWidth = 7; g.strokeRect(14, 14, w - 28, h - 28); // (the tube round it)
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#f4efe2'; g.font = 'italic 900 170px "Arial Black", sans-serif'; g.fillText('109', w / 2, 112); g.font = '800 40px "Segoe UI", sans-serif'; g.fillText('SHIBUYA', w / 2, 220);
   });
-  const over = mesh(band(-0.85, 0.85, BASE + 4.2, BASE + 7, R + 0.25), door);
-  signs.push(over.material); G.add(over);
+  const over = mesh(band(-0.85, 0.85, BASE + 4.2, BASE + 7, R + 0.25), door, {}, 0.5, 1.7);
+  G.add(over);
   return G;
 }

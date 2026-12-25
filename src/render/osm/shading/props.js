@@ -206,7 +206,7 @@ export function glowMaterial(U, ramp) {
   return bind(m, U, (sh) => {
     vertexPatch(sh);
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`)
-      .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor.rgb;');
+      .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * signGlow(vColor.rgb);');
   });
 }
 // THIN THINGS SEEN FROM FAR OFF (a bridge's hangers and cables): under a pixel wide they break up into dots, so each is
