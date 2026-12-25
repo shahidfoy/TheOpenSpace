@@ -72,7 +72,7 @@ const LEAF_COLOR = /* glsl */ `
     if ( gIsLeaf > 0.5 && kind < 7.5 ) {
       float warm = ( vLeaf.b - 0.5 ) * 0.7 + ( vPlant - 0.5 ) * 0.9;
       diffuseColor.rgb *= vec3( 1.0 + 0.24 * warm, 1.0 + 0.05 * warm, 1.0 - 0.34 * warm );
-      diffuseColor.rgb = mix( diffuseColor.rgb, vec3( lum ) * vec3( 0.95, 1.05, 0.95 ), 0.08 ) * 1.28;
+      diffuseColor.rgb = mix( diffuseColor.rgb, vec3( lum ) * vec3( 0.95, 1.05, 0.95 ), kind < 1.5 ? 0.26 : 0.14 ) * 1.28;
       float turn = smoothstep( 0.0, 0.3, uSeason.x * 1.25 - vPlant * 0.75 - ( 1.0 - vLeaf.r ) * 0.2 - vLeaf.b * 0.15 );
       vec3 gold = kind < 1.5 ? vec3( 0.0 ) : kind < 2.5 ? mix( vec3( 3.3, 1.15, 0.30 ), vec3( 2.6, 1.5, 0.36 ), vLeaf.b ) // zelkova, oak: russet to amber
         : kind < 3.5 ? vec3( 2.7, 1.72, 0.20 )                                   // ginkgo: clear yellow
@@ -113,7 +113,7 @@ ${LEAF_COLOR}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
   float open_ = smoothstep( 0.1, 0.85, gOpen );
   reflectedLight.indirectDiffuse *= mix( vec3( 0.68, 0.86, 1.04 ), vec3( 1.06, 1.04, 0.96 ), open_ );
-  reflectedLight.indirectDiffuse += ( diffuseColor.rgb * 0.6 + dot( diffuseColor.rgb, vec3( 0.12, 0.23, 0.05 ) ) ) * vec3( 0.19, 0.17, 0.38 ) * uNight * mix( 0.45, 1.0, gIsLeaf ) * ( 0.35 + 0.65 * open_ ) * ( 0.75 + 0.25 * normal.y );`)
+  reflectedLight.indirectDiffuse += ( diffuseColor.rgb * vec3( 0.8, 1.25, 0.8 ) + dot( diffuseColor.rgb, vec3( 0.08, 0.15, 0.03 ) ) ) * vec3( 0.19, 0.17, 0.38 ) * uNight * mix( 0.45, 1.0, gIsLeaf ) * ( 0.35 + 0.65 * open_ ) * ( 0.75 + 0.25 * normal.y );`)
       // (marked for the ink pass, post.js: a line round every leaf made a crown a black scribble. 1.5: whole leaf; less
       // than 1: a leaf's edge, let through by the multisampling)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (gl_FragColor.a > 0.98) gl_FragColor.a = 1.5;');
@@ -156,6 +156,11 @@ void ivyClear(inout vec3 p) {
     p.x += slip;
     return;
   }
+  // (each plant its own: a third of the piers bare, the rest grown to different heights and thinning toward the top;
+  // evenly up every one they were a row of green posts)
+  float pr = fract(sin(dot(vec2(floor(u + 0.5), H + aWall2.w), vec2(41.3, 17.9))) * 9187.3), up = fract(pr * 7.31);
+  float grown = pr < 0.34 ? 0.0 : (y - aWall2.z) / (sy * mix(3.0, 9.5, up * up));
+  float taper = pr < 0.34 ? 0.0 : (1.0 - smoothstep(0.55, 1.0, grown + 0.22 * sin(aCard.x * 9.0 + pr * 6.0) * grown));
   float d = max(dy, pier - abs(off) * bw), move = 0.0, tall = 1.0;
   if (dy < half_ * 0.6 && pier > 0.15) { // beside or over a window: gathered in onto the pier
     float o2 = off * 2.0 * max(pier - 0.3, 0.05) / bw;
@@ -166,8 +171,9 @@ void ivyClear(inout vec3 p) {
     d = max(dy, corner != 0.0 ? pier * 0.5 : pier - abs(o2) * bw);
   }
   float k = clamp((d + 0.1) / half_, 0.0, 1.0);
+  k *= pier > 0.15 ? taper : 1.0;
   k = k < 0.25 ? 0.0 : k;
-  p.xy = aCard.xy + (p.xy - aCard.xy) * vec2(k, k * tall); p.z *= mix(0.6, 1.0, k);
+  p.xy = aCard.xy + (p.xy - aCard.xy) * vec2(k, k * tall); p.z *= k > 0.0 ? mix(0.6, 1.0, k) : 0.0; // (gone altogether: left its depth, it was a speck on the wall)
   p.x += move + slip;
 }
 `;

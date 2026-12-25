@@ -337,6 +337,35 @@ function bush(o) {
     B.tone = 1;
   };
 }
+// a piece of clipped kerbside hedge, 1.2 m along x and 0.6 m deep, set end to end down a bed (shibuyaGreen.js): flat
+// leafy faces with a soft top edge, a few shoots grown out since it was cut, its foot in shade; flowers: winter pansies
+// planted along both its sides
+function hedgeRun(flowers) {
+  return (B, R, far) => {
+    const L = 0.6, W = 0.27, H = 0.68, n = far ? 14 : 108, set = [0, 0, 0];
+    // its body: a solid block of shaded leaves (the thick middle of the ivy's picture, all leaf and no gaps), so that no
+    // daylight shows through it however thin the leaves lie over it
+    for (const [o, a, b, N, na] of [[[-L, 0, W], [2 * L, 0, 0], [0, H, 0], [0, 0.3, 1], 4], [[L, 0, -W], [-2 * L, 0, 0], [0, H, 0], [0, 0.3, -1], 4], [[-L, H, W], [2 * L, 0, 0], [0, 0, -2 * W], [0, 1, 0], 4], [[L, 0, W], [0, 0, -2 * W], [0, H, 0], [1, 0.3, 0], 2], [[-L, 0, -W], [0, 0, 2 * W], [0, H, 0], [-1, 0.3, 0], 2]]) for (let k = 0; k < na; k++) {
+      B.next(SLOT.ivy);
+      const q = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([s, t]) => {
+        const f = (k + s) / na, p = V3(o[0] + a[0] * f + b[0] * t, o[1] + a[1] * f + b[1] * t, o[2] + a[2] * f + b[2] * t).multiplyScalar(0.94);
+        B.tone = 0.16 + 0.34 * (p.y / H);
+        const [u, v] = slotUV(SLOT.ivy, 0.26 + 0.48 * s, 0.24 + 0.5 * t);
+        return B.vert(p, V3(...N).normalize(), u, v, 0.05);
+      });
+      B.tri(q[0], q[1], q[2]); B.tri(q[0], q[2], q[3]);
+    }
+    for (let k = 0; k < n; k++) {
+      const side = [0, 1, -1][k % 3], i = set[k % 3]++, u = ((i + 0.2 + 0.6 * R()) / Math.ceil(n / 3)) * 2 - 1, v = (i * 0.618034 + R() * 0.15) % 1; // (evenly over each face)
+      const y = side ? H * (0.1 + 0.84 * v) : H * (0.97 + 0.03 * Math.sin(u * 5)), p = V3(u * L * 0.97, y, side ? side * W : (v * 2 - 1) * W * 0.85);
+      const N = V3(0, side ? 0.3 + 0.7 * (y / H) ** 3 : 1, side || (v * 2 - 1) * 0.5).normalize(), shoot = !far && !side && R() < 0.2;
+      B.tone = side ? 0.36 + 0.5 * (y / H) : 0.92 + 0.08 * R();
+      B.card(p.add(V3(0, shoot ? 0.05 : 0, 0)), N.clone().addScaledVector(dirOf(R), shoot ? 0.7 : 0.32).normalize(), (far ? 0.42 : 0.24) * (0.8 + R() * 0.4), k % 4 === 0 ? SLOT.hedge : SLOT.small, R() * 6.28, N, 0.92, 0.25);
+    }
+    if (flowers && !far) for (let k = 0; k < 10; k++) { const s = k % 2 ? 1 : -1, N = V3(0, 0.8, s * 0.6).normalize(); B.tone = 0.95; B.card(V3((k / 9 * 2 - 1) * L * 0.92, 0.15 + R() * 0.06, s * (W + 0.03)), N.clone().addScaledVector(dirOf(R), 0.25).normalize(), 0.2 + R() * 0.07, SLOT.flowers, R() * 6.28, N, 0.8, 0.2); }
+    B.tone = 1;
+  };
+}
 function grass(B, R, far) {
   const n = far ? 3 : 10;
   for (let k = 0; k < n; k++) {
@@ -390,6 +419,8 @@ const RECIPES = {
   cactus,
   scrub: bush({ h: 1.3, slot: SLOT.hedge, slot2: SLOT.fern, w: 0.75 }),
   shrub: bush({ h: 1.2, slot: SLOT.hedge, w: 0.62, box: true }),
+  hedge_run: hedgeRun(false),
+  hedge_bloom: hedgeRun(true),
   grass,
   // (blender/build_street.py planter, planter_long, plants, plant_tall, styro_garden: the same places)
   pot_box: potted([[-0.26, 0.60, 0, 0.23], [0.04, 0.68, 0, 0.27], [0.3, 0.60, 0, 0.21]], { flowers: 0.35, trail: 0.6 }),

@@ -51,7 +51,7 @@ export class Minimap {
     g.clearRect(0, 0, W, W);
     // buildings first: flat ink blocks. The streets go over them, or a station built across a road swallows it
     g.fillStyle = INK;
-    for (const b of ev.osm.collidersNear(me.x, me.z, r * 1.5, this.cols)) { trace(b.poly); g.closePath(); g.fill(); }
+    for (const b of ev.osm.collidersNear(me.x, me.z, r * 1.5, this.cols)) { if (b.green) continue; trace(b.poly); g.closePath(); g.fill(); }
     // streets: paper ribbons at their real widths, back lanes a step greyer so the main ones lead the eye
     g.lineCap = 'round'; g.lineJoin = 'round';
     const near = ev.osm.roads(1.5).filter((q) => { const P = q.pts; for (let i = 0; i < P.length; i += 8) if (Math.abs(P[i] - me.x) < r * 1.5 && Math.abs(P[i + 1] - me.z) < r * 1.5) return true; return false; });

@@ -20,6 +20,8 @@ export const SPECIES = {
   tropical: { h: 11, kind: 'tree' }, acacia: { h: 8, kind: 'tree' }, bamboo: { h: 9, kind: 'tree' },
   cactus: { h: 6, kind: 'shrub' }, scrub: { h: 1.3, kind: 'shrub' }, shrub: { h: 1.2, kind: 'shrub' },
   grass: { h: 0.7, kind: 'grass' }, flowering: { h: 1.1, kind: 'shrub' },
+  // a metre or so of clipped hedge for a kerbside bed (shibuyaGreen.js)
+  hedge_run: { pot: true, kind: 'shrub' }, hedge_bloom: { pot: true, kind: 'shrub' },
   // what grows in the street kit's boxes and pots: drawn at the size it was built, on the kit piece (streetProps.js)
   pot_box: { pot: true, kind: 'shrub' }, pot_long: { pot: true, kind: 'shrub' }, pot_door: { pot: true, kind: 'shrub' }, pot_tall: { pot: true, kind: 'shrub' }, pot_styro: { pot: true, kind: 'shrub' },
 };
