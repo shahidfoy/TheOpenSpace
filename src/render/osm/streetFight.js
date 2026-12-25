@@ -298,7 +298,7 @@ export class StreetFight {
       this.S.wallet.credits += crew.reward;
       if (E) E.earned = (E.earned || 0) + crew.reward;
       emit('changed');
-      setTimeout(() => this.fx('stamp', { text: `CREW DOWN · +${crew.reward}`, sub: `${crew.style.name} cleared off ${crew.place || 'the block'}` }), 700);
+      setTimeout(() => this.fx('stamp', { text: `CREW DOWN · +${crew.reward}`, sub: `${crew.style.name} cleared off ${crew.place || 'the block'}` }), 1500); // (once the blow's own word has gone: they lay over each other)
     }
     this.view.life?.cheer?.(last.pos.x, last.pos.z, 45);
     crew.onClear?.();

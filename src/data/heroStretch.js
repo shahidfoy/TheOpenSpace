@@ -61,7 +61,7 @@ export const PLACES = [
   // ---- Hachiko's square: the low building's blank sides, somewhere to sit by the dog
   ['postboard', 29.0, 40.2, 188.5], ['vend_pair', 32.2, 39.25, 188.5], ['shutter_a', 35.61, 39.28, 188.1], ['pipes', 37.81, 38.96, 188.1], ['meters', 39.0, 38.75, 188.5],
   ['ac_stack', 27.12, 42.0, 264.5], ['shutter_b', 27.45, 45.2, 275], ['phone_box', 27.05, 48.9, 264.5],
-  ['pipes', 31.0, 52.73, 8.5], ['crates', 34.6, 52.55, 8.5], ['postboard', 36.8, 51.86, 8.1], ['vend_pair', 39.9, 51.85, 8.5],
+  ['crates', 34.6, 52.55, 8.5], ['postboard', 36.8, 51.86, 8.1], ['vend_pair', 39.9, 51.85, 8.5],
   ['planter', 28.4, 28.6, 20], ['bench', 30.2, 28.0, 20], ['planter', 32.0, 27.4, 20], ['bench', 30.5, 29.1, 200], ['planter', 32.4, 28.7, 20], ['bins', 34.6, 27.2, 20],
   ['bench', 15.6, 46.6, 285], ['bench', 15.6, 51.4, 255], ['guide', 16.6, 41.0, 330], ['planter', 15.0, 54.6, 0],
   ['lamp', 31.6, 14.9, 180], ['lamp', 10.0, 25.4, 250], ['lamp', 2.0, 51.6, 254], ['busstop', 44.4, 15.1, 180],

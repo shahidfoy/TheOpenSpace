@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-25
+
 ### Added
 
 - Shibuya: the way from Hachiko to the 109 is furnished by hand: street lamps with banners, a bus shelter, a ramen cart,
@@ -1009,7 +1011,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.1...v0.25.2
