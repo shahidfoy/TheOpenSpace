@@ -4,7 +4,7 @@ import { foliageAtlas } from '../veg/atlas.js';
 
 // THE WORLD'S VEGETATION: which plant grows where, and the plants themselves.
 //
-// Species (built at start-up from bark tubes and painted leaf cards: src/render/veg) are picked per plant from
+// Species (built at start-up from bark tubes and leaf cards: src/render/veg) are picked per plant from
 // where it stands: the climate of its latitude and longitude (tropics, deserts, the Mediterranean, temperate and
 // boreal forest, Japan and East Asia), its height above the sea against the local tree line (firs and pines up the
 // mountains, nothing above the line), and what placed it (a street tree, a park, a wood, the wild ground read from
@@ -14,12 +14,14 @@ import { foliageAtlas } from '../veg/atlas.js';
 // h: the plant's usual height in metres (each one varies ±25 %); kind: tree, shrub or grass
 export const SPECIES = {
   oak: { h: 11, kind: 'tree' }, zelkova: { h: 10, kind: 'tree' }, ginkgo: { h: 12, kind: 'tree' },
-  birch: { h: 12, kind: 'tree' }, maple_jp: { h: 6, kind: 'tree' }, cherry_bloom: { h: 7, kind: 'tree' },
+  plane: { h: 14, kind: 'tree' }, birch: { h: 12, kind: 'tree' }, maple_jp: { h: 6, kind: 'tree' }, cherry_bloom: { h: 7, kind: 'tree' },
   cherry_leaf: { h: 7, kind: 'tree' }, pine_jp: { h: 8, kind: 'tree' }, fir: { h: 16, kind: 'tree' },
   cypress: { h: 12, kind: 'tree' }, olive: { h: 6, kind: 'tree' }, palm: { h: 12, kind: 'tree' },
   tropical: { h: 11, kind: 'tree' }, acacia: { h: 8, kind: 'tree' }, bamboo: { h: 9, kind: 'tree' },
   cactus: { h: 6, kind: 'shrub' }, scrub: { h: 1.3, kind: 'shrub' }, shrub: { h: 1.2, kind: 'shrub' },
   grass: { h: 0.7, kind: 'grass' }, flowering: { h: 1.1, kind: 'shrub' },
+  // what grows in the street kit's boxes and pots: drawn at the size it was built, on the kit piece (streetProps.js)
+  pot_box: { pot: true, kind: 'shrub' }, pot_long: { pot: true, kind: 'shrub' }, pot_door: { pot: true, kind: 'shrub' }, pot_tall: { pot: true, kind: 'shrub' }, pot_styro: { pot: true, kind: 'shrub' },
 };
 
 let kit = null, pending = null;
@@ -29,7 +31,7 @@ export function loadVeg() {
   if (pending) return pending;
   try {
     const map = foliageAtlas(), out = {};
-    for (const [n, sp] of Object.entries(SPECIES)) { const { geo, far } = buildPlant(n); out[n] = { geo, far, map, h: sp.h, kind: sp.kind, foliage: true }; }
+    for (const [n, sp] of Object.entries(SPECIES)) { const { geo, far } = buildPlant(n); if (sp.pot) far.scale(far.userData.height / geo.userData.height, far.userData.height / geo.userData.height, far.userData.height / geo.userData.height); out[n] = { geo, far, map, h: sp.h ?? geo.userData.height, pot: sp.pot, kind: sp.kind, foliage: true }; }
     kit = out;
   } catch (e) { console.warn('vegetation failed to build', e); }
   pending = Promise.resolve(kit);
@@ -113,13 +115,15 @@ export function speciesFor(ctx, elev, habitat, r, season = 0) {
     case 'tundra': return one([['birch', 5], ['fir', 1]]);
     case 'boreal': return one([['fir', 4], ['birch', 3]]);
     case 'desert': return habitat === 'street' || habitat === 'park' ? one([['palm', 4], ['olive', 1]]) : one([['acacia', 1], ['palm', 0.4]]);
-    case 'med': return habitat === 'street' ? one([['oak', 1], ['palm', 1.5], ['olive', 1], ['cypress', 0.6]]) : one([['olive', 3], ['cypress', 2], ['oak', 1.5], ['pine_jp', 0.8], ['palm', habitat === 'park' ? 1 : 0]]);
+    case 'med': return habitat === 'street' ? one([['plane', 2.5], ['oak', 1], ['palm', 1.5], ['olive', 1], ['cypress', 0.6]]) : one([['olive', 3], ['cypress', 2], ['oak', 1.5], ['pine_jp', 0.8], ['palm', habitat === 'park' ? 1 : 0]]);
     case 'savanna': return one([['acacia', 5], ['tropical', 1], ['palm', habitat === 'street' ? 2 : 0.3]]);
     case 'tropical': return one([['palm', habitat === 'street' ? 4 : 2], ['tropical', 4], ['bamboo', ctx.asia ? 1 : 0]]);
     default: // temperate
       if (habitat === 'conifer') return one([['fir', 3], ['pine_jp', ctx.asia ? 1 : 0]]);
       if (ctx.asia) return one([['zelkova', 2], ['ginkgo', habitat === 'street' ? 3 : 1], ['oak', 1], ['maple_jp', 1], ['bamboo', habitat === 'wild' && ctx.lat < 33 ? 1 : 0]]);
-      return one([['oak', 4], ['zelkova', 2], ['birch', Math.abs(ctx.lat) > 45 ? 2 : 0.6], ['ginkgo', habitat === 'street' ? 0.6 : 0], ['fir', habitat === 'wild' && Math.abs(ctx.lat) > 42 ? 1.5 : 0]]);
+      // (the plane is the street tree of Paris, London and New York; New York mixes in ginkgos and honey locusts)
+      if (habitat === 'street') return one([['plane', 6], ['oak', 1], ['zelkova', 1], ['ginkgo', ctx.lon < -30 ? 2 : 0.3], ['birch', 0.4]]);
+      return one([['oak', 4], ['plane', habitat === 'park' ? 2 : 0], ['zelkova', 2], ['birch', Math.abs(ctx.lat) > 45 ? 2 : 0.6], ['ginkgo', habitat === 'street' ? 0.6 : 0], ['fir', habitat === 'wild' && Math.abs(ctx.lat) > 42 ? 1.5 : 0]]);
   }
 }
 
