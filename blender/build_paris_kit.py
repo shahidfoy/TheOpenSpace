@@ -76,9 +76,7 @@ def draw_sheet():
     c = Cell('journaux', 6, 1, CREAM)
     c.rect(0, 0, 384, 5, BRASS).rect(0, 59, 384, 5, BRASS).text('JOURNAUX', 192, 33, 42, GREEN, 'en', 0.011, 0, 330)
     c = Cell('valance', 8, 1, WINE)
-    c.text('CAFÉ DE LA COMÈTE', 256, 31, 34, CREAM, 'en', 0.011, 0, 440)
-    c = Cell('valance_b', 8, 1, GREEN)
-    c.text('AU PETIT ORAGE', 256, 31, 34, CREAM, 'en', 0.011, 0, 400)
+    c.text('café  ·  vins  ·  tartes', 256, 30, 36, CREAM, 'en', 0.011, 0, 440)
     c = Cell('fleurs', 5, 1, GREEN)
     c.text('FLEURS', 160, 33, 42, CREAM, 'en', 0.011, 0, 230)
     c = Cell('livres', 5, 1, GREEN)
@@ -393,8 +391,7 @@ def awning(p, cell, col):
         p.lathe(WARM, [(0.02, 0.1), (0.055, 0.05), (0.04, 0), (0, -0.015)][::-1], (x, -D + 0.12, z1 - 0.2), 8, 'G')
 
 
-piece('awning_a', True)(lambda p: awning(p, 'valance', WINE))
-piece('awning_b', True)(lambda p: awning(p, 'valance_b', GREEN))
+piece('awning', True)(lambda p: awning(p, 'valance', WINE))
 
 
 @piece('flowers')
