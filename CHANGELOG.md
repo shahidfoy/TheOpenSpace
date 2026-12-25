@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-25
+
 ### Added
 - The streets' shops are real shops: twelve different interiors behind the glass (bakery, arcade, florist, chemist, record shop and more) with names over the doors, in Tokyo, Paris, London, New York and every other city.
 - After dark, signs, shopfronts, screens and lamps light the pavement, the walls and the people near them.
@@ -948,7 +950,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.24.0...v0.25.0
