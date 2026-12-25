@@ -127,8 +127,9 @@ def draw_sheet():
     for i in range(6):
         c.rect(18 + (i % 3) * 32, 84 + (i // 3) * 30, 24, 20, '#3a3c47')
     c.rect(18, 152, 92, 10, INK).rect(18, 170, 60, 6, ORANGE)
-    c = Cell('num', 2, 1, '#ffdc98')
-    c.text('119', 64, 33, 46, '#4a2a1a', 'en', 0.03)
+    for n, t in (('num', '119'), ('num_b', '121')):
+        c = Cell(n, 2, 1, '#ffdc98')
+        c.text(t, 64, 33, 46, '#4a2a1a', 'en', 0.03)
     c = Cell('price', 2, 1, PAPER)
     c.text('2 / 3', 64, 33, 40, '#d8322b', 'en', 0.05)
     c = Cell('white', 1, 1, '#ffffff')
@@ -179,7 +180,9 @@ def lamp(p):
     arc = [(0, -0.62 + 0.62 * math.cos(math.radians(a)), 5.3 + 0.78 * math.sin(math.radians(a))) for a in range(0, 200, 18)]
     p.tube(IRON, arc, 0.055, 6)
     end = arc[-1]
-    p.tube(IRON, [(0, -0.05, 4.7), (0, -0.42, 5.1), (0, -0.62, 5.62), (0, -0.4, 5.86), (0, -0.28, 5.62)], 0.026, 5, True)  # (the scroll)
+    # (the scroll in the crook: a curl that closes on itself)
+    curl = [(0, -0.42 - (0.34 - 0.03 * k) * math.cos(0.62 * k), 5.42 + (0.34 - 0.03 * k) * math.sin(0.62 * k)) for k in range(-3, 10)]
+    p.tube(IRON, [(0, -0.05, 4.66)] + curl, 0.026, 5, True)
     p.lathe(IRON, [(0.05, 0.12), (0.09, 0.02), (0.13, -0.05), (0.32, -0.2), (0.34, -0.26), (0.3, -0.26)], (0, end[1], end[2]), 14)
     p.lathe('#ffd592', [(0, -0.56), (0.13, -0.52), (0.22, -0.4), (0.25, -0.24), (0, -0.24)], (0, end[1], end[2]), 14, 'G')
     for z in (2.35, 4.2):
@@ -305,7 +308,7 @@ def newsstand(p):
             p.print(b, 0.5, 0.67, (s * (W / 2 + 0.005), -0.29 + i * 0.58, 1.55), (0, (1.5, -2)[i], s * 90))
         # the racks
         p.box(IRON, (0.96, 0.1, 1.66), (s * 0.98, -D / 2 + 0.06, 1.35), 0.02)
-        p.print('mags_' + ('a' if s < 0 else 'b'), 0.88, 1.52, (s * 0.98, -D / 2, 1.36), kind='G', part=(0, 0, 0.67, 1), tint='#c9b99c')
+        p.print('mags_' + ('a' if s < 0 else 'b'), 0.88, 1.52, (s * 0.98, -D / 2, 1.36), kind='G', part=(0, 0, 0.67, 1), tint='#efdcb6')
         for z in (0.82, 1.33, 1.84):
             p.box(STEEL, (0.92, 0.05, 0.035), (s * 0.98, -D / 2 - 0.02, z - 0.18), 0.006, fine=True)
         p.box(TAXI, (0.05, 0.05, 1.7), (s * 0.475, -D / 2 + 0.03, 1.35), 0.01)
@@ -314,13 +317,13 @@ def newsstand(p):
     p.print('mags_b', 0.86, 0.5, (0, 0.4, 1.86), kind='G', part=(0, 0, 1, 0.66), tint='#ffe2b0')
     p.box('#e0a055', (0.9, 0.9, 0.03), (0, 0, 2.2), 0, 'G')
     p.box(BOTTLE, (0.98, 0.1, 0.92), (0, -D / 2 + 0.06, 0.58), 0.02)
-    p.box(WOOD, (2.9, 0.42, 0.06), (0, -D / 2 - 0.06, 0.52), 0.015)
+    p.box(WOOD, (2.9, 0.36, 0.06), (0, -D / 2 - 0.01, 0.52), 0.015)
     p.box('#c98f55', (1.0, 0.5, 0.06), (0, -D / 2 + 0.05, 1.06), 0.015)
     for i, x in enumerate((-1.2, -0.76, 0.76, 1.2, -0.05)):
         h = (0.16, 0.24, 0.2, 0.12, 0.18)[i]
-        p.box('#e6dcc3', (0.36, 0.28, h), (x, -D / 2 - 0.1, 0.55 + h / 2), 0.008, rot=(0, 0, (3, -4, 2, 5, -3)[i]))
-        p.box(INK, (0.3, 0.05, 0.004), (x, -D / 2 - 0.02, 0.552 + h), 0, fine=True)
-        p.box(GREY, (0.14, 0.1, 0.004), (x - 0.07, -D / 2 - 0.12, 0.552 + h), 0, fine=True)
+        p.box('#e6dcc3', (0.36, 0.26, h), (x, -D / 2 - 0.05, 0.55 + h / 2), 0.008, rot=(0, 0, (3, -4, 2, 5, -3)[i]))
+        p.box(INK, (0.3, 0.05, 0.004), (x, -D / 2 + 0.03, 0.552 + h), 0, fine=True)
+        p.box(GREY, (0.14, 0.1, 0.004), (x - 0.07, -D / 2 - 0.07, 0.552 + h), 0, fine=True)
     for i in range(7):
         p.cyl((ORANGE, TAXI, '#2f8f8a', PAPER, '#d8322b')[i % 5], 0.045, 0.11, (-0.36 + i * 0.12, -D / 2 - 0.04, 1.09), 8, fine=True)
     # the roof, its lit board, a row of bulbs under the eave
@@ -460,8 +463,7 @@ def bookshop(p):
         p.lathe(WARM, [(0, -0.12), (0.06, -0.1), (0.08, -0.06), (0, -0.06)], (x, -0.7, 3.04), 8, 'G')
 
 
-@piece('stoop', True)
-def stoop(p):
+def stoop(p, num, door):
     """a brownstone's steps up to its door, iron rails, a lamp each side, pots on the treads"""
     for i in range(4):
         d = 1.46 - i * 0.32
@@ -472,13 +474,13 @@ def stoop(p):
     p.box(STONE, (1.96, 0.3, 0.1), (0, -0.15, 3.58), 0.03)
     for s in (-1, 1):
         p.box(STONE, (0.26, 0.18, 2.5), (s * 0.72, -0.09, 2.0), 0.025)
-    p.box('#b8362a', (1.18, 0.06, 2.0), (0, -0.05, 1.76), 0.01)
+    p.box(door[0], (1.18, 0.06, 2.0), (0, -0.05, 1.76), 0.01)
     for s in (-1, 1):
         for z, h in ((1.18, 0.56), (2.1, 1.0)):
-            p.box('#8f261d', (0.42, 0.02, h), (s * 0.27, -0.085, z), 0.004)
-            p.box('#c94a3a', (0.33, 0.02, h - 0.1), (s * 0.27, -0.095, z), 0.004, fine=True)
+            p.box(door[1], (0.42, 0.02, h), (s * 0.27, -0.085, z), 0.004)
+            p.box(door[2], (0.33, 0.02, h - 0.1), (s * 0.27, -0.095, z), 0.004, fine=True)
     p.lathe(TAXI, [(0.04, 0), (0.045, 0.03), (0, 0.05)], (0.08, -0.09, 1.66), 10, rot=(90, 0, 0))
-    p.print('num', 0.9, 0.34, (0, -0.09, 2.98), kind='G')
+    p.print(num, 0.9, 0.34, (0, -0.09, 2.98), kind='G')
     for s in (-1, 1):
         p.box(IRON, (0.12, 0.14, 0.06), (s * 0.72, -0.22, 2.55), 0.01)
         p.lathe(WARM, [(0.05, 0), (0.09, 0.05), (0.1, 0.26), (0.06, 0.3)], (s * 0.72, -0.26, 2.2), 8, 'G')
@@ -497,6 +499,17 @@ def stoop(p):
     pot(p, 0.54, -0.96, 0.13, 0.22, '#2f8f8a')
     leaves(p, 0.54, -0.96, 0.24, 0.18, 0.3, 9, GREENS, MUMS, 22)
     p.at()
+
+
+@piece('stoop', True)
+def stoop_a(p):
+    stoop(p, 'num', ('#b8362a', '#8f261d', '#c94a3a'))
+
+
+@piece('stoop_b', True)
+def stoop_b(p):
+    """next door's: the same mason, another number, another tin of paint"""
+    stoop(p, 'num_b', ('#2b6a78', '#1d4c58', '#3f8a96'))
 
 
 @piece('pots')
