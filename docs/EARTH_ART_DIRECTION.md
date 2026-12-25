@@ -22,7 +22,7 @@ coverage, no game assets used):
   render, with coloured trims and dark stone plinths; asphalt and glass stay calm. Accent colour comes from signs,
   posters, awnings, noren, shutters and clothing (hot pink, cyan, acid yellow, orange, violet). The post grade raises
   *vibrance*, not saturation.
-- **Ink lines.** A depth-based outline pass (`InkShader` in `src/render/post.js`) inks every silhouette and
+- **Ink lines.** A depth-based outline pass (`InkShader` in `src/render/post/ink.js`) inks every silhouette and
   crease, heaviest close up and fading into the haze. It runs only at street level and only with post-processing on.
 - **Street culture at eye level.** Ground floors carry roller shutters, layered posters, chunky outlined graffiti,
   hazard stripes and stickers, drawn in the facade shader and kept off shop glass.
@@ -181,7 +181,7 @@ a material sets `gSpec` to opt in). The ink pass adds a cheap contact shade on H
 **Blue hour, city glow and wet streets** (Dec 2026, round 5). Between sunset and night the sky passes through a deep
 blue of its own, and over a big city (`cityK`) the haze and the clouds take a violet and amber glow, so far rooftops
 stand in layers against it. Rain makes the hard ground a mirror: roads, pavements and paved squares write 2 to 3 into
-the frame's alpha, and the ink pass (`InkShader` in `post.js`) reflects the street in those pixels only. Lawns, sand
+the frame's alpha, and the ink pass (`InkShader` in `post/ink.js`) reflects the street in those pixels only. Lawns, sand
 and roofs write 1 and stay matt; a new kind of paving has to opt in. Lamp pools dim as the street gets wet, since the
 reflections carry their light.
 

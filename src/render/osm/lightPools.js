@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SCREEN_GLOW } from './wideScreens.js';
+import { groundGlow } from '../post/ink.js';
 
 // LIGHT ON THE GROUND AT NIGHT: a soft warm pool under every street lamp, and over the Scramble the wash its
 // screens throw across the crossing, in the colour of what they are showing. The nearest lights are lit properly, by the
@@ -13,10 +14,10 @@ function glowTexture() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-const mat = (map, color) => new THREE.MeshBasicMaterial({
+const mat = (map, color) => groundGlow(new THREE.MeshBasicMaterial({
   map, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: true,
   polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-});
+}));
 
 export class LightPools {
   constructor(lights, crossing) {
