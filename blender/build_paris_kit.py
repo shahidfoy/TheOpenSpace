@@ -26,6 +26,7 @@ K.PIECES.clear()
 K.SW, K.SH = 2048, 512
 GREEN, LEAF, IRON, BRASS = '#1f6a4e', '#2c8060', '#22302f', '#d9a441'
 WINE, CREAM, CANE, MARBLE, WARM = '#a8302c', '#f3e6c8', '#c98d4a', '#e9e4d8', '#ffd08a'
+FLAME = '#eaa655'  # the lanterns' glass: deeper than the bulbs, for there is much of it and it must not glare
 NIGHT = '#232a55'
 
 
@@ -73,8 +74,8 @@ def draw_sheet():
             else:
                 for q in range(4):
                     c.rect(x + 5, y + 21 + q * 9, 33 - (q % 2) * 9, 4, fg)
-    c = Cell('journaux', 6, 1, CREAM)
-    c.rect(0, 0, 384, 5, BRASS).rect(0, 59, 384, 5, BRASS).text('JOURNAUX', 192, 33, 42, GREEN, 'en', 0.011, 0, 330)
+    c = Cell('journaux', 6, 1, '#17523c')  # (dark: a pale board that is lit burns out at night)
+    c.rect(0, 0, 384, 5, BRASS).rect(0, 59, 384, 5, BRASS).text('JOURNAUX', 192, 33, 42, '#ffdf9c', 'en', 0.011, 0, 330)
     c = Cell('valance', 8, 1, WINE)
     c.text('café  ·  vins  ·  tartes', 256, 30, 36, CREAM, 'en', 0.011, 0, 440)
     c = Cell('fleurs', 5, 1, GREEN)
@@ -125,7 +126,7 @@ def lantern(p, x=0.0, y=0.0, z=0.0, s=1.0):
     """six panes of warm glass that widen upwards, an iron cap; z is its foot"""
     q = lambda prof: [(r * s, h * s) for r, h in prof]
     p.lathe(IRON, q([(0.05, -0.04), (0.17, 0.02), (0.17, 0.06), (0.12, 0.06)]), (x, y, z), 6, smooth=False)
-    p.lathe(WARM, q([(0.14, 0.05), (0.235, 0.56)]), (x, y, z), 6, 'G', smooth=False)
+    p.lathe(FLAME, q([(0.14, 0.05), (0.235, 0.56)]), (x, y, z), 6, 'G', smooth=False)
     for i in range(6):
         a = i / 6 * 6.283185
         c, d = math.cos(a), math.sin(a)
@@ -259,7 +260,7 @@ def kiosk(p):
         p.box(INK, (0.18, 0.05, 0.008), (-0.78 + i * 0.39, -D + 0.14, 1.055 + (i * 7 % 4) * 0.035), 0, fine=True)
     # the board, a scalloped edge, and the roof: two swept steps and a lit lantern light
     p.box(GREEN, (2 * W + 0.36, 2 * D + 0.36, 0.1), (0, 0, H + 0.03), 0.03)
-    p.box(CREAM, (1.76, 0.06, 0.3), (0, -D - 0.16, H + 0.2), 0.02)
+    p.box(BRASS, (1.76, 0.06, 0.3), (0, -D - 0.16, H + 0.2), 0.02)
     p.print('journaux', 1.7, 0.27, (0, -D - 0.196, H + 0.2), kind='G')
     for f, n, half in ((0, 11, W + 0.17), (90, 8, D + 0.17), (180, 11, W + 0.17), (270, 8, D + 0.17)):
         o = (D if f % 180 == 0 else W) + 0.17
