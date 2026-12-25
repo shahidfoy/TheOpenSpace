@@ -249,6 +249,8 @@ def kiosk(p):
         p.box(IRON, (0.08, 2 * D - 0.2, 1.36), (s * (W - 0.07), 0, 1.64), 0.015)
         p.print('show_b' if s > 0 else 'show_a', 0.84, 1.26, (s * (W - 0.02), 0, 1.64), (0, 0, s * 90), 'G')
     # the shop: papers on the back wall, a counter with piles, more on a rack that leans out
+    for s in (-1, 1):  # (and on the two side walls within: from aslant they are what you see of it)
+        p.print('papers', 1.24, 1.26, (s * (W - 0.122), 0.1, 1.62), (0, 0, -s * 90), 'G', part=(0, 0, 0.6, 1))
     p.print('papers', 2 * W - 0.34, 1.26, (0, D - 0.13, 1.62), kind='G')
     p.box('#fff0cc', (2 * W - 0.4, 0.9, 0.03), (0, 0, H - 0.09), 0, 'G')
     p.box(GREEN, (2 * W - 0.2, 0.1, 0.82), (0, -D + 0.12, 0.5), 0.02)

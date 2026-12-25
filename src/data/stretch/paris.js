@@ -33,24 +33,26 @@ const KIND = {
 
 // [kind, x, z, which way its front looks (degrees: 0 south, 90 east, 180 north, 270 west), how far up the wall]
 const PLACES = [
-  // the café's terrace: two awnings on its wall, a way along the glass behind the tables, two rows of them, parasols, a
-  // box of green where the florist begins, a lamp that looks at the tables
-  ['awning', -5.19, 10.88, 335], ['awning', -2.03, 12.38, 335], ['cafe_a', -7.45, 12.5, 335], ['cafe_c', -5.46, 13.44, 335],
-  ['cafe_a', -3.47, 14.39, 335], ['cafe_c', -7.36, 14.54, 335], ['cafe_a', -5.37, 15.48, 335], ['parasol', -7.07, 13.68, 335],
-  ['parasol', -4.53, 14.88, 335], ['hedge', -2.39, 15.61, 65], ['chalk', -8.6, 14.94, 320], ['planter', -9.62, 14.63, 335],
-  ['lamp', -6.63, 16.27, 155],
-  // the florist's stall, clear of her door
-  ['flowers', -4.82, 17.85, 245],
-  // the middle of the square: the kiosk, the drinking fountain and a seat by it, the twin lamp
-  ['kiosk', -7.9, 20.7, 262], ['fountain', -10.6, 16.7, 0], ['bench', -8.6, 17.4, 275], ['lamp_twin', -11.3, 19.3, 324], ['bin', -7.75, 22.75, 180],
-  // the corner of the crossing: the advertising column, the letter box, two bicycles
-  ['column', -9.27, 23.93, 242], ['letters', -2.88, 24.63, 299], ['bikes', -6.09, 23.76, 299], ['bollard', -10.66, 24.84, 0],
-  ['bollard', -9.44, 25.71, 0],
-  // up the walking street, close along its two walls: small tables, orange trees, seats, second-hand books, lamps
-  ['sconce', -16.87, 7.5, 65, 4.7], ['sconce', -14.28, 1.98, 65, 4.7], ['cafe_b', -15.08, 5.14, 65], ['lamp', -13.71, 3.13, 65],
-  ['planter', -7.28, 8.43, 244], ['bench', -6.11, 6.12, 244], ['planter', -5.02, 3.75, 244], ['lamp', -4.11, 1.3, 244], ['books', -1.28, -3.99, 244],
-  ['planter', -12.16, -1.23, 65], ['cafe_b', -10.65, -4.28, 65], ['cafe_b', -9.63, -6.45, 65], ['lamp', -7.93, -9.18, 65],
-  ['planter', -0.23, -6.15, 244], ['bench', 0.77, -8.11, 244], ['lamp', 2.2, -11.75, 244],
+  // the café's wall: two awnings, tables with their backs to the glass, clear of its door and the florist's
+  ['awning', -5.19, 10.88, 335], ['awning', -2.03, 12.38, 335], ['cafe_a', -4.61, 11.82, 335], ['cafe_c', -2.87, 12.65, 335],
+  ['chalk', -7.22, 10.73, 320],
+  // its terrace, out in the square, where you see it as you land: four tables, two parasols, the
+  // twin lamp at their end
+  ['cafe_a', -8.59, 19.34, 234], ['cafe_c', -10, 21.28, 234], ['cafe_c', -7.1, 20.42, 234], ['cafe_a', -8.51, 22.36, 234],
+  ['parasol', -7.73, 19.72, 234], ['parasol', -9.37, 21.98, 234], ['lamp_twin', -6.93, 18.63, 234],
+  // the florist's stall, between her door and the bar's
+  ['flowers', -2.6, 16.9, 245],
+  // by the walking street: the newspaper kiosk, two bicycles at its back
+  ['kiosk', -9.2, 14.1, 245], ['bikes', -7.2, 15, 65],
+  // the corner of the crossing: a post on this side of the zebra, the advertising column beyond it
+  ['column', -6.61, 26.57, 242], ['bollard', -11.39, 24.31, 0],
+  // up the walking street, close along its two walls and between its doors: small tables, orange trees, seats, second-hand
+  // books, lamps, the drinking fountain, the letter box
+  ['sconce', -16.87, 7.5, 65, 4.7], ['sconce', -13.85, 1.07, 65, 4.7], ['cafe_b', -15.12, 5.23, 65], ['lamp', -13.5, 2.67, 65],
+  ['fountain', -12.95, 0.61, 65], ['planter', -12.42, -0.68, 65], ['bin', -12.13, -1.65, 65], ['cafe_b', -10.08, -5.5, 65],
+  ['cafe_b', -9.21, -7.35, 65], ['lamp', -7.46, -10.18, 65], ['planter', -7.28, 8.43, 244], ['bench', -5.41, 4.67, 244], ['lamp', -4.85, 2.83, 244],
+  ['letters', -3.19, 0.31, 244], ['books', -1.54, -3.45, 244], ['planter', -0.89, -4.8, 244], ['bench', -0.14, -6.22, 244],
+  ['lamp', 2.24, -11.84, 244],
 ];
 
 // cords of small bulbs and paper lanterns, from wall to wall under the first balconies
