@@ -15,10 +15,11 @@ const GIVES = {
   19: [SHOP, 0.5, 2.3, 1.1], 20: [SHOP, 0.45, 2.3, 1], 21: [SHOP, 0.45, 2, 0.8], 34: [SHOP, 0.4, 2.4, 0.8], 23: [SHOP, 0.3, 1.3, 0.5],
   25: [LANTERN, 0.5, 2.2, 0.6], 24: ['lead', 0.3, 1.2, 0.3], 5: [COOL, 0.5, 1.3, 0.9], 36: [COOL, 0.5, 1.3, 0.9],
 };
-const CELL = 7, NEAR = 42; // (m: pieces nearer one another than this are one light; how far off a light still counts)
+const CELL = 10, NEAR = 42; // (m: pieces nearer one another than this are one light; how far off a light still counts)
 const _c = new THREE.Color(), _v = new THREE.Vector3(), _f = new THREE.Vector3();
 
-// a shop row's pieces gathered into one light every few metres. items: [type, x, z, rot, y, seed]…
+// a shop row's pieces gathered into one light every ten metres, reaching less than that: islands of light with the blue
+// night between them (closer together they ran into one brown wash the whole length of the street). items: [type, x, z, rot, y, seed]…
 function shopLights(items, lead) {
   const cells = new Map(), out = [];
   for (let i = 0; i + 5 < items.length; i += 6) {
@@ -32,7 +33,7 @@ function shopLights(items, lead) {
     const w = G[1];
     C.x += x * w; C.z += z * w; C.y += (items[i + 4] + G[2]) * w; C.r += _c.r * w; C.g += _c.g * w; C.b += _c.b * w; C.w += w;
   }
-  for (const C of cells.values()) out.push({ x: C.x / C.w, y: C.y / C.w, z: C.z / C.w, color: new THREE.Color(C.r / C.w, C.g / C.w, C.b / C.w), k: Math.min(0.62, 0.22 + C.w * 0.24), r: 8 });
+  for (const C of cells.values()) out.push({ x: C.x / C.w, y: C.y / C.w, z: C.z / C.w, color: new THREE.Color(C.r / C.w, C.g / C.w, C.b / C.w), k: Math.min(0.5, 0.16 + C.w * 0.18), r: 7.5 });
   return out;
 }
 

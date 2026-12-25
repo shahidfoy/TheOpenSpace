@@ -192,7 +192,7 @@ export class Signs {
       const uv = [u0 + 0.001, v1 - 0.5 + 0.004, u0 + 1 / 12 - 0.001, v1 - 0.004];
       const f0 = faces[1].p.length, s0 = steel.p.length;
       const D = dress(faces[1], L);
-      if (D.lit) { const g = D.c[0]; this.lights.push({ x: L.x, y: L.y + 0.4, z: L.z, color: new THREE.Color(g === NIGHT_INK || g === CREAM ? D.c[1] : g).lerp(new THREE.Color(1, 0.9, 0.85), 0.3), k: 0.4 + 0.3 * D.lit, r: 12 }); } // (a tint on the paving, not paint: part white, as its letters are)
+      if (D.lit) { const g = D.c[0]; this.lights.push({ x: L.x, y: L.y + 0.4, z: L.z, color: new THREE.Color(g === NIGHT_INK || g === CREAM ? D.c[1] : g).lerp(new THREE.Color(1, 0.9, 0.85), 0.3), k: 0.32 + 0.28 * D.lit, r: 12 }); } // (a tint on the paving, not paint: part white, as its letters are)
       // (one box printed on both faces: it used to be two boxes in the same place, one turned round, and the plain back
       // of each fought the other's print, so from some angles a blade showed as one flat colour)
       box(faces[1], 0, L.h / 2, 0, L.w, L.h, 0.16, uv, null, uv);

@@ -15,7 +15,7 @@ export function signFrame(U, night) {
   return night;
 }
 // the light each kind of sign gives off after dark, before the exposure (1.4 at night; the bloom starts at 0.72)
-export const LEVEL = { white: 0.42, colour: 0.72, tube: 1.9 };
+export const LEVEL = { white: 0.42, colour: 0.72, tube: 1.65 };
 
 function signPatch(sh, vDecl = '', vMain = '') {
   Object.assign(sh.uniforms, HAZE_U, { uSignNight: NIGHT });
