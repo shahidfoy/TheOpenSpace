@@ -370,6 +370,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
         || (asia && (style === 2 || style === 3 || (style === 1 && h < 45)) && REGION_WALLS.asia)
         || (style === 7 && !region.fr && (region.south ? REGION_WALLS.south7 : REGION_WALLS.north7)) || WALLS[style];
       let c = hexRGB(ch ? ch.colour : p.colour);
+      if (c && style === 6 && c[2] > c[0] * 1.08) c = null; // (brick is never blue: that was the colour of its glass, or of nothing)
       if (c) c = lin(c.map((v) => v * 0.8 + 0.2)); // OSM colour, lifted into the pastel range
       else c = pal[(ch ? ch.hash : hash) % pal.length]; // (all of one church in one stone)
       const P = [];
