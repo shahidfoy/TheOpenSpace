@@ -981,6 +981,11 @@ export class StreetLife {
             if (e.d < 1e-4) { nx = p.pos.x; nz = p.pos.z; break; }
             nx = e.cx + (nx - e.cx) * s * 0.3; nz = e.cz + (nz - e.cz) * s * 0.3;
           }
+          // in the corner of two buildings each pushed them into the other: they stop where they were, and soon turn back
+          if (this.wallIn(nx, nz, p.pos.y, 0.05)) {
+            nx = p.pos.x; nz = p.pos.z;
+            if ((p.wedge = (p.wedge || 0) + dt) > 0.8 && !p.idle) { p.wedge = 0; p.dir = -p.dir; p.v -= p.dir; p.t = Math.max(0, W.len - p.t); p.side = -p.side; p.free = undefined; p.lookT = 0; }
+          } else p.wedge = 0;
           p.pos.x = nx; p.pos.z = nz;
           p.lag = p.idle ? 0 : Math.hypot(tx - nx, tz - nz);
           // held up behind a wall for a while: gone, once you can't see it happen
