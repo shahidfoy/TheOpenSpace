@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { COMMON, vertexPatch, TOON_LIGHT, bind } from './common.js';
 import { ROOM_GLSL, SHOP_GLSL, shopUniforms } from './rooms.js';
+import { DETAIL_GLSL, detailUniforms } from './detail.js';
+import { FLOOR_GLSL, CURTAIN_GLSL } from './curtain.js';
 
 const PICK_GLSL = /* glsl */ `
 // a choice the shader and the 3D kit (facadeKit.js pick) must make alike, bay by bay: in whole numbers, which come out
@@ -24,35 +26,40 @@ vec3 fEmit = vec3(0.0);
 // angle it turns to a mirror. All of it is linear light and goes out as emission (the toon sun doesn't shade what
 // you see through or in a pane); the sun's glint stays on top (gSpec).
 
-// what a pane mirrors (R: the reflected ray): the sky with its clouds, the city's blocks standing on the horizon
-// (two rows deep, their windows lit at night) and the street below. sd: per building, so neighbours differ
-vec3 glassRefl(vec3 R, float sd) {
+// what a pane mirrors (R: the reflected ray, N: the way the wall looks): the sky with its clouds, the other side of the
+// street and a farther row over its roofs. The far side stands at a real distance, so its roofline and its windows slide
+// along the glass as you walk, and it has the sun when this wall is in the shade. sd: per building, so neighbours differ
+vec3 glassRefl(vec3 R, vec3 N, float sd) {
   float dayK = 1.0 - uNight;
-  float az = atan(R.z, R.x) * 0.159155;
-  vec3 sky = mix(uSkyH, uSkyZ, smoothstep(0.02, 0.55, R.y));
-  vec2 cq = R.xz / max(R.y + 0.15, 0.05) * 1.4 + vec2(uTime * 0.003, 0.0);
-  float cl = vn(cq) * 0.65 + vn(cq * 2.7 + 3.1) * 0.35;
-  sky = mix(sky, uSkyH * 1.1 + 0.04 * dayK, smoothstep(0.5, 0.8, cl) * 0.6 * smoothstep(0.03, 0.3, R.y));
-  float bx = az * 46.0 + sd * 37.0, bx2 = az * 90.0 + sd * 11.0;
-  float h1 = 0.04 + 0.32 * hh(vec2(floor(bx), sd * 9.1)) * hh(vec2(floor(bx), 3.7));
-  float h2 = 0.02 + 0.1 * hh(vec2(floor(bx2), sd));
-  float ew = max(fwidth(R.y), 0.002);
-  float nearB = 1.0 - smoothstep(h1 - ew, h1 + ew, R.y), backB = 1.0 - smoothstep(h2 - ew, h2 + ew, R.y);
-  vec3 cityA = uSkyH * mix(0.42, 0.78, hh(vec2(floor(bx), 1.3))) * mix(vec3(0.95, 0.97, 1.0), vec3(1.04, 0.98, 0.9), hh(vec2(floor(bx), 5.1))) + vec3(0.003);
-  vec3 cityB = uSkyH * 0.8;
-  // their windows: a faint grid by day, lit rooms at night (faded out before they'd shimmer)
-  vec2 wq = vec2(bx * 7.0, R.y * 70.0);
-  float wf = 1.0 - smoothstep(0.25, 0.7, max(fwidth(wq.x), fwidth(wq.y)));
-  float wl = box2(fract(wq), vec2(0.25, 0.3), vec2(0.75, 0.75), vec2(0.08)) * wf;
-  float lon = step(0.7, hh(floor(wq) + sd));
-  cityA = mix(cityA, cityA * 0.72 + uSkyZ * 0.12, wl * dayK);
-  cityA += wl * lon * uNight * mix(vec3(1.0, 0.62, 0.32), vec3(0.62, 0.78, 1.0), step(0.5, hh(floor(wq) + 2.0))) * 0.35;
-  vec3 c = mix(mix(sky, cityB, backB), cityA, nearB);
-  vec3 gnd = uSkyH * 0.34 + uAmb * 0.1 + vec3(0.004);
-  return mix(c, gnd, 1.0 - smoothstep(-0.04, 0.0, R.y));
+  vec3 sky = mix(uSkyH, uSkyZ, mix(smoothstep(0.02, 0.6, R.y), smoothstep(-0.12, 0.3, R.y), dayK)) * (1.0 + 0.45 * dayK); // (deeper than the sky itself by day: glass takes the blue and leaves the glare)
+  // (painted clouds: a firm edge, a lit top and a shaded belly, big enough to cross several panes)
+  vec2 cq = R.xz / max(R.y + 0.15, 0.05) * 1.1 + vec2(uTime * 0.004, sd * 7.0);
+  float cl = vn(cq) * 0.68 + vn(cq * 2.7 + 3.1) * 0.32, ck = smoothstep(0.03, 0.25, R.y);
+  sky = mix(sky, uSkyH * mix(0.92, 1.25, smoothstep(0.64, 0.74, cl)) + 0.04 * dayK, smoothstep(0.6, 0.64, cl) * 0.8 * ck);
+  vec2 n = normalize(N.xz + vec2(1e-5, 0.0)), al = vec2(-n.y, n.x);
+  float o = max(dot(R.xz, n), 0.04), ey = vPw.y - uGround, ex = dot(vPw.xz, al), ra = dot(R.xz, al);
+  // the farther row
+  float t2 = 120.0 / o, y2 = ey + R.y * t2, x2 = (ex + ra * t2) / 31.0 + sd * 11.0;
+  float h2 = 26.0 + 74.0 * hh(vec2(floor(x2), sd)), e2 = max(fwidth(y2), 0.05);
+  vec3 c = mix(sky, mix(uSkyH * 0.74, uSkyZ, 0.22), 1.0 - smoothstep(h2 - e2, h2 + e2, y2));
+  // across the street
+  float t1 = (24.0 + 8.0 * sd) / o, y1 = ey + R.y * t1, x1 = (ex + ra * t1) / 16.0 + sd * 37.0;
+  float bi = floor(x1), h1 = 8.0 + 26.0 * hh(vec2(bi, 3.7)) * hh(vec2(bi, sd * 9.1 + 1.0)), e1 = max(fwidth(y1), 0.05);
+  float r = hh(vec2(bi, 5.1)), sunK = smoothstep(-0.2, 0.7, -dot(n, uSunH)) * dayK;
+  vec3 pc = r < 0.3 ? vec3(0.86, 0.72, 0.58) : r < 0.55 ? vec3(0.62, 0.66, 0.7) : r < 0.8 ? vec3(0.84, 0.78, 0.68) : vec3(0.55, 0.34, 0.26);
+  vec3 b1 = pc * (uSkyH * 0.42 + uSunTint * sunK * 0.75) + vec3(0.004);
+  vec2 wq = vec2(x1 * 9.0, y1 / 3.0), wq2 = fwidth(wq);
+  float wf = 1.0 - smoothstep(0.2, 0.6, max(wq2.x, wq2.y)), wl = box2(fract(wq), vec2(0.26, 0.34), vec2(0.74, 0.76), wq2 + 0.03);
+  float lon = step(0.62, hh(floor(wq) + sd));
+  b1 = mix(b1, b1 * 0.5 + uSkyZ * 0.12, mix(0.28, wl, wf) * dayK);
+  b1 += mix(0.1, wl * lon, wf) * uNight * mix(vec3(1.0, 0.6, 0.28), vec3(0.6, 0.76, 1.0), step(0.75, hh(floor(wq) + 2.0))) * 0.24;
+  b1 += (1.0 - smoothstep(3.0, 4.4, y1)) * uNight * mix(vec3(1.0, 0.5, 0.22), vec3(0.95, 0.35, 0.5), step(0.7, r)) * 0.32; // its shops
+  c = mix(c, b1, 1.0 - smoothstep(h1 - e1, h1 + e1, y1));
+  vec3 gnd = uSkyH * 0.3 + uAmb * 0.1 + vec3(0.004);
+  return mix(c, gnd, 1.0 - smoothstep(-e1, e1, y1));
 }
 ${ROOM_GLSL}
-${PICK_GLSL}${SHOP_GLSL}
+${PICK_GLSL}${SHOP_GLSL}${FLOOR_GLSL}${CURTAIN_GLSL}
 // a house's blind bays: never two side by side, nor one over the other
 bool blindBay(vec2 id, float sd) {
   float q = id.x + id.y + floor(sd * 997.0 + 0.5);
@@ -118,7 +125,7 @@ void facade(inout vec3 alb) {
       float on = step(hh(rid * 1.7 + 3.0), mix(0.06, 0.4, uNight)) * (0.45 + 0.55 * hh(rid * 5.3));
       vec3 lampL = pow(hh(rid + 0.31) < 0.6 ? vec3(1.0, 0.8, 0.58) : vec3(0.9, 0.92, 0.96), vec3(2.2));
       vec3 Np = normalize(Nh + T0 * (hh(rid * 1.31) - 0.5) * 0.02);
-      vec3 refl = glassRefl(reflect(-V, Np), seed);
+      vec3 refl = glassRefl(reflect(-V, Np), Nh, seed);
       float F = 0.08 + 0.92 * pow(1.0 - clamp(dot(Np, V), 0.0, 1.0), 5.0);
       vec3 trans = vec3(0.88, 0.93, 0.9);
       vec3 dayIn = (uAmb * 0.2 + uSunTint * 0.05) * (1.0 - uNight);
@@ -184,6 +191,16 @@ void facade(inout vec3 alb) {
   // row cut by the ground floor stays blank wall)
   bool rowCut = false;
   if (vg >= G && vL < G) { float k = floor((vL - G) / fh); y0 = G + k * fh; yh = fh; c.y = (vL - y0) / fh; s = 100.0 - k; rowCut = y0 + lgm < lg + G - 0.05; }
+  // an office block's glass and cladding above the street: curtain.js
+  if (st < 1.5 && !noWin && vg >= G) {
+    vec3 V = normalize(cameraPosition - vPw), N = normalize(vNw), T0 = normalize(vec3(-N.z, 0.0, N.x) + vec3(1e-5, 0.0, 0.0));
+    float sgn = dot(dFdx(vPw), T0) * dFdx(uv.x) + dot(dFdy(vPw), T0) * dFdy(uv.x) < 0.0 ? -1.0 : 1.0;
+    vec3 rdl = vec3(sgn * dot(-V, T0), -V.y, max(dot(-V, -N), 0.03));
+    if (abs(rdl.x) < 1e-4) rdl.x = 1e-4;
+    if (abs(rdl.y) < 1e-4) rdl.y = 1e-4;
+    alb = pow(max(curtain(vec2(uv.x, vL - G), fwidth(uv.x), fwidth(v), st, seed, H - lgm - G, vg, wall, V, N, sgn, rdl, shop ? vShop.xy : vec2(0.0), lively, mod(floor(fl / 128.0), 2.0) > 0.5, tiled), 0.0), vec3(2.2));
+    return;
+  }
   vec2 id = vec2(floor(uv.x), s);
   vec2 w = max(vec2(fwidth(uv.x), fwidth(v) / yh), vec2(1e-4)) * 0.9; // (yh jumps between storeys: outside the fwidth, or a dotted line runs along the join)
   float far = smoothstep(0.22, 0.6, shop && s < 0.5 ? max(w.x * 0.45, w.y) : max(w.x, w.y)); // too small to draw: average them out (a shopfront is bigger: later)
@@ -202,7 +219,11 @@ void facade(inout vec3 alb) {
   if (st > 5.5 && st < 6.5) {
     vec2 bk = vec2(uv.x * 12.0 + mod(floor(v / 0.077), 2.0) * 0.5, v / 0.077);
     float m = max(smoothstep(0.9, 0.97, fract(bk.x)), smoothstep(0.82, 0.95, fract(bk.y)));
-    wall = mix(wall, wall * 1.18 + 0.04, m * (1.0 - smoothstep(0.08, 0.3, max(fwidth(bk.x), fwidth(bk.y)))));
+    float bf = 1.0 - smoothstep(0.08, 0.3, max(fwidth(bk.x), fwidth(bk.y))), bh = hh(floor(bk) + seed * 5.0);
+    // (no two bricks fired alike: most a shade apart, one in nine burnt dark)
+    wall *= 1.0 + bf * (0.2 * (bh - 0.5) - 0.24 * step(0.89, bh));
+    wall *= mix(vec3(1.0), vec3(1.05, 0.97, 0.92), bf * step(0.5, fract(bh * 7.0)));
+    wall = mix(wall, wall * 1.18 + 0.04, m * bf);
   }
   if (st > 4.5 && st < 5.5) wall *= 0.95 + 0.05 * sin(uv.x * 190.0);
   // small tile cladding (the East Asian mid-rise): ~0.3 x 0.15 m tiles, each a touch lighter or darker, pale grout
@@ -228,6 +249,10 @@ void facade(inout vec3 alb) {
       float heavy = (s < 1.5 || s > 1.5 && s < 2.5) ? 1.0 : 0.0;
       wall = mix(wall, min(wall * 1.12 + 0.04, vec3(1.0)), band(c.y, 0.97, 0.06 + 0.06 * heavy, w.y));
       wall *= 1.0 - (0.22 + 0.15 * heavy) * band(c.y, 0.91, 0.05, w.y); // the cornice's shadow
+      // smooth ashlar between: fine joints, each stone a breath lighter or darker
+      vec2 ab = vec2(uv.x * 2.6 + 0.5 * mod(floor(v / 0.42), 2.0), v / 0.42), aw = fwidth(ab);
+      float af = 1.0 - smoothstep(0.08, 0.35, max(aw.x, aw.y));
+      wall *= 1.0 + af * (0.07 * (hh(floor(ab) + seed) - 0.5) - 0.12 * max(band(fract(ab.y), 0.0, 0.05, aw.y), band(fract(ab.x), 0.0, 0.03, aw.x)));
     }
   }
   // a dark stone or tile plinth on the ground floor (polished granite, brown tile), with its own joints
@@ -241,6 +266,18 @@ void facade(inout vec3 alb) {
   if (trims) {
     float bnd = max(band(vL, G + 0.18, 0.36, fwidth(v)), band(v, H - 0.45, 0.5, fwidth(v)));
     wall = mix(wall, mix(trimC, wall, 0.2), bnd);
+  }
+  // what the years do to render, stone and concrete: broad brush-like patches, rain running from the ends of the sills,
+  // splashed dirt along the foot. Glazed tile and sheet metal wash clean
+  bool metal = (st > 4.5 && st < 5.5) || (st < 1.5 && noWin), glazed = tiled || metal;
+  if (!glazed) {
+    float bl = vn(vec2(uv.x * 2.4, v * 0.8) + seed * 40.0);
+    wall *= 0.975 + 0.04 * smoothstep(0.25, 0.75, bl);
+    if (s > 0.5 && !noWin && a.x > 0.0) {
+      float dn = (a.y - fw * 2.4 - c.y) * yh, ends = max(band(c.x, a.x - fw, 0.05, 0.02), band(c.x, b.x + fw, 0.05, 0.02));
+      wall *= 1.0 - 0.16 * ends * step(0.0, dn) * exp(-max(dn, 0.0) * 1.6) * (1.0 - far);
+    }
+    wall = mix(wall, wall * vec3(0.8, 0.78, 0.74), (1.0 - smoothstep(0.1, 0.55, vg + 0.3 * vn(vec2(uv.x * 7.0, seed * 9.0)))) * 0.7 * (1.0 - far));
   }
   bool top = v > H - 0.05;
   // the front door: the wall and the bay the map worker chose, facing the street (its bay from 1 in the flags); a long
@@ -356,7 +393,7 @@ void facade(inout vec3 alb) {
   // what the glass mirrors, each pane a hair off true (a tower's sheet breaks up a little at the joints), by Fresnel:
   // clear glass in homes, a light tint on offices, coated glass on the towers
   vec3 Np = normalize(N + T0 * (hh(id * 1.31 + seed) - 0.5) * (towerG ? 0.035 : 0.015) + vec3(0.0, (hh(id * 2.17 + seed) - 0.5) * 0.025, 0.0));
-  vec3 refl = glassRefl(reflect(-V, Np), seed);
+  vec3 refl = glassRefl(reflect(-V, Np), N, seed);
   // (F0: a double-glazed unit reflects from all four of its faces, ~10-15% even head-on; coated tower glass more)
   float F0 = towerG ? 0.2 : st < 1.5 ? 0.14 : shopG ? 0.09 : 0.1;
   float F = F0 + (1.0 - F0) * pow(1.0 - clamp(dot(Np, V), 0.0, 1.0), 5.0);
@@ -405,6 +442,7 @@ void facade(inout vec3 alb) {
   }
   // the anime glint: two parallel diagonal highlight streaks across the pane (homes only, and faint: on a glass
   // tower a streak on every pane reads as rain running down the glass)
+  glassRad *= shopG ? 1.0 : 1.0 - 0.42 * (1.0 - far) * (1.0 - smoothstep(0.06, 0.16, (b.y - c.y) * yh)); // (set back in the wall: the head's shade lies along its top)
   float dg = c.x * 0.9 + c.y * 0.55 + hh(id + seed) * 0.6;
   float glint = max(band(fract(dg), 0.42, 0.13, 0.02), 0.6 * band(fract(dg), 0.6, 0.05, 0.02));
   glassRad += (refl + 0.2) * glint * 0.12 * dayK * step(0.6, hh(id * 1.3 + seed)) * step(1.5, st);
@@ -650,6 +688,20 @@ void facade(inout vec3 alb) {
     fEmit += pow(shopG ? detail : wall, vec3(2.2)) * tint * uNight * (0.55 * exp(-max(vg, 0.0) / 9.0) + 0.08) * (fascia > 0.5 ? 0.6 : 1.0) * (1.0 - gw);
   }
   gSpec = max(gw * (1.0 - far), wa * far) * (1.0 - 0.6 * far) * (towerG ? 1.5 : 1.0); // glass catches the sun in a tight glint (see TOON_LIGHT)
+  // each wall answers the light in its own way. Glazed tile and sheet metal take a little of the sky, more the flatter you
+  // look along them, tile by tile or sheet by sheet; brick keeps its warmth after dark; stone and render stay matt, but
+  // their grain shows where the sun rakes along them
+  float bareW = (1.0 - gw) * (1.0 - fascia) * (1.0 - far) * (1.0 - iron);
+  if (glazed && !shopG) {
+    float fr = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0), th = hh(floor(metal ? vec2(uv.x * 6.0, v / 2.4) : vec2(uv.x * 9.0 + mod(floor(v / 0.15), 2.0) * 0.5, v / 0.15)) + seed);
+    float tf = metal ? 1.0 : 1.0 - smoothstep(0.1, 0.4, max(fwidth(uv.x) * 9.0, fwidth(v) / 0.15));
+    fEmit += mix(uSkyH, uSkyZ, 0.5 * th) * bareW * (0.02 + 0.34 * fr) * mix(1.0, 0.45 + 1.1 * th, tf);
+    gSpec = max(gSpec, bareW * mix(0.4, 0.15 + 0.6 * th, tf));
+  } else if (uDetOn.y > 0.0 && vDist < 26.0 && bareW > 0.01) {
+    vec4 sf4 = surfAt(SURF_CONCRETE, vec2(uv.x * bwm, v), 1.7, surfNear(vDist, 26.0));
+    alb *= 1.0 + bareW * (dot(sf4.xy, vec2(sgn * dot(uSunH, T0.xz), 0.75)) * 0.9 + 0.35 * (sf4.w - 0.7));
+  }
+  if (st > 5.5 && st < 6.5) fEmit += alb * vec3(1.0, 0.56, 0.36) * uNight * 0.08 * bareW;
 }`;
 
 // where along its wall a shopfront is, and what is mapped there (rooms.js shopUnit). Two ways in: the city's own zones
@@ -685,8 +737,9 @@ export function buildingMaterial(U, ramp) {
   m.name = 'osm-building';
   return bind(m, U, (sh) => {
     vertexPatch(sh, 'attribute vec4 aFac; attribute vec2 aGnd; attribute vec4 aShop; varying vec4 vShop; varying vec4 vFac; varying vec2 vFUv; varying vec2 vGnd;', SHOP_VERT);
+    Object.assign(sh.uniforms, detailUniforms());
     sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', `${COMMON}\n${FACADE}\nvoid main() {`)
+      .replace('void main() {', `${COMMON}\n${DETAIL_GLSL}\n${FACADE}\nvoid main() {`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n  facade(diffuseColor.rgb);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += fEmit;');
   });

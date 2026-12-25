@@ -31,7 +31,7 @@ const NEAR = 100;
 const CAP = { fescape_a: 240, fescape_b: 240, balcony: 420, balconette: 640, ac_wall: 700, window_box: 500, balc_jp: 1400, laundry: 220, pipe: 360, meters: 140, sf_frame: 1100, sf_canopy: 260,
   win_hood: 1400, win_grille: 700, corridor: 700, stair_jp: 160, of_ledge: 900, of_fin: 2600 };
 // ivy climbing the walls (4 m and 9 m stock patches) and vines spilling from the roof edges (src/render/veg)
-const IVY = { ivy_c4: { cap: 700, h: 4, kind: 'climb' }, ivy_c9: { cap: 500, h: 9, kind: 'climb' }, ivy_drape: { cap: 600, h: 6, kind: 'drape' } };
+const IVY = { ivy_c4: { cap: 700, h: 4, kind: 'climb' }, ivy_c9: { cap: 500, h: 9, kind: 'climb' }, ivy_drape: { cap: 600, h: 6, kind: 'drape' }, ivy_lip: { cap: 400, h: 2.2, kind: 'drape' } };
 let ivyGeo = null;
 const TALL = new Set([5, 24, 27, 28, 36, 38]); // (osmWorker.js IT)
 const GLOW = new Set(['sf_frame', 'corridor']); // pieces with lit parts (the fascia's strip and downlights, corridor lights)
@@ -365,12 +365,16 @@ export class FacadeKit {
         m.geometry.attributes.aWall.setXYZW(i, u / bw, dir * sx / bw, st + (shop ? 16 : 0), rs);
         m.geometry.attributes.aWall2.setXYZW(i, y, H, lg, W[o + 10] + 512 * (fl >> 8));
       };
+      // (a wall of windows is no trellis: leaves kept off the glass were left with the piers between, and stood there as
+      // green stripes. On one a plant fills a corner of the ground floor, or spills a little way over the roof's edge in
+      // a tuft or two; the tall climbs and the long falls go to the blank walls)
+      const blank = (fl & 1) !== 0;
       let ti = 0;
       const tint = () => { const v = 0.8 + hash(id, ti++, 5) * 0.32; return [v * (0.92 + hash(id, ti, 6) * 0.12), v, v * 0.94]; };
       // (none up an office's ribbon of glass; under an apartment block's balconies, not through them)
-      if (r < climb && !shop && st !== 1 && !t.data.b.fhide?.[id]) {
-        const hgt = Math.min(H - 0.4, st === 2 ? 2.8 : 20, 2.5 + hash(id, 3, 21) * 11), name = hgt > 6 ? 'ivy_c9' : 'ivy_c4', sy = Math.min(1.4, Math.max(0.6, hgt / IVY[name].h));
-        const cov = 0.35 + 0.65 * hash(id, 5, 22), n = Math.max(1, Math.round((L * cov) / 4.2)), u0 = hash(id, 6, 23) * L * (1 - cov);
+      if (r < climb * (blank ? 1.6 : 0.6) && !shop && st !== 1 && !t.data.b.fhide?.[id]) {
+        const hgt = Math.min(H - 0.4, st === 2 ? 2.8 : blank ? 20 : st === 7 ? 4.2 : 3, 2.5 + hash(id, 3, 21) * 11), name = hgt > 6 ? 'ivy_c9' : 'ivy_c4', sy = Math.min(1.4, Math.max(0.6, hgt / IVY[name].h));
+        const cov = blank ? 0.35 + 0.65 * hash(id, 5, 22) : Math.min(0.5, 4 / L), n = Math.max(1, Math.round((L * cov) / 4.2)), u0 = (blank ? hash(id, 6, 23) : Math.round(hash(id, 6, 23))) * L * (1 - cov);
         for (let k = 0; k < n; k++) {
           const u = Math.min(L - 1.5, Math.max(1.5, u0 + (k + 0.5) * (L * cov) / n)), x = ax + dxu * u, z = az + dzu * u;
           if (!clear(b, x, z, 0, hgt) || !free(x, z)) continue;
@@ -378,12 +382,12 @@ export class FacadeKit {
           hang(name, x, z, u, lg - 0.05, Math.min(1.3, Math.max(0.6, (L * cov) / n / 4.6)), Math.min(sy, (H - lg) / IVY[name].h), lg);
         }
       } else if (r < climb + drape && H > 6 && st !== 1) {
-        const n = Math.max(1, Math.round(L / 5.2)), sy = Math.min(1.3, Math.max(0.5, (H * (0.25 + hash(id, 8, 24) * 0.35)) / IVY.ivy_drape.h));
+        const name = blank ? 'ivy_drape' : 'ivy_lip', n = Math.max(1, Math.round(L / 5.2)), sy = blank ? Math.min(1.3, Math.max(0.5, (H * (0.25 + hash(id, 8, 24) * 0.35)) / IVY.ivy_drape.h)) : 0.7 + 0.5 * hash(id, 8, 24);
         for (let k = 0; k < n; k++) {
-          if (n > 2 && hash(id, k, 25) < 0.3) continue;
-          const u = (k + 0.5) * L / n, x = ax + dxu * u, z = az + dzu * u;
-          if (!clear(b, x, z, H - sy * IVY.ivy_drape.h, H)) continue;
-          hang('ivy_drape', x, z, u, H, Math.min(1.2, L / n / 5), sy, lift(x, z));
+          if (n > 2 && hash(id, k, 25) < (blank ? 0.3 : 0.68)) continue;
+          const u = Math.min(L - 1, Math.max(1, (k + 0.2 + 0.6 * hash(id, k, 26)) * L / n)), x = ax + dxu * u, z = az + dzu * u;
+          if (!clear(b, x, z, H - sy * IVY[name].h, H)) continue;
+          hang(name, x, z, u, H, Math.min(1.2, L / n / 5) * (blank ? 1 : 0.55 + 0.45 * hash(id, k, 27)), sy, lift(x, z));
         }
       }
     }
