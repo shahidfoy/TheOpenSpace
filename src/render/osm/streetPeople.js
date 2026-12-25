@@ -352,6 +352,147 @@ function makeLook(w = {}) {
   return L;
 }
 
+// THE CROWD'S COLOURS: a street reads when most of it is quiet. One passer-by in eight or so wears one loud thing; the
+// rest are drawn toward navy, olive, brown and charcoal, still colours, just not all shouting at once, and the person
+// you play and whoever comes at you stand out of them (those keep their own: this is only for people on the street)
+const QUIET = [0x26304a, 0x1f2738, 0x4a4a32, 0x5a5638, 0x5a4030, 0x6e5440, 0x2c2c30, 0x3c3e46, 0x74695a, 0x8a8478];
+const LEGS = [0x1c2030, 0x24262c, 0x18181b, 0x2a3348, 0x34414f, 0x3a3328, 0x4a4034, 0x44464c];
+const LOUD = [0xd8402e, 0xe07a2a, 0xe8b428, 0xe06a8c, 0x2a9a94, 0xf1efe9, 0xc8283a];
+export function quietLook(L) {
+  const shows = L.top === 'tee' || L.top === 'shirt' || L.top === 'sailor' ? 'shirt' : 'jacket'; // (the one the models wear)
+  const loud = chance(0.13), one = loud ? shows : null, seen = new Set();
+  for (const k of ['jacket', 'shirt', 'legs', 'skirt', 'shoes', 'bagC', 'hatC', 'scarfC', 'headC', 'accC']) {
+    const c = L[k];
+    if (!c || k === one || seen.has(c)) continue;
+    seen.add(c);
+    c.getHSL(_hsl);
+    // (trousers, skirts and shoes are dark, nearly all of them; white cloth is off-white, and not from head to foot)
+    if (k !== shows && chance(k === 'shoes' ? 0.92 : 0.8)) vary(c.set(pick(LEGS)));
+    else if (_hsl.s > 0.25 && _hsl.l > 0.12) { if (chance(0.45)) vary(c.set(pick(QUIET))); else c.setHSL(_hsl.h, _hsl.s * 0.42, _hsl.l * 0.7); }
+    else if (_hsl.l > 0.6 && chance(0.5)) vary(c.set(pick(QUIET)));
+    else c.setHSL(_hsl.h, _hsl.s * 0.8, Math.min(0.74, _hsl.l * 0.88));
+  }
+  if (loud) { const c = L[one]; c.getHSL(_hsl); if (_hsl.s < 0.5 || _hsl.l < 0.25) vary(c.set(pick(LOUD))); }
+  if (L.bottom === 'skirt' && L.top !== 'jacket' && L._vrm?.shape?.dress) L.skirt.copy(L.top === 'tee' || L.top === 'shirt' ? L.shirt : L.jacket);
+  if (L._vrm?.shape?.suit) L.legs.copy(vary(L.jacket.set(pick([0x18181b, 0x1c2030, 0x24262c])))); // (leathers are black, or near it)
+  L.hairC.getHSL(_hsl);
+  if (_hsl.s > 0.2 && _hsl.l > 0.42 && chance(0.8)) L.hairC.set(pick(P.hair)); // (dyed hair now and then, not on every third head)
+  L._pk = null;
+  return L;
+}
+
+// WHAT PEOPLE CARRY: umbrellas in the rain, shopping, a case, a phone held up. Each kind is one draw for the whole street,
+// put in the hand the figure has there this frame, whichever tier draws it (chars/npcVrm.js, crowdModels.js).
+const UMBS = [ // [cloth, second colour, pattern: 0 plain, 1 every other panel, 2 a band at the rim, 3 rings]
+  [0x1f2636, 0x1f2636, 0], [0x24262c, 0x8a8f99, 2], [0xb02c34, 0xb02c34, 0], [0xe9e0cc, 0x2a3a5a, 2], [0x2f5a56, 0xe9e0cc, 1], [0xd98a2a, 0x3a2a22, 2], [0x4a4a78, 0xc8b8dc, 3], [0x5a4030, 0xd8c4a0, 1],
+].map(([a, b, k]) => [new THREE.Color(a), new THREE.Color(b), k]);
+export const umbrella = () => (chance(0.36) ? { clear: true, lift: Math.random() } : { of: pick(UMBS), lift: Math.random() });
+const BAGS = [0xf1ead8, 0xf1ead8, 0xb58a5a, 0x1f2636, 0x8a2430, 0xe07a2a, 0x2f5a56, 0xd8c4a0].map((h) => new THREE.Color(h));
+export const carry = (L) => (L.arch === 'office' && chance(0.7) ? { kind: 'case', c: pick([C(0x26221f), C(0x4a3222), C(0x24262c)]) } : { kind: 'bag', c: pick(BAGS), s: 0.72 + Math.random() * 0.32 });
+
+function canopy() {
+  // eight panels, taut between the ribs: each dips to its rim, and the rim draws in between two ribs
+  const pos = [], uv = [], R = 0.5, ring = (t) => [Math.sin(t * 1.22) / Math.sin(1.22) * R, 0.8 - 0.23 * t * t], P3 = (a, t, dip) => { const [q, y] = ring(t); return [Math.sin(a) * q * (1 - 0.07 * dip * t), y - 0.012 * dip * (1 - t) + 0.02 * dip * t, Math.cos(a) * q * (1 - 0.07 * dip * t)]; };
+  for (let i = 0; i < 8; i++) for (let h = 0; h < 2; h++) for (let k = 0; k < 4; k++) {
+    const a0 = ((i + h / 2) / 8) * Math.PI * 2, a1 = ((i + (h + 1) / 2) / 8) * Math.PI * 2, d0 = h ? 1 : 0, d1 = h ? 0 : 1, t0 = k / 4, t1 = (k + 1) / 4;
+    const A = P3(a0, t0, d0), B = P3(a0, t1, d0), D = P3(a1, t1, d1), E = P3(a1, t0, d1);
+    pos.push(...A, ...B, ...D, ...A, ...D, ...E);
+    const u0 = i + h / 2, u1 = i + (h + 1) / 2 - 1e-3;
+    uv.push(u0, t0, u0, t1, u1, t1, u0, t0, u1, t1, u1, t0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+export class Carried {
+  constructor(group, ramp, max = 160) {
+    this.group = group; this.max = max; this.list = [];
+    this.night = { value: 0 };
+    const toon = (o) => new THREE.MeshToonMaterial({ gradientMap: ramp, ...o });
+    const cloth = toon({ side: THREE.DoubleSide }), vinyl = toon({ side: THREE.DoubleSide, transparent: true, depthWrite: false, color: 0xfaf8f2 });
+    cloth.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'attribute vec4 iSecond;\nvarying vec2 vPan;\nflat varying vec4 vSecond;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPan = uv; vSecond = iSecond;');
+      sh.fragmentShader = 'varying vec2 vPan;\nflat varying vec4 vSecond;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  { float k = vSecond.a, on = k < 0.5 ? 0.0 : k < 1.5 ? mod(floor(vPan.x), 2.0) : k < 2.5 ? step(0.8, vPan.y) : step(0.5, fract(vPan.y * 3.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vSecond.rgb, on);
+    float rib = abs(fract(vPan.x + 0.5) - 0.5) * vPan.y; // the seams, and the shade under it
+    diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.01, 0.022, rib)) * (gl_FrontFacing ? 1.0 : 0.55); }`);
+    };
+    cloth.customProgramCacheKey = () => 'umbrella';
+    vinyl.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'varying vec2 vPan;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPan = uv;');
+      sh.fragmentShader = 'varying vec2 vPan;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  { float rib = abs(fract(vPan.x + 0.5) - 0.5) * vPan.y, edge = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+    diffuseColor.a = 0.1 + 0.25 * edge * edge + 0.5 * (1.0 - smoothstep(0.008, 0.02, rib)) + 0.45 * step(0.93, vPan.y); }`);
+    };
+    vinyl.customProgramCacheKey = () => 'umbrella-clear';
+    const G = canopy(), cyl = (r, h, y, n = 5) => new THREE.CylinderGeometry(r, r, h, n).translate(0, y, 0);
+    const bag = mergeGeometries([new THREE.BoxGeometry(0.11, 0.3, 0.27).translate(0, -0.33, 0), ...[-1, 1].map((x) => new THREE.TorusGeometry(0.075, 0.007, 4, 8, Math.PI).rotateY(Math.PI / 2).scale(1, 1.7, 1).translate(x * 0.045, -0.185, 0))]);
+    const kase = mergeGeometries([new THREE.BoxGeometry(0.1, 0.27, 0.38).translate(0, -0.21, 0), new THREE.BoxGeometry(0.106, 0.02, 0.386).translate(0, -0.15, 0), new THREE.TorusGeometry(0.05, 0.011, 4, 8, Math.PI).rotateY(Math.PI / 2).translate(0, -0.07, 0)]);
+    const screen = new THREE.MeshBasicMaterial({ color: 0x9fd0ff });
+    this.kinds = {
+      cloth: this.kind(G, cloth, 4, true), clear: this.kind(G.clone(), vinyl), shaft: this.kind(mergeGeometries([cyl(0.009, 0.9, 0.4), new THREE.CylinderGeometry(0.018, 0.018, 0.13, 6).translate(0, -0.03, 0)]), toon({ color: 0x55585f })),
+      bag: this.kind(bag, toon(), 0, true), case: this.kind(kase, toon(), 0, true),
+      phone: this.kind(new THREE.BoxGeometry(0.072, 0.145, 0.012), toon({ color: 0x17181d })), screen: this.kind(new THREE.PlaneGeometry(0.062, 0.128), screen),
+    };
+  }
+  kind(geo, mat, second = 0, tint = false) {
+    const m = new THREE.InstancedMesh(geo, mat, this.max);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.visible = false; m.receiveShadow = !mat.transparent; m.castShadow = second > 0;
+    if (tint) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    if (second) geo.setAttribute('iSecond', new THREE.InstancedBufferAttribute(new Float32Array(this.max * 4), 4).setUsage(THREE.DynamicDrawUsage));
+    this.group.add(m);
+    return m;
+  }
+  put(k, M, c = null, c2 = null, pat = 0) {
+    const m = this.kinds[k], i = m.count;
+    if (i >= this.max) return;
+    m.count++; m.setMatrixAt(i, M);
+    if (c) m.setColorAt(i, c);
+    if (c2) { c2.toArray(m.geometry.attributes.iSecond.array, i * 4); m.geometry.attributes.iSecond.array[i * 4 + 3] = pat; }
+  }
+  // near: the figures (npcVrm.js NearCrowd), for where everybody's hands are
+  end(near) {
+    for (const m of Object.values(this.kinds)) m.count = 0;
+    for (const s of this.list) {
+      const sl = near?.slots.get(s.look), fig = sl?.fedNow && sl.fig.root.visible ? sl.fig : null, h = s.look._an?.hand;
+      let k = 1;
+      if (fig) { k = fig.k; fig.handN?.getWorldPosition(_hr); (fig.byName.leftHand?.rawN || fig.handN)?.getWorldPosition(_hl); }
+      else if (h && h.t === near?.far.now) { k = h.k; _hr.copy(h.r); _hl.copy(h.l); } else continue;
+      const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw);
+      if (s.umb && !(s.film > 0 || s.sit || s.flee > 0 || s.down > 0)) {
+        // over the head, leaning on the shoulder a little and into the way they walk
+        const u = s.umb, tilt = 0.1 + u.lift * 0.08;
+        _q.setFromEuler(_e.set(-0.05 - 0.05 * Math.min(1, s.gait || 0), -s.yaw, tilt, 'YXZ'));
+        _B.compose(_p.copy(_hr), _q, _s.set(1, 0.94 + u.lift * 0.16, 1));
+        if (u.clear) this.put('clear', _B); else this.put('cloth', _B, u.of[0], u.of[1], u.of[2]);
+        this.put('shaft', _B);
+      }
+      if (s.bag && !s.sit && !(s.flee > 0 || s.down > 0)) {
+        _q.setFromEuler(_e.set(0.1 * Math.sin((s.look._an?.phi || 0) * 6.28), -s.yaw, 0, 'YXZ'));
+        const b = s.bag.s || 1;
+        this.put(s.bag.kind, _B.compose(_hl, _q, _s.set(b, b, b)), s.bag.c);
+      }
+      if (!fig && (s.phone || s.film > 0) && !(s.down > 0)) {
+        // (in the palm: its screen to the face)
+        const call = s.call && !s.text, f = s.film > 0;
+        _q.setFromEuler(_e.set(call ? 0 : f ? 0 : 0.75, -s.yaw + (call ? Math.PI / 2 : 0), 0, 'YXZ'));
+        _p.set(_hr.x + sy * 0.05 * k, _hr.y + 0.06, _hr.z - cy * 0.05 * k);
+        this.put('phone', _B.compose(_p, _q, _s.set(1, 1, 1)));
+        if (!call) { _p.x -= sy * 0.009; _p.z += cy * 0.009; _p.y += f ? 0 : 0.008; this.put('screen', _B.compose(_p, _q, _s)); }
+      }
+    }
+    this.list.length = 0;
+    for (const m of Object.values(this.kinds)) {
+      m.visible = m.count > 0;
+      if (!m.count) continue;
+      for (const [a, n] of [[m.instanceMatrix, 16], [m.instanceColor, 3], [m.geometry.attributes.iSecond, 4]]) if (a) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * n); a.needsUpdate = true; }
+    }
+  }
+}
+const _hr = new THREE.Vector3(), _hl = new THREE.Vector3();
+
 const _B = new THREE.Matrix4(), _M = new THREE.Matrix4(), _J = new THREE.Matrix4(), _K = new THREE.Matrix4(), _R = new THREE.Matrix4();
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const WEAPON = new THREE.Color(0x2a2a30), GLASSES = new THREE.Color(0x1a1a20);
@@ -393,6 +534,7 @@ export class PeopleRenderer {
     this.mat = { s: personMaterial(U, pr), ds: personMaterial(U, pr, { side: THREE.DoubleSide }), face: personMaterial(U, pr, { face: true }) };
     this.twoSided = twoSided;
     this.m = {};
+    this.carried = new Carried(group, ramp);
     for (const [k, geo] of Object.entries(G)) {
       const n = max * (per[k] || 1);
       const mat = k === 'head' ? this.mat.face : twoSided.has(k) ? this.mat.ds : this.mat.s;
@@ -444,6 +586,7 @@ export class PeopleRenderer {
   begin() { for (const v of Object.values(this.m)) v.n = 0; this.near?.begin(); }
   end() {
     this.near?.end();
+    this.carried.end(this.near);
     for (const v of Object.values(this.m)) {
       v.mesh.count = v.n;
       // a part nobody is wearing this frame isn't drawn at all (not even set up for a draw of nothing)
@@ -481,7 +624,10 @@ export class PeopleRenderer {
     // everyone is a VRoid character now (chars/npcVrm.js, near and distant tiers): the old sculpted kit figures
     // are no longer drawn. Whoever the VRoid tiers don't take this frame (past their range, or beyond how many
     // they hold) is simply not drawn
-    if (this.near?.enabled) { this.near.take(s); return; }
+    if (this.near?.enabled) {
+      if (this.near.take(s) && (s.umb || s.bag || s.phone || s.film > 0)) this.carried.list.push(s);
+      return;
+    }
     if (this.near?.take(s)) return;
     const L = s.look, sc = s.scale * (L.size || 1), ph = s.phase, g = s.gait, bw = L.build || 1;
     const D = L.derived ||= derive(L), SK = L.skin;
