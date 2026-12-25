@@ -131,6 +131,19 @@ function screenUV(g) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
+// a piece with its own print sheet and corner shade (blender/build_shibuya_kit.py): its shapes stay as they were built,
+// indexed, with their UVs and the colours painted on them: { base, tint, glow, map }
+function printed(root, inv) {
+  const out = {}, m = new THREE.Matrix4();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const kind = o.material.name.startsWith('T_') ? 'tint' : o.material.name.startsWith('G_') ? 'glow' : 'base';
+    out[kind] = o.geometry.clone().applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
+    out.map ||= o.material.map;
+  });
+  return out;
+}
+
 function convert(scene, opts = {}) {
   scene.updateMatrixWorld(true);
   const out = {};
@@ -148,6 +161,7 @@ function convert(scene, opts = {}) {
       const k = o.name.match(/^(lamp_\d|walk_stop|walk_go)/)?.[1];
       if (k) marks[k] = at();
     });
+    if (opts.print) { out[name] = printed(root, inv); continue; }
     const parts = { base: [], tint: [], glow: [], screen: [] }; // (screen: `S_` video screens, with their UVs)
     root.traverse((o) => {
       if (!o.isMesh) return;

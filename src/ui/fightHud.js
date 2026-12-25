@@ -1,12 +1,16 @@
+import './fight.css';
 import * as THREE from 'three';
+import { studio } from '../render/art/portrait.js';
 import { stamp } from '../render/drive/career.js';
 
 // THE STREET FIGHT HUD (render/osm/streetFight.js): your health, the combo, the foes' health and daze bars over
-// their heads, the lock-on diamond, the CHAIN prompt with a contact's cut-in, and the comic beats: colour flashes,
-// halftone bursts, PERFECT / PARRY / COUNTER call-outs and the crew's shouts. It's all DOM over the canvas, so it
-// stays crisp on phones.
+// their heads, the lock-on corners, the CHAIN prompt, the PERFECT / PARRY / COUNTER call-outs and the crew's shouts,
+// and the CUT-IN: a gash torn across the street with the real eyes of whoever is coming in behind it. It's all DOM over
+// the canvas, so it stays crisp on phones. Nothing here ever lights up the whole screen: how hard a blow lands is told
+// where it lands (render/art/comicFx.js).
 
 const _v = new THREE.Vector3();
+const CUT_EVERY = 12; // (s: a cut-in is an occasion)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export class FightHud {
@@ -23,7 +27,6 @@ export class FightHud {
       <div class="fh-lock-ret"></div>
       <button class="fh-lock" type="button">◇ LOCK</button>
       <div class="fh-chain"><i></i><b>CHAIN</b><small>ATTACK NOW</small></div>
-      <div class="fh-flash"></div>
       <div class="fh-hurt"></div>`;
     document.body.appendChild(el);
     this.$ = (c) => el.querySelector(c);
@@ -59,12 +62,13 @@ export class FightHud {
       const el = this.slots[i], on = i === W.cur;
       if (el.dataset.id !== m.def.id) {
         el.dataset.id = m.def.id;
-        el.querySelector('.pic').style.backgroundImage = `url("${m.thumb}")`;
         el.querySelector('b').textContent = m.def.name.split(' ').pop().toUpperCase();
         el.querySelector('small').textContent = m.role;
         el.querySelector('.key').textContent = i + 1;
         el.style.setProperty('--c', m.col);
       }
+      const pic = m.faces?.calm || m.thumb; // (their own bust as soon as it is made: render/art/portrait.js)
+      if (el.dataset.pic !== pic) { el.dataset.pic = pic; el.querySelector('.pic').style.backgroundImage = `url("${pic}")`; }
       el.classList.toggle('on', on); el.classList.toggle('down', m.down); el.classList.toggle('wait', !m.ch);
       el.querySelector('.hp i').style.width = `${Math.round((on ? v.fight.hp : m.hp))}%`;
       el.querySelector('.cd').style.transform = `scaleY(${on ? 0 : Math.min(1, (W.swapCd || 0) / 1.2)})`;
@@ -128,12 +132,6 @@ export class FightHud {
   }
 
   // ---------------- the comic beats
-  flash(col, a = 0.3, ms = 240) {
-    const f = this.$('.fh-flash');
-    f.style.background = col; f.style.transition = 'none'; f.style.opacity = a;
-    void f.offsetWidth;
-    f.style.transition = `opacity ${ms}ms ease-out`; f.style.opacity = 0;
-  }
   callout(text, cls = '', sub = '') {
     const el = document.createElement('div');
     el.className = `fh-call ${cls}`;
@@ -141,39 +139,39 @@ export class FightHud {
     this.root.appendChild(el);
     setTimeout(() => el.remove(), 1300);
   }
-  // a cut-in: a face (a portrait, or an emoji) and a line slide across, on a halftone burst
-  cutin(col, img, face, head, who, line, role = '') {
-    const el = document.createElement('div');
-    el.className = 'fh-cutin';
-    el.style.setProperty('--c', col);
-    el.innerHTML = `<span class="${img ? 'pic' : ''}"${img ? ` style="background-image:url('${esc(img)}')"` : ''}>${img ? '' : esc(face)}</span><div><small>${esc(head)}${role ? ` · ${esc(role)}` : ''}</small><b>${esc(who)}</b><em>${esc(line)}</em></div>`;
-    this.root.appendChild(el);
-    this.burst(col);
-    setTimeout(() => el.remove(), 1400);
-  }
-  burst(col) {
-    const el = document.createElement('div');
-    el.className = 'fh-burst';
-    el.style.setProperty('--c', col);
-    this.root.appendChild(el);
-    setTimeout(() => el.remove(), 800);
+  // the cut-in: the gash for half a second, the name and the line a little longer. At most one in twelve seconds; the
+  // rest of the time the name alone. Any press sends it away
+  cutin(m, head, who, line, role = '', cast = null) {
+    const now = performance.now() / 1000, full = now - (this.cutAt ?? -99) > CUT_EVERY, eyes = m?.eyes || null;
+    this.root.querySelectorAll('.fc-gash, .fc-who').forEach((x) => x.remove());
+    const els = [];
+    const add = (cls, html, ms) => { const el = document.createElement('div'); el.className = cls; el.innerHTML = html; this.root.appendChild(el); els.push(el); setTimeout(() => el.remove(), ms); return el; };
+    if (full) {
+      this.cutAt = now;
+      const e = add('fc-gash', `<i class="a"></i><i class="b"></i><i class="e${eyes ? '' : ' cast'}"></i>`, 530).querySelector('.e');
+      if (eyes) e.style.backgroundImage = `url("${eyes}")`;
+      else studio[cast ? 'speaker' : 'face'](cast || m, 'sharp').then((u) => { e.style.backgroundImage = `url("${u}")`; }).catch(() => {});
+    }
+    add('fc-who', `<small>${esc(head)}${role ? ` · ${esc(role)}` : ''}</small><b>${esc(who)}</b>${line ? `<em>${esc(line)}</em>` : ''}`, 1150);
+    const off = () => { for (const el of els) el.remove(); removeEventListener('keydown', off); removeEventListener('pointerdown', off); };
+    setTimeout(() => { addEventListener('keydown', off); addEventListener('pointerdown', off); }, 200); // (not the press that called it)
+    setTimeout(off, 1200);
   }
 
   event(e, cam) {
     switch (e.kind) {
-      case 'flash': this.flash(e.col, Math.min(0.5, e.a)); break;
-      case 'perfect': this.flash('#7fd4ff', 0.35, 420); this.callout('PERFECT', 'blue', 'dodge · counter ready'); this.burst('#7fd4ff'); break;
-      case 'parry': this.flash('#ffe08a', 0.3); this.callout('PARRY', 'gold', e.assist ? 'swap now: perfect assist' : ''); break;
+      case 'perfect': this.callout('PERFECT', 'blue', 'dodge · counter ready'); break;
+      case 'parry': this.callout('PARRY', 'gold', e.assist ? 'swap now: perfect assist' : ''); break;
       case 'swap': {
         const m = e.m;
-        if (e.fight) { this.cutin(m.col, m.thumb, '', e.perfect ? 'PERFECT ASSIST' : 'ASSIST', m.def.name, m.assist, m.role); if (e.perfect) this.flash(m.col, 0.4, 500); }
+        if (e.fight && e.perfect) this.cutin(m, 'PERFECT ASSIST', m.def.name, m.assist, m.role);
         else this.callout(m.def.name.toUpperCase(), 'swap', m.role);
         break;
       }
       case 'squadwait': this.callout(e.name.toUpperCase(), 'swap', 'on the way…'); break;
-      case 'counter': this.callout('COUNTER', 'blue'); this.flash('#ffffff', 0.25); break;
+      case 'counter': this.callout('COUNTER', 'blue'); break;
       case 'guardbreak': this.callout('GUARD BREAK', 'red', 'red glint: dodge it'); break;
-      case 'dazed': this.callout('BREAK', 'gold', 'stunned · attack for the chain'); this.burst('#ffd23f'); this.flash('#ffd23f', 0.22, 260); break;
+      case 'dazed': this.callout('BREAK', 'gold', 'stunned · attack for the chain'); break;
       case 'dmg': {
         // the damage number: pops out of the body, drifts up and to the side
         const el = document.createElement('div');
@@ -185,12 +183,15 @@ export class FightHud {
         break;
       }
       case 'hurt': { const h = this.$('.fh-hurt'); h.style.transition = 'none'; h.style.opacity = 0.35 + e.k * 0.5; void h.offsetWidth; h.style.transition = 'opacity 0.6s'; h.style.opacity = 0; break; }
-      case 'burst': this.burst(e.col); this.flash(e.col, 0.35, 300); break;
-      case 'final': this.flash('#ffffff', 0.55, 600); this.burst(e.col); this.callout('K.O.', 'ko'); break;
+      case 'final': {
+        const m = this.app.earthView.walk.member;
+        if (m) this.cutin(m, 'K.O.', m.def.name, '', m.role); else this.callout('K.O.', 'ko');
+        break;
+      }
       case 'banner': this.callout(e.text, 'banner', e.sub); break;
-      case 'stamp': stamp(e.text, e.sub, '#ffd23f'); break;
-      case 'ko': stamp('KNOCKED OUT', e.fine ? `they went through your pockets · −${e.fine}` : 'get up', '#e8343f'); this.flash('#e8343f', 0.5, 900); break;
-      case 'chain': this.cutin(e.tone, e.img, e.face, 'CHAIN ATTACK', e.who, e.line, e.role); break;
+      case 'stamp': stamp(e.text, e.sub, '#ff5a1f'); break;
+      case 'ko': stamp('KNOCKED OUT', e.fine ? `they went through your pockets · −${e.fine}` : 'get up', '#e8343f'); break;
+      case 'chain': this.cutin(e.m, 'CHAIN ATTACK', e.who, e.line, e.role, e.cast); break;
       case 'shout': {
         const el = document.createElement('div');
         el.className = 'fh-shout';

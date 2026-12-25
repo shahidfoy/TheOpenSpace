@@ -10,9 +10,16 @@
 // game draws the ground with
 // (Sentinel-2 cloudless, EOX) sharpening layer by layer (zoom 6, 9, 11, 13, 15, each taking over once it fills the
 // screen) as the drop point comes up under the reticle. Once everything is in, the scene's shaders are compiled
-// and it runs a moment under the curtain (textures up, shadows settled), then a flash and you're on the street.
+// and it runs a moment under the curtain (textures up, shadows settled), then the picture tears in two and you're on the street.
 // A slow line never holds you forever: after HOLD_S you can go anyway, and after GIVE_S it lifts by itself.
+//
+// The screen is the street menu's print (reentry.css): the falling line runs down the middle from orbit as you come down,
+// and when it reaches the street the picture tears along it, the words on it and all, with the live street behind.
 import { pollLocal, sampleLocal } from '../render/liveWeather.js';
+import { icon } from './icons.js';
+import { isTouch } from './tutorial.js';
+import { TAN, reduced } from './motion.js';
+import './reentry.css';
 
 const MIN_S = 4.5;  // the drop takes at least this long (even with everything cached)
 const SETTLE_S = 0.9; // the world runs this long under the curtain once it's all in
@@ -31,6 +38,8 @@ const TIPS = [
   'Hold Alt to walk: the crowd moves with you',
   'Take off any time to fly over the city',
 ];
+// (no keys on a phone)
+const TIPS_TOUCH = ['You can climb any wall: run at it and keep going', 'Drag to look round', 'Take off any time to fly over the city', 'The time and the weather are the real ones, there and now'];
 
 function tileXY(lat, lon, z) {
   const n = 2 ** z, l = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
@@ -77,22 +86,20 @@ class DropLoader {
       <div class="dl-map"></div>
       <div class="dl-deck d0"></div><div class="dl-deck d1"></div><div class="dl-fog"></div>
       <div class="dl-plasma"></div><div class="dl-streaks"></div>
-      <div class="dl-grade"></div><div class="dl-grid"></div><div class="dl-lines"></div><div class="dl-vig"></div><div class="dl-flash"></div>
+      <div class="dl-grade"></div><div class="dl-grid"></div><div class="dl-vig"></div>
       <div class="dl-reticle"><i class="r1"></i><i class="r2"></i><i class="r3"></i><b></b><span class="dl-lock">ACQUIRING</span></div>
-      <div class="dl-corner tl"></div><div class="dl-corner tr"></div><div class="dl-corner bl"></div><div class="dl-corner br"></div>
       <div class="dl-head">
         <div class="dl-kick"><i></i>EARTH DROP · EDEN → EARTH</div>
         <div class="dl-name"></div>
         <div class="dl-sub"></div>
       </div>
+      <div class="dl-fall"><i></i></div>
+      <div class="dl-ride">${icon('chev')}<div class="dl-alt"><small>ALTITUDE</small><b>412.0</b><small class="dl-unit">KM</small></div><div class="dl-phase">DE-ORBIT BURN</div></div>
       <div class="dl-side">
-        <div class="dl-alt"><small>ALTITUDE</small><b>412.0</b><small class="dl-unit">KM</small></div>
-        <div class="dl-phase">DE-ORBIT BURN</div>
         <ul class="dl-items"></ul>
       </div>
       <div class="dl-bottom">
         <div class="dl-tip"></div>
-        <div class="dl-bar"><i></i></div>
         <div class="dl-foot"><span class="dl-pct">0%</span><span class="dl-credit">Imagery: Sentinel-2 cloudless by EOX (CC BY 4.0)</span><button class="dl-go" hidden>PLAY NOW</button></div>
       </div>`;
     el.querySelector('.dl-go').addEventListener('click', () => this.lift());
@@ -138,9 +145,9 @@ class DropLoader {
     pollLocal(drop.lat, drop.lon);
     el.querySelector('.dl-items').innerHTML = '';
     el.querySelector('.dl-go').hidden = true;
-    el.querySelector('.dl-bar i').style.width = '0%';
     el.querySelector('.dl-lock').textContent = 'ACQUIRING';
-    el.classList.remove('out', 'locked', 'go');
+    this.mend();
+    el.classList.remove('out', 'locked', 'go', 'quick');
     el.hidden = false;
     void el.offsetWidth; el.classList.add('go'); // (restart the motion)
     this.active = true;
@@ -153,7 +160,8 @@ class DropLoader {
   setTip() {
     const e = this.el.querySelector('.dl-tip');
     e.classList.remove('in'); void e.offsetWidth;
-    e.textContent = TIPS[this.tip % TIPS.length];
+    const T = isTouch() ? TIPS_TOUCH : TIPS;
+    e.textContent = T[this.tip % T.length];
     e.classList.add('in');
   }
 
@@ -161,9 +169,13 @@ class DropLoader {
   descend(f) {
     const el = this.el, A = Math.exp(Math.log(ORBIT_KM) + (Math.log(END_KM) - Math.log(ORBIT_KM)) * f), K = this.K;
     this.A = A;
+    // the line, and you at its tip
+    const y = innerHeight * (0.1 + 0.9 * f);
+    el.querySelector('.dl-fall i').style.transform = `scaleY(${(y / innerHeight).toFixed(4)})`;
+    el.querySelector('.dl-ride').style.transform = `translate(${(innerWidth / 2 - (y - innerHeight / 2) * TAN).toFixed(1)}px, ${y.toFixed(1)}px)`;
     const W = Math.max(innerWidth, innerHeight), cover = (W * 0.6) / (R * 256 + 128);
     // the imagery: each layer at its true size for the height; a sharper one takes over once it fills the screen
-    const spin = -2.5 + 4 * f;
+    const spin = (this.spin = -2.5 + 4 * f);
     for (let i = 0; i < this.layers.length; i++) {
       const L = this.layers[i], s = (L.m * K) / A;
       const o = i === 0 ? 1 : smooth(cover, cover * 1.35, s);
@@ -216,8 +228,7 @@ class DropLoader {
     const st = E.loadState();
     const k = st.items.reduce((s, [, v]) => s + Math.min(1, v), 0) / st.items.length;
     this.shown += (k - this.shown) * Math.min(1, dt * 5);
-    el.querySelector('.dl-bar i').style.width = `${(this.shown * 100).toFixed(1)}%`;
-    el.querySelector('.dl-pct').textContent = `${String(Math.floor(this.shown * 100)).padStart(3, '0')}%`;
+    el.querySelector('.dl-pct').textContent = `${Math.floor(this.shown * 100)}%`;
     // how far down: as far as the city has loaded (never faster than MIN_S allows, never back up), and a slow creep
     // so it never quite stops while a line is still coming in
     const ready = st.ready;
@@ -260,7 +271,57 @@ class DropLoader {
     this.active = false;
     const el = this.el;
     el.classList.add('out');
-    setTimeout(() => { if (!this.active) el.hidden = true; }, 900);
+    if (reduced()) { el.classList.add('quick'); setTimeout(() => { if (!this.active) el.hidden = true; }, 130); return; }
+    try { this.tear(); } catch (e) { console.warn('drop tear', e); el.hidden = true; }
+  }
+
+  // the picture torn in two along the line, in 14 frames: it slips a little along the tear, then the halves go apart
+  tear() {
+    this.el.querySelector('.dl-pct').textContent = '100%';
+    const el = this.el, W = innerWidth, H = innerHeight, cv = this.picture(W, H);
+    // the tear: down the line, ragged. The paper's white shows a little past the print, with a raggedness of its own
+    const cut = (seed, amp, off) => { const P = []; let r = seed; for (let y = -30; y <= H + 30; y += 11) { r = (r * 16807) % 2147483647; P.push([W / 2 - (y - H / 2) * TAN + off + (r / 2147483647 - 0.5) * amp, y]); } return P; };
+    const poly = (P, left) => `polygon(${[...P, [left ? -W : 2 * W, H + 30], [left ? -W : 2 * W, -30]].map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(',')})`;
+    const edge = cut(7331, 9, 0), halves = [];
+    for (const left of [true, false]) {
+      const h = document.createElement('div'), sg = left ? -1 : 1;
+      h.className = 'dl-half'; h.innerHTML = '<div class="rim"></div><div class="face"></div>';
+      h.children[0].style.clipPath = poly(cut(left ? 911 : 4177, 15, left ? 9 : -9), left);
+      const face = h.children[1]; face.style.clipPath = poly(edge, left);
+      const c = left ? cv : document.createElement('canvas');
+      if (!left) { c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); }
+      face.appendChild(c);
+      for (const q of ['.dl-grade', '.dl-grid', '.dl-vig', '.dl-reticle', '.dl-head', '.dl-side', '.dl-bottom', '.dl-ride']) face.appendChild(el.querySelector(`:scope > ${q}`).cloneNode(true));
+      halves.push([h, sg]);
+    }
+    // (the paper of one side lies under the print of the other until they part)
+    halves.forEach(([h]) => { h.style.zIndex = 1; el.appendChild(h); });
+    el.classList.add('tear');
+    const run = halves.map(([h, s]) => h.animate([
+      { transform: 'none', easing: 'cubic-bezier(.2,.8,.4,1)' },
+      { transform: `translate(${s * 13 + s * 34 * TAN}px, ${-s * 34}px) rotate(${s * 0.5}deg)`, offset: 0.24, easing: 'cubic-bezier(.6,0,.9,.6)' },
+      { transform: `translate(${s * (W * 0.62 + H * TAN)}px, ${-s * H * 0.2}px) rotate(${s * 7}deg)` },
+    ], { duration: 14 * 1000 / 60, fill: 'forwards' }));
+    run[1].onfinish = () => { if (!this.active) { el.hidden = true; this.mend(); } };
+  }
+  mend() { this.el?.classList.remove('tear'); this.el?.querySelectorAll('.dl-half').forEach((h) => h.remove()); }
+
+  // the imagery as it stands on the screen, in one canvas (hundreds of tiles moved twice over would not make 14 frames)
+  picture(W, H) {
+    const c = document.createElement('canvas'), k = Math.min(1.5, devicePixelRatio || 1), g = c.getContext('2d');
+    c.width = Math.round(W * k); c.height = Math.round(H * k);
+    g.fillStyle = '#121016'; g.fillRect(0, 0, c.width, c.height);
+    const far = Math.hypot(W, H) / 2;
+    for (const L of this.layers) {
+      const o = +L.el.style.opacity, s = +(/scale\(([\d.]+)/.exec(L.el.style.transform)?.[1] || 0);
+      if (!s || o < 0.01 || L.el.style.visibility === 'hidden') continue;
+      g.setTransform(k, 0, 0, k, c.width / 2, c.height / 2); g.rotate((this.spin * Math.PI) / 180); g.scale(s, s); g.globalAlpha = o;
+      for (const i of L.el.children) {
+        const x = parseFloat(i.style.left), y = parseFloat(i.style.top);
+        if (i.complete && i.naturalWidth && Math.max(x, -x - 256) * s < far && Math.max(y, -y - 256) * s < far) g.drawImage(i, x, y, 257, 257);
+      }
+    }
+    return c;
   }
 }
 
