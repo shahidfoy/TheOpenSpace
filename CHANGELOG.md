@@ -6,7 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Shibuya: a crowd at the Scramble. When the light goes green people cross from every side at once, each on their own way,
+  and wait at the kerbs in between; cars keep the crossing clear.
+- Cars have a cabin behind the glass, with a driver, and lacquer that reflects the sky, the shopfronts and the neon round
+  it. In the rain drops stand on the bonnet and run down the sides, and tail lights leave a trail at speed.
+- Kuro, Rachael and Remi each stand in their own way, and pass the time with a look round, a stretch or a phone. The sword
+  sits in a scabbard at the hip.
+- Shibuya: the first time you come to one of eight places, the camera takes a short look at it. Any input ends it.
+
 ### Changed
+
+- Office blocks have nine kinds of glass front in eight colour schemes, with fins, frames and terraces. Every floor has its
+  own tenant, and its lights go on and off floor by floor instead of in one grid. Windows reflect clouds and rooflines.
+- Sharper picture on the ground: smoother edges, a crisp shadow close to you, soft shade where people and cars meet the
+  ground, and cleaner reflections on wet streets.
+- The driving camera sits lower and widens with speed.
 - Ayame Remi wears her hoodie by default. The swimsuit is still in the wardrobe.
 
 ### Fixed
@@ -16,6 +32,8 @@ All notable changes to this project are documented here. The format follows
 - Earth: streets and the ground under them always lie at the same heights. After flying in from high up, streets could hang
   metres over the ground or lie buried under it until they were built again.
 - Earth: when a piece of the ground fails to download it is tried again, where a landing could wait for ever.
+- Earth: shoes and wheels no longer look washed out under street lamps at night.
+- People step out of the line between the camera and you.
 
 ## [0.26.0] - 2026-12-25
 

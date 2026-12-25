@@ -1049,6 +1049,12 @@ export class StreetLife {
         if (walker) {
           const rx = p.pos.x - walker.x, rz = p.pos.z - walker.z, d = Math.hypot(rx, rz);
           if (d < 0.9 && d > 1e-3) { p.push.x += (rx / d) * (0.9 - d); p.push.z += (rz / d) * (0.9 - d); }
+          // and out of the line from the camera to you
+          const C = this.view.camera.position, lx = walker.x - C.x, lz = walker.z - C.z, L = Math.hypot(lx, lz);
+          if (d < 9 && L > 0.5 && L < 9 && Math.abs(C.y - p.pos.y) < 3) {
+            const t = Math.max(0, ((p.pos.x - C.x) * lx + (p.pos.z - C.z) * lz) / (L * L));
+            if (t < 1) { const qx = p.pos.x - C.x - lx * t, qz = p.pos.z - C.z - lz * t, q = Math.hypot(qx, qz); if (q < 1 && q > 1e-3) { const f = (1 - q) * Math.min(1, dt * 6); p.push.x += (qx / q) * f; p.push.z += (qz / q) * f; } }
+          }
         }
         if (p.back) { // getting back to the pavement after a fall
           p.push.set(p.pos.x - tx, 0, p.pos.z - tz);

@@ -434,8 +434,15 @@ export class Crossing {
         const f = ((R - d) / R) * 2.4 * firm; vx += (x / d) * f; vz += (z / d) * f;
       }
     }
-    const cam = this.view.camera.position, qx = p.pos.x - cam.x, qz = p.pos.z - cam.z, qd = Math.hypot(qx, qz);
+    const cam = this.view.camera.position; let qx = p.pos.x - cam.x, qz = p.pos.z - cam.z, qd = Math.hypot(qx, qz);
     if (qd < 2.4 && qd > 1e-3 && Math.abs(cam.y - p.pos.y) < 3) { const f = (2.4 - qd) * 3; vx += (qx / qd) * f; vz += (qz / qd) * f; } // (and not through where you look from)
+    if (walker) { // (nor between it and you: off to the side of that line)
+      const lx = walker.x - cam.x, lz = walker.z - cam.z, L = Math.hypot(lx, lz);
+      if (L > 0.5 && L < 9) {
+        const t = (qx * lx + qz * lz) / (L * L);
+        if (t > 0 && t < 1) { qx -= lx * t; qz -= lz * t; qd = Math.hypot(qx, qz); if (qd < 1.1 && qd > 1e-3) { const f = (1.1 - qd) * 6; vx += (qx / qd) * f; vz += (qz / qd) * f; } }
+      }
+    }
     if (walker) { // (you: they step round you)
       const x = p.pos.x - walker.x, z = p.pos.z - walker.z, d = Math.hypot(x, z);
       if (d < 1.15 && d > 1e-3 && Math.abs(p.pos.y - walker.y) < 2) { const f = (1.15 - d) * 5; vx += (x / d) * f; vz += (z / d) * f; }

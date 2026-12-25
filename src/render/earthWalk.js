@@ -29,7 +29,7 @@ export const SWAP_CD = 1.2;
 // WHERE YOU STAND IN THE PICTURE. true: left of the middle and head to foot, the camera at chest height looking a little up,
 // so the street's far end is beside you and not behind your back. false: in the middle and closer, as it was. Fights, a
 // target locked on, a phone held upright, the water and the passages under the street have the old framing either way.
-export const OFF_CENTRE = true;
+export const OFF_CENTRE = !!(import.meta.env.DEV && globalThis.location?.search.includes('offcentre')); // (the owner's pick is still open: ?offcentre shows the other one while developing)
 // (side: how far right of you the camera goes, per metre of its distance; far: its distance against the zoom's own; high: the
 // height it circles, a share of yours; down: how much lower it flies than the zoomed-in camera, rad; up: how far above that
 // height it aims, per metre of distance)
