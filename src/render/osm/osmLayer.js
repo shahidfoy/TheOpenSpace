@@ -9,7 +9,7 @@ import { tierKit } from './kitTiers.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { tollGate } from './overRoad.js';
-import { railBridges, streetBridges } from './railBridges.js';
+import { railBridges, streetBridges, levelCrossings } from './railBridges.js';
 import { RailCuts } from './railCuts.js';
 import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
@@ -1987,7 +1987,7 @@ export class OsmLayer {
       const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], 5);
       for (const m of cells) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
       if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
-      for (const build of [railBridges, streetBridges]) { const A = build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; g.add(m); } }
+      for (const build of [railBridges, streetBridges, levelCrossings]) { const A = build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; g.add(m); } }
       for (const ring of t.data.gates || []) {
         const A = tollGate(ring, rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S);
         for (const k of ['base', 'glow']) if (A?.[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'toll-gate'; g.add(m); }

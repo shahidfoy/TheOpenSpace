@@ -14,6 +14,8 @@ const off = (L, x, z) => { // how far (x, z) is from a line's middle, and how hi
   return [bd, y];
 };
 export const nearLine = (L, x, z, r) => off(L, x, z)[0] < r;
+// the height of the rails at a place, or null off the tracks
+export const railAt = (lines, x, z, gnd) => { for (const L of lines) if (L.own) { const [d, y] = off(L, x, z); if (d < 2.4) return gnd(x, z) + y + 0.3; } return null; };
 export const nearCut = (L, x, z) => { const [d, y] = off(L, x, z); return y < -0.05 && d < 9; };
 // where the parapets of a line's cutting stand, as what keeps you out of it: [x, z, y, x, z, y]
 export function cutGuards(L, gnd) {
@@ -22,16 +24,16 @@ export function cutGuards(L, gnd) {
   for (const c of [0, 1]) for (let i = 0; i + 1 < n; i++) if (L.para[i * 2 + c] && L.para[i * 2 + 2 + c]) out.push([...at(i, c ? -1 : 1), ...at(i + 1, c ? -1 : 1)]);
   return out;
 }
-// o: { P, N, y, side, o0, o1, S, gnd, inCut(x, z), solid(x, z, y), road(x, z) } → { pieces, hole: null }, or null
-export function cutStair({ P, N, y, side, o0, o1, S, gnd, inCut, solid, road }) {
+// o: { P, N, y, side, o0, o1, S, gnd, inCut(x, z), solid(x, z, y), road(x, z), rail(x, z) → its height or null } → { pieces, hole: null }, or null
+export function cutStair({ P, N, y, side, o0, o1, S, gnd, inCut, solid, road, rail }) {
   const m = P.length >> 1, deep = gnd(P[m].x, P[m].z) - y[m];
-  if (deep < 2.6) return null;
+  if (deep < 0.9) return null;
   const at = frameOf(P, N), L = P[P.length - 1].s - P[0].s, mid = side * Math.max(Math.abs(o0) + 1, Math.min(Math.abs(o1) - HW - 0.1, (Math.abs(o0) + Math.abs(o1)) / 2 + 0.4));
   for (let k = 0; k < 40; k++) {
     const s = L / 2 + (k & 1 ? -1 : 1) * (k >> 1) * 5; if (s < 12 || s > L - 12) continue;
     for (const out of [side, -side]) {
       const q0 = at(s, mid), top = gnd(q0.x, q0.z) + OVER; let w = 0, ok = true;
-      for (; w < 34; w++) { const q = at(s, mid + out * w); if (q.x < 0 || q.z < 0 || q.x > S || q.z > S || solid(q.x, q.z, top)) { ok = false; break; } if (w > 1 && !inCut(q.x, q.z)) break; }
+      for (; w < 34; w++) { const q = at(s, mid + out * w); if (q.x < 0 || q.z < 0 || q.x > S || q.z > S || solid(q.x, q.z, top) || (w && (rail(q.x, q.z) ?? -1e4) + 5 > top)) { ok = false; break; } /* (a train and its wire pass under it) */ if (w > 1 && !inCut(q.x, q.z)) break; }
       if (!ok || w >= 34) continue;
       const land = [0, 1, 2, 3, 4].map((e) => at(s, mid + out * (w + 0.6 + e * 0.5))), e = land[4];
       if (land.some((q) => solid(q.x, q.z, top - OVER) || road(q.x, q.z))) continue;

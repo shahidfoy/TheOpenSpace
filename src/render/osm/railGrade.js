@@ -11,7 +11,7 @@ export const isRail = (p) => (p.class === 'rail' || p.class === 'transit') && !S
 
 // lines: [{ x, z (points, m), rail, bridge, layer }], roads and railways, the tile's own and what lies round it
 // → each railway line's heights { s: metres along, y }, on line.g; LV: { over (over a street), up (per layer), storey }
-export function railGrade(lines, LV) {
+export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surveyed place, whose railways have their own heights
   const R = [], X = [], at = new Map(), px = [], pz = [], own = [], E = [];
   const lev = (o) => (o.bridge ? Math.max(1, o.layer) : 0), ends = new Map();
   // (a bridge and the plain track it ends on share their point; two levels crossing at one point of the map do not)
@@ -72,7 +72,7 @@ export function railGrade(lines, LV) {
       if (t < -1e-3 || t > 1.001 || u < -1e-3 || u > 1.001) continue; // (often at a point they share)
       const s = o.d[i - 1] + t * l;
       if (!w.rail) {
-        if (w.bridge && lev(w) > lev(o)) under.push([o, s, Math.min(40, (w.hw + 2) / sin), w, w.d[a[5] - 1] + u * L2]);
+        if (w.bridge && lev(w) > lev(o)) { if (!keep(ax + ex * t, az + ez * t)) under.push([o, s, Math.min(40, (w.hw + 2) / sin), w, w.d[a[5] - 1] + u * L2]); }
         else if (!o.bridge && !w.bridge) { if (w.car) plain.push([o, s, Math.min(30, (w.hw + 2.5) / sin)]); } // (a level crossing)
         else if (o.bridge && lev(o) > lev(w)) hold(o, s, Math.min(40, (w.hw + 4) / sin), LV.over + (w.bridge ? LV.storey + LV.up * (Math.min(3, w.layer || 1) - 1) : 0));
       } else if (lev(o) > lev(w) && t > 0.001 && t < 0.999) over.push([o, s, Math.min(25, 4 / sin), w, w.d[a[5] - 1] + u * L2, sin]);
@@ -208,6 +208,6 @@ function gather(layer, k, roadOf, out, ox, oy, keep) {
   for (let f = 0; f < layer.length; f++) {
     const e = layer.feature(f), p = e.properties, w = roadOf(p); if (e.type !== 2 || w == null || p.brunnel === 'tunnel' || p.indoor) continue;
     const rail = isRail(p); if (!rail && (p.class === 'rail' || p.class === 'transit')) continue;
-    for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push({ x: l.map((q) => (q.x + ox) * k), z: l.map((q) => (q.y + oy) * k), rail, bridge: p.brunnel === 'bridge', layer: +p.layer || 0, hw: w, car: p.class !== 'service', main: p.class === 'motorway' || p.class === 'trunk' });
+    for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push({ x: l.map((q) => (q.x + ox) * k), z: l.map((q) => (q.y + oy) * k), rail, bridge: p.brunnel === 'bridge', layer: +p.layer || 0, hw: w, car: p.class !== 'service', main: p.class === 'motorway' });
   }
 }

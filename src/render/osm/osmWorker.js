@@ -1075,7 +1075,7 @@ function ownWidth(feats, k) {
 // (each mapped layer above the first adds LAYER_UP, up to three levels: OSM layers count order, not storeys, so a
 // layer=5 deck in a station is not 27 m up)
 const CLEAR = 5.5, SLAB = 0.9, LAYER_UP = 2.5, STOREY = 5.4;
-function elevate(feats, k, round = []) { // round: the map past the tile's edges, for its railways (railGrade.js)
+function elevate(feats, k, round = [], boxes = []) { // round: the map past the tile's edges, for its railways (railGrade.js)
   if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2) && !round.some((q) => q.rail && q.bridge)) return null;
   const L = [], at = new Map(); // lines; node key → [{ o, i }]
   feats.forEach(([p, spec, geom], fi) => {
@@ -1098,8 +1098,8 @@ function elevate(feats, k, round = []) { // round: the map past the tile's edges
   });
   const B = L.filter((o) => o.bridge);
   // (the railways first, and on their own)
-  const RL = L.filter((o) => !o.rail || o.own).map((o) => ({ x: o.x.slice(), z: o.z.slice(), rail: o.rail, bridge: o.bridge, layer: feats[o.fi][0].layer || 0, hw: o.hw, car: o.cls !== 6, main: o.cls <= 1, o }));
-  railGrade(RL.concat(round), { over: CLEAR + SLAB, up: LAYER_UP, storey: STOREY });
+  const RL = L.filter((o) => !o.rail || o.own).map((o) => ({ x: o.x.slice(), z: o.z.slice(), rail: o.rail, bridge: o.bridge, layer: feats[o.fi][0].layer || 0, hw: o.hw, car: o.cls !== 6, main: o.cls === 0, o }));
+  railGrade(RL.concat(round), { over: CLEAR + SLAB, up: LAYER_UP, storey: STOREY }, (x, z) => boxes.some((q) => x > q[0] - 30 && x < q[2] + 30 && z > q[1] - 30 && z < q[3] + 30));
   for (const q of RL) if (q.rail && q.g) q.o.grade = q.g;
   const lie = (o) => o.grade?.y.some((y) => Math.abs(y) > 0.05);
   if (!B.length && !L.some(lie)) return null;
@@ -1202,7 +1202,7 @@ function elevate(feats, k, round = []) { // round: the map past the tile's edges
   // (a street's bridge over nothing but railways in their cutting: no higher than those need, with the pieces it runs on in)
   {
     const low = new Map(); for (const [o,,, y] of over) low.set(o, Math.min(low.get(o) ?? 0, 0) === 0 && low.has(o) ? 0 : Math.max(low.get(o) ?? -1e3, y));
-    for (const [o, y] of low) if (y < -0.5 && o.layer < 2 && !main(o)) {
+    for (const [o, y] of low) if (y < -0.5 && o.layer < 2 && o.cls) {
       const go = [o], seen = new Set(go);
       while (go.length) { const q = go.pop(); q.W = Math.min(q.W, CLEAR + SLAB + y); q.dug = true; for (const kk of [q.keys[0], q.keys[q.keys.length - 1]]) for (const e of at.get(kk)) if (e.o.bridge && !e.o.rail && !seen.has(e.o) && !(low.get(e.o) >= -0.5)) { seen.add(e.o); go.push(e.o); } }
     }
@@ -1351,6 +1351,7 @@ function elevate(feats, k, round = []) { // round: the map past the tile's edges
     const Y = lines.filter((o) => rank(o) === 3 && !o.rail);
     for (const o of Y) for (const v of o.p) if (pin[v]) cap[v] = 0;
     for (let it = 0, more = true; more && it < 60; it++) { more = false; for (const o of Y) for (const d of [1, -1]) for (let j = d > 0 ? 1 : o.p.length - 2; j >= 0 && j < o.p.length; j += d) { const c = cap[o.p[j - d]] + 0.11 * Math.abs(o.s[j] - o.s[j - d]); if (c < cap[o.p[j]] - 1e-6) { cap[o.p[j]] = c; more = true; } } }
+    for (let v = 0; v < N; v++) if (cap[v] < 1e5) cap[v] = (cap[v] * cap[v]) / (cap[v] + 0.6); // (the slope begins gently, no kink at its foot)
   }
   // (past the tile's edge, a height the tile next door gives it as well: a bridge's by its layer, any other road's by how far it is from a bridge)
   for (const br of [false, true]) for (const o of lines) if (o.bridge === br) o.keys.forEach((kk, i) => { if (o.out[i]) { const v = o.p[o.at[i]]; H[v] = br ? (rank(o) === 3 ? Math.min(flat(o), Math.max(2, cap[v])) : flat(o)) : pin[v] ? 0 : Math.max(0, CLEAR + SLAB - 0.065 * (reach.get(kk) ?? 1e3)); held[v] = 1; rim.add(v); } });
@@ -1431,6 +1432,20 @@ function elevate(feats, k, round = []) { // round: the map past the tile's edges
       for (const v of pts) { if (up[v] >= lo[v]) H[v] = Math.max(lo[v], Math.min(up[v], H[v])); if (H[v] < 0) H[v] = 0; }
     }
     for (const v of pts) held[v] = 1;
+  }
+  // the streets' slopes, evened out at last: no kink where the climb begins or the deck does (a change of slope over 5 % is
+  // rounded off, as far as what lies under the deck keeps its room)
+  {
+    const Y = lines.filter((o) => rank(o) === 3 && !o.rail && o.p.length > 2), least3 = new Float32Array(N);
+    for (const [o, s, m, y] of over) if (o.p) o.s.forEach((v, j) => { if (Math.abs(v - s) < m) least3[o.p[j]] = Math.max(least3[o.p[j]], CLEAR + SLAB + y); });
+    for (const [v, a, b, u, gap] of ties) if (gap) { least3[v] = Math.max(least3[v], H[a] + (H[b] - H[a]) * u + gap); }
+    const floor = Float32Array.from(H, (h, v) => Math.min(h, least3[v]));
+    for (let it = 0; it < 80; it++) for (const o of Y) for (let j = 1; j < o.p.length - 1; j++) {
+      const v = o.p[j]; if (pin[v] || rim.has(v)) continue;
+      let i = j - 1, k = j + 1; while (i > 0 && o.s[j] - o.s[i] < 4) i--; while (k < o.p.length - 1 && o.s[k] - o.s[j] < 4) k++;
+      const a = Math.max(0.5, o.s[j] - o.s[i]), b = Math.max(0.5, o.s[k] - o.s[j]), d = (H[o.p[k]] - H[v]) / b - (H[v] - H[o.p[i]]) / a, e = Math.abs(d) - 0.045;
+      if (e > 0) H[v] = Math.max(floor[v], H[v] + (Math.sign(d) * e * 0.5) / (1 / a + 1 / b));
+    }
   }
   for (const [v, a, b, u, gap,, o] of ties) if (gap && o.bridge && !o.rail) { const h = H[a] + (H[b] - H[a]) * u; if (h > 0.5) crossings.push([o.fi + ':' + o.li, o.s[o.p.indexOf(v)], h]); }
   const pairs = []; // what passes over what, and what is level with what: [upper line, metres along it, lower line, metres along that, 1 over, 0 level]
@@ -2095,7 +2110,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     return out;
   };
   const R = rng(S * 1000);
-  const EL = elevate(feats, k, round);
+  const EL = elevate(feats, k, round, surveyed);
   // THE PEDESTRIAN STREETS (path/pedestrian: whole streets paved over): their stretches by cell, before anything is built
   const PED = 3.6, isPed = (p) => p.class === 'path' && p.subclass === 'pedestrian';
   const walkWays = [], pedWay = new Map(), pedSegs = new Map(); // (walkWays: every path on the ground, its vertices from .. to)
