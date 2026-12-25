@@ -4,8 +4,8 @@ export const TUTORIAL = [
   {
     kicker: 'WELCOME', title: 'Your goal',
     body: 'Start in a salvage exosuit above Earth, with your Kestrel Mk II waiting at the station berth. Mine, build robot swarms, found outposts across the real solar system and push your drives all the way to <b>light speed</b>. Everything runs in <b>real time</b>, even while you are offline.',
-    mobile: [['t:Bottom bar', 'PILOT · MAP · BASE · TECH · FLEET · MARKET'], ['t:Objective card', 'Tap it to see every objective and its reward']],
-    desktop: [['k:Bottom bar', 'Click PILOT · MAP · BASE · TECH · FLEET · MARKET'], ['k:Objective card', 'Click it to see every objective and its reward']],
+    mobile: [['t:Bottom bar', 'PILOT · MAP · BASE · TECH · FLEET · MARKET'], ['t:Objective card', 'Tap it to see every objective and its reward'], ['t:MENU', 'On a street: phone, map, vehicles, camera, settings and the way back to Eden']],
+    desktop: [['k:Bottom bar', 'Click PILOT · MAP · BASE · TECH · FLEET · MARKET'], ['k:Objective card', 'Click it to see every objective and its reward'], ['k:M', 'On a street: phone, map, vehicles, camera, settings and the way back to Eden']],
   },
   {
     kicker: 'PILOT', title: 'Fly your exosuit',
