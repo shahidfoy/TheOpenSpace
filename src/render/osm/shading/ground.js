@@ -210,14 +210,6 @@ vec3 pavingAt(vec2 p, float place, bool dense) {
     c = vec3(0.61, 0.59, 0.56) * (1.0 + (0.1 * (r - 0.5) + 0.08 * step(0.95, r) - 0.07 * step(r, 0.05)) * far);
     vec2 jf = 0.5 - abs(fract(p / 0.6) - 0.5);
     c *= 1.0 - 0.2 * (1.0 - smoothstep(0.004, 0.011 + fe, min(jf.x, jf.y))) * near(fe, 0.25);
-    if (dense) { // laid into it here and there in dark stone: orbits, and one line falling through them
-      vec2 g = floor(p / 27.0), o = (g + 0.5 + (vec2(hh(g + 5.0), hh(g + 6.0)) - 0.5) * 0.3) * 27.0, q = (id + 0.5) * 0.6 - o;
-      float d = length(q), line = abs(q.x + q.y * 0.2126) , ring = min(min(abs(d - 3.6), abs(d - 6.0)), abs(d - 8.4));
-      float inlay = step(ring, 0.31) * step(hh(g + 9.0), 0.65);
-      inlay = max(inlay, step(line, 0.31) * step(d, 9.5) * step(hh(g + 9.0), 0.65)) * far;
-      c = mix(c, c * vec3(0.74, 0.74, 0.78), inlay);
-      c = mix(c, vec3(0.8, 0.42, 0.24) * (0.9 + 0.2 * r), step(length(q - vec2(-0.2126, 1.0) * 6.0), 0.42) * step(hh(g + 9.0), 0.65) * far);
-    }
     float k = surfNear(vDist, 24.0);
     if (k > 0.01) {
       vec2 b = p / 2.4, bi = floor(b), f = fract(b) - 0.5; float a = floor(hh(bi + 3.3) * 4.0);
