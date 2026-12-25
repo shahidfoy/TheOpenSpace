@@ -9,7 +9,8 @@ import { ACCENT_GLSL, COMMON, vertexPatch, bind } from './common.js';
 //   74 a road slab's underside      75 enamelled panels     76 cast concrete wall (formwork, stains, throw-ups)
 //   79 plain paint                  81 glass                90 painted steel plate (stiffeners, bolted splices)
 //   91 barrier concrete             92 sound wall louvres   93 a pier (hazard bands, paste-ups, rings)
-//   94 clear sound wall panel       96 a lamp               100 a site hoarding printed as a comic strip
+//   94 clear sound wall panel       96 a lamp               97 an expansion joint
+//   100 a site hoarding printed as a comic strip
 const STRUCT = /* glsl */ `
 varying vec4 vSt;
 vec3 sEmit = vec3(0.0);
@@ -92,17 +93,17 @@ void structure(inout vec3 alb) {
     c = mix(c, mix(c, vec3(0.55, 0.3, 0.2), 0.55), smoothstep(0.74, 0.9, vn(vec2(u * 0.9, v * 0.5 + sd))) * 0.8);
   } else if (kd < 91.5) { // barrier concrete
     c *= 0.94 + 0.08 * fine;
-    c *= 1.0 - 0.35 * sline(u / 2.0, 0.018) * sfade(u, 2.0);
-    c = mix(c, c * 0.78, streak * 0.45);
-    float rf = box2(vec2(fract(u / 6.0) * 6.0 - 3.0, v), vec2(-0.09, 0.55), vec2(0.09, 0.7), vec2(fwidth(u), fwidth(v)) + 1e-3); // reflectors
+    c *= 1.0 - 0.32 * sline(u / 4.0, 0.006) * sfade(u, 2.0); // (cast in 4 m lengths)
+    c = mix(c, c * 0.84, streak * 0.4);
+    c = mix(c, c * vec3(0.84, 0.83, 0.81), 1.0 - smoothstep(0.1, 0.16, v + 0.06 * vn(vec2(u * 0.8, 3.0)))); // (road dust along its foot)
+    vec2 fuv = vec2(fwidth(u), fwidth(v)) + 1e-3;
+    c = mix(c, vec3(0.13, 0.12, 0.14), box2(vec2(fract(u / 8.0) * 8.0 - 4.0, v), vec2(-0.28, 0.0), vec2(0.28, 0.1), fuv)); // a drain slot
+    float rf = box2(vec2(fract(u / 8.0 + 0.5) * 8.0 - 4.0, v), vec2(-0.055, 0.72), vec2(0.055, 0.8), fuv); // reflectors
     c = mix(c, vec3(1.0, 0.62, 0.1), rf);
     sEmit = vec3(1.0, 0.5, 0.08) * rf * uNight * 0.6;
-  } else if (kd < 92.5) { // the sound wall: louvred panels in bays, the line's colours running through them in steps
-    float bay = floor(u / 4.0), row = floor(v / 0.55);
-    float k = hh(vec2(floor(bay / 5.0), sd));
-    vec3 tc = k < 0.34 ? vec3(0.2, 0.56, 0.62) : k < 0.67 ? vec3(0.95, 0.55, 0.25) : vec3(0.88, 0.32, 0.45);
-    float stairs = step(row, mod(bay, 5.0) - 0.5);
-    c = mix(c, tc, stairs * 0.88);
+  } else if (kd < 92.5) { // the sound wall: pale louvred panels in bays
+    c = mix(c, vec3(0.2, 0.5, 0.56), band(v, 1.42, 0.17, fwidth(v))); // (one teal band the whole way, a thin orange under it)
+    c = mix(c, vec3(0.94, 0.52, 0.24), band(v, 1.19, 0.035, fwidth(v)));
     c *= 0.86 + 0.18 * smoothstep(0.2, 0.7, fract(v / 0.11)) * sfade(v, 0.11) + 0.09 * (1.0 - sfade(v, 0.11));
     c *= 1.0 - 0.45 * max(sline(u / 4.0, 0.02) * sfade(u, 4.0), sline(v / 0.55, 0.04) * sfade(v, 0.55));
     c = mix(c, c * 0.8, streak * 0.35);
@@ -119,7 +120,14 @@ void structure(inout vec3 alb) {
     sEmit = mix(uSkyH, uSkyZ, 0.25) * (0.3 + 0.2 * band(dg, 0.5, 0.16, 0.02)) * (1.0 - fr);
     c = mix(c * 0.62, vec3(0.42, 0.47, 0.5), fr);
   } else if (kd < 96.5) { sEmit = alb * mix(0.55, 1.5, uNight); } // (bright, with a small halo: at 4.0 a hall of them was white fog)
-  else { // a hoarding: white steel sheets printed right across with a comic strip (panels, dots, bursts, speed lines)
+  else if (kd < 97.5) { // an expansion joint: a steel edge either side, and between them the fingers of the two halves
+    float f = abs(fract(u / 0.12) - 0.5) * 2.0, w = 0.12 + 0.05 * (smoothstep(0.35, 0.65, f) * 2.0 - 1.0) * sfade(u, 0.12);
+    float gap = band(v, w, 0.016, fwidth(v) + 0.002), far = clamp(fwidth(v) / 0.2, 0.0, 1.0);
+    c = vec3(0.3, 0.31, 0.33) * (0.92 + 0.12 * fine);
+    c = mix(c, vec3(0.5, 0.51, 0.52), max(band(v, 0.015, 0.014, fwidth(v)), band(v, 0.225, 0.014, fwidth(v))) * 0.7);
+    c = mix(c, vec3(0.07, 0.07, 0.08), gap * (1.0 - 0.6 * far));
+    gSpec = 0.35;
+  } else { // a hoarding: white steel sheets printed right across with a comic strip (panels, dots, bursts, speed lines)
     float pw = 5.4, pi = floor(u / pw), r = hh(vec2(pi, 3.0 + sd)), r2 = hh(vec2(pi, 9.0 + sd));
     vec2 q = vec2(fract(u / pw) * pw - pw * 0.5, v - 1.5);
     q.x += q.y * (r2 - 0.5) * 0.5;
@@ -153,7 +161,7 @@ void structure(inout vec3 alb) {
     sEmit += mix(uSkyH, uSkyZ, 0.3 + 0.5 * th) * (0.02 + 0.26 * fr) * (0.6 + 0.8 * th);
     gSpec = 0.3 + 0.4 * th;
     c = mix(c, min(c * 1.16 + 0.03, vec3(1.0)), 0.6 * max(sline(u / 1.8 + 0.03, 0.02), sline(v / 1.2 + 0.03, 0.02)) * sfade(u / 1.8 + v / 1.2, 1.0));
-  } else if ((kd > 75.5 && kd < 76.5) || (kd > 90.5 && kd < 91.5) || (kd > 92.5 && kd < 93.5))
+  } else if ((kd > 75.5 && kd < 76.5) || (kd > 92.5 && kd < 93.5))
     c *= mix(vec3(0.8, 0.79, 0.76), vec3(1.0), smoothstep(0.0, 0.7, v + 0.5 * vn(vec2(u * 1.3, sd * 9.0)) - 0.1));
   alb = pow(max(c, 0.0), vec3(2.2));
   sEmit += alb * vec3(1.0, 0.82, 0.6) * uNight * 0.06; // the city's own glow on it after dark
