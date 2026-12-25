@@ -54,7 +54,7 @@ export function fmtDur(ms) {
 // the garage's paint shop and neon underglow
 const PAINTS = [['f2f2ee', 'Pearl'], ['16161c', 'Gloss black'], ['e8c21a', 'Cab yellow'], ['d8262e', 'Rosso'], ['ff6a1a', 'Burnt orange'], ['2a6ff0', 'Electric blue'], ['14b8a6', 'Teal'], ['8b5cf6', 'Violet'], ['f0459a', 'Hot pink'], ['3c8a3a', 'Racing green'], ['8f9aa6', 'Gunmetal'], ['c9a46a', 'Champagne']];
 const GLOWS = [['00e5ff', 'Cyan'], ['ff2bd6', 'Magenta'], ['ffb000', 'Amber'], ['7cff4f', 'Acid'], ['8a5cff', 'Ultraviolet'], ['ff3030', 'Red']];
-const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' , kei: 'Kei car', tokyotaxi: 'Tokyo taxi', londoncab: 'Black cab', muscle: 'Muscle car', supercar: 'Supercar', suv: 'SUV', pickup: 'Pickup truck', minivan: 'Minivan', ambulance: 'Ambulance', firetruck: 'Fire engine', policebike: 'Police bike', jetski: 'Jet ski', speedboat: 'Speedboat', fishingboat: 'Fishing boat', glider: 'Hang glider', plane: 'Light aircraft' };
+const VEH_NAME = { sedan: 'Hatchback', taxi: 'Taxi', sports: 'Sports coupe', van: 'Van', truck: 'Box truck', motorbike: 'Sport bike', moped: 'Moped', bicycle: 'Bicycle' , kei: 'Kei car', tokyotaxi: 'Tokyo taxi', londoncab: 'Black cab', muscle: 'Muscle car', supercar: 'Supercar', suv: 'SUV', pickup: 'Pickup truck', minivan: 'Minivan', ambulance: 'Ambulance', firetruck: 'Fire engine', policebike: 'Police bike', jetski: 'Jet ski', speedboat: 'Speedboat', fishingboat: 'Fishing boat', glider: 'Hang glider', plane: 'Aircraft' };
 // feed text (pulse names, hostnames, group names) goes into innerHTML
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtKm = (km) => (km < 1e6 ? `${fmt(km)} km` : `${(km / 1e6).toFixed(1)}M km`) + (km > AU_KM * 0.05 ? ` · ${(km / AU_KM).toFixed(2)} AU` : '');
@@ -81,8 +81,8 @@ const CONTROLS = [
     [['Stick', 'Move'], ['Drag', 'Look round'], ['SPRINT', 'Sprint'], ['▲', 'Jump · twice for a double jump'], ['Stick at a wall', 'Climb it, or run along it'], ['The orange prompt', 'Take a car, board a train'], ['MENU', 'Everything else']]],
   ['FIGHTING', 'crew', [['Click · J', 'Attack'], ['R', 'Sword or pistol'], ['E', 'Dash'], ['F · right click', 'Block: just before the hit, a parry'], ['K', 'Awakening'], ['Q', 'Ultimate'], ['L', 'Launcher'], ['Tab', 'Lock on'], ['1 2 3', 'Swap to a squad member']],
     [['ATTACK', 'Attack'], ['SWAP', 'Sword or pistol'], ['DASH', 'Dash'], ['BLOCK', 'Block: just before the hit, a parry'], ['AWAKEN', 'Awakening'], ['ULT', 'Ultimate']]],
-  ['DRIVING', 'car', [['W S', 'Drive, brake and reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['Shift', 'Boost'], [', .', 'Radio station'], ['E', 'Get out (once you have slowed)']],
-    [['Stick', 'Drive and steer'], ['BRAKE', 'Handbrake'], ['BOOST', 'Boost'], ['EXIT', 'Get out (once you have slowed)']]],
+  ['DRIVING', 'car', [['W S', 'Drive, brake and reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['Shift', 'Boost'], [', .', 'Radio station'], ['E', 'Leave the car (once you have slowed)']],
+    [['Stick', 'Drive and steer'], ['BRAKE', 'Handbrake'], ['BOOST', 'Boost'], ['GET OUT', 'Leave the car (once you have slowed)']]],
   ['IN THE AIR', 'plane', [['A D', 'Bank'], ['W S', 'Glider: bar · plane: throttle'], ['R F', 'Plane: pitch']], [['Stick', 'Bank and pitch'], ['EJECT', 'Leave it in your suit']]],
   ['ON A TRAIN', 'train', [['W A S D', 'Walk the car'], ['Space', 'Sit or stand'], ['Wheel', 'Look from outside'], ['E', 'Get off at a station']], [['Stick', 'Walk the car'], ['SIT · OUTSIDE', 'On the panel'], ['GET OFF', 'At a station, doors open']]],
 ];
@@ -761,11 +761,13 @@ export class Hud {
     const far = e.info.markers.find((m) => m.kind === 'dest');
     if (far) T.push({ sx: far.x - W / 2, sy: far.y - H / 2, behind: far.behind, d: far.km * 1000, name: far.label, ic: 'map' });
     while (box.children.length < T.length) box.appendChild(document.createElement('div')).className = 'edge';
-    const low = H <= 520, mx = W / 2 - (low ? 240 : 46), up = Math.max(30, H / 2 - 210), dn = Math.max(30, H / 2 - (low ? 110 : W < 900 ? 280 : 170)); // (clear of the map, the pad and the car's cluster)
+    const low = H <= 520, mx = W / 2 - (low ? 270 : 46), up = Math.max(30, H / 2 - 210), dn = Math.max(30, H / 2 - (low ? 110 : W < 900 ? 280 : 170)); // (clear of the map, the pad and the car's cluster)
     [...box.children].forEach((el, i) => {
       const t = T[i];
       el.style.display = t && t.d > 12 ? '' : 'none';
       if (!t) return;
+      // (behind you: at the side to turn to, not on top of your own back)
+      if (t.behind) { t.sx = t.sx < 0 ? -mx : mx; t.sy = dn * 0.3; }
       const q = Math.max(Math.abs(t.sx) / mx, t.sy < 0 ? -t.sy / up : t.sy / dn, t.behind ? 1.0001 : 0), out = q > 1;
       const x = out ? t.sx / q : t.sx, y = out ? t.sy / q : t.sy;
       el.style.transform = `translate(${(W / 2 + x).toFixed(1)}px, ${Math.min(H / 2 + y, out ? H : H * 0.4).toFixed(1)}px)`; // (straight ahead it hangs over the street, not on your own back)

@@ -1654,6 +1654,7 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
 .mode-street .controls .joy::before { inset: 14%; border: 2px solid rgba(244,239,226,0.4); border-left-color: var(--orange); border-top-color: var(--orange); transform: rotate(33deg); }
 .mode-street .controls .knob { background: var(--paper); border: 4px solid var(--ink); box-shadow: 3px 3px 0 var(--orange); }
 .mode-street .controls .btns .hold { font: 700 11px/1 var(--display); letter-spacing: 0.02em; color: var(--paper); background: rgba(18,16,22,0.78); border: 0; box-shadow: none; clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
+.mode-street .controls .btns .hold.heavy { font-size: 10px; letter-spacing: -0.02em; } /* (AWAKEN, the longest word on the narrowest key) */
 .mode-street .controls .btns .hold svg { stroke: var(--paper); stroke-width: 3.5; }
 .mode-street .controls .btns .hold.mine { font-size: 15px; color: var(--ink); background: var(--orange); }
 .mode-street .controls .btns .hold.on, .mode-street .controls .btns .hold:active { color: var(--ink); background: var(--paper); }
@@ -1687,7 +1688,7 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
   .mode-street .attrib { left: 0; right: 0; bottom: var(--bot); max-width: none; font-size: 10px; }
   .mode-street .attrib > span, .mode-street .attrib > b { padding: 9px 10px; }
   .mode-street .attrib.open { max-width: none; }
-  .mode-street .toasts { left: 14px; right: 14px; top: calc(var(--top) + 152px); }
+  .mode-street .toasts { left: 14px; right: 14px; top: calc(var(--top) + 216px); } /* (under the job panel and the health bar) */
   .arrive { left: 18px; top: 26%; }
   .ar-s { font-size: 15px; }
   .wanted { top: calc(env(safe-area-inset-top, 0px) + 150px); }
@@ -1698,7 +1699,7 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
   body.street .kit-chip:not(.kit-weapon) { display: none; }
   .mode-street .sheet { left: 10px; right: 10px; width: auto; top: calc(var(--top) + 10px); bottom: calc(var(--bot) + 10px); }
   .mode-street .sheet h2 { font-size: 26px; }
-  .mode-street .sheet[data-panel="menu"]:not([data-sub="controls"]):not([data-sub="credits"]) { width: 100%; padding: calc(var(--top) + 18px) 14px calc(var(--bot) + 8px) 18px; }
+  .mode-street .sheet[data-panel="menu"]:not([data-sub="controls"]):not([data-sub="credits"]) { width: 100%; padding: calc(var(--top) + 18px) 30px calc(var(--bot) + 8px) 18px; }
   .mode-street .sheet[data-panel="menu"]:not([data-sub="controls"]):not([data-sub="credits"])::before, .mode-street .sheet[data-panel="menu"]:not([data-sub="controls"]):not([data-sub="credits"])::after { clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
   .mode-street .sheet[data-panel="menu"][data-sub=""] header { padding-right: 10px; }
   .mn-row { height: 48px; padding-right: 14px; } .mn-row b { font-size: 25px; } .mn-row small { font-size: 11.5px; }
@@ -1714,6 +1715,7 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
   .mode-street .land, .mode-street .teach, .mode-street.mode-drive .land { top: auto; bottom: calc(var(--bot) + 50px); right: 214px; }
   .mode-street.mode-drive .teach { bottom: calc(var(--bot) + 106px); right: 214px; }
   .mode-street.mode-drive .drv { bottom: calc(var(--bot) + 172px); }
+  .mode-street .toasts { top: 14px; left: 176px; right: 150px; }
   .mode-street .attrib { left: 140px; }
   .mode-street .attrib:not(.open) { right: auto; }
   body.street .fh-lock { top: 14px; right: 150px; bottom: auto; padding: 14px 16px; }

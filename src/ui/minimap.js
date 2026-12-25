@@ -8,6 +8,7 @@ import { INK, INK2, PAPER, ORANGE, TAN } from './motion.js';
 // the interface's one line (style.css cuts the canvas to it); pins are held inside that slanted edge.
 
 const R = 135; // metres from the centre to the left and right edges
+const TAG = 10; // the name tag covers this much of the lower edge (px): nothing that must be read goes under it
 const PAD = 50; // how far you go before the streets are drawn afresh (m)
 const CJK = /[\u3040-\u30ff\u3400-\u9fff]/;
 
@@ -126,7 +127,7 @@ export class Minimap {
     // a pin: a leaning tag with a pictogram. hold: kept on the edge when it's off the map (else simply not drawn)
     const pin = (px, pz, name, hold, bg = PAPER, fg = INK, s = 8) => {
       let [x, y] = tx(px, pz), dx = x - cx, dy = y - cy;
-      const m = (s + 4) * dpr, top = cy - m, bot = H - cy - m, side = W / 2 - (H / 2) * TAN - m;
+      const m = (s + 4) * dpr, top = cy - m, bot = H - TAG * dpr - cy - m, side = W / 2 - (H / 2) * TAN - m;
       // (along the slanted side the edge moves with the height: measured from the leaning middle line)
       const lean = -(y - H / 2) * TAN, q = Math.max(Math.abs(dx - lean) / side, dy < 0 ? -dy / top : dy / bot);
       if (q > 1) { if (!hold) return; dx /= q; dy /= q; x = cx + dx; y = cy + dy; }
@@ -153,7 +154,7 @@ export class Minimap {
     g.fillStyle = ORANGE; g.fill();
     g.restore();
     // north: a letter that runs round the edge
-    const ux = Math.sin(-head), uy = -Math.cos(-head), f = Math.min((W / 2 - (H / 2) * TAN - 10 * dpr) / Math.max(1e-3, Math.abs(ux)), (uy < 0 ? cy : H - cy) - 10 * dpr > 0 ? ((uy < 0 ? cy : H - cy) - 10 * dpr) / Math.max(1e-3, Math.abs(uy)) : 1e9);
+    const ux = Math.sin(-head), uy = -Math.cos(-head), f = Math.min((W / 2 - (H / 2) * TAN - 10 * dpr) / Math.max(1e-3, Math.abs(ux)), (uy < 0 ? cy : H - TAG * dpr - cy) - 10 * dpr > 0 ? ((uy < 0 ? cy : H - TAG * dpr - cy) - 10 * dpr) / Math.max(1e-3, Math.abs(uy)) : 1e9);
     g.font = `700 ${11 * dpr}px 'Chakra Petch', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.strokeStyle = INK; g.lineWidth = 4 * dpr; g.strokeText('N', cx + ux * f, cy + uy * f);
     g.fillStyle = PAPER; g.fillText('N', cx + ux * f, cy + uy * f);
