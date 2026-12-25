@@ -4,6 +4,7 @@ import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, kerbMaterial,
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
+import { tierKit } from './kitTiers.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
@@ -488,6 +489,7 @@ export class OsmLayer {
     const smallFar = q === 'ultra' ? 330 : q === 'high' ? 250 : q === 'mobile' ? 120 : 200;
     const propFar = q === 'ultra' ? PROP_FAR + 177 : q === 'high' ? 430 : q === 'mobile' ? 240 : 330;
     const hqFar = q === 'ultra' ? 380 : q === 'high' ? 300 : q === 'mobile' ? 160 : 0; // (cells are 400 m: the camera's own cell and its neighbours' near halves)
+    const roadFar = Math.max(q === 'mobile' || q === 'low' ? 1000 : 1800, info.agl * 40); // (the streets of the squares further off: behind the city)
     const tileFar = info.agl < 700 ? (q === 'ultra' ? Infinity : q === 'high' ? 4000 : q === 'mobile' ? 1600 : 2800) : Infinity;
     // (which cells of street furniture show hardly changes from one frame to the next: gone through when you have moved
     // a metre or so, and otherwise a few times a second, for what was built meanwhile)
@@ -506,12 +508,12 @@ export class OsmLayer {
           // (a tile well away from you draws its squares as one: joinCells)
           const edge = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)), whole = edge > WHOLE_FAR;
           for (const m of t.mesh.children) {
-            if (m.userData.whole) { m.visible = whole && (!Array.isArray(m.material) || edge < Math.max(1800, info.agl * 40)); continue; }
+            if (m.userData.whole) { m.visible = whole && (!Array.isArray(m.material) || edge < roadFar); continue; }
             const K = m.userData.cell;
             if (!K) continue;
             if (m.userData.joined) { m.visible = !whole; if (whole) continue; }
             const kd = Math.hypot(camPos.x - c.x - K[0], camPos.z - c.z - K[1]) - K[2];
-            if (Array.isArray(m.material)) m.visible = kd < Math.max(1800, info.agl * 40);
+            if (Array.isArray(m.material)) m.visible = kd < roadFar;
             else m.castShadow = kd < 700;
           }
           const near = info.agl < 700 && d2 < (S * 1.2) ** 2;
@@ -594,6 +596,8 @@ export class OsmLayer {
     t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.base = t.rise = t.halls = null;
   }
   dispose(m) {
+    const T = []; m.traverse((o) => { if (o.userData.tiers) T.push(o.userData.tiers); });
+    for (const k of T) k.dispose();
     m.traverse((o) => {
       if (o.isInstancedMesh) o.dispose(); // instance buffers; the prop geometry itself is shared
       else o.geometry?.dispose();
@@ -1093,6 +1097,7 @@ export class OsmLayer {
     if (tileInZone(t.x, t.y)) yield* this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
     gpuOnlyAll(props); // (its wires)
+    if (streetKit()) tierKit(props);
     t.mesh.add(props);
     t.props = props;
   }

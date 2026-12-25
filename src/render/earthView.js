@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sortKit } from './osm/kitTiers.js';
 import { StreetShadow, GroundShade } from './streetShadows.js';
 import { lean } from './lean.js';
 import { dropTowers, smoothSteps } from './groundClean.js';
@@ -638,6 +639,7 @@ export class EarthView {
     this.camera = new THREE.PerspectiveCamera(62, 1, 1, 2e6);
     this.stars = makeSky({ mw: 0.16 });
     this.scene.add(this.stars);
+    this.scene.onBeforeRender = (r, s, cam) => sortKit(cam, r, this.app.quality, this.sun.castShadow, this.app.ease); // (the street furniture, for the very picture about to be drawn)
     this.airU = airUniforms(); // one set for the sky, the ground and every street material
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
       uniforms: {
@@ -685,7 +687,8 @@ export class EarthView {
       ...this.wxU,
     };
     this.buildPrecip();
-    const deckGeo = new THREE.PlaneGeometry(330000, 330000, 120, 120).rotateX(-Math.PI / 2);
+    // (squares of 8 km: each lies within three metres of the Earth's curve, a deck of 29,000 triangles had it to the decimetre)
+    const deckGeo = new THREE.PlaneGeometry(330000, 330000, 40, 40).rotateX(-Math.PI / 2);
     const layer = (h, frag, extra, order) => {
       const m = new THREE.Mesh(deckGeo, new THREE.ShaderMaterial({
         uniforms: { ...this.cloudU, ...extra }, vertexShader: CLOUD_VERT, fragmentShader: frag,

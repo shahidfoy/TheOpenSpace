@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { KitTiers } from './kitTiers.js';
 import { vegKit, loadVeg } from './vegetation.js';
 import * as STREET from '../../data/shibuyaGreen.js';
 
@@ -65,7 +66,7 @@ export class ShibuyaGreen {
     loadVeg();
     const K = vegKit();
     if (!K) return;
-    const cell = (x, z) => { const k = cellKey(x, z); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { x0: Math.floor(x / CELL) * CELL, z0: Math.floor(z / CELL) * CELL, plants: new Map(), faces: new Faces(), near: [], far: [], small: [], solids: [] })); return c; };
+    const cell = (x, z) => { const k = cellKey(x, z); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { x0: Math.floor(x / CELL) * CELL, z0: Math.floor(z / CELL) * CELL, plants: new Map(), faces: new Faces(), solids: [] })); return c; };
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
     // (n: which one it is, for its own shade of green)
     const plant = (sp, x, y, z, rot, sx, sy, sz, n) => { const c = cell(x, z), L = c.plants.get(sp) || c.plants.set(sp, []).get(sp), v = 0.86 + 0.22 * rnd(n, 5); L.push(M.compose(P.set(x, y, z), Q.setFromAxisAngle(UP, rot), S.set(sx, sy, sz)).toArray(), [v * (0.95 + 0.07 * rnd(n, 6)), v, v * 0.95]); };
@@ -99,19 +100,19 @@ export class ShibuyaGreen {
     }
 
     const A = new THREE.Matrix4(), C = new THREE.Color();
+    this.trees = new KitTiers(this.group, { far: 900 }); this.low = new KitTiers(this.group, { far: (SMALL[quality] ?? FEW) + 40 });
     for (const c of this.cells.values()) {
       for (const [sp, L] of c.plants) {
         const tree = K[sp].kind === 'tree', n = L.length / 2;
-        for (const lod of ['geo', 'far']) {
+        const pair = ['geo', 'far'].map((lod) => {
           const m = new THREE.InstancedMesh(K[sp][lod], leaves, n);
           m.name = `shibuya-green:${sp}:${lod}`;
           for (let k = 0; k < n; k++) { m.setMatrixAt(k, A.fromArray(L[k * 2])); m.setColorAt(k, C.setRGB(...L[k * 2 + 1])); }
-          m.receiveShadow = true; m.castShadow = lod === 'geo' && tree; m.visible = false;
-          m.computeBoundingSphere(); m.boundingSphere.radius += 5;
-          (lod === 'geo' ? c.near : c.far).push(m);
-          if (!tree) c.small.push(m);
-          this.group.add(m);
-        }
+          m.receiveShadow = true; m.castShadow = lod === 'geo' && tree;
+          return m;
+        });
+        // (each plant by its own distance, and only those in the picture: kitTiers.js)
+        (tree ? this.trees : this.low).takePair(...pair, tree ? (NEAR[quality] ?? 50) + 60 : (NEAR[quality] ?? LOW) + 25);
       }
       if (c.faces.p.length) { const m = c.faces.mesh(mats.prop, 'shibuya-green-beds'); m.visible = false; c.beds = m; this.group.add(m); }
       if (c.solids.length) this.solids.set(cellKey(c.x0 + 1, c.z0 + 1), c.solids);
@@ -121,16 +122,8 @@ export class ShibuyaGreen {
 
   // you at the zone's (px, pz)
   update(px, pz) {
-    const near = NEAR[this.quality] ?? LOW, small = SMALL[this.quality] ?? FEW;
-    for (const c of this.cells.values()) {
-      const d = Math.hypot(Math.max(0, c.x0 - px, px - c.x0 - CELL), Math.max(0, c.z0 - pz, pz - c.z0 - CELL)), s = (d < near ? 2 : 0) + (d < small ? 1 : 0);
-      if (s === c.state) continue;
-      c.state = s;
-      for (const m of c.near) m.visible = d < near;
-      for (const m of c.far) m.visible = d >= near;
-      if (d >= small) for (const m of c.small) m.visible = false;
-      if (c.beds) c.beds.visible = d < small;
-    }
+    const small = SMALL[this.quality] ?? FEW;
+    for (const c of this.cells.values()) if (c.beds) c.beds.visible = Math.hypot(Math.max(0, c.x0 - px, px - c.x0 - CELL), Math.max(0, c.z0 - pz, pz - c.z0 - CELL)) < small;
   }
   // what of it stands within r of the zone's (x, z)
   solidsNear(x, z, r, visit) {

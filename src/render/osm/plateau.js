@@ -3,12 +3,13 @@ import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 import { propMaterial, roadMaterial, groundMarkMaterial, groundWash, structMaterial } from './osmShaders.js';
 import { Expressway } from './expressway.js';
 import { WestExit } from './westExit.js';
+import { KitTiers, tierKit } from './kitTiers.js';
 import { tower109 } from './tower109.js';
 import { ShibuyaStation } from './shibuyaStation.js';
 import { GinzaStation } from './ginzaStation.js';
 import { onJr } from '../../data/shibuyaRail.js';
 import { roofKit } from './roofKit.js';
-import { cellMeshes } from './meshCells.js';
+import { cellMeshes, joinCells } from './meshCells.js';
 import { gpuOnly, gpuOnlyAll, packedNormals } from '../lean.js';
 import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
@@ -35,8 +36,9 @@ const D2R = Math.PI / 180;
 const BAND = 80;        // the blend from the zone's ground to the terrain, outside the zone (m): at least this wide,
 const MAX_BAND = 480;   // and wider where they're far apart (the survey and the terrain model disagree by up to ~12 m
 const IVY_NEAR = 220; // m: the green walls are drawn only within this of their chunk
+const PLAIN_FAR = 48; // m: the survey's street furniture, plainer in the chunks further off than this
 const ROOF_NEAR = 420; // m: what stands on the roofs, within this of its chunk
-const VEG_NEAR = 160; // m: the surveyed trees' full models within this of their chunk, the light ones beyond
+const VEG_FULL = { ultra: 180, high: 125, medium: 100, mobile: 110 }; // m: the surveyed trees' full models nearer than this, the light ones beyond
 const GRADE = 0.045;    // along an edge, one lift can't fit every side): as wide as a gentle street grade needs
 const LOAD = 3500;      // loaded within this far of a zone (m)
 const SINK = 0.04;
@@ -293,11 +295,9 @@ export class Plateau {
         const dx = Math.max(0, C.x0 - px, px - (C.x0 + C.size)), dz = Math.max(0, C.z0 - pz, pz - (C.z0 + C.size));
         const cast = Math.hypot(dx, dz) < SHADOW_NEAR;
         if (cast !== C.cast) { C.cast = cast; for (const m of C.casters) m.castShadow = cast; }
-        // its trees: the full plants within VEG_NEAR, the light ones beyond
-        const near = Math.hypot(dx, dz) < VEG_NEAR;
-        if (near !== C.vegNear) { C.vegNear = near; for (const [a, b] of C.lods || []) { a.visible = near; b.visible = !near; } }
-        if (C.roof) C.roof.visible = Math.hypot(dx, dz) < ROOF_NEAR;
-        if (C.ivy) C.ivy.visible = Math.hypot(dx, dz) < IVY_NEAR;
+        if (C.ivy) for (const m of C.ivy) { const K = m.userData.cell; m.visible = Math.hypot(K[0] - px, K[1] - pz) - K[2] < IVY_NEAR; }
+        // (its buildings and furniture: in squares round you, whole further off)
+        if (C.split) { const far = Math.hypot(dx, dz) > (C.afar ? PLAIN_FAR : PLAIN_FAR + 6); if (far !== C.afar) { C.afar = far; for (const [cells, whole] of C.split) { for (const m of cells) m.visible = !far; for (const m of whole) m.visible = far; } } }
       }
       this.shopfronts(z, px, pz);
       z.green?.update(px, pz); z.hero?.update(px, pz);
@@ -493,6 +493,7 @@ export class Plateau {
       z.shopG = step.value;
       z.shopG.name = 'plateau-shopfronts';
       z.group.add(z.shopG);
+      tierKit(z.shopG);
     }
     const q = this.view.app?.quality;
     const far = q === 'mobile' ? 160 : 260, hq = q === 'ultra' ? 140 : q === 'high' ? 110 : q === 'mobile' ? 40 : 70;
@@ -613,6 +614,16 @@ export class Plateau {
     for (const p of pieces || []) if (lo[p.bi] < p.base) p.base = lo[p.bi];
     return gnd;
   }
+  // a chunk's furniture as it is drawn from some way off, where nobody could tell (plateauWorker.js): over the same points
+  plainer(z, C, geo, idx, mat) {
+    const g = new THREE.BufferGeometry();
+    for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+    g.setIndex(new THREE.BufferAttribute(idx, 1)); g.boundingSphere = geo.boundingSphere.clone();
+    const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = m.castShadow = true; C.casters.push(m);
+    gpuOnly(g); z.group.add(m);
+    return m;
+  }
   buildChunk(z, data) {
     const { head, meshes, pieces } = data;
     if (data.car) { // (one bit per half metre of the zone: roadAt)
@@ -664,9 +675,10 @@ export class Plateau {
           return Math.max(...q) - Math.min(...q) > 5 && Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 2] - P[b * 3 + 2]) + Math.hypot(P[a * 3] - P[c * 3], P[a * 3 + 2] - P[c * 3 + 2]) > 4
             && z.ground.wasAt.some(([x, s]) => (P[a * 3] - x) ** 2 + (P[a * 3 + 2] - s) ** 2 < 120 * 120) && !!(z.boards ||= []).push([a, b, c].flatMap((k) => [0, 1, 2].map((e) => Math.round(P[k * 3 + e]))));
         };
-        for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 1.5); if ((y == null || P[v + 1] < y - 0.4) && !blank(I[t], I[t + 1], I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]); }
-        geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(keep), 1));
+        const clear = (I, keep) => { for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 1.5); if ((y == null || P[v + 1] < y - 0.4) && !blank(I[t], I[t + 1], I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]); } return Uint32Array.from(keep); };
+        geo.setIndex(new THREE.BufferAttribute(clear(I, keep), 1));
         M.idx = geo.index.array;
+        if (M.far) { const had = z.boards?.length; M.far = clear(M.far, []); if (had != null) z.boards.length = had; else z.boards = undefined; }
       }
       if (M.kind === 'road') this.addLevels(z, M, () => true); // (tyres and feet rest on the surfaces drawn)
       const mat = M.kind === 'bldg' ? this.layer.wallMat : this.mats[M.kind];
@@ -675,16 +687,28 @@ export class Plateau {
       m.renderOrder = M.kind === 'mark' ? 3 : M.kind === 'road' ? 2 : 0;
       m.receiveShadow = true;
       m.castShadow = M.kind === 'bldg' || M.kind === 'prop' || M.kind === 'struct';
+      // (the buildings and the furniture of the chunks round you in nine squares, so that one behind you, or one out of reach
+      // of the sun's near shadows, is not drawn with the rest; further off the whole chunk is one draw)
+      if (M.kind === 'bldg' || M.kind === 'prop') {
+        const cells = cellMeshes(geo, mat, 3, 5), whole = [];
+        if (!M.far?.length) whole.push(joinCells(cells)); // (its index is shared: first, while the arrays are still here)
+        for (const q of [...cells, ...whole]) { q.receiveShadow = q.castShadow = true; gpuOnly(q.geometry); z.group.add(q); C.casters.push(q); }
+        if (M.far?.length) whole.push(this.plainer(z, C, geo, M.far, mat));
+        for (const q of whole) q.visible = false;
+        (C.split ||= []).push([cells, whole]);
+        continue;
+      }
       if (m.castShadow) C.casters.push(m);
       gpuOnly(geo); // (280 MB of Shibuya, on the GPU already)
       z.group.add(m);
     }
     const ivy = this.ivy(pieces, head.x0 * 7 + head.z0 * 13, z.open);
-    if (ivy) { gpuOnlyAll(ivy); z.group.add(ivy); C.ivy = ivy; }
+    // (in nine squares: those behind you are not drawn. It was one piece for the whole chunk, drawn wherever you looked)
+    if (ivy) C.ivy = cellMeshes(ivy.geometry, ivy.material, 3, 6).map((m) => { m.name = ivy.name; m.receiveShadow = true; gpuOnly(m.geometry); z.group.add(m); return m; });
     const q = this.view.app?.quality;
     C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' ? 0.4 : q === 'medium' ? 0.7 : 1);
-    if (C.roof) z.group.add(C.roof);
-    if (data.trees?.length) C.lods = this.trees(z, data.trees);
+    if (C.roof) { z.roofs ||= new KitTiers(z.group, { far: ROOF_NEAR + 80 }); for (const m of C.roof.children.slice()) z.roofs.take(m); C.roof = null; } // (all the zone's together, those in the picture: kitTiers.js)
+    if (data.trees?.length) this.trees(z, data.trees);
     return C;
   }
   // the survey's bridges and decks for structMaterial: what each face is and where on it each corner is (along it,
@@ -870,7 +894,6 @@ export class Plateau {
     };
     for (let i = 0; i < T.length / 5; i++) { const sp = pick(i, T[i * 5 + 3]); if (K[sp]) (by.get(sp) || by.set(sp, []).get(sp)).push(i); }
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), Sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), Cc = new THREE.Color();
-    const lods = [];
     for (const [sp, list] of by) {
       const pair = ['geo', 'far'].map((lod) => {
         const m = new THREE.InstancedMesh(K[sp][lod], mat, list.length);
@@ -889,10 +912,9 @@ export class Plateau {
         Cc.setRGB(v * 0.98, v, v * 0.96);
         for (const m of pair) { m.setMatrixAt(k, M); m.setColorAt(k, Cc); }
       });
-      for (const m of pair) z.group.add(m);
-      lods.push(pair);
+      z.trees ||= new KitTiers(z.group, { far: 900 });
+      z.trees.takePair(...pair, VEG_FULL[this.view.app?.quality] ?? 80);
     }
-    return lods;
   }
 
   // green walls on the surveyed buildings (src/render/veg/wallGrowth.js): ivy up from the pavement on some of their
