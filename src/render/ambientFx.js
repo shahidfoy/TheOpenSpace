@@ -138,6 +138,14 @@ void main() {
   gl_FragColor = vec4(gl_FragColor.rgb * cover, cover * 0.72); // (it takes away less than it gives)
 }`;
 
+// what lies on the street: where it is, but in depth 0.3 m nearer. The street as drawn can stand a little over the height
+// you walk at (its triangles are longer than the ground's), and on Paris's roads leaves lay unseen under it
+const ON_GROUND = /* glsl */ `
+vec4 onGround(vec3 p) {
+  vec4 a = projectionMatrix * viewMatrix * vec4(p, 1.0), b = projectionMatrix * viewMatrix * vec4(p + normalize(cameraPosition - p) * 0.3, 1.0);
+  if (b.w > 0.1) a.z = b.z / b.w * a.w;
+  return a;
+}`;
 const DRIFT_V = /* glsl */ `
 ${LIGHTS}
 ${SUN_V}
@@ -147,6 +155,7 @@ uniform vec3 uSunD;
 mat3 rx(float a) { float s = sin(a), c = cos(a); return mat3(1, 0, 0, 0, c, s, 0, -s, c); }
 mat3 ry(float a) { float s = sin(a), c = cos(a); return mat3(c, 0, -s, 0, 1, 0, s, 0, c); }
 mat3 rz(float a) { float s = sin(a), c = cos(a); return mat3(c, s, 0, -s, c, 0, 0, 0, 1); }
+${ON_GROUND}
 void main() {
   float what = floor(aHow.w), bill = step(2.5, what);
   vP = position.xz * 2.0; vWhat = vec4(what, fract(aHow.w), aAt.w, aHow.x);
@@ -162,7 +171,7 @@ void main() {
   vFill = uAmb * (0.85 + 0.25 * n.y) + near / (1.0 + 0.7 * max(near.r, max(near.g, near.b)));
   sunAt(p + n * 0.05);
   p = mix(aAt.xyz, p, smoothstep(0.7, 2.2, distance(aAt.xyz, cameraPosition))); // (one right at the lens was a hand across the picture)
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  gl_Position = onGround(p);
 }`;
 const DRIFT_F = /* glsl */ `
 ${SUN_F}
@@ -204,6 +213,7 @@ uniform float uWet; uniform vec3 uSkyH;
 varying vec2 vP; varying vec4 vK; varying vec3 vC;
 float h2(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+${ON_GROUND}
 void main() {
   float t = uTime * (1.5 + aAt.w) + aAt.w * 17.0, life = fract(t), id = floor(t) + aAt.w * 131.0;
   vec3 at = aAt.xyz; at.xz += (vec2(h1(id), h1(id + 7.0)) - 0.5) * 0.9;
@@ -218,7 +228,7 @@ void main() {
   vP = position.xy * 2.0; vK = vec4(life, aPart, h1(id + 11.0), mix(0.55, 1.0, pud) * smoothstep(0.8, 1.8, d) * (1.0 - smoothstep(12.0, 17.0, d)));
   vec3 near = lightsAt(at + vec3(0.0, 0.4, 0.0));
   vC = uSkyH * 0.32 * (1.0 - uNight) + uAmb * 0.7 + near / (1.0 + 0.6 * max(near.r, max(near.g, near.b))) * 0.8;
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  gl_Position = onGround(p);
 }`;
 const SPLASH_F = /* glsl */ `
 varying vec2 vP; varying vec4 vK; varying vec3 vC;
