@@ -1413,6 +1413,7 @@ export class EarthView {
           if (d < 4900) near.push({ x, z, d, h: ty === 2 ? 6.4 : 5.4 });
         }
       }
+      this.osm.cities.lampsNear(focus, near); // (and those of a hand-set street)
       near.sort((a, b) => a.d - b.d);
       near.length = Math.min(near.length, 16);
       for (const n of near) n.y = this.groundAtXZ(n.x, n.z);
@@ -1500,7 +1501,7 @@ export class EarthView {
     if (this.walkWait != null && !this.dropAGL) {
       this.walkWait += dt;
       this.speed = 0;
-      if (this.osm.nearestRoad(this.pos.x, this.pos.z, 150) || this.osm.nearestRoad(this.pos.x, this.pos.z, 60, 0, true) || this.walkWait > 12) { this.walkWait = null; this.land(); }
+      if ((this.osm.hereIn && (this.osm.nearestRoad(this.pos.x, this.pos.z, 150) || this.osm.nearestRoad(this.pos.x, this.pos.z, 60, 0, true))) || this.walkWait > 12) { this.walkWait = null; this.land(); }
     }
     // a driving drop waits on the ground until the streets around have streamed in
     if (this.dropCar && !this.dropAGL && gh !== null) {

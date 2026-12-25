@@ -7,6 +7,7 @@ import { FacadeKit } from './facadeKit.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { Plateau } from './plateau.js';
+import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
 import { wetAt } from './waterMask.js';
@@ -146,6 +147,7 @@ export class OsmLayer {
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;
     this.plateau = new Plateau(this);
+    this.cities = new CityStretches(this); // the hand-set streets at the other cities' landing places
     this.rail = new Railways(this); // tracks, the subway, its walkways and stations, trains
     setVehicleLook(this.U, ramp); // the hero cars shade like the street
     this.signMats = new Set();
@@ -188,7 +190,7 @@ export class OsmLayer {
   // home from Earth on a phone: the streets are let go, not kept for a next visit (they are fetched again on the way down,
   // behind the drop's loading screen)
   release() {
-    this.view.life?.clear();
+    this.view.life?.clear(); this.cities.release();
     this.building = this.propsJob = null;
     this.dropSigns(); this.sign.job = null; this.sign.none = false; this.sign.origin = null;
     for (const t of this.tiles.values()) { if (t.mesh) this.unbuild(t); t.data = null; }
@@ -453,7 +455,9 @@ export class OsmLayer {
     // build (one per frame: they're big) and keep placement current with the floating origin
     // (behind the loading screen, or with no street under you yet, as fast as it goes. Not whenever a tile near you is
     // missing: a phone keeps only the nearest, so every tile it drove toward was built that way, 120 ms a frame)
-    this.filling = !!this.view.loading || !this.tiles.get(`${((cx % N) + N) % N}/${cy}`)?.mesh;
+    const here = this.tiles.get(`${((cx % N) + N) % N}/${cy}`);
+    this.hereIn = !!here?.mesh || here?.state === 'empty' || here?.state === 'error'; // (a walking drop waits for this: a neighbour tile in first set you down in a street of its own)
+    this.filling = !!this.view.loading || !here?.mesh;
     this.runBuild(this.filling ? 120 : 5);
     let built = !!this.building;
     this.turn = (this.turn || 0) + 1;
@@ -567,7 +571,8 @@ export class OsmLayer {
       if (t.state !== 'loading' && performance.now() - t.used > 60000) { this.tiles.delete(key); t.data = null; }
     }
     Object.assign(this.info, { tiles: nt, buildings: nb, loading });
-    this.propsWant = propsWant; this.propsHave = propsHave;
+    const st = this.cities.update(info, camPos); // (the loading screen waits for these too)
+    this.propsWant = propsWant + st.want; this.propsHave = propsHave + st.have;
     this.updateSigns(dt, camPos, info.agl);
   }
 
@@ -917,6 +922,7 @@ export class OsmLayer {
     }
     this.landmarks.collidersNear(x, z, r, out);
     this.plateau.collidersNear(x, z, r, out);
+    this.cities.collidersNear(x, z, r, out);
     return out;
   }
 
@@ -1083,6 +1089,7 @@ export class OsmLayer {
   }
   *buildProps(t) {
     const S = t.S, { b, rd } = t.data;
+    this.cities.clear(t); // (the map's own pieces give way to those set by hand)
     // the wild ground for the vegetation: the city mask and the satellite photo's colour (vegetation.js)
     const q = this.view.app?.quality || 'ultra';
     const env = { S, urban: t.data.urban, water: t.data.water, open: t.data.open, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,

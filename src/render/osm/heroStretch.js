@@ -27,6 +27,7 @@ export class HeroStretch {
   constructor(z, ground, props, quality) {
     this.group = new THREE.Group(); this.group.name = 'hero-stretch';
     this.props = props; this.ground = ground; this.quality = quality;
+    this.kinds = KIND; this.paint = PAINT;
     this.cells = [];
     z.group.add(this.group);
     const at = (lane) => ([t, x, s, a]) => ({ t, x, z: s, a: a * D2R, y: ground(x, s), lane });
@@ -119,9 +120,15 @@ export class HeroStretch {
       made(sh, r);
       sh.fragmentShader = sh.fragmentShader.replace('emissive * signGlow(vColor.rgb)', 'vec3(0.0)').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = emissive * signGlow(diffuseColor.rgb);');
     };
-    const cells = new Map();
+    this.fill(kit, all);
+    map.onUpdate = () => { map.source.data?.close?.(); map.onUpdate = null; };
+  }
+
+  // the pieces put together, cell by cell (its own step: cityStretch.js does it again when the ground under a city changes)
+  fill(kit, all) {
+    const small = lean(), cells = new Map();
     for (const p of all) {
-      const big = !!KIND[p.t].big;
+      const big = !!this.kinds[p.t].big;
       if (small && !big) continue;
       const k = (p.lane ? 'l' : '') + Math.floor(p.x / CELL) + ',' + Math.floor(p.z / CELL);
       let c = cells.get(k);
@@ -137,7 +144,6 @@ export class HeroStretch {
       if (!small) this.meshes(kit, c.small, '__lo', e.few);
     }
     this.kit = kit; this.small = small;
-    map.onUpdate = () => { map.source.data?.close?.(); map.onUpdate = null; };
   }
 
   // the pieces P of one tier, as one painted and one lit mesh
@@ -156,9 +162,9 @@ export class HeroStretch {
       for (const [p, g, k] of parts) {
         const { position: gp, normal: gn, uv: gu, color: gc } = g.attributes, I = g.index, c = Math.cos(p.a), s = Math.sin(p.a);
         // it stands on the street's slope with its sides upright: its foot follows the ground, as the guard rails do
-        const flat = KIND[p.t].wall && !p.t.startsWith('cloth'), gx = flat ? 0 : (this.ground(p.x + 0.8, p.z) - this.ground(p.x - 0.8, p.z)) / 1.6, gz = flat ? 0 : (this.ground(p.x, p.z + 0.8) - this.ground(p.x, p.z - 0.8)) / 1.6;
+        const flat = this.kinds[p.t].wall && !p.t.startsWith('cloth'), gx = flat ? 0 : (this.ground(p.x + 0.8, p.z) - this.ground(p.x - 0.8, p.z)) / 1.6, gz = flat ? 0 : (this.ground(p.x, p.z + 0.8) - this.ground(p.x, p.z - 0.8)) / 1.6;
         const kx = p.dir ? p.dir[0] * p.tilt : Math.abs(gx) < 0.2 ? gx : 0, kz = p.dir ? p.dir[1] * p.tilt : Math.abs(gz) < 0.2 ? gz : 0;
-        const L = k === 'tint' && PAINT[p.t]; tint.setHex(L ? L[Math.floor(Math.abs(p.x * 7.7)) % L.length] : 0xffffff);
+        const L = k === 'tint' && this.paint[p.t]; tint.setHex(L ? L[Math.floor(Math.abs(p.x * 7.7)) % L.length] : 0xffffff);
         if (L) { const w = tint.clone().setHex(0xf1ebdc); tint.r /= w.r; tint.g /= w.g; tint.b /= w.b; } // (it was built in paper white)
         for (let i = 0; i < I.count; i++) idx[q++] = I.getX(i) + v;
         for (let i = 0; i < gp.count; i++, v++) {
@@ -206,8 +212,10 @@ export class HeroStretch {
     if (!this.glow) return;
     this.glow.emissiveIntensity = this.props.glowMat.emissiveIntensity * 0.8;
     const n = Math.max(0, (this.props.glowMat.emissiveIntensity - 0.18) / 1.05); // (how far into the night)
-    this.pools.visible = this.halos.visible = n > 0.02;
-    this.poolMat.opacity = 0.46 * n; this.haloMat.opacity = 0.42 * n;
+    if (this.pools) { // (Shibuya's own: the city stretches light theirs through cityStretch.js)
+      this.pools.visible = this.halos.visible = n > 0.02;
+      this.poolMat.opacity = 0.46 * n; this.haloMat.opacity = 0.42 * n;
+    }
     const near = NEAR[this.quality] ?? 0, few = FEW[this.quality] ?? 0, lane = LANE[this.quality] ?? 80;
     this.busy = false;
     for (const c of this.cells) {
