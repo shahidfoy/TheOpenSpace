@@ -85,6 +85,14 @@ float lampPools() {
   }
   return min(s, 1.4);
 }
+// The light the Scramble's screens throw over the crossing (groundWash below): xyz where, w its reach in metres. It falls
+// on the ground's own colour, so paint stands out in it and tar stays dark
+uniform vec4 uWashP; uniform vec3 uWashC;
+vec3 screenWash() {
+  if (uWashP.w < 1.0) return vec3(0.0);
+  float r = length(vPw.xz - uWashP.xz) / uWashP.w;
+  return uWashC * (r < 0.35 ? 1.0 - 1.286 * r : 0.55 * max(1.0 - r, 0.0) / 0.65) * (1.0 - smoothstep(2.0, 5.0, abs(vPw.y - uWashP.y)));
+}
 // the estimated pools are only for the distance, beyond the real lamps the view tracks
 float farPools() { return smoothstep(55.0, 75.0, vDist); }
 // how the colour of a stretch of ground drifts: flat washes metres across, over smaller ones turned another way so
@@ -134,16 +142,27 @@ vec3 asphaltAt(vec2 p, float place, vec2 cp, float cutK) {
       { // what people did: rubber laid in a hurry, oil, and the surveyors' marks for the next hole
         vec2 id = floor(p / 9.0 + 0.37); float r = hh(id + 13.7), h2 = hh(id + 17.9);
         vec2 at = (id - 0.37 + 0.5 + (vec2(h2, hh(id + 11.1)) - 0.5) * 0.35) * 9.0;
-        if (r < 0.2) c *= 1.0 + (markAt(p, dx, dy, WEAR_RUBBER, at, h2 * 40.0, vec2(6.5)).x - 0.5) * 1.5;
+        if (r < 0.14) c *= 1.0 + (markAt(p, dx, dy, WEAR_RUBBER, at, h2 * 40.0, vec2(6.5)).x - 0.5) * 1.5;
         else if (r < 0.44) { vec2 m = markAt(p, dx, dy, WEAR_OIL, at, h2 * 40.0, vec2(2.6 + 1.6 * h2)); c *= 1.0 + (m.x - 0.5) * 1.8; gGloss = max(gGloss, 0.25 * m.y); }
         else if (r < 0.52) { float m = markAt(p, dx, dy, WEAR_SPRAY, at, h2 * 40.0, vec2(2.4)).y; c = mix(c, h2 < 0.55 ? vec3(0.93, 0.4, 0.14) : h2 < 0.8 ? PAINT : vec3(0.25, 0.55, 0.62), m * 0.8); }
       }
     }
     if (cutK > 0.01) { // where the road was opened and put back
       vec2 dcx = dFdx(cp), dcy = dFdy(cp);
+      { // WHOLE STRETCHES laid again: a bay metres across in a tone of its own, the older ones paler, sealed along its edge,
+        // with the joint between the paver's two passes down the middle. This is what a wide road shows from afar
+        vec2 B = vec2(12.0, 19.0), id = floor(cp / B + 0.43); float r = hh(id + 41.3), h2 = hh(id + 43.9);
+        if (r < 0.62) {
+          vec2 h = vec2(2.6 + 2.6 * h2, 4.0 + 4.6 * hh(id + 47.1)), q = cp - (id + 0.07 + (vec2(hh(id + 51.7), h2) - 0.5) * 0.12) * B, e2 = abs(q) - h;
+          float e = max(e2.x, e2.y) + 0.03 * (vn(p * 2.3) - 0.5), fe = max(length(dcx), length(dcy)), in_ = 1.0 - smoothstep(-fe, fe, e);
+          c *= 1.0 + (r < 0.4 ? -0.13 : 0.085) * in_ * cutK;
+          float thin = min(1.0, 0.05 / fe) * cutK, seam = band(e, 0.0, 0.055, fe) * thin * (0.55 + 0.45 * smoothstep(0.3, 0.5, vn(p * 1.1 + 4.0)));
+          c *= 1.0 - 0.3 * seam - 0.14 * band(q.x + h.x * 0.1, 0.0, 0.03, fe) * in_ * thin; tar = max(tar, 0.8 * seam);
+        }
+      }
       if (max(length(dcx), length(dcy)) < 0.4) {
         vec2 id = floor(cp / vec2(8.0, 11.0)); float r = hh(id + 23.3), h2 = hh(id + 27.1);
-        if (r < (place < 0.5 ? 0.28 : 0.24)) {
+        if (r < (place < 0.5 ? 0.36 : 0.28)) {
           vec2 at = (id + 0.5 + (vec2(h2, hh(id + 29.9)) - 0.5) * vec2(0.2, 0.3)) * vec2(8.0, 11.0);
           vec2 m = markAt(cp, dcx, dcy, h2 < 0.55 ? WEAR_TRENCH : WEAR_PATCH, at, (h2 < 0.55 ? 1.5708 : 0.0) + 3.1416 * step(0.5, fract(h2 * 9.0)), vec2(6.0));
           c *= 1.0 + (m.x - 0.5) * 1.35 * cutK; tar = max(tar, m.y * m.y * cutK);
@@ -151,7 +170,7 @@ vec3 asphaltAt(vec2 p, float place, vec2 cp, float cutK) {
       }
     }
   }
-  float k = surfNear(vDist, 30.0) * (1.0 - 0.75 * tar);
+  float k = surfNear(vDist, 20.0) * (1.0 - 0.75 * tar);
   if (k > 0.01) { vec4 d = surfAt(SURF_ASPHALT, p, 1.3, k); c *= 1.0 + (d.a - 0.55) * 0.22 * k; gBend += d.xy * 0.9; }
   gGloss = max(gGloss, 0.4 * tar);
   return c;
@@ -190,7 +209,7 @@ vec3 pavingAt(vec2 p, float place, bool dense) {
     float r = hh(id + 1.7), fe = max(fw.x, fw.y), far = near(fe, 0.6);
     c = vec3(0.61, 0.59, 0.56) * (1.0 + (0.1 * (r - 0.5) + 0.08 * step(0.95, r) - 0.07 * step(r, 0.05)) * far);
     vec2 jf = 0.5 - abs(fract(p / 0.6) - 0.5);
-    c *= 1.0 - 0.26 * (1.0 - smoothstep(0.006, 0.014 + fe, min(jf.x, jf.y))) * near(fe, 0.25);
+    c *= 1.0 - 0.2 * (1.0 - smoothstep(0.004, 0.011 + fe, min(jf.x, jf.y))) * near(fe, 0.25);
     if (dense) { // laid into it here and there in dark stone: orbits, and one line falling through them
       vec2 g = floor(p / 27.0), o = (g + 0.5 + (vec2(hh(g + 5.0), hh(g + 6.0)) - 0.5) * 0.3) * 27.0, q = (id + 0.5) * 0.6 - o;
       float d = length(q), line = abs(q.x + q.y * 0.2126) , ring = min(min(abs(d - 3.6), abs(d - 6.0)), abs(d - 8.4));
@@ -204,7 +223,7 @@ vec3 pavingAt(vec2 p, float place, bool dense) {
       vec2 b = p / 2.4, bi = floor(b), f = fract(b) - 0.5; float a = floor(hh(bi + 3.3) * 4.0);
       mat2 R = a < 0.5 ? mat2(1.0, 0.0, 0.0, 1.0) : a < 1.5 ? mat2(0.0, 1.0, -1.0, 0.0) : a < 2.5 ? mat2(-1.0, 0.0, 0.0, -1.0) : mat2(0.0, -1.0, 1.0, 0.0);
       vec4 d = textureGrad(uDet, vec3(R * f + 0.5, SURF_PAVING), R * dFdx(b), R * dFdy(b));
-      c *= mix(1.0, 0.7 + 0.36 * d.a, k) * (1.0 - 0.34 * (1.0 - d.b) * k * step(hh(bi + 8.8), 0.22)); gBend += (transpose(R) * (d.xy - 0.5)) * 1.2 * k;
+      c *= mix(1.0, 0.78 + 0.27 * d.a, k) * (1.0 - 0.34 * (1.0 - d.b) * k * step(hh(bi + 8.8), 0.22)); gBend += (transpose(R) * (d.xy - 0.5)) * 1.2 * k;
     }
   }
   return c * (0.45 + 0.55 * w.x) * (0.95 + 0.07 * w.y);
@@ -253,7 +272,7 @@ void roadDry(inout vec3 alb) {
     float ft = fwidth(top), cj = band(fract(al / 1.2), 0.0, 0.02, fwidth(al) / 1.2) * near(fwidth(al), 0.3);
     alb *= 1.0 - 0.45 * smoothstep(0.42, 0.26, top);
     alb = mix(vec3(0.4, 0.39, 0.36) * (1.0 - 0.3 * cj), alb, smoothstep(0.26 - ft, 0.26 + ft, top));
-    rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
+    rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
     return;
   }
   if (kd > 4.5) { // ---- a raised road's earth bank, out in the open: rough mown grass, worn paler near the top
@@ -337,7 +356,7 @@ void roadDry(inout vec3 alb) {
       float dz = along - (k * 32.0 + 16.0);
       rEmit = alb * vec3(1.0, 0.86, 0.68) * exp(-dz * dz / 45.0 - (u - 0.6) * (u - 0.6) / 8.0) * uNight * 0.7 * farPools();
     }
-    rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
+    rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
     return;
   }
   float x = (vRUv.x - 0.5) * 2.0 * hw; // metres from the centreline
@@ -357,7 +376,7 @@ void roadDry(inout vec3 alb) {
     if (kn > 0.01) { vec4 d = surfAt(SURF_CONCRETE, b * 0.13 + rb * 3.0, 1.0, kn); sett *= 1.0 + (d.a - 0.6) * 0.6 * kn; gBend += d.xy + (bf - 0.5) * 0.16 * kn * fade; } // (each a little domed)
     sett *= 0.4 + 0.6 * washes(vPw.xz).x;
     alb = pow(mix(sett, stone, edge), vec3(2.2));
-    rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
+    rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
     return;
   }
   if (kd > 1.5) { // ---- footpath / track: pale concrete slabs
@@ -365,7 +384,7 @@ void roadDry(inout vec3 alb) {
     alb *= 1.0 - 0.1 * band(fract(along / 1.5), 0.0, 0.04, fwa / 1.5);
     fallen(alb, vPw.xz, 1.0, asia);
     alb = pow(alb, vec3(2.2));
-    rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
+    rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
     return;
   }
   if (kd > 0.5) { // ---- rail: ballast, sleepers, two steel rails
@@ -470,7 +489,7 @@ void roadDry(inout vec3 alb) {
     float dz = along - (k * 32.0 + 16.0);
     rEmit = alb * vec3(1.0, 0.86, 0.68) * exp(-dz * dz / 50.0 - (x - lx) * (x - lx) / 18.0) * uNight * 0.8 * farPools();
   }
-  rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
+  rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
 }`;
 
 // the ground's lean goes into the light at a quarter of its strength (a toon surface stays a painted plane, its grain
@@ -479,11 +498,25 @@ const GROUND_LIGHT = `#include <normal_fragment_maps>
   normal = normalize(normal + mat3(viewMatrix) * vec3(gBend.x, 0.0, gBend.y) * 0.5);
   gSpec = gGloss;`;
 
+// The wash over the crossing is drawn as a glow laid on top (lightPools.js), and at full strength that is a grey veil: it
+// adds as much to a crack as to the paint beside it. So the ground takes most of that light itself, and the glow keeps a
+// trace for whatever else stands under it. Called right after the glow has set its own strength and colour.
+const WASH = { uWashP: { value: new THREE.Vector4() }, uWashC: { value: new THREE.Color(0, 0, 0) } };
+const _at = new THREE.Vector3();
+export function groundWash(pools) {
+  const m = pools?.wash, w = m && pools.group.children.find((c) => c.material === m);
+  if (!w) return;
+  w.getWorldPosition(_at);
+  WASH.uWashP.value.set(_at.x, _at.y, _at.z, m.opacity > 0.001 ? w.scale.x / 2 : 0);
+  WASH.uWashC.value.copy(m.color).multiplyScalar(m.opacity * 2.9); // (asphalt gives back about a quarter of what falls on it)
+  m.opacity *= 0.15;
+}
+
 export function roadMaterial(U, ramp, under) {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, polygonOffset: true, polygonOffsetFactor: under ? -1 : -2, polygonOffsetUnits: under ? -2 : -4 });
   m.name = under ? 'osm-walk' : 'osm-road';
   return bind(m, U, (sh) => {
-    Object.assign(sh.uniforms, detailUniforms());
+    Object.assign(sh.uniforms, detailUniforms(), WASH);
     vertexPatch(sh, 'attribute vec4 aRd; attribute vec2 aJn; attribute float aKind; attribute vec2 aMg; varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind; varying vec2 vMg;', 'vRd = aRd; vJn = aJn; vRUv = uv; vKind = aKind; vMg = aMg;');
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${COMMON}\n${DETAIL_GLSL}\n${GROUND}\n${ROADS}\nvoid main() {`)
@@ -523,13 +556,13 @@ void groundMark(inout vec3 alb) {
   }
   alb = pow(max(c, 0.0), vec3(2.2));
   wetGround(alb, 1.0);
-  rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9;
+  rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
 }`;
 export function groundMarkMaterial(U, ramp, opts, name) {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, ...opts, vertexColors: false }); // (its colour goes by vMk: it is a label, not a tint)
   m.name = name;
   return bind(m, U, (sh) => {
-    Object.assign(sh.uniforms, detailUniforms());
+    Object.assign(sh.uniforms, detailUniforms(), WASH);
     vertexPatch(sh, 'attribute vec3 color; varying vec3 vMk;', 'vMk = color;');
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${COMMON}\n${DETAIL_GLSL}\n${GROUND}\n${MARKS}\nvoid main() {`)
@@ -561,13 +594,13 @@ void kerb(inout vec3 alb) {
     c = mix(vec3(0.05, 0.05, 0.06), vec3(0.36, 0.35, 0.34), bar); gGloss = 0.3 * bar;
   }
   alb = pow(max(c, 0.0), vec3(2.2));
-  if (kd < 2.5) { wetGround(alb, 0.8); rEmit += alb * vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9; }
+  if (kd < 2.5) { wetGround(alb, 0.8); rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash()); }
 }`;
 export function kerbMaterial(U, ramp, name = 'osm-kit') {
   const m = new THREE.MeshToonMaterial({ gradientMap: ramp, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.name = name;
   return bind(m, U, (sh) => {
-    Object.assign(sh.uniforms, detailUniforms());
+    Object.assign(sh.uniforms, detailUniforms(), WASH);
     vertexPatch(sh, 'attribute vec3 color; attribute vec3 aKb; varying vec3 vKb; varying vec3 vMk;', 'vMk = color; vKb = aKb;');
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${COMMON}\n${DETAIL_GLSL}\n${GROUND}\n${KERB}\nvoid main() {`)

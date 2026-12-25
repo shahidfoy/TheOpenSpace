@@ -115,7 +115,7 @@ async function surfaces() {
       const X = u * 4, Y = v * 4, i = Math.floor(X), j = Math.floor(Y), a = X - i, b = Y - j, e = Math.min(a, 1 - a, b, 1 - b), r = ih(i, j, 81);
       const nib = 0.012 * (fbm(u, v, 48, 82, 2) - 0.5), corner = r > 0.86 ? ss(0.0, 0.012, Math.abs(a - (ih(i, j, 83) > 0.5)) + Math.abs(b - (ih(i, j, 84) > 0.5)) * (0.6 + r) - 0.1 - 0.14 * ih(i, j, 85) + nib * 5) : 1;
       const [d, , id] = worley(u, v, 64, 86, 1), pit = id > 0.8 ? 1 - ss(0.1, 0.22, d) : 0;
-      return clamp(ss(0.008, 0.028, e + nib) * (0.82 + 0.1 * (fbm(u, v, 12, 87) - 0.5) + 0.05 * r - 0.09 * pit - 0.1 * (1 - ss(0.028, 0.06, e))) * mix(0.45, 1, corner));
+      return clamp(ss(0.004, 0.015, e + nib) * (0.82 + 0.1 * (fbm(u, v, 12, 87) - 0.5) + 0.05 * r - 0.09 * pit - 0.1 * (1 - ss(0.015, 0.05, e))) * mix(0.45, 1, corner));
     });
     await surface('s-paving', h, 0.8, field(N, (u, v, x, y) => 1 - cr[y * N + x]));
   }
@@ -186,12 +186,12 @@ async function wear() {
     await put('w2-cracks', field(N, (u, v, x, y) => { const k = y * N + x, d = Math.max(arms[k], pl[k]); return 0.5 + rim(u, v) * (0.09 * lip[k] * (1 - d) - 0.06 * pi[k] - 0.36 * d); }), field(N, (u, v, x, y) => 0.6 * Math.max(arms[y * N + x], pl[y * N + x]) * rim(u, v)), 84);
   }
   if (want('w3-tar')) { // TAR over old cracks: a fat glossy bead with ragged edges, a light line along one side of it
-    const R = rng(311), L = []; crack(R, 60, 380, 0.25, 960, 17, 1, L); crack(R, 300, 940, -1.25, 820, 14, 2, L);
-    const fat = L.map(([d, w]) => [d, Math.max(9, w)]);
+    const R = rng(311), L = []; crack(R, 60, 380, 0.25, 960, 13, 2, L); crack(R, 300, 940, -1.25, 820, 10, 3, L);
+    const fat = L.map(([d, w]) => [d, Math.max(6.5, w)]);
     const t = await svg(N, draw(fat, 0), 0.8), hi = await svg(N, shift(draw(fat, -5), -2.5, -3.5), 1.2);
-    const spill = await svg(N, L.filter((_, i) => i % 5 === 1).map(([d]) => { const [x, y] = d.slice(1).split('L')[0].split(' ').map(Number); return `<ellipse cx="${x}" cy="${y}" rx="${10 + R() * 14}" ry="${8 + R() * 8}" fill="#fff"/>`; }).join(''));
+    const spill = await svg(N, L.filter((_, i) => i % 13 === 1).map(([d]) => { const [x, y] = d.slice(1).split('L')[0].split(' ').map(Number); return `<ellipse cx="${x}" cy="${y}" rx="${8 + R() * 8}" ry="${6 + R() * 5}" fill="#fff"/>`; }).join(''));
     const m = field(N, (u, v, x, y) => { const k = y * N + x; return ss(0.42, 0.58, Math.max(t[k], spill[k]) + 0.5 * (fbm(u, v, 60, 321, 2) - 0.5)) * rim(u, v, 0.45, 0.495); });
-    await put('w3-tar', field(N, (u, v, x, y) => { const k = y * N + x; return 0.5 - m[k] * (0.3 - 0.2 * ss(0.5, 0.9, hi[k]) * ss(0.4, 0.6, noise(u * 40, v * 40, 40, 322))); }), m);
+    await put('w3-tar', field(N, (u, v, x, y) => { const k = y * N + x; return 0.5 - m[k] * (0.24 - 0.15 * ss(0.5, 0.9, hi[k]) * ss(0.4, 0.6, noise(u * 40, v * 40, 40, 322))); }), m);
   }
   // CUTS where a pipe was laid and the road put back: a newer, darker fill, sealed round the edge in tar, saw lines run
   // past the corners. One a trench with a jog in it, the other two bays side by side, one sunk and patched again
@@ -214,7 +214,7 @@ async function wear() {
   }
   if (want('w7-rubber')) { // RUBBER: somebody left in a hurry. A pair of tracks that swing out and straighten, broken up by the road's grain
     const pair = (d, w) => [-34, 34].map((o) => `<g transform="translate(${o} ${o * 0.35})"><path d="${d}" stroke="#fff" stroke-width="${w}" fill="none"/></g>`).join('');
-    const t = await svg(N, pair('M340 60C300 330 380 560 640 690C760 750 860 740 930 720', 22) + pair('M170 330C260 520 300 640 290 900', 17), 1);
+    const t = await svg(N, pair('M340 60C300 330 380 560 640 690C760 750 860 740 930 720', 22), 1);
     const m = field(N, (u, v, x, y) => t[y * N + x] * ss(0.3, 0.62, noise(u * 7, v * 7, 7, 701) * 0.6 + 0.5 * fbm(u, v, 90, 702, 2)) * rim(u, v, 0.36, 0.49) * (0.72 + 0.28 * (noise((u + v) * 60, (u - v) * 3, 60, 703) > 0.45)));
     await put('w7-rubber', field(N, (u, v, x, y) => 0.5 - 0.19 * m[y * N + x]), m);
   }
