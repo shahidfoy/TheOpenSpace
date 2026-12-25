@@ -18,6 +18,7 @@ import { PoseMover, TOSS } from '../render/chars/photoPoses.js';
 import { CK, INK_K, patchCharLight, headMiddle } from '../render/chars/charLight.js';
 import { icon, vehicleIcon, vehicleShot } from './icons.js';
 import { live as liveWx, compass } from '../render/liveWeather.js';
+import { studio } from '../render/art/portrait.js';
 import { audio } from '../audio/audio.js';
 import { radio } from '../audio/radio.js';
 import { photo } from './photoMode.js';
@@ -120,7 +121,7 @@ export class PauseMenu {
     const cars = I.onFoot || I.driving ? (s.earth?.cars || []).filter((k) => this.names[k]) : [];
     const go = I.ride ? (I.ride.doors ? ['alight', 'exit', 'GET OFF'] : null) : I.air ? ['eject', 'exit', 'EJECT'] : I.driving ? ['exitCar', 'exit', 'GET OUT'] : I.onFoot ? ['takeoff', 'up', 'TAKE OFF'] : null;
     const W = e.walk, fight = !!I.fight?.fighting;
-    const mates = (W.squad || []).map((m, i) => { const on = i === W.cur, can = I.onFoot && !on && !m.down && m.ch; return `<button class="pm-mate${on ? ' on' : ''}" data-mate="${i}" ${can ? '' : 'disabled'}><img src="${m.thumb}" alt=""><b>${this.esc(m.def.name)}</b><small>${on ? 'YOU' : m.down ? 'DOWN' : !m.ch ? 'ON THE WAY' : m.role}</small><i style="width:${Math.round(clamp((on && e.fight ? e.fight.hp : m.hp) / 100) * 100)}%"></i></button>`; }).join('');
+    const mates = (W.squad || []).map((m, i) => { const on = i === W.cur, can = I.onFoot && !on && !m.down && m.ch; return `<button class="pm-mate${on ? ' on' : ''}" data-mate="${i}" ${can ? '' : 'disabled'}><img src="${m.faces?.calm || studio.cast(m.def.id)}" alt=""><b>${this.esc(m.def.name)}</b><small>${on ? 'YOU' : m.down ? 'DOWN' : !m.ch ? 'ON THE WAY' : m.role}</small><i style="width:${Math.round(clamp((on && e.fight ? e.fight.hp : m.hp) / 100) * 100)}%"></i></button>`; }).join('');
     return [
       { id: 'eden', name: 'EDEN', sub: 'home, in orbit', body: tile('data-act="toEden"', 'eden', 'RETURN TO EDEN') + tile('data-act="toOrbit"', 'pilot', 'PILOT YOUR SHIP') + tile('data-open="base"', 'base', 'BASE') + tile('data-open="tech"', 'tech', 'TECH') + tile('data-open="fleet"', 'fleet', 'FLEET') + tile('data-open="market"', 'market', 'MARKET') + tile('data-open="goals"', 'goal', 'OBJECTIVES') },
       { id: 'map', name: 'MAP', sub: 'where to next', key: '', go: 'data-mode="map"', body: tile('data-mode="map"', 'map', 'SOLAR SYSTEM') + tile('data-open="phone:gps"', 'gps', 'CITY GPS') },

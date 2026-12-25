@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Shibuya: the way from Hachiko to the 109 is furnished by hand: street lamps with banners, a bus shelter, a ramen cart,
+  drinks machines, bikes, benches, painted cabinets, and lines of flags and small lamps over the road.
+- The street menu: the city freezes in ink and orange, and your character strikes a pose for each entry. It also works
+  with a gamepad.
+- Landing: the satellite picture tears open along the falling line, and the city is behind it.
+- Fights: hits leave printed marks that grow with the blow, and a chain attack, a perfect assist or the last knock-out
+  cuts in with your fighter's eyes.
+- Story pages show the characters themselves, in four expressions, where there were emoji faces.
+- Something small moves in every street: steam from manholes, leaves and handbills on the wind, and rain that splashes and
+  catches the neon.
+- Shibuya: the bare corner at Shinsen has a car park, trees, hedges and a fence.
+
+### Changed
+
+- The title screen wears the same print as the street menu.
+- Cars look ahead along the way they will really drive, give way to each other and keep a junction clear. Queues no longer
+  lock up a whole district.
+
+### Fixed
+
+- Earth: a lane that stopped a few metres short of the street it leads to now joins it, with a kerbed corner.
+- Shibuya: the slip road at Shinsen reaches its junction.
+- PILOT in the street menu did nothing. It takes you up to orbit.
+
 ## [0.27.0] - 2026-12-25
 
 ### Added

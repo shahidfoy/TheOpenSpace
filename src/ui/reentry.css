@@ -50,7 +50,7 @@ body.pm-on .wanted, body.pm-on .kit-hud, body.pm-on [class^="fh-"], body.pm-on .
 @keyframes pm-tile { from { transform: translate(8px, -22px); } }
 .pm-mates { display: flex; gap: 8px; width: 100%; }
 .pm-mate { position: relative; flex: 1; min-width: 0; height: 148px; padding: 0 10px 12px 14px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; text-align: left; background: #5d5869; clip-path: polygon(calc(148px * var(--tan)) 0, 100% 0, calc(100% - 148px * var(--tan)) 100%, 0 100%); }
-.pm-mate img { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 58px); object-fit: cover; object-position: 50% 36%; } .pm-mate img:not([src$=".png"]) { object-position: 50% 8%; } /* (a portrait taken in the game stands lower in its frame) */
+.pm-mate img { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 58px); object-fit: cover; object-position: 50% 58%; } /* (the head stands in the middle of a bust) */
 .pm-mate::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 58px; background: var(--ink); }
 .pm-mate b, .pm-mate small, .pm-mate > i { position: relative; z-index: 1; }
 .pm-mate b { font: 700 15px/1 var(--display); white-space: nowrap; }
