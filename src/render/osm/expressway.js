@@ -99,6 +99,7 @@ export class Expressway {
     this.solids = [];
     this.lights = []; // (where its lamps shine: on the deck, and on the street from the strips under it)
     this.lod = [];
+    this.lamps = []; // (its lamp heads over the road)
     const lo = quality === 'mobile' || quality === 'low';
     for (const L of this.lines) {
       for (let a = 0; a < L.s.length - 1; a += CUT) {
@@ -117,6 +118,7 @@ export class Expressway {
     }
     this.gantries(mats);
     this.surface(mats);
+    this.glow();
   }
   // no barrier at section q's edge on side sd: the other line is there
   open(line, q, sd) { return q.open === sd; }
@@ -241,18 +243,18 @@ export class Expressway {
       }
       if (air) this.underside(line, i, p, q, B, F, strip, at, narrow);
       // lamps, alternating sides: a tapering post outside the barrier, its arm over the lanes
-      if (!narrow && i % 8 === 4 && p.kind !== 'cut' && p.kind !== 'tube') {
-        const sd = (i / 4) % 4 === 1 ? 1 : -1, o = sd * (pw + T_BAR + 0.16), base = at(p, o, -0.3), top = at(p, o, 7.6), tip = at(p, sd * (pw - 1.9), 9.0);
-        if (![-1, 0, 1].some((k) => this.open(line, S[i + k] || p, sd))) {
-          B.box(91, COL.barrier, at(p, o, -0.45), [p.tx, p.tz], 0.3, 0.2, H_BAR + 0.45); // (its footing, on the parapet's back)
-          B.tube(79, COL.galv, at(p, o, H_BAR), at(p, o, H_BAR + 0.9), 0.13, 8); B.tube(79, COL.galv, at(p, o, H_BAR + 0.9), top, 0.085, 8);
-          let e = top; for (const u of [0.25, 0.5, 0.75, 1]) { const c = at(p, sd * (pw + T_BAR + 0.16 - (2.06 + T_BAR) * (1 - Math.cos((u * Math.PI) / 2))), 7.6 + 1.4 * Math.sin((u * Math.PI) / 2)); B.tube(79, COL.galv, e, c, 0.06, 6); e = c; }
-          void base;
-          const T = [-p.nx * sd, -p.nz * sd];
-          this.lights.push([tip[0], p.y, tip[2]]);
-          B.box(79, COL.dark, [tip[0], tip[1] - 0.02, tip[2]], T, 0.55, 0.16, 0.12);
-          F.poly(96, COL.lampW, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, w]) => [tip[0] + T[0] * u * 0.5 - T[1] * w * 0.13, tip[1] - 0.03, tip[2] + T[1] * u * 0.5 + T[0] * w * 0.13]), [0, -1, 0]);
-        }
+      // the lamps: every 32 m on either side, turn about (the slip road's on its outer side, over its lane and the one
+      // it runs on beside)
+      if (i % 4 === 0 && i > 2 && i < S.length - 2 && p.w > 0.3 && p.kind !== 'cut' && p.kind !== 'tube') for (const sd of narrow ? [1] : [i % 8 ? 1 : -1]) {
+        if (narrow ? i % 8 !== 4 : [-1, 0, 1].some((k) => this.open(line, S[i + k] || p, sd))) continue;
+        const o = sd * (pw + T_BAR + 0.16), top = at(p, o, 7.6), out = pw - 1.9, tip = at(p, sd * out, 9.0), n = T_BAR + 0.16 + 1.9;
+        B.box(91, COL.barrier, at(p, o, -0.45), [p.tx, p.tz], 0.3, 0.2, H_BAR + 0.45); // (its footing, on the parapet's back)
+        B.tube(79, COL.galv, at(p, o, H_BAR), at(p, o, H_BAR + 0.9), 0.13, 8); B.tube(79, COL.galv, at(p, o, H_BAR + 0.9), top, 0.085, 8);
+        let e = top; for (const u of [0.25, 0.5, 0.75, 1]) { const c = at(p, sd * (pw + T_BAR + 0.16 - n * (1 - Math.cos((u * Math.PI) / 2))), 7.6 + 1.4 * Math.sin((u * Math.PI) / 2)); B.tube(79, COL.galv, e, c, 0.06, 6); e = c; }
+        const T = [-p.nx * sd, -p.nz * sd];
+        B.box(79, COL.dark, [tip[0], tip[1] - 0.02, tip[2]], T, 0.55, 0.16, 0.12);
+        B.box(96, COL.lampW, [tip[0], tip[1] - 0.09, tip[2]], T, 0.48, 0.13, 0.07, { bottom: true }); // (its glass: a shallow bowl, seen lit from along the road)
+        this.lamps.push(tip);
       }
       // something to bump into: the barriers, and the median, 2 sections at a time
       if (i % 2 === 0) {
@@ -487,10 +489,19 @@ export class Expressway {
   // height well over the street
   lays(T, field) {
     const m = [0, 1, 2].map((k) => (T[0][k] + T[1][k] + T[2][k]) / 3), q = this.at(m[0], m[2], 7);
+    if (this.over(T)) return true;
     if (!q) return false;
     const h = m[1] - q.y, on = Math.abs((m[0] - q.x) * q.nx + (m[2] - q.z) * q.nz) < q.w + 0.4;
     if (Math.abs(h) > (on ? 1.2 : 1.6)) return false;
     return on || m[1] > (field(m[0], m[2]) ?? -1e9) + 1.5;
+  }
+  // a long sliver of the street's that runs up over the slip road's deck from beside it, a few cm above it
+  over(T) {
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8 - i; j++) {
+      const a = i / 8, b = j / 8, c = 1 - a - b, x = T[0][0] * a + T[1][0] * b + T[2][0] * c, y = T[0][1] * a + T[1][1] * b + T[2][1] * c, z = T[0][2] * a + T[1][2] * b + T[2][2] * c, q = this.at(x, z, -0.1, true);
+      if (q && q.up > 1 && Math.abs(y - q.y) < 0.5) return true;
+    }
+    return false;
   }
   // the road surface at local (x, z), or null off it (over: how far past its edge still counts, m)
   deckAt(x, z, over = 0) {
@@ -570,6 +581,51 @@ export class Expressway {
     }
     return y;
   }
+  // THE LAMPS' LIGHT, AT NIGHT: a warm pool under each, on the deck and up the walls beside it. The square's own pools
+  // (lightPools.js) are flat discs 13 m wide: on a road that climbs they cut into it, and a wall stayed black beside them.
+  // This is one sheet that lies on the deck, the median and the walls, as bright at each corner as the lamps make it there
+  // (by the distance and the angle), so it costs one draw and no light
+  glow() {
+    const pos = [], col = [], idx = [], H = 8.9, near = new Map();
+    for (const l of this.lamps) for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const k = (Math.floor(l[0] / 16) + a) * 4096 + Math.floor(l[2] / 16) + b; (near.get(k) || near.set(k, []).get(k)).push(l); }
+    // (n: the way the surface faces; what a lamp gives falls off past 25 m to nothing, so no edge shows)
+    const lit = ([x, y, z], n) => { let t = 0; for (const l of near.get(Math.floor(x / 16) * 4096 + Math.floor(z / 16)) || []) { const d = [l[0] - x, l[1] - y, l[2] - z], r = Math.hypot(...d), c = (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / r; if (c > 0) t += c * (H / r) ** 2 * (d[1] / r) * Math.max(0, 1 - (r / 27) ** 4); } return t; };
+    const put = (m, n, k) => { const t = Math.min(1, lit(m, n) ** 1.4 * k); pos.push(m[0], m[1], m[2]); col.push(1, 1, 1, t); return t; };
+    // a strip between two sections: E its corners across, [offset from q's edge fraction o(q), height], N its facing
+    const sheet = (p, q, E, k) => {
+      const m = E.length;
+      for (const u of [0, 0.5]) {
+        const s = pos.length / 3; let t = 0;
+        for (const v of [u, u + 0.5]) for (const [f, h, n] of E) { const a = f(p), b = f(q), o = a + (b - a) * v, nx = p.nx + (q.nx - p.nx) * v, nz = p.nz + (q.nz - p.nz) * v; t += put([p.x + (q.x - p.x) * v + nx * o, p.y + (q.y - p.y) * v + h, p.z + (q.z - p.z) * v + nz * o], n ? [nx * n, 0, nz * n] : [0, 1, 0], k); }
+        if (t < 0.01) { pos.length = s * 3; col.length = s * 4; continue; }
+        for (let i = 0; i < m - 1; i += 1) { if (E[i][3]) continue; const a = s + i, b = a + 1, c = a + m, d = c + 1; idx.push(a, b, d, a, d, c); }
+      }
+    };
+    for (const L of this.lines) {
+      const narrow = L.s[0].h < 4;
+      for (let i = 0; i + 1 < L.s.length; i++) {
+        const p = L.s[i], q = L.s[i + 1];
+        if (p.kind === 'cut' || p.kind === 'tube' || p.w < 0.15) continue;
+        const D = []; for (let k = 0; k <= 10; k++) D.push([(e) => e.w * (k / 5 - 1), 0.045, 0]);
+        if (narrow && Math.min(p.gap, q.gap) < NOSE + 0.9 && p.gap > 0.02) sheet(p, q, [[(e) => -e.w - Math.max(0, e.gap), 0.045, 0], [(e) => -e.w, 0.045, 0]], 1); // (the gore)
+        sheet(p, q, D, 1);
+        for (const sd of [-1, 1]) {
+          if (!this.open(L, p, sd) && !(narrow && !i)) {
+            const run = !narrow && SOUND.find(([f, t, e]) => e === sd && i >= f + 2 && i < t - 2);
+            sheet(p, q, [[(e) => sd * (e.w - 0.02), 0.32, -sd], [(e) => sd * (e.w - 0.02), H_BAR, -sd, run ? 0 : 1], ...(run ? [[(e) => sd * (e.w + 0.05), H_BAR + 0.8, -sd], [(e) => sd * (e.w + 0.05), H_BAR + 1.65, -sd]] : [])], 2.4);
+          }
+          if (!narrow) sheet(p, q, [[() => sd * 0.2, 0.26, sd], [() => sd * 0.14, H_MED, sd]], 2.4);
+        }
+      }
+    }
+    // (the picture's alpha says what is ground (post/ink.js): left as it is)
+    this.glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.74, 0.47), vertexColors: true, transparent: true, opacity: 0, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    const g = new THREE.BufferGeometry(), m = (this.glowMesh = new THREE.Mesh(g, this.glowMat));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx);
+    m.name = 'expressway-glow'; m.frustumCulled = false; m.renderOrder = 4; m.visible = false;
+    this.group.add(m);
+  }
+
   // the line's two ends, as the map's own expressway meets them: { e: which, a: how far on past the end, o: how far across }
   // of local (x, z) near one, or null
   endAt(x, z) {
@@ -603,9 +659,10 @@ export class Expressway {
     const dir = Math.sin(yaw) * best.tx - Math.cos(yaw) * best.tz < 0 ? -1 : 1, o = best.h < 4 ? 0 : -dir * best.h * 0.5;
     return { x: best.x + best.nx * o, y: best.y, z: best.z + best.nz * o, yaw: Math.atan2(best.tx * dir, -best.tz * dir) };
   }
-  update(x, z, hour) {
+  update(x, z, hour, wet = 0) {
     for (const l of this.lod) { const d = Math.hypot(l.x - x, l.z - z); l.fine.visible = d < l.far; const c = d < 260; if (l.main.castShadow !== c) l.main.castShadow = c; }
-    const night = hour < 6 || hour > 18;
+    const night = hour < 6 || hour > 18, on = hour < 5.5 || hour > 18.5 ? 1 : hour < 6.5 ? 6.5 - hour : hour > 17.5 ? hour - 17.5 : 0;
+    this.glowMesh.visible = on > 0; this.glowMat.opacity = 0.3 * on * (1 - 0.4 * wet);
     this.signMat.color.setScalar(night ? 0.8 : 0.95);
   }
 }

@@ -335,7 +335,7 @@ export class Plateau {
       this.shopfronts(z, px, pz);
       z.green?.update(px, pz); z.hero?.update(px, pz);
       this.bareGround(z, px, pz);
-      z.express?.update(px, pz, hour);
+      z.express?.update(px, pz, hour, this.layer.U.uWet.value);
     }
     // the big screens: only the ones you can see are redrawn, one a frame (each redraw and upload is over a millisecond)
     if (screens) {
@@ -564,7 +564,8 @@ export class Plateau {
     z.cols = null;
     if (z.green) z.hero = new HeroStretch(z, (x, s) => this.field(z, x, s), this.layer.props, this.view.app?.quality); // (before the lights: it brings its own lamps)
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
-    if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
+    // (the survey's lamps up on the expressway left out: it lights its own deck, and a flat pool on a climbing road was cut across)
+    if (meta.lights) { z.pools = new LightPools([...meta.lights.filter(([x, y, s]) => !z.express || !(Math.abs((z.express.deckAt(x, s, 1) ?? 1e9) - y) < 2.5)), ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
     if (meta.screens?.length) {
       meta.screens.forEach((S, i) => {
@@ -1016,16 +1017,18 @@ export class Plateau {
     // (and where the slip road's lane joins: the survey saw only the deck from above, and has no street under it. Its marks
     // for one covered the place, 40 m of nothing with a strip of paving stones beside it)
     const lost = z.express && new Set(), S = z.express?.lines[0].s || [];
-    if (z.Z.id === 'shibuya') for (let k = 118; k < 135 && S[k]; k++) for (let a = 0; a < 4; a += cell * 0.5) for (let o = -17; o <= 17; o += cell * 0.5) lost.add(Math.floor((S[k].z + S[k].tz * a + S[k].nz * o + half) / cell) * n + Math.floor((S[k].x + S[k].tx * a + S[k].nx * o + half) / cell));
+    // (and smaller ones all along under it, dark corners in the paving: a bed of asphalt there, a hand lower than the street)
+    const bed = z.express && new Set();
+    if (z.Z.id === 'shibuya') for (let k = 0; k < S.length; k++) if (S[k].kind === 'air') for (let a = 0; a < 4; a += cell * 0.5) for (let o = -20; o <= 20; o += cell * 0.5) (k >= 118 && k < 135 && Math.abs(o) <= 17 ? lost : bed).add(Math.floor((S[k].z + S[k].tz * a + S[k].nz * o + half) / cell) * n + Math.floor((S[k].x + S[k].tx * a + S[k].nx * o + half) / cell));
     let tar = 0;
-    const vid = new Int32Array((n + 1) * (n + 1) * 2).fill(-1), pos = [], idx = [], tarred = [];
+    const vid = new Int32Array((n + 1) * (n + 1) * 3).fill(-1), pos = [], idx = [], tarred = [];
     // (as in field(), which feet go by: a cell's height is its middle's, so a corner is between the four round it. It took
     // one cell's, and the ground was drawn a metre along from where you walked: up to 10 cm under your feet on a slope)
     const at = (i, j) => H[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))];
     const h = (i, j) => min + (at(i - 1, j - 1) + at(i, j - 1) + at(i - 1, j) + at(i, j)) / 400;
     const v = (i, j) => {
-      const k = (j * (n + 1) + i) * 2 + tar;
-      if (vid[k] < 0) { vid[k] = pos.length / 3; tarred.push(tar); pos.push(-half + i * cell, h(i, j) - SINK, -half + j * cell); }
+      const k = (j * (n + 1) + i) * 3 + tar;
+      if (vid[k] < 0) { vid[k] = pos.length / 3; tarred.push(tar); pos.push(-half + i * cell, h(i, j) - (tar > 1 ? 0.12 : SINK), -half + j * cell); }
       return vid[k];
     };
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -1034,7 +1037,7 @@ export class Plateau {
       // (inside a building; its edge cells are drawn, to its walls. Round the railway all of them: the buildings there are
       // opened under the tracks, or stand over the forecourts, and the ground under them was left a dark hole)
       if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1 && !(z.Z.id === 'shibuya' && onJr(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 45))) continue;
-      tar = wasDeck?.[j * n + i] || lost?.has(j * n + i) ? 1 : 0;
+      tar = wasDeck?.[j * n + i] || lost?.has(j * n + i) ? 1 : M[j * n + i] & 1 && bed?.has(j * n + i) ? 2 : 0;
       if (M[j * n + i] & 1 && !tar) { // under a road surface: only along its edge
         let edge = false;
         for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < n && jj < n && !M[jj * n + ii]) edge = true; }

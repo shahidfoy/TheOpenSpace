@@ -100,7 +100,7 @@ void structure(inout vec3 alb) {
     c = mix(c, vec3(0.13, 0.12, 0.14), box2(vec2(fract(u / 8.0) * 8.0 - 4.0, v), vec2(-0.28, 0.0), vec2(0.28, 0.1), fuv)); // a drain slot
     float rf = box2(vec2(fract(u / 8.0 + 0.5) * 8.0 - 4.0, v), vec2(-0.055, 0.72), vec2(0.055, 0.8), fuv); // reflectors
     c = mix(c, vec3(1.0, 0.62, 0.1), rf);
-    sEmit = vec3(1.0, 0.5, 0.08) * rf * uNight * 0.6;
+    sEmit = vec3(1.0, 0.5, 0.08) * rf * uNight * 1.1; // (catching the headlights)
   } else if (kd < 92.5) { // the sound wall: pale louvred panels in bays
     c = mix(c, vec3(0.2, 0.5, 0.56), band(v, 1.42, 0.17, fwidth(v))); // (one teal band the whole way, a thin orange under it)
     c = mix(c, vec3(0.94, 0.52, 0.24), band(v, 1.19, 0.035, fwidth(v)));
