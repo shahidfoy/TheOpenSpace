@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
   own tenant, and its lights go on and off floor by floor instead of in one grid. Windows reflect clouds and rooflines.
 - Sharper picture on the ground: smoother edges, a crisp shadow close to you, soft shade where people and cars meet the
   ground, and cleaner reflections on wet streets.
+- On foot the camera shows you from head to foot, left of the middle, with the street ahead beside you. In a fight, with a target
+  locked on and on a phone held upright it stays as it was.
 - The driving camera sits lower and widens with speed.
 - Ayame Remi wears her hoodie by default. The swimsuit is still in the wardrobe.
 
