@@ -172,19 +172,20 @@ function leaveOut(data, gone) {
 }
 // where each shop's wall begins and how long it is, in bays: the survey's bays are counted from the city's corner, not
 // the wall's, so without this a shopfront began and ended wherever a multiple of 2.6 m fell. Per corner of the mesh:
-// [its wall's first bay, how many, 16 (nothing 3D stands on it: the whole front is painted), 0] (facade.js aShop)
+// [its wall's first bay, how many, 16 (nothing 3D stands on it: the whole front is painted) + 128 x which of its
+// building's walls it is, 0] (facade.js aShop)
 function shopWalls(M) {
-  const { pos: P, nrm: N, idx: I, fac: F, uv } = M, n = P.length / 3, out = new Float32Array(n * 4), walls = new Map(), of = new Array(n);
+  const { pos: P, nrm: N, idx: I, fac: F, uv } = M, n = P.length / 3, out = new Float32Array(n * 4), walls = new Map(), of = new Array(n), count = new Map();
   for (let t = 0; t < I.length; t += 3) {
     const a = I[t];
     if (F[a * 4] > 19.5 || !(F[a * 4 + 3] & 2)) continue;
     const nx = N[a * 3], nz = N[a * 3 + 2], l = Math.hypot(nx, nz) || 1, ux = nx / l, uz = nz / l;
     const k = `${F[a * 4 + 1].toFixed(4)},${Math.round(Math.atan2(ux, uz) * 12)},${Math.round((P[a * 3] * ux + P[a * 3 + 2] * uz) * 1.5)}`;
-    let f = walls.get(k); if (!f) walls.set(k, (f = [Infinity, -Infinity]));
+    let f = walls.get(k); if (!f) { const b = k.split(',')[0], c = count.get(b) || 0; count.set(b, c + 1); walls.set(k, (f = [Infinity, -Infinity, c % 24])); }
     const low = Math.min(uv[a * 2 + 1], uv[I[t + 1] * 2 + 1], uv[I[t + 2] * 2 + 1]) < 3; // (only what comes down to the street)
     for (let e = 0; e < 3; e++) { const v = I[t + e]; of[v] = f; if (low) { f[0] = Math.min(f[0], uv[v * 2]); f[1] = Math.max(f[1], uv[v * 2]); } }
   }
-  for (let v = 0; v < n; v++) { const f = of[v]; if (f && f[1] > f[0]) out.set([f[0], f[1] - f[0], 16, 0], v * 4); }
+  for (let v = 0; v < n; v++) { const f = of[v]; if (f && f[1] > f[0]) out.set([f[0], f[1] - f[0], 16 + 128 * f[2], 0], v * 4); }
   return out;
 }
 

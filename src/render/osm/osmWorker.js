@@ -600,7 +600,9 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = []) {
             if (u >= a && u < b && k < kb) { const t = setOf(g.cls, asia); if (t >= 0) { kb = k; kind = t + 1; } }
           }
         }
-        const word = 256 * (Math.min(n, 255) + 256 * (kind + 32 * script + 128 * (wi % 2))); // (128: every other wall, or a corner's two sides would be the same shop)
+        // (16: no 3D frames stand on it, so the shader draws the whole front: facadeKit.js knows only the walls in fwall)
+        const bare = fw < 0 || style === 7 ? 16 : 0;
+        const word = 256 * (Math.min(n, 255) + 256 * (kind + bare + 32 * script + 128 * (wi % 2))); // (128: every other wall, or a corner's two sides would be the same shop)
         for (let v = v0; v < v0 + 4; v++) { fac.a[v * 4 + 3] += word; fac.a[v * 4 + 1] += mask; }
         if (fw >= 0) { fwall.a[fw + 7] += word; fwall.a[fw + 8] += mask; }
       }
