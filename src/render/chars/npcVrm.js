@@ -788,8 +788,12 @@ export class NearCrowd {
             const f = new Figure(t); this.free.push(f); this.group.add(f.root);
             f.root.visible = true; f.root.position.set(0, -1000, 0);
             const R = this.view.app?.renderer;
-            if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
-            else R?.compile?.(f.root, this.view.camera, this.view.scene);
+            // (for the target the scene is drawn into: streetFight.js prime)
+            const was = R?.getRenderTarget?.(); R?.setRenderTarget?.(this.view.app?.post?.target || null);
+            try {
+              if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
+              else R?.compile?.(f.root, this.view.camera, this.view.scene);
+            } finally { R?.setRenderTarget?.(was); }
             f.root.visible = false;
             while (!sendTextures(t, R)) await new Promise((r) => setTimeout(r, 40));
           } catch (err) { console.warn('npc warm-up', err); }

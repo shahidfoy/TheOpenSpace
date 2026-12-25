@@ -347,6 +347,11 @@ export class Railways {
     };
     const zone = this.layer.zoneFrame(t, S); // (the surveyed square, when this tile is by it: its railways have levels of their own)
     const MM = mats(), had = g.children.length;
+    if (!this.painted) { // (its shader, before the first squares stand: EarthView.madeReady)
+      this.painted = true;
+      const q = new THREE.PlaneGeometry(1, 1); q.setAttribute('aPaint', new THREE.BufferAttribute(new Uint8Array(4), 1));
+      this.view.madeReady?.(new THREE.Mesh(q, MM.all));
+    }
     const tracks = []; // what trains run on: {P (dense), y[], kind, sub, tunnel}
     const floors = []; // what you can stand on below the street: corridors {P, N, y[], hw} and pads {x, z, ux, uz, hl, hw, y}
     const narrow = region.lat > 24 && region.lat < 46 && region.lon > 122.5 && region.lon < 146; // Japan's conventional lines: Cape gauge (1067 mm)

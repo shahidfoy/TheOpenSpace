@@ -883,7 +883,15 @@ function loadReal(key) {
 // → a fresh Object3D for `name`; resolves with the real model when it has loaded, else the stand-in
 // (variant: which of a spec's `reals` to use; random if not given)
 export const REAL_CARS = ['r34', 'p930', 'prius', 'challenger', 'crownvic', 'crown', 'cast', 'hiace', 'erga', 'elf', 'vino', 'h2', 'harley', 'ae86', 'rx7', 'mx5', 'nsx', 'cedric', 'rav4', 'crv', 'gclass', 'f150', 'tx4', 'camry', 'civic', 'model3', 'mini', 'lc200', 's14', 'fc', 'ambo', 'vellfire', 'wrx', 'jambo'];
+// (made: what the street does with each before it is handed out: its shaders, off to the side. The first bus stood the
+// whole picture still for a quarter of a second)
+let made = null;
+export function whenMade(f) { made = f; }
 export function vehicleModel(name, variant = null) {
+  const m = model(name, variant);
+  return made ? m.then((o) => made(o).then(() => o)) : m;
+}
+function model(name, variant) {
   const spec = VEHICLE_SPECS[name] || VEHICLE_SPECS.sedan;
   const reals = spec.reals || (spec.real ? [spec.real] : null);
   if (reals) {

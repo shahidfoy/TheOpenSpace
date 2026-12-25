@@ -127,7 +127,7 @@ async function boot() {
   }
 
   // the post passes, for dev tools and the QA harness (read-only use: main sets their uniforms every frame)
-  app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; } };
+  app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; }, get target() { return QUALITY[app.quality].post ? composer.readBuffer : null; } }; // (target: what a shader is made ready for, null for the screen itself)
 
   // Adaptive resolution: hold ~55+ fps by trading pixel density, where that helps (pixelBudget.js)
   const budget = new PixelBudget(), ease = new Ease();

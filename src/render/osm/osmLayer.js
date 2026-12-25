@@ -525,7 +525,11 @@ export class OsmLayer {
             const kd = near ? Math.hypot(Math.max(0, Math.abs(camPos.x - c.x - kc.x) - KIT_CELL / 2), Math.max(0, Math.abs(camPos.z - c.z - kc.z) - KIT_CELL / 2)) : Infinity;
             if (kd < smallFar) {
               propsWant++; // (the loading screen waits for these too: loadState)
-              if (kc.mesh === null && kitBuilt < 3) { kitBuilt++; kc.mesh = kitCell(t.data.rd.kit, t.roadY, kc, this.kitMat, t.kit.drop) || false; if (kc.mesh) t.mesh.add(kc.mesh); }
+              if (kc.mesh === null && kitBuilt < 3) { kitBuilt++; kc.mesh = kitCell(t.data.rd.kit, t.roadY, kc, this.kitMat, t.kit.drop) || false; if (kc.mesh) {
+                // (the first of all once its shader is made: EarthView.madeReady)
+                const m = kc.mesh, g = t.mesh;
+                if (this.kitMade || !this.view.madeReady) g.add(m); else this.view.madeReady(m).then(() => { this.kitMade = true; if (kc.mesh === m && t.mesh === g) g.add(m); });
+              } }
               if (kc.mesh !== null) propsHave++;
               if (kc.mesh) kc.mesh.visible = true;
             } else if (kc.mesh && kd > smallFar + 150) { t.mesh.remove(kc.mesh); kc.mesh.geometry.dispose(); kc.mesh = null; }
