@@ -1497,6 +1497,34 @@ function passTunnels(layer, k) {
   return out;
 }
 
+// ROADS FIRST: what was put on a pavement that turned out to lie in another road's lanes (a slip road beside its street
+// has a pavement only on paper) is taken out. Not the roadworks and their cones, which belong there, and not what stands
+// under a deck.
+function offRoads(items, lines) {
+  const C = 24, grid = new Map();
+  for (const L of lines) {
+    if (!DRIVEN.has(L.cls) || L.cls === 'service') continue;
+    for (let i = 0; i * 2 + 3 < L.pts.length; i++) {
+      if (L.rise && Math.min(L.rise[i], L.rise[i + 1]) > 1.5) continue;
+      const ax = L.pts[i * 2], az = L.pts[i * 2 + 1], bx = L.pts[i * 2 + 2], bz = L.pts[i * 2 + 3], w = (L.hw || 3) - 0.35, seg = [ax, az, bx - ax, bz - az, w];
+      for (let a = Math.floor((Math.min(ax, bx) - w) / C); a <= Math.floor((Math.max(ax, bx) + w) / C); a++) for (let b = Math.floor((Math.min(az, bz) - w) / C); b <= Math.floor((Math.max(az, bz) + w) / C); b++) {
+        const k = a * 65536 + b, l = grid.get(k); if (l) l.push(seg); else grid.set(k, [seg]);
+      }
+    }
+  }
+  let w = 0;
+  for (let i = 0; i + 5 < items.length; i += 6) {
+    const x = items[i + 1], z = items[i + 2];
+    if (items[i] !== 8 && items[i] !== 9 && (grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, r]) => {
+      const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+      return (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < r * r;
+    })) continue;
+    if (w !== i) for (let e = 0; e < 6; e++) items[w + e] = items[i + e];
+    w += 6;
+  }
+  items.length = w;
+}
+
 // ROADS FIRST: where a street on the ground runs into a building, the building is what gives way: it is opened up along
 // the street as a tunnel (railways.js openHalls, which does the same for a station's platforms). Often it is one in truth:
 // an arcade, a gatehouse, a block built over a lane. → the stretches inside, each [half-width, x, z, x, z, ...]
@@ -3511,6 +3539,7 @@ self.onmessage = async (e) => {
     ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water, rd.lines, gone.concat(open, squares));
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines, B.doorsAt);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
+    if (rd) offRoads(rd.items, rd.lines);
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
     if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);
     const { urban, built } = urbanMask(gone.concat(B?.outlines || []), rd?.lines || [], S, skip), cover = coverMask(vt);

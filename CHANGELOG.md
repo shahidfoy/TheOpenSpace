@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
   expressway is paved, with no holes or stray sheets of road.
 - Highways over steep ground keep an even slope on columns, instead of draping over every dip, and a raised highway goes
   through a building in its way as a tunnel, as it does in New York by the George Washington Bridge.
+- Post boxes, planters, bikes and vending machines no longer stand in the lanes of slip roads.
 
 ## [0.29.0] - 2026-12-25
 
