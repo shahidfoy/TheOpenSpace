@@ -104,13 +104,18 @@ function shoot(R, model, U) {
     R.setRenderTarget(old.rt); R.setClearColor(old.col, old.a); R.autoClear = old.auto; R.shadowMap.autoUpdate = old.sh;
     scene.remove(model);
   }
-  const cv = document.createElement('canvas'), g = cv.getContext('2d'), im = (cv.width = W * 2, cv.height = H * 2, g.createImageData(W * 2, H * 2)), D = im.data, row = W * 8;
+  const cv = document.createElement('canvas'), g = cv.getContext('2d'), im = (cv.width = W * 2, cv.height = H * 2, g.createImageData(W * 2, H * 2)), D = im.data, row = W * 8; let x0 = 1e9, x1 = 0, y0 = 1e9, y1 = 0;
   // (the target holds linear light, bottom row first)
   for (let y = 0; y < H * 2; y++) for (let i = 0; i < row; i += 4) {
     const a = (H * 2 - 1 - y) * row + i, b = y * row + i;
-    for (let k = 0; k < 3; k++) D[b + k] = 255 * Math.pow(px[a + k] / 255, 1 / 2.2);
+    for (let k = 0; k < 3; k++) D[b + k] = 255 * Math.pow(px[a + k] / 255, 1 / 2.5); // (a touch lifted: the tile is small)
     D[b + 3] = px[a + 3];
+    if (px[a + 3] > 20) { const x = i / 4; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   }
   g.putImageData(im, 0, 0);
-  return cv.toDataURL('image/webp', 0.85);
+  if (x1 <= x0) throw new Error('nothing drawn'); // (its icon stays)
+  // cut to what was drawn, so a moped fills its tile as a bus does
+  const out = document.createElement('canvas'), w = x1 - x0 + 1, h = y1 - y0 + 1;
+  out.width = W; out.height = Math.round(W * h / w); out.getContext('2d').drawImage(cv, x0, y0, w, h, 0, 0, out.width, out.height);
+  return out.toDataURL('image/webp', 0.85);
 }

@@ -700,7 +700,7 @@ export class Hud {
     this.root.classList.toggle('mode-street', on);
     document.body.classList.toggle('street', on); // (the fight HUD, the wanted level and the radio live outside #ui)
     this.syncNav();
-    if (!on) document.body.classList.remove('vitals');
+    if (!on) { document.body.classList.remove('vitals'); if (this.panel?.startsWith('menu')) this.close(); } // (the menu is the street's: up in the air the tabs are back)
   }
   slow() { return Math.abs(this.app.earthView.drive.car?.speed || 0) < (isTouch() ? 8 : 4); }
 
@@ -768,7 +768,7 @@ export class Hud {
       if (!t) return;
       const q = Math.max(Math.abs(t.sx) / mx, t.sy < 0 ? -t.sy / up : t.sy / dn, t.behind ? 1.0001 : 0), out = q > 1;
       const x = out ? t.sx / q : t.sx, y = out ? t.sy / q : t.sy;
-      el.style.transform = `translate(${(W / 2 + x).toFixed(1)}px, ${(H / 2 + y).toFixed(1)}px)`;
+      el.style.transform = `translate(${(W / 2 + x).toFixed(1)}px, ${Math.min(H / 2 + y, out ? H : H * 0.4).toFixed(1)}px)`; // (straight ahead it hangs over the street, not on your own back)
       el.classList.toggle('out', out);
       el.style.setProperty('--rot', `${Math.atan2(y, x).toFixed(2)}rad`);
       setHtml(el, `${icon(t.ic)}<b>${fmtDist(t.d)}</b><i></i>`);
@@ -788,7 +788,7 @@ export class Hud {
     this.padLabels(info);
     this.updateWanted(info);
     // (the short line names who asks to be named on screen; a press opens every source in full)
-    setHtml(this.$('attrib'), `<span>© OpenStreetMap contributors · Project PLATEAU · Sentinel-2 cloudless by EOX</span><b>CREDITS</b><div>${CREDITS()}</div>`);
+    setHtml(this.$('attrib'), `<span>© OpenStreetMap contributors · PLATEAU · Sentinel-2 by EOX</span><b>CREDITS</b><div>${CREDITS()}</div>`);
     // ---- the panel
     const nav = this.$('earthnav');
     if (!nav.firstChild) nav.innerHTML = '<div class="en-t"></div><div class="en-b"></div>';
