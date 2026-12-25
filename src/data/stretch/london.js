@@ -42,7 +42,7 @@ const PLACES = [
   ['aboard_a', -3.24, 9.88, 105], ['trough', -14.92, 17.6, 35],
   // ---- bollards along the kerb, and the flower barrow with its stock behind it
   ['bollard', -1.71, 8.92, 0], ['bollard', -0.4, 8.0, 0], ['bollard', 0.91, 7.08, 0], ['bollard', 2.22, 6.16, 0],
-  ['lamp', 5.43, 3.78, 35], ['aboard_b', 7.48, 2.34, 115], ['barrow_flowers', 9.37, 0.52, 35],
+  ['lamp', 6.08, 3.32, 35], ['aboard_b', 7.48, 2.34, 115], ['barrow_flowers', 9.37, 0.52, 35],
   ['crates', 11.08, -1.05, 43], ['planter', 12.78, -1.75, 35], ['bench', 14.05, -3.26, 35],
   ['planter', 17.69, -5.2, 35],
   // ---- the market side: a player's pitch, the fruit barrow, the red boxes
