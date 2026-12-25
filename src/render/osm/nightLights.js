@@ -20,8 +20,17 @@ const _c = new THREE.Color(), _v = new THREE.Vector3(), _f = new THREE.Vector3()
 
 // a shop row's pieces gathered into one light every ten metres, reaching less than that: islands of light with the blue
 // night between them (closer together they ran into one brown wash the whole length of the street). items: [type, x, z, rot, y, seed]…
-function shopLights(items, lead) {
+// fronts: the real shops' own windows (their signs in the tile: osmWorker.js), outside Shibuya, where few shops have pieces out
+function shopLights(items, lead, fronts = []) {
   const cells = new Map(), out = [];
+  for (const f of fronts) {
+    if (f.tower || f.bill || !f.name) continue;
+    const x = f.x + f.nx * 1.6, z = f.z + f.nz * 1.6, key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`, w = 0.9;
+    let C = cells.get(key);
+    if (!C) cells.set(key, (C = { x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, w: 0 }));
+    _c.set(SHOP);
+    C.x += x * w; C.z += z * w; C.y += 2 * w; C.r += _c.r * w; C.g += _c.g * w; C.b += _c.b * w; C.w += w;
+  }
   for (let i = 0; i + 5 < items.length; i += 6) {
     const G = GIVES[items[i]];
     if (!G) continue;
@@ -82,8 +91,9 @@ export class NightLights {
     for (const t of this.view.osm.tiles?.values() || []) {
       const it = t.data?.rd?.items, M = t.mesh;
       if (!it || !M || !t.props) continue;
+      const F = t.data.b?.signs || null;
       let L = this.byTile.get(it);
-      if (!L) this.byTile.set(it, (L = shopLights(it, null)));
+      if (!L || L.of !== F) { this.byTile.set(it, (L = shopLights(it, null, F || []))); L.of = F; }
       const c = Math.cos(M.rotation.y), s = Math.sin(M.rotation.y);
       for (const q of L) {
         const x = q.x * c + q.z * s + M.position.x, z = -q.x * s + q.z * c + M.position.z;
