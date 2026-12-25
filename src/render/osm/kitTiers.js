@@ -122,6 +122,7 @@ class Pool {
   }
 }
 
+const FOLD = 9000, corners = (g) => (g.index || g.attributes.position).count; // (three thousand triangles: about what a draw costs a phone)
 export class KitTiers {
   // far: how far off they are drawn at most (m), in place of the setting's own
   constructor(parent, { far = 0 } = {}) {
@@ -176,6 +177,14 @@ export class KitTiers {
           if ((w > -R && u < w * tx + R * cx && v < w * ty + R * cy) || (shade && P.cast && d < SHADE && w > -R - r * big * 6 && u < Math.max(0, w) * tx + (R + r * big * 6) * cx)) { k = 0; while (T[k + 1]?.from ? d > to[k] : d - R > to[k] * big) k++; n[k]++; }
         }
         pick[q >> 1] = k;
+      }
+      // (a handful in a plainer shape are drawn with the finer ones, when that is cheaper than a draw of their own)
+      for (let k = K - 1; k > 0; k--) {
+        if (!n[k]) continue;
+        let j = k - 1; while (j >= 0 && !n[j]) j--;
+        if (j < 0 || n[k] * (corners(T[j].geo) - corners(T[k].geo)) > FOLD) continue;
+        n[j] += n[k]; n[k] = 0;
+        for (let q = 0; q < L.length >> 1; q++) if (pick[q] === k) pick[q] = j;
       }
       for (let k = 0; k < K; k++) {
         if (!n[k]) { const m = P.draw[k]; if (m) { m.count = 0; m.visible = false; } continue; }
