@@ -49,7 +49,7 @@ const PLACES = [
   // up the walking street, close along its two walls and between its doors: small tables, orange trees, seats, second-hand
   // books, lamps, the drinking fountain, the letter box
   ['sconce', -16.87, 7.5, 65, 4.7], ['sconce', -13.85, 1.07, 65, 4.7], ['cafe_b', -15.12, 5.23, 65], ['lamp', -13.5, 2.67, 65],
-  ['fountain', -12.95, 0.61, 65], ['planter', -12.42, -0.68, 65], ['bin', -12.13, -1.65, 65], ['cafe_b', -10.08, -5.5, 65],
+  ['fountain', -12.95, 0.61, 65], ['planter', -12.16, -1.23, 65], ['bin', -11.75, -2.47, 65], ['cafe_b', -10.08, -5.5, 65],
   ['cafe_b', -9.21, -7.35, 65], ['lamp', -7.46, -10.18, 65], ['planter', -7.28, 8.43, 244], ['bench', -5.41, 4.67, 244], ['lamp', -4.85, 2.83, 244],
   ['letters', -3.19, 0.31, 244], ['books', -1.54, -3.45, 244], ['planter', -0.89, -4.8, 244], ['bench', -0.14, -6.22, 244],
   ['lamp', 2.24, -11.84, 244],
