@@ -412,6 +412,28 @@ export class Expressway {
     }
     return y;
   }
+  // the line's two ends, as the map's own expressway meets them: { e: which, a: how far on past the end, o: how far across }
+  // of local (x, z) near one, or null
+  endAt(x, z) {
+    const S = this.lines[0].s;
+    for (let e = 0; e < 2; e++) {
+      const E = e ? S[S.length - 1] : S[0], d = e ? 1 : -1, dx = x - E.x, dz = z - E.z;
+      const a = (dx * E.tx + dz * E.tz) * d, o = dx * E.nx + dz * E.nz;
+      if (a > -60 && a < 120 && Math.abs(o) < E.h + 14) return { e, a, o, E, d };
+    }
+    return null;
+  }
+  // the map's line of it runs up to 7 m off the survey's, and is another width: where the one ended and the other began
+  // they stood side by side. Its place across the road eased onto the survey's over the last 90 m (width: what the map's
+  // covers at each end, [from, to], found by osmLayer.js). Local (x, z) → [x, z]
+  ease(x, z) {
+    const m = this.ends?.length ? this.endAt(x, z) : null, W = m && this.ends[m.e];
+    if (!W) return null;
+    const k = Math.min(1, Math.max(0, m.a / 90)), w = 1 - k * k * (3 - 2 * k), u = (m.o - W[0]) / (W[1] - W[0]);
+    if (u < -0.6 || u > 1.6 || w <= 0) return null;
+    const v = Math.max(0, Math.min(1, u)), to = -m.E.h + 2 * m.E.h * v + (m.o - (W[0] + (W[1] - W[0]) * v)), by = (to - m.o) * w;
+    return [x + m.E.nx * by, z + m.E.nz * by];
+  }
   // a place to put a car on the road surface near local (x, z) at height y: the middle of the lanes going its way
   // (yaw: 0 north, clockwise; on the left, as Japan drives), or null when that isn't on the expressway
   laneAt(x, z, y, yaw) {

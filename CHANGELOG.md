@@ -9,6 +9,14 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - Ayame Remi wears her hoodie by default. The swimsuit is still in the wardrobe.
 
+### Fixed
+
+- Tokyo: at Shinsen, on the west edge of the surveyed Shibuya, a hill 11 m high that isn't there is gone, the expressway
+  runs on over the edge in one line where there was a gap and a step, and the ground under it is whole.
+- Earth: streets and the ground under them always lie at the same heights. After flying in from high up, streets could hang
+  metres over the ground or lie buried under it until they were built again.
+- Earth: when a piece of the ground fails to download it is tried again, where a landing could wait for ever.
+
 ## [0.26.0] - 2026-12-25
 
 ### Added

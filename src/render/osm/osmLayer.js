@@ -1144,9 +1144,13 @@ export class OsmLayer {
   // The map's line of an expressway, on the survey's own lanes: it lay up to 7 m off the middle, along the barrier, and
   // four lanes wide, and the traffic, the races and the GPS all follow it. Eased back to the map's own over its last 50 m
   toLanes(L, F, S) {
-    const P0 = (L.pts0 ||= L.pts.slice()), m = P0.length / 2, to = new Array(m).fill(null), kx = F.x(1) - F.x(0), ks = F.s(1) - F.s(0);
+    const own = (L.pts0 ||= L.pts.slice()), m = own.length / 2, P0 = own.slice(), to = new Array(m).fill(null), kx = F.x(1) - F.x(0), ks = F.s(1) - F.s(0);
     void S;
     let any = false, narrow = Infinity;
+    for (let i = 0; i < m; i++) { // (past the survey's end: eased onto its line, as what is drawn of it is)
+      const q = F.E.ease(F.x(own[i * 2]), F.s(own[i * 2 + 1]));
+      if (q) { P0[i * 2] = (q[0] - F.x(0)) / kx; P0[i * 2 + 1] = (q[1] - F.s(0)) / ks; L.pts[i * 2] = P0[i * 2]; L.pts[i * 2 + 1] = P0[i * 2 + 1]; }
+    }
     for (let i = 0; i < m; i++) {
       const x = F.x(P0[i * 2]), s = F.s(P0[i * 2 + 1]), q = F.E.at(x, s, 4);
       if (!q) continue;
@@ -1185,10 +1189,44 @@ export class OsmLayer {
     const r = F && railAt(F.x(lx), F.s(lz), sub);
     return r ? y + (r.y + F.off - y) * r.w : y;
   }
+  // how much of the road's width the map's own expressway covers where the survey's ends ([from, to] across it, m)
+  mapEnds(F, rd) {
+    const E = F.E, W = [null, null];
+    E.ends ||= [null, null];
+    for (const L of rd.lines) {
+      if (L.cls !== 'motorway') continue;
+      const P = L.pts0 || L.pts;
+      for (let i = 0; i + 3 < P.length; i += 2) {
+        const a = E.endAt(F.x(P[i]), F.s(P[i + 1])), b = E.endAt(F.x(P[i + 2]), F.s(P[i + 3]));
+        if (!a || !b || a.e !== b.e || a.a * b.a > 0 || a.a === b.a) continue;
+        const u = a.a / (a.a - b.a), o = a.o + (b.o - a.o) * u;
+        if (Math.abs(b.a - a.a) < 0.9 * Math.hypot(b.a - a.a, b.o - a.o)) continue;
+        const w = (W[a.e] ||= [Infinity, -Infinity]);
+        w[0] = Math.min(w[0], o - L.hw); w[1] = Math.max(w[1], o + L.hw);
+      }
+    }
+    for (const e of [0, 1]) if (W[e]) E.ends[e] = W[e];
+  }
   meetZone(t, rd, pos, S) {
     const P = this.plateau, cls = rd.rd, n = pos.length / 3, geo = rd.geo;
     const F = this.zoneFrame(t, S);
     if (!F) return;
+    this.mapEnds(F, rd);
+    const kx = F.x(1) - F.x(0), ks = F.s(1) - F.s(0);
+    for (let i = 0; i < n; i++) {
+      if (Math.floor(cls[i * 4]) !== 0) continue;
+      const q = F.E.ease(F.x(pos[i * 3]), F.s(pos[i * 3 + 2]));
+      if (q) { pos[i * 3] = (q[0] - F.x(0)) / kx; pos[i * 3 + 2] = (q[1] - F.s(0)) / ks; }
+    }
+    if (rd.piers?.length) {
+      const P0 = (rd.piers0 ||= rd.piers.slice()), P = P0.slice();
+      for (let i = 0; i + 4 < P.length; i += 5) {
+        if (rd.lines[P0[i + 3]]?.cls !== 'motorway') continue;
+        const q = F.E.ease(F.x(P0[i]), F.s(P0[i + 1]));
+        if (q) { P[i] = (q[0] - F.x(0)) / kx; P[i + 1] = (q[1] - F.s(0)) / ks; }
+      }
+      rd.piers = P;
+    }
     for (let i = 0; i < n; i++) {
       if (Math.floor(cls[i * 4]) !== 0 || !(rd.rise?.[i] > 0 || (rd.drop ? rd.drop[i] : 0) < ROAD_LIFT + 0.05)) continue; // (motorways; not their skirts, down on the ground)
       const dr = (rd.drop ? rd.drop[i] : 0) - ROAD_LIFT, y = pos[i * 3 + 1] + dr - F.off;
@@ -1374,8 +1412,21 @@ export class OsmLayer {
     const R = F.E.beyond;
     const I = geo.index.array, pos = geo.attributes.position.array, out = [];
     let w = 0;
+    // (at the line's two ends the map's road is cut to the survey's: what reaches past its end is drawn back to it.
+    // Dropped whole, every piece that touched the survey's left a gap across the road as long as the piece)
+    const kx = F.x(1) - F.x(0), ks = F.s(1) - F.s(0), back = new Map();
     for (let k = 0; k < I.length; k += 3) {
       const a = I[k], b = I[k + 1], c = I[k + 2], way = Math.floor(cls[a * 4]) === 0;
+      if (way) {
+        const e = [a, b, c].map((v) => F.E.endAt(F.x(pos[v * 3]), F.s(pos[v * 3 + 2])));
+        if (e[0] && e[1] && e[2]) {
+          if (e.every((q) => q.a <= 0.05)) continue;
+          e.forEach((q, i) => { if (q.a < 0) back.set([a, b, c][i], q); });
+          if (k < walkCount) w += 3;
+          out.push(a, b, c);
+          continue;
+        }
+      }
       let gone = way && Math.abs(F.x(pos[a * 3])) < F.E.half && Math.abs(F.s(pos[a * 3 + 2])) < F.E.half; // (in the square the survey has every piece of it)
       for (const v of [a, b, c]) {
         const px = F.x(pos[v * 3]), ps = F.s(pos[v * 3 + 2]);
@@ -1385,6 +1436,7 @@ export class OsmLayer {
       if (k < walkCount) w += 3;
       out.push(a, b, c);
     }
+    for (const [v, q] of back) { pos[v * 3] -= (q.a * q.d * q.E.tx) / kx; pos[v * 3 + 2] -= (q.a * q.d * q.E.tz) / ks; }
     if (out.length === I.length) return walkCount;
     geo.setIndex(out);
     return w;
