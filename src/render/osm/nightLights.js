@@ -62,6 +62,7 @@ export class NightLights {
     const L = [...(z.signs?.lights || [])], M = z.meta;
     if (M?.shops?.length) L.push(...shopLights(M.shops, (x, s, seed) => { const b = blockColours(x, s); return seed < 0.65 ? b[0] : b[2]; }));
     for (const [x, y, s] of M?.lights || []) L.push({ x, y: y + 4.4, z: s, color: new THREE.Color(LAMP), k: 0.42, r: 10 });
+    if (z.hero?.lights) L.push(...z.hero.lights); // (what the dressed streets' own pieces give: heroStretch.js)
     if (z.Z.id === 'shibuya') L.push(...LIGHTS_109);
     z.neonOf = z.signs;
     return (z.neon = L);

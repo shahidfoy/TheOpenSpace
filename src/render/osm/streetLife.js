@@ -805,7 +805,7 @@ export class StreetLife {
       for (const p of this.peds) if (p.flee > 0 || p.down > 0) someone(c, p.pos, 0.5);
       // a red light ahead: the stop line is a car standing still
       // (none on an expressway or up on a deck: those are the street's, under it)
-      const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z), 1.5) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed, c.queue - c.len, c.stood);
+      const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z), 1.5) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed, c.queue - c.len, c.stood, c.len);
       if (sd < 80) F.hold(c, sd - 1.2, 0, 'light');
       // ---- the way ahead: how fast the bends let us go, and the end of a dead end
       c.stood = c.speed < 0.3 ? (c.stood || 0) + dt : c.speed > 2 ? 0 : c.stood || 0;
@@ -1068,6 +1068,9 @@ export class StreetLife {
     }
   }
 
+  // so near the lens that they would be nothing but a shoulder over the whole picture
+  inLens(p) { const C = this.view.camera.position; return (C.x - p.pos.x) ** 2 + (C.z - p.pos.z) ** 2 < 1.5 && C.y < p.pos.y + 2.6; }
+
   updatePeds(dt, fx, fz) {
     const W = {}, drive = this.view.drive, walk = this.view.walk;
     const me = drive.active ? drive.car : null;
@@ -1127,8 +1130,7 @@ export class StreetLife {
           if (p.gy != null) p.pos.y += (p.gy - p.pos.y) * (1 - Math.exp(-dt * 14));
           p.phase += dt * p.gait * 5.8;
           this.moment(p, this.clock);
-          const C = this.view.camera.position;
-          if ((C.x - p.pos.x) ** 2 + (C.z - p.pos.z) ** 2 > 0.8 || C.y > p.pos.y + 2.6) R.draw(p); // (nobody's hair over the whole picture)
+          if (!this.inLens(p)) R.draw(p); // (nobody's hair over the whole picture)
           continue;
         }
         const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0);
@@ -1198,7 +1200,7 @@ export class StreetLife {
       p.gait = p.down > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
       this.moment(p, this.clock);
       if (this.osm.plateau?.below(p.pos.x, p.pos.z, p.pos.y)) { this.peds.splice(i, 1); continue; } // (nobody walks in the expressway's cut or tunnel)
-      R.draw(p);
+      if (!this.inLens(p)) R.draw(p);
     }
     // people the jobs put on the street (a fare waving at the kerb, a crew, a passenger walking off)
     for (const p of this.view.career?.people || []) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p);

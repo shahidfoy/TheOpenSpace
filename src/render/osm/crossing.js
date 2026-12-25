@@ -435,15 +435,10 @@ export class Crossing {
         const f = ((R - d) / R) * 2.4 * firm; vx += (x / d) * f; vz += (z / d) * f;
       }
     }
-    const cam = this.view.camera.position; let qx = p.pos.x - cam.x, qz = p.pos.z - cam.z, qd = Math.hypot(qx, qz);
+    [vx, vz] = this.berth(p, at, vx, vz, walker, dt);
+    if (at.round) max = Math.max(max, 2.3); // (a brisk step or two, and they are past)
+    const cam = this.view.camera.position; const qx = p.pos.x - cam.x, qz = p.pos.z - cam.z, qd = Math.hypot(qx, qz);
     if (qd < 2.4 && qd > 1e-3 && Math.abs(cam.y - p.pos.y) < 3) { const f = (2.4 - qd) * 3; vx += (qx / qd) * f; vz += (qz / qd) * f; } // (and not through where you look from)
-    if (walker) { // (nor between it and you: off to the side of that line)
-      const lx = walker.x - cam.x, lz = walker.z - cam.z, L = Math.hypot(lx, lz);
-      if (L > 0.5 && L < 9) {
-        const t = (qx * lx + qz * lz) / (L * L);
-        if (t > 0 && t < 1) { qx -= lx * t; qz -= lz * t; qd = Math.hypot(qx, qz); if (qd < 1.1 && qd > 1e-3) { const f = (1.1 - qd) * 6; vx += (qx / qd) * f; vz += (qz / qd) * f; } }
-      }
-    }
     if (walker) { // (you: they step round you)
       const x = p.pos.x - walker.x, z = p.pos.z - walker.z, d = Math.hypot(x, z);
       if (d < 1.15 && d > 1e-3 && Math.abs(p.pos.y - walker.y) < 2) { const f = (1.15 - d) * 5; vx += (x / d) * f; vz += (z / d) * f; }
@@ -467,6 +462,32 @@ export class Crossing {
     p.gait = still || at.v < 0.16 ? 0 : at.v / 1.35;
     p.crossing = !!at.over && !at.kerb; if (!at.over) at.kerb = false;
     at.off = here !== FREE && at.v < 0.1 ? (at.off || 0) + dt : 0; // (boxed in between a post and the kerb: somebody else takes their place when you look away)
+  }
+  // Someone whose way leads between the lens and you filled the picture as they passed: what of their step goes toward
+  // that line is turned along it instead, round behind the camera or out beyond you, whichever is nearer. Nobody is
+  // taken off the crossing for it; they walk a few metres further.
+  berth(p, at, vx, vz, walker, dt) {
+    at.round = false;
+    const cam = this.view.camera.position;
+    if (!walker || Math.abs(cam.y - p.pos.y) > 3.2) return [vx, vz];
+    let ax = walker.x - cam.x, az = walker.z - cam.z;
+    const L = Math.hypot(ax, az);
+    if (L < 0.4 || L > 9) return [vx, vz];
+    ax /= L; az /= L;
+    const rx = p.pos.x - cam.x, rz = p.pos.z - cam.z, s = rx * ax + rz * az, t = Math.max(-0.4, Math.min(L, s));
+    let nx = rx - ax * t, nz = rz - az * t;
+    const d = Math.hypot(nx, nz), R = 1.9 - 0.7 * (Math.max(0, t) / L); // (wider by the lens, where a body is largest)
+    if (d > R + 1.5) { at.way = 0; return [vx, vz]; }
+    if (d < 1e-3) { nx = -az; nz = ax; } else { nx /= d; nz /= d; }
+    const into = -(vx * nx + vz * nz);
+    if (into > 0) {
+      const k = Math.min(1, (R + 1.5 - d) / 1.2), m = into * k;
+      if (!at.way) at.way = (at.vx * ax + at.vz * az) * 1.2 + s - L * 0.55 > 0 ? 1 : -1; // (chosen once: no dithering in the middle)
+      vx += nx * m + ax * at.way * Math.max(m, 0.9 * k); vz += nz * m + az * at.way * Math.max(m, 0.9 * k);
+      at.round = true;
+    }
+    if (d < R) { const f = (R - d) * 2.6; vx += nx * f; vz += nz * f; at.round = true; }
+    return [vx, vz];
   }
   // which way from here, by a table of ways (felt out a few times a second)
   along(at, way, sp, dt) {
