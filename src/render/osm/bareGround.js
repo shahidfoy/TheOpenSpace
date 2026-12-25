@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ShibuyaGreen, Faces } from './shibuyaGreen.js';
 import { vehicleModel } from '../drive/vehicleModels.js';
 
@@ -279,15 +280,41 @@ export class BareGround {
   }
   park(L, quality) {
     L.parked = new THREE.Group(); L.parked.name = 'bare-ground-cars'; this.group.add(L.parked);
-    const most = quality === 'mobile' ? 4 : quality === 'medium' ? 8 : 12, KIND = ['kei', 'sedan', 'minivan', 'suv', 'kei', 'van'];
+    const most = quality === 'mobile' ? 3 : quality === 'medium' ? 6 : 9, KIND = ['kei', 'sedan', 'minivan', 'suv', 'kei', 'van'];
     // (every so-manieth of them, so they stand about all over it and not in one end)
     const step = Math.max(1, this.cars.length / most);
-    this.cars.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)).slice(0, most).forEach((C) => vehicleModel(KIND[C.n % KIND.length]).then((m) => {
+    const all = this.cars.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)).slice(0, most).map((C) => vehicleModel(KIND[C.n % KIND.length]).then((m) => {
       const S = m.userData.size, hl = (S?.z || 4.2) / 2, hw = Math.min(1, (S?.x || 1.8) / 2), g = new THREE.Group(), [x, z] = C.at, y = L.field(x, z) + 0.05;
-      g.add(m); g.position.set(x, y, z); g.rotation.y = C.yaw; L.parked.add(g);
+      g.add(m); g.position.set(x, y, z); g.rotation.y = C.yaw;
       const c = Math.cos(C.yaw), s = Math.sin(C.yaw);
       this.solids.push({ ring: [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].flatMap(([a, b]) => [x + a * c + b * s, z - a * s + b * c]), y0: y - 0.2, y1: y + 1.4 });
-    }).catch(() => {}));
+      return g;
+    }).catch(() => null));
+    Promise.all(all).then((cars) => this.weld(cars.filter(Boolean), L.parked));
+  }
+  // they never move: the parts of all of them that share a material made one shape (a car is some forty parts, and each was
+  // drawn by itself, once more for its shadow)
+  weld(cars, into) {
+    const by = new Map();
+    for (const g of cars) {
+      g.updateMatrixWorld(true);
+      g.traverseVisible((o) => {
+        if (!o.isMesh || Array.isArray(o.material) || o.isSkinnedMesh || o.isInstancedMesh) return;
+        const M = o.material, A = o.geometry.attributes, names = Object.keys(A).filter((k) => /^(position|normal|uv|color)$/.test(k)).sort();
+        const key = [M.type, M.color?.getHex(), M.map?.uuid, M.emissive?.getHex(), M.emissiveMap?.uuid, M.normalMap?.uuid, M.roughnessMap?.uuid, M.transparent, M.opacity, M.metalness, M.roughness, M.side, M.customProgramCacheKey?.toString().length, names, names.map((k) => A[k].itemSize)].join('|');
+        const n = new THREE.BufferGeometry(); // (plain numbers: the kits pack theirs, each in its own way)
+        for (const k of names) { const S = A[k], v = new Float32Array(S.count * S.itemSize); for (let i = 0; i < S.count; i++) for (let c = 0; c < S.itemSize; c++) v[i * S.itemSize + c] = S.getComponent(i, c); n.setAttribute(k, new THREE.BufferAttribute(v, S.itemSize)); }
+        n.setIndex(o.geometry.index ? Array.from(o.geometry.index.array) : Array.from({ length: A.position.count }, (_, i) => i));
+        n.applyMatrix4(o.matrixWorld);
+        let e = by.get(key); if (!e) by.set(key, (e = { M, shade: false, L: [] }));
+        e.L.push(n); e.shade ||= o.castShadow && !M.transparent;
+      });
+    }
+    for (const { M, shade, L } of by.values()) {
+      const geo = mergeGeometries(L); if (!geo) continue;
+      geo.computeBoundingSphere(); geo.boundingSphere.radius += 5;
+      const m = new THREE.Mesh(geo, M); m.castShadow = shade; m.receiveShadow = true; into.add(m);
+    }
   }
   solidsNear(x, z, r, visit) {
     this.green?.solidsNear(x, z, r, visit);
