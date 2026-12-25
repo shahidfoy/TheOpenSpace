@@ -1413,6 +1413,7 @@ export class EarthView {
           if (d < 4900) near.push({ x, z, d, h: ty === 2 ? 6.4 : 5.4 });
         }
       }
+      this.osm.cities.lampsNear(focus, near); // (and those of a hand-set street)
       near.sort((a, b) => a.d - b.d);
       near.length = Math.min(near.length, 16);
       for (const n of near) n.y = this.groundAtXZ(n.x, n.z);

@@ -101,6 +101,7 @@ export class NightLights {
         if (Math.abs(x - ahead.x) + Math.abs(z - ahead.z) < NEAR * 1.6) push(q, x, NaN, z);
       }
     }
+    this.view.osm.cities?.lightsNear(ahead, NEAR * 1.3, push); // (what is lit in a hand-set street: cityStretch.js)
     (this.view.lampNear || []).forEach((n, i) => { if (i > 3) push((n.src ||= { color: new THREE.Color(LAMP), k: 0.6, r: 11, id: n }), n.x, n.y + n.h - 1.5, n.z); });
     // two cars' headlights at most: a faint light ahead of each, for the people and walls it passes (the pool on
     // the road is drive/carGlow.js)

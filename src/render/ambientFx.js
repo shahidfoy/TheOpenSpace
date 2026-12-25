@@ -463,6 +463,7 @@ export class AmbientFx {
         if (Math.abs(x - F.x) < R && Math.abs(z - F.z) < R) put(x, z, null, 1, it[i + 3] + M.rotation.y, it[i + 5]);
       }
     }
+    for (const s of V.osm.cities?.steam() || []) put(s.x, s.z, s.y, s.kind, s.face, s.seed); // (a food cart's pan: cityStretch.js)
     return out.sort((a, b) => a.d - b.d);
   }
   sources(F, ahead) { const g = this.search(F, ahead); let q; do q = g.next(); while (!q.done); return q.value; }
