@@ -114,7 +114,7 @@ const SMEAR = /* glsl */ `
     vec2 uv = gl_FragCoord.xy * 4.0 / uRes; vec3 s = vec3(0.0); float wt = 0.0;
     for (int k = -4; k <= 4; k++) {
       float g = exp(-float(k * k) * 0.09);
-      vec2 o = vec2(float(k & 1) * 5.0 - 2.5, float(k) * 0.0085 * uRes.y) + vec2(0.5);
+      vec2 o = vec2(float(k & 1) * 4.0 - 2.0, float(k) * 0.0085 * uRes.y);
       s += g * min(texture2D(tScene, uv + o / uRes).rgb, vec3(1.2)); wt += g;
     }
     gl_FragColor = vec4(s / wt, 1.0);

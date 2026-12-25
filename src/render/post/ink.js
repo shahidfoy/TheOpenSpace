@@ -30,6 +30,19 @@ export class ScenePass extends Pass {
   dispose() { this.rt.depthTexture.dispose(); this.rt.dispose(); }
 }
 
+// LIGHT THAT LIES ON THE GROUND ONLY. A pool of lamplight is a flat glow a hand's breadth over the road, and one laid over
+// the whole Scramble hangs higher still where the street dips: everything it passes in front of, shoes, shins and
+// wheels, was washed out in the ground's own colour. The ground says it is ground (its alpha is near 3, everyone else's is
+// 1), so a glow marked here is multiplied by that alpha as it is laid on: the road takes it whole, a shoe a third.
+export function groundGlow(m) {
+  const k = { value: 1 };
+  Object.assign(m, { blending: THREE.CustomBlending, premultipliedAlpha: true, blendSrc: THREE.DstAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  m.onBeforeCompile = (sh) => { sh.uniforms.uGround = k; sh.fragmentShader = `uniform float uGround;\n${sh.fragmentShader}`.replace('#include <premultiplied_alpha_fragment>', '#include <premultiplied_alpha_fragment>\n  gl_FragColor.rgb *= uGround;'); };
+  m.customProgramCacheKey = () => 'ground-glow';
+  m.onBeforeRender = (r) => { k.value = r.getRenderTarget() ? 1 / 2.8 : 1; }; // (LOW draws straight to the screen, which has no alpha: there it is a plain glow)
+  return m;
+}
+
 // INK OUTLINES for Earth's streets, the hand-drawn edge of a modern anime action game: dark lines along every
 // silhouette and crease, found in the depth buffer. 1 / depth is linear across any flat surface in screen space,
 // so its Laplacian is zero on walls, roads and roofs and spikes only where a surface ends or folds. The line is

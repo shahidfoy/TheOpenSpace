@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundGlow } from '../post/ink.js';
 
 // TRAFFIC LIGHTS AFTER DARK: the glow of a traffic car's lamps. Warm halos on its headlights and a soft pool of light
 // on the road ahead, red halos on its tail lights that flare when it brakes. The lamps themselves (emissive, in the
@@ -32,7 +33,7 @@ function materials() {
     head: disc(radial([[0, 'rgba(255,248,225,1)'], [0.25, 'rgba(255,240,200,0.45)'], [1, 'rgba(255,230,180,0)']])),
     tail: disc(radial([[0, 'rgba(255,110,90,1)'], [0.2, 'rgba(255,40,25,0.6)'], [0.55, 'rgba(255,10,5,0.15)'], [1, 'rgba(255,0,0,0)']])),
     disc: new THREE.PlaneGeometry(1, 1),
-    pool: new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    pool: groundGlow(new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })),
     plane: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
   };
   return shared;
