@@ -168,15 +168,22 @@ def leaves(p, x, y, z, r, seed, flowers=(PINK, WHITE), n=26, squash=0.75, hang=0
 
 
 def ball(p, x, y, z, r, seed):
-    """a clipped ball of box: facets of three greens, lighter on top"""
+    """a clipped ball of box: lighter on top, small leaves standing out of it"""
     R, n, m = random.Random(seed), 8 if p.lo else 16, 5 if p.lo else 10
     at = lambda i, j: (x + math.cos(i / n * 6.283185) * math.sin(j / m * math.pi) * r, y + math.sin(i / n * 6.283185) * math.sin(j / m * math.pi) * r, z - math.cos(j / m * math.pi) * r)
     for j in range(m):
         for i in range(n):
-            col = (LEAF_D, '#3a7340', LEAF, LEAF_L)[min(3, max(0, int(j / m * 2.6 + R.random() * 1.3)))]
+            col = (LEAF_D, '#37693f', '#43793f', LEAF)[min(3, j * 4 // m)]
             q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
             q = q[1:] if j == 0 else q[:3] if j == m - 1 else q
-            p.add(q, [list(range(len(q)))], col)
+            p.add(q, [list(range(len(q)))], col, smooth=True)
+    for i in range(0 if p.lo else 150):
+        h, a = 1 - 2 * (i + 0.5) / 150, i * 2.399963
+        d = Vector((math.cos(a) * math.sqrt(1 - h * h), math.sin(a) * math.sqrt(1 - h * h), h))
+        t = d.orthogonal().normalized()
+        t, s = (t * math.cos(a * 3) + d.cross(t) * math.sin(a * 3)), 0.05 + R.random() * 0.03
+        u, c = d.cross(t), Vector((x, y, z)) + d * r * 0.985
+        p.add([tuple(c - u * s), tuple(c + t * s * 0.5 + d * 0.012), tuple(c + u * s + d * 0.03), tuple(c - t * s * 0.5 + d * 0.012)], [[0, 1, 2, 3]], (LEAF, LEAF_L, '#5f9a48')[i % 3] if h > -0.3 else '#43793f')
 
 
 def basket(p, x, y, z, seed, cols=(PINK, WHITE, LILAC)):
@@ -243,7 +250,7 @@ def phone_box(p):
         p.print('telephone', 0.7, 0.15, (0, -0.486, 2.34), kind='G')
         p.slab(RED, [(-0.5, 2.48), (0.5, 2.48), (0.44, 2.56), (0.24, 2.64), (0, 2.67), (-0.24, 2.64), (-0.44, 2.56)], -0.5, -0.4)
     p.at()
-    p.lathe(RED, [(0.62, 2.48), (0.58, 2.56), (0.36, 2.68), (0, 2.73)], n=16)
+    p.lathe(RED, [(0.49, 2.49), (0.47, 2.58), (0.34, 2.68), (0, 2.73)], n=16)
     p.box(GOLD, (0.05, 0.05, 0.2), (0.34, -0.47, 1.2), 0.01)  # the door's pull
     p.box(WARM, (0.5, 0.5, 0.03), (0, 0, 2.13), 0, 'G')
     # what is in it
@@ -340,11 +347,11 @@ def barrow_flowers(p):
     for k in range(8):
         x, y, z = -0.72 + (k % 4) * 0.48, (-0.28, 0.18)[k // 4], (0.83, 0.98)[k // 4]
         pot(p, x, y, z, 0.15, 0.26, (STEEL, '#6f8f8b')[k % 2])
-        leaves(p, x, y, z + 0.4, 0.21, 20 + k, sets[k], 13, 0.85, size=1.3)
+        leaves(p, x, y, z + 0.4, 0.21, 20 + k, sets[k], 10, 0.85, size=1.3)
     for i, x in enumerate((-0.62, -0.18, 0.3, 0.72)):  # buckets on the ground before it
         y = -0.8 - 0.05 * (i % 2)
         pot(p, x, y, 0, 0.16, 0.32, (STEEL, '#54706c', STEEL, OXBLOOD)[i])
-        leaves(p, x, y, 0.5, 0.22, 40 + i, sets[(i * 3 + 1) % 8], 12, 0.9, size=1.3)
+        leaves(p, x, y, 0.5, 0.22, 40 + i, sets[(i * 3 + 1) % 8], 10, 0.9, size=1.3)
     p.print('tag_a', 0.24, 0.13, (0.05, -0.545, 1.0), (-10, 0, 0))
 
 
