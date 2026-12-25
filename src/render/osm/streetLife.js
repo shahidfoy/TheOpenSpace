@@ -84,6 +84,7 @@ export class StreetLife {
     this.signals = new TrafficSignals(this.group); // junction phases, lit lamps, stop lines
     this.crossing = new Crossing(this); // the Scramble's own crowd
     this.signals.walkers = this.crossing.out;
+    this.signals.cars = this.cars;
   }
 
   // ---------------- the junction index: road vertices around (x, z), hashed
@@ -635,6 +636,7 @@ export class StreetLife {
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, crowd > 1 ? 100 : 150);
     // (how long there has been nowhere to put anyone, on a glacier or a mountain: the loading screen doesn't wait for them)
     this.nobody = this.peds.length > np || np >= wantPeds * 0.8 ? 0 : (this.nobody || 0) + dt;
+    this.signals.me = this.view.walk?.active && this.view.walk.ctrl ? this.view.walk.ctrl.pos : null;
     this.signals.update(dt, this.osm, this.view.origin, true, fx, fz);
     this.thinCourse(fx, fz);
     this.updateCars(dt, fx, fz, night);

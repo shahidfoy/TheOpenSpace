@@ -310,7 +310,7 @@ export class BakedCrowd {
   begin(now) {
     const q = this.view.app?.quality;
     this.now = now; this.n = 0; this.feet.count = 0;
-    this.lod = q === 'ultra' ? 26 : q === 'mobile' || q === 'low' ? 7 : 17; // m: the fuller shape within this
+    this.lod = q === 'ultra' ? 26 : q === 'mobile' || q === 'low' ? 7 : 12; // m: the fuller shape within this
     this.max = q === 'mobile' ? 26 : q === 'low' ? 60 : 400;
     for (const M of this.models.values()) { M.near.count = 0; M.far.count = 0; }
     const cam = this.view.camera;

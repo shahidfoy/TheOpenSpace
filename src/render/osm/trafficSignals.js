@@ -47,7 +47,13 @@ export class TrafficSignals {
     return p < GREEN ? 'G' : p < GREEN + AMBER ? 'A' : 'R';
   }
 
-  big(j) { return this.hold ?? (this.t + j.off) % BIG; } // (hold: a moment of the cycle kept, for pictures)
+  // (nobody sets off while a car is still on its way out of the middle: the walk light waits for the last of them)
+  waitClear(dt) {
+    const j = this.junctions.find((q) => q.box);
+    if (!j || this.big(j) < BIG - 0.4) { this.held = 0; return; }
+    if ((this.held = (this.held || 0) + dt) < 12 && this.cars?.some((c) => c.live && Math.abs(c.pos.x - j.x) < 40 && Math.abs(c.pos.z - j.z) < 40 && inPoly(j.box, c.pos.x, c.pos.z))) this.lag = (this.lag || 0) + dt;
+  }
+  big(j) { return this.hold ?? (((this.t + j.off - (this.lag || 0)) % BIG) + BIG) % BIG; } // (hold: a moment of the cycle kept, for pictures)
   // the Scramble's walk phase: go (the light is green), on (people may be out on it), t (s since it came on), left (s
   // until the cars may move)
   walk(j) {
@@ -129,6 +135,7 @@ export class TrafficSignals {
     this.t += dt;
     this.lamps.visible = on;
     if (!on) return;
+    this.waitClear(dt);
     this.collectT -= dt;
     if (this.collectT <= 0 || origin !== this.origin) { this.collect(osm, origin, fx, fz); this.collectT = 1; }
     let n = 0;
@@ -191,6 +198,12 @@ export class TrafficSignals {
       const s = d - 3; // (the bonnet, not the driver, stops at the line)
       const st = this.state(j, this.axis(j, yaw));
       if (st !== 'G' && s > -1.5 && !(st === 'A' && s < (v * v) / 10)) out = Math.max(0, s);
+      // (and with the green, not into a crossing we couldn't get out of: someone standing about in the middle of it, or
+      // cars at a stand in there or just past it)
+      else if (s > -1.5 && d < 25) {
+        const stuck = (q, w, far) => { const rx = q.x - x, rz = q.z - z, l = rx * fx + rz * fz; return l > d && l < d + far && Math.abs(-rx * fz + rz * fx) < w; };
+        if ((this.me && stuck(this.me, 3, 48)) || this.cars?.some((c) => c.live && c.speed < 1 && Math.sin(c.yaw) * fx - Math.cos(c.yaw) * fz > 0.6 && stuck(c.pos, 2.2, 52))) out = Math.max(0, s);
+      }
     }
     if (inside || d < 25) for (const p of this.walkers || []) {
       if (!p.crossing) continue;

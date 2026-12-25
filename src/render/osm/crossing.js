@@ -28,10 +28,10 @@ const CROSS = [
 ];
 // places people head for, and how much they like it there: out of the picture along each street, and spots to stand about
 const PLACES = [
-  [-46, -17, 2], [-82, -16, 1.6], [-112, -26, 1], [-49, -43, 1.6], [-67, -40, 1.2], [-55, -53, 1.8], [-65, -61, 1.8], [-76, -70, 1.2],      // the 109's side, Center Gai
+  [-46, -17, 2.8], [-82, -16, 2.2], [-112, -26, 1], [-49, -43, 1.6], [-67, -40, 1.2], [-55, -53, 1.8], [-65, -61, 1.8], [-76, -70, 1.2],      // the 109's side, Center Gai
   [-36, -39.5, 1.6], [-9, -24, 2.4], [7, -50, 1.4], [14.5, -84, 0.7],                     // the corner block
   [26, -45, 1.2], [32, -78, 0.6], [30, -7.5, 1.6], [45, -5, 1],                            // the east side
-  [22, 24, 2.4], [18, 47, 2.6], [36, 30, 2], [40, 52, 1.8], [47, 55, 1.8], [52, 49, 1.6], [62, 52, 1.4], [4, 58, 1],                    // Hachiko's square
+  [22, 24, 2.4], [18, 47, 2.6], [36, 30, 2], [40, 52, 1.8], [47, 55, 2.6], [52, 49, 2.6], [62, 52, 2.2], [4, 58, 1],                    // Hachiko's square
   [-31, 10, 2], [-34, 27, 1.8], [-37, 46, 1], [-60, 6, 1.8], [-104, 13, 1],                 // the south-west corner
 ].map(([x, z, w]) => ({ x, z, w }));
 // a line outside a shop on the corner block, each waiting behind the last
@@ -42,7 +42,7 @@ const BOX = [[-28.4, -13.4], [4.4, -25.4], [21.6, -23.2], [31.6, -4], [30.4, 15]
 const POLES = [[21.9, -25.2, Math.PI], [31.4, 14.3, Math.PI / 2], [-26.4, 24.2, 0], [-30.6, -13.6, -Math.PI / 2]];
 export const SCRAMBLE = { box: BOX, poles: POLES, yaw0: 0.15 };
 
-const FREE = 1, ROAD = 2, ZEBRA = 3; // (0: a wall, or off the map)
+const FREE = 1, ROAD = 2, ZEBRA = 3, KERB = 4; // (0: a wall, or off the map; the kerb: only to step up over, from the road)
 const rand = (a, b) => a + Math.random() * (b - a);
 const D8 = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
 const turnTo = (from, to, k) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
@@ -88,7 +88,7 @@ export class Crossing {
     const edge = kind.slice();
     for (let j = 1; j < NZ - 1; j++) for (let i = 1; i < NX - 1; i++) {
       const c = j * NX + i;
-      if (edge[c] === FREE && (edge[c - 1] === ROAD || edge[c + 1] === ROAD || edge[c - NX] === ROAD || edge[c + NX] === ROAD)) kind[c] = 0;
+      if (edge[c] === FREE && (edge[c - 1] === ROAD || edge[c + 1] === ROAD || edge[c - NX] === ROAD || edge[c + NX] === ROAD)) kind[c] = KERB;
     }
     for (const C of CROSS) {
       const dx = C.b[0] - C.a[0], dz = C.b[1] - C.a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L;
@@ -233,9 +233,9 @@ export class Crossing {
     if (this.count >= want - 6 && peds.length) for (let k = 0, n = fresh ? 5 : 1; k < 24 && n > 0; k++) {
       // (whoever is far off and out of sight is worth more round here: they turn up from round a corner)
       const i = (Math.random() * peds.length) | 0, p = peds[i];
-      if (!p.at || p.at.fixed != null || p.crossing || p.down > 0) continue;
+      if (!p.at || p.at.fixed != null || (p.crossing && !(p.at.off > 5)) || p.down > 0) continue;
       const d = Math.hypot(p.pos.x - fx, p.pos.z - fz);
-      if (this.count > want * 1.12 ? d > 45 && !this.seen(p.pos.x, p.pos.z) : d > 50 && (fresh || d > 95 || !this.seen(p.pos.x, p.pos.z))) { this.leave(p.at); p.at.team.all.splice(p.at.team.all.indexOf(p), 1); p.at = null; peds.splice(i, 1); this.count--; n--; }
+      if (this.count > want * 1.12 ? d > 45 && !this.seen(p.pos.x, p.pos.z) : p.at.off > 5 && !this.seen(p.pos.x, p.pos.z) ? true : d > 50 && (fresh || d > 95 || !this.seen(p.pos.x, p.pos.z))) { this.leave(p.at); p.at.team.all.splice(p.at.team.all.indexOf(p), 1); p.at = null; peds.splice(i, 1); this.count--; n--; }
     }
   }
   // the street already in full swing when you land
@@ -446,7 +446,7 @@ export class Crossing {
     let nx = at.x + at.vx * dt, nz = at.z + at.vz * dt;
     if (road || here !== FREE) [nx, nz] = this.roundCars(nx, nz);
     // only ever onto free ground
-    const ok = (x, z) => { const q = this.kind(x, z); return q === FREE || (road && (q === ZEBRA || (q === ROAD && !at.over))) || (q === ZEBRA && here === ZEBRA) || (here !== FREE && q === ROAD); };
+    const ok = (x, z) => { const q = this.kind(x, z); return q === FREE || (road && (q === ZEBRA || (q === ROAD && !at.over))) || (q === ZEBRA && here === ZEBRA) || (here !== FREE && (q === ROAD || q === KERB)); };
     if (!ok(nx, nz)) {
       if (ok(nx, at.z)) { nz = at.z; at.vz = 0; } else if (ok(at.x, nz)) { nx = at.x; at.vx = 0; } else { nx = at.x; nz = at.z; at.vx = at.vz = 0; at.dirT = 0; }
     }
@@ -458,6 +458,7 @@ export class Crossing {
     at.v = (at.v || 0) + (gone - (at.v || 0)) * (1 - Math.exp(-dt * 8));
     p.gait = still || at.v < 0.16 ? 0 : at.v / 1.35;
     p.crossing = !!at.over;
+    at.off = here !== FREE && at.v < 0.1 ? (at.off || 0) + dt : 0; // (boxed in between a post and the kerb: somebody else takes their place when you look away)
   }
   // which way from here, by a table of ways (felt out a few times a second)
   along(at, way, sp, dt) {
