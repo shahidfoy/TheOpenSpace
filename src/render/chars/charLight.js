@@ -59,13 +59,14 @@ const SHADE = /* glsl */ `
     #else
       // many models paint black clothes with a lit colour of pure black and keep the cloth in the shade colour and the
       // picture (its folds, seams and drawstrings): take the lighter of the two, and lift what is still near black
+      // (in its own colour, however little of it there is: a brown hoodie lifted in blue came out grey and violet)
       #if CK_KIND >= 3
         A = max(A, material.shadeColor);
         float L0 = dot(A, vec3(0.3, 0.59, 0.11)), Lt = 0.5;
         #ifdef USE_MAP
           Lt = sqrt(dot(sampledDiffuseColor.rgb, vec3(0.3, 0.59, 0.11)));
         #endif
-        A += uCkLift * (0.35 + Lt) * mix(vec3(0.88, 0.9, 1.35), A / max(L0, 0.004), 0.5 * smoothstep(0.002, 0.02, L0)) * (1.0 - smoothstep(0.02, 0.18, L0));
+        A += uCkLift * (0.35 + Lt) * mix(vec3(1.04, 0.97, 1.0), min(A / max(L0, 0.002), 2.2), 0.85 * smoothstep(0.0008, 0.008, L0)) * (1.0 - smoothstep(0.02, 0.18, L0));
       #endif
       vec3 K = normalize(mix(vec3(-0.497, 0.5, 0.709), (viewMatrix * vec4(uCkDir.xyz, 0.0)).xyz, uCkDir.w)); // (35 degrees to the left, 30 up)
       float nk = dot(ckN, K);
@@ -198,8 +199,8 @@ export function charLight(view, low, night = 0) {
   CK.uCkKey.value.copy(_col).multiplyScalar(ex);
   // the shades: they turn the hue as well as darken, or the figure looks dusty
   const cs = 0.42 + 0.2 * flat, ss = 0.66 + 0.1 * flat;
-  CK.uCkShade.value.setRGB(0.88, 0.97, 1.3).lerp(_k2.setRGB(1.0, 0.9, 1.25), gold).multiplyScalar(cs)
-    .lerp(_k2.setRGB(0.88, 0.88, 1.62).multiplyScalar(0.34), nk).multiplyScalar(ex);
+  CK.uCkShade.value.setRGB(0.96, 0.96, 1.16).lerp(_k2.setRGB(1.0, 0.9, 1.25), gold).multiplyScalar(cs)
+    .lerp(_k2.setRGB(0.95, 0.89, 1.3).multiplyScalar(0.34), nk).multiplyScalar(ex);
   CK.uCkSkin.value.setRGB(1.08, 0.95, 0.97).multiplyScalar(ss).lerp(_k2.setRGB(1.09, 0.93, 1.04).multiplyScalar(0.56), nk).multiplyScalar(ex);
   CK.uCkSun.value = sunK * (1 - nk);
   CK.uCkForm.value = 0.68 + 0.12 * flat + 0.32 * nk;
