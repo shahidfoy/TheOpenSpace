@@ -36,6 +36,20 @@ export function shutShare(hour) {
   const open = h < 12 ? k(9, 10.5, h) : 1 - k(21, 23, h);
   return 0.05 + (0.7 - 0.05) * (1 - open);
 }
+// THE AIR AND THE FILL: what the view (earthView.js) sets for the hour and the place, read by AIR_GLSL below. Their
+// defaults change nothing: one flat fill (uAmb) and a plain haze.
+export function airUniforms() {
+  const c = (v) => ({ value: new THREE.Color(v, v, v) });
+  return {
+    uFillK: { value: 0 }, // 0: uAmb from every side alike .. 1: the six sides below
+    uFillUp: c(0), uFillSun: c(0), uFillOff: c(0), uFillDown: c(0), uFillLow: c(0), // from above, walls toward the sun and away from it, from below, and what the street itself throws back up
+    uGround: { value: 0 }, // the street's height where you stand
+    uSunH: { value: new THREE.Vector2(1, 0) }, // the way to the sun, on the ground
+    uHz: { value: new THREE.Vector3(0, 0, 1) }, // clear to this many metres, 1 / the height it thins over, the most it hides
+    uHzSun: c(1), uHzOff: c(1), // its colour toward the sun and away from it (times uFog)
+    uHzLow: c(0), // the street's own lights in it, low down
+  };
+}
 export function streetUniforms() {
   return {
     uCam: { value: new THREE.Vector3() },
@@ -47,6 +61,7 @@ export function streetUniforms() {
     uFog: { value: new THREE.Color(0.62, 0.74, 0.9) },
     uFogK: { value: 0 },
     uAmb: { value: new THREE.Color(0.3, 0.33, 0.4) }, // the soft blue fill that keeps shadows readable
+    ...airUniforms(),
     uSeason: { value: new THREE.Vector2(0.1, 0) }, // fallen leaves 0..1, cherry blossom petals 0..1 (from the real date)
     uShut: { value: SHUT.v }, // the share of shop bays behind a roller shutter (shutShare: by the hour)
     uRim: { value: 0.8 }, // rim light on people and props (the view sets it: strong at golden hour, faint under cloud)
@@ -77,6 +92,34 @@ vec3 accent(float r) {
 }
 `;
 
+// SHADE WITH A FORM TO IT. The fill comes from six sides: open sky on what faces up, a warmer, paler light on the walls
+// that look at the sunny side of the street, a cool one on those that look away, little from underneath, and the street's
+// own light thrown back up over the lowest storeys. A wall also sees more sky the higher it goes, so a facade in the shade
+// runs from a cool, light top to a deeper, warmer foot instead of being one flat tone.
+// THE HAZE keeps what is near you crisp, separates the blocks behind one another, and never quite takes the last
+// skyline. It thins with height, so towers stand out of it, and it takes the light: warmer toward the sun.
+// (declared by vertexPatch, for every material that is drawn in the street, and by the terrain and the sky)
+export const AIR_GLSL = /* glsl */ `
+uniform vec3 uFillUp, uFillSun, uFillOff, uFillDown, uFillLow, uHz, uHzSun, uHzOff, uHzLow; uniform float uFillK, uGround; uniform vec2 uSunH;
+vec3 fillLight(vec3 amb, vec3 p, vec3 n) {
+  float h = p.y - uGround, up = max(n.y, 0.0), dn = max(-n.y, 0.0), sd = max(1.0 - up * up - dn * dn, 0.0);
+  vec3 wall = mix(uFillOff, uFillSun, smoothstep(-0.8, 0.8, dot(n.xz, uSunH)));
+  wall *= 0.86 + 0.26 * smoothstep(0.0, 45.0, h);
+  vec3 f = uFillUp * up * up + wall * sd + uFillDown * dn * dn;
+  f += uFillLow * (1.0 - smoothstep(0.0, 8.0, h)) * (sd * 0.7 + dn);
+  return mix(amb, f, uFillK);
+}
+vec3 hazeCol(vec3 fog, vec3 dir) {
+  float s = dot(dir.xz, uSunH) / max(length(dir.xz), 0.05) * 0.5 + 0.5;
+  return fog * mix(uHzOff, uHzSun, s * s);
+}
+vec3 haze(vec3 c, vec3 fog, float k, vec3 p, float dist) {
+  float t = max(p.y - cameraPosition.y, 0.0) * uHz.y;
+  float a = 1.0 - exp(-max(dist - uHz.x, 0.0) * k * (t > 0.01 ? (1.0 - exp(-t)) / t : 1.0));
+  vec3 h = hazeCol(fog, p - cameraPosition) + uHzLow * exp(-max(p.y - uGround, 0.0) / 24.0);
+  return mix(c, h, clamp(a, 0.0, uHz.z));
+}
+`;
 export const COMMON = /* glsl */ `
 uniform vec3 uAmb; uniform vec3 uSunTint; uniform float uNight; uniform float uTime; uniform float uWet; uniform vec3 uSkyZ; uniform vec3 uSkyH; uniform vec3 uFog; uniform float uFogK; uniform vec2 uSeason; uniform float uShut;
 varying vec3 vPw; varying vec3 vNw; varying float vDist;
@@ -86,6 +129,7 @@ ${NEON_GLSL}
 
 // vertex: bend with the planet like the terrain (relative to the camera) and pass world data along
 export function vertexPatch(sh, extraDecl = '', extraMain = '', normal = true) {
+  sh.fragmentShader = AIR_GLSL + sh.fragmentShader; // (HAZE's functions)
   sh.vertexShader = sh.vertexShader
     .replace('void main() {', `uniform vec3 uCam;\nvarying vec3 vPw; varying vec3 vNw; varying float vDist;\n${extraDecl}\nvoid main() {\n${extraMain}`)
     .replace('#include <project_vertex>', `
@@ -104,7 +148,7 @@ export function vertexPatch(sh, extraDecl = '', extraMain = '', normal = true) {
 }
 // fragment: haze into the distance (the same aerial perspective the terrain uses)
 export const HAZE = `
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, uFog, clamp(1.0 - exp(-vDist * uFogK), 0.0, 1.0));
+  gl_FragColor.rgb = haze(gl_FragColor.rgb, uFog, uFogK, vPw, vDist);
   #include <dithering_fragment>`;
 
 // MATERIAL RESPONSE, shared by every street material. The toon direct light gets two extras:
@@ -150,9 +194,12 @@ export function bind(mat, U, defs) {
     Object.assign(sh.uniforms, U);
     defs(sh);
     const [rim, spec, shin] = RESPONSE[mat.name] || [0, 0, 30];
+    // a wall darkens where it meets the pavement: what seats a building on its street, on phones too, where there is no
+    // contact shade pass (vFUv.y and vGnd.x are the building's own: the height up the wall, and the street's there)
+    const foot = mat.name === 'osm-building' ? ' * (1.0 - 0.3 * uFillK * (1.0 - smoothstep(0.0, 0.8, vFUv.y - vGnd.x)) * step(abs(vNw.y), 0.5))' : '';
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <lights_toon_pars_fragment>', `#define RIM_ON ${rim > 0 ? 1 : 0}\n#define RIM_K ${rim.toFixed(2)}\n#define SPEC_K ${spec.toFixed(2)}\n#define SHIN_K ${shin.toFixed(1)}\n${TOON_LIGHT}`)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= uSunTint; // a warm anime sun, softer than the photographic terrain light\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * (uAmb + neonLight(vPw, vNw)); // our own fill (the view sets it per light), not the blue hemisphere');
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= uSunTint; // a warm anime sun, softer than the photographic terrain light\n  reflectedLight.indirectDiffuse = diffuseColor.rgb * (fillLight(uAmb, vPw, vNw)${foot} + neonLight(vPw, vNw)); // our own fill (the view sets it per light), not the blue hemisphere`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', HAZE);
   };
   mat.customProgramCacheKey = () => mat.name;
