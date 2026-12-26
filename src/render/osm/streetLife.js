@@ -280,7 +280,9 @@ export class StreetLife {
   riseNear(W, x, z) {
     if (!W.climb && !W.rise) return 0;
     const t = Math.max(-W.len, Math.min(W.len, (x - W.x0) * W.dx + (z - W.z0) * W.dz)); // (behind the segment: on the slope it came up)
-    return Math.max(0, W.r0 + W.climb * t);
+    // (never under the ground, but for a road that lies in a cut: taken for one up in the street, its cars came up on to every
+    // bridge over the cut, and stood in each other there)
+    return Math.max(Math.min(0, W.r0, W.r0 + W.climb * W.len), W.r0 + W.climb * t);
   }
 
   // lanes on road r (each way on a two-way road), and the offset of lane k from the centreline, to the right of
