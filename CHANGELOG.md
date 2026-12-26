@@ -16,6 +16,17 @@ All notable changes to this project are documented here. The format follows
   Cars used to be stopped by the bridge at Grand Avenue.
 - New York: west of the bus station the expressway has its separate carriageways, with walls and lamps between them, and
   the bus ramps pass level overhead. Its signs, and the windows of the Bridge Apartments, light up at night only.
+- Highways all over the Earth are built like real ones: smooth joins, hatching where roads part, barriers, lamps and proper
+  tunnel mouths. Far fewer walls and painted lines stand inside another road.
+- Tokyo: Ohashi Junction has its real ring building, with the park on its roof. The ramps end at closed tunnel mouths.
+- Shibuya's expressway is rebuilt: one smooth road from wall to wall, with no gaps, floating walls or pinched median. Its
+  slip road has a proper merge lane, hatching and crash drums. It has steel joints, parapet rails, matching sound walls,
+  kilometre plates, signs and emergency phones, and at night its lamps light the road and walls.
+- Railways cross streets on proper bridges with room for traffic, and all tracks of a line run at one height. Under the
+  streets that bridge them they run in cuttings, with fences, planted sides and station stairs.
+- Street bridges are one level deck with pavements and railings. Gorin-bashi and Jingu-bashi in Harajuku follow the real
+  ones.
+- Level crossings work: barriers, lamps and bell, with cars and people waiting for the train.
 
 ### Fixed
 
@@ -30,6 +41,11 @@ All notable changes to this project are documented here. The format follows
   exit to 178th Street goes under the bridge's lower lanes, where it stuck in their side, and the ramps south of the bridge no
   longer have a step across them.
 - Asphalt no longer looks like camouflage from the air, and highways are lit evenly at night instead of in spots.
+- Cars can no longer drive through the median of Shibuya's expressway, no walls stick into the road by its tunnel, and the
+  hole in the street under it is closed.
+- Station platforms no longer lie across streets, and cars no longer stop on level crossings. Trains brake if one does.
+- People stay on the pavements, on bridges too, and cross only at crossings.
+- Traffic no longer queues where slip roads end, and cars in a cut no longer jump up onto the bridges above it.
 
 ## [0.30.0] - 2026-12-25
 
