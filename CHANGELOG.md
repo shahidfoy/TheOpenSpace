@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- At night the lamps in both cuts light the road and the walls beside it, where it was nearly black. In New York the ground
+  between the lanes is one even surface, and in Los Angeles the bridges' kerbs line up with their streets.
 - A ramp by Amsterdam Avenue in New York no longer has a step across it, and traffic no longer hops there.
 
 ## [0.30.0] - 2026-12-25

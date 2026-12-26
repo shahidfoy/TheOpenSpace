@@ -1996,7 +1996,7 @@ export class OsmLayer {
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)
-      kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (x, z) => this.plateau.surveyed(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) || this.plateau.openCut(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) : null } : null;
+      kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (x, z) => { const la = latOfRow(t.y + z / S), lo = lonOfCol(t.x + x / S); return this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo) || this.cuts.kerbed(la, lo); } : null } : null;
     }
     yield;
     if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); }
