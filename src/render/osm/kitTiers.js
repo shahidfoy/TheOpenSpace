@@ -122,11 +122,89 @@ class Pool {
   }
 }
 
+// MANY SHAPES IN ONE DRAW. A shopping street has a hundred kinds of thing in it, each in two or three shapes, a few of each:
+// that was a draw for every shape, a quarter of all the draws at Hachiko. Kinds of one plain material are kept in one
+// buffer, and drawn with one call that says which part of it to draw for which piece (three's batching: a piece's place
+// and tint come out of two textures, by its number). Turning round only sends the list of numbers again.
+const PLAIN = /^(osm|plt)-prop$/, OWN = new Set(['position', 'normal', 'color', 'aBase']);
+const fits = (mesh) => {
+  const g = mesh.geometry, m = mesh.material, A = g.attributes;
+  return PLAIN.test(m.name || '') && !m.map && m.vertexColors && A.position && A.normal && A.color?.itemSize === 3
+    && Object.entries(A).every(([k, a]) => !a.isInstancedBufferAttribute && !a.isInterleavedBufferAttribute && (OWN.has(k) || !/^a[A-Z]/.test(k)));
+};
+class Batch extends THREE.Mesh {
+  constructor(owner, P) {
+    super(new THREE.BufferGeometry(), batched(P.mat));
+    this.isBatchedMesh = true; this.name = `${P.name}~all`; this.pools = [];
+    this.castShadow = P.cast; this.receiveShadow = P.receive; this.frustumCulled = false; this.visible = false;
+    this._multiDrawStarts = new Int32Array(0); this._multiDrawCounts = new Int32Array(0); this._multiDrawCount = 0;
+    this._matricesTexture = this._indirectTexture = this._colorsTexture = null;
+    this.boundingSphere = new THREE.Sphere(); this.matrixAutoUpdate = false; this.ids = 0; this.stale = true;
+    owner.group.add(this);
+  }
+  // all its kinds' shapes, end to end: each kind's points once, and the triangles of each of its tiers
+  build() {
+    let nv = 0, ni = 0;
+    for (const P of this.pools) { nv += P.T[0].geo.attributes.position.count; for (const t of P.T) ni += t.geo.index.count; }
+    const at = { position: new Float32Array(nv * 3), normal: new Float32Array(nv * 3), color: new Float32Array(nv * 3), aBase: new Float32Array(nv) };
+    const index = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni), B = index.BYTES_PER_ELEMENT;
+    let v = 0, w = 0;
+    for (const P of this.pools) {
+      const A = P.T[0].geo.attributes, n = A.position.count;
+      for (const k of ['position', 'normal', 'color']) { const a = A[k], o = at[k]; for (let i = 0; i < n; i++) { o[(v + i) * 3] = a.getX(i); o[(v + i) * 3 + 1] = a.getY(i); o[(v + i) * 3 + 2] = a.getZ(i); } }
+      if (A.aBase) for (let i = 0; i < n; i++) at.aBase[v + i] = A.aBase.getX(i);
+      P.part = P.T.map(({ geo }) => { const I = geo.index.array, s = w; for (let i = 0; i < I.length; i++) index[w++] = I[i] + v; return [s * B, I.length]; });
+      v += n;
+    }
+    this.geometry.dispose();
+    const g = this.geometry = new THREE.BufferGeometry();
+    for (const k in at) g.setAttribute(k, new THREE.BufferAttribute(at[k], k === 'aBase' ? 1 : 3));
+    g.setIndex(new THREE.BufferAttribute(index, 1)); g.boundingSphere = this.boundingSphere;
+    this.stale = false;
+  }
+  // the places and tints of every piece within reach (P.near), numbered in that order
+  place() {
+    let n = 0; for (const P of this.pools) { P.first = n; n += P.near.length / 2; }
+    if (n > this.ids || !this._matricesTexture) {
+      let cap = 64; while (cap < n) cap *= 2;
+      this.drop(); this.ids = cap;
+      const tex = (texels, Arr, f, t) => { const s = Math.ceil(Math.sqrt(texels) / 4) * 4, x = new THREE.DataTexture(new Arr(s * s * (f === THREE.RedIntegerFormat ? 1 : 4)), s, s, f, t); return x; };
+      this._matricesTexture = tex(cap * 4, Float32Array, THREE.RGBAFormat, THREE.FloatType);
+      this._colorsTexture = tex(cap, Float32Array, THREE.RGBAFormat, THREE.FloatType);
+      this._indirectTexture = tex(cap, Uint32Array, THREE.RedIntegerFormat, THREE.UnsignedIntType);
+      this._multiDrawStarts = new Int32Array(cap); this._multiDrawCounts = new Int32Array(cap);
+    }
+    const M = this._matricesTexture.image.data, C = this._colorsTexture.image.data;
+    let i = 0;
+    for (const P of this.pools) for (let q = 0; q < P.near.length; q += 2, i++) {
+      const s = P.near[q], j = P.near[q + 1], m = s.instanceMatrix.array, c = s.instanceColor?.array;
+      for (let e = 0; e < 16; e++) M[i * 16 + e] = m[j * 16 + e];
+      C[i * 4] = c ? c[j * 3] : 1; C[i * 4 + 1] = c ? c[j * 3 + 1] : 1; C[i * 4 + 2] = c ? c[j * 3 + 2] : 1; C[i * 4 + 3] = 1;
+    }
+    this._matricesTexture.needsUpdate = this._colorsTexture.needsUpdate = true;
+  }
+  put(P, q, k) { const n = this._multiDrawCount++, p = P.part[k]; this._multiDrawStarts[n] = p[0]; this._multiDrawCounts[n] = p[1]; this._indirectTexture.image.data[n] = P.first + q; }
+  done(parent) { this.visible = this._multiDrawCount > 0; if (!this.visible) return; this._indirectTexture.needsUpdate = true; this.matrixWorld.copy(parent.matrixWorld); }
+  drop() { for (const k of ['_matricesTexture', '_colorsTexture', '_indirectTexture']) { this[k]?.dispose(); this[k] = null; } }
+  dispose() { this.drop(); this.geometry.dispose(); this.removeFromParent(); }
+}
+// (the same material under a name of its own: drawn now in this way and now in that, its shader was looked up at every change)
+const twins = new WeakMap();
+let twinId = 0;
+function batched(mat) {
+  let m = twins.get(mat);
+  if (!m) {
+    m = Object.create(mat, { id: { value: 1e6 + twinId++ }, uuid: { value: THREE.MathUtils.generateUUID() }, userData: { value: { ...mat.userData } }, _listeners: { value: {}, writable: true } });
+    twins.set(mat, m);
+  }
+  return m;
+}
+
 const FOLD = 9000, corners = (g) => (g.index || g.attributes.position).count; // (three thousand triangles: about what a draw costs a phone)
 export class KitTiers {
   // far: how far off they are drawn at most (m), in place of the setting's own
   constructor(parent, { far = 0 } = {}) {
-    this.parent = parent; this.far = far; this.pools = new Map(); this.at = null; this.all = null; this.dirty = false;
+    this.parent = parent; this.far = far; this.pools = new Map(); this.batches = new Map(); this.at = null; this.all = null; this.dirty = false;
     this.group = new THREE.Group(); this.group.name = 'kit-tiers'; this.group.matrixAutoUpdate = false;
     parent.add(this.group);
     all.add(this);
@@ -134,7 +212,15 @@ export class KitTiers {
   take(mesh, plain = null) {
     const k = mesh.name + '|' + mesh.material.uuid;
     let P = this.pools.get(k);
-    if (!P) this.pools.set(k, (P = new Pool(this, mesh, plain)));
+    if (!P) {
+      this.pools.set(k, (P = new Pool(this, mesh, plain)));
+      if (!plain && fits(mesh)) {
+        const b = `${mesh.material.uuid}|${P.cast}|${P.receive}`;
+        let B = this.batches.get(b);
+        if (!B) this.batches.set(b, (B = new Batch(this, P)));
+        B.pools.push(P); B.stale = true; P.batch = B;
+      }
+    }
     P.src.push(mesh); this.dirty = true;
     mesh.removeFromParent();
   }
@@ -144,7 +230,8 @@ export class KitTiers {
   dispose() {
     all.delete(this);
     for (const P of this.pools.values()) { for (const m of P.draw) m?.dispose(); for (const s of P.src) s.dispose(); }
-    this.pools.clear(); this.group.removeFromParent();
+    for (const B of this.batches.values()) B.dispose();
+    this.batches.clear(); this.pools.clear(); this.group.removeFromParent();
   }
 
   // cam: the camera of the picture about to be drawn; px: pixels to a radian; far, small, tol: SEEN below
@@ -162,9 +249,10 @@ export class KitTiers {
     this.dirty = false;
     // the picture's four sides, opened a little: a point is in it if across < away * t + its reach / the side's cosine
     const hx = Math.min(1.45, Math.atan(1 / pe[0]) + SIDE), hy = Math.min(1.45, Math.atan(1 / pe[5]) + SIDE), tx = Math.tan(hx), ty = Math.tan(hy), cx = 1 / Math.cos(hx), cy = 1 / Math.cos(hy);
+    if (again) for (const P of this.pools.values()) P.gather(x, z, this.far || S.far, ((P.T.radius * 2 * px) / S.least) * (P.lit ? 1.6 : 1));
+    for (const B of this.batches.values()) { if (B.stale) B.build(); if (again) B.place(); B._multiDrawCount = 0; }
     for (const P of this.pools.values()) {
       const T = P.T, r = T.radius, far = this.far || S.far, reach = (r * 2 * px / S.least) * (P.lit ? 1.6 : 1); // (what is lit is seen from further)
-      if (again) P.gather(x, z, far, reach);
       const L = P.near, K = T.length, to = T.map((_, k) => (k + 1 < K ? T[k + 1].from ?? (T[k + 1].err * px) / S.tol : Infinity)), n = new Array(K).fill(0);
       if (!L.length) { for (const m of P.draw) if (m) { m.count = 0; m.visible = false; } continue; }
       const pick = P.pick && P.pick.length >= L.length / 2 ? P.pick : (P.pick = new Uint8Array(L.length));
@@ -178,6 +266,7 @@ export class KitTiers {
         }
         pick[q >> 1] = k;
       }
+      if (P.batch) { for (let q = 0; q < L.length >> 1; q++) if (pick[q] !== 255) P.batch.put(P, q, pick[q]); continue; }
       // (a handful in a plainer shape are drawn with the finer ones, when that is cheaper than a draw of their own)
       for (let k = K - 1; k > 0; k--) {
         if (!n[k]) continue;
@@ -201,6 +290,7 @@ export class KitTiers {
         for (const [a, w] of [[m.instanceMatrix, 16], [m.instanceColor, 3]]) if (a) { a.clearUpdateRanges(); a.addUpdateRange(0, c * w); a.needsUpdate = true; }
       }
     }
+    for (const B of this.batches.values()) B.done(this.parent);
   }
 }
 

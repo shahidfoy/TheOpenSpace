@@ -15,7 +15,7 @@ float pick(float i, float sd, float k) {
 }
 `;
 // ------------------------------------------------------------------ buildings (walls, roofs, rooftop boxes)
-const FACADE = /* glsl */ `
+export const FACADE = /* glsl */ `
 varying vec4 vFac; varying vec2 vFUv; varying vec2 vGnd;
 vec3 fEmit = vec3(0.0);
 // ---- GLASS YOU CAN SEE THROUGH
@@ -69,6 +69,7 @@ void facade(inout vec3 alb) {
   // snap the per-building values: interpolation leaves float noise that a hash would turn into speckle
   float st = floor(vFac.x + 0.5), seed = floor(vFac.y * 997.0 + 0.5) / 997.0, H = vFac.z, fl = floor(vFac.w + 0.5);
   vec2 uv = vFUv;
+#if FACADE_PART == 0 || FACADE_PART == 1
   // ---- roofs and rooftop boxes
   if (st > 19.5) {
     if (st < 20.5) { // pitched: rows of tiles
@@ -151,6 +152,8 @@ void facade(inout vec3 alb) {
     }
     return;
   }
+#endif
+#if FACADE_PART != 1
   bool noWin = mod(fl, 2.0) > 0.5, shop = mod(floor(fl / 2.0), 2.0) > 0.5, fesc = mod(floor(fl / 4.0), 2.0) > 0.5;
   // lively: a block in a nightlife district's core (Shibuya round the Scramble): every shop lit, more rooms lit, and
   // the street's light and its signs washing up the lower floors at night
@@ -191,8 +194,17 @@ void facade(inout vec3 alb) {
   // row cut by the ground floor stays blank wall)
   bool rowCut = false;
   if (vg >= G && vL < G) { float k = floor((vL - G) / fh); y0 = G + k * fh; yh = fh; c.y = (vL - y0) / fh; s = 100.0 - k; rowCut = y0 + lgm < lg + G - 0.05; }
+  bool glassy = st < 1.5 && !noWin && vg >= G;
+#if FACADE_PART == 2
+  if (!glassy) discard;
+#elif FACADE_PART == 3
+  if (!shop || vg >= G) discard;
+#elif FACADE_PART == 4
+  if (glassy || shop && vg < G) discard;
+#endif
+#if FACADE_PART == 0 || FACADE_PART == 2
   // an office block's glass and cladding above the street: curtain.js
-  if (st < 1.5 && !noWin && vg >= G) {
+  if (glassy) {
     vec3 V = normalize(cameraPosition - vPw), N = normalize(vNw), T0 = normalize(vec3(-N.z, 0.0, N.x) + vec3(1e-5, 0.0, 0.0));
     float sgn = dot(dFdx(vPw), T0) * dFdx(uv.x) + dot(dFdy(vPw), T0) * dFdy(uv.x) < 0.0 ? -1.0 : 1.0;
     vec3 rdl = vec3(sgn * dot(-V, T0), -V.y, max(dot(-V, -N), 0.03));
@@ -201,9 +213,18 @@ void facade(inout vec3 alb) {
     alb = pow(max(curtain(vec2(uv.x, vL - G), fwidth(uv.x), fwidth(v), st, seed, H - lgm - G, vg, wall, V, N, sgn, rdl, shop ? vShop.xy : vec2(0.0), lively, mod(floor(fl / 128.0), 2.0) > 0.5, tiled), 0.0), vec3(2.2));
     return;
   }
+#endif
+#if FACADE_PART != 2
+#if FACADE_PART == 0
+  bool shopG = shop && s < 0.5;
+#elif FACADE_PART == 3
+  const bool shopG = true; s = 0.0;
+#else
+  const bool shopG = false;
+#endif
   vec2 id = vec2(floor(uv.x), s);
   vec2 w = max(vec2(fwidth(uv.x), fwidth(v) / yh), vec2(1e-4)) * 0.9; // (yh jumps between storeys: outside the fwidth, or a dotted line runs along the join)
-  float far = smoothstep(0.22, 0.6, shop && s < 0.5 ? max(w.x * 0.45, w.y) : max(w.x, w.y)); // too small to draw: average them out (a shopfront is bigger: later)
+  float far = smoothstep(0.22, 0.6, shopG ? max(w.x * 0.45, w.y) : max(w.x, w.y)); // too small to draw: average them out (a shopfront is bigger: later)
   float r = hh(id + seed * 57.3);
   // the wall itself: soft grime, contact darkening at the foot, brick courses on masonry, ribs on sheds
   wall *= 0.95 + 0.08 * vn(vec2(uv.x * 3.0, v * 0.3) + seed * 9.0);
@@ -313,7 +334,7 @@ void facade(inout vec3 alb) {
   Unit SU; vec2 sq = vec2(0.0), sf = max(vec2(fwidth(uv.x) * bwm, fwidth(v)), vec2(1e-3)); vec3 front = vec3(0.0); float frontM = 0.0;
   float GH = 0.72 * G; // (how high its glass goes)
   bool koshi = false; // an izakaya's timber lattice
-  if (shop && s < 0.5) {
+  if (shopG) {
     // (SU.front: nothing 3D from facadeKit.js stands on this wall, so it is drawn here, frame and all)
     SU = shopUnit(seed, bwm);
     koshi = abs(SU.set - 1.0) < 0.5 && SU.art < 0.4;
@@ -367,10 +388,10 @@ void facade(inout vec3 alb) {
       frontM *= 1.0 - isShut;
     }
   }
-  float frm = can && !(shop && s < 0.5) ? clamp(box2(c, a - fw, b + fw, w) * archF - win, 0.0, 1.0) : 0.0;
+  float frm = can && !shopG ? clamp(box2(c, a - fw, b + fw, w) * archF - win, 0.0, 1.0) : 0.0;
   // ---- the glass (see GLASS above): the room behind each pane, ray-traced, and what the pane mirrors
   float dayK = 1.0 - uNight;
-  bool towerG = st < 0.5, shopG = shop && s < 0.5, office = !shopG && (st < 1.5 || (st > 4.5 && st < 5.5));
+  bool towerG = st < 0.5, office = !shopG && (st < 1.5 || (st > 4.5 && st < 5.5));
   float kind = shopG ? 2.0 : office ? 0.0 : 1.0;
   // the room: an office floor spans several bays (open plan), a shop two, a home's room one; its ceiling just over
   // the window head (a curtain wall's flush with it)
@@ -706,6 +727,8 @@ void facade(inout vec3 alb) {
     alb *= 1.0 + bareW * (dot(sf4.xy, vec2(sgn * dot(uSunH, T0.xz), 0.75)) * 0.9 + 0.35 * (sf4.w - 0.7));
   }
   if (st > 5.5 && st < 6.5) fEmit += alb * vec3(1.0, 0.56, 0.36) * uNight * 0.08 * bareW;
+#endif
+#endif
 }`;
 
 // where along its wall a shopfront is, and what is mapped there (rooms.js shopUnit). Two ways in: the city's own zones
@@ -734,17 +757,59 @@ function makeShutter(U, ramp) {
   });
 }
 
+// ONE BUILDING, FOUR SHADERS. All of FACADE in one took Direct3D's compiler thirty seconds, during which there was no city:
+// its time grows with the square of what it is given, and more. So on Windows each kind of surface has a shader of its own
+// (FACADE_PART: 1 roofs and what stands on them, 2 an office's glass above the street, 3 shopfronts, 4 every other wall),
+// four seconds for them all, made side by side. The same mesh is drawn with each (patient.js); a triangle that is
+// none of a shader's business folds away in its vertex shader, and where one wall is two shaders' business (an office over
+// a shop) each leaves the other's pixels alone. shares() says which stretch of a mesh is whose (meshCells.js sorts them)
+const PARTS = 4;
+let split = false;
+export function splitWalls(on) { split = on; }
+// a wall's kind by its first corner: 0 a shop's, 1 any other, 2 an office's, 3 an office's over a shop, 4 a roof
+export function wallKind(fac, v) {
+  const st = Math.floor(fac[v * 4] + 0.5), fl = Math.floor(fac[v * 4 + 3] + 0.5);
+  if (st > 19.5) return 4;
+  const office = st < 1.5 && !(fl & 1), shop = (fl & 2) > 0;
+  return office ? (shop ? 3 : 2) : shop ? 0 : 1;
+}
+// (in that order in the index, so that each shader's are one stretch, or two)
+const OF = [[[4, 5]], [[2, 4]], [[0, 1], [3, 4]], [[0, 3]]];
+function shares(geo) {
+  const n = geo.userData.kinds, r = geo.drawRange;
+  if (!n || !geo.index) return null;
+  const from = r.start, count = Math.min(geo.index.count - from, r.count);
+  let S = geo.userData.shares;
+  if (S?.from === from && S.count === count && S.index === geo.index) return S.of;
+  const at = [from]; for (let i = 0; i < 5; i++) at.push(at[i] + n[i]);
+  S = geo.userData.shares = { from, count, index: geo.index, of: at[5] - from !== count ? null : OF.map((L) => L.map(([a, b]) => ({ start: at[a], count: at[b] - at[a] })).filter((g) => g.count)) };
+  return S.of;
+}
+const NOT_MINE = ['', 'k < 3.5', 'k < 1.5 || k > 3.5', 'k > 0.5 && k < 2.5 || k > 3.5', 'k > 2.5'];
+
 export function buildingMaterial(U, ramp) {
   Object.assign(U, shopUniforms());
   shutterMat.mat = makeShutter(U, ramp);
+  if (!split) return wall(U, ramp, 0);
+  const parts = Array.from({ length: PARTS }, (_, i) => wall(U, ramp, i + 1)), m = parts[PARTS - 1];
+  m.userData.parts = parts; m.userData.shares = shares;
+  return m;
+}
+function wall(U, ramp, part) {
   const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
   m.name = 'osm-building';
-  return bind(m, U, (sh) => {
+  bind(m, U, (sh) => {
     vertexPatch(sh, 'attribute vec4 aFac; attribute vec2 aGnd; attribute vec4 aShop; varying vec4 vShop; varying vec4 vFac; varying vec2 vFUv; varying vec2 vGnd;', SHOP_VERT);
+    if (part) sh.vertexShader = sh.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition;
+      float st = floor(aFac.x + 0.5), fl = mod(floor(aFac.w + 0.5), 4.0), shop = step(1.5, fl);
+      float k = st > 19.5 ? 4.0 : st < 1.5 && mod(fl, 2.0) < 0.5 ? 2.0 + shop : 1.0 - shop;
+      if (${NOT_MINE[part]}) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`);
     Object.assign(sh.uniforms, detailUniforms());
     sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', `${COMMON}\n${DETAIL_GLSL}\n${FACADE}\nvoid main() {`)
+      .replace('void main() {', `${COMMON}\n${DETAIL_GLSL}\n#define FACADE_PART ${part}\n${FACADE}\nvoid main() {`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n  facade(diffuseColor.rgb);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += fEmit;');
   });
+  m.customProgramCacheKey = () => `osm-building${part}`;
+  return m;
 }

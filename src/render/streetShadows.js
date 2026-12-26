@@ -13,7 +13,8 @@ const SPAN = 220, DEEP = 1399, K = 6; // (m across, m along the sun's way, wide 
 const TWO = /* glsl */ `
 		float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
 			float s = 1.0;
-			if ( shadowRadius < 0.0 ) {
+			if ( shadowIntensity <= 0.0 ) s = 1.0; // (under cloud and at night: earthView.shade)
+			else if ( shadowRadius < 0.0 ) {
 				vec3 c = shadowCoord.xyz, span = vec3( ${SPAN.toFixed(1)}, ${SPAN.toFixed(1)}, ${DEEP.toFixed(1)} );
 				vec3 n = cross( dFdx( c * span ), dFdy( c * span ) );
 				float edge = max( abs( c.x - 0.5 ), abs( c.y - 0.5 ) ) * 2.0, wide = smoothstep( 0.88, 0.98, edge * ${K.toFixed(1)} );
@@ -48,7 +49,7 @@ const _d = new THREE.Vector3(), _t = new THREE.Vector3(), _p = new THREE.Vector3
 const box = (h) => new THREE.OrthographicCamera(-h, h, h, -h, 1, 1 + DEEP);
 
 export class StreetShadow extends THREE.LightShadow {
-  constructor(quality, light) {
+  constructor(quality, light, k = 1) {
     super(box(SPAN / 2));
     this.light = light;
     this.near = box(SPAN / 2 / K);
@@ -61,26 +62,37 @@ export class StreetShadow extends THREE.LightShadow {
     this.all = true; this.wait = 0;
     this.bias = -0.00002;
     this.radius = -1.3;
-    this.setQuality(quality);
+    this.setQuality(quality, k);
   }
   // (returns nothing to redo: three makes the map again when it finds it gone)
-  setQuality(q) {
-    const s = q === 'mobile' || q === 'low' ? 1024 : 2048;
+  setQuality(q, k = 1) {
+    const s = Math.max(1024, Math.round((q === 'mobile' || q === 'low' ? 1024 : 2048) * k / 256) * 256);
     if (this.mapSize.x === s && this.every) return;
     this.mapSize.setScalar(s);
     this.normalBias = (SPAN / K / s) * 1.4;
-    this.every = q === 'ultra' ? 3 : 4;
+    this.every = q === 'ultra' ? 3 : q === 'mobile' || q === 'low' ? 2 : 4; // (a phone draws shadows in every other picture only: earthView.shade)
     this.map?.dispose(); this.map = null; this.drawn = false;
   }
   // (three asks how many views to draw before anything else, so this is where it is settled which)
   getViewportCount() {
+    if (!this.settled) this.settle();
+    this.settled = false;
+    return this.all ? 2 : 1;
+  }
+  // (flatScene.js asks first, to list only what these maps can hold)
+  settle() {
     const light = this.light;
     _t.setFromMatrixPosition(light.target.matrixWorld);
     _d.setFromMatrixPosition(light.matrixWorld).sub(_t).normalize();
     // the wide map again: every few frames, or when you have moved on (or been set down elsewhere), or the sun has
     this.all = !this.drawn || --this.wait <= 0 || _t.distanceToSquared(this.at) > 16 || _d.dot(this.dir) < 0.99999;
-    this.drawn = true;
-    return this.all ? 2 : 1;
+    this.drawn = this.settled = true;
+  }
+  // can a thing of this size and place throw a shadow into what is drawn this time? (the wide map: a square, so its corner)
+  holds(s) {
+    if (!this.all) return this.nearFrustum.intersectsSphere(s);
+    const x = s.center.x - _t.x, y = s.center.y - _t.y, z = s.center.z - _t.z, a = x * _d.x + y * _d.y + z * _d.z, r = s.radius + SPAN * 0.7072 + 1;
+    return x * x + y * y + z * z - a * a < r * r;
   }
   updateMatrices() {
     if (this.all) {
@@ -143,7 +155,7 @@ export class GroundShade {
     const M = this.mesh;
     M.visible = on; M.count = 0;
     if (!on) return;
-    const sun = view.sun.castShadow, man = sun ? 0.3 : 0.62, car = sun ? 0.75 : 0.85, W = view.walk, D = view.drive, L = view.life;
+    const sun = view.sunCasts, man = sun ? 0.3 : 0.62, car = sun ? 0.75 : 0.85, W = view.walk, D = view.drive, L = view.life;
     const person = (p, yaw, y, k) => this.put(p.x, y + 0.03, p.z, _q.setFromAxisAngle(_up, yaw), 0.95, 0.8, 1 + man * k);
     if (W.active && W.ctrl) { // (it stays on the ground when he jumps, and pales as he rises)
       const p = W.ctrl.pos, y = view.standAtXZ?.(p.x, p.z, p.y) ?? p.y, up = p.y - y;

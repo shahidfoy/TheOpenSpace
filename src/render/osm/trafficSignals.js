@@ -157,7 +157,9 @@ export class TrafficSignals {
     this.waitClear(dt);
     this.collectT -= dt;
     if (this.collectT <= 0 || origin !== this.origin) { this.collect(osm, origin, fx, fz); this.collectT = 1; }
-    let n = 0;
+    // (which lamp shines on each: worked out every frame, sent only when one of them has changed)
+    const was = this.shown ||= new Uint8Array(MAX * 2);
+    let n = 0, q = 0, same = this.shownOf === this.junctions;
     const put = (p, col, sc) => {
       if (!p || n >= MAX) return;
       _m.compose(p, _q0, _s.setScalar(sc));
@@ -168,12 +170,22 @@ export class TrafficSignals {
     for (const j of this.junctions) {
       for (const s of j.sigs) {
         const st = this.state(j, s.ax), k = st === 'G' ? 0 : st === 'A' ? 1 : 2;
-        put(s.lamps[k], COL[k], 1);
         // the walk signal: people cross alongside the traffic that has green
         // (at the Scramble all of them together, on their own phase; blinking before it ends)
         const w = j.box ? this.walk(j) : null;
-        if (w ? w.go || w.flash : st === 'G') { if (!w?.flash || (w.t * 2.5) % 1 < 0.55) put(s.go, WALK[0], 0.85); } else put(s.stop, WALK[1], 0.85);
+        const f = w ? w.go || w.flash : st === 'G', c = 1 + k * 3 + (f ? (!w?.flash || (w.t * 2.5) % 1 < 0.55 ? 1 : 2) : 0);
+        if (q >= was.length) break;
+        if (was[q] !== c) { was[q] = c; same = false; }
+        q++;
       }
+    }
+    if (same) return;
+    this.shownOf = this.junctions; q = 0;
+    for (const j of this.junctions) for (const s of j.sigs) {
+      if (q >= was.length) break;
+      const c = was[q++] - 1, k = Math.floor(c / 3), f = c % 3;
+      put(s.lamps[k], COL[k], 1);
+      if (f === 1) put(s.go, WALK[0], 0.85); else if (!f) put(s.stop, WALK[1], 0.85);
     }
     this.lamps.count = n;
     this.lamps.instanceMatrix.needsUpdate = true;

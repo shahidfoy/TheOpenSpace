@@ -271,15 +271,25 @@ export class EarthWalk {
     const by = (b) => { if (b.kind !== 'rail' && head.x > b.min.x - reach && head.x < b.max.x + reach && head.z > b.min.z - reach && head.z < b.max.z + reach) near.push(b); };
     if (!hall) this.cols.forEach(by);
     for (const b of cars0) if (Math.abs(b.car.vel ? Math.hypot(b.car.vel.x, b.car.vel.z) : b.car.speed || 0) < 0.5 && !within(b, head.x, P.pos.y + 0.4, head.z)) by(b);
-    const solid = (x, y, z) => (cars.length && inCar(x, y, z)) || near.some((b) => within(b, x, y, z));
+    // (of those, the ones along one line of it: it is felt out every 15 cm, five points at a time)
+    let line = near; const some = (this.lineCols ||= []);
+    const along = (x0, z0, x1, z1, m) => {
+      const ax = Math.min(x0, x1) - m, bx = Math.max(x0, x1) + m, az = Math.min(z0, z1) - m, bz = Math.max(z0, z1) + m;
+      some.length = 0;
+      for (const b of near) if (b.max.x > ax && b.min.x < bx && b.max.z > az && b.min.z < bz) some.push(b);
+      line = some;
+    };
+    const solid = (x, y, z) => (cars.length && inCar(x, y, z)) || line.some((b) => within(b, x, y, z));
     const open = (x, y, z, m) => !solid(x, y, z) && !solid(x + m, y, z) && !solid(x - m, y, z) && !solid(x, y, z + m) && !solid(x, y, z - m);
     let pivY = P.pos.y + 0.8, pitch = 0;
     // the camera's yaw; `side` metres to its right first, then `dist` back. out: how much of the side step is free;
     // back: how far it can go from there
     const camTo = (yaw) => _d.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-    const out = (yaw, side) => { const c = Math.cos(yaw), s = -Math.sin(yaw), g = Math.sign(side), n = Math.abs(side); for (let d = 0.15; d < n + 0.15; d += 0.15) { const e = Math.min(d, n) * g; if (!open(P.pos.x + c * e, pivY, P.pos.z + s * e, 0.22)) return Math.max(0, d - 0.2) * g; } return side; };
+    const out = (yaw, side) => { const c = Math.cos(yaw), s = -Math.sin(yaw), g = Math.sign(side), n = Math.abs(side); along(P.pos.x, P.pos.z, P.pos.x + c * side, P.pos.z + s * side, 0.25); if (!some.length && !cars.length) return side; for (let d = 0.15; d < n + 0.15; d += 0.15) { const e = Math.min(d, n) * g; if (!open(P.pos.x + c * e, pivY, P.pos.z + s * e, 0.22)) return Math.max(0, d - 0.2) * g; } return side; };
     const back = (yaw, side, far, m) => {
       const d = camTo(yaw), x0 = P.pos.x + Math.cos(yaw) * side, z0 = P.pos.z - Math.sin(yaw) * side;
+      along(x0, z0, x0 + d.x * far, z0 + d.z * far, m + 0.02);
+      if (!some.length && !cars.length) return far;
       // (with your back to the wall there may be no room at all: it stays in your head, and you are not drawn)
       for (let s = 0.1; s < far + 0.15; s += 0.15) { const t = Math.min(s, far); if (!open(x0 + d.x * t, pivY + d.y * t, z0 + d.z * t, m)) return Math.max(0.04, s - 0.2); }
       return far;
@@ -339,6 +349,7 @@ export class EarthWalk {
     // eased out, never in: when a wall cuts in the camera jumps to the safe distance at once (no frames inside it)
     if (blocked && camera.position.distanceTo(piv) > dist + 0.05) camera.position.sub(piv).setLength(dist).add(piv);
     // (and whatever it is still easing across, it never eases through a wall)
+    line = near;
     if (near.length && !open(camera.position.x, camera.position.y, camera.position.z, 0.12)) camera.position.copy(want);
     // frame like the references: aim a little above the head, so you stand just below the middle of the screen with
     // the street ahead in view (less so when the camera is pulled in close or looks down from high). Off centre the aim is

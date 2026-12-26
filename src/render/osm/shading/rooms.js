@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadPicture } from '../../pictures.js';
 import { ACCENT_GLSL } from './common.js';
 
 // the rooms behind the glass (interior mapping), shared with the sim worlds' buildings. Needs GLSL_UTIL, and uAmb,
@@ -204,7 +205,7 @@ function signAtlas(k) {
   const g = c.getContext('2d');
   g.scale(k, k); g.fillStyle = '#000'; g.fillRect(0, 0, CW * COLS, CH * ROWS);
   const W0 = ['900 %px "Arial Black","Segoe UI Black","Yu Gothic","Hiragino Sans","Noto Sans JP",sans-serif', '700 %px Georgia,"Yu Mincho","Hiragino Mincho ProN","Noto Serif JP",serif', 'italic 800 %px "Trebuchet MS","Verdana","Yu Gothic","Hiragino Sans","Noto Sans JP",sans-serif'];
-  NAMES.forEach((L, s) => L.forEach((V, set) => V.forEach((name, v) => {
+  const write = (s, set, v, name) => {
     const i = s * 36 + set * 3 + v, x = (i % COLS) * CW, y = Math.floor(i / COLS) * CH;
     g.save(); g.beginPath(); g.rect(x + 2, y + 2, CW - 4, CH - 4); g.clip();
     g.translate(x + 10, y + 11); g.scale(0.9, 0.9);
@@ -217,9 +218,16 @@ function signAtlas(k) {
     if (w > CW - 140) { px *= (CW - 140) / w; g.font = W0[v].replaceAll('%', px); }
     g.fillText(name, x + 122, y + CH / 2 + 4);
     g.restore();
-  })));
+  };
   const t = new THREE.CanvasTexture(c);
   t.anisotropy = 8;
+  // (four hundred names: 0.1 s at once, half a second on a phone. Lettered a kind of shop at a time, sent when all are there)
+  const all = NAMES.flatMap((L, s) => L.flatMap((V, set) => V.map((name, v) => [s, set, v, name])));
+  const some = () => {
+    for (const till = performance.now() + 8; all.length && performance.now() < till;) write(...all.shift());
+    if (all.length) setTimeout(some, 0); else t.needsUpdate = true;
+  };
+  some();
   return t;
 }
 
@@ -229,8 +237,8 @@ export function shopUniforms() {
   const small = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
   const U = { uRoomTex: { value: dot(120, 104, 92) }, uRoomDat: { value: dot(255, 0, 0) }, uSignTex: { value: dot(0, 0, 0) }, uRoomK: { value: new THREE.Vector2(small ? 512 : 1024, small ? 7 : 16) } };
   if (typeof document === 'undefined') return U;
-  const base = `${import.meta.env?.BASE_URL || '/'}textures/rooms/`, L = new THREE.TextureLoader();
-  const get = (file, u, set) => L.load(base + file, (t) => { t.colorSpace = THREE.NoColorSpace; set(t); u.value = t; }, undefined, () => console.warn('shop rooms: could not load', file));
+  const base = `${import.meta.env?.BASE_URL || '/'}textures/rooms/`;
+  const get = (file, u, set) => loadPicture(base + file, (t) => { t.colorSpace = THREE.NoColorSpace; set(t); u.value = t; }, () => console.warn('shop rooms: could not load', file), { once: true });
   get(small ? 'rooms-s.webp' : 'rooms.webp', U.uRoomTex, (t) => { t.anisotropy = 4; });
   // (depth is read as it is, never blended: halfway between a lamp and the wall behind it there is nothing)
   get(small ? 'rooms-data-s.webp' : 'rooms-data.webp', U.uRoomDat, (t) => { t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breath } from '../bootJobs.js';
 import { worldBox } from '../chars/simTextures.js';
 import { roomCurves, roomSurface, arch, tube, archRib, portal, portalGlow, ring, softBox, loopTube, roundRectPts } from './curves.js';
 
@@ -281,26 +282,32 @@ export function doorFrame(A, x, z, w, h, along, color = 0x58e4ff) {
 
 // Smooth everything a wing built from boxes and coarse cylinders: boxes get rounded edges (a big textured slab, a
 // floor, keeps its tiled box), and cylinders and cones get enough sides to read round. Run once over the deck.
-export function smoothen(root) {
-  root.traverse((m) => {
-    if (!m.isMesh || m.isInstancedMesh) return;
-    const g = m.geometry, p = g.parameters;
-    if (!p) return;
-    if (g.constructor === THREE.BoxGeometry) { // (a RoundedBoxGeometry calls itself a 1 m BoxGeometry too: leave those)
-      const big = Math.max(p.width, p.height, p.depth), mat = Array.isArray(m.material) ? m.material[0] : m.material;
-      if (Math.min(p.width, p.height, p.depth) < 0.015) return;
-      const tile = m.userData.tile || (mat?.map && big > 3 ? 4 : 0); // (a box from A.box keeps its tiled texture)
-      m.geometry = softBox(p.width, p.height, p.depth, mat?.map ? tile : 0);
-    } else if (g.type === 'CylinderGeometry' && p.radialSegments < 28) {
-      m.geometry = new THREE.CylinderGeometry(p.radiusTop, p.radiusBottom, p.height, Math.max(40, p.radialSegments), p.heightSegments, p.openEnded, p.thetaStart, p.thetaLength);
-    } else if (g.type === 'ConeGeometry' && p.radialSegments < 28) {
-      m.geometry = new THREE.ConeGeometry(p.radius, p.height, 40, p.heightSegments, p.openEnded, p.thetaStart, p.thetaLength);
-    } else if (g.type === 'TorusGeometry' && p.tubularSegments < 48) {
-      m.geometry = new THREE.TorusGeometry(p.radius, p.tube, Math.max(12, p.radialSegments), 64, p.arc);
-    } else if (g.type === 'SphereGeometry' && p.widthSegments < 20) {
-      m.geometry = new THREE.SphereGeometry(p.radius, 32, 20, p.phiStart, p.phiLength, p.thetaStart, p.thetaLength);
-    }
-  });
+export async function smoothen(root) {
+  const all = [];
+  root.traverse((m) => { if (m.isMesh && !m.isInstancedMesh) all.push(m); });
+  let t = performance.now();
+  for (const m of all) {
+    if (performance.now() - t > 20) { await breath(); t = performance.now(); }
+    round(m);
+  }
+}
+function round(m) {
+  const g = m.geometry, p = g.parameters;
+  if (!p) return;
+  if (g.constructor === THREE.BoxGeometry) { // (a RoundedBoxGeometry calls itself a 1 m BoxGeometry too: leave those)
+    const big = Math.max(p.width, p.height, p.depth), mat = Array.isArray(m.material) ? m.material[0] : m.material;
+    if (Math.min(p.width, p.height, p.depth) < 0.015) return;
+    const tile = m.userData.tile || (mat?.map && big > 3 ? 4 : 0); // (a box from A.box keeps its tiled texture)
+    m.geometry = softBox(p.width, p.height, p.depth, mat?.map ? tile : 0);
+  } else if (g.type === 'CylinderGeometry' && p.radialSegments < 28) {
+    m.geometry = new THREE.CylinderGeometry(p.radiusTop, p.radiusBottom, p.height, Math.max(40, p.radialSegments), p.heightSegments, p.openEnded, p.thetaStart, p.thetaLength);
+  } else if (g.type === 'ConeGeometry' && p.radialSegments < 28) {
+    m.geometry = new THREE.ConeGeometry(p.radius, p.height, 40, p.heightSegments, p.openEnded, p.thetaStart, p.thetaLength);
+  } else if (g.type === 'TorusGeometry' && p.tubularSegments < 48) {
+    m.geometry = new THREE.TorusGeometry(p.radius, p.tube, Math.max(12, p.radialSegments), 64, p.arc);
+  } else if (g.type === 'SphereGeometry' && p.widthSegments < 20) {
+    m.geometry = new THREE.SphereGeometry(p.radius, 32, 20, p.phiStart, p.phiLength, p.thetaStart, p.thetaLength);
+  }
 }
 
 // a canvas texture for in-world screens and signs, redrawn by `draw(g, w, h)` on demand

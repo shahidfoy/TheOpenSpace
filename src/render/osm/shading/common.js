@@ -139,6 +139,9 @@ export function vertexPatch(sh, extraDecl = '', extraMain = '', normal = true) {
       #ifdef USE_INSTANCING
         lpC = instanceMatrix * lpC;
       #endif
+      #ifdef USE_BATCHING
+        lpC = batchingMatrix * lpC;
+      #endif
       vec4 wpC = modelMatrix * lpC;
       vPw = wpC.xyz;
       vNw = ${normal ? "normalize(mat3(modelMatrix) * objectNormal)" : "vec3(0.0, 1.0, 0.0)"};

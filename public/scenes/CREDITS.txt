@@ -1,0 +1,7 @@
+Start menu and loading pictures (*.webp, me/*.webp)
+
+All of them were taken inside The Open Space, with the game's own models, for this project.
+
+What they show keeps its own credits:
+- Map data: © OpenStreetMap contributors (ODbL)
+- The characters, vehicles, textures and the surveyed city models: see the CREDITS.txt in their own folders under public/
