@@ -94,7 +94,7 @@ export function streetBridges(lines, ground, S, t, guards) {
       const sd = k ? -1 : 1, o = sd * (L.hw + w - 0.15), n = Math.max(1, Math.round(d / 2)), pt = (q, e) => [q.x - q.dz * e, q.z + q.dx * e];
       for (let s = 0; s < n; s++) {
         const q = at((d * s) / n), r = at((d * (s + 1)) / n), c = pt(q, 0); if (c[0] < 0 || c[1] < 0 || c[0] > S || c[1] > S) continue;
-        if (!L.wall?.[q.i * 2 + k] && !L.wall?.[r.i * 2 + k]) continue;
+        if (!L.wall?.[q.i * 2 + k] || !L.wall?.[r.i * 2 + k]) continue;
         railRun(B, K, pt(q, o), q.y + 0.3, pt(r, o), r.y + 0.3, 0.85);
         guards?.push([...pt(q, o), q.y, ...pt(r, o), r.y]);
         if (w < 2.8 || !/^(primary|secondary)$/.test(L.cls)) continue;

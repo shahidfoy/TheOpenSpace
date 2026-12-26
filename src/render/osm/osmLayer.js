@@ -1052,6 +1052,7 @@ export class OsmLayer {
         const l = this.postCell(t, (i + 512) * 4096 + j + 512);
         if (l) for (const b of l) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
       }
+      if (t.rails && t.rail && !t.rails.cuts) t.rails = null; // (its railway came after)
       const g = (t.rails ||= this.deckRails(t));
       for (let i = Math.floor((x - r) / 80); i <= Math.floor((x + r) / 80); i++) for (let j = Math.floor((z - r) / 80); j <= Math.floor((z + r) / 80); j++) {
         const l = g.get((i + 32768) * 65536 + j + 32768);
@@ -1092,6 +1093,16 @@ export class OsmLayer {
           if (l) l.push(b); else cells.set(k, [b]);
         }
       }
+    }
+    // and the parapet along a railway's cutting (cutStair.js cutGuards), or you drove down onto the tracks
+    cells.cuts = !!t.rail;
+    for (const [ax, az, ay, bx, bz, by] of t.rail?.paras || []) {
+      const w = (x, z) => [x * co + z * sn + m.position.x, -x * sn + z * co + m.position.z], [AX, AZ] = w(ax, az), [BX, BZ] = w(bx, bz), L = Math.hypot(BX - AX, BZ - AZ); if (L < 0.05) continue;
+      const nx = (-(BZ - AZ) / L) * 0.25, nz = ((BX - AX) / L) * 0.25, poly = new Float32Array([AX + nx, AZ + nz, BX + nx, BZ + nz, BX - nx, BZ - nz, AX - nx, AZ - nz]);
+      const x0 = Math.min(AX, BX) - 0.25, x1 = Math.max(AX, BX) + 0.25, z0 = Math.min(AZ, BZ) - 0.25, z1 = Math.max(AZ, BZ) + 0.25, y0 = m.position.y;
+      const b = { kind: 'post', rail: true, poly, min: new THREE.Vector3(x0, Math.min(ay, by) + y0 - 0.6, z0), max: new THREE.Vector3(x1, Math.max(ay, by) + y0 + 1.4, z1), t };
+      const k = (Math.floor((x0 + x1) / 160) + 32768) * 65536 + Math.floor((z0 + z1) / 160) + 32768, l = cells.get(k);
+      if (l) l.push(b); else cells.set(k, [b]);
     }
     return cells;
   }
