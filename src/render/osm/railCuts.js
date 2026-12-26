@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { inCut } from '../../data/cuts.js';
 
 // WHERE A RAILWAY LIES IN A CUTTING under the streets that bridge it (railGrade.js says where, the worker draws its floor
 // and walls): the terrain is left out there. The cuttings round you are painted from above into one texture, which the
@@ -15,12 +16,13 @@ export class RailCuts {
   }
   pieces(t) {
     const had = this.tiles.get(t.key); if (had && had.rd === t.data.rd && had.mesh === t.mesh) return had;
-    const S = t.S, out = Object.assign([], { rd: t.data.rd, mesh: t.mesh, S });
+    const S = t.S, H = this.layer.cuts?.of(t, S), out = Object.assign([], { rd: t.data.rd, mesh: t.mesh, S });
     for (const L of t.data.rd.lines) {
       if (!L.own || !L.riseY) continue;
       const R = L.riseY, P = L.pts;
       for (let i = 0; i + 1 < R.length; i++) {
         if (R[i] > -0.05 && R[i + 1] > -0.05) continue;
+        if (H && inCut(H.C, ...H.at((P[i * 2] + P[i * 2 + 2]) / 2, (P[i * 2 + 1] + P[i * 2 + 3]) / 2))) continue; // (a highway's cut is there: roadCut.js)
         const side = (c) => Math.max(L.gap?.[i * 2 + c] || L.hw + SHOULDER, L.gap?.[i * 2 + 2 + c] || L.hw + SHOULDER);
         const g = (j) => this.layer.ground(t.x, t.y, P[j * 2] / S, P[j * 2 + 1] / S);
         out.push([P[i * 2], P[i * 2 + 1], P[i * 2 + 2], P[i * 2 + 3], g(i) + R[i], g(i + 1) + R[i + 1], side(0), side(1)]);

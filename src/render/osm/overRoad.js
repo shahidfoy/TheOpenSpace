@@ -7,7 +7,7 @@ import * as THREE from 'three';
 //   gateTower  Osaka's Gate Tower Building: round, 72 m, with an exit ramp through its fifth to seventh floors in a
 //              tube of its own (data/landmarksEast.js)
 const C = { stone: [0.30, 0.262, 0.215], pale: [0.50, 0.485, 0.45], glass: [0.045, 0.105, 0.20], glass2: [0.08, 0.17, 0.29], lit: [0.30, 0.36, 0.38], dark: [0.055, 0.045, 0.04], grey: [0.26, 0.265, 0.26], steel: [0.10, 0.11, 0.12], roof: [0.16, 0.21, 0.17] };
-const vary = (i, j) => { const s = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return s - Math.floor(s); };
+export const vary = (i, j) => { const s = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return s - Math.floor(s); };
 
 export class Bin {
   p = []; n = []; c = [];

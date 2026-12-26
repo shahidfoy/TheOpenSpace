@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- New York: the Trans-Manhattan Expressway runs in its cut between 178th and 179th Streets, as the real one does, and
+  goes on through its tunnel under the bus station to the George Washington Bridge. The avenues cross over it level with
+  the street, and the four Bridge Apartments stand over it on their platforms: it was up on columns, and ran into them.
+- Los Angeles: the Hollywood Freeway runs in its cut through downtown, from Grand Avenue to Alameda Street, as the real one
+  does: planted banks, then concrete walls, a sunken garden by Broadway, and the streets level over it on their bridges.
+  Cars used to be stopped by the bridge at Grand Avenue.
+- New York: west of the bus station the expressway has its separate carriageways, with walls and lamps between them, and
+  the bus ramps pass level overhead. Its signs, and the windows of the Bridge Apartments, light up at night only.
+
+### Fixed
+
+- At night the lamps in both cuts light the road and the walls beside it, where it was nearly black. In New York the ground
+  between the lanes is one even surface, and in Los Angeles the bridges' kerbs line up with their streets.
+- A ramp by Amsterdam Avenue in New York no longer has a step across it, and traffic no longer hops there.
+- Los Angeles: the exit to Los Angeles Street is a road of its own, with its lanes and edge lines, hatching and sand barrels
+  where it parts from the freeway. It used to lie buried under a bare floor. The wall beside it runs in one smooth line up
+  to the bridge, and lamps hang under the wide bridges. The other ramps in both cuts are built the same way.
+- New York: where the expressway meets the George Washington Bridge, the ground between the ramps is planted and wooded down
+  to the river, the two loops have paved yards, and lamps stand along the raised ramps, there and by the Harlem River. The
+  exit to 178th Street goes under the bridge's lower lanes, where it stuck in their side, and the ramps south of the bridge no
+  longer have a step across them.
+- Asphalt no longer looks like camouflage from the air, and highways are lit evenly at night instead of in spots.
+
 ## [0.30.0] - 2026-12-25
 
 ### Added
