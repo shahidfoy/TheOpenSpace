@@ -711,6 +711,43 @@ export class Railways {
       const mo = side ? (lo + hi) / 2 : own * 2.4;
       stations.push({ x: q.x + n[0] * mo, z: q.z + n[1] * mo, lx: st.x, lz: st.z, y: py[m], name: st.name, en: st.en, underground: false, T, s: s0, rail: [q.x, q.z], at: [t.x + q.x / S, t.y + q.z / S, S], info: null, boards: mine ? [mine] : [] });
     };
+    // the stretches of a track [from, to] (m along it) where a street crosses it at grade, with its pavements: no platform there
+    const crossedAt = (T) => {
+      if (T.over) return T.over;
+      const out = T.over = [], P = T.P;
+      for (const L of lines) {
+        if (!CAR.has(L.cls) || L.bridge || L.tunnel) continue;
+        const Q = L.pts, pave = Math.max(0, ...(L.street || []).map((q) => (q.open ? 0 : q.w || 0)));
+        for (let k = 0; k + 3 < Q.length; k += 2) {
+          const ax = Q[k], az = Q[k + 1], ex = Q[k + 2] - ax, ez = Q[k + 3] - az, l = Math.hypot(ex, ez); if (l < 1e-3) continue;
+          for (let i = 0; i + 1 < P.length; i++) {
+            const p = P[i], fx = P[i + 1].x - p.x, fz = P[i + 1].z - p.z, m = Math.hypot(fx, fz), den = ex * fz - ez * fx; if (Math.abs(den) < 1e-6) continue;
+            const v = ((p.x - ax) * fz - (p.z - az) * fx) / den, u = ((p.x - ax) * ez - (p.z - az) * ex) / den; if (v < 0 || v > 1 || u < 0 || u > 1) continue;
+            const r = L.riseY, y = gnd(p.x + fx * u, p.z + fz * u) + (r ? r[k / 2] + (r[k / 2 + 1] - r[k / 2]) * v : 0);
+            if (Math.abs(y - T.y[i]) > 2) continue; // (over it or under it)
+            const sin = Math.max(0.3, Math.abs(den) / (l * m)), w = (L.hw + pave + 1 + 5.05 * Math.sqrt(1 - sin * sin)) / sin, s = p.s + m * u;
+            out.push([s - w, s + w]);
+          }
+        }
+      }
+      return out;
+    };
+    // a platform's stretch of track round its point c, half long to either side while ok(i): not over a street, and what
+    // that takes off one end the other gets. Where the station's point lies by the street: the longer of its two sides
+    const platSpan = (T, c, half, ok = () => true) => {
+      const P = T.P, over = crossedAt(T), clear = (i) => !over.some(([u, v]) => P[i].s > u && P[i].s < v), from = [];
+      if (clear(c)) from.push(c); else for (const d of [-1, 1]) { let i = c; while (P[i] && !clear(i)) i += d; if (P[i] && Math.abs(P[i].s - P[c].s) < 60) from.push(i); }
+      let best = null;
+      for (const b of from) {
+        if (!ok(b)) continue;
+        let i0 = b, i1 = b, cut0 = false, cut1 = false;
+        const down = (to) => { while (i0 > 0 && P[c].s - P[i0].s < to && ok(i0 - 1)) { if (!clear(i0 - 1)) { cut0 = true; break; } i0--; } }, up = (to) => { while (i1 < P.length - 1 && P[i1].s - P[c].s < to && ok(i1 + 1)) { if (!clear(i1 + 1)) { cut1 = true; break; } i1++; } };
+        down(half); up(half);
+        if (cut1 && !cut0) down(2 * half - (P[i1].s - P[c].s)); else if (cut0 && !cut1) up(2 * half - (P[c].s - P[i0].s));
+        if (!best || P[i1].s - P[i0].s > P[best[1]].s - P[best[0]].s) best = [i0, i1, cut0 || cut1 || b !== c];
+      }
+      return best;
+    };
     // the platforms of a surface station: along each track of the bundle the station's own (hit) lies in, on the side
     // with the room for one: half the space to the next track (the two halves make an island), or out past the last.
     // A track hemmed in on both sides is a through track: none.
@@ -742,12 +779,11 @@ export class Railways {
         const need = zone && inTube(zone.x(P[B.i].x), zone.s(P[B.i].z)) ? 10.2 : 5.4;
         let best = null;
         for (const sd of [1, -1]) {
-          let i0 = B.i, i1 = B.i, least = room(B.i, sd);
-          if (least < need) continue;
-          for (let r; i0 > 0 && P[B.i].s - P[i0].s < half && (r = room(i0 - 1, sd)) >= need; i0--) least = Math.min(least, r);
-          for (let r; i1 < P.length - 1 && P[i1].s - P[B.i].s < half && (r = room(i1 + 1, sd)) >= need; i1++) least = Math.min(least, r);
+          const span = platSpan(B.T, B.i, half, (i) => room(i, sd) >= need); if (!span) continue;
+          const [i0, i1, cut] = span; let least = Infinity;
+          for (let i = i0; i <= i1; i++) least = Math.min(least, room(i, sd));
           const len = P[i1].s - P[i0].s, o1 = Math.min(5.05, least / 2 + 0.1), score = len + o1 * 10 + (least < 30 ? 40 : 0);
-          if (len >= 60 && (!best || score > best.score)) best = { T: B.T, c: B.i, i0, i1, side: sd, o1, score };
+          if (len >= (cut ? 40 : 60) && (!best || score > best.score)) best = { T: B.T, c: B.i, i0, i1, side: sd, o1, score };
         }
         if (!best || out.some((J) => Math.abs(J.o - B.o) < 0.6)) continue; // (or drawn twice over in the map)
         best.o = B.o;
@@ -860,9 +896,11 @@ export class Railways {
       if (i0 == null) {
         const len = Math.min(underground ? 200 : 220, Math.max(60, (info?.cars || 8) * (info?.carLen || 20) + 10));
         // the platform along the track, centred on the point nearest the station
-        i0 = i1 = c;
-        while (i0 > 0 && P[c].s - P[i0].s < len / 2) i0--;
-        while (i1 < P.length - 1 && P[i1].s - P[c].s < len / 2) i1++;
+        if (underground) {
+          i0 = i1 = c;
+          while (i0 > 0 && P[c].s - P[i0].s < len / 2) i0--;
+          while (i1 < P.length - 1 && P[i1].s - P[c].s < len / 2) i1++;
+        } else { const span = platSpan(T, c, len / 2); if (!span || P[span[1]].s - P[span[0]].s < 30 && span[2]) continue; [i0, i1] = span; }
       }
       const sub = P.slice(i0, i1 + 1), sn = N.slice(i0, i1 + 1), sy = T.y.slice(i0, i1 + 1);
       if (sub.length < 3) continue;

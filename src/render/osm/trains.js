@@ -648,6 +648,7 @@ export class Trains {
     R.acc = (R.acc || 0) + (acc - (R.acc || 0)) * Math.min(1, dt * 3);
     R.v = Math.max(togo > 0.4 ? 0.35 : 0, R.v + R.acc * dt);
     if (want < R.v && R.v < 5) R.v = Math.max(want, R.v - 1.25 * dt, togo > 0.4 ? 0.2 : 0); // (the last metres on the curve itself: no lag, no jolt)
+    if (R.haz < Infinity) { const v = Math.sqrt(5.2 * Math.max(0, R.haz - 1)); if (R.v > v) { R.v = Math.max(v, R.prevV - 4.5 * dt); R.acc = 0; } } // (a car on a level crossing ahead: levelCrossing.js)
     R.s += R.dir * Math.min(R.v * dt, Math.max(0, togo));
     // past the end of this piece onto the next
     if (R.ahead && (end - R.s) * R.dir < 1) {

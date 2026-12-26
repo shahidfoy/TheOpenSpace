@@ -816,7 +816,7 @@ export class StreetLife {
       // on the road, facing along it (or not at all, where another stands)
       this.route(c, 0, W);
       c.pos.set(W.x, this.view.groundAtXZ(W.x, W.z) + (this.where(c, A).rise || 0), W.z); c.yaw = Math.atan2(W.dx, -W.dz);
-      if (F.blocked(c, W.x, W.z, c.yaw, live)) this.park(c);
+      if (F.blocked(c, W.x, W.z, c.yaw, live) || this.osm.rail?.crossings?.by(W.x, W.z, 6)) this.park(c);
       else { c.fresh = false; c.placed = true; }
     }
     F.update(dt, live = live.filter((c) => c.live));
@@ -832,9 +832,13 @@ export class StreetLife {
       // a red light ahead: the stop line is a car standing still
       // (none on an expressway or up on a deck: those are the street's, under it)
       const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z), 1.5) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed, c.queue - c.len, c.stood, c.len);
-      if (sd < 80) F.hold(c, sd - 1.2, 0, 'light');
-      const LC = this.osm.rail?.crossings, xd = LC?.near.length ? Math.min(LC.stopAhead(c.pos.x, c.pos.z, c.yaw, c.len, c.pos.y), LC.noRoom(c, this.cars, sd)) : Infinity; // (a level crossing, shut, or with no room behind it)
+      // (a level crossing, shut or with no room behind it; on the rails no light stops it, and one that can't get off them
+      // is gone once out of sight)
+      const LC = this.osm.rail?.crossings, xd = LC?.near.length ? LC.gate(c, live, sd, F) : ((c.onX = null), Infinity);
       if (xd < 80) F.hold(c, xd, 0, 'light');
+      c.railT = c.onX ? (c.railT || 0) + (c.speed < 0.5 ? dt : 0) : 0;
+      if (c.railT > (c.onX?.on ? 3 : 10) && !this.seen(c.pos.x, c.pos.y, c.pos.z)) { this.park(c); continue; }
+      if (sd < 80 && !(c.onX && sd - 1.2 < c.outX)) F.hold(c, sd - 1.2, 0, 'light');
       // ---- the way ahead: how fast the bends let us go, and the end of a dead end
       c.stood = c.speed < 0.3 ? (c.stood || 0) + dt : c.speed > 2 ? 0 : c.stood || 0;
       const T = c.T, turnAt = T.turnAt, turn = T.turn;

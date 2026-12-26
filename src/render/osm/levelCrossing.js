@@ -40,10 +40,20 @@ export class LevelCrossings {
     this.t += dt;
     const M = this._m ||= new THREE.Matrix4(), X3 = this._x ||= new THREE.Vector3(), Y3 = this._y ||= new THREE.Vector3(), Z3 = this._z ||= new THREE.Vector3(), col = this._c ||= new THREE.Color();
     let a = 0, b = 0, ring = Infinity;
+    // a car still on the rails: the train brakes, and waits before the crossing (trains.js run: R.haz, how far on)
+    for (const R of trains.list) R.haz = Infinity;
+    for (const X of L) if (this.held(X)) for (const R of trains.list) {
+      if (R.T.tunnel || R.dwell > 0) continue;
+      let at = Infinity;
+      for (const q of this.ahead(R, trains)) { const d = Math.hypot(q[0] - X.sx, q[2] - X.sz); if (d < 24 && Math.abs(q[1] - X.y0 - X.y) < 4) { at = q[3] + d; break; } }
+      at -= R.v * (this.t - R.wayT) + X.hw * 1.5 + 5;
+      if (at > -4 && at < (R.v * R.v) / 5.2 + 20) { R.haz = Math.min(R.haz, at); R.hazX = X; }
+    }
     for (const X of L) {
       let on = false; X.on ??= false;
       for (const R of trains.list) {
         if (R.T.tunnel) continue;
+        if (R.haz < Infinity && R.hazX === X) { on = true; break; } // (waiting for it to clear)
         const K = R.g.children, n = K.length; let least = Infinity;
         for (const m of K) { const d = Math.hypot(m.position.x - X.sx, m.position.z - X.sz); if (d < least) least = d; }
         if (least < X.r + R.look.len / 2 + 3) { on = true; break; }
@@ -85,30 +95,49 @@ export class LevelCrossings {
     }
     return W;
   }
-  // how far on is the line where a car at (x, z), heading yaw, waits: Infinity, none. (Past the line it clears the rails)
-  // (y: how high it is; a road's bridge over the crossing is not held by it)
-  stopAhead(x, z, yaw, len, y) {
-    const fx = Math.sin(yaw), fz = -Math.cos(yaw); let best = Infinity;
+  // how far on car c waits at a line before a crossing: Infinity, nowhere. It stops there while the crossing is shut, and while
+  // the way it is about to drive (its own plan, round the corner behind the rails too: TrafficFlow) has no room for all of it on
+  // the far side: a car there, or a red light's line (light: how far on). Once in (c.onX) it drives on out, c.outX m
+  gate(c, cars, light, flow) {
+    c.onX = null; c.outX = 0;
+    const P = c.P, n = c.n; let best = Infinity;
+    if (!P || !(n >= 0)) return best;
     for (const X of this.near) {
-      if ((!X.on && X.k < 0.25) || Math.abs(X.y0 + X.y - y) > 3) continue;
-      const rx = X.sx - x, rz = X.sz - z, al = rx * fx + rz * fz; if (al < 0 || al > 90 || Math.abs(rz * fx - rx * fz) > X.hw + 4) continue;
-      for (const q of X.posts) { if (q.TX * fx + q.TZ * fz > -0.7) continue; const d = (q.X - x) * fx + (q.Z - z) * fz - len / 2 - 1.2; if (d > -1.5 && d < best) best = Math.max(0, d); }
+      if (Math.abs(X.sx - c.pos.x) > 80 || Math.abs(X.sz - c.pos.z) > 80 || Math.abs(X.y0 + X.y - c.pos.y) > 3) continue;
+      const q = X.posts[0], shut = X.on || X.k > 0.25;
+      const deep = (i) => { // (how far its body is in past the barrier's line, < 0: outside)
+        const o = i * 4, rx = P[o] - X.sx, rz = P[o + 1] - X.sz, f = Math.abs(P[o + 2] * q.TX + P[o + 3] * q.TZ);
+        if (Math.abs(rx * q.NX + rz * q.NZ) > X.hw + 2.5) return -99;
+        return X.r + c.hl * f + c.hw * Math.sqrt(Math.max(0, 1 - f * f)) - Math.abs(rx * q.TX + rz * q.TZ);
+      };
+      let i = 0, d = deep(0), e = 0;
+      if (d > 0.5) {
+        if (shut && d < 1.8 && c.speed < 2 && n > 0 && deep(1) > d) { best = 0; continue; } // (only its nose is past the barrier: it stays there)
+        c.onX = X;
+      } else {
+        for (i = 1; i <= n; i++) { const g = deep(i); if (g > 0.5) { e = (i - 1 + (d > -20 ? Math.max(0, 0.5 - d) / (g - d) : 0)) * c.ds; break; } d = g; }
+        if (i > n) continue;
+      }
+      let k = i; while (k < n && deep(k) > -0.3) k++;
+      const out = k * c.ds;
+      if (c.onX === X) { c.outX = out; continue; }
+      const gap = Math.max(0, e - 1.7);
+      if (c.speed * c.speed > 12 * (gap + 0.6)) continue; // (too late to stop: on over it, there is time)
+      if (!shut && !(light > e && light - 1.2 < out) && !cars.some((o) => o !== c && o.live && !o.fresh && Math.abs(o.pos.y - c.pos.y) < 3
+        && flow.reach(c, o.pos.x, o.pos.z, Math.sin(o.yaw), -Math.cos(o.yaw), o.len / 2, (o.width || 1.8) / 2, 0.1) < out + 1)) continue;
+      best = Math.min(best, gap);
     }
     return best;
   }
-  // the same line for car c while the crossing is open but there is no room for it on the far side: cars standing there, or
-  // a red light's line (light: how far on). Nobody waits on the rails
-  noRoom(c, cars, light) {
-    const { x, y, z } = c.pos, fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw); let best = Infinity;
-    for (const X of this.near) {
-      if (Math.abs(X.y0 + X.y - y) > 3) continue;
-      const al = (X.sx - x) * fx + (X.sz - z) * fz; if (al < 0 || al > 45 || Math.abs((X.sz - z) * fx - (X.sx - x) * fz) > X.hw + 4) continue;
-      let d = Infinity; for (const q of X.posts) if (q.TX * fx + q.TZ * fz < -0.7) d = Math.min(d, (q.X - x) * fx + (q.Z - z) * fz - c.len / 2 - 1.2);
-      if (d < -1.5 || d === Infinity) continue;
-      const far = al + X.r + c.len + 2; // (to the back of whatever stands beyond)
-      if ((light > d + 3 && light < al + X.r + c.len / 2 + 2) || cars.some((o) => { if (o === c || o.speed > 2 || Math.abs(o.pos.y - y) > 3) return false; const ox = o.pos.x - x, oz = o.pos.z - z, a = ox * fx + oz * fz; return a > al - X.r && a - o.len / 2 < far && Math.abs(oz * fx - ox * fz) < 2.6 && Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz > 0.3; })) best = Math.min(best, Math.max(0, d));
-    }
-    return best;
+  // is (x, z) on a crossing or within m of its barriers? (no car appears there)
+  by(x, z, m) { return this.near.some((X) => Math.hypot(x - X.sx, z - X.sz) < X.r + m); }
+  // a car on the rails, a car of the street's or yours?
+  held(X) {
+    const v = this.layer.view, D = v.drive?.active ? v.drive.car : null;
+    if (v.life?.cars.some((c) => c.live && !c.fresh && c.onX === X)) return true;
+    if (!D || Math.abs(D.pos.y - X.y0 - X.y) > 3) return false;
+    const q = X.posts[0], rx = D.pos.x - X.sx, rz = D.pos.z - X.sz;
+    return Math.abs(rx * q.TX + rz * q.TZ) < X.r && Math.abs(rx * q.NX + rz * q.NZ) < X.hw + 3;
   }
   // is (x, z) between the barriers? (nobody stands about there)
   onRails(x, z) {
