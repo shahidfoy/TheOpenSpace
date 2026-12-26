@@ -81,7 +81,9 @@ export function uploads(renderer) {
     renderer.compileAsync(stage.scene, stage.cam).then(() => { stage.ready = true; }); // (asked of it before that, the card kept the page waiting: 1.7 s)
     renderer.setRenderTarget(was);
   };
-  U.unseen = (root) => { if (!stage) setStage(); root.traverse((o) => { if (o.isMesh && o.geometry && !o.isInstancedMesh && holds(o.geometry)) unseen.push(o.geometry); }); };
+  U.unseen = (root) => { if (!stage) setStage(); root.traverse((o) => { if (o.isMesh && o.geometry && !o.isInstancedMesh && holds(o.geometry) && !unseen.includes(o.geometry)) { unseen.push(o.geometry); o.geometry.addEventListener('dispose', gone); } }); };
+  // (taken down while it waited its turn: a part of it had gone and been let go, and could never be sent again)
+  const gone = (e) => { const i = unseen.indexOf(e.target); if (i >= 0) { unseen.splice(i, 1); if (!i) tries = 0; } };
   const held = (a) => a.isBufferAttribute && a.array && a.onUploadCallback === freeing;
   const holds = (g) => (g.index && held(g.index)) || Object.values(g.attributes).some(held);
   let tries = 0;
@@ -96,7 +98,7 @@ export function uploads(renderer) {
     stage.mesh.geometry = g; g.setDrawRange(0, 0);
     renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(stage.to);
-    renderer.render(stage.scene, stage.cam);
+    try { renderer.render(stage.scene, stage.cam); } catch (e) { tries = 1e9; console.warn('a shape could not be sent ahead', e); }
     renderer.setRenderTarget(was);
     renderer.shadowMap.autoUpdate = auto;
     stage.mesh.geometry = NONE; g.setDrawRange(start, count);
