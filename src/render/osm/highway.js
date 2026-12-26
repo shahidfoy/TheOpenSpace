@@ -174,7 +174,9 @@ export class Highways {
         // (no room for a lane beside a greater road that lies a little higher or lower: that one gives up some of its
         // width there, down to two narrow lanes, and the lane is laid to the far side of its own line, which stays in it)
         const by = Math.max(0, Math.min(1, STOREY + 1.6 - off)), low = Math.min(1, (off - SAME) / 0.5), wide = less ? wq : E.w, at = !q.st && !o.st && (less || more) && sd * t > 0.6 ? wide - Math.max(0, wide - Math.max(6.4 - wide, sd * t - 1.2)) * by * low : wide;
-        if (!more) apart.push([sd, less ? sd * t - at - 0.2 : (near + mine) / 2 - 0.2, less && !q.st ? by : 0, low]); else if (at < wide - 0.01) yields.push([sd, at]);
+        // (wedge: it climbs out of that road's surface here, and its edge comes in from there. Else the lane keeps its line all along)
+        const wedge = Math.min(d, o.total - d, Math.abs(t) / Math.sqrt(Math.max(1e-4, 1 - c * c))) > LANE * TAPER;
+        if (!more) apart.push([sd, less ? sd * t - at - 0.2 : (near + mine) / 2 - 0.2, less && !q.st ? by : 0, low, wedge]); else if (at < wide - 0.01) yields.push([sd, at]);
         continue;
       }
       // (a ramp that climbs out of the road it still lies in: it rises from that one's surface as a wedge. Cut off along
@@ -200,12 +202,12 @@ export class Highways {
         }
       }
     }
-    for (const [sd, v, by, low] of apart) {
+    for (const [sd, v, by, low, wedge = true] of apart) {
       const mine = sd > 0 ? E.hi : -E.lo, back = sd > 0 ? -E.lo : E.hi; if (v >= mine) continue;
       if (by) { // (as far to the other side as there is room: to the next road there, or halfway to its like)
         let room = Math.max(4.4, 4.4 - v);
         for (const [q, t, dq, c] of this.across(o, d).values()) if (t * sd < -0.4 && !o.next?.has(q) && Math.abs(this.rise(q, dq) - h) < STOREY) room = Math.min(room, q.link === o.link && !q.st ? Math.abs(t) / 2 : Math.abs(t) - this.half(q, dq) / Math.abs(c) - 0.2);
-        const want = v + Math.max(0, 1 - v) * low, u = mine + (Math.min(mine, want) - mine) * by, b = Math.max(Math.min(back, Math.max(room, 1.8)), Math.min(room, 4.4 - u));
+        const want = wedge ? v + Math.max(0, 1 - v) * low : Math.max(v, 1.8 - 0.8 * low), u = mine + (Math.min(mine, want) - mine) * by, b = Math.max(Math.min(back, Math.max(room, 1.8)), Math.min(room, 4.4 - u));
         if (sd > 0) { E.hi = u; E.lo = -b; } else { E.lo = -u; E.hi = b; }
         continue;
       }

@@ -55,8 +55,8 @@ export function makeRoom(roads, flat, H, fixed) {
     // (pass: it comes out from under that road's middle first, and climbs to its side after)
     r.K.forEach((c, i) => { c.mid = !c.ease && Math.abs(D[i]) > 1.2 ? Math.sign(D[i]) : 0; });
     r.ask = joins ? (r.K.some((c) => c.mid) ? ['same', 'pass', 'near'] : ['same', 'near']) : way ? [...(same < over ? ['same', 'over'] : ['over', 'same']), 'pass'] : ['over', 'same'];
-    // (a street and a highway never share a surface: apart or, where they run on into each other, as they were)
-    if (!r.q ? r.o.main && !r.o.ramp : !(r.o.main || r.o.ramp) !== !(r.q.main || r.q.ramp)) { if (joins && way) { r.mode = null; r.keep = 0; continue; } r.ask = ['over']; }
+    // (a street and a highway never share a surface: apart where they cross, and along one another as they were)
+    if (!r.q || !(r.o.main || r.o.ramp) !== !(r.q.main || r.q.ramp)) { if (way) { r.mode = null; r.keep = 0; continue; } r.ask = ['over']; }
     r.keep = FREE; tight.push(r);
   }
   const bound = [], bind = (h) => { const got = new Set(); for (const r of runs) if (r.q && r.K.some((c) => { const d = dy(h, c), y = h[c.a] + (h[c.b] - h[c.a]) * c.t; return Math.min(y, y - d) > 0.3 && Math.abs(d) < 8; })) { const k = r.o.o.fi + ':' + r.o.o.li + ' ' + r.q.o.fi + ':' + r.q.o.li; if (!got.has(k)) { got.add(k); bound.push([r.o.o, r.q.o]); } } return bound; };
