@@ -12,7 +12,7 @@ import * as THREE from 'three';
 const NONE = [], kind = (o) => (o.isBatchedMesh ? 3 : o.isInstancedMesh ? 2 : o.isSkinnedMesh ? 1 : 0), _m = new THREE.Matrix4(), _f = new THREE.Frustum();
 
 // a mesh's sphere in the world, worked out again only when it moved or took another shape
-function inView(o) {
+export function ballOf(o) {
   const g = o.geometry, e = o.matrixWorld.elements;
   let c = o._ball;
   if (!c) {
@@ -29,13 +29,14 @@ function inView(o) {
     c.g = g; for (let i = 0; i < 16; i++) m[i] = e[i];
     c.s.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
   }
-  return _f.intersectsSphere(c.s);
+  return c.s;
 }
+const inView = (o) => _f.intersectsSphere(ballOf(o));
 
 export function flatScene(renderer, scene) {
   const seen = [], cast = [], bare = []; // (bare: things with children of their own, childless for the moment)
-  let real = null, depth = 0;
-  const F = { on: true, seen, cast };
+  let real = null, depth = 0, frame = 0;
+  const F = { on: true, many: true, seen, cast };
   const walk = (list) => {
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
@@ -43,6 +44,14 @@ export function flatScene(renderer, scene) {
       const kids = o.children;
       // (these three sees to itself, with all that is in them)
       if (o.isLOD || (o.isGroup && o.renderOrder !== 0)) { seen.push(o); cast.push(o); continue; }
+      // (a square of a tile: the ones of one kind in one go, by the mesh that stands in for them: meshCells.js)
+      const M = o._many;
+      if (M && F.many && o.material === M.material && !kids.length) {
+        if (M._frame !== frame) { M._frame = frame; M._live.length = M._cast.length = 0; M.matrixWorld.copy(o.matrixWorld); M.receiveShadow = o.receiveShadow; M.renderOrder = o.renderOrder; }
+        if (inView(o) && M._live.push(o) === 1) seen.push(M);
+        if (o.castShadow && M._cast.push(o) === 1) cast.push(M);
+        continue;
+      }
       if (o.isMesh) {
         if (o.castShadow) cast.push(o);
         if (!o.frustumCulled || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || inView(o)) seen.push(o);
@@ -63,6 +72,7 @@ export function flatScene(renderer, scene) {
   F.begin = (camera) => {
     if (!F.on || depth !== 1 || real) return; // (a picture within the picture goes through the tree itself)
     _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
+    frame++;
     walk(scene.children);
     for (let i = 0; i < bare.length; i += 2) bare[i].children = NONE;
     // (all the shadows are drawn with one material: like after like, or its shader is looked up anew at every change)

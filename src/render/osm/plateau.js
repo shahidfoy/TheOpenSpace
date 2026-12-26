@@ -710,7 +710,7 @@ export class Plateau {
       // of the sun's near shadows, is not drawn with the rest; further off the whole chunk is one draw)
       if (M.kind === 'bldg' || M.kind === 'prop') {
         const cells = cellMeshes(geo, mat, 3, 5), whole = [];
-        if (!M.far?.length) whole.push(joinCells(cells)); // (its index is shared: first, while the arrays are still here)
+        const one = joinCells(cells); if (!M.far?.length) whole.push(one); // (its index is shared: first, while the arrays are still here)
         for (const q of [...cells, ...whole]) { q.receiveShadow = q.castShadow = true; gpuOnly(q.geometry); z.group.add(q); C.casters.push(q); }
         if (M.far?.length) whole.push(this.plainer(z, C, geo, M.far, mat));
         for (const q of whole) q.visible = false;

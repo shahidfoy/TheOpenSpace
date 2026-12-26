@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, lineOfTrack, loadLines } from './railLines.js';
-import { cellSteps, freeArray } from './meshCells.js';
+import { cellSteps, freeArray, joinCells } from './meshCells.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
 import { plateauAt } from '../../data/plateau.js';
 import { onJr } from '../../data/shibuyaRail.js';
@@ -1150,7 +1150,8 @@ export class Railways {
       if (track.includes(o)) { g.remove(o); o.geometry.dispose(); }
       // (only the GPU reads these, but for what the ride's outside camera casts rays at: a ray's hit reads both)
       if (!o.userData.railSolid) for (const k of ['normal', 'uv', 'aPaint']) o.geometry.attributes[k]?.onUpload(freeArray);
-      for (const m of yield* cellSteps(o.geometry, o.material, 5, 5)) {
+      const squares = yield* cellSteps(o.geometry, o.material, 5, 5);
+      for (const m of squares) {
         const [x, z, r] = m.userData.cell, A = m.geometry.attributes.position.array, I = m.geometry.index.array;
         let under = true;
         for (let k = 0; under && k < I.length; k += Math.max(1, Math.floor(I.length / 60))) { const v = I[k] * 3; if (A[v + 1] > gnd(A[v], A[v + 2]) - 1.5) under = false; }
@@ -1159,6 +1160,7 @@ export class Railways {
         g.add(m);
         (this.cells ||= []).push([m, g]);
       }
+      if (squares.length > 1) joinCells(squares, o.userData.railSolid); // (one index for them all: drawn in one go)
     }
     for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
     t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };

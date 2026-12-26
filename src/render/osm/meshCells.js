@@ -65,11 +65,26 @@ function byKind(I, F) {
   return n;
 }
 
+// THE CELLS YOU SEE, IN ONE GO. Since joined they are all stretches of one index over the same points, so one call can draw
+// however many of them are in view: this is the mesh that stands in for them while a picture is drawn (flatScene.js puts
+// it in their place, patient.js draws it). It is never in the scene itself.
+function many(cells, index, mats, grouped) {
+  const first = cells[0], geo = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(first.geometry.attributes)) geo.setAttribute(name, a);
+  geo.setIndex(index); geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
+  if (grouped) for (let q = 0; q < mats; q++) geo.addGroup(0, index.count, q);
+  const M = new THREE.Mesh(geo, first.material);
+  M.name = 'cells'; M.frustumCulled = false; M.matrixAutoUpdate = M.matrixWorldAutoUpdate = false; M.castShadow = true;
+  M._live = []; M._cast = []; M._frame = -1;
+  first.geometry.addEventListener('dispose', () => geo.dispose());
+  for (const m of cells) m._many = M;
+}
 // THE SAME CELLS AS ONE, FOR AFAR. Two dozen tiles of 25 squares each are hundreds of meshes to place, test and draw,
 // and the squares only pay for themselves near you. This puts the cells' triangles one after another in a single index
 // (the cells keep drawing their own stretch of it) and returns one more mesh that draws the lot, for when the tile is
 // far away: show either the cells or this one. Its triangles go by material, so it takes one draw for each.
-export function joinCells(cells) {
+// (keep: the index stays with the page, for rays to be cast at it)
+export function joinCells(cells, keep = false) {
   const first = cells[0].geometry, grouped = first.groups.length > 0;
   // (a square cut open for a station draws only the start of its index: hallCut.js)
   const drawn = (g) => Math.min(g.index.count, g.drawRange.count);
@@ -100,7 +115,8 @@ export function joinCells(cells) {
     if (grouped) g.groups = groups[i]; else if (groups[i].length) g.setDrawRange(groups[i][0].start, groups[i][0].count);
     m.userData.joined = true;
   });
-  index.onUpload(freeArray);
+  if (!keep) index.onUpload(freeArray);
+  many(cells, index, mats, grouped);
   const all = new THREE.Mesh(geo, cells[0].material);
   all.receiveShadow = cells[0].receiveShadow; all.renderOrder = cells[0].renderOrder; all.visible = false;
   all.userData.whole = true; all.userData.cellOf = cells[0];

@@ -14,6 +14,7 @@
 // A material may also be made of several (material.userData.parts), each drawing its own share of the same mesh
 // (shading/facade.js: one shader for all kinds of building took thirty seconds to make, four small ones take four).
 import * as THREE from 'three';
+import { ballOf } from './flatScene.js';
 
 const WAIT = new Error('a shader is not ready'); // (one for all, thrown and caught here: a new one each time costs a stack trace)
 const kindOf = (o) => (o.isBatchedMesh ? 'b' : o.isInstancedMesh ? (o.instanceColor ? 'ic' : 'i') : o.isSkinnedMesh ? 's' : 'm') + (o.morphTargetInfluences ? 'm' : '');
@@ -54,6 +55,40 @@ export function patient(renderer, sending) {
   };
   const leaveOut = (m, M, o) => { M.rank ??= rankOf(m, o); if (!shadow) P.left.add(m); };
 
+  // LIKE AFTER LIKE. three draws things in the order of their materials' numbers, so two that share a shader took turns with
+  // others, and the shader, with all its lights, was set up anew three hundred times a frame: here all of one shader go
+  // together. (_pk: the shader a material was last drawn with)
+  renderer.setOpaqueSort((a, b) => {
+    if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder;
+    if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
+    const m = a.material, n = b.material;
+    if (m !== n) return (P.sorted && (m._pk || 0) - (n._pk || 0)) || m.id - n.id;
+    return a.materialVariant - b.materialVariant || a.z - b.z || a.id - b.id;
+  });
+  // ONCE IS ENOUGH. Most of what a street material tells its shader is the same for all of them (the hour, the haze, the wet:
+  // one and the same object in each), yet all of it was gone through at every change of material. Within one picture it is
+  // told once to each shader; after that only what is the material's own, and its textures, whose places are given out anew.
+  P.sorted = P.once = true;
+  let pass = 1;
+  const SAMPLER = new Set([0x8b5e, 0x8b5f, 0x8b60, 0x8b62, 0x8dc1, 0x8dc4, 0x8dc5, 0x8dca, 0x8dcb, 0x8dcc, 0x8dcf, 0x8dd2, 0x8dd3, 0x8dd4, 0x8dd7]);
+  const trim = (M) => {
+    const p = M.currentProgram, U = M.uniforms, full = M.uniformsList;
+    if (!p || !U || !full) return;
+    if (M._full !== full && M._slim !== full) { M._full = full; M._slim = null; M._of = p; }
+    let C = p.common;
+    if (!C) { // (this shader's first material: all of it counts as shared until another one says otherwise)
+      C = p.common = { ver: 1, of: new Map(), n: 0 };
+      for (const u of M._full) if (u.type === undefined || !SAMPLER.has(u.type)) if (!u.seq) C.of.set(u.id, U[u.id]);
+    }
+    if (M._in !== C || M._mU !== U) {
+      M._in = C; M._mU = U;
+      for (const [k, v] of C.of) if (U[k] !== v) { C.of.delete(k); C.ver++; }
+      if (++C.n > 1) C.ver++;
+    }
+    if (M._ver !== C.ver || !M._slim) { M._ver = C.ver; M._slim = C.n > 1 && C.of.size ? M._full.filter((u) => !C.of.has(u.id)) : M._full; }
+    p.told = pass;
+  };
+
   function one(camera, scene, geometry, material, object, group) {
     const M = props.get(material), had = M.currentProgram;
     if (M.next) { // (a newer one was on its way)
@@ -78,7 +113,13 @@ export function patient(renderer, sending) {
     }
     const n = P.begun, t = performance.now(), fresh = !M.currentProgram?.used;
     now = M; kind = kindOf(object);
-    try { draw(camera, scene, geometry, material, object, group); if (M.currentProgram) M.currentProgram.used = true; }
+    const q = M.currentProgram;
+    if (M._slim && M.uniformsList) M.uniformsList = P.once && q === M._of && q.told === pass && M._ver === q.common.ver ? M._slim : M._full;
+    try {
+      draw(camera, scene, geometry, material, object, group);
+      const p = M.currentProgram;
+      if (p) { p.used = true; if (material._pk !== p.id) material._pk = p.id; if (P.once && !shadow) trim(M); }
+    }
     catch (e) {
       if (e !== WAIT) { if (!M.odd) return void (now = null, M.odd = true, console.error('draw', material.name, e)); now = null; return; }
       const next = M.currentProgram;
@@ -92,6 +133,44 @@ export function patient(renderer, sending) {
     if (M.owed) M.programVariants?.clear();
   }
 
+  // MANY STRETCHES IN ONE CALL (meshCells.js: the squares of a tile that are in view). three is told of one draw; the call it
+  // makes is turned into one with a list of stretches, on its way to the chip.
+  const gl = renderer.getContext(), oneCall = gl.drawElements.bind(gl), multi = gl.getExtension('WEBGL_multi_draw');
+  const run = { on: false, n: 0, sum: 0, starts: new Int32Array(256), counts: new Int32Array(256) };
+  gl.drawElements = (mode, count, type, offset) => {
+    if (!run.on) return oneCall(mode, count, type, offset);
+    if (run.n === 1) return oneCall(mode, run.counts[0], type, run.starts[0]);
+    if (multi) return multi.multiDrawElementsWEBGL(mode, run.counts, 0, type, run.starts, 0, run.n);
+    for (let i = 0; i < run.n; i++) oneCall(mode, run.counts[i], type, run.starts[i]);
+  };
+  const add = (start, count) => {
+    if (!(count > 0)) return;
+    const b = start * 4, k = run.n - 1; // (the index is of whole words: joinCells)
+    run.sum += count;
+    if (k >= 0 && run.starts[k] + run.counts[k] * 4 === b) { run.counts[k] += count; return; }
+    if (run.n === run.starts.length) for (const q of ['starts', 'counts']) { const a = new Int32Array(run.n * 2); a.set(run[q]); run[q] = a; }
+    run.starts[run.n] = b; run.counts[run.n++] = count;
+  };
+  // (the shadows' views each see other squares than you do)
+  const _f = new THREE.Frustum(), _m = new THREE.Matrix4(), some = { start: 0, count: 0, materialIndex: 0 };
+  let seenBy = null, seenAt = -1;
+  function manyOf(camera, scene, geometry, material, object, group, part = -1, shares = null) {
+    const cells = scene === null ? object._cast : object._live, q = group ? group.materialIndex : -1;
+    if (scene === null && (seenBy !== camera || seenAt !== P.frame)) { seenBy = camera; seenAt = P.frame; _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); }
+    run.n = run.sum = 0;
+    for (const c of cells) {
+      if (scene === null && !_f.intersectsSphere(ballOf(c))) continue;
+      const g = c.geometry;
+      if (part >= 0) {
+        const R = shares?.(g);
+        if (R) for (const s of R[part]) add(s.start, s.count); else add(g.drawRange.start, Math.min(g.drawRange.count, g.index.count));
+      } else if (q >= 0) { for (const s of g.groups) if (s.materialIndex === q) add(s.start, s.count); } else add(g.drawRange.start, Math.min(g.drawRange.count, g.index.count));
+    }
+    if (!run.n) return;
+    some.count = run.sum; run.on = true;
+    try { if (!P.on || !P.live.size || (scene !== null && !P.live.has(scene))) draw(camera, scene, geometry, material, object, some); else one(camera, scene, geometry, material, object, some); } finally { run.on = false; }
+  }
+
   // Things of one such material come one after another, and are drawn part by part, not thing by thing: every change of
   // part sends the chip all its settings again (a hundred city blocks in view made four hundred changes a frame)
   let held = [], spare = [];
@@ -100,6 +179,7 @@ export function patient(renderer, sending) {
     const H = held, parts = H[0].material.userData.parts;
     held = spare; spare = H;
     for (let i = 0; i < parts.length; i++) for (const h of H) {
+      if (h.object._live) { manyOf(h.camera, h.scene, h.geometry, parts[i], h.object, null, i, h.material.userData.shares); continue; }
       const R = h.shares;
       if (!R) one(h.camera, h.scene, h.geometry, parts[i], h.object, h.group);
       else for (const g of R[i]) one(h.camera, h.scene, h.geometry, parts[i], h.object, g);
@@ -107,7 +187,7 @@ export function patient(renderer, sending) {
     H.length = 0;
   };
   const aim = renderer.setRenderTarget;
-  renderer.setRenderTarget = function (...a) { flush(); return aim.apply(this, a); };
+  renderer.setRenderTarget = function (...a) { flush(); pass++; return aim.apply(this, a); };
   // (and at the end of a scene, whatever is still held: the last thing in it, which draws nothing itself)
   P.last = () => {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setDrawRange(0, 0);
@@ -121,12 +201,17 @@ export function patient(renderer, sending) {
     if (P.on && !sending.whole(geometry)) { if (scene !== null) P.unsent++; return; }
     if (!P.on || !P.live.size || (scene !== null && !P.live.has(scene))) {
       const parts = material.userData.parts;
+      if (object._live) { if (parts) parts.forEach((p, i) => manyOf(camera, scene, geometry, p, object, null, i, material.userData.shares)); else manyOf(camera, scene, geometry, material, object, group); return; }
       if (!parts) return draw(camera, scene, geometry, material, object, group);
       for (const p of parts) draw(camera, scene, geometry, p, object, group);
       return;
     }
     shadow = scene === null;
     const parts = material.userData.parts;
+    if (object._live) {
+      if (parts) held.push({ camera, scene, geometry, material, object, group, shares: null }); else manyOf(camera, scene, geometry, material, object, group);
+      return;
+    }
     if (!parts) return one(camera, scene, geometry, material, object, group);
     const R = material.userData.shares?.(geometry);
     if (!shadow && !material.transparent) { held.push({ camera, scene, geometry, material, object, group, shares: R }); return; }
