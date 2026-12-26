@@ -33,6 +33,7 @@ import { eden } from './sim/eden.js';
 import { paintShip } from './render/eden/livery.js';
 import { lean, setLean } from './render/lean.js';
 import { PixelBudget, Ease } from './render/pixelBudget.js';
+import { battery, choose, facts, measure, Tuner } from './render/hardware.js';
 import { patient } from './render/patient.js';
 import { uploads } from './render/uploads.js';
 import { guests } from './render/guestLights.js';
@@ -72,11 +73,22 @@ async function boot() {
 
   const labels = new CSS2DRenderer({ element: document.getElementById('labels') });
 
-  const savedQ = localStorage.getItem('openspace_quality');
+  // the quality: what you chose in the settings, or else what suits this computer (hardware.js), remembered under its
+  // graphics chip's name in this browser and nowhere else
+  const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const savedQ = read('openspace_quality'), seen = facts(renderer.getContext());
+  let known = null;
+  try { known = JSON.parse(read('openspace_auto')); } catch { /* (begun afresh) */ }
+  if (known?.chip !== seen.renderer) known = null;
+  let choice = choose(seen, known?.measured ?? null), tuner = new Tuner(known), changed = false; // (changed: something to be set when next a loading picture covers everything)
+  const remember = () => { try { localStorage.setItem('openspace_auto', JSON.stringify({ chip: seen.renderer, measured: known?.measured ?? null, ...tuner.saved })); } catch { /* (private window) */ } };
   const app = {
     state, renderer, mode: 'local', dev: params.has('dev'),
-    quality: QUALITY[savedQ] ? savedQ : (/Android|iPhone|iPad/i.test(navigator.userAgent) || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600) ? 'mobile' : 'ultra'),
+    quality: 'high', auto: !QUALITY[savedQ], hardware: choice.name, set: null, // (set: the quality's single settings)
   };
+  const pick = () => { const t = app.auto ? tuner.apply(choice) : { tier: app.quality, set: {} }; app.quality = t.tier; app.set = { ...QUALITY[t.tier], ...t.set }; };
+  if (!app.auto) app.quality = savedQ;
+  pick();
   setLean(app.quality);
   app.input = createInput(app);
 
@@ -111,7 +123,7 @@ async function boot() {
   function makeComposer() {
     for (const p of composer?.passes || []) p.dispose?.();
     composer?.dispose();
-    const q = QUALITY[app.quality];
+    const q = app.set;
     // (the passes work in two plain buffers; the scene has a target of its own, with the depth and the multisampling)
     composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
     renderPass = new ScenePass(q.msaa);
@@ -135,7 +147,7 @@ async function boot() {
   }
 
   // the post passes, for dev tools and the QA harness (read-only use: main sets their uniforms every frame)
-  app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; }, get target() { return QUALITY[app.quality].post ? composer.readBuffer : null; } }; // (target: what a shader is made ready for, null for the screen itself)
+  app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; }, get target() { return app.set.post ? composer.readBuffer : null; } }; // (target: what a shader is made ready for, null for the screen itself)
 
   // Adaptive resolution: hold ~55+ fps by trading pixel density, where that helps (pixelBudget.js)
   const budget = new PixelBudget(), ease = new Ease();
@@ -143,7 +155,7 @@ async function boot() {
   let pr = 1;
   const perf = { acc: 0, frames: 0, cool: 0, busy: 0 };
   function applySize() {
-    const w = innerWidth, h = innerHeight, q = QUALITY[app.quality];
+    const w = innerWidth, h = innerHeight, q = app.set;
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
     if (q.post) {
@@ -157,12 +169,12 @@ async function boot() {
     for (const cam of [app.localView.camera, app.mapView.camera, app.surfaceView.camera, app.earthView.camera, app.shipView.camera]) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
   }
   function resize() {
-    pr = Math.min(devicePixelRatio, QUALITY[app.quality].maxPR);
+    pr = Math.min(devicePixelRatio, app.set.maxPR);
     budget.reset();
     applySize();
   }
   function adapt(dt) {
-    const q = QUALITY[app.quality];
+    const q = app.set;
     perf.acc += dt; perf.frames++;
     if (perf.acc < 2 || document.hidden || photo.active) return;
     const fps = perf.frames / perf.acc, busy = perf.busy / perf.frames;
@@ -173,18 +185,44 @@ async function boot() {
     if (q.fps) app.ease = ease.next({ fps, busy, now, goal: q.fps, atLeast: pr <= (q.minPR || 0.7) + 0.01, atMost: pr >= Math.min(devicePixelRatio, q.maxPR) - 0.01 });
     perf.cool = now + b.wait;
     app.fps = fps;
+    const most = Math.min(devicePixelRatio, q.maxPR), calm = !dropLoader.active && !title.active && app.mode === 'earth';
+    if (app.auto && !q.fps && calm && tuner.next({ fps, busy, now, goal: 60, atLeast: pr <= (q.minPR || 0.7) + 0.01, atMost: pr >= most - 0.01 })) { pick(); settle(); remember(); }
   }
   addEventListener('resize', resize);
   tg?.onEvent?.('viewportChanged', resize);
 
-  app.setQuality = (q) => {
-    app.quality = q; setLean(q); ease.reset(); app.ease = 0;
-    try { localStorage.setItem('openspace_quality', q); } catch {}
+  // the small things that change without anyone seeing it: how many people and cars, how finely the contact shadows are read
+  const settle = () => { app.earthView.life?.setQuality(app.quality, app.set); };
+  const setAll = () => {
+    changed = false; setLean(app.quality); ease.reset(); app.ease = 0;
     app.surfaceView.applyQuality();
     app.earthView.applyQuality?.();
     makeComposer();
     resize();
   };
+  // q: a quality, held to from now on; or 'auto'
+  app.setQuality = (q) => {
+    app.auto = q === 'auto';
+    try { if (app.auto) localStorage.removeItem('openspace_quality'); else localStorage.setItem('openspace_quality', q); } catch {}
+    if (!app.auto) app.quality = q;
+    pick(); setAll();
+  };
+  // once the first picture is up: how fast this chip really is (a few milliseconds of it, once), and the battery
+  const study = async () => {
+    const was = JSON.stringify(tuner.apply(choice));
+    seen.battery = await battery();
+    if (!choice.sure) { // (a chip we have no name for: timed while nothing is being loaded)
+      const calm = () => !dropLoader.active && !document.hidden && app.sending.left === 0 && !app.shaders.missing && !app.earthView.osm?.building;
+      for (let i = 0; i < 40 && known?.measured == null; i++) {
+        if (calm()) known = { ...known, measured: await measure(THREE, renderer, calm) };
+        await new Promise((ok) => setTimeout(ok, 5000));
+      }
+      if (known?.measured != null) remember();
+    }
+    choice = choose(seen, known?.measured ?? null);
+    if (app.auto && JSON.stringify(tuner.apply(choice)) !== was) changed = true;
+  };
+  setTimeout(() => study().catch(() => {}), 6000);
 
   // Board your ship or step out in the exosuit; only possible at the station's berth.
   app.setCraft = (type) => {
@@ -386,7 +424,7 @@ async function boot() {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); app.save(); });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
-  let last = performance.now(), tickAcc = 0, saveAcc = 0, guestsOn = false, skip = 0;
+  let last = performance.now(), tickAcc = 0, saveAcc = 0, guestsOn = false, skip = 0, covered = false;
   function frame(now) {
     requestAnimationFrame(frame);
     const began = performance.now();
@@ -428,7 +466,10 @@ async function boot() {
     } else view.update(dt, app.input);
 
     dropLoader.update(dt, app);
-    const q = QUALITY[app.quality], unseen = (title.active && title.hold) || (dropLoader.covers && (skip = (skip + 1) % 4) !== 0); // (the start menu's still covers everything; and under a loading picture one frame in four is enough to send things to the GPU)
+    const cov = dropLoader.covers;
+    if (cov && !covered && app.auto) { if (tuner.load()) { changed = true; remember(); } if (changed) { pick(); setAll(); } }
+    covered = cov;
+    const q = app.set, unseen = (title.active && title.hold) || (dropLoader.covers && (skip = (skip + 1) % 4) !== 0); // (the start menu's still covers everything; and under a loading picture one frame in four is enough to send things to the GPU)
     // the photo is drawn at 2x (at least) whatever the adaptive resolution is doing: the world is frozen, one slow frame is fine
     const shotPr = photo.active && photo.shoot ? pr : 0;
     if (shotPr) { pr = Math.min(3, Math.max(2, devicePixelRatio), 4096 / innerWidth); applySize(); }
@@ -474,8 +515,8 @@ async function boot() {
       if (contact) {
         contact.enabled = !!street; mirror.enabled = wet > 0.25; // (no pass at all where it would show nothing)
         for (const p of [contact, mirror]) p.camera(view.camera);
-        contact.uniforms.uOn.value = 1; contact.uniforms.uTaps.value = app.quality === 'ultra' ? 12 : 8;
-        mirror.uniforms.uV2W.value.copy(view.camera.matrixWorld); mirror.uniforms.uSteps.value = app.quality === 'ultra' ? 24 : 16;
+        contact.uniforms.uOn.value = 1; contact.uniforms.uTaps.value = Math.min(app.quality === 'ultra' ? 12 : 8, app.set.taps ?? 99);
+        mirror.uniforms.uV2W.value.copy(view.camera.matrixWorld); mirror.uniforms.uSteps.value = Math.min(app.quality === 'ultra' ? 24 : 16, app.set.steps ?? 99);
       }
       // the street look: ink outlines and the punchy grade, eased in as you come down to the streets
       const sk = street ? 1 : 0;

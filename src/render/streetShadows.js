@@ -49,7 +49,7 @@ const _d = new THREE.Vector3(), _t = new THREE.Vector3(), _p = new THREE.Vector3
 const box = (h) => new THREE.OrthographicCamera(-h, h, h, -h, 1, 1 + DEEP);
 
 export class StreetShadow extends THREE.LightShadow {
-  constructor(quality, light) {
+  constructor(quality, light, k = 1) {
     super(box(SPAN / 2));
     this.light = light;
     this.near = box(SPAN / 2 / K);
@@ -62,11 +62,11 @@ export class StreetShadow extends THREE.LightShadow {
     this.all = true; this.wait = 0;
     this.bias = -0.00002;
     this.radius = -1.3;
-    this.setQuality(quality);
+    this.setQuality(quality, k);
   }
   // (returns nothing to redo: three makes the map again when it finds it gone)
-  setQuality(q) {
-    const s = q === 'mobile' || q === 'low' ? 1024 : 2048;
+  setQuality(q, k = 1) {
+    const s = Math.max(1024, Math.round((q === 'mobile' || q === 'low' ? 1024 : 2048) * k / 256) * 256);
     if (this.mapSize.x === s && this.every) return;
     this.mapSize.setScalar(s);
     this.normalBias = (SPAN / K / s) * 1.4;

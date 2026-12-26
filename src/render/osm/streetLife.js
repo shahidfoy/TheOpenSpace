@@ -81,7 +81,7 @@ export class StreetLife {
     this.maxCars = low ? 22 : 52; // (a Tokyo avenue is never empty: a steady stream in every lane)
     this.maxPeds = low ? 60 : 130;
     this.lodFar = 45;
-    this.setQuality(view.app?.quality);
+    this.setQuality(view.app?.quality, view.app?.set || {});
     this.people = new PeopleRenderer(this.osm.U, this.osm.props.ramp, this.group, 260); // (130 walkers, up to 1.7x in the shopping lanes, and the café sitters)
     this.people.near = new NearCrowd(view, this.group); // the nearest few, drawn with the game's own VRM characters
     this.dolls = new Ragdolls(view);
@@ -701,11 +701,12 @@ export class StreetLife {
   // ---------------- per frame
   // focus: where you are (walker, car, aircraft or camera); agl: height above ground
   // fewer cars and people on a phone, and its far cars nearer
-  setQuality(q) {
+  setQuality(q, { people = 1, cars = 1 } = {}) {
     const low = (navigator.hardwareConcurrency || 4) <= 4;
     this.maxCars = q === 'mobile' ? 16 : q === 'low' || low ? 22 : 52;
     this.maxPeds = q === 'mobile' ? 45 : q === 'low' || low ? 60 : 130;
     this.maxCross = q === 'mobile' ? 46 : q === 'low' || low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
+    this.maxCars = Math.round(this.maxCars * cars); this.maxPeds = Math.round(this.maxPeds * people); this.maxCross = Math.round(this.maxCross * people);
     this.lodFar = q === 'mobile' ? 20 : q === 'low' ? 30 : q === 'high' ? 40 : 55;
   }
 

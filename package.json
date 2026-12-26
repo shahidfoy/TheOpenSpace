@@ -17,6 +17,7 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
+    "test": "node --test",
     "bump": "node scripts/version.mjs bump"
   },
   "dependencies": {
