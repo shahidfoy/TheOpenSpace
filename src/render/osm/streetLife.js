@@ -949,6 +949,7 @@ export class StreetLife {
         if (L.indR) L.indR.emissiveIntensity = signal > 0 && blinkOn ? 2.4 : 0;
         if (L.sign) L.sign.emissiveIntensity = lit ? 1.6 : 0.5;
         if (c.blues) { const ph = (this.t * 2.2 + c.temper * 7) % 1; if (L.beaconR) L.beaconR.emissiveIntensity = ph < 0.1 ? 4 : 0.2; if (L.beaconB) L.beaconB.emissiveIntensity = ph > 0.5 && ph < 0.6 ? 4 : 0.2; }
+        c.rig.shine?.();
       }
       updateCarGlow(c, glowK, braking, dist);
       if (me) this.bump(me, c);

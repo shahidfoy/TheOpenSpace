@@ -825,16 +825,19 @@ function farLod(T, root, rig, inner) {
   if (!T.far) {
     const geos = [], m = new THREE.Matrix4(), toInner = inner.matrixWorld.clone().invert();
     root.traverse((o) => {
-      if (!o.isMesh || lamps.has(o.material) || o.material === rig.paint || o === rig.sitter) return;
+      if (!o.isMesh || o.material === rig.paint || o === rig.sitter) return;
       const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, n = src.attributes.position.count;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', src.attributes.position.clone());
       g.setAttribute('normal', src.attributes.normal ? src.attributes.normal.clone() : new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       const col = new Float32Array(n * 3), mc = o.material.vertexColors ? (o.material.color || new THREE.Color(1, 1, 1)) : avgColor(o.material), vc = o.material.vertexColors && src.attributes.color;
       const pane = o.material.name === 'veh-glass2';
+      // (its lamps as they are by day, unlit: they are drawn themselves only while they shine)
+      const glow = lamps.has(o.material) && o.material.emissive ? o.material.emissive.clone().multiplyScalar(o.material === rig.lights.head && !T.synth?.has('head') ? 0.3 : 0) : null;
       for (let i = 0; i < n; i++) {
         if (pane) { col.set(FAR_GLASS, i * 3); continue; }
         col[i * 3] = mc.r * (vc ? vc.getX(i) : 1); col[i * 3 + 1] = mc.g * (vc ? vc.getY(i) : 1); col[i * 3 + 2] = mc.b * (vc ? vc.getZ(i) : 1);
+        if (glow) { col[i * 3] = Math.min(1, col[i * 3] + glow.r); col[i * 3 + 1] = Math.min(1, col[i * 3 + 1] + glow.g); col[i * 3 + 2] = Math.min(1, col[i * 3 + 2] + glow.b); }
       }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.applyMatrix4(m.multiplyMatrices(toInner, o.matrixWorld)); // (into the body's frame: it pitches and rolls with it)
@@ -860,6 +863,10 @@ function farLod(T, root, rig, inner) {
   for (const o of detail) o.castShadow = false;
   inner.add(shade);
   rig.isFar = false;
+  const bulbs = stay.map((s) => s[0]).filter((o) => lamps.has(o.material));
+  for (const o of bulbs) { o.material.polygonOffset = true; o.material.polygonOffsetFactor = o.material.polygonOffsetUnits = -2; } // (over the far shape's own)
+  // (after the lamps are set: far off only those that shine are drawn)
+  rig.shine = () => { for (const o of bulbs) o.visible = !rig.isFar || o.material.emissiveIntensity > 0.31; };
   rig.lod = (on) => {
     if (on === rig.isFar) return;
     rig.isFar = on; far.visible = on; shade.visible = !on;
