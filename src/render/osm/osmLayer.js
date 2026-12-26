@@ -1780,7 +1780,7 @@ export class OsmLayer {
       for (const [a, b, room] of ties) { const e = mid(b, A) + room - mid(a, A); if (e > 0.02) { more = lift(a[0], A[a[0]] + e) || more; if (a[1] !== a[0]) more = lift(a[1], A[a[1]] + e) || more; } }
       E.reverse();
     }
-    const clear = A.slice(); // (here each road has its room over the others)
+    const clear = A.slice(), extra = tileInZone(t.x, t.y) ? 0.5 : 4; // (here each road has its room over the others)
     const nudge = ([a, b, u], e) => { if (a === b) { A[a] = Math.max(Y[a], Math.min(top[a], A[a] + e)); return; } const w = (1 - u) ** 2 + u * u; for (const [v, k] of [[a, 1 - u], [b, u]]) A[v] = Math.max(Y[v], Math.min(top[v], A[v] + (e * k) / w)); };
     for (let it = 0; it < 24; it++) {
       for (const [a, b] of even) { const e = mid(b, A) - mid(a, A); if (Math.abs(e) > 0.02) { nudge(a, e / 2); nudge(b, -e / 2); } } // (side by side they meet halfway: each lifted to the other, they climbed without end)
@@ -1795,7 +1795,7 @@ export class OsmLayer {
       more = false;
       for (const [a, b, h] of E) more = lift(a, A[b] - h) || lift(b, A[a] - h) || more;
       // (back up to that, no further: two that cross and then join, each lifted off the other, climbed 25 m in Shibuya)
-      for (const [a, b, room] of ties) if (room) { const e = mid(b, A) + room - mid(a, A); if (e > 0.02) for (const v of a[0] === a[1] ? [a[0]] : [a[0], a[1]]) more = lift(v, Math.min(A[v] + e, clear[v] + 0.5)) || more; }
+      for (const [a, b, room] of ties) if (room) { const e = mid(b, A) + room - mid(a, A); if (e > 0.02) for (const v of a[0] === a[1] ? [a[0]] : [a[0], a[1]]) more = lift(v, Math.min(A[v] + e, clear[v] + extra)) || more; }
       E.reverse();
     }
     const of = new Map();
@@ -1854,7 +1854,7 @@ export class OsmLayer {
       const a = spot(rd.lines[Q[j]], Q[j + 1]), b = spot(rd.lines[Q[j + 2]], Q[j + 3]), room = a && b ? a.y - b.y : 0;
       if (room > 1) over.push([a, b, Math.min(room, 5.6) - room - a.o + b.o]);
     }
-    const n = V.length, D = new Float64Array(n), low = Float64Array.from(V, (q) => (q.fix ? 0 : -Math.max(0, Math.min(0.3, q.y - 0.4)))), hi = Float64Array.from(V, (q) => (q.fix ? 0 : 1e9)), put = (v, x) => { D[v] = Math.max(low[v], Math.min(hi[v], x)); };
+    const most = tileInZone(t.x, t.y) ? 2.5 : 6.2, n = V.length, D = new Float64Array(n), low = Float64Array.from(V, (q) => (q.fix ? 0 : -Math.max(0, Math.min(0.3, q.y - 0.4)))), hi = Float64Array.from(V, (q) => (q.fix ? 0 : 1e9)), put = (v, x) => { D[v] = Math.max(low[v], Math.min(hi[v], x)); };
     for (let it = 0; it < 160; it++) {
       for (let q = 0; q < n; q++) { // (as evenly as may be along each road)
         const v = it & 1 ? n - 1 - q : q, e = V[v].e; let t = 0, w = 0.0015;
@@ -1870,7 +1870,7 @@ export class OsmLayer {
         if (e <= 0.01) continue;
         const w = Math.max(D[b.a], D[b.b]) > 0.05 ? 0.5 : 0; // (the lower one goes back down first, as far as it was raised)
         for (const v of [b.a, b.b]) put(v, D[v] - Math.min(Math.max(0, D[v]), e * w));
-        for (const v of [a.a, a.b]) if (D[v] < 2.5) put(v, Math.min(2.5, D[v] + e * (1 - w)));
+        for (const v of [a.a, a.b]) if (D[v] < most) put(v, Math.min(most, D[v] + e * (1 - w)));
       }
     }
     const of = new Map();
