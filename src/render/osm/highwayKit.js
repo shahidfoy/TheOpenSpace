@@ -56,14 +56,28 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
     quad(P(F, -w, H), P(kx, -w, H), P(kx, w, H), P(F, w, H), C.dark); quad(P(kx, -w, H), P(In, -w, ceil(In)), P(In, w, ceil(In)), P(kx, w, H), C.black); // ceiling
     const g0 = low && !dense ? C.grass : C.cap, W = w + 0.55;
     quad(P(F, -W, T), P(kx, -W, T), P(kx, W, T), P(F, W, T), g0); quad(P(kx, -W, T), P(E, -W, top(E)), P(E, W, top(E)), P(kx, W, T), g0);
-    quad(P(F + back * 0.62, -w, y + 0.06), P(In, -w, y + 0.06), P(In, w, y + 0.06), P(F + back * 0.62, w, y + 0.06), C.black); // the road, out of the light
+    const road = (d) => { let r = 0; for (let j = i; m.e ? j > 0 : j < L.pts.length / 2 - 1; j += m.e ? -1 : 1) { const q = j + (m.e ? -1 : 1), l = Math.hypot(L.pts[j * 2] - L.pts[q * 2], L.pts[j * 2 + 1] - L.pts[q * 2 + 1]); if (r + l >= d) return at(L, j) + ((at(L, q) - at(L, j)) * (d - r)) / (l || 1); r += l; } return y; }; // (its height d m before the end)
+    for (const [a, b] of [[F + back * 0.62, F + back * 0.81], [F + back * 0.81, 0], [0, In]]) { const p = road(Math.max(0, -a)) + 0.16, q = road(Math.max(0, -b)) + 0.16; quad(P(a, -w, p), P(b, -w, q), P(b, w, q), P(a, w, p), C.black); } // the road, out of the light
     quad(P(In, -w, y - 0.4), P(In, w, y - 0.4), P(In, w, ceil(In)), P(In, -w, ceil(In)), C.black);
-    if (!low) quad(P(E + 0.05, -W, foot), P(E + 0.05, W, foot), P(E + 0.05, W, T), P(E + 0.05, -W, T), C.wall);
+    if (!low && !m.run) quad(P(E + 0.05, -W, foot), P(E + 0.05, W, foot), P(E + 0.05, W, T), P(E + 0.05, -W, T), C.wall);
+    if (m.run) { // (into the side of a building: closed all round, on along its way until it is behind the wall)
+      const R = m.run, X = [[P(E, 0, 0), dx, dz]]; let d = 0;
+      for (let j = 1; j < R.length; j++) { const l = Math.hypot(R[j][0] - R[j - 1][0], R[j][1] - R[j - 1][1]), n = R[Math.min(R.length - 1, j + 1)], q = Math.hypot(n[0] - R[j - 1][0], n[1] - R[j - 1][1]) || 1; d += l; if (d > E + 1) X.push([[R[j][0], 0, R[j][1]], (n[0] - R[j - 1][0]) / q, (n[1] - R[j - 1][1]) / q]); }
+      const Q = (j, c, h) => [X[j][0][0] - X[j][2] * c, h, X[j][0][2] + X[j][1] * c];
+      for (let j = 0; j + 1 < X.length; j++) {
+        for (const s of [-1, 1]) {
+          const o = W * s, r = (W + 0.3) * s;
+          quad(Q(j, o, foot), Q(j + 1, o, foot), Q(j + 1, o, T), Q(j, o, T), C.wall);
+          quad(Q(j, r, T - 0.35), Q(j + 1, r, T - 0.35), Q(j + 1, r, T + 0.12), Q(j, r, T + 0.12), C.cap); quad(Q(j, o, T - 0.35), Q(j + 1, o, T - 0.35), Q(j + 1, r, T - 0.35), Q(j, r, T - 0.35), C.cap); quad(Q(j, o, T + 0.12), Q(j + 1, o, T + 0.12), Q(j + 1, r, T + 0.12), Q(j, r, T + 0.12), C.cap);
+        }
+        quad(Q(j, -W, T), Q(j + 1, -W, T), Q(j + 1, W, T), Q(j, W, T), g0); quad(Q(j, -W, foot), Q(j + 1, -W, foot), Q(j + 1, W, foot), Q(j, W, foot), C.wall);
+      }
+    }
     // the headwall over it, a coping along its top
     const box = (a0, a1, c0, c1, lo, hi, col) => { const q = [P(a0, c0, 0), P(a0, c1, 0), P(a1, c1, 0), P(a1, c0, 0)].map((v) => [v[0], v[2]]); B.prism(q, lo, hi, col); };
     const top1 = Math.min(H + 1.9, deck - 0.5); box(F - 0.35, F + 0.35, -w - 1.1, w + 1.1, H, top1, C.pale); if (top1 + 0.3 < deck) box(F - 0.5, F + 0.5, -w - 1.25, w + 1.25, top1, top1 + 0.3 > deck - 0.2 ? deck - 0.2 : top1 + 0.3, C.cap);
     for (const s of [-1, 1]) box(F - 0.35, F + 0.35, s * (w + (s > 0 ? 0 : 1.1)), s * (w + (s > 0 ? 1.1 : 0)), foot, H, C.pale);
-    if (up > 2) quad(P(F, -w - 0.55, foot), P(E, -w - 0.55, foot), P(E, w + 0.55, foot), P(F, w + 0.55, foot), C.dim); // its floor, from below
+    if (up > 2) quad(P(F, -w - 0.55, foot), P(E, -w - 0.55, foot), P(E, w + 0.55, foot), P(F, w + 0.55, foot), C.wall); // its floor, from below
     if (legs) { box(F + 1, F + 2.2, -w * 0.5, w * 0.5, y - up - 1, foot, C.wall); box(E - 1.6, E - 0.4, -w * 0.5, w * 0.5, y - up - 1, foot, C.wall); } // (up in the air it stands on two piers)
     for (const s of [-1, 1]) { // ribs down its sides, a band along their top
       for (let a = F + 1.9; a < (low ? kx : E - 0.3); a += 2.3) box(a - 0.18, a + 0.18, s > 0 ? w + 0.5 : -w - 0.8, s > 0 ? w + 0.8 : -w - 0.5, foot, T - 0.35, C.pale);

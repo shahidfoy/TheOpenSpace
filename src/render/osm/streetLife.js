@@ -615,8 +615,9 @@ export class StreetLife {
     }
     return null;
   }
-  spawnCar(fx, fz, r0, r1) {
-    const e = this.spawnSpot(this.idx.car, fx, fz, r0, r1, (q) => drivable(q.r) && !(this.onCourse(q.r) && this.crowded(q.x, q.z)) && !this.cars.some((o) => o.live && Math.abs(o.pos.x - q.x) < 14 && Math.abs(o.pos.z - q.z) < 14));
+  // hid: not in the picture either, unless far down the road (once the street has its traffic: cars came out of the air ahead)
+  spawnCar(fx, fz, r0, r1, hid = false) {
+    const e = this.spawnSpot(this.idx.car, fx, fz, r0, r1, (q) => drivable(q.r) && !(hid && Math.hypot(q.x - fx, q.z - fz) < 220 && this.seen(q.x, this.view.groundAtXZ(q.x, q.z) + (q.r.rise ? q.r.rise[q.v] : 0), q.z)) && !(this.onCourse(q.r) && this.crowded(q.x, q.z)) && !this.cars.some((o) => o.live && Math.abs(o.pos.x - q.x) < 14 && Math.abs(o.pos.z - q.z) < 14));
     if (!e) return null;
     const n = e.r.pts.length / 2;
     let dir = e.r.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
@@ -803,7 +804,7 @@ export class StreetLife {
     this.wantPeds = wantPeds; // (the drop's loading screen waits for the street to fill: EarthView.loadState)
     // fill up: close by while the street is empty, then further out (where they appear less obviously)
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
-    for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
+    for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330, live >= wantCars * 0.5);
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, crowd > 1 ? 100 : 150);
     // (how long there has been nowhere to put anyone, on a glacier or a mountain: the loading screen doesn't wait for them)
     this.nobody = this.peds.length > np || np >= wantPeds * 0.8 ? 0 : (this.nobody || 0) + dt;

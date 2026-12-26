@@ -230,7 +230,7 @@ varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind; vary
 void roadDry(inout vec3 alb);
 // A HIGHWAY'S SURFACE: one even course of asphalt, kept in repair. Nobody digs it up and no covers sit in it; what shows
 // is the paler shoulder, the tyres' tracks down each lane and crisp paint. x: m across from its middle (- on the right
-// of the way it runs), past hw where the wedge beside a slip road is paved (vMg -2; -1: that slip road's lane is there)
+// of the way it runs), past hw where the wedge beside a slip road is paved (vMg 2 to 3, by how far on in its stripes the piece begins; -1: that slip road's lane is there)
 vec3 highway(float x, float along, float hw, float lanes, bool oneway, bool am, bool asia, bool deck, bool box) {
   float fx = fwidth(x), fa = fwidth(along), ax = abs(x), side = x < 0.0 ? vMg.x : vMg.y;
   float LW = asia ? 3.3 : 3.6, HL = lanes < 1.5 ? min(hw - 0.8, 2.6) : min(lanes * LW * 0.5, hw - 0.5), lw = 2.0 * HL / lanes;
@@ -244,12 +244,12 @@ vec3 highway(float x, float along, float hw, float lanes, bool oneway, bool am, 
   if (deck) { float j = abs(fract(along / 36.0 + 0.5) - 0.5) * 36.0; c = mix(c, vec3(0.3, 0.3, 0.31), (1.0 - smoothstep(0.07, 0.09 + fa, j)) * near(fa, 0.6)); } // the joint between two spans
   if (box) return c;
   vec3 pc = PAINT, yellow = vec3(0.86, 0.62, 0.13); float paint = 0.0;
-  bool lane = side < -0.5 && side > -1.5, gore = side <= -1.5;
+  bool lane = side < -0.5 && side > -1.5, gore = side > 1.95 && fwidth(side) < 0.002;
   float e = band(ax, HL, 0.17, fx);
   if (lane) e = band(ax, HL, 0.3, fx) * step(fract(along / (am ? 3.66 : 4.0)), am ? 0.34 : 0.5); // (short thick ones beside the lane that joins or leaves)
   if (am && oneway && lanes > 1.5 && x > 0.0 && !lane) pc = yellow;
   paint = e;
-  if (gore) { float g = smoothstep(HL + 0.35, HL + 0.35 + fx, ax) * band(fract((along + ax * 1.2) / 3.2), 0.5, 0.3, fwidth(along + ax * 1.2) / 3.2); if (g > paint) { paint = g; pc = PAINT; } }
+  if (gore) { float g = smoothstep(HL + 0.35, HL + 0.35 + fx, ax) * band(fract((along + ax * 1.2) / 3.2 + clamp(side - 2.0, 0.0, 1.0)), 0.5, 0.3, fwidth(along + ax * 1.2) / 3.2); if (g > paint) { paint = g; pc = PAINT; } }
   float i = floor(f + 0.5);
   bool centre = !oneway && abs(i - lanes * 0.5) < 0.1;
   if (centre) { float y = max(band(x, -0.15, 0.13, fx), band(x, 0.15, 0.13, fx)); if (y > paint) { paint = y; pc = am ? yellow : PAINT; } }

@@ -1,32 +1,19 @@
 import { Bin } from './overRoad.js';
+import { OHASHI_N as N, shellIn, shellOut } from '../../data/ohashi.js';
 
 // OHASHI JUNCTION, Tokyo: where the Shuto Expressway's Route 3, high over the street, meets its Central Circular deep
 // under it. The ramps between them wind down four loops inside one oval shell of concrete, 175 by 130 m, round an open
 // court; its roof climbs from 11 m to 35 m as the loops do, and is a public garden (Meguro Sky Garden). The map has the
 // shell as a flat ring ten metres high, and the ramps, which go on in it as tunnels, stopped on its roof.
-// x east, z south of its middle; where the ramps come in they have their own mouths (highwayKit.js).
-const OUT = [102, 30, 114, 46, 128, 71, 133, 86, 134, 100, 133, 113, 130, 122, 126, 131, 119, 139, 111, 146, 101, 153, 88, 158, 75, 159, 60, 157, 48, 153, 38, 149, 26, 140, -2, 115, -15, 101, -22, 87, -27, 74, -27, 58, -25, 43, -19, 28, -9, 14, 8, 3, 22, 0, 44, -1, 74, 9];
-const INN = [18, 28, 7, 35, -1, 46, -4, 58, -2, 71, 1, 86, 7, 98, 15, 108, 27, 119, 38, 126, 62, 134, 74, 135, 86, 133, 95, 128, 102, 121, 106, 114, 109, 105, 109, 97, 107, 85, 103, 71, 96, 58, 85, 45, 75, 34, 61, 28, 47, 24, 34, 24];
-const MID = [53, 79], N = 108, LOW = 12, HIGH = 33, TOP = -0.85; // (TOP: the way its high end faces, where the ramps come in)
+// x east, z south of its middle; the ramps end at its outer face, each in a mouth of its own (data/ohashi.js, highwayKit.js).
+const LOW = 12, HIGH = 33, TOP = -0.85; // (TOP: the way its high end faces, where the ramps come in)
 const C = { con: [0.40, 0.385, 0.35], con2: [0.38, 0.366, 0.334], pale: [0.47, 0.455, 0.42], dark: [0.05, 0.05, 0.055], base: [0.27, 0.262, 0.245], grass: [0.115, 0.2, 0.05], grass2: [0.15, 0.235, 0.065], soil: [0.13, 0.095, 0.06], path: [0.46, 0.41, 0.33], wood: [0.33, 0.21, 0.12], rail: [0.3, 0.31, 0.3], lit: [0.15, 0.12, 0.075] };
 const rnd = (i, k) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
 
-// how far out an outline is from the middle, at angle a
-function reach(P, a) {
-  const c = Math.cos(a), s = Math.sin(a); let best = 0;
-  for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
-    const ax = P[j] - MID[0], az = P[j + 1] - MID[1], ex = P[i] - P[j], ez = P[i + 1] - P[j + 1], d = c * ez - s * ex;
-    if (Math.abs(d) < 1e-9) continue;
-    const u = (ax * ez - az * ex) / d, t = (ax * s - az * c) / d;
-    if (u > 0 && t >= -1e-6 && t <= 1 + 1e-6) best = Math.max(best, u);
-  }
-  return best;
-}
-
 // → { base, glow, solid, plants }
 export function ohashiJunction() {
-  const B = new Bin(), G = new Bin(), A = (i) => (i / N) * Math.PI * 2, smooth = (P) => { let r = Array.from({ length: N }, (_, i) => reach(P, A(i))); for (let k = 0; k < 2; k++) r = r.map((v, i) => (r[(i + N - 1) % N] + 2 * v + r[(i + 1) % N]) / 4); return r; };
-  const ro = smooth(OUT), ri = smooth(INN), h = Array.from({ length: N }, (_, i) => LOW + (HIGH - LOW) * (0.5 + 0.5 * Math.cos(A(i) - TOP)));
+  const B = new Bin(), G = new Bin(), A = (i) => (i / N) * Math.PI * 2;
+  const ro = shellOut(), ri = shellIn(), h = Array.from({ length: N }, (_, i) => LOW + (HIGH - LOW) * (0.5 + 0.5 * Math.cos(A(i) - TOP)));
   const at = (r, i, y) => { const k = i % N, a = A(k); return [Math.cos(a) * r[k], y, Math.sin(a) * r[k]]; };
   // a point across the roof: u 0 at the court's side .. 1 outside
   const roof = (i, u, up = 0) => { const k = i % N, a = A(k), r = ri[k] + (ro[k] - ri[k]) * u; return [Math.cos(a) * r, h[k] + up, Math.sin(a) * r]; };

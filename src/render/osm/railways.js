@@ -68,6 +68,7 @@ function mats() {
     stair: std({ color: 0xb5b0a6, roughness: 0.7, emissive: 0x34322e }),
     ceil: std({ color: 0xd9d6cf, emissive: 0x6a6862 }),
     roadHall: std({ color: 0x8f8d87, emissive: 0x2c2a26, side: THREE.DoubleSide }), // (a road's tunnel through a building: concrete)
+    joint: std({ color: 0x4a4844, emissive: 0x0c0c0b }), // (between two of its panels)
     light: new THREE.MeshBasicMaterial({ color: 0xfff6e0, side: THREE.DoubleSide }),
     tactile: std({ color: 0xf2c200, roughness: 0.6 }),
     steel: std({ color: 0x6e737a, metalness: 0.6, roughness: 0.45 }),
@@ -1292,7 +1293,8 @@ export class Railways {
     };
     for (const { Q, w, up, road } of lines) {
       yield;
-      const hit = Q.map((q) => blocked(q.x, q.z, q.y));
+      // (a road: a building's corner in one of its lanes is in the way too)
+      const hit = Q.map((q, i) => blocked(q.x, q.z, q.y) || (road && (() => { const a = Q[Math.max(0, i - 1)], b = Q[Math.min(Q.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l; return [-1, -0.5, 0.5, 1].some((k) => blocked(q.x + nx * k * (w - 1.3), q.z + nz * k * (w - 1.3), q.y)); })()));
       for (let a = 0; a < Q.length; a++) {
         if (!hit[a]) continue;
         let b = a, gap = 0; // (two buildings with a yard between them: one tunnel)
@@ -1351,7 +1353,7 @@ export class Railways {
       t.cutWith = new Set();
       for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
       const MM = mats();
-      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall, road: MM.roadHall, trim: MM.concrete, light: MM.light });
+      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall, road: MM.roadHall, trim: MM.concrete, light: MM.light, joint: MM.joint });
       letGo(g, L.wallMat);
       if (t.facade) t.facade.at = null;
       // what stood on a roof that was opened, or in the way on the ground (items: type, x, z, turn, scale, seed; on a
@@ -1420,7 +1422,9 @@ export class Railways {
     return null;
   }
   // the same at a point in a tile's own metres, for its halls and those that reach in from the tiles round it
+  // (one over the other: the one whose floor is nearest below, or a car on the upper ramp met the lower one's roof)
   hallIn(t, lx, lz, y = Infinity) {
+    let best = null;
     for (const H of t.halls || t.rail?.halls || []) {
       if (lx < H.b[0] - 1 || lx > H.b[1] + 1 || lz < H.b[2] - 1 || lz > H.b[3] + 1) continue;
       for (let i = 0; i + 1 < H.P.length; i++) {
@@ -1429,10 +1433,10 @@ export class Railways {
         const o = (lx - p.x - ex * u) * H.N[i][0] + (lz - p.z - ez * u) * H.N[i][1];
         if (o < H.lo || o > H.hi) continue;
         const h = H.y[i] + (H.y[i + 1] - H.y[i]) * Math.max(0, Math.min(1, u));
-        if (y > h - 3) return h + TOP;
+        if (y > h - 3) { if (y === Infinity) return h + TOP; if (best == null || h + TOP > best) best = h + TOP; }
       }
     }
-    return null;
+    return best;
   }
   // the balustrades of the stations' stairs within r of (x, z), as thin walls for someone on foot
   railsNear(x, z, r, out) {
