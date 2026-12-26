@@ -107,7 +107,7 @@ export class RoadCuts {
       const Y = new Float32Array(m), W = new Float32Array(m), O = new Float32Array(m);
       let any = false;
       for (let i = 0; i < m; i++) {
-        const x = P[i * 2], z = P[i * 2 + 1], g = gnd(x, z), own = g + (L.riseY?.[i] || 0), [s, c] = T.at(x, z), p = planned(K, s, c, !!L.link, own), q = p && !p[2] && L.link && own > p[0] + 2.5 && (p[1] < 0.999 || !inCut(K, s, c)) ? null : p; // (a ramp up over the cut's way in stays up)
+        const x = P[i * 2], z = P[i * 2 + 1], g = gnd(x, z), own = g + (L.riseY?.[i] || 0), [s, c] = T.at(x, z), p = planned(K, s, c, !!L.link, own), q = p && !p[2] && L.link && (p[1] < 0.999 && own > p[0] + 5 || !inCut(K, s, c) && own > p[0] + 0.3) ? null : p; // (a ramp up over the cut's way in stays up)
         O[i] = own; W[i] = q ? q[1] : 0; Y[i] = q ? own + (q[0] - own) * q[1] : own;
         if (W[i] > 0) { any = true; (L.riseY ||= new Float32Array(m))[i] = Y[i] - g; }
       }

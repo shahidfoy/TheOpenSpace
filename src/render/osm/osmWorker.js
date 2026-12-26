@@ -1730,8 +1730,9 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     while (i < o.d.length - 1 && o.d[i] < d) i++;
     const u = Math.max(0, Math.min(1, (d - o.d[i - 1]) / (o.d[i] - o.d[i - 1] || 1))), [s, c] = trench.at(o.x[i - 1] + (o.x[i] - o.x[i - 1]) * u, o.z[i - 1] + (o.z[i] - o.z[i - 1]) * u);
     const q = inCut(trench.C, s, c, 3) && planned(trench.C, s, c, o.ramp);
-    if (!q || q[2]?.low && f(d) > 5 || !q[2] && o.ramp && f(d) > 3 && (q[1] < 0.999 || !inCut(trench.C, s, c))) return f(d); // (or it passes high over that ramp, or over the cut's own way in)
+    if (!q || q[2]?.low && f(d) > 5 || !q[2] && o.ramp && (q[1] < 0.999 && f(d) > 5.5 || !inCut(trench.C, s, c) && f(d) > 0.3)) return f(d); // (or it passes high over that ramp, or over the cut's own way in)
     const y = q[0] - table(trench.C.floor, s);
+    if (!q[2] && q[1] < 0.999) return f(d) + (Math.max(0, y) - f(d)) * q[1];
     return y < 0.4 || (y > 5 && onCross(trench.C, s, c) && onCross(trench.C, s - 1.5, c) && onCross(trench.C, s + 1.5, c)) ? 0 : y; // (on an avenue over it: down on that street)
   };
   // pedestrian areas (station squares, shopping plazas; a landmark's own): [P (metres, flat), x0, z0, x1, z1]

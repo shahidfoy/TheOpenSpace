@@ -1640,7 +1640,7 @@ export class OsmLayer {
         // as they were built again, they climbed 8 m)
         const flat = (c) => !c.L.riseY || Math.max(c.L.riseY[c.i], c.L.riseY[c.i + 1]) < 0.3;
         const up = this.ground(t.x, t.y, a.x / S, a.z / S) + ROAD_LIFT + 1.2;
-        if (flat(a) && flat(b) && Math.max(a.hi, a.lo, b.hi, b.lo) < up + 0.05) { // (drawn there too: by the surveyed square a deck is up over its line)
+        if (flat(a) && flat(b)) { // (and back down there if they had climbed)
           const m = Math.min(up, Math.max(a.hi, b.hi)), q = Math.min(up, Math.max(a.lo, b.lo));
           if (Math.max(Math.abs(m - a.hi), Math.abs(q - a.lo)) > 0.02) { raise(rd, pos, a, m - a.hi, q - a.lo, A); own = true; }
           if (Math.max(Math.abs(m - b.hi), Math.abs(q - b.lo)) > 0.02) { raise(n.data.rd, G, b, m - b.hi, q - b.lo, B); moved = true; }
