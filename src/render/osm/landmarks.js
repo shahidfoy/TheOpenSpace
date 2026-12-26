@@ -116,13 +116,14 @@ export class Landmarks {
     it.mat.emissive.set(it.L.flood ?? 0xffffff);
     it.mat.emissiveIntensity = 0;
     if (A.screen && !this.feed) this.feed = new ScreenFeed();
-    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['screen', this.feed?.mat]]) {
+    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['night', this.glow], ['screen', this.feed?.mat]]) {
       if (!A[k]) continue;
       const m = new THREE.Mesh(it.L.drape ? A[k].clone() : A[k], mat);
       m.castShadow = k === 'base' && !it.L.skin; // (a skin's building casts the shadow already)
       m.receiveShadow = true;
       m.frustumCulled = false; // (the shader bends it with the Earth's curve: its own bounds don't know that)
       g.add(m);
+      if (k === 'night') it.night = m; // (light that is off by day: roadCut.js)
     }
     // parts too fine to draw from afar (a suspension bridge's hangers break up into dots): <id>_near is drawn close
     // to, the sparser and stouter <id>_far from further off, neither from miles away
@@ -262,6 +263,7 @@ export class Landmarks {
         if (L.drape) this.drape(it);
       }
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
+      if (it.night) it.night.visible = night > 0.25;
       if (it.wire) it.wire.emissiveIntensity = it.mat.emissiveIntensity;
       if (it.fine[0]) { // (from the nearest point of a long bridge, not from its middle)
         const e = (lon - L.lon) * 111195 * cl, n = (lat - L.lat) * 111195, s = Math.sin(L.heading * D2R), c = Math.cos(L.heading * D2R);

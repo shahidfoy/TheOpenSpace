@@ -1175,7 +1175,7 @@ export class OsmLayer {
     const env = { S, urban: t.data.urban, water: t.data.water, open: t.data.open, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
       color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
-    const props = yield* this.props.build(rd, b, t.base, (x, z) => this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
+    const props = yield* this.props.build(rd, b, t.base, (x, z) => this.cuts.soil(t, S, x, z) ?? this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
     yield;
     if (tileInZone(t.x, t.y) || this.cuts.of(t, S)) yield* this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
@@ -1531,6 +1531,7 @@ export class OsmLayer {
         for (let i = 0; i < m; i++) {
           const x = P[i * 2] - ox * S, z = P[i * 2 + 1] - oz * S;
           if (x < 0 || z < 0 || x > S || z > S) continue;
+          if (L.cls === 'motorway' && this.cuts.sets(A, S, L, i)) continue; // (the same in both already; copied to and fro, a height from before finer ground came in never left again)
           const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1), dx = P[b * 2] - P[a * 2], dz = P[b * 2 + 1] - P[a * 2 + 1], l = Math.hypot(dx, dz) || 1, y = nearest(B, x, z, L, dx / l, dz / l);
           if (y != null) L.riseY[i] = y;
         }

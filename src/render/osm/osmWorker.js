@@ -5,7 +5,7 @@ import { railways } from './railWorker.js';
 import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
-import { cutOfTile, planned, inCut, inBore, onCross, table } from '../../data/cuts.js';
+import { cutOfTile, planned, inCut, inBore, onCross, linked, covered as roofed, plantsOf, table } from '../../data/cuts.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { PLATEAU_GAPS } from '../../data/plateauGaps.js';
 import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
@@ -1636,7 +1636,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     const q = inCut(trench.C, s, c, 3) && planned(trench.C, s, c, o.ramp);
     if (!q) return f(d);
     const y = q[0] - table(trench.C.floor, s);
-    return y < 0.4 || (y > 5 && onCross(trench.C, s)) ? 0 : y; // (on an avenue over it: down on that street)
+    return y < 0.4 || (y > 5 && onCross(trench.C, s, c)) ? 0 : y; // (on an avenue over it: down on that street)
   };
   // pedestrian areas (station squares, shopping plazas; a landmark's own): [P (metres, flat), x0, z0, x1, z1]
   const plazas = squares.map((q) => [q.P, q.x0, q.z0, q.x1, q.z1]);
@@ -1653,7 +1653,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     if (trench && spec && spec[1] === 0 && p.brunnel && feat.type === 2) {
       const way = p.class === 'motorway', geom = feat.loadGeometry(), low = geom.map((line) => {
         const all = line.map((q) => trench.at(q.x * k, q.y * k));
-        return way ? all.every(([s, c]) => inCut(trench.C, s, c, 4)) && (p.brunnel === 'tunnel' || !p.ramp || all.every(([s]) => s < 200)) : p.brunnel === 'bridge' && (p.layer || 0) < 2 && trench.C.cross.some(([a, b]) => all.every(([s]) => s > a && s < b));
+        return way ? all.every(([s, c]) => inCut(trench.C, s, c, 4)) && (p.brunnel === 'tunnel' || !p.ramp || all.every(([s]) => linked(trench.C, s))) : p.brunnel === 'bridge' && (p.layer || 0) < 2 && all.every(([s, c]) => onCross(trench.C, s, c));
       });
       const add = (q, G) => { if (!G.length) return; feats.push([q, spec, G]); for (const line of G) line.forEach((v, i) => { const kk = key(v.x, v.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); }); };
       if (low.some((v) => v)) { add({ ...p, brunnel: '', layer: 0 }, geom.filter((_, i) => low[i])); if (p.brunnel !== 'tunnel') add(p, geom.filter((_, i) => !low[i])); continue; }
@@ -1703,7 +1703,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   ownWidth(feats, k);
   // (four carriageways side by side between two walls: as wide as their real lanes)
   if (trench) for (let f = feats.length - 1; f >= 0; f--) if (feats[f][0].class === 'motorway' && feats[f][2].length > 1) feats.splice(f, 1, ...feats[f][2].map((line) => [feats[f][0], feats[f][1], [line]]));
-  if (trench) for (const F of feats) if (F[0].class === 'motorway' && F[1][0] > 5.6 && F[2].flat().some((q) => { const [s, c] = trench.at(q.x * k, q.y * k); return (!F[0].ramp || s < 200) && inCut(trench.C, s, c, 2) && planned(trench.C, s, c, !!F[0].ramp); })) F[1] = [5.6, ...F[1].slice(1)];
+  if (trench) for (const F of feats) if (F[0].class === 'motorway' && F[1][0] > trench.C.half && F[2].flat().some((q) => { const [s, c] = trench.at(q.x * k, q.y * k); return (!F[0].ramp || linked(trench.C, s)) && inCut(trench.C, s, c, 2) && planned(trench.C, s, c, !!F[0].ramp); })) F[1] = [trench.C.half, ...F[1].slice(1)];
   const inStreet = (p) => p.subclass === 'tram' || p.subclass === 'light_rail'; // (railways that may run in the street)
   if (dense || feats.some(([p]) => inStreet(p))) for (const [p, spec, geom] of feats) {
     if (spec[1] !== 0) continue;
@@ -3605,6 +3605,10 @@ self.onmessage = async (e) => {
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines, B.doorsAt);
     if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd) offRoads(rd.items, rd.lines, S);
+    if (rd && cut) { // (in a highway's cut grows only what was planted there)
+      const own = plantsOf(cut, S), keep = [];
+      if (own.length) { for (let i = 0; i + 5 < rd.items.length; i += 6) { const [s, c] = cut.at(rd.items[i + 1], rd.items[i + 2]); if (!inCut(cut.C, s, c, 0.3) || roofed(cut.C, s, c)) for (let q = 0; q < 6; q++) keep.push(rd.items[i + q]); } rd.items = keep.concat(own); }
+    }
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
     if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);
     const { urban, built } = urbanMask(gone.concat(B?.outlines || []), rd?.lines || [], S, skip), cover = coverMask(vt);

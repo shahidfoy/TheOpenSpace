@@ -398,7 +398,7 @@ const TERRAIN_FRAG = /* glsl */ `
 #include <shadowmap_pars_fragment>
 uniform sampler2D uCover; uniform vec4 uUrbanXf; uniform vec3 uSunTint; uniform vec2 uClime;
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
-uniform vec4 uHole; uniform vec4 uZoneM; uniform vec4 uCutM; uniform vec4 uTrench; uniform vec4 uTrenchP[36]; uniform int uTrenchN; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
+uniform vec4 uHole; uniform vec4 uZoneM; uniform vec4 uCutM; uniform vec4 uTrench; uniform vec4 uTrenchP[80]; uniform int uTrenchN; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect; uniform float uWaterCut; uniform vec4 uWaterXf;
 ${AIR_GLSL}
@@ -416,7 +416,7 @@ void main(){
   if (vW.x > uCutM.x && vW.x < uCutM.z && vW.z > uCutM.y && vW.z < uCutM.w) discard; // and its expressway's open cut
   if (uTrenchN > 0) { // and a highway's trench (roadCut.js): pieces between two walls, in its own frame
     vec2 q = vW.xz - uTrench.xy; vec2 t = vec2(q.x * uTrench.z + q.y * uTrench.w, q.x * uTrench.w - q.y * uTrench.z);
-    if (abs(t.x) < 900.0 && abs(t.y) < 160.0) for (int i = 0; i < 18; i++) {
+    if (abs(t.x) < 900.0 && abs(t.y) < 160.0) for (int i = 0; i < 40; i++) {
       if (i >= uTrenchN) break;
       vec4 a = uTrenchP[i * 2], b = uTrenchP[i * 2 + 1];
       if (t.x >= a.x && t.x < a.y) { float k = (t.x - a.x) / (a.y - a.x); if (t.y > mix(a.z, a.w, k) && t.y < mix(b.x, b.y, k)) discard; }
@@ -719,7 +719,7 @@ export class EarthView {
     this.meshes = new Map();
     this.levelMats = [];
     this.clime = { value: new THREE.Vector2(1, 2000) }; // how green this climate's yards and verges are 0..1, and its snow line (m)
-    this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) }, uCut: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: { value: new THREE.Vector4(1, 1, 0, 0) }, uCutM: { value: new THREE.Vector4(1, 1, 0, 0) }, uTrench: { value: new THREE.Vector4(0, 0, 1, 0) }, uTrenchP: { value: Array.from({ length: 36 }, () => new THREE.Vector4()) }, uTrenchN: { value: 0 } }; // (shared by every level: plateau.js sets it)
+    this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) }, uCut: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: { value: new THREE.Vector4(1, 1, 0, 0) }, uCutM: { value: new THREE.Vector4(1, 1, 0, 0) }, uTrench: { value: new THREE.Vector4(0, 0, 1, 0) }, uTrenchP: { value: Array.from({ length: 80 }, () => new THREE.Vector4()) }, uTrenchN: { value: 0 } }; // (shared by every level: plateau.js sets it)
     this.globalTex = planetTexture('earth');
     this.lightsTex = planetTexture('earth_night');
     this.future = new FutureEarth(this);

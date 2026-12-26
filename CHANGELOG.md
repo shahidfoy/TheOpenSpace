@@ -11,6 +11,15 @@ All notable changes to this project are documented here. The format follows
 - New York: the Trans-Manhattan Expressway runs in its cut between 178th and 179th Streets, as the real one does, and
   goes on through its tunnel under the bus station to the George Washington Bridge. The avenues cross over it level with
   the street, and the four Bridge Apartments stand over it on their platforms: it was up on columns, and ran into them.
+- Los Angeles: the Hollywood Freeway runs in its cut through downtown, from Grand Avenue to Alameda Street, as the real one
+  does: planted banks, then concrete walls, a sunken garden by Broadway, and the streets level over it on their bridges.
+  Cars used to be stopped by the bridge at Grand Avenue.
+- New York: west of the bus station the expressway has its separate carriageways, with walls and lamps between them, and
+  the bus ramps pass level overhead. Its signs, and the windows of the Bridge Apartments, light up at night only.
+
+### Fixed
+
+- A ramp by Amsterdam Avenue in New York no longer has a step across it, and traffic no longer hops there.
 
 ## [0.30.0] - 2026-12-25
 
