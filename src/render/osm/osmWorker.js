@@ -2072,7 +2072,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   const R = rng(S * 1000);
   const high = new Set(); for (const [p, , g] of tunnels) if (p.layer > 0) for (const l of g) for (const q of [l[0], l[l.length - 1]]) high.add(Math.round(q.x) + ',' + Math.round(q.y));
   const EL = elevate(feats, k, high); // (high: a tunnel up in a building, as in Ohashi's shell)
-  const HW = new Highways(feats, k, S, EL, rampK), noses = [], hwLine = new Map(), anyLine = new Map(), goesUnder = mouths(feats, tunnels, k, S, rampK, (id, e) => { const q = EL?.prof.get(id), l = q?.f && feats[+id.split(':')[0]][2][+id.split(':')[1]]; return l ? q.f(e ? l.reduce((d, v, i) => d + (i ? Math.hypot(v.x - l[i - 1].x, v.y - l[i - 1].y) * k : 0), 0) : 0) : 0; });
+  const HW = new Highways(feats, k, S, EL, rampK), noses = [], seams = [], hwLine = new Map(), anyLine = new Map(), goesUnder = mouths(feats, tunnels, k, S, rampK, (id, e) => { const q = EL?.prof.get(id), l = q?.f && feats[+id.split(':')[0]][2][+id.split(':')[1]]; return l ? q.f(e ? l.reduce((d, v, i) => d + (i ? Math.hypot(v.x - l[i - 1].x, v.y - l[i - 1].y) * k : 0), 0) : 0) : 0; });
   // THE PEDESTRIAN STREETS (path/pedestrian: whole streets paved over): their stretches by cell, before anything is built
   const PED = 3.6, isPed = (p) => p.class === 'path' && p.subclass === 'pedestrian';
   const walkWays = [], pedWay = new Map(), pedSegs = new Map(); // (walkWays: every path on the ground, its vertices from .. to)
@@ -2338,6 +2338,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
             pos.push(xa, 0, za, xb, 0, zb);
             const lw = typeof lower === 'number' ? lower : lower(pc, i);
             drop.push(lw, lw); if (E) { const f = (v) => { const e = v == null || !rz ? 0 : v + HW.rise(H, run[i]) - rz[i]; return Math.max(-0.7, Math.min(0.7, e)) - 0.012; }; rise.push(riseAt(i) + (E.b ? f(E.db) : 0), riseAt(i) + (E.a ? f(E.da) : 0)); } else rise.push(riseAt(i), riseAt(i)); rc.push(comp, comp);
+            if (E) { (lines[LI].vr ||= new Int32Array(n))[i] = s + (i - pc.i0) * 2; for (const k of [0, 1]) { const q = k ? E.a && E.qa : E.b && E.qb; if (q && !q[0].st) seams.push([LI, i, s + (i - pc.i0) * 2 + k, q]); } }
             if (E) { // (the markings keep to an edge that is the road's own; past it, over a wedge, u runs on)
               const W = 2 * hw, own0 = E.b !== 1, own1 = E.a !== 1, hi = E.b === 2 ? Math.min(E.hi, E.w) : E.hi, lo = E.a === 2 ? Math.max(E.lo, -E.w) : E.lo;
               const u0 = own0 ? 0 : own1 ? 1 - (hi - lo) / W : (hw - hi) / W, u1 = own1 ? 1 : own0 ? (hi - lo) / W : (hw - lo) / W;
@@ -2960,6 +2961,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   const walkCount = walk.length;
   for (const i of idx.a) walk.push(i);
   return {
+    seams: Float32Array.from(seams.flatMap(([a, i, v, [q, d, f]]) => (hwLine.has(q) ? [a, i, v, hwLine.get(q), d, f] : []))), // (where one highway's surface goes over into another's: osmLayer.js meetSeams)
     noses, exits: exitSigns(HW, vtNames, k, S, region, hwLine, lines), mouths: goesUnder.map(({ ids, ...m }) => ({ ...m, line: anyLine.get(m.id) ?? -1 })), // (highway.js)
     drop: drop.f32(), mg: mg.f32(), rise: rise.f32(), riseC: new Int32Array(rc.a), deck: new Uint32Array(deck), apron: apron.u32(), piers,
     pairs: EL ? EL.pairs.flatMap(([a, d, b, e, over]) => (lineOf.has(a) && lineOf.has(b) ? [lineOf.get(a), d, lineOf.get(b), e, over] : [])) : [],

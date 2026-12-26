@@ -4,7 +4,7 @@ import { Bin } from './overRoad.js';
 // WHAT STANDS ALONG A HIGHWAY, for one tile, fitted to its roads as they were placed (rd.lines' riseY; highway.js has
 // their edges): a tunnel's mouth where one goes underground, crash cushions where two part, lamps and sound walls on
 // the decks, and the overhead signs before an exit.
-const C = { reflect: [0.8, 0.5, 0.08], wall: [0.36, 0.35, 0.33], pale: [0.47, 0.455, 0.42], cap: [0.3, 0.3, 0.29], tile: [0.42, 0.41, 0.37], dim: [0.12, 0.115, 0.105], dark: [0.022, 0.021, 0.022], black: [0.004, 0.004, 0.005], steel: [0.2, 0.21, 0.22], amber: [0.62, 0.36, 0.05], panel: [0.33, 0.37, 0.36], light: [1, 0.86, 0.62], lamp: [1, 0.9, 0.74], post: [0.27, 0.28, 0.28] };
+const C = { grass: [0.12, 0.17, 0.06], reflect: [0.8, 0.5, 0.08], wall: [0.36, 0.35, 0.33], pale: [0.47, 0.455, 0.42], cap: [0.3, 0.3, 0.29], tile: [0.42, 0.41, 0.37], dim: [0.12, 0.115, 0.105], dark: [0.022, 0.021, 0.022], black: [0.004, 0.004, 0.005], steel: [0.2, 0.21, 0.22], amber: [0.62, 0.36, 0.05], panel: [0.33, 0.37, 0.36], light: [1, 0.86, 0.62], lamp: [1, 0.9, 0.74], post: [0.27, 0.28, 0.28] };
 const hash = (a, b) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
 
 // a tile's kit, a little at a time → { base, glow, signs: geometry with uv or null, texts }
@@ -17,7 +17,7 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
     if (!L || out?.(m.x, m.z)) continue;
     const i = m.e ? L.pts.length / 2 - 1 : 0, y = at(L, i), up = L.riseY ? L.riseY[i] : 0, w = m.hw + 0.75, dx = m.dx, dz = m.dz;
     let len = 0; for (let j = i; m.e ? j > 0 : j < L.pts.length / 2 - 1; j += m.e ? -1 : 1) { const q = j + (m.e ? -1 : 1); len += Math.hypot(L.pts[j * 2] - L.pts[q * 2], L.pts[j * 2 + 1] - L.pts[q * 2 + 1]); if (len > 12) break; }
-    const back = Math.min(8, len * 0.6), F = -back, E = 2.5; // (from where its front stands to past the line's end)
+    const low = up <= 2, back = Math.min(8, len * 0.6), F = -back, E = low ? 5.5 : 2.5; // (from where its front stands to past the line's end)
     // (its floor follows the road down to there)
     const P = (a, c, h) => [m.x + dx * a - dz * c, h, m.z + dz * a + dx * c], H = y + 5, T = H + 0.7;
     // (a road may pass under it: then it stands on the deck alone)
@@ -25,20 +25,23 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
     if (up > 2) for (const M of rd.lines) { if (M === L || /rail|path|track/.test(M.cls)) continue; for (let j = 0; j + 1 < M.pts.length / 2 && !under; j++) { const ax = M.pts[j * 2], az = M.pts[j * 2 + 1], ex = M.pts[j * 2 + 2] - ax, ez = M.pts[j * 2 + 3] - az, l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((m.x - ax) * ex + (m.z - az) * ez) / l2)); if (Math.hypot(ax + ex * u - m.x, az + ez * u - m.z) < M.hw + w + 1 && (M.riseY ? M.riseY[j] : 0) < up - 2) under = true; } if (under) break; }
     const foot = y - 1.2, legs = up > 2 && !under;
     const quad = (a, b, c, d, col, bin = B) => bin.leaf(a, b, c, d, col);
+    // (down on the ground its roof goes over into a bank behind the headwall and runs out: a box stood in the street)
+    const kx = low ? -1.5 : E - 0.5, In = low ? 1.8 : E, top = (a) => (low && a > kx ? T + ((y + 0.05 - T) * (a - kx)) / (E - kx) : T), ceil = (a) => Math.min(H, top(a) - 0.4);
     for (const s of [-1, 1]) {
       const c = w * s, o = (w + 0.55) * s;
-      quad(P(F, o, foot), P(E, o, foot), P(E, o, T), P(F, o, T), C.wall); // outside
+      quad(P(F, o, foot), P(kx, o, foot), P(kx, o, T), P(F, o, T), C.wall); quad(P(kx, o, foot), P(E, o, foot), P(E, o, top(E)), P(kx, o, T), C.wall); // outside
       // inside: tiled, fading into the dark
-      const K = [[F, C.tile], [F + back * 0.3, C.dim], [F + back * 0.65, C.dark], [E, null]];
-      for (let k = 0; k < 3; k++) quad(P(K[k][0], c, y - 0.4), P(K[k + 1][0], c, y - 0.4), P(K[k + 1][0], c, H), P(K[k][0], c, H), K[k][1]);
+      const K = [[F, C.tile], [F + back * 0.3, C.dim], [F + back * 0.65, C.dark], [In, null]];
+      for (let k = 0; k < 3; k++) quad(P(K[k][0], c, y - 0.4), P(K[k + 1][0], c, y - 0.4), P(K[k + 1][0], c, ceil(K[k + 1][0])), P(K[k][0], c, ceil(K[k][0])), K[k][1]);
       quad(P(F, c, foot), P(F, o, foot), P(F, o, H), P(F, c, H), C.pale); // the front's jambs
-      for (let k = 0; k < 4; k++) quad(P(F + 0.4 + k * back * 0.26, c * 0.55 - 0.22, H - 0.05), P(F + 1.5 + k * back * 0.26, c * 0.55 - 0.22, H - 0.05), P(F + 1.5 + k * back * 0.26, c * 0.55 + 0.22, H - 0.05), P(F + 0.4 + k * back * 0.26, c * 0.55 + 0.22, H - 0.05), C.light, G);
+      for (let k = 0; k < 4; k++) if (F + 1.5 + k * back * 0.26 < kx) quad(P(F + 0.4 + k * back * 0.26, c * 0.55 - 0.22, H - 0.05), P(F + 1.5 + k * back * 0.26, c * 0.55 - 0.22, H - 0.05), P(F + 1.5 + k * back * 0.26, c * 0.55 + 0.22, H - 0.05), P(F + 0.4 + k * back * 0.26, c * 0.55 + 0.22, H - 0.05), C.light, G);
     }
-    quad(P(F, -w, H), P(E, -w, H), P(E, w, H), P(F, w, H), C.dark); // ceiling
-    quad(P(F, -w, T), P(E, -w, T), P(E, w, T), P(F, w, T), C.cap);
-    quad(P(F + back * 0.62, -w, y + 0.06), P(E, -w, y + 0.06), P(E, w, y + 0.06), P(F + back * 0.62, w, y + 0.06), C.black); // the road, out of the light
-    quad(P(E, -w - 0.55, foot), P(E, w + 0.55, foot), P(E, w + 0.55, T), P(E, -w - 0.55, T), C.black);
-    quad(P(E + 0.05, -w - 0.55, foot), P(E + 0.05, w + 0.55, foot), P(E + 0.05, w + 0.55, T), P(E + 0.05, -w - 0.55, T), C.wall);
+    quad(P(F, -w, H), P(kx, -w, H), P(kx, w, H), P(F, w, H), C.dark); quad(P(kx, -w, H), P(In, -w, ceil(In)), P(In, w, ceil(In)), P(kx, w, H), C.black); // ceiling
+    const g0 = low && !dense ? C.grass : C.cap, W = w + 0.55;
+    quad(P(F, -W, T), P(kx, -W, T), P(kx, W, T), P(F, W, T), g0); quad(P(kx, -W, T), P(E, -W, top(E)), P(E, W, top(E)), P(kx, W, T), g0);
+    quad(P(F + back * 0.62, -w, y + 0.06), P(In, -w, y + 0.06), P(In, w, y + 0.06), P(F + back * 0.62, w, y + 0.06), C.black); // the road, out of the light
+    quad(P(In, -w, y - 0.4), P(In, w, y - 0.4), P(In, w, ceil(In)), P(In, -w, ceil(In)), C.black);
+    if (!low) quad(P(E + 0.05, -W, foot), P(E + 0.05, W, foot), P(E + 0.05, W, T), P(E + 0.05, -W, T), C.wall);
     // the headwall over it, a coping along its top
     const box = (a0, a1, c0, c1, lo, hi, col) => { const q = [P(a0, c0, 0), P(a0, c1, 0), P(a1, c1, 0), P(a1, c0, 0)].map((v) => [v[0], v[2]]); B.prism(q, lo, hi, col); };
     box(F - 0.35, F + 0.35, -w - 1.1, w + 1.1, H, H + 1.9, C.pale); box(F - 0.5, F + 0.5, -w - 1.25, w + 1.25, H + 1.9, H + 2.2, C.cap);
@@ -46,8 +49,8 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
     if (up > 2) quad(P(F, -w - 0.55, foot), P(E, -w - 0.55, foot), P(E, w + 0.55, foot), P(F, w + 0.55, foot), C.dim); // its floor, from below
     if (legs) { box(F + 1, F + 2.2, -w * 0.5, w * 0.5, y - up - 1, foot, C.wall); box(E - 1.6, E - 0.4, -w * 0.5, w * 0.5, y - up - 1, foot, C.wall); } // (up in the air it stands on two piers)
     for (const s of [-1, 1]) { // ribs down its sides, a band along their top
-      for (let a = F + 1.9; a < E - 0.3; a += 2.3) box(a - 0.18, a + 0.18, s > 0 ? w + 0.5 : -w - 0.8, s > 0 ? w + 0.8 : -w - 0.5, foot, T - 0.35, C.pale);
-      box(F + 0.3, E, s > 0 ? w + 0.5 : -w - 0.85, s > 0 ? w + 0.85 : -w - 0.5, T - 0.35, T + 0.12, C.cap);
+      for (let a = F + 1.9; a < (low ? kx : E - 0.3); a += 2.3) box(a - 0.18, a + 0.18, s > 0 ? w + 0.5 : -w - 0.8, s > 0 ? w + 0.8 : -w - 0.5, foot, T - 0.35, C.pale);
+      box(F + 0.3, low ? kx : E, s > 0 ? w + 0.5 : -w - 0.85, s > 0 ? w + 0.85 : -w - 0.5, T - 0.35, T + 0.12, C.cap);
     }
     solid.push({ x: m.x, z: m.z, dx, dz, w: w + 0.5, a: F + back * 0.75, b: E + 1, lo: y - 0.5, hi: T });
     yield;

@@ -10,7 +10,7 @@
 // The rule asks only what lies at that spot, so the tiles either side of an edge come to the same answer. The lines
 // themselves stay where they were: traffic, the way-finding and the heights go by them.
 // Also here: the ends where a road runs on into a tunnel the city doesn't have (mouths).
-const C = 32, GORE = 2.4, TAPER = 14, LANE = 3.4, SAME = 1.3, PART = 0.8, COS = 0.6;
+const C = 32, GORE = 2.4, TAPER = 14, LANE = 3.4, SAME = 0.6, UNDER = 1.8, STOREY = 4.2, COS = 0.6;
 
 export class Highways {
   // feats: [properties, spec, geometry]; k: metres a tile unit; EL: the raised roads' heights (elevate), or null; half(p):
@@ -37,6 +37,7 @@ export class Highways {
     // one carriageway in two pieces: the next one is no neighbour, and where they differ in width each comes half way
     for (const A of ends.values()) for (const a of A) for (const b of A) {
       if (a[0] === b[0]) continue;
+      (a[0].meet ||= [[], []])[a[1]].push(b);
       const u = this.leave(a), v = this.leave(b);
       if (u[0] * v[0] + u[1] * v[1] > -0.8) continue;
       (a[0].next ||= new Set()).add(b[0]);
@@ -59,12 +60,24 @@ export class Highways {
     for (let i = 0; i < n; i++) {
       const E = this.edges(o, Math.min(o.total, i * 2)), a = E.a && E.da != null, b = E.b && E.db != null;
       // (one that climbs away from beside it is let go the more, the higher it is)
-      if (a || b) { const v = ((a ? E.da : 0) + (b ? E.db : 0)) / (a && b ? 2 : 1), u = Math.max(0, Math.min(1, (Math.abs(v) - 0.1) / 1.1)); T[i] = v * (1 - u * u * (3 - 2 * u)); }
+      if (a || b) { const v = ((a ? E.da : 0) + (b ? E.db : 0)) / (a && b ? 2 : 1), u = Math.max(0, Math.min(1, (Math.abs(v) - 0.1) / 0.8)); T[i] = v * (1 - u * u * (3 - 2 * u)); }
     }
     return (o.bes = T);
   }
+  // (where roads meet end to end they come to one height, each on its own way there)
   ease(o) {
     if (o.ez) return o.ez;
+    const out = Float32Array.from(this.eased(o)), n = out.length, M = Math.min(18, n - 1);
+    for (const e of [0, 1]) {
+      const h = o.f(e ? o.total : 0), own = this.eased(o)[e ? n - 1 : 0]; let sum = own, c = 1;
+      for (const [q, f] of o.meet?.[e] || []) if (q.f && !q.st && Math.abs(q.f(f ? q.total : 0) - h) < 0.3) { const Q = this.eased(q); sum += Q[f ? Q.length - 1 : 0]; c++; }
+      const v = sum / c - own;
+      if (Math.abs(v) > 0.005) for (let k = 0; k <= M; k++) { const u = 1 - k / (M || 1); out[e ? n - 1 - k : k] += v * u * u * (3 - 2 * u); }
+    }
+    return (o.ez = out);
+  }
+  eased(o) {
+    if (o.ez0) return o.ez0;
     // (no further than a tile sees past its own edge, or the tile next to it would come to another height)
     const T = this.beside(o), n = T.length, D = Math.max(8, Math.floor((this.S * 0.014) / 2)), out = new Float32Array(n), last = (e) => {
       for (const q of o.next || []) if (q.link === o.link && q.f) for (const f of [0, 1]) {
@@ -86,7 +99,7 @@ export class Highways {
     }
     // (a neighbour that changes, or a kink where it begins, rounded off)
     for (let k = 0; k < 6; k++) for (let i = 1, was = out[0]; i + 1 < n; i++) { const h = out[i]; out[i] = (was + 2 * h + out[i + 1]) / 4; was = h; }
-    return (o.ez = out);
+    return (o.ez0 = out);
   }
   // half its width d m along, eased into the next piece's over 30 m
   half(o, d) {
@@ -123,47 +136,56 @@ export class Highways {
   }
   // o's two edges d m along (m from its middle, + its normal side) and what is there:
   // { lo, hi, a, b: at lo and at hi: 0 its own edge, 1 cut off at another road, 2 paved over to one; da, db: how much
-  // higher that road lies there (the surface meets it) }
+  // higher that road lies there (the surface meets it), qa, qb: which road, how far along it, our share of the way to it }
   edges(o, d) {
     const key = Math.round(d * 20), m = o.memo.get(key);
     if (m) return m;
     if (o.st) { const w = this.half(o, d), E = { lo: -w, hi: w, a: 0, b: 0, w }; o.memo.set(key, E); return E; }
     const w = this.half(o, d), h = this.rise(o, d), E = { lo: -w, hi: w, a: 0, b: 0, w };
     o.memo.set(key, E);
-    let top = 1e9, bot = -1e9, topD = 0, botD = 0; // (as far as the greater roads either side let it)
+    let top = 1e9, bot = -1e9, topD = 0, botD = 0, topQ = null, botQ = null; const apart = []; // (as far as the greater roads either side let it)
     for (const [q, t0, dq, c] of this.across(o, d).values()) {
-      if (o.next?.has(q) || Math.abs(this.rise(q, dq) - h) > SAME) continue;
+      const off = Math.abs(this.rise(q, dq) - h);
+      if (o.next?.has(q) || off > STOREY || (off > SAME && (q.st || Math.abs(c) < 0.9))) continue;
       const wq = this.half(q, dq) / Math.abs(c), same = !o.one || !q.one || o.one * q.one * c > 0;
       let t = t0;
       // (the two in one point: the side it lies on a little further along)
       if (Math.abs(t) < 0.4) for (const s of [6, -6, 12, -12]) { const v = d + s > 0 && d + s < o.total ? this.across(o, d + s).get(q) : null; if (v && Math.abs(v[1]) > Math.abs(t) + 0.2) { t = Math.sign(v[1]) * Math.max(0.01, Math.abs(t)); break; } }
       const sd = t >= 0 ? 1 : -1, less = q.st ? !!o.link : o.link !== q.link ? o.link > q.link : o.cls !== q.cls ? o.cls > q.cls : false, more = q.st ? !o.link : o.link !== q.link ? o.link < q.link : o.cls !== q.cls ? o.cls < q.cls : false;
-      const dy = this.rise(q, dq) - h, meet = (f) => { if (sd > 0) E.db = dy * f; else E.da = dy * f; };
       const near = sd * t - wq, mine = sd > 0 ? E.hi : -E.lo; // (that road's nearer edge, and ours on that side)
+      // (beside one another at different heights, but not one over the other: they can't share the ground. Each keeps to
+      // its side, with its own wall, and stays a lane wide, its line inside it)
+      if (off > SAME) { if (!more) apart.push([sd, less ? near - 0.2 : (near + mine) / 2 - 0.2]); continue; }
+      // (a ramp that climbs out of the road it still lies in: it rises from that one's surface as a wedge. Cut off along
+      // it till it stood clear, it began with a step)
+      if (less && off > 0.06 && near < 1.8 && [15, -15].some((s) => { const v = d + s > 0 && d + s < o.total ? this.across(o, d + s).get(q) : null; return v && sd * v[1] - wq < 1.8 && Math.abs(this.rise(q, v[2]) - this.rise(o, d + s)) > SAME; })) { apart.push([sd, near - 0.2]); continue; }
+      const dy = this.rise(q, dq) - h, meet = (f) => { if (sd > 0) { E.db = dy * f; E.qb = [q, dq, f]; } else { E.da = dy * f; E.qa = [q, dq, f]; } };
       if (less) {
-        if (sd > 0) { const v = Math.max(near, -E.w); if (v < top) { top = v; topD = dy; } } else { const v = Math.min(-near, E.w); if (v > bot) { bot = v; botD = dy; } }
+        if (sd > 0) { const v = Math.max(near, -E.w); if (v < top) { top = v; topD = dy; topQ = [q, dq, 1]; } } else { const v = Math.min(-near, E.w); if (v > bot) { bot = v; botD = dy; botQ = [q, dq, 1]; } }
         if (near < mine - 0.02) {
           meet(1);
           // the lane beside it, narrowing: by how far it is to where this road's line ends in that one
           const end = Math.min(d, o.total - d), sn = Math.sqrt(Math.max(1e-4, 1 - c * c)), tail = same ? Math.min(LANE, end / TAPER, Math.abs(t) / sn / TAPER) : 0;
           const far = Math.max(sd > 0 ? -E.lo : E.hi, tail - near); // (our far edge, on the other side)
           if (sd > 0) { E.hi = near; E.b = 1; E.lo = Math.min(E.hi, -far); } else { E.lo = -near; E.a = 1; E.hi = Math.max(E.lo, far); }
-        } else if (same && Math.abs(dy) < PART && near < mine + GORE && near > mine) { meet(1); if (sd > 0) { E.hi = near; E.b = 2; } else { E.lo = -near; E.a = 2; } }
+        } else if (same && near < mine + GORE && near > mine) { meet(1); if (sd > 0) { E.hi = near; E.b = 2; } else { E.lo = -near; E.a = 2; } }
       } else if (!more) {
         const gap = near - mine;
-        if (gap < -0.02) { meet(0.5); const v = near - gap / 2; if (sd > 0) { E.hi = Math.max(E.lo, v); E.b = 1; } else { E.lo = Math.min(E.hi, -v); E.a = 1; } } else if (same && Math.abs(dy) < PART && gap < GORE && gap > 0) {
+        // (halfway between the two, along the line that halves their angle, by their whole widths: where three part at once, halves of what was left lay apart, a hole between them)
+        if (near < E.w - 0.02) { const v = (sd * t * Math.abs(c)) / (1 + Math.abs(c)) + (E.w - wq * Math.abs(c)) / 2; if (v < mine) { meet(0.5); if (sd > 0) { E.hi = Math.max(E.lo, v); E.b = 1; } else { E.lo = Math.min(E.hi, -v); E.a = 1; } } } else if (same && gap < GORE && gap > 0) {
           // (the wedge is laid and hatched by the left one of the two, whole: half by each, their stripes never met)
           const f = o.one && q.one ? (sd * o.one > 0 ? 1 : 0) : 0.5;
           if (f) { meet(f); if (sd > 0) { E.hi += gap * f; E.b = 2; } else { E.lo -= gap * f; E.a = 2; } }
         }
       }
     }
-    if (E.hi > top) { E.hi = top; E.b = 1; E.db = topD; } if (E.lo < bot) { E.lo = bot; E.a = 1; E.da = botD; }
+    for (const [sd, v] of apart) if (sd > 0) { if (v < E.hi) E.hi = Math.min(E.hi, Math.max(v, E.lo + 4.4, 1.8)); } else if (-v > E.lo) E.lo = Math.max(E.lo, Math.min(-v, E.hi - 4.4, -1.8));
+    if (E.hi > top) { E.hi = top; E.b = 1; E.db = topD; E.qb = topQ; } if (E.lo < bot) { E.lo = bot; E.a = 1; E.da = botD; E.qa = botQ; }
     if (E.lo > E.hi) E.lo = E.hi = (E.lo + E.hi) / 2;
     return E;
   }
   // how deep (m) scene point (x, z) at height h lies in another road's surface, whichever way that runs; < 0 outside
-  within(o, x, z, h) {
+  within(o, x, z, h, up = SAME) { // (up: how far above h it may lie)
     let best = -1e9;
     for (const [q, i] of this.grid.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []) {
       if (q === o || o.next?.has(q)) continue;
@@ -172,7 +194,7 @@ export class Highways {
       const u = ((x - ax) * ex + (z - az) * ez) / l, t = ((z - az) * ex - (x - ax) * ez) / l;
       if (u < 0 || u > l || Math.abs(t) > 14) continue;
       const d = q.d[i - 1] + u;
-      if (Math.abs(this.rise(q, d) - h) > SAME) continue;
+      { const v = this.rise(q, d) - h; if (v < -SAME || v > up) continue; }
       const Q = this.edges(q, d);
       if (Q.hi - Q.lo > 0.3) best = Math.max(best, Math.min(Q.hi - t, t - Q.lo));
     }
@@ -184,17 +206,21 @@ export class Highways {
     const E = this.edges(o, d), at = sd > 0 ? E.hi : -E.lo, was = sd > 0 ? E.b : E.a, h = this.rise(o, d);
     let w = 1, dash = 0;
     if (E.hi - E.lo < 0.3) return { w: 0, dash };
-    { const P = this.at(o, d), e = sd * (at + 0.12); if (this.within(o, P.x - P.tz * e, P.z + P.tx * e, h) > 0.25) w = 0; }
+    { const P = this.at(o, d), e = sd * (at + 0.12); if (this.within(o, P.x - P.tz * e, P.z + P.tx * e, h, UNDER) > 0.25) w = 0; }
     for (const [q, t, dq, c] of this.across(o, d).values()) {
       if (o.next?.has(q)) continue;
       const dh = Math.abs(this.rise(q, dq) - h);
       if (dh > 6) continue;
       const Q = this.edges(q, dq), k = 1 / Math.abs(c), same = !o.one || !q.one || o.one * q.one * c > 0;
+      // (a ramp that crosses into it from over the other carriageway, drawn on neither: a way through all the same)
+      if (q.link && !q.st && dh < SAME && Math.abs(c) < 0.92 && Math.abs(sd * t - at) < 2.6) return { w: 0, dash: 0, gore: 0 };
       if (Q.hi - Q.lo < 0.3) continue;
       // (its two edges, on our side sd)
       const u = sd * (t + (c > 0 ? Q.lo : -Q.hi) * k), v = sd * (t + (c > 0 ? Q.hi : -Q.lo) * k), near = Math.min(u, v), far = Math.max(u, v);
       if (far < at + 0.3) continue;
-      if (dh < SAME && near < at + 0.25 && same) { const facing = (c > 0) === (sd > 0) ? Q.a : Q.b; return { w: 0, dash: facing === 1 && !was ? 1 : 0, gore: was === 2 ? 1 : facing === 2 ? 2 : 0 }; }
+      if (dh < (near < at - 0.3 ? 1.3 : SAME) && near < at + (was && (sd > 0 ? E.qb : E.qa)?.[0] === q ? 0.8 : 0.25) && same) { const facing = (c > 0) === (sd > 0) ? Q.a : Q.b; return { w: 0, dash: facing === 1 && !was ? 1 : 0, gore: was === 2 ? 1 : facing === 2 ? 2 : 0 }; }
+      // (where a two-way ramp parts, the wall between them waits till there is room for it beside the lane)
+      if (dh < 2 && !same && at < 2.1 && near < at + 0.8) return { w: 0, dash: 0, gore: 0 };
       if (w && near < at + 3.4) w = 2;
     }
     return { w, dash };
