@@ -1687,6 +1687,23 @@ function roadCuts(lines, grid, outlines, S) {
 // count and flags (one-way, the Americas, dense city) and its distance to the junctions at either end, so the
 // shader can paint the right markings and zebra crossings. Sidewalks are separate ribbons beside city roads.
 const LAP = 0.12;
+// A highway's bends: the map draws a slip road with a few straight pieces, and its edge lines and barriers turned at each
+// with a sharp corner. Every such point but those other roads meet at (held) becomes a short arc
+export function roundBends(feats, k, held) {
+  for (const F of feats) {
+    if (F[1][1] !== 0 || F[1][2] > 1) continue;
+    for (const line of F[2]) for (let i = line.length - 2; i > 0; i--) {
+      const a = line[i - 1], q = line[i], b = line[i + 1], ux = q.x - a.x, uy = q.y - a.y, vx = b.x - q.x, vy = b.y - q.y, l = Math.hypot(ux, uy), m = Math.hypot(vx, vy);
+      if (l * k < 3 || m * k < 3 || held(q)) continue;
+      const turn = Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy));
+      if (turn < 0.09 || turn > 1.3) continue;
+      const t = Math.min(12 / k, l * 0.45, m * 0.45), n = Math.max(2, Math.min(6, Math.ceil(turn / 0.07))), arc = [];
+      for (let j = 0; j <= n; j++) { const u = j / n, w = 1 - u, p = q.clone ? q.clone() : { ...q }; p.x = q.x - (ux / l) * t * w * w + (vx / m) * t * u * u; p.y = q.y - (uy / l) * t * w * w + (vy / m) * t * u * u; arc.push(p); }
+      line.splice(i, 1, ...arc);
+    }
+  }
+}
+
 function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = [], surveyed = [], round = [], trench = null, vtNames = null) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
@@ -1791,6 +1808,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     if ([a, b].every((q) => q.x * k > 1 && q.y * k > 1 && q.x * k < S - 1 && q.y * k < S - 1)) geom.splice(i, 1); // (at the tile's edge it goes on)
   }
   joinEnds(feats, k, S, deg, key, inside, surveyed);
+  roundBends(feats, k, (q) => deg.get(key(q.x, q.y)) > 2);
   // a city footpath is cut where it runs over a road, its sidewalk or a plaza (the mapped sidewalks and crossings
   // are drawn by the street's own pavements and zebras; drawn again they lie across them as strips of other paving)
   const cover = new Map(), CC = 24; // the ground each city carriageway covers, with its sidewalks: segments by cell

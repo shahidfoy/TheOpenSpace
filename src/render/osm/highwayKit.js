@@ -72,10 +72,58 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
   }
   // ---- on the decks: lamps at the outer edge, and sound walls in Asia's and Europe's cities
   let work = 0;
+  // the highways by 32 m squares: does (x, z), y m up, lie in the lanes, on the shoulder or in the painted wedge of one?
+  rd.lampAt = null;
+  const G32 = new Map();
+  rd.lines.forEach((L, li) => {
+    if (!L.edge) return;
+    for (let i = 0; i + 3 < L.pts.length; i += 2) {
+      const [ax, az, bx, bz] = L.pts.slice(i, i + 4), M = 16;
+      for (let a = Math.floor((Math.min(ax, bx) - M) / 32); a <= (Math.max(ax, bx) + M) / 32; a++) for (let b = Math.floor((Math.min(az, bz) - M) / 32); b <= (Math.max(az, bz) + M) / 32; b++) { const c = a * 4096 + b, g = G32.get(c); if (g) g.push(li, i / 2); else G32.set(c, [li, i / 2]); }
+    }
+  });
+  const inRoad = (x, z, y) => {
+    const g = G32.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32)) || [];
+    for (let j = 0; j < g.length; j += 2) {
+      const L = rd.lines[g[j]], i = g[j + 1], P = L.pts, ax = P[i * 2], az = P[i * 2 + 1], ex = P[i * 2 + 2] - ax, ez = P[i * 2 + 3] - az, l = Math.hypot(ex, ez);
+      if (l < 0.02) continue;
+      const u = ((x - ax) * ex + (z - az) * ez) / (l * l), o = ((z - az) * ex - (x - ax) * ez) / l;
+      if (u < -0.02 || u > 1.02) continue;
+      const E = (k) => L.edge[i * 2 + k] + (L.edge[i * 2 + 2 + k] - L.edge[i * 2 + k]) * u;
+      if (o < E(0) + 0.1 && o > E(1) - 0.1 && Math.abs(at(L, i) + (at(L, i + 1) - at(L, i)) * u - y) < 4.5) return true;
+    }
+    return false;
+  };
+  const lamps = (L, run) => { // every 40 m or so on its barrier, where that stands whole for some metres either way and no other road lies there
+    const P = L.pts, n = run.length;
+    for (let k = 1; k * 40 < run[n - 1]; k++) tries: for (const by of [0, 6, -6, 12, -12]) {
+      const d = k * 40 + by;
+      let i = 0; while (i + 2 < n && run[i + 1] < d) i++;
+      const l = run[i + 1] - run[i], u = (d - run[i]) / l, ax = P[i * 2], az = P[i * 2 + 1], a = (P[i * 2 + 2] - ax) / l, b = (P[i * 2 + 3] - az) / l;
+      if (l < 0.02 || u < 0 || u > 1 || Math.min(L.riseY[i], L.riseY[i + 1]) <= 1.5) continue;
+      for (const s of [1, -1]) {
+        const c = s > 0 ? 0 : 1; let whole = true;
+        for (let j = i; j >= 0 && whole; j--) { whole = L.wall[j * 2 + c] === 1; if (d - run[j] > 5) break; }
+        for (let j = i + 1; j < n && whole; j++) { whole = L.wall[j * 2 + c] === 1; if (run[j] - d > 5) break; }
+        if (!whole) continue;
+        const e = L.edge[i * 2 + c] + (L.edge[i * 2 + 2 + c] - L.edge[i * 2 + c]) * u + s * 0.22, x = ax + a * l * u - b * e, z = az + b * l * u + a * e, y = at(L, i) + (at(L, i + 1) - at(L, i)) * u;
+        if (x < 0 || z < 0 || x > S || z > S || out?.(x, z) || inRoad(x, z, y)) continue;
+        const V = (o, t, h) => [x - b * o * s + a * t, y + h, z + a * o * s + b * t];
+        for (let q = 0; q < 4; q++) { const [o0, t0, o1, t1] = [[-0.09, -0.09, 0.09, -0.09], [0.09, -0.09, 0.09, 0.09], [0.09, 0.09, -0.09, 0.09], [-0.09, 0.09, -0.09, -0.09]][q]; B.leaf(V(o0, t0, 1), V(o1, t1, 1), V(o1 * 0.6, t1 * 0.6, 9), V(o0 * 0.6, t0 * 0.6, 9), C.post); }
+        B.leaf(V(0, -0.05, 8.9), V(0, 0.05, 8.9), V(-2.4, 0.05, 9.5), V(-2.4, -0.05, 9.5), C.post);
+        B.leaf(V(-1.7, -0.16, 9.42), V(-1.7, 0.16, 9.42), V(-2.9, 0.16, 9.62), V(-2.9, -0.16, 9.62), C.post);
+        G.quad(V(-1.8, -0.12, 9.38), V(-1.8, 0.12, 9.38), V(-2.8, 0.12, 9.55), V(-2.8, -0.12, 9.55), C.lamp); G.quad(V(-2.8, -0.12, 9.55), V(-2.8, 0.12, 9.55), V(-1.8, 0.12, 9.38), V(-1.8, -0.12, 9.38), C.lamp);
+        (rd.lampAt ||= []).push(x, y, z);
+        break tries;
+      }
+    }
+  };
   for (let li = 0; li < rd.lines.length; li++) {
     const L = rd.lines[li];
     if (!L.edge || !L.wall || !L.riseY) continue;
-    const P = L.pts, n = P.length / 2;
+    const P = L.pts, n = P.length / 2, run = [0];
+    for (let i = 1; i < n; i++) run.push(run[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]));
+    lamps(L, run);
     let d = 0;
     for (let i = 0; i + 1 < n; i++) {
       const ax = P[i * 2], az = P[i * 2 + 1], ex = P[i * 2 + 2] - ax, ez = P[i * 2 + 3] - az, l = Math.hypot(ex, ez);
@@ -84,15 +132,6 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
       if (high && inn) {
         if ((++work & 31) === 0) yield;
         const q = (u, o, h) => [ax + ex * u + nx * o, y0 + (y1 - y0) * u + h, az + ez * u + nz * o];
-        for (let k = Math.ceil(d / 40); k * 40 < d + l; k++) {
-          const u = (k * 40 - d) / l, s = L.wall[i * 2] === 1 && L.wall[i * 2 + 2] === 1 ? 1 : L.wall[i * 2 + 1] === 1 && L.wall[i * 2 + 3] === 1 ? -1 : 0;
-          if (!s) continue;
-          const e = L.edge[i * 2 + (s > 0 ? 0 : 1)] + s * 0.22, a = ex / l, b = ez / l, V = (o, t, h) => { const p = q(u, e + o * s, h); return [p[0] + a * t, p[1], p[2] + b * t]; };
-          for (let c = 0; c < 4; c++) { const [o0, t0, o1, t1] = [[-0.09, -0.09, 0.09, -0.09], [0.09, -0.09, 0.09, 0.09], [0.09, 0.09, -0.09, 0.09], [-0.09, 0.09, -0.09, -0.09]][c]; B.leaf(V(o0, t0, 1), V(o1, t1, 1), V(o1 * 0.6, t1 * 0.6, 9), V(o0 * 0.6, t0 * 0.6, 9), C.post); }
-          B.leaf(V(0, -0.05, 8.9), V(0, 0.05, 8.9), V(-2.4, 0.05, 9.5), V(-2.4, -0.05, 9.5), C.post);
-          B.leaf(V(-1.7, -0.16, 9.42), V(-1.7, 0.16, 9.42), V(-2.9, 0.16, 9.62), V(-2.9, -0.16, 9.62), C.post);
-          G.quad(V(-1.8, -0.12, 9.38), V(-1.8, 0.12, 9.38), V(-2.8, 0.12, 9.55), V(-2.8, -0.12, 9.55), C.lamp); G.quad(V(-2.8, -0.12, 9.55), V(-2.8, 0.12, 9.55), V(-1.8, 0.12, 9.38), V(-1.8, -0.12, 9.38), C.lamp);
-        }
         // (reflectors on the barrier's coping, every 24 m)
         for (const s of [1, -1]) for (let k = Math.ceil(d / 24), c = s > 0 ? 0 : 1; k * 24 < d + l; k++) {
           if (L.wall[i * 2 + c] !== 1 || L.wall[i * 2 + 2 + c] !== 1) continue;

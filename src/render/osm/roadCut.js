@@ -111,6 +111,11 @@ export class RoadCuts {
         O[i] = own; W[i] = q ? q[1] : 0; Y[i] = q ? own + (q[0] - own) * q[1] : own;
         if (W[i] > 0) { any = true; (L.riseY ||= new Float32Array(m))[i] = Y[i] - g; }
       }
+      if (any && L.link) { // (where it leaves the lane it lay beside for its own way down, never a step: no steeper than 12 % between any two of its points)
+        const lo = Y.slice(), hi = Y.slice();
+        for (const d of [1, -1]) for (let i = d > 0 ? 1 : m - 2; i >= 0 && i < m; i += d) { const j = i - d, r = 0.12 * Math.hypot(P[i * 2] - P[j * 2], P[i * 2 + 1] - P[j * 2 + 1]); lo[i] = Math.min(lo[i], lo[j] + r); hi[i] = Math.max(hi[i], hi[j] - r); }
+        for (let i = 0; i < m; i++) if (W[i] > 0 && hi[i] - lo[i] > 0.02) { const y = (lo[i] + hi[i]) / 2; L.riseY[i] += y - Y[i]; Y[i] = y; }
+      }
       laid.push([P, m, Y, W, O]);
       if (!any) continue;
       for (let v = L.v0, j = 0; v < (L.v1 ?? L.v0); v++) {
