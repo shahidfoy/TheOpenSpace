@@ -182,6 +182,8 @@ export class Highways {
       // (a ramp that climbs out of the road it still lies in: it rises from that one's surface as a wedge. Cut off along
       // it till it stood clear, it began with a step)
       if (less && off > 0.06 && near < 1.8 && [15, -15].some((s) => { const v = d + s > 0 && d + s < o.total ? this.across(o, d + s).get(q) : null; return v && sd * v[1] - wq < 1.8 && Math.abs(this.rise(q, v[2]) - this.rise(o, d + s)) > SAME; })) { const e = Math.min(d, o.total - d), l = Math.abs(t) / Math.sqrt(Math.max(1e-4, 1 - c * c)); apart.push([sd, near - 0.2, !q.st && Math.min(e, l) > LANE * TAPER ? 1 : 0, 0]); continue; }
+      // (beside a street a little higher or lower the slip road keeps its line and a wheel's width more: cut off at it, a car dropped off its edge)
+      if (less && q.st && off > 0.1 && near < 1.8) { apart.push([sd, near - 0.2, 0, 0]); continue; }
       const dy = this.rise(q, dq) - h, meet = (f) => { if (sd > 0) { E.db = dy * f; E.qb = [q, dq, f]; } else { E.da = dy * f; E.qa = [q, dq, f]; } };
       if (less) {
         if (sd > 0) { const v = Math.max(near, -E.w); if (v < top) { top = v; topD = dy; topQ = [q, dq, 1]; } } else { const v = Math.min(-near, E.w); if (v > bot) { bot = v; botD = dy; botQ = [q, dq, 1]; } }
