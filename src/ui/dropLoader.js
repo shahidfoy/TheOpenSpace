@@ -83,7 +83,7 @@ class DropLoader {
   // drop: { name, sub, lat, lon }
   show(drop) {
     const el = this.dom();
-    el.querySelector('.dl-name').textContent = drop.name || 'Earth';
+    el.querySelector('.dl-name').textContent = (drop.name || 'Earth').replace(' · ', ': ');
     el.querySelector('.dl-sub').textContent = drop.sub ? drop.sub.charAt(0).toUpperCase() + drop.sub.slice(1) : '';
     el.querySelector('.dl-items').innerHTML = '';
     el.querySelector('.dl-go').hidden = true;

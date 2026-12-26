@@ -175,6 +175,8 @@ class TitleScreen {
     // (.on is where you are here; what is set is .set)
     body.querySelectorAll('button.on').forEach((b) => { b.classList.remove('on'); b.classList.add('set'); });
     if (again) { body.scrollTop = top; if (on >= 0) this.at(P.querySelectorAll('button')[on]); }
+    // (so that a second Enter, or A, does what it looks like: the first place, the setting as it is, or back)
+    else { body.scrollTop = 0; this.at(body.querySelector('.ts-drops button, button.set') || P.querySelector('header button')); }
   }
   shut() {
     if (!this.sub) return;
