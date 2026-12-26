@@ -1279,7 +1279,7 @@ export class EarthView {
     if (zoned && (lv != null && lv > g + 1 || this.osm.plateau.insideSurvey(x, z))) return lv != null && lv > g - 0.6 ? lv : g;
     const s = this.osm?.streetAt(x, z, hint, g + ROAD_LIFT);
     const cut = this.osm?.railCuts?.floorAt(x, z); // (in a railway's cutting: on its floor, or on the bridge over it)
-    if (cut != null && !(s != null && s > cut + 2.5 && (hint ?? s) > s - 1.2)) return cut + ROAD_LIFT;
+    if (cut != null && !(s != null && s > cut + 2.5 && (hint ?? s) > s - 1.2)) return fl ?? cut + ROAD_LIFT; // (fl: a footbridge over it)
     // over water: the bed under it, unless a bridge, a quay or a road crosses there (at or above the water)
     const w = this.water?.at(x, z, _wat);
     if (w) return s != null && s > w.base - 0.25 ? s : w.bed;

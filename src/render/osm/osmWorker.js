@@ -1077,6 +1077,8 @@ function ownWidth(feats, k) {
 const CLEAR = 5.5, SLAB = 0.9, LAYER_UP = 2.5, STOREY = 5.4;
 function elevate(feats, k, round = [], boxes = []) { // round: the map past the tile's edges, for its railways (railGrade.js)
   if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2) && !round.some((q) => q.rail && q.bridge)) return null;
+  const foot = []; // the footbridges [x, z, x, z]
+  for (const [p, spec, geom] of feats) if (spec[1] === 2 && p.brunnel === 'bridge') for (const l of geom) for (let i = 0; i + 1 < l.length; i++) foot.push([l[i].x * k, l[i].y * k, l[i + 1].x * k, l[i + 1].y * k]);
   const L = [], at = new Map(); // lines; node key → [{ o, i }]
   feats.forEach(([p, spec, geom], fi) => {
     if (spec[1] === 2) return; // paths stay on the ground
@@ -1474,7 +1476,10 @@ function elevate(feats, k, round = [], boxes = []) { // round: the map past the 
       const ex = s[2] - s[0], ez = s[3] - s[1], u = Math.max(0, Math.min(1, ((x - s[0]) * ex + (z - s[1]) * ez) / (ex * ex + ez * ez || 1)));
       if ((s[0] + ex * u - x) ** 2 + (s[1] + ez * u - z) ** 2 < (s[4] + 0.35) ** 2) return true;
     }
-    return false;
+    return foot.some((s) => { // (or on a footbridge's deck)
+      const ex = s[2] - s[0], ez = s[3] - s[1], u = Math.max(0, Math.min(1, ((x - s[0]) * ex + (z - s[1]) * ez) / (ex * ex + ez * ez || 1)));
+      return (s[0] + ex * u - x) ** 2 + (s[1] + ez * u - z) ** 2 < 1.7;
+    });
   };
   const byDeck = (x, z, own) => { // another deck stands over that point
     for (const [ax, az, bx, bz, hw, o] of decks.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {

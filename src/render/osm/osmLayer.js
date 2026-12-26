@@ -9,6 +9,7 @@ import { tierKit } from './kitTiers.js';
 import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { tollGate } from './overRoad.js';
+import { overCut } from './overCuts.js';
 import { railBridges, streetBridges, levelCrossings } from './railBridges.js';
 import { RailCuts } from './railCuts.js';
 import { Plateau } from './plateau.js';
@@ -1953,6 +1954,8 @@ export class OsmLayer {
         const cnt = L.pts.length, v0 = L.v0; // 2 vertices per point
         const a = pos[v0 * 3 + 1], z = pos[(v0 + cnt - 1) * 3 + 1];
         for (let i = 0; i < cnt; i++) { const k = Math.floor(i / 2) / Math.max(1, cnt / 2 - 1); pos[(v0 + i) * 3 + 1] = Math.max(pos[(v0 + i) * 3 + 1], a + (z - a) * k); }
+        // (over a railway's cutting it lies at the street's own height: its deck and railings are overCuts.js's)
+        if (L.cls === 'path' && overCut(rd.lines, L)) for (let i = 0; i < cnt; i++) { const p = (v0 + i) * 3; pos[p + 1] = this.ground(t.x, t.y, pos[p] / S, pos[p + 2] / S) + ROAD_LIFT; }
         const lineAt = deckAt?.(L);
         if (lineAt) for (let i = 0; i < cnt; i++) { const p = (v0 + i) * 3, D = lineAt(pos[p], pos[p + 2]); if (D) pos[p + 1] += (D[0] + D[2] + 0.15 - pos[p + 1]) * D[1]; } // (a footway along a landmark's bridge)
       }

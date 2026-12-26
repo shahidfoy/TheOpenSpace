@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray } from './meshCells.js';
+import { overCuts } from './overCuts.js';
 import { cutGuards, cutStair, nearCut, nearLine, railAt } from './cutStair.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
 import { plateauAt } from '../../data/plateau.js';
@@ -752,6 +753,7 @@ export class Railways {
     };
     const { tiles, plateau } = this.layer, whole = [], stairs = [], noStair = [], guards = [], water = this.view.water, wat = {}, reachIn = new Map();
     for (const L of lines) if (L.para) guards.push(...cutGuards(L, gnd));
+    const paras = guards.slice();
     let obs = null;
     const solid = (x, z, y) => {
       const k = Math.floor(x / 40) * 65536 + Math.floor(z / 40);
@@ -863,6 +865,7 @@ export class Railways {
         const gap = other ? 5.6 : 1.55 + 3.5; // edge 1.55 m from the track centre; an island fills the gap to the next track
         o0 = side * 1.55; o1 = side * (other ? gap - 1.55 : gap);
       }
+      if (!underground && paras.length) o1 = side * wallAcross(paras, sub, sn, sy, side, Math.abs(o1), gnd);
       const lo = Math.min(o0, o1), hi = Math.max(o0, o1);
       const py = sy.map((v) => v + PLAT_Y);
       const plan = underground || other ? null : yield* stairFor(J, st.en || st.name, sub, sn, py, side, o0, o1);
@@ -1139,6 +1142,7 @@ export class Railways {
     // (each board and sign is a draw of its own, with its own texture: drawn only near you, see update)
     (this.small ||= []).push(...boards.map((o) => [o, g]), ...signs.map((o) => [o, g]));
     // a grid over the floors (16 m cells → [floor, segment] pairs): what's under a point, found in a few tests
+    { const A = overCuts({ lines, B: t.data.b, base: t.base, gnd, S, floors, guards }); if (A) { const m = new THREE.Mesh(A, this.layer.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'over-cuts'; g.add(m); } }
     const grid = new Map();
     floors.forEach((f, fi) => {
       const w = f.plat ? Math.max(Math.abs(f.lo), Math.abs(f.hi)) : f.hw;
@@ -1431,6 +1435,21 @@ export class Railways {
 }
 
 // the floor height of segment i of piece f at local (x, z), or null when (x, z) isn't on it
+// how wide a platform (to w from its track) can be in a cutting: as far as the cutting's wall
+function wallAcross(paras, P, N, y, side, w, gnd) {
+  let best = w;
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i]; if (gnd(p.x, p.z) - y[i] < 0.9) continue;
+    const nx = N[i][0] * side, nz = N[i][1] * side;
+    for (const [ax, az,, bx, bz] of paras) {
+      const ex = bx - ax, ez = bz - az, d = nx * ez - nz * ex; if (Math.abs(d) < 1e-6) continue;
+      const s = ((ax - p.x) * ez - (az - p.z) * ex) / d, u = ((ax - p.x) * nz - (az - p.z) * nx) / d;
+      if (s > 1.8 && s < best + 0.3 && u >= 0 && u <= 1) best = Math.min(best, Math.max(2.6, s - 0.3));
+    }
+  }
+  return best;
+}
+
 function onSeg(f, i, x, z) {
   const P = f.P, a = P[i], b = P[i + 1], ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
   const t = ((x - a.x) * ex + (z - a.z) * ez) / L2;
