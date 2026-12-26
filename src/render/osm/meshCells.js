@@ -1,9 +1,8 @@
 import * as THREE from 'three';
+import { freeArray } from '../uploads.js';
+import { wallKind } from './shading/facade.js';
 
-// For an attribute's onUpload: let go of its array once the GPU has it. (Out here, not written where it is used: a
-// function made inside a tile's builder keeps everything the builder could see, the whole tile, for as long as the
-// renderer remembers the attribute)
-export function freeArray() { this.array = null; }
+export { freeArray };
 
 // A BIG FLAT MESH, IN CELLS. A street tile's roads or buildings are one mesh of up to half a million triangles over
 // two kilometres, and the whole of it was sent to the GPU every frame (and into every shadow pass) however little of
@@ -40,10 +39,11 @@ export function* cellSteps(geo, mat, k, pad = 30) {
     }
     if ((++work & 16383) === 0) yield;
   }
-  const out = [];
+  const out = [], F = mat.userData?.parts && geo.attributes.aFac?.array;
   for (let c = 0; c < n; c++) {
     if (!idx[c]) continue;
     const g = new THREE.BufferGeometry();
+    if (F) { g.userData.kinds = byKind(idx[c], F); if ((work += idx[c].length) > 49152) { work = 0; yield; } }
     for (const [name, a] of Object.entries(geo.attributes)) g.setAttribute(name, a);
     g.setIndex(new THREE.BufferAttribute(idx[c], 1));
     if (geo.groups.length) { let s = 0; groups.forEach((G, q) => { if (count[q][c]) g.addGroup(s, count[q][c], G.materialIndex); s += count[q][c]; }); }
@@ -54,6 +54,15 @@ export function* cellSteps(geo, mat, k, pad = 30) {
     out.push(m);
   }
   return out;
+}
+
+// a square's triangles by the shader that draws them (facade.js), how many of each returned
+function byKind(I, F) {
+  const n = [0, 0, 0, 0, 0], k = new Uint8Array(I.length / 3), was = I.slice(), at = [0, 0, 0, 0, 0];
+  for (let t = 0; t < k.length; t++) n[(k[t] = wallKind(F, I[t * 3]))] += 3;
+  for (let i = 1; i < 5; i++) at[i] = at[i - 1] + n[i - 1];
+  for (let t = 0; t < k.length; t++) { const a = at[k[t]]; at[k[t]] += 3; I[a] = was[t * 3]; I[a + 1] = was[t * 3 + 1]; I[a + 2] = was[t * 3 + 2]; }
+  return n;
 }
 
 // THE SAME CELLS AS ONE, FOR AFAR. Two dozen tiles of 25 squares each are hundreds of meshes to place, test and draw,

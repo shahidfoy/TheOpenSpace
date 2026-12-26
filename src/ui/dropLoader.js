@@ -232,6 +232,7 @@ class DropLoader {
     if ((this.tipT += real) > TIP_S) { this.tipT = 0; this.tip++; this.setTip(); }
     // no picture at all: out of the cloud all the same
     if (this.next?.dead) { this.next.remove(); this.next = null; if (!this.on && this.open) this.move('.dl-fog', [{ opacity: 1 }, { opacity: 0 }], { delay: 300, duration: 750 }); }
+    if (this.on && now > this.sceneAt + 1600) this.rehearse();
     if (this.on && !el.classList.contains('in-scene') && now > this.sceneAt + 1000) { el.classList.add('in-scene'); this.credit(`Picture: ${this.on.dataset.place}`); }
     // the next picture, once the first has had its time
     if (this.on) {
@@ -258,14 +259,8 @@ class DropLoader {
     if ((ready && this.t > MIN_S && this.shown > 0.985) || this.t > GIVE_S) {
       // compile what's on screen under the curtain, let it run a moment (textures up, shadows and the crowd
       // settled), then lift it
-      if (!this.warm) {
-        this.warm = 1;
-        // (for the target the scene is drawn into: its colour space is part of every shader. Made for the screen, they
-        // were all the wrong ones, twice the shaders, and the right ones were waited for one by one)
-        const G = app.renderer, was = G.getRenderTarget();
-        try { G.setRenderTarget(app.post?.target || null); G.compile(E.scene, E.camera); } catch { /* the first frames compile it instead */ } finally { G.setRenderTarget(was); }
-        return;
-      }
+      // (nothing in view still waiting for its shader: patient.js. The curtain is never held for long by one that won't come)
+      if (app.shaders.missing > 0 && (this.warm += real) < 25) { this.settle = 0; return; }
       if ((this.settle += dt) >= SETTLE_S) this.lift();
     }
   }
@@ -282,7 +277,20 @@ class DropLoader {
   // the picture torn in two along the line, in 14 frames: it slips a little along the tear, then the halves go apart
   tear() {
     this.el.querySelector('.dl-pct').textContent = '100%';
-    const el = this.el, W = innerWidth, H = innerHeight, cv = this.picture(W, H);
+    const el = this.el, W = innerWidth, H = innerHeight, halves = this.halves(W, H);
+    // (the paper of one side lies under the print of the other until they part)
+    halves.forEach(([h]) => { h.style.zIndex = 1; el.appendChild(h); });
+    el.classList.add('tear');
+    const run = halves.map(([h, s]) => h.animate([
+      { transform: 'none', easing: 'cubic-bezier(.2,.8,.4,1)' },
+      { transform: `translate(${s * 13 + s * 34 * TAN}px, ${-s * 34}px) rotate(${s * 0.5}deg)`, offset: 0.24, easing: 'cubic-bezier(.6,0,.9,.6)' },
+      { transform: `translate(${s * (W * 0.62 + H * TAN)}px, ${-s * H * 0.2}px) rotate(${s * 7}deg)` },
+    ], { duration: 14 * 1000 / 60, fill: 'forwards' }));
+    run[1].onfinish = () => { if (!this.active) { el.hidden = true; this.mend(); el.querySelector('.dl-scene').innerHTML = ''; el.querySelector('.dl-map').innerHTML = ''; } };
+  }
+  // the two halves of the picture, each { element, side }
+  halves(W, H) {
+    const el = this.el, cv = this.picture(W, H);
     // the tear: down the line, ragged. The paper's white shows a little past the print, with a raggedness of its own
     const cut = (seed, amp, off) => { const P = []; let r = seed; for (let y = -30; y <= H + 30; y += 11) { r = (r * 16807) % 2147483647; P.push([W / 2 - (y - H / 2) * TAN + off + (r / 2147483647 - 0.5) * amp, y]); } return P; };
     const poly = (P, left) => `polygon(${[...P, [left ? -W : 2 * W, H + 30], [left ? -W : 2 * W, -30]].map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(',')})`;
@@ -298,15 +306,20 @@ class DropLoader {
       for (const q of ['.dl-shade', '.dl-head', '.dl-foot']) face.appendChild(el.querySelector(`:scope > ${q}`).cloneNode(true));
       halves.push([h, sg]);
     }
-    // (the paper of one side lies under the print of the other until they part)
-    halves.forEach(([h]) => { h.style.zIndex = 1; el.appendChild(h); });
-    el.classList.add('tear');
-    const run = halves.map(([h, s]) => h.animate([
-      { transform: 'none', easing: 'cubic-bezier(.2,.8,.4,1)' },
-      { transform: `translate(${s * 13 + s * 34 * TAN}px, ${-s * 34}px) rotate(${s * 0.5}deg)`, offset: 0.24, easing: 'cubic-bezier(.6,0,.9,.6)' },
-      { transform: `translate(${s * (W * 0.62 + H * TAN)}px, ${-s * H * 0.2}px) rotate(${s * 7}deg)` },
-    ], { duration: 14 * 1000 / 60, fill: 'forwards' }));
-    run[1].onfinish = () => { if (!this.active) { el.hidden = true; this.mend(); el.querySelector('.dl-scene').innerHTML = ''; el.querySelector('.dl-map').innerHTML = ''; } };
+    return halves;
+  }
+  // The browser's own painter makes shaders too, the first time it paints a new kind of thing, and everything sent to
+  // the GPU waits behind it: a second or two, on a first visit, just as the picture tore and the street stood there. So the
+  // tear and the card with the place's name are painted once while the picture is still coming, too faint to be seen
+  rehearse() {
+    if (this.rehearsed || reduced()) return;
+    this.rehearsed = true;
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;inset:0;opacity:0.004;pointer-events:none;z-index:9';
+    for (const [h] of this.halves(innerWidth, innerHeight)) box.appendChild(h);
+    for (const jp of ['', ' jp']) { const c = document.createElement('div'); c.className = `arrive${jp}`; c.innerHTML = '<div class="ar-n" data-t="A"><b>A</b><b>A</b></div><div class="ar-s"><b>A</b><span>12:00</span></div>'; box.appendChild(c); }
+    this.el.appendChild(box);
+    setTimeout(() => box.remove(), 900);
   }
   mend() { this.el?.classList.remove('tear'); this.el?.querySelectorAll('.dl-half').forEach((h) => h.remove()); }
 

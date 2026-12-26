@@ -1,0 +1,46 @@
+// BIG SHAPES GO TO THE GPU A PIECE AT A TIME. A street tile is forty megabytes of points, and three sends all of it in the
+// frame that first shows it: half a second to two seconds in which nothing moved. Here the room for it is made at once and
+// it is filled over the next frames, so many megabytes in each; until all of a shape has arrived it is not drawn
+// (patient.js asks). Small ones and those that change all the time go as they always did.
+const BIG = 384 * 1024, PIECE = 1 << 20;
+
+const jobs = new WeakMap(); // the numbers being sent → their job
+const freeing = function () { const j = jobs.get(this.array); if (j && !j.done) this.late = j; this.array = null; };
+// (for an attribute's onUpload: let go of its array once it has been handed over)
+export const freeArray = freeing;
+
+export function uploads(renderer) {
+  const gl = renderer.getContext(), data = gl.bufferData.bind(gl), sub = gl.bufferSubData.bind(gl), bind = gl.bindBuffer.bind(gl), drop = gl.deleteBuffer.bind(gl);
+  const U = { on: true, queue: [], left: 0, begun: 0 }, of = new Map();
+  gl.bufferData = (target, a, usage, ...more) => {
+    if (!U.on || more.length || usage !== gl.STATIC_DRAW || !ArrayBuffer.isView(a) || a.byteLength < BIG || (target !== gl.ARRAY_BUFFER && target !== gl.ELEMENT_ARRAY_BUFFER)) return data(target, a, usage, ...more);
+    const buffer = gl.getParameter(target === gl.ARRAY_BUFFER ? gl.ARRAY_BUFFER_BINDING : gl.ELEMENT_ARRAY_BUFFER_BINDING); // (kept by the page itself: nothing is waited for)
+    data(target, a.byteLength, usage);
+    const j = { buffer, bytes: new Uint8Array(a.buffer, a.byteOffset, a.byteLength), at: 0, done: false };
+    jobs.set(a, j); of.set(buffer, j); U.queue.push(j); U.left += a.byteLength; U.begun++;
+  };
+  const end = (j) => { U.left -= j.bytes ? j.bytes.length - j.at : 0; j.done = true; j.bytes = null; of.delete(j.buffer); j.buffer = null; };
+  gl.deleteBuffer = (b) => { const j = of.get(b); if (j) end(j); drop(b); };
+  // so many bytes of it now
+  U.send = (most) => {
+    while (U.queue.length && most > 0) {
+      const j = U.queue[0];
+      if (j.done) { U.queue.shift(); continue; }
+      const n = Math.min(PIECE, j.bytes.length - j.at);
+      bind(gl.COPY_WRITE_BUFFER, j.buffer);
+      sub(gl.COPY_WRITE_BUFFER, j.at, j.bytes, j.at, n);
+      j.at += n; U.left -= n; most -= n;
+      if (j.at >= j.bytes.length) { end(j); U.queue.shift(); }
+    }
+    bind(gl.COPY_WRITE_BUFFER, null);
+  };
+  const late = (a) => { const j = a && (a.late || (a.array && jobs.get(a.array))); if (!j) return false; if (j.done) { a.late = null; return false; } return true; };
+  // is all of a shape there?
+  U.whole = (g) => {
+    if (!U.queue.length) return true;
+    if (late(g.index)) return false;
+    for (const k in g.attributes) if (late(g.attributes[k])) return false;
+    return true;
+  };
+  return U;
+}

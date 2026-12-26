@@ -33,6 +33,10 @@ import { eden } from './sim/eden.js';
 import { paintShip } from './render/eden/livery.js';
 import { lean, setLean } from './render/lean.js';
 import { PixelBudget, Ease } from './render/pixelBudget.js';
+import { patient } from './render/patient.js';
+import { uploads } from './render/uploads.js';
+import { guests } from './render/guestLights.js';
+import { splitWalls } from './render/osm/osmShaders.js';
 
 // Quality tiers. ULTRA pushes the device: MSAA, full-res bloom, high DPR, adaptive resolution.
 const QUALITY = {
@@ -83,6 +87,11 @@ async function boot() {
   setPlanetAnisotropy(Math.min(16, renderer.capabilities.getMaxAnisotropy()));
 
   const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  // (asking a shader how it fared waits for it: only when working on them)
+  renderer.debug.checkShaderErrors = import.meta.env.DEV && params.has('shaders');
+  { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); splitWalls(/direct3d|d3d11/i.test(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : '')); }
+  app.sending = uploads(renderer);
+  app.shaders = patient(renderer, app.sending);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // (what three draws for the soft one too, since it dropped that)
   app.localView = new LocalView(app);
@@ -91,7 +100,7 @@ async function boot() {
   app.earthView = new EarthView(app);
   app.shipView = new ShipView(app);
   for (const sc of [app.localView.scene, app.mapView.scene, app.surfaceView.scene, app.earthView.scene, ...app.shipView.scenes]) {
-    sc.environment = env;
+    sc.environment = env; app.shaders.live.add(sc);
     sc.environmentIntensity = 0.35;
   }
   if (state.voyage && state.aboard) app.localView.setVoyage();
@@ -377,7 +386,7 @@ async function boot() {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); app.save(); });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
-  let last = performance.now(), tickAcc = 0, saveAcc = 0;
+  let last = performance.now(), tickAcc = 0, saveAcc = 0, guestsOn = false;
   function frame(now) {
     requestAnimationFrame(frame);
     const began = performance.now();
@@ -423,6 +432,9 @@ async function boot() {
     // the photo is drawn at 2x (at least) whatever the adaptive resolution is doing: the world is frozen, one slow frame is fine
     const shotPr = photo.active && photo.shoot ? pr : 0;
     if (shotPr) { pr = Math.min(3, Math.max(2, devicePixelRatio), 4096 / innerWidth); applySize(); }
+    if (app.mode !== 'earth' && guestsOn) guests(null);
+    guestsOn = app.mode === 'earth';
+    app.shaders.begin(view.scene, { hero: app.mode === 'earth' ? view.walk.ch?.root : null, loading: dropLoader.active || title.active });
     if (unseen) { /* nothing to draw */ } else if (q.post) {
       renderPass.scene = view.scene;
       renderPass.camera = view.camera;
@@ -476,6 +488,7 @@ async function boot() {
       if (renderer.toneMapping !== THREE.ACESFilmicToneMapping) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; }
       renderer.render(view.scene, view.camera);
     }
+    if (!unseen) app.shaders.ahead(view.camera, app.post.target || null);
     photo.capture(renderer.domElement);
     if (shotPr) { pr = shotPr; applySize(); }
     if (app.mode === 'map') labels.render(view.scene, view.camera);

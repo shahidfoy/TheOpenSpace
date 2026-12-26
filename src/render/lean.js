@@ -2,13 +2,13 @@
 // Pictures and shapes are held twice, once by the page and once by the graphics chip.
 
 import * as THREE from 'three';
+import { freeArray } from './uploads.js';
 
 let small = false;
 // told by main.js: is this a phone (or set to run as one)?
 export function setLean(quality) { small = quality === 'mobile' || quality === 'low'; }
 export const lean = () => small;
 
-const freeArray = function () { this.array = null; };
 // A static shape nothing in the game reads again (nor casts rays at): its data is let go as each part of it reaches the
 // GPU. Its bounds are measured first: the culling needs them. (keep: attributes still read)
 export function gpuOnly(geo, keep = null) {

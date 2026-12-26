@@ -456,8 +456,10 @@ export class OsmLayer {
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
-    this.surfBudget = this.filling ? 60 : 5; // milliseconds for the surface indexes this frame (see surfIndex)
+    this.till = performance.now() + (this.view.loading ? 100 : this.filling ? 14 : 7); // (what is built for the city in this frame, all of it together)
+    this.surfBudget = this.view.loading ? 40 : 5; // milliseconds for the surface indexes this frame (see surfIndex)
     this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
+    if (this.leaving?.length) this.seeOff();
     this.uCam.value.copy(camPos);
     const night = 1 - day;
     this.U.uNight.value = signFrame(this.U, night);
@@ -518,7 +520,7 @@ export class OsmLayer {
     const here = this.tiles.get(`${((cx % N) + N) % N}/${cy}`);
     this.hereIn = !!here?.mesh || here?.state === 'empty' || here?.state === 'error'; // (a walking drop waits for this: a neighbour tile in first set you down in a street of its own)
     this.filling = !!this.view.loading || !here?.mesh;
-    this.runBuild(this.filling ? 120 : 5);
+    this.runBuild(this.share(this.view.loading ? 90 : this.filling ? 12 : 5));
     let built = !!this.building;
     this.turn = (this.turn || 0) + 1;
     for (const key of [...want].sort((a, b) => this.tiles.get(a).ring - this.tiles.get(b).ring)) {
@@ -597,7 +599,7 @@ export class OsmLayer {
             } else if (kc.mesh && kd > smallFar + 150) { t.mesh.remove(kc.mesh); kc.mesh.geometry.dispose(); kc.mesh = null; }
             else if (kc.mesh) kc.mesh.visible = false;
           }
-          if (near && !t.props && !propsBuilt && !t.cutWait) { propsBuilt = true; this.runProps(t, this.filling ? 120 : 5); }
+          if (near && !t.props && !propsBuilt && !t.cutWait) { propsBuilt = true; this.runProps(t, this.share(this.view.loading ? 90 : 5)); }
           if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
             const cells = near && (moved || !t.props.visible || t.cellsOf !== t.props);
@@ -1098,7 +1100,7 @@ export class OsmLayer {
     if (S.job) { // (a new set being painted, a few milliseconds a frame: in one go it took 20 to 50; the old one hangs meanwhile)
       if (S.origin !== this.view.origin) { S.job = null; S.at.x = 1e9; } // (the scene moved under it: again, from there)
       else {
-        const end = performance.now() + (this.filling ? 120 : 3);
+        const end = performance.now() + this.share(this.view.loading ? 60 : 3);
         do {
           const n = S.job.next();
           if (!n.done) continue;
@@ -1992,7 +1994,8 @@ export class OsmLayer {
       kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) ? (x, z) => this.plateau.surveyed(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) || this.plateau.openCut(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) : null } : null;
     }
     yield;
-    if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); }
+    // (what stood here goes once the new one is all on the GPU: uploads.js)
+    if (t.mesh) { this.facade?.drop(t); (this.leaving ||= []).push({ g: t.mesh, n: 0, origin: this.view.origin }); }
     if (base) { t.base = base; t.rise = rise; }
     if (roadY) { t.roadY = roadY; t.kit = kit; }
     t.rail = null;
@@ -2006,6 +2009,17 @@ export class OsmLayer {
     t.state = 'built';
     this.group.add(g);
     this.place(t);
+  }
+  // how much of ms is still to be had this frame (never nothing: every job gets on a little)
+  share(ms) { return Math.max(1.5, Math.min(ms, (this.till || 0) - performance.now())); }
+  // the meshes that have been replaced, until what replaces them can be drawn
+  seeOff() {
+    const L = this.leaving, S = this.view.app?.sending;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const q = L[i];
+      if (++q.n < 4 || (S?.left > 0 && q.n < 240 && q.origin === this.view.origin)) continue;
+      this.group.remove(q.g); this.dispose(q.g); L.splice(i, 1);
+    }
   }
   // carry on with the tile being built, for ms milliseconds
   runBuild(ms) {

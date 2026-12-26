@@ -1391,7 +1391,7 @@ export class Railways {
 
   // carry on with the tile in hand for ms milliseconds; true once it's done
   runJob(ms) {
-    const end = performance.now() + (this.layer.filling ? 60 : ms);
+    const end = performance.now() + this.layer.share(this.layer.view.loading ? 50 : ms);
     try { do { if (this.job.run.next().done) { this.job = null; return true; } } while (performance.now() < end); } catch (e) { console.warn('rail', e); this.job.t.cutWait = false; this.job = null; return true; }
     return false;
   }
