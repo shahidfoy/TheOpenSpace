@@ -47,8 +47,37 @@ export function oneForAll(sh, m) {
   sh.uniforms.uCut = own.cut; sh.uniforms.uFull = own.full;
   const put = (a, b) => { const was = sh.fragmentShader; sh.fragmentShader = was.replace(a, () => b); if (sh.fragmentShader === was) console.warn('one for all: MToon has changed, no', String(a)); };
   put('#include <alphatest_fragment>', 'if (uCut > 0.0 && diffuseColor.a < uCut) discard;');
+  // (struck: the whole figure in two colours for an instant, A where it is light and B where it is dark: twoColours)
+  const duo = (own.duo ||= { a: { value: new THREE.Color() }, b: { value: new THREE.Color() }, cut: { value: -1 } });
+  sh.uniforms.uDuoA = duo.a; sh.uniforms.uDuoB = duo.b; sh.uniforms.uDuoCut = duo.cut;
+  put(/postCorrection\(\);\s*\}\s*$/, `postCorrection();
+  if (uDuoCut >= 0.0) {
+    vec4 duoT = vec4(1.0);
+    #ifdef USE_MAP
+      duoT = sampledDiffuseColor;
+    #endif
+    if (duoT.a < uDuoCut) discard;
+    float duoK = dot(normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0), normalize(vec3(-0.6, 0.45, 0.6))), duoL = sqrt(dot(duoT.rgb * litFactor, vec3(0.3, 0.59, 0.11)));
+    gl_FragColor = linearToOutputTexel(vec4(mix(uDuoB, uDuoA, step(0.42, duoK * 0.62 + duoL * 0.4)), 1.0));
+  }
+}
+`);
   put(/#ifdef OPAQUE\s+diffuseColor\.a = 1\.0;\s+#endif/, 'if (uFull > 0.5) diffuseColor.a = 1.0;');
   // (a part seen from the front only has no back to turn: the sums for both sides change nothing on it)
-  sh.fragmentShader = `${SAME}\n#ifndef DOUBLE_SIDED\n#define DOUBLE_SIDED\n#endif\nuniform float uCut; uniform float uFull;\n${sh.fragmentShader}`;
+  sh.fragmentShader = `${SAME}\n#ifndef DOUBLE_SIDED\n#define DOUBLE_SIDED\n#endif\nuniform float uCut; uniform float uFull; uniform vec3 uDuoA; uniform vec3 uDuoB; uniform float uDuoCut;\n${sh.fragmentShader}`;
   sh.vertexShader = `${SAME}\n${sh.vertexShader}`;
+}
+
+// a body in two colours; returns what puts it back, or null for one whose shader is not this one. Some materials are shared
+// with others of the same model in the street: the number is there only while this figure's own meshes are drawn
+export function twoColours(root, a, b) {
+  const off = [];
+  root?.traverse((o) => {
+    if (!o.isSkinnedMesh || o.userData.ink || o.userData.shadow || ![].concat(o.material).some((m) => m.userData.form?.duo)) return;
+    const before = o.onBeforeRender, after = o.onAfterRender; // (R, scene, camera, geometry, material: a mesh can have several)
+    o.onBeforeRender = function (...q) { before.apply(this, q); const m = q[4], duo = m.userData.form?.duo; if (duo) { duo.a.value.copy(a); duo.b.value.copy(b); duo.cut.value = Math.max(m.alphaTest || 0, 0.3); m.uniformsNeedUpdate = true; } };
+    o.onAfterRender = function (...q) { const m = q[4], duo = m.userData.form?.duo; if (duo) { duo.cut.value = -1; m.uniformsNeedUpdate = true; } after.apply(this, q); };
+    off.push(() => { o.onBeforeRender = before; o.onAfterRender = after; });
+  });
+  return off.length ? () => { for (const f of off) f(); } : null;
 }
