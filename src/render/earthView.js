@@ -398,7 +398,7 @@ const TERRAIN_FRAG = /* glsl */ `
 #include <shadowmap_pars_fragment>
 uniform sampler2D uCover; uniform vec4 uUrbanXf; uniform vec3 uSunTint; uniform vec2 uClime;
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
-uniform vec4 uHole; uniform vec4 uZoneM; uniform vec4 uCutM; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
+uniform vec4 uHole; uniform vec4 uZoneM; uniform vec4 uCutM; uniform vec4 uTrench; uniform vec4 uTrenchP[80]; uniform int uTrenchN; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect; uniform float uWaterCut; uniform vec4 uWaterXf;
 ${AIR_GLSL}
@@ -414,6 +414,14 @@ void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
   if (vW.x > uZoneM.x && vW.x < uZoneM.z && vW.z > uZoneM.y && vW.z < uZoneM.w) discard; // a PLATEAU zone's own ground draws here
   if (vW.x > uCutM.x && vW.x < uCutM.z && vW.z > uCutM.y && vW.z < uCutM.w) discard; // and its expressway's open cut
+  if (uTrenchN > 0) { // and a highway's trench (roadCut.js): pieces between two walls, in its own frame
+    vec2 q = vW.xz - uTrench.xy; vec2 t = vec2(q.x * uTrench.z + q.y * uTrench.w, q.x * uTrench.w - q.y * uTrench.z);
+    if (abs(t.x) < 900.0 && abs(t.y) < 160.0) for (int i = 0; i < 40; i++) {
+      if (i >= uTrenchN) break;
+      vec4 a = uTrenchP[i * 2], b = uTrenchP[i * 2 + 1];
+      if (t.x >= a.x && t.x < a.y) { float k = (t.x - a.x) / (a.y - a.x); if (t.y > mix(a.z, a.w, k) && t.y < mix(b.x, b.y, k)) discard; }
+    }
+  }
   // the OSM water areas round you (rivers, docks and lakes the elevation data is too coarse to show) are water too
   float wat = vWater, osmWat = 0.0, wShore = 90.0, wetSand = 0.0, bed = 0.0;
   // (looked up through the tile's own coordinates: the whole world's in one float is only good to a couple of metres)
@@ -711,7 +719,7 @@ export class EarthView {
     this.meshes = new Map();
     this.levelMats = [];
     this.clime = { value: new THREE.Vector2(1, 2000) }; // how green this climate's yards and verges are 0..1, and its snow line (m)
-    this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) }, uCut: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: { value: new THREE.Vector4(1, 1, 0, 0) }, uCutM: { value: new THREE.Vector4(1, 1, 0, 0) } }; // (shared by every level: plateau.js sets it)
+    this.terrainUniforms = { uZone: { value: new THREE.Vector4(2, 2, 2, 2) }, uCut: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: { value: new THREE.Vector4(1, 1, 0, 0) }, uCutM: { value: new THREE.Vector4(1, 1, 0, 0) }, uTrench: { value: new THREE.Vector4(0, 0, 1, 0) }, uTrenchP: { value: Array.from({ length: 80 }, () => new THREE.Vector4()) }, uTrenchN: { value: 0 } }; // (shared by every level: plateau.js sets it)
     this.globalTex = planetTexture('earth');
     this.lightsTex = planetTexture('earth_night');
     this.future = new FutureEarth(this);
@@ -935,7 +943,7 @@ export class EarthView {
   levelMat(i) {
     if (this.levelMats[i]) return this.levelMats[i];
     const u = {
-      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: this.terrainUniforms.uZoneM, uCutM: this.terrainUniforms.uCutM, uSun: { value: new THREE.Vector3(0, 1, 0) },
+      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: this.terrainUniforms.uZoneM, uCutM: this.terrainUniforms.uCutM, uTrench: this.terrainUniforms.uTrench, uTrenchP: this.terrainUniforms.uTrenchP, uTrenchN: this.terrainUniforms.uTrenchN, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uCover: { value: this.osm.urban.cover }, uSunTint: this.osm.U.uSunTint, ...this.airU, uClime: this.clime, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uWaterCut: this.water.cut, ...this.water.shared, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
@@ -1268,6 +1276,8 @@ export class EarthView {
     // down in an expressway's cut or tunnel, under the street (plateau.js)
     const dn = hint != null ? this.osm?.plateau?.below(x, z, hint) : null;
     if (dn) return dn.y;
+    const cut = this.osm?.cuts?.stand(x, z, hint);
+    if (cut != null) return cut;
     const g = this.groundAtXZ(x, z);
     // the railway's floors below the street (stairs, passages, platforms) when the feet are on one
     const fl = hint != null ? this.osm?.rail?.floorAt(x, z, hint, true) : null;
@@ -1419,9 +1429,10 @@ export class EarthView {
         }
       }
       this.osm.cities.lampsNear(focus, near); // (and those of a hand-set street)
+      this.osm.cuts?.lampsNear(focus, near); // (and those on a junction's ramps)
       near.sort((a, b) => a.d - b.d);
       near.length = Math.min(near.length, 16);
-      for (const n of near) n.y = this.groundAtXZ(n.x, n.z);
+      for (const n of near) n.y ??= this.groundAtXZ(n.x, n.z);
       this.lampNear = near;
       this.lamps.forEach((l, i) => {
         const n = near[i];

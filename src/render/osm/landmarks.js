@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { plateauAt } from '../../data/plateau.js';
 import { loadKitFile } from './streetKit.js';
-import { glowMaterial, wireMaterial } from './osmShaders.js';
+import { glowMaterial, groundMarkMaterial, poolMaterial, roadMaterial, wireMaterial } from './osmShaders.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { gateTower } from './overRoad.js';
 import { ohashiJunction } from './ohashi.js';
@@ -92,7 +92,7 @@ export class Landmarks {
     this.plain = glowMaterial(U, ramp); // (the same, unlit: overRoad.js's toll gates)
     this.plain.emissiveIntensity = 0;
     // (inside a PLATEAU zone the surveyed buildings stand there instead: their skins would not fit them)
-    this.items = LANDMARKS.filter((L) => !plateauAt(L.lat, L.lon)).map((L) => ({ L, g: null, mat: null, origin: null, t: 0 }));
+    this.items = LANDMARKS.filter((L) => !plateauAt(L.lat, L.lon)).map((L) => ({ L, g: null, mat: null, origin: null, t: 0 })).concat(layer.cuts.items());
     this.feed = null; // (made when the first landmark with a screen is)
   }
 
@@ -103,6 +103,7 @@ export class Landmarks {
       loadVeg();
       return vegKit() && this.layer.props ? ohashiJunction() : null;
     }
+    if (it.L.cut) return this.layer.cuts.model(it); // (a highway's trench, and what stands over it: roadCut.js)
     const { L } = it, W = this.layer.roadsAt(L.lat, L.lon), foot = this.layer.view.groundHeight(L.lat, L.lon);
     if (!W || foot == null) return null;
     const sum = W.lines.reduce((s, q) => { if (!q.riseY || !/^(motorway|trunk)$/.test(q.cls)) return s; for (let i = 0; i < q.riseY.length; i++) if (Math.hypot(q.pts[i * 2] - W.x, q.pts[i * 2 + 1] - W.z) < 60) s += q.riseY[i] * (1 + i * 0.01); return s; }, foot);
@@ -123,13 +124,17 @@ export class Landmarks {
     it.mat.emissive.set(it.L.flood ?? 0xffffff);
     it.mat.emissiveIntensity = 0;
     if (A.screen && !this.feed) this.feed = new ScreenFeed();
-    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['screen', this.feed?.mat]]) {
+    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['night', this.glow], ['road', A.road && (this.floor ||= roadMaterial(this.U, this.ramp, true))], ['mark', A.mark && (this.paint ||= groundMarkMaterial(this.U, this.ramp, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, emissive: 0xffe2bc, emissiveIntensity: 0 }, 'plt-mark'))], ['pool', this.pool ||= poolMaterial(this.U)], ['screen', this.feed?.mat]]) {
       if (!A[k]) continue;
       const m = new THREE.Mesh(it.L.drape ? A[k].clone() : A[k], mat);
       m.castShadow = k === 'base' && !it.L.skin; // (a skin's building casts the shadow already)
-      m.receiveShadow = true;
+      m.receiveShadow = k !== 'pool';
       m.frustumCulled = false; // (the shader bends it with the Earth's curve: its own bounds don't know that)
       g.add(m);
+      if (k === 'night') it.night = m; // (light that is off by day: roadCut.js)
+      if (k === 'road') { m.name = 'cut-floor'; m.renderOrder = 1; }
+      if (k === 'mark') { m.name = 'cut-mark'; m.renderOrder = 2; }
+      if (k === 'pool') { it.pool = m; m.renderOrder = 4; }
     }
     // parts too fine to draw from afar (a suspension bridge's hangers break up into dots): <id>_near is drawn close
     // to, the sparser and stouter <id>_far from further off, neither from miles away
@@ -271,6 +276,8 @@ export class Landmarks {
       }
       it.green?.update((lon - L.lon) * 111195 * cl, (L.lat - lat) * 111195);
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
+      if (it.night) it.night.visible = night > 0.25;
+      if (it.pool) it.pool.visible = night > 0.05;
       if (it.wire) it.wire.emissiveIntensity = it.mat.emissiveIntensity;
       if (it.fine[0]) { // (from the nearest point of a long bridge, not from its middle)
         const e = (lon - L.lon) * 111195 * cl, n = (lat - L.lat) * 111195, s = Math.sin(L.heading * D2R), c = Math.cos(L.heading * D2R);
@@ -282,5 +289,7 @@ export class Landmarks {
     }
     if (screens && this.feed) this.feed.update(dt, hour);
     this.glow.emissiveIntensity = 0.25 + 2.2 * night;
+    if (this.pool) this.pool.opacity = 0.15 * night;
+    if (this.paint) this.paint.emissiveIntensity = 0.16 * night;
   }
 }

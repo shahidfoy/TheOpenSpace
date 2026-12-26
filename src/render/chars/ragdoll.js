@@ -198,7 +198,7 @@ class Body {
     for (const c of V.police?.cops || []) this.meet(c);
     for (const c of V.drive?.parked || []) this.meet(c);
   }
-  meet(c) { const s = this.s.pos; if (c && !c.spec?.boat && Math.abs(c.pos.x - s.x) < 10 && Math.abs(c.pos.z - s.z) < 10 && Math.abs(c.pos.y - this.base) < 3) this.cars.push(c); }
+  meet(c) { const s = this.s.pos; if (c && !c.spec?.boat && Math.abs(c.pos.x - s.x) < 10 && Math.abs(c.pos.z - s.z) < 10 && Math.min(Math.abs(c.pos.y - this.base), Math.abs(c.pos.y - this.x[HL * 3 + 1])) < 3) this.cars.push(c); }
 
   // dt on: falling, lying, getting up. True while they are at it
   step(dt) {
@@ -234,7 +234,7 @@ class Body {
       for (let i = 0; i < N * 3; i++) { far = Math.max(far, Math.abs(x[i] - l[i]) * (i < 21 ? 1 : 0.4)); /* (a hand or a foot may still stir) */ l[i] = x[i]; }
       calm = far < 0.018; this.still = 0;
     }
-    if ((low && (calm || this.t > 7)) || this.t > 10) { this.state = 'rest'; this.t = 0; this.p.set(this.x); } // (or left lying over a bonnet)
+    if ((low && (calm || this.t > 7)) || (this.t > 4 && calm) || this.t > 20) { this.state = 'rest'; this.t = 0; this.p.set(this.x); } // (or left lying over a bonnet)
     this.pool.ms += performance.now() - t0; this.pool.steps++;
     return true;
   }
@@ -362,7 +362,7 @@ class Body {
   offCars(ahead) {
     const x = this.x, p = this.p;
     for (const c of this.cars) {
-      const S = carShape(c), fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), vx = c.vel ? c.vel.x : fx * (c.speed || 0), vz = c.vel ? c.vel.z : fz * (c.speed || 0), cx = c.pos.x - vx * ahead, cz = c.pos.z - vz * ahead, tilt = Math.tan(c.pitch || 0);
+      const S = carShape(c), fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), vx = c.vel ? c.vel.x : fx * (c.speed || 0), vz = c.vel ? c.vel.z : fz * (c.speed || 0), cx = c.pos.x - vx * ahead, cz = c.pos.z - vz * ahead, tilt = Math.tan(c.pitch || 0), way = (x[HR * 3 + 2] - cz) * fx - (x[HR * 3] - cx) * fz > 0 ? 1 : -1;
       for (let i = 0; i < N; i++) {
         const a = i * 3, dx = x[a] - cx, dz = x[a + 2] - cz, r = POINTS[i][5] * this.k, on = dx * fx + dz * fz, sd = -dx * fz + dz * fx;
         if (on > S.L + r || on < -S.L - r || sd > S.w + r || sd < -S.w - r) continue;
@@ -385,8 +385,8 @@ class Body {
         else if (end <= side) { d = end; const g = on > 0 ? 1 : -1; nx = fx * g; nz = fz * g; } else { d = side; const g = sd > 0 ? 1 : -1; nx = -fz * g; nz = fx * g; }
         x[a] += nx * d; x[a + 1] += nY * d; x[a + 2] += nz * d;
         this.hit[i] |= 2; this.cn[a] = nx; this.cn[a + 1] = nY; this.cn[a + 2] = nz;
-        // (lying on a car that stands still: slowly off its nearer side)
-        const g = nY > 0.5 && this.t > 1.5 ? (sd > 0 ? 1 : -1) * Math.min(1.2, (this.t - 1.5) * 0.6) : 0;
+        // (lying on a car: slowly off it, all of them to the one side)
+        const g = nY > 0.5 && this.t > 1.5 ? way * Math.min(1.2, (this.t - 1.5) * 0.6) : 0;
         this.cv[i * 2] = vx - fz * g; this.cv[i * 2 + 1] = vz + fx * g;
       }
     }
