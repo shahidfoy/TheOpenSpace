@@ -87,12 +87,14 @@ export class RoadCuts {
     return !!q?.[2] && !q[2].low && q[1] > 0.99;
   }
   // → what sets the feet of their banks on the floor, once those have been laid on the ground (setAprons)
-  lay(t, rd, pos, S) {
+  *lay(t, rd, pos, S) {
     const T = this.of(t, S);
     if (!T) return null;
     const K = T.C, gnd = (x, z) => this.layer.ground(t.x, t.y, x / S, z / S), feet = [], n = pos.length / 3, taken = new Uint8Array(n), laid = [];
     const lifted = (s, c, g) => (s > K.s0 && s < K.s1 && covered(K, s, c) && !inBore(K, s) && inCut(K, s, c, 0.5) ? this.top(K, s, c) : g);
+    let work = 0;
     for (const L of rd.lines) {
+      if ((++work & 63) === 0) yield;
       if (/rail|transit/.test(L.cls)) continue;
       const P = L.pts, m = P.length / 2;
       if (L.cls !== 'motorway') { // a street over it: level with the ground either side
@@ -126,6 +128,7 @@ export class RoadCuts {
       laid.push([P, m, Y, W, O]);
       if (!any) continue;
       for (let v = L.v0, j = 0; v < (L.v1 ?? L.v0); v++) {
+        if ((++work & 511) === 0) yield;
         const x = pos[v * 3], z = pos[v * 3 + 2]; let bd = 1e9, h = 0, w = 0, f = 0, o = 0;
         for (let i = 0; i + 1 < m; i++) {
           const ax = P[i * 2], az = P[i * 2 + 1], ex = P[i * 2 + 2] - ax, ez = P[i * 2 + 3] - az, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))), d = (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2;
@@ -140,6 +143,7 @@ export class RoadCuts {
     }
     if (K.decks || K.bars) for (let v = 0; v < n; v++) if (rd.kind[v] === 5 && inCut(K, ...T.at(pos[v * 3], pos[v * 3 + 2]))) { rd.kind[v] = 4; rd.uv[v * 2] = 0; } // (a slip road stands on walls of concrete in there, not on a bank of grass)
     for (let v = 0; v < n; v++) { // the streets, their pavements and corners; and the corners between the lanes below
+      if ((v & 2047) === 2047) yield;
       if (taken[v]) continue;
       const x = rd.geo[v * 2] * S, z = rd.geo[v * 2 + 1] * S, [s, c] = T.at(x, z), way = Math.floor(rd.rd[v * 4]) === 0, drop = rd.drop ? rd.drop[v] : 0;
       if (!way && K.decks && inCut(K, s, c) && !covered(K, s, c)) { // (a pavement goes no further than the bridge it is on, or the wall)

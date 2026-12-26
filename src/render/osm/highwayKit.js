@@ -94,9 +94,9 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
     }
     return false;
   };
-  const lamps = (L, run) => { // every 40 m or so on its barrier, where that stands whole for some metres either way and no other road lies there
+  const lamps = function* (L, run) { // every 40 m or so on its barrier, where that stands whole for some metres either way and no other road lies there
     const P = L.pts, n = run.length;
-    for (let k = 1; k * 40 < run[n - 1]; k++) tries: for (const by of [0, 6, -6, 12, -12]) {
+    for (let k = 1; k * 40 < run[n - 1]; k++) { if ((++work & 7) === 0) yield; tries: for (const by of [0, 6, -6, 12, -12]) {
       const d = k * 40 + by;
       let i = 0; while (i + 2 < n && run[i + 1] < d) i++;
       const l = run[i + 1] - run[i], u = (d - run[i]) / l, ax = P[i * 2], az = P[i * 2 + 1], a = (P[i * 2 + 2] - ax) / l, b = (P[i * 2 + 3] - az) / l;
@@ -116,14 +116,14 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
         (rd.lampAt ||= []).push(x, y, z);
         break tries;
       }
-    }
+    } }
   };
   for (let li = 0; li < rd.lines.length; li++) {
     const L = rd.lines[li];
     if (!L.edge || !L.wall || !L.riseY) continue;
     const P = L.pts, n = P.length / 2, run = [0];
     for (let i = 1; i < n; i++) run.push(run[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]));
-    lamps(L, run);
+    yield* lamps(L, run);
     let d = 0;
     for (let i = 0; i + 1 < n; i++) {
       const ax = P[i * 2], az = P[i * 2 + 1], ex = P[i * 2 + 2] - ax, ez = P[i * 2 + 3] - az, l = Math.hypot(ex, ez);
@@ -170,7 +170,12 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
     }
     yield;
   }
-  return { base: B.p.length ? B.geometry() : null, glow: G.p.length ? G.geometry() : null, signs: signs.length ? signBoard(signs, region) : null, solid };
+  yield;
+  const base = B.p.length ? B.geometry() : null;
+  yield;
+  const glow = G.p.length ? G.geometry() : null;
+  yield;
+  return { base, glow, signs: signs.length ? signBoard(signs, region) : null, solid };
 }
 
 // the panels in one mesh with one drawing: { geo, map }

@@ -20,7 +20,7 @@ import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
 import { letGo, noted } from '../uploads.js';
 import { wetAt } from './waterMask.js';
-import { gpuOnlyAll, lean, packedNormals } from '../lean.js';
+import { gpuOnly, gpuOnlyAll, lean, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
@@ -1794,11 +1794,13 @@ export class OsmLayer {
   // Raised roads hold an even grade of their own: over falling ground (a river's bluff, a valley's side) the deck rode
   // down with it at 1 in 3. It leaves the ground instead, as a viaduct does, and comes down as steeply as its kind of
   // road may. Only ever lifted; where it lands on a street it stays on it, and what passes over it is lifted with it
-  evenGrade(t, rd, pos, S) {
+  *evenGrade(t, rd, pos, S) { // (in steps: see runBuild)
     const X = rd.lines.filter((L) => L.riseY && !/rail|transit|path|track/.test(L.cls) && L.pts.length > 3);
     if (!X.length) return;
     const Y = [], fix = [], at = new Map(), node = new Map(), E = [];
+    let work = 0;
     for (const L of X) {
+      if ((++work & 31) === 0) yield;
       const P = L.pts, m = P.length / 2, ids = new Int32Array(m), y = L.deckY = new Float32Array(m), s = L.along = new Float32Array(m);
       for (let i = 0; i < m; i++) {
         if (i) s[i] = s[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]);
@@ -1815,6 +1817,7 @@ export class OsmLayer {
     }
     const J = rd.seams || [];
     if (!E.some(([a, b, h]) => Math.abs(Y[a] - Y[b]) > h * 1.15 + 0.1)) { for (const L of X) L.deckY = L.along = null; return; } // (level enough as it is)
+    yield;
     const A = Float64Array.from(Y), top = Float64Array.from(Y, (y, v) => (fix[v] ? y : 1e6));
     for (let it = 0, more = true; more && it < 80; it++) { more = false; for (const [a, b, h] of E) { if (top[a] + h * 1.4 < top[b] - 1e-3) { top[b] = top[a] + h * 1.4; more = true; } if (top[b] + h * 1.4 < top[a] - 1e-3) { top[a] = top[b] + h * 1.4; more = true; } } E.reverse(); }
     for (let v = 0; v < Y.length; v++) top[v] = Math.max(Y[v], Math.min(top[v], Y[v] + 25));
@@ -1828,7 +1831,7 @@ export class OsmLayer {
       if (!Q[j + 4]) { if (Math.abs(room) < 1.5) even.push([a, b]); }
       else if (room > 1) ties.push([a, b, Math.min(room, 6.2)]);
     }
-    for (const L of X) for (const i of [0, L.riseY.length - 1]) for (const M of X) { // (a slip road's end on a road with no point of its own there)
+    for (const L of X) for (const i of [0, L.riseY.length - 1]) { if ((++work & 7) === 0) yield; for (const M of X) { // (a slip road's end on a road with no point of its own there)
       if (M === L) continue;
       const P = M.pts, x = L.pts[i * 2], z = L.pts[i * 2 + 1], v = node.get(L)[i];
       if (node.get(M).includes(v)) continue;
@@ -1839,7 +1842,7 @@ export class OsmLayer {
         if (Math.abs(mid(q, Y) - Y[v]) < 0.8) { ties.push([[v, v, 0], q, 0]); even.push([[v, v, 0], q]); }
         break;
       }
-    }
+    } }
     // two that are drawn as one surface (a slip road beside its main road) stay one: lifted alike, whatever the ground does
     const joined = [];
     for (let j = 0; j + 5 < J.length; j += 6) {
@@ -1850,6 +1853,7 @@ export class OsmLayer {
     }
     // (what passes under another road rises only as far as that one can make way for it)
     for (let it = 0, more = true; more && it < 60; it++) {
+      if ((it & 7) === 0) yield;
       more = false;
       const cap = (v, y) => { const n = Math.max(Y[v], y); if (n < top[v] - 1e-3) { top[v] = n; more = true; } };
       for (const [a, b, room] of ties) if (room) { const y = mid(a, top) - room; cap(b[0], y); cap(b[1], y); }
@@ -1858,6 +1862,7 @@ export class OsmLayer {
     }
     const lift = (v, y) => { const n = Math.min(y, top[v]); if (n > A[v] + 1e-3) { A[v] = n; return true; } return false; };
     for (let it = 0, more = true; more && it < 120; it++) {
+      if ((it & 7) === 0) yield;
       more = false;
       for (const [a, b, h] of E) more = lift(a, A[b] - h) || lift(b, A[a] - h) || more;
       for (const [a, b, room] of ties) { const e = mid(b, A) + room - mid(a, A); if (e > 0.02) { more = lift(a[0], A[a[0]] + e) || more; if (a[1] !== a[0]) more = lift(a[1], A[a[1]] + e) || more; } }
@@ -1866,6 +1871,7 @@ export class OsmLayer {
     const clear = A.slice(), extra = tileInZone(t.x, t.y) ? 0.5 : 4; // (here each road has its room over the others)
     const nudge = ([a, b, u], e) => { if (a === b) { A[a] = Math.max(Y[a], Math.min(top[a], A[a] + e)); return; } const w = (1 - u) ** 2 + u * u; for (const [v, k] of [[a, 1 - u], [b, u]]) A[v] = Math.max(Y[v], Math.min(top[v], A[v] + (e * k) / w)); };
     for (let it = 0; it < 24; it++) {
+      if ((it & 3) === 0) yield;
       for (const [a, b] of even) { const e = mid(b, A) - mid(a, A); if (Math.abs(e) > 0.02) { nudge(a, e / 2); nudge(b, -e / 2); } } // (side by side they meet halfway: each lifted to the other, they climbed without end)
       for (const [a, b, o] of joined) { const e = mid(b, A) - mid(b, Y) - A[a[0]] + Y[a[0]] + o; if (Math.abs(e) > 0.02) { nudge(a, e / 2); nudge(b, -e / 2); } }
       if (it < 16) for (const L of X) { // (its slope changes gently)
@@ -1892,11 +1898,14 @@ export class OsmLayer {
   // Roads drawn as one surface (rd.seams) are at one height. Each was fitted to the ground by itself, a bridge and the
   // slip road beside it by different rules, and over a bluff they came out metres apart: a hole where the one goes over
   // into the other. The lower comes up to the higher, and what they are joined on to goes with them, the nearer the more
-  joinRoads(t, rd, pos, S) {
+  *joinRoads(t, rd, pos, S) {
     const J = rd.seams || [], node = new Map(), at = new Map(), V = [], C = [], need = []; let off = false;
     for (let j = 0; j + 5 < J.length; j += 6) { const y = this.seamLevel(rd, pos, J, j); if (y != null) { const o = y - pos[J[j + 2] * 3 + 1]; need.push([j, o]); off ||= Math.abs(o) > 0.15; } }
     // (a point of the map's that several roads share, at one height there, is one: they come to it together)
+    yield;
+    let work = 0;
     for (const L of rd.lines) {
+      if ((++work & 63) === 0) yield;
       if (!L.riseY || /rail|transit|path|track/.test(L.cls)) continue;
       const P = L.pts, m = P.length / 2, ids = new Int32Array(m);
       for (let i = 0; i < m; i++) {
@@ -1939,6 +1948,7 @@ export class OsmLayer {
     }
     const most = tileInZone(t.x, t.y) ? 2.5 : 6.2, n = V.length, D = new Float64Array(n), low = Float64Array.from(V, (q) => (q.fix ? 0 : -Math.max(0, Math.min(0.3, q.y - 0.4)))), hi = Float64Array.from(V, (q) => (q.fix ? 0 : 1e9)), put = (v, x) => { D[v] = Math.max(low[v], Math.min(hi[v], x)); };
     for (let it = 0; it < 160; it++) {
+      if ((it & 7) === 0) yield;
       for (let q = 0; q < n; q++) { // (as evenly as may be along each road)
         const v = it & 1 ? n - 1 - q : q, e = V[v].e; let t = 0, w = 0.0015;
         for (let i = 0; i < e.length; i += 3) { t += (D[e[i]] + e[i + 2]) * e[i + 1]; w += e[i + 1]; }
@@ -1956,6 +1966,7 @@ export class OsmLayer {
         for (const v of [a.a, a.b]) if (D[v] < most) put(v, Math.min(most, D[v] + e * (1 - w)));
       }
     }
+    yield;
     const of = new Map();
     for (const [L, ids] of node) { const d = Float32Array.from(ids, (v, i) => D[v] + own(L, i)); if (d.some((v) => Math.abs(v) > 0.03)) of.set(L, d); }
     for (const [L, d] of of) for (let i = 0; i < d.length; i++) L.riseY[i] += d[i];
@@ -2316,15 +2327,17 @@ export class OsmLayer {
         if (H?.[3]) pos[i * 3 + 1] = Math.max(pos[i * 3 + 1], H[0] + ROAD_LIFT - drop);
       }
       yield;
-      this.evenGrade(t, rd, pos, S);
-      this.joinRoads(t, rd, pos, S);
+      yield* this.evenGrade(t, rd, pos, S);
+      yield* this.joinRoads(t, rd, pos, S);
+      yield;
       this.meetSeams(t, rd, pos, S);
       yield;
       if (tileInZone(t.x, t.y)) this.meetZone(t, rd, pos, S);
       yield;
       this.stitch(t, rd, pos, S);
       this.meetSeams(t, rd, pos, S);
-      const inCut = this.cuts.lay(t, rd, pos, S);
+      yield;
+      const inCut = yield* this.cuts.lay(t, rd, pos, S);
       rd.placed = true;
       yield;
       yield* this.setAprons(t, rd, pos, S);
@@ -2374,18 +2387,18 @@ export class OsmLayer {
       const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], 5);
       for (const m of cells) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
       if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
-      for (const build of [railBridges, levelCrossings, streetBridges]) { const A = build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S, t, t.bridgeGuards = []); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; g.add(m); } }
+      for (const build of [railBridges, levelCrossings, streetBridges]) { const A = build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S, t, t.bridgeGuards = []); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; gpuOnly(A); g.add(m); } yield; }
       for (const ring of t.data.gates || []) {
         const A = tollGate(ring, rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S);
-        for (const k of ['base', 'glow']) if (A?.[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'toll-gate'; g.add(m); }
+        for (const k of ['base', 'glow']) if (A?.[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'toll-gate'; gpuOnly(A[k]); g.add(m); }
       }
       { // what stands along its highways
         const out = tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (x, z) => { const la = latOfRow(t.y + z / S), lo = lonOfCol(t.x + x / S); return this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo) || this.cuts.bare(la, lo) || this.cuts.holds(t, S, x, z); } : null; // (a cut has its own: roadCut.js)
         const A = yield* highwayKit(rd, S, (u, v) => this.ground(t.x, t.y, u, v), t.data.region || {}, t.data.dense, out);
-        for (const k of ['base', 'glow']) if (A[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = k === 'base'; m.receiveShadow = true; m.name = 'highway-kit'; g.add(m); yield; }
+        for (const k of ['base', 'glow']) if (A[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = k === 'base'; m.receiveShadow = true; m.name = 'highway-kit'; gpuOnly(A[k]); g.add(m); yield; }
         if (A.signs) {
           const m = new THREE.Mesh(A.signs.geo, propMaterial(this.U, this.ramp, { map: A.signs.map, emissiveMap: A.signs.map, emissive: 0xffffff, emissiveIntensity: 0 }, 'osm-sign'));
-          m.userData.sign = true; m.name = 'highway-signs'; this.signMats.add(m.material); g.add(m);
+          m.userData.sign = true; m.name = 'highway-signs'; gpuOnly(A.signs.geo); this.signMats.add(m.material); g.add(m);
         }
         mouths = A.solid;
       }

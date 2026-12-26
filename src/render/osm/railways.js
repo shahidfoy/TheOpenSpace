@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
-import { bounds } from '../lean.js';
+import { bounds, gpuOnly } from '../lean.js';
 import { LevelCrossings } from './levelCrossing.js';
 import { inPoly as inRing } from './bridgeAreas.js';
 import { overCuts } from './overCuts.js';
@@ -1193,7 +1193,7 @@ export class Railways {
     // (each board and sign is a draw of its own, with its own texture: drawn only near you, see update)
     (this.small ||= []).push(...boards.map((o) => [o, g]), ...signs.map((o) => [o, g]));
     // a grid over the floors (16 m cells → [floor, segment] pairs): what's under a point, found in a few tests
-    { const A = overCuts({ lines, areas: t.data.rd.areas, paras, B: t.data.b, base: t.base, gnd, S, floors, guards }); if (A) { const m = new THREE.Mesh(A, this.layer.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'over-cuts'; g.add(m); } }
+    { const A = yield* overCuts({ lines, areas: t.data.rd.areas, paras, B: t.data.b, base: t.base, gnd, S, floors, guards }); if (A) { const m = new THREE.Mesh(A, this.layer.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'over-cuts'; gpuOnly(A); g.add(m); } }
     const grid = new Map();
     floors.forEach((f, fi) => {
       const w = f.plat ? Math.max(Math.abs(f.lo), Math.abs(f.hi)) : f.hw;

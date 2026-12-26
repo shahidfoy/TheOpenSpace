@@ -33,14 +33,16 @@ const inside = (R, x, z) => { let c = false; for (let i = 0, j = R.length - 1; i
 const clip = (R, a, b, c) => { const o = []; for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length], u = a * p[0] + b * p[1] - c, v = a * q[0] + b * q[1] - c; if (u <= 0) o.push(p); if ((u < 0 && v > 0) || (u > 0 && v < 0)) { const t = u / (u - v); o.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); } } return o; };
 
 // lines: the tile's; B, base: its buildings' outlines and feet. Pushes to floors and guards (railways.js) → a geometry, or null
-export function overCuts({ lines, areas = [], paras = [], B, base, gnd, S, floors, guards }) {
+export function* overCuts({ lines, areas = [], paras = [], B, base, gnd, S, floors, guards }) {
   const out = new Bin(), K = { post: [0.2, 0.23, 0.22], bar: [0.3, 0.33, 0.32] };
   // a fence on the wall of every cutting, and along the top of a bank as high as a man
-  for (const [ax, az, ay, bx, bz, by] of paras) if (ax > 0 && az > 0 && ax < S && az < S) railRun(out, K, [ax, az], ay + 0.33, [bx, bz], by + 0.33, 1.15, 0.2);
+  let work = 0;
+  for (const [ax, az, ay, bx, bz, by] of paras) { if ((++work & 15) === 0) yield; if (ax > 0 && az > 0 && ax < S && az < S) railRun(out, K, [ax, az], ay + 0.33, [bx, bz], by + 0.33, 1.15, 0.2); }
   for (const L of lines) {
     if (!L.own || L.bridge || !L.riseY || L.sub === 'tram') continue;
     const P = L.pts, n = P.length / 2;
     for (let i = 0; i + 1 < n; i++) {
+      if ((++work & 15) === 0) yield;
       if (L.riseY[i] < 1.5 || L.riseY[i + 1] < 1.5 || P[i * 2] < 0 || P[i * 2 + 1] < 0 || P[i * 2] > S || P[i * 2 + 1] > S) continue;
       const dx = P[i * 2 + 2] - P[i * 2], dz = P[i * 2 + 3] - P[i * 2 + 1], l = Math.hypot(dx, dz); if (l < 0.5) continue;
       for (const c of [0, 1]) {
@@ -55,7 +57,9 @@ export function overCuts({ lines, areas = [], paras = [], B, base, gnd, S, floor
   for (const q of cut) { const k = Math.floor(q[0] / G) * 65536 + Math.floor(q[1] / G), l = grid.get(k); if (l) l.push(q); else grid.set(k, [q]); }
   const near = (x, z, r) => { const a = Math.floor(x / G), b = Math.floor(z / G); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of grid.get((a + i) * 65536 + b + j) || []) if (Math.hypot(q[0] - x, q[1] - z) < q[5] + r) return q; return null; };
   // a bridge with no street on it (Jingu-bashi before Harajuku station): a paved square, railings along its open edges
+  yield;
   for (const A of areas) {
+    if ((++work & 15) === 0) yield;
     const R = []; for (let i = 0; i < A.length; i += 2) if (!i || Math.hypot(A[i] - A[i - 2], A[i + 1] - A[i - 1]) > 0.3) R.push([A[i], A[i + 1]]);
     if (R.length > 3 && Math.hypot(R[0][0] - R[R.length - 1][0], R[0][1] - R[R.length - 1][1]) < 0.3) R.pop();
     const cx = R.reduce((a, q) => a + q[0], 0) / R.length, cz = R.reduce((a, q) => a + q[1], 0) / R.length;
@@ -87,6 +91,7 @@ export function overCuts({ lines, areas = [], paras = [], B, base, gnd, S, floor
   for (const L of lines) {
     if (L.cls !== 'path' || !L.bridge || L.riseY?.some((v) => v > 0.3)) continue;
     const Q = []; for (let i = 0; i + 3 < L.pts.length; i += 2) { const x = L.pts[i], z = L.pts[i + 1], dx = L.pts[i + 2] - x, dz = L.pts[i + 3] - z, l = Math.hypot(dx, dz), n = Math.max(1, Math.round(l / 1.5)); for (let k = i ? 1 : 0; k <= n; k++) Q.push({ x: x + (dx * k) / n, z: z + (dz * k) / n }); }
+    yield;
     const over = Q.map((q) => !!near(q.x, q.z, 4.5));
     for (let a = 0; a < Q.length; a++) {
       if (!over[a]) continue;
@@ -108,6 +113,7 @@ export function overCuts({ lines, areas = [], paras = [], B, base, gnd, S, floor
     }
   }
   if (B?.fpOff && base) for (let i = 0; i < B.fpH.length; i++) {
+    if ((i & 255) === 255) yield;
     let R = []; for (let k = B.fpOff[i]; k < B.fpOff[i + 1]; k += 2) R.push([B.fpXZ[k], B.fpXZ[k + 1]]);
     if (R.length < 3) continue;
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of R) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
