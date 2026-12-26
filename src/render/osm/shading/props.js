@@ -22,7 +22,7 @@ export function propMaterial(U, ramp, { solid = false, ...opts } = {}, name = 'o
     // the instance's tint (a geometry without aBase reads 0: tinted all over, as before)
     vertexPatch(sh, 'attribute float aBase;');
     sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
-#if defined( USE_INSTANCING_COLOR ) && defined( USE_COLOR )
+#if ( defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR ) ) && defined( USE_COLOR )
   vColor.xyz = mix(vColor.xyz, color.xyz, aBase);
 #endif`);
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${solid ? '' : NEAR_FADE}`);
