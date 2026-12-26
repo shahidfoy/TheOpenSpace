@@ -339,7 +339,7 @@ export async function loadModel(file, onProgress) {
   await breathe();
   VRMUtils.combineSkeletons?.(gltf.scene);
   VRMUtils.rotateVRM0(vrm);             // VRM 0.x faces -Z; face +Z like everything else
-  vrm.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+  vrm.scene.traverse((o) => { if (o.isMesh) { o.castShadow = [].concat(o.material).some((m) => !/_(EYE|FACE)\b/.test(m?.name || '')); o.frustumCulled = false; } }); // (eyes, brows and mouth lie in the head's own shadow)
   vrm.scene.updateMatrixWorld(true);
   tagParts(vrm);
   await breathe();

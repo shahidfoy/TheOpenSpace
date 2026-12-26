@@ -29,17 +29,30 @@ export function uploads(renderer) {
   // whoever hands it a picture or points then waits for all of that. A mark goes in with every frame, and while the last
   // but one hasn't come out again after a while, what can wait does (three seconds at the most).
   const marks = [];
-  let since = 0;
+  let since = 0, asked = 0, opened = 0, probe = null;
   U.frame = (loading) => {
     const now = performance.now();
     while (marks.length && gl.getSyncParameter(marks[0].s, gl.SYNC_STATUS) === gl.SIGNALED) gl.deleteSync(marks.shift().s);
-    U.busy = marks.length > 0 && now - marks[0].t > (loading ? 350 : 120);
+    U.busy = marks.length > 0 && (now - marks[0].t > (loading ? 350 : 120) || (!loading && marks.length > 4));
     if (!U.busy) since = 0; else { since ||= now; if (now - since > 3000) U.busy = false; else U.held = (U.held || 0) + 1; }
+    // (nor while a shader is being made, which patient.js says: but not for ever)
+    if (!U.making) asked = 0; else asked ||= now;
+    // (and the first moment in the open, when the loading picture goes and the browser lays out its screen anew)
+    if (loading) opened = 0; else opened ||= now;
+    U.wait = U.busy || (U.making && now - asked < 3000) || (!loading && now - opened < 1500);
     if (marks.length < 8) { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (s) marks.push({ s, t: now }); }
+  };
+  // for one picture at a time, from outside the frame: has the card just answered? Asked and, some moments later, heard
+  U.clear = () => {
+    if (U.wait) return false;
+    if (!probe) { probe = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return !probe; }
+    if (gl.getSyncParameter(probe, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
+    gl.deleteSync(probe); probe = null;
+    return true;
   };
   // so many bytes of it now
   U.send = (most) => {
-    if (U.busy) return;
+    if (U.wait) return;
     while (U.queue.length && most > 0) {
       const j = U.queue[0];
       if (j.done) { U.queue.shift(); continue; }

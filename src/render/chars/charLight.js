@@ -35,6 +35,7 @@ const kindOf = (n) => /EyeHighlight/i.test(n) ? 7 : /Eyeline|Eyelash|Brow|Mouth/
 const DECL = /* glsl */ `
 uniform float uCkOn; uniform vec3 uCkKey; uniform vec3 uCkShade; uniform vec3 uCkSkin; uniform float uCkSun; uniform float uCkForm;
 uniform float uCkLift; uniform vec4 uCkDir; uniform vec4 uCkRimDir; uniform vec3 uCkRim; uniform vec4 uCkHead; uniform vec3 uCkWho;
+uniform int uCkKind;
 float ckSh = 0.0; vec3 ckPt = vec3(0.0);
 `;
 // (uCkHead: the middle of the head in the world, and 1 when it is known. uCkWho: gain up close, gain at 40 m, rim)
@@ -42,76 +43,77 @@ const PROXY = /* glsl */ `
   vec3 ckN = normal, ckH = normal;
   if (uCkOn > 0.0 && uCkHead.w > 0.5) {
     ckH = normalize(-vViewPosition - (viewMatrix * vec4(uCkHead.xyz, 1.0)).xyz);
-    #if CK_KIND == 1
-      ckN = normalize(mix(normal, ckH, 0.85 * uCkOn));
-    #elif CK_KIND == 3
-      ckN = normalize(mix(normal, ckH, 0.45 * uCkOn)); // (a head of hair is one mass with locks on it, not a hundred cards)
-    #endif
+    // (the skin of a face; a head of hair is one mass with locks on it, not a hundred cards)
+    if (uCkKind == 1 || uCkKind == 3) ckN = normalize(mix(normal, ckH, (uCkKind == 1 ? 0.85 : 0.45) * uCkOn));
   }
 `;
 const SHADE = /* glsl */ `
   if (uCkOn > 0.0) {
     vec3 A = diffuseColor.rgb, V = normalize(vViewPosition), up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, own;
     float who = mix(uCkWho.x, uCkWho.y, smoothstep(5.0, 40.0, length(vViewPosition)));
-    #if CK_KIND >= 5
+    if (uCkKind >= 5) {
       // the eyes and the lines of the face are drawn flat, and the glint is always there: it is what makes a face look back at you
-      own = A * uCkKey * (CK_KIND == 7 ? 1.25 : CK_KIND == 5 ? 1.06 : 0.9);
-    #else
+      own = A * uCkKey * (uCkKind == 7 ? 1.25 : uCkKind == 5 ? 1.06 : 0.9);
+    } else {
       // many models paint black clothes with a lit colour of pure black and keep the cloth in the shade colour and the
       // picture (its folds, seams and drawstrings): take the lighter of the two, and lift what is still near black
       // (in its own colour where it has one, else a warm black, as in the old light: lifted in blue, a brown hoodie came out violet)
-      #if CK_KIND >= 3
+      if (uCkKind >= 3) {
         A = max(A, material.shadeColor);
         float L0 = dot(A, vec3(0.3, 0.59, 0.11)), Lt = 0.5;
         #ifdef USE_MAP
           Lt = sqrt(dot(sampledDiffuseColor.rgb, vec3(0.3, 0.59, 0.11)));
         #endif
         A += uCkLift * (0.35 + Lt) * mix(vec3(1.3, 0.94, 0.78), min(A / max(L0, 0.002), 2.2), 0.6 * smoothstep(0.0008, 0.008, L0)) * (1.0 - smoothstep(0.02, 0.18, L0));
-      #endif
+      }
       vec3 K = normalize(mix(vec3(-0.497, 0.5, 0.709), (viewMatrix * vec4(uCkDir.xyz, 0.0)).xyz, uCkDir.w)); // (35 degrees to the left, 30 up)
       float nk = dot(ckN, K);
-      #if CK_KIND == 1
-        float form = smoothstep(0.06, 0.3, nk); vec3 shd = uCkSkin;
-      #elif CK_KIND == 2
-        float form = smoothstep(0.12, 0.34, nk); vec3 shd = uCkSkin;
-      #else
-        float form = smoothstep(0.4, 0.53, nk); vec3 shd = uCkShade; // (well round to the front, so the folds of a sleeve break into light and shade)
-      #endif
+      // (cloth and hair: well round to the front, so the folds of a sleeve break into light and shade)
+      vec3 shd = uCkKind <= 2 ? uCkSkin : uCkShade;
+      vec2 edge = uCkKind == 1 ? vec2(0.06, 0.3) : uCkKind == 2 ? vec2(0.12, 0.34) : vec2(0.4, 0.53);
+      float form = smoothstep(edge.x, edge.y, nk);
       float sunlit = smoothstep(0.3, 0.7, ckSh) * uCkSun;
       float t = max(sunlit, form * uCkForm);
       own = A * mix(shd, uCkKey, t);
-      #if CK_KIND <= 2
-        own *= 1.0 + vec3(0.09, -0.01, -0.02) * 4.0 * form * (1.0 - form); // a thread of warm red where light turns to shade on skin
-      #else
-        own *= mix(0.88, 1.08, 0.5 + 0.5 * dot(normal, up)); // shoulders a touch lighter than hems
-      #endif
-      #if CK_KIND == 3
+      if (uCkKind <= 2) own *= 1.0 + vec3(0.09, -0.01, -0.02) * 4.0 * form * (1.0 - form); // a thread of warm red where light turns to shade on skin
+      else own *= mix(0.88, 1.08, 0.5 + 0.5 * dot(normal, up)); // shoulders a touch lighter than hems
+      if (uCkKind == 3) {
         // the ring of light on the hair, broken up lock by lock
         float ring = dot(ckH, normalize(up + vec3(-0.25, 0.0, 0.15))) - 0.7 + 0.1 * dot(normal, vec3(1.0, 0.0, 0.0));
         ring = (1.0 - smoothstep(0.035, 0.075, abs(ring))) * smoothstep(0.35, 0.7, dot(ckN, V));
         own += ring * (A * 0.9 + 0.035) * uCkKey * (0.35 + 0.65 * t);
-      #endif
+      }
       own += min(ckPt * 0.3, A * uCkKey * 0.35); // the lamps he walks under still pass over him
       // the rim
       vec3 R = normalize(mix(vec3(0.62, 0.5, -0.6), (viewMatrix * vec4(uCkRimDir.xyz, 0.0)).xyz, uCkRimDir.w));
       float fr = 1.0 - clamp(dot(normal, V), 0.0, 1.0);
       float rimK = smoothstep(0.22, 0.42, fr * fr * fr * fr) * smoothstep(0.05, 0.55, dot(normal, R)) * smoothstep(-0.25, 0.45, dot(normal, up));
       own += rimK * uCkWho.z * uCkRim * (A * 1.2 + 0.3 * step(0.9, uCkWho.z));
-    #endif
+    }
     col = mix(col, own * who, uCkOn);
   }
 `;
+// ONE SHADER FOR ALL THE PARTS OF ALL THE PEOPLE. What a part is was built into its shader, and with it what pictures its
+// model happens to have: twenty-five of them, each a second or two of the graphics driver's time, and the last of them came
+// when a new face walked into the street
+const KIND = Array.from({ length: 8 }, (_, value) => ({ value }));
+const dot = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); t.needsUpdate = true; return t; };
+const FLAT = dot(128, 128, 255), BLACK = dot(0, 0, 0);
+BLACK.colorSpace = THREE.SRGBColorSpace; // (as theirs are)
 // who: { x gain up close, y gain at 40 m, z rim }
 export function patchCharLight(m, who) {
   if (!m?.isMToonMaterial || m.isOutline || CKS.has(m)) return CKS.get(m)?.head;
   const own = { head: { value: new THREE.Vector4() }, who: { value: who } }, kind = kindOf(m.name || '');
   CKS.set(m, own);
+  // (what one model has and another hasn't made them different shaders: the same picture of nothing in its place)
+  if (!m.normalMap) { m.normalMap = FLAT; m.normalScale?.set(0, 0); }
+  if (!m.matcapTexture) m.matcapTexture = BLACK;
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
     prev?.call(m, sh, r);
-    Object.assign(sh.uniforms, CK); sh.uniforms.uCkHead = own.head; sh.uniforms.uCkWho = own.who;
+    Object.assign(sh.uniforms, CK); sh.uniforms.uCkHead = own.head; sh.uniforms.uCkWho = own.who; sh.uniforms.uCkKind = KIND[kind];
     const put = (a, b) => { if (!sh.fragmentShader.includes(a)) console.warn('character light: MToon has changed, no', a); sh.fragmentShader = sh.fragmentShader.replace(a, () => b); };
-    put('struct MToonMaterial {', `#define CK_KIND ${kind}\n${DECL}\nstruct MToonMaterial {`);
+    put('struct MToonMaterial {', `${DECL}\nstruct MToonMaterial {`);
     put('MToonMaterial material;', `${PROXY}\nMToonMaterial material;`);
     put('vec3 geometryNormal = normal;', 'vec3 geometryNormal = ckN;');
     // (what the sun lights, kept apart from what the lamps add: the directional lights come last in MToon)
@@ -119,7 +121,7 @@ export function patchCharLight(m, who) {
     if (sh.fragmentShader.includes('DirectionalLight directionalLight;')) put('DirectionalLight directionalLight;', 'ckPt = reflectedLight.directDiffuse; ckSh = 0.0;\nDirectionalLight directionalLight;');
     put('col += rimMix * rim;', `col += rimMix * rim;\n${SHADE}`);
   };
-  m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : ''}|ck${kind}`;
+  m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : ''}|ck`;
   m.needsUpdate = true;
   return own.head;
 }

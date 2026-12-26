@@ -28,6 +28,7 @@ export function patient(renderer, sending) {
   };
   let now = null, kind = 'm', shadow = false; // (what is being drawn at this moment, for the hooks below)
   const over = () => P.spent >= P.budget;
+  const unmade = new Set(); // (begun and not there yet: while the driver is at one, anything handed to the card may have to wait for it)
 
   // is it made yet? asked once a frame at the most
   const made = (p) => {
@@ -37,9 +38,17 @@ export function patient(renderer, sending) {
     return (p.done = p.isReady());
   };
   // every new program: whoever asks for its uniforms (which is what waits) while it isn't made yet is sent away
+  // A SHADER IS KNOWN BY ITS TEXT: the browser keeps what it has made of one and has it back at once on your next visit. three
+  // writes the material's name into it, and that is whichever of the figures or cars sharing it came by first: another text
+  // each time, and two seconds' work for the graphics chip again. So the name is left out
+  if (!import.meta.env.DEV) {
+    const ctx = renderer.getContext(), source = ctx.shaderSource;
+    ctx.shaderSource = (sh, text) => source.call(ctx, sh, text.replace(/^#define SHADER_NAME .*$/m, ''));
+  }
+
   programs.push = function (p) {
     const get = p.getUniforms;
-    p.kind = kind; P.begun++;
+    p.kind = kind; P.begun++; unmade.add(p);
     p.getUniforms = function () {
       if (now && !made(p)) throw WAIT;
       p.getUniforms = get;
@@ -114,13 +123,15 @@ export function patient(renderer, sending) {
     const n = P.begun, t = performance.now(), fresh = !M.currentProgram?.used;
     now = M; kind = kindOf(object);
     const q = M.currentProgram;
-    if (M._slim && M.uniformsList) M.uniformsList = P.once && q === M._of && q.told === pass && M._ver === q.common.ver ? M._slim : M._full;
+    // (only the lists that are this shader's: drawn in another scene since, it may have another one)
+    if (M._slim && M.uniformsList && q === M._of) M.uniformsList = P.once && q.told === pass && M._ver === q.common.ver ? M._slim : M._full;
     try {
       draw(camera, scene, geometry, material, object, group);
       const p = M.currentProgram;
       if (p) { p.used = true; if (material._pk !== p.id) material._pk = p.id; if (P.once && !shadow) trim(M); }
     }
     catch (e) {
+      if (e !== WAIT && M.next) { now = null; leaveOut(material, M, object); return; } // (as it was no longer does: another scene, with other lights)
       if (e !== WAIT) { if (!M.odd) return void (now = null, M.odd = true, console.error('draw', material.name, e)); now = null; return; }
       const next = M.currentProgram;
       if (M.owed) { M.__version = -1; leaveOut(material, M, object); }
@@ -171,6 +182,9 @@ export function patient(renderer, sending) {
     try { if (!P.on || !P.live.size || (scene !== null && !P.live.has(scene))) draw(camera, scene, geometry, material, object, some); else one(camera, scene, geometry, material, object, some); } finally { run.on = false; }
   }
 
+  // (drawn elsewhere, a portrait or a mirror, a material tells its shader everything)
+  const whole = (m) => { const M = props.get(m); if (M._slim && M.uniformsList === M._slim && M.currentProgram === M._of) M.uniformsList = M._full; };
+
   // Things of one such material come one after another, and are drawn part by part, not thing by thing: every change of
   // part sends the chip all its settings again (a hundred city blocks in view made four hundred changes a frame)
   let held = [], spare = [];
@@ -201,6 +215,7 @@ export function patient(renderer, sending) {
     if (P.on && !sending.whole(geometry)) { if (scene !== null) P.unsent++; return; }
     if (!P.on || !P.live.size || (scene !== null && !P.live.has(scene))) {
       const parts = material.userData.parts;
+      whole(material); parts?.forEach(whole);
       if (object._live) { if (parts) parts.forEach((p, i) => manyOf(camera, scene, geometry, p, object, null, i, material.userData.shares)); else manyOf(camera, scene, geometry, material, object, group); return; }
       if (!parts) return draw(camera, scene, geometry, material, object, group);
       for (const p of parts) draw(camera, scene, geometry, p, object, group);
@@ -224,6 +239,8 @@ export function patient(renderer, sending) {
   P.begin = (scene, { hero = null, loading = false, budget = loading ? 24 : 4 } = {}) => {
     P.frame++; P.scene = scene; P.hero = hero; P.loading = loading; P.budget = budget; P.spent = 0;
     P.missing = P.left.size + (P.unsent > 0 ? 1 : 0); P.unsent = 0;
+    for (const p of unmade) if (p.done || made(p)) unmade.delete(p);
+    sending.making = !loading && unmade.size > 0;
     sending.frame(loading); sending.send(loading ? 32 << 20 : 3 << 20);
     // (while loading, what matters most is begun first: the rest of the queue waits its turn)
     P.rank = 9;

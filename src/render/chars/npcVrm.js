@@ -191,7 +191,9 @@ async function buildLite(scene, held, still) {
   const cv = document.createElement('canvas'); cv.width = cols * LITE_CELL; cv.height = rows * LITE_CELL;
   const g = cv.getContext('2d');
   const geos = [];
-  meshes.forEach((o, i) => {
+  let i = -1;
+  for (const o of meshes) {
+    i++; if (i % 3 === 2) await breath();
     const m = o.material, cx = (i % cols) * LITE_CELL, cy = Math.floor(i / cols) * LITE_CELL, C = LITE_CELL;
     g.save(); g.beginPath(); g.rect(cx, cy, C, C); g.clip();
     // (some outfits are made black where lit and take their colour from the shade colour: that is what shows)
@@ -220,7 +222,8 @@ async function buildLite(scene, held, still) {
     geo.setAttribute('aGain', new THREE.BufferAttribute(new Float32Array(n).fill(part && part < 6 ? albedoGain({ map: m.map, color: base }) : 1), 1));
     geo.setIndex(o.geometry.index ? o.geometry.index.clone() : [...Array(n).keys()]);
     geos.push(geo);
-  });
+  }
+  await breath();
   underCloth(geos);
   const sig = (q) => Object.keys(q.attributes).sort().map((a) => `${a}${q.attributes[a].itemSize}${q.attributes[a].array.constructor.name}${q.attributes[a].normalized}`).join();
   if (geos.some((q) => sig(q) !== sig(geos[0]))) { console.warn('npc lite: parts differ', geos.map(sig)); return null; }
@@ -228,6 +231,7 @@ async function buildLite(scene, held, still) {
   if (!geo) return null;
   // cut down (meshopt keeps the UV seams closed: split vertices that share a place collapse together)
   const idx = new Uint32Array(geo.index.array), pos = new Float32Array(geo.attributes.position.array);
+  await breath();
   const [cut] = MeshoptSimplifier.simplify(idx, pos, 3, Math.min(idx.length, LITE_TRIS * 3), 0.02, []);
   geo.setIndex(new THREE.BufferAttribute(cut, 1));
   geo.computeBoundingSphere();
@@ -439,11 +443,23 @@ function mergeFace(scene) {
     first.parent.add(M);
     const gone = new Set();
     for (const o of L) { o.removeFromParent(); for (const k of ['map', 'shadeMultiplyTexture', 'normalMap']) if (o.material[k]) gone.add(o.material[k]); }
-    // (their pictures, unless another part shows them too)
+    // (their pictures, unless another part shows them too: the flat normal map of a face is often the clothes' as well)
     const kept = new Set();
-    scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k in m) if (m?.[k]?.isTexture) kept.add(m[k].source); });
+    scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { for (const k in m) if (m?.[k]?.isTexture) kept.add(m[k].source); for (const k in m?.uniforms) if (m.uniforms[k].value?.isTexture) kept.add(m.uniforms[k].value.source); } });
     for (const t of gone) if (!kept.has(t.source)) t.source.data?.close?.();
   });
+}
+
+// (a model is a second's work on a phone, and they come in while you walk: done a step at a time, a frame between)
+const breath = () => new Promise((r) => setTimeout(r, 12));
+// how low and how high a figure stands, by every fifth point of it (all of them, each moved by its bones, took 60 ms)
+function standing(scene) {
+  let lo = Infinity, hi = -Infinity;
+  scene.traverse((o) => {
+    const p = o.isMesh && !o.userData.ink && !o.userData.shadow && o.geometry.attributes.position;
+    if (p) for (let i = 0; i < p.count; i += 5) { _v.fromBufferAttribute(p, i); if (o.isSkinnedMesh) o.applyBoneTransform(i, _v); _v.applyMatrix4(o.matrixWorld); if (_v.y < lo) lo = _v.y; if (_v.y > hi) hi = _v.y; }
+  });
+  return { min: { y: lo }, max: { y: hi } };
 }
 
 const templates = new Map(); // key -> Promise<template>
@@ -452,12 +468,14 @@ async function buildTemplate(entry) {
   loader.register((p) => new VRMLoaderPlugin(p));
   const [gltf, pack, loco] = await Promise.all([loader.loadAsync(BASE + entry.file), loadVrmPack(), loadPack('loco')]);
   const vrm = gltf.userData.vrm;
+  await breath();
   // VRM 0.x rigs face -Z, VRM 1.0 ones +Z: the hand-made poses below are written for 0.x, and turned round for 1.0
   const v1 = vrm.meta?.metaVersion !== '0';
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
   VRMUtils.combineSkeletons?.(gltf.scene);
   VRMUtils.rotateVRM0(vrm);
   vrm.scene.updateMatrixWorld(true);
+  await breath();
   // the clips, on the normalized rig (needs the rest pose: before anything moves)
   const clips = { idle: retarget(pack, vrm, 'idle', 'loop') };
   const lr = retargetPack(loco, vrmRig(vrm), ['walk', 'sprint']);
@@ -474,12 +492,15 @@ async function buildTemplate(entry) {
     if (tr) for (let i = 0; i < tr.times.length; i++) { const qx = tr.values[i * 4], qw = tr.values[i * 4 + 3]; const ang = 2 * Math.atan2(v1 ? -qx : qx, qw); if (ang > best) { best = ang; at = tr.times[i] / c.duration; } }
     cyc[n] = { dur: c.duration, stride: speed[n] * c.duration, peak: at };
   }
+  await breath();
   // the lean figure: merged meshes, ink outline twins
   vrm.scene.updateMatrixWorld(true);
   if (entry.cleanFace) try { cleanFace(vrm.scene); } catch (e) { console.warn('npc face clean failed', e); }
   mergeByMaterial(vrm.scene);
+  await breath();
   try { inkOutline(vrm); } catch (e) { console.warn('npc outline failed', e); }
   // one draw for the whole ink line, and one for the whole shadow (instead of one per material for each)
+  await breath();
   mergeInk(vrm.scene);
   shadowProxy(vrm.scene);
   for (const o of [...vrm.scene.children]) if (o._binds) vrm.scene.remove(o); // (its expressions, each holding the face's shapes as they were: 7 MB a model, and the crowd keeps a neutral face)
@@ -500,7 +521,9 @@ async function buildTemplate(entry) {
   const hipsXf = new THREE.Matrix4().copy(rawHips.parent.matrixWorld).invert().multiply(nRoot.matrixWorld);
   const hipsY = vrm.humanoid.getNormalizedBoneNode('hips').position.y;
   // the figure's height (rest pose)
-  const box = new THREE.Box3().setFromObject(vrm.scene);
+  await breath();
+  const box = standing(vrm.scene);
+  await breath();
   // how far each loop sinks the feet below the ground (the clips' hips are scaled by hip height, and these anime
   // legs aren't the Mixamo ones): sample it once, and lift the hips by that much while the loop plays
   const lift = {};
@@ -546,12 +569,14 @@ async function buildTemplate(entry) {
     if (t) still.set(b.raw, b.A.clone().multiply(_q.fromArray(t.values)).multiply(b.B));
   }
   let lite = null;
+  await breath();
   try { lite = await buildLite(vrm.scene, held, still); } catch (e) { console.warn('npc lite build failed', e); }
   if (lean()) { // (folds pressed into the cloth, too fine for a phone's screen)
     const gone = new Set();
     vrm.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.normalMap) { gone.add(m.normalMap.source.data); m.normalMap = null; m.needsUpdate = true; } });
     for (const im of gone) im?.close?.();
   }
+  await breath();
   try { mergeFace(vrm.scene); } catch (e) { console.warn('npc face merge failed', e); }
   await fitTextures(vrm.scene, 384);
   const tpl = { entry, folded: tplBones, v1, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
@@ -608,7 +633,7 @@ function sendTextures(tpl, renderer, now = false) {
     tpl.unsent = [...seen].filter((t) => t.image && !t.isRenderTargetTexture);
   }
   if (tpl.unsent.length) {
-    if (!now && renderer.sending?.busy) return false; // (uploads.js: it would wait for whatever the card is at. now: the caller can't)
+    if (!now && renderer.sending && !renderer.sending.clear()) return false; // (uploads.js: it would wait for whatever the card is at. now: the caller can't)
     const t = tpl.unsent.pop();
     if (tpl.maps.has(t)) albedoGain({ map: t }); // (how bright it is, which the recolour asks of its picture: while the page still has it)
     renderer.initTexture(t);
@@ -855,6 +880,28 @@ class Figure {
 }
 
 // ---------------------------------------------------------------- the tier
+// THE SHADERS OF PEOPLE STILL TO COME. All figures share a handful, which differ in whether a part is see-through, cut
+// out or seen from behind; but each used to be made when the first model that has such a part came in, some while you walk,
+// and the graphics driver stops everything for a second or two over one. So the first figure's parts are passed through
+// every form there is, while the street still loads (a material keeps all the shaders it has had)
+const FORMS = [[0, 0, 0], [0, 0.5, 0], [0, 0.5, 2], [1, 0, 0], [1, 0, 2], [1, 0.5, 0]]; // (see-through, cut out, side)
+function primeFigure(f, R, view) {
+  const done = new Set();
+  f.root.traverse((o) => {
+    const m = o.material, key = o.isSkinnedMesh && m?.isMToonMaterial && !m.isOutline && !o.userData.ink && !o.morphTargetInfluences?.length && m.customProgramCacheKey();
+    if (!key || done.has(key)) return;
+    done.add(key);
+    const was = [m.transparent, m.alphaTest, m.side], shown = o.visible;
+    o.visible = true;
+    for (const [see, cut, side] of FORMS) {
+      m.transparent = !!see; m.alphaTest = cut; m.side = side; m.needsUpdate = true;
+      R.compile(o, view.camera, view.scene);
+    }
+    [m.transparent, m.alphaTest, m.side] = was; m.needsUpdate = true;
+    o.visible = shown;
+  });
+}
+
 export class NearCrowd {
   // view: the earth view (camera, app.quality, walk.ch); group: where the figures go
   // far: the lighter tier, everyone these few aren't
@@ -872,7 +919,7 @@ export class NearCrowd {
   }
   get K() {
     const q = this.view.app?.quality;
-    return q === 'low' ? 5 : q === 'ultra' ? 12 : q === 'high' ? 10 : q === 'mobile' ? 5 - (this.view.app.ease || 0) : 9;
+    return q === 'low' ? 5 : q === 'ultra' ? 12 : q === 'high' ? 10 : q === 'mobile' ? 4 - (this.view.app.ease || 0) : 9;
   }
   // (past some sixteen metres nobody can tell the crowd's own figure from the full one, which takes fifteen draws)
   get IN() { return NEAR_IN; }
@@ -887,6 +934,7 @@ export class NearCrowd {
       this.preloaded = true;
       const pool = this.pool();
       this.warmTotal = pool.length; this.warmed = 0; // (how far along: the drop's loading screen waits on the first two)
+      let primed = false;
       (async () => {
         for (const e of pool) {
           const t = await template(e).catch(() => null);
@@ -902,11 +950,12 @@ export class NearCrowd {
             // (for the target the scene is drawn into: streetFight.js prime)
             const was = R?.getRenderTarget?.(); R?.setRenderTarget?.(this.view.app?.post?.target || null);
             try {
+              if (!primed) { primed = true; primeFigure(f, R, this.view); }
               if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
               else R?.compile?.(f.root, this.view.camera, this.view.scene);
             } finally { R?.setRenderTarget?.(was); }
             f.root.visible = false;
-            while (!sendTextures(t, R)) await new Promise((r) => setTimeout(r, 40));
+            while (!sendTextures(t, R)) await new Promise((r) => setTimeout(r, 16));
           } catch (err) { console.warn('npc warm-up', err); }
         }
       })();
