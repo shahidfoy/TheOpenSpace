@@ -1400,6 +1400,9 @@ export class OsmLayer {
         let lv = P.levelsAt(la, lo, way);
         // (a railway's bridge is never the street under it, whatever the survey has there: its own deck, or the map's height)
         if (lv && L.bridge && L.riseY[i] > 3 && (L.cls === 'rail' || L.cls === 'transit')) { lv = lv.filter((y) => y > g[i] + 2.5); if (!lv.length) lv = null; }
+        // (a street that has the survey's ground under it lies on that, not on a walkway's deck 7 m over it that the map's own
+        // bridge came nearer to)
+        if (lv && !way && !/rail|transit|path|track/.test(L.cls) && Math.abs(lv[0] - g[i]) < 1.5) lv = [lv[0]];
         if (lv) {
           any = true; sv[i] = 1;
           // (a slip road's end that lies on the expressway itself is on its deck)
@@ -1433,9 +1436,12 @@ export class OsmLayer {
       if (L.cls !== 'motorway' && !/rail|transit|path|track/.test(L.cls)) for (let i = 0; i + 1 < m; i++) {
         if (!sv[i] === !sv[i + 1]) continue;
         const a = sv[i] ? i : i + 1, b = sv[i] ? i + 1 : i, d = L.riseY[a] + g[a] - est[a];
-        if (Math.abs(d) < 4) (rd.met ||= []).push({ L, x: L.pts[b * 2], z: L.pts[b * 2 + 1], d });
+        if (Math.abs(d) < 9) (rd.met ||= []).push({ L, x: L.pts[b * 2], z: L.pts[b * 2 + 1], d });
         L.sv = sv;
       }
+      // (and what is drawn of it goes to the survey's height with it: Route 246 stayed 7 m up by the station, over a street
+      // its own line had back on the ground, and the tile next door made of it what it would)
+      if (L.vr && L.cls !== 'motorway' && !/rail|transit|path|track/.test(L.cls) && sv.some((v) => v)) this.shiftRoads(rd, pos, new Map([[L, Float32Array.from(L.riseY, (y, i) => (sv[i] ? y + g[i] - est[i] : 0))]]));
       // (off the survey's deck a railway's bridge comes down as a railway does, not in one step)
       if (L.bridge && (L.cls === 'rail' || L.cls === 'transit')) for (const d of [1, -1]) for (let i = d > 0 ? 1 : m - 2; i >= 0 && i < m; i += d) {
         const j = i - d, y = L.riseY[j] + g[j] - 0.05 * Math.hypot(L.pts[i * 2] - L.pts[j * 2], L.pts[i * 2 + 1] - L.pts[j * 2 + 1]);
