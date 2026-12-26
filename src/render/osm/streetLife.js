@@ -811,7 +811,7 @@ export class StreetLife {
       // (none on an expressway or up on a deck: those are the street's, under it)
       const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z), 1.5) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed, c.queue - c.len, c.stood, c.len);
       if (sd < 80) F.hold(c, sd - 1.2, 0, 'light');
-      const xd = this.osm.rail?.crossings?.stopAhead(c.pos.x, c.pos.z, c.yaw, c.len); // (a level crossing, shut)
+      const LC = this.osm.rail?.crossings, xd = LC?.near.length ? Math.min(LC.stopAhead(c.pos.x, c.pos.z, c.yaw, c.len, c.pos.y), LC.noRoom(c, this.cars, sd)) : Infinity; // (a level crossing, shut, or with no room behind it)
       if (xd < 80) F.hold(c, xd, 0, 'light');
       // ---- the way ahead: how fast the bends let us go, and the end of a dead end
       c.stood = c.speed < 0.3 ? (c.stood || 0) + dt : c.speed > 2 ? 0 : c.stood || 0;
@@ -1151,6 +1151,7 @@ export class StreetLife {
           if (!this.inLens(p)) R.draw(p); // (nobody's hair over the whole picture)
           continue;
         }
+        if (p.idle && this.osm.rail?.crossings?.onRails(p.pos.x, p.pos.z)) { p.idle = p.chat = p.call = false; p.speed = 1.3; p.buddy = null; } // (nobody stands about on a level crossing)
         const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 || this.osm.rail?.crossings?.shut(p.pos.x, p.pos.z, Math.sin(p.yaw), -Math.cos(p.yaw)));
         const speed = run ? 4.2 : p.speed;
         // (not while it is still on its way over to its line, over a crossing or round a wall)

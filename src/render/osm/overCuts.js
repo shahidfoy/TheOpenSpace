@@ -81,7 +81,7 @@ export function overCuts({ lines, areas = [], paras = [], B, base, gnd, S, floor
       for (let o = lo; o < hi; o += 1.8) line(t0, o, t1, o, -uz * 0.02, ux * 0.02);
       for (let s = t0; s < t1; s += 1.8) line(s, lo, s, hi, ux * 0.02, uz * 0.02);
       const n = Math.max(2, Math.ceil((t1 - t0) / 4)), F = Array.from({ length: n + 1 }, (_, k) => { const q = pt(t0 + ((t1 - t0) * k) / n, 0); return { x: q[0], z: q[1], s: k * 4 }; });
-      floors.push({ P: F, N: F.map(() => [-uz, ux]), y: F.map((q) => yAt(q.x, q.z)), lo, hi, plat: true, under: false });
+      floors.push({ P: F, N: F.map(() => [-uz, ux]), y: F.map((q) => yAt(q.x, q.z)), lo, hi, plat: true, under: false, ring: R.flat() });
     }
   }
   for (const L of lines) {

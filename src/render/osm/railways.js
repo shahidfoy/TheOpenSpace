@@ -5,6 +5,8 @@ import { cellSteps, freeArray } from './meshCells.js';
 import { LevelCrossings } from './levelCrossing.js';
 import { inPoly as inRing } from './bridgeAreas.js';
 import { overCuts } from './overCuts.js';
+import { inStreet, panels, streetsOver, toStreets } from './crossDeck.js';
+import { Bin } from './overRoad.js';
 import { cutGuards, cutStair, nearCut, nearLine, railAt } from './cutStair.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
 import { plateauAt } from '../../data/plateau.js';
@@ -363,7 +365,7 @@ export class Railways {
     const floors = []; // what you can stand on below the street: corridors {P, N, y[], hw} and pads {x, z, ux, uz, hl, hw, y}
     const narrow = region.lat > 24 && region.lat < 46 && region.lon > 122.5 && region.lon < 146; // Japan's conventional lines: Cape gauge (1067 mm)
     // ---- surface and elevated track (and the monorail beams)
-    const bed = new Geo(), steel = new Geo(), flush = new Geo(), masts = new Geo(), beam = new Geo();
+    const bed = new Geo(), steel = new Geo(), flush = new Geo(), masts = new Geo(), beam = new Geo(), cross = new Bin(); // (cross: the panels at level crossings)
     // the underside of the lowest deck standing over a tile point, at least 3 m above height y (Infinity: open sky)
     const decks = lines.filter((L) => L.bridge && (L.cls !== 'rail' && L.cls !== 'transit' || L.riseY?.some((v) => v > 3)));
     const soffit = (x, z, y) => {
@@ -388,7 +390,8 @@ export class Railways {
         const a = gnd(p[q.i * 2], p[q.i * 2 + 1]) + (R[q.i] || 0), b = gnd(p[j * 2], p[j * 2 + 1]) + (R[j] || 0);
         return raw + (a + (b - a) * q.f - raw) * Math.min(1, rise(q) / 2);
       };
-      const y = P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', level(q) + 0.34) - 0.2);
+      const over = L.sub === 'monorail' ? [] : streetsOver(L, lines, gnd);
+      const y = toStreets(P, P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', level(q) + 0.34) - 0.2), over);
       const sub = L.sub || 'rail';
       if (sub === 'monorail') { // a concrete beam on columns, the cars astride it
         for (let i = 0; i < P.length; i++) y[i] += 5.5;
@@ -398,6 +401,7 @@ export class Railways {
         continue;
       }
       const gauge = sub === 'subway' || sub === 'light_rail' || !narrow ? 1.435 : 1.067;
+      for (const q of over) panels(cross, q, gnd, gauge);
       // in the street (osmWorker pavedRun): the two rails flush in the road as it is drawn, each on its own height across
       // the camber; elsewhere on its ballast
       const inSt = P.map((q) => (L.paved && L.paved[q.i] && L.paved[Math.min(L.paved.length - 1, q.i + 1)] ? 1 : 0));
@@ -436,11 +440,13 @@ export class Railways {
       if (wired) for (let i = 0; i < P.length; i += 6) {
         if (inSt[i]) continue;
         // (on a viaduct it stands on the parapet; beside the track on the ground it hung in the air next to the deck)
-        const q = P[i], n = N[i], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
-        if (roof[i] < y[i] + 7.6 || soffit(mx, mz, y[i]) < y[i] + 7.6 || square(mx, mz, y[i]) < y[i] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
-        masts.box(mx, y[i], mz, 0.25, 7.2, 0.25);
+        // (and never in a street the tracks cross: a few metres on, clear of it)
+        const out = L.bridge ? 0 : [0, 1, -1, 2, -2, 3, -3].find((d) => P[i + d] && !inSt[i + d] && !inStreet(lines, P[i + d].x + N[i + d][0] * 2.6, P[i + d].z + N[i + d][1] * 2.6, 1.6)); if (out == null) continue;
+        const k = i + out, q = P[k], n = N[k], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
+        if (roof[k] < y[k] + 7.6 || soffit(mx, mz, y[k]) < y[k] + 7.6 || square(mx, mz, y[k]) < y[k] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
+        masts.box(mx, y[k], mz, 0.25, 7.2, 0.25);
         const ang = Math.atan2(n[0], n[1]);
-        masts.box(q.x + n[0] * mo * 0.5, y[i] + 6.6, q.z + n[1] * mo * 0.5, 0.12, 0.14, mo + 0.2, ang);
+        masts.box(q.x + n[0] * mo * 0.5, y[k] + 6.6, q.z + n[1] * mo * 0.5, 0.12, 0.14, mo + 0.2, ang);
       }
       // the contact wire over the track, and the catenary above it
       if (wired && !L.paved) { for (const [o, h] of [[0.025, 5.4], [0.02, 6.5]]) ribbon(masts, P, N, y.map((v, i) => Math.min(v + h, roof[i] - 0.1 - o * 4)), -o, o, 0, 4); }
@@ -458,6 +464,7 @@ export class Railways {
       tracks.push({ P, y: y.map((v) => v + 0.2), sub, tunnel: false, svc: L.svc, street: L.paved ? inSt : null });
     }
     for (const [G, m, sh] of [[bed, MM.bed, false], [steel, MM.rail, false], [flush, MM.street, false], [masts, MM.steel, true], [beam, MM.beam, true]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
+    if (cross.p.length) { const m = new THREE.Mesh(cross.geometry(), this.layer.landmarks.plain); m.receiveShadow = true; m.name = 'cross-panels'; g.add(m); }
     // ---- tunnels (their track now; the tube itself once the stations are known: a station hall opens it up)
     for (const T of R?.tunnels || []) { yield;
       const P = dense(T.pts);
@@ -875,7 +882,7 @@ export class Railways {
       const py = sy.map((v) => v + PLAT_Y);
       const plan = underground || other ? null : yield* stairFor(J, st.en || st.name, sub, sn, py, side, o0, o1);
       if (!underground && !plan) { // (a platform down in a cutting: up over its wall to the street)
-        const D = cutStair({ P: sub, N: sn, y: py, side, o0, o1, S, gnd, inCut: (x, z) => lines.some((L) => L.own && L.riseY && nearCut(L, x, z)), solid, road: (x, z) => lines.some((L) => CAR.has(L.cls) && nearLine(L, x, z, (L.hw || 3) + 1)), rail: (x, z) => railAt(lines, x, z, gnd) });
+        const D = cutStair({ P: sub, N: sn, y: py, side, o0, o1, S, gnd, inCut: (x, z) => lines.some((L) => L.own && L.riseY && nearCut(L, x, z)), solid, road: (x, z) => lines.some((L) => CAR.has(L.cls) && nearLine(L, x, z, (L.hw || 3) + 1)), rail: (x, z) => railAt(lines, x, z, gnd), square: (x, z) => (t.data.rd.areas || []).some((R) => inRing(x, z, R)) });
         if (py[sub.length >> 1] < gnd(sub[sub.length >> 1].x, sub[sub.length >> 1].z) - 0.9) (t.cutStairs ||= []).push([st.name, !!D]);
         if (D) { drawStair({ rails: guards, stone: stairG, glass: glassG, frame, ribbon, wall, wallTo, gnd, obs: { clear: () => false } }, D); for (const p of D.pieces) floors.push({ P: p.P, N: p.N, y: p.y, hw: p.hw, stair: true }); }
       }
@@ -1351,7 +1358,7 @@ export class Railways {
       if (!L) continue;
       for (let j = 0; j < L.length; j += 2) {
         const f = t.rail.floors[L[j]];
-        if (feet && f.road) continue;
+        if ((feet && f.road) || (f.ring && !inRing(lx, lz, f.ring))) continue; // (ring: a paved square's own outline)
         const y = onSeg(f, L[j + 1], lx, lz);
         if (y == null || y > hint + 0.55 || y < hint - 1.6) continue;
         if (best == null || Math.abs(y - hint) < Math.abs(best - hint)) best = y;

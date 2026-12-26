@@ -25,7 +25,7 @@ export function cutGuards(L, gnd) {
   return out;
 }
 // o: { P, N, y, side, o0, o1, S, gnd, inCut(x, z), solid(x, z, y), road(x, z), rail(x, z) → its height or null } → { pieces, hole: null }, or null
-export function cutStair({ P, N, y, side, o0, o1, S, gnd, inCut, solid, road, rail }) {
+export function cutStair({ P, N, y, side, o0, o1, S, gnd, inCut, solid, road, rail, square }) {
   const m = P.length >> 1, deep = gnd(P[m].x, P[m].z) - y[m];
   if (deep < 0.9) return null;
   const at = frameOf(P, N), L = P[P.length - 1].s - P[0].s, mid = side * Math.max(Math.abs(o0) + 1, Math.min(Math.abs(o1) - HW - 0.1, (Math.abs(o0) + Math.abs(o1)) / 2 + 0.4));
@@ -41,6 +41,8 @@ export function cutStair({ P, N, y, side, o0, o1, S, gnd, inCut, solid, road, ra
         const run = Math.ceil((top - y[m]) / SLOPE); if (s + d * (run + 2) < 1 || s + d * (run + 2) > L - 1) continue;
         const n = Math.max(2, Math.ceil((w + 0.6 + HW) / 2)), D = Array.from({ length: n + 1 }, (_, i) => at(s, mid + out * (w + 0.6) * (1 - i / n) - (i === n ? out * HW : 0)));
         const end = at(s + d * (run + HW), mid), yEnd = y[end.i] + (y[end.i + 1] - y[end.i]) * end.f, F = Array.from({ length: run + 1 }, (_, i) => at(s + d * (HW + i), mid));
+        // (not up through a bridge that lies over the tracks there: overCuts.js)
+        if (square && (D.some((q) => square(q.x, q.z)) || F.some((q, i) => top + ((yEnd - top) * i) / run > gnd(q.x, q.z) - 3.4 && square(q.x, q.z)))) continue;
         const g = gnd(e.x, e.z) + 0.12;
         return { hole: null, dir: d, pieces: [piece('deck', HW, D, D.map(() => top)), piece('flight', HW, F, F.map((_, i) => top + ((yEnd - top) * i) / run)), piece('flight', HW, land, land.map((_, i) => top + ((g - top) * i) / 4))] };
       }

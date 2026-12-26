@@ -47,10 +47,9 @@ export class LevelCrossings {
         const K = R.g.children, n = K.length; let least = Infinity;
         for (const m of K) { const d = Math.hypot(m.position.x - X.sx, m.position.z - X.sz); if (d < least) least = d; }
         if (least < X.r + R.look.len / 2 + 3) { on = true; break; }
-        const h = K[R.rev ? n - 1 : 0].position, hx = X.sx - h.x, hz = X.sz - h.z, d = Math.hypot(hx, hz); // (the leading car)
-        if (R.v < 0.3 || d > Math.min(260, Math.max(X.on ? 130 : 0, R.v * 11 + 25)) || n < 2) continue; // (still shut while it brakes for a station behind it)
-        const q = K[R.rev ? n - 2 : 1].position, fx = h.x - q.x, fz = h.z - q.z, l = Math.hypot(fx, fz) || 1;
-        if ((fx * hx + fz * hz) / (l * d) > 0.93) { on = true; break; }
+        // (along its track, bends and all; still shut while it brakes for a station behind the crossing)
+        const reach = Math.min(260, Math.max(X.on ? 130 : 0, R.v * 11 + 25)); if (R.v < 0.3 || least > reach + 5) continue;
+        if (this.ahead(R, trains).some((q) => q[3] < reach && Math.abs(q[1] - X.y0 - X.y) < 4 && Math.hypot(q[0] - X.sx, q[2] - X.sz) < X.r)) { on = true; break; }
       }
       X.on = on; X.lit = on ? (X.lit || 0) + dt : 0;
       X.k = on ? (X.lit > 1.2 ? Math.min(1, X.k + dt / DOWN) : X.k) : Math.max(0, X.k - dt / UP);
@@ -72,15 +71,49 @@ export class LevelCrossings {
     if (b) { this.arms.instanceMatrix.needsUpdate = this.lamps.instanceMatrix.needsUpdate = this.lamps.instanceColor.needsUpdate = true; }
     if (ring < 90 && (this.bell = (this.bell || 0) - dt) <= 0) { this.bell = 0.42; this.high = !this.high; audio.bell?.(this.high, 1 - ring / 90); }
   }
+  // the way in front of train R: [x, y, z, how far on] every 8 m, over the next pieces of track too (looked up 4 times a second)
+  ahead(R, trains) {
+    if (R.way && this.t - R.wayT < 0.25) return R.way;
+    const W = R.way = [], C = this._v ||= new THREE.Vector3(); R.wayT = this.t;
+    let L = { t: R.t, T: R.T, dir: R.dir, ramp: null }, s = R.s, d = 0;
+    for (let i = 0; i < 12 && d < 270; i++) {
+      const end = L.dir > 0 ? L.T.P[L.T.P.length - 1].s : 0;
+      for (; (end - s) * L.dir > 0 && d < 270; s += 8 * L.dir, d += 8) { trains.at(L.t, L.T, s, C); W.push([C.x, C.y, C.z, d]); }
+      if (d >= 270) break;
+      const nx = trains.nextOf(L, R.info); if (!nx || !nx.t.mesh) break;
+      L = { t: nx.t, T: nx.T, dir: nx.dir, ramp: null }; s = nx.s;
+    }
+    return W;
+  }
   // how far on is the line where a car at (x, z), heading yaw, waits: Infinity, none. (Past the line it clears the rails)
-  stopAhead(x, z, yaw, len) {
+  // (y: how high it is; a road's bridge over the crossing is not held by it)
+  stopAhead(x, z, yaw, len, y) {
     const fx = Math.sin(yaw), fz = -Math.cos(yaw); let best = Infinity;
     for (const X of this.near) {
-      if (!X.on && X.k < 0.25) continue;
+      if ((!X.on && X.k < 0.25) || Math.abs(X.y0 + X.y - y) > 3) continue;
       const rx = X.sx - x, rz = X.sz - z, al = rx * fx + rz * fz; if (al < 0 || al > 90 || Math.abs(rz * fx - rx * fz) > X.hw + 4) continue;
       for (const q of X.posts) { if (q.TX * fx + q.TZ * fz > -0.7) continue; const d = (q.X - x) * fx + (q.Z - z) * fz - len / 2 - 1.2; if (d > -1.5 && d < best) best = Math.max(0, d); }
     }
     return best;
+  }
+  // the same line for car c while the crossing is open but there is no room for it on the far side: cars standing there, or
+  // a red light's line (light: how far on). Nobody waits on the rails
+  noRoom(c, cars, light) {
+    const { x, y, z } = c.pos, fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw); let best = Infinity;
+    for (const X of this.near) {
+      if (Math.abs(X.y0 + X.y - y) > 3) continue;
+      const al = (X.sx - x) * fx + (X.sz - z) * fz; if (al < 0 || al > 45 || Math.abs((X.sz - z) * fx - (X.sx - x) * fz) > X.hw + 4) continue;
+      let d = Infinity; for (const q of X.posts) if (q.TX * fx + q.TZ * fz < -0.7) d = Math.min(d, (q.X - x) * fx + (q.Z - z) * fz - c.len / 2 - 1.2);
+      if (d < -1.5 || d === Infinity) continue;
+      const far = al + X.r + c.len + 2; // (to the back of whatever stands beyond)
+      if ((light > d + 3 && light < al + X.r + c.len / 2 + 2) || cars.some((o) => { if (o === c || o.speed > 2 || Math.abs(o.pos.y - y) > 3) return false; const ox = o.pos.x - x, oz = o.pos.z - z, a = ox * fx + oz * fz; return a > al - X.r && a - o.len / 2 < far && Math.abs(oz * fx - ox * fz) < 2.6 && Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz > 0.3; })) best = Math.min(best, Math.max(0, d));
+    }
+    return best;
+  }
+  // is (x, z) between the barriers? (nobody stands about there)
+  onRails(x, z) {
+    for (const X of this.near) { const q = X.posts[0], rx = x - X.sx, rz = z - X.sz; if (Math.abs(rx * q.TX + rz * q.TZ) < X.r + 0.5 && Math.abs(rx * q.NX + rz * q.NZ) < X.hw + 5) return true; }
+    return false;
   }
   // may somebody on foot at (x, z) not walk on towards (dx, dz)?
   shut(x, z, dx, dz) {
