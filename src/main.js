@@ -112,7 +112,7 @@ async function boot() {
   app.earthView = new EarthView(app);
   app.shipView = new ShipView(app);
   for (const sc of [app.localView.scene, app.mapView.scene, app.surfaceView.scene, app.earthView.scene, ...app.shipView.scenes]) {
-    sc.environment = env; app.shaders.live.add(sc);
+    sc.environment = env; app.shaders.live.add(sc); sc.add(app.shaders.last());
     sc.environmentIntensity = 0.35;
   }
   if (state.voyage && state.aboard) app.localView.setVoyage();
@@ -544,7 +544,7 @@ async function boot() {
     audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, Math.min(1, near / 14), earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0, dt);
     audio.sea.set(earthOn ? ev.water.near.sea : 0, ev.water.beat());
     radio.update(dt, { on: title.active || (earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal), context: radioContext });
-    perf.busy += performance.now() - began;
+    { const ms = performance.now() - began; perf.busy += ms; app.work = (app.work ?? ms) * 0.9 + Math.max(0, ms - (app.mode === 'earth' ? app.earthView.osm.buildMs || 0 : 0)) * 0.1; } // (the frame's own work, without what was built for the city)
     if (!unseen) adapt(dt);
   }
   requestAnimationFrame(frame);

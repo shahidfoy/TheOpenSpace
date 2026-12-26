@@ -583,6 +583,9 @@ class Figure {
     this.foreN = tpl.rFore && scene.getObjectByName(tpl.rFore);
     this.headN = tpl.head && scene.getObjectByName(tpl.head);
     this.weapon = null; this.weaponKind = null; this.mask = null;
+    // (a skeleton draws nothing itself: hidden, its sixty bones are not looked through in every pass. liveMatrices.js
+    // places bones all the same. With the phone out it is shown, for the phone hangs on it)
+    this.bones0 = []; scene.traverse((o) => { if (o.isBone && !o.parent?.isBone) this.bones0.push(o); });
     this.mixer = new THREE.AnimationMixer(this.rig);
     this.act = {};
     for (const [n, c] of Object.entries(tpl.clips)) { const a = this.mixer.clipAction(c); a.play(); a.setEffectiveWeight(n === 'idle' ? 1 : 0); this.act[n] = a; }
@@ -627,6 +630,12 @@ class Figure {
     this.phi = o.phi; this.speed = o.speed; this.run = o.run; this.running = o.running;
     this.last = o.last ? o.last.clone() : null; Object.assign(this.w, o.w);
     if (o.act.idle && this.act.idle) this.act.idle.time = o.act.idle.time;
+  }
+  hang() { const on = this.phone.visible; for (const b of this.bones0) b.visible = on; }
+  // the small things of a face (the light in the eye, the lashes, the mouth) are left out where they are a pixel or two
+  fine(d) {
+    this.small ||= (() => { const L = []; this.root.traverse((o) => { if (o.isSkinnedMesh) { const n = [].concat(o.material)[0]?.name || ''; const k = /EyeHighlight|FaceEyelash/.test(n) ? 9 : /FaceMouth|FaceBrow/.test(n) ? 15 : 0; if (k) L.push([o, k]); } }); return L; })();
+    for (const [o, k] of this.small) if (o.visible ? d > k + 1 : d < k) o.visible = !o.visible;
   }
   // drive the figure from the pedestrian state s over dt
   pose(s, dt) {
@@ -772,7 +781,7 @@ export class NearCrowd {
   }
   get K() {
     const q = this.view.app?.quality;
-    return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : q === 'mobile' ? 5 - (this.view.app.ease || 0) : 9;
+    return q === 'low' ? 5 : q === 'ultra' ? 12 : q === 'high' ? 10 : q === 'mobile' ? 5 - (this.view.app.ease || 0) : 9;
   }
   get KF() { const q = this.view.app?.quality; return q === 'low' || q === 'mobile' ? 5 : MAX_F; }
 
@@ -899,6 +908,7 @@ export class NearCrowd {
         if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; if (sl.donor) { try { sl.fig.inherit(sl.donor); } catch {} sl.donor = null; } }
         sl.fig.pose(sl.state, dt);
         sl.fig.root.visible = seen;
+        sl.fig.fine(sl.d); sl.fig.hang();
         if (seen && !sl.state.sit && !(sl.R && sl.state.rag.x[7] > sl.state.pos.y + 1.2)) this.far.foot(sl.state.pos, sl.fig.k, sl.state.yaw || 0);
         if (sl.d > (sl.F ? OUT_F : this.OUT) && !sl.R) sl.leaving = true;
       } else {

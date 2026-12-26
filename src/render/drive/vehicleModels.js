@@ -805,6 +805,20 @@ function plainCar(geo, got) {
   cutter.postMessage({ id, attributes, index: geo.index?.array || null });
   return geo;
 }
+const SHADE_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), shades = new WeakMap();
+function shadeOn(r, s, c, sc, geo) { geo.drawRange.count = Infinity; }
+function shadeOff(r, s, c, sc, geo) { geo.drawRange.count = -1; }
+// (the same shape, with a draw range of its own that is empty but in the shadow pass)
+function shadeOf(geo) {
+  let g = shades.get(geo);
+  if (!g) {
+    shades.set(geo, (g = new THREE.BufferGeometry()));
+    g.setAttribute('position', geo.attributes.position); g.setIndex(geo.index);
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    g.boundingSphere = geo.boundingSphere; g.drawRange.count = -1;
+  }
+  return g;
+}
 function farLod(T, root, rig, inner) {
   const lamps = new Set(Object.values(rig.lights)), detail = [];
   root.updateMatrixWorld(true);
@@ -835,13 +849,20 @@ function farLod(T, root, rig, inner) {
   // (and the wheels' own nodes, once all they carry is hidden: a dozen a car the renderer still walked through)
   const nodes = rig.wheels.flatMap((w) => [w.node, w.hold]).concat(rig.rotors.map((r) => r.node)).filter((n) => n && n.children.length && n.children.every((o) => detail.includes(o)));
   const far = new THREE.Mesh(T.far, surfMat('far'));
-  far.geometry = plainCar(T.far, (g) => { far.geometry = g; });
+  let shade = null;
+  far.geometry = plainCar(T.far, (g) => { far.geometry = g; if (shade) shade.geometry = shadeOf(g); });
   far.castShadow = true; far.receiveShadow = true; far.visible = false;
   inner.add(far);
+  // Near by, its shadow is cast by that same plain shape and the paint: two draws, not one for every badge, lamp and
+  // rim (they were half of all the shadow draws in a street). Only the shadow pass draws it (npcVrm.js shadowProxy)
+  shade = new THREE.Mesh(shadeOf(far.geometry), SHADE_MAT);
+  shade.name = 'car-shade'; shade.castShadow = true; shade.onBeforeShadow = shadeOn; shade.onAfterShadow = shadeOff;
+  for (const o of detail) o.castShadow = false;
+  inner.add(shade);
   rig.isFar = false;
   rig.lod = (on) => {
     if (on === rig.isFar) return;
-    rig.isFar = on; far.visible = on;
+    rig.isFar = on; far.visible = on; shade.visible = !on;
     for (const s of stay) s[0].geometry = on ? plainCar(s[1], (g) => { if (rig.isFar) s[0].geometry = g; }) : s[1];
     for (const o of detail) o.visible = !on;
     for (const n of nodes) n.visible = !on;

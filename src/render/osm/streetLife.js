@@ -98,6 +98,17 @@ export class StreetLife {
   initFlow() { this.flow = new TrafficFlow(this, level); } // who goes first, and who waits
 
   // ---------------- the junction index: road vertices around (x, z), hashed
+  // the tiles whose streets reach the index round (x, z), as they stand: a block built two kilometres off changes nothing here
+  roadsBy(x, z, R = 560) {
+    let s = '';
+    for (const t of this.osm.tiles.values()) {
+      if (!t.mesh || !t.roads) continue;
+      const c = t.mesh.position, S = t.S || 2500;
+      if (x < c.x - S - R || x > c.x + 2 * S + R || z < c.z - 2 * S - R || z > c.z + S + R) continue;
+      s += `${t.mesh.id}:${t.roads.length}:${t.hz} `;
+    }
+    return s;
+  }
   buildIndex(x, z) {
     const R = 560, map = new Map(), car = [], ped = [];
     const drives = (this.drives = new Map()); // the stretches cars drive on, by 32 m squares (and the next ones: sides())
@@ -133,7 +144,7 @@ export class StreetLife {
       }
       for (const r of t.paths || []) add(r, 2);
     }
-    this.idx = { map, ver: this.osm.roadVer, org: this.view.origin, x, z, car, ped };
+    this.idx = { map, of: this.roadsBy(x, z), ver: this.osm.roadVer, org: this.view.origin, x, z, car, ped };
     this.walls = new Map();
     this.findCafes(x, z);
   }
@@ -707,7 +718,7 @@ export class StreetLife {
     this.maxPeds = q === 'mobile' ? 45 : q === 'low' || low ? 60 : 130;
     this.maxCross = q === 'mobile' ? 46 : q === 'low' || low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
     this.maxCars = Math.round(this.maxCars * cars); this.maxPeds = Math.round(this.maxPeds * people); this.maxCross = Math.round(this.maxCross * people);
-    this.lodFar = q === 'mobile' ? 20 : q === 'low' ? 30 : q === 'high' ? 40 : 55;
+    this.lodFar = q === 'mobile' ? 20 : q === 'low' ? 30 : q === 'high' ? 38 : 44;
   }
 
   update(dt, focus, agl, lat, lon) {
@@ -736,7 +747,7 @@ export class StreetLife {
     // keep the index current: you moved, tiles came or went, or the origin shifted
     this.idxT -= dt;
     const I = this.idx;
-    if (!I || I.org !== this.view.origin || (this.idxT <= 0 && (I.ver !== this.osm.roadVer || !I.car.length || Math.hypot(fx - I.x, fz - I.z) > 150))) {
+    if (!I || I.org !== this.view.origin || (this.idxT <= 0 && ((I.ver !== this.osm.roadVer && (I.ver = this.osm.roadVer, I.of !== this.roadsBy(I.x, I.z))) || !I.car.length || Math.hypot(fx - I.x, fz - I.z) > 150))) {
       this.buildIndex(fx, fz);
       this.idxT = 1.5;
     }
@@ -799,6 +810,7 @@ export class StreetLife {
       else { c.fresh = false; c.placed = true; }
     }
     F.update(dt, live = live.filter((c) => c.live));
+    const inWay = this.peds.filter((p) => p.flee > 0 || p.down > 0);
     for (const c of live) {
       const dist = Math.hypot(c.pos.x - fx, c.pos.z - fz);
       // too far: recycle
@@ -807,7 +819,7 @@ export class StreetLife {
       // hardest braking has it
       if (me) { const g = F.reach(c, me.pos.x, me.pos.z, Math.sin(me.yaw), -Math.cos(me.yaw), (me.len || 4.5) / 2, (me.wid || 1.9) / 2, 0.3); if (g < Infinity && level(me.pos.y, c.pos.y + c.tp * g, CARS + g * 0.02)) F.hold(c, g, Math.max(0, me.vel.x * c.P[2] + me.vel.z * c.P[3]), me); }
       if (walker) someone(c, walker, 0.7);
-      for (const p of this.peds) if (p.flee > 0 || p.down > 0) someone(c, p.pos, 0.5);
+      for (const p of inWay) someone(c, p.pos, 0.5);
       // a red light ahead: the stop line is a car standing still
       // (none on an expressway or up on a deck: those are the street's, under it)
       const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z), 1.5) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed, c.queue - c.len, c.stood, c.len);

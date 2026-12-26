@@ -13,6 +13,8 @@
 //
 // A material may also be made of several (material.userData.parts), each drawing its own share of the same mesh
 // (shading/facade.js: one shader for all kinds of building took thirty seconds to make, four small ones take four).
+import * as THREE from 'three';
+
 const WAIT = new Error('a shader is not ready'); // (one for all, thrown and caught here: a new one each time costs a stack trace)
 const kindOf = (o) => (o.isInstancedMesh ? (o.instanceColor ? 'ic' : 'i') : o.isSkinnedMesh ? 's' : 'm') + (o.morphTargetInfluences ? 'm' : '');
 const mapGet = Map.prototype.get;
@@ -90,7 +92,32 @@ export function patient(renderer, sending) {
     if (M.owed) M.programVariants?.clear();
   }
 
+  // Things of one such material come one after another, and are drawn part by part, not thing by thing: every change of
+  // part sends the chip all its settings again (a hundred city blocks in view made four hundred changes a frame)
+  let held = [], spare = [];
+  const flush = () => {
+    if (!held.length) return;
+    const H = held, parts = H[0].material.userData.parts;
+    held = spare; spare = H;
+    for (let i = 0; i < parts.length; i++) for (const h of H) {
+      const R = h.shares;
+      if (!R) one(h.camera, h.scene, h.geometry, parts[i], h.object, h.group);
+      else for (const g of R[i]) one(h.camera, h.scene, h.geometry, parts[i], h.object, g);
+    }
+    H.length = 0;
+  };
+  const aim = renderer.setRenderTarget;
+  renderer.setRenderTarget = function (...a) { flush(); return aim.apply(this, a); };
+  // (and at the end of a scene, whatever is still held: the last thing in it, which draws nothing itself)
+  P.last = () => {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setDrawRange(0, 0);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, colorWrite: false }));
+    m.name = 'last'; m.frustumCulled = false; m.renderOrder = 1e9; m.onBeforeRender = flush;
+    return m;
+  };
+
   renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+    if (held.length && (material !== held[0].material || camera !== held[0].camera)) flush();
     if (P.on && !sending.whole(geometry)) { if (scene !== null) P.unsent++; return; }
     if (!P.on || !P.live.size || (scene !== null && !P.live.has(scene))) {
       const parts = material.userData.parts;
@@ -102,6 +129,7 @@ export function patient(renderer, sending) {
     const parts = material.userData.parts;
     if (!parts) return one(camera, scene, geometry, material, object, group);
     const R = material.userData.shares?.(geometry);
+    if (!shadow && !material.transparent) { held.push({ camera, scene, geometry, material, object, group, shares: R }); return; }
     for (let i = 0; i < parts.length; i++) {
       if (!R) one(camera, scene, geometry, parts[i], object, group);
       else for (const g of R[i]) one(camera, scene, geometry, parts[i], object, g);

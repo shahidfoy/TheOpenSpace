@@ -185,6 +185,31 @@ function trimEdges(geo, S, walkCount) {
   return walks;
 }
 
+// A tile's colliders by 64 m squares: those that may come within r of (x, z), each once. (A tile round Shibuya holds
+// thousands, and the people in the street ask for a few metres' worth many times a second)
+const SQ = 64, found = [];
+let asked = 0;
+function near(t, x, z, r) {
+  if (t.colsBy?.of !== t.cols) {
+    const cells = new Map(), wide = [];
+    for (const b of t.cols) {
+      const x0 = Math.floor(b.min.x / SQ), x1 = Math.floor(b.max.x / SQ), z0 = Math.floor(b.min.z / SQ), z1 = Math.floor(b.max.z / SQ);
+      if (!((x1 - x0 + 1) * (z1 - z0 + 1) <= 16)) { wide.push(b); continue; }
+      const e = { b, n: 0 };
+      for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = i * 65536 + j, l = cells.get(k); if (l) l.push(e); else cells.set(k, [e]); }
+    }
+    t.colsBy = { of: t.cols, cells, wide };
+  }
+  const { cells, wide } = t.colsBy, n = ++asked;
+  found.length = 0;
+  for (const b of wide) found.push(b);
+  for (let i = Math.floor((x - r) / SQ); i <= Math.floor((x + r) / SQ); i++) for (let j = Math.floor((z - r) / SQ); j <= Math.floor((z + r) / SQ); j++) {
+    const l = cells.get(i * 65536 + j);
+    if (l) for (const e of l) if (e.n !== n) { e.n = n; found.push(e.b); }
+  }
+  return found;
+}
+
 export class OsmLayer {
   // view: the EarthView; geo.project(lat, lon, out) → scene {x, z}; view.groundHeight(lat, lon)
   constructor(view, geo) {
@@ -458,7 +483,8 @@ export class OsmLayer {
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
-    this.till = performance.now() + (this.view.loading ? 100 : this.filling ? 14 : 7); // (what is built for the city in this frame, all of it together)
+    this.till = performance.now() + (this.view.loading ? 100 : this.filling ? 14 : THREE.MathUtils.clamp(15 - (this.view.app?.work || 0), 2.5, 7)); // (what is built for the city in this frame, all of it together: what the rest of the frame leaves of a sixtieth of a second)
+    this.buildMs = 0; // (what that came to)
     this.surfBudget = this.view.loading ? 40 : 5; // milliseconds for the surface indexes this frame (see surfIndex)
     this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
     if (this.leaving?.length) this.seeOff();
@@ -525,7 +551,9 @@ export class OsmLayer {
     this.filling = !!this.view.loading || !here?.mesh;
     if (!this.view.loading) this.since = 0; else this.since ||= performance.now();
     // (a tile across the city gives way to what still has to be set out round you)
+    const t0 = performance.now();
     this.runBuild(this.share(this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : 5));
+    this.buildMs += performance.now() - t0;
     let built = !!this.building;
     this.turn = (this.turn || 0) + 1;
     for (const key of [...want].sort((a, b) => { const p = this.tiles.get(a), q = this.tiles.get(b); return p.edge - q.edge || p.ring - q.ring; })) {
@@ -1002,7 +1030,7 @@ export class OsmLayer {
       const B = t.box; // (roomy: a quarter of a tile over on every side)
       if (!t.mesh || !B || x < B[0] - r || x > B[1] + r || z < B[2] - r || z > B[3] + r) continue;
       t.cols ||= this.buildingCols(t);
-      for (const b of t.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+      for (const b of near(t, x, z, r)) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
     }
     this.landmarks.collidersNear(x, z, r, out);
     this.plateau.collidersNear(x, z, r, out);
