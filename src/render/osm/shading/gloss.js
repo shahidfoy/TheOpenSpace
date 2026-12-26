@@ -63,7 +63,7 @@ void main() {
   gl_FragColor = vec4(max(c, 0.0), 1.0);
 }`;
 let rig = null;
-export function drawPano(renderer, U, small) {
+function panoRig(U, small) {
   if (!rig) {
     const w = small ? 256 : 512;
     const rt = new THREE.WebGLRenderTarget(w, w / 2, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping });
@@ -76,6 +76,17 @@ export function drawPano(renderer, U, small) {
     rig = { rt, scene, cam: new THREE.Camera() };
     PANO.uPano.value = rt.texture; PANO.uPanoW.value = w;
   }
+  return rig;
+}
+// its shader, begun; drawPano waits for it if it is called before that is made
+export function beginPano(renderer, U, small) {
+  const { rt, scene, cam } = panoRig(U, small), old = renderer.getRenderTarget();
+  renderer.setRenderTarget(rt);
+  renderer.compile(scene, cam);
+  renderer.setRenderTarget(old);
+}
+export function drawPano(renderer, U, small) {
+  panoRig(U, small);
   const old = renderer.getRenderTarget(), auto = renderer.autoClear;
   renderer.autoClear = false;
   renderer.setRenderTarget(rig.rt);

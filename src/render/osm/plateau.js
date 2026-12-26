@@ -10,7 +10,8 @@ import { GinzaStation } from './ginzaStation.js';
 import { onJr } from '../../data/shibuyaRail.js';
 import { roofKit } from './roofKit.js';
 import { cellMeshes, joinCells } from './meshCells.js';
-import { gpuOnly, gpuOnlyAll, packedNormals } from '../lean.js';
+import { breath } from '../bootJobs.js';
+import { bounds, gpuOnly, gpuOnlyAll, packedNormals } from '../lean.js';
 import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
@@ -290,9 +291,10 @@ export class Plateau {
     let screens = false;
     for (const z of this.zones) {
       const d = Math.hypot((z.Z.lat - lat) * 111195, (z.Z.lon - lon) * 111195 * cl);
+      z.away = d >= LOAD + 1500; // (the menu's Tokyo, once you have gone somewhere else: no loading screen waits for it)
       if (d < LOAD && z.state === 'idle') this.load(z);
       if (z.state !== 'ready') continue;
-      const want = d < LOAD + 1500;
+      const want = !z.away;
       z.group.visible = want;
       // (far away it isn't anywhere in the scene: left standing where it last was, near the middle of every other city you
       // went to next, its square there still counted as surveyed ground, with no pavements, and everyone's feet sank in)
@@ -385,11 +387,12 @@ export class Plateau {
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
       const todo = meta.chunks.slice();
-      const next = async () => { for (let c; (c = todo.shift()); ) z.chunks.push(this.buildChunk(z, leaveOut(await unpack(base + c.file), meta.gone?.[c.file]))); };
+      const next = async () => { for (let c; (c = todo.shift()); ) z.chunks.push(await this.buildChunk(z, leaveOut(await unpack(base + c.file), meta.gone?.[c.file]))); };
       await Promise.all([next(), next()]);
       if (meta.posts?.length) this.posts(z, meta.posts);
-      this.extras(z, meta);
+      await this.extras(z, meta);
       gpuOnlyAll(z.group); // (what came since)
+      this.layer.view.app?.sending?.unseen(z.group); // (sixty megabytes of ivy among it, that nobody may ever look at)
       z.state = 'ready';
       console.info(`PLATEAU ${z.Z.id}: ${z.chunks.length} chunks, ${z.chunks.reduce((s, c) => s + c.buildings, 0)} buildings`);
     } catch (e) {
@@ -480,7 +483,7 @@ export class Plateau {
   // the zones' own detail is in (for the drop's loading screen): the lanes' shop fronts need the street kit
   detailState() {
     let k = 1;
-    for (const z of this.zones) if (z.state === 'ready' && z.meta?.shops?.length && !z.shopG) k = 0;
+    for (const z of this.zones) if (!z.away && z.state === 'ready' && z.meta?.shops?.length && !z.shopG) k = 0;
     return k;
   }
 
@@ -539,15 +542,19 @@ export class Plateau {
 
   // ---------------------------------------------------------------- what the survey leaves out (scripts/plateau/scramble.mjs)
   // the statues (blender/build_scramble.py) on their spots, and the big screens on the buildings' walls
-  extras(z, meta) {
+  async extras(z, meta) {
     z.screens = [];
     if (z.Z.id === 'shibuya' && this.layer.props) { z.green = new ShibuyaGreen(this.mats, this.layer.props.foliage(), this.view.app?.quality); z.group.add(z.green.group); }
     z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || [])];
     z.cols = null;
+    await breath();
     if (z.green) z.hero = new HeroStretch(z, (x, s) => this.field(z, x, s), this.layer.props, this.view.app?.quality); // (before the lights: it brings its own lamps)
+    await breath();
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
     if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
+    await breath();
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
+    await breath();
     if (meta.screens?.length) {
       meta.screens.forEach((S, i) => {
         const geo = new THREE.BufferGeometry();
@@ -642,7 +649,8 @@ export class Plateau {
     gpuOnly(g); z.group.add(m);
     return m;
   }
-  buildChunk(z, data) {
+  // (a step at a time, a pause between them: a chunk in one go held the page up for four tenths of a second)
+  async buildChunk(z, data) {
     const { head, meshes, pieces } = data;
     if (data.car) { // (one bit per half metre of the zone: roadAt)
       const n = Math.ceil(z.Z.half * 4), o = 8192 - n / 2, B = (z.car ||= { n, bits: new Uint8Array((n * n >> 3) + 1) }).bits;
@@ -650,6 +658,7 @@ export class Plateau {
     }
     const C = { x0: head.x0, z0: head.z0, size: head.size, buildings: head.buildings, pieces, cols: null, colOrigin: null, casters: [], cast: true };
     for (const M of meshes) {
+      await breath();
       const gnd = M.kind === 'bldg' ? this.footing(z, M, head, pieces) : null;
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(M.pos, 3));
@@ -683,7 +692,7 @@ export class Plateau {
         if (keep.length < I.length) M.idx = Uint32Array.from(keep);
       }
       geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
-      geo.computeBoundingSphere();
+      bounds(geo);
       if (M.kind === 'struct') this.structure(z, M, geo);
       if (z.express && M.kind === 'prop') { // (the survey's bare sign boards and posts up on the expressway: it has its own)
         const P = M.pos, I = M.idx, keep = [];
@@ -710,7 +719,7 @@ export class Plateau {
       // of the sun's near shadows, is not drawn with the rest; further off the whole chunk is one draw)
       if (M.kind === 'bldg' || M.kind === 'prop') {
         const cells = cellMeshes(geo, mat, 3, 5), whole = [];
-        if (!M.far?.length) whole.push(joinCells(cells)); // (its index is shared: first, while the arrays are still here)
+        const one = joinCells(cells); if (!M.far?.length) whole.push(one); // (its index is shared: first, while the arrays are still here)
         for (const q of [...cells, ...whole]) { q.receiveShadow = q.castShadow = true; gpuOnly(q.geometry); z.group.add(q); C.casters.push(q); }
         if (M.far?.length) whole.push(this.plainer(z, C, geo, M.far, mat));
         for (const q of whole) q.visible = false;
@@ -721,9 +730,10 @@ export class Plateau {
       gpuOnly(geo); // (280 MB of Shibuya, on the GPU already)
       z.group.add(m);
     }
-    const ivy = this.ivy(pieces, head.x0 * 7 + head.z0 * 13, z.open);
+    const ivy = await this.ivy(pieces, head.x0 * 7 + head.z0 * 13, z.open);
     // (in nine squares: those behind you are not drawn. It was one piece for the whole chunk, drawn wherever you looked)
     if (ivy) C.ivy = cellMeshes(ivy.geometry, ivy.material, 3, 6).map((m) => { m.name = ivy.name; m.receiveShadow = true; gpuOnly(m.geometry); z.group.add(m); return m; });
+    await breath();
     const q = this.view.app?.quality;
     C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' ? 0.4 : q === 'medium' ? 0.7 : 1);
     if (C.roof) { z.roofs ||= new KitTiers(z.group, { far: ROOF_NEAR + 80 }); for (const m of C.roof.children.slice()) z.roofs.take(m); C.roof = null; } // (all the zone's together, those in the picture: kitTiers.js)
@@ -938,7 +948,7 @@ export class Plateau {
 
   // green walls on the surveyed buildings (src/render/veg/wallGrowth.js): ivy up from the pavement on some of their
   // walls, vines down from the roof edge on others, one mesh per chunk
-  ivy(pieces, seed, open = null) {
+  async ivy(pieces, seed, open = null) {
     if (!pieces?.length) return null;
     // (none where a wall was opened over a road or the railway: it hung there on nothing)
     const gone = (x, z, base) => { for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) { const y = open?.get(Math.floor(x + a) * 65536 + Math.floor(z + b)); if (y != null && y > base + 1) return true; } return false; };
@@ -950,7 +960,9 @@ export class Plateau {
     // would grow inside the building): the widest pieces first, any piece standing inside one already taken skipped
     const order = pieces.filter((p) => !p.span).sort((a, b) => (b.x1 - b.x0) * (b.z1 - b.z0) - (a.x1 - a.x0) * (a.z1 - a.z0));
     const taken = [];
+    let t0 = performance.now();
     for (const p of order) {
+      if (performance.now() - t0 > 8) { await breath(); t0 = performance.now(); }
       const H = p.top - p.base, cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2;
       if (budget <= 0) break;
       if (H < 3.5 || taken.some((q) => cx > q.x0 && cx < q.x1 && cz > q.z0 && cz < q.z1)) continue;
@@ -978,6 +990,7 @@ export class Plateau {
       }
     }
     if (!B.count) return null;
+    await breath();
     const m = new THREE.Mesh(B.geometry(), this.layer.props.foliage());
     m.name = 'plateau-ivy'; m.frustumCulled = false; m.receiveShadow = true;
     return m;

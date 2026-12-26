@@ -336,7 +336,8 @@ export class Career {
     let near = null, nd = Infinity;
     for (const m of B.marks) {
       const pl = m.userData.spot;
-      m.position.set(pl.x, v.standAtXZ(pl.x, pl.z), pl.z);
+      if (pl.y == null || !((pl.t -= dt) > 0)) { pl.y = v.standAtXZ(pl.x, pl.z); pl.t = 0.7 + Math.random() * 0.3; } // (the ground there, felt for once a second)
+      m.position.set(pl.x, pl.y, pl.z);
       const d = Math.hypot(pl.x - me.x, pl.z - me.z);
       m.userData.beam.material.opacity = 0.04 + 0.2 * THREE.MathUtils.smoothstep(d, 10, 80);
       m.userData.ring.scale.setScalar(1 + 0.06 * Math.sin(time * 4));

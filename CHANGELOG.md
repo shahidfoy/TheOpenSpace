@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-26
+
+### Added
+
+- A new start menu: your own character on a Tokyo rooftop, by day, in the evening or at night. It comes up as a picture at
+  once and turns live when the city is ready.
+- Drop straight to eight places from the start menu, and open the wardrobe, settings and credits there, by keyboard, mouse,
+  touch or gamepad.
+- New loading screens: 16 pictures taken in the game, with people sitting, leaning, crouching and walking, and one progress
+  line that never goes back. The screen keeps moving while the city is being built.
+- The game recognises your hardware, picks its graphics settings and keeps adjusting them (Settings > Graphics > Auto).
+  What you choose yourself always wins.
+
+### Changed
+
+- Cities load far sooner, with what is around you first.
+- Far fewer and far shorter freezes, both while a city loads and while you play.
+- Shibuya runs about a third faster, and phones run New York about half as fast again.
+- Cities take a third to nearly a half less memory.
+
 ## [0.30.0] - 2026-12-25
 
 ### Added
@@ -1069,7 +1089,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.27.0...v0.28.0

@@ -34,7 +34,7 @@ import { patchCharLight, headMiddle, CK } from './charLight.js';
 
 const POOL = CROWD; // the models, and the far look each one sets: chars/crowdModels.js
 const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
-const IN = 40, OUT = 46, SWAP_MARGIN = 4; // metres
+const NEAR_IN = 16, SWAP_MARGIN = 4; // metres
 const IN_F = 45, OUT_F = 55, MAX_F = 10;   // fighters: from further off, and up to this many on top of the crowd's K
 const HAND = 1.5;                          // a hand-off to the lighter tier waits at most this long (s)
 const SKIN_REF = new THREE.Color(0xf6dccb); // the models' own skin, roughly (a look's skin tints relative to it)
@@ -191,7 +191,9 @@ async function buildLite(scene, held, still) {
   const cv = document.createElement('canvas'); cv.width = cols * LITE_CELL; cv.height = rows * LITE_CELL;
   const g = cv.getContext('2d');
   const geos = [];
-  meshes.forEach((o, i) => {
+  let i = -1;
+  for (const o of meshes) {
+    i++; if (i % 3 === 2) await breath();
     const m = o.material, cx = (i % cols) * LITE_CELL, cy = Math.floor(i / cols) * LITE_CELL, C = LITE_CELL;
     g.save(); g.beginPath(); g.rect(cx, cy, C, C); g.clip();
     // (some outfits are made black where lit and take their colour from the shade colour: that is what shows)
@@ -220,7 +222,8 @@ async function buildLite(scene, held, still) {
     geo.setAttribute('aGain', new THREE.BufferAttribute(new Float32Array(n).fill(part && part < 6 ? albedoGain({ map: m.map, color: base }) : 1), 1));
     geo.setIndex(o.geometry.index ? o.geometry.index.clone() : [...Array(n).keys()]);
     geos.push(geo);
-  });
+  }
+  await breath();
   underCloth(geos);
   const sig = (q) => Object.keys(q.attributes).sort().map((a) => `${a}${q.attributes[a].itemSize}${q.attributes[a].array.constructor.name}${q.attributes[a].normalized}`).join();
   if (geos.some((q) => sig(q) !== sig(geos[0]))) { console.warn('npc lite: parts differ', geos.map(sig)); return null; }
@@ -228,6 +231,7 @@ async function buildLite(scene, held, still) {
   if (!geo) return null;
   // cut down (meshopt keeps the UV seams closed: split vertices that share a place collapse together)
   const idx = new Uint32Array(geo.index.array), pos = new Float32Array(geo.attributes.position.array);
+  await breath();
   const [cut] = MeshoptSimplifier.simplify(idx, pos, 3, Math.min(idx.length, LITE_TRIS * 3), 0.02, []);
   geo.setIndex(new THREE.BufferAttribute(cut, 1));
   geo.computeBoundingSphere();
@@ -356,18 +360,122 @@ function cleanFace(scene) {
   }
 }
 
+// THE SMALL PARTS OF A FACE IN TWO DRAWS. Mouth, eye whites and irises are one mesh, and what lies over them (brows, lines,
+// lashes, the lights in the eyes) another, each with a picture that holds its parts' own side by side, their colours
+// worked in. They were eight of a figure's fifteen draws. Whatever doesn't fit (a part on another rig, a picture that
+// repeats) stays as it was.
+const FACE_SETS = [/EyeWhite|FaceMouth|EyeIris/, /FaceBrow|EyeHighlight|FaceEyeline|EyeExtra|FaceEyelash/];
+const WHITE = new THREE.Color(1, 1, 1), gainOf = (n) => (/EyeHighlight/i.test(n) ? 1.25 : /Eyeline|Eyelash|Brow|Mouth/i.test(n) ? 0.9 : 1.06);
+function mergeFace(scene) {
+  const all = [];
+  scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow && o.material?.isMToonMaterial && /_(EYE|FACE)\b/.test(o.material.name)) all.push(o); });
+  const plain = (t) => !t || (t.offset.x === 0 && t.offset.y === 0 && t.repeat.x === 1 && t.repeat.y === 1 && !t.rotation);
+  FACE_SETS.forEach((re, over) => {
+    let L = all.filter((o) => re.test(o.material.name) && !!o.material.transparent === !!over && o.material.map?.image && plain(o.material.map) && plain(o.material.shadeMultiplyTexture));
+    const first = L[0];
+    if (!first) return;
+    const same = (a, b) => a.skeleton.bones.length === b.skeleton.bones.length && a.skeleton.bones.every((x, i) => x === b.skeleton.bones[i]) && a.skeleton.boneInverses.every((x, i) => x.equals(b.skeleton.boneInverses[i]));
+    const sig = (g) => Object.keys(g.attributes).sort().map((a) => `${a}${g.attributes[a].itemSize}${g.attributes[a].array.constructor.name}${g.attributes[a].normalized}`).join();
+    const boxes = new Map();
+    L = L.filter((o) => {
+      if (o.parent !== first.parent || !same(o, first) || !o.bindMatrix.equals(first.bindMatrix) || !o.matrix.equals(first.matrix) || sig(o.geometry) !== sig(first.geometry)) return false;
+      const uv = o.geometry.attributes.uv, B = [1, 1, 0, 0];
+      for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), v = uv.getY(i); if (u < B[0]) B[0] = u; if (v < B[1]) B[1] = v; if (u > B[2]) B[2] = u; if (v > B[3]) B[3] = v; }
+      boxes.set(o, B);
+      return B[0] > -0.001 && B[1] > -0.001 && B[2] < 1.001 && B[3] < 1.001 && B[2] > B[0] && B[3] > B[1];
+    });
+    if (L.length < 2) return;
+    // (over one another in the order they were drawn in)
+    L.sort((a, b) => a.renderOrder - b.renderOrder || a.material.id - b.material.id);
+    const PAD = 6, cols = L.length > 4 ? 3 : 2, rows = Math.ceil(L.length / cols);
+    let C = 64;
+    for (const o of L) { const B = boxes.get(o), im = o.material.map.image; C = Math.max(C, (B[2] - B[0]) * im.width + PAD * 2, (B[3] - B[1]) * im.height + PAD * 2); }
+    C = Math.min(1024, 2 ** Math.ceil(Math.log2(C)));
+    // (the character light has a gain for each of these kinds, charLight.js: the brightest is the material's, the rest in the picture)
+    const top = Math.max(...L.map((o) => gainOf(o.material.name))), lead = L.find((o) => gainOf(o.material.name) === top);
+    const atlas = (tex, tint) => {
+      const cv = document.createElement('canvas'); cv.width = cols * C; cv.height = rows * C;
+      const g = cv.getContext('2d');
+      L.forEach((o, i) => {
+        const m = o.material, im = m[tex]?.image, B = boxes.get(o), x = (i % cols) * C, y = Math.floor(i / cols) * C, col = '#' + _c.copy(m[tint] || WHITE).multiplyScalar(gainOf(m.name) / top).getHexString(THREE.SRGBColorSpace);
+        const cell = document.createElement('canvas'); cell.width = cell.height = C;
+        const q = cell.getContext('2d');
+        if (im) {
+          // (the stretch of the picture this part uses, and a little round it)
+          const kx = (C - PAD * 2) / ((B[2] - B[0]) * im.width), ky = (C - PAD * 2) / ((B[3] - B[1]) * im.height);
+          q.imageSmoothingQuality = 'high';
+          q.setTransform(kx, 0, 0, ky, PAD - B[0] * im.width * kx, PAD - B[1] * im.height * ky);
+          q.drawImage(im, 0, 0); q.setTransform(1, 0, 0, 1, 0, 0);
+          q.globalCompositeOperation = 'multiply'; q.fillStyle = col; q.fillRect(0, 0, C, C);
+          q.globalCompositeOperation = 'destination-in'; q.setTransform(kx, 0, 0, ky, PAD - B[0] * im.width * kx, PAD - B[1] * im.height * ky); q.drawImage(im, 0, 0); q.setTransform(1, 0, 0, 1, 0, 0);
+          if (!over && !(m.alphaTest > 0)) { q.globalCompositeOperation = 'destination-over'; q.fillRect(0, 0, C, C); }
+        } else { q.fillStyle = col; q.fillRect(0, 0, C, C); }
+        g.drawImage(cell, x, y);
+      });
+      const t = first.material.map.clone();
+      t.source = new THREE.Source(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
+      return t;
+    };
+    const geos = L.map((o, i) => {
+      const g = o.geometry.clone(), uv = g.attributes.uv, B = boxes.get(o), out = new Float32Array(uv.count * 2), k = (C - PAD * 2) / C;
+      for (let j = 0; j < uv.count; j++) {
+        out[j * 2] = ((i % cols) + PAD / C + ((uv.getX(j) - B[0]) / (B[2] - B[0])) * k) / cols;
+        out[j * 2 + 1] = (Math.floor(i / cols) + PAD / C + ((uv.getY(j) - B[1]) / (B[3] - B[1])) * k) / rows;
+      }
+      g.setAttribute('uv', new THREE.BufferAttribute(out, 2));
+      return g;
+    });
+    const geo = mergeGeometries(geos, false);
+    if (!geo) return;
+    geo.computeBoundingSphere();
+    const mat = lead.material.clone();
+    mat.name = lead.material.name; mat.alphaTest = Math.max(...L.map((o) => o.material.alphaTest || 0));
+    mat.map = atlas('map', 'color'); mat.shadeMultiplyTexture = atlas('shadeMultiplyTexture', 'shadeColorFactor');
+    mat.color.set(1, 1, 1); mat.shadeColorFactor.set(1, 1, 1);
+    mat.normalMap = null; // (flat, in all of these)
+    if (over) mat.side = THREE.DoubleSide;
+    mat.needsUpdate = true;
+    const M = new THREE.SkinnedMesh(geo, mat);
+    M.name = over ? 'face-over' : 'face-in';
+    M.position.copy(first.position); M.quaternion.copy(first.quaternion); M.scale.copy(first.scale);
+    M.bind(first.skeleton, first.bindMatrix); M.bindMode = first.bindMode;
+    M.frustumCulled = false; M.castShadow = false; M.receiveShadow = true; M.renderOrder = first.renderOrder;
+    first.parent.add(M);
+    const gone = new Set();
+    for (const o of L) { o.removeFromParent(); for (const k of ['map', 'shadeMultiplyTexture', 'normalMap']) if (o.material[k]) gone.add(o.material[k]); }
+    // (their pictures, unless another part shows them too: the flat normal map of a face is often the clothes' as well)
+    const kept = new Set();
+    scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { for (const k in m) if (m?.[k]?.isTexture) kept.add(m[k].source); for (const k in m?.uniforms) if (m.uniforms[k].value?.isTexture) kept.add(m.uniforms[k].value.source); } });
+    for (const t of gone) if (!kept.has(t.source)) t.source.data?.close?.();
+  });
+}
+
+// (a model is a second's work on a phone, and they come in while you walk: done a step at a time, a frame between)
+const breath = () => new Promise((r) => setTimeout(r, 12));
+// how low and how high a figure stands, by every fifth point of it (all of them, each moved by its bones, took 60 ms)
+function standing(scene) {
+  let lo = Infinity, hi = -Infinity;
+  scene.traverse((o) => {
+    const p = o.isMesh && !o.userData.ink && !o.userData.shadow && o.geometry.attributes.position;
+    if (p) for (let i = 0; i < p.count; i += 5) { _v.fromBufferAttribute(p, i); if (o.isSkinnedMesh) o.applyBoneTransform(i, _v); _v.applyMatrix4(o.matrixWorld); if (_v.y < lo) lo = _v.y; if (_v.y > hi) hi = _v.y; }
+  });
+  return { min: { y: lo }, max: { y: hi } };
+}
+
 const templates = new Map(); // key -> Promise<template>
 async function buildTemplate(entry) {
   const loader = new GLTFLoader();
   loader.register((p) => new VRMLoaderPlugin(p));
   const [gltf, pack, loco] = await Promise.all([loader.loadAsync(BASE + entry.file), loadVrmPack(), loadPack('loco')]);
   const vrm = gltf.userData.vrm;
+  await breath();
   // VRM 0.x rigs face -Z, VRM 1.0 ones +Z: the hand-made poses below are written for 0.x, and turned round for 1.0
   const v1 = vrm.meta?.metaVersion !== '0';
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
   VRMUtils.combineSkeletons?.(gltf.scene);
   VRMUtils.rotateVRM0(vrm);
   vrm.scene.updateMatrixWorld(true);
+  await breath();
   // the clips, on the normalized rig (needs the rest pose: before anything moves)
   const clips = { idle: retarget(pack, vrm, 'idle', 'loop') };
   const lr = retargetPack(loco, vrmRig(vrm), ['walk', 'sprint']);
@@ -384,12 +492,15 @@ async function buildTemplate(entry) {
     if (tr) for (let i = 0; i < tr.times.length; i++) { const qx = tr.values[i * 4], qw = tr.values[i * 4 + 3]; const ang = 2 * Math.atan2(v1 ? -qx : qx, qw); if (ang > best) { best = ang; at = tr.times[i] / c.duration; } }
     cyc[n] = { dur: c.duration, stride: speed[n] * c.duration, peak: at };
   }
+  await breath();
   // the lean figure: merged meshes, ink outline twins
   vrm.scene.updateMatrixWorld(true);
   if (entry.cleanFace) try { cleanFace(vrm.scene); } catch (e) { console.warn('npc face clean failed', e); }
   mergeByMaterial(vrm.scene);
+  await breath();
   try { inkOutline(vrm); } catch (e) { console.warn('npc outline failed', e); }
   // one draw for the whole ink line, and one for the whole shadow (instead of one per material for each)
+  await breath();
   mergeInk(vrm.scene);
   shadowProxy(vrm.scene);
   for (const o of [...vrm.scene.children]) if (o._binds) vrm.scene.remove(o); // (its expressions, each holding the face's shapes as they were: 7 MB a model, and the crowd keeps a neutral face)
@@ -410,7 +521,9 @@ async function buildTemplate(entry) {
   const hipsXf = new THREE.Matrix4().copy(rawHips.parent.matrixWorld).invert().multiply(nRoot.matrixWorld);
   const hipsY = vrm.humanoid.getNormalizedBoneNode('hips').position.y;
   // the figure's height (rest pose)
-  const box = new THREE.Box3().setFromObject(vrm.scene);
+  await breath();
+  const box = standing(vrm.scene);
+  await breath();
   // how far each loop sinks the feet below the ground (the clips' hips are scaled by hip height, and these anime
   // legs aren't the Mixamo ones): sample it once, and lift the hips by that much while the loop plays
   const lift = {};
@@ -456,12 +569,15 @@ async function buildTemplate(entry) {
     if (t) still.set(b.raw, b.A.clone().multiply(_q.fromArray(t.values)).multiply(b.B));
   }
   let lite = null;
+  await breath();
   try { lite = await buildLite(vrm.scene, held, still); } catch (e) { console.warn('npc lite build failed', e); }
   if (lean()) { // (folds pressed into the cloth, too fine for a phone's screen)
     const gone = new Set();
     vrm.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.normalMap) { gone.add(m.normalMap.source.data); m.normalMap = null; m.needsUpdate = true; } });
     for (const im of gone) im?.close?.();
   }
+  await breath();
+  try { mergeFace(vrm.scene); } catch (e) { console.warn('npc face merge failed', e); }
   await fitTextures(vrm.scene, 384);
   const tpl = { entry, folded: tplBones, v1, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
     rFore: vrm.humanoid.getRawBoneNode('rightLowerArm')?.name, head: vrm.humanoid.getRawBoneNode('head')?.name };
@@ -502,7 +618,7 @@ const _hw = new THREE.Vector3(), _ew = new THREE.Vector3(), _fw = new THREE.Vect
 
 // A model's pictures go to the graphics card one a frame, before its first figure is seen: half a dozen of 2048 x 2048
 // went at once when someone new walked up, 50 ms and more. True once they are all there.
-function sendTextures(tpl, renderer) {
+function sendTextures(tpl, renderer, now = false) {
   if (!renderer?.initTexture) return true;
   if (!tpl.unsent) {
     const seen = new Set();
@@ -517,6 +633,7 @@ function sendTextures(tpl, renderer) {
     tpl.unsent = [...seen].filter((t) => t.image && !t.isRenderTargetTexture);
   }
   if (tpl.unsent.length) {
+    if (!now && renderer.sending && !renderer.sending.clear()) return false; // (uploads.js: it would wait for whatever the card is at. now: the caller can't)
     const t = tpl.unsent.pop();
     if (tpl.maps.has(t)) albedoGain({ map: t }); // (how bright it is, which the recolour asks of its picture: while the page still has it)
     renderer.initTexture(t);
@@ -583,6 +700,9 @@ class Figure {
     this.foreN = tpl.rFore && scene.getObjectByName(tpl.rFore);
     this.headN = tpl.head && scene.getObjectByName(tpl.head);
     this.weapon = null; this.weaponKind = null; this.mask = null;
+    // (a skeleton draws nothing itself: hidden, its sixty bones are not looked through in every pass. liveMatrices.js
+    // places bones all the same. With the phone out it is shown, for the phone hangs on it)
+    this.bones0 = []; scene.traverse((o) => { if (o.isBone && !o.parent?.isBone) this.bones0.push(o); });
     this.mixer = new THREE.AnimationMixer(this.rig);
     this.act = {};
     for (const [n, c] of Object.entries(tpl.clips)) { const a = this.mixer.clipAction(c); a.play(); a.setEffectiveWeight(n === 'idle' ? 1 : 0); this.act[n] = a; }
@@ -627,6 +747,12 @@ class Figure {
     this.phi = o.phi; this.speed = o.speed; this.run = o.run; this.running = o.running;
     this.last = o.last ? o.last.clone() : null; Object.assign(this.w, o.w);
     if (o.act.idle && this.act.idle) this.act.idle.time = o.act.idle.time;
+  }
+  hang() { const on = this.phone.visible; for (const b of this.bones0) b.visible = on; }
+  // the small things of a face (the light in the eye, the lashes, the mouth) are left out where they are a pixel or two
+  fine(d) {
+    this.small ||= (() => { const L = []; this.root.traverse((o) => { if (o.isSkinnedMesh) { const n = /^face-/.test(o.name) ? '' : [].concat(o.material)[0]?.name || ''; const k = /EyeHighlight|FaceEyelash/.test(n) ? 9 : /FaceMouth|FaceBrow/.test(n) ? 15 : 0; if (k) L.push([o, k]); } }); return L; })();
+    for (const [o, k] of this.small) if (o.visible ? d > k + 1 : d < k) o.visible = !o.visible;
   }
   // drive the figure from the pedestrian state s over dt
   pose(s, dt) {
@@ -754,13 +880,34 @@ class Figure {
 }
 
 // ---------------------------------------------------------------- the tier
+// THE SHADERS OF PEOPLE STILL TO COME. All figures share a handful, which differ in whether a part is see-through, cut
+// out or seen from behind; but each used to be made when the first model that has such a part came in, some while you walk,
+// and the graphics driver stops everything for a second or two over one. So the first figure's parts are passed through
+// every form there is, while the street still loads (a material keeps all the shaders it has had)
+const FORMS = [[0, 0, 0], [0, 0.5, 0], [0, 0.5, 2], [1, 0, 0], [1, 0, 2], [1, 0.5, 0]]; // (see-through, cut out, side)
+function primeFigure(f, R, view) {
+  const done = new Set();
+  f.root.traverse((o) => {
+    const m = o.material, key = o.isSkinnedMesh && m?.isMToonMaterial && !m.isOutline && !o.userData.ink && !o.morphTargetInfluences?.length && m.customProgramCacheKey();
+    if (!key || done.has(key)) return;
+    done.add(key);
+    const was = [m.transparent, m.alphaTest, m.side], shown = o.visible;
+    o.visible = true;
+    for (const [see, cut, side] of FORMS) {
+      m.transparent = !!see; m.alphaTest = cut; m.side = side; m.needsUpdate = true;
+      R.compile(o, view.camera, view.scene);
+    }
+    [m.transparent, m.alphaTest, m.side] = was; m.needsUpdate = true;
+    o.visible = shown;
+  });
+}
+
 export class NearCrowd {
   // view: the earth view (camera, app.quality, walk.ch); group: where the figures go
   // far: the lighter tier, everyone these few aren't
   constructor(view, group) {
     this.view = view;
     this.group = group;
-    this.IN = IN; this.OUT = OUT;
     this.far = new BakedCrowd(view, group, { FLOOR, WB, skinRef: SKIN_REF });
     this.slots = new Map(); // look -> { fig, fed, state, stale, leaving, t }
     this.free = [];         // idle figures, kept for reuse
@@ -772,8 +919,11 @@ export class NearCrowd {
   }
   get K() {
     const q = this.view.app?.quality;
-    return q === 'low' ? 5 : q === 'ultra' ? 16 : q === 'high' ? 12 : q === 'mobile' ? 5 - (this.view.app.ease || 0) : 9;
+    return q === 'low' ? 5 : q === 'ultra' ? 12 : q === 'high' ? 10 : q === 'mobile' ? 4 - (this.view.app.ease || 0) : 9;
   }
+  // (past some sixteen metres nobody can tell the crowd's own figure from the full one, which takes fifteen draws)
+  get IN() { return NEAR_IN; }
+  get OUT() { return NEAR_IN + 4; }
   get KF() { const q = this.view.app?.quality; return q === 'low' || q === 'mobile' ? 5 : MAX_F; }
 
   begin() {
@@ -784,6 +934,7 @@ export class NearCrowd {
       this.preloaded = true;
       const pool = this.pool();
       this.warmTotal = pool.length; this.warmed = 0; // (how far along: the drop's loading screen waits on the first two)
+      let primed = false;
       (async () => {
         for (const e of pool) {
           const t = await template(e).catch(() => null);
@@ -799,11 +950,12 @@ export class NearCrowd {
             // (for the target the scene is drawn into: streetFight.js prime)
             const was = R?.getRenderTarget?.(); R?.setRenderTarget?.(this.view.app?.post?.target || null);
             try {
+              if (!primed) { primed = true; primeFigure(f, R, this.view); }
               if (R?.extensions?.has?.('KHR_parallel_shader_compile')) R.compileAsync(f.root, this.view.camera, this.view.scene).catch(() => {});
               else R?.compile?.(f.root, this.view.camera, this.view.scene);
             } finally { R?.setRenderTarget?.(was); }
             f.root.visible = false;
-            while (!sendTextures(t, R)) await new Promise((r) => setTimeout(r, 40));
+            while (!sendTextures(t, R)) await new Promise((r) => setTimeout(r, 16));
           } catch (err) { console.warn('npc warm-up', err); }
         }
       })();
@@ -833,7 +985,7 @@ export class NearCrowd {
     if (!sl) {
       const e = this.enabled && L ? L._tmp || L._vrm || this.entryFor(L) : null; // (also whoever happens to wear your own outfit)
       if (!e?.tpl) return null;
-      while (!sendTextures(e.tpl, this.view.app?.renderer)); // (a model not seen close by yet: its pictures all at once, the one time a short halt goes unnoticed)
+      while (!sendTextures(e.tpl, this.view.app?.renderer, true)); // (a model not seen close by yet: its pictures all at once, the one time a short halt goes unnoticed)
       const c = { look: L, d: 0, F: !!s.weapon, s: { ...s, src: s }, donor: this.far.stride(L) };
       this.created = 0;
       if (!this.assign(c, e)) return null;
@@ -899,6 +1051,7 @@ export class NearCrowd {
         if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; if (sl.donor) { try { sl.fig.inherit(sl.donor); } catch {} sl.donor = null; } }
         sl.fig.pose(sl.state, dt);
         sl.fig.root.visible = seen;
+        sl.fig.fine(sl.d); sl.fig.hang();
         if (seen && !sl.state.sit && !(sl.R && sl.state.rag.x[7] > sl.state.pos.y + 1.2)) this.far.foot(sl.state.pos, sl.fig.k, sl.state.yaw || 0);
         if (sl.d > (sl.F ? OUT_F : this.OUT) && !sl.R) sl.leaving = true;
       } else {

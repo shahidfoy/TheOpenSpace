@@ -5,23 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#06080b" />
     <title>The Open Space</title>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script id="tg" async src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   </head>
   <body>
     <div id="app">
       <canvas id="c"></canvas>
       <div id="labels"></div>
       <div id="ui"></div>
-      <div id="boot">
-        <div class="boot-mark"><i></i><i></i><i></i></div>
-        <div class="boot-title">THE OPEN SPACE</div>
-        <div class="boot-sub" id="boot-sub">ESTABLISHING NEURAL LINK</div>
-        <div class="boot-bar"><i id="boot-bar"></i></div>
-      </div>
     </div>
-    <script type="module" src="/src/main.js"></script>
+    <!-- the start menu's picture, before anything else: which one goes by the clock, the screen's shape and who you play (ui/scenes.js has the same rule) -->
+    <div id="title">
+      <div class="ts-still"><img id="boot-still" alt="" fetchpriority="high" /><img id="boot-me" alt="" /></div>
+    </div>
+    <script>
+      (function () {
+        var q = new URLSearchParams(location.search).get('sky'), d = new Date(), h = d.getHours() + d.getMinutes() / 60;
+        var b = /^(day|gold|night)$/.test(q) ? q : h >= 7 && h < 15.5 ? 'day' : h >= 5 && h < 18.5 ? 'gold' : 'night';
+        document.getElementById('title').dataset.band = b;
+        document.getElementById('boot-still').src = './scenes/title-' + b + (innerWidth / innerHeight < 0.8 ? '-p' : '') + '.webp';
+      })();
+    </script>
+    <script type="module" src="/src/boot.js"></script>
   </body>
 </html>

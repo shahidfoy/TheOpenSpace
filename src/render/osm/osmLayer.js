@@ -13,6 +13,7 @@ import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
+import { letGo, noted } from '../uploads.js';
 import { wetAt } from './waterMask.js';
 import { gpuOnlyAll, lean, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
@@ -67,6 +68,7 @@ const WHOLE_FAR = 1200; // a tile whose edge is farther than this (m) is drawn w
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
 const MAX_INFLIGHT = 6;
+const CLOSE = 450, PATIENCE = 25000; // the loading screen waits for the tiles this near (m), and for the others round you only so long (ms)
 const CIRC = 2 * Math.PI * 6371000; // (the same Earth as the projection's, earthView.js R: with the WGS84 radius every tile came out 0.11% too big, 2 m over its neighbour at the far edge)
 
 // (or a street through a building: both have something for railways.js to open in the buildings)
@@ -181,6 +183,31 @@ function trimEdges(geo, S, walkCount) {
   });
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   return walks;
+}
+
+// A tile's colliders by 64 m squares: those that may come within r of (x, z), each once. (A tile round Shibuya holds
+// thousands, and the people in the street ask for a few metres' worth many times a second)
+const SQ = 64, found = [];
+let asked = 0;
+function near(t, x, z, r) {
+  if (t.colsBy?.of !== t.cols) {
+    const cells = new Map(), wide = [];
+    for (const b of t.cols) {
+      const x0 = Math.floor(b.min.x / SQ), x1 = Math.floor(b.max.x / SQ), z0 = Math.floor(b.min.z / SQ), z1 = Math.floor(b.max.z / SQ);
+      if (!((x1 - x0 + 1) * (z1 - z0 + 1) <= 16)) { wide.push(b); continue; }
+      const e = { b, n: 0 };
+      for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = i * 65536 + j, l = cells.get(k); if (l) l.push(e); else cells.set(k, [e]); }
+    }
+    t.colsBy = { of: t.cols, cells, wide };
+  }
+  const { cells, wide } = t.colsBy, n = ++asked;
+  found.length = 0;
+  for (const b of wide) found.push(b);
+  for (let i = Math.floor((x - r) / SQ); i <= Math.floor((x + r) / SQ); i++) for (let j = Math.floor((z - r) / SQ); j <= Math.floor((z + r) / SQ); j++) {
+    const l = cells.get(i * 65536 + j);
+    if (l) for (const e of l) if (e.n !== n) { e.n = n; found.push(e.b); }
+  }
+  return found;
 }
 
 export class OsmLayer {
@@ -456,8 +483,11 @@ export class OsmLayer {
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
-    this.surfBudget = this.filling ? 60 : 5; // milliseconds for the surface indexes this frame (see surfIndex)
+    this.till = performance.now() + (this.view.loading ? 100 : this.filling ? 14 : THREE.MathUtils.clamp(15 - (this.view.app?.work || 0), 1.5, 7)); // (what is built for the city in this frame, all of it together: what the rest of the frame leaves of a sixtieth of a second)
+    this.buildMs = 0; // (what that came to)
+    this.surfBudget = this.view.loading ? 40 : 5; // milliseconds for the surface indexes this frame (see surfIndex)
     this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
+    if (this.leaving?.length) this.seeOff();
     this.uCam.value.copy(camPos);
     const night = 1 - day;
     this.U.uNight.value = signFrame(this.U, night);
@@ -498,13 +528,17 @@ export class OsmLayer {
       want.add(key);
       if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) near.add(key);
       let t = this.tiles.get(key);
+      const edge = Math.hypot(Math.max(0, Math.abs(fx - (cx + dx + 0.5)) - 0.5), Math.max(0, Math.abs(fy - (y + 0.5)) - 0.5)) * this.tileSize(y);
       if (!t) { t = { key, x, y, state: 'new', mesh: null, origin: null, hz: -1 }; this.tiles.set(key, t); }
-      t.used = performance.now(); t.ring = Math.hypot(dx, dy);
-      if (t.state === 'new' || (t.state === 'error' && performance.now() > t.retryAt)) queue.push({ t, d: Math.hypot(dx, dy) });
+      t.used = performance.now(); t.ring = Math.hypot(dx, dy); t.edge = edge; // (metres from you to the nearest of it)
+      if (t.state === 'new' || (t.state === 'error' && performance.now() > t.retryAt)) queue.push({ t, d: edge + t.ring });
     }
     queue.sort((a, b) => a.d - b.d);
+    // (one that has come takes eighty megabytes until it is built: those far off are sent for as the ones before them are)
+    let stock = 0;
+    for (const t of this.tiles.values()) if (t.state === 'ready' && !t.mesh && t.data) stock++;
     for (const { t } of queue) {
-      if (this.inflight >= MAX_INFLIGHT) break;
+      if (this.inflight >= MAX_INFLIGHT || (t.ring > 1.5 && stock + this.inflight >= 2)) break;
       const id = this.nextId++;
       this.jobs.set(id, { key: t.key });
       this.inflight++;
@@ -518,10 +552,16 @@ export class OsmLayer {
     const here = this.tiles.get(`${((cx % N) + N) % N}/${cy}`);
     this.hereIn = !!here?.mesh || here?.state === 'empty' || here?.state === 'error'; // (a walking drop waits for this: a neighbour tile in first set you down in a street of its own)
     this.filling = !!this.view.loading || !here?.mesh;
-    this.runBuild(this.filling ? 120 : 5);
+    if (!this.view.loading) this.since = 0; else this.since ||= performance.now();
+    // (a tile across the city gives way to what still has to be set out round you)
+    const t0 = performance.now();
+    this.room = this.view.loading || this.filling || (this.view.app?.work || 0) < 11;
+    // (on a phone in every other frame: one step of it is more than the frame has to spare)
+    if ((this.room || !this.rail.job || !this.rail.tick) && (this.room || !lean() || (this.phoneTurn = !this.phoneTurn))) this.runBuild(this.share(this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : 5));
+    this.buildMs += performance.now() - t0;
     let built = !!this.building;
     this.turn = (this.turn || 0) + 1;
-    for (const key of [...want].sort((a, b) => this.tiles.get(a).ring - this.tiles.get(b).ring)) {
+    for (const key of [...want].sort((a, b) => { const p = this.tiles.get(a), q = this.tiles.get(b); return p.edge - q.edge || p.ring - q.ring; })) {
       const t = this.tiles.get(key);
       if (t.state !== 'ready' && t.state !== 'built' && !t.mesh) continue; // (a slim tile being fetched again keeps its mesh, placed)
       const canBuild = t.state === 'ready' || t.state === 'built';
@@ -570,7 +610,9 @@ export class OsmLayer {
           // behind the city, and the sun's shadows reach only the blocks round you
           // (a tile well away from you draws its squares as one: joinCells)
           const edge = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)), whole = edge > WHOLE_FAR, far = edge > TALL_FAR && info.agl < 60 && q !== 'ultra';
-          for (const m of t.mesh.children) {
+          const all = moved || t.shownOf !== t.mesh || t.shownN !== t.mesh.children.length;
+          if (all) { t.shownOf = t.mesh; t.shownN = t.mesh.children.length; }
+          if (all) for (const m of t.mesh.children) {
             if (m.userData.tall) { m.visible = whole && far; continue; }
             if (m.userData.whole) { m.visible = whole && !(far && m.userData.short) && (!Array.isArray(m.material) || edge < roadFar); continue; }
             if (m.userData.hallCut) { m.visible = m.material === this.wallMat || edge < 600; continue; } // (the ceilings and sides of the ways through its buildings: nothing to see from across the city)
@@ -597,8 +639,8 @@ export class OsmLayer {
             } else if (kc.mesh && kd > smallFar + 150) { t.mesh.remove(kc.mesh); kc.mesh.geometry.dispose(); kc.mesh = null; }
             else if (kc.mesh) kc.mesh.visible = false;
           }
-          if (near && !t.props && !propsBuilt && !t.cutWait) { propsBuilt = true; this.runProps(t, this.filling ? 120 : 5); }
-          if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
+          if (near && !t.props && !propsBuilt && !t.cutWait) { propsBuilt = true; this.runProps(t, this.share(this.view.loading ? 90 : 5)); }
+          if (near && t.edge < CLOSE) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
             const cells = near && (moved || !t.props.visible || t.cellsOf !== t.props);
             t.props.visible = near;
@@ -639,6 +681,7 @@ export class OsmLayer {
     }
     Object.assign(this.info, { tiles: nt, buildings: nb, loading });
     const st = this.cities.update(info, camPos); // (the loading screen waits for these too)
+    this.propsLeft = propsWant > propsHave;
     this.propsWant = propsWant + st.want; this.propsHave = propsHave + st.have;
     this.updateSigns(dt, camPos, info.agl);
   }
@@ -650,11 +693,19 @@ export class OsmLayer {
     t.slim = true;
     t.mesh.traverse((o) => {
       if (!o.isMesh || !(o.material === this.wallMat || o.material?.[0] === this.roadMat)) return; // (not a station's name boards, which share one box)
-      for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && k !== 'aKind' && a.array) { a.onUpload(freeArray); a.needsUpdate = true; } // (sent once more, then let go)
+      for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && a.array) letGo(a);
+      if (o.geometry.index?.array) letGo(o.geometry.index); // (the streets' own list of them stays in rd.idx)
     });
     const { b, rd } = t.data;
+    this.view.app?.sending?.unseen(t.mesh);
     // (and what only a rebuild would want: a tile let go like this is fetched afresh for that)
     if (b) for (const k of ['pos', 'nrm', 'uv', 'col', 'fac', 'samples', 'sampleOff']) b[k] = null;
+    // (what the feet still ask of them, in as few bytes as it takes; of the buildings only the roofs)
+    if (b) {
+      if (b.count < 65536) b.bid = Uint16Array.from(b.bid);
+      b.idx = b.idx.slice(b.wallCount); b.wallCount = 0;
+    }
+    if (rd?.kind) rd.kind = Uint8Array.from(rd.kind);
     if (rd) for (const k of ['pos', 'geo', 'uv', 'rd', 'jn', 'mg', 'rise', 'riseC', 'drop', 'deck', 'crossings', 'items0']) rd[k] = null;
   }
 
@@ -952,12 +1003,14 @@ export class OsmLayer {
     const props = this.propsWant ? this.propsHave / this.propsWant : 0;
     for (const key of this.wantNear || []) {
       const t = this.tiles.get(key);
+      if (t?.edge > CLOSE && this.since && performance.now() - this.since > PATIENCE) continue; // (it comes in while you play)
       n++;
       if (!t) continue;
       if (t.state === 'error' || t.state === 'empty') { data++; built++; continue; }
       if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
       // (not one still standing on ground that has changed since, or on coarser ground than has come in)
-      if (t.mesh && t.hz >= Math.min(14, this.view.heightZoom(latOfRow(t.y + 0.5), lonOfCol(t.x + 0.5)))) built++;
+      // (one further off that only waits to be matched to its neighbour's bridges will do)
+      if (t.mesh && ((t.hz < 0 && t.edge > CLOSE) || t.hz >= Math.min(14, this.view.heightZoom(latOfRow(t.y + 0.5), lonOfCol(t.x + 0.5))))) built++;
     }
     // props: the share of the tiles round you with their street furniture, plants and shop fronts in, and of the
     // kerb kit's cells round you (nothing to build until you're down, below 700 m); kit: the street kit's models are in
@@ -992,7 +1045,7 @@ export class OsmLayer {
       const B = t.box; // (roomy: a quarter of a tile over on every side)
       if (!t.mesh || !B || x < B[0] - r || x > B[1] + r || z < B[2] - r || z > B[3] + r) continue;
       t.cols ||= this.buildingCols(t);
-      for (const b of t.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+      for (const b of near(t, x, z, r)) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
     }
     this.landmarks.collidersNear(x, z, r, out);
     this.plateau.collidersNear(x, z, r, out);
@@ -1098,7 +1151,7 @@ export class OsmLayer {
     if (S.job) { // (a new set being painted, a few milliseconds a frame: in one go it took 20 to 50; the old one hangs meanwhile)
       if (S.origin !== this.view.origin) { S.job = null; S.at.x = 1e9; } // (the scene moved under it: again, from there)
       else {
-        const end = performance.now() + (this.filling ? 120 : 3);
+        const end = performance.now() + this.share(this.view.loading ? 60 : 3);
         do {
           const n = S.job.next();
           if (!n.done) continue;
@@ -1992,7 +2045,8 @@ export class OsmLayer {
       kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) ? (x, z) => this.plateau.surveyed(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) || this.plateau.openCut(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) : null } : null;
     }
     yield;
-    if (t.mesh) { this.facade?.drop(t); this.group.remove(t.mesh); this.dispose(t.mesh); }
+    // (what stood here goes once the new one is all on the GPU: uploads.js)
+    if (t.mesh) { this.facade?.drop(t); (this.leaving ||= []).push({ g: t.mesh, n: 0, origin: this.view.origin }); }
     if (base) { t.base = base; t.rise = rise; }
     if (roadY) { t.roadY = roadY; t.kit = kit; }
     t.rail = null;
@@ -2001,11 +2055,23 @@ export class OsmLayer {
     if (t.data?.rd?.placed) this.agree(t);
     if (hasRail(t)) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
     t.props = null; // built when you come near (buildProps)
+    g.traverse((o) => { if (o.isMesh) for (const a of Object.values(o.geometry.attributes)) if (a.isBufferAttribute && !Object.hasOwn(a, 'onUploadCallback')) a.onUpload(noted); }); // (for slim)
     t.mesh = g;
     t.hz = this.building?.t === t && this.building.stale ? -1 : hz; // (the ground changed under it meanwhile: once more: plateau.js)
     t.state = 'built';
     this.group.add(g);
     this.place(t);
+  }
+  // how much of ms is still to be had this frame (never nothing: every job gets on a little)
+  share(ms) { return Math.max(1.5, Math.min(ms, (this.till || 0) - performance.now())); }
+  // the meshes that have been replaced, until what replaces them can be drawn
+  seeOff() {
+    const L = this.leaving, S = this.view.app?.sending;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const q = L[i];
+      if (++q.n < 4 || (S?.left > 0 && q.n < 240 && q.origin === this.view.origin)) continue;
+      this.group.remove(q.g); this.dispose(q.g); L.splice(i, 1);
+    }
   }
   // carry on with the tile being built, for ms milliseconds
   runBuild(ms) {

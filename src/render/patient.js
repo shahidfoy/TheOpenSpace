@@ -1,0 +1,302 @@
+// NOTHING WAITS FOR A SHADER. The graphics chip's driver takes from a twentieth of a second to several seconds to make a
+// shader; the browser does that on other threads, but three asks for the result the first time a material is drawn, and
+// the whole game stood still until it was there (33 s in one go on a first drop into New York). Here a thing whose
+// shader isn't ready is left out of the picture until it is, or, if it had another one before (the lamps came on, the fog
+// changed), goes on being drawn with that. And no more than a few are begun in any one frame, the most important first.
+//
+//   const P = patient(renderer, uploads(renderer))
+//   P.live                              the scenes it looks after (a full-screen pass, or a picture drawn only once, waits as ever)
+//   P.begin(scene, { hero, loading })   per frame, before drawing: what is about to be drawn
+//   P.missing                           how many materials the last frame had to leave out
+//   P.ahead(camera, target)             begins the shaders of what is in the scene but not in view yet
+//   P.ready(object, camera, target)     a promise: everything that object is made of can be drawn
+//
+// A material may also be made of several (material.userData.parts), each drawing its own share of the same mesh
+// (shading/facade.js: one shader for all kinds of building took thirty seconds to make, four small ones take four).
+import * as THREE from 'three';
+import { ballOf } from './flatScene.js';
+
+const WAIT = new Error('a shader is not ready'); // (one for all, thrown and caught here: a new one each time costs a stack trace)
+const kindOf = (o) => (o.isBatchedMesh ? 'b' : o.isInstancedMesh ? (o.instanceColor ? 'ic' : 'i') : o.isSkinnedMesh ? 's' : 'm') + (o.morphTargetInfluences ? 'm' : '');
+const mapGet = Map.prototype.get;
+
+export function patient(renderer, sending) {
+  const props = renderer.properties, draw = renderer.renderBufferDirect, programs = renderer.info.programs;
+  const P = {
+    on: true, missing: 0, begun: 0, frame: 0, live: new Set(), hero: null, loading: false,
+    spent: 0, budget: 4, left: new Set(), rank: 9, owed: 0,
+  };
+  let now = null, kind = 'm', shadow = false; // (what is being drawn at this moment, for the hooks below)
+  const over = () => P.spent >= P.budget;
+  const unmade = new Set(); // (begun and not there yet: while the driver is at one, anything handed to the card may have to wait for it)
+
+  // is it made yet? asked once a frame at the most
+  const made = (p) => {
+    if (p.done) return true;
+    if (p.asked === P.frame) return false;
+    p.asked = P.frame;
+    return (p.done = p.isReady());
+  };
+  // every new program: whoever asks for its uniforms (which is what waits) while it isn't made yet is sent away
+  // A SHADER IS KNOWN BY ITS TEXT: the browser keeps what it has made of one and has it back at once on your next visit. three
+  // writes the material's name into it, and that is whichever of the figures or cars sharing it came by first: another text
+  // each time, and two seconds' work for the graphics chip again. So the name is left out
+  if (!import.meta.env.DEV) {
+    const ctx = renderer.getContext(), source = ctx.shaderSource;
+    ctx.shaderSource = (sh, text) => source.call(ctx, sh, text.replace(/^#define SHADER_NAME .*$/m, ''));
+  }
+
+  programs.push = function (p) {
+    const get = p.getUniforms;
+    p.kind = kind; P.begun++; unmade.add(p);
+    p.getUniforms = function () {
+      if (now && !made(p)) throw WAIT;
+      p.getUniforms = get;
+      return get.call(p);
+    };
+    return Array.prototype.push.call(programs, p);
+  };
+
+  const rankOf = (m, o) => {
+    if (/^(osm-(building|road|walk|ground)|terrain)/.test(m.name)) return 0;
+    for (let q = o; q; q = q.parent) if (q === P.hero) return 1;
+    return 2;
+  };
+  const leaveOut = (m, M, o) => { M.rank ??= rankOf(m, o); if (!shadow) P.left.add(m); };
+
+  // LIKE AFTER LIKE. three draws things in the order of their materials' numbers, so two that share a shader took turns with
+  // others, and the shader, with all its lights, was set up anew three hundred times a frame: here all of one shader go
+  // together. (_pk: the shader a material was last drawn with)
+  renderer.setOpaqueSort((a, b) => {
+    if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder;
+    if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
+    const m = a.material, n = b.material;
+    if (m !== n) return (P.sorted && (m._pk || 0) - (n._pk || 0)) || m.id - n.id;
+    return a.materialVariant - b.materialVariant || a.z - b.z || a.id - b.id;
+  });
+  // ONCE IS ENOUGH. Most of what a street material tells its shader is the same for all of them (the hour, the haze, the wet:
+  // one and the same object in each), yet all of it was gone through at every change of material. Within one picture it is
+  // told once to each shader; after that only what is the material's own, and its textures, whose places are given out anew.
+  P.sorted = P.once = true;
+  let pass = 1;
+  const SAMPLER = new Set([0x8b5e, 0x8b5f, 0x8b60, 0x8b62, 0x8dc1, 0x8dc4, 0x8dc5, 0x8dca, 0x8dcb, 0x8dcc, 0x8dcf, 0x8dd2, 0x8dd3, 0x8dd4, 0x8dd7]);
+  const trim = (M) => {
+    const p = M.currentProgram, U = M.uniforms, full = M.uniformsList;
+    if (!p || !U || !full) return;
+    if (M._full !== full && M._slim !== full) { M._full = full; M._slim = null; M._of = p; }
+    let C = p.common;
+    if (!C) { // (this shader's first material: all of it counts as shared until another one says otherwise)
+      C = p.common = { ver: 1, of: new Map(), n: 0 };
+      for (const u of M._full) if (u.type === undefined || !SAMPLER.has(u.type)) if (!u.seq) C.of.set(u.id, U[u.id]);
+    }
+    if (M._in !== C || M._mU !== U) {
+      M._in = C; M._mU = U;
+      for (const [k, v] of C.of) if (U[k] !== v) { C.of.delete(k); C.ver++; }
+      if (++C.n > 1) C.ver++;
+    }
+    if (M._ver !== C.ver || !M._slim) { M._ver = C.ver; M._slim = C.n > 1 && C.of.size ? M._full.filter((u) => !C.of.has(u.id)) : M._full; }
+    p.told = pass;
+  };
+
+  function one(camera, scene, geometry, material, object, group) {
+    const M = props.get(material), had = M.currentProgram;
+    if (M.next) { // (a newer one was on its way)
+      if (M.next.usedTimes > 0 && made(M.next) && !over()) { M.currentProgram = M.next; M.uniformsList = null; M.next = null; }
+      else if (!had || had === M.next || had.kind !== kindOf(object)) { if (M.next.usedTimes > 0) { leaveOut(material, M, object); return; } M.next = null; }
+    } else if (!had) {
+      M.rank ??= rankOf(material, object);
+      if (over() || sending.busy || (P.loading && M.rank > P.rank)) { leaveOut(material, M, object); return; }
+    }
+    if (M.owed && !over()) { M.owed = false; M.__version = -1; } // (ask again)
+    // a material's own list of programs: a missing one is made only while there is time for it this frame
+    if (M.programs && !M.programs.patient) {
+      M.programs.patient = true;
+      M.programs.get = function (key) {
+        const p = mapGet.call(this, key);
+        if (p || !now || !over()) return p;
+        const old = now.currentProgram;
+        if (!old?.done || old.kind !== kind) { now.owed = true; throw WAIT; }
+        now.owed = true; P.owed++;
+        return old;
+      };
+    }
+    const n = P.begun, t = performance.now(), fresh = !M.currentProgram?.used;
+    now = M; kind = kindOf(object);
+    const q = M.currentProgram;
+    // (only the lists that are this shader's: drawn in another scene since, it may have another one)
+    if (M._slim && M.uniformsList && q === M._of) M.uniformsList = P.once && q.told === pass && M._ver === q.common.ver ? M._slim : M._full;
+    try {
+      draw(camera, scene, geometry, material, object, group);
+      const p = M.currentProgram;
+      if (p) { p.used = true; if (material._pk !== p.id) material._pk = p.id; if (P.once && !shadow) trim(M); }
+    }
+    catch (e) {
+      if (e !== WAIT && M.next) { now = null; leaveOut(material, M, object); return; } // (as it was no longer does: another scene, with other lights)
+      if (e !== WAIT && M.owed) { M.__version = -1; leaveOut(material, M, object); return; } // (nor did the one lent until there is time for its own)
+      if (e !== WAIT) { if (!M.odd) return void (now = null, M.odd = true, console.error('draw', material.name, e)); now = null; return; }
+      const next = M.currentProgram;
+      if (M.owed) { M.__version = -1; leaveOut(material, M, object); }
+      else if (had && had !== next && had.done && had.kind === kind) { // (as it was, until the new one is there)
+        M.next = next; M.currentProgram = had; M.uniformsList = null;
+        try { draw(camera, scene, geometry, material, object, group); } catch { leaveOut(material, M, object); }
+      } else { M.next = next; leaveOut(material, M, object); }
+    } finally { now = null; }
+    if (P.begun !== n || fresh) P.spent += performance.now() - t;
+    if (M.owed) M.programVariants?.clear();
+  }
+
+  // MANY STRETCHES IN ONE CALL (meshCells.js: the squares of a tile that are in view). three is told of one draw; the call it
+  // makes is turned into one with a list of stretches, on its way to the chip.
+  const gl = renderer.getContext(), oneCall = gl.drawElements.bind(gl), multi = gl.getExtension('WEBGL_multi_draw');
+  const run = { on: false, n: 0, sum: 0, starts: new Int32Array(256), counts: new Int32Array(256) };
+  gl.drawElements = (mode, count, type, offset) => {
+    if (!run.on) return oneCall(mode, count, type, offset);
+    if (run.n === 1) return oneCall(mode, run.counts[0], type, run.starts[0]);
+    if (multi) return multi.multiDrawElementsWEBGL(mode, run.counts, 0, type, run.starts, 0, run.n);
+    for (let i = 0; i < run.n; i++) oneCall(mode, run.counts[i], type, run.starts[i]);
+  };
+  const add = (start, count) => {
+    if (!(count > 0)) return;
+    const b = start * 4, k = run.n - 1; // (the index is of whole words: joinCells)
+    run.sum += count;
+    if (k >= 0 && run.starts[k] + run.counts[k] * 4 === b) { run.counts[k] += count; return; }
+    if (run.n === run.starts.length) for (const q of ['starts', 'counts']) { const a = new Int32Array(run.n * 2); a.set(run[q]); run[q] = a; }
+    run.starts[run.n] = b; run.counts[run.n++] = count;
+  };
+  // (the shadows' views each see other squares than you do)
+  const _f = new THREE.Frustum(), _m = new THREE.Matrix4(), some = { start: 0, count: 0, materialIndex: 0 };
+  let seenBy = null, seenAt = -1;
+  function manyOf(camera, scene, geometry, material, object, group, part = -1, shares = null) {
+    const cells = scene === null ? object._cast : object._live, q = group ? group.materialIndex : -1;
+    if (scene === null && (seenBy !== camera || seenAt !== P.frame)) { seenBy = camera; seenAt = P.frame; _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); }
+    run.n = run.sum = 0;
+    for (const c of cells) {
+      if (scene === null && !_f.intersectsSphere(ballOf(c))) continue;
+      const g = c.geometry;
+      if (part >= 0) {
+        const R = shares?.(g);
+        if (R) for (const s of R[part]) add(s.start, s.count); else add(g.drawRange.start, Math.min(g.drawRange.count, g.index.count));
+      } else if (q >= 0) { for (const s of g.groups) if (s.materialIndex === q) add(s.start, s.count); } else add(g.drawRange.start, Math.min(g.drawRange.count, g.index.count));
+    }
+    if (!run.n) return;
+    some.count = run.sum; run.on = true;
+    try { if (!P.on || !P.live.size || (scene !== null && !P.live.has(scene))) draw(camera, scene, geometry, material, object, some); else one(camera, scene, geometry, material, object, some); } finally { run.on = false; }
+  }
+
+  // (drawn elsewhere, a portrait or a mirror, a material tells its shader everything)
+  const whole = (m) => { const M = props.get(m); if (M._slim && M.uniformsList === M._slim && M.currentProgram === M._of) M.uniformsList = M._full; };
+
+  // Things of one such material come one after another, and are drawn part by part, not thing by thing: every change of
+  // part sends the chip all its settings again (a hundred city blocks in view made four hundred changes a frame)
+  let held = [], spare = [];
+  const flush = () => {
+    if (!held.length) return;
+    const H = held, parts = H[0].material.userData.parts;
+    held = spare; spare = H;
+    for (let i = 0; i < parts.length; i++) for (const h of H) {
+      if (h.object._live) { manyOf(h.camera, h.scene, h.geometry, parts[i], h.object, null, i, h.material.userData.shares); continue; }
+      const R = h.shares;
+      if (!R) one(h.camera, h.scene, h.geometry, parts[i], h.object, h.group);
+      else for (const g of R[i]) one(h.camera, h.scene, h.geometry, parts[i], h.object, g);
+    }
+    H.length = 0;
+  };
+  const aim = renderer.setRenderTarget;
+  renderer.setRenderTarget = function (...a) { flush(); pass++; return aim.apply(this, a); };
+  // (and at the end of a scene, whatever is still held: the last thing in it, which draws nothing itself)
+  P.last = () => {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setDrawRange(0, 0);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, colorWrite: false }));
+    m.name = 'last'; m.frustumCulled = false; m.renderOrder = 1e9; m.onBeforeRender = flush;
+    return m;
+  };
+
+  renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+    if (held.length && (material !== held[0].material || camera !== held[0].camera)) flush();
+    if (P.on && !sending.whole(geometry)) { if (scene !== null) P.unsent++; return; }
+    if (!P.on || !P.live.size || (scene !== null && !P.live.has(scene))) {
+      const parts = material.userData.parts;
+      whole(material); parts?.forEach(whole);
+      if (object._live) { if (parts) parts.forEach((p, i) => manyOf(camera, scene, geometry, p, object, null, i, material.userData.shares)); else manyOf(camera, scene, geometry, material, object, group); return; }
+      if (!parts) return draw(camera, scene, geometry, material, object, group);
+      for (const p of parts) draw(camera, scene, geometry, p, object, group);
+      return;
+    }
+    shadow = scene === null;
+    const parts = material.userData.parts;
+    if (object._live) {
+      if (parts) held.push({ camera, scene, geometry, material, object, group, shares: null }); else manyOf(camera, scene, geometry, material, object, group);
+      return;
+    }
+    if (!parts) return one(camera, scene, geometry, material, object, group);
+    const R = material.userData.shares?.(geometry);
+    if (!shadow && !material.transparent) { held.push({ camera, scene, geometry, material, object, group, shares: R }); return; }
+    for (let i = 0; i < parts.length; i++) {
+      if (!R) one(camera, scene, geometry, parts[i], object, group);
+      else for (const g of R[i]) one(camera, scene, geometry, parts[i], object, g);
+    }
+  };
+
+  P.begin = (scene, { hero = null, loading = false, budget = loading ? 24 : 4 } = {}) => {
+    P.frame++; P.scene = scene; P.hero = hero; P.loading = loading; P.budget = budget; P.spent = 0;
+    P.missing = P.left.size + (P.unsent > 0 ? 1 : 0); P.unsent = 0;
+    for (const p of unmade) if (p.done || made(p)) unmade.delete(p);
+    sending.making = !loading && unmade.size > 0;
+    sending.frame(loading); sending.send(loading ? 32 << 20 : 3 << 20);
+    if (!loading) sending.idle();
+    // (while loading, what matters most is begun first: the rest of the queue waits its turn)
+    P.rank = 9;
+    for (const m of P.left) { const M = props.get(m); if (!M.currentProgram && M.rank < P.rank) P.rank = M.rank; }
+    P.left.clear();
+  };
+
+  // begun ahead of being seen. Handed to three's own compile() a few at a time, as if they were a scene
+  const list = [], batch = { traverse(f) { for (const o of list) f(o); }, traverseVisible() {} };
+  const begin = (objs, camera, target) => {
+    list.length = 0;
+    for (const o of objs) {
+      for (const m of [].concat(o.material)) for (const p of m?.userData.parts || [m]) {
+        if (!p || props.get(p).currentProgram) continue;
+        list.push(p === o.material ? o : Object.create(o, { material: { value: p } }));
+      }
+    }
+    if (!list.length) return;
+    const was = renderer.getRenderTarget(), t = performance.now();
+    kind = kindOf(list[0]);
+    try { renderer.setRenderTarget(target); renderer.compile(batch, camera, P.scene); } catch (e) { console.warn('shaders ahead', e); } finally { renderer.setRenderTarget(was); }
+    P.spent += performance.now() - t;
+  };
+  const todo = (root, into = []) => {
+    const seen = new Set();
+    root.traverse((o) => {
+      if (!o.material || !(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
+      for (const m of [].concat(o.material)) if (m && !seen.has(m)) {
+        seen.add(m);
+        if (m.visible !== false && !(m.userData.parts || [m]).every((p) => props.get(p).currentProgram)) { into.push(o); break; }
+      }
+    });
+    return into;
+  };
+  let queue = [], looked = 0;
+  P.ahead = (camera, target) => {
+    if (!P.on || !P.scene || P.rank < 9) return;
+    if (!queue.length && performance.now() - looked > 700) { looked = performance.now(); queue = todo(P.scene); }
+    P.waiting = queue.length;
+    while (queue.length && !over()) begin([queue.shift()], camera, target);
+  };
+  P.ready = (root, camera, target, most = 6000) => {
+    const objs = todo(root), mats = new Set();
+    root.traverse((o) => { for (const m of [].concat(o.material || [])) for (const p of m.userData.parts || [m]) mats.add(p); });
+    const till = performance.now() + most;
+    return new Promise((done) => {
+      const step = () => {
+        if (performance.now() > till) return done(false);
+        while (objs.length && !over()) begin([objs.shift()], camera, target);
+        if (!objs.length && [...mats].every((m) => { const p = props.get(m).currentProgram; return !p || p.done || (p.done = p.isReady()); })) return done(true);
+        setTimeout(step, 16);
+      };
+      step();
+    });
+  };
+  return P;
+}

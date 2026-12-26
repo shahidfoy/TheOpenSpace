@@ -626,6 +626,6 @@ export class AmbientFx {
     const mote = air.day * (1 - air.flat) * (1 - air.rain) * smoothstep(V.sunDir.y, 0.01, 0.06) * (0.35 + 0.65 * Math.max(air.gold, 1 - smoothstep(V.sunDir.y, 0.3, 0.6)));
     U.uMote.value = mote;
     this.show('mote', mote > 0.05 && down ? C.mote : 0);
-    this.shafts(F, mote > 0.3 && down && V.sun.castShadow ? C.shaft : 0);
+    this.shafts(F, mote > 0.3 && down && V.sunCasts ? C.shaft : 0);
   }
 }

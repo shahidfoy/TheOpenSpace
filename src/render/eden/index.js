@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { breath } from '../bootJobs.js';
 import { Area } from '../worlds/area.js';
 import { hall, smoothen } from './kit.js';
 import { HALLS, HALL_H, ROOM, roomAt } from './layout.js';
@@ -22,7 +23,8 @@ import { ivyClimb, ivyDrape, growthRng } from '../veg/wallGrowth.js';
 
 const KEY_COL = { garden: 0xfff0d0, quarters: 0xffe2c0, hangar: 0xffe8c8, museum: 0xffe6c0, lab: 0xeef4ff, bridge: 0xcfe6ff, atrium: 0xe8f4ff };
 
-export function buildEden(view) {
+// (it takes most of a second in all: a wing at a time, the page alive between them)
+export async function buildEden(view) {
   const A = new Area('deck'), S = A.scene;
   S.background = new THREE.Color(0x020306);
   const ctx = { ticks: [], trees: [], vines: [] };
@@ -34,16 +36,18 @@ export function buildEden(view) {
     const a = ROOM[h.a], b = ROOM[h.b];
     hall(A, h, HALL_H, Math.abs(a.x0 + a.x1 - b.x0 - b.x1) > Math.abs(a.z0 + a.z1 - b.z0 - b.z1) ? 'x' : 'z');
   }
-  buildAtrium(A, view, ctx);
-  buildBridge(A, view, ctx);
-  buildGarden(A, view, ctx);
-  buildMuseum(A, view, ctx);
-  buildLab(A, view, ctx);
-  buildHangar(A, view, ctx);
-  buildQuarters(A, view, ctx);
+  buildAtrium(A, view, ctx); await breath();
+  buildBridge(A, view, ctx); await breath();
+  buildGarden(A, view, ctx); await breath();
+  buildMuseum(A, view, ctx); await breath();
+  buildLab(A, view, ctx); await breath();
+  buildHangar(A, view, ctx); await breath();
+  buildQuarters(A, view, ctx); await breath();
   A.box = box0;
-  smoothen(S); // (no hard box edges and no faceted columns aboard)
+  await smoothen(S); // (no hard box edges and no faceted columns aboard)
+  await breath();
   mergeStatic(A);
+  await breath();
 
   S.add(new THREE.HemisphereLight(0xb8d8ff, 0x2a2620, 0.55));
   const key = new THREE.DirectionalLight(0xe8f4ff, 1.5);
@@ -70,7 +74,8 @@ export function buildEden(view) {
       S.add(m);
     }
   }).catch((e) => console.warn('eden plants', e));
-  greenWalls(A, ctx.vines);
+  await greenWalls(A, ctx.vines);
+  await breath();
 
   let t = 0;
   A.tick = (dt, v) => {
@@ -104,13 +109,14 @@ const GREEN = {
   bridge: { climb: 0, cover: 0, drape: 0.6, reach: 0.16 },
   hangar: { climb: 0.12, cover: 0.3, drape: 0.35, reach: 0.12 },
 };
-function greenWalls(A, vines) {
+async function greenWalls(A, vines) {
   const B = new Builder(), R = growthRng(2024);
   for (const w of A.walls || []) {
     const G = GREEN[w.room];
     if (!G) continue;
     const L = w.b - w.a, h = w.y1 - w.y0, out = new THREE.Vector3(...w.n), along = w.side === 'x' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
     const n = Math.max(1, Math.round(L / 6)), step = L / n;
+    await breath();
     for (let k = 0; k < n; k++) {
       const u = w.a + k * step;
       const o = w.side === 'x' ? new THREE.Vector3(u, w.y0, w.at + out.z * 0.02) : new THREE.Vector3(w.at + out.x * 0.02, w.y0, u);

@@ -74,12 +74,12 @@ let queue = Promise.resolve();
 export function vehicleShot(app, type, ready) {
   if (shots.has(type)) return shots.get(type);
   shots.set(type, null);
-  queue = queue.then(() => vehicleModel(type)).then((m) => { shots.set(type, shoot(app.renderer, m, app.earthView?.osm?.U)); ready?.(); })
+  queue = queue.then(() => vehicleModel(type)).then((m) => shoot(app.renderer, m, app.earthView?.osm?.U)).then((url) => { shots.set(type, url); ready?.(); })
     .catch((e) => console.warn(`picture of ${type}: ${e?.message || e}`)); // (its icon stays)
   return null;
 }
 let studio = null;
-function shoot(R, model, U) {
+async function shoot(R, model, U) {
   if (!studio) {
     const scene = new THREE.Scene(), key = new THREE.DirectionalLight(0xfff2dd, 3.4), fill = new THREE.HemisphereLight(0xffffff, 0x6d6a80, 2.2);
     key.position.set(-3, 6, -4);
@@ -91,19 +91,24 @@ function shoot(R, model, U) {
   box.setFromObject(model).getCenter(c); box.getSize(s);
   const r = Math.max(s.z * 0.42 + s.x * 0.3, s.y * 0.9) + 0.15;
   cam.position.set(c.x - r * 4.2, c.y + r * 1.5, c.z - r * 3.6); cam.lookAt(c); cam.updateMatrixWorld(true);
+  // (its shaders first, in the background: asked for as it was drawn, the menu stood still for a second or two)
+  const was = R.getRenderTarget(); let made = null;
+  try { R.setRenderTarget(rt); made = R.compileAsync(scene, cam); } finally { R.setRenderTarget(was); }
+  try { await made; } catch { /* (made as it is drawn, then) */ }
   // the street's own state is put back exactly as it was: this runs between two of its frames
   const old = { rt: R.getRenderTarget(), col: R.getClearColor(new THREE.Color()), a: R.getClearAlpha(), auto: R.autoClear, sh: R.shadowMap.autoUpdate, night: U?.uNight?.value };
-  const px = new Uint8Array(W * H * 16);
+  const px = new Uint8Array(W * H * 16); let read = null;
   try {
     if (U?.uNight) U.uNight.value = 0; // (always a daylight picture, whatever the hour outside)
     R.setRenderTarget(rt); R.setClearColor(0, 0); R.autoClear = true; R.shadowMap.autoUpdate = false;
     R.render(scene, cam);
-    R.readRenderTargetPixels(rt, 0, 0, W * 2, H * 2, px);
+    read = R.readRenderTargetPixelsAsync(rt, 0, 0, W * 2, H * 2, px);
   } finally {
     if (U?.uNight) U.uNight.value = old.night;
     R.setRenderTarget(old.rt); R.setClearColor(old.col, old.a); R.autoClear = old.auto; R.shadowMap.autoUpdate = old.sh;
     scene.remove(model);
   }
+  await read;
   const cv = document.createElement('canvas'), g = cv.getContext('2d'), im = (cv.width = W * 2, cv.height = H * 2, g.createImageData(W * 2, H * 2)), D = im.data, row = W * 8; let x0 = 1e9, x1 = 0, y0 = 1e9, y1 = 0;
   // (the target holds linear light, bottom row first)
   for (let y = 0; y < H * 2; y++) for (let i = 0; i < row; i += 4) {

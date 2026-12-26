@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { sortKit } from './osm/kitTiers.js';
 import { whenMade } from './drive/vehicleModels.js';
+import { guests } from './guestLights.js';
 import { StreetShadow, GroundShade } from './streetShadows.js';
+import { flatScene } from './flatScene.js';
+import { skipHidden } from './liveMatrices.js';
 import { lean } from './lean.js';
 import { dropTowers, smoothSteps } from './groundClean.js';
 import { PLATEAU_CREDIT } from '../data/plateau.js';
@@ -97,6 +100,17 @@ function tileXY(lat, lon, z) {
   const n = 2 ** z, l = THREE.MathUtils.clamp(lat, -85, 85) * D2R;
   return [((lon + 180) / 360) * n, ((1 - Math.log(Math.tan(l) + 1 / Math.cos(l)) / Math.PI) / 2) * n];
 }
+// the tile with the finest heights over a point given in zoom 14's tiles
+function finest([fx, fy]) {
+  const x = Math.floor(fx) % 16384, y = Math.floor(fy), q = y * 16384 + x;
+  let t = FINEST.get(q);
+  if (t === undefined) {
+    t = null;
+    for (let z = 14; z >= 1 && !t; z--) { const c = CACHE.get(`${z}/${x >> (14 - z)}/${y >> (14 - z)}`); if (c?.h) t = c; }
+    FINEST.set(q, t);
+  }
+  return t;
+}
 // great-circle distance (m) and initial bearing (rad, clockwise from north)
 export function gc(lat1, lon1, lat2, lon2) {
   const p1 = lat1 * D2R, p2 = lat2 * D2R, dl = (lon2 - lon1) * D2R;
@@ -121,6 +135,9 @@ function unproject(o, x, z) {
 
 // ---------------------------------------------------------------- tile data (cached, shared)
 const CACHE = new Map();
+// (which tile holds the finest heights over each cell of zoom 14, until any comes or goes: asked some millions of times
+// while a city is built, and each time every zoom was looked up by name)
+let FINEST = new Map();
 const queue = [];
 let inflight = 0;
 function tileData(z, x, y) {
@@ -311,7 +328,7 @@ async function loadTile(t) {
     tex.needsUpdate = true;
     t.tex = tex;
   }).catch(() => {});
-  const dem = tileGround(tz, t.x >> (t.z - tz), t.y >> (t.z - tz)).then((h) => { t.h = h; }).catch(() => {});
+  const dem = tileGround(tz, t.x >> (t.z - tz), t.y >> (t.z - tz)).then((h) => { t.h = h; FINEST = new Map(); }).catch(() => {});
   await Promise.all([img, dem]);
   t.loaded = true;
   t.version = (t.version || 0) + 1;
@@ -330,6 +347,7 @@ function pump() {
   if (CACHE.size > most) {
     const old = [...CACHE.values()].filter((t) => !t.wanted && t.loaded).sort((a, b) => a.used - b.used);
     for (const t of old.slice(0, CACHE.size - most + 40)) { t.tex?.dispose(); CACHE.delete(t.key); }
+    FINEST = new Map();
   }
 }
 
@@ -637,10 +655,13 @@ export class EarthView {
   constructor(app) {
     this.app = app;
     this.scene = new THREE.Scene();
+    this.scene.matrixAutoUpdate = false; // (it never moves; put together anew each frame, it made all that is in it do the same: liveMatrices.js)
     this.camera = new THREE.PerspectiveCamera(62, 1, 1, 2e6);
     this.stars = makeSky({ mw: 0.16 });
     this.scene.add(this.stars);
-    this.scene.onBeforeRender = (r, s, cam) => sortKit(cam, r, this.app.quality, this.sun.castShadow, this.app.ease); // (the street furniture, for the very picture about to be drawn)
+    skipHidden(this.scene);
+    this.flat = flatScene(app.renderer, this.scene);
+    this.scene.onBeforeRender = (r, s, cam) => { sortKit(cam, r, this.app.quality, this.sunCasts, this.app.ease); this.flat.begin(cam); }; // (the street furniture, for the very picture about to be drawn)
     whenMade((o) => this.madeReady(o));
     this.airU = airUniforms(); // one set for the sky, the ground and every street material
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
@@ -660,7 +681,9 @@ export class EarthView {
     this.scene.add(this.sunSprite);
     this.sun = new THREE.DirectionalLight(0xfff4e6, 3);
     // crisp cel shadows around you when you're down in the streets (buildings, props, people, cars): streetShadows.js
-    this.sun.shadow = new StreetShadow(this.app.quality, this.sun);
+    this.sun.shadow = this.flat.shadow = new StreetShadow(this.app.quality, this.sun, this.app.set?.shadow);
+    this.sun.castShadow = true; // (for good: whether it does is part of every shader. Under cloud and at night its shadows weigh nothing and are not drawn)
+    this.sunCasts = false;
     this.groundShade = new GroundShade(this.scene);
     this.scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0x8fb6ff, 0x2a2a28, 0.5);
@@ -1217,7 +1240,7 @@ export class EarthView {
     const map = o.n ? o.data / o.n : 0, city = o.n ? o.built / o.n : 0;
     let zone = null;
     for (const z of this.osm?.plateau?.zones || []) {
-      if (z.state === 'idle') continue;
+      if (z.state === 'idle' || z.away) continue;
       const total = z.meta?.chunks?.length || 0;
       zone = { name: z.Z.name || z.Z.id, k: z.state === 'ready' || z.state === 'failed' ? 1 : total ? z.chunks.length / total : 0 };
     }
@@ -1242,11 +1265,7 @@ export class EarthView {
 
   // zoom of the finest terrain tile with heights under (lat, lon), or -1
   heightZoom(lat, lon) {
-    for (let z = 14; z >= 1; z--) {
-      const [fx, fy] = tileXY(lat, lon, z);
-      if (CACHE.get(`${z}/${Math.floor(fx) % 2 ** z}/${Math.floor(fy)}`)?.h) return z;
-    }
-    return -1;
+    return finest(tileXY(lat, lon, 14))?.z ?? -1;
   }
 
   // Ground height under (lat, lon) from the finest loaded tile.
@@ -1316,10 +1335,11 @@ export class EarthView {
   terrainHeight(lat = this.info.lat, lon = this.info.lon, raw = false) {
     // (from the finest there is, as heightZoom counts it, not from the level drawn at your height: a street laid while you
     // were high up took the coarse ground's heights and was marked as laid on the finest, and stayed metres off it)
-    for (let z = 14; z >= 1; z--) {
-      const [fx, fy] = tileXY(lat, lon, z);
-      const t = CACHE.get(`${z}/${Math.floor(fx) % 2 ** z}/${Math.floor(fy)}`);
-      if (!t?.h) continue;
+    let at = tileXY(lat, lon, 14);
+    const t = finest(at);
+    if (t) {
+      if (t.z !== 14) at = tileXY(lat, lon, t.z);
+      const [fx, fy] = at;
       const u = (fx % 1) * SEG, v = (fy % 1) * SEG;
       const i = Math.min(SEG - 1, Math.floor(u)), j = Math.min(SEG - 1, Math.floor(v)), a = u - i, b = v - j;
       if (!raw && t.shore) {
@@ -1385,21 +1405,23 @@ export class EarthView {
   // (a change in the light count recompiles the street's shaders), only at street level at night, not on LOW.
   // the quality setting changed (Settings): the shadow map's size, the street's traffic and crowd
   applyQuality() {
-    this.sun.shadow.setQuality(this.app.quality);
-    this.life?.setQuality(this.app.quality);
+    this.sun.shadow.setQuality(this.app.quality, this.app.set?.shadow);
+    this.life?.setQuality(this.app.quality, this.app.set);
   }
 
   lampLights(dt, k) {
-    const want = k > 0.05 && this.app.quality !== 'low' && this.app.quality !== 'mobile' && this.streetLevel;
+    const four = this.app.quality !== 'low' && this.app.quality !== 'mobile', want = k > 0.05 && four && this.streetLevel;
     if (!this.lamps) {
       // a modest warm light under each head: enough to model people, cars and the wall behind, not to flood a deck
-      this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffa862, 0, 11, 2); l.visible = false; this.scene.add(l); return l; });
+      this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffa862, 0, 11, 2); l.visible = four; this.scene.add(l); return l; });
       this.lampAcc = 99;
       this.lampNear = [];
     }
-    for (const l of this.lamps) l.visible = want;
+    // (all four, day and night, dark when they aren't wanted: their number is part of every shader)
+    for (const l of this.lamps) l.visible = four;
+    this.standIn(four);
     const pools = this.osm.U.uLamps?.value;
-    if (!want) { if (pools) for (const p of pools) p.w = 0; return; }
+    if (!want) { if (pools) for (const p of pools) p.w = 0; for (const l of this.lamps) { l.userData.want = 0; if (!l.userData.for) l.intensity *= Math.max(0, 1 - dt * 2.5); } return; }
     const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.ride.active ? this.ride.eye : this.camera.position;
     if ((this.lampAcc += dt) > 0.6) {
       this.lampAcc = 0;
@@ -1425,6 +1447,7 @@ export class EarthView {
       this.lampNear = near;
       this.lamps.forEach((l, i) => {
         const n = near[i];
+        if (l.userData.for) return;
         if (!n) { l.userData.want = 0; return; }
         if (Math.hypot(l.position.x - n.x, l.position.z - n.z) > 0.5) { l.intensity = 0; l.position.set(n.x, n.y + n.h, n.z); }
         l.userData.want = 1;
@@ -1435,8 +1458,19 @@ export class EarthView {
         if (Math.hypot(p.x - n.x, p.z - n.z) > 0.5) p.set(n.x, n.y, n.z, 0); // fades in where it stands
       });
     }
-    for (const l of this.lamps) l.intensity += ((l.userData.want || 0) * 9 * k - l.intensity) * Math.min(1, dt * 2.5);
+    for (const l of this.lamps) if (!l.userData.for) l.intensity += ((l.userData.want || 0) * 9 * k - l.intensity) * Math.min(1, dt * 2.5);
     if (pools) pools.forEach((p, i) => { p.w += ((this.lampNear[i] ? 0.7 : 0) - p.w) * Math.min(1, dt * 2.5); });
+  }
+
+  // the lamps that something carries (a sabre, a lander's flood light: guestLights.js), stood in for by the last of the four
+  standIn(four) {
+    const G = guests(this.scene, this.camera.position, (this.guestList ||= []));
+    G.sort((a, b) => b.intensity - a.intensity);
+    for (let i = 0; i < 4; i++) {
+      const l = this.lamps[3 - i], g = four && i < 3 ? G[i] : null;
+      if (g) { l.userData.for = g; g.getWorldPosition(l.position); l.color.copy(g.color); l.intensity = g.intensity; l.distance = g.distance; l.decay = g.decay; }
+      else if (l.userData.for) { l.userData.for = null; l.color.set(0xffa862); l.intensity = 0; l.distance = 11; l.decay = 2; this.lampAcc = 99; }
+    }
   }
 
   // ---------------- flight
@@ -1449,12 +1483,7 @@ export class EarthView {
   // the shaders of something new, made in the background before it joins the street (done when they are, or after three
   // seconds, whichever is first): the first picture of it would wait for them otherwise, and everything with it
   async madeReady(o) {
-    const R = this.app.renderer;
-    if (!R?.compileAsync || !R.extensions.has('KHR_parallel_shader_compile')) return;
-    const was = R.getRenderTarget();
-    let done = null;
-    try { R.setRenderTarget(this.app.post?.target || null); done = R.compileAsync(o, this.camera, this.scene); } catch (e) { console.warn('shaders ahead', e); } finally { R.setRenderTarget(was); }
-    await Promise.race([done, new Promise((r) => setTimeout(r, 3000))]);
+    await this.app.shaders?.ready(o, this.camera, this.app.post?.target || null, 3000);
   }
 
   update(dt, input) {
@@ -1597,7 +1626,7 @@ export class EarthView {
     // shadows follow whatever you are (car, walker, glider), snapped to whole metres so they don't crawl
     const focus = this.walk.active ? this.walk.pos : this.drive.active ? this.drive.car.pos : this.air.active ? this.air.pos : this.ride.active ? this.ride.eye : this.pos;
     const aglNow = this.pos.y - (gh || 0);
-    this.sun.castShadow = L.y > (this.streetLevel ? 0.004 : 0.02) && (this.walk.active || this.drive.active || this.air.active || this.ride.active || aglNow < 400);
+    let casts = L.y > (this.streetLevel ? 0.004 : 0.02) && (this.walk.active || this.drive.active || this.air.active || this.ride.active || aglNow < 400);
     // (their middle a little way ahead of you: the ground behind the camera needs none)
     const eye = this.camera.matrixWorld.elements, ahead = -8 / (Math.hypot(eye[8], eye[10]) || 1);
     this.sun.target.position.set(Math.round(focus.x + eye[8] * ahead * low), Math.round(focus.y), Math.round(focus.z + eye[10] * ahead * low));
@@ -1625,7 +1654,8 @@ export class EarthView {
     // (down in the streets the sun fades out as it touches the horizon, with its shadows: no glowing walls at sunset)
     this.sun.intensity = THREE.MathUtils.lerp(3 * Math.max(0.02, day) * (1 - 0.7 * gloom), 3.3 * Math.max(0.02, day) * (1 - 0.9 * flat) * THREE.MathUtils.smoothstep(L.y, 0.0, 0.035), low);
     this.hemi.intensity = (0.15 + 0.45 * day) * (1 - 0.3 * gloom) + wxNow.flash * 2.5;
-    if (low > 0.5 && flat > 0.75) this.sun.castShadow = false; // overcast: soft light from everywhere, no cast shadows
+    if (low > 0.5 && flat > 0.75) casts = false; // overcast: soft light from everywhere, no cast shadows
+    this.sunCasts = casts; this.sun.shadow.intensity = casts ? 1 : 0; this.sun.shadow.autoUpdate = casts && (!lean() || !(this.shadeTurn = !this.shadeTurn)); // (on a phone in every other picture)
     const warm = low * (1 - gloom);
     _SUN_T.setRGB(1, 0.9, 0.78).lerp(_C1.setRGB(1, 0.52, 0.22), gold).lerp(_C1.setRGB(0.86, 0.9, 1), flat).multiply(rgb(_C1, key.sun));
     this.sun.color.setRGB(1, 0.62, 0.38).lerp(_SUN_HI, THREE.MathUtils.smoothstep(L.y, 0.02, 0.4)).lerp(_SUN_T, low);

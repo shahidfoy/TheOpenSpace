@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bootJob } from '../bootJobs.js';
 import { DETAIL_FRAG } from './waterShaders.js';
 import { N_DETAIL, detailWaves, seaVariance } from './seaState.js';
 
@@ -44,35 +45,11 @@ export class WaterDetail {
   }
 }
 
-// FOAM, as a tile that repeats: a lace of bubbles (the walls between scattered points, at three sizes), brighter where
-// the net is thick. 0 open water .. 1 the thickest strands, spread evenly so a cover of 30 % whitens about 30 %
+// the foam (bootMaps.js), none until it has been worked out
 export function foamTexture(n = 512) {
-  let s = 99;
-  const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  const H = new Float32Array(n * n);
-  for (const [g, w] of [[9, 1], [21, 0.7], [47, 0.4]]) {
-    const P = new Float32Array(g * g * 2);
-    for (let i = 0; i < P.length; i++) P[i] = R();
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const fx = (x / n) * g, fy = (y / n) * g, cx = Math.floor(fx), cy = Math.floor(fy);
-      let d1 = 9, d2 = 9;
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-        const k = (((cy + j + g) % g) * g + ((cx + i + g) % g)) * 2, dx = cx + i + P[k] - fx, dy = cy + j + P[k + 1] - fy, d = Math.hypot(dx, dy);
-        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-      }
-      H[y * n + x] += w * Math.exp(-(d2 - d1) * 5.5);
-    }
-  }
-  // spread evenly over 0..1 by rank
-  const order = Float32Array.from(H).sort(), out = new Uint8Array(n * n * 4);
-  for (let i = 0; i < n * n; i++) {
-    let lo = 0, hi = n * n - 1; const v = H[i];
-    while (lo < hi) { const m = (lo + hi) >> 1; if (order[m] < v) lo = m + 1; else hi = m; }
-    out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = Math.round((lo / (n * n)) * 255); out[i * 4 + 3] = 255;
-  }
-  const t = new THREE.DataTexture(out, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const t = new THREE.DataTexture(null, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4;
-  t.needsUpdate = true;
+  bootJob({ foam: n }).then(({ foam }) => { t.image.data = foam; t.needsUpdate = true; });
   return t;
 }
 

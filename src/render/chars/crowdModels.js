@@ -290,7 +290,9 @@ export class BakedCrowd {
       this.group.add(m);
       return m;
     };
-    const near = part(cut(NEAR_TRIS, 0.02), 'crowd-near'), far = part(cut(FAR_TRIS, 0.06), 'crowd-far');
+    const near = part(cut(NEAR_TRIS, 0.02), 'crowd-near');
+    await new Promise((r) => setTimeout(r, 12));
+    const far = part(cut(FAR_TRIS, 0.06), 'crowd-far');
     fig.dispose();
     const M = { entry, near, far, rows, hands, stride: { walk: tpl.cyc.walk?.stride || 1.7, run: tpl.cyc.sprint?.stride || 3 }, height: tpl.height, idle: this.idleDur || 8 };
     try { this.view.app?.renderer?.initTexture(map); this.view.app?.renderer?.initTexture(pose); } catch {}

@@ -20,7 +20,8 @@ import { SurfaceView, SURFACES } from './render/surfaceView.js';
 import { EarthView } from './render/earthView.js';
 import { ShipView } from './render/shipView.js';
 import { loadAssets } from './render/assets.js';
-import { setAnisotropy } from './render/materials.js';
+import { setAnisotropy, materialsReady } from './render/materials.js';
+import { breath } from './render/bootJobs.js';
 import { LensShader, ScenePass, ContactPass, MirrorPass, InkPass, GradePass, gradeKey } from './render/post.js';
 import { loadSky } from './render/sky.js';
 import { startWeather } from './render/weather.js';
@@ -33,6 +34,11 @@ import { eden } from './sim/eden.js';
 import { paintShip } from './render/eden/livery.js';
 import { lean, setLean } from './render/lean.js';
 import { PixelBudget, Ease } from './render/pixelBudget.js';
+import { battery, choose, facts, measure, Tuner } from './render/hardware.js';
+import { patient } from './render/patient.js';
+import { uploads } from './render/uploads.js';
+import { guests } from './render/guestLights.js';
+import { splitWalls } from './render/osm/osmShaders.js';
 
 // Quality tiers. ULTRA pushes the device: MSAA, full-res bloom, high DPR, adaptive resolution.
 const QUALITY = {
@@ -51,15 +57,14 @@ const IDLE_INPUT = { sample: () => IDLE };
 async function boot() {
   initTelegram();
   const params = new URLSearchParams(location.search);
-  const bootSub = document.getElementById('boot-sub'), bootBar = document.getElementById('boot-bar');
-  const progress = (k, text) => { if (bootBar) bootBar.style.width = `${Math.round(k * 100)}%`; if (text && bootSub) bootSub.textContent = text; };
+  const progress = (k, text) => title.progress(k, text); // (the start menu is up already: boot.js)
 
   const local = S.loadLocal();
   const cloud = await cloudLoad();
   const raw = cloud && (!local || (cloud.savedAt || 0) > (local.savedAt || 0)) ? cloud : local;
   const state = raw ? S.hydrate(raw) : S.newGame();
   const away = raw ? S.catchUp(state) : 0;
-  progress(0.1, 'SYNCING ORBITAL ELEMENTS');
+  progress(0.1, 'Working out where the planets are');
 
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -69,30 +74,50 @@ async function boot() {
 
   const labels = new CSS2DRenderer({ element: document.getElementById('labels') });
 
-  const savedQ = localStorage.getItem('openspace_quality');
+  // the quality: what you chose in the settings, or else what suits this computer (hardware.js), remembered under its
+  // graphics chip's name in this browser and nowhere else
+  const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const savedQ = read('openspace_quality'), seen = facts(renderer.getContext());
+  let known = null;
+  try { known = JSON.parse(read('openspace_auto')); } catch { /* (begun afresh) */ }
+  if (known?.chip !== seen.renderer) known = null;
+  let choice = choose(seen, known?.measured ?? null), tuner = new Tuner(known), changed = false; // (changed: something to be set when next a loading picture covers everything)
+  const remember = () => { try { localStorage.setItem('openspace_auto', JSON.stringify({ chip: seen.renderer, measured: known?.measured ?? null, ...tuner.saved })); } catch { /* (private window) */ } };
   const app = {
     state, renderer, mode: 'local', dev: params.has('dev'),
-    quality: QUALITY[savedQ] ? savedQ : (/Android|iPhone|iPad/i.test(navigator.userAgent) || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600) ? 'mobile' : 'ultra'),
+    quality: 'high', auto: !QUALITY[savedQ], hardware: choice.name, set: null, // (set: the quality's single settings)
   };
+  const pick = () => { const t = app.auto ? tuner.apply(choice) : { tier: app.quality, set: {} }; app.quality = t.tier; app.set = { ...QUALITY[t.tier], ...t.set }; };
+  if (!app.auto) app.quality = savedQ;
+  pick();
   setLean(app.quality);
   app.input = createInput(app);
 
-  progress(0.2, 'LOADING HANGAR');
-  await Promise.all([loadAssets(15000, (k) => progress(0.2 + k * 0.6)), loadSky(), preloadPlanets(BODIES.map((b) => b.id))]);
-  progress(0.85, 'SPOOLING REACTORS');
+  progress(0.2, 'Loading Eden');
+  await Promise.all([materialsReady, loadAssets(15000, (k) => progress(0.2 + k * 0.6)), loadSky(), preloadPlanets(BODIES.map((b) => b.id))]);
+  progress(0.85, 'Starting up');
   setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   setPlanetAnisotropy(Math.min(16, renderer.capabilities.getMaxAnisotropy()));
 
   const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  // (asking a shader how it fared waits for it: only when working on them)
+  renderer.debug.checkShaderErrors = import.meta.env.DEV && params.has('shaders');
+  { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); splitWalls(/direct3d|d3d11/i.test(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : '')); }
+  app.sending = renderer.sending = uploads(renderer);
+  app.shaders = patient(renderer, app.sending);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // (what three draws for the soft one too, since it dropped that)
-  app.localView = new LocalView(app);
-  app.mapView = new MapView(app);
-  app.surfaceView = new SurfaceView(app);
-  app.earthView = new EarthView(app);
-  app.shipView = new ShipView(app);
+  // (one after another with the page alive between them: together they are a second and more)
+  await breath();
+  app.localView = new LocalView(app); await breath();
+  app.mapView = new MapView(app); await breath();
+  app.surfaceView = new SurfaceView(app); await breath();
+  app.earthView = new EarthView(app); await breath();
+  const ship = new ShipView(app);
+  await ship.build();
+  app.shipView = ship;
   for (const sc of [app.localView.scene, app.mapView.scene, app.surfaceView.scene, app.earthView.scene, ...app.shipView.scenes]) {
-    sc.environment = env;
+    sc.environment = env; app.shaders.live.add(sc); sc.add(app.shaders.last());
     sc.environmentIntensity = 0.35;
   }
   if (state.voyage && state.aboard) app.localView.setVoyage();
@@ -103,7 +128,7 @@ async function boot() {
   function makeComposer() {
     for (const p of composer?.passes || []) p.dispose?.();
     composer?.dispose();
-    const q = QUALITY[app.quality];
+    const q = app.set;
     // (the passes work in two plain buffers; the scene has a target of its own, with the depth and the multisampling)
     composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
     renderPass = new ScenePass(q.msaa);
@@ -127,7 +152,7 @@ async function boot() {
   }
 
   // the post passes, for dev tools and the QA harness (read-only use: main sets their uniforms every frame)
-  app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; }, get target() { return QUALITY[app.quality].post ? composer.readBuffer : null; } }; // (target: what a shader is made ready for, null for the screen itself)
+  app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; }, get target() { return app.set.post ? composer.readBuffer : null; } }; // (target: what a shader is made ready for, null for the screen itself)
 
   // Adaptive resolution: hold ~55+ fps by trading pixel density, where that helps (pixelBudget.js)
   const budget = new PixelBudget(), ease = new Ease();
@@ -135,7 +160,7 @@ async function boot() {
   let pr = 1;
   const perf = { acc: 0, frames: 0, cool: 0, busy: 0 };
   function applySize() {
-    const w = innerWidth, h = innerHeight, q = QUALITY[app.quality];
+    const w = innerWidth, h = innerHeight, q = app.set;
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
     if (q.post) {
@@ -149,12 +174,12 @@ async function boot() {
     for (const cam of [app.localView.camera, app.mapView.camera, app.surfaceView.camera, app.earthView.camera, app.shipView.camera]) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
   }
   function resize() {
-    pr = Math.min(devicePixelRatio, QUALITY[app.quality].maxPR);
+    pr = Math.min(devicePixelRatio, app.set.maxPR);
     budget.reset();
     applySize();
   }
   function adapt(dt) {
-    const q = QUALITY[app.quality];
+    const q = app.set;
     perf.acc += dt; perf.frames++;
     if (perf.acc < 2 || document.hidden || photo.active) return;
     const fps = perf.frames / perf.acc, busy = perf.busy / perf.frames;
@@ -165,18 +190,44 @@ async function boot() {
     if (q.fps) app.ease = ease.next({ fps, busy, now, goal: q.fps, atLeast: pr <= (q.minPR || 0.7) + 0.01, atMost: pr >= Math.min(devicePixelRatio, q.maxPR) - 0.01 });
     perf.cool = now + b.wait;
     app.fps = fps;
+    const most = Math.min(devicePixelRatio, q.maxPR), calm = !dropLoader.active && !title.active && app.mode === 'earth';
+    if (app.auto && !q.fps && calm && tuner.next({ fps, busy, now, goal: 60, atLeast: pr <= (q.minPR || 0.7) + 0.01, atMost: pr >= most - 0.01 })) { pick(); settle(); remember(); }
   }
   addEventListener('resize', resize);
   tg?.onEvent?.('viewportChanged', resize);
 
-  app.setQuality = (q) => {
-    app.quality = q; setLean(q); ease.reset(); app.ease = 0;
-    try { localStorage.setItem('openspace_quality', q); } catch {}
+  // the small things that change without anyone seeing it: how many people and cars, how finely the contact shadows are read
+  const settle = () => { app.earthView.life?.setQuality(app.quality, app.set); };
+  const setAll = () => {
+    changed = false; setLean(app.quality); ease.reset(); app.ease = 0;
     app.surfaceView.applyQuality();
     app.earthView.applyQuality?.();
     makeComposer();
     resize();
   };
+  // q: a quality, held to from now on; or 'auto'
+  app.setQuality = (q) => {
+    app.auto = q === 'auto';
+    try { if (app.auto) localStorage.removeItem('openspace_quality'); else localStorage.setItem('openspace_quality', q); } catch {}
+    if (!app.auto) app.quality = q;
+    pick(); setAll();
+  };
+  // once the first picture is up: how fast this chip really is (a few milliseconds of it, once), and the battery
+  const study = async () => {
+    const was = JSON.stringify(tuner.apply(choice));
+    seen.battery = await battery();
+    if (!choice.sure) { // (a chip we have no name for: timed while nothing is being loaded)
+      const calm = () => !dropLoader.active && !document.hidden && app.sending.left === 0 && !app.shaders.missing && !app.earthView.osm?.building;
+      for (let i = 0; i < 40 && known?.measured == null; i++) {
+        if (calm()) known = { ...known, measured: await measure(THREE, renderer, calm) };
+        await new Promise((ok) => setTimeout(ok, 5000));
+      }
+      if (known?.measured != null) remember();
+    }
+    choice = choose(seen, known?.measured ?? null);
+    if (app.auto && JSON.stringify(tuner.apply(choice)) !== was) changed = true;
+  };
+  setTimeout(() => study().catch(() => {}), 6000);
 
   // Board your ship or step out in the exosuit; only possible at the station's berth.
   app.setCraft = (type) => {
@@ -341,14 +392,35 @@ async function boot() {
   });
   if (devDrop && app.mode === 'ship') setTimeout(() => app.shipView.earthDrop('act', devDrop), 800);
   resize();
-  progress(1, 'READY');
+  progress(1, 'Ready');
   const greet = () => {
     if (!state.seenIntro) app.hud.showIntro();
     else if (away > 60000) app.hud.toast(`Welcome back. ${fmtDur(away)} passed · your drones kept working.`, 'good');
   };
-  // the title screen tours real cities behind the logo (skipped by the dev drops, ?notitle, or with nothing to show)
-  if (!devDrop && !new URLSearchParams(location.search).has('notitle') && QUALITY[app.quality].post) title.open(app, greet);
-  else greet();
+  // the start menu, up since the page opened, takes the game over (skipped by the dev drops and by ?notitle)
+  const aboard = app.mode === 'ship';
+  title.open(app, {
+    menu: !title.plain, aboard,
+    where: aboard ? 'Aboard Eden, where you left it' : state.voyage && state.aboard ? `On the way to ${BODY[state.voyage.to].name}` : `At ${BODY[state.presence].base}`,
+    start: greet,
+    drop: (kind, id) => app.shipView.earthDrop(kind, id),
+    nav: () => app.shipView.ui.openNav(),
+    wardrobe: () => app.shipView.openWardrobe(),
+    help: () => app.hud.act('help'),
+    // (the street's own panels, from the part that matters here on)
+    settings: () => { const h = app.hud.pSettings().html, i = h.indexOf('<h3>Graphics'); return i > 0 ? h.slice(i) : h; },
+    credits: () => app.hud.pMenu('credits').html,
+    // the live scene only where there is power to spare; everywhere else the still is the menu's picture
+    live: () => (app.quality === 'ultra' || app.quality === 'high') && (navigator.hardwareConcurrency || 8) > 4,
+    // the shaders of where you are about to be, made in the background
+    ready: () => {
+      const v = app.mode === 'ship' ? app.shipView : app.mode === 'surface' ? app.surfaceView : app.localView, was = renderer.getRenderTarget();
+      let done = null;
+      try { renderer.setRenderTarget(app.post.target || null); done = renderer.compileAsync(v.scene, v.camera); } catch (e) { console.warn('shaders ahead', e); } finally { renderer.setRenderTarget(was); }
+      return Promise.race([done, new Promise((r) => setTimeout(r, 15000))]);
+    },
+  });
+  if (navigator.userActivation?.hasBeenActive) audio.start(); // (a key or a tap while this was still loading counts)
 
   addEventListener('visibilitychange', () => { if (document.hidden) { lastCloud = 0; app.save(); } });
   addEventListener('pagehide', () => app.save());
@@ -357,11 +429,7 @@ async function boot() {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); app.save(); });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
-  const bootEl = document.getElementById('boot');
-  bootEl.classList.add('done');
-  setTimeout(() => bootEl.remove(), 700);
-
-  let last = performance.now(), tickAcc = 0, saveAcc = 0;
+  let last = performance.now(), tickAcc = 0, saveAcc = 0, guestsOn = false, skip = 0, covered = false;
   function frame(now) {
     requestAnimationFrame(frame);
     const began = performance.now();
@@ -384,14 +452,14 @@ async function boot() {
     if (saveAcc > 10) { saveAcc = 0; app.save(); }
 
     if (app.hud.pause.frame(dt)) return; // (the street menu is open: it draws the screen, the city stands still)
-    app.earthView.loading = dropLoader.active; // (the city is built faster behind it: osmLayer)
+    app.earthView.loading = dropLoader.active || title.quiet; // (the city is built faster behind them: osmLayer)
     const view = app.mode === 'local' ? app.localView : app.mode === 'surface' ? app.surfaceView : app.mode === 'earth' ? app.earthView : app.mode === 'ship' ? app.shipView : app.mapView;
     if (app.mode === 'map') {
       view.update(dt, S.simNow(state));
       // the atmospheric flight carries on while you look at the map (hands off the controls)
       if (app.flight === 'earth') app.earthView.update(dt, IDLE_INPUT);
     } else if (title.active) {
-      view.update(dt, IDLE_INPUT);
+      if (!title.rest) view.update(dt, IDLE_INPUT);
       title.update(dt);
     } else if (dropLoader.active && app.mode === 'earth') {
       // an Earth drop streaming in under its loading screen: the world loads, you stay put
@@ -403,11 +471,17 @@ async function boot() {
     } else view.update(dt, app.input);
 
     dropLoader.update(dt, app);
-    const q = QUALITY[app.quality];
+    const cov = dropLoader.covers;
+    if (cov && !covered && app.auto) { if (tuner.load()) { changed = true; remember(); } if (changed) { pick(); setAll(); } }
+    covered = cov;
+    const q = app.set, unseen = (title.active && title.hold) || (dropLoader.covers && (skip = (skip + 1) % 4) !== 0); // (the start menu's still covers everything; and under a loading picture one frame in four is enough to send things to the GPU)
     // the photo is drawn at 2x (at least) whatever the adaptive resolution is doing: the world is frozen, one slow frame is fine
     const shotPr = photo.active && photo.shoot ? pr : 0;
     if (shotPr) { pr = Math.min(3, Math.max(2, devicePixelRatio), 4096 / innerWidth); applySize(); }
-    if (q.post) {
+    if (app.mode !== 'earth' && guestsOn) guests(null);
+    guestsOn = app.mode === 'earth';
+    app.shaders.begin(view.scene, { hero: app.mode === 'earth' ? view.walk.ch?.root : null, loading: dropLoader.active || title.active });
+    if (unseen) { /* nothing to draw */ } else if (q.post) {
       renderPass.scene = view.scene;
       renderPass.camera = view.camera;
       lens.uniforms.uTime.value = now * 0.001 % 100;
@@ -446,8 +520,8 @@ async function boot() {
       if (contact) {
         contact.enabled = !!street; mirror.enabled = wet > 0.25; // (no pass at all where it would show nothing)
         for (const p of [contact, mirror]) p.camera(view.camera);
-        contact.uniforms.uOn.value = 1; contact.uniforms.uTaps.value = app.quality === 'ultra' ? 12 : 8;
-        mirror.uniforms.uV2W.value.copy(view.camera.matrixWorld); mirror.uniforms.uSteps.value = app.quality === 'ultra' ? 24 : 16;
+        contact.uniforms.uOn.value = 1; contact.uniforms.uTaps.value = Math.min(app.quality === 'ultra' ? 12 : 8, app.set.taps ?? 99);
+        mirror.uniforms.uV2W.value.copy(view.camera.matrixWorld); mirror.uniforms.uSteps.value = Math.min(app.quality === 'ultra' ? 24 : 16, app.set.steps ?? 99);
       }
       // the street look: ink outlines and the punchy grade, eased in as you come down to the streets
       const sk = street ? 1 : 0;
@@ -460,6 +534,7 @@ async function boot() {
       if (renderer.toneMapping !== THREE.ACESFilmicToneMapping) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; }
       renderer.render(view.scene, view.camera);
     }
+    if (!unseen) app.shaders.ahead(view.camera, app.post.target || null);
     photo.capture(renderer.domElement);
     if (shotPr) { pr = shotPr; applySize(); }
     if (app.mode === 'map') labels.render(view.scene, view.camera);
@@ -474,12 +549,12 @@ async function boot() {
     audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, Math.min(1, near / 14), earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0, dt);
     audio.sea.set(earthOn ? ev.water.near.sea : 0, ev.water.beat());
     radio.update(dt, { on: title.active || (earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal), context: radioContext });
-    perf.busy += performance.now() - began;
-    adapt(dt);
+    { const ms = performance.now() - began; perf.busy += ms; app.work = (app.work ?? ms) * 0.9 + Math.max(0, ms - (app.mode === 'earth' ? app.earthView.osm.buildMs || 0 : 0)) * 0.1; } // (the frame's own work, without what was built for the city)
+    if (!unseen) adapt(dt);
   }
   requestAnimationFrame(frame);
   photo.cv = renderer.domElement;
-  app.photo = photo; app.renderer = renderer; // (for tests and profiling)
+  app.photo = photo; app.title = title; app.loader = dropLoader; app.renderer = renderer; // (for tests and profiling)
   window.__app = app;
   // for the DJ: the city, the live weather and the local time where you're driving
   function radioContext() {
@@ -493,6 +568,5 @@ async function boot() {
 
 boot().catch((e) => {
   console.error(e);
-  const b = document.getElementById('boot-sub');
-  if (b) b.textContent = `BOOT FAILURE: ${e.message}`;
+  title.fail(e);
 });

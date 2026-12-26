@@ -105,10 +105,12 @@ export async function refreshWeather() {
     const w = new Float32Array(N);
     for (let p = 0; p < N; p++) w[p] = cNow[p] >= 0 ? 1 : 0;
     boxBlur(w, 24);
+    await idle();
     // and feather any imaged area into the static stand-in where no recent pass exists
     const w2 = new Float32Array(N);
     for (let p = 0; p < N; p++) w2[p] = cNow[p] >= 0 || cPrev[p] >= 0 ? 1 : 0;
     boxBlur(w2, 40);
+    await idle();
     // real data, blending today's passes into yesterday's
     const live = new Float32Array(N), valid = new Float32Array(N);
     let covered = 0;
@@ -123,7 +125,8 @@ export async function refreshWeather() {
     // cloud has texture (or is bright overcast). Fade smooth mid-grey areas.
     {
       const m = Float32Array.from(live), m2 = Float32Array.from(live, (x) => x * x);
-      boxBlur(m, 4); boxBlur(m2, 4);
+      await idle();
+      boxBlur(m, 4); await idle(); boxBlur(m2, 4); await idle();
       for (let p = 0; p < N; p++) {
         if (!valid[p]) continue;
         const sd = Math.sqrt(Math.max(0, m2[p] - m[p] * m[p])), v = live[p];
@@ -133,7 +136,9 @@ export async function refreshWeather() {
         else live[p] = v * (1 - 0.75 * smooth * mid);
       }
       for (let p = 0; p < N; p++) w2[p] = valid[p];
+      await idle();
       boxBlur(w2, 40);
+      await idle();
       // the map's two edges were imaged ~24 h apart, so the date line is a hard seam: hand a band
       // around it to the natural fill (which is continuous on the sphere)
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {

@@ -521,6 +521,7 @@ export class Trains {
       const m = new THREE.Mesh(G.body, mat);
       m.castShadow = true; m.receiveShadow = true; m.rotation.order = 'YXZ';
       const lit = new THREE.Mesh(G.lit, litMat), door = G.door ? new THREE.Mesh(G.door, doorMat) : null;
+      m._alike = lit._alike = true; // (the cars of one shape in one draw: flatScene.js)
       m.add(lit); if (door) { door.visible = false; m.add(door); }
       m.userData = { lit, door, cab };
       g.add(m);

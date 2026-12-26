@@ -14,7 +14,7 @@ import { SLOT, BARK } from './atlas.js';
 
 function rng(s) { return () => { s |= 0; s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 export { rng as growthRng };
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), NONE = [];
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -45,7 +45,11 @@ export function ivyClimb(B, R, { o, along, out, w, h, cover = 0.8, dense = 1, si
     for (let k = 0; k < n; k++) grow(Math.min(w - 0.2, Math.max(0.2, px + (k - n / 2) * 0.45)), 0, (k - (n - 1) / 2) * 0.38, top * tall * (k === (n >> 1) ? 1 : 0.45 + R() * 0.5), 1, 2);
   }
   // how thickly it grows at (x, y)
-  const thick = (x, y) => { let m = 0; for (const [nx, ny, k] of nodes) { const r = 0.42 + 0.62 * k, d = Math.hypot(x - nx, (y - ny) * 0.85); if (d < r) m = Math.max(m, (1 - d / r) * (0.45 + 0.55 * k) * (y < 1.3 ? 2.1 : 1.5)); } return Math.min(1, m); }; // (fullest at the foot, where the old wood is)
+  // (looked up by where it stands, a square of a metre and a quarter to each heap: none reaches further. All of them for
+  // every leaf took six seconds over Shibuya)
+  const Q = 1.25, heaps = new Map();
+  for (const N of nodes) { const q = Math.floor(N[0] / Q) * 4096 + Math.floor(N[1] / Q); const l = heaps.get(q); if (l) l.push(N); else heaps.set(q, [N]); }
+  const thick = (x, y) => { let m = 0; const i = Math.floor(x / Q), j = Math.floor(y / Q); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const [nx, ny, k] of heaps.get(a * 4096 + b) || NONE) { const r = 0.42 + 0.62 * k, d = Math.hypot(x - nx, (y - ny) * 0.85); if (d < r) m = Math.max(m, (1 - d / r) * (0.45 + 0.55 * k) * (y < 1.3 ? 2.1 : 1.5)); } return Math.min(1, m); }; // (fullest at the foot, where the old wood is)
   const cell = 0.42 * Math.pow(dense, -0.26) * Math.max(0.8, Math.min(1.35, size));
   for (let row = 0, y = 0.12; y < top + 0.3; row++, y += cell * 0.82) for (let x = (row % 2) * cell / 2; x < w; x += cell) {
     const jx = x + (R() - 0.5) * cell * 0.9, jy = y + (R() - 0.5) * cell * 0.8, d = thick(jx, jy);

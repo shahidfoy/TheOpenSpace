@@ -2,18 +2,36 @@
 // Pictures and shapes are held twice, once by the page and once by the graphics chip.
 
 import * as THREE from 'three';
+import { freeArray } from './uploads.js';
 
 let small = false;
 // told by main.js: is this a phone (or set to run as one)?
 export function setLean(quality) { small = quality === 'mobile' || quality === 'low'; }
 export const lean = () => small;
 
-const freeArray = function () { this.array = null; };
+// A shape's box and ball, as three measures them, but straight from the numbers: point by point through its attribute they
+// took two seconds over Shibuya
+export function bounds(geo) {
+  const p = geo.attributes.position, A = p?.array;
+  if (!(A instanceof Float32Array) || !p.isBufferAttribute || p.itemSize !== 3 || !A.length || geo.morphAttributes.position) {
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    return;
+  }
+  if (geo.boundingSphere && geo.boundingBox) return;
+  let a = Infinity, b = Infinity, c = Infinity, d = -Infinity, e = -Infinity, f = -Infinity;
+  for (let i = 0; i < A.length; i += 3) { const x = A[i], y = A[i + 1], z = A[i + 2]; if (x < a) a = x; if (x > d) d = x; if (y < b) b = y; if (y > e) e = y; if (z < c) c = z; if (z > f) f = z; }
+  geo.boundingBox ||= new THREE.Box3(new THREE.Vector3(a, b, c), new THREE.Vector3(d, e, f));
+  if (geo.boundingSphere) return;
+  const X = (a + d) / 2, Y = (b + e) / 2, Z = (c + f) / 2;
+  let r = 0;
+  for (let i = 0; i < A.length; i += 3) { const x = A[i] - X, y = A[i + 1] - Y, z = A[i + 2] - Z, q = x * x + y * y + z * z; if (q > r) r = q; }
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(X, Y, Z), Math.sqrt(r));
+}
 // A static shape nothing in the game reads again (nor casts rays at): its data is let go as each part of it reaches the
 // GPU. Its bounds are measured first: the culling needs them. (keep: attributes still read)
 export function gpuOnly(geo, keep = null) {
-  if (!geo.boundingSphere) geo.computeBoundingSphere();
-  if (!geo.boundingBox) geo.computeBoundingBox();
+  bounds(geo);
   for (const [k, a] of Object.entries(geo.attributes)) if (!keep?.includes(k) && a.isBufferAttribute) a.onUpload(freeArray);
   if (geo.index && !keep?.includes('index')) geo.index.onUpload(freeArray);
 }
@@ -42,6 +60,7 @@ export async function fitTextures(root, max = 512) {
       const s = await createImageBitmap(im, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
       for (const t of ts) { t.source.data = s; t.needsUpdate = true; }
       im.close?.();
+      await new Promise((r) => setTimeout(r, 0)); // (each is read and scaled on the spot: 0.1 s on a phone)
     } catch (e) { console.warn('texture not shrunk', e); return; } // (a browser that can't: as it is)
   }
 }
