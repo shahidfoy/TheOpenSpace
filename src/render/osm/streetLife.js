@@ -187,18 +187,22 @@ export class StreetLife {
     if (kept && kept.ver === this.osm.roadVer && kept.org === this.view.origin) return kept.to;
     const P = r.pts, x = P[v * 2], z = P[v * 2 + 1], hx = x - P[(v - dir) * 2], hz = z - P[(v - dir) * 2 + 1], hl = Math.hypot(hx, hz) || 1;
     let to = null, best = 1.5;
-    for (const t of this.osm.tiles.values()) {
+    // (a slip road that ends on a street, between two of its points: on to that street, to the side it can turn to. Its
+    // cars stood there for good, and the queue behind them grew back on to the highway)
+    for (const any of r.oneway ? [false, true] : [false]) if (!to) for (const t of this.osm.tiles.values()) {
       if (!t.mesh || !t.roads) continue;
+      const near = any ? 3 : 1; if (any && !to) best = 3.5;
       for (const q of t.roads) {
-        if (q.tk === r.tk || q.cls !== r.cls || !(drivable(q) || (r.oneway && CAR_ROADS.has(q.cls)))) continue;
+        if (q === r || (!any && (q.tk === r.tk || q.cls !== r.cls)) || !(drivable(q) || (r.oneway && CAR_ROADS.has(q.cls)))) continue;
         const Q = q.pts;
         for (let i = 0; i < Q.length / 2 - 1; i++) {
           const ax = Q[i * 2], az = Q[i * 2 + 1], dx = Q[i * 2 + 2] - ax, dz = Q[i * 2 + 3] - az, l = Math.hypot(dx, dz);
           if (l < 0.01) continue;
           const u = ((x - ax) * dx + (z - az) * dz) / l; // (metres along it)
-          if (u < -1 || u > l + 1) continue;
-          const c = (dx * hx + dz * hz) / (l * hl), d = c > 0 ? 1 : -1;
-          if (Math.abs(c) < 0.75 || (q.oneway && d < 0)) continue;
+          if (u < -near || u > l + near) continue;
+          const c = (dx * hx + dz * hz) / (l * hl), d = c > 0 || (any && q.oneway) ? 1 : -1;
+          if ((any ? c * d < -0.55 : Math.abs(c) < 0.75) || (q.oneway && d < 0)) continue;
+          if (any && Math.abs((q.rise?.[i] || 0) - (r.rise?.[v] || 0)) > 2.5) continue; // (on another level)
           const at = Math.max(0, Math.min(l, u)), off = Math.hypot(ax + (dx / l) * at - x, az + (dz / l) * at - z);
           const w = d > 0 ? i : i + 1, s = d > 0 ? at : l - at;
           if (off >= best || (s > l - 0.05 && (w + 2 * d < 0 || w + 2 * d > Q.length / 2 - 1))) continue; // (not onto its very end)

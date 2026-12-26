@@ -116,22 +116,28 @@ export class Highways {
   }
   // what crosses o's cross-section d m along: [the other road, how far across (+: o's normal side), how far along it, the
   // cosine between them]
-  across(o, d, P = this.at(o, d)) {
+  across(o, d, P) {
+    // (asked several times over for one spot: its edges, both its sides, the look between two spots)
+    const kept = !P && (o.acr ||= new Map()).get(d);
+    if (kept) return kept;
+    const own = !P; P ||= this.at(o, d);
     const nx = -P.tz, nz = P.tx, out = new Map(), W = 22;
     for (const [q, i] of this.grid.get(Math.floor(P.x / C) * 4096 + Math.floor(P.z / C)) || []) {
       if (q === o) continue;
-      const ex = q.x[i] - q.x[i - 1], ez = q.z[i] - q.z[i - 1], l = Math.hypot(ex, ez);
-      if (l < 1e-3) continue;
-      const c = (ex * P.tx + ez * P.tz) / l;
-      if (Math.abs(c) < COS) continue;
+      const ex = q.x[i] - q.x[i - 1], ez = q.z[i] - q.z[i - 1], rx = q.x[i - 1] - P.x, rz = q.z[i - 1] - P.z, f = ex * P.tx + ez * P.tz;
       // (P + n t = A + e u)
-      const rx = q.x[i - 1] - P.x, rz = q.z[i - 1] - P.z, u = -(rx * P.tx + rz * P.tz) / (ex * P.tx + ez * P.tz);
-      if (u < -1e-6 || u > 1 + 1e-6) continue;
+      const u = -(rx * P.tx + rz * P.tz) / f;
+      if (!(u >= -1e-6 && u <= 1 + 1e-6)) continue;
+      const l = Math.sqrt(ex * ex + ez * ez);
+      if (l < 1e-3) continue;
+      const c = f / l;
+      if (Math.abs(c) < COS) continue;
       const t = (rx + ex * u) * nx + (rz + ez * u) * nz;
       if (Math.abs(t) > W) continue;
       const was = out.get(q);
       if (!was || Math.abs(t) < Math.abs(was[1])) out.set(q, [q, t, q.d[i - 1] + (q.d[i] - q.d[i - 1]) * u, c]);
     }
+    if (own) o.acr.set(d, out);
     return out;
   }
   // o's two edges d m along (m from its middle, + its normal side) and what is there:
@@ -189,10 +195,10 @@ export class Highways {
     let best = -1e9;
     for (const [q, i] of this.grid.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []) {
       if (q === o || o.next?.has(q)) continue;
-      const ax = q.x[i - 1], az = q.z[i - 1], ex = q.x[i] - ax, ez = q.z[i] - az, l = Math.hypot(ex, ez);
-      if (l < 1e-3) continue;
-      const u = ((x - ax) * ex + (z - az) * ez) / l, t = ((z - az) * ex - (x - ax) * ez) / l;
-      if (u < 0 || u > l || Math.abs(t) > 14) continue;
+      const ax = q.x[i - 1], az = q.z[i - 1], ex = q.x[i] - ax, ez = q.z[i] - az, g = (x - ax) * ex + (z - az) * ez, l2 = ex * ex + ez * ez;
+      if (g < 0 || g > l2 || l2 < 1e-6) continue;
+      const l = Math.sqrt(l2), u = g / l, t = ((z - az) * ex - (x - ax) * ez) / l;
+      if (Math.abs(t) > 14) continue;
       const d = q.d[i - 1] + u;
       { const v = this.rise(q, d) - h; if (v < -SAME || v > up) continue; }
       const Q = this.edges(q, d);
