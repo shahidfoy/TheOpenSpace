@@ -242,6 +242,7 @@ export function patient(renderer, sending) {
     for (const p of unmade) if (p.done || made(p)) unmade.delete(p);
     sending.making = !loading && unmade.size > 0;
     sending.frame(loading); sending.send(loading ? 32 << 20 : 3 << 20);
+    if (!loading) sending.idle();
     // (while loading, what matters most is begun first: the rest of the queue waits its turn)
     P.rank = 9;
     for (const m of P.left) { const M = props.get(m); if (!M.currentProgram && M.rank < P.rank) P.rank = M.rank; }

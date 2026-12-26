@@ -534,8 +534,11 @@ export class OsmLayer {
       if (t.state === 'new' || (t.state === 'error' && performance.now() > t.retryAt)) queue.push({ t, d: edge + t.ring });
     }
     queue.sort((a, b) => a.d - b.d);
+    // (one that has come takes eighty megabytes until it is built: those far off are sent for as the ones before them are)
+    let stock = 0;
+    for (const t of this.tiles.values()) if (t.state === 'ready' && !t.mesh && t.data) stock++;
     for (const { t } of queue) {
-      if (this.inflight >= MAX_INFLIGHT) break;
+      if (this.inflight >= MAX_INFLIGHT || (t.ring > 1.5 && stock + this.inflight >= 2)) break;
       const id = this.nextId++;
       this.jobs.set(id, { key: t.key });
       this.inflight++;
@@ -690,11 +693,19 @@ export class OsmLayer {
     t.slim = true;
     t.mesh.traverse((o) => {
       if (!o.isMesh || !(o.material === this.wallMat || o.material?.[0] === this.roadMat)) return; // (not a station's name boards, which share one box)
-      for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && k !== 'aKind' && a.array) letGo(a);
+      for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && a.array) letGo(a);
+      if (o.geometry.index?.array) letGo(o.geometry.index); // (the streets' own list of them stays in rd.idx)
     });
     const { b, rd } = t.data;
+    this.view.app?.sending?.unseen(t.mesh);
     // (and what only a rebuild would want: a tile let go like this is fetched afresh for that)
     if (b) for (const k of ['pos', 'nrm', 'uv', 'col', 'fac', 'samples', 'sampleOff']) b[k] = null;
+    // (what the feet still ask of them, in as few bytes as it takes; of the buildings only the roofs)
+    if (b) {
+      if (b.count < 65536) b.bid = Uint16Array.from(b.bid);
+      b.idx = b.idx.slice(b.wallCount); b.wallCount = 0;
+    }
+    if (rd?.kind) rd.kind = Uint8Array.from(rd.kind);
     if (rd) for (const k of ['pos', 'geo', 'uv', 'rd', 'jn', 'mg', 'rise', 'riseC', 'drop', 'deck', 'crossings', 'items0']) rd[k] = null;
   }
 

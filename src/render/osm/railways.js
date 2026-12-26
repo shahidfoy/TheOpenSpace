@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
+import { bounds } from '../lean.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
 import { plateauAt } from '../../data/plateau.js';
 import { onJr } from '../../data/shibuyaRail.js';
@@ -1157,6 +1158,7 @@ export class Railways {
         for (let k = 0; under && k < I.length; k += Math.max(1, Math.floor(I.length / 60))) { const v = I[k] * 3; if (A[v + 1] > gnd(A[v], A[v + 2]) - 1.5) under = false; }
         m.userData = { railSolid: o.userData.railSolid, rail: { x, z, r, under } };
         m.castShadow = o.castShadow; m.receiveShadow = true;
+        if (!o.userData.railSolid) { bounds(m.geometry); m.geometry.attributes.position.onUpload(freeArray); }
         g.add(m);
         (this.cells ||= []).push([m, g]);
       }

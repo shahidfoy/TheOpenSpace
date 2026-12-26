@@ -390,6 +390,7 @@ export class Plateau {
       if (meta.posts?.length) this.posts(z, meta.posts);
       this.extras(z, meta);
       gpuOnlyAll(z.group); // (what came since)
+      this.layer.view.app?.sending?.unseen(z.group); // (sixty megabytes of ivy among it, that nobody may ever look at)
       z.state = 'ready';
       console.info(`PLATEAU ${z.Z.id}: ${z.chunks.length} chunks, ${z.chunks.reduce((s, c) => s + c.buildings, 0)} buildings`);
     } catch (e) {

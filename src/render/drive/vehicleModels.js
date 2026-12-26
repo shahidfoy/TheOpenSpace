@@ -860,7 +860,12 @@ function farLod(T, root, rig, inner) {
   const nodes = rig.wheels.flatMap((w) => [w.node, w.hold]).concat(rig.rotors.map((r) => r.node)).filter((n) => n && n.children.length && n.children.every((o) => detail.includes(o)));
   const far = new THREE.Mesh(T.far, surfMat('far'));
   let shade = null;
-  far.geometry = plainCar(T.far, (g) => { far.geometry = g; if (shade) shade.geometry = shadeOf(g); });
+  const full = T.far;
+  far.geometry = plainCar(full, (g) => {
+    far.geometry = g; if (shade) shade.geometry = shadeOf(g);
+    // (the full one has done its work: three megabytes a car, and as much on the card)
+    if (g !== full && T.far === full) { T.far = g; plain.set(g, { geo: g }); queueMicrotask(() => full.dispose()); }
+  });
   far.castShadow = true; far.receiveShadow = true; far.visible = false;
   inner.add(far);
   // Near by, its shadow is cast by that same plain shape and the paint: two draws, not one for every badge, lamp and

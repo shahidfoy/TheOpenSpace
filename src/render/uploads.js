@@ -1,7 +1,10 @@
+import * as THREE from 'three';
+
 // BIG SHAPES GO TO THE GPU A PIECE AT A TIME. A street tile is forty megabytes of points, and three sends all of it in the
 // frame that first shows it: half a second to two seconds in which nothing moved. Here the room for it is made at once and
 // it is filled over the next frames, so many megabytes in each; until all of a shape has arrived it is not drawn
 // (patient.js asks). Small ones and those that change all the time go as they always did.
+const NONE = new THREE.BufferGeometry();
 const BIG = 384 * 1024, PIECE = 1 << 20;
 
 const jobs = new WeakMap(); // the numbers being sent → their job
@@ -63,6 +66,40 @@ export function uploads(renderer) {
       if (j.at >= j.bytes.length) { end(j); U.queue.shift(); }
     }
     bind(gl.COPY_WRITE_BUFFER, null);
+  };
+  // SENT UNSEEN. What is let go once the card has it (letGo, freeing) stayed for good if you never looked its way: half a
+  // gigabyte in a big city. So those shapes are sent when there is nothing else to send, a shape at a time. three sends
+  // whatever a camera sees, and the list of its triangles only as it draws them: here a mesh that draws none, in a scene of
+  // its own
+  const unseen = [];
+  let stage = null;
+  const setStage = () => {
+    stage = { ready: false, scene: new THREE.Scene(), cam: new THREE.Camera(), to: new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }), mesh: new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false })) };
+    stage.mesh.frustumCulled = false; stage.scene.add(stage.mesh);
+    const was = renderer.getRenderTarget();
+    renderer.setRenderTarget(stage.to);
+    renderer.compileAsync(stage.scene, stage.cam).then(() => { stage.ready = true; }); // (asked of it before that, the card kept the page waiting: 1.7 s)
+    renderer.setRenderTarget(was);
+  };
+  U.unseen = (root) => { if (!stage) setStage(); root.traverse((o) => { if (o.isMesh && o.geometry && !o.isInstancedMesh && holds(o.geometry)) unseen.push(o.geometry); }); };
+  const held = (a) => a.isBufferAttribute && a.array && a.onUploadCallback === freeing;
+  const holds = (g) => (g.index && held(g.index)) || Object.values(g.attributes).some(held);
+  let tries = 0;
+  U.idle = () => {
+    if (U.wait || U.queue.length || !stage?.ready) return;
+    let g = null;
+    while (unseen.length && !g) { if (holds(unseen[0]) && tries < 200) g = unseen[0]; else { unseen.shift(); tries = 0; } }
+    tries++; // (what cannot go is left be)
+    if (!g) return;
+    const was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
+    const { start, count } = g.drawRange;
+    stage.mesh.geometry = g; g.setDrawRange(0, 0);
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(stage.to);
+    renderer.render(stage.scene, stage.cam);
+    renderer.setRenderTarget(was);
+    renderer.shadowMap.autoUpdate = auto;
+    stage.mesh.geometry = NONE; g.setDrawRange(start, count);
   };
   const late = (a) => { const j = a && (a.late || (a.array && jobs.get(a.array))); if (!j) return false; if (j.done) { a.late = null; return false; } return true; };
   // is all of a shape there?
