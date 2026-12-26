@@ -654,6 +654,7 @@ export class EarthView {
   constructor(app) {
     this.app = app;
     this.scene = new THREE.Scene();
+    this.scene.matrixAutoUpdate = false; // (it never moves; put together anew each frame, it made all that is in it do the same: liveMatrices.js)
     this.camera = new THREE.PerspectiveCamera(62, 1, 1, 2e6);
     this.stars = makeSky({ mw: 0.16 });
     this.scene.add(this.stars);

@@ -771,7 +771,7 @@ export class VrmChar {
     _gm.copy(this.root.matrixWorld).invert().multiply(head.matrixWorld);
     const em = this.vrm.expressionManager;
     for (const g of this.grafts) {
-      g.G.matrix.multiplyMatrices(_gm, g.K);
+      g.G.matrix.multiplyMatrices(_gm, g.K); g.G.matrixWorldNeedsUpdate = true;
       g.G.updateMatrixWorld(true);
       const gem = g.vrm.expressionManager;
       if (em && gem && g.show.has('face')) for (const e of em.expressions) if (gem.getExpression(e.expressionName)) gem.setValue(e.expressionName, em.getValue(e.expressionName) || 0);
@@ -831,7 +831,7 @@ export class VrmChar {
     const anchor = (bone, M, p) => {
       const a = new THREE.Group();
       a.matrixAutoUpdate = false;
-      a.matrix.copy(M).invert().multiply(_sm.makeTranslation(p.x, p.y, p.z));
+      a.matrix.copy(M).invert().multiply(_sm.makeTranslation(p.x, p.y, p.z)); a.matrixWorldNeedsUpdate = true;
       bone.add(a);
       return a;
     };
