@@ -11,6 +11,7 @@ import { CROWD, BakedCrowd } from './crowdModels.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { foldBones } from './foldBones.js';
 import { patchCharLight, headMiddle, CK } from './charLight.js';
+import { tint, CROWD as EVENED } from './onePerson.js';
 
 // THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
 // same models the player picks from, see public/characters/CREDITS.txt), everyone else is a lighter figure of the same
@@ -267,14 +268,16 @@ const WB_NEAR = { value: new THREE.Color(1, 1, 1) };
 const CROWD_LIGHT = new THREE.Vector3(0.86, 0.66, 0.33);
 function npcBalance(m) {
   if (m.userData.wb) return; m.userData.wb = true;
+  tinted(m).wb = WB_NEAR;
+}
+// (its colours, worked out in the one shader of all people: onePerson.js)
+function tinted(m) {
+  if (m.userData.tint) return m.userData.tint;
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => {
-    sh.uniforms.uWB = WB_NEAR;
-    sh.fragmentShader = 'uniform vec3 uWB;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb *= uWB;\n#include <tonemapping_fragment>');
-    prev?.call(m, sh, r); // (then the recolour, which sets its own hue)
-  };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|npc-wb';
+  m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); tint(sh, m); };
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|tint';
   m.needsUpdate = true;
+  return (m.userData.tint = {});
 }
 // how much to lift a material's brightness so its average reads like a light cloth (0.8): measured on a
 // small copy of its texture times its colour, once per texture. Black clothes and hair get up to 25x, white ones ~0.8x, so
@@ -300,24 +303,8 @@ function albedoGain(m) {
 // a pose rotation written for a VRM 0.x rig, for this rig: a 1.0 rig is the 0.x one turned half round (X, Z flip)
 const toRig = (q, v1) => (v1 ? q.set(-q.x, q.y, -q.z, q.w) : q);
 function npcRecolor(m) {
-  const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 }, gain: { value: albedoGain(m) } });
-  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => {
-    prev?.call(m, sh, r);
-    sh.uniforms.uRecolorTint = u.tint; sh.uniforms.uRecolorAmt = u.amt; sh.uniforms.uRecolorFloor = FLOOR; sh.uniforms.uRecolorGain = u.gain;
-    sh.fragmentShader = 'uniform vec3 uRecolorTint;\nuniform float uRecolorAmt;\nuniform float uRecolorFloor;\nuniform float uRecolorGain;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', `
-      if (uRecolorAmt > 0.0) {
-        // (the texture's brightness evened out first: a black hoodie takes a white tint as white, folds and all)
-        // (with a ceiling: the gain lifts a black cloth up to 25x, and its rim and highlights with it, so a pale tint
-        // on a dark suit came out as a white glow that bloom spread round the whole figure)
-        float lum = min(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * uRecolorGain, 0.95);
-        vec3 rc = min(uRecolorTint * (0.12 * uRecolorFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6, vec3(0.92));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uRecolorAmt);
-      }
-      #include <tonemapping_fragment>`);
-  };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|npc-recolor';
-  m.needsUpdate = true;
+  m.userData.tint = null; // (a copy's own, not the model's)
+  m.userData.recolor = Object.assign(tinted(m), { tint: { value: new THREE.Color() }, amt: { value: 0 }, gain: { value: albedoGain(m) }, mode: EVENED, floor: FLOOR });
 }
 
 // paint out dark marks (face paint, the knuckle tattoos) on the skin textures: the near-black pixels and a rim round

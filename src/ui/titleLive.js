@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { EarthWalk } from '../render/earthWalk.js';
 import { VrmChar, CHARACTERS, resolveOutfit } from '../render/chars/vrmChar.js';
+import { lightUp } from '../render/chars/charLight.js';
 import { BANDS, upright } from './scenes.js';
 import { reduced } from './motion.js';
 
@@ -74,6 +75,7 @@ export class LiveTitle {
     try { id = localStorage.getItem('openspace_char2'); } catch { /* the default, then */ }
     const def = CHARACTERS.find((c) => c.id === id) || CHARACTERS[0], app = this.app, E = this.E;
     const c = await VrmChar.loadLook(def, titleLook(app, def));
+    lightUp(c);
     await c.warm(app.renderer, E.scene, E.camera, app.post?.composer?.readBuffer);
     if (this.over) { c.dispose(); return null; }
     return c;
