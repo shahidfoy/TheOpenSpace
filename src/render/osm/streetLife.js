@@ -714,9 +714,9 @@ export class StreetLife {
   // fewer cars and people on a phone, and its far cars nearer
   setQuality(q, { people = 1, cars = 1 } = {}) {
     const low = (navigator.hardwareConcurrency || 4) <= 4;
-    this.maxCars = q === 'mobile' ? 16 : q === 'low' || low ? 22 : 52;
-    this.maxPeds = q === 'mobile' ? 45 : q === 'low' || low ? 60 : 130;
-    this.maxCross = q === 'mobile' ? 46 : q === 'low' || low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
+    this.maxCars = q === 'mobile' ? 12 : q === 'low' || low ? 22 : 52;
+    this.maxPeds = q === 'mobile' ? 34 : q === 'low' || low ? 60 : 130;
+    this.maxCross = q === 'mobile' ? 36 : q === 'low' || low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
     this.maxCars = Math.round(this.maxCars * cars); this.maxPeds = Math.round(this.maxPeds * people); this.maxCross = Math.round(this.maxCross * people);
     this.lodFar = q === 'mobile' ? 20 : q === 'low' ? 30 : q === 'high' ? 38 : 44;
   }

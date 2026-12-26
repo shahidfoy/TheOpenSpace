@@ -70,7 +70,7 @@ export class StreetShadow extends THREE.LightShadow {
     if (this.mapSize.x === s && this.every) return;
     this.mapSize.setScalar(s);
     this.normalBias = (SPAN / K / s) * 1.4;
-    this.every = q === 'ultra' ? 3 : 4;
+    this.every = q === 'ultra' ? 3 : q === 'mobile' || q === 'low' ? 2 : 4; // (a phone draws shadows in every other picture only: earthView.shade)
     this.map?.dispose(); this.map = null; this.drawn = false;
   }
   // (three asks how many views to draw before anything else, so this is where it is settled which)

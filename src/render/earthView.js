@@ -4,6 +4,7 @@ import { whenMade } from './drive/vehicleModels.js';
 import { guests } from './guestLights.js';
 import { StreetShadow, GroundShade } from './streetShadows.js';
 import { flatScene } from './flatScene.js';
+import { skipHidden } from './liveMatrices.js';
 import { lean } from './lean.js';
 import { dropTowers, smoothSteps } from './groundClean.js';
 import { PLATEAU_CREDIT } from '../data/plateau.js';
@@ -658,6 +659,7 @@ export class EarthView {
     this.camera = new THREE.PerspectiveCamera(62, 1, 1, 2e6);
     this.stars = makeSky({ mw: 0.16 });
     this.scene.add(this.stars);
+    skipHidden(this.scene);
     this.flat = flatScene(app.renderer, this.scene);
     this.scene.onBeforeRender = (r, s, cam) => { sortKit(cam, r, this.app.quality, this.sunCasts, this.app.ease); this.flat.begin(cam); }; // (the street furniture, for the very picture about to be drawn)
     whenMade((o) => this.madeReady(o));
@@ -1653,7 +1655,7 @@ export class EarthView {
     this.sun.intensity = THREE.MathUtils.lerp(3 * Math.max(0.02, day) * (1 - 0.7 * gloom), 3.3 * Math.max(0.02, day) * (1 - 0.9 * flat) * THREE.MathUtils.smoothstep(L.y, 0.0, 0.035), low);
     this.hemi.intensity = (0.15 + 0.45 * day) * (1 - 0.3 * gloom) + wxNow.flash * 2.5;
     if (low > 0.5 && flat > 0.75) casts = false; // overcast: soft light from everywhere, no cast shadows
-    this.sunCasts = casts; this.sun.shadow.intensity = casts ? 1 : 0; this.sun.shadow.autoUpdate = casts;
+    this.sunCasts = casts; this.sun.shadow.intensity = casts ? 1 : 0; this.sun.shadow.autoUpdate = casts && (!lean() || !(this.shadeTurn = !this.shadeTurn)); // (on a phone in every other picture)
     const warm = low * (1 - gloom);
     _SUN_T.setRGB(1, 0.9, 0.78).lerp(_C1.setRGB(1, 0.52, 0.22), gold).lerp(_C1.setRGB(0.86, 0.9, 1), flat).multiply(rgb(_C1, key.sun));
     this.sun.color.setRGB(1, 0.62, 0.38).lerp(_SUN_HI, THREE.MathUtils.smoothstep(L.y, 0.02, 0.4)).lerp(_SUN_T, low);

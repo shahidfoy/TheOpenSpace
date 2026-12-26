@@ -553,7 +553,8 @@ export class OsmLayer {
     // (a tile across the city gives way to what still has to be set out round you)
     const t0 = performance.now();
     this.room = this.view.loading || this.filling || (this.view.app?.work || 0) < 11;
-    if (this.room || !this.rail.job || !this.rail.tick) this.runBuild(this.share(this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : 5));
+    // (on a phone in every other frame: one step of it is more than the frame has to spare)
+    if ((this.room || !this.rail.job || !this.rail.tick) && (this.room || !lean() || (this.phoneTurn = !this.phoneTurn))) this.runBuild(this.share(this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : 5));
     this.buildMs += performance.now() - t0;
     let built = !!this.building;
     this.turn = (this.turn || 0) + 1;

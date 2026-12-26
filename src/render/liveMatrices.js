@@ -48,3 +48,21 @@ export function onlyShown(group) {
   };
   return group;
 }
+
+// The same for a scene, but only of what hangs in it directly: a hidden branch is left alone, whole, until it is shown (the
+// ship while you walk, other people's mechs, the debris). What is shown is worked out in full, as three does it: the player's
+// hands and feet are set from places read all through the frame.
+export function skipHidden(scene) {
+  scene.updateMatrixWorld = function (force) {
+    if (this.matrixAutoUpdate) this.updateMatrix();
+    if (this.matrixWorldNeedsUpdate || force) { this.matrixWorld.copy(this.matrix); this.matrixWorldNeedsUpdate = false; force = true; }
+    const c = this.children;
+    for (let i = 0; i < c.length; i++) {
+      const o = c[i];
+      if (!o.visible) { o._stale = true; continue; }
+      const late = o._stale; o._stale = false;
+      o.updateMatrixWorld(force || late);
+    }
+  };
+  return scene;
+}
