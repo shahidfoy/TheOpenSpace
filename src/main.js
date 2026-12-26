@@ -20,7 +20,8 @@ import { SurfaceView, SURFACES } from './render/surfaceView.js';
 import { EarthView } from './render/earthView.js';
 import { ShipView } from './render/shipView.js';
 import { loadAssets } from './render/assets.js';
-import { setAnisotropy } from './render/materials.js';
+import { setAnisotropy, materialsReady } from './render/materials.js';
+import { breath } from './render/bootJobs.js';
 import { LensShader, ScenePass, ContactPass, MirrorPass, InkPass, GradePass, gradeKey } from './render/post.js';
 import { loadSky } from './render/sky.js';
 import { startWeather } from './render/weather.js';
@@ -93,7 +94,7 @@ async function boot() {
   app.input = createInput(app);
 
   progress(0.2, 'Loading Eden');
-  await Promise.all([loadAssets(15000, (k) => progress(0.2 + k * 0.6)), loadSky(), preloadPlanets(BODIES.map((b) => b.id))]);
+  await Promise.all([materialsReady, loadAssets(15000, (k) => progress(0.2 + k * 0.6)), loadSky(), preloadPlanets(BODIES.map((b) => b.id))]);
   progress(0.85, 'Starting up');
   setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   setPlanetAnisotropy(Math.min(16, renderer.capabilities.getMaxAnisotropy()));
@@ -106,11 +107,15 @@ async function boot() {
   app.shaders = patient(renderer, app.sending);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // (what three draws for the soft one too, since it dropped that)
-  app.localView = new LocalView(app);
-  app.mapView = new MapView(app);
-  app.surfaceView = new SurfaceView(app);
-  app.earthView = new EarthView(app);
-  app.shipView = new ShipView(app);
+  // (one after another with the page alive between them: together they are a second and more)
+  await breath();
+  app.localView = new LocalView(app); await breath();
+  app.mapView = new MapView(app); await breath();
+  app.surfaceView = new SurfaceView(app); await breath();
+  app.earthView = new EarthView(app); await breath();
+  const ship = new ShipView(app);
+  await ship.build();
+  app.shipView = ship;
   for (const sc of [app.localView.scene, app.mapView.scene, app.surfaceView.scene, app.earthView.scene, ...app.shipView.scenes]) {
     sc.environment = env; app.shaders.live.add(sc); sc.add(app.shaders.last());
     sc.environmentIntensity = 0.35;

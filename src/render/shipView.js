@@ -21,6 +21,7 @@ import { ACTIVITIES, activityReady } from '../data/activities.js';
 import { portalGate } from './worlds/portal.js';
 import { buildSingapore, SG_SPOTS } from './worlds/singapore.js';
 import { buildEden } from './eden/index.js';
+import { breath } from './bootJobs.js';
 import { roomAt, EXPOSURE } from './eden/layout.js';
 import { EdenUi } from '../ui/edenUi.js';
 import { eden } from '../sim/eden.js';
@@ -85,8 +86,12 @@ export class ShipView {
           #include <colorspace_fragment>
         }`,
     });
-    this.deck = buildEden(this);
+  }
+  // (the inside of the ship, after the constructor: it takes its time)
+  async build() {
+    this.deck = await buildEden(this);
     this.sim = this.buildSim();
+    await breath();
     this.area = this.deck;
     this.scene = this.deck.scene;
     this.ray = new THREE.Raycaster();

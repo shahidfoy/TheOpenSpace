@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadPicture } from './pictures.js';
 import { J2000 } from '../data/bodies.js';
 import { eqToScene } from './sky.js';
 import { weather } from './weather.js';
@@ -96,14 +97,13 @@ export function bodyQuat(id, t, out = new THREE.Quaternion()) {
 }
 
 // ---------------------------------------------------------------- textures
-const loader = new THREE.TextureLoader();
 const CACHE = {};
 let ANISO = 4;
 function tex(name, data = false) {
   if (CACHE[name]) return CACHE[name];
   let done;
   const ready = new Promise((r) => (done = r));
-  const t = loader.load(`${import.meta.env.BASE_URL}planets/${name}.jpg`, done, undefined, done);
+  const t = loadPicture(`${import.meta.env.BASE_URL}planets/${name}.jpg`, done, done);
   t.userData.ready = ready;
   t.colorSpace = data ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   t.wrapS = THREE.RepeatWrapping;
@@ -124,7 +124,7 @@ export const planetTexture = (name) => tex(name);
 // Small maps for the strategic map, preloaded at boot (~300 KB for every world).
 export function preloadPlanets(ids) {
   return Promise.all(ids.map((id) => new Promise((res) => {
-    const t = loader.load(`${import.meta.env.BASE_URL}planets/${id}_s.jpg`, res, undefined, res);
+    const t = loadPicture(`${import.meta.env.BASE_URL}planets/${id}_s.jpg`, res, res);
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.RepeatWrapping;
     CACHE[`${id}_s`] = t;
@@ -274,7 +274,7 @@ export function ringMesh(R) {
   const inner = R * 1.239, outer = R * 2.27;
   const geo = new THREE.RingGeometry(inner, outer, 160, 1);
   geo.rotateX(-Math.PI / 2); // equatorial plane = sphere's local XZ
-  const ringTex = loader.load(`${import.meta.env.BASE_URL}planets/saturn_ring.png`);
+  const ringTex = loadPicture(`${import.meta.env.BASE_URL}planets/saturn_ring.png`);
   ringTex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.ShaderMaterial({
     uniforms: { uRing: { value: ringTex }, uIn: { value: inner }, uOut: { value: outer }, uSunDir: { value: new THREE.Vector3(1, 0, 0) }, uCenter: { value: new THREE.Vector3() }, uR: { value: R } },

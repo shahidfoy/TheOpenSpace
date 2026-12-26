@@ -5,7 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMaterial, glossyMaterial } from '../osm/osmShaders.js';
-import { drawPano, carPaintMaterial, carTexMaterial, carGlassMaterial, carFarMaterial, carLampMaterial, carDriverMaterial, setDriverSheet, FAR_GLASS } from '../osm/shading/gloss.js';
+import { drawPano, beginPano, carPaintMaterial, carTexMaterial, carGlassMaterial, carFarMaterial, carLampMaterial, carDriverMaterial, setDriverSheet, FAR_GLASS } from '../osm/shading/gloss.js';
 import { boatModel, setBoatLook } from '../water/boats.js';
 
 // THE HERO VEHICLES (kit: ...) are modelled in Blender (blender/build_vehicles.py → public/models/vehicles.glb) to
@@ -652,15 +652,22 @@ function carPaint(color) {
   return m;
 }
 // drawn again when the sky has changed, when you have gone 25 m, or when other lights are near you; at most every 2.5 s
-let envAt = -1e9, envSig = '', pmrem = null, envRt = null;
+let envAt = -1e9, envSig = '', pmrem = null, envRt = null, making = null;
 const envPos = new THREE.Vector3(1e9, 0, 0);
 export function updateCarEnv(renderer, U, now) {
   if (!U || now - envAt < 2.5) return;
   const zen = U.uSkyZ.value, hor = U.uSkyH.value, night = U.uNight.value, cam = U.uCam.value;
   const sig = [zen.r, zen.g, zen.b, hor.r, hor.g, hor.b, night].map((v) => v.toFixed(2)).join() + (night > 0.3 ? U.uNeonN?.value : '');
   if (sig === envSig && carEnv && envPos.distanceToSquared(cam) < 625) return;
+  if (!pmrem) { // (the shaders for it are made in the background: waiting for them stopped the first picture of Earth for 0.8 s)
+    const had = new Set(renderer.info.programs);
+    pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    beginPano(renderer, U, lean());
+    making = renderer.info.programs.filter((p) => !had.has(p));
+  }
+  if (making) { if (!making.every((p) => p.isReady())) return; making = null; }
   envAt = now; envSig = sig; envPos.copy(cam);
-  pmrem ||= new THREE.PMREMGenerator(renderer);
   envRt = pmrem.fromEquirectangular(drawPano(renderer, U, lean()), envRt); // (into the same target each time: no material has to be told)
   if (carEnv === envRt.texture) return;
   carEnv = envRt.texture;

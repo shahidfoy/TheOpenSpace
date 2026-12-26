@@ -60,6 +60,7 @@ export async function fitTextures(root, max = 512) {
       const s = await createImageBitmap(im, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
       for (const t of ts) { t.source.data = s; t.needsUpdate = true; }
       im.close?.();
+      await new Promise((r) => setTimeout(r, 0)); // (each is read and scaled on the spot: 0.1 s on a phone)
     } catch (e) { console.warn('texture not shrunk', e); return; } // (a browser that can't: as it is)
   }
 }

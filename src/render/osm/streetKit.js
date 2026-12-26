@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breath } from '../bootJobs.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -144,12 +145,15 @@ function printed(root, inv) {
   return out;
 }
 
-function convert(scene, opts = {}) {
+// (some of these files hold a hundred thousand corners: a piece at a time)
+async function convert(scene, opts = {}) {
   scene.updateMatrixWorld(true);
   const out = {};
   const inv = new THREE.Matrix4(), m = new THREE.Matrix4();
+  let since = performance.now();
   for (const root of scene.children) {
     if (!root.name.startsWith('asset_')) continue;
+    if (performance.now() - since > 12) { await breath(); since = performance.now(); }
     const name = root.name.slice(6);
     inv.copy(root.matrixWorld).invert();
     let crown = null;
