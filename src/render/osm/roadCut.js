@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CUTS, toCut, fromCut, cutOfTile, inCut, inBore, covered, deckAt, banked, planted, onCross, planned, table } from '../../data/cuts.js';
+import { CUTS, toCut, fromCut, cutOfTile, inCut, inBore, covered, deckAt, banked, planted, onCross, planned, table, wallLine } from '../../data/cuts.js';
 import { Bin, vary } from './overRoad.js';
 
 // A HIGHWAY IN ITS CUT (data/cuts.js): the ground opened between two walls, the lanes laid on its floor, the avenues level
@@ -7,14 +7,15 @@ import { Bin, vary } from './overRoad.js';
 // camera go by its floor down there (stand, below).
 const LIFT = 0.12, SKIRT = 0.12; // (= ROAD_LIFT, ROAD_SKIRT)
 const PIECES = 40; // (the shader's room for them: earthView.js)
-const C = { wall: [0.235, 0.205, 0.165], wall2: [0.205, 0.178, 0.142], base: [0.15, 0.131, 0.106], stain: [0.18, 0.157, 0.125], cope: [0.33, 0.31, 0.27], inner: [0.34, 0.33, 0.305], ceil: [0.20, 0.192, 0.176], beam: [0.15, 0.142, 0.13], brick: [0.115, 0.062, 0.042], steel: [0.10, 0.125, 0.12], floor: [0.20, 0.20, 0.205], pave: [0.27, 0.262, 0.245], pipe: [0.11, 0.105, 0.10], mast: [0.33, 0.34, 0.34], bar: [0.36, 0.35, 0.325], lamp: [1, 0.93, 0.78],
+const C = { barrel: [0.5, 0.36, 0.07], wall: [0.235, 0.205, 0.165], wall2: [0.205, 0.178, 0.142], base: [0.15, 0.131, 0.106], stain: [0.18, 0.157, 0.125], cope: [0.33, 0.31, 0.27], inner: [0.34, 0.33, 0.305], ceil: [0.20, 0.192, 0.176], beam: [0.15, 0.142, 0.13], brick: [0.115, 0.062, 0.042], steel: [0.10, 0.125, 0.12], floor: [0.20, 0.20, 0.205], pave: [0.27, 0.262, 0.245], pipe: [0.11, 0.105, 0.10], mast: [0.33, 0.34, 0.34], bar: [0.36, 0.35, 0.325], lamp: [1, 0.93, 0.78],
   tower: [0.52, 0.50, 0.455], tower2: [0.47, 0.452, 0.41], rib: [0.60, 0.58, 0.535], slab: [0.55, 0.53, 0.49], rail: [0.37, 0.395, 0.40], glass: [0.035, 0.055, 0.075], glass2: [0.07, 0.10, 0.125], blind: [0.27, 0.262, 0.24], lit: [0.23, 0.15, 0.07], frame: [0.30, 0.30, 0.29], green: [0.008, 0.115, 0.052], board: [0.002, 0.018, 0.009], glint: [0.62, 0.66, 0.62], white: [0.78, 0.80, 0.78], blue: [0.01, 0.05, 0.22] };
 // (the look of California's: poured concrete in panels, a pipe rail on it, banks of ivy and dry grass)
 const CONCRETE = { slab: [0.36, 0.35, 0.325], slab2: [0.335, 0.325, 0.30], wall: [0.40, 0.385, 0.35], wall2: [0.365, 0.352, 0.322], base: [0.25, 0.24, 0.22], stain: [0.345, 0.331, 0.30], paint: [0.415, 0.40, 0.37], cope: [0.44, 0.425, 0.39], floor: [0.235, 0.23, 0.222], joint: [0.17, 0.163, 0.15], ivy: [0.042, 0.066, 0.024], ivy2: [0.062, 0.084, 0.03], dry: [0.15, 0.122, 0.068] };
 // (its colour at (s, c): ivy, or on the sunny side mostly dry grass)
 const wave = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v); return (vary(i, j) * (1 - a) + vary(i + 1, j) * a) * (1 - b) + (vary(i, j + 1) * (1 - a) + vary(i + 1, j + 1) * a) * b; };
-const soilOf = (s, c, dry) => { const n = wave(s / 9, c / 5), k = Math.max(0, Math.min(1, (wave(s / 14 + 7, c / 6 + 3) - (dry ? 0.36 : 0.66)) * 4)), f = 0.9 + 0.2 * vary(Math.floor(s * 0.7), Math.floor(c * 0.7)); return CONCRETE.ivy.map((v, i) => { const g = v + (CONCRETE.ivy2[i] - v) * n; return (g + (CONCRETE.dry[i] - g) * k) * f; }); };
+const soilOf = (s, c, dry) => { const n = wave(s / 9, c / 5), k = Math.max(0, Math.min(1, (wave(s / 14 + 7, c / 6 + 3) - (dry ? 0.36 : 0.66)) * 4)), f = 0.9 + 0.2 * wave(s * 0.6, c * 0.6); return CONCRETE.ivy.map((v, i) => { const g = v + (CONCRETE.ivy2[i] - v) * n; return (g + (CONCRETE.dry[i] - g) * k) * f; }); };
 
+const PAVED = LIFT - 0.02; // (its floor is asphalt from wall to wall, a hair under the lanes' own)
 export class RoadCuts {
   constructor(layer) { this.layer = layer; this.org = null; this.on = null; }
   get view() { return this.layer.view; }
@@ -52,7 +53,8 @@ export class RoadCuts {
     }
     const y = this.layer.streetAt(x, z, hint, f + LIFT);
     if (y === undefined) return (planned(K, s, c, false)?.[0] ?? f) + LIFT;
-    return y != null && y > f ? y : f;
+    const lie = planted(K, s, c) ? f : f + PAVED;
+    return y != null && y > lie ? y : lie;
   }
   // down in one, under the street: { y, roof }, or null
   below(x, z, y) {
@@ -123,6 +125,7 @@ export class RoadCuts {
         if (foot) feet.push([v, h]); else pos[v * 3 + 1] = h + LIFT - drop;
       }
     }
+    if (K.decks || K.bars) for (let v = 0; v < n; v++) if (rd.kind[v] === 5 && inCut(K, ...T.at(pos[v * 3], pos[v * 3 + 2]))) { rd.kind[v] = 4; rd.uv[v * 2] = 0; } // (a slip road stands on walls of concrete in there, not on a bank of grass)
     for (let v = 0; v < n; v++) { // the streets, their pavements and corners; and the corners between the lanes below
       if (taken[v]) continue;
       const x = rd.geo[v * 2] * S, z = rd.geo[v * 2 + 1] * S, [s, c] = T.at(x, z), way = Math.floor(rd.rd[v * 4]) === 0, drop = rd.drop ? rd.drop[v] : 0;
@@ -200,8 +203,10 @@ function pieces(K) {
 }
 
 function build(R, K) {
-  const B = new Bin(), G = new Bin(), N = new Bin(), solid = [], lamps = [], cal = K.look === 'concrete', Q = cal ? { ...C, ...CONCRETE } : C, V = (s, c, y) => [s, y, -c];
+  const B = new Bin(), G = new Bin(), N = new Bin(), solid = [], lamps = [], cal = K.look === 'concrete', road = new Bin(), mark = new Bin(), Q = cal ? { ...C, ...CONCRETE } : C, V = (s, c, y) => [s, y, -c];
   const leaf = (a, b, c, d, col, bin = B) => bin.leaf(a, b, c, d, col);
+  // planted ground: each corner its own colour, so the ivy goes over into dry grass without an edge
+  const sow = (dry, a, b, c, d) => { const v = B.p.length; B.leaf(a, b, c, d, Q.base); for (let i = v; i < B.p.length; i += 3) { const q = soilOf(B.p[i], -B.p[i + 2], dry); B.c[i] = q[0]; B.c[i + 1] = q[1]; B.c[i + 2] = q[2]; } };
   // a box between two points in plan, w thick; ya, yb: its foot and top at either end
   const run = (s0, c0, s1, c1, w, lo0, hi0, lo1, hi1, col, top = col, hard = false) => {
     const l = Math.hypot(s1 - s0, c1 - c0) || 1, ns = (-(c1 - c0) / l) * w / 2, nc = ((s1 - s0) / l) * w / 2;
@@ -213,26 +218,30 @@ function build(R, K) {
   };
   const box = (s0, s1, c0, c1, lo, hi, col, top = col, hard = false) => run(s0, (c0 + c1) / 2, s1, (c0 + c1) / 2, Math.abs(c1 - c0), lo, hi, lo, hi, col, top, hard);
   const floor = (s) => table(K.floor, s), lane = (s, c) => K.ways.some((W) => W.link && W.p.some((p, i) => { if (!i) return false; const a = W.p[i - 1], u = Math.max(0, Math.min(1, ((s - a[0]) * (p[0] - a[0]) + (c - a[1]) * (p[1] - a[1])) / ((p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2))); return Math.hypot(a[0] + (p[0] - a[0]) * u - s, a[1] + (p[1] - a[1]) * u - c) < 7.5 && a[2] + (p[2] - a[2]) * u > R.top(K, s, c) - 1.2; }));
+  const [m0, m1, m2, m3] = K.main, ease = (k) => k * k * (3 - 2 * k), bottom = (s, c, lanes) => { const k = m0 !== m1 && s < m1 ? (s - m0) / (m1 - m0) : m2 < K.s1 && s > m2 ? (m3 - s) / (m3 - m2) : 1, f = floor(s); return k >= 1 ? f : (lanes ? 0 : -0.1 * Math.min(1, (1 - k) * 8)) + Math.min(f, R.view.groundHeight(...fromCut(K, s, c)) ?? f) * (1 - ease(Math.max(0, k))) + f * ease(Math.max(0, k)); };
+  const wall = [-1, 1].map((side) => wallLine(K, side)), wallAt = (side, s) => table(wall[side < 0 ? 0 : 1], s);
   // where it changes: the roofs' ends are cuts of their own
   const ends = K.cover.flat(), marks = [...new Set([K.s0, K.s1, ...ends, ...(K.bore || []), ...[K.lo, K.hi, K.bank?.lo || [], K.bank?.hi || []].flatMap((t) => t.map((q) => q[0]))])].filter((v) => v >= K.s0 && v <= K.s1).sort((a, b) => a - b), S = [];
   for (let i = 1; i < marks.length; i++) { const n = Math.max(1, Math.round((marks[i] - marks[i - 1]) / 6)); for (let k = 0; k < n; k++) S.push([marks[i - 1] + ((marks[i] - marks[i - 1]) * k) / n, marks[i - 1] + ((marks[i] - marks[i - 1]) * (k + 1)) / n]); }
   S.forEach(([a, b], i) => {
     const m = (a + b) / 2, on = covered(K, m), bore = inBore(K, m), fa = floor(a), fb = floor(b), L = [table(K.lo, a), table(K.lo, b)], H = [table(K.hi, a), table(K.hi, b)];
     // the floor beside and between the lanes
-    const wide = cal ? Math.max(1, Math.round((H[0] - L[0]) / 5)) : 1;
-    for (let k = 0; k < wide; k++) { // (concrete, slab by slab, some patched; or asphalt, all of a piece)
-      const u = k / wide, v = (k + 1) / wide, n = vary(i, k), f = cal ? n < 0.12 ? 0.8 : 0.93 + 0.14 * n : 1, at = ([p, q], t) => p + (q - p) * t, A = [L[0], H[0]], Z = [L[1], H[1]];
-      B.quad(V(a, at(A, u), fa - 0.03), V(b, at(Z, u), fb - 0.03), V(b, at(Z, v), fb - 0.03), V(a, at(A, v), fa - 0.03), Q.floor.map((q) => q * f));
+    // (asphalt all of a piece, the lanes' own: no edge shows where a slip road parts from them. At the cut's two ends it
+    // goes over into the ground as the lanes do)
+    for (let k = 0; k < 8; k++) {
+      const P = [[a, k / 8, 0], [b, k / 8, 1], [b, (k + 1) / 8, 1], [a, (k + 1) / 8, 0]].map(([s, u, e]) => { const c = L[e] + (H[e] - L[e]) * u; return V(s, c, bottom(s, c) + PAVED); });
+      road.quad(...P, Q.floor);
     }
     for (const side of [-1, 1]) (() => {
-      const [ca, cb] = side < 0 ? L : H, d = -side, ya = on ? R.roof(K, a, ca) : R.edge(K, a, side) + 0.15, yb = on ? R.roof(K, b, cb) : R.edge(K, b, side) + 0.15;
+      const E = side < 0 ? L : H, sq = Math.abs(E[1] - E[0]) > 2.5 * (b - a), [ca, cb] = sq ? E : [wallAt(side, a), wallAt(side, b)], d = -side, ya = on ? R.roof(K, a, ca) : R.edge(K, a, side) + 0.15, yb = on ? R.roof(K, b, cb) : R.edge(K, b, side) + 0.15;
       if (ya < fa + 0.25 && yb < fb + 0.25) return; // (the ground has come down to the floor: the cut's end)
+      if (!sq && !on && (Math.abs(ca - E[0]) > 0.04 || Math.abs(cb - E[1]) > 0.04)) leaf(V(a, E[0] - d * 0.3, ya - 0.06), V(b, E[1] - d * 0.3, yb - 0.06), V(b, cb, yb - 0.06), V(a, ca, ya - 0.06), Q.cope); // (the wall's round corner stands a little inside the cut's own)
       const kept = (s, c) => !lane(s, c) && !(K.decks && deckAt(K, s, c - side * 0.6)), M = K.decks ? 3 : 1;
       const edge = () => { for (let k = 0; k < M; k++) { const u = k / M, v = (k + 1) / M, s0 = a + (b - a) * u, s1 = a + (b - a) * v, c0 = ca + (cb - ca) * u, c1 = ca + (cb - ca) * v; if (kept((s0 + s1) / 2, (c0 + c1) / 2)) rail(s0, c0 - d * 0.2, s1, c1 - d * 0.2, ya + (yb - ya) * u - 0.15, ya + (yb - ya) * v - 0.15, Q.cope); } };
       const wa = K.bank ? table(side < 0 ? K.bank.lo : K.bank.hi, a) : 0, wb = K.bank ? table(side < 0 ? K.bank.lo : K.bank.hi, b) : 0;
       if (wa > 0.5 || wb > 0.5) { // a planted bank: ivy, and dry grass in patches
         const n = 5, m = Math.max(1, Math.round(Math.hypot(b - a, cb - ca) / 2)), P = (u, v) => { const w = Math.max(0.05, wa + (wb - wa) * u) * v, lo = fa + (fb - fa) * u - 0.02, hi = ya + (yb - ya) * u - 0.15; return V(a + (b - a) * u, ca + (cb - ca) * u + d * w, hi + (lo - hi) * v); };
-        for (let j = 0; j < m; j++) for (let k = 0; k < n; k++) { const u = (j + 0.5) / m, q = P(u, (k + 0.5) / n); leaf(P(j / m, k / n), P((j + 1) / m, k / n), P((j + 1) / m, (k + 1) / n), P(j / m, (k + 1) / n), soilOf(q[0], -q[2], side > 0)); }
+        for (let j = 0; j < m; j++) for (let k = 0; k < n; k++) { sow(side > 0, P(j / m, k / n), P((j + 1) / m, k / n), P((j + 1) / m, (k + 1) / n), P(j / m, (k + 1) / n)); }
         edge();
         return;
       }
@@ -255,9 +264,9 @@ function build(R, K) {
       if (!cal && (on || i % 5 < 3)) for (const [h, r] of [[3.1, 0.13], [3.42, 0.09]]) run(a, ca + d * 0.33, b, cb + d * 0.33, r, fa + h, fa + h + r, fb + h, fb + h + r, C.pipe);
       if (on && i % 2) { const y = (fa + fb) / 2 + 4.1, c = (ca + cb) / 2 + d * 0.25; G.leaf(V(m - 0.7, c, y), V(m + 0.7, c, y), V(m + 0.7, c, y + 0.22), V(m - 0.7, c, y + 0.22), C.lamp); lamps.push([m, y, c + d * 0.4, 3.4, 15]); }
       if (!lane(m, (ca + cb) / 2)) { // the kerb at its foot, a gutter dark with dirt, a drain now and then
-        run(a, ca + d * 0.35, b, cb + d * 0.35, 0.7, fa - 0.1, fa + 0.26, fb - 0.1, fb + 0.26, C.bar, Q.cope);
-        leaf(V(a, ca + d * 0.7, fa - 0.02), V(b, cb + d * 0.7, fb - 0.02), V(b, cb + d * 1.5, fb - 0.02), V(a, ca + d * 1.5, fa - 0.02), Q.base);
-        if (i % 4 === 1) leaf(V(m - 0.5, (ca + cb) / 2 + d * 0.75, (fa + fb) / 2 - 0.01), V(m + 0.5, (ca + cb) / 2 + d * 0.75, (fa + fb) / 2 - 0.01), V(m + 0.5, (ca + cb) / 2 + d * 1.25, (fa + fb) / 2 - 0.01), V(m - 0.5, (ca + cb) / 2 + d * 1.25, (fa + fb) / 2 - 0.01), C.pipe);
+        run(a, ca + d * 0.35, b, cb + d * 0.35, 0.7, fa - 0.1, fa + 0.34, fb - 0.1, fb + 0.34, C.bar, Q.cope);
+        leaf(V(a, ca + d * 0.7, fa + PAVED + 0.02), V(b, cb + d * 0.7, fb + PAVED + 0.02), V(b, cb + d * 1.1, fb + PAVED + 0.02), V(a, ca + d * 1.1, fa + PAVED + 0.02), Q.base);
+        if (i % 4 === 1) leaf(V(m - 0.5, (ca + cb) / 2 + d * 0.75, (fa + fb) / 2 + PAVED + 0.03), V(m + 0.5, (ca + cb) / 2 + d * 0.75, (fa + fb) / 2 + PAVED + 0.03), V(m + 0.5, (ca + cb) / 2 + d * 1.25, (fa + fb) / 2 + PAVED + 0.03), V(m - 0.5, (ca + cb) / 2 + d * 1.25, (fa + fb) / 2 + PAVED + 0.03), C.pipe);
       }
       solid.push([m, (ca + cb) / 2 - d * (lane(m, (ca + cb) / 2) ? 0.6 : 0.25), Math.hypot(b - a, cb - ca) + 0.1, lane(m, (ca + cb) / 2) ? 1.2 : 1.9, K.decks ? Math.min(ya, yb) - (lane(m, (ca + cb) / 2) ? 2 : 0.4) : Math.max(ya, yb) - (lane(m, (ca + cb) / 2) ? 2 : 0), Math.min(fa, fb) - 1, (-Math.atan2(cb - ca, b - a) * 180) / Math.PI]);
       if (!on) edge();
@@ -307,6 +316,8 @@ function build(R, K) {
       const E = [at(i / nu, j / nv), at((i + 1) / nu, j / nv), at((i + 1) / nu, (j + 1) / nv), at(i / nu, (j + 1) / nv)];
       if (!E.some(([s, c]) => inCut(K, s, c, 0.5))) continue;
       leaf(...E.map(([s, c]) => V(s, c, tp(s, c) - 0.24)), C.pave); leaf(...E.map(([s, c]) => V(s, c, tp(s, c) - 1)), C.ceil);
+      const [mu, mv] = [(i + 0.5) / nu, (j + 0.5) / nv], [ls, lc] = at(mu, mv), ly = tp(ls, lc) - 1.03;
+      if (i % 2 === j % 2 && inCut(K, ls, lc, -1) && ly - Math.max(floor(ls), planned(K, ls, lc, true)?.[0] ?? -1e9) > 3.2) { G.leaf(V(ls - 0.7, lc - 0.11, ly), V(ls + 0.7, lc - 0.11, ly), V(ls + 0.7, lc + 0.11, ly), V(ls - 0.7, lc + 0.11, ly), C.lamp); lamps.push([ls, ly, lc, 4.2, 17]); } // (a strip of light on its underside)
       if (D.p && i % 2) { const [p, q] = [at(i / nu, j / nv), at(i / nu, (j + 1) / nv)]; run(p[0], p[1], q[0], q[1], 0.5, tp(...p) - 1.4, tp(...p) - 1, tp(...q) - 1.4, tp(...q) - 1, C.beam); }
     }
     for (let e = 0; e < 4; e++) {
@@ -314,8 +325,10 @@ function build(R, K) {
       const a = P[e], b = P[(e + 1) % 4], l = len(a, b), n = Math.max(1, Math.round(l / 3)), m = at(0.5, 0.5), nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l, w = Math.sign((m[0] - a[0]) * nx + (m[1] - a[1]) * ny);
       for (let k = 0; k < n; k++) {
         const p = mix(a, b, k / n), q = mix(a, b, (k + 1) / n), [s, c] = mix(p, q, 0.5), os = s - nx * w * 0.7, oc = c - ny * w * 0.7;
-        if (!inCut(K, os, oc) || deckAt(K, os, oc)) continue;
+        const on = inCut(K, os, oc);
+        if (deckAt(K, os, oc) || !(on || [p, q].some((v) => inCut(K, v[0] - nx * w * 0.7, v[1] - ny * w * 0.7, 0.8)))) continue;
         const yp = tp(...p), yq = tp(...q);
+        if (!on) { run(p[0], p[1], q[0], q[1], 0.45, yp - 1.45, yp + 0.02, yq - 1.45, yq + 0.02, Q.wall, Q.cope); continue; } // (its last length goes on into the wall)
         run(p[0], p[1], q[0], q[1], 0.45, yp - 1.45, yp + 0.12, yq - 1.45, yq + 0.12, Q.wall, Q.cope);
         if (D.p && !lane(s, c)) { // its pavement, in slabs
           const o = D.w - D.road - 0.1, I = (e, t) => [e[0] + nx * w * t, e[1] + ny * w * t], [a0, b0, a1, b1] = [I(p, 0), I(q, 0), I(p, o), I(q, o)], h = LIFT + 0.02;
@@ -328,7 +341,7 @@ function build(R, K) {
   }
   for (const [s0, s1, c0, c1] of K.green || []) for (let s = s0; s < s1; s += 3) for (let c = c0; c < c1; c += 3) {
     if (![[0, 0], [3, 0], [0, 3], [3, 3]].every(([p, q]) => inCut(K, s + p, c + q)) || deckAt(K, s + 1.5, c + 1.5)) continue;
-    leaf(V(s, c, floor(s) + 0.02), V(s + 3, c, floor(s + 3) + 0.02), V(s + 3, c + 3, floor(s + 3) + 0.02), V(s, c + 3, floor(s) + 0.02), soilOf(s, c, false));
+    sow(false, V(s, c, floor(s) + 0.14), V(s + 3, c, floor(s + 3) + 0.14), V(s + 3, c + 3, floor(s + 3) + 0.14), V(s, c + 3, floor(s) + 0.14));
   }
   for (const W of K.walls || []) for (let i = 1; i < W.length; i++) {
     const a = W[i - 1], b = W[i], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6));
@@ -340,7 +353,8 @@ function build(R, K) {
     for (let k = 0; k < n; k++) {
       const u = k / n, v = (k + 1) / n, a = s0 + (s1 - s0) * u, b = s0 + (s1 - s0) * v, [fa, fb] = [[a, u], [b, v]].map(([s, t]) => { if (!W.up) return floor(s); const y = [-5.5, 5.5].map((o) => planned(K, s, c(t) + o, false)?.[0]).filter((q) => q != null); return y.length ? Math.max(...y) : floor(s); });
       run(a, c(u), b, c(v), 0.6, fa - 0.1, fa + 0.3, fb - 0.1, fb + 0.3, C.bar); run(a, c(u), b, c(v), 0.3, fa + 0.3, fa + 0.92, fb + 0.3, fb + 0.92, C.bar, C.bar, true);
-      if (W.masts && Math.floor(a / W.masts) !== Math.floor((a - (s1 - s0) / n) / W.masts) && !covered(K, a, c(u)) && !covered(K, a - 6, c(u)) && !covered(K, a + 6, c(u))) { // a mast with two arms
+      if (W.masts && Math.floor(a / W.masts) !== Math.floor((a - (s1 - s0) / n) / W.masts) && !covered(K, a, c(u)) && !covered(K, a - 6, c(u)) && !covered(K, a + 6, c(u)) && !K.ways.some((O) => O.link && O.p.some((q, i) => { if (!i) return false; const e = O.p[i - 1], x = q[0] - e[0], z = q[1] - e[1], t = Math.max(0, Math.min(1, ((a - e[0]) * x + (c(u) - e[1]) * z) / (x * x + z * z))); return Math.hypot(e[0] + x * t - a, e[1] + z * t - c(u)) < 4.6; }))) { // (nor up through a slip road over it)
+        // a mast with two arms
         const q = c(u), top = fa + 10.5;
         box(a - 0.2, a + 0.2, q - 0.2, q + 0.2, fa + 0.3, fa + 1.5, C.bar); box(a - 0.1, a + 0.1, q - 0.1, q + 0.1, fa + 1.5, top, C.mast);
         for (const e of [-1, 1]) { run(a, q, a, q + e * 2.6, 0.1, top - 0.1, top, top + 0.35, top + 0.45, C.mast); box(a - 0.16, a + 0.16, Math.min(q + e * 2.4, q + e * 3.2), Math.max(q + e * 2.4, q + e * 3.2), top + 0.3, top + 0.44, C.mast);
@@ -357,21 +371,76 @@ function build(R, K) {
       solid.push([a + 0.5, c(u), 1.05, 0.72, y, fa - 0.2, 0]);
     }
   }
+  gores(R, K, mark, V, box, B, floor);
   for (const q of K.signs || []) sign(B, N, V, box, q, floor(q.s));
   for (const T of K.towers || []) tower(B, N, V, box, solid, T, (s, c) => R.top(K, s, c));
-  return { base: B.geometry(), glow: G.p.length ? G.geometry() : null, night: N.p.length ? N.geometry() : null, pool: pools(R, K, lamps, lane), solid };
+  return { base: B.geometry(), road: asphalt(road), mark: mark.p.length ? mark.geometry() : null, glow: G.p.length ? G.geometry() : null, night: N.p.length ? N.geometry() : null, pool: pools(R, K, lamps, lane, wallAt, bottom), solid };
+}
+
+// the floor's mesh in the roads' own material (osmWorker.js: no paint on it, aRd's third number)
+function asphalt(b) {
+  const g = b.geometry(), n = b.p.length / 3, of = (k, f) => { const a = new Float32Array(n * k); for (let i = 0; i < n; i++) a.set(f(i), i * k); return new THREE.BufferAttribute(a, k); };
+  g.setAttribute('uv', of(2, (i) => [0.5, (b.p[i * 3] + b.p[i * 3 + 2]) * 0.7071])); g.setAttribute('aRd', of(4, () => [0, 8, 4, 13])); g.setAttribute('aJn', of(2, () => [0, 0])); g.setAttribute('aKind', of(1, () => [0])); g.setAttribute('aMg', of(2, () => [0, 0]));
+  return g;
+}
+
+// WHERE A SLIP ROAD PARTS from the lanes: the wedge between the two hatched from where their edges part, and a row of
+// sand barrels where a wall or the ramp's own rise begins
+function gores(R, K, mark, V, box, B, floor) {
+  const hm = K.half, hl = K.half * 0.55, W3 = [1, 1, 1];
+  const near = (P, s, c) => { let b = null; for (let i = 1; i < P.length; i++) { const p = P[i - 1], q = P[i], ex = q[0] - p[0], ez = q[1] - p[1], l = Math.hypot(ex, ez), u = Math.max(0, Math.min(1, ((s - p[0]) * ex + (c - p[1]) * ez) / (l * l))), d = Math.hypot(p[0] + ex * u - s, p[1] + ez * u - c); if (!b || d < b.d) b = { d, s: p[0] + ex * u, c: p[1] + ez * u, end: (i === 1 && u === 0) || (i === P.length - 1 && u === 1) }; } return b; };
+  for (const W of K.ways) {
+    if (!W.link) continue;
+    const len = W.at[W.at.length - 1], at = (d) => { let k = 1; while (k < W.at.length - 1 && W.at[k] < d) k++; const u = (d - W.at[k - 1]) / (W.at[k] - W.at[k - 1] || 1), a = W.p[k - 1], b = W.p[k]; return [0, 1, 2].map((j) => a[j] + (b[j] - a[j]) * u); };
+    for (const M of K.mains || []) for (const dir of [1, -1]) { // (from its start, and from its end back)
+      let row = null, nose = null, was = null;
+      for (let d = 0; d <= Math.min(len, 160); d += 1) {
+        const q = at(dir > 0 ? d : len - d), n = near(M, q[0], q[1]);
+        if (n.end || !inCut(K, q[0], q[1]) || q[2] > floor(q[0]) + 0.45) { if (was) nose = was; break; }
+        const gap = n.d - hm - hl, x = (q[0] - n.s) / n.d, y = (q[1] - n.c) / n.d;
+        if (gap < 0.25) { if (d > 60 && !row) break; continue; }
+        const A = [n.s + x * (hm - 0.15), n.c + y * (hm - 0.15)], Z = [q[0] - x * (hl - 0.15), q[1] - y * (hl - 0.15)];
+        row ||= []; row.push([A, Z, gap]); was = [A, Z, gap];
+        if (gap > 4.2) { nose = was; break; }
+        // (nothing of it under a wall between them)
+        if ((K.walls || []).some((T) => near(T, (A[0] + Z[0]) / 2, (A[1] + Z[1]) / 2).d < 3)) { nose = was; break; }
+      }
+      if (!row || row.length < 3) continue;
+      const y = (p) => floor(p[0]) + LIFT + 0.02, put = (P) => mark.quad(...P.map((p) => V(p[0], p[1], y(p))), W3), mix = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+      const line = (e) => { for (let i = 1; i < row.length; i++) { const p = row[i - 1], q = row[i], w = [0.18 / (p[2] + 0.3), 0.18 / (q[2] + 0.3)], f = e ? [mix(p[1], p[0], 0), mix(q[1], q[0], 0), mix(q[1], q[0], w[1]), mix(p[1], p[0], w[0])] : [mix(p[0], p[1], 0), mix(q[0], q[1], 0), mix(q[0], q[1], w[1]), mix(p[0], p[1], w[0])]; put(f); } };
+      line(0); line(1);
+      for (let i = 3; i < row.length - 1; i += 4) { const k = Math.min(row.length - 1, i + 2), m = Math.max(0, i - 1); put([row[m][0], row[i][0], row[k][1], row[Math.max(0, k - 1)][1]]); }
+      // the edge line on its far side, whole (the road's own is dashed where two part), and the taper to it from the lanes'
+      const out = [], sgn = (d, q) => { const e = at(Math.max(0, Math.min(len, d + 1))), b = at(Math.max(0, Math.min(len, d - 1))), h = Math.hypot(e[0] - b[0], e[1] - b[1]) || 1, n = near(M, q[0], q[1]), nx = -(e[1] - b[1]) / h, ny = (e[0] - b[0]) / h; return (q[0] - n.s) * nx + (q[1] - n.c) * ny > 0 ? [nx, ny] : [-nx, -ny]; };
+      let N = null;
+      for (let d = 0; d <= Math.min(len, 70); d += 2) { const g = dir > 0 ? d : len - d, q = at(g), v = sgn(g, q); if (N && v[0] * N[0] + v[1] * N[1] < 0) { v[0] = -v[0]; v[1] = -v[1]; } N = v; if (!inCut(K, q[0], q[1]) || q[2] > floor(q[0]) + 0.45) break; out.push([q[0] + v[0] * (hl - 0.3), q[1] + v[1] * (hl - 0.3)]); }
+      if (out.length > 4) {
+        const o = out[0], n = near(M, o[0], o[1]), w = Math.hypot(o[0] - n.s, o[1] - n.c), lead = [];
+        if (w > hm + 0.5) { const t = [(o[0] - out[3][0]) / 6, (o[1] - out[3][1]) / 6]; for (let i = 1; i <= 15; i++) { const u = i / 15, p = [o[0] + t[0] * i * 2.4, o[1] + t[1] * i * 2.4], m = near(M, p[0], p[1]), r = w + (hm - 0.3 - w) * u * u * (3 - 2 * u), f = Math.hypot(p[0] - m.s, p[1] - m.c) || 1; lead.unshift([m.s + ((p[0] - m.s) / f) * r, m.c + ((p[1] - m.c) / f) * r]); } }
+        const all = [...lead, ...out], clear = (p) => inCut(K, p[0], p[1], -0.6) && !K.ways.some((O) => O !== W && O.link && near(O.p, p[0], p[1]).d < hl - 0.6) && !(K.mains || []).some((O) => near(O, p[0], p[1]).d < hm - 0.6);
+        for (let i = 1; i < all.length; i++) { const p = all[i - 1], q = all[i], h = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, x = (-(q[1] - p[1]) / h) * 0.09, z = ((q[0] - p[0]) / h) * 0.09; if (clear(p) && clear(q)) put([[p[0] - x, p[1] - z], [q[0] - x, q[1] - z], [q[0] + x, q[1] + z], [p[0] + x, p[1] + z]]); }
+      }
+      if (!nose || nose[2] < 1.2) continue;
+      const [A, Z, g] = nose, c = mix(A, Z, 0.5), l = row.length > 3 ? row[row.length - 3] : row[0], b0 = mix(l[0], l[1], 0.5), h = Math.hypot(c[0] - b0[0], c[1] - b0[1]) || 1, t = [(c[0] - b0[0]) / h, (c[1] - b0[1]) / h];
+      for (let r = 0; r < 4; r++) for (const o of r < 2 || g < 2.4 ? [0] : [-0.55, 0.55]) barrel(B, V, c[0] - t[0] * (3 - r) - t[1] * o, c[1] - t[1] * (3 - r) + t[0] * o, y(c) - 0.03);
+    }
+  }
+}
+function barrel(B, V, s, c, y) {
+  const N = 10, P = (i, r, h) => V(s + r * Math.cos((i * 2 * Math.PI) / N), c + r * Math.sin((i * 2 * Math.PI) / N), y + h);
+  for (let i = 0; i < N; i++) { B.leaf(P(i, 0.42, 0), P(i + 1, 0.42, 0), P(i + 1, 0.46, 0.85), P(i, 0.46, 0.85), C.barrel); B.leaf(P(i, 0.48, 0.85), P(i + 1, 0.48, 0.85), P(i + 1, 0.44, 0.97), P(i, 0.44, 0.97), C.bar); B.leaf(P(i, 0.44, 0.97), P(i + 1, 0.44, 0.97), P(0, 0, 1), P(0, 0, 1), C.bar); }
 }
 
 // THE LAMPS' LIGHT, AT NIGHT: one sheet that lies on the floor, the banks, the walls and the barriers, as bright at each
 // corner as the lamps make it there (by the distance and the angle; as the expressway's glow in Shibuya: expressway.js).
 // It costs one draw and no light. lamps: [s, y, c, how high it hangs, how far it reaches]
-function pools(R, K, lamps, lane) {
+function pools(R, K, lamps, lane, face, bottom) {
   const pos = [], col = [], idx = [], G = 40, near = new Map(), floor = (s) => table(K.floor, s);
   for (const l of lamps) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = (Math.floor(l[0] / G) + a) * 4096 + Math.floor(l[2] / G) + b; (near.get(k) || near.set(k, []).get(k)).push(l); }
   const lit = (s, y, c, ns, ny, nc) => { let t = 0; for (const l of near.get(Math.floor(s / G) * 4096 + Math.floor(c / G)) || []) { const a = l[0] - s, h = l[1] - y, b = l[2] - c, r = Math.hypot(a, h, b); if (r > l[4] || h < 0) continue; const f = (a * ns + h * ny + b * nc) / r; if (f > 0) t += f * Math.min(1, l[3] / r) ** 2 * (1 - (r / l[4]) ** 4); } return t; };
   // P: rows of corners [s, y, c] or null, n: the way they face, k: how strongly it shows
   const sheet = (P, n, k, flat) => {
-    const m = P[0].length, at = P.map((row) => row.map((p) => { if (!p) return null; const t = Math.min(1, lit(...p, ...n) ** 1.15 * k); return [p, t, -1]; }));
+    const m = P[0].length, at = P.map((row, i) => row.map((p, j) => { if (!p) return null; const t = P[i - 1]?.[j] === 0 || P[i + 1]?.[j] === 0 || row[j - 1] === 0 || row[j + 1] === 0 ? 0 : (flat ? Math.max(0, Math.min(1, (p[1] - floor(p[0]) - 5) / -2)) : 1) * Math.min(1, lit(...p, ...n) ** 1.15 * k); return [p, t, -1]; }));
     const put = (q) => { if (q[2] < 0) { q[2] = pos.length / 3; pos.push(q[0][0], q[0][1], -q[0][2]); col.push(1, 1, 1, q[1]); } return q[2]; };
     for (let i = 0; i + 1 < at.length; i++) for (let j = 0; j + 1 < m; j++) {
       const Q = [at[i][j], at[i][j + 1], at[i + 1][j + 1], at[i + 1][j]];
@@ -387,15 +456,16 @@ function pools(R, K, lamps, lane) {
       const q = Math.max(a, Math.min(b, c));
       if (Math.abs(q - c) > 2.2) { row.push(null); continue; }
       const w = planned(K, s, q, true, undefined);
-      if (w?.[2] && w[1] > 0.02 && w[1] < 0.98) { row.push(null); continue; }
-      const bed = R.bed(K, s, q) + (banked(K, s, q) > 0.01 ? 0.03 : LIFT), y = w?.[2] && w[1] > 0.5 ? w[0] + LIFT : bed;
+      if (w?.[2] && w[1] > 0.02 && w[1] < 0.98) { row.push(0); continue; } // (0: it fades out towards there)
+      const bed = banked(K, s, q) > 0.01 ? R.bed(K, s, q) + 0.03 : bottom(s, q, true) + LIFT; let y = w?.[2] && w[1] > 0.5 ? w[0] + LIFT : bed;
+      for (const e of [-2.2, 2.2]) { const o = planned(K, s, q + e, true, undefined); if (o?.[2] && o[1] > 0.5 && o[0] + LIFT > y && o[0] + LIFT - y < 1.5) y = o[0] + LIFT; } // (over a slip road's edge as well, which cut through it in dark triangles)
       row.push([s, (bed - y > 0 && bed - y < 1.5 ? bed : y) + 0.05, q]); // (a slip road beside the lanes, a little lower: the lanes' own height)
     }
     rows.push(row);
   }
   sheet(rows, [0, 1, 0], 1, 2);
   for (const side of [-1, 1]) for (let i = 0; i < n; i++) {
-    const P = [i, i + 1].map((k) => { const s = Math.max(K.s0 + 0.1, Math.min(K.s1 - 0.1, K.s0 + k * DS)), c = table(side < 0 ? K.lo : K.hi, s), y = covered(K, s, c) ? R.roof(K, s, c) : R.edge(K, s, side) - 0.3; return { s, c, y }; }), m = (P[0].s + P[1].s) / 2, c = (P[0].c + P[1].c) / 2;
+    const P = [i, i + 1].map((k) => { const s = Math.max(K.s0 + 0.1, Math.min(K.s1 - 0.1, K.s0 + k * DS)), c = face(side, s), y = covered(K, s, c) ? R.roof(K, s, c) : R.edge(K, s, side) - 0.3; return { s, c, y }; }), m = (P[0].s + P[1].s) / 2, c = (P[0].c + P[1].c) / 2;
     if (Math.abs(P[0].c - P[1].c) > 12 || lane(m, c) || (K.bank && table(side < 0 ? K.bank.lo : K.bank.hi, m) > 0.5) || P.some((p) => p.y < floor(p.s) + 0.8)) continue;
     const l = Math.hypot(P[1].s - P[0].s, P[1].c - P[0].c), ns = (side * (P[1].c - P[0].c)) / l, nc = (-side * (P[1].s - P[0].s)) / l;
     sheet(P.map((p) => [0, 0.2, 0.4, 0.7, 1].map((u) => { const f = floor(p.s) + 0.3; return [p.s + ns * 0.08, f + (p.y - f) * u, p.c + nc * 0.08]; })), [ns, 0, nc], 1.8);

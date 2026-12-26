@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { plateauAt } from '../../data/plateau.js';
 import { loadKitFile } from './streetKit.js';
-import { glowMaterial, poolMaterial, wireMaterial } from './osmShaders.js';
+import { glowMaterial, groundMarkMaterial, poolMaterial, roadMaterial, wireMaterial } from './osmShaders.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { gateTower } from './overRoad.js';
 
@@ -116,7 +116,7 @@ export class Landmarks {
     it.mat.emissive.set(it.L.flood ?? 0xffffff);
     it.mat.emissiveIntensity = 0;
     if (A.screen && !this.feed) this.feed = new ScreenFeed();
-    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['night', this.glow], ['pool', this.pool ||= poolMaterial(this.U)], ['screen', this.feed?.mat]]) {
+    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['night', this.glow], ['road', A.road && (this.floor ||= roadMaterial(this.U, this.ramp, true))], ['mark', A.mark && (this.paint ||= groundMarkMaterial(this.U, this.ramp, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, emissive: 0xffe2bc, emissiveIntensity: 0 }, 'plt-mark'))], ['pool', this.pool ||= poolMaterial(this.U)], ['screen', this.feed?.mat]]) {
       if (!A[k]) continue;
       const m = new THREE.Mesh(it.L.drape ? A[k].clone() : A[k], mat);
       m.castShadow = k === 'base' && !it.L.skin; // (a skin's building casts the shadow already)
@@ -124,6 +124,8 @@ export class Landmarks {
       m.frustumCulled = false; // (the shader bends it with the Earth's curve: its own bounds don't know that)
       g.add(m);
       if (k === 'night') it.night = m; // (light that is off by day: roadCut.js)
+      if (k === 'road') { m.name = 'cut-floor'; m.renderOrder = 1; }
+      if (k === 'mark') { m.name = 'cut-mark'; m.renderOrder = 2; }
       if (k === 'pool') { it.pool = m; m.renderOrder = 4; }
     }
     // parts too fine to draw from afar (a suspension bridge's hangers break up into dots): <id>_near is drawn close
@@ -277,6 +279,7 @@ export class Landmarks {
     }
     if (screens && this.feed) this.feed.update(dt, hour);
     this.glow.emissiveIntensity = 0.25 + 2.2 * night;
-    if (this.pool) this.pool.opacity = 0.24 * night;
+    if (this.pool) this.pool.opacity = 0.15 * night;
+    if (this.paint) this.paint.emissiveIntensity = 0.16 * night;
   }
 }

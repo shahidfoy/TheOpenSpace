@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format follows
 - At night the lamps in both cuts light the road and the walls beside it, where it was nearly black. In New York the ground
   between the lanes is one even surface, and in Los Angeles the bridges' kerbs line up with their streets.
 - A ramp by Amsterdam Avenue in New York no longer has a step across it, and traffic no longer hops there.
+- Los Angeles: the exit to Los Angeles Street is a road of its own, with its lanes and edge lines, hatching and sand barrels
+  where it parts from the freeway. It used to lie buried under a bare floor. The wall beside it runs in one smooth line up
+  to the bridge, and lamps hang under the wide bridges. The other ramps in both cuts are built the same way.
 
 ## [0.30.0] - 2026-12-25
 
