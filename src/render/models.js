@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { guestLight } from './guestLights.js';
 import { glowSprite } from './shaders.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { instance, instanceChild, anchors, part, skinned } from './assets.js';
@@ -172,7 +173,7 @@ export function makeSkiff() {
   addShipFX(g, a);
   g.userData.muzzle = a.nose;
   paintShip(g);
-  const l = new THREE.PointLight(0xffc890, 3, 12, 2);
+  const l = guestLight(0xffc890, 3, 12, 2);
   l.position.set(0, 0.6, 4.4);
   g.add(l);
   return g;
@@ -285,7 +286,7 @@ function makeSuitFrame() {
   g.userData.drive = () => {
     for (const d of drv) d.bone.quaternion.copy(d.rwInv).multiply(_qe.setFromEuler(d.proxy.rotation)).multiply(d.rw).premultiply(d.rest);
   };
-  const l = new THREE.PointLight(0x9fd4ff, 0.5, 3, 2); // thruster glow on the legs, clear of the back
+  const l = guestLight(0x9fd4ff, 0.5, 3, 2); // thruster glow on the legs, clear of the back
   l.position.set(0, -0.6, -1.2);
   g.add(l);
   return g;
@@ -320,7 +321,7 @@ function makeVesper() {
   g.userData.size = hip;
   g.userData.parts = Object.fromEntries(['torso', 'head', 'arm_L', 'arm_R', 'forearm_L', 'forearm_R', 'thigh_L', 'thigh_R', 'shin_L', 'shin_R', 'foot_L', 'foot_R', 'booster_L', 'booster_R']
     .map((n) => [n, part(m, n)]));
-  const l = new THREE.PointLight(0x9fd4ff, 0.5, 3, 2); // thruster glow on the legs, clear of the pack
+  const l = guestLight(0x9fd4ff, 0.5, 3, 2); // thruster glow on the legs, clear of the pack
   l.position.set(0, -0.6, -1.2);
   g.add(l);
   return g;
@@ -635,7 +636,7 @@ export function makeStation(L, bodyId, docked = []) {
   const tip = mesh(new THREE.SphereGeometry(0.22, 8, 6), MAT.red.clone(), 0, 12.6, 0);
   anim.blink.push(tip);
   g.add(tip);
-  const flood = new THREE.PointLight(0xffd6a0, 30, 40, 2);
+  const flood = guestLight(0xffd6a0, 30, 40, 2);
   flood.position.set(0, -2, 9);
   g.add(flood);
 
@@ -676,7 +677,7 @@ export function makeStation(L, bodyId, docked = []) {
     g.add(strut(hub, new THREE.Vector3(9, -3, 7), 0.28, MAT.hullDark));
     g.add(cylY(2.3, 2.5, 1, 24, MAT.hull, 9, -3.6, 7));
     g.add(mesh(new THREE.SphereGeometry(2.2, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), MAT.glass, 9, -3.1, 7));
-    const inner = new THREE.PointLight(0x9fe6ff, 8, 8, 2);
+    const inner = guestLight(0x9fe6ff, 8, 8, 2);
     inner.position.set(9, -2.4, 7);
     g.add(inner);
     const dish = mesh(new THREE.SphereGeometry(1.4, 20, 8, 0, Math.PI * 2, 0, 0.9), MAT.hullLight, 9, 0.4, 7);
@@ -715,7 +716,7 @@ export function makeStation(L, bodyId, docked = []) {
     g.add(box(7, 0.3, 0.3, MAT.hullDark, 0, y + 3, -8));
     g.add(box(7, 0.3, 0.3, MAT.hullDark, 0, y + 3, 8));
     for (const z of [-8, 8]) g.add(box(0.25, 0.25, 0.25, MAT.amber, 3.4, y + 3.2, z));
-    const yl = new THREE.PointLight(0xffc070, 25, 26, 2);
+    const yl = guestLight(0xffc070, 25, 26, 2);
     yl.position.set(0, y + 4, 0);
     g.add(yl);
     if (docked.includes('hauler') || !docked.length) {

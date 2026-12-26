@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { guestLight } from '../guestLights.js';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { JOINTS } from './swordAnim.js';
@@ -120,7 +121,7 @@ function makeLaserSword(M, bladeHex = 0x38d4ff) {
   const sheathMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(bladeHex).multiplyScalar(2.2), toneMapped: false, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const sheath = blade(0.075, 0.022, sheathMat);
   sheath.scale.set(1, 1, 1.03);
-  const light = new THREE.PointLight(new THREE.Color(bladeHex).lerp(new THREE.Color(0xffffff), 0.3), 0, 16, 2);
+  const light = guestLight(new THREE.Color(bladeHex).lerp(new THREE.Color(0xffffff), 0.3), 0, 16, 2);
   light.position.set(0, 0, 0.75);
   g.add(light);
   g.userData = { base: new THREE.Vector3(0, 0, 0.26), tip: new THREE.Vector3(0, 0.01, 0.2 + L), length: L + 0.2, core, sheath, light, sheathMat };

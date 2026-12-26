@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { guestLight } from '../guestLights.js';
 import { S, makeThruster } from './mechRig.js';
 import { MOVES } from './swordAnim.js';
 import { applyLivery, loadLivery } from './livery.js';
@@ -237,7 +238,7 @@ export class SkinnedMechBody {
     }
 
     // blade light: always in the scene (toggling lights recompiles every material), dimmed when idle
-    this.light = new THREE.PointLight(0x9fe4ff, 0, 26, 2);
+    this.light = guestLight(0x9fe4ff, 0, 26, 2);
     (this.grip || model).add(this.light);
 
     // energy saber: hide the modelled blade (and on the suit, whose frame material is the sword's alone, its hilt)

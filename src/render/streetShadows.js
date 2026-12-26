@@ -13,7 +13,8 @@ const SPAN = 220, DEEP = 1399, K = 6; // (m across, m along the sun's way, wide 
 const TWO = /* glsl */ `
 		float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
 			float s = 1.0;
-			if ( shadowRadius < 0.0 ) {
+			if ( shadowIntensity <= 0.0 ) s = 1.0; // (under cloud and at night: earthView.shade)
+			else if ( shadowRadius < 0.0 ) {
 				vec3 c = shadowCoord.xyz, span = vec3( ${SPAN.toFixed(1)}, ${SPAN.toFixed(1)}, ${DEEP.toFixed(1)} );
 				vec3 n = cross( dFdx( c * span ), dFdy( c * span ) );
 				float edge = max( abs( c.x - 0.5 ), abs( c.y - 0.5 ) ) * 2.0, wide = smoothstep( 0.88, 0.98, edge * ${K.toFixed(1)} );
@@ -143,7 +144,7 @@ export class GroundShade {
     const M = this.mesh;
     M.visible = on; M.count = 0;
     if (!on) return;
-    const sun = view.sun.castShadow, man = sun ? 0.3 : 0.62, car = sun ? 0.75 : 0.85, W = view.walk, D = view.drive, L = view.life;
+    const sun = view.sunCasts, man = sun ? 0.3 : 0.62, car = sun ? 0.75 : 0.85, W = view.walk, D = view.drive, L = view.life;
     const person = (p, yaw, y, k) => this.put(p.x, y + 0.03, p.z, _q.setFromAxisAngle(_up, yaw), 0.95, 0.8, 1 + man * k);
     if (W.active && W.ctrl) { // (it stays on the ground when he jumps, and pales as he rises)
       const p = W.ctrl.pos, y = view.standAtXZ?.(p.x, p.z, p.y) ?? p.y, up = p.y - y;
