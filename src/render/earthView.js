@@ -98,6 +98,17 @@ function tileXY(lat, lon, z) {
   const n = 2 ** z, l = THREE.MathUtils.clamp(lat, -85, 85) * D2R;
   return [((lon + 180) / 360) * n, ((1 - Math.log(Math.tan(l) + 1 / Math.cos(l)) / Math.PI) / 2) * n];
 }
+// the tile with the finest heights over a point given in zoom 14's tiles
+function finest([fx, fy]) {
+  const x = Math.floor(fx) % 16384, y = Math.floor(fy), q = y * 16384 + x;
+  let t = FINEST.get(q);
+  if (t === undefined) {
+    t = null;
+    for (let z = 14; z >= 1 && !t; z--) { const c = CACHE.get(`${z}/${x >> (14 - z)}/${y >> (14 - z)}`); if (c?.h) t = c; }
+    FINEST.set(q, t);
+  }
+  return t;
+}
 // great-circle distance (m) and initial bearing (rad, clockwise from north)
 export function gc(lat1, lon1, lat2, lon2) {
   const p1 = lat1 * D2R, p2 = lat2 * D2R, dl = (lon2 - lon1) * D2R;
@@ -122,6 +133,9 @@ function unproject(o, x, z) {
 
 // ---------------------------------------------------------------- tile data (cached, shared)
 const CACHE = new Map();
+// (which tile holds the finest heights over each cell of zoom 14, until any comes or goes: asked some millions of times
+// while a city is built, and each time every zoom was looked up by name)
+let FINEST = new Map();
 const queue = [];
 let inflight = 0;
 function tileData(z, x, y) {
@@ -312,7 +326,7 @@ async function loadTile(t) {
     tex.needsUpdate = true;
     t.tex = tex;
   }).catch(() => {});
-  const dem = tileGround(tz, t.x >> (t.z - tz), t.y >> (t.z - tz)).then((h) => { t.h = h; }).catch(() => {});
+  const dem = tileGround(tz, t.x >> (t.z - tz), t.y >> (t.z - tz)).then((h) => { t.h = h; FINEST = new Map(); }).catch(() => {});
   await Promise.all([img, dem]);
   t.loaded = true;
   t.version = (t.version || 0) + 1;
@@ -331,6 +345,7 @@ function pump() {
   if (CACHE.size > most) {
     const old = [...CACHE.values()].filter((t) => !t.wanted && t.loaded).sort((a, b) => a.used - b.used);
     for (const t of old.slice(0, CACHE.size - most + 40)) { t.tex?.dispose(); CACHE.delete(t.key); }
+    FINEST = new Map();
   }
 }
 
@@ -1245,11 +1260,7 @@ export class EarthView {
 
   // zoom of the finest terrain tile with heights under (lat, lon), or -1
   heightZoom(lat, lon) {
-    for (let z = 14; z >= 1; z--) {
-      const [fx, fy] = tileXY(lat, lon, z);
-      if (CACHE.get(`${z}/${Math.floor(fx) % 2 ** z}/${Math.floor(fy)}`)?.h) return z;
-    }
-    return -1;
+    return finest(tileXY(lat, lon, 14))?.z ?? -1;
   }
 
   // Ground height under (lat, lon) from the finest loaded tile.
@@ -1319,10 +1330,11 @@ export class EarthView {
   terrainHeight(lat = this.info.lat, lon = this.info.lon, raw = false) {
     // (from the finest there is, as heightZoom counts it, not from the level drawn at your height: a street laid while you
     // were high up took the coarse ground's heights and was marked as laid on the finest, and stayed metres off it)
-    for (let z = 14; z >= 1; z--) {
-      const [fx, fy] = tileXY(lat, lon, z);
-      const t = CACHE.get(`${z}/${Math.floor(fx) % 2 ** z}/${Math.floor(fy)}`);
-      if (!t?.h) continue;
+    let at = tileXY(lat, lon, 14);
+    const t = finest(at);
+    if (t) {
+      if (t.z !== 14) at = tileXY(lat, lon, t.z);
+      const [fx, fy] = at;
       const u = (fx % 1) * SEG, v = (fy % 1) * SEG;
       const i = Math.min(SEG - 1, Math.floor(u)), j = Math.min(SEG - 1, Math.floor(v)), a = u - i, b = v - j;
       if (!raw && t.shore) {

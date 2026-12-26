@@ -13,6 +13,7 @@ import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
+import { letGo, noted } from '../uploads.js';
 import { wetAt } from './waterMask.js';
 import { gpuOnlyAll, lean, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
@@ -67,6 +68,7 @@ const WHOLE_FAR = 1200; // a tile whose edge is farther than this (m) is drawn w
 const SHOW_AGL = 9000; // only near the ground
 const NEAR_AGL = 2500; // below this, a 5 x 5 ring instead of 3 x 3
 const MAX_INFLIGHT = 6;
+const CLOSE = 450, PATIENCE = 25000; // the loading screen waits for the tiles this near (m), and for the others round you only so long (ms)
 const CIRC = 2 * Math.PI * 6371000; // (the same Earth as the projection's, earthView.js R: with the WGS84 radius every tile came out 0.11% too big, 2 m over its neighbour at the far edge)
 
 // (or a street through a building: both have something for railways.js to open in the buildings)
@@ -500,9 +502,10 @@ export class OsmLayer {
       want.add(key);
       if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) near.add(key);
       let t = this.tiles.get(key);
+      const edge = Math.hypot(Math.max(0, Math.abs(fx - (cx + dx + 0.5)) - 0.5), Math.max(0, Math.abs(fy - (y + 0.5)) - 0.5)) * this.tileSize(y);
       if (!t) { t = { key, x, y, state: 'new', mesh: null, origin: null, hz: -1 }; this.tiles.set(key, t); }
-      t.used = performance.now(); t.ring = Math.hypot(dx, dy);
-      if (t.state === 'new' || (t.state === 'error' && performance.now() > t.retryAt)) queue.push({ t, d: Math.hypot(dx, dy) });
+      t.used = performance.now(); t.ring = Math.hypot(dx, dy); t.edge = edge; // (metres from you to the nearest of it)
+      if (t.state === 'new' || (t.state === 'error' && performance.now() > t.retryAt)) queue.push({ t, d: edge + t.ring });
     }
     queue.sort((a, b) => a.d - b.d);
     for (const { t } of queue) {
@@ -520,10 +523,12 @@ export class OsmLayer {
     const here = this.tiles.get(`${((cx % N) + N) % N}/${cy}`);
     this.hereIn = !!here?.mesh || here?.state === 'empty' || here?.state === 'error'; // (a walking drop waits for this: a neighbour tile in first set you down in a street of its own)
     this.filling = !!this.view.loading || !here?.mesh;
-    this.runBuild(this.share(this.view.loading ? 90 : this.filling ? 12 : 5));
+    if (!this.view.loading) this.since = 0; else this.since ||= performance.now();
+    // (a tile across the city gives way to what still has to be set out round you)
+    this.runBuild(this.share(this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : 5));
     let built = !!this.building;
     this.turn = (this.turn || 0) + 1;
-    for (const key of [...want].sort((a, b) => this.tiles.get(a).ring - this.tiles.get(b).ring)) {
+    for (const key of [...want].sort((a, b) => { const p = this.tiles.get(a), q = this.tiles.get(b); return p.edge - q.edge || p.ring - q.ring; })) {
       const t = this.tiles.get(key);
       if (t.state !== 'ready' && t.state !== 'built' && !t.mesh) continue; // (a slim tile being fetched again keeps its mesh, placed)
       const canBuild = t.state === 'ready' || t.state === 'built';
@@ -600,7 +605,7 @@ export class OsmLayer {
             else if (kc.mesh) kc.mesh.visible = false;
           }
           if (near && !t.props && !propsBuilt && !t.cutWait) { propsBuilt = true; this.runProps(t, this.share(this.view.loading ? 90 : 5)); }
-          if (near) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
+          if (near && t.edge < CLOSE) { propsWant++; if (t.props) propsHave++; } // (for the drop's loading screen: loadState)
           if (t.props) {
             const cells = near && (moved || !t.props.visible || t.cellsOf !== t.props);
             t.props.visible = near;
@@ -641,6 +646,7 @@ export class OsmLayer {
     }
     Object.assign(this.info, { tiles: nt, buildings: nb, loading });
     const st = this.cities.update(info, camPos); // (the loading screen waits for these too)
+    this.propsLeft = propsWant > propsHave;
     this.propsWant = propsWant + st.want; this.propsHave = propsHave + st.have;
     this.updateSigns(dt, camPos, info.agl);
   }
@@ -652,7 +658,7 @@ export class OsmLayer {
     t.slim = true;
     t.mesh.traverse((o) => {
       if (!o.isMesh || !(o.material === this.wallMat || o.material?.[0] === this.roadMat)) return; // (not a station's name boards, which share one box)
-      for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && k !== 'aKind' && a.array) { a.onUpload(freeArray); a.needsUpdate = true; } // (sent once more, then let go)
+      for (const [k, a] of Object.entries(o.geometry.attributes)) if (k !== 'position' && k !== 'aKind' && a.array) letGo(a);
     });
     const { b, rd } = t.data;
     // (and what only a rebuild would want: a tile let go like this is fetched afresh for that)
@@ -954,12 +960,14 @@ export class OsmLayer {
     const props = this.propsWant ? this.propsHave / this.propsWant : 0;
     for (const key of this.wantNear || []) {
       const t = this.tiles.get(key);
+      if (t?.edge > CLOSE && this.since && performance.now() - this.since > PATIENCE) continue; // (it comes in while you play)
       n++;
       if (!t) continue;
       if (t.state === 'error' || t.state === 'empty') { data++; built++; continue; }
       if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
       // (not one still standing on ground that has changed since, or on coarser ground than has come in)
-      if (t.mesh && t.hz >= Math.min(14, this.view.heightZoom(latOfRow(t.y + 0.5), lonOfCol(t.x + 0.5)))) built++;
+      // (one further off that only waits to be matched to its neighbour's bridges will do)
+      if (t.mesh && ((t.hz < 0 && t.edge > CLOSE) || t.hz >= Math.min(14, this.view.heightZoom(latOfRow(t.y + 0.5), lonOfCol(t.x + 0.5))))) built++;
     }
     // props: the share of the tiles round you with their street furniture, plants and shop fronts in, and of the
     // kerb kit's cells round you (nothing to build until you're down, below 700 m); kit: the street kit's models are in
@@ -2004,6 +2012,7 @@ export class OsmLayer {
     if (t.data?.rd?.placed) this.agree(t);
     if (hasRail(t)) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
     t.props = null; // built when you come near (buildProps)
+    g.traverse((o) => { if (o.isMesh) for (const a of Object.values(o.geometry.attributes)) if (a.isBufferAttribute && !Object.hasOwn(a, 'onUploadCallback')) a.onUpload(noted); }); // (for slim)
     t.mesh = g;
     t.hz = this.building?.t === t && this.building.stale ? -1 : hz; // (the ground changed under it meanwhile: once more: plateau.js)
     t.state = 'built';

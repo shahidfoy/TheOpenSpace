@@ -222,6 +222,8 @@ class DropLoader {
     this.move('.dl-fog', at((u) => ({ opacity: smooth(0.72, 1, u) })), { duration });
   }
 
+  // is a picture over all of the screen, and will be for a while yet?
+  get covers() { return this.active && !!this.on && performance.now() > this.sceneAt + 1600 && !this.closing; }
   // per frame, while active (the Earth view runs under it on idle input)
   update(dt, app) {
     if (!this.active) return;
@@ -246,7 +248,8 @@ class DropLoader {
     const st = E.loadState();
     const k = whole(st.items);
     this.shown = Math.max(this.shown, this.shown + (k - this.shown) * Math.min(1, real * 5)); // (never back)
-    const ready = st.ready, first = waited(st.items), was = st.items.find(([n]) => n === this.partIs);
+    const ready = st.ready; this.closing = ready;
+    const first = waited(st.items), was = st.items.find(([n]) => n === this.partIs);
     // (a finer tile that comes in late doesn't take it back a step: it goes on naming the later part)
     const part = first && was && rank(first[0]) < rank(was[0]) ? was : first, at = Math.min(this.shown, ready ? 1 : 0.99);
     el.querySelector('.dl-pct').textContent = `${Math.floor(at * 100 + 0.4)}%`;
@@ -260,6 +263,8 @@ class DropLoader {
       // compile what's on screen under the curtain, let it run a moment (textures up, shadows and the crowd
       // settled), then lift it
       // (nothing in view still waiting for its shader: patient.js. The curtain is never held for long by one that won't come)
+      // (and the game's own display painted once over the picture, too faint to be seen: rehearse)
+      this.under(true);
       if (app.shaders.missing > 0 && (this.warm += real) < 25) { this.settle = 0; return; }
       if ((this.settle += dt) >= SETTLE_S) this.lift();
     }
@@ -268,6 +273,7 @@ class DropLoader {
   lift() {
     if (!this.active) return;
     this.active = false;
+    this.under(false);
     const el = this.el;
     el.classList.add('out');
     if (reduced()) { el.classList.add('quick'); setTimeout(() => { if (!this.active) el.hidden = true; }, 130); return; }
@@ -311,6 +317,12 @@ class DropLoader {
   // The browser's own painter makes shaders too, the first time it paints a new kind of thing, and everything sent to
   // the GPU waits behind it: a second or two, on a first visit, just as the picture tore and the street stood there. So the
   // tear and the card with the place's name are painted once while the picture is still coming, too faint to be seen
+  under(on) {
+    const ui = document.getElementById('ui');
+    if (!ui || on === !!this.faint || (on && this.shownUi)) return;
+    this.faint = on; if (!on) this.shownUi = true; // (once is enough)
+    for (const [k, v] of [['z-index', '9001'], ['opacity', '0.004'], ['pointer-events', 'none']]) if (on) ui.style.setProperty(k, v); else ui.style.removeProperty(k);
+  }
   rehearse() {
     if (this.rehearsed || reduced()) return;
     this.rehearsed = true;

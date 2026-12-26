@@ -386,7 +386,7 @@ async function boot() {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); app.save(); });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
-  let last = performance.now(), tickAcc = 0, saveAcc = 0, guestsOn = false;
+  let last = performance.now(), tickAcc = 0, saveAcc = 0, guestsOn = false, skip = 0;
   function frame(now) {
     requestAnimationFrame(frame);
     const began = performance.now();
@@ -428,7 +428,7 @@ async function boot() {
     } else view.update(dt, app.input);
 
     dropLoader.update(dt, app);
-    const q = QUALITY[app.quality], unseen = title.active && title.hold; // (the start menu's still covers everything)
+    const q = QUALITY[app.quality], unseen = (title.active && title.hold) || (dropLoader.covers && (skip = (skip + 1) % 4) !== 0); // (the start menu's still covers everything; and under a loading picture one frame in four is enough to send things to the GPU)
     // the photo is drawn at 2x (at least) whatever the adaptive resolution is doing: the world is frozen, one slow frame is fine
     const shotPr = photo.active && photo.shoot ? pr : 0;
     if (shotPr) { pr = Math.min(3, Math.max(2, devicePixelRatio), 4096 / innerWidth); applySize(); }

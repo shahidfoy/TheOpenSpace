@@ -10,7 +10,7 @@ import { GinzaStation } from './ginzaStation.js';
 import { onJr } from '../../data/shibuyaRail.js';
 import { roofKit } from './roofKit.js';
 import { cellMeshes, joinCells } from './meshCells.js';
-import { gpuOnly, gpuOnlyAll, packedNormals } from '../lean.js';
+import { bounds, gpuOnly, gpuOnlyAll, packedNormals } from '../lean.js';
 import { loadKitFile, streetKit } from './streetKit.js';
 import { Builder } from '../veg/foliage.js';
 import { vegKit, loadVeg } from './vegetation.js';
@@ -683,7 +683,7 @@ export class Plateau {
         if (keep.length < I.length) M.idx = Uint32Array.from(keep);
       }
       geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
-      geo.computeBoundingSphere();
+      bounds(geo);
       if (M.kind === 'struct') this.structure(z, M, geo);
       if (z.express && M.kind === 'prop') { // (the survey's bare sign boards and posts up on the expressway: it has its own)
         const P = M.pos, I = M.idx, keep = [];

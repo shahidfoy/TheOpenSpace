@@ -8,6 +8,10 @@ const jobs = new WeakMap(); // the numbers being sent → their job
 const freeing = function () { const j = jobs.get(this.array); if (j && !j.done) this.late = j; this.array = null; };
 // (for an attribute's onUpload: let go of its array once it has been handed over)
 export const freeArray = freeing;
+// The same for one that may be there already: `noted` as its onUpload remembers that it went, and `letGo` later frees it at
+// once, or as it goes. (Marked as changed only to hear of it, all of it was sent a second time: 40 MB a tile)
+export const noted = function () { this.sent = true; };
+export const letGo = (a) => { if (a.sent) freeing.call(a); else a.onUpload(freeing); };
 
 export function uploads(renderer) {
   const gl = renderer.getContext(), data = gl.bufferData.bind(gl), sub = gl.bufferSubData.bind(gl), bind = gl.bindBuffer.bind(gl), drop = gl.deleteBuffer.bind(gl);

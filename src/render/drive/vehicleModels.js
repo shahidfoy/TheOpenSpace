@@ -1,11 +1,9 @@
 import { fitTextures, lean } from '../lean.js';
 import * as THREE from 'three';
-import { weld } from '../osm/kitTiers.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MeshoptSimplifier } from 'meshoptimizer';
 import { propMaterial, glossyMaterial } from '../osm/osmShaders.js';
 import { drawPano, carPaintMaterial, carTexMaterial, carGlassMaterial, carFarMaterial, carLampMaterial, carDriverMaterial, setDriverSheet, FAR_GLASS } from '../osm/shading/gloss.js';
 import { boatModel, setBoatLook } from '../water/boats.js';
@@ -755,8 +753,6 @@ function kitInstance(T, spec, hq = null) {
 // (each textured part in its texture's average colour), wheels baked in, with only its paint (the car's own colour)
 // and its lamps (which light up at night) still apart. rig.lod(far) switches.
 const avgCols = new WeakMap();
-let simplifyReady = false;
-MeshoptSimplifier.ready.then(() => { simplifyReady = true; });
 function avgColor(mat) {
   if (avgCols.has(mat)) return avgCols.get(mat);
   const c = mat.color ? mat.color.clone() : new THREE.Color(1, 1, 1), img = mat.map?.image;
@@ -775,24 +771,39 @@ function avgColor(mat) {
 }
 // a car's shape, or one part of it, for the distance: a tenth of it or so, nowhere more than 3 cm out, its colours in place.
 // (Cutting it by whole seams only had stopped at 49,000 triangles for some cars, in a street where they are 30 pixels long)
-const plain = new WeakMap();
-function plainCar(geo) {
-  if (!simplifyReady || geo.attributes.position.count < 900) return geo;
-  let out = plain.get(geo);
-  if (out) return out;
-  out = geo;
-  try {
-    const w = weld(geo), P = w.geo.attributes, n = P.position.count, A = new Float32Array(n * 6), pos = Float32Array.from({ length: n * 3 }, (_, i) => P.position.getComponent(Math.floor(i / 3), i % 3));
-    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { if (P.normal) A[i * 6 + k] = P.normal.getComponent(i, k); if (P.color) A[i * 6 + 3 + k] = P.color.getComponent(i, k); }
-    let I = w.index;
-    for (const e of [0.012, 0.03]) { // (as little as does it)
-      [I] = MeshoptSimplifier.simplifyWithAttributes(I, pos, 3, A, 6, [0.01, 0.01, 0.01, 0.03, 0.03, 0.03], null, Math.min(I.length, 9000), e, ['ErrorAbsolute', 'Prune', 'Permissive']);
-      if (I.length <= 12000) break;
-    }
-    if (I.length < w.index.length * 0.8) { out = w.geo; out.setIndex(new THREE.BufferAttribute(n > 65535 ? I : Uint16Array.from(I), 1)); }
-  } catch (e) { console.warn('far car', e); }
-  plain.set(geo, out);
-  return out;
+// Cut in a worker (farCar.js): until it is there the full shape stands in, and `got` hears of the new one
+const plain = new WeakMap(), asked = new Map();
+let cutter = null, askId = 0;
+function plainCar(geo, got) {
+  const has = plain.get(geo);
+  if (has?.geo) return has.geo;
+  if (geo.attributes.position.count < 900) return geo;
+  if (has) { has.got.push(got); return geo; }
+  const job = { geo: null, got: [got] }, id = ++askId, attributes = {};
+  plain.set(geo, job);
+  for (const [k, a] of Object.entries(geo.attributes)) {
+    if (!a.array && !a.data?.array) { job.geo = geo; return geo; } // (let go of already: as it is)
+    const b = a.isInterleavedBufferAttribute ? a.clone() : a;
+    attributes[k] = { array: b.array, size: b.itemSize, normalized: b.normalized }; // (sent as a copy)
+  }
+  if (!cutter) {
+    cutter = new Worker(new URL('./farCar.js', import.meta.url), { type: 'module' });
+    cutter.onmessage = ({ data: { id: k, out } }) => {
+      const [J, g] = asked.get(k); asked.delete(k);
+      J.geo = g;
+      if (out) {
+        J.geo = new THREE.BufferGeometry();
+        for (const [n, a] of Object.entries(out.attributes)) J.geo.setAttribute(n, new THREE.BufferAttribute(a.array, a.size, a.normalized));
+        J.geo.setIndex(new THREE.BufferAttribute(out.index, 1));
+        J.geo.computeBoundingSphere();
+      }
+      for (const f of J.got) f(J.geo);
+      J.got.length = 0;
+    };
+  }
+  asked.set(id, [job, geo]);
+  cutter.postMessage({ id, attributes, index: geo.index?.array || null });
+  return geo;
 }
 function farLod(T, root, rig, inner) {
   const lamps = new Set(Object.values(rig.lights)), detail = [];
@@ -816,7 +827,6 @@ function farLod(T, root, rig, inner) {
       geos.push(g);
     });
     T.far = geos.length ? mergeGeometries(geos) : null;
-    if (T.far) T.far = plainCar(T.far);
     if (T.far) T.far.computeBoundingSphere();
   }
   const stay = []; // (what stays its own mesh far off: the paint and the lamps, in their plain shapes)
@@ -825,13 +835,14 @@ function farLod(T, root, rig, inner) {
   // (and the wheels' own nodes, once all they carry is hidden: a dozen a car the renderer still walked through)
   const nodes = rig.wheels.flatMap((w) => [w.node, w.hold]).concat(rig.rotors.map((r) => r.node)).filter((n) => n && n.children.length && n.children.every((o) => detail.includes(o)));
   const far = new THREE.Mesh(T.far, surfMat('far'));
+  far.geometry = plainCar(T.far, (g) => { far.geometry = g; });
   far.castShadow = true; far.receiveShadow = true; far.visible = false;
   inner.add(far);
   rig.isFar = false;
   rig.lod = (on) => {
     if (on === rig.isFar) return;
     rig.isFar = on; far.visible = on;
-    for (const s of stay) s[0].geometry = on ? (s[2] ||= plainCar(s[1])) : s[1];
+    for (const s of stay) s[0].geometry = on ? plainCar(s[1], (g) => { if (rig.isFar) s[0].geometry = g; }) : s[1];
     for (const o of detail) o.visible = !on;
     for (const n of nodes) n.visible = !on;
   };
