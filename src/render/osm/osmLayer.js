@@ -1475,7 +1475,7 @@ export class OsmLayer {
       }
       // (a neighbour's deck counts as it stands there: past the edge its line had been given our own old height, and a deck
       // 14 m up was taken to lie level with ours: agree)
-      if (b && T !== t && L.riseY && L.vr && T.roadY && !tileInZone(T.x, T.y) && !tileInZone(t.x, t.y)) { // (not by the surveyed square, whose lines go by the survey)
+      if (b && T !== t && L.riseY && L.vr && T.roadY && L.riseY[b.i] + L.riseY[b.i + 1] > 2 && !tileInZone(T.x, T.y) && !tileInZone(t.x, t.y)) { // (not by the surveyed square, whose lines go by the survey)
         const v = L.vr[b.i], w = L.vr[b.i + 1], on = (q) => q >= L.v0 && q + 1 < L.v1, h = (q) => (T.roadY[q * 3 + 1] + T.roadY[q * 3 + 4]) / 2;
         if (on(v) && on(w)) { const y = h(v) + (h(w) - h(v)) * b.u - ROAD_LIFT; if (Math.abs(y - b.y) > 1.5) b.y = y; }
       }
@@ -1568,7 +1568,7 @@ export class OsmLayer {
     };
     const raise = (R, P0, c, dh, dl, all) => { // (all: the crossings of that edge: a road with one of its own is seen to there)
       // the line's surface up by dh at its one edge and dl at the other, and what stands on it
-      const F = Math.max(24, Math.max(dh, dl) * 18), L = c.L, P = L.pts, m = P.length / 2;
+      const F = Math.max(24, Math.max(Math.abs(dh), Math.abs(dl)) * 18), L = c.L, P = L.pts, m = P.length / 2;
       const k = (x, z) => { const e = 1 - Math.min(1, Math.hypot(x - c.x, z - c.z) / F); return e * e * (3 - 2 * e); };
       const same = R.lines.filter((Q) => Q.vr && Q.edge && (Q === L || (/^(motorway|trunk)/.test(Q.cls) && !all.some((o) => o.L === Q) && [0, Q.pts.length - 2].some((j) => [0, P.length - 2].some((i) => Math.hypot(Q.pts[j] - P[i], Q.pts[j + 1] - P[i + 1]) < 0.6 && Math.hypot(P[i] - c.x, P[i + 1] - c.z) < F)))));
       for (const Q of same) {
@@ -1612,7 +1612,16 @@ export class OsmLayer {
         }
         if (!b) continue;
         if (this.cuts.sets(t, S, a.L, a.i) && this.cuts.sets(n, S, b.L, b.i)) continue; // (at the plan's height on both sides)
-        const h = b.hi - a.hi, l = b.lo - a.lo;
+        let h = b.hi - a.hi, l = b.lo - a.lo;
+        // (two that lie on the ground there stay near it: each going up to the other and then a little over, tile by tile
+        // as they were built again, they climbed 8 m)
+        const flat = (c) => !c.L.riseY || Math.max(c.L.riseY[c.i], c.L.riseY[c.i + 1]) < 0.3;
+        if (flat(a) && flat(b)) {
+          const up = this.ground(t.x, t.y, a.x / S, a.z / S) + ROAD_LIFT + 0.9, m = Math.min(up, Math.max(a.hi, b.hi)), q = Math.min(up, Math.max(a.lo, b.lo));
+          if (Math.max(Math.abs(m - a.hi), Math.abs(q - a.lo)) > 0.02) { raise(rd, pos, a, m - a.hi, q - a.lo, A); own = true; }
+          if (Math.max(Math.abs(m - b.hi), Math.abs(q - b.lo)) > 0.02) { raise(n.data.rd, G, b, m - b.hi, q - b.lo, B); moved = true; }
+          continue;
+        }
         if (Math.max(Math.abs(h), Math.abs(l)) < 0.02 || Math.max(Math.abs(h), Math.abs(l)) > 8) continue;
         if (h > 0 || l > 0) { raise(rd, pos, a, Math.max(0, h), Math.max(0, l), A); own = true; }
         if (h < 0 || l < 0) { raise(n.data.rd, G, b, Math.max(0, -h), Math.max(0, -l), B); moved = true; }
