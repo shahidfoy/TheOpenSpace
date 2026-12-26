@@ -25,6 +25,11 @@ All notable changes to this project are documented here. The format follows
 - Los Angeles: the exit to Los Angeles Street is a road of its own, with its lanes and edge lines, hatching and sand barrels
   where it parts from the freeway. It used to lie buried under a bare floor. The wall beside it runs in one smooth line up
   to the bridge, and lamps hang under the wide bridges. The other ramps in both cuts are built the same way.
+- New York: where the expressway meets the George Washington Bridge, the ground between the ramps is planted and wooded down
+  to the river, the two loops have paved yards, and lamps stand along the raised ramps, there and by the Harlem River. The
+  exit to 178th Street goes under the bridge's lower lanes, where it stuck in their side, and the ramps south of the bridge no
+  longer have a step across them.
+- Asphalt no longer looks like camouflage from the air, and highways are lit evenly at night instead of in spots.
 
 ## [0.30.0] - 2026-12-25
 

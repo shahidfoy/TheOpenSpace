@@ -5,7 +5,7 @@ import { railways } from './railWorker.js';
 import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
-import { cutOfTile, planned, inCut, inBore, onCross, linked, covered as roofed, plantsOf, table } from '../../data/cuts.js';
+import { cutOfTile, planned, inCut, inBore, onCross, linked, covered as roofed, dropped, landOf, plantsOf, table } from '../../data/cuts.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { PLATEAU_GAPS } from '../../data/plateauGaps.js';
 import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
@@ -1659,6 +1659,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       if (low.some((v) => v)) { add({ ...p, brunnel: '', layer: 0 }, geom.filter((_, i) => low[i])); if (p.brunnel !== 'tunnel') add(p, geom.filter((_, i) => !low[i])); continue; }
     }
     if (!spec || p.brunnel === 'tunnel' || p.indoor) continue;
+    if (trench && p.class === 'service' && feat.type === 2) { const G = feat.loadGeometry(), left = G.filter((l) => !l.every((q) => dropped(trench.C, ...trench.at(q.x * k, q.y * k)))); if (left.length < G.length) { if (left.length) { feats.push([p, spec, left]); for (const line of left) line.forEach((v, i) => { const kk = key(v.x, v.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); }); } continue; } }
     // walkways on another level (station decks, footbridges, concourses not tagged as tunnels) aren't at street level
     if (spec[1] === 2 && ((p.level || 0) !== 0 || (p.layer || 0) !== 0)) continue;
     if (feat.type === 3) {
@@ -2995,24 +2996,25 @@ function greenery(layers, S, region, bgrid, outlines, items, lat, water, lines, 
   const inside = (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
   // clear of the streets and paths that cross a park (r: the plant's own reach), and of the walls beside it: a wide fir
   // set a metre from a house grew through its corner
-  const C = 24, segs = new Map();
+  // (up: the roads on bridges too, for the slopes among a junction's ramps, whose trees would grow through them)
+  const C = 24, segs = new Map(), over = new Map();
   for (const L of lines || []) {
-    if (L.bridge) continue;
+    const segs_ = L.bridge ? over : segs;
     const P = L.pts, w = (L.hw || 1) + (L.sw || 0);
     for (let q = 0; q + 3 < P.length; q += 2) {
       const s = [P[q], P[q + 1], P[q + 2] - P[q], P[q + 3] - P[q + 1], w], m = w + 3;
-      for (let a = Math.floor((Math.min(P[q], P[q + 2]) - m) / C); a <= Math.floor((Math.max(P[q], P[q + 2]) + m) / C); a++) for (let b = Math.floor((Math.min(P[q + 1], P[q + 3]) - m) / C); b <= Math.floor((Math.max(P[q + 1], P[q + 3]) + m) / C); b++) { const c = a + ',' + b, l = segs.get(c); if (l) l.push(s); else segs.set(c, [s]); }
+      for (let a = Math.floor((Math.min(P[q], P[q + 2]) - m) / C); a <= Math.floor((Math.max(P[q], P[q + 2]) + m) / C); a++) for (let b = Math.floor((Math.min(P[q + 1], P[q + 3]) - m) / C); b <= Math.floor((Math.max(P[q + 1], P[q + 3]) + m) / C); b++) { const c = a + ',' + b, l = segs_.get(c); if (l) l.push(s); else segs_.set(c, [s]); }
     }
   }
-  const crowded = (x, z, r) => {
-    for (const [ax, az, ex, ez, w] of segs.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
+  const crowded = (x, z, r, up) => {
+    for (const M of up ? [segs, over] : [segs]) for (const [ax, az, ex, ez, w] of M.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) {
       const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
       if (Math.hypot(ax + ex * u - x, az + ez * u - z) < w + Math.min(r, 3)) return true;
     }
     for (let q = 0; q < 8; q++) if (inside(x + Math.cos(q * 0.785) * r, z + Math.sin(q * 0.785) * r)) return true;
     return false;
   };
-  let budget = 7000;
+  let budget = layers[0][0]?.feature ? 9000 : 7000;
   for (const [layer, pick] of layers) {
     if (!layer) continue;
     for (let f = 0; f < layer.length && budget > 0; f++) {
@@ -3029,7 +3031,7 @@ function greenery(layers, S, region, bgrid, outlines, items, lat, water, lines, 
         x0 = Math.max(x0, 0); z0 = Math.max(z0, 0); x1 = Math.min(x1, S); z1 = Math.min(z1, S);
         if (x1 <= x0 || z1 <= z0) continue;
         const area = (Math.abs(ringArea(r)) * k * k) / 2;
-        let n = Math.min(700, Math.floor(area / per), budget);
+        let n = Math.min(p.per ? 3600 : 700, Math.floor(area / per), budget);
         for (let t = 0; t < n * 3 && n > 0; t++) {
           const x = x0 + R() * (x1 - x0), z = z0 + R() * (z1 - z0);
           if (!inPoly(x, z, P) || inside(x, z) || wet(x, z) || holes.some((H) => inPoly(x, z, H)) || gone.some((o) => x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P))) continue;
@@ -3037,9 +3039,9 @@ function greenery(layers, S, region, bgrid, outlines, items, lat, water, lines, 
           // (the park and wood kinds: 49 park tree, 50 wood tree, 51 wood conifer, 52 park shrub; vegetation.js picks
           // their species by climate and height)
           const wood = per < 70;
-          if (R() < 0.33) { if (crowded(x, z, 0.8)) continue; items.push(52, x, z, R() * 6.28, 0.6 + R() * 0.6, R()); n--; budget--; continue; }
+          if (R() < 0.33) { if (crowded(x, z, 0.8, p.per)) continue; items.push(52, x, z, R() * 6.28, 0.6 + R() * 0.6, R()); n--; budget--; continue; }
           const conifer = R() < (Math.abs(lat) > 45 ? 0.55 : 0.12) * (per < 100 ? 1.4 : 0.6);
-          if (crowded(x, z, conifer ? 3.5 : 2.5)) continue;
+          if (crowded(x, z, conifer ? 3.5 : 2.5, p.per)) continue;
           items.push(conifer ? 51 : wood ? 50 : 49, x, z, R() * 6.28, 0.75 + R() * 0.6, R());
           n--; budget--;
         }
@@ -3378,7 +3380,7 @@ function areaCover(feat, n, D, c, nc, each) {
 // cemeteries), sand, woodland, ice. The satellite photo is 10 m a pixel at best: a park or a beach drawn from it alone
 // was a blur without an edge. Null where the map has none. (Scrub, heath and the like are left to the photo.)
 const CM = 128, LAWN = new Set(['grass', 'park', 'garden', 'golf_course', 'village_green', 'recreation_ground', 'cemetery', 'allotments', 'meadow', 'grassland']);
-function coverMask(vt) {
+function coverMask(vt, land) {
   const D = new Float32Array(CM * CM * 4);
   let any = false;
   const add = (layer, pick) => {
@@ -3389,6 +3391,7 @@ function coverMask(vt) {
   };
   add(vt.layers.landcover, (p) => (p.class === 'wood' ? 2 : p.class === 'sand' ? 1 : p.class === 'ice' ? 3 : p.class === 'grass' && LAWN.has(p.subclass) ? 0 : -1));
   add(vt.layers.landuse, (p) => (p.class === 'cemetery' || p.class === 'pitch' ? 0 : -1));
+  add(land, () => 0);
   if (!any) return null;
   return Uint8Array.from(D, (v) => Math.round(Math.min(1, v) * 255));
 }
@@ -3596,7 +3599,9 @@ self.onmessage = async (e) => {
     const water = waterMask(vt.layers.water, S);
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), cut) : null;
     if (rd && B) { rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S); rd.meets = !!rd.cuts.meets; }
+    const land = cut && landOf(cut, EXT / S);
     if (rd) greenery([
+      [land, (p) => p.per],
       // (not the map's park layer: those are national parks and protected sites, the Grand Canyon or the desert round the
       // Pyramids, planted like a city park. City parks are in the ground cover)
       [vt.layers.landcover, (p) => (p.class === 'wood' ? 55 : p.class === 'grass' && (p.subclass === 'park' || p.subclass === 'garden' || p.subclass === 'village_green' || p.subclass === 'recreation_ground' || p.subclass === 'cemetery') ? 90 : p.class === 'grass' ? 260 : 0)],
@@ -3611,7 +3616,7 @@ self.onmessage = async (e) => {
     }
     if (rd && b) { for (const v of b.roofItems) rd.items.push(v); b.roofItems = null; }
     if (rd) for (const k of ['items', 'wires', 'spans']) if (Array.isArray(rd[k])) rd[k] = Float32Array.from(rd[k]);
-    const { urban, built } = urbanMask(gone.concat(B?.outlines || []), rd?.lines || [], S, skip), cover = coverMask(vt);
+    const { urban, built } = urbanMask(gone.concat(B?.outlines || []), rd?.lines || [], S, skip), cover = coverMask(vt, land);
     const shore = shoreEase(vt, urban, S);
     const transfer = [urban.buffer, built.buffer];
     if (cover) transfer.push(cover.buffer);

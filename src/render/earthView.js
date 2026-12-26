@@ -1429,9 +1429,10 @@ export class EarthView {
         }
       }
       this.osm.cities.lampsNear(focus, near); // (and those of a hand-set street)
+      this.osm.cuts?.lampsNear(focus, near); // (and those on a junction's ramps)
       near.sort((a, b) => a.d - b.d);
       near.length = Math.min(near.length, 16);
-      for (const n of near) n.y = this.groundAtXZ(n.x, n.z);
+      for (const n of near) n.y ??= this.groundAtXZ(n.x, n.z);
       this.lampNear = near;
       this.lamps.forEach((l, i) => {
         const n = near[i];

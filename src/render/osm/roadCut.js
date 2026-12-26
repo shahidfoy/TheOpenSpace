@@ -161,6 +161,16 @@ export class RoadCuts {
     };
   }
 
+  // the lamps on a junction's raised ramps among those near you (earthView.lampLights)
+  lampsNear(focus, near) {
+    for (const K of CUTS) {
+      if (!K.land || !K.p || K.org !== this.view.origin) continue;
+      for (const [s0, c0, y, t] of K.land.lamps) {
+        const s = s0 + 2.6 * Math.cos((t * Math.PI) / 180), c = c0 + 2.6 * Math.sin((t * Math.PI) / 180), x = K.p.x + s * K.cos + c * K.sin, z = K.p.z + s * K.sin - c * K.cos, d = (x - focus.x) ** 2 + (z - focus.z) ** 2;
+        if (d < 4900) near.push({ x, z, d, h: 7.6, y: y + LIFT });
+      }
+    }
+  }
   // the terrain steps aside over the trenches: the nearest one's pieces, in the scene's metres
   update() {
     const U = this.view.terrainUniforms, at = this.view.info;
@@ -183,6 +193,7 @@ export class RoadCuts {
     const K = it.L.cut;
     let sum = 1;
     for (let s = K.s0; s <= K.s1; s += 40) sum += this.edge(K, s, -1) + this.edge(K, s, 1) * 1.1;
+    for (const Y of K.land?.yards || []) sum += this.view.groundHeight(...fromCut(K, Y.at[0], Y.at[1])) ?? 0;
     if (it.g && Math.abs(sum - it.road) < 0.1) return null;
     it.road = sum;
     return build(this, K);
@@ -372,6 +383,15 @@ function build(R, K) {
     }
   }
   gores(R, K, mark, V, box, B, floor);
+  if (K.land) { // the paved yards inside a junction's loops, their beds, and the lamps on its ramps
+    const g = (s, c) => R.view.groundHeight(...fromCut(K, s, c)) ?? 0, disc = ([s, c, r], up, put) => { const N = 36, M = Math.ceil(r / 5), P = (i, k) => { const a = (i * 2 * Math.PI) / N, x = s + (r * k * Math.cos(a)) / M, z = c + (r * k * Math.sin(a)) / M; return V(x, z, g(x, z) + up); }; for (let i = 0; i < N; i++) { for (let k = 0; k < M; k++) put(P(i, k), P(i + 1, k), P(i + 1, k + 1), P(i, k + 1)); const a = P(i, M), b = P(i + 1, M); run(a[0], -a[2], b[0], -b[2], 0.3, a[1] - 0.5, a[1] + 0.12, b[1] - 0.5, b[1] + 0.12, C.bar); } };
+    for (const Y of K.land.yards) { disc(Y.at, 0.12, (a, b, c, d) => road.quad(d, c, b, a, Q.floor)); for (const b of Y.beds) disc(b, 0.24, (a, e, c, d) => sow(false, d, c, e, a)); }
+    for (const [s, c, y, t] of K.land.lamps) {
+      const x = Math.cos(t * Math.PI / 180), z = Math.sin(t * Math.PI / 180), top = y + 8.6, q = [[1.7, -0.13], [2.4, -0.13], [2.4, 0.13], [1.7, 0.13]].map(([a, b]) => [s + x * a - z * b, c + z * a + x * b]);
+      box(s - 0.08, s + 0.08, c - 0.08, c + 0.08, y - 0.6, top, C.mast); run(s, c, s + x * 2.4, c + z * 2.4, 0.1, top - 0.1, top, top + 0.15, top + 0.25, C.mast);
+      N.leaf(...q.map((p) => V(...p, top + 0.02)), C.lamp);
+    }
+  }
   for (const q of K.signs || []) sign(B, N, V, box, q, floor(q.s));
   for (const T of K.towers || []) tower(B, N, V, box, solid, T, (s, c) => R.top(K, s, c));
   return { base: B.geometry(), road: asphalt(road), mark: mark.p.length ? mark.geometry() : null, glow: G.p.length ? G.geometry() : null, night: N.p.length ? N.geometry() : null, pool: pools(R, K, lamps, lane, wallAt, bottom), solid };
