@@ -1677,7 +1677,7 @@ export class OsmLayer {
           const o = (z - c.z) * c.dx - (x - c.x) * c.dz, w = Q === L && Math.hypot(x - c.x, z - c.z) < 30 ? Math.max(0, Math.min(1, (c.e0 - o) / (c.e0 - c.e1 || 1))) : 0.5;
           P0[v * 3 + 1] += (dh * (1 - w) + dl * w) * e;
         }
-        if (Q.riseY) for (let i = 0; i < Q.riseY.length; i++) if (Q.riseY[i] > 0.05) Q.riseY[i] += ((dh + dl) / 2) * k(Q.pts[i * 2], Q.pts[i * 2 + 1]);
+        if (Q.riseY) for (let i = 0; i < Q.riseY.length; i++) if (Q.riseY[i] > 0.05) { const d = ((dh + dl) / 2) * k(Q.pts[i * 2], Q.pts[i * 2 + 1]); Q.riseY[i] += d; if (Q.own) Q.own[i] += d; }
       }
     };
     const drawn = (T) => { // its mesh has its own copy of the heights, and points of its own along the cut
@@ -1732,8 +1732,11 @@ export class OsmLayer {
     if (up) drawn(t);
   }
   // PAST THE TILE'S EDGE a road's line runs on some way beside the next tile's own: at that tile's heights, for the cars that
-  // follow it over (each worked its own out, and they came to three metres apart). Both ways, whichever was built last
+  // follow it over (each worked its own out, and they came to three metres apart). Both ways, whichever was built last.
+  // (Only what a tile worked out ITSELF is handed on (own), and a point right on the edge is its own: handed to and fro, a
+  // height from before the survey of Shibuya was in came back into the tile built anew, a street's end 7 m up in the air)
   agree(t) {
+    for (const L of t.data.rd.lines) L.own = L.riseY ? Float32Array.from(L.riseY) : null;
     const nearest = (A, x, z, L, dx, dz) => {
       let bd = 4, y = null;
       for (const Q of A) {
@@ -1743,7 +1746,7 @@ export class OsmLayer {
           const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, l2 = ex * ex + ez * ez;
           if (l2 < 1e-6) continue;
           const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)), d = (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2;
-          if (d < bd && Math.abs(ex * dx + ez * dz) > 0.85 * Math.sqrt(l2)) { bd = d; y = Q.riseY ? Q.riseY[i / 2] + (Q.riseY[i / 2 + 1] - Q.riseY[i / 2]) * u : 0; }
+          if (d < bd && Math.abs(ex * dx + ez * dz) > 0.85 * Math.sqrt(l2)) { bd = d; const R = Q.own; y = R ? R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u : 0; }
         }
       }
       return y;
@@ -1755,7 +1758,7 @@ export class OsmLayer {
         const P = L.pts, m = P.length / 2;
         for (let i = 0; i < m; i++) {
           const x = P[i * 2] - ox * S, z = P[i * 2 + 1] - oz * S;
-          if (x < 0 || z < 0 || x > S || z > S) continue;
+          if (x < 0 || z < 0 || x > S || z > S || (ox ? Math.min(x, S - x) : Math.min(z, S - z)) < 0.01) continue;
           if (L.cls === 'motorway' && this.cuts.sets(A, S, L, i)) continue; // (the same in both already; copied to and fro, a height from before finer ground came in never left again)
           const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1), dx = P[b * 2] - P[a * 2], dz = P[b * 2 + 1] - P[a * 2 + 1], l = Math.hypot(dx, dz) || 1, y = nearest(B, x, z, L, dx / l, dz / l);
           if (y != null) L.riseY[i] = y;
@@ -2120,7 +2123,7 @@ export class OsmLayer {
       if (L.cls === 'transit') K.set(L.comp, 1);
       else if (L.cls === 'rail' && t.data.dense && !K.get(L.comp)) { const P = L.pts, e = P.length - 2, out = (i) => P[i] < 0 || P[i + 1] < 0 || P[i] > S || P[i + 1] > S; if (out(0) || out(e)) K.set(L.comp, 1); }
     }
-    for (const L of rd.lines) if (L.rise) { const k = K.get(L.comp) || 0; L.riseY = L.rise.map((r) => r * k); }
+    for (const L of rd.lines) if (L.rise) { const k = K.get(L.comp) || 0; L.riseY = L.rise.map((r) => r * k); } else if (L.riseY && !/rail|transit|path|track/.test(L.cls)) L.riseY = null; // (nothing left of the last time it was built)
     for (const { L, g, R, m, at, T } of BL) {
       // the lift over low ground comes in with the ramp (an end that lands on a street stays on it)
       const ex = (L.ex = new Float32Array(m)), k = K.get(L.comp) || 0, an = L.anch || [];
