@@ -301,12 +301,12 @@ export class Career {
   }
   clearBoard() {
     for (const m of this.board.marks) { this.view.scene.remove(m); m.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }); }
-    this.board.marks = []; this.board.near = null; this.board.hold = 0;
+    this.board.marks = []; this.board.next = this.board.at = null; this.board.near = null; this.board.hold = 0;
   }
   updateBoard(dt, time) {
     const v = this.view, B = this.board;
     const show = !this.job && (v.walk.active || v.drive.active) && !comicOpen();
-    if (!show) { if (B.marks.length) this.clearBoard(); this.boardInfo = null; return; }
+    if (!show) { if (B.marks.length) this.clearBoard(); B.next = B.at = null; this.boardInfo = null; return; }
     const me = this.me();
     B.t -= dt;
     // (not at speed or in a race: nobody pulls up for a job at 170 km/h, and finding them is a search of every shop)
@@ -315,23 +315,26 @@ export class Career {
       // a fresh set when none is within reach any more, or after a few minutes with none close by (never while
       // you're heading for one)
       const dMin = Math.min(Infinity, ...B.marks.map((m) => Math.hypot(m.userData.spot.x - me.x, m.userData.spot.z - me.z)));
-      if (!B.marks.length || dMin > 450 || (performance.now() - (B.made || 0) > 180000 && dMin > 60)) {
+      // (looked for again only from somewhere else, or a good while later: where there was nothing two seconds ago, every
+      // shop for two kilometres round was gone through once more; and jobs all far off were thrown away and made anew)
+      const again = !B.at || Math.hypot(B.at.x - me.x, B.at.z - me.z) > 120 || performance.now() - (B.made || 0) > (B.list.length ? 20000 : 6000);
+      if ((again && (!B.marks.length || dMin > 450)) || (performance.now() - (B.made || 0) > 180000 && dMin > 60)) {
         // (one marker is made first and kept for good, never shown: its shaders with it. Let go with each set and made again
         // with the next, they waited behind whatever else was being made, once for a whole second)
         if (!this.pattern) { this.pattern = this.marker({ kind: 'taxi', pay: 0 }); Promise.resolve(v.madeReady?.(this.pattern)).then(() => { this.patternMade = true; }); }
         if (!this.patternMade) return;
         this.clearBoard();
         B.list = this.offers(true).filter((j) => j.steps[0]?.place).slice(0, 7);
-        B.made = performance.now();
-        for (const j of B.list) {
-          const m = this.marker(j), pl = j.steps[0].place;
-          // on the pavement in front of the place (the shop's point is often inside its building)
-          const r = v.osm.nearestRoad(pl.x, pl.z, 60);
-          if (r) { const dx = pl.x - r.x, dz = pl.z - r.z, l = Math.hypot(dx, dz) || 1, k = Math.min(l, r.road.hw + (r.road.sw || 1.5) * 0.6); m.userData.spot = { x: r.x + (dx / l) * k, z: r.z + (dz / l) * k }; }
-          else m.userData.spot = { x: pl.x, z: pl.z };
-          v.scene.add(m); B.marks.push(m);
-        }
+        B.made = performance.now(); B.at = { x: me.x, z: me.z };
+        B.next = B.list.slice();
       }
+    } else if (B.next?.length) { // (a marker a frame)
+      const j = B.next.shift(), m = this.marker(j), pl = j.steps[0].place;
+      // on the pavement in front of the place (the shop's point is often inside its building)
+      const r = v.osm.nearestRoad(pl.x, pl.z, 60);
+      if (r) { const dx = pl.x - r.x, dz = pl.z - r.z, l = Math.hypot(dx, dz) || 1, k = Math.min(l, r.road.hw + (r.road.sw || 1.5) * 0.6); m.userData.spot = { x: r.x + (dx / l) * k, z: r.z + (dz / l) * k }; }
+      else m.userData.spot = { x: pl.x, z: pl.z };
+      v.scene.add(m); B.marks.push(m);
     }
     let near = null, nd = Infinity;
     for (const m of B.marks) {
@@ -505,6 +508,8 @@ export class Career {
     if (J) for (const st of J.steps) { st.place.x -= dx; st.place.z -= dz; if (st.stop) { st.stop.x -= dx; st.stop.z -= dz; } }
     for (const o of this.offerList) for (const st of o.steps) { st.place.x -= dx; st.place.z -= dz; }
     if (this.offersAt) { this.offersAt.x -= dx; this.offersAt.z -= dz; }
+    if (this.board.at) { this.board.at.x -= dx; this.board.at.z -= dz; }
+    for (const m of this.board.marks) { const p = m.userData.spot; p.x -= dx; p.z -= dz; p.y = null; }
   }
 }
 
