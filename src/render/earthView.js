@@ -3,6 +3,7 @@ import { sortKit } from './osm/kitTiers.js';
 import { whenMade } from './drive/vehicleModels.js';
 import { guests } from './guestLights.js';
 import { StreetShadow, GroundShade } from './streetShadows.js';
+import { flatScene } from './flatScene.js';
 import { lean } from './lean.js';
 import { dropTowers, smoothSteps } from './groundClean.js';
 import { PLATEAU_CREDIT } from '../data/plateau.js';
@@ -656,7 +657,8 @@ export class EarthView {
     this.camera = new THREE.PerspectiveCamera(62, 1, 1, 2e6);
     this.stars = makeSky({ mw: 0.16 });
     this.scene.add(this.stars);
-    this.scene.onBeforeRender = (r, s, cam) => sortKit(cam, r, this.app.quality, this.sunCasts, this.app.ease); // (the street furniture, for the very picture about to be drawn)
+    this.flat = flatScene(app.renderer, this.scene);
+    this.scene.onBeforeRender = (r, s, cam) => { sortKit(cam, r, this.app.quality, this.sunCasts, this.app.ease); this.flat.begin(cam); }; // (the street furniture, for the very picture about to be drawn)
     whenMade((o) => this.madeReady(o));
     this.airU = airUniforms(); // one set for the sky, the ground and every street material
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({

@@ -483,7 +483,7 @@ export class OsmLayer {
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
-    this.till = performance.now() + (this.view.loading ? 100 : this.filling ? 14 : THREE.MathUtils.clamp(15 - (this.view.app?.work || 0), 2.5, 7)); // (what is built for the city in this frame, all of it together: what the rest of the frame leaves of a sixtieth of a second)
+    this.till = performance.now() + (this.view.loading ? 100 : this.filling ? 14 : THREE.MathUtils.clamp(15 - (this.view.app?.work || 0), 1.5, 7)); // (what is built for the city in this frame, all of it together: what the rest of the frame leaves of a sixtieth of a second)
     this.buildMs = 0; // (what that came to)
     this.surfBudget = this.view.loading ? 40 : 5; // milliseconds for the surface indexes this frame (see surfIndex)
     this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
@@ -552,7 +552,8 @@ export class OsmLayer {
     if (!this.view.loading) this.since = 0; else this.since ||= performance.now();
     // (a tile across the city gives way to what still has to be set out round you)
     const t0 = performance.now();
-    this.runBuild(this.share(this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : 5));
+    this.room = this.view.loading || this.filling || (this.view.app?.work || 0) < 11;
+    if (this.room || !this.rail.job || !this.rail.tick) this.runBuild(this.share(this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : 5));
     this.buildMs += performance.now() - t0;
     let built = !!this.building;
     this.turn = (this.turn || 0) + 1;
@@ -605,7 +606,9 @@ export class OsmLayer {
           // behind the city, and the sun's shadows reach only the blocks round you
           // (a tile well away from you draws its squares as one: joinCells)
           const edge = Math.hypot(Math.max(0, Math.abs(dx) - S / 2), Math.max(0, Math.abs(dz) - S / 2)), whole = edge > WHOLE_FAR, far = edge > TALL_FAR && info.agl < 60 && q !== 'ultra';
-          for (const m of t.mesh.children) {
+          const all = moved || t.shownOf !== t.mesh || t.shownN !== t.mesh.children.length;
+          if (all) { t.shownOf = t.mesh; t.shownN = t.mesh.children.length; }
+          if (all) for (const m of t.mesh.children) {
             if (m.userData.tall) { m.visible = whole && far; continue; }
             if (m.userData.whole) { m.visible = whole && !(far && m.userData.short) && (!Array.isArray(m.material) || edge < roadFar); continue; }
             if (m.userData.hallCut) { m.visible = m.material === this.wallMat || edge < 600; continue; } // (the ceilings and sides of the ways through its buildings: nothing to see from across the city)

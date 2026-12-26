@@ -1,0 +1,85 @@
+import * as THREE from 'three';
+
+// THE STREET, LOOKED THROUGH ONCE. three.js goes through the whole tree of a scene for the picture and again for every
+// shadow map: nine thousand things round Shibuya, most of them hidden, three or four times a frame. Here the tree is gone
+// through once, and for the length of the drawing the scene holds two plain lists instead: what the camera can see, and
+// (while the shadows are drawn) what casts one. Where a thing stands is worked out before, in the tree as ever.
+//
+//   const F = flatScene(renderer, scene)
+//   F.begin(camera)       from the scene's onBeforeRender, after whatever still shows or hides things
+//
+// The tree is put back when the drawing ends, however it ends.
+const NONE = [], kind = (o) => (o.isBatchedMesh ? 3 : o.isInstancedMesh ? 2 : o.isSkinnedMesh ? 1 : 0), _m = new THREE.Matrix4(), _f = new THREE.Frustum();
+
+// a mesh's sphere in the world, worked out again only when it moved or took another shape
+function inView(o) {
+  const g = o.geometry, e = o.matrixWorld.elements;
+  let c = o._ball;
+  if (!c) {
+    c = o._ball = { g: null, m: new Float64Array(16), s: new THREE.Sphere() };
+    // (glass seen from both sides is drawn twice by three, back then front, and its shader looked up anew each time: in
+    // one go it looks the same, for no pane here folds over itself)
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true;
+  }
+  let same = c.g === g;
+  const m = c.m;
+  if (same) for (let i = 0; i < 16; i++) if (m[i] !== e[i]) { same = false; break; }
+  if (!same) {
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    c.g = g; for (let i = 0; i < 16; i++) m[i] = e[i];
+    c.s.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
+  }
+  return _f.intersectsSphere(c.s);
+}
+
+export function flatScene(renderer, scene) {
+  const seen = [], cast = [], bare = []; // (bare: things with children of their own, childless for the moment)
+  let real = null, depth = 0;
+  const F = { on: true, seen, cast };
+  const walk = (list) => {
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
+      if (!o.visible) continue;
+      const kids = o.children;
+      // (these three sees to itself, with all that is in them)
+      if (o.isLOD || (o.isGroup && o.renderOrder !== 0)) { seen.push(o); cast.push(o); continue; }
+      if (o.isMesh) {
+        if (o.castShadow) cast.push(o);
+        if (!o.frustumCulled || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || inView(o)) seen.push(o);
+        if (kids.length) bare.push(o, kids);
+      } else if (o.isLight || o.isLine || o.isPoints || o.isSprite) {
+        seen.push(o); if (o.castShadow && !o.isLight) cast.push(o);
+        if (kids.length) bare.push(o, kids);
+      }
+      if (kids.length) walk(kids);
+    }
+  };
+  const restore = () => {
+    if (!real) return;
+    scene.children = real; real = null;
+    for (let i = 0; i < bare.length; i += 2) bare[i].children = bare[i + 1];
+    seen.length = cast.length = bare.length = 0;
+  };
+  F.begin = (camera) => {
+    if (!F.on || depth !== 1 || real) return; // (a picture within the picture goes through the tree itself)
+    _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
+    walk(scene.children);
+    for (let i = 0; i < bare.length; i += 2) bare[i].children = NONE;
+    // (all the shadows are drawn with one material: like after like, or its shader is looked up anew at every change)
+    cast.sort((a, b) => kind(a) - kind(b));
+    real = scene.children; scene.children = seen;
+  };
+  const render = renderer.render, shadows = renderer.shadowMap.render;
+  renderer.render = function (s, c) {
+    if (s !== scene) return render.call(this, s, c);
+    if (depth) restore();
+    depth++;
+    try { return render.call(this, s, c); } finally { depth--; restore(); }
+  };
+  renderer.shadowMap.render = function (lights, s, c) {
+    if (s !== scene || !real) return shadows.call(this, lights, s, c);
+    scene.children = cast;
+    try { return shadows.call(this, lights, s, c); } finally { scene.children = seen; }
+  };
+  return F;
+}
