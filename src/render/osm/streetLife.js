@@ -821,6 +821,9 @@ export class StreetLife {
       c.stood = c.speed < 0.3 ? (c.stood || 0) + dt : c.speed > 2 ? 0 : c.stood || 0;
       const T = c.T, turnAt = T.turnAt, turn = T.turn;
       if (T.end < Infinity && !T.under) F.hold(c, T.end - 1, 0, 'end');
+      // (a one-way road that ends on the map: gone, once out of sight. It never came to the very end: it stopped short of
+      // it for good, and the queue behind it grew back on to the highway)
+      if (T.end < 9 && !T.under && c.stood > 1.5 && dist > 60 && !this.seen(c.pos.x, c.pos.y, c.pos.z)) { this.park(c); continue; }
       let vCap = c.vmax, px = T.dx[0], pz = T.dz[0], ps = 0;
       for (const s of BENDS) {
         const q = Math.round(s / c.ds);

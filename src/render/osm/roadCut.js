@@ -114,15 +114,15 @@ export class RoadCuts {
       laid.push([P, m, Y, W, O]);
       if (!any) continue;
       for (let v = L.v0, j = 0; v < (L.v1 ?? L.v0); v++) {
-        const x = pos[v * 3], z = pos[v * 3 + 2]; let bd = 1e9, h = 0, w = 0;
+        const x = pos[v * 3], z = pos[v * 3 + 2]; let bd = 1e9, h = 0, w = 0, f = 0, o = 0;
         for (let i = 0; i + 1 < m; i++) {
           const ax = P[i * 2], az = P[i * 2 + 1], ex = P[i * 2 + 2] - ax, ez = P[i * 2 + 3] - az, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))), d = (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2;
-          if (d < bd) { bd = d; h = Y[i] + (Y[i + 1] - Y[i]) * u; w = Math.max(W[i], W[i + 1]); j = i; }
+          if (d < bd) { bd = d; h = Y[i] + (Y[i + 1] - Y[i]) * u; w = Math.max(W[i], W[i + 1]); f = W[i] + (W[i + 1] - W[i]) * u; o = O[i] + (O[i + 1] - O[i]) * u; j = i; }
         }
         taken[v] = 1;
         if (!w) continue;
         const drop = rd.drop ? rd.drop[v] : 0, foot = drop >= SKIRT && !(rd.rise?.[v] > 0.02);
-        if (foot) feet.push([v, h]); else pos[v * 3 + 1] = h + LIFT - drop;
+        if (foot) feet.push([v, h]); else pos[v * 3 + 1] = (h + LIFT - drop) * f + (pos[v * 3 + 1] + h - o) * (1 - f); // (its slope to the side goes over into the plan's as its height does)
       }
     }
     if (K.decks || K.bars) for (let v = 0; v < n; v++) if (rd.kind[v] === 5 && inCut(K, ...T.at(pos[v * 3], pos[v * 3 + 2]))) { rd.kind[v] = 4; rd.uv[v * 2] = 0; } // (a slip road stands on walls of concrete in there, not on a bank of grass)

@@ -1636,9 +1636,9 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     while (i < o.d.length - 1 && o.d[i] < d) i++;
     const u = Math.max(0, Math.min(1, (d - o.d[i - 1]) / (o.d[i] - o.d[i - 1] || 1))), [s, c] = trench.at(o.x[i - 1] + (o.x[i] - o.x[i - 1]) * u, o.z[i - 1] + (o.z[i] - o.z[i - 1]) * u);
     const q = inCut(trench.C, s, c, 3) && planned(trench.C, s, c, o.ramp);
-    if (!q) return f(d);
+    if (!q || q[2]?.low && f(d) > 5) return f(d); // (or it passes high over that ramp)
     const y = q[0] - table(trench.C.floor, s);
-    return y < 0.4 || (y > 5 && onCross(trench.C, s, c)) ? 0 : y; // (on an avenue over it: down on that street)
+    return y < 0.4 || (y > 5 && onCross(trench.C, s, c) && onCross(trench.C, s - 1.5, c) && onCross(trench.C, s + 1.5, c)) ? 0 : y; // (on an avenue over it: down on that street)
   };
   // pedestrian areas (station squares, shopping plazas; a landmark's own): [P (metres, flat), x0, z0, x1, z1]
   const plazas = squares.map((q) => [q.P, q.x0, q.z0, q.x1, q.z1]);
