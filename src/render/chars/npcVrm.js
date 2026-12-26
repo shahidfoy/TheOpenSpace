@@ -34,7 +34,7 @@ import { patchCharLight, headMiddle, CK } from './charLight.js';
 
 const POOL = CROWD; // the models, and the far look each one sets: chars/crowdModels.js
 const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
-const IN = 40, OUT = 46, SWAP_MARGIN = 4; // metres
+const NEAR_IN = 16, SWAP_MARGIN = 4; // metres
 const IN_F = 45, OUT_F = 55, MAX_F = 10;   // fighters: from further off, and up to this many on top of the crowd's K
 const HAND = 1.5;                          // a hand-off to the lighter tier waits at most this long (s)
 const SKIN_REF = new THREE.Color(0xf6dccb); // the models' own skin, roughly (a look's skin tints relative to it)
@@ -769,7 +769,6 @@ export class NearCrowd {
   constructor(view, group) {
     this.view = view;
     this.group = group;
-    this.IN = IN; this.OUT = OUT;
     this.far = new BakedCrowd(view, group, { FLOOR, WB, skinRef: SKIN_REF });
     this.slots = new Map(); // look -> { fig, fed, state, stale, leaving, t }
     this.free = [];         // idle figures, kept for reuse
@@ -783,6 +782,9 @@ export class NearCrowd {
     const q = this.view.app?.quality;
     return q === 'low' ? 5 : q === 'ultra' ? 12 : q === 'high' ? 10 : q === 'mobile' ? 5 - (this.view.app.ease || 0) : 9;
   }
+  // (past some sixteen metres nobody can tell the crowd's own figure from the full one, which takes fifteen draws)
+  get IN() { return NEAR_IN; }
+  get OUT() { return NEAR_IN + 4; }
   get KF() { const q = this.view.app?.quality; return q === 'low' || q === 'mobile' ? 5 : MAX_F; }
 
   begin() {

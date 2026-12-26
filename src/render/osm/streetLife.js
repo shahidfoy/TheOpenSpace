@@ -1090,7 +1090,7 @@ export class StreetLife {
   // so near the lens that they would be nothing but a shoulder over the whole picture
   inLens(p) { const C = this.view.camera.position; return (C.x - p.pos.x) ** 2 + (C.z - p.pos.z) ** 2 < 1.5 && C.y < p.pos.y + 2.6; }
 
-  updatePeds(dt, fx, fz) {
+  updatePeds(dt0, fx, fz) {
     const W = {}, drive = this.view.drive, walk = this.view.walk;
     const me = drive.active ? drive.car : null;
     const walker = walk.active && walk.ctrl ? walk.ctrl.pos : null;
@@ -1108,6 +1108,14 @@ export class StreetLife {
       if (p.at && !this.crossing.on) { this.peds.splice(i, 1); continue; }
       if (!p.at && !this.resolve(p)) continue;
       if (Math.hypot(p.pos.x - fx, p.pos.z - fz) > 190 && !p.fresh) { this.peds.splice(i, 1); continue; }
+      // (people further off take their steps every other frame, two at a time, half of them in each: at that distance a
+      // step is less than a pixel)
+      let dt = dt0;
+      if (!p.fresh && !(p.down > 0) && !(p.flee > 0) && (p.pos.x - fx) ** 2 + (p.pos.z - fz) ** 2 > 625) {
+        p.half ??= (this.halfN = (this.halfN || 0) + 1) & 1;
+        if (((this.pedTurn + p.half) & 1) && !p.owed) { p.owed = dt0; if (!this.inLens(p)) R.draw(p); continue; }
+      }
+      if (p.owed) { dt += p.owed; p.owed = 0; }
       if (p.down > 0) {
         // knocked down: they fall, land, lie there and get up
         if (p.rag) {
@@ -1243,7 +1251,7 @@ export class StreetLife {
       c.diners.forEach((d, k) => {
         if (!d) return;
         const side = k ? 1 : -1;
-        d.phase += dt;
+        d.phase += dt0;
         sitter.pos.set(c.x + side * 0.62 * ax, c.y, c.z + side * 0.62 * az);
         sitter.yaw = Math.atan2(-side * ax, side * az);
         sitter.look = d.look; sitter.phase = d.phase;
