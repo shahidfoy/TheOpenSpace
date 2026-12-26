@@ -2538,7 +2538,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
             rd.push(cls, hw, totalLanes, flags, cls, hw, totalLanes, flags);
             const [d0, d1] = jnAt(pc, i);
             jn.push(d0, d1, d0, d1);
-            if (E) { const D = ED[i][3], G = ED[i][4], g = 2 + HW.phase(H), a = D[0] ? -1 : G[0] === 1 ? g : 0, b = D[1] ? -1 : G[1] === 1 ? g : 0; mg.push(a, b, a, b); } else if (kindV === 0 && prof) { const P = prof[i], a = P[0] || (P[4] ? -1 : 0), b = P[1] || (P[5] ? -1 : 0); mg.push(a, b, a, b); } else if (PW) {
+            if (E) { const m = (c, sd, cut) => { if (ED[i][3][c]) return -1; const g = ED[i][4][c] === 1 || (cut !== 2 && !ED[i][2][c]) ? HW.hatch(H, run[i], sd) : -1; return g >= 0 ? 2 + g / 12 : cut || ED[i][4][c] ? 1 : 0; }, a = m(0, 1, E.b), b = m(1, -1, E.a); mg.push(a, b, a, b); } else if (kindV === 0 && prof) { const P = prof[i], a = P[0] || (P[4] ? -1 : 0), b = P[1] || (P[5] ? -1 : 0); mg.push(a, b, a, b); } else if (PW) {
               const f = (sd) => (inPed[sd].some(([a, b]) => run[i] > a - 0.02 && run[i] < b + 0.02) ? 1 : 0), a = f(0), b = f(1);
               mg.push(a, b, a, b);
             } else mg.push(0, 0, 0, 0);

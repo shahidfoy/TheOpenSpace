@@ -230,7 +230,7 @@ varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind; vary
 void roadDry(inout vec3 alb);
 // A HIGHWAY'S SURFACE: one even course of asphalt, kept in repair. Nobody digs it up and no covers sit in it; what shows
 // is the paler shoulder, the tyres' tracks down each lane and crisp paint. x: m across from its middle (- on the right
-// of the way it runs), past hw where the wedge beside a slip road is paved (vMg 2 to 3, by how far on in its stripes the piece begins; -1: that slip road's lane is there)
+// of the way it runs), past hw where the wedge beside a slip road is paved (vMg 2 to 3: the bearing its hatching lies square to, highway.js hatch; -1: that slip road's lane is there; 1: another road's surface goes on from it)
 vec3 highway(float x, float along, float hw, float lanes, bool oneway, bool am, bool asia, bool deck, bool box) {
   float fx = fwidth(x), fa = fwidth(along), ax = abs(x), side = x < 0.0 ? vMg.x : vMg.y;
   float LW = asia ? 3.3 : 3.6, HL = lanes < 1.5 ? min(hw - 0.8, 2.6) : min(lanes * LW * 0.5, hw - 0.5), lw = 2.0 * HL / lanes;
@@ -241,7 +241,7 @@ vec3 highway(float x, float along, float hw, float lanes, bool oneway, bool am, 
   float kn = surfNear(vDist, 20.0);
   if (kn > 0.01) { vec4 d = surfAt(SURF_ASPHALT, vPw.xz, 1.3, kn); c *= 1.0 + (d.a - 0.55) * 0.18 * kn; gBend += d.xy * 0.7; }
   if (am && !box) c *= 1.0 - 0.3 * band(ax, HL + 0.55, 0.35, fx) * band(fract(along / 0.3), 0.5, 0.45, fa / 0.3) * near(fa, 0.3); // the rumble strip
-  if (deck) { float j = abs(fract(along / 36.0 + 0.5) - 0.5) * 36.0; c = mix(c, vec3(0.3, 0.3, 0.31), (1.0 - smoothstep(0.07, 0.09 + fa, j)) * near(fa, 0.6)); } // the joint between two spans
+  if (deck && max(abs(vMg.x), abs(vMg.y)) < 0.01) { float j = abs(fract(along / 36.0 + 0.5) - 0.5) * 36.0; c = mix(c, vec3(0.3, 0.3, 0.31), (1.0 - smoothstep(0.07, 0.09 + fa, j)) * near(fa, 0.6)); } // the joint between two spans, from wall to wall: none where only this road's half of the deck would have it
   if (box) return c;
   vec3 pc = PAINT, yellow = vec3(0.86, 0.62, 0.13); float paint = 0.0;
   bool lane = side < -0.5 && side > -1.5, gore = side > 1.95 && fwidth(side) < 0.002;
@@ -249,7 +249,7 @@ vec3 highway(float x, float along, float hw, float lanes, bool oneway, bool am, 
   if (lane) e = band(ax, HL, 0.3, fx) * step(fract(along / (am ? 3.66 : 4.0)), am ? 0.34 : 0.5); // (short thick ones beside the lane that joins or leaves)
   if (am && oneway && lanes > 1.5 && x > 0.0 && !lane) pc = yellow;
   paint = e;
-  if (gore) { float g = smoothstep(HL + 0.35, HL + 0.35 + fx, ax) * band(fract((along + ax * 1.2) / 3.2 + clamp(side - 2.0, 0.0, 1.0)), 0.5, 0.3, fwidth(along + ax * 1.2) / 3.2); if (g > paint) { paint = g; pc = PAINT; } }
+  if (gore) { float ga = floor((side - 2.0) * 12.0 + 0.5) * 0.2617994, g = smoothstep(HL + 0.35, HL + 0.35 + fx, ax) * band(fract(dot(vPw.xz, vec2(cos(ga), sin(ga))) / 2.05), 0.5, 0.3, fwidth(along + ax * 1.2) / 3.2); if (g > paint) { paint = g; pc = PAINT; } }
   float i = floor(f + 0.5);
   bool centre = !oneway && abs(i - lanes * 0.5) < 0.1;
   if (centre) { float y = max(band(x, -0.15, 0.13, fx), band(x, 0.15, 0.13, fx)); if (y > paint) { paint = y; pc = am ? yellow : PAINT; } }
@@ -419,8 +419,9 @@ void roadDry(inout vec3 alb) {
   if (fl > 15.5) { // ---- a highway (highway.js; 32: up on a deck)
     alb = pow(highway(x, along, hw, lanes, oneway, am, asia, fl > 31.5, min(vJn.x, vJn.y) < 5.0), vec3(2.2));
     if (lamps) {
-      float side = mod(k, 2.0) > 0.5 ? 1.0 : -1.0, lx = -side * (hw + 0.55), dz = along - (k * 32.0 + 16.0);
-      rEmit = alb * vec3(1.0, 0.86, 0.68) * exp(-dz * dz / 50.0 - (x - lx) * (x - lx) / 18.0) * uNight * 0.8 * farPools();
+      // (its lamps stand high and light it from side to side: one pool runs on into the next, near you as well as far off)
+      float dz = along - (k * 32.0 + 16.0);
+      rEmit = alb * vec3(1.0, 0.86, 0.68) * (0.45 + 0.5 * exp(-dz * dz / 110.0)) * uNight * 0.8 * (0.75 + 0.25 * farPools());
     }
     rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
     return;

@@ -257,7 +257,7 @@ function build(R, K) {
     // (asphalt all of a piece, the lanes' own: no edge shows where a slip road parts from them. At the cut's two ends it
     // goes over into the ground as the lanes do)
     for (let k = 0; k < 8; k++) {
-      const P = [[a, k / 8, 0], [b, k / 8, 1], [b, (k + 1) / 8, 1], [a, (k + 1) / 8, 0]].map(([s, u, e]) => { const c = L[e] + (H[e] - L[e]) * u; return V(s, c, bottom(s, c) + PAVED); });
+      const P = [[a, k / 8, 0], [b, k / 8, 1], [b, (k + 1) / 8, 1], [a, (k + 1) / 8, 0]].map(([s, u, e]) => { const c = L[e] + (H[e] - L[e]) * u; return V(s, c, bottom(s, c) + PAVED - 0.04); }); // (- 0.04: between their own points the lanes hang a little below its line, and it came up through them in strips)
       road.quad(...P, Q.floor);
     }
     for (const side of [-1, 1]) (() => {

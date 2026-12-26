@@ -43,9 +43,13 @@ export class Highways {
       if (u[0] * v[0] + u[1] * v[1] > -0.8) continue;
       (a[0].next ||= new Set()).add(b[0]);
       if (A.length === 2 && a[0].link === b[0].link && a[0].st === b[0].st) a[0].end[a[1]] = (a[0].hw + b[0].hw) / 2;
+      // (they look across at the joint the same way, or a neighbour lay at two distances and two heights there: a step across the road)
+      if (A.length === 2 && !a[0].st && !b[0].st && a[1] !== b[1]) { const e = a[1] ? a : b, f = a[1] ? b : a, g = this.tan(...e), h = this.tan(...f), x = g[0] + h[0], z = g[1] + h[1], l = Math.hypot(x, z) || 1; (a[0].tie ||= [])[a[1]] = [x / l, z / l]; }
     }
   }
   leave([o, e]) { const i = e ? o.n - 1 : 0; let j = i; do j += e ? -1 : 1; while (j > 0 && j < o.n - 1 && Math.hypot(o.x[j] - o.x[i], o.z[j] - o.z[i]) < 8); const l = Math.hypot(o.x[j] - o.x[i], o.z[j] - o.z[i]) || 1; return [(o.x[j] - o.x[i]) / l, (o.z[j] - o.z[i]) / l]; }
+  // the way it runs right at its end e
+  tan(o, e) { const s = e ? -1 : 1, i = e ? o.n - 1 : 0; let j = i + s; while (j > 0 && j < o.n - 1 && Math.abs(o.d[j] - o.d[i]) < 0.01) j += s; const l = (Math.hypot(o.x[j] - o.x[i], o.z[j] - o.z[i]) || 1) * s; return [(o.x[j] - o.x[i]) / l, (o.z[j] - o.z[i]) / l]; }
   rise(o, d) { return o.f ? o.f(d) : 0; }
   // its height as it is built: a lane lies in the plane of the road it runs beside, right up to the nose, and goes over
   // into its own climb after that. (By its own line alone it was already up to 1.3 m off there, and the wedge split open.)
@@ -102,13 +106,56 @@ export class Highways {
     for (let k = 0; k < 6; k++) for (let i = 1, was = out[0]; i + 1 < n; i++) { const h = out[i]; out[i] = (was + 2 * h + out[i + 1]) / 4; was = h; }
     return (o.ez0 = out);
   }
-  // how far on in its hatching (0..1 of a stripe and its gap) it begins: a road in several pieces is hatched as one
-  phase(o) {
-    if (o.ph != null) return o.ph;
-    o.ph = 0;
-    const p = [...(o.next || [])].filter((q) => !q.st && Math.hypot(q.x[q.n - 1] - o.x[0], q.z[q.n - 1] - o.z[0]) < 0.5).sort((a, b) => Math.abs(a.link - o.link) - Math.abs(b.link - o.link))[0];
-    if (p) { const v = this.phase(p) + p.total / 3.2; o.ph = v - Math.floor(v); }
-    return o.ph;
+  // THE HATCHING of a paved wedge: its bars lie square to one bearing (0 to 11, in 15 degrees) all along it, by where they
+  // are in the world (ground.js), so they run on over the joints of the road's pieces and the edges of the tiles. By the
+  // way along each piece a bar broke in two at every one. It goes on past the wedge between the two edge lines, till they
+  // meet in a point. → that bearing d m along o on side sd, or -1: no hatching there
+  hatch(o, d, sd) {
+    if (!o.hat) {
+      o.hat = o.hat0 || []; o.hat0 = o.hat;
+      for (const e of [0, 1]) for (let q = o, f = e, far = 0; q && far < 45;) { [q, f] = this.onward(q, f); if (!q) break; for (const s of [1, -1]) for (let t = 0; t <= Math.min(q.total, 45 - far); t += 2) this.wedge(q, f ? q.total - t : t, s); far += q.total; f = 1 - f; }
+      for (const s of [1, -1]) for (let t = 0; t <= o.total; t += 2) this.wedge(o, t, s);
+    }
+    for (const h of o.hat) if (h[0] === sd && d > h[1] - 0.05 && d < h[2] + 0.05) return h[3];
+    return -1;
+  }
+  // the piece that goes on from o's end e, the way o runs, and which of its ends is there
+  onward(o, e) { return (o.meet?.[e] || []).filter(([q, f]) => !q.st && f !== e && o.next?.has(q)).sort((a, b) => Math.abs(a[0].link - o.link) - Math.abs(b[0].link - o.link))[0] || [null, 0]; }
+  wedge(o, d, sd) {
+    const is = (q, t) => { const E = this.edges(q, t); return sd > 0 ? E.b : E.a; };
+    if (is(o, d) !== 2 || o.hat0?.some((h) => h[0] === sd && d >= h[1] && d <= h[2])) return;
+    // [piece, m along it] from there on one way for as long as ok
+    const go = (q, t, w, ok) => {
+      const out = [];
+      for (let k = 0; k < 400; k++) {
+        const e = w > 0 ? q.total : 0; let u = Math.abs(e - t) < 0.01 ? null : w > 0 ? Math.min(e, t + 2) : Math.max(e, t - 2), p = q;
+        if (u === null) { const [n, f] = this.onward(q, w > 0 ? 1 : 0); if (!n) break; p = n; u = f ? n.total : 0; }
+        if (!ok(p, u)) { if (p === q) { let a = t, b = u; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (ok(q, m)) a = m; else b = m; } out.push([q, a]); } break; }
+        out.push([p, u]); q = p; t = u;
+      }
+      return out;
+    };
+    const on = (q, t) => is(q, t) === 2, R = [...go(o, d, -1, on).reverse(), [o, d], ...go(o, d, 1, on)], inside = ([q, t]) => { const P = this.at(q, t); return P.x >= 0 && P.z >= 0 && P.x < this.S && P.z < this.S; };
+    // (its bearing where it crosses the tile's edge, which the tile beyond sees as well; else where it begins)
+    let at = R[0];
+    for (let i = 1; i < R.length; i++) if (R[i][0] === R[i - 1][0] && inside(R[i]) !== inside(R[i - 1])) { let a = R[i - 1][1], b = R[i][1]; const s = inside(R[i - 1]); for (let k = 0; k < 10; k++) { const m = (a + b) / 2; if (inside([R[i][0], m]) === s) a = m; else b = m; } at = [R[i][0], a]; break; }
+    // (square to the greatest road there, as every wedge beside it is, and slanted the same whichever road lays it: two
+    // lay it at once in places, and at a tile's edge it can go from one to the other)
+    const P = this.at(...at), H = this.rise(...at), rank = (q) => q.link * 10 + q.cls; let best = rank(at[0]), tx = P.tx, tz = P.tz;
+    for (const [q, t, dq] of this.across(...at).values()) {
+      if (q.st || Math.abs(t) > 18 || Math.abs(this.rise(q, dq) - H) > UNDER || rank(q) > best) continue;
+      const T = this.at(q, dq), c = Math.sign(T.tx * tx + T.tz * tz) || 1;
+      if (rank(q) < best) { best = rank(q); tx = tz = 0; }
+      tx += T.tx * c; tz += T.tz * c;
+    }
+    const v = ((Math.round(Math.atan2(tz - 1.2 * tx, tx + 1.2 * tz) / (Math.PI / 12)) % 12) + 12) % 12;
+    // on to its point: where the shoulder it lies on has narrowed away
+    const slim = (q, t) => { const E = this.edges(q, t); return E.w - (sd > 0 ? E.hi : -E.lo); };
+    for (const w of [-1, 1]) {
+      let m = 0; const T = go(...R[w > 0 ? R.length - 1 : 0], w, (q, t) => { if (m++ > 34) return false; return is(q, t) !== 2; }), k = T.findIndex(([q, t]) => slim(q, t) > 1.25);
+      if (k >= 0 && k < 23 && T.slice(1, k).every(([q, t]) => is(q, t) === 1)) { const X = T.slice(0, k + 2); if (w > 0) R.push(...X); else R.unshift(...X.reverse()); }
+    }
+    for (const q of new Set(R.map((r) => r[0]))) { const t = R.filter((r) => r[0] === q).map((r) => r[1]); (q.hat0 ||= []).push([sd, Math.min(...t), Math.max(...t), v]); }
   }
   // half its width d m along, eased into the next piece's over 30 m
   half(o, d) {
@@ -117,6 +164,7 @@ export class Highways {
     return w;
   }
   at(o, d) {
+    if (o.tie) { const e = d < 0.001 ? 0 : d > o.total - 0.001 ? 1 : -1, t = o.tie[e], i = e ? o.n - 1 : 0; if (t) return { x: o.x[i], z: o.z[i], tx: t[0], tz: t[1] }; }
     let lo = 0, hi = o.n - 1;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (o.d[m] <= d) lo = m; else hi = m; }
     while (o.d[hi] - o.d[lo] < 1e-6 && (lo > 0 || hi < o.n - 1)) { if (hi < o.n - 1) hi++; else lo--; }
@@ -193,11 +241,11 @@ export class Highways {
           const end = Math.min(d, o.total - d), sn = Math.sqrt(Math.max(1e-4, 1 - c * c)), tail = same ? Math.min(LANE, end / TAPER, Math.abs(t) / sn / TAPER) : 0;
           const far = Math.max(sd > 0 ? -E.lo : E.hi, tail - near); // (our far edge, on the other side)
           if (sd > 0) { E.hi = near; E.b = 1; E.lo = Math.min(E.hi, -far); } else { E.lo = -near; E.a = 1; E.hi = Math.max(E.lo, far); }
-        } else if (same && near < mine + GORE && near > mine) { meet(1); if (sd > 0) { E.hi = near; E.b = 2; } else { E.lo = -near; E.a = 2; } }
+        } else if (same && near < mine + GORE) { meet(1); if (sd > 0) { E.hi = near; E.b = 2; } else { E.lo = -near; E.a = 2; } }
       } else if (!more) {
         const gap = near - mine;
         // (halfway between the two, along the line that halves their angle, by their whole widths: where three part at once, halves of what was left lay apart, a hole between them)
-        if (near < E.w - 0.02) { const v = (sd * t * Math.abs(c)) / (1 + Math.abs(c)) + (E.w - wq * Math.abs(c)) / 2; if (v < mine) { meet(0.5); if (sd > 0) { E.hi = Math.max(E.lo, v); E.b = 1; } else { E.lo = Math.min(E.hi, -v); E.a = 1; } } } else if (same && gap < GORE && gap > 0) {
+        if (near < E.w - 0.02) { const v = (sd * t * Math.abs(c)) / (1 + Math.abs(c)) + (E.w - wq * Math.abs(c)) / 2; if (v < mine) { meet(0.5); if (sd > 0) { E.hi = Math.max(E.lo, v); E.b = 1; } else { E.lo = Math.min(E.hi, -v); E.a = 1; } } } else if (same && gap < GORE && gap > -0.021) {
           // (the wedge is laid and hatched by the left one of the two, whole: half by each, their stripes never met)
           const f = o.one && q.one ? (sd * o.one > 0 ? 1 : 0) : 0.5;
           if (f) { meet(f); if (sd > 0) { E.hi += gap * f; E.b = 2; } else { E.lo -= gap * f; E.a = 2; } }

@@ -2001,9 +2001,10 @@ export class OsmLayer {
     for (let it = 0; it < 3; it++) for (let j = 0; j + 5 < J.length; j += 6) {
       const y = this.seamLevel(rd, pos, J, j), v = J[j + 2] * 3 + 1;
       if (y == null || Math.abs(y - pos[v]) > 2.4) continue;
-      // (how far it goes along is worked out from its own line's height, which stays: from what was drawn, gone over again
-      // and again, it always went all the way, and the edge jumped where that began)
-      const L = rd.lines[J[j]], i = J[j + 1], own = this.ground(t.x, t.y, L.pts[i * 2] / S, L.pts[i * 2 + 1] / S) + (L.riseY?.[i] || 0) + ROAD_LIFT, k = J[j + 5] * Math.max(0, Math.min(1, (1.7 - Math.abs(y - own)) / 0.9));
+      // (how far it goes along is worked out from where its own road had that edge, which stays: from what was drawn, gone
+      // over again and again, it always went all the way, and the edge jumped where that began. The edge, not the road's
+      // middle: a road that leans has them a hand or two apart, and the edge went down by that, a dent across the lane)
+      const L = rd.lines[J[j]], i = J[j + 1], own = L.vr ? pos[v] - moved(L)[i * 2 + J[j + 2] - L.vr[i]] : this.ground(t.x, t.y, L.pts[i * 2] / S, L.pts[i * 2 + 1] / S) + (L.riseY?.[i] || 0) + ROAD_LIFT, k = J[j + 5] * Math.max(0, Math.min(1, (1.7 - Math.abs(y - own)) / 0.9));
       if (k < 0.02) continue;
       let d = Math.max(-0.5, Math.min(0.5, (k > 0.97 ? y : own + (y - own) * k) - 0.012 - pos[v]));
       if (d < -0.01) d = Math.min(0, Math.max(d, this.ground(t.x, t.y, pos[v - 1] / S, pos[v + 1] / S) + 0.05 - pos[v])); // (never down into the grass)
@@ -2333,6 +2334,9 @@ export class OsmLayer {
       yield* this.evenGrade(t, rd, pos, S);
       yield* this.joinRoads(t, rd, pos, S);
       yield;
+      // (laid anew, as when finer ground has come in, nothing has gone along yet: by what the last time had come to, an
+      // edge that should have stayed went down a hand's breadth or two, a dent across the road)
+      for (const L of rd.lines) L.eased = null;
       this.meetSeams(t, rd, pos, S);
       yield;
       if (tileInZone(t.x, t.y)) this.meetZone(t, rd, pos, S);
