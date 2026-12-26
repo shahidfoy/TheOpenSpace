@@ -193,7 +193,7 @@ export class StreetLife {
       if (!t.mesh || !t.roads) continue;
       const near = any ? 3 : 1; if (any && !to) best = 3.5;
       for (const q of t.roads) {
-        if (q === r || (!any && (q.tk === r.tk || q.cls !== r.cls)) || !(drivable(q) || (r.oneway && CAR_ROADS.has(q.cls)))) continue;
+        if (q === r || (!any && (q.tk === r.tk || q.cls !== r.cls)) || !(drivable(q) || (r.oneway && CAR_ROADS.has(q.cls)) || (any && q.cls === 'minor'))) continue;
         const Q = q.pts;
         for (let i = 0; i < Q.length / 2 - 1; i++) {
           const ax = Q[i * 2], az = Q[i * 2 + 1], dx = Q[i * 2 + 2] - ax, dz = Q[i * 2 + 3] - az, l = Math.hypot(dx, dz);
@@ -359,7 +359,7 @@ export class StreetLife {
     const near = this.junction(r, v), nl = this.lanes(r);
     // (narrow bridges are left to themselves, but for a one-way road that leads nowhere else: a slip road's traffic
     // stood at its top for good)
-    const go = end && r.oneway && !near.some((e) => drivable(e.r)) ? (q) => CAR_ROADS.has(q.cls) : drivable;
+    const go = end && r.oneway && !near.some((e) => drivable(e.r)) ? (q) => CAR_ROADS.has(q.cls) || q.cls === 'minor' : drivable; // (or a side street, where it is all there is)
     for (const e of near) {
       if (!go(e.r)) continue;
       const Q = e.r.pts, m = Q.length / 2;
