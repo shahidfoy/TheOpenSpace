@@ -514,6 +514,9 @@ export class Trains {
         if (this.occupied(G, P.x, P.y, P.z, null)) return;
       }
     }
+    // (nor on a level crossing or just before one: its barriers want the time to come down)
+    const X = !on && !T.tunnel && this.rw.crossings?.near;
+    if (X?.length) for (let d = -170; d <= total; d += 8) { const ss = s - dir * d; if (ss < 0 || ss > Ls) continue; this.at(t, T, ss, C); if (X.some((q) => Math.hypot(q.sx - C.x, q.sz - C.z) < q.r + 8)) return; }
     const g = new THREE.Group();
     for (let i = 0; i < look.cars; i++) {
       const cab = look.cars === 1 ? 0 : i === 0 ? 1 : i === look.cars - 1 ? -1 : 0; // (the cab end at local +z: the head's front)
@@ -645,6 +648,7 @@ export class Trains {
     R.acc = (R.acc || 0) + (acc - (R.acc || 0)) * Math.min(1, dt * 3);
     R.v = Math.max(togo > 0.4 ? 0.35 : 0, R.v + R.acc * dt);
     if (want < R.v && R.v < 5) R.v = Math.max(want, R.v - 1.25 * dt, togo > 0.4 ? 0.2 : 0); // (the last metres on the curve itself: no lag, no jolt)
+    if (R.haz < Infinity) { const v = Math.sqrt(5.2 * Math.max(0, R.haz - 1)); if (R.v > v) { R.v = Math.max(v, R.prevV - 4.5 * dt); R.acc = 0; } } // (a car on a level crossing ahead: levelCrossing.js)
     R.s += R.dir * Math.min(R.v * dt, Math.max(0, togo));
     // past the end of this piece onto the next
     if (R.ahead && (end - R.s) * R.dir < 1) {

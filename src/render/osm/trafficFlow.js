@@ -172,6 +172,7 @@ export class TrafficFlow {
     else if (f.a ? !ca && cb : !cb && ca) { // (the first is held up short of it, and the other has room to go)
       if ((f.s += this.t - f.t) > 0.5) { f.a = !f.a; f.s = 0; }
     } else f.s = 0;
+    if (!!a.onX !== !!b.onX) f.a = !!a.onX; // (off the rails first: levelCrossing.js)
     f.t = this.t;
     const l = f.a ? b : a, w = f.a ? a : b, dl = f.a ? db : da, dw = f.a ? da : db;
     // short of the spot, or behind the first one as if it were in our lane already: whichever asks less
@@ -179,7 +180,7 @@ export class TrafficFlow {
     if (join && dl > dw && this.life.pedal(l, dl - dw, w.speed) > this.life.pedal(l, gap, 0)) this.hold(l, dl - dw, w.speed, w, true);
     else this.hold(l, gap, 0, w, true);
     // (and nobody stops in the middle of it)
-    if (!join && dw > 0.5 && !(f.a ? ca : cb) && (f.a ? sa : sb) > dw) this.hold(w, Math.max(0, dw - 0.4), 0, l, true);
+    if (!join && dw > 0.5 && !w.onX && !(f.a ? ca : cb) && (f.a ? sa : sb) > dw) this.hold(w, Math.max(0, dw - 0.4), 0, l, true);
   }
 
   // c stands because of a car that stands because of ... c? (none of them will ever move by itself)

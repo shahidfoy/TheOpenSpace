@@ -398,7 +398,7 @@ const TERRAIN_FRAG = /* glsl */ `
 #include <shadowmap_pars_fragment>
 uniform sampler2D uCover; uniform vec4 uUrbanXf; uniform vec3 uSunTint; uniform vec2 uClime;
 uniform sampler2D uMap; uniform sampler2D uGlobal; uniform sampler2D uLights; uniform float uHasMap; uniform vec3 uMapXf;
-uniform vec4 uHole; uniform vec4 uZoneM; uniform vec4 uCutM; uniform vec4 uTrench; uniform vec4 uTrenchP[80]; uniform int uTrenchN; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
+uniform sampler2D uRailCut; uniform vec4 uRailCutR; uniform vec4 uHole; uniform vec4 uZoneM; uniform vec4 uCutM; uniform vec4 uTrench; uniform vec4 uTrenchP[80]; uniform int uTrenchN; uniform vec3 uSun; uniform float uDay; uniform vec3 uCam; uniform vec3 uFog; uniform float uFogK; uniform vec3 uSky;
 uniform float uTime; uniform sampler2D uClouds; uniform vec2 uOffset; uniform float uStreet;
 uniform sampler2D uUrban; uniform vec4 uUrbanRect; uniform sampler2D uWaterM; uniform vec4 uWaterRect; uniform float uWaterCut; uniform vec4 uWaterXf;
 ${AIR_GLSL}
@@ -414,6 +414,7 @@ void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
   if (vW.x > uZoneM.x && vW.x < uZoneM.z && vW.z > uZoneM.y && vW.z < uZoneM.w) discard; // a PLATEAU zone's own ground draws here
   if (vW.x > uCutM.x && vW.x < uCutM.z && vW.z > uCutM.y && vW.z < uCutM.w) discard; // and its expressway's open cut
+  if (uRailCutR.w > 0.5) { vec2 q = (vW.xz - uRailCutR.xy) / uRailCutR.z; if (q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0 && texture2D(uRailCut, q).r > 0.5) discard; } // and a railway's cutting (railCuts.js)
   if (uTrenchN > 0) { // and a highway's trench (roadCut.js): pieces between two walls, in its own frame
     vec2 q = vW.xz - uTrench.xy; vec2 t = vec2(q.x * uTrench.z + q.y * uTrench.w, q.x * uTrench.w - q.y * uTrench.z);
     if (abs(t.x) < 900.0 && abs(t.y) < 160.0) for (int i = 0; i < 40; i++) {
@@ -943,7 +944,7 @@ export class EarthView {
   levelMat(i) {
     if (this.levelMats[i]) return this.levelMats[i];
     const u = {
-      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: this.terrainUniforms.uZoneM, uCutM: this.terrainUniforms.uCutM, uTrench: this.terrainUniforms.uTrench, uTrenchP: this.terrainUniforms.uTrenchP, uTrenchN: this.terrainUniforms.uTrenchN, uSun: { value: new THREE.Vector3(0, 1, 0) },
+      uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: this.terrainUniforms.uZoneM, uCutM: this.terrainUniforms.uCutM, uTrench: this.terrainUniforms.uTrench, uTrenchP: this.terrainUniforms.uTrenchP, uTrenchN: this.terrainUniforms.uTrenchN, ...this.osm.railCuts.U, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
       uGlobal: { value: this.globalTex }, uLights: { value: this.lightsTex }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uStreet: { value: 0 }, uUrban: { value: this.osm.urban.tex }, uUrbanRect: { value: this.osm.urban.rect }, uCover: { value: this.osm.urban.cover }, uSunTint: this.osm.U.uSunTint, ...this.airU, uClime: this.clime, uWaterM: { value: this.water.maskTex }, uWaterRect: { value: this.water.rect }, uWaterCut: this.water.cut, ...this.water.shared, uTime: { value: 0 }, uClouds: { value: weather.texture }, uOffset: { value: this.cloudOffset }, ...this.wxU,
@@ -1276,7 +1277,7 @@ export class EarthView {
     // down in an expressway's cut or tunnel, under the street (plateau.js)
     const dn = hint != null ? this.osm?.plateau?.below(x, z, hint) : null;
     if (dn) return dn.y;
-    const cut = this.osm?.cuts?.stand(x, z, hint);
+    const cut = this.osm?.cuts?.stand(x, z, hint); // (a highway's cut: it goes before a railway's cutting)
     if (cut != null) return cut;
     const g = this.groundAtXZ(x, z);
     // the railway's floors below the street (stairs, passages, platforms) when the feet are on one
@@ -1287,6 +1288,8 @@ export class EarthView {
     // (the survey's own surfaces: the map's streets aren't drawn there, and lie up to a metre off them)
     if (zoned && (lv != null && lv > g + 1 || this.osm.plateau.insideSurvey(x, z))) return lv != null && lv > g - 0.6 ? lv : g;
     const s = this.osm?.streetAt(x, z, hint, g + ROAD_LIFT);
+    const rc = this.osm?.railCuts?.floorAt(x, z); // (in a railway's cutting: on its floor, or on the bridge over it)
+    if (rc != null && !(s != null && s > rc + 2.5 && (hint ?? s) > s - 1.2)) return fl ?? rc + ROAD_LIFT; // (fl: a footbridge over it)
     // over water: the bed under it, unless a bridge, a quay or a road crosses there (at or above the water)
     const w = this.water?.at(x, z, _wat);
     if (w) return s != null && s > w.base - 0.25 ? s : w.bed;
