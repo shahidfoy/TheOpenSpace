@@ -1470,7 +1470,7 @@ export class OsmLayer {
       for (let i = 0; i + 1 < P.length / 2; i++) {
         const h = Math.max(L.riseY[i], L.riseY[i + 1]);
         if (h < 0.4) continue;
-        const s = [P[i * 2], P[i * 2 + 1], P[i * 2 + 2] - P[i * 2], P[i * 2 + 3] - P[i * 2 + 1], L.hw, h], w = L.hw + 5;
+        const s = [P[i * 2], P[i * 2 + 1], P[i * 2 + 2] - P[i * 2], P[i * 2 + 3] - P[i * 2 + 1], L.hw, Math.min(L.riseY[i], L.riseY[i + 1]), L.edge ? Math.max(L.edge[i * 2], L.edge[i * 2 + 2]) : 0, L.edge ? Math.min(L.edge[i * 2 + 1], L.edge[i * 2 + 3]) : 0], w = Math.max(L.hw, s[6], -s[7]) + 5;
         for (let cx = Math.floor((Math.min(s[0], s[0] + s[2]) - w) / C); cx <= Math.floor((Math.max(s[0], s[0] + s[2]) + w) / C); cx++) for (let cz = Math.floor((Math.min(s[1], s[1] + s[3]) - w) / C); cz <= Math.floor((Math.max(s[1], s[1] + s[3]) + w) / C); cz++) { const k = cx * 4096 + cz, l = segs.get(k); if (l) l.push(s); else segs.set(k, [s]); }
       }
     }
@@ -1478,7 +1478,7 @@ export class OsmLayer {
     const out = [];
     for (let i = 0; i + 5 < src.length; i += 6) {
       const x = src[i + 1], z = src[i + 2], [H, r] = TALL[src[i]] || [2.4, 0.4];
-      const under = (segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, hw, h]) => { if (h > H) return false; const l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); return (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + r) ** 2; });
+      const under = (segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, hw, h, hi, lo]) => { if (h > H) return false; const l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + r) ** 2) return true; const o = ((z - az) * ex - (x - ax) * ez) / Math.sqrt(l2); return hi > lo && u > 0 && u < 1 && o < hi + r && o > lo - r; }); // (hi, lo: with the painted wedge where two part, which a street lamp grew up through)
       if (!under) for (let k = 0; k < 6; k++) out.push(src[i + k]);
     }
     rd.items = Float32Array.from(out);
@@ -1569,9 +1569,25 @@ export class OsmLayer {
       if (!G.length) continue;
       const P = L.pts, m = L.riseY.length, d = new Float32Array(m);
       for (let i = 0; i < m; i++) { let t = 0, w = 0; for (const g of G) { const l = Math.hypot(P[i * 2] - g.x, P[i * 2 + 1] - g.z), e = (g.L === L ? 1 + 60 * Math.max(0, 1 - l / 45) ** 2 : 1) / (l * l + 0.05); t += g.d * ease(l) * e; w += e; } d[i] = L.sv?.[i] ? 0 : t / w; } // (at each crossing, its own: its nearest points can lie some metres off, where the road beside it, crossing at another height, counted as much)
-      for (let i = 0; i < m; i++) { d[i] = Math.max(-L.riseY[i], d[i]); L.riseY[i] += d[i]; }
       of.set(L, d);
     }
+    // (pieces that share a point go the same way there. Each eased by its own crossings, two of one ramp came apart by
+    // 0.8 m where they meet, and a car drove in under the next one's deck)
+    const share = new Map(), put = new Map();
+    for (const L of up) for (let i = 0; i < L.riseY.length; i++) { const k = pk(L.pts, i * 2); if (at.get(k).length > 1) { const l = share.get(k); if (l) l.push([L, i]); else share.set(k, [[L, i]]); } }
+    for (const l of share.values()) for (const [L, i] of l) {
+      const S = l.filter(([Q, j]) => Math.abs(Q.riseY[j] - L.riseY[i]) < 0.35);
+      if (S.length < 2) continue;
+      const v = S.map(([Q, j]) => of.get(Q)?.[j] || 0), c = v.reduce((a, b) => a + b, 0) / v.length - (of.get(L)?.[i] || 0);
+      if (v.some((q) => Math.abs(q - v[0]) > 0.02)) { const q = put.get(L); if (q) q.push([i, c]); else put.set(L, [[i, c]]); }
+    }
+    for (const [L, A] of put) {
+      const P = L.pts, m = L.riseY.length, d = of.get(L) || new Float32Array(m), C = A.map(([i, c]) => [P[i * 2], P[i * 2 + 1], c]);
+      for (const g of groups) if (g.L === L) C.push([g.x, g.z, 0]); // (what it has to be at the tile's edge stays)
+      for (let i = 0; i < m; i++) { let t = 0, w = 0, k = 0; for (const [x, z, c] of C) { const l = Math.hypot(P[i * 2] - x, P[i * 2 + 1] - z), e = 1 / (l * l + 0.01); t += c * e; w += e; k = Math.max(k, 1 - l / 70); } d[i] += (t / w) * k * k * (3 - 2 * k); }
+      of.set(L, d);
+    }
+    for (const [L, d] of of) for (let i = 0; i < d.length; i++) { d[i] = Math.max(-L.riseY[i], d[i]); L.riseY[i] += d[i]; }
     this.shiftRoads(rd, pos, of);
   }
   // A highway's SURFACE over the tile's edge: the two tiles' halves of it, as drawn, end at one height. (stitch goes by

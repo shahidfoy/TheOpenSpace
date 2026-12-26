@@ -111,10 +111,17 @@ export class RoadCuts {
         O[i] = own; W[i] = q ? q[1] : 0; Y[i] = q ? own + (q[0] - own) * q[1] : own;
         if (W[i] > 0) { any = true; (L.riseY ||= new Float32Array(m))[i] = Y[i] - g; }
       }
-      if (any && L.link) { // (where it leaves the lane it lay beside for its own way down, never a step: no steeper than 12 % between any two of its points)
-        const lo = Y.slice(), hi = Y.slice();
-        for (const d of [1, -1]) for (let i = d > 0 ? 1 : m - 2; i >= 0 && i < m; i += d) { const j = i - d, r = 0.12 * Math.hypot(P[i * 2] - P[j * 2], P[i * 2 + 1] - P[j * 2 + 1]); lo[i] = Math.min(lo[i], lo[j] + r); hi[i] = Math.max(hi[i], hi[j] - r); }
-        for (let i = 0; i < m; i++) if (W[i] > 0 && hi[i] - lo[i] > 0.02) { const y = (lo[i] + hi[i]) / 2; L.riseY[i] += y - Y[i]; Y[i] = y; }
+      if (any && L.link) { // (where it leaves the lane it lay beside for its own way down, or the plan ends: never a step, no steeper than 12 % between any two of its points)
+        const lo = Y.slice(), hi = Y.slice(), far = new Float32Array(m), end = Y[m - 1];
+        for (const d of [1, -1]) for (let i = d > 0 ? 1 : m - 2; i >= 0 && i < m; i += d) { const j = i - d, r = 0.12 * Math.hypot(P[i * 2] - P[j * 2], P[i * 2 + 1] - P[j * 2 + 1]); if (d > 0) far[i] = far[j] + r; lo[i] = Math.min(lo[i], lo[j] + r); hi[i] = Math.max(hi[i], hi[j] - r); }
+        // (its two ends stay as they are, where the next piece begins: moved, each by its own piece, they came apart)
+        const all = far[m - 1], Y0 = Y[0], steep = Math.abs(end - Y0) > all;
+        for (let i = 1; i < m - 1; i++) {
+          if (hi[i] - lo[i] < 0.02) continue;
+          const x = P[i * 2], z = P[i * 2 + 1], k = Math.min(1, Math.min(Math.abs(x), Math.abs(z), Math.abs(S - x), Math.abs(S - z)) / 30); // (at the tile's edge as it was: the next tile has other ends for it)
+          const y = Y[i] + k * ((steep ? Y0 + ((end - Y0) * far[i]) / (all || 1) : Math.max(Y0 - far[i], end - all + far[i], Math.min(Y0 + far[i], end + all - far[i], (lo[i] + hi[i]) / 2))) - Y[i]);
+          L.riseY[i] += y - Y[i]; Y[i] = y; if (!W[i]) W[i] = 1e-6;
+        }
       }
       laid.push([P, m, Y, W, O]);
       if (!any) continue;
@@ -127,6 +134,7 @@ export class RoadCuts {
         taken[v] = 1;
         if (!w) continue;
         const drop = rd.drop ? rd.drop[v] : 0, foot = drop >= SKIRT && !(rd.rise?.[v] > 0.02);
+        if (foot && w < 0.001) continue; // (outside the plan: its bank's feet stay on the ground)
         if (foot) feet.push([v, h]); else pos[v * 3 + 1] = (h + LIFT - drop) * f + (pos[v * 3 + 1] + h - o) * (1 - f); // (its slope to the side goes over into the plan's as its height does)
       }
     }

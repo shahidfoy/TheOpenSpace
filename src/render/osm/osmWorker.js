@@ -1630,7 +1630,7 @@ function offRoads(items, lines, S) {
     if (!DRIVEN.has(L.cls) || L.cls === 'service') continue;
     for (let i = 0; i * 2 + 3 < L.pts.length; i++) {
       if (L.rise && Math.min(L.rise[i], L.rise[i + 1]) > 1.5) continue;
-      const ax = L.pts[i * 2], az = L.pts[i * 2 + 1], bx = L.pts[i * 2 + 2], bz = L.pts[i * 2 + 3], w = (L.hw || 3) - 0.35, seg = [ax, az, bx - ax, bz - az, w];
+      const ax = L.pts[i * 2], az = L.pts[i * 2 + 1], bx = L.pts[i * 2 + 2], bz = L.pts[i * 2 + 3], E = L.edge, r = (L.hw || 3) - 0.35, seg = [ax, az, bx - ax, bz - az, r, E ? Math.max(E[i * 2], E[i * 2 + 2]) : 0, E ? Math.min(E[i * 2 + 1], E[i * 2 + 3]) : 0], w = Math.max(r, seg[5], -seg[6]);
       for (let a = Math.floor((Math.min(ax, bx) - w) / C); a <= Math.floor((Math.max(ax, bx) + w) / C); a++) for (let b = Math.floor((Math.min(az, bz) - w) / C); b <= Math.floor((Math.max(az, bz) + w) / C); b++) {
         const k = a * 65536 + b, l = grid.get(k); if (l) l.push(seg); else grid.set(k, [seg]);
       }
@@ -1640,9 +1640,10 @@ function offRoads(items, lines, S) {
   for (let i = 0; i + 5 < items.length; i += 6) {
     const x = items[i + 1], z = items[i + 2];
     if (x < -1 || z < -1 || x > S + 1 || z > S + 1) continue;
-    if (items[i] !== 8 && items[i] !== 9 && (grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, r]) => {
+    if (items[i] !== 8 && items[i] !== 9 && (grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, r, hi, lo]) => {
       const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
-      return (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < r * r;
+      if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < r * r) return true;
+      const o = ((z - az) * ex - (x - ax) * ez) / (Math.hypot(ex, ez) || 1); return hi > lo && u > 0 && u < 1 && o < hi && o > lo; // (the painted wedge where two highways part is road as well: lamps stood in it)
     })) continue;
     if (w !== i) for (let e = 0; e < 6; e++) items[w + e] = items[i + e];
     w += 6;

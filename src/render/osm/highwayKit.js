@@ -76,7 +76,7 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
   rd.lampAt = null;
   const G32 = new Map();
   rd.lines.forEach((L, li) => {
-    if (!L.edge) return;
+    if (/rail|transit|path|track/.test(L.cls)) return; // (any road: a street's bridge can come down beside a slip road)
     for (let i = 0; i + 3 < L.pts.length; i += 2) {
       const [ax, az, bx, bz] = L.pts.slice(i, i + 4), M = 16;
       for (let a = Math.floor((Math.min(ax, bx) - M) / 32); a <= (Math.max(ax, bx) + M) / 32; a++) for (let b = Math.floor((Math.min(az, bz) - M) / 32); b <= (Math.max(az, bz) + M) / 32; b++) { const c = a * 4096 + b, g = G32.get(c); if (g) g.push(li, i / 2); else G32.set(c, [li, i / 2]); }
@@ -89,7 +89,7 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
       if (l < 0.02) continue;
       const u = ((x - ax) * ex + (z - az) * ez) / (l * l), o = ((z - az) * ex - (x - ax) * ez) / l;
       if (u < -0.02 || u > 1.02) continue;
-      const E = (k) => L.edge[i * 2 + k] + (L.edge[i * 2 + 2 + k] - L.edge[i * 2 + k]) * u;
+      const E = (k) => (L.edge ? L.edge[i * 2 + k] + (L.edge[i * 2 + 2 + k] - L.edge[i * 2 + k]) * u : k ? -L.hw : L.hw);
       if (o < E(0) + 0.1 && o > E(1) - 0.1 && Math.abs(at(L, i) + (at(L, i + 1) - at(L, i)) * u - y) < 4.5) return true;
     }
     return false;
