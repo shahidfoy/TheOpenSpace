@@ -400,7 +400,7 @@ async function boot() {
     if (saveAcc > 10) { saveAcc = 0; app.save(); }
 
     if (app.hud.pause.frame(dt)) return; // (the street menu is open: it draws the screen, the city stands still)
-    app.earthView.loading = dropLoader.active; // (the city is built faster behind it: osmLayer)
+    app.earthView.loading = dropLoader.active || title.quiet; // (the city is built faster behind them: osmLayer)
     const view = app.mode === 'local' ? app.localView : app.mode === 'surface' ? app.surfaceView : app.mode === 'earth' ? app.earthView : app.mode === 'ship' ? app.shipView : app.mapView;
     if (app.mode === 'map') {
       view.update(dt, S.simNow(state));

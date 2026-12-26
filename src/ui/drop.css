@@ -1,5 +1,5 @@
 /* The Earth drop's loading screen (dropLoader.js): the opening from orbit, then a picture of where you are going, and
-   along its foot how far each part of the load is. */
+   along its foot how far the load is and what it waits for. */
 .drop-load { position: fixed; inset: 0; z-index: 9000; overflow: hidden; pointer-events: auto; background: var(--ink); color: var(--paper); font-family: var(--display); font-weight: 700; }
 .drop-load[hidden] { display: none; }
 .drop-load.out { pointer-events: none; } .drop-load.quick { opacity: 0; transition: opacity 0.1s; }
@@ -26,11 +26,12 @@
 @keyframes dl-m0 { from { transform: scale(1.02); } to { transform: scale(1.12) translate(-1.6%, 1%); } }
 @keyframes dl-m1 { from { transform: scale(1.12) translate(2%, 1.2%); } to { transform: scale(1.06) translate(-1.5%, 0); } }
 @keyframes dl-m2 { from { transform: scale(1.12) translate(0, -2%); } to { transform: scale(1.03); } }
-.dl-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg, rgba(18,16,22,0.86), rgba(18,16,22,0.5) 16%, transparent 34%), linear-gradient(168deg, rgba(18,16,22,0.45), transparent 34%); }
+.dl-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg, rgba(18,16,22,0.88), rgba(18,16,22,0.5) 18%, transparent 40%), radial-gradient(ellipse 62% 64% at 0 100%, rgba(18,16,22,0.74), transparent); }
+.drop-load.at-r .dl-shade { background: linear-gradient(0deg, rgba(18,16,22,0.88), rgba(18,16,22,0.5) 18%, transparent 40%), radial-gradient(ellipse 62% 64% at 100% 100%, rgba(18,16,22,0.74), transparent); }
 
-.dl-head { position: absolute; left: 5vw; top: calc(7vh + var(--top)); max-width: 88vw; }
-.dl-name { font-size: min(7vw, 14vh); line-height: 0.9; letter-spacing: -0.015em; text-shadow: 0.05em 0.045em 0 var(--orange); transform: skewX(var(--lean)); transform-origin: left bottom; }
-.dl-sub { display: inline-block; margin: 18px 0 0 -4px; padding: 8px 18px; font-size: 17px; line-height: 1.1; color: var(--ink); background: var(--paper); transform: skewX(var(--lean)); }
+.dl-head { position: absolute; left: 5vw; bottom: calc(4.5vh + var(--bot) + 158px); max-width: 52vw; } .drop-load.at-r .dl-head { left: auto; right: 5vw; text-align: right; }
+.dl-name { font-size: min(5.6vw, 11.5vh); line-height: 0.9; letter-spacing: -0.015em; text-shadow: 0.05em 0.045em 0 var(--orange); transform: skewX(var(--lean)); transform-origin: left bottom; text-wrap: balance; }
+.dl-sub { display: inline-block; margin: 16px -4px 0; padding: 8px 18px; font-size: 17px; line-height: 1.1; color: var(--ink); background: var(--paper); transform: skewX(var(--lean)); }
 .dl-sub:empty { display: none; }
 .drop-load.go .dl-name { animation: dl-in 0.2s 0.05s cubic-bezier(.2,.9,.3,1) both; } .drop-load.go .dl-sub { animation: dl-in 0.18s 0.16s cubic-bezier(.2,.9,.3,1) both; }
 @keyframes dl-in { from { clip-path: polygon(-5% -20%, -5% -20%, -5% 130%, -5% 130%); } to { clip-path: polygon(-5% -20%, 112% -20%, 112% 130%, -5% 130%); } }
@@ -41,22 +42,21 @@
 @keyframes dl-tip { from { opacity: 0; transform: translateX(-10px); } }
 .dl-go { flex: none; padding: 15px 28px; font: inherit; font-size: 18px; line-height: 1; color: var(--ink); background: var(--orange); border: 0; cursor: pointer; transform: skewX(var(--lean)); } .dl-go[hidden] { display: none; }
 .dl-go:hover, .dl-go:focus-visible { background: var(--paper); outline: 0; }
-/* each part of the load: its own length of line, filled as far as it is */
-.dl-items { display: flex; gap: 7px; list-style: none; margin: 0; padding: 0; min-height: 34px; }
-.dl-items li { flex: 1; min-width: 0; font-size: 14px; line-height: 1.2; color: #b9b2a4; }
-.dl-items i { display: block; height: 9px; margin-bottom: 8px; background: linear-gradient(90deg, var(--orange) calc(var(--k) * 100%), rgba(244,239,226,0.26) 0); transform: skewX(var(--lean)); }
-.dl-items li.full i { background: var(--paper); } .dl-items li.now { color: var(--paper); }
-.dl-items span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dl-credit { position: absolute; right: 0; bottom: 100%; font-size: 13px; font-weight: 500; text-shadow: 0 0 5px var(--ink); margin-bottom: -10px; pointer-events: none; }
+/* the whole load in one line, and what it waits for */
+.dl-line { height: 9px; background: rgba(244,239,226,0.26); transform: skewX(var(--lean)); } .dl-line i { display: block; height: 100%; background: var(--orange); transform: scaleX(0); transform-origin: 0 0; transition: transform 0.25s linear; }
+.dl-what { margin-top: 9px; min-height: 19px; font-size: 16px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.dl-credit { position: absolute; right: 0; bottom: 1px; font-size: 13px; font-weight: 500; text-shadow: 0 0 5px var(--ink); pointer-events: none; }
 @media (max-aspect-ratio: 4/5) {
-  .dl-shade { background: linear-gradient(0deg, rgba(18,16,22,0.9), rgba(18,16,22,0.55) 19%, transparent 38%), linear-gradient(168deg, rgba(18,16,22,0.5), transparent 32%); }
-  .dl-head { left: 20px; } .dl-name { font-size: 15vw; } .dl-sub { font-size: 14px; margin-top: 13px; padding: 7px 14px; }
+  .dl-shade { background: linear-gradient(0deg, rgba(18,16,22,0.9), rgba(18,16,22,0.55) 19%, transparent 38%), linear-gradient(172deg, rgba(18,16,22,0.5), rgba(18,16,22,0.28) 16%, transparent 32%); }
+  .drop-load:not(.at-t) .dl-shade { background: linear-gradient(0deg, rgba(18,16,22,0.92), rgba(18,16,22,0.6) 30%, transparent 52%); }
+  .dl-head, .drop-load.at-r .dl-head { left: 20px; right: 20px; text-align: left; max-width: none; bottom: calc(4.5vh + var(--bot) + 186px); } .drop-load.at-t .dl-head { bottom: auto; top: calc(7vh + var(--top)); }
+  .dl-name { font-size: 13vw; } .dl-sub { font-size: 14px; margin-top: 13px; padding: 7px 14px; }
   .dl-foot { left: 20px; right: 20px; } .dl-row { flex-wrap: wrap; gap: 12px 18px; margin-bottom: 14px; } .dl-pct { font-size: 52px; } .dl-tip { flex: 1 1 100%; order: -1; font-size: 17px; min-height: 2.5em; display: flex; align-items: flex-end; }
-  .dl-items { gap: 5px; min-height: 32px; position: relative; } .dl-items span { display: none; } .dl-items .now span { display: block; position: absolute; left: 0; bottom: 0; } .dl-items li { position: static; }
-  .dl-credit { font-size: 11px; bottom: 1px; margin: 0; }
+  .dl-what { font-size: 15px; }
+  .dl-credit { font-size: 11px; bottom: -17px; }
 }
 @media (max-height: 520px) and (min-aspect-ratio: 4/5) {
-  .dl-head { left: calc(4vw + env(safe-area-inset-left)); top: 5vh; } .dl-sub { font-size: 13px; padding: 5px 12px; margin-top: 9px; } .dl-foot { left: calc(4vw + env(safe-area-inset-left)); } .dl-row { margin-bottom: 9px; gap: 16px; } .dl-pct { font-size: 38px; } .dl-tip { font-size: 15px; } .dl-items li { font-size: 11px; } .dl-items i { height: 6px; margin-bottom: 5px; } .dl-go { padding: 10px 18px; font-size: 15px; } .dl-credit { font-size: 11px; }
+  .dl-head { left: calc(4vw + env(safe-area-inset-left)); bottom: calc(4.5vh + 104px); } .dl-sub { font-size: 13px; padding: 5px 12px; margin-top: 9px; } .dl-foot { left: calc(4vw + env(safe-area-inset-left)); } .dl-row { margin-bottom: 9px; gap: 16px; } .dl-pct { font-size: 38px; } .dl-tip { font-size: 15px; } .dl-line { height: 6px; } .dl-what { font-size: 13px; margin-top: 5px; min-height: 15px; } .dl-go { padding: 10px 18px; font-size: 15px; } .dl-credit { font-size: 11px; }
 }
 /* the two halves of the torn picture: a copy each of all that was on it, and the white of the paper along the tear */
 .drop-load.tear { background: none; pointer-events: none; } .drop-load.tear > :not(.dl-half) { display: none; }

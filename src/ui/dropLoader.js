@@ -5,8 +5,8 @@
 // It opens on the drop itself, for as long as a breath: the region from Eden's orbit (Sentinel-2 cloudless, EOX), the
 // plasma round the edges, and down into the white of the cloud. Out of the white comes a picture of where you are
 // going, taken in the game (scenes.js), and it stays while the rest comes in, moving slowly; a second one takes over if
-// that is long. Along the foot of the screen every part of the load has its own length of line, filled as far as it
-// really is. Once everything is in, the scene's shaders are compiled and it runs a moment under the curtain (textures
+// that is long. Along the foot of the screen runs one line, filled as far as the whole load is (it never goes back), and
+// under it what is being waited for just now. Once everything is in, the scene's shaders are compiled and it runs a moment under the curtain (textures
 // up, shadows settled), then the picture tears in two and you're on the street.
 // A slow line never holds you forever: after HOLD_S you can go anyway, and after GIVE_S it lifts by itself.
 //
@@ -52,7 +52,24 @@ function tileXY(lat, lon, z) {
 }
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const words = (n) => n.charAt(0) + n.slice(1).toLowerCase().replace(/ · (.)/g, (m, c) => `: ${c.toUpperCase()}`);
+// what each part of the load (earthView.js loadState) is called on the screen
+const WORDS = { TERRAIN: 'The ground', 'STREET MAP': 'The street map', 'STREETS & BUILDINGS': 'Streets and buildings', TOUCHDOWN: 'Setting you down', 'STREET LIFE & DETAIL': 'Shops, trees and people' };
+const words = (n) => WORDS[n] || (n.startsWith('SURVEY · ') ? `${n.slice(9).replace(/\S+/g, (w) => w[0] + w.slice(1).toLowerCase())}, building by building` : n);
+const ORDER = ['TERRAIN', 'STREET MAP', 'STREETS & BUILDINGS', 'SURVEY', 'TOUCHDOWN', 'STREET LIFE & DETAIL'], WHAT_S = 1.2;
+const LONG = [2, 1, 3, 3, 0.5, 3], rank = (n) => ORDER.findIndex((o) => n.startsWith(o)); // (how long each takes, about: its length of the line)
+// the whole load, 0..1 (what is quick to come of the street's life comes first: the rest of it counts for more)
+function whole(items) {
+  let got = 0, all = 0;
+  for (const [n, v] of items) { const w = LONG[rank(n)] || 1, k = Math.min(1, v); all += w; got += w * (n === 'STREET LIFE & DETAIL' ? k * k : k); }
+  return got / all;
+}
+// the part really waited for: each needs the one before it (nothing is built without its map, you are set down on what is
+// built, and the street fills once you are down), so it is the first that isn't done, the ground and its map side by side
+function waited(items) {
+  const left = items.filter(([, v]) => v < 1).sort((a, b) => rank(a[0]) - rank(b[0]));
+  if (left.length > 1 && left[0][0] === 'TERRAIN' && left[1][0] === 'STREET MAP' && left[1][1] < left[0][1]) return left[1];
+  return left[0] || null;
+}
 
 class DropLoader {
   constructor() {
@@ -72,7 +89,7 @@ class DropLoader {
       <div class="dl-head"><div class="dl-name"></div><div class="dl-sub"></div></div>
       <div class="dl-foot">
         <div class="dl-row"><b class="dl-pct">0%</b><div class="dl-tip"></div><button class="dl-go" hidden>Play now</button></div>
-        <ul class="dl-items"></ul>
+        <div class="dl-line"><i></i></div><div class="dl-what"></div>
         <div class="dl-credit"></div>
       </div>`;
     el.querySelector('.dl-go').addEventListener('click', () => this.lift());
@@ -85,17 +102,18 @@ class DropLoader {
     const el = this.dom();
     el.querySelector('.dl-name').textContent = (drop.name || 'Earth').replace(' · ', ': ');
     el.querySelector('.dl-sub').textContent = drop.sub ? drop.sub.charAt(0).toUpperCase() + drop.sub.slice(1) : '';
-    el.querySelector('.dl-items').innerHTML = '';
+    el.querySelector('.dl-line i').style.transform = 'scaleX(0)'; el.querySelector('.dl-what').textContent = '';
     el.querySelector('.dl-go').hidden = true;
     this.mend();
     this.open = lean() || reduced() ? 0 : OPEN_S; // (a phone has better things to fetch)
     this.active = true;
-    this.t = 0; this.last = this.began = performance.now(); this.shown = 0; this.warm = 0; this.settle = 0; this.keys = '';
+    this.t = 0; this.last = this.began = performance.now(); this.shown = 0; this.warm = 0; this.settle = 0; this.what = ''; this.partIs = null; this.whatT = 9;
     this.moves?.forEach((m) => m.cancel()); this.moves = [];
     // the picture, asked for now so that it is there when the cloud parts
     this.pics = scenesFor(drop.lat, drop.lon); this.pi = 0;
     el.querySelector('.dl-scene').innerHTML = '';
     this.on = null; this.sceneAt = null; this.sceneT = 0;
+    this.sides(this.pics[0]);
     el.classList.remove('out', 'go', 'quick', 'in-scene');
     el.hidden = false;
     void el.offsetWidth; el.classList.add('go'); // (restart the motion)
@@ -114,6 +132,9 @@ class DropLoader {
   }
 
   credit(t) { this.el.querySelector('.dl-credit').textContent = t; }
+  // where the name of the place stands: on the side of the picture where nobody is, over the line along the foot, or on an
+  // upright screen up in the sky if that is empty
+  sides(p) { if (p) { this.el.classList.toggle('at-r', p.side[0] === 'r'); this.el.classList.toggle('at-t', p.side[1] === 't'); } }
   setTip() {
     const e = this.el.querySelector('.dl-tip');
     e.classList.remove('in'); void e.offsetWidth;
@@ -127,7 +148,7 @@ class DropLoader {
     const p = this.pics[i], id = this.load;
     if (!p) return Promise.resolve();
     const d = document.createElement('div'), img = new Image();
-    d.className = `dl-pic m${(p.n + i) % 3}`; d.dataset.place = p.place;
+    d.className = `dl-pic m${(p.n + i) % 3}`; d.dataset.place = p.place; d.pic = p;
     img.alt = ''; img.decoding = 'async'; img.src = sceneUrl(p.id);
     d.appendChild(img);
     this.el.querySelector('.dl-scene').appendChild(d);
@@ -149,6 +170,10 @@ class DropLoader {
     this.next = null; this.on = d; this.sceneT = 0;
     d.classList.add('on');
     if (was) setTimeout(() => was.remove(), 1600);
+    // (the name goes to the other side while the two are one over the other)
+    const h = this.el.querySelector('.dl-head');
+    this.moves.push(h.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }));
+    setTimeout(() => { if (this.on !== d) return; this.sides(d.pic); this.moves.push(h.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350, fill: 'forwards' })); }, 700);
     this.credit(`Picture: ${d.dataset.place}`);
   }
 
@@ -218,16 +243,17 @@ class DropLoader {
     const E = app.earthView;
     if (app.mode !== 'earth') { if (this.t > 10) this.lift(); return; } // (the fade into Earth is still running)
     const st = E.loadState();
-    const k = st.items.reduce((s, [, v]) => s + Math.min(1, v), 0) / st.items.length;
-    this.shown += (k - this.shown) * Math.min(1, dt * 5);
-    const ready = st.ready;
-    el.querySelector('.dl-pct').textContent = `${Math.floor(Math.min(this.shown, ready ? 1 : 0.99) * 100 + 0.4)}%`;
-    const keys = st.items.map(([n, v]) => n + (v >= 1 ? 1 : Math.floor(v * 20))).join('|');
-    if (keys !== this.keys) {
-      this.keys = keys;
-      const nowAt = st.items.findIndex(([, v]) => v < 1);
-      el.querySelector('.dl-items').innerHTML = st.items.map(([n, v], i) => `<li class="${v >= 1 ? 'full' : i === nowAt ? 'now' : ''}" style="--k:${Math.min(1, v).toFixed(3)}"><i></i><span>${words(n)}</span></li>`).join('');
-    }
+    const k = whole(st.items);
+    this.shown = Math.max(this.shown, this.shown + (k - this.shown) * Math.min(1, real * 5)); // (never back)
+    const ready = st.ready, first = waited(st.items), was = st.items.find(([n]) => n === this.partIs);
+    // (a finer tile that comes in late doesn't take it back a step: it goes on naming the later part)
+    const part = first && was && rank(first[0]) < rank(was[0]) ? was : first, at = Math.min(this.shown, ready ? 1 : 0.99);
+    el.querySelector('.dl-pct').textContent = `${Math.floor(at * 100 + 0.4)}%`;
+    el.querySelector('.dl-line i').style.transform = `scaleX(${at.toFixed(3)})`;
+    // (each long enough to be read)
+    const what = part ? words(part[0]) : 'Last touches';
+    this.whatT += real;
+    if (what !== this.what && this.whatT > WHAT_S) { this.what = what; this.whatT = 0; this.partIs = part?.[0]; el.querySelector('.dl-what').textContent = what; }
     if (this.t > HOLD_S) el.querySelector('.dl-go').hidden = false;
     if ((ready && this.t > MIN_S && this.shown > 0.985) || this.t > GIVE_S) {
       // compile what's on screen under the curtain, let it run a moment (textures up, shadows and the crowd

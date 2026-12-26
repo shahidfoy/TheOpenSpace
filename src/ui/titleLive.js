@@ -34,6 +34,27 @@ export function titleLook(app, def) {
   return look;
 }
 
+// A few birds over the rooftops, far off: one draw call, two wings of a triangle each, beating as the shape is squashed
+const FLOCK = 11, _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+function flock() {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0.3, 0, 0, -0.32, 0.85, 0.42, -0.12, 0, 0, 0.3, -0.85, 0.42, -0.12, 0, 0, -0.32]), 3));
+  const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0x1c1a2a, side: THREE.DoubleSide }), FLOCK);
+  m.frustumCulled = false; m.castShadow = m.receiveShadow = false;
+  return m;
+}
+function fly(m, t, y) {
+  const f = [Math.sin(SPOT.yaw), Math.cos(SPOT.yaw)], r = [-f[1], f[0]], n = 70, go = ((t * 6.5 + 40) % 260) - 130; // (across from the left, and again after a while)
+  for (let i = 0; i < FLOCK; i++) {
+    const k = Math.ceil(i / 2) * (i % 2 ? 1 : -1), s = go - Math.abs(k) * 2.6 + Math.sin(t * 0.7 + i * 2.1) * 0.6, d = n + k * 2.3 + Math.sin(t * 0.5 + i) * 0.7;
+    const beat = Math.sin(t * 9 + i * 1.7) * (Math.sin(t * 0.8 + i * 0.9) > -0.35 ? 1 : 0.25);
+    _p.set(f[0] * d + r[0] * s, y + 17 + Math.sin(t * 0.4 + i * 0.8) * 0.9 + k * 0.25, f[1] * d + r[1] * s);
+    _q.setFromAxisAngle(_up, Math.atan2(r[0], r[1]));
+    m.setMatrixAt(i, _m.compose(_p, _q, _s.set(1, beat + 0.25, 1)));
+  }
+  m.instanceMatrix.needsUpdate = true;
+}
+
 export class LiveTitle {
   constructor(app, band) {
     this.app = app; this.hold = true; this.shown = false; this.failed = false; this.mx = this.my = 0;
@@ -88,11 +109,13 @@ export class LiveTitle {
     await new Promise((r) => setTimeout(r, 150));
     if (this.over) return;
     // the shaders of the whole scene, made in the background for the target it is drawn into
+    // (however long that takes: drawn before they are done, the page would stand still for the rest of them)
     const R = app.renderer, was = R.getRenderTarget();
+    this.birds = flock(); fly(this.birds, 0, this.roof); E.scene.add(this.birds);
     this.place(0);
     let done = null;
     try { R.setRenderTarget(app.post?.target || null); done = R.compileAsync(E.scene, E.camera); } catch (e) { console.warn('title shaders', e); } finally { R.setRenderTarget(was); }
-    await Promise.race([done, new Promise((r) => setTimeout(r, 40000))]);
+    await Promise.race([done, new Promise((r) => setTimeout(r, 180000))]);
     this.ready = true;
   }
 
@@ -119,6 +142,7 @@ export class LiveTitle {
     if (!this.ready) return;
     this.hold = false;
     if (!this.shown && ++this.frames > 8) { this.shown = true; this.t0 = this.t; }
+    fly(this.birds, reduced() ? 8 : this.t, this.roof);
     this.place(this.shown && !reduced() ? this.t - this.t0 : 0);
   }
 
@@ -143,6 +167,7 @@ export class LiveTitle {
     this.over = true;
     const E = this.E, W = this.walk;
     if (this.mine) Object.assign(E.walk, this.mine);
+    if (this.birds) { E.scene.remove(this.birds); this.birds.geometry.dispose(); this.birds.material.dispose(); this.birds.dispose(); }
     if (W) { W.active = false; W.sword?.dispose(); W.ch?.dispose(); }
     else this.char.then((c) => c?.dispose());
     E.hourOverride = this.was.hour ?? null; E.wxOverride = this.was.wx; E.skyAcc = E.wxAcc = 99; E.craft.visible = true;

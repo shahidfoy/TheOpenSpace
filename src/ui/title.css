@@ -12,6 +12,7 @@
 /* on a machine that keeps the still: a slow drift, the character a little against the city, and both after the pointer */
 #title.deep #boot-still { animation: ts-far 38s ease-in-out infinite alternate; }
 #title.deep #boot-me { animation: ts-near 38s ease-in-out infinite alternate; }
+#boot-me.late { animation: ts-late 0.8s ease-out both; } @keyframes ts-late { from { opacity: 0; } }
 @keyframes ts-far { from { transform: scale(1.001); } to { transform: scale(1.045) translate(-0.7%, 0.5%); } }
 @keyframes ts-near { from { transform: none; } to { transform: translate(-2.5%, 1.2%) scale(1.03); } }
 

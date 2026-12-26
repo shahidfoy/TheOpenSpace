@@ -12,7 +12,7 @@
 //   title.active · title.hold (nothing to draw behind it) · title.rest (nor anything to move)
 //
 // It pulls in nothing heavy: the game's own modules reach it through `app`.
-import { bandNow, titleUrl, meUrl, thumbUrl, upright, FRAME } from './scenes.js';
+import { bandNow, titleUrl, me, thumbUrl, upright, FRAME } from './scenes.js';
 import { applyTokens } from './motion.js';
 import './title.css';
 
@@ -23,7 +23,7 @@ const CHEV = '<svg class="gi" viewBox="0 0 24 24" fill="currentColor" aria-hidde
 const DROPS = [
   ['tokyo-tower', 'Tokyo', 'On foot, Shibuya', 'act', 'tokyo-walk'], ['shinjuku', 'Shinjuku', 'By motorbike', 'act', 'tokyo-moto'],
   ['nyc-street', 'New York', 'On foot, West Village', 'act', 'nyc-walk'], ['nyc-dumbo', 'Manhattan', 'In a yellow cab', 'act', 'nyc-drive'],
-  ['paris-eiffel', 'Paris', 'On foot, Le Marais', 'act', 'paris-walk'], ['london-westminster', 'London', 'On foot, Covent Garden', 'act', 'london-walk'],
+  ['paris-eiffel', 'Paris', 'On foot, Le Marais', 'act', 'paris-walk'], ['london-covent', 'London', 'On foot, Covent Garden', 'act', 'london-walk'],
   ['singapore', 'Singapore', 'Flying in', 'place', 'singapore'], ['golden-gate', 'San Francisco', 'By bicycle, over the bridge', 'act', 'sf-bike'],
 ];
 
@@ -59,8 +59,8 @@ class TitleScreen {
       <p class="ts-credit">Map data © OpenStreetMap contributors</p>`;
     el.appendChild(ui);
     document.body.classList.add('title-on');
-    this.onKey = (e) => this.key(e);
-    this.onMove = (e) => { if (e.pointerType !== 'touch') this.point(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1); const b = e.target.closest?.('.ts-list button'); if (b && !this.sub) this.pick(+b.dataset.i); };
+    this.onKey = (e) => { this.usedAt = performance.now(); this.key(e); };
+    this.onMove = (e) => { this.usedAt = performance.now(); if (e.pointerType !== 'touch') this.point(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1); const b = e.target.closest?.('.ts-list button'); if (b && !this.sub) this.pick(+b.dataset.i); };
     this.onClick = (e) => { const b = e.target.closest?.('button'); if (b && el.contains(b)) this.press(b); };
     this.onSize = () => { if (upright() !== this.tall) this.picture(); };
     addEventListener('keydown', this.onKey); addEventListener('resize', this.onSize);
@@ -75,9 +75,10 @@ class TitleScreen {
     if (!f) { f = document.createElement('div'); f.className = 'ts-still'; f.innerHTML = '<img id="boot-still" alt=""><img id="boot-me" alt="">'; el.prepend(f); }
     f.style.setProperty('--ar', F.ratio);
     const [a, m] = f.children;
-    const s1 = titleUrl(this.band, tall), s2 = meUrl(this.band, tall);
+    const s1 = titleUrl(this.band, tall), p = me(this.band, tall), s2 = p.like || this.near ? p.url : null;
     if (a.getAttribute('src') !== s1) a.src = s1;
-    if (m.getAttribute('src') !== s2) m.src = s2;
+    // (nobody there rather than somebody else: they come in with the live view, or once it is known that there will be none)
+    if (s2 && m.getAttribute('src') !== s2) { m.classList.toggle('late', !!this.near && !p.like); m.src = s2; }
     const [x, y, w, h] = F.me;
     m.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
   }
@@ -103,6 +104,9 @@ class TitleScreen {
     const w = this.want; this.want = null; this.el.classList.remove('waiting');
     if (w) this.run(...w);
   }
+
+  // nobody is choosing anything just now: the city behind the picture may take bigger bites of the time (main.js)
+  get quiet() { return this.active && this.hold && performance.now() - (this.usedAt || 0) > 1500; }
 
   // ---------------- choosing
   pick(i) {
@@ -206,7 +210,7 @@ class TitleScreen {
     const d = (i) => !!p.buttons[i]?.pressed, ax = p.axes[0] || 0, ay = p.axes[1] || 0;
     const now = d(0) || d(9) ? 'a' : d(1) ? 'b' : d(12) || ay < -0.6 ? 'u' : d(13) || ay > 0.6 ? 'd' : d(14) || ax < -0.6 ? 'l' : d(15) || ax > 0.6 ? 'r' : '';
     if (now === this.padWas) return;
-    this.padWas = now;
+    this.padWas = now; this.usedAt = performance.now();
     if (now === 'a') this.go(); else if (now === 'b') this.shut();
     else if (now) this.move(...{ u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0] }[now]);
   }
@@ -240,6 +244,7 @@ class TitleScreen {
       if (L.failed) { L.end(); this.live = null; app.mode = this.prevMode; this.step = 'still'; this.hold = true; this.el.classList.remove('live'); }
     }
     if (this.step === 'still') this.el.classList.toggle('deep', !this.api.live());
+    if (this.step === 'still' && !this.near && (this.tried || !this.api.live())) { this.near = true; this.picture(); }
     this.rest = this.step === 'still' || (this.step === 'live' && !this.live);
   }
 }
