@@ -919,7 +919,7 @@ export class NearCrowd {
   }
   get K() {
     const q = this.view.app?.quality;
-    return q === 'low' ? 5 : q === 'ultra' ? 12 : q === 'high' ? 10 : q === 'mobile' ? 4 - (this.view.app.ease || 0) : 9;
+    return q === 'low' ? 5 : q === 'ultra' ? 12 : q === 'high' ? 10 : q === 'mobile' ? 3 - Math.min(1, this.view.app.ease || 0) : 9;
   }
   // (past some sixteen metres nobody can tell the crowd's own figure from the full one, which takes fifteen draws)
   get IN() { return NEAR_IN; }

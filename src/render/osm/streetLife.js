@@ -715,6 +715,7 @@ export class StreetLife {
   setQuality(q, { people = 1, cars = 1 } = {}) {
     const low = (navigator.hardwareConcurrency || 4) <= 4;
     this.maxCars = q === 'mobile' ? 12 : q === 'low' || low ? 22 : 52;
+    this.few = q === 'mobile';
     this.maxPeds = q === 'mobile' ? 34 : q === 'low' || low ? 60 : 130;
     this.maxCross = q === 'mobile' ? 36 : q === 'low' || low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
     this.maxCars = Math.round(this.maxCars * cars); this.maxPeds = Math.round(this.maxPeds * people); this.maxCross = Math.round(this.maxCross * people);
@@ -1113,8 +1114,9 @@ export class StreetLife {
       // step is less than a pixel)
       let dt = dt0;
       if (!p.fresh && !(p.down > 0) && !(p.flee > 0) && (p.pos.x - fx) ** 2 + (p.pos.z - fz) ** 2 > 625) {
-        p.half ??= (this.halfN = (this.halfN || 0) + 1) & 1;
-        if (((this.pedTurn + p.half) & 1) && !p.owed) { p.owed = dt0; if (!this.inLens(p)) R.draw(p); continue; }
+        p.half ??= this.halfN = ((this.halfN || 0) + 1) % 6;
+        const every = this.few || (p.pos.x - fx) ** 2 + (p.pos.z - fz) ** 2 > 3600 ? 3 : 2; // (a third of them past sixty metres, and on a phone)
+        if ((this.pedTurn + p.half) % every && (p.owed || 0) < 0.12) { p.owed = (p.owed || 0) + dt0; if (!this.inLens(p)) R.draw(p); continue; }
       }
       if (p.owed) { dt += p.owed; p.owed = 0; }
       if (p.down > 0) {
