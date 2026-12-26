@@ -52,10 +52,13 @@ function standFor(o, k) {
   return M;
 }
 
+const DARK = { holds: () => false };
 export function flatScene(renderer, scene) {
   const seen = [], cast = [], bare = []; // (bare: things with children of their own, childless for the moment)
   let real = null, depth = 0, frame = 0;
-  const F = { on: true, many: true, seen, cast };
+  const F = { on: true, many: true, few: true, seen, cast, shadow: null };
+  let sh = null; // (the sun's two maps: only what can throw a shadow into those drawn this time is listed)
+  const throws = (o) => o.castShadow && (!sh || sh.holds(ballOf(o)));
   const stand = (o, k, list) => {
     const M = standFor(o, k);
     if (M._frame !== frame) { M._frame = frame; M.count = 0; M.receiveShadow = o.receiveShadow; M.renderOrder = o.renderOrder; list.push(M); M.instanceMatrix.needsUpdate = true; }
@@ -74,15 +77,16 @@ export function flatScene(renderer, scene) {
       if (M && F.many && o.material === M.material && !kids.length) {
         if (M._frame !== frame) { M._frame = frame; M._live.length = M._cast.length = 0; M.matrixWorld.copy(o.matrixWorld); M.receiveShadow = o.receiveShadow; M.renderOrder = o.renderOrder; }
         if (inView(o) && M._live.push(o) === 1) seen.push(M);
-        if (o.castShadow && M._cast.push(o) === 1) cast.push(M);
+        if (throws(o) && M._cast.push(o) === 1) cast.push(M);
         continue;
       }
       if (o._alike && F.many) {
-        if (o.castShadow) stand(o, 1, cast);
+        if (throws(o)) stand(o, 1, cast);
         if (inView(o)) stand(o, 0, seen);
       } else if (o.isMesh) {
-        if (o.castShadow) cast.push(o);
-        if (!o.frustumCulled || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || inView(o)) seen.push(o);
+        const own = !o.frustumCulled || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh; // (culled some way of their own)
+        if (own ? o.castShadow : throws(o)) cast.push(o);
+        if (own || inView(o)) seen.push(o);
         if (kids.length) bare.push(o, kids);
       } else if (o.isLight || o.isLine || o.isPoints || o.isSprite) {
         seen.push(o); if (o.castShadow && !o.isLight) cast.push(o);
@@ -101,6 +105,9 @@ export function flatScene(renderer, scene) {
     if (!F.on || depth !== 1 || real) return; // (a picture within the picture goes through the tree itself)
     _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
     frame++;
+    sh = F.few && F.shadow?.holds && F.shadow.light.castShadow && F.shadow.light.visible && renderer.shadowMap.enabled ? F.shadow : null;
+    // (at night and under cloud there are none to draw: nobody is listed)
+    if (sh && !sh.autoUpdate && !sh.needsUpdate) sh = DARK; else sh?.settle();
     walk(scene.children);
     for (let i = 0; i < bare.length; i += 2) bare[i].children = NONE;
     // (all the shadows are drawn with one material: like after like, or its shader is looked up anew at every change)

@@ -75,13 +75,24 @@ export class StreetShadow extends THREE.LightShadow {
   }
   // (three asks how many views to draw before anything else, so this is where it is settled which)
   getViewportCount() {
+    if (!this.settled) this.settle();
+    this.settled = false;
+    return this.all ? 2 : 1;
+  }
+  // (flatScene.js asks first, to list only what these maps can hold)
+  settle() {
     const light = this.light;
     _t.setFromMatrixPosition(light.target.matrixWorld);
     _d.setFromMatrixPosition(light.matrixWorld).sub(_t).normalize();
     // the wide map again: every few frames, or when you have moved on (or been set down elsewhere), or the sun has
     this.all = !this.drawn || --this.wait <= 0 || _t.distanceToSquared(this.at) > 16 || _d.dot(this.dir) < 0.99999;
-    this.drawn = true;
-    return this.all ? 2 : 1;
+    this.drawn = this.settled = true;
+  }
+  // can a thing of this size and place throw a shadow into what is drawn this time? (the wide map: a square, so its corner)
+  holds(s) {
+    if (!this.all) return this.nearFrustum.intersectsSphere(s);
+    const x = s.center.x - _t.x, y = s.center.y - _t.y, z = s.center.z - _t.z, a = x * _d.x + y * _d.y + z * _d.z, r = s.radius + SPAN * 0.7072 + 1;
+    return x * x + y * y + z * z - a * a < r * r;
   }
   updateMatrices() {
     if (this.all) {

@@ -679,7 +679,7 @@ export class EarthView {
     this.scene.add(this.sunSprite);
     this.sun = new THREE.DirectionalLight(0xfff4e6, 3);
     // crisp cel shadows around you when you're down in the streets (buildings, props, people, cars): streetShadows.js
-    this.sun.shadow = new StreetShadow(this.app.quality, this.sun, this.app.set?.shadow);
+    this.sun.shadow = this.flat.shadow = new StreetShadow(this.app.quality, this.sun, this.app.set?.shadow);
     this.sun.castShadow = true; // (for good: whether it does is part of every shader. Under cloud and at night its shadows weigh nothing and are not drawn)
     this.sunCasts = false;
     this.groundShade = new GroundShade(this.scene);
