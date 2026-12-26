@@ -356,6 +356,96 @@ function cleanFace(scene) {
   }
 }
 
+// THE SMALL PARTS OF A FACE IN TWO DRAWS. Mouth, eye whites and irises are one mesh, and what lies over them (brows, lines,
+// lashes, the lights in the eyes) another, each with a picture that holds its parts' own side by side, their colours
+// worked in. They were eight of a figure's fifteen draws. Whatever doesn't fit (a part on another rig, a picture that
+// repeats) stays as it was.
+const FACE_SETS = [/EyeWhite|FaceMouth|EyeIris/, /FaceBrow|EyeHighlight|FaceEyeline|EyeExtra|FaceEyelash/];
+const WHITE = new THREE.Color(1, 1, 1), gainOf = (n) => (/EyeHighlight/i.test(n) ? 1.25 : /Eyeline|Eyelash|Brow|Mouth/i.test(n) ? 0.9 : 1.06);
+function mergeFace(scene) {
+  const all = [];
+  scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow && o.material?.isMToonMaterial && /_(EYE|FACE)\b/.test(o.material.name)) all.push(o); });
+  const plain = (t) => !t || (t.offset.x === 0 && t.offset.y === 0 && t.repeat.x === 1 && t.repeat.y === 1 && !t.rotation);
+  FACE_SETS.forEach((re, over) => {
+    let L = all.filter((o) => re.test(o.material.name) && !!o.material.transparent === !!over && o.material.map?.image && plain(o.material.map) && plain(o.material.shadeMultiplyTexture));
+    const first = L[0];
+    if (!first) return;
+    const same = (a, b) => a.skeleton.bones.length === b.skeleton.bones.length && a.skeleton.bones.every((x, i) => x === b.skeleton.bones[i]) && a.skeleton.boneInverses.every((x, i) => x.equals(b.skeleton.boneInverses[i]));
+    const sig = (g) => Object.keys(g.attributes).sort().map((a) => `${a}${g.attributes[a].itemSize}${g.attributes[a].array.constructor.name}${g.attributes[a].normalized}`).join();
+    const boxes = new Map();
+    L = L.filter((o) => {
+      if (o.parent !== first.parent || !same(o, first) || !o.bindMatrix.equals(first.bindMatrix) || !o.matrix.equals(first.matrix) || sig(o.geometry) !== sig(first.geometry)) return false;
+      const uv = o.geometry.attributes.uv, B = [1, 1, 0, 0];
+      for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), v = uv.getY(i); if (u < B[0]) B[0] = u; if (v < B[1]) B[1] = v; if (u > B[2]) B[2] = u; if (v > B[3]) B[3] = v; }
+      boxes.set(o, B);
+      return B[0] > -0.001 && B[1] > -0.001 && B[2] < 1.001 && B[3] < 1.001 && B[2] > B[0] && B[3] > B[1];
+    });
+    if (L.length < 2) return;
+    // (over one another in the order they were drawn in)
+    L.sort((a, b) => a.renderOrder - b.renderOrder || a.material.id - b.material.id);
+    const PAD = 6, cols = L.length > 4 ? 3 : 2, rows = Math.ceil(L.length / cols);
+    let C = 64;
+    for (const o of L) { const B = boxes.get(o), im = o.material.map.image; C = Math.max(C, (B[2] - B[0]) * im.width + PAD * 2, (B[3] - B[1]) * im.height + PAD * 2); }
+    C = Math.min(1024, 2 ** Math.ceil(Math.log2(C)));
+    // (the character light has a gain for each of these kinds, charLight.js: the brightest is the material's, the rest in the picture)
+    const top = Math.max(...L.map((o) => gainOf(o.material.name))), lead = L.find((o) => gainOf(o.material.name) === top);
+    const atlas = (tex, tint) => {
+      const cv = document.createElement('canvas'); cv.width = cols * C; cv.height = rows * C;
+      const g = cv.getContext('2d');
+      L.forEach((o, i) => {
+        const m = o.material, im = m[tex]?.image, B = boxes.get(o), x = (i % cols) * C, y = Math.floor(i / cols) * C, col = '#' + _c.copy(m[tint] || WHITE).multiplyScalar(gainOf(m.name) / top).getHexString(THREE.SRGBColorSpace);
+        const cell = document.createElement('canvas'); cell.width = cell.height = C;
+        const q = cell.getContext('2d');
+        if (im) {
+          // (the stretch of the picture this part uses, and a little round it)
+          const kx = (C - PAD * 2) / ((B[2] - B[0]) * im.width), ky = (C - PAD * 2) / ((B[3] - B[1]) * im.height);
+          q.imageSmoothingQuality = 'high';
+          q.setTransform(kx, 0, 0, ky, PAD - B[0] * im.width * kx, PAD - B[1] * im.height * ky);
+          q.drawImage(im, 0, 0); q.setTransform(1, 0, 0, 1, 0, 0);
+          q.globalCompositeOperation = 'multiply'; q.fillStyle = col; q.fillRect(0, 0, C, C);
+          q.globalCompositeOperation = 'destination-in'; q.setTransform(kx, 0, 0, ky, PAD - B[0] * im.width * kx, PAD - B[1] * im.height * ky); q.drawImage(im, 0, 0); q.setTransform(1, 0, 0, 1, 0, 0);
+          if (!over && !(m.alphaTest > 0)) { q.globalCompositeOperation = 'destination-over'; q.fillRect(0, 0, C, C); }
+        } else { q.fillStyle = col; q.fillRect(0, 0, C, C); }
+        g.drawImage(cell, x, y);
+      });
+      const t = first.material.map.clone();
+      t.source = new THREE.Source(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
+      return t;
+    };
+    const geos = L.map((o, i) => {
+      const g = o.geometry.clone(), uv = g.attributes.uv, B = boxes.get(o), out = new Float32Array(uv.count * 2), k = (C - PAD * 2) / C;
+      for (let j = 0; j < uv.count; j++) {
+        out[j * 2] = ((i % cols) + PAD / C + ((uv.getX(j) - B[0]) / (B[2] - B[0])) * k) / cols;
+        out[j * 2 + 1] = (Math.floor(i / cols) + PAD / C + ((uv.getY(j) - B[1]) / (B[3] - B[1])) * k) / rows;
+      }
+      g.setAttribute('uv', new THREE.BufferAttribute(out, 2));
+      return g;
+    });
+    const geo = mergeGeometries(geos, false);
+    if (!geo) return;
+    geo.computeBoundingSphere();
+    const mat = lead.material.clone();
+    mat.name = lead.material.name; mat.alphaTest = Math.max(...L.map((o) => o.material.alphaTest || 0));
+    mat.map = atlas('map', 'color'); mat.shadeMultiplyTexture = atlas('shadeMultiplyTexture', 'shadeColorFactor');
+    mat.color.set(1, 1, 1); mat.shadeColorFactor.set(1, 1, 1);
+    mat.normalMap = null; // (flat, in all of these)
+    if (over) mat.side = THREE.DoubleSide;
+    mat.needsUpdate = true;
+    const M = new THREE.SkinnedMesh(geo, mat);
+    M.name = over ? 'face-over' : 'face-in';
+    M.position.copy(first.position); M.quaternion.copy(first.quaternion); M.scale.copy(first.scale);
+    M.bind(first.skeleton, first.bindMatrix); M.bindMode = first.bindMode;
+    M.frustumCulled = false; M.castShadow = false; M.receiveShadow = true; M.renderOrder = first.renderOrder;
+    first.parent.add(M);
+    const gone = new Set();
+    for (const o of L) { o.removeFromParent(); for (const k of ['map', 'shadeMultiplyTexture', 'normalMap']) if (o.material[k]) gone.add(o.material[k]); }
+    // (their pictures, unless another part shows them too)
+    const kept = new Set();
+    scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k in m) if (m?.[k]?.isTexture) kept.add(m[k].source); });
+    for (const t of gone) if (!kept.has(t.source)) t.source.data?.close?.();
+  });
+}
+
 const templates = new Map(); // key -> Promise<template>
 async function buildTemplate(entry) {
   const loader = new GLTFLoader();
@@ -462,6 +552,7 @@ async function buildTemplate(entry) {
     vrm.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.normalMap) { gone.add(m.normalMap.source.data); m.normalMap = null; m.needsUpdate = true; } });
     for (const im of gone) im?.close?.();
   }
+  try { mergeFace(vrm.scene); } catch (e) { console.warn('npc face merge failed', e); }
   await fitTextures(vrm.scene, 384);
   const tpl = { entry, folded: tplBones, v1, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
     rFore: vrm.humanoid.getRawBoneNode('rightLowerArm')?.name, head: vrm.humanoid.getRawBoneNode('head')?.name };
@@ -635,7 +726,7 @@ class Figure {
   hang() { const on = this.phone.visible; for (const b of this.bones0) b.visible = on; }
   // the small things of a face (the light in the eye, the lashes, the mouth) are left out where they are a pixel or two
   fine(d) {
-    this.small ||= (() => { const L = []; this.root.traverse((o) => { if (o.isSkinnedMesh) { const n = [].concat(o.material)[0]?.name || ''; const k = /EyeHighlight|FaceEyelash/.test(n) ? 9 : /FaceMouth|FaceBrow/.test(n) ? 15 : 0; if (k) L.push([o, k]); } }); return L; })();
+    this.small ||= (() => { const L = []; this.root.traverse((o) => { if (o.isSkinnedMesh) { const n = /^face-/.test(o.name) ? '' : [].concat(o.material)[0]?.name || ''; const k = /EyeHighlight|FaceEyelash/.test(n) ? 9 : /FaceMouth|FaceBrow/.test(n) ? 15 : 0; if (k) L.push([o, k]); } }); return L; })();
     for (const [o, k] of this.small) if (o.visible ? d > k + 1 : d < k) o.visible = !o.visible;
   }
   // drive the figure from the pedestrian state s over dt

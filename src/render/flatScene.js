@@ -33,10 +33,35 @@ export function ballOf(o) {
 }
 const inView = (o) => _f.intersectsSphere(ballOf(o));
 
+// THINGS OF ONE SHAPE AND ONE MATERIAL (the cars of the trains: `_alike` is set on them), in one draw: what stands in for
+// them while the picture is drawn, one for what you see and one for what casts a shadow
+const stands = new WeakMap(); // shape -> { material -> [seen, cast] }
+function standFor(o, k) {
+  let by = stands.get(o.geometry);
+  if (!by) stands.set(o.geometry, (by = new Map()));
+  let S = by.get(o.material);
+  if (!S) by.set(o.material, (S = [null, null]));
+  let M = S[k];
+  if (!M || M._full) {
+    const n = M ? M.instanceMatrix.count * 2 : 16;
+    M?.dispose();
+    M = S[k] = new THREE.InstancedMesh(o.geometry, o.material, n);
+    M.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    M.name = 'alike'; M.frustumCulled = false; M.matrixAutoUpdate = M.matrixWorldAutoUpdate = false; M.castShadow = true; M._frame = -1;
+  }
+  return M;
+}
+
 export function flatScene(renderer, scene) {
   const seen = [], cast = [], bare = []; // (bare: things with children of their own, childless for the moment)
   let real = null, depth = 0, frame = 0;
   const F = { on: true, many: true, seen, cast };
+  const stand = (o, k, list) => {
+    const M = standFor(o, k);
+    if (M._frame !== frame) { M._frame = frame; M.count = 0; M.receiveShadow = o.receiveShadow; M.renderOrder = o.renderOrder; list.push(M); M.instanceMatrix.needsUpdate = true; }
+    if (M.count === M.instanceMatrix.count) { M._full = true; list.push(o); return; } // (this one by itself, and twice the room from the next picture on)
+    o.matrixWorld.toArray(M.instanceMatrix.array, M.count++ * 16);
+  };
   const walk = (list) => {
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
@@ -52,7 +77,10 @@ export function flatScene(renderer, scene) {
         if (o.castShadow && M._cast.push(o) === 1) cast.push(M);
         continue;
       }
-      if (o.isMesh) {
+      if (o._alike && F.many) {
+        if (o.castShadow) stand(o, 1, cast);
+        if (inView(o)) stand(o, 0, seen);
+      } else if (o.isMesh) {
         if (o.castShadow) cast.push(o);
         if (!o.frustumCulled || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || inView(o)) seen.push(o);
         if (kids.length) bare.push(o, kids);
