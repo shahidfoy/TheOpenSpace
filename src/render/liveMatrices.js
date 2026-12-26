@@ -13,8 +13,21 @@ function walk(o, force) {
   if (o.updateMatrixWorld !== plain) { o.updateMatrixWorld(force); return; } // (skinned meshes and the like: their own way)
   step(o, force);
 }
+// STILL THINGS STAY AS THEY ARE. Put together anew every frame, a thing that hadn't moved took all that hangs on it through
+// the same sums again. So: has it another place, turn, size or parent than when it was last put together here? (Its place is
+// held against the matrix itself, so a thing moved for a moment and put back by someone else is caught as well.)
+function moved(o) {
+  const p = o.position, q = o.quaternion, s = o.scale, e = o.matrix.elements;
+  let t = o._was;
+  if (t && t.up === o.parent && e[12] === p.x && e[13] === p.y && e[14] === p.z && t.x === q.x && t.y === q.y && t.z === q.z && t.w === q.w
+    && t.a === s.x && t.b === s.y && t.c === s.z && t.m === e[0] && t.n === e[10]) return false;
+  if (!t) t = o._was = { up: null, x: 0, y: 0, z: 0, w: 0, a: 0, b: 0, c: 0, m: 0, n: 0 };
+  t.up = o.parent; t.x = q.x; t.y = q.y; t.z = q.z; t.w = q.w; t.a = s.x; t.b = s.y; t.c = s.z;
+  o.updateMatrix(); t.m = e[0]; t.n = e[10];
+  return true;
+}
 function step(o, force) {
-  if (o.matrixAutoUpdate) o.updateMatrix();
+  if (o.matrixAutoUpdate && (o.isBone || o.pivot)) o.updateMatrix(); else if (o.matrixAutoUpdate) moved(o);
   if (o.matrixWorldNeedsUpdate || force) {
     if (o.matrixWorldAutoUpdate) { if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix); else o.matrixWorld.copy(o.matrix); }
     o.matrixWorldNeedsUpdate = false;
