@@ -291,9 +291,10 @@ export class Plateau {
     let screens = false;
     for (const z of this.zones) {
       const d = Math.hypot((z.Z.lat - lat) * 111195, (z.Z.lon - lon) * 111195 * cl);
+      z.away = d >= LOAD + 1500; // (the menu's Tokyo, once you have gone somewhere else: no loading screen waits for it)
       if (d < LOAD && z.state === 'idle') this.load(z);
       if (z.state !== 'ready') continue;
-      const want = d < LOAD + 1500;
+      const want = !z.away;
       z.group.visible = want;
       // (far away it isn't anywhere in the scene: left standing where it last was, near the middle of every other city you
       // went to next, its square there still counted as surveyed ground, with no pavements, and everyone's feet sank in)
@@ -482,7 +483,7 @@ export class Plateau {
   // the zones' own detail is in (for the drop's loading screen): the lanes' shop fronts need the street kit
   detailState() {
     let k = 1;
-    for (const z of this.zones) if (z.state === 'ready' && z.meta?.shops?.length && !z.shopG) k = 0;
+    for (const z of this.zones) if (!z.away && z.state === 'ready' && z.meta?.shops?.length && !z.shopG) k = 0;
     return k;
   }
 

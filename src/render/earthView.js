@@ -1240,7 +1240,7 @@ export class EarthView {
     const map = o.n ? o.data / o.n : 0, city = o.n ? o.built / o.n : 0;
     let zone = null;
     for (const z of this.osm?.plateau?.zones || []) {
-      if (z.state === 'idle') continue;
+      if (z.state === 'idle' || z.away) continue;
       const total = z.meta?.chunks?.length || 0;
       zone = { name: z.Z.name || z.Z.id, k: z.state === 'ready' || z.state === 'failed' ? 1 : total ? z.chunks.length / total : 0 };
     }
