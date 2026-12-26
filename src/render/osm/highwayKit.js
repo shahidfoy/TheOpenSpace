@@ -19,7 +19,24 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
     let len = 0; for (let j = i; m.e ? j > 0 : j < L.pts.length / 2 - 1; j += m.e ? -1 : 1) { const q = j + (m.e ? -1 : 1); len += Math.hypot(L.pts[j * 2] - L.pts[q * 2], L.pts[j * 2 + 1] - L.pts[q * 2 + 1]); if (len > 12) break; }
     const low = up <= 2, back = Math.min(8, len * 0.6), F = -back, E = low ? 5.5 : 2.5; // (from where its front stands to past the line's end)
     // (its floor follows the road down to there)
-    const P = (a, c, h) => [m.x + dx * a - dz * c, h, m.z + dz * a + dx * c], H = y + 5, T = H + 0.7;
+    const P = (a, c, h) => [m.x + dx * a - dz * c, h, m.z + dz * a + dx * c];
+    // (a road passing over it: all of it stays under that deck, or its headwall stood across the lanes up there)
+    let deck = Infinity;
+    for (const M of rd.lines) {
+      if (M === L || /rail|transit|path|track/.test(M.cls)) continue;
+      for (let j = 0; j + 1 < M.pts.length / 2; j++) {
+        const ax = M.pts[j * 2], az = M.pts[j * 2 + 1], ex = M.pts[j * 2 + 2] - ax, ez = M.pts[j * 2 + 3] - az;
+        if (Math.min(ax, ax + ex) > m.x + 40 || Math.max(ax, ax + ex) < m.x - 40 || Math.min(az, az + ez) > m.z + 40 || Math.max(az, az + ez) < m.z - 40) continue;
+        const l2 = ex * ex + ez * ez || 1, r = Math.max(M.hw, M.edge ? Math.max(M.edge[j * 2], -M.edge[j * 2 + 1]) : 0) + 0.8;
+        for (const a of [F - 0.5, (F + E) / 2, E]) for (const c of [-w - 1.2, -w / 2, 0, w / 2, w + 1.2]) {
+          const q = P(a, c, 0), u = Math.max(0, Math.min(1, ((q[0] - ax) * ex + (q[2] - az) * ez) / l2));
+          if (Math.hypot(ax + ex * u - q[0], az + ez * u - q[2]) > r) continue;
+          const h = at(M, j) + (at(M, j + 1) - at(M, j)) * u;
+          if (h > y + 3) deck = Math.min(deck, h);
+        }
+      }
+    }
+    const H = Math.min(y + 5, Math.max(y + 2.6, deck - 1.1)), T = Math.min(H + 0.7, deck - 0.3);
     // (a road may pass under it: then it stands on the deck alone)
     let under = false;
     if (up > 2) for (const M of rd.lines) { if (M === L || /rail|path|track/.test(M.cls)) continue; for (let j = 0; j + 1 < M.pts.length / 2 && !under; j++) { const ax = M.pts[j * 2], az = M.pts[j * 2 + 1], ex = M.pts[j * 2 + 2] - ax, ez = M.pts[j * 2 + 3] - az, l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((m.x - ax) * ex + (m.z - az) * ez) / l2)); if (Math.hypot(ax + ex * u - m.x, az + ez * u - m.z) < M.hw + w + 1 && (M.riseY ? M.riseY[j] : 0) < up - 2) under = true; } if (under) break; }
@@ -44,7 +61,7 @@ export function* highwayKit(rd, S, ground, region, dense, out = null) {
     if (!low) quad(P(E + 0.05, -W, foot), P(E + 0.05, W, foot), P(E + 0.05, W, T), P(E + 0.05, -W, T), C.wall);
     // the headwall over it, a coping along its top
     const box = (a0, a1, c0, c1, lo, hi, col) => { const q = [P(a0, c0, 0), P(a0, c1, 0), P(a1, c1, 0), P(a1, c0, 0)].map((v) => [v[0], v[2]]); B.prism(q, lo, hi, col); };
-    box(F - 0.35, F + 0.35, -w - 1.1, w + 1.1, H, H + 1.9, C.pale); box(F - 0.5, F + 0.5, -w - 1.25, w + 1.25, H + 1.9, H + 2.2, C.cap);
+    const top1 = Math.min(H + 1.9, deck - 0.5); box(F - 0.35, F + 0.35, -w - 1.1, w + 1.1, H, top1, C.pale); if (top1 + 0.3 < deck) box(F - 0.5, F + 0.5, -w - 1.25, w + 1.25, top1, top1 + 0.3 > deck - 0.2 ? deck - 0.2 : top1 + 0.3, C.cap);
     for (const s of [-1, 1]) box(F - 0.35, F + 0.35, s * (w + (s > 0 ? 0 : 1.1)), s * (w + (s > 0 ? 1.1 : 0)), foot, H, C.pale);
     if (up > 2) quad(P(F, -w - 0.55, foot), P(E, -w - 0.55, foot), P(E, w + 0.55, foot), P(F, w + 0.55, foot), C.dim); // its floor, from below
     if (legs) { box(F + 1, F + 2.2, -w * 0.5, w * 0.5, y - up - 1, foot, C.wall); box(E - 1.6, E - 0.4, -w * 0.5, w * 0.5, y - up - 1, foot, C.wall); } // (up in the air it stands on two piers)
