@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 import { propMaterial, roadMaterial, groundMarkMaterial, groundWash, structMaterial } from './osmShaders.js';
-import { Expressway } from './expressway.js';
+import { Expressway, tidy } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { KitTiers, tierKit } from './kitTiers.js';
 import { tower109 } from './tower109.js';
@@ -117,6 +117,22 @@ function deckOffGround(G, xw) {
   // (the places it was, and 6 m round them: the survey's road surfaces slope down there from the deck to the street)
   const was = (G.wasDeck = new Uint8Array(n * n)), r = Math.ceil(6 / cell);
   for (const k of gone) { const i = k % n, j = (k - i) / n; for (let b = Math.max(0, j - r); b <= Math.min(n - 1, j + r); b++) for (let a = Math.max(0, i - r); a <= Math.min(n - 1, i + r); a++) was[b * n + a] = 1; }
+}
+// and where the slip road climbs off the street the ground beneath it stood through its deck, by up to 0.3 m: under it
+function groundUnderSlip(G, xw) {
+  const { n, cell, half, min, H } = G, at = (x, z) => { const a = Math.floor((x + half) / cell), b = Math.floor((z + half) / cell); return a < 0 || b < 0 || a >= n || b >= n ? -1 : b * n + a; };
+  for (const { s: S } of (xw?.lines || []).slice(1)) {
+    const k0 = at(S[0][0], S[0][2]), g0 = k0 < 0 ? S[0][1] : min + H[k0] / 100, up = g0 - S[0][1];
+    if (Math.abs(up) < 0.6) for (let i = 0; i < 8 && i < S.length; i++) S[i][1] += (up + 0.02) * (1 - i / 8); // (its foot level with the street)
+    for (let i = 0; i + 1 < S.length; i++) for (let u = 0; u < 1; u += 0.1) {
+      const p = S[i], q = S[i + 1], y = p[1] + (q[1] - p[1]) * u, w = p[6] + 0.3 + cell * 0.7;
+      if (!i && u < 0.5) continue;
+      for (let o = -w; o <= w; o += cell * 0.4) {
+        const k = at(p[0] + (q[0] - p[0]) * u - p[4] * o, p[2] + (q[2] - p[2]) * u + p[3] * o), h = k < 0 ? 0 : min + H[k] / 100;
+        if (k >= 0 && h > y - 0.2 && h < y + 1.5) H[k] = Math.round((y - 0.2 - min) * 100);
+      }
+    }
+  }
 }
 function levelOpenGround(G) {
   const { n, H, M } = G, open = (k) => M[k] === 0;
@@ -319,7 +335,7 @@ export class Plateau {
       this.shopfronts(z, px, pz);
       z.green?.update(px, pz); z.hero?.update(px, pz);
       this.bareGround(z, px, pz);
-      z.express?.update(px, pz, hour);
+      z.express?.update(px, pz, hour, this.layer.U.uWet.value);
     }
     // the big screens: only the ones you can see are redrawn, one a frame (each redraw and upload is over a millisecond)
     if (screens) {
@@ -369,8 +385,10 @@ export class Plateau {
       z.ground = await unpack(base + 'ground.bin', true);
       z.levels = new Map();
       const xw = await fetch(base + 'expressway.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      deckOffGround(z.ground, xw);
+      deckOffGround(z.ground, xw); // (by the survey's own lines: tidy() runs the slip road on 110 m further)
+      tidy(xw);
       levelOpenGround(z.ground);
+      groundUnderSlip(z.ground, xw);
       if (xw) z.express = new Expressway(xw, (x, s) => this.field(z, x, s), this.mats, this.view.app?.quality, z.Z.half);
       for (const [a, b, c, d] of z.express?.paved || []) { this.putLevel(z, [...a, ...b, ...c]); this.putLevel(z, [...a, ...c, ...d]); } // (the slip road's own surface)
       if (z.express) this.streetOverTunnel(z);
@@ -546,7 +564,8 @@ export class Plateau {
     z.cols = null;
     if (z.green) z.hero = new HeroStretch(z, (x, s) => this.field(z, x, s), this.layer.props, this.view.app?.quality); // (before the lights: it brings its own lamps)
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
-    if (meta.lights) { z.pools = new LightPools([...meta.lights, ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
+    // (the survey's lamps up on the expressway left out: it lights its own deck, and a flat pool on a climbing road was cut across)
+    if (meta.lights) { z.pools = new LightPools([...meta.lights.filter(([x, y, s]) => !z.express || !(Math.abs((z.express.deckAt(x, s, 1) ?? 1e9) - y) < 2.5)), ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
     if (meta.screens?.length) {
       meta.screens.forEach((S, i) => {
@@ -649,6 +668,11 @@ export class Plateau {
       for (const c of data.car) { const i = (c & 65535) - o, j = (c >>> 16) - o; if (i >= 0 && j >= 0 && i < n && j < n) { const k = j * n + i; B[k >> 3] |= 1 << (k & 7); } }
     }
     const C = { x0: head.x0, z0: head.z0, size: head.size, buildings: head.buildings, pieces, cols: null, colOrigin: null, casters: [], cast: true };
+    if (z.express) { // (a house by the cutting stood out over its wall by a metre or two: back to its rim, outline and walls)
+      const E = z.express, set = (A, k) => { const r = E.rim(A[k], A[k + 2]); if (r) { A[k] = r[0]; A[k + 2] = r[1]; } };
+      for (const M of meshes) if (M.kind === 'bldg') for (let k = 0; k < M.pos.length; k += 3) set(M.pos, k);
+      for (const p of pieces || []) for (let k = 0; k < (p.ring || []).length; k += 2) { const r = E.rim(p.ring[k], p.ring[k + 1]); if (r) { p.ring[k] = r[0]; p.ring[k + 1] = r[1]; } }
+    }
     for (const M of meshes) {
       const gnd = M.kind === 'bldg' ? this.footing(z, M, head, pieces) : null;
       const geo = new THREE.BufferGeometry();
@@ -674,12 +698,12 @@ export class Plateau {
           const x = P[v * 3], s = P[v * 3 + 2], i = Math.floor((x + G.half) / G.cell), j = Math.floor((s + G.half) / G.cell);
           return i >= 0 && j >= 0 && i < G.n && j < G.n && G.wasDeck[j * G.n + i] === 1 && P[v * 3 + 1] > this.field(z, x, s) + 1.2;
         };
-        const deck = (v) => { const y = z.express?.deckAt(P[v * 3], P[v * 3 + 2], 3); return y != null && Math.abs(P[v * 3 + 1] - y) < 0.7; }; // (the deck's own surface stays)
-        const slip = (...v) => { const m = [0, 1, 2].map((k) => v.reduce((n, i) => n + P[i * 3 + k], 0) / 3), q = z.express?.at(m[0], m[2], 0.2, true); return !!q && Math.abs(m[1] - q.y) < 0.8; }; // (the kit lays the slip road)
-        for (let t = 0; t < I.length; t += 3) {
-          const a = I[t], b = I[t + 1], c = I[t + 2];
-          if ((!up(a) && !up(b) && !up(c)) || (deck(a) && deck(b) && deck(c))) { if (!slip(a, b, c)) keep.push(a, b, c); }
-        }
+        for (let t = 0; t < I.length; t += 3) if (!up(I[t]) && !up(I[t + 1]) && !up(I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]);
+        if (keep.length < I.length) M.idx = Uint32Array.from(keep);
+      }
+      if (z.express && (M.kind === 'road' || M.kind === 'mark')) { // (the expressway draws its own road, edge to edge, and its own lines on it: the survey's stopped short of its barriers)
+        const P = M.pos, I = M.idx, keep = [];
+        for (let t = 0; t < I.length; t += 3) if (!z.express.lays([0, 1, 2].map((k) => I[t + k] * 3).map((v) => [P[v], P[v + 1], P[v + 2]]), (x, s) => this.field(z, x, s))) keep.push(I[t], I[t + 1], I[t + 2]);
         if (keep.length < I.length) M.idx = Uint32Array.from(keep);
       }
       geo.setIndex(new THREE.BufferAttribute(M.idx, 1));
@@ -694,7 +718,7 @@ export class Plateau {
           return Math.max(...q) - Math.min(...q) > 5 && Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 2] - P[b * 3 + 2]) + Math.hypot(P[a * 3] - P[c * 3], P[a * 3 + 2] - P[c * 3 + 2]) > 4
             && z.ground.wasAt.some(([x, s]) => (P[a * 3] - x) ** 2 + (P[a * 3 + 2] - s) ** 2 < 120 * 120) && !!(z.boards ||= []).push([a, b, c].flatMap((k) => [0, 1, 2].map((e) => Math.round(P[k * 3 + e]))));
         };
-        const clear = (I, keep) => { for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 1.5); if ((y == null || P[v + 1] < y - 0.4) && !blank(I[t], I[t + 1], I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]); } return Uint32Array.from(keep); };
+        const clear = (I, keep) => { for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 3.5); if ((y == null || P[v + 1] < y - 0.4) && !blank(I[t], I[t + 1], I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]); } return Uint32Array.from(keep); };
         geo.setIndex(new THREE.BufferAttribute(clear(I, keep), 1));
         M.idx = geo.index.array;
         if (M.far) { const had = z.boards?.length; M.far = clear(M.far, []); if (had != null) z.boards.length = had; else z.boards = undefined; }
@@ -990,15 +1014,21 @@ export class Plateau {
     // (where the expressway's deck was taken off the street (deckOffGround) the survey's road surface under it went with it,
     // and between the avenue's carriageways, under the viaduct, a ragged dark hole was left: asphalt there)
     const { n, cell, half, min, H, M, wasDeck } = z.ground;
+    // (and where the slip road's lane joins: the survey saw only the deck from above, and has no street under it. Its marks
+    // for one covered the place, 40 m of nothing with a strip of paving stones beside it)
+    const lost = z.express && new Set(), S = z.express?.lines[0].s || [];
+    // (and smaller ones all along under it, dark corners in the paving: a bed of asphalt there, a hand lower than the street)
+    const bed = z.express && new Set();
+    if (z.Z.id === 'shibuya') for (let k = 0; k < S.length; k++) if (S[k].kind === 'air') for (let a = 0; a < 4; a += cell * 0.5) for (let o = -20; o <= 20; o += cell * 0.5) (k >= 118 && k < 135 && Math.abs(o) <= 17 ? lost : bed).add(Math.floor((S[k].z + S[k].tz * a + S[k].nz * o + half) / cell) * n + Math.floor((S[k].x + S[k].tx * a + S[k].nx * o + half) / cell));
     let tar = 0;
-    const vid = new Int32Array((n + 1) * (n + 1) * 2).fill(-1), pos = [], idx = [], tarred = [];
+    const vid = new Int32Array((n + 1) * (n + 1) * 3).fill(-1), pos = [], idx = [], tarred = [];
     // (as in field(), which feet go by: a cell's height is its middle's, so a corner is between the four round it. It took
     // one cell's, and the ground was drawn a metre along from where you walked: up to 10 cm under your feet on a slope)
     const at = (i, j) => H[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))];
     const h = (i, j) => min + (at(i - 1, j - 1) + at(i, j - 1) + at(i - 1, j) + at(i, j)) / 400;
     const v = (i, j) => {
-      const k = (j * (n + 1) + i) * 2 + tar;
-      if (vid[k] < 0) { vid[k] = pos.length / 3; tarred.push(tar); pos.push(-half + i * cell, h(i, j) - SINK, -half + j * cell); }
+      const k = (j * (n + 1) + i) * 3 + tar;
+      if (vid[k] < 0) { vid[k] = pos.length / 3; tarred.push(tar); pos.push(-half + i * cell, h(i, j) - (tar > 1 ? 0.12 : SINK), -half + j * cell); }
       return vid[k];
     };
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -1007,7 +1037,7 @@ export class Plateau {
       // (inside a building; its edge cells are drawn, to its walls. Round the railway all of them: the buildings there are
       // opened under the tracks, or stand over the forecourts, and the ground under them was left a dark hole)
       if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1 && !(z.Z.id === 'shibuya' && onJr(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 45))) continue;
-      tar = wasDeck?.[j * n + i] ? 1 : 0;
+      tar = wasDeck?.[j * n + i] || lost?.has(j * n + i) ? 1 : M[j * n + i] & 1 && bed?.has(j * n + i) ? 2 : 0;
       if (M[j * n + i] & 1 && !tar) { // under a road surface: only along its edge
         let edge = false;
         for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < n && jj < n && !M[jj * n + ii]) edge = true; }
