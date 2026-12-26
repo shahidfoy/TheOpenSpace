@@ -1,127 +1,244 @@
-// THE TITLE SCREEN, with attract mode behind it: the camera tours real cities on their real streets, each shot
-// a slow cinematic move (an orbit, a crane up, a dolly past) at a time of day picked for the place: Shibuya and
-// Times Square at night, the Eiffel Tower at golden hour. An ink title card, wiped across along the falling line, covers each cut while the next city
-// streams in. The car radio plays underneath. The first tap or key unlocks sound and shows the menu; START puts you
-// back where the game left you (aboard Eden).
+// THE START MENU: whoever you play, on a roof by Yoyogi Park with their back to you, looking over the rooftops to
+// Shibuya. It is there before the game is: a still of the view (taken in the game, at this time of the day) and the
+// character's own picture over it are the first things the page shows, with the menu already working on top. Whatever
+// is chosen while the game is still coming down is done the moment it can be. Then, on a machine with power to spare,
+// the very same scene comes up live behind the still and the still goes (titleLive.js); on the rest it stays, with a
+// little depth between the two pictures.
 //
-//   title.open(app, onStart)      title.active
-//   title.update(dt)              per frame, after the world update: holds the craft, places the camera, runs the cuts
-import * as THREE from 'three';
-import { icon } from './icons.js';
-import './reentry.css';
+//   title.show()                  the picture and the menu, before anything else is loaded (boot.js)
+//   title.progress(k, text)       how far the game is
+//   title.open(app, { start })    the game is ready: the menu's entries do what they say from here on
+//   title.update(dt)              per frame, after the world update
+//   title.active · title.hold (nothing to draw behind it) · title.rest (nor anything to move)
+//
+// It pulls in nothing heavy: the game's own modules reach it through `app`.
+import { bandNow, titleUrl, meUrl, thumbUrl, upright, FRAME } from './scenes.js';
+import { applyTokens } from './motion.js';
+import './title.css';
 
-const SHOTS = [
-  { city: 'TOKYO', place: 'SHIBUYA SCRAMBLE', lat: 35.6595, lon: 139.7005, hour: 21, kind: 'orbit', r: 95, h: 42, look: 6, a0: 0.4 },
-  { city: 'PARIS', place: 'TOUR EIFFEL', lat: 48.8584, lon: 2.2945, hour: 16.3, kind: 'orbit', r: 380, h: 70, look: 150, a0: 2.2 },
-  { city: 'NEW YORK', place: 'TIMES SQUARE', lat: 40.7580, lon: -73.9855, hour: 20.5, kind: 'crane', r: 70, h: 90, look: 30, a0: 3.4 },
-  { city: 'LONDON', place: 'WESTMINSTER', lat: 51.5007, lon: -0.1246, hour: 14.5, kind: 'dolly', r: 260, h: 55, look: 50, a0: 1.2, d: 190 },
-  { city: 'TOKYO', place: 'TOKYO TOWER', lat: 35.6586, lon: 139.7454, hour: 18.5, kind: 'orbit', r: 280, h: 60, look: 110, a0: 5.0 },
+const SAVE_KEY = 'openspace_save_v1';
+const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const CHEV = '<svg class="gi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4h6.500l3 5.500 3-5.500H21l-9 16z"/></svg>';
+// where EARTH DROP goes from here (the whole list is on Eden's bridge). [picture, name, what, kind, id of the drop]
+const DROPS = [
+  ['tokyo-tower', 'Tokyo', 'On foot, Shibuya', 'act', 'tokyo-walk'], ['shinjuku', 'Shinjuku', 'By motorbike', 'act', 'tokyo-moto'],
+  ['nyc-street', 'New York', 'On foot, West Village', 'act', 'nyc-walk'], ['nyc-dumbo', 'Manhattan', 'In a yellow cab', 'act', 'nyc-drive'],
+  ['paris-eiffel', 'Paris', 'On foot, Le Marais', 'act', 'paris-walk'], ['london-westminster', 'London', 'On foot, Covent Garden', 'act', 'london-walk'],
+  ['singapore', 'Singapore', 'Flying in', 'place', 'singapore'], ['golden-gate', 'San Francisco', 'By bicycle, over the bridge', 'act', 'sf-bike'],
 ];
-const DUR = 17; // seconds a shot plays once the city is in
 
 class TitleScreen {
-  constructor() { this.active = false; }
+  constructor() { this.active = false; this.hold = this.rest = false; this.sel = 0; this.sub = null; this.want = null; this.k = 0; }
 
-  open(app, onStart) {
-    this.app = app; this.onStart = onStart;
-    this.active = true; this.menu = false;
-    this.prevMode = app.mode;
-    this.i = Math.floor(Math.random() * SHOTS.length) - 1;
-    const el = (this.el = document.createElement('div'));
-    el.className = 'title-screen';
-    el.innerHTML = `
-      <div class="ts-curtain"><b></b><i></i></div>
-      <div class="ts-bars"></div><div class="ts-line"></div>
-      <div class="ts-logo"><small>YEAR 2087 · THE REAL EARTH · LIVE</small><h1><b>THE OPEN<br>SPACE</b><b aria-hidden="true">THE OPEN<br>SPACE</b></h1><p>Real cities. Real weather. Real time.</p></div>
-      <div class="ts-tag"><b></b><i></i></div>
-      <div class="ts-press">${matchMedia('(pointer: coarse)').matches ? 'TAP TO BEGIN' : 'PRESS ANY KEY'}</div>
-      <div class="ts-menu"><button class="ts-start" data-t="start">${icon('chev')}START</button><small>Eden station is waiting in low orbit. The cities below are live.</small></div>
-`;
-    document.body.appendChild(el);
+  // ---------------- before the game
+  show() {
+    if (this.el) return;
+    applyTokens();
+    const el = (this.el = document.getElementById('title') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'title' })));
+    el.classList.add('title-screen');
+    // (?notitle, and in development a drop straight to a place: the picture and the bar only, until the game is there)
+    const q = new URLSearchParams(location.search);
+    this.plain = q.has('notitle') || (import.meta.env.DEV && q.has('drop')); el.classList.toggle('plain', this.plain);
+    this.active = true; this.saved = !!get(SAVE_KEY); this.t = 0;
+    this.band = bandNow(); el.dataset.band = this.band;
+    this.picture();
+    this.items = [
+      ['start', this.saved ? 'Continue' : 'Start', this.saved ? 'Back to where you were' : 'Your first day aboard Eden'],
+      ['drop', 'Earth drop', 'Straight down to a city'],
+      ['wardrobe', 'Wardrobe', 'Who you are, and what you wear'],
+      ['settings', 'Settings', 'Graphics and sound'],
+      ['credits', 'Credits', 'The maps and data behind it'],
+    ];
+    const ui = document.createElement('div');
+    ui.className = 'ts-ui';
+    ui.innerHTML = `<div class="ts-shade"></div>
+      <h1 class="ts-logo" aria-label="The Open Space"><b>THE OPEN</b><b>SPACE</b></h1>
+      <nav class="ts-list">${this.items.map(([id, name, what], i) => `<button data-t="${id}" data-i="${i}" style="--i:${i}"><b>${name}</b><small>${what}</small></button>`).join('')}</nav>
+      <section class="ts-panel" hidden><header><h2></h2><button class="ts-back" data-t="back">Back</button></header><div class="ts-body"></div></section>
+      <div class="ts-load"><i id="boot-bar"></i><span id="boot-sub">Loading</span></div>
+      <p class="ts-credit">Map data © OpenStreetMap contributors</p>`;
+    el.appendChild(ui);
     document.body.classList.add('title-on');
-    this.onKey = (e) => {
-      if (!this.menu) { this.showMenu(); return; }
-      if (e.code === 'Enter' || e.code === 'Space') this.start();
-    };
-    this.onTap = (e) => {
-      if (e.target.closest?.('[data-t=start]')) return this.start();
-      if (!this.menu) this.showMenu();
-    };
-    addEventListener('keydown', this.onKey);
-    el.addEventListener('pointerdown', this.onTap);
-    this.next();
+    this.onKey = (e) => this.key(e);
+    this.onMove = (e) => { if (e.pointerType !== 'touch') this.point(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1); const b = e.target.closest?.('.ts-list button'); if (b && !this.sub) this.pick(+b.dataset.i); };
+    this.onClick = (e) => { const b = e.target.closest?.('button'); if (b && el.contains(b)) this.press(b); };
+    this.onSize = () => { if (upright() !== this.tall) this.picture(); };
+    addEventListener('keydown', this.onKey); addEventListener('resize', this.onSize);
+    el.addEventListener('pointermove', this.onMove); el.addEventListener('click', this.onClick);
+    this.pick(0);
   }
 
-  showMenu() { this.menu = true; this.el.classList.add('menu'); }
+  // the still and the character over it, in the shape of the screen (index.html has put the first ones up already)
+  picture() {
+    const el = this.el, tall = (this.tall = upright()), F = FRAME[tall ? 'tall' : 'wide'];
+    let f = el.querySelector('.ts-still');
+    if (!f) { f = document.createElement('div'); f.className = 'ts-still'; f.innerHTML = '<img id="boot-still" alt=""><img id="boot-me" alt="">'; el.prepend(f); }
+    f.style.setProperty('--ar', F.ratio);
+    const [a, m] = f.children;
+    const s1 = titleUrl(this.band, tall), s2 = meUrl(this.band, tall);
+    if (a.getAttribute('src') !== s1) a.src = s1;
+    if (m.getAttribute('src') !== s2) m.src = s2;
+    const [x, y, w, h] = F.me;
+    m.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
+  }
 
+  progress(k, text) {
+    this.k = k;
+    const b = this.el?.querySelector('#boot-bar'), s = this.el?.querySelector('#boot-sub');
+    if (b) b.style.transform = `scaleX(${k})`;
+    if (s && text) s.textContent = text;
+  }
+  fail(e) { this.el?.classList.add('failed'); this.progress(this.k, `It could not start: ${e.message}`); }
+
+  // ---------------- the game is here. api: what the menu needs of it
+  open(app, api) {
+    this.show();
+    this.app = app; this.api = api; this.prevMode = app.mode;
+    this.el.classList.add('ready');
+    this.t = 0; this.step = 'home'; this.hold = true;
+    if (!api.menu) { this.start(); api.start(); return; }
+    const say = (id, text) => { const s = this.el.querySelector(`.ts-list [data-t=${id}] small`); if (s) s.textContent = text; };
+    if (this.saved && api.where) say('start', api.where);
+    if (!api.aboard) for (const id of ['drop', 'wardrobe']) { const b = this.el.querySelector(`.ts-list [data-t=${id}]`); b.classList.add('off'); say(id, 'Once you are back aboard Eden'); }
+    const w = this.want; this.want = null; this.el.classList.remove('waiting');
+    if (w) this.run(...w);
+  }
+
+  // ---------------- choosing
+  pick(i) {
+    const n = this.items.length;
+    this.sel = ((i % n) + n) % n;
+    this.el.querySelectorAll('.ts-list button').forEach((b, k) => b.classList.toggle('on', k === this.sel));
+  }
+  press(b) {
+    const t = b.dataset.t;
+    if (t === 'back') return this.shut();
+    if (b.dataset.act) { // (the game's own settings, in this menu's panel: the same buttons do the same things)
+      const a = b.dataset.act;
+      if (a === 'help') return this.run('help');
+      this.app?.hud.act(a, b.dataset.arg, b.dataset.arg2);
+      if (this.active && this.sub) this.panel(this.sub);
+      return;
+    }
+    if (b.closest('.ts-list')) { this.pick(+b.dataset.i); if (b.classList.contains('off')) return; }
+    if (t === 'drop' || t === 'credits' || t === 'settings') return this.panel(t);
+    if (t) this.run(t, b.dataset.kind, b.dataset.id);
+  }
+  // something that leaves this menu: now, or as soon as the game can
+  run(what, kind, id) {
+    if (!this.app) { this.want = [what, kind, id]; this.el.classList.add('waiting'); this.shut(); return; }
+    this.start();
+    const A = this.api;
+    if (what === 'wardrobe') A.wardrobe(); else if (what === 'go') A.drop(kind, id); else if (what === 'nav') A.nav(); else if (what === 'help') A.help(); else A.start();
+  }
+  key(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.code, d = k === 'ArrowDown' || k === 'KeyS' ? [0, 1] : k === 'ArrowUp' || k === 'KeyW' ? [0, -1] : k === 'ArrowLeft' || k === 'KeyA' ? [-1, 0] : k === 'ArrowRight' || k === 'KeyD' ? [1, 0] : null;
+    if (d) this.move(...d);
+    else if (k === 'Enter' || k === 'Space' || k === 'KeyE') this.go();
+    else if (k === 'Escape' || k === 'Backspace') this.shut();
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  }
+  go() { this.press(this.sub ? (this.el.querySelector('.ts-panel button.on') || this.el.querySelector('.ts-panel button')) : this.el.querySelectorAll('.ts-list button')[this.sel]); }
+  move(dx, dy) {
+    if (!this.sub) { if (dy) this.pick(this.sel + dy); return; }
+    // in a panel: the nearest button that way; with none, the panel scrolls
+    const all = [...this.el.querySelectorAll('.ts-panel button')].filter((b) => b.offsetParent), at = all.find((b) => b.classList.contains('on')), body = this.el.querySelector('.ts-body');
+    let best = null, bs = 1e9;
+    if (!at) best = all.find((b) => b.closest('.ts-body')) || all[0];
+    else {
+      const a = at.getBoundingClientRect();
+      for (const b of all) {
+        const q = b.getBoundingClientRect(), x = q.left + q.width / 2 - a.left - a.width / 2, y = q.top + q.height / 2 - a.top - a.height / 2;
+        const along = x * dx + y * dy, off = Math.abs(dx ? y : x);
+        if (b !== at && along > 4 && along + off * 2 < bs) { bs = along + off * 2; best = b; }
+      }
+    }
+    if (best) { this.at(best); best.scrollIntoView({ block: 'nearest' }); } else body.scrollBy({ top: dy * 120 });
+  }
+  at(b) { this.el.querySelectorAll('.ts-panel button.on').forEach((x) => x.classList.remove('on')); b?.classList.add('on'); }
+
+  // ---------------- the panels, beside the list
+  panel(id) {
+    const app = this.app, P = this.el.querySelector('.ts-panel'), body = P.querySelector('.ts-body'), again = this.sub === id, top = body.scrollTop, on = again ? [...P.querySelectorAll('button')].findIndex((b) => b.classList.contains('on')) : -1;
+    this.sub = id;
+    let html = '';
+    if (id === 'drop') {
+      html = `<div class="ts-drops">${DROPS.map(([pic, name, what, kind, to]) => `<button data-t="go" data-kind="${kind}" data-id="${to}"><img src="${thumbUrl(pic)}" alt="" loading="lazy" decoding="async"><b>${name}</b><small>${what}</small></button>`).join('')}</div>
+        <button class="ts-all" data-t="nav">All places, from Eden's bridge</button>`;
+      if (app && !this.api.aboard) html = '<p>You are on the way between two worlds. The drop is open again once you are back aboard Eden.</p>';
+    } else if (!app) html = '<p>In a moment: the game is still loading.</p>';
+    else html = id === 'settings' ? this.api.settings() : this.api.credits();
+    P.dataset.p = id; P.querySelector('h2').textContent = this.items.find(([k]) => k === id)[1];
+    body.innerHTML = html; P.hidden = false; this.el.classList.add('sub');
+    // (.on is where you are here; what is set is .set)
+    body.querySelectorAll('button.on').forEach((b) => { b.classList.remove('on'); b.classList.add('set'); });
+    if (again) { body.scrollTop = top; if (on >= 0) this.at(P.querySelectorAll('button')[on]); }
+  }
+  shut() {
+    if (!this.sub) return;
+    this.sub = null; this.el.classList.remove('sub'); this.el.querySelector('.ts-panel').hidden = true;
+  }
+
+  point(x, y) { this.el.style.setProperty('--px', x.toFixed(3)); this.el.style.setProperty('--py', y.toFixed(3)); if (this.live) { this.live.mx = x; this.live.my = y; } }
+
+  // ---------------- off: back to where the game left you
   start() {
     if (!this.active) return;
-    const app = this.app, E = app.earthView;
-    this.active = false;
-    removeEventListener('keydown', this.onKey);
-    E.hourOverride = null; E.skyAcc = 99; E.craft.visible = true;
+    const app = this.app;
+    this.active = this.hold = this.rest = false;
+    removeEventListener('keydown', this.onKey); removeEventListener('resize', this.onSize);
+    this.live?.end(); this.live = null;
+    app.mode = this.prevMode;
     this.el.classList.add('gone');
     setTimeout(() => this.el?.remove(), 900);
     document.body.classList.remove('title-on');
-    app.mode = this.prevMode; // straight back to where the game left you; the Earth view is reset by the next drop
-    app.hud.flash?.();
-    app.hud.syncNav?.();
-    this.onStart?.();
+    app.hud.flash?.(); app.hud.syncNav?.();
   }
 
-  // cut to the next city: the curtain comes down, the place streams in under it, then the shot rolls
-  next() {
-    const app = this.app, E = app.earthView;
-    this.i = (this.i + 1) % SHOTS.length;
-    const S = (this.shot = SHOTS[this.i]);
-    this.t = 0; this.loading = 0;
-    const c = this.el.querySelector('.ts-curtain');
-    c.querySelector('b').textContent = S.city; c.querySelector('i').textContent = S.place;
-    this.el.classList.add('cut');
-    E.enter(S.lat, S.lon, S.h + 20, 0, {});
-    E.hourOverride = S.hour; E.skyAcc = 99;
-    app.mode = 'earth';
+  // the pad: stick or cross to move, A to choose, B to go back
+  pad() {
+    const p = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected);
+    if (!p) return;
+    const d = (i) => !!p.buttons[i]?.pressed, ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+    const now = d(0) || d(9) ? 'a' : d(1) ? 'b' : d(12) || ay < -0.6 ? 'u' : d(13) || ay > 0.6 ? 'd' : d(14) || ax < -0.6 ? 'l' : d(15) || ax > 0.6 ? 'r' : '';
+    if (now === this.padWas) return;
+    this.padWas = now;
+    if (now === 'a') this.go(); else if (now === 'b') this.shut();
+    else if (now) this.move(...{ u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0] }[now]);
   }
 
   update(dt) {
     if (!this.active) return;
-    const E = this.app.earthView, S = this.shot;
-    // (a gamepad: any button for the menu, A or START to go)
-    const pad = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected), hit = pad ? pad.buttons.findIndex((b) => b.pressed) : -1;
-    if (hit >= 0 && !this.hit) { this.hit = true; if (!this.menu) this.showMenu(); else if (hit === 0 || hit === 9) { this.start(); return; } } else if (hit < 0) this.hit = false;
-    E.speed = 0; E.craft.visible = false;
-    if (this.el.classList.contains('cut')) {
-      this.loading += dt;
-      const ready = !E.dropAGL && (E.osm.nearestRoad(E.pos.x, E.pos.z, 200) || E.osm.nearestRoad(E.pos.x, E.pos.z, 120, 0, true));
-      if ((ready && this.loading > 3.2) || this.loading > 11) {
-        this.el.classList.remove('cut');
-        const w = E.info.wx;
-        this.el.querySelector('.ts-tag b').textContent = S.city;
-        this.el.querySelector('.ts-tag i').textContent = `${S.place} · ${String(Math.floor(S.hour)).padStart(2, '0')}:${String(Math.round((S.hour % 1) * 60)).padStart(2, '0')}${w ? ` · ${Math.round(w.temp)}°C ${w.text || ''}` : ''}`;
-        this.el.classList.remove('tag-in'); void this.el.offsetWidth; this.el.classList.add('tag-in');
+    this.t += dt;
+    this.pad();
+    if (!this.active) return;
+    const app = this.app;
+    if (this.step === 'home') {
+      // where START goes comes first: you, and the room you wake in, made ready behind the picture
+      const S = app.shipView, there = app.mode !== 'ship' || !!S.char;
+      if ((there && this.t > 0.5) || this.t > 12) { this.step = 'warm'; this.api.ready().finally(() => { this.step = this.step === 'warm' ? 'drawn' : this.step; this.n = 0; }); }
+    } else if (this.step === 'drawn') {
+      this.hold = false; // (a few pictures of it, unseen: its textures and shadows)
+      if (++this.n > 3) {
+        this.hold = true; this.step = 'still';
       }
-    } else {
-      this.t += dt;
-      if (this.t > DUR) this.next();
+    } else if (this.step === 'still') {
+      if (!this.tried && this.api.live()) {
+        this.tried = true; this.step = 'live';
+        import('./titleLive.js').then(({ LiveTitle }) => { if (this.active) this.live = new LiveTitle(app, this.band); }).catch((e) => { console.warn('title live', e); this.step = 'still'; });
+      }
+    } else if (this.step === 'live' && this.live) {
+      const L = this.live;
+      L.update(dt);
+      if (!this.api.live()) { L.failed = true; this.tried = false; } // (a lower setting chosen in the menu: back to the still)
+      this.hold = L.hold;
+      if (L.shown) this.el.classList.add('live');
+      if (L.failed) { L.end(); this.live = null; app.mode = this.prevMode; this.step = 'still'; this.hold = true; this.el.classList.remove('live'); }
     }
-    // the camera move, eased over the shot
-    const cam = E.camera, gh = E.lastGh ?? E.pos.y - S.h - 20, u = Math.min(1, this.t / DUR), e = u * u * (3 - 2 * u);
-    const tgt = new THREE.Vector3(0, gh + S.look, 0);
-    if (S.kind === 'orbit') {
-      const a = S.a0 + u * 0.7;
-      cam.position.set(Math.sin(a) * S.r, gh + S.h, Math.cos(a) * S.r);
-    } else if (S.kind === 'crane') {
-      const a = S.a0 + u * 0.25, r = S.r * (1.25 - 0.35 * e);
-      cam.position.set(Math.sin(a) * r, gh + 4 + (S.h - 4) * e, Math.cos(a) * r);
-      tgt.y = gh + 12 + (S.look - 12) * e;
-    } else {
-      const side = new THREE.Vector3(Math.cos(S.a0), 0, -Math.sin(S.a0)), back = new THREE.Vector3(Math.sin(S.a0), 0, Math.cos(S.a0));
-      cam.position.copy(back.multiplyScalar(S.d)).addScaledVector(side, (u - 0.5) * S.r).setY(gh + S.h);
-    }
-    cam.up.set(0, 1, 0);
-    cam.lookAt(tgt);
-    if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); }
-    cam.updateMatrixWorld();
+    if (this.step === 'still') this.el.classList.toggle('deep', !this.api.live());
+    this.rest = this.step === 'still' || (this.step === 'live' && !this.live);
   }
 }
 

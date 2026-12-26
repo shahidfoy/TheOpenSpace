@@ -16,7 +16,7 @@ const SPRING_FLOW = 0.04, SPRING_TURN = 0.12, SPRING_TURN_MAX = 0.2;
 const SPRING_WIND = 0.05, SPRING_WIND_MAX = 9, SPRING_VEL_EASE = 6;
 // the swim: its side-to-side push at a run, how often it beats (Hz), and how far it lags per joint down a chain (rad)
 const SWIM_AMP = 0.22, SWIM_HZ = 1.4, SWIM_PHASE = 0.7;
-const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sw = new THREE.Vector3(), _sr = new THREE.Vector3(), _sq = new THREE.Quaternion();
+const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sw = new THREE.Vector3(), _sr = new THREE.Vector3(), _sb = new THREE.Vector3(), _sq = new THREE.Quaternion();
 // hand the main thread back for a frame between the heavy steps of a load, so a character loading in the
 // background (a squad-mate on Earth) costs a few short stalls rather than one long one
 const breathe = () => (globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise((r) => setTimeout(r, 0)));
@@ -637,14 +637,16 @@ export class VrmChar {
     // the wind: each joint's own gravity, plus a push against the body's speed (capped at a sprint's), plus a wave
     // that runs from the roots to the tips, side to side across the way you're going: the hair swims, like a fish
     // through water, more the faster you go (and only a breath of it standing)
-    const sp = S.vel.length(), k = S.wind * Math.min(sp, SPRING_WIND_MAX) / (sp || 1);
+    // (breeze: air that moves by itself, m/s, for somebody standing in it: the same as running the other way)
+    const V = S.breeze ? _sb.subVectors(S.vel, S.breeze) : S.vel;
+    const sp = V.length(), k = S.wind * Math.min(sp, SPRING_WIND_MAX) / (sp || 1);
     S.t = (S.t || 0) + Math.min(dt, 0.05) * SWIM_HZ * 2 * Math.PI * (0.6 + 0.4 * Math.min(1, sp / 6));
     const swim = SWIM_AMP * (0.08 + 0.92 * Math.min(1, sp / 6));
-    if (sp > 0.3) _sr.set(S.vel.z, 0, -S.vel.x).multiplyScalar(1 / sp); // (across the way you're going)
+    if (sp > 0.3) _sr.set(V.z, 0, -V.x).multiplyScalar(1 / sp); // (across the way you're going)
     else _sr.set(1, 0, 0).applyQuaternion(C.quaternion);
     for (const j of S.joints) {
       const g = j.g0;
-      _sw.copy(g.dir).multiplyScalar(g.power).addScaledVector(S.vel, -k);
+      _sw.copy(g.dir).multiplyScalar(g.power).addScaledVector(V, -k);
       _sw.addScaledVector(_sr, swim * Math.sin(S.t - j.depth * SWIM_PHASE));
       const len = _sw.length();
       j.settings.gravityPower = len;

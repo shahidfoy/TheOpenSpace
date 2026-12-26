@@ -369,9 +369,10 @@ export class ShipView {
     if (!a) return;
     const drop = kind === 'act' ? a : { ...a, alt: 1500, heading: 60 };
     // the world streams in under a loading screen (src/ui/dropLoader.js) until it's all there
-    dropLoader.show({ name: a.name, sub: kind === 'act' ? a.sub : null, lat: a.lat, lon: a.lon });
+    // (which gets a moment's start: once the city is being built there is little time to draw anything)
+    const up = dropLoader.show({ name: a.name, sub: kind === 'act' ? a.sub : null, lat: a.lat, lon: a.lon });
     if (instant) this.app.setMode('earth', drop);
-    else this.fade(() => this.app.setMode('earth', drop));
+    else up.then(() => this.fade(() => this.app.setMode('earth', drop)));
   }
   travel(id, i) {
     const spot = this.portalAreas.find((a) => a.id === id)?.spots[i];

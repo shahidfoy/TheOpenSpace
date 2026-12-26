@@ -51,15 +51,14 @@ const IDLE_INPUT = { sample: () => IDLE };
 async function boot() {
   initTelegram();
   const params = new URLSearchParams(location.search);
-  const bootSub = document.getElementById('boot-sub'), bootBar = document.getElementById('boot-bar');
-  const progress = (k, text) => { if (bootBar) bootBar.style.width = `${Math.round(k * 100)}%`; if (text && bootSub) bootSub.textContent = text; };
+  const progress = (k, text) => title.progress(k, text); // (the start menu is up already: boot.js)
 
   const local = S.loadLocal();
   const cloud = await cloudLoad();
   const raw = cloud && (!local || (cloud.savedAt || 0) > (local.savedAt || 0)) ? cloud : local;
   const state = raw ? S.hydrate(raw) : S.newGame();
   const away = raw ? S.catchUp(state) : 0;
-  progress(0.1, 'SYNCING ORBITAL ELEMENTS');
+  progress(0.1, 'Working out where the planets are');
 
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -77,9 +76,9 @@ async function boot() {
   setLean(app.quality);
   app.input = createInput(app);
 
-  progress(0.2, 'LOADING HANGAR');
+  progress(0.2, 'Loading Eden');
   await Promise.all([loadAssets(15000, (k) => progress(0.2 + k * 0.6)), loadSky(), preloadPlanets(BODIES.map((b) => b.id))]);
-  progress(0.85, 'SPOOLING REACTORS');
+  progress(0.85, 'Starting up');
   setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   setPlanetAnisotropy(Math.min(16, renderer.capabilities.getMaxAnisotropy()));
 
@@ -341,14 +340,35 @@ async function boot() {
   });
   if (devDrop && app.mode === 'ship') setTimeout(() => app.shipView.earthDrop('act', devDrop), 800);
   resize();
-  progress(1, 'READY');
+  progress(1, 'Ready');
   const greet = () => {
     if (!state.seenIntro) app.hud.showIntro();
     else if (away > 60000) app.hud.toast(`Welcome back. ${fmtDur(away)} passed · your drones kept working.`, 'good');
   };
-  // the title screen tours real cities behind the logo (skipped by the dev drops, ?notitle, or with nothing to show)
-  if (!devDrop && !new URLSearchParams(location.search).has('notitle') && QUALITY[app.quality].post) title.open(app, greet);
-  else greet();
+  // the start menu, up since the page opened, takes the game over (skipped by the dev drops and by ?notitle)
+  const aboard = app.mode === 'ship';
+  title.open(app, {
+    menu: !title.plain, aboard,
+    where: aboard ? 'Aboard Eden, where you left it' : state.voyage && state.aboard ? `On the way to ${BODY[state.voyage.to].name}` : `At ${BODY[state.presence].base}`,
+    start: greet,
+    drop: (kind, id) => app.shipView.earthDrop(kind, id),
+    nav: () => app.shipView.ui.openNav(),
+    wardrobe: () => app.shipView.openWardrobe(),
+    help: () => app.hud.act('help'),
+    // (the street's own panels, from the part that matters here on)
+    settings: () => { const h = app.hud.pSettings().html, i = h.indexOf('<h3>Graphics'); return i > 0 ? h.slice(i) : h; },
+    credits: () => app.hud.pMenu('credits').html,
+    // the live scene only where there is power to spare; everywhere else the still is the menu's picture
+    live: () => (app.quality === 'ultra' || app.quality === 'high') && (navigator.hardwareConcurrency || 8) > 4,
+    // the shaders of where you are about to be, made in the background
+    ready: () => {
+      const v = app.mode === 'ship' ? app.shipView : app.mode === 'surface' ? app.surfaceView : app.localView, was = renderer.getRenderTarget();
+      let done = null;
+      try { renderer.setRenderTarget(app.post.target || null); done = renderer.compileAsync(v.scene, v.camera); } catch (e) { console.warn('shaders ahead', e); } finally { renderer.setRenderTarget(was); }
+      return Promise.race([done, new Promise((r) => setTimeout(r, 15000))]);
+    },
+  });
+  if (navigator.userActivation?.hasBeenActive) audio.start(); // (a key or a tap while this was still loading counts)
 
   addEventListener('visibilitychange', () => { if (document.hidden) { lastCloud = 0; app.save(); } });
   addEventListener('pagehide', () => app.save());
@@ -356,10 +376,6 @@ async function boot() {
   // most of it is no longer in memory to send again. Saved, and started afresh when the chip is back
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); app.save(); });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
-
-  const bootEl = document.getElementById('boot');
-  bootEl.classList.add('done');
-  setTimeout(() => bootEl.remove(), 700);
 
   let last = performance.now(), tickAcc = 0, saveAcc = 0;
   function frame(now) {
@@ -391,7 +407,7 @@ async function boot() {
       // the atmospheric flight carries on while you look at the map (hands off the controls)
       if (app.flight === 'earth') app.earthView.update(dt, IDLE_INPUT);
     } else if (title.active) {
-      view.update(dt, IDLE_INPUT);
+      if (!title.rest) view.update(dt, IDLE_INPUT);
       title.update(dt);
     } else if (dropLoader.active && app.mode === 'earth') {
       // an Earth drop streaming in under its loading screen: the world loads, you stay put
@@ -403,11 +419,11 @@ async function boot() {
     } else view.update(dt, app.input);
 
     dropLoader.update(dt, app);
-    const q = QUALITY[app.quality];
+    const q = QUALITY[app.quality], unseen = title.active && title.hold; // (the start menu's still covers everything)
     // the photo is drawn at 2x (at least) whatever the adaptive resolution is doing: the world is frozen, one slow frame is fine
     const shotPr = photo.active && photo.shoot ? pr : 0;
     if (shotPr) { pr = Math.min(3, Math.max(2, devicePixelRatio), 4096 / innerWidth); applySize(); }
-    if (q.post) {
+    if (unseen) { /* nothing to draw */ } else if (q.post) {
       renderPass.scene = view.scene;
       renderPass.camera = view.camera;
       lens.uniforms.uTime.value = now * 0.001 % 100;
@@ -475,11 +491,11 @@ async function boot() {
     audio.sea.set(earthOn ? ev.water.near.sea : 0, ev.water.beat());
     radio.update(dt, { on: title.active || (earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal), context: radioContext });
     perf.busy += performance.now() - began;
-    adapt(dt);
+    if (!unseen) adapt(dt);
   }
   requestAnimationFrame(frame);
   photo.cv = renderer.domElement;
-  app.photo = photo; app.renderer = renderer; // (for tests and profiling)
+  app.photo = photo; app.title = title; app.loader = dropLoader; app.renderer = renderer; // (for tests and profiling)
   window.__app = app;
   // for the DJ: the city, the live weather and the local time where you're driving
   function radioContext() {
@@ -493,6 +509,5 @@ async function boot() {
 
 boot().catch((e) => {
   console.error(e);
-  const b = document.getElementById('boot-sub');
-  if (b) b.textContent = `BOOT FAILURE: ${e.message}`;
+  title.fail(e);
 });
