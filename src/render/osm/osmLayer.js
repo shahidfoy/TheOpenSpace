@@ -1677,7 +1677,7 @@ export class OsmLayer {
           const o = (z - c.z) * c.dx - (x - c.x) * c.dz, w = Q === L && Math.hypot(x - c.x, z - c.z) < 30 ? Math.max(0, Math.min(1, (c.e0 - o) / (c.e0 - c.e1 || 1))) : 0.5;
           P0[v * 3 + 1] += (dh * (1 - w) + dl * w) * e;
         }
-        if (Q.riseY) for (let i = 0; i < Q.riseY.length; i++) if (Q.riseY[i] > 0.05) { const d = ((dh + dl) / 2) * k(Q.pts[i * 2], Q.pts[i * 2 + 1]); Q.riseY[i] += d; if (Q.own) Q.own[i] += d; }
+        if (Q.riseY) for (let i = 0; i < Q.riseY.length; i++) if (Q.riseY[i] > 0.05) { const d = ((dh + dl) / 2) * k(Q.pts[i * 2], Q.pts[i * 2 + 1]); Q.riseY[i] += d; if (Q.selfY) Q.selfY[i] += d; }
       }
     };
     const drawn = (T) => { // its mesh has its own copy of the heights, and points of its own along the cut
@@ -1733,10 +1733,10 @@ export class OsmLayer {
   }
   // PAST THE TILE'S EDGE a road's line runs on some way beside the next tile's own: at that tile's heights, for the cars that
   // follow it over (each worked its own out, and they came to three metres apart). Both ways, whichever was built last.
-  // (Only what a tile worked out ITSELF is handed on (own), and a point right on the edge is its own: handed to and fro, a
+  // (Only what a tile worked out ITSELF is handed on (selfY), and a point right on the edge is its own: handed to and fro, a
   // height from before the survey of Shibuya was in came back into the tile built anew, a street's end 7 m up in the air)
   agree(t) {
-    for (const L of t.data.rd.lines) L.own = L.riseY ? Float32Array.from(L.riseY) : null;
+    for (const L of t.data.rd.lines) L.selfY = L.riseY ? Float32Array.from(L.riseY) : null;
     const nearest = (A, x, z, L, dx, dz) => {
       let bd = 4, y = null;
       for (const Q of A) {
@@ -1746,7 +1746,7 @@ export class OsmLayer {
           const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, l2 = ex * ex + ez * ez;
           if (l2 < 1e-6) continue;
           const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)), d = (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2;
-          if (d < bd && Math.abs(ex * dx + ez * dz) > 0.85 * Math.sqrt(l2)) { bd = d; const R = Q.own; y = R ? R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u : 0; }
+          if (d < bd && Math.abs(ex * dx + ez * dz) > 0.85 * Math.sqrt(l2)) { bd = d; const R = Q.selfY; y = R ? R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u : 0; }
         }
       }
       return y;
