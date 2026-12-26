@@ -15,7 +15,8 @@ const C = 32, GORE = 2.4, TAPER = 14, LANE = 3.4, SAME = 0.6, UNDER = 1.8, STORE
 export class Highways {
   // feats: [properties, spec, geometry]; k: metres a tile unit; EL: the raised roads' heights (elevate), or null; half(p):
   // a slip road's share of its class's half width; dead(x, z): does a road that isn't drawn (a tunnel) go on from there?
-  constructor(feats, k, S, EL, share) {
+  constructor(feats, k, S, EL, share, dug) { // dug(x, z): in a highway's cut (heights are over its floor there, a street's over the street: they never meet)
+    this.dug = dug;
     this.S = S; this.L = []; this.by = new Map(); this.grid = new Map(); this.stamp = 0;
     const ends = new Map();
     feats.forEach(([p, spec, geom], fi) => {
@@ -129,9 +130,9 @@ export class Highways {
     const kept = !P && (o.acr ||= new Map()).get(d);
     if (kept) return kept;
     const own = !P; P ||= this.at(o, d);
-    const nx = -P.tz, nz = P.tx, out = new Map(), W = 22;
+    const nx = -P.tz, nz = P.tx, out = new Map(), W = 22, dug = !o.st && this.dug?.(P.x, P.z);
     for (const [q, i] of this.grid.get(Math.floor(P.x / C) * 4096 + Math.floor(P.z / C)) || []) {
-      if (q === o) continue;
+      if (q === o || (dug && q.st)) continue;
       const ex = q.x[i] - q.x[i - 1], ez = q.z[i] - q.z[i - 1], rx = q.x[i - 1] - P.x, rz = q.z[i - 1] - P.z, f = ex * P.tx + ez * P.tz;
       // (P + n t = A + e u)
       const u = -(rx * P.tx + rz * P.tz) / f;
@@ -217,9 +218,9 @@ export class Highways {
   }
   // how deep (m) scene point (x, z) at height h lies in another road's surface, whichever way that runs; < 0 outside
   within(o, x, z, h, up = SAME) { // (up: how far above h it may lie)
-    let best = -1e9;
+    let best = -1e9; const dug = !o.st && this.dug?.(x, z);
     for (const [q, i] of this.grid.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []) {
-      if (q === o || o.next?.has(q)) continue;
+      if (q === o || o.next?.has(q) || (dug && q.st)) continue;
       const ax = q.x[i - 1], az = q.z[i - 1], ex = q.x[i] - ax, ez = q.z[i] - az, g = (x - ax) * ex + (z - az) * ez, l2 = ex * ex + ez * ez;
       if (g < 0 || g > l2 || l2 < 1e-6) continue;
       const l = Math.sqrt(l2), u = g / l, t = ((z - az) * ex - (x - ax) * ez) / l;
