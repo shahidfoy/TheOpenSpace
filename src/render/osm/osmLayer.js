@@ -10,7 +10,7 @@ import { streetKit } from './streetKit.js';
 import { Landmarks } from './landmarks.js';
 import { tollGate } from './overRoad.js';
 import { overCut } from './overCuts.js';
-import { railBridges, streetBridges, levelCrossings } from './railBridges.js';
+import { railBridges, levelCrossings, streetBridges } from './railBridges.js';
 import { RailCuts } from './railCuts.js';
 import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
@@ -331,12 +331,13 @@ export class OsmLayer {
   // middle and along its edges; where the ground there stands within CLEAR of it, the surface round that spot is raised
   // (a field over the tile, so the road, its kerb faces and the pavement beside it all rise together and nothing
   // splits). Only up: the road wins, and its skirts reach further down to the ground.
+  // (A railway's bed in its cutting is under the ground as it should be: it lifted the streets beside it 1.5 m)
   *clearGround(t, rd, pos, S, K) {
     const CLEAR = 0.06, CELL = 4, n = pos.length / 3, idx = rd.idx, G = Math.ceil(S / CELL) + 2;
     const top = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       const r = rd.rise && rd.rise[i] ? rd.rise[i] * (K.get(rd.riseC[i]) || 0) : 0;
-      top[i] = r < 0.05 && (rd.drop ? rd.drop[i] : 0) < ROAD_LIFT - 0.005 ? 1 : 0;
+      top[i] = Math.abs(r) < 0.05 && (rd.drop ? rd.drop[i] : 0) < ROAD_LIFT - 0.005 ? 1 : 0;
     }
     const need = new Float32Array(G * G);
     const cellOf = (x, z) => (Math.min(G - 1, Math.max(0, Math.floor(z / CELL) + 1))) * G + Math.min(G - 1, Math.max(0, Math.floor(x / CELL) + 1));
@@ -820,7 +821,7 @@ export class OsmLayer {
     const toScene = (L, ri) => {
       const pts = new Float32Array(L.pts.length);
       for (let k = 0; k < pts.length; k += 2) { pts[k] = L.pts[k] * c + L.pts[k + 1] * sn + ox; pts[k + 1] = -L.pts[k] * sn + L.pts[k + 1] * c + oz; }
-      return { cls: L.cls, link: L.link, hw: L.lane || L.hw, wide: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, wall: L.wall, pts, tk: t.key, ri, org: this.view.origin };
+      return { cls: L.cls, link: L.link, hw: L.lane || L.hw, wide: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, wall: L.wall, out: L.over ? L.street : null, pts, tk: t.key, ri, org: this.view.origin };
     };
     t.roads = [];
     t.paths = [];
@@ -1066,14 +1067,14 @@ export class OsmLayer {
   deckRails(t) {
     const cells = new Map();
     const y = (r, i) => this.view.groundAtXZ(r.pts[i * 2], r.pts[i * 2 + 1]) + (r.rise ? r.rise[i] : 0);
-    const up = t.roads.filter((r) => r.wall && r.rise);
+    const up = t.roads.filter((r) => r.wall && (r.rise || r.out)); // (out: a street's bridge over a cutting, its railing past the pavement)
     const Z = this.plateau, m = t.mesh, co = Math.cos(m.rotation.y), sn = Math.sin(m.rotation.y);
     // (past the tile's edge the road is the next tile's, walls and all: trimEdges)
     const past = (x, z) => { const dx = x - m.position.x, dz = z - m.position.z, lx = dx * co - dz * sn, lz = dx * sn + dz * co; return lx < 0 || lz < 0 || lx > t.S || lz > t.S; };
     for (const r of up) {
       const P = r.pts;
       for (let i = 0; i + 1 < P.length / 2; i++) {
-        if (r.rise[i] < 0.9 && r.rise[i + 1] < 0.9) continue; // (down on the street: nothing to fall off)
+        if (!r.out && r.rise[i] < 0.9 && r.rise[i + 1] < 0.9) continue; // (down on the street: nothing to fall off)
         const AX = P[i * 2], AZ = P[i * 2 + 1], BX = P[i * 2 + 2], BZ = P[i * 2 + 3], L = Math.hypot(BX - AX, BZ - AZ);
         if (L < 0.3 || (past(AX, AZ) && past(BX, BZ))) continue;
         if (Z.insideSurvey((AX + BX) / 2, (AZ + BZ) / 2) || (r.cls === 'motorway' && Z.expressAt((AX + BX) / 2, (AZ + BZ) / 2) != null)) continue; // (the survey has its own)
@@ -1081,7 +1082,7 @@ export class OsmLayer {
         for (const s of [-1, 1]) {
           const k0 = r.wall[i * 2 + (s > 0 ? 0 : 1)], k1 = r.wall[i * 2 + 2 + (s > 0 ? 0 : 1)];
           if (!k0 && !k1) continue;
-          const o = r.wide * s, f = (r.wide + (k0 === 2 || k1 === 2 ? 0.5 : 3)) * s;
+          const e = r.wide + (r.out ? Math.max(0, r.out[s > 0 ? 0 : 1].w - 0.3) : 0), o = e * s, f = (e + (k0 === 2 || k1 === 2 ? 0.5 : 3)) * s;
           // (where the wall ends within the stretch it slopes down to the deck: solid as far as it stands bumper-high)
           const u0 = k0 ? 0 : 0.4, u1 = k1 ? 1 : 0.6, ax = AX + (BX - AX) * u0, az = AZ + (BZ - AZ) * u0, bx = AX + (BX - AX) * u1, bz = AZ + (BZ - AZ) * u1;
           const poly = new Float32Array([ax + nx * o, az + nz * o, bx + nx * o, bz + nz * o, bx + nx * f, bz + nz * f, ax + nx * f, az + nz * f]);
@@ -1990,7 +1991,7 @@ export class OsmLayer {
       const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], 5);
       for (const m of cells) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
       if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
-      for (const build of [railBridges, streetBridges, levelCrossings]) { const A = build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; g.add(m); } }
+      for (const build of [railBridges, levelCrossings, streetBridges]) { const A = build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S, t, t.bridgeGuards = []); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; g.add(m); } }
       for (const ring of t.data.gates || []) {
         const A = tollGate(ring, rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S);
         for (const k of ['base', 'glow']) if (A?.[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'toll-gate'; g.add(m); }

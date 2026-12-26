@@ -273,6 +273,17 @@ class AudioEngine {
     }
   }
 
+  // a level crossing's bell, a stroke at a time: two bright notes in turn
+  bell(high, s = 1) {
+    if (!this.ready || s <= 0) return;
+    const c = this.ctx, t = c.currentTime;
+    for (const [f, k] of [[high ? 760 : 700, 1], [high ? 1905 : 1760, 0.35]]) {
+      const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07 * k * s + 0.0002, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+      o.connect(g).connect(this.bus.sfx); o.start(t); o.stop(t + 0.36);
+    }
+  }
+
   // a short two-note blip for buttons and pickups
   blip(up = true) {
     if (!this.ready) return;

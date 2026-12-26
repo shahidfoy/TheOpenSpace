@@ -1,3 +1,5 @@
+import { bridgeAreas, flatOn } from './bridgeAreas.js';
+
 // THE RAILWAYS' OWN HEIGHTS. A railway over a street was settled with the roads: a switch held it to the ground like a
 // street's junction does, each track took its own way up, and a tile knew nothing of a bridge just past its edge. North of
 // Shinjuku eleven tracks lay across Yasukuni-dori at eleven heights. Here a railway's height at a place follows from the map
@@ -135,7 +137,8 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
   // level, and the railway goes under it in a cutting. A level crossing or a bridge of its own close by holds it up
   const dip = new Float64Array(N).fill(1e6), room = climbs(X);
   for (const [o, s, w, q, sq] of under) {
-    const h = q.main ? LV.over : Math.min(LV.over, room(q, sq)), y = LV.over - h < 0.6 ? 0 : h - LV.over; // (what the street climbs, the railway needn't go down)
+    const h = q.main ? LV.over : q.flat ? 0 : // (flat: on a bridge whose outline is mapped, level with the street)
+      Math.min(LV.over, room(q, sq)), y = LV.over - h < 0.6 ? 0 : h - LV.over; // (what the street climbs, the railway needn't go down)
     if (y < 0) hold(o, s, w, y, dip, Math.min);
     (q.under ||= []).push([o, s, sq]);
   }
@@ -144,6 +147,11 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
   spread(least, STEEP);
   neg(up); spread(up, STEEP); neg(up); neg(dip); spread(dip, G); neg(dip);
   for (let v = 0; v < N; v++) Y[v] = Math.max(least[v], Math.min(Y[v], up[v], dip[v]));
+  // (a level crossing left less than a metre off the street: the last of it on a steeper bit of track)
+  const cap = new Float64Array(N).fill(1e6);
+  for (const [o, s, w, open] of plain.map((q) => [...q, q.open])) if (!open && Math.abs(gradeAt({ s: o.s, y: o.v.map((v) => Y[v]) }, s)) < 1) hold(o, s, w, 0, cap, Math.min);
+  neg(cap); spread(cap, 0.07); neg(cap);
+  for (let v = 0; v < N; v++) Y[v] = Math.max(-cap[v], Math.min(cap[v], Y[v]));
   for (const q of X) if (q.under) q.rails = q.under.map(([o, s, sq]) => [sq, gradeAt({ s: o.s, y: o.v.map((v) => Y[v]) }, s)]);
   for (const o of R) o.g = { s: o.s, y: o.v.map((v) => Y[v]), open: o.open };
 }
@@ -205,9 +213,10 @@ export async function railsRound(layer, k, ext, roadOf, load) {
   return out;
 }
 function gather(layer, k, roadOf, out, ox, oy, keep) {
+  const areas = bridgeAreas(layer, k, 1e5);
   for (let f = 0; f < layer.length; f++) {
     const e = layer.feature(f), p = e.properties, w = roadOf(p); if (e.type !== 2 || w == null || p.brunnel === 'tunnel' || p.indoor) continue;
     const rail = isRail(p); if (!rail && (p.class === 'rail' || p.class === 'transit')) continue;
-    for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push({ x: l.map((q) => (q.x + ox) * k), z: l.map((q) => (q.y + oy) * k), rail, bridge: p.brunnel === 'bridge', layer: +p.layer || 0, hw: w, car: p.class !== 'service', main: p.class === 'motorway' });
+    for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push({ x: l.map((q) => (q.x + ox) * k), z: l.map((q) => (q.y + oy) * k), rail, bridge: p.brunnel === 'bridge', layer: +p.layer || 0, hw: w, car: p.class !== 'service', main: p.class === 'motorway', flat: p.brunnel === 'bridge' && !rail && !/motorway|trunk/.test(p.class) && flatOn(areas, l.map((q) => q.x * k), l.map((q) => q.y * k)) });
   }
 }

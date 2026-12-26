@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray } from './meshCells.js';
+import { LevelCrossings } from './levelCrossing.js';
+import { inPoly as inRing } from './bridgeAreas.js';
 import { overCuts } from './overCuts.js';
 import { cutGuards, cutStair, nearCut, nearLine, railAt } from './cutStair.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
@@ -301,6 +303,7 @@ export class Railways {
     this.layer = layer;
     this.view = layer.view;
     this.trains = new Trains(this);
+    this.crossings = new LevelCrossings(this.layer);
     this.ver = 0;
     this.tmp = new THREE.Vector3();
     // the line names and colours (Japan): loaded once, in the background; the stations already standing then take
@@ -427,12 +430,14 @@ export class Railways {
       // catenary: a mast every ~50 m beside the track, an arm over it (not on trams' or yards' sidings)
       // (nor on metros outside Asia: New York, Chicago, London and Berlin take their power from a third rail)
       const wired = sub !== 'tram' && !L.svc && !(sub === 'subway' && !region.asia);
-      const roof = wired && decks.length ? P.map((q, i) => soffit(q.x, q.z, y[i])) : P.map(() => Infinity);
+      // (a bridge as it is mapped, a paved square over the tracks, is a deck too: overCuts.js)
+      const square = (x, z, h) => { const A = t.data.rd.areas; if (!A?.length) return Infinity; const g = gnd(x, z); return h < g - 3 && [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].some(([a, b]) => A.some((R) => inRing(x + a, z + b, R))) ? g - 0.8 : Infinity; };
+      const roof = wired ? P.map((q, i) => Math.min(square(q.x, q.z, y[i]), decks.length ? soffit(q.x, q.z, y[i]) : Infinity)) : P.map(() => Infinity);
       if (wired) for (let i = 0; i < P.length; i += 6) {
         if (inSt[i]) continue;
         // (on a viaduct it stands on the parapet; beside the track on the ground it hung in the air next to the deck)
         const q = P[i], n = N[i], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
-        if (roof[i] < y[i] + 7.6 || soffit(mx, mz, y[i]) < y[i] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
+        if (roof[i] < y[i] + 7.6 || soffit(mx, mz, y[i]) < y[i] + 7.6 || square(mx, mz, y[i]) < y[i] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
         masts.box(mx, y[i], mz, 0.25, 7.2, 0.25);
         const ang = Math.atan2(n[0], n[1]);
         masts.box(q.x + n[0] * mo * 0.5, y[i] + 6.6, q.z + n[1] * mo * 0.5, 0.12, 0.14, mo + 0.2, ang);
@@ -753,7 +758,7 @@ export class Railways {
     };
     const { tiles, plateau } = this.layer, whole = [], stairs = [], noStair = [], guards = [], water = this.view.water, wat = {}, reachIn = new Map();
     for (const L of lines) if (L.para) guards.push(...cutGuards(L, gnd));
-    const paras = guards.slice();
+    const paras = guards.slice(); guards.push(...(t.bridgeGuards || []));
     let obs = null;
     const solid = (x, z, y) => {
       const k = Math.floor(x / 40) * 65536 + Math.floor(z / 40);
@@ -1142,7 +1147,7 @@ export class Railways {
     // (each board and sign is a draw of its own, with its own texture: drawn only near you, see update)
     (this.small ||= []).push(...boards.map((o) => [o, g]), ...signs.map((o) => [o, g]));
     // a grid over the floors (16 m cells → [floor, segment] pairs): what's under a point, found in a few tests
-    { const A = overCuts({ lines, B: t.data.b, base: t.base, gnd, S, floors, guards }); if (A) { const m = new THREE.Mesh(A, this.layer.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'over-cuts'; g.add(m); } }
+    { const A = overCuts({ lines, areas: t.data.rd.areas, paras, B: t.data.b, base: t.base, gnd, S, floors, guards }); if (A) { const m = new THREE.Mesh(A, this.layer.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'over-cuts'; g.add(m); } }
     const grid = new Map();
     floors.forEach((f, fi) => {
       const w = f.plat ? Math.max(Math.abs(f.lo), Math.abs(f.hi)) : f.hw;
@@ -1430,6 +1435,7 @@ export class Railways {
       for (const [m, g] of this.cells) { const K = m.userData.rail; m.visible = Math.hypot(camPos.x - g.position.x - K.x, camPos.z - g.position.z - K.z) - K.r < (K.under && !down ? 120 : far); }
     }
     this.trains.update(dt, info, camPos);
+    this.crossings.update(Math.min(dt, 0.1), camPos, this.trains);
   }
 
 }

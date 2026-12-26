@@ -811,6 +811,8 @@ export class StreetLife {
       // (none on an expressway or up on a deck: those are the street's, under it)
       const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z), 1.5) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed, c.queue - c.len, c.stood, c.len);
       if (sd < 80) F.hold(c, sd - 1.2, 0, 'light');
+      const xd = this.osm.rail?.crossings?.stopAhead(c.pos.x, c.pos.z, c.yaw, c.len); // (a level crossing, shut)
+      if (xd < 80) F.hold(c, xd, 0, 'light');
       // ---- the way ahead: how fast the bends let us go, and the end of a dead end
       c.stood = c.speed < 0.3 ? (c.stood || 0) + dt : c.speed > 2 ? 0 : c.stood || 0;
       const T = c.T, turnAt = T.turnAt, turn = T.turn;
@@ -1149,7 +1151,7 @@ export class StreetLife {
           if (!this.inLens(p)) R.draw(p); // (nobody's hair over the whole picture)
           continue;
         }
-        const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0);
+        const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 || this.osm.rail?.crossings?.shut(p.pos.x, p.pos.z, Math.sin(p.yaw), -Math.cos(p.yaw)));
         const speed = run ? 4.2 : p.speed;
         // (not while it is still on its way over to its line, over a crossing or round a wall)
         if (((!p.idle && !still) || run) && !(p.lag > 1.2)) { const r0 = p.r, d0 = p.dir; this.advance(p, (run ? p.speed : speed) * dt, false); if (p.r !== r0 || p.dir !== d0) { p.free = undefined; p.lookT = 0; } }
