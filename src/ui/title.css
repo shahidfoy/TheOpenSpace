@@ -60,7 +60,7 @@
 .ts-body .seg button.set { background: var(--paper, #f4efe2); color: var(--ink, #121016); }
 .ts-body .btn { width: auto; display: inline-block; margin: 0 0 6px 6px; padding: 13px 22px; background: var(--ink2, #2b2731); color: var(--paper, #f4efe2); clip-path: none; font-family: inherit; font-size: 15px; font-weight: 700; letter-spacing: 0; transform: skewX(var(--lean, -12deg)); }
 .ts-body .seg button:hover, .ts-body .btn:hover, .ts-body .seg button.on, .ts-body .btn.on { outline: 3px solid var(--orange, #ff5a1f); outline-offset: 2px; }
-.ts-drops { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; padding: 4px; }
+.ts-drops { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; padding: 8px; }
 .ts-drops button { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding: 0; text-align: left; outline: 2px solid transparent; }
 .ts-drops img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; margin-bottom: 8px; background: var(--ink2, #2b2731); }
 .ts-drops b { font-size: 21px; line-height: 1.1; font-weight: 700; } .ts-drops small { font-size: 14px; font-weight: 500; color: #cfc9bb; }

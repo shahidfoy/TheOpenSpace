@@ -132,6 +132,7 @@ export function patient(renderer, sending) {
     }
     catch (e) {
       if (e !== WAIT && M.next) { now = null; leaveOut(material, M, object); return; } // (as it was no longer does: another scene, with other lights)
+      if (e !== WAIT && M.owed) { M.__version = -1; leaveOut(material, M, object); return; } // (nor did the one lent until there is time for its own)
       if (e !== WAIT) { if (!M.odd) return void (now = null, M.odd = true, console.error('draw', material.name, e)); now = null; return; }
       const next = M.currentProgram;
       if (M.owed) { M.__version = -1; leaveOut(material, M, object); }
