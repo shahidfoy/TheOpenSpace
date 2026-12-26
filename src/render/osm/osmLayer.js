@@ -1475,7 +1475,7 @@ export class OsmLayer {
       }
       // (a neighbour's deck counts as it stands there: past the edge its line had been given our own old height, and a deck
       // 14 m up was taken to lie level with ours: agree)
-      if (b && T !== t && L.riseY && L.vr && T.roadY) {
+      if (b && T !== t && L.riseY && L.vr && T.roadY && !tileInZone(T.x, T.y) && !tileInZone(t.x, t.y)) { // (not by the surveyed square, whose lines go by the survey)
         const v = L.vr[b.i], w = L.vr[b.i + 1], on = (q) => q >= L.v0 && q + 1 < L.v1, h = (q) => (T.roadY[q * 3 + 1] + T.roadY[q * 3 + 4]) / 2;
         if (on(v) && on(w)) { const y = h(v) + (h(w) - h(v)) * b.u - ROAD_LIFT; if (Math.abs(y - b.y) > 1.5) b.y = y; }
       }
@@ -1754,6 +1754,7 @@ export class OsmLayer {
       for (const [a, b, room] of ties) { const e = mid(b, A) + room - mid(a, A); if (e > 0.02) { more = lift(a[0], A[a[0]] + e) || more; if (a[1] !== a[0]) more = lift(a[1], A[a[1]] + e) || more; } }
       E.reverse();
     }
+    const clear = A.slice(); // (here each road has its room over the others)
     const nudge = ([a, b, u], e) => { if (a === b) { A[a] = Math.max(Y[a], Math.min(top[a], A[a] + e)); return; } const w = (1 - u) ** 2 + u * u; for (const [v, k] of [[a, 1 - u], [b, u]]) A[v] = Math.max(Y[v], Math.min(top[v], A[v] + (e * k) / w)); };
     for (let it = 0; it < 24; it++) {
       for (const [a, b] of even) { const e = mid(b, A) - mid(a, A); if (Math.abs(e) > 0.02) { nudge(a, e / 2); nudge(b, -e / 2); } } // (side by side they meet halfway: each lifted to the other, they climbed without end)
@@ -1767,7 +1768,8 @@ export class OsmLayer {
     for (let it = 0, more = true; more && it < 60; it++) {
       more = false;
       for (const [a, b, h] of E) more = lift(a, A[b] - h) || lift(b, A[a] - h) || more;
-      for (const [a, b, room] of ties) if (room) { const e = mid(b, A) + room - mid(a, A); if (e > 0.02) { more = lift(a[0], A[a[0]] + e) || more; if (a[1] !== a[0]) more = lift(a[1], A[a[1]] + e) || more; } }
+      // (back up to that, no further: two that cross and then join, each lifted off the other, climbed 25 m in Shibuya)
+      for (const [a, b, room] of ties) if (room) { const e = mid(b, A) + room - mid(a, A); if (e > 0.02) for (const v of a[0] === a[1] ? [a[0]] : [a[0], a[1]]) more = lift(v, Math.min(A[v] + e, clear[v] + 0.5)) || more; }
       E.reverse();
     }
     const of = new Map();
@@ -1842,7 +1844,7 @@ export class OsmLayer {
         if (e <= 0.01) continue;
         const w = Math.max(D[b.a], D[b.b]) > 0.05 ? 0.5 : 0; // (the lower one goes back down first, as far as it was raised)
         for (const v of [b.a, b.b]) put(v, D[v] - Math.min(Math.max(0, D[v]), e * w));
-        for (const v of [a.a, a.b]) put(v, D[v] + e * (1 - w));
+        for (const v of [a.a, a.b]) if (D[v] < 2.5) put(v, Math.min(2.5, D[v] + e * (1 - w)));
       }
     }
     const of = new Map();
