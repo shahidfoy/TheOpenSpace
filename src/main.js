@@ -102,7 +102,7 @@ async function boot() {
   // (asking a shader how it fared waits for it: only when working on them)
   renderer.debug.checkShaderErrors = import.meta.env.DEV && params.has('shaders');
   { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); splitWalls(/direct3d|d3d11/i.test(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : '')); }
-  app.sending = uploads(renderer);
+  app.sending = renderer.sending = uploads(renderer);
   app.shaders = patient(renderer, app.sending);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // (what three draws for the soft one too, since it dropped that)

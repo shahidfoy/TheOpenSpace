@@ -61,7 +61,7 @@ export function patient(renderer, sending) {
       else if (!had || had === M.next || had.kind !== kindOf(object)) { if (M.next.usedTimes > 0) { leaveOut(material, M, object); return; } M.next = null; }
     } else if (!had) {
       M.rank ??= rankOf(material, object);
-      if (over() || (P.loading && M.rank > P.rank)) { leaveOut(material, M, object); return; }
+      if (over() || sending.busy || (P.loading && M.rank > P.rank)) { leaveOut(material, M, object); return; }
     }
     if (M.owed && !over()) { M.owed = false; M.__version = -1; } // (ask again)
     // a material's own list of programs: a missing one is made only while there is time for it this frame
@@ -139,7 +139,7 @@ export function patient(renderer, sending) {
   P.begin = (scene, { hero = null, loading = false, budget = loading ? 24 : 4 } = {}) => {
     P.frame++; P.scene = scene; P.hero = hero; P.loading = loading; P.budget = budget; P.spent = 0;
     P.missing = P.left.size + (P.unsent > 0 ? 1 : 0); P.unsent = 0;
-    sending.send(loading ? 32 << 20 : 3 << 20);
+    sending.frame(loading); sending.send(loading ? 32 << 20 : 3 << 20);
     // (while loading, what matters most is begun first: the rest of the queue waits its turn)
     P.rank = 9;
     for (const m of P.left) { const M = props.get(m); if (!M.currentProgram && M.rank < P.rank) P.rank = M.rank; }

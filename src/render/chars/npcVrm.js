@@ -502,7 +502,7 @@ const _hw = new THREE.Vector3(), _ew = new THREE.Vector3(), _fw = new THREE.Vect
 
 // A model's pictures go to the graphics card one a frame, before its first figure is seen: half a dozen of 2048 x 2048
 // went at once when someone new walked up, 50 ms and more. True once they are all there.
-function sendTextures(tpl, renderer) {
+function sendTextures(tpl, renderer, now = false) {
   if (!renderer?.initTexture) return true;
   if (!tpl.unsent) {
     const seen = new Set();
@@ -517,6 +517,7 @@ function sendTextures(tpl, renderer) {
     tpl.unsent = [...seen].filter((t) => t.image && !t.isRenderTargetTexture);
   }
   if (tpl.unsent.length) {
+    if (!now && renderer.sending?.busy) return false; // (uploads.js: it would wait for whatever the card is at. now: the caller can't)
     const t = tpl.unsent.pop();
     if (tpl.maps.has(t)) albedoGain({ map: t }); // (how bright it is, which the recolour asks of its picture: while the page still has it)
     renderer.initTexture(t);
@@ -844,7 +845,7 @@ export class NearCrowd {
     if (!sl) {
       const e = this.enabled && L ? L._tmp || L._vrm || this.entryFor(L) : null; // (also whoever happens to wear your own outfit)
       if (!e?.tpl) return null;
-      while (!sendTextures(e.tpl, this.view.app?.renderer)); // (a model not seen close by yet: its pictures all at once, the one time a short halt goes unnoticed)
+      while (!sendTextures(e.tpl, this.view.app?.renderer, true)); // (a model not seen close by yet: its pictures all at once, the one time a short halt goes unnoticed)
       const c = { look: L, d: 0, F: !!s.weapon, s: { ...s, src: s }, donor: this.far.stride(L) };
       this.created = 0;
       if (!this.assign(c, e)) return null;
