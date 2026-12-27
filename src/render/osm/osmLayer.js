@@ -12,6 +12,7 @@ import { highwayKit } from './highwayKit.js';
 import { RoadCuts } from './roadCut.js';
 import { tollGate } from './overRoad.js';
 import { overCut } from './overCuts.js';
+import { cutDeck } from './deckOpening.js';
 import { railBridges, levelCrossings, streetBridges } from './railBridges.js';
 import { RailCuts } from './railCuts.js';
 import { Plateau } from './plateau.js';
@@ -743,7 +744,7 @@ export class OsmLayer {
   unbuild(t) {
     this.facade?.drop(t);
     this.group.remove(t.mesh); this.dispose(t.mesh);
-    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.base = t.rise = t.halls = null;
+    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.open = t.base = t.rise = t.halls = null;
   }
   dispose(m) {
     const T = []; m.traverse((o) => { if (o.userData.tiers) T.push(o.userData.tiers); });
@@ -794,7 +795,7 @@ export class OsmLayer {
     for (const m of t.mesh.children) {
       if (m.userData.cellOf) continue; // (one square of a mesh already taken whole: meshCells.js)
       if (m.material === this.wallMat && t.data.b) parts.push([m.geometry.attributes.position.array, t.data.b.idx.subarray(t.data.b.wallCount), t.data.b.bid]); // roofs only (they follow the walls)
-      else if (m.material?.[0] === this.roadMat && t.roadY) parts.push([t.roadY, t.data.rd.idx, null, t.data.rd.kind]); // (by its own material: a railway's blocks have several too, and each brought the tile's whole road network in once more, 59 times over in one)
+      else if (m.material?.[0] === this.roadMat && t.roadY) parts.push(t.open || [t.roadY, t.data.rd.idx, null, t.data.rd.kind]); // (by its own material: a railway's blocks have several too, and each brought the tile's whole road network in once more, 59 times over in one)
     }
     let cap = 0;
     for (const [, I] of parts) cap += I.length / 3;
@@ -2297,7 +2298,7 @@ export class OsmLayer {
   }
   *buildSteps(t, hz) {
     const g = new THREE.Group();
-    let base = null, rise = null, kit = null, roadY = null, mouths = null;
+    let base = null, rise = null, kit = null, roadY = null, mouths = null, open = null;
     const { b, rd } = t.data;
     const S = this.tileSize(t.y);
     t.S = S;
@@ -2496,6 +2497,13 @@ export class OsmLayer {
       }
       yield;
       walkCount = trimEdges(geo, S, walkCount);
+      open = null;
+      if (t.openings?.length) { // (a stair goes down through the deck of its viaduct: deckOpening.js)
+        const C = cutDeck(geo.attributes, geo.index.array, t.openings, walkCount);
+        if (C) { for (const [k, a] of Object.entries(C.attrs)) geo.setAttribute(k, new THREE.BufferAttribute(a, geo.attributes[k].itemSize, geo.attributes[k].normalized)); geo.setIndex(new THREE.BufferAttribute(C.index, 1)); walkCount = C.from; }
+        const F = cutDeck({ position: { array: pos, itemSize: 3 }, aKind: { array: rd.kind, itemSize: 1 } }, rd.idx, t.openings); // (and for the feet: surfSteps)
+        if (F) open = [F.attrs.position, F.index, null, F.attrs.aKind];
+      }
       // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road
       const nv = geo.attributes.position.count, nrm = new Int8Array(nv * 4);
       for (let i = 0; i < nv; i++) nrm[i * 4 + 1] = 127;
@@ -2531,7 +2539,7 @@ export class OsmLayer {
     // (what stood here goes once the new one is all on the GPU: uploads.js)
     if (t.mesh) { this.facade?.drop(t); (this.leaving ||= []).push({ g: t.mesh, n: 0, origin: this.view.origin }); }
     if (base) { t.base = base; t.rise = rise; }
-    if (roadY) { t.roadY = roadY; t.kit = kit; t.mouths = mouths; }
+    if (roadY) { t.roadY = roadY; t.kit = kit; t.mouths = mouths; t.open = open; }
     t.rail = null;
     t.cutWait = hasRail(t);
     t.cutWith = t.halls = null;

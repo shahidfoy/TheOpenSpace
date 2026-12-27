@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-27
+
+### Added
+
+- A station whose platform is a narrow island between two raised tracks, like Nakajima in Nagoya, has a stair from the end of the platform down between the tracks to the street.
+
+### Changed
+
+- *Someday Shoreline*: the second tune is as quiet as the opening, and the first section, with its bass, comes back in full as the chorus before the song winds down. The held chords that sounded like an organ are gone.
+
+### Fixed
+
+- The signs over subway entrances show the exit's real number and the station's name where the map gives only a number, such as "2番出口".
+- A raised platform ends where it ends: you could walk on several metres through the air.
+
 ## [0.39.3] - 2026-12-27
 
 ### Changed
@@ -1295,7 +1310,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.0...HEAD
+[0.40.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.3...v0.40.0
 [0.39.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.2...v0.39.3
 [0.39.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.1...v0.39.2
 [0.39.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.0...v0.39.1

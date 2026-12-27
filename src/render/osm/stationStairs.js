@@ -3,6 +3,8 @@
 //  · down through an opening in the platform, along it, where the platform is wide enough
 //  · over a footbridge from the platform's outer edge, at the platform's height, across whatever lies beside the line,
 //    then down
+//  · where neither fits (an island too narrow for an opening, with a track along each side: Nakajima in Nagoya): from
+//    the platform's end straight on, down between the two tracks
 // whichever is shortest of those that come down clear of the roadways, the other tracks and the water. One that has to
 // go through a building goes through it: its pieces are halls (hallCut.js), and a passage runs on at street level
 // until it is out of the building.
@@ -10,7 +12,7 @@ export const UP = 3;      // a platform this far over the street needs one (m)
 const SLOPE = 0.6;        // rise per metre
 const HEAD = 2.4;         // headroom (m)
 export const HOLE = HEAD / SLOPE + 0.3; // how long the opening in the platform is
-const HW_IN = 0.75, HW_OUT = 0.9;       // half the stair's width: in the platform, outside it
+const HW_IN = 0.75, HW_OUT = 0.9, HW_END = 0.8; // half the stair's width: in the platform, outside it, on from its end
 const CELL = 40;
 
 // what a stair must keep clear of, in tile metres: stretches of road and track, each with its height
@@ -72,7 +74,7 @@ const piece = (kind, hw, pts, y) => {
 // hw, P, N, y, inside }], dir, in: where it leaves the platform }, or null. In steps.
 // foot(x, z): what coming down there costs more (Infinity: not there); aim: where along the platform it should be;
 // through: only by an opening in the platform (there is more platform beyond its edge); from(q): may it
-// start there? (and then over the tile's edge too)
+// start there? (and then over the tile's edge too); isle: only the stair from the platform's end; on(x, z, y): is there a platform there?
 // o: { P, N, y, side, o0, o1, S, obs, gnd, wet(x, z), solid(x, z, y) (in a building there?) }
 export function* planStair(o) {
   const { P, N, y, side, o0, o1, S, obs, gnd } = o, at = frame(P, N), L = P[P.length - 1].s - P[0].s;
@@ -81,13 +83,14 @@ export function* planStair(o) {
   // (across its whole width, and a shoulder's beyond)
   const solid = (q, h, w) => o.solid(q.x, q.z, h) || o.solid(q.x + q.nx * (w + 0.35), q.z + q.nz * (w + 0.35), h) || o.solid(q.x - q.nx * (w + 0.35), q.z - q.nz * (w + 0.35), h);
   let best = null;
+  const only = o.isle; // (that one is asked for by itself, once no other way was found)
   // down from (s, off) in direction d: the flight and what it costs, or null
-  const down = (s, off, d, h0, hw, limit) => {
+  const down = (s, off, d, h0, hw, limit, skip = 0) => { // (skip: so many metres of it still lie against the platform's own end)
     const pts = [at(s, off)], ys = [h0]; let cost = 0, inside = solid(pts[0], h0, hw);
     for (let k = 1; k < 70; k++) {
       let q = at(s + d * k, off), h = h0 - SLOPE * k; const g = gnd(q.x, q.z) + 0.12, end = h <= g + 0.05;
       if (end) { const p = pts[k - 1], hp = ys[k - 1], f = Math.max(0.05, Math.min(1, (hp - g) / SLOPE)); q = { ...q, x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f }; h = g; }
-      if (!free(q, h, hw)) return null;
+      if (k > skip && !free(q, h, hw)) return null;
       if (solid(q, h, hw)) { cost += 1.5; inside = true; }
       if (cost > limit) return null;
       pts.push(q); ys.push(h);
@@ -114,7 +117,7 @@ export function* planStair(o) {
     return win;
   };
   const wide = Math.abs(o1 - o0);
-  for (let s = 6; s <= L - 6; s += o.from ? 2 : 6) {
+  for (let s = 6; s <= L - 6 && !only; s += o.from ? 2 : 6) {
     yield;
     if (o.from && !o.from(at(s, 0))) continue;
     const top = yAt(at(s, 0)), away = Math.abs(s - (o.aim ?? L / 2)) * 0.05;
@@ -144,6 +147,15 @@ export function* planStair(o) {
         best = { cost: cost + E.cost, hole: null, pieces: [Object.assign(piece('deck', HW_OUT, pts, pts.map(() => top)), { inside: through > 0 }), F.piece, ...E.pieces], dir: d, in: at(s, (o0 + o1) / 2) };
       }
     }
+  }
+  // on from the platform's end, between the tracks (o1: the island's middle)
+  if (o.isle) for (const [s, d] of [[L, 1], [0, -1]]) {
+    yield;
+    const top = yAt(at(s, 0)), e = at(s + d, o1);
+    // (it is no end where the island's other half, or the next tile's piece of it, goes on)
+    if (e.x < 2 || e.z < 2 || e.x > S - 2 || e.z > S - 2 || [0.6, 2, 4].some((k) => { const q = at(s + d * k, o1); return o.on?.(q.x, q.z, top); })) continue;
+    const F = down(s, o1, d, top, HW_END, best ? best.cost : 60, 1), E = F && out(F, HW_END, 40);
+    if (E && (!best || F.cost + E.cost < best.cost)) best = { cost: F.cost + E.cost, hole: null, end: true, pieces: [F.piece, ...E.pieces], dir: d, in: at(s - d, o1) };
   }
   return best;
 }
