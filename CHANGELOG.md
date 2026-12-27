@@ -11,6 +11,11 @@ All notable changes to this project are documented here. The format follows
   under the road it leaves, and its flyover at Sonezaki goes over the others. They used to weave through each other's lanes
 - A slip road mapped a level above or below the road it leaves now crosses over or under it, anywhere
 - Columns under a low bridge no longer stick up into its lanes, where a car ran into them
+- Osaka, north of there: the wall between the two directions no longer breaks off and starts again a lane further over. The
+  southbound side has its two lanes and, from Toyosaki on, the exit's own lane beside them
+- Where a highway gets narrower or wider, its wall runs over in a taper instead of jumping sideways (a few tight spots are left)
+- Cars on the street at the foot of a trunk road's ramp no longer drop off its side: it starts to climb once it is clear of them
+- No power line, pole, lamp or traffic signal stands in or hangs across a raised road any more, ramps included
 
 ## [0.36.0] - 2026-12-27
 

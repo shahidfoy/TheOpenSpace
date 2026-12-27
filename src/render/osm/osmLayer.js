@@ -64,7 +64,7 @@ const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.5
   36: [0.55, 1.95], 38: [0.26, 1.3], 44: [0.26, 0.5], 46: [0.08, 0.85], 48: [0.17, 0.8] }; // (+ the second machine, post boxes, tall pots, kerb posts, ashtrays)
 // how tall the street's tall things are, and how far they reach out from where they stand (m), by item type (streetProps.js
 // ITEM): trees, conifers, lamps, poles, signals, signposts, the park's and wood's trees
-const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10, 1], 4: [1.6, 0.8], 14: [6.5, 1], 15: [6.5, 1], 31: [3.4, 0.5], 49: [13, 3.6], 50: [14, 3.6], 51: [14, 2.6], 52: [1.8, 1] };
+const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10.7, 1], 4: [1.6, 0.8], 14: [6.5, 1], 15: [6.5, 1], 31: [3.4, 0.5], 49: [13, 3.6], 50: [14, 3.6], 51: [14, 2.6], 52: [1.8, 1] };
 const Z = 14, N = 2 ** Z;
 const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
 const CM = 128; // and the ground cover's (coverMask)
@@ -1280,7 +1280,9 @@ export class OsmLayer {
     const env = { S, urban: t.data.urban, water: t.data.water, open: t.data.open, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
       color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
-    const props = yield* this.props.build(rd, b, t.base, (x, z) => this.cuts.soil(t, S, x, z) ?? this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
+    const soil = (x, z) => this.cuts.soil(t, S, x, z) ?? this.ground(t.x, t.y, x / S, z / S);
+    if (rd) yield* this.clearWires(rd, soil);
+    const props = yield* this.props.build(rd, b, t.base, soil, t.data.region || {}, env);
     yield;
     if (tileInZone(t.x, t.y) || this.cuts.of(t, S)) yield* this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
@@ -1524,18 +1526,55 @@ export class OsmLayer {
       for (let i = 0; i + 1 < P.length / 2; i++) {
         const h = Math.max(L.riseY[i], L.riseY[i + 1]);
         if (h < 0.4) continue;
-        const s = [P[i * 2], P[i * 2 + 1], P[i * 2 + 2] - P[i * 2], P[i * 2 + 3] - P[i * 2 + 1], L.hw, Math.min(L.riseY[i], L.riseY[i + 1]), L.edge ? Math.max(L.edge[i * 2], L.edge[i * 2 + 2]) : 0, L.edge ? Math.min(L.edge[i * 2 + 1], L.edge[i * 2 + 3]) : 0], w = Math.max(L.hw, s[6], -s[7]) + 5;
+        const s = [P[i * 2], P[i * 2 + 1], P[i * 2 + 2] - P[i * 2], P[i * 2 + 3] - P[i * 2 + 1], L.hw, Math.min(L.riseY[i], L.riseY[i + 1]), L.edge ? Math.max(L.edge[i * 2], L.edge[i * 2 + 2]) : 0, L.edge ? Math.min(L.edge[i * 2 + 1], L.edge[i * 2 + 3]) : 0, L.riseY[i], L.riseY[i + 1]], w = Math.max(L.hw, s[6], -s[7]) + 5;
         for (let cx = Math.floor((Math.min(s[0], s[0] + s[2]) - w) / C); cx <= Math.floor((Math.max(s[0], s[0] + s[2]) + w) / C); cx++) for (let cz = Math.floor((Math.min(s[1], s[1] + s[3]) - w) / C); cz <= Math.floor((Math.max(s[1], s[1] + s[3]) + w) / C); cz++) { const k = cx * 4096 + cz, l = segs.get(k); if (l) l.push(s); else segs.set(k, [s]); }
       }
     }
+    rd.decks = segs;
     if (!segs.size) return;
     const out = [];
     for (let i = 0; i + 5 < src.length; i += 6) {
       const x = src[i + 1], z = src[i + 2], [H, r] = TALL[src[i]] || [2.4, 0.4];
-      const under = (segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, hw, h, hi, lo]) => { if (h > H) return false; const l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + r) ** 2) return true; const o = ((z - az) * ex - (x - ax) * ez) / Math.sqrt(l2); return hi > lo && u > 0 && u < 1 && o < hi + r && o > lo - r; }); // (hi, lo: with the painted wedge where two part, which a street lamp grew up through)
-      if (!under) for (let k = 0; k < 6; k++) out.push(src[i + k]);
+      const under = (x, z, r) => (segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, hw, h, hi, lo]) => { if (h > H) return false; const l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + r) ** 2) return true; const o = ((z - az) * ex - (x - ax) * ez) / Math.sqrt(l2); return hi > lo && u > 0 && u < 1 && o < hi + r && o > lo - r; }); // (hi, lo: with the painted wedge where two part, which a street lamp grew up through)
+      // (a signal's arm reaches out over the lanes from a kerb beside them)
+      const arm = src[i] === 14 ? 1.6 : src[i] === 15 ? -1.6 : 0, ax = Math.cos(src[i + 3]) * arm, az = -Math.sin(src[i + 3]) * arm;
+      if (!under(x, z, r) && !(arm && (under(x + ax, z + az, 0.3) || under(x + ax * 2, z + az * 2, 0.3)))) for (let k = 0; k < 6; k++) out.push(src[i + k]);
     }
     rd.items = Float32Array.from(out);
+  }
+  // Nor does a wire hang across a raised road, or in the room of the cars on it: any that does, anywhere between its two
+  // ends, is left out whole, and so is one whose pole isn't there
+  *clearWires(rd, soil) {
+    const src = (rd.hung ||= [rd.wires, rd.spans]), [W, H] = src;
+    if (!W?.length && !H?.length) return;
+    const segs = rd.decks || new Map(), C = 40, poles = new Set(), key = (x, z) => Math.round(x * 10) * 65536 + Math.round(z * 10);
+    for (let i = 0; i + 5 < rd.items.length; i += 6) if (rd.items[i] === 3) poles.add(key(rd.items[i + 1], rd.items[i + 2]));
+    // (lo, hi: the lowest and highest of its cables at each end; sag: how far the lowest hangs down between)
+    const meets = (x0, z0, x1, z1, lo0, hi0, lo1, hi1, sag) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 1.5)); let g0 = null, g1 = 0;
+      for (let k = 0; k <= n; k++) {
+        const u = k / n, x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * u;
+        for (const [ax, az, ex, ez, hw, , hi, lo, ra, rb] of segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []) {
+          const l2 = ex * ex + ez * ez || 1, v = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)), o = ((z - az) * ex - (x - ax) * ez) / Math.sqrt(l2);
+          if ((ax + ex * v - x) ** 2 + (az + ez * v - z) ** 2 > (hw + 1) ** 2 && !(hi > lo && v > 0 && v < 1 && o < hi + 1 && o > lo - 1)) continue;
+          if (g0 === null) { g0 = soil(x0, z0); g1 = soil(x1, z1); }
+          const g = g0 + (g1 - g0) * u, deck = soil(x, z) + ra + (rb - ra) * v;
+          if (g + lo0 + (lo1 - lo0) * u - sag * 4 * u * (1 - u) < deck + 5 && g + hi0 + (hi1 - hi0) * u > deck - 1.5) return true;
+        }
+      }
+      return false;
+    };
+    const w = [], h = [];
+    for (let i = 0; i + 3 < W.length; i += 4) {
+      if (i % 256 === 252) yield;
+      if (poles.has(key(W[i], W[i + 1])) && poles.has(key(W[i + 2], W[i + 3])) && !meets(W[i], W[i + 1], W[i + 2], W[i + 3], 6.15, 9.7, 6.15, 9.7, 0.85)) w.push(W[i], W[i + 1], W[i + 2], W[i + 3]);
+    }
+    for (let i = 0; i + 5 < H.length; i += 6) {
+      if (i % 384 === 378) yield;
+      if (i < rd.poled && !poles.has(key(H[i], H[i + 2]))) continue;
+      if (!meets(H[i], H[i + 2], H[i + 3], H[i + 5], H[i + 1], H[i + 1], H[i + 4], H[i + 4], 0.25 + 0.035 * Math.hypot(H[i + 3] - H[i], H[i + 5] - H[i + 2]))) for (let k = 0; k < 6; k++) h.push(H[i + k]);
+    }
+    rd.wires = Float32Array.from(w); rd.spans = Float32Array.from(h);
   }
   // A raised road that runs on into the next tile. Each tile works its bridges' heights out from its own piece of the
   // map, and where a ramp starts just over the edge the two came out metres apart: a wall across the road. The tile

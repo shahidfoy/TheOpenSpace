@@ -24,9 +24,11 @@ Full per-file credits live next to the files:
 | `public/sky/` | Star catalogue, constellation lines and names | BSD-3-Clause (d3-celestial, Olaf Frohn) | [LICENSE-d3-celestial.txt](public/sky/LICENSE-d3-celestial.txt) |
 | `public/data/cables.json` | Submarine cable routes | **CC BY-NC-SA 3.0** (TeleGeography): non-commercial, share-alike | [planets/CREDITS.txt](public/planets/CREDITS.txt) |
 | `public/textures/detail/` | Ground detail: material grain (asphalt, concrete, tile, brick, metal, paving) and street wear (cracks, tar, cuts, oil, worn paint, a manhole cover) | MIT, like the source: painted from code by [`scripts/build-detail.mjs`](scripts/build-detail.mjs), no photo, scan or font in them | the script |
+| `src/data/lanes.js` | Lane counts of a few highways, and where their lines run | **ODbL 1.0**: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | this row |
 | `public/draco/` | Draco mesh decoder | Apache-2.0 (Google) | three.js distribution |
 
-Data fetched at runtime (not stored in this repo): AWS Terrain Tiles, Sentinel-2 cloudless by EOX (CC BY 4.0),
+Data fetched at runtime (not stored in this repo): map tiles by OpenFreeMap (OpenMapTiles schema; data © OpenStreetMap
+contributors, ODbL), AWS Terrain Tiles, Sentinel-2 cloudless by EOX (CC BY 4.0),
 NASA GIBS imagery, GDACS / NOAA NHC storm feeds, and the cyber-threat feeds listed in the README. Each is
 subject to its provider's terms.
 

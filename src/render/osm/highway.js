@@ -42,7 +42,9 @@ export class Highways {
       const u = this.leave(a), v = this.leave(b);
       if (u[0] * v[0] + u[1] * v[1] > -0.8) continue;
       (a[0].next ||= new Set()).add(b[0]);
-      if (A.length === 2 && a[0].link === b[0].link && a[0].st === b[0].st) a[0].end[a[1]] = (a[0].hw + b[0].hw) / 2;
+      // (also where a slip road leaves or joins right there: the wide piece ended as a step in the wall, across a lane)
+      const like = (q) => q[0].link === a[0].link && q[0].st === a[0].st;
+      if (like(b) && A.filter(like).length === 2) a[0].end[a[1]] = (a[0].hw + b[0].hw) / 2;
       // (they look across at the joint the same way, or a neighbour lay at two distances and two heights there: a step across the road)
       if (A.length === 2 && !a[0].st && !b[0].st && a[1] !== b[1]) { const e = a[1] ? a : b, f = a[1] ? b : a, g = this.tan(...e), h = this.tan(...f), x = g[0] + h[0], z = g[1] + h[1], l = Math.hypot(x, z) || 1; (a[0].tie ||= [])[a[1]] = [x / l, z / l]; }
     }
@@ -395,7 +397,41 @@ export class Highways {
     const add = [];
     for (let i = 1; i < out.length; i++) for (const s of [0, 1]) if (!!out[i][2][s] !== !!out[i - 1][2][s] && (out[i][4][s] || out[i - 1][4][s])) add.push(out[i][0] + (out[i][2][s] ? 4 : -4));
     for (const d of add) { const i = out.findIndex((v) => v[0] > d); if (i > 0 && d - out[i - 1][0] > 0.5 && out[i][0] - d > 0.5) out.splice(i, 0, at(d)); }
+    this.smooth(o, out, at);
     return (o.prof = out);
+  }
+  // A WALL RUNS ON. Where something begins or ends beside a road (another deck, a pier's room) its edge came in by metres
+  // from one look to the next, and the wall broke off there and went on a lane further in. The wide side comes in to it
+  // by degrees instead, a metre in ten, or as gently as the piece has room for
+  smooth(o, out, at) {
+    const jumps = [];
+    for (const s of [0, 1]) {
+      const v = (q) => (s ? -q[1].lo : q[1].hi), own = (q) => q[2][s] && !(s ? q[1].a : q[1].b);
+      for (let i = 1; i < out.length; i++) {
+        const A = out[i - 1], B = out[i], e = v(B) - v(A), l = B[0] - A[0];
+        if (!own(A) || !own(B) || Math.abs(e) < 0.4 || l > Math.abs(e) * 3) continue;
+        const w = e > 0 ? 1 : -1, d = e > 0 ? A[0] : B[0], room = e > 0 ? o.total - d : d, low = v(e > 0 ? A : B), r = Math.min(low < 2.2 ? 3 : 10, (room - 0.5) / Math.abs(e)); // (short where the wall comes close to the line cars go by)
+        if (r > 1.5) jumps.push([s, w, d, low, r, Math.abs(e)]);
+      }
+    }
+    for (const [, w, d, , r, e] of jumps) for (const f of [0.25, 0.5, 0.75, 1]) {
+      const u = d + w * r * e * f, i = out.findIndex((q) => q[0] > u);
+      if (i > 0 && u - out[i - 1][0] > 0.6 && out[i][0] - u > 0.6) { const q = at(u), n = out[i - 1]; q[2] = n[2].slice(); q[3] = n[3].slice(); q[4] = n[4].slice(); out.splice(i, 0, q); }
+    }
+    for (const [s, w, d, low, r0] of jumps) {
+      const on = []; let r = r0;
+      for (let i = w > 0 ? 0 : out.length - 1; i >= 0 && i < out.length; i += w) {
+        const q = out[i], u = (q[0] - d) * w, was = s ? -q[1].lo : q[1].hi;
+        if (u <= 0.01) continue;
+        if (!q[2][s] || (s ? q[1].a : q[1].b) || was <= low + u / r0) break;
+        on.push([i, u, was]);
+        if ((w > 0 ? i === out.length - 1 : !i)) r = Math.min(r, u / (was - low)); // (it is as wide as the next piece where it ends)
+      }
+      if (r > 1) for (const [i, u] of on) {
+        const q = out[i], E = q[1], m = low + u / r;
+        if (m < (s ? -E.lo : E.hi) && m + (s ? E.hi : -E.lo) >= 4.4) q[1] = s ? { ...E, lo: -m } : { ...E, hi: m }; // (never less than a lane and its shoulders)
+      }
+    }
   }
   // where a slip road leaves a main road: [main road, m along it, the side it goes off to (+: right of the way), slip road]
   exits() {

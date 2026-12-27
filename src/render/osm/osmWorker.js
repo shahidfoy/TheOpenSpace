@@ -12,7 +12,7 @@ import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { endAtShell } from '../../data/ohashi.js';
-import { lanesOfTile } from '../../data/lanes.js';
+import { lanesOfTile, alongside } from '../../data/lanes.js';
 import { cutOfTile, planned, inCut, inBore, onCross, linked, covered as roofed, dropped, landOf, plantsOf, table } from '../../data/cuts.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { PLATEAU_GAPS } from '../../data/plateauGaps.js';
@@ -1288,6 +1288,23 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
   }
   // (a road that goes on the ground from there: its last point holds it down)
   for (const o of lines) if (!o.bridge) for (const i of [0, o.keys.length - 1]) { const v = net.get(o.keys[i]); if (at.get(o.keys[i]).length === 1 && !o.out[i]) pin[v] = 1; else if (o.out[i] && !pin[v]) { pull[v] = 0.3; want[v] = 0; } }
+  // (nor does a slip road climb while it still lies in the lanes of a street that starts at the same corner: cars going
+  // along that street dropped off its side. Not a motorway's: those are long and tight, and what they lost in length they
+  // made up in steepness)
+  for (const o of lines) if (!o.bridge && o.ramp && o.cls === 1) for (const e of [0, o.keys.length - 1]) {
+    if (!pin[net.get(o.keys[e])] || o.total < 45) continue;
+    // (one that comes up right beside a road that is low there, or comes down itself, needs all its length to meet that at its height)
+    if (o.d.some((d, i) => (e ? o.total - d : d) < 80 && (decks.get(Math.floor(o.x[i] / C) + ',' + Math.floor(o.z[i] / C)) || []).some((s) => main(s[5]) && s[5].way && (s[5].ramp || s[5].layer < 2) && segD2(s, o.x[i], o.z[i]) < (s[4] + o.hw) ** 2))) continue;
+    const S = at.get(o.keys[e]).filter(({ o: q }) => q !== o && !q.p && !q.rail && q.cls > 1 && q.cls < 6);
+    for (let i = 0; S.length && i < o.p.length; i++) {
+      const j = e ? o.p.length - 1 - i : i, d = e ? o.total - o.s[j] : o.s[j];
+      if (d > 24) break;
+      let n = 1; while (n < o.d.length - 1 && o.d[n] < o.s[j]) n++;
+      const t = (o.s[j] - o.d[n - 1]) / Math.max(1e-6, o.d[n] - o.d[n - 1]), x = o.x[n - 1] + (o.x[n] - o.x[n - 1]) * t, z = o.z[n - 1] + (o.z[n] - o.z[n - 1]) * t;
+      if (!S.some(({ o: q }) => { for (let m = 1; m < q.x.length; m++) if (segD2([q.x[m - 1], q.z[m - 1], q.x[m], q.z[m]], x, z) < (q.hw + o.hw - 1) ** 2) return true; return false; })) break;
+      pin[o.p[j]] = 1;
+    }
+  }
   const N = H.length;
   // a stretch of a main road on the ground between two bridges stays up as far as a gentle slope would carry it
   {
@@ -1841,10 +1858,19 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     }
     // (a main road whose lanes are known: data/lanes.js)
     const facts = laneFacts && spec[1] === 0 && spec[2] <= 1 ? geom.map((l) => laneFacts.find(p.class, p.ramp, l, EXT, k)) : null;
-    if (facts?.some((v) => v)) geom.forEach((l, i) => feats.push([facts[i] ? { ...p, known: facts[i].lanes, lands: facts[i].lands, ramp: facts[i].main ? 0 : p.ramp } : p, spec, [laneFacts.move(facts[i], l, EXT, k)]]));
+    if (facts?.some((v) => v)) geom.forEach((l, i) => feats.push([facts[i] ? { ...p, known: facts[i].lanes, lands: facts[i].lands, ramp: facts[i].main && !facts[i].slip ? 0 : p.ramp, beside: facts[i].lane } : p, spec, [laneFacts.move(facts[i], l, EXT, k)]]));
     else feats.push([p, spec, geom]);
     if (spec[1] !== 0) continue;
     for (const line of geom) line.forEach((q, i) => { const kk = key(q.x, q.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); });
+  }
+  // (a slip road whose lane begins well before it leaves: data/lanes.js)
+  for (const [p, spec, geom] of feats) if (p.beside) {
+    const a = geom[0][0], M = feats.find(([q, t, g]) => t[1] === 0 && q.class === p.class && q.known && !q.ramp && g[0].length > 1 && key(g[0][g[0].length - 1].x, g[0][g[0].length - 1].y) === key(a.x, a.y));
+    if (!M) continue;
+    const l = alongside(geom[0], M[2][0], p.beside * 3.3, k);
+    if (l === geom[0]) continue;
+    deg.set(key(a.x, a.y), (deg.get(key(a.x, a.y)) || 1) - 1); deg.set(key(l[0].x, l[0].y), (deg.get(key(l[0].x, l[0].y)) || 0) + 1);
+    geom[0] = l;
   }
   const runs = shell ? endAtShell(feats, tunnels, k, shell[0], shell[1], (F) => F[1][0] * rampK(F[0]), (q) => deg.set(key(q.x, q.y), 1)) : []; // (Ohashi Junction's ramps, up to the building they go into)
   // a scrap of a road under 4 m that doesn't join two others isn't drawn: a driveway through an arcade, cut to a metre
@@ -3254,7 +3280,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     pairs: EL ? EL.pairs.flatMap(([a, d, b, e, over]) => (lineOf.has(a) && lineOf.has(b) ? [lineOf.get(a), d, lineOf.get(b), e, over] : [])) : [],
     crossings: EL ? EL.crossings.flatMap(([kk, d, h]) => (lineOf.has(kk) ? [lineOf.get(kk), d, h] : [])) : [],
     pos: pos.f32(), uv: uv.f32(), geo: geo.f32(), kind: new Float32Array(kind.a), rd: rd.f32(), jn: jn.f32(),
-    idx: walk.u32(), walkCount, lines, items, wires, spans,
+    idx: walk.u32(), walkCount, lines, items, wires, spans, poled: spans.length,
     kit: kit.s.length ? { s: kit.s.u32(), g: kit.g.f32() } : null,
   };
 }
