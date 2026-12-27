@@ -163,6 +163,7 @@ const TEMPLATE = `
     <button class="hold boost" data-hold="boost">BOOST</button>
     <button class="hold mine" data-hold="mine"><span>MINE</span></button>
   </div>
+  <div class="lens"><button data-lens="1.35" aria-label="Zoom out">−</button><button data-lens="0.74" aria-label="Zoom in">+</button></div>
   <div class="hint" id="hint"></div>
 </div>
 <nav class="nav" id="nav">
@@ -198,6 +199,7 @@ export class Hud {
 
     app.input.bindJoystick(this.$('joy'), this.$('knob'));
     root.querySelectorAll('[data-hold]').forEach((el) => app.input.bindHold(el, el.dataset.hold));
+    root.querySelectorAll('[data-lens]').forEach((el) => el.addEventListener('pointerdown', (e) => { e.preventDefault(); app.input.zoomBy(+el.dataset.lens); }));
     this.arenaHud = new ArenaHud(root);
     this.kitHud = new KitHud(root);
     this.radar = new Minimap(this.$('radar'));
@@ -709,8 +711,8 @@ export class Hud {
 
   // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
   padLabels(info) {
-    const k = info.onFoot ? this.app.earthView.walk.sword?.kit : null, scope = !!(k?.scope && k.gun);
-    if (scope !== this.scopeKey) { this.scopeKey = scope; this.root.querySelector('.hold.guard').textContent = scope ? 'SCOPE' : 'BLOCK'; }
+    const k = info.onFoot ? this.app.earthView.walk.sword?.kit : null, scope = !k?.scope || !k.gun ? 'BLOCK' : k.scoped ? 'CLOSE' : 'SCOPE';
+    if (scope !== this.scopeKey) { this.scopeKey = scope; this.root.querySelector('.hold.guard').textContent = scope; }
     if (this.root.classList.contains('earth-foot') === !!info.onFoot) return;
     this.root.classList.toggle('earth-foot', !!info.onFoot);
     this.root.querySelector('.hold.mine span').textContent = info.onFoot ? 'ATTACK' : 'BRAKE';

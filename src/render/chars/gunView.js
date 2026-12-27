@@ -21,7 +21,8 @@ export class GunView {
     const sc = (this.scope = document.createElement('div'));
     sc.className = 'scope-view'; sc.hidden = true;
     sc.innerHTML = '<svg viewBox="-100 -100 200 200"><path d="M-98 0H-9M9 0H98M0 -98V-9M0 9V98M-40 -3V3M-20 -3V3M20 -3V3M40 -3V3M-3 20H3M-3 40H3M-3 60H3"/><circle class="br" r="17" pathLength="100"/><circle class="st" r="13" pathLength="100"/><circle class="dot" r="0.9"/></svg>';
-    document.body.appendChild(sc);
+    // (inside the HUD, so that the touch buttons can lie over its black: they are how a thumb gets out again)
+    (document.getElementById('ui') || document.body).appendChild(sc);
     this.scopeFov = SCOPE.fov; this.held = false; this.btn = false;
     this.$ammo = el.querySelector('em');
     this.gunK = 0; this.adsK = 0; this.kick = 0; this.hitT = 0; this.rise = 0;
@@ -68,7 +69,7 @@ export class GunView {
     vm.dip += ((K && K.reload > 0 ? 1 : 0) - vm.dip) * Math.min(1, dt * 8);
     if (this.el.hidden === gun) this.el.hidden = !gun;
     const glass = !!(gun && K?.scope && this.adsK > 0.6);
-    if (this.scope.hidden === glass) { this.scope.hidden = !glass; this.el.classList.toggle('scoped', glass); }
+    if (this.scope.hidden === glass) this.glass(glass);
     if (glass) { this.scope.style.setProperty('--steady', K.steady.toFixed(2)); this.scope.classList.toggle('on', !!o.on); this.scope.classList.toggle('full', K.steady >= 1); this.scope.classList.toggle('breath', K.breathes && K.stance); this.scope.style.setProperty('--breath', K.meter.toFixed(2)); }
     if (gun) {
       const set = (key, v, fn) => { if (this.shown[key] !== v) { this.shown[key] = v; fn(v); } };
@@ -104,7 +105,8 @@ export class GunView {
   }
   // the line through the crosshair: { o, d, fps }
   ray() { return this.gunK > 0.5 ? { o: this.origin, d: this.dir, fps: this.adsK > 0.6 } : null; }
-  hide() { this.el.hidden = this.scope.hidden = true; this.held = false; this.gunK = this.adsK = 0; this.off.set(0, 0, 0); if (this.cam?.parent) this.cam.removeFromParent(); }
+  glass(on) { this.scope.hidden = !on; this.el.classList.toggle('scoped', on); document.body.classList.toggle('scoping', on); }
+  hide() { this.el.hidden = true; this.glass(false); this.held = false; this.gunK = this.adsK = 0; this.off.set(0, 0, 0); if (this.cam?.parent) this.cam.removeFromParent(); }
 }
 
 // the gun as a first-person view model: on the camera, low and to the right, barrel down the view. vm: GunView.vm

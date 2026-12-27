@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.40.2] - 2026-12-27
+
+### Added
+
+- On a touch screen the Sniper's scope has − and + buttons for its zoom.
+
+### Fixed
+
+- On a touch screen the open scope hid every button, the one that closes it too. The buttons stay in view over it, and SCOPE reads CLOSE while it is open.
+- A quick tap on a touch button always counts. On a slow phone it could begin and end between two frames and be missed.
+
 ## [0.40.1] - 2026-12-27
 
 ### Changed
@@ -1321,7 +1332,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.2...HEAD
+[0.40.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.1...v0.40.2
 [0.40.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.3...v0.40.0
 [0.39.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.2...v0.39.3
