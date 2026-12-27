@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-27
+
 ### Changed
 
 - New York: the Trans-Manhattan Expressway runs in its cut between 178th and 179th Streets, as the real one does, and
@@ -1148,7 +1150,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.1...v0.33.0
 [0.32.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.30.0...v0.31.0
