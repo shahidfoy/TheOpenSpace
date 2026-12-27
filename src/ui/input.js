@@ -166,6 +166,7 @@ export function createInput(app) {
     if (mouse[2]) rmb = true;
     if (mouse[0]) out.attackHold = true;
     out.rmb = rmb;                                   // gun mode: look down the sights instead of blocking
+    out.guardBtn = !!held.guard;                     // (the thumb's button alone: with a scoped rifle out it is the scope)
     out.guardKey = !!held.guard || !!keys.KeyF;
     out.guard = out.guardKey || rmb;
     out.wheel = wheel; wheel = 0;

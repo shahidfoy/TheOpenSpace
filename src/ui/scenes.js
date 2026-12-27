@@ -1,6 +1,8 @@
+import { classOf, bornClass } from '../render/chars/classes.js';
+
 // THE PICTURES OF THE START MENU AND THE LOADING SCREENS: every one was taken in the game, of its own streets and
 // characters (public/scenes, webp). This says which there are, where each belongs and which one to show. It pulls in
-// nothing, so the very first screen can use it before the game itself has come down.
+// next to nothing, so the very first screen can use it before the game itself has come down.
 const DIR = `${import.meta.env.BASE_URL}scenes/`;
 
 // a picture taller than it is wide for a screen that is (each comes in both shapes)
@@ -33,7 +35,8 @@ export function me(band, tall = upright()) {
     look = JSON.parse(localStorage.getItem('openspace_look') || '{}')?.[id] || {};
   } catch { /* the usual one, then */ }
   const fit = look.outfit, has = ME[id].includes(fit);
-  const like = (!fit || has || BARE.includes(fit)) && !look.cloth && !look.hair && !look.skin && !look.hairFrom && !(look.height && look.height !== 1) && !(look.build && look.build !== 1) && !Object.values(look.acc || {}).some(Boolean);
+  // (each was taken with the weapons they come with)
+  const like = classOf(id).id === bornClass(id) && (!fit || has || BARE.includes(fit)) && !look.cloth && !look.hair && !look.skin && !look.hairFrom && !(look.height && look.height !== 1) && !(look.build && look.build !== 1) && !Object.values(look.acc || {}).some(Boolean);
   return { like, url: `${DIR}me/${id}-${has ? fit : ME[id][0]}-${band}${tall ? '-p' : ''}.webp` };
 }
 

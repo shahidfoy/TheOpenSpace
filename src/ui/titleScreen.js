@@ -14,6 +14,7 @@
 // It pulls in nothing heavy: the game's own modules reach it through `app`.
 import { bandNow, titleUrl, me, thumbUrl, upright, FRAME } from './scenes.js';
 import { applyTokens } from './motion.js';
+import { CLASSES, classOf, setClass, whoNow } from '../render/chars/classes.js';
 import './title.css';
 
 const SAVE_KEY = 'openspace_save_v1';
@@ -45,6 +46,7 @@ class TitleScreen {
     this.items = [
       ['start', this.saved ? 'Continue' : 'Start', this.saved ? 'Back to where you were' : 'Your first day aboard Eden'],
       ['drop', 'Earth drop', 'Straight down to a city'],
+      ['class', 'Class', this.armed()],
       ['wardrobe', 'Wardrobe', 'Who you are, and what you wear'],
       ['settings', 'Settings', 'Graphics and sound'],
       ['credits', 'Credits', 'The maps and data behind it'],
@@ -66,6 +68,15 @@ class TitleScreen {
     addEventListener('keydown', this.onKey); addEventListener('resize', this.onSize);
     el.addEventListener('pointermove', this.onMove); el.addEventListener('click', this.onClick);
     this.pick(0);
+  }
+
+  armed() { const c = classOf(whoNow()); return `${c.name}: ${c.arms.toLowerCase()}`; }
+  // another class: kept, and put in the hands of whoever is there already
+  arm(id) {
+    setClass(whoNow(), id);
+    this.app?.shipView?.rearm?.(); this.app?.earthView?.walk?.rearm?.(); this.live?.walk?.rearm?.();
+    this.el.querySelector('.ts-list [data-t=class] small').textContent = this.armed();
+    this.picture(); this.panel('class');
   }
 
   // the still and the character over it, in the shape of the screen (index.html has put the first ones up already)
@@ -117,6 +128,7 @@ class TitleScreen {
   press(b) {
     const t = b.dataset.t;
     if (t === 'back') return this.shut();
+    if (b.dataset.cls) return this.arm(b.dataset.cls);
     if (b.dataset.act) { // (the game's own settings, in this menu's panel: the same buttons do the same things)
       const a = b.dataset.act;
       if (a === 'help') return this.run('help');
@@ -125,7 +137,7 @@ class TitleScreen {
       return;
     }
     if (b.closest('.ts-list')) { this.pick(+b.dataset.i); if (b.classList.contains('off')) return; }
-    if (t === 'drop' || t === 'credits' || t === 'settings') return this.panel(t);
+    if (t === 'drop' || t === 'credits' || t === 'settings' || t === 'class') return this.panel(t);
     if (t) this.run(t, b.dataset.kind, b.dataset.id);
   }
   // something that leaves this menu: now, or as soon as the game can
@@ -172,6 +184,9 @@ class TitleScreen {
       html = `<div class="ts-drops">${DROPS.map(([pic, name, what, kind, to]) => `<button data-t="go" data-kind="${kind}" data-id="${to}"><img src="${thumbUrl(pic)}" alt="" loading="lazy" decoding="async"><b>${name}</b><small>${what}</small></button>`).join('')}</div>
         <button class="ts-all" data-t="nav">All places, from Eden's bridge</button>`;
       if (app && !this.api.aboard) html = '<p>You are on the way between two worlds. The drop is open again once you are back aboard Eden.</p>';
+    } else if (id === 'class') {
+      const now = classOf(whoNow()).id;
+      html = `<div class="ts-classes">${CLASSES.map((c) => `<button data-cls="${c.id}" class="${c.id === now ? 'on' : ''}" aria-pressed="${c.id === now}"><b>${c.name}</b><em>${c.arms}</em><small>${c.text}</small></button>`).join('')}</div><p>Kept for the character you play now. You can change it here, in the wardrobe and in the street's menu.</p>`;
     } else if (!app) html = '<p>In a moment: the game is still loading.</p>';
     else html = id === 'settings' ? this.api.settings() : this.api.credits();
     P.dataset.p = id; P.querySelector('h2').textContent = this.items.find(([k]) => k === id)[1];

@@ -2037,7 +2037,6 @@ export class EarthView {
   }
 
   updateOnFoot(real, I) {
-    if (I.lift > 0) I.jump = true; // ▲ jumps on touch screens
     // slow motion (a perfect dodge, a chain, the last blow of a fight) slows the whole street
     const dt = real * this.fight.timeScale();
     // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)

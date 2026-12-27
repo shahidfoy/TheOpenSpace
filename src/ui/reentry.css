@@ -48,6 +48,11 @@ body.pm-on .wanted, body.pm-on .kit-hud, body.pm-on [class^="fh-"], body.pm-on .
 .pm-tray.in .mn-tile, .pm-tray.in .mn-veh, .pm-tray.in .pm-mate { animation: pm-tile 130ms 20ms cubic-bezier(.2,.9,.3,1) both; }
 @keyframes pm-tray { from { clip-path: polygon(-10% -10%, 110% -10%, 110% -10%, -10% -10%); transform: translate(12px, -36px); } to { clip-path: polygon(-10% -10%, 110% -10%, 110% 120%, -10% 120%); } }
 @keyframes pm-tile { from { transform: translate(8px, -22px); } }
+.pm-classes { display: flex; gap: 8px; width: 100%; }
+.pm-class { flex: 1; min-width: 0; padding: 14px 18px 16px; display: grid; gap: 5px; align-content: start; text-align: left; color: var(--paper); background: var(--ink2); }
+.pm-class b { font: 700 18px/1 var(--display); } .pm-class em { font: 700 13px/1.2 var(--display); color: var(--orange); } .pm-class small { font: 500 13px/1.4 var(--display); }
+.pm-class.on { background: var(--orange); color: var(--ink); } .pm-class.on em, .pm-class.on small { color: var(--ink); }
+.pm-class:hover:not(:disabled), .pm-class:focus { background: var(--paper); color: var(--ink); outline: 0; } .pm-class:hover:not(:disabled) em, .pm-class:focus em { color: #b83408; } .pm-class:disabled:not(.on) { opacity: 0.5; }
 .pm-mates { display: flex; gap: 8px; width: 100%; }
 .pm-mate { position: relative; flex: 1; min-width: 0; height: 148px; padding: 0 10px 12px 14px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; text-align: left; background: #5d5869; clip-path: polygon(calc(148px * var(--tan)) 0, 100% 0, calc(100% - 148px * var(--tan)) 100%, 0 100%); }
 .pm-mate img { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 58px); object-fit: cover; object-position: 50% 58%; } /* (the head stands in the middle of a bust) */
