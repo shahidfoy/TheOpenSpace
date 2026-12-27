@@ -1746,7 +1746,8 @@ export class OsmLayer {
           const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, l2 = ex * ex + ez * ez;
           if (l2 < 1e-6) continue;
           const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)), d = (ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2;
-          if (d < bd && Math.abs(ex * dx + ez * dz) > 0.85 * Math.sqrt(l2)) { bd = d; const R = Q.selfY; y = R ? R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u : 0; }
+          if (d + (Q.layer === L.layer ? 0 : 1) < bd && Math.abs(ex * dx + ez * dz) > 0.85 * Math.sqrt(l2)) { bd = d + (Q.layer === L.layer ? 0 : 1); // (of a bridge's two decks, one over the other, its own)
+            const R = Q.selfY; y = R ? R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u : 0; }
         }
       }
       return y;
@@ -1759,9 +1760,10 @@ export class OsmLayer {
         for (let i = 0; i < m; i++) {
           const x = P[i * 2] - ox * S, z = P[i * 2 + 1] - oz * S;
           if (x < 0 || z < 0 || x > S || z > S || (ox ? Math.min(x, S - x) : Math.min(z, S - z)) < 0.01) continue;
-          if (L.cls === 'motorway' && this.cuts.sets(A, S, L, i)) continue; // (the same in both already; copied to and fro, a height from before finer ground came in never left again)
           const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1), dx = P[b * 2] - P[a * 2], dz = P[b * 2 + 1] - P[a * 2 + 1], l = Math.hypot(dx, dz) || 1, y = nearest(B, x, z, L, dx / l, dz / l);
-          if (y != null) L.riseY[i] = y;
+          // (at a cutting's planned height it is the same in both already, and stays. But the plan takes a ramp for its own on
+          // one side of the edge and not on the other: the cars came over it 4 m under the deck)
+          if (y != null && !(L.cls === 'motorway' && Math.abs(y - L.riseY[i]) < 0.3 && this.cuts.sets(A, S, L, i))) L.riseY[i] = y;
         }
       }
     };
