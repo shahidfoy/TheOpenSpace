@@ -727,7 +727,7 @@ export class Plateau {
           return Math.max(...q) - Math.min(...q) > 5 && Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 2] - P[b * 3 + 2]) + Math.hypot(P[a * 3] - P[c * 3], P[a * 3 + 2] - P[c * 3 + 2]) > 4
             && z.ground.wasAt.some(([x, s]) => (P[a * 3] - x) ** 2 + (P[a * 3 + 2] - s) ** 2 < 120 * 120) && !!(z.boards ||= []).push([a, b, c].flatMap((k) => [0, 1, 2].map((e) => Math.round(P[k * 3 + e]))));
         };
-        const clear = (I, keep) => { for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 3.5); if ((y == null || P[v + 1] < y - 0.4) && !blank(I[t], I[t + 1], I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]); } return Uint32Array.from(keep); };
+        const clear = (I, keep) => { for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, y = z.express.deckAt(P[v], P[v + 2], 3.5); if ((y == null || P[v + 1] < y - 0.9) && !blank(I[t], I[t + 1], I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]); } return Uint32Array.from(keep); };
         geo.setIndex(new THREE.BufferAttribute(clear(I, keep), 1));
         M.idx = geo.index.array;
         if (M.far) { const had = z.boards?.length; M.far = clear(M.far, []); if (had != null) z.boards.length = had; else z.boards = undefined; }
@@ -919,8 +919,8 @@ export class Plateau {
     return null;
   }
   // the expressway's road surface at scene (x, z), for the traffic on it; null off it
-  expressAt(x, z) {
-    for (const Z of this.zones) { if (Z.off == null || !Z.express) continue; const y = Z.express.deckAt(x - Z.group.position.x, z - Z.group.position.z, 3); if (y != null) return y + Z.off; }
+  expressAt(x, z, over = 3) {
+    for (const Z of this.zones) { if (Z.off == null || !Z.express) continue; const y = Z.express.deckAt(x - Z.group.position.x, z - Z.group.position.z, over); if (y != null) return y + Z.off; }
     return null;
   }
   // the expressway's lane at scene (x, y, z) for a car facing yaw (expressway.js laneAt), in the scene; null off it

@@ -13,6 +13,7 @@ import { RoadCuts } from './roadCut.js';
 import { tollGate } from './overRoad.js';
 import { overCut } from './overCuts.js';
 import { cutDeck } from './deckOpening.js';
+import { evenDecks } from './evenDeck.js';
 import { railBridges, levelCrossings, streetBridges } from './railBridges.js';
 import { RailCuts } from './railCuts.js';
 import { Plateau } from './plateau.js';
@@ -57,6 +58,7 @@ export const OSM_CREDIT = 'Buildings, roads & railways: © OpenStreetMap contrib
 // roads, paths and pavements are drawn this far above the terrain (clear of the coarse height mesh); people and
 // wheels standing on them use the same lift (OsmLayer.surfaceLift) so feet and tyres sit on the paint, not in it
 export const ROAD_LIFT = 0.12; // (= ROAD_SKIRT in osmWorker.js)
+const WALLED = 3.5; // m: a deck lower than this is walled in down to the ground (= SLAB + 2.6 in osmWorker.js bridgeBody)
 const KERB = 0.13; // (= KERB in osmWorker.js)
 // item type (the worker's street props) → [radius m, height m] of the post a vehicle hits: tree and conifer trunks
 // (radius scaled with the tree), lamp, utility pole, vending machine, planter, hydrant, signal posts, bollard
@@ -868,6 +870,17 @@ export class OsmLayer {
   // The street surface drawn at (x, z) (road, pavement, path), or null off the streets. With a height hint (where the
   // feet are now): the highest one no more than a step above it (under a bridge you stay under it). Without: the one
   // nearest ref (the terrain-plus-lift estimate), so traffic and crowds keep to the level they were on.
+  // is a deck so low over (x, z) that a car standing at height y would run into its edge? (streetAt goes up a step of
+  // 0.6 m: in under one that comes down to that, and you were on it)
+  lowDeck(x, z, y) {
+    let hit = false;
+    for (const t of this.tiles.values()) {
+      const B = t.box;
+      if (hit || !t.mesh || !t.roadY || !B || x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
+      this.surfHeights(t, x, z, -1, (h) => { if (h > y + 0.62 && h < y + 1.6) hit = true; });
+    }
+    return hit;
+  }
   streetAt(x, z, hint, ref) {
     let best = null, bd = Infinity, known = false, wait = false;
     for (const t of this.tiles.values()) {
@@ -1201,6 +1214,13 @@ export class OsmLayer {
           const b = { kind: 'post', rail: true, poly, min: new THREE.Vector3(x0, Math.min(h0, h1) - 0.6, z0), max: new THREE.Vector3(x1, Math.max(h0, h1) + 1.2, z1), t };
           const k = (Math.floor((x0 + x1) / 160) + 32768) * 65536 + Math.floor((z0 + z1) / 160) + 32768, l = cells.get(k);
           if (l) l.push(b); else cells.set(k, [b]);
+          // (and where it is low the worker walls it in, down to the ground: solid from the street too, or you drove in
+          // under the deck and came up through it)
+          if (r.rise && Math.min(r.rise[i], r.rise[i + 1]) < WALLED) {
+            const d5 = 0.4 * s, low = new Float32Array([poly[0], poly[1], poly[2], poly[3], poly[2] + nx * d5, poly[3] + nz * d5, poly[0] + nx * d5, poly[1] + nz * d5]);
+            const f = { kind: 'post', rail: true, poly: low, min: new THREE.Vector3(x0 - 0.4, Math.min(h0 - r.rise[i], h1 - r.rise[i + 1]) - 0.3, z0 - 0.4), max: new THREE.Vector3(x1 + 0.4, Math.min(h0, h1) - 0.6, z1 + 0.4), t };
+            if (f.max.y > f.min.y + 0.5) cells.get(k).push(f);
+          }
         }
       }
     }
@@ -1453,7 +1473,7 @@ export class OsmLayer {
     for (let i = 0; i < n; i++) {
       if (Math.floor(cls[i * 4]) !== 0 || !(rd.rise?.[i] > 0 || (rd.drop ? rd.drop[i] : 0) < ROAD_LIFT + 0.05)) continue; // (motorways; not their skirts, down on the ground)
       const dr = (rd.drop ? rd.drop[i] : 0) - ROAD_LIFT, y = pos[i * 3 + 1] + dr - F.off;
-      pos[i * 3 + 1] = F.E.meet(F.x(geo[i * 2] * S), F.s(geo[i * 2 + 1] * S), y) - dr + F.off;
+      pos[i * 3 + 1] = F.E.meet(F.x(geo[i * 2] * S), F.s(geo[i * 2 + 1] * S), y, ROAD_LIFT) - dr + F.off;
     }
     // the railways: what is drawn of them (their beds, and a bridge's deck and walls; not what stands on the ground)
     const RAIL = 0.34; // (the rails' tops over what they are laid on: railways.js)
@@ -1493,7 +1513,7 @@ export class OsmLayer {
           opts.push(on != null ? [on + F.off] : lv);
           continue;
         }
-        const y = L.cls === 'motorway' ? F.E.meet(F.x(u * S), F.s(v * S), est[i] - F.off) + F.off : est[i];
+        const y = L.cls === 'motorway' ? F.E.meet(F.x(u * S), F.s(v * S), est[i] - F.off, ROAD_LIFT) + F.off : est[i];
         if (Math.abs(y - est[i]) > 0.01) any = true;
         opts.push([y]);
       }
@@ -1665,7 +1685,7 @@ export class OsmLayer {
   // roads brought up or down by d at given spots [{ L, x, z, d }], easing back to their own height either way
   easeTo(rd, pos, todo) {
     if (!todo.some((q) => Math.abs(q.d) > 0.05)) return;
-    const FADE = Math.max(110, ...todo.map((q) => Math.abs(q.d) * 16)); // (never a steep way down to the neighbour's height)
+    const FADE = Math.max(110, ...todo.map((q) => Math.abs(q.d) * 30)); // (never a steep way down to the neighbour's height)
     const ease = (d) => { const k = 1 - Math.min(1, d / FADE); return k * k * (3 - 2 * k); };
     // the pieces of road joined on to one that is eased go with it, as far as the easing reaches: left where they were,
     // a step stood where a highway's next piece began. A slip road can join a motorway where that has no point of its own
@@ -2159,7 +2179,8 @@ export class OsmLayer {
       if (k < walkCount) w += 3;
       out.push(a, b, c);
     }
-    for (const [v, q] of back) { pos[v * 3] -= (q.a * q.d * q.E.tx) / kx; pos[v * 3 + 2] -= (q.a * q.d * q.E.tz) / ks; }
+    // (and up or down with it, as the road slopes there: where it climbs out of the tunnel it lay half a metre low)
+    for (const [v, q] of back) { pos[v * 3 + 1] -= q.a * q.d * q.E.slope; pos[v * 3] -= (q.a * q.d * q.E.tx) / kx; pos[v * 3 + 2] -= (q.a * q.d * q.E.tz) / ks; }
     if (out.length === I.length) return walkCount;
     geo.setIndex(out);
     return w;
@@ -2417,6 +2438,7 @@ export class OsmLayer {
       const lift = []; // the ordinary roads between a high bridge and the ground: [first vertex, end, lookup]
       for (let li = 0; li < rd.lines.length; li++) {
         const L = rd.lines[li], at = deckAt?.(L), lineAt = L.ex && at;
+        L.set = null; // (its points on a landmark's own deck)
         if (at && !L.ex) {
           let any = false;
           for (let i = 0; i < L.pts.length / 2; i++) {
@@ -2424,7 +2446,7 @@ export class OsmLayer {
             if (!D?.[3]) continue;
             const g = this.ground(t.x, t.y, x / S, z / S), up = D[0] - g;
             if (up <= (L.riseY?.[i] || 0)) continue;
-            (L.riseY ||= new Float32Array(L.pts.length / 2))[i] = up; any = true;
+            (L.riseY ||= new Float32Array(L.pts.length / 2))[i] = up; (L.set ||= new Uint8Array(L.pts.length / 2))[i] = 1; any = true;
           }
           if (any) lift.push([L.v0, rd.lines[li + 1]?.v0 ?? n, at]);
           if (any) continue;
@@ -2436,7 +2458,7 @@ export class OsmLayer {
           if (D) {
             const u = L.pts[i * 2] / S, v = L.pts[i * 2 + 1] / S, g = this.ground(t.x, t.y, u, v), r = L.rise[i] * (K.get(L.comp) || 0);
             const y = g + r + L.ex[i] + (r > 0.05 ? (smooth(u, v) - g) * Math.min(1, r / 3) : 0), d = D[3] ? Math.max(0, D[0] - y) : (D[0] - y) * D[1];
-            L.ex[i] += d; L.riseY[i] = y + d - g;
+            L.ex[i] += d; L.riseY[i] = y + d - g; (L.set ||= new Uint8Array(L.riseY.length))[i] = 1;
             continue;
           }
           const r = L.riseY[i];
@@ -2463,6 +2485,13 @@ export class OsmLayer {
       this.meetSeams(t, rd, pos, S);
       yield;
       if (tileInZone(t.x, t.y)) this.meetZone(t, rd, pos, S);
+      yield;
+      // the highways: one even line, whatever the ground does under them (evenDeck.js)
+      {
+        const F = this.zoneFrame(t, S);
+        rd.S = S;
+        yield* evenDecks(rd, pos, (x, z) => this.ground(t.x, t.y, x / S, z / S), (L, i) => L.set?.[i] || L.sv?.[i] || (F && L.cls === 'motorway' && F.E.held(F.x(L.pts[i * 2]), F.s(L.pts[i * 2 + 1]))) || this.cuts.sets(t, S, L, i), ROAD_LIFT);
+      }
       yield;
       this.stitch(t, rd, pos, S);
       this.meetSeams(t, rd, pos, S);
