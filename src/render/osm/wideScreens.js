@@ -13,7 +13,7 @@ const FPS = 10;
 // THEY ARE PAINTED BESIDE THE GAME. Painted on the page, every picture had to be fetched back from the browser's own
 // painter on its way to the graphics chip, and the game stood still for it: 2 to 15 ms, forty times a second, whenever the
 // crossing was ahead, even with a building in front of the screens. A thread of their own hands over the bare pixels
-let painter = null, feedNo = 0;
+let painter = null, feedNo = 0, rest = 0; // (painter: null not begun, false not to be had)
 const asked = new Map(); // a feed's number -> the feed waiting for its picture
 function thread() {
   if (painter !== null) return painter;
@@ -22,9 +22,19 @@ function thread() {
   try {
     painter = new Worker(new URL('./screenWorker.js', import.meta.url), { type: 'module' });
     painter.onmessage = ({ data: { id, px } }) => { const f = asked.get(id); asked.delete(id); f?.show(px); };
-    painter.onerror = (e) => { e.preventDefault?.(); console.warn('screens: painted on the page', e.message); painter = false; asked.clear(); };
+    painter.onerror = (e) => { e.preventDefault?.(); onPage(e.message); };
   } catch { painter = false; }
   return painter;
+}
+
+function onPage(why) { console.warn('screens: painted on the page', why); painter?.terminate?.(); painter = false; asked.clear(); clearTimeout(rest); }
+// (none asked for in a quarter of a minute, you have left or look elsewhere: the thread ends, and is begun again when wanted)
+function ask(f, message) {
+  asked.set(f.id, f);
+  painter.postMessage(message, message.back ? [message.back.buffer] : []);
+  if (performance.now() - (ask.at || -9e9) < 2000) return;
+  ask.at = performance.now(); clearTimeout(rest);
+  rest = setTimeout(() => { if (painter) painter.terminate(); if (painter) painter = null; asked.clear(); ask.at = 0; }, 15000);
 }
 
 // THE LIGHT THEY THROW: the colour of the picture now showing, roughly mixed from its big areas as it is drawn (reading
@@ -62,8 +72,10 @@ export class WideFeed {
     this.acc = 0;
     const { W, H } = this, t = this.t, { k, acc, acc2 } = sceneAt(t, this.phase);
     if (!WideFeed.onPage && thread()) {
-      if (!asked.has(this.id)) { asked.set(this.id, this); painter.postMessage({ id: this.id, W, H, t, phase: this.phase, hour, back: this.spare }, this.spare ? [this.spare.buffer] : []); this.spare = null; }
-      return true;
+      if (!asked.has(this.id)) { const back = this.spare; this.spare = null; ask(this, { id: this.id, W, H, t, phase: this.phase, hour, back }); return true; }
+      // (no answer, though the page has had its frames all along: counted in those, not by the clock, for a page left alone gets none)
+      if ((this.late = (this.late || 0) + 1) < 25) return true;
+      onPage('no answer');
     }
     if (!this.x) { // (the page's own canvas, where there is no such thread)
       this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H; this.x = this.c.getContext('2d');
@@ -76,6 +88,7 @@ export class WideFeed {
   }
 
   show(px) {
+    this.late = 0;
     this.spare = this.tex.image.data; // (the two take turns: nothing new is made for a picture)
     this.tex.image = { data: px, width: this.W, height: this.H }; this.tex.needsUpdate = true; this.mat.map = this.tex;
   }
