@@ -1279,6 +1279,12 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
   for (const o of L) if (!o.p && lie(o)) lay(o);
   // (and whatever of those roads lies past where the climb ends stays on the ground)
   for (const o of lines) if (!o.bridge) o.keys.forEach((kk, i) => { if (!reach.has(kk)) pin[net.get(kk)] = 1; });
+  // (but a slip road between two that are both up there doesn't come down to the street half way: it fell 7 m, and climbed
+  // back in the last five to the highway it joins)
+  for (const o of lines) if (!o.bridge && main(o) && o.ramp && o.total < 2 * FAR) {
+    const n = o.keys.length - 1, far = (kk) => reach.has(kk) && reach.get(kk) < FAR && !pin[net.get(kk)];
+    if (far(o.keys[0]) && far(o.keys[n]) && !o.out.some((q) => q)) for (let i = 1; i < n; i++) if (at.get(o.keys[i]).length === 1) pin[net.get(o.keys[i])] = 0;
+  }
   // (a road that goes on the ground from there: its last point holds it down)
   for (const o of lines) if (!o.bridge) for (const i of [0, o.keys.length - 1]) { const v = net.get(o.keys[i]); if (at.get(o.keys[i]).length === 1 && !o.out[i]) pin[v] = 1; else if (o.out[i] && !pin[v]) { pull[v] = 0.3; want[v] = 0; } }
   const N = H.length;
