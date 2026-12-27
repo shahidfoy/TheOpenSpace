@@ -22,7 +22,7 @@ export const titleUrl = (band, tall = upright()) => sceneUrl(`title-${band}`, ta
 export const FRAME = { wide: { ratio: 16 / 9, me: [0.57, 0.34, 0.2, 0.64] }, tall: { ratio: 9 / 19.5, me: [0.3, 0.37, 0.55, 0.46] } };
 // everyone who can stand there, in each of their outfits (the first is the one they come in). A swimsuit and the like
 // have none: it is their usual clothes then, as it is in the live view
-const ME = { emo: ['hoodie'], rachael: ['goth', 'vampire', 'dream', 'xmas'], remi: ['hoodie', 'rider', 'ninja', 'coat', 'dress', 'yukata'], ao: ['stylish', 'gal'], clara: ['street'], m9: ['tech'], akane: ['hoodie'], himari: ['everyday'], nemesia: ['pajamas'], tsunoko: ['coat'], jiangshi: ['maid'], tbb: ['uniform'], actor5: ['coat'], actor3: ['butler'] };
+const ME = { emo: ['hoodie'], rachael: ['goth', 'vampire', 'dream', 'xmas'], remi: ['hoodie', 'rider', 'ninja', 'coat', 'dress', 'yukata'], toma: ['wolf'], sena: ['fox'], ao: ['stylish', 'gal'], clara: ['street'], m9: ['tech'], akane: ['hoodie'], himari: ['everyday'], nemesia: ['pajamas'], tsunoko: ['coat'], jiangshi: ['maid'], tbb: ['uniform'], actor5: ['coat'], actor3: ['butler'] };
 const BARE = ['swim', 'cat'];
 // the picture of who you play, as you left them. like: it is them to a hair. Dyed, in borrowed clothes or with something
 // on their head they have no picture: the nearest there is would turn into somebody else as the live view takes over

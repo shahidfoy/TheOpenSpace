@@ -45,15 +45,15 @@ function slim(file, webp) {
     }
     if (a.sparse) {
       const S = a.sparse, iv = viewBytes(J.bufferViews[S.indices.bufferView]), vv = viewBytes(J.bufferViews[S.values.bufferView]);
-      const big = S.indices.componentType === 5125;
+      const wide = { 5121: 1, 5123: 2, 5125: 4 }[S.indices.componentType]; // (Blender writes bytes when they do)
       for (let k = 0; k < S.count; k++) {
-        const i = big ? iv.readUInt32LE((S.indices.byteOffset || 0) + k * 4) : iv.readUInt16LE((S.indices.byteOffset || 0) + k * 2);
+        const i = iv.readUIntLE((S.indices.byteOffset || 0) + k * wide, wide);
         for (let c = 0; c < 3; c++) r[i * 3 + c] = vv.readFloatLE((S.values.byteOffset || 0) + (k * 3 + c) * 4);
       }
     }
     return r;
   };
-  const size = (a) => (a.bufferView != null ? a.count * 12 : 0) + (a.sparse ? a.sparse.count * (12 + (a.sparse.indices.componentType === 5125 ? 4 : 2)) : 0);
+  const size = (a) => (a.bufferView != null ? a.count * 12 : 0) + (a.sparse ? a.sparse.count * (12 + ({ 5121: 1, 5123: 2, 5125: 4 }[a.sparse.indices.componentType])) : 0);
   for (const m of J.meshes || []) for (const p of m.primitives) for (const t of p.targets || []) for (const [attr, ai] of Object.entries(t)) {
     if (done.has(ai)) continue;
     done.add(ai);

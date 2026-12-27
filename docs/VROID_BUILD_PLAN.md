@@ -1,6 +1,6 @@
 # Building Toma and Sena as VRoid models
 
-A step-by-step plan, to be picked up at any time. Status: **ready to start, nothing built yet.**
+A step-by-step plan, to be picked up at any time. Status: **both are built and playable** (`blender/leads`). Their look moved on from this plan in places: Toma has a short jacket and no mask, Sena no braids.
 The designs, colours and moves are in `CHARACTER_BLUEPRINTS.md`; this page is only about making the two models.
 
 **The short version:** make body, face, hair and clothes in VRoid Studio, add belts, bags and other solid pieces in Blender, put the file in the game, test, polish.

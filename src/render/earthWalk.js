@@ -24,6 +24,8 @@ const CHAR_KEY = 'openspace_char2';
 export const ROLES = {
   rachael: { role: 'BLADE', col: '#e8343f', dmg: 1, daze: 1, line: 'Stay sharp.', assist: 'Behind you!' },
   remi: { role: 'SWIFT', col: '#36d6c8', dmg: 0.88, daze: 1.4, line: 'Too slow!', assist: 'Tag me in!' },
+  toma: { role: 'BLADE', col: '#ee5a12', dmg: 1, daze: 1, line: 'Stay close.', assist: 'Got your back!' },
+  sena: { role: 'SWIFT', col: '#ff2f8e', dmg: 0.88, daze: 1.4, line: 'Eyes on you.', assist: 'Left side!' },
   emo: { role: 'BREAKER', col: '#ffb020', dmg: 1.32, daze: 0.85, line: 'Move.', assist: 'My turn.' },
 };
 export const SWAP_CD = 1.2;
