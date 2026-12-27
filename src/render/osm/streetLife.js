@@ -201,7 +201,7 @@ export class StreetLife {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const a = this.idx.map.get(`${cx + i},${cz + j}`);
       if (!a) continue;
-      for (const e of a) if (e.r !== r && (e.x - x) ** 2 + (e.z - z) ** 2 < 2.5) out.push(e);
+      for (const e of a) if (e.r !== r && (e.x - x) ** 2 + (e.z - z) ** 2 < 2.5 && Math.abs((e.r.rise ? e.r.rise[e.v] : 0) - (r.rise ? r.rise[v] : 0)) < LEVEL) out.push(e); // (not a street under a bridge: a taxi turned off it on to the slip road 14 m overhead)
     }
     return out;
   }
@@ -306,6 +306,16 @@ export class StreetLife {
     if (R) { out.rise = R[a.v] + ((R[w] - R[a.v]) * a.t) / L; out.climb = (R[w] - R[a.v]) / L; } else out.rise = out.climb = 0;
     out.x0 = x0; out.z0 = z0; out.len = L; out.r0 = R ? R[a.v] : 0;
     return out;
+  }
+  // → the height of the raised road car c is on, as a function of the spot: straight from one of the road's points to
+  // the next, as it is drawn. (By the ground under the car and the road's rise over it, a car on the approach to a bridge
+  // was taken for one on the deck below or above wherever the river bank fell away between two points: it jumped 7 m)
+  deckNear(c, W) {
+    const R = c.r.rise, w = c.v + c.dir;
+    if (!R || !(R[c.v] > 1.5 && R[w] > 1.5)) return null;
+    const P = c.r.pts, y0 = this.view.groundAtXZ(P[c.v * 2], P[c.v * 2 + 1]) + R[c.v] + ROAD_LIFT, k = (this.view.groundAtXZ(P[w * 2], P[w * 2 + 1]) + R[w] + ROAD_LIFT - y0) / W.len;
+    const { x0, z0, dx, dz, len } = W;
+    return (x, z) => y0 + k * Math.max(-Math.min(6, len), Math.min(len, (x - x0) * dx + (z - z0) * dz));
   }
   // the rise of the road under (x, z), near the spot where() last gave (a car eases toward its spot, a little behind it)
   riseNear(W, x, z) {
@@ -970,13 +980,13 @@ export class StreetLife {
       // on the road as it is drawn (the ribbon is draped on its own vertices, up to a metre off the terrain between
       // them, and a deck rides on smoothed ground): the estimate picks the level, the drawn surface the height
       this.where(c, W);
-      const rise = this.riseNear(W, c.pos.x, c.pos.z);
+      const rise = this.riseNear(W, c.pos.x, c.pos.z), deck = this.deckNear(c, W);
       const mway = c.r.cls === 'motorway' && this.osm.plateau;
       const zoned = this.osm.plateau?.inside(c.pos.x, c.pos.z);
       const surf = (x, z) => {
         const d = mway ? mway.expressAt(x, z) : null; // (a surveyed expressway: its own deck)
         if (d != null) return d + 0.02;
-        const e = this.view.groundAtXZ(x, z) + ROAD_LIFT + rise;
+        const e = deck ? deck(x, z) : this.view.groundAtXZ(x, z) + ROAD_LIFT + rise;
         if (zoned) return this.osm.plateau.levelAt(x, z, e + 0.9) ?? this.view.groundAtXZ(x, z) + 0.02; // (the survey's own deck or street)
         const y = this.osm.streetAt(x, z, e + 1.2, e);
         return y == null ? e : y;
