@@ -983,10 +983,10 @@ export class StreetLife {
       const rise = this.riseNear(W, c.pos.x, c.pos.z), deck = this.deckNear(c, W);
       const mway = c.r.cls === 'motorway' && this.osm.plateau;
       const zoned = this.osm.plateau?.inside(c.pos.x, c.pos.z);
-      const surf = (x, z) => {
+      const y0 = c.pos.y, surf = (x, z) => {
         const d = mway ? mway.expressAt(x, z) : null; // (a surveyed expressway: its own deck)
-        if (d != null) return d + 0.02;
         const e = deck ? deck(x, z) : this.view.groundAtXZ(x, z) + ROAD_LIFT + rise;
+        if (d != null && (!c.r.link || Math.abs(d - e) < 4 || (!placed && Math.abs(d - y0) < 1.5))) return d + 0.02; // (a slip road's foot lies under that deck: its cars jumped 9 m up, and down again)
         if (zoned) return this.osm.plateau.levelAt(x, z, e + 0.9) ?? this.view.groundAtXZ(x, z) + 0.02; // (the survey's own deck or street)
         const y = this.osm.streetAt(x, z, e + 1.2, e);
         return y == null ? e : y;
