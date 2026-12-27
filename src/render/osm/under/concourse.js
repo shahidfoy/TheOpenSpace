@@ -299,7 +299,7 @@ function signTexture(no, name, en, jp) {
   const k = `${no}|${name}|${en}|${jp}`; let t = SIGNS.get(k); if (t) return t;
   const c = document.createElement('canvas'); c.width = 768; c.height = 128; const g = c.getContext('2d'), F = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", "Segoe UI", sans-serif';
   g.fillStyle = '#10305c'; g.fillRect(0, 0, 768, 128); g.fillStyle = '#ffd23c'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#14161a'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `600 26px ${F}`; if (no === '') { g.font = `800 84px ${F}`; g.fillText('↓', 64, 66); } else { g.fillText(jp ? '出口' : 'EXIT', 64, 30); g.font = `800 62px ${F}`; g.fillText(String(no), 64, 84); }
+  g.font = `600 26px ${F}`; if (no === '') { g.font = `800 84px ${F}`; g.fillText('↓', 64, 66); } else { g.fillText(jp ? '出口' : 'EXIT', 64, 30); g.font = `800 62px ${F}`; g.fillText(String(no), 64, 84, 112); }
   g.fillStyle = '#ffffff'; g.textAlign = 'left'; const a = name || (jp ? '地下鉄' : 'SUBWAY'), b = en && en !== name ? en : jp ? 'Subway' : ''; g.font = `700 ${b ? 54 : 64}px ${F}`; g.fillText(a, 156, b ? 48 : 66, 590); if (b) { g.font = `600 28px ${F}`; g.fillText(b, 158, 98, 590); }
   t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; SIGNS.set(k, t); if (SIGNS.size > 400) { const [k0, t0] = SIGNS.entries().next().value; SIGNS.delete(k0); t0.dispose(); } return t;
 }
