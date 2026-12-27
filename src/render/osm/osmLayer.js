@@ -1088,12 +1088,13 @@ export class OsmLayer {
     const zoned = tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (lx, lz) => { const la = latOfRow(t.y + lz / S), lo = lonOfCol(t.x + lx / S); return !!this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo); } : () => false;
     for (const q of list) {
       const pier = q < 0, i = pier ? -1 - q : q, lx = pier ? piers[i] : items[i + 1], lz = pier ? piers[i + 1] : items[i + 2];
-      if (pier && (t.data.rd.lines[piers[i + 3]]?.riseY?.[piers[i + 4]] || 0) < 4) continue; // a bridge kept low: no room under it, no column
+      const up = pier ? t.data.rd.lines[piers[i + 3]]?.riseY?.[piers[i + 4]] || 0 : 0;
+      if (pier && up < 4) continue; // a bridge kept low: no room under it, no column
       if (zoned(lx, lz)) continue;
       const x = lx * c + lz * sn + ox, z = -lx * sn + lz * c + oz, y = this.ground(t.x, t.y, lx / S, lz / S);
       if (pier) { // a column under an elevated deck: solid up to the slab
         const r = piers[i + 2];
-        out.push({ kind: 'post', poly: new Float32Array([x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r]), min: new THREE.Vector3(x - r * 1.5, y - 1, z - r * 1.5), max: new THREE.Vector3(x + r * 1.5, y + 4.2, z + r * 1.5), t });
+        out.push({ kind: 'post', poly: new Float32Array([x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r]), min: new THREE.Vector3(x - r * 1.5, y - 1, z - r * 1.5), max: new THREE.Vector3(x + r * 1.5, y + Math.min(4.2, up - 0.6), z + r * 1.5), t }); // (never up into the lanes)
         continue;
       }
       const spec = POST[items[i]], r = spec[0] * (items[i] <= 1 ? Math.min(1.6, Math.max(0.7, items[i + 4])) : 1), poly = new Float32Array(16);
