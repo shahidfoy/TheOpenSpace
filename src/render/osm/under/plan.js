@@ -12,6 +12,7 @@ export const WELL_HW = 1.75;                    // its half-width, wall to wall
 export const OPEN = 6.4;                        // how much of it lies open to the sky (the rest has the pavement over it)
 const HW = 2.6, GEN = 2.5, MARGIN = 7;          // a passage's half-width, one of ours; how far in from the tile's edge ours stay
 const SNAP = 1.5, TJOIN = 3.6;
+const AHEAD = 3.6, LEAST = 20;                  // the pavement kept clear before a stair's top step; the shortest underpass worth its stairs (m)
 
 const hyp = Math.hypot;
 // the point of the line P nearest (x, z): { d, x, z, k, f }
@@ -158,7 +159,7 @@ export function* planUnder(I) {
 
   // ---- the ways up to the street
   const wells4 = (X) => crosses(wells, wellRing(X, -0.5, RUN, 0.6).concat([wellRing(X, -0.5, RUN, 0.6)[0]]), 0.5) || wells.some((Y) => hyp(X.m[0] - Y.m[0], X.m[1] - Y.m[1]) < 9);
-  const paved = (X) => { for (let s = -2.6; s <= OPEN + 0.4; s += 1) for (const a of [-WELL_HW - 0.45, 0, WELL_HW + 0.45]) { const x = X.m[0] + X.u[0] * s - X.u[1] * a, z = X.m[1] + X.u[1] * s + X.u[0] * a; if (!inside(x, z, 3) || road(x, z, 0.3) || solid(x, z) || barred(x, z)) return false; } return true; };
+  const paved = (X) => { for (let s = -AHEAD; s <= OPEN + 0.4; s += 1) for (const a of [-WELL_HW - 0.45, 0, WELL_HW + 0.45]) { const x = X.m[0] + X.u[0] * s - X.u[1] * a, z = X.m[1] + X.u[1] * s + X.u[0] * a; if (!inside(x, z, 3) || road(x, z, 0.3) || solid(x, z) || barred(x, z)) return false; } return true; };
   // a stair with its top near (x, z), and the passage from its foot to the net. from: a node it must start at (an end that leads nowhere)
   const stairAt = function* (x, z, reach, { spread = 6, ok = null } = {}) {
     let best = null, n = 0;
@@ -224,8 +225,10 @@ export function* planUnder(I) {
   loose();
   // ---- a piece with no way in is no use to anyone; a station always has one
   for (const L of net.parts().values()) {
+    // (two stairs down to one small room, and nothing else there: Place Diaghilev in Paris, far from its station's hall)
+    if (!L.some((e) => e.out || e.hall) && L.reduce((s, e) => s + lengthOf(e.P), 0) < LEAST) { for (const e of L) net.E.splice(net.E.indexOf(e), 1); stats.dropped++; continue; }
     const has = () => wells.filter((X) => L.some((e) => net.N[e.a].exit && hyp(net.N[e.a].x - X.m[0] - X.u[0] * RUN, net.N[e.a].z - X.m[1] - X.u[1] * RUN) < 1.6)).length;
-    let k = has(); const want = L.some((e) => e.hall) ? 2 : 1;
+    let k = has(); const on = L.some((e) => e.out), want = L.some((e) => e.hall) || !on ? 2 : 1; // (on: it goes on in the next tile, which has the rest of it)
     for (const f of [0.5, 0.15, 0.85]) {
       if (k >= want) break;
       for (const e of L.slice().sort((a, b) => (b.hall ? 1 : 0) - (a.hall ? 1 : 0)).slice(0, 5)) {
@@ -234,7 +237,11 @@ export function* planUnder(I) {
         for (const o of [14, -14, 24, -24, 36, -36]) { yield; const B = yield* stairAt(c[0] + nx * o, c[1] + nz * o, 60, { spread: 6 }); if (B && place(B, { name: '', en: '' })) { k++; break; } }
       }
     }
-    if (!k && !L.some((e) => e.out || e.hall)) { for (const e of L) { const i = net.E.indexOf(e); if (i >= 0) net.E.splice(i, 1); } stats.dropped++; }
+    if (k < 2 && !on && !L.some((e) => e.hall)) { // (one way in and no other out: a dead end)
+      const n = L[0].a, now = [...net.parts().values()].find((M) => M.some((e) => e.a === n || e.b === n)) || []; // (a stair put in since has cut its passages anew)
+      for (const e of now) net.E.splice(net.E.indexOf(e), 1);
+      stats.dropped++;
+    }
   }
   loose();
   wells.forEach((X, i) => { X.no = i + 1; });
