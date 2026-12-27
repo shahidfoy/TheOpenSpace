@@ -10,7 +10,7 @@
 // The rule asks only what lies at that spot, so the tiles either side of an edge come to the same answer. The lines
 // themselves stay where they were: traffic, the way-finding and the heights go by them.
 // Also here: the ends where a road runs on into a tunnel the city doesn't have (mouths).
-const C = 32, GORE = 2.4, TAPER = 14, LANE = 3.4, SAME = 0.6, UNDER = 1.8, STOREY = 4.2, COS = 0.6;
+const C = 32, GORE = 2.4, TAPER = 14, LANE = 3.4, SAME = 0.6, UNDER = 1.8, STOREY = 4.2, OVER = 3.3, COS = 0.6;
 
 export class Highways {
   // feats: [properties, spec, geometry]; k: metres a tile unit; EL: the raised roads' heights (elevate), or null; half(p):
@@ -250,6 +250,8 @@ export class Highways {
       // (beside one another at different heights, but not one over the other: they can't share the ground. Each keeps to
       // its side, with its own wall, and stays a lane wide, its line inside it)
       if (off > SAME) {
+        // (one over the middle of the other, with room for a car between: it passes over, each as wide as it is)
+        if (off > OVER && Math.abs(t) < 3.5) continue;
         // (no room for a lane beside a greater road that lies a little higher or lower: that one gives up some of its
         // width there, down to two narrow lanes, and the lane is laid to the far side of its own line, which stays in it)
         const by = Math.max(0, Math.min(1, STOREY + 1.6 - off)), low = Math.min(1, (off - SAME) / 0.5), wide = less ? wq : E.w, at = !q.st && !o.st && (less || more) && sd * t > 0.6 ? wide - Math.max(0, wide - Math.max(6.4 - wide, sd * t - ((more ? this.between(q, dq, o) : this.between(o, d, q)) ? 1.8 : 1.2))) * by * low : wide;

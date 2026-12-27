@@ -1368,7 +1368,7 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
       got.add(q);
       // (one that goes over climbs to it from where it leaves its own level)
       let gap = STOREY + 0.3;
-      if (flies.has(o)) for (const e of [0, 1]) if (at.get(o.keys[e ? o.keys.length - 1 : 0]).some((r) => r.o !== o && r.o.p && r.o.bridge && r.o.layer < o.layer)) gap = Math.min(gap, 0.06 * Math.max(0, (e ? o.total - o.s[j] : o.s[j]) - 15));
+      if (flies.has(o)) for (const e of [0, 1]) if (at.get(o.keys[e ? o.keys.length - 1 : 0]).some((r) => r.o !== o && r.o.p && r.o.bridge && r.o.layer < o.layer)) gap = Math.min(gap, 0.072 * Math.max(0, (e ? o.total - o.s[j] : o.s[j]) - 8));
       if (gap > 0) ties.push([o.p[j], q.p[s[5] - 1], q.p[s[5]], u, gap, 0.7, o, q]);
     });
   }
