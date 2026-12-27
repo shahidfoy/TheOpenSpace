@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The street no longer stands still for one to several seconds as a city's loading picture tears open. What the browser needs to
+  show the tear, the lettering and the game's picture is made ready while the start menu opens, and the loading picture stays until
+  the graphics chip has caught up
+
 ## [0.38.0] - 2026-12-27
 
 ### Added

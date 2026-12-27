@@ -24,7 +24,7 @@ const mapGet = Map.prototype.get;
 // MADE IS NOT DONE. The browser says a shader is there, but the graphics chip's own driver is still at work on it, and the
 // first thing drawn with it waits for the rest, with the whole game: one to two seconds for a shopfront's. Left alone for a
 // moment it is finished without anybody waiting. So while you play, a new one is first used this long after it was begun (ms)
-const RIPE = 2500;
+const RIPE = 4000;
 
 export function patient(renderer, sending) {
   const props = renderer.properties, draw = renderer.renderBufferDirect, programs = renderer.info.programs;
@@ -258,9 +258,11 @@ export function patient(renderer, sending) {
 
   // USED ONCE, UNSEEN. And one made long ago can still have its last hand put to it when it is first drawn with: a kind of
   // person nobody had met yet stopped the street for a second as they came round the corner. So behind the loading
-  // picture everything never drawn yet is drawn once, hidden or not, into the picture about to be cleared: one at a time
-  // while the card has nothing else to make and is up with its work (the city's last streets and people take long enough),
-  // and whatever is left as the picture is about to go (P.closing). P.unused: how many there are still
+  // picture those you are sure to meet (`soon`) are drawn once, hidden or not, into the picture about to be cleared: one at a
+  // time while the card has nothing else to make and is up with its work, and whatever is left as the picture is about to go
+  // (P.closing). Not every one there is: that was as much work for the driver again as the whole city. P.unused: how many
+  // there are still
+  const soon = (o) => { for (let q = o; q; q = q.parent) if (q.name === 'npc-vrm' || q.name === 'wire-first') return true; return false; };
   let raw = null, sought = 0;
   const stage = new THREE.Scene(); stage.matrixWorldAutoUpdate = false;
   const fresh = (o) => { for (const m of [].concat(o.material)) for (const q of m?.userData.parts || [m]) { const p = q && props.get(q).currentProgram; if (p && !p.used && !p.tried && p.usedTimes > 0) return p; } return null; };
@@ -273,7 +275,7 @@ export function patient(renderer, sending) {
       if (!P.closing && t - sought < 500) return;
       sought = t;
       const of = new Set(); raw = [];
-      P.scene.traverse((o) => { if (!(o.isMesh || o.isPoints || o.isSprite) || !o.material || o._live || !o.geometry) return; const p = fresh(o); if (p && !of.has(p)) { of.add(p); raw.push(o); } });
+      P.scene.traverse((o) => { if (!(o.isMesh || o.isPoints || o.isSprite) || !o.material || o._live || !o.geometry || !soon(o)) return; const p = fresh(o); if (p && !of.has(p)) { of.add(p); raw.push(o); } });
     }
     const now = raw.filter((o) => { const p = fresh(o); return p && made(p); });
     raw = raw.filter((o) => !now.includes(o) && fresh(o));
