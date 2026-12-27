@@ -7,3 +7,5 @@
 *.png binary
 *.webp binary
 *.wasm binary
+*.mp3 binary
+*.flac binary
