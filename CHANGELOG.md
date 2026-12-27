@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.37.2] - 2026-12-27
+
+### Fixed
+
+- Subway passages no longer stand in the street while Shibuya and other cities are still loading, most often seen on phones.
+
 ## [0.37.1] - 2026-12-27
 
 ### Fixed
@@ -1221,7 +1227,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.2...HEAD
+[0.37.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.1...v0.37.2
 [0.37.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.35.0...v0.36.0

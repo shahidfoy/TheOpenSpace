@@ -509,7 +509,7 @@ export class Railways {
     const at = new Map();
     W.forEach((w, wi) => { for (const e of [0, w.P.length - 1]) { const k = key(w.P[e].x, w.P[e].z); if (!at.has(k)) at.set(k, []); at.get(k).push(wi); } });
     const depthOf = (w) => LEVEL * Math.max(1, Math.min(6, -(w.level ?? -1) || 1));
-    const entrances = [];
+    const entrances = [], laid = []; // (laid: the ground each passage was laid under, at its middle: settled() below)
     const gates = (R?.stations || []).filter((st) => st.kind === 'entrance'); // the mapped station entrances
     // is (x, z) on a carriageway (a stair never opens in the road: the pavement beside it, or not at all)
     const CAR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'raceway', 'busway', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
@@ -644,6 +644,7 @@ export class Railways {
         frame.box(q.x, g0[k], q.z, 0.05, 1.0, 2 * hw + 0.1, Math.atan2(nn[0], nn[1]));
       }
       floors.push({ P, N, y, hw, under: true });
+      { const q = P[P.length >> 1]; laid.push([q.x, q.z, gnd(q.x, q.z)]); }
     }
     // ---- stations: the real names; platforms where the track runs past them
     const near = (x, z, list, maxD) => { // nearest point on any track in list: {T, i, d}
@@ -1221,12 +1222,14 @@ export class Railways {
       if (track.includes(o)) { g.remove(o); o.geometry.dispose(); }
       // (only the GPU reads these, but for what the ride's outside camera casts rays at: a ray's hit reads both)
       if (!o.userData.railSolid) for (const k of ['normal', 'uv', 'aPaint']) o.geometry.attributes[k]?.onUpload(freeArray);
-      const squares = yield* cellSteps(o.geometry, o.material, 5, 5);
+      const squares = yield* cellSteps(o.geometry, o.material, 5, 5), moved = this.moved(t, laid);
       for (const m of squares) {
         const [x, z, r] = m.userData.cell, A = m.geometry.attributes.position.array, I = m.geometry.index.array;
-        let under = true;
-        for (let k = 0; under && k < I.length; k += Math.max(1, Math.floor(I.length / 60))) { const v = I[k] * 3; if (A[v + 1] > gnd(A[v], A[v + 2]) - 1.5) under = false; }
-        m.userData = { railSolid: o.userData.railSolid, rail: { x, z, r, under } };
+        // (the ground changed since: it all stands off it, and goes away as one)
+        // (under: all of it is below the street; low: some of it is, as where a stair comes up)
+        let under = true, low = moved;
+        for (let k = moved ? Infinity : 0; (under || !low) && k < I.length; k += Math.max(1, Math.floor(I.length / 60))) { const v = I[k] * 3; if (A[v + 1] > gnd(A[v], A[v + 2]) - 1.5) under = false; else low = true; }
+        m.userData = { railSolid: o.userData.railSolid, rail: { x, z, r, under, low } };
         m.castShadow = o.castShadow; m.receiveShadow = true;
         if (!o.userData.railSolid) { bounds(m.geometry); m.geometry.attributes.position.onUpload(freeArray); }
         g.add(m);
@@ -1237,6 +1240,8 @@ export class Railways {
     for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
     t.rail = { paras, tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g);
+    t.rail.laid = laid; g.userData.adrift = this.moved(t, laid);
+    if (g.userData.adrift && this.layer.building?.t !== t) t.hz = -1;
     this.ver++;
   }
 
@@ -1413,6 +1418,7 @@ export class Railways {
         if ((feet && f.road) || (f.ring && !inRing(lx, lz, f.ring))) continue; // (ring: a paved square's own outline)
         const y = onSeg(f, L[j + 1], lx, lz);
         if (y == null || y > hint + 0.55 || y < hint - 1.6) continue;
+        if (f.under && t.mesh.userData.adrift && y > this.view.groundAtXZ(x, z) - 1.8) continue;
         if (best == null || Math.abs(y - hint) < Math.abs(best - hint)) best = y;
       }
     }
@@ -1449,7 +1455,7 @@ export class Railways {
   // the balustrades of the stations' stairs within r of (x, z), as thin walls for someone on foot
   railsNear(x, z, r, out) {
     for (const t of this.layer.tiles.values()) {
-      if (!t.mesh || !t.rail?.guards.length || !t.box || x < t.box[0] - r || x > t.box[1] + r || z < t.box[2] - r || z > t.box[3] + r) continue;
+      if (!t.mesh || !t.rail?.guards.length || t.mesh.userData.adrift || !t.box || x < t.box[0] - r || x > t.box[1] + r || z < t.box[2] - r || z > t.box[3] + r) continue;
       const [lx, lz] = this.local(t, x, z);
       for (const [ax, az, ay, bx, bz, by] of t.rail.guards) {
         if (Math.abs(ax - lx) > r || Math.abs(az - lz) > r) continue;
@@ -1459,6 +1465,22 @@ export class Railways {
       }
     }
     return out;
+  }
+  // THE GROUND MOVES WHILE A CITY COMES IN: first the coarse heights, then the finest, then a surveyed square's own. The
+  // passages stood where the old ground had them, metres up in the street (Shibuya, on a phone, till its tile's turn came
+  // to be built again). While the ground is not the one they were laid under they are put away, and the tile is built anew
+  moved(t, laid) {
+    const n = Math.max(1, Math.floor(laid.length / 24));
+    return laid.some(([x, z, h], i) => i % n === 0 && Math.abs(this.layer.ground(t.x, t.y, x / t.S, z / t.S) - h) > 0.8);
+  }
+  settled() {
+    for (const t of this.layer.tiles.values()) {
+      const R = t.mesh && t.rail; if (!R?.laid?.length) continue;
+      const off = this.moved(t, R.laid);
+      if (off === !!t.mesh.userData.adrift) continue;
+      t.mesh.userData.adrift = off;
+      if (off && t.edge < 400 && this.layer.building?.t !== t) t.hz = -1;
+    }
   }
   // is someone at (x, y, z) below the street, and if so on a floor? (keeps walkers inside the passages)
   below(x, z, y) {
@@ -1487,14 +1509,15 @@ export class Railways {
       this.smallT = 0.4;
       const far = this.view.app?.quality === 'mobile' ? 90 : 160, p = new THREE.Vector3();
       this.small = this.small.filter(([o, g]) => g.parent);
-      for (const [o] of this.small) { o.getWorldPosition(p); o.visible = Math.hypot(p.x - camPos.x, p.z - camPos.z) < far; }
+      for (const [o, g] of this.small) { o.getWorldPosition(p); o.visible = !g.userData.adrift && Math.hypot(p.x - camPos.x, p.z - camPos.z) < far; }
     }
     if ((this.cellT = (this.cellT || 0) - dt) <= 0 && this.cells?.length) {
       this.cellT = 0.25;
       const q = this.view.app?.quality, far = info.agl > 700 ? 2500 : q === 'mobile' || q === 'low' ? 500 : q === 'high' ? 800 : 1100;
       const down = camPos.y < this.view.groundAtXZ(camPos.x, camPos.z) - 1; // (what's under the street is seen from the street only down a stair)
+      this.settled();
       this.cells = this.cells.filter(([, g]) => g.parent);
-      for (const [m, g] of this.cells) { const K = m.userData.rail; m.visible = Math.hypot(camPos.x - g.position.x - K.x, camPos.z - g.position.z - K.z) - K.r < (K.under && !down ? 120 : far); }
+      for (const [m, g] of this.cells) { const K = m.userData.rail; m.visible = !(K.low && !down && g.userData.adrift) && Math.hypot(camPos.x - g.position.x - K.x, camPos.z - g.position.z - K.z) - K.r < (K.under && !down ? 120 : far); }
     }
     this.trains.update(dt, info, camPos);
     this.crossings.update(Math.min(dt, 0.1), camPos, this.trains);
