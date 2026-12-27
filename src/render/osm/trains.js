@@ -612,7 +612,9 @@ export class Trains {
     const toEnd = (end - head) * R.dir;
     if (toEnd < 450 && (R.nextT -= dt) <= 0) { R.nextT = R.ahead ? 2 : 0.5; const nx = this.findNext(R); if (nx || !R.ahead?.t.mesh) R.ahead = nx; } // (a piece found stays found)
 
-    const target = stop ? stop.s + (R.dir * R.total) / 2 : end;
+    // (a mark past the end of the track with nothing to run on to, a long train at a terminus: it stops at the end. It ran
+    // on past it, and its front cars stood in a heap over the street)
+    const mark = stop ? stop.s + (R.dir * R.total) / 2 : end, past = !!stop && !R.ahead && (mark - end) * R.dir > 0, target = past ? end : mark;
     let togo = (target - head) * R.dir;
     // a stop whose mark is past the end of this piece (a long train at a platform near the end): carried on
     R.carry = stop && R.ahead && (target - end) * R.dir > 0 ? { st: stop.st, t: stop.t, at: (target - end) * R.dir } : null;
@@ -669,7 +671,7 @@ export class Trains {
     if (togo <= 0.45) {
       R.v = 0; R.acc = 0;
       if (blocked) { R.dwell = R.dwellT = 1; } // (held at the signal: look again in a moment)
-      else if (stop) { R.dwell = R.dwellT = DWELL[0] + Math.random() * (DWELL[1] - DWELL[0]); R.lastStop = stop; R.atStop = stop; R.needSide = true; }
+      else if (stop && (!past || this.lineEnds(R))) { R.dwell = R.dwellT = DWELL[0] + Math.random() * (DWELL[1] - DWELL[0]); R.lastStop = stop; R.atStop = stop; R.needSide = true; }
       else if (this.lineEnds(R)) { R.dwell = R.dwellT = 40; R.turn = true; R.lastStop = null; }
       else { R.dwell = R.dwellT = 2; } // the next tile isn't here yet: wait at the signal
     }

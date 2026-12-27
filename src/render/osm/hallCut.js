@@ -128,7 +128,7 @@ export function* cutHalls(g, b, base, halls, mats) {
   const A = Object.entries(cells[0].geometry.attributes).sort(([k]) => (k === 'position' ? -1 : 1)), size = A.reduce((n, [, a]) => n + a.itemSize, 0);
   const P = A[0][1].array, fac = cells[0].geometry.attributes.aFac;
   const corner = (v) => { const o = new Array(size); let n = 0; for (const [, a] of A) for (let k = 0; k < a.itemSize; k++) o[n++] = a.array[v * a.itemSize + k]; return o; };
-  const kept = [], bin = () => ({ p: [], n: [], i: [], u: [] }), ceil = bin(), side = bin(), road = bin(), trim = bin(), light = bin(), joint = bin();
+  const way = new Map(), kept = [], bin = () => ({ p: [], n: [], i: [], u: [] }), ceil = bin(), side = bin(), road = bin(), trim = bin(), light = bin(), joint = bin();
   // (a road's concrete is seen from both sides: turned to its own light, or its walls were lit from behind and came out black)
   const face = (M, poly, n) => { const s = M.p.length / 3, [p, q, r] = poly; if (M === road || M === trim || M === joint) { const a = q.map((v, k) => v - p[k]), c = r.map((v, k) => v - p[k]); if ((a[1] * c[2] - a[2] * c[1]) * n[0] + (a[2] * c[0] - a[0] * c[2]) * n[1] + (a[0] * c[1] - a[1] * c[0]) * n[2] < 0) poly = [...poly].reverse(); } for (const v of poly) { M.p.push(v[0], v[1], v[2]); M.n.push(...n); } for (let k = 1; k + 1 < poly.length; k++) M.i.push(s, s + k, s + k + 1); };
   let work = 0;
@@ -160,7 +160,11 @@ export function* cutHalls(g, b, base, halls, mats) {
                 const o = B[n2], d = o.hi !== q.hi && halls[o.hi].road ? o.y(c[0][0], c[0][2]) - q.y(c[0][0], c[0][2]) : 0; if (d < 1.5 || d > TOP + 1) continue;
                 C = C.flatMap((e) => { const out = []; let i = e; for (const p of o.side) { const [a, b2] = split(i, p); if (b2) out.push(b2); i = a; if (!i) break; } return out; });
               }
-              for (const e of C) face(halls[q.hi].road ? road : ceil, e.map((v2) => [v2[0], q.y(v2[0], v2[2]) + TOP, v2[2]]), [0, -1, 0]);
+              for (const e of C) {
+                face(halls[q.hi].road ? road : ceil, e.map((v2) => [v2[0], q.y(v2[0], v2[2]) + TOP, v2[2]]), [0, -1, 0]);
+                // (its panels and lamps lie one way in the whole building, along the first of its tracks: halls overlap)
+                if (!halls[q.hi].road) { let d = way.get(bi); if (!d) { const { P: p } = halls[q.hi], a = p[q.i], c2 = p[q.i + 1], l = Math.hypot(c2.x - a.x, c2.z - a.z); way.set(bi, d = [(c2.x - a.x) / l, (c2.z - a.z) / l, a.x, a.z]); } for (const v2 of e) { const x = v2[0] - d[2], z = v2[2] - d[3]; ceil.u.push(x * d[0] + z * d[1], z * d[0] - x * d[1]); } }
+              }
             }
             if (y1 < q.y0 || y0 > q.y1) continue;
             const next = [];

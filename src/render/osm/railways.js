@@ -22,7 +22,7 @@ import { CEIL } from './under/field.js';
 import { drawCrossing, joinPlatforms } from './under/crossing.js';
 import { openingOf, sameOpenings } from './deckOpening.js';
 import { surfaceFrame } from './under/surfaces.js';
-import { canopyOver, sideWallMaterial, tiledFloor, tileMaterial } from './under/platform.js';
+import { canopyOver, hallCeilingMaterial, sideWallMaterial, tiledFloor, tileMaterial } from './under/platform.js';
 import { TOP, cutHalls, hall as openHall, letGo, liftFeet, moved, reached } from './hallCut.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
@@ -65,7 +65,6 @@ function mats() {
     concrete: std({ color: 0x9a978f, emissive: 0x262523 }),
     tunnel: std({ color: 0x7d7b76, emissive: 0x1c1b1a }),
     stair: std({ color: 0xb5b0a6, roughness: 0.7, emissive: 0x34322e }),
-    ceil: std({ color: 0xd9d6cf, emissive: 0x6a6862 }),
     roadHall: std({ color: 0x8f8d87, emissive: 0x2c2a26, side: THREE.DoubleSide }), // (a road's tunnel through a building: concrete)
     joint: std({ color: 0x4a4844, emissive: 0x0c0c0b }), // (between two of its panels)
     light: new THREE.MeshBasicMaterial({ color: 0xfff6e0, side: THREE.DoubleSide }),
@@ -79,7 +78,7 @@ function mats() {
   // ALL THE PLAIN COLOURS IN ONE. A dozen paints (steel, concrete, tile, tactile yellow …) in squares of 400 m were a
   // hundred draws round a big station. A tile's pieces go together by what they do (cast a shadow, stop the ride's
   // camera, lie under the street: paintOver), each point carrying the number of its paint, and look just as they did
-  M.paints = ['rail', 'concrete', 'tunnel', 'stair', 'ceil', 'tactile', 'steel', 'canopy', 'seat', 'beam'].map((k) => M[k]);
+  M.paints = ['rail', 'concrete', 'tunnel', 'stair', 'tactile', 'steel', 'canopy', 'seat', 'beam'].map((k) => M[k]);
   M.all = std({});
   const n = M.paints.length, U = { uPaint: { value: M.paints.map((m) => m.color) }, uGlow: { value: M.paints.map((m) => m.emissive) }, uFeel: { value: M.paints.map((m) => new THREE.Vector2(m.roughness, m.metalness)) } };
   M.all.onBeforeCompile = (sh) => {
@@ -1244,7 +1243,7 @@ export class Railways {
       for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
       const MM = mats();
       if (b && F) yield* liftFeet(g, b, t.base, (x, z) => (F.d(x, z) < 0.6 ? F.y(x, z) + CEIL : null), L.wallMat);
-      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: (this.sideMat ||= sideWallMaterial(L.U)), road: MM.roadHall, trim: MM.concrete, light: MM.light, joint: MM.joint });
+      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: (this.ceilMat ||= hallCeilingMaterial()), side: (this.sideMat ||= sideWallMaterial(L.U)), road: MM.roadHall, trim: MM.concrete, light: MM.light, joint: MM.joint });
       letGo(g, L.wallMat);
       if (t.facade) t.facade.at = null;
       // what stood on a roof that was opened, or in the way on the ground (items: type, x, z, turn, scale, seed; on a

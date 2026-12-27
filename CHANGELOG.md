@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-27
+
+### Changed
+
+- Where a building stands over a station's tracks, as at Hakata, its ceiling has panels, beams and rows of lamps. It was a blank white sheet.
+
+### Fixed
+
+- A long train at the end of a line stops where the track does. At Tenjin in Fukuoka its front cars ran on and hung in a heap over the street.
+- The entrances of Tenjin's underground street show their own numbers, such as 西4 and 東3a.
+
 ## [0.40.0] - 2026-12-27
 
 ### Added
@@ -1310,7 +1321,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.1...HEAD
+[0.40.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.3...v0.40.0
 [0.39.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.2...v0.39.3
 [0.39.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.1...v0.39.2

@@ -2,9 +2,13 @@
 // What a mapped entrance's name says: often it is only its number ("4", "２番出口", "Exit 5"), or ends in it
 // ("久屋大通4番出入口") → { no, name, en }: the number or letter, and the name without it (none: the station's, on the sign)
 const NO = '([A-Z]?\\d{1,3}[A-Za-z]?|[A-Z])', ONLY = new RegExp(`^(?:出入?口|exit|entrance|sortie|ausgang|uscita|salida)?\\s*(?:no\\.?\\s*)?${NO}\\s*(?:番|号)?\\s*(?:出入?口|exit)?$`, 'i'), TAIL = new RegExp(`^(.+?)\\s*(?:${NO}\\s*(?:番|号)?\\s*出入?口|出入?口\\s*${NO})$`);
+// (Tenjin's: "西12c", west 12c, one of the underground street's; "天神16(アクロス福岡)", number 16 and the building it is at)
+const SIDE = /^([東西南北])-?0*(\d{1,2}[a-z]?)$/, AT = /^([^\d()]*[^\x00-\x7f\d()])0*(\d{1,2}[a-z]?)(?:\((.+)\))?$/;
 export function exitLabel(name, en) {
-  const s = (name || '').normalize('NFKC').trim(), only = s.match(ONLY);
+  const s = (name || '').normalize('NFKC').trim().replace(/出入り口/g, '出入口'), only = s.match(ONLY), side = s.match(SIDE), at = s.match(AT);
   if (only) return { no: only[1].toUpperCase() };
+  if (side) return { no: side[1] + side[2] };
+  if (at) return { no: at[2], name: at[1] };
   const m = s.match(TAIL); if (!m) return { name, en };
   return { no: m[2] || m[3], name: m[1].replace(/^地下鉄/, '').split(/\s+/)[0] };
 }

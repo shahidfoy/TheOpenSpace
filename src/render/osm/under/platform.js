@@ -73,6 +73,30 @@ float wLine(vec2 q, vec2 cell, float t) { vec2 e = (0.5 - abs(fract(q / cell) - 
   return m;
 }
 
+// THE CEILING OF A STATION HALL, where a building stands over the tracks: metal panels with a shadow between them, a beam
+// every 9 m, and lamps in rows along the tracks. Its uv: metres along the tracks, and across them
+export function hallCeilingMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCl;').replace('#include <project_vertex>', '#include <project_vertex>\n  vCl = uv;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec2 vCl; vec3 cGlow;
+float cHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// (1 within h of the middle of a cell c wide; far off, where a cell is less than a pixel, its share of the whole)
+float cBar(float x, float c, float h) { float w = fwidth(x) + 1e-4, d = abs(fract(x / c) - 0.5) * c; return mix(clamp((h - d) / w + 0.5, 0.0, 1.0), 2.0 * h / c, smoothstep(0.3, 0.9, w / c)); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  { float seam = max(cBar(vCl.x + 0.9, 1.8, 0.012), cBar(vCl.y + 0.3, 0.6, 0.01)), beam = cBar(vCl.x, 9.0, 0.22), edge = cBar(vCl.x, 9.0, 0.3);
+    float row = cBar(vCl.y, 4.8, 0.09), rim = cBar(vCl.y, 4.8, 0.2), on = 1.0 - cBar(vCl.x, 9.0, 0.7);
+    vec3 c = vec3(0.42, 0.42, 0.41) * (0.94 + 0.08 * cHash(floor(vec2((vCl.x + 0.9) / 1.8 + 0.5, (vCl.y + 0.3) / 0.6 + 0.5)))) * (1.0 - 0.45 * seam);
+    c = mix(c, vec3(0.1, 0.105, 0.115), max(edge * 0.6, rim * on)); c = mix(c, vec3(0.2, 0.21, 0.225), beam);
+    float fall = abs(fract(vCl.y / 4.8) - 0.5) * 4.8; cGlow = c * (0.2 + 0.35 * exp(-fall * 1.1) * on) + vec3(1.0, 0.95, 0.86) * row * on * 1.1;
+    diffuseColor.rgb = c; }`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += cGlow;');
+  };
+  m.customProgramCacheKey = () => 'station-hall-ceiling';
+  return m;
+}
+
 // the floor from offset a to b of the track's points P (normals N, heights y); mo: the platform's middle
 export function tiledFloor(G, P, N, y, a, b, mo) {
   for (let i = 0; i + 1 < P.length; i++) {
