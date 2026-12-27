@@ -1649,17 +1649,19 @@ export class OsmLayer {
   // standing next door too, both its edges by their own share, easing out along the road
   meetEdge(t) { // (as it comes to stand: worked out earlier, a neighbour was at times put right just as its next self was on the way)
     const rd = t.data.rd, pos = t.roadY, S = t.S || this.tileSize(t.y);
+    const wide = (L, i) => (L.edge ? [L.edge[i * 2], L.edge[i * 2 + 1]] : [L.hw, -L.hw]);
     const cross = (R, P0, ax, edge) => {
       const out = [];
       for (const L of R.lines) {
-        if (!L.vr || !L.edge || !/^(motorway|trunk)/.test(L.cls)) continue;
-        const P = L.pts;
-        for (let i = 0; i + 1 < L.vr.length; i++) {
-          const a = P[i * 2 + ax] - edge, b = P[i * 2 + 2 + ax] - edge, v = L.vr[i], w = L.vr[i + 1];
+        // (a street's bridge too: over a river's bank its two halves ended up to 0.7 m apart, and a car fell in between)
+        const fast = L.vr && L.edge && /^(motorway|trunk)/.test(L.cls), P = L.pts, n = P.length / 2;
+        if (!fast && !(L.bridge && L.riseY && !L.vr && !(L.jx || []).some((s, j) => j % 3 === 0 && s > 0.01 && s < L.total - 0.01) && L.v1 - L.v0 >= n * 2 && !/rail|transit|path|track|motorway|trunk/.test(L.cls))) continue;
+        for (let i = 0; i + 1 < n; i++) {
+          const a = P[i * 2 + ax] - edge, b = P[i * 2 + 2 + ax] - edge, v = fast ? L.vr[i] : L.v0 + i * 2, w = fast ? L.vr[i + 1] : v + 2;
           if (a * b > 0 || a === b || v < 0 || w < 0) continue;
           if (i && !a && out.at(-1)?.L === L && out.at(-1).i === i - 1) continue; // (a point right on the edge: once, or it was put right twice over)
           const u = a / (a - b), f = (k) => P0[(v + k) * 3 + 1] * (1 - u) + P0[(w + k) * 3 + 1] * u, l = Math.hypot(P[i * 2 + 2] - P[i * 2], P[i * 2 + 3] - P[i * 2 + 1]);
-          out.push({ L, i, q: P[i * 2 + 1 - ax] * (1 - u) + P[i * 2 + 3 - ax] * u, x: P[i * 2] * (1 - u) + P[i * 2 + 2] * u, z: P[i * 2 + 1] * (1 - u) + P[i * 2 + 3] * u, hi: f(0), lo: f(1), e0: L.edge[i * 2], e1: L.edge[i * 2 + 1], dx: (P[i * 2 + 2] - P[i * 2]) / l, dz: (P[i * 2 + 3] - P[i * 2 + 1]) / l });
+          out.push({ L, i, q: P[i * 2 + 1 - ax] * (1 - u) + P[i * 2 + 3 - ax] * u, x: P[i * 2] * (1 - u) + P[i * 2 + 2] * u, z: P[i * 2 + 1] * (1 - u) + P[i * 2 + 3] * u, hi: f(0), lo: f(1), e0: wide(L, i)[0], e1: wide(L, i)[1], dx: (P[i * 2 + 2] - P[i * 2]) / l, dz: (P[i * 2 + 3] - P[i * 2 + 1]) / l });
         }
       }
       return out;
@@ -1668,7 +1670,7 @@ export class OsmLayer {
       // the line's surface up by dh at its one edge and dl at the other, and what stands on it
       const F = Math.max(24, Math.max(Math.abs(dh), Math.abs(dl)) * 18), L = c.L, P = L.pts, m = P.length / 2;
       const k = (x, z) => { const e = 1 - Math.min(1, Math.hypot(x - c.x, z - c.z) / F); return e * e * (3 - 2 * e); };
-      const same = R.lines.filter((Q) => Q.vr && Q.edge && (Q === L || (/^(motorway|trunk)/.test(Q.cls) && !all.some((o) => o.L === Q) && [0, Q.pts.length - 2].some((j) => [0, P.length - 2].some((i) => Math.hypot(Q.pts[j] - P[i], Q.pts[j + 1] - P[i + 1]) < 0.6 && Math.hypot(P[i] - c.x, P[i + 1] - c.z) < F)))));
+      const same = R.lines.filter((Q) => Q === L || (L.vr && Q.vr && Q.edge && (/^(motorway|trunk)/.test(Q.cls) && !all.some((o) => o.L === Q) && [0, Q.pts.length - 2].some((j) => [0, P.length - 2].some((i) => Math.hypot(Q.pts[j] - P[i], Q.pts[j + 1] - P[i + 1]) < 0.6 && Math.hypot(P[i] - c.x, P[i + 1] - c.z) < F)))));
       for (const Q of same) {
         for (let v = Q.v0; v < Q.v1; v++) {
           if (R.rise || R.drop ? !(R.rise?.[v] > 0.02) && !(R.drop && R.drop[v] < 0.4) : R.feet?.[v] !== 0) continue;
