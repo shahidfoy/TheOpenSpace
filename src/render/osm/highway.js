@@ -197,6 +197,32 @@ export class Highways {
     if (own) o.acr.set(d, out);
     return out;
   }
+  // does road o's end (0 its first point, 1 its last) lie in a greater road? (a lane that goes on into another slip road
+  // doesn't narrow towards that)
+  ends(o, e) {
+    const m = (o.ein ||= []);
+    if (m[e] == null) { m[e] = false; for (const [q, t, dq] of this.across(o, e ? o.total : 0).values()) if (!q.st && Math.abs(t) < 1.5 && (o.link !== q.link ? o.link > q.link : o.cls > q.cls) && Math.abs(this.rise(q, dq) - this.rise(o, e ? o.total : 0)) < SAME) m[e] = true; }
+    return m[e];
+  }
+  // has slip road q, d m along it, a second greater road close by on the side away from o?
+  between(q, d, o) {
+    const A = this.across(q, d), s = Math.sign(A.get(o)?.[1] || 0), h = this.rise(q, d);
+    if (s) for (const [g, t, dg, c] of A.values()) if (g !== o && !g.st && t * s < -0.6 && (q.link !== g.link ? q.link > g.link : q.cls > g.cls)) { const off = Math.abs(this.rise(g, dg) - h); if (off > SAME && off < STOREY + 1.6 && Math.abs(t) - this.half(g, dg) / Math.abs(c) < 3) return true; }
+    return false;
+  }
+  // how much width (m) greater road o gives to slip road q, d m along that, which runs in the gap between it and another at the
+  // same height: the gap is made a lane wide, half by each
+  spare(q, d, o) {
+    const A = this.across(q, d), me = A.get(o), h = this.rise(q, d); let give = 0;
+    if (!me || Math.abs(this.rise(o, me[2]) - h) > SAME) return 0;
+    const a = Math.abs(me[1]) - this.half(o, me[2]) / Math.abs(me[3]);
+    if (a > 3.6) return 0;
+    for (const [g, t, dg, c] of A.values()) if (g !== o && !g.st && t * me[1] < 0 && (q.link !== g.link ? q.link > g.link : q.cls > g.cls) && Math.abs(this.rise(g, dg) - h) < SAME) {
+      const b = Math.abs(t) - this.half(g, dg) / Math.abs(c); // (by degrees, as its line comes out of either)
+      give = Math.max(give, Math.min(0.9, Math.max(0, 3.6 - a - b) / 2) * Math.max(0, Math.min(1, a + 0.8, b + 0.8)));
+    }
+    return give;
+  }
   // o's two edges d m along (m from its middle, + its normal side) and what is there:
   // { lo, hi, a, b: at lo and at hi: 0 its own edge, 1 cut off at another road, 2 paved over to one; da, db: how much
   // higher that road lies there (the surface meets it), qa, qb: which road, how far along it, our share of the way to it }
@@ -221,7 +247,7 @@ export class Highways {
       if (off > SAME) {
         // (no room for a lane beside a greater road that lies a little higher or lower: that one gives up some of its
         // width there, down to two narrow lanes, and the lane is laid to the far side of its own line, which stays in it)
-        const by = Math.max(0, Math.min(1, STOREY + 1.6 - off)), low = Math.min(1, (off - SAME) / 0.5), wide = less ? wq : E.w, at = !q.st && !o.st && (less || more) && sd * t > 0.6 ? wide - Math.max(0, wide - Math.max(6.4 - wide, sd * t - 1.2)) * by * low : wide;
+        const by = Math.max(0, Math.min(1, STOREY + 1.6 - off)), low = Math.min(1, (off - SAME) / 0.5), wide = less ? wq : E.w, at = !q.st && !o.st && (less || more) && sd * t > 0.6 ? wide - Math.max(0, wide - Math.max(6.4 - wide, sd * t - ((more ? this.between(q, dq, o) : this.between(o, d, q)) ? 1.8 : 1.2))) * by * low : wide;
         // (wedge: it climbs out of that road's surface here, and its edge comes in from there. Else the lane keeps its line all along)
         const wedge = Math.min(d, o.total - d, Math.abs(t) / Math.sqrt(Math.max(1e-4, 1 - c * c))) > LANE * TAPER;
         if (!more) apart.push([sd, less ? sd * t - at - 0.2 : (near + mine) / 2 - 0.2, less && !q.st ? by : 0, low, wedge]); else if (at < wide - 0.01) yields.push([sd, at]);
@@ -234,6 +260,7 @@ export class Highways {
       if (less && q.st && off > 0.1 && near < 1.8) { apart.push([sd, near - 0.2, 0, 0]); continue; }
       const dy = this.rise(q, dq) - h, meet = (f) => { if (sd > 0) { E.db = dy * f; E.qb = [q, dq, f]; } else { E.da = dy * f; E.qa = [q, dq, f]; } };
       if (less) {
+        if (!q.st) near += this.spare(o, d, q);
         // (where that road has itself given up width on our side, to one that lies over it: from its edge as it is. Cut off
         // at its full width, the strip between the two was nobody's: a hole to the ground, 4 m wide)
         if (!q.st) { const Q = this.edges(q, dq), f = c * sd > 0, e = f ? -Q.lo : Q.hi; if (!(f ? Q.a : Q.b) && Q.hi - Q.lo > 0.3) near = Math.max(near, sd * t - e / Math.abs(c)); }
@@ -241,7 +268,7 @@ export class Highways {
         if (near < mine - 0.02) {
           meet(1);
           // the lane beside it, narrowing: by how far it is to where this road's line ends in that one
-          const end = Math.min(d, o.total - d), sn = Math.sqrt(Math.max(1e-4, 1 - c * c)), tail = same ? Math.min(LANE, end / TAPER, Math.abs(t) / sn / TAPER) : 0;
+          const end = Math.min(this.ends(o, 0) ? d : 1e9, this.ends(o, 1) ? o.total - d : 1e9), sn = Math.sqrt(Math.max(1e-4, 1 - c * c)), tail = same ? Math.min(LANE, Math.max(Math.min(end, Math.abs(t) / sn) / TAPER, near + 1.7)) : 0; // (and never narrower than its own line and half a lane past it: one that turns off sharply was 2 m wide)
           const far = Math.max(sd > 0 ? -E.lo : E.hi, tail - near); // (our far edge, on the other side)
           if (sd > 0) { E.hi = near; E.b = 1; E.lo = Math.min(E.hi, -far); } else { E.lo = -near; E.a = 1; E.hi = Math.max(E.lo, far); }
         } else if (same && near < mine + GORE) { meet(1); if (sd > 0) { E.hi = near; E.b = 2; } else { E.lo = -near; E.a = 2; } }
@@ -266,6 +293,7 @@ export class Highways {
       }
       const u = Math.min(mine, Math.max(v, 4.4 - back, 1.8)); if (sd > 0) E.hi = u; else E.lo = -u;
     }
+    if (!o.link) for (const [q, t, dq, c] of this.across(o, d).values()) if (q.link && !q.st && !o.next?.has(q) && Math.abs(t) > 1) { const v = this.spare(q, dq, o); if (v > 0.01) yields.push([t > 0 ? 1 : -1, E.w - v]); }
     for (const [sd, v] of yields) if (sd > 0) E.hi = Math.min(E.hi, v); else E.lo = Math.max(E.lo, -v);
     if (E.hi > top) { E.hi = top; E.b = 1; E.db = topD; E.qb = topQ; } if (E.lo < bot) { E.lo = bot; E.a = 1; E.da = botD; E.qa = botQ; }
     if (E.lo > E.hi) E.lo = E.hi = (E.lo + E.hi) / 2;
