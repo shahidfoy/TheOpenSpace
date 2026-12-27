@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Bin } from './overRoad.js';
+import { boxOf } from './crossDeck.js';
 
 // A RAILWAY'S BRIDGE OVER A STREET, as it stands over Yasukuni-dori north of Shinjuku (the Ogado) and over most streets of
 // Japan's cities: steel plate girders down either side of the tracks, stiffened every couple of metres, on steel piers in
@@ -122,12 +123,14 @@ export function levelCrossings(lines, ground, S, t) {
   const B = new Bin(), K = { yellow: [0.66, 0.46, 0.03], black: [0.03, 0.03, 0.035], red: [0.42, 0.03, 0.03], box: [0.2, 0.2, 0.2], white: [0.6, 0.59, 0.56] };
   const rails = lines.filter((L) => L.own && !L.bridge && !L.paved), flat = (L, i, u) => !L.riseY || Math.abs(L.riseY[i / 2] + (L.riseY[i / 2 + 1] - L.riseY[i / 2]) * u) < 0.7;
   if (!rails.length) return null;
+  const boxes = rails.map((R) => boxOf(R.pts));
   for (const L of lines) {
     if (L.bridge || !/^(primary|secondary|tertiary|minor)$/.test(L.cls)) continue;
     const P = L.pts, X = []; let d = 0;
     for (let i = 0; i + 3 < P.length; i += 2) {
       const ex = P[i + 2] - P[i], ez = P[i + 3] - P[i + 1], l = Math.hypot(ex, ez) || 1e-6;
-      for (const R of rails) for (let j = 0; j + 3 < R.pts.length; j += 2) {
+      const x0 = Math.min(P[i], P[i + 2]), x1 = Math.max(P[i], P[i + 2]), z0 = Math.min(P[i + 1], P[i + 3]), z1 = Math.max(P[i + 1], P[i + 3]);
+      for (const [r, R] of rails.entries()) for (let j = 0, b = boxes[r], n = b[0] > x1 || b[2] < x0 || b[1] > z1 || b[3] < z0 ? 0 : R.pts.length; j + 3 < n; j += 2) {
         const Q = R.pts; if (Math.min(Q[j], Q[j + 2]) > Math.max(P[i], P[i + 2]) || Math.max(Q[j], Q[j + 2]) < Math.min(P[i], P[i + 2]) || Math.min(Q[j + 1], Q[j + 3]) > Math.max(P[i + 1], P[i + 3]) || Math.max(Q[j + 1], Q[j + 3]) < Math.min(P[i + 1], P[i + 3])) continue;
         const fx = Q[j + 2] - Q[j], fz = Q[j + 3] - Q[j + 1], den = ex * fz - ez * fx, sin = Math.abs(den) / (l * Math.hypot(fx, fz) || 1); if (sin < 0.35) continue;
         const t = ((Q[j] - P[i]) * fz - (Q[j + 1] - P[i + 1]) * fx) / den, u = ((Q[j] - P[i]) * ez - (Q[j + 1] - P[i + 1]) * ex) / den;

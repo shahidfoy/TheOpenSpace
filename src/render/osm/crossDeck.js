@@ -3,14 +3,22 @@
 const CAR = /^(motorway|trunk|primary|secondary|tertiary|minor|service|busway)$/;
 const LIFT = 0.12, PANEL = 0.1; // m: the road over the ground, the panels over the road (about as high as the pavements)
 
+// the box round a line's points [x0, z0, x1, z1]: a tile's every track is held against its every street, and nearly all of
+// them are nowhere near each other. (Never kept with the line: a junction may still move its points, osmLayer.js)
+export function boxOf(P) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 1 < P.length; i += 2) { const x = P[i], z = P[i + 1]; if (x < b[0]) b[0] = x; if (x > b[2]) b[2] = x; if (z < b[1]) b[1] = z; if (z > b[3]) b[3] = z; }
+  return b;
+}
+
 // where line R crosses the streets on the level: [{ x, z, top, hw, sin, cos, L }] (top: the rails' height there)
 export function streetsOver(R, lines, gnd) {
   const out = []; if (!R.own || R.bridge || R.paved) return out;
-  const Q = R.pts;
+  const Q = R.pts, [x0, z0, x1, z1] = boxOf(Q);
   for (const L of lines) {
     if (!CAR.test(L.cls) || L.bridge) continue;
-    const P = L.pts;
-    for (let i = 0; i + 3 < P.length; i += 2) for (let j = 0; j + 3 < Q.length; j += 2) {
+    const P = L.pts, b = boxOf(P); if (b[0] > x1 || b[2] < x0 || b[1] > z1 || b[3] < z0) continue;
+    for (let i = 0; i + 3 < P.length; i += 2) if (Math.min(P[i], P[i + 2]) <= x1 && Math.max(P[i], P[i + 2]) >= x0 && Math.min(P[i + 1], P[i + 3]) <= z1 && Math.max(P[i + 1], P[i + 3]) >= z0) for (let j = 0; j + 3 < Q.length; j += 2) {
       if (Math.min(Q[j], Q[j + 2]) > Math.max(P[i], P[i + 2]) || Math.max(Q[j], Q[j + 2]) < Math.min(P[i], P[i + 2]) || Math.min(Q[j + 1], Q[j + 3]) > Math.max(P[i + 1], P[i + 3]) || Math.max(Q[j + 1], Q[j + 3]) < Math.min(P[i + 1], P[i + 3])) continue;
       const ex = P[i + 2] - P[i], ez = P[i + 3] - P[i + 1], fx = Q[j + 2] - Q[j], fz = Q[j + 3] - Q[j + 1], l = Math.hypot(ex, ez), m = Math.hypot(fx, fz), den = ex * fz - ez * fx;
       if (l < 0.01 || m < 0.01 || Math.abs(den) / (l * m) < 0.35) continue;
@@ -48,10 +56,10 @@ export function panels(B, q, gnd, gauge) {
   }
 }
 
-// is (x, z) on a street at ground level, r m past its edge?
-export const inStreet = (lines, x, z, r) => lines.some((L) => {
+// is (x, z) on a street at ground level, r m past its edge? (boxes: a Map for one row of questions)
+export const inStreet = (lines, x, z, r, boxes) => lines.some((L) => {
   if (!CAR.test(L.cls) || L.bridge) return false;
-  const P = L.pts, w = (L.hw || 3) + r;
+  const P = L.pts, w = (L.hw || 3) + r, b = boxes.get(P) || boxOf(P); boxes.set(P, b); if (x < b[0] - w || x > b[2] + w || z < b[1] - w || z > b[3] + w) return false;
   for (let i = 0; i + 3 < P.length; i += 2) { const ex = P[i + 2] - P[i], ez = P[i + 3] - P[i + 1], u = Math.max(0, Math.min(1, ((x - P[i]) * ex + (z - P[i + 1]) * ez) / (ex * ex + ez * ez || 1))); if ((P[i] + ex * u - x) ** 2 + (P[i + 1] + ez * u - z) ** 2 < w * w) return true; }
   return false;
 });

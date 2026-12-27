@@ -6,7 +6,7 @@ import { bounds, gpuOnly } from '../lean.js';
 import { LevelCrossings } from './levelCrossing.js';
 import { inPoly as inRing } from './bridgeAreas.js';
 import { overCuts } from './overCuts.js';
-import { inStreet, panels, streetsOver, toStreets } from './crossDeck.js';
+import { boxOf, inStreet, panels, streetsOver, toStreets } from './crossDeck.js';
 import { Bin } from './overRoad.js';
 import { cutGuards, cutStair, nearCut, nearLine, railAt } from './cutStair.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
@@ -392,6 +392,7 @@ export class Railways {
         const a = gnd(p[q.i * 2], p[q.i * 2 + 1]) + (R[q.i] || 0), b = gnd(p[j * 2], p[j * 2 + 1]) + (R[j] || 0);
         return raw + (a + (b - a) * q.f - raw) * Math.min(1, rise(q) / 2);
       };
+      const boxes = new Map();
       const over = L.sub === 'monorail' ? [] : streetsOver(L, lines, gnd);
       const y = toStreets(P, P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', level(q) + 0.34) - 0.2), over);
       const sub = L.sub || 'rail';
@@ -443,7 +444,7 @@ export class Railways {
         if (inSt[i]) continue;
         // (on a viaduct it stands on the parapet; beside the track on the ground it hung in the air next to the deck)
         // (and never in a street the tracks cross: a few metres on, clear of it)
-        const out = L.bridge ? 0 : [0, 1, -1, 2, -2, 3, -3].find((d) => P[i + d] && !inSt[i + d] && !inStreet(lines, P[i + d].x + N[i + d][0] * 2.6, P[i + d].z + N[i + d][1] * 2.6, 1.6)); if (out == null) continue;
+        const out = L.bridge ? 0 : [0, 1, -1, 2, -2, 3, -3].find((d) => P[i + d] && !inSt[i + d] && !inStreet(lines, P[i + d].x + N[i + d][0] * 2.6, P[i + d].z + N[i + d][1] * 2.6, 1.6, boxes)); if (out == null) continue;
         const k = i + out, q = P[k], n = N[k], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
         if (roof[k] < y[k] + 7.6 || soffit(mx, mz, y[k]) < y[k] + 7.6 || square(mx, mz, y[k]) < y[k] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
         masts.box(mx, y[k], mz, 0.25, 7.2, 0.25);
@@ -717,12 +718,19 @@ export class Railways {
     const crossedAt = (T) => {
       if (T.over) return T.over;
       const out = T.over = [], P = T.P;
+      // (nearly every street is nowhere near the track: held against the boxes round it and round each 16 pieces of it, a
+      // hair wide, so that nothing the sum below would take is left out)
+      const box = (a, z) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = a; i <= z; i++) { const { x, z: y } = P[i]; if (x < b[0]) b[0] = x; if (x > b[2]) b[2] = x; if (y < b[1]) b[1] = y; if (y > b[3]) b[3] = y; } return [b[0] - 0.05, b[1] - 0.05, b[2] + 0.05, b[3] + 0.05]; };
+      const off = (a, b) => a[0] > b[2] || a[2] < b[0] || a[1] > b[3] || a[3] < b[1], all = box(0, P.length - 1), part = [];
+      for (let a = 0; a + 1 < P.length; a += 16) part.push(box(a, Math.min(P.length - 1, a + 16)));
       for (const L of lines) {
-        if (!CAR.has(L.cls) || L.bridge || L.tunnel) continue;
+        if (!CAR.has(L.cls) || L.bridge || L.tunnel || off(boxOf(L.pts), all)) continue;
         const Q = L.pts, pave = Math.max(0, ...(L.street || []).map((q) => (q.open ? 0 : q.w || 0)));
         for (let k = 0; k + 3 < Q.length; k += 2) {
           const ax = Q[k], az = Q[k + 1], ex = Q[k + 2] - ax, ez = Q[k + 3] - az, l = Math.hypot(ex, ez); if (l < 1e-3) continue;
+          const seg = [Math.min(ax, ax + ex), Math.min(az, az + ez), Math.max(ax, ax + ex), Math.max(az, az + ez)]; if (off(seg, all)) continue;
           for (let i = 0; i + 1 < P.length; i++) {
+            if (!(i & 15) && off(seg, part[i >> 4])) { i += 15; continue; }
             const p = P[i], fx = P[i + 1].x - p.x, fz = P[i + 1].z - p.z, m = Math.hypot(fx, fz), den = ex * fz - ez * fx; if (Math.abs(den) < 1e-6) continue;
             const v = ((p.x - ax) * fz - (p.z - az) * fx) / den, u = ((p.x - ax) * ez - (p.z - az) * ex) / den; if (v < 0 || v > 1 || u < 0 || u > 1) continue;
             const r = L.riseY, y = gnd(p.x + fx * u, p.z + fz * u) + (r ? r[k / 2] + (r[k / 2 + 1] - r[k / 2]) * v : 0);
