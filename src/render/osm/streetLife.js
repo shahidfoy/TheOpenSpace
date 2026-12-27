@@ -342,8 +342,24 @@ export class StreetLife {
         const right = Math.abs(d) < 1 ? this.lht : d > 0; // (in one point: they are where oncoming traffic belongs)
         if (right) hi = Math.min(hi, Math.max(0, d / 2)); else lo = Math.max(lo, Math.min(0, d / 2));
       }
-      S[v * 2] = Math.min(lo, hi - 3); S[v * 2 + 1] = Math.max(hi, lo + 3);
+      S[v * 2] = lo; S[v * 2 + 1] = hi;
     }
+    // (and inside the walls of a raised road as they are drawn: a slip road's lane beside a highway at another height is
+    // laid to the far side of its line, and its cars went along that line with their side in the wall. Over there by degrees)
+    if (r.edge && r.wall) {
+      for (let v = 0; v < n; v++) {
+        const hi = r.edge[v * 2], lo = r.edge[v * 2 + 1]; if (hi - lo < 2) continue;
+        if (r.wall[v * 2]) S[v * 2 + 1] = Math.min(S[v * 2 + 1], Math.max(hi, lo + 1.5));
+        if (r.wall[v * 2 + 1]) S[v * 2] = Math.max(S[v * 2], Math.min(lo, hi - 1.5));
+      }
+      const own = S.slice();
+      for (const d of [1, -1]) for (let v = d > 0 ? 1 : n - 2; v >= 0 && v < n; v += d) {
+        const l = Math.hypot(P[v * 2] - P[(v - d) * 2], P[v * 2 + 1] - P[(v - d) * 2 + 1]) * 0.12;
+        S[v * 2 + 1] = Math.min(S[v * 2 + 1], S[(v - d) * 2 + 1] + l); S[v * 2] = Math.max(S[v * 2], S[(v - d) * 2] - l);
+      }
+      for (let v = 0; v < n; v++) if (S[v * 2 + 1] - S[v * 2] < 2.6) { S[v * 2] = own[v * 2]; S[v * 2 + 1] = own[v * 2 + 1]; } // (the walls go over from one side to the other too fast for that: by those that stand here)
+    }
+    for (let v = 0; v < n; v++) { const lo = S[v * 2], hi = S[v * 2 + 1]; S[v * 2] = Math.min(lo, hi - 3); S[v * 2 + 1] = Math.max(hi, lo + 3); }
     r.keep = { ver: this.osm.roadVer, org: this.view.origin, S };
     return S;
   }
