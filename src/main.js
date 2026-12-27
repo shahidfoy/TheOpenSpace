@@ -67,6 +67,7 @@ async function boot() {
   const away = raw ? S.catchUp(state) : 0;
   progress(0.1, 'Working out where the planets are');
 
+  try { dropLoader.firstPaint(); } catch (e) { console.warn('first paint', e); } // (only to save time later: the game starts without it)
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -413,12 +414,11 @@ async function boot() {
     credits: () => app.hud.pMenu('credits').html,
     // the live scene only where there is power to spare; everywhere else the still is the menu's picture
     live: () => (app.quality === 'ultra' || app.quality === 'high') && (navigator.hardwareConcurrency || 8) > 4,
-    // the shaders of where you are about to be, made in the background
+    // the shaders of where you are about to be, made in the background: a few at a time, and no more of them once you pick a
+    // city instead (all eighty asked for at once, the city's own stood in line behind a room you were not going to)
     ready: () => {
-      const v = app.mode === 'ship' ? app.shipView : app.mode === 'surface' ? app.surfaceView : app.localView, was = renderer.getRenderTarget();
-      let done = null;
-      try { renderer.setRenderTarget(app.post.target || null); done = renderer.compileAsync(v.scene, v.camera); } catch (e) { console.warn('shaders ahead', e); } finally { renderer.setRenderTarget(was); }
-      return Promise.race([done, new Promise((r) => setTimeout(r, 15000))]);
+      const v = app.mode === 'ship' ? app.shipView : app.mode === 'surface' ? app.surfaceView : app.localView;
+      return app.shaders.ready(v.scene, v.camera, app.post.target || null, 15000, { few: 6, until: () => dropLoader.active, scene: v.scene });
     },
   });
   if (navigator.userActivation?.hasBeenActive) audio.start(); // (a key or a tap while this was still loading counts)
@@ -536,6 +536,7 @@ async function boot() {
       renderer.render(view.scene, view.camera);
     }
     if (!unseen) app.shaders.ahead(view.camera, app.post.target || null);
+    if (dropLoader.active) app.shaders.firstUse(view.camera, app.post.target || null);
     photo.capture(renderer.domElement);
     if (shotPr) { pr = shotPr; applySize(); }
     if (app.mode === 'map') labels.render(view.scene, view.camera);

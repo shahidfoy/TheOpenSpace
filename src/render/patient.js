@@ -21,11 +21,17 @@ import { sameText } from './chars/onePerson.js';
 const WAIT = new Error('a shader is not ready'); // (one for all, thrown and caught here: a new one each time costs a stack trace)
 const kindOf = (o) => (o.isBatchedMesh ? 'b' : o.isInstancedMesh ? (o.instanceColor ? 'ic' : 'i') : o.isSkinnedMesh ? 's' : 'm') + (o.morphTargetInfluences ? 'm' : '');
 const mapGet = Map.prototype.get;
+// MADE IS NOT DONE. The browser says a shader is there, but the graphics chip's own driver is still at work on it, and the
+// first thing drawn with it waits for the rest, with the whole game: one to two seconds for a shopfront's. Left alone for a
+// moment it is finished without anybody waiting. So while you play, a new one is first used this long after the browser had it (ms)
+// (not after it was begun: some take five seconds to be there at all)
+export const RIPE = 4000;
+const DUSK = 9000; // (and a shadow's: nobody sees one come a few seconds late, and it held the game up for two to five)
 
 export function patient(renderer, sending) {
   const props = renderer.properties, draw = renderer.renderBufferDirect, programs = renderer.info.programs;
   const P = {
-    on: true, missing: 0, begun: 0, frame: 0, live: new Set(), hero: null, loading: false,
+    on: true, missing: 0, need: 0, begun: 0, frame: 0, live: new Set(), hero: null, loading: false,
     spent: 0, budget: 4, left: new Set(), rank: 9, owed: 0,
   };
   let now = null, kind = 'm', shadow = false; // (what is being drawn at this moment, for the hooks below)
@@ -37,7 +43,9 @@ export function patient(renderer, sending) {
     if (p.done) return true;
     if (p.asked === P.frame) return false;
     p.asked = P.frame;
-    return (p.done = p.isReady());
+    if (!p.isReady()) return false;
+    p.had ||= performance.now();
+    return (p.done = P.loading || !P.live.size || performance.now() - p.had > (p.dusk ? DUSK : RIPE));
   };
   // every new program: whoever asks for its uniforms (which is what waits) while it isn't made yet is sent away
   // A SHADER IS KNOWN BY ITS TEXT: the browser keeps what it has made of one and has it back at once on your next visit. three
@@ -50,7 +58,7 @@ export function patient(renderer, sending) {
 
   programs.push = function (p) {
     const get = p.getUniforms;
-    p.kind = kind; P.begun++; unmade.add(p);
+    p.kind = kind; p.dusk = shadow; p.born = performance.now(); P.begun++; unmade.add(p);
     p.getUniforms = function () {
       if (now && !made(p)) throw WAIT;
       p.getUniforms = get;
@@ -241,15 +249,58 @@ export function patient(renderer, sending) {
 
   P.begin = (scene, { hero = null, loading = false, budget = loading ? 24 : 4 } = {}) => {
     P.frame++; P.scene = scene; P.hero = hero; P.loading = loading; P.budget = budget; P.spent = 0;
-    P.missing = P.left.size + (P.unsent > 0 ? 1 : 0); P.unsent = 0;
+    P.need = P.left.size; P.missing = P.need + (P.unsent > 0 ? 1 : 0); P.unsent = 0; // (need: without the shapes still being sent)
     for (const p of unmade) if (p.done || made(p)) unmade.delete(p);
     sending.making = !loading && unmade.size > 0;
     sending.frame(loading); sending.send(loading ? 32 << 20 : 3 << 20);
-    if (!loading) sending.idle();
+    if (!loading || P.closing) sending.idle(); // (closing: all is in, and the loading picture is about to go: dropLoader.js)
     // (while loading, what matters most is begun first: the rest of the queue waits its turn)
     P.rank = 9;
     for (const m of P.left) { const M = props.get(m); if (!M.currentProgram && M.rank < P.rank) P.rank = M.rank; }
     P.left.clear();
+  };
+
+  // USED ONCE, UNSEEN. And one made long ago can still have its last hand put to it when it is first drawn with: a kind of
+  // person nobody had met yet stopped the street for a second as they came round the corner. So behind the loading
+  // picture those you are sure to meet (`soon`) are drawn once, hidden or not, into the picture about to be cleared: one at a
+  // time while the card has nothing else to make and is up with its work, and whatever is left as the picture is about to go
+  // (P.closing). Not every one there is: that was as much work for the driver again as the whole city. P.unused: how many
+  // there are still
+  const SOON = new Set(['npc-vrm', 'wire-first', 'street-fight', 'sword-fx']);
+  const soon = (o) => { if ([].concat(o.material).some((m) => m.name.startsWith('veh-'))) return true; for (let q = o; q; q = q.parent) if (SOON.has(q.name)) return true; return false; };
+  let raw = null, sought = 0;
+  const stage = new THREE.Scene(); stage.matrixWorldAutoUpdate = false;
+  const fresh = (o) => { for (const m of [].concat(o.material)) for (const q of m?.userData.parts || [m]) { const p = q && props.get(q).currentProgram; if (p && !p.used && !p.tried && p.usedTimes > 0) return p; } return null; };
+  P.unused = 0;
+  P.firstUse = (camera, target) => {
+    if (!P.on || !P.loading || !P.scene || !P.live.has(P.scene)) { raw = null; return; }
+    const t = performance.now();
+    if (!P.closing && (unmade.size || sending.queue.length || sending.late > 150)) return;
+    if (!raw?.length) {
+      if (!P.closing && t - sought < 500) return;
+      sought = t;
+      const of = new Set(); raw = [];
+      P.scene.traverse((o) => { if (!(o.isMesh || o.isPoints || o.isSprite) || !o.material || o._live || !o.geometry || !soon(o)) return; const p = fresh(o); if (p && !of.has(p)) { of.add(p); raw.push(o); } });
+    }
+    const now = raw.filter((o) => { const p = fresh(o); return p && made(p); });
+    raw = raw.filter((o) => !now.includes(o) && fresh(o));
+    if (now.length) {
+      const lights = []; P.scene.traverseVisible((l) => { if (l.isLight) lights.push(l); });
+      const was = renderer.getRenderTarget(), auto = renderer.autoClear, S = renderer.shadowMap, sa = S.autoUpdate, sn = S.needsUpdate;
+      stage.fog = P.scene.fog; stage.environment = P.scene.environment; stage.environmentIntensity = P.scene.environmentIntensity;
+      renderer.autoClear = false; S.autoUpdate = S.needsUpdate = false; renderer.setRenderTarget(target);
+      for (let n = P.closing ? 99 : 1; n-- && now.length && performance.now() - t < 12;) {
+        const o = now.shift(), v = o.visible, c = o.frustumCulled, kids = o.children;
+        fresh(o).tried = true;
+        stage.children = [...lights, o]; o.visible = true; o.frustumCulled = false; o.children = [];
+        try { renderer.render(stage, camera); } catch (e) { console.warn('first use', o.name, e); }
+        o.visible = v; o.frustumCulled = c; o.children = kids;
+      }
+      stage.children = []; renderer.setRenderTarget(was); renderer.autoClear = auto; S.autoUpdate = sa; S.needsUpdate = sn;
+    }
+    // (one that is still being made is waited for a little, not for ever: some never are)
+    P.unused = now.length + raw.filter((o) => { const p = fresh(o); return p && t - p.born < 6000; }).length;
+    raw = now.concat(raw);
   };
 
   // begun ahead of being seen. Handed to three's own compile() a few at a time, as if they were a scene

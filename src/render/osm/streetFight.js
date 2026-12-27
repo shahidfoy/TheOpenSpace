@@ -99,9 +99,15 @@ export class StreetFight {
       m.visible = false; m.renderOrder = 21; this.group.add(m);
       return { m, t: 0, life: 0, size: 1 };
     });
+    // what a crew carries and wears over the face (chars/npcVrm.js gear), and a gunner's laser, are made as they turn
+    // up: these, never seen, have the shaders made with the street's, or the first bat drawn stopped the fight for five seconds
+    const speck = new THREE.BufferGeometry();
+    for (const k of ['position', 'normal']) speck.setAttribute(k, new THREE.BufferAttribute(new Float32Array(9), 3));
+    speck.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2));
     this.comic = new ComicFx(this.group); // the comic page's bursts and sound effects
     this.laserMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.15, 0.12), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
     this.laserGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2); // along +z, from the origin
+    for (const mat of [new THREE.MeshLambertMaterial(), new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), this.laserMat]) { const m = new THREE.Mesh(speck, mat); m.name = 'fight-first'; m.visible = false; this.group.add(m); }
   }
 
   get S() { return this.view.app.state; }
@@ -532,7 +538,8 @@ export class StreetFight {
     if (performance.now() - this.moodAt > 400) { this.moodK = 0; this.quietOff = 0; } // (you were away: up in the air, or aboard)
     this.moodAt = performance.now();
     const on = !!me && this.crews.some((c) => c.state === 'fight' && c.thugs.some((t) => t.alive && Math.hypot(t.pos.x - me.x, t.pos.z - me.z) < 20));
-    if (on && (this.primeT = (this.primeT || 0) - real) <= 0) { this.primeT = 1; this.prime(); }
+    // (behind the loading picture too: nobody waits for the squad's pictures there, and a fight would)
+    if ((on || (me && this.view.loading)) && (this.primeT = (this.primeT || 0) - real) <= 0) { this.primeT = 1; this.prime(); }
     this.moodK = THREE.MathUtils.clamp(this.moodK + (on ? real : -real) / 0.4, 0, 1);
     const key = this.view.look.key;
     if (!key) return;

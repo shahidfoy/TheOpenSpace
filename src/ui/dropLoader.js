@@ -22,10 +22,27 @@ import { TAN, reduced } from './motion.js';
 import { lean } from '../render/lean.js';
 import { scenesFor, sceneUrl } from './scenes.js';
 import './drop.css';
+import { studio } from '../render/art/portrait.js';
 
 const OPEN_S = 2.4; // the drop from orbit, before the picture
 const MIN_S = 5;    // the whole screen takes at least this long (even with everything cached)
 const SETTLE_S = 0.9; // the world runs this long under the curtain once it's all in
+// done, once this long has gone by (ms) and a dozen pictures of the page have gone out with it, however slowly they come
+const painted = (ms, done, each) => { const t = performance.now(); let n = 0; const f = () => { each?.(); if (++n < 14 || performance.now() - t < ms) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); };
+// the pieces of the fight's display (fightHud.js), whole but tiny, and all in the ground's own dark, so nothing shows. (Seen
+// through a small opening instead, the browser paints them with other shaders than it does in a fight)
+const L = 'will-change:transform;', T = 'font-size:5px;-webkit-text-stroke-width:1px;';
+const FIGHT = [
+  `<div class="fh-chain on" style="left:8px;top:8px;width:14px;height:14px"><i style="-webkit-mask:radial-gradient(circle,transparent 4px,#000 5px);mask:radial-gradient(circle,transparent 4px,#000 5px)"></i><b style="${T}">C</b></div>`,
+  '<div class="fh-lock-ret" style="left:2px;top:2px;width:10px;height:10px;transform:rotate(45deg)"></div>',
+  `<div class="fh-dmg big" style="${T}transform:translate(2.3px,4.6px)">12</div>`,
+  `<div class="fh-call gold" style="left:8px;top:8px"><b style="${T}padding:1px 3px;border-width:1px">B</b></div>`,
+  `<div class="fc-gash" style="${L}left:0;right:0;top:3px;height:9px"><i class="a"></i><i class="b"></i><i class="e cast" style="${L}"></i></div>`,
+  `<div class="fh-bar dazed" style="transform:translate(8.3px,9.6px);margin:0 0 0 -7px;width:14px"><i class="h"><i style="width:50%"></i></i><i class="d"><i style="width:50%"></i></i><em style="${T}top:-6px">B</em></div>`,
+  `<button class="fh-mem on" style="width:14px;height:14px"><i class="pic" style="inset:0 0 4px"></i></button>`,
+  `<div class="fh-shout" style="${T}position:absolute;left:0;top:0;padding:1px;border-width:1px">H</div>`,
+];
+const CALM_S = 6;   // and no longer than this for the graphics chip to catch up
 const HOLD_S = 25;  // after this, a PLAY NOW button
 const GIVE_S = 120; // after this, it lifts whatever is still loading
 const SKY_S = 0.7;   // the longest the opening waits for its ground
@@ -107,7 +124,7 @@ class DropLoader {
     this.mend();
     this.open = lean() || reduced() ? 0 : OPEN_S; // (a phone has better things to fetch)
     this.active = true;
-    this.t = 0; this.last = this.began = performance.now(); this.shown = 0; this.warm = 0; this.settle = 0; this.what = ''; this.partIs = null; this.whatT = 9;
+    this.t = 0; this.last = this.began = performance.now(); this.shown = 0; this.warm = 0; this.settle = 0; this.calmT = 0; this.shown2 = false; this.what = ''; this.partIs = null; this.whatT = 9;
     this.moves?.forEach((m) => m.cancel()); this.moves = [];
     // the picture, asked for now so that it is there when the cloud parts
     this.pics = scenesFor(drop.lat, drop.lon); this.pi = 0;
@@ -265,14 +282,22 @@ class DropLoader {
       // (nothing in view still waiting for its shader: patient.js. The curtain is never held for long by one that won't come)
       // (and the game's own display painted once over the picture, too faint to be seen: rehearse)
       this.under(true);
-      if (app.shaders.missing > 0 && (this.warm += real) < 25) { this.settle = 0; return; }
-      if ((this.settle += dt) >= SETTLE_S) this.lift();
+      // (a shape still on its way, most often a street across the city, is waited for only so long)
+      if ((app.shaders.need > 0 || (app.shaders.missing > 0 && this.warm < 1.5)) && (this.warm += real) < 25) { this.settle = 0; return; }
+      // THE CHIP HAS TO HAVE CAUGHT UP. All shaders made and all shapes in, its driver can still be seconds behind with them,
+      // and the street stood still for that as soon as it was there to be seen. So the time counts only while frames come and
+      // go as they should; and what else there is to send (uploads.js) goes now, not a second and a half after you land
+      (this.shaders = app.shaders).closing = true;
+      if (!this.shown2) { this.shown2 = true; this.specks(); this.peep(); }
+      const calm = real < 0.12 && app.sending.calm() && !app.shaders.unused && this.specked && !studio.sitting;
+      this.settle = calm ? this.settle + real : 0;
+      if (this.settle >= SETTLE_S || (this.calmT += real) > CALM_S) this.lift();
     }
   }
 
   lift() {
     if (!this.active) return;
-    this.active = false;
+    this.active = false; if (this.shaders) this.shaders.closing = false;
     this.under(false);
     const el = this.el;
     el.classList.add('out');
@@ -323,6 +348,47 @@ class DropLoader {
     this.faint = on; if (!on) this.shownUi = true; // (once is enough)
     for (const [k, v] of [['z-index', '9001'], ['opacity', '0.004'], ['pointer-events', 'none']]) if (on) ui.style.setProperty(k, v); else ui.style.removeProperty(k);
   }
+  // And once as the page opens, before the driver has a city's shaders to make: a new kind of thing asked of it after that
+  // waits behind all of them, up to three seconds. Under the start menu's picture as it will be (seen through, the browser
+  // uses other shaders for it), and over it, tilted, too faint to be seen, for the shaders that put the page together
+  firstPaint() {
+    this.dom();
+    const box = document.createElement('div');
+    box.setAttribute('aria-hidden', 'true'); box.style.cssText = 'position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden';
+    const torn = (to) => { if (!reduced()) for (const [h, s] of this.halves(innerWidth, innerHeight)) { h.style.transform = `translate(${s * 13}px, ${-s * 34}px) rotate(${s * 0.5}deg)`; to.appendChild(h); } };
+    torn(box);
+    this.specks(true);
+    const faint = document.createElement('div'); faint.style.cssText = 'position:fixed;inset:0;z-index:9001;opacity:0.004;pointer-events:none;overflow:hidden'; torn(faint);
+    document.body.prepend(box); document.body.append(faint);
+    painted(1500, () => { box.remove(); faint.remove(); });
+  }
+  // (What is wholly covered the browser may not paint at all, so two specks lie on top in the corner, dark on dark: a small
+  // sharp letter on a solid ground beside a slanted shape, and a picture drawn by the graphics chip as the game's own is.
+  // As the page opens, and again just before the loading picture goes: made already, they cost nothing, and if not, the wait
+  // is over before there is anything to see)
+  specks(page = false) {
+    const word = document.createElement('div'); word.innerHTML = 'a<i style="position:absolute;right:0;top:0;width:3px;height:3px;background:#131117;clip-path:polygon(0 0,100% 30%,40% 100%)"></i>';
+    word.style.cssText = 'position:fixed;left:0;bottom:0;z-index:9002;width:9px;height:9px;overflow:hidden;background:#121016;color:#131117;font:9px/9px sans-serif;pointer-events:none';
+    const cv = document.createElement('canvas'); cv.width = cv.height = 4; cv.style.cssText = 'position:fixed;left:9px;bottom:0;z-index:9002;width:4px;height:4px;background:#121016;pointer-events:none';
+    const gl = cv.getContext('webgl2', { alpha: true, antialias: false, depth: false }); // (see-through and on a ground of its own: only then is it put on the screen the way the game's is)
+    // (and a letter and a slant that change: what is painted over again is done by yet other shaders than what is new, and the
+    // first word of the game's own display to change stopped it for two seconds)
+    const more = document.createElement('div'); more.innerHTML = '<span>a</span><i style="position:absolute;right:0;top:0;width:5px;height:5px;background:#131117;clip-path:polygon(0 0,100% 30%,60% 60%,40% 100%)"></i>';
+    more.style.cssText = 'position:fixed;left:13px;bottom:0;z-index:9002;width:24px;height:12px;overflow:hidden;background:#121016;color:#131117;font:9px/9px sans-serif;pointer-events:none';
+    // (and what a street fight puts on the screen, piece by piece: the ring of the CHAIN prompt is a sweep of colour cut by a
+    // round mask, and making the shaders for it stopped a fight for six seconds.
+    // Only as the page opens, while the graphics chip has nothing else to do: just before the picture goes, it held that up)
+    const fight = document.createElement('div'); fight.setAttribute('aria-hidden', 'true');
+    fight.style.cssText = 'position:fixed;left:40px;bottom:2px;z-index:9002;width:144px;height:16px;pointer-events:none;' + ['orange', 'paper', 'ink', 'ink2', 'energy', 'health', 'c'].map((c) => `--${c}:#121016`).join(';');
+    fight.innerHTML = FIGHT.map((html, i) => `<div class="fight-hud on fighting" style="position:absolute;inset:auto;left:${i * 18}px;top:0;width:16px;height:16px">${html}</div>`).join('');
+    let n = 0;
+    const paint = () => {
+      if (++n % 4 === 0) { more.firstChild.textContent = 'abcd'[(n / 4) % 4]; more.lastChild.style.width = `${4 + (n / 4) % 2}px`; }
+      if (gl) { gl.clearColor(0.07, 0.063, 0.086, 1); gl.clear(gl.COLOR_BUFFER_BIT); } };
+    paint(); document.body.append(word, cv, more); if (page) document.body.append(fight);
+    this.specked = false;
+    painted(500, () => { this.specked = true; word.remove(); cv.remove(); more.remove(); fight.remove(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); }, paint);
+  }
   rehearse() {
     if (this.rehearsed || reduced()) return;
     this.rehearsed = true;
@@ -332,6 +398,22 @@ class DropLoader {
     for (const jp of ['', ' jp']) { const c = document.createElement('div'); c.className = `arrive${jp}`; c.innerHTML = '<div class="ar-n" data-t="A"><b>A</b><b>A</b></div><div class="ar-s"><b>A</b><span>12:00</span></div>'; box.appendChild(c); }
     this.el.appendChild(box);
     setTimeout(() => box.remove(), 900);
+    this.peep();
+  }
+  // THE TEAR ITSELF, through two openings of four pixels on its line: anything seen through is painted by other shaders than
+  // what is not, so the faint one above has only half of them made
+  peep() {
+    if (reduced() || !this.on) return;
+    const W = innerWidth, H = innerHeight, all = [];
+    for (const y of [H - 4, Math.round(H * 0.3)]) {
+      const w = document.createElement('div'), x = Math.round(W / 2 - (y - H / 2) * TAN) - 2, inn = document.createElement('div');
+      w.setAttribute('aria-hidden', 'true');
+      w.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:4px;height:4px;overflow:hidden;pointer-events:none;z-index:8`;
+      inn.style.cssText = `position:absolute;left:${-x}px;top:${-y}px;width:${W}px;height:${H}px`;
+      for (const [h] of this.halves(W, H)) { h.style.zIndex = 1; inn.appendChild(h); }
+      w.appendChild(inn); this.el.appendChild(w); all.push(w);
+    }
+    painted(300, () => all.forEach((w) => w.remove()));
   }
   mend() { this.el?.classList.remove('tear'); this.el?.querySelectorAll('.dl-half').forEach((h) => h.remove()); }
 

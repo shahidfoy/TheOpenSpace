@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RIPE } from '../patient.js';
 
 // PORTRAITS OF THE REAL CHARACTERS, for the dialogue pages, the squad's cards and the cut-ins. The model itself is put
 // into a pose with a face, drawn once in flat two-tone light with an ink line, cut out like a sticker (ink, then paper)
@@ -111,7 +112,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Color()
 const wait = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
 class Studio {
-  constructor() { this.app = null; this.cam = new THREE.PerspectiveCamera(20, 1, 0.05, 20); this.pics = new Map(); this.line = Promise.resolve(); this.rts = {}; }
+  constructor() { this.app = null; this.cam = new THREE.PerspectiveCamera(20, 1, 0.05, 20); this.pics = new Map(); this.line = Promise.resolve(); this.rts = {}; this.sitting = 0; }
   use(app) { this.app = app; }
   get small() { return this.app?.quality === 'mobile' || this.app?.quality === 'low'; }
 
@@ -136,7 +137,8 @@ class Studio {
   ask(key, make) {
     let p = this.pics.get(key);
     if (!p) {
-      p = this.line = this.line.catch(() => {}).then(async () => { await wait(); return make(); });
+      this.sitting++; // (how many are still to be taken: the loading picture waits for them, dropLoader.js)
+      p = this.line = this.line.catch(() => {}).then(async () => { await wait(); return make(); }).finally(() => { this.sitting--; });
       p.catch((e) => { console.warn('portrait failed', key, e); this.pics.delete(key); });
       this.pics.set(key, p);
     }
@@ -226,13 +228,15 @@ class Studio {
     const r = this.app.renderer;
     let done = null;
     this.borrow(ch, shot, hide, () => { const was = r.getRenderTarget(); r.setRenderTarget(rt); done = r.compileAsync(ch.root, this.cam); r.setRenderTarget(was); });
-    await done; ch.sat = true; await wait();
+    await done; ch.sat = true;
+    if (!this.app.earthView?.loading) await new Promise((ok) => setTimeout(ok, RIPE)); // (there, but not finished: patient.js. Used at once, they stopped a fight for six seconds)
+    await wait();
   }
   async read(rt, w, h) {
     const px = new Uint8Array(w * h * 4);
     await this.app.renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h, px);
     const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d'), im = g.createImageData(w, h), o = im.data;
+    const g = c.getContext('2d', { willReadFrequently: true }), im = g.createImageData(w, h), o = im.data;
     for (let y = 0; y < h; y++) for (let x = 0, i = (h - 1 - y) * w * 4, j = y * w * 4; x < w; x++, i += 4, j += 4) {
       const a = px[i + 3]; if (!a) continue;
       const k = a < 255 ? 255 / a : 1; // (the edge pixels come mixed with nothing)

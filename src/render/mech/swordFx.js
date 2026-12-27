@@ -11,6 +11,7 @@ const _d = new THREE.Object3D();
 
 export class SwordFx {
   constructor(scene) {
+    const before = scene.children.length;
     this.scene = scene;
     this.initCrescents();
     this.initSparks();
@@ -19,6 +20,7 @@ export class SwordFx {
     this.trail = this.makeTrail(0x5fdcff);
     this.visible = true;
     this.print = false; this.clock = 0;
+    for (const o of scene.children.slice(before)) o.name ||= 'sword-fx'; // (known by it: patient.js has each of them drawn once while the street loads)
   }
   setPrint(on) {
     if (this.print === on) return;

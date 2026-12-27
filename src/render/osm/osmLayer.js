@@ -254,6 +254,7 @@ export class OsmLayer {
     // the kerb kit (kerb stones, gutters, grates, rails): the gutter lies 8 mm over the road, so it's pulled forward
     this.kitMat = kerbMaterial(this.U, ramp);
     this.props = new StreetProps(this.U, ramp);
+    this.group.add(this.props.first);
     this.railCuts = new RailCuts(this);
     this.cuts = new RoadCuts(this); // the highways that run in a trench under the streets
     this.landmarks = new Landmarks(this, this.U, ramp);
@@ -593,7 +594,7 @@ export class OsmLayer {
     // (on a phone in every other frame: one step of it is more than the frame has to spare)
     // (and there the station under you comes before the streets of the next square)
     this.rail.first = lean() && !this.room && !!here && this.rail.job?.t === here && this.building?.t !== here;
-    if (!this.rail.first && (this.room || !this.rail.job || !this.rail.tick) && (this.room || !lean() || this.least > 4 || (this.phoneTurn = !this.phoneTurn))) this.runBuild(this.share(this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : Math.max(5, this.least)));
+    if (!this.rail.first && (this.room || !this.rail.job || !this.rail.tick) && (this.room || !lean() || this.least > 4 || (this.phoneTurn = !this.phoneTurn))) this.runBuild(this.share(this.view.app?.shaders.closing ? 12 : this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : Math.max(5, this.least)));
     this.buildMs += performance.now() - t0;
     if (lean()) this.mendEdges(want);
     let built = !!this.building;
@@ -614,12 +615,13 @@ export class OsmLayer {
       const ask = canBuild && !built && (t.state === 'ready' || t.hz < 0 || (t.hz < 14 && t.ring < 1.6) || (this.turn + t.x + t.y * 5) % 12 === 0);
       let hz = ask ? Infinity : -1;
       if (ask) for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
+      if (ask && this.since && performance.now() - this.since < 9000 && this.plateau.overlaps({ s: latOfRow(t.y + 1), n: latOfRow(t.y), w: lonOfCol(t.x), e: lonOfCol(t.x + 1) }, true)) continue; // (behind the loading picture, and not for ever)
       if (ask && (t.state === 'ready' || hz > t.hz) && hz >= Math.min(13, this.view.zc || 13)) {
         if (t.slim) { t.slim = false; t.state = 'new'; } // (its drawing data was let go: fetched again, the old mesh shown meanwhile)
         else { this.building = { t, data: t.data, run: this.buildSteps(t, hz) }; built = true; }
       }
       if (t.mesh && t.origin !== this.view.origin) this.place(t);
-      if (t.mesh && !t.slim && !t.cutWait && t.state === 'built' && t.hz >= 14) this.slim(t);
+      if (t.mesh && !t.slim && !t.cutWait && t.state === 'built' && t.hz >= 14 && !this.view.loading) this.slim(t); // (not behind the loading picture: one built again as its neighbours come in was fetched all over)
     }
     this.updateUrban(cx, cy);
     // drop meshes that left the ring; forget their data a while later

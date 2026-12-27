@@ -111,7 +111,8 @@ export function faceAtlas() {
   if (ATLAS) return ATLAS;
   if (typeof document === 'undefined') return null;
   const cv = [0, 1, 2, 3].map(() => { const c = document.createElement('canvas'); c.width = c.height = SIZE; return c; });
-  for (const c of cv) { const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, SIZE, SIZE); }
+  // (read back below: painted by the graphics chip, the page waited two to four seconds for it while the chip made shaders)
+  for (const c of cv) { const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#000'; g.fillRect(0, 0, SIZE, SIZE); }
   for (let v = 0; v < 4; v++) drawFace(cv, v);
   const px = cv.map((c) => c.getContext('2d').getImageData(0, 0, SIZE, SIZE).data);
   const d = new Uint8Array(SIZE * SIZE * 4);

@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.41.2] - 2026-12-27
+
+### Changed
+
+- A city's streets are there sooner: about ten seconds sooner in Shibuya.
+
+### Fixed
+
+- The street no longer stands still for one to several seconds as a city's loading picture tears open, as you set off in a car, or
+  as the first people, cars and wires come into view. What the graphics chip needs for them is made ready behind the loading
+  picture.
+- Street fights stop far less: the crew's gear, your squad's portraits and the fight's own display are made ready before one starts.
+
 ## [0.41.1] - 2026-12-27
 
 ### Fixed
@@ -1344,7 +1357,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.2...HEAD
+[0.41.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.1...v0.41.2
 [0.41.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.2...v0.41.0
 [0.40.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.1...v0.40.2

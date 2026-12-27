@@ -161,6 +161,12 @@ export class StreetProps {
     this.U = U;
     this.P = protos();
     this.mat = propMaterial(U, ramp, { vertexColors: true });
+    // (the wires' own: one mesh, not many copies of a piece, is another shader, and nobody asked for it before the first
+    // wires hung, seconds into the walk. `first`, never seen, has it made with all the others: patient.js)
+    this.tubeMat = propMaterial(U, ramp, { vertexColors: true });
+    const speck = new THREE.BufferGeometry();
+    for (const k of ['position', 'normal', 'color']) speck.setAttribute(k, new THREE.BufferAttribute(new Float32Array(9), 3));
+    this.first = new THREE.Mesh(speck, this.tubeMat); this.first.name = 'wire-first'; this.first.visible = false;
     this.headMat = propMaterial(U, ramp, { color: 0x9a968c, emissive: 0xffe2b0, emissiveIntensity: 0 }, 'osm-lamp');
     this.vendMat = propMaterial(U, ramp, { vertexColors: true, emissive: 0xd8ecff, emissiveIntensity: 0 }, 'osm-vend'); // the display lights up at night
     this.glowMat = glowMaterial(U, ramp);
@@ -593,7 +599,7 @@ export class StreetProps {
     tg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(tp.length).fill(0.012), 3));
     tg.setIndex(ti);
     gpuOnly(tg);
-    const m = cg.userData.tubes = new THREE.Mesh(tg, this.mat);
+    const m = cg.userData.tubes = new THREE.Mesh(tg, this.tubeMat);
     m.userData.small = true; // (drawn only near you, like the other small pieces)
     m.name = 'wire-tubes';
     cg.add(m);
