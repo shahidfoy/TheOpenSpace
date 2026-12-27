@@ -22,12 +22,26 @@ import { TAN, reduced } from './motion.js';
 import { lean } from '../render/lean.js';
 import { scenesFor, sceneUrl } from './scenes.js';
 import './drop.css';
+import { studio } from '../render/art/portrait.js';
 
 const OPEN_S = 2.4; // the drop from orbit, before the picture
 const MIN_S = 5;    // the whole screen takes at least this long (even with everything cached)
 const SETTLE_S = 0.9; // the world runs this long under the curtain once it's all in
 // done, once this long has gone by (ms) and a dozen pictures of the page have gone out with it, however slowly they come
-const painted = (ms, done, each) => { const t = performance.now(); let n = 0; const f = () => { each?.(); if (++n < 12 || performance.now() - t < ms) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); };
+const painted = (ms, done, each) => { const t = performance.now(); let n = 0; const f = () => { each?.(); if (++n < 14 || performance.now() - t < ms) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); };
+// the pieces of the fight's display (fightHud.js), whole but tiny, and all in the ground's own dark, so nothing shows. (Seen
+// through a small opening instead, the browser paints them with other shaders than it does in a fight)
+const L = 'will-change:transform;', T = 'font-size:5px;-webkit-text-stroke-width:1px;';
+const FIGHT = [
+  `<div class="fh-chain on" style="left:8px;top:8px;width:14px;height:14px"><i style="-webkit-mask:radial-gradient(circle,transparent 4px,#000 5px);mask:radial-gradient(circle,transparent 4px,#000 5px)"></i><b style="${T}">C</b></div>`,
+  '<div class="fh-lock-ret" style="left:2px;top:2px;width:10px;height:10px;transform:rotate(45deg)"></div>',
+  `<div class="fh-dmg big" style="${T}transform:translate(2.3px,4.6px)">12</div>`,
+  `<div class="fh-call gold" style="left:8px;top:8px"><b style="${T}padding:1px 3px;border-width:1px">B</b></div>`,
+  `<div class="fc-gash" style="${L}left:0;right:0;top:3px;height:9px"><i class="a"></i><i class="b"></i><i class="e cast" style="${L}"></i></div>`,
+  `<div class="fh-bar dazed" style="transform:translate(8.3px,9.6px);margin:0 0 0 -7px;width:14px"><i class="h"><i style="width:50%"></i></i><i class="d"><i style="width:50%"></i></i><em style="${T}top:-6px">B</em></div>`,
+  `<button class="fh-mem on" style="width:14px;height:14px"><i class="pic" style="inset:0 0 4px"></i></button>`,
+  `<div class="fh-shout" style="${T}position:absolute;left:0;top:0;padding:1px;border-width:1px">H</div>`,
+];
 const CALM_S = 6;   // and no longer than this for the graphics chip to catch up
 const HOLD_S = 25;  // after this, a PLAY NOW button
 const GIVE_S = 120; // after this, it lifts whatever is still loading
@@ -275,7 +289,7 @@ class DropLoader {
       // go as they should; and what else there is to send (uploads.js) goes now, not a second and a half after you land
       (this.shaders = app.shaders).closing = true;
       if (!this.shown2) { this.shown2 = true; this.specks(); this.peep(); }
-      const calm = real < 0.12 && app.sending.calm() && !app.shaders.unused && this.specked;
+      const calm = real < 0.12 && app.sending.calm() && !app.shaders.unused && this.specked && !studio.sitting;
       this.settle = calm ? this.settle + real : 0;
       if (this.settle >= SETTLE_S || (this.calmT += real) > CALM_S) this.lift();
     }
@@ -343,7 +357,7 @@ class DropLoader {
     box.setAttribute('aria-hidden', 'true'); box.style.cssText = 'position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden';
     const torn = (to) => { if (!reduced()) for (const [h, s] of this.halves(innerWidth, innerHeight)) { h.style.transform = `translate(${s * 13}px, ${-s * 34}px) rotate(${s * 0.5}deg)`; to.appendChild(h); } };
     torn(box);
-    this.specks();
+    this.specks(true);
     const faint = document.createElement('div'); faint.style.cssText = 'position:fixed;inset:0;z-index:9001;opacity:0.004;pointer-events:none;overflow:hidden'; torn(faint);
     document.body.prepend(box); document.body.append(faint);
     painted(1500, () => { box.remove(); faint.remove(); });
@@ -352,15 +366,28 @@ class DropLoader {
   // sharp letter on a solid ground beside a slanted shape, and a picture drawn by the graphics chip as the game's own is.
   // As the page opens, and again just before the loading picture goes: made already, they cost nothing, and if not, the wait
   // is over before there is anything to see)
-  specks() {
+  specks(page = false) {
     const word = document.createElement('div'); word.innerHTML = 'a<i style="position:absolute;right:0;top:0;width:3px;height:3px;background:#131117;clip-path:polygon(0 0,100% 30%,40% 100%)"></i>';
     word.style.cssText = 'position:fixed;left:0;bottom:0;z-index:9002;width:9px;height:9px;overflow:hidden;background:#121016;color:#131117;font:9px/9px sans-serif;pointer-events:none';
     const cv = document.createElement('canvas'); cv.width = cv.height = 4; cv.style.cssText = 'position:fixed;left:9px;bottom:0;z-index:9002;width:4px;height:4px;background:#121016;pointer-events:none';
     const gl = cv.getContext('webgl2', { alpha: true, antialias: false, depth: false }); // (see-through and on a ground of its own: only then is it put on the screen the way the game's is)
-    const paint = () => { if (gl) { gl.clearColor(0.07, 0.063, 0.086, 1); gl.clear(gl.COLOR_BUFFER_BIT); } };
-    paint(); document.body.append(word, cv);
+    // (and a letter and a slant that change: what is painted over again is done by yet other shaders than what is new, and the
+    // first word of the game's own display to change stopped it for two seconds)
+    const more = document.createElement('div'); more.innerHTML = '<span>a</span><i style="position:absolute;right:0;top:0;width:5px;height:5px;background:#131117;clip-path:polygon(0 0,100% 30%,60% 60%,40% 100%)"></i>';
+    more.style.cssText = 'position:fixed;left:13px;bottom:0;z-index:9002;width:24px;height:12px;overflow:hidden;background:#121016;color:#131117;font:9px/9px sans-serif;pointer-events:none';
+    // (and what a street fight puts on the screen, piece by piece: the ring of the CHAIN prompt is a sweep of colour cut by a
+    // round mask, and making the shaders for it stopped a fight for six seconds.
+    // Only as the page opens, while the graphics chip has nothing else to do: just before the picture goes, it held that up)
+    const fight = document.createElement('div'); fight.setAttribute('aria-hidden', 'true');
+    fight.style.cssText = 'position:fixed;left:40px;bottom:2px;z-index:9002;width:144px;height:16px;pointer-events:none;' + ['orange', 'paper', 'ink', 'ink2', 'energy', 'health', 'c'].map((c) => `--${c}:#121016`).join(';');
+    fight.innerHTML = FIGHT.map((html, i) => `<div class="fight-hud on fighting" style="position:absolute;inset:auto;left:${i * 18}px;top:0;width:16px;height:16px">${html}</div>`).join('');
+    let n = 0;
+    const paint = () => {
+      if (++n % 4 === 0) { more.firstChild.textContent = 'abcd'[(n / 4) % 4]; more.lastChild.style.width = `${4 + (n / 4) % 2}px`; }
+      if (gl) { gl.clearColor(0.07, 0.063, 0.086, 1); gl.clear(gl.COLOR_BUFFER_BIT); } };
+    paint(); document.body.append(word, cv, more); if (page) document.body.append(fight);
     this.specked = false;
-    painted(500, () => { this.specked = true; word.remove(); cv.remove(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); }, paint);
+    painted(500, () => { this.specked = true; word.remove(); cv.remove(); more.remove(); fight.remove(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); }, paint);
   }
   rehearse() {
     if (this.rehearsed || reduced()) return;

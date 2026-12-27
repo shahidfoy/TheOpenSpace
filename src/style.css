@@ -1417,7 +1417,9 @@ body.street {
 .ar-s { display: flex; gap: 6px; margin-top: 6px; font: 700 20px/1 var(--display); letter-spacing: 0.08em; animation: re-in 0.2s 0.12s var(--ease) both; }
 .ar-s > * { padding: 7px 14px; background: var(--ink); transform: skewX(var(--lean)); }
 .ar-s > b { color: var(--ink); background: var(--orange); font-weight: 700; }
-.arrive.out { opacity: 0; transform: translateX(-30px); transition: opacity var(--t-out), transform var(--t-out); }
+/* (each piece fades by itself: fading them as one takes the browser a shader it makes nowhere else, and it stopped the game for it) */
+.arrive.out { transform: translateX(-30px); transition: transform var(--t-out); }
+.arrive.out .ar-n b, .arrive.out .ar-s > * { opacity: 0 !important; transition: opacity var(--t-out); }
 @keyframes ar-a { 0% { transform: translate(-0.6em, 0.5em); opacity: 0; } 9% { opacity: 1; } 16%, 100% { transform: translate(-0.03em, 0.11em); } }
 @keyframes ar-b { 0% { transform: translate(0.6em, -0.5em); opacity: 0; } 9% { opacity: 1; } 16%, 100% { transform: translate(0.03em, -0.03em); } }
 @keyframes re-in { from { opacity: 0; transform: translateX(26px); } }

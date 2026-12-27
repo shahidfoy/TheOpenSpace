@@ -23,8 +23,10 @@ const kindOf = (o) => (o.isBatchedMesh ? 'b' : o.isInstancedMesh ? (o.instanceCo
 const mapGet = Map.prototype.get;
 // MADE IS NOT DONE. The browser says a shader is there, but the graphics chip's own driver is still at work on it, and the
 // first thing drawn with it waits for the rest, with the whole game: one to two seconds for a shopfront's. Left alone for a
-// moment it is finished without anybody waiting. So while you play, a new one is first used this long after it was begun (ms)
-const RIPE = 4000;
+// moment it is finished without anybody waiting. So while you play, a new one is first used this long after the browser had it (ms)
+// (not after it was begun: some take five seconds to be there at all)
+export const RIPE = 4000;
+const DUSK = 9000; // (and a shadow's: nobody sees one come a few seconds late, and it held the game up for two to five)
 
 export function patient(renderer, sending) {
   const props = renderer.properties, draw = renderer.renderBufferDirect, programs = renderer.info.programs;
@@ -41,7 +43,9 @@ export function patient(renderer, sending) {
     if (p.done) return true;
     if (p.asked === P.frame) return false;
     p.asked = P.frame;
-    return (p.done = p.isReady() && (P.loading || !P.live.size || performance.now() - p.born > RIPE));
+    if (!p.isReady()) return false;
+    p.had ||= performance.now();
+    return (p.done = P.loading || !P.live.size || performance.now() - p.had > (p.dusk ? DUSK : RIPE));
   };
   // every new program: whoever asks for its uniforms (which is what waits) while it isn't made yet is sent away
   // A SHADER IS KNOWN BY ITS TEXT: the browser keeps what it has made of one and has it back at once on your next visit. three
@@ -54,7 +58,7 @@ export function patient(renderer, sending) {
 
   programs.push = function (p) {
     const get = p.getUniforms;
-    p.kind = kind; p.born = performance.now(); P.begun++; unmade.add(p);
+    p.kind = kind; p.dusk = shadow; p.born = performance.now(); P.begun++; unmade.add(p);
     p.getUniforms = function () {
       if (now && !made(p)) throw WAIT;
       p.getUniforms = get;
@@ -262,7 +266,8 @@ export function patient(renderer, sending) {
   // time while the card has nothing else to make and is up with its work, and whatever is left as the picture is about to go
   // (P.closing). Not every one there is: that was as much work for the driver again as the whole city. P.unused: how many
   // there are still
-  const soon = (o) => { for (let q = o; q; q = q.parent) if (q.name === 'npc-vrm' || q.name === 'wire-first') return true; return false; };
+  const SOON = new Set(['npc-vrm', 'wire-first', 'street-fight', 'sword-fx']);
+  const soon = (o) => { if ([].concat(o.material).some((m) => m.name.startsWith('veh-'))) return true; for (let q = o; q; q = q.parent) if (SOON.has(q.name)) return true; return false; };
   let raw = null, sought = 0;
   const stage = new THREE.Scene(); stage.matrixWorldAutoUpdate = false;
   const fresh = (o) => { for (const m of [].concat(o.material)) for (const q of m?.userData.parts || [m]) { const p = q && props.get(q).currentProgram; if (p && !p.used && !p.tried && p.usedTimes > 0) return p; } return null; };
