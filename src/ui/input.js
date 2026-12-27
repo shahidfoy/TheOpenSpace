@@ -11,6 +11,7 @@ export function createInput(app) {
   const keys = {};
   const joy = { x: 0, y: 0, id: null };
   const held = { up: false, down: false, boost: false, mine: false };
+  const down = {};     // buttons pressed since the last sample: a quick tap can begin and end between two frames of a phone
   const look = { x: 0, y: 0 };
   let zoom = 1; // camera distance factor gathered from the wheel / pinch since the last sample
   let wheel = 0, wheelAt = 0;   // wheel notches since the last sample (the fighting views swap weapons with it)
@@ -127,7 +128,7 @@ export function createInput(app) {
   }
 
   function bindHold(el, name) {
-    const on = (e) => { e.preventDefault(); held[name] = true; el.classList.add('on'); el.setPointerCapture?.(e.pointerId); };
+    const on = (e) => { e.preventDefault(); held[name] = down[name] = true; el.classList.add('on'); el.setPointerCapture?.(e.pointerId); };
     const off = () => { held[name] = false; el.classList.remove('on'); };
     el.addEventListener('pointerdown', on);
     el.addEventListener('pointerup', off);
@@ -138,50 +139,51 @@ export function createInput(app) {
   function sample(dt) {
     const k = (c) => (keys[c] ? 1 : 0);
     const clamp = (v) => Math.max(-1, Math.min(1, v));
+    const now = { ...held }; for (const b in down) { now[b] ||= down[b]; down[b] = false; }
     out.move.x = clamp(joy.x + k('KeyD') - k('KeyA'));
     out.move.y = clamp(joy.y + k('KeyW') - k('KeyS'));
     // on foot in the cities, hold Alt to walk (the keys alone always run, as a stick pushed all the way)
     if ((keys.AltLeft || keys.AltRight) && app.mode === 'earth' && app.earthView?.walk?.active) { out.move.x *= 0.25; out.move.y *= 0.25; }
-    out.lift = clamp((held.up ? 1 : 0) - (held.down ? 1 : 0) + k('KeyR') + k('KeyE') - k('KeyF') - k('KeyQ'));
+    out.lift = clamp((now.up ? 1 : 0) - (now.down ? 1 : 0) + k('KeyR') + k('KeyE') - k('KeyF') - k('KeyQ'));
     out.lookX = look.x + (k('ArrowRight') - k('ArrowLeft')) * 320 * dt;
     out.lookY = look.y + (k('ArrowDown') - k('ArrowUp')) * 260 * dt;
     look.x = look.y = 0;
     out.zoom = zoom;
     zoom = 1;
-    out.mine = held.mine || !!keys.Space;
-    out.boost = held.boost || !!keys.ShiftLeft || !!keys.ShiftRight;
-    out.jump = held.up || !!keys.Space;
-    out.slashHold = held.mine;
+    out.mine = now.mine || !!keys.Space;
+    out.boost = now.boost || !!keys.ShiftLeft || !!keys.ShiftRight;
+    out.jump = now.up || !!keys.Space;
+    out.slashHold = now.mine;
     // primary held: J, the attack button, or the left mouse button held still (a drag steers the camera instead)
     let lmb = false;
     const nowT = performance.now();
     for (const d of drags.values()) if (d.mouse && d.button === 0 && d.still && nowT - d.t0 > 240) lmb = true;
-    out.attackHold = !!keys.KeyJ || held.mine || lmb;
+    out.attackHold = !!keys.KeyJ || now.mine || lmb;
     out.attack = taps.attack;
-    out.heavy = taps.heavy + (held.down && !prevDown ? 1 : 0);
-    out.spin = taps.spin + (held.arc && !prevArc ? 1 : 0);
+    out.heavy = taps.heavy + (now.down && !prevDown ? 1 : 0);
+    out.spin = taps.spin + (now.arc && !prevArc ? 1 : 0);
     // block: F, the BLOCK button, or the right mouse button held
     let rmb = false;
     for (const d of drags.values()) if (d.mouse && d.button === 2) rmb = true;
     if (mouse[2]) rmb = true;
     if (mouse[0]) out.attackHold = true;
     out.rmb = rmb;                                   // gun mode: look down the sights instead of blocking
-    out.guardBtn = !!held.guard;                     // (the thumb's button alone: with a scoped rifle out it is the scope)
-    out.guardKey = !!held.guard || !!keys.KeyF;
+    out.guardBtn = !!now.guard;                     // (the thumb's button alone: with a scoped rifle out it is the scope)
+    out.guardKey = !!now.guard || !!keys.KeyF;
     out.guard = out.guardKey || rmb;
     out.wheel = wheel; wheel = 0;
     out.heavyHold = false;
-    out.swap = taps.swap + (held.launch && !prevLaunch ? 1 : 0);
+    out.swap = taps.swap + (now.launch && !prevLaunch ? 1 : 0);
     out.rage = taps.rage;
-    out.dodge = taps.dodge + (held.dodge && !prevDodge ? 1 : 0);
+    out.dodge = taps.dodge + (now.dodge && !prevDodge ? 1 : 0);
     out.launch = taps.launch;
     out.lockSwitch = taps.lock;
     out.arena = taps.arena;
     out.squad = taps.squad; // (1-3: switch squad member; the HUD's portraits call EarthWalk.swapTo themselves)
-    prevDown = held.down;
-    prevArc = held.arc;
-    prevDodge = held.dodge;
-    prevLaunch = held.launch;
+    prevDown = now.down;
+    prevArc = now.arc;
+    prevDodge = now.dodge;
+    prevLaunch = now.launch;
     taps.attack = taps.heavy = taps.spin = taps.dodge = taps.launch = taps.lock = taps.arena = taps.swap = taps.rage = taps.squad = 0;
     return out;
   }
@@ -193,5 +195,5 @@ export function createInput(app) {
     mouse[0] = mouse[2] = false;
     if (!on && locked()) document.exitPointerLock?.();
   }
-  return { bindJoystick, bindHold, sample, setAim };
+  return { bindJoystick, bindHold, sample, setAim, zoomBy: (f) => { zoom *= f; } };
 }
