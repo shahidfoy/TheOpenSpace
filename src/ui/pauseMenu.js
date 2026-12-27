@@ -21,6 +21,7 @@ import { live as liveWx, compass } from '../render/liveWeather.js';
 import { studio } from '../render/art/portrait.js';
 import { audio } from '../audio/audio.js';
 import { radio } from '../audio/radio.js';
+import { score } from '../audio/score.js';
 import { photo } from './photoMode.js';
 import { haptic } from '../telegram.js';
 import { isTouch } from './tutorial.js';
@@ -215,7 +216,7 @@ export class PauseMenu {
     if (e.walk.ch) this.hold(e.walk.ch);
     else e.walk.loadChar().then((c) => { if (this.active && !this.leaving && !this.ch) { this.fall = 0; this.hold(c); } }).catch(() => {}); // (you came by car: he is fetched, and drops in when he is here)
   }
-  duck(k) { const A = audio; if (!A.ready || !A.bus) return; for (const [b, g] of [['engine', 0.8], ['sfx', 1], ['amb', 0.7]]) A.bus[b]?.gain.setTargetAtTime(g * k, A.ctx.currentTime, 0.05); }
+  duck(k) { const A = audio; if (!A.ready || !A.bus) return; for (const [b, g] of [['engine', 0.8], ['sfx', 1], ['amb', 0.36]]) A.bus[b]?.gain.setTargetAtTime(g * k, A.ctx.currentTime, 0.05); }
 
   close(then, instant = false) {
     if (!this.active) { then?.(); return; }
@@ -408,7 +409,7 @@ export class PauseMenu {
     const e = this.app.earthView, R = this.app.renderer;
     if (this.app.mode !== 'earth' || photo.active || !this.hud.street()) { this.finish(); return false; }
     this.t += dt; this.clock += dt;
-    radio.update(dt, { on: !!(e.drive.active && !e.drive.car?.spec?.pedal), context: null });
+    radio.update(dt, { on: !!(e.drive.active && !e.drive.car?.spec?.pedal), context: null }); score.update(dt);
     if (this.stale) { this.stale = false; if (!this.panel) { this.fill(); this.layout(); this.pick(this.sel); } else this.hud.dirty = true; }
     if (this.panel && this.hud.dirty) this.hud.renderSheet();
     if (!this.shot) { this.capture(false); this.nameplate(); this.shot = true; this.by = this.app.post.composer; this.t = 0; } else if (this.fresh) { this.fresh = false; this.capture(true); this.t = 0; }

@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-27
+
+### Added
+
+- A soundtrack. A piano theme by the sea on the title screen, songs for the street by day and by night, for Eden, for orbit and
+  for the training sim, with quiet stretches of city between them. A fight breaks in with its own music and a beaten crew gets
+  a fanfare; then your song carries on where it was.
+- Sounds for everything that had none: sword and scythe swings, pistol and rifle, blocks and parries, dashes, jumps, footsteps,
+  awakenings, ultimates, reloading, the scope, and every button.
+- Volumes for music and for sounds, in Settings.
+
+### Changed
+
+- The car radio has four new stations with proper songs: TIDELINE (piano and strings), GARAGE 77 (punk rock), LANTERN (indie)
+  and NIGHT FERRY (saxophone).
+- Every old sound is new: engines, tyres, crashes, rain, wind, the sea, crowds, sirens, trains and people's yelps.
+- The game goes silent while another browser tab is in front.
+
 ## [0.36.0] - 2026-12-27
 
 ### Added
@@ -1192,7 +1210,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.33.0...v0.34.0

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audio } from '../../audio/audio.js';
 import { loadKatanaPack, loadPack, retargetPack, layerClip, rmAt } from './katanaPack.js';
 import { makeWarp, clipTime, clipRate } from '../mech/mechSkin.js';
 import { Beam } from '../mech/swordFx.js';
@@ -664,6 +665,7 @@ export class HumanSword {
     const w = this.kit.swap(to);
     if (this.act?.kind === 'guard') this.end(P);
     this.drawnT = 3; this.combo = 0;
+    audio.play(w === 'gun' ? 'gunUp' : 'draw', { vol: 0.8, gap: 0.15 });
     this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 1.0), 6, { speed: 3, life: 0.25, width: 0.02, grav: 0, color: w === 'gun' ? 0xffb080 : this.pale });
   }
 
@@ -689,6 +691,7 @@ export class HumanSword {
     const col = K.raging ? RAGE_COLOR : this.cls.glow;
     this.bullets.fire(muzzle, res.end, { kind: res.kind, n: res.n, color: col, speed: 420 });
     this.beam.set(muzzle, res.end, 0.035, 1, 1); this.beamT = 0.35;
+    audio.play('rifle', { vol: scoped ? 1 : 0.85 });
     if (!scoped) this.fx.sparksAt(muzzle, 10, { dir: d, spread: 0.6, speed: 9, life: 0.14, width: 0.03, grav: 0, color: col });
     this.gun.userData.fire();
     this.recoil = 1; if (!scoped) this.aimK = Math.max(this.aimK, 0.6);
@@ -730,6 +733,7 @@ export class HumanSword {
     const muzzle = this.held === 'gunfps' || this.aimK > 0.8 ? this.gun.localToWorld(_b.copy(this.gun.userData.muzzle)).clone() : origin;
     for (const sh of res.shots) this.bullets.fire(muzzle, sh.to, { kind: sh.kind, n: sh.n, color: K.raging ? RAGE_COLOR : 0x39d8ff });
     this.fx.sparksAt(muzzle, wide ? 14 : 4, { dir: d, spread: 0.5, speed: 7, life: 0.1, width: 0.025, grav: 0, color: 0x7fdcff });
+    audio.play(wide ? 'fan' : 'pistol', { vol: wide ? 1 : 0.75 });
     this.gun.userData.fire();
     this.recoil = wide ? 1 : 0.7; this.aimK = Math.max(this.aimK, 0.55);
     this.shake = Math.max(this.shake, wide ? 0.4 : 0.12);
@@ -742,6 +746,7 @@ export class HumanSword {
   toggleRage(P) {
     if (this.arts) return this.arts.breath(P);
     const on = this.kit.toggleStance();
+    audio.play(on ? 'awaken' : 'breathOut', { vary: 0 });
     this.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), on ? 3.2 : 1.6, { life: on ? 0.5 : 0.35, color: RAGE_COLOR });
     if (!on) return;
     this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 0.9), 30, { speed: 7, dir: UP, spread: 1.6, life: 0.6, width: 0.03, grav: -2, color: RAGE_COLOR });
@@ -751,6 +756,8 @@ export class HumanSword {
   }
   // blade, trail and aura follow the frenzy
   updateLook(dt, P) {
+    const R = this.kit.reload > 0; if (R && !this.reloading && this.kit.gun) audio.play('reload', { vol: 0.8 }); this.reloading = R;
+    this.steps(dt, P);
     const rage = this.kit.raging;
     if (rage !== this.rageLook) {
       this.rageLook = rage;
@@ -763,6 +770,13 @@ export class HumanSword {
       const a = Math.random() * Math.PI * 2;
       this.fx.sparksAt(_a.set(P.pos.x + Math.cos(a) * 0.4, P.pos.y + 0.1 + Math.random() * 1.2, P.pos.z + Math.sin(a) * 0.4), 1, { speed: 2.2, dir: UP, spread: 0.3, life: 0.45, width: 0.02, grav: -1.5, color: RAGE_COLOR });
     }
+  }
+  // feet on the ground: a step for every stride
+  steps(dt, P) {
+    const v = Math.hypot(P.vel.x, P.vel.z);
+    if (this.act || !(P.grounded || P.state === 'wallrun') || v < 0.6) { this.strideK = 0.6; return; }
+    this.strideK = (this.strideK || 0) + (v * dt) / (v < 2.3 ? 0.78 : v < 7.4 ? 1.35 : 1.75);
+    if (this.strideK >= 1) { this.strideK -= 1; audio.play('step', { vol: 0.5 + Math.min(1, v / 8) * 0.6, vary: 0.1, pan: (this.foot = -(this.foot || 1)) * 0.08 }); }
   }
   slashColor(big) { return this.kit.raging ? (big ? 0xff9a8a : 0xff5a5a) : this.kit.scope ? (big ? 0xffd0e8 : 0xff8cc6) : (big ? 0xd8f0ff : 0xbfe6ff); }
 
@@ -844,6 +858,7 @@ export class HumanSword {
     this.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), opts.ult ? 3.4 : 2.2, { life: 0.35, color: col });
     this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 0.6), opts.ult ? 30 : 14, { speed: 7, dir: d.clone().negate(), spread: 0.8, floor: P.pos.y, color: col, width: 0.03, grav: 0 });
     if (opts.ult) this.flashCb?.('#ff2a3a', 0.22);
+    audio.play(opts.ult ? 'ult' : 'dash');
     this.punchCb?.(opts.ult ? 0.9 : 0.4);
     this.drawnT = 3;
     P.action = this;
@@ -882,6 +897,7 @@ export class HumanSword {
       for (let i = 0; i < (done ? 8 : 3); i++) {
         _c.copy(Z.a).lerp(Z.b, Math.random());
         _c.x += (Math.random() - 0.5) * ULT_W * 0.5; _c.z += (Math.random() - 0.5) * ULT_W * 0.5; _c.y += 0.6 + Math.random() * 1.4;
+        audio.play('slash', { vol: 0.55, gap: 0.07, vary: 0.2 });
         const b = Math.random() * Math.PI * 2, tilt = (Math.random() - 0.5) * 2.2;
         _U.set(Math.cos(b), 0, Math.sin(b));
         _V.set(-Math.sin(b) * Math.sin(tilt), Math.cos(tilt), Math.cos(b) * Math.sin(tilt));
@@ -897,7 +913,7 @@ export class HumanSword {
     }
     if (done) {
       this.fx.sparksAt(_a.copy(Z.a).lerp(Z.b, 0.5).setY(Z.a.y + 0.6), 40, { speed: 12, dir: UP, spread: 1.6, color: RAGE_COLOR, width: 0.035, floor: Z.a.y });
-      this.flashCb?.('#ffffff', 0.25); this.punchCb?.(1);
+      this.flashCb?.('#ffffff', 0.25); this.punchCb?.(1); audio.play('ultEnd');
       this.shake = Math.max(this.shake, 0.6);
       this.zone = null; this.lane.visible = false;
     }
@@ -910,7 +926,8 @@ export class HumanSword {
     const dx = from.x - P.pos.x, dz = from.z - P.pos.z, d = Math.hypot(dx, dz) || 1;
     const facing = (dx * Math.sin(P.yaw) + dz * Math.cos(P.yaw)) / d;
     if (this.act?.kind === 'guard' && facing > 0.1) {
-      this.kit.blocked();
+      this.kit.blocked(); this.blockedAt = this.now;
+      audio.play(this.t < 0.28 ? 'parry' : 'block', { gap: 0.1 });
       P.vel.x -= dx / d * 2.5; P.vel.z -= dz / d * 2.5;
       this.shake = Math.max(this.shake, 0.18);
       return 'block';
@@ -921,6 +938,7 @@ export class HumanSword {
     this.kit.mark('struck');
     this.ch.play(Math.random() < 0.5 ? 'k_hit' : 'k_hit2', { fade: 0.05, time: 0.05, speed: 1.5, restart: true });
     P.vel.x = -dx / d * 5.5; P.vel.z = -dz / d * 5.5;
+    audio.play('hurt', { gap: 0.2 });
     this.flashCb?.('#ff3a2a', 0.22);
     this.shake = Math.max(this.shake, 0.32);
     this.drawnT = 3;
@@ -932,7 +950,7 @@ export class HumanSword {
   startGuard(P) {
     if (this.kit.gun) this.swap(P, 'sword');
     this.act = { kind: 'guard' }; this.t = 0;
-    this.kit.mark('block');
+    this.kit.mark('block'); audio.play('guard');
     this.ch.play('k_block', { fade: 0.12, time: 0.6, speed: 0, restart: true });
     this.drawnT = 3;
     P.action = this;
@@ -1062,7 +1080,7 @@ export class HumanSword {
       this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 0.2), 26, { speed: 9, dir: UP, spread: 1.4, floor: P.pos.y, color: 0xcfe9ff, width: 0.03 });
       for (const t of targets) if (t.alive && t.pos.distanceTo(P.pos) < 3.4 + t.radius && !this.hits.has(t)) { this.hits.add(t); this.hit(t, mv, P); }
       this.shake = Math.max(this.shake, 0.5);
-      this.punchCb?.(0.6);
+      this.punchCb?.(0.6); audio.play('hitBig', { gap: 0.05, rate: 0.85 });
       this.t = Math.max(this.t, tw + ts);
     }
     if (mv.launch && this.t >= tw + ts) { this.end(P); P.grounded = false; P.state = 'air'; return; }
@@ -1100,6 +1118,7 @@ export class HumanSword {
     if (mv.gun) { K.mark('gunHit'); this.onGunHit?.(!t.alive); }
     if (mv.finisher && !mv.zone) K.mark('finisher');
     const big = mv.heavy || mv.finisher;
+    audio.play(big ? 'hitBig' : 'hit', { vol: mv.light ? 0.45 : big ? 0.95 : 0.8, gap: 0.045 });
     const col = K.raging || mv.zone || mv.wound ? 0xff6a5a : 0xffe2a8;
     if (mv.light) this.fx.sparksAt(p, 6, { color: col, speed: 7, life: 0.3, width: 0.03, grav: 6, floor: t.pos.y });
     else {
@@ -1125,6 +1144,7 @@ export class HumanSword {
       _U.set(a.u[0], a.u[1], a.u[2]).transformDirection(m);
       _V.set(a.v[0], a.v[1], a.v[2]).transformDirection(m);
       const big = mv.heavy || mv.finisher;
+      audio.play(this.kit.scope ? 'scythe' : big ? 'slashBig' : 'slash', { vol: big ? 1 : 0.8, rate: this.kit.raging ? 1.12 : 1, gap: 0.05 });
       const ang = clamp(a.a1, -Math.PI * 2 + 0.01, Math.PI * 2 - 0.01);
       this.fx.crescent(_c, _U, _V, 0, ang, Math.max(0.05, a.dur), { radius: (a.r + 0.2) * (big ? 1.15 : 1.05), innerFrac: 0.55, life: big ? 0.3 : 0.2, color: this.slashColor(big) });
     }

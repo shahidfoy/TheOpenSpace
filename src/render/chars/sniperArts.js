@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audio } from '../../audio/audio.js';
 import { Beam } from '../mech/swordFx.js';
 import { wound } from './bladeKit.js';
 
@@ -53,11 +54,11 @@ export class SniperArts {
   breath(P) {
     const S = this.S, K = S.kit, on = K.toggleStance();
     this.walkT = 0; this.weak.clear();
-    if (on) { S.hold('gun'); S.drawnT = 3; S.flashCb?.('#ff4fa8', 0.12); }
+    if (on) { audio.play('breathIn', { vary: 0 }); this.beatT = 1.2; S.hold('gun'); S.drawnT = 3; S.flashCb?.('#ff4fa8', 0.12); }
     S.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), on ? 2.6 : 1.4, { life: on ? 0.6 : 0.3, color: S.cls.glow });
     return on;
   }
-  lose() { if (this.S.kit.stance) this.S.kit.leaveStance(); this.weak.clear(); }
+  lose() { if (this.S.kit.stance) { this.S.kit.leaveStance(); audio.play('breathOut', { gap: 0.3 }); } this.weak.clear(); }
   // where a foe's weak point is now
   spotOf(t, out) { return out.set(t.pos.x, t.pos.y + (t.height || 1.8) * SPOTS[this.weak.get(t)], t.pos.z); }
   // does a shot from `o` along `d` find it? (on the body at the height it passes: the body is a post to a bullet)
@@ -74,6 +75,7 @@ export class SniperArts {
     if (!any) return this.lose();
     for (const t of found) {
       K.mark('weakHit'); K.meter = Math.min(1, K.meter + BREATH.back); K.fireCd *= 0.5;
+      audio.play('weak', { gap: 0.05 });
       const was = this.weak.get(t); this.weak.set(t, (was + 1 + (Math.random() * 2 | 0)) % SPOTS.length); // (it moves on)
     }
   }
@@ -82,14 +84,15 @@ export class SniperArts {
   begin(P) {
     const S = this.S, K = S.kit;
     if (!K.gun) S.swap(P, 'gun');
+    audio.play('call', { vary: 0 });
     this.marks = []; this.t = 0; K.aiming = true; K.marks = 0;
     S.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), 3, { life: 0.5, color: S.cls.glow });
   }
   // given up: nothing is spent
-  cancel() { this.marks = null; this.S.kit.aiming = false; this.S.kit.marks = 0; }
+  cancel(fired = false) { if (this.marks && !fired) audio.play('uiBack', { gap: 0.2 }); this.marks = null; this.S.kit.aiming = false; this.S.kit.marks = 0; }
   fire(P) {
     const S = this.S, m = this.marks.filter((t) => t.alive);
-    this.cancel();
+    this.cancel(m.length > 0);
     if (!m.length) return;
     S.kit.useUlt(); S.kit.fireCd = 0.6;                                          // (the press that confirms is no shot)
     this.shots = m.map((t, i) => ({ t, at: t.pos, wait: 0.25 + i * LINE.gap, life: 0, hit: false, beam: this.beams[i] }));
@@ -104,6 +107,7 @@ export class SniperArts {
       this.walkT = scoped && Math.hypot(P.vel.x, P.vel.z) > 0.8 ? this.walkT + dt : 0;
       if (this.walkT > BREATH.walk || K.meter <= 0) this.lose();
     }
+    if (K.stance && scoped && (this.beatT = (this.beatT || 0) - dt) <= 0) { this.beatT = 0.95; audio.play('heart', { vol: 0.8, vary: 0 }); }
     const slow = this.marks ? LINE.calm : K.stance && scoped ? BREATH.calm : 1;
     this.calm += (slow - this.calm) * Math.min(1, dt * 9);
     if (Math.abs(this.calm - slow) < 0.01) this.calm = slow;
@@ -142,7 +146,7 @@ export class SniperArts {
       _b.copy(t.pos); _b.y += (t.height || 1.8) * 0.6;
       const k = _a.subVectors(_b, A.o).dot(A.d);
       if (k < 1 || _a.addScaledVector(A.d, -k).length() > (A.fps ? 0.5 + k * 0.006 : 0.7 + k * 0.03) || !this.sees(A, _b)) continue;
-      this.marks.push(t); K.mark('marked'); this.S.onGunHit?.(false);
+      this.marks.push(t); K.mark('marked'); audio.play('marked', { vary: 0, rate: 1 + this.marks.length * 0.06, gap: 0 }); this.S.onGunHit?.(false);
     }
     K.marks = this.marks.length;
     if (this.t > LINE.time) { if (this.marks.length) this.fire(P); else this.cancel(); }
@@ -163,6 +167,7 @@ export class SniperArts {
     const S = this.S;
     for (const s of this.shots) {
       if ((s.wait -= dt) > 0) continue;
+      if (!s.life) audio.play('orbit', { vol: 0.9, gap: 0 });                   // (its fall lasts as long as the warning)
       s.life += dt;
       const foot = _b.copy(s.at), sky = _a.copy(foot).addScaledVector(UP, LINE.sky); sky.x += 14; sky.z += 9;
       if (s.life < LINE.warn) { s.beam.set(sky, foot, 0.03 + 0.05 * (s.life / LINE.warn), 0.55, 0); continue; } // the line it will come down

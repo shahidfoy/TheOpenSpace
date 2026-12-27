@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audio } from '../../audio/audio.js';
 import { S } from './mechRig.js';
 import { MechBody, thrustFor } from './mechBody.js';
 import {
@@ -451,6 +452,7 @@ export class MechPilot {
       if (this.state === 'dodge' && this.moveE < 0.14) { this.slowmo = Math.max(this.slowmo, 0.5); ctx.onPerfect?.('dodge'); }
       return 'dodge';
     }
+    audio.play(this.guarding && !hit.unblockable ? 'block' : 'hurt', { rate: 0.8, gap: 0.15 });
     const dx = hit.from.x - this.pos.x, dz = hit.from.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
     const f = this.forward(_v);
     const facing = (dx * f.x + dz * f.z) / d;
@@ -659,6 +661,7 @@ export class MechPilot {
       _V.set(a.v[0], a.v[1], a.v[2]).transformDirection(m);
       const big = mv.heavy || mv.finisher || mv.launch;
       const ang = clamp(a.a1, -Math.PI * 2 + 0.01, Math.PI * 2 - 0.01);
+      audio.play(big ? 'slashBig' : 'slash', { rate: 0.72, gap: 0.05 });
       this.fx.crescent(_C, _U, _V, 0, ang, Math.max(0.05, a.dur), { radius: (a.r * B.k + 0.6) * (big ? 1.2 : 1.05), innerFrac: 0.5, life: big ? 0.32 : 0.22, color: this.skin.slashColor });
     }
   }
@@ -709,6 +712,7 @@ export class MechPilot {
       this.slashed = true;
       this.arcFrame(_C, _U, _V);
       const big = mv.heavy || mv.finisher || mv.launch;
+      audio.play(big ? 'slashBig' : 'slash', { rate: 0.72, gap: 0.05 });
       this.fx.crescent(_C, _U, _V, mv.a0, mv.a1, ts * 1.1, { radius: 1.75 * S * (big ? 1.2 : 1), innerFrac: 0.42, life: big ? 0.32 : 0.22 });
       if (mv.launch) this.fx.sparksAt(_v.copy(this.pos).setY(this.pos.y + 0.3), 16, { color: 0x9fe8ff, speed: 12, dir: UP, spread: 0.5, life: 0.4, floor: this.pos.y });
     }
@@ -764,6 +768,7 @@ export class MechPilot {
     const gun = this.skin?.gun, muzzle = gun && (this.skin.fps || this.aimK > 0.8) ? this.skin.muzzle(new THREE.Vector3()) : origin;
     for (const sh of res.shots) this.bullets.fire(muzzle, sh.to, { kind: sh.kind, n: sh.n, color: K.raging ? RAGE_COLOR : 0x39d8ff, speed: 150 });
     this.fx.sparksAt(origin, wide ? 18 : 10, { dir: d, spread: 0.5, speed: 26, life: 0.14, width: 0.08, grav: 0, color: 0x7fdcff });
+    audio.play(wide ? 'fan' : 'pistol', { rate: 0.7 });
     this.skin?.gun?.userData.fire();
     this.recoil = wide ? 1 : 0.7; this.aimK = Math.max(this.aimK || 0, 0.55);
     this.body.recoil(0, 0.4, wide ? 0.7 : 0.15);
@@ -775,6 +780,7 @@ export class MechPilot {
 
   // ---------------- Bloodline Awakening ----------------
   toggleRage() {
+    audio.play('awaken', { rate: 0.85, vary: 0, gap: 0.3 });
     const K = this.kit, on = K.toggleStance();
     if (on) this.skin?.setWeapon('sword');
     this.fx.ring(_v.copy(this.pos).setY(this.pos.y + 0.3), (on ? 3.4 : 1.8) * S, { life: on ? 0.5 : 0.35, color: RAGE_COLOR });
@@ -914,6 +920,7 @@ export class MechPilot {
 
   // every hit goes through here: the frenzy and a wound scale it, the frenzy steals life, and it charges the ultimate
   hit(t, mv0, ctx) {
+    audio.play(mv0.light ? 'hit' : 'hitBig', { rate: 0.75, vol: mv0.light ? 0.5 : 1, gap: 0.05 });
     const K = this.kit, dmg = mv0.dmg * K.dmg * woundMul(t, this.time);
     const mv = { ...mv0, dmg };
     const p = _v.copy(t.pos); p.y += t.height ? t.height * 0.6 : t.radius * 0.6;

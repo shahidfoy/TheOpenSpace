@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { audio } from './audio/audio.js';
 import { radio } from './audio/radio.js';
+import { score } from './audio/score.js';
 import { photo } from './ui/photoMode.js';
 import { title } from './ui/titleScreen.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -548,13 +549,17 @@ async function boot() {
     const near = onStreet && ev.life?.peds ? ev.life.peds.reduce((n, p) => n + (p.pos && p.pos.distanceToSquared(ev.camera.position) < 900 ? 1 : 0), 0) : 0;
     audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, Math.min(1, near / 14), earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0, dt);
     audio.sea.set(earthOn ? ev.water.near.sea : 0, ev.water.beat());
-    radio.update(dt, { on: title.active || (earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal), context: radioContext });
+    const driving = !title.active && earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal;
+    radio.update(dt, { on: driving, context: radioContext });
+    // the soundtrack, wherever the radio is not
+    score.update(dt, { place: title.active ? 'title' : driving ? null : app.mode === 'ship' ? (app.shipView.area === app.shipView.sim ? 'sim' : 'eden') : onStreet ? 'street' : 'space',
+      night: onStreet && ev.osm.U.uNight.value > 0.5, fighting: onStreet && !!ev.fight?.info?.fighting });
     { const ms = performance.now() - began; perf.busy += ms; app.work = (app.work ?? ms) * 0.9 + Math.max(0, ms - (app.mode === 'earth' ? app.earthView.osm.buildMs || 0 : 0)) * 0.1; } // (the frame's own work, without what was built for the city)
     if (!unseen) adapt(dt);
   }
   requestAnimationFrame(frame);
   photo.cv = renderer.domElement;
-  app.photo = photo; app.title = title; app.loader = dropLoader; app.renderer = renderer; // (for tests and profiling)
+  app.photo = photo; app.title = title; app.loader = dropLoader; app.renderer = renderer; app.sound = { audio, score, radio }; // (for tests and profiling)
   window.__app = app;
   // for the DJ: the city, the live weather and the local time where you're driving
   function radioContext() {
