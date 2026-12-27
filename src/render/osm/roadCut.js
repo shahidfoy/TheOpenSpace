@@ -183,8 +183,11 @@ export class RoadCuts {
   // A slip road that lies level on a road of the plan's goes with it, and eases back to its own height along its way.
   // (Left where it was, one beside the cutting's west end lay 4 m over the highway it had joined, with no surface of
   // its own there: a hole, and cars fell through)
-  follow(t, rd, pos, S, laid) {
-    const set = laid.filter(([, m, Y, W, O]) => { for (let i = 0; i < m; i++) if (W[i] > 0.3 && Math.abs(Y[i] - O[i]) > 0.3) return true; return false; });
+  // (all: the same anywhere, for one whose own lane has not begun yet and which had already climbed up to 2 m off the
+  // highway that carries it: cars stayed down on that one and never came on to it)
+  follow(t, rd, pos, S, laid, all = false) {
+    const Yg = (L) => Float32Array.from(L.riseY, (r, i) => r + this.layer.ground(t.x, t.y, L.pts[i * 2] / S, L.pts[i * 2 + 1] / S));
+    const set = all ? rd.lines.filter((L) => !L.dead && /^(motorway|trunk)/.test(L.cls) && L.riseY && !L.link && L.edge && L.riseY.some((r) => r > 1)).map((L) => { const Y = Yg(L); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < L.pts.length; i += 2) { x0 = Math.min(x0, L.pts[i]); x1 = Math.max(x1, L.pts[i]); z0 = Math.min(z0, L.pts[i + 1]); z1 = Math.max(z1, L.pts[i + 1]); } return [L.pts, L.pts.length / 2, Y, null, Y, L, [x0 - 9, x1 + 9, z0 - 9, z1 + 9]]; }) : laid.filter(([, m, Y, W, O]) => { for (let i = 0; i < m; i++) if (W[i] > 0.3 && Math.abs(Y[i] - O[i]) > 0.3) return true; return false; });
     if (!set.length) return;
     const X = [], key = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2), at = new Map(), D = [], cap = [], E = [];
     const node = (x, z, y) => { const k = key(x, z), l = at.get(k) || []; let v = l.find((q) => Math.abs(q[1] - y) < 0.8)?.[0]; if (v == null) { v = D.length; D.push(0); cap.push(1e6); l.push([v, y]); at.set(k, l); } return v; };
@@ -201,12 +204,13 @@ export class RoadCuts {
     }
     const seed = new Map();
     for (const [L, ids, m, q] of X) for (let i = 0; i < m; i++) {
-      if (!L.edge || L.edge[i * 2] - L.edge[i * 2 + 1] > 1.2) continue; // (it has lanes of its own there)
+      if (!L.edge || (all ? L.edge[i * 2] > -0.3 && L.edge[i * 2 + 1] < 0.3 && L.edge[i * 2] - L.edge[i * 2 + 1] > 1.2 : L.edge[i * 2] - L.edge[i * 2 + 1] > 1.2)) continue; // (it has lanes of its own there)
       const x = L.pts[i * 2], z = L.pts[i * 2 + 1], y = q ? q[4][i] : this.layer.ground(t.x, t.y, x / S, z / S) + L.riseY[i];
       let bd = 1e9, d = 0;
-      for (const [P, n, Y, W, O, U] of set) if (U !== L) for (let k = 0; k + 1 < n; k++) {
+      for (const [P, n, Y, W, O, U, B] of set) if (U !== L && (!B || (x > B[0] && x < B[1] && z > B[2] && z < B[3]))) for (let k = 0; k + 1 < n; k++) {
         const ax = P[k * 2], az = P[k * 2 + 1], ex = P[k * 2 + 2] - ax, ez = P[k * 2 + 3] - az, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))), g = Math.hypot(ax + ex * u - x, az + ez * u - z);
-        if (g > U.hw + L.hw * 0.6 || g >= bd || Math.abs(O[k] + (O[k + 1] - O[k]) * u - y) > 1.6) continue;
+        if (g > U.hw + L.hw * 0.6 || g >= bd || Math.abs(O[k] + (O[k + 1] - O[k]) * u - y) > (all ? 2.4 : 1.6)) continue;
+        if (all) { const l = Math.hypot(ex, ez) || 1, c = ((z - az) * ex - (x - ax) * ez) / l, e = Math.max(U.edge[k * 2 + 1], U.edge[k * 2 + 3]), h = Math.min(U.edge[k * 2], U.edge[k * 2 + 2]); if (c < e || c > h) continue; bd = g; d = Y[k] + (Y[k + 1] - Y[k]) * u - y; continue; }
         bd = g; d = Y[k] - O[k] + (Y[k + 1] - O[k + 1] - Y[k] + O[k]) * u;
       }
       if (Math.abs(d) > 0.3 && cap[ids[i]]) seed.set(ids[i], d);

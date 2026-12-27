@@ -2204,6 +2204,29 @@ export class OsmLayer {
   // A tile's meshes from its data and the terrain under it. In steps, a few milliseconds a frame (runBuild): done in one
   // go, a dense tile froze the game for 0.7 s, five times over each time you drove across a tile's edge. What stood
   // there before stays until the new one is whole
+  // a building under a highway's deck, whose guessed height puts its roof just through the road (it stopped every car, 0.4 m
+  // above the lanes): how far (m, < 0) to bring the roof at height y down to clear the deck. One that stands well over the road is a real one with the road through it
+  underDecks(t, rd, S) {
+    const C = 40, cells = new Map(), key = (x, z) => (Math.floor(x / C) + 64) * 4096 + Math.floor(z / C) + 64;
+    for (const L of rd?.lines || []) if (L.vr && L.rise) for (let i = 0; i + 1 < L.rise.length; i++) {
+      if (L.rise[i] < 3.6 || L.rise[i + 1] < 3.6) continue;
+      const P = L.pts, x = P[i * 2], z = P[i * 2 + 1], ex = P[i * 2 + 2] - x, ez = P[i * 2 + 3] - z, n = Math.ceil(Math.hypot(ex, ez) / 4);
+      for (let k = 0; k < n; k++) { const u = k / n, q = [x + ex * u, z + ez * u, L.rise[i] + (L.rise[i + 1] - L.rise[i]) * u], c = key(q[0], q[1]); if (cells.has(c)) cells.get(c).push(q); else cells.set(c, [q]); }
+    }
+    if (!cells.size) return null;
+    return (b, i, y) => {
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, down = 0; const a = b.fpOff[i], e = b.fpOff[i + 1], X = b.fpXZ;
+      for (let k = a; k < e; k += 2) { x0 = Math.min(x0, X[k]); x1 = Math.max(x1, X[k]); z0 = Math.min(z0, X[k + 1]); z1 = Math.max(z1, X[k + 1]); }
+      for (let cx = Math.floor(x0 / C); cx <= Math.floor(x1 / C); cx++) for (let cz = Math.floor(z0 / C); cz <= Math.floor(z1 / C); cz++) for (const q of cells.get((cx + 64) * 4096 + cz + 64) || []) {
+        if (q[0] < x0 || q[0] > x1 || q[1] < z0 || q[1] > z1) continue;
+        let on = false; for (let k = a, m = e - 2; k < e; m = k, k += 2) if (X[k + 1] > q[1] !== X[m + 1] > q[1] && q[0] < ((X[m] - X[k]) * (q[1] - X[k + 1])) / (X[m + 1] - X[k + 1]) + X[k]) on = !on;
+        if (!on) continue;
+        const deck = this.ground(t.x, t.y, q[0] / S, q[1] / S) + q[2]; if (y > deck + 3.5) return 0;
+        down = Math.min(down, deck - 1.4 - y);
+      }
+      return down;
+    };
+  }
   *buildSteps(t, hz) {
     const g = new THREE.Group();
     let base = null, rise = null, kit = null, roadY = null, mouths = null;
@@ -2217,6 +2240,7 @@ export class OsmLayer {
       // in the street above: such a house gets as many metres more as leave it a storey over its uphill side
       const lift = new Float32Array(b.count);
       let anyLift = false;
+      const under = this.underDecks(t, rd, S);
       for (let i = 0; i < b.count; i++) {
         if ((i & 255) === 255) yield;
         const o = b.sampleOff[i], n = b.samples[o];
@@ -2224,6 +2248,8 @@ export class OsmLayer {
         for (let j = 0; j < n; j++) { const g = this.ground(t.x, t.y, b.samples[o + 1 + j * 2], b.samples[o + 2 + j * 2]); lo = Math.min(lo, g); hi = Math.max(hi, g); }
         base[i] = lo; rise[i] = Math.min(hi - lo, 12);
         if (!(b.fpMin[i] > 0)) { const l0 = b.lift ? b.lift[i] : 0; lift[i] = Math.max(0, rise[i] + 3.3 - (b.fpH[i] - l0)); }
+        else continue;
+        if (under) { const v = under(b, i, lo + b.fpH[i] - (b.lift ? b.lift[i] : 0) + lift[i]); if (v && b.fpH[i] - (b.lift ? b.lift[i] : 0) + lift[i] + v > 2) lift[i] += v; }
         if (lift[i]) anyLift = true;
       }
       if (anyLift || b.lift) { liftBuildings(b, rd, lift); yield; }
@@ -2359,6 +2385,8 @@ export class OsmLayer {
       yield;
       this.stitch(t, rd, pos, S);
       this.meetSeams(t, rd, pos, S);
+      yield;
+      this.cuts.follow(t, rd, pos, S, [], true);
       yield;
       const inCut = yield* this.cuts.lay(t, rd, pos, S);
       rd.placed = true;
