@@ -1,4 +1,4 @@
-"""THE SOUNDTRACK, written out by hand and played by synth.py. `python songs.py [name ...]` renders to public/audio/music.
+"""THE SOUNDTRACK, written out by hand and played by recorded.py. `python songs.py [name ...]` renders to public/audio/music.
 
 One tune runs through it, the Tidemark (TIDE below): a piano alone by the sea on the title, a full band at the shoreline,
 a music box above the Earth, and in a fight in the minor with the guitars up.
@@ -7,7 +7,7 @@ Writing: notes are 'B4/1.5' (pitch / beats), 'r/1' a rest, bars split with | onl
 Drums are sixteen steps a bar: X loud, x plain, o soft."""
 import json, os, re, subprocess, sys
 import numpy as np
-import synth as S
+import recorded as S
 from synth import SR, midi, amp, edge, chain, hp, lp, peak, fft_eq
 
 KIND = {'': (0, 4, 7), 'm': (0, 3, 7), '5': (0, 7, 12), '7': (0, 4, 7, 10), 'maj7': (0, 4, 7, 11), 'm7': (0, 3, 7, 10), 'maj9': (0, 4, 7, 11, 14), 'm9': (0, 3, 7, 10, 14),
@@ -127,6 +127,16 @@ def bassline(s, bus, fn, bar, chords, pat, vel=0.8, centre=33, up=0):
         for p in pat.split(): at, d, st = p.split(':'); s.note(bus, fn, (bar + i) * 4 + float(at), m + {'0': 0, '5': 7, '8': 12, '-5': -5}[st], float(d), vel)
 
 
+def under(s, bus, bar, chords, vel=0.4, up=0, centre=64):
+    """second violins under a tune: two notes a bar, each the nearest of the chord to the last, never the whole chord held"""
+    m = centre
+    for i, c in enumerate(chords):
+        T = [(t + up) % 12 for t in chord(c)[2]]
+        for k in (0, 1):
+            m = min((near(t, m) for t in T if near(t, m) != m and near(t, m) >= 57), key=lambda x: (abs(x - m), abs(x - centre))) if abs(m - centre) < 5 else near(T[1], centre)
+            s.note(bus, S.violins, (bar + i) * 4 + k * 2, m, 2.05, vel)
+
+
 def power(s, bar, chords, pat, vel=0.9, up=0, centre=43, mute=0.0, buses=('gl', 'gr')):
     """two guitarists on the same chords: pat 'beat:beats' (a trailing m: palm on the strings)"""
     for i, c in enumerate(chords):
@@ -180,25 +190,45 @@ def tide():
     return s.render(-17)
 
 
+# where a hand holds these chords on six strings, low to high
+SHAPES = {'C': (48, 52, 55, 60, 64), 'D': (50, 57, 62, 66), 'Bm7': (47, 54, 57, 62, 66), 'Em7': (40, 47, 52, 55, 62, 64), 'Am7': (45, 52, 55, 60, 64), 'G/B': (47, 50, 55, 62, 67), 'Cmaj7': (48, 52, 55, 59, 64), 'Dsus': (50, 57, 62, 67), 'Em9': (40, 47, 52, 55, 62, 66)}
+
+
+def acoustic(s, bus, fn, bar, chords, pat, vel=0.7, up=0, spread=0.011):
+    """an acoustic guitar strummed: pat 'beat:beats' (a trailing u: back up, the top strings only; a trailing b: the bass string first, by itself). Every stroke is its own"""
+    for i, c in enumerate(chords):
+        v = [m + up for m in SHAPES[c]]
+        for p in pat[i % len(pat)].split():
+            way = p[-1] if p[-1] in 'ub' else 'd'; at, d = map(float, p.rstrip('ub').split(':')); gap = spread * (1 + 0.25 * s.r.randn()); hard = vel * (1 + 0.07 * s.r.randn())
+            for k, m in enumerate([v[0]] if way == 'b' else v[::-1][:3 + s.r.randint(2)] if way == 'u' else v): s.note(bus, fn, (bar + i) * 4 + at + k * abs(gap) / s.b, m, d, min(0.98, hard * (0.78 if way == 'u' else 1.0) * (1 - 0.03 * k) + (0.08 if at == 0 else 0)))
+
+
 def shore():
-    """the band's version: piano, strings and guitars over a rolling beat"""
+    """the band's version: piano, strings and a deep bass over a rolling beat"""
     s = band(Song('Someday Shoreline', 138, reverb=(2.0, 4600, 0.8)))
     s.bus('pn', 0.95, -0.1, 0.18).bus('st', 0.75, 0, 0.35, wide=0.5).bus('ch', 0.5, 0, 0.5, wide=0.4).bus('ac', 0.55, 0.4, 0.15, lambda x: fft_eq(x, chain(hp(180), peak(3500, 1.4)))).bus('box', 0.35, 0.4, 0.5)
+    s.bus('vn', 0.62, -0.2, 0.2, wide=0.35)
     double = lambda T: ' '.join(re.sub(r'/([\d.]+)', lambda m: '/%g' % (float(m[1]) * 2), x) for x in T)
     two = lambda C: [c for c in C for _ in (0, 1)]
     A, B = two(TIDE_CH), two(SWELL_CH); low = '0:1.5:0 1.5:1:0 2.5:1:8 3.5:.5:5'
     rolling(s, 'pn', 0, two(TIDE_CH[:4]), 0.5, soft=0.2); s.mel('box', S.musicbox, 0, double(TIDE[:4]), 0.5, up=12)
-    # verse: the tune at walking pace over a busy beat
-    s.drums('dr', 8, 16, kick='X..x..x...x.....', snare='....x..o.o..X...'); s.drums('cym', 8, 16, hat='x.o.x.oox.o.x.o.'); s.drums('cym', 8, 1, crash='x...............')
-    rolling(s, 'pn', 8, A, 0.52, soft=0.1); s.mel('pn', S.piano, 8, double(TIDE), 0.75); bassline(s, 'bass', S.bass, 8, A, low, 0.7); jangle(s, 'ac', 8, A, 0.5); held(s, 'st', S.strings, 16, A[8:], 0.34, 62)
-    # chorus
-    beat_punk(s, 24, 16, 'big'); power(s, 24, B, '0:2 2:1.5 3.5:.5', 0.8, centre=43); bassline(s, 'bass', S.bass, 24, B, low, 0.85); s.mel('st', S.strings, 24, double(SWELL), 0.78); s.mel('lead', S.pluck, 24, double(SWELL), 0.8, legato=1.0, bright=0.8); held(s, 'ch', S.choir, 24, B, 0.5, 66); rolling(s, 'pn', 24, B, 0.62, soft=0)
+    # the chorus: the tune at walking pace over a busy beat. It comes back, the very same, for the end
+    def chorus(at):
+        s.drums('dr', at, 16, kick='X..x..x...x.....', snare='....x..o.o..X...'); s.drums('cym', at, 16, hat='x.o.x.oox.o.x.o.'); s.drums('cym', at, 1, crash='x...............')
+        rolling(s, 'pn', at, A, 0.52, soft=0.1); s.mel('pn', S.piano, at, double(TIDE), 0.75); bassline(s, 'bass', S.bass, at, A, low, 0.7); jangle(s, 'ac', at, A, 0.5); held(s, 'st', S.strings, at + 8, A[8:], 0.34, 62)
+    chorus(8)
+    # the second tune, as quietly as it began: the piano rolling, and the tune over it like a music box
+    rolling(s, 'pn', 24, B, 0.5, soft=0.2); s.mel('box', S.musicbox, 24, double(SWELL), 0.5)
     # a breath: piano and voices
-    rolling(s, 'pn', 40, two(['Cmaj9', 'Dsus', 'Em9', 'G/B']), 0.42, soft=0.4); s.mel('pn', S.piano, 40, 'E5/3 D5/1 B4/4 | A4/3 B4/1 D5/4 | G5/3 F#5/1 D5/4 | B4/4 D5/2 F#5/2', 0.6, soft=0.2); held(s, 'ch', S.choir, 40, ['Cmaj9', 'Dsus', 'Em9', 'G/B'], 0.4, 65, bars=2, vowel='oo'); s.drums('dr', 46, 2, lotom='o.o.o.o.o.o.x.x.x.x.x.x.X.X.XXXX')
-    # last chorus, a tone up
-    beat_punk(s, 48, 16, 'big'); power(s, 48, B, '0:1 1:1 2:1.5 3.5:.5', 0.9, up=2, centre=43); bassline(s, 'bass', S.bass, 48, B, low, 0.9, up=2); s.mel('st', S.strings, 48, double(SWELL), 0.85, up=2); s.mel('lead', S.pluck, 48, double(SWELL), 0.85, up=2, bright=0.8); held(s, 'ch', S.choir, 48, B, 0.55, 68, up=2); rolling(s, 'pn', 48, B, 0.7, up=2, soft=0); s.drums('cym', 48, 16, crash='x...............................')
-    held(s, 'st', S.strings, 64, ['Em'], 0.5, 62, up=2, bars=2); s.mel('pn', S.piano, 64, 'C#5/2 E5/2 G#5/3 F#5/1 | A4/8', 0.5, soft=0.4); s.drums('cym', 64, 1, crash='X...............')
-    return s.render(-14)
+    rolling(s, 'pn', 40, two(['Cmaj9', 'Dsus', 'Em9', 'G/B']), 0.42, soft=0.4); s.mel('pn', S.piano, 40, 'E5/3 D5/1 B4/4 | A4/3 B4/1 D5/4 | G5/3 F#5/1 D5/4 | B4/4 D5/2 F#5/2', 0.6, soft=0.2); under(s, 'vn', 40, two(['Cmaj9', 'Dsus', 'Em9', 'G/B']), 0.4); s.drums('dr', 46, 2, lotom='o.o.o.o.o.o.x.x.x.x.x.x.X.X.XXXX')
+    # the chorus again; an acoustic guitar strums under the second tune, and a second one joins above it halfway; then piano and one chord a bar
+    chorus(48); s.bus('a1', 1.75, -0.4, 0.14, lambda x: fft_eq(x, chain(hp(95), peak(200, 0.75, 0.8), peak(4500, 1.9, 1.0))), wide=0.2).bus('a2', 0.85, 0.5, 0.2)
+    s.drums('dr', 64, 16, kick='X..x..x...x.....', snare='....x..o.o..X...'); s.drums('cym', 64, 16, hat='x.o.x.oox.o.x.o.'); s.drums('cym', 64, 1, crash='x...............'); s.drums('cym', 72, 1, crash='x...............')
+    rolling(s, 'pn', 64, B, 0.46, soft=0.2); bassline(s, 'bass', S.bass, 64, B, low, 0.7); acoustic(s, 'a1', S.steel, 64, B, ['0:1 1:.5 1.5:1u 2.5:.5u 3:.5 3.5:.5u', '0:1b 1:.5 1.5:1u 2.5:.5u 3:.5 3.5:.5u'], 0.72); acoustic(s, 'a2', S.archtop, 72, B[8:], ['0:1.5 1.5:1 2.5:1.5'], 0.66, up=12, spread=0.02); s.mel('pn', S.piano, 64, double(SWELL), 0.72)
+    Z = ['Am7', 'G/B', 'Cmaj7', 'Dsus']
+    s.drums('dr', 80, 4, vel=0.6, kick='X.......x.......', snare='........x.......'); s.drums('cym', 80, 4, vel=0.5, hat='x...x...x...x...'); bassline(s, 'bass', S.bass, 80, Z, '0:3.5:0', 0.45); rolling(s, 'pn', 80, Z, 0.42, soft=0.35)
+    acoustic(s, 'a2', S.archtop, 80, Z, ['0:4'], 0.45, spread=0.03); acoustic(s, 'a2', S.archtop, 84, ['Em9'], ['0:8'], 0.36, spread=0.05); s.mel('pn', S.piano, 80, 'E5/2 G5/2 | D5/4 | E5/2 D5/2 | A4/4', 0.45, soft=0.4); s.mel('pn', S.piano, 84, 'B4/2 D5/2 F#5/3 E5/1 | G4/8', 0.36, soft=0.6); s.note('pn', S.piano, 84 * 4, 40, 8, 0.36, soft=0.6)
+    return s.render(-15)
 
 
 def loud():

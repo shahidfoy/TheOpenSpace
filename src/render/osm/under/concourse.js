@@ -244,7 +244,7 @@ export class Under {
     box(glass, L / 2 - 0.35, 0, top + 0.1, L + 1.3, 0.03, 2 * w + 0.5);
     const p = [at(0, -w), at(L, -w), at(L, w), at(0, w)]; for (let i = 0; i < 3; i++) guards.push([...p[i], h(0), ...p[i + 1], h(0)]);
     // the lit name: over the steps, and over the door at their foot
-    const H = this.near(mx, mz), name = X.name || H?.name || '', en = X.en || (X.name ? '' : H?.en) || '', tex = signTexture(X.no, name, en, this.jp), mat = new THREE.MeshBasicMaterial({ map: tex }), sign = (s, y, size, turn, down) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 6), mat); const [x, z] = at(s, 0); m.position.set(x, y, z); m.rotation.y = ang + turn; if (down) m.renderOrder = ORDER; this.signs.push(m); };
+    const H = this.near(mx, mz), own = X.name && X.name.replace(/駅$/, '') !== H?.name, name = (own ? X.name : H?.name) || '', en = (own ? X.en !== X.name && X.en : H?.en) || '', tex = signTexture(X.no, name, en, this.jp), mat = new THREE.MeshBasicMaterial({ map: tex }), sign = (s, y, size, turn, down) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 6), mat); const [x, z] = at(s, 0); m.position.set(x, y, z); m.rotation.y = ang + turn; if (down) m.renderOrder = ORDER; this.signs.push(m); };
     box(frame, -0.62, 0, top - 0.6, 0.1, 0.62, 2 * w + 0.1); sign(-0.68, top - 0.3, 3.1, Math.PI, false); sign(-0.56, top - 0.3, 3.1, 0, false);
     sign(X.run + 0.48, X.y1 + 2.86, 3, 0, true);
     // the opening itself
@@ -299,7 +299,7 @@ function signTexture(no, name, en, jp) {
   const k = `${no}|${name}|${en}|${jp}`; let t = SIGNS.get(k); if (t) return t;
   const c = document.createElement('canvas'); c.width = 768; c.height = 128; const g = c.getContext('2d'), F = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", "Segoe UI", sans-serif';
   g.fillStyle = '#10305c'; g.fillRect(0, 0, 768, 128); g.fillStyle = '#ffd23c'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#14161a'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `600 26px ${F}`; if (no === '') { g.font = `800 84px ${F}`; g.fillText('↓', 64, 66); } else { g.fillText(jp ? '出口' : 'EXIT', 64, 30); g.font = `800 62px ${F}`; g.fillText(String(no), 64, 84); }
+  g.font = `600 26px ${F}`; if (no === '') { g.font = `800 84px ${F}`; g.fillText('↓', 64, 66); } else { g.fillText(jp ? '出口' : 'EXIT', 64, 30); g.font = `800 62px ${F}`; g.fillText(String(no), 64, 84, 112); }
   g.fillStyle = '#ffffff'; g.textAlign = 'left'; const a = name || (jp ? '地下鉄' : 'SUBWAY'), b = en && en !== name ? en : jp ? 'Subway' : ''; g.font = `700 ${b ? 54 : 64}px ${F}`; g.fillText(a, 156, b ? 48 : 66, 590); if (b) { g.font = `600 28px ${F}`; g.fillText(b, 158, 98, 590); }
   t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; SIGNS.set(k, t); if (SIGNS.size > 400) { const [k0, t0] = SIGNS.entries().next().value; SIGNS.delete(k0); t0.dispose(); } return t;
 }

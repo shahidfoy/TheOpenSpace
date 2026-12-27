@@ -18,9 +18,12 @@ import { insidePoly } from './streetParkour.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
 import { nightSign } from './signLight.js';
 import { Under } from './under/concourse.js';
+import { CEIL } from './under/field.js';
+import { drawCrossing, joinPlatforms } from './under/crossing.js';
+import { openingOf, sameOpenings } from './deckOpening.js';
 import { surfaceFrame } from './under/surfaces.js';
-import { canopyOver, tiledFloor, tileMaterial } from './under/platform.js';
-import { TOP, cutHalls, hall as openHall, letGo, moved, reached } from './hallCut.js';
+import { canopyOver, hallCeilingMaterial, sideWallMaterial, tiledFloor, tileMaterial } from './under/platform.js';
+import { TOP, cutHalls, hall as openHall, letGo, liftFeet, moved, reached } from './hallCut.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
 //  · steel rails on concrete sleepers along every surface and elevated track, catenary masts where it's electrified,
@@ -61,9 +64,7 @@ function mats() {
     rail: std({ color: 0x8a8d92, metalness: 0.85, roughness: 0.35 }),
     concrete: std({ color: 0x9a978f, emissive: 0x262523 }),
     tunnel: std({ color: 0x7d7b76, emissive: 0x1c1b1a }),
-    hallWall: std({ color: 0xe7e3da, emissive: 0x5a5852 }),
     stair: std({ color: 0xb5b0a6, roughness: 0.7, emissive: 0x34322e }),
-    ceil: std({ color: 0xd9d6cf, emissive: 0x6a6862 }),
     roadHall: std({ color: 0x8f8d87, emissive: 0x2c2a26, side: THREE.DoubleSide }), // (a road's tunnel through a building: concrete)
     joint: std({ color: 0x4a4844, emissive: 0x0c0c0b }), // (between two of its panels)
     light: new THREE.MeshBasicMaterial({ color: 0xfff6e0, side: THREE.DoubleSide }),
@@ -77,7 +78,7 @@ function mats() {
   // ALL THE PLAIN COLOURS IN ONE. A dozen paints (steel, concrete, tile, tactile yellow …) in squares of 400 m were a
   // hundred draws round a big station. A tile's pieces go together by what they do (cast a shadow, stop the ride's
   // camera, lie under the street: paintOver), each point carrying the number of its paint, and look just as they did
-  M.paints = ['rail', 'concrete', 'tunnel', 'hallWall', 'stair', 'ceil', 'tactile', 'steel', 'canopy', 'seat', 'beam'].map((k) => M[k]);
+  M.paints = ['rail', 'concrete', 'tunnel', 'stair', 'tactile', 'steel', 'canopy', 'seat', 'beam'].map((k) => M[k]);
   M.all = std({});
   const n = M.paints.length, U = { uPaint: { value: M.paints.map((m) => m.color) }, uGlow: { value: M.paints.map((m) => m.emissive) }, uFeel: { value: M.paints.map((m) => new THREE.Vector2(m.roughness, m.metalness)) } };
   M.all.onBeforeCompile = (sh) => {
@@ -675,6 +676,9 @@ export class Railways {
     };
     const tube = (q) => !!zone && this.layer.plateau.zones[0]?.state === 'ready' && inTube(zone.x(q.x), zone.s(q.z));
     const jr = (q) => !!zone && this.layer.plateau.zones[0]?.state === 'ready' && !!onJr(zone.x(q.x), zone.s(q.z));
+    // is there a stair already on the platform whose edge (an island's middle) runs through (ex, ez)?
+    const shared = (ex, ez, y) => stairs.some((E) => Math.abs(E.y - y) < 0.6 && E.edge.some(([x, z], i) => { const n = E.edge[i + 1]; if (!n) return false; const dx = n[0] - x, dz = n[1] - z, u = Math.max(0, Math.min(1, ((ex - x) * dx + (ez - z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x + dx * u - ex, z + dz * u - ez) < 0.6; }));
+    const wet = (x, z) => !!water?.at(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, wat);
     const stairFor = function* (own, name, sub, sn, py, side, o0, o1) {
       const m = sub.length >> 1, q = sub[m];
       if (py[m] - gnd(q.x, q.z) < UP || (plateauAt(latOfRow(t.y + q.z / S), lonOfCol(t.x + q.x / S)) && !jr(q) && !tube(q))) return null;
@@ -692,7 +696,7 @@ export class Railways {
         };
       }
       const ex = q.x + sn[m][0] * o1, ez = q.z + sn[m][1] * o1;
-      if (stairs.some((E) => Math.abs(E.y - py[m]) < 0.6 && E.edge.some(([x, z], i) => { const n = E.edge[i + 1]; if (!n) return false; const dx = n[0] - x, dz = n[1] - z, u = Math.max(0, Math.min(1, ((ex - x) * dx + (ez - z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x + dx * u - ex, z + dz * u - ez) < 0.6; }))) return null; // (the other half of its island has one)
+      if (shared(ex, ez, py[m])) return null; // (the other half of its island has one)
       if (!obs) {
         obs = new Obstacles(lines.filter((L) => CAR.has(L.cls) && !(L.cls === 'service' && zone && L.pts.some((v, i) => !(i & 1) && inTube(zone.x(v), zone.s(L.pts[i + 1]))))).map((L) => ({ pts: L.pts, r: (L.hw || 3) + 0.3, rise: L.riseY })), tracks.filter((T) => !T.tunnel), todo.flatMap((D) => D.jobs.filter((J) => J.side).map((J) => (J.place = placeOf(J)))), gnd);
         yield;
@@ -712,15 +716,24 @@ export class Railways {
         }
         yield;
       }
-      const wet = (x, z) => !!water?.at(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, wat);
       const plan = yield* planStair({ own: own.place, P: sub, N: sn, y: py, side, o0, o1, S, obs, gnd, wet, solid, ...more });
       if (!plan) { noStair.push(name); return null; }
+      add(plan, name, sub, sn, py, o1);
+      return plan;
+    };
+    const add = (plan, name, sub, sn, py, o1) => {
       plan.st = name;
       for (const p of plan.pieces) obs.strip({ P: p.P, N: p.N, y: p.y, lo: -p.hw - 0.3, hi: p.hw + 0.3 }); // (the next one's keeps clear of it)
-      stairs.push({ plan, y: py[m], edge: sub.map((p, i) => [p.x + sn[i][0] * o1, p.z + sn[i][1] * o1]) });
+      stairs.push({ plan, y: py[sub.length >> 1], edge: sub.map((p, i) => [p.x + sn[i][0] * o1, p.z + sn[i][1] * o1]) });
       drawStair({ rails: guards, stone: stairG, glass: glassG, frame, ribbon, wall, wallTo, gnd, obs }, plan);
       for (const p of plan.pieces) if (p.kind !== 'passage') floors.push({ P: p.P, N: p.N, y: p.y, hw: p.hw, stair: true });
-      return plan;
+    };
+    // a stair's foot: the station's name over the way in
+    const footSign = (plan, st, colour) => {
+      const p = plan.pieces[plan.pieces.length - 1], k = p.P.length - 1, e = p.P[k], n = p.N[k], y0 = p.y[k], a = Math.atan2(n[0], n[1]);
+      for (const u of [-1, 1]) frame.box(e.x + n[0] * u * (p.hw + 0.1), y0, e.z + n[1] * u * (p.hw + 0.1), 0.1, 2.95, 0.1, a);
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.55), boardMat(st.name, st.en, colour));
+      b.position.set(e.x, y0 + 2.65, e.z); b.rotation.y = a + Math.PI / 2; boards.push(b); return b;
     };
     const halls = []; // the underground halls: where the tunnels stop, and their ends are closed round them
     for (const st of R?.stations || []) { yield;
@@ -806,7 +819,7 @@ export class Railways {
       if (paras.length) o1 = side * wallAcross(paras, sub, sn, sy, side, Math.abs(o1), gnd);
       const lo = Math.min(o0, o1), hi = Math.max(o0, o1);
       const py = sy.map((v) => v + PLAT_Y);
-      const plan = other ? null : yield* stairFor(J, st.en || st.name, sub, sn, py, side, o0, o1);
+      const none0 = noStair.length, plan = other ? null : yield* stairFor(J, st.en || st.name, sub, sn, py, side, o0, o1);
       if (!plan) { // (a platform down in a cutting: up over its wall to the street)
         const D = cutStair({ P: sub, N: sn, y: py, side, o0, o1, S, gnd, inCut: (x, z) => lines.some((L) => L.own && L.riseY && nearCut(L, x, z)), solid, road: (x, z) => lines.some((L) => CAR.has(L.cls) && nearLine(L, x, z, (L.hw || 3) + 1)), rail: (x, z) => railAt(lines, x, z, gnd), square: (x, z) => (t.data.rd.areas || []).some((R) => inRing(x, z, R)) });
         if (py[sub.length >> 1] < gnd(sub[sub.length >> 1].x, sub[sub.length >> 1].z) - 0.9) (t.cutStairs ||= []).push([st.name, !!D]);
@@ -860,16 +873,25 @@ export class Railways {
         boards.push(m); myBoards.push(m);
       }
       if (!hole) floors.push({ P: sub, N: sn, y: py, lo, hi, plat: true, under: false });
-      whole.push({ P: sub, N: sn, y: py, lo, hi });
-      if (plan) { // (its foot: the station's name over the way in)
-        const p = plan.pieces[plan.pieces.length - 1], k = p.P.length - 1, e = p.P[k], n = p.N[k], y0 = p.y[k], a = Math.atan2(n[0], n[1]);
-        for (const u of [-1, 1]) frame.box(e.x + n[0] * u * (p.hw + 0.1), y0, e.z + n[1] * u * (p.hw + 0.1), 0.1, 2.95, 0.1, a);
-        const b = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.55), boardMat(st.name, st.en, colour));
-        b.position.set(e.x, y0 + 2.65, e.z); b.rotation.y = a + Math.PI / 2; boards.push(b); myBoards.push(b);
-      }
+      whole.push({ T, P: sub, N: sn, y: py, lo, hi, shut: noStair.length > none0, o1, own: J.place, isle: !!J.side, st, colour });
+      if (plan) myBoards.push(footSign(plan, st, colour));
       stations.push({ x: cx, z: cz, lx: st.x, lz: st.z, y: py[mid], name: st.name, en: st.en, underground, T, s: mq.s, info, boards: myBoards });
       }
     }
+    // (a platform with no stair of its own: over the tracks from its end to one that has)
+    yield;
+    const join = joinPlatforms(whole, normals, PLAT_Y, S);
+    // (and where not one of them has: from the end of the platform down between the tracks, through the viaduct's deck)
+    const openings = [];
+    for (const X of join.left.filter((X) => X.isle && obs)) {
+      const m = X.P.length >> 1; if (shared(X.P[m].x + X.N[m][0] * X.o1, X.P[m].z + X.N[m][1] * X.o1, X.y[m])) continue;
+      const on = (x, z, y) => floors.some((f) => f.plat && f.P.some((_, i) => { const h = i + 1 < f.P.length ? onSeg(f, i, x, z) : null; return h != null && Math.abs(h - y) < 1; }));
+      const plan = yield* planStair({ own: X.own, isle: true, on, P: X.P, N: X.N, y: X.y, o1: X.o1, S, obs, gnd, wet, solid }); if (!plan) continue;
+      add(plan, X.st.en || X.st.name, X.P, X.N, X.y, X.o1); footSign(plan, X.st, X.colour); openings.push(openingOf(plan.pieces[0], PLAT_Y));
+    }
+    if (openings.length) join.left = join.left.filter((X) => { const m = X.P.length >> 1; return !shared(X.P[m].x + X.N[m][0] * X.o1, X.P[m].z + X.N[m][1] * X.o1, X.y[m]); });
+    if (!sameOpenings(t.openings, openings)) { t.openings = openings; t.hz = -1; } // (the tile once more, its deck open there: deckOpening.js)
+    for (const C of join.crossings) { drawCrossing({ stone: stairG, edge: platEdge, ribbon, wall }, C); for (const p of C.pieces) floors.push({ P: p.P, N: p.N, y: p.y, hw: p.hw, stair: true }); }
     // ---- the tunnel tubes: a box seen from inside (floor, walls, roof), lights along one wall; none in a station hall.
     // Tracks side by side underground (a double track is two ways ~4 m apart) share one box: no wall on the side
     // toward the other, the floor and roof running to the midline between them (else each one's wall would cut
@@ -1091,8 +1113,8 @@ export class Railways {
       if (squares.length > 1) joinCells(squares, o.userData.railSolid); // (one index for them all: drawn in one go)
     }
     for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
-    t.rail = { paras, tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
-    yield* this.openHalls(t, g);
+    t.rail = { paras, tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, join, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...join.crossings.flatMap((C) => C.pieces.map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.6, p.hw + 0.6))), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
+    yield* this.openHalls(t, g, U.field);
     if (under || halls.length) { yield* U.mesh(g, (this.cells ||= [])); t.rail.under = U; }
     t.rail.laid = laid; g.userData.adrift = this.moved(t, laid);
     if (g.userData.adrift && this.layer.building?.t !== t) t.hz = -1;
@@ -1192,7 +1214,7 @@ export class Railways {
     // (4.2 m past the platform's edge on its track's side, over the track; on its far side only a step, so a building
     // that lines the platform keeps its own shopfronts)
     const EDGE = 0.6, wide = (f) => Math.abs(f.lo) < Math.abs(f.hi) ? [f.lo - 4.2, f.hi + EDGE] : [f.lo - EDGE, f.hi + 4.2];
-    const out = floors.map((f) => openHall(f.P, f.N, f.y, ...wide(f))), n = out.length, PAST = 60;
+    const out = floors.map((f) => Object.assign(openHall(f.P, f.N, f.y, ...wide(f)), { plat: true })), n = out.length, PAST = 60;
     if (!n) return out;
     for (const T of tracks) {
       if (T.tunnel || T.sub === 'monorail' || T.sub === 'tram') continue;
@@ -1211,7 +1233,7 @@ export class Railways {
   }
   // the tile's buildings cut open along its halls, and along those of the tiles round it (a station by a tile's edge:
   // its building may lie in the next one)
-  *openHalls(t, g) {
+  *openHalls(t, g, F) {
     const L = this.layer, S = t.S, b = t.data?.b, round = [];
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const n = (dx || dz) && L.tiles.get(`${t.x + dx}/${t.y + dz}`); if (n?.mesh) round.push([n, dx, dz]); }
     const within = (H) => H.b[0] < S && H.b[1] > 0 && H.b[2] < S && H.b[3] > 0;
@@ -1220,7 +1242,8 @@ export class Railways {
       t.cutWith = new Set();
       for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
       const MM = mats();
-      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall, road: MM.roadHall, trim: MM.concrete, light: MM.light, joint: MM.joint });
+      if (b && F) yield* liftFeet(g, b, t.base, (x, z) => (F.d(x, z) < 0.6 ? F.y(x, z) + CEIL : null), L.wallMat);
+      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: (this.ceilMat ||= hallCeilingMaterial()), side: (this.sideMat ||= sideWallMaterial(L.U)), road: MM.roadHall, trim: MM.concrete, light: MM.light, joint: MM.joint });
       letGo(g, L.wallMat);
       if (t.facade) t.facade.at = null;
       // what stood on a roof that was opened, or in the way on the ground (items: type, x, z, turn, scale, seed; on a
@@ -1338,7 +1361,9 @@ export class Railways {
     }
   }
   // does something stand at (x, z) of the tile: a building by the map's outline, or whatever you would walk into there (a
-  // surveyed city's walls are not where the map has them). Street furniture doesn't count: it makes way (clearWays)
+  // surveyed city's walls are not where the map has them). Street furniture doesn't count: it makes way (clearWays). A
+  // surveyed wall does, however short its pieces, and to half a metre off it: thin as it is, it fell between the points asked. So does
+  // a street tree's trunk (its bed and the seats don't)
   standing(t, gnd) {
     const mapped = this.footprints(t), seen = new Map(), out = [], v = new THREE.Vector3();
     return (x, z) => {
@@ -1346,9 +1371,10 @@ export class Railways {
       const k = Math.round(x * 2) * 65536 + Math.round(z * 2); let q = seen.get(k); if (q !== undefined) return q;
       this.trains.toScene(t, x, z, v); const y = gnd(x, z); q = false;
       for (const b of this.layer.collidersNear(v.x, v.z, 1, out)) {
-        if (b.max.x - b.min.x < 4 && b.max.z - b.min.z < 4 || b.min.y > y + 3 || b.max.y < y + 0.5) continue;
-        if (v.x < b.min.x || v.x > b.max.x || v.z < b.min.z || v.z > b.max.z) continue;
-        if (!b.poly || inRing(v.x, v.z, b.poly)) { q = true; break; }
+        const wall = b.plateau && b.poly && (b.rail || (b.green && b.max.y - b.min.y > 2.5)), m = wall ? 0.5 : 0;
+        if (!wall && b.max.x - b.min.x < 4 && b.max.z - b.min.z < 4 || b.min.y > y + 3 || b.max.y < y + 0.5) continue;
+        if (v.x < b.min.x - m || v.x > b.max.x + m || v.z < b.min.z - m || v.z > b.max.z + m) continue;
+        if (!b.poly || inRing(v.x, v.z, b.poly) || (wall && nearRing(v.x, v.z, b.poly, m))) { q = true; break; }
       }
       seen.set(k, q); return q;
     };
@@ -1389,7 +1415,7 @@ export class Railways {
   update(dt, info, camPos) {
     if (this.job && this.job.t.mesh !== this.job.g) this.job = null; // (its tile was rebuilt or dropped)
     // (with nothing to spare in a frame, the tracks and the streets are built in turn)
-    if (this.job && (this.layer.room || !this.layer.building || (this.tick = !this.tick))) this.runJob(4);
+    if (this.job && (this.layer.room || this.first || !this.layer.building || (this.tick = !this.tick))) this.runJob(Math.max(4, this.layer.least || 0));
     if (!this.job && this.queue?.length) {
       this.queue = this.queue.filter(([t, g]) => t.mesh === g); // (rebuilt or dropped since)
       let bi = -1, bd = Infinity;
@@ -1438,7 +1464,8 @@ function wallAcross(paras, P, N, y, side, w, gnd) {
 function onSeg(f, i, x, z) {
   const P = f.P, a = P[i], b = P[i + 1], ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
   const t = ((x - a.x) * ex + (z - a.z) * ez) / L2;
-  if (f.part && ((i === 0 && t * Math.sqrt(L2) < -0.05) || (i + 2 === P.length && (t - 1) * Math.sqrt(L2) > 0.05))) return null; // (a stretch of platform beside a stair's opening: no further than it goes)
+  const past = f.part ? 0.05 : f.plat && !f.under ? 0.3 : Infinity; // (a platform goes no further than it is long: its floor ran on through the air to the end of the grid's cell, over the steps down from its end)
+  if ((i === 0 && t * Math.sqrt(L2) < -past) || (i + 2 === P.length && (t - 1) * Math.sqrt(L2) > past)) return null;
   if ((t < -0.12 && i > 0) || (t > 1.12 && i + 2 < P.length)) return null; // (the neighbouring segment's; overlapping a little: on the outside of a bend there was a sliver between the two with no floor, and no train stopped at Shibuya, whose middle is on one)
   const u = Math.max(0, Math.min(1, t)), px = a.x + ex * u, pz = a.z + ez * u;
   if (f.plat) { // across: between the platform's two edge offsets (signed, left +)
@@ -1446,4 +1473,12 @@ function onSeg(f, i, x, z) {
     if (o < f.lo - 0.05 || o > f.hi + 0.05) return null;
   } else if (Math.hypot(x - px, z - pz) > f.hw + 0.05) return null;
   return f.y[i] + (f.y[i + 1] - f.y[i]) * u;
+}
+// is (x, z) within r of the outline P (x0, z0, x1, z1, …)
+function nearRing(x, z, P, r) {
+  for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+    const ex = P[i] - P[j], ez = P[i + 1] - P[j + 1], u = Math.max(0, Math.min(1, ((x - P[j]) * ex + (z - P[j + 1]) * ez) / (ex * ex + ez * ez || 1)));
+    if (Math.hypot(P[j] + ex * u - x, P[j + 1] + ez * u - z) < r) return true;
+  }
+  return false;
 }

@@ -2,7 +2,7 @@
 // radio (radio.js). sec: how long; loop: where it comes round, for the one that does.
 export const SONGS = {
   tide: { title: 'Where the Tide Remembers', artist: 'The Eden Players', sec: 141 },
-  shore: { title: 'Someday Shoreline', artist: 'The Eden Players', sec: 123 },
+  shore: { title: 'Someday Shoreline', artist: 'The Eden Players', sec: 158 },
   loud: { title: 'Loud Little Hearts', artist: 'Vending Machine Riot', sec: 137 },
   nomap: { title: 'No Map, No Money', artist: 'Vending Machine Riot', sec: 131 },
   lanterns: { title: 'Paper Lanterns', artist: 'Ferry Season', sec: 153 },

@@ -60,3 +60,25 @@ for (const side of [1, -1]) {
   assert.ok(H.hwH * 2 > 26 && Math.abs(H.mo - 11) < 0.01, 'the hall takes in all four tracks');
   assert.ok(floors.every((f) => (f.lo > 0 && f.hi < 9) || (f.lo > 13 && f.hi < 22)), 'no platform over a track');
 }
+
+// two entrances over one short passage, nothing else there: no use to anyone, so not built. A long one is an underpass
+for (const [len, ways] of [[6, 0], [60, 2]]) {
+  const p = run(planUnder({ S: 600, road: none, solid: none, barred: none, halls: [], walks: [{ pts: [300, 300, 300 + len, 300], level: -1, layer: -1 }], gates: [{ x: 288, z: 300, name: 'D' }, { x: 312 + len, z: 300, name: 'D' }] }));
+  assert.equal(p.exits.length > 0, ways > 0, `a passage of ${len} m`);
+  assert.equal(p.strips.length > 0, ways > 0);
+}
+
+// a wall across the way 3 m before the first step: the stair goes somewhere else, or runs the other way
+{
+  const wall = (x) => Math.abs(x - 285) < 0.6, p = run(planUnder({ S: 600, road: none, solid: wall, barred: none, halls: [], walks: [{ pts: [300, 300, 400, 300], level: -1, layer: -1 }], gates: [{ x: 288.2, z: 300, name: 'E' }] }));
+  assert.ok(p.exits.length > 0);
+  for (const X of p.exits) for (let s = 0; s <= 3.4; s += 0.2) assert.ok(!wall(X.m[0] - X.u[0] * s), 'no wall right before the stair');
+}
+
+// a passage with one mapped entrance and no station gets a second way out; where there is no room for one it goes
+for (const tight of [false, true]) {
+  const solid = (x) => tight && x > 296, p = run(planUnder({ S: 600, road: none, solid, barred: none, halls: [], walks: [{ pts: [300, 300, 400, 300], level: -1, layer: -1 }], gates: [{ x: 286, z: 300, name: 'F' }] }));
+  assert.ok(p.exits.length !== 1, 'never a single way in');
+  assert.equal(p.strips.length > 0, p.exits.length > 0, 'nor a passage left without one');
+  if (!tight) assert.ok(p.exits.length >= 2);
+}

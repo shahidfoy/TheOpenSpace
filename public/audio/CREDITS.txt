@@ -1,5 +1,24 @@
 THE SOUNDTRACK
 
-The songs in music/ were made for this project and are under the same licence as the code (MIT). They are original: written
-out in music/songs.py and played by the instruments in music/synth.py, which are modelled in code. No samples and no outside
-recordings were used. The bands named on the radio are made up. (The sound effects are not files: src/audio/audio.js.)
+The songs in music/ are original and were made for this project, under the same licence as the code (MIT). They are written
+out in music/songs.py and played with recordings of real instruments. All of the recordings are CC0 1.0 (public domain):
+
+  Upright piano              Simon Dalzell, Ivy Audio; from Versilian Studios Chamber Orchestra 2 Community Edition
+                             https://github.com/sgossner/VSCO-2-CE
+  Violins, cellos            Versilian Studios Chamber Orchestra 2 Community Edition (the same address)
+  Electric guitars           Karoryfer Samples, Black And Green Guitars
+                             https://github.com/sfzinstruments/karoryfer.black-and-green-guitars
+  Acoustic guitar            Jeff Learman, Martin HD-28; from the Discord SFZ GM Bank
+                             https://github.com/sfzinstruments/Discord-SFZ-GM-Bank
+  Archtop guitar             Karoryfer Samples, Shinyguitar
+                             https://github.com/sfzinstruments/karoryfer.shinyguitar
+  Bass                       Karoryfer Samples, Growlybass
+                             https://github.com/sfzinstruments/karoryfer.growlybass
+  Alto saxophone             Karoryfer Samples, Weresax
+                             https://github.com/sfzinstruments/karoryfer.weresax
+  Drums                      Karoryfer Samples, Big Rusty Drums
+                             https://github.com/sfzinstruments/karoryfer.big-rusty-drums
+
+The guitar amplifiers, the room, the shaker, the tambourine and the handclaps are made in code (music/synth.py). won.mp3 is an
+older recording made wholly in code, and nothing plays it now. The bands named on the radio are made up. (The sound effects are
+not files: src/audio/audio.js.)

@@ -1,3 +1,17 @@
+
+// What a mapped entrance's name says: often it is only its number ("4", "２番出口", "Exit 5"), or ends in it
+// ("久屋大通4番出入口") → { no, name, en }: the number or letter, and the name without it (none: the station's, on the sign)
+const NO = '([A-Z]?\\d{1,3}[A-Za-z]?|[A-Z])', ONLY = new RegExp(`^(?:出入?口|exit|entrance|sortie|ausgang|uscita|salida)?\\s*(?:no\\.?\\s*)?${NO}\\s*(?:番|号)?\\s*(?:出入?口|exit)?$`, 'i'), TAIL = new RegExp(`^(.+?)\\s*(?:${NO}\\s*(?:番|号)?\\s*出入?口|出入?口\\s*${NO})$`);
+// (Tenjin's: "西12c", west 12c, one of the underground street's; "天神16(アクロス福岡)", number 16 and the building it is at)
+const SIDE = /^([東西南北])-?0*(\d{1,2}[a-z]?)$/, AT = /^([^\d()]*[^\x00-\x7f\d()])0*(\d{1,2}[a-z]?)(?:\((.+)\))?$/;
+export function exitLabel(name, en) {
+  const s = (name || '').normalize('NFKC').trim().replace(/出入り口/g, '出入口'), only = s.match(ONLY), side = s.match(SIDE), at = s.match(AT);
+  if (only) return { no: only[1].toUpperCase() };
+  if (side) return { no: side[1] + side[2] };
+  if (at) return { no: at[2], name: at[1] };
+  const m = s.match(TAIL); if (!m) return { name, en };
+  return { no: m[2] || m[3], name: m[1].replace(/^地下鉄/, '').split(/\s+/)[0] };
+}
 // THE PASSAGES UNDER THE STREET, PLANNED. The map has a station's passages in pieces: round Shibuya 139 of them that do
 // not meet, with 170 ends that lead nowhere, each on a level of its own. Built as mapped they were a maze of dead ends.
 // Here a tile's pieces become one floor you can walk: a concourse a storey under the street. What is mapped lies where
@@ -12,6 +26,7 @@ export const WELL_HW = 1.75;                    // its half-width, wall to wall
 export const OPEN = 6.4;                        // how much of it lies open to the sky (the rest has the pavement over it)
 const HW = 2.6, GEN = 2.5, MARGIN = 7;          // a passage's half-width, one of ours; how far in from the tile's edge ours stay
 const SNAP = 1.5, TJOIN = 3.6;
+const AHEAD = 3.6, LEAST = 20;                  // the pavement kept clear before a stair's top step; the shortest underpass worth its stairs (m)
 
 const hyp = Math.hypot;
 // the point of the line P nearest (x, z): { d, x, z, k, f }
@@ -158,7 +173,7 @@ export function* planUnder(I) {
 
   // ---- the ways up to the street
   const wells4 = (X) => crosses(wells, wellRing(X, -0.5, RUN, 0.6).concat([wellRing(X, -0.5, RUN, 0.6)[0]]), 0.5) || wells.some((Y) => hyp(X.m[0] - Y.m[0], X.m[1] - Y.m[1]) < 9);
-  const paved = (X) => { for (let s = -2.6; s <= OPEN + 0.4; s += 1) for (const a of [-WELL_HW - 0.45, 0, WELL_HW + 0.45]) { const x = X.m[0] + X.u[0] * s - X.u[1] * a, z = X.m[1] + X.u[1] * s + X.u[0] * a; if (!inside(x, z, 3) || road(x, z, 0.3) || solid(x, z) || barred(x, z)) return false; } return true; };
+  const paved = (X) => { for (let s = -AHEAD; s <= OPEN + 0.4; s += 1) for (const a of [-WELL_HW - 0.45, 0, WELL_HW + 0.45]) { const x = X.m[0] + X.u[0] * s - X.u[1] * a, z = X.m[1] + X.u[1] * s + X.u[0] * a; if (!inside(x, z, 3) || road(x, z, 0.3) || solid(x, z) || barred(x, z)) return false; } return true; };
   // a stair with its top near (x, z), and the passage from its foot to the net. from: a node it must start at (an end that leads nowhere)
   const stairAt = function* (x, z, reach, { spread = 6, ok = null } = {}) {
     let best = null, n = 0;
@@ -199,7 +214,7 @@ export function* planUnder(I) {
   for (const g of I.gates) if (inside(g.x, g.z, 4) && !gates.some((o) => hyp(o.x - g.x, o.z - g.z) < 9)) gates.push(g);
   for (const g of gates) { const p = net.at(g.x, g.z, 95); g.d = p ? p.d : Infinity; }
   gates.sort((a, b) => a.d - b.d);
-  for (const g of gates) { if (!(g.d < 95)) continue; yield; const B = yield* stairAt(g.x, g.z, 95); if (B) place(B, { name: g.name, en: g.en, gate: true }); }
+  for (const g of gates) { if (!(g.d < 95)) continue; yield; const B = yield* stairAt(g.x, g.z, 95); if (B) place(B, { ...exitLabel(g.name, g.en), gate: true }); }
 
   // ---- ends that lead nowhere: a stair up, a passage on to the next one near it, or away with them
   const freeEnds = () => { const d = net.degree(); return net.N.map((n, i) => i).filter((i) => d[i] === 1 && !net.N[i].exit && !net.N[i].edge && !net.N[i].end); };
@@ -224,8 +239,10 @@ export function* planUnder(I) {
   loose();
   // ---- a piece with no way in is no use to anyone; a station always has one
   for (const L of net.parts().values()) {
+    // (two stairs down to one small room, and nothing else there: Place Diaghilev in Paris, far from its station's hall)
+    if (!L.some((e) => e.out || e.hall) && L.reduce((s, e) => s + lengthOf(e.P), 0) < LEAST) { for (const e of L) net.E.splice(net.E.indexOf(e), 1); stats.dropped++; continue; }
     const has = () => wells.filter((X) => L.some((e) => net.N[e.a].exit && hyp(net.N[e.a].x - X.m[0] - X.u[0] * RUN, net.N[e.a].z - X.m[1] - X.u[1] * RUN) < 1.6)).length;
-    let k = has(); const want = L.some((e) => e.hall) ? 2 : 1;
+    let k = has(); const on = L.some((e) => e.out), want = L.some((e) => e.hall) || !on ? 2 : 1; // (on: it goes on in the next tile, which has the rest of it)
     for (const f of [0.5, 0.15, 0.85]) {
       if (k >= want) break;
       for (const e of L.slice().sort((a, b) => (b.hall ? 1 : 0) - (a.hall ? 1 : 0)).slice(0, 5)) {
@@ -234,10 +251,15 @@ export function* planUnder(I) {
         for (const o of [14, -14, 24, -24, 36, -36]) { yield; const B = yield* stairAt(c[0] + nx * o, c[1] + nz * o, 60, { spread: 6 }); if (B && place(B, { name: '', en: '' })) { k++; break; } }
       }
     }
-    if (!k && !L.some((e) => e.out || e.hall)) { for (const e of L) { const i = net.E.indexOf(e); if (i >= 0) net.E.splice(i, 1); } stats.dropped++; }
+    if (k < 2 && !on && !L.some((e) => e.hall)) { // (one way in and no other out: a dead end)
+      const n = L[0].a, now = [...net.parts().values()].find((M) => M.some((e) => e.a === n || e.b === n)) || []; // (a stair put in since has cut its passages anew)
+      for (const e of now) net.E.splice(net.E.indexOf(e), 1);
+      stats.dropped++;
+    }
   }
   loose();
-  wells.forEach((X, i) => { X.no = i + 1; });
+  const taken = new Set(wells.map((X) => X.no)); let no = 0;
+  for (const X of wells) if (!X.no) { do no++; while (taken.has(String(no))); X.no = String(no); } // (one with no number on the map: the next that is free)
   stats.parts = net.parts().size; stats.ends = freeEnds().length;
   return { strips: net.E.map((e) => ({ P: e.P, hw: e.hw, hall: e.hall || null, foot: !!e.foot })), exits: wells, stats };
 }

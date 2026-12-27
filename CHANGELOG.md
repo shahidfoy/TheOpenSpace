@@ -6,10 +6,104 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A city's streets are there sooner: about ten seconds sooner in Shibuya.
+
 ### Fixed
-- The street no longer stands still for one to several seconds as a city's loading picture tears open. What the browser needs to
-  show the tear, the lettering and the game's picture is made ready while the start menu opens, and the loading picture stays until
-  the graphics chip has caught up
+
+- The street no longer stands still for one to several seconds as a city's loading picture tears open, as you set off in a car, or
+  as the first people, cars and wires come into view. What the graphics chip needs for them is made ready behind the loading
+  picture.
+- Street fights stop far less: the crew's gear, your squad's portraits and the fight's own display are made ready before one starts.
+
+## [0.41.1] - 2026-12-27
+
+### Fixed
+
+- On a slow phone the streets and stations round you are finished sooner, the station you stand by first. What was built in a frame did not allow for how long a phone's frames are, and much of it was built twice.
+
+## [0.41.0] - 2026-12-27
+
+### Changed
+
+- *Someday Shoreline*: after the last chorus two acoustic guitars strum under the second tune, before a quiet ending on the piano. The violins there are gone.
+
+## [0.40.2] - 2026-12-27
+
+### Added
+
+- On a touch screen the Sniper's scope has − and + buttons for its zoom.
+
+### Fixed
+
+- On a touch screen the open scope hid every button, the one that closes it too. The buttons stay in view over it, and SCOPE reads CLOSE while it is open.
+- A quick tap on a touch button always counts. On a slow phone it could begin and end between two frames and be missed.
+
+## [0.40.1] - 2026-12-27
+
+### Changed
+
+- Where a building stands over a station's tracks, as at Hakata, its ceiling has panels, beams and rows of lamps. It was a blank white sheet.
+
+### Fixed
+
+- A long train at the end of a line stops where the track does. At Tenjin in Fukuoka its front cars ran on and hung in a heap over the street.
+- The entrances of Tenjin's underground street show their own numbers, such as 西4 and 東3a.
+
+## [0.40.0] - 2026-12-27
+
+### Added
+
+- A station whose platform is a narrow island between two raised tracks, like Nakajima in Nagoya, has a stair from the end of the platform down between the tracks to the street.
+
+### Changed
+
+- *Someday Shoreline*: the second tune is as quiet as the opening, and the first section, with its bass, comes back in full as the chorus before the song winds down. The held chords that sounded like an organ are gone.
+
+### Fixed
+
+- The signs over subway entrances show the exit's real number and the station's name where the map gives only a number, such as "2番出口".
+- A raised platform ends where it ends: you could walk on several metres through the air.
+
+## [0.39.3] - 2026-12-27
+
+### Changed
+
+- The songs on the title screen and the radio are recorded again with real instruments: piano, violins, cellos, electric guitars, bass, saxophone and drums, in place of ones modelled in code. *Someday Shoreline* now winds down at the end.
+
+## [0.39.2] - 2026-12-27
+
+### Changed
+
+- No music plays in the background on foot, in Eden, in orbit, in the training sim or in a fight. In a vehicle the radio plays, and the title screen keeps its piano.
+
+### Removed
+
+- The steady noise outdoors that sounded like rain: the city's hum and hiss, the rain itself, and the sea. Wind is heard only in a moving vehicle.
+
+## [0.39.1] - 2026-12-27
+
+### Fixed
+
+- Buildings no longer hang through the ceilings of the underground passages below them, as they did under Kyoto Station.
+- You slide along the walls of a passage whichever way they run. At a wall a little off the grid you stuck fast.
+
+## [0.39.0] - 2026-12-27
+
+### Added
+
+- Walls beside the tracks, where a station stands inside a building, are finished: glazed tile that mirrors the lamps, a blue
+  band and lit posters along the platforms, and panels further on. They were blank.
+- A raised platform with no room for a stair of its own now has steps down at its end and a crossing over the tracks to a
+  platform that has one, as at Nakatsu, Namba, Kujō and Shigino in Osaka. There was no way off them.
+
+## [0.38.1] - 2026-12-27
+
+### Fixed
+
+- Station entrances in Shibuya no longer open right in front of a wall, a building or a street tree.
+- An underpass with no station always has a second way out. Stairs down to one tiny room, as at Place Diaghilev in Paris, are gone.
 
 ## [0.38.0] - 2026-12-27
 
@@ -1261,7 +1355,17 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.1...HEAD
+[0.41.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.0...v0.41.1
+[0.41.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.2...v0.41.0
+[0.40.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.1...v0.40.2
+[0.40.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.0...v0.40.1
+[0.40.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.3...v0.40.0
+[0.39.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.2...v0.39.3
+[0.39.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.1...v0.39.2
+[0.39.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.0...v0.39.1
+[0.39.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.1...v0.39.0
+[0.38.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.0...v0.38.1
 [0.38.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.3...v0.38.0
 [0.37.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.2...v0.37.3
 [0.37.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.1...v0.37.2

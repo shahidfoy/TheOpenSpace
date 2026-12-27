@@ -800,6 +800,13 @@ b, strong { font-weight: 600; }
 /* the rifle's scope (render/chars/gunView.js) */
 .scope-view { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: grid; place-items: center; background: radial-gradient(circle 44vmin at 50% 50%, transparent 0 88%, rgba(10,8,12,0.55) 97%, #0a080c 100%); }
 .scope-view[hidden] { display: none; }
+/* on a touch screen the stick and the buttons lie over the scope's black, and − and + turn its lens */
+.controls { position: absolute; inset: 0; pointer-events: none; }
+.scoping .controls { z-index: 6; }
+.lens { display: none; position: absolute; left: 16px; bottom: calc(var(--bot) + 166px); gap: 6px; }
+.lens button { width: 53px; height: 46px; font: 700 24px/1 var(--display); color: var(--paper); background: rgba(18,16,22,0.78); border: 0; clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); touch-action: none; }
+.lens button:active { color: var(--ink); background: var(--paper); }
+@media (pointer: coarse) { .scoping.scoping .lens { display: flex; } }
 .scope-view svg { width: 88vmin; height: 88vmin; fill: none; stroke: rgba(10,8,12,0.85); stroke-width: 0.45; overflow: visible; }
 .scope-view .st { stroke: #ff4fa8; stroke-width: 0.9; stroke-dasharray: calc(var(--steady, 0) * 100) 100; transform: rotate(-90deg); }
 .scope-view .br { display: none; stroke: #ffe27a; stroke-width: 1.1; stroke-dasharray: calc(var(--breath, 0) * 100) 100; transform: rotate(-90deg); } .scope-view.breath .br { display: block; }

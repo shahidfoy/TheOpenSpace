@@ -1,3 +1,4 @@
+import { slideAlong } from './osm/under/slide.js';
 import * as THREE from 'three';
 import { VrmChar, CHARACTERS, lookKey } from './chars/vrmChar.js';
 import { StreetParkour, insidePoly } from './osm/streetParkour.js';
@@ -292,7 +293,8 @@ export class EarthWalk {
     const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8;
     if (under && rail && rail.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.3) == null) {
       const at = (x, z) => rail.floorAt(x, z, P.pos.y + 0.3) != null, x = P.pos.x, z = P.pos.z;
-      if (at(x, was.z)) { P.pos.z = was.z; P.vel.z = 0; } else if (at(was.x, z)) { P.pos.x = was.x; P.vel.x = 0; } else { P.pos.x = was.x; P.pos.z = was.z; P.vel.x = 0; P.vel.z = 0; }
+      const q = slideAlong(was, x, z, at), v = q ? Math.max(0, P.vel.x * q.ux + P.vel.z * q.uz) : 0;
+      P.pos.x = q ? q.x : was.x; P.pos.z = q ? q.z : was.z; P.vel.x = q ? q.ux * v : 0; P.vel.z = q ? q.uz * v : 0;
     }
     // (on the steps down from the pavement you are drawn before the lid of the opening: under/concourse.js)
     const well = !!rail?.under(P.pos.x, P.pos.z, (U, x, z) => U.inWell(x, z));

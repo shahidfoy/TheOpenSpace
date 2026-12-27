@@ -516,8 +516,6 @@ export class EarthWater {
       for (let k = 0; k < 4; k++) this.fx.drop(x + Math.random() * 1.5, w.y + 0.05, z + Math.random() * 1.5, (w.toX || 0) * v * 1.6 + wx * this.wind * 0.12 + Math.random() - 0.5, v * (0.5 + Math.random()), (w.toZ || 0) * v * 1.6 + wz * this.wind * 0.12 + Math.random() - 0.5, 0.5 + Math.random() * 0.7);
     }
   }
-  // where the surf is in its wave, for the sound of it: 1 as one breaks, easing off as it drains back
-  beat() { const q = (this.waves.surf.ph / (Math.PI * 2)) % 1; return q < 0.2 ? smooth(0, 0.2, q) : Math.pow(1 - (q - 0.2) / 0.8, 1.5); }
   shift(dx, dz) { this.fx.shift(dx, dz); }
 }
 

@@ -541,19 +541,13 @@ async function boot() {
     if (shotPr) { pr = shotPr; applySize(); }
     if (app.mode === 'map') labels.render(view.scene, view.camera);
     app.hud.frame(dt);
-    // the city's background hum at street level; nothing elsewhere (and no engine once you leave the streets)
-    const onStreet = app.mode === 'earth' && app.earthView.streetLevel;
-    audio.city.set(onStreet ? 1 : 0, onStreet ? app.earthView.osm.U.uNight.value : 0);
+    // (no engine once you leave the streets)
     if (!(app.mode === 'earth' && app.earthView.drive.active)) { audio.engine.set({ on: false }); audio.tyres.set(0); }
-    // the ambience mix, and the radio in any vehicle with an engine
-    const ev = app.earthView, earthOn = app.mode === 'earth';
-    audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0);
-    audio.sea.set(earthOn ? ev.water.near.sea : 0, ev.water.beat());
-    const driving = !title.active && earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal;
+    // music: the radio, in any vehicle with an engine, and the title screen's own. None on foot
+    const ev = app.earthView, inside = !title.active && app.mode === 'earth' && ev.drive.active, driving = inside && !ev.drive.car?.spec?.pedal;
+    audio.wind.set(inside ? Math.min(1, (ev.info.speed || 0) / 90) : 0);
     radio.update(dt, { on: driving, context: radioContext });
-    // the soundtrack, wherever the radio is not
-    score.update(dt, { place: title.active ? 'title' : driving ? null : app.mode === 'ship' ? (app.shipView.area === app.shipView.sim ? 'sim' : 'eden') : onStreet ? 'street' : 'space',
-      night: onStreet && ev.osm.U.uNight.value > 0.5, fighting: onStreet && !!ev.fight?.info?.fighting });
+    score.update({ place: title.active ? 'title' : null });
     { const ms = performance.now() - began; perf.busy += ms; app.work = (app.work ?? ms) * 0.9 + Math.max(0, ms - (app.mode === 'earth' ? app.earthView.osm.buildMs || 0 : 0)) * 0.1; } // (the frame's own work, without what was built for the city)
     if (!unseen) adapt(dt);
   }

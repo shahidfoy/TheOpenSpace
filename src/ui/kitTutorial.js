@@ -29,7 +29,7 @@ const STEPS = [
 const SNIPER = {
   finisher: ['SCYTHE', 'Slow and wide: every cut reaches further than a sword\'s and hits harder. Five in a row, the last one hardest.', , , 'Land the full five-hit chain on a target'],
   gunHit: ['RIFLE', 'Swap to the rifle and look through the scope. Stand still until the ring closes: that shot hits hardest and goes through everyone in line. A head counts for more. Five rounds; it reloads on its own.',
-    '<kbd>wheel</kbd> / <kbd>R</kbd> swap · hold <kbd>right-click</kbd> scope, <kbd>wheel</kbd> its zoom · <kbd>click</kbd> fire', '<kbd>SWAP</kbd> · <kbd>BLOCK</kbd> opens the scope · <kbd>ATTACK</kbd>'],
+    '<kbd>wheel</kbd> / <kbd>R</kbd> swap · hold <kbd>right-click</kbd> scope, <kbd>wheel</kbd> its zoom · <kbd>click</kbd> fire', '<kbd>SWAP</kbd> · <kbd>SCOPE</kbd> opens and closes the scope, <kbd>−</kbd> <kbd>+</kbd> its zoom · <kbd>ATTACK</kbd>'],
   dashSword: ['DASH · SCYTHE', 'Two charges. With the scythe out the dash ends in a cut that slows whatever it passes.', '<kbd>R</kbd> to the scythe · <kbd>E</kbd> dash', '<kbd>SWAP</kbd> to the scythe · <kbd>DASH</kbd>', 'Dash through a target with the scythe'],
   dashGun: ['LEAP BACK · RIFLE', 'With the rifle out the dash is a leap away from what is in front of you, and ends in a shot that slows and wounds it.', '<kbd>R</kbd> to the rifle · <kbd>E</kbd> leap', '<kbd>SWAP</kbd> to the rifle · <kbd>DASH</kbd>', 'Leap back with the rifle out'],
   block: ['BLOCK', 'Block with the scythe\'s shaft. It takes most of a blow from the front, and every blow it takes brings your dash back sooner.', 'Hold <kbd>F</kbd> (or <kbd>right-click</kbd> with the scythe out)', 'Hold <kbd>BLOCK</kbd> with the scythe out'],

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { emit } from '../../sim/state.js';
 import { audio } from '../../audio/audio.js';
-import { score } from '../../audio/score.js';
 import { haptic } from '../../telegram.js';
 import { randomLook } from './streetPeople.js';
 import { insidePoly, nearestEdge } from './streetParkour.js';
@@ -293,7 +292,6 @@ export class StreetFight {
   cleared(crew, last) {
     crew.state = 'done'; crew.t = 0;
     this.slow(0.2, 0.9);
-    score.won();
     this.fx('final', { col: '#' + new THREE.Color(crew.style.col).getHexString() });
     this.view.walk.sword?.fx.ring(_v.copy(last.pos).setY(last.pos.y + 0.1), 5, { color: 0xffffff, life: 0.6 });
     haptic?.('heavy');

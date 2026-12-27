@@ -12,6 +12,7 @@ import { highwayKit } from './highwayKit.js';
 import { RoadCuts } from './roadCut.js';
 import { tollGate } from './overRoad.js';
 import { overCut } from './overCuts.js';
+import { cutDeck } from './deckOpening.js';
 import { railBridges, levelCrossings, streetBridges } from './railBridges.js';
 import { RailCuts } from './railCuts.js';
 import { Plateau } from './plateau.js';
@@ -510,7 +511,12 @@ export class OsmLayer {
 
   // info: lat, lon, agl, and the view's aerial perspective (fog colour and density) and sky colours
   update(dt, info, camPos, day) {
-    this.till = performance.now() + (this.view.loading ? 100 : this.filling ? 14 : THREE.MathUtils.clamp(15 - (this.view.app?.work || 0), 1.5, 7)); // (what is built for the city in this frame, all of it together: what the rest of the frame leaves of a sixtieth of a second)
+    // (a phone's frames leave nothing of a sixtieth of a second, and at 15 a second the least there was, 1.5 ms, came to 25 ms
+    // of building in a second: passages by Shibuya station were not there after four minutes. So the least is a share of
+    // the frame as long as it really is)
+    this.span = (this.span ?? 16) * 0.92 + Math.min(120, dt * 1000) * 0.08;
+    this.least = THREE.MathUtils.clamp(this.span * (this.paced ?? 0.15), 1.5, 9);
+    this.till = performance.now() + (this.view.loading ? 100 : this.filling ? 14 : THREE.MathUtils.clamp(15 - (this.view.app?.work || 0), this.least, 7)); // (what is built for the city in this frame, all of it together: what the rest of the frame leaves of a sixtieth of a second)
     this.buildMs = 0; // (what that came to)
     this.surfBudget = this.view.loading ? 40 : 5; // milliseconds for the surface indexes this frame (see surfIndex)
     this.U.uSeason.value.copy(season(info.lat)); // (before any tile builds: the trees take their colours from it)
@@ -586,13 +592,17 @@ export class OsmLayer {
     const t0 = performance.now();
     this.room = this.view.loading || this.filling || (this.view.app?.work || 0) < 11;
     // (on a phone in every other frame: one step of it is more than the frame has to spare)
-    if ((this.room || !this.rail.job || !this.rail.tick) && (this.room || !lean() || (this.phoneTurn = !this.phoneTurn))) this.runBuild(this.share(this.view.app?.shaders.closing ? 12 : this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : 5));
+    // (and there the station under you comes before the streets of the next square)
+    this.rail.first = lean() && !this.room && !!here && this.rail.job?.t === here && this.building?.t !== here;
+    if (!this.rail.first && (this.room || !this.rail.job || !this.rail.tick) && (this.room || !lean() || this.least > 4 || (this.phoneTurn = !this.phoneTurn))) this.runBuild(this.share(this.view.app?.shaders.closing ? 12 : this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : Math.max(5, this.least)));
     this.buildMs += performance.now() - t0;
+    if (lean()) this.mendEdges(want);
     let built = !!this.building;
     this.turn = (this.turn || 0) + 1;
     for (const key of [...want].sort((a, b) => { const p = this.tiles.get(a), q = this.tiles.get(b); return p.edge - q.edge || p.ring - q.ring; })) {
       const t = this.tiles.get(key);
       if (t.state !== 'ready' && t.state !== 'built' && !t.mesh) continue; // (a slim tile being fetched again keeps its mesh, placed)
+      if (lean() && !t.mesh && t !== here && this.survey(t)) continue;
       const canBuild = t.state === 'ready' || t.state === 'built';
       // build when the terrain under it is at full detail; re-drape if it was built on coarser heights. (The coarsest
       // under any of its corners, edges or middle: a street tile can straddle terrain tiles, and draped on a coarser
@@ -605,7 +615,7 @@ export class OsmLayer {
       const ask = canBuild && !built && (t.state === 'ready' || t.hz < 0 || (t.hz < 14 && t.ring < 1.6) || (this.turn + t.x + t.y * 5) % 12 === 0);
       let hz = ask ? Infinity : -1;
       if (ask) for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
-      if (ask && this.since && performance.now() - this.since < 9000 && this.plateau.coming({ s: latOfRow(t.y + 1), n: latOfRow(t.y), w: lonOfCol(t.x), e: lonOfCol(t.x + 1) })) continue; // (behind the loading picture, and not for ever)
+      if (ask && this.since && performance.now() - this.since < 9000 && this.plateau.overlaps({ s: latOfRow(t.y + 1), n: latOfRow(t.y), w: lonOfCol(t.x), e: lonOfCol(t.x + 1) }, true)) continue; // (behind the loading picture, and not for ever)
       if (ask && (t.state === 'ready' || hz > t.hz) && hz >= Math.min(13, this.view.zc || 13)) {
         if (t.slim) { t.slim = false; t.state = 'new'; } // (its drawing data was let go: fetched again, the old mesh shown meanwhile)
         else { this.building = { t, data: t.data, run: this.buildSteps(t, hz) }; built = true; }
@@ -745,7 +755,7 @@ export class OsmLayer {
   unbuild(t) {
     this.facade?.drop(t);
     this.group.remove(t.mesh); this.dispose(t.mesh);
-    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.base = t.rise = t.halls = null;
+    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.open = t.base = t.rise = t.halls = null;
   }
   dispose(m) {
     const T = []; m.traverse((o) => { if (o.userData.tiers) T.push(o.userData.tiers); });
@@ -796,7 +806,7 @@ export class OsmLayer {
     for (const m of t.mesh.children) {
       if (m.userData.cellOf) continue; // (one square of a mesh already taken whole: meshCells.js)
       if (m.material === this.wallMat && t.data.b) parts.push([m.geometry.attributes.position.array, t.data.b.idx.subarray(t.data.b.wallCount), t.data.b.bid]); // roofs only (they follow the walls)
-      else if (m.material?.[0] === this.roadMat && t.roadY) parts.push([t.roadY, t.data.rd.idx, null, t.data.rd.kind]); // (by its own material: a railway's blocks have several too, and each brought the tile's whole road network in once more, 59 times over in one)
+      else if (m.material?.[0] === this.roadMat && t.roadY) parts.push(t.open || [t.roadY, t.data.rd.idx, null, t.data.rd.kind]); // (by its own material: a railway's blocks have several too, and each brought the tile's whole road network in once more, 59 times over in one)
     }
     let cap = 0;
     for (const [, I] of parts) cap += I.length / 3;
@@ -1644,7 +1654,7 @@ export class OsmLayer {
             const v = Q.vr ? Q.vr[o.i] : -1, w = Q.vr ? Q.vr[o.i + 1] : -1;
             if (!Q.solo || !n.roadY || v < Q.v0 || w < Q.v0 || v + 1 >= Q.v1 || w + 1 >= Q.v1) break;
             const h = (q) => (n.roadY[q * 3 + 1] + n.roadY[q * 3 + 4]) / 2, k = `${t.key}:${Math.round(x)}:${Math.round(z)}`, to = Math.round(y * 5);
-            if (Math.abs(h(v) + (h(w) - h(v)) * o.u - ROAD_LIFT - y) > 0.6 && (n.asked ||= new Map()).get(k) !== to) { n.asked.set(k, to); n.hz = -1; }
+            if (Math.abs(h(v) + (h(w) - h(v)) * o.u - ROAD_LIFT - y) > 0.6 && (n.asked ||= new Map()).get(k) !== to) { n.asked.set(k, to); if (lean()) n.mend ||= performance.now(); else n.hz = -1; }
             break;
           }
         }
@@ -2299,7 +2309,7 @@ export class OsmLayer {
   }
   *buildSteps(t, hz) {
     const g = new THREE.Group();
-    let base = null, rise = null, kit = null, roadY = null, mouths = null;
+    let base = null, rise = null, kit = null, roadY = null, mouths = null, open = null;
     const { b, rd } = t.data;
     const S = this.tileSize(t.y);
     t.S = S;
@@ -2498,6 +2508,13 @@ export class OsmLayer {
       }
       yield;
       walkCount = trimEdges(geo, S, walkCount);
+      open = null;
+      if (t.openings?.length) { // (a stair goes down through the deck of its viaduct: deckOpening.js)
+        const C = cutDeck(geo.attributes, geo.index.array, t.openings, walkCount);
+        if (C) { for (const [k, a] of Object.entries(C.attrs)) geo.setAttribute(k, new THREE.BufferAttribute(a, geo.attributes[k].itemSize, geo.attributes[k].normalized)); geo.setIndex(new THREE.BufferAttribute(C.index, 1)); walkCount = C.from; }
+        const F = cutDeck({ position: { array: pos, itemSize: 3 }, aKind: { array: rd.kind, itemSize: 1 } }, rd.idx, t.openings); // (and for the feet: surfSteps)
+        if (F) open = [F.attrs.position, F.index, null, F.attrs.aKind];
+      }
       // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road
       const nv = geo.attributes.position.count, nrm = new Int8Array(nv * 4);
       for (let i = 0; i < nv; i++) nrm[i * 4 + 1] = 127;
@@ -2533,7 +2550,7 @@ export class OsmLayer {
     // (what stood here goes once the new one is all on the GPU: uploads.js)
     if (t.mesh) { this.facade?.drop(t); (this.leaving ||= []).push({ g: t.mesh, n: 0, origin: this.view.origin }); }
     if (base) { t.base = base; t.rise = rise; }
-    if (roadY) { t.roadY = roadY; t.kit = kit; t.mouths = mouths; }
+    if (roadY) { t.roadY = roadY; t.kit = kit; t.mouths = mouths; t.open = open; }
     t.rail = null;
     t.cutWait = hasRail(t);
     t.cutWith = t.halls = null;
@@ -2549,6 +2566,23 @@ export class OsmLayer {
     this.place(t);
   }
   // how much of ms is still to be had this frame (never nothing: every job gets on a little)
+  // Is a surveyed square still on its way that will change the ground under this tile? (on a phone the tiles next to yours wait
+  // for it, a while: built before it came, every one of them was built again)
+  survey(t) {
+    if (this.view.loading || performance.now() - (this.since || performance.now()) > 60000) return false;
+    return !!this.plateau?.overlaps({ s: latOfRow(t.y + 1), n: latOfRow(t.y), w: lonOfCol(t.x), e: lonOfCol(t.x + 1) }, true);
+  }
+  // A tile that stands but whose streets do not meet the next one's by its edge (stitch) is built once more. On a phone that
+  // waits until every tile round you stands, and the surveyed square with them, which has them all built again: done
+  // at once, your own tile was built over and over while its neighbours waited for their first
+  mendEdges(want) {
+    const now = performance.now(), T = [...want].map((k) => this.tiles.get(k)).filter(Boolean);
+    const late = T.some((t) => !t.mesh && t.state !== 'empty' && t.state !== 'error') || T.some((t) => this.survey(t));
+    for (const t of T) {
+      if (t.hz < 0 || !t.mesh) t.mend = 0; // (it is built again anyway)
+      else if (t.mend && (!late || now - t.mend > 120000)) { t.mend = 0; t.hz = -1; }
+    }
+  }
   share(ms) { return Math.max(1.5, Math.min(ms, (this.till || 0) - performance.now())); }
   // the meshes that have been replaced, until what replaces them can be drawn
   seeOff() {
