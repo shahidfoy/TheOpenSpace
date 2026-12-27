@@ -524,7 +524,6 @@ export class Hud {
   }
 
   toast(text, kind = '') {
-    const note = { goal: 'goal', bad: 'bad', good: 'coin' }[kind]; if (note) audio.play(note, { bus: 'ui', vary: 0, gap: 0.4 });
     const box = this.$('toasts');
     const el = document.createElement('div');
     el.className = `toast ${kind}`;

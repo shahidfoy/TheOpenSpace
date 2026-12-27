@@ -138,9 +138,9 @@ export class Parkour {
         v.x = K.n.x * 7 + _t.x * along * 0.6; v.z = K.n.z * 7 + _t.z * along * 0.6; v.y = 8.4;
         this.kickWall = K.box; this.lastWall = K.box;
         this.yaw = Math.atan2(v.x, v.z);
-        this.ch.play('jump', { time: 0.28, fade: 0.06, speed: 1.3, restart: true }); audio.play('jump');
+        this.ch.play('jump', { time: 0.28, fade: 0.06, speed: 1.3, restart: true });
       } else if (jumpEdge && (this.grounded || this.coyote > 0)) {
-        v.y = JUMP_V; this.grounded = false; this.coyote = 0; audio.play('jump');
+        v.y = JUMP_V; this.grounded = false; this.coyote = 0;
         this.ch.play('jump', { time: 0.22, fade: 0.08, speed: 1.15, restart: true });
       } else if (jumpEdge && this.airJumps > 0) {
         v.y = AIR_JUMP_V; this.airJumps--; audio.play('dash', { vol: 0.45, rate: 1.2 });

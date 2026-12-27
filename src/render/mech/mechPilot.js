@@ -780,7 +780,7 @@ export class MechPilot {
 
   // ---------------- Bloodline Awakening ----------------
   toggleRage() {
-    audio.play('awaken', { rate: 0.85, vary: 0, gap: 0.3 });
+    audio.play('awaken', { rate: 0.85, gap: 0.3 });
     const K = this.kit, on = K.toggleStance();
     if (on) this.skin?.setWeapon('sword');
     this.fx.ring(_v.copy(this.pos).setY(this.pos.y + 0.3), (on ? 3.4 : 1.8) * S, { life: on ? 0.5 : 0.35, color: RAGE_COLOR });

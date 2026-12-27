@@ -216,7 +216,7 @@ export class PauseMenu {
     if (e.walk.ch) this.hold(e.walk.ch);
     else e.walk.loadChar().then((c) => { if (this.active && !this.leaving && !this.ch) { this.fall = 0; this.hold(c); } }).catch(() => {}); // (you came by car: he is fetched, and drops in when he is here)
   }
-  duck(k) { const A = audio; if (!A.ready || !A.bus) return; for (const [b, g] of [['engine', 0.8], ['sfx', 1], ['amb', 0.36]]) A.bus[b]?.gain.setTargetAtTime(g * k, A.ctx.currentTime, 0.05); }
+  duck(k) { const A = audio; if (!A.ready || !A.bus) return; for (const [b, g] of [['engine', 0.8], ['sfx', 1], ['amb', 0.7]]) A.bus[b]?.gain.setTargetAtTime(g * k, A.ctx.currentTime, 0.05); }
 
   close(then, instant = false) {
     if (!this.active) { then?.(); return; }

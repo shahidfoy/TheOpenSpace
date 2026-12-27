@@ -184,7 +184,7 @@ export class StreetFight {
     if (lead) this.fx('shout', { th: lead, text: SHOUTS[(Math.random() * SHOUTS.length) | 0] });
     this.fx('banner', { text: 'STREET FIGHT', sub: crew.style.name, col: '#' + new THREE.Color(crew.style.col).getHexString() });
     this.view.life?.panic?.(crew.x, crew.z, 35);
-    audio.play('crew', { vary: 0 });
+    audio.play('crew');
   }
 
   // ---------------- damage both ways
@@ -331,7 +331,7 @@ export class StreetFight {
       this.slow(0.22, 0.6); this.counterT = 1.8;
       this.fx('perfect');
       sword.fx.ring(_w.copy(P.pos).setY(P.pos.y + 0.1), 4, { color: 0x7fd4ff, life: 0.5 });
-      audio.play('perfect', { vary: 0 });
+      audio.play('perfect');
       return res;
     }
     if (res === 'block') {
@@ -407,7 +407,7 @@ export class StreetFight {
       : [['Kiko', 'Kiko', '#ff4fa3', 'Coming through!'], ['Rosa', 'Rosa', '#ffd23f', 'Need a lift? Ha!'], ['Vee', 'Vee', '#7b5cff', 'My turn.'], ['The Fixer', 'The Fixer', '#e8343f', 'Allow me.']][(Math.random() * 4) | 0];
     this.fx('chain', { who: who[0], tone: who[2], line: who[3], role: who[5], m: sq, cast: who[1] });
     this.slow(0.12, 0.85);
-    audio.play('call', { vary: 0 });
+    audio.play('call');
     this.pending.push({ t: 0.5, run: () => {
       const fxs = this.view.walk.sword?.fx;
       for (const t of this.thugs) {

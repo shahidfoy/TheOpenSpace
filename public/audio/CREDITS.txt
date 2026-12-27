@@ -1,10 +1,5 @@
-THE SOUNDTRACK AND THE SOUNDS
+THE SOUNDTRACK
 
-Everything in this folder was made for this project and is under the same licence as the code (MIT).
-The songs are original: written out in music/songs.py and played by the instruments in music/synth.py, which are
-modelled in code. The sounds come from music/sfx.py. No samples and no outside recordings were used.
-The bands named on the radio are made up.
-
-music/*.mp3    the songs
-shots.flac     sounds that happen once    } sounds.json says where
-loops.flac     sounds that go on          } each one lies in them
+The songs in music/ were made for this project and are under the same licence as the code (MIT). They are original: written
+out in music/songs.py and played by the instruments in music/synth.py, which are modelled in code. No samples and no outside
+recordings were used. The bands named on the radio are made up. (The sound effects are not files: src/audio/audio.js.)

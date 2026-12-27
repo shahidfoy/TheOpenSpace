@@ -546,8 +546,7 @@ async function boot() {
     if (!(app.mode === 'earth' && app.earthView.drive.active)) { audio.engine.set({ on: false }); audio.tyres.set(0); }
     // the ambience mix, and the radio in any vehicle with an engine
     const ev = app.earthView, earthOn = app.mode === 'earth';
-    const near = onStreet && ev.life?.peds ? ev.life.peds.reduce((n, p) => n + (p.pos && p.pos.distanceToSquared(ev.camera.position) < 900 ? 1 : 0), 0) : 0;
-    audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, Math.min(1, near / 14), earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0, dt);
+    audio.ambience.set(onStreet ? ev.osm.U.uWet.value : 0, earthOn ? Math.min(1, (ev.info.speed || 0) / 90) : 0);
     audio.sea.set(earthOn ? ev.water.near.sea : 0, ev.water.beat());
     const driving = !title.active && earthOn && ev.drive.active && !ev.drive.car?.spec?.pedal;
     radio.update(dt, { on: driving, context: radioContext });
