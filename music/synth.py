@@ -1,6 +1,5 @@
 """THE INSTRUMENTS of the game's soundtrack and sounds, modelled with numpy: nothing is sampled, so nothing needs a licence.
-Each takes a pitch (MIDI), a length (s) and a velocity 0..1 and gives a mono array at SR. songs.py plays them, sfx.py
-borrows the same tools."""
+Each takes a pitch (MIDI), a length (s) and a velocity 0..1 and gives a mono array at SR. songs.py plays them."""
 import re
 import numpy as np
 

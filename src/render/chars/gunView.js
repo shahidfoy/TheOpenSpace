@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { audio } from '../../audio/audio.js';
 import { PISTOL_LEN } from './gun.js';
 
 // Gun mode for the chase cameras (characters and mechs): with the shotgun out a crosshair marks the centre of the
@@ -68,7 +67,6 @@ export class GunView {
     vm.x = Math.cos(vm.bob) * 0.006 * amp; vm.y = Math.abs(Math.sin(vm.bob)) * 0.008 * amp;
     vm.dip += ((K && K.reload > 0 ? 1 : 0) - vm.dip) * Math.min(1, dt * 8);
     if (this.el.hidden === gun) this.el.hidden = !gun;
-    if (K?.scope && gun && ads !== this.wasAds) { this.wasAds = ads; if (ads) audio.play('scope', { vary: 0 }); }
     const glass = !!(gun && K?.scope && this.adsK > 0.6);
     if (this.scope.hidden === glass) { this.scope.hidden = !glass; this.el.classList.toggle('scoped', glass); }
     if (glass) { this.scope.style.setProperty('--steady', K.steady.toFixed(2)); this.scope.classList.toggle('on', !!o.on); this.scope.classList.toggle('full', K.steady >= 1); this.scope.classList.toggle('breath', K.breathes && K.stance); this.scope.style.setProperty('--breath', K.meter.toFixed(2)); }

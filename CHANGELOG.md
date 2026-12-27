@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-27
+
+### Fixed
+
+- The squiggling noise that never stopped on the streets is gone. It was meant to be the murmur of a crowd.
+
+### Changed
+
+- The sound effects are the old ones again: engines, tyres, crashes, rain, wind, the sea, sirens and trains. Sword swings, shots,
+  blocks and dashes keep a sound, a short and quiet one; footsteps, breathing and button clicks make none.
+
 ## [0.37.0] - 2026-12-27
 
 ### Added
@@ -1210,7 +1221,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.1...HEAD
+[0.37.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.34.0...v0.35.0

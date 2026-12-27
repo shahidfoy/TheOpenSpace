@@ -77,7 +77,7 @@ class Radio {
 
   dj() {
     const st = STATIONS[this.idx], last = this.now.track, x = this.context?.() || {}, r = Math.random();
-    audio.play('next', { bus: 'music', vol: 0.8, vary: 0 });
+    audio.chime('next');
     const say = r < 0.35 ? `That was ${last.artist}, with ${last.title}.`
       : r < 0.7 && x.city ? `${x.hour != null ? `It's ${x.hour} ` : ''}${x.temp != null ? `and ${Math.round(x.temp)} degrees` : ''}${x.sky ? `, ${x.sky.toLowerCase()}` : ''} in ${x.city}.`
       : st.lines[(Math.random() * st.lines.length) | 0];
