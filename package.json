@@ -21,7 +21,7 @@
     "bump": "node scripts/version.mjs bump"
   },
   "dependencies": {
-    "@mapbox/vector-tile": "^2.0.5",
+    "@mapbox/vector-tile": "^3.0.0",
     "@pixiv/three-vrm": "^3.6.1",
     "earcut": "^3.2.5",
     "meshoptimizer": "^1.3.0",
