@@ -194,7 +194,7 @@ def shore():
     """the band's version: piano, strings and a deep bass over a rolling beat"""
     s = band(Song('Someday Shoreline', 138, reverb=(2.0, 4600, 0.8)))
     s.bus('pn', 0.95, -0.1, 0.18).bus('st', 0.75, 0, 0.35, wide=0.5).bus('ch', 0.5, 0, 0.5, wide=0.4).bus('ac', 0.55, 0.4, 0.15, lambda x: fft_eq(x, chain(hp(180), peak(3500, 1.4)))).bus('box', 0.35, 0.4, 0.5)
-    s.bus('vn', 0.62, -0.2, 0.2, wide=0.35).bus('low', 2.1, 0, 0.01, lambda x: fft_eq(x, peak(75, 1.8, 0.9)))
+    s.bus('vn', 0.62, -0.2, 0.2, wide=0.35).bus('gt', 0.8, 0.12, 0.22, lambda x: fft_eq(x, chain(hp(110), peak(2600, 1.3))))
     double = lambda T: ' '.join(re.sub(r'/([\d.]+)', lambda m: '/%g' % (float(m[1]) * 2), x) for x in T)
     two = lambda C: [c for c in C for _ in (0, 1)]
     A, B = two(TIDE_CH), two(SWELL_CH); low = '0:1.5:0 1.5:1:0 2.5:1:8 3.5:.5:5'
@@ -206,13 +206,10 @@ def shore():
     rolling(s, 'pn', 24, B, 0.5, soft=0.2); s.mel('box', S.musicbox, 24, double(SWELL), 0.5)
     # a breath: piano and voices
     rolling(s, 'pn', 40, two(['Cmaj9', 'Dsus', 'Em9', 'G/B']), 0.42, soft=0.4); s.mel('pn', S.piano, 40, 'E5/3 D5/1 B4/4 | A4/3 B4/1 D5/4 | G5/3 F#5/1 D5/4 | B4/4 D5/2 F#5/2', 0.6, soft=0.2); under(s, 'vn', 40, two(['Cmaj9', 'Dsus', 'Em9', 'G/B']), 0.4); s.drums('dr', 46, 2, lotom='o.o.o.o.o.o.x.x.x.x.x.x.X.X.XXXX')
-    # the bass comes in under the build-up and climbs into the last round; it has the verse's rhythm there, and climbs again into the end
-    climb = lambda bar, notes, v0, v1: [s.note('low', S.bass, bar * 4 + k * 0.5, m, 0.48, v0 + (v1 - v0) * k / (len(notes) - 1)) for k, m in enumerate(notes)]
-    climb(46, [35] * 10 + [36, 36, 36, 37, 37, 37], 0.35, 0.9)
-    # the last time round, a tone up: the verse's beat with the bass well forward, the guitars' muted strings under it and the violins on the tune, then it winds down with the piano and the violins
-    A8, Z8 = B[:8], B[8:]; s.drums('dr', 48, 8, kick='X..x..x...x.....', snare='....x..o.o..X...'); s.drums('cym', 48, 8, hat='x.o.x.oox.o.x.o.'); s.drums('cym', 48, 1, crash='o...............'); bassline(s, 'low', S.bass, 48, A8[:7], low, 0.9, up=2); climb(55, [30, 30, 32, 32, 33, 33, 34, 34], 0.8, 1.0); jangle(s, 'ac', 48, A8, 0.55, up=2); power(s, 48, A8, '0:.5m .5:.5m 1:.5m 1.5:1 2.5:.5m 3:.5m 3.5:.5', 0.26, up=2, centre=43)
-    s.mel('vn', S.violins, 48, double(SWELL[:4]), 0.62, up=2); under(s, 'vn', 48, A8, 0.45, up=2); rolling(s, 'pn', 48, A8, 0.36, up=2, soft=0.2)
-    s.drums('dr', 56, 4, vel=0.6, kick='X.......x.......', snare='........x.......'); s.drums('cym', 56, 4, vel=0.5, hat='x...x...x...x...'); bassline(s, 'low', S.bass, 56, Z8[:4], low, 0.6, up=2); bassline(s, 'bass', S.bass, 60, Z8[4:], '0:3.5:0', 0.45, up=2); jangle(s, 'ac', 56, Z8[:4], 0.4, up=2)
+    # the last time round, a tone up: the verse's beat and its bass, a clean guitar on the tune and the violins behind it, then it winds down with the piano and the violins
+    A8, Z8 = B[:8], B[8:]; s.drums('dr', 48, 8, kick='X..x..x...x.....', snare='....x..o.o..X...'); s.drums('cym', 48, 8, hat='x.o.x.oox.o.x.o.'); s.drums('cym', 48, 1, crash='o...............'); bassline(s, 'bass', S.bass, 48, A8, low, 0.7, up=2); jangle(s, 'ac', 48, A8, 0.5, up=2); s.mel('gt', S.pluck, 48, double(SWELL[:4]), 0.8, up=-10, legato=1.0, bright=0.7)
+    s.mel('vn', S.violins, 48, double(SWELL[:4]), 0.42, up=2); under(s, 'vn', 48, A8, 0.45, up=2); rolling(s, 'pn', 48, A8, 0.36, up=2, soft=0.2)
+    s.drums('dr', 56, 4, vel=0.6, kick='X.......x.......', snare='........x.......'); s.drums('cym', 56, 4, vel=0.5, hat='x...x...x...x...'); bassline(s, 'bass', S.bass, 56, Z8, '0:3.5:0', 0.45, up=2); jangle(s, 'ac', 56, Z8[:4], 0.4, up=2)
     s.mel('vn', S.violins, 56, double(SWELL[4:]), 0.55, up=2); under(s, 'vn', 56, Z8, 0.32, up=2); rolling(s, 'pn', 56, Z8[:4], 0.46, up=2, soft=0.3); rolling(s, 'pn', 60, Z8[4:], 0.36, up=2, soft=0.5)
     s.note('vn', S.violins, 64 * 4, 66, 8, 0.25); s.mel('pn', S.piano, 64, 'C#5/2 E5/2 G#5/3 F#5/1 | A4/8', 0.36, soft=0.6)
     return s.render(-15)
