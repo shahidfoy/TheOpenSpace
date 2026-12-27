@@ -1149,7 +1149,7 @@ export class OsmLayer {
         const c = ((z - P[i * 2 + 1]) * ex - (x - P[i * 2]) * ez) / Math.sqrt(l2), E = (q) => r.edge[i * 2 + q] + (r.edge[i * 2 + 2 + q] - r.edge[i * 2 + q]) * u;
         if (c > E(0) || c < E(1)) continue;
         const h = y(r, i) + (y(r, i + 1) - y(r, i)) * u;
-        if (h > lo - 2.2 && h < hi) return true;
+        if (h > lo - 2.9 && h < hi) return true;
       }
       return false;
     };
@@ -1167,7 +1167,7 @@ export class OsmLayer {
           // (where the wall ends within the stretch it slopes down to the deck: solid as far as it stands bumper-high)
           const u0 = k0 ? 0 : 0.4, u1 = k1 ? 1 : 0.6, ax = AX + (BX - AX) * u0, az = AZ + (BZ - AZ) * u0, bx = AX + (BX - AX) * u1, bz = AZ + (BZ - AZ) * u1;
           // (a highway's edge isn't the same all along: highway.js)
-          const E = r.edge, q = s > 0 ? 0 : 1, eo = (r.wide + (r.out ? Math.max(0, r.out[q].w - 0.3) : 0)) * s, e0 = E ? E[i * 2 + q] : eo, e1 = E ? E[i * 2 + 2 + q] : eo, o = e0 + (e1 - e0) * u0, o2 = e0 + (e1 - e0) * u1, thin = k0 === 2 || k1 === 2 || [0, 0.5, 1].some((u) => [1.2, 2.8].some((q) => laneAt(r, ax + (bx - ax) * u + nx * (o + (o2 - o) * u + q * s), az + (bz - az) * u + nz * (o + (o2 - o) * u + q * s), Math.min(h0, h1), Math.max(h0, h1) + 1.2))), dp = (thin ? 0.5 : 3) * s;
+          const E = r.edge, q = s > 0 ? 0 : 1, eo = (r.wide + (r.out ? Math.max(0, r.out[q].w - 0.3) : 0)) * s, e0 = E ? E[i * 2 + q] : eo, e1 = E ? E[i * 2 + 2 + q] : eo, o = e0 + (e1 - e0) * u0, o2 = e0 + (e1 - e0) * u1, thin = k0 === 2 || k1 === 2 || Array.from({ length: 2 + Math.ceil(L / 3) }, (_, k) => k / (1 + Math.ceil(L / 3))).some((u) => [1.2, 2.8].some((q) => laneAt(r, ax + (bx - ax) * u + nx * (o + (o2 - o) * u + q * s), az + (bz - az) * u + nz * (o + (o2 - o) * u + q * s), Math.min(h0, h1), Math.max(h0, h1) + 1.2))), dp = (thin ? 0.5 : 3) * s;
           const poly = new Float32Array([ax + nx * o, az + nz * o, bx + nx * o2, bz + nz * o2, bx + nx * (o2 + dp), bz + nz * (o2 + dp), ax + nx * (o + dp), az + nz * (o + dp)]);
           const x0 = Math.min(poly[0], poly[2], poly[4], poly[6]), x1 = Math.max(poly[0], poly[2], poly[4], poly[6]), z0 = Math.min(poly[1], poly[3], poly[5], poly[7]), z1 = Math.max(poly[1], poly[3], poly[5], poly[7]);
           const b = { kind: 'post', rail: true, poly, min: new THREE.Vector3(x0, Math.min(h0, h1) - 0.6, z0), max: new THREE.Vector3(x1, Math.max(h0, h1) + 1.2, z1), t };
