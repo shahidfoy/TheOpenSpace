@@ -36,17 +36,35 @@ export function tint(sh, m) {
 
 // (what three writes at the top of a shader for these is taken out again on its way to the driver: patient.js)
 export const SAME = '#define ONE_FOR_ALL';
-export const sameText = (t) => (t.includes(SAME) ? t.replace(/^#define (OPAQUE|DOUBLE_SIDED|USE_ALPHATEST) *\n/gm, '') : t);
-export function oneForAll(sh, m) {
+export const sameText = (t) => (t.includes(SAME) ? t.replace(/^#define (OPAQUE|DOUBLE_SIDED|USE_ALPHATEST|ALPHA_TO_COVERAGE) *\n/gm, '') : t);
+// CUT OUT OF THEIR PICTURES: a coat's edge, lace, a hoodie's strings are drawn on larger sheets, and what lies under the
+// part's own number (its alphaTest) is not there. Two things kept thin ones from showing. A picture's smaller copies are
+// averages, so a string among nothing fades below the number a few metres off: it is given back a quarter for each copy
+// down. And a pixel is there or not, which crawls in motion: where the picture is multisampled, an edge covers a part of it
+//   cutOut(a, cut, uv, size) how much of this pixel is there, 0 to 1 (size: of the picture, in texels)
+export const CUT_OUT = /* glsl */ `
+float cutOut(float a, float cut, vec2 uv, vec2 size) {
+  vec2 dx = dFdx(uv) * size, dy = dFdy(uv) * size;
+  a *= 1.0 + 0.125 * max(0.0, log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)));
+  return clamp((a - cut) / max(fwidth(a), 1e-3) + 0.5, 0.0, 1.0);
+}
+`;
+export function oneForAll(sh, m, R) {
   tint(sh, m);
   const own = (m.userData.form ||= {});
-  // (MToon's own copy of the number, not the material's: MToon passes it on only when it is updated, which the people of
-  // the street never are. Their cut-outs have always been drawn solid; cut for real, some of them lose a coat)
-  Object.defineProperty((own.cut ||= {}), 'value', { configurable: true, enumerable: true, get: () => (m.alphaTest > 0 ? m.uniforms.alphaTest.value : 0) });
+  // (the material's number, not MToon's own copy of it: MToon passes that on only when it is updated, which the people of the
+  // street never are, and for long their cut-outs were drawn as solid sheets)
+  Object.defineProperty((own.cut ||= {}), 'value', { configurable: true, enumerable: true, get: () => m.alphaTest || 0 });
+  Object.defineProperty((own.soft ||= {}), 'value', { configurable: true, enumerable: true, get: () => (R?.getRenderTarget()?.samples > 0 ? 1 : 0) });
   Object.defineProperty((own.full ||= {}), 'value', { configurable: true, enumerable: true, get: () => (m.transparent || m.blending !== THREE.NormalBlending ? 0 : 1) });
-  sh.uniforms.uCut = own.cut; sh.uniforms.uFull = own.full;
+  sh.uniforms.uCut = own.cut; sh.uniforms.uFull = own.full; sh.uniforms.uSoft = own.soft;
   const put = (a, b) => { const was = sh.fragmentShader; sh.fragmentShader = was.replace(a, () => b); if (sh.fragmentShader === was) console.warn('one for all: MToon has changed, no', String(a)); };
-  put('#include <alphatest_fragment>', 'if (uCut > 0.0 && diffuseColor.a < uCut) discard;');
+  put('#include <alphatest_fragment>', `if (uCut > 0.0) {
+    #ifdef USE_MAP
+      diffuseColor.a = cutOut(diffuseColor.a, uCut, mapUv, vec2(textureSize(map, 0)));
+    #endif
+    if (diffuseColor.a < (uSoft > 0.5 ? 0.05 : 0.5)) discard;
+  }`);
   // (struck: the whole figure in two colours for an instant, A where it is light and B where it is dark: twoColours)
   const duo = (own.duo ||= { a: { value: new THREE.Color() }, b: { value: new THREE.Color() }, cut: { value: -1 } });
   sh.uniforms.uDuoA = duo.a; sh.uniforms.uDuoB = duo.b; sh.uniforms.uDuoCut = duo.cut;
@@ -56,15 +74,15 @@ export function oneForAll(sh, m) {
     #ifdef USE_MAP
       duoT = sampledDiffuseColor;
     #endif
-    if (duoT.a < uDuoCut) discard;
+    if (uCut <= 0.0 && duoT.a < uDuoCut) discard; // (one that is cut out has been, above)
     float duoK = dot(normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0), normalize(vec3(-0.6, 0.45, 0.6))), duoL = sqrt(dot(duoT.rgb * litFactor, vec3(0.3, 0.59, 0.11)));
-    gl_FragColor = linearToOutputTexel(vec4(mix(uDuoB, uDuoA, step(0.42, duoK * 0.62 + duoL * 0.4)), 1.0));
+    gl_FragColor = linearToOutputTexel(vec4(mix(uDuoB, uDuoA, step(0.42, duoK * 0.62 + duoL * 0.4)), uCut > 0.0 ? diffuseColor.a : 1.0));
   }
 }
 `);
-  put(/#ifdef OPAQUE\s+diffuseColor\.a = 1\.0;\s+#endif/, 'if (uFull > 0.5) diffuseColor.a = 1.0;');
+  put(/#ifdef OPAQUE\s+diffuseColor\.a = 1\.0;\s+#endif/, 'if (uFull > 0.5 && (uCut <= 0.0 || uSoft < 0.5)) diffuseColor.a = 1.0;');
   // (a part seen from the front only has no back to turn: the sums for both sides change nothing on it)
-  sh.fragmentShader = `${SAME}\n#ifndef DOUBLE_SIDED\n#define DOUBLE_SIDED\n#endif\nuniform float uCut; uniform float uFull; uniform vec3 uDuoA; uniform vec3 uDuoB; uniform float uDuoCut;\n${sh.fragmentShader}`;
+  sh.fragmentShader = `${SAME}\n#ifndef DOUBLE_SIDED\n#define DOUBLE_SIDED\n#endif\nuniform float uCut; uniform float uSoft; uniform float uFull; uniform vec3 uDuoA; uniform vec3 uDuoB; uniform float uDuoCut;\n${CUT_OUT}${sh.fragmentShader}`;
   sh.vertexShader = `${SAME}\n${sh.vertexShader}`;
 }
 

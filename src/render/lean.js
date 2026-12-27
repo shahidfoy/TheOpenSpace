@@ -47,7 +47,8 @@ export function packedNormals(N) {
 
 function texturesOf(root, visit) {
   const of = (t) => { if (t?.isTexture) visit(t); };
-  root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { if (!m) continue; for (const k in m) of(m[k]); for (const k in m.uniforms || {}) of(m.uniforms[k]?.value); } });
+  // (a figure's shadow is cut out with the picture of its lighter self, which is not this model's to shrink or let go)
+  root.traverse((o) => { if (o.isMesh && !o.userData.shadow) for (const m of [].concat(o.material)) { if (!m) continue; for (const k in m) of(m[k]); for (const k in m.uniforms || {}) of(m.uniforms[k]?.value); } });
 }
 // On a phone a model's pictures are cut to max pixels a side, right after loading (before any is sent to the GPU)
 export async function fitTextures(root, max = 512) {

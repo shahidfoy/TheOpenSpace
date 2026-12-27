@@ -109,6 +109,7 @@ export function patchCharLight(m, who) {
   // (what one model has and another hasn't made them different shaders: the same picture of nothing in its place)
   if (!m.normalMap) { m.normalMap = FLAT; m.normalScale?.set(0, 0); }
   if (!m.matcapTexture) m.matcapTexture = BLACK;
+  m.alphaToCoverage = m.alphaTest > 0 && !m.transparent; // (cut-out edges cover part of a pixel: onePerson.js)
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
     prev?.call(m, sh, r);
@@ -121,7 +122,7 @@ export function patchCharLight(m, who) {
     put('float shading = getShading( dotNL, shadow, material.shadingShift );', 'float shading = getShading( dotNL, shadow, material.shadingShift ); ckSh = max(ckSh, shading);');
     if (sh.fragmentShader.includes('DirectionalLight directionalLight;')) put('DirectionalLight directionalLight;', 'ckPt = reflectedLight.directDiffuse; ckSh = 0.0;\nDirectionalLight directionalLight;');
     put('col += rimMix * rim;', `col += rimMix * rim;\n${SHADE}`);
-    oneForAll(sh, m);
+    oneForAll(sh, m, r);
   };
   m.customProgramCacheKey = () => `${(prevKey ? prevKey.call(m) : '').replaceAll('|tint', '')}|ck`;
   m.needsUpdate = true;

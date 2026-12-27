@@ -92,13 +92,14 @@ export function mergeByMaterial(root, keepShapes = false) {
 
 // meshes (one skeleton) folded into one skinned mesh of the given material
 const SHAPE_ATTRS = ['position', 'normal', 'skinIndex', 'skinWeight'];
-function fold(meshes, mat, name) {
+function fold(meshes, mat, name, uvOf = null) {
   if (!meshes.length) return null;
   const first = meshes[0];
   if (meshes.some((o) => o.skeleton !== first.skeleton)) return null;
   const geos = meshes.map((o) => {
     const g = new THREE.BufferGeometry();
     for (const a of SHAPE_ATTRS) if (o.geometry.attributes[a]) g.setAttribute(a, o.geometry.attributes[a]);
+    if (uvOf) g.setAttribute('uv', uvOf(o));
     g.setIndex(o.geometry.index);
     return g;
   });
@@ -128,15 +129,19 @@ function mergeInk(root) {
 const SHADOW_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 function shadowOn(r, s, c, sc, geo) { geo.drawRange.count = Infinity; }
 function shadowOff(r, s, c, sc, geo) { geo.drawRange.count = -1; }
+// Cut out like the figure itself: its picture is the lighter figure's, which has all the parts in one (returns what gives
+// it that). No finer than a shadow is
 function shadowProxy(root) {
-  const cast = [];
+  const cast = [], sheet = liteParts(root);
   root.traverse((o) => { if (o.isSkinnedMesh && o.castShadow && !o.userData.ink) cast.push(o); });
-  const m = fold(cast, SHADOW_MAT, 'npc_shadow');
-  if (!m) return;
+  const cut = cast.every((o) => sheet.includes(o)) && cast.some((o) => o.material.alphaTest > 0);
+  const m = fold(cast, cut ? SHADOW_MAT.clone() : SHADOW_MAT, 'npc_shadow', cut && ((o) => liteUv(o, sheet)));
+  if (!m) return null;
   m.castShadow = true; m.receiveShadow = false; m.userData.shadow = true;
   m.geometry.drawRange.count = -1;
   m.onBeforeShadow = shadowOn; m.onAfterShadow = shadowOff;
   for (const o of cast) o.castShadow = false;
+  return cut ? (map) => { m.material.map = map; m.material.alphaTest = 0.5; m.material.needsUpdate = true; } : null;
 }
 
 // ---------------------------------------------------------------- the distant figure
@@ -175,19 +180,34 @@ function underCloth(geos) {
   }
 }
 const LITE_CELL = 128, LITE_TRIS = 5000;
+// its parts, and where in the one picture of them all each finds its own (a 1 px inset against bleeding)
+function liteParts(scene) {
+  const L = [];
+  scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow && o.material && !Array.isArray(o.material) && o.geometry.attributes.uv) L.push(o); });
+  return L;
+}
+function liteUv(o, parts) {
+  const i = parts.indexOf(o), cols = Math.ceil(Math.sqrt(parts.length)), rows = Math.ceil(parts.length / cols), ins = 1 / LITE_CELL;
+  const uv = o.geometry.attributes.uv, n = uv.count, out = new Float32Array(n * 2);
+  for (let k = 0; k < n; k++) {
+    const u = THREE.MathUtils.clamp(uv.getX(k), 0, 1), v = THREE.MathUtils.clamp(uv.getY(k), 0, 1);
+    out[k * 2] = ((i % cols) + ins + u * (1 - 2 * ins)) / cols;
+    out[k * 2 + 1] = (Math.floor(i / cols) + ins + v * (1 - 2 * ins)) / rows;
+  }
+  return new THREE.BufferAttribute(out, 2);
+}
 // held: the names of the bones that move at that distance; still: the pose the others are fixed in (bone -> turn)
 async function buildLite(scene, held, still) {
   await MeshoptSimplifier.ready;
   const src = cloneSkinned(scene);
   src.updateMatrixWorld(true);
-  const meshes = [];
-  src.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow && o.material && !Array.isArray(o.material) && o.geometry.attributes.uv) meshes.push(o); });
+  const meshes = liteParts(src);
   if (!meshes.length) return null;
   const first = meshes[0];
   // (the clone gives each mesh a skeleton object of its own: the same bones is what counts)
   const sameBones = (k) => k.bones.length === first.skeleton.bones.length && k.bones.every((x, i) => x === first.skeleton.bones[i]);
   if (meshes.some((o) => !sameBones(o.skeleton) || !o.bindMatrix.equals(first.bindMatrix) || !o.matrixWorld.equals(first.matrixWorld))) { console.warn('npc lite: parts on different rigs'); return null; }
-  // the atlas: each material's texture times its colour, in a cell of its own (a 1 px inset against bleeding)
+  // the atlas: each material's texture times its colour, in a cell of its own
   const cols = Math.ceil(Math.sqrt(meshes.length)), rows = Math.ceil(meshes.length / cols);
   const cv = document.createElement('canvas'); cv.width = cols * LITE_CELL; cv.height = rows * LITE_CELL;
   const g = cv.getContext('2d');
@@ -207,17 +227,14 @@ async function buildLite(scene, held, still) {
       g.drawImage(m.map.image, cx, cy, C, C);
       g.globalCompositeOperation = 'multiply'; g.fillStyle = col; g.fillRect(cx, cy, C, C);
       g.globalCompositeOperation = 'destination-in'; g.drawImage(m.map.image, cx, cy, C, C); // (its own alpha back)
+      // (cut out, and made this small, its strings and hems would be thinner than what shows: laid over itself, they hold)
+      if (m.alphaTest > 0 && !m.transparent) { g.globalCompositeOperation = 'source-over'; g.drawImage(cv, cx, cy, C, C, cx, cy, C, C); }
     } else { g.fillStyle = col; g.fillRect(cx, cy, C, C); }
     g.restore();
     const geo = new THREE.BufferGeometry();
     for (const a of ['position', 'normal', 'skinIndex', 'skinWeight']) geo.setAttribute(a, o.geometry.attributes[a].clone());
-    const uv = o.geometry.attributes.uv, n = uv.count, out = new Float32Array(n * 2), ins = 1 / C;
-    for (let k = 0; k < n; k++) {
-      const u = THREE.MathUtils.clamp(uv.getX(k), 0, 1), v = THREE.MathUtils.clamp(uv.getY(k), 0, 1);
-      out[k * 2] = ((i % cols) + ins + u * (1 - 2 * ins)) / cols;
-      out[k * 2 + 1] = (Math.floor(i / cols) + ins + v * (1 - 2 * ins)) / rows;
-    }
-    geo.setAttribute('uv', new THREE.BufferAttribute(out, 2));
+    const n = o.geometry.attributes.uv.count;
+    geo.setAttribute('uv', liteUv(o, meshes));
     const part = PARTS[partOf(m.name)] || 0;
     geo.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1));
     geo.setAttribute('aGain', new THREE.BufferAttribute(new Float32Array(n).fill(part && part < 6 ? albedoGain({ map: m.map, color: base }) : 1), 1));
@@ -489,7 +506,7 @@ async function buildTemplate(entry) {
   // one draw for the whole ink line, and one for the whole shadow (instead of one per material for each)
   await breath();
   mergeInk(vrm.scene);
-  shadowProxy(vrm.scene);
+  const cutShadow = shadowProxy(vrm.scene);
   for (const o of [...vrm.scene.children]) if (o._binds) vrm.scene.remove(o); // (its expressions, each holding the face's shapes as they were: 7 MB a model, and the crowd keeps a neutral face)
   // normalized -> raw: raw.q = A · n.q · B (three-vrm's VRMHumanoidRig.update, with its rest rotations folded)
   const rig = vrm.humanoid._normalizedHumanBones;
@@ -558,6 +575,7 @@ async function buildTemplate(entry) {
   let lite = null;
   await breath();
   try { lite = await buildLite(vrm.scene, held, still); } catch (e) { console.warn('npc lite build failed', e); }
+  if (lite) cutShadow?.(lite.mat.map);
   if (lean()) { // (folds pressed into the cloth, too fine for a phone's screen)
     const gone = new Set();
     vrm.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.normalMap) { gone.add(m.normalMap.source.data); m.normalMap = null; m.needsUpdate = true; } });
@@ -878,13 +896,13 @@ function primeFigure(f, R, view) {
     const m = o.material, key = o.isSkinnedMesh && m?.isMToonMaterial && !m.isOutline && !o.userData.ink && !o.morphTargetInfluences?.length && m.customProgramCacheKey();
     if (!key || done.has(key)) return;
     done.add(key);
-    const was = [m.transparent, m.alphaTest, m.side], shown = o.visible;
+    const was = [m.transparent, m.alphaTest, m.side, m.alphaToCoverage], shown = o.visible;
     o.visible = true;
     for (const [see, cut, side] of FORMS) {
-      m.transparent = !!see; m.alphaTest = cut; m.side = side; m.needsUpdate = true;
+      m.transparent = !!see; m.alphaTest = cut; m.side = side; m.alphaToCoverage = cut > 0 && !see; m.needsUpdate = true;
       R.compile(o, view.camera, view.scene);
     }
-    [m.transparent, m.alphaTest, m.side] = was; m.needsUpdate = true;
+    [m.transparent, m.alphaTest, m.side, m.alphaToCoverage] = was; m.needsUpdate = true;
     o.visible = shown;
   });
 }

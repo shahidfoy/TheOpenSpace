@@ -7,7 +7,7 @@ import { Hand } from './handIK.js';
 import { mergeByMaterial } from './npcVrm.js';
 import { buildAccessories } from './accessories.js';
 import { INK_K } from './charLight.js';
-import { tint } from './onePerson.js';
+import { CUT_OUT, tint } from './onePerson.js';
 
 const WARM = { rt: null }; // (shared by every warm-up)
 // how much of the body's speed the hair feels; how much of each frame's turn (at 60 fps); the most turn it feels (rad)
@@ -468,7 +468,11 @@ function inkMaterial(col, src = null) {
       }`);
     if (!src) return;
     sh.uniforms.uInkK = INK_K; sh.uniforms.uInkTint = { value: m.userData.tint };
-    sh.fragmentShader = 'uniform float uInkK;\nuniform vec4 uInkTint;\n' + sh.fragmentShader.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+    // (cut where the part itself is, thin strings and all: onePerson.js)
+    sh.fragmentShader = `uniform float uInkK;\nuniform vec4 uInkTint;\n${CUT_OUT}` + sh.fragmentShader.replace('#include <alphatest_fragment>', `
+      #if defined( USE_ALPHATEST ) && defined( USE_MAP )
+        if (cutOut(diffuseColor.a, alphaTest, vMapUv, vec2(textureSize(map, 0))) < 0.5) discard;
+      #endif
       diffuseColor.rgb = min(mix(diffuseColor.rgb, uInkTint.rgb, uInkTint.w), vec3(0.7)) * uInkK * vec3(0.95, 0.85, 1.0) + vec3(0.004, 0.003, 0.006);`);
   };
   m.customProgramCacheKey = () => (src ? 'vrm-ink-own' : 'vrm-ink');
