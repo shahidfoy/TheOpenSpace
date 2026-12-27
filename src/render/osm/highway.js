@@ -220,8 +220,8 @@ export class Highways {
     if (!me || Math.abs(this.rise(o, me[2]) - h) > SAME) return 0;
     const a = Math.abs(me[1]) - this.half(o, me[2]) / Math.abs(me[3]);
     if (a > 3.6 && !wall) return 0;
-    // (wall: the way they go is not the same, and the wall between them stands on o's side of the line)
-    if (wall) { const w = this.half(q, d); return q.one && o.one && q.one * o.one * me[3] < 0 ? 0.5 * Math.max(0, Math.min(1, (w - a) / 1.5, a + 0.8)) : 0; }
+    // (wall: the way they go is not the same, and the wall between them stands on o's side of the line. One of known width (data/lanes.js) has its shoulder to give)
+    if (wall) { const w = this.half(q, d); return q.one && o.one && q.one * o.one * me[3] < 0 ? (o.hw < 4.2 ? 0.9 : 0.5) * Math.max(0, Math.min(1, (w - a) / 1.5, a + 0.8)) : 0; }
     for (const [g, t, dg, c] of A.values()) if (g !== o && !g.st && t * me[1] < 0 && (q.link !== g.link ? q.link > g.link : q.cls > g.cls) && Math.abs(this.rise(g, dg) - h) < SAME) {
       const b = Math.abs(t) - this.half(g, dg) / Math.abs(c); // (by degrees, as its line comes out of either)
       give = Math.max(give, Math.min(0.9, Math.max(0, 3.6 - a - b) / 2) * Math.max(0, Math.min(1, a + 0.8, b + 0.8)));
@@ -297,8 +297,9 @@ export class Highways {
         continue;
       }
       // (beside its like at another height, and lying open to a greater road on its other side: just its half. Kept a lane
-      // wide there too, the two stood with their walls in one another's lane)
-      const u = like && (sd > 0 ? E.a : E.b) === 1 && (sd > 0 ? E.qa : E.qb)?.[2] === 1 ? Math.min(mine, Math.max(v, -back)) : Math.min(mine, Math.max(v, 4.4 - back, 1.8)); if (sd > 0) E.hi = u; else E.lo = -u;
+      // wide there too, the two stood with their walls in one another's lane. And with its own whole width on the
+      // other side it gives up a little more on this one: its like may have a third road beyond it)
+      const u = like && (sd > 0 ? E.a : E.b) === 1 && (sd > 0 ? E.qa : E.qb)?.[2] === 1 ? Math.min(mine, Math.max(v, -back)) : Math.min(mine, Math.max(v, 4.4 - back, like && back > 3.4 ? 1.3 : 1.8)); if (sd > 0) E.hi = u; else E.lo = -u;
     }
     if (!o.link) for (const [q, t, dq, c] of this.across(o, d).values()) if (q.link && !q.st && !o.next?.has(q) && Math.abs(t) > 1) { const v = Math.max(this.spare(q, dq, o), this.spare(q, dq, o, true)); if (v > 0.01) yields.push([t > 0 ? 1 : -1, E.w - v]); }
     // (where a service road on a bridge runs into its end, it is as wide as it can be: between the two was a hole)

@@ -12,6 +12,7 @@ import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { endAtShell } from '../../data/ohashi.js';
+import { lanesOfTile } from '../../data/lanes.js';
 import { cutOfTile, planned, inCut, inBore, onCross, linked, covered as roofed, dropped, landOf, plantsOf, table } from '../../data/cuts.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { PLATEAU_GAPS } from '../../data/plateauGaps.js';
@@ -952,7 +953,7 @@ function rectOf(P) {
 
 // a slip road's share of its road's width. An expressway's is one lane and its shoulders, about 8 m: at three quarters
 // (11 m) it spilled over the main lanes long after the two had parted, and into the next slip road
-function rampK(p) { return !p.ramp ? 1 : p.class === 'motorway' || p.class === 'trunk' ? 0.55 : 0.75; }
+function rampK(p) { return p.known ? (p.known * 3.3 + 1) / 2 / ROAD[p.class][0] : !p.ramp ? 1 : p.class === 'motorway' || p.class === 'trunk' ? 0.55 : 0.75; }
 
 // THE LANE THAT STOPS SHORT: a road that just ends a few metres from the side of another (the map has a flight of steps
 // there, a gate, or nothing), so a strip of paving lay between the two, across the way in. It is carried on to the
@@ -1316,6 +1317,20 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
   const id = new Map(lines.map((o, n) => [o, n])), pk = (o, q) => Math.min(id.get(o), id.get(q)) * 65536 + Math.max(id.get(o), id.get(q));
   const nodes = new Map(); // where two lines meet
   for (const [kk, E] of at) { const A = E.filter((e) => e.o.p); if (A.length > 1) for (const e of A) for (const f of A) if (id.get(e.o) < id.get(f.o)) { const k = pk(e.o, f.o), l = nodes.get(k), P = [e.o.x[e.i], e.o.z[e.i]]; if (l) l.push(P); else nodes.set(k, [P]); } void kk; }
+  // (a slip road's bridge mapped a level lower than the road it leaves, that goes from one side of that road to the other,
+  // passes under it, as in Umeda: held level with it for as long as it lies on it, it wove through all its lanes. With the
+  // bridges of its level that lead there. One mapped a level higher goes over it)
+  const dives = new Set(), flies = new Set();
+  for (const o of lines) if (o.bridge && o.ramp && !o.rail) for (const [set, way] of [[dives, 1], [flies, -1]]) {
+    let l = 0, r = 0;
+    for (let j = 0; j < o.p.length; j++) {
+      const [x, z, tx, tz] = spot(o, j); let b = 12, side = 0;
+      beside(x, z, (q, s, u, d, raw) => { if (q.bridge && main(q) && !q.ramp && (q.layer - o.layer) * way > 0 && d < b && raw > -0.05 && raw < 1.05 && Math.abs((s[2] * tx + s[3] * tz) / s[6]) > 0.8) { b = d; side = Math.sign((s[0] + s[2] * u - x) * tz - (s[1] + s[3] * u - z) * tx) * d; } });
+      if (side > 2.5) r++; else if (side < -2.5) l++;
+    }
+    if (l && r) set.add(o);
+  }
+  for (const o of dives) for (const e of [0, o.keys.length - 1]) for (const { o: q } of at.get(o.keys[e])) if (q.p && q.bridge && q.ramp && q.layer === o.layer) dives.add(q);
   { // from every end of a road, along the roads it meets there, for as long as it lies on them
     const work = [];
     for (const o of lines) if (!o.rail) for (const e of [0, 1]) work.push([o, e, at.get(o.keys[e ? o.keys.length - 1 : 0]).filter((q) => q.o !== o && q.o.p && rank(q.o) <= rank(o)).map((q) => q.o), 0]);
@@ -1326,7 +1341,7 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
         const j = e ? n - 1 - k : k, [x, z, tx, tz] = spot(o, j);
         let b = null;
         beside(x, z, (q, s, u, d, raw) => {
-          if (!cand.has(q) || d > o.hw + q.hw + 0.8 || (q.bridge !== o.bridge && deep + (e ? o.total - o.s[j] : o.s[j]) > 35) || Math.abs((s[2] * tx + s[3] * tz) / s[6]) < 0.8 || (d > 1 && (raw < -0.3 || raw > 1.3))) return;
+          if (!cand.has(q) || d > o.hw + q.hw + 0.8 || (q.bridge && o.bridge && main(q) && (q.layer > o.layer ? dives.has(o) || flies.has(q) : q.layer < o.layer && (flies.has(o) || dives.has(q)))) || (q.bridge !== o.bridge && deep + (e ? o.total - o.s[j] : o.s[j]) > 35) || Math.abs((s[2] * tx + s[3] * tz) / s[6]) < 0.8 || (d > 1 && (raw < -0.3 || raw > 1.3))) return;
           if (!b || d < b[3]) b = [q, s, u, d];
         });
         if (!b) { all = k === 0; if (k) break; continue; }
@@ -1349,9 +1364,12 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
         if (q.rail === o.rail && ro === rq && along > 0.95 && d > 2.5 && d < o.hw + q.hw + 5) { got.add(q); ties.push([o.p[j], q.p[s[5] - 1], q.p[s[5]], u, 0, 0.25, o, q]); }
         return;
       }
-      if (ro < rq || d > (o.hw + q.hw) * 0.95) return;
+      if (ro < rq || d > (o.hw + q.hw) * 0.95 || ((dives.has(q) || flies.has(o)) && d > Math.max(o.hw, q.hw) + 0.5)) return;
       got.add(q);
-      ties.push([o.p[j], q.p[s[5] - 1], q.p[s[5]], u, STOREY + 0.3, 0.7, o, q]);
+      // (one that goes over climbs to it from where it leaves its own level)
+      let gap = STOREY + 0.3;
+      if (flies.has(o)) for (const e of [0, 1]) if (at.get(o.keys[e ? o.keys.length - 1 : 0]).some((r) => r.o !== o && r.o.p && r.o.bridge && r.o.layer < o.layer)) gap = Math.min(gap, 0.06 * Math.max(0, (e ? o.total - o.s[j] : o.s[j]) - 15));
+      if (gap > 0) ties.push([o.p[j], q.p[s[5] - 1], q.p[s[5]], u, gap, 0.7, o, q]);
     });
   }
   const least = new Float32Array(N); // over a street on the ground
@@ -1731,7 +1749,7 @@ export function roundBends(feats, k, held) {
   }
 }
 
-function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = [], surveyed = [], round = [], trench = null, vtNames = null, shell = null) {
+function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squares = [], surveyed = [], round = [], trench = null, vtNames = null, shell = null, laneFacts = null) {
   const pos = new Buf(), uv = new Buf(), geo = new Buf(), kind = new Buf(), idx = new Buf(), rd = new Buf(), jn = new Buf();
   // per-vertex lift below the carriageway (m): pavements, paths and junction fills sit a few cm under the asphalt so
   // the road always wins where they overlap (no z-fighting on the draped ribbons)
@@ -1821,7 +1839,10 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       geom = geom.filter((l) => { const a = l[0], b = l[l.length - 1], x = ((a.x + b.x) / 2) * k, z = ((a.y + b.y) / 2) * k; return ![[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].some(([u, v]) => areaAt(areas, x + u, z + v)); });
       if (!geom.length) continue;
     }
-    feats.push([p, spec, geom]);
+    // (a main road whose lanes are known: data/lanes.js)
+    const facts = laneFacts && spec[1] === 0 && spec[2] <= 1 ? geom.map((l) => laneFacts.find(p.class, p.ramp, l, EXT, k)) : null;
+    if (facts?.some((v) => v)) geom.forEach((l, i) => feats.push([facts[i] ? { ...p, known: facts[i].lanes, ramp: facts[i].main ? 0 : p.ramp } : p, spec, [laneFacts.move(facts[i], l, EXT, k)]]));
+    else feats.push([p, spec, geom]);
     if (spec[1] !== 0) continue;
     for (const line of geom) line.forEach((q, i) => { const kk = key(q.x, q.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); });
   }
@@ -2292,7 +2313,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     const oneway = !!p.oneway, bridge = p.brunnel === 'bridge';
     // (a highway: lanes of its country's width, what is left over beside them its shoulders)
     const fast = kd === 0 && cls <= 1, LW = region.asia ? 3.3 : 3.6;
-    const totalLanes = fast ? (p.ramp && oneway ? 1 : oneway ? Math.max(hw < 3.6 ? 1 : 2, Math.floor((2 * hw - 1.2) / LW)) : 2 * Math.max(1, Math.floor((hw - 0.6) / LW))) : oneway ? Math.max(1, Math.floor((2 * hw) / 3.1)) : 2 * Math.max(1, Math.floor(hw / 3.1));
+    const totalLanes = fast ? (p.known && oneway ? p.known : p.ramp && oneway ? 1 : oneway ? Math.max(hw < 3.6 ? 1 : 2, Math.floor((2 * hw - 1.2) / LW)) : 2 * Math.max(1, Math.floor((hw - 0.6) / LW))) : oneway ? Math.max(1, Math.floor((2 * hw) / 3.1)) : 2 * Math.max(1, Math.floor(hw / 3.1));
     const flags = (oneway ? 1 : 0) + (region.americas ? 2 : 0) + (dense ? 4 : 0) + (region.asia ? 8 : 0) + (fast ? 16 : 0) + (fast && bridge ? 32 : 0);
     const city = kd === 0 && cls >= 2 && cls <= 5 && dense && !bridge;
     for (let li = 0; li < geom.length; li++) {
@@ -3926,7 +3947,7 @@ self.onmessage = async (e) => {
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;
     const water = waterMask(vt.layers.water, S);
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), await railsRound(vt.layers.transportation, k, EXT, (p) => (ROAD[p.class] && ROAD[p.class][1] < 2 ? ROAD[p.class][0] : null), async (dx, dy) => { const n = await fetch((await template()).replace('{z}', z).replace('{x}', (x + dx + N) % N).replace('{y}', y + dy)); return n.ok ? new VectorTile(new Pbf(new Uint8Array(await n.arrayBuffer()))).layers.transportation : null; }), cut, vt.layers.transportation_name, shell) : null;
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), await railsRound(vt.layers.transportation, k, EXT, (p) => (ROAD[p.class] && ROAD[p.class][1] < 2 ? ROAD[p.class][0] : null), async (dx, dy) => { const n = await fetch((await template()).replace('{z}', z).replace('{x}', (x + dx + N) % N).replace('{y}', y + dy)); return n.ok ? new VectorTile(new Pbf(new Uint8Array(await n.arrayBuffer()))).layers.transportation : null; }), cut, vt.layers.transportation_name, shell, lanesOfTile(x, y)) : null;
     if (rd) rd.areas = rd.lines.areas.map((q) => q[0]);
     if (rd && B) { rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S); rd.meets = !!rd.cuts.meets; }
     const land = cut && landOf(cut, EXT / S);
