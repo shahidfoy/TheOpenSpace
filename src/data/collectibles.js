@@ -4,7 +4,7 @@
 // 'eden' for things made aboard), then analysed in the lab to read its full record.
 //
 // cat:    mineral, crystal, fossil, artifact, tech, specimen
-// rarity: common, uncommon, rare, epic, legendary (sets how often expeditions turn it up, and its case's light)
+// rarity: common, uncommon, rare, epic, legendary, mythic (sets how often expeditions turn it up, and its case's light)
 // look:   the procedural model in the case (render/eden/props.js): crystal, geode, rock, fossil, skull, relic,
 //         device, orb, tile, flower, jar
 // big:    shown on a plinth of its own in the middle of the hall instead of in a case
@@ -15,6 +15,7 @@ export const RARITY = {
   rare: { name: 'Rare', color: '#4aa8ff', weight: 2.2 },
   epic: { name: 'Epic', color: '#b46bff', weight: 0.9 },
   legendary: { name: 'Legendary', color: '#ffb840', weight: 0.3 },
+  mythic: { name: 'Mythic', color: '#ff4f8b', weight: 0.1 },
 };
 export const CATEGORY = { mineral: 'Mineral', crystal: 'Crystal', fossil: 'Fossil', artifact: 'Artifact', tech: 'Ancient technology', specimen: 'Biological specimen' };
 
@@ -42,6 +43,16 @@ export const COLLECTIBLES = [
     desc: 'A souvenir medallion of the loyal dog who waited at Shibuya station for nine years.' },
   { id: 'jr-token', name: 'Yamanote Line Pass', cat: 'artifact', rarity: 'common', origin: 'shibuya', look: 'device', color: '#9acd32',
     desc: 'A spent ticket for the green loop line round central Tokyo.' },
+
+  // ---- out of the breach (extraction missions: data/loot.js RELICS)
+  { id: 'stopped-watch', name: '18:21, Stopped', cat: 'artifact', rarity: 'uncommon', origin: 'rift', look: 'orb', color: '#b9c6d8',
+    desc: 'A wristwatch off the Scramble. The second hand trembles, as if it were trying.' },
+  { id: 'scramble-echo', name: 'Echo of a Crossing', cat: 'crystal', rarity: 'rare', origin: 'rift', look: 'crystal', color: '#38e1ff',
+    desc: 'Three thousand footsteps, set in one crystal. Held up to the light, somebody inside is still halfway over.' },
+  { id: 'folded-minute', name: 'Folded Minute', cat: 'specimen', rarity: 'epic', origin: 'rift', look: 'jar', color: '#b46bff',
+    desc: 'A whole minute, folded very small. The Lab has agreed not to unfold it.' },
+  { id: 'riftborn-hand', name: 'Hand of the Riftborn', cat: 'tech', rarity: 'mythic', origin: 'rift', look: 'relic', color: '#ff4f8b',
+    desc: 'The hour hand of something that was never a clock. It points at whoever is about to leave.' },
 
   // ---- New York
   { id: 'subway-token', name: 'NYC Subway Token', cat: 'artifact', rarity: 'uncommon', origin: 'nyc', look: 'orb', color: '#d4b25a',

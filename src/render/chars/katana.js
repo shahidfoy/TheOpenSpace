@@ -13,6 +13,8 @@ import { Bullets } from './bullets.js';
 import { CLASSES } from './classes.js';
 import { makeRifle, makeScythe, rail } from './sniperKit.js';
 import { SniperArts } from './sniperArts.js';
+import { TemporalKit } from './temporal.js';
+import { locker } from '../../sim/locker.js';
 
 // Sword and pistol combat for the VRM characters, on the anime katana pack (see katanaPack.js) and the Daywalker
 // kit (bladeKit.js: Blade's kit from Marvel Rivals).
@@ -295,6 +297,8 @@ export class HumanSword {
     this.lane = makeLane();
     scene.add(this.lane);
     this.arts = cls.breath ? new SniperArts(this, scene) : null; // (the sniper's own awakening and ultimate)
+    this.temporal = new TemporalKit(this, scene);  // (three arts more, out of temporal energy: chars/temporal.js)
+    this.skin = locker.look('weapon');
     this.hold('');
     this.stance = null;                      // how they stand while nothing happens (chars/stances.js), set by the street
     ch.onPose = (dt) => this.pose(dt);
@@ -548,6 +552,7 @@ export class HumanSword {
     this.gun.userData.update(dt);
     this.bullets.update(dt);
     const K = this.kit;
+    this.temporal.update(dt, I, P, targets, enabled);
     if (!enabled) {
       if (this.act) this.end(P);
       this.hold(''); this.trail.on = false; this.ground = null; this.zone = null; this.lane.visible = false; K.aiming = false; this.arts?.stop();
@@ -687,7 +692,7 @@ export class HumanSword {
     }
     this.gun.updateWorldMatrix(true, false);
     const muzzle = scoped ? from.clone().addScaledVector(d, 1).addScaledVector(UP, -0.12) : this.aimK > 0.8 ? this.gun.localToWorld(_b.copy(this.gun.userData.muzzle)).clone() : from.clone().addScaledVector(d, 0.9);
-    const col = K.raging ? RAGE_COLOR : this.cls.glow;
+    const col = K.raging ? RAGE_COLOR : this.skin?.gun ?? this.cls.glow;
     this.bullets.fire(muzzle, res.end, { kind: res.kind, n: res.n, color: col, speed: 420 });
     this.beam.set(muzzle, res.end, 0.035, 1, 1); this.beamT = 0.35;
     audio.play('rifle', { vol: scoped ? 1 : 0.85 });
@@ -730,7 +735,7 @@ export class HumanSword {
     }
     // every pellet is a bolt you can watch fly, out of the muzzle
     const muzzle = this.held === 'gunfps' || this.aimK > 0.8 ? this.gun.localToWorld(_b.copy(this.gun.userData.muzzle)).clone() : origin;
-    for (const sh of res.shots) this.bullets.fire(muzzle, sh.to, { kind: sh.kind, n: sh.n, color: K.raging ? RAGE_COLOR : 0x39d8ff });
+    for (const sh of res.shots) this.bullets.fire(muzzle, sh.to, { kind: sh.kind, n: sh.n, color: K.raging ? RAGE_COLOR : this.skin?.gun ?? 0x39d8ff });
     this.fx.sparksAt(muzzle, wide ? 14 : 4, { dir: d, spread: 0.5, speed: 7, life: 0.1, width: 0.025, grav: 0, color: 0x7fdcff });
     audio.play(wide ? 'fan' : 'pistol', { vol: wide ? 1 : 0.75 });
     this.gun.userData.fire();
@@ -756,20 +761,21 @@ export class HumanSword {
   // blade, trail and aura follow the frenzy
   updateLook(dt, P) {
     const R = this.kit.reload > 0; if (R && !this.reloading && this.kit.gun) audio.play('reload', { vol: 0.8 }); this.reloading = R;
-    const rage = this.kit.raging;
-    if (rage !== this.rageLook) {
-      this.rageLook = rage;
-      this.edgeMat.emissive.setHex(rage ? RAGE_COLOR : this.edgeOf[0]);
-      this.edgeMat.emissiveIntensity = rage ? 3.2 : this.edgeOf[1];
-      this.gun.userData.setGlow(rage ? RAGE_COLOR : this.cls.glow);
-      this.trail.mesh.material.uniforms.color.value.set(rage ? RAGE_COLOR : this.pale).multiplyScalar(2);
+    const rage = this.kit.raging, W = this.skin; // (a skin from the locker: other light on the same weapon)
+    if (W?.pulse && !rage) this.edgeMat.emissiveIntensity = 2.6 + 1.4 * Math.sin(this.now * 5);
+    if (rage !== this.rageLook || this.skin !== this.skinLook) {
+      this.rageLook = rage; this.skinLook = this.skin;
+      this.edgeMat.emissive.setHex(rage ? RAGE_COLOR : W?.edge ?? this.edgeOf[0]);
+      this.edgeMat.emissiveIntensity = rage ? 3.2 : W ? 2.6 : this.edgeOf[1];
+      this.gun.userData.setGlow(rage ? RAGE_COLOR : W?.gun ?? this.cls.glow);
+      this.trail.mesh.material.uniforms.color.value.set(rage ? RAGE_COLOR : W?.trail ?? this.pale).multiplyScalar(2);
     }
     if (rage && Math.random() < dt * 14) {
       const a = Math.random() * Math.PI * 2;
       this.fx.sparksAt(_a.set(P.pos.x + Math.cos(a) * 0.4, P.pos.y + 0.1 + Math.random() * 1.2, P.pos.z + Math.sin(a) * 0.4), 1, { speed: 2.2, dir: UP, spread: 0.3, life: 0.45, width: 0.02, grav: -1.5, color: RAGE_COLOR });
     }
   }
-  slashColor(big) { return this.kit.raging ? (big ? 0xff9a8a : 0xff5a5a) : this.kit.scope ? (big ? 0xffd0e8 : 0xff8cc6) : (big ? 0xd8f0ff : 0xbfe6ff); }
+  slashColor(big) { return this.skin && !this.kit.raging ? (big ? this.skin.trail : this.skin.edge) : this.kit.raging ? (big ? 0xff9a8a : 0xff5a5a) : this.kit.scope ? (big ? 0xffd0e8 : 0xff8cc6) : (big ? 0xd8f0ff : 0xbfe6ff); }
 
   // ---------------- clip moves ----------------
   startMove(kind, P, targets) {
@@ -913,7 +919,7 @@ export class HumanSword {
   // A foe's blow reaches you, from a point on the ground. Returns 'dodge' (mid-dash), 'block' (the Shroud took it:
   // the dash comes back sooner) or 'hit' (a stagger).
   takeHit(from, P) {
-    if (this.act?.kind === 'dash') return 'dodge';
+    if (this.act?.kind === 'dash' || this.act?.kind === 'art') return 'dodge';
     const dx = from.x - P.pos.x, dz = from.z - P.pos.z, d = Math.hypot(dx, dz) || 1;
     const facing = (dx * Math.sin(P.yaw) + dz * Math.cos(P.yaw)) / d;
     if (this.act?.kind === 'guard' && facing > 0.1) {
@@ -1101,7 +1107,8 @@ export class HumanSword {
   // every hit goes through here: the frenzy and a wound scale it, and it charges the ultimate
   hit(t, mv, P, dir = null) {
     const K = this.kit;
-    const dmg = mv.dmg * K.dmg * woundMul(t, this.now);
+    const dmg = mv.dmg * K.dmg * woundMul(t, this.now) * this.temporal.mul(t);
+    this.temporal.onHit(t, mv, dmg);
     const p = _p.copy(t.pos); p.y += 1.2;
     t.hit?.(dmg, dir ? _s.copy(dir) : _s.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)), { ...mv, dmg });
     if (!mv.zone) K.dealt(dmg);
@@ -1161,7 +1168,7 @@ export class HumanSword {
 
   dispose() {
     this.mount.removeFromParent(); this.mount.traverse((o) => { if (o.isMesh && o.parent !== this.katana) { o.geometry.dispose(); o.material.dispose(); } });
-    this.stance?.dispose(); this.arts?.dispose();
+    this.stance?.dispose(); this.arts?.dispose(); this.temporal.dispose();
     this.katana.removeFromParent(); this.gun.removeFromParent(); this.lane.removeFromParent();
     this.trail.on = false; this.trail.mesh.visible = false;
     this.beam.hide();

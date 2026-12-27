@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { emit } from '../../sim/state.js';
 import { audio } from '../../audio/audio.js';
 import { haptic } from '../../telegram.js';
+import { locker } from '../../sim/locker.js';
 import { comic, comicOpen } from '../../ui/comic.js';
 import { randomLook } from '../osm/streetPeople.js';
 import { CROWD, fitLook } from '../chars/crowdModels.js';
@@ -460,7 +461,7 @@ export class Career {
     emit('changed');
     audio.blip(true);
     const car = this.view.drive.active ? this.view.drive.car : null;
-    if (car?.type === type) car.applyCustom(cu);
+    if (car?.type === type) car.applyCustom(locker.wrap(cu));
     emit('toast', { text: what === 'glow' ? (hex == null ? 'Underglow off' : 'Underglow fitted') : 'Fresh paint', kind: 'good' });
   }
 

@@ -31,10 +31,10 @@ export const GAME_MODES = [
     planned: ['Building and placing structures', 'Sharing creations'],
   },
   {
-    id: 'multiplayer', name: 'Multiplayer', icon: '⚇', status: 'planned',
-    blurb: 'Co-op expeditions with friends. Not in the game yet.',
-    has: [],
-    planned: ['Shared expeditions to any destination', 'Visit a friend\'s Eden', 'Co-op story missions'],
+    id: 'multiplayer', name: 'Multiplayer', icon: '⚇', status: 'partial',
+    blurb: 'Extraction missions with one to three friends, from the mission table on the bridge or the start menu.',
+    has: ['Extraction missions for two to four, hosted by one of you'],
+    planned: ['Shared expeditions to any destination', 'Visit a friend\'s Eden', 'Free roaming together'],
   },
 ];
 export const MODE = Object.fromEntries(GAME_MODES.map((m) => [m.id, m]));

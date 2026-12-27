@@ -20,6 +20,7 @@ import { MapView } from './render/mapView.js';
 import { SurfaceView, SURFACES } from './render/surfaceView.js';
 import { EarthView } from './render/earthView.js';
 import { ShipView } from './render/shipView.js';
+import { Missions } from './render/mission/missions.js';
 import { loadAssets } from './render/assets.js';
 import { setAnisotropy, materialsReady } from './render/materials.js';
 import { breath } from './render/bootJobs.js';
@@ -381,6 +382,7 @@ async function boot() {
   makeComposer();
   startWeather(); // real clouds download in the background
   app.hud = new Hud(app);
+  app.missions = new Missions(app);
   app.setMode('local');
   // start aboard the station (Eden at Earth), on foot and free to explore; the Earth Drop console and the hangar are inside
   if (app.canEnterShip()) app.setMode('ship');
@@ -407,6 +409,7 @@ async function boot() {
     start: greet,
     drop: (kind, id) => app.shipView.earthDrop(kind, id),
     nav: () => app.shipView.ui.openNav(),
+    missions: () => app.missions.open(),
     wardrobe: () => app.shipView.openWardrobe(),
     help: () => app.hud.act('help'),
     // (the street's own panels, from the part that matters here on)
@@ -471,6 +474,7 @@ async function boot() {
       photo.camera(view);
     } else view.update(dt, app.input);
 
+    app.missions.frame(dt);
     dropLoader.update(dt, app);
     const cov = dropLoader.covers;
     if (cov && !covered && app.auto) { if (tuner.load()) { changed = true; remember(); } if (changed) { pick(); setAll(); } }

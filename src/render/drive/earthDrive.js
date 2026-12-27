@@ -8,6 +8,7 @@ import { setPose, clearPose } from '../chars/poses.js';
 import { leftHandTraffic, roadId } from '../osm/streetLife.js';
 import { DriveFx } from './driveFx.js';
 import { audio } from '../../audio/audio.js';
+import { locker } from '../../sim/locker.js';
 
 // DRIVING ON REAL ROADS. An arcade car model built for phones rather than a rigid-body engine: the world is
 // already a terrain height function plus OpenStreetMap building outlines, so the car samples the ground under
@@ -637,7 +638,7 @@ export class EarthDrive {
     const zoned = y != null && !lane && P?.inside(x, z);
     const r = lane ? null : this.view.osm.nearestRoad(x, z, 300, 2.4, false, zoned ? (q) => q.cls === 'motorway' : null);
     const car = new Car(type);
-    const cu = this.view.app.state.earth?.custom?.[type]; // your garage's paint and underglow
+    const cu = locker.wrap(this.view.app.state.earth?.custom?.[type]); // your garage's paint and underglow
     if (cu) car.applyCustom(cu);
     this.view.scene.add(car.group);
     const hint = r ? this.view.osm.roadHeightAt(r) : undefined; // on a bridge: its deck, not the street below
@@ -741,7 +742,7 @@ export class EarthDrive {
       if (sh > far) { far = sh; yaw = a; }
     }
     const car = new Car(type);
-    const cu = this.view.app.state.earth?.custom?.[type];
+    const cu = locker.wrap(this.view.app.state.earth?.custom?.[type]);
     if (cu) car.applyCustom(cu);
     this.view.scene.add(car.group);
     const w = W.at(best.x, best.z, _wb);

@@ -9,7 +9,7 @@
 // Arena: Tab switch lock-on, Enter start a battle.
 export function createInput(app) {
   const keys = {};
-  const joy = { x: 0, y: 0, id: null };
+  const joy = { x: 0, y: 0, id: null, run: false }; // (run: the thumb is well past the ring, which is a sprint)
   const held = { up: false, down: false, boost: false, mine: false };
   const down = {};     // buttons pressed since the last sample: a quick tap can begin and end between two frames of a phone
   const look = { x: 0, y: 0 };
@@ -17,8 +17,10 @@ export function createInput(app) {
   let wheel = 0, wheelAt = 0;   // wheel notches since the last sample (the fighting views swap weapons with it)
   let aim = false;              // gun mode: capture the mouse so moving it aims
   const mouse = { 0: false, 2: false };
-  const out = { move: { x: 0, y: 0 }, lift: 0, lookX: 0, lookY: 0, mine: false, boost: false, zoom: 1, jump: false, slashHold: false, attack: 0, heavy: 0, spin: 0, guard: false, dodge: 0, launch: 0, lockSwitch: 0, arena: 0, swap: 0, rage: 0, squad: 0, attackHold: false };
+  const out = { move: { x: 0, y: 0 }, lift: 0, lookX: 0, lookY: 0, mine: false, boost: false, zoom: 1, jump: false, slashHold: false, attack: 0, heavy: 0, spin: 0, guard: false, dodge: 0, launch: 0, lockSwitch: 0, arena: 0, swap: 0, rage: 0, squad: 0, attackHold: false, arts: [0, 0, 0], use: false };
   const taps = { attack: 0, heavy: 0, spin: 0, dodge: 0, launch: 0, lock: 0, arena: 0, swap: 0, rage: 0, squad: 0 }; // edge-triggered presses since the last sample
+  const arts = [0, 0, 0];       // the three temporal arts (Z X V, or the kit's own chips): presses since the last sample
+  let useBtn = false;           // held: do what can be done here (G, or the mission's button)
   let prevDown = false, prevArc = false, prevDodge = false, prevLaunch = false;
 
   // where the fighting controls apply: the sim and the arena, and on foot in the real cities
@@ -33,6 +35,7 @@ export function createInput(app) {
       else if (e.code === 'KeyL') taps.launch++;
       else if (e.code === 'KeyR') taps.swap++;
       else if (e.code === 'KeyC') taps.rage++;
+      else if ((e.code === 'KeyZ' || e.code === 'KeyX' || e.code === 'KeyV') && !e.ctrlKey && !e.metaKey && fightMode()) arts['ZXV'.indexOf(e.code[3])]++;
       else if ((e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') && fightMode()) taps.squad = +e.code.slice(5);
       else if (e.code === 'Tab' && fightMode()) taps.lock++;
       else if (e.code === 'Enter' && (app.mode === 'surface' || app.mode === 'ship')) taps.arena++;
@@ -112,6 +115,7 @@ export function createInput(app) {
       R = r.width * 0.37;
       let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
       const l = Math.hypot(dx, dy);
+      joy.run = l > R * (joy.run ? 1.3 : 1.6); base.classList.toggle('run', joy.run);
       if (l > R) { dx *= R / l; dy *= R / l; }
       joy.x = dx / R; joy.y = -dy / R;
       knob.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -120,7 +124,7 @@ export function createInput(app) {
     base.addEventListener('pointermove', (e) => { if (e.pointerId === joy.id) set(e); });
     const release = (e) => {
       if (e.pointerId !== joy.id) return;
-      joy.id = null; joy.x = joy.y = 0;
+      joy.id = null; joy.x = joy.y = 0; joy.run = false; base.classList.remove('run');
       knob.style.transform = '';
     };
     base.addEventListener('pointerup', release);
@@ -151,7 +155,7 @@ export function createInput(app) {
     out.zoom = zoom;
     zoom = 1;
     out.mine = now.mine || !!keys.Space;
-    out.boost = now.boost || !!keys.ShiftLeft || !!keys.ShiftRight;
+    out.boost = now.boost || !!keys.ShiftLeft || !!keys.ShiftRight || (joy.run && app.mode === 'earth' && !!app.earthView?.walk?.active);
     out.jump = now.up || !!keys.Space;
     out.slashHold = now.mine;
     // primary held: J, the attack button, or the left mouse button held still (a drag steers the camera instead)
@@ -179,6 +183,8 @@ export function createInput(app) {
     out.launch = taps.launch;
     out.lockSwitch = taps.lock;
     out.arena = taps.arena;
+    for (let i = 0; i < 3; i++) { out.arts[i] = arts[i]; arts[i] = 0; }
+    out.use = !!keys.KeyG || useBtn;
     out.squad = taps.squad; // (1-3: switch squad member; the HUD's portraits call EarthWalk.swapTo themselves)
     prevDown = now.down;
     prevArc = now.arc;
@@ -195,5 +201,5 @@ export function createInput(app) {
     mouse[0] = mouse[2] = false;
     if (!on && locked()) document.exitPointerLock?.();
   }
-  return { bindJoystick, bindHold, sample, setAim, zoomBy: (f) => { zoom *= f; } };
+  return { bindJoystick, bindHold, sample, setAim, art: (i) => { arts[i]++; }, use: (on) => { useBtn = on; }, zoomBy: (f) => { zoom *= f; } };
 }

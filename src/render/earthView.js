@@ -1739,7 +1739,7 @@ export class EarthView {
     charLight(this, low, night);
     this.lampLights(dt, night * low);
     if (low > 0.5) (this.nightLights ||= new NightLights(this)).update(dt, night);
-    this.life.update(dt, this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon);
+    this.life.update(dt * (this.lifeK === 0 ? 1e-4 : 1), this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon); // (lifeK 0: a mission in which time has stopped for everyone but you)
     this.groundShade.update(this, focus, low > 0.5); // (once everyone has taken their step)
     if (this.ambientFx || low > 0.5) (this.ambientFx ||= new AmbientFx(this)).update(dt, focus, { on: low > 0.5, day, night, gold, flat, inHall, rain: this.wx?.snow ? 0 : rainNow }); // (steam, leaves, splashes, dust)
     for (const lu of this.levelMats) {
@@ -1878,7 +1878,7 @@ export class EarthView {
   }
   // call the craft back and fly off from where you stand
   takeOff() {
-    if (!this.walk.active) return;
+    if (!this.walk.active || this.mission) return;
     const P = this.walk.pos;
     this.pos.set(P.x, Math.max(P.y, this.groundAtXZ(P.x, P.z)) + 40, P.z);
     this.yaw = Math.PI - this.walk.ctrl.yaw; this.pitch = 0.15; this.speed = 90;
@@ -1888,6 +1888,7 @@ export class EarthView {
   }
   // ---------------- driving
   callCar(type = 'sedan') {
+    if (this.mission) return;
     if (!this.walk.active) return;
     const P = this.walk.pos, yaw = Math.PI - this.walk.ctrl.yaw;
     if (BOATS.has(type)) return this.callBoat(type, P, yaw);
@@ -1933,6 +1934,7 @@ export class EarthView {
   }
   // straight into another vehicle of yours, right here (on foot or from the one you're in)
   swapVehicle(type) {
+    if (this.mission) return;
     if (this.walk.active) return this.callCar(type);
     if (!this.drive.active) return;
     const c = this.drive.car, x = c.pos.x, y = c.pos.y, z = c.pos.z, yaw = c.yaw;
@@ -1964,6 +1966,7 @@ export class EarthView {
   }
   // from on foot: a glider off whatever you stand on; a plane called in overhead
   launchFromFoot(kind) {
+    if (this.mission) return;
     if (!this.walk.active) return;
     const P = this.walk.pos, yaw = Math.PI - this.walk.ctrl.yaw;
     this.yaw = yaw;
@@ -2043,14 +2046,14 @@ export class EarthView {
 
   updateOnFoot(real, I) {
     // slow motion (a perfect dodge, a chain, the last blow of a fight) slows the whole street
-    const dt = real * this.fight.timeScale();
+    const dt = real * this.fight.timeScale(), M = this.mission;
+    if (M) M.update(real, I); // (an extraction mission: render/mission. It comes first, so that what it says of your controls counts)
     // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)
-    if (I.dodge && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.boardTrain()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeTraffic()) return; }
+    if (I.dodge && !this.mission && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.boardTrain()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeTraffic()) return; }
     this.walk.update(real * this.fight.beat(), I, this.camera, this.fight);
     if (this.walk.ctrl) {
       this.fight.update(dt, real, I, this.walk.ctrl, this.walk.sword);
-      this.police.update(dt, { pos: this.walk.pos, vel: this.walk.ctrl.vel, car: null });
-      this.updateCareer(dt);
+      if (!this.mission) { this.police.update(dt, { pos: this.walk.pos, vel: this.walk.ctrl.vel, car: null }); this.updateCareer(dt); }
     }
     this.pos.copy(this.walk.pos);
     this.updateGeo();

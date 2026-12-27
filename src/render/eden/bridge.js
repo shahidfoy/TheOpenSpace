@@ -8,6 +8,7 @@ import { eden } from '../../sim/eden.js';
 import { MODE } from '../../data/gameModes.js';
 import { COLLECTIBLES } from '../../data/collectibles.js';
 import { DEST } from '../../data/destinations.js';
+import { buildMissionTable } from './missionTable.js';
 
 // THE COMMAND BRIDGE: glass on three sides and overhead, the navigation table in the middle with the galaxy over it,
 // the helm at the front window, crew consoles in two arcs, and two big wall screens (Eden's status, the
@@ -88,6 +89,8 @@ export function buildBridge(A, view, ctx) {
   A.collider(-12.1, 0, -23.6, 2.2, 0.8, 2.2);
   A.interact.push({ pos: new THREE.Vector3(-9.8, 0, -21.5), r: 1.8, text: () => `Game modes · now: ${MODE[eden.s.mode].name}`, act: 'modes' });
   const ml = label('GAME MODES', '', '#c9a8ff'); ml.position.set(-11, 2.4, -22.5); ml.scale.set(2.4, 0.6, 1); S.add(ml);
+
+  buildMissionTable(A, ctx, 7.6, -22.6); // (extraction missions)
 
   // the status wall: Eden's live state
   const status = liveScreen(1024, 512, (g, w, h) => drawStatus(g, w, h, view));

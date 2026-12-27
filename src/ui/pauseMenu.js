@@ -123,8 +123,18 @@ export class PauseMenu {
     const go = I.ride ? (I.ride.doors ? ['alight', 'exit', 'GET OFF'] : null) : I.air ? ['eject', 'exit', 'EJECT'] : I.driving ? ['exitCar', 'exit', 'GET OUT'] : I.onFoot ? ['takeoff', 'up', 'TAKE OFF'] : null;
     const W = e.walk, fight = !!I.fight?.fighting;
     const mates = (W.squad || []).map((m, i) => { const on = i === W.cur, can = I.onFoot && !on && !m.down && m.ch; return `<button class="pm-mate${on ? ' on' : ''}" data-mate="${i}" ${can ? '' : 'disabled'}><img src="${m.faces?.calm || studio.cast(m.def.id)}" alt=""><b>${this.esc(m.def.name)}</b><small>${on ? 'YOU' : m.down ? 'DOWN' : !m.ch ? 'ON THE WAY' : m.role}</small><i style="width:${Math.round(clamp((on && e.fight ? e.fight.hp : m.hp) / 100) * 100)}%"></i></button>`; }).join('');
+    if (e.mission) {
+      // (down on a mission: what a mission has, and a way out of it)
+      const co = this.app.missions.coop;
+      return [
+        { id: 'eden', name: 'GIVE UP', sub: 'what you carry stays here', body: tile('data-act="missionQuit"', 'eden', co && this.app.missions.crew.role === 'guest' ? 'LEAVE THE CREW' : co ? 'CALL IT OFF FOR ALL' : 'CALL IT OFF') },
+        ...(co ? [] : [{ id: 'squad', name: 'SQUAD', sub: 'swap in the fight with 1 2 3', body: `<div class="pm-mates">${mates}</div>` }]),
+        { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') },
+        { id: 'resume', name: 'RESUME', sub: co ? 'the others did not stop' : 'back to the mission', key: touch ? '' : 'M', body: tile('data-act="camView"', 'eye', 'CAMERA') + (co ? '' : tile('data-act="photo"', 'camera', 'PHOTO')) },
+      ];
+    }
     return [
-      { id: 'eden', name: 'EDEN', sub: 'home, in orbit', body: tile('data-act="toEden"', 'eden', 'RETURN TO EDEN') + tile('data-act="toOrbit"', 'pilot', 'PILOT YOUR SHIP') + tile('data-open="base"', 'base', 'BASE') + tile('data-open="tech"', 'tech', 'TECH') + tile('data-open="fleet"', 'fleet', 'FLEET') + tile('data-open="market"', 'market', 'MARKET') + tile('data-open="goals"', 'goal', 'OBJECTIVES') },
+      { id: 'eden', name: 'EDEN', sub: 'home, in orbit', body: tile('data-act="toEden"', 'eden', 'RETURN TO EDEN') + tile('data-act="missions"', 'gem', 'EXTRACTION MISSIONS') + tile('data-act="toOrbit"', 'pilot', 'PILOT YOUR SHIP') + tile('data-open="base"', 'base', 'BASE') + tile('data-open="tech"', 'tech', 'TECH') + tile('data-open="fleet"', 'fleet', 'FLEET') + tile('data-open="market"', 'market', 'MARKET') + tile('data-open="goals"', 'goal', 'OBJECTIVES') },
       { id: 'map', name: 'MAP', sub: 'where to next', key: '', go: 'data-mode="map"', body: tile('data-mode="map"', 'map', 'SOLAR SYSTEM') + tile('data-open="phone:gps"', 'gps', 'CITY GPS') },
       { id: 'phone', name: 'PHONE', sub: 'who is calling', go: 'data-open="phone"', body: tile('data-open="phone:jobs"', 'jobs', 'JOBS') + tile('data-open="phone:home"', 'home', 'HOME') + tile('data-open="phone:radio"', 'radio', 'RADIO') + tile('data-open="phone:gps"', 'gps', 'GPS') + (I.job ? tile('data-act="jobCancel"', 'x', 'CANCEL JOB') : '') },
       { id: 'garage', name: 'GARAGE', sub: 'bring me a ride', go: 'data-open="phone:garage"', body: (cars.length ? `<div class="mn-vehs">${cars.map(veh).join('')}${I.onFoot ? veh('glider') + veh('plane') : ''}</div>` : '') + tile('data-open="phone:garage"', 'car', 'BUY · PAINT') + (I.driving ? (I.race ? tile('data-act="endRace"', 'flag', 'END RACE') : tile('data-act="startRace"', 'flag', 'STREET RACE')) : '') + (I.driving && I.repairCost > 0 ? tile('data-act="repairCar"', 'fix', `REPAIR ${I.repairCost}`) : '') },

@@ -29,8 +29,8 @@ export const THEMES = {
   rose: { name: 'Sakura', color: '#ff86c4' }, emerald: { name: 'Canopy', color: '#5fe08a' },
 };
 export const BASE_PLOTS = 6, MAX_PLOTS = 10, DISPLAY_SLOTS = 3;
-const ANALYSIS_S = { common: 30, uncommon: 45, rare: 70, epic: 100, legendary: 140 };
-const ANALYSIS_RD = { common: 5, uncommon: 10, rare: 20, epic: 40, legendary: 80 };
+const ANALYSIS_S = { common: 30, uncommon: 45, rare: 70, epic: 100, legendary: 140, mythic: 200 };
+const ANALYSIS_RD = { common: 5, uncommon: 10, rare: 20, epic: 40, legendary: 80, mythic: 160 };
 
 function fresh() {
   const found = {};
@@ -59,6 +59,13 @@ export const eden = {
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch {} },
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   changed(what) { this.save(); for (const fn of listeners) fn(what); },
+
+  // something brought back by other means than an expedition (a mission's relic): to the Lab with it. False: you have one
+  bring(id) {
+    if (!COLLECTIBLE[id] || this.s.found[id]) return false;
+    this.s.found[id] = { at: now(), analyzed: false }; this.changed('found');
+    return true;
+  },
 
   // ---------------- game mode, looks
   setMode(id) { if (MODE[id]) { this.s.mode = id; this.changed('mode'); } },

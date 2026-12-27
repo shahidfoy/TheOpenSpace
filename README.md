@@ -72,6 +72,10 @@ Eden is the hub you walk around between expeditions (press **E** to use things, 
 
 **Expeditions**: leave from the bridge and come back with **⌂ EDEN**. You get a report of what you brought home: seeds after 45 s on the ground, discovery rolls after 90 s (the Expedition Scanner upgrade improves the odds) and RD. **Game modes**: Open World is fully playable. Story Missions, Survival and Creative are partial, and the table lists what each one has now and what's still to come. Multiplayer is planned. Eden's state is saved locally (`openspace_eden`).
 
+## Extraction missions
+
+Shibuya: Temporal Breach, alone or in a crew of up to four, from the start menu or the mission table on Eden's bridge. How to play, host and add missions: [docs/EXTRACTION_MISSIONS.md](docs/EXTRACTION_MISSIONS.md).
+
 ## Live weather
 
 Earth's clouds are real: after boot the game downloads the latest global true-colour mosaics from NASA GIBS (VIIRS on Suomi-NPP and NOAA-20, no API key, CORS-enabled), lays today's passes over yesterday's full map with feathered seams, and extracts cloud cover by comparing against the cloud-free Earth map (so deserts and ice caps aren't read as cloud). Each region shows its latest satellite pass, typically under 24 hours old; it refreshes every 30 minutes and falls back to a static cloud map offline. The same map drives the globe in orbit/map views and, during Earth flight, a cloud deck at ~2.2 km where real cover is filled in with fractal detail. Code: `src/render/weather.js`.
@@ -112,6 +116,7 @@ Browsers can't read most of these feeds (no CORS), so a **DigitalOcean Function*
 | `src/render/veg/*` | The plants and green walls, built in code: the painted foliage atlas, every species (bark tubes and leaf cards) and the ivy and vines on walls, shared by Earth's streets and Eden |
 | `src/data/destinations.js`, `gameModes.js`, `flora.js`, `collectibles.js` | What the navigation table offers, the game modes, garden species and collectibles: add entries here to extend them |
 | `src/sim/eden.js` | Eden's persistent state: garden, collection, analysis, upgrades, livery, expedition rewards |
+| `src/sim/mission/*`, `src/render/mission/*`, `src/ui/mission/*`, `src/net/*` | Extraction missions: rules, street, screens, co-op ([docs](docs/EXTRACTION_MISSIONS.md)) |
 | `src/telegram.js` | Mini App SDK: expand, haptics, back button, CloudStorage |
 
 ## Drive ladder (constant cruise)

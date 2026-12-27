@@ -18,6 +18,7 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "test": "node --test",
+    "signal": "node scripts/signal-server.mjs",
     "bump": "node scripts/version.mjs bump"
   },
   "dependencies": {

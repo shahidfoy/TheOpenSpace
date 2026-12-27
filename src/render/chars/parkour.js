@@ -63,6 +63,7 @@ export class Parkour {
     if (this.action) {
       this.action.drive(dt, this, wish);
       this.integrate(dt, ctx.boxes);
+      if ((this.state === 'climb' || this.state === 'wallrun') && !this.wall) this.leaveWall('air'); // (it took you off the wall you were on)
       if (this.pos.y < ctx.killY) { this.action = null; this.spawn(ctx.spawn.pos, ctx.spawn.yaw); }
       this.animate(dt, true);
       return;

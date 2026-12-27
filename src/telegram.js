@@ -16,6 +16,10 @@ export function initTelegram() {
 export function haptic(kind = 'light') {
   try { if (atLeast('6.1')) tg.HapticFeedback.impactOccurred(kind); } catch {}
 }
+// a tick under the thumb: what you pressed has gone off (Telegram's own, or an Android phone's; an iPhone has none in a browser)
+export function tick(ms = 8) {
+  if (atLeast('6.1')) haptic('light'); else try { navigator.vibrate?.(ms); } catch {}
+}
 export function notify(kind = 'success') {
   try { if (atLeast('6.1')) tg.HapticFeedback.notificationOccurred(kind); } catch {}
 }

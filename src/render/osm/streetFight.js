@@ -65,6 +65,11 @@ export class StreetFight {
   constructor(view) {
     this.view = view;
     this.crews = [];
+    // foes that are not a crew: a mission's Ryfts (render/mission/ryfts.js). { state: 'fight', style: { name, col }, thugs }.
+    // They are fought like any other (locked on to, marked, chained), but somebody else thinks for them and draws them
+    this.foreign = null;
+    // a mission's rules while one is on: { live: others are here, so no slow motion; down(): you fell }
+    this.rules = null;
     this.hp = MAX_HP; this.hurtT = 9;
     this.slowT = 0; this.slowK = 1;       // slow motion (real seconds left, time scale)
     this.stopT = 0;                       // hit-stop: the whole street holds still this long (real seconds)
@@ -111,16 +116,18 @@ export class StreetFight {
   }
 
   get S() { return this.view.app.state; }
-  get thugs() { return this.crews.flatMap((c) => c.thugs); }
+  get sides() { return this.foreign ? [...this.crews, this.foreign] : this.crews; }
+  get thugs() { return this.sides.flatMap((c) => c.thugs); }
   // (breathK: the sniper's held breath, which slows the street but not you: chars/sniperArts.js, set by earthWalk.js)
   timeScale() { return this.beat() * (this.breathK || 1); }
   beat() { return this.stopT > 0 ? 0.03 : this.slowT > 0 ? this.slowK : 1; }
-  hitStop(t) { this.stopT = Math.max(this.stopT, t); }
+  // (with others in the mission the world cannot stand still for one of you: a blow holds you for a blink, no more)
+  hitStop(t) { this.stopT = Math.max(this.stopT, this.rules?.live ? Math.min(t * 0.4, 0.035) : t); }
   impact(p, size, col = 0xffffff) {
     const g = this.impacts.find((x) => x.life <= 0) || this.impacts[0];
     g.t = 0; g.life = 0.12; g.size = size; g.m.position.copy(p); g.m.material.color.set(col); g.m.material.rotation = Math.random() * 3; g.m.visible = true;
   }
-  slow(k, t) { if (this.slowT <= 0 || k <= this.slowK) { this.slowK = k; this.slowT = Math.max(this.slowT, t); } }
+  slow(k, t) { if (this.rules?.live) return; if (this.slowT <= 0 || k <= this.slowK) { this.slowK = k; this.slowT = Math.max(this.slowT, t); } }
   fx(kind, data = {}) { this.events.push({ kind, ...data }); }
 
   // the foes the sword can reach: the locked one first if it's in reach
@@ -130,7 +137,7 @@ export class StreetFight {
     return this.thugs.filter((t) => t.alive && Math.abs(t.pos.x - P.pos.x) < reach && Math.abs(t.pos.z - P.pos.z) < reach);
   }
   // a fight is on near (x, z)
-  engaged(p, r = 16) { return this.crews.some((c) => c.state === 'fight' && c.thugs.some((t) => t.alive && Math.hypot(t.pos.x - p.x, t.pos.z - p.z) < r)); }
+  engaged(p, r = 16) { return this.sides.some((c) => c.state === 'fight' && c.thugs.some((t) => t.alive && Math.hypot(t.pos.x - p.x, t.pos.z - p.z) < r)); }
 
   // ---------------- crews
   // a crew at (x, z): comp is a list of types (or picked by level); job crews come for you from further away
@@ -195,32 +202,35 @@ export class StreetFight {
   // ---------------- damage both ways
   damage(th, dmg, dir, mv = {}) {
     if (!th.alive) return;
-    this.aggro(th.crew);
+    if (!th.take) this.aggro(th.crew);
     let counter = false;
     const M = this.view.walk?.member, mine = !mv.chain && !mv.assist; // (the one you play: their role's weight)
     if (M && mine) dmg *= M.dmg;
     if (this.counterT > 0 && !mv.gun && !mv.assist) { dmg *= 2.2; counter = true; this.counterT = 0; th.daze += 0.4; }
     const wasDazed = th.state === 'dazed';
-    if (wasDazed) dmg *= 1.5;
-    th.hp -= dmg;
+    // (a Ryft: the mission says what the blow did, armour and all)
+    const said = th.take ? th.take(dmg, { ...mv, heavy: mv.heavy || counter, mine, daze: (mv.dazeAdd || 0) + (counter ? 0.3 : 0) + (mv.finisher ? 0.06 : 0) }) : null;
+    if (said) { if (said.miss) return this.fx('dmg', { th, n: 'MISS', tone: 'gun' }); dmg = said.dmg; }
+    else { if (wasDazed) dmg *= 1.5; th.hp -= dmg; }
     // the feedback: a mark on the body where it lands (toward you), the number, a beat of hit-stop for blows that don't
     // come through the sword (its own cuts set theirs: HumanSword.hit)
     const big = mv.heavy || mv.finisher || mv.launch || counter || mv.chain;
     const at = _w.copy(th.pos).addScaledVector(dir || _v.set(0, 0, 0), -0.25); at.y = th.pos.y + th.height * 0.62;
     // the mark it leaves, by its weight. The last of a crew gets the big one, whatever felled him
-    const dead = th.hp <= 0, last = dead && th.crew.thugs.every((t) => t === th || !t.alive);
+    const dead = said ? said.dead : th.hp <= 0, last = dead && (said ? !!th.T.poise : th.crew.thugs.every((t) => t === th || !t.alive));
     const rank = last ? 'ko' : dead || counter || mv.launch ? 'wedge' : big ? 'heavy' : 'light';
     if (mv.gun && !dead) this.impact(at, 0.4);
     else if (!mv.light || dead || Math.random() < 0.5) this.mark(at, rank, th, dir, counter); // (not every one of a flurry: the page would fill up)
     if (rank !== 'light') this.strikeFrame(th, mine);
     if (mv.finisher && !dead) this.slow(0.4, 0.26); // (the end of the last cut is held where you can see it)
-    this.fx('dmg', { th, n: Math.max(1, Math.round(dmg)), tone: counter ? 'counter' : wasDazed ? 'dazed' : big ? 'big' : mv.gun ? 'gun' : '' });
+    this.fx('dmg', { th, n: Math.max(1, Math.round(dmg)), tone: said?.marked ? 'counter' : counter ? 'counter' : wasDazed ? 'dazed' : big ? 'big' : mv.gun ? 'gun' : '' });
     if (mv.chain) this.hitStop(0.14);
     if (th.state !== 'dazed') th.daze += dmg * th.T.daze * (th.state === 'tired' ? 2 : 1) * (M && mine ? M.daze : 1) + (mv.finisher ? 0.08 : 0) + (mv.dazeAdd || 0);
     this.combo++; this.comboT = 2.4;
     if (!mine) audio.play('hitBig', { gap: 0.05 });                                // (your own blows sound where they land: HumanSword.hit)
     else if (counter) audio.play('weak');
     if (counter) { this.fx('counter'); this.slow(0.3, 0.22); this.view.walk.sword?.fx.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 3, { color: 0x7fd4ff, life: 0.4 }); }
+    if (said) return this.struckForeign(th, said, last);
     if (dead) return this.knockOut(th, dir, true);
     if (th.daze >= 1 && th.state !== 'dazed') {
       this.breakDaze(th);
@@ -231,6 +241,15 @@ export class StreetFight {
     if (th.state === 'charge') return;                       // ... and nothing stops a charge
     th.state = 'stagger'; th.t = 0;
     th.vel.copy(dir).setY(0).multiplyScalar(big ? 6.5 : mv.light ? 1.2 : 3);
+  }
+
+  // what is left to do for a Ryft: its end, and its core opening
+  struckForeign(th, said, last) {
+    if (said.dead) {
+      th.alive = false; audio.play('ko', { vol: 0.8 });
+      if (this.lock === th) this.lock = null;
+      if (last) { this.slow(0.2, 0.9); this.fx('final', {}); haptic?.('heavy'); }
+    } else if (said.dazed) { this.chain = this.rules?.live ? null : { th, t: 2.6 }; this.hitStop(0.12); this.slow(0.3, 0.4); this.fx('dazed', { th }); audio.play('daze'); }
   }
 
   // the printed mark, lying the way the blade was going (or the blow, when it was not the blade's)
@@ -247,7 +266,7 @@ export class StreetFight {
     const now = performance.now() / 1000;
     if (this.unstrike || now - this.struckAt < 0.5 || reduced()) return;
     this.struckAt = now;
-    const foe = this.view.life?.people?.near?.slots.get(th.look)?.fig.scene, a = struck(mine ? this.view.walk?.ch?.vrm.scene : null, false), b = struck(foe, true);
+    const foe = th.look ? this.view.life?.people?.near?.slots.get(th.look)?.fig.scene : null, a = struck(mine ? this.view.walk?.ch?.vrm.scene : null, false), b = struck(foe, true);
     this.unstrike = () => { a(); b(); }; this.struckN = 0; this.struckT = 0;
   }
   // before the first blow: the lettering is made, and the squad sits for its pictures.
@@ -328,6 +347,7 @@ export class StreetFight {
 
   // a blow reaches you. kind: 'yellow' (blockable) or 'red'. Returns what happened
   strike(th, P, sword) {
+    if (sword.temporal?.catch(th, P)) { this.fx('chrono'); this.graceT = 0.6; return 'counter'; }
     const res = sword.takeHit(th.pos, P);
     const at = _v.copy(P.pos).setY(P.pos.y + 1.1);
     if (res === 'dodge') {
@@ -364,6 +384,7 @@ export class StreetFight {
     this.fx('hurt', { k: Math.min(1, dmg / 25) });
     haptic?.('medium');
     if (this.hp > 0) return;
+    if (this.rules?.solo) { this.hp = 0; this.rules.down(); return; }
     // down: the next of the squad who's still standing takes over; only when all three are down is it a KO
     const W = this.view.walk, M = W?.member;
     if (M && W.ctrl) {
@@ -381,6 +402,7 @@ export class StreetFight {
 
   // you're down: a fine (they go through your pockets), and the fight's over
   knockedOut() {
+    if (this.rules) { this.hp = 0; this.lock = null; this.chain = null; this.rules.down(); return; }
     const fine = Math.min(300, Math.round(this.S.wallet.credits * 0.1));
     this.S.wallet.credits -= fine; emit('changed');
     this.hp = MAX_HP; this.koAt = performance.now();
@@ -397,7 +419,7 @@ export class StreetFight {
     if (!live.length) { this.lock = null; return; }
     const i = live.indexOf(this.lock);
     this.lock = i < 0 ? live[0] : i + 1 < live.length ? live[i + 1] : null;
-    if (this.lock) this.aggro(this.lock.crew);
+    if (this.lock && !this.lock.take) this.aggro(this.lock.crew);
   }
 
   // the chain: one of your contacts cuts in, and everyone near the stunned foe takes a team strike
@@ -474,7 +496,8 @@ export class StreetFight {
     // healing when the fight's over
     this.hurtT += dt;
     const calm = this.hurtT > 5 && !this.engaged(me, 30);
-    if (calm) this.hp = Math.min(MAX_HP, this.hp + 8 * dt);
+    if (calm && !this.rules) this.hp = Math.min(MAX_HP, this.hp + 8 * dt);
+    if (this.rules && this.hp > 0 && this.hurtT > 7) this.hp = Math.min(Math.max(this.hp, 45), this.hp + 3 * dt); // (in a mission only so far, by itself)
     // the bench gets its breath back; once the fight's over the ones who went down get up again
     const W = this.view.walk;
     if (P && W?.squad) for (const m of W.squad) {
@@ -483,7 +506,7 @@ export class StreetFight {
       if (!m.down) m.hp = Math.min(MAX_HP, m.hp + (calm ? 8 : 2.5) * dt);
     }
     // crews now and then, on foot
-    if (P && !this.crews.some((c) => !c.job && c.state !== 'done')) { this.nextCrewT -= dt; if (this.nextCrewT <= 0) { this.nextCrewT = 70 + Math.random() * 70; this.spawnTurf(me); } }
+    if (P && !this.rules && !this.crews.some((c) => !c.job && c.state !== 'done')) { this.nextCrewT -= dt; if (this.nextCrewT <= 0) { this.nextCrewT = 70 + Math.random() * 70; this.spawnTurf(me); } }
     // input: lock, chain
     if (P && I) {
       const press = I.attack || (I.attackHold && !this._held); this._held = I.attackHold;
@@ -537,7 +560,7 @@ export class StreetFight {
   mood(dt, real, me) {
     if (performance.now() - this.moodAt > 400) { this.moodK = 0; this.quietOff = 0; } // (you were away: up in the air, or aboard)
     this.moodAt = performance.now();
-    const on = !!me && this.crews.some((c) => c.state === 'fight' && c.thugs.some((t) => t.alive && Math.hypot(t.pos.x - me.x, t.pos.z - me.z) < 20));
+    const on = !!me && this.sides.some((c) => c.state === 'fight' && c.thugs.some((t) => t.alive && Math.hypot(t.pos.x - me.x, t.pos.z - me.z) < 20));
     // (behind the loading picture too: nobody waits for the squad's pictures there, and a fight would)
     if ((on || (me && this.view.loading)) && (this.primeT = (this.primeT || 0) - real) <= 0) { this.primeT = 1; this.prime(); }
     this.moodK = THREE.MathUtils.clamp(this.moodK + (on ? real : -real) / 0.4, 0, 1);
@@ -552,6 +575,7 @@ export class StreetFight {
   // one foe's mind and body
   think(th, dt, me, P, sword, car, crew, token) {
     const T = th.T;
+    if (th.freezeUntil > (sword?.now ?? 0) && th.state !== 'down') { th.vel.set(0, 0, 0); if (th.laserMesh) th.laserMesh.visible = false; if (th.state === 'wind') { th.state = 'chase'; th.t = 0; th.cd = 0.8; th.glinted = false; } return; } // (stopped in time: chars/temporal.js)
     th.t += dt; th.cd -= dt; th.phase += dt * (th.gait > 0.1 ? 4 + th.gait * 4 : 1.5);
     th.flinch = Math.max(0, (th.flinch || 0) - dt);
     const dx = me.x - th.pos.x, dz = me.z - th.pos.z, d = Math.hypot(dx, dz) || 1;
@@ -725,17 +749,18 @@ export class StreetFight {
 
   updateInfo(me) {
     const bars = [];
-    for (const c of this.crews) {
+    for (const c of this.sides) {
       if (c.state !== 'fight') continue;
       for (const t of c.thugs) {
         if (!t.alive || Math.hypot(t.pos.x - me.x, t.pos.z - me.z) > 30) continue;
-        bars.push({ th: t, hp: t.hp / t.T.hp, daze: Math.min(1, t.daze), dazed: t.state === 'dazed', lock: t === this.lock, heavy: !!t.T.poise });
+        if (t.big) continue; // (its health is at the top of the screen)
+        bars.push({ th: t, hp: t.hp / (t.max || t.T.hp), daze: Math.min(1, t.daze), dazed: t.state === 'dazed', lock: t === this.lock, heavy: !!t.T.poise });
       }
     }
     const fighting = bars.length > 0;
     this.info = fighting || this.hp < MAX_HP || this.combo ? {
       hp: this.hp / MAX_HP, fighting, combo: this.combo, counter: this.counterT > 0, chain: this.chain ? this.chain.t / 2.6 : 0, lock: this.lock, bars,
-      crew: this.crews.find((c) => c.state === 'fight')?.style.name || '', assist: this.assistT > 0,
+      crew: this.sides.find((c) => c.state === 'fight')?.style.name || '', assist: this.assistT > 0,
     } : null;
   }
 
