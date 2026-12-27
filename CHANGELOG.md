@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.37.3] - 2026-12-27
+
 ### Fixed
 - Osaka, Umeda: the raised Shin-Midosuji has its real two lanes each way, the exit there drops off to the left and passes
   under the road it leaves, and its flyover at Sonezaki goes over the others. They used to weave through each other's lanes
@@ -1238,7 +1240,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.3...HEAD
+[0.37.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.2...v0.37.3
 [0.37.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.1...v0.37.2
 [0.37.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.36.0...v0.37.0
