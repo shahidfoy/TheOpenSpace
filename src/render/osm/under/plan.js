@@ -1,3 +1,13 @@
+
+// What a mapped entrance's name says: often it is only its number ("4", "２番出口", "Exit 5"), or ends in it
+// ("久屋大通4番出入口") → { no, name, en }: the number or letter, and the name without it (none: the station's, on the sign)
+const NO = '([A-Z]?\\d{1,3}[A-Za-z]?|[A-Z])', ONLY = new RegExp(`^(?:出入?口|exit|entrance|sortie|ausgang|uscita|salida)?\\s*(?:no\\.?\\s*)?${NO}\\s*(?:番|号)?\\s*(?:出入?口|exit)?$`, 'i'), TAIL = new RegExp(`^(.+?)\\s*(?:${NO}\\s*(?:番|号)?\\s*出入?口|出入?口\\s*${NO})$`);
+export function exitLabel(name, en) {
+  const s = (name || '').normalize('NFKC').trim(), only = s.match(ONLY);
+  if (only) return { no: only[1].toUpperCase() };
+  const m = s.match(TAIL); if (!m) return { name, en };
+  return { no: m[2] || m[3], name: m[1].replace(/^地下鉄/, '').split(/\s+/)[0] };
+}
 // THE PASSAGES UNDER THE STREET, PLANNED. The map has a station's passages in pieces: round Shibuya 139 of them that do
 // not meet, with 170 ends that lead nowhere, each on a level of its own. Built as mapped they were a maze of dead ends.
 // Here a tile's pieces become one floor you can walk: a concourse a storey under the street. What is mapped lies where
@@ -200,7 +210,7 @@ export function* planUnder(I) {
   for (const g of I.gates) if (inside(g.x, g.z, 4) && !gates.some((o) => hyp(o.x - g.x, o.z - g.z) < 9)) gates.push(g);
   for (const g of gates) { const p = net.at(g.x, g.z, 95); g.d = p ? p.d : Infinity; }
   gates.sort((a, b) => a.d - b.d);
-  for (const g of gates) { if (!(g.d < 95)) continue; yield; const B = yield* stairAt(g.x, g.z, 95); if (B) place(B, { name: g.name, en: g.en, gate: true }); }
+  for (const g of gates) { if (!(g.d < 95)) continue; yield; const B = yield* stairAt(g.x, g.z, 95); if (B) place(B, { ...exitLabel(g.name, g.en), gate: true }); }
 
   // ---- ends that lead nowhere: a stair up, a passage on to the next one near it, or away with them
   const freeEnds = () => { const d = net.degree(); return net.N.map((n, i) => i).filter((i) => d[i] === 1 && !net.N[i].exit && !net.N[i].edge && !net.N[i].end); };
@@ -244,7 +254,8 @@ export function* planUnder(I) {
     }
   }
   loose();
-  wells.forEach((X, i) => { X.no = i + 1; });
+  const taken = new Set(wells.map((X) => X.no)); let no = 0;
+  for (const X of wells) if (!X.no) { do no++; while (taken.has(String(no))); X.no = String(no); } // (one with no number on the map: the next that is free)
   stats.parts = net.parts().size; stats.ends = freeEnds().length;
   return { strips: net.E.map((e) => ({ P: e.P, hw: e.hw, hall: e.hall || null, foot: !!e.foot })), exits: wells, stats };
 }

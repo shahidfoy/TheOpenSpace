@@ -92,6 +92,11 @@ def strings(m, dur, vel=0.6, seed=0, short=False, n_voices=9):
     return out
 
 
+def violins(m, dur, vel=0.6, seed=0):
+    """the violins by themselves, for a line: the bow is heard to start each note"""
+    return play('violins', m, dur, vel, seed, 0.15 * vel ** 0.8, att=0.02 + 0.07 * (1 - vel), rel=0.28, long=True, skip=0.03)
+
+
 # ------------------------------------------------------------------ necks and reeds
 def pluck(m, dur, vel=0.7, seed=0, mute=0.0, bright=0.6, pick=0.13, release=0.09):
     """an electric guitar, straight from its lead; the palm on the bridge takes the top off and stops it ringing"""

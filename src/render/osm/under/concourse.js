@@ -244,7 +244,7 @@ export class Under {
     box(glass, L / 2 - 0.35, 0, top + 0.1, L + 1.3, 0.03, 2 * w + 0.5);
     const p = [at(0, -w), at(L, -w), at(L, w), at(0, w)]; for (let i = 0; i < 3; i++) guards.push([...p[i], h(0), ...p[i + 1], h(0)]);
     // the lit name: over the steps, and over the door at their foot
-    const H = this.near(mx, mz), name = X.name || H?.name || '', en = X.en || (X.name ? '' : H?.en) || '', tex = signTexture(X.no, name, en, this.jp), mat = new THREE.MeshBasicMaterial({ map: tex }), sign = (s, y, size, turn, down) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 6), mat); const [x, z] = at(s, 0); m.position.set(x, y, z); m.rotation.y = ang + turn; if (down) m.renderOrder = ORDER; this.signs.push(m); };
+    const H = this.near(mx, mz), own = X.name && X.name.replace(/駅$/, '') !== H?.name, name = (own ? X.name : H?.name) || '', en = (own ? X.en !== X.name && X.en : H?.en) || '', tex = signTexture(X.no, name, en, this.jp), mat = new THREE.MeshBasicMaterial({ map: tex }), sign = (s, y, size, turn, down) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 6), mat); const [x, z] = at(s, 0); m.position.set(x, y, z); m.rotation.y = ang + turn; if (down) m.renderOrder = ORDER; this.signs.push(m); };
     box(frame, -0.62, 0, top - 0.6, 0.1, 0.62, 2 * w + 0.1); sign(-0.68, top - 0.3, 3.1, Math.PI, false); sign(-0.56, top - 0.3, 3.1, 0, false);
     sign(X.run + 0.48, X.y1 + 2.86, 3, 0, true);
     // the opening itself

@@ -127,6 +127,16 @@ def bassline(s, bus, fn, bar, chords, pat, vel=0.8, centre=33, up=0):
         for p in pat.split(): at, d, st = p.split(':'); s.note(bus, fn, (bar + i) * 4 + float(at), m + {'0': 0, '5': 7, '8': 12, '-5': -5}[st], float(d), vel)
 
 
+def under(s, bus, bar, chords, vel=0.4, up=0, centre=64):
+    """second violins under a tune: two notes a bar, each the nearest of the chord to the last, never the whole chord held"""
+    m = centre
+    for i, c in enumerate(chords):
+        T = [(t + up) % 12 for t in chord(c)[2]]
+        for k in (0, 1):
+            m = min((near(t, m) for t in T if near(t, m) != m and near(t, m) >= 57), key=lambda x: (abs(x - m), abs(x - centre))) if abs(m - centre) < 5 else near(T[1], centre)
+            s.note(bus, S.violins, (bar + i) * 4 + k * 2, m, 2.05, vel)
+
+
 def power(s, bar, chords, pat, vel=0.9, up=0, centre=43, mute=0.0, buses=('gl', 'gr')):
     """two guitarists on the same chords: pat 'beat:beats' (a trailing m: palm on the strings)"""
     for i, c in enumerate(chords):
@@ -181,9 +191,10 @@ def tide():
 
 
 def shore():
-    """the band's version: piano, strings and guitars over a rolling beat"""
+    """the band's version: piano, strings and a deep bass over a rolling beat"""
     s = band(Song('Someday Shoreline', 138, reverb=(2.0, 4600, 0.8)))
     s.bus('pn', 0.95, -0.1, 0.18).bus('st', 0.75, 0, 0.35, wide=0.5).bus('ch', 0.5, 0, 0.5, wide=0.4).bus('ac', 0.55, 0.4, 0.15, lambda x: fft_eq(x, chain(hp(180), peak(3500, 1.4)))).bus('box', 0.35, 0.4, 0.5)
+    s.bus('vn', 0.62, -0.2, 0.2, wide=0.35).bus('low', 2.1, 0, 0.01, lambda x: fft_eq(x, peak(75, 1.8, 0.9)))
     double = lambda T: ' '.join(re.sub(r'/([\d.]+)', lambda m: '/%g' % (float(m[1]) * 2), x) for x in T)
     two = lambda C: [c for c in C for _ in (0, 1)]
     A, B = two(TIDE_CH), two(SWELL_CH); low = '0:1.5:0 1.5:1:0 2.5:1:8 3.5:.5:5'
@@ -191,17 +202,20 @@ def shore():
     # verse: the tune at walking pace over a busy beat
     s.drums('dr', 8, 16, kick='X..x..x...x.....', snare='....x..o.o..X...'); s.drums('cym', 8, 16, hat='x.o.x.oox.o.x.o.'); s.drums('cym', 8, 1, crash='x...............')
     rolling(s, 'pn', 8, A, 0.52, soft=0.1); s.mel('pn', S.piano, 8, double(TIDE), 0.75); bassline(s, 'bass', S.bass, 8, A, low, 0.7); jangle(s, 'ac', 8, A, 0.5); held(s, 'st', S.strings, 16, A[8:], 0.34, 62)
-    # chorus
-    beat_punk(s, 24, 16, 'big'); power(s, 24, B, '0:2 2:1.5 3.5:.5', 0.8, centre=43); bassline(s, 'bass', S.bass, 24, B, low, 0.85); s.mel('st', S.strings, 24, double(SWELL), 0.78); s.mel('lead', S.pluck, 24, double(SWELL), 0.8, legato=1.0, bright=0.8); held(s, 'ch', S.choir, 24, B, 0.5, 66); rolling(s, 'pn', 24, B, 0.62, soft=0)
+    # the second tune, as quietly as it began: the piano rolling, and the tune over it like a music box
+    rolling(s, 'pn', 24, B, 0.5, soft=0.2); s.mel('box', S.musicbox, 24, double(SWELL), 0.5)
     # a breath: piano and voices
-    rolling(s, 'pn', 40, two(['Cmaj9', 'Dsus', 'Em9', 'G/B']), 0.42, soft=0.4); s.mel('pn', S.piano, 40, 'E5/3 D5/1 B4/4 | A4/3 B4/1 D5/4 | G5/3 F#5/1 D5/4 | B4/4 D5/2 F#5/2', 0.6, soft=0.2); held(s, 'ch', S.choir, 40, ['Cmaj9', 'Dsus', 'Em9', 'G/B'], 0.4, 65, bars=2, vowel='oo'); s.drums('dr', 46, 2, lotom='o.o.o.o.o.o.x.x.x.x.x.x.X.X.XXXX')
-    # last chorus, a tone up: once round with the band, then the guitars leave and it winds down with the piano and the strings
-    A8, Z8 = B[:8], B[8:]; beat_punk(s, 48, 8, 'big', fill=False); power(s, 48, A8, '0:2 2:1.5 3.5:.5', 0.7, up=2, centre=43); bassline(s, 'bass', S.bass, 48, A8, low, 0.8, up=2); s.mel('lead', S.pluck, 48, double(SWELL[:4]), 0.65, up=2, bright=0.8)
-    s.mel('st', S.strings, 48, double(SWELL[:4]), 0.75, up=2); held(s, 'ch', S.choir, 48, A8, 0.45, 68, up=2); rolling(s, 'pn', 48, A8, 0.6, up=2, soft=0)
-    s.drums('dr', 56, 4, vel=0.6, kick='X.......x.......', snare='........x.......'); s.drums('cym', 56, 4, vel=0.5, hat='x...x...x...x...'); bassline(s, 'bass', S.bass, 56, Z8, '0:3.5:0', 0.45, up=2); jangle(s, 'ac', 56, Z8[:4], 0.4, up=2)
-    s.mel('st', S.strings, 56, double(SWELL[4:]), 0.5, up=2); held(s, 'ch', S.choir, 56, Z8, 0.3, 66, up=2); rolling(s, 'pn', 56, Z8[:4], 0.46, up=2, soft=0.3); rolling(s, 'pn', 60, Z8[4:], 0.36, up=2, soft=0.5)
-    held(s, 'st', S.strings, 64, ['Em'], 0.25, 62, up=2, bars=2); s.mel('pn', S.piano, 64, 'C#5/2 E5/2 G#5/3 F#5/1 | A4/8', 0.36, soft=0.6)
-    return s.render(-14)
+    rolling(s, 'pn', 40, two(['Cmaj9', 'Dsus', 'Em9', 'G/B']), 0.42, soft=0.4); s.mel('pn', S.piano, 40, 'E5/3 D5/1 B4/4 | A4/3 B4/1 D5/4 | G5/3 F#5/1 D5/4 | B4/4 D5/2 F#5/2', 0.6, soft=0.2); under(s, 'vn', 40, two(['Cmaj9', 'Dsus', 'Em9', 'G/B']), 0.4); s.drums('dr', 46, 2, lotom='o.o.o.o.o.o.x.x.x.x.x.x.X.X.XXXX')
+    # the bass comes in under the build-up and climbs into the last round; it has the verse's rhythm there, and climbs again into the end
+    climb = lambda bar, notes, v0, v1: [s.note('low', S.bass, bar * 4 + k * 0.5, m, 0.48, v0 + (v1 - v0) * k / (len(notes) - 1)) for k, m in enumerate(notes)]
+    climb(46, [35] * 10 + [36, 36, 36, 37, 37, 37], 0.35, 0.9)
+    # the last time round, a tone up: the verse's beat with the bass well forward, the guitars' muted strings under it and the violins on the tune, then it winds down with the piano and the violins
+    A8, Z8 = B[:8], B[8:]; s.drums('dr', 48, 8, kick='X..x..x...x.....', snare='....x..o.o..X...'); s.drums('cym', 48, 8, hat='x.o.x.oox.o.x.o.'); s.drums('cym', 48, 1, crash='o...............'); bassline(s, 'low', S.bass, 48, A8[:7], low, 0.9, up=2); climb(55, [30, 30, 32, 32, 33, 33, 34, 34], 0.8, 1.0); jangle(s, 'ac', 48, A8, 0.55, up=2); power(s, 48, A8, '0:.5m .5:.5m 1:.5m 1.5:1 2.5:.5m 3:.5m 3.5:.5', 0.26, up=2, centre=43)
+    s.mel('vn', S.violins, 48, double(SWELL[:4]), 0.62, up=2); under(s, 'vn', 48, A8, 0.45, up=2); rolling(s, 'pn', 48, A8, 0.36, up=2, soft=0.2)
+    s.drums('dr', 56, 4, vel=0.6, kick='X.......x.......', snare='........x.......'); s.drums('cym', 56, 4, vel=0.5, hat='x...x...x...x...'); bassline(s, 'low', S.bass, 56, Z8[:4], low, 0.6, up=2); bassline(s, 'bass', S.bass, 60, Z8[4:], '0:3.5:0', 0.45, up=2); jangle(s, 'ac', 56, Z8[:4], 0.4, up=2)
+    s.mel('vn', S.violins, 56, double(SWELL[4:]), 0.55, up=2); under(s, 'vn', 56, Z8, 0.32, up=2); rolling(s, 'pn', 56, Z8[:4], 0.46, up=2, soft=0.3); rolling(s, 'pn', 60, Z8[4:], 0.36, up=2, soft=0.5)
+    s.note('vn', S.violins, 64 * 4, 66, 8, 0.25); s.mel('pn', S.piano, 64, 'C#5/2 E5/2 G#5/3 F#5/1 | A4/8', 0.36, soft=0.6)
+    return s.render(-15)
 
 
 def loud():
