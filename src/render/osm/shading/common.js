@@ -26,6 +26,7 @@ export function toonRamp() {
 }
 
 export const LAMP_POOLS = 16;
+export const WAYS = 8;
 // shared uniforms, updated by the layer every frame
 // shops keep hours: the share of shopfront bays with their shutter down, by the local hour. Open from 10 to 21 (only
 // the empty units closed), most shut from 23 to 9, between them closing and opening. SHUT.v: the one the layer set
@@ -63,6 +64,9 @@ export function streetUniforms() {
     uFogK: { value: 0 },
     uAmb: { value: new THREE.Color(0.3, 0.33, 0.4) }, // the soft blue fill that keeps shadows readable
     ...airUniforms(),
+    // the stairs down to the stations nearest you: the first step (world x, z) and which way they run; the street's height
+    // there. Nothing of the street's furniture is drawn in them (clearWays)
+    uWays: { value: Array.from({ length: WAYS }, () => new THREE.Vector4()) }, uWayY: { value: new Array(WAYS).fill(-1e5) },
     uSeason: { value: new THREE.Vector2(0.1, 0) }, // fallen leaves 0..1, cherry blossom petals 0..1 (from the real date)
     uShut: { value: SHUT.v }, // the share of shop bays behind a roller shutter (shutShare: by the hour)
     uUk: { value: 0 }, // 1 in Britain (no air-conditioners on its fronts)
@@ -150,6 +154,16 @@ export function vertexPatch(sh, extraDecl = '', extraMain = '', normal = true) {
       wpC.y -= dot(dC, dC) / (2.0 * 6371000.0);
       vec4 mvPosition = viewMatrix * wpC;
       gl_Position = projectionMatrix * mvPosition;`);
+}
+// (after vertexPatch) a triangle with a corner inside a stair's opening is left out
+export function clearWays(sh) {
+  sh.vertexShader = sh.vertexShader.replace('void main() {', `uniform vec4 uWays[${WAYS}]; uniform float uWayY[${WAYS}]; varying float vWay;\nvoid main() {`)
+    .replace('gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition; vWay = 0.0;
+      for (int i = 0; i < ${WAYS}; i++) {
+        vec2 q = vPw.xz - uWays[i].xy; float s = dot(q, uWays[i].zw), a = q.y * uWays[i].z - q.x * uWays[i].w;
+        if (s > -1.6 && s < 6.6 && abs(a) < 1.8 && abs(vPw.y - uWayY[i] - 1.2) < 2.2) vWay = 1.0;
+      }`);
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vWay;\nvoid main() {\n  if (vWay > 0.0) discard;');
 }
 // fragment: haze into the distance (the same aerial perspective the terrain uses)
 export const HAZE = `

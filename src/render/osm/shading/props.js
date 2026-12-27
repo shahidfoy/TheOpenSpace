@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { patchFoliage } from '../../veg/foliage.js';
 import { foliageNormals } from '../../veg/atlas.js';
-import { COMMON, vertexPatch, HAZE, bind } from './common.js';
+import { COMMON, vertexPatch, clearWays, HAZE, bind } from './common.js';
 
 // ------------------------------------------------------------------ props and signs: plain toon, bent and hazed
 // anything the camera is about to pass through (a utility pole between the chase camera and your car, a tree
@@ -21,6 +21,7 @@ export function propMaterial(U, ramp, { solid = false, ...opts } = {}, name = 'o
     // a kit piece drawn in one go (streetKit 'all'): its painted parts (aBase 1) keep their colour, the rest take
     // the instance's tint (a geometry without aBase reads 0: tinted all over, as before)
     vertexPatch(sh, 'attribute float aBase;');
+    clearWays(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
 #if ( defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR ) ) && defined( USE_COLOR )
   vColor.xyz = mix(vColor.xyz, color.xyz, aBase);
@@ -100,6 +101,7 @@ export function foliageMaterial(U, ramp, map) {
     sh.uniforms.uLeafN = { value: foliageNormals() };
     patchFoliage(sh, true);
     vertexPatch(sh);
+    clearWays(sh);
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nuniform sampler2D uLeafN;\nvoid main() {\n${LEAF_NEAR}`)
       .replace('#include <lights_toon_pars_fragment>', LEAF_LIGHT)
       // (a card seen nearly edge-on is a green splinter: it goes before it gets there. Not the moss and the grass, 0.65+)
@@ -211,6 +213,7 @@ export function glowMaterial(U, ramp) {
   m.name = 'osm-glow';
   return bind(m, U, (sh) => {
     vertexPatch(sh);
+    clearWays(sh);
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {\n${NEAR_FADE}`)
       .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * signGlow(vColor.rgb);');
   });

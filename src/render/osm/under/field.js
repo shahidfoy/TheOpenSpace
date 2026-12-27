@@ -1,0 +1,145 @@
+// THE CONCOURSE'S FLOOR PLAN AS A FIELD: at every metre of a tile, how far it is to the nearest wall (d < 0: on the floor,
+// > 0: in the ground). Passages laid over one another run together by themselves, corners and all, so there is never a gap
+// or a wall across where two of them meet; and one number answers where you may walk, where the walls stand and how a
+// ray runs between them (surfaces.js traces its reflections in it). Kept in blocks of 8 x 8 m, only where there is a floor.
+import { DEPTH } from './plan.js';
+
+const B = 8, W = B + 1, FAR = 6, OUT = 0.2;
+export const CEIL = 3.2; // the concourse's height (m)
+
+export class Field {
+  // gnd(x, z): the street's height over a tile point
+  constructor(S, gnd) {
+    this.S = S; this.n = Math.round(S / B); this.b = S / this.n; this.h = this.b / B; // (b: a block's side; h: a cell's, 1 m or a hair off it, so that tiles meet)
+    this.gnd = gnd; this.blocks = new Map(); this.lat = new Map(); this.wells = [];
+  }
+  block(i, j, make) {
+    if (i < 0 || j < 0 || i >= this.n || j >= this.n) return null;
+    const k = i * 4096 + j; let q = this.blocks.get(k);
+    if (!q && make) this.blocks.set(k, (q = new Float32Array(W * W).fill(FAR)));
+    return q;
+  }
+  // a strip along P: [[x, z]], hw to either side
+  put(P, hw) {
+    const { b, h } = this, r = hw + 2;
+    for (let k = 0; k + 1 < P.length; k++) {
+      const [ax, az] = P[k], ex = P[k + 1][0] - ax, ez = P[k + 1][1] - az, L2 = ex * ex + ez * ez || 1e-6;
+      for (let i = Math.floor((Math.min(ax, ax + ex) - r) / b); i <= Math.floor((Math.max(ax, ax + ex) + r) / b); i++) for (let j = Math.floor((Math.min(az, az + ez) - r) / b); j <= Math.floor((Math.max(az, az + ez) + r) / b); j++) {
+        const cx = (i + 0.5) * b, cz = (j + 0.5) * b, f = Math.max(0, Math.min(1, ((cx - ax) * ex + (cz - az) * ez) / L2));
+        if (Math.hypot(ax + ex * f - cx, az + ez * f - cz) > r + b * 0.71) continue;
+        const D = this.block(i, j, true); if (!D) continue;
+        for (let u = 0; u < W; u++) for (let v = 0; v < W; v++) {
+          const x = i * b + u * h, z = j * b + v * h, g = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2)), d = Math.hypot(ax + ex * g - x, az + ez * g - z) - hw;
+          if (d < D[u * W + v]) D[u * W + v] = d;
+        }
+      }
+    }
+  }
+  // a stairwell X { m: its first step, u: which way it runs, run, hw, c0: from where along it, walls and all, it stands in
+  // the concourse } is in the way: no floor there (its own steps go through it), and a doorway at its end, m + u * run
+  carve(X) {
+    this.wells.push(X);
+    const { b, h } = this, w = X.hw + 0.25, c0 = X.c0 - 0.6, [mx, mz] = X.m, [ux, uz] = X.u, r = X.run + 3;
+    for (let i = Math.floor((mx - r) / b); i <= Math.floor((mx + r) / b); i++) for (let j = Math.floor((mz - r) / b); j <= Math.floor((mz + r) / b); j++) {
+      const D = this.block(i, j); if (!D) continue;
+      for (let u = 0; u < W; u++) for (let v = 0; v < W; v++) {
+        const dx = i * b + u * h - mx, dz = j * b + v * h - mz, s = dx * ux + dz * uz, a = Math.abs(dz * ux - dx * uz);
+        const qs = Math.max(c0 - s, s - X.run), qa = a - w, d = Math.max(qs, qa) < 0 ? Math.max(qs, qa) : Math.hypot(Math.max(qs, 0), Math.max(qa, 0));
+        if (-d > D[u * W + v]) D[u * W + v] = -d;
+      }
+    }
+  }
+  d(x, z) {
+    const { b, h } = this, i = Math.floor(x / b), j = Math.floor(z / b), D = this.block(i, j); if (!D) return FAR;
+    const fu = (x - i * b) / h, fv = (z - j * b) / h, u = Math.min(B - 1, Math.floor(fu)), v = Math.min(B - 1, Math.floor(fv)), p = fu - u, q = fv - v, k = u * W + v;
+    return (D[k] * (1 - p) + D[k + W] * p) * (1 - q) + (D[k + 1] * (1 - p) + D[k + W + 1] * p) * q;
+  }
+  // the floor's height: a storey under the street, evened out, never less than that under a dip in it
+  corner(i, j) {
+    const k = (i + 8) * 4096 + j + 8; let y = this.lat.get(k); if (y !== undefined) return y;
+    let sum = 0, lo = Infinity; const x = i * this.b, z = j * this.b;
+    for (const [a, c] of [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12], [20, 20], [-20, 20], [20, -20], [-20, -20]]) { const g = this.gnd(x + a, z + c); sum += g; if (g < lo) lo = g; }
+    y = Math.min(sum / 9, lo + 1.1) - DEPTH; this.lat.set(k, y); return y;
+  }
+  y(x, z) {
+    const { b } = this, i = Math.floor(x / b), j = Math.floor(z / b), p = x / b - i, q = z / b - j;
+    return (this.corner(i, j) * (1 - p) + this.corner(i + 1, j) * p) * (1 - q) + (this.corner(i, j + 1) * (1 - p) + this.corner(i + 1, j + 1) * p) * q;
+  }
+
+  // the floor in pieces and the walls round it. floor(poly: [[x, z], …]) for each convex piece; returns the walls as
+  // straight runs: [[ax, az, bx, bz, metres along]], the floor on their left
+  * trace(floor) {
+    const { b, h } = this, segs = new Map(), key = (x, z) => `${Math.round(x * 200)},${Math.round(z * 200)}`;
+    let work = 0;
+    for (const [k, D] of this.blocks) {
+      if ((++work & 15) === 0) yield;
+      const i = Math.floor(k / 4096), j = k % 4096, x0 = i * b, z0 = j * b;
+      let most = -Infinity, least = Infinity; for (const d of D) { if (d > most) most = d; if (d < least) least = d; }
+      if (least >= OUT) continue;
+      if (most < 0) { floor([[x0, z0], [x0 + b, z0], [x0 + b, z0 + b], [x0, z0 + b]]); continue; }
+      for (let u = 0; u < B; u++) for (let v = 0; v < B; v++) {
+        const c = [[u, v], [u + 1, v], [u + 1, v + 1], [u, v + 1]], d = c.map(([p, q]) => D[p * W + q]);
+        if (d.every((q) => q >= OUT)) continue;
+        const P = [], cut = [];
+        // (the floor and the ceiling run on a hand's breadth into the wall, which is drawn straighter than the field has it)
+        for (let e = 0; e < 4; e++) {
+          const f = (e + 1) % 4, A = c[e], C = c[f], a = d[e] - OUT, b2 = d[f] - OUT;
+          if (a < 0) P.push([x0 + A[0] * h, z0 + A[1] * h]);
+          if ((a < 0) !== (b2 < 0)) { const g = a / (a - b2); P.push([x0 + (A[0] + (C[0] - A[0]) * g) * h, z0 + (A[1] + (C[1] - A[1]) * g) * h]); }
+        }
+        for (let e = 0; e < 4; e++) {
+          const f = (e + 1) % 4, A = c[e], C = c[f];
+          if ((d[e] < 0) !== (d[f] < 0)) { const g = d[e] / (d[e] - d[f]), q = [x0 + (A[0] + (C[0] - A[0]) * g) * h, z0 + (A[1] + (C[1] - A[1]) * g) * h]; cut.push([q, d[e] < 0]); }
+        }
+        if (P.length > 2) floor(P);
+        // (a wall from where the outline leaves the floor to where it comes back on to it)
+        for (let e = 0; e < cut.length; e++) if (cut[e][1]) { const a = cut[e][0], c2 = cut[(e + 1) % cut.length][0]; if (Math.hypot(a[0] - c2[0], a[1] - c2[1]) > 1e-4) segs.set(key(...a), [a, c2]); }
+      }
+    }
+    // end to end, then drawn straight
+    const runs = [], ends = new Set([...segs.values()].map(([, q]) => key(...q)));
+    const walk = (k) => {
+      const P = []; let s = segs.get(k); while (s) { segs.delete(k); if (!P.length) P.push(s[0]); P.push(s[1]); k = key(...s[1]); s = segs.get(k); }
+      if (P.length < 2) return;
+      const keep = straight(P, 0.17); let at = 0;
+      for (let q = 0; q + 1 < keep.length; q++) { const [ax, az] = keep[q], [bx, bz] = keep[q + 1], L = Math.hypot(bx - ax, bz - az); for (const r of this.doors(ax, az, bx, bz)) runs.push([...r, at]); at += L; }
+    };
+    for (const k of [...segs.keys()]) if (!ends.has(k)) walk(k); // (those that end at the tile's edge first)
+    yield;
+    for (const k of [...segs.keys()]) if (segs.has(k)) walk(k);
+    return runs;
+  }
+  // a wall's run, but for the doorways at the feet of the stairs
+  doors(ax, az, bx, bz) {
+    const L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / L, dz = (bz - az) / L;
+    for (const X of this.wells) {
+      const [ux, uz] = X.u, fx = X.m[0] + ux * X.run, fz = X.m[1] + uz * X.run, WELL_HW = X.hw;
+      if (Math.abs(dx * ux + dz * uz) > 0.35) continue;
+      const m = (fx - ax) * dx + (fz - az) * dz; if (m < -WELL_HW - 0.4 || m > L + WELL_HW + 0.4) continue;
+      const px = ax + dx * m - fx, pz = az + dz * m - fz; if (Math.hypot(px, pz) > 0.8) continue;
+      const out = []; if (m - WELL_HW > 0.03) out.push([ax, az, ax + dx * (m - WELL_HW), az + dz * (m - WELL_HW)]); if (m + WELL_HW < L - 0.03) out.push([ax + dx * (m + WELL_HW), az + dz * (m + WELL_HW), bx, bz]);
+      return out;
+    }
+    return [[ax, az, bx, bz]];
+  }
+  // the field round (x, z) for the shader: n x n samples a cell apart from cell (i0, j0) on
+  window(i0, j0, n, out, paint) {
+    const { blocks } = this;
+    for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) {
+      const x = i0 + u, z = j0 + v, D = blocks.get((x >> 3) * 4096 + (z >> 3)), k = (v * n + u) * 4, c = paint?.get(x * 65536 + z);
+      out[k] = c ? c[0] : 0; out[k + 1] = c ? c[1] : 0; out[k + 2] = c ? c[2] : 0; out[k + 3] = D && x >= 0 && z >= 0 ? D[(x & 7) * W + (z & 7)] : FAR;
+    }
+  }
+}
+// a line's needless points dropped (those within tol of the straight between the ones kept)
+function straight(P, tol) {
+  const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1;
+  const go = [[0, P.length - 1]];
+  while (go.length) {
+    const [a, b] = go.pop(); if (b - a < 2) continue;
+    const [ax, az] = P[a], ex = P[b][0] - ax, ez = P[b][1] - az, l = Math.hypot(ex, ez); let m = 0, at = -1;
+    for (let i = a + 1; i < b; i++) { const d = l > 0.01 ? Math.abs((P[i][0] - ax) * ez - (P[i][1] - az) * ex) / l : Math.hypot(P[i][0] - ax, P[i][1] - az); if (d > m) { m = d; at = i; } }
+    if (m > tol) { keep[at] = 1; go.push([a, at], [at, b]); }
+  }
+  return P.filter((_, i) => keep[i]);
+}

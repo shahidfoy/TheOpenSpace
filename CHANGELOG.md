@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-27
+
+### Added
+
+- Stations under the street are built out, in Shibuya, the rest of Japan and every other city with a subway: tiled concourses
+  whose walls, floors and ceilings mirror the lights, lit posters, vending machines, ticket gates, guide blocks, and stairs down to
+  each platform.
+- Entrances from the street like real ones: a stair in the pavement with a stone kerb, glass sides, a steel and glass roof and the
+  station's name and exit number in lights. You see down into the station from the street.
+- Platforms on the surface have a tiled floor that mirrors the lamps, a steel canopy with strip lights, benches, and name boards
+  hung clear of the columns.
+
+### Fixed
+
+- Subway passages no longer end in a dead end or let you fall out of the world. Each one is joined to the next or to a stair.
+
 ## [0.37.3] - 2026-12-27
 
 ### Fixed
@@ -1240,7 +1256,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.3...v0.38.0
 [0.37.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.2...v0.37.3
 [0.37.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.1...v0.37.2
 [0.37.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.0...v0.37.1

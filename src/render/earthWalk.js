@@ -48,7 +48,7 @@ export class EarthWalk {
     this.view = view;
     this.active = false;
     this.ch = null; this.ctrl = null;
-    this.cols = []; this.colT = 0;
+    this.cols = []; this.railCols = []; this.colT = 0;
     this.farCols = [];                    // (the walls as far as a rifle shoots)
     this.camYaw = 0; this.camPitch = 0.1; this.camDist = 3.0;
     this.loading = null;
@@ -201,6 +201,13 @@ export class EarthWalk {
   }
 
   // the water round you: a splash going in, rings off your strokes, a wake of ripples as you wade
+  // what stands where a stair to a station goes down is not there any more (nor drawn: shading/common.js clearWays)
+  clearCols() {
+    const rail = this.view.osm.rail; if (!rail) return; let n = 0;
+    for (const b of this.cols) { const x = (b.min.x + b.max.x) / 2, z = (b.min.z + b.max.z) / 2; if (b.max.x - b.min.x < 4 && b.max.z - b.min.z < 4 && rail.under(x, z, (U, lx, lz) => U.inOpening(lx, lz))) continue; this.cols[n++] = b; }
+    this.cols.length = n;
+  }
+
   waterFx(dt, P) {
     const W = this.view.water, fx = W.fx;
     const w = W.at(P.pos.x, P.pos.z, this.wq ||= {});
@@ -237,7 +244,7 @@ export class EarthWalk {
     } else if (this.gunView && !this.gunView.el.hidden) this.lower();
     const lock = ads > 0.05 ? null : fight?.lock || null;
     this.colT -= dt;
-    if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.view.osm.rail?.railsNear(P.pos.x, P.pos.z, 12, this.cols); if (rifle) this.view.osm.collidersNear(P.pos.x, P.pos.z, 130, this.farCols); this.colT = 0.25; }
+    if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.railCols.length = 0; this.view.osm.rail?.railsNear(P.pos.x, P.pos.z, 12, this.railCols); this.clearCols(); this.cols.push(...this.railCols); if (rifle) this.view.osm.collidersNear(P.pos.x, P.pos.z, 130, this.farCols); this.colT = 0.25; }
     this.camYaw -= I.lookX * 0.006 * sens;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004 * sens, rifle ? -1.1 : -0.6, 1.2);
     this.camDist = THREE.MathUtils.clamp(this.camDist * (I.zoom || 1), 1.8, 14);
@@ -272,15 +279,24 @@ export class EarthWalk {
     }
     const was = this._was ||= new THREE.Vector3(); was.copy(P.pos);
     // (the cars first: between one and a wall, the wall holds)
-    const cars0 = carBodies(this.view, P.pos.x, P.pos.z, 8, (this.carBoxes ||= []));
+    // (down in a station, or on its steps, only what stands there is in your way: the buildings' walls over it reach down
+    // through it, and you climbed them back up to the street)
+    const sub = this.view.osm?.rail, down = !!sub?.under(P.pos.x, P.pos.z, (U, x, z) => (P.pos.y < g - 1.2 && U.floor(x, z, P.pos.y + 0.3) != null) || (P.pos.y < g - 0.1 && U.inWell(x, z)));
+    const cars0 = down ? [] : carBodies(this.view, P.pos.x, P.pos.z, 8, (this.carBoxes ||= []));
     P.update(pdt, I, {
-      boxes: cars0.length ? [...cars0, ...this.cols] : this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
+      boxes: down ? this.railCols : cars0.length ? [...cars0, ...this.cols] : this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
       water: this.view.water,
     });
     if ((this.hitT = (this.hitT || 0) - dt) <= 0 && carHit(cars0, P)) { this.hitT = 1.2; haptic('heavy'); }
-    // below the street, the passages' walls hold you: no floor of the railway under you there, back you go
+    // below the street, the passages' walls hold you: no floor of the railway under you there, along the wall you go, or back
     const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8;
-    if (under && rail && rail.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.3) == null) { P.pos.x = was.x; P.pos.z = was.z; P.vel.x = 0; P.vel.z = 0; }
+    if (under && rail && rail.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.3) == null) {
+      const at = (x, z) => rail.floorAt(x, z, P.pos.y + 0.3) != null, x = P.pos.x, z = P.pos.z;
+      if (at(x, was.z)) { P.pos.z = was.z; P.vel.z = 0; } else if (at(was.x, z)) { P.pos.x = was.x; P.vel.x = 0; } else { P.pos.x = was.x; P.pos.z = was.z; P.vel.x = 0; P.vel.z = 0; }
+    }
+    // (on the steps down from the pavement you are drawn before the lid of the opening: under/concourse.js)
+    const well = !!rail?.under(P.pos.x, P.pos.z, (U, x, z) => U.inWell(x, z));
+    if (well !== !!this.inWell && this.ch) { this.inWell = well; this.ch.root.traverse((o) => { if (o.isMesh) { o.userData.order ??= o.renderOrder; o.renderOrder = well ? -6.5 + o.userData.order / 100 : o.userData.order; } }); }
     this.waterFx(dt, P);
     // remember a safe spot to come back to after a bad fall
     if (P.grounded && P.state === 'ground') { this.safeT = (this.safeT || 0) + dt; if (this.safeT > 1) { this.safe.pos.copy(P.pos); this.safe.yaw = P.yaw; this.safeT = 0; } }
@@ -379,8 +395,9 @@ export class EarthWalk {
     const piv = (this.piv ||= new THREE.Vector3()).set(P.pos.x + Math.cos(yaw) * sd, pivY, P.pos.z - Math.sin(yaw) * sd);
     const want = piv.clone().addScaledVector(dir, dist);
     if (under) { // in a passage: the camera stays close, under its ceiling
-      want.copy(piv).addScaledVector(dir, Math.min(dist, 2.4));
-      want.y = THREE.MathUtils.clamp(want.y, P.pos.y + 0.5, P.pos.y + 2.9);
+      const room = (x, y, z) => rail?.under(x, z, (U, a, b, h) => U.open(a, y - h, b)), far = Math.min(dist, 3.4);
+      if (room(piv.x, piv.y, piv.z)) { let t = 0; for (let s = 0.2; s <= far; s += 0.2) { if (!room(piv.x + dir.x * s, piv.y + dir.y * s, piv.z + dir.z * s)) break; t = s; } want.copy(piv).addScaledVector(dir, Math.max(0.3, t - 0.1)); }
+      else { want.copy(piv).addScaledVector(dir, Math.min(dist, 2.4)); want.y = THREE.MathUtils.clamp(want.y, P.pos.y + 0.5, P.pos.y + 2.9); }
     } else { const R = this.view.cameraRoom(want.x, want.z, P.pos.y + 1); want.y = Math.min(Math.max(want.y, R.lo + 0.35), R.hi - 0.35); }
     const ws = this.view.water.surfaceAt(want.x, want.z); // (and never under the water)
     if (ws != null) want.y = Math.max(want.y, ws + 0.35);

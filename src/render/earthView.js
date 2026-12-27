@@ -1301,6 +1301,11 @@ export class EarthView {
     const g = this.groundAtXZ(x, z);
     // the railway's floors below the street (stairs, passages, platforms) when the feet are on one
     const fl = hint != null ? this.osm?.rail?.floorAt(x, z, hint, true) : null;
+    // (down in a station with no floor under that point, a wall is in the way: the height you are at. It was the street's,
+    // and threw you up on to it)
+    if (fl == null && hint != null && hint < g - 1.8 && this.osm?.rail?.under(x, z, () => true)) return hint;
+    // (on the steps down from the pavement: the street is open there, whatever else says there is a surface)
+    if (fl != null && fl < g + 0.3 && this.osm.rail.under(x, z, (U, lx, lz) => U.inWell(lx, lz))) return fl;
     // a surveyed zone's own decks, stairs and expressway (plateau.js), in place of the map's estimate of them
     const zoned = this.osm?.plateau?.inside(x, z), lv = zoned ? this.osm.plateau.levelAt(x, z, hint ?? g + 0.4) : null;
     if (fl != null && (fl < g - 0.05 || fl > g + 0.3)) return lv != null && lv > fl ? lv : fl; // (or up on a platform above it)
@@ -1685,7 +1690,7 @@ export class EarthView {
     su.uDay.value = day * (1 - 0.45 * gloom); // a grey sky under a storm
     su.uFlat.value = flat * low;
     this.sunSprite.position.copy(L).multiplyScalar(8000).add(this.camera.position);
-    this.sunSprite.visible = L.y > -0.05 && flat < 0.8;
+    this.sunSprite.visible = L.y > -0.05 && flat < 0.8 && !this.osm?.rail?.down; // (not down in a station)
     const skyCol = new THREE.Color().setRGB(0.42, 0.6, 0.92).lerp(new THREE.Color(0.05, 0.08, 0.2), thin).lerp(new THREE.Color(0.32, 0.35, 0.4), gloom * 0.8);
     const fog = new THREE.Color().setRGB(0.62, 0.74, 0.9).lerp(new THREE.Color(0.25, 0.42, 0.8), thin).lerp(new THREE.Color(0.5, 0.53, 0.58), gloom).multiplyScalar(Math.max(0.02, day)).addScalar(wxNow.flash * 0.35);
     // (by day a cool pale blue-cyan, as the reference's distant towers ~(144, 184, 195); warm only at golden hour)
