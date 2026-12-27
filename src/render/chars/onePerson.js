@@ -54,7 +54,7 @@ export function oneForAll(sh, m, R) {
   const own = (m.userData.form ||= {});
   // (the material's number, not MToon's own copy of it: MToon passes that on only when it is updated, which the people of the
   // street never are, and for long their cut-outs were drawn as solid sheets)
-  Object.defineProperty((own.cut ||= {}), 'value', { configurable: true, enumerable: true, get: () => m.alphaTest || 0 });
+  Object.defineProperty((own.cut ||= {}), 'value', { configurable: true, enumerable: true, get: () => (m.userData.robe ? 0 : m.alphaTest || 0) }); // (robe: crowdModels.js)
   Object.defineProperty((own.soft ||= {}), 'value', { configurable: true, enumerable: true, get: () => (R?.getRenderTarget()?.samples > 0 ? 1 : 0) });
   Object.defineProperty((own.full ||= {}), 'value', { configurable: true, enumerable: true, get: () => (m.transparent || m.blending !== THREE.NormalBlending ? 0 : 1) });
   sh.uniforms.uCut = own.cut; sh.uniforms.uFull = own.full; sh.uniforms.uSoft = own.soft;

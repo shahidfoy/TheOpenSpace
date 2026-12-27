@@ -15,10 +15,12 @@ import { CK } from './charLight.js';
 // Files and licences: public/characters/CREDITS.txt. arch: how likely the model is for each style of pedestrian
 // (streetPeople's ARCH), 0 or missing = never. h: the model's own height in metres (measured), so the far figure
 // can be sized to what the near one will be.
+// robe: true keeps the long dark robe this model wore in the street while cut-outs were drawn as whole sheets (npcVrm.js);
+// take it away and passers-by wear the outfit as its maker drew it, like the playable character does.
 
 export const CROWD = [
   // the playable characters, in their street-plausible outfits
-  { key: 'rachael:goth', file: 'rachael.vrm', h: 1.65, fem: true, arch: { street: 2, y2k: 4, casual: 1, smart: 1 },
+  { key: 'rachael:goth', file: 'rachael.vrm', h: 1.65, fem: true, robe: true, arch: { street: 2, y2k: 4, casual: 1, smart: 1 },
     shape: { hair: 'long', top: 'shirt', bottom: 'skirt', thighHigh: true, boots: true } },
   { key: 'remi:hoodie', file: 'outfits/remi_hoodie.vrm', h: 1.78, fem: true, arch: { street: 4, casual: 4, y2k: 2 },
     shape: { hair: 'bob', top: 'hoodie', bottom: 'trousers', closed: true } },
@@ -32,7 +34,7 @@ export const CROWD = [
     shape: { hair: 'bob', top: 'hoodie', bottom: 'skirt', thighHigh: true, boots: true, closed: true } },
   { key: 'ao:gal', file: 'outfits/ao_gal.vrm', h: 1.55, fem: true, arch: { y2k: 4, street: 2 },
     shape: { hair: 'bob', top: 'hoodie', bottom: 'skirt', thighHigh: true, boots: true, closed: true } },
-  { key: 'clara:street', file: 'clara.vrm', h: 1.61, fem: true, arch: { y2k: 3, street: 2 },
+  { key: 'clara:street', file: 'clara.vrm', h: 1.61, fem: true, robe: true, arch: { y2k: 3, street: 2 },
     shape: { hair: 'long', top: 'shirt', bottom: 'skirt', thighHigh: true, boots: true, dress: true } },
   { key: 'm9:tech', file: 'm9.vrm', h: 1.81, fem: true, arch: { street: 3, y2k: 3, casual: 1 },
     shape: { hair: 'short', top: 'crop', bottom: 'trousers' } },

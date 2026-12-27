@@ -134,7 +134,7 @@ function shadowOff(r, s, c, sc, geo) { geo.drawRange.count = -1; }
 function shadowProxy(root) {
   const cast = [], sheet = liteParts(root);
   root.traverse((o) => { if (o.isSkinnedMesh && o.castShadow && !o.userData.ink) cast.push(o); });
-  const cut = cast.every((o) => sheet.includes(o)) && cast.some((o) => o.material.alphaTest > 0);
+  const cut = cast.every((o) => sheet.includes(o)) && cast.some((o) => o.material.alphaTest > 0 && !o.material.userData.robe);
   const m = fold(cast, cut ? SHADOW_MAT.clone() : SHADOW_MAT, 'npc_shadow', cut && ((o) => liteUv(o, sheet)));
   if (!m) return null;
   m.castShadow = true; m.receiveShadow = false; m.userData.shadow = true;
@@ -228,7 +228,7 @@ async function buildLite(scene, held, still) {
       g.globalCompositeOperation = 'multiply'; g.fillStyle = col; g.fillRect(cx, cy, C, C);
       g.globalCompositeOperation = 'destination-in'; g.drawImage(m.map.image, cx, cy, C, C); // (its own alpha back)
       // (cut out, and made this small, its strings and hems would be thinner than what shows: laid over itself, they hold)
-      if (m.alphaTest > 0 && !m.transparent) { g.globalCompositeOperation = 'source-over'; g.drawImage(cv, cx, cy, C, C, cx, cy, C, C); }
+      if (m.alphaTest > 0 && !m.transparent && !m.userData.robe) { g.globalCompositeOperation = 'source-over'; g.drawImage(cv, cx, cy, C, C, cx, cy, C, C); }
     } else { g.fillStyle = col; g.fillRect(cx, cy, C, C); }
     g.restore();
     const geo = new THREE.BufferGeometry();
@@ -506,6 +506,8 @@ async function buildTemplate(entry) {
   // one draw for the whole ink line, and one for the whole shadow (instead of one per material for each)
   await breath();
   mergeInk(vrm.scene);
+  const robe = () => { if (entry.robe) vrm.scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow) for (const m of [o.material].flat()) m.userData.robe = true; }); };
+  robe();
   const cutShadow = shadowProxy(vrm.scene);
   for (const o of [...vrm.scene.children]) if (o._binds) vrm.scene.remove(o); // (its expressions, each holding the face's shapes as they were: 7 MB a model, and the crowd keeps a neutral face)
   // normalized -> raw: raw.q = A · n.q · B (three-vrm's VRMHumanoidRig.update, with its rest rotations folded)
