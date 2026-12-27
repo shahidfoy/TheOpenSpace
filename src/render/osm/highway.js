@@ -328,7 +328,7 @@ export class Highways {
       if (dh > 6) continue;
       const Q = this.edges(q, dq), k = 1 / Math.abs(c), same = !o.one || !q.one || o.one * q.one * c > 0;
       // (a ramp that crosses into it from over the other carriageway, drawn on neither: a way through all the same)
-      if (q.link && !q.st && dh < SAME && Math.abs(c) < 0.92 && Math.abs(sd * t - at) < 2.6) return { w: 0, dash: 0, gore: 0 };
+      if (q.link && !q.st && dh < SAME && (Math.abs(c) < 0.92 || (!o.link && Q.hi - Q.lo < 0.3)) && Math.abs(sd * t - at) < 2.6) return { w: 0, dash: 0, gore: 0 };
       if (Q.hi - Q.lo < 0.3) continue;
       // (its two edges, on our side sd)
       const u = sd * (t + (c > 0 ? Q.lo : -Q.hi) * k), v = sd * (t + (c > 0 ? Q.hi : -Q.lo) * k), near = Math.min(u, v), far = Math.max(u, v);
