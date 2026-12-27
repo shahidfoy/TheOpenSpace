@@ -81,6 +81,38 @@ export function reached(b, base, halls) {
   return out;
 }
 
+// A BUILDING OVER A PASSAGE: its walls go 4 m into the ground (osmWorker.js), so that they reach it on a slope, and hung
+// from the ceiling of the concourse under it. There they stop over that ceiling. ceil(x, z): its height, or null where
+// there is no passage; heights and points in tile metres. Before cutHalls, which copies what it cuts
+const SUNK = 4, SHOW = 0.4;                      // m: how far down the walls go; what is always left of that
+export function* liftFeet(g, b, base, ceil, wall) {
+  const cells = g.children.filter((o) => o.material === wall && o.geometry.index?.array);
+  if (!cells.length || !b?.bid || !base) return 0;
+  const A = cells[0].geometry.attributes, P = A.position.array, foot = (v) => Math.abs(P[v * 3 + 1] - base[b.bid[v]] + SUNK) < 0.05, up = new Map();
+  let work = 0;
+  for (const m of cells) {
+    const I = m.geometry.index.array;
+    for (let t = 0; t < I.length; t += 3) {
+      if ((++work & 4095) === 0) yield;
+      const F = [I[t], I[t + 1], I[t + 2]].filter(foot); if (F.length !== 2) continue; // (each wall's foot: an edge of one of its two triangles)
+      const [p, q] = F, x = P[p * 3], z = P[p * 3 + 2], ex = P[q * 3] - x, ez = P[q * 3 + 2] - z, n = Math.max(1, Math.ceil(Math.hypot(ex, ez))), bi = b.bid[p];
+      for (let i = 0; i <= n; i++) { const c = ceil(x + (ex * i) / n, z + (ez * i) / n); if (c != null) up.set(bi, Math.max(up.get(bi) ?? -Infinity, c)); }
+    }
+  }
+  if (!up.size) return 0;
+  // (the walls' uv is in metres up: the same again, or their windows stretched. A copy: the tile's own is built from anew)
+  const uv = A.uv.clone(); // (cloned with its array)
+  for (let v = 0; v * 3 < P.length; v++) {
+    if ((v & 16383) === 16383) yield;
+    const c = up.get(b.bid[v]); if (c === undefined || !foot(v)) continue;
+    const dy = Math.min(c + 0.1 - base[b.bid[v]], -SHOW) + SUNK; if (dy <= 0) continue;
+    P[v * 3 + 1] += dy; uv.array[v * 2 + 1] += dy;
+  }
+  A.position.needsUpdate = uv.needsUpdate = true;
+  for (const m of cells) m.geometry.setAttribute('uv', uv);
+  return up.size;
+}
+
 // open the tile's building meshes (cells over one shared set of vertices), in steps. mats: { wall, ceil, side }
 export function* cutHalls(g, b, base, halls, mats) {
   const cells = g.children.filter((o) => o.material === mats.wall && !o.userData.hallCut);

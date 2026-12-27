@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-27
+
+### Fixed
+
+- Buildings no longer hang through the ceilings of the underground passages below them, as they did under Kyoto Station.
+- You slide along the walls of a passage whichever way they run. At a wall a little off the grid you stuck fast.
+
 ## [0.39.0] - 2026-12-27
 
 ### Added
@@ -1272,7 +1279,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.1...HEAD
+[0.39.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.1...v0.39.0
 [0.38.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.0...v0.38.1
 [0.38.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.3...v0.38.0

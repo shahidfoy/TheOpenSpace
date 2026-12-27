@@ -18,10 +18,11 @@ import { insidePoly } from './streetParkour.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
 import { nightSign } from './signLight.js';
 import { Under } from './under/concourse.js';
+import { CEIL } from './under/field.js';
 import { drawCrossing, joinPlatforms } from './under/crossing.js';
 import { surfaceFrame } from './under/surfaces.js';
 import { canopyOver, sideWallMaterial, tiledFloor, tileMaterial } from './under/platform.js';
-import { TOP, cutHalls, hall as openHall, letGo, moved, reached } from './hallCut.js';
+import { TOP, cutHalls, hall as openHall, letGo, liftFeet, moved, reached } from './hallCut.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
 //  · steel rails on concrete sleepers along every surface and elevated track, catenary masts where it's electrified,
@@ -1096,7 +1097,7 @@ export class Railways {
     }
     for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
     t.rail = { paras, tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, join, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...join.crossings.flatMap((C) => C.pieces.map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.6, p.hw + 0.6))), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
-    yield* this.openHalls(t, g);
+    yield* this.openHalls(t, g, U.field);
     if (under || halls.length) { yield* U.mesh(g, (this.cells ||= [])); t.rail.under = U; }
     t.rail.laid = laid; g.userData.adrift = this.moved(t, laid);
     if (g.userData.adrift && this.layer.building?.t !== t) t.hz = -1;
@@ -1215,7 +1216,7 @@ export class Railways {
   }
   // the tile's buildings cut open along its halls, and along those of the tiles round it (a station by a tile's edge:
   // its building may lie in the next one)
-  *openHalls(t, g) {
+  *openHalls(t, g, F) {
     const L = this.layer, S = t.S, b = t.data?.b, round = [];
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const n = (dx || dz) && L.tiles.get(`${t.x + dx}/${t.y + dz}`); if (n?.mesh) round.push([n, dx, dz]); }
     const within = (H) => H.b[0] < S && H.b[1] > 0 && H.b[2] < S && H.b[3] > 0;
@@ -1224,6 +1225,7 @@ export class Railways {
       t.cutWith = new Set();
       for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
       const MM = mats();
+      if (b && F) yield* liftFeet(g, b, t.base, (x, z) => (F.d(x, z) < 0.6 ? F.y(x, z) + CEIL : null), L.wallMat);
       if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: (this.sideMat ||= sideWallMaterial(L.U)), road: MM.roadHall, trim: MM.concrete, light: MM.light, joint: MM.joint });
       letGo(g, L.wallMat);
       if (t.facade) t.facade.at = null;
