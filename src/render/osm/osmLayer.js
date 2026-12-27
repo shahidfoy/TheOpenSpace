@@ -1,7 +1,7 @@
 import { signFrame } from './signLight.js';
 import * as THREE from 'three';
 import { ownNames } from './stretchNames.js';
-import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
+import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, glowMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
@@ -16,6 +16,7 @@ import { cutDeck } from './deckOpening.js';
 import { evenDecks } from './evenDeck.js';
 import { railBridges, levelCrossings, streetBridges } from './railBridges.js';
 import { RailCuts } from './railCuts.js';
+import { RoadTunnels } from './roadTunnels.js';
 import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
@@ -258,6 +259,7 @@ export class OsmLayer {
     this.props = new StreetProps(this.U, ramp);
     this.group.add(this.props.first);
     this.railCuts = new RailCuts(this);
+    this.roadTunnels = new RoadTunnels(this);
     this.cuts = new RoadCuts(this); // the highways that run in a trench under the streets
     this.landmarks = new Landmarks(this, this.U, ramp);
     this.ramp = ramp;
@@ -532,6 +534,8 @@ export class OsmLayer {
     if (info.wet != null) this.U.uWet.value = info.wet;
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.railCuts.update(camPos);
+    this.roadTunnels.update(camPos, this.view.walk.active ? this.view.walk.pos : this.view.drive.active ? this.view.drive.car.pos : null);
+    if (this.tubeLamps) this.tubeLamps.emissiveIntensity = 1.5;
     this.cuts.update();
     this.landmarks.update(dt, info.lat, info.lon, night, info.hour);
     this.plateau.update(dt, info.lat, info.lon, info.hour);
@@ -757,7 +761,7 @@ export class OsmLayer {
   unbuild(t) {
     this.facade?.drop(t);
     this.group.remove(t.mesh); this.dispose(t.mesh);
-    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.open = t.base = t.rise = t.halls = null;
+    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.open = t.base = t.rise = t.halls = t.tun = null;
   }
   dispose(m) {
     const T = []; m.traverse((o) => { if (o.userData.tiers) T.push(o.userData.tiers); });
@@ -925,10 +929,11 @@ export class OsmLayer {
     t.roads = [];
     t.paths = [];
     for (const L of lines) {
-      if (L.cls === 'rail' || L.cls === 'transit' || L.dead) continue;
+      if (L.cls === 'rail' || L.cls === 'transit' || L.dead || L.shut) continue; // (shut: it ends at a tunnel there is no room for)
       const list = L.cls === 'path' || L.cls === 'track' ? t.paths : t.roads;
       list.push(toScene(L, list.length));
     }
+    for (const L of t.tun?.roads || []) t.roads.push(Object.assign(toScene(L, t.roads.length), { tunnel: L.tunnel })); // (roadTunnels.js)
     this.roadVer = (this.roadVer || 0) + 1;
     // solid street furniture for vehicles: trunks, lamp posts, utility poles, signal posts, hydrants, vending machines
     // and planters, as small octagons in the same form as the building colliders (cars hit them; walkers don't)
@@ -962,7 +967,7 @@ export class OsmLayer {
     for (const t of this.tiles.values()) {
       if (!t.mesh || !t.roads) continue;
       for (const r of paths ? t.paths : t.roads) {
-        if (r.hw < minHw || skip?.(r)) continue;
+        if (r.hw < minHw || (r.tunnel && !this.roadTunnels.inside) || skip?.(r)) continue; // (the street's own, unless you are down in a tunnel)
         const P = r.pts;
         for (let k = 0; k + 3 < P.length; k += 2) {
           const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, L = ex * ex + ez * ez;
@@ -981,7 +986,7 @@ export class OsmLayer {
     for (const t of this.tiles.values()) {
       const B = t.box;
       if (!t.mesh || !t.roads || !B || x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
-      for (const r of t.roads) for (let k = 0, P = r.pts; k + 3 < P.length; k += 2) {
+      for (const r of t.roads) if (r.tunnel !== 'tube') for (let k = 0, P = r.pts; k + 3 < P.length; k += 2) {
         const ex = P[k + 2] - P[k], ez = P[k + 3] - P[k + 1], u = Math.max(0, Math.min(1, ((x - P[k]) * ex + (z - P[k + 1]) * ez) / (ex * ex + ez * ez || 1)));
         if ((x - P[k] - ex * u) ** 2 + (z - P[k + 1] - ez * u) ** 2 < r.hw * r.hw) return true;
       }
@@ -1026,6 +1031,7 @@ export class OsmLayer {
   liftGrid(t) {
     const S = 24, map = new Map();
     for (const list of [t.roads, t.paths]) for (const r of list || []) {
+      if (r.tunnel) continue;
       const P = r.pts, w = r.hw + r.sw + 0.05, own = r.sw ? r.hw ** 2 : w * w;
       for (let k = 0; k + 3 < P.length; k += 2) {
         const ax = P[k], az = P[k + 1], bx = P[k + 2], bz = P[k + 3];
@@ -1084,6 +1090,9 @@ export class OsmLayer {
     const r = this.nearestRoad(p.x, p.z, 14, 2.4, false, (q) => q.cls !== 'motorway');
     return !!r && Math.abs(this.roadHeightAt(r) - 0.3 - p.y) < 1.5;
   }
+
+  // (the lamps down in the road tunnels burn day and night)
+  tunnelLamps() { return (this.tubeLamps ||= glowMaterial(this.U, this.ramp)); }
 
   // every loaded drivable road (for route finding)
   roads(minHw = 2.4) {
@@ -1230,6 +1239,13 @@ export class OsmLayer {
       const poly = new Float32Array([...P(q.a, -q.w), ...P(q.a, q.w), ...P(q.b, q.w), ...P(q.b, -q.w)]), X = [0, 2, 4, 6].map((i) => poly[i]), Y = [1, 3, 5, 7].map((i) => poly[i]);
       const x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Y), z1 = Math.max(...Y), b = { kind: 'post', rail: true, poly, min: new THREE.Vector3(x0, q.lo, z0), max: new THREE.Vector3(x1, q.hi, z1), t };
       const k = (Math.floor((x0 + x1) / 160) + 32768) * 65536 + Math.floor((z0 + z1) / 160) + 32768, l = cells.get(k);
+      if (l) l.push(b); else cells.set(k, [b]);
+    }
+    // the walls of a road's cut or tunnel (roadTunnels.js), solid to well behind them
+    for (const q of t.tun?.guards || []) {
+      const [ax, , az, bx, , bz, ox, oz, lo, hi] = q, w = (x, z) => [x * co + z * sn + m.position.x, -x * sn + z * co + m.position.z], D = 1.3;
+      const poly = new Float32Array([...w(ax, az), ...w(bx, bz), ...w(bx + ox * D, bz + oz * D), ...w(ax + ox * D, az + oz * D)]), X = [0, 2, 4, 6].map((i) => poly[i]), Y = [1, 3, 5, 7].map((i) => poly[i]), x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Y), z1 = Math.max(...Y);
+      const b = { kind: 'post', rail: true, poly, min: new THREE.Vector3(x0, lo + m.position.y, z0), max: new THREE.Vector3(x1, hi + m.position.y, z1), t }, k = (Math.floor((x0 + x1) / 160) + 32768) * 65536 + Math.floor((z0 + z1) / 160) + 32768, l = cells.get(k);
       if (l) l.push(b); else cells.set(k, [b]);
     }
     // and the parapet along a railway's cutting (cutStair.js cutGuards), or you drove down onto the tracks
@@ -1786,7 +1802,7 @@ export class OsmLayer {
       T.rails = null;
       this.meetSeams(T, T.data.rd, G, S);
       T.mesh.traverse((o) => {
-        const p = o.geometry?.attributes?.aRd && o.geometry.attributes.position;
+        const p = o.name !== 'road-tunnel-road' && o.geometry?.attributes?.aRd && o.geometry.attributes.position; // (a tunnel's road has heights of its own: roadTunnels.js)
         if (!p || seen.has(p)) return;
         seen.add(p);
         const Y = p.array, c = p.cut, m = c ? c.n : G.length / 3;
@@ -2330,7 +2346,7 @@ export class OsmLayer {
   }
   *buildSteps(t, hz) {
     const g = new THREE.Group();
-    let base = null, rise = null, kit = null, roadY = null, mouths = null, open = null;
+    let base = null, rise = null, kit = null, roadY = null, tun = null, mouths = null, open = null;
     const { b, rd } = t.data;
     const S = this.tileSize(t.y);
     t.S = S;
@@ -2538,10 +2554,14 @@ export class OsmLayer {
       yield;
       walkCount = trimEdges(geo, S, walkCount);
       open = null;
-      if (t.openings?.length) { // (a stair goes down through the deck of its viaduct: deckOpening.js)
-        const C = cutDeck(geo.attributes, geo.index.array, t.openings, walkCount);
-        if (C) { for (const [k, a] of Object.entries(C.attrs)) geo.setAttribute(k, new THREE.BufferAttribute(a, geo.attributes[k].itemSize, geo.attributes[k].normalized)); geo.setIndex(new THREE.BufferAttribute(C.index, 1)); walkCount = C.from; }
-        const F = cutDeck({ position: { array: pos, itemSize: 3 }, aKind: { array: rd.kind, itemSize: 1 } }, rd.idx, t.openings); // (and for the feet: surfSteps)
+      let down = null;
+      try { down = this.roadTunnels.lay(t, rd, pos, S); } catch (e) { console.warn('tunnels', e); }
+      const openings = [...(t.openings || []), ...(down?.openings || [])];
+      if (openings.length) { // (a stair goes down through the deck of its viaduct: deckOpening.js)
+        const C = cutDeck(geo.attributes, geo.index.array, openings, walkCount);
+        yield;
+        if (C) { const ends = geo.attributes.position.cut; for (const [k, a] of Object.entries(C.attrs)) geo.setAttribute(k, new THREE.BufferAttribute(a, geo.attributes[k].itemSize, geo.attributes[k].normalized)); geo.attributes.position.cut = ends; geo.setIndex(new THREE.BufferAttribute(C.index, 1)); walkCount = C.from; }
+        const F = cutDeck({ position: { array: pos, itemSize: 3 }, aKind: { array: rd.kind, itemSize: 1 } }, rd.idx, openings); // (and for the feet: surfSteps)
         if (F) open = [F.attrs.position, F.index, null, F.attrs.aKind];
       }
       // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road
@@ -2570,6 +2590,7 @@ export class OsmLayer {
         }
         mouths = A.solid;
       }
+      try { tun = yield* this.roadTunnels.build(t, down, rd, S, g, base); } catch (e) { console.warn('tunnels', e); }
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)
@@ -2579,7 +2600,7 @@ export class OsmLayer {
     // (what stood here goes once the new one is all on the GPU: uploads.js)
     if (t.mesh) { this.facade?.drop(t); (this.leaving ||= []).push({ g: t.mesh, n: 0, origin: this.view.origin }); }
     if (base) { t.base = base; t.rise = rise; }
-    if (roadY) { t.roadY = roadY; t.kit = kit; t.mouths = mouths; t.open = open; }
+    if (roadY) { t.roadY = roadY; t.kit = kit; t.mouths = mouths; t.tun = tun; t.open = open; }
     t.rail = null;
     t.cutWait = hasRail(t);
     t.cutWith = t.halls = null;

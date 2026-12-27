@@ -432,7 +432,7 @@ void main(){
   if (vMerc.x > uHole.x && vMerc.x < uHole.z && vMerc.y > uHole.y && vMerc.y < uHole.w) discard; // a finer level draws here
   if (vW.x > uZoneM.x && vW.x < uZoneM.z && vW.z > uZoneM.y && vW.z < uZoneM.w) discard; // a PLATEAU zone's own ground draws here
   if (vW.x > uCutM.x && vW.x < uCutM.z && vW.z > uCutM.y && vW.z < uCutM.w) discard; // and its expressway's open cut
-  if (uRailCutR.w > 0.5) { vec2 q = (vW.xz - uRailCutR.xy) / uRailCutR.z; if (q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0 && texture2D(uRailCut, q).r > 0.5) discard; } // and a railway's cutting (railCuts.js)
+  if (uRailCutR.w > 0.5) { vec2 q = (vW.xz - uRailCutR.xy) / uRailCutR.z; if (q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0) { float c = texture2D(uRailCut, q).r; if (c > 0.5 || (c > 0.2 && abs(normalize(cross(dFdx(vW), dFdy(vW))).y) < 0.2)) discard; } } // (over a road's tunnel only what hangs from the ground tiles' edges: it stood right across the tube.) // and a railway's cutting (railCuts.js)
   if (uTrenchN > 0) { // and a highway's trench (roadCut.js): pieces between two walls, in its own frame
     vec2 q = vW.xz - uTrench.xy; vec2 t = vec2(q.x * uTrench.z + q.y * uTrench.w, q.x * uTrench.w - q.y * uTrench.z);
     if (abs(t.x) < 900.0 && abs(t.y) < 160.0) for (int i = 0; i < 40; i++) {
@@ -1288,6 +1288,8 @@ export class EarthView {
   // its ceiling }
   cameraRoom(x, z, y) {
     const dn = this.osm?.plateau?.below(x, z, y);
+    const tn = dn ? null : this.osm?.roadTunnels?.below(x, z, y, 6); // (round a bend it hangs in the wall: by the road beside it)
+    if (tn) return { lo: tn.y, hi: tn.roof ?? Infinity };
     return dn ? { lo: dn.y, hi: dn.roof ?? Infinity } : { lo: this.groundAtXZ(x, z), hi: Infinity };
   }
   // is there a deck over (x, z) too low for a car on the street there, at height y, to pass under? (on a deck itself: no;
@@ -1306,6 +1308,8 @@ export class EarthView {
     if (dn) return dn.y;
     const cut = this.osm?.cuts?.stand(x, z, hint); // (a highway's cut: it goes before a railway's cutting)
     if (cut != null) return cut;
+    const tun = this.osm?.roadTunnels?.stand(x, z, hint); // (a road's way down into its tunnel)
+    if (tun != null) return tun;
     const g = this.groundAtXZ(x, z);
     // the railway's floors below the street (stairs, passages, platforms) when the feet are on one
     const fl = hint != null ? this.osm?.rail?.floorAt(x, z, hint, true) : null;

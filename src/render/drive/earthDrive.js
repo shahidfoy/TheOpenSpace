@@ -931,7 +931,7 @@ export class EarthDrive {
     if (this.colT <= 0) { this.view.osm.collidersNear(c.pos.x, c.pos.z, 120, this.cols); this.view.osm.postsNear(c.pos.x, c.pos.z, 60, this.cols); this.colT = 0.2; }
     // the surface at the level the car is on: up on a bridge deck it stays on the deck, under it on the street
     const ground = (x, z) => this.view.standAtXZ(x, z, c.pos.y);
-    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols, water: this.view.water, low: (x, z, y) => this.view.tooLow(x, z, y) });
+    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols, water: this.view.osm.roadTunnels.inside ? null : this.view.water, low: (x, z, y) => this.view.tooLow(x, z, y) });
     this.waterFx(dtReal, c);
     // a car that went into deep water: once it's filling, out you get, swimming
     if (c.flood != null && c.flood > 1.6 && !this.bailed) {
@@ -967,7 +967,7 @@ export class EarthDrive {
     const dist = (boat ? 7.5 : 6.3) + sp * (boat ? 0.05 : 0.02) + long * 1.1 + over * 0.9, hgt = (boat ? 2.6 : 1.9) + sp * 0.006 + long * 0.45 + tall * 1.15;
     const want = _v.set(c.pos.x - Math.sin(yaw) * dist, c.pos.y + hgt, c.pos.z + Math.cos(yaw) * dist);
     { const R = this.view.cameraRoom(want.x, want.z, c.pos.y + 1); want.y = Math.min(Math.max(want.y, R.lo + 0.8), R.hi - 0.5); }
-    const ws = this.view.water.surfaceAt(want.x, want.z);
+    const ws = this.view.osm.roadTunnels.inside ? null : this.view.water.surfaceAt(want.x, want.z);
     if (ws != null) want.y = Math.max(want.y, ws + 0.8);
     // under a bridge (a boat on a river, a car on the street below): keep the camera beneath the deck, not inside it
     const deck = this.view.osm.streetAt(want.x, want.z, want.y + 3, want.y);

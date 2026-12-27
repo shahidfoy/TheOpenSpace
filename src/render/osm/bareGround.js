@@ -106,6 +106,7 @@ export class BareGround {
     for (const t of layer.tiles.values()) {
       if (!t.mesh || !t.roads) continue;
       for (const L of [t.roads, t.paths || []]) for (const r of L) {
+        if (r.tunnel === 'tube') continue;
         const P = r.pts, w = r.hw + (r.sw || 0) + (L === t.roads ? 1 : 0.6);
         for (let k = 0; k + 3 < P.length; k += 2) {
           const ax = P[k] - ox, az = P[k + 1] - oz, ex = P[k + 2] - ox - ax, ez = P[k + 3] - oz - az, L2 = ex * ex + ez * ez || 1;

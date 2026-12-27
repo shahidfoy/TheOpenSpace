@@ -24,6 +24,10 @@ export function cutDeck(attrs, index, openings, from = 0) {
     return { side, lo, hi, x0: Math.min(...q.map((c) => c[0])), x1: Math.max(...q.map((c) => c[0])), z0: Math.min(...q.map((c) => c[1])), z1: Math.max(...q.map((c) => c[1])) };
   });
   const gone = new Set();
+  // (which 32 m squares have an opening at all: a tile has some hundred thousand triangles, and a tunnel's way down is in many pieces)
+  const C = 32, cells = new Map();
+  for (const o of B) for (let i = Math.floor(o.x0 / C); i <= Math.floor(o.x1 / C); i++) for (let j = Math.floor(o.z0 / C); j <= Math.floor(o.z1 / C); j++) { const c = i * 65536 + j, l = cells.get(c); if (l) l.push(o); else cells.set(c, [o]); }
+  const round = (x0, x1, z0, z1) => { let l = null; for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) for (let j = Math.floor(z0 / C); j <= Math.floor(z1 / C); j++) { const c = cells.get(i * 65536 + j); if (c) l = l ? l.concat(c.filter((o) => !l.includes(o))) : c; } return l; };
   // (a corner: where it is, and how much of each of the triangle's three)
   const split = (poly, [nx, nz, d]) => {
     const v = poly.map((c) => c.x * nx + c.z * nz + d), a = [], b = [];
@@ -38,8 +42,10 @@ export function cutDeck(attrs, index, openings, from = 0) {
     for (let i = 1; i + 1 < poly.length; i++) out[g].push(s, s + i, s + i + 1);
   };
   for (let t = 0; t < index.length; t += 3) {
+    const p = index[t] * 3, q = index[t + 1] * 3, r = index[t + 2] * 3, some = round(Math.min(P[p], P[q], P[r]), Math.max(P[p], P[q], P[r]), Math.min(P[p + 2], P[q + 2], P[r + 2]), Math.max(P[p + 2], P[q + 2], P[r + 2]));
+    if (!some) continue;
     const T = [index[t], index[t + 1], index[t + 2]], X = T.map((v) => P[v * 3]), Y = T.map((v) => P[v * 3 + 1]), Z = T.map((v) => P[v * 3 + 2]);
-    const near = B.filter((o) => Math.max(...X) > o.x0 && Math.min(...X) < o.x1 && Math.max(...Z) > o.z0 && Math.min(...Z) < o.z1 && Math.min(...Y) > o.lo && Math.max(...Y) < o.hi);
+    const near = some.filter((o) => Math.max(...X) > o.x0 && Math.min(...X) < o.x1 && Math.max(...Z) > o.z0 && Math.min(...Z) < o.z1 && Math.min(...Y) > o.lo && Math.max(...Y) < o.hi);
     if (!near.length) continue;
     let left = [T.map((v, i) => ({ x: X[i], z: Z[i], w: [0, 1, 2].map((k) => +(k === i)) }))], cut = false;
     for (const o of near) {
