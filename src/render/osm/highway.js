@@ -20,7 +20,7 @@ export class Highways {
     this.S = S; this.L = []; this.by = new Map(); this.grid = new Map(); this.stamp = 0;
     const ends = new Map();
     feats.forEach(([p, spec, geom], fi) => {
-      if (spec[1] !== 0 || spec[2] > 5) return; // (a street, 2 up, only stands in as what they join)
+      if (spec[1] !== 0 || (spec[2] > 5 && !(spec[2] === 6 && p.brunnel === 'bridge'))) return; // (a street, 2 up, only stands in as what they join; so does a service road on a bridge: the ramps of the bus station at the George Washington Bridge ended at a wall across the slip road they join)
       geom.forEach((line, li) => {
         if (line.length < 2) return;
         const id = fi + ':' + li, n = line.length, x = [], z = [], d = [];
@@ -301,6 +301,8 @@ export class Highways {
       const u = like && (sd > 0 ? E.a : E.b) === 1 && (sd > 0 ? E.qa : E.qb)?.[2] === 1 ? Math.min(mine, Math.max(v, -back)) : Math.min(mine, Math.max(v, 4.4 - back, 1.8)); if (sd > 0) E.hi = u; else E.lo = -u;
     }
     if (!o.link) for (const [q, t, dq, c] of this.across(o, d).values()) if (q.link && !q.st && !o.next?.has(q) && Math.abs(t) > 1) { const v = Math.max(this.spare(q, dq, o), this.spare(q, dq, o, true)); if (v > 0.01) yields.push([t > 0 ? 1 : -1, E.w - v]); }
+    // (where a service road on a bridge runs into its end, it is as wide as it can be: between the two was a hole)
+    if (o.link) for (const e of [0, 1]) { const near = e ? o.total - d : d; if (near < 7 && (o.meet?.[e] || []).some(([q]) => q.cls === 6)) { const g = Math.min(1, (7 - near) / 3); E.lo = Math.min(E.lo, E.lo + (-w - E.lo) * g); E.hi = Math.max(E.hi, E.hi + (w - E.hi) * g); } }
     for (const [sd, v] of yields) if (sd > 0) E.hi = Math.min(E.hi, v); else E.lo = Math.max(E.lo, -v);
     if (E.hi > top) { E.hi = top; E.b = 1; E.db = topD; E.qb = topQ; } if (E.lo < bot) { E.lo = bot; E.a = 1; E.da = botD; E.qa = botQ; }
     if (E.lo > E.hi) E.lo = E.hi = (E.lo + E.hi) / 2;
