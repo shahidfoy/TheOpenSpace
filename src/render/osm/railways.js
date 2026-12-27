@@ -2,7 +2,13 @@ import * as THREE from 'three';
 import { Trains } from './trains.js';
 import { lineAt, lineOfTrack, loadLines } from './railLines.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
-import { bounds } from '../lean.js';
+import { bounds, gpuOnly } from '../lean.js';
+import { LevelCrossings } from './levelCrossing.js';
+import { inPoly as inRing } from './bridgeAreas.js';
+import { overCuts } from './overCuts.js';
+import { boxOf, inStreet, panels, streetsOver, toStreets } from './crossDeck.js';
+import { Bin } from './overRoad.js';
+import { cutGuards, cutStair, nearCut, nearLine, railAt } from './cutStair.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
 import { plateauAt } from '../../data/plateau.js';
 import { onJr } from '../../data/shibuyaRail.js';
@@ -62,6 +68,7 @@ function mats() {
     stair: std({ color: 0xb5b0a6, roughness: 0.7, emissive: 0x34322e }),
     ceil: std({ color: 0xd9d6cf, emissive: 0x6a6862 }),
     roadHall: std({ color: 0x8f8d87, emissive: 0x2c2a26, side: THREE.DoubleSide }), // (a road's tunnel through a building: concrete)
+    joint: std({ color: 0x4a4844, emissive: 0x0c0c0b }), // (between two of its panels)
     light: new THREE.MeshBasicMaterial({ color: 0xfff6e0, side: THREE.DoubleSide }),
     tactile: std({ color: 0xf2c200, roughness: 0.6 }),
     steel: std({ color: 0x6e737a, metalness: 0.6, roughness: 0.45 }),
@@ -300,6 +307,7 @@ export class Railways {
     this.layer = layer;
     this.view = layer.view;
     this.trains = new Trains(this);
+    this.crossings = new LevelCrossings(this.layer);
     this.ver = 0;
     this.tmp = new THREE.Vector3();
     // the line names and colours (Japan): loaded once, in the background; the stations already standing then take
@@ -359,15 +367,15 @@ export class Railways {
     const floors = []; // what you can stand on below the street: corridors {P, N, y[], hw} and pads {x, z, ux, uz, hl, hw, y}
     const narrow = region.lat > 24 && region.lat < 46 && region.lon > 122.5 && region.lon < 146; // Japan's conventional lines: Cape gauge (1067 mm)
     // ---- surface and elevated track (and the monorail beams)
-    const bed = new Geo(), steel = new Geo(), flush = new Geo(), masts = new Geo(), beam = new Geo();
+    const bed = new Geo(), steel = new Geo(), flush = new Geo(), masts = new Geo(), beam = new Geo(), cross = new Bin(); // (cross: the panels at level crossings)
     // the underside of the lowest deck standing over a tile point, at least 3 m above height y (Infinity: open sky)
-    const decks = lines.filter((L) => L.bridge && L.riseY?.some((v) => v > 3));
+    const decks = lines.filter((L) => L.bridge && (L.cls !== 'rail' && L.cls !== 'transit' || L.riseY?.some((v) => v > 3)));
     const soffit = (x, z, y) => {
       let low = Infinity;
       for (const { pts: p, riseY: R, hw } of decks) for (let i = 0; i + 3 < p.length; i += 2) {
         const ex = p[i + 2] - p[i], ez = p[i + 3] - p[i + 1], u = Math.max(0, Math.min(1, ((x - p[i]) * ex + (z - p[i + 1]) * ez) / (ex * ex + ez * ez || 1)));
         if ((p[i] + ex * u - x) ** 2 + (p[i + 1] + ez * u - z) ** 2 > (hw + 1) ** 2) continue;
-        const h = gnd(x, z) + R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u - 0.9;
+        const h = gnd(x, z) + (R ? R[i / 2] + (R[i / 2 + 1] - R[i / 2]) * u : 0) - 0.9;
         if (h > y + 3 && h < low) low = h;
       }
       return low;
@@ -384,7 +392,9 @@ export class Railways {
         const a = gnd(p[q.i * 2], p[q.i * 2 + 1]) + (R[q.i] || 0), b = gnd(p[j * 2], p[j * 2 + 1]) + (R[j] || 0);
         return raw + (a + (b - a) * q.f - raw) * Math.min(1, rise(q) / 2);
       };
-      const y = P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', level(q) + 0.34) - 0.2);
+      const boxes = new Map();
+      const over = L.sub === 'monorail' ? [] : streetsOver(L, lines, gnd);
+      const y = toStreets(P, P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', level(q) + 0.34) - 0.2), over);
       const sub = L.sub || 'rail';
       if (sub === 'monorail') { // a concrete beam on columns, the cars astride it
         for (let i = 0; i < P.length; i++) y[i] += 5.5;
@@ -394,6 +404,7 @@ export class Railways {
         continue;
       }
       const gauge = sub === 'subway' || sub === 'light_rail' || !narrow ? 1.435 : 1.067;
+      for (const q of over) panels(cross, q, gnd, gauge);
       // in the street (osmWorker pavedRun): the two rails flush in the road as it is drawn, each on its own height across
       // the camber; elsewhere on its ballast
       const inSt = P.map((q) => (L.paved && L.paved[q.i] && L.paved[Math.min(L.paved.length - 1, q.i + 1)] ? 1 : 0));
@@ -426,15 +437,19 @@ export class Railways {
       // catenary: a mast every ~50 m beside the track, an arm over it (not on trams' or yards' sidings)
       // (nor on metros outside Asia: New York, Chicago, London and Berlin take their power from a third rail)
       const wired = sub !== 'tram' && !L.svc && !(sub === 'subway' && !region.asia);
-      const roof = wired && decks.length ? P.map((q, i) => soffit(q.x, q.z, y[i])) : P.map(() => Infinity);
+      // (a bridge as it is mapped, a paved square over the tracks, is a deck too: overCuts.js)
+      const square = (x, z, h) => { const A = t.data.rd.areas; if (!A?.length) return Infinity; const g = gnd(x, z); return h < g - 3 && [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].some(([a, b]) => A.some((R) => inRing(x + a, z + b, R))) ? g - 0.8 : Infinity; };
+      const roof = wired ? P.map((q, i) => Math.min(square(q.x, q.z, y[i]), decks.length ? soffit(q.x, q.z, y[i]) : Infinity)) : P.map(() => Infinity);
       if (wired) for (let i = 0; i < P.length; i += 6) {
         if (inSt[i]) continue;
         // (on a viaduct it stands on the parapet; beside the track on the ground it hung in the air next to the deck)
-        const q = P[i], n = N[i], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
-        if (roof[i] < y[i] + 7.6 || soffit(mx, mz, y[i]) < y[i] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
-        masts.box(mx, y[i], mz, 0.25, 7.2, 0.25);
+        // (and never in a street the tracks cross: a few metres on, clear of it)
+        const out = L.bridge ? 0 : [0, 1, -1, 2, -2, 3, -3].find((d) => P[i + d] && !inSt[i + d] && !inStreet(lines, P[i + d].x + N[i + d][0] * 2.6, P[i + d].z + N[i + d][1] * 2.6, 1.6, boxes)); if (out == null) continue;
+        const k = i + out, q = P[k], n = N[k], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
+        if (roof[k] < y[k] + 7.6 || soffit(mx, mz, y[k]) < y[k] + 7.6 || square(mx, mz, y[k]) < y[k] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
+        masts.box(mx, y[k], mz, 0.25, 7.2, 0.25);
         const ang = Math.atan2(n[0], n[1]);
-        masts.box(q.x + n[0] * mo * 0.5, y[i] + 6.6, q.z + n[1] * mo * 0.5, 0.12, 0.14, mo + 0.2, ang);
+        masts.box(q.x + n[0] * mo * 0.5, y[k] + 6.6, q.z + n[1] * mo * 0.5, 0.12, 0.14, mo + 0.2, ang);
       }
       // the contact wire over the track, and the catenary above it
       if (wired && !L.paved) { for (const [o, h] of [[0.025, 5.4], [0.02, 6.5]]) ribbon(masts, P, N, y.map((v, i) => Math.min(v + h, roof[i] - 0.1 - o * 4)), -o, o, 0, 4); }
@@ -452,6 +467,7 @@ export class Railways {
       tracks.push({ P, y: y.map((v) => v + 0.2), sub, tunnel: false, svc: L.svc, street: L.paved ? inSt : null });
     }
     for (const [G, m, sh] of [[bed, MM.bed, false], [steel, MM.rail, false], [flush, MM.street, false], [masts, MM.steel, true], [beam, MM.beam, true]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
+    if (cross.p.length) { const m = new THREE.Mesh(cross.geometry(), this.layer.landmarks.plain); m.receiveShadow = true; m.name = 'cross-panels'; g.add(m); }
     // ---- tunnels (their track now; the tube itself once the stations are known: a station hall opens it up)
     for (const T of R?.tunnels || []) { yield;
       const P = dense(T.pts);
@@ -698,6 +714,50 @@ export class Railways {
       const mo = side ? (lo + hi) / 2 : own * 2.4;
       stations.push({ x: q.x + n[0] * mo, z: q.z + n[1] * mo, lx: st.x, lz: st.z, y: py[m], name: st.name, en: st.en, underground: false, T, s: s0, rail: [q.x, q.z], at: [t.x + q.x / S, t.y + q.z / S, S], info: null, boards: mine ? [mine] : [] });
     };
+    // the stretches of a track [from, to] (m along it) where a street crosses it at grade, with its pavements: no platform there
+    const crossedAt = (T) => {
+      if (T.over) return T.over;
+      const out = T.over = [], P = T.P;
+      // (nearly every street is nowhere near the track: held against the boxes round it and round each 16 pieces of it, a
+      // hair wide, so that nothing the sum below would take is left out)
+      const box = (a, z) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = a; i <= z; i++) { const { x, z: y } = P[i]; if (x < b[0]) b[0] = x; if (x > b[2]) b[2] = x; if (y < b[1]) b[1] = y; if (y > b[3]) b[3] = y; } return [b[0] - 0.05, b[1] - 0.05, b[2] + 0.05, b[3] + 0.05]; };
+      const off = (a, b) => a[0] > b[2] || a[2] < b[0] || a[1] > b[3] || a[3] < b[1], all = box(0, P.length - 1), part = [];
+      for (let a = 0; a + 1 < P.length; a += 16) part.push(box(a, Math.min(P.length - 1, a + 16)));
+      for (const L of lines) {
+        if (!CAR.has(L.cls) || L.bridge || L.tunnel || off(boxOf(L.pts), all)) continue;
+        const Q = L.pts, pave = Math.max(0, ...(L.street || []).map((q) => (q.open ? 0 : q.w || 0)));
+        for (let k = 0; k + 3 < Q.length; k += 2) {
+          const ax = Q[k], az = Q[k + 1], ex = Q[k + 2] - ax, ez = Q[k + 3] - az, l = Math.hypot(ex, ez); if (l < 1e-3) continue;
+          const seg = [Math.min(ax, ax + ex), Math.min(az, az + ez), Math.max(ax, ax + ex), Math.max(az, az + ez)]; if (off(seg, all)) continue;
+          for (let i = 0; i + 1 < P.length; i++) {
+            if (!(i & 15) && off(seg, part[i >> 4])) { i += 15; continue; }
+            const p = P[i], fx = P[i + 1].x - p.x, fz = P[i + 1].z - p.z, m = Math.hypot(fx, fz), den = ex * fz - ez * fx; if (Math.abs(den) < 1e-6) continue;
+            const v = ((p.x - ax) * fz - (p.z - az) * fx) / den, u = ((p.x - ax) * ez - (p.z - az) * ex) / den; if (v < 0 || v > 1 || u < 0 || u > 1) continue;
+            const r = L.riseY, y = gnd(p.x + fx * u, p.z + fz * u) + (r ? r[k / 2] + (r[k / 2 + 1] - r[k / 2]) * v : 0);
+            if (Math.abs(y - T.y[i]) > 2) continue; // (over it or under it)
+            const sin = Math.max(0.3, Math.abs(den) / (l * m)), w = (L.hw + pave + 1 + 5.05 * Math.sqrt(1 - sin * sin)) / sin, s = p.s + m * u;
+            out.push([s - w, s + w]);
+          }
+        }
+      }
+      return out;
+    };
+    // a platform's stretch of track round its point c, half long to either side while ok(i): not over a street, and what
+    // that takes off one end the other gets. Where the station's point lies by the street: the longer of its two sides
+    const platSpan = (T, c, half, ok = () => true) => {
+      const P = T.P, over = crossedAt(T), clear = (i) => !over.some(([u, v]) => P[i].s > u && P[i].s < v), from = [];
+      if (clear(c)) from.push(c); else for (const d of [-1, 1]) { let i = c; while (P[i] && !clear(i)) i += d; if (P[i] && Math.abs(P[i].s - P[c].s) < 60) from.push(i); }
+      let best = null;
+      for (const b of from) {
+        if (!ok(b)) continue;
+        let i0 = b, i1 = b, cut0 = false, cut1 = false;
+        const down = (to) => { while (i0 > 0 && P[c].s - P[i0].s < to && ok(i0 - 1)) { if (!clear(i0 - 1)) { cut0 = true; break; } i0--; } }, up = (to) => { while (i1 < P.length - 1 && P[i1].s - P[c].s < to && ok(i1 + 1)) { if (!clear(i1 + 1)) { cut1 = true; break; } i1++; } };
+        down(half); up(half);
+        if (cut1 && !cut0) down(2 * half - (P[i1].s - P[c].s)); else if (cut0 && !cut1) up(2 * half - (P[c].s - P[i0].s));
+        if (!best || P[i1].s - P[i0].s > P[best[1]].s - P[best[0]].s) best = [i0, i1, cut0 || cut1 || b !== c];
+      }
+      return best;
+    };
     // the platforms of a surface station: along each track of the bundle the station's own (hit) lies in, on the side
     // with the room for one: half the space to the next track (the two halves make an island), or out past the last.
     // A track hemmed in on both sides is a through track: none.
@@ -729,12 +789,11 @@ export class Railways {
         const need = zone && inTube(zone.x(P[B.i].x), zone.s(P[B.i].z)) ? 10.2 : 5.4;
         let best = null;
         for (const sd of [1, -1]) {
-          let i0 = B.i, i1 = B.i, least = room(B.i, sd);
-          if (least < need) continue;
-          for (let r; i0 > 0 && P[B.i].s - P[i0].s < half && (r = room(i0 - 1, sd)) >= need; i0--) least = Math.min(least, r);
-          for (let r; i1 < P.length - 1 && P[i1].s - P[B.i].s < half && (r = room(i1 + 1, sd)) >= need; i1++) least = Math.min(least, r);
+          const span = platSpan(B.T, B.i, half, (i) => room(i, sd) >= need); if (!span) continue;
+          const [i0, i1, cut] = span; let least = Infinity;
+          for (let i = i0; i <= i1; i++) least = Math.min(least, room(i, sd));
           const len = P[i1].s - P[i0].s, o1 = Math.min(5.05, least / 2 + 0.1), score = len + o1 * 10 + (least < 30 ? 40 : 0);
-          if (len >= 60 && (!best || score > best.score)) best = { T: B.T, c: B.i, i0, i1, side: sd, o1, score };
+          if (len >= (cut ? 40 : 60) && (!best || score > best.score)) best = { T: B.T, c: B.i, i0, i1, side: sd, o1, score };
         }
         if (!best || out.some((J) => Math.abs(J.o - B.o) < 0.6)) continue; // (or drawn twice over in the map)
         best.o = B.o;
@@ -751,6 +810,8 @@ export class Railways {
       return { P, N: normals(J.T.P).slice(J.i0, J.i1 + 1), y: J.T.y.slice(J.i0, J.i1 + 1).map((v) => v + PLAT_Y), lo: Math.min(a, b), hi: Math.max(a, b) };
     };
     const { tiles, plateau } = this.layer, whole = [], stairs = [], noStair = [], guards = [], water = this.view.water, wat = {}, reachIn = new Map();
+    for (const L of lines) if (L.para) guards.push(...cutGuards(L, gnd));
+    const paras = guards.slice(); guards.push(...(t.bridgeGuards || []));
     let obs = null;
     const solid = (x, z, y) => {
       const k = Math.floor(x / 40) * 65536 + Math.floor(z / 40);
@@ -845,9 +906,11 @@ export class Railways {
       if (i0 == null) {
         const len = Math.min(underground ? 200 : 220, Math.max(60, (info?.cars || 8) * (info?.carLen || 20) + 10));
         // the platform along the track, centred on the point nearest the station
-        i0 = i1 = c;
-        while (i0 > 0 && P[c].s - P[i0].s < len / 2) i0--;
-        while (i1 < P.length - 1 && P[i1].s - P[c].s < len / 2) i1++;
+        if (underground) {
+          i0 = i1 = c;
+          while (i0 > 0 && P[c].s - P[i0].s < len / 2) i0--;
+          while (i1 < P.length - 1 && P[i1].s - P[c].s < len / 2) i1++;
+        } else { const span = platSpan(T, c, len / 2); if (!span || P[span[1]].s - P[span[0]].s < 30 && span[2]) continue; [i0, i1] = span; }
       }
       const sub = P.slice(i0, i1 + 1), sn = N.slice(i0, i1 + 1), sy = T.y.slice(i0, i1 + 1);
       if (sub.length < 3) continue;
@@ -862,9 +925,15 @@ export class Railways {
         const gap = other ? 5.6 : 1.55 + 3.5; // edge 1.55 m from the track centre; an island fills the gap to the next track
         o0 = side * 1.55; o1 = side * (other ? gap - 1.55 : gap);
       }
+      if (!underground && paras.length) o1 = side * wallAcross(paras, sub, sn, sy, side, Math.abs(o1), gnd);
       const lo = Math.min(o0, o1), hi = Math.max(o0, o1);
       const py = sy.map((v) => v + PLAT_Y);
       const plan = underground || other ? null : yield* stairFor(J, st.en || st.name, sub, sn, py, side, o0, o1);
+      if (!underground && !plan) { // (a platform down in a cutting: up over its wall to the street)
+        const D = cutStair({ P: sub, N: sn, y: py, side, o0, o1, S, gnd, inCut: (x, z) => lines.some((L) => L.own && L.riseY && nearCut(L, x, z)), solid, road: (x, z) => lines.some((L) => CAR.has(L.cls) && nearLine(L, x, z, (L.hw || 3) + 1)), rail: (x, z) => railAt(lines, x, z, gnd), square: (x, z) => (t.data.rd.areas || []).some((R) => inRing(x, z, R)) });
+        if (py[sub.length >> 1] < gnd(sub[sub.length >> 1].x, sub[sub.length >> 1].z) - 0.9) (t.cutStairs ||= []).push([st.name, !!D]);
+        if (D) { drawStair({ rails: guards, stone: stairG, glass: glassG, frame, ribbon, wall, wallTo, gnd, obs: { clear: () => false } }, D); for (const p of D.pieces) floors.push({ P: p.P, N: p.N, y: p.y, hw: p.hw, stair: true }); }
+      }
       const hole = plan?.hole;
       if (hole) { // (the platform round the opening its stair goes down by, and the balustrade round that)
         const L = sub[sub.length - 1].s - sub[0].s, inner = o1 - side * 1.6;
@@ -1133,6 +1202,7 @@ export class Railways {
     // (each board and sign is a draw of its own, with its own texture: drawn only near you, see update)
     (this.small ||= []).push(...boards.map((o) => [o, g]), ...signs.map((o) => [o, g]));
     // a grid over the floors (16 m cells → [floor, segment] pairs): what's under a point, found in a few tests
+    { const A = yield* overCuts({ lines, areas: t.data.rd.areas, paras, B: t.data.b, base: t.base, gnd, S, floors, guards }); if (A) { const m = new THREE.Mesh(A, this.layer.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'over-cuts'; gpuOnly(A); g.add(m); } }
     const grid = new Map();
     floors.forEach((f, fi) => {
       const w = f.plat ? Math.max(Math.abs(f.lo), Math.abs(f.hi)) : f.hw;
@@ -1165,7 +1235,7 @@ export class Railways {
       if (squares.length > 1) joinCells(squares, o.userData.railSolid); // (one index for them all: drawn in one go)
     }
     for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
-    t.rail = { tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
+    t.rail = { paras, tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g);
     this.ver++;
   }
@@ -1231,7 +1301,8 @@ export class Railways {
     };
     for (const { Q, w, up, road } of lines) {
       yield;
-      const hit = Q.map((q) => blocked(q.x, q.z, q.y));
+      // (a road: a building's corner in one of its lanes is in the way too)
+      const hit = Q.map((q, i) => blocked(q.x, q.z, q.y) || (road && (() => { const a = Q[Math.max(0, i - 1)], b = Q[Math.min(Q.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l; return [-1, -0.5, 0.5, 1].some((k) => blocked(q.x + nx * k * (w - 1.3), q.z + nz * k * (w - 1.3), q.y)); })()));
       for (let a = 0; a < Q.length; a++) {
         if (!hit[a]) continue;
         let b = a, gap = 0; // (two buildings with a yard between them: one tunnel)
@@ -1290,7 +1361,7 @@ export class Railways {
       t.cutWith = new Set();
       for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
       const MM = mats();
-      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall, road: MM.roadHall, trim: MM.concrete, light: MM.light });
+      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: MM.ceil, side: MM.hallWall, road: MM.roadHall, trim: MM.concrete, light: MM.light, joint: MM.joint });
       letGo(g, L.wallMat);
       if (t.facade) t.facade.at = null;
       // what stood on a roof that was opened, or in the way on the ground (items: type, x, z, turn, scale, seed; on a
@@ -1339,7 +1410,7 @@ export class Railways {
       if (!L) continue;
       for (let j = 0; j < L.length; j += 2) {
         const f = t.rail.floors[L[j]];
-        if (feet && f.road) continue;
+        if ((feet && f.road) || (f.ring && !inRing(lx, lz, f.ring))) continue; // (ring: a paved square's own outline)
         const y = onSeg(f, L[j + 1], lx, lz);
         if (y == null || y > hint + 0.55 || y < hint - 1.6) continue;
         if (best == null || Math.abs(y - hint) < Math.abs(best - hint)) best = y;
@@ -1359,7 +1430,9 @@ export class Railways {
     return null;
   }
   // the same at a point in a tile's own metres, for its halls and those that reach in from the tiles round it
+  // (one over the other: the one whose floor is nearest below, or a car on the upper ramp met the lower one's roof)
   hallIn(t, lx, lz, y = Infinity) {
+    let best = null;
     for (const H of t.halls || t.rail?.halls || []) {
       if (lx < H.b[0] - 1 || lx > H.b[1] + 1 || lz < H.b[2] - 1 || lz > H.b[3] + 1) continue;
       for (let i = 0; i + 1 < H.P.length; i++) {
@@ -1368,10 +1441,10 @@ export class Railways {
         const o = (lx - p.x - ex * u) * H.N[i][0] + (lz - p.z - ez * u) * H.N[i][1];
         if (o < H.lo || o > H.hi) continue;
         const h = H.y[i] + (H.y[i + 1] - H.y[i]) * Math.max(0, Math.min(1, u));
-        if (y > h - 3) return h + TOP;
+        if (y > h - 3) { if (y === Infinity) return h + TOP; if (best == null || h + TOP > best) best = h + TOP; }
       }
     }
-    return null;
+    return best;
   }
   // the balustrades of the stations' stairs within r of (x, z), as thin walls for someone on foot
   railsNear(x, z, r, out) {
@@ -1424,11 +1497,27 @@ export class Railways {
       for (const [m, g] of this.cells) { const K = m.userData.rail; m.visible = Math.hypot(camPos.x - g.position.x - K.x, camPos.z - g.position.z - K.z) - K.r < (K.under && !down ? 120 : far); }
     }
     this.trains.update(dt, info, camPos);
+    this.crossings.update(Math.min(dt, 0.1), camPos, this.trains);
   }
 
 }
 
 // the floor height of segment i of piece f at local (x, z), or null when (x, z) isn't on it
+// how wide a platform (to w from its track) can be in a cutting: as far as the cutting's wall
+function wallAcross(paras, P, N, y, side, w, gnd) {
+  let best = w;
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i]; if (gnd(p.x, p.z) - y[i] < 0.9) continue;
+    const nx = N[i][0] * side, nz = N[i][1] * side;
+    for (const [ax, az,, bx, bz] of paras) {
+      const ex = bx - ax, ez = bz - az, d = nx * ez - nz * ex; if (Math.abs(d) < 1e-6) continue;
+      const s = ((ax - p.x) * ez - (az - p.z) * ex) / d, u = ((ax - p.x) * nz - (az - p.z) * nx) / d;
+      if (s > 1.8 && s < best + 0.3 && u >= 0 && u <= 1) best = Math.min(best, Math.max(2.6, s - 0.3));
+    }
+  }
+  return best;
+}
+
 function onSeg(f, i, x, z) {
   const P = f.P, a = P[i], b = P[i + 1], ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
   const t = ((x - a.x) * ex + (z - a.z) * ez) / L2;

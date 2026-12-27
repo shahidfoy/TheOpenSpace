@@ -5,4 +5,4 @@ export { ROOM_GLSL } from './shading/rooms.js';
 export { buildingMaterial, splitWalls } from './shading/facade.js';
 export { roadMaterial, groundMarkMaterial, kerbMaterial, groundWash } from './shading/ground.js';
 export { structMaterial } from './shading/struct.js';
-export { propMaterial, foliageMaterial, ivyMaterial, glossyMaterial, glowMaterial, wireMaterial, lineMaterial } from './shading/props.js';
+export { propMaterial, foliageMaterial, ivyMaterial, glossyMaterial, glowMaterial, poolMaterial, wireMaterial, lineMaterial } from './shading/props.js';

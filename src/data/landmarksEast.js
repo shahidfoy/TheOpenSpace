@@ -56,6 +56,7 @@ export const LANDMARKS_EAST = [
     solid: [[0, 0, 36, 40, 14], [0, 0, 29.5, 33.5, 23], [0, 0, 16, 18, 45], [1.5, -28, 31.4, 20, 6], [-7, -42.1, 14.4, 10.2, 6],
       ...Array.from({ length: 14 }, (_, i) => [5.8, -37.6 - (9.6 * (14 - i)) / 28, 10.6, (9.6 * (14 - i)) / 14, ((i + 1) * 6) / 14])] }, // (its front stair)
   // (round, with an exit ramp of the Hanshin Expressway through its fifth to seventh floors)
+  { id: 'ohashi', name: 'Ohashi Junction and Meguro Sky Garden, Tokyo', lat: 35.650988, lon: 139.687586, clear: 32, heading: 0, far: 3500, flood: 0xffe2b8, lit: 0.12, drawn: true },
   { id: 'gatetower', name: 'Gate Tower Building, Osaka', lat: 34.69805, lon: 135.48954, clear: 6, heading: 0, far: 3500, flood: 0xfff0dc, lit: 0.22, drawn: true },
   { id: 'nseoul', name: 'N Seoul Tower', lat: 37.551199, lon: 126.988221, clear: 3, heading: 0, far: 30000, flood: 0xbfdcff, lit: 0.6, kit, solid: [[0, 0, 12.8, 0, 7], [0, 0, 5, 0, 110]] },
   // (every arch can be walked through)

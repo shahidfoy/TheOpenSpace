@@ -11,6 +11,7 @@ import { ranInto } from './carBodies.js';
 import { haptic } from '../../telegram.js';
 import { ROAD_LIFT } from './osmLayer.js';
 import { TrafficSignals } from './trafficSignals.js';
+import { Pavements } from './pavements.js';
 import { TrafficFlow } from './trafficFlow.js';
 import { audio } from '../../audio/audio.js';
 import { carGlowNight, updateCarGlow } from '../drive/carGlow.js';
@@ -48,7 +49,7 @@ const STEER = [1, 0.4, 0], NO_STEER = [1];
 const BENDS = [5, 10, 15, 21, 28, 37, 48, 62]; // m ahead: between these it is asked how sharp the way bends
 const CELL = 4; // junction hash cell (m)
 const _m = new THREE.Matrix4(), _b = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
-const _o = {};
+const _o = {}, _w = {}, SKIRT_R = [0.4, 0.8, 1.2, 1.6, 2, -0.4, -0.8, -1.2, -1.6, -2], SKIRT_L = SKIRT_R.map((a) => -a);
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[(Math.random() * a.length) | 0];
 
@@ -121,6 +122,7 @@ export class StreetLife {
     const of = this.roadsBy(x, z), ver = this.osm.roadVer, org = this.view.origin;
     let n = 0;
     const R = 560, map = new Map(), car = [], ped = [];
+    const lanes = new Pavements(); // (where people may walk, and where the lanes are)
     const drives = new Map(); // the stretches cars drive on, by 32 m squares (and the next ones: sides())
     const add = (r, kind) => {
       const P = r.pts, n = P.length / 2;
@@ -148,14 +150,15 @@ export class StreetLife {
       if (x < c.x - S - R || x > c.x + 2 * S + R || z < c.z - 2 * S - R || z > c.z + S + R) continue; // loose: tiles are rotated slightly
       for (const r of t.roads) {
         if (++n % 24 === 0) yield;
-        if (r.bridge) { if (CAR_ROADS.has(r.cls)) add(r, drivable(r) ? 1 : 0); continue; } // up on a deck: traffic only, no one walks the verge
+        lanes.add(r, x, z, R + 100);
+        if (r.bridge) { const k = (CAR_ROADS.has(r.cls) && drivable(r) ? 1 : 0) | (Pavements.walks(r) ? 2 : 0); if (k || CAR_ROADS.has(r.cls)) add(r, k); continue; } // (on a deck people keep to its pavements, where it has any)
         const drive = drivable(r) ? 1 : 0;
         const walk = r.cls !== 'motorway' && r.cls !== 'trunk' ? 2 : 0;
         if (drive | walk) add(r, drive | walk);
       }
       for (const r of t.paths || []) { if (++n % 24 === 0) yield; add(r, 2); }
     }
-    this.drives = drives;
+    this.drives = drives; this.pavements = lanes;
     this.idx = { map, of, ver, org, x, z, car, ped };
     this.walls = new Map();
     yield;
@@ -198,7 +201,7 @@ export class StreetLife {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const a = this.idx.map.get(`${cx + i},${cz + j}`);
       if (!a) continue;
-      for (const e of a) if (e.r !== r && (e.x - x) ** 2 + (e.z - z) ** 2 < 2.5) out.push(e);
+      for (const e of a) if (e.r !== r && (e.x - x) ** 2 + (e.z - z) ** 2 < 2.5 && Math.abs((e.r.rise ? e.r.rise[e.v] : 0) - (r.rise ? r.rise[v] : 0)) < LEVEL) out.push(e); // (not a street under a bridge: a taxi turned off it on to the slip road 14 m overhead)
     }
     return out;
   }
@@ -211,18 +214,22 @@ export class StreetLife {
     if (kept && kept.ver === this.osm.roadVer && kept.org === this.view.origin) return kept.to;
     const P = r.pts, x = P[v * 2], z = P[v * 2 + 1], hx = x - P[(v - dir) * 2], hz = z - P[(v - dir) * 2 + 1], hl = Math.hypot(hx, hz) || 1;
     let to = null, best = 1.5;
-    for (const t of this.osm.tiles.values()) {
+    // (a slip road that ends on a street, between two of its points: on to that street, to the side it can turn to. Its
+    // cars stood there for good, and the queue behind them grew back on to the highway)
+    for (const any of r.oneway ? [false, true] : [false]) if (!to) for (const t of this.osm.tiles.values()) {
       if (!t.mesh || !t.roads) continue;
+      const near = any ? 3 : 1; if (any && !to) best = 3.5;
       for (const q of t.roads) {
-        if (q.tk === r.tk || q.cls !== r.cls || !(drivable(q) || (r.oneway && CAR_ROADS.has(q.cls)))) continue;
+        if (q === r || (!any && (q.tk === r.tk || q.cls !== r.cls)) || !(drivable(q) || (r.oneway && CAR_ROADS.has(q.cls)) || (any && q.cls === 'minor'))) continue;
         const Q = q.pts;
         for (let i = 0; i < Q.length / 2 - 1; i++) {
           const ax = Q[i * 2], az = Q[i * 2 + 1], dx = Q[i * 2 + 2] - ax, dz = Q[i * 2 + 3] - az, l = Math.hypot(dx, dz);
           if (l < 0.01) continue;
           const u = ((x - ax) * dx + (z - az) * dz) / l; // (metres along it)
-          if (u < -1 || u > l + 1) continue;
-          const c = (dx * hx + dz * hz) / (l * hl), d = c > 0 ? 1 : -1;
-          if (Math.abs(c) < 0.75 || (q.oneway && d < 0)) continue;
+          if (u < -near || u > l + near) continue;
+          const c = (dx * hx + dz * hz) / (l * hl), d = c > 0 || (any && q.oneway) ? 1 : -1;
+          if ((any ? c * d < -0.55 : Math.abs(c) < 0.75) || (q.oneway && d < 0)) continue;
+          if (any && Math.abs((q.rise?.[i] || 0) - (r.rise?.[v] || 0)) > 2.5) continue; // (on another level)
           const at = Math.max(0, Math.min(l, u)), off = Math.hypot(ax + (dx / l) * at - x, az + (dz / l) * at - z);
           const w = d > 0 ? i : i + 1, s = d > 0 ? at : l - at;
           if (off >= best || (s > l - 0.05 && (w + 2 * d < 0 || w + 2 * d > Q.length / 2 - 1))) continue; // (not onto its very end)
@@ -261,7 +268,7 @@ export class StreetLife {
         for (const e of this.junction(a.r, a.v)) {
           const Q = e.r.pts, m = Q.length / 2;
           if (isCar && !drivable(e.r)) continue;
-          if (!isCar && (e.r.bridge || e.r.cls === 'motorway' || e.r.cls === 'trunk')) continue;
+          if (!isCar && (!Pavements.walks(e.r) || e.r.cls === 'motorway' || e.r.cls === 'trunk')) continue;
           for (const d of [1, -1]) {
             if (e.v + d < 0 || e.v + d > m - 1) continue;
             if (isCar && e.r.oneway && d < 0) continue;
@@ -300,24 +307,40 @@ export class StreetLife {
     out.x0 = x0; out.z0 = z0; out.len = L; out.r0 = R ? R[a.v] : 0;
     return out;
   }
+  // → the height of the raised road car c is on, as a function of the spot: straight from one of the road's points to
+  // the next, as it is drawn. (By the ground under the car and the road's rise over it, a car on the approach to a bridge
+  // was taken for one on the deck below or above wherever the river bank fell away between two points: it jumped 7 m)
+  deckNear(c, W) {
+    const R = c.r.rise, w = c.v + c.dir;
+    if (!R || !(R[c.v] > 1.5 && R[w] > 1.5)) return null;
+    const P = c.r.pts, y0 = this.view.groundAtXZ(P[c.v * 2], P[c.v * 2 + 1]) + R[c.v] + ROAD_LIFT, k = (this.view.groundAtXZ(P[w * 2], P[w * 2 + 1]) + R[w] + ROAD_LIFT - y0) / W.len;
+    const { x0, z0, dx, dz, len } = W;
+    return (x, z) => y0 + k * Math.max(-Math.min(6, len), Math.min(len, (x - x0) * dx + (z - z0) * dz));
+  }
   // the rise of the road under (x, z), near the spot where() last gave (a car eases toward its spot, a little behind it)
   riseNear(W, x, z) {
     if (!W.climb && !W.rise) return 0;
     const t = Math.max(-W.len, Math.min(W.len, (x - W.x0) * W.dx + (z - W.z0) * W.dz)); // (behind the segment: on the slope it came up)
-    return Math.max(0, W.r0 + W.climb * t);
+    // (never under the ground, but for a road that lies in a cut: taken for one up in the street, its cars came up on to every
+    // bridge over the cut, and stood in each other there)
+    return Math.max(Math.min(0, W.r0, W.r0 + W.climb * W.len), W.r0 + W.climb * t);
   }
 
   // lanes on road r (each way on a two-way road), and the offset of lane k from the centreline, to the right of
   // travel (left where they drive on the left); a higher k is further out, toward the kerb
-  lanes(r) { return r.oneway ? Math.max(1, Math.floor((2 * r.hw) / 3.1)) : Math.max(1, Math.floor(r.hw / 3.1)); }
+  lanes(r) { return r.lanes ? (r.oneway ? r.lanes : Math.max(1, r.lanes >> 1)) : r.oneway ? Math.max(1, Math.floor((2 * r.hw) / 3.1)) : Math.max(1, Math.floor(r.hw / 3.1)); }
   // (a: how far along the stretch from vertex v0 to v1, 0..1)
   laneOff(r, k, v0, v1, a) {
     const n = this.lanes(r); k = Math.min(k, n - 1);
     if (r.oneway) {
       const S = this.sides(r), lo = S[v0 * 2] + (S[v1 * 2] - S[v0 * 2]) * a, hi = S[v0 * 2 + 1] + (S[v1 * 2 + 1] - S[v0 * 2 + 1]) * a, u = ((k + 0.5) * (hi - lo)) / n;
+      if (r.lanes) { // (a highway's lanes as painted, where nothing stands in for half of it: ground.js highway)
+        const w = n > 1 ? Math.min(r.lw, (2 * r.hw - 1) / n) : r.lw, o = (k + 0.5 - n / 2) * w;
+        if (o - 1.2 >= lo && o + 1.2 <= hi && -o - 1.2 >= lo && -o + 1.2 <= hi) return this.lht ? -o : o;
+      }
       return this.lht ? hi - u : lo + u;
     }
-    const off = ((k + 0.5) * r.hw) / n;
+    const off = r.lanes ? (k + 0.5) * Math.min(r.lw, (r.hw - 0.5) / n) : ((k + 0.5) * r.hw) / n;
     return this.lht ? -off : off;
   }
   // How far a one-way street's traffic may keep to its left and right (m from its middle line), at each vertex. The two
@@ -345,11 +368,29 @@ export class StreetLife {
         const right = Math.abs(d) < 1 ? this.lht : d > 0; // (in one point: they are where oncoming traffic belongs)
         if (right) hi = Math.min(hi, Math.max(0, d / 2)); else lo = Math.max(lo, Math.min(0, d / 2));
       }
-      S[v * 2] = Math.min(lo, hi - 3); S[v * 2 + 1] = Math.max(hi, lo + 3);
+      S[v * 2] = lo; S[v * 2 + 1] = hi;
     }
+    // (and inside the walls of a raised road as they are drawn: a slip road's lane beside a highway at another height is
+    // laid to the far side of its line, and its cars went along that line with their side in the wall. Over there by degrees)
+    if (r.edge && r.wall) {
+      for (let v = 0; v < n; v++) {
+        const hi = r.edge[v * 2], lo = r.edge[v * 2 + 1]; if (hi - lo < 2) continue;
+        if (r.wall[v * 2]) S[v * 2 + 1] = Math.min(S[v * 2 + 1], Math.max(hi, lo + 1.5));
+        if (r.wall[v * 2 + 1]) S[v * 2] = Math.max(S[v * 2], Math.min(lo, hi - 1.5));
+      }
+      const own = S.slice();
+      for (const d of [1, -1]) for (let v = d > 0 ? 1 : n - 2; v >= 0 && v < n; v += d) {
+        const l = Math.hypot(P[v * 2] - P[(v - d) * 2], P[v * 2 + 1] - P[(v - d) * 2 + 1]) * 0.12;
+        S[v * 2 + 1] = Math.min(S[v * 2 + 1], S[(v - d) * 2 + 1] + l); S[v * 2] = Math.max(S[v * 2], S[(v - d) * 2] - l);
+      }
+      for (let v = 0; v < n; v++) if (S[v * 2 + 1] - S[v * 2] < 2.6) { S[v * 2] = own[v * 2]; S[v * 2 + 1] = own[v * 2 + 1]; } // (the walls go over from one side to the other too fast for that: by those that stand here)
+    }
+    for (let v = 0; v < n; v++) { const lo = S[v * 2], hi = S[v * 2 + 1]; S[v * 2] = Math.min(lo, hi - 3); S[v * 2 + 1] = Math.max(hi, lo + 3); }
     r.keep = { ver: this.osm.roadVer, org: this.view.origin, S };
     return S;
   }
+  // does road r go on underground from its vertex v? (highway.js mouths)
+  under(r, v) { return !!r.mouth && ((v <= 0 && !!(r.mouth & 1)) || (v >= r.pts.length / 2 - 1 && !!(r.mouth & 2))); }
   pickLane(c) {
     c.k = (Math.random() * this.lanes(c.r)) | 0;
     c.vmax = (CAR_SPEED[c.r.cls] || 9) * c.temper * (c.heavy ? 0.8 : 1);
@@ -371,7 +412,7 @@ export class StreetLife {
     const near = this.junction(r, v), nl = this.lanes(r);
     // (narrow bridges are left to themselves, but for a one-way road that leads nowhere else: a slip road's traffic
     // stood at its top for good)
-    const go = end && r.oneway && !near.some((e) => drivable(e.r)) ? (q) => CAR_ROADS.has(q.cls) : drivable;
+    const go = end && r.oneway && !near.some((e) => drivable(e.r)) ? (q) => CAR_ROADS.has(q.cls) || q.cls === 'minor' : drivable; // (or a side street, where it is all there is)
     for (const e of near) {
       if (!go(e.r)) continue;
       const Q = e.r.pts, m = Q.length / 2;
@@ -477,7 +518,7 @@ export class StreetLife {
       if (i >= n) break;
       gone += L; v += dir;
       const nx = this.choose(c, r, v, dir);
-      if (!nx) { out.end = gone; break; }
+      if (!nx) { out.end = gone; out.under = this.under(r, v); break; } // (into a tunnel's mouth: it drives on)
       if (nx.turn && out.turnAt < 0) { out.turnAt = gone; out.turn = nx.turn; }
       cut = this.corner(r, k, v, dir, nx); r = nx.r; v = nx.v; dir = nx.dir; k = nx.k; t = nx.t || 0; gone -= t;
     }
@@ -540,13 +581,18 @@ export class StreetLife {
   // null: walls on both sides
   freeOff(p, x, z, dx, dz) {
     const r = p.r, path = r.cls === 'path' || r.cls === 'track', want = p.off * p.side, y = this.view.standAtXZ(x, z, p.fresh ? undefined : p.pos.y);
-    const edge = path ? 0.4 : r.hw + 0.4, out = path ? 1.6 : r.hw + Math.max(r.sw || 0, 1.4) + (this.osm.plateau?.inside(x, z) ? 6 : 1.6);
+    // never in a street's lanes but at a crossing, whichever street it is; and to the other side of its own only there
+    const rise = p.fresh ? this.where(p, _w).rise : p.up ?? this.where(p, _w).rise, lane = this.laneAt(p.pos.x, p.pos.z, rise) > 1 && !p.fresh, here = Pavements.laned(r) && this.laneAt(x, z, rise) === 2;
+    const deck = r.bridge ? r.pave?.[p.side * p.dir > 0 ? 0 : 1] || 0 : 0, LANE = 100;
+    const edge = path ? 0.4 : r.hw + 0.4, out = path ? (this.laneAt(x - dz * want, z + dx * want, rise) > 1 ? 14 : 1.6) : r.bridge ? r.wide + deck - 0.4 : r.hw + Math.max(r.sw || 0, 1.4) + (this.osm.plateau?.inside(x, z) ? 6 : 1.6);
     // (over a side street's mouth it keeps straight on; on the road for more than some 10 s, it goes over to the other side)
     const onRoad = 12 + Math.min(30, Math.max(0, (p.roadN || 0) - 25) * 2);
     let best = null, bc = Infinity;
     const tryAt = (o) => {
       const X = x - dz * o, Z = z + dx * o;
       let c = Math.abs(o - want) + (o * p.side < 0 ? 4 : 0);
+      if (o * p.side < 0 && (here || r.bridge) && !path) return;
+      if (this.laneAt(X, Z, rise) > 1) c += LANE;
       if (!path && Math.abs(o) < r.hw) c += onRoad;
       if (c >= bc) return;
       if (!path && Math.abs(o) >= r.hw && this.osm.plateau?.roadAt(X, Z)) c += onRoad; // (a surveyed street is wider than the map's)
@@ -556,15 +602,29 @@ export class StreetLife {
     tryAt(want);
     if (bc > 0.01) for (let o = edge; o <= out; o += 0.5) { tryAt(o * p.side); tryAt(-o * p.side); }
     if (bc >= onRoad && !path) for (const o of [r.hw - 0.5, 0.5 - r.hw]) tryAt(o); // (no pavement at all here: along the edge of the road)
+    if (bc >= LANE && !lane) return null; // (only lanes here: not this way)
     p.roadN = !path && bc >= onRoad ? (p.roadN || 0) + 1 : 0;
     return best;
   }
+  // lanes at (x, z)? (pavements.js; in a surveyed square the survey's own roads count: roadAt)
+  laneAt(x, z, rise) { return this.osm.plateau?.inside(x, z) ? 0 : this.pavements.at(x, z, rise); }
   pickSide(p, keep) {
     const r = p.r;
     if (!keep || p.side === 0) p.side = Math.random() < 0.5 ? -1 : 1;
     if (r.cls === 'path' || r.cls === 'track') { p.off = rand(-0.5, 0.5); return; }
     // sidewalk centre, or the verge of a road without one
-    p.off = r.sw > 0 ? r.hw + r.sw * rand(0.3, 0.75) : r.hw + rand(0.8, 1.4);
+    const u = rand(0.3, 0.75), verge = rand(0.8, 1.4), W = r.bridge && r.pave, at = () => (W ? (W[p.side * p.dir > 0 ? 0 : 1] ? r.wide + W[p.side * p.dir > 0 ? 0 : 1] * u : 0) : r.hw + (r.sw > 0 ? r.sw * u : verge));
+    p.off = at();
+    // (the inner side of an avenue's half lies in the other half's lanes: then the outer one)
+    if (!Pavements.laned(r) && !r.bridge) return;
+    const Q = r.pts, w = p.v + p.dir; if (w < 0 || w * 2 >= Q.length) return;
+    const ax = Q[p.v * 2], az = Q[p.v * 2 + 1], ex = Q[w * 2] - ax, ez = Q[w * 2 + 1] - az, l = Math.hypot(ex, ez) || 1, bad = () => !p.off || this.laneAt(ax + ex / 2 - (ez / l) * p.off * p.side, az + ez / 2 + (ex / l) * p.off * p.side, r.rise ? (r.rise[p.v] + r.rise[w]) / 2 : 0) > 1;
+    // (nor over the lanes to get there: somebody walking takes the side they can reach)
+    const cut = () => { if (!keep) return false; const f = Math.min(l, 4), X = ax + (ex / l) * f - (ez / l) * p.off * p.side, Z = az + (ez / l) * f + (ex / l) * p.off * p.side; for (const t of [0.2, 0.4, 0.6, 0.8, 1]) if (this.laneAt(p.pos.x + (X - p.pos.x) * t, p.pos.z + (Z - p.pos.z) * t, r.rise ? r.rise[p.v] : 0) > 1) return true; return false; };
+    if (!bad() && !cut()) return;
+    p.side = -p.side; p.off = at(); if (!bad() && !cut()) return;
+    if (!bad()) { p.side = -p.side; p.off = at(); if (!bad()) return; p.side = -p.side; p.off = at(); return; }
+    p.side = -p.side; p.off = at() || r.wide + 1;
   }
 
   // ---------------- a street race
@@ -597,8 +657,9 @@ export class StreetLife {
     }
     return null;
   }
-  spawnCar(fx, fz, r0, r1) {
-    const e = this.spawnSpot(this.idx.car, fx, fz, r0, r1, (q) => drivable(q.r) && !(this.onCourse(q.r) && this.crowded(q.x, q.z)) && !this.cars.some((o) => o.live && Math.abs(o.pos.x - q.x) < 14 && Math.abs(o.pos.z - q.z) < 14));
+  // hid: not in the picture either, unless far down the road (once the street has its traffic: cars came out of the air ahead)
+  spawnCar(fx, fz, r0, r1, hid = false) {
+    const e = this.spawnSpot(this.idx.car, fx, fz, r0, r1, (q) => drivable(q.r) && !(hid && Math.hypot(q.x - fx, q.z - fz) < 220 && this.seen(q.x, this.view.groundAtXZ(q.x, q.z) + (q.r.rise ? q.r.rise[q.v] : 0), q.z)) && !(this.onCourse(q.r) && this.crowded(q.x, q.z)) && !this.cars.some((o) => o.live && Math.abs(o.pos.x - q.x) < 14 && Math.abs(o.pos.z - q.z) < 14));
     if (!e) return null;
     const n = e.r.pts.length / 2;
     let dir = e.r.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
@@ -686,7 +747,7 @@ export class StreetLife {
   }
   spawnPed(fx, fz, r0, r1) {
     // (on pavements and footpaths; along a road without either only where there is nothing else)
-    const e = this.spawnSpot(this.idx.ped, fx, fz, r0, r1, (q) => q.r.sw > 0 || q.r.cls === 'path' || Math.random() < 0.06);
+    const e = this.spawnSpot(this.idx.ped, fx, fz, r0, r1, (q) => q.r.sw > 0 || q.r.pave || q.r.cls === 'path' || Math.random() < 0.06);
     if (!e) return null;
     const n = e.r.pts.length / 2;
     let dir = Math.random() < 0.5 ? 1 : -1;
@@ -716,7 +777,7 @@ export class StreetLife {
     if (idle && Math.random() < 0.65 && this.peds.length < (this.pedCap ?? this.maxPeds)) {
       const q = { ...p, look: quietLook(randomLook(this.wardrobe)), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
       q.off = p.off + (p.off > 1 && p.off - 0.85 > e.r.hw ? -0.85 : 0.85); q.free = q.off * q.side;
-      if (this.wallIn(W.x - W.dz * q.free, W.z + W.dx * q.free, this.view.standAtXZ(W.x, W.z), 0.3)) return p;
+      if (this.laneAt(W.x - W.dz * q.free, W.z + W.dx * q.free, W.rise) > 1 || this.wallIn(W.x - W.dz * q.free, W.z + W.dx * q.free, this.view.standAtXZ(W.x, W.z), 0.3)) return p;
       this.kitOut(q);
       p.buddy = q; q.buddy = p;
       p.chat = q.chat = true; // chatting: hands going, nods
@@ -787,7 +848,7 @@ export class StreetLife {
     this.wantPeds = wantPeds; // (the drop's loading screen waits for the street to fill: EarthView.loadState)
     // fill up: close by while the street is empty, then further out (where they appear less obviously)
     const live = this.cars.filter((c) => c.live).length, np = this.peds.length;
-    for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330);
+    for (let i = 0, k = live; i < 4 && k < wantCars; i++, k++) this.spawnCar(fx, fz, live < wantCars * 0.5 ? 15 : 70, 330, live >= wantCars * 0.5);
     for (let i = 0, k = np; i < 8 && k < wantPeds; i++, k++) this.spawnPed(fx, fz, np < wantPeds * 0.5 ? 4 : 45, crowd > 1 ? 100 : 150);
     // (how long there has been nowhere to put anyone, on a glacier or a mountain: the loading screen doesn't wait for them)
     this.nobody = this.peds.length > np || np >= wantPeds * 0.8 ? 0 : (this.nobody || 0) + dt;
@@ -825,7 +886,7 @@ export class StreetLife {
       // on the road, facing along it (or not at all, where another stands)
       this.route(c, 0, W);
       c.pos.set(W.x, this.view.groundAtXZ(W.x, W.z) + (this.where(c, A).rise || 0), W.z); c.yaw = Math.atan2(W.dx, -W.dz);
-      if (F.blocked(c, W.x, W.z, c.yaw, live)) this.park(c);
+      if (F.blocked(c, W.x, W.z, c.yaw, live) || this.osm.rail?.crossings?.by(W.x, W.z, 6)) this.park(c);
       else { c.fresh = false; c.placed = true; }
     }
     F.update(dt, live = live.filter((c) => c.live));
@@ -842,11 +903,20 @@ export class StreetLife {
       // a red light ahead: the stop line is a car standing still
       // (none on an expressway or up on a deck: those are the street's, under it)
       const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z), 1.5) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed, c.queue - c.len, c.stood, c.len);
-      if (sd < 80) F.hold(c, sd - 1.2, 0, 'light');
+      // (a level crossing, shut or with no room behind it; on the rails no light stops it, and one that can't get off them
+      // is gone once out of sight)
+      const LC = this.osm.rail?.crossings, xd = LC?.near.length ? LC.gate(c, live, sd, F) : ((c.onX = null), Infinity);
+      if (xd < 80) F.hold(c, xd, 0, 'light');
+      c.railT = c.onX ? (c.railT || 0) + (c.speed < 0.5 ? dt : 0) : 0;
+      if (c.railT > (c.onX?.on ? 3 : 10) && !this.seen(c.pos.x, c.pos.y, c.pos.z)) { this.park(c); continue; }
+      if (sd < 80 && !(c.onX && sd - 1.2 < c.outX)) F.hold(c, sd - 1.2, 0, 'light');
       // ---- the way ahead: how fast the bends let us go, and the end of a dead end
       c.stood = c.speed < 0.3 ? (c.stood || 0) + dt : c.speed > 2 ? 0 : c.stood || 0;
       const T = c.T, turnAt = T.turnAt, turn = T.turn;
-      if (T.end < Infinity) F.hold(c, T.end - 1, 0, 'end');
+      if (T.end < Infinity && !T.under) F.hold(c, T.end - 1, 0, 'end');
+      // (a one-way road that ends on the map: gone, once out of sight. It never came to the very end: it stopped short of
+      // it for good, and the queue behind it grew back on to the highway)
+      if (T.end < 9 && !T.under && c.stood > 1.5 && dist > 60 && !this.seen(c.pos.x, c.pos.y, c.pos.z)) { this.park(c); continue; }
       let vCap = c.vmax, px = T.dx[0], pz = T.dz[0], ps = 0;
       for (const s of BENDS) {
         const q = Math.round(s / c.ds);
@@ -900,6 +970,7 @@ export class StreetLife {
       const ex = c.pos.x - W.x, ez = c.pos.z - W.z, along = ex * W.dx + ez * W.dz;
       // (always on by a little: with the point it steers for standing inside its tightest circle, a car drove round and round it)
       if (!this.step(c, Math.max(jam ? 0 : c.speed * dt * 0.35, c.speed * dt + along * Math.min(1, dt * 3)))) {
+        if (this.under(c.r, c.v + c.dir) || this.under(c.r, c.v)) { this.park(c); continue; } // gone, in the dark of a tunnel's mouth
         if (dist > 90 && !this.seen(c.pos.x, c.pos.y, c.pos.z)) { this.park(c); continue; } // a one-way dead end: gone, once out of sight
         c.speed = 0;
       }
@@ -909,13 +980,13 @@ export class StreetLife {
       // on the road as it is drawn (the ribbon is draped on its own vertices, up to a metre off the terrain between
       // them, and a deck rides on smoothed ground): the estimate picks the level, the drawn surface the height
       this.where(c, W);
-      const rise = this.riseNear(W, c.pos.x, c.pos.z);
+      const rise = this.riseNear(W, c.pos.x, c.pos.z), deck = this.deckNear(c, W);
       const mway = c.r.cls === 'motorway' && this.osm.plateau;
       const zoned = this.osm.plateau?.inside(c.pos.x, c.pos.z);
-      const surf = (x, z) => {
+      const y0 = c.pos.y, surf = (x, z) => {
         const d = mway ? mway.expressAt(x, z) : null; // (a surveyed expressway: its own deck)
-        if (d != null) return d + 0.02;
-        const e = this.view.groundAtXZ(x, z) + ROAD_LIFT + rise;
+        const e = deck ? deck(x, z) : this.view.groundAtXZ(x, z) + ROAD_LIFT + rise;
+        if (d != null && (!c.r.link || Math.abs(d - e) < 4 || (!placed && Math.abs(d - y0) < 1.5))) return d + 0.02; // (a slip road's foot lies under that deck: its cars jumped 9 m up, and down again)
         if (zoned) return this.osm.plateau.levelAt(x, z, e + 0.9) ?? this.view.groundAtXZ(x, z) + 0.02; // (the survey's own deck or street)
         const y = this.osm.streetAt(x, z, e + 1.2, e);
         return y == null ? e : y;
@@ -1191,7 +1262,8 @@ export class StreetLife {
           if (!this.inLens(p)) R.draw(p); // (nobody's hair over the whole picture)
           continue;
         }
-        const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0);
+        if (p.idle && this.osm.rail?.crossings?.onRails(p.pos.x, p.pos.z)) { p.idle = p.chat = p.call = false; p.speed = 1.3; p.buddy = null; } // (nobody stands about on a level crossing)
+        const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 || this.osm.rail?.crossings?.shut(p.pos.x, p.pos.z, Math.sin(p.yaw), -Math.cos(p.yaw)));
         const speed = run ? 4.2 : p.speed;
         // (not while it is still on its way over to its line, over a crossing or round a wall)
         if (((!p.idle && !still) || run) && !(p.lag > 1.2)) { const r0 = p.r, d0 = p.dir; this.advance(p, (run ? p.speed : speed) * dt, false); if (p.r !== r0 || p.dir !== d0) { p.free = undefined; p.lookT = 0; } }
@@ -1199,6 +1271,7 @@ export class StreetLife {
         // the strip that is free here and just ahead, looked for a few times a second
         if ((p.lookT = (p.lookT ?? Math.random() * 0.4) - dt) <= 0 && !p.idle) {
           p.lookT = 0.4;
+          if (!p.fresh) p.up = p.pos.y - this.view.groundAtXZ(p.pos.x, p.pos.z); // (how high over the ground they really are: beside a ramp, not on it)
           const o = this.freeOff(p, W.x + W.dx * 1.2, W.z + W.dz * 1.2, W.dx, W.dz);
           if (o == null) { p.dir = -p.dir; p.v -= p.dir; p.t = Math.max(0, W.len - p.t); p.side = -p.side; p.free = undefined; this.where(p, W); } // (walled in: back the way it came)
           else p.free = o;
@@ -1228,6 +1301,13 @@ export class StreetLife {
           const k = 1 - Math.exp(-dt * 8), ox = tx - p.pos.x, oz = tz - p.pos.z, d = Math.hypot(ox, oz);
           const st = Math.min(d * k, Math.max(run ? 6 : p.speed * 1.5, 1.6) * dt + Math.hypot(p.push.x, p.push.z) * 0.1);
           let nx = p.pos.x + (d ? (ox / d) * st : 0), nz = p.pos.z + (d ? (oz / d) * st : 0);
+          // off the kerb only at a crossing: on the way to a new line, along the lanes till there is one
+          const up = p.up ?? W.rise, kerb = !run && !p.home && st > 0 && this.laneAt(p.pos.x, p.pos.z, up) < 2;
+          if (kerb && this.laneAt(nx + (ox / d) * 0.3, nz + (oz / d) * 0.3, up) === 2) {
+            const a0 = Math.atan2(oz, ox); let to = null;
+            for (const a of p.skirt < 0 ? SKIRT_L : SKIRT_R) { const c = Math.cos(a0 + a), s = Math.sin(a0 + a); if (this.laneAt(p.pos.x + c * (st + 0.3), p.pos.z + s * (st + 0.3), up) < 2) { to = [c, s]; p.skirt = Math.sign(a); break; } }
+            nx = p.pos.x + (to ? to[0] * st : 0); nz = p.pos.z + (to ? to[1] * st : 0);
+          }
           // a wall stops everybody: along it, never into it
           for (let g = 0; g < 2; g++) {
             const b = this.wallIn(nx, nz, p.pos.y, 0.28);
@@ -1237,7 +1317,7 @@ export class StreetLife {
             nx = e.cx + (nx - e.cx) * s * 0.3; nz = e.cz + (nz - e.cz) * s * 0.3;
           }
           // in the corner of two buildings each pushed them into the other: they stop where they were, and soon turn back
-          if (this.wallIn(nx, nz, p.pos.y, 0.05)) {
+          if (this.wallIn(nx, nz, p.pos.y, 0.05) || (kerb && this.laneAt(nx, nz, up) === 2)) {
             nx = p.pos.x; nz = p.pos.z;
             if ((p.wedge = (p.wedge || 0) + dt) > 0.8 && !p.idle) { p.wedge = 0; p.dir = -p.dir; p.v -= p.dir; p.t = Math.max(0, W.len - p.t); p.side = -p.side; p.free = undefined; p.lookT = 0; }
           } else p.wedge = 0;

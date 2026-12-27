@@ -388,8 +388,10 @@ export class Car {
           // dead from 160 km/h)
           const ex = P[2] - P[0], ez = P[3] - P[1], L = Math.hypot(ex, ez) || 1, along = ((cx - P[0]) * ex + (cz - P[1]) * ez) / L;
           if (along < -0.3 || along > L + 0.3) continue;
-          let mx = P[6] - P[0], mz = P[7] - P[1];
-          const W = Math.hypot(mx, mz) || 1; mx /= W; mz /= W; // (from its road side outward)
+          // (from its road side outward, square to it. Taken along its end, which is cut slantwise where two pieces meet,
+          // a long piece stopped a car metres away from it)
+          let mx = -ez / L, mz = ex / L, W = (P[6] - P[0]) * mx + (P[7] - P[1]) * mz;
+          if (W < 0) { mx = -mx; mz = -mz; W = -W; }
           const s = (cx - P[0]) * mx + (cz - P[1]) * mz;
           if (s <= -r || s >= W + r) continue;
           const vm = this.vel.x * mx + this.vel.z * mz, back = s < 0 || (s <= W && (vm > 0.01 || (vm > -0.01 && s < W / 2))); // (into it: back the way you came)

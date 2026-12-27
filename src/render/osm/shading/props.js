@@ -215,6 +215,17 @@ export function glowMaterial(U, ramp) {
       .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * signGlow(vColor.rgb);');
   });
 }
+// the light of lamps on what lies under them, added to it: each corner's alpha says how much (roadCut.js). The picture's
+// own alpha says what is ground (post/ink.js), so it is left as it is; far off it goes out in the haze
+export function poolMaterial(U) {
+  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.76, 0.5), vertexColors: true, transparent: true, opacity: 0, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  m.name = 'osm-pool';
+  return bind(m, U, (sh) => {
+    vertexPatch(sh, '', '', false);
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nvoid main() {`)
+      .replace('#include <dithering_fragment>', 'gl_FragColor.a *= exp(-max(vDist - uHz.x, 0.0) * uFogK * 2.0);');
+  });
+}
 // THIN THINGS SEEN FROM FAR OFF (a bridge's hangers and cables): under a pixel wide they break up into dots, so each is
 // drawn at least a pixel or so wide, its round sides pushed out along their normals. uPx: how much of the screen's
 // height a pixel is (set as it is drawn)

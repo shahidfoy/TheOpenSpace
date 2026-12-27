@@ -49,6 +49,7 @@ export class Obstacles {
 }
 
 // a platform's own frame: at(s, o) → { x, z } s metres along it (past its ends too), o across
+export { frame as frameOf, piece };
 function frame(P, N) {
   const n = P.length, s0 = P[0].s;
   return (s, o) => {

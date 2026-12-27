@@ -101,7 +101,9 @@ vec2 washes(vec2 p) {
   if (uDetOn.x < 0.5) return vec2(0.94 + 0.12 * vn(p * 0.35), 0.5);
   vec2 a = texture(uWear, vec3(p / 14.0, WEAR_BLOTCH)).rg;
   float b = texture(uWear, vec3(mat2(0.8, -0.6, 0.6, 0.8) * p / 4.7 + 0.31, WEAR_BLOTCH)).r;
-  return vec2(1.0 + (a.x - 0.5) * 0.25 + (b - 0.5) * 0.13, a.y);
+  // (from the air the patches of a whole road are seen at once, and read as camouflage: they calm down with distance)
+  float k = 1.0 - 0.72 * smoothstep(45.0, 170.0, vDist);
+  return vec2(1.0 + ((a.x - 0.5) * 0.25 + (b - 0.5) * 0.13) * k, mix(0.5, a.y, k));
 }
 // road paint that has been driven on: how much is left at p when the share lost of it has gone, in hard-edged flakes
 float paintLeft(vec2 p, float lost) {
@@ -155,7 +157,7 @@ vec3 asphaltAt(vec2 p, float place, vec2 cp, float cutK) {
         if (r < 0.62) {
           vec2 h = vec2(2.6 + 2.6 * h2, 4.0 + 4.6 * hh(id + 47.1)), q = cp - (id + 0.07 + (vec2(hh(id + 51.7), h2) - 0.5) * 0.12) * B, e2 = abs(q) - h;
           float e = max(e2.x, e2.y) + 0.03 * (vn(p * 2.3) - 0.5), fe = max(length(dcx), length(dcy)), in_ = 1.0 - smoothstep(-fe, fe, e);
-          c *= 1.0 + (r < 0.4 ? -0.13 : 0.085) * in_ * cutK;
+          c *= 1.0 + (r < 0.4 ? -0.13 : 0.085) * in_ * cutK * (1.0 - 0.6 * smoothstep(60.0, 200.0, vDist));
           float thin = min(1.0, 0.05 / fe) * cutK, seam = band(e, 0.0, 0.055, fe) * thin * (0.55 + 0.45 * smoothstep(0.3, 0.5, vn(p * 1.1 + 4.0)));
           c *= 1.0 - 0.3 * seam - 0.14 * band(q.x + h.x * 0.1, 0.0, 0.03, fe) * in_ * thin; tar = max(tar, 0.8 * seam);
         }
@@ -226,6 +228,34 @@ vec3 pavingAt(vec2 p, float place, bool dense) {
 const ROADS = /* glsl */ `
 varying vec4 vRd; varying vec2 vJn; varying vec2 vRUv; varying float vKind; varying vec2 vMg;
 void roadDry(inout vec3 alb);
+// A HIGHWAY'S SURFACE: one even course of asphalt, kept in repair. Nobody digs it up and no covers sit in it; what shows
+// is the paler shoulder, the tyres' tracks down each lane and crisp paint. x: m across from its middle (- on the right
+// of the way it runs), past hw where the wedge beside a slip road is paved (vMg 2 to 3: the bearing its hatching lies square to, highway.js hatch; -1: that slip road's lane is there; 1: another road's surface goes on from it)
+vec3 highway(float x, float along, float hw, float lanes, bool oneway, bool am, bool asia, bool deck, bool box) {
+  float fx = fwidth(x), fa = fwidth(along), ax = abs(x), side = x < 0.0 ? vMg.x : vMg.y;
+  float LW = asia ? 3.3 : 3.6, HL = lanes < 1.5 ? min(hw - 0.8, 2.6) : min(lanes * LW * 0.5, hw - 0.5), lw = 2.0 * HL / lanes;
+  vec3 c = vec3(0.475, 0.475, 0.485) * (0.97 + 0.06 * vn(vec2(x * 0.7, along * 0.013) + 3.0)); // (long streaks, the way the paver went)
+  float inL = 1.0 - smoothstep(HL - 0.1, HL + 0.1, ax), f = (x + HL) / lw, fl2 = fract(f);
+  c *= 1.0 - 0.07 * inL * (band(fl2, 0.25, 0.2, 0.09) + band(fl2, 0.75, 0.2, 0.09)); // where the tyres run
+  c = mix(c * 1.07, c, inL); // the shoulder, that nothing polishes
+  float kn = surfNear(vDist, 20.0);
+  if (kn > 0.01) { vec4 d = surfAt(SURF_ASPHALT, vPw.xz, 1.3, kn); c *= 1.0 + (d.a - 0.55) * 0.18 * kn; gBend += d.xy * 0.7; }
+  if (am && !box) c *= 1.0 - 0.3 * band(ax, HL + 0.55, 0.35, fx) * band(fract(along / 0.3), 0.5, 0.45, fa / 0.3) * near(fa, 0.3); // the rumble strip
+  if (deck && max(abs(vMg.x), abs(vMg.y)) < 0.01) { float j = abs(fract(along / 36.0 + 0.5) - 0.5) * 36.0; c = mix(c, vec3(0.3, 0.3, 0.31), (1.0 - smoothstep(0.07, 0.09 + fa, j)) * near(fa, 0.6)); } // the joint between two spans, from wall to wall: none where only this road's half of the deck would have it
+  if (box) return c;
+  vec3 pc = PAINT, yellow = vec3(0.86, 0.62, 0.13); float paint = 0.0;
+  bool lane = side < -0.5 && side > -1.5, gore = side > 1.95 && fwidth(side) < 0.002;
+  float e = band(ax, HL, 0.17, fx);
+  if (lane) e = band(ax, HL, 0.3, fx) * step(fract(along / (am ? 3.66 : 4.0)), am ? 0.34 : 0.5); // (short thick ones beside the lane that joins or leaves)
+  if (am && oneway && lanes > 1.5 && x > 0.0 && !lane) pc = yellow;
+  paint = e;
+  if (gore) { float ga = floor((side - 2.0) * 12.0 + 0.5) * 0.2617994, g = smoothstep(HL + 0.35, HL + 0.35 + fx, ax) * band(fract(dot(vPw.xz, vec2(cos(ga), sin(ga))) / 2.05), 0.5, 0.3, fwidth(along + ax * 1.2) / 3.2); if (g > paint) { paint = g; pc = PAINT; } }
+  float i = floor(f + 0.5);
+  bool centre = !oneway && abs(i - lanes * 0.5) < 0.1;
+  if (centre) { float y = max(band(x, -0.15, 0.13, fx), band(x, 0.15, 0.13, fx)); if (y > paint) { paint = y; pc = am ? yellow : PAINT; } }
+  else if (i > 0.5 && i < lanes - 0.5) { float d = band(f, i, 0.15 / lw, fx / lw) * step(fract(along / (asia ? 15.0 : am ? 12.2 : 18.0)), asia ? 0.4 : am ? 0.25 : 0.33); if (d > paint) { paint = d; pc = PAINT; } }
+  return paintOn(c, pc, vPw.xz, paint, 0.03);
+}
 void road(inout vec3 alb) {
   roadDry(alb);
   wetGround(alb, floor(vKind + 0.5) > 1.5 ? 0.6 : 1.0); // (pavements and setts drain better)
@@ -237,7 +267,7 @@ void roadDry(inout vec3 alb) {
   // (whole numbers, the same at every corner, but interpolated they come out a hair off: 3.99999 for 4 flipped the
   // flags and the hashes below from pixel to pixel, a black speckle over the asphalt and holes in its paint)
   float cls = floor(vRd.x + 0.5), hw = vRd.y, lanes = floor(vRd.z + 0.5), fl = floor(vRd.w + 0.5);
-  bool oneway = mod(fl, 2.0) > 0.5, am = mod(floor(fl / 2.0), 2.0) > 0.5, dense = mod(floor(fl / 4.0), 2.0) > 0.5, asia = fl > 7.5;
+  bool oneway = mod(fl, 2.0) > 0.5, am = mod(floor(fl / 2.0), 2.0) > 0.5, dense = mod(floor(fl / 4.0), 2.0) > 0.5, asia = mod(floor(fl / 8.0), 2.0) > 0.5;
   float along = vRUv.y;
   float kd = floor(vKind + 0.5);
   float fwa = fwidth(along);
@@ -386,6 +416,16 @@ void roadDry(inout vec3 alb) {
     alb = pow(alb, vec3(2.2));
     return;
   }
+  if (fl > 15.5) { // ---- a highway (highway.js; 32: up on a deck)
+    alb = pow(highway(x, along, hw, lanes, oneway, am, asia, fl > 31.5, min(vJn.x, vJn.y) < 5.0), vec3(2.2));
+    if (lamps) {
+      // (its lamps stand high and light it from side to side: one pool runs on into the next, near you as well as far off)
+      float dz = along - (k * 32.0 + 16.0);
+      rEmit = alb * vec3(1.0, 0.86, 0.68) * (0.45 + 0.5 * exp(-dz * dz / 110.0)) * uNight * 0.8 * (0.75 + 0.25 * farPools());
+    }
+    rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
+    return;
+  }
   // ---- asphalt: pale grey, patched, with tyre-polished lanes
   // under another road (one merging in, crossing at a shallow angle, the other half of a dual carriageway): how far
   // in from each edge; this road's own paint (lines, crossings, gutter, drains) fades out there
@@ -408,7 +448,7 @@ void roadDry(inout vec3 alb) {
   // oil stains down the middle of each lane, and a round manhole cover now and then
   float lc = (fract((x + hw) / lw) - 0.5) * lw;
   float stopK = 1.0 - smoothstep(3.0, 9.0, abs(min(vJn.x, vJn.y) - 12.0)); // (thickest where they stand at the line)
-  asph *= 1.0 - (0.08 + 0.14 * stopK) * smoothstep(0.55 - 0.15 * stopK, 0.6, vn(vec2(lc * 1.6, along * 0.35))) * (1.0 - smoothstep(0.4, 0.9, abs(lc))) * (1.0 - plain);
+  asph *= 1.0 - (0.08 + 0.14 * stopK) * (1.0 - 0.8 * smoothstep(45.0, 170.0, vDist)) * smoothstep(0.55 - 0.15 * stopK, 0.6, vn(vec2(lc * 1.6, along * 0.35))) * (1.0 - smoothstep(0.4, 0.9, abs(lc))) * (1.0 - plain);
   float mk = floor(along / 23.0), mh = hh(vec2(mk, cls + 3.0));
   if (survey) { vec2 g = floor(vPw.xz / 13.0); float h1 = hh(g + 61.0); if (h1 < 0.4) asph = coverOn(asph, vPw.xz - (g + 0.5 + (vec2(hh(g + 62.0), hh(g + 63.0)) - 0.5) * 0.8) * 13.0, h1 * 50.0, uDetOn.x); }
   else if (mh < 0.45) asph = coverOn(asph, vec2(x - (floor(mh * 7.0) - 3.0) * 0.6, along - (mk * 23.0 + 6.0 + mh * 10.0)), mh * 40.0, (1.0 - plain) * uDetOn.x);
@@ -479,7 +519,11 @@ void roadDry(inout vec3 alb) {
     float side = poles ? 1.0 : (mod(k, 2.0) > 0.5 ? 1.0 : -1.0);
     float lx = -side * (hw + 0.55);
     float dz = along - (k * 32.0 + 16.0);
-    rEmit = alb * vec3(1.0, 0.86, 0.68) * exp(-dz * dz / 50.0 - (x - lx) * (x - lx) / 18.0) * uNight * 0.8 * farPools();
+    // (a highway's lamps stand high and light it from side to side: one pool runs on into the next, no row of spots,
+    // and near you as well as far off)
+    float pool = exp(-dz * dz / 50.0 - (x - lx) * (x - lx) / 18.0);
+    if (cls < 1.5) pool = 0.3 + 0.32 * exp(-dz * dz / 110.0);
+    rEmit = alb * vec3(1.0, 0.86, 0.68) * pool * uNight * 0.8 * (cls < 1.5 ? 0.55 + 0.45 * farPools() : farPools());
   }
   rEmit += alb * (vec3(1.0, 0.82, 0.6) * lampPools() * uNight * 0.9 + screenWash());
 }`;

@@ -96,8 +96,9 @@ export function* cutHalls(g, b, base, halls, mats) {
   const A = Object.entries(cells[0].geometry.attributes).sort(([k]) => (k === 'position' ? -1 : 1)), size = A.reduce((n, [, a]) => n + a.itemSize, 0);
   const P = A[0][1].array, fac = cells[0].geometry.attributes.aFac;
   const corner = (v) => { const o = new Array(size); let n = 0; for (const [, a] of A) for (let k = 0; k < a.itemSize; k++) o[n++] = a.array[v * a.itemSize + k]; return o; };
-  const kept = [], bin = () => ({ p: [], n: [], i: [] }), ceil = bin(), side = bin(), road = bin(), trim = bin(), light = bin();
-  const face = (M, poly, n) => { const s = M.p.length / 3; for (const v of poly) { M.p.push(v[0], v[1], v[2]); M.n.push(...n); } for (let k = 1; k + 1 < poly.length; k++) M.i.push(s, s + k, s + k + 1); };
+  const kept = [], bin = () => ({ p: [], n: [], i: [] }), ceil = bin(), side = bin(), road = bin(), trim = bin(), light = bin(), joint = bin();
+  // (a road's concrete is seen from both sides: turned to its own light, or its walls were lit from behind and came out black)
+  const face = (M, poly, n) => { const s = M.p.length / 3, [p, q, r] = poly; if (M === road || M === trim || M === joint) { const a = q.map((v, k) => v - p[k]), c = r.map((v, k) => v - p[k]); if ((a[1] * c[2] - a[2] * c[1]) * n[0] + (a[2] * c[0] - a[0] * c[2]) * n[1] + (a[0] * c[1] - a[1] * c[0]) * n[2] < 0) poly = [...poly].reverse(); } for (const v of poly) { M.p.push(v[0], v[1], v[2]); M.n.push(...n); } for (let k = 1; k + 1 < poly.length; k++) M.i.push(s, s + k, s + k + 1); };
   let work = 0;
   for (const m of cells) {
     const index = m.geometry.index, I = index.array;
@@ -121,7 +122,13 @@ export function* cutHalls(g, b, base, halls, mats) {
             if (roof && y1 > q.y0 + DOWN + TOP && low < q.y1) {
               let c = v.map((k) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]);
               for (const p of [...q.side, q.top.map((e) => -e)]) { c = split(c, p)[0]; if (!c) break; }
-              if (c) face(halls[q.hi].road ? road : ceil, c.map((e) => [e[0], q.y(e[0], e[2]) + TOP, e[2]]), [0, -1, 0]);
+              let C = c ? [c] : [];
+              // (not across the lanes of another road that passes over this one)
+              if (c && halls[q.hi].road) for (const n2 of N) {
+                const o = B[n2], d = o.hi !== q.hi && halls[o.hi].road ? o.y(c[0][0], c[0][2]) - q.y(c[0][0], c[0][2]) : 0; if (d < 1.5 || d > TOP + 1) continue;
+                C = C.flatMap((e) => { const out = []; let i = e; for (const p of o.side) { const [a, b2] = split(i, p); if (b2) out.push(b2); i = a; if (!i) break; } return out; });
+              }
+              for (const e of C) face(halls[q.hi].road ? road : ceil, e.map((v2) => [v2[0], q.y(v2[0], v2[2]) + TOP, v2[2]]), [0, -1, 0]);
             }
             if (y1 < q.y0 || y0 > q.y1) continue;
             const next = [];
@@ -141,8 +148,12 @@ export function* cutHalls(g, b, base, halls, mats) {
     yield;
   }
   // the side walls, wherever a hall's side runs inside a building and no other hall lies beyond it
-  const over = (x, z, y, not) => { for (const n of near(x - 0.01, x + 0.01, z - 0.01, z + 0.01)) { const q = B[n]; if (q.hi !== not && Math.abs(q.y(x, z) - y) < 3 && q.side.every((p) => val(p, [x, 0, z]) > -0.05)) return true; } return false; };
-  const list = [...bids];
+  const over = (x, z, y, not) => { for (const n of near(x - 0.01, x + 0.01, z - 0.01, z + 0.01)) { const q = B[n]; if (q.hi !== not && Math.abs(q.y(x, z) - y) < (halls[not].road && halls[q.hi].road ? 1.5 : 3) && q.side.every((p) => val(p, [x, 0, z]) > -0.05)) return true; } return false; };
+  // (how high a road's wall may stand there: another road passes over it, its lanes higher up)
+  const under = (x, z, y, not) => { let m = Infinity; for (const n of near(x - 0.01, x + 0.01, z - 0.01, z + 0.01)) { const q = B[n], d = q.y(x, z) - y; if (q.hi !== not && halls[q.hi].road && d >= 1.5 && d < TOP + 1 && q.side.every((p) => val(p, [x, 0, z]) > -0.05)) m = Math.min(m, Math.max(0.3, d - 1.1)); } return m; };
+  // (and how far down: only as deep as its own deck, where it passes over another road's lanes)
+  const foot = (x, z, y, not) => { for (const n of near(x - 0.01, x + 0.01, z - 0.01, z + 0.01)) { const q = B[n], d = y - q.y(x, z); if (q.hi !== not && halls[q.hi].road && d >= 1.5 && d < TOP + 3 && q.side.every((p) => val(p, [x, 0, z]) > -0.05)) return Math.min(DOWN, 0.7); } return DOWN; };
+  const list = [...bids], open = new Map(), done = []; // (open: a road's cut through a building too low to roof it: [e, f, their heights, normal, how high the building stands over it] ... down each side)
   for (const q of B) {
     yield;
     const H = halls[q.hi];
@@ -156,10 +167,30 @@ export function* cutHalls(g, b, base, halls, mats) {
         let top = -Infinity;
         for (const i of mine) if (base[i] + (b.fpMin[i] || 0) < h + 1 && base[i] + b.fpH[i] > h + 0.5 && inRing(b.fpXZ, b.fpOff[i], b.fpOff[i + 1], bx, bz)) top = Math.max(top, base[i] + b.fpH[i]);
         if (top === -Infinity) continue;
+        const room = H.road ? Math.min(...[k / n, (k + 0.5) / n, (k + 1) / n].map((u) => { const p = at(u); return under(p[0], p[1], h, q.hi); })) : Infinity;
+        const deep = H.road ? Math.min(...[k / n, (k + 0.5) / n, (k + 1) / n].map((u) => { const p = at(u); return foot(p[0], p[1], h, q.hi); })) : DOWN;
         const e = at(k / n), f = at((k + 1) / n), he = q.y(...e), hf = q.y(...f); // (along a stair, sloping with it)
-        face(H.road ? road : side, [[e[0], he - DOWN, e[1]], [f[0], hf - DOWN, f[1]], [f[0], Math.min(top, hf + TOP), f[1]], [e[0], Math.min(top, he + TOP), e[1]]], [-na[0] * s, 0, -na[1] * s]);
+        if (H.road && top < h + TOP + 0.4) { const kk = q.hi + ',' + s + (room < TOP ? 'u' : ''), r = open.get(kk), g = [e, f, he, hf, na[0] * s, na[1] * s, top - h, room, deep]; if (r && Math.hypot(r[r.length - 1][1][0] - e[0], r[r.length - 1][1][1] - e[1]) < 0.3) r.push(g); else { const r2 = [g]; open.set(kk, r2); done.push(r2); } continue; }
+        face(H.road ? road : side, [[e[0], he - deep, e[1]], [f[0], hf - deep, f[1]], [f[0], Math.min(top, hf + Math.min(TOP, room)), f[1]], [e[0], Math.min(top, he + Math.min(TOP, room)), e[1]]], [-na[0] * s, 0, -na[1] * s]);
       }
     }
+  }
+  yield;
+  // (a cutting's walls: concrete in panels, a joint between each two, a coping along the top at one height over the road)
+  for (const r of done) {
+    const up = Math.min(TOP, Math.max(...r.map((g) => g[6])) + 0.9, Math.min(...r.map((g) => g[7]))), W = 0.35;
+    let run = 0;
+    r.forEach(([e, f, he, hf, nx, nz,,, deep], i) => {
+      const l = Math.hypot(f[0] - e[0], f[1] - e[1]) || 1, V = (u, o, h) => [e[0] + (f[0] - e[0]) * u + nx * o, he + (hf - he) * u + h, e[1] + (f[1] - e[1]) * u + nz * o];
+      const slab = (M, u0, u1, h0, h1, o) => { const p = [V(u0, o, h0), V(u1, o, h0), V(u1, o, h1), V(u0, o, h1)]; face(M, p, [-nx, 0, -nz]); }; // (its face to the road)
+      slab(trim, 0, 1, -deep, up, 0); face(trim, [V(0, W, -deep), V(1, W, -deep), V(1, W, up), V(0, W, up)], [nx, 0, nz]);
+      slab(trim, 0, 1, up, up + 0.32, -0.14); face(trim, [V(0, W + 0.1, up), V(1, W + 0.1, up), V(1, W + 0.1, up + 0.32), V(0, W + 0.1, up + 0.32)], [nx, 0, nz]);
+      face(trim, [V(0, -0.14, up + 0.32), V(1, -0.14, up + 0.32), V(1, W + 0.1, up + 0.32), V(0, W + 0.1, up + 0.32)], [0, 1, 0]); face(trim, [V(0, -0.14, up), V(1, -0.14, up), V(1, 0, up), V(0, 0, up)], [0, -1, 0]);
+      slab(joint, 0, 1, up - 0.07, up, -0.01); // (the shadow under it)
+      for (let d = Math.ceil(run / 3) * 3; d < run + l; d += 3) { const u = (d - run) / l; slab(joint, u, Math.min(1, u + 0.05 / l), 0.7, up, -0.012); }
+      for (const u of [i ? -1 : 0, i === r.length - 1 ? 1 : -1]) if (u >= 0) for (const [a, b, h0, h1] of [[0, W, -deep, up], [-0.14, W + 0.1, up, up + 0.32]]) face(trim, [V(u, a, h0), V(u, b, h0), V(u, b, h1), V(u, a, h1)], [((u ? 1 : -1) * (f[0] - e[0])) / l, 0, ((u ? 1 : -1) * (f[1] - e[1])) / l]);
+      run += l;
+    });
   }
   yield;
   // a road's tunnel: a concrete frame round each mouth, and two rows of lights along its ceiling
@@ -184,7 +215,7 @@ export function* cutHalls(g, b, base, halls, mats) {
           was[e] = is; last[e] = p;
         });
         if (Math.floor((run + u * l) / 5) !== Math.floor((run + (k - 1) / n * l) / 5)) for (const o of [H.lo * 0.5, H.hi * 0.5]) {
-          const p = [x + nx * o, z + nz * o]; if (roofed(p[0], p[1], y) && roofed(p[0] + ux, p[1] + uz, y) && roofed(p[0] - ux, p[1] - uz, y)) box(light, p, ux, uz, 1, 0.12, y + TOP - 0.09, y + TOP - 0.02);
+          const p = [x + nx * o, z + nz * o]; if (roofed(p[0], p[1], y) && roofed(p[0] + ux, p[1] + uz, y) && roofed(p[0] - ux, p[1] - uz, y) && under(p[0], p[1], y, hi) > TOP) box(light, p, ux, uz, 1, 0.12, y + TOP - 0.09, y + TOP - 0.02);
         }
       }
       run += l;
@@ -195,8 +226,9 @@ export function* cutHalls(g, b, base, halls, mats) {
       if (!B2) continue;
       const dx = B2.p[0] - A.p[0], dz = B2.p[1] - A.p[1], l = Math.hypot(dx, dz) || 1, y = Math.min(A.y, B2.y);
       if (l < (H.hi - H.lo) * 0.7 || Math.abs(dx * A.ux + dz * A.uz) > l * 0.8) continue;
-      box(trim, [(A.p[0] + B2.p[0]) / 2, (A.p[1] + B2.p[1]) / 2], dx / l, dz / l, l / 2 + 0.3, 0.35, y + TOP - 0.05, Math.max(A.y, B2.y) + TOP + 0.75);
-      for (const m of [A, B2]) if (!over(m.p[0] + (m === A ? -dx : dx) / l * 0.5, m.p[1] + (m === A ? -dz : dz) / l * 0.5, m.y, hi)) box(trim, m.p, dx / l, dz / l, 0.3, 0.35, m.y - DOWN, m.y + TOP + 0.1);
+      const lid = [0, 0.25, 0.5, 0.75, 1].some((u) => under(A.p[0] + dx * u, A.p[1] + dz * u, y, hi) < TOP + 1); // (another road's lanes lie there: no beam across them)
+      if (!lid) box(trim, [(A.p[0] + B2.p[0]) / 2, (A.p[1] + B2.p[1]) / 2], dx / l, dz / l, l / 2 + 0.3, 0.35, y + TOP - 0.05, Math.max(A.y, B2.y) + TOP + 0.75);
+      for (const m of [A, B2]) if (!over(m.p[0] + (m === A ? -dx : dx) / l * 0.5, m.p[1] + (m === A ? -dz : dz) / l * 0.5, m.y, hi)) box(trim, m.p, dx / l, dz / l, 0.3, 0.35, m.y - DOWN, m.y + Math.min(TOP + 0.1, under(m.p[0], m.p[1], m.y, hi)));
     }
   });
   yield;
@@ -216,7 +248,7 @@ export function* cutHalls(g, b, base, halls, mats) {
     geo.setIndex(idx);
     add(geo, mats.wall);
   }
-  for (const [M, mat] of [[ceil, mats.ceil], [side, mats.side], [road, mats.road], [trim, mats.trim], [light, mats.light]]) {
+  for (const [M, mat] of [[ceil, mats.ceil], [side, mats.side], [road, mats.road], [trim, mats.trim], [light, mats.light], [joint, mats.joint]]) {
     if (!M.i.length) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(M.p, 3));

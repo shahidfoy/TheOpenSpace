@@ -6,6 +6,51 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-27
+
+### Changed
+
+- New York: the Trans-Manhattan Expressway runs in its cut between 178th and 179th Streets, as the real one does, and
+  goes on through its tunnel under the bus station to the George Washington Bridge. The avenues cross over it level with
+  the street, and the four Bridge Apartments stand over it on their platforms: it was up on columns, and ran into them.
+- Los Angeles: the Hollywood Freeway runs in its cut through downtown, from Grand Avenue to Alameda Street, as the real one
+  does: planted banks, then concrete walls, a sunken garden by Broadway, and the streets level over it on their bridges.
+  Cars used to be stopped by the bridge at Grand Avenue.
+- New York: west of the bus station the expressway has its separate carriageways, with walls and lamps between them, and
+  the bus ramps pass level overhead. Its signs, and the windows of the Bridge Apartments, light up at night only.
+- Highways all over the Earth are built like real ones: smooth joins, hatching where roads part, barriers, lamps and proper
+  tunnel mouths. Far fewer walls and painted lines stand inside another road.
+- Tokyo: Ohashi Junction has its real ring building, with the park on its roof. The ramps end at closed tunnel mouths.
+- Shibuya's expressway is rebuilt: one smooth road from wall to wall, with no gaps, floating walls or pinched median. Its
+  slip road has a proper merge lane, hatching and crash drums. It has steel joints, parapet rails, matching sound walls,
+  kilometre plates, signs and emergency phones, and at night its lamps light the road and walls.
+- Railways cross streets on proper bridges with room for traffic, and all tracks of a line run at one height. Under the
+  streets that bridge them they run in cuttings, with fences, planted sides and station stairs.
+- Street bridges are one level deck with pavements and railings. Gorin-bashi and Jingu-bashi in Harajuku follow the real
+  ones.
+- Level crossings work: barriers, lamps and bell, with cars and people waiting for the train.
+
+### Fixed
+
+- At night the lamps in both cuts light the road and the walls beside it, where it was nearly black. In New York the ground
+  between the lanes is one even surface, and in Los Angeles the bridges' kerbs line up with their streets.
+- A ramp by Amsterdam Avenue in New York no longer has a step across it, and traffic no longer hops there.
+- Los Angeles: the exit to Los Angeles Street is a road of its own, with its lanes and edge lines, hatching and sand barrels
+  where it parts from the freeway. It used to lie buried under a bare floor. The wall beside it runs in one smooth line up
+  to the bridge, and lamps hang under the wide bridges. The other ramps in both cuts are built the same way.
+- New York: where the expressway meets the George Washington Bridge, the ground between the ramps is planted and wooded down
+  to the river, the two loops have paved yards, and lamps stand along the raised ramps, there and by the Harlem River. The
+  exit to 178th Street goes under the bridge's lower lanes, where it stuck in their side, and the ramps south of the bridge no
+  longer have a step across them.
+- Asphalt no longer looks like camouflage from the air, and highways are lit evenly at night instead of in spots.
+- Cars can no longer drive through the median of Shibuya's expressway, no walls stick into the road by its tunnel, and the
+  hole in the street under it is closed.
+- Station platforms no longer lie across streets, and cars no longer stop on level crossings. Trains brake if one does.
+- People stay on the pavements, on bridges too, and cross only at crossings.
+- Traffic no longer queues where slip roads end, and cars in a cut no longer jump up onto the bridges above it.
+- Slip roads round New York, Los Angeles, Osaka and Tokyo: far more of them can be driven from end to end. They no longer
+  dive to the street, squeeze to less than a lane, or end in a wall or railing, and cars keep to their lanes on them.
+
 ## [0.32.1] - 2026-12-27
 
 ### Added
@@ -1105,7 +1150,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.1...v0.33.0
 [0.32.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.30.0...v0.31.0
