@@ -1415,7 +1415,7 @@ export class Railways {
   update(dt, info, camPos) {
     if (this.job && this.job.t.mesh !== this.job.g) this.job = null; // (its tile was rebuilt or dropped)
     // (with nothing to spare in a frame, the tracks and the streets are built in turn)
-    if (this.job && (this.layer.room || !this.layer.building || (this.tick = !this.tick))) this.runJob(4);
+    if (this.job && (this.layer.room || this.first || !this.layer.building || (this.tick = !this.tick))) this.runJob(Math.max(4, this.layer.least || 0));
     if (!this.job && this.queue?.length) {
       this.queue = this.queue.filter(([t, g]) => t.mesh === g); // (rebuilt or dropped since)
       let bi = -1, bd = Infinity;

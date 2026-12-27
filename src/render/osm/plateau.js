@@ -1166,9 +1166,10 @@ export class Plateau {
     for (const c of z.chunks || []) c.cols = null;
   }
   // does a box (degrees) reach a lined-up zone or its blend? (a terrain tile there takes the zone's ground)
-  overlaps(T) {
+  // (coming: of those still on their way, or not lined up with the ground yet)
+  overlaps(T, coming = false) {
     for (const z of this.zones) {
-      if (z.off == null) continue;
+      if (coming ? z.away || z.off != null || (z.state !== 'loading' && z.state !== 'ready') : z.off == null) continue;
       const pad = MAX_BAND / 111195, cl = Math.cos(z.Z.lat * D2R);
       if (T.e > z.B.w - pad / cl && T.w < z.B.e + pad / cl && T.n > z.B.s - pad && T.s < z.B.n + pad) return true;
     }
