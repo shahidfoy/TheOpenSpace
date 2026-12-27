@@ -215,7 +215,7 @@ export class Highways {
       // (the two in one point: the side it lies on a little further along)
       if (Math.abs(t) < 0.4) for (const s of [6, -6, 12, -12]) { const v = d + s > 0 && d + s < o.total ? this.across(o, d + s).get(q) : null; if (v && Math.abs(v[1]) > Math.abs(t) + 0.2) { t = Math.sign(v[1]) * Math.max(0.01, Math.abs(t)); break; } }
       const sd = t >= 0 ? 1 : -1, less = q.st ? !!o.link : o.link !== q.link ? o.link > q.link : o.cls !== q.cls ? o.cls > q.cls : false, more = q.st ? !o.link : o.link !== q.link ? o.link < q.link : o.cls !== q.cls ? o.cls < q.cls : false;
-      const near = sd * t - wq, mine = sd > 0 ? E.hi : -E.lo; // (that road's nearer edge, and ours on that side)
+      const mine = sd > 0 ? E.hi : -E.lo; let near = sd * t - wq; // (that road's nearer edge, and ours on that side)
       // (beside one another at different heights, but not one over the other: they can't share the ground. Each keeps to
       // its side, with its own wall, and stays a lane wide, its line inside it)
       if (off > SAME) {
@@ -234,6 +234,9 @@ export class Highways {
       if (less && q.st && off > 0.1 && near < 1.8) { apart.push([sd, near - 0.2, 0, 0]); continue; }
       const dy = this.rise(q, dq) - h, meet = (f) => { if (sd > 0) { E.db = dy * f; E.qb = [q, dq, f]; } else { E.da = dy * f; E.qa = [q, dq, f]; } };
       if (less) {
+        // (where that road has itself given up width on our side, to one that lies over it: from its edge as it is. Cut off
+        // at its full width, the strip between the two was nobody's: a hole to the ground, 4 m wide)
+        if (!q.st) { const Q = this.edges(q, dq), f = c * sd > 0, e = f ? -Q.lo : Q.hi; if (!(f ? Q.a : Q.b) && Q.hi - Q.lo > 0.3) near = Math.max(near, sd * t - e / Math.abs(c)); }
         if (sd > 0) { const v = Math.max(near, -E.w); if (v < top) { top = v; topD = dy; topQ = [q, dq, 1]; } } else { const v = Math.min(-near, E.w); if (v > bot) { bot = v; botD = dy; botQ = [q, dq, 1]; } }
         if (near < mine - 0.02) {
           meet(1);

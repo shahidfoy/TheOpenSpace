@@ -125,7 +125,7 @@ export class RoadCuts {
           L.riseY[i] += y - Y[i]; Y[i] = y; if (!W[i]) W[i] = 1e-6;
         }
       }
-      laid.push([P, m, Y, W, O]);
+      laid.push([P, m, Y, W, O, L]);
       if (!any) continue;
       for (let v = L.v0, j = 0; v < (L.v1 ?? L.v0); v++) {
         if ((++work & 511) === 0) yield;
@@ -170,12 +170,58 @@ export class RoadCuts {
       // (on a bridge of its own the pavement is that bridge's: build)
       pos[v * 3 + 1] = lifted(s, c, gnd(x, z)) + LIFT - drop - (K.decks && rd.kind?.[v] === 3 && inCut(K, s, c) && deckAt(K, s, c)?.p ? 0.45 : 0);
     }
+    yield;
+    this.follow(t, rd, pos, S, laid);
     return () => {
       for (const [v, h] of feet) {
         const [s, c] = T.at(pos[v * 3], pos[v * 3 + 2]), base = inCut(K, s, c, 1) ? covered(K, s, c) && h > this.top(K, s, c) - 1.5 ? this.top(K, s, c) : this.bed(K, s, c) : gnd(pos[v * 3], pos[v * 3 + 2]);
         pos[v * 3 + 1] = Math.min(h - 0.05, base - 0.15);
       }
     };
+  }
+
+  // A slip road that lies level on a road of the plan's goes with it, and eases back to its own height along its way.
+  // (Left where it was, one beside the cutting's west end lay 4 m over the highway it had joined, with no surface of
+  // its own there: a hole, and cars fell through)
+  follow(t, rd, pos, S, laid) {
+    const set = laid.filter(([, m, Y, W, O]) => { for (let i = 0; i < m; i++) if (W[i] > 0.3 && Math.abs(Y[i] - O[i]) > 0.3) return true; return false; });
+    if (!set.length) return;
+    const X = [], key = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2), at = new Map(), D = [], cap = [], E = [];
+    const node = (x, z, y) => { const k = key(x, z), l = at.get(k) || []; let v = l.find((q) => Math.abs(q[1] - y) < 0.8)?.[0]; if (v == null) { v = D.length; D.push(0); cap.push(1e6); l.push([v, y]); at.set(k, l); } return v; };
+    const own = new Map(laid.map((q) => [q[5], q]));
+    for (const L of rd.lines) {
+      if (L.dead || !/^(motorway|trunk)/.test(L.cls) || !L.riseY) continue;
+      const P = L.pts, m = P.length / 2, q = own.get(L), ids = new Int32Array(m);
+      for (let i = 0; i < m; i++) ids[i] = node(P[i * 2], P[i * 2 + 1], q ? q[4][i] : this.layer.ground(t.x, t.y, P[i * 2] / S, P[i * 2 + 1] / S) + L.riseY[i]);
+      // (the plan's own, the highways themselves, what is down on the street and what goes on into the next tile stay)
+      if (!L.link) { for (const v of ids) cap[v] = 0; continue; }
+      for (let i = 0; i < m; i++) { const x = P[i * 2], z = P[i * 2 + 1]; if (L.riseY[i] < 0.2 || q?.[3][i] > 1e-3 || x < 2 || z < 2 || x > S - 2 || z > S - 2) cap[ids[i]] = 0; }
+      for (let i = 1; i < m; i++) if (ids[i] !== ids[i - 1]) E.push([ids[i - 1], ids[i], Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1])]);
+      X.push([L, ids, m, q]);
+    }
+    const seed = new Map();
+    for (const [L, ids, m, q] of X) for (let i = 0; i < m; i++) {
+      if (!L.edge || L.edge[i * 2] - L.edge[i * 2 + 1] > 1.2) continue; // (it has lanes of its own there)
+      const x = L.pts[i * 2], z = L.pts[i * 2 + 1], y = q ? q[4][i] : this.layer.ground(t.x, t.y, x / S, z / S) + L.riseY[i];
+      let bd = 1e9, d = 0;
+      for (const [P, n, Y, W, O, U] of set) if (U !== L) for (let k = 0; k + 1 < n; k++) {
+        const ax = P[k * 2], az = P[k * 2 + 1], ex = P[k * 2 + 2] - ax, ez = P[k * 2 + 3] - az, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))), g = Math.hypot(ax + ex * u - x, az + ez * u - z);
+        if (g > U.hw + L.hw * 0.6 || g >= bd || Math.abs(O[k] + (O[k + 1] - O[k]) * u - y) > 1.6) continue;
+        bd = g; d = Y[k] - O[k] + (Y[k + 1] - O[k + 1] - Y[k] + O[k]) * u;
+      }
+      if (Math.abs(d) > 0.3 && cap[ids[i]]) seed.set(ids[i], d);
+    }
+    if (!seed.size) return;
+    for (let it = 0, more = true; more && it < 200; it++) { more = false; for (const [a, b, l] of E) { if (cap[a] + 0.12 * l < cap[b] - 1e-3) { cap[b] = cap[a] + 0.12 * l; more = true; } if (cap[b] + 0.12 * l < cap[a] - 1e-3) { cap[a] = cap[b] + 0.12 * l; more = true; } } E.reverse(); }
+    for (const [v, d] of seed) D[v] = d;
+    for (let it = 0, more = true; more && it < 200; it++) { more = false; for (const [p, q, l] of E) for (const [a, b] of [[p, q], [q, p]]) { const d = Math.sign(D[a]) * Math.max(0, Math.abs(D[a]) - 0.06 * l); if (!seed.has(b) && Math.abs(d) > Math.abs(D[b]) + 1e-3) { D[b] = d; more = true; } } E.reverse(); }
+    const of = new Map();
+    for (const [L, ids, m] of X) {
+      const d = Float32Array.from(ids, (v, i) => Math.max(Math.min(0, 0.02 - L.riseY[i]), Math.sign(D[v]) * Math.min(Math.abs(D[v]), cap[v])));
+      if (!d.some((v) => Math.abs(v) > 0.05)) continue;
+      of.set(L, d); for (let i = 0; i < m; i++) L.riseY[i] += d[i];
+    }
+    if (of.size) { this.layer.shiftRoads(rd, pos, of); this.layer.meetSeams(t, rd, pos, S); }
   }
 
   // the lamps on a junction's raised ramps among those near you (earthView.lampLights)
