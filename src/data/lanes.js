@@ -4,13 +4,16 @@
 //   lanes   one carriageway's
 //   at      [lat, lon] on each of its ways, away from others: what passes within 2.5 m of one is meant
 //   main    these are mapped as slip roads, but are the road itself
+//   lands   it comes down to the street at an end, as steep as a slip road
 //   nudge   [lat, lon, m to the east, m over which it fades out either way]: its line is drawn too close to the next one there
 //           for both to have their lanes
 // (lane counts: OpenStreetMap contributors, ODbL)
 export const LANES = [
   // The Shin-Midosuji (Route 423) in Umeda, Osaka: raised, two lanes each way south of the ramps at Tsurunocho
   { lanes: 2, cls: 'trunk', at: [[34.7087, 135.500523], [34.709056, 135.500512], [34.710236, 135.500337], [34.711433, 135.500146], [34.708173, 135.500601], [34.707406, 135.500606], [34.706244, 135.50074], [34.70568, 135.501111], [34.705071, 135.501546], [34.703933, 135.50174]] },
-  { lanes: 2, cls: 'trunk', main: true, at: [[34.708152, 135.500515], [34.707399, 135.500507], [34.7067, 135.500511], [34.705597, 135.501063], [34.70485, 135.501524], [34.703808, 135.501661], [34.698801, 135.501965], [34.702525, 135.501826], [34.698082, 135.502684]], nudge: [[34.70235, 135.50187, -1.3, 110], [34.70136, 135.50192, -1.3, 110]] },
+  { lanes: 2, cls: 'trunk', main: true, at: [[34.708152, 135.500515], [34.707399, 135.500507], [34.7067, 135.500511], [34.705597, 135.501063], [34.70485, 135.501524], [34.703808, 135.501661]] },
+  // (its way in from the Sonezaki side)
+  { lanes: 2, cls: 'trunk', main: true, lands: true, at: [[34.698801, 135.501965], [34.702525, 135.501826], [34.698082, 135.502684]], nudge: [[34.70235, 135.50187, -1.3, 110], [34.70136, 135.50192, -1.3, 110]] },
 ];
 const D2R = Math.PI / 180, N = 2 ** 14;
 const merc = (la, lo) => [((lo + 180) / 360) * N, (0.5 - Math.log(Math.tan(Math.PI / 4 + (la * D2R) / 2)) / (2 * Math.PI)) * N];

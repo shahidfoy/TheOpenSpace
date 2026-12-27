@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Osaka, Umeda: the raised Shin-Midosuji has its real two lanes each way, the exit there drops off to the left and passes
+  under the road it leaves, and its flyover at Sonezaki goes over the others. They used to weave through each other's lanes
+- A slip road mapped a level above or below the road it leaves now crosses over or under it, anywhere
+- Columns under a low bridge no longer stick up into its lanes, where a car ran into them
+
 ## [0.33.0] - 2026-12-27
 
 ### Changed

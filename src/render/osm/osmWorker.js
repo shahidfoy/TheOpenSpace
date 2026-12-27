@@ -1093,7 +1093,7 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
     const bridge = p.brunnel === 'bridge';
     geom.forEach((line, li) => {
       if (line.length < 2) return;
-      const o = { fi, li, bridge, rail: spec[1] === 1, own: spec[1] === 1 && isRail(p), layer: Math.max(1, p.layer || 1), cls: spec[2], ramp: !!p.ramp, one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * rampK(p), room: (spec[3] ?? spec[0]) * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
+      const o = { fi, li, bridge, rail: spec[1] === 1, own: spec[1] === 1 && isRail(p), layer: Math.max(1, p.layer || 1), cls: spec[2], ramp: !!(p.ramp || p.lands), way: !p.ramp, one: Math.sign(p.oneway || 0), W: bridge ? CLEAR + LAYER_UP * (Math.min(3, Math.max(1, p.layer || 0)) - 1) + SLAB : 0, hw: spec[0] * rampK(p), room: (spec[3] ?? spec[0]) * (p.ramp ? 0.75 : 1), x: [], z: [], d: [], keys: [], out: [] };
       for (let i = 0; i < line.length; i++) {
         const q = line[i], x = q.x * k, z = q.y * k;
         o.d.push(i ? o.d[i - 1] + Math.hypot(x - o.x[i - 1], z - o.z[i - 1]) : 0);
@@ -1325,7 +1325,7 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
     let l = 0, r = 0;
     for (let j = 0; j < o.p.length; j++) {
       const [x, z, tx, tz] = spot(o, j); let b = 12, side = 0;
-      beside(x, z, (q, s, u, d, raw) => { if (q.bridge && main(q) && !q.ramp && (q.layer - o.layer) * way > 0 && d < b && raw > -0.05 && raw < 1.05 && Math.abs((s[2] * tx + s[3] * tz) / s[6]) > 0.8) { b = d; side = Math.sign((s[0] + s[2] * u - x) * tz - (s[1] + s[3] * u - z) * tx) * d; } });
+      beside(x, z, (q, s, u, d, raw) => { if (q.bridge && main(q) && q.way && (q.layer - o.layer) * way > 0 && d < b && raw > -0.05 && raw < 1.05 && Math.abs((s[2] * tx + s[3] * tz) / s[6]) > 0.8) { b = d; side = Math.sign((s[0] + s[2] * u - x) * tz - (s[1] + s[3] * u - z) * tx) * d; } });
       if (side > 2.5) r++; else if (side < -2.5) l++;
     }
     if (l && r) set.add(o);
@@ -1841,7 +1841,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     }
     // (a main road whose lanes are known: data/lanes.js)
     const facts = laneFacts && spec[1] === 0 && spec[2] <= 1 ? geom.map((l) => laneFacts.find(p.class, p.ramp, l, EXT, k)) : null;
-    if (facts?.some((v) => v)) geom.forEach((l, i) => feats.push([facts[i] ? { ...p, known: facts[i].lanes, ramp: facts[i].main ? 0 : p.ramp } : p, spec, [laneFacts.move(facts[i], l, EXT, k)]]));
+    if (facts?.some((v) => v)) geom.forEach((l, i) => feats.push([facts[i] ? { ...p, known: facts[i].lanes, lands: facts[i].lands, ramp: facts[i].main ? 0 : p.ramp } : p, spec, [laneFacts.move(facts[i], l, EXT, k)]]));
     else feats.push([p, spec, geom]);
     if (spec[1] !== 0) continue;
     for (const line of geom) line.forEach((q, i) => { const kk = key(q.x, q.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); });
