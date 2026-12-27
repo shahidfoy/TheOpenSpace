@@ -64,7 +64,7 @@ const POST = { 0: [0.2, 3.5], 1: [0.24, 3], 2: [0.12, 7], 3: [0.19, 10], 5: [0.5
   36: [0.55, 1.95], 38: [0.26, 1.3], 44: [0.26, 0.5], 46: [0.08, 0.85], 48: [0.17, 0.8] }; // (+ the second machine, post boxes, tall pots, kerb posts, ashtrays)
 // how tall the street's tall things are, and how far they reach out from where they stand (m), by item type (streetProps.js
 // ITEM): trees, conifers, lamps, poles, signals, signposts, the park's and wood's trees
-const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10, 1], 4: [1.6, 0.8], 14: [6.5, 1], 15: [6.5, 1], 31: [3.4, 0.5], 49: [13, 3.6], 50: [14, 3.6], 51: [14, 2.6], 52: [1.8, 1] };
+const TALL = { 0: [11, 3.2], 1: [13, 2.4], 2: [9, 1.2], 3: [10.7, 1], 4: [1.6, 0.8], 14: [6.5, 1], 15: [6.5, 1], 31: [3.4, 0.5], 49: [13, 3.6], 50: [14, 3.6], 51: [14, 2.6], 52: [1.8, 1] };
 const Z = 14, N = 2 ** Z;
 const UM = 64; // the city mask's cells per tile side (osmWorker.js urbanMask)
 const CM = 128; // and the ground cover's (coverMask)
@@ -216,6 +216,21 @@ function near(t, x, z, r) {
     if (l) for (const e of l) if (e.n !== n) { e.n = n; found.push(e.b); }
   }
   return found;
+}
+
+// A line's points that were put in for its width only (mid: highway.js smooth) have no say in its height. Left in where the
+// heights are eased from point to point they drew it to and fro, and a step grew where one deck goes over into the next
+// firm: the others, or null if there are none of those; spread: what goes for the others, over all of them
+const firm = (L) => (L.mid ? (L.firm ||= Array.from(L.mid.keys()).filter((i) => !L.mid[i])) : null);
+function spread(L, d) {
+  const I = firm(L), P = L.pts;
+  if (!I) return d;
+  const out = new Float32Array(L.mid.length);
+  for (let q = 0; q < I.length; q++) {
+    out[I[q]] = d[q];
+    if (q) for (let i = I[q - 1] + 1, a = I[q - 1], b = I[q], l = Math.hypot(P[b * 2] - P[a * 2], P[b * 2 + 1] - P[a * 2 + 1]) || 1; i < b; i++) out[i] = d[q - 1] + ((d[q] - d[q - 1]) * Math.hypot(P[i * 2] - P[a * 2], P[i * 2 + 1] - P[a * 2 + 1])) / l;
+  }
+  return out;
 }
 
 export class OsmLayer {
@@ -1088,12 +1103,13 @@ export class OsmLayer {
     const zoned = tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (lx, lz) => { const la = latOfRow(t.y + lz / S), lo = lonOfCol(t.x + lx / S); return !!this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo); } : () => false;
     for (const q of list) {
       const pier = q < 0, i = pier ? -1 - q : q, lx = pier ? piers[i] : items[i + 1], lz = pier ? piers[i + 1] : items[i + 2];
-      if (pier && (t.data.rd.lines[piers[i + 3]]?.riseY?.[piers[i + 4]] || 0) < 4) continue; // a bridge kept low: no room under it, no column
+      const up = pier ? t.data.rd.lines[piers[i + 3]]?.riseY?.[piers[i + 4]] || 0 : 0;
+      if (pier && up < 4) continue; // a bridge kept low: no room under it, no column
       if (zoned(lx, lz)) continue;
       const x = lx * c + lz * sn + ox, z = -lx * sn + lz * c + oz, y = this.ground(t.x, t.y, lx / S, lz / S);
       if (pier) { // a column under an elevated deck: solid up to the slab
         const r = piers[i + 2];
-        out.push({ kind: 'post', poly: new Float32Array([x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r]), min: new THREE.Vector3(x - r * 1.5, y - 1, z - r * 1.5), max: new THREE.Vector3(x + r * 1.5, y + 4.2, z + r * 1.5), t });
+        out.push({ kind: 'post', poly: new Float32Array([x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r]), min: new THREE.Vector3(x - r * 1.5, y - 1, z - r * 1.5), max: new THREE.Vector3(x + r * 1.5, y + Math.min(4.2, up - 0.6), z + r * 1.5), t }); // (never up into the lanes)
         continue;
       }
       const spec = POST[items[i]], r = spec[0] * (items[i] <= 1 ? Math.min(1.6, Math.max(0.7, items[i + 4])) : 1), poly = new Float32Array(16);
@@ -1279,7 +1295,9 @@ export class OsmLayer {
     const env = { S, urban: t.data.urban, water: t.data.water, open: t.data.open, density: q === 'ultra' ? 1 : q === 'high' ? 0.7 : q === 'medium' || q === 'mobile' ? 0.4 : 0.25,
       color: (x, z) => this.view.groundColor(latOfRow(t.y + z / S), lonOfCol(t.x + x / S)) };
     this.props.quality ||= () => this.view.app?.quality || 'ultra';
-    const props = yield* this.props.build(rd, b, t.base, (x, z) => this.cuts.soil(t, S, x, z) ?? this.ground(t.x, t.y, x / S, z / S), t.data.region || {}, env);
+    const soil = (x, z) => this.cuts.soil(t, S, x, z) ?? this.ground(t.x, t.y, x / S, z / S);
+    if (rd) yield* this.clearWires(rd, soil);
+    const props = yield* this.props.build(rd, b, t.base, soil, t.data.region || {}, env);
     yield;
     if (tileInZone(t.x, t.y) || this.cuts.of(t, S)) yield* this.cutProps(t, props, S);
     props.traverse((o) => { if (o.userData.sign) this.signMats.add(o.material); });
@@ -1523,18 +1541,55 @@ export class OsmLayer {
       for (let i = 0; i + 1 < P.length / 2; i++) {
         const h = Math.max(L.riseY[i], L.riseY[i + 1]);
         if (h < 0.4) continue;
-        const s = [P[i * 2], P[i * 2 + 1], P[i * 2 + 2] - P[i * 2], P[i * 2 + 3] - P[i * 2 + 1], L.hw, Math.min(L.riseY[i], L.riseY[i + 1]), L.edge ? Math.max(L.edge[i * 2], L.edge[i * 2 + 2]) : 0, L.edge ? Math.min(L.edge[i * 2 + 1], L.edge[i * 2 + 3]) : 0], w = Math.max(L.hw, s[6], -s[7]) + 5;
+        const s = [P[i * 2], P[i * 2 + 1], P[i * 2 + 2] - P[i * 2], P[i * 2 + 3] - P[i * 2 + 1], L.hw, Math.min(L.riseY[i], L.riseY[i + 1]), L.edge ? Math.max(L.edge[i * 2], L.edge[i * 2 + 2]) : 0, L.edge ? Math.min(L.edge[i * 2 + 1], L.edge[i * 2 + 3]) : 0, L.riseY[i], L.riseY[i + 1]], w = Math.max(L.hw, s[6], -s[7]) + 5;
         for (let cx = Math.floor((Math.min(s[0], s[0] + s[2]) - w) / C); cx <= Math.floor((Math.max(s[0], s[0] + s[2]) + w) / C); cx++) for (let cz = Math.floor((Math.min(s[1], s[1] + s[3]) - w) / C); cz <= Math.floor((Math.max(s[1], s[1] + s[3]) + w) / C); cz++) { const k = cx * 4096 + cz, l = segs.get(k); if (l) l.push(s); else segs.set(k, [s]); }
       }
     }
+    rd.decks = segs;
     if (!segs.size) return;
     const out = [];
     for (let i = 0; i + 5 < src.length; i += 6) {
       const x = src[i + 1], z = src[i + 2], [H, r] = TALL[src[i]] || [2.4, 0.4];
-      const under = (segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, hw, h, hi, lo]) => { if (h > H) return false; const l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + r) ** 2) return true; const o = ((z - az) * ex - (x - ax) * ez) / Math.sqrt(l2); return hi > lo && u > 0 && u < 1 && o < hi + r && o > lo - r; }); // (hi, lo: with the painted wedge where two part, which a street lamp grew up through)
-      if (!under) for (let k = 0; k < 6; k++) out.push(src[i + k]);
+      const under = (x, z, r) => (segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []).some(([ax, az, ex, ez, hw, h, hi, lo]) => { if (h > H) return false; const l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); if ((ax + ex * u - x) ** 2 + (az + ez * u - z) ** 2 < (hw + r) ** 2) return true; const o = ((z - az) * ex - (x - ax) * ez) / Math.sqrt(l2); return hi > lo && u > 0 && u < 1 && o < hi + r && o > lo - r; }); // (hi, lo: with the painted wedge where two part, which a street lamp grew up through)
+      // (a signal's arm reaches out over the lanes from a kerb beside them)
+      const arm = src[i] === 14 ? 1.6 : src[i] === 15 ? -1.6 : 0, ax = Math.cos(src[i + 3]) * arm, az = -Math.sin(src[i + 3]) * arm;
+      if (!under(x, z, r) && !(arm && (under(x + ax, z + az, 0.3) || under(x + ax * 2, z + az * 2, 0.3)))) for (let k = 0; k < 6; k++) out.push(src[i + k]);
     }
     rd.items = Float32Array.from(out);
+  }
+  // Nor does a wire hang across a raised road, or in the room of the cars on it: any that does, anywhere between its two
+  // ends, is left out whole, and so is one whose pole isn't there
+  *clearWires(rd, soil) {
+    const src = (rd.hung ||= [rd.wires, rd.spans]), [W, H] = src;
+    if (!W?.length && !H?.length) return;
+    const segs = rd.decks || new Map(), C = 40, poles = new Set(), key = (x, z) => Math.round(x * 10) * 65536 + Math.round(z * 10);
+    for (let i = 0; i + 5 < rd.items.length; i += 6) if (rd.items[i] === 3) poles.add(key(rd.items[i + 1], rd.items[i + 2]));
+    // (lo, hi: the lowest and highest of its cables at each end; sag: how far the lowest hangs down between)
+    const meets = (x0, z0, x1, z1, lo0, hi0, lo1, hi1, sag) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 1.5)); let g0 = null, g1 = 0;
+      for (let k = 0; k <= n; k++) {
+        const u = k / n, x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * u;
+        for (const [ax, az, ex, ez, hw, , hi, lo, ra, rb] of segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || []) {
+          const l2 = ex * ex + ez * ez || 1, v = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)), o = ((z - az) * ex - (x - ax) * ez) / Math.sqrt(l2);
+          if ((ax + ex * v - x) ** 2 + (az + ez * v - z) ** 2 > (hw + 1) ** 2 && !(hi > lo && v > 0 && v < 1 && o < hi + 1 && o > lo - 1)) continue;
+          if (g0 === null) { g0 = soil(x0, z0); g1 = soil(x1, z1); }
+          const g = g0 + (g1 - g0) * u, deck = soil(x, z) + ra + (rb - ra) * v;
+          if (g + lo0 + (lo1 - lo0) * u - sag * 4 * u * (1 - u) < deck + 5 && g + hi0 + (hi1 - hi0) * u > deck - 1.5) return true;
+        }
+      }
+      return false;
+    };
+    const w = [], h = [];
+    for (let i = 0; i + 3 < W.length; i += 4) {
+      if (i % 256 === 252) yield;
+      if (poles.has(key(W[i], W[i + 1])) && poles.has(key(W[i + 2], W[i + 3])) && !meets(W[i], W[i + 1], W[i + 2], W[i + 3], 6.15, 9.7, 6.15, 9.7, 0.85)) w.push(W[i], W[i + 1], W[i + 2], W[i + 3]);
+    }
+    for (let i = 0; i + 5 < H.length; i += 6) {
+      if (i % 384 === 378) yield;
+      if (i < rd.poled && !poles.has(key(H[i], H[i + 2]))) continue;
+      if (!meets(H[i], H[i + 2], H[i + 3], H[i + 5], H[i + 1], H[i + 1], H[i + 4], H[i + 4], 0.25 + 0.035 * Math.hypot(H[i + 3] - H[i], H[i + 5] - H[i + 2]))) for (let k = 0; k < 6; k++) h.push(H[i + k]);
+    }
+    rd.wires = Float32Array.from(w); rd.spans = Float32Array.from(h);
   }
   // A raised road that runs on into the next tile. Each tile works its bridges' heights out from its own piece of the
   // map, and where a ramp starts just over the edge the two came out metres apart: a wall across the road. The tile
@@ -1810,24 +1865,37 @@ export class OsmLayer {
       }
     }
   }
+  // (a road's deck runs straight between its own points, over uneven ground too: so do those put in between, see firm)
+  straighten(t, rd, pos, S) {
+    const of = new Map();
+    for (const L of rd.lines) {
+      if (!L.mid || !L.riseY) continue;
+      const P = L.pts, y = Array.from(L.riseY, (r, i) => r + this.ground(t.x, t.y, P[i * 2] / S, P[i * 2 + 1] / S)), to = spread(L, firm(L).map((i) => y[i])), d = Float32Array.from(y, (v, i) => (L.mid[i] ? to[i] - v : 0));
+      if (!d.some((v) => Math.abs(v) > 0.005)) continue;
+      for (let i = 0; i < d.length; i++) L.riseY[i] += d[i];
+      of.set(L, d);
+    }
+    if (of.size) this.shiftRoads(rd, pos, of);
+  }
   // Raised roads hold an even grade of their own: over falling ground (a river's bluff, a valley's side) the deck rode
   // down with it at 1 in 3. It leaves the ground instead, as a viaduct does, and comes down as steeply as its kind of
   // road may. Only ever lifted; where it lands on a street it stays on it, and what passes over it is lifted with it
   *evenGrade(t, rd, pos, S) { // (in steps: see runBuild)
     const X = rd.lines.filter((L) => L.riseY && !/rail|transit|path|track/.test(L.cls) && L.pts.length > 3);
     if (!X.length) return;
-    const Y = [], fix = [], at = new Map(), node = new Map(), E = [];
+    const Y = [], fix = [], at = new Map(), node = new Map(), line = new Map(), E = [];
     let work = 0;
     for (const L of X) {
       if ((++work & 31) === 0) yield;
-      const P = L.pts, m = P.length / 2, ids = new Int32Array(m), y = L.deckY = new Float32Array(m), s = L.along = new Float32Array(m);
+      const I = firm(L), P = I ? I.flatMap((i) => [L.pts[i * 2], L.pts[i * 2 + 1]]) : L.pts, R = I ? I.map((i) => L.riseY[i]) : L.riseY, m = P.length / 2, ids = new Int32Array(m), y = new Float32Array(m), s = L.along = new Float32Array(m);
+      line.set(L, P);
       for (let i = 0; i < m; i++) {
         if (i) s[i] = s[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]);
-        y[i] = this.ground(t.x, t.y, P[i * 2] / S, P[i * 2 + 1] / S) + L.riseY[i];
+        y[i] = this.ground(t.x, t.y, P[i * 2] / S, P[i * 2 + 1] / S) + R[i];
         const k = Math.round(P[i * 2] * 2) + ',' + Math.round(P[i * 2 + 1] * 2), l = at.get(k) || [];
         let v = l.find((q) => Math.abs(Y[q] - y[i]) < 0.8);
         if (v == null) { v = Y.length; Y.push(y[i]); fix.push(0); l.push(v); at.set(k, l); }
-        if (L.riseY[i] < 0.3) fix[v] = 1;
+        if (R[i] < 0.3) fix[v] = 1;
         ids[i] = v;
       }
       node.set(L, ids);
@@ -1835,7 +1903,7 @@ export class OsmLayer {
       for (let i = 1; i < m; i++) if (ids[i] !== ids[i - 1]) E.push([ids[i - 1], ids[i], Math.max(0.3, s[i] - s[i - 1]) * g]);
     }
     const J = rd.seams || [];
-    if (!E.some(([a, b, h]) => Math.abs(Y[a] - Y[b]) > h * 1.15 + 0.1)) { for (const L of X) L.deckY = L.along = null; return; } // (level enough as it is)
+    if (!E.some(([a, b, h]) => Math.abs(Y[a] - Y[b]) > h * 1.15 + 0.1)) { for (const L of X) L.along = null; return; } // (level enough as it is)
     yield;
     const A = Float64Array.from(Y), top = Float64Array.from(Y, (y, v) => (fix[v] ? y : 1e6));
     for (let it = 0, more = true; more && it < 80; it++) { more = false; for (const [a, b, h] of E) { if (top[a] + h * 1.4 < top[b] - 1e-3) { top[b] = top[a] + h * 1.4; more = true; } if (top[b] + h * 1.4 < top[a] - 1e-3) { top[a] = top[b] + h * 1.4; more = true; } } E.reverse(); }
@@ -1850,9 +1918,9 @@ export class OsmLayer {
       if (!Q[j + 4]) { if (Math.abs(room) < 1.5) even.push([a, b]); }
       else if (room > 1) ties.push([a, b, Math.min(room, 6.2)]);
     }
-    for (const L of X) for (const i of [0, L.riseY.length - 1]) { if ((++work & 7) === 0) yield; for (const M of X) { // (a slip road's end on a road with no point of its own there)
+    for (const L of X) for (const i of [0, node.get(L).length - 1]) { if ((++work & 7) === 0) yield; for (const M of X) { // (a slip road's end on a road with no point of its own there)
       if (M === L) continue;
-      const P = M.pts, x = L.pts[i * 2], z = L.pts[i * 2 + 1], v = node.get(L)[i];
+      const P = line.get(M), x = line.get(L)[i * 2], z = line.get(L)[i * 2 + 1], v = node.get(L)[i];
       if (node.get(M).includes(v)) continue;
       for (let j = 0; j + 3 < P.length; j += 2) {
         const ex = P[j + 2] - P[j], ez = P[j + 3] - P[j + 1], u = ((x - P[j]) * ex + (z - P[j + 1]) * ez) / (ex * ex + ez * ez || 1);
@@ -1866,8 +1934,8 @@ export class OsmLayer {
     const joined = [];
     for (let j = 0; j + 5 < J.length; j += 6) {
       const U = rd.lines[J[j]], W = rd.lines[J[j + 3]];
-      if (!node.has(U) || !node.has(W)) continue;
-      const y = this.seamLevel(rd, pos, J, j), v = node.get(U)[J[j + 1]];
+      if (!node.has(U) || !node.has(W) || U.mid?.[J[j + 1]]) continue;
+      const y = this.seamLevel(rd, pos, J, j), v = node.get(U)[U.mid ? firm(U).indexOf(J[j + 1]) : J[j + 1]];
       if (y != null) joined.push([[v, v, 0], seg(W, J[j + 4]), Math.max(-1.5, Math.min(1.5, y - pos[J[j + 2] * 3 + 1]))]);
     }
     // (what passes under another road rises only as far as that one can make way for it)
@@ -1908,9 +1976,9 @@ export class OsmLayer {
     }
     const of = new Map();
     for (const L of X) {
-      const d = Float32Array.from(node.get(L), (v) => A[v] - Y[v]);
+      const d = spread(L, Float32Array.from(node.get(L), (v) => A[v] - Y[v]));
       if (d.some((v) => v > 0.05)) { of.set(L, d); for (let i = 0; i < d.length; i++) L.riseY[i] += d[i]; }
-      L.deckY = L.along = null;
+      L.along = null;
     }
     if (of.size) this.shiftRoads(rd, pos, of);
   }
@@ -1928,6 +1996,7 @@ export class OsmLayer {
       if (!L.riseY || /rail|transit|path|track/.test(L.cls)) continue;
       const P = L.pts, m = P.length / 2, ids = new Int32Array(m);
       for (let i = 0; i < m; i++) {
+        if (L.mid?.[i]) { ids[i] = -1; continue; }
         const y = L.riseY[i], r = L.rise ? L.rise[i] : 0, k = Math.round(P[i * 2] * 2) + ',' + Math.round(P[i * 2 + 1] * 2), l = at.get(k) || [];
         let v = l.find((q) => Math.abs(V[q].r - r) < 0.35 && Math.abs(V[q].lo - y) < 6);
         if (v == null) { v = V.length; V.push({ r, lo: y, hi: y, fix: 0, e: [] }); l.push(v); at.set(k, l); }
@@ -1939,26 +2008,25 @@ export class OsmLayer {
     }
     for (const q of V) { q.y = q.fix ? q.lo : (q.lo + q.hi) / 2; off ||= q.hi - q.lo > 0.15; }
     if (!off) return;
+    const between = (L, I, d) => { let i = 1; while (i < I.length - 1 && (L.cum[i] < d || I[i] < 0)) i++; let h = i - 1; while (I[h] < 0) h--; return [h, i]; }; // (the points of its own either side of a place along it)
     const own = (L, i) => V[node.get(L)[i]].y - L.riseY[i]; // (what its point is moved by if the shared one stays)
     for (const [L, ids] of node) {
       const P = L.pts;
-      for (let i = 1; i < ids.length; i++) if (ids[i - 1] !== ids[i]) { const w = 1 / Math.max(1, Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1])), c = own(L, i - 1) - own(L, i); V[ids[i]].e.push(ids[i - 1], w, c); V[ids[i - 1]].e.push(ids[i], w, -c); }
+      for (let i = 1, j = 0; i < ids.length; i++) if (ids[i] >= 0) { if (ids[j] !== ids[i]) { const w = 1 / Math.max(1, Math.hypot(P[i * 2] - P[j * 2], P[i * 2 + 1] - P[j * 2 + 1])), c = own(L, j) - own(L, i); V[ids[i]].e.push(ids[j], w, c); V[ids[j]].e.push(ids[i], w, -c); } j = i; }
     }
     for (const [j, o] of need) {
       const U = rd.lines[J[j]], W = rd.lines[J[j + 3]], A = node.get(U), B = node.get(W);
-      if (!A || !B || !W.cum) continue;
-      let i = 1; while (i < B.length - 1 && W.cum[i] < J[j + 4]) i++;
-      const a = A[J[j + 1]], u = Math.max(0, Math.min(1, (J[j + 4] - W.cum[i - 1]) / Math.max(1e-3, W.cum[i] - W.cum[i - 1])));
-      if (a !== B[i - 1] && a !== B[i]) C.push([a, B[i - 1], B[i], u, o + own(W, i - 1) * (1 - u) + own(W, i) * u - own(U, J[j + 1])]);
+      if (!A || !B || !W.cum || A[J[j + 1]] < 0) continue;
+      const a = A[J[j + 1]], [h, i] = between(W, B, J[j + 4]), u = Math.max(0, Math.min(1, (J[j + 4] - W.cum[h]) / Math.max(1e-3, W.cum[i] - W.cum[h])));
+      if (a !== B[h] && a !== B[i]) C.push([a, B[h], B[i], u, o + own(W, h) * (1 - u) + own(W, i) * u - own(U, J[j + 1])]);
     }
     // (what passes over what keeps its room)
     const over = [], Q = rd.pairs || [], spot = (L, d) => {
       const I = node.get(L); if (!I) return null;
       const P = L.pts, m = I.length;
       if (!L.cum) { L.cum = new Float32Array(m); for (let i = 1; i < m; i++) L.cum[i] = L.cum[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]); }
-      let i = 1; while (i < m - 1 && L.cum[i] < d) i++;
-      const u = Math.max(0, Math.min(1, (d - L.cum[i - 1]) / Math.max(1e-3, L.cum[i] - L.cum[i - 1]))), g = (k) => this.ground(t.x, t.y, P[k * 2] / S, P[k * 2 + 1] / S) + L.riseY[k];
-      return { a: I[i - 1], b: I[i], u, y: g(i - 1) * (1 - u) + g(i) * u, o: own(L, i - 1) * (1 - u) + own(L, i) * u };
+      const [h, i] = between(L, I, d), u = Math.max(0, Math.min(1, (d - L.cum[h]) / Math.max(1e-3, L.cum[i] - L.cum[h]))), g = (k) => this.ground(t.x, t.y, P[k * 2] / S, P[k * 2 + 1] / S) + L.riseY[k];
+      return { a: I[h], b: I[i], u, y: g(h) * (1 - u) + g(i) * u, o: own(L, h) * (1 - u) + own(L, i) * u };
     };
     for (let j = 0; j + 4 < Q.length; j += 5) {
       if (!Q[j + 4]) continue;
@@ -1987,7 +2055,7 @@ export class OsmLayer {
     }
     yield;
     const of = new Map();
-    for (const [L, ids] of node) { const d = Float32Array.from(ids, (v, i) => D[v] + own(L, i)); if (d.some((v) => Math.abs(v) > 0.03)) of.set(L, d); }
+    for (const [L, ids] of node) { let d = Float32Array.from(ids, (v, i) => (v < 0 ? 0 : D[v] + own(L, i))); if (L.mid) d = spread(L, d.filter((_, i) => !L.mid[i])); if (d.some((v) => Math.abs(v) > 0.03)) of.set(L, d); }
     for (const [L, d] of of) for (let i = 0; i < d.length; i++) L.riseY[i] += d[i];
     if (of.size) this.shiftRoads(rd, pos, of);
   }
@@ -2373,6 +2441,7 @@ export class OsmLayer {
         if (H?.[3]) pos[i * 3 + 1] = Math.max(pos[i * 3 + 1], H[0] + ROAD_LIFT - drop);
       }
       yield;
+      this.straighten(t, rd, pos, S);
       yield* this.evenGrade(t, rd, pos, S);
       yield* this.joinRoads(t, rd, pos, S);
       yield;

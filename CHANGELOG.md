@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.37.3] - 2026-12-27
+
+### Fixed
+- Osaka, Umeda: the raised Shin-Midosuji has its real two lanes each way, the exit there drops off to the left and passes
+  under the road it leaves, and its flyover at Sonezaki goes over the others. They used to weave through each other's lanes
+- A slip road mapped a level above or below the road it leaves now crosses over or under it, wherever it has room to climb
+- Columns under a low bridge no longer stick up into its lanes, where a car ran into them
+- Osaka, north of there: the wall between the two directions no longer breaks off and starts again a lane further over. The
+  southbound side has its two lanes and, from Toyosaki on, the exit's own lane beside them
+- Where a highway gets narrower or wider, its wall runs over in a taper instead of jumping sideways (a few tight spots are left)
+- Cars on the street at the foot of a trunk road's ramp no longer drop off its side: it starts to climb once it is clear of them
+- No power line, pole, lamp or traffic signal stands in or hangs across a raised road any more, ramps included
+
 ## [0.37.2] - 2026-12-27
 
 ### Fixed
@@ -1227,7 +1240,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.3...HEAD
+[0.37.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.2...v0.37.3
 [0.37.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.1...v0.37.2
 [0.37.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.36.0...v0.37.0

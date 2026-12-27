@@ -10,7 +10,7 @@
 // The rule asks only what lies at that spot, so the tiles either side of an edge come to the same answer. The lines
 // themselves stay where they were: traffic, the way-finding and the heights go by them.
 // Also here: the ends where a road runs on into a tunnel the city doesn't have (mouths).
-const C = 32, GORE = 2.4, TAPER = 14, LANE = 3.4, SAME = 0.6, UNDER = 1.8, STOREY = 4.2, COS = 0.6;
+const C = 32, GORE = 2.4, TAPER = 14, LANE = 3.4, SAME = 0.6, UNDER = 1.8, STOREY = 4.2, OVER = 3.3, COS = 0.6;
 
 export class Highways {
   // feats: [properties, spec, geometry]; k: metres a tile unit; EL: the raised roads' heights (elevate), or null; half(p):
@@ -25,7 +25,7 @@ export class Highways {
         if (line.length < 2) return;
         const id = fi + ':' + li, n = line.length, x = [], z = [], d = [];
         for (let i = 0; i < n; i++) { x.push(line[i].x * k); z.push(line[i].y * k); d.push(i ? d[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]) : 0); }
-        const o = { id, x, z, d, n, total: d[n - 1], link: p.ramp ? 1 : 0, cls: spec[2], st: spec[2] > 1, one: Math.sign(p.oneway || 0), hw: spec[0] * share(p), f: EL?.prof.get(id)?.f || null, h0: 0, h1: 0, seen: 0, end: [null, null], memo: new Map() };
+        const o = { id, x, z, d, n, total: d[n - 1], link: p.ramp ? 1 : 0, cls: spec[2], st: spec[2] > 1, one: Math.sign(p.oneway || 0), hw: spec[0] * share(p), f: EL?.prof.get(id)?.f || null, h0: 0, h1: 0, seen: 0, end: [null, null], memo: new Map(), hops: !!EL?.hops.has(id) };
         if (o.total < 0.5) return;
         if (!o.st) { this.L.push(o); this.by.set(id, o); }
         for (const e of [0, 1]) { const i = e ? n - 1 : 0, kk = Math.round(line[i].x) + ',' + Math.round(line[i].y), a = ends.get(kk); if (a) a.push([o, e]); else ends.set(kk, [[o, e]]); }
@@ -42,7 +42,10 @@ export class Highways {
       const u = this.leave(a), v = this.leave(b);
       if (u[0] * v[0] + u[1] * v[1] > -0.8) continue;
       (a[0].next ||= new Set()).add(b[0]);
-      if (A.length === 2 && a[0].link === b[0].link && a[0].st === b[0].st) a[0].end[a[1]] = (a[0].hw + b[0].hw) / 2;
+      // (also where a slip road leaves or joins right there: the wide piece ended as a step in the wall, across a lane. Not
+      // two streets: those are drawn as wide as they are, and the slip road that starts on them would lie short of their edge)
+      const like = (q) => q[0].link === a[0].link && q[0].st === a[0].st;
+      if (like(b) && (A.length === 2 || (!a[0].st && A.filter(like).length === 2))) a[0].end[a[1]] = (a[0].hw + b[0].hw) / 2;
       // (they look across at the joint the same way, or a neighbour lay at two distances and two heights there: a step across the road)
       if (A.length === 2 && !a[0].st && !b[0].st && a[1] !== b[1]) { const e = a[1] ? a : b, f = a[1] ? b : a, g = this.tan(...e), h = this.tan(...f), x = g[0] + h[0], z = g[1] + h[1], l = Math.hypot(x, z) || 1; (a[0].tie ||= [])[a[1]] = [x / l, z / l]; }
     }
@@ -220,8 +223,8 @@ export class Highways {
     if (!me || Math.abs(this.rise(o, me[2]) - h) > SAME) return 0;
     const a = Math.abs(me[1]) - this.half(o, me[2]) / Math.abs(me[3]);
     if (a > 3.6 && !wall) return 0;
-    // (wall: the way they go is not the same, and the wall between them stands on o's side of the line)
-    if (wall) { const w = this.half(q, d); return q.one && o.one && q.one * o.one * me[3] < 0 ? 0.5 * Math.max(0, Math.min(1, (w - a) / 1.5, a + 0.8)) : 0; }
+    // (wall: the way they go is not the same, and the wall between them stands on o's side of the line. One of known width (data/lanes.js) has its shoulder to give)
+    if (wall) { const w = this.half(q, d); return q.one && o.one && q.one * o.one * me[3] < 0 ? (o.hw < 4.2 ? 0.9 : 0.5) * Math.max(0, Math.min(1, (w - a) / 1.5, a + 0.8)) : 0; }
     for (const [g, t, dg, c] of A.values()) if (g !== o && !g.st && t * me[1] < 0 && (q.link !== g.link ? q.link > g.link : q.cls > g.cls) && Math.abs(this.rise(g, dg) - h) < SAME) {
       const b = Math.abs(t) - this.half(g, dg) / Math.abs(c); // (by degrees, as its line comes out of either)
       give = Math.max(give, Math.min(0.9, Math.max(0, 3.6 - a - b) / 2) * Math.max(0, Math.min(1, a + 0.8, b + 0.8)));
@@ -250,6 +253,9 @@ export class Highways {
       // (beside one another at different heights, but not one over the other: they can't share the ground. Each keeps to
       // its side, with its own wall, and stays a lane wide, its line inside it)
       if (off > SAME) {
+        // (a slip road that hops over or dives under (elevate): one over the middle of the other, with room for a car between, on its way from one side of it to the other: it
+        // passes over, each as wide as it is. Not one that comes out from under it along its edge)
+        if (off > OVER && (o.hops || q.hops) && Math.abs(t) < 3.5) { const A = this.across(o, Math.max(0, d - 30)).get(q), B = this.across(o, Math.min(o.total, d + 30)).get(q); if (A && B && A[1] * B[1] < 0) continue; }
         // (no room for a lane beside a greater road that lies a little higher or lower: that one gives up some of its
         // width there, down to two narrow lanes, and the lane is laid to the far side of its own line, which stays in it)
         const by = Math.max(0, Math.min(1, STOREY + 1.6 - off)), low = Math.min(1, (off - SAME) / 0.5), wide = less ? wq : E.w, at = !q.st && !o.st && (less || more) && sd * t > 0.6 ? wide - Math.max(0, wide - Math.max(6.4 - wide, sd * t - ((more ? this.between(q, dq, o) : this.between(o, d, q)) ? 1.8 : 1.2))) * by * low : wide;
@@ -297,8 +303,9 @@ export class Highways {
         continue;
       }
       // (beside its like at another height, and lying open to a greater road on its other side: just its half. Kept a lane
-      // wide there too, the two stood with their walls in one another's lane)
-      const u = like && (sd > 0 ? E.a : E.b) === 1 && (sd > 0 ? E.qa : E.qb)?.[2] === 1 ? Math.min(mine, Math.max(v, -back)) : Math.min(mine, Math.max(v, 4.4 - back, 1.8)); if (sd > 0) E.hi = u; else E.lo = -u;
+      // wide there too, the two stood with their walls in one another's lane. And with its own whole width on the
+      // other side it gives up a little more on this one: its like may have a third road beyond it)
+      const u = like && (sd > 0 ? E.a : E.b) === 1 && (sd > 0 ? E.qa : E.qb)?.[2] === 1 ? Math.min(mine, Math.max(v, -back)) : Math.min(mine, Math.max(v, 4.4 - back, like && back > 3.4 ? 1.3 : 1.8)); if (sd > 0) E.hi = u; else E.lo = -u;
     }
     if (!o.link) for (const [q, t, dq, c] of this.across(o, d).values()) if (q.link && !q.st && !o.next?.has(q) && Math.abs(t) > 1) { const v = Math.max(this.spare(q, dq, o), this.spare(q, dq, o, true)); if (v > 0.01) yields.push([t > 0 ? 1 : -1, E.w - v]); }
     // (where a service road on a bridge runs into its end, it is as wide as it can be: between the two was a hole)
@@ -391,7 +398,42 @@ export class Highways {
     const add = [];
     for (let i = 1; i < out.length; i++) for (const s of [0, 1]) if (!!out[i][2][s] !== !!out[i - 1][2][s] && (out[i][4][s] || out[i - 1][4][s])) add.push(out[i][0] + (out[i][2][s] ? 4 : -4));
     for (const d of add) { const i = out.findIndex((v) => v[0] > d); if (i > 0 && d - out[i - 1][0] > 0.5 && out[i][0] - d > 0.5) out.splice(i, 0, at(d)); }
+    this.smooth(o, out, at);
     return (o.prof = out);
+  }
+  // A WALL RUNS ON. Where something begins or ends beside a road (another deck, a pier's room) its edge came in by metres
+  // from one look to the next, and the wall broke off there and went on a lane further in. The wide side comes in to it
+  // by degrees instead, a metre in ten, or as gently as the piece has room for
+  // (the points it takes for that, marked mid, have no say in the road's height: osmLayer.js)
+  smooth(o, out, at) {
+    const jumps = [];
+    for (const s of [0, 1]) {
+      const v = (q) => (s ? -q[1].lo : q[1].hi), own = (q) => q[2][s] && !(s ? q[1].a : q[1].b);
+      for (let i = 1; i < out.length; i++) {
+        const A = out[i - 1], B = out[i], e = v(B) - v(A), l = B[0] - A[0];
+        if (!own(A) || !own(B) || Math.abs(e) < 0.4 || l > Math.abs(e) * 3) continue;
+        const w = e > 0 ? 1 : -1, d = e > 0 ? A[0] : B[0], room = e > 0 ? o.total - d : d, low = v(e > 0 ? A : B), r = Math.min(low < 2.2 ? 3 : 10, (room - 0.5) / Math.abs(e)); // (short where the wall comes close to the line cars go by)
+        if (r > 1.5) jumps.push([s, w, d, low, r, Math.abs(e)]);
+      }
+    }
+    for (const [, w, d, , r, e] of jumps) for (const f of [0.25, 0.5, 0.75, 1]) {
+      const u = d + w * r * e * f, i = out.findIndex((q) => q[0] > u);
+      if (i > 0 && u - out[i - 1][0] > 0.6 && out[i][0] - u > 0.6) { const q = at(u), n = out[i - 1]; q[2] = n[2].slice(); q[3] = n[3].slice(); q[4] = n[4].slice(); q.mid = true; out.splice(i, 0, q); }
+    }
+    for (const [s, w, d, low, r0] of jumps) {
+      const on = []; let r = r0;
+      for (let i = w > 0 ? 0 : out.length - 1; i >= 0 && i < out.length; i += w) {
+        const q = out[i], u = (q[0] - d) * w, was = s ? -q[1].lo : q[1].hi;
+        if (u <= 0.01) continue;
+        if (!q[2][s] || (s ? q[1].a : q[1].b) || was <= low + u / r0) break;
+        on.push([i, u, was]);
+        if ((w > 0 ? i === out.length - 1 : !i)) r = Math.min(r, u / (was - low)); // (it is as wide as the next piece where it ends)
+      }
+      if (r > 1) for (const [i, u] of on) {
+        const q = out[i], E = q[1], m = low + u / r;
+        if (m < (s ? -E.lo : E.hi) && m + (s ? E.hi : -E.lo) >= 4.4) q[1] = s ? { ...E, lo: -m } : { ...E, hi: m }; // (never less than a lane and its shoulders)
+      }
+    }
   }
   // where a slip road leaves a main road: [main road, m along it, the side it goes off to (+: right of the way), slip road]
   exits() {
