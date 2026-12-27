@@ -218,6 +218,21 @@ function near(t, x, z, r) {
   return found;
 }
 
+// A line's points that were put in for its width only (mid: highway.js smooth) have no say in its height. Left in where the
+// heights are eased from point to point they drew it to and fro, and a step grew where one deck goes over into the next
+// firm: the others, or null if there are none of those; spread: what goes for the others, over all of them
+const firm = (L) => (L.mid ? (L.firm ||= Array.from(L.mid.keys()).filter((i) => !L.mid[i])) : null);
+function spread(L, d) {
+  const I = firm(L), P = L.pts;
+  if (!I) return d;
+  const out = new Float32Array(L.mid.length);
+  for (let q = 0; q < I.length; q++) {
+    out[I[q]] = d[q];
+    if (q) for (let i = I[q - 1] + 1, a = I[q - 1], b = I[q], l = Math.hypot(P[b * 2] - P[a * 2], P[b * 2 + 1] - P[a * 2 + 1]) || 1; i < b; i++) out[i] = d[q - 1] + ((d[q] - d[q - 1]) * Math.hypot(P[i * 2] - P[a * 2], P[i * 2 + 1] - P[a * 2 + 1])) / l;
+  }
+  return out;
+}
+
 export class OsmLayer {
   // view: the EarthView; geo.project(lat, lon, out) → scene {x, z}; view.groundHeight(lat, lon)
   constructor(view, geo) {
@@ -1850,24 +1865,37 @@ export class OsmLayer {
       }
     }
   }
+  // (a road's deck runs straight between its own points, over uneven ground too: so do those put in between, see firm)
+  straighten(t, rd, pos, S) {
+    const of = new Map();
+    for (const L of rd.lines) {
+      if (!L.mid || !L.riseY) continue;
+      const P = L.pts, y = Array.from(L.riseY, (r, i) => r + this.ground(t.x, t.y, P[i * 2] / S, P[i * 2 + 1] / S)), to = spread(L, firm(L).map((i) => y[i])), d = Float32Array.from(y, (v, i) => (L.mid[i] ? to[i] - v : 0));
+      if (!d.some((v) => Math.abs(v) > 0.005)) continue;
+      for (let i = 0; i < d.length; i++) L.riseY[i] += d[i];
+      of.set(L, d);
+    }
+    if (of.size) this.shiftRoads(rd, pos, of);
+  }
   // Raised roads hold an even grade of their own: over falling ground (a river's bluff, a valley's side) the deck rode
   // down with it at 1 in 3. It leaves the ground instead, as a viaduct does, and comes down as steeply as its kind of
   // road may. Only ever lifted; where it lands on a street it stays on it, and what passes over it is lifted with it
   *evenGrade(t, rd, pos, S) { // (in steps: see runBuild)
     const X = rd.lines.filter((L) => L.riseY && !/rail|transit|path|track/.test(L.cls) && L.pts.length > 3);
     if (!X.length) return;
-    const Y = [], fix = [], at = new Map(), node = new Map(), E = [];
+    const Y = [], fix = [], at = new Map(), node = new Map(), line = new Map(), E = [];
     let work = 0;
     for (const L of X) {
       if ((++work & 31) === 0) yield;
-      const P = L.pts, m = P.length / 2, ids = new Int32Array(m), y = L.deckY = new Float32Array(m), s = L.along = new Float32Array(m);
+      const I = firm(L), P = I ? I.flatMap((i) => [L.pts[i * 2], L.pts[i * 2 + 1]]) : L.pts, R = I ? I.map((i) => L.riseY[i]) : L.riseY, m = P.length / 2, ids = new Int32Array(m), y = new Float32Array(m), s = L.along = new Float32Array(m);
+      line.set(L, P);
       for (let i = 0; i < m; i++) {
         if (i) s[i] = s[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]);
-        y[i] = this.ground(t.x, t.y, P[i * 2] / S, P[i * 2 + 1] / S) + L.riseY[i];
+        y[i] = this.ground(t.x, t.y, P[i * 2] / S, P[i * 2 + 1] / S) + R[i];
         const k = Math.round(P[i * 2] * 2) + ',' + Math.round(P[i * 2 + 1] * 2), l = at.get(k) || [];
         let v = l.find((q) => Math.abs(Y[q] - y[i]) < 0.8);
         if (v == null) { v = Y.length; Y.push(y[i]); fix.push(0); l.push(v); at.set(k, l); }
-        if (L.riseY[i] < 0.3) fix[v] = 1;
+        if (R[i] < 0.3) fix[v] = 1;
         ids[i] = v;
       }
       node.set(L, ids);
@@ -1875,7 +1903,7 @@ export class OsmLayer {
       for (let i = 1; i < m; i++) if (ids[i] !== ids[i - 1]) E.push([ids[i - 1], ids[i], Math.max(0.3, s[i] - s[i - 1]) * g]);
     }
     const J = rd.seams || [];
-    if (!E.some(([a, b, h]) => Math.abs(Y[a] - Y[b]) > h * 1.15 + 0.1)) { for (const L of X) L.deckY = L.along = null; return; } // (level enough as it is)
+    if (!E.some(([a, b, h]) => Math.abs(Y[a] - Y[b]) > h * 1.15 + 0.1)) { for (const L of X) L.along = null; return; } // (level enough as it is)
     yield;
     const A = Float64Array.from(Y), top = Float64Array.from(Y, (y, v) => (fix[v] ? y : 1e6));
     for (let it = 0, more = true; more && it < 80; it++) { more = false; for (const [a, b, h] of E) { if (top[a] + h * 1.4 < top[b] - 1e-3) { top[b] = top[a] + h * 1.4; more = true; } if (top[b] + h * 1.4 < top[a] - 1e-3) { top[a] = top[b] + h * 1.4; more = true; } } E.reverse(); }
@@ -1890,9 +1918,9 @@ export class OsmLayer {
       if (!Q[j + 4]) { if (Math.abs(room) < 1.5) even.push([a, b]); }
       else if (room > 1) ties.push([a, b, Math.min(room, 6.2)]);
     }
-    for (const L of X) for (const i of [0, L.riseY.length - 1]) { if ((++work & 7) === 0) yield; for (const M of X) { // (a slip road's end on a road with no point of its own there)
+    for (const L of X) for (const i of [0, node.get(L).length - 1]) { if ((++work & 7) === 0) yield; for (const M of X) { // (a slip road's end on a road with no point of its own there)
       if (M === L) continue;
-      const P = M.pts, x = L.pts[i * 2], z = L.pts[i * 2 + 1], v = node.get(L)[i];
+      const P = line.get(M), x = line.get(L)[i * 2], z = line.get(L)[i * 2 + 1], v = node.get(L)[i];
       if (node.get(M).includes(v)) continue;
       for (let j = 0; j + 3 < P.length; j += 2) {
         const ex = P[j + 2] - P[j], ez = P[j + 3] - P[j + 1], u = ((x - P[j]) * ex + (z - P[j + 1]) * ez) / (ex * ex + ez * ez || 1);
@@ -1906,8 +1934,8 @@ export class OsmLayer {
     const joined = [];
     for (let j = 0; j + 5 < J.length; j += 6) {
       const U = rd.lines[J[j]], W = rd.lines[J[j + 3]];
-      if (!node.has(U) || !node.has(W)) continue;
-      const y = this.seamLevel(rd, pos, J, j), v = node.get(U)[J[j + 1]];
+      if (!node.has(U) || !node.has(W) || U.mid?.[J[j + 1]]) continue;
+      const y = this.seamLevel(rd, pos, J, j), v = node.get(U)[U.mid ? firm(U).indexOf(J[j + 1]) : J[j + 1]];
       if (y != null) joined.push([[v, v, 0], seg(W, J[j + 4]), Math.max(-1.5, Math.min(1.5, y - pos[J[j + 2] * 3 + 1]))]);
     }
     // (what passes under another road rises only as far as that one can make way for it)
@@ -1948,9 +1976,9 @@ export class OsmLayer {
     }
     const of = new Map();
     for (const L of X) {
-      const d = Float32Array.from(node.get(L), (v) => A[v] - Y[v]);
+      const d = spread(L, Float32Array.from(node.get(L), (v) => A[v] - Y[v]));
       if (d.some((v) => v > 0.05)) { of.set(L, d); for (let i = 0; i < d.length; i++) L.riseY[i] += d[i]; }
-      L.deckY = L.along = null;
+      L.along = null;
     }
     if (of.size) this.shiftRoads(rd, pos, of);
   }
@@ -1968,6 +1996,7 @@ export class OsmLayer {
       if (!L.riseY || /rail|transit|path|track/.test(L.cls)) continue;
       const P = L.pts, m = P.length / 2, ids = new Int32Array(m);
       for (let i = 0; i < m; i++) {
+        if (L.mid?.[i]) { ids[i] = -1; continue; }
         const y = L.riseY[i], r = L.rise ? L.rise[i] : 0, k = Math.round(P[i * 2] * 2) + ',' + Math.round(P[i * 2 + 1] * 2), l = at.get(k) || [];
         let v = l.find((q) => Math.abs(V[q].r - r) < 0.35 && Math.abs(V[q].lo - y) < 6);
         if (v == null) { v = V.length; V.push({ r, lo: y, hi: y, fix: 0, e: [] }); l.push(v); at.set(k, l); }
@@ -1979,26 +2008,25 @@ export class OsmLayer {
     }
     for (const q of V) { q.y = q.fix ? q.lo : (q.lo + q.hi) / 2; off ||= q.hi - q.lo > 0.15; }
     if (!off) return;
+    const between = (L, I, d) => { let i = 1; while (i < I.length - 1 && (L.cum[i] < d || I[i] < 0)) i++; let h = i - 1; while (I[h] < 0) h--; return [h, i]; }; // (the points of its own either side of a place along it)
     const own = (L, i) => V[node.get(L)[i]].y - L.riseY[i]; // (what its point is moved by if the shared one stays)
     for (const [L, ids] of node) {
       const P = L.pts;
-      for (let i = 1; i < ids.length; i++) if (ids[i - 1] !== ids[i]) { const w = 1 / Math.max(1, Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1])), c = own(L, i - 1) - own(L, i); V[ids[i]].e.push(ids[i - 1], w, c); V[ids[i - 1]].e.push(ids[i], w, -c); }
+      for (let i = 1, j = 0; i < ids.length; i++) if (ids[i] >= 0) { if (ids[j] !== ids[i]) { const w = 1 / Math.max(1, Math.hypot(P[i * 2] - P[j * 2], P[i * 2 + 1] - P[j * 2 + 1])), c = own(L, j) - own(L, i); V[ids[i]].e.push(ids[j], w, c); V[ids[j]].e.push(ids[i], w, -c); } j = i; }
     }
     for (const [j, o] of need) {
       const U = rd.lines[J[j]], W = rd.lines[J[j + 3]], A = node.get(U), B = node.get(W);
-      if (!A || !B || !W.cum) continue;
-      let i = 1; while (i < B.length - 1 && W.cum[i] < J[j + 4]) i++;
-      const a = A[J[j + 1]], u = Math.max(0, Math.min(1, (J[j + 4] - W.cum[i - 1]) / Math.max(1e-3, W.cum[i] - W.cum[i - 1])));
-      if (a !== B[i - 1] && a !== B[i]) C.push([a, B[i - 1], B[i], u, o + own(W, i - 1) * (1 - u) + own(W, i) * u - own(U, J[j + 1])]);
+      if (!A || !B || !W.cum || A[J[j + 1]] < 0) continue;
+      const a = A[J[j + 1]], [h, i] = between(W, B, J[j + 4]), u = Math.max(0, Math.min(1, (J[j + 4] - W.cum[h]) / Math.max(1e-3, W.cum[i] - W.cum[h])));
+      if (a !== B[h] && a !== B[i]) C.push([a, B[h], B[i], u, o + own(W, h) * (1 - u) + own(W, i) * u - own(U, J[j + 1])]);
     }
     // (what passes over what keeps its room)
     const over = [], Q = rd.pairs || [], spot = (L, d) => {
       const I = node.get(L); if (!I) return null;
       const P = L.pts, m = I.length;
       if (!L.cum) { L.cum = new Float32Array(m); for (let i = 1; i < m; i++) L.cum[i] = L.cum[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]); }
-      let i = 1; while (i < m - 1 && L.cum[i] < d) i++;
-      const u = Math.max(0, Math.min(1, (d - L.cum[i - 1]) / Math.max(1e-3, L.cum[i] - L.cum[i - 1]))), g = (k) => this.ground(t.x, t.y, P[k * 2] / S, P[k * 2 + 1] / S) + L.riseY[k];
-      return { a: I[i - 1], b: I[i], u, y: g(i - 1) * (1 - u) + g(i) * u, o: own(L, i - 1) * (1 - u) + own(L, i) * u };
+      const [h, i] = between(L, I, d), u = Math.max(0, Math.min(1, (d - L.cum[h]) / Math.max(1e-3, L.cum[i] - L.cum[h]))), g = (k) => this.ground(t.x, t.y, P[k * 2] / S, P[k * 2 + 1] / S) + L.riseY[k];
+      return { a: I[h], b: I[i], u, y: g(h) * (1 - u) + g(i) * u, o: own(L, h) * (1 - u) + own(L, i) * u };
     };
     for (let j = 0; j + 4 < Q.length; j += 5) {
       if (!Q[j + 4]) continue;
@@ -2027,7 +2055,7 @@ export class OsmLayer {
     }
     yield;
     const of = new Map();
-    for (const [L, ids] of node) { const d = Float32Array.from(ids, (v, i) => D[v] + own(L, i)); if (d.some((v) => Math.abs(v) > 0.03)) of.set(L, d); }
+    for (const [L, ids] of node) { let d = Float32Array.from(ids, (v, i) => (v < 0 ? 0 : D[v] + own(L, i))); if (L.mid) d = spread(L, d.filter((_, i) => !L.mid[i])); if (d.some((v) => Math.abs(v) > 0.03)) of.set(L, d); }
     for (const [L, d] of of) for (let i = 0; i < d.length; i++) L.riseY[i] += d[i];
     if (of.size) this.shiftRoads(rd, pos, of);
   }
@@ -2413,6 +2441,7 @@ export class OsmLayer {
         if (H?.[3]) pos[i * 3 + 1] = Math.max(pos[i * 3 + 1], H[0] + ROAD_LIFT - drop);
       }
       yield;
+      this.straighten(t, rd, pos, S);
       yield* this.evenGrade(t, rd, pos, S);
       yield* this.joinRoads(t, rd, pos, S);
       yield;

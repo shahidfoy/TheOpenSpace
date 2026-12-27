@@ -42,9 +42,10 @@ export class Highways {
       const u = this.leave(a), v = this.leave(b);
       if (u[0] * v[0] + u[1] * v[1] > -0.8) continue;
       (a[0].next ||= new Set()).add(b[0]);
-      // (also where a slip road leaves or joins right there: the wide piece ended as a step in the wall, across a lane)
+      // (also where a slip road leaves or joins right there: the wide piece ended as a step in the wall, across a lane. Not
+      // two streets: those are drawn as wide as they are, and the slip road that starts on them would lie short of their edge)
       const like = (q) => q[0].link === a[0].link && q[0].st === a[0].st;
-      if (like(b) && A.filter(like).length === 2) a[0].end[a[1]] = (a[0].hw + b[0].hw) / 2;
+      if (like(b) && (A.length === 2 || (!a[0].st && A.filter(like).length === 2))) a[0].end[a[1]] = (a[0].hw + b[0].hw) / 2;
       // (they look across at the joint the same way, or a neighbour lay at two distances and two heights there: a step across the road)
       if (A.length === 2 && !a[0].st && !b[0].st && a[1] !== b[1]) { const e = a[1] ? a : b, f = a[1] ? b : a, g = this.tan(...e), h = this.tan(...f), x = g[0] + h[0], z = g[1] + h[1], l = Math.hypot(x, z) || 1; (a[0].tie ||= [])[a[1]] = [x / l, z / l]; }
     }
@@ -403,6 +404,7 @@ export class Highways {
   // A WALL RUNS ON. Where something begins or ends beside a road (another deck, a pier's room) its edge came in by metres
   // from one look to the next, and the wall broke off there and went on a lane further in. The wide side comes in to it
   // by degrees instead, a metre in ten, or as gently as the piece has room for
+  // (the points it takes for that, marked mid, have no say in the road's height: osmLayer.js)
   smooth(o, out, at) {
     const jumps = [];
     for (const s of [0, 1]) {
@@ -416,7 +418,7 @@ export class Highways {
     }
     for (const [, w, d, , r, e] of jumps) for (const f of [0.25, 0.5, 0.75, 1]) {
       const u = d + w * r * e * f, i = out.findIndex((q) => q[0] > u);
-      if (i > 0 && u - out[i - 1][0] > 0.6 && out[i][0] - u > 0.6) { const q = at(u), n = out[i - 1]; q[2] = n[2].slice(); q[3] = n[3].slice(); q[4] = n[4].slice(); out.splice(i, 0, q); }
+      if (i > 0 && u - out[i - 1][0] > 0.6 && out[i][0] - u > 0.6) { const q = at(u), n = out[i - 1]; q[2] = n[2].slice(); q[3] = n[3].slice(); q[4] = n[4].slice(); q.mid = true; out.splice(i, 0, q); }
     }
     for (const [s, w, d, low, r0] of jumps) {
       const on = []; let r = r0;
