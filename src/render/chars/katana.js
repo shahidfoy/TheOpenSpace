@@ -9,9 +9,12 @@ import { makePistol, PISTOL_LEN } from './gun.js';
 import { oneMeshEach } from './oneMesh.js';
 import { mountFps } from './gunView.js';
 import { Bullets } from './bullets.js';
+import { CLASSES } from './classes.js';
+import { makeRifle, makeScythe, rail } from './sniperKit.js';
 
 // Sword and pistol combat for the VRM characters, on the anime katana pack (see katanaPack.js) and the Daywalker
 // kit (bladeKit.js: Blade's kit from Marvel Rivals).
+// What is in the hands, and its numbers, is the class's (classes.js): sword and pistol, or scythe and rifle (sniperKit.js).
 // Footwork: the strikes carry the pack's root motion, so the body travels with the steps and the feet stay planted;
 // toward a target the root motion is warped (stretched or shortened) so the cut lands at sword's reach. A foot pass
 // keeps the lowest foot on the ground. Moves:
@@ -219,38 +222,48 @@ const SHOT_DMG = 15, FAN_DMG = 6, FAN = { range: 14, spread: 0.2, pellets: 8 }; 
 // Rush clip phases (seconds): crouch, held iai stance, the dash, the finish
 const RUSH = { crouch: 0.6, holdA: 0.85, holdB: 2.2, dash0: 2.45, dash1: 4.15, end: 4.9 };
 const STEEL = 0x9fd8ff;
+const RIFLE = { reach: 130, near: 60, hip: 34, scoped: 48, steady: 36, head: 1.75, still: 0.7, back: 6.5 }; // metres; damage from the hip, through the scope, and what holding still adds; s to be still; the leap back
 
 export class HumanSword {
   // ch: VrmChar with ch.katana from retargetKatanaVrm; fx: SwordFx in the same scene
-  constructor(ch, fx, scene) {
-    this.ch = ch; this.fx = fx;
-    this.kit = new BladeKit();
+  // cls: the class (chars/classes.js)
+  constructor(ch, fx, scene, cls = CLASSES[0]) {
+    this.ch = ch; this.fx = fx; this.cls = cls;
+    this.kit = new BladeKit(cls);
+    const B = cls.blade, sniper = cls.gun.scope;
     const k = ch.katana, meta = k.meta, rm = k.rm;
     const last = (c) => meta.clips[c].swings.length - 1;
     this.moves = {
-      ground: chainOf(meta, rm, 'k_combo1', { speed: 1.12, minPeak: 25, gap: 0.09, limit: 5, base: { dmg: 14 }, last: { dmg: 26, finisher: true, hitstop: 0.1 } }),
-      run: span(meta, rm, 'k_run_attack', 0, last('k_run_attack'), { lead: 0.08, tail: 0.25, speed: 1, extra: { dmg: 18, run: true, cone: 1.2 } }),
-      launch: span(meta, rm, 'k_jump_attack', 0, 0, { lead: 0.2, tail: 0.18, speed: 1.05, extra: { dmg: 18, launch: true, hitstop: 0.08 } }),
-      air: chainOf(meta, rm, 'k_aerial', { speed: 1.25, minPeak: 40, gap: 0.09, limit: 3, base: { dmg: 12, air: true }, last: { dmg: 20, heavy: true, hitstop: 0.1 } }),
+      ground: chainOf(meta, rm, 'k_combo1', { speed: 1.12 * B.speed, minPeak: 25, gap: 0.09, limit: 5, base: { dmg: 14 }, last: { dmg: 26, finisher: true, hitstop: 0.1 } }),
+      run: span(meta, rm, 'k_run_attack', 0, last('k_run_attack'), { lead: 0.08, tail: 0.25, speed: B.speed, extra: { dmg: 18, run: true, cone: 1.2 } }),
+      launch: span(meta, rm, 'k_jump_attack', 0, 0, { lead: 0.2, tail: 0.18, speed: 1.05 * B.speed, extra: { dmg: 18, launch: true, hitstop: 0.08 } }),
+      air: chainOf(meta, rm, 'k_aerial', { speed: 1.25 * B.speed, minPeak: 40, gap: 0.09, limit: 3, base: { dmg: 12, air: true }, last: { dmg: 20, heavy: true, hitstop: 0.1 } }),
       // Bloodline Awakening's whirlwind: the spinning cuts of the circle clip, repeated while the attack is held
-      whirl: span(meta, rm, 'k_circle', 1, 1, { lead: 0.06, tail: 0.1, speed: 1.35, extra: { dmg: 11, cone: Math.PI, rangeM: 2.5, whirl: true, hitstop: 0.02 } }),
-      plunge: span(meta, rm, 'k_combo_down', 1, 1, { lead: 0.3, tail: 0.35, speed: 1.15, extra: { dmg: 30, plunge: true, heavy: true, hitstop: 0.1 } }),
+      whirl: span(meta, rm, 'k_circle', 1, 1, { lead: 0.06, tail: 0.1, speed: 1.35 * B.speed, extra: { dmg: 11, cone: Math.PI, rangeM: 2.5, whirl: true, hitstop: 0.02 } }),
+      plunge: span(meta, rm, 'k_combo_down', 1, 1, { lead: 0.3, tail: 0.35, speed: 1.15 * B.speed, extra: { dmg: 30, plunge: true, heavy: true, hitstop: 0.1 } }),
     };
+    // a longer weapon reaches further, and its arcs are as wide
+    for (const mv of Object.values(this.moves).flat()) { mv.rangeM += B.reach; mv.dmg *= B.dmg; mv.arcs = mv.arcs.map((a) => ({ ...a, r: a.r + B.reach })); }
     this.act = null;                     // current action: { kind: 'move' | 'dash' | 'guard', ... }
     this.combo = 0; this.comboGap = 9; this.buf = null; this.bufT = 0;
     this.drawnT = 0; this.hitstop = 0; this.shake = 0; this.now = 0;
     this.airDashes = 1; this.zone = null;
-    this.trail = fx.makeTrail(0xcfe9ff);
+    this.pale = sniper ? 0xffc4e2 : 0xcfe9ff;
+    this.trail = fx.makeTrail(this.pale);
     this.hits = new Set();
-    this.katana = makeKatana(k.grip.length * 0.95);
+    const size = ch.baseHeight / 1.65;
+    this.katana = sniper ? makeScythe(size, cls.glow) : makeKatana(k.grip.length * 0.95);
+    this.foldK = 1; this.katana.userData.fold?.(1);
+    this.edgeOf = [this.katana.userData.edge.emissive.getHex(), this.katana.userData.edge.emissiveIntensity];
     this.edgeMat = this.katana.userData.edge;
     // the scabbard at the left hip, always there; the sword sits in it until it is drawn. mount: the point on the belt;
     // scab swings a little about it, the cord a lot
     this.mount = new THREE.Group();
     this.scab = new THREE.Group();
-    this.scab.add(makeScabbard(this.katana.userData.length));
-    this.cord = makeCord();
-    this.mount.add(this.scab, this.cord);
+    this.mount.add(this.scab);
+    this.cord = sniper ? new THREE.Group() : makeCord();
+    if (!sniper) this.scab.add(makeScabbard(this.katana.userData.length)); // (the scythe hangs there folded, in nothing)
+    this.mount.add(this.cord);
     this.swing = { was: null, at: new THREE.Vector3(), vel: new THREE.Vector3(), x: 0, z: 0, vx: 0, vz: 0 };
     const H = ch.vrm.humanoid;
     this.handNode = H.getNormalizedBoneNode('rightHand');
@@ -267,12 +280,14 @@ export class HumanSword {
     this.armR = ['rightUpperArm', 'rightLowerArm', 'rightHand'].map(nb);
     this.twoK = 0;
     // the pistol: in the right hand when it is the weapon, holstered on the right thigh otherwise
-    this.gun = makePistol(PISTOL_LEN * Math.max(0.9, this.hands?.right?.size || 1));
+    // (the rifle: slung across the back)
+    this.gun = sniper ? makeRifle(size, cls.glow) : makePistol(PISTOL_LEN * Math.max(0.9, this.hands?.right?.size || 1));
+    this.twist = 0;
     this.aimK = 0; this.recoil = 0; this.aimDir = new THREE.Vector3(0, 0, 1);
     this.bullets = new Bullets(scene, fx);
     this.world = null;                       // the level's ray (set by the view): bolts stop at walls and floors
     this.held = null;
-    this.beam = new Beam(scene, 0xbfe6ff);
+    this.beam = new Beam(scene, sniper ? cls.glow : 0xbfe6ff);
     this.beamT = 0;
     // the Thousand-Fold Slash's path on the floor
     this.lane = makeLane();
@@ -319,6 +334,13 @@ export class HumanSword {
     this.mount.position.copy(this.sheath.p);
     this.scab.quaternion.copy(this.sheath.q);
     this.cord.position.set(-0.02, this.katana.userData.length * (SAGEO + 0.03), -0.012).applyQuaternion(this.sheath.q);
+    // the rifle's sling: flat on the back, the barrel up over the right shoulder
+    const R = this.ch.vrm.rest, bone = ['upperChest', 'chest', 'spine'].map((b) => H.getNormalizedBoneNode(b)).find(Boolean);
+    const along = UP.clone().multiplyScalar(0.8).addScaledVector(left, -0.6).normalize(), out = fwd.clone().negate(), up = new THREE.Vector3().crossVectors(out, along);
+    this.sling = {
+      bone, p: out.clone().multiplyScalar(Math.abs(R?.back ?? 0.1) + 0.055 * u).addScaledVector(along, -0.3 * u).addScaledVector(UP, -0.02 * u),
+      q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, up, out)),
+    };
     // holster: on the right thigh, barrels down, the grip to the rear
     const down = new THREE.Vector3(0, -1, 0);
     this.holster = {
@@ -340,11 +362,13 @@ export class HumanSword {
     } else if (what === 'sword') { this.handNode.add(k); k.position.copy(g.p); k.quaternion.copy(g.q); k.scale.set(1, 1, 1).divide(g.handScale); }
     else { this.scab.add(k); k.position.set(0, 0, 0); k.quaternion.identity(); k.scale.set(1, 1, 1); }
     // (on the street the stowed pistol is out of sight: it sat half inside the thigh, where a hand goes now)
-    gun.visible = what.startsWith('gun') || !this.stance;
+    const slung = this.cls.gun.scope;
+    gun.visible = what.startsWith('gun') || slung || !this.stance;
     // (in the scabbard only its guard and grip show: the bare blade stuck out behind the legs)
     for (const m of k.userData.steel) m.visible = this.drawn;
     if (what === 'gunfps') { /* on the camera: mounted each frame in update */ }
     else if (what === 'gun' && R?.ok) { this.handNode.add(gun); gun.quaternion.copy(R.q); gun.position.copy(R.centre); gun.scale.set(1, 1, 1); gun.rotation.order = 'XYZ'; }
+    else if (slung) { this.sling.bone.add(gun); gun.position.copy(this.sling.p); gun.quaternion.copy(this.sling.q); gun.scale.set(1, 1, 1); }
     else { this.hipNode.add(gun); gun.position.copy(this.holster.p); gun.quaternion.copy(this.holster.q); gun.scale.set(1, 1, 1); }
   }
 
@@ -361,7 +385,7 @@ export class HumanSword {
       for (const n of this.spineNodes) n.quaternion.premultiply(_q);
     }
     if (this.held === 'sword') this.seatKatana();
-    else if (this.held === 'gun') this.aimGun();
+    else if (this.held === 'gun') { if (this.cls.gun.scope) this.holdRifle(); else this.aimGun(); }
     if (this.ground) {
       const y = this.footHeight();
       let off = this.footRest - y;
@@ -426,7 +450,7 @@ export class HumanSword {
     const [up, lo, hd] = this.armL;
     hd.updateWorldMatrix(true, false); k.updateWorldMatrix(true, false);
     // the left fist's place on the handle, then the wrist that puts it there
-    _c.set(0, -(R.width * 0.5 + 0.02 * R.size) - (R.width * 0.5 + L.width * 0.5 + 0.012 * R.size), 0).applyMatrix4(k.matrixWorld);
+    _c.set(0, -(R.width * 0.5 + 0.02 * R.size) - (k.userData.gap || R.width * 0.5 + L.width * 0.5 + 0.012 * R.size), 0).applyMatrix4(k.matrixWorld);
     _b.copy(L.centre).applyMatrix4(hd.matrixWorld).sub(_p.setFromMatrixPosition(hd.matrixWorld));
     twoBoneIK(up, lo, hd, _c.sub(_b), this.twoK);
   }
@@ -468,6 +492,50 @@ export class HumanSword {
     twoBoneIK(lu, ll, lh, lw, this.aimK, { handQ: _lq, pole: _b.set(0, -1, 0) });
   }
 
+  // The rifle, both hands on it: low across the body while you go about, up to the shoulder and the eye for a shot. The
+  // gun is placed first and the arms follow it; the chest turns side on, so the left hand reaches along the forend.
+  holdRifle() {
+    const R = this.hands?.right, L = this.hands?.left, g = this.gun.userData, k = this.aimK * this.aimK * (3 - 2 * this.aimK), u = g.size;
+    if (!R?.ok || !this.armR[0]) return;
+    R.curl(0.95); if (L?.ok) L.curl(0.8);
+    const turn = -0.62 * k;
+    if (this.spineNodes.length) { _q.setFromAxisAngle(UP, turn / this.spineNodes.length); for (const n of this.spineNodes) n.quaternion.premultiply(_q); }
+    if (k > 0.01) this.headNode.quaternion.premultiply(_q.setFromAxisAngle(UP, -turn * 0.9)).multiply(_q2.setFromAxisAngle(this.sheath.fwd, 0.16 * k));
+    const bone = this.sling.bone; bone.updateWorldMatrix(true, false);
+    // carried: from the chest, the way the body faces
+    bone.matrixWorld.decompose(_p, _q2, _s);
+    const F = _g1.copy(this.sheath.fwd).applyQuaternion(_q2), S = _g2.copy(this.sheath.left).applyQuaternion(_q2);
+    const at = _g3.copy(_p).addScaledVector(F, 0.2 * u).addScaledVector(S, -0.13 * u).addScaledVector(UP, -0.2 * u);
+    const X = _U.copy(F).multiplyScalar(0.62).addScaledVector(S, 0.7).addScaledVector(UP, -0.36).normalize();
+    const Z = _V.crossVectors(X, UP).normalize();
+    const gunQ = _lq.setFromRotationMatrix(_m.makeBasis(X, _s.crossVectors(Z, X), Z));
+    if (k > 0) {
+      // aimed: the scope on the eye's line, the butt in the shoulder; it kicks back and up
+      X.copy(this.aimDir).addScaledVector(UP, this.recoil * 0.12).normalize(); Z.crossVectors(X, UP).normalize();
+      const Y = _s.crossVectors(Z, X);
+      this.headNode.updateWorldMatrix(true, false); this.armR[0].updateWorldMatrix(true, false);
+      const eye = _a.setFromMatrixPosition(this.headNode.matrixWorld).addScaledVector(UP, this.ch.height * 0.035).addScaledVector(Z, 0.03 * u);
+      const sh = _b.setFromMatrixPosition(this.armR[0].matrixWorld).sub(eye).dot(X);
+      eye.addScaledVector(Y, -g.scopeY).addScaledVector(X, sh + g.butt + (0.05 - this.recoil * 0.07) * u);
+      at.lerp(eye, k); gunQ.slerp(_q2.setFromRotationMatrix(_m.makeBasis(X, Y, Z)), k);
+    }
+    const grip = _g3.copy(at); X.set(1, 0, 0).applyQuaternion(gunQ); const Y = _g1.set(0, 1, 0).applyQuaternion(gunQ);
+    const w = this.act?.kind === 'hit' ? 0.4 : 1;
+    const hq = _q.copy(gunQ).multiply(_q2.copy(R.q).invert());
+    twoBoneIK(...this.armR, _c.copy(grip).sub(_b.copy(R.centre).applyQuaternion(hq)), w, { handQ: hq, pole: _b.set(0, -1, 0) });
+    if (!L?.ok || !this.armL[0]) return;
+    // the left hand under the forend, palm up, as far along it as the arm goes
+    const lp = _g2.copy(L.palm).addScaledVector(L.axis, -L.palm.dot(L.axis)).normalize();
+    _q2.setFromRotationMatrix(_m.makeBasis(L.axis, lp, _g4.crossVectors(L.axis, lp))).invert();
+    const lh = _q.setFromRotationMatrix(_m.makeBasis(X, Y, _g4.crossVectors(X, Y))).multiply(_q2);
+    const [lu, ll, ld] = this.armL; lu.updateWorldMatrix(true, false); ll.updateWorldMatrix(false, false); ld.updateWorldMatrix(false, false);
+    const from = _a.setFromMatrixPosition(lu.matrixWorld), reach = (from.distanceTo(_b.setFromMatrixPosition(ll.matrixWorld)) + _b.distanceTo(_g4.setFromMatrixPosition(ld.matrixWorld))) * 0.97;
+    const wrist = _c.copy(grip).addScaledVector(Y, g.rail[2] - 0.012 * u).sub(_b.copy(L.centre).applyQuaternion(lh));
+    const v = _g4.copy(wrist).sub(from), vx = v.dot(X), disc = vx * vx - v.lengthSq() + reach * reach;
+    wrist.addScaledVector(X, clamp(disc > 0 ? -vx + Math.sqrt(disc) : -vx, g.rail[0], g.rail[1]));
+    twoBoneIK(lu, ll, ld, wrist, w, { handQ: lh, pole: _b.set(0, -1, 0) });
+  }
+
   // targets: [{ pos, radius, alive, hit(dmg, dir, mv) }]. Returns the body's time step (hitstop slows it).
   update(dt, I, P, targets, enabled) {
     if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.05; }
@@ -485,6 +553,10 @@ export class HumanSword {
       return dt;
     }
     K.update(dt);
+    // the scythe unfolds as it is drawn
+    if (this.katana.userData.fold) { const f = clamp(this.foldK + (this.drawn ? -dt : dt) * 7, 0, 1); if (f !== this.foldK) this.katana.userData.fold(this.foldK = f); }
+    // through the scope, standing still: the next shot is worth more
+    if (K.scope) K.steady = (K.scoped = K.gun && !!this.aim?.fps) && Math.hypot(P.vel.x, P.vel.z) < 0.8 && K.canFire() ? Math.min(1, K.steady + dt / RIFLE.still) : Math.max(0, K.steady - dt * 4);
     this.trail.on = true;
     if (P.grounded || P.state === 'climb' || P.state === 'wallrun') this.airDashes = 1;
     const parkourBusy = P.state === 'climb' || P.state === 'mantle' || P.state === 'wallrun';
@@ -525,11 +597,12 @@ export class HumanSword {
     this.drawnT = this.act || this.zone ? 3 : Math.max(0, this.drawnT - dt);
     const sword = !K.gun && this.drawnT > 0;
     // first person (aim held): the gun rides the camera as a view model
-    const fps = K.gun && this.aim?.fps && this.cam;
+    // (not the rifle: there is the scope's own picture)
+    const fps = K.gun && !K.scope && this.aim?.fps && this.cam;
     this.hold(K.gun ? (fps ? 'gunfps' : 'gun') : sword ? 'sword' : '');
     if (fps) mountFps(this.gun, this.cam, this.ch.root.parent, this.recoil, this.vm);
     // is the crosshair on something?
-    this.aimOn = !!(K.gun && this.aim) && shotgun(this.aim.o, this.aim.d, targets, { range: GUN_REACH, spread: 0, pellets: 1, world: this.world }).hits.size > 0;
+    this.aimOn = K.gun && !!this.aim && K.scope ? rail(this.aim.o, this.aim.d, targets, { range: RIFLE.reach, world: this.world }).hits.length > 0 : !!(K.gun && this.aim) && shotgun(this.aim.o, this.aim.d, targets, { range: GUN_REACH, spread: 0, pellets: 1, world: this.world }).hits.size > 0;
     P.idleClip = sword ? 'k_idle' : 'idle';
     P.runClip = sword ? 'k_run' : 'run';
     // the gun arm: up while a shot is fresh, the body turned onto the aim
@@ -581,11 +654,40 @@ export class HumanSword {
     const w = this.kit.swap(to);
     if (this.act?.kind === 'guard') this.end(P);
     this.drawnT = 3; this.combo = 0;
-    this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 1.0), 6, { speed: 3, life: 0.25, width: 0.02, grav: 0, color: w === 'gun' ? 0xffb080 : 0xcfe9ff });
+    this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 1.0), 6, { speed: 3, life: 0.25, width: 0.02, grav: 0, color: w === 'gun' ? 0xffb080 : this.pale });
+  }
+
+  // the rifle: one shot, along the crosshair; at the foe you are locked on to; or (free: the leap back's) at the nearest
+  // ahead. Through the scope it hits harder, more so held still, and then it goes through everyone in line
+  fireRifle(P, targets, free = false) {
+    const K = this.kit, A = free ? null : this.aim, yaw = this.camForward(), scoped = !!A?.fps, full = scoped && K.steady >= 1;
+    const o = _a.copy(P.pos); o.y += this.ch.height * 0.8;
+    const d = this.aimDir.set(Math.sin(yaw), 0, Math.cos(yaw)), at = !scoped && this.locked?.alive ? this.locked : A ? null : this.nearestTarget(P, targets, RIFLE.near, yaw);
+    if (at) d.set(at.pos.x, at.pos.y + (at.height || 1.7) * 0.62, at.pos.z).sub(o).normalize();
+    else if (A) { d.copy(rail(A.o, A.d, targets, { range: RIFLE.reach, world: this.world }).end).sub(o).normalize(); if (scoped) { o.copy(A.o); d.copy(A.d); } this.onFire?.(); }
+    if (A && at) this.onFire?.();
+    const from = o.clone(), res = rail(from, d, targets, { range: RIFLE.reach, world: this.world, pierce: full });
+    const base = scoped ? RIFLE.scoped + RIFLE.steady * K.steady : RIFLE.hip;
+    for (const { t, head } of res.hits) {
+      if (free) { wound(t, this.now); slow(t, this.now); }
+      const crit = head && scoped;
+      this.hit(t, { dmg: base * (crit ? RIFLE.head : 1), gun: true, head: crit, heavy: free || crit || full, wound: free, dazeAdd: free ? 0.3 : 0, hitstop: crit || full ? 0.09 : 0.05 }, P, d);
+    }
+    this.gun.updateWorldMatrix(true, false);
+    const muzzle = scoped ? from.clone().addScaledVector(d, 1).addScaledVector(UP, -0.12) : this.aimK > 0.8 ? this.gun.localToWorld(_b.copy(this.gun.userData.muzzle)).clone() : from.clone().addScaledVector(d, 0.9);
+    const col = K.raging ? RAGE_COLOR : this.cls.glow;
+    this.bullets.fire(muzzle, res.end, { kind: res.kind, n: res.n, color: col, speed: 420 });
+    this.beam.set(muzzle, res.end, 0.035, 1, 1); this.beamT = 0.35;
+    if (!scoped) this.fx.sparksAt(muzzle, 10, { dir: d, spread: 0.6, speed: 9, life: 0.14, width: 0.03, grav: 0, color: col });
+    this.gun.userData.fire();
+    this.recoil = 1; if (!scoped) this.aimK = Math.max(this.aimK, 0.6);
+    this.shake = Math.max(this.shake, scoped ? 0.12 : 0.3);
+    K.fire(free);
   }
 
   // one blast: toward the nearest target in front of the camera, else straight along the camera
   fireGun(P, targets, { free = false, wide = false } = {}) {
+    if (this.cls.gun.scope) return this.fireRifle(P, targets, free);
     const K = this.kit, yaw = free ? P.yaw : this.camForward(), A = free ? null : this.aim;
     const t = A ? null : this.nearestTarget(P, targets, GUN_RANGE, yaw);
     const o = _a.copy(P.pos); o.y += this.ch.height * 0.78;
@@ -639,17 +741,17 @@ export class HumanSword {
     const rage = this.kit.raging;
     if (rage !== this.rageLook) {
       this.rageLook = rage;
-      this.edgeMat.emissive.setHex(rage ? RAGE_COLOR : STEEL);
-      this.edgeMat.emissiveIntensity = rage ? 3.2 : 0.25;
-      this.gun.userData.setGlow(rage ? RAGE_COLOR : 0x39d8ff);
-      this.trail.mesh.material.uniforms.color.value.set(rage ? RAGE_COLOR : 0xcfe9ff).multiplyScalar(2);
+      this.edgeMat.emissive.setHex(rage ? RAGE_COLOR : this.edgeOf[0]);
+      this.edgeMat.emissiveIntensity = rage ? 3.2 : this.edgeOf[1];
+      this.gun.userData.setGlow(rage ? RAGE_COLOR : this.cls.glow);
+      this.trail.mesh.material.uniforms.color.value.set(rage ? RAGE_COLOR : this.pale).multiplyScalar(2);
     }
     if (rage && Math.random() < dt * 14) {
       const a = Math.random() * Math.PI * 2;
       this.fx.sparksAt(_a.set(P.pos.x + Math.cos(a) * 0.4, P.pos.y + 0.1 + Math.random() * 1.2, P.pos.z + Math.sin(a) * 0.4), 1, { speed: 2.2, dir: UP, spread: 0.3, life: 0.45, width: 0.02, grav: -1.5, color: RAGE_COLOR });
     }
   }
-  slashColor(big) { return this.kit.raging ? (big ? 0xff9a8a : 0xff5a5a) : (big ? 0xd8f0ff : 0xbfe6ff); }
+  slashColor(big) { return this.kit.raging ? (big ? 0xff9a8a : 0xff5a5a) : this.kit.scope ? (big ? 0xffd0e8 : 0xff8cc6) : (big ? 0xd8f0ff : 0xbfe6ff); }
 
   // ---------------- clip moves ----------------
   startMove(kind, P, targets) {
@@ -713,15 +815,19 @@ export class HumanSword {
     if (opts.ult) { d = opts.to.clone().sub(P.pos).setY(0); dist = d.length(); d.normalize(); }
     else { d = this.dirFrom(P, I); K.useDash(); if (air) this.airDashes--; }
     const up = !opts.ult && !!I?.jump;                                   // jump held: the dash carries you upward
-    P.yaw = Math.atan2(d.x, d.z);
     const gun = K.gun && !opts.ult;
+    // the rifle's: a leap away from what is ahead (or along the stick), eyes on it all the while
+    const leap = gun && K.scope;
+    if (leap) { dist = RIFLE.back; if (Math.hypot(I.move.x, I.move.y) < 0.25) d.set(-Math.sin(this.camForward()), 0, -Math.cos(this.camForward())); P.yaw = this.camForward(); }
+    else P.yaw = Math.atan2(d.x, d.z);
     const dur = opts.ult ? 0.4 : air ? AIR_DASH_DUR : DASH_DUR;
     this.act = { kind: 'dash', dir: d, dist, dur, from: P.pos.clone(), gun, ult: !!opts.ult, air: air || up, up, zone: opts.to || null };
     if (up) { P.grounded = false; P.state = 'air'; P.pos.y += 0.05; K.mark('dashUp'); }
     this.t = 0; this.hits.clear();
-    if (gun) this.ch.play('k_dash', { fade: 0.05, time: 0.05, speed: 1.7, restart: true });
+    if (leap && d.x * Math.sin(P.yaw) + d.z * Math.cos(P.yaw) < 0.3) this.ch.play('jump', { fade: 0.05, time: 0.1, speed: 1.3, restart: true });
+    else if (gun) this.ch.play('k_dash', { fade: 0.05, time: 0.05, speed: 1.7, restart: true });
     else { this.ch.play('k_rush', { fade: 0.04, time: RUSH.dash0, restart: true }); this.ch.scrub(RUSH.dash0); }
-    const col = opts.ult || K.raging ? RAGE_COLOR : 0xcfe9ff;
+    const col = opts.ult || K.raging ? RAGE_COLOR : this.pale;
     this.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), opts.ult ? 3.4 : 2.2, { life: 0.35, color: col });
     this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 0.6), opts.ult ? 30 : 14, { speed: 7, dir: d.clone().negate(), spread: 0.8, floor: P.pos.y, color: col, width: 0.03, grav: 0 });
     if (opts.ult) this.flashCb?.('#ff2a3a', 0.22);
@@ -1015,8 +1121,8 @@ export class HumanSword {
     if (!this.drawn) { this.fx.pushTrail(_a.set(0, -99, 0), _b.set(0, -99, 0), false, this.trail); return; }
     k.updateMatrixWorld(true);
     const L = k.userData.length;
-    const base = _a.set(0, L * 0.25, 0).applyMatrix4(k.matrixWorld);
-    const tip = _b.set(-0.035, L, 0).applyMatrix4(k.matrixWorld);
+    const U = k.userData, base = (U.root ? _a.copy(U.root) : _a.set(0, L * 0.25, 0)).applyMatrix4(k.matrixWorld);
+    const tip = (U.tip ? _b.copy(U.tip) : _b.set(-0.035, L, 0)).applyMatrix4(k.matrixWorld);
     this.fx.pushTrail(base, tip, swinging, this.trail);
   }
 

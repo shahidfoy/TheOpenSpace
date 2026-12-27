@@ -80,8 +80,8 @@ const DID = { foot: { KeyW: 'move', KeyA: 'move', KeyS: 'move', KeyD: 'move', Sh
 const CONTROLS = [
   ['ON FOOT', 'shoe', [['W A S D', 'Move'], ['Drag', 'Look round'], ['Shift', 'Sprint'], ['Alt', 'Walk'], ['Space', 'Jump · twice for a double jump'], ['W at a wall', 'Climb it, or run along it'], ['E', 'Take a car, board a train'], ['C', 'Camera'], ['O', 'Photo mode'], ['P', 'Phone'], ['M', 'Menu']],
     [['Stick', 'Move'], ['Drag', 'Look round'], ['SPRINT', 'Sprint'], ['▲', 'Jump · twice for a double jump'], ['Stick at a wall', 'Climb it, or run along it'], ['The orange prompt', 'Take a car, board a train'], ['MENU', 'Everything else']]],
-  ['FIGHTING', 'crew', [['Click · J', 'Attack'], ['R', 'Sword or pistol'], ['E', 'Dash'], ['F · right click', 'Block: just before the hit, a parry'], ['K', 'Awakening'], ['Q', 'Ultimate'], ['L', 'Launcher'], ['Tab', 'Lock on'], ['1 2 3', 'Swap to a squad member']],
-    [['ATTACK', 'Attack'], ['SWAP', 'Sword or pistol'], ['DASH', 'Dash'], ['BLOCK', 'Block: just before the hit, a parry'], ['AWAKEN', 'Awakening'], ['ULT', 'Ultimate']]],
+  ['FIGHTING', 'crew', [['Click · J', 'Attack'], ['R', 'Close or far weapon'], ['E', 'Dash'], ['F · right click', 'Block: just before the hit, a parry'], ['Right click with a rifle', 'Scope · wheel to zoom'], ['K', 'Awakening'], ['Q', 'Ultimate'], ['L', 'Launcher'], ['Tab', 'Lock on'], ['1 2 3', 'Swap to a squad member']],
+    [['ATTACK', 'Attack'], ['SWAP', 'Close or far weapon'], ['DASH', 'Dash'], ['BLOCK', 'Block: just before the hit, a parry. With a rifle: scope'], ['AWAKEN', 'Awakening'], ['ULT', 'Ultimate']]],
   ['DRIVING', 'car', [['W S', 'Drive, brake and reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['Shift', 'Boost'], [', .', 'Radio station'], ['E', 'Leave the car (once you have slowed)']],
     [['Stick', 'Drive and steer'], ['BRAKE', 'Handbrake'], ['BOOST', 'Boost'], ['GET OUT', 'Leave the car (once you have slowed)']]],
   ['IN THE AIR', 'plane', [['A D', 'Bank'], ['W S', 'Glider: bar · plane: throttle'], ['R F', 'Plane: pitch']], [['Stick', 'Bank and pitch'], ['EJECT', 'Leave it in your suit']]],
@@ -206,13 +206,14 @@ export class Hud {
     this.pause = new PauseMenu(this, { names: VEH_NAME, esc, fmt });
 
     root.addEventListener('click', (e) => {
-      const t = e.target.closest('[data-open],[data-mode],[data-close],[data-act],[data-mate]');
+      const t = e.target.closest('[data-open],[data-mode],[data-close],[data-act],[data-mate],[data-cls]');
       if (!t) return;
       haptic('light');
       if (this.pause.leaving) return;
       if (t.dataset.act in LEAVE && this.pause.active) { const { act, arg, arg2 } = t.dataset; this.leave(() => this.act(act, arg, arg2), LEAVE[act]); return; }
       if (t.dataset.act && this.panel?.startsWith('menu')) this.close();
-      if (t.dataset.mate !== undefined) this.pause.swap(+t.dataset.mate);
+      if (t.dataset.cls) this.pause.arm(t.dataset.cls);
+      else if (t.dataset.mate !== undefined) this.pause.swap(+t.dataset.mate);
       else if (t.dataset.mode) this.go(t.dataset.mode);
       else if (t.dataset.open) this.panel === t.dataset.open ? this.close() : this.open(t.dataset.open);
       else if (t.dataset.close !== undefined) this.close();
@@ -707,6 +708,8 @@ export class Hud {
 
   // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
   padLabels(info) {
+    const k = info.onFoot ? this.app.earthView.walk.sword?.kit : null, scope = !!(k?.scope && k.gun);
+    if (scope !== this.scopeKey) { this.scopeKey = scope; this.root.querySelector('.hold.guard').textContent = scope ? 'SCOPE' : 'BLOCK'; }
     if (this.root.classList.contains('earth-foot') === !!info.onFoot) return;
     this.root.classList.toggle('earth-foot', !!info.onFoot);
     this.root.querySelector('.hold.mine span').textContent = info.onFoot ? 'ATTACK' : 'BRAKE';

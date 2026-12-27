@@ -60,8 +60,8 @@ export class FightHud {
     }
     Q.forEach((m, i) => {
       const el = this.slots[i], on = i === W.cur;
-      if (el.dataset.id !== m.def.id) {
-        el.dataset.id = m.def.id;
+      if (el.dataset.id !== m.def.id + m.role) {
+        el.dataset.id = m.def.id + m.role;
         el.querySelector('b').textContent = m.def.name.split(' ').pop().toUpperCase();
         el.querySelector('small').textContent = m.role;
         el.querySelector('.key').textContent = i + 1;

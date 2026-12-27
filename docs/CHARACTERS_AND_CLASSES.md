@@ -64,6 +64,15 @@ Full design, moves and build plan: `CHARACTER_BLUEPRINTS.md`.
 
 ---
 
+## What is in the game now
+
+Two classes, in `src/render/chars/classes.js`: the **Duelist** (sword and pistol, the plan's Cutter) and the **Sniper** (scythe
+and rifle, the plan's Spotter). Any character can be either; Sena starts as a Sniper. The class is picked in three places and
+nowhere else: the wardrobe on Eden, the street's menu and the start menu.
+
+Two things differ from the plan below. The Sniper's close weapon is a **scythe** of its own, not a spear that folds out of the
+rifle. And both classes share the awakening and the ultimate for now: the Spotter's own, and its marks and pins, are still to come.
+
 ## How a class is built
 
 Every class fills the same slots as today's sword and pistol kit. Keys, touch buttons, the HUD and the tutorial keep
