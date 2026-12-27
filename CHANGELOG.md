@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-27
+
+### Fixed
+
+- Station entrances in Shibuya no longer open right in front of a wall, a building or a street tree.
+- An underpass with no station always has a second way out. Stairs down to one tiny room, as at Place Diaghilev in Paris, are gone.
+
 ## [0.38.0] - 2026-12-27
 
 ### Added
@@ -1256,7 +1263,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.1...HEAD
+[0.38.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.0...v0.38.1
 [0.38.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.3...v0.38.0
 [0.37.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.2...v0.37.3
 [0.37.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.1...v0.37.2

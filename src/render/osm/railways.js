@@ -1338,7 +1338,9 @@ export class Railways {
     }
   }
   // does something stand at (x, z) of the tile: a building by the map's outline, or whatever you would walk into there (a
-  // surveyed city's walls are not where the map has them). Street furniture doesn't count: it makes way (clearWays)
+  // surveyed city's walls are not where the map has them). Street furniture doesn't count: it makes way (clearWays). A
+  // surveyed wall does, however short its pieces, and to half a metre off it: thin as it is, it fell between the points asked. So does
+  // a street tree's trunk (its bed and the seats don't)
   standing(t, gnd) {
     const mapped = this.footprints(t), seen = new Map(), out = [], v = new THREE.Vector3();
     return (x, z) => {
@@ -1346,9 +1348,10 @@ export class Railways {
       const k = Math.round(x * 2) * 65536 + Math.round(z * 2); let q = seen.get(k); if (q !== undefined) return q;
       this.trains.toScene(t, x, z, v); const y = gnd(x, z); q = false;
       for (const b of this.layer.collidersNear(v.x, v.z, 1, out)) {
-        if (b.max.x - b.min.x < 4 && b.max.z - b.min.z < 4 || b.min.y > y + 3 || b.max.y < y + 0.5) continue;
-        if (v.x < b.min.x || v.x > b.max.x || v.z < b.min.z || v.z > b.max.z) continue;
-        if (!b.poly || inRing(v.x, v.z, b.poly)) { q = true; break; }
+        const wall = b.plateau && b.poly && (b.rail || (b.green && b.max.y - b.min.y > 2.5)), m = wall ? 0.5 : 0;
+        if (!wall && b.max.x - b.min.x < 4 && b.max.z - b.min.z < 4 || b.min.y > y + 3 || b.max.y < y + 0.5) continue;
+        if (v.x < b.min.x - m || v.x > b.max.x + m || v.z < b.min.z - m || v.z > b.max.z + m) continue;
+        if (!b.poly || inRing(v.x, v.z, b.poly) || (wall && nearRing(v.x, v.z, b.poly, m))) { q = true; break; }
       }
       seen.set(k, q); return q;
     };
@@ -1446,4 +1449,12 @@ function onSeg(f, i, x, z) {
     if (o < f.lo - 0.05 || o > f.hi + 0.05) return null;
   } else if (Math.hypot(x - px, z - pz) > f.hw + 0.05) return null;
   return f.y[i] + (f.y[i + 1] - f.y[i]) * u;
+}
+// is (x, z) within r of the outline P (x0, z0, x1, z1, …)
+function nearRing(x, z, P, r) {
+  for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+    const ex = P[i] - P[j], ez = P[i + 1] - P[j + 1], u = Math.max(0, Math.min(1, ((x - P[j]) * ex + (z - P[j + 1]) * ez) / (ex * ex + ez * ez || 1)));
+    if (Math.hypot(P[j] + ex * u - x, P[j + 1] + ez * u - z) < r) return true;
+  }
+  return false;
 }
