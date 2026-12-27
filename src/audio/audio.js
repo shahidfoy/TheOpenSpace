@@ -1,4 +1,4 @@
-// THE SOUND ENGINE. Everything is synthesised with Web Audio (no files to download): a mixer with buses, a car
+// THE SOUND ENGINE. Every sound is synthesised with Web Audio (only the music is files: score.js, radio.js): a mixer with buses, a car
 // engine, tyre squeal, impacts, a city hum and short UI blips. Browsers only start audio after a user gesture, so
 // the context is created lazily and resumed on the first tap or key press.
 //
@@ -11,9 +11,24 @@
 //   audio.rotor.set(level 0..1)                       (per frame: the police helicopter overhead)
 //   audio.scream()                                    (one-shot: a pedestrian's yelp)
 //   audio.train.set(speed m/s, accel m/s², inside)   (per frame: riding a train)
+//   audio.play(name, { vol, rate, gap })             (one-shot: a swing, a shot, a block ... see ACTS)
+//   audio.setMuted(on)  audio.setLevel('music' | 'sounds', 0..1)
 //   audio.clack(s)  audio.chime(kind)                (one-shots: a rail joint; 'door' / 'close' / 'next')
 
-const KEY = 'openspace_sound';
+const KEY = 'openspace_sound', LEVELS = 'openspace_levels';
+
+// what people and mechs do, by name. A few short, quiet sounds; what is not here makes none
+//   air: [from Hz, to Hz, seconds, loudness]: a rush of air; bang: [Hz, seconds, loudness]: a shot; hit: a blow (hit());
+//   ring: [Hz, seconds, loudness]: steel on steel; blip: up or down; wait: seconds before it
+const ACTS = {
+  slash: { air: [1500, 500, 0.14, 0.1] }, slashBig: { air: [1100, 300, 0.22, 0.15] }, scythe: { air: [800, 260, 0.24, 0.15] },
+  dash: { air: [500, 1300, 0.16, 0.08] }, ult: { air: [300, 1600, 0.4, 0.14] }, awaken: { air: [220, 900, 0.5, 0.12], hit: 0.35 },
+  pistol: { bang: [1500, 0.12, 0.3] }, fan: { bang: [1300, 0.15, 0.34] }, rifle: { bang: [900, 0.3, 0.5], hit: 0.3 },
+  hit: { hit: 0.3 }, hitBig: { hit: 0.6 }, weak: { hit: 0.75 }, ko: { hit: 0.8 }, hurt: { hit: 0.35 }, ultEnd: { hit: 1 }, orbit: { hit: 0.9, wait: 0.42 },
+  block: { ring: [1250, 0.12, 0.07], hit: 0.15 }, parry: { ring: [1700, 0.25, 0.09], hit: 0.25 },
+  reload: { ring: [620, 0.05, 0.06] }, land: { hit: 0.12 },
+  perfect: { blip: true }, daze: { blip: true }, call: { blip: true }, marked: { blip: true }, crew: { blip: false },
+};
 
 class Engine {
   constructor(A) {
@@ -146,7 +161,9 @@ class TrainSound {
 
 class AudioEngine {
   constructor() {
-    this.ctx = null; this.ready = false;
+    this.ctx = null; this.ready = false; this.last = {};
+    this.levels = { music: 0.8, sounds: 1 };
+    try { Object.assign(this.levels, JSON.parse(localStorage.getItem(LEVELS) || '{}')); } catch { /* as they are */ }
     this.muted = (() => { try { return localStorage.getItem(KEY) === 'off'; } catch { return false; } })();
     this.engine = new Engine(this);
     const tyres = new Noise(this, { type: 'bandpass', freq: 1800, q: 6 });
@@ -157,20 +174,15 @@ class AudioEngine {
       // distant traffic rumble and a soft air hiss; quieter at night
       set: (lvl, night = 0) => { hum.level(lvl * (0.16 - night * 0.07), null, 0.5); hiss.level(lvl * 0.012, null, 0.5); },
     };
-    // THE AMBIENCE MIX on top: rain (a hiss and the patter on the ground), the murmur of a crowd around you, and
-    // wind that rises with your speed and height
+    // THE AMBIENCE MIX on top: rain (a hiss and the patter on the ground), and wind that rises with your speed
+    // and height. (No crowd: made-up voices, or noise that wavers like them, were a squiggle that never stopped)
     const rain = new Noise(this, { type: 'highpass', freq: 2400, q: 0.5, bus: 'amb' });
     const patter = new Noise(this, { type: 'bandpass', freq: 900, q: 0.8, bus: 'amb' });
-    const crowd = new Noise(this, { type: 'bandpass', freq: 520, q: 1.6, bus: 'amb' });
     const wind = new Noise(this, { type: 'lowpass', freq: 400, q: 0.9, bus: 'amb' });
-    let ct = 0;
     this.ambience = {
-      // rain 0..1, crowd 0..1 (people near you), wind 0..1
-      set: (rn = 0, cw = 0, wd = 0, dt = 0.016) => {
+      // rain 0..1, wind 0..1
+      set: (rn = 0, wd = 0) => {
         rain.level(rn * 0.05, null, 0.8); patter.level(rn * 0.04, null, 0.8);
-        ct += dt;
-        const chatter = 0.75 + 0.25 * Math.sin(ct * 2.3) * Math.sin(ct * 0.7 + 1); // voices rising and falling
-        crowd.level(cw * 0.05 * chatter, 420 + 220 * Math.sin(ct * 1.7) ** 2, 0.15);
         wind.level(wd * 0.09, 250 + wd * 700, 0.4);
       },
     };
@@ -186,6 +198,8 @@ class AudioEngine {
     this.rotor = new Rotor(this);
     const unlock = () => this.start();
     for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, unlock, { passive: true });
+    // another tab is in front: silence
+    document.addEventListener('visibilitychange', () => { if (this.ctx) document.hidden ? this.ctx.suspend() : this.ctx.resume(); });
   }
 
   start() {
@@ -197,9 +211,13 @@ class AudioEngine {
     this.master = c.createGain(); this.master.gain.value = this.muted ? 0 : 0.9;
     // a gentle limiter so crashes on top of the engine never clip
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6;
-    this.master.connect(comp).connect(c.destination);
+    comp.connect(this.master); this.master.connect(c.destination);
+    // (the sounds go through it; the music has its own way out)
+    this.out = { sounds: c.createGain(), music: c.createGain() };
+    this.out.sounds.gain.value = this.levels.sounds; this.out.music.gain.value = this.levels.music;
+    this.out.sounds.connect(comp); this.out.music.connect(this.master);
     this.bus = {};
-    for (const [k, g] of [['engine', 0.8], ['sfx', 1], ['amb', 0.7], ['ui', 0.5]]) { const n = c.createGain(); n.gain.value = g; n.connect(this.master); this.bus[k] = n; }
+    for (const [k, g] of [['engine', 0.8], ['sfx', 1], ['amb', 0.7], ['ui', 0.5], ['music', 0.75]]) { const n = c.createGain(); n.gain.value = g; n.connect(k === 'music' ? this.out.music : this.out.sounds); this.bus[k] = n; }
     this.ready = true;
   }
 
@@ -216,10 +234,41 @@ class AudioEngine {
     if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
   }
 
+  setLevel(which, v) {
+    this.levels[which] = Math.min(1, Math.max(0, v));
+    try { localStorage.setItem(LEVELS, JSON.stringify(this.levels)); } catch { /* private mode */ }
+    this.out?.[which].gain.setTargetAtTime(this.levels[which], this.ctx.currentTime, 0.05);
+  }
+
+  // one of ACTS. gap: not again within so many seconds
+  play(name, { vol = 1, rate = 1, gap = 0.05 } = {}) {
+    const a = ACTS[name];
+    if (!a || !this.ready || this.ctx.state !== 'running') return;
+    const c = this.ctx, now = c.currentTime;
+    if (now - (this.last[name] ?? -9) < gap) return;
+    this.last[name] = now;
+    const t = now + (a.wait || 0), r = rate * (0.94 + Math.random() * 0.12);
+    const burst = (type, from, to, q, len, g, rise) => {
+      const n = c.createBufferSource(); n.buffer = this.noiseBuf();
+      const f = c.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from * r, t); f.frequency.exponentialRampToValueAtTime(to * r, t + len);
+      const v = c.createGain(); v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g * vol + 0.0002, t + rise); v.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      n.connect(f).connect(v).connect(this.bus.sfx); n.start(t, Math.random()); n.stop(t + len + 0.02);
+    };
+    if (a.air) burst('bandpass', a.air[0], a.air[1], 1.1, a.air[2], a.air[3], a.air[2] * 0.35);
+    if (a.bang) burst('lowpass', a.bang[0] * 2, a.bang[0] * 0.3, 0.7, a.bang[1], a.bang[2], 0.002);
+    if (a.ring) for (const [m, k] of [[1, 1], [2.76, 0.4]]) {
+      const o = c.createOscillator(), v = c.createGain(); o.type = 'triangle'; o.frequency.value = a.ring[0] * m * r;
+      v.gain.setValueAtTime(a.ring[2] * k * vol, t); v.gain.exponentialRampToValueAtTime(0.0001, t + a.ring[1]);
+      o.connect(v).connect(this.bus.sfx); o.start(t); o.stop(t + a.ring[1] + 0.02);
+    }
+    if (a.hit) this.hit(a.hit * vol, t);
+    if (a.blip != null) this.blip(a.blip);
+  }
+
   // a crash: a thump plus a crunch of filtered noise
-  hit(s = 1) {
+  hit(s = 1, t = this.ctx?.currentTime) {
     if (!this.ready) return;
-    const c = this.ctx, t = c.currentTime;
+    const c = this.ctx;
     const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.25);
     const g = c.createGain(); g.gain.setValueAtTime(0.5 * s, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
     o.connect(g).connect(this.bus.sfx); o.start(t); o.stop(t + 0.4);

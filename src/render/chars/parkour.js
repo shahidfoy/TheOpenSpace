@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audio } from '../../audio/audio.js';
 import { swimPose } from './swimPose.js';
 
 // Third-person parkour controller for the VRM characters: run / sprint, jump + one air jump, wall-run along the
@@ -142,7 +143,7 @@ export class Parkour {
         v.y = JUMP_V; this.grounded = false; this.coyote = 0;
         this.ch.play('jump', { time: 0.22, fade: 0.08, speed: 1.15, restart: true });
       } else if (jumpEdge && this.airJumps > 0) {
-        v.y = AIR_JUMP_V; this.airJumps--;
+        v.y = AIR_JUMP_V; this.airJumps--; audio.play('dash', { vol: 0.45, rate: 1.2 });
         if (wish.lengthSq() > 0.05) { v.x = wish.x * Math.max(RUN, hs); v.z = wish.z * Math.max(RUN, hs); this.yaw = Math.atan2(wish.x, wish.z); }
         this.ch.play('jump', { time: 0.3, fade: 0.06, speed: 1.3, restart: true });
       }
@@ -408,6 +409,7 @@ export class Parkour {
 
   onLand() {
     const vy = this.fallV ?? 0;
+    if (vy < -2.5) audio.play('land', { vol: Math.min(1.3, 0.35 - vy * 0.06), gap: 0.12 });
     if (vy < -11) { this.landT = 0.32; this.ch.play('land', { time: 0.18, fade: 0.06, speed: 1.6, restart: true }); }
   }
 

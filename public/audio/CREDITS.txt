@@ -1,0 +1,5 @@
+THE SOUNDTRACK
+
+The songs in music/ were made for this project and are under the same licence as the code (MIT). They are original: written
+out in music/songs.py and played by the instruments in music/synth.py, which are modelled in code. No samples and no outside
+recordings were used. The bands named on the radio are made up. (The sound effects are not files: src/audio/audio.js.)

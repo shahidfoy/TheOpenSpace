@@ -329,6 +329,7 @@ export class Hud {
       case 'autopilot': this.app.earthView.setAutopilot(!this.app.earthView.autopilot); return;
       case 'quality': this.app.setQuality(arg); break;
       case 'sound': audio.setMuted(arg === 'off'); audio.start(); this.dirty = true; break;
+      case 'level': audio.setLevel(arg, +arg2); audio.start(); this.dirty = true; break;
       case 'attrib': this.$('attrib').classList.toggle('open'); return;
       case 'camView': {
         const v = this.app.mode === 'earth' ? this.app.earthView : this.app.mode === 'local' ? this.app.localView : null;
@@ -972,7 +973,7 @@ export class Hud {
       const cur = radio.want;
       html += STATIONS.map((st, i) => `<div class="ph-card${cur === i ? ' on' : ''}" style="--tone:${st.tone}"><span class="ph-face">${icon('radio')}</span><div><small>${st.freq} FM</small><b>${st.name}</b><em>${esc(st.tag)}${cur === i && radio.now ? ` · now: ${esc(radio.now.track.artist)} – ${esc(radio.now.track.title)}` : ''}</em></div><button class="btn sm ${cur === i ? '' : 'ghost'}" data-act="radio" data-arg="${i}">${cur === i ? 'ON' : 'TUNE'}</button></div>`).join('')
         + `<div class="ph-card${cur < 0 ? ' on' : ''}"><span class="ph-face">${icon('mute')}</span><div><b>Radio off</b></div><button class="btn sm ghost" data-act="radio" data-arg="-1">OFF</button></div>`
-        + '<p class="note">The radio plays in any car or motorbike. Change station with , and . on a keyboard, or here. All the music is original and made live in your browser; the DJ reads the time and the real weather where you are.</p>';
+        + '<p class="note">The radio plays in any car or motorbike. Change station with , and . on a keyboard, or here. All the music is our own; the DJ reads the time and the real weather where you are.</p>';
     } else if (tab === 'camera') {
       html += `<p class="note">The world freezes. Orbit the camera freely and set the lens, the time of day, a filter and a frame, then press the shutter (or Space) to save a PNG. O opens it from the street; ✕ or Esc leaves.</p><button class="btn" data-act="photo">${icon('camera')}PHOTO MODE</button>`;
     }
@@ -1343,6 +1344,7 @@ export class Hud {
         <h3>Graphics</h3><div class="seg wide">${['auto', 'ultra', 'high', 'mobile', 'low'].map((k) => `<button class="${(this.app.auto ? 'auto' : q) === k ? 'on' : ''}" data-act="quality" data-arg="${k}">${k.toUpperCase()}</button>`).join('')}</div>
         <p class="note"><b>Auto</b> (recognised: ${esc(this.app.hardware)}${this.app.auto ? `, now ${q.toUpperCase()}` : ''}) picks what suits this computer and keeps adjusting it. Nothing about your hardware leaves it. ULTRA: 4x MSAA, high-DPI, lens effects, sharp shadows. HIGH: bloom and lens effects. MOBILE: the same look tuned for phones (a smaller city around you, fewer cars and people, held at 30 fps). LOW: no post-processing, for older phones. Resolution adapts automatically to hold a smooth frame rate${this.app.fps ? ` (now ${this.app.fps.toFixed(0)} fps)` : ''}.</p>${dev}
         <h3>Sound</h3><div class="seg wide">${['on', 'off'].map((k) => `<button class="${(audio.muted ? 'off' : 'on') === k ? 'on' : ''}" data-act="sound" data-arg="${k}">${k.toUpperCase()}</button>`).join('')}</div>
+        ${[['music', 'Music'], ['sounds', 'Sounds']].map(([id, name]) => `<p class="note">${name}</p><div class="seg wide">${[['OFF', 0], ['LOW', 0.35], ['MEDIUM', 0.8], ['FULL', 1]].map(([n, v]) => `<button class="${audio.levels[id] === v ? 'on' : ''}" data-act="level" data-arg="${id}" data-arg2="${v}">${n}</button>`).join('')}</div>`).join('')}
         <h3>How to play</h3><button class="btn big ghost" data-act="help">OPEN THE TUTORIAL</button>
         <h3>Save</h3><p class="note">Progress saves automatically, and to Telegram Cloud when played inside Telegram.</p>
         <button class="btn danger" data-act="reset">RESET GAME</button>

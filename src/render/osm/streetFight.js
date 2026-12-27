@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { emit } from '../../sim/state.js';
 import { audio } from '../../audio/audio.js';
+import { score } from '../../audio/score.js';
 import { haptic } from '../../telegram.js';
 import { randomLook } from './streetPeople.js';
 import { insidePoly, nearestEdge } from './streetParkour.js';
@@ -183,7 +184,7 @@ export class StreetFight {
     if (lead) this.fx('shout', { th: lead, text: SHOUTS[(Math.random() * SHOUTS.length) | 0] });
     this.fx('banner', { text: 'STREET FIGHT', sub: crew.style.name, col: '#' + new THREE.Color(crew.style.col).getHexString() });
     this.view.life?.panic?.(crew.x, crew.z, 35);
-    audio.blip(false);
+    audio.play('crew');
   }
 
   // ---------------- damage both ways
@@ -212,7 +213,8 @@ export class StreetFight {
     if (mv.chain) this.hitStop(0.14);
     if (th.state !== 'dazed') th.daze += dmg * th.T.daze * (th.state === 'tired' ? 2 : 1) * (M && mine ? M.daze : 1) + (mv.finisher ? 0.08 : 0) + (mv.dazeAdd || 0);
     this.combo++; this.comboT = 2.4;
-    audio.hit(mv.light ? 0.25 : mv.heavy || mv.finisher || counter ? 0.8 : 0.45);
+    if (!mine) audio.play('hitBig', { gap: 0.05 });                                // (your own blows sound where they land: HumanSword.hit)
+    else if (counter) audio.play('weak');
     if (counter) { this.fx('counter'); this.slow(0.3, 0.22); this.view.walk.sword?.fx.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 3, { color: 0x7fd4ff, life: 0.4 }); }
     if (dead) return this.knockOut(th, dir, true);
     if (th.daze >= 1 && th.state !== 'dazed') {
@@ -265,10 +267,11 @@ export class StreetFight {
     fxs?.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 3.2, { color: 0xffd23f, life: 0.5 });
     fxs?.sparksAt(_v.copy(th.pos).setY(th.pos.y + th.height * 0.7), 30, { color: 0xffd23f, speed: 10, life: 0.5, width: 0.035, floor: th.pos.y });
     this.fx('dazed', { th });
-    audio.blip(true);
+    audio.play('daze');
   }
 
   knockOut(th, dir, marked = false) {
+    audio.play('ko', { vol: 0.9 });
     th.alive = false; th.state = 'down'; th.t = 0; th.hp = 0;
     if (!marked) this.mark(_k.copy(th.pos).setY(th.pos.y + th.height * 0.6), th.crew.thugs.every((t) => !t.alive) ? 'ko' : 'wedge', th, dir);
     th.vel.copy(dir || _v.set(0, 0, 0)).setY(0).multiplyScalar(5);
@@ -284,6 +287,7 @@ export class StreetFight {
   cleared(crew, last) {
     crew.state = 'done'; crew.t = 0;
     this.slow(0.2, 0.9);
+    score.won();
     this.fx('final', { col: '#' + new THREE.Color(crew.style.col).getHexString() });
     this.view.walk.sword?.fx.ring(_v.copy(last.pos).setY(last.pos.y + 0.1), 5, { color: 0xffffff, life: 0.6 });
     haptic?.('heavy');
@@ -327,7 +331,7 @@ export class StreetFight {
       this.slow(0.22, 0.6); this.counterT = 1.8;
       this.fx('perfect');
       sword.fx.ring(_w.copy(P.pos).setY(P.pos.y + 0.1), 4, { color: 0x7fd4ff, life: 0.5 });
-      audio.blip(true);
+      audio.play('perfect');
       return res;
     }
     if (res === 'block') {
@@ -341,7 +345,6 @@ export class StreetFight {
         this.fx('parry', { assist: (this.view.walk?.squad?.filter((m) => !m.down && m.ch).length || 0) > 1 });
         sword.fx.sparksAt(at, 26, { color: 0xffe08a, speed: 10, life: 0.4, width: 0.03 });
       } else sword.fx.sparksAt(at, 12, { color: 0xbfe8ff, speed: 7, life: 0.3, width: 0.03 });
-      audio.hit(parry ? 0.6 : 0.3);
       return parry ? 'parry' : res;
     }
     this.hurt(th.T.dmg, th);
@@ -352,6 +355,7 @@ export class StreetFight {
     // a beat of grace after each hit: blows that land on top of it (two at once, a shot as you reel) only graze
     if (this.graceT > 0) dmg *= 0.35;
     this.graceT = 0.55;
+    audio.play('hurt', { gap: 0.2 });
     this.hp -= dmg; this.hurtT = 0; this.combo = 0;
     this.fx('hurt', { k: Math.min(1, dmg / 25) });
     haptic?.('medium');
@@ -403,7 +407,7 @@ export class StreetFight {
       : [['Kiko', 'Kiko', '#ff4fa3', 'Coming through!'], ['Rosa', 'Rosa', '#ffd23f', 'Need a lift? Ha!'], ['Vee', 'Vee', '#7b5cff', 'My turn.'], ['The Fixer', 'The Fixer', '#e8343f', 'Allow me.']][(Math.random() * 4) | 0];
     this.fx('chain', { who: who[0], tone: who[2], line: who[3], role: who[5], m: sq, cast: who[1] });
     this.slow(0.12, 0.85);
-    audio.blip(true);
+    audio.play('call');
     this.pending.push({ t: 0.5, run: () => {
       const fxs = this.view.walk.sword?.fx;
       for (const t of this.thugs) {
@@ -412,7 +416,7 @@ export class StreetFight {
         this.damage(t, t === th ? 70 : 26, _w.set(t.pos.x - P.pos.x, 0, t.pos.z - P.pos.z).normalize(), { heavy: true, chain: true });
       }
       fxs?.ring(_v.copy(th.pos).setY(th.pos.y + 0.1), 8, { color: new THREE.Color(who[2]).getHex(), life: 0.6 });
-      audio.hit(1);
+      audio.play('ultEnd');
     } });
   }
 
@@ -422,7 +426,7 @@ export class StreetFight {
     const col = new THREE.Color(to.col).getHex(), fxs = this.view.walk.sword?.fx;
     fxs?.ring(_v.copy(P.pos).setY(P.pos.y + 0.1), 2.2, { color: col, life: 0.35 });
     fxs?.sparksAt(_v.copy(P.pos).setY(P.pos.y + 1), 20, { color: col, speed: 7, life: 0.35, width: 0.03 });
-    audio.blip(true);
+    audio.play('dash');
     if (forced || !this.engaged(P.pos, 14)) { this.fx('swap', { m: to, perfect: false, fight: false }); return; }
     const perfect = this.assistT > 0;
     this.assistT = 0;
@@ -440,7 +444,7 @@ export class StreetFight {
       }
       fxs?.ring(_v.copy(P.pos).setY(P.pos.y + 0.1), r, { color: col, life: 0.45 });
       this.hitStop(perfect ? 0.12 : 0.06);
-      audio.hit(perfect ? 1 : 0.6);
+      audio.play(perfect ? 'ko' : 'hitBig');
     } });
   }
 
@@ -643,7 +647,7 @@ export class StreetFight {
           const ahead = (dx * Math.sin(th.yaw) - dz * Math.cos(th.yaw)) / d;
           // in reach, or dashing out of a blow that would have reached you (that's the perfect dodge)
           if ((d < T.reach + 0.55 && ahead > 0.4 && Math.abs(P.pos.y - th.pos.y) < 1.6) || this.dodging(th, sword, T.reach + 1)) this.strike(th, P, sword);
-          audio.hit(0.15);
+          audio.play('slash', { vol: 0.5, rate: 0.85 });
         }
         if (th.t > 0.22) {
           th.hits++;
@@ -684,7 +688,7 @@ export class StreetFight {
     const res = this.strike(th, P, sword);
     sword.bullets.fire(th.tip.clone(), res === 'hit' ? to.clone() : to.clone().add(_v.set(Math.random() - 0.5, 0.3, Math.random() - 0.5)), { kind: 'air', color: 0xff5a3a });
     sword.fx.sparksAt(th.tip, 6, { color: 0xffa060, speed: 5, life: 0.12, width: 0.02, grav: 0 });
-    audio.hit(0.2);
+    audio.play('pistol', { vol: 0.5, rate: 0.9 });
   }
 
   glint(th, col) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audio } from '../../audio/audio.js';
 import { Beam } from '../mech/swordFx.js';
 import { wound } from './bladeKit.js';
 
@@ -74,6 +75,7 @@ export class SniperArts {
     if (!any) return this.lose();
     for (const t of found) {
       K.mark('weakHit'); K.meter = Math.min(1, K.meter + BREATH.back); K.fireCd *= 0.5;
+      audio.play('weak', { gap: 0.05 });
       const was = this.weak.get(t); this.weak.set(t, (was + 1 + (Math.random() * 2 | 0)) % SPOTS.length); // (it moves on)
     }
   }
@@ -82,6 +84,7 @@ export class SniperArts {
   begin(P) {
     const S = this.S, K = S.kit;
     if (!K.gun) S.swap(P, 'gun');
+    audio.play('call');
     this.marks = []; this.t = 0; K.aiming = true; K.marks = 0;
     S.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), 3, { life: 0.5, color: S.cls.glow });
   }
@@ -142,7 +145,7 @@ export class SniperArts {
       _b.copy(t.pos); _b.y += (t.height || 1.8) * 0.6;
       const k = _a.subVectors(_b, A.o).dot(A.d);
       if (k < 1 || _a.addScaledVector(A.d, -k).length() > (A.fps ? 0.5 + k * 0.006 : 0.7 + k * 0.03) || !this.sees(A, _b)) continue;
-      this.marks.push(t); K.mark('marked'); this.S.onGunHit?.(false);
+      this.marks.push(t); K.mark('marked'); audio.play('marked', { rate: 1 + this.marks.length * 0.06, gap: 0 }); this.S.onGunHit?.(false);
     }
     K.marks = this.marks.length;
     if (this.t > LINE.time) { if (this.marks.length) this.fire(P); else this.cancel(); }
@@ -163,6 +166,7 @@ export class SniperArts {
     const S = this.S;
     for (const s of this.shots) {
       if ((s.wait -= dt) > 0) continue;
+      if (!s.life) audio.play('orbit', { vol: 0.9, gap: 0 });                   // (its fall lasts as long as the warning)
       s.life += dt;
       const foot = _b.copy(s.at), sky = _a.copy(foot).addScaledVector(UP, LINE.sky); sky.x += 14; sky.z += 9;
       if (s.life < LINE.warn) { s.beam.set(sky, foot, 0.03 + 0.05 * (s.life / LINE.warn), 0.55, 0); continue; } // the line it will come down
