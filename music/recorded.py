@@ -33,6 +33,8 @@ def banks(name):
         'cshort': lambda: bank('orchestra/Strings/Cello Section/spic', r'spic_(?P<n>[A-G]#?\d)_v(?P<v>\d)', 12, ['1', '2']),
         'green': lambda: bank('guitars/Samples/green/ord', r'twang_(?P<n>[a-g]b?\d)_(?P<v>p|mf|f)_', -12, ['p', 'mf', 'f']),
         'black': lambda: bank('guitars/Samples/black/ord', r'twang_(?P<n>[a-g]b?\d)_(?P<v>p|mf|f)_', -12, ['p', 'mf', 'f']),
+        'martin': lambda: bank('martin/Discord GM/Melodic/026-Acoustic Guitar (steel)', r'MartinGM2_(?P<n>\d+)_.*_(?P<v>1)\.wav', int, ['1']),
+        'shiny': lambda: bank('shiny/Samples/acoustic', r'(?P<n>[a-g]b?\d)_vl(?P<v>\d)_rr\d', 0, ['1', '2', '3', '4']),
         'bass': lambda: bank('bass/sustain', r'(?P<n>[a-g]b?\d)_(?P<v>pp|p|f|ff)_', -12, ['pp', 'p', 'f', 'ff']),
         'sax': lambda: bank('sax/Samples/alto', r'(?P<n>[a-g]b?\d)_(?P<v>p|f)_rr\d_cnd', 12, ['p', 'f']),
     }[name]()
@@ -69,8 +71,9 @@ def off(path, m):
     return float(c / t)
 
 
-def play(name, m, dur, vel, seed, level, att=0.0, rel=0.15, long=False, skip=0.0, bend=None):
+def play(name, m, dur, vel, seed, level, att=0.0, rel=0.15, long=False, skip=0.0, bend=None, alt=False):
     B = banks(name); v = max(B) if vel >= 1 else int(vel * (max(B) + 1)); v = min(B, key=lambda k: abs(k - v)); near = min(B[v], key=lambda p: (abs(p - m), p)); takes = B[v][near]
+    if alt and seed % 2: takes = B[v][min((p for p in B[v] if p != near and abs(p - m) <= 3), key=lambda p: abs(p - m), default=near)]; near = next(p for p in B[v] if B[v][p] is takes)   # (one take of each note: every other time, its neighbour)
     path = takes[seed % len(takes)]; y = load(path); s = start(y, 0.12 if long else 0.02) + int(skip * SR); n = int((dur + rel) * SR); k = 2 ** ((m - near - (0 if name == 'piano' else off(path, near))) / 12)
     step = k * (bend(n) if bend else np.ones(n)); pos = s + np.r_[0, np.cumsum(step)[:-1]]; pos = pos[pos < len(y) - 4]; n = len(pos)
     if n < 64: return np.zeros(64)
@@ -103,6 +106,16 @@ def pluck(m, dur, vel=0.7, seed=0, mute=0.0, bright=0.6, pick=0.13, release=0.09
     y = play('green' if pick < 0.12 or pick == 0.13 else 'black', m, dur, vel, seed, 0.085 * vel, rel=release)
     if mute: t = np.arange(len(y)) / SR; y = fft_eq(y, lp(5200 - 4200 * mute, 1)) * np.exp(-t / (0.9 - 0.95 * mute if mute < 0.85 else 0.09)) * (1 + 0.5 * mute)
     return y
+
+
+def steel(m, dur, vel=0.7, seed=0):
+    """a steel-string acoustic, a Martin dreadnought; struck harder it is brighter"""
+    return fft_eq(play('martin', m, dur, vel, seed, 0.1 * vel, rel=0.16, alt=True), chain(hp(70), lp(3000 + 11000 * vel, 1)))
+
+
+def archtop(m, dur, vel=0.7, seed=0):
+    """a hollow jazz guitar, by a microphone in front of it"""
+    return fft_eq(play('shiny', m, dur, vel, seed, 0.1 * vel, rel=0.18), chain(hp(80), lp(12000)))
 
 
 def bass(m, dur, vel=0.8, seed=0): return fft_eq(np.tanh(play('bass', m, dur, vel, seed, 0.17 * vel, rel=0.06) * 1.6), chain(hp(32), lp(4500), peak(90, 1.25, 0.6))) * 0.72

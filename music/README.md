@@ -20,6 +20,8 @@ They are not in this repository (about 2 GB). All are CC0 1.0. Clone them into o
 |---|---|---|
 | `orchestra` | https://github.com/sgossner/VSCO-2-CE | Upright Piano, Violin Section, Cello Section |
 | `guitars` | https://github.com/sfzinstruments/karoryfer.black-and-green-guitars | The electric guitars |
+| `martin` | https://github.com/sfzinstruments/Discord-SFZ-GM-Bank | `Discord GM/Melodic/026-Acoustic Guitar (steel)`: the acoustic guitar |
+| `shiny` | https://github.com/sfzinstruments/karoryfer.shinyguitar | `Samples/acoustic`: the hollow guitar, by its microphone |
 | `bass` | https://github.com/sfzinstruments/karoryfer.growlybass | The bass |
 | `sax` | https://github.com/sfzinstruments/karoryfer.weresax | The alto saxophone |
 | `drums` | https://github.com/sfzinstruments/karoryfer.big-rusty-drums | The drum kit |

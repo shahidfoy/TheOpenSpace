@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-27
+
+### Changed
+
+- *Someday Shoreline*: after the last chorus two acoustic guitars strum under the second tune, before a quiet ending on the piano. The violins there are gone.
+
 ## [0.40.2] - 2026-12-27
 
 ### Added
@@ -1332,7 +1338,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.2...v0.41.0
 [0.40.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.1...v0.40.2
 [0.40.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.3...v0.40.0
