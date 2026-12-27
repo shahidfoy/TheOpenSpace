@@ -25,7 +25,7 @@ export class Highways {
         if (line.length < 2) return;
         const id = fi + ':' + li, n = line.length, x = [], z = [], d = [];
         for (let i = 0; i < n; i++) { x.push(line[i].x * k); z.push(line[i].y * k); d.push(i ? d[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]) : 0); }
-        const o = { id, x, z, d, n, total: d[n - 1], link: p.ramp ? 1 : 0, cls: spec[2], st: spec[2] > 1, one: Math.sign(p.oneway || 0), hw: spec[0] * share(p), f: EL?.prof.get(id)?.f || null, h0: 0, h1: 0, seen: 0, end: [null, null], memo: new Map() };
+        const o = { id, x, z, d, n, total: d[n - 1], link: p.ramp ? 1 : 0, cls: spec[2], st: spec[2] > 1, one: Math.sign(p.oneway || 0), hw: spec[0] * share(p), f: EL?.prof.get(id)?.f || null, h0: 0, h1: 0, seen: 0, end: [null, null], memo: new Map(), hops: !!EL?.hops.has(id) };
         if (o.total < 0.5) return;
         if (!o.st) { this.L.push(o); this.by.set(id, o); }
         for (const e of [0, 1]) { const i = e ? n - 1 : 0, kk = Math.round(line[i].x) + ',' + Math.round(line[i].y), a = ends.get(kk); if (a) a.push([o, e]); else ends.set(kk, [[o, e]]); }
@@ -250,9 +250,9 @@ export class Highways {
       // (beside one another at different heights, but not one over the other: they can't share the ground. Each keeps to
       // its side, with its own wall, and stays a lane wide, its line inside it)
       if (off > SAME) {
-        // (one over the middle of the other, with room for a car between, on its way from one side of it to the other: it
+        // (a slip road that hops over or dives under (elevate): one over the middle of the other, with room for a car between, on its way from one side of it to the other: it
         // passes over, each as wide as it is. Not one that comes out from under it along its edge)
-        if (off > OVER && Math.abs(t) < 3.5) { const A = this.across(o, Math.max(0, d - 30)).get(q), B = this.across(o, Math.min(o.total, d + 30)).get(q); if (A && B && A[1] * B[1] < 0) continue; }
+        if (off > OVER && (o.hops || q.hops) && Math.abs(t) < 3.5) { const A = this.across(o, Math.max(0, d - 30)).get(q), B = this.across(o, Math.min(o.total, d + 30)).get(q); if (A && B && A[1] * B[1] < 0) continue; }
         // (no room for a lane beside a greater road that lies a little higher or lower: that one gives up some of its
         // width there, down to two narrow lanes, and the lane is laid to the far side of its own line, which stays in it)
         const by = Math.max(0, Math.min(1, STOREY + 1.6 - off)), low = Math.min(1, (off - SAME) / 0.5), wide = less ? wq : E.w, at = !q.st && !o.st && (less || more) && sd * t > 0.6 ? wide - Math.max(0, wide - Math.max(6.4 - wide, sd * t - ((more ? this.between(q, dq, o) : this.between(o, d, q)) ? 1.8 : 1.2))) * by * low : wide;
