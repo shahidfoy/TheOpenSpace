@@ -240,7 +240,7 @@ export class Highways {
     let top = 1e9, bot = -1e9, topD = 0, botD = 0, topQ = null, botQ = null; const apart = [], yields = []; // (as far as the greater roads either side let it)
     for (const [q, t0, dq, c] of this.across(o, d).values()) {
       const off = Math.abs(this.rise(q, dq) - h);
-      if (o.next?.has(q) || off > (q.st || o.st || o.link === q.link ? STOREY : STOREY + 1.6) || (off > SAME && (q.st || Math.abs(c) < 0.9))) continue;
+      if (o.next?.has(q) || off > (q.st || o.st || o.link === q.link ? STOREY : STOREY + 1.6) || (off > SAME && (q.st ? !o.link || Math.abs(c) < 0.95 : Math.abs(c) < 0.9))) continue; // (a slip road coming down beside a street leaves that its lane)
       const wq = this.half(q, dq) / Math.abs(c), same = !o.one || !q.one || o.one * q.one * c > 0;
       let t = t0;
       // (the two in one point: the side it lies on a little further along)
