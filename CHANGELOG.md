@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-27
+
 ### Added
 
 - Extraction missions, from the start menu, the new mission table on Eden's bridge or the street menu. The first is Shibuya:
@@ -1388,7 +1390,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.3...v0.42.0
 [0.41.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.2...v0.41.3
 [0.41.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.1...v0.41.2
 [0.41.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.0...v0.41.1
