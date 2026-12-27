@@ -1137,9 +1137,9 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
       if (o.out[e] || at.get(kk).length > 1) continue;
       let best = null, bd = 2;
       for (const [q, i] of cells.get(Math.floor(x / Q) + ',' + Math.floor(z / Q)) || []) {
-        if (q === o || q.rail !== o.rail || (!q.bridge && !o.bridge && o.cls > 1)) continue;
+        if (q === o || q.rail !== o.rail) continue;
         const ex = q.x[i] - q.x[i - 1], ez = q.z[i] - q.z[i - 1], l2 = ex * ex + ez * ez || 1, u = ((x - q.x[i - 1]) * ex + (z - q.z[i - 1]) * ez) / l2, d = Math.hypot(q.x[i - 1] + ex * u - x, q.z[i - 1] + ez * u - z) + (q.bridge === o.bridge ? 0 : 0.8) + Math.abs(q.layer - o.layer) * 0.2;
-        if (u > 0 && u < 1 && d < bd) { bd = d; best = [q, i, u]; }
+        if (u > 0 && u < 1 && d < bd) { bd = d; best = !q.bridge && !o.bridge && o.cls > 1 ? null : [q, i, u]; } // (a street that ends on another street needs no point there; but the slip road overhead isn't what it ends on: it pulled that down from 22 m to 12)
       }
       if (best) { const [q, i, u] = best; let a = put.get(q); if (!a) put.set(q, (a = [])); a.push([i, u, kk]); }
     }
