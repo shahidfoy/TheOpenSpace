@@ -8,6 +8,10 @@ out in music/songs.py and played with recordings of real instruments. All of the
   Violins, cellos            Versilian Studios Chamber Orchestra 2 Community Edition (the same address)
   Electric guitars           Karoryfer Samples, Black And Green Guitars
                              https://github.com/sfzinstruments/karoryfer.black-and-green-guitars
+  Acoustic guitar            Jeff Learman, Martin HD-28; from the Discord SFZ GM Bank
+                             https://github.com/sfzinstruments/Discord-SFZ-GM-Bank
+  Archtop guitar             Karoryfer Samples, Shinyguitar
+                             https://github.com/sfzinstruments/karoryfer.shinyguitar
   Bass                       Karoryfer Samples, Growlybass
                              https://github.com/sfzinstruments/karoryfer.growlybass
   Alto saxophone             Karoryfer Samples, Weresax
