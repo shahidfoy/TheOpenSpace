@@ -9,6 +9,7 @@ import { PISTOL_LEN } from './gun.js';
 
 const _r = new THREE.Vector3(), _f = new THREE.Vector3();
 export const ADS_FOV = 40;
+const SCOPE = { fov: 12, min: 5, max: 22 };      // the rifle's scope: its lens, and how far the wheel turns it
 
 export class GunView {
   constructor() {
@@ -16,6 +17,12 @@ export class GunView {
     el.className = 'crosshair'; el.hidden = true;
     el.innerHTML = '<i></i><i></i><i></i><i></i><b></b><u></u><em></em>';
     document.body.appendChild(el);
+    // the rifle's scope: the world through a round glass, a ring that closes as you hold still
+    const sc = (this.scope = document.createElement('div'));
+    sc.className = 'scope-view'; sc.hidden = true;
+    sc.innerHTML = '<svg viewBox="-100 -100 200 200"><path d="M-98 0H-9M9 0H98M0 -98V-9M0 9V98M-40 -3V3M-20 -3V3M20 -3V3M40 -3V3M-3 20H3M-3 40H3M-3 60H3"/><circle class="br" r="17" pathLength="100"/><circle class="st" r="13" pathLength="100"/><circle class="dot" r="0.9"/></svg>';
+    document.body.appendChild(sc);
+    this.scopeFov = SCOPE.fov; this.held = false; this.btn = false;
     this.$ammo = el.querySelector('em');
     this.gunK = 0; this.adsK = 0; this.kick = 0; this.hitT = 0; this.rise = 0;
     this.origin = new THREE.Vector3(); this.dir = new THREE.Vector3(0, 0, -1);
@@ -24,6 +31,21 @@ export class GunView {
     this.vm = { x: 0, y: 0, rx: 0, ry: 0, dip: 0, bob: 0 };
     this.shown = {};
   }
+  // Whether aim is held, from this frame's input (null kit: no gun out). The right button aims and F still blocks; on a
+  // touch screen the BLOCK button opens and shuts a rifle's scope. Through the scope the wheel is its zoom
+  aiming(I, kit) {
+    if (!kit) { this.held = false; this.btn = !!I.guardBtn; return false; }
+    if (!kit.scope) { I.guard = !!I.guardKey; return !!I.rmb; }
+    if (I.guardBtn && !this.btn) this.held = !this.held;
+    this.btn = !!I.guardBtn;
+    I.guard = !!I.guardKey && !I.guardBtn;
+    const on = !!I.rmb || this.held;
+    if (on) { this.scopeFov = THREE.MathUtils.clamp(this.scopeFov * (I.zoom || 1), SCOPE.min, SCOPE.max); I.zoom = 1; }
+    return on;
+  }
+  // the lens while aiming, and how much slower the view turns through it
+  fov(kit) { return kit?.scope ? this.scopeFov : ADS_FOV; }
+  sens(kit) { return kit?.scope ? 1 - this.adsK * (1 - this.scopeFov / 55) : 1 - this.adsK * 0.5; }
   // gun: the shotgun is out; ads: aim is held. o: { lookX, lookY (this frame's look input), speed (m/s over the
   // ground, in body lengths), kit (for the shell count), on (the crosshair is over a target) }. Returns the
   // first-person weight (0..1)
@@ -45,6 +67,9 @@ export class GunView {
     vm.x = Math.cos(vm.bob) * 0.006 * amp; vm.y = Math.abs(Math.sin(vm.bob)) * 0.008 * amp;
     vm.dip += ((K && K.reload > 0 ? 1 : 0) - vm.dip) * Math.min(1, dt * 8);
     if (this.el.hidden === gun) this.el.hidden = !gun;
+    const glass = !!(gun && K?.scope && this.adsK > 0.6);
+    if (this.scope.hidden === glass) { this.scope.hidden = !glass; this.el.classList.toggle('scoped', glass); }
+    if (glass) { this.scope.style.setProperty('--steady', K.steady.toFixed(2)); this.scope.classList.toggle('on', !!o.on); this.scope.classList.toggle('full', K.steady >= 1); this.scope.classList.toggle('breath', K.breathes && K.stance); this.scope.style.setProperty('--breath', K.meter.toFixed(2)); }
     if (gun) {
       const set = (key, v, fn) => { if (this.shown[key] !== v) { this.shown[key] = v; fn(v); } };
       set('ads', this.adsK > 0.5, (v) => this.el.classList.toggle('ads', v));
@@ -79,7 +104,7 @@ export class GunView {
   }
   // the line through the crosshair: { o, d, fps }
   ray() { return this.gunK > 0.5 ? { o: this.origin, d: this.dir, fps: this.adsK > 0.6 } : null; }
-  hide() { this.el.hidden = true; this.gunK = this.adsK = 0; this.off.set(0, 0, 0); if (this.cam?.parent) this.cam.removeFromParent(); }
+  hide() { this.el.hidden = this.scope.hidden = true; this.held = false; this.gunK = this.adsK = 0; this.off.set(0, 0, 0); if (this.cam?.parent) this.cam.removeFromParent(); }
 }
 
 // the gun as a first-person view model: on the camera, low and to the right, barrel down the view. vm: GunView.vm

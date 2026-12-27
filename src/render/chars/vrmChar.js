@@ -53,6 +53,11 @@ export const CHARACTERS = [
       { id: 'yukata', name: 'Yukata', file: 'outfits/remi_yukata.vrm', thumb: 'outfits/remi_yukata.jpg' },
       { id: 'swim', name: 'Summer Swimsuit', file: 'remi.vrm', thumb: 'remi.jpg' },
     ] },
+  // the game's own two leads (made for it in VRoid Studio and Blender: blender/leads)
+  { id: 'toma', name: 'Toma', thumb: 'toma.jpg', blurb: 'Stray Wolf · machine arm', by: 'The Open Space',
+    outfits: [{ id: 'wolf', name: 'Stray Wolf', file: 'toma.vrm', thumb: 'toma.jpg' }] },
+  { id: 'sena', name: 'Sena', thumb: 'sena.jpg', blurb: 'Shrine Fox · machine leg', by: 'The Open Space',
+    outfits: [{ id: 'fox', name: 'Shrine Fox', file: 'sena.vrm', thumb: 'sena.jpg' }] },
   // joined from VRoid Hub in v0.8 (licences in public/characters/CREDITS.txt; portraits rendered in game)
   { id: 'ao', name: 'Ao', thumb: 'ao.jpg', blurb: 'Street style · quick', by: '白い白米',
     outfits: [

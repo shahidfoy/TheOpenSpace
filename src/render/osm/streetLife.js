@@ -1195,7 +1195,7 @@ export class StreetLife {
       if (!p.at && this.crossing.on && !p.fresh && this.crossing.owns(p.pos.x, p.pos.z)) { // (walked in from a street round it: the crossing's now, if it has room)
         if (this.crossing.count < this.maxCross * 1.1) { this.crossing.adopt(p); this.crossing.count++; } else if (p.down <= 0 && !p.turned) { p.turned = 6; p.dir = -p.dir; p.v -= p.dir; p.t = Math.max(0, segLen(p.r.pts, p.v, p.dir) - p.t); p.side = -p.side; p.free = undefined; }
       }
-      if (p.turned) p.turned = Math.max(0, p.turned - dt);
+      if (p.turned) p.turned = Math.max(0, p.turned - dt0);
       if (p.at && !this.crossing.on) { this.peds.splice(i, 1); continue; }
       if (!p.at && !this.resolve(p)) continue;
       if (Math.hypot(p.pos.x - fx, p.pos.z - fz) > 190 && !p.fresh) { this.peds.splice(i, 1); continue; }

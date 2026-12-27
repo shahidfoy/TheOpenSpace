@@ -21,6 +21,11 @@ Ayame Remi / 文目 冷美 by ゔぁんそこ  (https://hub.vroid.com/en/charact
 "emo" (shown in game as Kuro) by Em0 MFXXX
   https://hub.vroid.com/en/characters/6863584576599604529/models/3401553006779611336  (emo.vrm)
 
+Toma (toma.vrm) and Sena (sena.vrm): the game's own characters, made for this project. Body, face and hair were made in
+VRoid Studio; clothes, machine parts, bags, mask and all their painting by the scripts in blender/leads. They are not VRoid
+Hub models and the terms above are not theirs: theirs are written in each file (avatar use by the author only, no
+redistribution apart from this game).
+
 Joined in v0.8 (VRoid Hub; slimmed with scripts/slim-vrm.mjs --webp, which each licence allows). Every model below
 allows avatar use by anyone, violent acts, corporate and individual commercial use, redistribution and alterations;
 credit is not required. Wardrobe portraits were rendered in game.

@@ -7,6 +7,7 @@ import { MechPilot } from './mech/mechPilot.js';
 import { FRAMES, loadFrame, saveFrame } from './mech/frames.js';
 import { SwordFx } from './mech/swordFx.js';
 import { HumanSword } from './chars/katana.js';
+import { CLASSES, classOf, setClass } from './chars/classes.js';
 import { KitHud } from '../ui/kitHud.js';
 import { SparBots } from './chars/sparBots.js';
 import { GunView, ADS_FOV } from './chars/gunView.js';
@@ -230,7 +231,7 @@ export class ShipView {
     // ===== dojo: human-scale dummies for katana practice =====
     this.simFx = new SwordFx(S);
     this.dojo = [];
-    const dl = label('PRACTICE RANGE', 'follow the tutorial · sword, pistol and abilities'); dl.position.set(30, 4.2, 1); dl.scale.set(6, 1.5, 1); S.add(dl);
+    const dl = label('PRACTICE RANGE', 'follow the tutorial · weapons and abilities'); dl.position.set(30, 4.2, 1); dl.scale.set(6, 1.5, 1); S.add(dl);
     // a low wall behind the targets and two side walls frame the range
     A.box(20, 0, 3.5, 20, 3, 0.8, concrete, { tile: 3 });
     A.box(19.2, 0, -6, 0.8, 1.2, 9.5, concrete, { tile: 3 }); A.box(40, 0, -6, 0.8, 1.2, 9.5, concrete, { tile: 3 });
@@ -238,21 +239,29 @@ export class ShipView {
     dojoPad.position.set(30, 0.025, -6); dojoPad.receiveShadow = true; S.add(dojoPad);
     const wood = new THREE.MeshStandardMaterial({ color: 0xb08356, roughness: 0.8 });
     const straw = new THREE.MeshStandardMaterial({ color: 0xd6c08a, roughness: 0.95 });
-    for (let i = 0; i < 5; i++) {
-      const a = -0.9 + i * 0.45, r = 4.5;
+    const dummy = (x, z, yaw, headMat = straw) => {
       const g = new THREE.Group();
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.9, 10), wood); post.position.y = 0.95;
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.9, 12), straw); body.position.y = 1.25;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8), straw); head.position.y = 1.9;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8), headMat); head.position.y = 1.9;
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 8), wood); arm.rotation.z = Math.PI / 2; arm.position.y = 1.45;
       for (const m of [post, body, head, arm]) { m.castShadow = true; g.add(m); }
-      g.position.set(30 + Math.sin(a) * r, 0, -6 + Math.cos(a) * r);
-      g.rotation.y = a + Math.PI;
+      g.position.set(x, 0, z);
+      g.rotation.y = yaw;
       S.add(g);
       const d = { group: g, pos: g.position, radius: 0.35, height: 2, alive: true, hp: 60, maxHp: 60, wobble: 0, respawnAt: 0, small: true };
       d.hit = (dmg, dir) => this.damageDummy(d, dmg, this.simFx, dir);
       this.dojo.push(d);
-    }
+      return d;
+    };
+    for (let i = 0; i < 5; i++) { const a = -0.9 + i * 0.45, r = 4.5; dummy(30 + Math.sin(a) * r, -6 + Math.cos(a) * r, a + Math.PI); }
+
+    // ===== long range: a 120 m lane behind the pit, for the rifle. Lit heads; half of the dummies slide across it =====
+    A.box(47.4, 0, -65, 0.5, 0.75, 11, concrete, { tile: 3 });
+    const red = new THREE.MeshStandardMaterial({ color: 0x2a0818, emissive: 0xff4fa8, emissiveIntensity: 1.5 });
+    for (const [far, z, slide] of [[25, -62, 0], [40, -57, 2.5], [40, -63, 0], [60, -60, 3], [80, -57, 0], [80, -63, 2.5], [100, -60, 3.5], [118, -58, 0]]) { const d = dummy(50 - far, z, Math.PI / 2, red); if (slide) d.slide = { z, w: slide, k: 1.6 / slide }; }
+    for (const far of [25, 40, 60, 80, 100]) { const l = label(`${far} M`, '', '#ff9ac8'); const k = 1 + far / 40; l.position.set(50 - far, 2.6 + k * 0.5, -67.5); l.scale.set(2 * k, 0.5 * k, 1); S.add(l); }
+    const lr = label('LONG RANGE', 'for the sniper · hold right-click to look through the scope', '#ff9ac8'); lr.position.set(46, 3.6, -48.5); lr.scale.set(6, 1.5, 1); S.add(lr);
 
     // ===== rooftop run: a street of buildings to climb and leap across (each one solid, none touching) =====
     building(-60, 70, 14, 14, 8, 0); building(-42, 70, 12, 14, 12, 1); building(-26, 72, 14, 12, 12, 2);
@@ -354,7 +363,7 @@ export class ShipView {
   // ---------------- portals: simulated areas, each built the first time you go ----------------
   get portalAreas() {
     return [
-      { id: 'sim', name: 'TRAINING SIM', sub: 'holo course · mech yard · portal atrium', spots: [this.atriumSpot, { name: 'Practice range', sub: 'where you came in', pos: this.sim.spawn.pos.toArray(), yaw: this.sim.spawn.yaw }] },
+      { id: 'sim', name: 'TRAINING SIM', sub: 'holo course · mech yard · portal atrium', spots: [this.atriumSpot, { name: 'Practice range', sub: 'where you came in', pos: this.sim.spawn.pos.toArray(), yaw: this.sim.spawn.yaw }, { name: 'Long range', sub: 'a 120 m lane for the rifle', pos: [49.6, 0, -60], yaw: -Math.PI / 2 }] },
       { id: 'sg', name: 'SINGAPORE', sub: 'Marina Bay · half-scale city sim', spots: SG_SPOTS },
       { id: '', name: 'AREA 02', sub: 'offline · not yet simulated', spots: [] },
     ];
@@ -427,9 +436,7 @@ export class ShipView {
       this.char?.dispose();
       this.char = c;
       this.ctrl = new Parkour(c);
-      this.sword?.dispose();
-      this.sword = c.katana ? new HumanSword(c, this.simFx, this.sim.scene) : null;
-      if (this.sword) { this.sword.flashCb = (col, a) => this.flash(col, a); this.sword.punchCb = (k) => this.punch(k); }
+      this.arm(c);
       this.area.scene.add(c.root);
       c.root.visible = !this.mechActive && !this.helm;
       if (keep) this.ctrl.spawn(keep.pos, keep.yaw); else this.ctrl.spawn(this.area.spawn.pos, this.area.spawn.yaw);
@@ -506,6 +513,17 @@ export class ShipView {
     return 0xffc46a;
   }
   punch(k) { this.fovKick = Math.max(this.fovKick || 0, k); }
+  // what they fight with, by their class; rearm: it was changed
+  arm(c) {
+    this.sword?.dispose();
+    this.sword = c.katana ? new HumanSword(c, this.simFx, this.sim.scene, classOf(c.def.id)) : null;
+    if (this.sword) { this.sword.flashCb = (col, a) => this.flash(col, a); this.sword.punchCb = (k) => this.punch(k); }
+  }
+  rearm() {
+    if (!this.char || !this.sword || this.sword.cls === classOf(this.char.def.id)) return;
+    if (this.ctrl) this.ctrl.action = null;
+    this.arm(this.char); this.syncButtons();
+  }
   // climbing stamina (shown while it's not full) and the sword-dash charge pips
   updateMeters(P) {
     const st = P.stamina ?? 1, showS = st < 0.995 || (P.state === 'climb' && P.wall?.box.kind !== 'climb');
@@ -568,6 +586,7 @@ export class ShipView {
       <div class="sh-impact"></div>
       <div class="sh-meters"><div class="sh-stam"><i></i></div><div class="sh-charge"><b></b><b></b><b></b></div></div>
       <div class="sh-ward" hidden><div class="sh-card-wrap"><h3>WARDROBE</h3>
+        <div class="sh-class"><div class="sh-sec">CLASS</div><div class="sh-cards sh-classes"></div></div>
         <div class="sh-sec">CHARACTER</div><div class="sh-cards sh-chars"></div>
         <div class="sh-look"><div class="sh-sec">OUTFIT</div><div class="sh-cards sh-outfits"></div>
         <details class="sh-more"><summary>BORROW AN OUTFIT</summary><div class="sh-cards sh-borrow"></div></details>
@@ -614,6 +633,14 @@ export class ShipView {
     el.querySelector('.sh-chars').innerHTML = CHARACTERS.map((c) => `
       <button class="sh-card" data-id="${c.id}"><img src="/characters/${c.thumb}" alt=""><b>${c.name}</b><small>${c.blurb}</small></button>`).join('') + FRAMES.map((f) => `
       <button class="sh-card mech" data-id="mech:${f.id}"><div class="sh-mech-pic"><span>${f.name}</span></div><b>${f.name}</b><small>${f.blurb} · mech</small></button>`).join('');
+    el.querySelector('.sh-classes').innerHTML = CLASSES.map((c) => `<button class="sh-card" data-id="${c.id}"><b>${c.name}</b><em>${c.arms}</em><small>${c.text}</small></button>`).join('');
+    el.querySelector('.sh-classes').addEventListener('click', (e) => {
+      const b = e.target.closest('.sh-card');
+      if (!b || !this.wardSel) return;
+      setClass(this.wardSel, b.dataset.id);
+      if (this.char?.def.id === this.wardSel) this.rearm();
+      this.renderWardrobe();
+    });
     // colour rows: preset swatches, then any colour at all
     const SW = { cloth: SWATCHES, hair: SWATCHES, eyes: EYE_SWATCHES, skin: SKIN_SWATCHES, accCol: SWATCHES };
     el.querySelectorAll('.sh-sw').forEach((d) => (d.innerHTML = SW[d.dataset.k].map((h) => `<button class="sw${h ? '' : ' orig'}" data-c="${h || ''}" style="${h ? `background:${h}` : ''}" title="${h || 'Original'}"></button>`).join('')
@@ -705,7 +732,7 @@ export class ShipView {
       : this.helm ? 'Drag to look around · E to stand up'
       : this.area === this.deck ? 'WASD move · Shift sprint · Space jump · drag to look · E interact · M deck map'
       : this.sg && this.area === this.sg ? 'WASD move · Shift sprint · Space jump (again in the air) · climb any wall · drag to look · E interact · ◎ portals'
-      : this.area === this.sim ? 'click attack · wheel: sword ⇄ pistol · gun: right-click aims · E dash / interact · F/right-click block · K awaken · Q ultimate · L launcher · Space jump, wall kick'
+      : this.area === this.sim ? 'click attack · wheel: close ⇄ far weapon · gun: right-click aims · E dash / interact · F/right-click block · K awaken · Q ultimate · L launcher · Space jump, wall kick'
       : 'WASD move · Shift sprint · Space jump (again in the air) · drag to look · E interact';
     if (this.helm || this.mechActive) { this.near = null; this.$prompt.hidden = true; }
   }
@@ -724,7 +751,8 @@ export class ShipView {
   renderWardrobe() {
     const W = this.$ward, mech = this.simMech;
     W.querySelectorAll('.sh-chars .sh-card').forEach((b) => b.classList.toggle('on', mech ? b.dataset.id === 'mech:' + loadFrame() : b.dataset.id === this.wardSel));
-    W.querySelector('.sh-look').hidden = mech;
+    W.querySelector('.sh-look').hidden = W.querySelector('.sh-class').hidden = mech;
+    W.querySelectorAll('.sh-classes .sh-card').forEach((b) => b.classList.toggle('on', b.dataset.id === classOf(this.wardSel).id));
     W.querySelector('.sh-mechnote').hidden = !mech;
     if (mech) return;
     const def = CHARACTERS.find((c) => c.id === this.wardSel) || CHARACTERS[0], look = this.look(def.id);
@@ -786,6 +814,8 @@ export class ShipView {
   // ---------------- per frame ----------------
   update(dt, input) {
     this.time += dt;
+    const calm = this.area === this.sim && !this.mechActive ? this.sword?.arts?.calm ?? 1 : 1; // (a sniper's held breath slows all but you)
+    this.slideT = (this.slideT || 0) + dt * calm;
     this.area.tick?.(dt, this);
     const I = input.sample(dt);
     if (this.uiOpen) { I.move.x = I.move.y = 0; I.jump = false; I.dodge = 0; I.attack = I.heavy = I.swap = I.rage = I.spin = I.launch = 0; I.attackHold = I.guard = false; }
@@ -794,13 +824,13 @@ export class ShipView {
     const kit = this.app.mode !== 'ship' || this.uiOpen ? null : this.mechActive ? this.mech.kit : this.area === this.sim && !this.helm ? this.sword?.kit : null;
     let ads = false;
     if (kit) {
-      if (I.wheel) { I.swap = (I.swap || 0) + 1; I.zoom = 1; }
-      if (kit.gun) { ads = !!I.rmb; I.guard = !!I.guardKey; }
+      if (I.wheel && !(kit.gun && kit.scope && I.rmb)) { I.swap = (I.swap || 0) + 1; I.zoom = 1; } // (through a scope the wheel is its zoom)
     }
+    ads = this.gunView.aiming(I, kit?.gun ? kit : null);
     input.setAim?.(!!kit?.gun);
     const body = this.mechActive ? this.mech : this.ctrl;
     const adsK = this.gunView.update(dt, !!kit?.gun, ads, { lookX: I.lookX, lookY: I.lookY, kit, on: this.mechActive ? this.mech.aimOn : this.sword?.aimOn,
-      speed: body ? Math.hypot(body.vel.x, body.vel.z) / (this.mechActive ? MECH_S * 4 : 4) : 0 }), sens = 1 - adsK * 0.5;
+      speed: body ? Math.hypot(body.vel.x, body.vel.z) / (this.mechActive ? MECH_S * 4 : 4) : 0 }), sens = this.gunView.sens(kit);
     this.gunView.begin(this.camera);
     this.camYaw -= I.lookX * 0.006 * sens;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004 * sens, kit?.gun ? -1.1 : -0.6, 1.2);
@@ -841,7 +871,7 @@ export class ShipView {
       const fighting = this.area === this.sim && !this.uiOpen;
       if (this.sword) { this.sword.aim = this.gunView.ray(); this.sword.cam = this.camera; this.sword.ads = this.gunView.adsK > 0.05; this.sword.world = this.simWorld ||= worldOfBoxes(this.sim.boxes); this.sword.onFire = () => this.gunView.fired(); this.sword.onGunHit = (k) => this.gunView.hit(k); this.sword.vm = this.gunView.vm; }
       const pdt = this.sword ? this.sword.update(dt, I, P, this.simTargets, fighting) : dt;
-      if (this.sword && this.area === this.sim) this.bots.update(pdt, P, this.sword, fighting);
+      if (this.sword && this.area === this.sim) this.bots.update(pdt * calm, P, this.sword, fighting);
       P.update(pdt, I, { boxes: this.area.boxes, camYaw: this.camYaw, killY: this.area.killY, spawn: this.area.spawn, water: this.area.water });
       this.updateMeters(P);
       if (!this.$ward.hidden && this.area === this.deck) {
@@ -861,7 +891,7 @@ export class ShipView {
       this.camRoll = (this.camRoll || 0) + ((wr ? -0.09 * (P.wallSide || 1) : 0) - (this.camRoll || 0)) * Math.min(1, dt * 6);
       if (Math.abs(this.camRoll) > 1e-3) this.camera.rotateZ(this.camRoll);
       const hs = Math.hypot(P.vel.x, P.vel.z);
-      const fovWant = THREE.MathUtils.lerp(this.area !== this.deck ? 60 + (wr ? 7 : THREE.MathUtils.clamp((hs - 6.5) * 1.2, 0, 4)) : 60, ADS_FOV, adsK);
+      const fovWant = THREE.MathUtils.lerp(this.area !== this.deck ? 60 + (wr ? 7 : THREE.MathUtils.clamp((hs - 6.5) * 1.2, 0, 4)) : 60, this.gunView.fov(kit), adsK);
       if (!this.navLook && Math.abs(this.camera.fov - fovWant) > 0.05) { this.camera.fov += (fovWant - this.camera.fov) * Math.min(1, dt * (adsK > 0 ? 14 : 5)); this.camera.updateProjectionMatrix(); }
       const sk = this.sword?.shake || 0;
       if (sk > 0) { const k = sk * sk * 0.12; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; }
@@ -966,6 +996,7 @@ export class ShipView {
         continue;
       }
       if (d.grow !== undefined) { d.grow = Math.min(1, d.grow + dt * 2); d.group.scale.setScalar(Math.max(0.01, d.grow)); if (d.grow >= 1) delete d.grow; }
+      if (d.slide) d.pos.z = d.slide.z + Math.sin(this.slideT * d.slide.k) * d.slide.w;
       if (d.wobble > 0) {
         d.wobble = Math.max(0, d.wobble - dt * 2.5);
         // rock away from the blow and spring back

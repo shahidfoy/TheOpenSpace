@@ -106,7 +106,9 @@ export class StreetFight {
 
   get S() { return this.view.app.state; }
   get thugs() { return this.crews.flatMap((c) => c.thugs); }
-  timeScale() { return this.stopT > 0 ? 0.03 : this.slowT > 0 ? this.slowK : 1; }
+  // (breathK: the sniper's held breath, which slows the street but not you: chars/sniperArts.js, set by earthWalk.js)
+  timeScale() { return this.beat() * (this.breathK || 1); }
+  beat() { return this.stopT > 0 ? 0.03 : this.slowT > 0 ? this.slowK : 1; }
   hitStop(t) { this.stopT = Math.max(this.stopT, t); }
   impact(p, size, col = 0xffffff) {
     const g = this.impacts.find((x) => x.life <= 0) || this.impacts[0];
@@ -116,9 +118,10 @@ export class StreetFight {
   fx(kind, data = {}) { this.events.push({ kind, ...data }); }
 
   // the foes the sword can reach: the locked one first if it's in reach
-  targets(P) {
-    if (this.lock?.alive && Math.hypot(this.lock.pos.x - P.pos.x, this.lock.pos.z - P.pos.z) < 6.5) return [this.lock];
-    return this.thugs.filter((t) => t.alive && Math.abs(t.pos.x - P.pos.x) < 30 && Math.abs(t.pos.z - P.pos.z) < 30);
+  // (reach: a rifle's is longer)
+  targets(P, reach = 30) {
+    if (reach <= 30 && this.lock?.alive && Math.hypot(this.lock.pos.x - P.pos.x, this.lock.pos.z - P.pos.z) < 6.5) return [this.lock];
+    return this.thugs.filter((t) => t.alive && Math.abs(t.pos.x - P.pos.x) < reach && Math.abs(t.pos.z - P.pos.z) < reach);
   }
   // a fight is on near (x, z)
   engaged(p, r = 16) { return this.crews.some((c) => c.state === 'fight' && c.thugs.some((t) => t.alive && Math.hypot(t.pos.x - p.x, t.pos.z - p.z) < r)); }

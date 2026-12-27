@@ -19,28 +19,34 @@ export const KIT = {
   mag: 12, fireT: 0.19, reloadT: 1.1, pellets: 1, spread: 0.02,        // the pistol: one bolt a shot
   dashN: 2, dashCd: 7, blockRefund: 1, woundT: 5, woundMul: 1.3, slowT: 3,
   meterHit: 0.085, meterHold: 2.5, meterDecay: 0.14, rageSpeed: 0.75, rageDmg: 1.15, lifesteal: 0.3, whirlAt: 0.45,
-  ultFull: 420, ultT: 2.6, ultTick: 0.15,
+  ultFull: 420, ultT: 2.6, ultTick: 0.15, aimT: 1.1,
+  breathT: 7, breathIdle: 22, breathBack: 12, breathMin: 0.3,         // the sniper's: s a full breath lasts through the scope, and beside it; s to get it back; what it takes to start
 };
 export const RAGE_COLOR = 0xff2a3a;
 
 export class BladeKit {
-  constructor() { this.reset(); }
+  // cls: the class it belongs to (chars/classes.js); none: the mech's, sword and pistol
+  constructor(cls = null) { this.cls = cls; this.K = { ...KIT, ...cls?.kit }; this.scope = !!cls?.gun.scope; this.breathes = !!cls?.breath; this.reset(); }
   reset() {
     this.weapon = 'sword';
-    this.ammo = KIT.mag; this.reload = 0; this.fireCd = 0; this.idleT = 0;
+    this.ammo = this.K.mag; this.reload = 0; this.fireCd = 0; this.idleT = 0;
     this.dashes = KIT.dashN; this.dashCd = 0;
-    this.stance = false; this.meter = 0; this.meterT = 9; this.rageLock = 0;
+    this.stance = false; this.meter = this.breathes ? 1 : 0; this.meterT = 9; this.rageLock = 0;
     this.ult = 1;                          // 0..1; starts ready so it can be tried, then it has to be earned
+    this.marks = 0;                        // foes marked for the sniper's ultimate
     this.aiming = false;                   // laying the ultimate's path
+    this.scoped = false;                   // the eye is at the scope: no topping up meanwhile
+    this.steady = 0;                       // 0..1: how still the scope is held (the rifle)
     this.aimT = 0;                         // seconds the gun stays raised after a shot
     this.used = {};                        // what has been done, for the tutorial: { name: count }
   }
   mark(name) { this.used[name] = (this.used[name] || 0) + 1; }
-  get raging() { return this.stance; }
-  get speed() { return this.stance ? 1 + KIT.rageSpeed * this.meter : 1; }
-  get dmg() { return this.stance ? KIT.rageDmg : 1; }
+  // (the sword's frenzy: the sniper's held breath is a stance too, but quickens nothing)
+  get raging() { return this.stance && !this.breathes; }
+  get speed() { return this.raging ? 1 + KIT.rageSpeed * this.meter : 1; }
+  get dmg() { return this.raging ? KIT.rageDmg : 1; }
   get gun() { return this.weapon === 'gun'; }
-  get whirl() { return this.stance && this.meter >= KIT.whirlAt; }
+  get whirl() { return this.raging && this.meter >= KIT.whirlAt; }
 
   update(dt) {
     this.fireCd = Math.max(0, this.fireCd - dt);
@@ -50,38 +56,40 @@ export class BladeKit {
     if (this.dashes < KIT.dashN) { this.dashCd -= dt; if (this.dashCd <= 0) { this.dashes++; this.dashCd = this.dashes < KIT.dashN ? KIT.dashCd : 0; } }
     // the awakening meter holds for a moment after the last hit, then drains
     this.meterT += dt;
-    if (this.meterT > KIT.meterHold) this.meter = Math.max(0, this.meter - KIT.meterDecay * dt);
+    if (this.breathes) this.meter = Math.max(0, Math.min(1, this.meter + dt * (this.stance ? -1 / (this.scoped ? KIT.breathT : KIT.breathIdle) : 1 / KIT.breathBack)));
+    else if (this.meterT > KIT.meterHold) this.meter = Math.max(0, this.meter - KIT.meterDecay * dt);
     // reloading: on an empty magazine at once, on a partly used one after a quiet moment
     this.idleT += dt;
-    if (this.reload > 0) { this.reload -= dt; if (this.reload <= 0) { this.reload = 0; this.ammo = KIT.mag; } }
-    else if (this.ammo <= 0 || (this.ammo < KIT.mag && this.idleT > 2.2)) this.reload = KIT.reloadT;
+    if (this.reload > 0) { this.reload -= dt; if (this.reload <= 0) { this.reload = 0; this.ammo = this.K.mag; } }
+    else if (this.ammo <= 0 || (!this.scoped && this.ammo < this.K.mag && this.idleT > 2.2)) this.reload = this.K.reloadT;
   }
 
-  // drawing the pistol drops the awakening stance, keeping half the meter
+  // drawing the pistol drops the awakening stance, keeping half the meter (the sniper's: putting the rifle away)
   swap(to = null) {
     const w = to || (this.weapon === 'sword' ? 'gun' : 'sword');
-    if (w !== this.weapon) { this.weapon = w; this.mark('swap'); if (w === 'gun' && this.stance) this.leaveStance(); }
+    if (w !== this.weapon) { this.weapon = w; this.mark('swap'); if (this.stance && (w === 'gun') !== this.breathes) this.leaveStance(); }
     return this.weapon;
   }
-  canFire() { return this.fireCd <= 0 && this.reload <= 0 && this.ammo > 0; }
+  // (a rifle being topped up fires what it has; the pistol finishes first)
+  canFire() { return this.fireCd <= 0 && (this.reload <= 0 || this.scope) && this.ammo > 0; }
   // one round; free: the dash's fan of shots costs nothing
   fire(free = false) {
-    if (!free) { this.ammo--; this.fireCd = KIT.fireT; this.mark('shot'); }
-    this.idleT = 0; this.aimT = 1.1;
+    if (!free) { this.ammo--; this.fireCd = this.K.fireT; this.reload = 0; this.mark('shot'); }
+    this.idleT = 0; this.aimT = this.K.aimT; this.steady = 0;
   }
   canDash() { return this.dashes > 0; }
   useDash() { if (this.dashes === KIT.dashN) this.dashCd = KIT.dashCd; this.dashes--; this.mark(this.gun ? 'dashGun' : 'dashSword'); this.mark('dash'); }
   blocked() { if (this.dashes < KIT.dashN) this.dashCd -= KIT.blockRefund; this.mark('blocked'); }
-  canRage() { return this.rageLock <= 0; }
+  canRage() { return this.rageLock <= 0 && (!this.breathes || this.stance || this.meter >= KIT.breathMin); }
   // toggles the stance; returns whether it is now on
   toggleStance() {
     this.rageLock = 0.4;
-    if (this.stance) this.leaveStance(); else { this.stance = true; this.weapon = 'sword'; this.meterT = 0; this.mark('awaken'); }
+    if (this.stance) this.leaveStance(); else { this.stance = true; this.weapon = this.breathes ? 'gun' : 'sword'; this.meterT = 0; this.mark('awaken'); }
     return this.stance;
   }
-  leaveStance() { this.stance = false; this.meter *= 0.5; }
+  leaveStance() { this.stance = false; if (!this.breathes) this.meter *= 0.5; }
   // a sword hit landed
-  swordHit() { this.mark('swordHit'); if (this.stance) { this.meter = Math.min(1, this.meter + KIT.meterHit); this.meterT = 0; if (this.whirl) this.mark('whirl'); } }
+  swordHit() { this.mark('swordHit'); if (this.raging) { this.meter = Math.min(1, this.meter + KIT.meterHit); this.meterT = 0; if (this.whirl) this.mark('whirl'); } }
   // damage dealt charges the ultimate
   dealt(dmg) { this.ult = Math.min(1, this.ult + dmg / KIT.ultFull); }
   canUlt() { return this.ult >= 1; }
@@ -140,6 +148,22 @@ export function woundMul(t, now) { return t.woundUntil && t.woundUntil > now ? K
 export function slow(t, now) { t.slowUntil = now + KIT.slowT; t.slowT = KIT.slowT; }
 
 const _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
+// How far along a line (from `o`, along the unit `d`) a target is met, or null: the target's circle seen from above, then
+// the height at that distance.
+export function hitsBody(o, d, t, tall = 1.9) {
+  const ox = o.x - t.pos.x, oz = o.z - t.pos.z, R = t.radius * 1.05;
+  const A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - R * R;
+  let tt = 0;
+  if (C > 0) {
+    if (A < 1e-8) return null;
+    const disc = B * B - A * C;
+    if (disc < 0) return null;
+    tt = (-B - Math.sqrt(disc)) / A;
+    if (tt < 0) return null;
+  }
+  const y = o.y + d.y * tt, h = t.height || tall * (t.scale || 1);
+  return y < t.pos.y - 0.2 || y > t.pos.y + h + 0.2 ? null : tt;
+}
 // One pull of the trigger: pellets in a cone (the pistol fires one, the dash's fan several) from `origin` along `dir` (unit). Each pellet stops at the first target it
 // meets; targets are upright capsules { pos (feet), radius, height?, alive }. Returns
 // { hits: Map(target -> pellets), ends: [Vector3] } with every pellet's end point for the tracers.
@@ -158,21 +182,8 @@ export function shotgun(origin, dir, targets, { range = 22, spread = KIT.spread,
     if (w) { bt = w.t; wn = w.n.clone(); }
     for (const t of targets) {
       if (!t.alive) continue;
-      // ray against the capsule's circle seen from above, then the height at that distance
-      const ox = origin.x - t.pos.x, oz = origin.z - t.pos.z, R = t.radius * 1.05;
-      const A = _d.x * _d.x + _d.z * _d.z, B = ox * _d.x + oz * _d.z, C = ox * ox + oz * oz - R * R;
-      let tt;
-      if (C <= 0) tt = 0;
-      else {
-        if (A < 1e-8) continue;
-        const disc = B * B - A * C;
-        if (disc < 0) continue;
-        tt = (-B - Math.sqrt(disc)) / A;
-        if (tt < 0) continue;
-      }
-      if (tt >= bt) continue;
-      const y = origin.y + _d.y * tt, h = t.height || tall * (t.scale || 1);
-      if (y < t.pos.y - 0.2 || y > t.pos.y + h + 0.2) continue;
+      const tt = hitsBody(origin, _d, t, tall);
+      if (tt == null || tt >= bt) continue;
       best = t; bt = tt;
     }
     const to = new THREE.Vector3().copy(origin).addScaledVector(_d, bt);

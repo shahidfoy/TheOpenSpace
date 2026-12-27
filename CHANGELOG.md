@@ -12,6 +12,48 @@ All notable changes to this project are documented here. The format follows
 - A slip road mapped a level above or below the road it leaves now crosses over or under it, anywhere
 - Columns under a low bridge no longer stick up into its lanes, where a car ran into them
 
+## [0.36.0] - 2026-12-27
+
+### Added
+
+- The Sniper's own awakening, Hold Breath: through the scope the whole street slows down except you, and a weak point lights up
+  on everyone in sight. Hitting one does double damage, gives you breath back and has the next round in sooner. It ends when you
+  walk, miss, are hit or run out of breath, and the breath comes back by itself.
+- The Sniper's own ultimate, Clear The Line: sweep the crosshair over up to six foes to mark them, then fire, and a gun in orbit
+  hits each of them once. Dash or block calls it off, and that costs nothing.
+- The training sim's ability tutorial teaches both.
+
+## [0.35.0] - 2026-12-27
+
+### Added
+
+- A second class: the Sniper, with a rifle and a scythe, beside the Duelist with the sword and pistol. Any character can be
+  either. Choose in the wardrobe on Eden, in the street's menu or in the start menu; the choice is kept for each character.
+  Sena starts as a Sniper, everyone else as a Duelist.
+- The rifle: hold right-click for the scope, and turn the wheel to zoom. Hold still until the ring closes and the shot hits
+  hardest and goes through everyone in line; a head counts for more. Five rounds, 130 m, and buildings stop it. Its dash is a
+  leap back that ends in a shot which slows and wounds. On a touch screen BLOCK becomes SCOPE while the rifle is out.
+- The scythe: slower than the sword, but it hits harder and reaches further. It hangs folded at the hip.
+- Training sim: a 120 m long range with standing and sliding targets, and the ability tutorial in the Sniper's own words.
+
+### Fixed
+
+- On the street the E and R keys also counted as a jump: a dash always went up into the air, and changing weapon made you hop.
+  A dash now goes level, and up only with Space held, as in the training sim.
+- The street's menu did not draw anything new in your character's hands until it was closed.
+
+## [0.34.0] - 2026-12-27
+
+### Added
+
+- Two new characters to play as, made for this game: Toma, the Stray Wolf, with a worn machine arm, and Sena, the Shrine
+  Fox, with a machine leg and three fox tails. Pick them in the wardrobe. They fight with the sword and pistol like
+  everyone else for now; their own classes come later.
+
+### Fixed
+
+- People walking in the street could stop the game with an error when one of them had just turned round.
+
 ## [0.33.0] - 2026-12-27
 
 ### Changed
@@ -1156,7 +1198,10 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.35.0...v0.36.0
+[0.35.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.34.0...v0.35.0
+[0.34.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.1...v0.33.0
 [0.32.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.31.0...v0.32.0

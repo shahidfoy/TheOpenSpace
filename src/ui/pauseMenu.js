@@ -25,6 +25,7 @@ import { photo } from './photoMode.js';
 import { haptic } from '../telegram.js';
 import { isTouch } from './tutorial.js';
 import { TAN, reduced } from './motion.js';
+import { CLASSES, classOf, setClass, whoNow } from '../render/chars/classes.js';
 import './reentry.css';
 
 const T_OPEN = 0.19, T_CLOSE = 0.3;
@@ -128,6 +129,7 @@ export class PauseMenu {
       { id: 'phone', name: 'PHONE', sub: 'who is calling', go: 'data-open="phone"', body: tile('data-open="phone:jobs"', 'jobs', 'JOBS') + tile('data-open="phone:home"', 'home', 'HOME') + tile('data-open="phone:radio"', 'radio', 'RADIO') + tile('data-open="phone:gps"', 'gps', 'GPS') + (I.job ? tile('data-act="jobCancel"', 'x', 'CANCEL JOB') : '') },
       { id: 'garage', name: 'GARAGE', sub: 'bring me a ride', go: 'data-open="phone:garage"', body: (cars.length ? `<div class="mn-vehs">${cars.map(veh).join('')}${I.onFoot ? veh('glider') + veh('plane') : ''}</div>` : '') + tile('data-open="phone:garage"', 'car', 'BUY · PAINT') + (I.driving ? (I.race ? tile('data-act="endRace"', 'flag', 'END RACE') : tile('data-act="startRace"', 'flag', 'STREET RACE')) : '') + (I.driving && I.repairCost > 0 ? tile('data-act="repairCar"', 'fix', `REPAIR ${I.repairCost}`) : '') },
       { id: 'squad', name: 'SQUAD', sub: I.onFoot ? (fight ? 'swap in the fight with 1 2 3' : 'who goes on') : 'on foot only', body: `<div class="pm-mates">${mates || '<p>On foot you have company.</p>'}</div>` },
+      { id: 'class', name: 'CLASS', sub: fight ? 'not in the middle of a fight' : 'what you fight with', body: `<div class="pm-classes">${CLASSES.map((c) => `<button class="pm-class${c === classOf(this.who()) ? ' on' : ''}" data-cls="${c.id}" ${fight ? 'disabled' : ''}><b>${c.name.toUpperCase()}</b><em>${c.arms}</em><small>${c.text}</small></button>`).join('')}</div>` },
       { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') + tile('data-act="help"', 'help', 'HOW TO PLAY') + tile('data-open="menu:credits"', 'info', 'CREDITS') },
       { id: 'resume', name: 'RESUME', sub: D ? `back to ${D.name.toLowerCase()}` : 'back to the street', key: touch ? '' : 'M', body: (go ? tile(`data-act="${go[0]}"`, go[1], go[2]) : '') + tile('data-act="camView"', 'eye', 'CAMERA') + tile('data-act="photo"', 'camera', 'PHOTO') + tile('data-open="phone:radio"', 'radio', 'RADIO') },
     ];
@@ -186,6 +188,16 @@ export class PauseMenu {
     this.stale = true;
   }
 
+  who() { return this.app.earthView.walk.member?.def.id || whoNow(); }
+  // another class, for whoever is in the picture
+  arm(id) {
+    const W = this.app.earthView.walk, old = this.ch;
+    setClass(this.who(), id);
+    this.release(); W.rearm(); if (old) { this.hold(old); this.pose('class', 0.001); }
+    this.app.shipView?.rearm?.(); haptic('medium');
+    this.stale = true;
+  }
+
   // ================= open and close
   open() {
     if (this.leaving) this.finish();
@@ -193,6 +205,7 @@ export class PauseMenu {
     const e = this.app.earthView;
     this.touch = isTouch(); this.calm = reduced();
     Object.assign(this, { active: true, leaving: null, t: 0, fall: 0, clock: 0, sel: 'resume', panel: null, shot: false, k: 0, still: 0 });
+    e.walk.lower(); // (the mouse, if a rifle had it)
     this.el.hidden = false; document.body.classList.add('pm-on'); this.el.classList.remove('out', 'side'); this.$('.pm-list')._h = null;
     this.fill(); this.layout(); this.pick('resume');
     this.el.classList.add('go');
@@ -237,6 +250,7 @@ export class PauseMenu {
     const r = ch.root;
     this.ch = ch;
     this.was0 = { parent: r.parent, p: r.position.clone(), q: r.quaternion.clone(), order: r.rotation.order, vis: r.visible, onPose: ch.onPose, speed: ch.mixer.timeScale, look: ch.vrm.lookAt?.target };
+    this.held0 = this.app.earthView.walk.sword?.held || '';
     this.mover = new PoseMover(ch, { calm: this.calm });
     ch.mixer.timeScale = 0; ch.onPose = (dt) => this.mover.pose(dt);
     this.app.earthView.scene.add(r); r.visible = true;
@@ -255,7 +269,12 @@ export class PauseMenu {
     r.updateMatrixWorld(true);
     this.ch = null;
   }
-  pose(id, s = 0.2) { this.mover?.go(id, s); this.still = 0; }
+  // (class: he shows the far weapon of the one picked; otherwise what he had in his hands)
+  pose(id, s = 0.2) {
+    const S = this.app.earthView.walk.sword;
+    if (S && S.ch === this.ch) S.hold(id === 'class' ? 'gun' : this.held0);
+    this.mover?.go(id === 'class' ? 'resume' : id, s); this.still = 0;
+  }
 
   // only him: everything else in the street's scene is hidden while he is drawn, but its lamps count, so that his
   // materials keep the very programs they have in play
@@ -400,6 +419,7 @@ export class PauseMenu {
     if (this.touch && this.still > 0.5 && !this.leaving && (this.odd = !this.odd)) { this.owed = (this.owed || 0) + dt; return true; }
     dt += this.owed || 0; this.owed = 0; this.still += dt;
     this.fall += dt;
+    if (this.ch) this.app.shaders?.begin(this.app.earthView.scene, { hero: this.ch.root }); // (new things in his hands wait for their shaders: patient.js)
     this.drawHero(dt);
     this.draw();
     if (this.leaving && this.t >= (this.calm ? 0.1 : T_CLOSE)) this.finish();

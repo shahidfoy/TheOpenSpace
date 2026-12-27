@@ -66,6 +66,12 @@
 .ts-drops b { font-size: 21px; line-height: 1.1; font-weight: 700; } .ts-drops small { font-size: 14px; font-weight: 500; color: #cfc9bb; }
 .ts-drops button:hover, .ts-drops button.on { outline: 3px solid var(--orange, #ff5a1f); outline-offset: 4px; }
 
+.ts-classes { display: grid; gap: 14px; padding: 8px 8px 18px; }
+.ts-classes button { display: grid; gap: 5px; padding: 18px 22px; text-align: left; background: var(--ink2, #2b2731); outline: 2px solid transparent; }
+.ts-classes b { font-size: 27px; line-height: 1.1; font-weight: 700; } .ts-classes em { font-style: normal; font-size: 16px; font-weight: 700; color: var(--orange, #ff5a1f); } .ts-classes small { font-size: 15px; font-weight: 500; line-height: 1.45; color: #cfc9bb; }
+.ts-classes button.set { background: var(--paper, #f4efe2); color: var(--ink, #121016); } .ts-classes button.set em { color: #b83408; } .ts-classes button.set small { color: #4a4450; }
+.ts-classes button:hover, .ts-classes button.on { outline: 3px solid var(--orange, #ff5a1f); outline-offset: 3px; }
+
 /* off: the whole of it wiped away along the falling line */
 #title { transition: clip-path 0.3s cubic-bezier(.6,0,.8,.5); clip-path: polygon(-30% 0, 130% 0, 130% 100%, -30% 100%); }
 #title.gone { pointer-events: none; clip-path: polygon(calc(130% + 100vh * var(--tan, 0.2126)) 0, 130% 0, 130% 100%, 130% 100%); }
@@ -80,7 +86,7 @@
   .ts-credit { font-size: 11px; } .ts-body .seg { flex-wrap: wrap; } .ts-body .seg button { flex: 1 1 40%; }
 }
 @media (max-height: 520px) and (min-aspect-ratio: 4/5) {
-  .ts-logo { top: 5vh; font-size: 13.5vh; } .ts-list { left: calc(4vw + env(safe-area-inset-left)); bottom: 6vh; --row: 11.6vh; } .ts-list small { font-size: 13px; } .ts-logo { left: calc(5vw + env(safe-area-inset-left)); }
+  .ts-logo { top: 5vh; font-size: 13.5vh; } .ts-list { left: calc(4vw + env(safe-area-inset-left)); bottom: 5vh; --row: 10vh; } .ts-list small { font-size: 13px; } .ts-logo { left: calc(5vw + env(safe-area-inset-left)); }
   .ts-credit { font-size: 10px; bottom: 4px; } .ts-panel { top: 4vh; bottom: 7vh; width: 58vw; padding: 14px 16px 10px 28px; } .ts-panel h2 { font-size: 26px; } .ts-panel header { margin-bottom: 8px; } .ts-drops { grid-template-columns: 1fr 1fr 1fr; } .ts-load span { left: auto; right: 16px; bottom: 26px; }
 }
 @media (prefers-reduced-motion: reduce) { #title, #title * { animation: none !important; transition-duration: 0.01s !important; } }

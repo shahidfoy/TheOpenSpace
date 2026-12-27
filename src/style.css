@@ -716,6 +716,7 @@ b, strong { font-weight: 600; }
 .sh-ward .sh-card small { font-size: 9px; }
 .sh-ward .sh-mech-pic span { font-size: 13px; }
 .sh-card.sm { width: 84px; }
+.sh-ward .sh-classes { flex-wrap: nowrap; } .sh-ward .sh-classes .sh-card { flex: 1; width: auto; padding: 10px; align-content: start; } .sh-ward .sh-classes .sh-card b { font-size: 13px; } .sh-ward .sh-classes .sh-card em { font: 600 11px var(--mono); font-style: normal; color: var(--ice); } .sh-ward .sh-classes .sh-card small { font-size: 10px; line-height: 1.4; }
 .sh-look[hidden], .sh-mechnote[hidden] { display: none; }
 .sh-mechnote { margin-top: 12px; font-size: 11px; color: var(--amber); }
 .sh-sw { display: flex; flex-wrap: wrap; gap: 7px; }
@@ -796,6 +797,15 @@ b, strong { font-weight: 600; }
 .crosshair i:nth-child(3) { right: var(--gap); } .crosshair i:nth-child(4) { left: var(--gap); }
 .crosshair b { position: absolute; left: -1.5px; top: -1.5px; width: 3px; height: 3px; border-radius: 50%; background: #ff7a4a; box-shadow: 0 0 0 1px rgba(0,0,0,0.55); }
 .crosshair.ads i { background: #ffb080; }
+/* the rifle's scope (render/chars/gunView.js) */
+.scope-view { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: grid; place-items: center; background: radial-gradient(circle 44vmin at 50% 50%, transparent 0 88%, rgba(10,8,12,0.55) 97%, #0a080c 100%); }
+.scope-view[hidden] { display: none; }
+.scope-view svg { width: 88vmin; height: 88vmin; fill: none; stroke: rgba(10,8,12,0.85); stroke-width: 0.45; overflow: visible; }
+.scope-view .st { stroke: #ff4fa8; stroke-width: 0.9; stroke-dasharray: calc(var(--steady, 0) * 100) 100; transform: rotate(-90deg); }
+.scope-view .br { display: none; stroke: #ffe27a; stroke-width: 1.1; stroke-dasharray: calc(var(--breath, 0) * 100) 100; transform: rotate(-90deg); } .scope-view.breath .br { display: block; }
+.scope-view::after { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 0.25s; background: radial-gradient(circle 44vmin at 50% 50%, transparent 55%, rgba(255,79,168,0.26) 90%, transparent 97%); } .scope-view.breath::after { opacity: 1; }
+.scope-view .dot { fill: #ff4fa8; stroke: none; } .scope-view.on .dot { fill: #ff3a2a; } .scope-view.full .st { stroke: #fff; stroke-width: 1.3; }
+.crosshair.scoped i, .crosshair.scoped b { display: none; } .crosshair.scoped em { left: 28vmin; top: 28vmin; font-size: 14px; }
 /* crosshair: over a target, hit marker, shell count */
 .crosshair.on i, .crosshair.on b { background: #ff5a4a; }
 .crosshair u { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; opacity: 0; transform: rotate(45deg) scale(0.6); transition: opacity 0.12s, transform 0.12s; }

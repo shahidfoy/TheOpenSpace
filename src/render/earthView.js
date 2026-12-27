@@ -2037,12 +2037,11 @@ export class EarthView {
   }
 
   updateOnFoot(real, I) {
-    if (I.lift > 0) I.jump = true; // ▲ jumps on touch screens
     // slow motion (a perfect dodge, a chain, the last blow of a fight) slows the whole street
     const dt = real * this.fight.timeScale();
     // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)
     if (I.dodge && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.boardTrain()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeTraffic()) return; }
-    this.walk.update(dt, I, this.camera, this.fight);
+    this.walk.update(real * this.fight.beat(), I, this.camera, this.fight);
     if (this.walk.ctrl) {
       this.fight.update(dt, real, I, this.walk.ctrl, this.walk.sword);
       this.police.update(dt, { pos: this.walk.pos, vel: this.walk.ctrl.vel, car: null });

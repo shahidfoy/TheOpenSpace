@@ -27,7 +27,12 @@ export class KitHud {
   update(K) {
     if (!K) { if (!this.el.hidden) this.el.hidden = true; return; }
     if (this.el.hidden) this.el.hidden = false;
-    this.set('w', K.weapon, (w) => { this.$wName.textContent = w === 'gun' ? 'PISTOL' : 'SWORD'; this.$weapon.dataset.w = w; });
+    const c = K.cls;
+    this.set('w', `${K.weapon} ${c?.id}`, () => {
+      const gun = K.weapon === 'gun';
+      this.$wName.textContent = gun ? c?.gun.name || 'PISTOL' : c?.blade.name || 'SWORD'; this.$weapon.dataset.w = K.weapon;
+      this.$shells.forEach((s, i) => { s.style.display = i < K.K.mag ? '' : 'none'; });
+    });
     const shells = K.reload > 0 ? -1 : K.ammo;
     this.set('a', shells, (n) => {
       this.$weapon.classList.toggle('reload', n < 0);
@@ -38,7 +43,9 @@ export class KitHud {
     const full = K.dashes >= KIT.dashN;
     this.chip('d', this.$dash, full ? 1 : 1 - K.dashCd / KIT.dashCd, '●'.repeat(K.dashes) + '○'.repeat(KIT.dashN - K.dashes) + (full ? '' : ' ' + sec(K.dashCd)), K.dashes > 0 ? 'ready' : 'cd');
     // awakening: the stance and its meter
-    this.chip('r', this.$rage, K.meter, K.stance ? (K.whirl ? 'WHIRL' : `${Math.round(K.meter * 100)}%`) : K.meter > 0.01 ? `${Math.round(K.meter * 100)}%` : '', K.stance ? 'on' : 'ready');
-    this.chip('u', this.$ult, K.ult, K.aiming ? 'CONFIRM' : K.ult >= 1 ? '' : `${Math.floor(K.ult * 100)}%`, K.ult >= 1 ? 'ready' : 'cd');
+    this.set('rn', !!K.breathes, (b) => { this.$rage.querySelector('b').textContent = b ? 'BREATH' : 'AWAKEN'; });
+    if (K.breathes) this.chip('r', this.$rage, K.meter, K.meter < 0.995 ? `${Math.round(K.meter * 100)}%` : '', K.stance ? 'on' : K.meter >= KIT.breathMin ? 'ready' : 'cd');
+    else this.chip('r', this.$rage, K.meter, K.stance ? (K.whirl ? 'WHIRL' : `${Math.round(K.meter * 100)}%`) : K.meter > 0.01 ? `${Math.round(K.meter * 100)}%` : '', K.stance ? 'on' : 'ready');
+    this.chip('u', this.$ult, K.ult, K.aiming ? (K.breathes ? `MARK ${K.marks}/6` : 'CONFIRM') : K.ult >= 1 ? '' : `${Math.floor(K.ult * 100)}%`, K.ult >= 1 ? 'ready' : 'cd');
   }
 }

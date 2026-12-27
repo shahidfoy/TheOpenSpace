@@ -227,7 +227,7 @@ export function carFarMaterial(U) {
 // round it, as a real cabin does.
 // The people are pictures of the game's own characters, sat with their hands on a wheel and photographed from five
 // sides (public/cars/drivers.webp, scripts/posters/drivers.js), never drawn here.
-export const DRV = { cols: 10, rows: 10 }; // people two to a row, five views each
+export const DRV = { cols: 10, rows: 11 }; // people two to a row, five views each
 const drivers = { value: null };
 export function setDriverSheet(tex) { drivers.value = tex; }
 const CABIN = /* glsl */ `
