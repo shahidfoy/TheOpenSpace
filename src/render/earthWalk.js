@@ -7,6 +7,7 @@ import { Arrivals, Composer } from './vistas.js';
 import { SwordFx } from './mech/swordFx.js';
 import { worldOfHeight } from './chars/bullets.js';
 import { carBodies, carHit } from './osm/carBodies.js';
+import { lightUp } from './chars/charLight.js';
 import { haptic } from '../telegram.js';
 
 // ON FOOT ON EARTH: your character (the one picked in the ship's wardrobe) walks, sprints, jumps, climbs and
@@ -69,6 +70,7 @@ export class EarthWalk {
     return (m.loading ||= (async () => {
       const c = await VrmChar.loadLook(m.def, this.view.app.shipView?.look?.(m.def.id) || {});
       c.key = m.key;
+      lightUp(c);
       await c.warm(this.view.app?.renderer, this.view.scene, this.view.camera, this.view.app?.post?.composer?.readBuffer);
       c.root.visible = false;
       this.view.scene.add(c.root);

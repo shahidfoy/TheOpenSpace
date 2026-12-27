@@ -182,15 +182,23 @@ export class Trains {
   nearestOn(t, T, x, z, step = 1) {
     const m = t.mesh, th = m.rotation.y, c = Math.cos(th), sn = Math.sin(th);
     const dx = x - m.position.x, dz = z - m.position.z, lx = dx * c - dz * sn, lz = dx * sn + dz * c;
-    let best = { s: 0, d: Infinity, i: 0 };
+    let bs = 0, bd = Infinity, bi = 0;
     const P = T.P;
     for (let i = 0; i + 1 < P.length; i += step) {
       const a = P[i], b = P[Math.min(P.length - 1, i + step)], ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
       const u = Math.max(0, Math.min(1, ((lx - a.x) * ex + (lz - a.z) * ez) / L2));
       const d = Math.hypot(a.x + ex * u - lx, a.z + ez * u - lz);
-      if (d < best.d) best = { s: a.s + (b.s - a.s) * u, d, i };
+      if (d < bd) { bs = a.s + (b.s - a.s) * u; bd = d; bi = i; }
     }
-    return best;
+    return { s: bs, d: bd, i: bi };
+  }
+  // is all of track T further than r from scene (x, z)? (by its bounds: every piece of every track for 600 m round was
+  // measured point by point, 40 ms at a big station, for the one that begins where this one ends)
+  farFrom(t, T, x, z, r) {
+    let b = T.bounds;
+    if (b?.P !== T.P) { b = T.bounds = { P: T.P, x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity }; for (const p of T.P) { b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x); b.z0 = Math.min(b.z0, p.z); b.z1 = Math.max(b.z1, p.z); } }
+    const m = t.mesh, th = m.rotation.y, c = Math.cos(th), sn = Math.sin(th), dx = x - m.position.x, dz = z - m.position.z, lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+    return Math.hypot(Math.max(0, b.x0 - lx, lx - b.x1), Math.max(0, b.z0 - lz, lz - b.z1)) > r;
   }
 
   // ---------------------------------------------------------------- the stations on a train's way
@@ -210,6 +218,7 @@ export class Trains {
       for (const st of t.rail.stations) {
         if (st.underground !== !!L.T.tunnel) continue;
         this.toScene(t, st.x, st.z, P);
+        if (this.farFrom(L.t, L.T, P.x, P.z, 14)) continue;
         const h = this.nearestOn(L.t, L.T, P.x, P.z, 2);
         // (a tram stop is its own track's only: the other way's, 100 m on under the same name, was stopped at instead)
         if (st.rail && this.nearestOn(L.t, L.T, this.toScene(t, st.rail[0], st.rail[1], P).x, P.z, 2).d > 1) continue;
@@ -285,6 +294,7 @@ export class Trains {
     const cands = [];
     for (const { t, T } of this.tracksNear(H, 600, 0, true)) { // (short pieces too: a bridge, a level crossing; a siding last)
       if (T === L.T || (T.sub === 'monorail') !== (L.T.sub === 'monorail')) continue;
+      if (this.farFrom(t, T, H.x, H.z, 3)) continue;
       const h = this.nearestOn(t, T, H.x, H.z);
       if (h.d > 3) continue;
       const Q = this.at(t, T, h.s, new THREE.Vector3());

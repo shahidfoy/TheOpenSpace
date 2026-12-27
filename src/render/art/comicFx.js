@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { twoColours } from '../chars/onePerson.js';
 import { PAL, JP_FONT, rng } from './punkArt.js';
 
 // THE MARKS A BLOW LEAVES, printed in the game's own three inks (burnt orange, ink, paper) and ranked, so you know from
@@ -242,50 +243,5 @@ export class ComicFx {
 // THE STRUCK FRAME: for two frames of a heavy blow the two who fight are printed in two flat colours, the way a page
 // draws the panel where it lands: the one hit in orange and ink, the one hitting in paper and ink. The bodies only,
 // never the screen, and never more than twice a second (streetFight.js).
-const DUO_V = `
-#include <common>
-#include <morphtarget_pars_vertex>
-#include <skinning_pars_vertex>
-uniform mat3 uUv; varying vec2 vM; varying vec3 vN;
-void main() {
-  vM = (uUv * vec3(uv, 1.0)).xy;
-  #include <beginnormal_vertex>
-  #include <morphnormal_vertex>
-  #include <skinbase_vertex>
-  #include <skinnormal_vertex>
-  #include <defaultnormal_vertex>
-  #include <begin_vertex>
-  #include <morphtarget_vertex>
-  #include <skinning_vertex>
-  #include <project_vertex>
-  vN = normalize(transformedNormal);
-}`;
-const DUO_F = `
-uniform sampler2D uMap; uniform float uHasMap, uCut; uniform vec3 uCol, uA, uB; varying vec2 vM; varying vec3 vN;
-void main() {
-  vec4 t = uHasMap > 0.5 ? texture2D(uMap, vM) : vec4(1.0);
-  if (t.a < max(uCut, 0.3)) discard;
-  float k = dot(normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0), normalize(vec3(-0.6, 0.45, 0.6))), L = sqrt(dot(t.rgb * uCol, vec3(0.3, 0.59, 0.11)));
-  gl_FragColor = vec4(mix(uB, uA, step(0.42, k * 0.62 + L * 0.4)), 1.0);
-  #include <colorspace_fragment>
-}`;
-const DUO = new WeakMap(), W1 = new THREE.Color(1, 1, 1), M3 = new THREE.Matrix3();
-function duoOf(m, foe) {
-  if (m.visible === false || m.colorWrite === false) return m;
-  let d = DUO.get(m);
-  if (!d) DUO.set(m, (d = {}));
-  return (d[foe ? 'foe' : 'me'] ||= new THREE.ShaderMaterial({
-    name: 'struck', vertexShader: DUO_V, fragmentShader: DUO_F, side: m.side, toneMapped: false,
-    uniforms: { uMap: { value: m.map || null }, uHasMap: { value: m.map ? 1 : 0 }, uCut: { value: m.alphaTest || 0 }, uCol: { value: m.color || W1 }, uUv: { value: m.map?.matrix || M3 }, uA: { value: foe ? COL.orange : COL.paper }, uB: { value: COL.ink } },
-  }));
-}
-// put a body in two colours; returns what puts it back
-export function struck(root, foe) {
-  const was = [];
-  root?.traverse((o) => {
-    if (!o.isSkinnedMesh || o.userData.ink || o.userData.shadow) return;
-    const m = o.material; was.push(() => { o.material = m; });
-    o.material = Array.isArray(m) ? m.map((x) => duoOf(x, foe)) : duoOf(m, foe);
-  });
-  return () => { for (const f of was) f(); };
-}
+// put a body in two colours; returns what puts it back (a number in the shader it has anyway: chars/onePerson.js)
+export const struck = (root, foe) => twoColours(root, foe ? COL.orange : COL.paper, COL.ink) || (() => {});

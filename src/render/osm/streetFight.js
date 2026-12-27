@@ -240,22 +240,13 @@ export class StreetFight {
     const foe = this.view.life?.people?.near?.slots.get(th.look)?.fig.scene, a = struck(mine ? this.view.walk?.ch?.vrm.scene : null, false), b = struck(foe, true);
     this.unstrike = () => { a(); b(); }; this.struckN = 0; this.struckT = 0;
   }
-  // before the first blow: the two-colour shaders and the lettering are made, and the squad sits for its pictures.
-  // Asked again while a fight is on, for a foe or a squad-mate who was still loading
+  // before the first blow: the lettering is made, and the squad sits for its pictures.
+  // Asked again while a fight is on, for a squad-mate who was still loading
   prime() {
-    const W = this.view.walk, near = this.view.life?.people?.near;
+    const W = this.view.walk;
     if (!W?.ch) return;
-    const foe = near && [...near.slots.values()].find((s) => s.F && s.fig?.scene)?.fig, key = `${W.ch.key}|${W.squad.filter((m) => m.ch).length}`;
+    const key = `${W.ch.key}|${W.squad.filter((m) => m.ch).length}`;
     this.comic.warm();
-    this.madeFor ||= new Set();
-    const make = (o, k, id) => {
-      const r = this.view.app.renderer;
-      if (!o || this.madeFor.has(id) || !r.compileAsync) return;
-      this.madeFor.add(id);
-      const was = r.getRenderTarget(), back = struck(o, k);
-      try { r.setRenderTarget(this.view.app.post?.composer?.readBuffer || null); r.compileAsync(o, this.view.camera).catch(() => {}); } finally { r.setRenderTarget(was); back(); }
-    };
-    if (!reduced()) { make(W.ch.vrm.scene, false, W.ch.key); if (foe) make(foe.scene, true, foe.tpl); }
     if (this.primed === key) return;
     this.primed = key;
     const S = W.sword, hide = S ? [S.mount, S.katana, S.gun] : [];
