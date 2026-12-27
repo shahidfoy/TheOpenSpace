@@ -943,10 +943,11 @@ export class NearCrowd {
       this.warmTotal = pool.length; this.warmed = 0; // (how far along: the drop's loading screen waits on the first two)
       let primed = false;
       (async () => {
-        for (const e of pool) {
+        for (const [i, e] of pool.entries()) {
           const t = await template(e).catch(() => null);
+          if (this.view.loading && pool[i + 1]) template(pool[i + 1]); // (behind the loading picture the next is fetched meanwhile)
           this.warmed++;
-          await new Promise((r) => setTimeout(r, 400));
+          if (!this.view.loading) await new Promise((r) => setTimeout(r, 400));
           // one figure of each ready and waiting, its shaders compiled ahead (no hitch when the first one walks up)
           if (t && this.enabled) try {
             // (the light one first: it is what fills the street)
@@ -962,7 +963,7 @@ export class NearCrowd {
               else R?.compile?.(f.root, this.view.camera, this.view.scene);
             } finally { R?.setRenderTarget?.(was); }
             f.root.visible = false;
-            while (!sendTextures(t, R)) await new Promise((r) => setTimeout(r, 16));
+            while (!sendTextures(t, R, this.view.loading)) await new Promise((r) => setTimeout(r, 16));
           } catch (err) { console.warn('npc warm-up', err); }
         }
       })();

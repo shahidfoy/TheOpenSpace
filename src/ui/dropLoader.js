@@ -26,6 +26,9 @@ import './drop.css';
 const OPEN_S = 2.4; // the drop from orbit, before the picture
 const MIN_S = 5;    // the whole screen takes at least this long (even with everything cached)
 const SETTLE_S = 0.9; // the world runs this long under the curtain once it's all in
+// done, once this long has gone by (ms) and a dozen pictures of the page have gone out with it, however slowly they come
+const painted = (ms, done, each) => { const t = performance.now(); let n = 0; const f = () => { each?.(); if (++n < 12 || performance.now() - t < ms) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); };
+const CALM_S = 6;   // and no longer than this for the graphics chip to catch up
 const HOLD_S = 25;  // after this, a PLAY NOW button
 const GIVE_S = 120; // after this, it lifts whatever is still loading
 const SKY_S = 0.7;   // the longest the opening waits for its ground
@@ -107,7 +110,7 @@ class DropLoader {
     this.mend();
     this.open = lean() || reduced() ? 0 : OPEN_S; // (a phone has better things to fetch)
     this.active = true;
-    this.t = 0; this.last = this.began = performance.now(); this.shown = 0; this.warm = 0; this.settle = 0; this.what = ''; this.partIs = null; this.whatT = 9;
+    this.t = 0; this.last = this.began = performance.now(); this.shown = 0; this.warm = 0; this.settle = 0; this.calmT = 0; this.shown2 = false; this.what = ''; this.partIs = null; this.whatT = 9;
     this.moves?.forEach((m) => m.cancel()); this.moves = [];
     // the picture, asked for now so that it is there when the cloud parts
     this.pics = scenesFor(drop.lat, drop.lon); this.pi = 0;
@@ -265,14 +268,22 @@ class DropLoader {
       // (nothing in view still waiting for its shader: patient.js. The curtain is never held for long by one that won't come)
       // (and the game's own display painted once over the picture, too faint to be seen: rehearse)
       this.under(true);
-      if (app.shaders.missing > 0 && (this.warm += real) < 25) { this.settle = 0; return; }
-      if ((this.settle += dt) >= SETTLE_S) this.lift();
+      // (a shape still on its way, most often a street across the city, is waited for only so long)
+      if ((app.shaders.need > 0 || (app.shaders.missing > 0 && this.warm < 1.5)) && (this.warm += real) < 25) { this.settle = 0; return; }
+      // THE CHIP HAS TO HAVE CAUGHT UP. All shaders made and all shapes in, its driver can still be seconds behind with them,
+      // and the street stood still for that as soon as it was there to be seen. So the time counts only while frames come and
+      // go as they should; and what else there is to send (uploads.js) goes now, not a second and a half after you land
+      (this.shaders = app.shaders).closing = true;
+      if (!this.shown2) { this.shown2 = true; this.specks(); this.peep(); }
+      const calm = real < 0.12 && app.sending.calm() && !app.shaders.unused && this.specked;
+      this.settle = calm ? this.settle + real : 0;
+      if (this.settle >= SETTLE_S || (this.calmT += real) > CALM_S) this.lift();
     }
   }
 
   lift() {
     if (!this.active) return;
-    this.active = false;
+    this.active = false; if (this.shaders) this.shaders.closing = false;
     this.under(false);
     const el = this.el;
     el.classList.add('out');
@@ -323,6 +334,34 @@ class DropLoader {
     this.faint = on; if (!on) this.shownUi = true; // (once is enough)
     for (const [k, v] of [['z-index', '9001'], ['opacity', '0.004'], ['pointer-events', 'none']]) if (on) ui.style.setProperty(k, v); else ui.style.removeProperty(k);
   }
+  // And once as the page opens, before the driver has a city's shaders to make: a new kind of thing asked of it after that
+  // waits behind all of them, up to three seconds. Under the start menu's picture as it will be (seen through, the browser
+  // uses other shaders for it), and over it, tilted, too faint to be seen, for the shaders that put the page together
+  firstPaint() {
+    this.dom();
+    const box = document.createElement('div');
+    box.setAttribute('aria-hidden', 'true'); box.style.cssText = 'position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden';
+    const torn = (to) => { if (!reduced()) for (const [h, s] of this.halves(innerWidth, innerHeight)) { h.style.transform = `translate(${s * 13}px, ${-s * 34}px) rotate(${s * 0.5}deg)`; to.appendChild(h); } };
+    torn(box);
+    this.specks();
+    const faint = document.createElement('div'); faint.style.cssText = 'position:fixed;inset:0;z-index:9001;opacity:0.004;pointer-events:none;overflow:hidden'; torn(faint);
+    document.body.prepend(box); document.body.append(faint);
+    painted(1500, () => { box.remove(); faint.remove(); });
+  }
+  // (What is wholly covered the browser may not paint at all, so two specks lie on top in the corner, dark on dark: a small
+  // sharp letter on a solid ground beside a slanted shape, and a picture drawn by the graphics chip as the game's own is.
+  // As the page opens, and again just before the loading picture goes: made already, they cost nothing, and if not, the wait
+  // is over before there is anything to see)
+  specks() {
+    const word = document.createElement('div'); word.innerHTML = 'a<i style="position:absolute;right:0;top:0;width:3px;height:3px;background:#131117;clip-path:polygon(0 0,100% 30%,40% 100%)"></i>';
+    word.style.cssText = 'position:fixed;left:0;bottom:0;z-index:9002;width:9px;height:9px;overflow:hidden;background:#121016;color:#131117;font:9px/9px sans-serif;pointer-events:none';
+    const cv = document.createElement('canvas'); cv.width = cv.height = 4; cv.style.cssText = 'position:fixed;left:9px;bottom:0;z-index:9002;width:4px;height:4px;background:#121016;pointer-events:none';
+    const gl = cv.getContext('webgl2', { alpha: true, antialias: false, depth: false }); // (see-through and on a ground of its own: only then is it put on the screen the way the game's is)
+    const paint = () => { if (gl) { gl.clearColor(0.07, 0.063, 0.086, 1); gl.clear(gl.COLOR_BUFFER_BIT); } };
+    paint(); document.body.append(word, cv);
+    this.specked = false;
+    painted(500, () => { this.specked = true; word.remove(); cv.remove(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); }, paint);
+  }
   rehearse() {
     if (this.rehearsed || reduced()) return;
     this.rehearsed = true;
@@ -332,6 +371,22 @@ class DropLoader {
     for (const jp of ['', ' jp']) { const c = document.createElement('div'); c.className = `arrive${jp}`; c.innerHTML = '<div class="ar-n" data-t="A"><b>A</b><b>A</b></div><div class="ar-s"><b>A</b><span>12:00</span></div>'; box.appendChild(c); }
     this.el.appendChild(box);
     setTimeout(() => box.remove(), 900);
+    this.peep();
+  }
+  // THE TEAR ITSELF, through two openings of four pixels on its line: anything seen through is painted by other shaders than
+  // what is not, so the faint one above has only half of them made
+  peep() {
+    if (reduced() || !this.on) return;
+    const W = innerWidth, H = innerHeight, all = [];
+    for (const y of [H - 4, Math.round(H * 0.3)]) {
+      const w = document.createElement('div'), x = Math.round(W / 2 - (y - H / 2) * TAN) - 2, inn = document.createElement('div');
+      w.setAttribute('aria-hidden', 'true');
+      w.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:4px;height:4px;overflow:hidden;pointer-events:none;z-index:8`;
+      inn.style.cssText = `position:absolute;left:${-x}px;top:${-y}px;width:${W}px;height:${H}px`;
+      for (const [h] of this.halves(W, H)) { h.style.zIndex = 1; inn.appendChild(h); }
+      w.appendChild(inn); this.el.appendChild(w); all.push(w);
+    }
+    painted(300, () => all.forEach((w) => w.remove()));
   }
   mend() { this.el?.classList.remove('tear'); this.el?.querySelectorAll('.dl-half').forEach((h) => h.remove()); }
 

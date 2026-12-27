@@ -43,6 +43,7 @@ export function uploads(renderer) {
     // (and the first moment in the open, when the loading picture goes and the browser lays out its screen anew)
     if (loading) opened = 0; else opened ||= now;
     U.wait = U.busy || (U.making && now - asked < 3000) || (!loading && now - opened < 1500);
+    U.late = marks.length ? now - marks[0].t : 0; // (how far behind it is, in ms)
     if (marks.length < 8) { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (s) marks.push({ s, t: now }); }
   };
   // for one picture at a time, from outside the frame: has the card just answered? Asked and, some moments later, heard
@@ -87,6 +88,8 @@ export function uploads(renderer) {
   const held = (a) => a.isBufferAttribute && a.array && a.onUploadCallback === freeing;
   const holds = (g) => (g.index && held(g.index)) || Object.values(g.attributes).some(held);
   let tries = 0;
+  // is the card up with what it was given? (Something from across the city is nearly always still on its way)
+  U.calm = () => !U.busy && U.late < 150;
   U.idle = () => {
     if (U.wait || U.queue.length || !stage?.ready) return;
     let g = null;

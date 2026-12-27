@@ -1166,6 +1166,12 @@ export class Plateau {
     for (const c of z.chunks || []) c.cols = null;
   }
   // does a box (degrees) reach a lined-up zone or its blend? (a terrain tile there takes the zone's ground)
+  // is a surveyed quarter on its way that a tile's box reaches into? (Its streets are draped on the survey's ground: built
+  // before that was there, they were all built a second time)
+  coming(T) {
+    const pad = (MAX_BAND + 100) / 111195, cl = Math.cos(T.s * D2R);
+    return this.zones.some((z) => (z.state === 'loading' || (z.state === 'ready' && z.off == null)) && !z.away && T.s < z.B.n + pad && T.n > z.B.s - pad && T.w < z.B.e + pad / cl && T.e > z.B.w - pad / cl);
+  }
   overlaps(T) {
     for (const z of this.zones) {
       if (z.off == null) continue;
