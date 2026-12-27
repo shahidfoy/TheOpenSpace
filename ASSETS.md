@@ -10,6 +10,7 @@ Full per-file credits live next to the files:
 |---|---|---|---|
 | `public/models/` | Player mechs, enemy mech, ships, drone, satellite | CC BY 4.0 (Sketchfab creators); others procedural (MIT, built by `blender/`) | [CREDITS.txt](public/models/CREDITS.txt) |
 | `public/characters/*.vrm` | Playable VRoid characters and outfits | VRoid Hub terms set by each author: modification, redistribution and commercial use allowed | [CREDITS.txt](public/characters/CREDITS.txt) |
+| `docs/characters/` | Concept pictures of the two lead characters, Toma and Sena (not used by the game) | Made for this project with OpenAI's image model by `scripts/character-concepts.mjs`; not covered by the MIT licence | this row |
 | `public/characters/anims/` | Character animation clips, baked into game-only `.bin` packs | Mixamo (Adobe) and the katana pack's terms (see note below) | [CREDITS.txt](public/characters/CREDITS.txt) |
 | `public/vehicles/` | Cars and other vehicles | Generated with the Tripo3D API on the owner's paid account (outputs owned by the account holder) | [CREDITS.txt](public/vehicles/CREDITS.txt) |
 | `public/textures/veg/` | Leaf, flower and bark atlas for the plants | Procedural (MIT): modelled and baked by `blender/build_foliage.py`, no outside sources | this row |
