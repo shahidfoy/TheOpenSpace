@@ -250,8 +250,9 @@ export class Highways {
       // (beside one another at different heights, but not one over the other: they can't share the ground. Each keeps to
       // its side, with its own wall, and stays a lane wide, its line inside it)
       if (off > SAME) {
-        // (one over the middle of the other, with room for a car between: it passes over, each as wide as it is)
-        if (off > OVER && Math.abs(t) < 3.5) continue;
+        // (one over the middle of the other, with room for a car between, on its way from one side of it to the other: it
+        // passes over, each as wide as it is. Not one that comes out from under it along its edge)
+        if (off > OVER && Math.abs(t) < 3.5) { const A = this.across(o, Math.max(0, d - 30)).get(q), B = this.across(o, Math.min(o.total, d + 30)).get(q); if (A && B && A[1] * B[1] < 0) continue; }
         // (no room for a lane beside a greater road that lies a little higher or lower: that one gives up some of its
         // width there, down to two narrow lanes, and the lane is laid to the far side of its own line, which stays in it)
         const by = Math.max(0, Math.min(1, STOREY + 1.6 - off)), low = Math.min(1, (off - SAME) / 0.5), wide = less ? wq : E.w, at = !q.st && !o.st && (less || more) && sd * t > 0.6 ? wide - Math.max(0, wide - Math.max(6.4 - wide, sd * t - ((more ? this.between(q, dq, o) : this.between(o, d, q)) ? 1.8 : 1.2))) * by * low : wide;
