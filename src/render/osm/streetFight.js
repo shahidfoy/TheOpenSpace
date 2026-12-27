@@ -106,7 +106,9 @@ export class StreetFight {
 
   get S() { return this.view.app.state; }
   get thugs() { return this.crews.flatMap((c) => c.thugs); }
-  timeScale() { return this.stopT > 0 ? 0.03 : this.slowT > 0 ? this.slowK : 1; }
+  // (breathK: the sniper's held breath, which slows the street but not you: chars/sniperArts.js, set by earthWalk.js)
+  timeScale() { return this.beat() * (this.breathK || 1); }
+  beat() { return this.stopT > 0 ? 0.03 : this.slowT > 0 ? this.slowK : 1; }
   hitStop(t) { this.stopT = Math.max(this.stopT, t); }
   impact(p, size, col = 0xffffff) {
     const g = this.impacts.find((x) => x.life <= 0) || this.impacts[0];

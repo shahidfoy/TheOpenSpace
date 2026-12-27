@@ -4,6 +4,7 @@
 //
 //   blade: { name, reach: metres added to every cut, dmg, speed: against the sword's own }
 //   gun:   { name, scope: aimed through a scope, and shots go through a crosshair on the street too }
+//   breath: its awakening is Hold Breath and its ultimate Clear The Line (chars/sniperArts.js), not the sword's
 //   kit:   what differs from the pistol's numbers (chars/bladeKit.js KIT)
 const KEY = 'openspace_class', CHAR_KEY = 'openspace_char2';
 
@@ -17,6 +18,7 @@ export const CLASSES = [
     id: 'sniper', name: 'Sniper', arms: 'Rifle and scythe', text: 'One shot at a time, from far away. Up close, slow wide cuts that keep a crowd off.',
     role: 'SNIPER', glow: 0xff4fa8,
     blade: { name: 'SCYTHE', reach: 0.6, dmg: 1.3, speed: 0.86 }, gun: { name: 'RIFLE', scope: true },
+    breath: true,
     kit: { mag: 5, fireT: 0.95, reloadT: 1.9, aimT: 1.5 },
   },
 ];

@@ -814,6 +814,8 @@ export class ShipView {
   // ---------------- per frame ----------------
   update(dt, input) {
     this.time += dt;
+    const calm = this.area === this.sim && !this.mechActive ? this.sword?.arts?.calm ?? 1 : 1; // (a sniper's held breath slows all but you)
+    this.slideT = (this.slideT || 0) + dt * calm;
     this.area.tick?.(dt, this);
     const I = input.sample(dt);
     if (this.uiOpen) { I.move.x = I.move.y = 0; I.jump = false; I.dodge = 0; I.attack = I.heavy = I.swap = I.rage = I.spin = I.launch = 0; I.attackHold = I.guard = false; }
@@ -869,7 +871,7 @@ export class ShipView {
       const fighting = this.area === this.sim && !this.uiOpen;
       if (this.sword) { this.sword.aim = this.gunView.ray(); this.sword.cam = this.camera; this.sword.ads = this.gunView.adsK > 0.05; this.sword.world = this.simWorld ||= worldOfBoxes(this.sim.boxes); this.sword.onFire = () => this.gunView.fired(); this.sword.onGunHit = (k) => this.gunView.hit(k); this.sword.vm = this.gunView.vm; }
       const pdt = this.sword ? this.sword.update(dt, I, P, this.simTargets, fighting) : dt;
-      if (this.sword && this.area === this.sim) this.bots.update(pdt, P, this.sword, fighting);
+      if (this.sword && this.area === this.sim) this.bots.update(pdt * calm, P, this.sword, fighting);
       P.update(pdt, I, { boxes: this.area.boxes, camYaw: this.camYaw, killY: this.area.killY, spawn: this.area.spawn, water: this.area.water });
       this.updateMeters(P);
       if (!this.$ward.hidden && this.area === this.deck) {
@@ -994,7 +996,7 @@ export class ShipView {
         continue;
       }
       if (d.grow !== undefined) { d.grow = Math.min(1, d.grow + dt * 2); d.group.scale.setScalar(Math.max(0.01, d.grow)); if (d.grow >= 1) delete d.grow; }
-      if (d.slide) d.pos.z = d.slide.z + Math.sin(this.time * d.slide.k) * d.slide.w;
+      if (d.slide) d.pos.z = d.slide.z + Math.sin(this.slideT * d.slide.k) * d.slide.w;
       if (d.wobble > 0) {
         d.wobble = Math.max(0, d.wobble - dt * 2.5);
         // rock away from the blow and spring back

@@ -20,7 +20,7 @@ export class GunView {
     // the rifle's scope: the world through a round glass, a ring that closes as you hold still
     const sc = (this.scope = document.createElement('div'));
     sc.className = 'scope-view'; sc.hidden = true;
-    sc.innerHTML = '<svg viewBox="-100 -100 200 200"><path d="M-98 0H-9M9 0H98M0 -98V-9M0 9V98M-40 -3V3M-20 -3V3M20 -3V3M40 -3V3M-3 20H3M-3 40H3M-3 60H3"/><circle class="st" r="13" pathLength="100"/><circle class="dot" r="0.9"/></svg>';
+    sc.innerHTML = '<svg viewBox="-100 -100 200 200"><path d="M-98 0H-9M9 0H98M0 -98V-9M0 9V98M-40 -3V3M-20 -3V3M20 -3V3M40 -3V3M-3 20H3M-3 40H3M-3 60H3"/><circle class="br" r="17" pathLength="100"/><circle class="st" r="13" pathLength="100"/><circle class="dot" r="0.9"/></svg>';
     document.body.appendChild(sc);
     this.scopeFov = SCOPE.fov; this.held = false; this.btn = false;
     this.$ammo = el.querySelector('em');
@@ -69,7 +69,7 @@ export class GunView {
     if (this.el.hidden === gun) this.el.hidden = !gun;
     const glass = !!(gun && K?.scope && this.adsK > 0.6);
     if (this.scope.hidden === glass) { this.scope.hidden = !glass; this.el.classList.toggle('scoped', glass); }
-    if (glass) { this.scope.style.setProperty('--steady', K.steady.toFixed(2)); this.scope.classList.toggle('on', !!o.on); this.scope.classList.toggle('full', K.steady >= 1); }
+    if (glass) { this.scope.style.setProperty('--steady', K.steady.toFixed(2)); this.scope.classList.toggle('on', !!o.on); this.scope.classList.toggle('full', K.steady >= 1); this.scope.classList.toggle('breath', K.breathes && K.stance); this.scope.style.setProperty('--breath', K.meter.toFixed(2)); }
     if (gun) {
       const set = (key, v, fn) => { if (this.shown[key] !== v) { this.shown[key] = v; fn(v); } };
       set('ads', this.adsK > 0.5, (v) => this.el.classList.toggle('ads', v));

@@ -11,6 +11,7 @@ import { mountFps } from './gunView.js';
 import { Bullets } from './bullets.js';
 import { CLASSES } from './classes.js';
 import { makeRifle, makeScythe, rail } from './sniperKit.js';
+import { SniperArts } from './sniperArts.js';
 
 // Sword and pistol combat for the VRM characters, on the anime katana pack (see katanaPack.js) and the Daywalker
 // kit (bladeKit.js: Blade's kit from Marvel Rivals).
@@ -292,6 +293,7 @@ export class HumanSword {
     // the Thousand-Fold Slash's path on the floor
     this.lane = makeLane();
     scene.add(this.lane);
+    this.arts = cls.breath ? new SniperArts(this, scene) : null; // (the sniper's own awakening and ultimate)
     this.hold('');
     this.stance = null;                      // how they stand while nothing happens (chars/stances.js), set by the street
     ch.onPose = (dt) => this.pose(dt);
@@ -547,7 +549,7 @@ export class HumanSword {
     const K = this.kit;
     if (!enabled) {
       if (this.act) this.end(P);
-      this.hold(''); this.trail.on = false; this.ground = null; this.zone = null; this.lane.visible = false; K.aiming = false;
+      this.hold(''); this.trail.on = false; this.ground = null; this.zone = null; this.lane.visible = false; K.aiming = false; this.arts?.stop();
       this.aimK = 0; P.faceYaw = null; P.legs = null; if (this.legs) this.legs.leg = 0;
       P.idleClip = 'idle'; P.runClip = 'run';
       return dt;
@@ -563,13 +565,19 @@ export class HumanSword {
     const free = !this.act || this.cancellable(this.act);
 
     // ---- inputs ----
+    // marking foes for the sniper's ultimate: attack (or the ultimate again) fires, dash or block calls it off
+    const marking = !!this.arts?.marks;
+    if (marking) {
+      if (I.dodge || I.guard || I.swap || !K.gun) this.arts.cancel();
+      else if ((I.attack || I.spin) && this.arts.t > 0.15) { this.arts.fire(P); this.buf = null; }
+    }
     if (I.swap && free) this.swap(P);
     if (K.gun) {
-      if ((I.attack || I.attackHold) && K.canFire() && !this.act && !parkourBusy) this.fireGun(P, targets);
+      if (!marking && (I.attack || I.attackHold) && K.canFire() && !this.act && !parkourBusy) this.fireGun(P, targets);
     } else if (I.attack || (I.attackHold && !this.buf && free)) this.bufIn('attack');
     if (I.launch) this.bufIn(P.grounded ? 'launch' : 'plunge');
     if (I.dodge) this.bufIn('dash');
-    if (I.spin) this.bufIn('ult');
+    if (I.spin && !marking) this.bufIn('ult');
     // laying the ultimate's path: attack (or the ultimate again) confirms, dash or block calls it off
     if (this.act?.kind === 'aim') {
       if (I.dodge || I.guard) { this.buf = null; this.end(P); }
@@ -586,11 +594,13 @@ export class HumanSword {
     if (this.buf && !parkourBusy && (!this.act || this.cancellable(this.act))) {
       const b = this.buf;
       if (b === 'dash') { if (K.canDash() && (P.grounded || this.airDashes > 0)) { this.startDash(P, I); this.buf = null; } }
+      else if (b === 'ult' && this.arts) { if (K.canUlt()) this.arts.begin(P); this.buf = null; }
       else if (b === 'ult') { if (K.canUlt() && P.grounded) this.startAim(P); this.buf = null; }
       else { if (K.gun) this.swap(P, 'sword'); this.startMove(b, P, targets); this.buf = null; }
     }
     if (this.act) this.step(dt, P, targets);
     this.updateZone(dt, P, targets);
+    this.arts?.update(dt, I, P, targets);
 
     // what is in the hand: the gun whenever it is the weapon; the katana while fighting, sheathed after a few
     // quiet seconds. Sword-stance idle and run while it is drawn
@@ -668,10 +678,11 @@ export class HumanSword {
     if (A && at) this.onFire?.();
     const from = o.clone(), res = rail(from, d, targets, { range: RIFLE.reach, world: this.world, pierce: full });
     const base = scoped ? RIFLE.scoped + RIFLE.steady * K.steady : RIFLE.hip;
+    const found = scoped && K.stance ? res.hits.filter((h) => this.arts.finds(h.t, from, d)).map((h) => h.t) : [];
     for (const { t, head } of res.hits) {
       if (free) { wound(t, this.now); slow(t, this.now); }
-      const crit = head && scoped;
-      this.hit(t, { dmg: base * (crit ? RIFLE.head : 1), gun: true, head: crit, heavy: free || crit || full, wound: free, dazeAdd: free ? 0.3 : 0, hitstop: crit || full ? 0.09 : 0.05 }, P, d);
+      const weak = found.includes(t), crit = (head || weak) && scoped;
+      this.hit(t, { dmg: base * (weak ? 2 : crit ? RIFLE.head : 1), gun: true, head: crit, heavy: free || crit || full, wound: free, dazeAdd: free || weak ? 0.3 : 0, hitstop: crit || full ? 0.09 : 0.05 }, P, d);
     }
     this.gun.updateWorldMatrix(true, false);
     const muzzle = scoped ? from.clone().addScaledVector(d, 1).addScaledVector(UP, -0.12) : this.aimK > 0.8 ? this.gun.localToWorld(_b.copy(this.gun.userData.muzzle)).clone() : from.clone().addScaledVector(d, 0.9);
@@ -683,6 +694,7 @@ export class HumanSword {
     this.recoil = 1; if (!scoped) this.aimK = Math.max(this.aimK, 0.6);
     this.shake = Math.max(this.shake, scoped ? 0.12 : 0.3);
     K.fire(free);
+    if (scoped) this.arts?.shot(found, res.hits.length > 0);
   }
 
   // one blast: toward the nearest target in front of the camera, else straight along the camera
@@ -728,6 +740,7 @@ export class HumanSword {
 
   // ---------------- Bloodline Awakening ----------------
   toggleRage(P) {
+    if (this.arts) return this.arts.breath(P);
     const on = this.kit.toggleStance();
     this.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), on ? 3.2 : 1.6, { life: on ? 0.5 : 0.35, color: RAGE_COLOR });
     if (!on) return;
@@ -902,6 +915,7 @@ export class HumanSword {
       this.shake = Math.max(this.shake, 0.18);
       return 'block';
     }
+    this.arts?.lose();                                                   // (it knocks the breath out of you)
     if (this.act) this.end(P);
     this.act = { kind: 'hit' }; this.t = 0;
     this.kit.mark('struck');
@@ -1136,7 +1150,7 @@ export class HumanSword {
 
   dispose() {
     this.mount.removeFromParent(); this.mount.traverse((o) => { if (o.isMesh && o.parent !== this.katana) { o.geometry.dispose(); o.material.dispose(); } });
-    this.stance?.dispose();
+    this.stance?.dispose(); this.arts?.dispose();
     this.katana.removeFromParent(); this.gun.removeFromParent(); this.lane.removeFromParent();
     this.trail.on = false; this.trail.mesh.visible = false;
     this.beam.hide();
