@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- People in the street wear their clothes cut to shape: open jackets, lace, hems and hoodie strings look as their makers
+  drew them, up close and further off, and their shadows match.
+- Shibuya's big screens are painted beside the game instead of in it, so the crossing no longer waits for every picture.
+- The job board, the list of streets round you and trains looking for their next track no longer cause small hitches.
+
 ## [0.31.0] - 2026-12-26
 
 ### Added
