@@ -81,7 +81,7 @@ const CONTROLS = [
   ['ON FOOT', 'shoe', [['W A S D', 'Move'], ['Drag', 'Look round'], ['Shift', 'Sprint'], ['Alt', 'Walk'], ['Space', 'Jump · twice for a double jump'], ['W at a wall', 'Climb it, or run along it'], ['E', 'Take a car, board a train'], ['C', 'Camera'], ['O', 'Photo mode'], ['P', 'Phone'], ['M', 'Menu']],
     [['Stick', 'Move'], ['Drag', 'Look round'], ['SPRINT', 'Sprint'], ['▲', 'Jump · twice for a double jump'], ['Stick at a wall', 'Climb it, or run along it'], ['The orange prompt', 'Take a car, board a train'], ['MENU', 'Everything else']]],
   ['FIGHTING', 'crew', [['Click · J', 'Attack'], ['R', 'Close or far weapon'], ['E', 'Dash'], ['F · right click', 'Block: just before the hit, a parry'], ['Right click with a rifle', 'Scope · wheel to zoom'], ['K', 'Awakening'], ['Q', 'Ultimate'], ['L', 'Launcher'], ['Tab', 'Lock on'], ['1 2 3', 'Swap to a squad member']],
-    [['ATTACK', 'Attack'], ['SWAP', 'Close or far weapon'], ['DASH', 'Dash'], ['BLOCK', 'Block: just before the hit, a parry. With a rifle: scope'], ['AWAKEN', 'Awakening'], ['ULT', 'Ultimate']]],
+    [['Stick past its ring', 'Sprint'], ['ATTACK', 'Attack'], ['SWAP', 'Close or far weapon'], ['DASH', 'Dash'], ['BLOCK', 'Block: just before the hit, a parry. With a rifle: scope'], ['AWAKEN', 'Awakening, when you can'], ['ULT', 'Ultimate, when it is ready']]],
   ['DRIVING', 'car', [['W S', 'Drive, brake and reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['Shift', 'Boost'], [', .', 'Radio station'], ['E', 'Leave the car (once you have slowed)']],
     [['Stick', 'Drive and steer'], ['BRAKE', 'Handbrake'], ['BOOST', 'Boost'], ['GET OUT', 'Leave the car (once you have slowed)']]],
   ['IN THE AIR', 'plane', [['A D', 'Bank'], ['W S', 'Glider: bar · plane: throttle'], ['R F', 'Plane: pitch']], [['Stick', 'Bank and pitch'], ['EJECT', 'Leave it in your suit']]],
@@ -201,7 +201,7 @@ export class Hud {
     root.querySelectorAll('[data-hold]').forEach((el) => app.input.bindHold(el, el.dataset.hold));
     root.querySelectorAll('[data-lens]').forEach((el) => el.addEventListener('pointerdown', (e) => { e.preventDefault(); app.input.zoomBy(+el.dataset.lens); }));
     this.arenaHud = new ArenaHud(root);
-    this.kitHud = new KitHud(root);
+    this.kitHud = new KitHud(root, app.input, root.querySelector('.controls .btns'));
     this.radar = new Minimap(this.$('radar'));
     this.perf = new URLSearchParams(location.search).has('perf') ? new PerfOverlay(root, app) : null;
     this.keyboard = matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -241,7 +241,7 @@ export class Hud {
       else if (e.code === 'KeyG' && this.app.canEnterShip()) this.act('enterShip');
       else if (e.code === 'KeyC') this.act('camView');
       else if (e.code === 'KeyO' && this.app.mode === 'earth') this.act('photo');
-      else if (e.code === 'KeyP' && this.app.mode === 'earth' && (this.app.earthView.walk.active || this.app.earthView.drive.active)) this.open('phone');
+      else if (e.code === 'KeyP' && this.app.mode === 'earth' && !this.app.earthView.mission && (this.app.earthView.walk.active || this.app.earthView.drive.active)) this.open('phone');
       // the car radio: . next station, , previous (GTA's keys)
       else if ((e.code === 'Period' || e.code === 'Comma') && this.app.mode === 'earth' && this.app.earthView.drive.active) (e.code === 'Period' ? radio.next() : radio.prev());
     });
@@ -325,6 +325,8 @@ export class Hud {
       case 'repairCar': this.app.earthView.drive.repair(); return;
       case 'landWalk': this.app.earthView.land(); return;
       case 'takeoff': this.app.earthView.takeOff(); return;
+      case 'missions': this.close(); this.app.missions.open(); return;
+      case 'missionQuit': this.close(); this.app.missions.quit(); return;
       case 'toEden': this.close(); this.app.returnToEden(); return;
       case 'toOrbit': this.app.hud.flash(); this.app.setMode('local'); this.toast('Back in orbit · Eden', 'good'); return;
       case 'earthTarget': this.app.earthView.setTarget(arg); this.close(); return;
@@ -575,7 +577,7 @@ export class Hud {
       es.hidden = !canEnter;
       if (canEnter) setHtml(es, `<small>DOCKING RANGE</small>⬢ ENTER ${BODY[s.presence].base.toUpperCase()}${isTouch() ? '' : ' <kbd>G</kbd>'}`);
     }
-    this.kitHud.update(this.app.mode === 'surface' ? this.app.surfaceView.pilot?.kit : this.kitOn);
+    this.kitHud.update(this.app.mode === 'surface' ? this.app.surfaceView.pilot?.kit : this.kitOn, this.kitOn ? this.app.earthView.walk.sword?.temporal : null);
     if (this.app.mode === 'surface') this.arenaHud.update(this.app.surfaceView, this.keyboard);
     else if (this.app.mode === 'ship' && this.app.shipView.mechActive && this.app.shipView.arenaView) this.arenaHud.update(this.app.shipView.arenaView, this.keyboard);
     else this.arenaHud.hide();
@@ -761,7 +763,7 @@ export class Hud {
     const F = info.fight, W = e.walk, kit = W.active ? W.sword?.kit : null;
     const sig = `${F ? Math.round(F.hp * 20) : 20}|${kit?.weapon}|${W.cur}`;
     if (sig !== this.vitSig) { if (this.vitSig) this.vitT = now; this.vitSig = sig; }
-    const vit = !!F && (F.fighting || F.hp < 0.3) || !!(kit?.breathes && (kit.aiming || kit.stance)) || now - (this.vitT || -1e9) < 4000;
+    const vit = !!e.mission || !!F && (F.fighting || F.hp < 0.3) || !!(kit?.breathes && (kit.aiming || kit.stance)) || now - (this.vitT || -1e9) < 4000;
     if (vit !== this.vit) { this.vit = vit; document.body.classList.toggle('vitals', vit); }
     this.kitOn = vit ? kit : null;
     this.streetEdges(e);
@@ -792,13 +794,16 @@ export class Hud {
       v.applyMatrix4(cam.matrixWorldInverse); const behind = v.z > 0; v.applyMatrix4(cam.projectionMatrix);
       T.push({ sx: (behind ? -v.x : v.x) * W / 2, sy: (behind ? 1 : -1) * v.y * H / 2, behind, d, name, ic });
     };
-    const R = e.drive.race, gt = R?.gates[R.next], g = e.gps.target;
-    if (e.info.ride) { /* the line takes you */ } else if (gt) add(gt.x, me.y, gt.z, 'gate', 'flag');
+    const R = e.drive.race, gt = R?.gates[R.next], g = e.gps.target, M = e.mission;
+    if (M) for (const o of M.goals()) { add(o.x + M.off.x, M.floor(o.x, o.z) + 2.6, o.z + M.off.z, o.name, { key: 'gem', fight: 'fist', anchor: 'tower', out: 'pilot', boss: 'storm', help: 'crew' }[o.kind] || 'flag'); T[T.length - 1].col = o.col; T[T.length - 1].say = o.name; }
+    if (M) { /* (nothing else is on) */ } else if (e.info.ride) { /* the line takes you */ } else if (gt) add(gt.x, me.y, gt.z, 'gate', 'flag');
     else if (g) add(g.x, me.y, g.z, g.name, e.info.job ? 'jobs' : 'gps');
     const far = e.info.markers.find((m) => m.kind === 'dest');
     if (far) T.push({ sx: far.x - W / 2, sy: far.y - H / 2, behind: far.behind, d: far.km * 1000, name: far.label, ic: 'map' });
     while (box.children.length < T.length) box.appendChild(document.createElement('div')).className = 'edge';
-    const low = H <= 520, mx = W / 2 - (low ? 270 : 46), up = Math.max(30, H / 2 - 210), dn = Math.max(30, H / 2 - (low ? 110 : W < 900 ? 280 : 170)); // (clear of the map, the pad and the car's cluster)
+    // (clear of the map, the pad and the car's cluster; on a mission also of the abilities over the pad and what can be done here)
+    const low = H <= 520, thumb = W < 900 || isTouch(), mx = W / 2 - (low ? 270 : 46), up = Math.max(30, H / 2 - (M && low ? 110 : M && W < 600 ? (M.link.coop ? 315 : 225) : 210)), dn = Math.max(30, H / 2 - (low ? (M ? 155 : 110) : M && thumb ? 330 : W < 900 ? 280 : 170));
+    const shelf = { l: [], r: [] }; // (at the side of the screen one tag goes under the other)
     [...box.children].forEach((el, i) => {
       const t = T[i];
       el.style.display = t && t.d > 12 ? '' : 'none';
@@ -806,11 +811,15 @@ export class Hud {
       // (behind you: at the side to turn to, not on top of your own back)
       if (t.behind) { t.sx = t.sx < 0 ? -mx : mx; t.sy = dn * 0.3; }
       const q = Math.max(Math.abs(t.sx) / mx, t.sy < 0 ? -t.sy / up : t.sy / dn, t.behind ? 1.0001 : 0), out = q > 1;
-      const x = out ? t.sx / q : t.sx, y = out ? t.sy / q : t.sy;
+      const x = out ? t.sx / q : t.sx; let y = out ? t.sy / q : t.sy;
+      const side = t.say && x < -mx + 70 ? 'l' : t.say && x > mx - 70 ? 'r' : '';
+      if (side) { const y0 = y, taken = (q) => shelf[side].some((v) => Math.abs(v - q) < 50); while (taken(y)) y += 12; if (thumb && y > dn) { y = Math.min(y0, dn); while (taken(y)) y -= 12; } shelf[side].push(y); } // (no room left below: over it)
+      el.classList.toggle('sl', side === 'l'); el.classList.toggle('sr', side === 'r');
       el.style.transform = `translate(${(W / 2 + x).toFixed(1)}px, ${Math.min(H / 2 + y, out ? H : H * 0.4).toFixed(1)}px)`; // (straight ahead it hangs over the street, not on your own back)
       el.classList.toggle('out', out);
       el.style.setProperty('--rot', `${Math.atan2(y, x).toFixed(2)}rad`);
-      setHtml(el, `${icon(t.ic)}<b>${fmtDist(t.d)}</b><i></i>`);
+      el.classList.toggle('tag', !!t.col); if (t.col) el.style.setProperty('--e', t.col);
+      setHtml(el, `${icon(t.ic)}<b>${t.say && !(W < 600 && H < 720) ? `${esc(t.say)} · ` : ''}${fmtDist(t.d)}</b><i></i>`);
     });
   }
 
@@ -823,6 +832,7 @@ export class Hud {
   }
 
   updateStreet(e, info) {
+    if (e.mission) { this.padLabels(info); return; } // (a mission has a display of its own: ui/mission/missionHud.js)
     const root = this.root, touch = isTouch(), R = info.race, RD = info.ride, J = info.job, B = !J && info.board;
     this.padLabels(info);
     this.updateWanted(info);

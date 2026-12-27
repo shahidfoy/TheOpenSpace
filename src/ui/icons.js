@@ -54,6 +54,7 @@ const I = {
   paint: 'M12 1.800l6 8.700a7.200 7.200 0 1 1-12 0zM9 13.200A3.800 3.800 0 0 0 12.500 19v-2.200a1.900 1.900 0 0 1-1.600-2.600z',
   storm: 'M3 3h18l-2.500 4.200H6zM7 9h10.500L15 13.200H9.500zM11 15h4.500l-5 7z',
   tower: 'M9 2h4.500L16 4.500V20h3v2H5v-2h4zM11 5.500V8h2.700V5.500zM11 10v2.500h2.700V10zM11 14.500V17h2.700v-2.500z',
+  gem: 'M12 2l7 10-7 10-7-10zM12 6.500 8.200 12l3.800 5.500z',
   crew: '<path fill="none" stroke="currentColor" stroke-width="2.800" d="M4 3.500 17 17M20 3.500 7 17M13.500 20.500l7-7M3.500 13.500l7 7"/>',
 };
 export const icon = (name, cls = '') => { const p = I[name] || I.chev; return `<svg class="gi ${cls}" viewBox="0 0 24 24" aria-hidden="true">${p[0] === '<' ? p : `<path fill-rule="evenodd" d="${p}"/>`}</svg>`; };

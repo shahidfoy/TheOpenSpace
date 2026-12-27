@@ -170,6 +170,7 @@ export class FightHud {
       }
       case 'squadwait': this.callout(e.name.toUpperCase(), 'swap', 'on the way…'); break;
       case 'counter': this.callout('COUNTER', 'blue'); break;
+      case 'chrono': this.callout('CHRONO COUNTER', 'blue', 'stopped in time'); break;
       case 'guardbreak': this.callout('GUARD BREAK', 'red', 'red glint: dodge it'); break;
       case 'dazed': this.callout('BREAK', 'gold', 'stunned · attack for the chain'); break;
       case 'dmg': {

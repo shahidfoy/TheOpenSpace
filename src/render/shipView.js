@@ -7,6 +7,7 @@ import { MechPilot } from './mech/mechPilot.js';
 import { FRAMES, loadFrame, saveFrame } from './mech/frames.js';
 import { SwordFx } from './mech/swordFx.js';
 import { HumanSword } from './chars/katana.js';
+import { Aura } from './chars/aura.js';
 import { CLASSES, classOf, setClass } from './chars/classes.js';
 import { KitHud } from '../ui/kitHud.js';
 import { SparBots } from './chars/sparBots.js';
@@ -375,7 +376,7 @@ export class ShipView {
     this.$portal.hidden = false;
   }
   closePortal() { this.$portal.hidden = true; }
-  get uiOpen() { return !this.$ward.hidden || !this.$portal.hidden || !!this.ui?.open; }
+  get uiOpen() { return !this.$ward.hidden || !this.$portal.hidden || !!this.ui?.open || document.body.classList.contains('xm-open'); }
 
   // ---------------- EARTH DROP (launched from the navigation table, ui/edenUi.js)
   earthDrop(kind, id, instant = false) {
@@ -530,7 +531,7 @@ export class ShipView {
     if (this.$stam.classList.contains('on') !== showS) this.$stam.classList.toggle('on', showS);
     if (showS) { this.$stamBar.style.width = `${Math.round(st * 100)}%`; this.$stam.classList.toggle('low', st < 0.25); }
     const kit = this.area === this.sim && this.sword && !this.uiOpen ? this.sword.kit : null;
-    this.kitHud.update(kit);
+    this.kitHud.update(kit, kit && this.sword?.kit === kit ? this.sword.temporal : null);
     this.tutorial.update(kit, this.app.hud?.keyboard !== false);
   }
   flash(color, a) {
@@ -554,6 +555,7 @@ export class ShipView {
   act(a, it) {
     if (this.ui.act(a, it)) return;
     if (a === 'wardrobe') this.openWardrobe();
+    else if (a === 'missions') this.app.missions.open();
     else if (a === 'sim') this.fade(() => this.go(this.sim));
     else if (a === 'deck') this.fade(() => this.go(this.deck));
     else if (a === 'exit') this.fade(() => this.app.setMode('local'));
@@ -627,7 +629,7 @@ export class ShipView {
     this.$impact = el.querySelector('.sh-impact');
     this.$stam = el.querySelector('.sh-stam'); this.$stamBar = el.querySelector('.sh-stam i');
     this.$charge = el.querySelector('.sh-charge');
-    this.kitHud = new KitHud(el);
+    this.kitHud = new KitHud(el, this.app.input);
     this.gunView = new GunView();
     this.tutorial = new KitTutorial(el);
     el.querySelector('.sh-chars').innerHTML = CHARACTERS.map((c) => `
@@ -814,7 +816,7 @@ export class ShipView {
   // ---------------- per frame ----------------
   update(dt, input) {
     this.time += dt;
-    const calm = this.area === this.sim && !this.mechActive ? this.sword?.arts?.calm ?? 1 : 1; // (a sniper's held breath slows all but you)
+    const calm = this.area === this.sim && !this.mechActive ? Math.min(this.sword?.arts?.calm ?? 1, this.sword?.temporal?.calm ?? 1) : 1; // (a sniper's held breath slows all but you)
     this.slideT = (this.slideT || 0) + dt * calm;
     this.area.tick?.(dt, this);
     const I = input.sample(dt);
@@ -902,6 +904,7 @@ export class ShipView {
       }
     }
 
+    if (this.char) { if (this.auraIn !== this.area.scene) { this.aura?.clear(); this.auraIn = this.area.scene; this.aura = new Aura(this.auraIn); } this.aura.update(dt, this.char.root, this.char.height); }
     const zone = this.area.zoneTitle ? this.area.zoneTitle(P.pos) : this.area.title;
     if (zone !== this.zone) { this.zone = zone; this.$title.textContent = `${this.baseName} · ${zone}`; }
     const sun = this.area.sun;

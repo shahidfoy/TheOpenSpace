@@ -95,9 +95,10 @@ export class SparBots {
         if (b.grow < 1) { b.grow = Math.min(1, b.grow + dt * 2.5); b.group.scale.setScalar(Math.max(0.01, b.grow)); }
         const ud = b.group.userData;
         const dx = P.pos.x - b.pos.x, dz = P.pos.z - b.pos.z, d = Math.hypot(dx, dz) || 1;
-        b.t += dt; b.cd -= dt;
+        const held = b.freezeUntil > sword.now; // (stopped in time: chars/temporal.js)
+        if (!held) { b.t += dt; b.cd -= dt; }
         let wind = 0;
-        if (b.state === 'stagger') {
+        if (held) { b.vel.set(0, 0, 0); wind = b.state === 'wind' ? Math.min(1, b.t / WIND) : 0; } else if (b.state === 'stagger') {
           b.pos.addScaledVector(b.vel, dt); b.vel.multiplyScalar(Math.exp(-dt * 7));
           if (b.t > 0.4) { b.state = 'chase'; b.t = 0; b.cd = Math.max(b.cd, 0.5); }
         } else if (!inside) {
@@ -111,7 +112,7 @@ export class SparBots {
           if (b.t >= WIND) {
             b.state = 'recover'; b.t = 0; b.cd = 1.3 + Math.random() * 0.9;
             if (d < REACH + 0.6 && Math.abs(P.pos.y - b.pos.y) < 1.6) {
-              const res = sword.takeHit(b.pos, P);
+              const res = sword.temporal?.catch(b, P) ? 'block' : sword.takeHit(b.pos, P);
               _v.copy(P.pos).setY(P.pos.y + 1.1).addScaledVector(_d.set(-dx / d, 0, -dz / d), 0.4);
               this.fx.sparksAt(_v, res === 'hit' ? 16 : 22, { color: res === 'hit' ? 0xff4a3a : 0xbfe8ff, speed: 8, life: 0.35, width: 0.03 });
             }
@@ -132,7 +133,7 @@ export class SparBots {
         b.group.rotation.y = b.yaw;
         ud.arm.rotation.x = wind > 0 ? -2.4 * wind : wind < 0 ? 1.1 * -wind / 0.6 : Math.sin(b.t * 6) * 0.08 * (b.state === 'chase' ? 1 : 0);
         ud.glow.emissive.copy(AMBER).lerp(RED, Math.max(0, wind));
-        ud.glow.emissiveIntensity = 2.2 + Math.max(0, wind) * 3 + (b.slowUntil > sword.now ? -1.2 : 0);
+        ud.glow.emissiveIntensity = 2.2 + Math.max(0, wind) * 3 + (b.freezeUntil > sword.now ? -2 : b.slowUntil > sword.now ? -1.2 : 0);
         b.group.rotation.z = b.state === 'stagger' ? Math.sin(b.t * 30) * 0.12 : 0;
       }
       // the squad is down: a bigger one after a breath

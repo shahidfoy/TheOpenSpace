@@ -128,8 +128,8 @@ export function buildMuseum(A, view, ctx) {
     let y = 400;
     for (const [k, R] of Object.entries(RARITY)) {
       const n = COLLECTIBLES.filter((c) => c.rarity === k && eden.isFound(c.id)).length, t = COLLECTIBLES.filter((c) => c.rarity === k).length;
-      g.fillStyle = R.color; g.fillRect(48 + Object.keys(RARITY).indexOf(k) * 188, y, 14, 40);
-      g.fillStyle = '#efe6d8'; g.font = '500 26px "Share Tech Mono", monospace'; g.fillText(`${R.name.slice(0, 4).toUpperCase()} ${n}/${t}`, 70 + Object.keys(RARITY).indexOf(k) * 188, y + 30);
+      g.fillStyle = R.color; g.fillRect(48 + Object.keys(RARITY).indexOf(k) * 158, y, 14, 40);
+      g.fillStyle = '#efe6d8'; g.font = '500 23px "Share Tech Mono", monospace'; g.fillText(`${R.name.slice(0, 4).toUpperCase()} ${n}/${t}`, 70 + Object.keys(RARITY).indexOf(k) * 158, y + 30);
     }
     void y;
   });

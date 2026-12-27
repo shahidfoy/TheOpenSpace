@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-27
+
+### Added
+
+- Extraction missions, from the start menu, the new mission table on Eden's bridge or the street menu. The first is Shibuya:
+  Temporal Breach: find three echoes, bring down the Ravager, hold three anchors, wake the Riftborn if you dare, and hold out
+  until the skiff lands. Three difficulties, alone or in a crew.
+- Co-op for two to four on missions: one hosts, the others join with a room code or an invite sent in a chat. Shared enemies, bosses
+  and objectives, reviving, and your place kept if the connection drops.
+- Temporal arts on Z, X and V (buttons on a phone), everywhere you fight. Duelist: Temporal Dash, Chrono Counter, Time Slice.
+  Sniper: Time-Slow Aim, Temporal Mark, Afterimage Shot.
+- Fighting on a phone or tablet: the temporal arts sit right by the attack pad, AWAKEN and ULT appear when they
+  can be used, pushing the stick past its ring sprints, the panels shrink while you fight, and everything is bigger on a tablet.
+- The locker: weapon skins, auras, vehicle wraps and colours for the mission table, from Common to Mythic, found on missions or
+  made from what you carry out. What you wear stays on in the open world and on Eden.
+
+### Fixed
+
+- A sword move begun on a wall no longer stops the game when it takes you off that wall.
+
 ## [0.41.3] - 2026-12-27
 
 ### Changed
@@ -1370,7 +1390,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.3...v0.42.0
 [0.41.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.2...v0.41.3
 [0.41.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.1...v0.41.2
 [0.41.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.0...v0.41.1

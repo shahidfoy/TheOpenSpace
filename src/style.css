@@ -762,6 +762,19 @@ b, strong { font-weight: 600; }
 @keyframes kit-reload { 50% { opacity: 0.25; } }
 @media (max-width: 640px) { .kit-hud { bottom: auto; top: calc(var(--top) + 46px); gap: 4px; } .kit-chip { min-width: 0; padding: 0 6px; } .kit-chip kbd { display: none; } }
 
+/* temporal arts: the meter and three things it pays for (Z X V, or a thumb) */
+.kit-hud { flex-wrap: wrap; justify-content: center; }
+.kit-arts { flex-basis: 100%; order: -1; display: flex; gap: 8px; align-items: stretch; justify-content: center; }
+.kit-hud.no-arts .kit-arts { display: none; }
+.ka-en { position: relative; width: 92px; background: rgba(8,11,16,0.8); overflow: hidden; } .ka-en i { position: absolute; inset: 0; background: #2f9fc4; transform-origin: left; } .ka-en span { position: relative; display: block; padding: 6px 8px; font-size: 11px; color: #fff; }
+.ka { --fill: 100%; position: relative; min-width: 104px; padding: 5px 9px 7px; font: 11px/1.2 var(--mono); color: #e9f1f8; text-align: left; background: rgba(8,11,16,0.8); border: 0; border-left: 3px solid #6fe8ff; pointer-events: auto; touch-action: manipulation; overflow: hidden; }
+.ka::before { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--fill); background: #6fe8ff; }
+.ka kbd { margin-right: 6px; padding: 0 5px; font: inherit; color: #0b0d12; background: #e9f1f8; } .ka b { font-weight: 700; white-space: nowrap; } .ka em { margin-left: 8px; font-style: normal; opacity: 0.75; }
+.ka[data-state="cd"], .ka[data-state="low"] { color: #9aa6b2; border-left-color: #5b6672; } .ka[data-state="cd"]::before, .ka[data-state="low"]::before { background: #6f7c8a; }
+.ka[data-state="on"] { color: #0b0d12; background: #6fe8ff; } .ka.no { animation: ka-no 0.18s steps(2) 2; }
+@keyframes ka-no { 50% { transform: translateX(4px); background: #7a2030; } }
+@media (pointer: coarse) { .ka { min-height: 44px; min-width: 74px; } .ka kbd { display: none; } }
+
 /* training sim: the ability tutorial (ui/kitTutorial.js) */
 .kit-tut { position: absolute; left: 50%; top: calc(var(--top) + 96px); transform: translateX(-50%); width: min(460px, calc(100vw - 24px)); padding: 10px 14px 9px; background: rgba(8,11,16,0.82); border: 1px solid var(--line-2); border-left: 2px solid var(--amber); clip-path: var(--cut); font-family: var(--mono); color: #e9f1f8; pointer-events: auto; }
 .kit-tut[hidden], .kit-tut-again[hidden] { display: none; }
@@ -1454,6 +1467,12 @@ body.street:not(.vitals) .fh-me, body.street:not(.vitals) .fh-squad { visibility
 body.street .fh-me { left: 24px; top: calc(var(--top, 0px) + 86px); }
 body.street .fh-squad { left: 24px; top: calc(var(--top, 0px) + 148px); }
 body.street .fh-me em.ctr { color: var(--energy); text-shadow: none; }
+body.street .kit-arts { justify-content: flex-end; gap: 5px; }
+body.street .kit-hud { justify-content: flex-end; }
+body.street .ka, body.street .ka-en { font: 700 13px/1.2 var(--display); color: var(--paper); background: var(--ink); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+body.street .ka { padding: 8px 14px 10px; border-left: 5px solid var(--energy); } body.street .ka-en span { padding: 9px 14px; font-size: 13px; }
+body.street .ka[data-state="cd"], body.street .ka[data-state="low"] { color: #a8a196; border-left-color: #6d6672; }
+body.street .ka[data-state="on"] { color: var(--ink); background: var(--energy); }
 body.street .kit-hud { left: auto; right: 34px; bottom: calc(var(--bot) + 112px); transform: none; gap: 5px; }
 body.street .kit-chip { height: 38px; min-width: 96px; padding: 0 12px; font: 700 14px/1 var(--display); letter-spacing: 0.05em; color: var(--paper); background: var(--ink); border: 0; border-left: 5px solid var(--paper); box-shadow: none; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
 body.street .kit-chip b { font-weight: 700; }
@@ -1586,6 +1605,7 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
   /* (the pad has its own ATTACK, DASH, AWAKEN and ULT: only the weapon in hand is news) */
   body.street .kit-hud { right: 16px; top: auto; bottom: calc(var(--bot) + 200px); }
   body.street .kit-chip:not(.kit-weapon) { display: none; }
+  body.street .kit-hud { max-width: calc(100vw - 28px); } body.street .ka { min-width: 62px; padding: 6px 9px 8px 11px; font-size: 11.5px; } body.street .ka em { margin: 0; display: block; font-size: 11px; } body.street .ka-en { width: 58px; } body.street .ka-en span { padding: 14px 10px; }
   .mode-street .sheet { left: 10px; right: 10px; width: auto; top: calc(var(--top) + 10px); bottom: calc(var(--bot) + 10px); }
   .mode-street .sheet h2 { font-size: 26px; }
   .mode-street .sheet[data-panel="menu"]:not([data-sub="controls"]):not([data-sub="credits"]) { width: 100%; padding: calc(var(--top) + 18px) 30px calc(var(--bot) + 8px) 18px; }
@@ -1626,6 +1646,65 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
   .menu-btn kbd { display: none; }
   .mode-street .btn.sm { min-height: 44px; padding: 0 16px; font-size: 12px; }
   body.street .fh-lock { bottom: calc(var(--bot) + 300px); }
+}
+/* UNDER YOUR THUMBS: five buttons that are always there, the three arts beside them (above them on a phone held upright), and
+   AWAKEN and ULT over those only while they can be used. Sprinting is the stick pushed past its ring; out of a fight, where there
+   is room for it, it has a button too. The street stays in sight through all of it */
+@media (max-width: 899px), (pointer: coarse) {
+  body.street { --pc: 52px 52px 78px; --pr: 52px 52px; --pg: 6px; --px: 10px; --py: 40px; --pw: 194px; --ph: 110px; --aw: 78px; --uh: 38px; --uy: 0px; }
+  /* (clear of a phone's notch, whichever way it is turned) */
+  .mode-street .controls, body.street .fight-hud { left: env(safe-area-inset-left, 0px); right: env(safe-area-inset-right, 0px); }
+  .mode-street .mapw { margin-left: env(safe-area-inset-left, 0px); } .mode-street .menu-btn { margin-right: env(safe-area-inset-right, 0px); }
+  /* (a thumb that lands beside the stick still has it) */
+  .mode-street .controls .joy::after { content: ''; position: absolute; inset: -14px -30px -30px; border-radius: 50%; }
+  body.street .kit-chip { display: none; }
+  body.street .ka kbd { display: none; }
+  .earth-foot.mode-street .controls .btns { grid-template-columns: var(--pc); grid-template-rows: var(--pr); gap: var(--pg); right: var(--px); bottom: calc(var(--bot) + var(--py)); }
+  body.street .kit-hud { right: calc(env(safe-area-inset-right, 0px) + var(--px) + var(--pw) + 8px); bottom: calc(var(--bot) + var(--py)); width: var(--aw); height: var(--ph); max-width: none; display: block; }
+  body.street .kit-hud[hidden] { display: none; }
+  body.street .kit-arts { position: relative; height: 100%; flex-direction: column; gap: var(--pg); }
+  body.street .kit-hud.no-arts .kit-arts { display: none; }
+  body.street .ka { flex: 1; display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0 6px 2px 9px; font-size: 12px; letter-spacing: 0; text-align: center; background: rgba(18,16,22,0.62); border-left-width: 3px; }
+  /* (its name, or how long until it is back) */
+  body.street .ka b { display: block; } body.street .ka em { display: none; margin: 0; font: 700 17px/1 var(--display); opacity: 1; }
+  body.street .ka[data-state="cd"] b { display: none; } body.street .ka[data-state="cd"] em { display: block; } body.street .ka[data-state="low"] { opacity: 0.55; }
+  body.street .ka[data-state="on"] { background: var(--energy); } body.street .ka:active { color: var(--ink); background: var(--paper); }
+  .scoping .kit-hud { z-index: 6; } /* (Slow Aim is for the scope: over its dark surround, with the pad) */
+  /* the energy they are paid with: a line over them */
+  body.street .ka-en { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); width: auto; height: 6px; background: rgba(18,16,22,0.62); clip-path: none; } body.street .ka-en span { display: none; }
+  .mode-street .controls .btns .hold { position: relative; background: rgba(18,16,22,0.5); } .mode-street .controls .btns .hold.mine { background: rgba(255,90,31,0.88); } .mode-street .controls .btns .hold.on { background: var(--paper); }
+  .mode-street .controls .joy { background: rgba(18,16,22,0.2); } .mode-street .controls .joy.run { border-color: var(--orange); }
+  .earth-foot.mode-street .hold.launch { grid-column: 2; grid-row: 2; } .earth-foot.mode-street .charged .hold.boost { display: none; }
+  .earth-foot.mode-street .btns:not(.charged) .hold.launch, .earth-foot.mode-street .hold.heavy, .earth-foot.mode-street .hold.arc { position: absolute; grid-area: auto; right: 0; bottom: calc(100% + 8px + var(--uy)); width: 78px; height: var(--uh); }
+  .earth-foot.mode-street .hold.heavy { right: 84px; width: 84px; } .earth-foot.mode-street :is(.hold.heavy, .hold.arc):not(.use), .earth-foot.mode-street .btns:not(.charged) :is(.hold.heavy, .hold.arc) { display: none; }
+  .mode-street .charged .hold.dodge, .mode-street .charged .hold.launch { align-content: center; gap: 3px; }
+  .mode-street .charged .hold.dodge::after, .mode-street .charged .hold.launch::after { content: attr(data-n); font: 700 10px/1 var(--display); letter-spacing: 0; color: var(--energy); white-space: nowrap; }
+  .mode-street .charged .hold.launch::after { color: #ffb38f; }
+  .mode-street .charged .hold.heavy::before, .mode-street .charged .hold.arc::before { content: ''; position: absolute; left: 0; bottom: 0; width: var(--fill, 0%); height: 5px; background: var(--energy); }
+  .mode-street .charged .hold.dodge[data-state="cd"] { color: #a8a196; }
+  .mode-street .controls .btns.charged .hold.arc, .mode-street .controls .btns.charged .hold.heavy[data-state="on"] { color: var(--ink); background: var(--energy); }
+  body.street .fh-lock { min-height: 44px; min-width: 76px; }
+}
+@media (max-width: 599px) and (min-height: 521px) {
+  body.street { --aw: 246px; --uy: 58px; }
+  body.street .kit-hud { right: calc(env(safe-area-inset-right, 0px) + var(--px)); bottom: calc(var(--bot) + var(--py) + var(--ph) + 8px); height: 42px; }
+  body.street .kit-arts { flex-direction: row; }
+  body.street:has(.kit-hud:not([hidden]):not(.no-arts)) :is(.land, .teach) { bottom: calc(var(--bot) + 258px); }
+}
+/* a tablet: bigger buttons, further in from the corner, where a thumb is when two hands hold it */
+@media (pointer: coarse) and (min-width: 600px) and (min-height: 521px) {
+  body.street { --pc: 70px 70px 104px; --pr: 70px 70px; --pg: 8px; --px: 20px; --py: 56px; --pw: 260px; --ph: 148px; --aw: 104px; --uh: 50px; }
+  .earth-foot.mode-street .controls .joy { width: 150px; height: 150px; left: 24px; bottom: calc(var(--bot) + 62px); }
+  .mode-street .controls .btns .hold { font-size: 13px; } .earth-foot.mode-street .hold.arc, .earth-foot.mode-street .btns:not(.charged) .hold.launch { width: 104px; } .earth-foot.mode-street .hold.heavy { right: 112px; width: 104px; } .mode-street .controls .btns .hold.heavy { font-size: 13px; }
+  .mode-street .lens { bottom: calc(var(--bot) + 224px); } .mode-street .controls .btns .hold.mine { font-size: 19px; }
+  .mode-street .charged .hold.dodge::after, .mode-street .charged .hold.launch::after { font-size: 12px; }
+  body.street .ka { font-size: 14.5px; } body.street .ka em { font-size: 20px; } body.street .ka-en { height: 8px; }
+  body.street .fh-lock { top: auto; right: 20px; bottom: calc(var(--bot) + 276px); font-size: 13px; padding: 12px 16px; }
+  .earth-foot.mode-street :is(.land, .teach) { bottom: calc(var(--bot) + 330px); }
+}
+@media (max-height: 520px) and (pointer: coarse), (max-height: 520px) and (max-width: 899px) {
+  body.street:has(.kit-hud:not([hidden]):not(.no-arts)) :is(.land, .teach) { right: 304px; }
+  .earth-foot.mode-street .controls .joy { bottom: calc(var(--bot) + 14px); }
 }
 @media (prefers-reduced-motion: reduce) {
   body.street #ui *, body.street #ui *::before { animation-duration: 0.1s !important; animation-delay: 0s !important; transition-duration: 0.1s !important; }

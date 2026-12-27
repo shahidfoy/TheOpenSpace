@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
 import { createRequire } from 'node:module';
+import { signalServer } from './scripts/signal-server.mjs';
 
 // Dev only: serve the DigitalOcean Functions locally at the same paths they have in production.
 // Optional threat-feed keys (ABUSECH_KEY, OTX_KEY, ...) can go in an untracked .env.local.
@@ -30,10 +31,13 @@ function functionsDev() {
   };
 }
 
+// Dev only: the room codes of co-op missions (the published site has none unless VITE_SIGNAL_URL names a server).
+const signalDev = () => ({ name: 'signal-dev', configureServer(server) { server.middlewares.use('/signal', signalServer()); } });
+
 // base './' so the build can be hosted from any static path (Telegram Mini Apps just need an HTTPS URL).
 export default defineConfig({
   base: './',
-  plugins: [functionsDev()],
+  plugins: [functionsDev(), signalDev()],
   server: { host: true, port: 5173 },
   build: { target: 'es2020', chunkSizeWarningLimit: 1200 },
 });

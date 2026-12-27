@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { VrmChar, CHARACTERS, lookKey } from './chars/vrmChar.js';
 import { StreetParkour, insidePoly } from './osm/streetParkour.js';
 import { HumanSword } from './chars/katana.js';
+import { Aura } from './chars/aura.js';
 import { classOf } from './chars/classes.js';
 import { worldOfStreet } from './chars/sniperKit.js';
 import { GunView } from './chars/gunView.js';
@@ -133,6 +134,7 @@ export class EarthWalk {
 
   // switch to squad member i. forced: the one you play went down (no cooldown). Returns true if it happened
   swapTo(i, fight, forced = false) {
+    if (this.solo) return false; // (a mission with others: each of you is one)
     const P = this.ctrl, m = this.squad?.[i];
     if (!P || !m || i === this.cur || m.down || (!forced && (this.swapCd > 0 || !this.active))) return false;
     if (!m.ch) { this.loadMember(m); this.view.fight?.fx('squadwait', { name: m.def.name }); return false; }
@@ -176,6 +178,7 @@ export class EarthWalk {
     this.lower();
     if (this.sword && this.ctrl) this.sword.update(0, null, this.ctrl, [], false); // sheathe
     if (this.ch) this.ch.root.visible = false;
+    this.aura?.update(0, null); // (or it would stay standing where you got into the car)
   }
 
   // the crosshair and the scope away, the mouse let go
@@ -194,7 +197,7 @@ export class EarthWalk {
   // the foe the combat camera frames: the nearest one in the fight, within 12 m
   framed(P, fight) {
     let best = null, bd = 12;
-    for (const c of fight.crews) {
+    for (const c of fight.sides) {
       if (c.state !== 'fight') continue;
       for (const t of c.thugs) { const d = t.alive ? Math.hypot(t.pos.x - P.pos.x, t.pos.z - P.pos.z) : 99; if (d < bd) { bd = d; best = t; } }
     }
@@ -260,7 +263,7 @@ export class EarthWalk {
       pdt = S.update(pdt, { ...I, rage: 0 }, P, fight ? fight.targets(P, rifle ? 130 : 30) : [], true);
       this.fx.update(dt);
     }
-    if (fight) fight.breathK = S?.arts?.calm ?? 1; // (you move at your own pace while the street slows)
+    if (fight) fight.breathK = Math.min(S?.arts?.calm ?? 1, S?.temporal?.calm ?? 1); // (you move at your own pace while the street slows)
     if (S?.stance) S.stance.P = P;
     // locked on: the camera swings round behind you to hold the target
     if (I.lookX || I.lookY) this.lookT = 0; else this.lookT = (this.lookT || 0) + dt;
@@ -443,5 +446,6 @@ export class EarthWalk {
     S?.foldScabbard(dt, solid);
     // squeezed against a wall the camera would sit inside your head: hide the body instead
     if (this.ch) this.ch.root.visible = camera.position.distanceTo(head) > 0.75;
+    (this.aura ||= new Aura(this.view.scene)).update(dt, this.ch?.root, this.ch?.height); // (what you wear from the missions)
   }
 }

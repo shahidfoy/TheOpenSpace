@@ -16,7 +16,7 @@ const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const STATUS = { live: ['PLAYABLE', 'ok'], partial: ['PARTIAL', 'part'], planned: ['PLANNED', 'plan'], base: ['OUTPOST', 'part'] };
 const dur = (ms) => { const s = Math.ceil(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
 const rarityTag = (c) => `<span class="ev-rar" style="--c:${RARITY[c.rarity].color}">${RARITY[c.rarity].name}</span>`;
-const originName = (o) => ({ eden: 'Eden', garden: 'The Garden', lab: 'The Lab' }[o] || DEST[o]?.name || o);
+const originName = (o) => ({ eden: 'Eden', garden: 'The Garden', lab: 'The Lab', rift: 'the breach' }[o] || DEST[o]?.name || o);
 
 export class EdenUi {
   constructor(view, root) {
@@ -298,7 +298,7 @@ export class EdenUi {
         <div class="evp-sub">${S.plots.filter((p) => p.sp).length} beds planted · ${Object.values(S.seeds).reduce((x, y) => x + y, 0)} seeds in the vault</div>`;
     } else if (k === 'case') {
       const c = COLLECTIBLE[a], f = eden.isFound(a), an = eden.analyzed(a);
-      if (!f) h = `<small class="evp-kick">THE COLLECTION · ${esc(CATEGORY[c.cat].toUpperCase())}</small><h3>Undiscovered</h3><p class="evp-note">${c.origin === 'alien' || c.origin === 'deep' ? 'Its signal comes from beyond the charted destinations. Not reachable yet.' : `Something waits to be found on an expedition to ${esc(originName(c.origin))}.`}</p>${rarityTag(c)}`;
+      if (!f) h = `<small class="evp-kick">THE COLLECTION · ${esc(CATEGORY[c.cat].toUpperCase())}</small><h3>Undiscovered</h3><p class="evp-note">${c.origin === 'alien' || c.origin === 'deep' ? 'Its signal comes from beyond the charted destinations. Not reachable yet.' : c.origin === 'rift' ? 'It is on the far side of a tear in time. Extraction missions bring such things back.' : `Something waits to be found on an expedition to ${esc(originName(c.origin))}.`}</p>${rarityTag(c)}`;
       else if (!an) h = `<small class="evp-kick">THE COLLECTION</small><h3>Unidentified sample</h3><div class="evp-sub">found at ${esc(originName(c.origin))} · ${new Date(S.found[a].at).toLocaleDateString()}</div><p class="evp-note">Take it to the Research Lab's analysis chamber to identify it.</p>${rarityTag(c)}`;
       else h = `<small class="evp-kick">THE COLLECTION · ${esc(CATEGORY[c.cat].toUpperCase())}</small><h3>${esc(c.name)}</h3>${rarityTag(c)}
         <dl class="evp-meta"><dt>Origin</dt><dd>${esc(originName(c.origin))}</dd><dt>Category</dt><dd>${esc(CATEGORY[c.cat])}</dd><dt>Catalogued</dt><dd>${new Date(S.found[a].at).toLocaleDateString()}</dd></dl><p>${esc(c.desc)}</p>
