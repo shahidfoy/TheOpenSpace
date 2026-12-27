@@ -1624,6 +1624,18 @@ export class OsmLayer {
       for (let i = 0; i < m; i++) { let t = 0, w = 0; for (const g of G) { const l = Math.hypot(P[i * 2] - g.x, P[i * 2 + 1] - g.z), e = (g.L === L ? 1 + 60 * Math.max(0, 1 - l / 45) ** 2 : 1) / (l * l + 0.05); t += g.d * ease(l) * e; w += e; } d[i] = L.sv?.[i] ? 0 : t / w; } // (at each crossing, its own: its nearest points can lie some metres off, where the road beside it, crossing at another height, counted as much)
       of.set(L, d);
     }
+    // (a slip road's foot on a street stays down there: lifted along with its other end, it began with a step of 0.9 m)
+    let street = null;
+    for (const [L, d] of of) {
+      const P = L.pts, m = d.length;
+      if (!L.link) continue;
+      for (const e of [0, m - 1]) {
+        if (!(d[e] > 0.05) || L.riseY[e] > 0.2) continue;
+        street ||= rd.lines.filter((Q) => !Q.riseY && !Q.dead && !/rail|transit|path|track|motorway|trunk/.test(Q.cls) && Q.pts.length > 3);
+        if (!street.some((Q) => near(Q, P[e * 2], P[e * 2 + 1])[0] < 1)) continue; // (the street need have no point of its own there)
+        for (let i = e, s = 0; i >= 0 && i < m; i += e ? -1 : 1) { if (i !== e) { const j = i + (e ? 1 : -1); s += Math.hypot(P[i * 2] - P[j * 2], P[i * 2 + 1] - P[j * 2 + 1]); } if (d[i] > s * 0.06) d[i] = s * 0.06; }
+      }
+    }
     // (pieces that share a point go the same way there. Each eased by its own crossings, two of one ramp came apart by
     // 0.8 m where they meet, and a car drove in under the next one's deck)
     const share = new Map(), put = new Map();
