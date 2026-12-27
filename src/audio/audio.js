@@ -1,12 +1,12 @@
 // THE SOUND ENGINE. Every sound is synthesised with Web Audio (only the music is files: score.js, radio.js): a mixer with buses, a car
-// engine, tyre squeal, impacts, a city hum and short UI blips. Browsers only start audio after a user gesture, so
+// engine, tyre squeal, impacts and short UI blips. Browsers only start audio after a user gesture, so
 // the context is created lazily and resumed on the first tap or key press.
 //
 //   import { audio } from '../audio/audio.js';
 //   audio.engine.set({ on, rpm 0..1, load 0..1 })   (per frame while driving)
 //   audio.tyres.set(slip 0..1)                        (per frame)
 //   audio.hit(strength 0..1)                          (one-shot)
-//   audio.city.set(level 0..1, night 0..1)            (per frame at street level)
+//   audio.wind.set(k 0..1)                            (per frame: how fast the vehicle you are in goes)
 //   audio.siren.set(level 0..1)                       (per frame: the police chasing you)
 //   audio.rotor.set(level 0..1)                       (per frame: the police helicopter overhead)
 //   audio.scream()                                    (one-shot: a pedestrian's yelp)
@@ -168,31 +168,10 @@ class AudioEngine {
     this.engine = new Engine(this);
     const tyres = new Noise(this, { type: 'bandpass', freq: 1800, q: 6 });
     this.tyres = { set: (slip) => tyres.level(Math.min(0.22, slip * 0.26), 1500 + slip * 900) };
-    const hum = new Noise(this, { type: 'lowpass', freq: 260, q: 0.7, bus: 'amb' });
-    const hiss = new Noise(this, { type: 'bandpass', freq: 3000, q: 0.6, bus: 'amb' });
-    this.city = {
-      // distant traffic rumble and a soft air hiss; quieter at night
-      set: (lvl, night = 0) => { hum.level(lvl * (0.16 - night * 0.07), null, 0.5); hiss.level(lvl * 0.012, null, 0.5); },
-    };
-    // THE AMBIENCE MIX on top: rain (a hiss and the patter on the ground), and wind that rises with your speed
-    // and height. (No crowd: made-up voices, or noise that wavers like them, were a squiggle that never stopped)
-    const rain = new Noise(this, { type: 'highpass', freq: 2400, q: 0.5, bus: 'amb' });
-    const patter = new Noise(this, { type: 'bandpass', freq: 900, q: 0.8, bus: 'amb' });
+    // (NO BACKGROUND NOISE OUTDOORS: a hum and a hiss for the city, rain, and the sea all came out as rain that never stopped)
+    // the air past a vehicle, rising with its speed: k 0..1
     const wind = new Noise(this, { type: 'lowpass', freq: 400, q: 0.9, bus: 'amb' });
-    this.ambience = {
-      // rain 0..1, wind 0..1
-      set: (rn = 0, wd = 0) => {
-        rain.level(rn * 0.05, null, 0.8); patter.level(rn * 0.04, null, 0.8);
-        wind.level(wd * 0.09, 250 + wd * 700, 0.4);
-      },
-    };
-    // THE SEA: a low rumble and the hiss of foam, swelling and drawing back with each wave
-    const roll = new Noise(this, { type: 'lowpass', freq: 380, q: 0.5, bus: 'amb' });
-    const wash = new Noise(this, { type: 'bandpass', freq: 1500, q: 0.4, bus: 'amb' });
-    this.sea = {
-      // k 0..1 how near and how rough, beat 0..1 where in the wave (1 as it breaks)
-      set: (k = 0, beat = 0) => { roll.level(k * (0.1 + 0.12 * beat), 260 + 260 * beat, 0.35); wash.level(k * (0.015 + 0.075 * beat * beat), 1100 + 900 * beat, 0.3); },
-    };
+    this.wind = { set: (k = 0) => wind.level(k * 0.09, 250 + k * 700, 0.4) };
     this.siren = new Siren(this);
     this.train = new TrainSound(this);
     this.rotor = new Rotor(this);

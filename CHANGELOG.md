@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.39.2] - 2026-12-27
+
+### Changed
+
+- No music plays in the background on foot, in Eden, in orbit, in the training sim or in a fight. In a vehicle the radio plays, and the title screen keeps its piano.
+
+### Removed
+
+- The steady noise outdoors that sounded like rain: the city's hum and hiss, the rain itself, and the sea. Wind is heard only in a moving vehicle.
+
 ## [0.39.1] - 2026-12-27
 
 ### Fixed
@@ -1279,7 +1289,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.2...HEAD
+[0.39.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.1...v0.39.2
 [0.39.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.1...v0.39.0
 [0.38.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.0...v0.38.1
