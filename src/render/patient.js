@@ -9,12 +9,14 @@
 //   P.begin(scene, { hero, loading })   per frame, before drawing: what is about to be drawn
 //   P.missing                           how many materials the last frame had to leave out
 //   P.ahead(camera, target)             begins the shaders of what is in the scene but not in view yet
-//   P.ready(object, camera, target)     a promise: everything that object is made of can be drawn
+//   P.ready(object, camera, target)     a promise: everything that object is made of can be drawn (few: no more than so many
+//                                       in the making at once, as the driver takes them one by one; until: given up when it says so)
 //
 // A material may also be made of several (material.userData.parts), each drawing its own share of the same mesh
 // (shading/facade.js: one shader for all kinds of building took thirty seconds to make, four small ones take four).
 import * as THREE from 'three';
 import { ballOf } from './flatScene.js';
+import { sameText } from './chars/onePerson.js';
 
 const WAIT = new Error('a shader is not ready'); // (one for all, thrown and caught here: a new one each time costs a stack trace)
 const kindOf = (o) => (o.isBatchedMesh ? 'b' : o.isInstancedMesh ? (o.instanceColor ? 'ic' : 'i') : o.isSkinnedMesh ? 's' : 'm') + (o.morphTargetInfluences ? 'm' : '');
@@ -43,7 +45,7 @@ export function patient(renderer, sending) {
   // each time, and two seconds' work for the graphics chip again. So the name is left out
   if (!import.meta.env.DEV) {
     const ctx = renderer.getContext(), source = ctx.shaderSource;
-    ctx.shaderSource = (sh, text) => source.call(ctx, sh, text.replace(/^#define SHADER_NAME .*$/m, ''));
+    ctx.shaderSource = (sh, text) => source.call(ctx, sh, sameText(text.replace(/^#define SHADER_NAME .*$/m, '')));
   }
 
   programs.push = function (p) {
@@ -252,7 +254,7 @@ export function patient(renderer, sending) {
 
   // begun ahead of being seen. Handed to three's own compile() a few at a time, as if they were a scene
   const list = [], batch = { traverse(f) { for (const o of list) f(o); }, traverseVisible() {} };
-  const begin = (objs, camera, target) => {
+  const begin = (objs, camera, target, scene = P.scene) => {
     list.length = 0;
     for (const o of objs) {
       for (const m of [].concat(o.material)) for (const p of m?.userData.parts || [m]) {
@@ -263,7 +265,7 @@ export function patient(renderer, sending) {
     if (!list.length) return;
     const was = renderer.getRenderTarget(), t = performance.now();
     kind = kindOf(list[0]);
-    try { renderer.setRenderTarget(target); renderer.compile(batch, camera, P.scene); } catch (e) { console.warn('shaders ahead', e); } finally { renderer.setRenderTarget(was); }
+    try { renderer.setRenderTarget(target); renderer.compile(batch, camera, scene); } catch (e) { console.warn('shaders ahead', e); } finally { renderer.setRenderTarget(was); }
     P.spent += performance.now() - t;
   };
   const todo = (root, into = []) => {
@@ -284,14 +286,14 @@ export function patient(renderer, sending) {
     P.waiting = queue.length;
     while (queue.length && !over()) begin([queue.shift()], camera, target);
   };
-  P.ready = (root, camera, target, most = 6000) => {
+  P.ready = (root, camera, target, most = 6000, { few = Infinity, until = null, scene } = {}) => {
     const objs = todo(root), mats = new Set();
     root.traverse((o) => { for (const m of [].concat(o.material || [])) for (const p of m.userData.parts || [m]) mats.add(p); });
     const till = performance.now() + most;
     return new Promise((done) => {
       const step = () => {
-        if (performance.now() > till) return done(false);
-        while (objs.length && !over()) begin([objs.shift()], camera, target);
+        if (performance.now() > till || until?.()) return done(false);
+        while (objs.length && !over() && unmade.size < few) begin([objs.shift()], camera, target, scene);
         if (!objs.length && [...mats].every((m) => { const p = props.get(m).currentProgram; return !p || p.done || (p.done = p.isReady()); })) return done(true);
         setTimeout(step, 16);
       };

@@ -110,10 +110,20 @@ export class StreetLife {
     }
     return s;
   }
-  buildIndex(x, z) {
+  // (at once: there is none yet, or everything has moved. Otherwise a stretch of it a frame, the old one in use meanwhile)
+  buildIndex(x, z) { this.indexing = null; for (const _ of this.indexSteps(x, z)); }
+  keepIndexing(ms = 1) {
+    const J = this.indexing; if (!J) return;
+    if (J.org !== this.view.origin) { this.indexing = null; return; }
+    const end = performance.now() + ms;
+    do { if (J.run.next().done) { this.indexing = null; return; } } while (performance.now() < end);
+  }
+  *indexSteps(x, z) {
+    const of = this.roadsBy(x, z), ver = this.osm.roadVer, org = this.view.origin;
+    let n = 0;
     const R = 560, map = new Map(), car = [], ped = [];
-    const lanes = (this.pavements = new Pavements()); // (where people may walk, and where the lanes are)
-    const drives = (this.drives = new Map()); // the stretches cars drive on, by 32 m squares (and the next ones: sides())
+    const lanes = new Pavements(); // (where people may walk, and where the lanes are)
+    const drives = new Map(); // the stretches cars drive on, by 32 m squares (and the next ones: sides())
     const add = (r, kind) => {
       const P = r.pts, n = P.length / 2;
       if (kind & 1) for (let i = 0; i < n - 1; i++) {
@@ -139,32 +149,37 @@ export class StreetLife {
       const c = t.mesh.position, S = t.S || 2500;
       if (x < c.x - S - R || x > c.x + 2 * S + R || z < c.z - 2 * S - R || z > c.z + S + R) continue; // loose: tiles are rotated slightly
       for (const r of t.roads) {
+        if (++n % 24 === 0) yield;
         lanes.add(r, x, z, R + 100);
         if (r.bridge) { const k = (CAR_ROADS.has(r.cls) && drivable(r) ? 1 : 0) | (Pavements.walks(r) ? 2 : 0); if (k || CAR_ROADS.has(r.cls)) add(r, k); continue; } // (on a deck people keep to its pavements, where it has any)
         const drive = drivable(r) ? 1 : 0;
         const walk = r.cls !== 'motorway' && r.cls !== 'trunk' ? 2 : 0;
         if (drive | walk) add(r, drive | walk);
       }
-      for (const r of t.paths || []) add(r, 2);
+      for (const r of t.paths || []) { if (++n % 24 === 0) yield; add(r, 2); }
     }
-    this.idx = { map, of: this.roadsBy(x, z), ver: this.osm.roadVer, org: this.view.origin, x, z, car, ped };
+    this.drives = drives; this.pavements = lanes;
+    this.idx = { map, of, ver, org, x, z, car, ped };
     this.walls = new Map();
-    this.findCafes(x, z);
+    yield;
+    yield* this.findCafes(x, z);
   }
 
-  findCafes(x, z) {
+  *findCafes(x, z) {
     const old = new Map(this.cafes.map((c) => [c.key, c]));
     const list = [], v = new THREE.Vector3(), n = new THREE.Vector3();
     for (const t of this.osm.tiles.values()) {
       const signs = t.mesh && t.data.b?.signs;
       if (!signs) continue;
-      t.mesh.updateMatrixWorld(true);
-      signs.forEach((sg, i) => {
-        if (!sg.awning || sg.table === false) return; // (no room between the wall and the road)
-        v.set(sg.x + sg.nx * 1.75, 0, sg.z + sg.nz * 1.75).applyMatrix4(t.mesh.matrixWorld);
+      const g = t.mesh; g.updateWorldMatrix(true, false);
+      for (let i = 0; i < signs.length; i++) {
+        const sg = signs[i];
+        if (i % 200 === 199) yield;
+        if (!sg.awning || sg.table === false) continue; // (no room between the wall and the road)
+        v.set(sg.x + sg.nx * 1.75, 0, sg.z + sg.nz * 1.75).applyMatrix4(g.matrixWorld);
         const d = Math.hypot(v.x - x, v.z - z);
-        if (d > 220) return;
-        n.set(sg.nx, 0, sg.nz).transformDirection(t.mesh.matrixWorld);
+        if (d > 220) continue;
+        n.set(sg.nx, 0, sg.nz).transformDirection(g.matrixWorld);
         const key = t.key + ':' + i;
         const prev = old.get(key);
         list.push({
@@ -172,7 +187,8 @@ export class StreetLife {
           yaw: Math.atan2(n.x, -n.z) + Math.PI / 2, // chairs either side, along the shopfront
           diners: prev ? prev.diners : [0, 1].map(() => (Math.random() < 0.55 ? { look: randomLook(this.wardrobe), phase: rand(0, 6.3) } : null)),
         });
-      });
+        yield;
+      }
     }
     list.sort((a, b) => a.d - b.d);
     this.cafes = list.slice(0, 18);
@@ -799,8 +815,10 @@ export class StreetLife {
     // keep the index current: you moved, tiles came or went, or the origin shifted
     this.idxT -= dt;
     const I = this.idx;
-    if (!I || I.org !== this.view.origin || (this.idxT <= 0 && ((I.ver !== this.osm.roadVer && (I.ver = this.osm.roadVer, I.of !== this.roadsBy(I.x, I.z))) || !I.car.length || Math.hypot(fx - I.x, fz - I.z) > 150))) {
-      this.buildIndex(fx, fz);
+    if (!I || I.org !== this.view.origin || !I.car.length && this.idxT <= 0) { this.buildIndex(fx, fz); this.idxT = 1.5; }
+    else if (this.indexing) this.keepIndexing();
+    else if (this.idxT <= 0 && ((I.ver !== this.osm.roadVer && (I.ver = this.osm.roadVer, I.of !== this.roadsBy(I.x, I.z))) || Math.hypot(fx - I.x, fz - I.z) > 150)) {
+      this.indexing = { org: this.view.origin, run: this.indexSteps(fx, fz) };
       this.idxT = 1.5;
     }
     if ((this.wallT = (this.wallT || 0) - dt) <= 0) { this.wallT = 5; this.walls.clear(); } // (buildings come in after the streets do)
@@ -1354,6 +1372,6 @@ export class StreetLife {
     this.people.begin(); this.people.end();
     this.people.near.clear();
     this.group.visible = false;
-    this.idx = null;
+    this.idx = this.indexing = null;
   }
 }

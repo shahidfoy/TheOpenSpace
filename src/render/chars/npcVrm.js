@@ -11,6 +11,7 @@ import { CROWD, BakedCrowd } from './crowdModels.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { foldBones } from './foldBones.js';
 import { patchCharLight, headMiddle, CK } from './charLight.js';
+import { tint, CROWD as EVENED } from './onePerson.js';
 
 // THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
 // same models the player picks from, see public/characters/CREDITS.txt), everyone else is a lighter figure of the same
@@ -91,13 +92,14 @@ export function mergeByMaterial(root, keepShapes = false) {
 
 // meshes (one skeleton) folded into one skinned mesh of the given material
 const SHAPE_ATTRS = ['position', 'normal', 'skinIndex', 'skinWeight'];
-function fold(meshes, mat, name) {
+function fold(meshes, mat, name, uvOf = null) {
   if (!meshes.length) return null;
   const first = meshes[0];
   if (meshes.some((o) => o.skeleton !== first.skeleton)) return null;
   const geos = meshes.map((o) => {
     const g = new THREE.BufferGeometry();
     for (const a of SHAPE_ATTRS) if (o.geometry.attributes[a]) g.setAttribute(a, o.geometry.attributes[a]);
+    if (uvOf) g.setAttribute('uv', uvOf(o));
     g.setIndex(o.geometry.index);
     return g;
   });
@@ -127,15 +129,19 @@ function mergeInk(root) {
 const SHADOW_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 function shadowOn(r, s, c, sc, geo) { geo.drawRange.count = Infinity; }
 function shadowOff(r, s, c, sc, geo) { geo.drawRange.count = -1; }
+// Cut out like the figure itself: its picture is the lighter figure's, which has all the parts in one (returns what gives
+// it that). No finer than a shadow is
 function shadowProxy(root) {
-  const cast = [];
+  const cast = [], sheet = liteParts(root);
   root.traverse((o) => { if (o.isSkinnedMesh && o.castShadow && !o.userData.ink) cast.push(o); });
-  const m = fold(cast, SHADOW_MAT, 'npc_shadow');
-  if (!m) return;
+  const cut = cast.every((o) => sheet.includes(o)) && cast.some((o) => o.material.alphaTest > 0 && !o.material.userData.robe);
+  const m = fold(cast, cut ? SHADOW_MAT.clone() : SHADOW_MAT, 'npc_shadow', cut && ((o) => liteUv(o, sheet)));
+  if (!m) return null;
   m.castShadow = true; m.receiveShadow = false; m.userData.shadow = true;
   m.geometry.drawRange.count = -1;
   m.onBeforeShadow = shadowOn; m.onAfterShadow = shadowOff;
   for (const o of cast) o.castShadow = false;
+  return cut ? (map) => { m.material.map = map; m.material.alphaTest = 0.5; m.material.needsUpdate = true; } : null;
 }
 
 // ---------------------------------------------------------------- the distant figure
@@ -174,19 +180,34 @@ function underCloth(geos) {
   }
 }
 const LITE_CELL = 128, LITE_TRIS = 5000;
+// its parts, and where in the one picture of them all each finds its own (a 1 px inset against bleeding)
+function liteParts(scene) {
+  const L = [];
+  scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow && o.material && !Array.isArray(o.material) && o.geometry.attributes.uv) L.push(o); });
+  return L;
+}
+function liteUv(o, parts) {
+  const i = parts.indexOf(o), cols = Math.ceil(Math.sqrt(parts.length)), rows = Math.ceil(parts.length / cols), ins = 1 / LITE_CELL;
+  const uv = o.geometry.attributes.uv, n = uv.count, out = new Float32Array(n * 2);
+  for (let k = 0; k < n; k++) {
+    const u = THREE.MathUtils.clamp(uv.getX(k), 0, 1), v = THREE.MathUtils.clamp(uv.getY(k), 0, 1);
+    out[k * 2] = ((i % cols) + ins + u * (1 - 2 * ins)) / cols;
+    out[k * 2 + 1] = (Math.floor(i / cols) + ins + v * (1 - 2 * ins)) / rows;
+  }
+  return new THREE.BufferAttribute(out, 2);
+}
 // held: the names of the bones that move at that distance; still: the pose the others are fixed in (bone -> turn)
 async function buildLite(scene, held, still) {
   await MeshoptSimplifier.ready;
   const src = cloneSkinned(scene);
   src.updateMatrixWorld(true);
-  const meshes = [];
-  src.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow && o.material && !Array.isArray(o.material) && o.geometry.attributes.uv) meshes.push(o); });
+  const meshes = liteParts(src);
   if (!meshes.length) return null;
   const first = meshes[0];
   // (the clone gives each mesh a skeleton object of its own: the same bones is what counts)
   const sameBones = (k) => k.bones.length === first.skeleton.bones.length && k.bones.every((x, i) => x === first.skeleton.bones[i]);
   if (meshes.some((o) => !sameBones(o.skeleton) || !o.bindMatrix.equals(first.bindMatrix) || !o.matrixWorld.equals(first.matrixWorld))) { console.warn('npc lite: parts on different rigs'); return null; }
-  // the atlas: each material's texture times its colour, in a cell of its own (a 1 px inset against bleeding)
+  // the atlas: each material's texture times its colour, in a cell of its own
   const cols = Math.ceil(Math.sqrt(meshes.length)), rows = Math.ceil(meshes.length / cols);
   const cv = document.createElement('canvas'); cv.width = cols * LITE_CELL; cv.height = rows * LITE_CELL;
   const g = cv.getContext('2d');
@@ -206,17 +227,14 @@ async function buildLite(scene, held, still) {
       g.drawImage(m.map.image, cx, cy, C, C);
       g.globalCompositeOperation = 'multiply'; g.fillStyle = col; g.fillRect(cx, cy, C, C);
       g.globalCompositeOperation = 'destination-in'; g.drawImage(m.map.image, cx, cy, C, C); // (its own alpha back)
+      // (cut out, and made this small, its strings and hems would be thinner than what shows: laid over itself, they hold)
+      if (m.alphaTest > 0 && !m.transparent && !m.userData.robe) { g.globalCompositeOperation = 'source-over'; g.drawImage(cv, cx, cy, C, C, cx, cy, C, C); }
     } else { g.fillStyle = col; g.fillRect(cx, cy, C, C); }
     g.restore();
     const geo = new THREE.BufferGeometry();
     for (const a of ['position', 'normal', 'skinIndex', 'skinWeight']) geo.setAttribute(a, o.geometry.attributes[a].clone());
-    const uv = o.geometry.attributes.uv, n = uv.count, out = new Float32Array(n * 2), ins = 1 / C;
-    for (let k = 0; k < n; k++) {
-      const u = THREE.MathUtils.clamp(uv.getX(k), 0, 1), v = THREE.MathUtils.clamp(uv.getY(k), 0, 1);
-      out[k * 2] = ((i % cols) + ins + u * (1 - 2 * ins)) / cols;
-      out[k * 2 + 1] = (Math.floor(i / cols) + ins + v * (1 - 2 * ins)) / rows;
-    }
-    geo.setAttribute('uv', new THREE.BufferAttribute(out, 2));
+    const n = o.geometry.attributes.uv.count;
+    geo.setAttribute('uv', liteUv(o, meshes));
     const part = PARTS[partOf(m.name)] || 0;
     geo.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1));
     geo.setAttribute('aGain', new THREE.BufferAttribute(new Float32Array(n).fill(part && part < 6 ? albedoGain({ map: m.map, color: base }) : 1), 1));
@@ -267,14 +285,16 @@ const WB_NEAR = { value: new THREE.Color(1, 1, 1) };
 const CROWD_LIGHT = new THREE.Vector3(0.86, 0.66, 0.33);
 function npcBalance(m) {
   if (m.userData.wb) return; m.userData.wb = true;
+  tinted(m).wb = WB_NEAR;
+}
+// (its colours, worked out in the one shader of all people: onePerson.js)
+function tinted(m) {
+  if (m.userData.tint) return m.userData.tint;
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => {
-    sh.uniforms.uWB = WB_NEAR;
-    sh.fragmentShader = 'uniform vec3 uWB;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb *= uWB;\n#include <tonemapping_fragment>');
-    prev?.call(m, sh, r); // (then the recolour, which sets its own hue)
-  };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|npc-wb';
+  m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); tint(sh, m); };
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|tint';
   m.needsUpdate = true;
+  return (m.userData.tint = {});
 }
 // how much to lift a material's brightness so its average reads like a light cloth (0.8): measured on a
 // small copy of its texture times its colour, once per texture. Black clothes and hair get up to 25x, white ones ~0.8x, so
@@ -300,24 +320,8 @@ function albedoGain(m) {
 // a pose rotation written for a VRM 0.x rig, for this rig: a 1.0 rig is the 0.x one turned half round (X, Z flip)
 const toRig = (q, v1) => (v1 ? q.set(-q.x, q.y, -q.z, q.w) : q);
 function npcRecolor(m) {
-  const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 }, gain: { value: albedoGain(m) } });
-  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => {
-    prev?.call(m, sh, r);
-    sh.uniforms.uRecolorTint = u.tint; sh.uniforms.uRecolorAmt = u.amt; sh.uniforms.uRecolorFloor = FLOOR; sh.uniforms.uRecolorGain = u.gain;
-    sh.fragmentShader = 'uniform vec3 uRecolorTint;\nuniform float uRecolorAmt;\nuniform float uRecolorFloor;\nuniform float uRecolorGain;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', `
-      if (uRecolorAmt > 0.0) {
-        // (the texture's brightness evened out first: a black hoodie takes a white tint as white, folds and all)
-        // (with a ceiling: the gain lifts a black cloth up to 25x, and its rim and highlights with it, so a pale tint
-        // on a dark suit came out as a white glow that bloom spread round the whole figure)
-        float lum = min(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) * uRecolorGain, 0.95);
-        vec3 rc = min(uRecolorTint * (0.12 * uRecolorFloor + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6, vec3(0.92));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uRecolorAmt);
-      }
-      #include <tonemapping_fragment>`);
-  };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|npc-recolor';
-  m.needsUpdate = true;
+  m.userData.tint = null; // (a copy's own, not the model's)
+  m.userData.recolor = Object.assign(tinted(m), { tint: { value: new THREE.Color() }, amt: { value: 0 }, gain: { value: albedoGain(m) }, mode: EVENED, floor: FLOOR });
 }
 
 // paint out dark marks (face paint, the knuckle tattoos) on the skin textures: the near-black pixels and a rim round
@@ -502,7 +506,9 @@ async function buildTemplate(entry) {
   // one draw for the whole ink line, and one for the whole shadow (instead of one per material for each)
   await breath();
   mergeInk(vrm.scene);
-  shadowProxy(vrm.scene);
+  const robe = () => { if (entry.robe) vrm.scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow) for (const m of [o.material].flat()) m.userData.robe = true; }); };
+  robe();
+  const cutShadow = shadowProxy(vrm.scene);
   for (const o of [...vrm.scene.children]) if (o._binds) vrm.scene.remove(o); // (its expressions, each holding the face's shapes as they were: 7 MB a model, and the crowd keeps a neutral face)
   // normalized -> raw: raw.q = A · n.q · B (three-vrm's VRMHumanoidRig.update, with its rest rotations folded)
   const rig = vrm.humanoid._normalizedHumanBones;
@@ -571,6 +577,7 @@ async function buildTemplate(entry) {
   let lite = null;
   await breath();
   try { lite = await buildLite(vrm.scene, held, still); } catch (e) { console.warn('npc lite build failed', e); }
+  if (lite) cutShadow?.(lite.mat.map);
   if (lean()) { // (folds pressed into the cloth, too fine for a phone's screen)
     const gone = new Set();
     vrm.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.normalMap) { gone.add(m.normalMap.source.data); m.normalMap = null; m.needsUpdate = true; } });
@@ -891,13 +898,13 @@ function primeFigure(f, R, view) {
     const m = o.material, key = o.isSkinnedMesh && m?.isMToonMaterial && !m.isOutline && !o.userData.ink && !o.morphTargetInfluences?.length && m.customProgramCacheKey();
     if (!key || done.has(key)) return;
     done.add(key);
-    const was = [m.transparent, m.alphaTest, m.side], shown = o.visible;
+    const was = [m.transparent, m.alphaTest, m.side, m.alphaToCoverage], shown = o.visible;
     o.visible = true;
     for (const [see, cut, side] of FORMS) {
-      m.transparent = !!see; m.alphaTest = cut; m.side = side; m.needsUpdate = true;
+      m.transparent = !!see; m.alphaTest = cut; m.side = side; m.alphaToCoverage = cut > 0 && !see; m.needsUpdate = true;
       R.compile(o, view.camera, view.scene);
     }
-    [m.transparent, m.alphaTest, m.side] = was; m.needsUpdate = true;
+    [m.transparent, m.alphaTest, m.side, m.alphaToCoverage] = was; m.needsUpdate = true;
     o.visible = shown;
   });
 }

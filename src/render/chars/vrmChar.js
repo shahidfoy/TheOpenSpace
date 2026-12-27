@@ -7,6 +7,7 @@ import { Hand } from './handIK.js';
 import { mergeByMaterial } from './npcVrm.js';
 import { buildAccessories } from './accessories.js';
 import { INK_K } from './charLight.js';
+import { CUT_OUT, tint } from './onePerson.js';
 
 const WARM = { rt: null }; // (shared by every warm-up)
 // how much of the body's speed the hair feels; how much of each frame's turn (at 60 fps); the most turn it feels (rad)
@@ -114,24 +115,10 @@ export function applyColours(vrm, look = {}) {
   });
 }
 export function patchRecolor(m) {
-  const u = (m.userData.recolor = { tint: { value: new THREE.Color() }, amt: { value: 0 }, mode: { value: 0 }, ref: { value: SKIN_REF } });
+  m.userData.recolor = m.userData.tint = { tint: { value: new THREE.Color() }, amt: { value: 0 }, mode: { value: 0 }, ref: { value: SKIN_REF } }; // (mode 1: skin)
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => {
-    prev?.call(m, sh, r);
-    sh.uniforms.uRecolorTint = u.tint; sh.uniforms.uRecolorAmt = u.amt; sh.uniforms.uRecolorMode = u.mode; sh.uniforms.uRecolorRef = u.ref;
-    sh.fragmentShader = 'uniform vec3 uRecolorTint;\nuniform float uRecolorAmt;\nuniform float uRecolorMode;\nuniform vec3 uRecolorRef;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', `
-      if (uRecolorAmt > 0.0) {
-        vec3 rc;
-        if (uRecolorMode > 0.5) rc = gl_FragColor.rgb * (uRecolorTint / max(uRecolorRef, vec3(0.05)));
-        else {
-          float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-          rc = uRecolorTint * (0.12 + lum * 1.15) + max(vec3(0.0), vec3(lum - 0.85)) * 0.6;
-        }
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, rc, uRecolorAmt);
-      }
-      #include <tonemapping_fragment>`);
-  };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|recolor2';
+  m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); tint(sh, m); };
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|tint';
   m.needsUpdate = true;
 }
 
@@ -481,7 +468,11 @@ function inkMaterial(col, src = null) {
       }`);
     if (!src) return;
     sh.uniforms.uInkK = INK_K; sh.uniforms.uInkTint = { value: m.userData.tint };
-    sh.fragmentShader = 'uniform float uInkK;\nuniform vec4 uInkTint;\n' + sh.fragmentShader.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+    // (cut where the part itself is, thin strings and all: onePerson.js)
+    sh.fragmentShader = `uniform float uInkK;\nuniform vec4 uInkTint;\n${CUT_OUT}` + sh.fragmentShader.replace('#include <alphatest_fragment>', `
+      #if defined( USE_ALPHATEST ) && defined( USE_MAP )
+        if (cutOut(diffuseColor.a, alphaTest, vMapUv, vec2(textureSize(map, 0))) < 0.5) discard;
+      #endif
       diffuseColor.rgb = min(mix(diffuseColor.rgb, uInkTint.rgb, uInkTint.w), vec3(0.7)) * uInkK * vec3(0.95, 0.85, 1.0) + vec3(0.004, 0.003, 0.006);`);
   };
   m.customProgramCacheKey = () => (src ? 'vrm-ink-own' : 'vrm-ink');

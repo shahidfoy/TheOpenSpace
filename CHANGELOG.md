@@ -47,6 +47,15 @@ All notable changes to this project are documented here. The format follows
 - People stay on the pavements, on bridges too, and cross only at crossings.
 - Traffic no longer queues where slip roads end, and cars in a cut no longer jump up onto the bridges above it.
 
+## [0.32.0] - 2026-12-27
+
+### Changed
+
+- People in the street wear their clothes cut to shape: open jackets, lace, hems and hoodie strings look as their makers
+  drew them, up close and further off, and their shadows match.
+- Shibuya's big screens are painted beside the game instead of in it, so the crossing no longer waits for every picture.
+- The job board, the list of streets round you and trains looking for their next track no longer cause small hitches.
+
 ## [0.31.0] - 2026-12-26
 
 ### Added
@@ -1130,7 +1139,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.28.0...v0.29.0

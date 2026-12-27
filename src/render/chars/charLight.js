@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { oneForAll } from './onePerson.js';
 
 // THE CHARACTER LIGHT: one light rig for the player and the people near him, so he always reads and they all belong to
 // the same place. MToon on its own takes what little light reaches a figure, so after dark a black hoodie went to a
@@ -108,6 +109,7 @@ export function patchCharLight(m, who) {
   // (what one model has and another hasn't made them different shaders: the same picture of nothing in its place)
   if (!m.normalMap) { m.normalMap = FLAT; m.normalScale?.set(0, 0); }
   if (!m.matcapTexture) m.matcapTexture = BLACK;
+  m.alphaToCoverage = m.alphaTest > 0 && !m.transparent; // (cut-out edges cover part of a pixel: onePerson.js)
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
     prev?.call(m, sh, r);
@@ -120,8 +122,9 @@ export function patchCharLight(m, who) {
     put('float shading = getShading( dotNL, shadow, material.shadingShift );', 'float shading = getShading( dotNL, shadow, material.shadingShift ); ckSh = max(ckSh, shading);');
     if (sh.fragmentShader.includes('DirectionalLight directionalLight;')) put('DirectionalLight directionalLight;', 'ckPt = reflectedLight.directDiffuse; ckSh = 0.0;\nDirectionalLight directionalLight;');
     put('col += rimMix * rim;', `col += rimMix * rim;\n${SHADE}`);
+    oneForAll(sh, m, r);
   };
-  m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : ''}|ck`;
+  m.customProgramCacheKey = () => `${(prevKey ? prevKey.call(m) : '').replaceAll('|tint', '')}|ck`;
   m.needsUpdate = true;
   return own.head;
 }
@@ -141,13 +144,18 @@ const lum = (c) => 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
 const hue = (out, c, k) => { const l = Math.max(1e-3, lum(c)); return out.setRGB(1 + (c.r / l - 1) * k, 1 + (c.g / l - 1) * k, 1 + (c.b / l - 1) * k); };
 const PLAYER = new THREE.Vector3(1, 1, 1), HEADS = new WeakMap();
 
+// put a whole character in this light → its heads' places. Before its shaders are made, or they are made twice
+export function lightUp(ch) {
+  const heads = [];
+  ch?.root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { const h = patchCharLight(m, PLAYER); if (h) heads.push(h); } });
+  return heads;
+}
+
 export function charLight(view, low, night = 0) {
   const ch = view.walk.ch, S = THREE.MathUtils.smoothstep;
   if (ch !== view.rimCh) {
     view.rimCh = ch;
-    const heads = [];
-    ch?.root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { const h = patchCharLight(m, PLAYER); if (h) heads.push(h); } });
-    if (ch) HEADS.set(ch, heads);
+    if (ch) HEADS.set(ch, lightUp(ch));
   }
   const on = S(low, 0.3, 0.7), st = (view.charSt ||= { key: new THREE.Vector4(0, 1, 0, 0), rim: new THREE.Vector4(0, 1, 0, 0), kc: new THREE.Color(1, 1, 1), rc: new THREE.Color(0, 0, 0), t: 0 });
   CK.uCkOn.value = on;
