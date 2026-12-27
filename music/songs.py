@@ -1,4 +1,4 @@
-"""THE SOUNDTRACK, written out by hand and played by synth.py. `python songs.py [name ...]` renders to public/audio/music.
+"""THE SOUNDTRACK, written out by hand and played by recorded.py. `python songs.py [name ...]` renders to public/audio/music.
 
 One tune runs through it, the Tidemark (TIDE below): a piano alone by the sea on the title, a full band at the shoreline,
 a music box above the Earth, and in a fight in the minor with the guitars up.
@@ -7,7 +7,7 @@ Writing: notes are 'B4/1.5' (pitch / beats), 'r/1' a rest, bars split with | onl
 Drums are sixteen steps a bar: X loud, x plain, o soft."""
 import json, os, re, subprocess, sys
 import numpy as np
-import synth as S
+import recorded as S
 from synth import SR, midi, amp, edge, chain, hp, lp, peak, fft_eq
 
 KIND = {'': (0, 4, 7), 'm': (0, 3, 7), '5': (0, 7, 12), '7': (0, 4, 7, 10), 'maj7': (0, 4, 7, 11), 'm7': (0, 3, 7, 10), 'maj9': (0, 4, 7, 11, 14), 'm9': (0, 3, 7, 10, 14),
@@ -195,9 +195,12 @@ def shore():
     beat_punk(s, 24, 16, 'big'); power(s, 24, B, '0:2 2:1.5 3.5:.5', 0.8, centre=43); bassline(s, 'bass', S.bass, 24, B, low, 0.85); s.mel('st', S.strings, 24, double(SWELL), 0.78); s.mel('lead', S.pluck, 24, double(SWELL), 0.8, legato=1.0, bright=0.8); held(s, 'ch', S.choir, 24, B, 0.5, 66); rolling(s, 'pn', 24, B, 0.62, soft=0)
     # a breath: piano and voices
     rolling(s, 'pn', 40, two(['Cmaj9', 'Dsus', 'Em9', 'G/B']), 0.42, soft=0.4); s.mel('pn', S.piano, 40, 'E5/3 D5/1 B4/4 | A4/3 B4/1 D5/4 | G5/3 F#5/1 D5/4 | B4/4 D5/2 F#5/2', 0.6, soft=0.2); held(s, 'ch', S.choir, 40, ['Cmaj9', 'Dsus', 'Em9', 'G/B'], 0.4, 65, bars=2, vowel='oo'); s.drums('dr', 46, 2, lotom='o.o.o.o.o.o.x.x.x.x.x.x.X.X.XXXX')
-    # last chorus, a tone up
-    beat_punk(s, 48, 16, 'big'); power(s, 48, B, '0:1 1:1 2:1.5 3.5:.5', 0.9, up=2, centre=43); bassline(s, 'bass', S.bass, 48, B, low, 0.9, up=2); s.mel('st', S.strings, 48, double(SWELL), 0.85, up=2); s.mel('lead', S.pluck, 48, double(SWELL), 0.85, up=2, bright=0.8); held(s, 'ch', S.choir, 48, B, 0.55, 68, up=2); rolling(s, 'pn', 48, B, 0.7, up=2, soft=0); s.drums('cym', 48, 16, crash='x...............................')
-    held(s, 'st', S.strings, 64, ['Em'], 0.5, 62, up=2, bars=2); s.mel('pn', S.piano, 64, 'C#5/2 E5/2 G#5/3 F#5/1 | A4/8', 0.5, soft=0.4); s.drums('cym', 64, 1, crash='X...............')
+    # last chorus, a tone up: once round with the band, then the guitars leave and it winds down with the piano and the strings
+    A8, Z8 = B[:8], B[8:]; beat_punk(s, 48, 8, 'big', fill=False); power(s, 48, A8, '0:2 2:1.5 3.5:.5', 0.7, up=2, centre=43); bassline(s, 'bass', S.bass, 48, A8, low, 0.8, up=2); s.mel('lead', S.pluck, 48, double(SWELL[:4]), 0.65, up=2, bright=0.8)
+    s.mel('st', S.strings, 48, double(SWELL[:4]), 0.75, up=2); held(s, 'ch', S.choir, 48, A8, 0.45, 68, up=2); rolling(s, 'pn', 48, A8, 0.6, up=2, soft=0)
+    s.drums('dr', 56, 4, vel=0.6, kick='X.......x.......', snare='........x.......'); s.drums('cym', 56, 4, vel=0.5, hat='x...x...x...x...'); bassline(s, 'bass', S.bass, 56, Z8, '0:3.5:0', 0.45, up=2); jangle(s, 'ac', 56, Z8[:4], 0.4, up=2)
+    s.mel('st', S.strings, 56, double(SWELL[4:]), 0.5, up=2); held(s, 'ch', S.choir, 56, Z8, 0.3, 66, up=2); rolling(s, 'pn', 56, Z8[:4], 0.46, up=2, soft=0.3); rolling(s, 'pn', 60, Z8[4:], 0.36, up=2, soft=0.5)
+    held(s, 'st', S.strings, 64, ['Em'], 0.25, 62, up=2, bars=2); s.mel('pn', S.piano, 64, 'C#5/2 E5/2 G#5/3 F#5/1 | A4/8', 0.36, soft=0.6)
     return s.render(-14)
 
 

@@ -5,13 +5,30 @@ Blender will do) and ffmpeg.
 
 | File | What |
 |---|---|
-| `synth.py` | The instruments: piano, strings, choir, saxophone, guitars and their amps, basses, drums, the room |
+| `recorded.py` | The instruments: recordings of a real piano, violins, cellos, guitars, bass, saxophone and drums |
+| `synth.py` | The guitar amps, the room, the shaker, tambourine and handclaps; and older instruments modelled in code, no longer used in the songs |
 | `songs.py` | The songs, as notes and chords. `python songs.py tide loud` renders those two; no names, all of them |
-| `check.py` | Is every instrument in tune and clean? |
+| `check.py` | Is every modelled instrument in tune and clean? |
 | `listen.py` | A finished song in numbers: its balance, its shape, its width |
 
+## The recordings
+
+They are not in this repository (about 2 GB). All are CC0 1.0. Clone them into one folder under these names, and set
+`INSTRUMENTS` to that folder:
+
+| Folder | From | What is used |
+|---|---|---|
+| `orchestra` | https://github.com/sgossner/VSCO-2-CE | Upright Piano, Violin Section, Cello Section |
+| `guitars` | https://github.com/sfzinstruments/karoryfer.black-and-green-guitars | The electric guitars |
+| `bass` | https://github.com/sfzinstruments/karoryfer.growlybass | The bass |
+| `sax` | https://github.com/sfzinstruments/karoryfer.weresax | The alto saxophone |
+| `drums` | https://github.com/sfzinstruments/karoryfer.big-rusty-drums | The drum kit |
+
+On Windows clone with `-c core.autocrlf=false` and put `* -text` in `.git/info/attributes`, then check the files out again:
+otherwise Git rewrites bytes inside the recordings and some will not open.
+
 One tune runs through the game, the Tidemark (`TIDE` and `SWELL` in `songs.py`): alone on a piano on the title screen,
-with a full band in *Someday Shoreline*, on a music box in *Above the Blue*, and in the minor in the fight's *Break Formation*.
+with a full band in *Someday Shoreline*, very slowly in *Above the Blue*, and in the minor in the fight's *Break Formation*.
 
 In the game: `src/audio/audio.js` makes the sound effects live, `score.js` picks the soundtrack, `radio.js` is the car radio, and
 `songs.js` lists the songs. After changing a song's length, change it there too.

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.39.3] - 2026-12-27
+
+### Changed
+
+- The songs on the title screen and the radio are recorded again with real instruments: piano, violins, cellos, electric guitars, bass, saxophone and drums, in place of ones modelled in code. *Someday Shoreline* now winds down at the end.
+
 ## [0.39.2] - 2026-12-27
 
 ### Changed
@@ -1289,7 +1295,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.3...HEAD
+[0.39.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.2...v0.39.3
 [0.39.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.1...v0.39.2
 [0.39.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.1...v0.39.0
