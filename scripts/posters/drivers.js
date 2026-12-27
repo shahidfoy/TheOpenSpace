@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { loadModel } from '/src/render/chars/vrmChar.js';
 
-const FILES = ['emo', 'rachael', 'outfits/remi_hoodie', 'ao', 'clara', 'm9', 'akane', 'himari', 'nemesia', 'tsunoko', 'jiangshi', 'tbb', 'actor5', 'actor3', 'crowd/yesterday', 'crowd/blue', 'crowd/shamu', 'crowd/distil', 'crowd/kalgang', 'crowd/haku'];
+const FILES = ['emo', 'rachael', 'outfits/remi_hoodie', 'toma', 'sena', 'ao', 'clara', 'm9', 'akane', 'himari', 'nemesia', 'tsunoko', 'jiangshi', 'tbb', 'actor5', 'actor3', 'crowd/yesterday', 'crowd/blue', 'crowd/shamu', 'crowd/distil', 'crowd/kalgang', 'crowd/haku'];
 const POSE = {
   spine: [0.04, 0, 0], neck: [0.04, 0, 0], leftUpperLeg: [1.45, 0, -0.12], rightUpperLeg: [1.45, 0, 0.12], leftLowerLeg: [-1.1, 0, 0], rightLowerLeg: [-1.1, 0, 0],
   leftUpperArm: [0, -1.05, 0.5], rightUpperArm: [0, 1.05, -0.5], leftLowerArm: [0, -0.55, 0], rightLowerArm: [0, 0.55, 0],
@@ -14,7 +14,7 @@ const POSE = {
 const C = 128, SS = 4;
 const R = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 R.setPixelRatio(1); R.setSize(C * SS, C * SS, false); R.setClearColor(0, 0);
-const out = document.createElement('canvas'); out.width = C * 10; out.height = C * 10; document.body.append(out);
+const out = document.createElement('canvas'); out.width = C * 10; out.height = C * Math.ceil(FILES.length / 2); document.body.append(out);
 const g = out.getContext('2d'); g.imageSmoothingQuality = 'high';
 for (const [n, f] of FILES.entries()) {
   const got = await loadModel(f + '.vrm'), vrm = got.vrm || got, S = new THREE.Scene(), H = vrm.humanoid, z = vrm.meta?.metaVersion === '1' ? -1 : 1; // (the newer files face the other way: they bend the other way too)

@@ -29,8 +29,8 @@ export const CK = {
 export const INK_K = { value: 0.2 };
 
 // what a material is, by VRoid's names: 1 face, 2 other skin, 3 hair, 4 cloth (and anything unnamed), 5 iris and white of the
-// eye, 6 lines and mouth, 7 the glint in the eye
-const kindOf = (n) => /EyeHighlight/i.test(n) ? 7 : /Eyeline|Eyelash|Brow|Mouth/i.test(n) ? 6 : /_EYE|EyeIris|EyeWhite/i.test(n) ? 5
+// eye, 6 lines and mouth, 7 the glint in the eye, 8 lacquer (a mask), which mirrors the street
+const kindOf = (n) => /_LACQ/i.test(n) ? 8 : /EyeHighlight/i.test(n) ? 7 : /Eyeline|Eyelash|Brow|Mouth/i.test(n) ? 6 : /_EYE|EyeIris|EyeWhite/i.test(n) ? 5
   : /Face_\d+_SKIN/i.test(n) ? 1 : /_SKIN|hada/i.test(n) ? 2 : /_HAIR|hair/i.test(n) ? 3 : 4;
 
 const DECL = /* glsl */ `
@@ -52,7 +52,7 @@ const SHADE = /* glsl */ `
   if (uCkOn > 0.0) {
     vec3 A = diffuseColor.rgb, V = normalize(vViewPosition), up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, own;
     float who = mix(uCkWho.x, uCkWho.y, smoothstep(5.0, 40.0, length(vViewPosition)));
-    if (uCkKind >= 5) {
+    if (uCkKind >= 5 && uCkKind < 8) {
       // the eyes and the lines of the face are drawn flat, and the glint is always there: it is what makes a face look back at you
       own = A * uCkKey * (uCkKind == 7 ? 1.25 : uCkKind == 5 ? 1.06 : 0.9);
     } else {
@@ -71,7 +71,7 @@ const SHADE = /* glsl */ `
       float nk = dot(ckN, K);
       // (cloth and hair: well round to the front, so the folds of a sleeve break into light and shade)
       vec3 shd = uCkKind <= 2 ? uCkSkin : uCkShade;
-      vec2 edge = uCkKind == 1 ? vec2(0.06, 0.3) : uCkKind == 2 ? vec2(0.12, 0.34) : vec2(0.4, 0.53);
+      vec2 edge = uCkKind == 1 ? vec2(0.06, 0.3) : uCkKind == 8 ? vec2(0.0, 0.6) : uCkKind == 2 ? vec2(0.12, 0.34) : vec2(0.4, 0.53);
       float form = smoothstep(edge.x, edge.y, nk);
       float sunlit = smoothstep(0.3, 0.7, ckSh) * uCkSun;
       float t = max(sunlit, form * uCkForm);
@@ -90,6 +90,18 @@ const SHADE = /* glsl */ `
       float fr = 1.0 - clamp(dot(normal, V), 0.0, 1.0);
       float rimK = smoothstep(0.22, 0.42, fr * fr * fr * fr) * smoothstep(0.05, 0.55, dot(normal, R)) * smoothstep(-0.25, 0.45, dot(normal, up));
       own += rimK * uCkWho.z * uCkRim * (A * 1.2 + 0.3 * step(0.9, uCkWho.z));
+      if (uCkKind == 8) {
+        // lacquer: a street drawn from where he looks (sky over, ground under, lit windows between), so that it slides over
+        // the mask as he turns; then the light itself as one hard-edged spot with a soft one round it
+        vec3 r = reflect(-V, normal), w = (vec4(r, 0.0) * viewMatrix).xyz;
+        // (few and broad: a mask is small, and fine windows turn to grain on it)
+        float az = atan(w.z, w.x) * 1.2732, bay = abs(fract(az) - 0.5), tall = 0.3 + 0.2 * sin(floor(az) * 2.4);
+        float town = smoothstep(tall + 0.08, tall - 0.08, w.y) * smoothstep(-0.2, -0.08, w.y), win = town * smoothstep(0.24, 0.16, bay);
+        vec3 env = mix(uCkShade * 0.35, uCkKey * vec3(0.84, 0.94, 1.1), smoothstep(-0.15, 0.55, w.y));
+        env = mix(env, uCkShade * 0.4, town * 0.7) + win * (uCkRim * 1.1 + uCkKey * 0.7);
+        float f1 = 1.0 - clamp(dot(normal, V), 0.0, 1.0), mirror = 0.15 + 0.55 * f1 * f1, hot = dot(r, K);
+        own = own * (1.0 - mirror) + env * mirror + uCkKey * (0.7 * smoothstep(0.95, 0.968, hot) + 0.12 * smoothstep(0.7, 0.97, hot));
+      }
     }
     col = mix(col, own * who, uCkOn);
   }
@@ -97,7 +109,7 @@ const SHADE = /* glsl */ `
 // ONE SHADER FOR ALL THE PARTS OF ALL THE PEOPLE. What a part is was built into its shader, and with it what pictures its
 // model happens to have: twenty-five of them, each a second or two of the graphics driver's time, and the last of them came
 // when a new face walked into the street
-const KIND = Array.from({ length: 8 }, (_, value) => ({ value }));
+const KIND = Array.from({ length: 9 }, (_, value) => ({ value }));
 const dot = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); t.needsUpdate = true; return t; };
 const FLAT = dot(128, 128, 255), BLACK = dot(0, 0, 0);
 BLACK.colorSpace = THREE.SRGBColorSpace; // (as theirs are)

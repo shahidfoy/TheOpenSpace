@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-27
+
+### Added
+
+- Two new characters to play as, made for this game: Toma, the Stray Wolf, with a worn machine arm, and Sena, the Shrine
+  Fox, with a machine leg and three fox tails. Pick them in the wardrobe. They fight with the sword and pistol like
+  everyone else for now; their own classes come later.
+
+### Fixed
+
+- People walking in the street could stop the game with an error when one of them had just turned round.
+
 ## [0.33.0] - 2026-12-27
 
 ### Changed
@@ -1150,7 +1162,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.1...v0.33.0
 [0.32.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.31.0...v0.32.0

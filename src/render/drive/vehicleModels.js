@@ -678,7 +678,7 @@ export function updateCarEnv(renderer, U, now) {
 // WHO IS DRIVING. The people of public/cars/drivers.webp, in its order (two to a row): the ones you can play, then the
 // crowd's. rig.setDriver(id) puts one at the wheel (one who isn't there: Kuro), rig.setDriver(null) empties the seat.
 // Traffic is driven by the grown-ups among them (from tbb on), never by someone you might be playing with.
-const DRIVERS = ['emo', 'rachael', 'remi', 'ao', 'clara', 'm9', 'akane', 'himari', 'nemesia', 'tsunoko', 'jiangshi', 'tbb', 'actor5', 'actor3', 'yesterday', 'blue', 'shamu', 'distil', 'kalgang', 'haku'], PASSERBY = 11;
+const DRIVERS = ['emo', 'rachael', 'remi', 'toma', 'sena', 'ao', 'clara', 'm9', 'akane', 'himari', 'nemesia', 'tsunoko', 'jiangshi', 'tbb', 'actor5', 'actor3', 'yesterday', 'blue', 'shamu', 'distil', 'kalgang', 'haku'], PASSERBY = 13;
 let sheet = null, sitGeo = null;
 function driverSheet() {
   sheet ||= new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}cars/drivers.webp`, (t) => setDriverSheet(t), undefined, () => {});
