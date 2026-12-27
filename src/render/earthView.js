@@ -1290,6 +1290,14 @@ export class EarthView {
     const dn = this.osm?.plateau?.below(x, z, y);
     return dn ? { lo: dn.y, hi: dn.roof ?? Infinity } : { lo: this.groundAtXZ(x, z), hi: Infinity };
   }
+  // is there a deck over (x, z) too low for a car on the street there, at height y, to pass under? (on a deck itself: no;
+  // where two of them run into each other you go over the seam as ever)
+  tooLow(x, z, y) {
+    if (y > this.groundAtXZ(x, z) + 0.9) return false;
+    const P = this.osm?.plateau;
+    if (P?.insideSurvey(x, z)) { const d = P.expressAt(x, z, 0); return d != null && d > y + 0.62 && d < y + 1.6 && P.below(x, z, y) == null; }
+    return !!this.osm?.lowDeck(x, z, y);
+  }
   // where feet and tyres rest at (x, z): the road / pavement drawn there, else the terrain. hint: the current height
   // of whatever is standing (picks the level under a bridge or on it); without one, the level nearest the estimate.
   standAtXZ(x, z, hint) {

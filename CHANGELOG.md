@@ -24,6 +24,19 @@ All notable changes to this project are documented here. The format follows
 
 - A sword move begun on a wall no longer stops the game when it takes you off that wall.
 
+## [0.41.3] - 2026-12-27
+
+### Changed
+
+- Highways run evenly in every city: a raised deck follows one smooth line instead of every hump of the ground under it, lies
+  flat from side to side, and its ramps start down in time.
+
+### Fixed
+
+- A car driven in under Shibuya's expressway no longer comes up through it on to the deck: the viaduct ends in a wall where it
+  comes down, and a ramp too low to pass under stops you everywhere.
+- The gap across the road where Shibuya's expressway meets the rest of Tokyo's is closed, at both ends.
+
 ## [0.41.2] - 2026-12-27
 
 ### Changed
@@ -1375,7 +1388,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.3...HEAD
+[0.41.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.2...v0.41.3
 [0.41.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.1...v0.41.2
 [0.41.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.40.2...v0.41.0

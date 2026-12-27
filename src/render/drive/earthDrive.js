@@ -245,6 +245,16 @@ export class Car {
     }
     else if (grounded && this.pos.y - g2 < 0.6 && v * v < 900) this.pos.y = g2; // stick to the road unless really flying
     this.inThrottle = I.throttle; this.inSteer = I.steer;
+    // a deck ahead too low to go under: you stop at its edge
+    if (env.low && !this.air) {
+      const d = Math.sign(this.vel.x * fx + this.vel.z * fz), a = d * this.len * 0.46;
+      if (d && [-0.4, 0, 0.4].some((b) => env.low(this.pos.x + fx * a + rx * b * this.wid, this.pos.z + fz * a + rz * b * this.wid, this.pos.y))) {
+        const hit = Math.hypot(this.vel.x, this.vel.z);
+        this.pos.x -= this.vel.x * dt; this.pos.z -= this.vel.z * dt;
+        this.vel.x *= -0.2; this.vel.z *= -0.2;
+        if (hit > 7) { haptic(hit > 18 ? 'heavy' : 'medium'); this.crash = Math.min(1, hit / 25); this.impact = hit; this.health = Math.max(0, this.health - (hit - 5) / 55); audio.hit(Math.min(1, hit / 22)); }
+      }
+    }
     this.collide(env.cols);
     this.sync();
     this.animate(dt);
@@ -921,7 +931,7 @@ export class EarthDrive {
     if (this.colT <= 0) { this.view.osm.collidersNear(c.pos.x, c.pos.z, 120, this.cols); this.view.osm.postsNear(c.pos.x, c.pos.z, 60, this.cols); this.colT = 0.2; }
     // the surface at the level the car is on: up on a bridge deck it stays on the deck, under it on the street
     const ground = (x, z) => this.view.standAtXZ(x, z, c.pos.y);
-    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols, water: this.view.water });
+    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols, water: this.view.water, low: (x, z, y) => this.view.tooLow(x, z, y) });
     this.waterFx(dtReal, c);
     // a car that went into deep water: once it's filling, out you get, swimming
     if (c.flood != null && c.flood > 1.6 && !this.bailed) {

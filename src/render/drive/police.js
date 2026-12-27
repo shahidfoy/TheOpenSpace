@@ -163,7 +163,7 @@ export class Police {
       else c.ai.stuckT = 0;
       // the surface under each wheel at the level the car is on (a bridge deck, or the street under it)
       const ground = (a, b) => this.view.standAtXZ(a, b, c.pos.y);
-      c.update(Math.min(dt, 0.05), I, { ground, cols: this.cols });
+      c.update(Math.min(dt, 0.05), I, { ground, cols: this.cols, low: (x, z, y) => this.view.tooLow(x, z, y) });
       if (player.car) this.ram(player.car, c);
       for (const o of this.cops) if (o !== c) this.ram(c, o, true);
       for (const t of life.cars) if (t.live && Math.abs(t.pos.x - c.pos.x) < 8 && Math.abs(t.pos.z - c.pos.z) < 8) life.bump(c, t, true);
