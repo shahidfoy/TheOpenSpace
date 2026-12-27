@@ -170,6 +170,8 @@ export class EarthWalk {
 
   stop() {
     this.active = false;
+    if (this.view.fight) this.view.fight.breathK = 1;
+    this.sword?.arts?.stop();
     this.lower();
     if (this.sword && this.ctrl) this.sword.update(0, null, this.ctrl, [], false); // sheathe
     if (this.ch) this.ch.root.visible = false;
@@ -250,6 +252,7 @@ export class EarthWalk {
       pdt = S.update(pdt, { ...I, rage: 0 }, P, fight ? fight.targets(P, rifle ? 130 : 30) : [], true);
       this.fx.update(dt);
     }
+    if (fight) fight.breathK = S?.arts?.calm ?? 1; // (you move at your own pace while the street slows)
     if (S?.stance) S.stance.P = P;
     // locked on: the camera swings round behind you to hold the target
     if (I.lookX || I.lookY) this.lookT = 0; else this.lookT = (this.lookT || 0) + dt;
@@ -404,7 +407,7 @@ export class EarthWalk {
     camera.lookAt(aim);
     // a slightly longer lens than the flight camera's (a portrait screen keeps the wide one)
     // (a heavy blow punches the lens in for a moment, in real time so it plays through the hit-stop)
-    const rdt = this.view.fight ? dt / Math.max(0.03, this.view.fight.timeScale()) : dt;
+    const rdt = this.view.fight ? dt / Math.max(0.03, this.view.fight.beat()) : dt;
     this.punch = Math.max(0, (this.punch || 0) - rdt * 4);
     const fov = mix(mix(camera.aspect < 1 ? 62 : 55, A.on?.fov ?? 55, ak) - this.punch * 6, this.gunView?.fov(kit) ?? 55, ads);
     if (ak > 0 || ads > 0) { camera.fov = fov; camera.updateProjectionMatrix(); }

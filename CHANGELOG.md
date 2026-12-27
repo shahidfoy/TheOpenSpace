@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-27
+
+### Added
+
+- The Sniper's own awakening, Hold Breath: through the scope the whole street slows down except you, and a weak point lights up
+  on everyone in sight. Hitting one does double damage, gives you breath back and has the next round in sooner. It ends when you
+  walk, miss, are hit or run out of breath, and the breath comes back by itself.
+- The Sniper's own ultimate, Clear The Line: sweep the crosshair over up to six foes to mark them, then fire, and a gun in orbit
+  hits each of them once. Dash or block calls it off, and that costs nothing.
+- The training sim's ability tutorial teaches both.
+
 ## [0.35.0] - 2026-12-27
 
 ### Added
@@ -1181,7 +1192,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.32.1...v0.33.0

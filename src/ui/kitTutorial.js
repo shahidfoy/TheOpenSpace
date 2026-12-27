@@ -33,7 +33,10 @@ const SNIPER = {
   dashSword: ['DASH · SCYTHE', 'Two charges. With the scythe out the dash ends in a cut that slows whatever it passes.', '<kbd>R</kbd> to the scythe · <kbd>E</kbd> dash', '<kbd>SWAP</kbd> to the scythe · <kbd>DASH</kbd>', 'Dash through a target with the scythe'],
   dashGun: ['LEAP BACK · RIFLE', 'With the rifle out the dash is a leap away from what is in front of you, and ends in a shot that slows and wounds it.', '<kbd>R</kbd> to the rifle · <kbd>E</kbd> leap', '<kbd>SWAP</kbd> to the rifle · <kbd>DASH</kbd>', 'Leap back with the rifle out'],
   block: ['BLOCK', 'Block with the scythe\'s shaft. It takes most of a blow from the front, and every blow it takes brings your dash back sooner.', 'Hold <kbd>F</kbd> (or <kbd>right-click</kbd> with the scythe out)', 'Hold <kbd>BLOCK</kbd> with the scythe out'],
-  whirlCut: ['AWAKENING', 'A scythe stance. Every hit fills the meter and speeds your cuts up, until the chain becomes a whirlwind; hits steal life. Drawing the rifle drops the stance.'],
+  whirlCut: ['HOLD BREATH', 'Look through the scope and everything slows down but you. A weak point lights up on each target: hit it for double damage, and it gives you breath back. Walking, missing or being hit ends it.',
+    '<kbd>K</kbd> or <kbd>C</kbd> to hold it · <kbd>right-click</kbd> scope · <kbd>click</kbd> fire', '<kbd>AWAKEN</kbd> · <kbd>SCOPE</kbd> · <kbd>ATTACK</kbd>', 'Hit two weak points', 'weakHit', 2],
+  ult: ['CLEAR THE LINE', 'The ultimate, charged by dealing damage. Sweep the crosshair over up to six targets to mark them, then confirm: a gun in orbit fires once at each. Dash or block calls it off, and costs nothing.',
+    '<kbd>Q</kbd> to mark · <kbd>click</kbd> or <kbd>Q</kbd> to fire', '<kbd>ULT</kbd> to mark · <kbd>ATTACK</kbd> to fire', 'Mark a target and fire'],
 };
 const stepsOf = (kit) => (kit?.cls?.id !== 'sniper' ? STEPS : STEPS.map((s) => { const o = SNIPER[s[5]]; return o ? s.map((x, i) => o[i] ?? x) : s; }));
 
@@ -77,6 +80,7 @@ export class KitTutorial {
       this.base = { ...kit.used };
       // each step starts with what it needs in hand
       if (key === 'ult') kit.ult = 1;
+      if (key === 'weakHit') kit.meter = 1;
       if (key.startsWith('dash')) { kit.dashes = KIT.dashN; kit.dashCd = 0; }
     }
     const n = Math.min(need, (kit.used[key] || 0) - (this.base[key] || 0));

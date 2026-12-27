@@ -70,8 +70,9 @@ Two classes, in `src/render/chars/classes.js`: the **Duelist** (sword and pistol
 and rifle, the plan's Spotter). Any character can be either; Sena starts as a Sniper. The class is picked in three places and
 nowhere else: the wardrobe on Eden, the street's menu and the start menu.
 
-Two things differ from the plan below. The Sniper's close weapon is a **scythe** of its own, not a spear that folds out of the
-rifle. And both classes share the awakening and the ultimate for now: the Spotter's own, and its marks and pins, are still to come.
+Hold Breath and Clear The Line work as planned below (`src/render/chars/sniperArts.js`). Two things differ. The Sniper's close
+weapon is a **scythe** of its own, not a spear that folds out of the rifle. And its dash shot slows and wounds; the pin, and the
+way classes set each other up, are still to come.
 
 ## How a class is built
 

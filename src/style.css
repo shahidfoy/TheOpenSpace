@@ -802,6 +802,8 @@ b, strong { font-weight: 600; }
 .scope-view[hidden] { display: none; }
 .scope-view svg { width: 88vmin; height: 88vmin; fill: none; stroke: rgba(10,8,12,0.85); stroke-width: 0.45; overflow: visible; }
 .scope-view .st { stroke: #ff4fa8; stroke-width: 0.9; stroke-dasharray: calc(var(--steady, 0) * 100) 100; transform: rotate(-90deg); }
+.scope-view .br { display: none; stroke: #ffe27a; stroke-width: 1.1; stroke-dasharray: calc(var(--breath, 0) * 100) 100; transform: rotate(-90deg); } .scope-view.breath .br { display: block; }
+.scope-view::after { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 0.25s; background: radial-gradient(circle 44vmin at 50% 50%, transparent 55%, rgba(255,79,168,0.26) 90%, transparent 97%); } .scope-view.breath::after { opacity: 1; }
 .scope-view .dot { fill: #ff4fa8; stroke: none; } .scope-view.on .dot { fill: #ff3a2a; } .scope-view.full .st { stroke: #fff; stroke-width: 1.3; }
 .crosshair.scoped i, .crosshair.scoped b { display: none; } .crosshair.scoped em { left: 28vmin; top: 28vmin; font-size: 14px; }
 /* crosshair: over a target, hit marker, shell count */

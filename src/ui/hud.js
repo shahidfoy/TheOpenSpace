@@ -754,11 +754,11 @@ export class Hud {
     }
     const covered = e.loading || this.panel || photo.active || document.body.classList.contains('title-on') || this.$('overlay').classList.contains('show');
     if (this.placeNow && !covered && !info.ride && !(this.seenPlaces ||= new Set()).has(this.placeNow.name)) { this.seenPlaces.add(this.placeNow.name); this.arrive(this.placeNow, info); }
-    // health, weapon and squad: in a fight, for four seconds after they change, and while you are badly hurt
+    // health, weapon and squad: in a fight, while a sniper marks foes or holds their breath, for four seconds after they change, and while you are badly hurt
     const F = info.fight, W = e.walk, kit = W.active ? W.sword?.kit : null;
     const sig = `${F ? Math.round(F.hp * 20) : 20}|${kit?.weapon}|${W.cur}`;
     if (sig !== this.vitSig) { if (this.vitSig) this.vitT = now; this.vitSig = sig; }
-    const vit = !!F && (F.fighting || F.hp < 0.3) || now - (this.vitT || -1e9) < 4000;
+    const vit = !!F && (F.fighting || F.hp < 0.3) || !!(kit?.breathes && (kit.aiming || kit.stance)) || now - (this.vitT || -1e9) < 4000;
     if (vit !== this.vit) { this.vit = vit; document.body.classList.toggle('vitals', vit); }
     this.kitOn = vit ? kit : null;
     this.streetEdges(e);
