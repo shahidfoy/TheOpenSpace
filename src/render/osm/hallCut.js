@@ -96,7 +96,7 @@ export function* cutHalls(g, b, base, halls, mats) {
   const A = Object.entries(cells[0].geometry.attributes).sort(([k]) => (k === 'position' ? -1 : 1)), size = A.reduce((n, [, a]) => n + a.itemSize, 0);
   const P = A[0][1].array, fac = cells[0].geometry.attributes.aFac;
   const corner = (v) => { const o = new Array(size); let n = 0; for (const [, a] of A) for (let k = 0; k < a.itemSize; k++) o[n++] = a.array[v * a.itemSize + k]; return o; };
-  const kept = [], bin = () => ({ p: [], n: [], i: [] }), ceil = bin(), side = bin(), road = bin(), trim = bin(), light = bin(), joint = bin();
+  const kept = [], bin = () => ({ p: [], n: [], i: [], u: [] }), ceil = bin(), side = bin(), road = bin(), trim = bin(), light = bin(), joint = bin();
   // (a road's concrete is seen from both sides: turned to its own light, or its walls were lit from behind and came out black)
   const face = (M, poly, n) => { const s = M.p.length / 3, [p, q, r] = poly; if (M === road || M === trim || M === joint) { const a = q.map((v, k) => v - p[k]), c = r.map((v, k) => v - p[k]); if ((a[1] * c[2] - a[2] * c[1]) * n[0] + (a[2] * c[0] - a[0] * c[2]) * n[1] + (a[0] * c[1] - a[1] * c[0]) * n[2] < 0) poly = [...poly].reverse(); } for (const v of poly) { M.p.push(v[0], v[1], v[2]); M.n.push(...n); } for (let k = 1; k + 1 < poly.length; k++) M.i.push(s, s + k, s + k + 1); };
   let work = 0;
@@ -153,6 +153,8 @@ export function* cutHalls(g, b, base, halls, mats) {
   const under = (x, z, y, not) => { let m = Infinity; for (const n of near(x - 0.01, x + 0.01, z - 0.01, z + 0.01)) { const q = B[n], d = q.y(x, z) - y; if (q.hi !== not && halls[q.hi].road && d >= 1.5 && d < TOP + 1 && q.side.every((p) => val(p, [x, 0, z]) > -0.05)) m = Math.min(m, Math.max(0.3, d - 1.1)); } return m; };
   // (and how far down: only as deep as its own deck, where it passes over another road's lanes)
   const foot = (x, z, y, not) => { for (const n of near(x - 0.01, x + 0.01, z - 0.01, z + 0.01)) { const q = B[n], d = y - q.y(x, z); if (q.hi !== not && halls[q.hi].road && d >= 1.5 && d < TOP + 3 && q.side.every((p) => val(p, [x, 0, z]) > -0.05)) return Math.min(DOWN, 0.7); } return DOWN; };
+  // (a side wall's own coordinates: metres along the hall, and up from the platform; 50 less beside the open track, which has no posters)
+  const along = halls.map((H) => { let s = 0; return H.P.map((p, i) => (s += i ? Math.hypot(p.x - H.P[i - 1].x, p.z - H.P[i - 1].z) : 0)); });
   const list = [...bids], open = new Map(), done = []; // (open: a road's cut through a building too low to roof it: [e, f, their heights, normal, how high the building stands over it] ... down each side)
   for (const q of B) {
     yield;
@@ -171,7 +173,9 @@ export function* cutHalls(g, b, base, halls, mats) {
         const deep = H.road ? Math.min(...[k / n, (k + 0.5) / n, (k + 1) / n].map((u) => { const p = at(u); return foot(p[0], p[1], h, q.hi); })) : DOWN;
         const e = at(k / n), f = at((k + 1) / n), he = q.y(...e), hf = q.y(...f); // (along a stair, sloping with it)
         if (H.road && top < h + TOP + 0.4) { const kk = q.hi + ',' + s + (room < TOP ? 'u' : ''), r = open.get(kk), g = [e, f, he, hf, na[0] * s, na[1] * s, top - h, room, deep]; if (r && Math.hypot(r[r.length - 1][1][0] - e[0], r[r.length - 1][1][1] - e[1]) < 0.3) r.push(g); else { const r2 = [g]; open.set(kk, r2); done.push(r2); } continue; }
-        face(H.road ? road : side, [[e[0], he - deep, e[1]], [f[0], hf - deep, f[1]], [f[0], Math.min(top, hf + Math.min(TOP, room)), f[1]], [e[0], Math.min(top, he + Math.min(TOP, room)), e[1]]], [-na[0] * s, 0, -na[1] * s]);
+        const ye = Math.min(top, he + Math.min(TOP, room)), yf = Math.min(top, hf + Math.min(TOP, room));
+        face(H.road ? road : side, [[e[0], he - deep, e[1]], [f[0], hf - deep, f[1]], [f[0], yf, f[1]], [e[0], ye, e[1]]], [-na[0] * s, 0, -na[1] * s]);
+        if (!H.road) { const A = along[q.hi], se = A[q.i] + (A[q.i + 1] - A[q.i]) * (k / n), sf = A[q.i] + (A[q.i + 1] - A[q.i]) * ((k + 1) / n), z0 = H.plat ? 0 : -50; side.u.push(se, z0 - deep, sf, z0 - deep, sf, z0 + yf - hf, se, z0 + ye - he); }
       }
     }
   }
@@ -253,7 +257,7 @@ export function* cutHalls(g, b, base, halls, mats) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(M.p, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(M.n, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((M.p.length / 3) * 2), 2));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(M.u.length ? M.u : new Float32Array((M.p.length / 3) * 2), 2));
     geo.setIndex(M.i);
     add(geo, mat);
   }

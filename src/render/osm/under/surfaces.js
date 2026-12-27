@@ -75,7 +75,7 @@ export function surfaceMaterial(mobile) {
   const m = new THREE.MeshBasicMaterial({ vertexColors: true });
   const blank = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType); blank.needsUpdate = true;
   m.userData.u = { uField: { value: blank }, uWin: { value: new THREE.Vector4(0, 0, 1, 0) }, uMe: { value: new THREE.Vector3(0, -1e4, 0) }, ...SHARED };
-  SHARED.uAds.value ||= posters();
+  posterSheet();
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, m.userData.u);
     sh.vertexShader = `attribute vec4 aSt; attribute vec4 aBox; attribute vec2 aDir;\nvarying vec3 vL; varying vec3 vNl; varying vec4 vSt; varying vec4 vBx; varying vec2 vDr; varying vec3 vCam;\n${sh.vertexShader}`
@@ -142,6 +142,7 @@ export class Kit {
 export const ADS = 8;
 export const adUV = (i) => { const x = (i % 4) / 4, y = Math.floor(i / 4) / 2; return [x + 0.004, 1 - y - 0.492, x + 0.246, 1 - y - 0.008]; };
 export const AD_GLOW = [[0.75, 0.2, 0.28], [0.12, 0.42, 0.62], [0.8, 0.62, 0.2], [0.3, 0.58, 0.32], [0.38, 0.22, 0.6], [0.72, 0.68, 0.6], [0.08, 0.14, 0.34], [0.8, 0.36, 0.14]];
+export const posterSheet = () => (SHARED.uAds.value ||= posters());
 function posters() {
   const c = document.createElement('canvas'); c.width = 1536; c.height = 1024; const g = c.getContext('2d'), jp = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', en = '"Segoe UI", "Helvetica Neue", sans-serif';
   const A = [['#ff5a6e', '#ffd0a8', '海辺の町へ', 'TIDEMARK', 'NEW ALBUM'], ['#0d6f9e', '#9fe0ef', '夏の水', 'MIZUIRO', 'SPARKLING WATER'], ['#f3b62c', '#fff0b8', '焼きたて', 'KOMUGI', 'BAKERY & COFFEE'], ['#2f9158', '#cdeec0', '週末は山へ', 'TAKAO LINE', '55 MIN FROM TOKYO'],

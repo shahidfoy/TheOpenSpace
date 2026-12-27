@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-27
+
+### Added
+
+- Walls beside the tracks, where a station stands inside a building, are finished: glazed tile that mirrors the lamps, a blue
+  band and lit posters along the platforms, and panels further on. They were blank.
+- A raised platform with no room for a stair of its own now has steps down at its end and a crossing over the tracks to a
+  platform that has one, as at Nakatsu, Namba, Kujō and Shigino in Osaka. There was no way off them.
+
 ## [0.38.1] - 2026-12-27
 
 ### Fixed
@@ -1263,7 +1272,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.1...v0.39.0
 [0.38.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.38.0...v0.38.1
 [0.38.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.3...v0.38.0
 [0.37.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.37.2...v0.37.3
