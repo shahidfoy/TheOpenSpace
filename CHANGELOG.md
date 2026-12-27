@@ -14,7 +14,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- *Someday Shoreline*: the first chorus is as quiet as the opening, and the last one has a clean guitar on the tune over the verse's bass, with violins behind. The held chords that sounded like an organ are gone.
+- *Someday Shoreline*: the second tune is as quiet as the opening, and the first section, with its bass, comes back in full as the chorus before the song winds down. The held chords that sounded like an organ are gone.
 
 ### Fixed
 
