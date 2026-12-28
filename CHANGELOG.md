@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-28
+
 ### Added
 
 - Four real arcades in Shibuya to walk into: GiGO Shibuya, Taito Station Shibuya, GiGO Shibuya Miyamasuzaka and Adores Shibuya, each at
@@ -1397,7 +1399,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.42.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.3...v0.42.0
 [0.41.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.2...v0.41.3
 [0.41.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.1...v0.41.2
