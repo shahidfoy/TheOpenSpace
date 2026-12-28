@@ -24,6 +24,7 @@ import { Scramble, LOOKS, FRAMES } from './scramble.mjs';
 import { frameLine, nearLine, clipAbove, buildFrame } from './frame.mjs';
 import { dressBridge, splitTowers } from './bridgeDetail.mjs';
 import { Carve } from './carve.mjs';
+import { Bores, roadOpenings, stripOpening } from './bore.mjs';
 import { missingRoads } from './roadsFirst.mjs';
 import { PASSAGES, REBUILT } from './passages-shibuya.mjs';
 import { RAILWAY, RAIL_CLEAR } from './rail-shibuya.mjs';
@@ -34,7 +35,7 @@ import { StreetDetail } from './streetDetail.mjs';
 import { decode, forget, sampleTri, settle } from './photoColour.mjs';
 
 const SRC = process.argv[2] || 'C:/TAMAMO/game-assets/plateau/x';
-const OUT = path.resolve('public/plateau/shibuya');
+const OUT = path.resolve(process.argv[3] || 'public/plateau/shibuya');
 const PRE = '13113_shibuya-ku_pref_2025_citygml_1_op_';
 // the anchor: the middle of the Scramble; the square runs HALF metres each way
 const ANCHOR = { lat: 35.6595, lon: 139.7005 };
@@ -205,23 +206,25 @@ console.log('reading PLATEAU from', SRC);
 const scramble = new Scramble(ANCHOR);
 const spans = []; // (buildings over the street, open underneath: LOOKS span)
 // the carriageways first, for carve.mjs: what stands on them opens up over them
-const carve = new Carve();
+const carve = new Carve(), paved = new Carve(); // (paved: every surface of the street, pavements too)
 await eachFeature('tran_3dtiles_lod3', ({ P, tri, attr }) => {
+  paved.road(P, tri);
   const kind = ROAD[attr('tran:function')] || 1;
   if (kind === 1 || kind === 2) carve.road(P, tri);
 });
-const footprint = new Set(); // 1 m cells under a building
+const footprint = new Map(); // 1 m cells under a building → its foot's height
 await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, tri }) => {
+  let lo = Infinity; for (const v of tri) lo = Math.min(lo, P[v * 3 + 1]);
   for (let t = 0; t < tri.length; t += 3) {
     const [a, b, c] = [tri[t], tri[t + 1], tri[t + 2]].map((v) => [P[v * 3], P[v * 3 + 2]]), det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
     if (Math.abs(det) < 0.05) continue;
     for (let i = Math.floor(Math.min(a[0], b[0], c[0])); i <= Math.max(a[0], b[0], c[0]); i++) for (let j = Math.floor(Math.min(a[1], b[1], c[1])); j <= Math.max(a[1], b[1], c[1]); j++) {
       const x = i + 0.5, z = j + 0.5, u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (z - c[1])) / det, v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (z - c[1])) / det;
-      if (u >= 0 && v >= 0 && u + v <= 1) footprint.add(i * 65536 + j);
+      if (u >= 0 && v >= 0 && u + v <= 1) footprint.set(i * 65536 + j, Math.min(lo, footprint.get(i * 65536 + j) ?? Infinity));
     }
   }
 });
-const gaps = missingRoads((x, z) => carve.levels(x, z), (x, z) => footprint.has(Math.floor(x) * 65536 + Math.floor(z)), HALF); // (the streets the survey lost under buildings: roadsFirst.mjs)
+const gaps = missingRoads((x, z) => carve.levels(x, z), (x, z) => footprint.has(Math.floor(x) * 65536 + Math.floor(z)), HALF, (x, z) => { const l = paved.levels(x, z); return l.length ? Math.min(...l) : null; }, (x, z) => footprint.get(Math.floor(x) * 65536 + Math.floor(z))); // (the streets the survey lost under buildings: roadsFirst.mjs)
 for (const g of gaps) carve.road(g.P, g.tri);
 // the ways on foot through a building (the station's exits), a storey high
 const foot = new Carve(4.3);
@@ -235,6 +238,8 @@ for (let i = 0; i + 1 < RAILWAY.length; i++) {
   rails.road(P, [0, 1, 2, 1, 3, 2]);
   if (i >= 4 && i < 20) below.road(P, [0, 1, 2, 1, 3, 2]);
 }
+// what is taken out of the buildings, clean (bore.mjs): over the carriageways, the ways on foot, the railway
+const bores = new Bores([...roadOpenings((x, z) => carve.levels(x, z), footprint, carve.clear), ...PASSAGES.map((q) => stripOpening([[q[0][0], q[0][2], q[0][1], q[3][0], q[3][2], q[3][1]], [q[1][0], q[1][2], q[1][1], q[2][0], q[2][2], q[2][1]]], 'foot', foot.clear)), stripOpening(RAILWAY, 'rail', RAIL_CLEAR)]);
 const signage = new Signage();
 const shops = new Shopfronts(LANES); // (the lanes' shop fronts: shopfronts.mjs)
 const street = new StreetDetail(); // (kerbs, gutters, grates, lamps, rails off the survey's roads: streetDetail.mjs) // (rooftop billboards and blade signs: signage.mjs) // (what the survey leaves out at the crossing: scramble.mjs)
@@ -333,14 +338,12 @@ await eachFeature('bldg_3dtiles_13113_shibuya-ku_lod2', ({ P, N, tri, uv, imgs, 
   let gw = 0, gs = 0;
   for (const f of F) if (f.s && !f.roof) { gw += f.s.w; gs += f.s.glass * f.s.w; }
   if (gw > 0 && gs / gw > 0.5 && H >= 25 && lookStyle == null) C.table[bi][0] = 0;
-  // (cars first: what stands on a carriageway opens up over it, carve.mjs)
+  // (cars first: what stands on a carriageway is opened over it, bore.mjs)
   {
-    const nv = P.length / 3, cols = new Float32Array(nv * 5);
+    const cols = new Float32Array((P.length / 3) * 5);
     for (const v of new Set(tri)) cols.set(col(v), v * 5);
-    cols.w = 5;
-    let cut = carve.mesh(P, N, tri, [cols]);
-    { const c0 = cut?.extra[0] || cols; c0.w = 5; cut = rails.mesh(cut?.P || P, cut?.N || N, cut?.tri || tri, [c0]) || cut; const c1 = cut?.extra[0] || cols; c1.w = 5; cut = foot.mesh(cut?.P || P, cut?.N || N, cut?.tri || tri, [c1]) || cut; }
-    if (cut) addTris(C.bldg, cut.P, cut.N, cut.tri, bi, (v) => { const c = cut.extra[0].slice(v * 5, v * 5 + 5); return [Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), Math.max(1, Math.round(c[3])) * (c[3] > 0 ? 1 : 0), c[4] > 0.5 ? 1 : 0]; });
+    const cut = bores.building(P, N, tri, cols, `c${chunkOf(cx, cz)}.bin:${bi}`);
+    if (cut) addTris(C.bldg, cut.P, cut.N, cut.tri, bi, (v) => { const c = cut.C.slice(v * 5, v * 5 + 5); return [Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), c[3] > 0 ? Math.max(1, Math.round(c[3])) : 0, c[4] > 0.5 ? 1 : 0]; });
     else addTris(C.bldg, P, N, tri, bi, col);
   }
   if (!spanned) raster(P, tri, lo, 2); // (a span keeps the street under it)
@@ -514,6 +517,11 @@ const shopItems = shops.build(
   (x, z) => laneSurf.walkY(x, z, laneSurf.carGrid) ?? street.walkY(x, z),
   (x, z) => (field.covered(x, z) & 2) !== 0,
 );
+{ // (nothing of a shop's front hangs where its wall was taken out)
+  const I = shopItems.items, keep = []; let n = 0;
+  for (let i = 0; i < I.length; i += 6) if (bores.inside(I[i + 1], I[i + 4], I[i + 2])) n++; else for (let k = 0; k < 6; k++) keep.push(I[i + k]);
+  shopItems.items = keep; console.log(`shop fronts: ${n} pieces in the openings left out`);
+}
 console.log(`shop fronts: ${shopItems.fronts} fronts, ${shopItems.items.length / 6} pieces (walls ${JSON.stringify(shopItems.skip)})`);
 const quads = scramble.stripes();
 for (const p of street.build(quads.filter((q) => q.code === 10).map((q) => [(q.c[0][0] + q.c[2][0]) / 2, (q.c[0][2] + q.c[2][2]) / 2]), field.height)) {
@@ -587,8 +595,7 @@ for (const p of street.build(quads.filter((q) => q.code === 10).map((q) => [(q.c
   }
   console.log(`spans: ${spans.map((S) => S.id).join(', ')}: ${cols} columns, ${lamps} soffit lights`);
   console.log(`railway: ${railGone} bridge pieces cut away`);
-  console.log(`railway: ${rails.lifted} points lifted, ${rails.open.size} m² open`);
-  console.log(`carve: ${carve.lifted} points lifted off the carriageways, ${carve.open.size} m² open`);
+  console.log(`openings: ${bores.used.size} through buildings, ${bores.walls.length} walls and ${bores.ceil.length} ceiling pieces to line`);
 }
 for (const q of quads) { // the bars and stop lines, flat on the road: street furniture codes 10 / 11
   const [a, b, c, d] = q.c, P = [...a, ...b, ...c, ...d], N = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
@@ -609,8 +616,12 @@ function packMesh(L, x0, z0) {
   if (!n) return null;
   let y0 = Infinity, y1 = -Infinity;
   for (let i = 0; i < n; i++) { y0 = Math.min(y0, L.P[i * 3 + 1]); y1 = Math.max(y1, L.P[i * 3 + 1]); }
-  const qs = CS * 1.2, ys = Math.max(1, y1 - y0); // (x, z: the chunk plus 10% each side, for buildings that overhang it)
-  const ox = x0 - CS * 0.1, oz = z0 - CS * 0.1;
+  // (x, z: the chunk plus 10% each side, for buildings that overhang it, or as far as one does: a big block by the edge of
+  // its chunk had all of it past that pressed flat against it)
+  let ox = x0 - CS * 0.1, oz = z0 - CS * 0.1, ex = x0 + CS * 1.1, ez = z0 + CS * 1.1, out = 0;
+  for (let i = 0; i < n; i++) { const x = L.P[i * 3], z = L.P[i * 3 + 2]; out = Math.max(out, x0 - x, z0 - z, x - x0 - CS, z - z0 - CS); ox = Math.min(ox, x); ex = Math.max(ex, x); oz = Math.min(oz, z); ez = Math.max(ez, z); }
+  if (out > CS * 0.1) console.log(`chunk at ${x0}, ${z0}: reaches ${out.toFixed(0)} m past its square`);
+  const qs = Math.max(ex - ox, ez - oz), ys = Math.max(1, y1 - y0);
   const idx = Uint32Array.from(L.I);
   const [remap, unique] = MeshoptEncoder.reorderMesh(idx, true, true);
   const S = L.C.length ? 16 : 12; // (16: with the photo colour)
@@ -627,7 +638,7 @@ function packMesh(L, x0, z0) {
   }
   const vb = MeshoptEncoder.encodeVertexBuffer(V, unique, S);
   const ib = MeshoptEncoder.encodeIndexBuffer(new Uint8Array(idx.buffer), idx.length, 4);
-  return { meta: { s: S, v: unique, i: idx.length, ox: +ox.toFixed(3), oz: +oz.toFixed(3), qs: +qs.toFixed(3), y0: +y0.toFixed(3), ys: +ys.toFixed(3), vb: vb.length, ib: ib.length }, bufs: [vb, ib] };
+  return { meta: { s: S, v: unique, i: idx.length, ox: +ox.toFixed(4), oz: +oz.toFixed(4), qs: +qs.toFixed(4), y0: +y0.toFixed(3), ys: +ys.toFixed(3), vb: vb.length, ib: ib.length }, bufs: [vb, ib] };
 }
 function writeFile(name, head, bufs) {
   const J = Buffer.from(JSON.stringify(head));
@@ -690,9 +701,10 @@ const meta = {
   source: '「3D都市モデル（Project PLATEAU）渋谷区（2025年度）」（国土交通省）を加工して作成',
   sourceUrl: 'https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025',
   licence: 'PDL1.0 (compatible with CC BY 4.0)',
-  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lanes: LANES, shops: shopItems.items, lights: street.lights, open: [...carve.cells(), ...foot.cells()], rail: rails.cells().map((c) => c.join(',')).join(' '), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
+  anchor: ANCHOR, half: HALF, geoid: GEOID, chunks: list, statues, screens, signs, lanes: LANES, shops: shopItems.items, lights: street.lights, open: [...carve.cells(), ...bores.cells((k) => k !== 'rail')], rail: bores.cells((k) => k === 'rail').map((c) => c.join(',')).join(' '), crossing: [0, +(Scramble.hit(scramble.road, 0, 0) ?? 0).toFixed(2), 0],
 };
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
+fs.writeFileSync(path.join(OUT, 'tunnels.json'), JSON.stringify(bores.json())); // (the openings' sides and ceilings, for src/render/osm/passages.js)
 await buildExpressway(SRC, OUT); // (expressway.json: Route 3's cross-sections, for src/render/osm/expressway.js)
 console.log(`wrote ${list.length} chunks + ground, ${(total / 1e6).toFixed(2)} MB`);
 for (const l of list) console.log(l.file, l.buildings, JSON.stringify(l.tris));

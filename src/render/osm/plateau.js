@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PLATEAU_ZONES, zoneBox, plateauAt } from '../../data/plateau.js';
 import { propMaterial, roadMaterial, groundMarkMaterial, groundWash, structMaterial } from './osmShaders.js';
+import { Passages } from './passages.js';
 import { Expressway, tidy } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { KitTiers, tierKit } from './kitTiers.js';
@@ -383,7 +384,7 @@ export class Plateau {
       const base = `${import.meta.env.BASE_URL}plateau/${z.Z.id}/`;
       const meta = await (await fetch(base + 'meta.json')).json();
       z.meta = meta;
-      // where the converter opened the buildings over a carriageway (carve.mjs): 1 m cells → the opening's top
+      // where the converter opened the buildings over a carriageway (bore.mjs): 1 m cells → the opening's top
       z.open = new Map((meta.open || []).map(([i, j, y]) => [i * 65536 + j, y]));
       for (const c of (meta.rail || '').split(' ')) { if (!c) continue; const [i, j, y] = c.split(',').map(Number), k = i * 65536 + j; z.open.set(k, Math.max(y, z.open.get(k) ?? -Infinity)); } // (and over the railway: the station's hall)
       z.ground = await unpack(base + 'ground.bin', true);
@@ -403,6 +404,8 @@ export class Plateau {
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
       if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U), arcadeFronts((x, s) => this.field(z, x, s), this.mats)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
+      const bored = await fetch(base + 'tunnels.json').then((r) => (r.ok ? r.json() : null)).catch(() => null); // (the streets' ways through buildings: bore.mjs)
+      if (bored) { z.passages = new Passages(bored, this.mats, this.view.app?.quality); z.group.add(z.passages.group); for (const w of z.passages.walls) this.putWall(z, w); }
       gpuOnlyAll(z.group); // (before any of it is drawn: let go as it reaches the GPU)
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
@@ -573,7 +576,7 @@ export class Plateau {
     await breath();
     if (meta.signs) { z.signs = new Signs(meta.signs, this.mats.prop); z.group.add(z.signs.group); }
     // (the survey's lamps up on the expressway left out: it lights its own deck, and a flat pool on a climbing road was cut across)
-    if (meta.lights) { z.pools = new LightPools([...meta.lights.filter(([x, y, s]) => !z.express || !(Math.abs((z.express.deckAt(x, s, 1) ?? 1e9) - y) < 2.5)), ...(z.express?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
+    if (meta.lights) { z.pools = new LightPools([...meta.lights.filter(([x, y, s]) => !z.express || !(Math.abs((z.express.deckAt(x, s, 1) ?? 1e9) - y) < 2.5)), ...(z.express?.lights || []), ...(z.passages?.lights || []), ...(z.west?.lights || []), ...(z.station?.lights || []), ...(z.ginza?.lights || [])], meta.crossing); z.group.add(z.pools.group); }
     await breath();
     if (meta.shops?.length) { z.pasteUps = new PasteUps(meta.shops, this.view.app?.quality); z.group.add(z.pasteUps.group); } // (the lanes' posters and stickers)
     await breath();
@@ -638,7 +641,7 @@ export class Plateau {
       if (!feet[i]) continue;
       const x = pos[i * 3], s = pos[i * 3 + 2], g = G[i] = this.field(z, x, s), y = pos[i * 3 + 1];
       // (a wall that ends more than a storey or two up, on a building that stands on others: an upper floor held out over the street)
-      if (head.span[b] || (y > head.base[b] + 0.06 && y - g > 6) || opened(x, s)) { feet[i] = 0; continue; }
+      if (head.span[b] || (y > head.base[b] + 0.06 && y - g > 6) || (y - g > 2.5 && opened(x, s))) { feet[i] = 0; continue; }
       if (g < lo[b]) lo[b] = g;
       if (g > hi[b]) hi[b] = g;
     }
@@ -833,6 +836,14 @@ export class Plateau {
   // the bridges' upright faces, solid: a viaduct's side walls, piers, parapets (they were only drawn: you walked into the
   // railway's viaduct at the Scramble and out of its other side). In plan each is a line, [x0, z0, x1, z1, foot, top], no
   // longer than 3 m so that a sloping one is no taller than it is there; in 8 m bins
+  putWall(z, [x0, z0, x1, z1, lo, hi]) {
+    z.walls ||= new Map();
+    for (let k = 0, n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 3) || 1; k < n; k++) {
+      const p = (f) => [x0 + (x1 - x0) * f, z0 + (z1 - z0) * f], w = [...p(k / n), ...p((k + 1) / n), lo, hi], c = Math.floor((w[0] + w[2]) / 16) * 4096 + Math.floor((w[1] + w[3]) / 16), L = z.walls.get(c);
+      if (L) L.push(w); else z.walls.set(c, [w]);
+      z.wallCols?.delete(c);
+    }
+  }
   addWalls(z, M) {
     const { pos: P, idx: I } = M, seen = new Map(); z.walls ||= new Map();
     for (let t = 0; t < I.length; t += 3) {
@@ -1261,7 +1272,8 @@ export class Plateau {
       });
       this.wallsNear(Z, lx, lz, r, out);
       for (const C of Z.chunks) {
-        if (lx < C.x0 - C.size * 0.1 - r || lx > C.x0 + C.size * 1.1 + r || lz < C.z0 - C.size * 0.1 - r || lz > C.z0 + C.size * 1.1 + r) continue;
+        const R = r + (C.out ??= Math.max(0, ...(C.pieces || []).map((p) => Math.max(C.x0 - p.x0, C.z0 - p.z0, p.x1 - C.x0 - C.size, p.z1 - C.z0 - C.size)))); // (how far its buildings reach past its square)
+        if (lx < C.x0 - R || lx > C.x0 + C.size + R || lz < C.z0 - R || lz > C.z0 + C.size + R) continue;
         if (!C.cols || C.colOrigin !== this.view.origin) { C.cols = this.chunkColliders(C, ox, oy, oz, Z); C.colOrigin = this.view.origin; }
         for (const b of C.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
       }

@@ -224,6 +224,18 @@ function wallFeet(L) {
   // (and every other wall corner at the same spot: each face has its own, and one left behind tore the wall open)
   const foot = new Set();
   for (let i = 0; i < n; i++) if (feet[i]) foot.add(key[i]);
+  // (but not where another wall reaches further down past that spot, a storey set back on the one under it: its top corner
+  // came down along with the foot of the wall over it, and tore a hole in it several storeys high)
+  for (let t = 0; t < I.length; t += 3) {
+    if (Math.abs(N[I[t] * 3 + 1]) >= 0.5) continue;
+    for (let e = 0; e < 3; e++) {
+      const a = I[t + e], b = I[t + (e + 1) % 3], c = I[t + (e + 2) % 3];
+      if (!foot.has(key[a]) || !at(a)) continue;
+      const ex = P[c * 3] - P[b * 3], ez = P[c * 3 + 2] - P[b * 3 + 2], l2 = ex * ex + ez * ez; if (l2 < 1e-4) continue;
+      const u = ((P[a * 3] - P[b * 3]) * ex + (P[a * 3 + 2] - P[b * 3 + 2]) * ez) / l2; // (over the edge across from it?)
+      if (u > -1e-3 && u < 1.001 && P[a * 3 + 1] > P[b * 3 + 1] + (P[c * 3 + 1] - P[b * 3 + 1]) * u + 0.05) foot.delete(key[a]);
+    }
+  }
   for (let i = 0; i < n; i++) feet[i] = foot.has(key[i]) && at(i) && Math.abs(N[i * 3 + 1]) < 0.5 ? 1 : 0;
   return feet;
 }
