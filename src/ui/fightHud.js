@@ -106,11 +106,12 @@ export class FightHud {
       b.innerHTML = '<i class="h"><i></i></i><i class="d"><i></i></i><em>DAZED</em>';
       this.$('.fh-bars').appendChild(b); this.bars.push(b);
     }
+    const few = v.mission && (innerWidth < 600 || innerHeight <= 520); // (a phone on a mission: nothing over those far off that you have not touched)
     this.bars.forEach((b, i) => {
       const B = I.bars[i];
       if (!B) { b.style.display = 'none'; return; }
       const s = this.screen(_v.copy(B.th.pos).setY(B.th.pos.y + B.th.height + 0.35), cam);
-      if (!s.on) { b.style.display = 'none'; return; }
+      if (!s.on || (few && !B.lock && !B.dazed && B.hp > 0.995 && B.th.pos.distanceTo(v.walk.ctrl.pos) > 12)) { b.style.display = 'none'; return; }
       b.style.display = '';
       b.style.transform = `translate(${s.x}px, ${s.y}px)`;
       b.classList.toggle('lock', B.lock); b.classList.toggle('dazed', B.dazed); b.classList.toggle('heavy', B.heavy);

@@ -799,14 +799,18 @@ export class Hud {
       T.push({ sx: (behind ? -v.x : v.x) * W / 2, sy: (behind ? 1 : -1) * v.y * H / 2, behind, d, name, ic });
     };
     const R = e.drive.race, gt = R?.gates[R.next], g = e.gps.target, M = e.mission;
-    if (M) for (const o of M.goals()) { add(o.x + M.off.x, M.floor(o.x, o.z) + 2.6, o.z + M.off.z, o.name, { key: 'gem', fight: 'fist', anchor: 'tower', out: 'pilot', boss: 'storm', help: 'crew' }[o.kind] || 'flag'); T[T.length - 1].col = o.col; T[T.length - 1].say = o.name; }
+    if (M) for (const o of M.goals()) { add(o.x + M.off.x, M.floor(o.x, o.z) + 2.6, o.z + M.off.z, o.name, { key: 'gem', fight: 'fist', anchor: 'tower', out: 'pilot', boss: 'storm', help: 'crew' }[o.kind] || 'flag'); T[T.length - 1].col = o.col; T[T.length - 1].say = o.name; T[T.length - 1].must = o.kind === 'help' || o.name.endsWith('%'); }
     if (M) { /* (nothing else is on) */ } else if (e.info.ride || e.info.arcade) { /* the line takes you, or you are indoors */ } else if (gt) add(gt.x, me.y, gt.z, 'gate', 'flag');
     else if (g) add(g.x, me.y, g.z, g.name, e.info.job ? 'jobs' : 'gps');
     const far = e.info.markers.find((m) => m.kind === 'dest');
     if (far) T.push({ sx: far.x - W / 2, sy: far.y - H / 2, behind: far.behind, d: far.km * 1000, name: far.label, ic: 'map' });
     while (box.children.length < T.length) box.appendChild(document.createElement('div')).className = 'edge';
     // (clear of the map, the pad and the car's cluster; on a mission also of the abilities over the pad and what can be done here)
-    const low = H <= 520, thumb = W < 900 || isTouch(), mx = W / 2 - (low ? 270 : 46), up = Math.max(30, H / 2 - (M && low ? 110 : M && W < 600 ? (M.link.coop ? 315 : 225) : 210)), dn = Math.max(30, H / 2 - (low ? (M ? 155 : 110) : M && thumb ? 330 : W < 900 ? 280 : 170));
+    const low = H <= 520, thumb = W < 900 || isTouch(), small = M && (W < 600 || low && thumb), mx = W / 2 - (low ? 270 : small ? 32 : 46), up = Math.max(30, H / 2 - (M && low ? 110 : M && W < 600 ? (M.link.coop ? 300 : 200) : 210)), dn = Math.max(30, H / 2 - (low ? (M ? 155 : 110) : M && thumb ? 330 : W < 900 ? 280 : 170));
+    // (a phone has no room for every name: how far each one is, and the name of the one you are looking at. A mate who is down
+    // and an anchor's progress are always said)
+    let look = null; if (small) for (const t of T) if (!t.behind && Math.abs(t.sx) < mx * 0.6 && (!look || Math.abs(t.sx) < Math.abs(look.sx))) look = t;
+    const gap = small ? 34 : 50;
     const shelf = { l: [], r: [] }; // (at the side of the screen one tag goes under the other)
     [...box.children].forEach((el, i) => {
       const t = T[i];
@@ -817,13 +821,13 @@ export class Hud {
       const q = Math.max(Math.abs(t.sx) / mx, t.sy < 0 ? -t.sy / up : t.sy / dn, t.behind ? 1.0001 : 0), out = q > 1;
       const x = out ? t.sx / q : t.sx; let y = out ? t.sy / q : t.sy;
       const side = t.say && x < -mx + 70 ? 'l' : t.say && x > mx - 70 ? 'r' : '';
-      if (side) { const y0 = y, taken = (q) => shelf[side].some((v) => Math.abs(v - q) < 50); while (taken(y)) y += 12; if (thumb && y > dn) { y = Math.min(y0, dn); while (taken(y)) y -= 12; } shelf[side].push(y); } // (no room left below: over it)
+      if (side) { const y0 = y, taken = (q) => shelf[side].some((v) => Math.abs(v - q) < gap); while (taken(y)) y += 12; if (thumb && y > dn) { y = Math.min(y0, dn); while (taken(y)) y -= 12; } shelf[side].push(y); } // (no room left below: over it)
       el.classList.toggle('sl', side === 'l'); el.classList.toggle('sr', side === 'r');
       el.style.transform = `translate(${(W / 2 + x).toFixed(1)}px, ${Math.min(H / 2 + y, out ? H : H * 0.4).toFixed(1)}px)`; // (straight ahead it hangs over the street, not on your own back)
       el.classList.toggle('out', out);
       el.style.setProperty('--rot', `${Math.atan2(y, x).toFixed(2)}rad`);
       el.classList.toggle('tag', !!t.col); if (t.col) el.style.setProperty('--e', t.col);
-      setHtml(el, `${icon(t.ic)}<b>${t.say && !(W < 600 && H < 720) ? `${esc(t.say)} · ` : ''}${fmtDist(t.d)}</b><i></i>`);
+      setHtml(el, `${icon(t.ic)}<b>${t.say && (!small || t === look || t.must || T.length === 1) ? `${esc(t.say)} · ` : ''}${fmtDist(t.d)}</b><i></i>`);
     });
   }
 

@@ -149,3 +149,30 @@ body.on-mission:has(.mh-down:not([hidden])) :is(.controls, .kit-hud, .fh-lock, .
 }
 @media (max-width: 599px) and (orientation: portrait) { .mh-top { left: 122px; } body.street.on-mission .fh-lock { top: calc(var(--top) + 176px); right: 12px; } .xm-go { position: sticky; bottom: -10px; z-index: 1; padding: 8px 0 10px; background: #17151b; } }
 @media (max-height: 520px) and (max-width: 899px), (max-height: 520px) and (pointer: coarse) { .mh-top { left: 126px; right: 206px; } .xm-look > p:not(.xm-warn) { display: none; } .xm-look { padding: 12px 14px; } .xm-look > small { margin-top: 6px; } .xm-look h2 { margin: 3px 0 6px; } .xm-pay { margin: 0 0 8px; } }
+/* a phone on a mission, slimmer still: what to do stands between the map and a menu button that is only its mark; small marks for
+   where to go, thin health over the Ryfts, and a pad you can see the street through, fainter still while nothing is near */
+@media (max-width: 599px) and (orientation: portrait), (max-height: 520px) and (max-width: 899px), (max-height: 520px) and (pointer: coarse) {
+  body.on-mission .menu-btn { width: 44px; --h: 44px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
+  .mh-top { top: calc(var(--top) + 12px); left: 122px; right: 70px; gap: 6px; }
+  .mh-goal { justify-self: start; max-width: 100%; box-sizing: border-box; padding: 6px 13px 6px 14px; } .mh-goal::before { border-left-width: 4px; background: rgba(18, 16, 22, 0.58); }
+  .mh-goal > b { font-size: 14px; } .mh-goal p { font-size: 11.5px; line-height: 1.25; margin-top: 2px; } .mh-goal.brief p { display: none; } .mh-goal strong { font-size: 21px; }
+  .mh-pips { gap: 4px; margin-top: 5px; } .mh-pips i { width: 26px; height: 5px; }
+  .mh-boss { max-width: 340px; } .mh-boss > b { font-size: 12.5px; -webkit-text-stroke-width: 4px; } .mh-boss .h i { height: 6px; } .mh-boss .d i { height: 3px; }
+  .edge.tag > .gi { left: -9px; top: -9px; width: 18px; height: 18px; padding: 2px; outline-width: 1.5px; }
+  .edge.tag > i { left: -5px; top: -5px; width: 10px; height: 10px; transform: rotate(var(--rot)) translateX(17px); }
+  .edge.tag b { top: 11px; padding: 1px 3px; font-size: 11px; background: none; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; } .edge.tag.sl b { left: -12px; } .edge.tag.sr b { right: -12px; }
+  body.on-mission .fh-bar { width: 42px; margin: -9px 0 0 -21px; } body.on-mission .fh-bar.heavy { width: 60px; margin-left: -30px; }
+  body.on-mission .fh-bar > i { height: 4px; outline-width: 1px; } body.on-mission .fh-bar .d { height: 2px; margin-top: 2px; } body.on-mission .fh-bar em { top: -13px; font-size: 9.5px; }
+  body.on-mission .fh-lock-ret { left: -10px; top: -10px; width: 20px; height: 20px; }
+  body.on-mission .fh-dmg { font-size: 15px; } body.on-mission .fh-dmg.big { font-size: 20px; } body.on-mission .fh-dmg:is(.counter, .dazed) { font-size: 21px; } body.on-mission .fh-dmg.gun { font-size: 13px; }
+  body.on-mission .fh-combo b { font-size: 28px; } body.on-mission .fh-combo small { font-size: 11px; letter-spacing: 1px; } body.on-mission .fh-steps { margin-top: 4px; } body.on-mission .fh-steps i { width: 8px; height: 4px; } body.on-mission .fh-steps i.fin { width: 15px; }
+  body.on-mission .fh-call:not(.ko) b { font-size: 21px; padding: 6px 18px 4px; border-left-width: 7px; } body.on-mission .fh-call small { font-size: 11.5px; }
+  .mh-say b { font-size: 22px; -webkit-text-stroke-width: 6px; } .mh-say small { margin-top: 5px; padding: 3px 11px; font-size: 12.5px; background: rgba(18, 16, 22, 0.72); }
+  .mh-warn { padding: 5px 13px; font-size: 12.5px; border-left-width: 4px; background: rgba(18, 16, 22, 0.72); } .mh-use { min-height: 48px; min-width: 190px; padding: 6px 16px 9px; border-left-width: 5px; background: rgba(18, 16, 22, 0.8); } .mh-use b { font-size: 15.5px; } .mh-use small { font-size: 12px; }
+  .mh-loot div { padding: 3px 8px; gap: 6px; font-size: 11.5px; border-right-width: 3px; background: rgba(18, 16, 22, 0.62); } .mh-loot b { font-size: 13px; }
+  body.street.on-mission .ka { background: rgba(18, 16, 22, 0.5); } body.on-mission .controls .btns .hold:not(.mine, .on, .arc) { background: rgba(18, 16, 22, 0.5); } body.on-mission .controls .btns .hold.mine { background: rgba(255, 90, 31, 0.72); }
+  body.on-mission .controls .btns.charged .hold.arc { color: var(--energy); background: rgba(18, 16, 22, 0.62); box-shadow: inset 0 0 0 2px var(--energy); }
+  body.on-mission .kit-hud, body.on-mission .controls .btns :is(.arc, .heavy) { transition: opacity 0.25s; } body.on-mission:not(.mission-hot) .kit-hud, body.on-mission:not(.mission-hot) .controls .btns :is(.arc, .heavy) { opacity: 0.6; }
+}
+@media (max-width: 599px) and (orientation: portrait) { body.street.on-mission .fh-lock { top: calc(var(--top) + 66px); } .mh-loot { top: 24%; } }
+@media (max-height: 520px) and (max-width: 899px), (max-height: 520px) and (pointer: coarse) { body.street.on-mission .fh-lock { right: 72px; } .mh-top { left: 126px; right: 130px; } }

@@ -18,7 +18,7 @@ export class MissionHud {
     this.$('.mh-down button').addEventListener('click', () => this.M?.link.claim({ t: 'recall' }));
     this.says = []; this.sayT = 0; this.warnT = 0;
   }
-  show(M) { this.M = M; this.el.hidden = false; document.body.classList.add('on-mission'); document.body.classList.toggle('mission-crew', !!M.link.coop); this.says = []; this.sayT = 0; this.$('.mh-loot').innerHTML = ''; this.$('.mh-say').hidden = true; }
+  show(M) { this.M = M; this.el.hidden = false; document.body.classList.add('on-mission'); document.body.classList.toggle('mission-crew', !!M.link.coop); this.says = []; this.sayT = 0; this.told = null; this.$('.mh-loot').innerHTML = ''; this.$('.mh-say').hidden = true; }
   hide() { this.el.hidden = true; document.body.classList.remove('on-mission', 'mission-crew', 'mission-hot'); this.hot = false; this.hotT = 0; this.app.input.use(false); this.M = null; }
   // a line across the screen; one after the other
   announce(big, small = '', col = '#f4efe2') { if (this.says.length > 2) this.says.shift(); this.says.push([big, small, col]); if (this.sayT > 1.1) this.sayT = 1.1; }
@@ -52,6 +52,9 @@ export class MissionHud {
     const S = M.S, me = M.player, touch = isTouch();
     const [a, b, c] = this.goal(M), worth = MissionSim.worth(me?.haul);
     setHtml(this.$('.mh-goal'), a ? `<b>${a}</b><p>${b}</p>${c}<small>${clock(S.t)}${worth ? ` · carrying ${worth}` : ''}${S.recalls ? ` · ${S.recalls} lift${S.recalls > 1 ? 's' : ''}` : ''}</small>` : '');
+    // (a phone says how once, when it changes; after that the headline is enough)
+    if (this.told !== a + b) { this.told = a + b; this.toldT = 7; } else if (this.toldT > 0) this.toldT -= dt;
+    this.$('.mh-goal').classList.toggle('brief', this.toldT <= 0);
     // the great one nearest to you
     let big = null; for (const f of S.foes.values()) if ((f.T.rank === 'boss' || f.T.rank === 'miniboss') && f.st !== 'dead' && f.st !== 'rise' && (!big || f.max > big.max)) big = f;
     const B = this.$('.mh-boss'); B.hidden = !big;

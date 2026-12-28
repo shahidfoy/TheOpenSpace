@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-28
+
+### Changed
+
+- Extraction missions leave more of the street in sight on a phone: smaller marks for where to go, with the name of the one you are looking at and the distance of the others; thinner health bars and smaller damage numbers over the Ryfts; what to do up beside the map, down to its headline after a few seconds; a menu button that is only its mark; and see-through controls, with your abilities fainter until something is near.
+
 ## [0.48.1] - 2026-12-28
 
 ### Fixed
@@ -1506,7 +1512,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.0...HEAD
+[0.49.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.1...v0.49.0
 [0.48.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.46.0...v0.47.0
