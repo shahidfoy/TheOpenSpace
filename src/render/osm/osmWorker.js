@@ -1046,6 +1046,76 @@ function joinEnds(feats, k, S, deg, key, inside, surveyed) {
   }
 }
 
+// AN OLD STREET FITS BETWEEN ITS HOUSES. Every kind of street has one width, and in an old town that was wider than the
+// room there is: the shop fronts stood in the lanes, or had to be cut back. From one junction to the next each street on
+// the ground is as wide as the houses beside it leave it (solid(x, z): is one there?), with a step to spare for whoever
+// walks; never under the least a car can pass. A small street the map draws nearer to one side than the other is moved
+// to the middle of its gap first, easing back to where it was at the junctions and at the tile's edge (S), where the
+// tile next door has it. What still sticks out into it then is cut back (roadCuts)
+const SPARE = 0.6, EASE = 0.2, slimmest = (cls, hw) => (cls === 6 ? 1.8 : cls === 5 ? 2.5 : hw * 0.72);
+export function fitBetween(feats, k, solid, meets, S = Infinity) {
+  let n = 0;
+  // how far from (x, z) the houses stand on side s of a line that runs (dx, dz), up to `far`
+  const gap = (x, z, dx, dz, s, far) => { for (let o = 0.3; o < far; o += 0.3) if (solid(x - dz * o * s, z + dx * o * s)) return o - 0.15; return far; };
+  // the points of a stretch every 3 m, in metres: [x, z, the way it runs, the point of the map it is or null]
+  const steps = (P) => {
+    const out = [];
+    for (let i = 0; i + 1 < P.length; i++) {
+      const x = P[i].x * k, z = P[i].y * k, ex = P[i + 1].x * k - x, ez = P[i + 1].y * k - z, l = Math.hypot(ex, ez), m = Math.max(1, Math.ceil(l / 3)); if (l < 0.1) continue;
+      for (let j = 0; j < m; j++) out.push([x + (ex * j) / m, z + (ez * j) / m, ex / l, ez / l, j ? null : P[i]]);
+    }
+    const e = P[P.length - 1], o = out[out.length - 1]; if (o) out.push([e.x * k, e.y * k, o[2], o[3], e]);
+    return out;
+  };
+  const roomOf = (Q, hw, least) => { // the half width that fits all along
+    let room = hw;
+    for (let i = 0; i + 1 < Q.length && room > least; i++) {
+      const x = (Q[i][0] + Q[i + 1][0]) / 2, z = (Q[i][1] + Q[i + 1][1]) / 2; if (solid(x, z)) continue; // (it goes through one: a tunnel)
+      for (const s of [1, -1]) room = Math.min(room, gap(x, z, Q[i][2], Q[i][3], s, room + SPARE + 0.15) - SPARE);
+    }
+    return room > hw - 0.01 ? hw : Math.max(least, Math.round(room * 5) / 5);
+  };
+  const toMiddle = (Q, hw) => { // → the points moved over, or null
+    const need = hw + SPARE, D = Q.map(([x, z, dx, dz]) => {
+      if (solid(x, z)) return 0;
+      const a = gap(x, z, dx, dz, 1, need + 3), b = gap(x, z, dx, dz, -1, need + 3);
+      return Math.min(a, b) >= need ? 0 : a < b ? -Math.min(need - a, (b - a) / 2) : Math.min(need - b, (a - b) / 2);
+    });
+    const M = D.map((_, i) => { let t = 0, c = 0; for (let j = Math.max(0, i - 2); j <= Math.min(D.length - 1, i + 2); j++) { t += D[j]; c++; } return t / c; });
+    const cap = Q.map(([x, z]) => Math.min(3, EASE * Math.max(0, Math.min(x, z, S - x, S - z)))); cap[0] = cap[cap.length - 1] = 0;
+    for (let i = 1; i < Q.length; i++) cap[i] = Math.min(cap[i], cap[i - 1] + EASE * Math.hypot(Q[i][0] - Q[i - 1][0], Q[i][1] - Q[i - 1][1]));
+    for (let i = Q.length - 2; i >= 0; i--) cap[i] = Math.min(cap[i], cap[i + 1] + EASE * Math.hypot(Q[i][0] - Q[i + 1][0], Q[i][1] - Q[i + 1][1]));
+    let any = false;
+    const R = Q.map(([x, z, dx, dz, at], i) => { const d = Math.max(-cap[i], Math.min(cap[i], M[i])); if (Math.abs(d) < 0.05) return [x, z, dx, dz, at]; any = true; return [x - dz * d, z + dx * d, dx, dz, null]; });
+    return any ? R : null;
+  };
+  for (let f = feats.length - 1; f >= 0; f--) {
+    const [p, spec, geom] = feats[f];
+    if (spec[1] !== 0 || spec[2] < 2 || p.brunnel === 'bridge' || p.ramp || p.slim || p.known) continue;
+    const hw = spec[0], least = slimmest(spec[2], hw); if (hw <= least) continue;
+    const out = []; let any = false;
+    for (const line of geom) {
+      for (let a = 0; a + 1 < line.length;) {
+        let b = a + 1; while (b + 1 < line.length && !meets(line[b])) b++;
+        let P = line.slice(a, b + 1), Q = steps(P), w = roomOf(Q, hw, least);
+        if (w < hw && spec[2] >= 4) {
+          const R = toMiddle(Q, hw);
+          if (R) {
+            const v = roomOf(R, hw, least);
+            if (v >= w) { w = v; any = true; P = R.filter((q, i) => q[4] || i % 2 === 0 || i === R.length - 1).map((q) => q[4] || { x: q[0] / k, y: q[1] / k }); }
+          }
+        }
+        const last = out[out.length - 1];
+        if (last && last.line === line && last.w === w) last.pts.push(...P.slice(1)); else out.push({ line, w, pts: P });
+        if (w < hw) { any = true; n++; }
+        a = b;
+      }
+    }
+    if (any) feats.splice(f, 1, ...out.map((o) => [p, o.w < hw ? [o.w, ...spec.slice(1)] : spec, [o.pts]]));
+  }
+  return n;
+}
+
 // THE WIDTH OF AN EXPRESSWAY'S HALVES. Every motorway carriageway was drawn 15 m wide, right for a road of three or four
 // lanes, but a city's run two a side with their middles 8 m apart: the halves lay on each other, with walls in each
 // other's lanes. Where the map has the two closer than they are wide, each takes half the space between them, two
@@ -1953,6 +2023,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
     if (on) F[0] = { ...F[0], brunnel: 'bridge', layer: 1 };
   }
   ownWidth(feats, k);
+  if (dense) fitBetween(feats, k, (x, z) => { for (const i of bgrid.near(x, z)) { const o = outlines[i]; if (o.lo < 4 && x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; }, (q) => deg.get(key(q.x, q.y)) > 2, S);
   // (four carriageways side by side between two walls: as wide as their real lanes)
   if (trench) for (let f = feats.length - 1; f >= 0; f--) if (feats[f][0].class === 'motorway' && feats[f][2].length > 1) feats.splice(f, 1, ...feats[f][2].map((line) => [feats[f][0], feats[f][1], [line]]));
   if (trench) for (const F of feats) if (F[0].class === 'motorway' && F[1][0] > trench.C.half && F[2].flat().some((q) => { const [s, c] = trench.at(q.x * k, q.y * k); return (!F[0].ramp || linked(trench.C, s)) && inCut(trench.C, s, c, 2) && planned(trench.C, s, c, !!F[0].ramp); })) F[1] = [trench.C.half, ...F[1].slice(1)];

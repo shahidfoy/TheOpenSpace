@@ -57,7 +57,7 @@ export class Minimap {
     const near = ev.osm.roads(1.5).filter((q) => { const P = q.pts; for (let i = 0; i < P.length; i += 8) if (Math.abs(P[i] - me.x) < r * 1.5 && Math.abs(P[i + 1] - me.z) < r * 1.5) return true; return false; });
     for (const big of [false, true]) {
       g.strokeStyle = big ? PAPER : '#a39d93';
-      for (const q of near) if (q.hw >= 3.4 === big) { g.lineWidth = Math.max(1.3 * dpr, q.hw * (big ? 1.7 : 1.5) * k); trace(q.pts); g.stroke(); }
+      for (const q of near) if (q.hw >= 2.5 === big) { g.lineWidth = Math.max(1.3 * dpr, q.hw * (big ? 1.7 : 1.5) * k); trace(q.pts); g.stroke(); }
     }
     return M;
   }

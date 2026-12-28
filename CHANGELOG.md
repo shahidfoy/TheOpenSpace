@@ -12,7 +12,8 @@ All notable changes to this project are documented here. The format follows
 
 - Tunnels all over the world have the look of Shibuya's: tiled walls with colour bands, kerbs, lamps, pipes, hose cabinets, way-out lights, and a striped beam with the height limit over each way in, in the signs and units of the country. That goes for streets through buildings and for the long road tunnels under the ground.
 - Subway tunnels have concrete ribs, a ledge to walk along, cables on their brackets, a water main and distance plates.
-- Streets come first everywhere: a building that stands in a road is gone, along with what stood on it, and a front that stuck out into a lane is cut back to the kerb.
+- Streets come first everywhere: a building that stands in a road is gone, along with what stood on it.
+- Old, narrow streets fit between their houses: the road is as wide as the gap allows and runs down its middle, so shop fronts keep their windows. Only what still sticks out into a lane is cut back.
 
 ## [0.50.0] - 2026-12-28
 
