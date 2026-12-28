@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.48.1] - 2026-12-28
+
+### Fixed
+
+- You walk properly inside the arcades: your legs step and your arms swing, instead of sliding along in a standing pose.
+
 ## [0.48.0] - 2026-12-28
 
 ### Added
@@ -1500,7 +1506,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.1...HEAD
+[0.48.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.1...v0.46.0

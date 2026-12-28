@@ -125,6 +125,9 @@ export class Arcade {
     const still = this.state !== 'walk' || this.going, boost = I.boost ? JOG : PACE, move = still ? { x: 0, y: 0 } : { x: I.move.x * boost, y: I.move.y * boost };
     if (!still) { this.camYaw -= I.lookX * 0.006; this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004, -0.35, 0.7); this.camDist = THREE.MathUtils.clamp(this.camDist * (I.zoom || 1), 1.4, 4.5); }
     if (still && this.cab && this.state !== 'walk') { const w = this.cab.yaw + Math.PI, s = stand(this.cab), k = 1 - Math.exp(-dt * 9); P.yaw += Math.atan2(Math.sin(w - P.yaw), Math.cos(w - P.yaw)) * k; P.pos.x += (s.x - P.pos.x) * k; P.pos.z += (s.z - P.pos.z) * k; }
+    // (how they stand is laid over the walk, and goes by the street's controller, which stands still while you are in here: told
+    // whose legs these are, it lets go as you set off. Without that they slid about in their pose)
+    const S = this.view.walk.sword; if (S) { if (S.stance) S.stance.P = P; S.ground = Math.hypot(P.vel.x, P.vel.z) < 0.6 ? 'full' : 'floor'; }
     P.update(Math.min(dt, 0.05), { ...I, move, boost: false, jump: false, mine: false }, { boxes: R.boxes, camYaw: this.camYaw, killY: -5, spawn: { pos: _q.set(0, 0.02, -3), yaw: Math.PI }, water: null });
     if (this.state === 'walk') { this.cab = cabinetAt(R.spots, P.pos.x, P.pos.z); this.door = !this.cab && P.pos.z > -1.7 && Math.abs(P.pos.x) < 2.4; }
     this.camera(dt, cam, P); R.outside.draw(dt, cam); this.tell(); R.tick(dt, P.pos, cam, this.view.app.set?.post ? this.view.app.renderer : null);
