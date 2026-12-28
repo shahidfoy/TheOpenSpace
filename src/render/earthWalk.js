@@ -14,6 +14,7 @@ import { worldOfHeight } from './chars/bullets.js';
 import { carBodies, carHit } from './osm/carBodies.js';
 import { lightUp } from './chars/charLight.js';
 import { haptic } from '../telegram.js';
+import { sink } from './osm/under/sunk.js';
 
 // ON FOOT ON EARTH: your character (the one picked in the ship's wardrobe) walks, sprints, jumps, climbs and
 // wall-runs anywhere on the real planet. The ground is the streamed terrain; the walls are the OpenStreetMap
@@ -300,8 +301,7 @@ export class EarthWalk {
       P.pos.x = q ? q.x : was.x; P.pos.z = q ? q.z : was.z; P.vel.x = q ? q.ux * v : 0; P.vel.z = q ? q.uz * v : 0;
     }
     // (on the steps down from the pavement you are drawn before the lid of the opening: under/concourse.js)
-    const well = !!rail?.under(P.pos.x, P.pos.z, (U, x, z) => U.inWell(x, z));
-    if (well !== !!this.inWell && this.ch) { this.inWell = well; this.ch.root.traverse((o) => { if (o.isMesh) { o.userData.order ??= o.renderOrder; o.renderOrder = well ? -6.5 + o.userData.order / 100 : o.userData.order; } }); }
+    sink(this.ch?.root, !!rail?.sunk(P.pos.x, P.pos.y, P.pos.z));
     this.waterFx(dt, P);
     // remember a safe spot to come back to after a bad fall
     if (P.grounded && P.state === 'ground') { this.safeT = (this.safeT || 0) + dt; if (this.safeT > 1) { this.safe.pos.copy(P.pos); this.safe.yaw = P.yaw; this.safeT = 0; } }

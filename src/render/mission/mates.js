@@ -5,6 +5,7 @@ import { CLASSES } from '../chars/classes.js';
 import { lightUp } from '../chars/charLight.js';
 import { Aura } from '../chars/aura.js';
 import { UNLOCK } from '../../data/loot.js';
+import { sink } from '../osm/under/sunk.js';
 
 // THE OTHERS in a mission, as they are on their own machines: their character, their weapon in their hand, the clip they
 // are in and how far into it. Where they are comes from the mission (x, z, height over the street).
@@ -40,6 +41,7 @@ export class Mates {
     if (!m.ch) return;
     const c = m.ch; c.root.visible = !p.lost; c.root.position.copy(m.pos); c.root.rotation.y = p.yaw;
     if (p.down) { c.root.rotation.x = -1.45; c.root.position.y += 0.18; } else c.root.rotation.x = 0;
+    sink(c.root, !!M.view.osm?.rail?.sunk(m.pos.x, m.pos.y, m.pos.z)); // (on a station's steps)
     const [clip, time, speed, held] = p.anim || ['idle', 0, 1, 0];
     if (clip && clip !== m.clip) { m.clip = clip; c.play(clip, { fade: 0.12, time: time || 0, speed: speed || 1, restart: true }); }
     else if (c.current && Math.abs(c.current.time - time) > 0.4 && !/idle|run|walk/.test(clip)) c.current.time = time;

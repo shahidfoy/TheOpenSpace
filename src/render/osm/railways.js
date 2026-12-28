@@ -21,6 +21,7 @@ import { Under } from './under/concourse.js';
 import { RoadsBelow } from './under/roads.js';
 import { CEIL } from './under/field.js';
 import { drawCrossing, joinPlatforms } from './under/crossing.js';
+import { OPEN, WELL_HW } from './under/plan.js';
 import { openingOf, sameOpenings } from './deckOpening.js';
 import { surfaceFrame } from './under/surfaces.js';
 import { canopyOver, hallCeilingMaterial, sideWallMaterial, tiledFloor, tileMaterial } from './under/platform.js';
@@ -491,15 +492,24 @@ export class Railways {
       if (!CAR.has(L.cls) || L.bridge) continue;
       const P = L.pts, r = (L.hw || 3) + 3;
       for (let k = 0; k + 3 < P.length; k += 2) {
-        const seg = [P[k], P[k + 1], P[k + 2] - P[k], P[k + 3] - P[k + 1], L.hw || 3];
+        const seg = [P[k], P[k + 1], P[k + 2] - P[k], P[k + 3] - P[k + 1], L.hw || 3, L.cls.startsWith('motorway')];
         for (let a = Math.floor((Math.min(P[k], P[k + 2]) - r) / RC); a <= Math.floor((Math.max(P[k], P[k + 2]) + r) / RC); a++) for (let b = Math.floor((Math.min(P[k + 1], P[k + 3]) - r) / RC); b <= Math.floor((Math.max(P[k + 1], P[k + 3]) + r) / RC); b++) { const c = a * 65536 + b; let l = roadAt.get(c); if (!l) roadAt.set(c, (l = [])); l.push(seg); }
       }
     }
-    // (more: no further than 3 m)
-    const onCarriage = (x, z, more = 0.6) => {
+    // (more: no further than 3 m; big: only the expressways and their slip roads)
+    const onCarriage = (x, z, more = 0.6, big = false) => {
       const l = roadAt.get(Math.floor(x / RC) * 65536 + Math.floor(z / RC)); if (!l) return false;
-      for (const [ax, az, ex, ez, hw] of l) { const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))), dx = ax + ex * u - x, dz = az + ez * u - z, r = hw + more; if (dx * dx + dz * dz < r * r) return true; }
+      for (const [ax, az, ex, ez, hw, mw] of l) { if (big && !mw) continue; const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))), dx = ax + ex * u - x, dz = az + ez * u - z, r = hw + more; if (dx * dx + dz * dz < r * r) return true; }
       return false;
+    };
+    // (a surveyed square draws its own streets, wider than the map's lines and not quite where they are: Shibuya's scramble
+    // is one sheet of asphalt, and two of its entrances stood out in it. There the survey says what is road)
+    const survey = this.layer.plateau, surveyed = survey.zones.some((Z) => Z.state === 'ready' && Z.off != null), spot = new THREE.Vector3();
+    const inSurvey = (x, z) => { const { x: X, z: Z } = this.trains.toScene(t, x, z, spot); return survey.insideSurvey(X, Z); };
+    const onStreet = (x, z, more) => {
+      if (!inSurvey(x, z)) return onCarriage(x, z, more);
+      const { x: X, z: Z } = spot;
+      return [[0, 0], [more, 0], [-more, 0], [0, more], [0, -more]].some(([a, b]) => survey.roadAt(X + a, Z + b)) || onCarriage(x, z, more, true);
     };
     const stairG = new Geo(), glassG = new Geo(), frame = new Geo();
     // ---- stations: the real names; platforms where the track runs past them
@@ -1070,7 +1080,7 @@ export class Railways {
     // ---- the concourse over them all, and the ways in
     const cutLines = lines.filter((L) => L.own && L.riseY).map((L) => { const b = [Infinity, -Infinity, Infinity, -Infinity], p = L.pts; for (let i = 0; i < p.length; i += 2) { b[0] = Math.min(b[0], p[i] - 9); b[1] = Math.max(b[1], p[i] + 9); b[2] = Math.min(b[2], p[i + 1] - 9); b[3] = Math.max(b[3], p[i + 1] + 9); } return [L, b]; }), wetAt = new Map();
     const barred = (x, z) => { const i = Math.round(x / 2), j = Math.round(z / 2), k = i * 65536 + j; let v = wetAt.get(k); if (v === undefined) { x = i * 2; z = j * 2; wetAt.set(k, (v = !!water?.at(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, wat) || cutLines.some(([L, b]) => x > b[0] && x < b[1] && z > b[2] && z < b[3] && nearCut(L, x, z)))); } return v; };
-    const under = yield* U.build({ walks: R?.walks || [], gates, road: onCarriage, solid: this.standing(t, gnd), barred, street: { frame, glass: glassG, stone: plat }, guards });
+    const under = yield* U.build({ walks: R?.walks || [], gates, road: onStreet, solid: this.standing(t, gnd), barred, snug: inSurvey, street: { frame, glass: glassG, stone: plat }, guards });
     for (const [x, z] of U.at || []) laid.push([x, z, gnd(x, z)]);
     for (const [G, m, sh] of [[stairG, MM.stair], [plat, MM.concrete, true], [platEdge, MM.tactile], [canopy, MM.canopy, true], [tile, (this.tileMat ||= tileMaterial(this.layer.U)), false], [lampG, MM.light], [seat, MM.seat], [glassG, MM.glass], [frame, MM.steel]]) { yield;
       const o = G.mesh(m, sh);
@@ -1122,7 +1132,7 @@ export class Railways {
     t.rail = { paras, tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, join, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...join.crossings.flatMap((C) => C.pieces.map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.6, p.hw + 0.6))), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g, U.field);
     if (under || halls.length) { yield* U.mesh(g, (this.cells ||= [])); t.rail.under = U; }
-    t.rail.laid = laid; g.userData.adrift = this.moved(t, laid);
+    t.rail.laid = laid; t.rail.surveyed = surveyed; g.userData.adrift = this.moved(t, laid);
     if (g.userData.adrift && this.layer.building?.t !== t) t.hz = -1;
     this.ver++;
   }
@@ -1357,10 +1367,15 @@ export class Railways {
     const n = Math.max(1, Math.floor(laid.length / 24));
     return laid.some(([x, z, h], i) => i % n === 0 && Math.abs(this.layer.ground(t.x, t.y, x / t.S, z / t.S) - h) > 0.8);
   }
+  // the same for a stair planned by the map's streets before the survey was in, that stands in one of the survey's
+  strayed(t) {
+    const P = this.layer.plateau, v = this.tmp;
+    return !!t.rail.under?.exits.some((X) => [0, OPEN / 2, OPEN].some((s) => [-WELL_HW, 0, WELL_HW].some((a) => { this.trains.toScene(t, X.m[0] + X.u[0] * s - X.u[1] * a, X.m[1] + X.u[1] * s + X.u[0] * a, v); return P.roadAt(v.x, v.z); })));
+  }
   settled() {
     for (const t of this.layer.tiles.values()) {
       const R = t.mesh && t.rail; if (!R?.laid?.length) continue;
-      const off = this.moved(t, R.laid);
+      const off = this.moved(t, R.laid) || (!R.surveyed && this.strayed(t));
       if (off === !!t.mesh.userData.adrift) continue;
       t.mesh.userData.adrift = off;
       if (off && t.edge < 400 && this.layer.building?.t !== t) t.hz = -1;
@@ -1391,9 +1406,31 @@ export class Railways {
     for (let i = 0; i + 1 < b.fpOff.length; i++) { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let k = b.fpOff[i]; k < b.fpOff[i + 1]; k += 2) { const x = b.fpXZ[k], z = b.fpXZ[k + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } for (let u = Math.floor(x0 / 24); u <= Math.floor(x1 / 24); u++) for (let v = Math.floor(z0 / 24); v <= Math.floor(z1 / 24); v++) { const k = u * 65536 + v; let L = G.get(k); if (!L) G.set(k, (L = [])); L.push(i); } }
     return (x, z) => (G.get(Math.floor(x / 24) * 65536 + Math.floor(z / 24)) || []).some((i) => { let c = false; const a = b.fpOff[i], e = b.fpOff[i + 1]; for (let k = a, j = e - 2; k < e; j = k, k += 2) if ((b.fpXZ[k + 1] > z) !== (b.fpXZ[j + 1] > z) && x < ((b.fpXZ[j] - b.fpXZ[k]) * (z - b.fpXZ[k + 1])) / (b.fpXZ[j + 1] - b.fpXZ[k + 1]) + b.fpXZ[k]) c = !c; return c; });
   }
+  // THE ENTRANCES AS THINGS IN THE WAY of the people in the street, who walked in through the glass and over the steps: each a
+  // block like a building's (streetLife.js wallIn), the pavement before its first step free. Within r of scene (x, z)
+  doors(x, z, r, out = []) {
+    for (const t of this.layer.tiles.values()) {
+      if (!t.mesh || !t.rail?.under || t.mesh.userData.adrift) continue; const p = t.mesh.position, v = this.tmp;
+      for (const X of t.rail.under.exits) {
+        let D = X.door;
+        if (!D || D.px !== p.x || D.py !== p.y || D.pz !== p.z) {
+          const w = X.hw + 0.3, poly = [];
+          for (const [s, a] of [[-0.3, -w], [OPEN + 0.45, -w], [OPEN + 0.45, w], [-0.3, w]]) { this.trains.toScene(t, X.m[0] + X.u[0] * s - X.u[1] * a, X.m[1] + X.u[1] * s + X.u[0] * a, v); poly.push(v.x, v.z); }
+          const xs = [0, 2, 4, 6].map((k) => poly[k]), zs = [1, 3, 5, 7].map((k) => poly[k]), y = p.y + X.y0;
+          D = X.door = { kind: 'solid', door: true, px: p.x, py: p.y, pz: p.z, poly, min: new THREE.Vector3(Math.min(...xs), y - 0.8, Math.min(...zs)), max: new THREE.Vector3(Math.max(...xs), y + 2.9, Math.max(...zs)) };
+        }
+        if (D.max.x > x - r && D.min.x < x + r && D.max.z > z - r && D.min.z < z + r) out.push(D);
+      }
+    }
+    return out;
+  }
+  // is someone at (x, y, z) on the steps down from the street, or further in? (they are drawn before the lid: under/sunk.js)
+  sunk(x, y, z) { return !!this.under(x, z, (U, lx, lz, h) => U.inWell(lx, lz, 0.7) || U.floor(lx, lz, y - h + 0.3) != null && this.below(x, z, y)); }
+
   // the openings nearest you, told to the street's furniture, which leaves them clear (shading/common.js clearWays)
   ways(cam) {
     const U = this.layer.U, N = U.uWays.value, near = [];
+    this.doors(cam.x, cam.z, 240, ((this.doorsNear ||= []).length = 0, this.doorsNear));
     for (const t of this.layer.tiles.values()) {
       if (!t.mesh || !t.rail?.under || t.mesh.userData.adrift) continue; const p = t.mesh.position;
       for (const X of t.rail.under.exits) { const d = Math.hypot(p.x + X.m[0] - cam.x, p.z + X.m[1] - cam.z); if (d < 160) near.push([d, p, X]); }

@@ -12,6 +12,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 import { foldBones } from './foldBones.js';
 import { patchCharLight, headMiddle, CK } from './charLight.js';
 import { tint, CROWD as EVENED } from './onePerson.js';
+import { sink } from '../osm/under/sunk.js';
 
 // THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
 // same models the player picks from, see public/characters/CREDITS.txt), everyone else is a lighter figure of the same
@@ -1059,6 +1060,7 @@ export class NearCrowd {
         if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; if (sl.donor) { try { sl.fig.inherit(sl.donor); } catch {} sl.donor = null; } }
         sl.fig.pose(sl.state, dt);
         sl.fig.root.visible = seen;
+        if (seen) { const q = sl.state.pos; sink(sl.fig.root, !!this.view.osm?.rail?.sunk?.(q.x, q.y, q.z)); } // (on a station's steps)
         sl.fig.fine(sl.d); sl.fig.hang();
         if (seen && !sl.state.sit && !(sl.R && sl.state.rag.x[7] > sl.state.pos.y + 1.2)) this.far.foot(sl.state.pos, sl.fig.k, sl.state.yaw || 0);
         if (sl.d > (sl.F ? OUT_F : this.OUT) && !sl.R) sl.leaving = true;

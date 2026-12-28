@@ -574,6 +574,11 @@ export class StreetLife {
       if (b.open && y + 1.6 <= (b.open(x, z, y) ?? -Infinity)) continue; // (a street or a station runs through it here)
       return b;
     }
+    // (nor through the glass of a subway entrance, and over its steps)
+    for (const b of this.osm.rail?.doorsNear || []) {
+      if (y + 1.6 < b.min.y || y > b.max.y || x < b.min.x - r || x > b.max.x + r || z < b.min.z - r || z > b.max.z + r) continue;
+      if (insidePoly(b.poly, x, z) || (r && nearestEdge(b.poly, x, z).d < r)) return b;
+    }
     return null;
   }
   // how far off the middle of its road p should walk at (x, z), the road's line there running (dx, dz): where it wants

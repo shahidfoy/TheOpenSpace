@@ -163,9 +163,16 @@ export class Under {
         side(a, c0, end, low, () => top, f); kit.poly(K.steel, [at(0, a, y0 + 1.02), at(0, a - f * 0.1, y0 + 1.02), at(c0, a - f * 0.1, line(c0) + 1.02), at(c0, a, line(c0) + 1.02)], [0, 1, 0], STEEL); }
       under(c0, end, () => top); lintel(c0, ceil, top, 1); kit.poly(K.wall, [at(X.c1, -hw - 0.1, y0, 0, 0, 0), at(X.c1, hw + 0.1, y0, 2 * hw, 0, 0), at(X.c1, hw + 0.1, ceil, 2 * hw, 3, 3), at(X.c1, -hw - 0.1, ceil, 0, 3, 3)], [ux, 0, uz], col);
     } else {
-      const g = X.g, cv = (s) => { const f = (s - OPEN) / (run - OPEN); return (g[1] - 0.5) * (1 - f) + (y1 + CEIL) * f; }, lip = (s) => g[0] + (g[1] - g[0]) * Math.min(1, Math.max(0, s / OPEN)) + 0.02;
-      for (const a of [-hw, hw]) { const f = -Math.sign(a); side(a, 0, OPEN, low, lip, f); side(a, OPEN, run, low, cv, f); side(a, run, end, low, () => y1 + CEIL, f); }
-      under(OPEN, run, cv); under(run, end, () => y1 + CEIL); lintel(OPEN, cv(OPEN), lip(OPEN), -1);
+      // (rim: the lid's own height along either side, and over it, so that no gap is left between it and the walls)
+      const g = X.g, rim = (s, a) => Math.max(g[0] + (g[1] - g[0]) * Math.min(1, Math.max(0, s / OPEN)), this.surf(mx + ux * s - uz * a, mz + uz * s + ux * a)) + 0.09, cv = (s) => { const f = (s - OPEN) / (run - OPEN); return (g[1] - 0.5) * (1 - f) + (y1 + CEIL) * f; }, lip = (s) => g[0] + (g[1] - g[0]) * Math.min(1, Math.max(0, s / OPEN)) + 0.02;
+      for (const a of [-hw, hw]) { const f = -Math.sign(a); side(a + f * 0.012, 0, OPEN, low, (s) => rim(s, a), f); side(a, OPEN, run, low, cv, f); side(a, run, end, low, () => y1 + CEIL, f); }
+      under(OPEN, run, cv); under(run, end, () => y1 + CEIL); lintel(OPEN - 0.012, cv(OPEN), Math.max(rim(OPEN, -hw), rim(OPEN, hw)), -1);
+      // and a strip of stone just under the pavement before the first step: what shows there, should a sliver of it be missing
+      const lay = (s, a) => at(s, a, (s < 0 ? this.surf(mx + ux * s - uz * a, mz + uz * s + ux * a) : y0) - 0.04 * (s < 0), a + hw, 0.2);
+      kit.poly(K.step, [lay(-0.7, -hw), lay(-0.7, hw), lay(0, hw), lay(0, -hw)], [0, 1, 0], STONE);
+      // (and up to the pavement where it lies higher than the first step: from down the stair you saw in under it)
+      const edge = (a) => Math.max(y0 + 0.01, this.surf(mx - uz * a, mz + ux * a));
+      for (const [a, b] of [[-hw, 0], [0, hw]]) kit.poly(K.step, [at(-0.01, a, y0 - 0.05, a + hw, 0), at(-0.01, b, y0 - 0.05, b + hw, 0), at(-0.01, b, edge(b), b + hw, 0.3), at(-0.01, a, edge(a), a + hw, 0.3)], [ux, 0, uz], STONE);
     }
     // the door's steel frame on the concourse's side
     for (const a of [-hw - 0.06, hw + 0.06]) { const p = at(end - 0.08, a, y1); kit.block(K.steel, p[0], p[1], p[2], [ux, uz], 0.3, 2.62, 0.14, STEEL); }
@@ -173,11 +180,11 @@ export class Under {
 
   // ---------------------------------------------------------------- all the rest, once every platform is known
   // walks, gates: as mapped; road(x, z, m), solid(x, z), barred(x, z): see plan.js; street: { frame, glass, stone } to build the entrances with
-  * build({ walks, gates, road, solid, barred, street, guards }) {
+  * build({ walks, gates, road, solid, barred, snug, street, guards }) {
     const F = this.field, kit = this.kit, wells = this.wells;
     if (!walks.length && !gates.length && !this.halls.length) return false;
     const R = this.roads, dugAt = new Map(), dug = (x, z) => { const k = Math.floor(x) * 65536 + Math.floor(z); let v = dugAt.get(k); if (v === undefined) { const y = F.y(x, z); dugAt.set(k, (v = R.blocks(x, z, y - 0.3, y + CEIL + 0.3, 3.3))); } return v; };
-    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, barred: R ? (x, z) => barred(x, z) || dug(x, z) : barred, ...(R ? { dug, reachOf: (x, z) => R.run(x, z), blocked: (X) => R.well(X, (x, z) => F.y(x, z), this.surf) } : {}) }); this.stats = plan.stats;
+    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, snug, barred: R ? (x, z) => barred(x, z) || dug(x, z) : barred, ...(R ? { dug, reachOf: (x, z) => R.run(x, z), blocked: (X) => R.well(X, (x, z) => F.y(x, z), this.surf) } : {}) }); this.stats = plan.stats;
     for (const s of plan.strips) { F.put(s.P, s.hw); yield; }
     for (const E of plan.exits) {
       const [x, z] = E.m, [ux, uz] = E.u, y1 = F.y(x + ux * E.run, z + uz * E.run), g = [this.surf(x, z), this.surf(x + ux * OPEN, z + uz * OPEN)];
@@ -253,8 +260,11 @@ export class Under {
     box(frame, -0.62, 0, top - 0.6, 0.1, 0.62, 2 * w + 0.1); sign(-0.68, top - 0.3, 3.1, Math.PI, false); sign(-0.56, top - 0.3, 3.1, 0, false);
     sign(X.run + 0.48, X.y1 + 2.86, 3, 0, true);
     // the opening itself
-    const o = new THREE.BufferGeometry(), V = [[0, -hw], [OPEN, -hw], [OPEN, hw], [0, hw]].flatMap(([s, a]) => { const [x, z] = at(s, a); return [x, Math.max(h(s), this.surf(x, z)) + 0.05, z]; });
-    o.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); o.setIndex([0, 2, 1, 0, 3, 2]); o.computeBoundingSphere();
+    // (a little over the pavement, but down to it at the first step, by a long slope: from the stair you saw under that edge, on to pavement
+    // that was not drawn, and a line of sky shone there)
+    const o = new THREE.BufferGeometry(), y = (s, a) => { const [x, z] = at(s, a); return Math.max(h(s), this.surf(x, z)); };
+    const V = [[0, -hw, 0], [0, hw, 0], [2.4, -hw, 0.05], [2.4, hw, 0.05], [OPEN, -hw, 0.05], [OPEN, hw, 0.05]].flatMap(([s, a, up]) => { const [x, z] = at(s, a); return [x, y(s, a) + up, z]; });
+    o.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); o.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4]); o.computeBoundingSphere();
     const k = new THREE.Mesh(o, maskMaterial()); k.renderOrder = ORDER + 1; k.name = 'way-down'; this.masks.push([k, mx, mz]); this.exits.push(X);
   }
   near(x, z) { let b = null, d = 260; for (const H of this.halls) for (const [a, c] of H.P) { const e = Math.hypot(a - x, c - z); if (e < d) { d = e; b = H; } } return b; }
@@ -293,7 +303,8 @@ export class Under {
     return false;
   }
   // in the street's opening, going down?
-  inWell(x, z) { return this.exits.some((X) => { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; return s > -0.3 && s < X.run && Math.abs(a) < X.hw; }); }
+  // (from a stride before the first step: a foot is over it already)
+  inWell(x, z, before = 0.3) { return this.exits.some((X) => { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; return s > -before && s < X.run && Math.abs(a) < X.hw; }); }
   // or in the opening itself, and the pavement before its first step?
   inOpening(x, z) { return this.exits.some((X) => { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; return s > -1.8 && s < OPEN + 0.4 && Math.abs(a) < X.hw + 0.4; }); }
 }

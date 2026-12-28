@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.45.1] - 2026-12-28
+
+### Fixed
+
+- Shibuya's subway entrances stand on the pavement: two of them were out in the road at the scramble crossing.
+- People in the street walk round subway entrances instead of through the glass, where the pavement cut them off at the waist.
+- A thin line of sky no longer shows round the top of a subway entrance's stairs.
+
 ## [0.45.0] - 2026-12-28
 
 ### Added
@@ -1436,7 +1444,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.1...HEAD
+[0.45.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.0...v0.45.1
 [0.45.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.1...v0.45.0
 [0.44.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.0...v0.44.1
 [0.44.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.43.0...v0.44.0
