@@ -11,15 +11,17 @@ function functionsDev() {
     configureServer(server) {
       const e = loadEnv(server.config.mode, process.cwd(), '');
       for (const k of FEED_KEYS) if (e[k] && !process.env[k]) process.env[k] = e[k];
+      process.env.ARCADE_DRY ??= '1'; // (nothing played here is counted on Tamamo)
       const require = createRequire(import.meta.url);
-      for (const fnPath of ['threats/feed', 'weather/storms']) {
+      for (const fnPath of ['threats/feed', 'weather/storms', 'arcade/play']) {
         server.middlewares.use(`/api/${fnPath}`, async (req, res) => {
           try {
             const path = require.resolve(`./functions/packages/${fnPath}/index.js`);
             delete require.cache[path]; // pick up edits without restarting
             const fn = require(path);
-            const out = await fn.main(Object.fromEntries(new URL(req.url, 'http://dev').searchParams));
-            res.writeHead(200, out.headers);
+            let said = ''; for await (const c of req) said += c;
+            const out = await fn.main({ ...Object.fromEntries(new URL(req.url, 'http://dev').searchParams), ...(said ? JSON.parse(said) : {}) });
+            res.writeHead(out.statusCode || 200, out.headers);
             res.end(JSON.stringify(out.body));
           } catch (e) {
             res.writeHead(500, { 'Content-Type': 'application/json' });

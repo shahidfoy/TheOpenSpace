@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-28
+
+### Added
+
+- The glass doors of an arcade show the real street outside, live: the cars, people, lights and weather that are out there.
+- Capsule machines, change machines, photo booths, drinks machines and prize counters in the arcades.
+
+### Changed
+
+- The four Shibuya arcades look much more like the real shops, outside and in: their cladding, signs, porches, floors, ceilings and colours.
+- Glass, polished floors and cabinets in the arcades reflect the room around them.
+- The three featured cabinets stand in different places in each arcade, and the other games are shuffled among them.
+- Games fill the screen without a website around them, and can't open other pages or tabs. Each play, and the time spent playing, still
+  counts on Tamamo.
+
+### Fixed
+
+- You walk at a normal pace in an arcade instead of skipping about (hold Shift to jog).
+- On phones the bottom of a game is no longer cut off.
+- The Open Space can't be picked on an arcade cabinet any more: it crashed when run inside itself.
+
 ## [0.47.0] - 2026-12-28
 
 ### Added
@@ -1479,7 +1500,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.47.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.0...HEAD
+[0.48.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.1...v0.46.0
 [0.45.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.0...v0.45.1

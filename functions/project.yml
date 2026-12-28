@@ -1,6 +1,6 @@
 # DigitalOcean Functions project, deployed as the "api" component of the App Platform app
-# (see .do/app.yaml). Functions are served at /api/threats/feed and /api/weather/storms on the
-# game's own domain.
+# (see .do/app.yaml). Functions are served at /api/threats/feed, /api/weather/storms and
+# /api/arcade/play on the game's own domain.
 #
 # Optional threat-feed keys reach the function through the environment block below. App Platform
 # checks every dollar-brace reference in this file (comments included) against the api
@@ -29,3 +29,12 @@ packages:
         limits:
           timeout: 30000
           memory: 256
+  # plays in the arcades, counted on Tamamo → /api/arcade/play
+  - name: arcade
+    functions:
+      - name: play
+        runtime: nodejs:18
+        web: true
+        limits:
+          timeout: 15000
+          memory: 128

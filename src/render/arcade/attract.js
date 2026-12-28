@@ -161,10 +161,4 @@ export function marquees(games) {
   const t = texture(c); return { map: t, uv: (i) => { const x = (i % 2) / 2, y = Math.floor(i / 2) / rows; return [x, 1 - y - 1 / rows, x + 0.5, 1 - y]; } };
 }
 
-// the street outside, through the doors
-export function doorArt(A, night) {
-  const c = canvas(512, 384), g = c.getContext('2d'), l = g.createLinearGradient(0, 0, 0, 384); l.addColorStop(0, night ? '#101a3c' : '#5cb4f0'); l.addColorStop(0.7, night ? '#3b2d63' : '#d9f0fb'); g.fillStyle = l; g.fillRect(0, 0, 512, 384);
-  for (let i = 0; i < 7; i++) { const x = i * 80 - 20, hh = 120 + ((i * 53) % 90); g.fillStyle = night ? '#1c1b38' : '#aebfcd'; g.fillRect(x, 300 - hh, 74, hh); for (let y = 0; y < hh - 20; y += 22) for (let k = 0; k < 3; k++) { g.fillStyle = night ? ((i * 7 + y + k * 5) % 4 ? '#ffd27a' : '#2b2a4e') : '#7f9db4'; g.fillRect(x + 10 + k * 21, 312 - hh + y, 12, 11); } }
-  g.fillStyle = night ? '#2a2740' : '#c5c3c2'; g.fillRect(0, 300, 512, 84); void A; return texture(c);
-}
 export function exitSign() { const c = canvas(512, 128), g = c.getContext('2d'); g.fillStyle = '#0d8f4c'; g.fillRect(0, 0, 512, 128); fit(g, '出口  EXIT', 256, 66, 440, 84, { font: JP, fill: '#f4efe2' }); return texture(c); }

@@ -4,6 +4,7 @@
 //   const M = new Model(); M.add(ball(0.3), '#fff', [x, y, z]); scene.add(M.mesh({ line: 0.006 }))
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { PROBE, SEEN } from './shine.js';
 
 const V = `varying vec3 vN, vW, vC; varying vec2 vG; attribute vec2 glow; attribute vec3 color;
   void main() { vec4 p = vec4(position, 1.0); vec3 n = normal;
@@ -12,11 +13,12 @@ const V = `varying vec3 vN, vW, vC; varying vec2 vG; attribute vec2 glow; attrib
   #endif
     vec4 w = modelMatrix * p; mat3 m = mat3(modelMatrix); vN = m * n; if (determinant(m) < 0.0) vN.y = -vN.y; // (in the floor: lit as the thing itself is)
     vW = w.xyz; vC = color; vG = glow; gl_Position = projectionMatrix * viewMatrix * w; }`;
-const F = `varying vec3 vN, vW, vC; varying vec2 vG; uniform float uK;
+const F = `varying vec3 vN, vW, vC; varying vec2 vG; uniform float uK; ${SEEN}
   void main() { vec3 n = normalize(vN), v = cameraPosition - vW; if (vW.y < 0.0) v.y = -v.y - 2.0 * vW.y; v = normalize(v);
     float h = dot(n, normalize(vec3(0.35, 0.85, 0.55))) * 0.5 + 0.5; vec3 c = vC * mix(vec3(0.56, 0.47, 0.68), vec3(1.0), smoothstep(0.36, 0.44, h)); c = mix(c, min(vC * 1.16 + 0.03, vec3(1.0)), smoothstep(0.8, 0.86, h));
     c *= mix(0.74, 1.0, smoothstep(-0.05, 0.4, abs(vW.y))); // (darker by the floor)
     float g = pow(max(0.0, dot(n, normalize(v + normalize(vec3(0.25, 0.9, 0.7))))), 70.0); c += vG.y * smoothstep(0.35, 0.5, g) * 0.75; c += vG.y * 0.35 * smoothstep(0.55, 0.8, 1.0 - max(0.0, dot(n, v))) * vC;
+    float m = smoothstep(0.9, 1.4, vG.y); if (m > 0.0) c = mix(c, seen(vW, reflect(-v, n), 2.0) * (vC * 0.6 + 0.4), m * (0.16 + 0.5 * pow(1.0 - max(0.0, dot(n, v)), 3.0))); // (what is polished shows the room)
     c = mix(c, vC * (1.0 + 0.25 * max(0.0, dot(n, v))), vG.x); gl_FragColor = vec4(c * uK, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -30,14 +32,14 @@ const LF = `void main() { gl_FragColor = vec4(0.022, 0.014, 0.034, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
-export const toon = () => new THREE.ShaderMaterial({ vertexShader: V, fragmentShader: F, uniforms: { uK: { value: 1 } } });
+export const toon = () => new THREE.ShaderMaterial({ vertexShader: V, fragmentShader: F, uniforms: { ...PROBE, uK: { value: 1 } } });
 const inkLine = (w) => new THREE.ShaderMaterial({ vertexShader: LV, fragmentShader: LF, uniforms: { uW: { value: w } }, side: THREE.BackSide });
 
 // ---- the shapes
 let D = 1; const few = (n, least) => (D === 1 ? n : Math.max(Math.min(n, least), Math.round(n * D)));
 export const detail = (k) => { D = k; }; // (1: all of it; less: fewer sides to everything made from now on)
 export const ball = (r, n = 18) => { n = few(n, 8); return new THREE.SphereGeometry(r, n, Math.max(5, Math.round(n * 0.7))); };
-export const box = (w, h, d, r = 0.02) => new RoundedBoxGeometry(w, h, d, D < 1 ? 1 : 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
+export const box = (w, h, d, r = 0.02) => new RoundedBoxGeometry(w, h, d, D < 1 || r < 0.012 ? 1 : 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
 export const cyl = (a, b, h, n = 24) => new THREE.CylinderGeometry(a, b, h, few(n, 8));
 export const ring = (r, t, n = 32, m = 10, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, few(m, 5), few(n, 10), arc);
 // a profile [radius, y] turned round, smooth through its points
@@ -46,9 +48,9 @@ export const tube = (pts, r, n = 40, closed = false, m = 8) => new THREE.TubeGeo
 export const cut = (shape, d, bevel = 0.012, curve = 14) => new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: D < 1 ? 1 : 2, curveSegments: few(curve, 6) });
 export const outline = (pts) => { const s = new THREE.Shape(); pts.forEach(([x, y], i) => s[i ? 'lineTo' : 'moveTo'](x, y)); s.closePath(); return s; };
 export const soft = (pts) => { const s = new THREE.Shape(), [a, ...b] = pts.map(([x, y]) => new THREE.Vector2(x, y)); s.moveTo(a.x, a.y); s.splineThru([...b, a]); return s; }; // (the same, rounded)
-// glass: hardly there in the middle, bright at its edge
-export const glassy = (color, k = 0.1, e = 0.8) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uC: { value: new THREE.Color(color) }, uA: { value: new THREE.Vector2(k, e) } }, vertexShader: 'varying vec3 vN, vV; void main() { vec4 m = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -m.xyz; gl_Position = projectionMatrix * m; }',
-  fragmentShader: 'varying vec3 vN, vV; uniform vec3 uC; uniform vec2 uA; void main() { float e = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2); gl_FragColor = vec4(mix(uC, vec3(1.0), 0.25), uA.x + uA.y * e);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
+// glass: hardly there in the middle, bright at its edge, with the room in it (shine.js)
+export const glassy = (color, k = 0.1, e = 0.8) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...PROBE, uC: { value: new THREE.Color(color) }, uA: { value: new THREE.Vector2(k, e) } }, vertexShader: 'varying vec3 vN, vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vN = mat3(modelMatrix) * normal; vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+  fragmentShader: `varying vec3 vN, vW; uniform vec3 uC; uniform vec2 uA; ${SEEN} void main() { vec3 n = normalize(vN), v = normalize(cameraPosition - vW); if (dot(n, v) < 0.0) n = -n; float e = pow(1.0 - dot(n, v), 2.2); vec3 s = seen(vW, reflect(-v, n), 1.0); float b = max(s.r, max(s.g, s.b)) * (0.18 + 0.6 * e); gl_FragColor = vec4(mix(mix(uC, vec3(1.0), 0.25), s, clamp(b * 1.4, 0.0, 0.85)), min(0.95, uA.x + uA.y * e + b * 0.6));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
 // a rounded rectangle about 0, 0 (arch: its top a half circle)
 export function plate(w, h, r, arch = false) {
   const s = new THREE.Shape(), a = w / 2, b = h / 2; r = Math.min(r, a, b); s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r);
