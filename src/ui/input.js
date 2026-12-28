@@ -1,12 +1,15 @@
 // Touch: left virtual joystick moves, drag anywhere else on the canvas to steer, hold buttons.
 // Desktop: WASD move, mouse-drag / arrows steer, R/F up/down (jetpack on foot), Shift boost/sprint, Space mine,
 // Alt held: walk (on foot in the cities).
+// Driving: WASD or the arrows; on touch the stick points the car where to go (driveHelp.js), BRAKE brakes and reverses, DRIFT is the handbrake.
 // Surface mech: Space jump (again in the air = double jump, hold = fly up; Shift in the air = rocket boost).
 // Fighting (mech and characters, the Daywalker kit): click / J attack (hold to keep going), R / middle-click swap sword and
 // shotgun, E dash, F / right-click hold block (press just before a hit to parry), K / C awakening, Q ultimate, L launcher.
 // The mouse wheel swaps weapons too. With the shotgun out the mouse is captured: move to aim at the crosshair, left
 // button fires, right button looks down the sights (Esc frees the mouse).
 // Arena: Tab switch lock-on, Enter start a battle.
+import { stickDrive } from '../render/drive/driveHelp.js';
+
 export function createInput(app) {
   const keys = {};
   const joy = { x: 0, y: 0, id: null, run: false }; // (run: the thumb is well past the ring, which is a sprint)
@@ -146,11 +149,18 @@ export function createInput(app) {
     const now = { ...held }; for (const b in down) { now[b] ||= down[b]; down[b] = false; }
     out.move.x = clamp(joy.x + k('KeyD') - k('KeyA'));
     out.move.y = clamp(joy.y + k('KeyW') - k('KeyS'));
+    // driving: the arrows drive too, and the stick is a wheel and an accelerator in one
+    const car = app.mode === 'earth' && !!app.earthView?.drive?.active;
+    if (car) {
+      const s = stickDrive(joy.x, joy.y);
+      out.move.x = clamp(s.steer + k('KeyD') - k('KeyA') + k('ArrowRight') - k('ArrowLeft'));
+      out.move.y = now.mine ? -1 : clamp(s.throttle + k('KeyW') - k('KeyS') + k('ArrowUp') - k('ArrowDown'));
+    }
     // on foot in the cities, hold Alt to walk (the keys alone always run, as a stick pushed all the way)
     if ((keys.AltLeft || keys.AltRight) && app.mode === 'earth' && app.earthView?.walk?.active) { out.move.x *= 0.25; out.move.y *= 0.25; }
     out.lift = clamp((now.up ? 1 : 0) - (now.down ? 1 : 0) + k('KeyR') + k('KeyE') - k('KeyF') - k('KeyQ'));
-    out.lookX = look.x + (k('ArrowRight') - k('ArrowLeft')) * 320 * dt;
-    out.lookY = look.y + (k('ArrowDown') - k('ArrowUp')) * 260 * dt;
+    out.lookX = look.x + (car ? 0 : k('ArrowRight') - k('ArrowLeft')) * 320 * dt;
+    out.lookY = look.y + (car ? 0 : k('ArrowDown') - k('ArrowUp')) * 260 * dt;
     look.x = look.y = 0;
     out.zoom = zoom;
     zoom = 1;

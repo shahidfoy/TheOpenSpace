@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-28
+
+### Added
+
+- The arrow keys drive too.
+- On touch there is a DRIFT button (the handbrake).
+
+### Changed
+
+- Driving is easier. The car turns tighter and no longer runs wide on full lock, slows by itself for a corner taken too fast, runs along
+  the road when you let go of the steering, and slides past a wall it brushes instead of sticking to it.
+- On touch, push the stick the way you want to go: the car keeps going while you turn. Pull it back to brake and reverse.
+- Tyres screech only in drifts and in sharp turns taken at the limit, and more quietly: no longer when you brake, pull away, change
+  lanes or take an ordinary corner.
+
+### Fixed
+
+- The BRAKE button on touch did nothing while driving: it now brakes, then reverses.
+
 ## [0.46.0] - 2026-12-28
 
 ### Added
@@ -1460,7 +1479,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.46.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.47.0...HEAD
+[0.47.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.1...v0.46.0
 [0.45.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.0...v0.45.1
 [0.45.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.1...v0.45.0
