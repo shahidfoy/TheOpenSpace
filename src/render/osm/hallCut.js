@@ -85,7 +85,8 @@ export function reached(b, base, halls) {
 // from the ceiling of the concourse under it. There they stop over that ceiling. ceil(x, z): its height, or null where
 // there is no passage; heights and points in tile metres. Before cutHalls, which copies what it cuts
 const SUNK = 4, SHOW = 0.4;                      // m: how far down the walls go; what is always left of that
-export function* liftFeet(g, b, base, ceil, wall) {
+// (near(x0, x1, z0, z1): could anything be under there at all? A tile has some hundred thousand walls, and asking every metre of them took 100 ms)
+export function* liftFeet(g, b, base, ceil, wall, near = null) {
   const cells = g.children.filter((o) => o.material === wall && o.geometry.index?.array);
   if (!cells.length || !b?.bid || !base) return 0;
   const A = cells[0].geometry.attributes, P = A.position.array, foot = (v) => Math.abs(P[v * 3 + 1] - base[b.bid[v]] + SUNK) < 0.05, up = new Map();
@@ -94,6 +95,7 @@ export function* liftFeet(g, b, base, ceil, wall) {
     const I = m.geometry.index.array;
     for (let t = 0; t < I.length; t += 3) {
       if ((++work & 4095) === 0) yield;
+      if (near) { const p = I[t] * 3, q = I[t + 1] * 3, r = I[t + 2] * 3; if (!near(Math.min(P[p], P[q], P[r]), Math.max(P[p], P[q], P[r]), Math.min(P[p + 2], P[q + 2], P[r + 2]), Math.max(P[p + 2], P[q + 2], P[r + 2]))) continue; }
       const F = [I[t], I[t + 1], I[t + 2]].filter(foot); if (F.length !== 2) continue; // (each wall's foot: an edge of one of its two triangles)
       const [p, q] = F, x = P[p * 3], z = P[p * 3 + 2], ex = P[q * 3] - x, ez = P[q * 3 + 2] - z, n = Math.max(1, Math.ceil(Math.hypot(ex, ez))), bi = b.bid[p];
       for (let i = 0; i <= n; i++) { const c = ceil(x + (ex * i) / n, z + (ez * i) / n); if (c != null) up.set(bi, Math.max(up.get(bi) ?? -Infinity, c)); }

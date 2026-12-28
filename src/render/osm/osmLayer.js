@@ -375,7 +375,8 @@ export class OsmLayer {
       const e = 1e-4, c = (q) => Math.min(1 - e, Math.max(e, q)), la = latOfRow(y + c(v)), lo = lonOfCol(x + c(u));
       if (V.heightZoom(latOfRow(y + v), lonOfCol(x + u)) < V.heightZoom(la, lo)) return V.groundHeight(la, lo) ?? 0;
     }
-    return V.groundHeight(latOfRow(y + v), lonOfCol(x + u)) ?? 0;
+    const zoned = this.plateau.live;
+    return V.groundTile(x + u, y + v, zoned ? latOfRow(y + v) : 0, zoned ? lonOfCol(x + u) : 0) ?? 0;
   }
 
   // ROADS OVER THE GROUND. Each road vertex sits ROAD_LIFT over the ground under it, but the ribbon is flat between its
@@ -399,11 +400,13 @@ export class OsmLayer {
     // share most of their samples. The nearest corner's own height is up to a metre out on a steep hill, and lifted
     // every path there)
     const D = 2, M = Math.ceil(S / D) + 66, memo = new Float32Array(M * M).fill(NaN);
+    // (inside the tile straight from the view, each row's and column's place on the globe worked out once: ground() does it every time)
+    const E = Math.floor(S / D), LA = Float64Array.from({ length: E + 1 }, (_, j) => latOfRow(t.y + (j * D) / S)), LO = Float64Array.from({ length: E + 1 }, (_, i) => lonOfCol(t.x + (i * D) / S)), V = this.view;
     const node = (i, j) => {
       const a = i + 32, b = j + 32;
       if (a < 0 || b < 0 || a >= M || b >= M) return this.ground(t.x, t.y, (i * D) / S, (j * D) / S);
       const h = memo[b * M + a];
-      return h === h ? h : (memo[b * M + a] = this.ground(t.x, t.y, (i * D) / S, (j * D) / S));
+      return h === h ? h : (memo[b * M + a] = i >= 0 && j >= 0 && i * D < S && j * D < S ? V.groundTile(t.x + (i * D) / S, t.y + (j * D) / S, LA[j], LO[i]) ?? 0 : this.ground(t.x, t.y, (i * D) / S, (j * D) / S));
     };
     const gnd = (x, z) => {
       x /= D; z /= D;
@@ -421,6 +424,14 @@ export class OsmLayer {
       if (!top[a] || !top[b] || !top[c]) continue;
       const ax = pos[a * 3], az = pos[a * 3 + 2], bx = pos[b * 3], bz = pos[b * 3 + 2], cx = pos[c * 3], cz = pos[c * 3 + 2];
       if ((bx - ax) * (cz - az) - (bz - az) * (cx - ax) === 0) continue; // (a sliver)
+      // (over all of the lattice's corners round it, it is over whatever is between them: most of a city's streets, and
+      // not one of the ten samples to take)
+      const i0 = Math.floor(Math.min(ax, bx, cx) / D), i1 = Math.floor(Math.max(ax, bx, cx) / D) + 1, j0 = Math.floor(Math.min(az, bz, cz) / D), j1 = Math.floor(Math.max(az, bz, cz) / D) + 1;
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) <= 20) {
+        const low = Math.min(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) - CLEAR; let over = true;
+        for (let j = j0; over && j <= j1; j++) for (let i = i0; i <= i1; i++) if (node(i, j) > low) { over = false; break; }
+        if (over) continue;
+      }
       if (rd.kind[a] === 2 && rd.kind[b] === 2 && rd.kind[c] === 2) {
         const V = [a, b, c], K3 = V.map(at), up = K3.map((q) => own.get(q) || 0);
         for (const w of W) {

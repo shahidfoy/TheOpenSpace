@@ -1365,14 +1365,19 @@ export class EarthView {
     const p = this.osm?.plateau?.heightAt(lat, lon, (a, b) => this.terrainHeight(a, b, raw));
     return p ?? this.terrainHeight(lat, lon, raw);
   }
-  terrainHeight(lat = this.info.lat, lon = this.info.lon, raw = false) {
+  // the same for a point given in zoom 14's tiles, as the streets have theirs: straight from the heights, not by way of the
+  // globe and back (some million times a tile). lat, lon: the same point, for the surveyed squares (needed while one stands)
+  groundTile(fx, fy, lat, lon) {
+    this.at14x = fx; this.at14y = fy;
+    return this.osm?.plateau?.heightAt(lat, lon, (this.at14 ||= () => this.terrainTile(this.at14x, this.at14y))) ?? this.terrainTile(fx, fy);
+  }
+  terrainHeight(lat = this.info.lat, lon = this.info.lon, raw = false) { const [x, y] = tileXY(lat, lon, 14); return this.terrainTile(x, y, raw); }
+  terrainTile(fx, fy, raw = false) {
     // (from the finest there is, as heightZoom counts it, not from the level drawn at your height: a street laid while you
     // were high up took the coarse ground's heights and was marked as laid on the finest, and stayed metres off it)
-    let at = tileXY(lat, lon, 14);
-    const t = finest(at);
+    const t = finest([fx, fy]);
     if (t) {
-      if (t.z !== 14) at = tileXY(lat, lon, t.z);
-      const [fx, fy] = at;
+      if (t.z !== 14) { const k = 2 ** (t.z - 14); fx *= k; fy *= k; }
       const u = (fx % 1) * SEG, v = (fy % 1) * SEG;
       const i = Math.min(SEG - 1, Math.floor(u)), j = Math.min(SEG - 1, Math.floor(v)), a = u - i, b = v - j;
       if (!raw && t.shore) {

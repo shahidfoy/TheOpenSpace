@@ -216,7 +216,8 @@ export class RoadTunnels {
     yield;
     const L = this.layer;
     // (a building's walls go on some way into the ground: not down into the tunnel under it)
-    if (t.data.b && base) yield* liftFeet(g, t.data.b, base, (x, z) => { let c = null; for (const q of this.list(T, x, z, 0.8)) if (!q.open) c = Math.max(c ?? -Infinity, q.y + CEIL + 0.1); return c; }, L.wallMat);
+    const near = t.data.b && base ? this.shallow(T) : null;
+    if (near?.some) yield* liftFeet(g, t.data.b, base, (x, z) => { let c = null; if (near.at(x, z)) for (const q of this.list(T, x, z, 0.8)) if (!q.open) c = Math.max(c ?? -Infinity, q.y + CEIL + 0.1); return c; }, L.wallMat, near.near);
     for (const [set, inner] of [[out, false], [deep, true]]) {
       for (const [bin, mat] of [[set.B, L.landmarks.plain], [set.G, L.tunnelLamps()]]) if (bin.p.length) { const m = new THREE.Mesh(bin.geometry(), mat); m.castShadow = bin === set.B; m.receiveShadow = true; m.name = 'road-tunnel'; gpuOnly(m.geometry); g.add(m); if (inner) T.inner.push(m); }
       const geo = set.R.geometry(); if (geo) { const m = new THREE.Mesh(geo, L.roadMat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'road-tunnel-road'; gpuOnly(geo); g.add(m); if (inner) T.inner.push(m); }
@@ -226,6 +227,19 @@ export class RoadTunnels {
     return T;
   }
 
+  // where a tube lies near enough under the ground for a building's walls to reach down into it: the 4 m squares of it, and
+  // the 16 m ones. (A tile has some hundred thousand walls: asked of every metre of them, list() took 100 ms a tile)
+  shallow(T) {
+    const fine = new Set(), wide = new Set();
+    for (const w of T.ways) for (let i = 0; i + 1 < w.run.length; i++) {
+      if (Math.min(w.dep[i], w.dep[i + 1]) - CEIL > 7) continue;
+      const P = w.pts, ax = P[i * 2], az = P[i * 2 + 1], ex = P[i * 2 + 2] - ax, ez = P[i * 2 + 3] - az, l = Math.hypot(ex, ez) || 1, n = Math.ceil(l / 2), hi = Math.max(w.hi[i], w.hi[i + 1]) + 3, lo = -Math.max(w.lo[i], w.lo[i + 1]) - 3;
+      for (let k = 0; k <= n; k++) for (let o = lo; o < hi + 2; o += 2) { const x = ax + (ex * k) / n - (ez / l) * o, z = az + (ez * k) / n + (ex / l) * o; fine.add(Math.floor(x / 4) * 65536 + Math.floor(z / 4)); wide.add(Math.floor(x / 16) * 65536 + Math.floor(z / 16)); }
+    }
+    const at = (x, z) => fine.has(Math.floor(x / 4) * 65536 + Math.floor(z / 4));
+    const near = (x0, x1, z0, z1) => { for (let a = Math.floor(x0 / 16); a <= Math.floor(x1 / 16); a++) for (let b = Math.floor(z0 / 16); b <= Math.floor(z1 / 16); b++) if (wide.has(a * 65536 + b)) return true; return false; };
+    return { some: fine.size > 0, at, near };
+  }
   // every tunnel road over the tile's (x, z): { w, i, y, dep, open }, those m past its walls too
   list(T, x, z, m = 0.3) {
     const c = T.grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)), out = []; if (!c) return out;

@@ -23,11 +23,12 @@ export function cutDeck(attrs, index, openings, from = 0) {
     const side = q.map((a, i) => { const b = q[(i + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l; if ((mx - a[0]) * nx + (mz - a[1]) * nz < 0) { nx = -nx; nz = -nz; } return [nx, nz, -(a[0] * nx + a[1] * nz)]; });
     return { side, lo, hi, x0: Math.min(...q.map((c) => c[0])), x1: Math.max(...q.map((c) => c[0])), z0: Math.min(...q.map((c) => c[1])), z1: Math.max(...q.map((c) => c[1])) };
   });
-  const gone = new Set();
+  const gone = []; // (in order)
   // (which 32 m squares have an opening at all: a tile has some hundred thousand triangles, and a tunnel's way down is in many pieces)
   const C = 32, cells = new Map();
   for (const o of B) for (let i = Math.floor(o.x0 / C); i <= Math.floor(o.x1 / C); i++) for (let j = Math.floor(o.z0 / C); j <= Math.floor(o.z1 / C); j++) { const c = i * 65536 + j, l = cells.get(c); if (l) l.push(o); else cells.set(c, [o]); }
   const round = (x0, x1, z0, z1) => { let l = null; for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) for (let j = Math.floor(z0 / C); j <= Math.floor(z1 / C); j++) { const c = cells.get(i * 65536 + j); if (c) l = l ? l.concat(c.filter((o) => !l.includes(o))) : c; } return l; };
+  let A0 = Infinity, A1 = -Infinity, A2 = Infinity, A3 = -Infinity; for (const o of B) { A0 = Math.min(A0, o.x0); A1 = Math.max(A1, o.x1); A2 = Math.min(A2, o.z0); A3 = Math.max(A3, o.z1); } // (all of them)
   // (a corner: where it is, and how much of each of the triangle's three)
   const split = (poly, [nx, nz, d]) => {
     const v = poly.map((c) => c.x * nx + c.z * nz + d), a = [], b = [];
@@ -42,8 +43,11 @@ export function cutDeck(attrs, index, openings, from = 0) {
     for (let i = 1; i + 1 < poly.length; i++) out[g].push(s, s + i, s + i + 1);
   };
   for (let t = 0; t < index.length; t += 3) {
-    const p = index[t] * 3, q = index[t + 1] * 3, r = index[t + 2] * 3, some = round(Math.min(P[p], P[q], P[r]), Math.max(P[p], P[q], P[r]), Math.min(P[p + 2], P[q + 2], P[r + 2]), Math.max(P[p + 2], P[q + 2], P[r + 2]));
-    if (!some) continue;
+    const p = index[t] * 3, q = index[t + 1] * 3, r = index[t + 2] * 3, x0 = Math.min(P[p], P[q], P[r]), x1 = Math.max(P[p], P[q], P[r]); if (x1 < A0 || x0 > A1) continue;
+    const z0 = Math.min(P[p + 2], P[q + 2], P[r + 2]), z1 = Math.max(P[p + 2], P[q + 2], P[r + 2]); if (z1 < A2 || z0 > A3) continue;
+    const some = round(x0, x1, z0, z1); if (!some) continue;
+    let any = false; for (const o of some) if (x1 > o.x0 && x0 < o.x1 && z1 > o.z0 && z0 < o.z1) { any = true; break; }
+    if (!any) continue;
     const T = [index[t], index[t + 1], index[t + 2]], X = T.map((v) => P[v * 3]), Y = T.map((v) => P[v * 3 + 1]), Z = T.map((v) => P[v * 3 + 2]);
     const near = some.filter((o) => Math.max(...X) > o.x0 && Math.min(...X) < o.x1 && Math.max(...Z) > o.z0 && Math.min(...Z) < o.z1 && Math.min(...Y) > o.lo && Math.max(...Y) < o.hi);
     if (!near.length) continue;
@@ -57,11 +61,12 @@ export function cutDeck(attrs, index, openings, from = 0) {
       }
       left = next;
     }
-    if (cut) { gone.add(t); for (const poly of left) put(T, poly, t < from ? 0 : 1); }
+    if (cut) { gone.push(t); for (const poly of left) put(T, poly, t < from ? 0 : 1); }
   }
-  if (!gone.size) return null;
-  const I = new Uint32Array(index.length - gone.size * 3 + out[0].length + out[1].length); let at = 0, mid = 0;
-  const copy = (a, b) => { for (let t = a; t < b; t += 3) if (!gone.has(t)) { I[at++] = index[t]; I[at++] = index[t + 1]; I[at++] = index[t + 2]; } };
+  if (!gone.length) return null;
+  const I = new Uint32Array(index.length - gone.length * 3 + out[0].length + out[1].length); let at = 0, mid = 0, g = 0;
+  const run = (a, b) => { if (b > a) { I.set(index.subarray(a, b), at); at += b - a; } };
+  const copy = (a, b) => { for (; g < gone.length && gone[g] < b; g++) { run(a, gone[g]); a = gone[g] + 3; } run(a, b); }; // (stretch by stretch)
   copy(0, from); I.set(out[0], at); mid = at += out[0].length; copy(from, index.length); I.set(out[1], at);
   return { index: I, from: mid, attrs: Object.fromEntries(names.map((k) => { const A = attrs[k].array, W = new A.constructor(A.length + add[k].length); W.set(A); W.set(add[k], A.length); return [k, W]; })) };
 }

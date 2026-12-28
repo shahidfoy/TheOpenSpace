@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.44.1] - 2026-12-28
+
+### Fixed
+
+- Subway stations and road tunnels no longer run into one another: a station by a road tunnel lies deeper, with longer stairs, and
+  the tracks pass over or under the road.
+- Subway stations take less time to build while the streets round you load.
+
 ## [0.44.0] - 2026-12-28
 
 ### Added
@@ -1415,7 +1423,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.1...HEAD
+[0.44.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.0...v0.44.1
 [0.44.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.3...v0.42.0

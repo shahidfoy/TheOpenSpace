@@ -1125,7 +1125,7 @@ export class Plateau {
     return G.min + ((h00 * (1 - a) + h10 * a) * (1 - b) + (h01 * (1 - a) + h11 * a) * b) / 100;
   }
   local(z, lat, lon) { // lat/lon → zone metres (east, south)
-    return [(lon - z.Z.lon) * 111195 * Math.cos(z.Z.lat * D2R), -(lat - z.Z.lat) * 111195];
+    return [(lon - z.Z.lon) * 111195 * (z.cl ??= Math.cos(z.Z.lat * D2R)), -(lat - z.Z.lat) * 111195]; // (asked some million times a tile)
   }
   // the median gap between the terrain and the zone's ground round its edge: the zone's lift
   align(z) {
@@ -1193,6 +1193,8 @@ export class Plateau {
   // sink (m, optional, the terrain mesh only): how far under the zone's ground the terrain lies inside it, coming in
   // over its outer 30 m. The terrain is never drawn there (its shader discards it), but passes that don't run that
   // shader still see it: lying on the road it would show as rows of dots along its grid
+  // (is there one at all?)
+  get live() { for (const z of this.zones) if (z.off != null) return true; return false; }
   heightAt(lat, lon, terrain, sink = 0) {
     for (const z of this.zones) {
       if (z.off == null) continue;
