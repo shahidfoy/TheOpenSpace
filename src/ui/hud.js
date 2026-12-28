@@ -320,6 +320,7 @@ export class Hud {
       case 'alight': this.app.earthView.alightTrain(); return;
       case 'arcadeIn': this.app.earthView.arcade.enter(); return;
       case 'arcadeUse': this.app.earthView.arcade.use(); return;
+      case 'arcadeQuit': this.app.earthView.arcade.quit(); return;
       case 'arcadeOut': this.close(); this.app.earthView.arcade.leave(); return;
       case 'rideSit': this.app.earthView.ride.toggleSeat(); return;
       case 'rideView': this.app.earthView.ride.toggleOutside(); return;
@@ -856,8 +857,12 @@ export class Hud {
     } else if (RD) {
       html = `<span class="job-k">${icon('train')}${esc(RD.line)}</span><b>${RD.at ? `${esc(RD.at)} · doors ${RD.doors ? 'open' : 'closed'}` : RD.next ? `Next · ${esc(RD.next)}` : 'Running'}</b><em>${Math.round(RD.speed * 3.6)} km/h${!RD.at && RD.togo != null && RD.togo < 20000 ? ` · ${m(RD.togo)}` : ''}</em>`;
       btns = `<button class="btn sm" data-act="rideSit">${icon(RD.seated ? 'stand' : 'seat')}${RD.seated ? 'STAND' : 'SIT'}</button><button class="btn sm" data-act="rideView">${icon(RD.outside ? 'train' : 'eye')}${RD.outside ? 'BACK IN' : 'OUTSIDE'}</button>`;
+    } else if (AR?.claw?.on) {
+      const C = AR.claw, hint = touch ? 'stick moves the claw' : 'WASD moves the claw · mouse looks round';
+      html = `<span class="job-k">${icon('pad')}CRANE GAME</span><b>${C.t != null ? `<i class="${C.t < 6 ? 'hot' : ''}">${C.t} s</i>` : esc(C.said || 'Here it goes…')}</b><em>${C.t != null ? hint : `${C.found} of ${C.all} plushies found`}</em>`;
+      btns = `<button class="btn sm ghost" data-act="arcadeQuit">${touch ? '' : '<kbd>Q</kbd> '}STOP</button>`;
     } else if (AR) {
-      html = `<span class="job-k">${icon('pad')}${esc(AR.name)}</span><b>${AR.game ? esc(AR.game) : 'Pick a cabinet'}</b><em>${AR.game ? esc(AR.line) : 'walk up to one to play it'}</em>`;
+      html = `<span class="job-k">${icon('pad')}${esc(AR.name)}</span><b>${AR.game ? esc(AR.game) : 'Pick a cabinet'}</b><em>${AR.claw ? `${esc(AR.line)} · ${AR.claw.found} of ${AR.claw.all} found` : AR.game ? esc(AR.line) : 'walk up to one to play it'}</em>`;
     } else if (B) {
       // a street pickup close by: what it is, what it pays, and the ring filling while you stand in it
       const j = B.job;
@@ -870,7 +875,7 @@ export class Hud {
     // ---- the one prompt: what you can do right here. (Getting out of a car waits until you've slowed; it is always in
     // the menu too, as TAKE OFF and the way back to Eden are)
     const land = this.$('land'), bike = ['motorbike', 'bicycle', 'moped', 'jetski', 'policebike'].includes(info.vehicle);
-    const P = AR ? (AR.moving ? null : AR.game ? ['arcadeUse', 'pad', 'PLAY', 'E'] : AR.door ? ['arcadeUse', 'exit', 'LEAVE', 'E'] : null) : RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
+    const P = AR ? (AR.claw?.on ? (AR.claw.phase === 'aim' ? ['arcadeUse', 'pad', 'DROP', 'E'] : AR.claw.phase === 'rest' && !AR.claw.busy ? ['arcadeUse', 'pad', 'PLAY AGAIN', 'E'] : null) : AR.moving ? null : AR.game ? ['arcadeUse', 'pad', 'PLAY', 'E'] : AR.door ? ['arcadeUse', 'exit', 'LEAVE', 'E'] : null) : RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
       : info.air ? ['eject', 'exit', 'EJECT']
         : info.driving ? (this.slow() ? ['exitCar', 'exit', bike ? 'GET OFF' : info.boat ? 'LEAVE BOAT' : 'GET OUT', 'E'] : null)
           : info.nearArcade ? ['arcadeIn', 'pad', `ENTER ${esc(info.nearArcade.name.toUpperCase())}`, 'E']

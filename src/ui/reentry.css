@@ -48,6 +48,10 @@ body.pm-on .wanted, body.pm-on .kit-hud, body.pm-on [class^="fh-"], body.pm-on .
 .pm-tray.in .mn-tile, .pm-tray.in .mn-veh, .pm-tray.in .pm-mate { animation: pm-tile 130ms 20ms cubic-bezier(.2,.9,.3,1) both; }
 @keyframes pm-tray { from { clip-path: polygon(-10% -10%, 110% -10%, 110% -10%, -10% -10%); transform: translate(12px, -36px); } to { clip-path: polygon(-10% -10%, 110% -10%, 110% 120%, -10% 120%); } }
 @keyframes pm-tile { from { transform: translate(8px, -22px); } }
+.pm-plush { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; width: 100%; }
+.pm-plush span { display: flex; justify-content: space-between; gap: 6px; padding: 7px 9px; background: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.45); font-size: 11px; }
+.pm-plush .on { background: rgba(255, 90, 138, 0.2); color: #fff; box-shadow: inset 3px 0 0 #ff5a8a; }
+.pm-plush em { font-style: normal; color: #ffb3cb; }
 .pm-classes { display: flex; gap: 8px; width: 100%; }
 .pm-class { flex: 1; min-width: 0; padding: 14px 18px 16px; display: grid; gap: 5px; align-content: start; text-align: left; color: var(--paper); background: var(--ink2); }
 .pm-class b { font: 700 18px/1 var(--display); } .pm-class em { font: 700 13px/1.2 var(--display); color: var(--orange); } .pm-class small { font: 500 13px/1.4 var(--display); }
