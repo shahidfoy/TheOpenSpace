@@ -5,7 +5,7 @@ import { ARCADES, GAMES, MAIN, REGULARS, PLAY, ROOM, REACH, plan, stand, cabinet
 
 const R = 0.3; // how wide you are (parkour.js)
 const box = (o, a, b) => { const t = Math.abs(Math.sin(o.yaw)) > 0.5; return { x0: o.x - (t ? b : a), x1: o.x + (t ? b : a), z0: o.z - (t ? a : b), z1: o.z + (t ? a : b) }; };
-const things = (P) => [...P.cabs.map((c) => box(c, 0.4 * c.size, 0.4 * c.size)), ...P.cranes.map((c) => box(c, 0.64, 0.56))];
+const things = (P) => [...P.cabs.map((c) => box(c, c.a || 0.4 * c.size, c.b || 0.4 * c.size)), ...P.cranes.map((c) => box(c, 0.64, 0.56))];
 
 test('the three named games stand in every arcade, each in its own cabinet', () => {
   assert.deepEqual(MAIN.map((g) => playUrl(g)), ['notable-fishing-terrains', 'chickensandy', 'little-alchemy-2'].map((s) => `https://tamamogram.com/play/${s}`));
@@ -33,7 +33,7 @@ test('every cabinet can be walked up to from the door, and is the one you are at
     const ok = (x, z) => Math.abs(x) < ROOM.w / 2 - R && z < -R && z > -ROOM.d + R && T.every((b) => Math.hypot(x - Math.max(b.x0, Math.min(b.x1, x)), z - Math.max(b.z0, Math.min(b.z1, z))) > R);
     const at = (x, z) => [Math.floor((x + ROOM.w / 2) / S), Math.floor(-z / S)], q = [at(0, -1.3)]; seen[q[0][1] * nx + q[0][0]] = 1;
     while (q.length) { const [i, j] = q.pop(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = i + a, v = j + b; if (u < 0 || v < 0 || u >= nx || v >= nz || seen[v * nx + u] || !ok((u + 0.5) * S - ROOM.w / 2, -(v + 0.5) * S)) continue; seen[v * nx + u] = 1; q.push([u, v]); } }
-    for (const c of P.cabs) { const s = stand(c), [i, j] = at(s.x, s.z); assert.ok(seen[j * nx + i], `${A.id}: ${c.game.name} at ${c.x},${c.z}`); assert.equal(cabinetAt(P.cabs, s.x, s.z), c); }
+    const spots = [...P.cabs, ...P.cranes]; for (const c of spots) { const s = stand(c), [i, j] = at(s.x, s.z); assert.ok(seen[j * nx + i], `${A.id}: ${c.game.name} at ${c.x},${c.z}`); assert.equal(cabinetAt(spots, s.x, s.z), c); }
   }
   assert.ok(REACH > 0.7);
 });

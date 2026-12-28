@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-28
+
+### Added
+
+- Notable Fishing Terrains, ChickenSandy and Little Alchemy 2 each have a cabinet of their own in Shibuya's arcades: a fishing boat
+  with fish swimming in its tanks, a chicken chef taller than you, and an alchemist's cauldron boiling over.
+- The arcades' crane machines can be played, free: steer the claw, let it down on a toy and carry it to the chute. There are
+  twelve plushies to find, one of them golden; the arcade's menu shows which you have.
+
+### Changed
+
+- On a phone held upright, a cabinet's whole screen is in view as you start to play it.
+
 ## [0.44.1] - 2026-12-28
 
 ### Fixed
@@ -1423,7 +1436,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.0...HEAD
+[0.45.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.1...v0.45.0
 [0.44.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.0...v0.44.1
 [0.44.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.42.0...v0.43.0

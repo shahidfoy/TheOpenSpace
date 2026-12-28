@@ -3,9 +3,13 @@
 // painted on (each face by the way it turns): two materials for the whole room, and nothing to light it with.
 //   room.scene, room.cabs (data/arcades.js plan()), room.boxes (what is in your way: parkour.js), room.tick(dt), room.dispose()
 import * as THREE from 'three';
-import { GAMES, ROOM, plan } from '../../data/arcades.js';
+import { GAMES, MAIN, ROOM, plan } from '../../data/arcades.js';
 import { Screens, marquees, doorArt, exitSign, texture, fit } from './attract.js';
 import { wallArt, floorTile } from './shopArt.js';
+import { hero } from './heroes.js';
+import { heroArt } from './heroArt.js';
+import { Cranes } from './cranes.js';
+import { CHUTE } from '../../sim/clawGame.js';
 
 const _c = new THREE.Color(), _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _p = new THREE.Vector3();
 // a pot of faces: coloured ones (shaded by the way they turn) or pictures
@@ -46,18 +50,17 @@ function cabinet(solid, screens, boards, c, uvS, uvM) {
   const py = (z) => 0.92 + (0.42 - z) * 0.31; solid.box(-0.195, py(0.27), 0.262, -0.18, py(0.27) + 0.085, 0.277, '#c9ccd6'); solid.ball(-0.1875, py(0.27) + 0.1, 0.27, 0.026, '#ff3b3b');
   for (let i = 0; i < 6; i++) { const x = 0.0 + (i % 3) * 0.085, z = 0.335 - Math.floor(i / 3) * 0.085 - (i % 3) * 0.008; solid.ball(x, py(z) + 0.002, z, 0.028, ['#ffe04a', '#38d0ff', '#ff5ad0'][i % 3], 6); }
 }
-// a crane machine: a lit glass box, toys heaped on its floor and more on a shelf behind
-function crane(solid, glass, m, A, r) {
-  solid.at.makeRotationY(m.yaw).setPosition(m.x, 0, m.z); glass.at.copy(solid.at); const w = 0.62, d = 0.52, P = ['#ff9dbb', '#ffe27a', '#8fd8ff', '#c3a5ff', '#a4eba0', '#ffffff', '#ffa46b'], [body, skirt, glow, head] = A.crane;
+// a crane machine: a lit glass box, with a chute in it. Its toys and its claw: cranes.js
+function crane(solid, glass, signs, m, A) {
+  solid.at.makeRotationY(m.yaw).setPosition(m.x, 0, m.z); glass.at.copy(solid.at); const w = 0.62, d = 0.52, [body, skirt, glow, head] = A.crane;
   solid.box(-w, 0.1, -d, w, 0.8, d, body); solid.box(-w + 0.04, 0, -d + 0.04, w - 0.04, 0.1, d - 0.04, '#24222e'); solid.box(-w + 0.06, 0.14, d, w - 0.06, 0.62, d + 0.012, skirt, true); solid.box(0.14, 0.18, d + 0.012, w - 0.12, 0.5, d + 0.02, '#1d1a2c'); solid.box(0.17, 0.44, d + 0.02, w - 0.15, 0.47, d + 0.03, '#f4f2fa');
-  solid.box(-w + 0.04, 0.74, d, w - 0.04, 0.84, d + 0.16, body); solid.box(-0.42, 0.84, d + 0.03, 0.3, 0.845, d + 0.14, '#2a2838'); solid.ball(-0.28, 0.865, d + 0.085, 0.036, '#ff3b3b'); solid.ball(-0.05, 0.86, d + 0.085, 0.032, '#ffe04a', 6); solid.ball(0.13, 0.86, d + 0.085, 0.032, '#38b0ff', 6);
-  solid.box(-w, 1.86, -d, w, 2.14, d, head); solid.box(-w + 0.05, 1.91, d, w - 0.05, 2.09, d + 0.012, '#fffdf4', true); for (let i = 0; i < 5; i++) solid.box(-w + 0.12 + i * 0.215, 1.95, d + 0.012, -w + 0.26 + i * 0.215, 2.05, d + 0.016, i % 2 ? skirt : A.a, true); solid.box(-w + 0.04, 1.835, -d + 0.04, w - 0.04, 1.862, d - 0.04, '#fffef4', true);
+  solid.box(-w + 0.04, 0.74, d, w - 0.04, 0.84, d + 0.16, body); solid.box(-0.42, 0.84, d + 0.03, 0.3, 0.845, d + 0.14, '#2a2838'); solid.ball(-0.28, 0.865, d + 0.085, 0.036, '#ff3b3b', 16); solid.ball(-0.05, 0.86, d + 0.085, 0.032, '#ffe04a', 14); solid.ball(0.13, 0.86, d + 0.085, 0.032, '#38b0ff', 14);
+  solid.box(-w, 1.86, -d, w, 2.14, d, head); solid.box(-w + 0.05, 1.91, d, w - 0.05, 2.09, d + 0.012, '#fffdf4', true); signs.at.copy(solid.at); signs.quad([[-w + 0.06, 1.92, d + 0.014], [w - 0.06, 1.92, d + 0.014], [w - 0.06, 2.08, d + 0.014], [-w + 0.06, 2.08, d + 0.014]], '#ffffff', true); solid.box(-w + 0.04, 1.835, -d + 0.04, w - 0.04, 1.862, d - 0.04, '#fffef4', true);
   solid.quad([[-w + 0.05, 0.82, -d + 0.06], [w - 0.05, 0.82, -d + 0.06], [w - 0.05, 1.84, -d + 0.06], [-w + 0.05, 1.84, -d + 0.06]], glow, true); solid.quad([[-w + 0.05, 0.805, d - 0.04], [w - 0.05, 0.805, d - 0.04], [w - 0.05, 0.805, -d + 0.05], [-w + 0.05, 0.805, -d + 0.05]], glow, true);
   for (const x of [-1, 1]) for (const z of [-1, 1]) solid.box(x * w - (x > 0 ? 0.045 : 0), 0.8, z * d - (z > 0 ? 0.045 : 0), x * w + (x > 0 ? 0 : 0.045), 1.86, z * d + (z > 0 ? 0 : 0.045), body);
-  const toy = (x, y, z, s, c) => { solid.ball(x, y, z, 0.11 * s, c); for (const q of [-1, 1]) solid.ball(x + q * 0.07 * s, y + 0.1 * s, z, 0.042 * s, c, 6); for (const q of [-1, 1]) solid.ball(x + q * 0.036 * s, y + 0.025 * s, z + 0.1 * s, 0.014 * s, '#222', 4); };
-  const kind = P[Math.floor(r() * 7)], pick = () => (r() < 0.65 ? kind : P[Math.floor(r() * 7)]); for (let i = 0; i < 13; i++) toy((r() - 0.5) * 0.95, 0.9 + r() * 0.16, -0.12 + r() * 0.42, 1, pick());
-  solid.box(-w + 0.05, 1.2, -d + 0.06, w - 0.05, 1.22, -d + 0.3, '#ffffff'); if (r() < 0.5) for (let i = 0; i < 5; i++) toy(-0.44 + i * 0.22, 1.31, -d + 0.19, 0.95, pick()); else for (let i = 0; i < 4; i++) { const c = P[Math.floor(r() * 7)], x = -0.5 + i * 0.26; solid.box(x, 1.22, -d + 0.1, x + 0.21, 1.52, -d + 0.27, c); solid.box(x + 0.03, 1.27, -d + 0.27, x + 0.18, 1.42, -d + 0.275, '#ffffff'); }
-  solid.box(-w + 0.06, 1.8, -0.03, w - 0.06, 1.83, 0.03, '#8d93a8'); solid.box(-0.02, 1.62, -0.02, 0.02, 1.82, 0.02, '#aab0c0'); solid.box(-0.1, 1.55, -0.06, 0.1, 1.64, 0.06, '#eef0f6'); for (const s of [-1, 1]) solid.box(s * 0.1 - 0.012, 1.42, -0.015, s * 0.1 + 0.012, 1.58, 0.015, '#dfe2ea');
+  // the way out for what you win: a hole in the front right corner, with a wall of glass round it; and rays on the back
+  { const { x, z, rim } = CHUTE, X = w - 0.05, Z = d - 0.04, y = 0.81; solid.quad([[x, y, Z], [X, y, Z], [X, y, z], [x, y, z]], '#1d1a2c', true); for (let k = 0; k < 3; k++) { glass.quad([[x, y, z], [x, y, Z], [x, rim, Z], [x, rim, z]], '#9fe4ff', true); glass.quad([[x, y, z], [X, y, z], [X, rim, z], [x, rim, z]], '#9fe4ff', true); } solid.box(x - 0.01, y, z - 0.01, x + 0.01, rim, z + 0.01, skirt, true); solid.box(x - 0.012, rim, z - 0.012, x + 0.012, rim + 0.014, Z, skirt, true); solid.box(x, rim, z - 0.012, X, rim + 0.014, z + 0.012, skirt, true); }
+  { const cy = 1.32, zb = -d + 0.063, ray = _c.set(skirt).lerp(new THREE.Color('#ffffff'), 0.62).getStyle(), edge = (t) => { const u = Math.cos(t), v = Math.sin(t), k = Math.min((w - 0.05) / Math.abs(u || 1e-6), (v > 0 ? 1.84 - cy : cy - 0.82) / Math.abs(v || 1e-6)); return [u * k, cy + v * k, zb]; }; for (let i = 0; i < 14; i++) solid.quad([[0, cy, zb], edge(i / 14 * Math.PI * 2 + 0.1), edge((i + 0.5) / 14 * Math.PI * 2 + 0.1)], ray, true); }
   const e = 0.02; for (const [x0, z0, x1, z1] of [[-w, d - e, w, d - e], [w - e, d, w - e, -d], [-w + e, -d, -w + e, d]]) { glass.quad([[x0, 0.8, z0], [x1, 0.8, z1], [x1, 1.86, z1], [x0, 1.86, z0]], '#dff4ff', true); const at = (k) => [x0 + (x1 - x0) * k, z0 + (z1 - z0) * k], [a, b, c, f] = [0.3, 0.42, 0.72, 0.6].map(at); glass.quad([[a[0], 0.82, a[1]], [b[0], 0.82, b[1]], [c[0], 1.84, c[1]], [f[0], 1.84, f[1]]], '#ffffff', true); }
 }
 // the ceiling, and its lamps: what each shop has (data/arcades.js lamps)
@@ -68,31 +71,36 @@ const LAMPS = {
   long(p, w, h, d) { for (const x of [-4.2, -1.4, 1.4, 4.2]) { p.box(x - 0.04, h - 0.16, -d, x + 0.04, h - 0.1, 0, '#3a3a42'); for (let z = -0.6; z > -d + 1; z -= 2.5) p.box(x - 0.055, h - 0.22, z - 2, x + 0.055, h - 0.16, z, '#ffffff', true); } for (let z = -2; z > -d; z -= 3.4) p.box(-w / 2, h - 0.09, z - 0.12, w / 2, h, z + 0.12, '#2a2a30'); },
 };
 
+function craneSign() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 146; const g = c.getContext('2d'), l = g.createLinearGradient(0, 0, 1024, 0); l.addColorStop(0, '#ff5a8a'); l.addColorStop(0.5, '#ffb52e'); l.addColorStop(1, '#ff5a8a'); g.fillStyle = l; g.fillRect(0, 0, 1024, 146);
+  for (const x of [80, 944]) { g.fillStyle = '#fff'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 - Math.PI / 2, r = i % 2 ? 22 : 50; g.lineTo(x + Math.cos(a) * r, 74 + Math.sin(a) * r); } g.fill(); } fit(g, 'クレーンゲーム', 512, 78, 720, 100, { font: '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', fill: '#fff', line: '#3a1030', lw: 20 }); return texture(c);
+}
 export class Room {
   constructor(A, { mirror = true, slow = false, night = false } = {}) {
-    this.A = A; const { w, d, h } = ROOM, { cabs, cranes } = plan(A), S = (this.scene = new THREE.Scene()); S.name = `arcade-room-${A.id}`; S.background = new THREE.Color('#14101f'); this.cabs = cabs;
-    let seed = 7 + A.id.length * 31; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    this.screens = new Screens(GAMES, slow); const M = marquees(GAMES), solid = new Pot(), scr = new Pot(), brd = new Pot(), glass = new Pot();
-    for (const c of cabs) { const i = GAMES.indexOf(c.game); cabinet(solid, scr, brd, c, this.screens.uv(i), M.uv(i)); } for (const m of cranes) crane(solid, glass, m, A, r);
+    this.A = A; const { w, d, h } = ROOM, { cabs, cranes } = plan(A), S = (this.scene = new THREE.Scene()); S.name = `arcade-room-${A.id}`; S.background = new THREE.Color('#14101f'); this.cabs = cabs; this.spots = [...cabs, ...cranes];
+    this.screens = new Screens(GAMES, slow); const M = marquees(GAMES), solid = new Pot(), scr = new Pot(), brd = new Pot(), glass = new Pot(), signs = new Pot();
+    for (const c of cabs) { if (c.main) continue; const i = GAMES.indexOf(c.game); cabinet(solid, scr, brd, c, this.screens.uv(i), M.uv(i)); } for (const m of cranes) crane(solid, glass, signs, m, A);
     solid.at.identity(); glass.at.identity(); const X = w / 2;
     solid.quad([[-X, h, 0], [X, h, 0], [X, h, -d], [-X, h, -d]].reverse(), A.ceil, true); LAMPS[A.lamps](solid, w, h, d); // the ceiling and its lamps
     for (const s of [-1, 1]) { solid.box(s * (X - 0.03) - 0.03, 0, -d, s * (X - 0.03) + 0.03, 0.12, 0, '#2a2440'); }
     for (const s of [-1, 1]) { solid.box(s > 0 ? 2.4 : -X, 0, -0.1, s > 0 ? X : -2.4, h, 0, A.wall); solid.box(s * 2.4 - 0.05, 0, -0.14, s * 2.4 + 0.05, 2.7, 0, A.a); } solid.box(-2.4, 2.7, -0.1, 2.4, h, 0, A.wall); solid.box(-0.03, 0, -0.08, 0.03, 2.7, -0.03, '#33304a'); // the wall with the door
-    solid.box(-3.3, h - 0.62, -7.34, 3.3, h - 0.5, -7.26, '#1d1a2c'); for (const x of [-2.8, 2.8]) solid.box(x - 0.015, h - 0.5, -7.31, x + 0.015, h, -7.29, '#8a86a0');
+    for (const x of [-1.9, 1.9]) solid.box(x - 0.015, h - 0.2, -4.21, x + 0.015, h, -4.19, '#8a86a0'); // (what the sign hangs on)
 
     const paint = new THREE.MeshBasicMaterial({ vertexColors: true }), pic = (map, o = {}) => new THREE.MeshBasicMaterial({ map, ...o }), put = (gw, gh, m, x, y, z, turn = 0) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), m); o.position.set(x, y, z); o.rotation.y = turn; return o; };
     const art = wallArt(A), side = art.clone(); side.repeat.set(2, 1); side.needsUpdate = true; const back = pic(art, { color: 0xf2f0f4 }), flank = pic(side, { color: 0xdedbe4 });
-    const all = new THREE.Group(); all.add(solid.mesh(paint, 'arcade-solid'), scr.mesh(pic(this.screens.map), 'arcade-screens'), brd.mesh(pic(M.map), 'arcade-boards'));
+    const all = new THREE.Group(); all.add(solid.mesh(paint, 'arcade-solid'), scr.mesh(pic(this.screens.map), 'arcade-screens'), brd.mesh(pic(M.map), 'arcade-boards'), signs.mesh(pic(craneSign()), 'arcade-crane-signs'));
     all.add(put(w, h, back, 0, h / 2, -d), put(d, h, flank, -X, h / 2, -d / 2, Math.PI / 2), put(d, h, flank, X, h / 2, -d / 2, -Math.PI / 2), put(4.8, 2.7, pic(doorArt(A, night)), 0, 1.35, -0.02, Math.PI), put(1.5, 0.375, pic(exitSign()), 0, 2.98, -0.12, Math.PI));
-    { const c = document.createElement('canvas'); c.width = 1536; c.height = 192; const g = c.getContext('2d'), l = g.createLinearGradient(0, 0, 1536, 0); l.addColorStop(0, A.a); l.addColorStop(1, A.b); g.fillStyle = l; g.fillRect(0, 0, 1536, 192); fit(g, `${A.jp}  ★  WELCOME`, 768, 102, 1400, 118, { font: '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', fill: '#fff', line: '#1a1026', lw: 18 }); const m = pic(texture(c)); all.add(put(6.6, 0.82, m, 0, h - 0.95, -7.25), put(6.6, 0.82, m, 0, h - 0.95, -7.35, Math.PI)); }
+    { const c = document.createElement('canvas'); c.width = 1536; c.height = 192; const g = c.getContext('2d'), l = g.createLinearGradient(0, 0, 1536, 0); l.addColorStop(0, A.a); l.addColorStop(1, A.b); g.fillStyle = l; g.fillRect(0, 0, 1536, 192); fit(g, `${A.jp}  ★  WELCOME`, 768, 102, 1400, 118, { font: '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', fill: '#fff', line: '#1a1026', lw: 18 }); const m = pic(texture(c)); all.add(put(4.4, 0.55, m, 0, h - 0.46, -4.18), put(4.4, 0.55, m, 0, h - 0.46, -4.22, Math.PI)); }
+    { const games = MAIN, art = heroArt(games.map((g) => g.look)); this.big = new Screens(games, slow, slow ? 1.5 : 2.5); this.live = new THREE.Group(); this.live.name = 'arcade-live'; this.heroes = cabs.filter((c) => c.main).map((c, i) => { const H = hero(c.game, { screens: this.big.map, uv: this.big.uv(i), art, i, rich: !slow }); H.group.position.set(c.x, 0, c.z); H.group.rotation.y = c.yaw; this.live.add(H.group); return H; }); S.add(this.live); }
+    this.cranes = new Cranes(cranes, { rich: !slow, seed: 5 + A.id.length, stagger: A.id.length }); S.add(this.cranes.group);
     S.add(all); const pane = glass.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.12, depthWrite: false }), 'arcade-glass'); S.add(pane);
 
     // THE FLOOR: tiles, and under them the whole room again, head down, showing through where it is polished
     { const t = floorTile(A); t.repeat.set(w / 3, d / 3); const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), pic(t, mirror ? { transparent: true, opacity: 0.8 } : {})); floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, -d / 2); floor.renderOrder = -5; floor.name = 'arcade-floor'; S.add(floor);
-      if (mirror) { const low = all.clone(); low.scale.y = -1; low.name = 'arcade-mirror'; S.add(low); } }
+      if (mirror) { const low = all.clone(); low.scale.y = -1; low.name = 'arcade-mirror'; S.add(low); this.reflect(this.live, S); } }
     // the light each screen lays on the floor before it
     { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), l = g.createRadialGradient(32, 32, 0, 32, 32, 32); l.addColorStop(0, '#fff'); l.addColorStop(1, '#000'); g.fillStyle = l; g.fillRect(0, 0, 64, 64); const pool = new Pot();
-      for (const q of cabs) { pool.at.makeRotationY(q.yaw).setPosition(q.x, 0.006, q.z); pool.quad([[-0.75, 0, 1.5], [0.75, 0, 1.5], [0.75, 0, 0.1], [-0.75, 0, 0.1]], _c.set(q.game.b).multiplyScalar(0.34).getStyle(), true); }
+      for (const q of cabs) { if (q.main) continue; pool.at.makeRotationY(q.yaw).setPosition(q.x, 0.006, q.z); pool.quad([[-0.75, 0, 1.5], [0.75, 0, 1.5], [0.75, 0, 0.1], [-0.75, 0, 0.1]], _c.set(q.game.b).multiplyScalar(0.34).getStyle(), true); }
       const m = pool.mesh(new THREE.MeshBasicMaterial({ map: texture(c), vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }), 'arcade-pools'); S.add(m); }
     // your own shadow, a soft one
     { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), l = g.createRadialGradient(32, 32, 0, 32, 32, 32); l.addColorStop(0, 'rgba(0,0,0,0.55)'); l.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = l; g.fillRect(0, 0, 64, 64); this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: texture(c), transparent: true, depthWrite: false })); this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = 0.01; this.shadow.name = 'arcade-shadow'; S.add(this.shadow); }
@@ -100,12 +108,17 @@ export class Room {
 
     // what is in your way: too tall to climb, all of it
     const box = (x0, z0, x1, z1, top = 9) => ({ min: new THREE.Vector3(x0, 0, z0), max: new THREE.Vector3(x1, top, z1), kind: 'arcade' });
-    this.things = [...cabs.map((c) => ({ x: c.x, z: c.z, a: 0.4 * c.size, b: 0.4 * c.size, yaw: c.yaw, h: 1.95 * c.size })), ...cranes.map((c) => ({ ...c, a: 0.64, b: 0.56, h: 2.14 }))].map((t) => { const turned = Math.abs(Math.sin(t.yaw)) > 0.5, a = turned ? t.b : t.a, b = turned ? t.a : t.b; return { ...box(t.x - a, t.z - b, t.x + a, t.z + b), h: t.h }; });
+    this.things = [...cabs.map((c) => ({ x: c.x, z: c.z, a: c.a || 0.4 * c.size, b: c.b || 0.4 * c.size, yaw: c.yaw, h: c.main ? 3 : 1.95 * c.size })), ...cranes.map((c) => ({ ...c, a: 0.64, b: 0.56, h: 2.14 }))].map((t) => { const turned = Math.abs(Math.sin(t.yaw)) > 0.5, a = turned ? t.b : t.a, b = turned ? t.a : t.b; return { ...box(t.x - a, t.z - b, t.x + a, t.z + b), h: t.h }; });
     this.boxes = [{ min: new THREE.Vector3(-X - 2, -2, -d - 2), max: new THREE.Vector3(X + 2, 0, 2), kind: 'solid' }, box(-X - 2, -d - 2, -X, 2), box(X, -d - 2, X + 2, 2), box(-X, -d - 2, X, -d), box(-X, 0, X, 2), ...this.things];
     // (for the light on you: charLight.js)
     this.lights = cabs.filter((_, i) => i % 2 === 0).map((c) => ({ x: c.x + Math.sin(c.yaw) * 0.5, y: 1.4, z: c.z + Math.cos(c.yaw) * 0.5, k: 0.8, r: 5, color: c.game.b }));
   }
-  tick(dt, at) { this.screens.tick(dt); if (at) { this.shadow.position.x = at.x; this.shadow.position.z = at.z; } }
+  // what moves has its picture in the floor move with it
+  reflect(group, S) {
+    const low = group.clone(); low.scale.y = -1; low.name = `${group.name}-mirror`; S.add(low); const a = [], b = []; group.traverse((o) => a.push(o)); low.traverse((o) => b.push(o)); (this.pairs ||= []);
+    a.forEach((o, i) => { const q = b[i]; if (o.userData.floor) q.visible = false;  if (o.isInstancedMesh) { q.instanceMatrix = o.instanceMatrix; q.instanceColor = o.instanceColor; q.frustumCulled = false; } if (i) this.pairs.push([o, q]); });
+  }
+  tick(dt, at, cam) { this.screens.tick(dt); this.cranes.tick(dt, cam); this.big.tick(dt); this.t = (this.t || 0) + dt; this.heroes.forEach((H, i) => H.tick(this.t + i * 1.7)); for (const [o, q] of this.pairs || []) { q.position.copy(o.position); q.quaternion.copy(o.quaternion); q.scale.copy(o.scale); if (!o.userData.floor) q.visible = o.visible; } if (at) { this.shadow.position.x = at.x; this.shadow.position.z = at.z; } }
   // (everything in it is its own: whoever is in here goes out first)
   dispose() { const gone = new Set(); this.scene.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) gone.add(m); }); for (const m of gone) { m.map?.dispose(); m.dispose(); } }
 }

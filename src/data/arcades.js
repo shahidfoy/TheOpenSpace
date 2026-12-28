@@ -57,9 +57,11 @@ export const playUrl = (game) => (game.slug ? `${PLAY}/${game.slug}` : PLAY);
 // yaw: the way a cabinet faces (0: the door). Each arcade has the regulars in another order, and every other one is turned round.
 export const ROOM = { w: 12, d: 16.5, h: 3.5 };
 export const REACH = 1.05; // m: how far in front of a cabinet you stand to play it (times its size)
+const FACE = { fishing: [1.5, 0.075], chicken: [1.5, 0.437], alchemy: [1.45, 0.078] }; // (as src/render/arcade/heroes.js builds them)
+export const CRANE = { name: 'Crane game', line: 'Win a plushie, free to play', a: '#ff5a8a', b: '#ffd0e4' };
 export function plan(arcade) {
   const n = Math.max(0, ARCADES.indexOf(arcade)), flip = n % 2 ? -1 : 1, { w, d } = ROOM, cabs = [];
-  MAIN.forEach((game, i) => cabs.push({ game, x: (i - 1) * 2.1, z: -7, yaw: 0, size: 1.2, main: true }));
+  MAIN.forEach((game, i) => cabs.push({ game, x: (i - 1) * 2.4, z: -7, yaw: 0, size: 1.2, main: true, a: 0.64, b: 0.56, face: FACE[game.look] })); // (a, b: half its width and depth, if not a plain cabinet's; face: how high its screen is, and how far forward)
   let r = n; const random = () => RANDOM[r++ % RANDOM.length];
   const wall = [...REGULARS.slice(n), ...REGULARS.slice(0, n)];
   for (let i = 0; i < 12; i++) {
@@ -69,6 +71,7 @@ export function plan(arcade) {
   for (let i = 0; i < 4; i++) cabs.push({ game: random(), x: (i - 1.5) * 1.45, z: -d + 0.5, yaw: 0, size: 1 });
   const cranes = [-1, 1].flatMap((s) => [-1.5, -3.1].map((z) => ({ x: s * (w / 2 - 0.75), z, yaw: -s * Math.PI / 2 })));
   for (const s of [-1, 1]) for (const z of [-10, -11.3, -12.6]) cranes.push({ x: s * 0.57, z, yaw: s * Math.PI / 2 }); // (an island of them, back to back)
+  cranes.forEach((c, i) => Object.assign(c, { i, game: CRANE, claw: true, size: 1 }));
   return { cabs, cranes };
 }
 // where you stand at a cabinet: { x, z }, looking at it
