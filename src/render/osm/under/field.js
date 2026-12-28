@@ -8,10 +8,10 @@ const B = 8, W = B + 1, FAR = 6, OUT = 0.2;
 export const CEIL = 3.2; // the concourse's height (m)
 
 export class Field {
-  // gnd(x, z): the street's height over a tile point
-  constructor(S, gnd) {
+  // gnd(x, z): the street's height over a tile point; drop(x, z): how much lower than a storey under it the floor lies there (roads.js)
+  constructor(S, gnd, drop = null) {
     this.S = S; this.n = Math.round(S / B); this.b = S / this.n; this.h = this.b / B; // (b: a block's side; h: a cell's, 1 m or a hair off it, so that tiles meet)
-    this.gnd = gnd; this.blocks = new Map(); this.lat = new Map(); this.wells = [];
+    this.gnd = gnd; this.drop = drop; this.blocks = new Map(); this.lat = new Map(); this.wells = [];
   }
   block(i, j, make) {
     if (i < 0 || j < 0 || i >= this.n || j >= this.n) return null;
@@ -49,6 +49,12 @@ export class Field {
       }
     }
   }
+  // what is in the floor's way for good, how(x, z): how far inside it that point is (< 0: outside): the floor ends at a wall before it
+  keepOut(how) {
+    const { b, h } = this;
+    for (const [k, D] of this.blocks) { const i = Math.floor(k / 4096), j = k % 4096; if (Math.min(...D) >= OUT) continue;
+      for (let u = 0; u < W; u++) for (let v = 0; v < W; v++) { const q = how(i * b + u * h, j * b + v * h); if (q > D[u * W + v]) D[u * W + v] = q; } }
+  }
   d(x, z) {
     const { b, h } = this, i = Math.floor(x / b), j = Math.floor(z / b), D = this.block(i, j); if (!D) return FAR;
     const fu = (x - i * b) / h, fv = (z - j * b) / h, u = Math.min(B - 1, Math.floor(fu)), v = Math.min(B - 1, Math.floor(fv)), p = fu - u, q = fv - v, k = u * W + v;
@@ -59,7 +65,7 @@ export class Field {
     const k = (i + 8) * 4096 + j + 8; let y = this.lat.get(k); if (y !== undefined) return y;
     let sum = 0, lo = Infinity; const x = i * this.b, z = j * this.b;
     for (const [a, c] of [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12], [20, 20], [-20, 20], [20, -20], [-20, -20]]) { const g = this.gnd(x + a, z + c); sum += g; if (g < lo) lo = g; }
-    y = Math.min(sum / 9, lo + 1.1) - DEPTH; this.lat.set(k, y); return y;
+    y = Math.min(sum / 9, lo + 1.1) - DEPTH - (this.drop?.(x, z) || 0); this.lat.set(k, y); return y;
   }
   y(x, z) {
     const { b } = this, i = Math.floor(x / b), j = Math.floor(z / b), p = x / b - i, q = z / b - j;

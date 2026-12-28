@@ -18,6 +18,7 @@ import { insidePoly } from './streetParkour.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
 import { nightSign } from './signLight.js';
 import { Under } from './under/concourse.js';
+import { RoadsBelow } from './under/roads.js';
 import { CEIL } from './under/field.js';
 import { drawCrossing, joinPlatforms } from './under/crossing.js';
 import { openingOf, sameOpenings } from './deckOpening.js';
@@ -440,22 +441,25 @@ export class Railways {
     for (const [G, m, sh] of [[bed, MM.bed, false], [steel, MM.rail, false], [flush, MM.street, false], [masts, MM.steel, true], [beam, MM.beam, true]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
     if (cross.p.length) { const m = new THREE.Mesh(cross.geometry(), this.layer.landmarks.plain); m.receiveShadow = true; m.name = 'cross-panels'; g.add(m); }
     // ---- tunnels (their track now; the tube itself once the stations are known: a station hall opens it up)
-    for (const T of R?.tunnels || []) { yield;
-      const P = dense(T.pts);
-      const depth = TUN0 + TUN_STEP * (Math.min(5, Math.max(1, -T.layer || 1)) - 1);
-      tracks.push({ P, y: P.map((q) => gnd(q.x, q.z) - depth), sub: T.sub, tunnel: true, svc: T.svc, open: new Uint8Array(P.length) });
+    const tubes = (R?.tunnels || []).map((T) => ({ T, P: dense(T.pts), depth: TUN0 + TUN_STEP * (Math.min(5, Math.max(1, -T.layer || 1)) - 1) }));
+    // (and under the road tunnels there: under/roads.js)
+    const roads = new RoadsBelow(t.tun, S, tubes, t.tun ? (R?.stations || []).filter((s) => s.kind !== 'entrance' && s.kind !== 'tram_stop' && s.x >= 0 && s.z >= 0 && s.x < S && s.z < S) : [], (...q) => this.layer.roadTunnels.list(...q),
+      t.tun ? tubes.flatMap(({ P }) => [P[0], P[P.length - 1]]).filter((q) => tracks.some((X) => [X.P[0], X.P[X.P.length - 1]].some((e) => Math.hypot(e.x - q.x, e.z - q.z) < 2.2))) : []);
+    for (const { T, P, depth } of tubes) { yield;
+      tracks.push({ P, y: P.map((q) => gnd(q.x, q.z) - depth - roads.drop(q.x, q.z)), sub: T.sub, tunnel: true, svc: T.svc, open: new Uint8Array(P.length) });
     }
     // where tunnel pieces meet end to end at different depths (the map's layer tags step between a station's piece and
     // the line either side, 10 m and more), the longer piece eases to the shorter one's depth: one line, no step, and
     // a station's platform piece stays level
     {
-      const TN = tracks.filter((T) => T.tunnel), ends = [];
+      const TN = tracks.filter((T) => T.tunnel), ends = [], free = new Map(); // (free: how far a mouth's end may still come up)
       // (first, a tunnel's mouth: where it runs on from track in the open it comes up to just under the ground there,
       // however many levels down the map has it. The Ginza line's went in 29 m under its own viaduct)
       for (const T of TN) for (const e of [0, T.P.length - 1]) {
         const q = T.P[e], O = tracks.find((X) => !X.tunnel && [0, X.P.length - 1].some((i) => Math.abs(X.P[i].x - q.x) < 1.5 && Math.abs(X.P[i].z - q.z) < 1.5));
         if (!O) continue;
         const oy = O.y[Math.hypot(O.P[0].x - q.x, O.P[0].z - q.z) < 2.2 ? 0 : O.P.length - 1], d = Math.min(oy, gnd(q.x, q.z) - 6.5) - T.y[e], len = T.P[T.P.length - 1].s;
+        if (!free.has(T)) free.set(T, [0, 0]); free.get(T)[e ? 1 : 0] = Math.max(0, Math.min(oy, gnd(q.x, q.z) - 5.8) - T.y[e] - Math.max(0, d < 1 ? 0 : d));
         if (d < 1) continue;
         const L = Math.min(Math.max(80, d * 25), len * 0.45);
         T.P.forEach((p, i) => { const f = 1 - Math.abs(p.s - q.s) / L; if (f > 0) T.y[i] += d * f * f * (3 - 2 * f); });
@@ -473,10 +477,12 @@ export class Railways {
         const L = Math.min(Math.max(80, Math.abs(d) * 25), A.len * 0.45), s0 = A.T.P[A.e].s;
         A.T.P.forEach((q, i) => { const f = 1 - Math.abs(q.s - s0) / L; if (f > 0) A.T.y[i] -= d * f * f * (3 - 2 * f); });
       }
+      // (and clear of the road tunnels still, now that all that is done)
+      for (const T of TN) { yield; if (T.P.length > 1) roads.clear(T, gnd, free.get(T)); }
     }
     // ---- the stations under the street: concourse, platform halls, stairs, entrances (under/concourse.js)
     const gates = (R?.stations || []).filter((st) => st.kind === 'entrance'), laid = []; // (laid: the ground each passage was laid under, at its middle: settled() below)
-    const U = new Under({ S, gnd, surf, mobile: ['mobile', 'low'].includes(this.view.app?.quality), jp: !!region.asia && region.lon > 129.6 });
+    const U = new Under({ S, gnd, surf, mobile: ['mobile', 'low'].includes(this.view.app?.quality), jp: !!region.asia && region.lon > 129.6, roads });
     // is (x, z) on a carriageway (a stair never opens in the road: the pavement beside it, or not at all)
     const CAR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'raceway', 'busway', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
     // (asked some hundred thousand times by the planner of the stations: the streets' pieces by 24 m squares)

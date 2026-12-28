@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { planUnder, DEPTH, RUN, WELL_HW, OPEN } from './plan.js';
+import { planUnder, clearOf, DEPTH, WELL_HW, OPEN } from './plan.js';
 import { Field, CEIL } from './field.js';
 import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW } from './surfaces.js';
 
@@ -26,9 +26,9 @@ function maskMaterial() {
 // how far (x, z) is from the line L of [x, z]
 const fromLine = (L, x, z) => { let b = Infinity; for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], dx = L[i][0] - ax, dz = L[i][1] - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); b = Math.min(b, Math.hypot(x - ax - dx * k, z - az - dz * k)); } return b; };
 export class Under {
-  constructor({ S, gnd, surf, mobile, jp }) {
-    this.S = S; this.surf = surf; this.gnd = gnd; this.jp = jp; this.mobile = mobile;
-    this.field = new Field(S, gnd); this.kit = new Kit(); this.wells = []; this.halls = []; this.paint = new Map(); this.signs = []; this.masks = []; this.exits = [];
+  constructor({ S, gnd, surf, mobile, jp, roads = null }) {
+    this.S = S; this.surf = surf; this.gnd = gnd; this.jp = jp; this.mobile = mobile; this.roads = roads?.T ? roads : null; // (the road tunnels: roads.js)
+    this.field = new Field(S, gnd, this.roads && ((x, z) => roads.drop(x, z))); this.kit = new Kit(); this.wells = []; this.halls = []; this.paint = new Map(); this.signs = []; this.masks = []; this.exits = [];
     this.at = null;
   }
 
@@ -57,7 +57,7 @@ export class Under {
       X.c0 = Math.max(1, (TOP - PLAT - 2.35) / SLOPE); // (from here on it goes up through the hall's ceiling)
       X.c1 = (TOP - PLAT) / SLOPE + 0.25; // (and here it is through it: the ceiling goes on underneath)
       const k = (d) => s + way * d; X.hole = [Math.min(k(X.c0), k(X.c1)), Math.max(k(X.c0), k(X.c1)), o - SW - 0.12, o + SW + 0.12]; X.foot = [Math.min(k(0), k(run)), Math.max(k(0), k(run))];
-      if (this.crosses(X)) continue; // (another line's stair is in the way: a little further along, then)
+      if (this.crosses(X) || this.roads?.stair(X)) continue; // (another line's stair is in the way: a little further along, then)
       mine.push(X); this.wells.push(X); break;
     }
     if (mine.length) { // the concourse over it, as wide as its stairs need
@@ -70,7 +70,10 @@ export class Under {
       const reach = (X) => Math.max(...[1.2, 3].map((d) => fromLine(L, X.m[0] + X.u[0] * (X.run + d), X.m[1] + X.u[1] * (X.run + d))));
       for (let i = mine.length - 1; i >= 0; i--) if (!(reach(mine[i]) < 20)) { this.wells.splice(this.wells.indexOf(mine[i]), 1); mine.splice(i, 1); } // (a platform on a hairpin: no hall gets there)
       const off = Math.max(0, ...mine.map(reach));
-      if (L.length > 1 && mine.length) this.halls.push({ P: L, hw: Math.max(5, Math.min(11, (hi - lo) / 2), off + 2), holes: mine.map((X) => [X.m[0] + X.u[0] * X.c0, X.m[1] + X.u[1] * X.c0, X.m[0] + X.u[0] * X.run, X.m[1] + X.u[1] * X.run, SW + 0.5]), name, en });
+      const hw = Math.max(5, Math.min(11, (hi - lo) / 2), off + 2);
+      // (where the tile's edge keeps it up in a road tunnel's way, it stops short of that: under/roads.js)
+      const inRoad = (x, z) => { const y = this.field.y(x, z); return this.roads.blocks(x, z, y - 0.3, y + CEIL + 0.3, Math.min(8, hw + 0.4)); };
+      if (L.length > 1 && mine.length) for (const Q of this.roads ? clearOf(L, inRoad) : [L]) this.halls.push({ P: Q, hw, holes: mine.map((X) => [X.m[0] + X.u[0] * X.c0, X.m[1] + X.u[1] * X.c0, X.m[0] + X.u[0] * X.run, X.m[1] + X.u[1] * X.run, SW + 0.5]), name, en });
     }
     // ---- drawn stretch by stretch
     const cuts = new Set([0, len]); for (let i = 1; i < n - 1; i++) cuts.add(P[i].s - s0); for (const X of mine) { cuts.add(Math.max(0, X.hole[0])); cuts.add(Math.min(len, X.hole[1])); }
@@ -173,13 +176,15 @@ export class Under {
   * build({ walks, gates, road, solid, barred, street, guards }) {
     const F = this.field, kit = this.kit, wells = this.wells;
     if (!walks.length && !gates.length && !this.halls.length) return false;
-    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, barred }); this.stats = plan.stats;
+    const R = this.roads, dugAt = new Map(), dug = (x, z) => { const k = Math.floor(x) * 65536 + Math.floor(z); let v = dugAt.get(k); if (v === undefined) { const y = F.y(x, z); dugAt.set(k, (v = R.blocks(x, z, y - 0.3, y + CEIL + 0.3, 3.3))); } return v; };
+    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, barred: R ? (x, z) => barred(x, z) || dug(x, z) : barred, ...(R ? { dug, reachOf: (x, z) => R.run(x, z), blocked: (X) => R.well(X, (x, z) => F.y(x, z), this.surf) } : {}) }); this.stats = plan.stats;
     for (const s of plan.strips) { F.put(s.P, s.hw); yield; }
     for (const E of plan.exits) {
-      const [x, z] = E.m, [ux, uz] = E.u, y1 = F.y(x + ux * RUN, z + uz * RUN), g = [this.surf(x, z), this.surf(x + ux * OPEN, z + uz * OPEN)];
-      wells.push({ ...E, run: RUN, hw: WELL_HW, c0: -0.4, y0: g[0], y1, g }); yield;
+      const [x, z] = E.m, [ux, uz] = E.u, y1 = F.y(x + ux * E.run, z + uz * E.run), g = [this.surf(x, z), this.surf(x + ux * OPEN, z + uz * OPEN)];
+      wells.push({ ...E, hw: WELL_HW, c0: -0.4, y0: g[0], y1, g }); yield;
     }
     for (const X of wells) F.carve(X);
+    if (R) { F.keepOut((x, z) => R.inside(x, z, F.y(x, z))); yield; } // (and none of it in a road tunnel)
     // floor and ceiling, then the walls
     kit.room([0, 0, 0, CEIL]);
     const walls = yield* F.trace((Q) => { const y = Q.map(([x, z]) => F.y(x, z)); kit.poly(K.floor, Q.map(([x, z], i) => [x, y[i], z, x, z, 0]), [0, 1, 0]); kit.poly(K.ceil, Q.map(([x, z], i) => [x, y[i] + CEIL, z, x, z, CEIL]), [0, -1, 0]); });
