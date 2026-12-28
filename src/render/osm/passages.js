@@ -109,7 +109,7 @@ export class Passages {
     const P = this.at, room = list[0].clear - 0.2, inch = Math.floor((room / 0.3048) * 12), text = P.tall ? `${Math.floor(inch / 12)}'-${inch % 12}"` : `${(Math.floor(room * 10) / 10).toFixed(1)}m`, key = P.words[0] + text;
     let mat = signs.get(key); if (!mat) signs.set(key, (mat = this.sign(text)));
     const pos = [], uv = [], idx = [];
-    for (const { at: [x, y, z], n: [nx, nz] } of list) { const s = pos.length / 3; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const k = (a - 0.5) * 2.4; pos.push(x + nz * k, y + (b - 0.5) * 0.75, z - nx * k); uv.push(a, b); } idx.push(s, s + 1, s + 2, s, s + 2, s + 3); }
+    for (const { at: [x, y, z], n: [nx, nz] } of list) { const s = pos.length / 3; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const k = (a - 0.5) * 2.4; pos.push(x + nz * k, y + (b - 0.5) * 0.75, z - nx * k); uv.push(a, b); } idx.push(s, s + 1, s + 2, s, s + 2, s + 3); for (let e = 0; e < 4; e++) { pos.push(...pos.slice((s + e) * 3, (s + e) * 3 + 3)); uv.push(5 / 512, 0.5); } idx.push(s + 4, s + 6, s + 5, s + 4, s + 7, s + 6); } // (its back: a bare dark plate, not the lettering mirrored)
     const G = new THREE.BufferGeometry();
     G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setIndex(idx);
     const M = new THREE.Mesh(G, mat);
@@ -125,6 +125,6 @@ export class Passages {
     for (const s of [-1, 1]) { g.beginPath(); g.moveTo(82, 80 + s * 28); g.lineTo(70, 80 + s * 44); g.lineTo(94, 80 + s * 44); g.fill(); }
     g.fillStyle = '#1d2026'; g.textAlign = 'left'; g.font = 'bold 62px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif'; g.fillText(P.words[0], 168, 58, 320); g.font = '600 38px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillText(`${P.words[1]} ${text}`, 170, 118, 320);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-    return nightSign(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, color: 0xf0f0f0 }));
+    return nightSign(new THREE.MeshBasicMaterial({ map: tex, color: 0xf0f0f0 }));
   }
 }
