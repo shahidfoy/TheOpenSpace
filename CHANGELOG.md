@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Shibuya's subway entrances stand on the pavement: two of them were out in the road at the scramble crossing.
+- People in the street walk round subway entrances instead of through the glass, where the pavement cut them off at the waist.
+- A thin line of sky no longer shows round the top of a subway entrance's stairs.
+
 ## [0.45.0] - 2026-12-28
 
 ### Added

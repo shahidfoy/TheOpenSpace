@@ -164,7 +164,7 @@ export class Crossing {
   solids() {
     const g = this.zone.group.position, out = [];
     for (const b of this.view.osm.collidersNear((AREA.x0 + AREA.x1) / 2 + g.x, (AREA.z0 + AREA.z1) / 2 + g.z, 100, [])) if (b.kind === 'solid') out.push(b);
-    return out;
+    return this.view.osm.rail?.doors((AREA.x0 + AREA.x1) / 2 + g.x, (AREA.z0 + AREA.z1) / 2 + g.z, 100, out) || out; // (and the subway's entrances)
   }
   nearFree(kind, x, z, r, region = null) {
     let best = -1, bd = r * r;
@@ -198,7 +198,7 @@ export class Crossing {
         if (s.value && s.value.ends.length && s.value.places.length) {
           const first = !this.map;
           this.map = s.value; this.on = true;
-          for (const p of this.life.peds) if (p.at) { p.at.spot = p.at.over = null; p.at.team.plan = null; }
+          for (const p of this.life.peds) if (p.at) { p.at.spot = p.at.over = null; p.at.team.plan = null; this.outOfDoor(p); }
           if (first) this.fill(want);
         }
       }
@@ -237,6 +237,14 @@ export class Crossing {
       const d = Math.hypot(p.pos.x - fx, p.pos.z - fz);
       if (this.count > want * 1.12 ? d > 45 && !this.seen(p.pos.x, p.pos.z) : p.at.off > 5 && !this.seen(p.pos.x, p.pos.z) ? true : d > 50 && (fresh || d > 95 || !this.seen(p.pos.x, p.pos.z))) { this.leave(p.at); p.at.team.all.splice(p.at.team.all.indexOf(p), 1); p.at = null; peds.splice(i, 1); this.count--; n--; }
     }
+  }
+  // whoever stood where a subway entrance has come in since: beside it, or they would never get out of it again
+  outOfDoor(p) {
+    const D = this.view.osm.rail?.doors(p.pos.x, p.pos.z, 1) || [];
+    if (!D.some((b) => inPoly([0, 2, 4, 6].map((k) => [b.poly[k], b.poly[k + 1]]), p.pos.x, p.pos.z))) return;
+    const c = this.nearFree(this.map.kind, p.pos.x - this.gx, p.pos.z - this.gz, 8, this.map.region); if (c < 0) return;
+    const x = AREA.x0 + (c % NX + 0.5) * CELL, z = AREA.z0 + (Math.floor(c / NX) + 0.5) * CELL;
+    p.at.x = x; p.at.z = z; p.pos.x = x + this.gx; p.pos.z = z + this.gz; p.gy = p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z);
   }
   // the street already in full swing when you land
   fill(want) {

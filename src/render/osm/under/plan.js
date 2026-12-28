@@ -112,10 +112,11 @@ export function clearOf(P, dug) {
 
 // I: { S, walks: [{pts, steps, level, layer}], gates: [{x, z, name, en}], halls: [{P, hw, holes, st}], road(x, z, m), solid(x, z), barred(x, z) }
 //   dug(x, z): a road tunnel is in a passage's way there; reachOf(x, z): how long a stair from the street has to be; blocked(X): a road tunnel in a stair's way
+//   snug(x, z): the pavements are known as they are drawn there: a mapped entrance with no room at first is looked at again, closely
 //   road: is a carriageway within m of the point; solid: a building there; barred: a cutting or water: nothing of ours under it
 // → { strips: [{P, hw, hall}], exits: [{m, u, name, en, no}], stats }
 export function* planUnder(I) {
-  const { S, road, solid, barred, dug = () => false, reachOf = () => RUN, blocked = () => false } = I, net = new Net(S), wells = [], rnd = [0, 1.6, 3.2, 5, 7, 9.5, 12.5];
+  const { S, road, solid, barred, dug = () => false, reachOf = () => RUN, blocked = () => false, snug = () => false } = I, net = new Net(S), wells = [], rnd = [0, 1.6, 3.2, 5, 7, 9.5, 12.5], fineRnd = [0, 1.2, 2.4, 3.6, 5, 6.4, 8, 9.6, 11.2, 13, 15, 17];
   const inside = (x, z, m = MARGIN) => x > m && z > m && x < S - m && z < S - m;
   const clearLine = (P) => { for (let k = 0; k + 1 < P.length; k++) { const n = Math.max(1, Math.ceil(hyp(P[k + 1][0] - P[k][0], P[k + 1][1] - P[k][1]) / 3)); for (let i = 0; i <= n; i++) { const f = i / n, x = P[k][0] + (P[k + 1][0] - P[k][0]) * f, z = P[k][1] + (P[k + 1][1] - P[k][1]) * f; if (!inside(x, z) || barred(x, z)) return false; } } return true; };
   const holes = I.halls.flatMap((h) => h.holes || []); // (the openings in the halls' floors: [ax, az, bx, bz, half-width])
@@ -193,20 +194,22 @@ export function* planUnder(I) {
   const wells4 = (X, W) => crosses(W, wellRing(X, -0.5, X.run, 0.6).concat([wellRing(X, -0.5, X.run, 0.6)[0]]), 0.5) || W.some((Y) => hyp(X.m[0] - Y.m[0], X.m[1] - Y.m[1]) < 9);
   const paved = (X) => { for (let s = -AHEAD; s <= OPEN + 0.4; s += 1) for (const a of [-WELL_HW - 0.45, 0, WELL_HW + 0.45]) { const x = X.m[0] + X.u[0] * s - X.u[1] * a, z = X.m[1] + X.u[1] * s + X.u[0] * a; if (!inside(x, z, 3) || road(x, z, 0.3) || solid(x, z) || barred(x, z)) return false; } return true; };
   // a stair with its top near (x, z), and the passage from its foot to the net. from: a node it must start at (an end that leads nowhere)
-  const stairAt = function* (x, z, reach, { spread = 6, ok = null } = {}) {
+  const stairAt = function* (x, z, reach, { spread = 6, ok = null, fine = false } = {}) {
     let best = null, n = 0;
     // (only the passages and stairs in reach of here: every one of some hundred places round it was held against the whole tile's, half of all the time its stations took)
     const wide = 13 + Math.max(reach, 14) + reachOf(x, z) + 20, E = net.E.filter((e) => x > e.box[0] - wide && x < e.box[2] + wide && z > e.box[1] - wide && z < e.box[3] + wide), W = wells.filter((X) => hyp(X.m[0] - x, X.m[1] - z) < wide + (X.run || RUN));
-    for (const r of rnd.slice(0, spread + 1)) {
+    // (fine: twice the headings and places, for a pavement hardly wider than the stair that runs at a slant to all sixteen)
+    const turnsAt = fine ? 24 : 10, ways = fine ? 32 : 16;
+    for (const r of fine ? fineRnd : rnd.slice(0, spread + 1)) {
       if (best && r > best.r + 4) break;
-      const turns = r ? 10 : 1;
+      const turns = r ? turnsAt : 1;
       for (let t = 0; t < turns; t++) {
         const mx = x + Math.cos((t / turns) * 6.2832) * r, mz = z + Math.sin((t / turns) * 6.2832) * r;
         if (!inside(mx, mz, 5) || road(mx, mz, 0.6) || solid(mx, mz)) continue;
         const run = reachOf(mx, mz);
-        for (let a = 0; a < 16; a++) {
+        for (let a = 0; a < ways; a++) {
           if ((++n & 63) === 0) yield;
-          const u = [Math.cos((a / 16) * 6.2832), Math.sin((a / 16) * 6.2832)], X = { m: [mx, mz], u, run }, far = run + 3.4;
+          const u = [Math.cos((a / ways) * 6.2832), Math.sin((a / ways) * 6.2832)], X = { m: [mx, mz], u, run }, far = run + 3.4;
           const fx = mx + u[0] * run, fz = mz + u[1] * run, tx = fx + u[0] * 1.8, tz = fz + u[1] * 1.8;
           if (!inside(tx, tz) || barred(fx, fz)) continue;
           const q = net.at(tx, tz, best ? Math.min(reach, best.cost - r * 2.2) : reach, ok, E); if (!q || !inside(q.x, q.z)) continue;
@@ -231,11 +234,14 @@ export function* planUnder(I) {
     return true;
   };
   // (those mapped first, nearest a station first)
-  const gates = [];
+  const gates = [], served = new Set();
   for (const g of I.gates) if (inside(g.x, g.z, 4) && !gates.some((o) => hyp(o.x - g.x, o.z - g.z) < 9)) gates.push(g);
   for (const g of gates) { const p = net.at(g.x, g.z, 95); g.d = p ? p.d : Infinity; }
   gates.sort((a, b) => a.d - b.d);
-  for (const g of gates) { if (!(g.d < 95)) continue; yield; const B = yield* stairAt(g.x, g.z, 95); if (B) place(B, { ...exitLabel(g.name, g.en), gate: true }); }
+  const serve = function* (fine) {
+    for (const g of gates) { if (served.has(g) || !(g.d < 95) || (fine && !snug(g.x, g.z))) continue; yield; const B = yield* stairAt(g.x, g.z, 95, { fine }); if (B && place(B, { ...exitLabel(g.name, g.en), gate: true })) served.add(g); }
+  };
+  yield* serve(false); yield* serve(true);
 
   // ---- ends that lead nowhere: a stair up, a passage on to the next one near it, or away with them
   const freeEnds = () => { const d = net.degree(); return net.N.map((n, i) => i).filter((i) => d[i] === 1 && !net.N[i].exit && !net.N[i].edge && !net.N[i].end); };
@@ -254,6 +260,7 @@ export function* planUnder(I) {
     }
     net.E.splice(net.E.indexOf(e), 1); stats.pruned++;
   }
+  yield* serve(true); // (once more: often the ends just gone lay under the pavement of one that found no room)
   // (a stair whose passage went with an end like that goes too)
   const joined = (X) => net.E.some((e) => [e.a, e.b].some((i) => net.N[i].exit && hyp(net.N[i].x - X.m[0] - X.u[0] * X.run, net.N[i].z - X.m[1] - X.u[1] * X.run) < 1.3));
   const loose = () => { for (let i = wells.length - 1; i >= 0; i--) if (!joined(wells[i])) { wells.splice(i, 1); stats.exits--; } };

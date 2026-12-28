@@ -82,3 +82,14 @@ for (const tight of [false, true]) {
   assert.equal(p.strips.length > 0, p.exits.length > 0, 'nor a passage left without one');
   if (!tight) assert.ok(p.exits.length >= 2);
 }
+
+// a pavement hardly wider than the stair, at a slant to every heading of the first look, with a stub of passage under it that leads
+// nowhere: the mapped entrance on it still gets its stair, all of it on the pavement (Shibuya's scramble)
+{
+  const c = Math.cos(0.19), s = Math.sin(0.19), at = (u, v) => [300 + u * c - v * s, 300 + u * s + v * c], road = (x, z, m) => Math.abs(-(x - 300) * s + (z - 300) * c) > 2.95 - m;
+  const make = (snug) => run(planUnder({ S: 600, road, solid: none, barred: none, snug: () => snug, halls: [{ P: [at(-60, 14), at(60, 14)], hw: 7, holes: [] }], walks: [{ pts: [...at(4, 1), ...at(-4, 1)], level: -1, layer: -1 }], gates: [{ x: 300, z: 300, name: 'G' }] }));
+  const X = make(true).exits.find((e) => e.gate);
+  assert.ok(X, 'the entrance has its stair');
+  for (let q = 0; q <= 6.4; q += 0.4) for (const a of [-WELL_HW, WELL_HW]) assert.ok(!road(X.m[0] + X.u[0] * q - X.u[1] * a, X.m[1] + X.u[1] * q + X.u[0] * a, 0), 'none of it in the road');
+  assert.ok(!make(false).exits.some((e) => e.gate), 'which the first look does not find');
+}
