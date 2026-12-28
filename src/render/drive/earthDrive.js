@@ -8,6 +8,8 @@ import { setPose, clearPose } from '../chars/poses.js';
 import { leftHandTraffic, roadId } from '../osm/streetLife.js';
 import { DriveFx } from './driveFx.js';
 import { audio } from '../../audio/audio.js';
+import { Skid } from '../../audio/skid.js';
+import { steerHelp, cornerBrake, laneHelp, gripOf } from './driveHelp.js';
 import { locker } from '../../sim/locker.js';
 
 // DRIVING ON REAL ROADS. An arcade car model built for phones rather than a rigid-body engine: the world is
@@ -152,7 +154,7 @@ export class Car {
     this.sync();
   }
 
-  // I: { throttle -1..1, steer -1..1 (right +), handbrake, boost }; env: { ground(x, z), cols }
+  // I: { throttle -1..1, steer -1..1 (right +), handbrake, boost, help: driven by you (driveHelp.js) }; env: { ground(x, z), cols, road }
   update(dt, I, env) {
     if (this.spec.boat) return this.updateBoat(dt, I, env);
     // driven into deep water: it floats a moment, fills and goes down (the drive gets you out to swim)
@@ -196,13 +198,20 @@ export class Car {
       const slope = ((hFL + hFR) - (hRL + hRR)) / 2 / (2 * hb);
       v -= G * Math.sin(Math.atan(slope)) * dt;
       // steering: less lock at speed; yaw rate from the bicycle model
-      const want = THREE.MathUtils.clamp(I.steer, -1, 1) * s.steer * (1 - 0.65 * Math.min(1, Math.abs(v) / 45));
-      this.steer += (want - this.steer) * Math.min(1, dt * 8);
-      let yawRate = (v * Math.tan(this.steer)) / s.wheelbase;
       // the tyres can only pull so hard: about 1 g for a road car, more for grippy ones. Asking for a tighter turn
       // than that at speed washes the front out (understeer, the tyres squeal) instead of the car turning on a pin.
       // The handbrake lets the rear step out, so a drift still rotates well past it.
-      const cap = ((s.lat ?? (0.8 + s.grip * 0.035)) * G * (I.handbrake ? 1.7 : 1)) / Math.max(Math.abs(v), 1);
+      const cap = ((s.lat ?? (0.8 + s.grip * 0.035)) * G * (I.help ? gripOf(I.handbrake) : I.handbrake ? 1.7 : 1)) / Math.max(Math.abs(v), 1);
+      const lock = s.steer * (1 - 0.65 * Math.min(1, Math.abs(v) / 45));
+      this.help = !!I.help;
+      if (I.help) {
+        this.steer = steerHelp(dt, { want: I.steer, now: this.steer, lock, v, cap, wheelbase: s.wheelbase });
+        this.heldT = Math.abs(I.steer) > 0.75 ? (this.heldT || 0) + dt : 0;
+        if (!I.handbrake) v -= Math.sign(v) * cornerBrake({ want: I.steer, held: this.heldT, v, cap }) * dt;
+        if (env.road && !I.handbrake) this.yaw += laneHelp({ yaw: this.yaw, dx: env.road.dx, dz: env.road.dz, want: I.steer, v }) * dt;
+      } else this.steer += (THREE.MathUtils.clamp(I.steer, -1, 1) * lock - this.steer) * Math.min(1, dt * 8);
+      let yawRate = (v * Math.tan(this.steer)) / s.wheelbase;
+      this.skid = s.pedal ? 0 : (this.skids ||= new Skid()).update(dt, { v, side, ask: yawRate, cap, hand: !!I.handbrake }); // (what you hear of it)
       if (Math.abs(yawRate) > cap) {
         if (!s.pedal) this.slip = Math.max(this.slip, Math.min(0.8, (Math.abs(yawRate) / cap - 1) * 0.5));
         yawRate = Math.sign(yawRate) * cap;
@@ -430,7 +439,9 @@ export class Car {
         if (tang > 4) this.scrape = { x: cx - nx * r, y: this.pos.y + 0.45, z: cz - nz * r, k: Math.min(1, tang / 20), nx, nz };
         this.pos.x += nx * push; this.pos.z += nz * push;
         const vn = this.vel.x * nx + this.vel.z * nz;
-        if (vn < 0) { hit = Math.max(hit, -vn); this.vel.x -= 1.35 * vn * nx; this.vel.z -= 1.35 * vn * nz; if (!b.rail || !scraped) this.vel.multiplyScalar(0.85); if (b.rail) scraped = true; } // (once a frame along a wall, however many of its pieces the car touches)
+        if (vn < 0) { hit = Math.max(hit, -vn); this.vel.x -= 1.35 * vn * nx; this.vel.z -= 1.35 * vn * nz; if (!b.rail || !scraped) this.vel.multiplyScalar(this.help ? 1 - 0.15 * Math.min(1, -vn / 8) : 0.85); if (b.rail) scraped = true; } // (once a frame along a wall, however many of its pieces the car touches)
+        // your own car, brushing a wall: its nose comes round to run along it, so it slides by and is not stuck there
+        if (this.help && vn < 0 && tang > 2.5) { const way = Math.sign(this.vel.x * -nz + this.vel.z * nx) * (this.speed < 0 ? -1 : 1); const off = Math.atan2(-nz * way, -nx * way) - this.yaw; this.yaw += Math.max(-0.05, Math.min(0.05, Math.atan2(Math.sin(off), Math.cos(off)) * 0.14)); }
       }
     }
     if (hit > 7) {
@@ -929,9 +940,14 @@ export class EarthDrive {
     const dt = dtReal * this.timeScale;
     this.colT -= dt;
     if (this.colT <= 0) { this.view.osm.collidersNear(c.pos.x, c.pos.z, 120, this.cols); this.view.osm.postsNear(c.pos.x, c.pos.z, 60, this.cols); this.colT = 0.2; }
+    // the road you are on, a little ahead (driveHelp.js lines you up with it)
+    if (!c.spec.boat && (this.roadT = (this.roadT || 0) - dt) <= 0) {
+      this.roadT = 0.12; const r = this.view.osm.nearestRoad(c.pos.x + c.vel.x * 0.35, c.pos.z + c.vel.z * 0.35, 14);
+      this.road = r && r.d < r.road.hw + 1 ? r : null;
+    }
     // the surface at the level the car is on: up on a bridge deck it stays on the deck, under it on the street
     const ground = (x, z) => this.view.standAtXZ(x, z, c.pos.y);
-    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost }, { ground, cols: this.cols, water: this.view.osm.roadTunnels.inside ? null : this.view.water, low: (x, z, y) => this.view.tooLow(x, z, y) });
+    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost, help: true }, { ground, cols: this.cols, road: this.road, water: this.view.osm.roadTunnels.inside ? null : this.view.water, low: (x, z, y) => this.view.tooLow(x, z, y) });
     this.waterFx(dtReal, c);
     // a car that went into deep water: once it's filling, out you get, swimming
     if (c.flood != null && c.flood > 1.6 && !this.bailed) {
@@ -948,7 +964,7 @@ export class EarthDrive {
     // sound (the gears and revs are audio/gearbox.js's)
     const slip = c.air || c.spec.boat ? 0 : c.slip || 0;
     audio.engine.set({ on: !c.spec.pedal && !c.wrecked && c.flood == null, type: c.type, v: c.speed, vmax: c.spec.vmax, throttle: c.speed < -0.5 ? -I.move.y : I.move.y, boost: !!I.boost, slip, air: !!c.air, health: c.health });
-    audio.tyres.set(slip, c.speed, { body: c.spec.bike ? 1.14 : c.spec.wheelbase > 3.8 ? 0.78 : c.spec.grip > 9 ? 1.06 : 1, brake: c.air || c.spec.boat ? 0 : Math.max(0, c.speed > 1 ? -I.move.y : 0) });
+    audio.tyres.set(c.air || c.spec.boat || !c.slip ? 0 : c.skid || 0, c.speed, { body: c.spec.bike ? 1.14 : c.spec.wheelbase > 3.8 ? 0.78 : c.spec.grip > 9 ? 1.06 : 1, brake: c.air || c.spec.boat ? 0 : Math.max(0, c.speed > 1 ? -I.move.y : 0) });
     // chase camera: behind and above, swinging round with the car; drag to look around
     this.camT = (this.camT || 0) + I.lookX * 0.006;
     this.camT *= Math.exp(-1.5 * dt);

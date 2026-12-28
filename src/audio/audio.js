@@ -5,7 +5,7 @@
 //
 //   import { audio } from '../audio/audio.js';
 //   audio.engine.set({ on, type, v, vmax, throttle, boost, slip, air, health })   (per frame while driving: engine.js)
-//   audio.tyres.set(slip 0..1, m/s, { body, brake })          (per frame)
+//   audio.tyres.set(skid 0..1, m/s, { body, brake })          (per frame: skid.js)
 //   audio.hit(strength 0..1)                          (one-shot: a car into something)
 //   audio.city.set({ cars, cam, inside, on })         (per frame: the traffic round you, each car from where it is: city.js)
 //   audio.wind.set(k 0..1)                            (per frame: how fast the vehicle you are in goes)
@@ -99,16 +99,16 @@ class Tyres {
   set(slip = 0, v = 12, { body = 1, brake = 0 } = {}) {
     if (!this.A.bank) return;
     const t = this.A.ctx.currentTime, dt = Math.min(0.1, Math.max(0, t - this.t)); this.t = t;
-    const f = Math.min(1, Math.abs(v) / 30), to = Math.min(1, Math.max(0, (slip - 0.12) / 0.75));
-    if (to > 0.25 && this.was < 0.06 && Math.abs(v) > 2) this.A.shot('chirp', { vol: 0.2 + 0.16 * to, rate: body, gap: 0.6, pan: 0.3 });
+    const f = Math.min(1, Math.abs(v) / 30), to = Math.min(1, Math.max(0, (slip - 0.05) / 0.85));
+    if (to > 0.25 && this.was < 0.06 && Math.abs(v) > 2) this.A.shot('chirp', { vol: 0.07 + 0.08 * to, rate: body, gap: 0.6, pan: 0.3 });
     this.was += (to - this.was) * 0.2;
     // the rubber heats and grabs: the howl swells in, wavers as it slides and droops as it bites again
     this.k += (to - this.k) * (1 - Math.exp(-dt / (to > this.k ? 0.13 : 0.2))); this.jit += ((Math.random() - 0.5) * 2 - this.jit) * Math.min(1, dt * 11);
     const k = this.k, on = k > 0.004, loud = 0.8 + 0.5 * this.jit;
-    this.howl.level(on ? k ** 1.15 * 0.62 * (0.5 + 0.5 * f) * loud : 0, body * (0.66 + 0.2 * f + 0.36 * k + 0.09 * this.jit), 0.05);
-    this.bark.level(on ? k * 0.42 * (0.55 + 0.45 * (1 - f)) * (1.6 - loud) : 0, body * (0.76 + 0.2 * f + 0.14 * k - 0.06 * this.jit), 0.06, 1800 + 5000 * k);
+    this.howl.level(on ? k ** 1.15 * 0.26 * (0.5 + 0.5 * f) * loud : 0, body * (0.66 + 0.2 * f + 0.36 * k + 0.09 * this.jit), 0.05);
+    this.bark.level(on ? k * 0.2 * (0.55 + 0.45 * (1 - f)) * (1.6 - loud) : 0, body * (0.76 + 0.2 * f + 0.14 * k - 0.06 * this.jit), 0.06, 1800 + 5000 * k);
     const press = Math.abs(v) > 1.5 ? brake * (0.35 + 0.65 * f) : 0;
-    for (const r of this.rub) r.level(on || press ? (k * 0.11 + press * 0.11) * (0.4 + 0.6 * f) * (0.85 + 0.3 * this.jit) : 0, body * (420 + 900 * f + 500 * k), 0.07);
+    for (const r of this.rub) r.level(on || press ? (k * 0.1 + press * 0.04) * (0.4 + 0.6 * f) * (0.85 + 0.3 * this.jit) : 0, body * (420 + 900 * f + 500 * k), 0.07);
   }
 }
 

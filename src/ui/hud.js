@@ -75,15 +75,15 @@ const TEACH = {
   foot: [[['W', 'A', 'S', 'D'], 'MOVE', 'move'], [['SHIFT'], 'SPRINT', 'sprint'], [['SPACE'], 'JUMP', 'jump'], [['W'], 'RUN AT A WALL TO CLIMB', 'climb'], [['M'], 'MENU', 'menu']],
   car: [[['W', 'S'], 'DRIVE · BRAKE', 'gas'], [['A', 'D'], 'STEER', 'steer'], [['SPACE'], 'HANDBRAKE', 'hand'], [['SHIFT'], 'BOOST', 'boost'], [['.'], 'RADIO', 'radio']],
 };
-const DID = { foot: { KeyW: 'move', KeyA: 'move', KeyS: 'move', KeyD: 'move', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyM: 'menu' }, car: { KeyW: 'gas', KeyS: 'gas', KeyA: 'steer', KeyD: 'steer', Space: 'hand', ShiftLeft: 'boost', ShiftRight: 'boost', Period: 'radio', Comma: 'radio' } };
+const DID = { foot: { KeyW: 'move', KeyA: 'move', KeyS: 'move', KeyD: 'move', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyM: 'menu' }, car: { KeyW: 'gas', KeyS: 'gas', KeyA: 'steer', KeyD: 'steer', ArrowUp: 'gas', ArrowDown: 'gas', ArrowLeft: 'steer', ArrowRight: 'steer', Space: 'hand', ShiftLeft: 'boost', ShiftRight: 'boost', Period: 'radio', Comma: 'radio' } };
 // every street control, for the menu's CONTROLS page: [title, icon, [keys, what] for a keyboard, [button, what] for a thumb]
 const CONTROLS = [
   ['ON FOOT', 'shoe', [['W A S D', 'Move'], ['Drag', 'Look round'], ['Shift', 'Sprint'], ['Alt', 'Walk'], ['Space', 'Jump · twice for a double jump'], ['W at a wall', 'Climb it, or run along it'], ['E', 'Take a car, board a train'], ['C', 'Camera'], ['O', 'Photo mode'], ['P', 'Phone'], ['M', 'Menu']],
     [['Stick', 'Move'], ['Drag', 'Look round'], ['SPRINT', 'Sprint'], ['▲', 'Jump · twice for a double jump'], ['Stick at a wall', 'Climb it, or run along it'], ['The orange prompt', 'Take a car, board a train'], ['MENU', 'Everything else']]],
   ['FIGHTING', 'crew', [['Click · J', 'Attack'], ['R', 'Close or far weapon'], ['E', 'Dash'], ['F · right click', 'Block: just before the hit, a parry'], ['Right click with a rifle', 'Scope · wheel to zoom'], ['K', 'Awakening'], ['Q', 'Ultimate'], ['L', 'Launcher'], ['Tab', 'Lock on'], ['1 2 3', 'Swap to a squad member']],
     [['Stick past its ring', 'Sprint'], ['ATTACK', 'Attack'], ['SWAP', 'Close or far weapon'], ['DASH', 'Dash'], ['BLOCK', 'Block: just before the hit, a parry. With a rifle: scope'], ['AWAKEN', 'Awakening, when you can'], ['ULT', 'Ultimate, when it is ready']]],
-  ['DRIVING', 'car', [['W S', 'Drive, brake and reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['Shift', 'Boost'], [', .', 'Radio station'], ['E', 'Leave the car (once you have slowed)']],
-    [['Stick', 'Drive and steer'], ['BRAKE', 'Handbrake'], ['BOOST', 'Boost'], ['GET OUT', 'Leave the car (once you have slowed)']]],
+  ['DRIVING', 'car', [['W S · ↑ ↓', 'Drive, brake and reverse'], ['A D · ← →', 'Steer'], ['Space', 'Handbrake: drift'], ['Shift', 'Boost'], [', .', 'Radio station'], ['E', 'Leave the car (once you have slowed)']],
+    [['Stick', 'Push it the way you want to go · back to brake'], ['BRAKE', 'Brake, then reverse'], ['DRIFT', 'Handbrake'], ['BOOST', 'Boost'], ['GET OUT', 'Leave the car (once you have slowed)']]],
   ['IN THE AIR', 'plane', [['A D', 'Bank'], ['W S', 'Glider: bar · plane: throttle'], ['R F', 'Plane: pitch']], [['Stick', 'Bank and pitch'], ['EJECT', 'Leave it in your suit']]],
   ['ON A TRAIN', 'train', [['W A S D', 'Walk the car'], ['Space', 'Sit or stand'], ['Wheel', 'Look from outside'], ['E', 'Get off at a station']], [['Stick', 'Walk the car'], ['SIT · OUTSIDE', 'On the panel'], ['GET OFF', 'At a station, doors open']]],
 ];
