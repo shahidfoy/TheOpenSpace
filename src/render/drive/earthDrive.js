@@ -176,7 +176,7 @@ export class Car {
       if (Math.abs(step) > 0.07 && Math.abs(this.vPrev) > 3) {
         const k = Math.min(1, Math.abs(step) * Math.abs(this.vPrev) * 0.35);
         this.landed = Math.max(this.landed, k * (step > 0 ? 0.6 : 0.3));
-        if (step > 0) { this.vel.multiplyScalar(1 - Math.min(0.12, k * 0.08)); if (k > 0.4) { haptic('light'); audio.hit(Math.min(0.5, k * 0.4)); } }
+        if (step > 0) { this.vel.multiplyScalar(1 - Math.min(0.12, k * 0.08)); if (k > 0.4) { haptic('light'); audio.play('kerb', { vol: Math.min(1.2, k), gap: 0.12 }); } }
       }
     }
     this.hF = hF;
@@ -945,16 +945,10 @@ export class EarthDrive {
     this.rider?.update(dt);
     this.fx.update(dt, c, this.view.osm.U.uNight.value, ground, camera, this.view.time, this.view.osm.U.uWet.value);
     this.fx.trails.update(dt, this.fast(c), this.view.osm.U.uNight.value, camera);
-    // sound: revs follow the road speed through a simple gearbox (cars) or rise straight up (bikes)
-    const kmh = Math.abs(c.speed) * 3.6, bikeK = c.spec.bike && !c.spec.pedal;
-    let rpm;
-    if (bikeK) rpm = Math.min(1, kmh / 160);
-    else { const top = c.spec.vmax * 3.6, gear = Math.min(5, Math.floor((kmh / top) * 5)); rpm = Math.min(1, ((kmh / top) * 5 - gear) * 0.75 + 0.12 + gear * 0.04); }
-    // a wreck splutters: the revs drop and stumble
-    if (c.health < 0.25) rpm = rpm * 0.6 + Math.random() * 0.12 * (1 - c.health * 4);
-    if (c.spec.boat) rpm = Math.min(1, 0.15 + Math.max(0, I.move.y) * 0.45 + (Math.abs(c.speed) / c.spec.vmax) * 0.45 + (c.air ? 0.2 : 0)); // (a prop or jet: revs with the throttle, and race when it leaves the water)
-    audio.engine.set({ on: !c.spec.pedal && !c.wrecked && c.flood == null, rpm, load: Math.max(0, I.move.y) * (I.boost ? 1 : 0.75), kind: bikeK || c.spec.engine === 'bike' ? 'bike' : 'car' });
-    audio.tyres.set(c.slip || 0);
+    // sound (the gears and revs are audio/gearbox.js's)
+    const slip = c.air || c.spec.boat ? 0 : c.slip || 0;
+    audio.engine.set({ on: !c.spec.pedal && !c.wrecked && c.flood == null, type: c.type, v: c.speed, vmax: c.spec.vmax, throttle: c.speed < -0.5 ? -I.move.y : I.move.y, boost: !!I.boost, slip, air: !!c.air, health: c.health });
+    audio.tyres.set(slip, c.speed, { body: c.spec.bike ? 1.14 : c.spec.wheelbase > 3.8 ? 0.78 : c.spec.grip > 9 ? 1.06 : 1, brake: c.air || c.spec.boat ? 0 : Math.max(0, c.speed > 1 ? -I.move.y : 0) });
     // chase camera: behind and above, swinging round with the car; drag to look around
     this.camT = (this.camT || 0) + I.lookX * 0.006;
     this.camT *= Math.exp(-1.5 * dt);

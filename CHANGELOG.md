@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-28
+
+### Added
+
+- Exhausts crackle when you lift off in a sports car or a muscle car, tyres chirp as they let go, and road tunnels echo.
+- The city can be heard through its traffic: each car near you has its own engine, coming from where it is, idling at the lights
+  and dropping in pitch as it goes by. A busy crossing is loud, a back street quiet, and a place without cars silent.
+
+### Changed
+
+- Engines are recordings of real ones. They pull away on the clutch, change up later the harder you press, change down when you
+  ask for more, and run down when you lift off or get out. Sports cars, muscle cars, everyday cars, lorries, motorbikes and boats
+  each sound like themselves.
+- Skids, crashes, blades, guns, punches, yells, sirens and trains are recordings too, with several takes of most of them.
+- Gunshots, crashes and heavy blows echo off the street.
+
 ## [0.45.1] - 2026-12-28
 
 ### Fixed
@@ -1444,7 +1460,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.46.0...HEAD
+[0.46.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.1...v0.46.0
 [0.45.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.45.0...v0.45.1
 [0.45.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.1...v0.45.0
 [0.44.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.0...v0.44.1

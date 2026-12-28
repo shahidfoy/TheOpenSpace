@@ -20,5 +20,46 @@ out in music/songs.py and played with recordings of real instruments. All of the
                              https://github.com/sfzinstruments/karoryfer.big-rusty-drums
 
 The guitar amplifiers, the room, the shaker, the tambourine and the handclaps are made in code (music/synth.py). won.mp3 is an
-older recording made wholly in code, and nothing plays it now. The bands named on the radio are made up. (The sound effects are
-not files: src/audio/audio.js.)
+older recording made wholly in code, and nothing plays it now. The bands named on the radio are made up.
+
+
+THE SOUND EFFECTS
+
+sfx/engine.mp3 and sfx/sfx.mp3 are cut, straightened and layered (music/sfx.py) from these recordings on freesound.org. All are
+CC0 1.0 (public domain), as downloaded on 27 December 2026. The page of each is https://freesound.org/s/ and its number.
+
+  71736    Chrysler LHS tire squeal 01 (04-25-2009).wav by audible-edge
+  71737    Chrysler LHS tire squeal 02 (04-25-2009).wav by audible-edge
+  71739    Chrysler LHS tire squeal 04 (04-25-2009).wav by audible-edge
+  71741    Nissan Maxima handbrake turn (04-25-2009).wav by audible-edge
+  76804    AE0090 Volvo 740 GLE handbrake turn 01.flac by audible-edge
+  94778    Punch_1-2.wav by taylorsyoung
+  151624   Clank Car Crash Collision by qubodup
+  157867   Whelen Wail.wav by Jefflix
+  163460   Sniper Shot by LeMudCrab
+  177863   Clean Revolver Reload by Dredile
+  181161   motorbike hornet 600 onboard.clip 0005.N3.F.wav by martian
+  238916   Rifle Shooting by qubodup
+  241573   short scream.wav by Reitanna
+  244513   Realistic Punch by JewTwinz
+  250033   body falling down by launemax
+  257015   Swing Whoosh.wav by yutface
+  276600   body_hit.wav by insanity54
+  334169   Sword Clash by loudernoises
+  340539   Car_Door_Hit.wav by mickyman5000
+  377786   gun_.22mm_7.5mm_9mm_close_single_shots_m10.wav by johanwestling
+  396331   1911 Reload by nioczkus
+  397169   Sword hits by ihitokage
+  438798   G49-09-Train Interior.wav by craigsmith
+  471095   Sword clash 1.wav by spycrah
+  482801   R28-33-Man Long and Short Yells.wav by craigsmith
+  487143   R29-28-Large Metal Vehicle Crashes.wav by craigsmith
+  496171   Import car revs on Chassis Dyno with Turbo.wav by editboy23
+  504626   BODY FALL - V HVY - DIRT by leonelmail
+  587928   BROKEN CAR WINDOW.wav by thecommondanger
+  592388   Car Crash (with Glass) by magnuswaker
+  632075   Ninja Vocalizations, Several Types.wav by WannyManny
+  669623   Car Engine Contact Recording-Mini Cooper S 2019_Gear Shift.wav by TheLittleCrow
+  874840   Hyundai Elantra Sport Idle Exhaust Loop Medium by loganzsound
+
+The chimes, bells, menu blips, the helicopter and the air of a dash are made in code (src/audio/audio.js).

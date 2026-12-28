@@ -586,7 +586,7 @@ export class StreetFight {
     th.gait = 0; th.lean = 0; th.armL = null; th.spin = 0;
     // run over by your car
     const run = car && Math.abs(car.speed) > 6 && Math.abs(car.pos.y - th.pos.y) < 2.6 && ranInto(car, th.pos, 0.3), dolls = this.view.life?.dolls;
-    if (run && th.alive) { this.aggro(crew); this.knockOut(th, _v.set(-dx / d, 0, -dz / d)); audio.hit(0.7); th.stay = true; dolls?.start(th, car); }
+    if (run && th.alive) { this.aggro(crew); this.knockOut(th, _v.set(-dx / d, 0, -dz / d)); audio.play('runover'); th.stay = true; dolls?.start(th, car); }
     if (th.state === 'down') {
       if (th.rag) { th.rag.step(dt); return; } // (limp: chars/ragdoll.js. They stay down)
       th.pos.addScaledVector(th.vel, dt); th.vel.multiplyScalar(Math.exp(-dt * 6));
