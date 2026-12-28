@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.43.0] - 2026-12-27
+## [0.44.0] - 2026-12-28
 
 ### Added
 
@@ -21,6 +21,15 @@ All notable changes to this project are documented here. The format follows
 
 - The odd parts under Shibuya's expressway are its entrance ramp now, which you can drive up from the street.
 - Tiny buildings on the map no longer stand as houses in the middle of a main road, as on Route 246 at Sangen-jaya.
+
+## [0.43.0] - 2026-12-28
+
+### Added
+
+- Four real arcades in Shibuya to walk into: GiGO Shibuya, Taito Station Shibuya, GiGO Shibuya Miyamasuzaka and Adores Shibuya, each at
+  its real address, with a shopfront and a room built after photographs of the real one. They are on the map and in the GPS list.
+- Cabinets you can play in all of them, full screen: Notable Fishing Terrains, ChickenSandy and Little Alchemy 2 in the middle,
+  six long-running favourites along the walls, and Random Play for a different game every time. The games come from tamamogram.com.
 
 ## [0.42.0] - 2026-12-27
 
@@ -1406,7 +1415,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.43.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.0...HEAD
+[0.44.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.3...v0.42.0
 [0.41.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.2...v0.41.3

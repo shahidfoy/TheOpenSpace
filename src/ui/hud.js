@@ -318,6 +318,9 @@ export class Hud {
       case 'exitCar': this.app.earthView.exitCar(); return;
       case 'board': this.app.earthView.boardTrain(); return;
       case 'alight': this.app.earthView.alightTrain(); return;
+      case 'arcadeIn': this.app.earthView.arcade.enter(); return;
+      case 'arcadeUse': this.app.earthView.arcade.use(); return;
+      case 'arcadeOut': this.close(); this.app.earthView.arcade.leave(); return;
       case 'rideSit': this.app.earthView.ride.toggleSeat(); return;
       case 'rideView': this.app.earthView.ride.toggleOutside(); return;
       case 'startRace': this.app.earthView.drive.startRace(); return;
@@ -683,7 +686,7 @@ export class Hud {
     this.$('bracket').style.display = 'none';
     const street = this.street();
     this.updateMarkers(street ? [] : info.markers); // (the street has its own two, streetEdges; none inside a train car)
-    this.root.classList.toggle('earth-ride', !!info.ride);
+    this.root.classList.toggle('earth-ride', !!(info.ride || info.arcade)); // (indoors: no map, no fighting pad)
     if (street) return this.updateStreet(e, info);
     const altTxt = info.alt >= 10000 ? `${(info.alt / 1000).toFixed(1)} km` : `${Math.round(info.alt).toLocaleString()} m`;
     this.$('spd').innerHTML = `<b>${Math.round(info.speed * 3.6).toLocaleString()}</b><small>KM/H · MACH ${info.mach.toFixed(1)}</small><span>ALT ${altTxt} · AGL ${Math.max(0, info.agl / 1000).toFixed(1)} km</span>${info.salvage || info.alt > 70000 ? `<span>SALVAGE ${info.salvage || 0}/${info.salvageCap} t${info.salvage ? ' · delivered to Eden on return to orbit' : ' · fly close to debris'}</span>` : ''}`;
@@ -745,7 +748,7 @@ export class Hud {
 
   streetFrame(dt) {
     const e = this.app.earthView, now = performance.now(), info = e.info;
-    if (!info.ride) this.radar.draw(dt, e);
+    if (!info.ride && !info.arcade) this.radar.draw(dt, e);
     // the name of the part of town: on the map, and on a card the first time you come to it (a name must hold for two
     // seconds: between two stations it would flicker from one to the other)
     if ((this.placeAcc = (this.placeAcc || 0) + dt) > 1) {
@@ -758,7 +761,7 @@ export class Hud {
       }
     }
     const covered = e.loading || this.panel || photo.active || document.body.classList.contains('title-on') || this.$('overlay').classList.contains('show');
-    if (this.placeNow && !covered && !info.ride && !(this.seenPlaces ||= new Set()).has(this.placeNow.name)) { this.seenPlaces.add(this.placeNow.name); this.arrive(this.placeNow, info); }
+    if (this.placeNow && !covered && !info.ride && !info.arcade && !(this.seenPlaces ||= new Set()).has(this.placeNow.name)) { this.seenPlaces.add(this.placeNow.name); this.arrive(this.placeNow, info); }
     // health, weapon and squad: in a fight, while a sniper marks foes or holds their breath, for four seconds after they change, and while you are badly hurt
     const F = info.fight, W = e.walk, kit = W.active ? W.sword?.kit : null;
     const sig = `${F ? Math.round(F.hp * 20) : 20}|${kit?.weapon}|${W.cur}`;
@@ -796,7 +799,7 @@ export class Hud {
     };
     const R = e.drive.race, gt = R?.gates[R.next], g = e.gps.target, M = e.mission;
     if (M) for (const o of M.goals()) { add(o.x + M.off.x, M.floor(o.x, o.z) + 2.6, o.z + M.off.z, o.name, { key: 'gem', fight: 'fist', anchor: 'tower', out: 'pilot', boss: 'storm', help: 'crew' }[o.kind] || 'flag'); T[T.length - 1].col = o.col; T[T.length - 1].say = o.name; }
-    if (M) { /* (nothing else is on) */ } else if (e.info.ride) { /* the line takes you */ } else if (gt) add(gt.x, me.y, gt.z, 'gate', 'flag');
+    if (M) { /* (nothing else is on) */ } else if (e.info.ride || e.info.arcade) { /* the line takes you, or you are indoors */ } else if (gt) add(gt.x, me.y, gt.z, 'gate', 'flag');
     else if (g) add(g.x, me.y, g.z, g.name, e.info.job ? 'jobs' : 'gps');
     const far = e.info.markers.find((m) => m.kind === 'dest');
     if (far) T.push({ sx: far.x - W / 2, sy: far.y - H / 2, behind: far.behind, d: far.km * 1000, name: far.label, ic: 'map' });
@@ -833,7 +836,7 @@ export class Hud {
 
   updateStreet(e, info) {
     if (e.mission) { this.padLabels(info); return; } // (a mission has a display of its own: ui/mission/missionHud.js)
-    const root = this.root, touch = isTouch(), R = info.race, RD = info.ride, J = info.job, B = !J && info.board;
+    const root = this.root, touch = isTouch(), R = info.race, RD = info.ride, AR = info.arcade, J = info.job, B = !J && info.board;
     this.padLabels(info);
     this.updateWanted(info);
     // (the short line names who asks to be named on screen; a press opens every source in full)
@@ -853,6 +856,8 @@ export class Hud {
     } else if (RD) {
       html = `<span class="job-k">${icon('train')}${esc(RD.line)}</span><b>${RD.at ? `${esc(RD.at)} · doors ${RD.doors ? 'open' : 'closed'}` : RD.next ? `Next · ${esc(RD.next)}` : 'Running'}</b><em>${Math.round(RD.speed * 3.6)} km/h${!RD.at && RD.togo != null && RD.togo < 20000 ? ` · ${m(RD.togo)}` : ''}</em>`;
       btns = `<button class="btn sm" data-act="rideSit">${icon(RD.seated ? 'stand' : 'seat')}${RD.seated ? 'STAND' : 'SIT'}</button><button class="btn sm" data-act="rideView">${icon(RD.outside ? 'train' : 'eye')}${RD.outside ? 'BACK IN' : 'OUTSIDE'}</button>`;
+    } else if (AR) {
+      html = `<span class="job-k">${icon('pad')}${esc(AR.name)}</span><b>${AR.game ? esc(AR.game) : 'Pick a cabinet'}</b><em>${AR.game ? esc(AR.line) : 'walk up to one to play it'}</em>`;
     } else if (B) {
       // a street pickup close by: what it is, what it pays, and the ring filling while you stand in it
       const j = B.job;
@@ -865,9 +870,10 @@ export class Hud {
     // ---- the one prompt: what you can do right here. (Getting out of a car waits until you've slowed; it is always in
     // the menu too, as TAKE OFF and the way back to Eden are)
     const land = this.$('land'), bike = ['motorbike', 'bicycle', 'moped', 'jetski', 'policebike'].includes(info.vehicle);
-    const P = RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
+    const P = AR ? (AR.moving ? null : AR.game ? ['arcadeUse', 'pad', 'PLAY', 'E'] : AR.door ? ['arcadeUse', 'exit', 'LEAVE', 'E'] : null) : RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
       : info.air ? ['eject', 'exit', 'EJECT']
         : info.driving ? (this.slow() ? ['exitCar', 'exit', bike ? 'GET OFF' : info.boat ? 'LEAVE BOAT' : 'GET OUT', 'E'] : null)
+          : info.nearArcade ? ['arcadeIn', 'pad', `ENTER ${esc(info.nearArcade.name.toUpperCase())}`, 'E']
           : info.nearTrain ? ['board', 'train', 'BOARD', 'E']
             : info.nearCar ? ['enterCar', info.nearBoat ? 'boat' : 'car', info.nearBoat ? 'BOARD' : 'DRIVE', 'E']
               : info.nearTraffic ? ['takeCar', 'fist', 'TAKE CAR', 'E'] : null;
@@ -907,7 +913,7 @@ export class Hud {
   menuKeys(e) {
     if (e.target.closest?.('input,textarea') || photo.active || document.body.classList.contains('title-on') || !this.street() || this.$('overlay').classList.contains('show')) return;
     const own = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-    if (this.app.earthView.loading) return;
+    if (this.app.earthView.loading || this.app.earthView.arcade.going) return;
     if (this.pause.active && this.panel === 'menu') { this.pause.key(e); return; }
     if (!this.panel) { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey) { own(); this.open('menu'); } return; }
     if (e.code === 'Escape' || (e.code === 'KeyM' && !e.repeat)) { own(); if (e.code === 'Escape' && this.panel !== 'menu') this.open('menu'); else this.close(); return; }
@@ -960,7 +966,7 @@ export class Hud {
       html += `<p class="note">Jobs done ${E.jobs} · earned ${E.earned.toLocaleString()} credits. Earth money is the same credits that buy ships and tech in space. <button class="btn sm ghost" data-act="jobsRefresh">NEW OFFERS</button></p>`;
     } else if (tab === 'gps') {
       const P = C.me();
-      this.gpsList = e.gps.places(P.x, P.z, 2500).slice(0, 30);
+      this.gpsList = [...e.gps.arcades(P.x, P.z), ...e.gps.places(P.x, P.z, 2500).slice(0, 30)];
       html += e.gps.target ? `<div class="ph-card on"><b>Route to ${esc(e.gps.target.name)}</b><small>${Math.round(e.gps.left || 0)} m</small><button class="btn sm ghost" data-act="gpsClear">CLEAR</button></div>` : '';
       html += C.homes().map((h, i) => `<div class="row"><span>${icon('home')} Safehouse<small>${esc(h.name)}</small></span><span>${(h.d / 1000).toFixed(1)} km</span><button class="btn sm" data-act="gpsHome" data-arg="${i}">GO</button></div>`).join('');
       html += `<div class="table">${this.gpsList.map((p, i) => `<div class="row"><span>${esc(p.name)}<small>${esc((p.cls || '').replace(/_/g, ' '))}</small></span><span>${p.d > 1000 ? (p.d / 1000).toFixed(1) + ' km' : Math.round(p.d) + ' m'}</span><button class="btn sm" data-act="gpsTo" data-arg="${i}">GO</button></div>`).join('') || '<p class="note">No named places loaded around you yet.</p>'}</div>`;
@@ -1345,7 +1351,7 @@ export class Hud {
     };
   }
 
-  street() { return this.app.mode === 'earth' && !!this.app.earthView && (this.app.earthView.walk.active || this.app.earthView.drive.active || this.app.earthView.air.active || this.app.earthView.ride.active); }
+  street() { return this.app.mode === 'earth' && !!this.app.earthView && (this.app.earthView.walk.active || this.app.earthView.drive.active || this.app.earthView.air.active || this.app.earthView.ride.active || this.app.earthView.arcade.active); }
 
   pSettings() {
     const q = this.app.quality, c = this.app.state.craft;

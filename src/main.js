@@ -30,6 +30,7 @@ import { startWeather } from './render/weather.js';
 import { preloadPlanets, setPlanetAnisotropy } from './render/planets.js';
 import { BODIES } from './data/bodies.js';
 import { createInput } from './ui/input.js';
+import { arcadePlay } from './ui/arcadePlay.js';
 import { Hud, fmtDur } from './ui/hud.js';
 import { dropLoader } from './ui/dropLoader.js';
 import { eden } from './sim/eden.js';
@@ -456,6 +457,7 @@ async function boot() {
     if (saveAcc > 10) { saveAcc = 0; app.save(); }
 
     if (app.hud.pause.frame(dt)) return; // (the street menu is open: it draws the screen, the city stands still)
+    if (arcadePlay.active) { app.input.sample(0); return; } // (a cabinet's game is on: it has the screen and the machine)
     app.earthView.loading = dropLoader.active || title.quiet; // (the city is built faster behind them: osmLayer)
     const view = app.mode === 'local' ? app.localView : app.mode === 'surface' ? app.surfaceView : app.mode === 'earth' ? app.earthView : app.mode === 'ship' ? app.shipView : app.mapView;
     if (app.mode === 'map') {
@@ -485,9 +487,10 @@ async function boot() {
     if (shotPr) { pr = Math.min(3, Math.max(2, devicePixelRatio), 4096 / innerWidth); applySize(); }
     if (app.mode !== 'earth' && guestsOn) guests(null);
     guestsOn = app.mode === 'earth';
-    app.shaders.begin(view.scene, { hero: app.mode === 'earth' ? view.walk.ch?.root : null, loading: dropLoader.active || title.active });
+    const drawn = (app.mode === 'earth' && view.drawn) || view.scene, indoors = drawn !== view.scene; // (an arcade's room, in place of the city)
+    app.shaders.begin(drawn, { hero: app.mode === 'earth' ? view.walk.ch?.root : null, loading: dropLoader.active || title.active });
     if (unseen) { /* nothing to draw */ } else if (q.post) {
-      renderPass.scene = view.scene;
+      renderPass.scene = drawn;
       renderPass.camera = view.camera;
       lens.uniforms.uTime.value = now * 0.001 % 100;
       const sun = app.mode === 'local' ? app.localView.info.sun : null;
@@ -500,7 +503,7 @@ async function boot() {
       grade.uniforms.uGrain.value = street && q.lens ? 0.012 : 0;
       grade.uniforms.uTime.value = now * 0.001 % 100;
       // the street's light (bright day, overcast, golden hour, night) sets exposure, bloom and the grade's warmth
-      const lk = street ? app.earthView.look : null;
+      const lk = street ? (indoors ? app.earthView.arcade.look : app.earthView.look) : null;
       // aboard Eden: a gentler bloom (only the lights glow, not its white walls), and each room's own exposure,
       // eased as you walk from one to the next
       const shipEx = app.mode === 'ship' ? app.shipView.exposure : null;
@@ -515,7 +518,7 @@ async function boot() {
       // the mids), highlights still roll off. Only the output pass changes: the scene renders to a float target.
       const tm = street ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
       if (renderer.toneMapping !== tm) renderer.toneMapping = tm;
-      const wet = street && q.ao ? app.earthView.osm.U.uWet.value : 0; // wet ground mirrors the street where there is power to spare (phones keep the darkened asphalt and lamp pools)
+      const wet = street && !indoors && q.ao ? app.earthView.osm.U.uWet.value : 0; // wet ground mirrors the street where there is power to spare (phones keep the darkened asphalt and lamp pools)
       ink.uniforms.uAO.value = street && q.ao ? 1 : 0;
       ink.uniforms.uWet.value = wet;
       ink.uniforms.uHaze.value.copy(app.earthView.osm.U.uSkyH.value);
@@ -537,7 +540,7 @@ async function boot() {
       composer.render();
     } else {
       if (renderer.toneMapping !== THREE.ACESFilmicToneMapping) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; }
-      renderer.render(view.scene, view.camera);
+      renderer.render(drawn, view.camera);
     }
     if (!unseen) app.shaders.ahead(view.camera, app.post.target || null);
     if (dropLoader.active) app.shaders.firstUse(view.camera, app.post.target || null);

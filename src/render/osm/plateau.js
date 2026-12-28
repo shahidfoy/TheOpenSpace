@@ -5,8 +5,10 @@ import { Expressway, tidy } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { KitTiers, tierKit } from './kitTiers.js';
 import { tower109 } from './tower109.js';
+import { arcadeFronts, arcadeSolids, clearFronts, inFront } from '../arcade/front.js';
 import { ShibuyaStation } from './shibuyaStation.js';
 import { GinzaStation } from './ginzaStation.js';
+import * as STREET_GREEN from '../../data/shibuyaGreen.js';
 import { onJr } from '../../data/shibuyaRail.js';
 import { roofKit } from './roofKit.js';
 import { cellMeshes, joinCells } from './meshCells.js';
@@ -400,7 +402,7 @@ export class Plateau {
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
-      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
+      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U), arcadeFronts((x, s) => this.field(z, x, s), this.mats)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
       gpuOnlyAll(z.group); // (before any of it is drawn: let go as it reaches the GPU)
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
@@ -562,8 +564,9 @@ export class Plateau {
   // the statues (blender/build_scramble.py) on their spots, and the big screens on the buildings' walls
   async extras(z, meta) {
     z.screens = [];
-    if (z.Z.id === 'shibuya' && this.layer.props) { z.green = new ShibuyaGreen(this.mats, this.layer.props.foliage(), this.view.app?.quality); z.group.add(z.green.group); }
-    z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || [])];
+    if (z.Z.id === 'shibuya' && this.layer.props) { z.green = new ShibuyaGreen(this.mats, this.layer.props.foliage(), this.view.app?.quality, { ...STREET_GREEN, TREES: STREET_GREEN.TREES.filter((t) => !inFront(t[0], t[2], 0, 7)) }); z.group.add(z.green.group); }
+    z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || []), ...(z.Z.id === 'shibuya' ? arcadeSolids((x, s) => this.field(z, x, s)) : [])];
+    if (z.Z.id === 'shibuya' && meta.shops) meta.shops = clearFronts(meta.shops);
     z.cols = null;
     await breath();
     if (z.green) z.hero = new HeroStretch(z, (x, s) => this.field(z, x, s), this.layer.props, this.view.app?.quality); // (before the lights: it brings its own lamps)
@@ -754,7 +757,7 @@ export class Plateau {
       gpuOnly(geo); // (280 MB of Shibuya, on the GPU already)
       z.group.add(m);
     }
-    const ivy = await this.ivy(pieces, head.x0 * 7 + head.z0 * 13, z.open);
+    const ivy = await this.ivy(pieces, head.x0 * 7 + head.z0 * 13, z.open, z.Z.id === 'shibuya');
     // (in nine squares: those behind you are not drawn. It was one piece for the whole chunk, drawn wherever you looked)
     if (ivy) C.ivy = cellMeshes(ivy.geometry, ivy.material, 3, 6).map((m) => { m.name = ivy.name; m.receiveShadow = true; gpuOnly(m.geometry); z.group.add(m); return m; });
     await breath();
@@ -972,7 +975,7 @@ export class Plateau {
 
   // green walls on the surveyed buildings (src/render/veg/wallGrowth.js): ivy up from the pavement on some of their
   // walls, vines down from the roof edge on others, one mesh per chunk
-  async ivy(pieces, seed, open = null) {
+  async ivy(pieces, seed, open = null, arcades = false) {
     if (!pieces?.length) return null;
     // (none where a wall was opened over a road or the railway: it hung there on nothing)
     const gone = (x, z, base) => { for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) { const y = open?.get(Math.floor(x + a) * 65536 + Math.floor(z + b)); if (y != null && y > base + 1) return true; } return false; };
@@ -1007,7 +1010,7 @@ export class Plateau {
         const w = Math.min(L - 1, 4 + R() * 9), u = R() * (L - w);
         along.set(dx, 0, dz); out.set(nx, 0, nz);
         o.set(ax + dx * u + nx * 0.12, p.base - 0.05, az + dz * u + nz * 0.12);
-        if ([0, 0.25, 0.5, 0.75, 1].some((f) => gone(o.x + dx * w * f, o.z + dz * w * f, p.base))) continue;
+        if ([0, 0.25, 0.5, 0.75, 1].some((f) => gone(o.x + dx * w * f, o.z + dz * w * f, p.base) || (arcades && inFront(o.x + dx * w * f, o.z + dz * w * f, 1)))) continue;
         budget--;
         if (climb) ivyClimb(B, R, { o, along, out, w, h: Math.min(H - 0.3, 3 + R() * 9), cover: 1, size: 1.75, dense: 0.32 });
         else ivyDrape(B, R, { o: o.clone(), along, out, w, h: H, reach: 0.2 + R() * 0.3, size: 1.5, dense: 0.4 });

@@ -133,6 +133,11 @@ export class PauseMenu {
         { id: 'resume', name: 'RESUME', sub: co ? 'the others did not stop' : 'back to the mission', key: touch ? '' : 'M', body: tile('data-act="camView"', 'eye', 'CAMERA') + (co ? '' : tile('data-act="photo"', 'camera', 'PHOTO')) },
       ];
     }
+    if (I.arcade) return [ // (indoors: the way out, and the settings)
+      { id: 'eden', name: 'LEAVE', sub: 'back to the street', body: tile('data-act="arcadeOut"', 'exit', 'LEAVE THE ARCADE') },
+      { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') },
+      { id: 'resume', name: 'RESUME', sub: 'back to the games', key: touch ? '' : 'M', body: tile('data-act="arcadeOut"', 'exit', 'LEAVE THE ARCADE') },
+    ];
     return [
       { id: 'eden', name: 'EDEN', sub: 'home, in orbit', body: tile('data-act="toEden"', 'eden', 'RETURN TO EDEN') + tile('data-act="missions"', 'gem', 'EXTRACTION MISSIONS') + tile('data-act="toOrbit"', 'pilot', 'PILOT YOUR SHIP') + tile('data-open="base"', 'base', 'BASE') + tile('data-open="tech"', 'tech', 'TECH') + tile('data-open="fleet"', 'fleet', 'FLEET') + tile('data-open="market"', 'market', 'MARKET') + tile('data-open="goals"', 'goal', 'OBJECTIVES') },
       { id: 'map', name: 'MAP', sub: 'where to next', key: '', go: 'data-mode="map"', body: tile('data-mode="map"', 'map', 'SOLAR SYSTEM') + tile('data-open="phone:gps"', 'gps', 'CITY GPS') },

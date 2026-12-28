@@ -38,6 +38,7 @@ import { Career } from './drive/career.js';
 import { StreetFight } from './osm/streetFight.js';
 import { Car, BOATS } from './drive/earthDrive.js';
 import { ReentryDebris } from './reentryDebris.js';
+import { Arcade } from './arcade/arcade.js';
 import { SKIFF_CAP } from '../sim/state.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
@@ -755,6 +756,7 @@ export class EarthView {
     this.walk = new EarthWalk(this); // on foot
     this.drive = new EarthDrive(this); // cars and street races
     this.ride = new TrainRide(this); // riding a train
+    this.arcade = new Arcade(this); // inside a game centre (its room is a scene of its own)
     this.air = new EarthAir(this); // light aircraft and hang gliders
     this.life = new StreetLife(this); // traffic and people on the real streets
     this.police = new Police(this); // the wanted level and the chase
@@ -781,6 +783,7 @@ export class EarthView {
   // alt above 40 km: an orbital entry at 7.6 km/s. Lower: a drop to that height above the ground (held
   // until the terrain there has loaded), flying at a cruising 180 m/s.
   enter(lat, lon, alt = 100000, heading = 60, opts = {}) {
+    this.arcade.stop();
     this.walk.stop();
     if (this.drive.active) this.drive.exit();
     if (this.ride.active) this.ride.stop();
@@ -1520,6 +1523,7 @@ export class EarthView {
   update(dt, input) {
     this.time += dt;
     const I = input.sample(dt);
+    if (this.arcade.active) return this.arcade.update(dt, I);
     if (this.air.active) return this.updateAirRide(dt, I);
     if (this.drive.active) return this.updateDriving(dt, I);
     if (this.ride.active) return this.updateRiding(dt, I);
@@ -1796,7 +1800,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, nearTrain: this.walk.active && !this.walk.loading && !!this.ride.near(this.walk.pos), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, nearTrain: this.walk.active && !this.walk.loading && !!this.ride.near(this.walk.pos), arcade: null, nearArcade: this.arcade.near(), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !!this.drive.nearestParked(this.walk.pos), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1967,7 +1971,9 @@ export class EarthView {
     if (at) this.walk.start(at.pos, at.yaw);
   }
   // walking, driving, riding, or flying low over a city
-  get streetLevel() { return this.walk.active || this.drive.active || this.air.active || this.ride.active || (this.osm.group.visible && this.pos.y - (this.lastGh || 0) < 400); }
+  // what is drawn: the city, or the room you are in
+  get drawn() { return this.arcade.active ? this.arcade.room.scene : this.scene; }
+  get streetLevel() { return this.arcade.active || this.walk.active || this.drive.active || this.air.active || this.ride.active || (this.osm.group.visible && this.pos.y - (this.lastGh || 0) < 400); }
 
   // ---------------- planes and gliders
   launchAir(kind, at, speed) {
@@ -2061,7 +2067,8 @@ export class EarthView {
     const dt = real * this.fight.timeScale(), M = this.mission;
     if (M) M.update(real, I); // (an extraction mission: render/mission. It comes first, so that what it says of your controls counts)
     // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)
-    if (I.dodge && !this.mission && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.boardTrain()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeTraffic()) return; }
+    if (I.dodge && !this.mission && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.arcade.enter()) return; if (this.boardTrain()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeTraffic()) return; }
+    this.arcade.ahead(real);
     this.walk.update(real * this.fight.beat(), I, this.camera, this.fight);
     if (this.walk.ctrl) {
       this.fight.update(dt, real, I, this.walk.ctrl, this.walk.sword);
