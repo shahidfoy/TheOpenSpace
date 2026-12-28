@@ -27,6 +27,7 @@ export class MissionRun {
     const V = this.view; this.scene = V.scene;
     const o = V.toScene(mission.lat, mission.lon); this.off = { x: o.x, z: o.z };
     this.floors = new Map(); this.foes = new Map(); this.t = 0; this.sendT = 0; this.downed = false; this.near = null; this.log = []; this.found = []; this.myKills = 0; // (found, myKills: for a results screen without the host's word)
+    this.settle(true); // (how high the ground is as they are set down)
     this.breach = new Breach(this.scene, map, { off: this.off, floor: (x, z) => this.floor(x, z), grid: this.S.grid, few: app.quality === 'mobile' || app.quality === 'low' });
     this.props = new Props(this); this.hazGroup = new THREE.Group(); this.hazGroup.name = 'hazards'; this.scene.add(this.hazGroup); this.haz = new Hazards(this, this.hazGroup); this.mates = new Mates(this);
     this.foreign = { state: 'fight', name: 'Ryfts', style: { name: 'Ryfts', col: VIOLET }, thugs: [], x: 0, z: 0 };
@@ -36,6 +37,19 @@ export class MissionRun {
     const k = `${Math.round(x * 1.5)},${Math.round(z * 1.5)}`; let y = this.floors.get(k);
     if (y === undefined) { y = this.view.standAtXZ(x + this.off.x, z + this.off.z); if (this.floors.size > 6000) this.floors.clear(); this.floors.set(k, y); }
     return y;
+  }
+  // (the street can still be coming in when the mission is laid over it, on a slow line or when you press Play early: the ground
+  // then stands metres off where it ends up, and an echo set down on that hung in the air out of reach. So the places that
+  // matter are looked at again all the time, and as soon as one has moved everything is set down anew)
+  settle(all = false) {
+    const m = this.map, L = (this.marks ||= [m.start, m.core, m.beacon, m.ravager, m.breach, ...m.keys, ...m.anchors, ...m.caches, ...m.packs, ...m.zones].map((p) => ({ x: p.x + this.off.x, z: p.z + this.off.z, y: null })));
+    for (let i = all ? L.length : 1; i > 0; i--) {
+      const p = L[(this.markI = ((this.markI ?? -1) + 1) % L.length)];
+      const y = this.view.standAtXZ(p.x, p.z), was = p.y; if (was != null && Math.abs(y - was) < 0.1) continue;
+      p.y = y; if (was == null) continue;
+      for (const q of L) q.y = this.view.standAtXZ(q.x, q.z);
+      this.floors.clear(); this.breach.lay(); this.props.lay(); return;
+    }
   }
   at(x, z, up = 0, out = new THREE.Vector3()) { return out.set(x + this.off.x, this.floor(x, z) + up, z + this.off.z); }
   get P() { return this.view.walk.ctrl; }
@@ -57,7 +71,7 @@ export class MissionRun {
     V.life.setQuality(this.app.quality, { ...this.app.set, cars: 0.3 * (this.app.set.cars ?? 1) }); V.lifeK = 0; // (the crowd stands where 18:21 left it)
     F.crews = []; F.foreign = this.foreign; F.hp = 100; F.lock = null; F.chain = null; F.rules = { live: this.link.coop, solo: this.link.coop, down: () => this.fall() };
     for (const m of W.squad || []) { m.hp = 100; m.down = false; }
-    this.place(x, z, s.yaw); this.started = true; this.S.drain?.();
+    this.settle(true); this.place(x, z, s.yaw); this.started = true; this.S.drain?.();
     if (this.S.sealed) { this.breach.close(); V.lifeK = 1; } // (come in late)
     this.hud.show(this); this.hud.announce(this.mission.short, 'Shibuya · 18:21', '#b46bff');
     audio.play('crew');
@@ -85,7 +99,7 @@ export class MissionRun {
     this.hook(W.sword);
     // alone the whole mission takes part in your slow motion; with others it runs on
     const dt = this.link.coop ? real : real * F.beat() * (W.sword?.arts?.calm ?? 1);
-    this.dt = dt; this.t += real; ryftClock(dt);
+    this.dt = dt; this.t += real; ryftClock(dt); this.settle();
     this.link.step(dt);
     for (const e of this.link.drain()) this.event(e);
     if (!this.view.mission) return; // (that was the end of it)
@@ -101,7 +115,7 @@ export class MissionRun {
   }
   // a frame in which you are not looking (the street menu, or the page behind another one): the mission goes on without you
   idle(dt) {
-    this.link.step(dt); this.t += dt;
+    this.link.step(dt); this.t += dt; this.settle();
     for (const e of this.link.drain()) this.event(e);
     if (!this.view.mission) return;
     this.syncFoes(dt); this.haz.update(dt); this.tellMe(dt);

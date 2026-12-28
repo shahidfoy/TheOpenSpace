@@ -14,8 +14,8 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export class Props {
   constructor(M) {
     this.M = M; this.group = new THREE.Group(); this.group.name = 'mission-props'; M.scene.add(this.group);
-    this.t = 0; this.drops = new Map(); this.dropGeo = new THREE.OctahedronGeometry(0.17, 0).scale(1, 1.5, 1); this.dropMat = {};
-    const at = (o, y = 0) => { const g = new THREE.Group(); g.position.set(o.x + M.off.x, M.floor(o.x, o.z) + y, o.z + M.off.z); this.group.add(g); return g; };
+    this.t = 0; this.drops = new Map(); this.dropGeo = new THREE.OctahedronGeometry(0.17, 0).scale(1, 1.5, 1); this.dropMat = {}; this.set = [];
+    const at = (o, y = 0) => { const g = new THREE.Group(); g.position.set(o.x + M.off.x, M.floor(o.x, o.z) + y, o.z + M.off.z); this.group.add(g); this.set.push([g, o]); return g; };
     const add = (g, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = !mat.transparent; g.add(m); return m; };
     // an echo: a clock hand caught in a crystal, over a face on the ground
     this.keys = M.map.keys.map((k) => {
@@ -46,6 +46,11 @@ export class Props {
       const post = add(g, mergeGeometries([new THREE.CylinderGeometry(0.1, 0.24, 1.2, 6).translate(0, 0.6, 0), new THREE.BoxGeometry(0.55, 0.36, 0.2).rotateX(-0.5).translate(0, 1.25, 0)]), metal); this.pad.lamp = add(post, new THREE.BoxGeometry(0.42, 0.24, 0.06).rotateX(-0.5), glow(0xff8a3d, 1.8), 0, 1.3, 0.1); g.add(this.pad.b);
       this.skiffY = 90;
     }
+  }
+  // the ground has moved under them (missionRun.settle)
+  lay() {
+    const M = this.M; for (const [g, o] of this.set) g.position.y = M.floor(o.x, o.z);
+    for (const m of this.drops.values()) m.userData.y = M.floor(m.position.x - M.off.x, m.position.z - M.off.z);
   }
   update(dt) {
     const M = this.M, S = M.S, t = (this.t += dt), ready = (o) => (S.usable ? o.up && !S.guarded(o.id) : o.ready);

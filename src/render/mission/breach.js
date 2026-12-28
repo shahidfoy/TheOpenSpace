@@ -81,7 +81,7 @@ export class Breach {
     }), Math.max(1, spots.length));
     this.cry.frustumCulled = false;
     spots.forEach((p, i) => { _o.position.set(p.x, floor(p.x, p.z), p.z); _o.rotation.set(0, i * 2.4, 0); _o.scale.set(p.s, p.s * (0.8 + R(i) * 0.8), p.s); _o.updateMatrix(); this.cry.setMatrixAt(i, _o.matrix); });
-    this.group.add(this.cry);
+    this.group.add(this.cry); this.spots = spots;
 
     // where time runs wrong: a low dome with rings in it that fall (still) or race up (surge)
     this.zones = map.zones.map((q) => {
@@ -94,6 +94,12 @@ export class Breach {
       return { q, m };
     });
     this.sway(0);
+  }
+  // the ground has moved under all of it (missionRun.settle)
+  lay() {
+    const B = this.map.breach, f = this.floor, A = this.cry.instanceMatrix;
+    this.face.position.y = f(B.x, B.z) + 0.14; for (const b of this.bits) b.g = f(b.x, b.z); for (const z of this.zones) z.m.position.y = f(z.q.x, z.q.z) + 0.05;
+    this.spots.forEach((p, i) => { A.array[i * 16 + 13] = f(p.x, p.z); }); A.needsUpdate = true;
   }
   close() { this.want = 0; }
   reopen() { this.want = 0.75; }

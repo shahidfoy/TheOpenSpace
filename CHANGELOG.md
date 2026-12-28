@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.49.1] - 2026-12-28
+
+### Fixed
+
+- Extraction missions: echoes, anchors, crates and the skiff's pad no longer hang in the air out of reach when the mission begins before the street has finished loading. They come down on to the street as soon as it is there.
+
 ## [0.49.0] - 2026-12-28
 
 ### Changed
@@ -1512,7 +1518,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.1...HEAD
+[0.49.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.0...v0.49.1
 [0.49.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.1...v0.49.0
 [0.48.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.47.0...v0.48.0
