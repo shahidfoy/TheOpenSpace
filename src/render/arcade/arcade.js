@@ -10,13 +10,14 @@ import { ROOM, cabinetAt, stand } from '../../data/arcades.js';
 import { Parkour } from '../chars/parkour.js';
 import { charLight } from '../chars/charLight.js';
 import { Room } from './room.js';
-import { doorAt, doorstep, nearestArcade } from './front.js';
+import { doorAt, doorstep, doorway, nearestArcade } from './front.js';
+import { Outside } from './outside.js';
 import { arcadePlay } from '../../ui/arcadePlay.js';
 import { audio } from '../../audio/audio.js';
 import { emit } from '../../sim/state.js';
 import { PLUSH } from '../../sim/clawGame.js';
 
-const AHEAD = 45, PACE = 0.47; // m from a front: its room is made; and how fast you walk in there, of a full run
+const AHEAD = 45, PACE = 0.27, JOG = 0.6; // m from a front: its room is made; and how fast you go in there, of a full run: a stroll (1.7 m/s, what the walk is made for: sped up it was a skip), and with Shift a jog
 const _pv = new THREE.Vector3(), _want = new THREE.Vector3(), _aim = new THREE.Vector3(), _q = new THREE.Vector3();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,7 +44,9 @@ export class Arcade {
   }
   make(A) {
     if (this.room?.A === A) return this.room; this.drop(); const app = this.view.app, q = app.quality;
-    const R = (this.room = new Room(A, { mirror: q !== 'low', slow: q === 'low' || q === 'medium', night: this.view.osm.U.uNight.value > 0.5 })), S = app.shaders; R.cranes.late = (i, toy) => this.won(i, toy);
+    const R = (this.room = new Room(A, { mirror: q === 'ultra' ? 0.6 : q === 'high' ? 0.5 : 0, slow: q === 'low' || q === 'mobile', renderer: app.renderer })), S = app.shaders; R.cranes.late = (i, toy) => this.won(i, toy);
+    const V = this.view, group = V.osm.plateau.zones.find((z) => z.Z.id === 'shibuya' && z.group).group.position; // (what is out there, through the doors)
+    R.see(new Outside(V, () => { const [x, z] = doorstep(A); return doorway(A, group, V.groundAtXZ(x + group.x, z + group.z)); }, { ultra: { w: 1600, h: 900 }, high: { w: 1280, h: 720, every: 2 } }[q] || { w: 800, h: 450, every: 3 }));
     S.live.add(R.scene); R.scene.add(S.last()); R.ready = S.ready(R.scene, this.view.camera, app.post?.target || null, 5000, { scene: R.scene }).catch(() => {}); return R;
   }
   drop() { if (!this.room || this.active) return; this.view.app.shaders.live.delete(this.room.scene); this.room.dispose(); this.room = null; }
@@ -59,7 +62,10 @@ export class Arcade {
     const v = this.view, app = v.app, W = v.walk; audio.play('call'); arcadePlay.shade(true); await wait(230);
     const R = this.make(A), ch = W.ch, target = app.post?.target || null; await Promise.race([R.ready, wait(3500)]);
     if (!W.active || !this.near()) return; // (something else came of it meanwhile)
-    W.stop(); this.active = true; R.scene.add(ch.root); ch.root.visible = false; // (the city lets go of you, and of the last thing you were asked)
+    // (its first picture: all of it is sent to the card and drawn at once, not a little in each frame as the city is (uploads.js,
+    // patient.js), or machines went on turning up after the lights came on. It is dark: nobody sees it stop for a moment)
+    const U = app.sending, S = app.shaders; W.stop(); v.pos.copy(W.pos); try { R.street(); U.on = S.on = false; R.light(app.renderer); } catch (e) { W.start(W.pos.clone(), A.yaw); throw e; } finally { U.on = S.on = true; } // (should it fail, you are still out on the pavement)
+    this.active = true; R.scene.add(ch.root); ch.root.visible = false; // (the city lets go of you, and of the last thing you were asked)
     this.ch = ch; this.A = A; this.lit.walk.ch = ch; this.lit.nightLights.list = R.lights;
     const P = (this.ctrl = new Parkour(ch)); P.spawn(_q.set(0, 0.02, -3), Math.PI); this.lit.walk.ctrl = P; this.lit.walk.pos = P.pos;
     this.camYaw = 0; this.camPitch = 0.12; this.camDist = 3; this.snap = true; this.push = 0; this.cab = null; this.state = 'walk'; this.tell();
@@ -116,12 +122,12 @@ export class Arcade {
 
   update(dt, I) {
     const R = this.room, P = this.ctrl, cam = this.view.camera, walk = this.state === 'walk' && !this.going; if (I.dodge && walk) this.use(); else if (this.state === 'claw') this.claw(dt, I);
-    const still = this.state !== 'walk' || this.going, boost = I.boost ? 1 : PACE, move = still ? { x: 0, y: 0 } : { x: I.move.x * boost, y: I.move.y * boost };
+    const still = this.state !== 'walk' || this.going, boost = I.boost ? JOG : PACE, move = still ? { x: 0, y: 0 } : { x: I.move.x * boost, y: I.move.y * boost };
     if (!still) { this.camYaw -= I.lookX * 0.006; this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004, -0.35, 0.7); this.camDist = THREE.MathUtils.clamp(this.camDist * (I.zoom || 1), 1.4, 4.5); }
     if (still && this.cab && this.state !== 'walk') { const w = this.cab.yaw + Math.PI, s = stand(this.cab), k = 1 - Math.exp(-dt * 9); P.yaw += Math.atan2(Math.sin(w - P.yaw), Math.cos(w - P.yaw)) * k; P.pos.x += (s.x - P.pos.x) * k; P.pos.z += (s.z - P.pos.z) * k; }
     P.update(Math.min(dt, 0.05), { ...I, move, boost: false, jump: false, mine: false }, { boxes: R.boxes, camYaw: this.camYaw, killY: -5, spawn: { pos: _q.set(0, 0.02, -3), yaw: Math.PI }, water: null });
     if (this.state === 'walk') { this.cab = cabinetAt(R.spots, P.pos.x, P.pos.z); this.door = !this.cab && P.pos.z > -1.7 && Math.abs(P.pos.x) < 2.4; }
-    this.camera(dt, cam, P); this.tell(); R.tick(dt, P.pos, cam);
+    this.camera(dt, cam, P); R.outside.draw(dt, cam); this.tell(); R.tick(dt, P.pos, cam, this.view.app.set?.post ? this.view.app.renderer : null);
     this.lit.pos.copy(P.pos); charLight(this.lit, 1, 0.75);
   }
   // behind you, inside the room and out of the machines; and up to the screen of the one you play

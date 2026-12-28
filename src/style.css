@@ -1717,10 +1717,11 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
 .arc-dark.on { opacity: 1; }
 .arc-play { position: fixed; inset: 0; z-index: 90; overflow: hidden; background: #0b0913; color: var(--text); touch-action: auto; animation: arc-on 0.2s ease-out; }
 @keyframes arc-on { from { opacity: 0; } }
-.arc-play main { position: absolute; inset: 0; overflow: hidden; }
+/* (the height of what is really seen: with a phone's bars about, inset: 0 reaches under them. A frame is never told of a notch, so it is kept clear of it) */
+.arc-play main { position: absolute; top: env(safe-area-inset-top); left: env(safe-area-inset-left); right: env(safe-area-inset-right); height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: hidden; }
 .arc-play main p { position: absolute; inset: 0; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px; text-align: center; font-size: 14px; color: #a9b3bf; }
 .arc-play main p b { font: 700 26px var(--display); color: #fff; }
-.arc-play iframe { position: absolute; max-width: none; border: 0; opacity: 0; }
+.arc-play iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; }
 .arc-play main.in iframe { opacity: 1; }
 .arc-play main.in p { display: none; }
 .arc-play nav { position: absolute; left: 0; top: 50%; display: flex; align-items: stretch; padding-left: env(safe-area-inset-left); background: #14101f; border: 1px solid var(--line-2); border-left: 0; border-radius: 0 6px 6px 0; transform: translateY(-50%); opacity: 0.5; transition: opacity 0.15s; }
@@ -1733,4 +1734,5 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
 .arc-play nav.open .arc-tab { width: 34px; }
 .arc-play nav svg { width: 16px; height: 16px; }
 .arc-play nav :is(button, a):focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+@media (max-height: 500px) { .arc-play nav { top: 32%; } .arc-play nav.open { top: 50%; } } /* (on its side, a phone's thumbs are in the middle) */
 @media (prefers-reduced-motion: reduce) { .arc-play { animation: none; } }

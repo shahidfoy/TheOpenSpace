@@ -1,4 +1,4 @@
-// THE THREE SPECIAL CABINETS, one for each game that stands in the middle of an arcade, each built like nothing else there:
+// THE THREE SPECIAL CABINETS, one for each game that is in every arcade, each built like nothing else there:
 //   fishing   a little fishing boat: planked hull, brass porthole screen, two tanks of fish, a golden fish leaping off its roof
 //   chicken   a chef of a chicken two and a half metres tall, the screen in its belly, a sandwich to put your hands on
 //   alchemy   a cauldron with a brew in it, the screen in a golden arch, a world in a flask and four elements going round it

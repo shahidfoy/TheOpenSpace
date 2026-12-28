@@ -17,6 +17,7 @@ static_sites:
 functions:
   # cyber-threat aggregator (functions/packages/threats/feed) → /api/threats/feed
   # tropical cyclones for Earth weather (functions/packages/weather/storms) → /api/weather/storms
+  # plays in the arcades, counted on Tamamo (functions/packages/arcade/play) → /api/arcade/play
   - name: api
     github:
       repo: shahidfoy/TheOpenSpace

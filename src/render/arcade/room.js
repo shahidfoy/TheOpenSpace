@@ -1,124 +1,128 @@
-// INSIDE AN ARCADE: a scene of its own (the city isn't drawn, or even run, while you are in here). Cabinets with their attract
-// screens going, crane machines by the door, lamps on the ceiling, and a floor polished enough to see it all in. The light is
-// painted on (each face by the way it turns): two materials for the whole room, and nothing to light it with.
-//   room.scene, room.cabs (data/arcades.js plan()), room.boxes (what is in your way: parkour.js), room.tick(dt), room.dispose()
+// INSIDE AN ARCADE: a scene of its own (the city isn't drawn, or even run, while you are in here). Machines and furniture
+// (machines.js) in plastic, chrome and glass that show the room round them, and a floor polished enough to see it all in
+// (shine.js). Each shop has the ceiling, the walls, the floor and the corner that the photographs of the real one show.
+//   room.scene, room.cabs (data/arcades.js plan()), room.boxes (what is in your way: parkour.js), room.dispose()
+//   room.light(renderer): once it can be drawn, a picture of it all round for the reflections; room.tick(dt, at, cam, renderer)
 import * as THREE from 'three';
 import { GAMES, MAIN, ROOM, plan } from '../../data/arcades.js';
-import { Screens, marquees, doorArt, exitSign, texture, fit } from './attract.js';
-import { wallArt, floorTile } from './shopArt.js';
+import { Screens, marquees, exitSign, texture, fit } from './attract.js';
+import { BOARDS, wallArt, floorTile, decorArt } from './shopArt.js';
 import { hero } from './heroes.js';
 import { heroArt } from './heroArt.js';
 import { Cranes } from './cranes.js';
-import { CHUTE } from '../../sim/clawGame.js';
+import { box, cyl, cut, detail, frame, outline, tube } from './toon.js';
+import { PROBE, Parts, Mirror, Probe, gloss, glassPane, floorShine } from './shine.js';
+import { SIDE, HW, upright, crane, cranePanes, DECOR } from './machines.js';
 
-const _c = new THREE.Color(), _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _p = new THREE.Vector3();
-// a pot of faces: coloured ones (shaded by the way they turn) or pictures
+const _c = new THREE.Color(), UP = THREE.Object3D.DEFAULT_UP;
+const place = (c) => new THREE.Matrix4().compose(new THREE.Vector3(c.x, 0, c.z), new THREE.Quaternion().setFromAxisAngle(UP, c.yaw), new THREE.Vector3().setScalar(c.size || 1));
+// a pot of flat pictures or panes: four corners each, counter-clockwise from the lower left
 class Pot {
-  constructor() { this.pos = []; this.col = []; this.uv = []; this.at = new THREE.Matrix4(); }
-  // four corners, counter-clockwise from the lower left; lit: it glows, so no shade. uv: [u0, v0, u1, v1]
-  quad(p, color = '#ffffff', lit = false, uv = [0, 0, 1, 1]) {
-    const v = p.map((q) => new THREE.Vector3(...q).applyMatrix4(this.at)); _n.crossVectors(_a.subVectors(v[1], v[0]), _b.subVectors(v[3] || v[2], v[0])).normalize();
-    const k = lit ? 1 : 0.6 + 0.34 * _n.y + 0.13 * Math.abs(_n.z); _c.set(color).multiplyScalar(k); const T = [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]];
-    for (const i of v.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3]) { this.pos.push(v[i].x, v[i].y, v[i].z); this.col.push(_c.r, _c.g, _c.b); this.uv.push(...T[i]); }
-  }
-  box(x0, y0, z0, x1, y1, z1, c, lit = false) {
-    this.quad([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], c, lit); this.quad([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], c, lit);
-    this.quad([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], c, lit); this.quad([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], c, lit);
-    this.quad([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], c, lit); this.quad([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], c, lit);
-  }
-  ball(x, y, z, r, c, n = 8) { const g = (Pot.b ||= {})[n] ||= new THREE.SphereGeometry(1, n, Math.max(4, n >> 1)).toNonIndexed(), P = g.attributes.position; for (let i = 0; i < P.count; i += 3) this.quad([0, 1, 2].map((k) => [x + P.getX(i + k) * r, y + P.getY(i + k) * r, z + P.getZ(i + k) * r]), c); }
-  mesh(mat, name) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2)); const m = new THREE.Mesh(g, mat); m.name = name; return m; }
+  constructor() { this.pos = []; this.uv = []; this.at = new THREE.Matrix4(); }
+  quad(p, uv = [0, 0, 1, 1]) { const v = p.map((q) => new THREE.Vector3(...q).applyMatrix4(this.at)), T = [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]]; for (const i of [0, 1, 2, 0, 2, 3]) { this.pos.push(v[i].x, v[i].y, v[i].z); this.uv.push(...T[i]); } }
+  mesh(mat, name) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2)); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.name = name; return m; }
 }
 
-// ONE CABINET, in its own metres (its front to +z). Its side is one outline, the front is that outline drawn across
-const SIDE = [[-0.4, 0], [0.24, 0], [0.24, 0.74], [0.42, 0.84], [0.42, 0.92], [0.13, 1.01], [-0.05, 1.5], [0.2, 1.56], [0.24, 1.84], [-0.4, 1.9]];
-const HW = 0.36, SCREEN = [5, 6], BOARD = [7, 8];
-function cabinet(solid, screens, boards, c, uvS, uvM) {
-  const G = c.game, tri = THREE.ShapeUtils.triangulateShape(SIDE.map(([z, y]) => new THREE.Vector2(z, y)), []), ink = '#1d1a2c';
-  solid.at.compose(_p.set(c.x, 0, c.z), new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, c.yaw), new THREE.Vector3(c.size, c.size, c.size)); screens.at.copy(solid.at); boards.at.copy(solid.at);
-  for (const s of [-1, 1]) for (const t of tri) { const q = t.map((i) => [s * (HW + 0.02), SIDE[i][1], SIDE[i][0]]); const flip = _n.crossVectors(_a.set(...q[1]).sub(_p.set(...q[0])), _b.set(...q[2]).sub(_p)).x * s < 0; solid.quad(flip ? [q[0], q[2], q[1]] : q, G.a); }
-  for (const s of [-1, 1]) solid.quad(s > 0 ? [[HW + 0.024, 0.2, 0.2], [HW + 0.024, 0.2, -0.36], [HW + 0.024, 0.62, -0.36], [HW + 0.024, 0.36, 0.2]] : [[-HW - 0.024, 0.2, -0.36], [-HW - 0.024, 0.2, 0.2], [-HW - 0.024, 0.36, 0.2], [-HW - 0.024, 0.62, -0.36]], G.b);
-  for (let i = 0; i < SIDE.length; i++) { // the front, the top and the back
-    const [z0, y0] = SIDE[i], [z1, y1] = SIDE[(i + 1) % SIDE.length], q = [[-HW, y0, z0], [HW, y0, z0], [HW, y1, z1], [-HW, y1, z1]];
-    if (i === BOARD[0]) boards.quad(q, '#ffffff', true, uvM); else solid.quad(q, i === 1 ? G.a : i === 4 ? '#2a2640' : ink);
-    for (const s of [-1, 1]) { const o = 0.012; solid.quad([[s * HW + (s > 0 ? 0 : -0.026), y0 + o, z0 + o], [s * HW + (s > 0 ? 0.026 : 0), y0 + o, z0 + o], [s * HW + (s > 0 ? 0.026 : 0), y1 + o, z1 + o], [s * HW + (s > 0 ? 0 : -0.026), y1 + o, z1 + o]], G.b); } // (the bright edge)
-  }
-  { const [[z0, y0], [z1, y1]] = SCREEN.map((i) => SIDE[i]), f = (k, x, o) => [x, y0 + (y1 - y0) * k + o * 0.35, z0 + (z1 - z0) * k + o]; screens.quad([f(0.06, -0.315, 0.012), f(0.06, 0.315, 0.012), f(0.95, 0.315, 0.012), f(0.95, -0.315, 0.012)], '#ffffff', true, uvS); }
-  for (const s of [-1, 1]) { const x = s * (HW + 0.026), q = [[x, 0.98, -0.37], [x, 0.98, -0.1], [x, 1.86, -0.1], [x, 1.86, -0.37]]; boards.quad(s < 0 ? q : [q[1], q[0], q[3], q[2]], '#e8e4f2', true, [uvM[0], uvM[1], uvM[0] + (uvM[2] - uvM[0]) * 0.045, uvM[3]]); solid.quad(s < 0 ? [[x, 0.66, -0.38], [x, 0.4, 0.2], [x, 0.46, 0.2], [x, 0.74, -0.38]] : [[x, 0.4, 0.2], [x, 0.66, -0.38], [x, 0.74, -0.38], [x, 0.46, 0.2]], '#ffffff'); }
-  // the coin door, and the panel: a stick and six buttons
-  solid.box(-0.13, 0.2, 0.24, 0.13, 0.56, 0.255, '#34304a'); for (const x of [-0.06, 0.06]) solid.box(x - 0.025, 0.4, 0.255, x + 0.025, 0.48, 0.262, '#ff5a3a', true);
-  const py = (z) => 0.92 + (0.42 - z) * 0.31; solid.box(-0.195, py(0.27), 0.262, -0.18, py(0.27) + 0.085, 0.277, '#c9ccd6'); solid.ball(-0.1875, py(0.27) + 0.1, 0.27, 0.026, '#ff3b3b');
-  for (let i = 0; i < 6; i++) { const x = 0.0 + (i % 3) * 0.085, z = 0.335 - Math.floor(i / 3) * 0.085 - (i % 3) * 0.008; solid.ball(x, py(z) + 0.002, z, 0.028, ['#ffe04a', '#38d0ff', '#ff5ad0'][i % 3], 6); }
-}
-// a crane machine: a lit glass box, with a chute in it. Its toys and its claw: cranes.js
-function crane(solid, glass, signs, m, A) {
-  solid.at.makeRotationY(m.yaw).setPosition(m.x, 0, m.z); glass.at.copy(solid.at); const w = 0.62, d = 0.52, [body, skirt, glow, head] = A.crane;
-  solid.box(-w, 0.1, -d, w, 0.8, d, body); solid.box(-w + 0.04, 0, -d + 0.04, w - 0.04, 0.1, d - 0.04, '#24222e'); solid.box(-w + 0.06, 0.14, d, w - 0.06, 0.62, d + 0.012, skirt, true); solid.box(0.14, 0.18, d + 0.012, w - 0.12, 0.5, d + 0.02, '#1d1a2c'); solid.box(0.17, 0.44, d + 0.02, w - 0.15, 0.47, d + 0.03, '#f4f2fa');
-  solid.box(-w + 0.04, 0.74, d, w - 0.04, 0.84, d + 0.16, body); solid.box(-0.42, 0.84, d + 0.03, 0.3, 0.845, d + 0.14, '#2a2838'); solid.ball(-0.28, 0.865, d + 0.085, 0.036, '#ff3b3b', 16); solid.ball(-0.05, 0.86, d + 0.085, 0.032, '#ffe04a', 14); solid.ball(0.13, 0.86, d + 0.085, 0.032, '#38b0ff', 14);
-  solid.box(-w, 1.86, -d, w, 2.14, d, head); solid.box(-w + 0.05, 1.91, d, w - 0.05, 2.09, d + 0.012, '#fffdf4', true); signs.at.copy(solid.at); signs.quad([[-w + 0.06, 1.92, d + 0.014], [w - 0.06, 1.92, d + 0.014], [w - 0.06, 2.08, d + 0.014], [-w + 0.06, 2.08, d + 0.014]], '#ffffff', true); solid.box(-w + 0.04, 1.835, -d + 0.04, w - 0.04, 1.862, d - 0.04, '#fffef4', true);
-  solid.quad([[-w + 0.05, 0.82, -d + 0.06], [w - 0.05, 0.82, -d + 0.06], [w - 0.05, 1.84, -d + 0.06], [-w + 0.05, 1.84, -d + 0.06]], glow, true); solid.quad([[-w + 0.05, 0.805, d - 0.04], [w - 0.05, 0.805, d - 0.04], [w - 0.05, 0.805, -d + 0.05], [-w + 0.05, 0.805, -d + 0.05]], glow, true);
-  for (const x of [-1, 1]) for (const z of [-1, 1]) solid.box(x * w - (x > 0 ? 0.045 : 0), 0.8, z * d - (z > 0 ? 0.045 : 0), x * w + (x > 0 ? 0 : 0.045), 1.86, z * d + (z > 0 ? 0 : 0.045), body);
-  // the way out for what you win: a hole in the front right corner, with a wall of glass round it; and rays on the back
-  { const { x, z, rim } = CHUTE, X = w - 0.05, Z = d - 0.04, y = 0.81; solid.quad([[x, y, Z], [X, y, Z], [X, y, z], [x, y, z]], '#1d1a2c', true); for (let k = 0; k < 3; k++) { glass.quad([[x, y, z], [x, y, Z], [x, rim, Z], [x, rim, z]], '#9fe4ff', true); glass.quad([[x, y, z], [X, y, z], [X, rim, z], [x, rim, z]], '#9fe4ff', true); } solid.box(x - 0.01, y, z - 0.01, x + 0.01, rim, z + 0.01, skirt, true); solid.box(x - 0.012, rim, z - 0.012, x + 0.012, rim + 0.014, Z, skirt, true); solid.box(x, rim, z - 0.012, X, rim + 0.014, z + 0.012, skirt, true); }
-  { const cy = 1.32, zb = -d + 0.063, ray = _c.set(skirt).lerp(new THREE.Color('#ffffff'), 0.62).getStyle(), edge = (t) => { const u = Math.cos(t), v = Math.sin(t), k = Math.min((w - 0.05) / Math.abs(u || 1e-6), (v > 0 ? 1.84 - cy : cy - 0.82) / Math.abs(v || 1e-6)); return [u * k, cy + v * k, zb]; }; for (let i = 0; i < 14; i++) solid.quad([[0, cy, zb], edge(i / 14 * Math.PI * 2 + 0.1), edge((i + 0.5) / 14 * Math.PI * 2 + 0.1)], ray, true); }
-  const e = 0.02; for (const [x0, z0, x1, z1] of [[-w, d - e, w, d - e], [w - e, d, w - e, -d], [-w + e, -d, -w + e, d]]) { glass.quad([[x0, 0.8, z0], [x1, 0.8, z1], [x1, 1.86, z1], [x0, 1.86, z0]], '#dff4ff', true); const at = (k) => [x0 + (x1 - x0) * k, z0 + (z1 - z0) * k], [a, b, c, f] = [0.3, 0.42, 0.72, 0.6].map(at); glass.quad([[a[0], 0.82, a[1]], [b[0], 0.82, b[1]], [c[0], 1.84, c[1]], [f[0], 1.84, f[1]]], '#ffffff', true); }
-}
-// the ceiling, and its lamps: what each shop has (data/arcades.js lamps)
+const STEEL = { rough: 0.3, metal: 0.9 }, SATIN = { rough: 0.5 }, MATT = { rough: 0.85 }, LAMP = { glow: 2.1 };
+const rod = (P, a, b, r, c, o) => { const d = new THREE.Vector3().subVectors(b, a), l = d.length(), e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize())); P.add(cyl(r, r, l, 10), c, [(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2], { r: [e.x, e.y, e.z], ...o }); };
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+// THE CEILINGS, each as its shop has it (data/arcades.js lamps)
 const LAMPS = {
-  lines(p, w, h, d) { const r = [0.5, -0.35, 0.2, -0.6, 0.4, -0.2, 0.6, -0.45, 0.3]; for (let z = -1.2; z > -d; z -= 2.2) p.box(-w / 2, h - 0.2, z - 0.09, w / 2, h, z + 0.09, '#16235e'); r.forEach((t, i) => { const x = ((i % 3) - 1) * 3.6 + (i % 2) * 0.7, z = -1.8 - i * 1.6, a = Math.cos(t) * 0.95, b = Math.sin(t) * 0.95, n = [-Math.sin(t) * 0.05, Math.cos(t) * 0.05], y = h - 0.26; p.quad([[x - a - n[0], y, z - b - n[1]], [x + a - n[0], y, z + b - n[1]], [x + a + n[0], y, z + b + n[1]], [x - a + n[0], y, z - b + n[1]]], '#ffffff', true); }); },
-  spots(p, w, h, d) { for (let z = -1; z > -d; z -= 1.9) for (let x = -5; x <= 5; x += 2) { p.box(x - 0.17, h - 0.02, z - 0.17, x + 0.17, h, z + 0.17, '#e2c9a8'); p.box(x - 0.12, h - 0.035, z - 0.12, x + 0.12, h - 0.01, z + 0.12, '#fffbe8', true); } for (const s of [-1, 1]) p.box(s * 3.4 - 0.05, h - 0.1, -d, s * 3.4 + 0.05, h, 0, '#d81420'); },
-  panels(p, w, h, d) { for (let z = -2; z > -d; z -= 3) for (const x of [-3.6, 0, 3.6]) { p.box(x - 0.85, h - 0.05, z - 0.6, x + 0.85, h, z + 0.6, '#b9b09c'); for (let i = 0; i < 4; i++) p.box(x - 0.78 + i * 0.4, h - 0.065, z - 0.54, x - 0.42 + i * 0.4, h - 0.03, z + 0.54, '#fff8e0', true); } },
-  long(p, w, h, d) { for (const x of [-4.2, -1.4, 1.4, 4.2]) { p.box(x - 0.04, h - 0.16, -d, x + 0.04, h - 0.1, 0, '#3a3a42'); for (let z = -0.6; z > -d + 1; z -= 2.5) p.box(x - 0.055, h - 0.22, z - 2, x + 0.055, h - 0.16, z, '#ffffff', true); } for (let z = -2; z > -d; z -= 3.4) p.box(-w / 2, h - 0.09, z - 0.12, w / 2, h, z + 0.12, '#2a2a30'); },
+  // GiGO on Center-gai: everything over your head painted deep blue, beams, pipes and all, and lines of white light at odd angles
+  lines(P, w, h, d) {
+    for (let z = -1.1; z > -d; z -= 2.2) P.add(box(w, 0.24, 0.16, 0.01), '#1a2a78', [0, h - 0.12, z], SATIN); for (const x of [-4.4, 4.4]) P.add(cyl(0.17, 0.17, d, 20), '#20338c', [x, h - 0.28, -d / 2], { r: [Math.PI / 2, 0, 0], rough: 0.4 }); for (const x of [-1.5, 2.2]) P.add(cyl(0.04, 0.04, d, 10), '#24399a', [x, h - 0.27, -d / 2], { r: [Math.PI / 2, 0, 0], rough: 0.4 }); for (let z = -2.2; z > -d; z -= 3.3) for (const x of [-4.4, 4.4]) P.add(cyl(0.185, 0.185, 0.05, 20), '#31479f', [x, h - 0.28, z], { r: [Math.PI / 2, 0, 0], ...STEEL });
+    [0.5, -0.35, 0.2, -0.6, 0.4, -0.2, 0.6, -0.45, 0.3, -0.5].forEach((t, i) => { const x = ((i % 3) - 1) * 3.3 + (i % 2) * 0.6, z = -1.6 - i * 1.5; P.add(box(2.1, 0.035, 0.075, 0.012), '#e8ecf6', [x, h - 0.44, z], { r: [0, t, 0], ...SATIN }).add(box(2.06, 0.03, 0.055, 0.01), '#f4f8ff', [x, h - 0.465, z], { r: [0, t, 0], ...LAMP }); for (const s of [-0.8, 0.8]) P.add(cyl(0.004, 0.004, 0.42, 5), '#aab4d8', [x + Math.cos(t) * s, h - 0.22, z - Math.sin(t) * s], STEEL); });
+  },
+  // Taito: a smooth pale ceiling full of round lamps, a red band along each side, and garlands
+  spots(P, w, h, d, rich) {
+    for (let z = -1.1; z > -d; z -= 1.8) for (let x = -5; x <= 5; x += 2) P.add(cyl(0.15, 0.15, 0.02, 24), '#f6efe6', [x, h - 0.008, z], SATIN).add(cyl(0.11, 0.11, 0.02, 22), '#fff2d2', [x, h - 0.014, z], LAMP);
+    for (const s of [-1, 1]) { P.add(box(0.5, 0.42, d, 0.03), '#d81420', [s * (w / 2 - 0.25), h - 0.21, -d / 2], { rough: 0.2 }); for (let z = -0.5; z > -d; z -= 0.45) P.add(cyl(0.035, 0.035, 0.03, 12), '#fff0c8', [s * (w / 2 - 0.505), h - 0.21, z], { r: [0, 0, Math.PI / 2], glow: 1.7 }); }
+    const C = ['#ff8a1f', '#ffc42e', '#e8432a', '#7db83a'], leaf = cut(outline([[0, -0.085], [0.05, -0.02], [0.035, 0.04], [0, 0.03], [-0.035, 0.04], [-0.05, -0.02]]), 0.004, 0); for (let k = 0; k < 7; k++) { const z = -2 - k * 2.05, n = rich ? 26 : 14, at = (u) => V((u - 0.5) * (w - 1), h - 0.08 - Math.abs(Math.sin(u * Math.PI * 3)) * 0.3, z); P.add(tube(Array.from({ length: 25 }, (_, i) => at(i / 24).toArray()), 0.006, 48, false, 5), '#5a7a2a', [0, 0, 0], MATT); for (let i = 0; i < n; i++) { const q = at((i + 0.5) / n); P.add(leaf, C[(i * 7 + k) % 4], [q.x, q.y - 0.03, q.z], { r: [0.2 * ((i % 3) - 1), i * 1.7, 0.3 * ((i % 5) - 2) / 2], rough: 0.7, s: 1.15 }); } }
+  },
+  // the EST building: a flat pale ceiling in panels, with square lamps let into it behind white louvres
+  panels(P, w, h, d) {
+    for (let x = -4.8; x < 6; x += 1.2) P.add(box(0.012, 0.006, d, 0.002), '#b9b2a2', [x, h - 0.002, -d / 2], MATT); for (let z = -1.2; z > -d; z -= 1.2) P.add(box(w, 0.006, 0.012, 0.002), '#b9b2a2', [0, h - 0.002, z], MATT);
+    for (let z = -1.8; z > -d; z -= 2.4) for (const x of [-4.2, -0.6, 3]) { P.add(box(1.16, 0.012, 1.16, 0.004), '#fffaf0', [x + 0.6, h - 0.004, z], { glow: 1.5 }).add(cut(frame(1.14, 1.14, 0.01, 0.03), 0.035, 0.003, 3), '#fbf9f3', [x + 0.6, h, z], { r: [Math.PI / 2, 0, 0], ...SATIN }); for (let i = 1; i < 6; i++) P.add(box(1.14, 0.03, 0.01, 0.002), '#f6f3ea', [x + 0.6, h - 0.018, z - 0.57 + i * 0.19], SATIN).add(box(0.01, 0.03, 1.14, 0.002), '#f6f3ea', [x + 0.03 + i * 0.19, h - 0.018, z], SATIN); }
+    for (const z of [-3, -8.4, -13.2]) P.add(box(0.7, 0.02, 0.7, 0.01), '#e6e1d4', [-2.4, h - 0.01, z], SATIN).add(box(0.5, 0.012, 0.5, 0.01), '#8d8878', [-2.4, h - 0.022, z], MATT);
+  },
+  // Adores: a black open ceiling, ducts, and long lamps on rails with spotlights between
+  long(P, w, h, d) {
+    for (const x of [-4.2, -1.4, 1.4, 4.2]) { P.add(box(0.05, 0.05, d, 0.008), '#34343c', [x, h - 0.3, -d / 2], STEEL); for (let z = -0.7; z > -d + 1.4; z -= 2.6) P.add(box(0.09, 0.04, 2.05, 0.014), '#e9e9ee', [x, h - 0.342, z - 1], SATIN).add(box(0.066, 0.03, 2.0, 0.012), '#fffdf8', [x, h - 0.366, z - 1], LAMP); for (let z = -1.5; z > -d; z -= 2.6) P.add(cyl(0.005, 0.005, 0.3, 5), '#777', [x, h - 0.15, z], STEEL); }
+    for (const x of [-2.8, 2.8]) { P.add(box(0.035, 0.035, d, 0.006), '#1f1f25', [x, h - 0.3, -d / 2], SATIN); for (let z = -1.4; z > -d; z -= 1.9) P.add(cyl(0.05, 0.062, 0.15, 16), '#26262d', [x, h - 0.39, z], { r: [0.5, 0, x > 0 ? 0.5 : -0.5], rough: 0.3 }).add(cyl(0.046, 0.046, 0.01, 16), '#fff3d8', [x + (x > 0 ? 0.034 : -0.034), h - 0.455, z - 0.036], { r: [0.5, 0, x > 0 ? 0.5 : -0.5], ...LAMP }); }
+    P.add(box(0.6, 0.3, d, 0.02), '#2b2b32', [-5.3, h - 0.2, -d / 2], { rough: 0.4, metal: 0.5 }); for (let z = -0.8; z > -d; z -= 1.6) P.add(box(0.63, 0.33, 0.04, 0.006), '#3a3a43', [-5.3, h - 0.2, z], { rough: 0.4, metal: 0.5 }); for (let z = -2; z > -d; z -= 3.4) P.add(box(w, 0.2, 0.16, 0.01), '#24242a', [0, h - 0.1, z], MATT);
+  },
 };
 
 function craneSign() {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 146; const g = c.getContext('2d'), l = g.createLinearGradient(0, 0, 1024, 0); l.addColorStop(0, '#ff5a8a'); l.addColorStop(0.5, '#ffb52e'); l.addColorStop(1, '#ff5a8a'); g.fillStyle = l; g.fillRect(0, 0, 1024, 146);
-  for (const x of [80, 944]) { g.fillStyle = '#fff'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 - Math.PI / 2, r = i % 2 ? 22 : 50; g.lineTo(x + Math.cos(a) * r, 74 + Math.sin(a) * r); } g.fill(); } fit(g, 'クレーンゲーム', 512, 78, 720, 100, { font: '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', fill: '#fff', line: '#3a1030', lw: 20 }); return texture(c);
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 146; const g = c.getContext('2d'); g.fillStyle = '#fffdf6'; g.fillRect(0, 0, 1024, 146);
+  for (const [x, k] of [[70, '#ff5a8a'], [954, '#29b4ff']]) { g.fillStyle = k; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 - Math.PI / 2, r = i % 2 ? 22 : 50; g.lineTo(x + Math.cos(a) * r, 74 + Math.sin(a) * r); } g.fill(); } fit(g, 'クレーンゲーム', 512, 78, 740, 104, { font: '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', fill: '#e8347a' }); return texture(c);
 }
+// the light and the shade on the floor: what stands on it darkens it round its foot, what is lit throws its colour before it
+function floorLight(cabs, cranes, decor) {
+  const { w, d } = ROOM, S = 48, c = document.createElement('canvas'); c.width = w * S; c.height = d * S; const g = c.getContext('2d'), X = (x) => (x + w / 2) * S, Z = (z) => (z + d) * S; g.fillStyle = '#7a7a7c'; g.fillRect(0, 0, c.width, c.height);
+  const pool = (x, z, r, col, k) => { const l = g.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), r * S); l.addColorStop(0, `#${_c.set(col).getHexString()}${Math.round(k * 255).toString(16).padStart(2, '0')}`); l.addColorStop(1, `#${_c.getHexString()}00`); g.fillStyle = l; g.fillRect(X(x) - r * S, Z(z) - r * S, r * 2 * S, r * 2 * S); };
+  const shade = (o, a, b) => { g.save(); g.translate(X(o.x), Z(o.z)); g.rotate(-o.yaw); for (let i = 9; i >= 0; i--) { const e = i * 0.035; g.fillStyle = 'rgba(0,0,0,0.11)'; g.beginPath(); g.roundRect(-(a + e) * S, -(b + e) * S, (a + e) * 2 * S, (b + e) * 2 * S, (0.04 + e) * S); g.fill(); } g.restore(); };
+  g.globalCompositeOperation = 'lighter'; for (const q of cabs) if (!q.main) pool(q.x + Math.sin(q.yaw) * 0.85, q.z + Math.cos(q.yaw) * 0.85, 0.85, q.game.b, 0.24); for (const q of cranes) pool(q.x + Math.sin(q.yaw) * 1.0, q.z + Math.cos(q.yaw) * 1.0, 1.15, '#fff4ff', 0.3); for (const q of decor) pool(q.x + Math.sin(q.yaw) * (q.b + 0.4), q.z + Math.cos(q.yaw) * (q.b + 0.4), 1, '#ffffff', 0.16);
+  g.globalCompositeOperation = 'source-over'; for (const q of cabs) shade(q, q.a || 0.4 * q.size, q.b || 0.36 * q.size); for (const q of cranes) shade(q, 0.6, 0.5); for (const q of decor) shade(q, q.a, q.b);
+  for (let i = 0; i < 8; i++) { g.strokeStyle = 'rgba(0,0,0,0.06)'; g.lineWidth = i * 0.12 * S; g.strokeRect(0, 0, c.width, c.height); } const t = new THREE.CanvasTexture(c); return t;
+}
+
 export class Room {
-  constructor(A, { mirror = true, slow = false, night = false } = {}) {
-    this.A = A; const { w, d, h } = ROOM, { cabs, cranes } = plan(A), S = (this.scene = new THREE.Scene()); S.name = `arcade-room-${A.id}`; S.background = new THREE.Color('#14101f'); this.cabs = cabs; this.spots = [...cabs, ...cranes];
-    this.screens = new Screens(GAMES, slow); const M = marquees(GAMES), solid = new Pot(), scr = new Pot(), brd = new Pot(), glass = new Pot(), signs = new Pot();
-    for (const c of cabs) { if (c.main) continue; const i = GAMES.indexOf(c.game); cabinet(solid, scr, brd, c, this.screens.uv(i), M.uv(i)); } for (const m of cranes) crane(solid, glass, signs, m, A);
-    solid.at.identity(); glass.at.identity(); const X = w / 2;
-    solid.quad([[-X, h, 0], [X, h, 0], [X, h, -d], [-X, h, -d]].reverse(), A.ceil, true); LAMPS[A.lamps](solid, w, h, d); // the ceiling and its lamps
-    for (const s of [-1, 1]) { solid.box(s * (X - 0.03) - 0.03, 0, -d, s * (X - 0.03) + 0.03, 0.12, 0, '#2a2440'); }
-    for (const s of [-1, 1]) { solid.box(s > 0 ? 2.4 : -X, 0, -0.1, s > 0 ? X : -2.4, h, 0, A.wall); solid.box(s * 2.4 - 0.05, 0, -0.14, s * 2.4 + 0.05, 2.7, 0, A.a); } solid.box(-2.4, 2.7, -0.1, 2.4, h, 0, A.wall); solid.box(-0.03, 0, -0.08, 0.03, 2.7, -0.03, '#33304a'); // the wall with the door
-    for (const x of [-1.9, 1.9]) solid.box(x - 0.015, h - 0.2, -4.21, x + 0.015, h, -4.19, '#8a86a0'); // (what the sign hangs on)
+  constructor(A, { mirror = 0.5, slow = false, renderer = null } = {}) {
+    this.A = A; const { w, d, h } = ROOM, { cabs, cranes, decor } = plan(A), S = (this.scene = new THREE.Scene()), X = w / 2; S.name = `arcade-room-${A.id}`; S.background = new THREE.Color('#14101f'); this.cabs = cabs; this.spots = [...cabs, ...cranes];
+    if (renderer) { this.probe = new Probe(slow ? 128 : 256); this.probe.stand(renderer, S, A.wall); }
+    this.screens = new Screens(GAMES, slow, slow ? 1 : 1.6); const M = marquees(GAMES), scr = new Pot(), brd = new Pot(), panes = new Pot(), clear = new Pot(), signs = new Pot(), extra = new Pot(), art = decorArt(A), mat = gloss(), many = gloss(); // (one for the copies, one for the rest: a material drawn both ways has two shaders, and patient.js looks after one)
+    detail(slow ? 0.6 : 1);
+    const all = new THREE.Group(), pic = (map, o = {}) => new THREE.MeshBasicMaterial({ map, ...o }), put = (gw, gh, m, x, y, z, turn = 0) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), m); o.position.set(x, y, z); o.rotation.y = turn; all.add(o); return o; };
 
-    const paint = new THREE.MeshBasicMaterial({ vertexColors: true }), pic = (map, o = {}) => new THREE.MeshBasicMaterial({ map, ...o }), put = (gw, gh, m, x, y, z, turn = 0) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), m); o.position.set(x, y, z); o.rotation.y = turn; return o; };
-    const art = wallArt(A), side = art.clone(); side.repeat.set(2, 1); side.needsUpdate = true; const back = pic(art, { color: 0xf2f0f4 }), flank = pic(side, { color: 0xdedbe4 });
-    const all = new THREE.Group(); all.add(solid.mesh(paint, 'arcade-solid'), scr.mesh(pic(this.screens.map), 'arcade-screens'), brd.mesh(pic(M.map), 'arcade-boards'), signs.mesh(pic(craneSign()), 'arcade-crane-signs'));
-    all.add(put(w, h, back, 0, h / 2, -d), put(d, h, flank, -X, h / 2, -d / 2, Math.PI / 2), put(d, h, flank, X, h / 2, -d / 2, -Math.PI / 2), put(4.8, 2.7, pic(doorArt(A, night)), 0, 1.35, -0.02, Math.PI), put(1.5, 0.375, pic(exitSign()), 0, 2.98, -0.12, Math.PI));
-    { const c = document.createElement('canvas'); c.width = 1536; c.height = 192; const g = c.getContext('2d'), l = g.createLinearGradient(0, 0, 1536, 0); l.addColorStop(0, A.a); l.addColorStop(1, A.b); g.fillStyle = l; g.fillRect(0, 0, 1536, 192); fit(g, `${A.jp}  ★  WELCOME`, 768, 102, 1400, 118, { font: '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', fill: '#fff', line: '#1a1026', lw: 18 }); const m = pic(texture(c)); all.add(put(4.4, 0.55, m, 0, h - 0.46, -4.18), put(4.4, 0.55, m, 0, h - 0.46, -4.22, Math.PI)); }
-    { const games = MAIN, art = heroArt(games.map((g) => g.look)); this.big = new Screens(games, slow, slow ? 1.5 : 2.5); this.live = new THREE.Group(); this.live.name = 'arcade-live'; this.heroes = cabs.filter((c) => c.main).map((c, i) => { const H = hero(c.game, { screens: this.big.map, uv: this.big.uv(i), art, i, rich: !slow }); H.group.position.set(c.x, 0, c.z); H.group.rotation.y = c.yaw; this.live.add(H.group); return H; }); S.add(this.live); }
-    this.cranes = new Cranes(cranes, { rich: !slow, seed: 5 + A.id.length, stagger: A.id.length }); S.add(this.cranes.group);
-    S.add(all); const pane = glass.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.12, depthWrite: false }), 'arcade-glass'); S.add(pane);
+    // the cabinets
+    { const up = cabs.filter((c) => !c.main).map((c) => ({ ...c, m: place(c), i: GAMES.indexOf(c.game) })), P = upright(!slow); all.add(P.mesh(many, 'arcade-uprights', up.map((c) => ({ m: c.m, a: c.game.a, b: c.game.b }))));
+      const [a, b] = [SIDE[5], SIDE[6]], f = (k, x, o) => [x, a[1] + (b[1] - a[1]) * k + o * 0.345, a[0] + (b[0] - a[0]) * k + o * 0.94], m = [0.2, 1.585, 0.2, 1.815];
+      for (const c of up) { for (const p of [scr, brd, panes]) p.at.copy(c.m); scr.quad([f(0.055, -0.318, 0.004), f(0.055, 0.318, 0.004), f(0.955, 0.318, 0.004), f(0.955, -0.318, 0.004)], this.screens.uv(c.i)); panes.quad([f(0.04, -0.325, 0.017), f(0.04, 0.325, 0.017), f(0.97, 0.325, 0.017), f(0.97, -0.325, 0.017)]);
+        const at = (y) => 0.2 + (y - 1.56) / 0.28 * 0.04 + 0.006, uv = M.uv(c.i); brd.quad([[-HW + 0.01, m[1], at(m[1])], [HW - 0.01, m[1], at(m[1])], [HW - 0.01, m[3], at(m[3])], [-HW + 0.01, m[3], at(m[3])]], uv); panes.quad([[-HW + 0.01, m[1], at(m[1]) + 0.01], [HW - 0.01, m[1], at(m[1]) + 0.01], [HW - 0.01, m[3], at(m[3]) + 0.01], [-HW + 0.01, m[3], at(m[3]) + 0.01]]); } }
+    // the crane machines
+    { const list = cranes.map((c, i) => ({ m: place(c), a: A.cranes[i % A.cranes.length][0], b: A.cranes[i % A.cranes.length][1] })); all.add(crane(!slow).mesh(many, 'arcade-crane-bodies', list)); const G = cranePanes();
+      for (const { m } of list) { clear.at.copy(m); signs.at.copy(m); for (const q of G.big) clear.quad(q); for (const q of G.small) clear.quad(q); signs.quad([[-0.55, 1.918, 0.538], [0.55, 1.918, 0.538], [0.55, 2.082, 0.538], [-0.55, 2.082, 0.538]]); } }
+    // the shell: ceiling, skirting, the shop's own lamps, and the glass front with its sliding door
+    const P = new Parts(), dark = A.id === 'gigo-shibuya' ? '#17224f' : '#24222c'; LAMPS[A.lamps](P, w, h, d, !slow); P.add(box(w, 0.04, d, 0.004), A.ceil, [0, h + 0.02, -d / 2], { ...MATT, glow: A.ceilGlow });
+    for (const s of [-1, 1]) P.add(box(0.03, 0.14, d, 0.008), dark, [s * (X - 0.015), 0.07, -d / 2], { rough: 0.3 }).add(box(0.02, 0.05, d, 0.006), A.crane[3], [s * (X - 0.01), 0.9, -d / 2], { rough: 0.25 }); P.add(box(w, 0.14, 0.03, 0.008), dark, [0, 0.07, -d + 0.015], { rough: 0.3 });
+    for (const s of [-1, 1]) P.add(box(X - 2.4, h, 0.12, 0.004), A.wall, [s * (X + 2.4) / 2, h / 2, 0], { rough: 0.6 }); P.add(box(4.8, h - 2.7, 0.12, 0.004), A.wall, [0, (h + 2.7) / 2, 0], { rough: 0.6 });
+    for (const x of [-2.4, -1.2, 0, 1.2, 2.4]) P.add(box(x % 2.4 ? 0.05 : 0.07, 2.7, 0.1, 0.01), A.frame, [x, 1.35, -0.03], STEEL); for (const y of [0.05, 2.18, 2.67]) P.add(box(4.8, y === 0.05 ? 0.1 : 0.06, 0.1, 0.01), A.frame, [0, y, -0.03], STEEL); for (const x of [-0.1, 0.1]) P.add(cyl(0.013, 0.013, 0.7, 12), '#dfe3ec', [x, 1.1, -0.11], { rough: 0.14, metal: 1 });
+    for (const [a, b] of [[-2.4, -1.2], [-1.2, 0], [0, 1.2], [1.2, 2.4]]) panes.at.identity(), panes.quad([[b - 0.03, 0.1, -0.035], [a + 0.03, 0.1, -0.035], [a + 0.03, 2.64, -0.035], [b - 0.03, 2.64, -0.035]]);
+    // the shop's sign, a lit box hung from the ceiling; and framed prints along the walls
+    { const y = h - 0.5, z = -4.2; P.add(box(3.9, 0.62, 0.16, 0.03), A.frame, [0, y, z], STEEL); for (const x of [-1.6, 1.6]) P.add(cyl(0.012, 0.012, 0.24, 8), '#b8bdc9', [x, h - 0.1, z], STEEL); const m = pic(BOARDS[A.sign]()); put(3.8, 0.54, m, 0, y, z + 0.086); put(3.8, 0.54, m, 0, y, z - 0.086, Math.PI); }
+    for (const s of [-1, 1]) [-5.7, -8.6, -11.5].forEach((z, i) => { const n = i + (s > 0 ? 3 : 0), Q = X - 0.02; P.add(cut(frame(0.86, 0.62, 0.012, 0.03), 0.03, 0.004, 4), '#d9dde6', [s * Q, 2.5, z], { r: [0, -s * Math.PI / 2, 0], rough: 0.2, metal: 0.8 }); extra.at.makeRotationY(-s * Math.PI / 2).setPosition(s * Q, 2.5, z); extra.quad([[-0.43, -0.31, 0.012], [0.43, -0.31, 0.012], [0.43, 0.31, 0.012], [-0.43, 0.31, 0.012]], art.uv(`print${n}`)); panes.at.copy(extra.at); panes.quad([[-0.43, -0.31, 0.024], [0.43, -0.31, 0.024], [0.43, 0.31, 0.024], [-0.43, 0.31, 0.024]]); });
+    // the furniture
+    for (const o of decor) { const D = DECOR[o.kind](!slow), m = place(o); all.add(((q) => { q.applyMatrix4(m); return q; })(D.P.mesh(mat, `arcade-${o.kind}`))); clear.at.copy(m); extra.at.copy(m); for (const q of D.panes || []) clear.quad(q); for (const [q, n] of [D.art, D.side].filter(Boolean)) extra.quad(q, art.uv(n)); }
+    extra.at.identity(); extra.quad([[-0.95, 0.008, -0.35], [0.95, 0.008, -0.35], [0.95, 0.008, -1.5], [-0.95, 0.008, -1.5]], art.uv('mat')); // (the mat, read as you come in)
+    all.add(P.mesh(mat, 'arcade-shell'), scr.mesh(pic(this.screens.map), 'arcade-screens'), brd.mesh(pic(M.map, { color: 0xf2f2f2 }), 'arcade-boards'), signs.mesh(pic(craneSign()), 'arcade-crane-signs'), extra.mesh(pic(art.map, { side: THREE.DoubleSide }), 'arcade-prints')); detail(1);
+    { const wall = wallArt(A), side = wall.clone(); side.repeat.set(2, 1); side.needsUpdate = true; put(w, h, pic(wall), 0, h / 2, -d); const flank = pic(side, { color: 0xe6e4ea }); put(d, h, flank, -X, h / 2, -d / 2, Math.PI / 2); put(d, h, flank, X, h / 2, -d / 2, -Math.PI / 2); put(1.1, 0.275, pic(exitSign()), 0, 2.98, -0.075, Math.PI); }
+    { const games = MAIN, look = heroArt(games.map((g) => g.look)); this.big = new Screens(games, slow, slow ? 1.5 : 2.5); this.live = new THREE.Group(); this.live.name = 'arcade-live'; this.heroes = cabs.filter((c) => c.main).map((c, i) => { const H = hero(c.game, { screens: this.big.map, uv: this.big.uv(i), art: look, i, rich: !slow }); H.group.position.set(c.x, 0, c.z); H.group.rotation.y = c.yaw; this.live.add(H.group); return H; }); S.add(this.live); }
+    this.cranes = new Cranes(cranes, { rich: !slow, seed: 5 + A.id.length, stagger: A.id.length }); S.add(this.cranes.group, all);
+    this.glass = [panes.mesh(glassPane(0.05), 'arcade-glass'), clear.mesh(glassPane(0.13), 'arcade-crane-glass')]; this.glass.forEach((o, i) => { o.renderOrder = 3 + i; S.add(o); });
 
-    // THE FLOOR: tiles, and under them the whole room again, head down, showing through where it is polished
-    { const t = floorTile(A); t.repeat.set(w / 3, d / 3); const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), pic(t, mirror ? { transparent: true, opacity: 0.8 } : {})); floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, -d / 2); floor.renderOrder = -5; floor.name = 'arcade-floor'; S.add(floor);
-      if (mirror) { const low = all.clone(); low.scale.y = -1; low.name = 'arcade-mirror'; S.add(low); this.reflect(this.live, S); } }
-    // the light each screen lays on the floor before it
-    { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), l = g.createRadialGradient(32, 32, 0, 32, 32, 32); l.addColorStop(0, '#fff'); l.addColorStop(1, '#000'); g.fillStyle = l; g.fillRect(0, 0, 64, 64); const pool = new Pot();
-      for (const q of cabs) { if (q.main) continue; pool.at.makeRotationY(q.yaw).setPosition(q.x, 0.006, q.z); pool.quad([[-0.75, 0, 1.5], [0.75, 0, 1.5], [0.75, 0, 0.1], [-0.75, 0, 0.1]], _c.set(q.game.b).multiplyScalar(0.34).getStyle(), true); }
-      const m = pool.mesh(new THREE.MeshBasicMaterial({ map: texture(c), vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }), 'arcade-pools'); S.add(m); }
+    // the floor
+    this.mirror = mirror ? new Mirror(mirror) : null; { const t = floorTile(A); this.floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorShine(t, (this.lightMap = floorLight(cabs, cranes, decor)), new THREE.Vector2(w / 3, d / 3), A.polish, this.mirror)); this.tile = t; this.floor.rotation.x = -Math.PI / 2; this.floor.position.set(0, 0, -d / 2); this.floor.name = 'arcade-floor'; S.add(this.floor); }
     // your own shadow, a soft one
-    { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), l = g.createRadialGradient(32, 32, 0, 32, 32, 32); l.addColorStop(0, 'rgba(0,0,0,0.55)'); l.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = l; g.fillRect(0, 0, 64, 64); this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: texture(c), transparent: true, depthWrite: false })); this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = 0.01; this.shadow.name = 'arcade-shadow'; S.add(this.shadow); }
-    S.add(new THREE.HemisphereLight(0xffffff, 0x8a80a8, 2.2));
+    { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), l = g.createRadialGradient(32, 32, 0, 32, 32, 32); l.addColorStop(0, 'rgba(0,0,0,0.6)'); l.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = l; g.fillRect(0, 0, 64, 64); this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: texture(c), transparent: true, depthWrite: false })); this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = 0.012; this.shadow.name = 'arcade-shadow'; S.add(this.shadow); }
+    S.add(new THREE.HemisphereLight(0xffffff, 0x8a80a8, 1.9)); { const l = new THREE.DirectionalLight(0xfff6ea, 1.1); l.position.set(2, 6, 3); S.add(l); }
 
     // what is in your way: too tall to climb, all of it
-    const box = (x0, z0, x1, z1, top = 9) => ({ min: new THREE.Vector3(x0, 0, z0), max: new THREE.Vector3(x1, top, z1), kind: 'arcade' });
-    this.things = [...cabs.map((c) => ({ x: c.x, z: c.z, a: c.a || 0.4 * c.size, b: c.b || 0.4 * c.size, yaw: c.yaw, h: c.main ? 3 : 1.95 * c.size })), ...cranes.map((c) => ({ ...c, a: 0.64, b: 0.56, h: 2.14 }))].map((t) => { const turned = Math.abs(Math.sin(t.yaw)) > 0.5, a = turned ? t.b : t.a, b = turned ? t.a : t.b; return { ...box(t.x - a, t.z - b, t.x + a, t.z + b), h: t.h }; });
-    this.boxes = [{ min: new THREE.Vector3(-X - 2, -2, -d - 2), max: new THREE.Vector3(X + 2, 0, 2), kind: 'solid' }, box(-X - 2, -d - 2, -X, 2), box(X, -d - 2, X + 2, 2), box(-X, -d - 2, X, -d), box(-X, 0, X, 2), ...this.things];
+    const wall = (x0, z0, x1, z1, top = 9) => ({ min: new THREE.Vector3(x0, 0, z0), max: new THREE.Vector3(x1, top, z1), kind: 'arcade' });
+    this.things = [...cabs.map((c) => ({ x: c.x, z: c.z, a: c.a || 0.4 * c.size, b: c.b || 0.4 * c.size, yaw: c.yaw, h: c.main ? 3 : 1.95 * c.size })), ...cranes.map((c) => ({ ...c, a: 0.64, b: 0.56, h: 2.14 })), ...decor].map((t) => { const turned = Math.abs(Math.sin(t.yaw)) > 0.5, a = turned ? t.b : t.a, b = turned ? t.a : t.b; return { ...wall(t.x - a, t.z - b, t.x + a, t.z + b), h: t.h }; });
+    this.boxes = [{ min: new THREE.Vector3(-X - 2, -2, -d - 2), max: new THREE.Vector3(X + 2, 0, 2), kind: 'solid' }, wall(-X - 2, -d - 2, -X, 2), wall(X, -d - 2, X + 2, 2), wall(-X, -d - 2, X, -d), wall(-X, 0, X, 2), ...this.things];
     // (for the light on you: charLight.js)
     this.lights = cabs.filter((_, i) => i % 2 === 0).map((c) => ({ x: c.x + Math.sin(c.yaw) * 0.5, y: 1.4, z: c.z + Math.cos(c.yaw) * 0.5, k: 0.8, r: 5, color: c.game.b }));
   }
-  // what moves has its picture in the floor move with it
-  reflect(group, S) {
-    const low = group.clone(); low.scale.y = -1; low.name = `${group.name}-mirror`; S.add(low); const a = [], b = []; group.traverse((o) => a.push(o)); low.traverse((o) => b.push(o)); (this.pairs ||= []);
-    a.forEach((o, i) => { const q = b[i]; if (o.userData.floor) q.visible = false;  if (o.isInstancedMesh) { q.instanceMatrix = o.instanceMatrix; q.instanceColor = o.instanceColor; q.frustumCulled = false; } if (i) this.pairs.push([o, q]); });
+  // the street through its doors (outside.js); and a first look at it, from the middle of the room, for the reflections
+  see(outside) { this.outside = outside; this.scene.add(outside.pane); }
+  street() { const c = new THREE.PerspectiveCamera(70, 1.6, 0.05, 100); c.position.copy(PROBE.uEnvAt.value); c.lookAt(0, 1.35, 0); this.outside.draw(0.016, c, true); }
+  // the picture of it all round. (Neither the glass is in it, which would show itself, nor you, nor the floor's own mirror)
+  light(renderer, you) { this.renderer = renderer; this.probe?.take(renderer, this.scene, [...this.glass, this.shadow, ...(this.mirror ? [this.floor] : []), ...(you ? [you] : [])]); }
+  tick(dt, at, cam, renderer) {
+    this.screens.tick(dt); this.cranes.tick(dt, cam); this.big.tick(dt); this.t = (this.t || 0) + dt; this.heroes.forEach((H, i) => H.tick(this.t + i * 1.7)); if (at) { this.shadow.position.x = at.x; this.shadow.position.z = at.z; }
+    if (renderer && this.mirror) this.mirror.draw(renderer, this.scene, cam, [this.floor, this.shadow, ...this.glass]);
   }
-  tick(dt, at, cam) { this.screens.tick(dt); this.cranes.tick(dt, cam); this.big.tick(dt); this.t = (this.t || 0) + dt; this.heroes.forEach((H, i) => H.tick(this.t + i * 1.7)); for (const [o, q] of this.pairs || []) { q.position.copy(o.position); q.quaternion.copy(o.quaternion); q.scale.copy(o.scale); if (!o.userData.floor) q.visible = o.visible; } if (at) { this.shadow.position.x = at.x; this.shadow.position.z = at.z; } }
   // (everything in it is its own: whoever is in here goes out first)
-  dispose() { const gone = new Set(); this.scene.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) gone.add(m); }); for (const m of gone) { m.map?.dispose(); m.dispose(); } }
+  dispose() { const gone = new Set(); this.scene.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) gone.add(m); }); for (const m of gone) { m.map?.dispose(); m.dispose(); } this.tile.dispose(); this.lightMap.dispose(); this.mirror?.dispose(); this.outside?.dispose(); this.probe?.dispose(); }
 }
