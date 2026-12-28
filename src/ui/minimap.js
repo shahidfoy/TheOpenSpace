@@ -71,7 +71,7 @@ export class Minimap {
     this.sts = stationsRound(ev, me);
     const v = (this._v ||= ev.camera.position.clone()), out = (this.marks = []);
     const add = (o, g, x = 0, z = 0) => { if (!o) return; v.set(x, 0, z).applyMatrix4(o.matrixWorld); if (Math.hypot(v.x - me.x, v.z - me.z) < 400) out.push({ x: v.x, z: v.z, g }); };
-    for (const z of ev.osm.plateau?.zones || []) if (z.state === 'ready') { add(z.dog ||= z.group.getObjectByName('statue-hachiko'), 'gps'); add(z.t109 ||= z.group.getObjectByName('tower-109'), 'tower', -134.9, -7.3); }
+    for (const z of ev.osm.plateau?.zones || []) if (z.state === 'ready') { add(z.dog ||= z.group.getObjectByName('statue-hachiko'), 'gps'); add(z.t109 ||= z.group.getObjectByName('tower-109'), 'tower', -134.9, -7.3); for (const a of z.arcades ||= z.group.getObjectByName('arcades')?.children || []) add(a, 'pad'); }
     for (const it of ev.osm.landmarks?.items || []) if (it.g) add(it.g, 'tower');
   }
 
