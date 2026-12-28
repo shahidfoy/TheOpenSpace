@@ -248,7 +248,7 @@ export class EarthWalk {
     } else if (this.gunView && !this.gunView.el.hidden) this.lower();
     const lock = ads > 0.05 ? null : fight?.lock || null;
     this.colT -= dt;
-    if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.railCols.length = 0; this.view.osm.rail?.railsNear(P.pos.x, P.pos.z, 12, this.railCols); this.clearCols(); this.cols.push(...this.railCols); if (rifle) this.view.osm.collidersNear(P.pos.x, P.pos.z, 130, this.farCols); this.colT = 0.25; }
+    if (this.colT <= 0) { this.view.osm.collidersNear(P.pos.x, P.pos.z, 90, this.cols); this.railCols.length = 0; this.view.osm.rail?.railsNear(P.pos.x, P.pos.z, 12, this.railCols); this.view.osm.roadTunnels.walls(P.pos.x, P.pos.z, 12, this.railCols); this.clearCols(); this.cols.push(...this.railCols); if (rifle) this.view.osm.collidersNear(P.pos.x, P.pos.z, 130, this.farCols); this.colT = 0.25; }
     this.camYaw -= I.lookX * 0.006 * sens;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004 * sens, rifle ? -1.1 : -0.6, 1.2);
     this.camDist = THREE.MathUtils.clamp(this.camDist * (I.zoom || 1), 1.8, 14);
@@ -289,7 +289,7 @@ export class EarthWalk {
     const cars0 = down ? [] : carBodies(this.view, P.pos.x, P.pos.z, 8, (this.carBoxes ||= []));
     P.update(pdt, I, {
       boxes: down ? this.railCols : cars0.length ? [...cars0, ...this.cols] : this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
-      water: this.view.water,
+      water: this.view.osm.roadTunnels.inside ? null : this.view.water,
     });
     if ((this.hitT = (this.hitT || 0) - dt) <= 0 && carHit(cars0, P)) { this.hitT = 1.2; haptic('heavy'); }
     // below the street, the passages' walls hold you: no floor of the railway under you there, along the wall you go, or back
@@ -404,7 +404,7 @@ export class EarthWalk {
       if (room(piv.x, piv.y, piv.z)) { let t = 0; for (let s = 0.2; s <= far; s += 0.2) { if (!room(piv.x + dir.x * s, piv.y + dir.y * s, piv.z + dir.z * s)) break; t = s; } want.copy(piv).addScaledVector(dir, Math.max(0.3, t - 0.1)); }
       else { want.copy(piv).addScaledVector(dir, Math.min(dist, 2.4)); want.y = THREE.MathUtils.clamp(want.y, P.pos.y + 0.5, P.pos.y + 2.9); }
     } else { const R = this.view.cameraRoom(want.x, want.z, P.pos.y + 1); want.y = Math.min(Math.max(want.y, R.lo + 0.35), R.hi - 0.35); }
-    const ws = this.view.water.surfaceAt(want.x, want.z); // (and never under the water)
+    const ws = this.view.osm.roadTunnels.inside ? null : this.view.water.surfaceAt(want.x, want.z); // (and never under the water)
     if (ws != null) want.y = Math.max(want.y, ws + 0.35);
     this.shakeOff ||= new THREE.Vector3();
     camera.position.sub(this.shakeOff); this.shakeOff.set(0, 0, 0);        // (last frame's shake comes off first)

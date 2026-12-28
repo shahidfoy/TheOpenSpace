@@ -67,7 +67,7 @@ export function tidy(xw) {
   // A SLIP ROAD comes up beside it, its lane runs on along the main line's own for 60 m and narrows away over 40 more
   for (const L of slips) {
     const K = L.s, near = (x, z) => { let k = 0, bd = 1e9; S.forEach((q, i) => { const d = (q[0] - x) ** 2 + (q[2] - z) ** 2; if (d < bd) { bd = d; k = i; } }); const q = S[k]; return [k, (x - q[0]) * -q[4] + (z - q[2]) * q[3]]; };
-    const last = K[K.length - 1], [k0, o0] = near(last[0], last[2]), sd = Math.sign(o0), IN = 9, RUN = 17, N = 28;
+    const last = K[K.length - 1], [k0, o0] = near(last[0], last[2]), sd = (L.side = Math.sign(o0)), RUN = L.run || 17, IN = Math.min(9, RUN), N = RUN + 11;
     K.forEach((q) => { const h = Math.max(2.3, (q[6] - q[5]) / 2); q[5] = -h; q[6] = h; });
     if (S[k0 + N] && Math.abs(o0) < 22 && last[3] * S[k0][3] + last[4] * S[k0][4] > 0.9) {
       const h0 = last[6];
@@ -87,7 +87,7 @@ export function tidy(xw) {
       q[13] = 0; q[14] = open ? -sd : 0; q[15] = gap;
       if (open && i < K.length - 1) { S[k][14] = sd; S[k][15] = Math.max(S[k][15], gap); }
     });
-    const J = S.map((q, i) => (q[14] ? i : -1)).filter((i) => i >= 0); for (let i = J[0]; i < J[J.length - 1]; i++) { if (!S[i][14]) S[i][15] = S[i - 1][15]; S[i][14] = sd; }
+    const J = S.map((q, i) => (q[14] === sd ? i : -1)).filter((i) => i >= 0); for (let i = J[0]; i < J[J.length - 1]; i++) { if (!S[i][14]) S[i][15] = S[i - 1][15]; S[i][14] = sd; }
   }
   return xw;
 }
@@ -267,7 +267,7 @@ export class Expressway {
       // lamps, alternating sides: a tapering post outside the barrier, its arm over the lanes
       // the lamps: every 32 m on either side, turn about (the slip road's on its outer side, over its lane and the one
       // it runs on beside)
-      if (i % 4 === 0 && i > 2 && i < S.length - 2 && p.w > 0.3 && p.kind !== 'cut' && p.kind !== 'tube') for (const sd of narrow ? [1] : [i % 8 ? 1 : -1]) {
+      if (i % 4 === 0 && i > 2 && i < S.length - 2 && p.w > 0.3 && p.kind !== 'cut' && p.kind !== 'tube') for (const sd of narrow ? [line.side || 1] : [i % 8 ? 1 : -1]) {
         if (narrow ? i % 8 !== 4 : [-1, 0, 1].some((k) => this.open(line, S[i + k] || p, sd))) continue;
         const o = sd * (pw + T_BAR + 0.16), top = at(p, o, 7.6), out = pw - 1.9, tip = at(p, sd * out, 9.0), n = T_BAR + 0.16 + 1.9;
         B.box(91, COL.barrier, at(p, o, -0.45), [p.tx, p.tz], 0.3, 0.2, H_BAR + 0.45); // (its footing, on the parapet's back)
@@ -283,7 +283,7 @@ export class Expressway {
         const e = S[Math.min(S.length - 1, i + 2)], m = S[i + 1], y0 = Math.min(p.y, e.y) - 0.3, y1 = Math.max(p.y, e.y);
         for (const sd of [-1, 1]) {
           if (this.open(line, p, sd) || this.open(line, m, sd)) { if (this.open(line, p, sd) || narrow) continue; } // (none across the mouth where the slip road joins)
-          const f = narrow && !i ? S[1] : p, A = at(f, f.w * sd, 0), Bq = at(f, (f.w + 0.3) * sd, 0), C = at(e, (e.w + 0.3) * sd, 0), D = at(e, e.w * sd, 0), top = tube ? p.roof : cut ? 3 : H_BAR;
+          const f = narrow && !i ? S[1] : p, g = this.open(line, m, sd) ? m : e, A = at(f, f.w * sd, 0), Bq = at(f, (f.w + 0.3) * sd, 0), C = at(g, (g.w + 0.3) * sd, 0), D = at(g, g.w * sd, 0), top = tube ? p.roof : cut ? 3 : H_BAR;
           if (f === e) continue;
           // (rail: its road side first, then outward: EarthCar.collide)
           // (on the bank the wall stands on the street)
@@ -489,7 +489,7 @@ export class Expressway {
     let top = -Infinity;
     for (let k = 0; k < 9; k += 3) {
       let y = null;
-      for (const L of this.lines) {
+      for (const L of (this.first ||= [...this.lines].sort((a, b) => (b.id === 'entry') - (a.id === 'entry')))) { // (that entrance's own solid by its own line, not by the deck far over it)
         // (the nearest section by a coarse walk: sections are 4 m apart)
         let b = null, bd = 1e9;
         for (let i = 0; i < L.s.length; i += 6) { const q = L.s[i], d = (q.x - P[k]) ** 2 + (q.z - P[k + 2]) ** 2; if (d < bd) { bd = d; b = i; } }
@@ -499,8 +499,9 @@ export class Expressway {
           // (east of Miyamasuzaka the survey lids the whole cut with one wide slab, down to its footings)
           // (and where the slip road comes up beside it, from Dogenzaka-ue on, it lies up to 8 m off the road's own surface
           // and 3 m under it: its edge stood out from under the deck in thin sheets, its walls in the slip road's lane)
+          // (over the entrance at Dogenzaka-ue stands the frame of its toll gate, half of it: a hook in the air)
           const east = q.x > 405, slip = q.x > -461 && q.x < -225;
-          if (Math.abs(al) < 3 && Math.abs(o) < q.w + (east ? 9 : slip ? 13 : 5) && h > -20 && h < (east || slip ? 6 : 3.2)) { y = h; break; }
+          if (Math.abs(al) < 3 && Math.abs(o) < q.w + (east ? 9 : slip ? 13 : 5) && h > -20 && h < (L.id === 'entry' ? 14 : east || slip ? 6 : 3.2)) { y = h; break; }
         }
         if (y != null) break;
       }
@@ -635,7 +636,7 @@ export class Expressway {
         const p = L.s[i], q = L.s[i + 1];
         if (p.kind === 'cut' || p.kind === 'tube' || p.w < 0.15) continue;
         const D = []; for (let k = 0; k <= 10; k++) D.push([(e) => e.w * (k / 5 - 1), 0.045, 0]);
-        if (narrow && Math.min(p.gap, q.gap) < NOSE + 0.9 && p.gap > 0.02) sheet(p, q, [[(e) => -e.w - Math.max(0, e.gap), 0.045, 0], [(e) => -e.w, 0.045, 0]], 1); // (the gore)
+        if (narrow && Math.min(p.gap, q.gap) < NOSE + 0.9 && p.gap > 0.02) { const u = L.side || 1, E = [[(e) => -u * (e.w + Math.max(0, e.gap)), 0.045, 0], [(e) => -u * e.w, 0.045, 0]]; sheet(p, q, u > 0 ? E : E.reverse(), 1); } // (the gore)
         sheet(p, q, D, 1);
         for (const sd of [-1, 1]) {
           if (!this.open(L, p, sd) && !(narrow && !i)) {

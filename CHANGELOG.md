@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-28
+
+### Added
+
+- Road tunnels you can drive through, all over the world: the road goes down between walls, under the street through a lit tube
+  and up again, with traffic in it. They were holes in the road that led nowhere.
+
+### Changed
+
+- Where there is no room for a road to go down, it ends at a barrier instead of a hole.
+
+### Fixed
+
+- The odd parts under Shibuya's expressway are its entrance ramp now, which you can drive up from the street.
+- Tiny buildings on the map no longer stand as houses in the middle of a main road, as on Route 246 at Sangen-jaya.
+
 ## [0.43.0] - 2026-12-28
 
 ### Added
@@ -1399,7 +1415,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.43.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.44.0...HEAD
+[0.44.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.3...v0.42.0
 [0.41.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.41.2...v0.41.3

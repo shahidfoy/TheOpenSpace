@@ -464,7 +464,7 @@ export class Plateau {
       const b = Z.express.below(x - Z.group.position.x, z - Z.group.position.z, y - Z.off);
       if (b) return { y: b.y + Z.off, roof: b.roof == null ? null : b.roof + Z.off };
     }
-    return this.layer.cuts.below(x, z, y);
+    return this.layer.cuts.below(x, z, y) || this.layer.roadTunnels.below(x, z, y);
   }
   // the zone whose expressway runs near (lat, lon), and the place in its frame: { E, off, x, s }, or null
   expressNear(lat, lon, reach = 1700) {

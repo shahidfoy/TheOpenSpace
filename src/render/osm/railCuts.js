@@ -28,6 +28,7 @@ export class RailCuts {
         out.push([P[i * 2], P[i * 2 + 1], P[i * 2 + 2], P[i * 2 + 3], g(i) + R[i], g(i + 1) + R[i + 1], side(0), side(1)]);
       }
     }
+    for (const q of this.layer.roadTunnels?.pieces(t) || []) out.push(q); // (and where a road goes down into its tunnel)
     this.tiles.set(t.key, out);
     return out;
   }
@@ -52,12 +53,12 @@ export class RailCuts {
     const D = this.tex.image.data; D.fill(0); this.any = false;
     for (const t of near) {
       const p = t.mesh.position, c = Math.cos(t.mesh.rotation.y), s = Math.sin(t.mesh.rotation.y);
-      for (const [ax, az, bx, bz,,, w0, w1] of this.pieces(t)) {
+      for (const [ax, az, bx, bz,,, w0, w1, under] of this.pieces(t)) {
         const X = (x, z) => [(p.x + x * c + z * s - x0) / CELL, (p.z - x * s + z * c - z0) / CELL], [px, pz] = X(ax, az), [qx, qz] = X(bx, bz);
         const ex = qx - px, ez = qz - pz, l = Math.hypot(ex, ez), m = Math.max(w0, w1) / CELL + 1; if (l < 1e-3) continue;
         for (let j = Math.max(0, Math.floor(Math.min(pz, qz) - m)); j <= Math.min(W - 1, Math.ceil(Math.max(pz, qz) + m)); j++) for (let i = Math.max(0, Math.floor(Math.min(px, qx) - m)); i <= Math.min(W - 1, Math.ceil(Math.max(px, qx) + m)); i++) {
           const dx = i + 0.5 - px, dz = j + 0.5 - pz, u = (dx * ex + dz * ez) / l, v = (-dx * ez + dz * ex) / l; // (v: to its first side)
-          const e = Math.min((v > 0 ? w0 : w1) / CELL - Math.abs(v), u + 0.35, l - u + 0.35), k = Math.max(0, Math.min(255, 127 + e * 127)) | 0;
+          const e = Math.min((v > 0 ? w0 : w1) / CELL - Math.abs(v), u + 0.35, l - u + 0.35), k = Math.max(0, Math.min(under ? 80 : 255, 127 + e * 127)) | 0; // (under: the ground stays, a tunnel runs below it)
           if (k > D[j * W + i]) D[j * W + i] = k;
         }
         this.any = true;
@@ -75,7 +76,8 @@ export class RailCuts {
       const L = this.tiles.get(t.key); if (!L?.length || !t.mesh) continue;
       const p = t.mesh.position, c = Math.cos(t.mesh.rotation.y), s = Math.sin(t.mesh.rotation.y), X = (x - p.x) * c - (z - p.z) * s, Z = (x - p.x) * s + (z - p.z) * c;
       if (X < -30 || Z < -30 || X > t.S + 30 || Z > t.S + 30) continue;
-      for (const [ax, az, bx, bz, ya, yb, w0, w1] of L) {
+      for (const [ax, az, bx, bz, ya, yb, w0, w1, under] of L) {
+        if (under) continue;
         const ex = bx - ax, ez = bz - az, u = Math.max(0, Math.min(1, ((X - ax) * ex + (Z - az) * ez) / (ex * ex + ez * ez || 1))), d = Math.hypot(ax + ex * u - X, az + ez * u - Z);
         if (d < bd && d < Math.max(w0, w1) + 0.4) { bd = d; best = ya + (yb - ya) * u; }
       }

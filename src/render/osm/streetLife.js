@@ -659,7 +659,7 @@ export class StreetLife {
   }
   // hid: not in the picture either, unless far down the road (once the street has its traffic: cars came out of the air ahead)
   spawnCar(fx, fz, r0, r1, hid = false) {
-    const e = this.spawnSpot(this.idx.car, fx, fz, r0, r1, (q) => drivable(q.r) && !(hid && Math.hypot(q.x - fx, q.z - fz) < 220 && this.seen(q.x, this.view.groundAtXZ(q.x, q.z) + (q.r.rise ? q.r.rise[q.v] : 0), q.z)) && !(this.onCourse(q.r) && this.crowded(q.x, q.z)) && !this.cars.some((o) => o.live && Math.abs(o.pos.x - q.x) < 14 && Math.abs(o.pos.z - q.z) < 14));
+    const e = this.spawnSpot(this.idx.car, fx, fz, r0, r1, (q) => drivable(q.r) && (q.r.tunnel !== 'tube' || this.osm.roadTunnels.inside) && !(hid && Math.hypot(q.x - fx, q.z - fz) < 220 && this.seen(q.x, this.view.groundAtXZ(q.x, q.z) + (q.r.rise ? q.r.rise[q.v] : 0), q.z)) && !(this.onCourse(q.r) && this.crowded(q.x, q.z)) && !this.cars.some((o) => o.live && Math.abs(o.pos.x - q.x) < 14 && Math.abs(o.pos.z - q.z) < 14));
     if (!e) return null;
     const n = e.r.pts.length / 2;
     let dir = e.r.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
@@ -984,6 +984,7 @@ export class StreetLife {
       const mway = c.r.cls === 'motorway' && this.osm.plateau;
       const zoned = this.osm.plateau?.inside(c.pos.x, c.pos.z);
       const y0 = c.pos.y, surf = (x, z) => {
+        if (c.r.tunnel) { const y = this.osm.roadTunnels.on(x, z, this.view.groundAtXZ(x, z) + ROAD_LIFT + rise + 1, 1.5); if (y) return y.y; }
         const d = mway ? mway.expressAt(x, z) : null; // (a surveyed expressway: its own deck)
         const e = deck ? deck(x, z) : this.view.groundAtXZ(x, z) + ROAD_LIFT + rise;
         if (d != null && (!c.r.link || Math.abs(d - e) < 4 || (!placed && Math.abs(d - y0) < 1.5))) return d + 0.02; // (a slip road's foot lies under that deck: its cars jumped 9 m up, and down again)
