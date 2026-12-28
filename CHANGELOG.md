@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-28
+
+### Changed
+
+- Tunnels all over the world have the look of Shibuya's: tiled walls with colour bands, kerbs, lamps, pipes, hose cabinets, way-out lights, and a striped beam with the height limit over each way in, in the signs and units of the country. That goes for streets through buildings and for the long road tunnels under the ground.
+- Subway tunnels have concrete ribs, a ledge to walk along, cables on their brackets, a water main and distance plates.
+- Streets come first everywhere: a building that stands in a road is gone, along with what stood on it, and a front that stuck out into a lane is cut back to the kerb.
+
 ## [0.50.0] - 2026-12-28
 
 ### Changed
@@ -1529,7 +1537,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...HEAD
+[0.51.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.1...v0.50.0
 [0.49.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.0...v0.49.1
 [0.49.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.1...v0.49.0

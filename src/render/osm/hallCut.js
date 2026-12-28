@@ -115,12 +115,41 @@ export function* liftFeet(g, b, base, ceil, wall, near = null) {
   return up.size;
 }
 
-// open the tile's building meshes (cells over one shared set of vertices), in steps. mats: { wall, ceil, side }
+// WHAT STANDS ALL BUT WHOLLY IN A ROAD goes: opened up to the height of a lorry, the rest of it hung in the air over the
+// lanes. (A small one on the tracks too; a train shed is a roof on its platforms' columns.) With it what stands on it.
+// → the numbers of those buildings, kept in b.gone
+export function* inTheWay(b, base, halls, bids = reached(b, base, halls)) {
+  const gone = (b.gone ||= new Set()), B = boxes(halls);
+  const box = (i) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let k = b.fpOff[i]; k < b.fpOff[i + 1]; k += 2) { const x = b.fpXZ[k], z = b.fpXZ[k + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } return [x0, x1, z0, z1]; };
+  const share = (i, f) => { const [x0, x1, z0, z1] = box(i); let n = 0, on = 0; for (let j = 0; j < 100; j++) { const x = x0 + ((x1 - x0) * ((j % 10) + 0.5)) / 10, z = z0 + ((z1 - z0) * (Math.floor(j / 10) + 0.5)) / 10; if (!inRing(b.fpXZ, b.fpOff[i], b.fpOff[i + 1], x, z)) continue; n++; if (f(x, z)) on++; } return n ? on / n : 0; };
+  const fresh = [];
+  for (const i of bids) {
+    if (gone.has(i)) continue;
+    const [x0, x1, z0, z1] = box(i), low = base[i] + (b.fpMin[i] || 0), top = base[i] + b.fpH[i], small = (x1 - x0) * (z1 - z0) < 250;
+    const N = B.filter((q) => (halls[q.hi].road || (small && !halls[q.hi].plat)) && q.x0 < x1 && q.x1 > x0 && q.z0 < z1 && q.z1 > z0 && low < q.y1 - TOP + 1 && top > q.y0 + DOWN + 0.5);
+    if (N.length && share(i, (x, z) => N.some((q) => q.side.every((p) => val(p, [x, 0, z]) > -0.05))) > 0.85) fresh.push(i);
+    if ((i & 63) === 0) yield;
+  }
+  for (let k = 0; k < fresh.length; k++) { // (and what stood on it)
+    const i = fresh[k], [x0, x1, z0, z1] = box(i), top = base[i] + b.fpH[i]; gone.add(i); yield;
+    for (let j = 0; j < b.fpH.length; j++) {
+      if (!(b.fpMin[j] > 0) || gone.has(j) || fresh.includes(j) || Math.abs(base[j] + b.fpMin[j] - top) > 2) continue;
+      const x = b.fpXZ[b.fpOff[j]], z = b.fpXZ[b.fpOff[j] + 1]; if (x < x0 - 60 || x > x1 + 60 || z < z0 - 60 || z > z1 + 60) continue;
+      if (share(j, (u, v) => inRing(b.fpXZ, b.fpOff[i], b.fpOff[i + 1], u, v)) > 0.5) fresh.push(j);
+    }
+  }
+  for (const i of fresh) b.fpH[i] = 0; // (nor in anyone's way)
+  return gone;
+}
+
+// open the tile's building meshes (cells over one shared set of vertices), in steps. mats: { wall, ceil, side, trim, joint }
+// → its roads' tunnels, for passages.js to line: { regions, walls, ceil, mouths }
 export function* cutHalls(g, b, base, halls, mats) {
   const cells = g.children.filter((o) => o.material === mats.wall && !o.userData.hallCut);
   if (!cells.length || !halls.length) return;
-  const bids = reached(b, base, halls), B = boxes(halls), grid = new Map();
+  const bids = reached(b, base, halls), B = boxes(halls), grid = new Map(), T = { regions: halls.map(() => ({ kind: 'road', clear: TOP })), walls: [], ceil: [], mouths: [] };
   if (!bids.size) return;
+  const gone = yield* inTheWay(b, base, halls, bids);
   B.forEach((q, n) => { for (let i = Math.floor(q.x0 / G); i <= Math.floor(q.x1 / G); i++) for (let j = Math.floor(q.z0 / G); j <= Math.floor(q.z1 / G); j++) { const k = i * 65536 + j, l = grid.get(k); if (l) l.push(n); else grid.set(k, [n]); } });
   const near = (x0, x1, z0, z1) => {
     const s = new Set();
@@ -130,9 +159,10 @@ export function* cutHalls(g, b, base, halls, mats) {
   const A = Object.entries(cells[0].geometry.attributes).sort(([k]) => (k === 'position' ? -1 : 1)), size = A.reduce((n, [, a]) => n + a.itemSize, 0);
   const P = A[0][1].array, fac = cells[0].geometry.attributes.aFac;
   const corner = (v) => { const o = new Array(size); let n = 0; for (const [, a] of A) for (let k = 0; k < a.itemSize; k++) o[n++] = a.array[v * a.itemSize + k]; return o; };
-  const way = new Map(), kept = [], bin = () => ({ p: [], n: [], i: [], u: [] }), ceil = bin(), side = bin(), road = bin(), trim = bin(), light = bin(), joint = bin();
+  const way = new Map(), kept = [], bin = () => ({ p: [], n: [], i: [], u: [] }), ceil = bin(), side = bin(), trim = bin(), joint = bin();
   // (a road's concrete is seen from both sides: turned to its own light, or its walls were lit from behind and came out black)
-  const face = (M, poly, n) => { const s = M.p.length / 3, [p, q, r] = poly; if (M === road || M === trim || M === joint) { const a = q.map((v, k) => v - p[k]), c = r.map((v, k) => v - p[k]); if ((a[1] * c[2] - a[2] * c[1]) * n[0] + (a[2] * c[0] - a[0] * c[2]) * n[1] + (a[0] * c[1] - a[1] * c[0]) * n[2] < 0) poly = [...poly].reverse(); } for (const v of poly) { M.p.push(v[0], v[1], v[2]); M.n.push(...n); } for (let k = 1; k + 1 < poly.length; k++) M.i.push(s, s + k, s + k + 1); };
+  const face = (M, poly, n) => { const s = M.p.length / 3, [p, q, r] = poly; if (M === trim || M === joint) { const a = q.map((v, k) => v - p[k]), c = r.map((v, k) => v - p[k]); if ((a[1] * c[2] - a[2] * c[1]) * n[0] + (a[2] * c[0] - a[0] * c[2]) * n[1] + (a[0] * c[1] - a[1] * c[0]) * n[2] < 0) poly = [...poly].reverse(); } for (const v of poly) { M.p.push(v[0], v[1], v[2]); M.n.push(...n); } for (let k = 1; k + 1 < poly.length; k++) M.i.push(s, s + k, s + k + 1); };
+  const hair = (hi) => (hi % 5) * 0.025; // (where two streets meet under a building their ceilings lay in one another)
   let work = 0;
   for (const m of cells) {
     const index = m.geometry.index, I = index.array;
@@ -143,6 +173,7 @@ export function* cutHalls(g, b, base, halls, mats) {
       if ((++work & 4095) === 0) yield;
       const v = [I[t], I[t + 1], I[t + 2]], bi = b.bid[v[0]];
       let hit = null;
+      if (gone.has(bi)) continue;
       if (bids.has(bi)) {
         const x = v.map((k) => P[k * 3]), y = v.map((k) => P[k * 3 + 1]), z = v.map((k) => P[k * 3 + 2]);
         const x0 = Math.min(...x), x1 = Math.max(...x), z0 = Math.min(...z), z1 = Math.max(...z), y0 = Math.min(...y), y1 = Math.max(...y), roof = ROOF(fac.array[v[0] * 4]), low = base[bi] + (b.fpMin[bi] || 0);
@@ -163,9 +194,10 @@ export function* cutHalls(g, b, base, halls, mats) {
                 C = C.flatMap((e) => { const out = []; let i = e; for (const p of o.side) { const [a, b2] = split(i, p); if (b2) out.push(b2); i = a; if (!i) break; } return out; });
               }
               for (const e of C) {
-                face(halls[q.hi].road ? road : ceil, e.map((v2) => [v2[0], q.y(v2[0], v2[2]) + TOP, v2[2]]), [0, -1, 0]);
+                if (halls[q.hi].road) { const u = e.map((v2) => [v2[0], q.y(v2[0], v2[2]) + TOP + hair(q.hi), v2[2]]), s = halls[q.hi].edge ? 1 : 0; for (let k = 1; k + 1 < u.length; k++) T.ceil.push([q.hi, ...u[0], ...u[k], ...u[k + 1], bi, s]); continue; }
+                face(ceil, e.map((v2) => [v2[0], q.y(v2[0], v2[2]) + TOP, v2[2]]), [0, -1, 0]);
                 // (its panels and lamps lie one way in the whole building, along the first of its tracks: halls overlap)
-                if (!halls[q.hi].road) { let d = way.get(bi); if (!d) { const { P: p } = halls[q.hi], a = p[q.i], c2 = p[q.i + 1], l = Math.hypot(c2.x - a.x, c2.z - a.z); way.set(bi, d = [(c2.x - a.x) / l, (c2.z - a.z) / l, a.x, a.z]); } for (const v2 of e) { const x = v2[0] - d[2], z = v2[2] - d[3]; ceil.u.push(x * d[0] + z * d[1], z * d[0] - x * d[1]); } }
+                { let d = way.get(bi); if (!d) { const { P: p } = halls[q.hi], a = p[q.i], c2 = p[q.i + 1], l = Math.hypot(c2.x - a.x, c2.z - a.z); way.set(bi, d = [(c2.x - a.x) / l, (c2.z - a.z) / l, a.x, a.z]); } for (const v2 of e) { const x = v2[0] - d[2], z = v2[2] - d[3]; ceil.u.push(x * d[0] + z * d[1], z * d[0] - x * d[1]); } }
               }
             }
             if (y1 < q.y0 || y0 > q.y1) continue;
@@ -193,7 +225,7 @@ export function* cutHalls(g, b, base, halls, mats) {
   const foot = (x, z, y, not) => { for (const n of near(x - 0.01, x + 0.01, z - 0.01, z + 0.01)) { const q = B[n], d = y - q.y(x, z); if (q.hi !== not && halls[q.hi].road && d >= 1.5 && d < TOP + 3 && q.side.every((p) => val(p, [x, 0, z]) > -0.05)) return Math.min(DOWN, 0.7); } return DOWN; };
   // (a side wall's own coordinates: metres along the hall, and up from the platform; 50 less beside the open track, which has no posters)
   const along = halls.map((H) => { let s = 0; return H.P.map((p, i) => (s += i ? Math.hypot(p.x - H.P[i - 1].x, p.z - H.P[i - 1].z) : 0)); });
-  const list = [...bids], open = new Map(), done = []; // (open: a road's cut through a building too low to roof it: [e, f, their heights, normal, how high the building stands over it] ... down each side)
+  const list = [...bids].filter((i) => !gone.has(i)), open = new Map(), done = []; // (open: a road's cut through a building too low to roof it: [e, f, their heights, normal, how high the building stands over it] ... down each side)
   for (const q of B) {
     yield;
     const H = halls[q.hi];
@@ -210,10 +242,17 @@ export function* cutHalls(g, b, base, halls, mats) {
         const room = H.road ? Math.min(...[k / n, (k + 0.5) / n, (k + 1) / n].map((u) => { const p = at(u); return under(p[0], p[1], h, q.hi); })) : Infinity;
         const deep = H.road ? Math.min(...[k / n, (k + 0.5) / n, (k + 1) / n].map((u) => { const p = at(u); return foot(p[0], p[1], h, q.hi); })) : DOWN;
         const e = at(k / n), f = at((k + 1) / n), he = q.y(...e), hf = q.y(...f); // (along a stair, sloping with it)
-        if (H.road && top < h + TOP + 0.4) { const kk = q.hi + ',' + s + (room < TOP ? 'u' : ''), r = open.get(kk), g = [e, f, he, hf, na[0] * s, na[1] * s, top - h, room, deep]; if (r && Math.hypot(r[r.length - 1][1][0] - e[0], r[r.length - 1][1][1] - e[1]) < 0.3) r.push(g); else { const r2 = [g]; open.set(kk, r2); done.push(r2); } continue; }
+        if (H.road && !H.edge && top < h + TOP + 0.4) { const kk = q.hi + ',' + s + (room < TOP ? 'u' : ''), r = open.get(kk), g = [e, f, he, hf, na[0] * s, na[1] * s, top - h, room, deep]; if (r && Math.hypot(r[r.length - 1][1][0] - e[0], r[r.length - 1][1][1] - e[1]) < 0.3) r.push(g); else { const r2 = [g]; open.set(kk, r2); done.push(r2); } continue; }
         const ye = Math.min(top, he + Math.min(TOP, room)), yf = Math.min(top, hf + Math.min(TOP, room));
-        face(H.road ? road : side, [[e[0], he - deep, e[1]], [f[0], hf - deep, f[1]], [f[0], yf, f[1]], [e[0], ye, e[1]]], [-na[0] * s, 0, -na[1] * s]);
-        if (!H.road) { const A = along[q.hi], se = A[q.i] + (A[q.i + 1] - A[q.i]) * (k / n), sf = A[q.i] + (A[q.i + 1] - A[q.i]) * ((k + 1) / n), z0 = H.plat ? 0 : -50; side.u.push(se, z0 - deep, sf, z0 - deep, sf, z0 + yf - hf, se, z0 + ye - he); }
+        if (H.road) { // (the road on its left; those that go on from one another as one)
+          const up = (y, h) => (y - h > TOP - 0.01 && top > h + TOP + 0.2 ? y + hair(q.hi) : y), l0 = he - deep, l1 = hf - deep, A = along[q.hi], sa = A[q.i] + ((A[q.i + 1] - A[q.i]) * k) / n, sb = A[q.i] + ((A[q.i + 1] - A[q.i]) * (k + 1)) / n, full = ye - he > TOP - 0.01 && yf - hf > TOP - 0.01 && deep === DOWN;
+          const last = T.walls[T.walls.length - 1], on = full && last?.full === q && last.o === o && Math.abs(last.end - sa) < 0.01;
+          if (on) { if (s > 0) { last[1] = f[0]; last[2] = f[1]; last[5] = l1; last[7] = up(yf, hf); last[9] = hf; last[11] = -sb; } else { last[3] = f[0]; last[4] = f[1]; last[6] = l1; last[8] = up(yf, hf); last[10] = hf; } last.end = sb; continue; }
+          const w = s > 0 ? [q.hi, f[0], f[1], e[0], e[1], l1, l0, up(yf, hf), up(ye, he), hf, he, -sb, 0, H.edge ? 1 : 0] : [q.hi, e[0], e[1], f[0], f[1], l0, l1, up(ye, he), up(yf, hf), he, hf, sa, 0, H.edge ? 1 : 0];
+          T.walls.push(Object.assign(w, { full: full ? q : null, o, end: sb })); continue;
+        }
+        face(side, [[e[0], he - deep, e[1]], [f[0], hf - deep, f[1]], [f[0], yf, f[1]], [e[0], ye, e[1]]], [-na[0] * s, 0, -na[1] * s]);
+        { const A = along[q.hi], se = A[q.i] + (A[q.i + 1] - A[q.i]) * (k / n), sf = A[q.i] + (A[q.i + 1] - A[q.i]) * ((k + 1) / n), z0 = H.plat ? 0 : -50; side.u.push(se, z0 - deep, sf, z0 - deep, sf, z0 + yf - hf, se, z0 + ye - he); }
       }
     }
   }
@@ -235,16 +274,11 @@ export function* cutHalls(g, b, base, halls, mats) {
     });
   }
   yield;
-  // a road's tunnel: a concrete frame round each mouth, and two rows of lights along its ceiling
-  const box = (M, c, ux, uz, hx, hz, y0, y1) => { // (centre [x, z], along u hx, across it hz)
-    const C = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, d]) => [c[0] + ux * hx * a - uz * hz * d, c[1] + uz * hx * a + ux * hz * d]);
-    C.forEach((p, k) => { const r = C[(k + 1) % 4], l = Math.hypot(r[0] - p[0], r[1] - p[1]) || 1; face(M, [[p[0], y1, p[1]], [r[0], y1, r[1]], [r[0], y0, r[1]], [p[0], y0, p[1]]], [(r[1] - p[1]) / l, 0, -(r[0] - p[0]) / l]); });
-    face(M, C.map((p) => [p[0], y0, p[1]]), [0, -1, 0]); face(M, [...C].reverse().map((p) => [p[0], y1, p[1]]), [0, 1, 0]);
-  };
+  // a road's tunnel: where its mouths are
   // (in a building that goes on above the tunnel, at a point)
   const roofed = (x, z, y) => list.some((i) => base[i] + (b.fpMin[i] || 0) < y + 1 && base[i] + b.fpH[i] > y + TOP + 0.4 && inRing(b.fpXZ, b.fpOff[i], b.fpOff[i + 1], x, z));
   halls.forEach((H, hi) => {
-    if (!H.road) return;
+    if (!H.road || H.edge) return;
     let run = 0; const was = [null, null, null], last = [null, null, null];
     const O = [H.lo, 0, H.hi], mouths = [[], [], []];
     for (let i = 0; i + 1 < H.P.length; i++) {
@@ -253,12 +287,9 @@ export function* cutHalls(g, b, base, halls, mats) {
         const u = k / n, y = H.y[i] + (H.y[i + 1] - H.y[i]) * u, nx = H.N[i][0] + (H.N[i + 1][0] - H.N[i][0]) * u, nz = H.N[i][1] + (H.N[i + 1][1] - H.N[i][1]) * u, x = a.x + (c.x - a.x) * u, z = a.z + (c.z - a.z) * u;
         O.forEach((o, e) => {
           const p = [x + nx * o, z + nz * o], is = roofed(p[0], p[1], y);
-          if (was[e] !== null && is !== was[e]) mouths[e].push({ p: is ? p : last[e], y, s: run + u * l, into: is, ux, uz });
+          if (was[e] !== null && is !== was[e]) { let i = is ? p : last[e], o2 = is ? last[e] : p; for (let j = 0; j < 6; j++) { const m = [(i[0] + o2[0]) / 2, (i[1] + o2[1]) / 2]; if (roofed(m[0], m[1], y)) i = m; else o2 = m; } mouths[e].push({ p: i, y, s: run + u * l, into: is, ux, uz }); } // (to the very face)
           was[e] = is; last[e] = p;
         });
-        if (Math.floor((run + u * l) / 5) !== Math.floor((run + (k - 1) / n * l) / 5)) for (const o of [H.lo * 0.5, H.hi * 0.5]) {
-          const p = [x + nx * o, z + nz * o]; if (roofed(p[0], p[1], y) && roofed(p[0] + ux, p[1] + uz, y) && roofed(p[0] - ux, p[1] - uz, y) && under(p[0], p[1], y, hi) > TOP) box(light, p, ux, uz, 1, 0.12, y + TOP - 0.09, y + TOP - 0.02);
-        }
       }
       run += l;
     }
@@ -269,8 +300,8 @@ export function* cutHalls(g, b, base, halls, mats) {
       const dx = B2.p[0] - A.p[0], dz = B2.p[1] - A.p[1], l = Math.hypot(dx, dz) || 1, y = Math.min(A.y, B2.y);
       if (l < (H.hi - H.lo) * 0.7 || Math.abs(dx * A.ux + dz * A.uz) > l * 0.8) continue;
       const lid = [0, 0.25, 0.5, 0.75, 1].some((u) => under(A.p[0] + dx * u, A.p[1] + dz * u, y, hi) < TOP + 1); // (another road's lanes lie there: no beam across them)
-      if (!lid) box(trim, [(A.p[0] + B2.p[0]) / 2, (A.p[1] + B2.p[1]) / 2], dx / l, dz / l, l / 2 + 0.3, 0.35, y + TOP - 0.05, Math.max(A.y, B2.y) + TOP + 0.75);
-      for (const m of [A, B2]) if (!over(m.p[0] + (m === A ? -dx : dx) / l * 0.5, m.p[1] + (m === A ? -dz : dz) / l * 0.5, m.y, hi)) box(trim, m.p, dx / l, dz / l, 0.3, 0.35, m.y - DOWN, m.y + Math.min(TOP + 0.1, under(m.p[0], m.p[1], m.y, hi)));
+      const o = A.into ? -1 : 1; let mx = -dz / l, mz = dx / l; if ((mx * A.ux + mz * A.uz) * o < 0) { mx = -mx; mz = -mz; }
+      if (!lid) T.mouths.push([hi, A.p[0], A.p[1], B2.p[0], B2.p[1], A.y + TOP, B2.y + TOP, mx, mz]);
     }
   });
   yield;
@@ -290,7 +321,7 @@ export function* cutHalls(g, b, base, halls, mats) {
     geo.setIndex(idx);
     add(geo, mats.wall);
   }
-  for (const [M, mat] of [[ceil, mats.ceil], [side, mats.side], [road, mats.road], [trim, mats.trim], [light, mats.light], [joint, mats.joint]]) {
+  for (const [M, mat] of [[ceil, mats.ceil], [side, mats.side], [trim, mats.trim], [joint, mats.joint]]) {
     if (!M.i.length) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(M.p, 3));
@@ -299,6 +330,8 @@ export function* cutHalls(g, b, base, halls, mats) {
     geo.setIndex(M.i);
     add(geo, mat);
   }
+  T.all = T.walls;
+  return T;
 }
 // the buildings' squares, kept apart until the halls were cut, joined for when they are far away (and their indices let go)
 export function letGo(g, wall) {

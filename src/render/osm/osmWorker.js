@@ -1754,7 +1754,7 @@ function offRoads(items, lines, S) {
 // an arcade, a gatehouse, a block built over a lane. → the stretches inside, each [half-width, x, z, x, z, ...]
 const DRIVEN = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'busway']);
 function roadCuts(lines, grid, outlines, S) {
-  const out = [], STEP = 2;
+  const out = [], STEP = 2; out.edge = [];
   const under = (x, z, lo = 4) => { for (const i of grid.near(x, z)) { const o = outlines[i]; if (o.lo < lo && x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && inPoly(x, z, o.P)) return true; } return false; };
   for (const L of lines) {
     if (!DRIVEN.has(L.cls) || ((L.bridge || L.rise) && out.meets)) continue;
@@ -1775,7 +1775,19 @@ function roadCuts(lines, grid, outlines, S) {
         // (a way that begins or ends at the very wall: on through it, or its front stays shut)
         const on = (p, q) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + ((p[0] - q[0]) / l) * 4, p[1] + ((p[1] - q[1]) / l) * 4]; };
         if (a < 2) run.unshift(on(run[0], run[1])); if (b + 2 >= pts.length) run.push(on(run[run.length - 1], run[run.length - 2]));
-        out.push([L.hw || 3, ...run.flat()]); }
+        out.push([L.hw || 3, ...run.flat()]); hit.fill(true, a, b + 1); }
+      a = b;
+    }
+    // (a corner or a front that only stands in one of its lanes: cut back to the kerb: out.edge)
+    const w = (L.hw || 3) - 0.6, side = pts.map(([x, z], i) => {
+      if (hit[i] || x < -30 || z < -30 || x > S + 30 || z > S + 30) return false;
+      const p = pts[Math.max(0, i - 1)], q = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / l, nz = (q[0] - p[0]) / l;
+      return [-1, -0.5, 0.5, 1].some((e) => under(x + nx * w * e, z + nz * w * e));
+    });
+    for (let a = 0; a < pts.length; a++) {
+      if (!side[a]) continue;
+      let b = a; while (side[b + 1]) b++;
+      const run = pts.slice(Math.max(0, a - 1), b + 2); if (run.length > 1) out.edge.push([L.hw || 3, ...run.flat()]);
       a = b;
     }
   }
@@ -4030,7 +4042,7 @@ self.onmessage = async (e) => {
     const water = waterMask(vt.layers.water, S);
     const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), await railsRound(vt.layers.transportation, k, EXT, (p) => (ROAD[p.class] && ROAD[p.class][1] < 2 ? ROAD[p.class][0] : null), async (dx, dy) => { const n = await fetch((await template()).replace('{z}', z).replace('{x}', (x + dx + N) % N).replace('{y}', y + dy)); return n.ok ? new VectorTile(new Pbf(new Uint8Array(await n.arrayBuffer()))).layers.transportation : null; }), cut, vt.layers.transportation_name, shell, lanesOfTile(x, y)) : null;
     if (rd) rd.areas = rd.lines.areas.map((q) => q[0]);
-    if (rd && B) { rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S); rd.meets = !!rd.cuts.meets; }
+    if (rd && B) { rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S); rd.edge = rd.cuts.edge; rd.meets = !!rd.cuts.meets; }
     const land = cut && landOf(cut, EXT / S);
     if (rd) greenery([
       [land, (p) => p.per],

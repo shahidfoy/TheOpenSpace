@@ -25,6 +25,7 @@ import { OPEN, WELL_HW } from './under/plan.js';
 import { openingOf, sameOpenings } from './deckOpening.js';
 import { surfaceFrame } from './under/surfaces.js';
 import { canopyOver, hallCeilingMaterial, sideWallMaterial, tiledFloor, tileMaterial } from './under/platform.js';
+import { Passages, place } from './passages.js';
 import { TOP, cutHalls, hall as openHall, letGo, liftFeet, moved, reached } from './hallCut.js';
 
 // THE RAILWAY, per map tile (data from railWorker.js and the rail ribbons of osmWorker roads()):
@@ -67,7 +68,6 @@ function mats() {
     concrete: std({ color: 0x9a978f, emissive: 0x262523 }),
     tunnel: std({ color: 0x7d7b76, emissive: 0x1c1b1a }),
     stair: std({ color: 0xb5b0a6, roughness: 0.7, emissive: 0x34322e }),
-    roadHall: std({ color: 0x8f8d87, emissive: 0x2c2a26, side: THREE.DoubleSide }), // (a road's tunnel through a building: concrete)
     joint: std({ color: 0x4a4844, emissive: 0x0c0c0b }), // (between two of its panels)
     light: new THREE.MeshBasicMaterial({ color: 0xfff6e0, side: THREE.DoubleSide }),
     tactile: std({ color: 0xf2c200, roughness: 0.6 }),
@@ -912,7 +912,7 @@ export class Railways {
     // Tracks side by side underground (a double track is two ways ~4 m apart) share one box: no wall on the side
     // toward the other, the floor and roof running to the midline between them (else each one's wall would cut
     // through the train on the other)
-    const tun = new Geo(), tunSteel = new Geo(), tunLight = new Geo(), tunBed = new Geo();
+    const tun = new Geo(), tunSteel = new Geo(), tunLight = new Geo(), tunWalk = new Geo(), tunSteelwork = new Geo(), tunPipe = new Geo(), tunMark = new Geo(), tunBed = new Geo();
     const TT = tracks.filter((T) => T.tunnel);
     for (const T of TT) { yield;
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -1044,6 +1044,33 @@ export class Railways {
           if (lo < -0.02) panel(-0.4 + lo, -0.4, -0.4 + lo, -0.4);
         }
       }
+      // WHAT A TUBE IS FITTED WITH: rings of concrete ribs, a ledge to walk along on the side with the lamps, cables on
+      // their brackets and a water main along the walls, a yellow distance plate now and then
+      const fine = !['mobile', 'low'].includes(this.view.app?.quality), lit = (i) => (!ol[i] ? 1 : !or[i] ? -1 : 0);
+      const leaf = (G, q, n) => { const [a, b, c] = q, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; if ((u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2] < 0) q = [q[3], q[2], q[1], q[0]]; G.quad(...q, n); };
+      for (let i = 0; i + 1 < T.P.length; i++) {
+        if (gone[i] || gone[i + 1] || inside[i] || inside[i + 1]) continue;
+        if ((i & 63) === 63) yield;
+        const a = T.P[i], b = T.P[i + 1], na = N[i], nb = N[i + 1], ya = T.y[i], yb = T.y[i + 1];
+        for (const sg of [1, -1]) {
+          const O = sg > 0 ? ol : or, W = sg > 0 ? wl : wr; if (O[i] || O[i + 1]) continue; // (no wall there)
+          // (a strip o out from the wall between two heights, and one lying flat)
+          const face = (G, o, h0, h1) => leaf(G, [at(a, na, sg * (W[i] - o), ya + h0), at(b, nb, sg * (W[i + 1] - o), yb + h0), at(b, nb, sg * (W[i + 1] - o), yb + h1), at(a, na, sg * (W[i] - o), ya + h1)], [-na[0] * sg, 0, -na[1] * sg]);
+          const flat = (G, o0, o1, h, up) => leaf(G, [at(a, na, sg * (W[i] - o0), ya + h), at(b, nb, sg * (W[i + 1] - o0), yb + h), at(b, nb, sg * (W[i + 1] - o1), yb + h), at(a, na, sg * (W[i] - o1), ya + h)], [0, up, 0]);
+          const walk = lit(i) === sg;
+          if (walk) { face(tunWalk, 0.62, -0.4, 0.7); flat(tunWalk, 0, 0.62, 0.7, 1); face(tunMark, 0.625, 0.6, 0.66); if (fine) { face(tunSteelwork, 0.05, 1.68, 1.73); flat(tunSteelwork, 0, 0.05, 1.73, 1); } }
+          if (fine) for (const h of walk ? [2.5, 2.72, 2.94] : [1.9, 2.2, 2.5, 2.8]) { face(tunSteelwork, 0.16, h, h + 0.09); flat(tunSteelwork, 0.04, 0.16, h, -1); flat(tunSteelwork, 0.04, 0.16, h + 0.09, 1); }
+          if (fine) { const h = walk ? 4.35 : 0.5; face(tunPipe, 0.26, h, h + 0.2); flat(tunPipe, 0.02, 0.26, h, -1); flat(tunPipe, 0.02, 0.26, h + 0.2, 1); }
+        }
+      }
+      for (let i = 1, s = 0; i + 1 < T.P.length; i++) { // (a rib every 6 m or so)
+        if (T.P[i].s - s < 5.5) continue; s = T.P[i].s;
+        if (gone[i] || inside[i] || inside[i - 1] || inside[i + 1]) continue;
+        const q = T.P[i], n = N[i], y = T.y[i], turn = Math.atan2(n[0], n[1]) + Math.PI / 2, L = wl[i], R = wr[i];
+        for (const sg of [1, -1]) { if ((sg > 0 ? ol : or)[i]) continue; const w = (sg > 0 ? L : R) - 0.05, walk = lit(i) === sg; tunWalk.box(q.x + n[0] * sg * w, y + (walk ? 0.7 : -0.4), q.z + n[1] * sg * w, 0.34, TUN_H + (walk ? -0.7 : 0.4), 0.14, Math.atan2(n[0], n[1]));
+          if (walk && Math.round(q.s / 6) % 8 === 0) tunMark.box(q.x + n[0] * sg * (w - 0.1), y + 1.95, q.z + n[1] * sg * (w - 0.1), 0.42, 0.3, 0.03, Math.atan2(n[0], n[1])); }
+        const m = (L - R) / 2; tunWalk.box(q.x + n[0] * m, y + TUN_H - 0.16, q.z + n[1] * m, L + R, 0.16, 0.34, turn);
+      }
       // lights along a wall (the left one, else the right; none between three tracks)
       for (let i = 0; i < T.P.length; i += 2) {
         if (inside[i] || gone[i]) continue;
@@ -1076,7 +1103,7 @@ export class Railways {
         if (hi > u) panel(u, hi, -0.5, TUN_H + 0.05);
       }
     }
-    for (const [G, m] of [[tun, MM.tunnel], [tunBed, MM.bed], [tunSteel, MM.rail], [tunLight, MM.light]]) { const o = G.mesh(m); if (o) { if (G === tun) o.userData.railSolid = true; o.userData.down = true; g.add(o); } }
+    for (const [G, m] of [[tun, MM.tunnel], [tunBed, MM.bed], [tunSteel, MM.rail], [tunLight, MM.light], [tunWalk, MM.concrete], [tunSteelwork, MM.steel], [tunPipe, MM.seat], [tunMark, MM.tactile]]) { const o = G.mesh(m); if (o) { if (G === tun) o.userData.railSolid = true; o.userData.down = true; g.add(o); } }
     // ---- the concourse over them all, and the ways in
     const cutLines = lines.filter((L) => L.own && L.riseY).map((L) => { const b = [Infinity, -Infinity, Infinity, -Infinity], p = L.pts; for (let i = 0; i < p.length; i += 2) { b[0] = Math.min(b[0], p[i] - 9); b[1] = Math.max(b[1], p[i] + 9); b[2] = Math.min(b[2], p[i + 1] - 9); b[3] = Math.max(b[3], p[i + 1] + 9); } return [L, b]; }), wetAt = new Map();
     const barred = (x, z) => { const i = Math.round(x / 2), j = Math.round(z / 2), k = i * 65536 + j; let v = wetAt.get(k); if (v === undefined) { x = i * 2; z = j * 2; wetAt.set(k, (v = !!water?.at(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, wat) || cutLines.some(([L, b]) => x > b[0] && x < b[1] && z > b[2] && z < b[3] && nearCut(L, x, z)))); } return v; };
@@ -1139,7 +1166,9 @@ export class Railways {
 
   // the streets through the tile's buildings (osmWorker roadCuts), each open to a lorry's height, kerbs and all
   roadHalls(t, gnd) {
-    return (t.data.rd?.cuts || []).map(([hw, ...p]) => { const P = dense(p, 6); return Object.assign(openHall(P, normals(P), P.map((q) => gnd(q.x, q.z) + 0.12), -hw - 0.9, hw + 0.9), { road: true }); });
+    // (edge: a front that only stood in a lane goes back as far as the kerb)
+    const of = (list, more, o) => (list || []).map(([hw, ...p]) => { const P = dense(p, 6); return Object.assign(openHall(P, normals(P), P.map((q) => gnd(q.x, q.z) + 0.12), -hw - more, hw + more), { road: true }, o); });
+    return [...of(t.data.rd?.cuts, 0.9), ...of(t.data.rd?.edge, 0.1, { edge: true })];
   }
   // the raised roads, as lines for trackHalls: a highway up on its deck goes through a building as a railway does
   raisedRoads(t, gnd) {
@@ -1259,7 +1288,9 @@ export class Railways {
       for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
       const MM = mats();
       if (b && F) yield* liftFeet(g, b, t.base, (x, z) => (F.d(x, z) < 0.6 ? F.y(x, z) + CEIL : null), L.wallMat);
-      if (b) yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: (this.ceilMat ||= hallCeilingMaterial()), side: (this.sideMat ||= sideWallMaterial(L.U)), road: MM.roadHall, trim: MM.concrete, light: MM.light, joint: MM.joint });
+      const T = b && (yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: (this.ceilMat ||= hallCeilingMaterial()), side: (this.sideMat ||= sideWallMaterial(L.U)), trim: MM.concrete, joint: MM.joint }));
+      // (the streets' tunnels lined and fitted out as Shibuya's are, in the signs of the country they are in)
+      if (T?.walls.length) { yield; const G = new Passages(T, L.plateau.mats, this.view.app?.quality, place(t.data.region)); for (const o of [...G.group.children]) { gpuOnly(o.geometry); g.add(o); if (o.name !== 'passage-lining' && (o.userData.reach = true)) (this.small ||= []).push([o, g]); } }
       letGo(g, L.wallMat);
       if (t.facade) t.facade.at = null;
       // what stood on a roof that was opened, or in the way on the ground (items: type, x, z, turn, scale, seed; on a
@@ -1272,6 +1303,7 @@ export class Railways {
           const up = I[i] === 16 || I[i] === 17 || I[i] === 35, x = I[i + 1], z = I[i + 2];
           if (halls.some((H) => x > H.b[0] - 1 && x < H.b[1] + 1 && z > H.b[2] - 1 && z < H.b[3] + 1)) {
             const y = up ? (t.base?.[I[i + 5]] ?? 0) + I[i + 4] : L.ground(t.x, t.y, x / S, z / S) + 1, h = this.hallIn(t, x, z, y);
+            if (up && b?.gone?.has(I[i + 5])) continue;
             if (h != null && y < h) continue;
           }
           for (let k = 0; k < 6; k++) out.push(I[i + k]);
@@ -1470,7 +1502,7 @@ export class Railways {
       this.smallT = 0.4;
       const far = this.view.app?.quality === 'mobile' ? 90 : 160, p = new THREE.Vector3();
       this.small = this.small.filter(([o, g]) => g.parent);
-      for (const [o, g] of this.small) { o.getWorldPosition(p); o.visible = !g.userData.adrift && Math.hypot(p.x - camPos.x, p.z - camPos.z) < far; }
+      for (const [o, g] of this.small) { const s = o.userData.reach && o.geometry.boundingSphere; if (s) { o.localToWorld(p.copy(s.center)); o.visible = Math.hypot(p.x - camPos.x, p.z - camPos.z) - s.radius < far; continue; } o.getWorldPosition(p); o.visible = !g.userData.adrift && Math.hypot(p.x - camPos.x, p.z - camPos.z) < far; }
     }
     if ((this.cellT = (this.cellT || 0) - dt) <= 0 && this.cells?.length) {
       this.cellT = 0.25;

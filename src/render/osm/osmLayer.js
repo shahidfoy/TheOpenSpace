@@ -1,7 +1,7 @@
 import { signFrame } from './signLight.js';
 import * as THREE from 'three';
 import { ownNames } from './stretchNames.js';
-import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, glowMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
+import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
@@ -546,7 +546,6 @@ export class OsmLayer {
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.railCuts.update(camPos);
     this.roadTunnels.update(camPos, this.view.walk.active ? this.view.walk.pos : this.view.drive.active ? this.view.drive.car.pos : null);
-    if (this.tubeLamps) this.tubeLamps.emissiveIntensity = 1.5;
     this.cuts.update();
     this.landmarks.update(dt, info.lat, info.lon, night, info.hour);
     this.plateau.update(dt, info.lat, info.lon, info.hour);
@@ -1101,9 +1100,6 @@ export class OsmLayer {
     const r = this.nearestRoad(p.x, p.z, 14, 2.4, false, (q) => q.cls !== 'motorway');
     return !!r && Math.abs(this.roadHeightAt(r) - 0.3 - p.y) < 1.5;
   }
-
-  // (the lamps down in the road tunnels burn day and night)
-  tunnelLamps() { return (this.tubeLamps ||= glowMaterial(this.U, this.ramp)); }
 
   // every loaded drivable road (for route finding)
   roads(minHw = 2.4) {
@@ -2375,6 +2371,7 @@ export class OsmLayer {
         let lo = Infinity, hi = -Infinity;
         for (let j = 0; j < n; j++) { const g = this.ground(t.x, t.y, b.samples[o + 1 + j * 2], b.samples[o + 2 + j * 2]); lo = Math.min(lo, g); hi = Math.max(hi, g); }
         base[i] = lo; rise[i] = Math.min(hi - lo, 12);
+        if (b.gone?.has(i)) continue; // (it stood in the road: hallCut.js)
         if (!(b.fpMin[i] > 0)) { const l0 = b.lift ? b.lift[i] : 0; lift[i] = Math.max(0, rise[i] + 3.3 - (b.fpH[i] - l0)); }
         else continue;
         if (under) { const v = under(b, i, lo + b.fpH[i] - (b.lift ? b.lift[i] : 0) + lift[i]); if (v && b.fpH[i] - (b.lift ? b.lift[i] : 0) + lift[i] + v > 2) lift[i] += v; }

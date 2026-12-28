@@ -180,7 +180,7 @@ export class FacadeKit {
       const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
       const u = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / L2));
       const d = Math.hypot(ax + dx * u - cx, az + dz * u - cz);
-      if (d < NEAR) near.push([d, o]);
+      if (d < NEAR && !t.data.b.gone?.has(W[o + 11])) near.push([d, o]);
     }
     near.sort((a, b) => a[0] - b[0]);
     let hid = -Infinity; // how high the building next door stands against the wall in hand: nothing goes on it below that
