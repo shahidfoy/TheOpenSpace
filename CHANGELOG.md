@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Four real arcades in Shibuya to walk into: GiGO Shibuya, Taito Station Shibuya, GiGO Shibuya Miyamasuzaka and Adores Shibuya, each at
+  its real address, with a shopfront and a room built after photographs of the real one. They are on the map and in the GPS list.
+- Cabinets you can play in all of them, full screen: Notable Fishing Terrains, ChickenSandy and Little Alchemy 2 in the middle,
+  six long-running favourites along the walls, and Random Play for a different game every time. The games come from tamamogram.com.
+
 ## [0.42.0] - 2026-12-27
 
 ### Added

@@ -76,6 +76,10 @@ Eden is the hub you walk around between expeditions (press **E** to use things, 
 
 Shibuya: Temporal Breach, alone or in a crew of up to four, from the start menu or the mission table on Eden's bridge. How to play, host and add missions: [docs/EXTRACTION_MISSIONS.md](docs/EXTRACTION_MISSIONS.md).
 
+## Shibuya's arcades
+
+Four real game centres stand at their real addresses (`src/data/arcades.js`): GiGO Shibuya, Taito Station Shibuya, GiGO Shibuya Miyamasuzaka and Adores Shibuya. Walk up to one (the gamepad pins on the map, or the top of the GPS list) and press **E** to go in, and **E** again at a cabinet to play. The games run on Tamamo's player, `https://tamamogram.com/play/<slug>`, full screen, with a small tab at the left edge to leave by; Random Play opens `https://tamamogram.com/play`. The fronts and rooms follow photographs of the real shops, with signs drawn for this project (`src/render/arcade/`). To put another game in a cabinet, add it to `REGULARS`. The player has no address that shows a game alone, so its header and side panel are kept outside the screen by measured sizes (`PAGE` in `src/ui/arcadePlay.js`): change those if that page is laid out anew.
+
 ## Live weather
 
 Earth's clouds are real: after boot the game downloads the latest global true-colour mosaics from NASA GIBS (VIIRS on Suomi-NPP and NOAA-20, no API key, CORS-enabled), lays today's passes over yesterday's full map with feathered seams, and extracts cloud cover by comparing against the cloud-free Earth map (so deserts and ice caps aren't read as cloud). Each region shows its latest satellite pass, typically under 24 hours old; it refreshes every 30 minutes and falls back to a static cloud map offline. The same map drives the globe in orbit/map views and, during Earth flight, a cloud deck at ~2.2 km where real cover is filled in with fractal detail. Code: `src/render/weather.js`.

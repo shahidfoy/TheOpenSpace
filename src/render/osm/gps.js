@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ARCADES } from '../../data/arcades.js';
 
 // THE GPS: a route along the real streets to wherever a job (or you) wants to go.
 //
@@ -113,6 +114,12 @@ export class Gps {
       }
     }
     return out.sort((a, b) => a.d - b.d);
+  }
+
+  // the game centres you can go into (data/arcades.js), nearest first: to their doors
+  arcades(x, z, r = 2500) {
+    const g = this.osm.plateau?.zones?.find((q) => q.Z.id === 'shibuya' && q.state === 'ready' && q.group)?.group.position; if (!g) return [];
+    return ARCADES.map((A) => { const ax = A.x + Math.sin(A.yaw) * 2 + g.x, az = A.z + Math.cos(A.yaw) * 2 + g.z; return { name: A.name, cls: 'arcade · go in and play', x: ax, z: az, d: Math.hypot(ax - x, az - z) }; }).filter((q) => q.d < r).sort((a, b) => a.d - b.d);
   }
 
   // ---------------- the road graph

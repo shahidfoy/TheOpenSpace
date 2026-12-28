@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { NEON_MAX, NEON_U } from './shading/neon.js';
 import { blockColours } from './signs.js';
 import { LIGHTS_109 } from './tower109.js';
+import { arcadeLights } from '../arcade/front.js';
 
 // THE LIGHTS NEAR YOU AFTER DARK, for shading/neon.js (the street) and the character light (chars/charLight.js): a short
 // list, each { x, y, z (scene), color, k (strength), r (reach, m) }. They come from what really stands there: the lit
@@ -63,7 +64,7 @@ export class NightLights {
     if (M?.shops?.length) L.push(...shopLights(M.shops, (x, s, seed) => { const b = blockColours(x, s); return seed < 0.65 ? b[0] : b[2]; }));
     for (const [x, y, s] of M?.lights || []) L.push({ x, y: y + 4.4, z: s, color: new THREE.Color(LAMP), k: 0.42, r: 10 });
     if (z.hero?.lights) L.push(...z.hero.lights); // (what the dressed streets' own pieces give: heroStretch.js)
-    if (z.Z.id === 'shibuya') L.push(...LIGHTS_109);
+    if (z.Z.id === 'shibuya') L.push(...LIGHTS_109, ...arcadeLights((x, s) => this.view.osm.plateau.field(z, x, s)));
     z.neonOf = z.signs;
     return (z.neon = L);
   }

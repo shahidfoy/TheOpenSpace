@@ -1710,3 +1710,26 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
   body.street #ui *, body.street #ui *::before { animation-duration: 0.1s !important; animation-delay: 0s !important; transition-duration: 0.1s !important; }
   body.street .ar-n b { animation: none; }
 }
+
+/* ARCADES (render/arcade): the dark between the street and the room, and a cabinet's game over the screen (ui/arcadePlay.js) */
+.arc-dark { position: fixed; inset: 0; z-index: 4; background: #0b0913; opacity: 0; pointer-events: none; transition: opacity 0.22s; }
+.arc-dark.on { opacity: 1; }
+.arc-play { position: fixed; inset: 0; z-index: 90; overflow: hidden; background: #0b0913; color: var(--text); touch-action: auto; animation: arc-on 0.2s ease-out; }
+@keyframes arc-on { from { opacity: 0; } }
+.arc-play main { position: absolute; inset: 0; overflow: hidden; }
+.arc-play main p { position: absolute; inset: 0; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px; text-align: center; font-size: 14px; color: #a9b3bf; }
+.arc-play main p b { font: 700 26px var(--display); color: #fff; }
+.arc-play iframe { position: absolute; max-width: none; border: 0; opacity: 0; }
+.arc-play main.in iframe { opacity: 1; }
+.arc-play main.in p { display: none; }
+.arc-play nav { position: absolute; left: 0; top: 50%; display: flex; align-items: stretch; padding-left: env(safe-area-inset-left); background: #14101f; border: 1px solid var(--line-2); border-left: 0; border-radius: 0 6px 6px 0; transform: translateY(-50%); opacity: 0.5; transition: opacity 0.15s; }
+.arc-play nav:is(.open, :hover, :focus-within) { opacity: 1; }
+.arc-play nav div { display: none; flex-direction: column; gap: 6px; padding: 8px 8px 8px 0; }
+.arc-play nav.open div { display: flex; }
+.arc-play nav :is(button, a) { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; font: 700 13px var(--ui); color: var(--text); text-decoration: none; background: rgba(255, 255, 255, 0.09); border: 1px solid var(--line-2); border-radius: 4px; cursor: pointer; }
+.arc-play nav .arc-out { color: #0a0e14; background: #fff; }
+.arc-play nav .arc-tab { width: 26px; min-height: 56px; padding: 0; background: none; border: 0; }
+.arc-play nav.open .arc-tab { width: 34px; }
+.arc-play nav svg { width: 16px; height: 16px; }
+.arc-play nav :is(button, a):focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .arc-play { animation: none; } }
