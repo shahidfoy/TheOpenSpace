@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-28
+
+### Changed
+
+- Shibuya: every street that runs through or under a building is now a proper tunnel with straight walls and a level ceiling, in place of the torn, hanging edges. They have tiled walls with colour bands, kerbs, lamps, pipes, hose cabinets, green way-out lights, striped corner posts and a height limit sign over each way in, and they are lit at night.
+- Shibuya: streets and railway tracks come first. A building that stood in the way is opened over them, has its front cut back, or is gone if it stood wholly in the road.
+
+### Fixed
+
+- Shibuya: towers with holes in them, missing floors and stray walls standing across the tracks. Large buildings at the edge of a map square were being squashed flat; they have their real shape again.
+
 ## [0.49.1] - 2026-12-28
 
 ### Fixed
@@ -1518,7 +1529,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.50.0...HEAD
+[0.50.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.1...v0.50.0
 [0.49.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.0...v0.49.1
 [0.49.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.1...v0.49.0
 [0.48.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.0...v0.48.1
