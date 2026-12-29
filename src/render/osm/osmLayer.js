@@ -1,7 +1,7 @@
 import { signFrame } from './signLight.js';
 import * as THREE from 'three';
 import { ownNames } from './stretchNames.js';
-import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, glowMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
+import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
@@ -546,7 +546,6 @@ export class OsmLayer {
     if (this.view.app?.renderer) updateCarEnv(this.view.app.renderer, this.U, performance.now() / 1000); // what car paint and glass reflect
     this.railCuts.update(camPos);
     this.roadTunnels.update(camPos, this.view.walk.active ? this.view.walk.pos : this.view.drive.active ? this.view.drive.car.pos : null);
-    if (this.tubeLamps) this.tubeLamps.emissiveIntensity = 1.5;
     this.cuts.update();
     this.landmarks.update(dt, info.lat, info.lon, night, info.hour);
     this.plateau.update(dt, info.lat, info.lon, info.hour);
@@ -837,7 +836,7 @@ export class OsmLayer {
         const ax = P[a], ay = P[a + 1], az = P[a + 2], bx = P[b], by = P[b + 1], bz = P[b + 2], cx = P[c], cy = P[c + 1], cz = P[c + 2];
         const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
         const ny = uz * vx - ux * vz, nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
-        if (ny * ny < 0.09 * (nx * nx + ny * ny + nz * nz) || ny === 0) continue; // walls and steep faces aren't stood on
+        if (ny * ny < (bid ? 0.01 : 0.09) * (nx * nx + ny * ny + nz * nz) || ny === 0) continue; // walls and steep faces aren't stood on (a mansard's steepest sides are: left out, they were holes in the roof you fell through)
         tri[n * 3] = a; tri[n * 3 + 1] = b; tri[n * 3 + 2] = c; // (where its corners are in the points: a roof's, or a street's)
         own[n] = bid ? bid[I[k]] : -1;
         const i0 = Math.floor(Math.min(ax, bx, cx) / C), i1 = Math.floor(Math.max(ax, bx, cx) / C);
@@ -1101,9 +1100,6 @@ export class OsmLayer {
     const r = this.nearestRoad(p.x, p.z, 14, 2.4, false, (q) => q.cls !== 'motorway');
     return !!r && Math.abs(this.roadHeightAt(r) - 0.3 - p.y) < 1.5;
   }
-
-  // (the lamps down in the road tunnels burn day and night)
-  tunnelLamps() { return (this.tubeLamps ||= glowMaterial(this.U, this.ramp)); }
 
   // every loaded drivable road (for route finding)
   roads(minHw = 2.4) {
@@ -2375,6 +2371,7 @@ export class OsmLayer {
         let lo = Infinity, hi = -Infinity;
         for (let j = 0; j < n; j++) { const g = this.ground(t.x, t.y, b.samples[o + 1 + j * 2], b.samples[o + 2 + j * 2]); lo = Math.min(lo, g); hi = Math.max(hi, g); }
         base[i] = lo; rise[i] = Math.min(hi - lo, 12);
+        if (b.gone?.has(i)) continue; // (it stood in the road: hallCut.js)
         if (!(b.fpMin[i] > 0)) { const l0 = b.lift ? b.lift[i] : 0; lift[i] = Math.max(0, rise[i] + 3.3 - (b.fpH[i] - l0)); }
         else continue;
         if (under) { const v = under(b, i, lo + b.fpH[i] - (b.lift ? b.lift[i] : 0) + lift[i]); if (v && b.fpH[i] - (b.lift ? b.lift[i] : 0) + lift[i] + v > 2) lift[i] += v; }
@@ -2605,7 +2602,7 @@ export class OsmLayer {
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)
-      kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (x, z) => { const la = latOfRow(t.y + z / S), lo = lonOfCol(t.x + x / S); return this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo) || this.cuts.kerbed(la, lo); } : null } : null;
+      kit = rd.kit ? { cells: kitCells(rd.kit, pos, S), drop: tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (x, z) => { const la = latOfRow(t.y + z / S), lo = lonOfCol(t.x + x / S); return this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo) || this.cuts.kerbed(la, lo); } : null } : null;
     }
     yield;
     // (what stood here goes once the new one is all on the GPU: uploads.js)

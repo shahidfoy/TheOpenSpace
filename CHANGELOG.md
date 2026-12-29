@@ -11,6 +11,44 @@ All notable changes to this project are documented here. The format follows
 - Create your own character, from the start menu or the wardrobe on Eden: male or female, body sizes, skin, eyes (two different ones if you like), 21 hairstyles in any colour, tops, bottoms, coats and shoes to mix as you please, and over 80 hats, ears, masks, glasses, bags, robot parts, wings and more, most of them in your own colours. Turn them round and watch them run while you choose. There are ready-made looks to start from, a random button, undo and redo, and codes to share a character with others.
 - Save up to ten of them. They are in your wardrobe, can be any class, go wherever you go, and are seen by your crew in missions.
 
+## [0.52.0] - 2026-12-29
+
+### Changed
+
+- Roofs all over the world are made of what they are made of there: smoked grey tiles, shingles and sheet metal in Japan, zinc and slate in Paris, clay tiles in Italy, slate and tile in London, shingles, felt and gravel in New York, flat plaster terraces in Marrakech. Tiles, seams and joints are drawn to size, with weathering and moss, and the bright red and navy roofs are gone.
+- Low walls round flat roofs can be seen from the roof too: they have a top and an inner side.
+- Climbing over an edge depends on the edge: a hand on it and a quick vault where it is low, a pull-up where it is high, and a drop down behind it where the roof lies lower.
+
+### Fixed
+
+- You no longer get stuck climbing over the edge of a roof again and again, and you stand on steep roofs instead of falling through them.
+
+## [0.51.1] - 2026-12-29
+
+### Fixed
+
+- One kerb on each side of a street again: narrowed old streets had a second row of kerb stones here and there, and a strip of low ground between the pavement and the houses. The pavement now goes on to the walls.
+
+## [0.51.0] - 2026-12-28
+
+### Changed
+
+- Tunnels all over the world have the look of Shibuya's: tiled walls with colour bands, kerbs, lamps, pipes, hose cabinets, way-out lights, and a striped beam with the height limit over each way in, in the signs and units of the country. That goes for streets through buildings and for the long road tunnels under the ground.
+- Subway tunnels have concrete ribs, a ledge to walk along, cables on their brackets, a water main and distance plates.
+- Streets come first everywhere: a building that stands in a road is gone, along with what stood on it.
+- Old, narrow streets fit between their houses: the road is as wide as the gap allows and runs down its middle, so shop fronts keep their windows. Only what still sticks out into a lane is cut back.
+
+## [0.50.0] - 2026-12-28
+
+### Changed
+
+- Shibuya: every street that runs through or under a building is now a proper tunnel with straight walls and a level ceiling, in place of the torn, hanging edges. They have tiled walls with colour bands, kerbs, lamps, pipes, hose cabinets, green way-out lights, striped corner posts and a height limit sign over each way in, and they are lit at night.
+- Shibuya: streets and railway tracks come first. A building that stood in the way is opened over them, has its front cut back, or is gone if it stood wholly in the road.
+
+### Fixed
+
+- Shibuya: towers with holes in them, missing floors and stray walls standing across the tracks. Large buildings at the edge of a map square were being squashed flat; they have their real shape again.
+
 ## [0.49.1] - 2026-12-28
 
 ### Fixed
@@ -1523,7 +1561,11 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...HEAD
+[0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0
+[0.51.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...v0.51.1
+[0.51.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.50.0...v0.51.0
+[0.50.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.1...v0.50.0
 [0.49.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.0...v0.49.1
 [0.49.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.1...v0.49.0
 [0.48.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.48.0...v0.48.1

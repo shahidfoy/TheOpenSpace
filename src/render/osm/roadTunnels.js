@@ -3,6 +3,7 @@ import { Bin } from './overRoad.js';
 import { DEEP, ROOM, BESIDE, descent, lower } from './tunnelPlan.js';
 import { gpuOnly } from '../lean.js';
 import { liftFeet } from './hallCut.js';
+import { Passages, place } from './passages.js';
 
 // THE ROAD TUNNELS, built where tunnelPlan.js found them: the open cut between its walls, the headwall where the roof
 // begins, the tube with its lamps, and the road right through. Also what they are to whoever is down there: where feet and
@@ -121,7 +122,7 @@ export class RoadTunnels {
       const nr = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, f = k ? -1 : 1; return [(-(b.z - a.z) / l) * f, ((b.x - a.x) / l) * f]; });
       for (let i = 0; i + 1 < P.length; i++) { const p = P[i], q = P[i + 1], [a, b] = [nr[i], nr[i + 1]], g = [ground(p.x, p.z), ground(q.x, q.z)]; openings.push({ q: [[p.x + a[0] * p.hi, p.z + a[1] * p.hi], [q.x + b[0] * q.hi, q.z + b[1] * q.hi], [q.x - b[0] * q.lo, q.z - b[1] * q.lo], [p.x - a[0] * p.lo, p.z - a[1] * p.lo]], lo: Math.min(...g) - 2, hi: Math.max(...g) + 1.2 }); }
     }
-    const T = { openings, street, ground, S, ways, grid: new Map(), guards: [], edges: [], cuts: [], inner: [], roads: [] };
+    const T = { openings, street, ground, S, ways, grid: new Map(), guards: [], edges: [], cuts: [], inner: [], lining: [], roads: [] };
     ways.forEach((w, wi) => { for (let i = 0; i + 1 < w.run.length; i++) { const P = w.pts, m = Math.max(w.hi[i], w.lo[i], w.hi[i + 1], w.lo[i + 1]) + 8; for (let a = Math.floor((Math.min(P[i * 2], P[i * 2 + 2]) - m) / CELL); a <= (Math.max(P[i * 2], P[i * 2 + 2]) + m) / CELL; a++) for (let b = Math.floor((Math.min(P[i * 2 + 1], P[i * 2 + 3]) - m) / CELL); b <= (Math.max(P[i * 2 + 1], P[i * 2 + 3]) + m) / CELL; b++) { const k = a * 65536 + b, l = T.grid.get(k); if (l) l.push(wi, i); else T.grid.set(k, [wi, i]); } } });
     return T;
   }
@@ -130,7 +131,8 @@ export class RoadTunnels {
   *build(t, T, rd, S, g, base) {
     if (!T) return null;
     const { ways, ground, street } = T, D = rd.tunnels;
-    const out = { B: new Bin(), G: new Bin(), R: ribbon() }, deep = { B: new Bin(), G: new Bin(), R: ribbon() };
+    // (P: what passages.js lines them with, the same as a street's way through a building; all: every stretch of side wall there is)
+    const set = () => ({ B: new Bin(), R: ribbon(), P: ways.map(() => ({ regions, walls: [], ceil: [], mouths: [], all })) }), regions = ways.map(() => ({ kind: 'road', clear: CEIL })), all = [], out = set(), deep = set();
     for (let wi = 0; wi < ways.length; wi++) {
       const w = ways[wi], P = w.pts, n = w.run.length; if (n < 2) continue;
       const nx = [], nz = [];
@@ -163,19 +165,17 @@ export class RoadTunnels {
             B.leaf(at(q, e(q) + W, gq - 0.5), at(r, e(r) + W, gr - 0.5), at(r, e(r) + W, tr), at(q, e(q) + W, tq), C.wall);
             if (gq - q.y > 0.25) T.guards.push([...at(q, e(q), 0), ...at(r, e(r), 0), sd * q.nx, sd * q.nz, Math.min(q.y, r.y) - 0.5, Math.max(tq, tr)]);
           } else {
-            const Y = [-0.4, 0.95, 1.2, 2.7, CEIL], K = [C.tile, C.band, C.tile, C.dim];
-            for (let k = 0; k < 4; k++) B.leaf(at(q, e(q), q.y + Y[k]), at(r, e(r), r.y + Y[k]), at(r, e(r), r.y + Y[k + 1]), at(q, e(q), q.y + Y[k + 1]), K[k]);
+            { const [a, b] = sd > 0 ? [r, q] : [q, r], f = (v) => (sd > 0 ? -v.s : v.s), W = [wi, ...xz(at(a, e(a), 0)), ...xz(at(b, e(b), 0)), a.y - 0.4, b.y - 0.4, a.y + CEIL - low, b.y + CEIL - low, a.y, b.y, f(a), 0, 0]; L.P[wi].walls.push(W); all.push(W); }
             B.leaf(at(q, e(q), q.y + 0.18), at(r, e(r), r.y + 0.18), at(r, e(r) - sd * 0.35, r.y + 0.18), at(q, e(q) - sd * 0.35, q.y + 0.18), C.kerb);
             B.leaf(at(q, e(q) - sd * 0.35, q.y - 0.1), at(r, e(r) - sd * 0.35, r.y - 0.1), at(r, e(r) - sd * 0.35, r.y + 0.18), at(q, e(q) - sd * 0.35, q.y + 0.18), C.kerb);
             T.guards.push([...at(q, e(q), 0), ...at(r, e(r), 0), sd * q.nx, sd * q.nz, Math.min(q.y, r.y) - 0.5, Math.max(q.y, r.y) + CEIL]);
-            const o = (v) => e(v) - sd * 0.9, M = (u) => { const v = {}; for (const k in q) v[k] = q[k] + (r[k] - q[k]) * u; return v; }, a = M(0.12), b = M(0.72), h = CEIL - 0.06 - low;
-            L.G.leaf(at(a, o(a) - 0.16, a.y + h), at(b, o(b) - 0.16, b.y + h), at(b, o(b) + 0.16, b.y + h), at(a, o(a) + 0.16, a.y + h), C.light);
           }
         }
-        if (!op) B.leaf(at(q, -q.lo, q.y + CEIL - low), at(r, -r.lo, r.y + CEIL - low), at(r, r.hi, r.y + CEIL - low), at(q, q.hi, q.y + CEIL - low), C.dark);
+        if (!op) { const c = (v, o) => at(v, o, v.y + CEIL - low), a = c(q, -q.lo), b = c(r, -r.lo), d = c(r, r.hi), f = c(q, q.hi); L.P[wi].ceil.push([wi, ...a, ...b, ...d, 0, 0], [wi, ...a, ...d, ...f, 0, 0]); }
       }
       // (at the tile's edge: the other half can be a hand narrower or wider)
       for (const k of [0, 1]) if (w.ends[k].edge && !isOpen(k ? w.total : 0)) { const q = X[k ? X.length - 1 : 0]; for (const sd of [1, -1]) { const e = sd > 0 ? q.hi : -q.lo; deep.B.leaf(at(q, e, q.y - 0.4), at(q, e + sd * 0.4, q.y - 0.4), at(q, e + sd * 0.4, q.y + CEIL), at(q, e, q.y + CEIL), C.tile); } }
+      for (const k of [0, 1]) if (w.ends[k].edge) { const q = X[k ? X.length - 1 : 0]; for (const o of [q.hi, -q.lo]) { const p = xz(at(q, o, 0)); all.push([wi, ...p, ...p]); } } // (it goes on next door)
       // (and a wall there for as long as nothing goes on from it next door: update)
       for (const k of [0, 1]) if (w.ends[k].edge) {
         const q = X[k ? X.length - 1 : 0], B = new Bin(), f = k ? 1 : -1, l = at(q, -q.lo, 0), h = at(q, q.hi, 0);
@@ -189,7 +189,8 @@ export class RoadTunnels {
         if (e.R && j >= 0) {
           const q = X[j], f = k ? 1 : -1, tx = q.nz * f, tz = -q.nx * f, y = q.y + CEIL, W = [-q.lo - 0.75, q.hi + 0.75], gT = Math.max(ground(...xz(at(q, W[0], 0))), ground(...xz(at(q, W[1], 0))), ground(q.x, q.z)) + 1.05, top = Math.max(gT, y + 0.9);
           const box = (o0, o1, a0, a1, lo, hi, col) => { const c = [[o0, a0], [o1, a0], [o1, a1], [o0, a1]].map(([o, a]) => [q.x + q.nx * o + tx * a, q.z + q.nz * o + tz * a]); let A = 0; c.forEach((v, i) => { const m = c[(i + 1) % 4]; A += v[0] * m[1] - m[0] * v[1]; }); if (A > 0) c.reverse(); out.B.prism(c, lo, hi, col); };
-          box(W[0], W[1], -0.8, 0.12, y, top, C.pale); box(W[0] - 0.1, W[1] + 0.1, -0.95, 0.27, top, top + 0.22, C.cap); box(W[0] + 0.7, W[1] - 0.7, 0.12, 0.2, y + 0.12, y + 0.36, C.amber);
+          box(W[0], W[1], -0.8, 0.12, y, top, C.pale); box(W[0] - 0.1, W[1] + 0.1, -0.95, 0.27, top, top + 0.22, C.cap);
+          { const a = at(q, -q.lo, 0), b = at(q, q.hi, 0), o = [q.nz * f, -q.nx * f]; out.P[wi].mouths.push([wi, a[0] + o[0] * 0.12, a[2] + o[1] * 0.12, b[0] + o[0] * 0.12, b[2] + o[1] * 0.12, y, y, ...o]); }
         } else if (e.shut) {
           const q = X[k ? X.length - 1 : 0]; deep.B.leaf(at(q, -q.lo, q.y - 0.3), at(q, q.hi, q.y - 0.3), at(q, q.hi, q.y + CEIL), at(q, -q.lo, q.y + CEIL), C.dark);
           T.guards.push([...at(q, -q.lo, 0), ...at(q, q.hi, 0), q.nz * (k ? 1 : -1), -q.nx * (k ? 1 : -1), q.y - 0.5, q.y + CEIL]);
@@ -219,7 +220,9 @@ export class RoadTunnels {
     const near = t.data.b && base ? this.shallow(T) : null;
     if (near?.some) yield* liftFeet(g, t.data.b, base, (x, z) => { let c = null; if (near.at(x, z)) for (const q of this.list(T, x, z, 0.8)) if (!q.open) c = Math.max(c ?? -Infinity, q.y + CEIL + 0.1); return c; }, L.wallMat, near.near);
     for (const [set, inner] of [[out, false], [deep, true]]) {
-      for (const [bin, mat] of [[set.B, L.landmarks.plain], [set.G, L.tunnelLamps()]]) if (bin.p.length) { const m = new THREE.Mesh(bin.geometry(), mat); m.castShadow = bin === set.B; m.receiveShadow = true; m.name = 'road-tunnel'; gpuOnly(m.geometry); g.add(m); if (inner) T.inner.push(m); }
+      for (const [bin, mat] of [[set.B, L.landmarks.plain]]) if (bin.p.length) { const m = new THREE.Mesh(bin.geometry(), mat); m.castShadow = bin === set.B; m.receiveShadow = true; m.name = 'road-tunnel'; gpuOnly(m.geometry); g.add(m); if (inner) T.inner.push(m); }
+      // (each road's by itself: drawn only from near it, see update)
+      for (const P of set.P) if (P.walls.length || P.mouths.length) { yield; const G = new Passages(P, L.plateau.mats, L.view.app?.quality, place(t.data.region)); for (const m of [...G.group.children]) { gpuOnly(m.geometry); m.visible = false; g.add(m); T.lining.push([m, inner]); } }
       const geo = set.R.geometry(); if (geo) { const m = new THREE.Mesh(geo, L.roadMat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'road-tunnel-road'; gpuOnly(geo); g.add(m); if (inner) T.inner.push(m); }
     }
     for (const m of T.inner) m.visible = false;
@@ -309,10 +312,11 @@ export class RoadTunnels {
     this.inside = !!(you && this.below(you.x, you.z, you.y, 1));
     this.meet();
     for (const t of this.layer.tiles.values()) {
-      if (!t.tun?.inner.length || !t.mesh) continue;
+      if (!t.mesh || !(t.tun?.inner.length || t.tun?.lining.length)) continue;
       const p = t.mesh.position, c = Math.cos(t.mesh.rotation.y), s = Math.sin(t.mesh.rotation.y), x = (cam.x - p.x) * c - (cam.z - p.z) * s, z = (cam.x - p.x) * s + (cam.z - p.z) * c;
       const far = this.inside ? 700 : 150, see = t.tun.ways.some((w) => { for (let i = 0; i < w.run.length; i += 4) if (Math.abs(w.pts[i * 2] - x) < far && Math.abs(w.pts[i * 2 + 1] - z) < far) return true; return false; });
       for (const m of t.tun.inner) m.visible = see;
+      for (const [m, inner] of t.tun.lining) { const { center: o, radius: r } = m.geometry.boundingSphere; m.visible = Math.hypot(o.x - x, o.z - z) - r < (this.inside ? 700 : inner ? 150 : m.name === 'passage-fittings' ? 160 : 450); }
     }
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { audio } from '../../audio/audio.js';
 import { swimPose } from './swimPose.js';
+import { ledgePose } from './ledgePose.js';
 
 // Third-person parkour controller for the VRM characters: run / sprint, jump + one air jump, wall-run along the
 // glowing "run" panels, climb anything (the glowing "climb" panels freely, any other tall wall on stamina), leap up
@@ -41,7 +42,7 @@ export class Parkour {
   }
 
   spawn(p, yaw) {
-    this.pos.copy(p); this.vel.set(0, 0, 0); this.yaw = yaw; this.state = 'air'; this.mantle = null;
+    this.pos.copy(p); this.vel.set(0, 0, 0); this.yaw = yaw; this.state = 'air'; this.mantle = null; this.ch.overlay = null;
   }
 
   // I: sampled input; ctx: { boxes, camYaw, killY, spawn: { pos, yaw } }
@@ -95,6 +96,8 @@ export class Parkour {
       else if (free && this.stamina <= 0) { this.stamina = 0; v.copy(n).multiplyScalar(1.5); this.leaveWall('air'); }
       else if (I.move.y > 0.1 && this.pos.y + this.H * 0.55 > b.max.y && this.tryMantle(b, n)) return;
       else if (I.move.y < -0.1 && this.grounded) this.leaveWall('ground');
+      // (nowhere to stand up there: hang on below the edge. You climbed out over it into the air, fell and began again)
+      else if (this.pos.y + this.H * 0.45 > b.max.y) { v.y = Math.min(v.y, 0); this.leapT = 0; }
     } else if (st === 'wallrun') {
       const n = this.wall.n;
       _t.crossVectors(UP, n);
@@ -132,7 +135,7 @@ export class Parkour {
       else if (hs > 0.4 && wish.lengthSq() > 0.01) this.yaw += angDiff(this.yaw, Math.atan2(v.x, v.z)) * (1 - Math.exp(-(this.grounded ? 12 : 5) * dt));
       // wall kick: in the air, pushing into any wall, jump kicks you off it (two close walls make a chimney)
       const K = this.wall;
-      const kick = jumpEdge && !this.grounded && this.coyote <= 0 && K && K.box !== this.kickWall && -wish.dot(K.n) > 0.2;
+      const kick = jumpEdge && !K?.inner && !this.grounded && this.coyote <= 0 && K && K.box !== this.kickWall && -wish.dot(K.n) > 0.2;
       if (kick) {
         _t.crossVectors(UP, K.n);
         const along = v.dot(_t);
@@ -157,7 +160,7 @@ export class Parkour {
         const along = Math.abs(v.dot(_t));
         const tall = w.box.max.y - this.pos.y > this.H * 1.25;
         this.wallPush = this.grounded && into > 0.7 && w.box.kind === 'solid' ? this.wallPush + dt : 0;
-        const freeClimb = w.box.kind === 'solid' && tall && this.stamina > 0.08 && into > 0.55 && (!this.grounded || this.wallPush > 0.3);
+        const freeClimb = w.box.kind === 'solid' && !w.inner && tall && this.stamina > 0.08 && into > 0.55 && (!this.grounded || this.wallPush > 0.3);
         if ((w.box.kind === 'climb' && into > 0.55) || freeClimb) {
           this.state = 'climb'; v.set(0, 0, 0); this.leapT = 0; this.wallPush = 0;
           this.ch.play('climb_up', { fade: 0.15 });
@@ -171,11 +174,11 @@ export class Parkour {
       // and pull yourself up onto it
       const L = this.wall;
       if (L && this.state !== 'climb' && this.state !== 'wallrun') {
-        const into = -wish.dot(L.n), reach = L.box.max.y - this.pos.y;
+        const into = -wish.dot(L.n), reach = (L.lip ?? L.box.max.y) - this.pos.y; // (lip: a step in the roof you are on)
         const air = !this.grounded && v.y < 4.5 && reach > this.H * 0.35 && reach < this.H * 1.3;
         const runUp = this.grounded && this.runMemo > 4.5 && wish.lengthSq() > 0.5 && reach > 0.45 && reach < this.climbRise() * 0.98;
         const low = this.grounded && reach > 0.45 && reach < this.H * 0.95;
-        if ((into > 0.3 && (air || low)) || (into > 0.7 && runUp)) { if (this.tryMantle(L.box, L.n)) return; }
+        if ((into > 0.3 && (air || low)) || (into > 0.7 && runUp)) { if (this.tryMantle(L.box, L.n, L.lip)) return; }
       }
     }
 
@@ -262,19 +265,34 @@ export class Parkour {
     this.animate(dt);
   }
 
-  // climb up to `end` (feet), facing along -n: the ledge haul (see tryMantle)
-  mantleTo(end, n) {
-    const h = end.y - this.pos.y;
-    const from = this.pos.clone();
-    const m = (this.mantle = { t: 0, dur: MANTLE_T * clamp(h / 1.3, 0.55, 1.25) + 0.1, from, to: end.clone(), h, yaw: Math.atan2(-n.x, -n.z) });
-    this.state = 'mantle';
+  // climb up to `end` (feet), facing along -n, over an edge at height lip (the top of a parapet with the roof lower down
+  // behind it; without one, the edge is where you end). Three ways, by how high it is:
+  //  - up to your chest: one hand on the edge and over, carrying the speed you came with
+  //  - higher: the climb clip hauls you up
+  //  - and where the roof lies below the edge, a drop down behind it onto your feet
+  mantleTo(end, n, lip = end.y) {
+    const top = Math.max(lip, end.y), h = top - this.pos.y, drop = top - end.y > 0.2 ? top - end.y : 0;
+    const from = this.pos.clone(), over = end.clone();
+    // (over the edge first, then down: the crest is just inside it)
+    if (drop) { over.lerp(from, 0.45); over.y = top; }
+    const run = Math.min(RUN, this.runMemo || 0), hop = h < this.H * 0.62 && this.state !== 'climb'; // (off a wall you hang on you pull yourself up)
+    const m = (this.mantle = { t: 0, dur: MANTLE_T * clamp(h / 1.3, 0.55, 1.25) + 0.1, from, to: over, h, end: end.clone(), drop, fall: 0, hop, yaw: Math.atan2(-n.x, -n.z), keep: hop ? Math.max(1.5, run * 0.85) : 1.2 });
+    this.state = 'mantle'; this.grounded = false;
     this.vel.set(0, 0, 0);
+    this.wall = null; this.wallPush = 0; // (you leave it behind: still held to be touching it, you climbed it again from the roof, over and over)
+    if (hop) {
+      m.dur = clamp(0.24 + h * 0.22 - run * 0.018, 0.22, 0.46);
+      this.ch.play('jump', { fade: 0.08, time: 0.3, speed: 0.5, restart: true });
+      return;
+    }
     this.yaw = m.yaw;
+    // The climb clip runs up a wall and hauls itself over the top. Start it at the point where the rise still to go
+    // matches this ledge, play to the top, and move the body along the clip's own rise and travel
     const cv = this.ch.actions.wall_start?.getClip().rootCurve;
     if (cv) {
       const T = cv.times, R = cv.rise, F = cv.fwd, N = T.length;
       let ie = 0; for (let i = 0; i < N; i++) if (R[i] > R[ie]) ie = i;
-      let i0 = 0; while (i0 < ie && R[i0 + 1] - R[i0] < 0.004) i0++;
+      let i0 = 0; while (i0 < ie && R[i0 + 1] - R[i0] < 0.004) i0++;          // skip the run-up
       let is = i0; for (let i = ie; i >= i0; i--) if (R[ie] - R[i] >= h) { is = i; break; }
       Object.assign(m, { curve: cv, ts: T[is], te: T[ie], r0: R[is], r1: R[ie], f0: F[is], f1: F[ie] });
       m.dur = (m.te - m.ts) / 1.45 + 0.04;
@@ -293,26 +311,7 @@ export class Parkour {
       && o.min.y < top.max.y + this.H * 0.9 && o.max.y > top.max.y + 0.05);
     if (!clear) return false;
     end.y = top.max.y;
-    const h = end.y - this.pos.y;
-    // catch the edge (hands at the ledge), then haul up and step over: longer for a higher pull
-    const from = this.pos.clone();
-    const m = (this.mantle = { t: 0, dur: MANTLE_T * clamp(h / 1.3, 0.55, 1.25) + 0.1, from, to: end.clone(), h, yaw: Math.atan2(-n.x, -n.z) });
-    this.state = 'mantle';
-    this.vel.set(0, 0, 0);
-    this.yaw = m.yaw;
-    // The climb clip runs up a wall and hauls itself over the top. Start it at the point where the rise still to go
-    // matches this ledge, play to the top, and move the body along the clip's own rise and travel
-    const cv = this.ch.actions.wall_start?.getClip().rootCurve;
-    if (cv) {
-      const T = cv.times, R = cv.rise, F = cv.fwd, N = T.length;
-      let ie = 0; for (let i = 0; i < N; i++) if (R[i] > R[ie]) ie = i;
-      let i0 = 0; while (i0 < ie && R[i0 + 1] - R[i0] < 0.004) i0++;          // skip the run-up
-      let is = i0; for (let i = ie; i >= i0; i--) if (R[ie] - R[i] >= h) { is = i; break; }
-      Object.assign(m, { curve: cv, ts: T[is], te: T[ie], r0: R[is], r1: R[ie], f0: F[is], f1: F[ie] });
-      m.dur = (m.te - m.ts) / 1.45 + 0.04;
-      this.ch.play('wall_start', { fade: 0.1, time: m.ts, restart: true });
-      this.ch.scrub(m.ts);
-    } else this.ch.play('climb_up', { fade: 0.08, speed: 2.4 });
+    this.mantleTo(end, n);
     return true;
   }
 
@@ -323,30 +322,43 @@ export class Parkour {
   }
 
   updateMantle(dt) {
-    const m = this.mantle;
-    if (m.curve) {
+    const m = this.mantle, e = (x) => x * x * (3 - 2 * x);
+    this.yaw += angDiff(this.yaw, m.yaw) * (1 - Math.exp(-18 * dt));
+    if (m.fall > 0) { // down behind the edge
+      m.fallT = Math.min(m.fall, m.fallT + dt);
+      const k = m.fallT / m.fall;
+      this.pos.set(lerp(m.to.x, m.end.x, k), m.to.y - m.drop * k * k, lerp(m.to.z, m.end.z, k));
+      m.pose = m.hop ? 0.6 + 0.4 * k : 1;
+      if (k >= 1) this.endMantle(m);
+    } else {
       m.t = Math.min(1, m.t + dt / m.dur);
-      const tc = m.ts + (m.te - m.ts) * m.t;
-      const cv = m.curve;
-      const up = clamp((sampleCurve(cv.times, cv.rise, tc) - m.r0) / Math.max(1e-3, m.r1 - m.r0), 0, 1);
-      // travel over the lip: the clip's own forward motion where it has some, else a late step
-      const fr = m.f1 - m.f0 > 0.05 ? clamp((sampleCurve(cv.times, cv.fwd, tc) - m.f0) / (m.f1 - m.f0), 0, 1) : Math.max(0, (m.t - 0.6) / 0.4);
-      const fw = Math.max(fr, Math.max(0, (up - 0.85) / 0.15) * 0.6);
-      const e = (x) => x * x * (3 - 2 * x);
-      this.pos.set(lerp(m.from.x, m.to.x, e(fw)), m.from.y + m.h * up, lerp(m.from.z, m.to.z, e(fw)));
-      this.ch.scrub(tc);
-      if (m.t >= 1) { this.pos.copy(m.to); this.state = 'ground'; this.grounded = true; this.mantle = null; this.airJumps = 1; this.lastWall = null; this.ch.play(this.idleClip || 'idle', { fade: 0.2 }); }
-      this.animate(dt);
-      return;
+      let up, fw;
+      if (m.hop) { up = 1 - (1 - m.t) ** 2; fw = e(clamp((m.t - 0.15) / 0.85, 0, 1)); m.pose = m.t * (m.drop ? 0.6 : 1); }
+      else if (m.curve) {
+        const tc = m.ts + (m.te - m.ts) * m.t, cv = m.curve;
+        up = clamp((sampleCurve(cv.times, cv.rise, tc) - m.r0) / Math.max(1e-3, m.r1 - m.r0), 0, 1);
+        // travel over the lip: the clip's own forward motion where it has some, else a late step
+        const fr = m.f1 - m.f0 > 0.05 ? clamp((sampleCurve(cv.times, cv.fwd, tc) - m.f0) / (m.f1 - m.f0), 0, 1) : Math.max(0, (m.t - 0.6) / 0.4);
+        fw = e(Math.max(fr, Math.max(0, (up - 0.85) / 0.15) * 0.6));
+        this.ch.scrub(tc);
+      } else {
+        // a short catch at the edge, the haul (rises fast), then the step over the lip
+        const hauling = Math.max(0, (m.t - 0.12) / 0.88);
+        up = e(Math.min(1, hauling / 0.62)); fw = e(Math.max(0, (hauling - 0.5) / 0.5));
+      }
+      this.pos.set(lerp(m.from.x, m.to.x, fw), m.from.y + m.h * up, lerp(m.from.z, m.to.z, fw));
+      if (m.t >= 1) {
+        if (m.drop) { m.fall = Math.max(0.16, Math.sqrt((2 * m.drop) / G)); m.fallT = 0; if (!m.hop) this.ch.play('fall', { fade: 0.12 }); }
+        else this.endMantle(m);
+      }
     }
-    m.t = Math.min(1, m.t + dt / (m.dur || MANTLE_T));
-    // a short catch at the edge, the haul (rises fast), then the step over the lip
-    const hauling = Math.max(0, (m.t - 0.12) / 0.88);
-    const up = Math.min(1, hauling / 0.62), fwd = Math.max(0, (hauling - 0.5) / 0.5);
-    const e = (x) => x * x * (3 - 2 * x);
-    this.pos.set(lerp(m.from.x, m.to.x, e(fwd)), lerp(m.from.y, m.to.y, e(up)), lerp(m.from.z, m.to.z, e(fwd)));
-    if (m.t >= 1) { this.state = 'ground'; this.grounded = true; this.mantle = null; this.airJumps = 1; this.lastWall = null; this.ch.play(this.idleClip || 'idle', { fade: 0.25 }); }
+    if (m.hop) this.ch.overlay = this.state === 'mantle' ? (this.ledgeHook ||= () => this.mantle && ledgePose(this.ch.vrm.humanoid, { k: this.mantle.pose, tuck: this.mantle.drop ? 1 : 0.75 })) : null;
     this.animate(dt);
+  }
+  endMantle(m) {
+    this.pos.copy(m.end); this.state = 'ground'; this.grounded = true; this.mantle = null; this.airJumps = 1; this.lastWall = null; this.coyote = 0.12;
+    this.vel.set(Math.sin(m.yaw) * m.keep, 0, Math.cos(m.yaw) * m.keep); // (on you go, not to a dead stop)
+    if (m.drop > 0.5) { audio.play('land', { vol: 0.5, gap: 0.12 }); if (!m.hop) { this.landT = 0.14; this.ch.play('land', { time: 0.22, fade: 0.08, speed: 1.9, restart: true }); } }
   }
 
   // move with sub-steps and resolve the cylinder against every box

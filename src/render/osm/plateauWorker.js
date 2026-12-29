@@ -1,5 +1,7 @@
 import { MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
-import { BAY, WALLS, REGION_WALLS, ROOFS_FLAT, KIT } from './palettes.js';
+import { BAY, WALLS, REGION_WALLS, KIT } from './palettes.js';
+import { PITCH, roofMix, pickRoof, slopeUV, packSlope } from './roofs.js';
+const ROOFS = roofMix(35.66, 139.7); // (the surveyed zones are Tokyo's)
 
 // PLATEAU CHUNKS, unpacked off the main thread (see plateau.js): the file fetched and inflated, the meshes decoded,
 // the facade shader's attributes and the surface colours worked out, and the buildings' collision outlines found.
@@ -177,7 +179,7 @@ function buildingAttrs(L, table) {
     const T = table[L.code[i]] || table[0];
     const [style, seed, H, flags, base, top, ch] = T;
     const x = L.pos[i * 3], y = L.pos[i * 3 + 1], z = L.pos[i * 3 + 2], nx = L.nrm[i * 3], ny = L.nrm[i * 3 + 1], nz = L.nrm[i * 3 + 2];
-    let c;
+    let c, roofC = null;
     if (Math.abs(ny) < 0.5) { // wall
       const tx = -nz, tz = nx, tl = Math.hypot(tx, tz) || 1;
       uv[i * 2] = (x * tx + z * tz) / tl / BAY[style];
@@ -193,13 +195,16 @@ function buildingAttrs(L, table) {
       const pal = style === 2 || style === 3 || (style === 1 && H < 45) ? REGION_WALLS.asia : WALLS[style];
       c = pal[ch % pal.length];
     } else { // roof (and the odd underside)
-      uv[i * 2] = x; uv[i * 2 + 1] = z;
-      fac[i * 4] = 21; fac[i * 4 + 1] = seed; fac[i * 4 + 2] = Math.max(0, top - base);
-      c = ROOFS_FLAT[ch % ROOFS_FLAT.length];
+      // (a real slope: tiles on a house, sheet metal on anything bigger)
+      const slope = ny > 0.5 && ny < 0.97, m = pickRoof(slope ? ROOFS.pitched : ROOFS.flat, ch), on = slopeUV([x, y, z], [nx, ny, nz], [0, 0], base);
+      const kind = slope && top - base > 13 ? PITCH.seam : m.kind;
+      uv[i * 2] = slope ? on[0] : x; uv[i * 2 + 1] = slope ? on[1] : z;
+      fac[i * 4] = slope ? 20 : 21; fac[i * 4 + 1] = seed; fac[i * 4 + 2] = Math.max(0, top - base); fac[i * 4 + 3] = slope ? packSlope(kind, 0) : kind;
+      c = m.colour; roofC = slope ? c : null;
     }
     if (L.photo && L.photo[i * 4 + 3]) {
       const wall = Math.abs(ny) < 0.5;
-      c = photoColour(L.photo, i, wall, wall ? c : ROOF_PAINT[(ch >> 3) % ROOF_PAINT.length], !wall ? 0.75 : style === 2 || style === 3 ? 0.5 : style === 1 ? 0.3 : style === 0 ? 0.1 : 0.4);
+      c = photoColour(L.photo, i, wall, wall ? c : roofC || ROOF_PAINT[(ch >> 3) % ROOF_PAINT.length], !wall ? 0.75 : style === 2 || style === 3 ? 0.5 : style === 1 ? 0.3 : style === 0 ? 0.1 : 0.4);
     }
     col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
   }
@@ -224,6 +229,18 @@ function wallFeet(L) {
   // (and every other wall corner at the same spot: each face has its own, and one left behind tore the wall open)
   const foot = new Set();
   for (let i = 0; i < n; i++) if (feet[i]) foot.add(key[i]);
+  // (but not where another wall reaches further down past that spot, a storey set back on the one under it: its top corner
+  // came down along with the foot of the wall over it, and tore a hole in it several storeys high)
+  for (let t = 0; t < I.length; t += 3) {
+    if (Math.abs(N[I[t] * 3 + 1]) >= 0.5) continue;
+    for (let e = 0; e < 3; e++) {
+      const a = I[t + e], b = I[t + (e + 1) % 3], c = I[t + (e + 2) % 3];
+      if (!foot.has(key[a]) || !at(a)) continue;
+      const ex = P[c * 3] - P[b * 3], ez = P[c * 3 + 2] - P[b * 3 + 2], l2 = ex * ex + ez * ez; if (l2 < 1e-4) continue;
+      const u = ((P[a * 3] - P[b * 3]) * ex + (P[a * 3 + 2] - P[b * 3 + 2]) * ez) / l2; // (over the edge across from it?)
+      if (u > -1e-3 && u < 1.001 && P[a * 3 + 1] > P[b * 3 + 1] + (P[c * 3 + 1] - P[b * 3 + 1]) * u + 0.05) foot.delete(key[a]);
+    }
+  }
   for (let i = 0; i < n; i++) feet[i] = foot.has(key[i]) && at(i) && Math.abs(N[i * 3 + 1]) < 0.5 ? 1 : 0;
   return feet;
 }

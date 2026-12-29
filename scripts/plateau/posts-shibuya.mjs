@@ -1,18 +1,20 @@
-// node scripts/plateau/posts-shibuya.mjs <lanes.json>
-// What holds up a building that a street or the railway was opened through (carve.mjs)? Reads the finished chunks, finds
+// node scripts/plateau/posts-shibuya.mjs [lanes.json] [folder]
+// What holds up a building that a street or the railway was opened through (bore.mjs)? Reads the finished chunks, finds
 // the parts more than 7 m from any wall or column that reaches the ground, and writes into meta.json:
 //   posts  [x, z, soffit] of a column each, clear of the traffic lanes and the tracks (plateau.js posts)
 //   gone   chunk file → buildings that stood wholly in the road or on the railway, of which only a roof was left in the air
 // Run it after build-shibuya.mjs. lanes.json: the game's own streets in the zone's metres, [half width, on a bridge?, class,
-// [x, z, x, z, ...]] each (osmLayer.js roads less the zone group's position)
+// [x, z, x, z, ...]] each (osmLayer.js roads less the zone group's position); left out: roads-shibuya.json, the same streets
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { RAILWAY } from './rail-shibuya.mjs';
 
 await MeshoptDecoder.ready;
-const DIR = new URL('../../public/plateau/shibuya/', import.meta.url), SRC = new URL('../../src/render/osm/', import.meta.url);
-const lanes = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).filter((l) => !l[1]);
+const DIR = process.argv[3] ? pathToFileURL(path.resolve(process.argv[3]) + path.sep) : new URL('../../public/plateau/shibuya/', import.meta.url), SRC = new URL('../../src/render/osm/', import.meta.url);
+const lanes = process.argv[2] ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).filter((l) => !l[1]) : JSON.parse(fs.readFileSync(new URL('roads-shibuya.json', import.meta.url), 'utf8')).map(([hw, ...p]) => [hw, 0, '', p]);
 // the game's own decoding and footing, so that what is measured is what is drawn
 const worker = fs.readFileSync(new URL('plateauWorker.js', SRC), 'utf8'), main = fs.readFileSync(new URL('plateau.js', SRC), 'utf8');
 const fn = (s, n) => { const a = s.indexOf(`function ${n}(`); return s.slice(a, s.indexOf('\n}\n', a) + 2); };
@@ -59,6 +61,17 @@ for (const [L, name, span] of all) for (let t = 0; t < L.idx.length; t += 3) {
     if (!o || y < o.y) ceil.set(key(i, j), { i, j, y, name: name(L.idx[t]), span: span[L.code[L.idx[t]]] });
   }
 }
+// (what was opened has a ceiling and sides of its own: tunnels.json, bore.mjs)
+const bored = JSON.parse(fs.readFileSync(new URL('tunnels.json', DIR), 'utf8'));
+for (const [, ...c] of bored.ceil) {
+  const [a, b, d] = [c.slice(0, 3), c.slice(3, 6), c.slice(6, 9)], D = (b[0] - a[0]) * (d[2] - a[2]) - (d[0] - a[0]) * (b[2] - a[2]);
+  if (Math.abs(D) < 0.005) continue;
+  for (let i = Math.floor(Math.min(a[0], b[0], d[0])); i <= Math.max(a[0], b[0], d[0]); i++) for (let j = Math.floor(Math.min(a[2], b[2], d[2])); j <= Math.max(a[2], b[2], d[2]); j++) {
+    const x = i + 0.5 - a[0], s = j + 0.5 - a[2], u = (x * (d[2] - a[2]) - (d[0] - a[0]) * s) / D, v = ((b[0] - a[0]) * s - x * (b[2] - a[2])) / D, y = a[1] + u * (b[1] - a[1]) + v * (d[1] - a[1]), o = ceil.get(key(i, j));
+    if (u >= 0 && v >= 0 && u + v <= 1 && o && y < o.y) o.y = y;
+  }
+}
+for (const [, x0, s0, x1, s1, l0, l1] of bored.walls) { const n = Math.ceil(Math.hypot(x1 - x0, s1 - s0) * 2) + 1; for (let q = 0; q <= n; q++) { const x = x0 + ((x1 - x0) * q) / n, s = s0 + ((s1 - s0) * q) / n; if (Math.min(l0, l1) < field(x, s) + 0.3) stand.add(key(Math.floor(x), Math.floor(s))); } }
 // the JR station itself, its hall and the roofs over its platforms: the game's own platforms, columns and gates stand in
 // it (shibuyaStation.js), and people walk through
 const station = (x, s) => x > 40 && x < 285 && s > 20 && s < 390;
