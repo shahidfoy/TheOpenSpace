@@ -31,7 +31,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- A fanny pack worn across the body hangs at the bottom of its strap, on the hip, as a full one does: it sat halfway up the belly.
+- A fanny pack worn across the body has a shorter strap that lies close to the clothes and body all the way round, with the pack resting at the waistband. A hoodie's strings hang over the strap.
 - A choker's charm and a chain's tag hang outside the clothes: they sank into tops with a high neck.
 - Every kind of accessory can be reached with a mouse in a narrow window: robot arms, robot legs and tails were past the edge.
 - The character creator no longer stops loading your choices. It happened after an undo or when only the height was changed, and also when the graphics were reset or the game was updated while it was open.
