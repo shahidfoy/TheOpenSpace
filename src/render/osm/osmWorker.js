@@ -1051,7 +1051,9 @@ function joinEnds(feats, k, S, deg, key, inside, surveyed) {
 // the ground is as wide as the houses beside it leave it (solid(x, z): is one there?), with a step to spare for whoever
 // walks; never under the least a car can pass. A small street the map draws nearer to one side than the other is moved
 // to the middle of its gap first, easing back to where it was at the junctions and at the tile's edge (S), where the
-// tile next door has it. What still sticks out into it then is cut back (roadCuts)
+// tile next door has it. What still sticks out into it then is cut back (roadCuts). The room it gives up is pavement: that
+// goes on to the house walls, or its back edge stood along them as a second kerb with a strip of low ground behind
+// (such a street's entry: [half width, kind, class, the usual half width, how much wider its pavements are])
 const SPARE = 0.6, EASE = 0.2, slimmest = (cls, hw) => (cls === 6 ? 1.8 : cls === 5 ? 2.5 : hw * 0.72);
 export function fitBetween(feats, k, solid, meets, S = Infinity) {
   let n = 0;
@@ -1074,6 +1076,11 @@ export function fitBetween(feats, k, solid, meets, S = Infinity) {
       for (const s of [1, -1]) room = Math.min(room, gap(x, z, Q[i][2], Q[i][3], s, room + SPARE + 0.15) - SPARE);
     }
     return room > hw - 0.01 ? hw : Math.max(least, Math.round(room * 5) / 5);
+  };
+  const wider = (Q, w, hw, cls) => { // how much further than its usual pavement (sw) the houses stand, where there are any
+    const sw = cls <= 3 ? 3.2 : 2.4, far = hw + sw + 2.5; let out = hw - w;
+    for (const [x, z, dx, dz] of Q) if (!solid(x, z)) for (const s of [1, -1]) { const o = gap(x, z, dx, dz, s, far); if (o < far) out = Math.max(out, o + 0.3 - w - sw); }
+    return Math.round(Math.min(3, out) * 10) / 10;
   };
   const toMiddle = (Q, hw) => { // → the points moved over, or null
     const need = hw + SPARE, D = Q.map(([x, z, dx, dz]) => {
@@ -1102,16 +1109,16 @@ export function fitBetween(feats, k, solid, meets, S = Infinity) {
           const R = toMiddle(Q, hw);
           if (R) {
             const v = roomOf(R, hw, least);
-            if (v >= w) { w = v; any = true; P = R.filter((q, i) => q[4] || i % 2 === 0 || i === R.length - 1).map((q) => q[4] || { x: q[0] / k, y: q[1] / k }); }
+            if (v >= w) { w = v; any = true; Q = R; P = R.filter((q, i) => q[4] || i % 2 === 0 || i === R.length - 1).map((q) => q[4] || { x: q[0] / k, y: q[1] / k }); }
           }
         }
-        const last = out[out.length - 1];
-        if (last && last.line === line && last.w === w) last.pts.push(...P.slice(1)); else out.push({ line, w, pts: P });
+        const more = w < hw ? wider(Q, w, hw, spec[2]) : 0, last = out[out.length - 1];
+        if (last && last.line === line && last.w === w && last.more === more) last.pts.push(...P.slice(1)); else out.push({ line, w, more, pts: P });
         if (w < hw) { any = true; n++; }
         a = b;
       }
     }
-    if (any) feats.splice(f, 1, ...out.map((o) => [p, o.w < hw ? [o.w, ...spec.slice(1)] : spec, [o.pts]]));
+    if (any) feats.splice(f, 1, ...out.map((o) => [p, o.w < hw ? [o.w, spec[1], spec[2], hw, o.more] : spec, [o.pts]]));
   }
   return n;
 }
@@ -2031,7 +2038,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   if (dense || feats.some(([p]) => inStreet(p))) for (const [p, spec, geom] of feats) {
     if (spec[1] !== 0) continue;
     const cl = spec[2], hw0 = spec[0] * rampK(p), deck = p.brunnel === 'bridge';
-    const paved = dense && !deck && cl >= 2 && cl <= 5, r0 = hw0 + (paved ? (cl <= 3 ? 3.2 : 2.4) : 0) + (deck ? 0.2 : 0.6);
+    const paved = dense && !deck && cl >= 2 && cl <= 5, r0 = hw0 + (paved ? (cl <= 3 ? 3.2 : 2.4) + (spec[4] || 0) : 0) + (deck ? 0.2 : 0.6);
     // (a mapped sidewalk runs beside its street, and where the real street is wider than ours it lay outside our
     // pavement: a second pavement along the first with a trench between them. Along the street it is covered further out)
     const r = r0 + (paved && !p.ramp ? 3.5 : 0);
@@ -2527,7 +2534,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       // parapets, and no pavements; it stood there as a bare ribbon you drove off, its kerbs in the air)
       const upOn = kd === 0 && cls <= 1 && !bridge && EL?.prof.get(fi + ':' + li)?.f, high = upOn ? [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].filter((u) => upOn(u * total) > 0.7).length : 0;
       const raised = high > 0, walked = city && !p.ramp && !(oneway && total < 45 && (j0 || j1)) && high < 5;
-      const sw = cls <= 3 ? 3.2 : 2.4;
+      const sw = (cls <= 3 ? 3.2 : 2.4) + (spec[4] || 0); // (a street made narrower: its pavement goes on to the houses, fitBetween)
       // its junctions: its ends and every node it passes through where another road crosses or meets it (not where
       // a slip road merges in or a dual carriageway splits off), each with how far it reaches back (cB) and on (cF)
       // along this road before the road is clear of the other one. The paint stops inside, the crossing and the
