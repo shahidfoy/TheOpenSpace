@@ -20,13 +20,22 @@ const bumpy = (x) => 10 + 0.01 * x + 0.4 * Math.sin(x / 9), bend = (T) => Math.m
 }
 { // a lower line that crosses another at its height goes down under it, on a slope, and a switch on one level stays
   const A = { ...line(0, 1600, () => -12), layer: -1 }, B = { P: Array.from({ length: 201 }, (_, i) => ({ x: 800, z: (i - 100) * 8, s: i * 8 })), y: Array(201).fill(-13), layer: -3 }, m = run(apart([A, B], 5.9, 5.4));
-  assert.ok(!m.has(A)); run(evenOut([A, B], () => [0.6, 0.6], () => false, () => [14, 5], (T, i) => m.get(T)?.[i]));
-  assert.ok(A.y[100] - B.y[100] > 5.85, `${A.y[100] - B.y[100]}`); for (let i = 1; i < 201; i++) assert.ok(Math.abs(B.y[i] - B.y[i - 1]) / 8 < 0.06);
+  assert.ok((m.get(A) || []).every((q) => !q || q[1] > 1e8)); // (the upper one is not sent down)
+  run(evenOut([A, B], () => [0.6, 0.6], () => false, () => [14, 5], (T, i) => m.get(T)?.[i]));
+  assert.ok(A.y[100] - B.y[100] > 5.45, `${A.y[100] - B.y[100]}`); // (a tube is 5.4 high; the rest of the 5.9 its bends may take)
+  for (const T of [A, B]) for (let i = 1; i < 200; i++) assert.ok(Math.abs(T.y[i + 1] - 2 * T.y[i] + T.y[i - 1]) / 8 < 0.05, `bend at ${i}`); // (no peaks where the slopes meet)
+  for (let i = 1; i < 201; i++) assert.ok(Math.abs(B.y[i] - B.y[i - 1]) / 8 < 0.06);
   const C = { ...line(0, 800, () => -12), layer: -1 }, D = { P: Array.from({ length: 60 }, (_, i) => ({ x: 400 + i * 7.8, z: i * 1.6, s: i * 8 })), y: Array(60).fill(-12), layer: -2 }; assert.equal(run(apart([C, D], 5.9, 5.4)).size, 0);
 }
 { // two tracks side by side, two metres apart in height, come to lie level; of another level, they stay
   const mk = () => [{ ...line(0, 800, () => -12), layer: -2 }, { P: line(0, 800, () => 0).P.map((p) => ({ ...p, z: 4 })), y: Array(101).fill(-14), layer: -2 }];
   const [A, B] = mk(), go = (A, B, f) => run(evenOut([A, B], () => [0.6, 0.6], () => false, () => [14, 5], () => null, f)); go(A, B, () => true); assert.ok(Math.abs(A.y[50] - B.y[50]) < 0.2, `${A.y[50] - B.y[50]}`);
   const [C, D] = mk(); go(C, D, () => false); assert.ok(C.y[50] - D.y[50] > 1.9);
+}
+{ // a branch mapped a level down comes off its line at one height, level with it till they are a tube apart, and slopes from there
+  const A = { ...line(0, 1600, () => -18), layer: -2 }, P = Array.from({ length: 101 }, (_, i) => { const s = i * 8; return { x: 400 + s, z: Math.min(40, (s * s) / 1600), s }; }), B = { P, y: P.map(() => -21.8), layer: -3 }, L = [A, B];
+  const m = run(apart(L, 5.9, 5.4)); run(evenOut(L, () => [0.6, 0.6], () => false, () => [14, 9], (T, i) => m.get(T)?.[i], (T, U) => T.layer === U.layer));
+  P.forEach((p, i) => { if (p.z < 5.4) assert.ok(Math.abs(B.y[i] - A.y[50 + i]) < 0.35, `${i} ${B.y[i] - A.y[50 + i]}`); });
+  for (const T of L) for (let i = 1; i < T.y.length; i++) assert.ok(Math.abs(T.y[i] - T.y[i - 1]) / 8 < 0.06);
 }
 console.log('evenTrack: ok');

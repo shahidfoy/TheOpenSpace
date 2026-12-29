@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-29
+
+### Fixed
+
+- Tracks no longer drop straight from a bridge into a tunnel. They come down an open ramp, as at the Manhattan Bridge in New York, and in other cities around the world.
+- Subway tunnels that meet or run over each other no longer cut through one another in most places. New York is far tidier: far fewer walls, ledges and pipes of one tunnel inside another, and tracks that join share one tunnel.
+- Fewer sharp bumps in the track underground.
+- No more holes in the ground beside railway cuttings.
+
 ## [0.55.0] - 2026-12-29
 
 ### Added
@@ -1613,7 +1622,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.1...HEAD
+[0.55.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.1...v0.54.0
 [0.53.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...v0.53.1

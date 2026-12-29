@@ -9,7 +9,7 @@ import { bridgeAreas, flatOn } from './bridgeAreas.js';
 // Where a line goes underground it is down there at the tunnel's mouth, as real ones are: an open ramp between two walls,
 // 1 in 25, from the street down to the portal (MOUTH).
 const STEP = 8, G = 0.03, STEEP = 0.055, SIDE = 6.2, NEAR = 350, LONG = 80, C = 24;
-const MOUTH = 6.84, RAMP = 0.04, HARD = 0.07, GAP = 45; // m: how deep a tunnel begins (railways.js COVER, less what a rail lies over its bed); its ramp; a gap in the open this short is roofed over (railways.js lid)
+const MOUTH = 6.84, RAMP = 0.04, HARD = 0.07, HARDEST = 0.115, DOWN = 230, GAP = 45; // m: how deep a tunnel begins (railways.js COVER, less what a rail lies over its bed); its ramp; a gap in the open this short is roofed over (railways.js lid)
 export const RAIL_REACH = 300; // how far past the tile's edge the map matters (m)
 const SKIP = new Set(['tram', 'monorail', 'funicular']);
 export const isRail = (p) => (p.class === 'rail' || p.class === 'transit') && !SKIP.has(p.subclass);
@@ -45,7 +45,7 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
   const tips = new Map(); for (const o of deep) for (const i of [0, o.x.length - 1]) { const k = Math.floor(o.x[i] / 4) + ',' + Math.floor(o.z[i] / 4), l = tips.get(k); if (l) l.push([o.x[i], o.z[i]]); else tips.set(k, [[o.x[i], o.z[i]]]); }
   const mouthAt = (x, z) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of tips.get((Math.floor(x / 4) + a) + ',' + (Math.floor(z / 4) + b)) || []) if (Math.hypot(q[0] - x, q[1] - z) < 1.5) return true; return false; };
   const mouths = []; // [line, metres along it]
-  if (deep.length) for (const o of R) { if (o.bridge) continue; const n = o.x.length - 1, E2 = [0, n].filter((i) => mouthAt(o.x[i], o.z[i]) && !keep(o.x[i], o.z[i])); if (E2.length > 1 && o.d[n] <= GAP) continue; for (const i of E2) mouths.push([o, o.d[i]]); }
+  if (deep.length) for (const o of R) { const n = o.x.length - 1, E2 = [0, n].filter((i) => mouthAt(o.x[i], o.z[i]) && !keep(o.x[i], o.z[i])); if (E2.length > 1 && o.d[n] <= GAP && !o.bridge) continue; for (const i of E2) mouths.push([o, o.d[i]]); }
   if (!mouths.length && !lines.some((o) => o.bridge)) return;
   for (const l of ends.values()) for (let i = 1; i < l.length; i++) for (let j = 0; j < i; j++) if (l[i][1] !== l[j][1] && (l[i][2] || l[j][2])) E.push([l[j][1], l[i][1], 0]); // (one that ends there joins what it ends on)
   const N = px.length, segs = new Map(), same = [], put = (o, i, r, k) => {
@@ -93,9 +93,11 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
   for (const l of ends.values()) { const B = l.filter(([o,, e]) => o.bridge && e); for (let i = 1; i < B.length; i++) top[find(id.get(B[i][0]))] = find(id.get(B[0][0])); }
   for (const [a, b] of same) top[find(id.get(a))] = find(id.get(b));
   for (const o of R) if (o.bridge) { const f = find(id.get(o)), b = box.get(f) || [1e9, 1e9, -1e9, -1e9]; for (let i = 0; i < o.x.length; i++) { b[0] = Math.min(b[0], o.x[i]); b[1] = Math.min(b[1], o.z[i]); b[2] = Math.max(b[2], o.x[i]); b[3] = Math.max(b[3], o.z[i]); } box.set(f, b); }
-  for (const o of R) if (o.bridge) { const b = box.get(find(id.get(o))); if (Math.hypot(b[2] - b[0], b[3] - b[1]) > LONG) for (const v of o.v) need[v] = Math.max(need[v], LV.over + LV.up * (Math.min(3, Math.max(1, o.layer)) - 1)); }
   // (each value handed on along the lines, less g a metre: the highest that reaches a point stays)
   const spread = (A, g) => { for (let it = 0, more = true; more && it < 80; it++) { more = false; for (const [a, b, l] of E) { if (A[a] - g * l > A[b] + 1e-4) { A[b] = A[a] - g * l; more = true; } if (A[b] - g * l > A[a] + 1e-4) { A[a] = A[b] - g * l; more = true; } } E.reverse(); } };
+  // (but comes down to a tunnel's mouth, as steep as it must)
+  const on = new Float64Array(N).fill(-1e6); for (const [o, s] of mouths) hold(o, s, 0, 0, on); if (mouths.length) spread(on, 1);
+  for (const o of R) if (o.bridge) { const b = box.get(find(id.get(o))); if (Math.hypot(b[2] - b[0], b[3] - b[1]) > LONG) for (const v of o.v) { const h = Math.min(LV.over + LV.up * (Math.min(3, Math.max(1, o.layer)) - 1), -on[v] * STEEP - MOUTH); if (h > 0) need[v] = Math.max(need[v], h); } }
   // how far each point is from a bridge of its own line: a plain track beside a bridge goes up with it if it comes to one
   // itself close by (the map's bridges don't all begin at the same place); one that doesn't stays down beside the ramp
   const far = new Float64Array(N).fill(-1e6); for (const o of R) if (o.bridge) for (const v of o.v) far[v] = 0;
@@ -111,6 +113,7 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
       const sw = w.d[s[5] - 1] + u * Math.sqrt(l2); let k = 0; while (k < w.s.length - 2 && w.s[k + 1] < sw) k++;
       const near = far[v] < NEAR, nearW = Math.min(far[w.v[k]], far[w.v[k + 1]]) < NEAR;
       if (o.bridge && w.bridge ? lev(o) !== lev(w) : near !== nearW) continue;
+      if ((-on[v] < DOWN) !== (Math.max(-on[w.v[k]], -on[w.v[k + 1]]) < DOWN)) continue; // (one goes down into a tunnel there, and the one beside it goes on over the streets)
       E.push([v, w.v[k], Math.abs(sw - w.s[k])], [v, w.v[k + 1], Math.abs(w.s[k + 1] - sw)]);
     }
   }
@@ -158,6 +161,9 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
     // (a viaduct ends right before the mouth, as at Meguro: the ramp there as steep as a metro climbs)
     const hard = need.slice(); for (let v = 0; v < N; v++) if (!(need[v] > 0)) hard[v] = up[v] < 1 ? up[v] : -1e6;
     spread(hard, HARD);
+    // (and where even that is too gentle to get down from the street before it, steeper still: better than a step in the track)
+    const stuck = mouths.filter(([o, s]) => hard[o.v[s ? o.v.length - 1 : 0]] > 0.3 - MOUTH);
+    if (stuck.length) { const by = new Float64Array(N).fill(-1e6), most = need.slice(); for (const [o, s] of stuck) hold(o, s, 0, 0, by); spread(by, 1); for (let v = 0; v < N; v++) if (!(need[v] > 0)) most[v] = up[v] < 1 ? up[v] : -1e6; spread(most, HARDEST); for (let v = 0; v < N; v++) if (-by[v] < DOWN) hard[v] = most[v]; }
     for (let v = 0; v < N; v++) { dip[v] = Math.min(dip[v], -down[v]); const f = Math.max(0, Math.min(1, (-down[v] - 2) / 8)); if (f < 1 && hard[v] < least[v]) least[v] = hard[v] + (least[v] - hard[v]) * f; }
   }
   for (let v = 0; v < N; v++) Y[v] = Math.max(least[v], Math.min(Y[v], up[v], dip[v]));

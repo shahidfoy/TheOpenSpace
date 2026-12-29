@@ -8,6 +8,7 @@ import { trackGaps } from './trackGaps.js';
 import { cutGreen, offTracks } from './cutGreen.js';
 import { railways } from './railWorker.js';
 import { makeRoom } from './roadRoom.js';
+import { withRamps } from './tunnelRamps.js';
 import { railGrade, gradeAt, railsRound, trackSides, tunnelOf, isRail } from './railGrade.js';
 import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
@@ -1211,6 +1212,12 @@ function ownWidth(feats, k) {
 // river bridge, or one over a quay, stays where its ends are), and over a valley a deck still spans its ends.
 // (each mapped layer above the first adds LAYER_UP, up to three levels: OSM layers count order, not storeys, so a
 // layer=5 deck in a station is not 27 m up)
+// is (X, Z), in the metres of tile (x, y) of N by N, in a surveyed district or so near it that a ramp would reach into it?
+function surveyedBy(x, y, N, S, by = 160) {
+  const row = (lat) => { const s = Math.sin((lat * Math.PI) / 180); return ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N - y) * S; }, col = (lon) => (((lon + 180) / 360) * N - x) * S;
+  const L = PLATEAU_ZONES.map(zoneBox).map((B) => [col(B.w) - by, row(B.n) - by, col(B.e) + by, row(B.s) + by]).filter((q) => q[0] < 2 * S && q[2] > -S && q[1] < 2 * S && q[3] > -S);
+  return (X, Z) => L.some((q) => X > q[0] && X < q[2] && Z > q[1] && Z < q[3]);
+}
 const CLEAR = 5.5, SLAB = 0.9, LAYER_UP = 2.5, STOREY = 5.4;
 function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, under = null) { // under: where a road goes on into a tunnel at its own height: it needn't come down for it; round: the map past the tile's edges, for its railways (railGrade.js)
   if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2) && !round.some((q) => q.rail && (q.bridge || q.tunnel))) return null;
@@ -2838,7 +2845,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
         }
         return 0;
       };
-      const strip = (A, B, u, wind, kv = 4, on = null) => { // concrete (kv 4; 5 a grass bank): A, B: (i) → [offset, drop, rise, follows the deck]; wind 1 up, -1 down, 0 both
+      const strip = (A, B, u, wind, kv = 4, on = null, span = null) => { // concrete (kv 4; 5 a grass bank; on: a point that has it, span: the stretch up to a point): A, B: (i) → [offset, drop, rise, follows the deck]; wind 1 up, -1 down, 0 both
           const s = pos.length / 3;
           for (let i = 0; i < n; i++) {
             for (const P of [A(i), B(i)]) {
@@ -2847,7 +2854,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
               pos.push(x, 0, z); drop.push(P[1]); rise.push(P[2]); rc.push(comp); mg.push(0, 0); uv.push(u, run[i]); geo.push(x / S, z / S); kind.push(kv);
               rd.push(cls, hw, totalLanes, flags); jn.push(1e4, 1e4);
             }
-            if (i && (!on || on(i) || on(i - 1))) {
+            if (i && (!on || on(i) || on(i - 1)) && (!span || span(i))) {
               const q = s + (i - 1) * 2;
               if (wind >= 0) walk.push(q, q + 2, q + 1, q + 1, q + 2, q + 3);
               if (wind <= 0) walk.push(q, q + 1, q + 2, q + 1, q + 3, q + 2);
@@ -3016,7 +3023,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
         bridgeBody(LI);
       }
       if (dug) for (const sd of [1, -1]) { // the cutting: its floor, its wall up to the street, and that wall's parapet
-        const in_ = (i) => rz[i] < -0.05, w = (i, q = 0) => sd * (gapAt(i, sd) || hw + 1 + q);
+        const in_ = (i) => rz[i] < -0.05, w = (i, q = 0) => sd * (gapAt(i, sd) || hw + (in_(i) ? 1 + q : 0)); // (railCuts.js leaves the ground out just as wide)
         const par = (i) => { if (gapAt(i, sd) || !in_(i)) return 0; const x = pts[i * 2] + nrmAt[i * 2] * w(i), z = pts[i * 2 + 1] + nrmAt[i * 2 + 1] * w(i); return EL.onStreet(x, z) ? 0.12 : -0.35 * Math.min(1, -rz[i]); };
         const P = Array.from({ length: n }, (_, i) => par(i)); (lines[LI].para ||= new Uint8Array(n * 2)); P.forEach((v, i) => { lines[LI].para[i * 2 + (sd > 0 ? 0 : 1)] = v < -0.1 ? 1 : 0; });
         const up1 = (i) => !gapAt(i, sd) && in_(i);
@@ -3024,6 +3031,13 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
         strip((i) => [w(i), 0.08, riseAt(i), true], (i) => (up1(i) ? [w(i), P[i], 0, false] : [w(i), 0.08, riseAt(i), true]), 0, 0);
         strip((i) => (up1(i) ? [w(i), P[i], 0, false] : [w(i), 0.08, riseAt(i), true]), (i) => (up1(i) ? [w(i, 0.3), P[i], 0, false] : [w(i), 0.08, riseAt(i), true]), 0.5, 0);
         strip((i) => (up1(i) ? [w(i, 0.3), P[i], 0, false] : [w(i), 0.08, riseAt(i), true]), (i) => (up1(i) ? [w(i, 0.3), GND, 0, false] : [w(i), 0.08, riseAt(i), true]), 0, 0);
+        strip((i) => [w(i), 0.08, riseAt(i), true], (i) => [w(i), gapAt(i, sd) ? 1.4 : 0.08, riseAt(i), true], 0, 0); // (the next track's floor can lie a little lower: no slit between the two)
+        { // (where the floor over to the next track ends, as one comes up sooner than the other: a wall along the tongue of ground between them)
+          const ends = (i) => !gapAt(i, sd) !== !gapAt(i - 1, sd) && (in_(i) || in_(i - 1)), at = (i, q, d) => [w(i) + sd * q, d, rz[i] < 0 ? 0 : riseAt(i), rz[i] >= 0];
+          strip((i) => [w(i), 0.08, riseAt(i), true], (i) => at(i, 0, -0.06), 0, 0, 4, null, ends);
+          strip((i) => at(i, 0, -0.06), (i) => at(i, 0.45, -0.06), 0.5, 0, 4, null, ends);
+          strip((i) => [w(i) - sd * 0.1, 1.38, riseAt(i), true], (i) => [w(i) + sd * (gapAt(i, sd) ? 2 : 0.6), 1.38, riseAt(i), true], 0, 0, 1, null, (i) => (gapAt(i, sd) || gapAt(i - 1, sd)) && (in_(i) || in_(i - 1))); // (and ballast under the seam: the ground is left out by a grid of 1.5 m, not to the line)
+        }
       }
       if (gap && !bridge && up > 0.15 && !dug) for (const sd of [1, -1]) strip((i) => [sd * hw, 0.03, riseAt(i), true], (i) => [sd * (gapAt(i, sd) || hw), 0.03, riseAt(i), true], 0, 0, 1); // (ballast from track to track on a bank)
       const under = (i) => gate.some(([a, b]) => run[i] > a - 0.02 && run[i] < b + 0.02);
@@ -4087,6 +4101,7 @@ self.onmessage = async (e) => {
     // shops and the like, with their real names (ground floor only)
     const pois = [], worship = [];
     const P = vt.layers.poi, k = S / EXT;
+    if (vt.layers.transportation) vt.layers.transportation = withRamps(vt.layers.transportation, k, surveyedBy(x, y, N, S));
     if (P) for (let i = 0; i < P.length; i++) {
       const f = P.feature(i), p = f.properties;
       // (a synagogue, a temple or a shrine isn't a church; one whose faith isn't mapped is taken for one, but not in Asia)
@@ -4143,7 +4158,7 @@ self.onmessage = async (e) => {
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;
     const water = waterMask(vt.layers.water, S);
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), await railsRound(vt.layers.transportation, k, EXT, (p) => (ROAD[p.class] && ROAD[p.class][1] < 2 ? ROAD[p.class][0] : null), async (dx, dy) => { const n = await fetch((await template()).replace('{z}', z).replace('{x}', (x + dx + N) % N).replace('{y}', y + dy)); return n.ok ? new VectorTile(new Pbf(new Uint8Array(await n.arrayBuffer()))).layers.transportation : null; }), cut, vt.layers.transportation_name, shell, lanesOfTile(x, y)) : null;
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), await railsRound(vt.layers.transportation, k, EXT, (p) => (ROAD[p.class] && ROAD[p.class][1] < 2 ? ROAD[p.class][0] : null), async (dx, dy) => { const n = await fetch((await template()).replace('{z}', z).replace('{x}', (x + dx + N) % N).replace('{y}', y + dy)); return n.ok ? withRamps(new VectorTile(new Pbf(new Uint8Array(await n.arrayBuffer()))).layers.transportation, k, surveyedBy((x + dx + N) % N, y + dy, N, S)) : null; }), cut, vt.layers.transportation_name, shell, lanesOfTile(x, y)) : null;
     if (rd) rd.areas = rd.lines.areas.map((q) => q[0]);
     if (rd && B) { rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S); rd.edge = rd.cuts.edge; rd.meets = !!rd.cuts.meets; }
     const land = cut && landOf(cut, EXT / S);
