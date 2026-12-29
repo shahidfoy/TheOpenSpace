@@ -32,3 +32,7 @@ test('a small street mapped too near one side moves to the middle, its ends stay
   const B = at40(); fitBetween(B, 1, lop, none, 50); // (the tile ends at 50: there it is where the next tile has it)
   assert.ok(B.flatMap((F) => F[2][0]).filter((q) => q.x >= 49).every((q) => Math.abs(q.y - 40) < 0.3));
 });
+test('the pavement of a narrowed street goes on to the house walls', () => {
+  const A = street(); fitBetween(A, 1, (x, z) => z > 3.3 || z < -6, () => true); // (junctions at every point: it can hardly move)
+  for (const [, [w, , , usual, more]] of A) { assert.equal(usual, 3.4); assert.ok(w + 2.4 + more >= 6 && more <= 3, `${w} + 2.4 + ${more}`); }
+});

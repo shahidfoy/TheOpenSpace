@@ -2602,7 +2602,7 @@ export class OsmLayer {
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)
-      kit = rd.kit ? { cells: kitCells(rd.kit, pos), drop: tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (x, z) => { const la = latOfRow(t.y + z / S), lo = lonOfCol(t.x + x / S); return this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo) || this.cuts.kerbed(la, lo); } : null } : null;
+      kit = rd.kit ? { cells: kitCells(rd.kit, pos, S), drop: tileInZone(t.x, t.y) || this.cuts.of(t, S) ? (x, z) => { const la = latOfRow(t.y + z / S), lo = lonOfCol(t.x + x / S); return this.plateau.surveyed(la, lo) || this.plateau.openCut(la, lo) || this.cuts.kerbed(la, lo); } : null } : null;
     }
     yield;
     // (what stood here goes once the new one is all on the GPU: uploads.js)

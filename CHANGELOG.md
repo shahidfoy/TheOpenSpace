@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.51.1] - 2026-12-29
+
+### Fixed
+
+- One kerb on each side of a street again: narrowed old streets had a second row of kerb stones here and there, and a strip of low ground between the pavement and the houses. The pavement now goes on to the walls.
+
 ## [0.51.0] - 2026-12-28
 
 ### Changed
@@ -1538,7 +1544,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...HEAD
+[0.51.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.1...v0.50.0
 [0.49.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.0...v0.49.1
