@@ -17,7 +17,8 @@ import { lanesOfTile, alongside } from '../../data/lanes.js';
 import { cutOfTile, planned, inCut, inBore, onCross, linked, covered as roofed, dropped, landOf, plantsOf, table } from '../../data/cuts.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { PLATEAU_GAPS } from '../../data/plateauGaps.js';
-import { BAY, WALLS, REGION_WALLS, lin, ZINC, CHIMNEY, ROOFS_PITCHED, ROOFS_FLAT } from './palettes.js';
+import { BAY, WALLS, REGION_WALLS, lin, CHIMNEY } from './palettes.js';
+import { FLAT, ZINC, LEAD, roofMix, pickRoof, hasSlope, isHip, spireRoof, slopeUV, packSlope } from './roofs.js';
 
 // Decodes one OpenStreetMap vector tile (OpenMapTiles schema, served by OpenFreeMap) into flat geometry
 // buffers, off the main thread. Everything is in tile-local metres: x east, z south from the tile's NW
@@ -309,6 +310,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
   const gone = []; // the outlines left out for landmarks
   const grid = new Grid(48), outlines = []; // per building: { P (flat outer ring), x0, z0, x1, z1 }
   const signs = [];
+  const roofing = roofMix(region.lat, region.lon); // what roofs are made of here (roofs.js)
   const roofItems = []; // [type, x, z, rotY, height above the building's base, building index]
   // street walls for the facade kit (fire escapes, balconies, AC units, window boxes, placed near the camera):
   // [ax, az, bx, bz, nx, nz, style, flags, seed, h, bays, building] per outer wall edge, as the facade shader sees it
@@ -458,7 +460,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
         }
       }
       // roof shape: small simple near-rectangles get a pitched roof (gable or hipped), the rest are flat with a parapet
-      const rect = poly.length === 1 && outer.length === 5 && (style === 4 || (church === 1 && minH === 0 && area > 60)) && !(church && h > 22) ? rectOf(P) : null;
+      const rect = poly.length === 1 && outer.length === 5 && ((style === 4 && hasSlope(roofing, hash)) || (church === 1 && minH === 0 && area > 60)) && !(church && h > 22) ? rectOf(P) : null;
       const rise = rect ? (church ? Math.min(rect.short * 0.5, h * 0.7, 8) : Math.min(rect.short * 0.38, 3.2)) : 0;
       // (a church's roof slopes up from its walls all round in the same way, in tiles)
       // (only where its slopes fit: round a chapel or a deep corner they ran through each other)
@@ -469,7 +471,9 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
         return o.every((a, i) => { const j = (i + 1) % m, b = o[j], ex = b[0] - a[0], ez = b[1] - a[1], l = Math.hypot(ex, ez); return l < 0.05 || (s[j][0] - s[i][0]) * ex + (s[j][1] - s[i][1]) * ez > 0.1 * l * l; });
       });
       const nave = church === 1 && !rect && minH === 0 && area > 260 && fits();
-      const mansard = nave || (style === 7 && !rect && minH === 0 && h > 9 && area > 60);
+      // (a town house's outside France: tiles sloping up from the eaves, with a chimney or two, and not Paris's zinc)
+      const tiled = nave || (style === 7 && !region.fr && !rect && minH === 0 && h > 6 && area > 90 && fits());
+      const mansard = tiled || (region.fr && style === 7 && !rect && minH === 0 && h > 9 && area > 60);
       // a tower's spire, within its mapped height, unless another stage of the tower stands on it
       let spire = 0;
       if (church === 1 && !ch.flat && !rect && !nave && poly.length === 1 && h > 14 && h - minH > 2 && !raised.some((q) => q.m > h - 5 && q.m < h + 5 && inPoly(q.x, q.z, P))) {
@@ -477,7 +481,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
         h -= spire;
       }
       const parapet = !rect && !mansard && !spire && h > 6 && minH === 0 ? 0.9 : 0;
-      const mRise = nave ? 3 : mansard ? Math.min(3.4, 1.6 + h * 0.06) : 0, mIn = nave ? 2.2 : mansard ? Math.min(1.7, mRise * 0.55) : 0;
+      const mRise = nave ? 3 : tiled ? 1.5 : mansard ? Math.min(3.4, 1.6 + h * 0.06) : 0, mIn = tiled ? 2.2 : mansard ? Math.min(1.7, mRise * 0.55) : 0;
       // the collider stops at the wall tops (eaves, parapet); above that you stand on the drawn roof (osmLayer.roofAt)
       footprints.push({ ring: P, h: h + parapet, minH });
       // a water tank on some flat roofs: wooden towers in New York, panel tanks in East Asia
@@ -674,11 +678,16 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
         if (fw >= 0) { fwall.a[fw + 7] += word; fwall.a[fw + 8] += mask; }
       }
       // roof
-      const rc = rect ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : ROOFS_FLAT[hash % ROOFS_FLAT.length];
+      const cover = church && (rect || nave || spire) ? spireRoof(roofing, hash) : pickRoof(rect || tiled ? roofing.pitched : roofing.flat, hash);
+      const deck = rect ? null : nave || spire ? { kind: FLAT.zinc, colour: LEAD, seed: cover.seed } : tiled ? pickRoof(roofing.flat, hash) : mansard ? { kind: FLAT.zinc, colour: ZINC, seed: cover.seed } : cover, rc = (deck || cover).colour;
+      // (laid along the building's longest wall, from its first corner)
+      let lx = 1, lz = 0, lL = 0;
+      for (let i = 0; i < P.length; i += 2) { const j = (i + 2) % P.length, dx = P[j] - P[i], dz = P[j + 1] - P[i + 1], l = Math.hypot(dx, dz); if (l > lL) { lL = l; lx = dx / l; lz = dz / l; } }
+      const deckUV = (x, z) => uv.push((x - P[0]) * lx + (z - P[1]) * lz, (z - P[1]) * lx - (x - P[0]) * lz);
       if (rect) {
         // ridge along the long side; hipped (all four sides slope) or gable (two triangular wall ends)
         const { a, b2, c2, d } = rect; // corners, a→b2 the long side
-        const hip = R() < 0.5;
+        const hip = isHip(hash);
         const m1 = [(a[0] + d[0]) / 2, h + rise, (a[1] + d[1]) / 2], m2 = [(b2[0] + c2[0]) / 2, h + rise, (b2[1] + c2[1]) / 2];
         if (hip) {
           const dx = m2[0] - m1[0], dz = m2[2] - m1[2], l = Math.hypot(dx, dz), inset = Math.min(rise, l * 0.45) / l;
@@ -689,10 +698,10 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
           let n = faceN(p, q, s2); if ((into === roofs && n[1] < 0) || (into === walls && false)) { [q, s2] = [s2, q]; n = faceN(p, q, s2); }
           const s = pos.length / 3;
           for (const v of [p, q, s2]) { pos.push(v[0], v[1], v[2]); nrm.push(n[0], n[1], n[2]); col.push(color[0], color[1], color[2]); bid.push(b); fac.push(f4[0], f4[1], f4[2], f4[3]); }
-          uv.push(p[0] + p[2], p[1], q[0] + q[2], q[1], s2[0] + s2[2], s2[1]);
+          if (into === roofs) for (const v of [p, q, s2]) uv.push(...slopeUV(v, n, a, h)); else uv.push(p[0] + p[2], p[1], q[0] + q[2], q[1], s2[0] + s2[2], s2[1]);
           into.push(s, s + 1, s + 2);
         };
-        const RF = [20, 0, h, 0];
+        const RF = [20, cover.seed, h, packSlope(cover.kind, Math.hypot(rect.short / 2, rise))];
         tri(A3, B3, m2, roofs, rc, RF); tri(A3, m2, m1, roofs, rc, RF);
         tri(C3, D3, m1, roofs, rc, RF); tri(C3, m1, m2, roofs, rc, RF);
         if (hip) { tri(B3, C3, m2, roofs, rc, RF); tri(D3, A3, m1, roofs, rc, RF); }
@@ -723,9 +732,9 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
               const mx = (a0[0] + b0[0]) / 2, mz = (a0[2] + b0[2]) / 2, ix = (a1[0] + b1[0]) / 2, iz = (a1[2] + b1[2]) / 2;
               const outward = (mx - ix) * nrmF[0] + (mz - iz) * nrmF[2] > 0;
               const nb2 = Math.max(1, Math.round(L / BAY[7]));
-              const f4 = [nave ? 20 : 24, (hash % 997) / 997, h + mRise, 0], skin = nave ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : ZINC;
-              if (outward) quad(a0, b0, b1, a1, nrmF, skin, f4, [0, 0, nb2, 0, nb2, 1, 0, 1], walls);
-              else { nrmF = nrmF.map((v) => -v); quad(b0, a0, a1, b1, nrmF, skin, f4, [nb2, 0, 0, 0, 0, 1, nb2, 1], walls); }
+              const f4 = [tiled ? 20 : 24, (hash % 997) / 997, h + mRise, tiled ? packSlope(cover.kind, Math.hypot(mIn, mRise)) : 0], skin = tiled ? cover.colour : ZINC;
+              if (outward) quad(a0, b0, b1, a1, nrmF, skin, f4, tiled ? [a0, b0, b1, a1].flatMap((v) => slopeUV(v, nrmF, o[i], h)) : [0, 0, nb2, 0, nb2, 1, 0, 1], roofs);
+              else { nrmF = nrmF.map((v) => -v); quad(b0, a0, a1, b1, nrmF, skin, f4, tiled ? [b0, a0, a1, b1].flatMap((v) => slopeUV(v, nrmF, o[i], h)) : [nb2, 0, 0, 0, 0, 1, nb2, 1], roofs); }
             }
           }
           for (let ri = 0; ri < insetRings.length; ri++) { if (ri) holes.push(flat.length / 2); for (const q of insetRings[ri]) flat.push(q[0], q[1]); }
@@ -744,21 +753,36 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
           for (let i = 0; i < r.length - 1; i++) flat.push(r[i].x * k, r[i].y * k);
         }
         if (spire) {
-          const m = P.length / 2, sc = ROOFS_PITCHED[1 + (hash % 2) * 2], top3 = [px, h + spire, pz];
+          const m = P.length / 2, sc = cover.colour, top3 = [px, h + spire, pz];
           for (let i = 0; i < m; i++) {
             let p = [P[i * 2], h, P[i * 2 + 1]], q = [P[((i + 1) % m) * 2], h, P[((i + 1) % m) * 2 + 1]], n = faceN(p, q, top3);
             if (n[1] < 0) { [p, q] = [q, p]; n = faceN(p, q, top3); }
+            const p0 = [p[0], p[2]];
             const s = pos.length / 3;
-            for (const v of [p, q, top3]) { pos.push(v[0], v[1], v[2]); nrm.push(n[0], n[1], n[2]); col.push(sc[0], sc[1], sc[2]); bid.push(b); fac.push(20, 0, h, 0); uv.push(v[0] + v[2], v[1]); }
+            for (const v of [p, q, top3]) { pos.push(v[0], v[1], v[2]); nrm.push(n[0], n[1], n[2]); col.push(sc[0], sc[1], sc[2]); bid.push(b); fac.push(20, cover.seed, h, packSlope(cover.kind, 0)); uv.push(...slopeUV(v, n, p0, h)); }
             roofs.push(s, s + 1, s + 2);
+          }
+        }
+        // the parapet round a flat roof has a coping and an inner side: drawn from the street alone, it was a wall you could
+        // not see from the roof. (Among the walls, not the roofs: nobody stands on it, streetParkour.js)
+        if (parapet) for (let ri = 0; ri < poly.length; ri++) {
+          const o = poly[ri].slice(0, -1).map((q) => [q.x * k, q.y * k]), m = o.length;
+          let A = 0; for (let i = 0; i < m; i++) { const j = (i + 1) % m; A += o[i][0] * o[j][1] - o[j][0] * o[i][1]; }
+          const inn = offsetRing(o, 0.22, A > 0 === !ri ? -1 : 1), cc = c.map((v) => v * 0.8), f4 = [23, 0, h + parapet, 0], y1 = h + parapet;
+          for (let i = 0; i < m; i++) {
+            const j = (i + 1) % m, L = Math.hypot(o[j][0] - o[i][0], o[j][1] - o[i][1]); if (L < 0.3) continue;
+            const top = [[o[i][0], y1, o[i][1]], [o[j][0], y1, o[j][1]], [inn[j][0], y1, inn[j][1]], [inn[i][0], y1, inn[i][1]]];
+            const side = [[inn[i][0], y1, inn[i][1]], [inn[j][0], y1, inn[j][1]], [inn[j][0], h, inn[j][1]], [inn[i][0], h, inn[i][1]]];
+            if (faceN(...top)[1] < 0) { top.reverse(); }
+            let n = faceN(...side); if (n[0] * (inn[i][0] - o[i][0]) + n[2] * (inn[i][1] - o[i][1]) < 0) { side.reverse(); n = faceN(...side); }
+            quad(...top, [0, 1, 0], c, f4, [0, 0, 1, 0, 1, 1, 0, 1], walls); quad(...side, n, cc, f4, [0, 0, 1, 0, 1, 1, 0, 1], walls);
           }
         }
         const tri = earcut(flat, holes, 2);
         const s = pos.length / 3;
         for (let i = 0; i < flat.length; i += 2) {
-          const rcc = nave ? ROOFS_PITCHED[hash % ROOFS_PITCHED.length] : mansard ? ZINC : rc;
-          pos.push(flat[i], roofH, flat[i + 1]); nrm.push(0, 1, 0); col.push(rcc[0], rcc[1], rcc[2]); bid.push(b); fac.push(21, 0, roofH, 0);
-          uv.push(flat[i], flat[i + 1]);
+          pos.push(flat[i], roofH, flat[i + 1]); nrm.push(0, 1, 0); col.push(rc[0], rc[1], rc[2]); bid.push(b); fac.push(21, deck.seed, roofH, deck.kind);
+          deckUV(flat[i], flat[i + 1]);
         }
         for (let i = 0; i < tri.length; i += 3) {
           const a = tri[i], b1 = tri[i + 1], c1 = tri[i + 2];
@@ -805,7 +829,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
             }
             const cf = []; for (const q of ring) cf.push(q[0], q[1]);
             const ct = earcut(cf, [], 2), s2 = pos.length / 3;
-            for (let i = 0; i < cf.length; i += 2) { pos.push(cf[i], y1, cf[i + 1]); nrm.push(0, 1, 0); col.push(rc[0], rc[1], rc[2]); bid.push(b); fac.push(21, 0, y1, 0); uv.push(cf[i], cf[i + 1]); }
+            for (let i = 0; i < cf.length; i += 2) { pos.push(cf[i], y1, cf[i + 1]); nrm.push(0, 1, 0); col.push(rc[0], rc[1], rc[2]); bid.push(b); fac.push(21, deck.seed, y1, deck.kind); deckUV(cf[i], cf[i + 1]); }
             for (let i = 0; i < ct.length; i += 3) {
               const a2 = ct[i], b2 = ct[i + 1], c2 = ct[i + 2];
               const ux = cf[b2 * 2] - cf[a2 * 2], uz = cf[b2 * 2 + 1] - cf[a2 * 2 + 1], vx = cf[c2 * 2] - cf[a2 * 2], vz = cf[c2 * 2 + 1] - cf[a2 * 2 + 1];

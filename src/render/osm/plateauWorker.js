@@ -1,5 +1,7 @@
 import { MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
-import { BAY, WALLS, REGION_WALLS, ROOFS_FLAT, KIT } from './palettes.js';
+import { BAY, WALLS, REGION_WALLS, KIT } from './palettes.js';
+import { PITCH, roofMix, pickRoof, slopeUV, packSlope } from './roofs.js';
+const ROOFS = roofMix(35.66, 139.7); // (the surveyed zones are Tokyo's)
 
 // PLATEAU CHUNKS, unpacked off the main thread (see plateau.js): the file fetched and inflated, the meshes decoded,
 // the facade shader's attributes and the surface colours worked out, and the buildings' collision outlines found.
@@ -177,7 +179,7 @@ function buildingAttrs(L, table) {
     const T = table[L.code[i]] || table[0];
     const [style, seed, H, flags, base, top, ch] = T;
     const x = L.pos[i * 3], y = L.pos[i * 3 + 1], z = L.pos[i * 3 + 2], nx = L.nrm[i * 3], ny = L.nrm[i * 3 + 1], nz = L.nrm[i * 3 + 2];
-    let c;
+    let c, roofC = null;
     if (Math.abs(ny) < 0.5) { // wall
       const tx = -nz, tz = nx, tl = Math.hypot(tx, tz) || 1;
       uv[i * 2] = (x * tx + z * tz) / tl / BAY[style];
@@ -193,13 +195,16 @@ function buildingAttrs(L, table) {
       const pal = style === 2 || style === 3 || (style === 1 && H < 45) ? REGION_WALLS.asia : WALLS[style];
       c = pal[ch % pal.length];
     } else { // roof (and the odd underside)
-      uv[i * 2] = x; uv[i * 2 + 1] = z;
-      fac[i * 4] = 21; fac[i * 4 + 1] = seed; fac[i * 4 + 2] = Math.max(0, top - base);
-      c = ROOFS_FLAT[ch % ROOFS_FLAT.length];
+      // (a real slope: tiles on a house, sheet metal on anything bigger)
+      const slope = ny > 0.5 && ny < 0.97, m = pickRoof(slope ? ROOFS.pitched : ROOFS.flat, ch), on = slopeUV([x, y, z], [nx, ny, nz], [0, 0], base);
+      const kind = slope && top - base > 13 ? PITCH.seam : m.kind;
+      uv[i * 2] = slope ? on[0] : x; uv[i * 2 + 1] = slope ? on[1] : z;
+      fac[i * 4] = slope ? 20 : 21; fac[i * 4 + 1] = seed; fac[i * 4 + 2] = Math.max(0, top - base); fac[i * 4 + 3] = slope ? packSlope(kind, 0) : kind;
+      c = m.colour; roofC = slope ? c : null;
     }
     if (L.photo && L.photo[i * 4 + 3]) {
       const wall = Math.abs(ny) < 0.5;
-      c = photoColour(L.photo, i, wall, wall ? c : ROOF_PAINT[(ch >> 3) % ROOF_PAINT.length], !wall ? 0.75 : style === 2 || style === 3 ? 0.5 : style === 1 ? 0.3 : style === 0 ? 0.1 : 0.4);
+      c = photoColour(L.photo, i, wall, wall ? c : roofC || ROOF_PAINT[(ch >> 3) % ROOF_PAINT.length], !wall ? 0.75 : style === 2 || style === 3 ? 0.5 : style === 1 ? 0.3 : style === 0 ? 0.1 : 0.4);
     }
     col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
   }

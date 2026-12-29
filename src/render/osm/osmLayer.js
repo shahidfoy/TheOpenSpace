@@ -836,7 +836,7 @@ export class OsmLayer {
         const ax = P[a], ay = P[a + 1], az = P[a + 2], bx = P[b], by = P[b + 1], bz = P[b + 2], cx = P[c], cy = P[c + 1], cz = P[c + 2];
         const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
         const ny = uz * vx - ux * vz, nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
-        if (ny * ny < 0.09 * (nx * nx + ny * ny + nz * nz) || ny === 0) continue; // walls and steep faces aren't stood on
+        if (ny * ny < (bid ? 0.01 : 0.09) * (nx * nx + ny * ny + nz * nz) || ny === 0) continue; // walls and steep faces aren't stood on (a mansard's steepest sides are: left out, they were holes in the roof you fell through)
         tri[n * 3] = a; tri[n * 3 + 1] = b; tri[n * 3 + 2] = c; // (where its corners are in the points: a roof's, or a street's)
         own[n] = bid ? bid[I[k]] : -1;
         const i0 = Math.floor(Math.min(ax, bx, cx) / C), i1 = Math.floor(Math.max(ax, bx, cx) / C);

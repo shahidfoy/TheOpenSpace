@@ -674,6 +674,7 @@ export class VrmChar {
     this.trailSprings(dt);
     this.mixer.update(dt);
     this.onPose?.(dt);                // overrides on the normalized bones (sword grip) before they reach the mesh
+    this.overlay?.();                 // and what is laid over those for a moment (a hand on a ledge: ledgePose.js)
     this.vrm.update(dt);              // humanoid -> raw bones, spring-bone hair and cloth, expressions
     if (this.grafts.length) this.syncGrafts(dt);
   }
