@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RIPE } from '../patient.js';
+import { mine } from '../../creator/mine.js';
 
 // PORTRAITS OF THE REAL CHARACTERS, for the dialogue pages, the squad's cards and the cut-ins. The model itself is put
 // into a pose with a face, drawn once in flat two-tone light with an ink line, cut out like a sticker (ink, then paper)
@@ -116,7 +117,7 @@ class Studio {
   use(app) { this.app = app; }
   get small() { return this.app?.quality === 'mobile' || this.app?.quality === 'low'; }
 
-  cast(id, mood = 'calm') { return `${import.meta.env.BASE_URL}characters/busts/${id}-${mood}.webp`; }
+  cast(id, mood = 'calm') { return mine.find(id)?.pic || `${import.meta.env.BASE_URL}characters/busts/${id}-${mood}.webp`; }
 
   // a member of the squad, by the look they have on; Remi's pictures always have her in her hoodie
   face(m, mood = 'calm', hide = []) {

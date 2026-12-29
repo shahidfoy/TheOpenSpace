@@ -1,6 +1,6 @@
 import { slideAlong } from './osm/under/slide.js';
 import * as THREE from 'three';
-import { VrmChar, CHARACTERS, lookKey } from './chars/vrmChar.js';
+import { VrmChar, CHARACTERS, lookKey, picOf } from './chars/vrmChar.js';
 import { StreetParkour, insidePoly } from './osm/streetParkour.js';
 import { HumanSword } from './chars/katana.js';
 import { Aura } from './chars/aura.js';
@@ -69,7 +69,7 @@ export class EarthWalk {
     if (this.squad && this.squad.map((m) => m.def.id).join() === order.map((d) => d.id).join() && this.squad[0].key === this.keyOf(lead)) return;
     for (const m of this.squad || []) if (m.ch && m.ch !== this.ch) { this.view.scene.remove(m.ch.root); m.ch.dispose(); }
     this.squad = order.map((def) => ({ def, key: this.keyOf(def), ch: null, loading: null, hp: 100, down: false, ...ROLES[def.id] || ROLES.rachael,
-      thumb: `${import.meta.env.BASE_URL}characters/${def.thumb}` }));
+      thumb: picOf(def.thumb) }));
     this.squad.forEach((m) => this.roleOf(m));
     this.cur = 0;
   }

@@ -1736,3 +1736,5 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
 .arc-play nav :is(button, a):focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 @media (max-height: 500px) { .arc-play nav { top: 32%; } .arc-play nav.open { top: 50%; } } /* (on its side, a phone's thumbs are in the middle) */
 @media (prefers-reduced-motion: reduce) { .arc-play { animation: none; } }
+.sh-new i { display: grid; place-items: center; width: 100%; aspect-ratio: 1; font: 300 44px/1 var(--mono); color: var(--ice); background: #1a2230; }
+.sh-edit { width: 100%; margin-top: 12px; padding: 12px; font-family: var(--mono); letter-spacing: 0.12em; color: var(--ice); background: transparent; border: 1px solid var(--ice); cursor: pointer; } .sh-made[hidden] { display: none; }

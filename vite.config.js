@@ -41,5 +41,6 @@ export default defineConfig({
   base: './',
   plugins: [functionsDev(), signalDev()],
   server: { host: true, port: 5173 },
+  worker: { format: 'es' }, // (the character builder: src/creator/worker.js)
   build: { target: 'es2020', chunkSizeWarningLimit: 1200 },
 });

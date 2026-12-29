@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-29
+
+### Added
+
+- Create your own character, from the start menu or the wardrobe on Eden: male or female, body sizes, skin, eyes (two different ones if you like), 21 hairstyles in any colour, tops, bottoms, coats and shoes to mix as you please, and over 80 hats, ears, masks, glasses, bags, robot parts, wings and more, most of them in your own colours. Turn them round and watch them run while you choose. There are ready-made looks to start from, a random button, undo and redo, and codes to share a character with others.
+- Save up to ten of them. They are in your wardrobe, can be any class, go wherever you go, and are seen by your crew in missions.
+
 ## [0.52.0] - 2026-12-29
 
 ### Changed
@@ -1556,7 +1563,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...HEAD
+[0.53.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.50.0...v0.51.0

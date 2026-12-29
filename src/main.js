@@ -31,6 +31,7 @@ import { preloadPlanets, setPlanetAnisotropy } from './render/planets.js';
 import { BODIES } from './data/bodies.js';
 import { createInput } from './ui/input.js';
 import { arcadePlay } from './ui/arcadePlay.js';
+import { creator } from './ui/creator/open.js';
 import { Hud, fmtDur } from './ui/hud.js';
 import { dropLoader } from './ui/dropLoader.js';
 import { eden } from './sim/eden.js';
@@ -412,6 +413,7 @@ async function boot() {
     nav: () => app.shipView.ui.openNav(),
     missions: () => app.missions.open(),
     wardrobe: () => app.shipView.openWardrobe(),
+    creator: () => app.shipView.openCreator(),
     help: () => app.hud.act('help'),
     // (the street's own panels, from the part that matters here on)
     settings: () => { const h = app.hud.pSettings().html, i = h.indexOf('<h3>Graphics'); return i > 0 ? h.slice(i) : h; },
@@ -457,6 +459,7 @@ async function boot() {
     if (saveAcc > 10) { saveAcc = 0; app.save(); }
 
     if (app.hud.pause.frame(dt)) return; // (the street menu is open: it draws the screen, the city stands still)
+    if (creator.active) { app.input.sample(0); creator.frame(dt); return; } // (a character is being made: that screen draws for itself)
     if (arcadePlay.active) { app.input.sample(0); return; } // (a cabinet's game is on: it has the screen and the machine)
     app.earthView.loading = dropLoader.active || title.quiet; // (the city is built faster behind them: osmLayer)
     const view = app.mode === 'local' ? app.localView : app.mode === 'surface' ? app.surfaceView : app.mode === 'earth' ? app.earthView : app.mode === 'ship' ? app.shipView : app.mapView;
