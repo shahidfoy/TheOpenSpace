@@ -2,162 +2,61 @@ import * as THREE from 'three';
 import { isTouch } from '../../ui/tutorial.js';
 
 const _cam = new THREE.Vector3(), _aim = new THREE.Vector3(), _q2 = new THREE.Vector3(), _dir = new THREE.Vector3();
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { carDoors } from './trains.js';
+import { cabin, cabinGroup, lightCabin, FLOOR } from './trainCabin.js';
+import { inJapan } from '../../data/fleets.js';
 import { randomLook } from './streetPeople.js';
 import { audio } from '../../audio/audio.js';
 import { emit } from '../../sim/state.js';
 
 // RIDING A TRAIN, in real time. Stand on a platform beside a train with its doors open and press E: you step into
 // the car beside you, and the train goes on its way with you aboard, running its own timetable (trains.js): line
-// speed between stations, braking to the mark, the doors, the dwell. Inside it is a car of its own: the long
-// benches of a commuter train (or the rows of a Shinkansen), poles, straps, the hanging adverts, the screen over
-// each door with the next station, the lights; the city or the tunnel going by the windows. The other passengers
+// speed between stations, braking to the mark, the doors, the dwell. Inside it is a car of its own, after
+// the trains of the place (trainCabin.js), with the screens over each door; the city or the tunnel going by the windows. The other passengers
 // sit, stand on their phones and hang on to the straps; at each station some get off and others get on, more of
 // them at the rush hours. The chimes, the rumble and the motors' whine are synthesised (audio.js).
 //
 //   WASD walks up and down the car, the mouse looks round, Space sits down (on a free seat near you) or stands up,
 //   the wheel goes outside to watch the train run (and back in), E gets off when the doors are open.
 
-const FLOOR = 1.12; // the car's floor above the rail (a platform is 1.1)
 const EYE_STAND = 1.58, EYE_SIT = 1.16;
-
-function col(c) { return new THREE.Color(c); }
-// a box into a list of parts, coloured
-function box(parts, sx, sy, sz, x, y, z, c) {
-  const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y + sy / 2, z);
-  const k = col(c), n = g.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { a[i * 3] = k.r; a[i * 3 + 1] = k.g; a[i * 3 + 2] = k.b; }
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  parts.push(g);
-}
-
-// the inside of a car is lit by its own lights: the surfaces glow a little with their own colour, more at night
-const shellMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.08, emissive: 0xffffff, emissiveIntensity: 0.3 });
-shellMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor.rgb;'); };
-const steelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.85, emissive: 0xffffff, emissiveIntensity: 0.15 });
-steelMat.onBeforeCompile = shellMat.onBeforeCompile;
-const lightMat = new THREE.MeshBasicMaterial({ color: 0xfffaf0 });
-const glassMat = new THREE.MeshStandardMaterial({ color: 0x9fb8c8, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.14, depthWrite: false });
 const HIDE = new THREE.MeshBasicMaterial({ visible: false });
-const ADS = ['#f6c9d0', '#c9e6f6', '#fbe7a6', '#d6f0c8', '#e2d3f5', '#ffd8b5', '#f4f4f4', '#ffe066'];
+// the screens' words where the train is: [next, now at, the end of the line's words for a line with no name]
+const WORDS = [[[42.3, -5, 51.1, 8.2], 'PROCHAINE', 'STATION'], [[46.3, 5.9, 55.1, 17.2], 'NÄCHSTER HALT', 'HALT'], [[36, -9.6, 43.9, 3.4], 'PRÓXIMA', 'ESTACIÓN'], [[36.5, 6.5, 47.1, 18.6], 'PROSSIMA', 'FERMATA'], [[14, -118, 32, -86], 'PRÓXIMA', 'ESTACIÓN'], [[34, 126, 38.7, 129.7], '다음 역', '이번 역'], [[18, 97, 54, 126], '下一站', '到达']];
 
-// the screen over a door: the line's colour down the side, NEXT and the station's name (Japanese, then English)
+// the pair of screens over a door: on one the line and the next station; on the other the way on: the stations passed and
+// to come on the line's colour, or how fast it goes and how far the next one is
 class Lcd {
   constructor() {
-    this.c = document.createElement('canvas'); this.c.width = 512; this.c.height = 128;
-    this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.c = document.createElement('canvas'); this.c.width = 1024; this.c.height = 288;
+    this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
     this.mat = new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false });
     this.key = '';
   }
-  draw(line, colour, head, name, sub) {
-    const key = [line, colour, head, name, sub].join('|');
-    if (key === this.key) return;
-    this.key = key;
-    const g = this.c.getContext('2d');
-    g.fillStyle = '#0b0d12'; g.fillRect(0, 0, 512, 128);
-    g.fillStyle = colour || '#80c241'; g.fillRect(0, 0, 18, 128);
-    g.fillStyle = '#9aa4b4'; g.font = '600 22px system-ui, sans-serif'; g.textBaseline = 'top';
-    g.fillText(line || '', 34, 10);
-    g.fillStyle = '#ffb02e'; g.font = '700 24px system-ui, sans-serif'; g.fillText(head, 34, 44);
-    g.fillStyle = '#ffffff'; g.font = '800 46px system-ui, "Noto Sans JP", sans-serif';
-    const x0 = 34 + g.measureText(head).width * 0 + 130;
-    let fs = 46; while (fs > 22 && (g.font = `800 ${fs}px system-ui, "Noto Sans JP", sans-serif`, g.measureText(name).width > 512 - x0 - 12)) fs -= 2;
-    g.fillText(name, x0, 40 + (46 - fs) / 2);
-    if (sub) { g.fillStyle = '#7fd4ff'; g.font = '600 20px system-ui, sans-serif'; g.fillText(sub, x0, 96); }
+  // d: { line, colour, head, name, sub, at (stopped there), from (the station before), speed, side }
+  draw(d) {
+    const key = JSON.stringify(d); if (key === this.key) return; this.key = key;
+    const g = this.c.getContext('2d'), F = 'system-ui, "Noto Sans JP", sans-serif', col = d.colour || '#2f7fc0', fit = (t, w, s, min, k = 800) => { let f = s; while (f > min && (g.font = `${k} ${f}px ${F}`, g.measureText(t).width > w)) f -= 3; g.font = `${k} ${f}px ${F}`; };
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = '#f7f8fa'; g.fillRect(0, 0, 1024, 288);
+    // left: the station
+    g.fillStyle = '#14181f'; g.fillRect(0, 0, 512, 84); g.fillStyle = col; g.fillRect(0, 84, 512, 10);
+    g.fillStyle = col; g.beginPath(); g.roundRect(20, 20, 46, 46, 12); g.fill(); g.fillStyle = '#fff'; fit(d.line || '', 410, 34, 18, 600); g.fillText(d.line || '', 84, 55);
+    g.fillStyle = '#5a6472'; g.font = `700 32px ${F}`; g.fillText(d.head, 26, 138);
+    g.fillStyle = '#10141a'; fit(d.name, 460, 88, 30); g.fillText(d.name, 26, 222);
+    g.fillStyle = '#5a6472'; g.font = `600 28px ${F}`; g.fillText(d.sub || '', 26, 268);
+    // right: the way there
+    g.save(); g.translate(512, 0); g.fillStyle = '#e9ecf0'; g.fillRect(0, 0, 512, 288); g.fillStyle = '#14181f'; g.fillRect(0, 0, 512, 60);
+    g.fillStyle = '#ffd34d'; g.font = `700 30px ${F}`; g.fillText(d.speed, 24, 41); if (d.side) { g.fillStyle = '#8fe0a4'; g.textAlign = 'right'; g.fillText(d.side, 490, 41); g.textAlign = 'left'; }
+    g.fillStyle = '#b9c0ca'; g.fillRect(60, 150, 392, 16); g.fillStyle = col; g.fillRect(60 + 392 * d.way, 150, 392 * (1 - d.way), 16);
+    for (const [x, on] of [[60, false], [452, true]]) { g.fillStyle = on ? col : '#b9c0ca'; g.beginPath(); g.arc(x, 158, 21, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, 158, 11, 0, 7); g.fill(); }
+    const x = 60 + 392 * d.way; g.fillStyle = '#e23b2e'; g.beginPath(); g.moveTo(x - 20, 104); g.lineTo(x + 20, 104); g.lineTo(x, 138); g.fill();
+    g.fillStyle = '#39424e'; fit(d.from || '', 210, 28, 15, 700); g.fillText(d.from || '', 24, 226); g.fillStyle = '#10141a'; fit(d.name, 240, 28, 15, 700); g.textAlign = 'right'; g.fillText(d.name, 490, 226); g.textAlign = 'left';
+    g.restore();
     this.tex.needsUpdate = true;
   }
 }
 
-// the inside of one car (car metres: +z the way its cab end points, floor at FLOOR); cached by the car's shape
-const cache = new Map();
-function interiorParts(look, cab) {
-  const key = `${look.kind}|${look.len}|${look.w}|${look.h}|${cab}`;
-  if (cache.has(key)) return cache.get(key);
-  const L = look.len, W = look.w, H = look.h, hw = W / 2 - 0.1, F = FLOOR, C = Math.min(H - 0.3, F + 2.35);
-  const shell = [], steel = [], lamps = [], glass = [], leaves = { '1a': [], '1b': [], '-1a': [], '-1b': [] }, seats = [], ads = [];
-  const cream = '#ece8df', grey = '#c9cdd3', seatC = look.kind === 'shinkansen' ? '#3b5aa8' : look.kind === 'tram' ? '#8a3b3b' : '#2f5d9e';
-  const z0 = -L / 2 + 0.2, z1 = L / 2 - 0.2, end0 = cab < 0 ? z0 + 1.6 : z0, end1 = cab > 0 ? z1 - 1.6 : z1; // (the cab: behind a partition)
-  box(shell, W - 0.16, 0.05, end1 - end0, 0, F - 0.05, (end0 + end1) / 2, '#80858f'); // floor
-  box(shell, 0.5, 0.012, end1 - end0, 0, F, (end0 + end1) / 2, '#9aa0aa'); // (the aisle's lighter strip)
-  box(shell, W - 0.16, 0.05, end1 - end0, 0, C, (end0 + end1) / 2, '#f3f2ee'); // ceiling
-  box(shell, 0.5, 0.12, end1 - end0, 0, C - 0.12, (end0 + end1) / 2, '#e4e3df'); // the duct down the middle
-  for (const s of [-1, 1]) box(lamps, 0.16, 0.025, end1 - end0 - 1, s * 0.5, C - 0.03, (end0 + end1) / 2); // light strips
-  for (const [z, d] of [[end0, 1], [end1, -1]]) { // the end walls, with the gangway door's window (or the cab's)
-    box(shell, W - 0.16, C - F, 0.06, 0, F, z + d * 0.03, cream);
-    box(shell, 0.9, 1.0, 0.02, 0, F + 0.95, z + d * 0.07, '#2c323a');
-    box(steel, 0.95, 1.95, 0.02, 0, F, z + d * 0.065, grey);
-  }
-  const doors = carDoors(look, cab), DW = 1.3;
-  // along each side: wall below and above the windows, the window glass, pillars; openings at the doors
-  const cuts = doors.map((z) => [z - DW / 2 - 0.08, z + DW / 2 + 0.08]).sort((a, b) => a[0] - b[0]);
-  const segs = []; let a = end0;
-  for (const [c0, c1] of cuts) { if (c0 > a + 0.05) segs.push([a, c0]); a = c1; }
-  if (end1 > a + 0.05) segs.push([a, end1]);
-  const wy0 = F + 0.82, wy1 = F + 1.86;
-  for (const s of [-1, 1]) {
-    const x = s * hw;
-    for (const [p, q] of segs) {
-      const m = (p + q) / 2, n = q - p;
-      box(shell, 0.06, wy0 - F, n, x, F, m, cream);
-      box(shell, 0.06, C - wy1, n, x, wy1, m, cream);
-      box(glass, 0.02, wy1 - wy0, n, x + s * 0.02, wy0, m);
-      for (let z = p; z <= q + 0.01; z += Math.max(1.2, n / Math.max(1, Math.round(n / 2.2)))) box(shell, 0.1, wy1 - wy0, 0.1, x, wy0, Math.min(q - 0.05, Math.max(p + 0.05, z)), '#d8d4ca');
-      box(steel, 0.05, 0.04, n, x - s * 0.04, wy0 - 0.02, m, grey); // the window sill
-      if (look.kind === 'shinkansen') continue;
-      // a long bench (a sitting place every 0.46 m), its back, the end screens, the rail and straps above
-      if (n < 1.6) continue;
-      const bn = n - 0.35, bx = x - s * 0.3;
-      box(shell, 0.42, 0.33, bn, bx + s * 0.02, F, m, '#3a3d44');
-      box(shell, 0.5, 0.1, bn, bx, F + 0.33, m, seatC);
-      box(shell, 0.09, 0.42, bn, x - s * 0.07, F + 0.46, m, seatC);
-      for (const e of [-1, 1]) box(steel, 0.6, 0.95, 0.04, x - s * 0.32, F + 0.05, m + e * (bn / 2 + 0.02), grey);
-      const k = Math.max(1, Math.floor(bn / 0.46));
-      for (let i = 0; i < k; i++) seats.push({ x: x - s * 0.36, z: m - bn / 2 + (bn / k) * (i + 0.5), fx: -s, fz: 0 });
-      box(steel, 0.035, 0.035, bn, x - s * 0.62, F + 1.86, m, grey);
-      for (let z = m - bn / 2 + 0.3; z < m + bn / 2 - 0.2; z += 0.55) { box(steel, 0.02, 0.2, 0.025, x - s * 0.62, F + 1.66, z, '#e8e8e8'); box(steel, 0.025, 0.12, 0.12, x - s * 0.62, F + 1.54, z, '#f0f0f0'); }
-    }
-    for (const z of doors) {
-      box(shell, 0.08, C - (F + 1.92), DW + 0.2, x, F + 1.92, z, cream); // the lintel
-      box(steel, 0.035, C - F, 0.035, x - s * 0.5, F, z - DW / 2 - 0.25, grey); // poles by the door
-      box(steel, 0.035, C - F, 0.035, x - s * 0.5, F, z + DW / 2 + 0.25, grey);
-      // the door leaves (sliding apart, see Ride.update): stainless with a tall window
-      for (const [h, dz] of [['a', -DW / 4], ['b', DW / 4]]) {
-        const P = leaves[`${s}${h}`];
-        box(P, 0.05, 0.95, DW / 2, x + s * 0.05, F - 0.02, z + dz, '#b9bdc3');
-        box(P, 0.05, 0.22, DW / 2, x + s * 0.05, F + 1.7, z + dz, '#b9bdc3');
-        box(P, 0.05, 0.77, 0.08, x + s * 0.05, F + 0.93, z + dz - DW / 4 + 0.04, '#b9bdc3');
-        box(P, 0.05, 0.77, 0.08, x + s * 0.05, F + 0.93, z + dz + DW / 4 - 0.04, '#b9bdc3');
-      }
-      box(shell, 0.05, 0.012, DW, x - s * 0.04, F, z, '#e8c638'); // the yellow line at the threshold
-    }
-  }
-  if (look.kind === 'shinkansen') { // rows of forward-facing seats, three and two either side of the aisle
-    for (let z = end0 + 1.6; z < end1 - 1.0; z += 1.04) {
-      for (const x of [-1.4, -0.95, 0.4, 0.85, 1.3]) {
-        box(shell, 0.44, 0.42, 0.46, x, F, z, '#3a3d44');
-        box(shell, 0.46, 0.1, 0.48, x, F + 0.42, z, seatC);
-        box(shell, 0.46, 0.72, 0.1, x, F + 0.5, z - 0.26, seatC);
-        box(shell, 0.3, 0.14, 0.11, x, F + 1.2, z - 0.26, '#f4f4f2'); // (the headrest cover)
-        seats.push({ x, z: z + 0.05, fx: 0, fz: 1 });
-      }
-      box(steel, 1.35, 0.05, 0.4, 0.85, F + 1.95, z, grey); box(steel, 0.9, 0.05, 0.4, -1.17, F + 1.95, z, grey); // luggage racks
-    }
-  } else {
-    // the hanging adverts down the middle of the car, and the sliding panels' screens over the doors
-    for (let z = end0 + 2.2; z < end1 - 1.6; z += 2.6) for (const x of [-0.36, 0.36]) ads.push([x, C - 0.44, z]);
-  }
-  for (const [x, y, z] of ads) box(shell, 0.56, 0.34, 0.012, x, y, z, ADS[(Math.abs(Math.round(z * 7 + x * 3)) | 0) % ADS.length]);
-  const out = {
-    shell: mergeGeometries(shell), steel: steel.length ? mergeGeometries(steel) : null, lamps: mergeGeometries(lamps), glass: mergeGeometries(glass),
-    leaves: Object.fromEntries(Object.entries(leaves).map(([k, v]) => [k, v.length ? mergeGeometries(v) : null])),
-    seats, doors, hw, C, end0, end1, ads,
-  };
-  cache.set(key, out);
-  return out;
-}
-
-const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export class TrainRide {
   constructor(view) {
@@ -191,23 +90,15 @@ export class TrainRide {
     this.R = R; this.m = m; this.active = true;
     this.trains.rider = R;
     this.trains.onLost = (T) => { if (T === this.R) this.lost(); };
-    const I = this.I = interiorParts(R.look, m.userData.cab);
-    // the car's outside goes (you're in it); its inside comes
+    const I = this.I = cabin(R.look, m.userData.cab);
+    // the car's outside goes (you're in it); its inside comes. The cars before and behind it too, seen through the ends
     this.saved = m.material; m.material = HIDE;
     m.userData.lit.visible = false;
     R.hideCar = m;
-    const g = this.inside = new THREE.Group();
-    const add = (geo, mat, sh = true) => { if (!geo) return null; const o = new THREE.Mesh(geo, mat); o.castShadow = sh; o.receiveShadow = true; g.add(o); return o; };
-    add(I.shell, shellMat); add(I.steel, steelMat, false); add(I.lamps, lightMat, false);
-    const gl = add(I.glass, glassMat, false); if (gl) gl.renderOrder = 2;
-    this.leaves = {};
-    for (const k of Object.keys(I.leaves)) this.leaves[k] = add(I.leaves[k], steelMat, false);
-    // the screens over the doors, facing in
-    for (const s of [-1, 1]) for (const z of I.doors) {
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.215), this.lcd.mat);
-      p.position.set(s * (I.hw - 0.05), FLOOR + 2.06, z); p.rotation.y = -s * Math.PI / 2;
-      g.add(p);
-    }
+    const g = this.inside = cabinGroup(I); this.leaves = g.leaves;
+    const cars = R.g.children, n = cars.indexOf(m); this.beside = [cars[n - 1], cars[n + 1]].filter(Boolean).map((c) => { const q = cabinGroup(cabin(R.look, c.userData.cab)); c.add(q); return [c, q, c.material]; });
+    for (const o of [g, ...this.beside.map((q) => q[1])]) this.addScreens(o, o === g ? I : cabin(R.look, this.beside.find((q) => q[1] === o)[0].userData.cab));
+    this.showInside(true);
     m.add(g);
     // you, just inside the door you came through, looking across the car
     const zD = I.doors.reduce((b, z) => (Math.abs(z - hit.lz) < Math.abs(b - hit.lz) ? z : b), I.doors[0] ?? 0);
@@ -223,7 +114,21 @@ export class TrainRide {
     emit('toast', { text: `🚆 ${this.lineName()}${nm ? ` · at ${nm}` : ''} · ${isTouch() ? 'stick to walk · SIT and OUTSIDE below · GET OFF at a station' : 'WASD walk · Space sit · wheel: outside view · E get off at a station'}` });
   }
 
-  lineName() { const i = this.R.info; return i ? i.en || i.name : this.R.look.kind === 'shinkansen' ? 'Shinkansen' : this.R.T.tunnel ? 'Subway' : 'Local train'; }
+  // (the two halves of the picture on the two screens over each door)
+  addScreens(g, I) {
+    if (!I.screenGeo) {
+      const P = []; const U = [], N = [];
+      for (const [x, y, z, nx, half, nz] of I.screens) { const w = 0.29, h = 0.082, tx = nz ? nz : 0, tz = nz ? 0 : -nx; const q = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]; for (const [a, b] of q) { P.push(x + tx * a * w, y + b * h, z + tz * a * w); U.push((half + (a + 1) / 2) / 2, (b + 1) / 2); N.push(nx, 0, nz || 0); } }
+      const o = I.screenGeo = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    }
+    g.add(new THREE.Mesh(I.screenGeo, this.lcd.mat));
+  }
+  // in the car, or outside watching it: which of its two sides is drawn
+  showInside(on) {
+    const m = this.m, R = this.R; m.material = on ? HIDE : this.saved; m.userData.lit.visible = !on; R.hideCar = on ? m : null; this.inside.visible = on;
+    for (const [c, q, mat] of this.beside || []) { c.material = on ? HIDE : mat; c.userData.lit.visible = !on; q.visible = on; }
+  }
+  lineName() { const i = this.R.info; return i ? i.en || i.name : this.R.look.kind === 'shinkansen' ? 'Shinkansen' : this.R.look.kind === 'tram' ? 'Tram' : this.R.T.tunnel ? 'Subway' : 'Local train'; }
   nameOf(st) { return st ? st.en || st.name || '' : ''; }
 
   // who's aboard: more at the rush hours, few late at night
@@ -233,8 +138,8 @@ export class TrainRide {
     const fill = rush ? 0.95 : late ? 0.25 : 0.6;
     this.people = [];
     for (const s of I.seats) if (Math.random() < fill) this.people.push(this.person({ seat: s }));
-    const standing = Math.round(rush ? 16 : late ? 0 : 3 + Math.random() * 4);
-    for (let i = 0; i < standing; i++) this.people.push(this.person({ x: (Math.random() < 0.5 ? -1 : 1) * (I.hw - 0.62 - Math.random() * 0.2), z: I.end0 + 1 + Math.random() * (I.end1 - I.end0 - 2) }));
+    const standing = this.rows() ? 0 : Math.round(rush ? 16 : late ? 0 : 3 + Math.random() * 4);
+    for (let i = 0; i < standing; i++) this.people.push(this.person({ ...this.stand() }));
   }
   person({ seat = null, x = 0, z = 0 }) {
     const p = { look: randomLook(), scale: 0.94 + Math.random() * 0.12, phase: Math.random() * 10, gait: 0, seat, x: seat ? seat.x : x, z: seat ? seat.z : z, ax: 0, az: 1, path: null, s: { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, phase: 0, sit: 0 } };
@@ -244,6 +149,10 @@ export class TrainRide {
     else { p.ax = x > 0 ? 1 : -1; p.az = 0; } // standing at the seats, facing the window
     return p;
   }
+  // seats in rows across the car, an aisle between them: nobody stands among them, and all walk by the aisle
+  rows() { return !!this.I.rows; }
+  stand() { const I = this.I; return { x: (Math.random() < 0.5 ? -1 : 1) * (I.hw - 0.62 - Math.random() * 0.2), z: I.end0 + 1 + Math.random() * (I.end1 - I.end0 - 2) }; }
+  aisle() { const I = this.I; if (I.aisle == null) { let a = -9, b = 9; for (const s of I.seats) if (s.x < 0) a = Math.max(a, s.x); else b = Math.min(b, s.x); I.aisle = a > -9 && b < 9 ? (a + b) / 2 : 0; } return I.aisle; }
   freeSeat(x, z, r = 1.4) {
     let best = null, bd = r;
     for (const s of this.I.seats) { if (s.taken) continue; const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; best = s; } }
@@ -257,19 +166,21 @@ export class TrainRide {
     const nearDoor = (z) => doors.reduce((b, d) => (Math.abs(d - z) < Math.abs(b - z) ? d : b), doors[0]);
     for (const p of this.people) {
       if (p.path || Math.random() > 0.3) continue;
-      const zD = nearDoor(p.z);
+      const zD = nearDoor(p.z), z0 = p.z;
       if (p.seat) { p.seat.taken = null; p.seat = null; }
       p.path = [[side * (I.hw - 0.9), zD + (Math.random() - 0.5) * 0.5], [side * (I.hw + 0.2), zD], [side * (I.hw + 1.9), zD + (Math.random() - 0.5) * 1.2]];
+      if (this.rows()) p.path.unshift([this.aisle(), z0], [this.aisle(), zD]);
       p.leave = true; p.wait = Math.random() * 3;
     }
     const h = this.view.localHour ?? 12, rush = (h > 7 && h < 9.5) || (h > 17 && h < 19.5);
     const n = Math.round((rush ? 8 : 3) * (0.5 + Math.random()));
     for (let i = 0; i < n; i++) {
       const zD = doors[(Math.random() * doors.length) | 0];
-      const s = this.freeSeat(side * (I.hw - 0.3), zD, 6);
+      const rows = this.rows(), s = this.freeSeat(side * (I.hw - 0.3), zD, rows ? 14 : 6); if (rows && !s) continue;
       const p = this.person({ x: side * (I.hw + 1.9), z: zD + (Math.random() - 0.5) * 1.4 });
       const to = s ? [s.x, s.z] : [-side * (I.hw - 0.62), zD + (Math.random() - 0.5) * 2.5];
       p.path = [[side * (I.hw + 0.2), zD], [side * (I.hw - 0.9), zD], to];
+      if (rows) p.path.splice(2, 0, [this.aisle(), zD], [this.aisle(), s.z]);
       if (s) { s.taken = p; p.target = s; }
       p.wait = 1.5 + Math.random() * 4; p.boarding = true;
       this.people.push(p);
@@ -286,7 +197,7 @@ export class TrainRide {
       if (!this.outside && !p.seat && Math.hypot(p.x - this.x, p.z - this.z) < 0.45) continue; // (not through your eyes)
       S.pos.set(p.x, FLOOR, p.z).applyMatrix4(m.matrixWorld);
       const wx = p.ax * c + p.az * sn, wz = -p.ax * sn + p.az * c;
-      S.yaw = Math.atan2(wx, -wz); S.look = p.look; S.scale = p.scale; S.gait = p.gait; S.phase = p.phase;
+      S.yaw = Math.atan2(wx, -wz); S.look = p.look; S.scale = p.scale; S.gait = p.gait; S.phase = p.phase; S.pace = p.gait ? 1.15 : 0;
       S.sit = p.seat && !p.path ? 1 : 0;
       S.phone = p.phone && !p.path; S.look2 = p.sleepy ? 0.7 : p.phone ? 0.4 : 0.05;
       S.armR = S.armL = S.elbowR = S.elbowL = undefined;
@@ -347,7 +258,7 @@ export class TrainRide {
     if (this.seat) { this.x = this.seat.x; this.z = this.seat.z; }
     // ---- the doors: slide apart on the platform's side
     const open = R.doors || 0;
-    for (const s of [-1, 1]) for (const h of ['a', 'b']) { const o = this.leaves[`${s}${h}`]; if (o) o.position.z = s === R.side ? (h === 'a' ? -1 : 1) * open * 0.64 : 0; }
+    for (const s of [-1, 1]) for (const h of ['a', 'b']) { const o = this.leaves[`${s}${h}`]; if (o) o.position.z = s === R.side ? (h === 'a' ? -1 : 1) * open * (In.rows ? 0.84 : 0.64) : 0; }
     // ---- the timetable as you hear it: chimes and announcements
     // the next station: the timetable's (on this piece of track), else the next one along the track it will call at
     if ((this.guessT = (this.guessT || 0) - dt) <= 0) { this.guessT = 1.5; this.guess = R.next ? null : this.trains.nextCall(R); }
@@ -367,9 +278,11 @@ export class TrainRide {
     this.doorsWas = open;
     // ---- the screen over the doors (Japanese and English in turn)
     this.tick += dt;
-    const jp = Math.floor(this.tick / 4) % 2 === 0, S2 = R.atStop && R.dwell > 0 ? st : next;
-    const nm = S2 ? (jp ? S2.name || S2.en : S2.en || S2.name) : '';
-    this.lcd.draw(this.lineName(), R.info?.colour, R.atStop && R.dwell > 0 ? (jp ? 'ただいま' : 'NOW AT') : (jp ? 'つぎは' : 'NEXT'), nm || (jp ? '—' : '—'), R.atStop && R.dwell > 0 ? '' : togo < 5000 ? `${togo > 1000 ? (togo / 1000).toFixed(1) + ' km' : Math.round(togo) + ' m'}` : '');
+    const [la, lo] = this.view.info?.lat != null ? [this.view.info.lat, this.view.info.lon] : [35.7, 139.7], home = inJapan(la, lo), W = home ? null : WORDS.find(([q]) => la > q[0] && lo > q[1] && la < q[2] && lo < q[3]);
+    const own = Math.floor(this.tick / 4) % 2 === 0, stopped = R.atStop && R.dwell > 0, S2 = stopped ? st : next;
+    const nm = S2 ? (own ? S2.name || S2.en : S2.en || S2.name) : '', far = togo < 9000 ? (togo > 950 ? (togo / 1000).toFixed(1) + ' km' : Math.round(togo / 50) * 50 + ' m') : '';
+    if (stopped) { this.from = st; this.gap = 0; } else if (Number.isFinite(togo)) this.gap = Math.max(this.gap || 0, togo);
+    this.lcd.draw({ line: this.lineName(), colour: R.info?.colour, head: stopped ? (own && home ? 'ただいま' : own && W ? W[2] : 'NOW AT') : own && home ? 'つぎは' : own && W ? W[1] : 'NEXT', name: nm || '—', sub: stopped ? '' : far, from: this.from ? (own ? this.from.name || this.from.en : this.from.en || this.from.name) : '', way: stopped ? 1 : this.gap ? Math.round((1 - Math.min(1, togo / this.gap)) * 40) / 40 || 0 : 0, speed: `${Math.round((R.v * 3.6) / 5) * 5} km/h`, side: open > 0.05 ? 'OPEN' : '' });
     // ---- the passengers: the ones on the move walk their path; the rest sway a little with the car
     const acc = R.v - (R.prevV ?? R.v);
     for (let i = this.people.length - 1; i >= 0; i--) {
@@ -405,7 +318,7 @@ export class TrainRide {
     const eyeY = FLOOR + (this.seat ? EYE_SIT : EYE_STAND);
     this.eye.set(this.x + sway, eyeY, this.z).applyMatrix4(m.matrixWorld);
     if (this.outside) {
-      m.material = this.saved; m.userData.lit.visible = true; R.hideCar = null; this.inside.visible = false;
+      if (this.inside.visible) this.showInside(false);
       const cx = m.position.x, cy = m.position.y + 2, cz = m.position.z;
       const T = this.trains, inTunnel = (x) => T.inTunnel(R, x);
       const len = R.g.children.length * R.look.len, d = THREE.MathUtils.clamp(this.camDist * 0.5, 6, 14);
@@ -435,14 +348,13 @@ export class TrainRide {
         camera.lookAt(cx, cy, cz);
       }
     } else {
-      m.material = HIDE; m.userData.lit.visible = false; R.hideCar = m; this.inside.visible = true;
+      if (!this.inside.visible) this.showInside(true);
       camera.position.copy(this.eye);
       m.getWorldQuaternion(_q);
       camera.quaternion.copy(_q).multiply(new THREE.Quaternion().setFromEuler(_e.set(this.pitch, this.yaw, 0, 'YXZ')));
     }
     const night = this.view.osm.U.uNight.value;
-    shellMat.emissiveIntensity = 0.18 + 0.22 * night + (R.T.tunnel ? 0.15 : 0);
-    steelMat.emissiveIntensity = 0.08 + 0.12 * night;
+    lightCabin(0.2 + 0.2 * night + (R.T.tunnel ? 0.14 : 0));
     const total = Math.max(1, R.dwellT || 1);
     this.info = {
       line: this.lineName(), colour: R.info?.colour || null, speed: R.v, doors: open > 0.6, seated: !!this.seat, outside: this.outside,
@@ -465,7 +377,7 @@ export class TrainRide {
   }
   stop() {
     const m = this.m;
-    if (m) { m.material = this.saved || m.material; if (m.userData.lit) m.userData.lit.visible = true; if (this.inside) m.remove(this.inside); }
+    if (m) { if (this.inside && this.R) this.showInside(false); if (this.inside) m.remove(this.inside); for (const [c, q] of this.beside || []) c.remove(q); this.beside = null; }
     if (this.R) this.R.hideCar = null;
     for (const s of this.I?.seats || []) s.taken = null;
     this.trains.rider = null; this.trains.onLost = null;

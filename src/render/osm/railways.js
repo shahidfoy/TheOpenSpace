@@ -1,6 +1,12 @@
+import { easeBends } from './easeBends.js';
+import { bound, faced } from './under/wayfinding.js';
+import { leftHandTraffic } from './streetLife.js';
+import { stationCrossings, paintCrossings } from './stationCross.js';
+import { waysIn } from './stationNav.js';
+import { metroStyle, lining, invert } from './metroStyle.js';
 import * as THREE from 'three';
-import { Trains } from './trains.js';
-import { lineAt, lineOfTrack, loadLines } from './railLines.js';
+import { Trains, abroad } from './trains.js';
+import { endOf, lineAt, lineOfTrack, loadLines, tileLatLon } from './railLines.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
 import { bounds, gpuOnly } from '../lean.js';
 import { LevelCrossings } from './levelCrossing.js';
@@ -19,7 +25,9 @@ import { latOfRow, lonOfCol } from './osmLayer.js';
 import { nightSign } from './signLight.js';
 import { Under } from './under/concourse.js';
 import { RoadsBelow } from './under/roads.js';
-import { CEIL } from './under/field.js';
+import { apart, evenGround, evenOut } from './evenTrack.js';
+import { follow as followOver, tie } from './under/tieTracks.js';
+import { CEIL, meeting } from './under/field.js';
 import { drawCrossing, joinPlatforms } from './under/crossing.js';
 import { OPEN, WELL_HW } from './under/plan.js';
 import { openingOf, sameOpenings } from './deckOpening.js';
@@ -38,7 +46,10 @@ import { TOP, cutHalls, hall as openHall, letGo, liftFeet, moved, reached } from
 // Trains run on all of it (trains.js).
 
 const TUN0 = 12.4, TUN_STEP = 6; // the rail top of a layer -1 tunnel, and each layer below (m under the street; a tube is 5.8 m high, so one line passes clear over another line's hall)
+const CROWN = 5.15; // m: a round or vaulted tunnel's crown over its rails
 const TUN_W = 2.7, TUN_H = 5.4, TUN_NEAR = 9; // a tunnel's half-width and height; tracks nearer than TUN_NEAR share one
+const COVER = 6.5; // a tunnel's rails are at least this far under the street (m)
+const BANK = 0.9; // the most a track is raised on its ballast to lie even (m)
 const SEG = 8;            // track split (m) so it follows the ground
 const PLAT_Y = 1.1;       // platform above the rail top (m)
 const GC = 16;            // floor grid cell (m)
@@ -133,13 +144,24 @@ function* paintOver(list, MM) {
 
 // --------------------------------------------------------------- geometry helpers (into flat arrays)
 class Geo {
-  constructor() { this.p = []; this.n = []; this.u = []; this.i = []; }
+  constructor() { this.p = []; this.n = []; this.u = []; this.i = []; this.cut = null; } // (cut(x, y, z): nothing is drawn there, the way of another train)
   quad(a, b, c, d, nrm, uv = [0, 0, 1, 0, 1, 1, 0, 1]) { // a b c d counter-clockwise seen from the normal side
+    if (this.cut && this.open(a, b, c, d, nrm, uv)) return;
     const s = this.p.length / 3;
     for (const q of [a, b, c, d]) this.p.push(q[0], q[1], q[2]);
     for (let k = 0; k < 4; k++) this.n.push(nrm[0], nrm[1], nrm[2]);
     this.u.push(...uv);
     this.i.push(s, s + 1, s + 2, s, s + 2, s + 3);
+  }
+  // the same less what is cut out of it, in pieces of some 0.6 m; false if there is nothing to cut
+  open(a, b, c, d, nrm, uv) {
+    const cut = this.cut, l = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]), nu = Math.max(1, Math.ceil(Math.max(l(a, b), l(d, c)) / 0.6)), nv = Math.max(1, Math.ceil(Math.max(l(a, d), l(b, c)) / 0.6));
+    const at = (u, v) => [0, 1, 2].map((k) => (a[k] * (1 - u) + b[k] * u) * (1 - v) + (d[k] * (1 - u) + c[k] * u) * v), tx = (u, v) => [0, 1].map((k) => (uv[k] * (1 - u) + uv[2 + k] * u) * (1 - v) + (uv[6 + k] * (1 - u) + uv[4 + k] * u) * v);
+    const gone = []; let any = false; for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const g = cut(...at((i + 0.5) / nu, (j + 0.5) / nv)); gone.push(g); any ||= g; }
+    if (!any) return false;
+    this.cut = null;
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { if (gone[j * nu + i]) continue; let k = i; while (k + 1 < nu && !gone[j * nu + k + 1]) k++; const u0 = i / nu, u1 = (k + 1) / nu, v0 = j / nv, v1 = (j + 1) / nv; this.quad(at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1), nrm, [...tx(u0, v0), ...tx(u1, v0), ...tx(u1, v1), ...tx(u0, v1)]); i = k; }
+    this.cut = cut; return true;
   }
   box(cx, cy, cz, sx, sy, sz, rot = 0) { // axis box, turned about y
     const c = Math.cos(rot), s = Math.sin(rot);
@@ -177,6 +199,16 @@ function dense(pts, step = SEG) {
   }
   return out;
 }
+// a mapped line cut where it turns back on itself, as through a crossover and home again: each way a track of its own
+// (as one, the tunnel's wall went right across it at the turn)
+function oneWay(pts) {
+  const out = []; let a = 0;
+  for (let i = 2; i + 3 < pts.length; i += 2) {
+    const ux = pts[i] - pts[i - 2], uz = pts[i + 1] - pts[i - 1], vx = pts[i + 2] - pts[i], vz = pts[i + 3] - pts[i + 1];
+    if (ux * vx + uz * vz < -0.5 * Math.hypot(ux, uz) * Math.hypot(vx, vz)) { out.push(pts.slice(a, i + 2)); a = i; }
+  }
+  return out.length ? [...out, pts.slice(a)] : [pts];
+}
 // the corners of a street tramway's mapped line rounded off, as its rails must be (its ends stay: the next piece meets them)
 function rounded(P, passes = 5) {
   for (let k = 0; k < passes; k++) {
@@ -208,6 +240,28 @@ function ribbon(G, P, N, y, o0, o1, dy, v = 0.6) {
     G.quad([a.x + na[0] * o0, y[i] + dy, a.z + na[1] * o0], [a.x + na[0] * o1, y[i] + dy, a.z + na[1] * o1],
       [b.x + nb[0] * o1, y[i + 1] + dy, b.z + nb[1] * o1], [b.x + nb[0] * o0, y[i + 1] + dy, b.z + nb[1] * o0],
       up, [0, a.s / v, 1, a.s / v, 1, b.s / v, 0, b.s / v]);
+  }
+}
+// a line's rise over the ground without the points of it that lie metres under the straight way from the one before to
+// the one after: the map's heights have some, and a train went down into a hole and up again
+function mended(pts, R, gnd) {
+  let out = R; const n = R.length, h = (i) => gnd(pts[i * 2], pts[i * 2 + 1]) + out[i];
+  for (let i = 1; i + 1 < n; i++) {
+    const a = Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]), b = Math.hypot(pts[i * 2 + 2] - pts[i * 2], pts[i * 2 + 3] - pts[i * 2 + 1]); if (a + b > 80 || a + b < 0.1) continue;
+    const y = h(i), p = h(i - 1), q = h(i + 1), to = p + ((q - p) * a) / (a + b); if (to - y < 1.2 || p - y < 0.06 * a || q - y < 0.06 * b || Math.min(R[i - 1], R[i + 1]) < 1.5) continue;
+    if (out === R) out = Float32Array.from(R); out[i] += to - y;
+  }
+  return out;
+}
+// the ballast's slopes at both sides of a track that lies higher (y) than what it is laid on (y0)
+function bankTo(G, P, N, y, y0, w) {
+  for (let i = 0; i + 1 < P.length; i++) {
+    const h = y[i] - y0[i], k = y[i + 1] - y0[i + 1]; if (h < 0.03 && k < 0.03) continue;
+    for (const s of [1, -1]) {
+      const at = (j, o, v) => [P[j].x + N[j][0] * o * s, v, P[j].z + N[j][1] * o * s], n = [N[i][0] * s * 0.6, 0.8, N[i][1] * s * 0.6], a = P[i].s / 1.2, b = P[i + 1].s / 1.2;
+      const q = [at(i, w, y[i] + 0.02), at(i, w + h * 1.3 + 0.1, y0[i] - 0.1), at(i + 1, w + k * 1.3 + 0.1, y0[i + 1] - 0.1), at(i + 1, w, y[i + 1] + 0.02)];
+      if (s > 0) G.quad(q[0], q[1], q[2], q[3], n, [0, a, 0.5, a, 0.5, b, 0, b]); else G.quad(q[1], q[0], q[3], q[2], n, [0.5, a, 0, a, 0, b, 0.5, b]);
+    }
   }
 }
 // a wall along P at offset o, from y+y0 to y+y1, facing toward `inward` (+1: toward the left side)
@@ -353,21 +407,42 @@ export class Railways {
       }
       return low;
     };
+    // (a few metres in the open between two tunnels, a shaft or a gap in what was mapped: tunnel right through)
+    const inner = [], lid = (L) => {
+      const p = L.pts, n = p.length, end = (x, z) => (R?.tunnels || []).find((T) => T.pts !== p && [0, T.pts.length - 2].some((e) => Math.hypot(T.pts[e] - x, T.pts[e + 1] - z) < 1.5));
+      if (L.bridge || L.paved || n < 4) return false; let l = 0; for (let i = 0; i + 3 < n; i += 2) l += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]); if (l > 45) return false;
+      const a = end(p[0], p[1]), b = a && end(p[n - 2], p[n - 1]); if (!b || a === b) return false; inner.push({ pts: p, layer: Math.max(a.layer || -1, b.layer || -1), sub: L.sub || 'rail', svc: L.svc }); return true;
+    };
+    const laidOut = [];
     for (const L of lines) { yield;
-      if (L.cls !== 'rail' && L.cls !== 'transit') continue;
+      if ((L.cls !== 'rail' && L.cls !== 'transit') || lid(L)) continue;
       const P = L.paved ? rounded(dense(L.pts, 4)) : dense(L.pts), N = normals(P);
-      const rise = (q) => { const r = L.riseY; if (!r) return 0; const a = r[q.i] || 0, b = r[Math.min(r.length - 1, q.i + 1)] || 0; return a + (b - a) * q.f; };
+      const own = L.riseY, up = own ? mended(L.pts, own, gnd) : own;
+      const rise = (q, r = up) => { if (!r) return 0; const a = r[q.i] || 0, b = r[Math.min(r.length - 1, q.i + 1)] || 0; return a + (b - a) * q.f; };
       // (a raised deck is drawn straight from point to point: laid on the ground's bumps between them, the track dipped
       // under its own deck and came up again)
-      const level = (q) => {
-        const p = L.pts, R = L.riseY, j = Math.min(p.length / 2 - 1, q.i + 1), raw = gnd(q.x, q.z) + rise(q);
+      const level = (q, R = up) => {
+        const p = L.pts, j = Math.min(p.length / 2 - 1, q.i + 1), raw = gnd(q.x, q.z) + rise(q, R);
         if (!L.bridge || !R || L.paved) return raw;
         const a = gnd(p[q.i * 2], p[q.i * 2 + 1]) + (R[q.i] || 0), b = gnd(p[j * 2], p[j * 2 + 1]) + (R[j] || 0);
-        return raw + (a + (b - a) * q.f - raw) * Math.min(1, rise(q) / 2);
+        return raw + (a + (b - a) * q.f - raw) * Math.min(1, rise(q, R) / 2);
       };
       const boxes = new Map();
       const over = L.sub === 'monorail' ? [] : streetsOver(L, lines, gnd);
-      const y = toStreets(P, P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', level(q) + 0.34) - 0.2), over);
+      const lay = (R) => toStreets(P, P.map((q) => this.layer.railLevel(zone, q.x, q.z, L.sub || 'rail', level(q, R) + 0.34) - 0.2), over), y = lay(up);
+      laidOut.push({ L, P, N, rise, boxes, over, y, y0: up !== own && !L.bridge ? lay(own) : y.slice(), // (its bed was drawn with the dip; a deck goes straight over it)
+         sub: L.sub || 'rail', tunnel: false });
+    }
+    // it lies even (evenTrack.js): on a low bank over the hollows, on its deck, and down at the streets it crosses and runs in
+    // (as high over the ground as the tiles round this one have it)
+    {
+      const OT = laidOut.filter((T) => T.sub !== 'monorail'), near = OT.map((T) => T.P.map((q) => T.over.reduce((d, o) => Math.min(d, Math.hypot(o.x - q.x, o.z - q.z) - o.hw / Math.max(0.3, Math.abs(o.sin)) - 4), 1e9))), id = new Map(OT.map((T, i) => [T, i]));
+      const deepEnd = (T, i) => (!i || i === T.P.length - 1) && T.rise(T.P[i]) < -1 && !!R?.tunnels?.some((X) => [0, X.pts.length - 2].some((e) => Math.hypot(X.pts[e] - T.P[i].x, X.pts[e + 1] - T.P[i].z) < 1.5)); // (down at a tunnel's mouth: as low as that)
+      const inRoad = (T, i) => !!T.L.paved && !!(T.L.paved[T.P[i].i] || T.L.paved[Math.min(T.L.paved.length - 1, T.P[i].i + 1)]), had = yield* this.heightsRound(t, m0, OT);
+      for (const [T, W] of had) W.forEach((h, i) => { if (h != null) T.y[i] = T.y0[i] + h; });
+      yield* evenOut(OT, (T, i) => { const u = near[id.get(T)][i]; return [0, u < 0 ? 0 : Math.min(T.L.bridge ? 0.35 : BANK, u / 20)]; }, (T, i) => had.get(T)?.[i] != null || inRoad(T, i) || deepEnd(T, i));
+    }
+    for (const { L, P, N, y, y0, rise, boxes, over } of laidOut) { yield;
       const sub = L.sub || 'rail';
       if (sub === 'monorail') { // a concrete beam on columns, the cars astride it
         for (let i = 0; i < P.length; i++) y[i] += 5.5;
@@ -404,7 +479,7 @@ export class Railways {
       for (const [a, b] of runs(inSt.map((v, i) => !v || (i > 0 && !inSt[i - 1]) || (i + 1 < P.length && !inSt[i + 1])))) {
         if (b === a) continue;
         const p = P.slice(a, b + 1), n = N.slice(a, b + 1), yy = y.slice(a, b + 1);
-        ribbon(bed, p, n, yy, -1.35, 1.35, 0.02, 1.2);
+        ribbon(bed, p, n, yy, -1.35, 1.35, 0.02, 1.2); bankTo(bed, p, n, yy, y0.slice(a, b + 1), 1.35);
         rails(steel, p, n, yy, gauge, 0.2);
       }
       // catenary: a mast every ~50 m beside the track, an arm over it (not on trams' or yards' sidings)
@@ -420,7 +495,7 @@ export class Railways {
         const out = L.bridge ? 0 : [0, 1, -1, 2, -2, 3, -3].find((d) => P[i + d] && !inSt[i + d] && !inStreet(lines, P[i + d].x + N[i + d][0] * 2.6, P[i + d].z + N[i + d][1] * 2.6, 1.6, boxes)); if (out == null) continue;
         const k = i + out, q = P[k], n = N[k], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
         if (roof[k] < y[k] + 7.6 || soffit(mx, mz, y[k]) < y[k] + 7.6 || square(mx, mz, y[k]) < y[k] + 7.6) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
-        masts.box(mx, y[k], mz, 0.25, 7.2, 0.25);
+        masts.box(mx, y0[k], mz, 0.25, 7.2 + y[k] - y0[k], 0.25);
         const ang = Math.atan2(n[0], n[1]);
         masts.box(q.x + n[0] * mo * 0.5, y[k] + 6.6, q.z + n[1] * mo * 0.5, 0.12, 0.14, mo + 0.2, ang);
       }
@@ -437,28 +512,33 @@ export class Railways {
           masts.box(tx, top - 0.42, tz, 0.04, 0.42, 0.04, ang);
         }
       }
-      tracks.push({ P, y: y.map((v) => v + 0.2), sub, tunnel: false, svc: L.svc, street: L.paved ? inSt : null });
+      tracks.push({ P, y: y.map((v) => v + 0.2), sub, tunnel: false, svc: L.svc, street: L.paved ? inSt : null, bank: y.map((v, i) => (inSt[i] ? 0 : v - y0[i])), g: P.map((q) => gnd(q.x, q.z)), layer: L.bridge ? 1 : 0 });
     }
     for (const [G, m, sh] of [[bed, MM.bed, false], [steel, MM.rail, false], [flush, MM.street, false], [masts, MM.steel, true], [beam, MM.beam, true]]) { const o = G.mesh(m, sh); if (o) g.add(o); }
     if (cross.p.length) { const m = new THREE.Mesh(cross.geometry(), this.layer.landmarks.plain); m.receiveShadow = true; m.name = 'cross-panels'; g.add(m); }
     // ---- tunnels (their track now; the tube itself once the stations are known: a station hall opens it up)
-    const tubes = (R?.tunnels || []).map((T) => ({ T, P: dense(T.pts), depth: TUN0 + TUN_STEP * (Math.min(5, Math.max(1, -T.layer || 1)) - 1) }));
+    const tubes = [...(R?.tunnels || []), ...inner].flatMap((T) => oneWay(T.pts).map((pts) => [T, pts])).map(([T, pts]) => ({ T, P: easeBends(dense(pts), S), depth: TUN0 + TUN_STEP * (Math.min(5, Math.max(1, -T.layer || 1)) - 1) }));
     // (and under the road tunnels there: under/roads.js)
     const roads = new RoadsBelow(t.tun, S, tubes, t.tun ? (R?.stations || []).filter((s) => s.kind !== 'entrance' && s.kind !== 'tram_stop' && s.x >= 0 && s.z >= 0 && s.x < S && s.z < S) : [], (...q) => this.layer.roadTunnels.list(...q),
       t.tun ? tubes.flatMap(({ P }) => [P[0], P[P.length - 1]]).filter((q) => tracks.some((X) => [X.P[0], X.P[X.P.length - 1]].some((e) => Math.hypot(e.x - q.x, e.z - q.z) < 2.2))) : []);
+    // (as deep under the ground without its bumps, and never up through the street in a hollow of it)
+    // (nor out of the side of a slope: the lowest of the ground over its whole width)
+    const evenG = tubes.length ? yield* evenGround(gnd, S) : gnd, least = (q) => Math.min(gnd(q.x, q.z), gnd(q.x - 5, q.z), gnd(q.x + 5, q.z), gnd(q.x, q.z - 5), gnd(q.x, q.z + 5)), below = (q, d) => Math.min(evenG(q.x, q.z) - d, least(q) - COVER);
     for (const { T, P, depth } of tubes) { yield;
-      tracks.push({ P, y: P.map((q) => gnd(q.x, q.z) - depth - roads.drop(q.x, q.z)), sub: T.sub, tunnel: true, svc: T.svc, open: new Uint8Array(P.length) });
+      tracks.push({ P, y: P.map((q) => below(q, depth) - roads.drop(q.x, q.z)), sub: T.sub, tunnel: true, svc: T.svc, open: new Uint8Array(P.length), layer: T.layer, g: P.map((q) => gnd(q.x, q.z)), low: P.map(least) }); // (g: the ground it was laid under)
     }
+    const portals = []; // the tunnels' mouths: [track, its first or last point]
     // where tunnel pieces meet end to end at different depths (the map's layer tags step between a station's piece and
     // the line either side, 10 m and more), the longer piece eases to the shorter one's depth: one line, no step, and
     // a station's platform piece stays level
     {
-      const TN = tracks.filter((T) => T.tunnel), ends = [], free = new Map(); // (free: how far a mouth's end may still come up)
+      const TN = tracks.filter((T) => T.tunnel), ends = [], mouths = [], free = new Map(); // (free: how far a mouth's end may still come up)
       // (first, a tunnel's mouth: where it runs on from track in the open it comes up to just under the ground there,
       // however many levels down the map has it. The Ginza line's went in 29 m under its own viaduct)
       for (const T of TN) for (const e of [0, T.P.length - 1]) {
         const q = T.P[e], O = tracks.find((X) => !X.tunnel && [0, X.P.length - 1].some((i) => Math.abs(X.P[i].x - q.x) < 1.5 && Math.abs(X.P[i].z - q.z) < 1.5));
         if (!O) continue;
+        mouths.push([T, e]); portals.push([T, e]);
         const oy = O.y[Math.hypot(O.P[0].x - q.x, O.P[0].z - q.z) < 2.2 ? 0 : O.P.length - 1], d = Math.min(oy, gnd(q.x, q.z) - 6.5) - T.y[e], len = T.P[T.P.length - 1].s;
         if (!free.has(T)) free.set(T, [0, 0]); free.get(T)[e ? 1 : 0] = Math.max(0, Math.min(oy, gnd(q.x, q.z) - 5.8) - T.y[e] - Math.max(0, d < 1 ? 0 : d));
         if (d < 1) continue;
@@ -478,12 +558,55 @@ export class Railways {
         const L = Math.min(Math.max(80, Math.abs(d) * 25), A.len * 0.45), s0 = A.T.P[A.e].s;
         A.T.P.forEach((q, i) => { const f = 1 - Math.abs(q.s - s0) / L; if (f > 0) A.T.y[i] -= d * f * f * (3 - 2 * f); });
       }
+      // (as high as the tiles that stand round this one have them, where a line goes over the edge: under/tieTracks.js)
+      const want = yield* this.heightsRound(t, m0, TN), up = new Set(mouths.map(([T, e]) => T.P[e])); tie(TN, want, mouths);
+      // (level, or on one long slope: evenTrack.js)
+      for (const T of TN) { yield; T.cap = T.P.map((p, i) => Math.min(T.low[i] - COVER, roads.roof(p.x, p.z, T.y[i]))); } // (under the ground, and under a road tunnel it was laid under)
+      const top = (T, i) => Math.max(0, T.cap[i] - T.y[i]), held = (T, i) => want.get(T)?.[i] != null || up.has(T.P[i]);
+      const clear = yield* apart(TN, TUN_H + 0.5, 2 * TUN_W, held, (T, i) => T.cap[i]);
+      yield* evenOut(TN, (T, i) => [0.6, Math.min(0.6, top(T, i))], held, (T, i) => [14, top(T, i)], (T, i) => { const c = clear.get(T)?.[i]; return T.y[i] > T.cap[i] + 0.05 ? [Math.min(c?.[0] ?? -1e8, T.cap[i]), Math.min(c?.[1] ?? 1e8, T.cap[i])] : c; }, (T, U) => T.layer === U.layer);
       // (and clear of the road tunnels still, now that all that is done)
-      for (const T of TN) { yield; if (T.P.length > 1) roads.clear(T, gnd, free.get(T)); }
+      let by = false; for (const T of TN) { yield; if (T.P.length > 1 && roads.clear(T, gnd, free.get(T))) by = true; }
+      if (by) tie(TN, want, mouths);
     }
+    const TT = tracks.filter((T) => T.tunnel);
+    const ways = new Map(); // (every stretch of track down here, by where it is)
+    for (const O of TT) for (let k = 0; k + 1 < O.P.length; k++) {
+      const a = O.P[k], b = O.P[k + 1], w = { T: O, k, w: [a.x, a.z, b.x - a.x, b.z - a.z, O.y[k], O.y[k + 1] - O.y[k]], x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z) };
+      for (let c = Math.floor(w.x0 / 16); c <= Math.floor(w.x1 / 16); c++) for (let d = Math.floor(w.z0 / 16); d <= Math.floor(w.z1 / 16); d++) { const n = c * 65536 + d, l = ways.get(n); if (l) l.push(w); else ways.set(n, [w]); }
+    }
+    // is (x, y, z) in the way of a train (from lo over its rails to its roof)?
+    const way = (x, y, z, lo = -0.2, w = 1.45, along = null) => {
+      for (let c = Math.floor((x - 2) / 16); c <= Math.floor((x + 2) / 16); c++) for (let d = Math.floor((z - 2) / 16); d <= Math.floor((z + 2) / 16); d++) for (const { w: [ax, az, dx, dz, h, dh] } of ways.get(c * 65536 + d) || []) {
+        if (along && Math.abs(along[0] * dx + along[1] * dz) > 0.9 * Math.hypot(dx, dz)) continue; // (one that runs along a wall, not across it)
+        const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-6))); // (round the outside of a bend too)
+        const v = y - h - dh * f; if (v > lo && v < 4.4 && Math.hypot(ax + dx * f - x, az + dz * f - z) < w) return true;
+      }
+      return false;
+    };
+    // could any be, in this box?
+    const ways1 = (x0, x1, y0, y1, z0, z1) => {
+      for (let c = Math.floor((x0 - 2) / 16); c <= Math.floor((x1 + 2) / 16); c++) for (let d = Math.floor((z0 - 2) / 16); d <= Math.floor((z1 + 2) / 16); d++) for (const q of ways.get(c * 65536 + d) || []) {
+        if (q.x0 < x1 + 2 && q.x1 > x0 - 2 && q.z0 < z1 + 2 && q.z1 > z0 - 2 && Math.min(q.w[4], q.w[4] + q.w[5]) < y1 && Math.max(q.w[4], q.w[4] + q.w[5]) + 4.4 > y0) return true;
+      }
+      return false;
+    };
+    const crossed = (T, i) => { const p = T.P[i], q = T.P[i + 1], y0 = Math.min(T.y[i], T.y[i + 1]) - 0.9, y1 = Math.max(T.y[i], T.y[i + 1]) - 0.9; return ways1(Math.min(p.x, q.x), Math.max(p.x, q.x), y0, y1, Math.min(p.z, q.z), Math.max(p.z, q.z)); };
+    // does a train come through a stair { m, u, run, hw, y0, y1 }, up or down it?
+    const onTrack = (X) => {
+      for (let s = 0; s <= X.run + 1; s += 1.5) { const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); for (const o of [0, -X.hw, X.hw]) {
+        const x = X.m[0] + X.u[0] * s - X.u[1] * o, z = X.m[1] + X.u[1] * s + X.u[0] * o;
+        for (let c = Math.floor((x - 2) / 16); c <= Math.floor((x + 2) / 16); c++) for (let d = Math.floor((z - 2) / 16); d <= Math.floor((z + 2) / 16); d++) for (const { w: [ax, az, dx, dz, h, dh] } of ways.get(c * 65536 + d) || []) {
+          const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-6))), v = h + dh * f; if (v + 4.4 > y - 0.4 && v < y + CEIL && Math.hypot(ax + dx * f - x, az + dz * f - z) < 1.5) return true;
+        }
+      } }
+      return false;
+    };
     // ---- the stations under the street: concourse, platform halls, stairs, entrances (under/concourse.js)
     const gates = (R?.stations || []).filter((st) => st.kind === 'entrance'), laid = []; // (laid: the ground each passage was laid under, at its middle: settled() below)
-    const U = new Under({ S, gnd, surf, mobile: ['mobile', 'low'].includes(this.view.app?.quality), jp: !!region.asia && region.lon > 129.6, roads });
+    const jpn = !!region.asia && region.lon > 129.6, style = metroStyle(region); // (how this city built its metro: metroStyle.js)
+    const U = new Under({ S, gnd, surf, mobile: ['mobile', 'low'].includes(this.view.app?.quality), jp: !!region.asia && region.lon > 129.6, style, roads, onTrack, way: { at: way, near: ways1 },
+      meet: meeting(S, this.layer.tileSize(t.y - 1), this.layer.tileSize(t.y + 1), ((lonOfCol(1) - lonOfCol(0)) * Math.PI / 180) * Math.sin((latOfRow(t.y + 0.5) * Math.PI) / 180)) });
     // is (x, z) on a carriageway (a stair never opens in the road: the pavement beside it, or not at all)
     const CAR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'raceway', 'busway', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
     // (asked some hundred thousand times by the planner of the stations: the streets' pieces by 24 m squares)
@@ -814,7 +937,7 @@ export class Railways {
         // (a station the map has twice over, once for each of its lines: one hall)
         if (own.some((q) => q.hallsAt?.some(([x, z]) => Math.hypot(x - c0.x, z - c0.z) < 90))) continue;
         for (const q of own) (q.hallsAt ||= []).push([c0.x, c0.z]);
-        const colour = info?.colour || null, H = U.hall({ P: HP, N: HN, y: HY, side, lanes, band: colour, name: st.name, en: st.en, floors }), k = HP.length >> 1, q = HP[k], n = HN[k], pad = H.hwH + Math.abs(H.mo) + 2;
+        const colour = info?.colour || (jpn ? null : abroad(t, T)?.colour) || null, H = U.hall({ P: HP, N: HN, y: HY, side, lanes, band: colour, name: st.name, en: st.en, floors, line: this.lineSign(t, T, info, style) }), k = HP.length >> 1, q = HP[k], n = HN[k], pad = H.hwH + Math.abs(H.mo) + 2;
         halls.push({ own, over: H.over, sub: HP, sn: HN, sy: HY, mo: H.mo, hwH: H.hwH, top: H.top, len: HP[HP.length - 1].s - HP[0].s, cuts: [], bb: [Math.min(...HP.map((p) => p.x)) - pad, Math.max(...HP.map((p) => p.x)) + pad, Math.min(...HP.map((p) => p.z)) - pad, Math.max(...HP.map((p) => p.z)) + pad] });
         const myBoards = [];
         for (const o of H.boards) for (const f of [0.12, 0.5, 0.88]) { const i = Math.round((HP.length - 1) * f), p = HP[i], v = HN[i], m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), boardMat(st.name, st.en, colour)); m.position.set(p.x + v[0] * o, HY[i] + PLAT_Y + 2.75, p.z + v[1] * o); m.rotation.y = Math.atan2(v[0], v[1]) + Math.PI / 2; m.renderOrder = 7; boards.push(m); myBoards.push(m); }
@@ -912,8 +1035,8 @@ export class Railways {
     // Tracks side by side underground (a double track is two ways ~4 m apart) share one box: no wall on the side
     // toward the other, the floor and roof running to the midline between them (else each one's wall would cut
     // through the train on the other)
+    const curved = style === 'ring' || style === 'vault';
     const tun = new Geo(), tunSteel = new Geo(), tunLight = new Geo(), tunWalk = new Geo(), tunSteelwork = new Geo(), tunPipe = new Geo(), tunMark = new Geo(), tunBed = new Geo();
-    const TT = tracks.filter((T) => T.tunnel);
     for (const T of TT) { yield;
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (const q of T.P) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
@@ -946,11 +1069,26 @@ export class Railways {
       const N = normals(T.P), gone = T.P.map((q, i) => strays(T, q.x, q.z, T.y[i]));
       for (let i = 0; i < T.P.length; i++) { // (the stretches that are drawn)
         if (gone[i]) continue; let j = i; while (j + 1 < T.P.length && !gone[j + 1]) j++;
-        if (j > i) { const p = T.P.slice(i, j + 1), n = N.slice(i, j + 1), y = T.y.slice(i, j + 1); ribbon(tunBed, p, n, y, -1.3, 1.3, -0.35, 1.2); rails(tunSteel, p, n, y, T.sub === 'rail' && narrow ? 1.067 : 1.435, 0); }
+        for (let a = i; a < j;) { // (its bed and rails, less where they lie across the way of a train lower down)
+          let b = a + 1; const over = crossed(T, a); while (b < j && crossed(T, b) === over) b++;
+          const p = T.P.slice(a, b + 1), n = N.slice(a, b + 1), y = T.y.slice(a, b + 1); if (over) tunBed.cut = tunSteel.cut = (u, v, w) => way(u, v, w, 0.5);
+          ribbon(tunBed, p, n, y, -1.3, 1.3, -0.35, 1.2); rails(tunSteel, p, n, y, T.sub === 'rail' && narrow ? 1.067 : 1.435, 0);
+          tunBed.cut = tunSteel.cut = null; a = b;
+        }
         i = j;
       }
+      // (where another line, or this one on its way back, comes through at its height all the same, as at a switch, its way is left open: a train's width and height)
+      const through = T.P.map(() => null), fitted = [tun, tunLight, tunWalk, tunSteelwork, tunPipe, tunMark];
+      for (let i = 0; i + 1 < T.P.length; i++) {
+        const p = T.P[i], q = T.P[i + 1], x0 = Math.min(p.x, q.x) - 8, x1 = Math.max(p.x, q.x) + 8, z0 = Math.min(p.z, q.z) - 8, z1 = Math.max(p.z, q.z) + 8, seen = new Set();
+        for (let c = Math.floor(x0 / 16); c <= Math.floor(x1 / 16); c++) for (let d = Math.floor(z0 / 16); d <= Math.floor(z1 / 16); d++) for (const w of ways.get(c * 65536 + d) || []) {
+          if (seen.has(w) || (w.T === T && Math.abs(w.T.P[w.k].s - p.s) < 30) || Math.abs(w.w[4] - T.y[i]) > TUN_H + 3 || w.x0 > x1 || w.x1 < x0 || w.z0 > z1 || w.z1 < z0) continue; seen.add(w); (through[i] ||= []).push(w.w);
+        }
+      }
+      const letBy = (i) => { const W = i >= 0 && [...(through[i - 1] || []), ...(through[i] || [])], f = W && W.length ? (x, y, z) => W.some(([ax, az, dx, dz, y0, dy]) => { const l2 = dx * dx + dz * dz || 1e-6, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), h = y - y0 - dy * u; return h > -0.25 && h < 4.4 && Math.hypot(ax + dx * u - x, az + dz * u - z) < 1.95; }) : null; for (const G of fitted) G.cut = f; };
       // each point's half-width to either side, and whether that side opens onto a neighbour
-      const wl = T.P.map(() => TUN_W), wr = T.P.map(() => TUN_W), ol = T.P.map(() => 0), or = T.P.map(() => 0);
+      const leaf = (G, q, n) => { const [a, b, c] = q, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; if ((u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2] < 0) q = [q[3], q[2], q[1], q[0]]; G.quad(...q, n); };
+      const wl = T.wl = T.P.map(() => TUN_W), wr = T.wr = T.P.map(() => TUN_W), ol = T.P.map(() => 0), or = T.P.map(() => 0);
       const hl = T.P.map(() => 0), hr = T.P.map(() => 0), hw = T.P.map(() => 0); // (how much higher the neighbour's box stands, at the midline)
       for (const O of TT) {
         if (O === T || O.bb[0] > T.bb[1] + TUN_NEAR || O.bb[1] < T.bb[0] - TUN_NEAR || O.bb[2] > T.bb[3] + TUN_NEAR || O.bb[3] < T.bb[2] - TUN_NEAR) continue;
@@ -982,6 +1120,7 @@ export class Railways {
       const at = (q, n, o, y) => [q.x + n[0] * o, y, q.z + n[1] * o];
       for (let i = 0; i + 1 < T.P.length; i++) {
         if (gone[i] || gone[i + 1]) continue;
+        letBy(i);
         const A = inside[i], B = inside[i + 1];
         let f0 = 0, f1 = 1;
         if (A && !B || B && !A) { // (crossing a hall's end: find where)
@@ -1028,8 +1167,10 @@ export class Railways {
         // (beside a neighbour a little higher or lower, as where sharing begins or ends, the wall reaches up to its
         // roof and down to its floor: no slit between the two boxes)
         const up = (h) => TUN_H + Math.max(0, h[i], h[i + 1]), dn = (h) => -0.4 + Math.min(0, h[i], h[i + 1]); // (the whole step along the segment: what stands above the roof is out of sight)
-        if (!(ol[i] && ol[i + 1])) { const P0 = at(a, na, wla, 0), P1 = at(b, nb, wlb, 0); tun.quad([P0[0], ya + dn(hl), P0[2]], [P1[0], yb + dn(hl), P1[2]], [P1[0], yb + up(hl), P1[2]], [P0[0], ya + up(hl), P0[2]], [na[0], 0, na[1]]); }
-        if (!(or[i] && or[i + 1])) { const P0 = at(a, na, -wra, 0), P1 = at(b, nb, -wrb, 0); tun.quad([P1[0], yb + dn(hr), P1[2]], [P0[0], ya + dn(hr), P0[2]], [P0[0], ya + up(hr), P0[2]], [P1[0], yb + up(hr), P1[2]], [-na[0], 0, -na[1]]); }
+        // (at the end of a piece it runs on a little: the next piece's wall, a hair out of line, left a slit of daylight)
+        const on = (p, q) => { const l = Math.hypot(q[0] - p[0], q[2] - p[2]) || 1, x = ((q[0] - p[0]) / l) * 0.5, z = ((q[2] - p[2]) / l) * 0.5; return [i || f0 ? p : [p[0] - x, 0, p[2] - z], i + 2 < T.P.length || f1 < 1 ? q : [q[0] + x, 0, q[2] + z]]; };
+        if (!(ol[i] && ol[i + 1])) { const [P0, P1] = on(at(a, na, wla, 0), at(b, nb, wlb, 0)); tun.quad([P0[0], ya + dn(hl), P0[2]], [P1[0], yb + dn(hl), P1[2]], [P1[0], yb + up(hl), P1[2]], [P0[0], ya + up(hl), P0[2]], [na[0], 0, na[1]]); }
+        if (!(or[i] && or[i + 1])) { const [P0, P1] = on(at(a, na, -wra, 0), at(b, nb, -wrb, 0)); tun.quad([P1[0], yb + dn(hr), P1[2]], [P0[0], ya + dn(hr), P0[2]], [P0[0], ya + up(hr), P0[2]], [P1[0], yb + up(hr), P1[2]], [-na[0], 0, -na[1]]); }
         // where the box is shared with a track a little higher or lower, the roofs (and floors) meet at the midline
         // at two heights: close the step between them (each side closes the part above its roof, below its floor)
         for (const [sg, O, h, wa, wb] of [[1, ol, hl, wla, wlb], [-1, or, hr, -wra, -wrb]]) {
@@ -1043,14 +1184,25 @@ export class Railways {
           if (hi > 0.02) panel(TUN_H, TUN_H + hi, TUN_H, TUN_H + hi);
           if (lo < -0.02) panel(-0.4 + lo, -0.4, -0.4 + lo, -0.4);
         }
+        // London's round bore, Paris' vault: the lining curved in from each wall to the crown, over the train
+        if (curved) for (const [sg, O, W, V, X] of [[1, ol, wl, wr, or], [-1, or, wr, wl, ol]]) {
+          if (O[i] || O[i + 1]) continue;
+          const span = (k) => (X[k] ? V[k] : 0), Pa = lining(style, W[i], span(i), CROWN), Pb = lining(style, W[i + 1], span(i + 1), CROWN), sheets = [[Pa, Pb]];
+          if (style === 'ring' && !X[i] && !X[i + 1]) sheets.push([invert(W[i]), invert(W[i + 1])]);
+          for (const [A2, B2] of sheets) for (let j = 1; j < A2.length; j++) {
+            const f = (P, k) => (g) => P[k][g], a0 = f(A2, j - 1), a1 = f(A2, j), b0 = f(B2, j - 1), b1 = f(B2, j), cut = (u, v, g) => u + (v - u) * g;
+            const q = [at(a, na, sg * cut(a0(0), b0(0), f0), ya + a0(1)), at(b, nb, sg * cut(a0(0), b0(0), f1), yb + b0(1)), at(b, nb, sg * cut(a1(0), b1(0), f1), yb + b1(1)), at(a, na, sg * cut(a1(0), b1(0), f0), ya + a1(1))], h = a0(1) - a1(1), o = a0(0) - a1(0), l = Math.hypot(h, o) || 1, up = A2 === Pa ? -1 : 1, m = [-na[0] * sg * (Math.abs(h) / l), up * (o / l), -na[1] * sg * (Math.abs(h) / l)];
+            leaf(tun, q, m);
+          }
+        }
       }
       // WHAT A TUBE IS FITTED WITH: rings of concrete ribs, a ledge to walk along on the side with the lamps, cables on
       // their brackets and a water main along the walls, a yellow distance plate now and then
       const fine = !['mobile', 'low'].includes(this.view.app?.quality), lit = (i) => (!ol[i] ? 1 : !or[i] ? -1 : 0);
-      const leaf = (G, q, n) => { const [a, b, c] = q, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; if ((u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2] < 0) q = [q[3], q[2], q[1], q[0]]; G.quad(...q, n); };
       for (let i = 0; i + 1 < T.P.length; i++) {
         if (gone[i] || gone[i + 1] || inside[i] || inside[i + 1]) continue;
         if ((i & 63) === 63) yield;
+        letBy(i);
         const a = T.P[i], b = T.P[i + 1], na = N[i], nb = N[i + 1], ya = T.y[i], yb = T.y[i + 1];
         for (const sg of [1, -1]) {
           const O = sg > 0 ? ol : or, W = sg > 0 ? wl : wr; if (O[i] || O[i + 1]) continue; // (no wall there)
@@ -1060,23 +1212,46 @@ export class Railways {
           const walk = lit(i) === sg;
           if (walk) { face(tunWalk, 0.62, -0.4, 0.7); flat(tunWalk, 0, 0.62, 0.7, 1); face(tunMark, 0.625, 0.6, 0.66); if (fine) { face(tunSteelwork, 0.05, 1.68, 1.73); flat(tunSteelwork, 0, 0.05, 1.73, 1); } }
           if (fine) for (const h of walk ? [2.5, 2.72, 2.94] : [1.9, 2.2, 2.5, 2.8]) { face(tunSteelwork, 0.16, h, h + 0.09); flat(tunSteelwork, 0.04, 0.16, h, -1); flat(tunSteelwork, 0.04, 0.16, h + 0.09, 1); }
-          if (fine) { const h = walk ? 4.35 : 0.5; face(tunPipe, 0.26, h, h + 0.2); flat(tunPipe, 0.02, 0.26, h, -1); flat(tunPipe, 0.02, 0.26, h + 0.2, 1); }
+          if (fine && !(curved && walk) && style !== 'ring') { const h = walk ? 4.35 : 0.5; face(tunPipe, 0.26, h, h + 0.2); flat(tunPipe, 0.02, 0.26, h, -1); flat(tunPipe, 0.02, 0.26, h + 0.2, 1); }
         }
       }
-      for (let i = 1, s = 0; i + 1 < T.P.length; i++) { // (a rib every 6 m or so)
+      if (style === 'ring' || style === 'steel') for (let i = 0; i + 1 < T.P.length; i++) { // the rings' flanges; the columns between two tracks
+        if ((i & 63) === 63) yield; if (gone[i] || gone[i + 1] || inside[i] || inside[i + 1]) continue; letBy(i);
+        const a = T.P[i], b = T.P[i + 1], l = b.s - a.s, k = Math.max(1, Math.round(l / (style === 'ring' ? (fine ? 2.4 : 7) : fine ? 3.05 : 6.1)));
+        for (let j = 0; j < k; j++) {
+          const f = (j + 0.5) / k, q = lerpP(i, f), y = lerp(T.y, i, f), n = [N[i][0] + (N[i + 1][0] - N[i][0]) * f, N[i][1] + (N[i + 1][1] - N[i][1]) * f], u = [n[1], -n[0]], turn = Math.atan2(n[0], n[1]) + Math.PI / 2;
+          if (style === 'steel') { if (ol[i] && ol[i + 1]) { const w = lerp(wl, i, f); if (w > 1.78 && w < 2.6) for (const [c, d] of [[0.05, 0.26], [0.22, 0.05]]) tunSteelwork.box(q.x + n[0] * w, y - 0.4, q.z + n[1] * w, c, TUN_H + 0.4, d, turn); } continue; }
+          if (ol[i] || or[i] || ol[i + 1] || or[i + 1]) continue;
+          for (const sg of [1, -1]) { const P = lining(style, lerp(sg > 0 ? wl : wr, i, f), 0, CROWN); for (let m = 1; m < P.length; m++) { const c = 0.94, C = ([o, h]) => [o * c, 2.3 + (h - 2.3) * c], [o0, h0] = C(P[m - 1]), [o1, h1] = C(P[m]), p = (o, h, d) => [q.x + n[0] * sg * o + u[0] * d, y + h, q.z + n[1] * sg * o + u[1] * d]; leaf(tunWalk, [p(o0, h0, -0.07), p(o0, h0, 0.07), p(o1, h1, 0.07), p(o1, h1, -0.07)], [-n[0] * sg * o0, 2.3 - h0 - 0.01, -n[1] * sg * o0]); } }
+        }
+      }
+      if (style !== 'ring') for (let i = 1, s = 0; i + 1 < T.P.length; i++) { // (a rib every 6 m or so)
         if (T.P[i].s - s < 5.5) continue; s = T.P[i].s;
         if (gone[i] || inside[i] || inside[i - 1] || inside[i + 1]) continue;
+        letBy(i);
         const q = T.P[i], n = N[i], y = T.y[i], turn = Math.atan2(n[0], n[1]) + Math.PI / 2, L = wl[i], R = wr[i];
         for (const sg of [1, -1]) { if ((sg > 0 ? ol : or)[i]) continue; const w = (sg > 0 ? L : R) - 0.05, walk = lit(i) === sg; tunWalk.box(q.x + n[0] * sg * w, y + (walk ? 0.7 : -0.4), q.z + n[1] * sg * w, 0.34, TUN_H + (walk ? -0.7 : 0.4), 0.14, Math.atan2(n[0], n[1]));
           if (walk && Math.round(q.s / 6) % 8 === 0) tunMark.box(q.x + n[0] * sg * (w - 0.1), y + 1.95, q.z + n[1] * sg * (w - 0.1), 0.42, 0.3, 0.03, Math.atan2(n[0], n[1])); }
-        const m = (L - R) / 2; tunWalk.box(q.x + n[0] * m, y + TUN_H - 0.16, q.z + n[1] * m, L + R, 0.16, 0.34, turn);
+        const m = (L - R) / 2; if (!curved) (style === 'steel' ? tunSteelwork : tunWalk).box(q.x + n[0] * m, y + TUN_H - (style === 'steel' ? 0.3 : 0.16), q.z + n[1] * m, L + R, style === 'steel' ? 0.3 : 0.16, 0.34, turn);
       }
       // lights along a wall (the left one, else the right; none between three tracks)
       for (let i = 0; i < T.P.length; i += 2) {
         if (inside[i] || gone[i]) continue;
-        const side = !ol[i] ? 1 : !or[i] ? -1 : 0, q = T.P[i], n = N[i];
-        if (side) tunLight.box(q.x + n[0] * side * ((side > 0 ? wl[i] : wr[i]) - 0.1), T.y[i] + 3.6, q.z + n[1] * side * ((side > 0 ? wl[i] : wr[i]) - 0.1), 0.08, 0.1, 1.6, Math.atan2(n[0], n[1]) + Math.PI / 2);
+        letBy(i); const side = !ol[i] ? 1 : !or[i] ? -1 : 0, q = T.P[i], n = N[i];
+        const o = curved ? 0.36 : 0.1, lh = curved ? 3.35 : 3.6; if (side) tunLight.box(q.x + n[0] * side * ((side > 0 ? wl[i] : wr[i]) - o), T.y[i] + lh, q.z + n[1] * side * ((side > 0 ? wl[i] : wr[i]) - o), 0.08, 0.1, 1.6, Math.atan2(n[0], n[1]) + Math.PI / 2);
       }
+    }
+    for (const G of [tun, tunLight, tunWalk, tunSteelwork, tunPipe, tunMark]) G.cut = null;
+    // THE PORTAL: where the open ramp (railGrade.js MOUTH) goes in, a face of concrete from the tunnel's roof up over the
+    // street, its two sides out to the ramp's walls, a coping along the top
+    for (const [T, e] of portals) {
+      const q = T.P[e], n = normals(T.P)[e], y = T.y[e], h = gnd(q.x, q.z) + 0.95, inn = T.P[e ? e - 1 : 1], l = Math.hypot(inn.x - q.x, inn.z - q.z) || 1, u = [(q.x - inn.x) / l, (q.z - inn.z) / l];
+      if (h - y < TUN_H + 0.3 || h - y > TUN_H + 5 || !T.wl) continue; // (it comes out of a hillside, or into a hall)
+      const turn = Math.atan2(n[0], n[1]) + Math.PI / 2, side = (sg) => portals.some(([X, i]) => { if (X === T) return false; const dx = X.P[i].x - q.x, dz = X.P[i].z - q.z, o = (dx * n[0] + dz * n[1]) * sg; return o > 0.5 && o < TUN_NEAR + 1 && Math.abs(dx * u[0] + dz * u[1]) < 6 && Math.abs(X.y[i] - y) < 2; });
+      const L = T.wl[e], K = T.wr[e], wing = 1.1, a = L + (side(1) ? 0 : wing), b = K + (side(-1) ? 0 : wing), slab = (o0, o1, y0, y1, d, t) => { const m = (o0 + o1) / 2; tunWalk.box(q.x + n[0] * m + u[0] * d, y0, q.z + n[1] * m + u[1] * d, o1 - o0, y1 - y0, t, turn); };
+      slab(-b, a, y + TUN_H, h, 0.2, 0.4); slab(-b, a, h, h + 0.12, 0.24, 0.62); slab(-b, a, y + TUN_H, y + TUN_H + 0.35, 0.3, 0.5);
+      if (a > L) slab(L - 0.02, a, y - 0.5, y + TUN_H, 0.2, 0.4); if (b > K) slab(-b, -K + 0.02, y - 0.5, y + TUN_H, 0.2, 0.4);
+      guards.push([q.x + n[0] * a, q.z + n[1] * a, h, q.x - n[0] * b, q.z - n[1] * b, h]);
     }
     // each hall's two ends: a wall across, open only where the tunnels come in (and over them, up to the tunnel's
     // roof, which stands a little higher than the hall's ceiling)
@@ -1120,6 +1295,11 @@ export class Railways {
     for (const m of U.signs) g.add(m);
     // (each board and sign is a draw of its own, with its own texture: drawn only near you, see update)
     (this.small ||= []).push(...boards.map((o) => [o, g]), ...U.signs.map((o) => [o, g]));
+    // the streets by the ways in: a crossing there, and the way each goes on to it (stationCross.js, stationPeople.js)
+    const comeOut = waysIn({ under: U, floors }, surf); yield;
+    const over = stationCrossings(t.data.rd.lines, comeOut.map((D) => (inSurvey(D.x, D.z) ? null : D)), S);
+    if (over.zebras.length) { const B = new Bin(); paintCrossings(B, over.zebras, gnd, { left: leftHandTraffic(region.lat, region.lon), beacons: style === 'ring' }); const m = new THREE.Mesh(B.geometry(), this.layer.landmarks.paint); m.receiveShadow = true; m.name = 'station-crossings'; m.renderOrder = 2; g.add(m); }
+    yield;
     // a grid over the floors (16 m cells → [floor, segment] pairs): what's under a point, found in a few tests
     { const A = yield* overCuts({ lines, areas: t.data.rd.areas, paras, B: t.data.b, base: t.base, gnd, S, floors, guards }); if (A) { const m = new THREE.Mesh(A, this.layer.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'over-cuts'; gpuOnly(A); g.add(m); } }
     const grid = new Map();
@@ -1156,7 +1336,7 @@ export class Railways {
       if (squares.length > 1) joinCells(squares, o.userData.railSolid); // (one index for them all: drawn in one go)
     }
     for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
-    t.rail = { paras, tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, join, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...join.crossings.flatMap((C) => C.pieces.map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.6, p.hw + 0.6))), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
+    t.rail = { ways: { doors: comeOut, ways: over.ways, zebras: over.zebras }, paras, tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, join, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...join.crossings.flatMap((C) => C.pieces.map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.6, p.hw + 0.6))), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g, U.field);
     if (under || halls.length) { yield* U.mesh(g, (this.cells ||= [])); t.rail.under = U; }
     t.rail.laid = laid; t.rail.surveyed = surveyed; g.userData.adrift = this.moved(t, laid);
@@ -1287,7 +1467,12 @@ export class Railways {
       t.cutWith = new Set();
       for (const [n, dx, dz] of round) if (n.rail) { t.cutWith.add(n.key); for (const H of n.rail.halls) { const m = moved(H, dx * S, dz * S); if (within(m)) halls.push(m); } }
       const MM = mats();
-      if (b && F) yield* liftFeet(g, b, t.base, (x, z) => (F.d(x, z) < 0.6 ? F.y(x, z) + CEIL : null), L.wallMat);
+      // (nor down through the roof of a tunnel: the highest there is)
+      const roofs = new Map(), C = 8, down = (t.rail.tracks || []).filter((T) => T.tunnel);
+      for (const T of down) for (let i = 0; i + 1 < T.P.length; i++) { const p = T.P[i], q = T.P[i + 1], w = Math.max(T.wl?.[i] || 0, T.wr?.[i] || 0, TUN_W) + 0.4; for (let a = Math.floor((Math.min(p.x, q.x) - w) / C); a <= Math.floor((Math.max(p.x, q.x) + w) / C); a++) for (let c = Math.floor((Math.min(p.z, q.z) - w) / C); c <= Math.floor((Math.max(p.z, q.z) + w) / C); c++) { const k = a * 65536 + c, l = roofs.get(k), s = [p.x, p.z, q.x - p.x, q.z - p.z, T.y[i], T.y[i + 1] - T.y[i], w]; if (l) l.push(s); else roofs.set(k, [s]); } }
+      const over = (x, z) => { let y = F && F.d(x, z) < 0.6 ? F.y(x, z) + CEIL : null; for (const [ax, az, dx, dz, y0, dy, w] of roofs.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) || []) { const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-6))); if (Math.hypot(ax + dx * f - x, az + dz * f - z) < w) y = Math.max(y ?? -Infinity, y0 + dy * f + TUN_H + 0.1); } return y; };
+      const some = (x0, x1, z0, z1) => { for (let a = Math.floor(x0 / C); a <= Math.floor(x1 / C); a++) for (let c = Math.floor(z0 / C); c <= Math.floor(z1 / C); c++) if (roofs.has(a * 65536 + c)) return true; return !!F; };
+      if (b && (F || roofs.size)) yield* liftFeet(g, b, t.base, over, L.wallMat, some);
       const T = b && (yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: (this.ceilMat ||= hallCeilingMaterial()), side: (this.sideMat ||= sideWallMaterial(L.U)), trim: MM.concrete, joint: MM.joint }));
       // (the streets' tunnels lined and fitted out as Shibuya's are, in the signs of the country they are in)
       if (T?.walls.length) { yield; const G = new Passages(T, L.plateau.mats, this.view.app?.quality, place(t.data.region)); for (const o of [...G.group.children]) { gpuOnly(o.geometry); g.add(o); if (o.name !== 'passage-lining' && (o.userData.reach = true)) (this.small ||= []).push([o, g]); } }
@@ -1399,6 +1584,43 @@ export class Railways {
     const n = Math.max(1, Math.floor(laid.length / 24));
     return laid.some(([x, z, h], i) => i % n === 0 && Math.abs(this.layer.ground(t.x, t.y, x / t.S, z / t.S) - h) > 0.8);
   }
+  // how high the tiles round t that are built have its tracks TN (tunnels: their height; in the open: how far over what they are laid on), where they have them too: Map track -> [height or null]
+  * heightsRound(t, m0, TN) {
+    const T = this.layer.tiles, S = t.S, COLS = Math.round(360 / (lonOfCol(1) - lonOfCol(0))), want = new Map(), c = Math.cos(m0.rotation.y), s = Math.sin(m0.rotation.y);
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
+      const u = (dx || dy) && T.get(`${(t.x + dx + COLS) % COLS}/${t.y + dy}`); if (!u?.mesh || !u.rail) continue;
+      const deep = !!TN[0]?.tunnel, O = u.rail.tracks.filter((X) => !!X.tunnel === deep && X.g).map((X) => (deep ? X : { ...X, y: X.bank })), up = deep ? u.mesh.position.y - m0.position.y : 0; if (!O.length) continue;
+      for (const X of TN) {
+        yield; const W = want.get(X) || X.P.map(() => null), mine = O.filter((Y) => Y.sub === X.sub && Y.layer === (deep ? X.layer : X.L.bridge ? 1 : 0)); if (!mine.length) continue;
+        const Q = X.P.map((p, i) => {
+          if (W[i] != null || (dx < 0 && p.x > S * 0.1) || (dx > 0 && p.x < S * 0.9) || (dy < 0 && p.z > S * 0.1) || (dy > 0 && p.z < S * 0.9)) return null;
+          const q = X.P[i + 1] || p, o = X.P[i + 1] ? p : X.P[i - 1], l = Math.hypot(q.x - o.x, q.z - o.z) || 1, at = (x, z) => this.local(u, m0.position.x + x * c + z * s, m0.position.z - x * s + z * c), [x, z] = at(p.x, p.z), [x1, z1] = at(p.x + (q.x - o.x) / l, p.z + (q.z - o.z) / l);
+          return [x, z, x1 - x, z1 - z];
+        });
+        // (not where the ground has changed since that one was laid: it is built anew, and by this one then)
+        if (Q.some(Boolean)) followOver(Q, mine).forEach((b, i) => { if (b && Math.abs(b.g - this.layer.ground(u.x, u.y, Q[i][0] / u.S, Q[i][1] / u.S)) < 0.8) W[i] = b.y + up; });
+        if (W.some((h) => h != null)) want.set(X, W);
+      }
+    }
+    return want;
+  }
+  // a passage that comes up to its tile's edge where the next tile has none to go on with is walled off there, once both
+  // are built, and again when either is built anew (a few sides a call)
+  shutEdges() {
+    const T = this.layer.tiles, end = performance.now() + 2, COLS = Math.round(360 / (lonOfCol(1) - lonOfCol(0))); // (COLS: how many tiles there are round the world)
+    for (const t of T.values()) {
+      const U = t.mesh && t.rail?.under; if (!U) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const u = T.get(`${(t.x + dx + COLS) % COLS}/${t.y + dy}`), k = `${dx},${dy}`, was = (U.shuts ||= {})[k];
+        if (!u?.mesh || !u.rail || was?.by === u.rail) continue;
+        for (const m of was?.M || []) { m.removeFromParent(); m.geometry.dispose(); }
+        if (was?.M.length) this.cells = this.cells.filter(([m]) => !was.M.includes(m));
+        const M = U.shut(u.rail.under, dx !== 0, dx + dy > 0); U.shuts[k] = { by: u.rail, M };
+        for (const m of M) { t.mesh.add(m); this.cells.push([m, t.mesh]); }
+        if (performance.now() > end) return;
+      }
+    }
+  }
   // the same for a stair planned by the map's streets before the survey was in, that stands in one of the survey's
   strayed(t) {
     const P = this.layer.plateau, v = this.tmp;
@@ -1467,6 +1689,11 @@ export class Railways {
       if (!t.mesh || !t.rail?.under || t.mesh.userData.adrift) continue; const p = t.mesh.position;
       for (const X of t.rail.under.exits) { const d = Math.hypot(p.x + X.m[0] - cam.x, p.z + X.m[1] - cam.z); if (d < 160) near.push([d, p, X]); }
     }
+    // (and the ends of the stations' crossings: no railing nor planter where people step off the kerb)
+    for (const t of this.layer.tiles.values()) for (const Z of (t.mesh && t.rail?.ways?.zebras) || []) for (const [e, q] of [[Z.near, Z.parts[0]], [Z.far, Z.parts[Z.parts.length - 1]]]) {
+      const w = this.trains.toScene(t, e[0] - q.tx * 2.5, e[1] - q.tz * 2.5, this.tmp), d = Math.hypot(w.x - cam.x, w.z - cam.z); if (d > 110) continue;
+      const a = t.mesh.rotation.y, c = Math.cos(a), s = Math.sin(a); near.push([d + 8, { x: w.x, y: 0, z: w.z }, { m: [0, 0], u: [q.tx * c + q.tz * s, -q.tx * s + q.tz * c], y0: this.view.groundAtXZ(w.x, w.z) }]);
+    }
     near.sort((a, b) => a[0] - b[0]);
     for (let i = 0; i < N.length; i++) { const q = near[i]; if (q) { const [, p, X] = q; N[i].set(p.x + X.m[0], p.z + X.m[1], X.u[0], X.u[1]); U.uWayY.value[i] = p.y + X.y0; } else U.uWayY.value[i] = -1e5; }
   }
@@ -1474,6 +1701,18 @@ export class Railways {
   under(x, z, fn) {
     for (const t of this.layer.tiles.values()) { const U = t.mesh && t.rail?.under; if (!U || t.mesh.userData.adrift || !t.box || x < t.box[0] || x > t.box[1] || z < t.box[2] || z > t.box[3]) continue; const [lx, lz] = this.local(t, x, z), q = fn(U, lx, lz, t.mesh.position.y); if (q != null && q !== false) return q; }
     return null;
+  }
+  onSeg(f, i, x, z) { return onSeg(f, i, x, z); }
+  // what the signs say of a hall's trains (under/wayfinding.js): line(side, [tx, tz]) → { colour, ref, name, en, to }. t: along the
+  // track; side: 1, a platform on the track's left, -1 on its right, 0 between the two (then both ways). Its trains keep to the
+  // side of the road's traffic, London's, Tokyo's, New York's and Paris' metros all alike
+  lineSign(t, T, info, style) {
+    const own = info || abroad(t, T); if (own === undefined && !info) return () => ({ colour: null, to: [] });
+    return (side, [tx, tz]) => {
+      const m = T.P[T.P.length >> 1], [lat, lon] = tileLatLon(t, m.x, m.z), left = leftHandTraffic(lat, lon), ways = side ? [(side > 0) === left ? 1 : -1] : [1, -1];
+      const named = info && ways.map((w) => endOf(info, lat, lon, tx * w, tz * w)), to = named?.every(Boolean) ? named : ways.map((w) => bound(style, tx * w, tz * w));
+      return { colour: own?.colour || null, ref: info?.ref || '', name: info?.name || '', en: info?.en || '', to, named: !!named?.every(Boolean) };
+    };
   }
   // is someone at (x, y, z) below the street, and if so on a floor? (keeps walkers inside the passages)
   below(x, z, y) {
@@ -1502,13 +1741,14 @@ export class Railways {
       this.smallT = 0.4;
       const far = this.view.app?.quality === 'mobile' ? 90 : 160, p = new THREE.Vector3();
       this.small = this.small.filter(([o, g]) => g.parent);
-      for (const [o, g] of this.small) { const s = o.userData.reach && o.geometry.boundingSphere; if (s) { o.localToWorld(p.copy(s.center)); o.visible = Math.hypot(p.x - camPos.x, p.z - camPos.z) - s.radius < far; continue; } o.getWorldPosition(p); o.visible = !g.userData.adrift && Math.hypot(p.x - camPos.x, p.z - camPos.z) < far; }
+      for (const [o, g] of this.small) { if (o.userData.far && !this.down) { o.visible = false; faced(o); continue; } const s = o.userData.reach && o.geometry.boundingSphere; if (s) { o.localToWorld(p.copy(s.center)); o.visible = Math.hypot(p.x - camPos.x, p.z - camPos.z) - s.radius < far; continue; } o.getWorldPosition(p); o.visible = !g.userData.adrift && Math.hypot(p.x - camPos.x, p.z - camPos.z) < (o.userData.far || far); if (o.userData.far) faced(o); }
     }
     if ((this.cellT = (this.cellT || 0) - dt) <= 0 && this.cells?.length) {
       this.cellT = 0.25;
       const q = this.view.app?.quality, far = info.agl > 700 ? 2500 : q === 'mobile' || q === 'low' ? 500 : q === 'high' ? 800 : 1100;
       const down = this.down = camPos.y < this.view.groundAtXZ(camPos.x, camPos.z) - 1; // (what's under the street is seen from the street only down a stair)
       this.settled();
+      this.shutEdges();
       this.cells = this.cells.filter(([, g]) => g.parent);
       for (const [m, g] of this.cells) { const K = m.userData.rail; m.visible = !(K.low && !down && g.userData.adrift) && Math.hypot(camPos.x - g.position.x - K.x, camPos.z - g.position.z - K.z) - K.r < (K.under && !down ? 120 : far); }
     }

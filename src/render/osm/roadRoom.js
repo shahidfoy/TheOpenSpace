@@ -77,7 +77,7 @@ export function makeRoom(roads, flat, H, fixed) {
       for (let n = 0; n < segs.length; n++) { const [a, b, , m] = segs[it & 1 ? n : segs.length - 1 - n], d = h[b] - h[a], e = Math.abs(d) - m; if (e <= 0.002) continue; const wa = W[a], wb = W[b]; if (!wa && !wb) continue; const f = (Math.sign(d) * e) / (wa + wb); h[a] += f * wa; h[b] -= f * wb; }
       // (its slope changes gently, where it has been moved at all)
       if (it < 200) for (const o of roads) { const P = o.p, s = o.s; for (let j = 1; j + 1 < P.length; j++) { const v = P[j]; if (!W[v] || Math.abs(h[v] - H0[v]) < 0.05) continue; const a = s[j] - s[j - 1], b = s[j + 1] - s[j], c = h[P[j - 1]] + ((h[P[j + 1]] - h[P[j - 1]]) * a) / (a + b || 1); h[v] += (c - h[v]) * 0.12; } }
-      for (let v = 0; v < h.length; v++) if (h[v] < 0) h[v] = 0;
+      for (let v = 0; v < h.length; v++) if (h[v] < 0) h[v] = Math.min(0, H0[v]); // (a railway on its way down to a tunnel stays down)
     }
     return h;
   };

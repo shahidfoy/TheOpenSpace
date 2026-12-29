@@ -77,6 +77,12 @@ export class TrafficSignals {
     return { go: t < WALK_GO, on: t < WALK_END - 2, t, left: Math.max(0, WALK_END - t), flash: t >= WALK_GO && t < WALK_GO + WALK_FLASH };
   }
 
+  // may someone at (x, z), on the crossing of a street, set off heading yaw? (their own direction has the green, or no lights stand there)
+  mayCross(x, z, yaw) {
+    let j = null, d = 45; for (const q of this.junctions || []) { const e = Math.hypot(q.x - x, q.z - z); if (e < d) { d = e; j = q; } }
+    return !j || (j.box ? this.walk(j).go : this.state(j, this.axis(j, yaw)) === 'G' && this.state(j, 1 - this.axis(j, yaw)) === 'R');
+  }
+
   // gather the signals of the tiles around you (scene space) and group them into junctions
   collect(osm, origin, fx = 0, fz = 0) {
     const sigs = [];

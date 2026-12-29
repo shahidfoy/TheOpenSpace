@@ -51,6 +51,11 @@ export class RoadsBelow {
     for (const q of this.list(this.T, x, z, m)) if (q.y - SLAB < y1 && (q.open || q.y + ROAD + SLAB > y0)) return true;
     return false;
   }
+  // the highest a track laid at height y may lie at (x, z) and still pass under the road tunnels over it
+  roof(x, z, y) {
+    let r = Infinity; if (this.T) for (const q of this.list(this.T, x, z, 2.7)) if (q.y > y + 2) r = Math.min(r, q.y - SLAB - 0.05 - TUBE);
+    return r;
+  }
   // the same right across a stair hw to either side, going (ux, uz): the corner of a tunnel's end may be under one side of it only
   across(x, z, [ux, uz], y0, y1, hw) {
     for (const a of [0, -hw, hw]) if (this.blocks(x - uz * a, z + ux * a, y0, y1, 0.6)) return true;

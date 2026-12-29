@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAMP_POOLS, COMMON, vertexPatch, bind } from './common.js';
+import { LAMP_POOLS, COMMON, vertexPatch, bind, clearWays } from './common.js';
 import { DETAIL_GLSL, detailUniforms } from './detail.js';
 
 // ------------------------------------------------------------------ what every piece of ground shares
@@ -638,6 +638,7 @@ export function kerbMaterial(U, ramp, name = 'osm-kit') {
   return bind(m, U, (sh) => {
     Object.assign(sh.uniforms, detailUniforms(), WASH);
     vertexPatch(sh, 'attribute vec3 color; attribute vec3 aKb; varying vec3 vKb; varying vec3 vMk;', 'vMk = color; vKb = aKb;');
+    clearWays(sh, 'aKb.z > 2.5'); // (its railing opens at a station's stair and crossing)
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${COMMON}\n${DETAIL_GLSL}\n${GROUND}\n${KERB}\nvoid main() {`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n  kerb(diffuseColor.rgb);')

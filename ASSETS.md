@@ -29,6 +29,7 @@ Full per-file credits live next to the files:
 | `public/data/cables.json` | Submarine cable routes | **CC BY-NC-SA 3.0** (TeleGeography): non-commercial, share-alike | [planets/CREDITS.txt](public/planets/CREDITS.txt) |
 | `public/textures/detail/` | Ground detail: material grain (asphalt, concrete, tile, brick, metal, paving) and street wear (cracks, tar, cuts, oil, worn paint, a manhole cover) | MIT, like the source: painted from code by [`scripts/build-detail.mjs`](scripts/build-detail.mjs), no photo, scan or font in them | the script |
 | `src/data/lanes.js` | Lane counts of a few highways, and where their lines run | **ODbL 1.0**: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | this row |
+| `public/rail/fast.json` | The world's high-speed railway lines, thinned (built by `scripts/fetch-hsr.mjs` and `scripts/build-hsr.mjs`) | **ODbL 1.0**: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), a derived database under the same licence | this row |
 | `public/draco/` | Draco mesh decoder | Apache-2.0 (Google) | three.js distribution |
 
 Data fetched at runtime (not stored in this repo): map tiles by OpenFreeMap (OpenMapTiles schema; data © OpenStreetMap

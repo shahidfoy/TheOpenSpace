@@ -5,6 +5,8 @@
 import { DEPTH } from './plan.js';
 
 const B = 8, W = B + 1, FAR = 6, OUT = 0.2;
+const RING = 3; // (how many blocks of the next tile's floor are known too, for the light and the reflections: they stopped as at a wall there)
+const cell = (i, j) => (i + 8) * 4096 + j + 8;
 export const CEIL = 3.2; // the concourse's height (m)
 
 export class Field {
@@ -14,8 +16,8 @@ export class Field {
     this.gnd = gnd; this.drop = drop; this.blocks = new Map(); this.lat = new Map(); this.wells = [];
   }
   block(i, j, make) {
-    if (i < 0 || j < 0 || i >= this.n || j >= this.n) return null;
-    const k = i * 4096 + j; let q = this.blocks.get(k);
+    if (i < -RING || j < -RING || i >= this.n + RING || j >= this.n + RING) return null;
+    const k = cell(i, j); let q = this.blocks.get(k);
     if (!q && make) this.blocks.set(k, (q = new Float32Array(W * W).fill(FAR)));
     return q;
   }
@@ -52,10 +54,11 @@ export class Field {
   // what is in the floor's way for good, how(x, z): how far inside it that point is (< 0: outside): the floor ends at a wall before it
   keepOut(how) {
     const { b, h } = this;
-    for (const [k, D] of this.blocks) { const i = Math.floor(k / 4096), j = k % 4096; if (Math.min(...D) >= OUT) continue;
+    for (const [k, D] of this.blocks) { const i = Math.floor(k / 4096) - 8, j = (k % 4096) - 8; if (Math.min(...D) >= OUT) continue;
       for (let u = 0; u < W; u++) for (let v = 0; v < W; v++) { const q = how(i * b + u * h, j * b + v * h); if (q > D[u * W + v]) D[u * W + v] = q; } }
   }
   d(x, z) {
+    if (x < -0.5 || z < -0.5 || x > this.S + 0.5 || z > this.S + 0.5) return FAR; // (further out it is for the next tile to say)
     const { b, h } = this, i = Math.floor(x / b), j = Math.floor(z / b), D = this.block(i, j); if (!D) return FAR;
     const fu = (x - i * b) / h, fv = (z - j * b) / h, u = Math.min(B - 1, Math.floor(fu)), v = Math.min(B - 1, Math.floor(fv)), p = fu - u, q = fv - v, k = u * W + v;
     return (D[k] * (1 - p) + D[k + W] * p) * (1 - q) + (D[k + 1] * (1 - p) + D[k + W + 1] * p) * q;
@@ -72,6 +75,7 @@ export class Field {
     return (this.corner(i, j) * (1 - p) + this.corner(i + 1, j) * p) * (1 - q) + (this.corner(i, j + 1) * (1 - p) + this.corner(i + 1, j + 1) * p) * q;
   }
 
+  edge(x, z) { return Math.min(x, z, this.S - x, this.S - z) < 1e-3; }
   // the floor in pieces and the walls round it. floor(poly: [[x, z], …]) for each convex piece; returns the walls as
   // straight runs: [[ax, az, bx, bz, metres along]], the floor on their left
   * trace(floor) {
@@ -79,7 +83,7 @@ export class Field {
     let work = 0;
     for (const [k, D] of this.blocks) {
       if ((++work & 15) === 0) yield;
-      const i = Math.floor(k / 4096), j = k % 4096, x0 = i * b, z0 = j * b;
+      const i = Math.floor(k / 4096) - 8, j = (k % 4096) - 8, x0 = i * b, z0 = j * b; if (i < 0 || j < 0 || i >= this.n || j >= this.n) continue; // (the next tile's)
       let most = -Infinity, least = Infinity; for (const d of D) { if (d > most) most = d; if (d < least) least = d; }
       if (least >= OUT) continue;
       if (most < 0) { floor([[x0, z0], [x0 + b, z0], [x0 + b, z0 + b], [x0, z0 + b]]); continue; }
@@ -107,8 +111,10 @@ export class Field {
     const walk = (k) => {
       const P = []; let s = segs.get(k); while (s) { segs.delete(k); if (!P.length) P.push(s[0]); P.push(s[1]); k = key(...s[1]); s = segs.get(k); }
       if (P.length < 2) return;
-      const keep = straight(P, 0.17); let at = 0;
-      for (let q = 0; q + 1 < keep.length; q++) { const [ax, az] = keep[q], [bx, bz] = keep[q + 1], L = Math.hypot(bx - ax, bz - az); for (const r of this.doors(ax, az, bx, bz)) runs.push([...r, at]); at += L; }
+      const keep = straight(P, 0.17), n = keep.length - 1, on = [0]; for (let q = 0; q < n; q++) on.push(on[q] + Math.hypot(keep[q + 1][0] - keep[q][0], keep[q + 1][1] - keep[q][1]));
+      // (from the tile's edge, whichever end is at it, as the next tile counts its own: the joints meet. Both are: half from either)
+      const from = !this.edge(...keep[n]) ? n : this.edge(...keep[0]) ? n >> 1 : 0;
+      for (let q = 0; q < n; q++) { const at = on[q] - (q >= from ? on[n] : 0); for (const r of this.doors(...keep[q], ...keep[q + 1])) runs.push([...r, at]); }
     };
     for (const k of [...segs.keys()]) if (!ends.has(k)) walk(k); // (those that end at the tile's edge first)
     yield;
@@ -132,10 +138,25 @@ export class Field {
   window(i0, j0, n, out, paint) {
     const { blocks } = this;
     for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) {
-      const x = i0 + u, z = j0 + v, D = blocks.get((x >> 3) * 4096 + (z >> 3)), k = (v * n + u) * 4, c = paint?.get(x * 65536 + z);
-      out[k] = c ? c[0] : 0; out[k + 1] = c ? c[1] : 0; out[k + 2] = c ? c[2] : 0; out[k + 3] = D && x >= 0 && z >= 0 ? D[(x & 7) * W + (z & 7)] : FAR;
+      const x = i0 + u, z = j0 + v, D = blocks.get(cell(x >> 3, z >> 3)), k = (v * n + u) * 4, c = paint?.get(x * 65536 + z);
+      out[k] = c ? c[0] : 0; out[k + 1] = c ? c[1] : 0; out[k + 2] = c ? c[2] : 0; out[k + 3] = D ? D[(x & 7) * W + (z & 7)] : FAR;
     }
   }
+}
+// Where tile A's floor runs up to its edge and the next tile B has none to go on with (each plans its own passages: a hall
+// close by the edge reaches over it, or B left out a dead end): [[from, to]] in metres along A's edge. east: B lies east or
+// west of A, else north or south; far: at A's end of that axis (B east or south), else at its start. B null: nothing under the street there
+export function oneSided(A, B, east, far) {
+  const at = (F, end, s) => { const e = end ? F.S - 1e-4 : 1e-4; return east ? F.d(e, s) : F.d(s, e); }, out = [], e = far ? A.n - 1 : 0, n = Math.round(A.b / 0.1);
+  let run = null;
+  for (let j = 0; j < A.n; j++) {
+    if (!(east ? A.block(e, j) : A.block(j, e))) { run = null; continue; }
+    for (let i = 0; i < n; i++) {
+      const s = (j + i / n) * A.b, open = at(A, far, s) < 0 && !(B && at(B, !far, (s * B.S) / A.S) < 0);
+      if (!open) run = null; else if (run) run[1] = s; else out.push((run = [s, s]));
+    }
+  }
+  return out.filter(([a, b]) => b - a > 0.1);
 }
 // a line's needless points dropped (those within tol of the straight between the ones kept)
 function straight(P, tol) {
@@ -148,4 +169,20 @@ function straight(P, tol) {
     if (m > tol) { keep[at] = 1; go.push([a, at], [at, b]); }
   }
   return P.filter((_, i) => keep[i]);
+}
+
+// WHERE TWO TILES MEET. Each is a square turned a hair against the next, as the meridians run together: along the edge
+// they share they are up to a hand's breadth apart at one end (22 cm at Shibuya) and overlap by as much at the other, and
+// the rows north and south of one are a little narrower or wider. The street hides it; in a station there was a slit
+// through floor, wall and ceiling. So every point on an edge goes half way to where the next tile has it, as that one's does.
+// S: the tile's side; north, south: its neighbours'; turn: how far the next one east is turned against it (radians)
+const LAP = 0.003; // m: and a hair over it
+export function meeting(S, north, south, turn) {
+  const e = (S * turn) / 4, at = 1e-3;
+  return (x, z) => {
+    let X = x, Z = z; const u = (2 * x) / S - 1, v = (2 * z) / S - 1;
+    if (x > S - at) X += e * v + LAP; else if (x < at) X -= e * v + LAP;
+    if (z > S - at) { X += ((south - S) / 4) * u; Z += LAP; } else if (z < at) { X += ((north - S) / 4) * u; Z -= LAP; }
+    return [X, Z];
+  };
 }

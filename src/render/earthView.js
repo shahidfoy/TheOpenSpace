@@ -677,7 +677,7 @@ export class EarthView {
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
       uniforms: {
         uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 },
-        uLow: { value: 0 }, uFlat: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uTwi: { value: 0 }, uCity: { value: 0 },
+        uLow: { value: 0 }, uFlat: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uUnder: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uTwi: { value: 0 }, uCity: { value: 0 },
         uHazeC: { value: new THREE.Color() }, uGlowN: { value: new THREE.Color() }, ...this.airU,
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -1053,15 +1053,17 @@ export class EarthView {
     // (round a PLATEAU zone the ground bends from the survey's to the terrain's between the grid's points, 60 m apart: the
     // cells where that shows are drawn finely, or the grass stands over the streets, which follow the bend)
     const bent = plateau && hs?.k === 1 && t.h && !eased ? this.zoneCells(t, n, plateau, pos, N) : null;
-    const idx = [];
+    const idx = [], hem = []; // (hem: the skirt's own)
     for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
       if (bent && i > 0 && j > 0 && i <= SEG && j <= SEG && bent.has((j - 1) * SEG + i - 1)) continue;
       // (the cells by the shore are drawn finely, below; no skirt at their edge, which it would stand up over)
       if (eased && eased[THREE.MathUtils.clamp(j - 1, 0, SEG - 1) * SEG + THREE.MathUtils.clamp(i - 1, 0, SEG - 1)]) continue;
       const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
-      idx.push(a, c, b, b, c, d);
+      (i === 0 || j === 0 || i === N - 2 || j === N - 2 ? hem : idx).push(a, c, b, b, c, d);
     }
-    const g = new THREE.BufferGeometry();
+    // (the skirt first, so that it can be left out: it hung across the stations' passages like a wall. makeMesh)
+    idx.unshift(...hem);
+    const g = new THREE.BufferGeometry(); g.userData.hem = hem.length;
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setAttribute('aMerc', new THREE.BufferAttribute(merc, 2));
@@ -1177,6 +1179,7 @@ export class EarthView {
     const m = new THREE.Mesh(this.buildGeometry(t, ux), mat);
     m.userData = { t, ux, level, shore: t.shore, version: t.version || 0, hsrc: heightSource(t)?.t.key, origin: this.origin };
     m.frustumCulled = m.receiveShadow = true;
+    m.onBeforeRender = (r, s, cam, g) => g.setDrawRange(this.osm?.rail?.down ? g.userData.hem || 0 : 0, Infinity); // (no skirt while you look from under the street)
     return m;
   }
 
@@ -1654,7 +1657,7 @@ export class EarthView {
     const camAgl = this.camera.position.y - (under ?? this.camera.position.y);
     const low = street * (1 - THREE.MathUtils.smoothstep(camAgl, 500, 1200));
     su.uLow.value = low;
-    su.uAgl.value = Math.max(0, camAgl);
+    su.uAgl.value = Math.max(0, camAgl); su.uUnder.value = THREE.MathUtils.smoothstep(this.groundAtXZ(this.camera.position.x, this.camera.position.z) - this.camera.position.y, 2.5, 4.5); // (under the street, whatever you stand on)
     su.uTime.value = this.time;
     su.uSteps.value = { ultra: 24, high: 18, mobile: 10, low: 10 }[this.app.quality] ?? 20;
     su.uCloudP.value.set(this.originM.x + this.camera.position.x, this.originM.z + this.camera.position.z);
@@ -1762,7 +1765,7 @@ export class EarthView {
     if (low > 0.5) (this.nightLights ||= new NightLights(this)).update(dt, night);
     this.life.update(dt * (this.lifeK === 0 ? 1e-4 : 1), this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon); // (lifeK 0: a mission in which time has stopped for everyone but you)
     this.groundShade.update(this, focus, low > 0.5); // (once everyone has taken their step)
-    if (this.ambientFx || low > 0.5) (this.ambientFx ||= new AmbientFx(this)).update(dt, focus, { on: low > 0.5, day, night, gold, flat, inHall, rain: this.wx?.snow ? 0 : rainNow }); // (steam, leaves, splashes, dust)
+    if (this.ambientFx || low > 0.5) (this.ambientFx ||= new AmbientFx(this)).update(dt, focus, { on: low > 0.5 && !this.osm.rail?.down, day, night, gold, flat, inHall, rain: this.wx?.snow ? 0 : rainNow }); // (steam, leaves, splashes, dust)
     for (const lu of this.levelMats) {
       if (!lu) continue;
       lu.uTime.value = this.time;

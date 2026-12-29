@@ -1,6 +1,8 @@
+import { SIGNS_OF } from '../metroStyle.js';
+import { hangSigns, signFace } from './wayfinding.js';
 import * as THREE from 'three';
 import { planUnder, clearOf, DEPTH, WELL_HW, OPEN } from './plan.js';
-import { Field, CEIL } from './field.js';
+import { Field, CEIL, oneSided } from './field.js';
 import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW } from './surfaces.js';
 
 // THE STATIONS UNDER THE STREET: a tile's concourse (plan.js, field.js), the halls over its platforms, the stairs between
@@ -23,19 +25,31 @@ function maskMaterial() {
   }));
 }
 
+// the part of a - b inside the tile, or null
+function within([ax, az], [bx, bz], S) {
+  let f = 0, g = 1; const dx = bx - ax, dz = bz - az;
+  for (const [a, d] of [[ax, dx], [az, dz]]) {
+    if (Math.abs(d) < 1e-9) { if (a < 0 || a > S) return null; continue; }
+    const p = -a / d, q = (S - a) / d; f = Math.max(f, Math.min(p, q)); g = Math.min(g, Math.max(p, q));
+  }
+  return g > f ? [[ax + dx * f, az + dz * f], [ax + dx * g, az + dz * g]] : null;
+}
 // how far (x, z) is from the line L of [x, z]
 const fromLine = (L, x, z) => { let b = Infinity; for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], dx = L[i][0] - ax, dz = L[i][1] - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); b = Math.min(b, Math.hypot(x - ax - dx * k, z - az - dz * k)); } return b; };
 export class Under {
-  constructor({ S, gnd, surf, mobile, jp, roads = null }) {
+  constructor({ S, gnd, surf, mobile, jp, style = 'box', roads = null, onTrack = () => false, way = null, meet = (x, z) => [x, z] }) {
+    this.style = style; // (how the city builds its stations: metroStyle.js)
+    this.meet = meet; // (a point of the tile's edge, where the next tile has it: field.js)
+    this.onTrack = onTrack; // (would a train come through this stair?)
     this.S = S; this.surf = surf; this.gnd = gnd; this.jp = jp; this.mobile = mobile; this.roads = roads?.T ? roads : null; // (the road tunnels: roads.js)
-    this.field = new Field(S, gnd, this.roads && ((x, z) => roads.drop(x, z))); this.kit = new Kit(); this.wells = []; this.halls = []; this.paint = new Map(); this.signs = []; this.masks = []; this.exits = [];
+    this.field = new Field(S, gnd, this.roads && ((x, z) => roads.drop(x, z))); this.kit = new Kit(); this.kit.way = way; this.wells = []; this.halls = []; this.paint = new Map(); this.signs = []; this.masks = []; this.exits = [];
     this.at = null;
   }
 
   // ---------------------------------------------------------------- a platform and the hall round it
   // P, N, y: the track's points along it (their normals, the rail's height); side: ±1, where the other track lies or the platform
   // goes; lanes: how far off each of the tracks in this hall is at each point, this one's (0) with them, or null; back: { floors, guards }, for the feet
-  hall({ P, N, y, side, lanes, band, name, en, floors }) {
+  hall({ P, N, y, side, lanes, band, name, en, floors, line = null }) {
     const n = P.length, kit = this.kit, s0 = P[0].s, len = P[n - 1].s - s0, col = band ? paint(band) : BLUE;
     // (the tracks from one side to the other; a platform goes wherever two are far enough apart, else outside them all)
     const Q = [...(lanes || [P.map(() => 0)])].sort((a, b) => a[n >> 1] - b[n >> 1]), one = Q.length === 1, F = Q[0], E = Q[Q.length - 1], lo0 = Math.min(...F), hi0 = Math.max(...E);
@@ -53,11 +67,11 @@ export class Under {
          x = q.x + q.nx * o, z = q.z + q.nz * o, py = q.y + PLAT;
       let run = 11, top = 0; for (let k = 0; k < 4; k++) { top = this.field.y(x + ux * run, z + uz * run); run = (top - py) / SLOPE; }
       if (!(run > 6) || run > len * 0.45 || !inTile(x + ux * (run + 4), z + uz * (run + 4)) || !inTile(x, z)) continue;
-      const X = { m: [x, z], u: [ux, uz], run, hw: SW, y0: py, y1: top, plat: true, col, wall: island ? 0 : 1 };
+      const X = { m: [x, z], u: [ux, uz], run, hw: SW, y0: py, y1: top, plat: true, col, wall: island ? 0 : 1, s0: s, line: line && line(island || one ? 0 : Math.sign((o - (o0 + o1) / 2) * side) * -1, [q.nz * side, -q.nx * side]) };
       X.c0 = Math.max(1, (TOP - PLAT - 2.35) / SLOPE); // (from here on it goes up through the hall's ceiling)
       X.c1 = (TOP - PLAT) / SLOPE + 0.25; // (and here it is through it: the ceiling goes on underneath)
       const k = (d) => s + way * d; X.hole = [Math.min(k(X.c0), k(X.c1)), Math.max(k(X.c0), k(X.c1)), o - SW - 0.12, o + SW + 0.12]; X.foot = [Math.min(k(0), k(run)), Math.max(k(0), k(run))];
-      if (this.crosses(X) || this.roads?.stair(X)) continue; // (another line's stair is in the way: a little further along, then)
+      if (this.crosses(X) || this.roads?.stair(X) || this.onTrack(X)) continue; // (another line's stair is in the way: a little further along, then)
       mine.push(X); this.wells.push(X); break;
     }
     if (mine.length) { // the concourse over it, as wide as its stairs need
@@ -98,6 +112,12 @@ export class Under {
       }
       kit.room([0, B[1], B[2], TOP - PLAT], dir);
       up(K.wall, o0, o0, -0.42, TOP, 1, col, PLAT); up(K.wall, o1, o1, -0.42, TOP, -1, col, PLAT);
+      // London's and Paris' round vault: tiled, in from each wall and over the tracks, but where a stair goes up through it
+      const sm0 = (C[c] + C[c + 1]) / 2; if ((this.style === 'ring' || this.style === 'vault') && !mine.some((X) => sm0 > X.hole[0] - 0.05 && sm0 < X.hole[1] + 0.05)) {
+        const half = (o1 - o0) / 2, foot = 2.35, V = (i) => { const a = (Math.PI * i) / 12; return [mid - Math.cos(a) * half, foot + Math.sin(a) * (TOP - 0.03 - foot)]; };
+        for (let i = 0; i < 12; i++) { const [oa, ha] = V(i), [ob, hb] = V(i + 1), w = (oa + ob) / 2 - mid, pt = (r, s, o, h, v) => [r.x + r.nx * o, r.y + h, r.z + r.nz * o, s, v, h - PLAT], l = Math.hypot(w / half, 1) || 1;
+          kit.poly(K.wall, [pt(p, C[c], oa, ha, 2.9 + i * 0.6), pt(q, C[c + 1], oa, ha, 2.9 + i * 0.6), pt(q, C[c + 1], ob, hb, 3.5 + i * 0.6), pt(p, C[c], ob, hb, 3.5 + i * 0.6)], [(-p.nx * w) / half / l, -1 / l, (-p.nz * w) / half / l], WHITE); }
+      }
       const sm = (C[c] + C[c + 1]) / 2, H = mine.filter((X) => sm > X.hole[0] && sm < X.hole[1]).sort((a, b) => a.hole[2] - b.hole[2]); let o = o0;
       for (const X of H) { if (X.hole[2] > o + 0.01) flat(K.ceil, o, X.hole[2], o, X.hole[2], TOP, -1, WHITE, TOP - PLAT); o = Math.max(o, X.hole[3]); }
       if (o < o1 - 0.01) flat(K.ceil, o, o1, o, o1, TOP, -1, WHITE, TOP - PLAT);
@@ -105,6 +125,14 @@ export class Under {
     }
     // columns down an island's middle; posters on the walls across the tracks; benches against the wall
     const free = (s) => !mine.some((X) => s > X.foot[0] - 1.2 && s < X.foot[1] + 1.2);
+    // New York's steel: columns along the platforms' edges and between the tracks, every 15 feet, a beam across over each row
+    if (this.style === 'steel') for (let s = 3; s < len - 2; s += 4.57) {
+      const q = loc(s), t = [-q.nz, q.nx], ink = paint('#24523f'); kit.room([0, -9, 9, TOP - PLAT], [0, 0]);
+      const post = (o, h) => { const x = q.x + q.nx * o, z = q.z + q.nz * o; kit.block(K.paint, x, q.y + h, z, t, 0.3, TOP - h, 0.05, ink); for (const e of [-0.14, 0.14]) kit.block(K.paint, x + t[0] * e, q.y + h, z + t[1] * e, t, 0.04, TOP - h, 0.26, ink); };
+      for (const [a, b] of plats) for (const [e, d] of [[val(a, q), 1], [val(b, q), -1]]) if (Math.min(Math.abs(e - o0), Math.abs(e - o1)) > 0.5 && free(s)) post(e + d * 0.95, PLAT);
+      for (let k = 0; k + 1 < Q.length; k++) { const a = Q[k][q.i], b = Q[k + 1][q.i]; if (b - a > 3.5 && b - a < 8) post((a + b) / 2, -0.42); }
+      if (free(s)) kit.block(K.paint, q.x + q.nx * mid, q.y + TOP - 0.32, q.z + q.nz * mid, t, 0.26, 0.3, o1 - o0, ink);
+    }
     for (let s = 5; s < len - 4; s += 6) {
       const q = loc(s), t = [-q.nz, q.nx], put = (o, h) => [q.x + q.nx * o, q.y + h, q.z + q.nz * o]; kit.room([0, -9, 9, TOP - PLAT], [0, 0]);
       if (island && !mine.some((X) => { return s > X.foot[0] - 5 && s < X.foot[1] + 5; })) { // (none right in front of a stair)
@@ -112,6 +140,8 @@ export class Under {
       if (!island) for (const o of one ? [o1] : [o0, o1]) if (free(s) && Math.round(s / 6) % 3 === 1) { const e = o + (o === o0 ? 0.42 : -0.42), [x, h, z] = put(e, PLAT + 0.4); kit.block(K.paint, x, h, z, t, 2, 0.07, 0.46, paint('#2f4f6f')); for (const d of [-0.8, 0.8]) kit.block(K.steel, x + t[0] * d, h - 0.4, z + t[1] * d, t, 0.06, 0.4, 0.4, STEEL); }
       const w = !one && !island ? null : o0; if (w != null && Math.round(s / 6) % 2) this.poster(q.x + q.nx * (w + 0.03), q.y + PLAT + 0.45, q.z + q.nz * (w + 0.03), [q.nx, q.nz], 2.6, 1.9, false);
     }
+    // (where the signs to the stairs hang over the platforms: wayfinding.js)
+    if (mine.length) for (const [a, b] of plats) for (let s = 14; s < len - 8; s += 27) { if (!free(s)) continue; const q = loc(s), A = val(a, q), B = val(b, q), wide = B - A > 6; /* (an island's columns stand down its middle: a sign either side of them) */ for (const o of wide ? [-1, 1] : [0]) { const m = (A + B) / 2 + o * ((B - A) / 4 - 0.1); (this.platSigns ||= []).push({ x: q.x + q.nx * m, y: q.y + PLAT + 2.72, z: q.z + q.nz * m, t: [q.nz * side, -q.nx * side], s, line: mine.find((X) => Math.abs(X.hole[2] + X.hole[3] - A - B) < 7)?.line, mine: mine.filter((X) => Math.abs(X.hole[2] + X.hole[3] - A - B) < 7), w: wide ? Math.min(2.8, (B - A) / 2 - 1.4) : Math.min(2.8, B - A - 1.2), top: q.y + TOP }); } }
     (this.rooms ||= []).push({ P, N, y, side, o0, o1 });
     return { mo: ((o0 + o1) / 2) * side, hwH: (o1 - o0) / 2, top: TOP, col, mid: mid * side, over: (s, o) => { const q = loc(Math.max(0, Math.min(len, s))); return plats.some(([a, b]) => o * side > val(a, q) - 1.3 && o * side < val(b, q) + 1.3); }, boards: plats.map(([a, b]) => { const q = loc(len / 2); return ((val(a, q) + val(b, q)) / 2) * side; }), island };
   }
@@ -184,7 +214,7 @@ export class Under {
     const F = this.field, kit = this.kit, wells = this.wells;
     if (!walks.length && !gates.length && !this.halls.length) return false;
     const R = this.roads, dugAt = new Map(), dug = (x, z) => { const k = Math.floor(x) * 65536 + Math.floor(z); let v = dugAt.get(k); if (v === undefined) { const y = F.y(x, z); dugAt.set(k, (v = R.blocks(x, z, y - 0.3, y + CEIL + 0.3, 3.3))); } return v; };
-    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, snug, barred: R ? (x, z) => barred(x, z) || dug(x, z) : barred, ...(R ? { dug, reachOf: (x, z) => R.run(x, z), blocked: (X) => R.well(X, (x, z) => F.y(x, z), this.surf) } : {}) }); this.stats = plan.stats;
+    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, snug, barred: R ? (x, z) => barred(x, z) || dug(x, z) : barred, ...(R ? { dug, reachOf: (x, z) => R.run(x, z) } : {}), blocked: (X) => R?.well(X, (x, z) => F.y(x, z), this.surf) || this.onTrack({ ...X, hw: WELL_HW, y0: this.surf(...X.m), y1: F.y(X.m[0] + X.u[0] * X.run, X.m[1] + X.u[1] * X.run) }) }); this.stats = plan.stats;
     for (const s of plan.strips) { F.put(s.P, s.hw); yield; }
     for (const E of plan.exits) {
       const [x, z] = E.m, [ux, uz] = E.u, y1 = F.y(x + ux * E.run, z + uz * E.run), g = [this.surf(x, z), this.surf(x + ux * OPEN, z + uz * OPEN)];
@@ -194,14 +224,23 @@ export class Under {
     if (R) { F.keepOut((x, z) => R.inside(x, z, F.y(x, z))); yield; } // (and none of it in a road tunnel)
     // floor and ceiling, then the walls
     kit.room([0, 0, 0, CEIL]);
-    const walls = yield* F.trace((Q) => { const y = Q.map(([x, z]) => F.y(x, z)); kit.poly(K.floor, Q.map(([x, z], i) => [x, y[i], z, x, z, 0]), [0, 1, 0]); kit.poly(K.ceil, Q.map(([x, z], i) => [x, y[i] + CEIL, z, x, z, CEIL]), [0, -1, 0]); });
+    const fit = (Math.round(this.S / 1.2) * 1.2) / this.S; // (a whole number of the pattern's tiles to a map tile: it goes on into the next)
+    const walls = yield* F.trace((Q) => {
+      const y = Q.map(([x, z]) => F.y(x, z)), M = Q.map(([x, z]) => this.meet(x, z));
+      for (const [kind, h, up] of [[K.floor, 0, 1], [K.ceil, CEIL, -1]]) kit.poly(kind, Q.map(([x, z], i) => [M[i][0], y[i] + h, M[i][1], x * fit, z * fit, h]), [0, up, 0]);
+    });
     yield;
     let w = 0;
     for (const [ax, az, bx, bz, at] of walls) {
       if ((++w & 63) === 0) yield;
       const L = Math.hypot(bx - ax, bz - az), n = [-(bz - az) / L, (bx - ax) / L], mx = (ax + bx) / 2, mz = (az + bz) / 2; if (F.d(mx + n[0] * 0.4, mz + n[1] * 0.4) > F.d(mx - n[0] * 0.4, mz - n[1] * 0.4)) { n[0] = -n[0]; n[1] = -n[1]; }
       const k = Math.max(1, Math.ceil(L / 8)); kit.room([0, 0, 0, CEIL]);
-      for (let i = 0; i < k; i++) { const p = [ax + ((bx - ax) * i) / k, az + ((bz - az) * i) / k], q = [ax + ((bx - ax) * (i + 1)) / k, az + ((bz - az) * (i + 1)) / k], u = at + (L * i) / k, v = at + (L * (i + 1)) / k, yp = F.y(...p), yq = F.y(...q); kit.poly(K.wall, [[p[0], yp, p[1], u, 0, 0], [q[0], yq, q[1], v, 0, 0], [q[0], yq + CEIL, q[1], v, CEIL, CEIL], [p[0], yp + CEIL, p[1], u, CEIL, CEIL]], [n[0], 0, n[1]], BLUE); }
+      for (let i = 0; i < k; i++) { const p = [ax + ((bx - ax) * i) / k, az + ((bz - az) * i) / k], q = [ax + ((bx - ax) * (i + 1)) / k, az + ((bz - az) * (i + 1)) / k], u = at + (L * i) / k, v = at + (L * (i + 1)) / k, yp = F.y(...p), yq = F.y(...q), [px, pz] = this.meet(...p), [qx, qz] = this.meet(...q); kit.poly(K.wall, [[px, yp, pz, u, 0, 0], [qx, yq, qz, v, 0, 0], [qx, yq + CEIL, qz, v, CEIL, CEIL], [px, yp + CEIL, pz, u, CEIL, CEIL]], [n[0], 0, n[1]], BLUE); }
+      // (at the tile's edge its end goes a hand's breadth back into the ground: the next tile has the wall a centimetre or two to one side)
+      for (const [x, z, o] of [[ax, az, -1], [bx, bz, 1]]) if (F.edge(x, z)) {
+        const y = F.y(x, z), [p, q] = this.meet(x, z), b = [p - n[0] * 0.08, q - n[1] * 0.08];
+        kit.poly(K.wall, [[p, y, q, 0, 0, 0], [b[0], y, b[1], 0.08, 0, 0], [b[0], y + CEIL, b[1], 0.08, CEIL, CEIL], [p, y + CEIL, q, 0, CEIL, CEIL]], [((bx - ax) / L) * o, 0, ((bz - az) / L) * o], BLUE);
+      }
       // posters, and now and then a pair of vending machines
       for (let s = 3; s < L - 2.4; s += 7) {
         const x = ax + ((bx - ax) * s) / L, z = az + ((bz - az) * s) / L; if (x < 2 || z < 2 || x > this.S - 2 || z > this.S - 2) continue;
@@ -212,9 +251,20 @@ export class Under {
     }
     yield;
     // the guide blocks down the middle of each passage
-    for (const s of plan.strips) { if (s.P.length < 2) continue; for (let i = 0; i + 1 < s.P.length; i++) { const [ax, az] = s.P[i], [bx, bz] = s.P[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.2) continue; const nx = (-(bz - az) / L) * 0.15, nz = ((bx - ax) / L) * 0.15, k = Math.max(1, Math.ceil(L / 4)); for (let j = 0; j < k; j++) { const p = [ax + ((bx - ax) * j) / k, az + ((bz - az) * j) / k], q = [ax + ((bx - ax) * (j + 1)) / k, az + ((bz - az) * (j + 1)) / k]; if (F.d(...p) > -0.5 || F.d(...q) > -0.5) continue; const yp = F.y(...p) + 0.012, yq = F.y(...q) + 0.012, u = (L * j) / k, v = (L * (j + 1)) / k; kit.poly(K.guide, [[p[0] - nx, yp, p[1] - nz, u, 0, 0], [q[0] - nx, yq, q[1] - nz, v, 0, 0], [q[0] + nx, yq, q[1] + nz, v, 0.3, 0], [p[0] + nx, yp, p[1] + nz, u, 0.3, 0]], [0, 1, 0]); } } }
+    // (as far as the tile's edge, where the next one's go on: they stopped up to 4 m short of it)
+    for (const s of plan.strips) for (let i = 0; i + 1 < s.P.length; i++) {
+      const C = within(s.P[i], s.P[i + 1], this.S); if (!C) continue;
+      const [[ax, az], [bx, bz]] = C, L = Math.hypot(bx - ax, bz - az); if (L < 0.2) continue;
+      const nx = (-(bz - az) / L) * 0.15, nz = ((bx - ax) / L) * 0.15, k = Math.max(1, Math.ceil(L / 4));
+      for (let j = 0; j < k; j++) {
+        const p = [ax + ((bx - ax) * j) / k, az + ((bz - az) * j) / k], q = [ax + ((bx - ax) * (j + 1)) / k, az + ((bz - az) * (j + 1)) / k]; if (F.d(...p) > -0.5 || F.d(...q) > -0.5) continue;
+        const yp = F.y(...p) + 0.012, yq = F.y(...q) + 0.012, u = (L * j) / k, v = (L * (j + 1)) / k, P = this.meet(...p), Q = this.meet(...q);
+        kit.poly(K.guide, [[P[0] - nx, yp, P[1] - nz, u, 0, 0], [Q[0] - nx, yq, Q[1] - nz, v, 0, 0], [Q[0] + nx, yq, Q[1] + nz, v, 0.3, 0], [P[0] + nx, yp, P[1] + nz, u, 0.3, 0]], [0, 1, 0]);
+      }
+    }
     for (const X of wells) { this.stairs(X); yield; }
     for (const X of wells) { if (X.plat) this.gates(X, guards); else this.entrance(X, street, guards); yield; }
+    yield* hangSigns(this, plan.strips, ORDER);
     for (const s of plan.strips) { const q = s.P[s.P.length >> 1], p = s.P[(s.P.length >> 1) - 1] || q; this.at ||= []; this.at.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); }
     return true;
   }
@@ -222,7 +272,7 @@ export class Under {
   // there is room for them (a lane runs straight down the middle)
   gates(X, guards) {
     const { m: [mx, mz], u: [ux, uz], run, y1 } = X, kit = this.kit, at = (s, a) => [mx + ux * s - uz * a, mz + uz * s + ux * a], H = this.near(mx, mz);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.4), new THREE.MeshBasicMaterial({ map: signTexture('', H?.name || '', H?.en || '', this.jp) })), [x, z] = at(run + 0.48, 0);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.4), new THREE.MeshBasicMaterial({ map: X.line ? signFace([{ arrow: 2, line: X.line }], this.style, 6, this.jp) : signTexture('', H?.name || '', H?.en || '', this.jp, this.style) })), [x, z] = at(run + 0.48, 0);
     m.position.set(x, y1 + 2.84, z); m.rotation.y = Math.atan2(ux, uz); m.renderOrder = ORDER; this.signs.push(m);
     const s0 = run + 2.4, L = 1.7, room = (s, a) => this.field.d(...at(s, a)) < -0.2;
     if (![s0 - 0.8, s0 + L / 2, s0 + L + 1].every((s) => [-1.8, 0, 1.8].every((a) => room(s, a)))) return;
@@ -233,6 +283,8 @@ export class Under {
       const [b, c] = at(s0, a), [d, e] = at(s0 + L, a); guards.push([b, c, y, d, e, y]);
     }
   }
+  // the box of a sign w wide across t, and its two rods up to the ceiling
+  hanger(x, y, z, t, w, top) { const kit = this.kit; kit.room([0, 0, 0, CEIL]); kit.block(K.steel, x, y - 0.29, z, t, w + 0.08, 0.58, 0.07, DARK, { under: true }); for (const s of [-1, 1]) kit.block(K.steel, x + t[0] * s * w * 0.36, y + 0.29, z + t[1] * s * w * 0.36, t, 0.035, Math.max(0.02, top - y - 0.29), 0.035, STEEL); }
   vending(x, y, z, n, c, guards) {
     const t = [n[1], -n[0]], kit = this.kit; kit.room([0, 0, 0, CEIL]); kit.block(K.paint, x, y, z, t, 1.0, 1.85, 0.72, paint(c), { topKind: K.paint });
     const at = (a, b, o) => [x + t[0] * a + n[0] * o, y + b, z + t[1] * a + n[1] * o, a, b, b], face = (a, b, c2, d, o, kind, col) => kit.poly(kind, [at(a, b, o), at(c2, b, o), at(c2, d, o), at(a, d, o)], [n[0], 0, n[1]], col);
@@ -256,7 +308,7 @@ export class Under {
     box(glass, L / 2 - 0.35, 0, top + 0.1, L + 1.3, 0.03, 2 * w + 0.5);
     const p = [at(0, -w), at(L, -w), at(L, w), at(0, w)]; for (let i = 0; i < 3; i++) guards.push([...p[i], h(0), ...p[i + 1], h(0)]);
     // the lit name: over the steps, and over the door at their foot
-    const H = this.near(mx, mz), own = X.name && X.name.replace(/駅$/, '') !== H?.name, name = (own ? X.name : H?.name) || '', en = (own ? X.en !== X.name && X.en : H?.en) || '', tex = signTexture(X.no, name, en, this.jp), mat = new THREE.MeshBasicMaterial({ map: tex }), sign = (s, y, size, turn, down) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 6), mat); const [x, z] = at(s, 0); m.position.set(x, y, z); m.rotation.y = ang + turn; if (down) m.renderOrder = ORDER; this.signs.push(m); };
+    const H = this.near(mx, mz), own = X.name && X.name.replace(/駅$/, '') !== H?.name, name = (own ? X.name : H?.name) || '', en = (own ? X.en !== X.name && X.en : H?.en) || '', tex = signTexture(X.no, name, en, this.jp, this.style), mat = new THREE.MeshBasicMaterial({ map: tex }), sign = (s, y, size, turn, down) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 6), mat); const [x, z] = at(s, 0); m.position.set(x, y, z); m.rotation.y = ang + turn; if (down) m.renderOrder = ORDER; this.signs.push(m); };
     box(frame, -0.62, 0, top - 0.6, 0.1, 0.62, 2 * w + 0.1); sign(-0.68, top - 0.3, 3.1, Math.PI, false); sign(-0.56, top - 0.3, 3.1, 0, false);
     sign(X.run + 0.48, X.y1 + 2.86, 3, 0, true);
     // the opening itself
@@ -267,12 +319,30 @@ export class Under {
     o.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); o.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4]); o.computeBoundingSphere();
     const k = new THREE.Mesh(o, maskMaterial()); k.renderOrder = ORDER + 1; k.name = 'way-down'; this.masks.push([k, mx, mz]); this.exits.push(X);
   }
+  // walls across its passages where the next tile has none to go on with (field.js: oneSided), or null: [mesh]
+  shut(next, east, far) {
+    const F = this.field, kit = new Kit(), I = far ? this.S : 0, d = far ? -1 : 1; kit.room([0, 0, 0, CEIL]);
+    for (const [a, b] of oneSided(F, next?.field, east, far)) {
+      // (a hand's breadth on into the ground at either side, where it is ground)
+      const at = (s) => (east ? [I, s] : [s, I]), solid = (s) => F.d(...at(s).map((v) => Math.min(this.S - 1e-4, Math.max(1e-4, v)))) >= 0, a1 = solid(a - 0.12) ? a - 0.12 : a - 0.05, b1 = solid(b + 0.12) ? b + 0.12 : b + 0.05, n = Math.max(1, Math.ceil((b1 - a1) / 8));
+      for (let i = 0; i < n; i++) {
+        const s0 = a1 + ((b1 - a1) * i) / n, s1 = a1 + ((b1 - a1) * (i + 1)) / n, p = at(s0), q = at(s1), y0 = F.y(...p), y1 = F.y(...q), P = this.meet(...p), Q = this.meet(...q); for (const v of [P, Q]) v[east ? 0 : 1] += d * 0.012;
+        kit.poly(K.wall, [[P[0], y0, P[1], s0, 0, 0], [Q[0], y1, Q[1], s1, 0, 0], [Q[0], y1 + CEIL, Q[1], s1, CEIL, CEIL], [P[0], y0 + CEIL, P[1], s0, CEIL, CEIL]], east ? [d, 0, 0] : [0, 0, d], BLUE);
+      }
+    }
+    if (!kit.i.length) return [];
+    const g = kit.squares(90); let r; while (!(r = g.next()).done); return r.value.map((q) => this.piece(q));
+  }
   near(x, z) { let b = null, d = 260; for (const H of this.halls) for (const [a, c] of H.P) { const e = Math.hypot(a - x, c - z); if (e < d) { d = e; b = H; } } return b; }
 
+  piece(q) {
+    const m = new THREE.Mesh(q.geometry, this.mat); m.renderOrder = ORDER; m.name = 'station-under'; m.userData.rail = { x: q.x, z: q.z, r: q.r, under: true, low: true };
+    for (const a of Object.values(q.geometry.attributes)) a.onUpload(freeArray); return m;
+  }
   // its meshes, added to g; cells: railways.js's list of what is shown when
   * mesh(g, cells) {
     this.mat = surfaceMaterial(this.mobile);
-    for (const q of yield* this.kit.squares(90)) { const m = new THREE.Mesh(q.geometry, this.mat); m.renderOrder = ORDER; m.name = 'station-under'; m.userData.rail = { x: q.x, z: q.z, r: q.r, under: true, low: true }; for (const a of Object.values(q.geometry.attributes)) a.onUpload(freeArray); g.add(m); cells.push([m, g]); }
+    for (const q of yield* this.kit.squares(90)) { const m = this.piece(q); g.add(m); cells.push([m, g]); }
     for (const [m, x, z] of this.masks) { m.userData.rail = { x, z, r: -10, under: true, low: true }; g.add(m); cells.push([m, g]); }
     this.kit = null;
   }
@@ -281,7 +351,7 @@ export class Under {
   // the field's window round you (x, z: tile metres), and you in it
   look(x, y, z) {
     if (!this.mat) return; const u = this.mat.userData.u, F = this.field, h = F.h; u.uMe.value.set(x, y, z);
-    if (x < -120 || z < -120 || x > this.S + 120 || z > this.S + 120) { u.uWin.value.w = 0; return; }
+    if (x < -120 || z < -120 || x > this.S + 120 || z > this.S + 120) { u.uWin.value.w = 0; this.win = null; return; } // (and afresh when you come back: it stayed dark)
     const i = Math.round(x / h / 16) * 16 - WIN / 2, j = Math.round(z / h / 16) * 16 - WIN / 2; if (this.win && this.win[0] === i && this.win[1] === j) return;
     this.win = [i, j]; const f = (this.buf ||= new Float32Array(WIN * WIN * 4)); F.window(i, j, WIN, f, this.paint);
     if (!this.tex) { this.tex = new THREE.DataTexture(new Uint16Array(f.length), WIN, WIN, THREE.RGBAFormat, THREE.HalfFloatType); this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter; u.uField.value = this.tex; }
@@ -311,12 +381,13 @@ export class Under {
 function freeArray() { this.array = null; }
 
 const SIGNS = new Map();
-function signTexture(no, name, en, jp) {
-  const k = `${no}|${name}|${en}|${jp}`; let t = SIGNS.get(k); if (t) return t;
+function signTexture(no, name, en, jp, style = 'box') {
+  const own = SIGNS_OF[style]; if (own) en = ''; // (one language on the signs there)
+  const k = `${no}|${name}|${en}|${jp}|${style}`; let t = SIGNS.get(k); if (t) return t;
   const c = document.createElement('canvas'); c.width = 768; c.height = 128; const g = c.getContext('2d'), F = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", "Segoe UI", sans-serif';
-  g.fillStyle = '#10305c'; g.fillRect(0, 0, 768, 128); g.fillStyle = '#ffd23c'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#14161a'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `600 26px ${F}`; if (no === '') { g.font = `800 84px ${F}`; g.fillText('↓', 64, 66); } else { g.fillText(jp ? '出口' : 'EXIT', 64, 30); g.font = `800 62px ${F}`; g.fillText(String(no), 64, 84, 112); }
-  g.fillStyle = '#ffffff'; g.textAlign = 'left'; const a = name || (jp ? '地下鉄' : 'SUBWAY'), b = en && en !== name ? en : jp ? 'Subway' : ''; g.font = `700 ${b ? 54 : 64}px ${F}`; g.fillText(a, 156, b ? 48 : 66, 590); if (b) { g.font = `600 28px ${F}`; g.fillText(b, 158, 98, 590); }
+  g.fillStyle = own ? own[2] : '#10305c'; g.fillRect(0, 0, 768, 128); g.fillStyle = own ? own[3] : '#ffd23c'; g.fillRect(0, 0, 128, 128); if (style === 'steel') { g.fillStyle = '#fff'; g.fillRect(0, 10, 768, 5); } g.fillStyle = own ? own[4] : '#14161a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `600 26px ${F}`; if (no === '') { g.font = `800 84px ${F}`; g.fillText('↓', 64, 66); } else { g.fillText(jp ? '出口' : own ? own[1] : 'EXIT', 64, 30, 116); g.font = `800 62px ${F}`; g.fillText(String(no), 64, 84, 112); }
+  g.fillStyle = '#ffffff'; g.textAlign = 'left'; const a = name || (jp ? '地下鉄' : own ? own[0] : 'SUBWAY'), b = en && en !== name ? en : jp ? 'Subway' : own && name ? own[0] : ''; g.font = `700 ${b ? 54 : 64}px ${F}`; g.fillText(a, 156, b ? 48 : 66, 590); if (b) { g.font = `600 28px ${F}`; g.fillText(b, 158, 98, 590); }
   t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; SIGNS.set(k, t); if (SIGNS.size > 400) { const [k0, t0] = SIGNS.entries().next().value; SIGNS.delete(k0); t0.dispose(); } return t;
 }
 export { DEPTH };

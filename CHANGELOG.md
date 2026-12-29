@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-29
+
+### Added
+
+- Direction signs in the subway: every hall points the way to each line, with its colour, letter and where it goes, and to the numbered exits. Each city has its own look: yellow exits in Tokyo, black signs in New York, blue in Paris, "Way out" in London.
+- People in the stations: they walk the halls, wait on the platforms, and get on and off when a train opens its doors.
+- Pedestrian crossings at stations and subway entrances. People cross on them, cars stop for them, and the railing opens at each end.
+- Each region has its own trains: Tube trains in London, steel cars in New York, the Métro, RER and TGV in Paris, and many more.
+- Bullet trains run on the real high-speed lines around the world and into their real terminals. In Japan they stop only at real Shinkansen stations. Map data © OpenStreetMap contributors.
+
+### Changed
+
+- New train interiors: benches or rows of seats to suit the train, straps and poles, screens over the doors, adverts from the game's own pictures, and open gangways where the real train has them.
+- Tunnels and stations follow the way each city built them: round ringed tubes in London, tiled vaults in Paris, steel columns in New York.
+- Subway lines round their bends smoothly instead of turning at sharp corners, and platforms with them.
+- Tracks slope gently in and out of tunnels.
+- Train, subway and tram track lies even all over the world: level, or on long gentle slopes, instead of following every bump in the ground. In the open it stands on a low bank of ballast where the ground dips.
+
+### Fixed
+
+- Passengers no longer run on the spot while the train is moving.
+- Fallen leaves no longer blow about in the subway.
+- Nothing stands across a train tunnel any more: another line's walls, a road tunnel's roof, a building's basement, a station's stairs and end walls all leave the trains their way. Lines that cross pass one over the other.
+- Trains no longer float over their rails, or sink into them, along a station's platforms. They keep to the line that meets theirs instead of hopping to the one beside it.
+- Tracks that run side by side lie at one height, so one no longer runs under the other's platform.
+- No more daylight beside the track where a tunnel's open pieces were a few metres long, nor sky through gaps below eye level when you are underground.
+- Train tunnels meet at the same height where two pieces of the map join. They stood up to 24 m apart, with open sky between them.
+- Tracks no longer drop off a viaduct and climb back up at single points.
+- No more slit of daylight between two tunnel walls that meet end to end.
+- Underground stations have no more slits through floor, wall and ceiling where two pieces of the map meet. Tiles, guide lines, light and reflections go on across the joint too.
+- A wall of earth no longer stands across some station passages, and a passage with nothing beyond it ends at a wall instead of open air.
+- A station's ceiling lights come back on when you return to it.
+
 ## [0.54.0] - 2026-12-29
 
 ### Changed
@@ -1580,7 +1613,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.54.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.0...HEAD
+[0.55.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.1...v0.54.0
 [0.53.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...v0.53.1
 [0.53.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.53.0
