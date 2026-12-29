@@ -3,21 +3,22 @@
 // character says (recipe.js), so a piece may be added (at the end: the random looks count on the order), but not renamed.
 
 // who: F, M or both. cut: 'short' ends above any waistband, 'shirt' is tucked in or worn out, 'loose' hangs over, 'tuck' always in, 'over' closes over the bottom.
-// bulk: too thick to go under a coat
+// bulk: too thick to go under a coat. short: its sleeves end above the elbow, or it has none
 const top = (who, cut, x) => ({ who, cut, ...x });
 export const TOPS = {
   'Cropped top with print': top('F', 'short'), 'Sleeveless shirt': top('FM', 'shirt'), 'Vest': top('FM', 'shirt'), 'V-neck shirt': top('FM', 'shirt'), 'Hoodie': top('FM', 'loose', { bulk: 1 }),
-  'Cropped hoodie': top('F', 'short', { bulk: 1 }), 'Sleeveless hoodie': top('FM', 'loose', { bulk: 1 }), 'Big hoodie': top('FM', 'loose', { bulk: 1 }), 'Off-shoulder knit': top('F', 'short', { bulk: 1 }), 'Long off-shoulder knit': top('F', 'shirt', { bulk: 1 }),
-  'Corset over a blouse': top('F', 'over'), 'Bodice over a blouse': top('F', 'tuck'), 'Sailor top': top('F', 'shirt'), 'Evening top': top('F', 'shirt'), 'V-neck evening top': top('F', 'shirt'),
-  'Sweetheart top': top('F', 'shirt'), 'Rash top': top('FM', 'tuck'), 'Sporty swim top': top('F', 'short', { swim: 1 }), 'Halter swim top': top('F', 'short', { swim: 1 }), 'Bare chest': top('M', 'short', { none: 1 }),
+  'Cropped hoodie': top('F', 'short', { bulk: 1 }), 'Sleeveless hoodie': top('FM', 'loose', { bulk: 1, short: 1 }), 'Big hoodie': top('FM', 'loose', { bulk: 1 }), 'Off-shoulder knit': top('F', 'short', { bulk: 1 }), 'Long off-shoulder knit': top('F', 'shirt', { bulk: 1 }),
+  'Corset over a blouse': top('F', 'over', { hold: 1 }), 'Bodice over a blouse': top('F', 'tuck', { short: 1, hold: 1 }), 'Sailor top': top('F', 'shirt', { short: 1 }), 'Evening top': top('F', 'shirt', { hold: 1 }), 'V-neck evening top': top('F', 'shirt', { hold: 1 }),
+  'Sweetheart top': top('F', 'shirt', { hold: 1 }), 'Rash top': top('FM', 'tuck'), 'Sporty swim top': top('F', 'short', { swim: 1 }), 'Halter swim top': top('F', 'short', { swim: 1 }), 'Bare chest': top('M', 'short', { none: 1 }),
+  'T-shirt': top('FM', 'shirt', { short: 1 }), 'T-shirt with print': top('FM', 'shirt', { short: 1 }), 'Striped T-shirt': top('FM', 'shirt', { short: 1 }), 'Ringer T-shirt': top('FM', 'shirt', { short: 1 }), 'Big T-shirt': top('FM', 'loose', { bulk: 1, short: 1 }), 'Cropped T-shirt': top('F', 'short', { short: 1 }), 'Gothic corset top': top('F', 'shirt', { hold: 1.7 }), 'Plain sports top': top('F', 'short'), 'Cropped hoodie, no shirt': top('F', 'short', { bulk: 1 }), /* (this and the plain fitted shorts: the least there is to wear, to dress further in another program) */
 };
-// waist: where the top edge is. shape: 'legs' close, 'wide' trousers (they go over the shoes), 'shorts', 'skirt', 'long'
+// waist: where the top edge is. shape: 'legs' close, 'wide' trousers (they go over the shoes), 'shorts', 'skirt', 'long'. hem: how far down the leg shorts reach, on a woman and on a man (as in wardrobe.js)
 const bottom = (who, waist, shape, x) => ({ who, waist, shape, ...x });
 export const BOTTOMS = {
-  'Cargo trousers': bottom('FM', .12, 'wide'), 'Camouflage cargo trousers': bottom('FM', .12, 'wide'), 'Loose cargo trousers': bottom('FM', .10, 'wide'), 'Shorts': bottom('FM', .11, 'shorts'), 'Long shorts': bottom('FM', .11, 'shorts'),
-  'Beach shorts': bottom('FM', .14, 'shorts'), 'Leggings': bottom('FM', .12, 'legs'), 'Mesh leggings and shorts': bottom('F', .11, 'legs'), 'Pleated skirt': bottom('F', .10, 'skirt'), 'High pleated skirt': bottom('F', .215, 'skirt'),
+  'Cargo trousers': bottom('FM', .12, 'wide'), 'Camouflage cargo trousers': bottom('FM', .12, 'wide'), 'Loose cargo trousers': bottom('FM', .10, 'wide'), 'Shorts': bottom('FM', .11, 'shorts', { hem: [.21, .21] }), 'Long shorts': bottom('FM', .11, 'shorts', { hem: [.40, .40] }),
+  'Beach shorts': bottom('FM', .14, 'shorts', { hem: [.24, .34] }), 'Leggings': bottom('FM', .12, 'legs'), 'Mesh leggings and shorts': bottom('F', .11, 'legs'), 'Pleated skirt': bottom('F', .10, 'skirt'), 'High pleated skirt': bottom('F', .215, 'skirt'),
   'Straight skirt': bottom('F', .12, 'skirt'), 'High straight skirt': bottom('F', .215, 'skirt'), 'Flared skirt': bottom('F', .215, 'skirt'), 'Layered skirt': bottom('F', .10, 'skirt'), 'Frilly skirt': bottom('F', .215, 'skirt'),
-  'Evening skirt': bottom('F', .215, 'long'), 'Full evening skirt': bottom('F', .215, 'long'), 'Swim shorts': bottom('F', .17, 'legs', { swim: 1 }), 'Wrap skirt': bottom('F', .08, 'skirt', { swim: 1 }),
+  'Evening skirt': bottom('F', .215, 'long'), 'Full evening skirt': bottom('F', .215, 'long'), 'Swim shorts': bottom('F', .17, 'legs', { swim: 1 }), 'Wrap skirt': bottom('F', .08, 'skirt', { swim: 1 }), 'Plain fitted shorts': bottom('FM', .11, 'shorts', { hem: [.21, .17] }),
 };
 export const COATS = { 'Puffer jacket': { who: 'FM', fat: 1 }, 'Cropped puffer jacket': { who: 'F', fat: 1 }, 'Racing jacket': { who: 'FM' }, 'Biker jacket': { who: 'FM' }, 'Long coat': { who: 'FM', long: 1 } };
 export const SHOES = ['Trainers', 'Boots', 'Tall boots', 'Barefoot'];

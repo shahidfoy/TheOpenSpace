@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { clean, clash, draw, fromCode, gearClash, keyOf, settle, toCode } from '../src/creator/recipe.js';
+import { clean, clash, draw, fromCode, gearClash, keyOf, settle, toCode, limbWay } from '../src/creator/recipe.js';
+import { asked, fromPaste, linkTo, linkToCreator } from '../src/creator/link.js';
 import { BOTTOMS, COATS, GEAR, HAIRS, PLACES, SHOES, TOPS, gearOf } from '../src/creator/catalog.js';
 import { LOOKS } from '../src/creator/looks.js';
 import { defOf, isMade } from '../src/creator/mine.js';
@@ -50,4 +51,22 @@ test('a crew member brings their own character along, and nothing else', () => {
   const code = toCode({ ...draw(9), name: 'Mei' }), seat = (card) => { const c = new Crew(); c.role = 'host'; c.roster = [{ id: 'p1', host: true, ready: true }]; c.n = 1; c.pick = {}; c.welcome({ send() {}, close() {} }, { t: 'hello', v: PROTOCOL, key: 'k', name: 'A', ...card }); return c.roster[1]; };
   const r = seat({ char: 'my-abc123', made: code }); assert.equal(r.char, 'my-abc123'); assert.deepEqual(fromCode(r.made), { ...draw(9), name: '' });
   assert.equal(seat({ char: 'my-abc123', made: 'OS1.<script>' }).made, ''); assert.equal(seat({ char: 'emo', made: code }).made, '');
+});
+
+test('robot arms and legs go with any clothes', () => {
+  for (const male of [true, false]) for (const top in TOPS) for (const bottom in BOTTOMS) for (const coat of [null, 'Puffer jacket', 'Long coat']) {
+    if (clash({ top, bottom, coat, male })) continue; const r = clean({ male, top, bottom, coat, gear: { arms: 70, legs: 84 } });
+    assert.equal(r.top, top); assert.equal(r.bottom, bottom); assert.equal(r.coat, coat); assert.equal(r.gear.arms, 70); assert.equal(r.gear.legs, 84); const w = limbWay(r); if (coat || /^(Big h|H)oodie/.test(top)) assert.equal(w.arms, 'under');
+  }
+  assert.deepEqual(limbWay(clean({ top: 'T-shirt', bottom: 'Shorts' })), { arms: 'short', legs: 'short' }); assert.deepEqual(limbWay(clean({ top: 'Vest', bottom: 'Pleated skirt' })), { arms: 'bare', legs: 'skirt' }); assert.equal(clean({ shoes: 'Tall boots', gear: { legs: 84 } }).shoes, 'Tall boots');
+});
+test('a link opens the creator, or a character in it, and gives back just what went in', () => {
+  const r = { ...draw(12), name: 'Mei' }, at = 'https://example.org/play/'; globalThis.location = { origin: 'https://example.org', pathname: '/play/', search: '', hash: '' };
+  assert.equal(linkToCreator(), at + '#create'); assert.deepEqual(asked(linkToCreator()), { recipe: null }); assert.deepEqual(asked(linkTo(r)).recipe, r); assert.deepEqual(fromPaste(` ${linkTo(r)} `), r); assert.deepEqual(fromPaste(toCode(r)), r);
+  assert.deepEqual(asked(at + '?create'), { recipe: null }); assert.deepEqual(asked(`${at}?x=1&character=${toCode(r)}`).recipe, r); assert.equal(asked(linkTo(r).slice(0, -9)).bad, true);
+  for (const u of [at, at + '#tgWebAppData=x', at + '?dev', 'javascript:alert(1)', '']) assert.equal(asked(u), null, u); assert.equal(fromPaste('hello'), null); assert.ok(linkTo(r).length < 1000); delete globalThis.location;
+});
+test('a skirt may be worn without tights, and only a skirt keeps that choice', () => {
+  const r = clean({ top: 'Vest', bottom: 'Pleated skirt', bare: true }); assert.equal(r.bare, true); assert.equal(fromCode(toCode(r)).bare, true); assert.notEqual(keyOf(r), keyOf(clean({ ...r, bare: false })));
+  for (const bottom of ['Leggings', 'Shorts', 'Wrap skirt']) assert.equal(clean({ ...r, bottom }).bare, undefined); assert.equal(clean({ ...r, bare: 'yes' }).bare, undefined);
 });

@@ -9,6 +9,7 @@ import { buildAccessories } from './accessories.js';
 import { INK_K } from './charLight.js';
 import { CUT_OUT, tint } from './onePerson.js';
 import { SoftBone, softTune } from './softBody.js';
+import { DronePet } from './dronePet.js';
 import { defs, mine } from '../../creator/mine.js';
 
 const WARM = { rt: null }; // (shared by every warm-up)
@@ -165,17 +166,32 @@ export function tagParts(vrm) {
 const _p = new THREE.Vector3();
 const _hp = new THREE.Vector3(), _ha = new THREE.Vector3(), _hd = new THREE.Vector3(), _hq = new THREE.Quaternion(), _hr = new THREE.Quaternion(), _hw = new THREE.Quaternion(), _hm = new THREE.Matrix4();
 // How far out from the middle a hand must hang to clear the hips: only for a body made with a hip size (it has the
-// bones for it), 0 for all others. Measured on the model at rest, arms straight out, just below the hip joint.
-function hipRoom(vrm) {
-  if (!vrm.scene.getObjectByName('J_Sec_L_Butt1')) return 0;
+// bones for it) or put together in the creator, 0 for all others. Measured on the model at rest, arms straight out, just
+// below the hip joint, with everything worn there, and for a made one down to where the fingers end (pouches, holsters).
+function hipRoom(vrm, made) {
+  if (!made && !vrm.scene.getObjectByName('J_Sec_L_Butt1')) return 0;
   const y = vrm.humanoid.getRawBoneNode('leftUpperLeg').getWorldPosition(_p).y - 0.03;
   let w = 0;
   vrm.scene.traverse((m) => {
     if (!m.isSkinnedMesh) return;
     const P = m.geometry.attributes.position;
-    for (let i = 0; i < P.count; i++) if (Math.abs(P.getY(i) - y) < 0.04) w = Math.max(w, Math.abs(P.getX(i)));
+    for (let i = 0; i < P.count; i++) if (P.getY(i) - y < 0.04 && y - P.getY(i) < (made ? 0.1 : 0.04) && Math.abs(P.getX(i)) < 0.3) w = Math.max(w, Math.abs(P.getX(i)));
   });
-  return Math.min(w, 0.21) + 0.03;
+  return made ? Math.min(w, 0.235) + 0.045 : Math.min(w, 0.21) + 0.03;
+}
+// and how far forward it must be to clear the chest of a woman made in the creator, whatever is worn there: the clips' arms swing
+// close in front. In the chest's own frame: { y, z: with the hand's own thickness, f: which way is forward }, null for all others
+function chestRoom(vrm, made) {
+  const bust = made && vrm.scene.getObjectByName('J_Sec_L_Bust2'), chest = vrm.humanoid.getNormalizedBoneNode('upperChest');
+  if (!bust || !chest) return null;
+  const c = bust.getWorldPosition(new THREE.Vector3()), l = chest.worldToLocal(c.clone()), f = Math.sign(l.z) || 1, o = bust.getWorldPosition(new THREE.Vector3());
+  let z = 0;
+  vrm.scene.traverse((m) => {
+    if (!m.isSkinnedMesh || m.userData.part !== 'body') return;
+    const P = m.geometry.attributes.position;
+    for (let i = 0; i < P.count; i++) if (Math.abs(P.getY(i) - o.y) < 0.05 && Math.abs(P.getX(i)) < 0.12) z = Math.max(z, Math.abs(P.getZ(i)));
+  });
+  return z ? { y: l.y, z: Math.abs(l.z) + z - Math.abs(o.z) + 0.045, f } : null;
 }
 function measureRest(vrm) {
   const raw = (n) => vrm.humanoid.getRawBoneNode(n);
@@ -622,7 +638,9 @@ export class VrmChar {
     this.spring = { center: new THREE.Object3D(), last: null, flow: SPRING_FLOW, turn: SPRING_TURN, wind: SPRING_WIND,
       vel: new THREE.Vector3(), joints: [], soft: [] };
     this.springCentre(vrm);
-    this.wide = hipRoom(vrm);
+    this.wide = hipRoom(vrm, !!def.made);
+    this.fore = chestRoom(vrm, !!def.made && !def.male);
+    this.pet = def.made ? DronePet.of(vrm, this.root) : null;
   }
 
   // hand vrm's spring joints to this character's trailing centre (the joint moves its tails into the new space)
@@ -717,6 +735,7 @@ export class VrmChar {
     this.overlay?.();                 // and what is laid over those for a moment (a hand on a ledge: ledgePose.js)
     this.vrm.update(dt);              // humanoid -> raw bones, spring-bone hair and cloth, expressions
     for (const b of this.spring.soft) b.update(dt, this.spring.center); // (from the ribs outward: a chain's first bone comes first)
+    this.pet?.update(dt, { speed: this.spring.vel.length(), calm: !/^(idle|walk|run|sprint)$/.test(this.currentName) });
     if (this.grafts.length) this.syncGrafts(dt);
   }
 
@@ -724,8 +743,8 @@ export class VrmChar {
   clearHips() {
     const H = this.vrm.humanoid, hips = H.getNormalizedBoneNode('hips');
     hips.updateWorldMatrix(true, false);
-    _hq.setFromRotationMatrix(_hm.copy(hips.matrixWorld));
     for (const side of ['left', 'right']) {
+      _hq.setFromRotationMatrix(_hm.copy(hips.matrixWorld));
       const arm = H.getNormalizedBoneNode(side + 'UpperArm'), hand = H.getNormalizedBoneNode(side + 'Hand'), k = (this.armOut ||= {})[side] ||= { was: new THREE.Quaternion(), put: null };
       if (k.put && arm.quaternion.equals(k.put)) arm.quaternion.copy(k.was); // (the mixer leaves a bone alone while its clip holds still)
       k.was.copy(arm.quaternion);
@@ -737,8 +756,23 @@ export class VrmChar {
         arm.parent.getWorldQuaternion(_hw);
         arm.quaternion.premultiply(_hw).premultiply(_hr).premultiply(_hw.invert());
       }
+      if (this.fore) this.clearChest(side, arm);
       (k.put ||= new THREE.Quaternion()).copy(arm.quaternion);
     }
+  }
+
+  // and one that would pass through the chest goes round in front of it
+  clearChest(side, arm) {
+    const H = this.vrm.humanoid, chest = H.getNormalizedBoneNode('upperChest'), hand = H.getNormalizedBoneNode(side + 'MiddleProximal') || H.getNormalizedBoneNode(side + 'Hand'), { y, z, f } = this.fore, ss = THREE.MathUtils.smoothstep;
+    chest.updateWorldMatrix(true, false);
+    chest.worldToLocal(hand.getWorldPosition(_hp)); chest.worldToLocal(arm.getWorldPosition(_ha));
+    const near = ss(0.22 - Math.abs(_hp.x), 0, 0.08) * ss(0.19 - Math.abs(_hp.y - y), 0, 0.09) * ss(f * _hp.z, 0, 0.05), short = z - f * _hp.z;
+    if (near <= 0 || short <= 0) return;
+    _hd.copy(_hp).sub(_ha); const far = Math.max(0.15, Math.hypot(_hd.x, _hd.y));
+    _hd.cross(_ha.set(0, 0, f)).normalize().applyQuaternion(_hq.setFromRotationMatrix(_hm.copy(chest.matrixWorld)));
+    _hr.setFromAxisAngle(_hd, near * Math.min(0.6, short / far));
+    arm.parent.getWorldQuaternion(_hw);
+    arm.quaternion.premultiply(_hw).premultiply(_hr).premultiply(_hw.invert());
   }
 
   // Compile its shaders and upload its textures before it's first drawn, so it doesn't freeze the frame that shows it

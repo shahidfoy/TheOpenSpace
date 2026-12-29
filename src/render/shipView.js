@@ -752,8 +752,8 @@ export class ShipView {
     this.renderWardrobe();
   }
   // the character creator (ui/creator): over everything, the ship standing still behind it. Whoever is saved there is who you are
-  openCreator(id = null) {
-    creator.open(this.app, { id, saved: (now) => { this.simMech = false; store.set(MECH_KEY, '0'); store.set(CHAR_KEY, now); this.wardSel = now; this.ensureChar(now); this.renderWardrobe(); },
+  openCreator(id = null, given = null) {
+    creator.open(this.app, { id, given, saved: (now) => { this.simMech = false; store.set(MECH_KEY, '0'); store.set(CHAR_KEY, now); this.wardSel = now; this.ensureChar(now); this.renderWardrobe(); },
       dropped: (was) => { if (store.get(CHAR_KEY) === was) { store.set(CHAR_KEY, CHARACTERS[0].id); this.wardSel = CHARACTERS[0].id; this.ensureChar(CHARACTERS[0].id); } this.renderWardrobe(); } });
   }
   closeWardrobe() {
