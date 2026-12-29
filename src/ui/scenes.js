@@ -29,14 +29,14 @@ const BARE = ['swim', 'cat'];
 // the picture of who you play, as you left them. like: it is them to a hair. Dyed, in borrowed clothes or with something
 // on their head they have no picture: the nearest there is would turn into somebody else as the live view takes over
 export function me(band, tall = upright()) {
-  let id = 'emo', look = {};
+  let id = 'emo', look = {}, own = false; // (own: somebody made in the creator, of whom there is no such picture)
   try {
-    const c = localStorage.getItem('openspace_char2'); if (ME[c]) id = c;
+    const c = localStorage.getItem('openspace_char2'); if (ME[c]) id = c; own = !!c?.startsWith('my-');
     look = JSON.parse(localStorage.getItem('openspace_look') || '{}')?.[id] || {};
   } catch { /* the usual one, then */ }
   const fit = look.outfit, has = ME[id].includes(fit);
   // (each was taken with the weapons they come with)
-  const like = classOf(id).id === bornClass(id) && (!fit || has || BARE.includes(fit)) && !look.cloth && !look.hair && !look.skin && !look.hairFrom && !(look.height && look.height !== 1) && !(look.build && look.build !== 1) && !Object.values(look.acc || {}).some(Boolean);
+  const like = !own && classOf(id).id === bornClass(id) && (!fit || has || BARE.includes(fit)) && !look.cloth && !look.hair && !look.skin && !look.hairFrom && !(look.height && look.height !== 1) && !(look.build && look.build !== 1) && !Object.values(look.acc || {}).some(Boolean);
   return { like, url: `${DIR}me/${id}-${has ? fit : ME[id][0]}-${band}${tall ? '-p' : ''}.webp` };
 }
 

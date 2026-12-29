@@ -2,6 +2,8 @@ import { Peer } from './peer.js';
 import { signal } from './signal.js';
 import { PROTOCOL, MISSION, DIFF } from '../data/missions.js';
 import { UNLOCK } from '../data/loot.js';
+import { fromCode, toCode } from '../creator/recipe.js';
+import { isMade } from '../creator/mine.js';
 
 // A CREW: up to four players, one of them the host, everybody else connected to the host and to nobody else. Who is in it,
 // what they are about to play, and the mission's own messages on their way (sim/mission): requests from the guests up to
@@ -14,7 +16,9 @@ import { UNLOCK } from '../data/loot.js';
 export const MAX = 4;
 const QUIET_MS = 12000, BEAT_MS = 2000;
 const str = (v, n) => String(v ?? '').replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, n);
-const card = (m) => ({ name: str(m.name, 16) || 'Pilot', cls: m.cls === 'sniper' ? 'sniper' : 'duelist', char: str(m.char, 24) || 'emo', wear: ['weapon', 'aura'].map((slot, i) => { const id = Array.isArray(m.wear) ? m.wear[i] : ''; return typeof id === 'string' && Object.hasOwn(UNLOCK, id) && UNLOCK[id].slot === slot ? id : ''; }) }); // (wear: what is seen of their locker)
+// (a character they made themselves goes along as its code: read, cleaned and written anew, so nothing else can be in it)
+const madeOf = (m) => { const r = isMade(m.char) && fromCode(m.made); return r ? toCode({ ...r, name: '' }) : ''; };
+const card = (m) => ({ name: str(m.name, 16) || 'Pilot', cls: m.cls === 'sniper' ? 'sniper' : 'duelist', char: str(m.char, 24) || 'emo', made: madeOf(m), wear: ['weapon', 'aura'].map((slot, i) => { const id = Array.isArray(m.wear) ? m.wear[i] : ''; return typeof id === 'string' && Object.hasOwn(UNLOCK, id) && UNLOCK[id].slot === slot ? id : ''; }) }); // (wear: what is seen of their locker)
 
 export class Crew {
   constructor() { this.role = null; this.me = null; this.roster = []; this.peers = new Map(); this.pending = []; this.pick = { mission: null, difficulty: 'standard' }; this.room = null; this.on = {}; this.playing = false; this.gone = new Map(); }

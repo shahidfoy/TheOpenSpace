@@ -6,6 +6,7 @@ import { lightUp } from '../chars/charLight.js';
 import { Aura } from '../chars/aura.js';
 import { UNLOCK } from '../../data/loot.js';
 import { sink } from '../osm/under/sunk.js';
+import { defOfCode, isMade } from '../../creator/mine.js';
 
 // THE OTHERS in a mission, as they are on their own machines: their character, their weapon in their hand, the clip they
 // are in and how far into it. Where they are comes from the mission (x, z, height over the street).
@@ -25,9 +26,9 @@ export class Mates {
     for (const [id, m] of this.list) { const p = S.players.get(id); if (!p || p.gone) { this.drop(m); this.list.delete(id); } }
   }
   async load(m, p) {
-    const V = this.M.view, def = CHARACTERS.find((c) => c.id === p.char) || CHARACTERS[0];
+    const V = this.M.view, made = isMade(p.char) && defOfCode(this.M.app.missions.crew?.roster.find((r) => r.id === p.id)?.made, p.char), def = made || (!isMade(p.char) && CHARACTERS.find((c) => c.id === p.char)) || CHARACTERS[0];
     try {
-      const c = await VrmChar.loadLook(def, {});
+      const c = await VrmChar.loadLook(def, {}).catch((e) => { if (!made) throw e; console.warn('their own character could not be made here', e); return VrmChar.loadLook(CHARACTERS[0], {}); });
       lightUp(c);
       await c.warm(V.app.renderer, V.scene, V.camera, V.app.post?.composer?.readBuffer);
       if (m.off) { c.dispose(); return; }

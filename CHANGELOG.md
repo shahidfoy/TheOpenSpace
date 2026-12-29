@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Create your own character, from the start menu or the wardrobe on Eden: male or female, body sizes, skin, eyes (two different ones if you like), 21 hairstyles in any colour, tops, bottoms, coats and shoes to mix as you please, and over 80 hats, ears, masks, glasses, bags, robot parts, wings and more, most of them in your own colours. Turn them round and watch them run while you choose. There are ready-made looks to start from, a random button, undo and redo, and codes to share a character with others.
+- Save up to ten of them. They are in your wardrobe, can be any class, go wherever you go, and are seen by your crew in missions.
+
 ## [0.49.1] - 2026-12-28
 
 ### Fixed
