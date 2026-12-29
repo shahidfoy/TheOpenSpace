@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { clean, clash, draw, fromCode, gearClash, keyOf, settle, toCode } from '../src/creator/recipe.js';
 import { BOTTOMS, COATS, GEAR, HAIRS, PLACES, SHOES, TOPS, gearOf } from '../src/creator/catalog.js';
+import { LOOKS } from '../src/creator/looks.js';
 import { defOf, isMade } from '../src/creator/mine.js';
 import { Crew } from '../src/net/session.js';
 import { PROTOCOL } from '../src/data/missions.js';
@@ -34,6 +35,10 @@ test('nothing but a character comes out of what others send', () => {
 test('the key follows the look, not the name, the height or the build', () => {
   const r = draw(4), k = keyOf(r); assert.equal(keyOf({ ...r, name: 'Mei', height: 1.05, build: .9 }), k); assert.notEqual(keyOf({ ...r, eyes: '#123456' }), k);
   const d = defOf({ ...r, height: 1.05 }, { id: 'my-abc123' }); assert.equal(d.height, 1.05); assert.equal(d.outfits[0].id, 'r' + k); assert.ok(isMade(d.id)); assert.ok(!isMade('emo'));
+});
+test('the ready-made looks can be worn just as they are, and each has its picture', () => {
+  assert.equal(new Set(LOOKS.map((x) => x.id)).size, LOOKS.length);
+  for (const { id, name, r } of LOOKS) { const q = clean(r); fits(q); assert.ok(name); for (const k of ['top', 'bottom', 'coat', 'shoes', 'hair', 'eyes']) assert.equal(q[k], r[k], `${id}: ${k}`); assert.deepEqual(q.gear, r.gear, id); assert.deepEqual(q.dye, r.dye, id); assert.ok(fs.existsSync(new URL(`../public/characters/creator/tiles/look-${id}.webp`, import.meta.url)), id); }
 });
 test('every choice has its picture', () => {
   const dir = new URL('../public/characters/creator/tiles/', import.meta.url), slug = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-'), need = [];

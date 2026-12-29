@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { VrmChar } from '../../src/render/chars/vrmChar.js';
 import { defOf } from '../../src/creator/mine.js';
-import { clean, draw, settle } from '../../src/creator/recipe.js';
+import { clean, settle } from '../../src/creator/recipe.js';
 import { TOPS, BOTTOMS, COATS, SHOES, HAIRS, GEAR, PLACES } from '../../src/creator/catalog.js';
 const S = 224, slug = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-'), r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setPixelRatio(2); r.setSize(S, S); document.body.appendChild(r.domElement);
 const P = { top: [.86, 1.24, .3], bottom: [1.12, .54, .35], coat: [1.0, 1.16, .3], shoes: [.46, .18, .7], hair: [.62, 1.45, .45], look: [1.86, .87, .25], head: [.6, 1.5, .4], face: [.4, 1.42, .4], eyewear: [.38, 1.44, .35], neck: [.4, 1.3, .25], back: [1.05, 1.25, 2.6], waist: [.6, 1.0, .5], hands: [.95, .98, .5], arms: [1.0, 1.16, .5], legs: [1.0, .5, .5], tail: [1.3, .75, 2.4] };
@@ -13,7 +13,7 @@ for (const male of [false, true]) { const s = male ? 'm' : 'f', w = male ? 'M' :
   for (const n of of(TOPS)) add(`${s}-top-${slug(n)}`, 'top', { ...B, top: n, bottom: TOPS[n].swim ? 'Swim shorts' : 'Cargo trousers' }); for (const n of of(BOTTOMS)) add(`${s}-bottom-${slug(n)}`, 'bottom', { ...B, bottom: n, top: BOTTOMS[n].swim ? 'Sporty swim top' : 'Sleeveless shirt', shoes: BOTTOMS[n].swim ? 'Barefoot' : 'Trainers' });
   for (const n of of(COATS)) add(`${s}-coat-${slug(n)}`, 'coat', { ...B, coat: n }); for (const n of SHOES) add(`${s}-shoes-${slug(n)}`, 'shoes', { ...B, bottom: 'Shorts', shoes: n }); for (const n in HAIRS) add(`${s}-hair-${n}`, 'hair', { ...B, hair: n, hue: 'black' }); }
 for (const p of PLACES) for (const x of GEAR[p][1]) add(`gear-${x.n}`, p, { ...base(false), hair: SMALL.has(x.n) ? 'swept' : 'round', bottom: p === 'legs' ? 'Shorts' : p === 'tail' || p === 'waist' ? 'Leggings' : 'Cargo trousers', gear: { [p]: x.n } });
-for (const n of [1, 3, 5, 6, 9, 12, 14, 16, 18, 20, 21, 24]) add(`look-${n}`, 'look', draw(n)); for (const x of list) if (ONE[x[0]]) x[1] = ONE[x[0]];
+for (const x of list) if (ONE[x[0]]) x[1] = ONE[x[0]];
 const scene = new THREE.Scene(), key = new THREE.DirectionalLight(0xffffff, Math.PI * .8), cam = new THREE.PerspectiveCamera(14, 1, .1, 60); scene.background = new THREE.Color('#d6dbe5'); scene.add(key, key.target, new THREE.AmbientLight(0xffffff, .3)); window.ERR = []; window.LIST = list;
 window.go = async (match = /./) => { const l = list.filter(([n]) => match.test(n)); window.LEFT = l.length; window.DONE = false; let i = 0; const v = new THREE.Vector3();
   const line = async () => { while (i < l.length) { const [n, [tall, cy, yaw], q] = l[i++]; try { const c = await VrmChar.load(defOf(q), null, null, ['idle']); c.root.traverse((m) => { m.frustumCulled = false; }); c.applyLook({}); for (let k = 0; k < 40; k++) c.update(1 / 60); scene.add(c.root); c.root.updateWorldMatrix(true, true); const k = c.vrm.humanoid.getRawBoneNode('head').getWorldPosition(v).y / 1.4, d = tall * k / 2 / Math.tan(7 * Math.PI / 180);
