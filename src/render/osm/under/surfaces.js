@@ -98,6 +98,7 @@ export class Kit {
   room(box, dir = [0, 0]) { this.box = box; this.dir = dir; return this; }
   // a convex polygon facing out: pts [[x, y, z, u, v, h, o]]
   poly(kind, pts, out, col = WHITE) {
+    if (this.way && pts.length === 4 && Math.abs(out[1]) < 0.5 && this.open(kind, pts, out, col)) return;
     const [a, b] = pts; let nx = 0, ny = 0, nz = 0, l = 0;
     for (let k = 2; k < pts.length && l < 1e-7; k++) { const q = pts[k], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = q[0] - a[0], vy = q[1] - a[1], vz = q[2] - a[2]; nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx; l = Math.hypot(nx, ny, nz); }
     if (l < 1e-7) return;
@@ -105,6 +106,19 @@ export class Kit {
     const [o, o0, o1, top] = this.box;
     for (const q of pts) { this.p.push(q[0], q[1], q[2]); this.n.push(nx, ny, nz); this.c.push(...col); this.s.push(kind, q[3] || 0, q[4] || 0, q[5] || 0); this.b.push(q[6] ?? o, o0, o1, top); this.d.push(...this.dir); }
     for (let k = 1; k + 1 < pts.length; k++) if (flip > 0) this.i.push(s, s + k, s + k + 1); else this.i.push(s, s + k + 1, s + k);
+  }
+  // A WALL ACROSS A TRACK (another line's, that comes through a station): the same less a train's way through it, in
+  // pieces of half a metre; false if there is none. way: { near(x0, x1, y0, y1, z0, z1), at(x, y, z) } (railways.js)
+  open(kind, [a, b, c, d], out, col) {
+    const W = this.way, r = (k) => [Math.min(a[k], b[k], c[k], d[k]), Math.max(a[k], b[k], c[k], d[k])]; if (!W.near(...r(0), ...r(1), ...r(2))) return false;
+    const l = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]), nu = Math.max(1, Math.ceil(Math.max(l(a, b), l(d, c)) / 0.5)), nv = Math.max(1, Math.ceil(Math.max(l(a, d), l(b, c)) / 0.5));
+    const at = (u, v) => a.map((_, k) => (a[k] * (1 - u) + b[k] * u) * (1 - v) + (d[k] * (1 - u) + c[k] * u) * v), gone = []; let any = false;
+    const n = Math.hypot(out[0], out[2]), along = n && nu * nv > 30 ? [-out[2] / n, out[0] / n] : null; // (a long wall beside a track stays: opened, thirty metres of a station's were gone)
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const g = W.at(...at((i + 0.5) / nu, (j + 0.5) / nv).slice(0, 3), undefined, undefined, along); gone.push(g); any ||= g; }
+    if (!any) return false;
+    this.way = null;
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { if (gone[j * nu + i]) continue; let k = i; while (k + 1 < nu && !gone[j * nu + k + 1]) k++; this.poly(kind, [at(i / nu, j / nv), at((k + 1) / nu, j / nv), at((k + 1) / nu, (j + 1) / nv), at(i / nu, (j + 1) / nv)], out, col); i = k; }
+    this.way = W; return true;
   }
   // a box standing on (x, y, z), sx along the direction t = [tx, tz], sz across, sy high; h0: its foot over the floor
   block(kind, x, y, z, t, sx, sy, sz, col = WHITE, { h0 = 0, topKind = kind, under = false } = {}) {

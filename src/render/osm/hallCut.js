@@ -22,7 +22,7 @@ export const moved = (H, dx, dz) => ({ ...H, P: H.P.map((q) => ({ x: q.x + dx, z
 
 // its stretches, each a box with straight sides: { q: its corners in plan, planes: [a, b, c, d] with ax + by + cz + d
 // >= 0 inside (four sides, then its floor and its top), h0.. }
-function boxes(halls) {
+export function boxes(halls) {
   const out = [];
   halls.forEach((H, hi) => {
     for (let i = 0; i + 1 < H.P.length; i++) {
@@ -49,7 +49,7 @@ function boxes(halls) {
 }
 const val = (p, v) => p[0] * v[0] + p[1] * v[1] + p[2] * v[2] + p[3];
 // a convex polygon (each corner all its numbers, position first) by a plane: [the part inside, the part outside]
-function split(poly, p) {
+export function split(poly, p) {
   const d = poly.map((v) => val(p, v)), eps = 1e-3;
   if (d.every((v) => v > -eps)) return [poly, null];
   if (d.every((v) => v < eps)) return [null, poly];

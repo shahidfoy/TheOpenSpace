@@ -35,10 +35,11 @@ function within([ax, az], [bx, bz], S) {
 // how far (x, z) is from the line L of [x, z]
 const fromLine = (L, x, z) => { let b = Infinity; for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], dx = L[i][0] - ax, dz = L[i][1] - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); b = Math.min(b, Math.hypot(x - ax - dx * k, z - az - dz * k)); } return b; };
 export class Under {
-  constructor({ S, gnd, surf, mobile, jp, roads = null, meet = (x, z) => [x, z] }) {
+  constructor({ S, gnd, surf, mobile, jp, roads = null, onTrack = () => false, way = null, meet = (x, z) => [x, z] }) {
     this.meet = meet; // (a point of the tile's edge, where the next tile has it: field.js)
+    this.onTrack = onTrack; // (would a train come through this stair?)
     this.S = S; this.surf = surf; this.gnd = gnd; this.jp = jp; this.mobile = mobile; this.roads = roads?.T ? roads : null; // (the road tunnels: roads.js)
-    this.field = new Field(S, gnd, this.roads && ((x, z) => roads.drop(x, z))); this.kit = new Kit(); this.wells = []; this.halls = []; this.paint = new Map(); this.signs = []; this.masks = []; this.exits = [];
+    this.field = new Field(S, gnd, this.roads && ((x, z) => roads.drop(x, z))); this.kit = new Kit(); this.kit.way = way; this.wells = []; this.halls = []; this.paint = new Map(); this.signs = []; this.masks = []; this.exits = [];
     this.at = null;
   }
 
@@ -67,7 +68,7 @@ export class Under {
       X.c0 = Math.max(1, (TOP - PLAT - 2.35) / SLOPE); // (from here on it goes up through the hall's ceiling)
       X.c1 = (TOP - PLAT) / SLOPE + 0.25; // (and here it is through it: the ceiling goes on underneath)
       const k = (d) => s + way * d; X.hole = [Math.min(k(X.c0), k(X.c1)), Math.max(k(X.c0), k(X.c1)), o - SW - 0.12, o + SW + 0.12]; X.foot = [Math.min(k(0), k(run)), Math.max(k(0), k(run))];
-      if (this.crosses(X) || this.roads?.stair(X)) continue; // (another line's stair is in the way: a little further along, then)
+      if (this.crosses(X) || this.roads?.stair(X) || this.onTrack(X)) continue; // (another line's stair is in the way: a little further along, then)
       mine.push(X); this.wells.push(X); break;
     }
     if (mine.length) { // the concourse over it, as wide as its stairs need
@@ -194,7 +195,7 @@ export class Under {
     const F = this.field, kit = this.kit, wells = this.wells;
     if (!walks.length && !gates.length && !this.halls.length) return false;
     const R = this.roads, dugAt = new Map(), dug = (x, z) => { const k = Math.floor(x) * 65536 + Math.floor(z); let v = dugAt.get(k); if (v === undefined) { const y = F.y(x, z); dugAt.set(k, (v = R.blocks(x, z, y - 0.3, y + CEIL + 0.3, 3.3))); } return v; };
-    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, snug, barred: R ? (x, z) => barred(x, z) || dug(x, z) : barred, ...(R ? { dug, reachOf: (x, z) => R.run(x, z), blocked: (X) => R.well(X, (x, z) => F.y(x, z), this.surf) } : {}) }); this.stats = plan.stats;
+    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, snug, barred: R ? (x, z) => barred(x, z) || dug(x, z) : barred, ...(R ? { dug, reachOf: (x, z) => R.run(x, z) } : {}), blocked: (X) => R?.well(X, (x, z) => F.y(x, z), this.surf) || this.onTrack({ ...X, hw: WELL_HW, y0: this.surf(...X.m), y1: F.y(X.m[0] + X.u[0] * X.run, X.m[1] + X.u[1] * X.run) }) }); this.stats = plan.stats;
     for (const s of plan.strips) { F.put(s.P, s.hw); yield; }
     for (const E of plan.exits) {
       const [x, z] = E.m, [ux, uz] = E.u, y1 = F.y(x + ux * E.run, z + uz * E.run), g = [this.surf(x, z), this.surf(x + ux * OPEN, z + uz * OPEN)];

@@ -33,6 +33,8 @@ export function follow(Q, O) {
 // tracks: [{ P: [{x, z, s}], y }], y is changed; want: a Map track -> [height or null, for each point], as the tiles round it
 // have it; mouths: [[track, point]], where one runs on in the open and stays as high as it is
 export function tie(tracks, want, mouths = []) {
+  // (a mouth right where the next tile's track leaves off goes with it: left up at the ground, it stood as a wall across its own line)
+  for (const [T, i] of mouths) { const W = want.get(T), h = W && W[i] == null ? W[i ? i - 1 : 1] : null; if (h != null) W[i] = h; }
   // the pieces that run on into one another: an end, and the nearest point of any other within reach of it
   const link = new Map(), add = (T, i, U, j) => { let m = link.get(T); if (!m) link.set(T, (m = new Map())); let l = m.get(i); if (!l) m.set(i, (l = [])); l.push([U, j]); };
   const box = new Map(tracks.map((T) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const p of T.P) { b[0] = Math.min(b[0], p.x); b[1] = Math.min(b[1], p.z); b[2] = Math.max(b[2], p.x); b[3] = Math.max(b[3], p.z); } return [T, b]; }));

@@ -24,4 +24,7 @@ const wantOf = (T, to, h) => new Map([[T, T.P.map((p) => (p.x <= to ? h : null))
   const own = line(0, 60, -10, 0.3), on = line(60, 100, -10), Z = { P: Array.from({ length: 21 }, (_, i) => ({ x: i * 5, z: (i - 10) * 0.3 })), y: Array(21).fill(-30) }, Q = line(0, 100, 0).P.map((p) => [p.x, p.z, 1, 0]);
   assert.ok(follow(Q, [Z, own, on]).every((h) => h?.y === -10)); assert.ok(follow([null, ...Q], [own])[0] === null);
 }
+{ // a mouth just past the last point the next tile has goes with that: no step at the edge
+  const A = line(0, 200, 0), W = new Map([[A, A.P.map((p, i) => (i > 0 && p.x <= 40 ? -5 : null))]]); tie([A], W, [[A, 0]]); assert.equal(A.y[0], -5);
+}
 console.log('tieTracks: ok');

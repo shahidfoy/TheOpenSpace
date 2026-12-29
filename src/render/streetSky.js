@@ -58,7 +58,7 @@ export function easeKey(cur, [name, w], dt) {
 // deck. The lowest sky takes the haze's own colour, so far roofs melt into it.
 export const SKY_FRAG = /* glsl */ `
 uniform vec3 uSun; uniform float uAlt; uniform float uDay;
-uniform float uLow; uniform float uFlat; uniform float uCov; uniform float uTime; uniform float uAgl; uniform float uSteps; uniform vec2 uCloudP; uniform vec3 uSunCol; uniform float uTwi; uniform float uCity;
+uniform float uLow; uniform float uFlat; uniform float uCov; uniform float uTime; uniform float uAgl; uniform float uUnder; uniform float uSteps; uniform vec2 uCloudP; uniform vec3 uSunCol; uniform float uTwi; uniform float uCity;
 uniform vec3 uHazeC; uniform vec3 uGlowN; // the street's haze, and what the city throws up at its night sky
 varying vec3 vP;
 ${AIR_GLSL}
@@ -199,5 +199,7 @@ void main(){
   cover = max(cover, uFlat * 0.75);
   col += nt * mix(ng, cn, cover * 0.85);
   a = max(a, nt * mix(0.8, 1.0, max(max(cover, uTwi), max(h * h, uFlat))));
+  // (down in a tunnel there is rock below eye level, no sky: it shone through every gap beside the track)
+  float rock = uUnder * smoothstep(0.02, -0.02, normalize(vP).y); col = mix(col, vec3(0.022, 0.022, 0.028), rock); a = mix(a, 1.0, rock);
   gl_FragColor = vec4(col, a);
 }`;

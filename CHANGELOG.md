@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.52.3] - 2026-12-29
+
+### Fixed
+
+- Nothing stands across a train tunnel any more: another line's walls, a road tunnel's roof, a building's basement, a station's stairs and end walls all leave the trains their way. Lines that cross pass one over the other.
+- Trains no longer float over their rails, or sink into them, along a station's platforms. They keep to the line that meets theirs instead of hopping to the one beside it.
+- Tracks that run side by side lie at one height, so one no longer runs under the other's platform.
+- No more daylight beside the track where a tunnel's open pieces were a few metres long, nor sky through gaps below eye level when you are underground.
+
 ## [0.52.2] - 2026-12-29
 
 ### Changed
@@ -1576,7 +1585,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.3...HEAD
+[0.52.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.2...v0.52.3
 [0.52.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.1...v0.52.2
 [0.52.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.52.1
 [0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0

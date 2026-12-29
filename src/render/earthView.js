@@ -677,7 +677,7 @@ export class EarthView {
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(8500, 48, 24), new THREE.ShaderMaterial({
       uniforms: {
         uSun: { value: new THREE.Vector3(0, 1, 0) }, uAlt: { value: 0 }, uDay: { value: 1 },
-        uLow: { value: 0 }, uFlat: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uTwi: { value: 0 }, uCity: { value: 0 },
+        uLow: { value: 0 }, uFlat: { value: 0 }, uCov: { value: 0.35 }, uTime: { value: 0 }, uAgl: { value: 0 }, uUnder: { value: 0 }, uSteps: { value: 20 }, uCloudP: { value: new THREE.Vector2() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uTwi: { value: 0 }, uCity: { value: 0 },
         uHazeC: { value: new THREE.Color() }, uGlowN: { value: new THREE.Color() }, ...this.airU,
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -1657,7 +1657,7 @@ export class EarthView {
     const camAgl = this.camera.position.y - (under ?? this.camera.position.y);
     const low = street * (1 - THREE.MathUtils.smoothstep(camAgl, 500, 1200));
     su.uLow.value = low;
-    su.uAgl.value = Math.max(0, camAgl);
+    su.uAgl.value = Math.max(0, camAgl); su.uUnder.value = THREE.MathUtils.smoothstep(this.groundAtXZ(this.camera.position.x, this.camera.position.z) - this.camera.position.y, 2.5, 4.5); // (under the street, whatever you stand on)
     su.uTime.value = this.time;
     su.uSteps.value = { ultra: 24, high: 18, mobile: 10, low: 10 }[this.app.quality] ?? 20;
     su.uCloudP.value.set(this.originM.x + this.camera.position.x, this.originM.z + this.camera.position.z);

@@ -41,6 +41,8 @@ const runsOn = (a, b) => a.en === b.en || THROUGH.some(([p, q]) => (a.ref === p 
 function sameStation(a, b) { return !!a && !!b && (a === b || (a.at && b.at ? Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) * a.at[2] < 60 : (!!a.name && a.name === b.name) || (!!a.en && a.en === b.en))); }
 // the height eased in over a ramp: dy at its start s0, nothing len metres on (either way along)
 function rampY(r, s) { const f = Math.max(0, 1 - Math.abs(s - r.s0) / r.len); return r.dy * f * f * (3 - 2 * f); }
+// how far over its rails a train is at s on a leg L: a step at its start still easing away, one at its end eased to before it (out)
+const lift = (L, s) => (L.ramp ? rampY(L.ramp, s) : 0) + (L.out ? rampY(L.out, s) : 0);
 // the doors of a car: their middles along it (car metres, +z the cab end of a head car)
 export function carDoors(look, cab = 0) {
   const L = look.len, n = look.kind === 'tram' ? 2 : look.kind === 'shinkansen' ? 2 : L > 18 ? 4 : 3, gap = L / n, out = [];
@@ -238,7 +240,7 @@ export class Trains {
   behind(R, d, out) {
     for (let i = R.legs.length - 1; i >= 0; i--) {
       const L = R.legs[i], from = i === R.legs.length - 1 ? R.s : L.sOut, avail = (from - L.sIn) * L.dir;
-      if (d <= avail || i === 0) { const s = from - L.dir * d; this.at(L.t, L.T, s, out); if (L.ramp) out.y += rampY(L.ramp, s); return out; }
+      if (d <= avail || i === 0) { const s = from - L.dir * d; this.at(L.t, L.T, s, out); out.y += lift(L, s); return out; }
       d -= avail;
     }
     return out;
@@ -249,7 +251,7 @@ export class Trains {
   inTunnel(R, d) {
     for (let i = R.legs.length - 1; i >= 0; i--) {
       const L = R.legs[i], from = i === R.legs.length - 1 ? R.s : L.sOut, avail = (from - L.sIn) * L.dir;
-      if (d <= avail || i === 0) return !!L.T.tunnel && (!L.ramp || Math.abs(rampY(L.ramp, from - L.dir * d)) < 1.5);
+      if (d <= avail || i === 0) return !!L.T.tunnel && Math.abs(lift(L, from - L.dir * d)) < 1.5;
       d -= avail;
     }
     return false;
@@ -306,7 +308,7 @@ export class Trains {
       if (Math.abs(dot) < 0.8) continue; // (through a switch the next piece can start at an angle)
       const dir = dot > 0 ? 1 : -1, reach = dir > 0 ? T.P[T.P.length - 1].s - h.s : h.s;
       if (reach < left + 0.5) continue;
-      const score = Math.min(reach, 400) * (0.5 + dot * dir) - h.d * 50 - Math.abs(dy) * 20 - (T.svc ? 500 : 0);
+      const score = Math.min(reach, 400) * (0.5 + dot * dir) - h.d * 50 - Math.abs(dy) * (T.tunnel && L.T.tunnel ? 300 : 20) - (T.svc ? 500 : 0);
       cands.push({ t, T, s: h.s, dir, score, dy });
     }
     if (info && cands.length > 1) for (const c of cands) { const i = this.lineOf(c.t, c.T); if (i && !runsOn(i, info)) c.score -= 600; }
@@ -346,20 +348,35 @@ export class Trains {
     }
     return null;
   }
+  // how far on from s0 along T a step of dy is eased away: done before the first platform there (a train came through
+  // Shibuya's metres over its rails)
+  rampLen(t, T, s0, dir, dy) {
+    let to = Infinity;
+    for (const o of this.stopsOnPiece(t, T)) { const d = (o.s - s0) * dir; if (d >= 0) to = Math.min(to, Math.max(0, d - 110)); }
+    return Math.min(Math.max(120, Math.abs(dy) * 14), Math.max(25, to));
+  }
+  // A STEP RIGHT BEFORE A PLATFORM: no room to ease it away there, so it is done on the piece before
+  easeOut(R) {
+    const L = R.legs[R.legs.length - 1], A = R.ahead; if (!A?.t.mesh || L.out || Math.abs(A.dy || 0) < 0.3) return;
+    const all = Math.max(120, Math.abs(A.dy) * 14), there = this.rampLen(A.t, A.T, A.s, A.dir, A.dy); if (there > all - 1) return;
+    const sE = L.dir > 0 ? L.T.P[L.T.P.length - 1].s : 0; let len = Math.min(all, (sE - R.s) * L.dir);
+    for (const o of this.stopsOnPiece(L.t, L.T)) len = Math.min(len, Math.abs(sE - o.s) - 110);
+    if (len > there) L.out = { dy: -A.dy, s0: sE, len };
+  }
   onto(R, nx) {
     const L = R.legs[R.legs.length - 1];
     L.sOut = R.s;
     // (a step in height where the pieces meet, a portal's ramp the map leaves out: eased away over the new piece.
     // nx.dy is measured from where the train really is, a ramp still easing on this piece included: adding that
     // again doubled it at every join, and trains drifted tens of metres off their track, deep into the rock)
-    const dy = nx.dy || 0;
-    R.legs.push({ t: nx.t, T: nx.T, rail: nx.t.rail, dir: nx.dir, sIn: nx.s, ramp: Math.abs(dy) > 0.05 ? { dy, s0: nx.s, len: Math.max(120, Math.abs(dy) * 14) } : null });
+    const dy = (nx.dy || 0) + (L.out ? rampY(L.out, L.dir > 0 ? L.T.P[L.T.P.length - 1].s : 0) : 0);
+    R.legs.push({ t: nx.t, T: nx.T, rail: nx.t.rail, dir: nx.dir, sIn: nx.s, ramp: Math.abs(dy) > 0.05 ? { dy, s0: nx.s, len: this.rampLen(nx.t, nx.T, nx.s, nx.dir, dy) } : null });
     R.s = nx.s; R.dir = nx.dir; R.t = nx.t; R.T = nx.T; R.rail = nx.t.rail;
     // (only as many pieces behind as the train is long)
     let keep = 0, len = 0;
     for (let i = R.legs.length - 1; i >= 0; i--) { const Q = R.legs[i]; len += Math.abs((i === R.legs.length - 1 ? R.s : Q.sOut) - Q.sIn); keep++; if (len > R.total + 40) break; }
     R.legs.splice(0, R.legs.length - keep);
-    R.stops = this.stopsOn(R); R.nextT = 0.5; R.ahead = this.findNext(R);
+    R.stops = this.stopsOn(R); R.nextT = 0.5; R.ahead = this.findNext(R); this.easeOut(R);
     if (R.carry) { R.stops = R.stops.filter((o) => !sameStation(o.st, R.carry.st)); R.stops.push({ s: nx.s + nx.dir * (R.carry.at + 1) - (nx.dir * R.total) / 2, st: R.carry.st, t: R.carry.t }); R.stops.sort((a, b) => a.s - b.s); R.carry = null; } // (lastStop kept: the pieces overlap, the platform just left may be on this one too)
   }
   // at the end of the line: the driver walks to the other cab; the tail becomes the head
@@ -376,7 +393,7 @@ export class Trains {
     const out = [];
     for (let i = last; i >= j; i--) {
       const L = legs[i], from = i === last ? R.s : L.sOut;
-      out.push({ t: L.t, T: L.T, rail: L.rail, dir: -L.dir, sIn: from, sOut: L.sIn, ramp: L.ramp });
+      out.push({ t: L.t, T: L.T, rail: L.rail, dir: -L.dir, sIn: from, sOut: L.sIn, ramp: L.ramp, out: L.out });
     }
     R.legs = out;
     const H = out[out.length - 1];
@@ -420,7 +437,7 @@ export class Trains {
     let A = R.ahead, left = x - room;
     while (A?.t.mesh) {
       const reach = A.dir > 0 ? A.T.P[A.T.P.length - 1].s - A.s : A.s;
-      if (left <= reach) { this.at(A.t, A.T, A.s + A.dir * left, out); if (Math.abs(A.dy || 0) > 0.05) out.y += rampY({ dy: A.dy, s0: A.s, len: Math.max(120, Math.abs(A.dy) * 14) }, A.s + A.dir * left); return out; }
+      if (left <= reach) { this.at(A.t, A.T, A.s + A.dir * left, out); if (Math.abs(A.dy || 0) > 0.05 && !L.out) out.y += rampY({ dy: A.dy, s0: A.s, len: this.rampLen(A.t, A.T, A.s, A.dir, A.dy) }, A.s + A.dir * left); return out; }
       left -= reach; A = A.then;
     }
     return null;
@@ -610,7 +627,7 @@ export class Trains {
     const end = R.dir > 0 ? Ls - 1 : 1;
     // near the end of the piece: look for the piece it runs on to
     const toEnd = (end - head) * R.dir;
-    if (toEnd < 450 && (R.nextT -= dt) <= 0) { R.nextT = R.ahead ? 2 : 0.5; const nx = this.findNext(R); if (nx || !R.ahead?.t.mesh) R.ahead = nx; } // (a piece found stays found)
+    if (toEnd < 450 && (R.nextT -= dt) <= 0) { R.nextT = R.ahead ? 2 : 0.5; const nx = this.findNext(R); if (nx || !R.ahead?.t.mesh) R.ahead = nx; this.easeOut(R); } // (a piece found stays found)
 
     // (a mark past the end of the track with nothing to run on to, a long train at a terminus: it stops at the end. It ran
     // on past it, and its front cars stood in a heap over the street)

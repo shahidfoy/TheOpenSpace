@@ -11,6 +11,9 @@ import { ShibuyaStation } from './shibuyaStation.js';
 import { GinzaStation } from './ginzaStation.js';
 import * as STREET_GREEN from '../../data/shibuyaGreen.js';
 import { onJr } from '../../data/shibuyaRail.js';
+import { TUBES } from '../../data/shibuyaTubes.js';
+import { boreOut } from './boreOut.js';
+import { hall } from './hallCut.js';
 import { roofKit } from './roofKit.js';
 import { cellMeshes, joinCells } from './meshCells.js';
 import { breath } from '../bootJobs.js';
@@ -286,6 +289,9 @@ function shopWalls(M) {
   return out;
 }
 
+// the railway tunnels under the square, as the halls boreOut() clears (their insides: 0.7 m under the rails to just under the roof)
+const tubeHalls = () => TUBES.map((T) => { const P = T.map(([x, , z]) => ({ x, z })), N = P.map((_, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return [-(b.z - a.z) / l, (b.x - a.x) / l]; }); return hall(P, N, T.map((q) => q[1] + 0.75), -2.65, 2.65); });
+
 export class Plateau {
   constructor(layer) {
     this.layer = layer;
@@ -399,6 +405,7 @@ export class Plateau {
       if (z.express) this.streetOverTunnel(z);
       surveyCover(z.ground);
       z.edge = edgeProfile(z.ground, xw);
+      z.tubes = z.Z.id === 'shibuya' ? tubeHalls() : [];
       z.group = new THREE.Group();
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
@@ -739,6 +746,7 @@ export class Plateau {
         if (M.far) { const had = z.boards?.length; M.far = clear(M.far, []); if (had != null) z.boards.length = had; else z.boards = undefined; }
       }
       if (M.kind === 'road') this.addLevels(z, M, () => true); // (tyres and feet rest on the surfaces drawn)
+      if (M.kind === 'bldg') boreOut(geo, z.tubes); // (a railway tunnel through its cellars)
       const mat = M.kind === 'bldg' ? this.layer.wallMat : this.mats[M.kind];
       const m = new THREE.Mesh(geo, mat);
       geo.computeBoundingSphere(); geo.boundingSphere.radius += 5; // (bent with the Earth's curve in the shader: a little slack for the culling)
@@ -762,6 +770,7 @@ export class Plateau {
     }
     const ivy = await this.ivy(pieces, head.x0 * 7 + head.z0 * 13, z.open, z.Z.id === 'shibuya');
     // (in nine squares: those behind you are not drawn. It was one piece for the whole chunk, drawn wherever you looked)
+    if (ivy?.geometry.index) boreOut(ivy.geometry, z.tubes);
     if (ivy) C.ivy = cellMeshes(ivy.geometry, ivy.material, 3, 6).map((m) => { m.name = ivy.name; m.receiveShadow = true; gpuOnly(m.geometry); z.group.add(m); return m; });
     await breath();
     const q = this.view.app?.quality;
@@ -1119,6 +1128,7 @@ export class Plateau {
     geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     // (no shadow: it lies under the road, so the road's own shadow would make every crack a dark dot)
+    boreOut(geo, z.tubes);
     const G = new THREE.Group();
     G.add(...cellMeshes(geo, this.mats.ground, 3, 5));
     return G;
