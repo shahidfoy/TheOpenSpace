@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-29
+
+### Added
+
+- Direction signs in the subway: every hall points the way to each line, with its colour, letter and where it goes, and to the numbered exits. Each city has its own look: yellow exits in Tokyo, black signs in New York, blue in Paris, "Way out" in London.
+- People in the stations: they walk the halls, wait on the platforms, and get on and off when a train opens its doors.
+- Pedestrian crossings at stations and subway entrances. People cross on them, cars stop for them, and the railing opens at each end.
+- Each region has its own trains: Tube trains in London, steel cars in New York, the Métro, RER and TGV in Paris, and many more.
+- Bullet trains run on the real high-speed lines around the world and into their real terminals, and stop only where they really do. Map data © OpenStreetMap contributors.
+
+### Changed
+
+- New train interiors: benches or rows of seats to suit the train, straps and poles, screens over the doors, adverts from the game's own pictures, and open gangways where the real train has them.
+- Tunnels and stations follow the way each city built them: round ringed tubes in London, tiled vaults in Paris, steel columns in New York.
+- Subway lines round their bends smoothly instead of turning at sharp corners, and platforms with them.
+- Tracks slope gently in and out of tunnels.
+
+### Fixed
+
+- Passengers no longer run on the spot while the train is moving.
+- Fallen leaves no longer blow about in the subway.
+
 ## [0.52.3] - 2026-12-29
 
 ### Fixed
@@ -1585,7 +1607,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...HEAD
+[0.53.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.3...v0.53.0
 [0.52.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.2...v0.52.3
 [0.52.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.1...v0.52.2
 [0.52.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.52.1

@@ -26,7 +26,7 @@ export function toonRamp() {
 }
 
 export const LAMP_POOLS = 16;
-export const WAYS = 8;
+export const WAYS = 12;
 // shared uniforms, updated by the layer every frame
 // shops keep hours: the share of shopfront bays with their shutter down, by the local hour. Open from 10 to 21 (only
 // the empty units closed), most shut from 23 to 9, between them closing and opening. SHUT.v: the one the layer set
@@ -156,12 +156,13 @@ export function vertexPatch(sh, extraDecl = '', extraMain = '', normal = true) {
       gl_Position = projectionMatrix * mvPosition;`);
 }
 // (after vertexPatch) a triangle with a corner inside a stair's opening is left out
-export function clearWays(sh) {
+// (when: of which corners it holds, as a condition in GLSL)
+export function clearWays(sh, when = 'true') {
   sh.vertexShader = sh.vertexShader.replace('void main() {', `uniform vec4 uWays[${WAYS}]; uniform float uWayY[${WAYS}]; varying float vWay;\nvoid main() {`)
     .replace('gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition; vWay = 0.0;
       for (int i = 0; i < ${WAYS}; i++) {
         vec2 q = vPw.xz - uWays[i].xy; float s = dot(q, uWays[i].zw), a = q.y * uWays[i].z - q.x * uWays[i].w;
-        if (s > -1.6 && s < 6.6 && abs(a) < 1.8 && abs(vPw.y - uWayY[i] - 1.2) < 2.2) vWay = 1.0;
+        if (s > -1.6 && s < 6.6 && abs(a) < 1.8 && abs(vPw.y - uWayY[i] - 1.2) < 2.2 && (${when})) vWay = 1.0;
       }`);
   sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vWay;\nvoid main() {\n  if (vWay > 0.0) discard;');
 }

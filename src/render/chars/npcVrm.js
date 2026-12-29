@@ -767,7 +767,8 @@ class Figure {
     const T = this.tpl, R = this.root;
     // moving speed: from its travel (what the feet must match), or the gait when it walks on the spot
     let sp = (s.gait || 0) * 1.35;
-    if (this.last && dt > 1e-3) {
+    if (s.pace != null) sp = s.pace; // (aboard a train: the steps they take in the car, not how fast it goes)
+    else if (this.last && dt > 1e-3) {
       const d = Math.hypot(s.pos.x - this.last.x, s.pos.z - this.last.z) / dt;
       if (d < 12 && (d > 0.08 || (s.gait || 0) < 0.05)) sp = d;
     }
@@ -1183,5 +1184,5 @@ export class NearCrowd {
 }
 const byD = (a, b) => a.d - b.d;
 const SEAT_LEGS = [['leftUpperLeg', 1.52, 1.7, -0.3], ['rightUpperLeg', 1.52, 1.55, 0.3], ['leftLowerLeg', -1.5, -2.3, 0], ['rightLowerLeg', -1.5, -2.2, 0], ['leftFoot', 0.05, 0.6, 0], ['rightFoot', 0.05, 0.6, 0]];
-const STATE_KEYS = ['yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'weaponC', 'mask', 'down', 'rag'];
+const STATE_KEYS = ['pace', 'yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'weaponC', 'mask', 'down', 'rag'];
 export { Figure as __Figure };

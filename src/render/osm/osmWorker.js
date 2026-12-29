@@ -8,7 +8,7 @@ import { trackGaps } from './trackGaps.js';
 import { cutGreen, offTracks } from './cutGreen.js';
 import { railways } from './railWorker.js';
 import { makeRoom } from './roadRoom.js';
-import { railGrade, gradeAt, railsRound, trackSides, isRail } from './railGrade.js';
+import { railGrade, gradeAt, railsRound, trackSides, tunnelOf, isRail } from './railGrade.js';
 import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
@@ -1213,7 +1213,7 @@ function ownWidth(feats, k) {
 // layer=5 deck in a station is not 27 m up)
 const CLEAR = 5.5, SLAB = 0.9, LAYER_UP = 2.5, STOREY = 5.4;
 function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, under = null) { // under: where a road goes on into a tunnel at its own height: it needn't come down for it; round: the map past the tile's edges, for its railways (railGrade.js)
-  if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2) && !round.some((q) => q.rail && q.bridge)) return null;
+  if (!feats.some(([p, spec]) => p.brunnel === 'bridge' && spec[1] !== 2) && !round.some((q) => q.rail && (q.bridge || q.tunnel))) return null;
   const foot = []; // the footbridges [x, z, x, z]
   for (const [p, spec, geom] of feats) if (spec[1] === 2 && p.brunnel === 'bridge') for (const l of geom) for (let i = 0; i + 1 < l.length; i++) foot.push([l[i].x * k, l[i].y * k, l[i + 1].x * k, l[i + 1].y * k]);
   const L = [], at = new Map(); // lines; node key → [{ o, i }]
@@ -1967,7 +1967,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   // pedestrian areas (station squares, shopping plazas; a landmark's own): [P (metres, flat), x0, z0, x1, z1]
   const plazas = squares.map((q) => [q.P, q.x0, q.z0, q.x1, q.z1]);
   const areas = bridgeAreas(layer, k, S);
-  const through = passTunnels(layer, k), tunnels = []; // (those left out)
+  const through = passTunnels(layer, k), bores = [], tunnels = []; // (those left out)
   for (let f = 0; f < layer.length; f++) {
     const feat = layer.feature(f);
     let p = feat.properties;
@@ -1986,6 +1986,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       if (low.some((v) => v)) { add({ ...p, brunnel: '', layer: 0 }, geom.filter((_, i) => low[i])); if (p.brunnel !== 'tunnel') add(p, geom.filter((_, i) => !low[i])); continue; }
     }
     if (spec?.[1] === 0 && spec[2] < 5 && p.brunnel === 'tunnel' && feat.type === 2) tunnels.push([p, spec, feat.loadGeometry()]);
+    if (p.brunnel === 'tunnel' && spec && isRail(p) && !p.indoor && feat.type === 2) for (const l of feat.loadGeometry()) if (l.length > 1) bores.push(tunnelOf(l, k));
     if (!spec || p.brunnel === 'tunnel' || p.indoor) continue;
     if (trench && p.class === 'service' && feat.type === 2) { const G = feat.loadGeometry(), left = G.filter((l) => !l.every((q) => dropped(trench.C, ...trench.at(q.x * k, q.y * k)))); if (left.length < G.length) { if (left.length) { feats.push([p, spec, left]); for (const line of left) line.forEach((v, i) => { const kk = key(v.x, v.y); deg.set(kk, (deg.get(kk) || 0) + (i === 0 || i === line.length - 1 ? 1 : 2)); }); } continue; } }
     // walkways on another level (station decks, footbridges, concourses not tagged as tunnels) aren't at street level
@@ -2449,7 +2450,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   };
   const R = rng(S * 1000);
   const high = new Set(); for (const [p, , g] of tunnels) if (p.layer > 0) for (const l of g) for (const q of [l[0], l[l.length - 1]]) high.add(Math.round(q.x) + ',' + Math.round(q.y));
-  const EL = elevate(feats, k, round, surveyed, areas, trench && sunk, high); // (high: a tunnel up in a building, as in Ohashi's shell)
+  const EL = elevate(feats, k, round.concat(bores), surveyed, areas, trench && sunk, high); // (high: a tunnel up in a building, as in Ohashi's shell)
   const HW = new Highways(feats, k, S, EL, rampK, trench && ((x, z) => { const [s, c] = trench.at(x, z); return inCut(trench.C, s, c, -1) && !!(planned(trench.C, s, c, true) || planned(trench.C, s, c, false)); })), noses = [], seams = [], hwLine = new Map(), anyLine = new Map(), goesUnder = mouths(feats, tunnels, k, S, rampK, (id, e) => { const q = EL?.prof.get(id), l = q?.f && feats[+id.split(':')[0]][2][+id.split(':')[1]]; return l ? q.f(e ? l.reduce((d, v, i) => d + (i ? Math.hypot(v.x - l[i - 1].x, v.y - l[i - 1].y) * k : 0), 0) : 0) : 0; }).filter((m) => bareAt(m.x, m.z) || !downs.portals.some((q) => !q.high && Math.hypot(q.x - m.x, q.z - m.z) < 1)); // (the rest are real ones now, or shut)
   // THE PEDESTRIAN STREETS (path/pedestrian: whole streets paved over): their stretches by cell, before anything is built
   const PED = 3.6, isPed = (p) => p.class === 'path' && p.subclass === 'pedestrian';

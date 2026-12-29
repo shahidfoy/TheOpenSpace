@@ -97,8 +97,24 @@ function infoOf(best) {
   return { name: L.n, en: L.e, colour: L.c, ref: L.r, operator: L.o, kind: L.k, cars: L.cars, carLen: L.len, body: L.body || null, band: L.band || null };
 }
 
+// the end of line `info` that trains going (dx east, dz south) from (lat, lon) are for: its stations' two ends, or null (a
+// loop, or nothing to tell them apart by)
+const ENDS = new Map();
+export function endOf(info, lat, lon, dx, dz) {
+  if (!data) return null; const li = data.lines.findIndex((L) => L.e === info.en && L.c === info.colour); if (li < 0) return null;
+  let E = ENDS.get(li);
+  if (E === undefined) {
+    const S = data.st.filter((s) => s[2].some((l) => canon[l] === canon[li])), far = (a, b) => Math.hypot(a[0] - b[0], (a[1] - b[1]) * 0.81) / 1e5, top = (p) => S.reduce((m, s) => (far(s, p) > far(m, p) ? s : m), S[0]);
+    if (S.length > 3) { const a = top(S[0]), b = top(a), l = far(a, b); E = l > 0.02 && !/Yamanote|Oedo|Loop|Osaka Loop/i.test(info.en || '') ? [a, b] : null; } else E = null; ENDS.set(li, E);
+  }
+  if (!E) return null; const on = (s) => { const x = (s[1] / 1e5 - lon) * 0.81, z = lat - s[0] / 1e5, l = Math.hypot(x, z); return l < 0.004 ? -2 : (x * dx + z * dz) / l; }, [p, q] = E.map(on); if (Math.abs(p - q) < 0.25) return null;
+  const s = p > q ? E[0] : E[1]; return s[3] || null;
+}
+
 // tile (t) local point → lat/lon
 const N = 2 ** 14;
+// does the Shinkansen call here (a station on one of its lines, within r m)
+export const shinkansenAt = (lat, lon, r = 450) => !!data && stationsNear(lat, lon, r).some((s) => s[2].some((li) => data.lines[li].k === 'shinkansen'));
 export function tileLatLon(t, x, z) {
   const S = t.S, lon = ((t.x + x / S) / N) * 360 - 180, y = t.y + z / S;
   return [Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * (180 / Math.PI), lon];

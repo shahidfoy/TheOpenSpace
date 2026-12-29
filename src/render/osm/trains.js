@@ -1,10 +1,14 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { lineOfTrack, lineOfTrackAlong, linesReady } from './railLines.js';
+import { lineOfTrack, lineOfTrackAlong, linesReady, shinkansenAt, tileLatLon } from './railLines.js';
+import { carGeo, isFast } from './trainCars.js';
+import { fleetAt, terminusAt, inJapan, JP } from '../../data/fleets.js';
+import { onFastLine, fastReady, loadFast } from './fastLines.js';
 
-// TRAINS on the railway (railways.js): electric multiple units built from boxes in the look of the line they run on.
+// TRAINS on the railway (railways.js): electric multiple units in the look of the line they run on.
 //  · the line comes from the stations along the track (railLines.js, OpenStreetMap's routes): its real colour and its
 //    real formation (Yamanote 11 cars of 20 m, Ginza 6 of 16 m, the Tōkaidō Shinkansen 16 of 25 m …)
+//  · abroad, the trains of the city or the country (data/fleets.js), and the high-speed ones only on their own lines
+//    (fastLines.js) and at the termini they run on to. The cars themselves: trainCars.js, their insides: trainCabin.js
 //  · a stainless car with the line's colour in a band (JR commuter, most subways), a car painted all over in it
 //    where that's the line's look (the Ginza line's yellow-orange, the Marunouchi's red), the Shinkansen white with
 //    a long nose; a tram one short car; a monorail astride its beam
@@ -15,23 +19,6 @@ import { lineOfTrack, lineOfTrackAlong, linesReady } from './railLines.js';
 const MAX = { ultra: 9, high: 7, medium: 4, mobile: 3, low: 2 };
 const NEAR = 1400, FAR = 2200; // m: spawn within, drop beyond
 
-// car shapes (one geometry per formation look, coloured per vertex)
-const geoCache = new Map();
-const col = (c) => new THREE.Color(c);
-function paint(g, c) {
-  const n = g.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  if (g.index) return g.toNonIndexed();
-  return g;
-}
-const GLASS = '#1a2027', LAMP = '#fff6d8';
-function piece(parts, sx, sy, sz, x, y, z, c) {
-  const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y + sy / 2, z);
-  // (windows and lamps go apart: they light up at night)
-  (c === GLASS || c === LAMP ? parts.lit || parts : parts).push(paint(g, col(c)));
-}
-// look: { len, w, h, body, stripe, kind ('emu'|'shinkansen'|'tram'|'monorail'), cab: -1|0|1 (front at -z / none / +z), panto }
 // one station (its platforms are often mapped as more than one point, a tile apart): the same name, or near
 // lines whose trains run on through into each other's track (Tokyo's through services: a Den-en-toshi train goes on
 // into the Hanzōmon Line at Shibuya, a Tōyoko one into the Fukutoshin, and so on), by their line codes
@@ -43,102 +30,43 @@ function sameStation(a, b) { return !!a && !!b && (a === b || (a.at && b.at ? Ma
 function rampY(r, s) { const f = Math.max(0, 1 - Math.abs(s - r.s0) / r.len); return r.dy * f * f * (3 - 2 * f); }
 // how far over its rails a train is at s on a leg L: a step at its start still easing away, one at its end eased to before it (out)
 const lift = (L, s) => (L.ramp ? rampY(L.ramp, s) : 0) + (L.out ? rampY(L.out, s) : 0);
-// the doors of a car: their middles along it (car metres, +z the cab end of a head car)
-export function carDoors(look, cab = 0) {
-  const L = look.len, n = look.kind === 'tram' ? 2 : look.kind === 'shinkansen' ? 2 : L > 18 ? 4 : 3, gap = L / n, out = [];
-  for (let d = 0; d < n; d++) {
-    const z = look.kind === 'shinkansen' ? (d ? 1 : -1) * (L / 2 - 1.6) : -L / 2 + gap * (d + 0.5);
-    if (cab && Math.abs(z * cab - L / 2) < 2.2) continue;
-    if (look.kind === 'shinkansen' && cab && z * cab > 0) continue;
-    out.push(z);
-  }
-  return out;
-}
-function carGeo(look) {
-  const key = JSON.stringify(look);
-  if (geoCache.has(key)) return geoCache.get(key);
-  const { len: L, w: W, h: H, body, stripe, kind, cab, panto } = look;
-  const parts = [], glass = GLASS, dark = '#2a2c30', roof = kind === 'shinkansen' ? '#e9ecef' : '#8c9096';
-  parts.lit = [];
-  const y0 = kind === 'monorail' ? -1.3 : 0.95; // the body's floor line (a monorail's hangs down round the beam)
-  // the body, with a nose shaped into it at a cab end (a Shinkansen's long one, an EMU's slight slope)
-  {
-    const g = new THREE.BoxGeometry(W, H - y0, L, 2, 4, kind === 'shinkansen' ? 24 : 6);
-    g.translate(0, y0 + (H - y0) / 2, 0);
-    const p = g.attributes.position, nose = kind === 'shinkansen' ? 9.5 : kind === 'tram' ? 0.6 : 0.9;
-    for (let i = 0; i < p.count; i++) {
-      const z = p.getZ(i), f = cab ? Math.max(0, (z * cab - (L / 2 - nose)) / nose) : 0; // 0 … 1 into the nose
-      if (f <= 0) continue;
-      const e = kind === 'shinkansen' ? f * f : f;
-      const y = p.getY(i), mid = y0 + (H - y0) * 0.35;
-      p.setY(i, y > mid ? y - (y - mid) * e * (kind === 'shinkansen' ? 0.92 : 0.12) : y);
-      p.setX(i, p.getX(i) * (1 - e * (kind === 'shinkansen' ? 0.45 : 0.03)));
-    }
-    g.computeVertexNormals();
-    parts.push(paint(g, col(body)));
-  }
-  const band = (y, h, c, inset = 0) => piece(parts, W + 0.03, h, L - 2 * inset - (cab ? (kind === 'shinkansen' ? 9 : 1) : 0), 0, y, cab ? (-cab * (kind === 'shinkansen' ? 9 : 1)) / 2 : 0, c);
-  if (kind === 'shinkansen') {
-    band(1.45, 0.28, stripe); band(1.85, 0.12, stripe);
-    band(2.25, 0.55, glass, 1.2);
-    if (look.top) band(2.85, H - 2.95, look.top); // (the upper body in the trainset's colour: E5 green, E6 red …)
-  } else {
-    // windows between the doors, the doors themselves, the line's colour band
-    const doors = kind === 'tram' ? 2 : L > 18 ? 4 : 3, gap = L / doors;
-    band(2.0, 0.85, glass, 0.6);
-    for (let d = 0; d < doors; d++) {
-      const z = -L / 2 + gap * (d + 0.5);
-      if (cab && Math.abs(z * cab - L / 2) < 2.2) continue;
-      piece(parts, W + 0.05, 1.85, 1.3, 0, 1.05, z, body);   // the door leaves
-      piece(parts, W + 0.07, 0.8, 0.5, 0, 2.05, z - 0.33, glass); piece(parts, W + 0.07, 0.8, 0.5, 0, 2.05, z + 0.33, glass);
-    }
-    if (stripe) { band(1.55, 0.22, stripe); if (kind !== 'tram' && body !== stripe) band(2.95, 0.12, stripe); }
-  }
-  // underframe, bogies, the roof with its air-conditioners, a pantograph
-  if (kind !== 'monorail') {
-    piece(parts, W - 0.4, 0.5, L - 3, 0, 0.45, 0, dark);
-    for (const s of kind === 'tram' ? [-1, 1] : [-1, 1]) piece(parts, W - 0.5, 0.65, 2.6, 0, 0.12, s * (L / 2 - (kind === 'tram' ? 2.4 : 3.6)), '#1d1f22');
-  } else piece(parts, 0.95, 0.3, L - 1.5, 0, -1.35, 0, '#9a9ca0');
-  piece(parts, W - 0.3, 0.12, L - (cab ? (kind === 'shinkansen' ? 10 : 1.5) : 0.5), 0, H - 0.04, cab ? (-cab * (kind === 'shinkansen' ? 10 : 1.5)) / 2 : 0, roof);
-  if (kind === 'emu') for (const s of [-1, 1]) piece(parts, 1.7, 0.35, 2.6, 0, H, s * L * 0.22, '#b9bcc0');
-  if (panto && kind !== 'monorail') {
-    piece(parts, 1.9, 0.06, 0.4, 0, H + 1.15, 0, '#3a3d42'); // the pan head
-    piece(parts, 0.08, 1.2, 0.08, 0, H, -0.35, '#4a4d52'); piece(parts, 0.08, 1.2, 0.08, 0, H, 0.35, '#4a4d52');
-  }
-  // the cab: its windscreen, a lamp each side
-  if (cab) {
-    const z = cab * (L / 2 - (kind === 'shinkansen' ? 7.8 : 0.35));
-    if (kind === 'shinkansen') piece(parts, W * 0.5, 0.5, 2.2, 0, 2.35, z, glass);
-    else { piece(parts, W - 0.2, 1.0, 0.12, 0, 1.95, cab * (L / 2 + 0.02), glass); for (const s of [-1, 1]) piece(parts, 0.3, 0.14, 0.1, s * (W / 2 - 0.35), 1.45, cab * (L / 2 + 0.04), LAMP); }
-  }
-  // the open doorways (on the +x side; mirrored to the platform's): dark, shown while the doors stand open
-  const dw = [];
-  for (const z of carDoors(look, cab)) { const b = new THREE.BoxGeometry(0.06, 1.85, 1.3); b.translate(W / 2 + 0.06, (kind === 'monorail' ? -0.2 : 1.12) + 0.925, z); dw.push(b); }
-  const g = { body: mergeGeometries(parts), lit: mergeGeometries(parts.lit), door: dw.length ? mergeGeometries(dw) : null };
-  g.body.computeBoundingSphere(); g.lit.computeBoundingSphere();
-  geoCache.set(key, g);
-  return g;
-}
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35 });
 // windows and lamps: dark glass by day; lit from inside at night (the warm glow of a carriage passing)
 const litMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, metalness: 0.3, emissive: new THREE.Color(1, 0.93, 0.8), emissiveIntensity: 0 });
-const doorMat = new THREE.MeshBasicMaterial({ color: 0x0b0c0e });
+const doorMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 const DWELL = [22, 34]; // s at a station: doors open, people on and off
 
 // how a line looks (from what's known of it), and its formation
-function lookOf(T, info, region) {
+export function lookOf(T, info, region) {
   const sub = T.sub;
-  if (sub === 'tram') return { cars: 1, len: 13, w: 2.3, h: 3.5, body: info?.colour || '#e7e3d6', stripe: '#3a6b4a', kind: 'tram', panto: true, v: 11 };
-  if (sub === 'monorail') return { cars: info?.cars || 4, len: info?.carLen || 15, w: 2.98, h: 3.2, body: '#f1f2f3', stripe: info?.colour || '#1f6fb5', kind: 'monorail', panto: false, v: 16 };
-  if (info?.kind === 'shinkansen') return { cars: Math.min(16, info.cars || 16), len: 25, w: 3.38, h: 3.6, body: '#f4f5f6', stripe: info.colour && info.colour !== '#ffffff' ? info.colour : '#1e50a2', kind: 'shinkansen', top: info.body || null, panto: true, v: 44 };
+  if (sub === 'tram') return { cars: info?.artic || 1, len: 13, w: 2.3, h: 3.5, body: info?.colour || '#e7e3d6', stripe: '#3a6b4a', kind: 'tram', panto: true, v: 11, inside: { seats: 'bench', seat: '#8a3b3b', cloth: 'plain', straps: true, open: false } };
+  if (sub === 'monorail') return { cars: info?.cars || 4, len: info?.carLen || 15, w: 2.98, h: 3.2, body: '#f1f2f3', stripe: info?.colour || '#1f6fb5', kind: 'monorail', panto: false, v: 16, inside: { seats: 'mixed', seat: '#2f5d9e', cloth: 'dots', open: true } };
+  const F = info?.fleet;
+  if (F) { // (abroad: data/fleets.js)
+    const band = F.lines ? info.colour : F.band, { cars, len, w, h, shape, doors, double, nose, body, lower, top, door, front, kind, v, bandAt } = F;
+    return { cars, len, w, h, shape, doors, double, nose, body, lower, top, door, kind, v, bandAt, stripe: band || null, front: bandAt === 'front' || F.front ? front : band || front, panto: sub !== 'subway' && !(F.name === 'South Western Railway'), inside: { seats: F.seats, seat: F.seat, seat2: F.seat2, prio: F.prio, cloth: F.cloth, wall: F.wall, floor: F.floor, pole: bandAt === 'pole' && band ? band : F.pole, open: F.open } };
+  }
+  if (info?.kind === 'shinkansen') return { cars: Math.min(16, info.cars || 16), len: 25, w: 3.38, h: 3.6, body: '#f4f5f6', stripe: info.colour && info.colour !== '#ffffff' ? info.colour : '#1e50a2', kind: 'shinkansen', nose: info.body ? 13 : 10, top: info.body || null, panto: true, v: 44, inside: JP.hsr };
   const subway = sub === 'subway' || info?.kind === 'subway';
-  const cars = info?.cars || (subway ? 8 : region?.asia ? 10 : 8), len = info?.carLen || 20;
-  const steel = '#c9ccd0';
+  const cars = info?.cars || (subway ? 8 : region?.asia ? 10 : 8), len = info?.carLen || 20, body = info?.body || '#c9ccd0', stripe = info?.band || info?.colour || (subway ? '#6b7a8c' : '#3d7a54');
   return {
-    cars: Math.min(cars, 12), len, w: len < 17 ? 2.55 : 2.9, h: len < 17 ? 3.45 : 3.65,
-    body: info?.body || steel, stripe: info?.band || info?.colour || (subway ? '#6b7a8c' : '#3d7a54'),
-    kind: 'emu', panto: !(info?.body && len < 17) && !(sub === 'subway' && !region?.asia), v: subway ? 19 : 25, // (the Ginza and Marunouchi take power from a third rail, and so do the metros outside Asia: no wire there, railways.js)
+    cars: Math.min(cars, 12), len, w: len < 17 ? 2.55 : 2.9, h: len < 17 ? 3.45 : 3.65, jp: true, body, stripe, front: info?.body || (len < 19 ? stripe : '#15181c'),
+    kind: 'emu', panto: !(info?.body && len < 17), v: subway ? 19 : 25, // (the Ginza and Marunouchi take power from a third rail: no wire there, railways.js)
+    inside: { ...JP.emu, seat: info?.colour ? '#' + new THREE.Color(info.colour).lerp(new THREE.Color('#3f4a55'), 0.45).getHexString() : JP.emu.seat },
   };
+}
+// abroad there is no list of lines: the trains of the place, by the track (a metro's in one of its lines' colours). The fast
+// ones on the high-speed line (fastLines.js), and some at the termini they run on to
+export function abroad(t, T) {
+  const m = T.P[T.P.length >> 1], [lat, lon] = tileLatLon(t, m.x, m.z); if (inJapan(lat, lon)) return undefined;
+  if (T.sub === 'tram' || T.sub === 'monorail') return null;
+  const metro = T.sub === 'subway' || T.sub === 'light_rail', n = Math.abs(Math.round(t.x * 7919 + t.y * 104729 + m.x * 0.7 + m.z * 1.3)); let F = null;
+  if (!metro) {
+    let on = 0, of = 0; for (let i = 0; i < T.P.length; i += 10) { const [a, b] = tileLatLon(t, T.P[i].x, T.P[i].z); of++; if (onFastLine(a, b)) on++; }
+    if (on > of * 0.55) F = fleetAt(lat, lon, 'fast'); else if (n % 3 === 0) F = terminusAt(lat, lon);
+  }
+  F ||= fleetAt(lat, lon, metro ? 'metro' : 'rail'); if (!F) return null;
+  return { fleet: F, name: F.name, en: F.name, kind: F.kind === 'hsr' ? 'hsr' : metro ? 'subway' : 'train', colour: F.lines ? F.lines[n % F.lines.length] : F.band || F.lower || F.body };
 }
 
 export class Trains {
@@ -206,12 +134,19 @@ export class Trains {
   // ---------------------------------------------------------------- the stations on a train's way
   // every platform of the loaded tiles beside the track the train is on now (the station's tile may not be the
   // track's: the tiles overlap), as distances along it
-  stopsOn(R) { const L = R.legs[R.legs.length - 1]; return this.stopsOnPiece(L.t, L.T); }
+  stopsOn(R) { const L = R.legs[R.legs.length - 1]; return this.stopsOnPiece(L.t, L.T, isFast(R.look)); }
   // (kept with the piece until another tile's platforms come or go)
-  stopsOnPiece(t0, T0) {
+  stopsOnPiece(t0, T0, fast = false) {
     let n = this.rw.ver * 100; for (const t of this.rw.layer.tiles.values()) if (t.mesh && t.rail) n++;
     if (T0.calls?.n !== n) T0.calls = { n, list: this.findStops(t0, T0) };
-    return T0.calls.list.filter((o) => o.t.mesh);
+    // (a bullet train runs through the local stations: it calls where a high-speed line does, or at a platform its own length)
+    return T0.calls.list.filter((o) => o.t.mesh && (!fast || (o.fast ??= this.fastCall(o)))); 
+  }
+  fastCall({ t, st }) {
+    const [la, lo] = tileLatLon(t, st.x, st.z);
+    if (inJapan(la, lo)) return shinkansenAt(la, lo);
+    let L = 0; for (const f of t.rail.floors) if (f.plat && f.P?.length > 1 && f.P.some((p) => Math.hypot(p.x - st.x, p.z - st.z) < 20)) { let l = 0; for (let i = 1; i < f.P.length; i++) l += Math.hypot(f.P[i].x - f.P[i - 1].x, f.P[i].z - f.P[i - 1].z); L = Math.max(L, l); }
+    return L > 190;
   }
   findStops(t0, T0) {
     const L = { t: t0, T: T0 }, out = [], P = new THREE.Vector3();
@@ -269,7 +204,8 @@ export class Trains {
   // and underground, from the pieces it runs on to as well (railLines.js). (On the surface, where a bundle of lines
   // run side by side into a terminus, what a piece runs on to says no more than its stations.)
   lineOf(t, T) {
-    if (T.info === undefined && linesReady()) {
+    if (T.info === undefined && fastReady()) { const A = abroad(t, T); if (A !== undefined) T.info = A || false; } else loadFast();
+    if (T.info === undefined && fastReady() && linesReady()) {
       T.info = !T.tunnel && T.sub !== 'subway' ? lineOfTrack(t, T.P, T.sub) || false : lineOfTrackAlong(t, T.P, T.sub, (dir) => {
         const out = [];
         let L = { t, T, dir, ramp: null }, far = 0;
@@ -336,7 +272,7 @@ export class Trains {
     let L = { t: L0.t, T: L0.T, dir: L0.dir, ramp: null }, from = R.s, gone = 0;
     for (let i = 0; i < 24 && gone < far; i++) {
       let best = null;
-      for (const o of i ? this.stopsOnPiece(L.t, L.T) : R.stops) {
+      for (const o of i ? this.stopsOnPiece(L.t, L.T, isFast(R.look)) : R.stops) {
         const d = (o.s + (L.dir * R.total) / 2 - from) * L.dir;
         if (d > -1 && !sameStation(o.st, R.lastStop?.st) && (!best || d < best.d)) best = { st: o.st, d };
       }
@@ -547,7 +483,7 @@ export class Trains {
     const g = new THREE.Group();
     for (let i = 0; i < look.cars; i++) {
       const cab = look.cars === 1 ? 0 : i === 0 ? 1 : i === look.cars - 1 ? -1 : 0; // (the cab end at local +z: the head's front)
-      const G = carGeo({ len: look.len, w: look.w, h: look.h, body: look.body, stripe: look.stripe, top: look.top, kind: look.kind, cab: look.cars === 1 ? 0 : cab, panto: look.panto && (look.kind === 'tram' || i % 3 === 1) });
+      const G = carGeo({ ...look, cars: 0, v: 0, inside: null, cab: look.cars === 1 ? (look.kind === 'tram' ? 0 : 1) : cab, panto: look.panto && (look.kind === 'tram' || i % 3 === 1) });
       const m = new THREE.Mesh(G.body, mat);
       m.castShadow = true; m.receiveShadow = true; m.rotation.order = 'YXZ';
       const lit = new THREE.Mesh(G.lit, litMat), door = G.door ? new THREE.Mesh(G.door, doorMat) : null;
@@ -638,7 +574,7 @@ export class Trains {
     if (!stop && R.ahead) {
       // running on: a stop on the next piece is braked for from here (so the platform's first metres don't surprise it)
       const A = R.ahead;
-      A.stops ||= this.stopsOnPiece(A.t, A.T);
+      A.stops ||= this.stopsOnPiece(A.t, A.T, isFast(R.look));
       togo = 1e4;
       const look = (P, base) => {
         for (const o of P.dir > 0 ? P.stops : [...P.stops].reverse()) {
@@ -649,7 +585,7 @@ export class Trains {
       };
       const reachA = A.dir > 0 ? A.T.P[A.T.P.length - 1].s - A.s : A.s;
       if (!look(A, toEnd + 1)) {
-        if (A.then) { A.then.stops ||= this.stopsOnPiece(A.then.t, A.then.T); look(A.then, toEnd + 2 + reachA); }
+        if (A.then) { A.then.stops ||= this.stopsOnPiece(A.then.t, A.then.T, isFast(R.look)); look(A.then, toEnd + 2 + reachA); }
         else if (reachA < 600) togo = Math.min(togo, toEnd + 1 + reachA); // (nothing found past it yet: ready to stop at its end)
       }
     }

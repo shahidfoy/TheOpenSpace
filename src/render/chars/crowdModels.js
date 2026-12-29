@@ -353,7 +353,7 @@ export class BakedCrowd {
     const dt = Math.min(0.1, Math.max(0, t - a.t)), k = THREE.MathUtils.clamp((1.69 * (s.scale || 1) * (L.size || 1)) / M.height, 0.55, 1.35);
     if (from) { a.phi = from.phi; a.v = from.speed || 0; } else if (dt > 1e-3) {
       const u = Math.hypot(p.x - a.x, p.z - a.z) / dt;
-      a.v += ((u < 12 && (u > 0.08 || (s.gait || 0) < 0.05) ? u : (s.gait || 0) * 1.35) - a.v) * (1 - Math.exp(-dt * 7));
+      a.v += ((s.pace != null ? s.pace : u < 12 && (u > 0.08 || (s.gait || 0) < 0.05) ? u : (s.gait || 0) * 1.35) - a.v) * (1 - Math.exp(-dt * 7));
     }
     a.x = p.x; a.z = p.z; a.t = t;
     const still = s.sit || s.cower > 0 || s.film > 0 || s.cheer > 0 || s.point > 0 || s.down > 0, v = still ? 0 : a.v, go = v > (a.go ? 0.2 : 0.32), run = v > (a.run ? 2.4 : 2.9);

@@ -12,6 +12,7 @@ import { haptic } from '../../telegram.js';
 import { ROAD_LIFT } from './osmLayer.js';
 import { TrafficSignals } from './trafficSignals.js';
 import { Pavements } from './pavements.js';
+import { StationPeople } from './stationPeople.js';
 import { TrafficFlow } from './trafficFlow.js';
 import { audio } from '../../audio/audio.js';
 import { carGlowNight, updateCarGlow } from '../drive/carGlow.js';
@@ -895,7 +896,7 @@ export class StreetLife {
       else { c.fresh = false; c.placed = true; }
     }
     F.update(dt, live = live.filter((c) => c.live));
-    const inWay = this.peds.filter((p) => p.flee > 0 || p.down > 0);
+    const inWay = this.peds.filter((p) => p.flee > 0 || p.down > 0), zebras = this.stationPeople?.busy || [];
     for (const c of live) {
       const dist = Math.hypot(c.pos.x - fx, c.pos.z - fz);
       // too far: recycle
@@ -905,6 +906,10 @@ export class StreetLife {
       if (me) { const g = F.reach(c, me.pos.x, me.pos.z, Math.sin(me.yaw), -Math.cos(me.yaw), (me.len || 4.5) / 2, (me.wid || 1.9) / 2, 0.3); if (g < Infinity && level(me.pos.y, c.pos.y + c.tp * g, CARS + g * 0.02)) F.hold(c, g, Math.max(0, me.vel.x * c.P[2] + me.vel.z * c.P[3]), me); }
       if (walker) someone(c, walker, 0.7);
       for (const p of inWay) someone(c, p.pos, 0.5);
+      // a station's crossing with people on it, or about to be: it waits before it, if it still can (stationPeople.js)
+      for (const Z of zebras) {
+        const g = F.reach(c, Z.x, Z.z, Math.sin(Z.yaw), -Math.cos(Z.yaw), Z.hl, 2.4, 0.1); if (g < Infinity && g > 0.4 && c.speed * c.speed < 9 * g) F.hold(c, g - 1, 0, 'light');
+      }
       // a red light ahead: the stop line is a car standing still
       // (none on an expressway or up on a deck: those are the street's, under it)
       const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z), 1.5) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed, c.queue - c.len, c.stood, c.len);
@@ -1348,6 +1353,7 @@ export class StreetLife {
     // people the jobs put on the street (a fare waving at the kerb, a crew, a passenger walking off)
     for (const p of this.view.career?.people || []) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p);
     for (const c of this.view.fight?.crews || []) for (const p of c.thugs) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p); // street crews
+    for (const p of (this.stationPeople ||= new StationPeople(this)).update(dt0)) R.draw(p); // on the platforms, in the passages, over the crossings
     for (const p of this.view.ride?.crowd() || []) R.draw(p); // the passengers in the train you're riding
     // café tables at real cafés, with people sitting at them
     const sitter = { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, sit: 1, phase: 0 };

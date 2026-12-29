@@ -91,6 +91,7 @@ export class Landmarks {
     this.glow = glowMaterial(U, ramp);
     this.plain = glowMaterial(U, ramp); // (the same, unlit: overRoad.js's toll gates)
     this.plain.emissiveIntensity = 0;
+    this.paint = Object.assign(glowMaterial(U, ramp), { emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }); // (the same again, lying on a street: stationCross.js)
     // (inside a PLATEAU zone the surveyed buildings stand there instead: their skins would not fit them)
     this.items = LANDMARKS.filter((L) => !plateauAt(L.lat, L.lon)).map((L) => ({ L, g: null, mat: null, origin: null, t: 0 })).concat(layer.cuts.items());
     this.feed = null; // (made when the first landmark with a screen is)

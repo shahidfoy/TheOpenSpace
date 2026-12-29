@@ -1765,7 +1765,7 @@ export class EarthView {
     if (low > 0.5) (this.nightLights ||= new NightLights(this)).update(dt, night);
     this.life.update(dt * (this.lifeK === 0 ? 1e-4 : 1), this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon); // (lifeK 0: a mission in which time has stopped for everyone but you)
     this.groundShade.update(this, focus, low > 0.5); // (once everyone has taken their step)
-    if (this.ambientFx || low > 0.5) (this.ambientFx ||= new AmbientFx(this)).update(dt, focus, { on: low > 0.5, day, night, gold, flat, inHall, rain: this.wx?.snow ? 0 : rainNow }); // (steam, leaves, splashes, dust)
+    if (this.ambientFx || low > 0.5) (this.ambientFx ||= new AmbientFx(this)).update(dt, focus, { on: low > 0.5 && !this.osm.rail?.down, day, night, gold, flat, inHall, rain: this.wx?.snow ? 0 : rainNow }); // (steam, leaves, splashes, dust)
     for (const lu of this.levelMats) {
       if (!lu) continue;
       lu.uTime.value = this.time;
