@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.52.2] - 2026-12-29
+
+### Changed
+
+- Train, subway and tram track lies even all over the world: level, or on long gentle slopes, instead of following every bump in the ground. In the open it stands on a low bank of ballast where the ground dips.
+
+### Fixed
+
+- Train tunnels meet at the same height where two pieces of the map join. They stood up to 24 m apart, with open sky between them.
+- Tracks no longer drop off a viaduct and climb back up at single points.
+- No more slit of daylight between two tunnel walls that meet end to end.
+
 ## [0.52.1] - 2026-12-29
 
 ### Fixed
@@ -1564,7 +1576,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.2...HEAD
+[0.52.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.1...v0.52.2
 [0.52.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.52.1
 [0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...v0.51.1
