@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COMMON, vertexPatch, TOON_LIGHT, bind } from './common.js';
 import { ROOM_GLSL, SHOP_GLSL, shopUniforms } from './rooms.js';
 import { DETAIL_GLSL, detailUniforms } from './detail.js';
+import { ROOF_GLSL } from './roof.js';
 import { FLOOR_GLSL, CURTAIN_GLSL } from './curtain.js';
 
 const PICK_GLSL = /* glsl */ `
@@ -65,6 +66,9 @@ bool blindBay(vec2 id, float sd) {
   float q = id.x + id.y + floor(sd * 997.0 + 0.5);
   return q - 2.0 * floor(q / 2.0 + 0.25) < 0.5 && pick(id.x + id.y * 64.0, sd, 31.0) < 0.45;
 }
+#if FACADE_PART == 0 || FACADE_PART == 1
+${ROOF_GLSL}
+#endif
 void facade(inout vec3 alb) {
   // snap the per-building values: interpolation leaves float noise that a hash would turn into speckle
   float st = floor(vFac.x + 0.5), seed = floor(vFac.y * 997.0 + 0.5) / 997.0, H = vFac.z, fl = floor(vFac.w + 0.5);
@@ -72,19 +76,9 @@ void facade(inout vec3 alb) {
 #if FACADE_PART == 0 || FACADE_PART == 1
   // ---- roofs and rooftop boxes
   if (st > 19.5) {
-    if (st < 20.5) { // pitched: rows of tiles
-      float row = vPw.y / 0.24;
-      alb *= 0.9 + 0.12 * hh(vec2(floor(row), floor((vPw.x + vPw.z) / 0.3 + floor(row) * 0.5)));
-      alb *= 1.0 - 0.25 * smoothstep(0.75, 0.95, fract(row)) * (1.0 - smoothstep(0.1, 0.5, fwidth(row)));
-    } else if (st < 21.5) { // flat: gravel and stains
-      alb *= 0.88 + 0.14 * vn(vPw.xz * 2.5) + 0.08 * vn(vPw.xz * 0.15);
-      // sheets of membrane lapped every metre and a bit, screed bays between, patches where it was mended
-      vec2 rq = vFUv / vec2(1.2, 6.0), rb = vFUv / 6.0;
-      float rf = 1.0 - smoothstep(0.15, 0.5, fwidth(rq.x));
-      alb *= 1.0 - 0.1 * band(fract(rq.x), 0.5, 0.05, fwidth(rq.x)) * rf;
-      alb *= 0.93 + 0.12 * hh(floor(rb) + seed);
-      alb *= 1.0 - 0.2 * max(band(fract(rb.x), 0.5, 0.012, fwidth(rb.x)), band(fract(rb.y), 0.5, 0.012, fwidth(rb.y))) * (1.0 - smoothstep(0.1, 0.4, fwidth(rb.x)));
-    } else if (st < 22.5) { // AC units: grille stripes
+    if (st < 20.5) slopeRoof(alb, fl, seed); // (roof.js)
+    else if (st < 21.5) flatRoof(alb, fl, seed);
+    else if (st < 22.5) { // AC units: grille stripes
       alb *= 0.9 + 0.1 * step(0.5, fract(vPw.y * 6.0));
     } else if (st > 24.5 && st < 25.5) { // aviation warning light on a tower's crown: red, blinking at night
       float on = step(0.55, fract(uTime * 0.75 + seed * 7.0));

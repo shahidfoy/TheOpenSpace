@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Parkour } from '../chars/parkour.js';
+import { insidePoly, nearestEdge, findLedge } from './ledge.js';
+export { insidePoly, nearestEdge };
 
 // The parkour controller on the real planet: the floor is the terrain (a height function) and the walls are
 // OpenStreetMap building outlines, any shape and orientation, instead of axis-aligned boxes. Each collider is
@@ -7,30 +9,8 @@ import { Parkour } from '../chars/parkour.js';
 // bounding box and its base / roof heights, so the parent's climbing, wall-running and mantling (which read
 // box.max.y and an AABB) carry over unchanged.
 
-const _n = { x: 0, z: 0, d: 0, cx: 0, cz: 0 };
-
-export function insidePoly(poly, x, z) {
-  let c = false;
-  for (let i = 0, n = poly.length, j = n - 2; i < n; j = i, i += 2) {
-    const xi = poly[i], zi = poly[i + 1], xj = poly[j], zj = poly[j + 1];
-    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
-  }
-  return c;
-}
-// nearest point on the outline to (x, z) → _n { cx, cz, d }
-export function nearestEdge(poly, x, z) {
-  let best = Infinity;
-  for (let i = 0, n = poly.length, j = n - 2; i < n; j = i, i += 2) {
-    const ax = poly[j], az = poly[j + 1], bx = poly[i], bz = poly[i + 1];
-    const ex = bx - ax, ez = bz - az, L = ex * ex + ez * ez;
-    let t = L > 0 ? ((x - ax) * ex + (z - az) * ez) / L : 0;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const px = ax + ex * t, pz = az + ez * t, d = (x - px) ** 2 + (z - pz) ** 2;
-    if (d < best) { best = d; _n.cx = px; _n.cz = pz; }
-  }
-  _n.d = Math.sqrt(best);
-  return _n;
-}
+const _end = new THREE.Vector3();
+const DOWN = 1; // m: over a parapet onto a roof no farther below the one you are on
 
 export class StreetParkour extends Parkour {
   // ground(x, z, hint) → the street or terrain height (m) at a scene point (hint: the feet's height now);
@@ -61,7 +41,16 @@ export class StreetParkour extends Parkour {
         if (b.open) { const o = b.open(inside ? p.x : e.cx, inside ? p.z : e.cz, p.y); if (o != null && p.y + this.H <= o) continue; }
         // the top here: the drawn roof over this point (a pitched roof's slope, inside a parapet), else the wall tops
         const roof = inside ? this.roof(b, p.x, p.z) : null;
-        const top = roof ?? b.max.y;
+        // (a gap between two of its faces: go on at the height you were)
+        const top = roof ?? (inside && wasGrounded && prevY > b.max.y + 0.2 && prevY < b.max.y + 5 && insidePoly(b.poly, px, pz) ? prevY : b.max.y);
+        // up on a flat roof, the parapet round it is a wall from this side too: you stood in the middle of it, a foot out over
+        // the street
+        if (inside && !b.thin && e.d < R && e.d > 1e-5 && b.max.y - top > 0.45 && p.y < b.max.y - 0.1 && prevY >= top - 0.06) {
+          const nx = (p.x - e.cx) / e.d, nz = (p.z - e.cz) / e.d, vn = v.x * nx + v.z * nz;
+          p.x = e.cx + nx * R; p.z = e.cz + nz * R;
+          if (vn < 0) { v.x -= vn * nx; v.z -= vn * nz; }
+          if (!wall) wall = { n: new THREE.Vector3(nx, 0, nz), box: b, inner: true };
+        }
         if (p.y >= top + 0.001) continue;
         if (!b.thin && prevY >= top - 0.06 && v.y <= 0.01 && (inside || e.d < R * 0.6)) { p.y = top; v.y = 0; ground = true; continue; } // on the roof
         if (prevY + this.H <= b.min.y + 0.06 && v.y > 0) { p.y = b.min.y - this.H; v.y = 0; continue; }                         // head bump
@@ -70,7 +59,11 @@ export class StreetParkour extends Parkour {
         // pushed out through the building's walls
         if (!b.thin && insidePoly(b.poly, px, pz)) { // (thin: bikes and the like have no top to stand on, you slide off beside them)
           const pr = this.roof(b, px, pz);
-          if (pr != null && prevY >= pr - 0.06) { p.x = px; p.z = pz; v.x = 0; v.z = 0; continue; }
+          if ((pr == null ? wasGrounded && prevY > b.max.y + 0.2 : prevY >= pr - 0.06)) {
+            const mx = p.x - px, mz = p.z - pz, l = Math.hypot(mx, mz);
+            if (!wall && l > 1e-5 && top - prevY < this.H * 1.3) wall = { n: new THREE.Vector3(-mx / l, 0, -mz / l), box: b, inner: true, lip: top }; // (a step up in it: over that as over any ledge)
+            p.x = px; p.z = pz; v.x = 0; v.z = 0; continue;
+          }
         }
         let nx, nz;
         if (e.d < 1e-5) continue;
@@ -143,18 +136,12 @@ export class StreetParkour extends Parkour {
     return false;
   }
 
-  // mantle only onto a roof whose outline is really under the landing point, and finish on the drawn roof there
-  tryMantle(b, n) {
+  // over the edge of a building onto whatever roof is really there (ledge.js)
+  tryMantle(b, n, lip = b.max.y) {
     if (b.fence || b.thin) return false; // (a railing has nothing to stand on: you'd be set down on the far side of it)
-    const end = this.pos.clone().addScaledVector(n, -(this.R + 0.45));
-    const saved = this.boxes;
-    this.boxes = saved.filter((o) => o === b || insidePoly(o.poly, end.x, end.z));
-    const ok = super.tryMantle(b, n);
-    this.boxes = saved;
-    if (ok && this.mantle) {
-      const r = this.roof(b, this.mantle.to.x, this.mantle.to.z);
-      if (r != null && r > this.mantle.to.y - 1.5 && r < this.mantle.to.y + 1.5) this.mantle.to.y = r;
-    }
-    return ok;
+    const L = findLedge({ boxes: this.boxes, roof: this.roof, at: this.pos, n, lip, R: this.R, H: this.H });
+    if (!L || L.y < this.pos.y - DOWN) return false;
+    this.mantleTo(_end.set(L.x, L.y, L.z), n, L.lip);
+    return true;
   }
 }

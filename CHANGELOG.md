@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-29
+
+### Changed
+
+- Roofs all over the world are made of what they are made of there: smoked grey tiles, shingles and sheet metal in Japan, zinc and slate in Paris, clay tiles in Italy, slate and tile in London, shingles, felt and gravel in New York, flat plaster terraces in Marrakech. Tiles, seams and joints are drawn to size, with weathering and moss, and the bright red and navy roofs are gone.
+- Low walls round flat roofs can be seen from the roof too: they have a top and an inner side.
+- Climbing over an edge depends on the edge: a hand on it and a quick vault where it is low, a pull-up where it is high, and a drop down behind it where the roof lies lower.
+
+### Fixed
+
+- You no longer get stuck climbing over the edge of a roof again and again, and you stand on steep roofs instead of falling through them.
+
 ## [0.51.1] - 2026-12-29
 
 ### Fixed
@@ -1544,7 +1556,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...HEAD
+[0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.49.1...v0.50.0
