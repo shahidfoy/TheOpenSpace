@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.53.2] - 2026-12-29
+## [0.54.0] - 2026-12-29
 
 ### Changed
 
