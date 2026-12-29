@@ -68,3 +68,11 @@ as downloaded (the game recolours it at runtime only).
   夢渡楽芽 by こころああ            https://hub.vroid.com/en/characters/7301335527277561143/models/50998973505905340   (yumewatari.vrm, unmodified)
   美沙ちゃん by otonashi           https://hub.vroid.com/en/characters/8650735696206642563/models/355020980145382251  (misa.vrm, unmodified)
   Haku v.1 by Vexona_x (FizzyBits_) https://hub.vroid.com/en/characters/618060881048254272/models/3144942667275796929 (haku.vrm, unmodified)
+
+Character creator (creator/*.vrm): what the player's own characters are built from
+VRoid Project (pixiv), beta sample models of VRoid Studio: HairSample_Male (man.vrm), HairSample_Female (woman.vrm), Base_Female
+(skirt.vrm), and the hair of beta AvatarSample_1 to 4, named D to G in their files (hair-d.vrm to hair-g.vrm).
+  Listed by pixiv as CC0: https://vroid.pixiv.help/hc/en-us/articles/4402614652569
+  The licence field inside the four hair files says "Other", allowing modification, redistribution and commercial use by everyone, no credit needed.
+  Cut down to the parts in use by scripts/creator-lab/slim.mjs. AvatarSample_A, B and C are not used: their terms do not allow it.
+  Faces, hairstyles, clothes and accessories are made in code for this project (src/creator).

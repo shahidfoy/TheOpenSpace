@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.53.0] - 2026-12-29
+## [0.55.0] - 2026-12-29
 
 ### Added
 
@@ -14,7 +14,7 @@ All notable changes to this project are documented here. The format follows
 - People in the stations: they walk the halls, wait on the platforms, and get on and off when a train opens its doors.
 - Pedestrian crossings at stations and subway entrances. People cross on them, cars stop for them, and the railing opens at each end.
 - Each region has its own trains: Tube trains in London, steel cars in New York, the Métro, RER and TGV in Paris, and many more.
-- Bullet trains run on the real high-speed lines around the world and into their real terminals, and stop only where they really do. Map data © OpenStreetMap contributors.
+- Bullet trains run on the real high-speed lines around the world and into their real terminals. In Japan they stop only at real Shinkansen stations. Map data © OpenStreetMap contributors.
 
 ### Changed
 
@@ -22,40 +22,46 @@ All notable changes to this project are documented here. The format follows
 - Tunnels and stations follow the way each city built them: round ringed tubes in London, tiled vaults in Paris, steel columns in New York.
 - Subway lines round their bends smoothly instead of turning at sharp corners, and platforms with them.
 - Tracks slope gently in and out of tunnels.
+- Train, subway and tram track lies even all over the world: level, or on long gentle slopes, instead of following every bump in the ground. In the open it stands on a low bank of ballast where the ground dips.
 
 ### Fixed
 
 - Passengers no longer run on the spot while the train is moving.
 - Fallen leaves no longer blow about in the subway.
-
-## [0.52.3] - 2026-12-29
-
-### Fixed
-
 - Nothing stands across a train tunnel any more: another line's walls, a road tunnel's roof, a building's basement, a station's stairs and end walls all leave the trains their way. Lines that cross pass one over the other.
 - Trains no longer float over their rails, or sink into them, along a station's platforms. They keep to the line that meets theirs instead of hopping to the one beside it.
 - Tracks that run side by side lie at one height, so one no longer runs under the other's platform.
 - No more daylight beside the track where a tunnel's open pieces were a few metres long, nor sky through gaps below eye level when you are underground.
-
-## [0.52.2] - 2026-12-29
-
-### Changed
-
-- Train, subway and tram track lies even all over the world: level, or on long gentle slopes, instead of following every bump in the ground. In the open it stands on a low bank of ballast where the ground dips.
-
-### Fixed
-
 - Train tunnels meet at the same height where two pieces of the map join. They stood up to 24 m apart, with open sky between them.
 - Tracks no longer drop off a viaduct and climb back up at single points.
 - No more slit of daylight between two tunnel walls that meet end to end.
-
-## [0.52.1] - 2026-12-29
-
-### Fixed
-
 - Underground stations have no more slits through floor, wall and ceiling where two pieces of the map meet. Tiles, guide lines, light and reflections go on across the joint too.
 - A wall of earth no longer stands across some station passages, and a passage with nothing beyond it ends at a wall instead of open air.
 - A station's ceiling lights come back on when you return to it.
+
+## [0.54.0] - 2026-12-29
+
+### Changed
+
+- Twelve new ready-made characters to start from in the character creator, each with a name and an outfit that matches from hat to shoes.
+
+### Fixed
+
+- The strap of a pack worn across the body lies on the shoulder, under the hood of a hoodie and not over it, and goes all the way round.
+
+## [0.53.1] - 2026-12-29
+
+### Fixed
+
+- The character creator no longer gets stuck on phones after a while. It uses much less memory, and if the device stops it while a character is being made, it starts again by itself, so choices keep working and the character can be saved.
+- Run, Whole and Head in the character creator answer when they are pressed.
+
+## [0.53.0] - 2026-12-29
+
+### Added
+
+- Create your own character, from the start menu or the wardrobe on Eden: male or female, body sizes, skin, eyes (two different ones if you like), 21 hairstyles in any colour, tops, bottoms, coats and shoes to mix as you please, and over 80 hats, ears, masks, glasses, bags, robot parts, wings and more, most of them in your own colours. Turn them round and watch them run while you choose. There are ready-made looks to start from, a random button, undo and redo, and codes to share a character with others.
+- Save up to ten of them. They are in your wardrobe, can be any class, go wherever you go, and are seen by your crew in missions.
 
 ## [0.52.0] - 2026-12-29
 
@@ -1607,11 +1613,11 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...HEAD
-[0.53.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.3...v0.53.0
-[0.52.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.2...v0.52.3
-[0.52.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.1...v0.52.2
-[0.52.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.52.1
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.0...HEAD
+[0.55.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.54.0...v0.55.0
+[0.54.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.1...v0.54.0
+[0.53.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...v0.53.1
+[0.53.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.50.0...v0.51.0

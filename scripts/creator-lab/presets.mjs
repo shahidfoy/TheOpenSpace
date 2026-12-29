@@ -1,0 +1,9 @@
+// Can every ready-made look be chosen with a real finger, and is it then worn? node scripts/creator-lab/presets.mjs [port]
+import { chrome } from './chrome.mjs';
+const c = await chrome({ port: +(process.argv[2] || 9412) }), wait = (ms) => new Promise((k) => setTimeout(k, ms)); let bad = 0;
+try { const p = await c.page('http://localhost:5173/scripts/creator-lab/long.html', { w: 390, h: 844, dpr: 2, mobile: true }); await p.until('document.title==="ready" && idle()', 60000);
+  const n = await p.run('document.querySelectorAll("[data-a=look]").length'); if (n !== 12) bad++;
+  for (let i = 0; i < n; i++) { const [x, y, id, pic, top] = await p.run(`(async () => { const b = document.querySelectorAll('[data-a=look]')[${Number(i)}]; b.scrollIntoView({ block: 'center' }); await new Promise((k) => setTimeout(k, 150)); const r = b.getBoundingClientRect(), m = b.querySelector('img'), x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, b.dataset.n, !!m?.naturalWidth, b.contains(document.elementFromPoint(x, y))]; })()`);
+    await p.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await p.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(250); await p.until('idle()', 30000);
+    const ok = await p.run(`(async () => { const { LOOKS } = await import('/src/creator/looks.js'), l = LOOKS[${Number(i)}].r; return ['top', 'bottom', 'shoes', 'hair'].every((k) => C.r[k] === l[k]) && JSON.stringify(C.r.gear) === JSON.stringify(l.gear); })()`); if (!ok || !pic || !top) bad++; console.log(id, ok ? 'worn' : 'NOT WORN', pic ? '' : 'NO PICTURE', top ? '' : 'COVERED'); if (id === 'courier') { await p.run('document.querySelector("[data-a=look]").scrollIntoView({ block: "center" })'); await wait(400); await p.shot('art-src/looks/phone.jpg'); } }
+} catch (e) { console.log('FAILED', String(e).slice(0, 400)); bad++; } finally { await c.close(); } console.log(bad ? bad + ' wrong' : 'all right');

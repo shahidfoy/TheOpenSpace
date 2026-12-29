@@ -2,6 +2,8 @@ import { locker } from '../../sim/locker.js';
 import { eden } from '../../sim/eden.js';
 import { MISSION, DIFF } from '../../data/missions.js';
 import { classOf, whoNow } from '../chars/classes.js';
+import { mine } from '../../creator/mine.js';
+import { toCode } from '../../creator/recipe.js';
 import { dropLoader } from '../../ui/dropLoader.js';
 
 // THE EXTRACTION MISSIONS, from the board to the results: app.missions. It is small and there from the start; the board,
@@ -19,7 +21,7 @@ export class Missions {
   get active() { return this.state !== 'idle'; }
   get coop() { return !!this.crew?.role; }
   // who you are down there
-  me() { const char = whoNow(); return { name: locker.s.pilot || 'Pilot', char, cls: classOf(char).id, wear: [locker.worn('weapon') || '', locker.worn('aura') || ''] }; }
+  me() { const char = whoNow(); return { name: locker.s.pilot || 'Pilot', char, made: mine.find(char) ? toCode(mine.find(char).recipe) : '', cls: classOf(char).id, wear: [locker.worn('weapon') || '', locker.worn('aura') || ''] }; }
   // from where a skiff can take you: Eden over Earth, or Earth itself
   get possible() { const s = this.app.state; return s.presence === 'earth' && !s.aboard; }
 

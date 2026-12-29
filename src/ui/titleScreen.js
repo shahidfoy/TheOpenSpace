@@ -49,6 +49,7 @@ class TitleScreen {
       ['drop', 'Earth drop', 'Straight down to a city'],
       ['class', 'Class', this.armed()],
       ['wardrobe', 'Wardrobe', 'Who you are, and what you wear'],
+      ['creator', 'Create a character', 'Face, hair, clothes and gear of your own'],
       ['settings', 'Settings', 'Graphics and sound'],
       ['credits', 'Credits', 'The maps and data behind it'],
     ];
@@ -112,7 +113,7 @@ class TitleScreen {
     if (!api.menu) { this.start(); api.start(); return; }
     const say = (id, text) => { const s = this.el.querySelector(`.ts-list [data-t=${id}] small`); if (s) s.textContent = text; };
     if (this.saved && api.where) say('start', api.where);
-    if (!api.aboard) for (const id of ['missions', 'drop', 'wardrobe']) { const b = this.el.querySelector(`.ts-list [data-t=${id}]`); b.classList.add('off'); say(id, 'Once you are back aboard Eden'); }
+    if (!api.aboard) for (const id of ['missions', 'drop', 'wardrobe', 'creator']) { const b = this.el.querySelector(`.ts-list [data-t=${id}]`); b.classList.add('off'); say(id, 'Once you are back aboard Eden'); }
     const w = this.want; this.want = null; this.el.classList.remove('waiting');
     if (w) this.run(...w);
   }
@@ -146,7 +147,7 @@ class TitleScreen {
     if (!this.app) { this.want = [what, kind, id]; this.el.classList.add('waiting'); this.shut(); return; }
     this.start();
     const A = this.api;
-    if (what === 'missions') A.missions(); else if (what === 'wardrobe') A.wardrobe(); else if (what === 'go') A.drop(kind, id); else if (what === 'nav') A.nav(); else if (what === 'help') A.help(); else A.start();
+    if (what === 'missions') A.missions(); else if (what === 'wardrobe') A.wardrobe(); else if (what === 'creator') A.creator(); else if (what === 'go') A.drop(kind, id); else if (what === 'nav') A.nav(); else if (what === 'help') A.help(); else A.start();
   }
   key(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;

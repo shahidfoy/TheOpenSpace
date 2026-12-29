@@ -1,6 +1,8 @@
 import { dropLoader } from '../ui/dropLoader.js';
 import * as THREE from 'three';
-import { VrmChar, CHARACTERS, SWATCHES, EYE_SWATCHES, SKIN_SWATCHES, lookKey, resolveOutfit } from './chars/vrmChar.js';
+import { VrmChar, CHARACTERS, SWATCHES, EYE_SWATCHES, SKIN_SWATCHES, lookKey, resolveOutfit, picOf } from './chars/vrmChar.js';
+import { creator } from '../ui/creator/open.js';
+import { mine } from '../creator/mine.js';
 import { ACCESSORIES } from './chars/accessories.js';
 import { Parkour } from './chars/parkour.js';
 import { MechPilot } from './mech/mechPilot.js';
@@ -605,6 +607,7 @@ export class ShipView {
         ${Object.entries(ACCESSORIES).map(([slot, items]) => `<div class="sh-crow"><span>${slot.toUpperCase()}</span><div class="sh-acc" data-slot="${slot}"><button data-id="">None</button>${items.map(([id, n]) => `<button data-id="${id}">${n}</button>`).join('')}</div></div>`).join('')}
         <div class="sh-crow"><span>COLOUR</span><div class="sh-sw" data-k="accCol"></div></div>
         <button class="sh-reset">RESET THIS LOOK</button></div>
+        <div class="sh-made" hidden><button class="sh-edit">CHANGE THIS CHARACTER</button></div>
         <div class="sh-mechnote" hidden>Mechs are piloted in the training sim's mech yard, and on the surface of other worlds.</div>
         <button class="sh-close">DONE</button></div></div>
       <div class="sh-portal" hidden><div class="sh-card-wrap"><h3>PORTAL</h3>
@@ -632,9 +635,10 @@ export class ShipView {
     this.kitHud = new KitHud(el, this.app.input);
     this.gunView = new GunView();
     this.tutorial = new KitTutorial(el);
-    el.querySelector('.sh-chars').innerHTML = CHARACTERS.map((c) => `
-      <button class="sh-card" data-id="${c.id}"><img src="/characters/${c.thumb}" alt=""><b>${c.name}</b><small>${c.blurb}</small></button>`).join('') + FRAMES.map((f) => `
-      <button class="sh-card mech" data-id="mech:${f.id}"><div class="sh-mech-pic"><span>${f.name}</span></div><b>${f.name}</b><small>${f.blurb} · mech</small></button>`).join('');
+    const chars = () => { el.querySelector('.sh-chars').innerHTML = `<button class="sh-card sh-new" data-id="new"><i>+</i><b>Make your own</b><small>Face, hair, clothes, gear</small></button>` + [...CHARACTERS.filter((c) => c.made), ...CHARACTERS.filter((c) => !c.made)].map((c) => `
+      <button class="sh-card" data-id="${c.id}"><img src="${picOf(c.thumb)}" alt=""><b>${c.name}</b><small>${c.blurb}</small></button>`).join('') + FRAMES.map((f) => `
+      <button class="sh-card mech" data-id="mech:${f.id}"><div class="sh-mech-pic"><span>${f.name}</span></div><b>${f.name}</b><small>${f.blurb} · mech</small></button>`).join(''); };
+    chars(); mine.on.add(chars);
     el.querySelector('.sh-classes').innerHTML = CLASSES.map((c) => `<button class="sh-card" data-id="${c.id}"><b>${c.name}</b><em>${c.arms}</em><small>${c.text}</small></button>`).join('');
     el.querySelector('.sh-classes').addEventListener('click', (e) => {
       const b = e.target.closest('.sh-card');
@@ -648,12 +652,13 @@ export class ShipView {
     el.querySelectorAll('.sh-sw').forEach((d) => (d.innerHTML = SW[d.dataset.k].map((h) => `<button class="sw${h ? '' : ' orig'}" data-c="${h || ''}" style="${h ? `background:${h}` : ''}" title="${h || 'Original'}"></button>`).join('')
       + '<label class="sw pick" title="Any colour"><input type="color"></label>'));
     const borrow = [];
-    for (const c of CHARACTERS) for (const o of c.outfits) borrow.push(`<button class="sh-card sm" data-id="${c.id}/${o.id}" data-char="${c.id}"><img src="/characters/${o.thumb}" alt="" loading="lazy"><b>${c.name}</b><small>${o.name}</small></button>`);
+    for (const c of CHARACTERS.filter((x) => !x.made)) for (const o of c.outfits) borrow.push(`<button class="sh-card sm" data-id="${c.id}/${o.id}" data-char="${c.id}"><img src="/characters/${o.thumb}" alt="" loading="lazy"><b>${c.name}</b><small>${o.name}</small></button>`);
     el.querySelector('.sh-borrow').innerHTML = borrow.join('');
-    el.querySelector('.sh-hairs').innerHTML = CHARACTERS.map((c) => `<button class="sh-card sm" data-id="${c.id}"><img src="/characters/${c.thumb}" alt="" loading="lazy"><b>${c.name}</b></button>`).join('');
+    el.querySelector('.sh-hairs').innerHTML = CHARACTERS.filter((c) => !c.made).map((c) => `<button class="sh-card sm" data-id="${c.id}"><img src="/characters/${c.thumb}" alt="" loading="lazy"><b>${c.name}</b></button>`).join('');
     el.querySelector('.sh-chars').addEventListener('click', (e) => {
       const b = e.target.closest('.sh-card');
       if (!b) return;
+      if (b.dataset.id === 'new') { this.openCreator(); return; }
       if (b.dataset.id.startsWith('mech:')) {
         const id = b.dataset.id.slice(5), f = FRAMES.find((x) => x.id === id);
         this.simMech = true; store.set(MECH_KEY, '1');
@@ -701,6 +706,7 @@ export class ShipView {
       const b = e.target.closest('button');
       if (b) edit((L) => { L.acc = { ...L.acc, [d.dataset.slot]: b.dataset.id || null }; });
     }));
+    el.querySelector('.sh-edit').addEventListener('click', () => this.openCreator(this.wardSel));
     el.querySelector('.sh-reset').addEventListener('click', () => edit((L) => {
       for (const k of Object.keys(L)) L[k] = null;
     }, true));
@@ -745,6 +751,11 @@ export class ShipView {
     if (this.ctrl && this.area === this.deck) { this.ctrl.spawn(this.pedestal, Math.PI / 2); this.snapCam = true; }
     this.renderWardrobe();
   }
+  // the character creator (ui/creator): over everything, the ship standing still behind it. Whoever is saved there is who you are
+  openCreator(id = null) {
+    creator.open(this.app, { id, saved: (now) => { this.simMech = false; store.set(MECH_KEY, '0'); store.set(CHAR_KEY, now); this.wardSel = now; this.ensureChar(now); this.renderWardrobe(); },
+      dropped: (was) => { if (store.get(CHAR_KEY) === was) { store.set(CHAR_KEY, CHARACTERS[0].id); this.wardSel = CHARACTERS[0].id; this.ensureChar(CHARACTERS[0].id); } this.renderWardrobe(); } });
+  }
   closeWardrobe() {
     if (this.$ward.hidden) return;
     this.$ward.hidden = true;
@@ -753,10 +764,11 @@ export class ShipView {
   renderWardrobe() {
     const W = this.$ward, mech = this.simMech;
     W.querySelectorAll('.sh-chars .sh-card').forEach((b) => b.classList.toggle('on', mech ? b.dataset.id === 'mech:' + loadFrame() : b.dataset.id === this.wardSel));
-    W.querySelector('.sh-look').hidden = W.querySelector('.sh-class').hidden = mech;
+    const made = !mech && !!mine.find(this.wardSel); // (one of the player's own is changed in the creator)
+    W.querySelector('.sh-class').hidden = mech; W.querySelector('.sh-look').hidden = mech || made; W.querySelector('.sh-made').hidden = !made;
     W.querySelectorAll('.sh-classes .sh-card').forEach((b) => b.classList.toggle('on', b.dataset.id === classOf(this.wardSel).id));
     W.querySelector('.sh-mechnote').hidden = !mech;
-    if (mech) return;
+    if (mech || made) return;
     const def = CHARACTERS.find((c) => c.id === this.wardSel) || CHARACTERS[0], look = this.look(def.id);
     const { outfit, from } = resolveOutfit(def, look.outfit);
     W.querySelector('.sh-outfits').innerHTML = def.outfits.map((o) => `

@@ -8,6 +8,8 @@ import { mergeByMaterial } from './npcVrm.js';
 import { buildAccessories } from './accessories.js';
 import { INK_K } from './charLight.js';
 import { CUT_OUT, tint } from './onePerson.js';
+import { SoftBone, softTune } from './softBody.js';
+import { defs, mine } from '../../creator/mine.js';
 
 const WARM = { rt: null }; // (shared by every warm-up)
 // how much of the body's speed the hair feels; how much of each frame's turn (at 60 fps); the most turn it feels (rad)
@@ -85,6 +87,10 @@ export const CHARACTERS = [
   { id: 'actor3', name: 'Actor3', thumb: 'actor3.jpg', blurb: 'Butler · composed', by: 'つあ',
     outfits: [{ id: 'butler', name: 'Butler', file: 'actor3.vrm', thumb: 'actor3.jpg' }] },
 ];
+// and those the player made (creator/mine.js), after everybody else
+const own = () => { const k = CHARACTERS.findIndex((c) => c.made); if (k >= 0) CHARACTERS.length = k; CHARACTERS.push(...defs()); };
+own(); mine.on.add(own);
+export const picOf = (thumb) => (thumb.startsWith('data:') ? thumb : BASE + thumb);
 
 // Colourways: a true recolour (not a multiply) of a model's clothing, hair or eyes. VRoid exports name their materials
 // *_CLOTH, *_HAIR, *_SKIN and EyeIris; those get a small patch at the end of the MToon shader that maps the shaded
@@ -157,6 +163,20 @@ export function tagParts(vrm) {
 // the rest pose, measured once: the head's pivot and the shapes round it (face, hair, the chest's depth), in the
 // character's own frame (+Z forward, +Y up) relative to that pivot. Grafts and accessories are fitted from these.
 const _p = new THREE.Vector3();
+const _hp = new THREE.Vector3(), _ha = new THREE.Vector3(), _hd = new THREE.Vector3(), _hq = new THREE.Quaternion(), _hr = new THREE.Quaternion(), _hw = new THREE.Quaternion(), _hm = new THREE.Matrix4();
+// How far out from the middle a hand must hang to clear the hips: only for a body made with a hip size (it has the
+// bones for it), 0 for all others. Measured on the model at rest, arms straight out, just below the hip joint.
+function hipRoom(vrm) {
+  if (!vrm.scene.getObjectByName('J_Sec_L_Butt1')) return 0;
+  const y = vrm.humanoid.getRawBoneNode('leftUpperLeg').getWorldPosition(_p).y - 0.03;
+  let w = 0;
+  vrm.scene.traverse((m) => {
+    if (!m.isSkinnedMesh) return;
+    const P = m.geometry.attributes.position;
+    for (let i = 0; i < P.count; i++) if (Math.abs(P.getY(i) - y) < 0.04) w = Math.max(w, Math.abs(P.getX(i)));
+  });
+  return Math.min(w, 0.21) + 0.03;
+}
 function measureRest(vrm) {
   const raw = (n) => vrm.humanoid.getRawBoneNode(n);
   vrm.scene.updateMatrixWorld(true);
@@ -218,7 +238,9 @@ const BACK_CHAIN = ['hips', 'spine', 'chest', 'upperChest', 'neck'];
 const LEG_SEGS = [ // [owner bone, from, to]
   ['leftUpperLeg', 'leftUpperLeg', 'leftLowerLeg'], ['rightUpperLeg', 'rightUpperLeg', 'rightLowerLeg'],
   ['leftLowerLeg', 'leftLowerLeg', 'leftFoot'], ['rightLowerLeg', 'rightLowerLeg', 'rightFoot'],
+  ['leftUpperArm', 'leftUpperArm', 'leftLowerArm'], ['rightUpperArm', 'rightUpperArm', 'rightLowerArm'], // (a long braid swings against the sleeves)
 ];
+const HAIR_TUCKED = 0.05; // (this far inside the body's shape at rest, hair was meant to be there)
 const HAIR_MARGIN = 0.015; // (a strand is thicker than its joint's own collision sphere)
 function bodyColliders(vrm) {
   const sbm = vrm.springBoneManager, H = vrm.humanoid;
@@ -252,7 +274,7 @@ function bodyColliders(vrm) {
       list.push(v.clone().applyMatrix4(m.matrixWorld));
     }
   });
-  const group = { colliders: [], name: 'body (added)' };
+  const group = { colliders: [], name: 'body (added)' }, at = new Map();
   const A = new THREE.Vector3(), B = new THREE.Vector3(), AB = new THREE.Vector3(), q = new THREE.Vector3(), c = new THREE.Vector3();
   for (const [o, a, b, back] of segs) {
     const bone = raw(o);
@@ -275,11 +297,18 @@ function bodyColliders(vrm) {
     col.name = `bodyCollider_${o}`;
     bone.add(col);
     group.colliders.push(col);
+    at.set(col, { line: new THREE.Line3(A.clone(), B.clone()), radius });
   }
   if (!group.colliders.length) return;
   const underHead = (bone) => { for (let o = bone; o; o = o.parent) if (o === head) return true; return false; };
   const hairJoints = [...sbm.joints].filter((j) => underHead(j.bone));
-  for (const j of hairJoints) j.colliderGroups = [...(j.colliderGroups || []), group];
+  // (a lock modelled deep inside these, such as a bob tucked into a hood, belongs there: none of it is pushed out)
+  const bones = new Set(hairJoints.map((j) => j.bone)), rootOf = (b) => { while (bones.has(b.parent)) b = b.parent; return b; }, tucked = new Set();
+  for (const j of hairJoints) {
+    j.bone.getWorldPosition(v);
+    if (group.colliders.some((k) => !/Arm/.test(k.name) && at.get(k).line.closestPointToPoint(v, true, q).distanceTo(v) < at.get(k).radius - HAIR_TUCKED)) tucked.add(rootOf(j.bone));
+  }
+  for (const j of hairJoints) if (!tucked.has(rootOf(j.bone))) j.colliderGroups = [...(j.colliderGroups || []), group];
   hairThickness(vrm, hairJoints);
 }
 
@@ -321,10 +350,11 @@ function hairThickness(vrm, joints) {
   }
 }
 
+// file: under public/characters, or the outfit of a character made in the creator (built here, or kept from last time)
 export async function loadModel(file, onProgress) {
   const loader = new GLTFLoader();
   loader.register((p) => new VRMLoaderPlugin(p));
-  const gltf = await loader.loadAsync(BASE + file, (e) => onProgress?.(e.total ? e.loaded / e.total : 0));
+  const gltf = file.recipe ? await loader.parseAsync(await (await import('../../creator/forge.js')).forge(file.recipe, { keep: file.keep }), '') : await loader.loadAsync(BASE + file, (e) => onProgress?.(e.total ? e.loaded / e.total : 0));
   const vrm = gltf.userData.vrm;
   await breathe();
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
@@ -522,25 +552,27 @@ export function inkOutline(vrm, own = false) {
 
 export class VrmChar {
   // def: a CHARACTERS entry; outfit: one of its outfits (default: the first)
-  static async load(def, outfit, onProgress) {
+  // only: just these clips and no weapons (the creator's preview)
+  static async load(def, outfit, onProgress, only = null) {
     outfit = outfit || def.outfits[0];
     const packP = loadVrmPack();
-    const vrm = await loadModel(outfit.file, onProgress);
+    const vrm = await loadModel(outfit.recipe ? outfit : outfit.file, onProgress);
     const pack = await packP;
     const c = new VrmChar(def, vrm);
     c.outfit = outfit;
     let t0 = performance.now();
     for (const [name, [file, mode]] of Object.entries(CLIPS)) {
+      if (only && !only.includes(name)) continue;
       c.addClip(name, retarget(pack, vrm, name, mode, file));
       if (performance.now() - t0 > 12) { await breathe(); t0 = performance.now(); }
     }
-    c.addClip('wallrun_m', mirrorClip(c.actions.wallrun.getClip(), vrm, 'wallrun_m'));
+    if (!only) c.addClip('wallrun_m', mirrorClip(c.actions.wallrun.getClip(), vrm, 'wallrun_m'));
     await breathe();
     // hands, measured on the rest pose: finger grips and where a handle sits in the fist
     const nb = (b) => vrm.humanoid.getNormalizedBoneNode(b);
     c.hands = { left: new Hand(nb, vrm.scene, 'left'), right: new Hand(nb, vrm.scene, 'right') };
     // the anime katana pack, retargeted onto this body (needs the rest pose, so before anything plays)
-    try {
+    if (!only) try {
       const kat = await retargetKatanaVrm(vrm);
       if (kat) { c.katana = kat; for (const clip of kat.clips) c.addClip(clip.name, clip); }
       if (kat?.walk) { c.addClip('walk', kat.walk); c.walkSpeed = kat.walk.speed; }
@@ -588,8 +620,9 @@ export class VrmChar {
     // wind against the body's own (smoothed) velocity, added to each joint's gravity: it turns with you, so a
     // swing of the mouse mid-run doesn't sling the hair round the way it was streaming.
     this.spring = { center: new THREE.Object3D(), last: null, flow: SPRING_FLOW, turn: SPRING_TURN, wind: SPRING_WIND,
-      vel: new THREE.Vector3(), joints: [] };
+      vel: new THREE.Vector3(), joints: [], soft: [] };
     this.springCentre(vrm);
+    this.wide = hipRoom(vrm);
   }
 
   // hand vrm's spring joints to this character's trailing centre (the joint moves its tails into the new space)
@@ -598,12 +631,17 @@ export class VrmChar {
     if (!m) return;
     this.spring.center.updateMatrixWorld(true);
     const bones = new Set([...m.joints].map((x) => x.bone));
-    for (const j of m.joints) {
+    for (const j of [...m.joints]) {
       j.center = this.spring.center;
       j.g0 = { dir: j.settings.gravityDir.clone(), power: j.settings.gravityPower }; // (its own gravity, before the wind)
       let depth = 0; // (how far down its chain: the swim wave travels down it)
       for (let o = j.bone.parent; o && bones.has(o); o = o.parent) depth++;
       j.depth = depth;
+      j.body = /Bust|Butt/i.test(j.bone.name);
+      if (j.body) { // (these move by a spring of their own: chars/softBody.js)
+        m.deleteJoint(j);
+        this.spring.soft.push(new SoftBone(j.bone, j.child ? j.child.position : j._initialLocalChildPosition, softTune(j.bone.name, j.settings.stiffness)));
+      }
       this.spring.joints.push(j);
     }
   }
@@ -641,6 +679,7 @@ export class VrmChar {
     if (sp > 0.3) _sr.set(V.z, 0, -V.x).multiplyScalar(1 / sp); // (across the way you're going)
     else _sr.set(1, 0, 0).applyQuaternion(C.quaternion);
     for (const j of S.joints) {
+      if (j.body) continue; // (hair and cloth stream in the wind of a run; the chest and hips only follow the body)
       const g = j.g0;
       _sw.copy(g.dir).multiplyScalar(g.power).addScaledVector(V, -k);
       _sw.addScaledVector(_sr, swim * Math.sin(S.t - j.depth * SWIM_PHASE));
@@ -673,10 +712,33 @@ export class VrmChar {
   update(dt) {
     this.trailSprings(dt);
     this.mixer.update(dt);
+    if (this.wide) this.clearHips();
     this.onPose?.(dt);                // overrides on the normalized bones (sword grip) before they reach the mesh
     this.overlay?.();                 // and what is laid over those for a moment (a hand on a ledge: ledgePose.js)
     this.vrm.update(dt);              // humanoid -> raw bones, spring-bone hair and cloth, expressions
+    for (const b of this.spring.soft) b.update(dt, this.spring.center); // (from the ribs outward: a chain's first bone comes first)
     if (this.grafts.length) this.syncGrafts(dt);
+  }
+
+  // the clips are made for narrow hips: an arm that would hang inside wider ones is swung out just enough to clear them
+  clearHips() {
+    const H = this.vrm.humanoid, hips = H.getNormalizedBoneNode('hips');
+    hips.updateWorldMatrix(true, false);
+    _hq.setFromRotationMatrix(_hm.copy(hips.matrixWorld));
+    for (const side of ['left', 'right']) {
+      const arm = H.getNormalizedBoneNode(side + 'UpperArm'), hand = H.getNormalizedBoneNode(side + 'Hand'), k = (this.armOut ||= {})[side] ||= { was: new THREE.Quaternion(), put: null };
+      if (k.put && arm.quaternion.equals(k.put)) arm.quaternion.copy(k.was); // (the mixer leaves a bone alone while its clip holds still)
+      k.was.copy(arm.quaternion);
+      hips.worldToLocal(hand.getWorldPosition(_hp)); hips.worldToLocal(arm.getWorldPosition(_ha));
+      const s = Math.sign(_ha.x), near = THREE.MathUtils.smoothstep(0.26 - _hp.y, 0, 0.14) * THREE.MathUtils.smoothstep(0.24 - Math.abs(_hp.z), 0, 0.1), short = this.wide - s * _hp.x;
+      if (near > 0 && short > 0) {
+        _hd.set(0, 0, 1).applyQuaternion(_hq); // (turned about the way the hips face)
+        _hr.setFromAxisAngle(_hd, s * near * Math.min(0.5, short / Math.max(0.2, _ha.distanceTo(_hp))));
+        arm.parent.getWorldQuaternion(_hw);
+        arm.quaternion.premultiply(_hw).premultiply(_hr).premultiply(_hw.invert());
+      }
+      (k.put ||= new THREE.Quaternion()).copy(arm.quaternion);
+    }
   }
 
   // Compile its shaders and upload its textures before it's first drawn, so it doesn't freeze the frame that shows it
@@ -800,7 +862,7 @@ export class VrmChar {
   }
   applyLook(look = {}) {
     for (const v of [this.vrm, ...this.grafts.map((g) => g.vrm)]) applyColours(v, look);
-    this.setShape(look.height || 1, look.build || 1);
+    this.setShape(look.height || this.def.height || 1, look.build || this.def.build || 1);
     this.setAccessories(look.acc || {}, look.accCol || null);
   }
   // height scales the whole figure; build widens the chest and shoulders (the chest grows, the neck and shoulders
