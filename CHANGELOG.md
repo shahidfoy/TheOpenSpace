@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.53.2] - 2026-12-29
+
+### Changed
+
+- Twelve new ready-made characters to start from in the character creator, each with a name and an outfit that matches from hat to shoes.
+
+### Fixed
+
+- The strap of a pack worn across the body lies on the shoulder, under the hood of a hoodie and not over it, and goes all the way round.
+
 ## [0.53.1] - 2026-12-29
 
 ### Fixed
@@ -1570,7 +1580,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.2...HEAD
+[0.53.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.1...v0.53.2
 [0.53.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...v0.53.1
 [0.53.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0

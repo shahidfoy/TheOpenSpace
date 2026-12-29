@@ -3,13 +3,13 @@
 // (creator/recipe.js settle). Saved ones are in the wardrobe and are who you play as (creator/mine.js).
 import { TOPS, BOTTOMS, COATS, SHOES, HAIRS, MENS, HUES, IRIS, SKINS, GEAR, PLACES, DYE_NAMES } from '../../creator/catalog.js';
 import { clean, draw, settle, keyOf, toCode, fromCode, tucks, CUPS } from '../../creator/recipe.js';
+import { LOOKS } from '../../creator/looks.js';
 import { mine, MOST } from '../../creator/mine.js';
 import { forge, rest, roomy } from '../../creator/forge.js';
 import { Stage } from './stage.js';
 import './creator.css';
 
 const DIR = '/characters/creator/tiles/', DRAFT = 'openspace_draft', slug = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-export const LOOKS = [20, 6, 5, 18, 14, 1, 9, 21, 24, 3, 12, 16]; // (the numbers draw() is given for the ready-made ones)
 const NAMES = ['Riku', 'Mei', 'Kai', 'Noa', 'Ren', 'Yuki', 'Sora', 'Aki', 'Jun', 'Nao', 'Haru', 'Rei', 'Zed', 'Ivy', 'Dex', 'Nova'];
 const INKS = ['#17171f', '#4a4a5c', '#9aa0b0', '#f0f0f4', '#c8301e', '#e2872a', '#e2b552', '#c8ff3a', '#0f6a58', '#2ab0a8', '#3a8ae0', '#26356a', '#5a3cc8', '#e0307a', '#ff9cbc', '#6a4630'];
 const TABS = [['looks', 'Looks'], ['body', 'Body'], ['eyes', 'Eyes'], ['hair', 'Hair'], ['top', 'Top'], ['bottom', 'Bottom'], ['coat', 'Coat'], ['shoes', 'Shoes'], ['gear', 'Accessories']];
@@ -20,7 +20,7 @@ const any = (a) => a[Math.floor(Math.random() * a.length)];
 export class Creator {
   constructor(app, { id, saved, dropped, done }) {
     this.app = app; this.saved = saved; this.dropped = dropped; this.done = done; this.id = mine.find(id) ? id : null; let first = this.id ? copy(mine.find(id).recipe) : null;
-    if (!first) { try { first = clean(JSON.parse(store(DRAFT))); if (!store(DRAFT)) first = null; } catch { first = null; } } if (!first) { first = draw(any(LOOKS)); first.name = any(NAMES); }
+    if (!first) { try { first = clean(JSON.parse(store(DRAFT))); if (!store(DRAFT)) first = null; } catch { first = null; } } if (!first) { first = clean(any(LOOKS).r); first.name = any(NAMES); }
     this.r = first; this.back = []; this.forth = []; this.tab = 'looks'; this.place = 'head'; this.clean = JSON.stringify(first);
     const el = (this.el = document.createElement('div')); el.className = 'chc'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Create a character');
     el.innerHTML = `<div class="chc-stage"><div class="chc-slab"></div><div class="chc-busy" hidden><i></i><span>Making it</span></div><div class="chc-say" role="status" hidden></div>
@@ -63,7 +63,7 @@ export class Creator {
     if (a === 'run') { this.stage.move(!this.stage.moving); b.setAttribute('aria-pressed', this.stage.moving); if (this.stage.moving) this.stage.look('full'); this.views(); return; }
     if (a === 'view') { this.stage.look(d.v); this.views(); return; }
     if (a === 'random') { const x = this.next?.male === r.male ? this.next : this.lot(r.male); this.next = null; this.whole(x); this.ahead(r.male); return; }
-    if (a === 'look') return this.whole(draw(+d.n)); if (a === 'mine') return this.swap(d.id); if (a === 'drop') return this.drop(d.id, b); if (a === 'fresh') return this.swap(null);
+    if (a === 'look') return this.whole(clean(LOOKS.find((x) => x.id === d.n).r)); if (a === 'mine') return this.swap(d.id); if (a === 'drop') return this.drop(d.id, b); if (a === 'fresh') return this.swap(null);
     if (a === 'set') return this.change((q) => { q[d.k] = d.k === 'male' ? d.v === '1' : d.k === 'out' ? d.v === '1' : /^\d+$/.test(d.v) ? +d.v : d.v || null; }, d.k);
     if (a === 'wear') return this.change((q) => { if (q[d.k] !== d.v) delete q.dye[d.k]; q[d.k] = d.v || null; if (d.k === 'top') q.out = null; }, d.k);
     if (a === 'gear') { const n = +d.n; return this.change((q) => { delete q.dye[d.p]; if (n && q.gear[d.p] !== n) q.gear[d.p] = n; else delete q.gear[d.p]; }, d.p); }
@@ -79,7 +79,7 @@ export class Creator {
   // another of the player's own, or a new one
   swap(id) {
     if (this.dirty() && this.sure !== 'swap' + id) { this.sure = 'swap' + id; return this.say('What you changed is not saved. Press again to leave it', true); } this.sure = '';
-    const x = id && mine.find(id); this.id = x ? id : null; this.r = x ? copy(x.recipe) : { ...draw(any(LOOKS)), name: any(NAMES) }; this.nameBox.value = this.r.name; this.back = []; this.forth = []; this.clean = JSON.stringify(this.r); this.keep(); this.draw(); this.build(0);
+    const x = id && mine.find(id); this.id = x ? id : null; this.r = x ? copy(x.recipe) : { ...clean(any(LOOKS).r), name: any(NAMES) }; this.nameBox.value = this.r.name; this.back = []; this.forth = []; this.clean = JSON.stringify(this.r); this.keep(); this.draw(); this.build(0);
   }
   dirty() { return this.id ? JSON.stringify(this.r) !== this.clean : this.back.length > 0; }
   drop(id, b) { if (this.sure !== id) { this.sure = id; b.textContent = 'Press again'; return; } this.sure = ''; const now = this.id === id; mine.drop(id); if (now) { this.id = null; this.keep(); } this.dropped?.(id); this.draw(); }
@@ -115,7 +115,7 @@ export class Creator {
 
   p_looks() {
     return `${mine.list.length ? `<h3>Yours</h3><div class="chc-tiles">${mine.list.map((x) => `<div class="chc-own">${this.tile(x.pic, x.recipe.name || 'Unnamed', x.id === this.id, `data-a="mine" data-id="${x.id}"`)}<button class="chc-drop" data-a="drop" data-id="${x.id}">Delete</button></div>`).join('')}</div>
-      <div class="chc-row"><button data-a="fresh">Start a new one</button>${this.id ? '<button data-a="asnew">Save as another</button>' : ''}</div>` : ''}<h3>Start from one of these</h3><div class="chc-tiles chc-looks">${LOOKS.map((n) => this.tile(`${DIR}look-${n}.webp`, '', false, `data-a="look" data-n="${n}" aria-label="Ready-made look"`)).join('')}</div>
+      <div class="chc-row"><button data-a="fresh">Start a new one</button>${this.id ? '<button data-a="asnew">Save as another</button>' : ''}</div>` : ''}<h3>Start from one of these</h3><div class="chc-tiles chc-looks">${LOOKS.map((x) => this.tile(`${DIR}look-${x.id}.webp`, x.name, false, `data-a="look" data-n="${x.id}"`)).join('')}</div>
       <h3>Share</h3><div class="chc-row"><button data-a="copy">Copy this character's code</button></div><div class="chc-row"><input class="chc-code" placeholder="Paste a code here" autocomplete="off" spellcheck="false" aria-label="Character code"><button data-a="paste">Use it</button></div>`;
   }
   p_body(r) {
