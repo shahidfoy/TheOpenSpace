@@ -1580,8 +1580,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.2...HEAD
-[0.53.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.1...v0.53.2
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.54.0...HEAD
+[0.54.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.1...v0.54.0
 [0.53.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...v0.53.1
 [0.53.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0
