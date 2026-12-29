@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.52.1] - 2026-12-29
+
+### Fixed
+
+- Underground stations have no more slits through floor, wall and ceiling where two pieces of the map meet. Tiles, guide lines, light and reflections go on across the joint too.
+- A wall of earth no longer stands across some station passages, and a passage with nothing beyond it ends at a wall instead of open air.
+- A station's ceiling lights come back on when you return to it.
+
 ## [0.52.0] - 2026-12-29
 
 ### Changed
@@ -1556,7 +1564,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.1...HEAD
+[0.52.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.52.1
 [0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.50.0...v0.51.0

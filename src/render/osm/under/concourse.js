@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { planUnder, clearOf, DEPTH, WELL_HW, OPEN } from './plan.js';
-import { Field, CEIL } from './field.js';
+import { Field, CEIL, oneSided } from './field.js';
 import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW } from './surfaces.js';
 
 // THE STATIONS UNDER THE STREET: a tile's concourse (plan.js, field.js), the halls over its platforms, the stairs between
@@ -23,10 +23,20 @@ function maskMaterial() {
   }));
 }
 
+// the part of a - b inside the tile, or null
+function within([ax, az], [bx, bz], S) {
+  let f = 0, g = 1; const dx = bx - ax, dz = bz - az;
+  for (const [a, d] of [[ax, dx], [az, dz]]) {
+    if (Math.abs(d) < 1e-9) { if (a < 0 || a > S) return null; continue; }
+    const p = -a / d, q = (S - a) / d; f = Math.max(f, Math.min(p, q)); g = Math.min(g, Math.max(p, q));
+  }
+  return g > f ? [[ax + dx * f, az + dz * f], [ax + dx * g, az + dz * g]] : null;
+}
 // how far (x, z) is from the line L of [x, z]
 const fromLine = (L, x, z) => { let b = Infinity; for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], dx = L[i][0] - ax, dz = L[i][1] - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); b = Math.min(b, Math.hypot(x - ax - dx * k, z - az - dz * k)); } return b; };
 export class Under {
-  constructor({ S, gnd, surf, mobile, jp, roads = null }) {
+  constructor({ S, gnd, surf, mobile, jp, roads = null, meet = (x, z) => [x, z] }) {
+    this.meet = meet; // (a point of the tile's edge, where the next tile has it: field.js)
     this.S = S; this.surf = surf; this.gnd = gnd; this.jp = jp; this.mobile = mobile; this.roads = roads?.T ? roads : null; // (the road tunnels: roads.js)
     this.field = new Field(S, gnd, this.roads && ((x, z) => roads.drop(x, z))); this.kit = new Kit(); this.wells = []; this.halls = []; this.paint = new Map(); this.signs = []; this.masks = []; this.exits = [];
     this.at = null;
@@ -194,14 +204,23 @@ export class Under {
     if (R) { F.keepOut((x, z) => R.inside(x, z, F.y(x, z))); yield; } // (and none of it in a road tunnel)
     // floor and ceiling, then the walls
     kit.room([0, 0, 0, CEIL]);
-    const walls = yield* F.trace((Q) => { const y = Q.map(([x, z]) => F.y(x, z)); kit.poly(K.floor, Q.map(([x, z], i) => [x, y[i], z, x, z, 0]), [0, 1, 0]); kit.poly(K.ceil, Q.map(([x, z], i) => [x, y[i] + CEIL, z, x, z, CEIL]), [0, -1, 0]); });
+    const fit = (Math.round(this.S / 1.2) * 1.2) / this.S; // (a whole number of the pattern's tiles to a map tile: it goes on into the next)
+    const walls = yield* F.trace((Q) => {
+      const y = Q.map(([x, z]) => F.y(x, z)), M = Q.map(([x, z]) => this.meet(x, z));
+      for (const [kind, h, up] of [[K.floor, 0, 1], [K.ceil, CEIL, -1]]) kit.poly(kind, Q.map(([x, z], i) => [M[i][0], y[i] + h, M[i][1], x * fit, z * fit, h]), [0, up, 0]);
+    });
     yield;
     let w = 0;
     for (const [ax, az, bx, bz, at] of walls) {
       if ((++w & 63) === 0) yield;
       const L = Math.hypot(bx - ax, bz - az), n = [-(bz - az) / L, (bx - ax) / L], mx = (ax + bx) / 2, mz = (az + bz) / 2; if (F.d(mx + n[0] * 0.4, mz + n[1] * 0.4) > F.d(mx - n[0] * 0.4, mz - n[1] * 0.4)) { n[0] = -n[0]; n[1] = -n[1]; }
       const k = Math.max(1, Math.ceil(L / 8)); kit.room([0, 0, 0, CEIL]);
-      for (let i = 0; i < k; i++) { const p = [ax + ((bx - ax) * i) / k, az + ((bz - az) * i) / k], q = [ax + ((bx - ax) * (i + 1)) / k, az + ((bz - az) * (i + 1)) / k], u = at + (L * i) / k, v = at + (L * (i + 1)) / k, yp = F.y(...p), yq = F.y(...q); kit.poly(K.wall, [[p[0], yp, p[1], u, 0, 0], [q[0], yq, q[1], v, 0, 0], [q[0], yq + CEIL, q[1], v, CEIL, CEIL], [p[0], yp + CEIL, p[1], u, CEIL, CEIL]], [n[0], 0, n[1]], BLUE); }
+      for (let i = 0; i < k; i++) { const p = [ax + ((bx - ax) * i) / k, az + ((bz - az) * i) / k], q = [ax + ((bx - ax) * (i + 1)) / k, az + ((bz - az) * (i + 1)) / k], u = at + (L * i) / k, v = at + (L * (i + 1)) / k, yp = F.y(...p), yq = F.y(...q), [px, pz] = this.meet(...p), [qx, qz] = this.meet(...q); kit.poly(K.wall, [[px, yp, pz, u, 0, 0], [qx, yq, qz, v, 0, 0], [qx, yq + CEIL, qz, v, CEIL, CEIL], [px, yp + CEIL, pz, u, CEIL, CEIL]], [n[0], 0, n[1]], BLUE); }
+      // (at the tile's edge its end goes a hand's breadth back into the ground: the next tile has the wall a centimetre or two to one side)
+      for (const [x, z, o] of [[ax, az, -1], [bx, bz, 1]]) if (F.edge(x, z)) {
+        const y = F.y(x, z), [p, q] = this.meet(x, z), b = [p - n[0] * 0.08, q - n[1] * 0.08];
+        kit.poly(K.wall, [[p, y, q, 0, 0, 0], [b[0], y, b[1], 0.08, 0, 0], [b[0], y + CEIL, b[1], 0.08, CEIL, CEIL], [p, y + CEIL, q, 0, CEIL, CEIL]], [((bx - ax) / L) * o, 0, ((bz - az) / L) * o], BLUE);
+      }
       // posters, and now and then a pair of vending machines
       for (let s = 3; s < L - 2.4; s += 7) {
         const x = ax + ((bx - ax) * s) / L, z = az + ((bz - az) * s) / L; if (x < 2 || z < 2 || x > this.S - 2 || z > this.S - 2) continue;
@@ -212,7 +231,17 @@ export class Under {
     }
     yield;
     // the guide blocks down the middle of each passage
-    for (const s of plan.strips) { if (s.P.length < 2) continue; for (let i = 0; i + 1 < s.P.length; i++) { const [ax, az] = s.P[i], [bx, bz] = s.P[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.2) continue; const nx = (-(bz - az) / L) * 0.15, nz = ((bx - ax) / L) * 0.15, k = Math.max(1, Math.ceil(L / 4)); for (let j = 0; j < k; j++) { const p = [ax + ((bx - ax) * j) / k, az + ((bz - az) * j) / k], q = [ax + ((bx - ax) * (j + 1)) / k, az + ((bz - az) * (j + 1)) / k]; if (F.d(...p) > -0.5 || F.d(...q) > -0.5) continue; const yp = F.y(...p) + 0.012, yq = F.y(...q) + 0.012, u = (L * j) / k, v = (L * (j + 1)) / k; kit.poly(K.guide, [[p[0] - nx, yp, p[1] - nz, u, 0, 0], [q[0] - nx, yq, q[1] - nz, v, 0, 0], [q[0] + nx, yq, q[1] + nz, v, 0.3, 0], [p[0] + nx, yp, p[1] + nz, u, 0.3, 0]], [0, 1, 0]); } } }
+    // (as far as the tile's edge, where the next one's go on: they stopped up to 4 m short of it)
+    for (const s of plan.strips) for (let i = 0; i + 1 < s.P.length; i++) {
+      const C = within(s.P[i], s.P[i + 1], this.S); if (!C) continue;
+      const [[ax, az], [bx, bz]] = C, L = Math.hypot(bx - ax, bz - az); if (L < 0.2) continue;
+      const nx = (-(bz - az) / L) * 0.15, nz = ((bx - ax) / L) * 0.15, k = Math.max(1, Math.ceil(L / 4));
+      for (let j = 0; j < k; j++) {
+        const p = [ax + ((bx - ax) * j) / k, az + ((bz - az) * j) / k], q = [ax + ((bx - ax) * (j + 1)) / k, az + ((bz - az) * (j + 1)) / k]; if (F.d(...p) > -0.5 || F.d(...q) > -0.5) continue;
+        const yp = F.y(...p) + 0.012, yq = F.y(...q) + 0.012, u = (L * j) / k, v = (L * (j + 1)) / k, P = this.meet(...p), Q = this.meet(...q);
+        kit.poly(K.guide, [[P[0] - nx, yp, P[1] - nz, u, 0, 0], [Q[0] - nx, yq, Q[1] - nz, v, 0, 0], [Q[0] + nx, yq, Q[1] + nz, v, 0.3, 0], [P[0] + nx, yp, P[1] + nz, u, 0.3, 0]], [0, 1, 0]);
+      }
+    }
     for (const X of wells) { this.stairs(X); yield; }
     for (const X of wells) { if (X.plat) this.gates(X, guards); else this.entrance(X, street, guards); yield; }
     for (const s of plan.strips) { const q = s.P[s.P.length >> 1], p = s.P[(s.P.length >> 1) - 1] || q; this.at ||= []; this.at.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); }
@@ -267,12 +296,30 @@ export class Under {
     o.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); o.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4]); o.computeBoundingSphere();
     const k = new THREE.Mesh(o, maskMaterial()); k.renderOrder = ORDER + 1; k.name = 'way-down'; this.masks.push([k, mx, mz]); this.exits.push(X);
   }
+  // walls across its passages where the next tile has none to go on with (field.js: oneSided), or null: [mesh]
+  shut(next, east, far) {
+    const F = this.field, kit = new Kit(), I = far ? this.S : 0, d = far ? -1 : 1; kit.room([0, 0, 0, CEIL]);
+    for (const [a, b] of oneSided(F, next?.field, east, far)) {
+      // (a hand's breadth on into the ground at either side, where it is ground)
+      const at = (s) => (east ? [I, s] : [s, I]), solid = (s) => F.d(...at(s).map((v) => Math.min(this.S - 1e-4, Math.max(1e-4, v)))) >= 0, a1 = solid(a - 0.12) ? a - 0.12 : a - 0.05, b1 = solid(b + 0.12) ? b + 0.12 : b + 0.05, n = Math.max(1, Math.ceil((b1 - a1) / 8));
+      for (let i = 0; i < n; i++) {
+        const s0 = a1 + ((b1 - a1) * i) / n, s1 = a1 + ((b1 - a1) * (i + 1)) / n, p = at(s0), q = at(s1), y0 = F.y(...p), y1 = F.y(...q), P = this.meet(...p), Q = this.meet(...q); for (const v of [P, Q]) v[east ? 0 : 1] += d * 0.012;
+        kit.poly(K.wall, [[P[0], y0, P[1], s0, 0, 0], [Q[0], y1, Q[1], s1, 0, 0], [Q[0], y1 + CEIL, Q[1], s1, CEIL, CEIL], [P[0], y0 + CEIL, P[1], s0, CEIL, CEIL]], east ? [d, 0, 0] : [0, 0, d], BLUE);
+      }
+    }
+    if (!kit.i.length) return [];
+    const g = kit.squares(90); let r; while (!(r = g.next()).done); return r.value.map((q) => this.piece(q));
+  }
   near(x, z) { let b = null, d = 260; for (const H of this.halls) for (const [a, c] of H.P) { const e = Math.hypot(a - x, c - z); if (e < d) { d = e; b = H; } } return b; }
 
+  piece(q) {
+    const m = new THREE.Mesh(q.geometry, this.mat); m.renderOrder = ORDER; m.name = 'station-under'; m.userData.rail = { x: q.x, z: q.z, r: q.r, under: true, low: true };
+    for (const a of Object.values(q.geometry.attributes)) a.onUpload(freeArray); return m;
+  }
   // its meshes, added to g; cells: railways.js's list of what is shown when
   * mesh(g, cells) {
     this.mat = surfaceMaterial(this.mobile);
-    for (const q of yield* this.kit.squares(90)) { const m = new THREE.Mesh(q.geometry, this.mat); m.renderOrder = ORDER; m.name = 'station-under'; m.userData.rail = { x: q.x, z: q.z, r: q.r, under: true, low: true }; for (const a of Object.values(q.geometry.attributes)) a.onUpload(freeArray); g.add(m); cells.push([m, g]); }
+    for (const q of yield* this.kit.squares(90)) { const m = this.piece(q); g.add(m); cells.push([m, g]); }
     for (const [m, x, z] of this.masks) { m.userData.rail = { x, z, r: -10, under: true, low: true }; g.add(m); cells.push([m, g]); }
     this.kit = null;
   }
@@ -281,7 +328,7 @@ export class Under {
   // the field's window round you (x, z: tile metres), and you in it
   look(x, y, z) {
     if (!this.mat) return; const u = this.mat.userData.u, F = this.field, h = F.h; u.uMe.value.set(x, y, z);
-    if (x < -120 || z < -120 || x > this.S + 120 || z > this.S + 120) { u.uWin.value.w = 0; return; }
+    if (x < -120 || z < -120 || x > this.S + 120 || z > this.S + 120) { u.uWin.value.w = 0; this.win = null; return; } // (and afresh when you come back: it stayed dark)
     const i = Math.round(x / h / 16) * 16 - WIN / 2, j = Math.round(z / h / 16) * 16 - WIN / 2; if (this.win && this.win[0] === i && this.win[1] === j) return;
     this.win = [i, j]; const f = (this.buf ||= new Float32Array(WIN * WIN * 4)); F.window(i, j, WIN, f, this.paint);
     if (!this.tex) { this.tex = new THREE.DataTexture(new Uint16Array(f.length), WIN, WIN, THREE.RGBAFormat, THREE.HalfFloatType); this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter; u.uField.value = this.tex; }

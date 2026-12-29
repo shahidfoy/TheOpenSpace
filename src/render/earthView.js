@@ -1053,15 +1053,17 @@ export class EarthView {
     // (round a PLATEAU zone the ground bends from the survey's to the terrain's between the grid's points, 60 m apart: the
     // cells where that shows are drawn finely, or the grass stands over the streets, which follow the bend)
     const bent = plateau && hs?.k === 1 && t.h && !eased ? this.zoneCells(t, n, plateau, pos, N) : null;
-    const idx = [];
+    const idx = [], hem = []; // (hem: the skirt's own)
     for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
       if (bent && i > 0 && j > 0 && i <= SEG && j <= SEG && bent.has((j - 1) * SEG + i - 1)) continue;
       // (the cells by the shore are drawn finely, below; no skirt at their edge, which it would stand up over)
       if (eased && eased[THREE.MathUtils.clamp(j - 1, 0, SEG - 1) * SEG + THREE.MathUtils.clamp(i - 1, 0, SEG - 1)]) continue;
       const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
-      idx.push(a, c, b, b, c, d);
+      (i === 0 || j === 0 || i === N - 2 || j === N - 2 ? hem : idx).push(a, c, b, b, c, d);
     }
-    const g = new THREE.BufferGeometry();
+    // (the skirt first, so that it can be left out: it hung across the stations' passages like a wall. makeMesh)
+    idx.unshift(...hem);
+    const g = new THREE.BufferGeometry(); g.userData.hem = hem.length;
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setAttribute('aMerc', new THREE.BufferAttribute(merc, 2));
@@ -1177,6 +1179,7 @@ export class EarthView {
     const m = new THREE.Mesh(this.buildGeometry(t, ux), mat);
     m.userData = { t, ux, level, shore: t.shore, version: t.version || 0, hsrc: heightSource(t)?.t.key, origin: this.origin };
     m.frustumCulled = m.receiveShadow = true;
+    m.onBeforeRender = (r, s, cam, g) => g.setDrawRange(this.osm?.rail?.down ? g.userData.hem || 0 : 0, Infinity); // (no skirt while you look from under the street)
     return m;
   }
 

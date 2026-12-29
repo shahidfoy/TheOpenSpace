@@ -19,7 +19,7 @@ import { latOfRow, lonOfCol } from './osmLayer.js';
 import { nightSign } from './signLight.js';
 import { Under } from './under/concourse.js';
 import { RoadsBelow } from './under/roads.js';
-import { CEIL } from './under/field.js';
+import { CEIL, meeting } from './under/field.js';
 import { drawCrossing, joinPlatforms } from './under/crossing.js';
 import { OPEN, WELL_HW } from './under/plan.js';
 import { openingOf, sameOpenings } from './deckOpening.js';
@@ -483,7 +483,8 @@ export class Railways {
     }
     // ---- the stations under the street: concourse, platform halls, stairs, entrances (under/concourse.js)
     const gates = (R?.stations || []).filter((st) => st.kind === 'entrance'), laid = []; // (laid: the ground each passage was laid under, at its middle: settled() below)
-    const U = new Under({ S, gnd, surf, mobile: ['mobile', 'low'].includes(this.view.app?.quality), jp: !!region.asia && region.lon > 129.6, roads });
+    const U = new Under({ S, gnd, surf, mobile: ['mobile', 'low'].includes(this.view.app?.quality), jp: !!region.asia && region.lon > 129.6, roads,
+      meet: meeting(S, this.layer.tileSize(t.y - 1), this.layer.tileSize(t.y + 1), ((lonOfCol(1) - lonOfCol(0)) * Math.PI / 180) * Math.sin((latOfRow(t.y + 0.5) * Math.PI) / 180)) });
     // is (x, z) on a carriageway (a stair never opens in the road: the pavement beside it, or not at all)
     const CAR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'raceway', 'busway', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
     // (asked some hundred thousand times by the planner of the stations: the streets' pieces by 24 m squares)
@@ -1399,6 +1400,23 @@ export class Railways {
     const n = Math.max(1, Math.floor(laid.length / 24));
     return laid.some(([x, z, h], i) => i % n === 0 && Math.abs(this.layer.ground(t.x, t.y, x / t.S, z / t.S) - h) > 0.8);
   }
+  // a passage that comes up to its tile's edge where the next tile has none to go on with is walled off there, once both
+  // are built, and again when either is built anew (a few sides a call)
+  shutEdges() {
+    const T = this.layer.tiles, end = performance.now() + 2, COLS = Math.round(360 / (lonOfCol(1) - lonOfCol(0))); // (COLS: how many tiles there are round the world)
+    for (const t of T.values()) {
+      const U = t.mesh && t.rail?.under; if (!U) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const u = T.get(`${(t.x + dx + COLS) % COLS}/${t.y + dy}`), k = `${dx},${dy}`, was = (U.shuts ||= {})[k];
+        if (!u?.mesh || !u.rail || was?.by === u.rail) continue;
+        for (const m of was?.M || []) { m.removeFromParent(); m.geometry.dispose(); }
+        if (was?.M.length) this.cells = this.cells.filter(([m]) => !was.M.includes(m));
+        const M = U.shut(u.rail.under, dx !== 0, dx + dy > 0); U.shuts[k] = { by: u.rail, M };
+        for (const m of M) { t.mesh.add(m); this.cells.push([m, t.mesh]); }
+        if (performance.now() > end) return;
+      }
+    }
+  }
   // the same for a stair planned by the map's streets before the survey was in, that stands in one of the survey's
   strayed(t) {
     const P = this.layer.plateau, v = this.tmp;
@@ -1509,6 +1527,7 @@ export class Railways {
       const q = this.view.app?.quality, far = info.agl > 700 ? 2500 : q === 'mobile' || q === 'low' ? 500 : q === 'high' ? 800 : 1100;
       const down = this.down = camPos.y < this.view.groundAtXZ(camPos.x, camPos.z) - 1; // (what's under the street is seen from the street only down a stair)
       this.settled();
+      this.shutEdges();
       this.cells = this.cells.filter(([, g]) => g.parent);
       for (const [m, g] of this.cells) { const K = m.userData.rail; m.visible = !(K.low && !down && g.userData.adrift) && Math.hypot(camPos.x - g.position.x - K.x, camPos.z - g.position.z - K.z) - K.r < (K.under && !down ? 120 : far); }
     }
