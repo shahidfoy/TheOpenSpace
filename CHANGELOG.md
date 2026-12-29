@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.53.1] - 2026-12-29
+
+### Fixed
+
+- The character creator no longer gets stuck on phones after a while. It uses much less memory, and if the device stops it while a character is being made, it starts again by itself, so choices keep working and the character can be saved.
+- Run, Whole and Head in the character creator answer when they are pressed.
+
 ## [0.53.0] - 2026-12-29
 
 ### Added
@@ -1563,7 +1570,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.1...HEAD
+[0.53.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.0...v0.53.1
 [0.53.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.51.0...v0.51.1

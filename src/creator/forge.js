@@ -2,26 +2,43 @@
 // and kept: the last few in memory, those you play as on this device's disk, so that the next time takes no building at all.
 import { keyOf } from './recipe.js';
 export const BUILD = 1; // (one more whenever the builder makes something else of the same recipe: what is on disk is then made anew)
-const DB = 'openspace-made', MEM = 6, DISK = 16, mem = new Map(), going = new Map();
+const DB = 'openspace-made', MEM = 4, DISK = 16, mem = new Map(), going = new Map();
 export const small = () => matchMedia?.('(pointer: coarse)').matches || (navigator.deviceMemory || 8) <= 4;
 // (two hands: one for what is on the screen, and a spare for what may be asked for next)
 let seq = 0; const hands = [null, null], waits = new Map();
 const canWork = () => { try { return typeof Worker === 'function' && typeof OffscreenCanvas === 'function' && !!new OffscreenCanvas(1, 1).getContext('2d'); } catch { return false; } };
+// A phone short of memory stops a worker without a word to the page, and whoever waits for it would wait for ever. So the worker holds
+// a lock for as long as it lives (worker.js) and the page asks for the same one: it is given the lock the moment the worker is gone
+const QUIET = 45000, TURNS = { small: 10, large: 40 }; // (ms without a sign of life before it is given up; characters made before a fresh worker takes over: an old one has gathered memory)
 function start(h) {
-  const worker = (hands[h] = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
-  worker.onmessage = ({ data: m }) => { const w = waits.get(m.id); if (!w) return; if (m.step) return w.tell?.(m.step); waits.delete(m.id); m.error ? w.no(new Error(m.error)) : w.ok(m.bytes); };
-  worker.onerror = (e) => { worker.terminate(); hands[h] = null; const all = [...waits].filter(([, w]) => w.h === h); for (const [id, w] of all) { waits.delete(id); w.no(new Error('the builder stopped: ' + (e.message || 'unknown'))); } };
+  const worker = (hands[h] = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })), lock = `openspace-builder-${Math.random().toString(36).slice(2)}`; worker.turns = 0;
+  worker.onmessage = ({ data: m }) => {
+    if (m.held) { navigator.locks.request(lock, () => stop(h, worker, 'it was stopped by the device')).catch(() => {}); return; }
+    const w = waits.get(m.id); if (!w) return; if (m.step) { listen(m.id, w); return w.tell?.(m.step); } done(m.id, w); m.error ? w.no(new Error(m.error)) : w.ok(m.bytes);
+  };
+  worker.onerror = (e) => stop(h, worker, e.message || 'unknown'); worker.postMessage({ lock });
 }
+const done = (id, w) => { clearTimeout(w.late); waits.delete(id); };
+const listen = (id, w) => { clearTimeout(w.late); w.late = setTimeout(() => stop(w.h, w.worker, 'no answer'), QUIET); };
+// this worker is finished with: whoever waits for it is told
+function stop(h, worker, why) { worker.terminate(); if (hands[h] === worker) hands[h] = null; for (const [id, w] of [...waits]) if (w.worker === worker) { done(id, w); w.no(new Error('the builder stopped: ' + why)); } }
 // the builder holds a good deal of memory: let go of it when nobody is making characters
-export function rest() { if (waits.size) return; for (const h of [0, 1]) { hands[h]?.terminate(); hands[h] = null; } }
-function build(recipe, tell, h) {
+export function rest() { if (waits.size) return; for (const h of [0, 1]) if (hands[h]) stop(h, hands[h], 'rest'); }
+const ask = (recipe, how, tell, h) => new Promise((ok, no) => { if (!hands[h]) start(h); const id = ++seq, w = { ok, no, tell, h, worker: hands[h] }; w.worker.turns++; waits.set(id, w); listen(id, w); w.worker.postMessage({ id, recipe, how }); });
+async function build(recipe, tell, h) {
   const how = small() ? { size: 512, keep: 14 } : { size: 1024, keep: 40 };
   if (!canWork()) return import('./build.js').then((m) => m.build(recipe, how, tell)).then((r) => r.bytes);
-  if (!hands[h]) start(h); const id = ++seq; return new Promise((ok, no) => { waits.set(id, { ok, no, tell, h }); hands[h].postMessage({ id, recipe, how }); });
+  const tired = () => { const w = hands[h]; if (w && w.turns >= TURNS[small() ? 'small' : 'large'] && ![...waits.values()].some((x) => x.worker === w)) stop(h, w, 'rest'); };
+  try { const b = await ask(recipe, how, tell, h); tired(); return b; } catch (e) {
+    // once more, with a fresh worker that remembers next to nothing
+    console.warn('the builder is started again:', e.message); if (hands[h]) stop(h, hands[h], 'it went wrong'); const b = await ask(recipe, { ...how, keep: 2 }, tell, h); return b;
+  }
 }
 // ---- on this device ---- (a browser that will not have it simply builds each time)
-let db = null; const open = () => (db ||= new Promise((ok, no) => { const q = indexedDB.open(DB, 1); q.onupgradeneeded = () => q.result.createObjectStore('vrm'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }).catch(() => null));
-const disk = async (mode, f) => { try { const d = await open(); if (!d) return null; return await new Promise((ok) => { const t = d.transaction('vrm', mode), q = f(t.objectStore('vrm')); let out = null; if (q) q.onsuccess = () => { out = q.result; }; t.oncomplete = () => ok(out); t.onerror = t.onabort = () => ok(null); }); } catch { return null; } };
+let db = null; const open = () => (db ||= new Promise((ok, no) => { const q = indexedDB.open(DB, 1); q.onupgradeneeded = () => q.result.createObjectStore('vrm'); q.onsuccess = () => { q.result.onclose = () => { db = null; }; ok(q.result); }; q.onerror = () => no(q.error); }).catch(() => null));
+// (a phone's browser sometimes never answers about its disk: it is not waited for)
+const disk = (mode, f) => { let late; return Promise.race([ondisk(mode, f), new Promise((ok) => { late = setTimeout(ok, 4000, null); })]).finally(() => clearTimeout(late)); };
+const ondisk = async (mode, f) => { try { const d = await open(); if (!d) return null; return await new Promise((ok) => { const t = d.transaction('vrm', mode), q = f(t.objectStore('vrm')); let out = null; if (q) q.onsuccess = () => { out = q.result; }; t.oncomplete = () => ok(out); t.onerror = t.onabort = () => ok(null); }); } catch { return null; } };
 const read = async (k) => { const x = await disk('readonly', (s) => s.get(k)); if (!x?.bytes) return null; disk('readwrite', (s) => s.put({ bytes: x.bytes, at: Date.now() }, k)); return x.bytes; };
 async function write(k, bytes) {
   await disk('readwrite', (s) => s.put({ bytes, at: Date.now() }, k)); const list = []; await disk('readonly', (s) => { const q = s.openCursor(); q.onsuccess = () => { const c = q.result; if (c) { list.push([c.key, c.value.at]); c.continue(); } }; });
