@@ -4,7 +4,7 @@ import { inCut } from '../../data/cuts.js';
 // WHERE A RAILWAY LIES IN A CUTTING under the streets that bridge it (railGrade.js says where, the worker draws its floor
 // and walls): the terrain is left out there. The cuttings round you are painted from above into one texture, which the
 // terrain's shader looks up; and feet that get in there stand on the cutting's floor.
-const N = 2 ** 14, W = 1024, CELL = 1.5, SHOULDER = 1.0;
+const N = 2 ** 14, W = 1024, CELL = 1.5, SHOULDER = 1.0, UP = 0.1;
 
 export class RailCuts {
   constructor(layer) {
@@ -12,7 +12,7 @@ export class RailCuts {
     const tex = (this.tex = new THREE.DataTexture(new Uint8Array(W * W), W, W, THREE.RedFormat));
     tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
     this.U = { uRailCut: { value: tex }, uRailCutR: { value: new THREE.Vector4(0, 0, 1, 0) } }; // (the painted square's corner in the scene, its size, on)
-    this.tiles = new Map(); // tile → its cuttings' pieces [ax, az, bx, bz, ya, yb, one side, the other], in the tile's metres
+    this.tiles = new Map(); // tile → its cuttings' pieces [ax, az, bx, bz, ya, yb, one side, the other, only under the ground, and the sides at its far end], in the tile's metres
   }
   pieces(t) {
     const had = this.tiles.get(t.key); if (had && had.rd === t.data.rd && had.mesh === t.mesh) return had;
@@ -23,9 +23,12 @@ export class RailCuts {
       for (let i = 0; i + 1 < R.length; i++) {
         if (R[i] > -0.05 && R[i + 1] > -0.05) continue;
         if (H && inCut(H.C, ...H.at((P[i * 2] + P[i * 2 + 2]) / 2, (P[i * 2 + 1] + P[i * 2 + 3]) / 2))) continue; // (a highway's cut is there: roadCut.js)
-        const side = (c) => Math.max(L.gap?.[i * 2 + c] || L.hw + SHOULDER, L.gap?.[i * 2 + 2 + c] || L.hw + SHOULDER);
-        const g = (j) => this.layer.ground(t.x, t.y, P[j * 2] / S, P[j * 2 + 1] / S);
-        out.push([P[i * 2], P[i * 2 + 1], P[i * 2 + 2], P[i * 2 + 3], g(i) + R[i], g(i + 1) + R[i + 1], side(0), side(1)]);
+        // (as wide at either end as its floor is there, and no farther than where the track comes up to the street: cut at its
+        // widest all the way, the ground was gone beside a floor that narrows)
+        const side = (j, c) => L.gap?.[j * 2 + c] || L.hw + ((L.rise || R)[j] < -0.05 ? SHOULDER : 0);
+        const g = (j) => this.layer.ground(t.x, t.y, P[j * 2] / S, P[j * 2 + 1] / S), to = (u) => [P[i * 2] + (P[i * 2 + 2] - P[i * 2]) * u, P[i * 2 + 1] + (P[i * 2 + 3] - P[i * 2 + 1]) * u], mix = (p, q, u) => p + (q - p) * u;
+        const up = (UP - R[i]) / (R[i + 1] - R[i] || 1), a = R[i] > UP ? up : 0, b = R[i + 1] > UP ? up : 1, ya = g(i) + R[i], yb = g(i + 1) + R[i + 1], w = [0, 1].map((c) => [side(i, c), side(i + 1, c)]);
+        out.push([...to(a), ...to(b), mix(ya, yb, a), mix(ya, yb, b), mix(...w[0], a), mix(...w[1], a), 0, mix(...w[0], b), mix(...w[1], b)]);
       }
     }
     for (const q of this.layer.roadTunnels?.pieces(t) || []) out.push(q); // (and where a road goes down into its tunnel)
@@ -53,12 +56,12 @@ export class RailCuts {
     const D = this.tex.image.data; D.fill(0); this.any = false;
     for (const t of near) {
       const p = t.mesh.position, c = Math.cos(t.mesh.rotation.y), s = Math.sin(t.mesh.rotation.y);
-      for (const [ax, az, bx, bz,,, w0, w1, under] of this.pieces(t)) {
+      for (const [ax, az, bx, bz,,, w0, w1, under, v0 = w0, v1 = w1] of this.pieces(t)) {
         const X = (x, z) => [(p.x + x * c + z * s - x0) / CELL, (p.z - x * s + z * c - z0) / CELL], [px, pz] = X(ax, az), [qx, qz] = X(bx, bz);
-        const ex = qx - px, ez = qz - pz, l = Math.hypot(ex, ez), m = Math.max(w0, w1) / CELL + 1; if (l < 1e-3) continue;
+        const ex = qx - px, ez = qz - pz, l = Math.hypot(ex, ez), m = Math.max(w0, w1, v0, v1) / CELL + 1; if (l < 1e-3) continue;
         for (let j = Math.max(0, Math.floor(Math.min(pz, qz) - m)); j <= Math.min(W - 1, Math.ceil(Math.max(pz, qz) + m)); j++) for (let i = Math.max(0, Math.floor(Math.min(px, qx) - m)); i <= Math.min(W - 1, Math.ceil(Math.max(px, qx) + m)); i++) {
           const dx = i + 0.5 - px, dz = j + 0.5 - pz, u = (dx * ex + dz * ez) / l, v = (-dx * ez + dz * ex) / l; // (v: to its first side)
-          const e = Math.min((v > 0 ? w0 : w1) / CELL - Math.abs(v), u + 0.35, l - u + 0.35), k = Math.max(0, Math.min(under ? 80 : 255, 127 + e * 127)) | 0; // (under: the ground stays, a tunnel runs below it)
+          const f = Math.max(0, Math.min(1, u / l)), e = Math.min((v > 0 ? w0 + (v0 - w0) * f : w1 + (v1 - w1) * f) / CELL - Math.abs(v), u + 0.35, l - u + 0.35), k = Math.max(0, Math.min(under ? 80 : 255, 127 + e * 127)) | 0; // (under: the ground stays, a tunnel runs below it)
           if (k > D[j * W + i]) D[j * W + i] = k;
         }
         this.any = true;
@@ -76,10 +79,10 @@ export class RailCuts {
       const L = this.tiles.get(t.key); if (!L?.length || !t.mesh) continue;
       const p = t.mesh.position, c = Math.cos(t.mesh.rotation.y), s = Math.sin(t.mesh.rotation.y), X = (x - p.x) * c - (z - p.z) * s, Z = (x - p.x) * s + (z - p.z) * c;
       if (X < -30 || Z < -30 || X > t.S + 30 || Z > t.S + 30) continue;
-      for (const [ax, az, bx, bz, ya, yb, w0, w1, under] of L) {
+      for (const [ax, az, bx, bz, ya, yb, w0, w1, under, v0 = w0, v1 = w1] of L) {
         if (under) continue;
         const ex = bx - ax, ez = bz - az, u = Math.max(0, Math.min(1, ((X - ax) * ex + (Z - az) * ez) / (ex * ex + ez * ez || 1))), d = Math.hypot(ax + ex * u - X, az + ez * u - Z);
-        if (d < bd && d < Math.max(w0, w1) + 0.4) { bd = d; best = ya + (yb - ya) * u; }
+        if (d < bd && d < Math.max(w0 + (v0 - w0) * u, w1 + (v1 - w1) * u) + 0.4) { bd = d; best = ya + (yb - ya) * u; }
       }
     }
     return best;

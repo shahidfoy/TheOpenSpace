@@ -47,7 +47,7 @@ import { TOP, cutHalls, hall as openHall, letGo, liftFeet, moved, reached } from
 
 const TUN0 = 12.4, TUN_STEP = 6; // the rail top of a layer -1 tunnel, and each layer below (m under the street; a tube is 5.8 m high, so one line passes clear over another line's hall)
 const CROWN = 5.15; // m: a round or vaulted tunnel's crown over its rails
-const TUN_W = 2.7, TUN_H = 5.4, TUN_NEAR = 9; // a tunnel's half-width and height; tracks nearer than TUN_NEAR share one
+const TUN_W = 2.7, TUN_H = 5.4, TUN_NEAR = 9, LEVEL = 1; // a tunnel's half-width and height; tracks nearer than TUN_NEAR share one
 const COVER = 6.5; // a tunnel's rails are at least this far under the street (m)
 const BANK = 0.9; // the most a track is raised on its ballast to lie even (m)
 const SEG = 8;            // track split (m) so it follows the ground
@@ -563,8 +563,9 @@ export class Railways {
       // (level, or on one long slope: evenTrack.js)
       for (const T of TN) { yield; T.cap = T.P.map((p, i) => Math.min(T.low[i] - COVER, roads.roof(p.x, p.z, T.y[i]))); } // (under the ground, and under a road tunnel it was laid under)
       const top = (T, i) => Math.max(0, T.cap[i] - T.y[i]), held = (T, i) => want.get(T)?.[i] != null || up.has(T.P[i]);
-      const clear = yield* apart(TN, TUN_H + 0.5, 2 * TUN_W, held, (T, i) => T.cap[i]);
-      yield* evenOut(TN, (T, i) => [0.6, Math.min(0.6, top(T, i))], held, (T, i) => [14, top(T, i)], (T, i) => { const c = clear.get(T)?.[i]; return T.y[i] > T.cap[i] + 0.05 ? [Math.min(c?.[0] ?? -1e8, T.cap[i]), Math.min(c?.[1] ?? 1e8, T.cap[i])] : c; }, (T, U) => T.layer === U.layer);
+      // (twice: laid even, a line has moved, and what goes over or under it has to make way once more)
+      for (let go = 0; go < 2; go++) { const clear = yield* apart(TN, TUN_H + 0.5, 2 * TUN_W, held, (T, i) => T.cap[i]); if (go && !clear.size) break;
+        yield* evenOut(TN, (T, i) => [0.6, Math.min(0.6, top(T, i))], held, (T, i) => [14, top(T, i)], (T, i) => { const c = clear.get(T)?.[i]; return T.y[i] > T.cap[i] + 0.05 ? [Math.min(c?.[0] ?? -1e8, T.cap[i]), Math.min(c?.[1] ?? 1e8, T.cap[i])] : c; }, (T, U) => T.layer === U.layer); }
       // (and clear of the road tunnels still, now that all that is done)
       let by = false; for (const T of TN) { yield; if (T.P.length > 1 && roads.clear(T, gnd, free.get(T))) by = true; }
       if (by) tie(TN, want, mouths);
@@ -576,11 +577,11 @@ export class Railways {
       for (let c = Math.floor(w.x0 / 16); c <= Math.floor(w.x1 / 16); c++) for (let d = Math.floor(w.z0 / 16); d <= Math.floor(w.z1 / 16); d++) { const n = c * 65536 + d, l = ways.get(n); if (l) l.push(w); else ways.set(n, [w]); }
     }
     // is (x, y, z) in the way of a train (from lo over its rails to its roof)?
-    const way = (x, y, z, lo = -0.2, w = 1.45, along = null) => {
+    const way = (x, y, z, lo = -0.2, w = 1.45, along = null, hi = 4.4) => {
       for (let c = Math.floor((x - 2) / 16); c <= Math.floor((x + 2) / 16); c++) for (let d = Math.floor((z - 2) / 16); d <= Math.floor((z + 2) / 16); d++) for (const { w: [ax, az, dx, dz, h, dh] } of ways.get(c * 65536 + d) || []) {
         if (along && Math.abs(along[0] * dx + along[1] * dz) > 0.9 * Math.hypot(dx, dz)) continue; // (one that runs along a wall, not across it)
         const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-6))); // (round the outside of a bend too)
-        const v = y - h - dh * f; if (v > lo && v < 4.4 && Math.hypot(ax + dx * f - x, az + dz * f - z) < w) return true;
+        const v = y - h - dh * f; if (v > lo && v < hi && Math.hypot(ax + dx * f - x, az + dz * f - z) < w) return true;
       }
       return false;
     };
@@ -1071,7 +1072,7 @@ export class Railways {
         if (gone[i]) continue; let j = i; while (j + 1 < T.P.length && !gone[j + 1]) j++;
         for (let a = i; a < j;) { // (its bed and rails, less where they lie across the way of a train lower down)
           let b = a + 1; const over = crossed(T, a); while (b < j && crossed(T, b) === over) b++;
-          const p = T.P.slice(a, b + 1), n = N.slice(a, b + 1), y = T.y.slice(a, b + 1); if (over) tunBed.cut = tunSteel.cut = (u, v, w) => way(u, v, w, 0.5);
+          const p = T.P.slice(a, b + 1), n = N.slice(a, b + 1), y = T.y.slice(a, b + 1); if (over) tunBed.cut = tunSteel.cut = (u, v, w) => way(u, v, w, 0.5, 1.45, null, 3.75);
           ribbon(tunBed, p, n, y, -1.3, 1.3, -0.35, 1.2); rails(tunSteel, p, n, y, T.sub === 'rail' && narrow ? 1.067 : 1.435, 0);
           tunBed.cut = tunSteel.cut = null; a = b;
         }
@@ -1085,10 +1086,11 @@ export class Railways {
           if (seen.has(w) || (w.T === T && Math.abs(w.T.P[w.k].s - p.s) < 30) || Math.abs(w.w[4] - T.y[i]) > TUN_H + 3 || w.x0 > x1 || w.x1 < x0 || w.z0 > z1 || w.z1 < z0) continue; seen.add(w); (through[i] ||= []).push(w.w);
         }
       }
-      const letBy = (i) => { const W = i >= 0 && [...(through[i - 1] || []), ...(through[i] || [])], f = W && W.length ? (x, y, z) => W.some(([ax, az, dx, dz, y0, dy]) => { const l2 = dx * dx + dz * dz || 1e-6, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), h = y - y0 - dy * u; return h > -0.25 && h < 4.4 && Math.hypot(ax + dx * u - x, az + dz * u - z) < 1.95; }) : null; for (const G of fitted) G.cut = f; };
+      const letBy = (i) => { const W = i >= 0 && [...(through[i - 1] || []), ...(through[i] || [])], f = W && W.length ? (x, y, z) => W.some(([ax, az, dx, dz, y0, dy]) => { const l2 = dx * dx + dz * dz || 1e-6, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), h = y - y0 - dy * u; const p = T.P[i], q = T.P[i + 1] || p, ex = q.x - p.x, ez = q.z - p.z, own = T.y[i] + ((T.y[i + 1] ?? T.y[i]) - T.y[i]) * Math.max(-1, Math.min(2, ((x - p.x) * ex + (z - p.z) * ez) / (ex * ex + ez * ez || 1e-6))), gap = y0 + dy * u - own, over = gap > 4.2; /* (a tube right over this one: its floor is the ceiling here, and this one's roof does not stand in it) */ const top = gap < -4.1 && gap > -5.6 ? -gap - 0.5 : 4.4; /* (a tube right under it: this one keeps its floor) */ return h > (over ? -0.38 : -0.25) && h < top && Math.hypot(ax + dx * u - x, az + dz * u - z) < (over ? TUN_W : 1.95); }) : null; for (const G of fitted) G.cut = f; };
       // each point's half-width to either side, and whether that side opens onto a neighbour
       const leaf = (G, q, n) => { const [a, b, c] = q, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; if ((u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2] < 0) q = [q[3], q[2], q[1], q[0]]; G.quad(...q, n); };
       const wl = T.wl = T.P.map(() => TUN_W), wr = T.wr = T.P.map(() => TUN_W), ol = T.P.map(() => 0), or = T.P.map(() => 0);
+      const bl = T.P.map(() => Infinity), br = T.P.map(() => Infinity); // (how far out a neighbour's tube at another height leaves it room: a wall between the two)
       const hl = T.P.map(() => 0), hr = T.P.map(() => 0), hw = T.P.map(() => 0); // (how much higher the neighbour's box stands, at the midline)
       for (const O of TT) {
         if (O === T || O.bb[0] > T.bb[1] + TUN_NEAR || O.bb[1] < T.bb[0] - TUN_NEAR || O.bb[2] > T.bb[3] + TUN_NEAR || O.bb[3] < T.bb[2] - TUN_NEAR) continue;
@@ -1101,9 +1103,13 @@ export class Railways {
             const cx = a.x + dx * f, cz = a.z + dz * f, d = Math.hypot(cx - p.x, cz - p.z);
             if (!best || d < best.d) best = { d, cx, cz, y: O.y[k] + (O.y[k + 1] - O.y[k]) * f };
           }
-          if (!best || best.d > TUN_NEAR || best.d < 1 || Math.abs(best.y - T.y[i]) > 2.5) return;
+          if (!best || best.d > TUN_NEAR || best.d < 1) return; const off = Math.abs(best.y - T.y[i]); if (off > TUN_H + 0.4) return;
           const o = (best.cx - p.x) * N[i][0] + (best.cz - p.z) * N[i][1];
           if (Math.abs(o) < best.d * 0.8) return; // (ahead or behind, not beside: a junction)
+          if (off > LEVEL && !(off < 2.5 && inHall(best.cx, best.cz, best.y))) { // (not one floor with it: each its own tube, and where they'd run into each other one wall between them)
+            const w = Math.abs(o) / 2 - 0.05; if (w > 1.5 && w < TUN_W) { if (o > 0) bl[i] = Math.min(bl[i], w); else br[i] = Math.min(br[i], w); }
+            return;
+          }
           if (inHall(best.cx, best.cz, best.y)) { // (the neighbour's in a hall there, not a tube beside this one: wall it, to its height)
             // (and the wall stands at the midline, as if shared: this side's roof reaches out to it over the hall)
             if (o > 0 && !ol[i] && (!(hw[i] & 1) || o / 2 < wl[i])) { hl[i] = best.y - T.y[i]; wl[i] = Math.max(TUN_W, o / 2); hw[i] |= 1; }
@@ -1114,6 +1120,7 @@ export class Railways {
           if (o < 0 && (!or[i] || -o / 2 < wr[i])) { wr[i] = -o / 2; or[i] = 1; hr[i] = best.y - T.y[i]; }
         });
       }
+      T.P.forEach((p, i) => { if (bl[i] < wl[i]) { wl[i] = bl[i]; ol[i] = hl[i] = 0; } if (br[i] < wr[i]) { wr[i] = br[i]; or[i] = hr[i] = 0; } });
       const lerpP = (i, f) => { const a = T.P[i], b = T.P[i + 1]; return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, s: a.s + (b.s - a.s) * f }; };
       const lerp = (A, i, f) => A[i] + (A[i + 1] - A[i]) * f;
       const inside = T.P.map((q, i) => inHall(q.x, q.z, T.y[i]));
@@ -1198,7 +1205,7 @@ export class Railways {
       }
       // WHAT A TUBE IS FITTED WITH: rings of concrete ribs, a ledge to walk along on the side with the lamps, cables on
       // their brackets and a water main along the walls, a yellow distance plate now and then
-      const fine = !['mobile', 'low'].includes(this.view.app?.quality), lit = (i) => (!ol[i] ? 1 : !or[i] ? -1 : 0);
+      const fine = !['mobile', 'low'].includes(this.view.app?.quality), lit = (i) => (!ol[i] && wl[i] > 2.2 ? 1 : !or[i] && wr[i] > 2.2 ? -1 : 0); // (no ledge where there is only just room for the train)
       for (let i = 0; i + 1 < T.P.length; i++) {
         if (gone[i] || gone[i + 1] || inside[i] || inside[i + 1]) continue;
         if ((i & 63) === 63) yield;
@@ -1230,7 +1237,7 @@ export class Railways {
         if (gone[i] || inside[i] || inside[i - 1] || inside[i + 1]) continue;
         letBy(i);
         const q = T.P[i], n = N[i], y = T.y[i], turn = Math.atan2(n[0], n[1]) + Math.PI / 2, L = wl[i], R = wr[i];
-        for (const sg of [1, -1]) { if ((sg > 0 ? ol : or)[i]) continue; const w = (sg > 0 ? L : R) - 0.05, walk = lit(i) === sg; tunWalk.box(q.x + n[0] * sg * w, y + (walk ? 0.7 : -0.4), q.z + n[1] * sg * w, 0.34, TUN_H + (walk ? -0.7 : 0.4), 0.14, Math.atan2(n[0], n[1]));
+        for (const sg of [1, -1]) { if ((sg > 0 ? ol : or)[i]) continue; const w = (sg > 0 ? L : R) - 0.05, walk = lit(i) === sg; if (w < 1.8) continue; tunWalk.box(q.x + n[0] * sg * w, y + (walk ? 0.7 : -0.4), q.z + n[1] * sg * w, 0.34, TUN_H + (walk ? -0.7 : 0.4), 0.14, Math.atan2(n[0], n[1]));
           if (walk && Math.round(q.s / 6) % 8 === 0) tunMark.box(q.x + n[0] * sg * (w - 0.1), y + 1.95, q.z + n[1] * sg * (w - 0.1), 0.42, 0.3, 0.03, Math.atan2(n[0], n[1])); }
         const m = (L - R) / 2; if (!curved) (style === 'steel' ? tunSteelwork : tunWalk).box(q.x + n[0] * m, y + TUN_H - (style === 'steel' ? 0.3 : 0.16), q.z + n[1] * m, L + R, style === 'steel' ? 0.3 : 0.16, 0.34, turn);
       }
