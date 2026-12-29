@@ -19,7 +19,8 @@ All notable changes to this project are documented here. The format follows
 - A plain base layer: a sports top and fitted shorts, for men and women, as a clean start for dressing a downloaded character in another program.
 - Skirts can be worn with tights or with bare legs: choose under Legs on the Bottoms tab. There are always short shorts under a skirt.
 - Robot arms and legs go with any clothes, and the clothes go over them: a metal hand comes out of a hoodie's sleeve, and shorts, trousers and boots go over a robot leg.
-- The drone is alive: it flies round you, changes shoulders, comes to look you in the face, turns somersaults, smiles, blinks and naps, and keeps up when you run.
+- Twelve drones to choose from, on a tab of their own in the character creator: winged eye, kitten, quadcopter, ghost, flying saucer, bat eye, pumpkin rocket, witch ghost, egg, orbiter, hopper and little copter. Each has two colours and a light to change. A drone goes with any clothes; it used to be ruled out by hoodies, coats, thick tops and swimwear.
+- The drone is alive: it flies round you, changes shoulders, comes to look you in the face, turns somersaults, smiles, blinks and naps, and keeps up when you run. Its flame grows and its rotors speed up the faster it flies, and its eyes glance about.
 
 ### Changed
 

@@ -13,8 +13,9 @@ import './creator.css';
 const DIR = '/characters/creator/tiles/', DRAFT = 'openspace_draft', BACK = 'openspace_creator_back', slug = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const NAMES = ['Riku', 'Mei', 'Kai', 'Noa', 'Ren', 'Yuki', 'Sora', 'Aki', 'Jun', 'Nao', 'Haru', 'Rei', 'Zed', 'Ivy', 'Dex', 'Nova'];
 const INKS = ['#17171f', '#4a4a5c', '#9aa0b0', '#f0f0f4', '#c8301e', '#e2872a', '#e2b552', '#c8ff3a', '#0f6a58', '#2ab0a8', '#3a8ae0', '#26356a', '#5a3cc8', '#e0307a', '#ff9cbc', '#6a4630'];
-const TABS = [['looks', 'Looks'], ['body', 'Body'], ['eyes', 'Eyes'], ['hair', 'Hair'], ['top', 'Top'], ['bottom', 'Bottom'], ['coat', 'Coat'], ['shoes', 'Shoes'], ['gear', 'Accessories']];
-const VIEW = { eyes: 'head', hair: 'head', shoes: 'feet' }, GEAR_VIEW = { head: 'head', face: 'head', eyewear: 'head', neck: 'head' };
+const TABS = [['looks', 'Looks'], ['body', 'Body'], ['eyes', 'Eyes'], ['hair', 'Hair'], ['top', 'Top'], ['bottom', 'Bottom'], ['coat', 'Coat'], ['shoes', 'Shoes'], ['gear', 'Accessories'], ['drone', 'Drones']];
+const WORN = PLACES.filter((p) => p !== 'drone'); // (a drone is not worn: it has a tab to itself)
+const VIEW = { drone: 'near', eyes: 'head', hair: 'head', shoes: 'feet' }, GEAR_VIEW = { head: 'head', face: 'head', eyewear: 'head', neck: 'head' };
 const copy = (r) => JSON.parse(JSON.stringify(r)), esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* (not kept, then) */ } return null; };
 const any = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -154,9 +155,13 @@ export class Creator {
   p_bottom(r) { return `${this.dyes('bottom', ['col', 'alt'])}${stockinged(BOTTOMS[r.bottom]) ? `<h3>Legs</h3>${this.picks('bare', [['0', 'Tights'], ['1', 'Bare legs']], r.bare ? '1' : '0')}` : ''}<h3>Trousers, shorts and skirts</h3>${this.clothes('bottom', BOTTOMS)}`; }
   p_coat(r) { return `${r.coat ? this.dyes('coat', ['col', 'alt']) : ''}<h3>Coats and jackets</h3>${this.clothes('coat', COATS, true)}`; }
   p_shoes(r) { return `${r.shoes === 'Barefoot' ? '' : this.dyes('shoes', ['col', 'alt'])}<h3>Shoes</h3>${this.pics('shoes', SHOES.map((n) => [n, n]), r.shoes)}`; }
+  p_drone(r) {
+    const [, list] = GEAR.drone, on = list.find((x) => x.n === r.gear.drone);
+    return `<p class="chc-note">A drone flies beside you, so it goes with any clothes.</p><h3>Drones</h3><div class="chc-tiles">${this.tile('', 'None', !on, 'data-a="gear" data-p="drone" data-n="0"')}${list.map((x) => this.tile(`${DIR}gear-${x.n}.webp`, x.name, x === on, `data-a="gear" data-p="drone" data-n="${x.n}"`)).join('')}</div>${on ? this.dyes('drone', on.dye) : ''}`;
+  }
   p_gear(r) {
     const p = this.place, [name, list] = GEAR[p], on = list.find((x) => x.n === r.gear[p]);
     const no = (n) => { const q = copy(r); q.gear[p] = n; const said = settle(q, p); return q.gear[p] ? '' : said[said.length - 1] || 'Does not go with the rest'; };
-    return `<div class="chc-places">${PLACES.map((k) => `<button data-a="place" data-p="${k}" aria-pressed="${k === p}">${GEAR[k][0]}${r.gear[k] ? '<i></i>' : ''}</button>`).join('')}</div>${on ? this.dyes(p, on.dye) : ''}<h3>${name}</h3><div class="chc-tiles">${this.tile('', 'None', !on, `data-a="gear" data-p="${p}" data-n="0"`)}${list.map((x) => this.tile(`${DIR}gear-${x.n}.webp`, x.name, x === on, `data-a="gear" data-p="${p}" data-n="${x.n}"`, no(x.n))).join('')}</div>`;
+    return `<div class="chc-places">${WORN.map((k) => `<button data-a="place" data-p="${k}" aria-pressed="${k === p}">${GEAR[k][0]}${r.gear[k] ? '<i></i>' : ''}</button>`).join('')}</div>${on ? this.dyes(p, on.dye) : ''}<h3>${name}</h3><div class="chc-tiles">${this.tile('', 'None', !on, `data-a="gear" data-p="${p}" data-n="0"`)}${list.map((x) => this.tile(`${DIR}gear-${x.n}.webp`, x.name, x === on, `data-a="gear" data-p="${p}" data-n="${x.n}"`, no(x.n))).join('')}</div>`;
   }
 }

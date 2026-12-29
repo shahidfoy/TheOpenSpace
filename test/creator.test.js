@@ -53,6 +53,12 @@ test('a crew member brings their own character along, and nothing else', () => {
   assert.equal(seat({ char: 'my-abc123', made: 'OS1.<script>' }).made, ''); assert.equal(seat({ char: 'emo', made: code }).made, '');
 });
 
+test('a drone goes with any clothes, and the drone of an older character comes along', () => {
+  const all = GEAR.drone[1].map((x) => x.n); let i = 0; assert.equal(all.length, 12);
+  for (const male of [true, false]) for (const top in TOPS) for (const bottom in BOTTOMS) for (const coat of [null, ...Object.keys(COATS)]) { if (clash({ top, bottom, coat, male })) continue; const n = all[i++ % all.length], r = clean({ male, top, bottom, coat, gear: { drone: n } }); assert.equal(r.gear.drone, n, `${top}, ${bottom}, ${coat}`); assert.deepEqual([r.top, r.bottom, r.coat], [top, bottom, coat]); }
+  const old = clean({ top: 'T-shirt with print', gear: { back: 68 }, dye: { back: { col: '#ff0000', glow: '#00ff00' } } }); assert.deepEqual(old.gear, { drone: 68 }); assert.deepEqual(old.dye, { drone: { col: '#ff0000', glow: '#00ff00' } });
+  assert.deepEqual(clean({ gear: { back: 32, drone: 96 } }).gear, { back: 32, drone: 96 });
+});
 test('robot arms and legs go with any clothes', () => {
   for (const male of [true, false]) for (const top in TOPS) for (const bottom in BOTTOMS) for (const coat of [null, 'Puffer jacket', 'Long coat']) {
     if (clash({ top, bottom, coat, male })) continue; const r = clean({ male, top, bottom, coat, gear: { arms: 70, legs: 84 } });

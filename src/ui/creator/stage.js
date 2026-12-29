@@ -7,7 +7,7 @@ import { defOf } from '../../creator/mine.js';
 import { small } from '../../creator/forge.js';
 import { letGo } from '../../creator/letGo.js';
 
-const VIEWS = { full: [2.25, .84], head: [.62, 1.46], feet: [1.0, .34] }; // (metres seen from top to bottom, and the height looked at, of somebody whose head turns at HEAD)
+const VIEWS = { full: [2.25, .84], head: [.62, 1.46], feet: [1.0, .34], near: [1.15, 1.26] }; // (metres seen from top to bottom, and the height looked at, of somebody whose head turns at HEAD)
 const HEAD = 1.4, RUN = 5, _p = new THREE.Vector3();
 export class Stage {
   constructor(el, { busy, failed }) {

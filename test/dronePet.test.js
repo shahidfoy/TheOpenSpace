@@ -23,3 +23,8 @@ test('busy, it does no tricks, and it is steady at any frame rate', () => {
   assert.equal(fly(0.4, 60, { calm: true }).seen.size, 0);
   for (const fps of [20, 144]) { const r = fly(0.3, 60, {}, fps); assert.ok(r.near > 0.2 && r.far < 0.75 && Number.isFinite(r.m.roll + r.m.face[0])); }
 });
+
+test('its motor works harder on a run and rests in a nap, and its glances stay small', () => {
+  const still = fly(0.3, 3, { calm: true }).m, runs = fly(0.3, 3, { speed: 6, calm: true }).m; assert.ok(runs.fast > .9 && still.fast < .3, `${still.fast} ${runs.fast}`);
+  const m = new DroneMind(HOME, HEAD, .6); m.begin('nap'); let low = 1, wide = 0; for (let i = 0; i < 3600; i++) { m.step(1 / 60); low = Math.min(low, m.fast); wide = Math.max(wide, Math.abs(m.glance[0]), Math.abs(m.glance[1])); assert.ok(m.spin >= 0 && m.spin < 6.3); } assert.ok(low < 0 && 1 + .75 * low - .17 > .4, `${low}`); assert.ok(wide > 0 && wide < .002, `${wide}`);
+});
