@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { VrmChar } from '../../render/chars/vrmChar.js';
 import { defOf } from '../../creator/mine.js';
 import { small } from '../../creator/forge.js';
+import { letGo } from '../../creator/letGo.js';
 
 const VIEWS = { full: [2.25, .84], head: [.62, 1.46], feet: [1.0, .34] }; // (metres seen from top to bottom, and the height looked at, of somebody whose head turns at HEAD)
 const HEAD = 1.4, RUN = 5, _p = new THREE.Vector3();
@@ -27,7 +28,7 @@ export class Stage {
   // show this recipe. Asked again before it is there, only the last one is made. → when what is asked for is what stands there
   show(recipe) {
     this.want = recipe; return (this.work ||= (async () => {
-      try { while (this.want && !this.gone) { const r = this.want; this.want = null; const def = defOf(r), k = def.outfits[0].id; if (this.now !== k) { this.busy(true); await this.swap(def); this.now = k; } this.shape(r); } } catch (e) { console.error('the character could not be made', e); this.failed(e); } finally { this.work = null; this.busy(false); }
+      try { while (this.want && !this.gone) { const r = this.want; this.want = null; try { const def = defOf(r), k = def.outfits[0].id; if (this.now !== k) { this.busy(true); await this.swap(def); this.now = k; } this.shape(r); } catch (e) { console.error('the character could not be made', e); if (!this.want && !this.gone) this.failed(e); } } } finally { this.work = null; this.busy(false); } // (one that cannot be made does not keep the next one waiting)
     })());
   }
   shape(r) { this.ch?.applyLook({ height: r.height, build: r.build }); if (this.ch) { this.ch.root.updateWorldMatrix(true, true); this.k = this.ch.vrm.humanoid.getRawBoneNode('head').getWorldPosition(_p).y / HEAD; } }
@@ -35,8 +36,9 @@ export class Stage {
     const c = await VrmChar.load(def, null, null, ['idle', 'run', 'sprint']); if (this.gone) return c.dispose(); c.root.traverse((m) => { m.frustumCulled = false; }); const old = this.ch;
     c.root.visible = false; this.scene.add(c.root); c.applyLook({}); if (this.r.extensions.has('KHR_parallel_shader_compile')) { c.root.visible = true; const p = this.r.compileAsync(c.root, this.cam, this.scene); c.root.visible = false; await Promise.race([p, new Promise((ok) => setTimeout(ok, 2500))]); if (this.gone) return c.dispose(); }
     if (old) { c.root.position.copy(old.root.position); } const clip = this.moving ? 'run' : 'idle'; c.play(clip, { fade: 0, time: old?.currentName === clip ? old.current?.time || 0 : 0 }); for (let i = 0; i < 20; i++) c.update(1 / 60); // (its hair and clothes have come to rest before it is seen)
-    c.root.visible = true; this.ch = c; old?.dispose();
+    c.root.visible = true; this.ch = c; if (old) this.free(old);
   }
+  free(c) { letGo(c.vrm.scene); c.dispose(); }
   move(on) { this.moving = on; this.ch?.play(on ? 'run' : 'idle', { fade: .25 }); }
   frame(dt) {
     if (this.gone) return; const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; if (w !== this.w || h !== this.hh) { this.w = w; this.hh = h; this.r.setSize(w, h, false); }
@@ -53,5 +55,5 @@ export class Stage {
     this.r.setPixelRatio(1); this.r.setSize(size, size, false); this.shade.visible = false; this.aim(1, .62 * k, 1.44 * k, .3); this.r.render(this.scene, this.cam); const o = document.createElement('canvas'); o.width = o.height = size; const q = o.getContext('2d'), g = q.createLinearGradient(0, 0, 0, size); g.addColorStop(0, '#dfe3ec'); g.addColorStop(1, '#b9c0cf'); q.fillStyle = g; q.fillRect(0, 0, size, size); q.drawImage(this.r.domElement, 0, 0);
     this.r.setPixelRatio(pr); this.w = 0; this.shade.visible = shade; if (this.moving) c.play('run', { fade: 0 }); return o.toDataURL('image/webp', .86);
   }
-  dispose() { this.gone = true; this.ch?.dispose(); this.ch = null; this.shade.geometry.dispose(); this.shade.material.map.dispose(); this.shade.material.dispose(); this.r.dispose(); this.r.forceContextLoss(); this.r.domElement.remove(); }
+  dispose() { this.gone = true; if (this.ch) this.free(this.ch); this.ch = null; this.shade.geometry.dispose(); this.shade.material.map.dispose(); this.shade.material.dispose(); this.r.dispose(); this.r.forceContextLoss(); this.r.domElement.remove(); }
 }
