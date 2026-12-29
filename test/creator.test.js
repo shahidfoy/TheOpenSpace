@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { clean, clash, draw, fromCode, gearClash, keyOf, settle, toCode, limbWay } from '../src/creator/recipe.js';
 import { asked, fromPaste, linkTo, linkToCreator } from '../src/creator/link.js';
-import { BOTTOMS, COATS, GEAR, HAIRS, PLACES, SHOES, TOPS, gearOf } from '../src/creator/catalog.js';
+import { BOTTOMS, COATS, GEAR, HAIRS, ORDER, PLACES, SHOES, TOPS, gearOf } from '../src/creator/catalog.js';
 import { LOOKS } from '../src/creator/looks.js';
 import { defOf, isMade } from '../src/creator/mine.js';
 import { Crew } from '../src/net/session.js';
@@ -75,4 +75,8 @@ test('a link opens the creator, or a character in it, and gives back just what w
 test('a skirt may be worn without tights, and only a skirt keeps that choice', () => {
   const r = clean({ top: 'Vest', bottom: 'Pleated skirt', bare: true }); assert.equal(r.bare, true); assert.equal(fromCode(toCode(r)).bare, true); assert.notEqual(keyOf(r), keyOf(clean({ ...r, bare: false })));
   for (const bottom of ['Leggings', 'Shorts', 'Wrap skirt']) assert.equal(clean({ ...r, bottom }).bare, undefined); assert.equal(clean({ ...r, bare: 'yes' }).bare, undefined);
+});
+
+test('every choice has its place in the order on the screen, once', () => {
+  for (const [k, all] of [['top', Object.keys(TOPS)], ['bottom', Object.keys(BOTTOMS)], ['hair', Object.keys(HAIRS)], ['drone', GEAR.drone[1].map((x) => x.n)]]) assert.deepEqual([...ORDER[k]].sort(), [...all].sort(), k);
 });

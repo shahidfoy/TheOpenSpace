@@ -1,7 +1,7 @@
 // THE CHARACTER CREATOR: the figure on one side (stage.js), everything there is to choose on the other (creator/catalog.js), and
 // each choice shown on them as soon as it is built. What cannot be worn with the newest choice is swapped or taken off, and said
 // (creator/recipe.js settle). Saved ones are in the wardrobe and are who you play as (creator/mine.js).
-import { TOPS, BOTTOMS, COATS, SHOES, HAIRS, MENS, HUES, IRIS, SKINS, GEAR, PLACES, DYE_NAMES } from '../../creator/catalog.js';
+import { TOPS, BOTTOMS, COATS, SHOES, HAIRS, MENS, HUES, IRIS, SKINS, GEAR, PLACES, DYE_NAMES, inOrder } from '../../creator/catalog.js';
 import { clean, draw, settle, keyOf, tucks, stockinged, CUPS } from '../../creator/recipe.js';
 import { LOOKS } from '../../creator/looks.js';
 import { linkTo, linkToCreator, fromPaste } from '../../creator/link.js';
@@ -147,17 +147,17 @@ export class Creator {
   }
   p_eyes(r) { const l = IRIS.map((x) => x[1]); return this.inks('eyes', 'Eyes', l, r.eyes, '') + this.inks('eyeR', 'The other eye', l, r.eyeR, 'The same'); }
   p_hair(r) {
-    const h = typeof r.hue === 'string' ? HUES[r.hue] : r.hue, all = Object.keys(HAIRS), l = r.male ? [...MENS, ...all.filter((x) => !MENS.includes(x))] : [...all.filter((x) => !MENS.includes(x)), ...MENS];
+    const h = typeof r.hue === 'string' ? HUES[r.hue] : r.hue, all = inOrder('hair', Object.keys(HAIRS)), men = inOrder('hair', MENS), l = r.male ? [...men, ...all.filter((x) => !MENS.includes(x))] : [...all.filter((x) => !MENS.includes(x)), ...men];
     return `<h3>Colour</h3><div class="chc-inks">${Object.entries(HUES).map(([k, c]) => `<button data-a="ink" data-k="hue" data-c="${k}" style="--c:linear-gradient(160deg,${c.root},${c.mid} 45%,${c.tip})" aria-label="${k}" aria-pressed="${r.hue === k}"></button>`).join('')}<label class="chc-any on" style="--c:${h.mid}" title="Any colour">Hair<input type="color" data-any="hue.mid" value="${h.mid}"></label><label class="chc-any on" style="--c:${h.tip}" title="Any colour">Tips<input type="color" data-any="hue.tip" value="${h.tip}"></label></div><h3>Style</h3>${this.pics('hair', l.map((k) => [k, HAIRS[k]]), r.hair)}`;
   }
-  clothes(k, all, none) { const w = this.r.male ? 'M' : 'F', l = Object.keys(all).filter((n) => all[n].who.includes(w)).map((n) => [n, n]); return this.pics(k, none ? [['', 'None'], ...l] : l, this.r[k]); }
+  clothes(k, all, none) { const w = this.r.male ? 'M' : 'F', l = inOrder(k, Object.keys(all)).filter((n) => all[n].who.includes(w)).map((n) => [n, n]); return this.pics(k, none ? [['', 'None'], ...l] : l, this.r[k]); }
   p_top(r) { const T = TOPS[r.top], B = BOTTOMS[r.bottom], inn = tucks(T, B, r.out ?? undefined); return `${T.none ? '' : this.dyes('top', ['col', 'alt'])}${T.cut === 'shirt' ? `<h3>Worn</h3>${this.picks('out', [['0', 'Tucked in'], ['1', 'Out']], inn ? '0' : '1')}` : ''}<h3>Tops</h3>${this.clothes('top', TOPS)}`; }
   p_bottom(r) { return `${this.dyes('bottom', ['col', 'alt'])}${stockinged(BOTTOMS[r.bottom]) ? `<h3>Legs</h3>${this.picks('bare', [['0', 'Tights'], ['1', 'Bare legs']], r.bare ? '1' : '0')}` : ''}<h3>Trousers, shorts and skirts</h3>${this.clothes('bottom', BOTTOMS)}`; }
   p_coat(r) { return `${r.coat ? this.dyes('coat', ['col', 'alt']) : ''}<h3>Coats and jackets</h3>${this.clothes('coat', COATS, true)}`; }
   p_shoes(r) { return `${r.shoes === 'Barefoot' ? '' : this.dyes('shoes', ['col', 'alt'])}<h3>Shoes</h3>${this.pics('shoes', SHOES.map((n) => [n, n]), r.shoes)}`; }
   p_drone(r) {
     const [, list] = GEAR.drone, on = list.find((x) => x.n === r.gear.drone);
-    return `<p class="chc-note">A drone flies beside you, so it goes with any clothes.</p><h3>Drones</h3><div class="chc-tiles">${this.tile('', 'None', !on, 'data-a="gear" data-p="drone" data-n="0"')}${list.map((x) => this.tile(`${DIR}gear-${x.n}.webp`, x.name, x === on, `data-a="gear" data-p="drone" data-n="${x.n}"`)).join('')}</div>${on ? this.dyes('drone', on.dye) : ''}`;
+    return `<p class="chc-note">A drone flies beside you, so it goes with any clothes.</p><h3>Drones</h3><div class="chc-tiles">${this.tile('', 'None', !on, 'data-a="gear" data-p="drone" data-n="0"')}${inOrder('drone', list, (x) => x.n).map((x) => this.tile(`${DIR}gear-${x.n}.webp`, x.name, x === on, `data-a="gear" data-p="drone" data-n="${x.n}"`)).join('')}</div>${on ? this.dyes('drone', on.dye) : ''}`;
   }
   p_gear(r) {
     const p = this.place, [name, list] = GEAR[p], on = list.find((x) => x.n === r.gear[p]);

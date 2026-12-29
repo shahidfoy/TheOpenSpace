@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 - Chest and hips move a little more naturally when you run, jump and stop.
 - Hands hang clear of the hips, trousers and pouches when a made character stands still.
 - Hips and Butt on the Body tab are now one choice, Hips.
+- Clothes, hair, drones and accessories are sorted in the character creator, with like items side by side: all the hoodies together, all the skirts together, and so on.
 - Shorts, leggings and trousers have a better shape at the back: one clean seam, both sides alike, and soft, even shading.
 
 ### Fixed
