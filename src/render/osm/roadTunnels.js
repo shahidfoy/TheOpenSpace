@@ -222,7 +222,7 @@ export class RoadTunnels {
     for (const [set, inner] of [[out, false], [deep, true]]) {
       for (const [bin, mat] of [[set.B, L.landmarks.plain]]) if (bin.p.length) { const m = new THREE.Mesh(bin.geometry(), mat); m.castShadow = bin === set.B; m.receiveShadow = true; m.name = 'road-tunnel'; gpuOnly(m.geometry); g.add(m); if (inner) T.inner.push(m); }
       // (each road's by itself: drawn only from near it, see update)
-      for (const P of set.P) if (P.walls.length || P.mouths.length) { yield; const G = new Passages(P, L.plateau.mats, L.view.app?.quality, place(t.data.region)); for (const m of [...G.group.children]) { gpuOnly(m.geometry); m.visible = false; g.add(m); T.lining.push([m, inner]); } }
+      for (const P of set.P) if (P.walls.length || P.mouths.length) { yield; const G = new Passages(P, L.plateau.mats, L.view.app?.quality, place(t.data.region), true); yield* G.steps(P, L.plateau.mats); for (const m of [...G.group.children]) { gpuOnly(m.geometry); m.visible = false; g.add(m); T.lining.push([m, inner]); } }
       const geo = set.R.geometry(); if (geo) { const m = new THREE.Mesh(geo, L.roadMat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'road-tunnel-road'; gpuOnly(geo); g.add(m); if (inner) T.inner.push(m); }
     }
     for (const m of T.inner) m.visible = false;

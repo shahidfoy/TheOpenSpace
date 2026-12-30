@@ -38,9 +38,11 @@ function spans(lines) {
 }
 
 // lines: the tile's roads and railways as they were settled; ground(u, v) → a geometry for landmarks.plain, or null
-export function railBridges(lines, ground, S) {
+// (this and the two below are made in steps, a bridge at a time)
+export function* railBridges(lines, ground, S) {
   const B = new Bin();
   for (const { L, a, b, roads } of spans(lines)) {
+    yield;
     const P = L.pts, m = P.length / 2, run = [0]; for (let i = 1; i < m; i++) run.push(run[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]));
     const at = (s) => { // [x, z, height, along x, along z, the nearest point]
       let i = 1; while (i < m - 1 && run[i] < s) i++;
@@ -84,10 +86,11 @@ export function railBridges(lines, ground, S) {
 // A STREET'S BRIDGE IN TOWN (osmWorker.js made its deck and pavements): a low railing along its outer edges, and along the
 // kerb of a wide pavement a row of stone bollards with chains, as on the bridges by Harajuku station. guards: what stops you
 // at the railing, [x, z, y, x, z, y]
-export function streetBridges(lines, ground, S, t, guards) {
+export function* streetBridges(lines, ground, S, t, guards) {
   const B = new Bin(), K = { post: [0.2, 0.22, 0.22], bar: [0.27, 0.3, 0.3], stone: [0.5, 0.49, 0.46], chain: [0.12, 0.12, 0.125] };
   for (const L of lines) {
     if (!L.street || !L.bridge) continue;
+    yield;
     const P = L.pts, m = P.length / 2, run = [0]; for (let i = 1; i < m; i++) run.push(run[i - 1] + Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]));
     const d = run[m - 1], at = (s) => { let i = 1; while (i < m - 1 && run[i] < s) i++; const l = Math.max(1e-3, run[i] - run[i - 1]), u = Math.max(0, Math.min(1, (s - run[i - 1]) / l)), R = L.riseY, x = P[i * 2 - 2] + (P[i * 2] - P[i * 2 - 2]) * u, z = P[i * 2 - 1] + (P[i * 2 + 1] - P[i * 2 - 1]) * u; return { x, z, y: ground(x / S, z / S) + 0.12 + (R ? R[i - 1] + (R[i] - R[i - 1]) * u : 0), dx: (P[i * 2] - P[i * 2 - 2]) / l, dz: (P[i * 2 + 1] - P[i * 2 - 1]) / l, i: u < 0.5 ? i - 1 : i }; };
     L.street.forEach(({ open, w }, k) => {
@@ -118,13 +121,15 @@ export function railRun(B, K, a, ya, b, yb, h, step = 0.13) {
 
 // A LEVEL CROSSING, where a street really crosses the tracks: on either side of them a striped post with its crossed boards,
 // two lamps and the barrier's arm, up
-export function levelCrossings(lines, ground, S, t) {
+export function* levelCrossings(lines, ground, S, t) {
   const found = []; if (t) t.xings = found; // (for levelCrossing.js: { x, z, y, r, posts: [{ x, z, y, nx, nz, tx, tz, arm }] })
   const B = new Bin(), K = { yellow: [0.66, 0.46, 0.03], black: [0.03, 0.03, 0.035], red: [0.42, 0.03, 0.03], box: [0.2, 0.2, 0.2], white: [0.6, 0.59, 0.56] };
   const rails = lines.filter((L) => L.own && !L.bridge && !L.paved), flat = (L, i, u) => !L.riseY || Math.abs(L.riseY[i / 2] + (L.riseY[i / 2 + 1] - L.riseY[i / 2]) * u) < 0.7;
   if (!rails.length) return null;
   const boxes = rails.map((R) => boxOf(R.pts));
+  let work = 0;
   for (const L of lines) {
+    if ((++work & 31) === 0) yield;
     if (L.bridge || !/^(primary|secondary|tertiary|minor)$/.test(L.cls)) continue;
     const P = L.pts, X = []; let d = 0;
     for (let i = 0; i + 3 < P.length; i += 2) {

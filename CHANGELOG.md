@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-12-30
+
+### Fixed
+
+- Big cities such as Shibuya are fast again. Recent versions built the stations and railways of the whole city, up to 5 km away, while you played. They are now built only near you, and further ahead the faster you go or when you ride a train. Shibuya loads in about 35 to 40 seconds instead of 60 to 80, and uses about half the memory. Shinjuku by motorbike opens in about 40 seconds instead of 80.
+- Far fewer stutters while a city fills in: long pieces of building work are now spread over many frames.
+- The blocks round you are built once when you land instead of up to seven times, and before those further away.
+- The tracks, platforms and trains near you stay in place while their block is updated.
+- Memory for station halls and walls is freed once they are drawn.
+
 ## [0.57.0] - 2026-12-30
 
 ### Added
@@ -1705,7 +1715,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.1...HEAD
+[0.57.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.1...v0.57.0
 [0.56.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.0...v0.56.1
 [0.56.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.1...v0.56.0

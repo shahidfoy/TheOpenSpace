@@ -13,8 +13,10 @@ const freeing = function () { const j = jobs.get(this.array); if (j && !j.done) 
 export const freeArray = freeing;
 // The same for one that may be there already: `noted` as its onUpload remembers that it went, and `letGo` later frees it at
 // once, or as it goes. (Marked as changed only to hear of it, all of it was sent a second time: 40 MB a tile)
-export const noted = function () { this.sent = true; };
-export const letGo = (a) => { if (a.sent) freeing.call(a); else a.onUpload(freeing); };
+// (one changed since it went is let go only once that has gone too: freed before, three found nothing to send, and not one
+// frame was drawn any more)
+export const noted = function () { this.sent = true; this.sentAt = this.version; };
+export const letGo = (a) => { if (a.sent && a.sentAt === a.version) freeing.call(a); else a.onUpload(freeing); };
 
 export function uploads(renderer) {
   const gl = renderer.getContext(), data = gl.bufferData.bind(gl), sub = gl.bufferSubData.bind(gl), bind = gl.bindBuffer.bind(gl), drop = gl.deleteBuffer.bind(gl);
@@ -90,12 +92,16 @@ export function uploads(renderer) {
   let tries = 0;
   // is the card up with what it was given? (Something from across the city is nearly always still on its way)
   U.calm = () => !U.busy && U.late < 150;
+  // (several small ones in a frame: one at a time, the thousands of a big city's stations took minutes)
   U.idle = () => {
-    if (U.wait || U.queue.length || !stage?.ready) return;
+    const t0 = performance.now();
+    for (let n = 0; n < 8 && !U.wait && !U.queue.length && stage?.ready && performance.now() - t0 < 1.2; n++) if (!sendOne()) return;
+  };
+  const sendOne = () => {
     let g = null;
     while (unseen.length && !g) { if (holds(unseen[0]) && tries < 200) g = unseen[0]; else { unseen.shift(); tries = 0; } }
     tries++; // (what cannot go is left be)
-    if (!g) return;
+    if (!g) return false;
     const was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
     const { start, count } = g.drawRange;
     stage.mesh.geometry = g; g.setDrawRange(0, 0);
@@ -105,6 +111,7 @@ export function uploads(renderer) {
     renderer.setRenderTarget(was);
     renderer.shadowMap.autoUpdate = auto;
     stage.mesh.geometry = NONE; g.setDrawRange(start, count);
+    return true;
   };
   const late = (a) => { const j = a && (a.late || (a.array && jobs.get(a.array))); if (!j) return false; if (j.done) { a.late = null; return false; } return true; };
   // is all of a shape there?

@@ -23,6 +23,7 @@ import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
 import { letGo, noted } from '../uploads.js';
+import { railReach, roofsOf } from './tileKeep.js';
 import { wetAt } from './waterMask.js';
 import { gpuOnly, gpuOnlyAll, lean, packedNormals } from '../lean.js';
 import { Railways } from './railways.js';
@@ -418,9 +419,9 @@ export class OsmLayer {
     // off the slope like a wall
     const own = new Map(), at = (v) => Math.round(pos[v * 3] * 50) * 262144 + Math.round(pos[v * 3 + 2] * 50);
     const W = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.75, 0.25, 0], [0.25, 0.75, 0], [0, 0.75, 0.25], [0, 0.25, 0.75], [0.75, 0, 0.25], [0.25, 0, 0.75]];
-    let raised = 0;
+    let raised = 0, work = 0, t0 = performance.now();
     for (let f = 0; f + 2 < idx.length; f += 3) {
-      if ((f & 8191) === 8190) yield;
+      if ((++work & 63) === 0 && performance.now() - t0 > 2.5) { yield; t0 = performance.now(); } // (by the clock: where the ground is steep, or new, a street takes fifty times as long as one on the flat)
       const a = idx[f], b = idx[f + 1], c = idx[f + 2];
       if (!top[a] || !top[b] || !top[c]) continue;
       const ax = pos[a * 3], az = pos[a * 3 + 2], bx = pos[b * 3], bz = pos[b * 3 + 2], cx = pos[c * 3], cz = pos[c * 3 + 2];
@@ -568,6 +569,7 @@ export class OsmLayer {
     const l = THREE.MathUtils.clamp(info.lat, -85, 85) * (Math.PI / 180);
     const fy = ((1 - Math.log(Math.tan(l) + 1 / Math.cos(l)) / Math.PI) / 2) * N;
     const cx = Math.floor(fx), cy = Math.floor(fy);
+    this.goes(fx, fy, this.tileSize(cy));
     const phoneStreet = this.view.app?.quality === 'mobile' && info.agl < 700;
     const want = new Set(), near = new Set();
     const queue = [];
@@ -590,7 +592,8 @@ export class OsmLayer {
     let stock = 0;
     for (const t of this.tiles.values()) if (t.state === 'ready' && !t.mesh && t.data) stock++;
     for (const { t } of queue) {
-      if (this.inflight >= MAX_INFLIGHT || (t.ring > 1.5 && stock + this.inflight >= 2)) break;
+      if (this.inflight >= MAX_INFLIGHT) break;
+      if (t.ring > 1.5 && stock + this.inflight >= 2) continue; // (only those: two from further off, lying ready behind the loading picture, kept the last of the nine from ever being sent for)
       const id = this.nextId++;
       this.jobs.set(id, { key: t.key });
       this.inflight++;
@@ -613,8 +616,8 @@ export class OsmLayer {
     this.rail.first = lean() && !this.room && !!here && this.rail.job?.t === here && this.building?.t !== here;
     if (!this.rail.first && (this.room || !this.rail.job || !this.rail.tick) && (this.room || !lean() || this.least > 4 || (this.phoneTurn = !this.phoneTurn))) this.runBuild(this.share(this.view.app?.shaders.closing ? 12 : this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : Math.max(5, this.least)));
     this.buildMs += performance.now() - t0;
-    if (lean()) this.mendEdges(want);
-    let built = !!this.building;
+    this.mendEdges(want, near);
+    let built = !!this.building, slimmed = false;
     this.turn = (this.turn || 0) + 1;
     for (const key of [...want].sort((a, b) => { const p = this.tiles.get(a), q = this.tiles.get(b); return p.edge - q.edge || p.ring - q.ring; })) {
       const t = this.tiles.get(key);
@@ -629,16 +632,18 @@ export class OsmLayer {
       // Shibuya station's passages stood in the street for most of a minute)
       // (and so are the ones round you while they lie on coarser ground than there is: the ground changes at once, and the
       // streets stood over it or under it until their turn came)
-      const ask = canBuild && !built && (t.state === 'ready' || t.hz < 0 || (t.hz < 14 && t.ring < 1.6) || (this.turn + t.x + t.y * 5) % 12 === 0);
+      // (and behind the loading picture nothing across the city, while what is round you still has to be built)
+      const ask = canBuild && !built && (near.has(key) || !this.view.loading) && (t.state === 'ready' || t.hz < 0 || (t.hz < 14 && t.ring < 1.6) || (this.turn + t.x + t.y * 5) % 12 === 0);
       let hz = ask ? Infinity : -1;
       if (ask) for (const v of [0.02, 0.5, 0.98]) for (const u of [0.02, 0.5, 0.98]) hz = Math.min(hz, this.view.heightZoom(latOfRow(t.y + v), lonOfCol(t.x + u)));
-      if (ask && this.since && performance.now() - this.since < 9000 && this.plateau.overlaps({ s: latOfRow(t.y + 1), n: latOfRow(t.y), w: lonOfCol(t.x), e: lonOfCol(t.x + 1) }, true)) continue; // (behind the loading picture, and not for ever)
+      if (ask && this.since && performance.now() - this.since < 24000 && this.plateau.overlaps({ s: latOfRow(t.y + 1), n: latOfRow(t.y), w: lonOfCol(t.x), e: lonOfCol(t.x + 1) }, true)) continue; // (behind the loading picture, and not for ever: built before it came, all of them were built again)
       if (ask && (t.state === 'ready' || hz > t.hz) && hz >= Math.min(13, this.view.zc || 13)) {
         if (t.slim) { t.slim = false; t.state = 'new'; } // (its drawing data was let go: fetched again, the old mesh shown meanwhile)
         else { this.building = { t, data: t.data, run: this.buildSteps(t, hz) }; built = true; }
       }
+      if (t.railLater && t.mesh && t.state === 'built' && this.railNear(t)) { t.railLater = false; t.hz = -1; } // (you come near: once more, with its railway)
       if (t.mesh && t.origin !== this.view.origin) this.place(t);
-      if (t.mesh && !t.slim && !t.cutWait && t.state === 'built' && t.hz >= 14 && !this.view.loading) this.slim(t); // (not behind the loading picture: one built again as its neighbours come in was fetched all over)
+      if (t.mesh && !t.slim && !t.cutWait && !t.mend && t.state === 'built' && t.hz >= 14 && !this.view.loading && !slimmed) { slimmed = true; this.slim(t); } // (one a frame) (not behind the loading picture: one built again as its neighbours come in was fetched all over)
     }
     this.updateUrban(cx, cy);
     // drop meshes that left the ring; forget their data a while later
@@ -754,16 +759,21 @@ export class OsmLayer {
       if (o.geometry.index?.array) letGo(o.geometry.index); // (the streets' own list of them stays in rd.idx)
     });
     const { b, rd } = t.data;
+    // (of the buildings' points only the roofs' are asked for again, by whoever stands on one)
+    const W = b && t.mesh.children.find((m) => m.material === this.wallMat && !m.userData.cellOf)?.geometry.attributes.position;
+    if (W?.array) { b.roof = roofsOf(W.array, b); letGo(W); if (t.surf) t.surf.mesh = null; }
     this.view.app?.sending?.unseen(t.mesh);
     // (and what only a rebuild would want: a tile let go like this is fetched afresh for that)
     if (b) for (const k of ['pos', 'nrm', 'uv', 'col', 'fac', 'samples', 'sampleOff']) b[k] = null;
     if (rd?.rise || rd?.drop) { const n = t.roadY ? t.roadY.length / 3 : 0, F = (rd.feet = new Uint8Array(n)); for (let v = 0; v < n; v++) F[v] = rd.rise?.[v] > 0.02 || (rd.drop && rd.drop[v] < 0.4) ? 0 : 1; } // (which points stay on the ground: a neighbour built later still brings the road's edge to its own, meetEdge)
     // (what the feet still ask of them, in as few bytes as it takes; of the buildings only the roofs)
     if (b) {
-      if (b.count < 65536) b.bid = Uint16Array.from(b.bid);
-      b.idx = b.idx.slice(b.wallCount); b.wallCount = 0;
+      if (b.roof) b.bid = b.idx = null;
+      else { if (b.count < 65536) b.bid = Uint16Array.from(b.bid); b.idx = b.idx.slice(b.wallCount); }
+      b.wallCount = 0;
     }
-    if (rd?.kind) rd.kind = Uint8Array.from(rd.kind);
+    if (t.open) rd.idx = rd.kind = null; // (the streets with their stairs cut in stand for them: surfSteps)
+    else if (rd?.kind) rd.kind = Uint8Array.from(rd.kind);
     if (rd) for (const k of ['pos', 'geo', 'uv', 'rd', 'jn', 'mg', 'rise', 'riseC', 'drop', 'deck', 'crossings', 'items0']) rd[k] = null;
   }
 
@@ -822,7 +832,7 @@ export class OsmLayer {
     const parts = [];
     for (const m of t.mesh.children) {
       if (m.userData.cellOf) continue; // (one square of a mesh already taken whole: meshCells.js)
-      if (m.material === this.wallMat && t.data.b) parts.push([m.geometry.attributes.position.array, t.data.b.idx.subarray(t.data.b.wallCount), t.data.b.bid]); // roofs only (they follow the walls)
+      if (m.material === this.wallMat && t.data.b) { const b = t.data.b, R = b.roof; parts.push(R ? [R.pos, R.idx, R.bid] : [m.geometry.attributes.position.array, b.idx.subarray(b.wallCount), b.bid]); } // roofs only (they follow the walls)
       else if (m.material?.[0] === this.roadMat && t.roadY) parts.push(t.open || [t.roadY, t.data.rd.idx, null, t.data.rd.kind]); // (by its own material: a railway's blocks have several too, and each brought the tile's whole road network in once more, 59 times over in one)
     }
     let cap = 0;
@@ -1081,6 +1091,7 @@ export class OsmLayer {
       if (t.state === 'ready' || t.state === 'built' || t.mesh) data++;
       // (not one still standing on ground that has changed since, or on coarser ground than has come in)
       // (one further off that only waits to be matched to its neighbour's bridges will do)
+      if (t.mend && t.edge <= CLOSE) continue; // (nor one to be built once more for its neighbours: again)
       if (t.mesh && ((t.hz < 0 && t.edge > CLOSE) || t.hz >= Math.min(14, this.view.heightZoom(latOfRow(t.y + 0.5), lonOfCol(t.x + 0.5))))) built++;
     }
     // props: the share of the tiles round you with their street furniture, plants and shop fronts in, and of the
@@ -1698,7 +1709,7 @@ export class OsmLayer {
             const v = Q.vr ? Q.vr[o.i] : -1, w = Q.vr ? Q.vr[o.i + 1] : -1;
             if (!Q.solo || !n.roadY || v < Q.v0 || w < Q.v0 || v + 1 >= Q.v1 || w + 1 >= Q.v1) break;
             const h = (q) => (n.roadY[q * 3 + 1] + n.roadY[q * 3 + 4]) / 2, k = `${t.key}:${Math.round(x)}:${Math.round(z)}`, to = Math.round(y * 5);
-            if (Math.abs(h(v) + (h(w) - h(v)) * o.u - ROAD_LIFT - y) > 0.6 && (n.asked ||= new Map()).get(k) !== to) { n.asked.set(k, to); if (lean()) n.mend ||= performance.now(); else n.hz = -1; }
+            if (Math.abs(h(v) + (h(w) - h(v)) * o.u - ROAD_LIFT - y) > 0.6 && (n.asked ||= new Map()).get(k) !== to) { n.asked.set(k, to); this.again(n); }
             break;
           }
         }
@@ -2357,7 +2368,7 @@ export class OsmLayer {
     const g = new THREE.Group();
     let base = null, rise = null, kit = null, roadY = null, tun = null, mouths = null, open = null;
     const { b, rd } = t.data;
-    const S = this.tileSize(t.y);
+    const S = this.tileSize(t.y), rails = hasRail(t) && this.railNear(t);
     t.S = S;
     if (b && b.count) {
       // each building stands on the lowest ground under its outline
@@ -2368,7 +2379,7 @@ export class OsmLayer {
       let anyLift = false;
       const under = this.underDecks(t, rd, S);
       for (let i = 0; i < b.count; i++) {
-        if ((i & 255) === 255) yield;
+        if ((i & 63) === 63) yield;
         const o = b.sampleOff[i], n = b.samples[o];
         let lo = Infinity, hi = -Infinity;
         for (let j = 0; j < n; j++) { const g = this.ground(t.x, t.y, b.samples[o + 1 + j * 2], b.samples[o + 2 + j * 2]); lo = Math.min(lo, g); hi = Math.max(hi, g); }
@@ -2380,8 +2391,11 @@ export class OsmLayer {
         if (lift[i]) anyLift = true;
       }
       if (anyLift || b.lift) { liftBuildings(b, rd, lift); yield; }
+      yield;
       const pos = b.pos.slice();
+      yield;
       for (let i = 0; i < pos.length / 3; i++) pos[i * 3 + 1] += base[b.bid[i]];
+      yield;
       // per wall vertex: the ground under it above the building's base, and the building's rise, so on a slope the
       // facade's ground floor (shopfront, door, shutters) follows the street and the storeys above stay level
       const gnd = new Float32Array((pos.length / 3) * 2), gc = new Map();
@@ -2406,7 +2420,7 @@ export class OsmLayer {
       // (with a railway in the tile its indices are kept until the station halls are cut out of them: hallCut.js)
       const cells = yield* cellSteps(geo, this.wallMat, 5);
       for (const m of cells) { m.castShadow = m.receiveShadow = true; g.add(m); }
-      if (!hasRail(t) && cells.length) {
+      if (!rails && cells.length) {
         const all = joinCells(cells); g.add(all);
         // (and only what stands taller than a house, for a tile so far off that a house is five pixels behind the city:
         // a fifth of all that was drawn at the Scramble at high quality lay out there. Not where the ground climbs: the
@@ -2418,7 +2432,8 @@ export class OsmLayer {
           const top = new Float32Array(b.count).fill(-Infinity), low = new Float32Array(b.count).fill(Infinity), I = [];
           for (let i = 0; i < b.bid.length; i++) { const y = pos[i * 3 + 1], k = b.bid[i]; if (y > top[k]) top[k] = y; if (y < low[k]) low[k] = y; }
           yield;
-          for (let i = 0; i < b.idx.length; i += 3) { const k = b.bid[b.idx[i]]; if (top[k] - low[k] > HOUSE) I.push(b.idx[i], b.idx[i + 1], b.idx[i + 2]); }
+          for (let i = 0; i < b.idx.length; i += 3) { if (i % 98304 === 98301) yield; const k = b.bid[b.idx[i]]; if (top[k] - low[k] > HOUSE) I.push(b.idx[i], b.idx[i + 1], b.idx[i + 2]); }
+          yield;
           if (I.length < b.idx.length * 0.8) {
             const tg = new THREE.BufferGeometry(); for (const k in geo.attributes) tg.setAttribute(k, geo.attributes[k]);
             tg.setIndex(new THREE.BufferAttribute(Uint32Array.from(I), 1)); tg.index.onUpload(freeArray); tg.boundingSphere = all.geometry.boundingSphere;
@@ -2520,6 +2535,7 @@ export class OsmLayer {
       }
       yield;
       this.stitch(t, rd, pos, S);
+      yield;
       this.meetSeams(t, rd, pos, S);
       yield;
       this.cuts.follow(t, rd, pos, S, [], true);
@@ -2559,21 +2575,26 @@ export class OsmLayer {
         const rail = (i) => { const c = Math.floor(cls[i * 4]); return c === 11 || c === 12; };
         if (yield* cutZone(geo, { x: t.x, y: t.y }, S, (la, lo) => this.plateau.surveyed(la, lo), rail)) walkCount = geo.groups[0].count;
         geo.clearGroups();
+        yield;
         walkCount = this.cutExpress(t, geo, cls, S, walkCount);
       }
       yield;
       walkCount = trimEdges(geo, S, walkCount);
+      yield;
       open = null;
       let down = null;
       try { down = this.roadTunnels.lay(t, rd, pos, S); } catch (e) { console.warn('tunnels', e); }
+      yield;
       const openings = [...(t.openings || []), ...(down?.openings || [])];
       if (openings.length) { // (a stair goes down through the deck of its viaduct: deckOpening.js)
         const C = cutDeck(geo.attributes, geo.index.array, openings, walkCount);
         yield;
         if (C) { const ends = geo.attributes.position.cut; for (const [k, a] of Object.entries(C.attrs)) geo.setAttribute(k, new THREE.BufferAttribute(a, geo.attributes[k].itemSize, geo.attributes[k].normalized)); geo.attributes.position.cut = ends; geo.setIndex(new THREE.BufferAttribute(C.index, 1)); walkCount = C.from; }
+        yield;
         const F = cutDeck({ position: { array: pos, itemSize: 3 }, aKind: { array: rd.kind, itemSize: 1 } }, rd.idx, openings); // (and for the feet: surfSteps)
         if (F) open = [F.attrs.position, F.index, null, F.attrs.aKind];
       }
+      yield;
       // lit as flat ground: normals from the draped terrain would make the toon ramp step in triangles across the road
       const nv = geo.attributes.position.count, nrm = new Int8Array(nv * 4);
       for (let i = 0; i < nv; i++) nrm[i * 4 + 1] = 127;
@@ -2584,8 +2605,10 @@ export class OsmLayer {
       yield;
       const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], 5);
       for (const m of cells) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
+      yield;
       if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
-      for (const build of [railBridges, levelCrossings, streetBridges]) { const A = build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S, t, t.bridgeGuards = []); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; gpuOnly(A); g.add(m); } yield; }
+      yield;
+      for (const build of [railBridges, levelCrossings, streetBridges]) { const A = yield* build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S, t, t.bridgeGuards = []); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; gpuOnly(A); g.add(m); } yield; }
       for (const ring of t.data.gates || []) {
         const A = tollGate(ring, rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S);
         for (const k of ['base', 'glow']) if (A?.[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'toll-gate'; gpuOnly(A[k]); g.add(m); }
@@ -2608,14 +2631,16 @@ export class OsmLayer {
     }
     yield;
     // (what stood here goes once the new one is all on the GPU: uploads.js)
-    if (t.mesh) { this.facade?.drop(t); (this.leaving ||= []).push({ g: t.mesh, n: 0, origin: this.view.origin }); }
+    // (and its railway only once the new one is laid, some seconds later: tracks, platforms and trains were gone meanwhile)
+    const rail = !lean() && rails && t.mesh ? t.rail : null;
+    if (t.mesh) { this.facade?.drop(t); (this.leaving ||= []).push({ g: t.mesh, n: 0, origin: this.view.origin, t, rail, by: g }); }
     if (base) { t.base = base; t.rise = rise; }
     if (roadY) { t.roadY = roadY; t.kit = kit; t.mouths = mouths; t.tun = tun; t.open = open; }
-    t.rail = null;
-    t.cutWait = hasRail(t);
+    t.rail = rail;
+    t.cutWait = rails; t.railLater = !rails && hasRail(t);
     t.cutWith = t.halls = null;
     if (t.data?.rd?.placed) this.agree(t);
-    if (hasRail(t)) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
+    if (rails) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
     t.props = null; // built when you come near (buildProps)
     g.traverse((o) => { if (o.isMesh) for (const a of Object.values(o.geometry.attributes)) if (a.isBufferAttribute && !Object.hasOwn(a, 'onUploadCallback')) a.onUpload(noted); }); // (for slim)
     t.mesh = g;
@@ -2635,12 +2660,49 @@ export class OsmLayer {
   // A tile that stands but whose streets do not meet the next one's by its edge (stitch) is built once more. On a phone that
   // waits until every tile round you stands, and the surveyed square with them, which has them all built again: done
   // at once, your own tile was built over and over while its neighbours waited for their first
-  mendEdges(want) {
+  mendEdges(want, near) {
+    if (!lean()) { this.mendAll(this.view.loading ? near : want); return; }
     const now = performance.now(), T = [...want].map((k) => this.tiles.get(k)).filter(Boolean);
     const late = T.some((t) => !t.mesh && t.state !== 'empty' && t.state !== 'error') || T.some((t) => this.survey(t));
     for (const t of T) {
       if (t.hz < 0 || !t.mesh) t.mend = 0; // (it is built again anyway)
       else if (t.mend && (!late || now - t.mend > 120000)) { t.mend = 0; t.hz = -1; }
+    }
+  }
+  // A RAILWAY ONLY WHERE YOU COULD SEE IT. Its tracks are drawn to 1.1 km, but every tile to five kilometres off had its own
+  // built, stations, passages and all: minutes of work in what the frames had to spare, and until its turn came each tile
+  // kept two hundred megabytes for it. Those further off stand without, and are built with it as you come near: from
+  // further away the faster you go, and further still from a train, which wants its line laid ahead of it
+  railNear(t) {
+    return lean() || (t.edge ?? 0) < railReach(this.pace?.v || 0, this.view.info?.agl || 0, !!this.view.ride?.active);
+  }
+  // how fast you go over the ground (m/s), on foot, at the wheel, in a train or in the air (fx, fy: where you are, in tiles)
+  goes(fx, fy, S) {
+    const now = performance.now(), P = (this.pace ||= { x: fx, y: fy, at: now, v: 0 }), dt = (now - P.at) / 1000;
+    if (dt < 0.5) return;
+    const v = Math.hypot(fx - P.x, fy - P.y) * S / dt;
+    if (v < 400) P.v = Math.max(v, P.v * 0.8); // (set down somewhere else is not going fast; and a stop at the lights is not the end of it)
+    P.x = fx; P.y = fy; P.at = now;
+  }
+
+  // ONCE FOR ALL ITS NEIGHBOURS. Every tile that came in had those beside it built again at once, to meet its bridges and to
+  // open their buildings for its railway: behind the loading picture the one you land in was built seven times over, two
+  // seconds each. So a tile asked for that waits until all of those round it stand, and is built again once
+  again(t) { t.mend ||= performance.now(); }
+  mendAll(ring) {
+    const now = performance.now();
+    for (const key of ring) {
+      const t = this.tiles.get(key);
+      if (!t?.mend) continue;
+      if (t.hz < 0 || !t.mesh) { t.mend = 0; continue; } // (it is built again anyway)
+      if (t.cutWait && this.rail.job?.t === t) continue; // (its own railway is just being built)
+      if (this.rail.trains.rider?.legs.some((L) => L.t === t)) continue; // (a tile built afresh takes its trains along: not from under you)
+      let late = false;
+      for (let dx = -1; dx <= 1 && !late; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const k = `${(((t.x + dx) % N) + N) % N}/${t.y + dy}`, n = (dx || dy) && ring.has(k) && this.tiles.get(k);
+        if (n && ((!n.mesh && n.state !== 'empty' && n.state !== 'error') || this.survey(n))) { late = true; break; }
+      }
+      if (!late || now - t.mend > (this.view.loading ? 12000 : 60000)) { t.mend = 0; t.hz = -1; }
     }
   }
   share(ms) { return Math.max(1.5, Math.min(ms, (this.till || 0) - performance.now())); }
@@ -2650,6 +2712,13 @@ export class OsmLayer {
     for (let i = L.length - 1; i >= 0; i--) {
       const q = L[i];
       if (++q.n < 4 || (S?.left > 0 && q.n < 240 && q.origin === this.view.origin)) continue;
+      if (q.rail) {
+        if (q.t.cutWait && q.t.mesh === q.by && q.t.rail === q.rail && q.n < 3600 && q.origin === this.view.origin) {
+          if (!q.bare) { q.bare = true; for (const m of q.g.children) if (!m.userData.rail) m.visible = false; }
+          continue;
+        }
+        if (q.t.rail === q.rail) q.t.rail = null; // (no new one came of it)
+      }
       this.group.remove(q.g); this.dispose(q.g); L.splice(i, 1);
     }
   }

@@ -26,20 +26,29 @@ const KERB = 0.85, mix = (a, b, f) => a + (b - a) * f;
 const normal = ([ax, ay, az, bx, by, bz, cx, cy, cz]) => [(by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az), (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)];
 
 export class Passages {
-  constructor(T, mats, quality, at = PLACES.jp) {
+  // (wait: whoever makes it goes through its steps himself, a few at a time)
+  constructor(T, mats, quality, at = PLACES.jp, wait = false) {
     this.at = at;
     this.group = new THREE.Group(); this.group.name = 'passages';
     this.walls = []; this.lights = []; // (what stops you; where the lamps' light lies on the road)
     this.fine = quality !== 'mobile';
+    if (!wait) for (const _ of this.steps(T, mats));
+  }
+  *steps(T, mats) {
     const B = new StructMesh(), F = new StructMesh(); // (the lining; its fittings)
     // (all: every stretch there is, where it is laid in parts; one that goes on into another's, whoever it belongs to, has no end there)
     const all = T.all && near(T.all), ends = new Set(T.walls.map((w) => this.key(w[0], w[3], w[4]))), starts = new Set(T.walls.map((w) => this.key(w[0], w[1], w[2])));
-    for (const w of T.walls) this.wall(B, F, w, T.regions[w[0]], all ? !all(w[1], w[2], 1) : !ends.has(this.key(w[0], w[1], w[2])), all ? !all(w[3], w[4], 0) : !starts.has(this.key(w[0], w[3], w[4])));
+    let work = 0;
+    for (const w of T.walls) { if ((++work & 15) === 0) yield; this.wall(B, F, w, T.regions[w[0]], all ? !all(w[1], w[2], 1) : !ends.has(this.key(w[0], w[1], w[2])), all ? !all(w[3], w[4], 0) : !starts.has(this.key(w[0], w[3], w[4]))); }
+    yield;
     this.ceiling(B, T);
+    yield;
     for (const [r, ...c] of T.rest || []) { const [ax, , az, bx, , bz, cx, , cz] = c, l = [[ax, az, bx, bz], [bx, bz, cx, cz], [cx, cz, ax, az]].map((e) => [e[2] - e[0], e[3] - e[1]]).sort((p, q) => Math.hypot(...q) - Math.hypot(...p))[0], m = Math.hypot(...l) || 1; B.poly(75, T.regions[r].kind === 'road' ? C.conc : C.panel, [0, 1, 2].map((k) => [c[k * 3], c[k * 3 + 1], c[k * 3 + 2], (c[k * 3] * l[0] + c[k * 3 + 2] * l[1]) / m, c[k * 3 + 1]]), normal(c)); }
     const boards = [];
     for (const m of T.mouths) this.mouth(B, m, T.regions[m[0]], boards);
+    yield;
     if (B.P.length) this.group.add(B.mesh(mats.struct, 'passage-lining'));
+    yield;
     if (F.P.length) this.group.add(F.mesh(mats.struct, 'passage-fittings', false));
     if (boards.length) this.group.add(this.boards(boards));
   }
