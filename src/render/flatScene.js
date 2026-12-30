@@ -21,10 +21,9 @@ export function ballOf(o) {
     // one go it looks the same, for no pane here folds over itself)
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true;
   }
-  let same = c.g === g;
   const m = c.m;
-  if (same) for (let i = 0; i < 16; i++) if (m[i] !== e[i]) { same = false; break; }
-  if (!same) {
+  // (its place, and enough of its turn and size to know: each of the three moves two of these at least)
+  if (c.g !== g || m[12] !== e[12] || m[13] !== e[13] || m[14] !== e[14] || m[0] !== e[0] || m[5] !== e[5] || m[10] !== e[10] || m[8] !== e[8] || m[1] !== e[1]) {
     if (!g.boundingSphere) g.computeBoundingSphere();
     c.g = g; for (let i = 0; i < 16; i++) m[i] = e[i];
     c.s.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);

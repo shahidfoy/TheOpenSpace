@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { resting } from '../liveMatrices.js';
 import { gpuOnly, packedNormals, lean } from '../lean.js';
+import { poolMeshes } from './meshCells.js';
 import { propMaterial, glowMaterial } from './osmShaders.js';
 import { loadKitFile } from './streetKit.js';
 import { groundGlow } from '../post/ink.js';
@@ -25,7 +27,7 @@ const within = (B, x, z) => x > B[0] && x < B[2] && z > B[1] && z < B[3];
 export class HeroStretch {
   // z: the zone; ground(x, z): the street's height there; props: the street furniture's materials (StreetProps)
   constructor(z, ground, props, quality) {
-    this.group = new THREE.Group(); this.group.name = 'hero-stretch';
+    this.group = resting(new THREE.Group()); this.group.name = 'hero-stretch';
     this.props = props; this.ground = ground; this.quality = quality;
     this.kinds = KIND; this.paint = PAINT;
     this.cells = [];
@@ -148,6 +150,8 @@ export class HeroStretch {
       this.meshes(kit, c.big, '__lo', e.far);
       if (!small) this.meshes(kit, c.small, '__lo', e.few);
     }
+    // (thirty cells of the street in view were sixty draws: a tenth of all there were at the Scramble)
+    for (const tier of ['far', 'few']) for (const lit of [false, true]) poolMeshes(this.cells.flatMap((c) => (c.lane ? [] : c[tier].filter((m) => m.userData.lit === lit))));
     this.kit = kit; this.small = small;
   }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { resting } from '../liveMatrices.js';
 import { StructMesh } from './structMesh.js';
 import { nightSign } from './signLight.js';
 import { vehicleModel } from '../drive/vehicleModels.js';
@@ -16,7 +17,7 @@ const C = { kerb: 0xd9d4c7, pave: 0xc9b9a6, post: 0x2f6d78, roof: 0xd6d1c4, trim
 export class WestExit {
   // ground(x, z): the zone's height; mats: { struct, paint }
   constructor(ground, mats) {
-    this.group = new THREE.Group(); this.group.name = 'west-exit';
+    this.group = resting(new THREE.Group()); this.group.name = 'west-exit';
     this.solids = []; this.lights = [];
     this.ground = ground;
     const B = new StructMesh(), P = new StructMesh();

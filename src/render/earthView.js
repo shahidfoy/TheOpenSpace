@@ -969,6 +969,10 @@ export class EarthView {
 
   levelMat(i) {
     if (this.levelMats[i]) return this.levelMats[i];
+    // (the very same settings in each but for its hole: with a set of its own to every level, all of them were told to the
+    // chip again for each of fifty tiles, patient.js, and the ground cost four times what anything else did)
+    const same = this.levelMats.find(Boolean);
+    if (same) return (this.levelMats[i] = { ...same, uHole: { value: new THREE.Vector4(2, 2, 2, 2) } });
     const u = {
       uCam: { value: new THREE.Vector3() }, uHole: { value: new THREE.Vector4(2, 2, 2, 2) }, uZoneM: this.terrainUniforms.uZoneM, uCutM: this.terrainUniforms.uCutM, uTrench: this.terrainUniforms.uTrench, uTrenchP: this.terrainUniforms.uTrenchP, uTrenchN: this.terrainUniforms.uTrenchN, ...this.osm.railCuts.U, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDay: { value: 1 }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, uSky: { value: new THREE.Color() },
@@ -1766,7 +1770,7 @@ export class EarthView {
     this.life.update(dt * (this.lifeK === 0 ? 1e-4 : 1), this.pos, this.pos.y - (gh || 0), this.info.lat, this.info.lon); // (lifeK 0: a mission in which time has stopped for everyone but you)
     this.groundShade.update(this, focus, low > 0.5); // (once everyone has taken their step)
     if (this.ambientFx || low > 0.5) (this.ambientFx ||= new AmbientFx(this)).update(dt, focus, { on: low > 0.5 && !this.osm.rail?.down, day, night, gold, flat, inHall, rain: this.wx?.snow ? 0 : rainNow }); // (steam, leaves, splashes, dust)
-    for (const lu of this.levelMats) {
+    for (const lu of this.levelMats.filter(Boolean).slice(0, 1)) { // (one set for all the levels: levelMat)
       if (!lu) continue;
       lu.uTime.value = this.time;
       lu.uCam.value.copy(this.camera.position);

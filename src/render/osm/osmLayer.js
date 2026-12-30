@@ -614,7 +614,7 @@ export class OsmLayer {
     // (on a phone in every other frame: one step of it is more than the frame has to spare)
     // (and there the station under you comes before the streets of the next square)
     this.rail.first = lean() && !this.room && !!here && this.rail.job?.t === here && this.building?.t !== here;
-    if (!this.rail.first && (this.room || !this.rail.job || !this.rail.tick) && (this.room || !lean() || this.least > 4 || (this.phoneTurn = !this.phoneTurn))) this.runBuild(this.share(this.view.app?.shaders.closing ? 12 : this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : Math.max(5, this.least)));
+    if (!this.rail.first && (this.room || !this.rail.job || !this.rail.tick) && (this.room || !lean() || this.least > 4 || (this.phoneTurn = !this.phoneTurn))) this.runBuild(this.share(this.view.app?.shaders.closing ? 12 : this.view.loading ? (this.building?.t.edge > CLOSE && this.propsLeft ? 30 : 90) : this.filling ? 12 : this.unhurried() ? Math.max(2.5, this.least / 2) : Math.max(5, this.least)));
     this.buildMs += performance.now() - t0;
     this.mendEdges(want, near);
     let built = !!this.building, slimmed = false;
@@ -641,7 +641,7 @@ export class OsmLayer {
         if (t.slim) { t.slim = false; t.state = 'new'; } // (its drawing data was let go: fetched again, the old mesh shown meanwhile)
         else { this.building = { t, data: t.data, run: this.buildSteps(t, hz) }; built = true; }
       }
-      if (t.railLater && t.mesh && t.state === 'built' && this.railNear(t)) { t.railLater = false; t.hz = -1; } // (you come near: once more, with its railway)
+      if ((t.railLater || t.plain) && t.mesh && t.state === 'built' && this.railNear(t)) { t.railLater = t.plain = false; t.hz = -1; } // (you come near: once more, with its railway and all that is only seen from close by)
       if (t.mesh && t.origin !== this.view.origin) this.place(t);
       if (t.mesh && !t.slim && !t.cutWait && !t.mend && t.state === 'built' && t.hz >= 14 && !this.view.loading && !slimmed) { slimmed = true; this.slim(t); } // (one a frame) (not behind the loading picture: one built again as its neighbours come in was fetched all over)
     }
@@ -2368,7 +2368,12 @@ export class OsmLayer {
     const g = new THREE.Group();
     let base = null, rise = null, kit = null, roadY = null, tun = null, mouths = null, open = null;
     const { b, rd } = t.data;
-    const S = this.tileSize(t.y), rails = hasRail(t) && this.railNear(t);
+    const S = this.tileSize(t.y), close = this.railNear(t), rails = hasRail(t) && close;
+    // FROM AFAR A TILE IS BUILT PLAIN. Over a kilometre off nobody sees the asphalt lifted a hand's breadth clear of the grass,
+    // the feet of the pavements' banks or the inside of a road tunnel, and those were more than half the work: at the Scramble
+    // the city was still being built two minutes after you landed, a quarter of every frame. Such a tile is built once more, whole,
+    // as you come near, just as it gets its railway (railNear)
+    const plain = !close;
     t.S = S;
     if (b && b.count) {
       // each building stands on the lowest ground under its outline
@@ -2418,7 +2423,7 @@ export class OsmLayer {
       geo.setAttribute('aGnd', new THREE.BufferAttribute(gnd, 2));
       geo.setIndex(new THREE.BufferAttribute(b.idx, 1));
       // (with a railway in the tile its indices are kept until the station halls are cut out of them: hallCut.js)
-      const cells = yield* cellSteps(geo, this.wallMat, 5);
+      const cells = yield* cellSteps(geo, this.wallMat, plain ? 1 : 5); // (in squares only near you: a far one is drawn as a whole)
       for (const m of cells) { m.castShadow = m.receiveShadow = true; g.add(m); }
       if (!rails && cells.length) {
         const all = joinCells(cells); g.add(all);
@@ -2472,7 +2477,7 @@ export class OsmLayer {
         if (r > 0.05) g += (smooth(u, v) - g) * Math.min(1, r / 3); // (ramps meet the street on its real ground)
         pos[i * 3 + 1] = g + ROAD_LIFT - (rd.drop ? rd.drop[i] : 0) + r;
       }
-      yield* this.clearGround(t, rd, pos, S, K);
+      if (!plain) yield* this.clearGround(t, rd, pos, S, K);
       // the same smoothing in each raised line's rise (its height above the raw ground, which traffic, the player's
       // car hint and the columns read), so cars drive on the drawn deck instead of floating over or sinking into it
       const deckAt = this.landmarkDeck(t, S);
@@ -2543,7 +2548,7 @@ export class OsmLayer {
       const inCut = yield* this.cuts.lay(t, rd, pos, S);
       rd.placed = true;
       yield;
-      yield* this.setAprons(t, rd, pos, S);
+      if (!plain) yield* this.setAprons(t, rd, pos, S);
       inCut?.();
       yield;
       this.clearDecks(rd);
@@ -2603,7 +2608,7 @@ export class OsmLayer {
       geo.addGroup(0, walkCount, 1);
       geo.addGroup(walkCount, geo.index.count - walkCount, 0);
       yield;
-      const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], 5);
+      const cells = yield* cellSteps(geo, [this.roadMat, this.walkMat], plain ? 1 : 5);
       for (const m of cells) { m.receiveShadow = true; m.renderOrder = 1; g.add(m); }
       yield;
       if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
@@ -2623,7 +2628,7 @@ export class OsmLayer {
         }
         mouths = A.solid;
       }
-      try { tun = yield* this.roadTunnels.build(t, down, rd, S, g, base); } catch (e) { console.warn('tunnels', e); }
+      if (!plain) try { tun = yield* this.roadTunnels.build(t, down, rd, S, g, base); } catch (e) { console.warn('tunnels', e); }
       roadY = pos;
       yield;
       // the kerb kit: built cell by cell as you come near (see update)
@@ -2637,7 +2642,7 @@ export class OsmLayer {
     if (base) { t.base = base; t.rise = rise; }
     if (roadY) { t.roadY = roadY; t.kit = kit; t.mouths = mouths; t.tun = tun; t.open = open; }
     t.rail = rail;
-    t.cutWait = rails; t.railLater = !rails && hasRail(t);
+    t.cutWait = rails; t.railLater = !rails && hasRail(t); t.plain = plain;
     t.cutWith = t.halls = null;
     if (t.data?.rd?.placed) this.agree(t);
     if (rails) { try { this.rail.build(t, g); } catch (e) { console.warn('rail', e); } }
@@ -2681,7 +2686,8 @@ export class OsmLayer {
     const now = performance.now(), P = (this.pace ||= { x: fx, y: fy, at: now, v: 0 }), dt = (now - P.at) / 1000;
     if (dt < 0.5) return;
     const v = Math.hypot(fx - P.x, fy - P.y) * S / dt;
-    if (v < 400) P.v = Math.max(v, P.v * 0.8); // (set down somewhere else is not going fast; and a stop at the lights is not the end of it)
+    if (this.view.loading) P.v = 0; // (on the way down behind the loading picture you are not travelling: tiles a kilometre and more off were built twice for it)
+    else if (v < 400) P.v = Math.max(v, P.v * 0.8); // (set down somewhere else is not going fast; and a stop at the lights is not the end of it)
     P.x = fx; P.y = fy; P.at = now;
   }
 
@@ -2694,6 +2700,7 @@ export class OsmLayer {
     for (const key of ring) {
       const t = this.tiles.get(key);
       if (!t?.mend) continue;
+      if (t.plain) { t.mend = 0; continue; } // (seen from over a kilometre off, no join in its streets shows: it is built once more anyway as you come near)
       if (t.hz < 0 || !t.mesh) { t.mend = 0; continue; } // (it is built again anyway)
       if (t.cutWait && this.rail.job?.t === t) continue; // (its own railway is just being built)
       if (this.rail.trains.rider?.legs.some((L) => L.t === t)) continue; // (a tile built afresh takes its trains along: not from under you)
@@ -2705,6 +2712,8 @@ export class OsmLayer {
       if (!late || now - t.mend > (this.view.loading ? 12000 : 60000)) { t.mend = 0; t.hz = -1; }
     }
   }
+  // what is being built is across the city, and you are on foot or going slowly: it can take its time, half as much of a frame
+  unhurried() { const B = this.building; return !!B && !lean() && (this.pace?.v || 0) < 15 && !this.railNear(B.t); }
   share(ms) { return Math.max(1.5, Math.min(ms, (this.till || 0) - performance.now())); }
   // the meshes that have been replaced, until what replaces them can be drawn
   seeOff() {

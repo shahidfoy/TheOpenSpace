@@ -38,7 +38,7 @@ import { ACTS, actOf, beat } from './pedActs.js';
 
 const POOL = CAST; // the models, and the far look each one sets: chars/crowdModels.js
 const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
-const NEAR_IN = 16, SWAP_MARGIN = 4; // metres
+const NEAR_IN = 16, SWAP_MARGIN = 4, HALF = 8; // metres (HALF: posed every other frame past this)
 const IN_F = 45, OUT_F = 55, MAX_F = 10;   // fighters: from further off, and up to this many on top of the crowd's K
 const HAND = 1.5;                          // a hand-off to the lighter tier waits at most this long (s)
 const SKIN_REF = new THREE.Color(0xf6dccb); // the models' own skin, roughly (a look's skin tints relative to it)
@@ -1102,6 +1102,13 @@ export class NearCrowd {
         const seen = _frus.intersectsSphere(_sph);
         // (out of view nobody poses, but a fighter, whose weapon's end others ask for: back in view, the stride goes on)
         if (!seen && sl.dressed && !sl.F) { sl.fig.root.visible = false; sl.fig.last = null; sl.t = now; if (sl.d > this.OUT && !sl.R) sl.leaving = true; continue; }
+        // (some steps off, every other frame each: they go on with every frame, their limbs with every second one)
+        if (seen && sl.dressed && !sl.F && !sl.R && !sl.state.spin && sl.d > HALF && sl.fig.last && sl.fig.root.visible && (sl.odd ^= 1)) {
+          sl.fig.root.position.set(sl.state.pos.x, sl.state.pos.y, sl.state.pos.z); sl.fig.root.rotation.y = Math.PI - sl.state.yaw;
+          if (!sl.state.sit) this.far.foot(sl.state.pos, sl.fig.k, sl.state.yaw || 0);
+          if (sl.d > this.OUT) sl.leaving = true;
+          continue;
+        }
         const dt = Math.min(0.1, Math.max(0, now - (sl.t || now)));
         sl.t = now;
         if (!sl.dressed) { sl.fig.dress(sl.state); sl.dressed = true; if (sl.donor) { try { sl.fig.inherit(sl.donor); } catch {} sl.donor = null; } }

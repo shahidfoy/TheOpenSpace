@@ -48,6 +48,7 @@ export function* cellSteps(geo, mat, k, pad = 30) {
     g.setIndex(new THREE.BufferAttribute(idx[c], 1));
     if (geo.groups.length) { let s = 0; groups.forEach((G, q) => { if (count[q][c]) g.addGroup(s, count[q][c], G.materialIndex); s += count[q][c]; }); }
     const B = box[c], m = new THREE.Mesh(g, mat);
+    m._still = true; // (never moved in its tile: liveMatrices.js)
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3((B[0] + B[3]) / 2, (B[1] + B[4]) / 2, (B[2] + B[5]) / 2), Math.hypot(B[3] - B[0], B[4] - B[1], B[5] - B[2]) / 2 + pad);
     m.userData.cell = [(B[0] + B[3]) / 2, (B[2] + B[5]) / 2, Math.hypot(B[3] - B[0], B[5] - B[2]) / 2]; // (its middle and reach, plan)
     if (out.length) m.userData.cellOf = out[0];
@@ -63,6 +64,23 @@ function byKind(I, F) {
   for (let i = 1; i < 5; i++) at[i] = at[i - 1] + n[i - 1];
   for (let t = 0; t < k.length; t++) { const a = at[k[t]]; at[k[t]] += 3; I[a] = was[t * 3]; I[a + 1] = was[t * 3 + 1]; I[a + 2] = was[t * 3 + 2]; }
   return n;
+}
+
+// MESHES OF ONE MATERIAL, EACH WITH POINTS OF ITS OWN, OVER ONE SET OF POINTS: then those of them in view are drawn in one call,
+// like the squares below. They stay the same meshes, shown, hidden and culled each by itself. For ones whose numbers are
+// still with the page and that are let go of together
+export function poolMeshes(list) {
+  if (list.length < 2) return;
+  const G = list.map((m) => m.geometry), names = Object.keys(G[0].attributes), all = new THREE.BufferGeometry(), from = [];
+  let nv = 0;
+  for (const g of G) { from.push(nv); nv += g.attributes.position.count; }
+  for (const k of names) {
+    const a = G[0].attributes[k], A = new a.array.constructor(nv * a.itemSize);
+    G.forEach((g, i) => A.set(g.attributes[k].array, from[i] * a.itemSize));
+    all.setAttribute(k, new THREE.BufferAttribute(A, a.itemSize, a.normalized).onUpload(freeArray));
+  }
+  G.forEach((g, i) => { const I = Uint32Array.from(g.index.array, (v) => v + from[i]); for (const k of names) g.setAttribute(k, all.attributes[k]); g.setIndex(new THREE.BufferAttribute(I, 1)); });
+  joinCells(list); // (what stands for all of them from afar is not wanted here)
 }
 
 // THE CELLS YOU SEE, IN ONE GO. Since joined they are all stretches of one index over the same points, so one call can draw
