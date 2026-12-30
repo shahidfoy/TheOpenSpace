@@ -49,3 +49,7 @@
 /* a small screen: each row of colours is one line, to be swiped along */
 @media (max-aspect-ratio: 1/1) and (max-width: 600px), (max-height: 480px) { .chc-inks { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 6px 14px; } .chc-inks > * { flex: none; } .chc-dye { display: flex; align-items: center; gap: 0 12px; margin-right: -14px; } .chc-dye h3 { flex: 0 0 62px; margin: 0; font-size: 14px; line-height: 1.15; } .chc-dye .chc-inks { flex: 1; min-width: 0; margin: 0; padding: 6px 14px 6px 5px; } .chc-inks button, .chc-any { height: 40px; } .chc-inks button:not(.chc-asis), .chc-any { width: 40px; } }
 @media (prefers-reduced-motion: reduce) { .chc { animation: none; } }
+.chc-note { margin: 0 4px 12px; font-size: 13px; line-height: 1.45; color: #cfc9bc; }
+/* with a mouse there is no swiping: rows that run off the edge go on to the next line instead */
+@media (hover: hover) and (pointer: fine) { .chc-tabs, .chc-places, .chc-inks { flex-wrap: wrap; overflow-x: visible; } }
+@media (hover: hover) and (pointer: fine) and (max-aspect-ratio: 1/1) { .chc-tabs button { padding: 0 9px; } .chc-places button { min-height: 34px; } }

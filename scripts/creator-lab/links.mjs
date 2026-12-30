@@ -1,0 +1,15 @@
+// Do the links into the creator work in the real game? node scripts/creator-lab/links.mjs [port] [phone]   → art-src/see-link-*.png
+import fs from 'node:fs'; import { chrome } from './chrome.mjs'; import { toCode, clean, fromCode } from '../../src/creator/recipe.js';
+const phone = process.argv[3] === 'phone', c = await chrome({ port: +(process.argv[2] || 9461) }), wait = (ms) => new Promise((k) => setTimeout(k, ms)), G = 'http://localhost:5173/', size = phone ? { w: 390, h: 780 } : { w: 1280, h: 760 }; let bad = 0; const say = (ok, what, x = '') => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'BAD ', what, x); };
+const Q = `document.querySelector('.chc')`, there = `!!${Q} && !document.querySelector('.chc-busy:not([hidden])') && !!document.querySelector('.chc-stage canvas')`;
+try {
+  const mei = clean({ name: 'Mei', top: 'Striped T-shirt', bottom: 'Shorts', gear: { arms: 66, back: 68 } }), p = await c.page(`${G}#character=${toCode(mei)}`, size);
+  const shot = async (n) => fs.writeFileSync(`art-src/see-link-${phone ? 'phone-' : ''}${n}.png`, Buffer.from((await p.cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  await p.until(there, 90000); await wait(1500); await shot('given'); say(await p.run(`document.querySelector('.chc-name').value`) === 'Mei', 'the shared character is there', await p.run(`document.querySelector('.chc-say').textContent`)); say(!/character=/.test(await p.run('location.href')), 'the address is clean again');
+  await p.run(`navigator.share = undefined; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.COPIED = t; } } }); document.querySelector('.chc-side header [data-a=share]').click(); 0`); await wait(300); const url = await p.run('window.COPIED'); say(JSON.stringify(fromCode(url.split('character=')[1])) === JSON.stringify(mei), 'Share gives the same character back', url.length + ' signs');
+  const kai = clean({ name: 'Kai', male: true, top: 'Hoodie', gear: { arms: 70 } }); await p.run(`location.hash = 'character=${toCode(kai)}'; 0`); await wait(600); await p.until(there, 40000); say(await p.run(`document.querySelector('.chc-name').value`) === 'Kai', 'a link followed while it is open'); await wait(500); await shot('second');
+  await p.run(`location.hash = 'character=OS1.broken'; 0`); await wait(500); say(await p.run(`document.querySelector('.chc-name').value`) === 'Kai', 'a broken link changes nothing');
+  await p.run(`document.querySelector('.chc-side header [data-a=close]').click(); 0`); await wait(500); await p.run(`document.querySelector('.chc [data-a=close]')?.click(); 0`); await wait(700); say(!(await p.run(`!!${Q}`)), 'and it can be left');
+  await p.run(`location.hash = 'create'; 0`); await p.until(there, 60000); say(true, 'the short link opens the creator'); say(p.log.filter((l) => /rror/.test(l)).length === 0, 'no errors', p.log.slice(0, 3));
+} catch (e) { bad++; console.log('FAILED', String(e).slice(0, 400)); } finally { await c.close(); }
+console.log(bad ? 'BAD' : 'GOOD'); process.exitCode = bad ? 1 : 0;

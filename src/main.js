@@ -32,6 +32,7 @@ import { BODIES } from './data/bodies.js';
 import { createInput } from './ui/input.js';
 import { arcadePlay } from './ui/arcadePlay.js';
 import { creator } from './ui/creator/open.js';
+import { asked, followed } from './creator/link.js';
 import { Hud, fmtDur } from './ui/hud.js';
 import { dropLoader } from './ui/dropLoader.js';
 import { eden } from './sim/eden.js';
@@ -403,6 +404,9 @@ async function boot() {
     if (!state.seenIntro) app.hud.showIntro();
     else if (away > 60000) app.hud.toast(`Welcome back. ${fmtDur(away)} passed · your drones kept working.`, 'good');
   };
+  // a link to the character creator, or to a character (creator/link.js), when the page opens with one and when one is put in the address later
+  const follow = () => { const q = asked(location.href); if (!q) return; followed(); if (q.bad) app.hud.toast('There is no character in that link. Was all of it copied?', 'bad'); if (creator.active) { if (q.recipe) creator.at?.take(q.recipe); } else app.shipView.openCreator(null, q.recipe); };
+  addEventListener('hashchange', () => { if (!asked(location.href)) return; if (title.active) title.run('creator', 'link'); else follow(); });
   // the start menu, up since the page opened, takes the game over (skipped by the dev drops and by ?notitle)
   const aboard = app.mode === 'ship';
   title.open(app, {
@@ -413,7 +417,7 @@ async function boot() {
     nav: () => app.shipView.ui.openNav(),
     missions: () => app.missions.open(),
     wardrobe: () => app.shipView.openWardrobe(),
-    creator: () => app.shipView.openCreator(),
+    creator: (from) => (from === 'link' ? follow() : app.shipView.openCreator()),
     help: () => app.hud.act('help'),
     // (the street's own panels, from the part that matters here on)
     settings: () => { const h = app.hud.pSettings().html, i = h.indexOf('<h3>Graphics'); return i > 0 ? h.slice(i) : h; },

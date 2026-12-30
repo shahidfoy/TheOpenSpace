@@ -6,6 +6,50 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-29
+
+### Added
+
+- T-shirts in the character creator: plain, printed, striped, ringer, big and cropped.
+- A gothic corset top in the character creator, with a lace frill, laces up the front and long lace-edged sleeves off the shoulder.
+- Share your character: the Share button in the creator gives a link, and whoever opens it gets that character to play as or change. There is also a link that opens the creator directly.
+- Download your character as a VRM file, to use in other apps: on the creator's Looks tab, under Use it elsewhere.
+- A cropped hoodie without the shirt under it.
+- Tops join over the shoulder and round the neck (the sporty and halter swim tops and the V-neck evening top stopped short), armholes run in one clean line, and no creases or dark slits show at the collarbones and shoulders.
+- A plain base layer: a sports top and fitted shorts, for men and women, as a clean start for dressing a downloaded character in another program.
+- Skirts can be worn with tights or with bare legs: choose under Legs on the Bottoms tab. There are always short shorts under a skirt.
+- Robot arms and legs go with any clothes, and the clothes go over them: a metal hand comes out of a hoodie's sleeve, and shorts, trousers and boots go over a robot leg.
+- With robot arms and a sleeveless top, no skin shows at the armpit any more, standing or running, and the dark points that came through the front of the shirt are gone.
+- Twelve drones to choose from, on a tab of their own in the character creator: winged eye, kitten, quadcopter, ghost, flying saucer, bat eye, pumpkin rocket, witch ghost, egg, orbiter, hopper and little copter. Each has two colours and a light to change. A drone goes with any clothes; it used to be ruled out by hoodies, coats, thick tops and swimwear.
+- The drone is alive: it flies round you, changes shoulders, comes to look you in the face, turns somersaults, smiles, blinks and naps, and keeps up when you run. Its flame grows and its rotors speed up the faster it flies, and its eyes glance about.
+
+### Changed
+
+- Chest and hips move a little more naturally when you run, jump and stop.
+- Hands hang clear of the hips, trousers and pouches when a made character stands still.
+- Hips and Butt on the Body tab are now one choice, Hips.
+- Eight new ready-made characters in the creator: Phantom, Nocturne, Hazard, Brass Baroness, Renegade, Dead Pixel, Jade Dragon and Hallow. They take the place of Red Line, Ronin, Courier, Clockwork, Shrine Fox, Dust Runner, Emerald and Cold Front.
+- Three new tails in the character creator beside the fox tail: wolf, cat and bunny. The bunny tail also goes on skirts and trousers.
+- Unit Zero has a new look: blue hair, short horns, half a robot face, robot arms, camouflage trousers and a winged eye for company.
+- Clothes, hair, drones and accessories are sorted in the character creator, with like items side by side: all the hoodies together, all the skirts together, and so on.
+- Shorts, leggings and trousers have a better shape at the back: one clean seam, both sides alike, and soft, even shading.
+
+### Fixed
+
+- A fanny pack worn across the body has a shorter strap that lies close to the clothes and body all the way round, with the pack resting at the waistband. A hoodie's strings hang over the strap.
+- A choker's charm and a chain's tag hang outside the clothes: they sank into tops with a high neck.
+- Every kind of accessory can be reached with a mouse in a narrow window: robot arms, robot legs and tails were past the edge.
+- The character creator no longer stops loading your choices. It happened after an undo or when only the height was changed, and also when the graphics were reset or the game was updated while it was open.
+- Sleeveless tops have clean armholes, without torn edges or gaps at the armpit.
+- Chest sizes on made characters have a natural, rounded shape, even on both sides, in the proportions of the other characters in the game.
+- Shirts go straight across the chest and drape softly below it, so a print keeps its shape; dress-style tops fit closer, and hoodies hang loose with their strings free.
+- Hands no longer pass through the chest when a made character runs.
+- The puffer jacket has a clean hem and front edge, and the sleeveless hoodie clean armholes.
+- Shirts hang smoothly over a waistband, tucked tops no longer show through trousers or a skirt's waistband, and armholes have a clean trim.
+- Gloves are no longer hidden under a hoodie.
+- Swim shorts have an even, unbroken hem, also on a run.
+- Women's shorts and trousers lie flat and smooth at the front.
+
 ## [0.55.1] - 2026-12-29
 
 ### Fixed
@@ -1622,7 +1666,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.0...HEAD
+[0.56.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.1...v0.56.0
 [0.55.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.53.1...v0.54.0

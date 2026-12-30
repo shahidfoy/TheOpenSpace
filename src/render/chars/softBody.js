@@ -7,8 +7,8 @@ import * as THREE from 'three';
 const STEP = 1 / 240;
 // from the smallest size to the biggest: swings a second, damping (1 = no swing back), share of the movement shown,
 // and the furthest a bone may lean (radians)
-const BUST = { hz: [6, 4.2], damp: [0.36, 0.26], feel: [0.5, 0.62], lean: [0.1, 0.24] };
-const HIPS = { hz: [8, 6], damp: [0.4, 0.34], feel: [0.46, 0.5], lean: [0.05, 0.12] };
+const BUST = { hz: [6, 4.2], damp: [0.31, 0.22], feel: [0.57, 0.72], lean: [0.115, 0.27] };
+const HIPS = { hz: [8, 6], damp: [0.34, 0.28], feel: [0.56, 0.62], lean: [0.062, 0.145] };
 const mix = ([a, b], k) => a + (b - a) * k;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 

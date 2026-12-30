@@ -70,6 +70,8 @@ class TitleScreen {
     addEventListener('keydown', this.onKey); addEventListener('resize', this.onSize);
     el.addEventListener('pointermove', this.onMove); el.addEventListener('click', this.onClick);
     this.pick(0);
+    // (the page was opened by a link to the character creator, or to somebody's character: creator/link.js. As if that had been pressed)
+    if (!this.plain && /[#?&](create\b|character=)/.test(location.search + location.hash)) { this.pick(this.items.findIndex(([id]) => id === 'creator')); this.run('creator', 'link'); }
   }
 
   armed() { const c = classOf(whoNow()); return `${c.name}: ${c.arms.toLowerCase()}`; }
@@ -147,7 +149,7 @@ class TitleScreen {
     if (!this.app) { this.want = [what, kind, id]; this.el.classList.add('waiting'); this.shut(); return; }
     this.start();
     const A = this.api;
-    if (what === 'missions') A.missions(); else if (what === 'wardrobe') A.wardrobe(); else if (what === 'creator') A.creator(); else if (what === 'go') A.drop(kind, id); else if (what === 'nav') A.nav(); else if (what === 'help') A.help(); else A.start();
+    if (what === 'missions') A.missions(); else if (what === 'wardrobe') A.wardrobe(); else if (what === 'creator') A.creator(kind); else if (what === 'go') A.drop(kind, id); else if (what === 'nav') A.nav(); else if (what === 'help') A.help(); else A.start();
   }
   key(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;

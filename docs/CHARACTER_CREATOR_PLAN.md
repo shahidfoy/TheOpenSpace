@@ -1,9 +1,9 @@
 # Character creator: the plan
 
 An anime character creator inside the game, as deep as VRoid Studio where players need it, quicker to get a cool result from, and usable on a phone.
-Status: **playable**, not released yet. Hair, faces, bodies, clothes and accessories are approved, and the creator screen works on computers and phone-sized screens. Not in it: the pause menu's way in, drawing on clothes and own text (phase 6), and a try on a real phone.
+Status: **released** (0.53.0). Hair, faces, bodies, clothes and accessories are approved, and the creator screen works on computers and phone-sized screens. Not in it: the pause menu's way in, drawing on clothes and own text (phase 6), and a try on a real phone.
 
-**How it is built** (`src/creator`, screen in `src/ui/creator`): a character is a small recipe (`recipe.js`), never a model file. `forge.js` builds it in a background worker and keeps the last ones on the device. `catalog.js` lists everything there is to choose, `mine.js` keeps the saved ones, `recall.js` remembers slow sums so that a change only builds what changed. Pictures on the tiles are made by `scripts/creator-lab/tiles.js`, then `tiles.mjs`. If the builder is changed so that the same recipe comes out differently, raise `BUILD` in `forge.js`.
+**How it is built** (`src/creator`, screen in `src/ui/creator`): a character is a small recipe (`recipe.js`), never a model file. `forge.js` builds it in a background worker and keeps the last ones on the device. `catalog.js` lists everything there is to choose, `mine.js` keeps the saved ones, `recall.js` remembers slow sums so that a change only builds what changed. Pictures on the tiles are made by `scripts/creator-lab/tiles.js`, then `tiles.mjs`. If the builder is changed so that the same recipe comes out differently, raise `BUILD` in `forge.js`. `link.js` makes and reads links: `<the game>#create` opens the creator, `<the game>#character=OS1…` opens it with that character. Everything after the `#` stays in the browser. Robot limbs go on before the clothes, which go over them as over any arm or leg (`limbWay` in `recipe.js`); only tights end where a robot leg begins (`roll` in `fit.js`). The drone flies by itself (`render/chars/dronePet.js`). Checks: `same.mjs` and `upset.mjs` (does the creator keep loading), `see.mjs` and `pet.mjs` (pictures), `shoot.mjs` (tiles).
 
 ## 1. What a player can do
 
@@ -165,7 +165,7 @@ Each phase is its own pull request and can be played. **A phase is not done unti
 | 4 | **Clothes and accessories.** The rest of the catalogue, colour zones, patterns, hats against hair | 200 random outfits at the slider extremes in 6 poses: a script counts skin showing through; none visible at play distance |
 | 5 | **Everywhere.** Co-op, portraits, photo mode, share codes, classes and their weapons | Two machines show the same character. Broken or hostile codes are refused safely |
 | 6 | **Beyond presets.** Draw your own locks, brush painting, stickers with text | The six test styles can be redrawn by hand on a phone |
-| 7 | **VRM export**, if wanted | Opens in two other VRM apps with the right licence text in the file |
+| 7 | **VRM export** (built: `src/creator/export.js`; opened in Blender, not yet in a VRM app) | Opens in two other VRM apps with the right licence text in the file |
 
 ### How it is judged
 
