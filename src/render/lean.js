@@ -4,9 +4,11 @@
 import * as THREE from 'three';
 import { freeArray } from './uploads.js';
 
-let small = false;
-// told by main.js: is this a phone (or set to run as one)?
-export function setLean(quality) { small = quality === 'mobile' || quality === 'low'; }
+let small = false, near = false;
+// told by main.js: is this a phone (or set to run as one)? tight: one with little memory, or whose memory has run out before
+export function setLean(quality, tight = false) { small = quality === 'mobile' || quality === 'low'; near = tight; }
+// how much of the city round you a phone in the streets keeps, and draws (m)
+export const reach = () => (near ? { keep: 800, far: 780 } : { keep: 1100, far: 1050 });
 export const lean = () => small;
 
 // A shape's box and ball, as three measures them, but straight from the numbers: point by point through its attribute they
@@ -45,6 +47,9 @@ export function packedNormals(N) {
   return new THREE.BufferAttribute(A, 4, true);
 }
 
+// numbers that need no more than three figures (a road's class, width and lanes; metres to its next junction): two bytes each, not four
+export function halved(a) { const F = a.array, A = new Uint16Array(F.length); for (let i = 0; i < F.length; i++) A[i] = THREE.DataUtils.toHalfFloat(F[i]); return new THREE.Float16BufferAttribute(A, a.itemSize); }
+
 function texturesOf(root, visit) {
   const of = (t) => { if (t?.isTexture) visit(t); };
   // (a figure's shadow is cut out with the picture of its lighter self, which is not this model's to shrink or let go)
@@ -62,11 +67,57 @@ export async function fitTextures(root, max = 512) {
       for (const t of ts) { t.source.data = s; t.needsUpdate = true; }
       im.close?.();
       await new Promise((r) => setTimeout(r, 0)); // (each is read and scaled on the spot: 0.1 s on a phone)
-    } catch (e) { console.warn('texture not shrunk', e); return; } // (a browser that can't: as it is)
+    } catch { // (an older Safari can't: drawn smaller instead, for at full size a dozen people were more than an iPhone has)
+      try {
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(im, 0, 0, w, h);
+        for (const t of ts) { t.source.data = c; t.needsUpdate = true; }
+        im.close?.();
+      } catch (e) { console.warn('texture not shrunk', e); return; }
+    }
   }
 }
 // a crowd figure's shape: all but what its culling reads (where its points are, and the bones they follow)
 export function gpuOnlySkinned(root) { root.traverse((o) => { if (o.isSkinnedMesh && o.geometry.attributes.position?.array) gpuOnly(o.geometry, ['position', 'skinIndex', 'skinWeight']); }); }
+// A PLACE YOU ARE NOT IN gives back what it has on the graphics chip: Eden, the space round it, the map and the planets'
+// ground were a fifth of all a phone held in a city. Everything is still with the page and goes up again when next drawn;
+// what the page let go of (a shape's numbers, a closed picture) could not, and stays
+export function park(scenes, keep) {
+  const kept = new Set(), done = new Set();
+  const each = (root, shape, picture) => {
+    root.traverse((o) => {
+      if (o.geometry) shape(o.geometry, o);
+      for (const m of [].concat(o.material || [])) { for (const k in m) if (m[k]?.isTexture) picture(m[k]); for (const k in m.uniforms || {}) if (m.uniforms[k]?.value?.isTexture) picture(m.uniforms[k].value); }
+    });
+  };
+  each(keep, (g) => kept.add(g), (t) => kept.add(t.source));
+  const whole = (a) => !a || !!(a.isInterleavedBufferAttribute ? a.data.array : a.array);
+  for (const s of scenes) each(s, (g, o) => {
+    if (kept.has(g) || done.has(g) || !whole(g.index) || !Object.values(g.attributes).every(whole)) return;
+    done.add(g); g.dispose();
+    if (o.isInstancedMesh && o.instanceMatrix.array) o.dispose();
+  }, (t) => {
+    if (kept.has(t.source) || done.has(t) || t.isRenderTargetTexture || t.isVideoTexture) return;
+    const d = t.source.data;
+    if (!(Array.isArray(d) ? d.every((q) => q?.width || q?.data) : d?.data || d?.width)) return;
+    done.add(t); t.dispose();
+  });
+  return done.size;
+}
+// a sign's lettering, drawn at full size: on a phone half of it is as sharp as it ever shows, at a quarter of the memory
+export function signTexture(c) {
+  if (!small) return new THREE.CanvasTexture(c);
+  const h = document.createElement('canvas'); h.width = c.width >> 1; h.height = c.height >> 1;
+  const g = h.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, h.width, h.height);
+  c.width = c.height = 0;
+  return new THREE.CanvasTexture(h);
+}
+// for a shape that rays are cast at but whose looks only the chip still has: where a ray meets it, and no more
+export function rayBare(m) {
+  const g = new THREE.BufferGeometry(), full = m.geometry, cast = m.raycast;
+  g.setAttribute('position', full.attributes.position);
+  m.raycast = function (ray, hits) { const G = this.geometry; g.index = G.index; g.groups = G.groups; g.drawRange = G.drawRange; g.boundingSphere = G.boundingSphere; g.boundingBox = G.boundingBox; this.geometry = g; try { cast.call(this, ray, hits); } finally { this.geometry = G; } };
+}
 // the page's own copy of a model's pictures, once every one is on the GPU (and nothing draws from them again)
 export function closeTextures(root) {
   const seen = new Set();

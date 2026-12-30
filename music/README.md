@@ -37,6 +37,7 @@ with a full band in *Someday Shoreline*, very slowly in *Above the Blue*, and in
 
 `sfx.py` reads recordings named by their number on freesound.org (`669623.mp3`; the list is in `public/audio/CREDITS.txt`) and
 writes two strips, `public/audio/sfx/engine.mp3` and `sfx.mp3`, with `src/audio/bank.json` saying where each sound is.
+`node more.mjs <folder>` does the same for the crossing bells, train chimes and helicopter (`more.mp3`, `src/audio/more.json`); it needs only Node and ffmpeg.
 
 In the game: `src/audio/audio.js` plays the sound effects, `gearbox.js` works out an engine's revs, `engine.js` plays them, `score.js` picks the soundtrack, `radio.js` is the car radio, and
 `songs.js` lists the songs. After changing a song's length, change it there too.

@@ -281,7 +281,7 @@ export class BareGround {
   }
   park(L, quality) {
     L.parked = new THREE.Group(); L.parked.name = 'bare-ground-cars'; this.group.add(L.parked);
-    const most = quality === 'mobile' ? 3 : quality === 'medium' ? 6 : 9, KIND = ['kei', 'sedan', 'minivan', 'suv', 'kei', 'van'];
+    const most = quality === 'mobile' || quality === 'low' ? 3 : quality === 'medium' ? 6 : 9, KIND = ['kei', 'sedan', 'minivan', 'suv', 'kei', 'van'];
     // (every so-manieth of them, so they stand about all over it and not in one end)
     const step = Math.max(1, this.cars.length / most);
     const all = this.cars.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)).slice(0, most).map((C) => vehicleModel(KIND[C.n % KIND.length]).then((m) => {

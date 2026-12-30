@@ -27,6 +27,7 @@ import { breath } from './render/bootJobs.js';
 import { LensShader, ScenePass, ContactPass, MirrorPass, InkPass, GradePass, gradeKey } from './render/post.js';
 import { loadSky } from './render/sky.js';
 import { startWeather } from './render/weather.js';
+import { CrashGuard } from './render/crashGuard.js';
 import { preloadPlanets, setPlanetAnisotropy } from './render/planets.js';
 import { BODIES } from './data/bodies.js';
 import { createInput } from './ui/input.js';
@@ -37,7 +38,7 @@ import { Hud, fmtDur } from './ui/hud.js';
 import { dropLoader } from './ui/dropLoader.js';
 import { eden } from './sim/eden.js';
 import { paintShip } from './render/eden/livery.js';
-import { lean, setLean } from './render/lean.js';
+import { lean, park, setLean } from './render/lean.js';
 import { PixelBudget, Ease } from './render/pixelBudget.js';
 import { battery, choose, facts, measure, Tuner } from './render/hardware.js';
 import { patient } from './render/patient.js';
@@ -93,10 +94,16 @@ async function boot() {
     state, renderer, mode: 'local', dev: params.has('dev'),
     quality: 'high', auto: !QUALITY[savedQ], hardware: choice.name, set: null, // (set: the quality's single settings)
   };
+  // (did the last visit end in the middle of a city, the page closed under it? Then this one is lighter: crashGuard.js)
+  const guard = new CrashGuard({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k) }), phone = choice.kind === 'phone', lighter = phone ? guard.level : 0;
+  // (Apple says nothing of its phones' memory, and closes a page sooner than most)
+  const tight = phone && (lighter > 0 || (seen.memory || 8) <= 4 || /apple/i.test(seen.renderer || ''));
+  const ease1 = (c) => { if (lighter > 1) c.tier = 'low'; return c; };
+  ease1(choice);
   const pick = () => { const t = app.auto ? tuner.apply(choice) : { tier: app.quality, set: {} }; app.quality = t.tier; app.set = { ...QUALITY[t.tier], ...t.set }; };
   if (!app.auto) app.quality = savedQ;
   pick();
-  setLean(app.quality);
+  setLean(app.quality, tight);
   app.input = createInput(app);
 
   progress(0.2, 'Loading Eden');
@@ -205,7 +212,7 @@ async function boot() {
   // the small things that change without anyone seeing it: how many people and cars, how finely the contact shadows are read
   const settle = () => { app.earthView.life?.setQuality(app.quality, app.set); };
   const setAll = () => {
-    changed = false; setLean(app.quality); ease.reset(); app.ease = 0;
+    changed = false; setLean(app.quality, tight); ease.reset(); app.ease = 0;
     app.surfaceView.applyQuality();
     app.earthView.applyQuality?.();
     makeComposer();
@@ -230,7 +237,7 @@ async function boot() {
       }
       if (known?.measured != null) remember();
     }
-    choice = choose(seen, known?.measured ?? null);
+    choice = ease1(choose(seen, known?.measured ?? null));
     if (app.auto && JSON.stringify(tuner.apply(choice)) !== was) changed = true;
   };
   setTimeout(() => study().catch(() => {}), 6000);
@@ -265,6 +272,8 @@ async function boot() {
       if (state.presence !== 'earth' || state.aboard) return;
       if (app.localView.cargoTotal()) app.localView.unload();
       app.hud.flash();
+      // (on a phone the city you leave goes before the next one comes: the two at once were more than some have)
+      if (lean() && app.flight === 'earth' && !(Math.hypot(drop.lat - (app.earthView.info?.lat ?? 99), drop.lon - (app.earthView.info?.lon ?? 999)) < 0.05)) app.earthView.osm.release();
       const walk = drop.mode === 'walk', car = ['drive', 'race', 'bike'].includes(drop.mode) ? drop.car || 'sedan' : null;
       const air = drop.mode === 'glide' ? 'glider' : drop.mode === 'plane' ? 'plane' : null;
       app.earthView.enter(drop.lat, drop.lon, walk || car ? 2 : drop.alt ?? 1500, drop.heading ?? 60, { walk, car, air, race: drop.mode === 'race' });
@@ -283,7 +292,7 @@ async function boot() {
       const got = S.deposit(state, 'earth', app.earthView.debris.take());
       setTimeout(() => app.hud.toast(`Delivered ${Math.round(got)} t of re-entry salvage to Eden`, 'good'), 900);
     }
-    if (app.flight === 'earth' && m !== 'earth' && m !== 'map' && lean()) app.earthView.osm.release();
+    if (app.flight === 'earth' && m !== 'earth' && m !== 'map' && lean()) { app.earthView.osm.release(); park([app.earthView.scene], m === 'ship' ? app.shipView.scenes[0] : app.localView.scene); }
     if (app.flight === 'surface' && m !== 'surface' && m !== 'map') {
       if (app.surfaceView.cargoTotal()) app.surfaceView.unload();
       app.surfaceView.leave();
@@ -295,6 +304,7 @@ async function boot() {
     if (m !== 'map') app.flight = m;
     const was = app.mode;
     app.mode = m;
+    if (m === 'earth' && was !== m && lean()) park([app.localView.scene, app.mapView.scene, app.surfaceView.scene, ...app.shipView.scenes], app.earthView.scene);
     // home aboard Eden after an expedition launched from the bridge: what you found comes back with you
     if (m === 'ship' && was !== 'map') app.finishExpedition(['act', 'place', 'base']);
     document.getElementById('labels').style.display = m === 'map' ? '' : 'none';
@@ -402,6 +412,7 @@ async function boot() {
   progress(1, 'Ready');
   const greet = () => {
     if (!state.seenIntro) app.hud.showIntro();
+    else if (phone && guard.fell) app.hud.toast('The game was closed by your phone last time, so it runs lighter now', '');
     else if (away > 60000) app.hud.toast(`Welcome back. ${fmtDur(away)} passed · your drones kept working.`, 'good');
   };
   // a link to the character creator, or to a character (creator/link.js), when the page opens with one and when one is put in the address later
@@ -432,11 +443,12 @@ async function boot() {
   });
   if (navigator.userActivation?.hasBeenActive) audio.start(); // (a key or a tap while this was still loading counts)
 
-  addEventListener('visibilitychange', () => { if (document.hidden) { lastCloud = 0; app.save(); } });
-  addEventListener('pagehide', () => app.save());
+  addEventListener('visibilitychange', () => { if (document.hidden) { guard.wipe(); lastCloud = 0; app.save(); } });
+  addEventListener('pagehide', () => { if (!lost) guard.wipe(); app.save(); });
   // the graphics chip taken from the page (a phone does it to one left in the background): everything drawn is gone, and
   // most of it is no longer in memory to send again. Saved, and started afresh when the chip is back
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); app.save(); });
+  let lost = false;
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = !document.hidden && guard.on; app.save(); }); // (taken from under you while you play: too much was asked of it)
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
   let last = performance.now(), tickAcc = 0, saveAcc = 0, guestsOn = false, skip = 0, covered = false;
@@ -460,6 +472,7 @@ async function boot() {
     }
     saveAcc += dt;
     if (saveAcc > 10) { saveAcc = 0; app.save(); }
+    guard.playing(phone && app.mode === 'earth' && !document.hidden);
 
     if (app.hud.pause.frame(dt)) return; // (the street menu is open: it draws the screen, the city stands still)
     if (creator.active) { app.input.sample(0); creator.frame(dt); return; } // (a character is being made: that screen draws for itself)

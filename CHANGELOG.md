@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.60.1] - 2026-12-30
+
+### Changed
+
+- On phones a city takes about a third less memory, and on the lowest setting far less still: less of it is kept round you, shapes and signs are stored smaller, and what the screen no longer needs is let go.
+- On phones the echo of the streets is shorter, which leaves more of the processor for the game.
+- Level crossings ring with recordings of real ones, Japan's two-tone alarm in Japan and a struck bell elsewhere. Train doors and announcements have recorded chimes, and the police helicopter is the deep beat of a real one.
+
+### Fixed
+
+- On phones, going home or to another city lets go of the one you left. It used to stay in memory, a little more with every trip, until the phone closed the game.
+- If a phone closes the game while you are in a city, the next start is lighter, and it goes back to normal after a good while without trouble.
+- iPads get the phone's settings. They call themselves Macs and were given a desktop computer's city.
+- On iPhones the sound comes back after a call or a look at another app.
+- Older versions of Safari show the game's pictures.
+
 ## [0.60.0] - 2026-12-30
 
 ### Changed
@@ -1769,7 +1785,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.1...HEAD
+[0.60.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.1...v0.60.0
 [0.59.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.0...v0.59.1
 [0.58.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.0...v0.58.1

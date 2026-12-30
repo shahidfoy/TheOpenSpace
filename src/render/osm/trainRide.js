@@ -13,7 +13,7 @@ import { emit } from '../../sim/state.js';
 // speed between stations, braking to the mark, the doors, the dwell. Inside it is a car of its own, after
 // the trains of the place (trainCabin.js), with the screens over each door; the city or the tunnel going by the windows. The other passengers
 // sit, stand on their phones and hang on to the straps; at each station some get off and others get on, more of
-// them at the rush hours. The chimes, the rumble and the motors' whine are synthesised (audio.js).
+// them at the rush hours. The chimes and the rumble are recordings, the motors' whine is made in code (audio.js).
 //
 //   WASD walks up and down the car, the mouse looks round, Space sits down (on a free seat near you) or stands up,
 //   the wheel goes outside to watch the train run (and back in), E gets off when the doors are open.
@@ -269,10 +269,10 @@ export class TrainRide {
     }
     if (R.atStop && R.dwell > 0 && R.dwell < 6.5 && !this.closing) { this.closing = true; audio.chime('close'); }
     const moving = R.v > 0.5;
-    if (moving && !this.moving) { this.announced = null; const nm = this.nameOf(next); if (nm) { audio.chime('next'); emit('toast', { text: `🚆 This is the ${this.lineName()} · the next station is ${nm}` }); } }
+    if (moving && !this.moving) { this.announced = null; const nm = this.nameOf(next); if (nm) { audio.chime('notice'); emit('toast', { text: `🚆 This is the ${this.lineName()} · the next station is ${nm}` }); } }
     this.moving = moving;
     const togo = R.togo != null ? R.togo : this.guess ? this.guess.d : Infinity;
-    if (next && togo < 420 && togo > 30 && this.announced !== next) { this.announced = next; audio.chime('next'); emit('toast', { text: `🚆 We will soon arrive at ${this.nameOf(next)}` }); }
+    if (next && togo < 420 && togo > 30 && this.announced !== next) { this.announced = next; audio.chime('notice'); emit('toast', { text: `🚆 We will soon arrive at ${this.nameOf(next)}` }); }
     this.doorsWas = open;
     // ---- the screen over the doors (Japanese and English in turn)
     this.tick += dt;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lean, packedNormals } from '../../lean.js';
 
 // WHAT A STATION IS MADE OF: glazed tile, polished stone, metal panels and lines of light, with reflections that are true.
 // Down there nothing moves but you and the trains, and the rooms are simple, so each wet-looking tile traces its own ray:
@@ -92,6 +93,16 @@ export function surfaceFrame(exposure) { SHARED.uFix.value = 1.05 / Math.max(0.4
 const lin = new Map();
 export const paint = (h) => { let c = lin.get(h); if (!c) { const q = new THREE.Color(h); lin.set(h, (c = [q.r, q.g, q.b])); } return c; };
 const WHITE = [1, 1, 1];
+// ON A PHONE in 48 bytes a point in place of 76: a station was the most of all a city had on its graphics chip. (Where it is and
+// what it is made of stay as they are; which way it faces, its paint and its hall's width need no more than this)
+function packed(name, F, m) {
+  const n = F.length / m;
+  if (name === 'normal') return packedNormals(F);
+  if (name === 'color') { const A = new Uint8Array(n * 4).fill(255); for (let i = 0; i < n; i++) for (let e = 0; e < 3; e++) A[i * 4 + e] = Math.min(255, Math.round(F[i * 3 + e] * 255)); return new THREE.BufferAttribute(A, 4, true); }
+  if (name === 'aDir') return new THREE.BufferAttribute(Int16Array.from(F, (v) => Math.round(v * 32767)), 2, true);
+  if (name === 'aBox') return new THREE.Float16BufferAttribute(Uint16Array.from(F, (v) => THREE.DataUtils.toHalfFloat(v)), 4);
+  return new THREE.BufferAttribute(F, m);
+}
 export class Kit {
   constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.b = []; this.d = []; this.i = []; this.box = [0, 0, 0, 3.2]; this.dir = [0, 0]; }
   // where the next pieces stand: in a hall (from o0 to o1 across, its direction) or in the concourse
@@ -138,13 +149,14 @@ export class Kit {
   }
   // the pieces in squares of cell metres: [{ geometry, x, z, r }]
   * squares(cell = 90) {
-    const P = this.p, I = this.i, bins = new Map();
+    const P = this.p, I = this.i, lists = [['position', P, 3], ['normal', this.n, 3], ['color', this.c, 3], ['aSt', this.s, 4], ['aBox', this.b, 4], ['aDir', this.d, 2]], bins = new Map();
+    this.p = []; this.n = []; this.c = []; this.s = []; this.b = []; this.d = []; this.i = []; // (let go of here: whoever still holds this builder held 300 MB of numbers under Shibuya)
     for (let t = 0; t < I.length; t += 3) { const v = I[t] * 3, k = Math.floor(P[v] / cell) * 4096 + Math.floor(P[v + 2] / cell); let L = bins.get(k); if (!L) bins.set(k, (L = [])); L.push(I[t], I[t + 1], I[t + 2]); }
     const out = [];
     for (const L of bins.values()) {
       yield;
       const map = new Map(), idx = new Uint32Array(L.length), g = new THREE.BufferGeometry(); L.forEach((v, i) => { let w = map.get(v); if (w === undefined) map.set(v, (w = map.size)); idx[i] = w; });
-      for (const [name, A, m] of [['position', this.p, 3], ['normal', this.n, 3], ['color', this.c, 3], ['aSt', this.s, 4], ['aBox', this.b, 4], ['aDir', this.d, 2]]) { const F = new Float32Array(map.size * m); for (const [v, w] of map) for (let e = 0; e < m; e++) F[w * m + e] = A[v * m + e]; g.setAttribute(name, new THREE.BufferAttribute(F, m)); }
+      for (const [name, A, m] of lists) { const F = new Float32Array(map.size * m); for (const [v, w] of map) for (let e = 0; e < m; e++) F[w * m + e] = A[v * m + e]; g.setAttribute(name, lean() ? packed(name, F, m) : new THREE.BufferAttribute(F, m)); }
       g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere(); const c = g.boundingSphere;
       out.push({ geometry: g, x: c.center.x, z: c.center.z, r: c.radius });
     }

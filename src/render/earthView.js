@@ -327,6 +327,7 @@ async function loadTile(t) {
     tex.anisotropy = 4;
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
+    if (lean()) tex.onUpdate = () => { tex.onUpdate = null; bmp.close?.(); };
     tex.needsUpdate = true;
     t.tex = tex;
   }).catch(() => {});
@@ -345,10 +346,10 @@ function pump() {
     if (t.wanted) loadTile(t);
     else CACHE.delete(t.key);
   }
-  const most = lean() ? 150 : 420; // (the tiles you have passed over: each its photo and heights)
+  const most = lean() ? 48 : 420, spare = lean() ? 6 : 40; // (the tiles you have passed over: each its photo and heights)
   if (CACHE.size > most) {
     const old = [...CACHE.values()].filter((t) => !t.wanted && t.loaded).sort((a, b) => a.used - b.used);
-    for (const t of old.slice(0, CACHE.size - most + 40)) { t.tex?.dispose(); CACHE.delete(t.key); }
+    for (const t of old.slice(0, CACHE.size - most + spare)) { t.tex?.dispose(); CACHE.delete(t.key); }
     FINEST = new Map();
   }
 }
@@ -1194,7 +1195,7 @@ export class EarthView {
     // (the finest one up to where the streets round you go to their wide ring: they lie on its heights)
     const zc = agl < 4000 ? 14 : THREE.MathUtils.clamp(Math.floor(Math.log2((40075016 * latC) / (agl * 2.2))), 5, 14);
     const levels = [zc, zc - 2, zc - 4].map((z) => Math.max(1, z));
-    const K = this.app.quality === 'mobile' ? 1 : KR;
+    const K = lean() ? 1 : KR;
     const want = new Set();
     for (const t of CACHE.values()) t.wanted = false;
     levels.forEach((z, li) => {
@@ -1271,7 +1272,7 @@ export class EarthView {
     let life = 0;
     if (landed) {
       // (nor on a glacier or a bare mountain, where no road or path runs near)
-      const L = this.life, warm = L?.people?.near, bare = L?.nobody > 2.5, nearK = bare || !warm || warm.enabled === false ? 1 : warm.warmTotal != null ? (warm.warmTotal ? Math.min(1, warm.warmed / Math.min(this.app.quality === 'mobile' ? 3 : 5, warm.warmTotal)) : 1) : 0;
+      const L = this.life, warm = L?.people?.near, bare = L?.nobody > 2.5, nearK = bare || !warm || warm.enabled === false ? 1 : warm.warmTotal != null ? (warm.warmTotal ? Math.min(1, warm.warmed / Math.min(lean() ? 3 : 5, warm.warmTotal)) : 1) : 0;
       // (set down in the water, there is no street to fill)
       const crowd = bare || this.walk.active && this.walk.ctrl && this.water.at(this.walk.pos.x, this.walk.pos.z, _wat) ? 1 : L?.wantPeds ? Math.min(1, L.peds.length / (L.wantPeds * 0.8)) : 0;
       const parts = [o.kit ? 1 : 0, o.props ?? 1, this.osm?.plateau?.detailState?.() ?? 1, L?.people?.hi ? 1 : 0, nearK, crowd];

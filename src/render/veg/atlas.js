@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadPicture } from '../pictures.js';
+import { isPhone } from '../hardware.js';
 
 // THE FOLIAGE ATLAS: every leaf, frond, blossom, blade and bark the plants use, in one texture, so one material draws
 // every species and the ivy. The leaves are modelled one by one and photographed from above by blender/build_foliage.py
@@ -34,7 +35,7 @@ export function barkUV([x, w], u, v) {
   return slotUV([x, 2048, w, 512], u, 1 - t);
 }
 
-const phone = () => /Android|iPhone|iPad/i.test(navigator.userAgent) || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600);
+const phone = isPhone;
 function load(file) {
   const t = loadPicture(`${import.meta.env.BASE_URL}textures/veg/${file}`, null, null, { once: true });
   t.anisotropy = 4;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { audio } from '../../audio/audio.js';
+import { inJapan } from '../../data/fleets.js';
 
 // LEVEL CROSSINGS AT WORK (railBridges.js levelCrossings stands their posts): a train coming, the lamps blink in turn, the
 // barriers come down, cars and people wait; once the last car is through they go up again
@@ -79,7 +80,7 @@ export class LevelCrossings {
     }
     this.arms.count = a; this.lamps.count = b;
     if (b) { this.arms.instanceMatrix.needsUpdate = this.lamps.instanceMatrix.needsUpdate = this.lamps.instanceColor.needsUpdate = true; }
-    if (ring < 90 && (this.bell = (this.bell || 0) - dt) <= 0) { this.bell = 0.42; this.high = !this.high; audio.bell?.(this.high, 1 - ring / 90); }
+    if (ring < 90) { const I = this.layer.view?.info; audio.bell(I?.lat == null || inJapan(I.lat, I.lon), 1 - ring / 90); }
   }
   // the way in front of train R: [x, y, z, how far on] every 8 m, over the next pieces of track too (looked up 4 times a second)
   ahead(R, trains) {

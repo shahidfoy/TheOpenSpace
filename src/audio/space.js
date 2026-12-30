@@ -12,13 +12,15 @@ function room(c, sec, knocks, dull) {
   return b;
 }
 
+import { lean } from '../render/lean.js';
+
 export class Space {
   constructor(A) { this.A = A; this.sends = new Map(); this.k = 0; }
   build(c, to) {
     this.inlet = c.createGain();
     const wet = (buf, g) => { const v = c.createConvolver(), o = c.createGain(); v.buffer = buf; o.gain.value = g; v.connect(o).connect(to); return { v, o }; };
-    this.street = wet(room(c, 1.7, [[0.021, 0.5], [0.043, -0.45], [0.071, 0.55], [0.098, -0.4], [0.137, 0.35], [0.19, -0.22]], 0.42), 0.5);
-    this.tunnel = wet(room(c, 2.1, [[0.013, 0.8], [0.024, -0.7], [0.041, 0.6], [0.067, -0.45], [0.1, 0.35]], 0.35), 0);
+    this.street = wet(room(c, lean() ? 0.9 : 1.7, [[0.021, 0.5], [0.043, -0.45], [0.071, 0.55], [0.098, -0.4], [0.137, 0.35], [0.19, -0.22]], 0.42), 0.5);
+    this.tunnel = wet(room(c, lean() ? 1.3 : 2.1, [[0.013, 0.8], [0.024, -0.7], [0.041, 0.6], [0.067, -0.45], [0.1, 0.35]], 0.35), 0);
     this.inlet.connect(this.street.v); this.on = false;
   }
   from(node, amount) { const g = this.A.ctx.createGain(); g.gain.value = amount; node.connect(g).connect(this.inlet); this.sends.set(node, g); }

@@ -1,4 +1,4 @@
-import { fitTextures, lean } from '../lean.js';
+import { fitTextures, gpuOnly, lean } from '../lean.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -552,7 +552,7 @@ function addMissingLamps(T) {
 // (none at the moment: the generated Tokyo taxi body was taken out, the kit's hand-built body is used)
 export const HQ_BODIES = {};
 const hqCache = new Map();
-const fitted = async (g) => { await fitTextures(g.scene); return g; }; // (a phone: smaller pictures)
+const fitted = async (g) => { await fitTextures(g.scene, 384); return g; }; // (a phone: smaller pictures)
 function hqBody(kit, T) {
   const H = HQ_BODIES[kit];
   if (!H) return Promise.resolve(null);
@@ -879,6 +879,12 @@ function farLod(T, root, rig, inner) {
   for (const o of bulbs) { o.material.polygonOffset = true; o.material.polygonOffsetFactor = o.material.polygonOffsetUnits = -2; } // (over the far shape's own)
   // (after the lamps are set: far off only those that shine are drawn)
   rig.shine = () => { for (const o of bulbs) o.visible = !rig.isFar || o.material.emissiveIntensity > 0.31; };
+  // (on a phone the full shapes' numbers go once the chip has them, all that is asked of them being known by now: 5 MB a kind of car)
+  if (lean()) {
+    roofSpot(T);
+    for (const s of stay) plainCar(s[1], () => {});
+    for (const o of [...detail, ...stay.map((s) => s[0])]) if (o.geometry !== full) gpuOnly(o.geometry);
+  }
   rig.lod = (on) => {
     if (on === rig.isFar) return;
     rig.isFar = on; far.visible = on; shade.visible = !on;

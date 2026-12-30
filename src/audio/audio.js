@@ -1,6 +1,6 @@
 // THE SOUND ENGINE: a mixer with buses, and every sound the game makes. The engines, tyres, crashes, blows, blades, guns, voices,
-// sirens and trains are recordings of the real thing (bank.js; made by music/sfx.py), never the same take twice running; chimes,
-// bells, blips and air are made here with Web Audio; the music is files (score.js, radio.js). Browsers only start audio after a
+// sirens, trains, bells and chimes are recordings of the real thing (bank.js; made by music/sfx.py and more.mjs), never the same
+// take twice running; blips and air are made here with Web Audio; the music is files (score.js, radio.js). Browsers only start audio after a
 // user gesture, so the context is created lazily and resumed on the first tap or key press.
 //
 //   import { audio } from '../audio/audio.js';
@@ -17,7 +17,8 @@
 //   audio.play(name, { vol, rate, gap })             (one-shot: a swing, a shot, a block ... see ACTS)
 //   audio.shot(name, { vol, rate, at, low, bus })     (one-shot: a recording by its name in bank.json)
 //   audio.setMuted(on)  audio.setLevel('music' | 'sounds', 0..1)
-//   audio.clack(s)  audio.chime(kind)                (one-shots: a rail joint; 'door' / 'close' / 'next')
+//   audio.clack(s)  audio.chime(kind)                (one-shots: a rail joint; 'door' / 'close' / 'notice' / 'next')
+//   audio.bell(japan, s)                             (per frame: a level crossing that is shut)
 import { loadBank, fetchStrips } from './bank.js';
 import { Engine } from './engine.js';
 import { Space } from './space.js';
@@ -121,34 +122,15 @@ class Siren {
   }
 }
 
-// a helicopter overhead: each blade slaps the air its own way, the turbine hisses over it, and it never holds still
+// a helicopter overhead: a recording of one, nothing but its deep beat. It banks and drifts, so it is never quite the same, and
+// it rises as it comes towards you
 class Rotor {
-  constructor(A) { this.A = A; this.out = null; }
-  build() {
-    const c = this.A.ctx, r = c.sampleRate, beats = 43, n = Math.round(r * 4.03), b = c.createBuffer(1, n, r), d = b.getChannelData(0), any = (a, z) => a + Math.random() * (z - a);
-    // four seconds, every slap another; what a slap leaves over runs on into the next, and the last into the first
-    for (let q = 0; q < beats; q++) {
-      const at = Math.round(((q + any(-0.05, 0.05)) / beats) * n), loud = any(0.55, 1.05) * (q % 2 ? 0.8 : 1.2), deep = any(52, 66), dry = any(26, 44), crack = any(30, 75), edge = any(0.08, 0.3); let y = 0, z = 0;
-      for (let i = 0; i < r * 0.2; i++) {
-        const s = i / r, w = Math.random() * 2 - 1; y += edge * (w - y); z += 0.05 * (w - z);
-        d[(at + i + n) % n] += loud * Math.min(1, s / 0.004) * (Math.sin(2 * Math.PI * (deep * s + 0.5 * (1 - Math.exp(-s * 60)))) * Math.exp(-s * dry) * 0.7 + y * Math.exp(-s * crack) * 1.5 + z * Math.exp(-s * 16) * 1.3);
-      }
-    }
-    this.f = c.createBiquadFilter(); this.f.type = 'lowpass'; this.f.frequency.value = 500;
-    this.out = c.createGain(); this.out.gain.value = 0; this.f.connect(this.out).connect(this.A.bus.sfx); this.A.space.from(this.out, 0.8);
-    this.src = [-0.5, 0.5].map((side, i) => { const s = c.createBufferSource(), late = c.createDelay(0.1); s.buffer = b; s.loop = true; late.delayTime.value = i * 0.011; this.A.toSide(s.connect(late), side, 0.7).connect(this.f); s.start(); return s; });
-    const hiss = c.createBufferSource(); hiss.buffer = this.A.noiseBuf(); hiss.loop = true; hiss.start();
-    this.sing = [[1150, 22, 0.55], [2310, 26, 0.1], [4300, 5, 0.05]].map(([f, q, g], i) => { const p = c.createBiquadFilter(), v = c.createGain(); p.type = 'bandpass'; p.frequency.value = f; p.Q.value = q; v.gain.value = g; this.A.toSide(hiss.connect(p).connect(v), i - 1).connect(this.f); return { p, f }; });
-  }
+  constructor(A) { this.A = A; this.bed = new Bed(A, 'heli', { room: 0.5, wide: 0.5 }); }
   set(g) {
-    if (!this.A.ready || (!g && !this.out)) return;
-    if (!this.out) this.build();
-    // (it banks and drifts: the beat is never quite the same, and it rises as it comes towards you)
+    if (!this.A.bank?.loops.heli || (!g && !this.bed.out)) return;
     const t = this.A.ctx.currentTime, was = this.g ?? g; this.g = was + (g - was) * 0.1;
-    const r = 1 + Math.sin(t * 0.9) * 0.022 + Math.sin(t * 2.3) * 0.014 + Math.max(-0.06, Math.min(0.06, (g - this.g) * 0.4)), swing = 1 + Math.sin(t * 0.7 + 1) * 0.22;
-    for (const s of this.src) s.playbackRate.setTargetAtTime(r, t, 0.2);
-    for (const w of this.sing) w.p.frequency.setTargetAtTime(w.f * r * (1 + (r - 1) * 2), t, 0.2);
-    this.out.gain.setTargetAtTime(Math.min(0.42, g * 0.42) * swing, t, 0.3); this.f.frequency.setTargetAtTime((350 + g * g * 3000) * swing, t, 0.3);
+    const r = 1 + Math.sin(t * 0.9) * 0.022 + Math.sin(t * 2.3) * 0.014 + Math.max(-0.06, Math.min(0.06, (g - this.g) * 0.4));
+    this.bed.level(Math.min(1, g) ** 1.3 * 0.6 * (1 + Math.sin(t * 0.7 + 1) * 0.22), r, 0.3);
   }
 }
 
@@ -200,12 +182,12 @@ class AudioEngine {
     const unlock = () => this.start();
     for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, unlock, { passive: true });
     // another tab is in front: silence
-    document.addEventListener('visibilitychange', () => { if (this.ctx) document.hidden ? this.ctx.suspend() : this.ctx.resume(); });
+    document.addEventListener('visibilitychange', () => { if (this.ctx) (document.hidden ? this.ctx.suspend() : this.ctx.resume()).catch(() => {}); }); // (refused until you touch the screen: start)
   }
 
   // given: a context to play into instead of the speakers (tests record with it)
   start(given = null) {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {}); return; } // (an iPhone says 'interrupted' after a call or a look at another app: it stayed silent from then on)
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC && !given) return;
     this.ctx = given || new AC();
@@ -264,16 +246,17 @@ class AudioEngine {
   }
 
   // one take of a recording, never the last one again, a little higher or lower each time. low: a ceiling (Hz), for something dull
-  shot(name, { vol = 1, rate = 1, at = 0, low = 0, gap = 0, bus = 'sfx', room = ECHO[name] || 1, pan = 0 } = {}) {
+  // exact: as recorded, at its own pitch, loudness and place (a bell, a chime). take: this one of them, in turn
+  shot(name, { vol = 1, rate = 1, at = 0, low = 0, gap = 0, bus = 'sfx', room = ECHO[name] || 1, pan = 0, exact = false, take = -1 } = {}) {
     const L = this.bank?.shots[name]; if (!L || vol <= 0.002) return;
     const c = this.ctx, now = c.currentTime, t = Math.max(at, now);
     if (gap) { if (now - (this.last['=' + name] ?? -9) < gap) return; this.last['=' + name] = now; }
-    let i = Math.floor(Math.random() * L.length); if (L.length > 1 && i === this.took[name]) i = (i + 1) % L.length; this.took[name] = i;
-    const s = c.createBufferSource(), g = c.createGain(); s.buffer = L[i].buf; s.playbackRate.value = rate * (0.95 + Math.random() * 0.1); g.gain.value = vol * (0.9 + Math.random() * 0.2);
+    let i = Math.floor(Math.random() * L.length); if (L.length > 1 && i === this.took[name]) i = (i + 1) % L.length; if (take >= 0) i = take % L.length; this.took[name] = i;
+    const s = c.createBufferSource(), g = c.createGain(); s.buffer = L[i].buf; s.playbackRate.value = exact ? rate : rate * (0.95 + Math.random() * 0.1); g.gain.value = exact ? vol : vol * (0.9 + Math.random() * 0.2);
     if (low) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = low; s.connect(f).connect(g); } else s.connect(g);
     // the big ones are wide: a little later on one side than on the other
     if (WIDE.has(name)) { const d = c.createDelay(0.05), way = Math.random() < 0.5 ? -1 : 1; d.delayTime.value = 0.009 + Math.random() * 0.006; this.toSide(g, 0.45 * way).connect(this.bus[bus]); this.toSide(g.connect(d), -0.9 * way, 0.6).connect(this.bus[bus]); }
-    else this.toSide(g, (pan || 0.12) * (Math.random() * 2 - 1)).connect(this.bus[bus]);
+    else this.toSide(g, exact ? 0 : (pan || 0.12) * (Math.random() * 2 - 1)).connect(this.bus[bus]);
     this.space.from(g, room); s.onended = () => { this.space.drop(g); g.disconnect(); };
     s.start(t);
   }
@@ -316,18 +299,16 @@ class AudioEngine {
     const t = this.ctx.currentTime;
     for (const d of [0, 0.085]) this.shot('land', { vol: 0.42 * s * (d ? 0.8 : 1), rate: 1.3, at: t + d, low: 1100, room: 0.2 });
   }
-  // the chimes in a train: the doors' two-tone ('door' opening, 'close' quicker, three times) and the soft rising
-  // notes before an announcement ('next')
+  // the chimes in a train, recorded: the doors' ding-dong ('door' opening, 'close' twice over) and the notes before an
+  // announcement ('notice'); and 'next', made here: soft rising notes for a radio's DJ and a won plushie
   chime(kind = 'door') {
     if (!this.ready) return;
     const c = this.ctx, t0 = c.currentTime;
-    const notes = kind === 'next' ? [[659, 0], [784, 0.16], [988, 0.32], [1319, 0.48]]
-      : kind === 'close' ? [[880, 0], [698, 0.18], [880, 0.4], [698, 0.58], [880, 0.8], [698, 0.98]]
-      : [[988, 0], [784, 0.35]];
-    for (const [f, d] of notes) {
+    if (kind !== 'next') { for (const d of kind === 'close' ? [0, 1.1] : [0]) this.shot(kind === 'notice' ? 'notice' : 'doors', { vol: kind === 'notice' ? 0.24 : 0.3, at: t0 + d, exact: true, bus: 'ui', room: 0.25 }); return; }
+    for (const [f, d] of [[659, 0], [784, 0.16], [988, 0.32], [1319, 0.48]]) {
       const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f;
       const o2 = c.createOscillator(); o2.type = 'sine'; o2.frequency.value = f * 3;
-      const g = c.createGain(), t = t0 + d, len = kind === 'next' ? 0.5 : kind === 'close' ? 0.3 : 0.9;
+      const g = c.createGain(), t = t0 + d, len = 0.5;
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
       const g2 = c.createGain(); g2.gain.value = 0.15;
       o.connect(g); o2.connect(g2).connect(g); g.connect(this.bus.ui);
@@ -335,15 +316,14 @@ class AudioEngine {
     }
   }
 
-  // a level crossing's bell, a stroke at a time: two bright notes in turn
-  bell(high, s = 1) {
-    if (!this.ready || s <= 0) return;
-    const c = this.ctx, t = c.currentTime;
-    for (const [f, k] of [[high ? 760 : 700, 1], [high ? 1905 : 1760, 0.35]]) {
-      const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07 * k * s + 0.0002, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
-      o.connect(g).connect(this.bus.sfx); o.start(t); o.stop(t + 0.36);
-    }
+  // a level crossing while it is shut (call it every frame): Japan's two tones in turn, or a struck bell. Each stroke is asked for a
+  // moment ahead, so the beat is even at any frame rate; nothing goes on by itself once the calls stop
+  bell(japan, s = 1) {
+    if (!this.bank || s <= 0 || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime, beat = japan ? 0.5 : 0.3817, B = this.toll ||= { t: 0, n: 0 };
+    if (B.t > now + 0.12) return;
+    const at = B.t > now - 0.05 ? Math.max(now, B.t) : now + 0.02; B.t = at + beat;
+    this.shot(japan ? 'crossJp' : 'crossBell', { vol: (japan ? 0.14 : 0.12) * s, at, exact: true, take: B.n++, low: 1200 + 9000 * s, room: 0.7 });
   }
 
   // a short two-note blip for buttons and pickups

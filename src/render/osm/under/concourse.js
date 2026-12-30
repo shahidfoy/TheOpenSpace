@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { planUnder, clearOf, DEPTH, WELL_HW, OPEN } from './plan.js';
 import { Field, CEIL, oneSided } from './field.js';
 import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW } from './surfaces.js';
-import { gpuOnly } from '../../lean.js';
+import { gpuOnly, signTexture as lettering } from '../../lean.js';
 
 // THE STATIONS UNDER THE STREET: a tile's concourse (plan.js, field.js), the halls over its platforms, the stairs between
 // them and the ways up to the pavement, in glazed tile and steel (surfaces.js). railways.js lays the tracks and the tubes,
@@ -388,6 +388,6 @@ function signTexture(no, name, en, jp, style = 'box') {
   g.fillStyle = own ? own[2] : '#10305c'; g.fillRect(0, 0, 768, 128); g.fillStyle = own ? own[3] : '#ffd23c'; g.fillRect(0, 0, 128, 128); if (style === 'steel') { g.fillStyle = '#fff'; g.fillRect(0, 10, 768, 5); } g.fillStyle = own ? own[4] : '#14161a'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = `600 26px ${F}`; if (no === '') { g.font = `800 84px ${F}`; g.fillText('↓', 64, 66); } else { g.fillText(jp ? '出口' : own ? own[1] : 'EXIT', 64, 30, 116); g.font = `800 62px ${F}`; g.fillText(String(no), 64, 84, 112); }
   g.fillStyle = '#ffffff'; g.textAlign = 'left'; const a = name || (jp ? '地下鉄' : own ? own[0] : 'SUBWAY'), b = en && en !== name ? en : jp ? 'Subway' : own && name ? own[0] : ''; g.font = `700 ${b ? 54 : 64}px ${F}`; g.fillText(a, 156, b ? 48 : 66, 590); if (b) { g.font = `600 28px ${F}`; g.fillText(b, 158, 98, 590); }
-  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; SIGNS.set(k, t); if (SIGNS.size > 400) { const [k0, t0] = SIGNS.entries().next().value; SIGNS.delete(k0); t0.dispose(); } return t;
+  t = lettering(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; SIGNS.set(k, t); if (SIGNS.size > 400) { const [k0, t0] = SIGNS.entries().next().value; SIGNS.delete(k0); t0.dispose(); } return t;
 }
 export { DEPTH };

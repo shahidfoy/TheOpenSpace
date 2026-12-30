@@ -549,7 +549,7 @@ export class Plateau {
       tierKit(z.shopG);
     }
     const q = this.view.app?.quality;
-    const far = q === 'mobile' ? 160 : 260, hq = q === 'ultra' ? 140 : q === 'high' ? 110 : q === 'mobile' ? 40 : 70;
+    const far = q === 'mobile' || q === 'low' ? 160 : 260, hq = q === 'ultra' ? 140 : q === 'high' ? 110 : q === 'mobile' ? 40 : 70;
     for (const cg of z.shopG.children) {
       const c = cg.userData.cell;
       if (!c) continue;
@@ -776,7 +776,7 @@ export class Plateau {
     if (ivy) C.ivy = cellMeshes(ivy.geometry, ivy.material, 3, 6).map((m) => { m.name = ivy.name; m.receiveShadow = true; gpuOnly(m.geometry); z.group.add(m); return m; });
     await breath();
     const q = this.view.app?.quality;
-    C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' ? 0.4 : q === 'medium' ? 0.7 : 1);
+    C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' || q === 'low' ? 0.4 : q === 'medium' ? 0.7 : 1);
     if (C.roof) { z.roofs ||= new KitTiers(z.group, { far: ROOF_NEAR + 80 }); for (const m of C.roof.children.slice()) z.roofs.take(m); C.roof = null; } // (all the zone's together, those in the picture: kitTiers.js)
     if (data.trees?.length) this.trees(z, data.trees);
     return C;

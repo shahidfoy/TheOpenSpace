@@ -45,7 +45,7 @@ test('looking at the phone is looking down at it, most of the time', () => {
 });
 test('people go from one thing to another, and nothing that needs both hands with a bag in one', () => {
   const seen = new Set();
-  for (let n = 0; n < 60; n++) { const p = { look: { arch: 'casual' }, bag: n % 2 ? {} : null, idle: n % 3 === 0, gait: n % 3 ? 1 : 0, phase: n, yaw: 0, pos: { x: 0, y: 0, z: 0 } };
+  for (let n = 0; n < 300; n++) { const p = { look: { arch: 'casual' }, bag: n % 2 ? {} : null, idle: n % 3 === 0, gait: n % 3 ? 1 : 0, phase: n, yaw: 0, pos: { x: 0, y: 0, z: 0 } };
     for (let t = 0; t < 300; t += 0.5) { momentOf(p, t); const a = actOf(p); assert.ok(a == null || ACTS[a]); assert.ok(!(p.bag && ACTS[a]?.left), a); if (p.gait) assert.ok(!['cross', 'hip', 'text2'].includes(a)); seen.add(a); } }
   for (const a of ['text', 'text2', 'call', 'pocket', 'cross', 'hip', 'cup', 'watch', null]) assert.ok(seen.has(a), String(a));
   assert.equal(actOf({ film: 1, act: 'text' }), 'film'); assert.equal(actOf({ weapon: 'bat', act: 'text' }), null); assert.equal(actOf({ sit: 1, act: 'text' }), 'lap');

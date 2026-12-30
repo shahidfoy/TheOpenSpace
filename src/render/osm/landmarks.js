@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { plateauAt } from '../../data/plateau.js';
+import { lean } from '../lean.js';
 import { loadKitFile } from './streetKit.js';
 import { glowMaterial, groundMarkMaterial, poolMaterial, roadMaterial, wireMaterial } from './osmShaders.js';
 import { LANDMARKS } from '../../data/landmarks.js';
@@ -240,19 +241,36 @@ export class Landmarks {
     return out;
   }
 
+  // ON A PHONE only what is near: a file holds the landmarks of half the world, 40 MB of them. What has been left out of one
+  // (this.short) is fetched again if you ever get there
+  trim(file) {
+    const K = this.kits[file];
+    if (!K || !lean()) return;
+    for (const it of this.items) {
+      const { L } = it;
+      if (L.drawn || (L.kit || KIT) !== file || !(it.d > L.far + 50000) || !K[L.id]) continue;
+      if (it.g) { this.layer.group.remove(it.g); it.g.traverse((o) => o.geometry?.dispose()); it.mat.dispose(); it.wire?.dispose(); it.g = it.wire = it.night = it.pool = it.flat = it.cols = it.long = it.origin = it.sum = null; it.fine = []; }
+      for (const k of ['', '_near', '_far']) delete K[L.id + k];
+      ((this.short ||= {})[file] ||= new Set()).add(L.id);
+    }
+  }
+
   // lat, lon: where you are; night 0..1
   update(dt, lat, lon, night, hour = 12) {
     let screens = false;
+    if ((this.trimT = (this.trimT || 0) - dt) < 0) { this.trimT = 10; for (const f in this.kits) this.trim(f); }
     const cl = Math.cos(lat * D2R);
     for (const it of this.items) {
       const { L } = it;
       const d = Math.hypot((L.lat - lat) * 111195, (L.lon - lon) * 111195 * cl);
       const want = d < L.far;
       const file = L.kit || KIT;
+      it.d = d;
+      if (want && this.short?.[file]?.has(L.id) && this.kits[file]) { delete this.kits[file]; delete this.short[file]; }
       if (want && !L.drawn && !this.kits[file]) {
         if (!(file in this.kits)) {
           this.kits[file] = null;
-          loadKitFile(file).then((k) => { this.kits[file] = k; }).catch((e) => console.warn('landmarks failed to load', file, e));
+          loadKitFile(file).then((k) => { this.kits[file] = k; this.trim(file); }).catch((e) => console.warn('landmarks failed to load', file, e));
         }
         continue;
       }

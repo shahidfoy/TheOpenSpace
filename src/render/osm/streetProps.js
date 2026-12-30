@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { gpuOnly } from '../lean.js';
+import { gpuOnly, lean } from '../lean.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMaterial, lineMaterial, glowMaterial, foliageMaterial, ivyMaterial } from './osmShaders.js';
 import { streetHq, streetKit, loadStreetKit } from './streetKit.js';
@@ -866,6 +866,7 @@ export class StreetProps {
     return { geo, tex };
   }
   hangSigns({ geo, tex }) {
+    if (lean()) tex.onUpdate = () => { tex.onUpdate = null; tex.image.width = tex.image.height = 0; }; // (sent once: 16 MB it need not keep)
     // (one material for every set of signs, only its picture changes: a new one each time had its shaders compiled again,
     // 45 ms at every rebuild). One-sided, as the walls are: with the camera behind a wall its board stood in the air, the
     // name back to front
