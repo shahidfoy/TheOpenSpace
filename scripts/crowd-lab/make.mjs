@@ -7,7 +7,7 @@ try {
   await Promise.all([0, 1, 2, 3].map(async () => {
     const p = await c.page('http://localhost:5173/scripts/crowd-lab/blank.html', { w: 200, h: 200 }); await p.until('document.title==="blank"');
     for (let k; (k = todo.shift());) {
-      const b = await p.run(`(async () => { const { build } = await import('/src/creator/build.js'), { clean } = await import('/src/creator/recipe.js'), q = ${JSON.stringify(PEOPLE[k])}, r = clean(q), lost = [...Object.entries(q.gear || {}).filter(([k, v]) => r.gear[k] !== v).map(([k]) => k), ...['top', 'bottom', 'coat'].filter((k) => (q[k] || null) !== r[k])];
+      const b = await p.run(`(async () => { const { build } = await import('/src/creator/build.js'), { clean } = await import('/src/creator/recipe.js'), { PEOPLE } = await import('/scripts/crowd-lab/cast.mjs'), q = Object.values(PEOPLE)[${Object.keys(PEOPLE).indexOf(k)}], r = clean(q), lost = [...Object.entries(q.gear || {}).filter(([k, v]) => r.gear[k] !== v).map(([k]) => k), ...['top', 'bottom', 'coat'].filter((k) => (q[k] || null) !== r[k])];
         const { bytes, tris } = await build(r, { size: 1024 }), f = new FileReader(); f.readAsDataURL(new Blob([bytes])); await new Promise((k) => { f.onload = k; }); return JSON.stringify([f.result.split(',')[1], tris, lost]); })()`);
       const [data, tris, lost] = JSON.parse(b), bin = Buffer.from(data, 'base64'); fs.writeFileSync(`art-src/crowd/raw/${k}.vrm`, bin); console.log(k, (bin.length / 1e6).toFixed(1), 'MB', tris, lost.length ? 'NOT WORN: ' + lost : '');
     }
