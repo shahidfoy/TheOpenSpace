@@ -1,0 +1,31 @@
+// THE BACK OF THE HEAD, which is what a player looks at. The free samples' locks fall there straight, side by side and all one length: a helmet.
+// Here they are gathered into clumps of uneven length that draw together at the ends, and broad pointed locks are laid over them in layers.
+import * as THREE from 'three';
+import { headOut } from './braids.js';
+import { clearOf } from './skull.js';
+const V = (x, y, z) => new THREE.Vector3(x, y, z), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t, dice = (sd) => () => (sd = sd * 16807 % 2147483647) / 2147483647, turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+// clumps: how many round the back; ragged: how much longer or shorter each is (m); vee: how much longer the middle hangs; wave: [how far it swings, how long one swing is];
+// rows: the layers on top, from the crown down: [locks, height they end at, how far off the hair below, width, how far the ends turn out]
+export const LAYERED = {
+  round: { seed: 5, clumps: 9, ragged: .012, vee: .010, gather: .32, rows: [[8, -.022, .004, .031, .004], [7, .030, .008, .031, .008], [5, .085, .011, .028, .008]] },
+  sharp: { seed: 8, clumps: 8, taper: .5, ragged: .009, vee: .012, gather: .16, rows: [[9, -.040, .001, .037, .000], [7, -.012, .005, .036, .004], [6, .048, .009, .032, .007]] },
+  short: { seed: 3, clumps: 9, ragged: .014, vee: .012, gather: .35, rows: [[8, -.020, .003, .031, .012], [7, .035, .007, .031, .012], [5, .090, .010, .028, .010]] },
+  long: { seed: 11, clumps: 9, ragged: .024, vee: .050, gather: .34, wave: [.010, .20], rows: [[8, -.205, .004, .032, .014], [7, -.110, .008, .033, .014], [6, -.010, .011, .032, .012], [5, .075, .014, .028, .010]] },
+  side: { seed: 14, tail: true, clumps: 9, ragged: .022, vee: .045, gather: .34, rows: [[8, -.150, .004, .031, .010], [7, -.060, .008, .032, .010], [5, .040, .011, .030, .010]] },
+};
+LAYERED.crown = { ...LAYERED.long, seed: 23, rows: [[8, -.205, .004, .032, .014], [7, -.115, .008, .033, .014], [6, -.030, .010, .032, .012]] };
+const plan = (o) => o.plan ||= (() => { const r = dice(o.seed * 131), n = o.clumps; return Array.from({ length: n }, (_, i) => ({ a: 1.25 + (6.2832 - 2.5) * (i + .5 + (r() - .5) * .5) / n, d: (r() - .5) * 2 * o.ragged, lean: (r() - .5) * .16 })); })();
+// one point of a sample's lock. c: the middle of the lock beside it, v: how far down
+export function backOf(q, c, v, o) { const a = Math.atan2(c.x, c.z), A = (a + 6.2832) % 6.2832; let k = null; for (const p of plan(o)) if (!k || Math.abs(p.a - A) < Math.abs(k.a - A)) k = p; const w = sm(1.2, 1.7, Math.abs(a)); if (!w) return q;
+  const t = v * v * w, f = turn(k.a + k.lean - A), g = f * o.gather * t * .85, R = Math.hypot(c.x, c.z), thin = 1 - (o.taper ?? .55) * v ** 5 * w, dx = (q.x - c.x) * thin, dz = (q.z - c.z) * thin, cos = Math.cos(g), sin = Math.sin(g);
+  // turned about the head towards the middle of its clump; drawn out or in
+  const X = c.x * cos + c.z * sin + dx * cos + dz * sin, Z = -c.x * sin + c.z * cos - dx * sin + dz * cos, s = o.wave ? Math.sin(c.y * 6.2832 / o.wave[1] + k.a * 2) * o.wave[0] * sm(.10, -.05, c.y) * w : 0;
+  q.set(X + Z / (R || 1) * s, c.y + (q.y - c.y) * mix(1, thin, .5) + (k.d - o.vee * Math.max(0, -Math.cos(A)) ** 2) * t, Z - X / (R || 1) * s); return q; }
+// the outline of the hair beneath: how far out it reaches, by the way round and the height, with the steps smoothed out of it
+function outline(pts) { const NA = 48, NY = 64, R = new Float32Array(NA * NY), Y = (y) => (.22 - y) / .01; for (const p of pts) { const j = Math.round(Y(p.y)), i = Math.round((Math.atan2(p.x, p.z) / 6.2832 + 1) * NA) % NA; if (j >= 0 && j < NY) R[j * NA + i] = Math.max(R[j * NA + i], Math.hypot(p.x, p.z)); }
+  for (let j = 1; j < NY; j++) for (let i = 0; i < NA; i++) { let m = R[j * NA + i]; for (const e of [-1, 1]) m = Math.max(m, R[j * NA + (i + e + NA) % NA] * .97); R[j * NA + i] = m || R[(j - 1) * NA + i]; } let Q = R; for (let k = 0; k < 6; k++) { const B = new Float32Array(NA * NY); for (let j = 0; j < NY; j++) for (let i = 0; i < NA; i++) B[j * NA + i] = (Q[Math.max(0, j - 1) * NA + i] + Q[Math.min(NY - 1, j + 1) * NA + i] + Q[j * NA + (i + 1) % NA] + Q[j * NA + (i + NA - 1) % NA] + 2 * Q[j * NA + i]) / 6; Q = B; }
+  return (a, y) => { const x = ((a / 6.2832 + 2) % 1) * NA, i = Math.floor(x) % NA, f = x - Math.floor(x), v = Math.min(NY - 1.001, Math.max(0, Y(y))), j = Math.floor(v), g = v - j, h = (i + 1) % NA; return mix(mix(Q[j * NA + i], Q[j * NA + h], f), mix(Q[(j + 1) * NA + i], Q[(j + 1) * NA + h], f), g); }; }
+// the layers on top. Each clump leaves the crown, follows the hair beneath and bends one way and back again, its neighbours not quite alike
+export function layers(w, reach, o, pts) { const r = dice(o.seed), top = V(0, .95, -.32).normalize(), from = V(0, .07, 0), out = outline(o.tail ? pts.filter((p) => !(p.x > .104 && p.z > -.07)) : pts); /* (the tail at the side is not part of the outline) */ o.rows.forEach(([n, end, off, wd, flick], row) => { for (let i = 0; i < n; i++) { const a = 1.75 + 2.78 * (i + .5 + (r() - .5) * .35) / n, y1 = end + (r() - .5) * 2.4 * o.ragged - o.vee * .7 * Math.max(0, -Math.cos(a)) ** 2, sway = ((i + row) % 2 ? 1 : -1) * (.07 + .09 * r()), P = [], N = 12, K = 4;
+    for (let q = 0; q <= N; q++) { const v = q / N, A = a + sway * Math.sin(v * 4.6) * sm(0, .5, v); let p; if (q <= K) { const d = V(Math.sin(A), .62, Math.cos(A)).normalize(), e = top.clone().lerp(d, .14 + q / K * .86).normalize(); p = e.multiplyScalar(reach(e)).add(from); } else { const y = mix(P[K][1], y1, (q - K) / (N - K)), h = out(A, y); p = V(Math.sin(A) * h, y, Math.cos(A) * h); } const n2 = V(p.x, (p.y - .07) * .6, p.z).normalize(), flat = V(p.x, 0, p.z).normalize(); p.addScaledVector(n2, off * sm(0, .3, v) - .002).addScaledVector(flat, flick * sm(.6, 1, v)); clearOf(p, .004); P.push(p.toArray()); }
+    const S = [P, P, P].reduce((L) => L.map((p, q) => (q && q < N ? p.map((x, k) => (L[q - 1][k] + 2 * x + L[q + 1][k]) / 4) : p)), P); w.clump(S, wd, .0095, { k: 3, r, a: .04 + .03 * row, b: 1, leaf: 1, blunt: .30, n: 14, m: 6, open: .75, face: headOut }); } }); }

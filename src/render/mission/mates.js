@@ -49,6 +49,7 @@ export class Mates {
     const wear = M.app.missions.crew?.roster.find((r) => r.id === p.id)?.wear || [];
     (m.aura ||= new Aura(M.scene)).update(dt, c.root, c.height, UNLOCK[wear[1]]?.look || null);
     if (m.sword) { m.sword.skin = UNLOCK[wear[0]]?.look || null; m.sword.now += dt; m.sword.updateLook(dt, m); m.sword.hold(WEAPON[held] || ''); m.sword.gun.userData.update?.(dt); m.sword.ground = null; }
+    if (c.spring) c.spring.breeze = M.view.walk?.air || null; // (the same wind as in yours)
     c.update(dt);
   }
   // for the lamps' sake: fallen, somebody to go to
