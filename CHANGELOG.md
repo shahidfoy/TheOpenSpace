@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.56.1] - 2026-12-30
+
+### Added
+
+- The Odakyu crossing south of Shinjuku Station looks like the real place: a planted deck over the tracks, a red road between green footpaths, striped fences, an open gravel yard and steel frames that carry the wires. Map data © OpenStreetMap contributors.
+- Railway yards around the world lie on gravel.
+
+### Fixed
+
+- Train and tram wheels stay on the rails everywhere. Each pair of axles follows the track by itself, set as wide as the rails it runs on: narrow in most of Japan, wide for the Shinkansen and abroad. Trains used to float up to 30 cm over the rails in places.
+- Level crossings are one even surface, flush with the rails, across the road and its footpaths.
+- Buildings that reached over the edge of a track no longer cut through the side of a passing train.
+- The Ginza Line in Shibuya runs smoothly all the way: level through its station and into the depot at Mark City, and down between the buildings into its tunnel through a walled cutting. It used to jump up and down by as much as 19 m.
+- Raised tracks that pass through a building stay up on their viaduct instead of dropping underground, as at Osaka's Umeda and in Tokyo, Berlin and Hong Kong.
+- In Japan each track has the trains of its own line, taken from the map's route data: Odakyu trains on the Odakyu tracks at Shinjuku, and Hankyu, Hanshin and JR each on their own in Osaka. Map data © OpenStreetMap contributors.
+- Tracks lie at street level at 1,007 crossings around the world where the map has the railway on a low bridge. South of Shinjuku the tracks used to climb up to 9 m over the ground there.
+- Light railways that run in the street go down to their tunnel through an open cutting, as along the E Line in Los Angeles, and pavements, street furniture and people stop at its edge. The tracks used to end 7 m over the tunnel.
+- A tunnel that ends under a viaduct at the edge of a map tile no longer gets a false ramp up to it, as by London's Waterloo East, and tram depots under a roof keep their tracks on the ground, as in Amsterdam.
+- Tracks slope gently down to their tunnel almost everywhere, also where the entrance lies just past the edge of a map tile. A small step is left at a few entrances with no room for a slope.
+- Platforms and depots under a roof, as at Shinjuku in Tokyo, keep their tracks on the ground instead of in a tunnel, and trams stay level through short underpasses.
+- Under Grand Central in New York, the lower tracks keep clear of the tunnels above them in most places.
+- Station halls and stairs far away are no longer drawn, which makes big cities such as Shibuya run a little faster.
+
 ## [0.56.0] - 2026-12-29
 
 ### Added
@@ -1666,7 +1689,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.1...HEAD
+[0.56.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.0...v0.56.1
 [0.56.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.1...v0.56.0
 [0.55.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.54.0...v0.55.0

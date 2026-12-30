@@ -649,6 +649,10 @@ export class WaterFx {
     for (const p of this.trail) { p.x -= dx; p.z -= dz; }
   }
   update(dt, light = 1) {
+    // (nothing in the air, on the water or behind a boat, and all of that drawn as gone: nothing to do)
+    const busy = this.trail.length > 0 || this.life.some((l) => l > 0) || this.ring.some((R) => R.t < R.life);
+    if (!busy && this.idle) return;
+    this.idle = !busy;
     const P = this.p, V = this.v, C = this.col;
     for (let i = 0; i < NP; i++) {
       if (this.life[i] <= 0) { C[i * 3] = C[i * 3 + 1] = C[i * 3 + 2] = 0; continue; }

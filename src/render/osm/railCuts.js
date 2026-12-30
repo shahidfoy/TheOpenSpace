@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { inCut } from '../../data/cuts.js';
+import { CUTTING, cutLine, ginzaRail } from '../../data/shibuyaRail.js';
 
 // WHERE A RAILWAY LIES IN A CUTTING under the streets that bridge it (railGrade.js says where, the worker draws its floor
 // and walls): the terrain is left out there. The cuttings round you are painted from above into one texture, which the
@@ -15,8 +16,8 @@ export class RailCuts {
     this.tiles = new Map(); // tile → its cuttings' pieces [ax, az, bx, bz, ya, yb, one side, the other, only under the ground, and the sides at its far end], in the tile's metres
   }
   pieces(t) {
-    const had = this.tiles.get(t.key); if (had && had.rd === t.data.rd && had.mesh === t.mesh) return had;
-    const S = t.S, H = this.layer.cuts?.of(t, S), out = Object.assign([], { rd: t.data.rd, mesh: t.mesh, S });
+    const F = this.layer.zoneFrame?.(t, t.S) || null, had = this.tiles.get(t.key); if (had && had.rd === t.data.rd && had.mesh === t.mesh && had.zone === !!F) return had;
+    const S = t.S, H = this.layer.cuts?.of(t, S), out = Object.assign([], { rd: t.data.rd, mesh: t.mesh, S, zone: !!F });
     for (const L of t.data.rd.lines) {
       if (!L.own || !L.riseY) continue;
       const R = L.riseY, P = L.pts;
@@ -31,6 +32,9 @@ export class RailCuts {
         out.push([...to(a), ...to(b), mix(ya, yb, a), mix(ya, yb, b), mix(...w[0], a), mix(...w[1], a), 0, mix(...w[0], b), mix(...w[1], b)]);
       }
     }
+    // (and the Ginza line's, in the surveyed square of Shibuya: the same floor for feet, though the ground there is not the terrain's)
+    if (F) { const kx = F.x(1) - F.x(0), ks = F.s(1) - F.s(0), at = (x) => [(x - F.x(0)) / kx, (cutLine(x) - F.s(0)) / ks], y = (x) => ginzaRail(x) - CUTTING.bed + F.off;
+      for (let x = CUTTING.from; x < CUTTING.to - 1; x += 10) { const e = Math.min(CUTTING.to, x + 10), a = at(x), b = at(e); if (Math.max(a[0], b[0]) < 0 || Math.min(a[0], b[0]) > S || a[1] < 0 || a[1] > S) continue; out.push([...a, ...b, y(x), y(e), CUTTING.s, CUTTING.n, 0, CUTTING.s, CUTTING.n]); } }
     for (const q of this.layer.roadTunnels?.pieces(t) || []) out.push(q); // (and where a road goes down into its tunnel)
     this.tiles.set(t.key, out);
     return out;
@@ -44,7 +48,7 @@ export class RailCuts {
     if (!ref) { R.w = 0; return; }
     // (kept to a tile, as the scene's origin moves with you)
     const o = this.at, home = o && near.find((t) => t.key === o.key), x = home && at(home).x + o.x, z = home && at(home).z + o.z;
-    const key = near.map((t) => t.key + t.mesh.id).sort().join();
+    const key = near.map((t) => t.key + t.mesh.id).sort().join() + !!this.layer.zoneFrame?.(near[0], near[0].S);
     if (!home || key !== this.key || Math.hypot(x + (W * CELL) / 2 - cam.x, z + (W * CELL) / 2 - cam.z) > 250) {
       this.key = key; this.at = { key: ref.key, x: cam.x - (W * CELL) / 2 - at(ref).x, z: cam.z - (W * CELL) / 2 - at(ref).z };
       this.paint(near, cam.x - (W * CELL) / 2, cam.z - (W * CELL) / 2);

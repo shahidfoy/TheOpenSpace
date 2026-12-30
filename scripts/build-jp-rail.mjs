@@ -136,3 +136,30 @@ fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(out));
 console.log(`${shin.length} Shinkansen track pieces`);
 console.log(`${out.lines.length} lines (${out.lines.filter((l) => l.c).length} with their colour), ${out.st.length} stations → ${OUT} (${Math.round(fs.statSync(OUT).size / 1024)} KB)`);
+
+// THE TRACKS THEMSELVES (scripts/fetch-jp-tracks.mjs) → public/rail/jp-tracks.json { credit, t: [[line, …], lat, lon, dlat, dlon, …] },
+// ×1e5: whose track is whose where the stations near it can't tell (Shinjuku's thirty tracks side by side), so only those within
+// 230 m of a station that some other line stops at too
+{
+  const dir = path.join(RAW, 'tracks'), OUT2 = 'public/rail/jp-tracks.json', of = new Map(), first = new Map();
+  const canon = out.lines.map((L, i) => { const k = `${L.e || L.n}|${L.k}`; if (!first.has(k)) first.set(k, i); return first.get(k); });
+  for (const r of rels.values()) if (r._line != null) for (const m of r.members || []) if (m.type === 'way') { let s = of.get(m.ref); if (!s) of.set(m.ref, (s = new Set())); s.add(canon[r._line]); }
+  const grid = new Map(), key = (a, b) => `${Math.floor(a / 300)},${Math.floor(b / 300)}`;
+  for (const s of out.st) { const k = key(s[0], s[1]), e = [s[0], s[1], new Set(s[2].map((l) => canon[l]))]; if (grid.has(k)) grid.get(k).push(e); else grid.set(k, [e]); }
+  const mixed = (la, lo, own) => { const c = Math.cos((la / 1e5) * Math.PI / 180); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const s of grid.get(key(la + a * 300, lo + b * 300)) || []) if (Math.hypot(s[0] - la, (s[1] - lo) * c) * 1.112 < 230 && [...s[2]].some((l) => !own.has(l))) return true; return false; };
+  const thin = (P) => { // no point further than 0.8 m off
+    if (P.length < 3) return P; const c = Math.cos((P[0][0] / 1e6) * Math.PI / 180), [a, b] = [P[0], P.at(-1)], ex = (b[1] - a[1]) * c, ey = b[0] - a[0], L2 = ex * ex + ey * ey || 1; let w = 0, at = 0;
+    for (let i = 1; i < P.length - 1; i++) { const x = (P[i][1] - a[1]) * c, y = P[i][0] - a[0], u = Math.max(0, Math.min(1, (x * ex + y * ey) / L2)), d = Math.hypot(x - ex * u, y - ey * u) * 0.1112; if (d > w) { w = d; at = i; } }
+    return w > 0.8 ? [...thin(P.slice(0, at + 1)).slice(0, -1), ...thin(P.slice(at))] : [a, b];
+  };
+  const seen = new Set(), t = []; let all = 0;
+  if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).sort()) for (const [id, G] of JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))) {
+    if (seen.has(id) || !of.has(id) || G.length < 4) continue; seen.add(id); all++;
+    const own = of.get(id), P = []; for (let i = 0; i < G.length; i += 2) P.push([G[i], G[i + 1]]);
+    // (every 50 m along it)
+    let near = false; for (let i = 0; i < P.length && !near; i++) { const q = P[Math.min(i + 1, P.length - 1)], n = Math.max(1, Math.ceil(Math.hypot(q[0] - P[i][0], q[1] - P[i][1]) / 450)); for (let j = 0; j < n && !near; j++) near = mixed((P[i][0] + ((q[0] - P[i][0]) * j) / n) / 10, (P[i][1] + ((q[1] - P[i][1]) * j) / n) / 10, own); }
+    if (!near) continue;
+    const R = thin(P).map(([a, b]) => [Math.round(a / 10), Math.round(b / 10)]); t.push([[...own], ...R.flatMap((q, i) => (i ? [q[0] - R[i - 1][0], q[1] - R[i - 1][1]] : q))]);
+  }
+  if (t.length) { fs.writeFileSync(OUT2, JSON.stringify({ credit: 'Railway tracks © OpenStreetMap contributors (ODbL 1.0)', t })); console.log(`${t.length} of ${all} tracks → ${OUT2} (${Math.round(fs.statSync(OUT2).size / 1024)} KB)`); }
+}

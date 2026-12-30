@@ -27,8 +27,10 @@ export const JR_WAY = [
 // to the ground of itself towards Ebisu, one per cent all the way
 const JR_Y = [[20, 21.7], [40, 21.6], [230, 19.6], [462, 17.0], [500, 16.9]];
 const JR_OUT = [462, 500]; // (past here the ground is as high: they lie on it)
-// the Ginza line, over all of it on the third floor: x → [z, height]
-const GINZA = [[-60, 104, 28.5], [-40, 100, 28.5], [5, 92, 28.5], [48, 83, 28.5], [84, 73, 28.5], [133, 63, 28.6], [180, 47, 28.9], [219, 34, 29.3], [255, 23, 30], [305, 8, 31.7]];
+// the Ginza line, over all of it on the third floor: x → [z, height]. West of the station its depot is a storey of Mark City;
+// east of it the ground comes up to meet it, and it goes down into the hill of Miyamasuzaka, the last of it in a cutting
+const GINZA = [[-345, 209, 28.5], [-257, 185, 28.5], [-201, 168, 28.5], [-142, 134, 28.5], [-86, 114, 28.5], [-60, 104, 28.5], [-40, 100, 28.5], [5, 92, 28.5], [48, 83, 28.5], [84, 73, 28.5], [133, 63, 28.6], [180, 47, 28.8], [212, 36, 28.8], [232, 30, 28.4], [255, 23, 27.45], [305, 8, 25.05], [345, -5.6, 23.1], [360, -10.9, 22.5], [376, -16.2, 22.25]];
+const DEPOT = -345, HILL = 376; // (its two ends)
 
 const lerp = (T, v, c) => { let i = 1; while (i < T.length - 1 && T[i][0] < v) i++; const a = T[i - 1], b = T[i], f = Math.max(0, Math.min(1, (v - a[0]) / (b[0] - a[0]))); return a[c] + (b[c] - a[c]) * f; };
 export const jrLevel = (z) => lerp(JR_Y, z, 1);
@@ -51,6 +53,17 @@ export function onJr(x, z, over = 0) {
 // or null where the map's own will do. sub: 'rail' (JR) or 'subway' (Ginza)
 export function railAt(x, z, sub) {
   if (sub === 'rail') { const q = onJr(x, z, 2); return q && { y: jrLevel(q.z), w: Math.max(0, Math.min(1, (JR_OUT[1] - q.z) / (JR_OUT[1] - JR_OUT[0]))) }; }
-  if (sub === 'subway' && x > -60 && x < 305 && Math.abs(z - lerp(GINZA, x, 1)) < 26) return { y: lerp(GINZA, x, 2), w: Math.min(1, (305 - x) / 30) };
+  if (sub === 'subway' && x > DEPOT - 1 && x < HILL + 2 && Math.abs(z - lerp(GINZA, x, 1)) < 26) return { y: lerp(GINZA, x, 2), w: 1 };
   return null;
 }
+
+// THE GINZA LINE'S CUTTING, from where the ground is as high as its rails to the tunnel's mouth: its middle line, how far to
+// either side it is dug (the wall of the house on its south side stands close), and its floor under the rails' heads
+export const CUTTING = { from: 317, to: HILL - 0.4, n: 4.5, s: 3.9, bed: 0.42 };
+export const cutLine = (x) => lerp(GINZA, x, 1);
+// is (x, z) in it, or within m of it?
+export function inGinzaCut(x, z, m = 0) {
+  if (x < CUTTING.from - m || x > CUTTING.to + m) return false;
+  const o = (z - cutLine(x)) * 0.95; return o > -CUTTING.n - m && o < CUTTING.s + m;
+}
+export const ginzaRail = (x) => lerp(GINZA, x, 2);

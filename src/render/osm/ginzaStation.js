@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { StructMesh } from './structMesh.js';
 import { nightSign } from './signLight.js';
-import { railAt } from '../../data/shibuyaRail.js';
+import { railAt, CUTTING, cutLine, ginzaRail } from '../../data/shibuyaRail.js';
 
 // THE GINZA LINE'S STATION: a tube laid across Meiji-dori on piers, the street running under it. The survey has it as one
 // block from the street up, so the converter leaves it out (scripts/plateau/passages-shibuya.mjs) and it is built here, on
@@ -17,7 +17,7 @@ const rail = (s) => { const [x, z] = at(s, 9); return railAt(x, z, 'subway')?.y 
 const UNDER = 0.42, THICK = 1.7;         // the deck's top under the rails' heads, and its depth
 const SILL = 2.0, HEAD = 4.6;            // the girder's top and the glass's, over the rails
 export const WELL = { s: [2, 46], o: [6.2, 16.7] }; // where the platforms' stairs come through the deck
-const C = { girder: 0xe4e2da, seam: 0xa9a79f, belly: 0x34373b, roof: [0x8d8379, 0x7d756d, 0x968b7f, 0x857c73], rib: 0xf1f1ee, inner: 0x4a4b4e, glass: 0x8fb0b6, pier: 0xb7b2a6, lamp: 0xfff1d2, cool: 0xdfe8ff, ballast: 0x8c857a };
+const C = { girder: 0xe4e2da, seam: 0xa9a79f, belly: 0x34373b, roof: [0x8d8379, 0x7d756d, 0x968b7f, 0x857c73], rib: 0xf1f1ee, inner: 0x4a4b4e, glass: 0x8fb0b6, pier: 0xb7b2a6, lamp: 0xfff1d2, cool: 0xdfe8ff, ballast: 0x8c857a, paving: 0xa3a5a8 };
 // the roof across, t from one side to the other (0..1): how high over the glass's head
 const vault = (t) => 4.6 * Math.pow(Math.sin(Math.PI * t), 0.62) - 0.9 * Math.exp(-(((t - 0.5) / 0.13) ** 2));
 
@@ -27,7 +27,7 @@ export class GinzaStation {
     this.solids = []; this.lights = []; this.decks = [];
     this.ground = ground;
     const B = new StructMesh();
-    this.deck(B); this.sides(B); this.roof(B); this.piers(B);
+    this.deck(B); this.sides(B); this.roof(B); this.piers(B); this.cutting(B);
     this.group.add(B.mesh(mats.struct, 'ginza-station'), this.sign());
   }
   p(s, o, y) { const [x, z] = at(s, o); return [x, y, z]; }
@@ -101,6 +101,25 @@ export class GinzaStation {
       B.box(93, C.pier, [x, g, z], N, 1.3, w, y - g);
       B.box(76, C.pier, [x, y - 1.1, z], N, 2.2, w + 0.35, 1.1, { bottom: true });
       this.solids.push({ ring: [[1, 1], [1, -1], [-1, -1], [-1, 1]].flatMap(([a, b]) => [x + N[0] * a * 1.3 + D[0] * b * w, z + N[1] * a * 1.3 + D[1] * b * w]), y0: g, y1: y });
+    }
+  }
+  // east of it all, where the line goes down into the hill: the cutting's floor and its two walls, a paved edge along the top
+  // (over the ground's own ragged one, plateau.js groundMesh), and a railing on them
+  cutting(B) {
+    const step = 4, n = Math.ceil((CUTTING.to - CUTTING.from) / step), at = (x) => { const z0 = cutLine(x - 1), z1 = cutLine(x + 1), l = Math.hypot(2, z1 - z0); return [x, cutLine(x), 2 / l, (z1 - z0) / l]; };
+    for (let i = 0; i < n; i++) {
+      const xa = CUTTING.from + ((CUTTING.to - CUTTING.from) * i) / n, xb = CUTTING.from + ((CUTTING.to - CUTTING.from) * (i + 1)) / n, a = at(xa), b = at(xb), off = (q, o) => [q[0] - q[3] * o, q[1] + q[2] * o];
+      const fa = ginzaRail(xa) - CUTTING.bed - 0.12, fb = ginzaRail(xb) - CUTTING.bed - 0.12, on = ([x, z], y) => [x, y, z];
+      B.poly(79, C.ballast, [on(off(a, -CUTTING.n), fa), on(off(b, -CUTTING.n), fb), on(off(b, CUTTING.s), fb), on(off(a, CUTTING.s), fa)], [0, 1, 0]);
+      for (const [o, sg] of [[-CUTTING.n, -1], [CUTTING.s, 1]]) {
+        const p = off(a, o), q = off(b, o), far = sg < 0 ? 3.4 : 1.6, p1 = off(a, o + sg * far), q1 = off(b, o + sg * far), y = (v, lift) => this.ground(v[0], v[1]) + lift, inn = [a[3] * sg, 0, -a[2] * sg], out = inn.map((v) => -v), W = 0.3, pw = off(a, o + sg * W), qw = off(b, o + sg * W);
+        const ta = Math.max(fa + 0.9, y(p1, 0.95)), tb = Math.max(fb + 0.9, y(q1, 0.95)); // (the wall's top: a parapet over the street)
+        B.poly(79, C.pier, [[...on(p, fa), 0, 0], [...on(q, fb), step, 0], [...on(q, tb), step, tb - fb], [...on(p, ta), 0, ta - fa]], inn);
+        B.poly(79, C.pier, [[...on(pw, fa), 0, 0], [...on(qw, fb), step, 0], [...on(qw, tb), step, tb - fb], [...on(pw, ta), 0, ta - fa]], out);
+        B.poly(79, C.girder, [on(p, ta), on(q, tb), on(qw, tb), on(pw, ta)], [0, 1, 0]);
+        B.poly(79, C.paving, [on(pw, y(p1, 0.05)), on(qw, y(q1, 0.05)), on(q1, y(q1, 0.05)), on(p1, y(p1, 0.05))], [0, 1, 0]);
+        this.solids.push({ ring: [...p, ...q, ...qw, ...pw], y0: Math.min(fa, fb), y1: Math.max(ta, tb) });
+      }
     }
   }
   // its name on the girder, both sides, over the street
