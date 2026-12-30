@@ -1152,6 +1152,7 @@ export class Railways {
       const at = (q, n, o, y) => [q.x + n[0] * o, y, q.z + n[1] * o];
       for (let i = 0; i + 1 < T.P.length; i++) {
         if (gone[i] || gone[i + 1]) continue;
+        if ((i & 7) === 7) yield;
         letBy(i);
         const A = inside[i], B = inside[i + 1];
         let f0 = 0, f1 = 1;
@@ -1233,7 +1234,7 @@ export class Railways {
       const fine = !['mobile', 'low'].includes(this.view.app?.quality), lit = (i) => (!ol[i] && wl[i] > 2.2 ? 1 : !or[i] && wr[i] > 2.2 ? -1 : 0); // (no ledge where there is only just room for the train)
       for (let i = 0; i + 1 < T.P.length; i++) {
         if (gone[i] || gone[i + 1] || inside[i] || inside[i + 1]) continue;
-        if ((i & 63) === 63) yield;
+        if ((i & 15) === 15) yield;
         letBy(i);
         const a = T.P[i], b = T.P[i + 1], na = N[i], nb = N[i + 1], ya = T.y[i], yb = T.y[i + 1];
         for (const sg of [1, -1]) {
@@ -1374,6 +1375,7 @@ export class Railways {
     if (under || halls.length) { yield* U.mesh(g, (this.cells ||= [])); t.rail.under = U; }
     t.rail.laid = laid; t.rail.surveyed = surveyed; g.userData.adrift = this.moved(t, laid);
     if (g.userData.adrift && this.layer.building?.t !== t) t.hz = -1;
+    this.view.app?.sending?.unseen(g); // (its halls and tracks came after the tile was slimmed: osmLayer.js)
     this.ver++;
   }
 
@@ -1510,7 +1512,7 @@ export class Railways {
       if (b && (F || roofs.size)) yield* liftFeet(g, b, t.base, over, L.wallMat, some);
       const T = b && (yield* cutHalls(g, b, t.base, halls, { wall: L.wallMat, ceil: (this.ceilMat ||= hallCeilingMaterial()), side: (this.sideMat ||= sideWallMaterial(L.U)), trim: MM.concrete, joint: MM.joint }));
       // (the streets' tunnels lined and fitted out as Shibuya's are, in the signs of the country they are in)
-      if (T?.walls.length) { yield; const G = new Passages(T, L.plateau.mats, this.view.app?.quality, place(t.data.region)); for (const o of [...G.group.children]) { gpuOnly(o.geometry); g.add(o); if (o.name !== 'passage-lining' && (o.userData.reach = true)) (this.small ||= []).push([o, g]); } }
+      if (T?.walls.length) { yield; const G = new Passages(T, L.plateau.mats, this.view.app?.quality, place(t.data.region), true); yield* G.steps(T, L.plateau.mats); for (const o of [...G.group.children]) { gpuOnly(o.geometry); g.add(o); if (o.name !== 'passage-lining' && (o.userData.reach = true)) (this.small ||= []).push([o, g]); } }
       letGo(g, L.wallMat);
       if (t.facade) t.facade.at = null;
       // what stood on a roof that was opened, or in the way on the ground (items: type, x, z, turn, scale, seed; on a
@@ -1534,9 +1536,9 @@ export class Railways {
     t.cutWait = false;
     // (and one of those built before this: once more, if ours reach into its buildings)
     if (t.rail.halls.length) for (const [n, dx, dz] of round) {
-      if (n.cutWait || !n.base || n.cutWith?.has(t.key)) continue;
+      if (n.cutWait || n.railLater || !n.base || n.cutWith?.has(t.key)) continue;
       const own = t.rail.halls.map((H) => moved(H, -dx * S, -dz * S)).filter(within);
-      if (own.length && reached(n.data?.b, n.base, own).size) { (n.cutWith ||= new Set()).add(t.key); n.hz = -1; }
+      if (own.length && reached(n.data?.b, n.base, own).size) { (n.cutWith ||= new Set()).add(t.key); L.again(n); }
     }
   }
 

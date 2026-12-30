@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { planUnder, clearOf, DEPTH, WELL_HW, OPEN } from './plan.js';
 import { Field, CEIL, oneSided } from './field.js';
 import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW } from './surfaces.js';
+import { gpuOnly } from '../../lean.js';
 
 // THE STATIONS UNDER THE STREET: a tile's concourse (plan.js, field.js), the halls over its platforms, the stairs between
 // them and the ways up to the pavement, in glazed tile and steel (surfaces.js). railways.js lays the tracks and the tubes,
@@ -337,7 +338,7 @@ export class Under {
 
   piece(q) {
     const m = new THREE.Mesh(q.geometry, this.mat); m.renderOrder = ORDER; m.name = 'station-under'; m.userData.rail = { x: q.x, z: q.z, r: q.r, under: true, low: true };
-    for (const a of Object.values(q.geometry.attributes)) a.onUpload(freeArray); return m;
+    gpuOnly(q.geometry); return m;
   }
   // its meshes, added to g; cells: railways.js's list of what is shown when
   * mesh(g, cells) {
@@ -378,7 +379,6 @@ export class Under {
   // or in the opening itself, and the pavement before its first step?
   inOpening(x, z) { return this.exits.some((X) => { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; return s > -1.8 && s < OPEN + 0.4 && Math.abs(a) < X.hw + 0.4; }); }
 }
-function freeArray() { this.array = null; }
 
 const SIGNS = new Map();
 function signTexture(no, name, en, jp, style = 'box') {
