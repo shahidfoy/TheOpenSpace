@@ -13,6 +13,7 @@ const HERE = 62, GONE = 78, EDGE = 1.75; // m: they turn up within; they are let
 const rand = (a, b) => a + Math.random() * (b - a), pick = (a) => a[Math.floor(Math.random() * a.length)];
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
+import { zebraOpen, zebraHeld } from './zebra.js';
 export class StationPeople {
   constructor(life) { this.life = life; this.osm = life.osm; this.view = life.view; this.list = []; this.t = 0; this.think = 0; this.out = []; }
   get rail() { return this.osm.rail; }
@@ -152,8 +153,8 @@ export class StationPeople {
         const over = a[3] != null && a[3] !== -1 && b[3] === a[3] || (a[3] === -1 && b[3] === -2) || (a[3] === -2 && b[3] === -1 && p.over);
         const zebra = a[3] >= 0 && b[3] === a[3];
         const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, u = [(b[0] - a[0]) / l, (b[2] - a[2]) / l]; p.f ??= 0;
-        const open = (this.t + a[3] * 7) % 26 < 9; // (they cross in bunches, and the cars have their turn between two)
-        if (zebra && (p.over || open)) { this.world(p.t, (a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2, _v); this.busy.push({ x: _v.x, z: _v.z, yaw: this.turned(p.t, ...u), hl: l / 2 - 0.8 }); }
+        const open = zebraOpen(this.t + a[3] * 7, l); // (they cross in bunches, and the cars have their turn between two)
+        if (zebra && (p.over || open)) { const [m, hl] = zebraHeld(p.over ? p.f : null, l); this.world(p.t, a[0] + u[0] * m, 0, a[2] + u[1] * m, _v); this.busy.push({ x: _v.x, z: _v.z, yaw: this.turned(p.t, ...u), hl }); }
         if (over && p.f < 0.2 && !p.over) { if ((!zebra || open) && this.free(p, a, b)) p.over = true; else go = false; }
         if (go) p.f += dt * p.speed * (b[1] != null && a[1] != null && Math.abs(b[1] - a[1]) > l * 0.2 ? 0.72 : 1);
         if (p.f >= l) { p.f -= l; p.i++; p.over = false; if (!p.way[p.i + 1]) continue; }

@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-30
+
+### Changed
+
+- The police chase by how wanted you are. At one star a single car follows well behind you and lets you off after a while; more cars, closer and faster ones come with more stars, and only from four stars do they nudge you.
+- Police cars keep a distance behind a moving car, drive round corners the way you did, and turn up behind you, not in front. Out of their sight they make for where they last saw you, so you can slip away.
+- Red lights alone never bring more than one star, and police who see a hit and run or a car theft stop at three. A long chase no longer climbs to four stars by itself.
+- Traffic changes lanes to pass slower cars, indicators on, and goes round a car left standing in the road once nothing is coming.
+- Traffic pulls over for sirens, yours too in a police car, an ambulance or a fire engine.
+
+### Fixed
+
+- Traffic no longer jams at wide crossings outside stations: cars wait for the people in front of them, not for the whole crossing to empty.
+- Traffic no longer drives through cars you left parked.
+
 ## [0.59.1] - 2026-12-30
 
 ### Changed
@@ -1754,7 +1769,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.0...HEAD
+[0.60.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.1...v0.60.0
 [0.59.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.0...v0.59.1
 [0.58.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.0...v0.58.1
 

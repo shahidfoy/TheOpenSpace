@@ -15,6 +15,7 @@ import { TrafficSignals } from './trafficSignals.js';
 import { Pavements } from './pavements.js';
 import { StationPeople } from './stationPeople.js';
 import { TrafficFlow } from './trafficFlow.js';
+import { changeLane, goRound, makeWay } from './laneChange.js';
 import { audio } from '../../audio/audio.js';
 import { carGlowNight, updateCarGlow } from '../drive/carGlow.js';
 
@@ -503,7 +504,7 @@ export class StreetLife {
     return q && L - u < q.a ? q : null;
   }
   // how far off its line the car keeps just now, going past something (TrafficFlow.aside), s metres on (+: to its right)
-  aside(c, s) { const a = c.side || 0, b = c.sideTo || 0; return a === b ? a : a + (b - a) * Math.min(1, s / 4); }
+  aside(c, s) { const a = c.side || 0, b = c.sideTo || 0; return a === b ? a : a + (b - a) * Math.min(1, s / (c.sideL || 4)); }
   // the car's way as points every ds metres from where it is now, n of them at most: out.x, out.z, the way it runs
   // there out.dx, out.dz, how many out.n; out.end, how far off a dead end is; out.turnAt, out.turn, as route() has it
   // (one walk along the roads for all of them: route() from the start for each cost more than the driving)
@@ -684,7 +685,7 @@ export class StreetLife {
       if (this.cars.length >= this.maxCars) return null;
       c = this.makeCar();
     }
-    Object.assign(c, { live: true, r: e.r, v: e.v, dir, t: 0, speed: 0, acc: 0, stun: 0, temper: rand(0.85, 1.1), cut: null, back: 0, wait: 0, slim: 0, knots: 0, stood: 0, hl: 0, hw: 0, side: 0, sideTo: 0, shy: 0, knot: 0, fresh: true, plans: new Map(), steer: 0, ind: 0 });
+    Object.assign(c, { live: true, r: e.r, v: e.v, dir, t: 0, speed: 0, acc: 0, stun: 0, temper: rand(0.85, 1.1), cut: null, back: 0, wait: 0, slim: 0, knots: 0, stood: 0, hl: 0, hw: 0, side: 0, sideTo: 0, sideL: 4, blink: 0, line: Infinity, shy: 0, knot: 0, fresh: true, plans: new Map(), steer: 0, ind: 0 });
     c.pos.x = e.x; c.pos.z = e.z; // (a reused body lay where it was parked: the next to appear keeps clear of this spot)
     c.shove.set(0, 0, 0);
     this.pickLane(c);
@@ -891,6 +892,11 @@ export class StreetLife {
     let live = this.cars.filter((c) => c.live);
     this.carTurn = (this.carTurn || 0) + 1;
     const glowK = carGlowNight(night), F = this.flow;
+    // what else stands or drives in the road: you, the cars you left in it, the police (as TrafficFlow takes a car)
+    const box = (q) => ({ solid: true, live: true, pos: q.pos, yaw: q.yaw, len: q.len || 4.5, hl: (q.len || 4.5) / 2, hw: (q.wid || 1.9) / 2, speed: Math.hypot(q.vel.x, q.vel.z), P: [q.pos.x, q.pos.z, Math.sin(q.yaw), -Math.cos(q.yaw)], vel: q.vel });
+    const near = (q) => Math.hypot(q.pos.x - fx, q.pos.z - fz) < 420, cops = (this.view.police?.cops || []).filter(near);
+    const left = (drive.parked || []).filter((q) => !q.spec.boat && near(q)).map(box), solid = [...(me ? [box(me)] : []), ...cops.map(box), ...left];
+    const sirens = me?.spec.siren && Math.abs(me.speed) > 6 ? [...cops, me] : cops;
     const someone = (c, p, r) => {
       if (Math.abs(p.x - c.pos.x) > 45 || Math.abs(p.z - c.pos.z) > 45) return;
       const g = F.reach(c, p.x, p.z, 1, 0, 0.3, 0.3, r);
@@ -902,10 +908,11 @@ export class StreetLife {
       // on the road, facing along it (or not at all, where another stands)
       this.route(c, 0, W);
       c.pos.set(W.x, this.view.groundAtXZ(W.x, W.z) + (this.where(c, A).rise || 0), W.z); c.yaw = Math.atan2(W.dx, -W.dz);
-      if (F.blocked(c, W.x, W.z, c.yaw, live) || this.osm.rail?.crossings?.by(W.x, W.z, 6)) this.park(c);
+      if (F.blocked(c, W.x, W.z, c.yaw, live.concat(solid)) || this.osm.rail?.crossings?.by(W.x, W.z, 6)) this.park(c);
       else { c.fresh = false; c.placed = true; }
     }
     F.update(dt, live = live.filter((c) => c.live));
+    const bodies = live.concat(left), all = live.concat(solid); // (no car drives into one left in the road; you and the police are knocked about: bump)
     const inWay = this.peds.filter((p) => p.flee > 0 || p.down > 0), zebras = this.stationPeople?.busy || [];
     for (const c of live) {
       const dist = Math.hypot(c.pos.x - fx, c.pos.z - fz);
@@ -913,7 +920,7 @@ export class StreetLife {
       if (dist > 420) { this.park(c); continue; }
       // ---- what is in our way: the other cars (flow), you, people on the road, a red light. The one that asks for the
       // hardest braking has it
-      if (me) { const g = F.reach(c, me.pos.x, me.pos.z, Math.sin(me.yaw), -Math.cos(me.yaw), (me.len || 4.5) / 2, (me.wid || 1.9) / 2, 0.3); if (g < Infinity && level(me.pos.y, c.pos.y + c.tp * g, CARS + g * 0.02)) F.hold(c, g, Math.max(0, me.vel.x * c.P[2] + me.vel.z * c.P[3]), me); }
+      for (const o of solid) { const g = F.reach(c, o.pos.x, o.pos.z, o.P[2], o.P[3], o.hl, o.hw, 0.3); if (g < Infinity && level(o.pos.y, c.pos.y + c.tp * g, CARS + g * 0.02)) F.hold(c, g, Math.max(0, o.vel.x * c.P[2] + o.vel.z * c.P[3]), o); }
       if (walker) someone(c, walker, 0.7);
       for (const p of inWay) someone(c, p.pos, 0.5);
       // a station's crossing with people on it, or about to be: it waits before it, if it still can (stationPeople.js)
@@ -923,6 +930,7 @@ export class StreetLife {
       // a red light ahead: the stop line is a car standing still
       // (none on an expressway or up on a deck: those are the street's, under it)
       const sd = c.r.cls === 'motorway' || !level(c.pos.y, this.view.groundAtXZ(c.pos.x, c.pos.z), 1.5) ? Infinity : this.signals.stopAhead(c.pos.x, c.pos.z, c.yaw, c.speed, c.queue - c.len, c.stood, c.len);
+      c.line = sd;
       // (a level crossing, shut or with no room behind it; on the rails no light stops it, and one that can't get off them
       // is gone once out of sight)
       const LC = this.osm.rail?.crossings, xd = LC?.near.length ? LC.gate(c, live, sd, F) : ((c.onX = null), Infinity);
@@ -937,7 +945,10 @@ export class StreetLife {
       // (a one-way road that ends on the map: gone, once out of sight. It never came to the very end: it stopped short of
       // it for good, and the queue behind it grew back on to the highway)
       if (T.end < 9 && !T.under && c.stood > 1.5 && dist > 60 && !this.seen(c.pos.x, c.pos.y, c.pos.z)) { this.park(c); continue; }
-      let vCap = c.vmax, px = T.dx[0], pz = T.dz[0], ps = 0;
+      // ---- a lane that goes better, a way round what stands there, room for a siren (each car asks a few times a second)
+      const way = sirens.length ? makeWay(this, c, sirens, level) : Infinity;
+      if (((this.carTurn + c.uid) & 7) === 0) { if (way === Infinity) changeLane(this, F, c, all, level); goRound(this, F, c, all, level); }
+      let vCap = Math.min(c.vmax, way), px = T.dx[0], pz = T.dz[0], ps = 0;
       for (const s of BENDS) {
         const q = Math.round(s / c.ds);
         if (q >= T.n) break;
@@ -955,7 +966,7 @@ export class StreetLife {
       const v = c.speed, a = c.heavy ? IDM.aHeavy : IDM.a, v0 = Math.max(1, Math.min(c.vmax, vCap));
       const acc = c.stun > 0 ? -6 : Math.max(-8, Math.max(a * (1 - (v / v0) ** 4), -3.5) + (c.press < Infinity ? c.press : 0));
       c.stun -= dt;
-      if (c.side !== c.sideTo) { const d = c.sideTo - c.side; c.side += Math.sign(d) * Math.min(Math.abs(d), (c.speed * dt * Math.max(1, Math.abs(d))) / 4); }
+      if (c.side !== c.sideTo) { const d = c.sideTo - c.side; c.side += Math.sign(d) * Math.min(Math.abs(d), (c.speed * dt * Math.max(1, Math.abs(d))) / (c.sideL || 4)); if (Math.abs(c.sideTo - c.side) < 0.02) c.side = c.sideTo; } else { c.blink = 0; if (!c.sideTo) c.sideL = 4; }
       c.acc += (acc - c.acc) * Math.min(1, dt * 4); // (no jerk: pedals are pressed, not flicked)
       c.speed = Math.max(0, v + c.acc * dt);
       if (c.speed === 0 && c.acc < 0) c.acc = 0;
@@ -973,13 +984,13 @@ export class StreetLife {
       let jam = c.jam;
       if (c.speed > 0 || c.shove.lengthSq() > 1e-4) for (const turn of curv ? STEER : NO_STEER) {
         const yaw = c.yaw + c.speed * curv * dt * turn, x = c.pos.x + Math.sin(yaw) * c.speed * dt + c.shove.x * dt * 2, z = c.pos.z - Math.cos(yaw) * c.speed * dt + c.shove.z * dt * 2;
-        if ((jam = F.blocked(c, x, z, yaw, live))) continue;
+        if ((jam = F.blocked(c, x, z, yaw, bodies))) continue;
         c.yaw = yaw; c.pos.x = x; c.pos.z = z;
         break;
       }
       if (c.back > 0) { // (a step back, to have the room to go round: TrafficFlow)
         const d = Math.min(c.back, 0.9 * dt), x = c.pos.x - Math.sin(c.yaw) * d, z = c.pos.z + Math.cos(c.yaw) * d;
-        if (F.blocked(c, x, z, c.yaw, live)) c.back = 0; else { c.back -= d; c.pos.x = x; c.pos.z = z; }
+        if (F.blocked(c, x, z, c.yaw, bodies)) c.back = 0; else { c.back -= d; c.pos.x = x; c.pos.z = z; }
         c.speed = 0; jam = null;
       }
       if ((c.jam = jam)) { c.speed = 0; c.acc = 0; c.shove.set(0, 0, 0); }
@@ -994,7 +1005,7 @@ export class StreetLife {
         if (dist > 90 && !this.seen(c.pos.x, c.pos.y, c.pos.z)) { this.park(c); continue; } // a one-way dead end: gone, once out of sight
         c.speed = 0;
       }
-      if (Math.hypot(ex, ez) > 6 && !F.blocked(c, c.pos.x - ex * dt, c.pos.z - ez * dt, c.yaw, live)) { c.pos.x -= ex * dt; c.pos.z -= ez * dt; } // (knocked off its line: back to it)
+      if (Math.hypot(ex, ez) > 6 && !F.blocked(c, c.pos.x - ex * dt, c.pos.z - ez * dt, c.yaw, bodies)) { c.pos.x -= ex * dt; c.pos.z -= ez * dt; } // (knocked off its line: back to it)
       const placed = c.placed;
       c.placed = false;
       // on the road as it is drawn (the ribbon is draped on its own vertices, up to a metre off the terrain between
@@ -1050,7 +1061,7 @@ export class StreetLife {
       const lit = night > 0.35;
       for (const b of c.lights) b.visible = lit || (braking && b.material === this.lightMat.tail);
       const blinkOn = (this.t * 1.5 + c.temper * 3) % 1 < 0.5;
-      const signal = turnAt >= 0 && turnAt < 38 && turn !== 2 ? turn : 0;
+      const signal = turnAt >= 0 && turnAt < 38 && turn !== 2 ? turn : c.blink || 0;
       if (c.rig) {
         const L = c.rig.lights;
         const own = c.rig.synth; // (lamps the game added: dark by day, over the model's painted ones)
@@ -1197,7 +1208,7 @@ export class StreetLife {
           if (c.type === 'police' && Math.abs(me.inThrottle || 0) > 0.1) this.view.police?.crime('cop', c.pos.x, c.pos.z, c.pos.y); // (not when shoved into one)
           if (-vn > 9) this.panic(c.pos.x, c.pos.z, 22, null, c.pos.y);
         }
-        c.stun = Math.max(c.stun, 3 + Math.min(5, -vn * 0.3));
+        c.stun = Math.max(c.stun, npc ? 1.2 : 3 + Math.min(5, -vn * 0.3)); // (one the police brush past drives on sooner)
         c.speed = 0;
       }
       me.sync();
