@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { randomLook, quietLook, carry } from './streetPeople.js';
 import { StationNav } from './stationNav.js';
+import { momentOf } from '../chars/pedActs.js';
 import { carDoors } from './trainCars.js';
 import { FLOOR } from './trainCabin.js';
 
@@ -80,7 +81,7 @@ export class StationPeople {
         this.list.push(p); return;
       }
       p.way = q.N.way(T, n); p.end = 'gone'; const S = q.N.streets[q.e]; if (S) p.way.push(...S.map(([x, z, k]) => [x, null, z, k]));
-      if (Math.random() < 0.5) { p.way.reverse(); p.end = b ? 'wait' : 'gone'; if (!fresh && p.way.length > 3) p.i = this.back(p, px, pz); } else if (!b && Math.random() < 0.4) { p.stop = rand(6, 25); }
+      if (Math.random() < 0.5) { p.way.reverse(); p.end = b ? 'wait' : 'gone'; if (!fresh && p.way.length > 3) p.i = this.back(p, px, pz); } else if (!b && Math.random() < 0.4) { p.rest = rand(6, 25); }
       if (fresh && !(p.i > 0)) p.i = Math.floor(rand(0, p.way.length - 1));
     }
     p.i ||= 0; const a = p.way[p.i], y = a[1] ?? this.surf(p.t, a[0], a[2]); if (p.way.length < 2 || Math.hypot(a[0] - px, a[2] - pz) > GONE || this.shows(p.t, a[0], y, a[2], fresh)) return;
@@ -93,7 +94,7 @@ export class StationPeople {
   deep(T) { let b = null; for (let k = 0; k < 8; k++) { const c = pick(T.N); if (c.d > 14 && c.d < 60 && (!b || c.d < b.d)) b = c; } return b; }
   // where on its way someone coming in from afar is first within reach
   back(p, px, pz) { for (let i = 0; i < p.way.length - 1; i++) if (Math.hypot(p.way[i][0] - px, p.way[i][2] - pz) < HERE) return i; return 0; }
-  settle(p, b) { p.way = null; p.wait = true; p.track = b.T; p.face = [b.dx, b.dz]; p.turn = rand(-0.35, 0.35); p.phone = Math.random() < 0.42; p.look2 = Math.random() < 0.3 ? rand(-0.3, 0.3) : 0.05; p.gait = 0; }
+  settle(p, b) { p.way = null; p.wait = true; p.track = b.T; p.face = [b.dx, b.dz]; p.skew = rand(-0.35, 0.35); p.text = Math.random() < 0.3; p.keen = 1.6; p.idle = true; p.gait = 0; }
 
   // ---- trains: out of the doors, and in
   doorsOf(R, P) {
@@ -115,7 +116,7 @@ export class StationPeople {
         if (!p.wait || p.board || p.track !== R.T || p.t !== R.t || Math.random() > 0.7) continue;
         this.world(p.t, p.x, p.y, p.z, _w); let b = null; for (const [m, z] of doors) for (const s of [1, -1]) { const d = at(m, s * hw, z, _v).distanceTo(_w); if (d < 13 && (!b || d < b.d)) b = { d, m, z, s }; }
         if (!b) continue; const pt = (o) => { at(b.m, b.s * (hw + o), b.z, _v); const [x, z] = this.rail.local(p.t, _v.x, _v.z); return [x, p.y, z]; };
-        p.board = R; p.wait = false; p.phone = false; p.way = [[p.x, p.y, p.z], pt(0.9), pt(-0.9)]; p.i = 0; p.side = 0; p.end = 'gone'; p.late = rand(0.5, 3); p.speed = 1.5;
+        p.board = R; p.wait = false; p.text = p.idle = false; p.way = [[p.x, p.y, p.z], pt(0.9), pt(-0.9)]; p.i = 0; p.side = 0; p.end = 'gone'; p.late = rand(0.5, 3); p.speed = 1.5;
       }
       if (R.met) continue; R.met = true; const q = this.ready.filter((n) => n.t === R.t); if (!q.length) continue;
       for (const [m, z] of doors) for (const s of [1, -1]) {
@@ -147,7 +148,7 @@ export class StationPeople {
       if (p.way) {
         const a = p.way[p.i], b = p.way[p.i + 1]; let go = !(p.late > 0);
         if (!b) { if (p.end === 'wait') { const s = p.N.beside(p); if (s) { this.settle(p, s); continue; } } drop(); continue; }
-        if (p.stop > 0 && p.i > 1 && b[1] != null) { p.stop -= dt; p.phone = true; go = false; } else if (p.stop != null && p.stop <= 0) p.phone = false;
+        if (p.rest > 0 && p.i > 1 && b[1] != null) { p.rest -= dt; p.idle = true; if (p.text == null) p.text = Math.random() < 0.6; go = false; } else if (p.rest <= 0) { p.text = p.idle = false; p.rest = undefined; }
         const over = a[3] != null && a[3] !== -1 && b[3] === a[3] || (a[3] === -1 && b[3] === -2) || (a[3] === -2 && b[3] === -1 && p.over);
         const zebra = a[3] >= 0 && b[3] === a[3];
         const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, u = [(b[0] - a[0]) / l, (b[2] - a[2]) / l]; p.f ??= 0;
@@ -161,10 +162,10 @@ export class StationPeople {
         if (A[1] == null || B[1] == null) p.y = null; else { const h = p.board || p.i === 0 ? null : p.N.floor(p.x, p.z, p.y ?? A[1]); p.y = h ?? A[1] + (B[1] - A[1]) * f; }
         const yaw = this.turned(p.t, ...U); p.yaw += Math.atan2(Math.sin(yaw - p.yaw), Math.cos(yaw - p.yaw)) * (1 - Math.exp(-dt * 7));
         p.gait = go ? p.speed / 1.35 : 0; p.pace = go ? p.speed : 0; p.phase += dt * p.pace * 4.3;
-      } else { const yaw = this.turned(p.t, ...p.face) + p.turn; p.yaw += Math.atan2(Math.sin(yaw - p.yaw), Math.cos(yaw - p.yaw)) * (1 - Math.exp(-dt * 4)); p.pace = 0; }
+      } else { const yaw = this.turned(p.t, ...p.face) + p.skew; p.yaw += Math.atan2(Math.sin(yaw - p.yaw), Math.cos(yaw - p.yaw)) * (1 - Math.exp(-dt * 4)); p.pace = 0; }
       this.world(p.t, p.x, 0, p.z, p.pos); const g = this.view.groundAtXZ(p.pos.x, p.pos.z); p.pos.y = p.y ?? this.view.standAtXZ(p.pos.x, p.pos.z, g + 0.2);
       const d = Math.hypot(p.pos.x - w.x, p.pos.z - w.z); if (d > GONE || (p.board && !p.board.g.parent)) { drop(); continue; }
-      p.armR = p.elbowR = p.armL = p.elbowL = undefined; if (p.phone && !p.gait) { p.armR = 0.7; p.elbowR = 1.6; p.look2 = 0.4; }
+      momentOf(p, this.t, w);
       const low = p.pos.y < g - 1.8; if (low !== down && !this.rail.sunk(p.pos.x, p.pos.y, p.pos.z)) { if ((p.out = (p.out || 0) + dt) > 2) drop(); continue; } p.out = 0; if (ride && d < 1) continue;
       if (Math.hypot(p.pos.x - cam.x, p.pos.z - cam.z) < 0.5 && Math.abs(cam.y - p.pos.y - 1) < 1.4) continue; // (not through your eyes)
       this.out.push(p);

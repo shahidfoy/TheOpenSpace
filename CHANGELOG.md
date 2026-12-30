@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-30
+
+### Added
+
+- 38 new everyday people in the streets, made with the character creator: different hair, glasses, hats, builds and clothes. Each visit has a different selection of them, dressed for the weather, and some are older, with grey hair and a slower step.
+- People really do things now: they text with one hand or two, take calls, drink coffee, check their watch, put their hands in their pockets, cross their arms or stand with a hand on their hip.
+- Friends walk side by side and talk, one at a time. At café tables people talk, drink or look at their phones; on trains they read their phone, doze or hold a strap.
+
+### Changed
+
+- Phones, cups, umbrellas and bags are held in the hand, with the fingers round them, near and far. Whoever uses a phone looks at its screen, and walks a little slower.
+- Only everyday people walk the streets. The characters in costume are still there to play as.
+
+### Fixed
+
+- People no longer walk through each other on the pavement.
+
 ## [0.57.1] - 2026-12-30
 
 ### Fixed
@@ -1715,7 +1732,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.1...v0.58.0
 [0.57.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.1...v0.57.0
 [0.56.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.0...v0.56.1

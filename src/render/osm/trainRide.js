@@ -4,7 +4,7 @@ import { isTouch } from '../../ui/tutorial.js';
 const _cam = new THREE.Vector3(), _aim = new THREE.Vector3(), _q2 = new THREE.Vector3(), _dir = new THREE.Vector3();
 import { cabin, cabinGroup, lightCabin, FLOOR } from './trainCabin.js';
 import { inJapan } from '../../data/fleets.js';
-import { randomLook } from './streetPeople.js';
+import { quietLook, randomLook } from './streetPeople.js';
 import { audio } from '../../audio/audio.js';
 import { emit } from '../../sim/state.js';
 
@@ -142,7 +142,7 @@ export class TrainRide {
     for (let i = 0; i < standing; i++) this.people.push(this.person({ ...this.stand() }));
   }
   person({ seat = null, x = 0, z = 0 }) {
-    const p = { look: randomLook(), scale: 0.94 + Math.random() * 0.12, phase: Math.random() * 10, gait: 0, seat, x: seat ? seat.x : x, z: seat ? seat.z : z, ax: 0, az: 1, path: null, s: { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, phase: 0, sit: 0 } };
+    const p = { look: quietLook(randomLook(this.view.life?.wardrobe || {})), scale: 0.94 + Math.random() * 0.12, phase: Math.random() * 10, gait: 0, seat, x: seat ? seat.x : x, z: seat ? seat.z : z, ax: 0, az: 1, path: null, s: { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, phase: 0, sit: 0 } };
     p.look2 = 0.35; p.phone = Math.random() < (seat ? 0.55 : 0.4); p.strap = !seat && !p.phone ? true : Math.random() < 0.5;
     p.sleepy = seat && !p.phone && Math.random() < 0.35; // (dozing, head down)
     if (seat) { p.ax = seat.fx; p.az = seat.fz; seat.taken = p; }
@@ -199,9 +199,7 @@ export class TrainRide {
       const wx = p.ax * c + p.az * sn, wz = -p.ax * sn + p.az * c;
       S.yaw = Math.atan2(wx, -wz); S.look = p.look; S.scale = p.scale; S.gait = p.gait; S.phase = p.phase; S.pace = p.gait ? 1.15 : 0;
       S.sit = p.seat && !p.path ? 1 : 0;
-      S.phone = p.phone && !p.path; S.look2 = p.sleepy ? 0.7 : p.phone ? 0.4 : 0.05;
-      S.armR = S.armL = S.elbowR = S.elbowL = undefined;
-      if (p.path) { /* walking */ } else if (S.phone) { S.armR = 0.7; S.elbowR = 1.6; S.armL = 0.55; S.elbowL = 1.45; } else if (p.strap && !S.sit) { S.armR = 2.75; S.elbowR = 0.3; }
+      S.act = p.path ? null : S.sit ? (p.sleepy ? 'doze' : p.phone ? 'sitText' : 'lap') : p.phone ? 'text' : p.strap ? 'strap' : null; // (pedActs.js)
       out.push(S);
     }
     return out;
