@@ -10,6 +10,9 @@ const plain = THREE.Object3D.prototype.updateMatrixWorld;
 function walk(o, force) {
   if (!o.visible && !o.isBone) { o._stale = true; return; }
   if (o._stale) { o._stale = false; force = true; }
+  if (o._rests) { rest(o, force); return; }
+  if (o._still && !force && o._up === o.parent) return; // (a square of a tile, set where it is for good: meshCells.js)
+  if (o._still) { o._up = o.parent; force = true; }
   if (o.updateMatrixWorld !== plain) { o.updateMatrixWorld(force); return; } // (skinned meshes and the like: their own way)
   step(o, force);
 }
@@ -38,6 +41,25 @@ function step(o, force) {
   }
   const c = o.children;
   for (let i = 0; i < c.length; i++) walk(c[i], force);
+}
+
+// WHAT NEVER MOVES IN ITSELF: a surveyed street's furniture, a tile's walls. Hundreds of things were asked every frame whether
+// they had moved. A group given to resting() is put in place whole, hidden parts and all, and then left alone until it is moved
+// itself or something is hung up in it. (Not for a group with anything in it that turns, slides or faces you)
+const stir = (e) => { for (let o = e.target; o; o = o.parent) if (o._rests) { o._stir = true; return; } };
+export function resting(group) { group._rests = group._stir = true; return group; }
+function rest(o, force) {
+  if (o.matrixAutoUpdate) moved(o); else if (o._up !== o.parent) { o._up = o.parent; force = true; }
+  if (!force && !o._stir && !o.matrixWorldNeedsUpdate) return;
+  o._stir = false;
+  settle(o, o.parent);
+}
+function settle(o, up) {
+  if (o.matrixAutoUpdate) o.updateMatrix();
+  if (o.matrixWorldAutoUpdate) { if (up) o.matrixWorld.multiplyMatrices(up.matrixWorld, o.matrix); else o.matrixWorld.copy(o.matrix); }
+  o.matrixWorldNeedsUpdate = o._stale = false;
+  if (!o._heard) { o._heard = true; o.addEventListener('childadded', stir); }
+  for (const c of o.children) settle(c, o);
 }
 
 export function onlyShown(group) {

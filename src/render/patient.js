@@ -90,6 +90,7 @@ export function patient(renderer, sending) {
   P.sorted = P.once = true;
   let pass = 1;
   const SAMPLER = new Set([0x8b5e, 0x8b5f, 0x8b60, 0x8b62, 0x8dc1, 0x8dc4, 0x8dc5, 0x8dca, 0x8dcb, 0x8dcc, 0x8dcf, 0x8dd2, 0x8dd3, 0x8dd4, 0x8dd7]);
+  const told = (u) => (u.seq ? u.seq.every(told) : !SAMPLER.has(u.type)); // (a list of lights too: nothing in it but numbers)
   const trim = (M) => {
     const p = M.currentProgram, U = M.uniforms, full = M.uniformsList;
     if (!p || !U || !full) return;
@@ -97,7 +98,7 @@ export function patient(renderer, sending) {
     let C = p.common;
     if (!C) { // (this shader's first material: all of it counts as shared until another one says otherwise)
       C = p.common = { ver: 1, of: new Map(), n: 0 };
-      for (const u of M._full) if (u.type === undefined || !SAMPLER.has(u.type)) if (!u.seq) C.of.set(u.id, U[u.id]);
+      for (const u of M._full) if (told(u)) C.of.set(u.id, U[u.id]);
     }
     if (M._in !== C || M._mU !== U) {
       M._in = C; M._mU = U;

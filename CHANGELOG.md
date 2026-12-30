@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.59.1] - 2026-12-30
+
+### Changed
+
+- Cities finish building much sooner after you land and take less of each frame while they do. Parts of the city more than about a kilometre away are built in a simpler form first, and in full as you come near.
+- The ground, street furniture and people close to you take less work to draw.
+
 ## [0.59.0] - 2026-12-30
 
 ### Changed
@@ -1746,6 +1753,10 @@ All notable changes to this project are documented here. The format follows
 First public version: real-time solar system, salvage and mining economy, piloting, map and fleet autopilot,
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
+
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.1...HEAD
+[0.59.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.0...v0.59.1
+[0.58.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.0...v0.58.1
 
 [Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.0...HEAD
 [0.59.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.0...v0.59.0

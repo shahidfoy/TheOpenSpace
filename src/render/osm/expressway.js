@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { resting } from '../liveMatrices.js';
 import { StructMesh } from './structMesh.js';
 import { evenOut } from './evenDeck.js';
 
@@ -96,7 +97,7 @@ export class Expressway {
   // data: expressway.json; ground(x, z): the zone's ground there; mats: { struct, mark }
   constructor(data, ground, mats, quality = 'high', half = 700) {
     this.half = half; // (the surveyed square's half side, m)
-    this.group = new THREE.Group();
+    this.group = resting(new THREE.Group());
     this.group.name = 'plateau-expressway';
     // (the ground beside the line where the survey has none just there: as at the nearest place it does)
     for (const L of data.lines) for (const k of [9, 11, 12]) {
