@@ -36,7 +36,7 @@ const kindOf = (n) => /_LACQ/i.test(n) ? 8 : /EyeHighlight/i.test(n) ? 7 : /Eyel
 const DECL = /* glsl */ `
 uniform float uCkOn; uniform vec3 uCkKey; uniform vec3 uCkShade; uniform vec3 uCkSkin; uniform float uCkSun; uniform float uCkForm;
 uniform float uCkLift; uniform vec4 uCkDir; uniform vec4 uCkRimDir; uniform vec3 uCkRim; uniform vec4 uCkHead; uniform vec3 uCkWho;
-uniform int uCkKind;
+uniform int uCkKind; uniform float uCkLock;
 float ckSh = 0.0; vec3 ckPt = vec3(0.0);
 `;
 // (uCkHead: the middle of the head in the world, and 1 when it is known. uCkWho: gain up close, gain at 40 m, rim)
@@ -82,6 +82,9 @@ const SHADE = /* glsl */ `
         // the ring of light on the hair, broken up lock by lock
         float ring = dot(ckH, normalize(up + vec3(-0.25, 0.0, 0.15))) - 0.7 + 0.1 * dot(normal, vec3(1.0, 0.0, 0.0));
         ring = (1.0 - smoothstep(0.035, 0.075, abs(ring))) * smoothstep(0.35, 0.7, dot(ckN, V));
+        #ifdef USE_MAP
+          ring *= 1.0 - uCkLock * step(0.6667, mapUv.x); // (the locks on the back of a made character's head have theirs painted, torn edge and all: creator/sample.js)
+        #endif
         own += ring * (A * 0.9 + 0.035) * uCkKey * (0.35 + 0.65 * t);
       }
       own += min(ckPt * 0.3, A * uCkKey * 0.35); // the lamps he walks under still pass over him
@@ -125,7 +128,7 @@ export function patchCharLight(m, who) {
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
     prev?.call(m, sh, r);
-    Object.assign(sh.uniforms, CK); sh.uniforms.uCkHead = own.head; sh.uniforms.uCkWho = own.who; sh.uniforms.uCkKind = KIND[kind];
+    Object.assign(sh.uniforms, CK); sh.uniforms.uCkHead = own.head; sh.uniforms.uCkWho = own.who; sh.uniforms.uCkKind = KIND[kind]; sh.uniforms.uCkLock = KIND[m.name === 'F00_000_Hair_00_HAIR' && m.map?.image?.width === 3 * m.map?.image?.height ? 1 : 0];
     const put = (a, b) => { if (!sh.fragmentShader.includes(a)) console.warn('character light: MToon has changed, no', a); sh.fragmentShader = sh.fragmentShader.replace(a, () => b); };
     put('struct MToonMaterial {', `${DECL}\nstruct MToonMaterial {`);
     put('MToonMaterial material;', `${PROXY}\nMToonMaterial material;`);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND_DIR } from '../wind.js';
 import { foliageAtlas, slotUV, barkUV, SLOT, BARK } from './atlas.js';
 
 // THE PLANTS, BUILT HERE: every species the world grows (vegetation.js SPECIES), made at start-up from tapered bark
@@ -470,13 +471,14 @@ export function foliageStd(opts = {}) {
 }
 // shared shader edits: the wind, the crown's normals kept on both faces, and what the vertex colour means (see the top)
 export function patchFoliage(sh, street = false) {
+  sh.uniforms.uWindDir = WIND_DIR;
   sh.vertexShader = sh.vertexShader
-    .replace('void main() {', `attribute float aWind;\nuniform float uTime;\nvarying vec3 vLeaf; varying float vPlant;
+    .replace('void main() {', `attribute float aWind;\nuniform float uTime; uniform vec2 uWindDir;\nvarying vec3 vLeaf; varying float vPlant;
 // THE WIND, in three layers, as a push in metres on something s metres tall: gusts, broad waves that cross the street at
 // 6 m/s (about 25 m from one to the next) and lean whole crowns over in turn; the boughs, each swinging in its own
 // time; and the leaves' own quick flutter, which a gust stirs up. Between gusts it dies almost away.
 vec3 leafWind(vec3 w, float a, float s, float rnd) {
-  const vec2 dir = vec2(0.86, 0.51);
+  vec2 dir = uWindDir;
   float d = dot(w.xz, dir), c = dot(w.xz, vec2(-dir.y, dir.x)), t = uTime;
   float g = 0.5 + 0.5 * sin((d - 6.0 * t) * 0.2513 + 0.9 * sin(c * 0.09 + t * 0.21));
   g = 0.22 + 0.78 * g * g * (0.62 + 0.38 * sin(t * 0.37 + c * 0.03));

@@ -40,6 +40,7 @@ import { Car, BOATS } from './drive/earthDrive.js';
 import { ReentryDebris } from './reentryDebris.js';
 import { Arcade } from './arcade/arcade.js';
 import { SKIFF_CAP } from '../sim/state.js';
+import { setWindFrom } from './wind.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -1758,6 +1759,7 @@ export class EarthView {
     const skyZ = skyCol.clone().multiplyScalar(Math.max(0.03, day)).lerp(_C1.setRGB(0.06, 0.12, 0.32), twi * night * low);
     this.osm.update(dt, { lat: this.info.lat, lon: this.info.lon, agl: this.pos.y - (gh || 0), fog, wet, fogK, hour: this.localHour, skyZ, skyH }, this.camera.position, day);
     this.drive.floatParked(dt);
+    setWindFrom(this.wx?.windFrom);
     this.water.update(dt, focus, this.camera, { sun: L, sunCol: _C1.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3), day, wind: this.wx?.wind, windFrom: this.wx?.windFrom, marine: this.sea, rain: wxNow.under * (this.wx?.snow ? 0 : wxNow.mmh), originM: this.originM });
     const OU = this.osm.U;
     OU.uAmb.value.lerp(amb, low); // (the layer sets a plain day/night fill; down in the streets ours wins)

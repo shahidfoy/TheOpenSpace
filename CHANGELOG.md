@@ -6,10 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.59.1] - 2026-12-30
+
 ### Changed
 
 - Cities finish building much sooner after you land and take less of each frame while they do. Parts of the city more than about a kilometre away are built in a simpler form first, and in full as you come near.
 - The ground, street furniture and people close to you take less work to draw.
+
+## [0.59.0] - 2026-12-30
+
+### Changed
+
+- Hair from behind is drawn the way anime draws it: a few broad locks that sweep and taper to points, flat shade, and a jagged ring of light round the crown. The bobs, the short and long cuts, the side ponytail and the braided crown have it.
+- Hair swims in the wind: a slow wave runs down every lock and grows towards the tip, standing or running. Only where there is wind: not in the character creator, the arcade or below the street.
+- One wind for the whole street. Trees, leaves, paper, steam, hair and clothes all go the way the live weather's wind blows, in the same gusts.
+- The loading screens' pictures are new: the same places, with more of the characters in them, old and new.
+- The start menu is shorter: Class and Wardrobe are gone from it. The wardrobe is in your quarters aboard Eden, and the class can be changed there and in the street's menu.
+
+### Fixed
+
+- A braid or a tail beside the neck stays on its side of the shoulder in the wind, in place of jumping back and forth over it.
+- Hair no longer folds inwards at the neck over a jacket with a collar. It lies over the collar.
 
 ## [0.58.0] - 2026-12-30
 
@@ -1737,8 +1754,12 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.1...HEAD
+[0.59.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.0...v0.59.1
 [0.58.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.0...v0.58.1
+
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.1...v0.58.0
 [0.57.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.1...v0.57.0

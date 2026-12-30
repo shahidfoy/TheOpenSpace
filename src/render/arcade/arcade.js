@@ -66,7 +66,7 @@ export class Arcade {
     // patient.js), or machines went on turning up after the lights came on. It is dark: nobody sees it stop for a moment)
     const U = app.sending, S = app.shaders; W.stop(); v.pos.copy(W.pos); try { R.street(); U.on = S.on = false; R.light(app.renderer); } catch (e) { W.start(W.pos.clone(), A.yaw); throw e; } finally { U.on = S.on = true; } // (should it fail, you are still out on the pavement)
     this.active = true; R.scene.add(ch.root); ch.root.visible = false; // (the city lets go of you, and of the last thing you were asked)
-    this.ch = ch; this.A = A; this.lit.walk.ch = ch; this.lit.nightLights.list = R.lights;
+    this.ch = ch; if (ch?.spring) ch.spring.breeze = null; /* (no wind in here; the street gives it back: earthWalk.js) */ this.A = A; this.lit.walk.ch = ch; this.lit.nightLights.list = R.lights;
     const P = (this.ctrl = new Parkour(ch)); P.spawn(_q.set(0, 0.02, -3), Math.PI); this.lit.walk.ctrl = P; this.lit.walk.pos = P.pos;
     this.camYaw = 0; this.camPitch = 0.12; this.camDist = 3; this.snap = true; this.push = 0; this.cab = null; this.state = 'walk'; this.tell();
     await Promise.race([ch.warm(app.renderer, R.scene, v.camera, target), wait(4000)]); if (this.active) ch.root.visible = true; await wait(60);

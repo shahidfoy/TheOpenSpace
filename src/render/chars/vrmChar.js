@@ -15,12 +15,15 @@ import { defs, mine } from '../../creator/mine.js';
 const WARM = { rt: null }; // (shared by every warm-up)
 // how much of the body's speed the hair feels; how much of each frame's turn (at 60 fps); the most turn it feels (rad)
 const SPRING_FLOW = 0.055, WIND_EASE = 1.6;
-// the wind on a run: gravity added per m/s of the body's speed (up to SPRING_WIND_MAX m/s), and how fast the speed it
+// the wind, of a run or a gust: the most it pushes, the speed that brings it well on its way there (m/s), and how fast the speed it
 // follows catches up with the body's (1/s)
-const SPRING_WIND = 0.05, SPRING_WIND_MAX = 9, SPRING_VEL_EASE = 6;
+const SPRING_WIND = 0.50, SPRING_WIND_EASE = 3.6, SPRING_VEL_EASE = 6;
 // the swim: its side-to-side push at a run, how often it beats (Hz), and how far it lags per joint down a chain (rad)
-// (SWIM_REST: how much of it is left standing still: enough to see that the hair is alive)
-const SWIM_AMP = 0.22, SWIM_HZ = 1.4, SWIM_PHASE = 0.7, SWIM_REST = 0.24;
+// (in still air there is none of it: hair waves in the wind, or in your own on a run, and nowhere else)
+const SWIM_AMP = 0.30, SWIM_HZ = 0.85, SWIM_PHASE = 1.15;
+// a braid or a tail that hangs beside the neck lies before the shoulder or behind it, and stays there: how hard it is held to its side, how
+// hard the air must push from before or behind to carry it over, and how much of the wave it keeps in that direction
+const HANG_KEEP = 0.16, HANG_OVER = 0.22, HANG_SWIM = 0.3;
 const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sw = new THREE.Vector3(), _sr = new THREE.Vector3(), _sb = new THREE.Vector3(), _sq = new THREE.Quaternion(), _st = new THREE.Quaternion();
 // hand the main thread back for a frame between the heavy steps of a load, so a character loading in the
 // background (a squad-mate on Earth) costs a few short stalls rather than one long one
@@ -659,6 +662,8 @@ export class VrmChar {
       // (each chain is a little out of step with the next, by where it grows, so a head of hair ripples and does not swing as one board)
       let top = j.bone; while (top.parent && bones.has(top.parent)) top = top.parent;
       j.lag = Math.atan2(top.position.x, top.position.z) * 1.3;
+      // (which side of the head it grows on, out from the middle: there the head stands between it and the wind)
+      j.side = /hair/i.test(j.bone.name) ? new THREE.Vector3(top.position.x, 0, top.position.z).normalize().applyQuaternion(top.parent.getWorldQuaternion(new THREE.Quaternion()).premultiply(this.root.getWorldQuaternion(new THREE.Quaternion()).invert())) : null;
       j.own = { stiff: j.settings.stiffness, drag: j.settings.dragForce };
       j.body = /Bust|Butt/i.test(j.bone.name);
       if (j.body) { // (these move by a spring of their own: chars/softBody.js)
@@ -666,6 +671,22 @@ export class VrmChar {
         this.spring.soft.push(new SoftBone(j.bone, j.child ? j.child.position : j._initialLocalChildPosition, softTune(j.bone.name, j.settings.stiffness)));
       }
       this.spring.joints.push(j);
+    }
+    if (this.def.made) this.hangSides(vrm);
+  }
+
+  // which chains of hair hang beside the neck, down past the shoulder, and on which side of it each was made to lie (+1 before, -1 behind)
+  hangSides(vrm) {
+    const arm = vrm.humanoid.getRawBoneNode('leftUpperArm'), J = this.spring.joints.filter((j) => /hair/i.test(j.bone.name)); if (!arm) return;
+    this.root.updateMatrixWorld(true);
+    const at = (o) => this.root.worldToLocal(o.getWorldPosition(new THREE.Vector3())), a = at(arm), by = new Map(J.map((j) => [j.bone, j]));
+    for (const j of J) {
+      if (j.depth < 3 || J.some((q) => q.bone.parent === j.bone)) continue; // (from the last of each chain)
+      const tip = at(j.child || j.bone); if (Math.abs(tip.x) < 0.05 || tip.y > a.y + 0.10) continue;
+      const home = tip.z > a.z + 0.02 ? 1 : -1, hang = { side: home, home, calm: 0, top: null };
+      for (let q = j; q; q = by.get(q.bone.parent)) hang.top = q;
+      if (home < 0 && Math.abs(at(hang.top.bone).x) < 0.09) continue; // (loose hair down the back lies there by itself)
+      for (let q = j; q; q = by.get(q.bone.parent)) q.hang = hang;
     }
   }
 
@@ -699,9 +720,9 @@ export class VrmChar {
     _sb.applyQuaternion(_st.copy(_sq).invert());
     if (S.felt) S.felt.lerp(_sb, 1 - Math.exp(-WIND_EASE * Math.min(dt, 0.05))); else S.felt = _sb.clone();
     const V = _sb.copy(S.felt).applyQuaternion(_sq);
-    const sp = V.length(), k = S.wind * Math.min(sp, SPRING_WIND_MAX) / (sp || 1);
-    S.t = (S.t || 0) + Math.min(dt, 0.05) * SWIM_HZ * 2 * Math.PI * (0.6 + 0.4 * Math.min(1, sp / 6));
-    const swim = SWIM_AMP * (SWIM_REST + (1 - SWIM_REST) * Math.min(1, sp / 6));
+    const sp = V.length(), k = S.wind * (1 - Math.exp(-sp / SPRING_WIND_EASE)) / (sp || 1); // (a breeze already leans it well over; a sprint no more than it can bear)
+    S.t = (S.t || 0) + Math.min(dt, 0.05) * SWIM_HZ * 2 * Math.PI * (0.7 + 0.6 * Math.min(1, sp / 6));
+    const swim = SWIM_AMP * THREE.MathUtils.smoothstep(sp, 0.1, 3.5);
     if (sp > 0.3) _sr.set(V.z, 0, -V.x).multiplyScalar(1 / sp); // (across the way you're going)
     else _sr.set(1, 0, 0).applyQuaternion(C.quaternion);
     // VRM steps a spring once a drawn frame, so on a fast screen hair would hang and on a slow one fly: as if it were 60 a second
@@ -709,8 +730,20 @@ export class VrmChar {
     for (const j of S.joints) {
       if (j.body) continue; // (hair and cloth stream in the wind of a run; the chest and hips only follow the body)
       const g = j.g0;
-      _sw.copy(g.dir).multiplyScalar(g.power).addScaledVector(V, -k);
-      _sw.addScaledVector(_sr, swim * (Math.sin(S.t - j.depth * SWIM_PHASE - j.lag) + 0.45 * Math.sin(S.t * 2.3 - j.depth - j.lag * 2)));
+      _sw.copy(V).multiplyScalar(-k);
+      if (j.side) { const n = _sd.copy(j.side).applyQuaternion(_sq), into = _sw.dot(n); if (into < 0) _sw.addScaledVector(n, -into * 0.85); } // (it goes round the head, not through the neck)
+      _sw.addScaledVector(g.dir, g.power);
+      const grow = swim * (0.55 + 0.32 * j.depth), ph = S.t - j.depth * SWIM_PHASE - j.lag;
+      _sw.addScaledVector(_sr, grow * (Math.sin(ph) + 0.25 * Math.sin(ph * 2.3 + j.lag)));
+      _sw.y += grow * 0.45 * Math.sin(ph + 1.2) + k * sp * 0.12; // (up and over as well as from side to side, and lifted a little)
+      if (j.hang) {
+        const h = j.hang, wz = -k * S.felt.z, z = _sw.dot(_sd.set(0, 0, 1).applyQuaternion(_sq)); // (+z: the way the body faces)
+        if (j === h.top) {
+          if (Math.abs(wz) > HANG_OVER) { h.side = Math.sign(wz); h.calm = 0; }
+          else if (Math.abs(wz) < HANG_OVER / 2 && (h.calm += dt) > 6) h.side = h.home; // (the run is over: back to where it was made to lie, once)
+        }
+        _sw.addScaledVector(_sd, h.side * Math.max(h.side * (wz + (z - wz) * HANG_SWIM), h.side === h.home ? HANG_KEEP : HANG_KEEP * 2.2) - z);
+      }
       const len = _sw.length();
       j.settings.gravityPower = len * f;
       j.settings.stiffness = j.own.stiff * f;
