@@ -29,6 +29,7 @@ All notable changes to this project are documented here. The format follows
 - Hands hang clear of the hips, trousers and pouches when a made character stands still.
 - Hips and Butt on the Body tab are now one choice, Hips.
 - Eight new ready-made characters in the creator: Phantom, Nocturne, Hazard, Brass Baroness, Renegade, Dead Pixel, Jade Dragon and Hallow. They take the place of Red Line, Ronin, Courier, Clockwork, Shrine Fox, Dust Runner, Emerald and Cold Front.
+- Three new tails in the character creator beside the fox tail: wolf, cat and bunny. The bunny tail also goes on skirts and trousers.
 - Unit Zero has a new look: blue hair, short horns, half a robot face, robot arms, camouflage trousers and a winged eye for company.
 - Clothes, hair, drones and accessories are sorted in the character creator, with like items side by side: all the hoodies together, all the skirts together, and so on.
 - Shorts, leggings and trousers have a better shape at the back: one clean seam, both sides alike, and soft, even shading.

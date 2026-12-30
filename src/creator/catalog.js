@@ -42,7 +42,7 @@ export const GEAR = {
   hands: ['Hands', [g(40, 'Fingerless gloves', 'col', 'glow'), g(41, 'Full gloves', 'col', 'alt'), g(39, 'Wrist screen', 'col', 'glow')]],
   arms: ['Robot arms', [g(66, 'Robot arm', 'glow'), g(70, 'Both robot arms', 'glow'), g(81, 'Robot forearm', 'glow'), g(71, 'Clockwork arm', 'glow'), g(82, 'Clockwork forearm', 'glow')]],
   legs: ['Robot legs', [g(72, 'Robot leg', 'glow'), g(83, 'Whole robot leg', 'glow'), g(84, 'Both robot legs', 'glow'), g(85, 'Robot shin', 'glow'), g(74, 'Clockwork leg', 'glow'), g(86, 'Clockwork shin', 'glow')]],
-  tail: ['Tail', [g(42, 'Fox tail', 'col', 'tip')]],
+  tail: ['Tails', [g(42, 'Fox tail', 'col', 'tip'), g(102, 'Wolf tail', 'col', 'tip'), g(101, 'Cat tail', 'col', 'tip'), g(100, 'Bunny tail', 'col', 'tip')]],
 };
 // THE ORDER ON THE SCREEN: like beside like, a line to a kind. (the lists above keep theirs: the random looks count on it.) A new piece goes in both
 export const ORDER = {

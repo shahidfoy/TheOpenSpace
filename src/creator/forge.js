@@ -1,7 +1,7 @@
 // CHARACTERS MADE TO ORDER: forge(recipe) gives the finished model's bytes. It is built in the background, so nothing on the screen stops for it,
 // and kept: the last few in memory, those you play as on this device's disk, so that the next time takes no building at all.
 import { keyOf } from './recipe.js';
-export const BUILD = 144; // (one more whenever the builder makes something else of the same recipe: what is on disk is then made anew)
+export const BUILD = 145; // (one more whenever the builder makes something else of the same recipe: what is on disk is then made anew)
 const DB = 'openspace-made', MEM = 4, DISK = 16, mem = new Map(), going = new Map();
 export const small = () => matchMedia?.('(pointer: coarse)').matches || (navigator.deviceMemory || 8) <= 4;
 // (two hands: one for what is on the screen, and a spare for what may be asked for next)
