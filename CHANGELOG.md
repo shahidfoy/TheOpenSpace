@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows
 - A plain base layer: a sports top and fitted shorts, for men and women, as a clean start for dressing a downloaded character in another program.
 - Skirts can be worn with tights or with bare legs: choose under Legs on the Bottoms tab. There are always short shorts under a skirt.
 - Robot arms and legs go with any clothes, and the clothes go over them: a metal hand comes out of a hoodie's sleeve, and shorts, trousers and boots go over a robot leg.
+- With robot arms and a sleeveless top, no skin shows at the armpit any more, standing or running, and the dark points that came through the front of the shirt are gone.
 - Twelve drones to choose from, on a tab of their own in the character creator: winged eye, kitten, quadcopter, ghost, flying saucer, bat eye, pumpkin rocket, witch ghost, egg, orbiter, hopper and little copter. Each has two colours and a light to change. A drone goes with any clothes; it used to be ruled out by hoodies, coats, thick tops and swimwear.
 - The drone is alive: it flies round you, changes shoulders, comes to look you in the face, turns somersaults, smiles, blinks and naps, and keeps up when you run. Its flame grows and its rotors speed up the faster it flies, and its eyes glance about.
 
@@ -27,7 +28,8 @@ All notable changes to this project are documented here. The format follows
 - Chest and hips move a little more naturally when you run, jump and stop.
 - Hands hang clear of the hips, trousers and pouches when a made character stands still.
 - Hips and Butt on the Body tab are now one choice, Hips.
-- Eight new ready-made characters in the creator: White Oni, Nocturne, Skyline, Seraph, Short Circuit, Dead Pixel, Jade Dragon and Hallow. They take the place of Red Line, Ronin, Courier, Clockwork, Shrine Fox, Dust Runner, Emerald and Cold Front.
+- Eight new ready-made characters in the creator: Phantom, Nocturne, Hazard, Brass Baroness, Renegade, Dead Pixel, Jade Dragon and Hallow. They take the place of Red Line, Ronin, Courier, Clockwork, Shrine Fox, Dust Runner, Emerald and Cold Front.
+- Unit Zero has a new look: blue hair, short horns, half a robot face, robot arms, camouflage trousers and a winged eye for company.
 - Clothes, hair, drones and accessories are sorted in the character creator, with like items side by side: all the hoodies together, all the skirts together, and so on.
 - Shorts, leggings and trousers have a better shape at the back: one clean seam, both sides alike, and soft, even shading.
 
