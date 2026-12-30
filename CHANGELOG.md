@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-30
+
 ### Changed
 
 - Hair from behind is drawn the way anime draws it: a few broad locks that sweep and taper to points, flat shade, and a jagged ring of light round the crown. The bobs, the short and long cuts, the side ponytail and the braided crown have it.
@@ -1745,7 +1747,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.1...v0.58.0
 [0.57.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.1...v0.57.0
