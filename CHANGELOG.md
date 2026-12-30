@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Hair from behind is drawn the way anime draws it: a few broad locks that sweep and taper to points, flat shade, and a jagged ring of light round the crown. The bobs, the short and long cuts, the side ponytail and the braided crown have it.
+- Hair swims in the wind: a slow wave runs down every lock and grows towards the tip, standing or running. Only where there is wind: not in the character creator, the arcade or below the street.
+- One wind for the whole street. Trees, leaves, paper, steam, hair and clothes all go the way the live weather's wind blows, in the same gusts.
+- The loading screens' pictures are new: the same places, with more of the characters in them, old and new.
+- The start menu is shorter: Class and Wardrobe are gone from it. The wardrobe is in your quarters aboard Eden, and the class can be changed there and in the street's menu.
+
+### Fixed
+
+- A braid or a tail beside the neck stays on its side of the shoulder in the wind, in place of jumping back and forth over it.
+- Hair no longer folds inwards at the neck over a jacket with a collar. It lies over the collar.
+
 ## [0.57.0] - 2026-12-30
 
 ### Added

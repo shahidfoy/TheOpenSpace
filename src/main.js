@@ -416,7 +416,6 @@ async function boot() {
     drop: (kind, id) => app.shipView.earthDrop(kind, id),
     nav: () => app.shipView.ui.openNav(),
     missions: () => app.missions.open(),
-    wardrobe: () => app.shipView.openWardrobe(),
     creator: (from) => (from === 'link' ? follow() : app.shipView.openCreator()),
     help: () => app.hud.act('help'),
     // (the street's own panels, from the part that matters here on)

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { onJr, jrLevel } from '../data/shibuyaRail.js';
+import { DIR, WIND_DIR, gustAt } from './wind.js';
 
 // THE LIVING AIR: the small things that move in a street when nobody does anything. Down in the streets only, near you:
 //   steam     out of manhole covers in the road and over the curtains of the noodle bars, in round painted puffs
@@ -18,16 +19,8 @@ const COUNT = { //      steam, drift, splash, rain, motes, shafts
   mobile: { steam: 2, drift: 0, splash: 40, rain: 0, mote: 0, shaft: 0 },
 };
 const MOST = COUNT.ultra;
-const DIR = [0.86, 0.51]; // (the way the wind goes: the trees')
 const { clamp, smoothstep, lerp } = THREE.MathUtils;
 
-// how hard it blows at (x, z), 0.1 .. 1: the trees' own gusts (leafWind's g), so the leaf on the ground lifts as the
-// crown over it leans
-export function gustAt(x, z, t) {
-  const d = x * DIR[0] + z * DIR[1], c = -x * DIR[1] + z * DIR[0];
-  const g = 0.5 + 0.5 * Math.sin((d - 6 * t) * 0.2513 + 0.9 * Math.sin(c * 0.09 + t * 0.21));
-  return 0.22 + 0.78 * g * g * (0.62 + 0.38 * Math.sin(t * 0.37 + c * 0.03));
-}
 // the road shader's own hash (common.js hh), in its own precision: it says where that shader draws its manhole covers
 const f = Math.fround, fr = (v) => f(v - Math.floor(v));
 export function hh(x, y) {
@@ -90,7 +83,7 @@ const GLOW = { transparent: true, depthWrite: false, blending: THREE.CustomBlend
 const STEAM_V = /* glsl */ `
 ${LIGHTS}
 attribute vec4 aAt; attribute vec4 aHow; // where; how strong, seed, kind (0 a manhole, 1 a kitchen), the way out of its wall
-uniform vec3 uSunC; uniform float uGust;
+uniform vec3 uSunC; uniform float uGust; uniform vec2 uWindDir;
 varying vec2 vQ; varying vec4 vHow; varying vec3 vLit; varying vec3 vShade;
 void main() {
   float k = aHow.z; vec2 size = mix(vec2(2.3, 3.3), vec2(2.1, 2.2), k);
@@ -100,7 +93,7 @@ void main() {
   float up = q.y / size.y;
   vec3 p = aAt.xyz + side * q.x + vec3(0.0, q.y, 0.0);
   // (it leans over with the wind as it rises, and out from the wall it comes from)
-  p.xz += vec2(0.86, 0.51) * up * up * (0.35 + 1.3 * uGust) * mix(1.0, 0.35, k) + vec2(sin(aHow.w), cos(aHow.w)) * k * (0.1 + 0.5 * up);
+  p.xz += uWindDir * up * up * (0.35 + 1.3 * uGust) * mix(1.0, 0.35, k) + vec2(sin(aHow.w), cos(aHow.w)) * k * (0.1 + 0.5 * up);
   vQ = q; vHow = aHow;
   vHow.x *= smoothstep(1.6, 3.4, dist) * (1.0 - smoothstep(34.0, 46.0, dist));
   vec3 near = lightsAt(aAt.xyz + vec3(0.0, 1.0, 0.0)); near = near / (1.0 + 0.8 * max(near.r, max(near.g, near.b)));
@@ -279,11 +272,11 @@ void main() {
 
 const MOTE_V = /* glsl */ `
 ${SUN_V}
-attribute vec4 aAt; uniform vec3 uBox, uSunC, uSunD; uniform float uTime, uMote, uFoot;
+attribute vec4 aAt; uniform vec3 uBox, uSunC, uSunD; uniform float uTime, uMote, uFoot; uniform vec2 uWindDir;
 varying vec2 vP; varying vec3 vC;
 void main() {
   vec3 S = vec3(15.0, 3.2, 15.0), p = aAt.xyz * S; float t = uTime * 0.35 + aAt.w * 40.0;
-  p += vec3(0.86, 0.0, 0.51) * uTime * (0.12 + 0.18 * aAt.w) + vec3(sin(t), sin(t * 0.7 + 1.0) * 0.8, cos(t * 0.9)) * 0.35;
+  p += vec3(uWindDir.x, 0.0, uWindDir.y) * uTime * (0.12 + 0.18 * aAt.w) + vec3(sin(t), sin(t * 0.7 + 1.0) * 0.8, cos(t * 0.9)) * 0.35;
   p = uBox + mod(p - uBox, S) - S * 0.5; p.y -= uBox.y - uFoot;
   vec3 to = p - cameraPosition; float d = length(to);
   float glint = 0.55 + 0.45 * sin(uTime * (1.0 + 2.0 * aAt.w) + aAt.w * 90.0);
@@ -345,7 +338,7 @@ export class AmbientFx {
     this.U = {
       uNeonN: O.uNeonN, uNeonP: O.uNeonP, uNeonC: O.uNeonC, uAmb: O.uAmb, uNight: O.uNight, uTime: O.uTime, uWet: O.uWet, uSkyH: O.uSkyH,
       uLampP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -1e5, 0, 0)) },
-      uSunC: { value: new THREE.Color() }, uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGust: { value: 0.3 },
+      uSunC: { value: new THREE.Color() }, uSunD: { value: new THREE.Vector3(0, 1, 0) }, uGust: { value: 0.3 }, uWindDir: WIND_DIR,
       uFall: { value: new THREE.Vector3(0, -9, 0) }, uBox: { value: new THREE.Vector3() }, uOpen: { value: 1 }, uMote: { value: 0 }, uFoot: { value: 0 },
     };
     this.group = new THREE.Group(); this.group.name = 'ambient-fx'; view.scene.add(this.group);

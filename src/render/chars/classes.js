@@ -1,6 +1,6 @@
 // THE CLASSES: what somebody fights with. Each has a close weapon and a far one, on the same keys (chars/katana.js).
-// Anyone can be any class; the pick is kept per character. It is made in three places and nowhere else: the wardrobe on
-// Eden, the street's menu and the start menu. It pulls in nothing, so the start menu can use it before the game is there.
+// Anyone can be any class; the pick is kept per character. It is made in two places and nowhere else: the wardrobe on
+// Eden and the street's menu. It pulls in nothing, so the start menu's picture can use it before the game is there.
 //
 //   blade: { name, reach: metres added to every cut, dmg, speed: against the sword's own }
 //   gun:   { name, scope: aimed through a scope, and shots go through a crosshair on the street too }
