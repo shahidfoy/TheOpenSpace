@@ -31,7 +31,7 @@ export class Passages {
     this.at = at;
     this.group = new THREE.Group(); this.group.name = 'passages';
     this.walls = []; this.lights = []; // (what stops you; where the lamps' light lies on the road)
-    this.fine = quality !== 'mobile';
+    this.fine = quality !== 'mobile' && quality !== 'low';
     if (!wait) for (const _ of this.steps(T, mats));
   }
   *steps(T, mats) {

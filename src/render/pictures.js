@@ -10,8 +10,13 @@ export function loadPicture(url, onLoad, onError, { once = false } = {}) {
   (async () => {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`${url}: ${r.status}`);
-    t.image = await createImageBitmap(await r.blob(), HOW);
-    if (once) t.onUpdate = () => { t.onUpdate = null; t.image.close(); };
+    const blob = await r.blob();
+    try { t.image = await createImageBitmap(blob, HOW); } catch { // (an older Safari can't be asked for it that way: read as an <img>, or every picture was missing)
+      const img = new Image(), at = URL.createObjectURL(blob);
+      img.src = at; await img.decode().finally(() => URL.revokeObjectURL(at));
+      t.image = img; t.flipY = true;
+    }
+    if (once) t.onUpdate = () => { t.onUpdate = null; t.image.close?.(); };
     t.needsUpdate = true;
   })().then(() => onLoad?.(t), (e) => { if (onError) onError(e); else console.warn('picture failed to load', e); });
   return t;

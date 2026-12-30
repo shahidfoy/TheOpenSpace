@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { signTexture } from '../../lean.js';
 import { CEIL } from './field.js';
 
 // THE SIGNS THAT SHOW THE WAY. Hung across the passages every so often, one face for each way you may come: which way to
@@ -71,7 +72,7 @@ export function signFace(items, style, wide, jp) {
     x0 += w;
   });
   if (K.rule) { g.fillStyle = '#fff'; g.fillRect(0, 7, W, 4); }
-  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; TEX.set(key, t);
+  t = signTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; TEX.set(key, t);
   if (TEX.size > 90) { const [k0, t0] = TEX.entries().next().value; TEX.delete(k0); t0.dispose(); } return t;
 }
 

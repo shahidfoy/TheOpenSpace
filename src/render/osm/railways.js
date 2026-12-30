@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { Trains, abroad } from './trains.js';
 import { endOf, lineAt, lineOfTrack, loadLines, onShinkansen, tileLatLon } from './railLines.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
-import { bounds, gpuOnly, lean } from '../lean.js';
+import { bounds, gpuOnly, lean, packedNormals, rayBare, signTexture } from '../lean.js';
 import { LevelCrossings } from './levelCrossing.js';
 import { inPoly as inRing } from './bridgeAreas.js';
 import { overCuts } from './overCuts.js';
@@ -187,6 +187,7 @@ class Geo {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
     g.setIndex(this.i);
+    this.p = []; this.n = []; this.u = []; this.i = []; // (what a tile keeps still reaches back to here: these lists alone were 100 MB)
     const m = new THREE.Mesh(g, mat); // (its cells get their own bounds: buildNow)
     m.receiveShadow = true; m.castShadow = shadow;
     m.userData.track = true; // (buildNow cuts it into cells)
@@ -325,7 +326,7 @@ function boardMat(name, en, colour) {
   g.fillStyle = '#1d2026'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = 'bold 54px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif'; g.fillText(name || en, 256, 50, 490);
   g.font = '600 22px "Segoe UI", "Helvetica Neue", sans-serif'; g.fillStyle = '#f7f7f4'; g.fillText(en && en !== name ? en : '', 256, 114, 490);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const t = signTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const m = new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
   // (read from behind, a board says the same: the picture turned round, not the letters back to front)
   m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vec2(gl_FrontFacing ? vMapUv.x : 1.0 - vMapUv.x, vMapUv.y));'); };
@@ -358,6 +359,8 @@ export class Railways {
   // ----------------------------------------------------------------- per tile
   // g: the tile's group (tile metres, y absolute); t.data.rd.lines (surface track) and t.data.rail (railWorker)
   // queued: a tile's railway is built a frame or more after the tile (one tile a frame, the nearest first)
+  // the city is being left: nothing more to build there, nor to look after
+  release() { this.job = null; this.queue = []; this.small = []; this.cells = []; }
   build(t, g) { (this.queue ||= []).push([t, g]); }
 
   // (in steps: a dense tile's tunnels and stations take 80 ms, update gives it a few at a time)
@@ -1353,7 +1356,9 @@ export class Railways {
       // (drawn whole for the frames this took: the renderer kept it, and its points, for good. The squares send them again)
       if (track.includes(o)) { g.remove(o); o.geometry.dispose(); }
       // (only the GPU reads these, but for what the ride's outside camera casts rays at: a ray's hit reads both)
-      if (!o.userData.railSolid) for (const k of ['normal', 'uv', 'aPaint']) o.geometry.attributes[k]?.onUpload(freeArray);
+      if (lean()) o.geometry.setAttribute('normal', packedNormals(o.geometry.attributes.normal.array));
+      const bare = lean() && o.userData.railSolid;
+      if (!o.userData.railSolid || bare) for (const k of ['normal', 'uv', 'aPaint']) o.geometry.attributes[k]?.onUpload(freeArray);
       const squares = yield* cellSteps(o.geometry, o.material, 5, 5), moved = this.moved(t, laid);
       for (const m of squares) {
         const [x, z, r] = m.userData.cell, A = m.geometry.attributes.position.array, I = m.geometry.index.array;
@@ -1364,6 +1369,7 @@ export class Railways {
         m.userData = { railSolid: o.userData.railSolid, rail: { x, z, r, under, low } };
         m.castShadow = o.castShadow; m.receiveShadow = true;
         if (!o.userData.railSolid) { bounds(m.geometry); m.geometry.attributes.position.onUpload(freeArray); }
+        if (bare) rayBare(m);
         g.add(m);
         (this.cells ||= []).push([m, g]);
       }
@@ -1793,7 +1799,7 @@ export class Railways {
     // the station boards and entrance signs only within reach of reading them (they'd be hundreds of draws)
     if ((this.smallT = (this.smallT || 0) - dt) <= 0 && this.small?.length) {
       this.smallT = 0.4;
-      const far = this.view.app?.quality === 'mobile' ? 90 : 160, p = new THREE.Vector3();
+      const far = lean() ? 90 : 160, p = new THREE.Vector3();
       only(this.small, ([o, g]) => g.parent);
       for (const [o, g] of this.small) { if (o.userData.far && !this.down) { o.visible = false; faced(o); continue; } const s = o.userData.reach && o.geometry.boundingSphere; if (s) { o.localToWorld(p.copy(s.center)); o.visible = Math.hypot(p.x - camPos.x, p.z - camPos.z) - s.radius < far; continue; } o.getWorldPosition(p); o.visible = !g.userData.adrift && Math.hypot(p.x - camPos.x, p.z - camPos.z) < (o.userData.far || far); if (o.userData.far) faced(o); }
     }

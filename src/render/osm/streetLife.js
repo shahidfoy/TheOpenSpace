@@ -808,12 +808,12 @@ export class StreetLife {
   // fewer cars and people on a phone, and its far cars nearer
   setQuality(q, { people = 1, cars = 1 } = {}) {
     const low = (navigator.hardwareConcurrency || 4) <= 4;
-    this.maxCars = q === 'mobile' ? 12 : q === 'low' || low ? 22 : 52;
-    this.few = q === 'mobile';
-    this.maxPeds = q === 'mobile' ? 34 : q === 'low' || low ? 60 : 130;
-    this.maxCross = q === 'mobile' ? 36 : q === 'low' || low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
+    this.maxCars = q === 'mobile' || q === 'low' ? 12 : low ? 22 : 52;
+    this.few = q === 'mobile' || q === 'low'; // (the weakest phones run on low: they had twice the cars and people of the better ones)
+    this.maxPeds = q === 'mobile' || q === 'low' ? 34 : low ? 60 : 130;
+    this.maxCross = q === 'mobile' || q === 'low' ? 36 : low ? 60 : q === 'ultra' ? 190 : 165; // (the Scramble's own)
     this.maxCars = Math.round(this.maxCars * cars); this.maxPeds = Math.round(this.maxPeds * people); this.maxCross = Math.round(this.maxCross * people);
-    this.lodFar = q === 'mobile' ? 20 : q === 'low' ? 30 : q === 'high' ? 38 : 44;
+    this.lodFar = q === 'mobile' || q === 'low' ? 20 : q === 'high' ? 38 : 44;
   }
 
   update(dt, focus, agl, lat, lon) {
@@ -1078,6 +1078,8 @@ export class StreetLife {
     }
   }
 
+  // the bodies kept for the next car to appear, and the walls people had felt out (the city is being left)
+  letCarsGo() { for (const c of this.cars) this.group.remove(c.group); this.cars.length = 0; this.walls.clear(); }
   park(c) { c.live = false; c.group.visible = false; c.fresh = true; }
 
   // something frightening at (x, z): the people around run away, scream, cower, or get their phones out

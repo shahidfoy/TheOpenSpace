@@ -120,7 +120,8 @@ export class Tuner {
 }
 
 // ---------------------------------------------------------------- the browser's side
-export function isPhone() { return /Android|iPhone|iPad/i.test(navigator.userAgent) || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600); }
+// (an iPad calls itself a Mac, and was given a desktop computer's city; no Mac has a touch screen)
+export function isPhone() { return /Android|iPhone|iPad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600); }
 export function facts(gl) {
   const x = gl.getExtension('WEBGL_debug_renderer_info'), n = navigator;
   return {

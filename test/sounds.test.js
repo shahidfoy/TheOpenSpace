@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import { lateBy } from '../src/audio/click.js';
 import { mixAt } from '../src/audio/mix.js';
 
-const MAP = JSON.parse(fs.readFileSync(new URL('../src/audio/bank.json', import.meta.url)));
+const read = (f) => JSON.parse(fs.readFileSync(new URL(`../src/audio/${f}.json`, import.meta.url))), MORE = read('more'), BANK = read('bank');
+const MAP = { engines: BANK.engines, loops: { ...BANK.loops, ...MORE.loops }, shots: { ...BANK.shots, ...MORE.shots } };
 const src = (f) => fs.readFileSync(new URL(`../src/audio/${f}`, import.meta.url), 'utf8');
 
 test('the click tells how late a decoder is', () => {
@@ -17,6 +18,7 @@ test('the click tells how late a decoder is', () => {
 
 test('every sound the game asks for is in the strips', () => {
   const code = src('audio.js') + src('engine.js');
+  for (const k of ['doors', 'notice', 'crossJp', 'crossBell']) assert.ok(code.includes(`'${k}'`) && MAP.shots[k], k);
   for (const m of code.matchAll(/this\.(?:A\.)?shot\('(\w+)'/g)) assert.ok(MAP.shots[m[1]], `shot ${m[1]}`);
   for (const m of code.matchAll(/new Bed\([^,]+, '(\w+)'/g)) assert.ok(MAP.loops[m[1]], `loop ${m[1]}`);
   for (const m of code.match(/const ACTS = \{[\s\S]*?\n\};/)[0].matchAll(/\['(\w+)', [\d.]/g)) assert.ok(MAP.shots[m[1]], `act ${m[1]}`);
@@ -24,7 +26,7 @@ test('every sound the game asks for is in the strips', () => {
 });
 
 test('sounds in a strip do not overlap, and engines run from slow to fast', () => {
-  for (const L of [Object.values(MAP.engines).flatMap((e) => [...e.idle, ...e.on, ...e.off]), [...Object.values(MAP.loops), ...Object.values(MAP.shots).flat()]]) {
+  for (const L of [Object.values(MAP.engines).flatMap((e) => [...e.idle, ...e.on, ...e.off]), ...[BANK, MORE].map((b) => [...Object.values(b.loops), ...Object.values(b.shots).flat()])]) {
     const S = [...L].sort((a, b) => a.at - b.at); for (let i = 1; i < S.length; i++) assert.ok(S[i].at >= S[i - 1].at + S[i - 1].len);
   }
   for (const e of Object.values(MAP.engines)) for (const L of [[...e.idle, ...e.on], [...e.idle, ...e.off]]) for (let i = 1; i < L.length; i++) assert.ok(L[i].rpm > L[i - 1].rpm);

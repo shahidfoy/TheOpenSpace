@@ -62,4 +62,12 @@ CC0 1.0 (public domain), as downloaded on 27 December 2026. The page of each is 
   669623   Car Engine Contact Recording-Mini Cooper S 2019_Gear Shift.wav by TheLittleCrow
   874840   Hyundai Elantra Sport Idle Exhaust Loop Medium by loganzsound
 
-The chimes, bells, menu blips, the helicopter and the air of a dash are made in code (src/audio/audio.js).
+sfx/more.mp3 is cut (music/more.mjs) from these, also from freesound.org and CC0 1.0, as downloaded on 30 December 2026:
+
+  385926   S003_Helicopter_Mono.wav by Pól
+  434085   Subway MTA Door Close Chime by cbrews
+  457125   Railway Crossing Warning Bell / Signal by mycompasstv
+  650317   Japanese Railway Level Crossing Electronic Beeping Loop. by JotrainG
+  720565   GO Transit Station PA chime by chungus43A
+
+The menu blips, the radio's chime and the air of a dash are made in code (src/audio/audio.js).
