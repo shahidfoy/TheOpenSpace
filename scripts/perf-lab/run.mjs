@@ -3,7 +3,7 @@
 //   --dist d  the build to measure (default dist: run `npm run build` first)
 //   --secs n  how long to look after you have landed (default 30)
 //   --set q   ultra | high | mobile | low (default: what the game picks by itself)
-//   --wait n  let it settle for so long first (the city goes on being built for a minute or more after you land)
+//   --wait n  let it settle for so long first, and say how that went too (before: the city goes on being built for a minute or more after you land)
 //   --still   stay where you land;  --go: walk or ride on (what each scene does by itself: shinjuku goes, the others stand)
 //   --throttle n  a processor n times slower
 //   --profile f   what the page's thread was at once you had landed, by function, to f (build with --minify false to read the names)
@@ -49,12 +49,13 @@ try {
     load = (Date.now() - t0) / 1000;
   } else await new Promise((k) => setTimeout(k, 4000));
   await p.run('for (const b of document.querySelectorAll("button, a, span, div")) if (!b.children.length && /^skip$/i.test(b.textContent.trim())) { b.click(); break; } 1'); // (the how-to card)
+  await p.run('window.__landed = performance.now(); 1');
   if (opt('wait')) await new Promise((k) => setTimeout(k, +opt('wait') * 1000));
   if (go) await p.cdp('Input.dispatchKeyEvent', { type: 'keyDown', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87 });
   if (has('profile')) { await p.cdp('Profiler.enable'); await p.cdp('Profiler.setSamplingInterval', { interval: 500 }); await p.cdp('Profiler.start'); }
   await p.run('window.__from = performance.now(); 1');
   await new Promise((k) => setTimeout(k, secs * 1000));
-  const got = JSON.parse(await p.run(`JSON.stringify({ frames: __frames.filter((f) => f.t >= __from), heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), set: __app.set, quality: __app.quality,
+  const got = JSON.parse(await p.run(`JSON.stringify({ frames: __frames.filter((f) => f.t >= __from), before: __frames.filter((f) => f.t >= __landed && f.t < __from), heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), set: __app.set, quality: __app.quality,
     building: !!(__app.earthView.osm?.building || __app.earthView.osm?.rail?.job), tiles: [...(__app.earthView.osm?.tiles?.values() || [])].map((t) => (t.mesh ? (t.plain ? 'p' : 'B') : t.state[0])).join('') })`));
   if (has('profile')) {
     const { profile } = await p.cdp('Profiler.stop'), self = new Map(), by = new Map(profile.nodes.map((n) => [n.id, n]));
@@ -66,5 +67,5 @@ try {
   if (go) await p.cdp('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87 });
   if (has('ask')) console.log(await p.run(fs.readFileSync(opt('ask'), 'utf8')));
   if (has('shot')) await p.shot(opt('shot'));
-  console.log(JSON.stringify({ scene, dist: path.basename(root), load: +load.toFixed(1), ...summary(got.frames, 10), heapMB: got.heap, quality: got.quality, people: got.set.people ?? 1, building: got.building, tiles: got.tiles, errors: [...new Set(p.log)].slice(0, 3).map((e) => String(e).slice(0, 200)) }));
+  console.log(JSON.stringify({ scene, dist: path.basename(root), load: +load.toFixed(1), ...summary(got.frames, 10), ...(opt('wait') ? { before: summary(got.before, 30) } : {}), heapMB: got.heap, quality: got.quality, people: got.set.people ?? 1, building: got.building, tiles: got.tiles, errors: [...new Set(p.log)].slice(0, 3).map((e) => String(e).slice(0, 200)) }));
 } finally { await c.close(); server.close(); }
