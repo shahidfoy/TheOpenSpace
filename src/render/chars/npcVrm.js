@@ -7,12 +7,14 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { BASE, loadVrmPack, retarget, inkOutline } from './vrmChar.js';
 import { loadPack, retargetPack } from './katanaPack.js';
 import { vrmRig } from './katana.js';
-import { CROWD, BakedCrowd } from './crowdModels.js';
+import { CAST, suits, BakedCrowd, roomyHead, SHADED } from './crowdModels.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { foldBones } from './foldBones.js';
 import { patchCharLight, headMiddle, CK } from './charLight.js';
 import { tint, CROWD as EVENED } from './onePerson.js';
 import { sink } from '../osm/under/sunk.js';
+import { PedRig } from './pedRig.js';
+import { ACTS, actOf, beat } from './pedActs.js';
 
 // THE NEAR CROWD: the few pedestrians closest to the camera are drawn with the game's own VRM characters (the
 // same models the player picks from, see public/characters/CREDITS.txt), everyone else is a lighter figure of the same
@@ -34,7 +36,7 @@ import { sink } from '../osm/under/sunk.js';
 // and the fall when they go down. Whoever a car knocks down is drawn here too, on a figure of their own beyond K (grab),
 // its bones driven by the falling body (ragdoll.js).
 
-const POOL = CROWD; // the models, and the far look each one sets: chars/crowdModels.js
+const POOL = CAST; // the models, and the far look each one sets: chars/crowdModels.js
 const DAY_LIGHT = 1.25; // the light measure in a clear afternoon street (see end())
 const NEAR_IN = 16, SWAP_MARGIN = 4; // metres
 const IN_F = 45, OUT_F = 55, MAX_F = 10;   // fighters: from further off, and up to this many on top of the crowd's K
@@ -156,26 +158,29 @@ const partOf = (name) => /_HAIR/.test(name) ? 'hair' : /_SKIN/.test(name) ? 'ski
 // close over it is left out, and what is left near a hem is drawn in a little
 function underCloth(geos) {
   const R = 0.045, H = new Map(), key = (x, y, z) => Math.floor(x / R) + 512 + 1024 * (Math.floor(y / R) + 512 + 1024 * (Math.floor(z / R) + 512));
-  const part = (q) => q.attributes.aPart.array[0];
+  // (a shirt shows where its jacket is open: hidden only right behind the cloth)
+  const part = (q) => q.attributes.aPart.array[0], hides = (q) => part(q) === PARTS.skin || q.userData.under; // (and a shirt under a jacket)
   for (const q of geos) if (part(q) >= PARTS.top && part(q) <= PARTS.shoes) {
     const P = q.attributes.position;
     for (let i = 0; i < P.count; i++) { const k = key(P.getX(i), P.getY(i), P.getZ(i)); let l = H.get(k); if (!l) H.set(k, (l = [])); l.push(P.getX(i), P.getY(i), P.getZ(i)); }
   }
   if (!H.size) return;
-  for (const q of geos) if (part(q) === PARTS.skin) {
-    const P = q.attributes.position, N = q.attributes.normal, under = new Uint8Array(P.count);
+  for (const q of geos) if (hides(q)) {
+    const P = q.attributes.position, N = q.attributes.normal, under = new Uint8Array(P.count), near = part(q) === PARTS.skin; let a;
     for (let i = 0; i < P.count; i++) {
       const x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
       for (let c = 0; c < 27 && !under[i]; c++) {
         const l = H.get(key(x + ((c % 3) - 1) * R, y + ((Math.floor(c / 3) % 3) - 1) * R, z + (Math.floor(c / 9) - 1) * R));
         if (l) for (let k = 0; k < l.length; k += 3) {
           const dx = l[k] - x, dy = l[k + 1] - y, dz = l[k + 2] - z;
-          if (dx * dx + dy * dy + dz * dz < R * R && dx * nx + dy * ny + dz * nz > 0.0005) { under[i] = 1; break; }
+          if (dx * dx + dy * dy + dz * dz < R * R && (a = dx * nx + dy * ny + dz * nz) > 0.0005 && (near || dx * dx + dy * dy + dz * dz - a * a < 2.5e-4)) { under[i] = 1; break; }
         }
       }
     }
-    const I = q.index.array, out = [];
-    for (let t = 0; t < I.length; t += 3) if (!(under[I[t]] && under[I[t + 1]] && under[I[t + 2]])) out.push(I[t], I[t + 1], I[t + 2]);
+    // (a triangle's width of it stays behind the hem: cut off right at the edge, a gap opened there)
+    const I = q.index.array, out = [], hem = new Uint8Array(P.count);
+    for (let t = 0; t < I.length; t += 3) if (!(under[I[t]] && under[I[t + 1]] && under[I[t + 2]])) hem[I[t]] = hem[I[t + 1]] = hem[I[t + 2]] = 1;
+    for (let t = 0; t < I.length; t += 3) if (hem[I[t]] || hem[I[t + 1]] || hem[I[t + 2]]) out.push(I[t], I[t + 1], I[t + 2]);
     q.setIndex(out);
     for (let i = 0; i < P.count; i++) if (under[i]) P.setXYZ(i, P.getX(i) - N.getX(i) * 0.012, P.getY(i) - N.getY(i) * 0.012, P.getZ(i) - N.getZ(i) * 0.012);
   }
@@ -198,7 +203,7 @@ function liteUv(o, parts) {
   return new THREE.BufferAttribute(out, 2);
 }
 // held: the names of the bones that move at that distance; still: the pose the others are fixed in (bone -> turn)
-async function buildLite(scene, held, still) {
+async function buildLite(scene, held, still, headName) {
   await MeshoptSimplifier.ready;
   const src = cloneSkinned(scene);
   src.updateMatrixWorld(true);
@@ -239,6 +244,7 @@ async function buildLite(scene, held, still) {
     const part = PARTS[partOf(m.name)] || 0;
     geo.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1));
     geo.setAttribute('aGain', new THREE.BufferAttribute(new Float32Array(n).fill(part && part < 6 ? albedoGain({ map: m.map, color: base }) : 1), 1));
+    geo.userData.under = /Undyed/.test(m.name);
     geo.setIndex(o.geometry.index ? o.geometry.index.clone() : [...Array(n).keys()]);
     geos.push(geo);
   }
@@ -249,9 +255,9 @@ async function buildLite(scene, held, still) {
   const geo = mergeGeometries(geos, false);
   if (!geo) return null;
   // cut down (meshopt keeps the UV seams closed: split vertices that share a place collapse together)
-  const idx = new Uint32Array(geo.index.array), pos = new Float32Array(geo.attributes.position.array);
+  const idx = new Uint32Array(geo.index.array), neckY = src.getObjectByName(headName)?.getWorldPosition(_v).y, pos = roomyHead(geo.attributes.position.array, neckY);
   await breath();
-  const [cut] = MeshoptSimplifier.simplify(idx, pos, 3, Math.min(idx.length, LITE_TRIS * 3), 0.02, []);
+  const [cut] = MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, new Float32Array(geo.attributes.normal.array), 3, SHADED, null, Math.min(idx.length, LITE_TRIS * 3), 0.03, []);
   geo.setIndex(new THREE.BufferAttribute(cut, 1));
   geo.computeBoundingSphere();
   const tex = new THREE.CanvasTexture(cv);
@@ -270,7 +276,7 @@ async function buildLite(scene, held, still) {
   for (const [n, q] of still) src.getObjectByName(n)?.quaternion.copy(q);
   src.updateMatrixWorld(true);
   foldBones(src, held, true);
-  return { scene: src, mat, tris: cut.length / 3 };
+  return { scene: src, mat, tris: cut.length / 3, neckY };
 }
 // The player's recolour (vrmChar.js) maps the shaded colour's brightness onto the chosen colour with a floor, so
 // black clothes can still turn red. For the street the floor follows the light (one shared uniform), or a recoloured
@@ -526,6 +532,7 @@ async function buildTemplate(entry) {
   // hips: the normalized hips position (in the normalized root's frame) seen from the raw hips' parent
   const nRoot = vrm.humanoid.normalizedHumanBonesRoot, rawHips = vrm.humanoid.getRawBoneNode('hips');
   const hipsXf = new THREE.Matrix4().copy(rawHips.parent.matrixWorld).invert().multiply(nRoot.matrixWorld);
+  const rigW = nRoot.matrixWorld.clone(); // (from the normalized rig to where the figure stands)
   const hipsY = vrm.humanoid.getNormalizedBoneNode('hips').position.y;
   // the figure's height (rest pose)
   await breath();
@@ -577,7 +584,7 @@ async function buildTemplate(entry) {
   }
   let lite = null;
   await breath();
-  try { lite = await buildLite(vrm.scene, held, still); } catch (e) { console.warn('npc lite build failed', e); }
+  try { lite = await buildLite(vrm.scene, held, still, vrm.humanoid.getRawBoneNode('head')?.name); } catch (e) { console.warn('npc lite build failed', e); }
   if (lite) cutShadow?.(lite.mat.map);
   if (lean()) { // (folds pressed into the cloth, too fine for a phone's screen)
     const gone = new Set();
@@ -587,10 +594,10 @@ async function buildTemplate(entry) {
   await breath();
   try { mergeFace(vrm.scene); } catch (e) { console.warn('npc face merge failed', e); }
   await fitTextures(vrm.scene, 384);
-  const tpl = { entry, folded: tplBones, v1, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
+  const tpl = { entry, folded: tplBones, v1, rigW, lift, ankle, toes, box: box.min.y, scene: vrm.scene, nRootName: nRoot.name, clips, speed, cyc, bones, hipsXf, hipsY, height: box.max.y - box.min.y, rawHipsName: rawHips.name, rHand: vrm.humanoid.getRawBoneNode('rightHand')?.name,
     rFore: vrm.humanoid.getRawBoneNode('rightLowerArm')?.name, head: vrm.humanoid.getRawBoneNode('head')?.name };
   const without = (c) => { const k = c.clone(); k.tracks = k.tracks.filter((t) => !fNorm.has(t.name.split('.')[0])); return k; };
-  if (lite) tpl.lite = { ...tpl, clips: Object.fromEntries(Object.entries(clips).map(([n, c]) => [n, without(c)])), scene: lite.scene, liteMat: lite.mat, tris: lite.tris, isLite: true };
+  if (lite) tpl.lite = { ...tpl, neckY: lite.neckY, clips: Object.fromEntries(Object.entries(clips).map(([n, c]) => [n, without(c)])), scene: lite.scene, liteMat: lite.mat, tris: lite.tris, isLite: true };
   return tpl;
 }
 // (on a phone the crowd's pictures are cut to 384 pixels: at 1024 the whole cast took 2 GB, and as much again on the
@@ -600,7 +607,7 @@ let few = null;
 const FEW = 5; // of each sex
 const HEAVY = /^crowd\/(misa|sofia|blue|yumewatari|haku|clara)\.vrm$/; // (fifteen megabytes and more to fetch, each: not for a phone)
 function someOf(pool) {
-  if (!few) { few = new Set(); for (const fem of [true, false]) pool.filter((e) => !!e.fem === fem && !HEAVY.test(e.file)).map((e) => [Math.random(), e]).sort((a, b) => a[0] - b[0]).slice(0, FEW).forEach(([, e]) => few.add(e)); }
+  if (!few) { few = new Set(); for (const fem of [true, false]) pool.filter((e) => !!e.fem === fem && !HEAVY.test(e.file)).map((e) => [Math.random() * (e.key.startsWith('made:') ? 0.6 : 1), e]).sort((a, b) => a[0] - b[0]).slice(0, FEW).forEach(([, e]) => few.add(e)); }
   return pool.filter((e) => few.has(e));
 }
 export const __template = (e) => template(e); // (QA hooks: build a template, make a figure)
@@ -610,7 +617,6 @@ function template(entry) {
 }
 
 // ---------------------------------------------------------------- one figure (a pooled clone of a template)
-const PHONE_GEO = new THREE.BoxGeometry(0.075, 0.15, 0.012), PHONE_MAT = new THREE.MeshLambertMaterial({ color: 0x1a1b20 });
 // the crews' kit, along +y from the grip (the fist at the origin): length, and the geometry
 const WEAPONS = {
   bat: [0.8, () => new THREE.CylinderGeometry(0.034, 0.02, 0.8, 10).translate(0, 0.32, 0)],
@@ -699,18 +705,15 @@ class Figure {
     scene.traverse((o) => { if (o.isMesh && !o.userData.ink && o.material?.isMToonMaterial && !this.allMats.includes(o.material)) this.allMats.push(o.material); });
     this.heads = []; // (where the head is, for the shading of the face and hair: only on materials that are this figure's own)
     for (const m of this.allMats) { npcBalance(m); const h = patchCharLight(m, CROWD_LIGHT); if (h && this.mats.includes(m)) this.heads.push(h); }
-    // a phone for filming, texting and calls
-    this.phone = new THREE.Mesh(PHONE_GEO, PHONE_MAT);
-    this.phone.visible = false;
     const hand = tpl.rHand && scene.getObjectByName(tpl.rHand);
-    if (hand) { hand.add(this.phone); this.phone.position.set(0.075, 0.0, -0.03); this.phone.rotation.set(0, 0, Math.PI / 2); }
     this.handN = hand || null;
     this.foreN = tpl.rFore && scene.getObjectByName(tpl.rFore);
     this.headN = tpl.head && scene.getObjectByName(tpl.head);
     this.weapon = null; this.weaponKind = null; this.mask = null;
     // (a skeleton draws nothing itself: hidden, its sixty bones are not looked through in every pass. liveMatrices.js
-    // places bones all the same. With the phone out it is shown, for the phone hangs on it)
-    this.bones0 = []; scene.traverse((o) => { if (o.isBone && !o.parent?.isBone) this.bones0.push(o); });
+    // places bones all the same)
+    scene.traverse((o) => { if (o.isBone && !o.parent?.isBone) o.visible = false; });
+    this.hands(nRoot);
     this.mixer = new THREE.AnimationMixer(this.rig);
     this.act = {};
     for (const [n, c] of Object.entries(tpl.clips)) { const a = this.mixer.clipAction(c); a.play(); a.setEffectiveWeight(n === 'idle' ? 1 : 0); this.act[n] = a; }
@@ -748,6 +751,7 @@ class Figure {
     this.act.idle.time = Math.random() * this.act.idle.getClip().duration;
     this.speed = null; this.last = null; this.run = 0; this.running = false;
     this.w.sit = s.sit ? 1 : 0; this.w.cower = s.cower > 0 ? 1 : 0; this.w.armR = this.w.armL = 0; this.w.film = 0;
+    this.doing = undefined; this.turned = this.w.turn = this.w.look = 0;
   }
 
   // carry on from another figure of the same person (the near/far hand-off): stride, speed, moment, idle
@@ -755,8 +759,8 @@ class Figure {
     this.phi = o.phi; this.speed = o.speed; this.run = o.run; this.running = o.running;
     this.last = o.last ? o.last.clone() : null; Object.assign(this.w, o.w);
     if (o.act.idle && this.act.idle) this.act.idle.time = o.act.idle.time;
+    this.doing = undefined;
   }
-  hang() { const on = this.phone.visible; for (const b of this.bones0) b.visible = on; }
   // the small things of a face (the light in the eye, the lashes, the mouth) are left out where they are a pixel or two
   fine(d) {
     this.small ||= (() => { const L = []; this.root.traverse((o) => { if (o.isSkinnedMesh) { const n = /^face-/.test(o.name) ? '' : [].concat(o.material)[0]?.name || ''; const k = /EyeHighlight|FaceEyelash/.test(n) ? 9 : /FaceMouth|FaceBrow/.test(n) ? 15 : 0; if (k) L.push([o, k]); } }); return L; })();
@@ -798,10 +802,8 @@ class Figure {
     // chatting), head turns
     const ease = 1 - Math.exp(-dt * 8), W = this.w;
     W.sit = smooth(W.sit, s.sit ? 1 : 0, ease); W.cower = smooth(W.cower, s.cower > 0 ? 1 : 0, ease);
+    const doing = this.ped ? actOf(s) : null; // (what the hands do: pedActs.js. A fighter's arms are posed by the move)
     let aR = s.armR, eR = s.elbowR, aL = s.armL, eL = s.elbowL;
-    if (s.film > 0) { aR = 1.5; eR = 0.85; aL = 1.3; eL = 1.2; } // phone held up in front of the face
-    else if (s.cower > 0) { aR = aL = 2.55; eR = eL = 1.9; }
-    else if (s.sit && aR == null) { aR = aL = 0.75; eR = eL = 0.55; }
     W.armR = smooth(W.armR, aR != null ? 1 : 0, ease); W.armL = smooth(W.armL, aL != null ? 1 : 0, ease);
     if (aR != null) { W.aR = aR; W.eR = eR ?? 0.3; }
     if (aL != null) { W.aL = aL; W.eL = eL ?? 0.3; }
@@ -815,7 +817,7 @@ class Figure {
         nn.quaternion.slerp(_q, Math.min(1, sit + cw));
       }
       const hp = n('hips');
-      if (hp) hp.position.y += (0.5 / k - T.hipsY) * sit + (-0.42) * cw;
+      if (hp) hp.position.y += (0.5 / k - T.hipsY) * sit + (-0.55 * T.hipsY) * cw;
       const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(toRig(_q.setFromAxisAngle(X, -0.35 * cw - 0.04 * sit), T.v1));
     }
     if (s.lean) { const sp2 = n('spine'); if (sp2) sp2.quaternion.multiply(toRig(_q.setFromAxisAngle(X, -s.lean), T.v1)); }
@@ -829,15 +831,59 @@ class Figure {
       if (lo) { toRig(_q.setFromAxisAngle(Y, -sg * e), T.v1); lo.quaternion.slerp(_q, w); }
     }
     const head = n('head');
-    if (head && (s.look2 || s.turn)) { _e.set(-(s.look2 || 0), s.turn || 0, 0); head.quaternion.multiply(toRig(_q.setFromEuler(_e), T.v1)); }
-    this.phone.visible = (s.film > 0 || !!s.phone) && !s.weapon && !T.isLite;
-    if (s.rag) { this.speed = 0; this.phone.visible = false; s.rag.apply(this, s); }
+    W.turn = smooth(W.turn || 0, s.turn || 0, dt > 1e-4 ? 1 - Math.exp(-dt * 5) : 1); W.look = smooth(W.look || 0, s.look2 || 0, dt > 1e-4 ? 1 - Math.exp(-dt * 6) : 1);
+    if (head && !doing && (W.look || W.turn)) for (const [b, k] of [[n('neck'), 0.4], [head, n('neck') ? 0.6 : 1]]) if (b) { _e.set(-W.look * k, W.turn * k, 0); b.quaternion.multiply(toRig(_q.setFromEuler(_e), T.v1)); }
+    if (this.ped && !s.rag) this.gesture(s, doing, dt, wLoco, wRun);
+    if (s.rag) { this.speed = 0; this.held = null; s.rag.apply(this, s); }
     this.transfer();
     // place it; a fighter going down falls over (the instanced kit's spin, the same way round)
     R.position.set(s.pos.x, s.pos.y + (s.spin ? 0.1 : 0), s.pos.z);
     R.rotation.set(s.spin || 0, Math.PI - s.yaw, 0, 'YXZ'); // the pedestrians' yaw (0 = facing -z) vs the VRM's +z forward
-    R.scale.setScalar(k);
+    R.scale.set(k * (s.look?.wide || 1), k, k * (s.look?.wide || 1));
     this.gear(s);
+  }
+  // THE HANDS (pedRig.js, pedActs.js): the rig they are placed on, and what is needed to go from one thing to the next
+  hands(nRoot) {
+    if (!nRoot) return;
+    const by = Object.fromEntries(this.tpl.bones.map((b) => [b.name, this.rig.getObjectByName(b.norm)]));
+    try { this.ped = new PedRig((n) => by[n], this.rig, this.tpl.v1); } catch (e) { console.warn('npc hands', e); }
+    if (!this.ped?.ok) { this.ped = null; return; }
+    nRoot.updateMatrix();
+    this.out = this.tpl.rigW.clone().multiply(new THREE.Matrix4().copy(nRoot.matrix).invert()); // (from the rig's frame to the figure's)
+    const P = this.ped, L = [P.head, P.neck];
+    for (const s of ['left', 'right']) { const A = P.side[s]; L.push(A.up, A.lo, A.ha, ...A.joints.map((j) => j.b)); }
+    this.moved = [...new Set(L.filter(Boolean))].map((b) => ({ b, q: new THREE.Quaternion() }));
+    this.clock = 0; this.heldAt = new THREE.Matrix4(); this.heldIn = new THREE.Matrix4(); this.grips = { right: new THREE.Vector3(), left: new THREE.Vector3() };
+  }
+  gesture(s, doing, dt, going, run) {
+    const P = this.ped, act = ACTS[doing];
+    if (doing !== this.doing) {
+      // (from where the arms are now to the new pose in half a second)
+      if (this.doing !== undefined && s.actU == null) { this.since = 0; for (const m of this.moved) m.q.copy(m.last || m.b.quaternion); } else this.since = 9;
+      this.doing = doing; this.clock = s.actU ?? Math.random() * (act?.loop || 1) * 0.5;
+    }
+    this.clock += dt; this.since += dt;
+    // hands at rest are never flat; a bag's handles lie in the fingers; whoever runs makes loose fists
+    const wide = (this.tpl.entry.key.startsWith('made:') ? (this.tpl.entry.fem ? 0.13 : 0.07) : 0.03) * (1 - run) * (1 - 0.6 * going);
+    for (const side of ['left', 'right']) {
+      const A = P.side[side], bag = side === 'left' && s.bag && !s.sit;
+      if (s.armR == null) P.hang(side, 0.65 * (1 - run));
+      P.grip(side, bag ? 'fist' : 'loose', bag ? 0.85 : run);
+      if (s.armR == null) A.up.quaternion.premultiply(toRig(_q.setFromAxisAngle(Z, (side === 'left' ? -1 : 1) * (wide + (bag ? 0.05 : 0))), this.tpl.v1)); // (clear of hips and skirts)
+    }
+    P.measure();
+    let holds = null;
+    P.turn = act?.eyes ? 0 : this.w.turn || 0;
+    if (act) { act.pose(P, beat(act, s.actU ?? this.clock, going, _held)); holds = act.hold; }
+    if (holds) { P.rig.updateMatrixWorld(true); this.heldIn.copy(P.side.right.ha.matrixWorld).invert().multiply(_held); this.holds = holds; }
+    const k = this.since < BLEND ? (this.since / BLEND) ** 2 * (3 - 2 * (this.since / BLEND)) : 1;
+    if (k < 1) for (const m of this.moved) m.b.quaternion.copy(_q.copy(m.q).slerp(m.b.quaternion, k));
+    if (!holds && k > 0.4) this.holds = null; // (put away on the way down)
+    for (const m of this.moved) (m.last ||= new THREE.Quaternion()).copy(m.b.quaternion);
+    P.rig.updateMatrixWorld(true);
+    for (const side of ['left', 'right']) P.fist(side, this.grips[side]).applyMatrix4(this.out);
+    this.held = this.holds && (k > 0.3 || !holds) ? this.holds : null;
+    if (this.held) this.heldAt.copy(P.side.right.ha.matrixWorld).multiply(this.heldIn).premultiply(this.out);
   }
   // a fighter's weapon and bandana (children of the root, placed from the posed bones each frame)
   gear(s) {
@@ -949,7 +995,7 @@ export class NearCrowd {
           const t = await template(e).catch(() => null);
           if (this.view.loading && pool[i + 1]) template(pool[i + 1]); // (behind the loading picture the next is fetched meanwhile)
           this.warmed++;
-          if (!this.view.loading) await new Promise((r) => setTimeout(r, 400));
+          if (!this.view.loading) await new Promise((r) => setTimeout(r, e.key.startsWith('made:') ? 150 : 400)); // (the small ones are quickly done)
           // one figure of each ready and waiting, its shaders compiled ahead (no hitch when the first one walks up)
           if (t && this.enabled) try {
             // (the light one first: it is what fills the street)
@@ -982,7 +1028,7 @@ export class NearCrowd {
   isMe(e) { const me = this.view.walk?.ch?.key; return !!me && (me === e.key || me.startsWith(e.key + ':')); }
   // (women and men in turn: the first few in are who the street is filled with until the rest arrive)
   pool() {
-    const all = POOL.filter((e) => !this.isMe(e) && !e.failed), use = this.phone ? someOf(all) : all, f = use.filter((e) => e.fem), m = use.filter((e) => !e.fem), out = [];
+    const all = POOL.filter((e) => !this.isMe(e) && !e.failed && suits(e, this.view.life?.wardrobe?.temp)), use = this.phone ? someOf(all) : all, f = use.filter((e) => e.fem), m = use.filter((e) => !e.fem), out = [];
     for (let i = 0; i < Math.max(f.length, m.length); i++) { if (m[i]) out.push(m[i]); if (f[i]) out.push(f[i]); }
     return out;
   }
@@ -1062,7 +1108,7 @@ export class NearCrowd {
         sl.fig.pose(sl.state, dt);
         sl.fig.root.visible = seen;
         if (seen) { const q = sl.state.pos; sink(sl.fig.root, !!this.view.osm?.rail?.sunk?.(q.x, q.y, q.z)); } // (on a station's steps)
-        sl.fig.fine(sl.d); sl.fig.hang();
+        sl.fig.fine(sl.d);
         if (seen && !sl.state.sit && !(sl.R && sl.state.rag.x[7] > sl.state.pos.y + 1.2)) this.far.foot(sl.state.pos, sl.fig.k, sl.state.yaw || 0);
         if (sl.d > (sl.F ? OUT_F : this.OUT) && !sl.R) sl.leaving = true;
       } else {
@@ -1136,7 +1182,7 @@ export class NearCrowd {
   assign(c, entry = this.entryFor(c.look)) {
     const L = c.look;
     if (!entry) return false;
-    if (!entry.tpl) { template(entry); return false; } // still loading: stays instanced for now
+    if (!entry.tpl) { if (!this.view.loading) template(entry); return false; } // still loading: stays instanced for now
     const tpl = entry.tpl;
     if (!tpl.unsent || tpl.unsent.length) { // (drawn as one of the crowd meanwhile)
       if (!this.sent) { this.sent = true; sendTextures(tpl, this.view.app?.renderer); }
@@ -1184,5 +1230,6 @@ export class NearCrowd {
 }
 const byD = (a, b) => a.d - b.d;
 const SEAT_LEGS = [['leftUpperLeg', 1.52, 1.7, -0.3], ['rightUpperLeg', 1.52, 1.55, 0.3], ['leftLowerLeg', -1.5, -2.3, 0], ['rightLowerLeg', -1.5, -2.2, 0], ['leftFoot', 0.05, 0.6, 0], ['rightFoot', 0.05, 0.6, 0]];
-const STATE_KEYS = ['pace', 'yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'weaponC', 'mask', 'down', 'rag'];
+const BLEND = 0.5, _held = new THREE.Matrix4();
+const STATE_KEYS = ['act', 'bag', 'pace', 'yaw', 'scale', 'look', 'gait', 'phase', 'sit', 'cower', 'film', 'phone', 'lean', 'armR', 'armL', 'elbowR', 'elbowL', 'look2', 'turn', 'spin', 'weapon', 'weaponC', 'mask', 'down', 'rag'];
 export { Figure as __Figure };

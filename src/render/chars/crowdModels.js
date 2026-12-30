@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { CK } from './charLight.js';
+import { ACTS, actOf } from './pedActs.js';
 
 // THE CROWD'S VRoid MODELS, and what each one looks like from a distance.
 //
@@ -15,43 +16,97 @@ import { CK } from './charLight.js';
 // Files and licences: public/characters/CREDITS.txt. arch: how likely the model is for each style of pedestrian
 // (streetPeople's ARCH), 0 or missing = never. h: the model's own height in metres (measured), so the far figure
 // can be sized to what the near one will be.
-// robe: true keeps the long dark robe this model wore in the street while cut-outs were drawn as whole sheets (npcVrm.js);
-// take it away and passers-by wear the outfit as its maker drew it, like the playable character does.
+// Everyday people only: costumes (robes, capes, a maid, a rider's leathers), ears and horns, and heads too big for a grown-up's body
+// are for the wardrobe, not for passers-by (test/crowd.test.js).
 
 export const CROWD = [
+  // ordinary people, made in the game's own character creator (scripts/crowd-lab: cast.mjs, make.mjs, pack.mjs). First, and small to
+  // fetch: they fill the street while the rest are on their way. when: only on a cold day, or only on a mild one
+  { key: 'made:f_tee', file: 'crowd/people/f_tee.vrm', h: 1.66, fem: true, when: 'mild', arch: { casual: 5, street: 3 },
+    shape: { hair: 'long', top: 'tee', bottom: 'wide' } },
+  { key: 'made:f_knit', file: 'crowd/people/f_knit.vrm', h: 1.66, fem: true, elder: true, arch: { casual: 4, smart: 5, office: 3 },
+    shape: { hair: 'bob', top: 'jacket', bottom: 'skirt', boots: true } },
+  { key: 'made:f_coat', file: 'crowd/people/f_coat.vrm', h: 1.66, fem: true, when: 'cold', elder: true, arch: { smart: 6, office: 5, casual: 2 },
+    shape: { hair: 'side', top: 'coat', bottom: 'trousers', boots: true } },
+  { key: 'made:f_puffer', file: 'crowd/people/f_puffer.vrm', h: 1.66, fem: true, when: 'cold', elder: true, arch: { casual: 4, street: 4 },
+    shape: { hair: 'bob', top: 'puffer', bottom: 'trousers', hat: true } },
+  { key: 'made:f_hoodie', file: 'crowd/people/f_hoodie.vrm', h: 1.66, fem: true, arch: { casual: 4, street: 4 },
+    shape: { hair: 'pony', top: 'hoodie', bottom: 'trousers' } },
+  { key: 'made:f_biker', file: 'crowd/people/f_biker.vrm', h: 1.66, fem: true, arch: { smart: 3, street: 4, y2k: 4 },
+    shape: { hair: 'long', top: 'jacket', bottom: 'trousers', boots: true } },
+  { key: 'made:f_run', file: 'crowd/people/f_run.vrm', h: 1.66, fem: true, arch: { casual: 4, street: 3, y2k: 1 },
+    shape: { hair: 'pony', top: 'track', bottom: 'trousers', hat: true } },
+  { key: 'made:f_summer', file: 'crowd/people/f_summer.vrm', h: 1.66, fem: true, when: 'mild', arch: { casual: 5, smart: 3, y2k: 2 },
+    shape: { hair: 'long', top: 'tee', bottom: 'skirt', hat: true } },
+  { key: 'made:f_bucket', file: 'crowd/people/f_bucket.vrm', h: 1.66, fem: true, when: 'mild', arch: { casual: 4, street: 4, y2k: 4 },
+    shape: { hair: 'twin', top: 'tee', bottom: 'shorts', hat: true } },
+  { key: 'made:f_box', file: 'crowd/people/f_box.vrm', h: 1.66, fem: true, when: 'mild', arch: { casual: 4, street: 5, y2k: 3 },
+    shape: { hair: 'long', top: 'tee', bottom: 'wide', boots: true } },
+  { key: 'made:f_buns', file: 'crowd/people/f_buns.vrm', h: 1.66, fem: true, arch: { y2k: 6, street: 3, casual: 1 },
+    shape: { hair: 'bun', top: 'hoodie', bottom: 'skirt', hat: true } },
+  { key: 'made:m_print', file: 'crowd/people/m_print.vrm', h: 1.79, fem: false, when: 'mild', arch: { casual: 5, street: 4, y2k: 3 },
+    shape: { hair: 'short', top: 'tee', bottom: 'trousers' } },
+  { key: 'made:m_stripe', file: 'crowd/people/m_stripe.vrm', h: 1.79, fem: false, when: 'mild', arch: { casual: 4, street: 3, y2k: 2 },
+    shape: { hair: 'messy', top: 'tee', bottom: 'shorts', hat: true } },
+  { key: 'made:m_puffer', file: 'crowd/people/m_puffer.vrm', h: 1.79, fem: false, when: 'cold', elder: true, arch: { casual: 4, street: 4, y2k: 2 },
+    shape: { hair: 'messy', top: 'puffer', bottom: 'trousers', boots: true, hat: true } },
+  { key: 'made:m_hoodie', file: 'crowd/people/m_hoodie.vrm', h: 1.79, fem: false, arch: { casual: 4, street: 4, y2k: 2 },
+    shape: { hair: 'side', top: 'hoodie', bottom: 'trousers' } },
+  { key: 'made:m_coat', file: 'crowd/people/m_coat.vrm', h: 1.79, fem: false, when: 'cold', elder: true, arch: { smart: 6, office: 5, casual: 2 },
+    shape: { hair: 'short', top: 'coat', bottom: 'trousers', boots: true } },
+  { key: 'made:m_biker', file: 'crowd/people/m_biker.vrm', h: 1.79, fem: false, arch: { smart: 2, street: 4, y2k: 5 },
+    shape: { hair: 'long', top: 'jacket', bottom: 'trousers', boots: true } },
+  { key: 'made:m_track', file: 'crowd/people/m_track.vrm', h: 1.79, fem: false, arch: { casual: 3, street: 5, y2k: 3 },
+    shape: { hair: 'messy', top: 'track', bottom: 'trousers' } },
+  { key: 'made:m_big', file: 'crowd/people/m_big.vrm', h: 1.79, fem: false, when: 'mild', arch: { street: 5, y2k: 4, casual: 2 },
+    shape: { hair: 'wolf', top: 'tee', bottom: 'shorts', hat: true } },
+  { key: 'made:m_vneck', file: 'crowd/people/m_vneck.vrm', h: 1.79, fem: false, when: 'mild', arch: { casual: 4, smart: 3, street: 2 },
+    shape: { hair: 'bun', top: 'tee', bottom: 'wide' } },
+  { key: 'made:f_office', file: 'crowd/people/f_office.vrm', h: 1.66, fem: true, when: 'mild', elder: true, arch: { office: 6, smart: 4 },
+    shape: { hair: 'short', top: 'tee', bottom: 'skirt', boots: true } },
+  { key: 'made:f_shirt', file: 'crowd/people/f_shirt.vrm', h: 1.66, fem: true, when: 'mild', elder: true, arch: { casual: 4, smart: 4, office: 4 },
+    shape: { hair: 'bob', top: 'tee', bottom: 'wide' } },
+  { key: 'made:f_study', file: 'crowd/people/f_study.vrm', h: 1.66, fem: true, arch: { casual: 4, street: 3, y2k: 1 },
+    shape: { hair: 'bob', top: 'hoodie', bottom: 'wide' } },
+  { key: 'made:f_pleat', file: 'crowd/people/f_pleat.vrm', h: 1.66, fem: true, arch: { casual: 3, smart: 4, y2k: 2 },
+    shape: { hair: 'long', top: 'jacket', bottom: 'skirt', boots: true } },
+  { key: 'made:f_walk', file: 'crowd/people/f_walk.vrm', h: 1.66, fem: true, when: 'mild', arch: { casual: 5, street: 3 },
+    shape: { hair: 'side', top: 'tee', bottom: 'trousers', hat: true } },
+  { key: 'made:f_scarf', file: 'crowd/people/f_scarf.vrm', h: 1.66, fem: true, when: 'cold', elder: true, arch: { casual: 4, smart: 4, office: 3 },
+    shape: { hair: 'long', top: 'coat', bottom: 'trousers', hat: true } },
+  { key: 'made:f_down', file: 'crowd/people/f_down.vrm', h: 1.66, fem: true, when: 'cold', arch: { casual: 5, street: 3, smart: 2 },
+    shape: { hair: 'pony', top: 'puffer', bottom: 'trousers', boots: true } },
+  { key: 'made:f_locs', file: 'crowd/people/f_locs.vrm', h: 1.66, fem: true, when: 'mild', arch: { casual: 4, street: 5, y2k: 2 },
+    shape: { hair: 'long', top: 'tee', bottom: 'wide' } },
+  { key: 'made:f_moto', file: 'crowd/people/f_moto.vrm', h: 1.66, fem: true, arch: { smart: 3, street: 4, y2k: 2, casual: 2 },
+    shape: { hair: 'short', top: 'jacket', bottom: 'trousers', boots: true } },
+  { key: 'made:m_office', file: 'crowd/people/m_office.vrm', h: 1.79, fem: false, when: 'mild', elder: true, arch: { office: 6, smart: 5 },
+    shape: { hair: 'short', top: 'tee', bottom: 'trousers', boots: true } },
+  { key: 'made:m_shirt', file: 'crowd/people/m_shirt.vrm', h: 1.79, fem: false, when: 'mild', elder: true, arch: { casual: 5, smart: 4, office: 3 },
+    shape: { hair: 'side', top: 'tee', bottom: 'wide' } },
+  { key: 'made:m_wide', file: 'crowd/people/m_wide.vrm', h: 1.79, fem: false, when: 'mild', arch: { casual: 4, street: 4, y2k: 2 },
+    shape: { hair: 'messy', top: 'tee', bottom: 'wide' } },
+  { key: 'made:m_bighood', file: 'crowd/people/m_bighood.vrm', h: 1.79, fem: false, arch: { casual: 4, street: 5, y2k: 2 },
+    shape: { hair: 'wolf', top: 'hoodie', bottom: 'trousers', boots: true } },
+  { key: 'made:m_jog', file: 'crowd/people/m_jog.vrm', h: 1.79, fem: false, arch: { casual: 4, street: 2 },
+    shape: { hair: 'short', top: 'track', bottom: 'shorts', hat: true } },
+  { key: 'made:m_long', file: 'crowd/people/m_long.vrm', h: 1.79, fem: false, when: 'cold', arch: { smart: 4, street: 3, y2k: 3, casual: 2 },
+    shape: { hair: 'long', top: 'coat', bottom: 'wide' } },
+  { key: 'made:m_down', file: 'crowd/people/m_down.vrm', h: 1.79, fem: false, when: 'cold', elder: true, arch: { casual: 5, office: 2, smart: 2 },
+    shape: { hair: 'messy', top: 'puffer', bottom: 'wide' } },
+  { key: 'made:m_loose', file: 'crowd/people/m_loose.vrm', h: 1.79, fem: false, when: 'mild', arch: { street: 5, casual: 3, y2k: 3 },
+    shape: { hair: 'messy', top: 'hoodie', bottom: 'shorts' } },
+  { key: 'made:m_bun', file: 'crowd/people/m_bun.vrm', h: 1.79, fem: false, arch: { smart: 3, street: 4, y2k: 2, casual: 2 },
+    shape: { hair: 'bun', top: 'jacket', bottom: 'trousers', boots: true } },
   // the playable characters, in their street-plausible outfits
-  { key: 'rachael:goth', file: 'rachael.vrm', h: 1.65, fem: true, robe: true, arch: { street: 2, y2k: 4, casual: 1, smart: 1 },
-    shape: { hair: 'long', top: 'shirt', bottom: 'skirt', thighHigh: true, boots: true } },
   { key: 'remi:hoodie', file: 'outfits/remi_hoodie.vrm', h: 1.78, fem: true, arch: { street: 4, casual: 4, y2k: 2 },
     shape: { hair: 'bob', top: 'hoodie', bottom: 'trousers', closed: true } },
-  { key: 'remi:dress', file: 'outfits/remi_dress.vrm', h: 1.79, fem: true, arch: { smart: 4, office: 2, casual: 2 },
-    shape: { hair: 'bob', top: 'shirt', bottom: 'longSkirt', boots: true, dress: true } },
-  { key: 'remi:rider', file: 'outfits/remi_rider.vrm', h: 1.78, fem: true, arch: { y2k: 0.5, street: 0.3 }, // (a rider's leathers: one now and then)
-    shape: { hair: 'bob', top: 'jacket', bottom: 'trousers', boots: true, suit: true, closed: true } },
   { key: 'emo:hoodie', file: 'emo.vrm', h: 1.81, fem: false, arch: { street: 3, casual: 3, y2k: 2 }, cleanFace: true, // (without his face paint: a passer-by, not Kuro)
     shape: { hair: 'messy', top: 'hoodie', bottom: 'trousers', closed: true } },
   { key: 'ao:stylish', file: 'ao.vrm', h: 1.55, fem: true, arch: { y2k: 3, street: 2, casual: 2 },
     shape: { hair: 'bob', top: 'hoodie', bottom: 'skirt', thighHigh: true, boots: true, closed: true } },
-  { key: 'ao:gal', file: 'outfits/ao_gal.vrm', h: 1.55, fem: true, arch: { y2k: 4, street: 2 },
-    shape: { hair: 'bob', top: 'hoodie', bottom: 'skirt', thighHigh: true, boots: true, closed: true } },
-  { key: 'clara:street', file: 'clara.vrm', h: 1.61, fem: true, robe: true, arch: { y2k: 3, street: 2 },
-    shape: { hair: 'long', top: 'shirt', bottom: 'skirt', thighHigh: true, boots: true, dress: true } },
-  { key: 'm9:tech', file: 'm9.vrm', h: 1.81, fem: true, arch: { street: 3, y2k: 3, casual: 1 },
-    shape: { hair: 'short', top: 'crop', bottom: 'trousers' } },
-  { key: 'akane:hoodie', file: 'akane.vrm', h: 1.66, fem: true, arch: { street: 3, y2k: 2, casual: 2 }, // (h without the ears)
-    shape: { hair: 'twin', top: 'jacket', bottom: 'shorts', boots: true } },
-  { key: 'himari:everyday', file: 'himari.vrm', h: 1.67, fem: true, arch: { casual: 4, street: 2 },
-    shape: { hair: 'bob', top: 'hoodie', bottom: 'shorts', thighHigh: true, closed: true } },
-  { key: 'nemesia:pajamas', file: 'nemesia.vrm', h: 1.19, fem: true, arch: { casual: 2, street: 1 },
-    shape: { hair: 'long', top: 'hoodie', bottom: 'trousers', closed: true } },
-  { key: 'tsunoko:coat', file: 'tsunoko.vrm', h: 1.45, fem: true, arch: { school: 2, casual: 2, smart: 2 }, // (h without the horns)
-    shape: { hair: 'long', top: 'coat', bottom: 'skirt' } },
-  { key: 'jiangshi:maid', file: 'jiangshi.vrm', h: 1.37, fem: true, arch: { y2k: 2 }, // (a maid-café promoter)
-    shape: { hair: 'long', top: 'shirt', bottom: 'skirt', boots: true, dress: true } },
   { key: 'tbb:uniform', file: 'tbb.vrm', h: 2.03, fem: false, arch: { school: 3, office: 3, smart: 2 },
     shape: { hair: 'short', top: 'shirt', bottom: 'trousers' } },
-  { key: 'actor5:coat', file: 'actor5.vrm', h: 1.79, fem: false, arch: { y2k: 2, smart: 1 },
-    shape: { hair: 'side', top: 'jacket', bottom: 'trousers', boots: true } },
   { key: 'actor3:butler', file: 'actor3.vrm', h: 1.91, fem: false, arch: { smart: 4, office: 3 },
     shape: { hair: 'short', top: 'blazer', bottom: 'trousers' } },
   // the crowd's own (public/characters/crowd/)
@@ -63,12 +118,6 @@ export const CROWD = [
     shape: { hair: 'side', top: 'blazer', bottom: 'trousers' } },
   { key: 'crowd:distil', file: 'crowd/distil.vrm', h: 1.79, fem: false, arch: { street: 3, casual: 2, y2k: 2 },
     shape: { hair: 'short', top: 'track', bottom: 'trousers', closed: true } },
-  { key: 'crowd:haku', file: 'crowd/haku.vrm', h: 1.77, fem: false, arch: { y2k: 4, street: 2 },
-    shape: { hair: 'wolf', top: 'tee', bottom: 'shorts', thighHigh: true, boots: true } },
-  { key: 'crowd:clara', file: 'crowd/clara.vrm', h: 1.68, fem: true, arch: { street: 3, casual: 3, y2k: 2 },
-    shape: { hair: 'bob', top: 'hoodie', bottom: 'shorts', closed: true } },
-  { key: 'crowd:sofia', file: 'crowd/sofia.vrm', h: 1.31, fem: true, arch: { y2k: 3, casual: 2, smart: 1 },
-    shape: { hair: 'twin', top: 'shirt', bottom: 'skirt', dress: true } },
   { key: 'crowd:shamu', file: 'crowd/shamu.vrm', h: 1.75, fem: true, arch: { casual: 4, street: 3 },
     shape: { hair: 'bob', top: 'jacket', bottom: 'trousers', closed: true } },
   { key: 'crowd:yumewatari', file: 'crowd/yumewatari.vrm', h: 1.54, fem: true, arch: { school: 4, casual: 3, smart: 2 },
@@ -79,24 +128,40 @@ export const CROWD = [
     shape: { hair: 'bob', top: 'shirt', bottom: 'skirt' } },
 ];
 
-// the height a model is drawn at: its own, brought into a believable street range (a 2.27 m model is scaled down,
-// a 1.31 m one up), then the look's small personal variation on top
+// the height a model is drawn at: its own, brought into a believable street range (a 2.27 m model is scaled down),
+// then the look's small personal variation on top
 const HEIGHT = [1.52, 1.84];
 export const drawnHeight = (e) => Math.min(HEIGHT[1], Math.max(HEIGHT[0], e.h || 1.7));
 
 // the model for a look: by its style (arch), a stable pick from its signature
-export function pickModel(L, pool = CROWD) {
-  const ws = pool.map((e) => e.arch?.[L.arch] || 0);
+// temp (°C): nobody in a long coat in July, nor in shorts in the snow
+export const suits = (e, temp = 15) => !e.when || (e.when === 'cold' ? temp < 17 : temp > 11);
+// WHO IS ABOUT TODAY. Every model costs memory and time to fetch, so a visit has most of them, not all: another day, other
+// faces. Whatever the weather, each style has two women and two men or more to be. (sharing: how many of the made ones)
+const STYLES = ['casual', 'street', 'smart', 'office', 'y2k'];
+export function castOf(rnd = Math.random, sharing = 22) {
+  for (let n = 0; ; n++) {
+    const made = CROWD.filter((e) => e.key.startsWith('made:')).map((e) => [rnd(), e]).sort((a, b) => a[0] - b[0]).slice(0, sharing + (n >> 5)).map((x) => x[1]);
+    const cast = CROWD.filter((e) => !e.key.startsWith('made:') || made.includes(e));
+    if ([0, 14, 28].every((t) => [true, false].every((fem) => made.some((e) => e.fem === fem && e.elder && suits(e, t)) && STYLES.every((a) => cast.filter((e) => e.fem === fem && e.arch[a] && suits(e, t)).length >= 2)))) return cast;
+  }
+}
+export const CAST = castOf();
+export function pickModel(L, pool = CAST, temp) {
+  const ws = pool.map((e) => (suits(e, temp) ? e.arch?.[L.arch] || 0 : 0));
   let tot = ws.reduce((a, b) => a + b, 0);
   if (!tot) { ws.fill(1); tot = ws.length; }
   let h = 0; for (const ch of String(L.sig || L.arch + Math.random())) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   let r = (h % 1000) / 1000 * tot;
-  for (let i = 0; i < pool.length; i++) { r -= ws[i]; if (r <= 0) return pool[i]; }
+  for (let i = 0; i < pool.length; i++) if (ws[i] && (r -= ws[i]) <= 1e-9) return pool[i];
   return pool[pool.length - 1];
 }
 
 // make the distant look match the model it will be up close
-export function fitLook(L, e = pickModel(L)) {
+export function fitLook(L, e = null, temp) {
+  // (someone older wears what the older people wear)
+  const elder = L.old && !e ? CAST.filter((x) => x.elder && x.fem === L.fem && suits(x, temp)) : null;
+  e ||= pickModel(L, elder?.length ? elder : CAST, temp);
   const S = e.shape;
   L._vrm = e;
   L.fem = e.fem;
@@ -104,14 +169,16 @@ export function fitLook(L, e = pickModel(L)) {
   L.thighHigh = !!S.thighHigh; L.boots = !!S.boots;
   L.hat = null; L.headAcc = null; L.bag = null; L.scarf = false; L.glasses = false; L.faceMask = null;
   L.tie = false; L.belt = false; L.phones = false; L.neckPhones = false; L.chain = false; L.strap = false;
-  L.old = false;
+  L.old = !!(L.old && e.elder);
   // what the models can't show: prints, contrast trims; and what they show as one piece
   L.printC = null; L.trim = null;
   if (S.closed) L.shirt = L.jacket.clone();               // zipped up: no shirt showing at the front
   if (S.dress) L.skirt = (L.top === 'tee' || L.top === 'shirt' ? L.shirt : L.jacket).clone(); // a one-piece dress
   if (S.suit) L.legs = L.jacket.clone();                  // a one-piece bodysuit
   // the far figure stands as tall as the near one will (the instanced person is ~1.69 m at size 1)
-  L.size = drawnHeight(e) / 1.69 * (0.97 + Math.random() * 0.06);
+  const near = e.key.startsWith('made:') ? 0.11 : 0.06; // (one model is many people: no two of quite the same height and build)
+  L.size = drawnHeight(e) / 1.69 * (1 - near / 2 + Math.random() * near); L.wide = 0.95 + Math.random() * 0.13; if (L.old) L.size *= 0.97;
+  if (S.hat) L.headC = L.hatC.clone();
   L.build = (e.fem ? 0.9 : 0.98) + Math.random() * 0.12;
   return L;
 }
@@ -123,27 +190,17 @@ export function fitLook(L, e = pickModel(L)) {
 // person is a place, a pose number and six colours, and everybody who is the same model is one draw however many they
 // are. The shape is the distant figure's (npcVrm.js buildLite), with a simpler cut of it for those further off.
 //
-// [name, poses, what the person is doing (npcVrm.js pose), seconds a loop (0: paced by their stride)]
-const SWAY = (k, n) => Math.sin((k / n) * Math.PI * 2);
-const UP = { armR: 0.32, elbowR: 2.2 }; // (an umbrella's handle in front of the shoulder)
+// [name, poses, what the person is doing (npcVrm.js pose), the act (pedActs.js)]
 const CLIPS = [
-  ['walk', 32, () => ({ gait: 1 })],
-  ['walkText', 32, () => ({ gait: 0.9, armR: 0.7, elbowR: 1.6, armL: 0.55, elbowL: 1.45, look2: 0.4 })],
-  ['walkUp', 32, () => ({ gait: 1, ...UP })],
-  ['run', 24, () => ({ gait: 3 })],
-  ['idle', 24, () => ({}), 0],
-  ['up', 16, () => ({ ...UP })],
-  ['text', 16, (k, n) => ({ armR: 0.7, elbowR: 1.6 + 0.04 * SWAY(k, n), armL: 0.55, elbowL: 1.45, look2: 0.42 })],
-  ['call', 16, (k, n) => ({ armR: 0.3, elbowR: 2.65, look2: 0.05 * SWAY(k, n), turn: 0.22 * SWAY(k, n) })],
-  ['chat', 24, (k, n) => { const g = Math.max(0, SWAY(k * 2, n)) * (k < n * 0.7 ? 1 : 0.2); return { armR: 0.3 + 0.75 * g, elbowR: 0.6 + 0.9 * g, look2: 0.07 * SWAY(k * 3, n), turn: 0.12 * SWAY(k, n) }; }],
-  ['film', 8, (k, n) => ({ film: 1, turn: 0.05 * SWAY(k, n) })],
-  ['sit', 12, (k, n) => ({ sit: 1, look2: 0.12 + 0.08 * SWAY(k, n), turn: 0.3 * SWAY(k, n) })],
-  ['cheer', 10, (k, n) => { const b = SWAY(k, n); return { armR: 2.75 + 0.2 * b, armL: 2.75 - 0.2 * b, elbowR: 0.3 + 0.2 * b, elbowL: 0.3 + 0.2 * b, look2: -0.15 }; }],
-  ['cower', 2, () => ({ cower: 1 })],
-  ['point', 2, () => ({ armR: 1.5, elbowR: 0.05, look2: -0.05 })],
+  ['walk', 32, { gait: 1 }], ['walkUmb', 32, { gait: 1 }, 'umb'], ['walkText', 32, { gait: 0.9 }, 'text'], ['walkCall', 24, { gait: 1 }, 'call'], ['walkCup', 24, { gait: 1 }, 'cup'], ['walkPocket', 24, { gait: 1 }, 'pocket'], ['walkPocket1', 24, { gait: 1 }, 'pocket1'],
+  ['run', 24, { gait: 3 }], ['idle', 24, {}],
+  ...Object.entries(ACTS).map(([k, a]) => [k, a.rows, a.sit ? { sit: 1 } : k === 'cower' ? { cower: 1 } : {}, k]),
 ];
-const LOOP = { idle: 0, up: 5, text: 5, call: 6, chat: 5, film: 4, sit: 7, cheer: 0.63, cower: 1, point: 1 }; // (idle: as long as the clip itself)
+const WALKS = { umb: 'walkUmb', text: 'walkText', text2: 'walkText', call: 'walkCall', cup: 'walkCup', pocket: 'walkPocket', pocket1: 'walkPocket1' };
 const FAR_TRIS = 1500, NEAR_TRIS = 4200;
+// a figure's points, for cutting it down: the head twice its size, and so more of its triangles kept. A face is what one looks at
+export const SHADED = [0.12, 0.12, 0.12]; // (and how much a change of shading counts)
+export function roomyHead(points, y) { const p = new Float32Array(points); if (y != null) for (let i = 0; i < p.length; i += 3) if (p[i + 1] > y) { p[i] *= 2; p[i + 1] = y + (p[i + 1] - y) * 2; p[i + 2] *= 2; } return p; }
 const OUT_B = 150, FADE_B = 25; // m: how far off anyone is drawn, and over how many they thin out
 const _bm = new THREE.Matrix4(), _bi = new THREE.Matrix4(), _bv = new THREE.Vector3(), _bq = new THREE.Quaternion(), _be = new THREE.Euler(), _bs = new THREE.Vector3(), _fr = new THREE.Frustum(), _sp = new THREE.Sphere();
 
@@ -248,20 +305,18 @@ export class BakedCrowd {
     root.traverse((o) => { if (o.name === 'npc_lite') mesh = o; });
     if (!mesh) return null;
     const bones = mesh.skeleton.bones, inv = mesh.skeleton.boneInverses, W = bones.length * 3;
-    const px = new Uint16Array(W * n * 4), H = THREE.DataUtils.toHalfFloat, hands = new Float32Array(n * 6), rows = {};
-    const left = fig.byName.leftHand?.rawN, right = fig.handN;
+    const px = new Uint16Array(W * n * 4), H = THREE.DataUtils.toHalfFloat, hands = new Float32Array(n * 6), held = new Float32Array(n * 16), rows = {};
     let row = 0, t0 = performance.now();
-    for (const [name, count, at] of CLIPS) {
-      rows[name] = { o: row, n: count };
+    for (const [name, count, how, act] of CLIPS) {
+      const loop = ACTS[act]?.loop || 1, walks = how.gait > 0;
+      rows[name] = { o: row, n: count, hold: ACTS[act]?.hold || null };
       fig.k = 1; fig.last = null; fig.speed = null; fig.run = 0; fig.running = false;
-      const s = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, scale: 1, gait: 0 };
-      Object.assign(s, at(0, count));
-      Object.assign(fig.w, { sit: s.sit ? 1 : 0, cower: s.cower ? 1 : 0, armR: s.armR != null || s.film || s.cower ? 1 : 0, armL: s.armL != null || s.film || s.cower ? 1 : 0 });
+      const s = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, scale: 1, gait: 0, ...how, act, actU: 0 };
+      Object.assign(fig.w, { sit: s.sit ? 1 : 0, cower: s.cower ? 1 : 0, armR: 0, armL: 0, turn: 0, look: 0 }); fig.doing = undefined;
       fig.pose(s, 0.001); if (s.gait > 2) { fig.run = 1; fig.running = true; }
       const idle = fig.act.idle, dur = idle.getClip().duration;
       for (let k = 0; k < count; k++, row++) {
-        if (k) for (const q of ['armR', 'elbowR', 'armL', 'elbowL', 'look2', 'turn']) delete s[q];
-        Object.assign(s, at(k, count));
+        s.actU = walks ? 0.1 * loop : (k / count) * loop; // (on the move: one moment of it, and the body's swing)
         fig.phi = k / count - 1e-4; if (s.gait > 2) fig.run = 1; fig.last = null;
         idle.time = (name === 'idle' ? k / count : ((k / count) * 0.5 + 0.1)) * dur;
         fig.pose(s, 1e-5);
@@ -270,7 +325,7 @@ export class BakedCrowd {
           const e = _bm.multiplyMatrices(_bi, bones[b].matrixWorld).multiply(inv[b]).multiply(mesh.bindMatrix).elements, o = (row * W + b * 3) * 4;
           for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) px[o + r * 4 + c] = H(e[c * 4 + r]);
         }
-        for (const [q, o] of [[right, 0], [left, 3]]) if (q) { _bv.setFromMatrixPosition(q.matrixWorld).applyMatrix4(_bi); hands.set([_bv.x, _bv.y, _bv.z], row * 6 + o); }
+        if (fig.grips) { fig.grips.right.toArray(hands, row * 6); fig.grips.left.toArray(hands, row * 6 + 3); if (fig.held) fig.heldAt.toArray(held, row * 16); }
         if (performance.now() - t0 > 5) { await new Promise((r) => setTimeout(r, 12)); t0 = performance.now(); }
       }
       if (name === 'idle') this.idleDur = dur;
@@ -279,8 +334,8 @@ export class BakedCrowd {
     pose.needsUpdate = true;
     // two cuts of the shape
     await MeshoptSimplifier.ready;
-    const G = mesh.geometry, pos = new Float32Array(G.attributes.position.array), idx = new Uint32Array(G.index.array);
-    const cut = (tris, err) => { try { return MeshoptSimplifier.simplify(idx, pos, 3, Math.min(idx.length, tris * 3), err, [])[0]; } catch { return idx; } };
+    const G = mesh.geometry, pos = roomyHead(G.attributes.position.array, tpl.neckY), nor = new Float32Array(G.attributes.normal.array), idx = new Uint32Array(G.index.array);
+    const cut = (tris, err) => { try { return MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, nor, 3, SHADED, null, Math.min(idx.length, tris * 3), err, [])[0]; } catch { return idx; } };
     const map = tpl.liteMat.map, mat = bakedMaterial(map, pose, this.FLOOR, this.WB), depth = bakedDepth(map, pose);
     const part = (index, name) => {
       const g = new THREE.BufferGeometry();
@@ -296,7 +351,7 @@ export class BakedCrowd {
     await new Promise((r) => setTimeout(r, 12));
     const far = part(cut(FAR_TRIS, 0.06), 'crowd-far');
     fig.dispose();
-    const M = { entry, near, far, rows, hands, stride: { walk: tpl.cyc.walk?.stride || 1.7, run: tpl.cyc.sprint?.stride || 3 }, height: tpl.height, idle: this.idleDur || 8 };
+    const M = { entry, near, far, rows, hands, held, stride: { walk: tpl.cyc.walk?.stride || 1.7, run: tpl.cyc.sprint?.stride || 3 }, height: tpl.height, idle: this.idleDur || 8 };
     try { this.view.app?.renderer?.initTexture(map); this.view.app?.renderer?.initTexture(pose); } catch {}
     near.castShadow = !!this.shadows; far.castShadow = !!this.farShadows;
     this.models.set(entry, M);
@@ -334,7 +389,7 @@ export class BakedCrowd {
     const all = [...this.models.values()], same = all.filter((m) => m.entry.fem === !!L.fem), l = (same.length ? same : all).filter((m, i, a) => !m.entry.shape?.suit || a.length === 1);
     if (!l.length) return null;
     const M = l[(Math.random() * l.length) | 0];
-    L._tmp = M.entry;
+    if (!this.view.loading) L._tmp = M.entry; // (behind the loading picture more of them come in all the time: who they are is settled when you see them, or all would be the first two)
     return M;
   }
   // draw s (streetPeople.js draw). from: the near figure giving them up: its stride carries on
@@ -360,21 +415,19 @@ export class BakedCrowd {
     a.go = go; a.run = run;
     a.phi = (((a.phi + (v * dt) / ((run ? M.stride.run : M.stride.walk) * k)) % 1) + 1) % 1;
     if (!seen || this.n >= this.max) return true;
-    const up = s.umb && !still && !run;
-    const clip = s.sit ? 'sit' : s.cower > 0 ? 'cower' : s.down > 0 ? 'idle' : s.film > 0 ? 'film' : s.cheer > 0 || s.armR > 2 ? 'cheer' : s.point > 0 ? 'point' : run ? 'run' : go ? (up ? 'walkUp' : s.text ? 'walkText' : 'walk')
-      : up ? 'up' : s.text ? 'text' : s.call ? 'call' : s.chat ? 'chat' : 'idle';
+    const act = s.down > 0 ? null : actOf(s), clip = s.down > 0 ? 'idle' : go && !still ? (run ? 'run' : WALKS[act] || 'walk') : act || (s.armR > 2 ? 'wave' : 'idle');
     const R = M.rows[clip];
     let r0, r1, mix = 0;
     if (go && !still) { r0 = r1 = R.o + (Math.floor(a.phi * R.n + 0.5) % R.n); } else {
-      const u = ((t / (LOOP[clip] || M.idle) + a.seed) % 1) * R.n; r0 = R.o + Math.floor(u); r1 = R.o + ((Math.floor(u) + 1) % R.n); mix = u % 1;
+      const u = ((t / (ACTS[clip]?.loop || M.idle) + a.seed) % 1) * R.n; r0 = R.o + Math.floor(u); r1 = R.o + ((Math.floor(u) + 1) % R.n); mix = u % 1;
     }
-    if (clip !== a.clip) { a.was = a.clip ? a.row : r0; a.turn = a.clip ? t : -9; a.clip = clip; a.M = M; }
+    if (clip !== a.clip) { a.was = a.clip ? a.row : r0; a.held = a.clip ? M.rows[a.clip]?.hold : null; a.turn = a.clip ? t : -9; a.clip = clip; a.M = M; }
     a.row = r0; // (from one thing to the next in a quarter of a second)
     if (t - a.turn < 0.25 && a.M === M) { mix = (t - a.turn) / 0.25; r1 = r0; r0 = a.was; }
     if (mix < 0.02) mix = 0;
     const m = d < this.lod ? M.near : M.far;
     if (m.count >= m.userData.room) this.sized(m, m.userData.room * 2);
-    const i = m.count++, o = i * 16, e = m.instanceMatrix.array, c = -Math.cos(s.yaw) * k, n = Math.sin(s.yaw) * k;
+    const i = m.count++, o = i * 16, e = m.instanceMatrix.array, kw = k * (L.wide || 1), c = -Math.cos(s.yaw) * kw, n = Math.sin(s.yaw) * kw;
     if (s.spin) _bm.compose(_bv.set(p.x, p.y + 0.1, p.z), _bq.setFromEuler(_be.set(s.spin, Math.PI - s.yaw, 0, 'YXZ')), _bs.set(k, k, k)).toArray(e, o);
     else { e[o] = c; e[o + 1] = 0; e[o + 2] = -n; e[o + 3] = 0; e[o + 4] = 0; e[o + 5] = k; e[o + 6] = 0; e[o + 7] = 0; e[o + 8] = n; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0; e[o + 12] = p.x; e[o + 13] = p.y; e[o + 14] = p.z; e[o + 15] = 1; }
     const K = (L._pk ||= this.colours(L)), A = m.geometry.attributes, q = i * 4;
@@ -386,11 +439,12 @@ export class BakedCrowd {
     this.n++;
     if (d < 70 && !s.sit) this.foot(p, k, s.yaw);
     // where the hands are, for what they carry (osm/streetPeople.js Carried)
-    if (s.umb || s.bag || s.phone || s.film > 0) {
-      const h = M.hands, w = r0 * 6, H = (a.hand ||= { r: new THREE.Vector3(), l: new THREE.Vector3(), k: 1, t: 0 });
-      H.r.set(p.x + h[w] * c + h[w + 2] * n, p.y + h[w + 1] * k, p.z - h[w] * n + h[w + 2] * c);
+    const turning = t - a.turn < 0.25 && a.M === M, hold = turning && mix <= 0.5 ? a.held : R.hold; // (what is in the hand changes halfway)
+    if (hold || s.umb || s.bag) {
+      const h = M.hands, w = (mix > 0.5 ? r1 : r0) * 6, H = (a.hand ||= { l: new THREE.Vector3(), M: new THREE.Matrix4(), hold: null, k: 1, t: 0 });
       H.l.set(p.x + h[w + 3] * c + h[w + 5] * n, p.y + h[w + 4] * k, p.z - h[w + 3] * n + h[w + 5] * c);
-      H.k = k; H.t = t;
+      H.k = k; H.t = t; H.hold = hold;
+      if (hold) H.M.fromArray(M.held, (w / 6) * 16).premultiply(_bm.fromArray(e, o));
     }
     return true;
   }

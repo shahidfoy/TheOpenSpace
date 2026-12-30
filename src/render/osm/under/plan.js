@@ -208,7 +208,7 @@ export function* planUnder(I) {
         if (!inside(mx, mz, 5) || road(mx, mz, 0.6) || solid(mx, mz)) continue;
         const run = reachOf(mx, mz);
         for (let a = 0; a < ways; a++) {
-          if ((++n & 63) === 0) yield;
+          if ((++n & 7) === 0) yield;
           const u = [Math.cos((a / ways) * 6.2832), Math.sin((a / ways) * 6.2832)], X = { m: [mx, mz], u, run }, far = run + 3.4;
           const fx = mx + u[0] * run, fz = mz + u[1] * run, tx = fx + u[0] * 1.8, tz = fz + u[1] * 1.8;
           if (!inside(tx, tz) || barred(fx, fz)) continue;
