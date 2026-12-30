@@ -194,7 +194,7 @@ export class TrafficFlow {
     const r = c.r, off = Math.abs(this.life.laneOff(r, c.k, c.v, c.v + c.dir, 0)), sg = Math.sign(this.life.laneOff(r, c.k, c.v, c.v + c.dir, 0)) || 1;
     for (const d of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.4, -2.4, 3, -3, 3.6, -3.6]) {
       if (Math.abs(off + d) > r.hw - 0.6) continue; // (d > 0: away from the middle)
-      c.sideTo = d * sg;
+      c.sideTo = d * sg; c.sideL = 4;
       this.plan(c);
       let ok = true;
       for (const o of live) {
