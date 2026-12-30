@@ -11,7 +11,6 @@ import { SwordFx } from './mech/swordFx.js';
 import { HumanSword } from './chars/katana.js';
 import { Aura } from './chars/aura.js';
 import { CLASSES, classOf, setClass } from './chars/classes.js';
-import { KitHud } from '../ui/kitHud.js';
 import { SparBots } from './chars/sparBots.js';
 import { GunView, ADS_FOV } from './chars/gunView.js';
 import { worldOfBoxes } from './chars/bullets.js';
@@ -19,7 +18,11 @@ import { KitTutorial } from '../ui/kitTutorial.js';
 import { LunarArena, ARENA } from './arena.js';
 import { S as MECH_S } from './mech/mechRig.js';
 import { floorTexture, hexStoneTextures, worldBox, concreteTexture, facadeTexture, brickTexture, ladderTexture } from './chars/simTextures.js';
-import { Area, label } from './worlds/area.js';
+import { Area, label, label as sign } from './worlds/area.js';
+import { SIM_PLACES, placeAt } from '../data/simPlaces.js';
+import { SimHud } from '../ui/simHud.js';
+import { standIns } from './guestLights.js';
+import { isTouch } from '../ui/tutorial.js';
 import { PLACES } from './earthView.js';
 import { ACTIVITIES, activityReady } from '../data/activities.js';
 import { portalGate } from './worlds/portal.js';
@@ -147,6 +150,7 @@ export class ShipView {
 
     // a city block: cast-concrete walls, stone paving, brick for the walls you run along, steel ladder frames for
     // the ones you climb, and buildings all around
+    const label = (text, sub, color) => sign(text, sub, color, true); // (out in daylight: on boards)
     const concrete = new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.92 });
     const ground = new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.9 });
     const runMat = new THREE.MeshStandardMaterial({ map: brickTexture(), roughness: 0.9 });
@@ -213,7 +217,7 @@ export class ShipView {
     this.bayPos = new THREE.Vector3(38, 0, -14);
     const YC = new THREE.Vector3(110, 0, 10);
     this.yard = { center: YC, R: 46 };
-    const yl = label('MECH YARD', 'dummies · Enter: holo sparring', '#ffc46a'); yl.position.set(YC.x - 40, 8, YC.z); yl.scale.set(12, 3, 1); S.add(yl);
+    const yl = label('MECH YARD', 'dummies · Enter: holo sparring', '#ffc46a'); yl.position.set(YC.x - 40, 8, YC.z); yl.scale.set(12, 3, 1); S.add(yl); this.yardSign = yl;
     // training dummies: posts that wobble when struck, burst when broken and come back
     this.dummies = [];
     const postMat = new THREE.MeshStandardMaterial({ map: concreteTexture('#6c7078'), roughness: 0.7, metalness: 0.3 });
@@ -233,6 +237,7 @@ export class ShipView {
 
     // ===== dojo: human-scale dummies for katana practice =====
     this.simFx = new SwordFx(S);
+    this.simLamps = [0, 1].map(() => { const l = new THREE.PointLight(0xffffff, 0, 26, 2); S.add(l); return l; }); // (the sabres': guestLights.js)
     this.dojo = [];
     const dl = label('PRACTICE RANGE', 'follow the tutorial · weapons and abilities'); dl.position.set(30, 4.2, 1); dl.scale.set(6, 1.5, 1); S.add(dl);
     // a low wall behind the targets and two side walls frame the range
@@ -253,7 +258,7 @@ export class ShipView {
       g.rotation.y = yaw;
       S.add(g);
       const d = { group: g, pos: g.position, radius: 0.35, height: 2, alive: true, hp: 60, maxHp: 60, wobble: 0, respawnAt: 0, small: true };
-      d.hit = (dmg, dir) => this.damageDummy(d, dmg, this.simFx, dir);
+      d.hit = (dmg, dir, mv) => this.damageDummy(d, dmg, this.simFx, dir, mv);
       this.dojo.push(d);
       return d;
     };
@@ -292,7 +297,7 @@ export class ShipView {
     this.bots = new SparBots(S, this.simFx, [
       { name: 'SPARRING PIT', rect: [20, 40, -46, -24.5], count: 3, max: 6 },
       { name: 'AMBUSH ALLEY', rect: [52, 58, -46, -11], count: 4, max: 7 },
-    ], (Z, n) => this.app.hud?.toast(`${Z.name} · WAVE ${n}`, 'good'));
+    ], (Z, n) => this.app.hud?.toast(`${Z.name} · WAVE ${n}`, 'good'), { hit: (b, dmg, mv) => this.simHit(b, dmg, mv), struck: (res) => this.simStruck(res) });
     this.simTargets = [...this.dojo, ...this.bots.targets];
 
     // ===== portal atrium: gates onto the simulated areas =====
@@ -311,7 +316,6 @@ export class ShipView {
     });
     const pal = label('PORTAL ATRIUM', 'gates to simulated areas'); pal.position.set(-50, 9, 0); pal.scale.set(10, 2.5, 1); S.add(pal);
     const pal2 = label('PORTAL ATRIUM', 'simulated areas · head west', '#ff9aa4'); pal2.position.set(14, 3.4, -14); pal2.scale.set(5, 1.25, 1); S.add(pal2);
-    this.atriumSpot = { name: 'Portal atrium', sub: 'the gates', pos: [-54, 0.4, 0], yaw: -Math.PI / 2 };
     let gt = 0;
     A.tick = (dt) => { gt += dt; for (const g of gates) g.tick(gt); };
 
@@ -366,7 +370,7 @@ export class ShipView {
   // ---------------- portals: simulated areas, each built the first time you go ----------------
   get portalAreas() {
     return [
-      { id: 'sim', name: 'TRAINING SIM', sub: 'holo course · mech yard · portal atrium', spots: [this.atriumSpot, { name: 'Practice range', sub: 'where you came in', pos: this.sim.spawn.pos.toArray(), yaw: this.sim.spawn.yaw }, { name: 'Long range', sub: 'a 120 m lane for the rifle', pos: [49.6, 0, -60], yaw: -Math.PI / 2 }] },
+      { id: 'sim', name: 'TRAINING SIM', sub: 'ranges · sparring · courses · mechs', spots: SIM_PLACES },
       { id: 'sg', name: 'SINGAPORE', sub: 'Marina Bay · half-scale city sim', spots: SG_SPOTS },
       { id: '', name: 'AREA 02', sub: 'offline · not yet simulated', spots: [] },
     ];
@@ -480,7 +484,7 @@ export class ShipView {
     }
     const M = this.mech;
     M.reset();
-    M.pos.copy(this.yard.center).add(_v.set(0, 0, -this.yard.R + 8));
+    M.pos.copy(this.yard.center).add(_v.set(0, 0, -this.yard.R + 15));
     M.yaw = 0;
     M.setVisible(true);
     this.mechActive = true;
@@ -492,17 +496,33 @@ export class ShipView {
   stopMech(placeHuman = true) {
     if (!this.mechActive) return;
     if (this.arena?.fighting || this.arena?.state === 'down') this.arena.end('leave');
-    this.mechActive = false;
+    this.mechActive = false; this.yardSign.visible = true;
     this.camera.fov = 60; this.camera.updateProjectionMatrix();
     this.mech?.setVisible(false);
     if (this.char) this.char.root.visible = true;
     if (placeHuman && this.ctrl) { this.ctrl.spawn(this.bayPos, 0); this.camYaw = Math.PI; this.snapCam = true; }
     this.syncButtons();
   }
-  hitDummy(t, mv) { return this.damageDummy(t, mv.dmg || 10, this.mech.fx); }
+  hitDummy(t, mv) { return this.damageDummy(t, mv.dmg || 10, this.mech.fx, null, mv); }
+  // a blow in the sim, told to its readout (ui/simHud.js) and drawn over the target (ui/fightHud.js)
+  simHit(t, dmg, mv = null) {
+    this.simHud.practice.hit(dmg, performance.now() / 1000); this.simCombo = this.time - (this.simComboT ?? -9) < 2 ? this.simCombo + 1 : 1; this.simComboT = this.time; t.shownT = this.time;
+    this.simEvents.push({ kind: 'dmg', n: Math.max(1, Math.round(dmg)), th: t, tone: mv?.finisher || mv?.heavy ? 'big' : mv?.gun ? 'gun' : '' });
+  }
+  simStruck(res) {
+    if (res === 'hit') { this.simCombo = 0; this.simHud.practice.struck(); this.simEvents.push({ kind: 'hurt', k: 0.5 }); }
+    else if (res === 'dodge') this.simEvents.push({ kind: 'banner', text: 'DODGED' });
+  }
+  // what the fight HUD draws over the sim: who has been hit lately, and the run of blows; null outside it
+  get simFight() {
+    if (this.area !== this.sim || this.uiOpen || this.app.mode !== 'ship') return null;
+    const list = this.mechActive ? (this.arena?.fighting ? [] : this.dummies) : this.simTargets;
+    return { camera: this.camera, events: this.simEvents, sword: this.mechActive ? null : this.sword, combo: this.time - (this.simComboT ?? -9) < 2 ? this.simCombo : 0,
+      bars: list.filter((t) => t.alive && t.shownT != null && this.time - t.shownT < 5).map((t) => ({ th: t, hp: Math.max(0, t.hp / (t.maxHp || 1)), daze: 0 })) };
+  }
   // a dummy takes a hit: wobble away from the blow, burst when broken, come back after a few seconds
-  damageDummy(t, dmg, fx, dir = null) {
-    t.hp -= dmg;
+  damageDummy(t, dmg, fx, dir = null, mv = null) {
+    t.hp -= dmg; this.simHit(t, dmg, mv);
     t.wobble = 1;
     t.wobbleDir = dir ? Math.atan2(dir.x, dir.z) : 0;
     if (t.hp <= 0 && t.alive) {
@@ -533,8 +553,7 @@ export class ShipView {
     if (this.$stam.classList.contains('on') !== showS) this.$stam.classList.toggle('on', showS);
     if (showS) { this.$stamBar.style.width = `${Math.round(st * 100)}%`; this.$stam.classList.toggle('low', st < 0.25); }
     const kit = this.area === this.sim && this.sword && !this.uiOpen ? this.sword.kit : null;
-    this.kitHud.update(kit, kit && this.sword?.kit === kit ? this.sword.temporal : null);
-    this.tutorial.update(kit, this.app.hud?.keyboard !== false);
+    this.tutorial.update(kit, !isTouch());
   }
   flash(color, a) {
     const f = this.$impact;
@@ -556,7 +575,9 @@ export class ShipView {
 
   act(a, it) {
     if (this.ui.act(a, it)) return;
-    if (a === 'wardrobe') this.openWardrobe();
+    if (a === 'tutorial') this.tutorial.restart();
+    else if (a === 'settings') { const H = this.app.hud; if (H.panel) H.close(); else H.open('settings'); }
+    else if (a === 'wardrobe') this.openWardrobe();
     else if (a === 'missions') this.app.missions.open();
     else if (a === 'sim') this.fade(() => this.go(this.sim));
     else if (a === 'deck') this.fade(() => this.go(this.deck));
@@ -582,7 +603,7 @@ export class ShipView {
     el.className = 'ship-hud'; el.hidden = true;
     el.innerHTML = `
       <div class="sh-title"></div>
-      <div class="sh-btns"><div class="sh-drop" hidden><button class="sh-drop-go" data-act="drop"><i>⤓</i><span><b>DROP TO EARTH</b><small></small></span><kbd>T</kbd></button><button class="sh-drop-more" data-act="nav" title="Pick another destination at the navigation table">⋯</button></div><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="portal" hidden>◎ PORTALS</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
+      <div class="sh-btns"><div class="sh-drop" hidden><button class="sh-drop-go" data-act="drop"><i>⤓</i><span><b>DROP TO EARTH</b><small></small></span><kbd>T</kbd></button><button class="sh-drop-more" data-act="nav" title="Pick another destination at the navigation table">⋯</button></div><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="tutorial" hidden>↻ TUTORIAL</button><button class="sh-btn" data-act="portal" hidden>◎ PLACES</button><button class="sh-btn sim-set" data-act="settings" hidden aria-label="Settings">⚙</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
       <div class="sh-help"></div>
       <button class="sh-prompt" hidden></button>
       <div class="sh-load" hidden></div>
@@ -610,7 +631,7 @@ export class ShipView {
         <div class="sh-made" hidden><button class="sh-edit">CHANGE THIS CHARACTER</button></div>
         <div class="sh-mechnote" hidden>Mechs are piloted in the training sim's mech yard, and on the surface of other worlds.</div>
         <button class="sh-close">DONE</button></div></div>
-      <div class="sh-portal" hidden><div class="sh-card-wrap"><h3>PORTAL</h3>
+      <div class="sh-portal" hidden><div class="sh-card-wrap"><h3>PLACES</h3>
         <div class="sh-sec">SIMULATED AREAS · CHOOSE WHERE TO ARRIVE</div><div class="sh-dests"></div>
         <button class="sh-close sh-pclose">CLOSE</button></div></div>`;
     document.body.appendChild(el);
@@ -632,9 +653,9 @@ export class ShipView {
     this.$impact = el.querySelector('.sh-impact');
     this.$stam = el.querySelector('.sh-stam'); this.$stamBar = el.querySelector('.sh-stam i');
     this.$charge = el.querySelector('.sh-charge');
-    this.kitHud = new KitHud(el, this.app.input);
     this.gunView = new GunView();
-    this.tutorial = new KitTutorial(el);
+    this.simHud = new SimHud(el); this.simEvents = [];
+    this.tutorial = new KitTutorial(el, el.querySelector('[data-act="tutorial"]'));
     const chars = () => { el.querySelector('.sh-chars').innerHTML = `<button class="sh-card sh-new" data-id="new"><i>+</i><b>Make your own</b><small>Face, hair, clothes, gear</small></button>` + [...CHARACTERS.filter((c) => c.made), ...CHARACTERS.filter((c) => !c.made)].map((c) => `
       <button class="sh-card" data-id="${c.id}"><img src="${picOf(c.thumb)}" alt=""><b>${c.name}</b><small>${c.blurb}</small></button>`).join('') + FRAMES.map((f) => `
       <button class="sh-card mech" data-id="mech:${f.id}"><div class="sh-mech-pic"><span>${f.name}</span></div><b>${f.name}</b><small>${f.blurb} · mech</small></button>`).join(''); };
@@ -728,6 +749,8 @@ export class ShipView {
     this.$btns.querySelector('[data-act="leaveMech"]').hidden = !this.mechActive;
     this.$btns.querySelector('[data-act="deck"]').hidden = !inSim;
     this.$btns.querySelector('[data-act="portal"]').hidden = !inSim || this.mechActive;
+    this.$btns.querySelector('[data-act="settings"]').hidden = this.area !== this.sim;
+    if (this.area !== this.sim) { this.tutorial.update(null); this.simEvents.length = 0; }
     this.$btns.querySelector('[data-act="deckmap"]').hidden = this.area !== this.deck || this.mechActive || this.helm;
     const drop = this.$btns.querySelector('.sh-drop');
     drop.hidden = this.area !== this.deck || this.mechActive;
@@ -740,7 +763,7 @@ export class ShipView {
       : this.helm ? 'Drag to look around · E to stand up'
       : this.area === this.deck ? 'WASD move · Shift sprint · Space jump · drag to look · E interact · M deck map'
       : this.sg && this.area === this.sg ? 'WASD move · Shift sprint · Space jump (again in the air) · climb any wall · drag to look · E interact · ◎ portals'
-      : this.area === this.sim ? 'click attack · wheel: close ⇄ far weapon · gun: right-click aims · E dash / interact · F/right-click block · K awaken · Q ultimate · L launcher · Space jump, wall kick'
+      : this.area === this.sim ? 'Click attack · right-click block, or aim a gun · L launcher · Shift sprint · Space jump, wall kick'
       : 'WASD move · Shift sprint · Space jump (again in the air) · drag to look · E interact';
     if (this.helm || this.mechActive) { this.near = null; this.$prompt.hidden = true; }
   }
@@ -831,6 +854,7 @@ export class ShipView {
     const calm = this.area === this.sim && !this.mechActive ? Math.min(this.sword?.arts?.calm ?? 1, this.sword?.temporal?.calm ?? 1) : 1; // (a sniper's held breath slows all but you)
     this.slideT = (this.slideT || 0) + dt * calm;
     this.area.tick?.(dt, this);
+    if (this.area === this.sim) standIns(this.sim.scene, this.simLamps, (this.lampList ||= []));
     const I = input.sample(dt);
     if (this.uiOpen) { I.move.x = I.move.y = 0; I.jump = false; I.dodge = 0; I.attack = I.heavy = I.swap = I.rage = I.spin = I.launch = 0; I.attackHold = I.guard = false; }
     // the kit in play (mech, or a character in the sim): the wheel swaps weapons; with the shotgun out the right
@@ -877,7 +901,7 @@ export class ShipView {
       if (near !== this.near || txt !== this.nearText) {
         this.near = near; this.nearText = txt;
         this.$prompt.hidden = !near;
-        if (near) this.$prompt.innerHTML = `<kbd>E</kbd> ${txt}`;
+        if (near) this.$prompt.innerHTML = `${isTouch() ? '' : '<kbd>E</kbd> '}${txt}`;
       }
       if (near && I.dodge) { this.act(near.act, near); I.dodge = 0; }
       // the katana: drawn in the sim, sheathed on the deck. Its hitstop slows the whole body for a beat
@@ -919,6 +943,7 @@ export class ShipView {
     if (this.char) { if (this.auraIn !== this.area.scene) { this.aura?.clear(); this.auraIn = this.area.scene; this.aura = new Aura(this.auraIn); } this.aura.update(dt, this.char.root, this.char.height); }
     const zone = this.area.zoneTitle ? this.area.zoneTitle(P.pos) : this.area.title;
     if (zone !== this.zone) { this.zone = zone; this.$title.textContent = `${this.baseName} · ${zone}`; }
+    if (this.area === this.sim) this.simHud.update(`${this.baseName} · ${zone}`, placeAt(P.pos.x, P.pos.z)?.name || 'Open floor');
     const sun = this.area.sun;
     if (sun) { const o = this.area.sunOff || [30, 60, -20]; sun.position.set(P.pos.x + o[0], P.pos.y + o[1], P.pos.z + o[2]); sun.target.position.copy(P.pos); }
     else { this.app.localView.tickWorld(dt); this.camera.updateMatrixWorld(); this.renderSpace(); }
@@ -977,8 +1002,7 @@ export class ShipView {
     for (const d of this.dummies) d.group.visible = d.alive && !fight;
     M.update(dt, I, ctx);
     A.update(dt, dt);
-    this.kitHud.update(M.kit);
-    this.tutorial.update(A.fighting ? null : M.kit, this.app.hud?.keyboard !== false);
+    this.tutorial.update(A.fighting ? null : M.kit, !isTouch());
     const wasFighting = this.sparBtnState;
     if (wasFighting !== A.fighting) { this.sparBtnState = A.fighting; this.syncButtons(); }
 
@@ -994,6 +1018,8 @@ export class ShipView {
     if (L) { head.x += (L.pos.x - M.pos.x) * 0.3; head.z += (L.pos.z - M.pos.z) * 0.3; head.y += THREE.MathUtils.clamp(L.pos.y - M.pos.y, -3, 6) * 0.3; }
     this.chaseCam(dt, head, this.mechDist * (fight ? 1.15 : 1), false);
     this.gunView.apply(this.camera, _v2.copy(M.pos).setY(M.pos.y + 1.72 * MECH_S), 2.6);
+    this.yardSign.visible = false;
+    A.clearPosts(this.camera.position, M.pos);
     M.body.root.visible = adsK < 0.6;
     // impact zoom on big hits, a wider lens while dashing
     this.fovKick = Math.max(0, (this.fovKick || 0) - dt * 3.5);
@@ -1001,6 +1027,7 @@ export class ShipView {
     if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 18); this.camera.updateProjectionMatrix(); }
     if (M.shake > 0) { const k = M.shake * M.shake * 0.6; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; }
     if (this.zone !== 'MECH YARD') { this.zone = 'MECH YARD'; this.$title.textContent = `${this.baseName} · TRAINING SIM · MECH YARD`; }
+    this.simHud.update(`${this.baseName} · TRAINING SIM`, 'Mech yard');
     this.sun.position.set(M.pos.x + 30, 80, M.pos.z - 20); this.sun.target.position.copy(M.pos);
   }
 

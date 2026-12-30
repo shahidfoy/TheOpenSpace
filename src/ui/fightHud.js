@@ -77,6 +77,9 @@ export class FightHud {
 
   frame() {
     const v = this.app.earthView, F = v?.fight, on = this.app.mode === 'earth' && v.walk.active;
+    const sim = this.app.mode === 'ship' ? this.app.shipView?.simFight : null;
+    if (sim) { this.simFrame(sim); return; }
+    if (this.wasSim) { this.wasSim = false; this.$('.fh-combo').style.display = 'none'; for (const n of this.nums.splice(0)) n.el.remove(); }
     const I = on ? F.info : null;
     const sq = on && (!!I || (v.walk.swapCd || 0) > 0 || !!v.walk.squad?.some((m) => m.hp < 100));
     if (v) this.squad(v, sq);
@@ -93,31 +96,11 @@ export class FightHud {
     this.$('.fh-me em').textContent = I.counter ? 'COUNTER READY' : I.crew ? I.crew.toUpperCase() : '';
     this.$('.fh-me em').classList.toggle('ctr', I.counter);
     // the combo
-    const C = this.$('.fh-combo');
-    C.style.display = I.combo > 1 ? '' : 'none';
-    // where you are in the sword's chain: four cuts and the finisher
-    const SW = v.walk.sword, st = SW && SW.comboGap < 0.9 ? SW.combo : 0, L = SW?.moves.ground.length || 5;
-    C.querySelectorAll('.fh-steps i').forEach((p, i) => { p.style.display = i < 4 && i >= L - 1 ? 'none' : ''; p.classList.toggle('on', i < 4 ? i < Math.min(st, L - 1) : st >= L); });
-    if (I.combo !== this.lastCombo) { this.lastCombo = I.combo; C.querySelector('b').textContent = I.combo; C.classList.remove('pop'); void C.offsetWidth; C.classList.add('pop'); }
+    this.comboOf(I.combo, v.walk.sword);
     // the foes
-    const cam = v.camera;
-    while (this.bars.length < I.bars.length) {
-      const b = document.createElement('div'); b.className = 'fh-bar';
-      b.innerHTML = '<i class="h"><i></i></i><i class="d"><i></i></i><em>DAZED</em>';
-      this.$('.fh-bars').appendChild(b); this.bars.push(b);
-    }
     const few = v.mission && (innerWidth < 600 || innerHeight <= 520); // (a phone on a mission: nothing over those far off that you have not touched)
-    this.bars.forEach((b, i) => {
-      const B = I.bars[i];
-      if (!B) { b.style.display = 'none'; return; }
-      const s = this.screen(_v.copy(B.th.pos).setY(B.th.pos.y + B.th.height + 0.35), cam);
-      if (!s.on || (few && !B.lock && !B.dazed && B.hp > 0.995 && B.th.pos.distanceTo(v.walk.ctrl.pos) > 12)) { b.style.display = 'none'; return; }
-      b.style.display = '';
-      b.style.transform = `translate(${s.x}px, ${s.y}px)`;
-      b.classList.toggle('lock', B.lock); b.classList.toggle('dazed', B.dazed); b.classList.toggle('heavy', B.heavy);
-      b.querySelector('.h i').style.width = `${Math.round(B.hp * 100)}%`;
-      b.querySelector('.d i').style.width = `${Math.round(B.daze * 100)}%`;
-    });
+    this.barsOf(I.bars, v.camera, few ? v.walk.ctrl.pos : null);
+    const cam = v.camera;
     // the lock-on diamond on the chest
     const R = this.$('.fh-lock-ret');
     if (I.lock) {
@@ -130,6 +113,41 @@ export class FightHud {
     const ch = this.$('.fh-chain');
     ch.classList.toggle('on', I.chain > 0);
     if (I.chain > 0) ch.style.setProperty('--k', I.chain.toFixed(3));
+  }
+
+  // the run of blows, and where you are in the sword's chain: four cuts and the finisher
+  comboOf(n, SW) {
+    const C = this.$('.fh-combo'); C.style.display = n > 1 ? '' : 'none';
+    const st = SW && SW.comboGap < 0.9 ? SW.combo : 0, L = SW?.moves.ground.length || 5;
+    C.querySelectorAll('.fh-steps i').forEach((p, i) => { p.style.display = i < 4 && i >= L - 1 ? 'none' : ''; p.classList.toggle('on', i < 4 ? i < Math.min(st, L - 1) : st >= L); });
+    if (n !== this.lastCombo) { this.lastCombo = n; C.querySelector('b').textContent = n; C.classList.remove('pop'); void C.offsetWidth; C.classList.add('pop'); }
+  }
+  // health over the heads of those in the list. few: where you stand, if only the near ones are to have it
+  barsOf(list, cam, few = null) {
+    while (this.bars.length < list.length) {
+      const b = document.createElement('div'); b.className = 'fh-bar';
+      b.innerHTML = '<i class="h"><i></i></i><i class="d"><i></i></i><em>DAZED</em>';
+      this.$('.fh-bars').appendChild(b); this.bars.push(b);
+    }
+    this.bars.forEach((b, i) => {
+      const B = list[i];
+      if (!B) { b.style.display = 'none'; return; }
+      const s = this.screen(_v.copy(B.th.pos).setY(B.th.pos.y + B.th.height + 0.35), cam);
+      if (!s.on || (few && !B.lock && !B.dazed && B.hp > 0.995 && B.th.pos.distanceTo(few) > 12)) { b.style.display = 'none'; return; }
+      b.style.display = '';
+      b.style.transform = `translate(${s.x}px, ${s.y}px)`;
+      b.classList.toggle('lock', !!B.lock); b.classList.toggle('dazed', !!B.dazed); b.classList.toggle('heavy', !!B.heavy);
+      b.querySelector('.h i').style.width = `${Math.round(B.hp * 100)}%`;
+      b.querySelector('.d i').style.width = `${Math.round(B.daze * 100)}%`;
+    });
+  }
+  // the training sim (render/shipView.js simFight): the same numbers, bars and count over its targets
+  simFrame(S) {
+    this.wasSim = true; this.root.classList.add('on'); this.root.classList.remove('fighting');
+    for (const s of ['.fh-me', '.fh-squad', '.fh-lock-ret']) this.$(s).style.display = 'none';
+    this.$('.fh-chain').classList.remove('on'); this.$('.fh-assist').classList.remove('on');
+    for (const e of S.events.splice(0)) this.event(e, S.camera);
+    this.updateNums(S.camera); this.comboOf(S.combo, S.sword); this.barsOf(S.bars, S.camera);
   }
 
   // ---------------- the comic beats

@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-30
+
+### Added
+
+- The training sim shows what your blows are worth: damage numbers and health over the targets, your run of hits, and the total, the damage per second and your best.
+- You can go straight to any place in the training sim: the ranges, the sparring pit, the alley, the courses, the roofs and the mech bay.
+
+### Changed
+
+- The training sim has the cities' look and buttons. Eden's own panels and menu are out of the way there, the tutorial is smaller and can be closed, and nothing lies over anything else on a phone, upright or on its side.
+- The signs in the training sim stand on dark boards, so they can be read against the sky.
+
+### Fixed
+
+- On phones the training sim has its fighting buttons: attack, block, dash, swap, awaken, ultimate and the arts. Only jump was there, on foot and in the mech. Pushing the stick all the way sprints, as in the cities.
+- The walls of the training sim no longer turn black after you leave the mech, and the posts of the mech yard no longer stand in front of the camera.
+
 ## [0.60.1] - 2026-12-30
 
 ### Changed
@@ -1785,7 +1802,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.61.0...HEAD
+[0.61.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.1...v0.61.0
 [0.60.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.1...v0.60.0
 [0.59.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.0...v0.59.1

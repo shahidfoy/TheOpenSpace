@@ -482,11 +482,11 @@ export class Hud {
     this.root.classList.toggle('mode-voyage', voyage);
     const earth = this.app.mode === 'earth';
     this.root.classList.toggle('mode-earth', earth);
-    if (!earth) this.root.classList.remove('earth-foot', 'earth-ride', 'mode-drive'); // (going home from the street left its fighting pad on in space)
+    if (!earth) { this.root.classList.toggle('earth-foot', this.sim()); this.root.classList.remove('earth-ride', 'mode-drive'); } // (going home from the street left its fighting pad on in space)
     const surf = this.app.mode === 'surface';
     this.$('eden-home').hidden = !(earth || surf);
-    this.root.querySelector('.hold.mine span').textContent = earth ? (this.app.earthView.walk.active ? 'ATTACK' : 'BRAKE') : surf ? 'ATTACK' : voyage ? 'SALVAGE' : 'MINE';
-    this.root.querySelector('.hold.boost').textContent = surf || (earth && this.app.earthView.walk.active) ? 'SPRINT' : 'BOOST';
+    this.root.querySelector('.hold.mine span').textContent = earth ? (this.app.earthView.walk.active ? 'ATTACK' : 'BRAKE') : surf || this.sim() ? 'ATTACK' : voyage ? 'SALVAGE' : 'MINE';
+    this.root.querySelector('.hold.boost').textContent = surf || this.sim() || (earth && this.app.earthView.walk.active) ? 'SPRINT' : 'BOOST';
     const at = this.$('attrib'); at.textContent = earth ? ATTRIBUTION : ''; at._html = null;
     this.$('hint').textContent = earth
       ? 'Stick: turn and climb · ▲ throttle · BOOST burn · BRAKE · drag to look'
@@ -563,10 +563,10 @@ export class Hud {
       const voyage = this.app.mode === 'local' && this.app.localView.mode === 'voyage';
       if (voyage !== this.root.classList.contains('mode-voyage')) this.syncNav();
       // down on the street the space HUD (cargo, the orbital objective) gives way to a radar
-      this.setStreet(this.street());
+      this.setSim(this.sim()); this.setStreet(this.street() || this.sim());
     }
     if (this.street()) this.streetFrame(dt);
-    else this.kitOn = null;
+    else this.kitOn = this.sim() ? this.simKit() : null;
     this.perf?.frame(dt);
     // (the hangar holds live colour pickers: re-rendering it would close them mid-drag)
     if (this.panel && ((this.sheetAcc > 1 && this.panel !== 'hangar' && !this.panel.startsWith('menu')) || this.dirty)) this.renderSheet();
@@ -581,7 +581,7 @@ export class Hud {
       es.hidden = !canEnter;
       if (canEnter) setHtml(es, `<small>DOCKING RANGE</small>⬢ ENTER ${BODY[s.presence].base.toUpperCase()}${isTouch() ? '' : ' <kbd>G</kbd>'}`);
     }
-    this.kitHud.update(this.app.mode === 'surface' ? this.app.surfaceView.pilot?.kit : this.kitOn, this.kitOn ? this.app.earthView.walk.sword?.temporal : null);
+    this.kitHud.update(this.app.mode === 'surface' ? this.app.surfaceView.pilot?.kit : this.kitOn, !this.kitOn ? null : this.sim() ? (this.app.shipView.mechActive ? null : this.app.shipView.sword?.temporal) : this.app.earthView.walk.sword?.temporal);
     if (this.app.mode === 'surface') this.arenaHud.update(this.app.surfaceView, this.keyboard);
     else if (this.app.mode === 'ship' && this.app.shipView.mechActive && this.app.shipView.arenaView) this.arenaHud.update(this.app.shipView.arenaView, this.keyboard);
     else this.arenaHud.hide();
@@ -715,10 +715,14 @@ export class Hud {
     setHtml(land, info.canLand ? '⬇ LAND · ON FOOT' : info.canOrbit ? '⬆ RETURN TO ORBIT' : '▲ CLIMB ABOVE 80 KM TO REACH ORBIT');
   }
 
+  // with a scoped rifle out, the BLOCK button is the scope
+  scopeLabel(k) {
+    const scope = !k?.scope || !k.gun ? 'BLOCK' : k.scoped ? 'CLOSE' : 'SCOPE';
+    if (scope !== this.scopeKey) { this.scopeKey = scope; this.root.querySelector('.hold.guard').textContent = scope; }
+  }
   // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
   padLabels(info) {
-    const k = info.onFoot ? this.app.earthView.walk.sword?.kit : null, scope = !k?.scope || !k.gun ? 'BLOCK' : k.scoped ? 'CLOSE' : 'SCOPE';
-    if (scope !== this.scopeKey) { this.scopeKey = scope; this.root.querySelector('.hold.guard').textContent = scope; }
+    this.scopeLabel(info.onFoot ? this.app.earthView.walk.sword?.kit : null);
     if (this.root.classList.contains('earth-foot') === !!info.onFoot) return;
     this.root.classList.toggle('earth-foot', !!info.onFoot);
     this.root.querySelector('.hold.mine span').textContent = info.onFoot ? 'ATTACK' : 'BRAKE';
@@ -744,6 +748,17 @@ export class Hud {
     document.body.classList.toggle('street', on); // (the fight HUD, the wanted level and the radio live outside #ui)
     this.syncNav();
     if (!on) { document.body.classList.remove('vitals'); if (this.panel?.startsWith('menu')) this.close(); } // (the menu is the street's: up in the air the tabs are back)
+  }
+  // the training sim aboard Eden: the street's pad, weapon and arts over it, and none of the station's own panels
+  sim() { const S = this.app.shipView; return this.app.mode === 'ship' && !!S?.sim && S.area === S.sim; }
+  setSim(on) {
+    if (this.root.classList.contains('mode-sim') === on) return;
+    this.root.classList.toggle('mode-sim', on); document.body.classList.toggle('sim', on);
+    this.syncNav();
+  }
+  simKit() {
+    const S = this.app.shipView, k = S.uiOpen ? null : S.mechActive ? S.mech.kit : S.sword?.kit || null;
+    this.scopeLabel(k); return k;
   }
   slow() { return Math.abs(this.app.earthView.drive.car?.speed || 0) < (isTouch() ? 8 : 4); }
 
