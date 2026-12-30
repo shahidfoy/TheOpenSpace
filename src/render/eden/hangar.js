@@ -1,3 +1,4 @@
+import { pearl } from './sanctuary.js';
 import * as THREE from 'three';
 import { mats, shell, put, doorFrame, liveScreen, glowSprite, at } from './kit.js';
 import { ROOM } from './layout.js';
@@ -28,7 +29,7 @@ export function buildHangar(A, view, ctx) {
   shell(A, view, r, {
     open: { n: [[-3, 3, 5]] },
     glass: { s: [[-12, 12, 0.6, 12]] },
-    roof: { x0: -8, z0: 28, x1: 8, z1: 52 }, floor: decorMats().slate,
+    roof: { x0: -8, z0: 28, x1: 8, z1: 52 }, floor: decorMats().slate, wall: pearl().shell, ceil: pearl().ceil,
     accent: K.amber,
   });
   doorFrame(A, 0, r.z0 - 0.25, 6, 5, 'x', 0xffb040);
@@ -38,8 +39,9 @@ export function buildHangar(A, view, ctx) {
   const P = new THREE.Vector3(0, 0, 40);
   put(S, new THREE.RingGeometry(9.6, 10.2, 112), new THREE.MeshStandardMaterial({ map: hazardTex(), roughness: 0.7 }), P.x, 0.015, P.z, { rx: -Math.PI / 2, shadow: false });
   const table = put(S, new THREE.CylinderGeometry(9, 9.2, 0.25, 72), K.trim, P.x, 0.125, P.z);
-  for (const [rad, m] of [[9.05, K.amber], [6.5, K.cyan], [4, K.cyan]]) put(S, new THREE.TorusGeometry(rad, 0.03, 6, 128), m, P.x, 0.27, P.z, { rx: Math.PI / 2, shadow: false });
-  A.collider(P.x - 6.4, 0, P.z - 6.4, 12.8, 0.25, 12.8);
+  const low = K.amber.clone(); low.emissiveIntensity = 0.7; // (what lies on the floor, close under your eyes, glows less)
+  for (const [rad, m] of [[9.05, low], [6.5, K.cyan], [4, K.cyan]]) put(S, new THREE.TorusGeometry(rad, 0.03, 6, 128), m, P.x, 0.27, P.z, { rx: Math.PI / 2, shadow: false });
+  A.round(P.x, 0, P.z, 9.1, 0.25);
   const spin = new THREE.Group(); spin.position.set(P.x, 0.25, P.z); S.add(spin);
   // the ship, scaled to the pad, hovering on its landing field
   const ship = makeSkiff();
@@ -119,16 +121,16 @@ export function buildHangar(A, view, ctx) {
   // ---- the launch bay: the force field onto space, a heavy frame, warning lights
   for (const x of [-12.6, 12]) A.box(x, 0, r.z1 - 1.2, 0.6, 12.6, 1.2, K.trim);
   A.box(-12.6, 12, r.z1 - 1.2, 25.2, 0.9, 1.2, K.trim, { collide: false });
-  put(S, new THREE.BoxGeometry(24, 0.06, 0.4), K.amber, 0, 0.04, r.z1 - 2.2, { shadow: false });
+  put(S, new THREE.BoxGeometry(24, 0.06, 0.4), low, 0, 0.04, r.z1 - 2.2, { shadow: false });
   const field = put(S, new THREE.PlaneGeometry(24, 11.4), new THREE.MeshBasicMaterial({ color: 0x58b8ff, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), 0, 6.3, r.z1 - 0.9, { ry: Math.PI, shadow: false });
   const beacons = [-12.3, 12.3].map((x) => put(S, new THREE.SphereGeometry(0.18, 12, 8), new THREE.MeshStandardMaterial({ color: 0x331100, emissive: 0xff7a20, emissiveIntensity: 3 }), x, 12.9, r.z1 - 0.8, { shadow: false }));
   const bl = label('LAUNCH BAY', 'E · fly out to space', '#ffc46a'); bl.position.set(0, 9.5, r.z1 - 1.6); bl.scale.set(4, 1, 1); S.add(bl);
   A.interact.push({ pos: new THREE.Vector3(0, 0, r.z1 - 3), r: 3.2, text: 'Launch bay · fly out to space', act: 'exit' });
 
-  for (const [x, z] of [[0, 30], [0, 52]]) { const l = new THREE.PointLight(0xffe0b0, 90, 40, 1.4); l.position.set(x, 9.5, z); l.userData.room = 'hangar'; S.add(l); }
+  for (const [x, z] of [[0, 30], [0, 52]]) { const l = new THREE.PointLight(0xffe0b0, 66, 40, 1.4); l.position.set(x, 10.4, z); l.userData.room = 'hangar'; S.add(l); }
   // tubes of light over the bays, and two lamps that reach them
   { const D = decorMats(), B = new Batch(); for (const x of [-12.6, 12.6]) for (const z of [36.4, 43.6]) B.add(D.gun, new THREE.BoxGeometry(5.2, 0.12, 0.5), x, 5.5, z).add(D.warm, new THREE.BoxGeometry(4.8, 0.05, 0.22), x, 5.43, z); for (const x of [-7.8, 7.4]) B.add(D.gun, new THREE.BoxGeometry(4.8, 0.12, 0.5), x, 4.9, 22.4).add(D.warm, new THREE.BoxGeometry(4.4, 0.05, 0.22), x, 4.83, 22.4); B.flush(S); }
-  for (const [x, z] of [[-9, 25], [9, 25], [-10.5, 40], [10.5, 40]]) { const l = new THREE.PointLight(0xffe8c8, 34, 17, 1.4); l.position.set(x, 4.8, z); l.userData.room = 'hangar'; S.add(l); }
+  for (const [x, z] of [[-9, 25], [9, 25], [-10.5, 40], [10.5, 40]]) { const l = new THREE.PointLight(0xffe8c8, 34, 24, 1.4); l.position.set(x, 8.8, z); l.userData.room = 'hangar'; S.add(l); }
   ctx.ticks.push((dt, t) => {
     spin.rotation.y = t * 0.06;
     lift.position.y = Math.sin(t * 0.9) * 0.08;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lean } from '../lean.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // THE GREAT TREE: a cel-shaded sakura in the anime style. A gnarled, flaring trunk with roots gripping the island;
@@ -184,7 +185,8 @@ export function greatTree(S, x, z) {
   // (merge clouds that sit almost on top of each other into bigger ones: the canopy is a few big masses)
   const cardGeo = new THREE.PlaneGeometry(1, 1);
   const cardMat = toon({ map: blossomTex(), alphaTest: 0.45, side: THREE.DoubleSide, color: 0xffffff }, 0xfff0f8, 0, U, 0.12); // (no rim: a card seen edge-on would flash white)
-  const perCloud = 130, N = clouds.length * perCloud;
+  const perCloud = lean() ? 46 : 130, broad = lean() ? 1.5 : 1, // (phones: fewer flowers, each broader)
+     N = clouds.length * perCloud;
   const cards = new THREE.InstancedMesh(cardGeo, cardMat, N + hangs.length * 14);
   cards.castShadow = true;
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Sv = new THREE.Vector3(), C = new THREE.Color(), up = v3(0, 0, 1);
@@ -208,7 +210,7 @@ export function greatTree(S, x, z) {
       // colour: deep rose under the canopy and inside, pale blush and near white on top in the light
       const h = (p.y - lo) / Math.max(1, hi - lo), lit = THREE.MathUtils.clamp(h * 0.7 + nrm.y * 0.35 + 0.1, 0, 1);
       C.setHSL(0.94 - lit * 0.02 + (R() - 0.5) * 0.02, 0.6 - lit * 0.3, 0.76 + lit * 0.2);
-      card(p, nrm.clone().lerp(v3(0, 1, 0), 0.25).normalize(), 0.5 + R() * 0.4, C);
+      card(p, nrm.clone().lerp(v3(0, 1, 0), 0.25).normalize(), (0.5 + R() * 0.4) * broad, C);
     }
   }
   // weeping strands of blossom hanging from the lower limbs
@@ -224,7 +226,7 @@ export function greatTree(S, x, z) {
   cards.instanceMatrix.needsUpdate = true; if (cards.instanceColor) cards.instanceColor.needsUpdate = true;
   g.add(cards);
   // the cores: soft rose blobs filling each cloud
-  const coreGeo = new THREE.SphereGeometry(1, 24, 16);
+  const coreGeo = lean() ? new THREE.SphereGeometry(1, 11, 8) : new THREE.SphereGeometry(1, 24, 16);
   // (the cores wear the same blossom over a solid rose ground: no transparency inside the canopy)
   const cc = canvas(512), cg = cc.getContext('2d'); cg.fillStyle = '#e38aae'; cg.fillRect(0, 0, 512, 512);
   for (const [dx, dy] of [[0, 0], [256, 256], [-256, 256], [256, -256], [-256, -256]]) cg.drawImage(cardMat.map.image, dx, dy);
@@ -251,7 +253,7 @@ export function greatTree(S, x, z) {
   }
 
   // ---- fallen petals: a pink drift on the island and scattered on the lawn round it
-  const petal = new THREE.CircleGeometry(0.05, 6); petal.scale(1, 1.6, 1); petal.rotateX(-Math.PI / 2);
+  const petal = new THREE.CircleGeometry(0.05, lean() ? 4 : 6); petal.scale(1, 1.6, 1); petal.rotateX(-Math.PI / 2);
   const fallen = new THREE.InstancedMesh(petal, toon({ color: 0xffffff, side: THREE.DoubleSide }, 0xffffff, 0), 2600);
   for (let i = 0; i < 2600; i++) {
     const a = R() * 6.28, onIsland = i < 1500, d = onIsland ? Math.sqrt(R()) * 4.3 : 4.9 + Math.pow(R(), 1.6) * 5;

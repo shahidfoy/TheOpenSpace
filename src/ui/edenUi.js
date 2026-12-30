@@ -13,7 +13,16 @@ import { GAME_MODES, MODE } from '../data/gameModes.js';
 import { FLORA, EXPEDITION_SEEDS } from '../data/flora.js';
 import { COLLECTIBLES, COLLECTIBLE, RARITY, CATEGORY } from '../data/collectibles.js';
 import { ROOMS, HALLS, roomAt } from '../render/eden/layout.js';
-import { drawArt } from './edenArt.js';
+import './nav.css';
+import { picHtml } from './navPics.js';
+import { MapUi } from './navMapUi.js';
+import { FleetUi } from './navFleet.js';
+import { sideScroll } from './sideScroll.js';
+import { dayAt, farText, lightTime, sunTime } from './navGeo.js';
+import { BODY, distKm } from '../sim/orbits.js';
+import { simNow, travelMs } from '../sim/state.js';
+import { reckon } from '../render/eden/starLoom.js';
+import { percent } from '../sim/progress.js';
 import { dropLoader } from './dropLoader.js';
 
 // Eden's interface: the navigation table (destinations, game modes, launch), the panels the ship's stations open
@@ -22,7 +31,7 @@ import { dropLoader } from './dropLoader.js';
 
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const STATUS = { live: ['PLAYABLE', 'ok'], partial: ['PARTIAL', 'part'], planned: ['PLANNED', 'plan'], base: ['OUTPOST', 'part'] };
-const dur = (ms) => { const s = Math.ceil(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
+const dur = (ms) => { const s = Math.ceil(ms / 1000); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : s < 172800 ? `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m` : s < 63072e3 ? `${Math.round(s / 86400).toLocaleString('en-US')} days` : `${(s / 31557600).toFixed(1)} years`; };
 const rarityTag = (c) => `<span class="ev-rar" style="--c:${RARITY[c.rarity].color}">${RARITY[c.rarity].name}</span>`;
 const originName = (o) => ({ eden: 'Eden', garden: 'The Garden', lab: 'The Lab', rift: 'the breach' }[o] || DEST[o]?.name || o);
 
@@ -33,18 +42,14 @@ export class EdenUi {
     el.className = 'eden-ui';
     el.innerHTML = `
       <div class="ev-nav" hidden>
+        <div class="evn-map"><div class="evn-names"></div><div class="evn-tip" hidden></div></div>
         <div class="evn-find evn-pane">
-          <div class="evn-brand"><i></i><div><b>NAVIGATION</b><small>EDEN · COMMAND BRIDGE</small></div><span class="evn-clock"></span></div>
+          <div class="evn-brand"><div class="evn-tabs" role="tablist"><button role="tab" data-e="tab" data-a="places">Places</button><button role="tab" data-e="tab" data-a="fleet">Fleet</button></div><span class="evn-clock"></span></div>
           <div class="evn-bar"><span class="evn-glass"></span><input class="evn-q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Any city, landmark or 48.86, 2.35" role="combobox" aria-expanded="true" aria-controls="evn-list" aria-label="Search for a destination"><button class="evn-clear" data-e="clear" aria-label="Clear the search" hidden>✕</button></div>
           <div class="evn-kinds" role="tablist"></div>
           <div class="evn-list" id="evn-list" role="listbox" aria-label="Destinations"></div>
         </div>
-        <div class="evn-scope">
-          <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i><i class="evn-sweep"></i>
-          <div class="evn-scope-top"><span>ASTROGATION</span><b>TARGET LOCK</b><span class="evn-blink">● TRACKING</span></div>
-          <div class="evn-ticks l"></div><div class="evn-ticks r"></div>
-          <div class="evn-scope-bot"></div>
-        </div>
+        <div class="evn-scope"><div class="evn-crumbs" role="group" aria-label="Map"></div><div class="evn-zoom"><button data-e="map" data-a="in" aria-label="Nearer">+</button><button data-e="map" data-a="out" aria-label="Farther">−</button></div><div class="evn-foot"></div></div>
         <div class="evn-modes" role="group" aria-label="Game mode"></div>
         <div class="evn-card evn-pane"></div>
         <button class="evn-x" data-e="closeNav" aria-label="Close navigation">✕</button>
@@ -56,6 +61,9 @@ export class EdenUi {
     this.$warp = el.querySelector('.ev-warp');
     this.dest = eden.s.nav.last && (DEST[eden.s.nav.last] || itemOf(eden.s.nav.last)) ? eden.s.nav.last : 'shibuya'; this.opt = 0; this.kindShown = 'all'; this.hi = -1; this.rows = [];
     this.$q = el.querySelector('.evn-q'); this.$list = el.querySelector('.evn-list');
+    for (const q of ['.evn-list', '.evn-kinds', '.evn-modes']) sideScroll(this.$nav.querySelector(q));
+    this.tab = 'places'; this.fleet = new FleetUi(this, dur);
+    this.map = new MapUi(this, el.querySelector('.evn-map'), el.querySelector('.evn-crumbs'), el.querySelector('.evn-foot'));
     // typing: the list follows letter by letter. Nothing typed here reaches the game
     this.$q.addEventListener('input', () => { this.hi = this.$q.value.trim() ? 0 : -1; this.renderList(); this.$list.scrollTop = 0; });
     this.$q.addEventListener('keydown', (e) => { e.stopPropagation(); this.typed(e); });
@@ -88,11 +96,12 @@ export class EdenUi {
         eden.setTheme(next); this.toast(`Room lighting · ${THEMES[next].name}`, 'good'); return true;
       }
       case 'bed': v.fade(() => { v.nightLights = !v.nightLights; }); this.toast(v.nightLights ? 'Lights up' : 'Lights down · the Garden keeps growing while you rest', ''); return true;
-      case 'sofa': v.setHelm(true, v.sofaSeat, Math.PI); return true;
+      case 'sit': v.sitDown(arg); return true;
       case 'note': this.toast(arg, ''); return true;
       case 'koi': { const P = v.ctrl; if (P && !v.water?.feed(P.pos, P.yaw)) this.toast('They have plenty for now', ''); return true; }
       case 'pet': v.petOne?.(arg); eden.s.pets = (eden.s.pets || 0) + 1; eden.save(); return true;
-      case 'map': case 'status': case 'log': case 'seeds': case 'tree': case 'case': case 'lab': case 'upgrades': case 'gene': case 'livery': case 'garage': case 'mix': case 'storage': case 'display':
+      case 'form': v.turnFox?.(arg); return true;
+      case 'map': case 'status': case 'log': case 'seeds': case 'tree': case 'loom': case 'case': case 'lab': case 'upgrades': case 'gene': case 'livery': case 'garage': case 'mix': case 'storage': case 'display':
         this.show(a, arg); return true;
     }
     return false;
@@ -104,11 +113,11 @@ export class EdenUi {
     this.$nav.hidden = false; this.$panel.hidden = true;
     this.view.navOpen = true; this.view.navT = 0;
     document.body.classList.add('eden-nav');
-    this.focusModes = modes;
+    this.focusModes = modes; this.tab = 'places'; this.marktab();
     this.$nav.classList.remove('finding'); this.$q.value = '';
     this.renderNav(); this.renderList();
-    this.syncGalaxy(); this.view.galaxy?.setDots(dots());
-    if (!modes && !isTouch()) this.$q.focus({ preventScroll: true }); // (on a phone that would throw the keyboard over everything)
+    this.view.galaxy?.setDots(dots()); this.syncGalaxy(); this.map.open();
+    if (!modes && !isTouch() && innerWidth > 980) this.$q.focus({ preventScroll: true }); // (on a phone that would throw the keyboard over everything, and in a narrow window the search's page)
   }
   closeNav() { this.$q.blur(); this.$nav.hidden = true; this.view.navOpen = false; this.view.snapCam = false; document.body.classList.remove('eden-nav'); }
   // the page of what's picked: a destination's own, or one made up for a place found by name
@@ -122,15 +131,22 @@ export class EdenUi {
   rideOf(o) { const t = o.drop?.pick && eden.s.ride?.[o.drop.pick]; return t && this.app.state.earth.cars.includes(t) && !(o.drop.pick === 'bike' && t === 'bicycle') ? t : o.drop?.car; }
   nameOf(o) { const t = o.drop?.pick && this.rideOf(o); return optionLabel(o) + (t && t !== o.drop.car ? ` · your ${VEH_NAME[t].toLowerCase()}` : ''); }
 
+  // the places to go, or your ships
+  setTab(t) {
+    if (t === this.tab) return; this.tab = t; const F = t === 'fleet'; this.marktab(); this.$list.scrollTop = this.$list.scrollLeft = 0; this.$q.value = ''; this.hi = -1; this.$q.blur(); this.$nav.classList.remove('finding');
+    if (F) this.fleet.open(); else { this.renderNav(); this.renderList(); this.syncGalaxy(); this.map.line(); }
+  }
+  marktab() { this.$nav.classList.toggle('fleet', this.tab === 'fleet'); for (const b of this.$nav.querySelectorAll('[data-e="tab"]')) { b.classList.toggle('on', b.dataset.a === this.tab); b.setAttribute('aria-selected', b.dataset.a === this.tab); } }
   // the list: what you typed finds; with nothing typed, where you've been, what you starred and the destinations
   renderList() {
+    if (this.tab === 'fleet') return;
     const q = this.$q.value, F = this.kindShown, L = this.$list, N = eden.s.nav;
     this.$nav.querySelector('.evn-clear').hidden = !q;
     this.$nav.querySelector('.evn-kinds').innerHTML = FILTERS.map(([id, n]) => `<button role="tab" aria-selected="${id === F}" class="${id === F ? 'on' : ''}" data-e="kind" data-a="${id}">${n}</button>`).join('');
     const rows = (this.rows = []), row = (it, mark) => {
-      const i = rows.push(it) - 1, st = it.dest ? destReady(DEST[it.dest], this.app.state).ok ? null : DEST[it.dest].status === 'planned' ? 'PLANNED' : 'LOCKED' : null, on = it.dest ? it.dest === this.dest && (!it.opt || this.modeOptions(this.page)[this.opt]?.id === it.opt) : it.id === this.dest, star = N.saved.includes(it.id);
+      const i = rows.push(it) - 1, st = it.world ? (this.app.state.bases?.[it.world] ? null : 'NO BASE') : it.dest ? destReady(DEST[it.dest], this.app.state).ok ? null : DEST[it.dest].status === 'planned' ? 'PLANNED' : 'LOCKED' : null, on = it.dest ? it.dest === this.dest && (!it.opt || this.modeOptions(this.page)[this.opt]?.id === it.opt) : it.id === this.dest, star = N.saved.includes(it.id);
       const nm = mark ? `${esc(it.name.slice(0, mark[0]))}<mark>${esc(it.name.slice(...mark))}</mark>${esc(it.name.slice(mark[1]))}` : esc(it.name);
-      return `<div class="evn-row${on ? ' on' : ''}${i === this.hi ? ' hi' : ''}${st ? ' dim' : ''}" role="option" id="evn-r${i}" aria-selected="${on}" data-e="row" data-a="${i}"><i>${it.icon}</i><span><b>${nm}</b><small>${esc(it.region)}</small></span>${st ? `<em>${st}</em>` : ''}<button class="evn-star${star ? ' on' : ''}" data-e="star" data-a="${it.id}" aria-label="${star ? 'Remove from saved' : 'Save'}">${star ? '★' : '☆'}</button></div>`;
+      return `<div class="evn-row${on ? ' on' : ''}${i === this.hi ? ' hi' : ''}${st ? ' dim' : ''}" role="option" id="evn-r${i}" aria-selected="${on}" data-e="row" data-a="${i}">${picHtml(it.opt && it.dest === 'holo' ? it : it.opt ? { ...it, id: null } : it)}<span><b>${nm}</b><small>${esc(it.region)}</small></span>${st ? `<em>${st}</em>` : ''}<button class="evn-star${star ? ' on' : ''}" data-e="star" data-a="${it.id}" aria-label="${star ? 'Remove from saved' : 'Save'}">${star ? '★' : '☆'}</button></div>`;
     };
     let h = '';
     if (q.trim() || F !== 'all') {
@@ -138,12 +154,11 @@ export class EdenUi {
       h = found.length ? found.map((r) => row(r.item, r.mark)).join('') : `<p class="evn-none">Nothing called “${esc(q.trim())}”${F === 'all' ? '' : ' of this kind'}. ${F === 'all' ? 'Any spot on Earth works by its coordinates, like 35.36, 138.73.' : '<button data-e="kind" data-a="all">Look in all of them</button>'}</p>`;
     } else {
       const of = (ids) => ids.map(itemOf).filter(Boolean), rec = of(N.recent).slice(0, 4), sav = of(N.saved);
-      h = `<div class="evn-big">${DESTINATIONS.map((d) => { const it = itemOf(d.id), i = rows.push(it) - 1, r = destReady(d, this.app.state); return `<button class="evn-dest${d.id === this.dest ? ' on' : ''}${r.ok ? '' : ' dim'}${i === this.hi ? ' hi' : ''}" id="evn-r${i}" role="option" aria-selected="${d.id === this.dest}" data-e="row" data-a="${i}"><canvas width="240" height="135" data-art="${d.art}"></canvas><b>${esc(d.name)}</b>${r.ok ? '' : `<span class="evn-dst">${d.status === 'planned' ? 'PLANNED' : 'LOCKED'}</span>`}</button>`; }).join('')}</div>
+      h = `<div class="evn-big">${DESTINATIONS.map((d) => { const it = itemOf(d.id), i = rows.push(it) - 1, r = destReady(d, this.app.state); return `<button class="evn-dest${d.id === this.dest ? ' on' : ''}${r.ok ? '' : ' dim'}${i === this.hi ? ' hi' : ''}" id="evn-r${i}" role="option" aria-selected="${d.id === this.dest}" data-e="row" data-a="${i}">${picHtml(d)}<b>${esc(d.name)}</b>${r.ok ? '' : `<span class="evn-dst">${d.status === 'planned' ? 'PLANNED' : 'LOCKED'}</span>`}</button>`; }).join('')}</div>
         <button class="evn-any" data-e="any"><i>⚄</i>Surprise me</button>
-        ${sav.length ? `<div class="evn-sec">SAVED</div>${sav.map((i) => row(i)).join('')}` : ''}${rec.length ? `<div class="evn-sec">LATELY</div>${rec.map((i) => row(i)).join('')}` : ''}`;
+        ${sav.length ? `<div class="evn-sec">Saved</div>${sav.map((i) => row(i)).join('')}` : ''}${rec.length ? `<div class="evn-sec">Lately</div>${rec.map((i) => row(i)).join('')}` : ''}`;
     }
     L.innerHTML = h;
-    L.querySelectorAll('canvas').forEach((cv, i) => drawArt(cv, cv.dataset.art, i + 3));
     this.$q.setAttribute('aria-activedescendant', this.hi >= 0 ? `evn-r${this.hi}` : '');
   }
   // keys in the search box
@@ -165,36 +180,35 @@ export class EdenUi {
     else if (!this.modeOptions(this.page).length && this.page.options.length) eden.setMode(this.page.options[0].modes[0]); // (nothing there in this mode: the first it has)
     this.hi = this.rows.indexOf(it);
     if (isTouch()) this.$q.blur(); this.$nav.classList.remove('finding');
-    this.renderNav(); this.renderList(); this.syncGalaxy(); this.view.syncButtons?.();
+    this.renderNav(); this.renderList(); this.syncGalaxy(); this.map.line(); this.view.syncButtons?.();
     this.$nav.querySelector('.evn-card').scrollTop = 0;
   }
   renderNav() {
+    if (this.tab === 'fleet') return;
     const s = this.app.state, mode = MODE[eden.s.mode], d = this.page, r = destReady(d, s), opts = this.modeOptions(d);
     this.$nav.querySelector('.evn-modes').innerHTML = GAME_MODES.map((m) => { const n = d.options.some((o) => o.modes.includes(m.id)); return `<button class="evn-mode${m.id === mode.id ? ' on' : ''}${n ? '' : ' none'}" aria-pressed="${m.id === mode.id}" data-e="mode" data-a="${m.id}" title="${esc(m.blurb)}"><i>${m.icon}</i><b>${m.name}</b></button>`; }).join('');
     if (this.opt >= opts.length) this.opt = 0;
     const playable = r.ok && opts.length && mode.status !== 'planned';
+    const t = simNow(s), here = s.presence, onEarth = d.world === 'earth' && d.lat != null && !d.more, away = BODY[d.world] && d.world !== here ? distKm(here, d.world, t) : 0;
+    const facts = onEarth ? [['Time there', sunTime(d, t)], ['Light', dayAt(d, t)]] : away ? [['Distance', farText(away)], ['By light', lightTime(away)], ['By your ship', dur(travelMs(s, here, d.world, t))]] : [];
     const why = mode.status === 'planned' ? `${mode.name} is planned · not playable yet` : !r.ok ? r.why : !opts.length ? `Nothing here for ${mode.name} yet · try Open World` : '';
     const seeds = (EXPEDITION_SEEDS[d.spot ? 'earth' : d.id] || []).map((sp) => FLORA[sp].name);
     const left = COLLECTIBLES.filter((c) => c.origin === (d.spot ? 'earth' : d.id)), got = left.filter((c) => eden.isFound(c.id)).length;
     const card = this.$nav.querySelector('.evn-card'), star = eden.s.nav.saved.includes(d.id);
-    const coord = d.lat != null && !d.more ? `${Math.abs(d.lat).toFixed(4)}°${d.lat >= 0 ? 'N' : 'S'} · ${Math.abs(d.lon).toFixed(4)}°${d.lon >= 0 ? 'E' : 'W'}` : (d.region || d.world || '').toUpperCase();
+    const coord = d.lat != null && !d.more ? `${Math.abs(d.lat).toFixed(2)}° ${d.lat >= 0 ? 'N' : 'S'}, ${Math.abs(d.lon).toFixed(2)}° ${d.lon >= 0 ? 'E' : 'W'}` : '';
     // a new destination slides in; a refresh of the same one (a garden tick, say) doesn't replay it
     if (card.dataset.dest !== d.id) { card.dataset.dest = d.id; card.classList.remove('swap'); void card.offsetWidth; card.classList.add('swap'); }
     card.innerHTML = `
-      <div class="evn-head"><div><small class="evn-kick"><i class="evn-led"></i>${esc(d.kicker)}</small><h2>${esc(d.spot ? d.name : d.name)}</h2><div class="evn-tag">${esc(d.spot ? d.region : d.tagline)}</div></div><button class="evn-star${star ? ' on' : ''}" data-e="star" data-a="${esc(d.id)}" aria-label="${star ? 'Remove from saved' : 'Save this place'}">${star ? '★' : '☆'}</button></div>
-      <div class="evn-artw"><canvas class="evn-art" width="640" height="300"></canvas><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i><i class="evn-scan"></i>
-        <span class="evn-art-tl">${esc((d.region || d.name).toUpperCase())}</span><span class="evn-art-br">${esc(coord)}</span><span class="evn-reticle"></span></div>
-      ${opts.length && r.ok ? `<div class="evn-sec">HOW TO ARRIVE · ${esc(mode.name.toUpperCase())}</div><div class="evn-opts">${opts.map((o, i) => `<button class="evn-opt${i === this.opt ? ' on' : ''}" aria-pressed="${i === this.opt}" data-e="opt" data-a="${i}"><i>${i + 1}</i>${esc(this.nameOf(o))}</button>`).join('')}</div>` : ''}
-      ${why ? `<div class="evn-why">${esc(why)}</div>` : ''}
+      <div class="evn-hero">${picHtml(d, true)}<button class="evn-star${star ? ' on' : ''}" data-e="star" data-a="${esc(d.id)}" aria-label="${star ? 'Remove from saved' : 'Save this place'}">${star ? '★' : '☆'}</button>
+        <div class="evn-title"><small>${esc(d.kicker)}</small><h2>${esc(d.name)}</h2><div class="evn-tag">${esc(d.spot ? d.region : d.tagline)}</div></div></div>
+      <div class="evn-facts">${facts.map(([k, v]) => `<span><small>${k}</small><b>${esc(v)}</b></span>`).join('')}${coord && onEarth ? `<span><small>Position</small><b>${esc(coord)}</b></span>` : ''}</div>
+      ${opts.length && r.ok ? `<div class="evn-sec">How to arrive</div><div class="evn-opts">${opts.map((o, i) => `<button class="evn-opt${i === this.opt ? ' on' : ''}" aria-pressed="${i === this.opt}" data-e="opt" data-a="${i}"><i>${i + 1}</i>${esc(this.nameOf(o))}</button>`).join('')}</div>` : ''}
+      ${why ? `<div class="evn-why">${esc(why)}${d.body && d.body !== 'earth' && !s.bases[d.body] && mode.status !== 'planned' ? `<button data-e="fleetTo" data-a="${d.body}">Open Fleet</button>` : ''}</div>` : ''}
       <p class="evn-desc">${esc(d.desc)}</p>
       <div class="evn-tags">${d.tags.map((t, i) => `<span class="t${i % 3}">${esc(t)}</span>`).join('')}</div>
       ${seeds.length || left.length ? `<div class="evn-rew">${seeds.length ? `<span>❋ Seeds: ${esc([...new Set(seeds)].join(', '))}</span>` : ''}${left.length ? `<span>◆ Discoveries: ${got}/${left.length} found</span>` : ''}</div>` : ''}
-      <button class="evn-launch" data-e="launch" ${playable ? '' : 'disabled'}><span class="evn-chev">›››</span><b>LAUNCH</b><span class="evn-chev">‹‹‹</span></button>`;
-    drawArt(card.querySelector('.evn-art'), d.art, 2);
-    // the readout under the hologram
-    const st = d.status === 'planned' ? 'PLANNED' : !r.ok ? 'LOCKED' : !opts.length ? 'NOT IN MODE' : 'CLEAR TO LAUNCH';
-    this.$nav.querySelector('.evn-scope-bot').innerHTML = `<span><small>TGT</small>${esc(d.name.toUpperCase())}</span><span><small>POS</small>${esc(coord)}</span><span class="${playable ? 'ok' : 'no'}"><small>STATUS</small>${st}</span>`;
-    this.tickClock();
+      <button class="evn-launch" data-e="launch" ${playable ? '' : 'disabled'}><b>LAUNCH</b></button>`;
+    this.$nav.querySelector('.evn-card').classList.toggle('ready', !!playable); this.tickClock();
     this.$nav.classList.toggle('modes', !!this.focusModes);
   }
   tickClock() {
@@ -221,12 +235,16 @@ export class EdenUi {
   syncGalaxy() {
     const d = this.page, G = this.view.galaxy;
     if (!G) return;
-    G.select(d.world, d.world === 'earth' && !d.more ? d.lat : null, d.world === 'earth' && !d.more ? d.lon : null);
+    const p = d.world === 'earth' && !d.more; G.select(d.world, p ? d.lat : null, p ? d.lon : null);
   }
   click(e, a, b) {
     if (e === 'close') return this.close();
     if (e === 'closeNav') { if (this.$nav.classList.contains('finding') && isTouch()) { this.$q.value = ''; this.hi = -1; this.$q.blur(); this.$nav.classList.remove('finding'); this.renderList(); return; } return this.closeNav(); }
     if (e === 'mode') { eden.setMode(a); this.opt = 0; this.focusModes = false; this.renderNav(); this.renderList(); return; }
+    if (e === 'tab') return this.setTab(a);
+    if (e === 'fleetTo') { const q = this.app.state.ships.find((x) => x.type === 'seed' && x.status === 'docked'); this.fleet.sel = q ? q.id : 'me'; this.fleet.to = a; return this.setTab('fleet'); }
+    if (this.fleet.click(e, a)) return;
+    if (e === 'map') return this.map.go(a);
     if (e === 'row') return this.pick(this.rows[+a]);
     if (e === 'any') { const it = anywhere(); this.rows.push(it); return this.pick(it); }
     if (e === 'star') { eden.star(a); return; }
@@ -245,6 +263,7 @@ export class EdenUi {
     }
     const mi = GAME_MODES.findIndex((m) => m.id === eden.s.mode);
     if (e.code === 'Escape') this.closeNav();
+    else if (this.tab === 'fleet') { if (e.code !== 'Enter' || e.target.closest?.('button')) return; this.fleet.send(); }
     else if (e.code === 'ArrowDown' || e.code === 'ArrowUp') { this.$q.focus(); this.typed(e); return; }
     else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') this.click('mode', GAME_MODES[(mi + (e.code === 'ArrowRight' ? 1 : GAME_MODES.length - 1)) % GAME_MODES.length].id);
     else if (e.code === 'Enter') { if (e.target.closest?.('button')) return; this.launch(); }
@@ -265,7 +284,7 @@ export class EdenUi {
     v.dive = { t: 0 };
     this.warp(1.7, () => {
       this.launching = false; v.dive = null;
-      app.expedition = { dest: d.spot ? 'earth' : d.id, ...(d.spot && { place: d.name }), mode: mode.id, kind: o.kind, at: Date.now() };
+      app.expedition = { dest: d.spot ? 'earth' : d.far ? d.body : d.id, ...((d.spot || d.far) && { place: d.name }), mode: mode.id, kind: o.kind, at: Date.now() };
       if (o.kind === 'spot') v.earthDrop('spot', { ...o.drop, car: this.rideOf(o) }, true);
       else if (o.kind === 'act' || o.kind === 'place') v.earthDrop(o.kind, o.id, true);
       else if (o.kind === 'base') app.teleport(o.id);
@@ -354,8 +373,11 @@ export class EdenUi {
       h = `<small class="evp-kick">THE GARDEN</small><h3>Seed vault</h3><div class="evp-grid">${Object.entries(FLORA).map(([sp, F]) => `<div class="evp-item${S.seeds[sp] ? '' : ' off'}"><i style="--c:${F.color}">❋</i><b>${esc(F.name)} ×${S.seeds[sp] || 0}</b><small>${esc(F.origin)} · ${F.grow} min</small></div>`).join('')}</div>
         <p class="evp-note">Seeds come back from expeditions (each place has its own plants) and from every harvest. Walk up to a bed and press E to plant.</p>`;
     } else if (k === 'tree') {
-      h = `<small class="evp-kick">THE GARDEN</small><h3>The great tree</h3><p>Grown from the First Seed (it's in the Collection) the year Eden launched. Its blossom never falls for long: the petals are caught by the air recyclers and returned to the beds as soil.</p>
-        <div class="evp-sub">${S.plots.filter((p) => p.sp).length} beds planted · ${Object.values(S.seeds).reduce((x, y) => x + y, 0)} seeds in the vault</div>`;
+      h = `<small class="evp-kick">THE GARDEN</small><h3>The Tree of Life</h3><p>A cherry, grown from the First Seed (it's in the Collection) the year Eden launched. Its roots run through every wing of the ship, and nobody planned that. The petals never stop falling, and it is never bare. For everything you find out there, one more light opens in its crown; for every world you visit, a young tree of that world comes up in the Garden.</p>
+        <div class="evp-sub">${eden.count()} lights in the crown · ${S.plots.filter((p) => p.sp).length} beds planted · ${Object.values(S.seeds).reduce((x, y) => x + y, 0)} seeds in the vault</div>`;
+    } else if (k === 'loom') {
+      const p = reckon(this.app), row = (q) => `<div class="ev-strand${q.k >= 1 ? ' full' : ''}" style="--c:${q.c}"><b>${esc(q.name)}</b><span>${q.n} / ${q.all}</span><div class="evp-bar"><i style="width:${(q.k * 100).toFixed(1)}%;--c:${q.c}"></i></div><small>${q.k >= 1 ? 'All of it' : esc(q.hint)}</small></div>`;
+      h = `<small class="evp-kick">THE GARDEN · THE STAR LOOM</small><h3>${percent(p.all)}% of everything</h3><div class="ev-loom">${[['found', 'DISCOVERED', p.found, '#7fdcff'], ['done', 'COMPLETED', p.done, '#ffc561']].map(([of, t, n, c]) => `<section><div class="ev-sum" style="--c:${c}"><strong>${percent(n)}%</strong><span>${t}</span></div>${p.strands.filter((q) => q.of === of).map(row).join('')}</section>`).join('')}</div>`;
     } else if (k === 'case') {
       const c = COLLECTIBLE[a], f = eden.isFound(a), an = eden.analyzed(a);
       if (!f) h = `<small class="evp-kick">THE COLLECTION · ${esc(CATEGORY[c.cat].toUpperCase())}</small><h3>Undiscovered</h3><p class="evp-note">${c.origin === 'alien' || c.origin === 'deep' ? 'Its signal comes from beyond the charted destinations. Not reachable yet.' : c.origin === 'rift' ? 'It is on the far side of a tear in time. Extraction missions bring such things back.' : `Something waits to be found on an expedition to ${esc(originName(c.origin))}.`}</p>${rarityTag(c)}`;
@@ -455,14 +477,14 @@ export class EdenUi {
   drawMap() {
     const cv = this.$body.querySelector('.evp-map');
     if (!cv) return;
-    const g = cv.getContext('2d'), X0 = -62, Z0 = -50, SPAN = 128, k = cv.width / SPAN;
+    const g = cv.getContext('2d'), X0 = -86, Z0 = -59, SPAN = 139, k = cv.width / SPAN;
     const px = (x) => (x - X0) * k, pz = (z) => (z - Z0) * k;
     g.clearRect(0, 0, cv.width, cv.height);
     for (const h of HALLS) { g.fillStyle = 'rgba(127,230,255,0.15)'; g.fillRect(px(h.x0), pz(h.z0), (h.x1 - h.x0) * k, (h.z1 - h.z0) * k); }
     const here = roomAt(this.view.ctrl?.pos.x ?? 0, this.view.ctrl?.pos.z ?? 0);
     for (const r of ROOMS) {
       g.fillStyle = r.id === here?.id ? `${r.color}33` : 'rgba(10,20,30,0.85)'; g.strokeStyle = r.color; g.lineWidth = r.id === here?.id ? 3 : 1.5;
-      g.fillRect(px(r.x0), pz(r.z0), (r.x1 - r.x0) * k, (r.z1 - r.z0) * k); g.strokeRect(px(r.x0), pz(r.z0), (r.x1 - r.x0) * k, (r.z1 - r.z0) * k);
+      g.beginPath(); if (r.round) g.arc(px(r.round.x), pz(r.round.z), r.round.r * k, 0, 7); else g.rect(px(r.x0), pz(r.z0), (r.x1 - r.x0) * k, (r.z1 - r.z0) * k); g.fill(); g.stroke();
       g.fillStyle = r.color; g.font = '600 15px "Chakra Petch", sans-serif'; g.textAlign = 'center';
       g.fillText(r.short.toUpperCase(), px((r.x0 + r.x1) / 2), pz((r.z0 + r.z1) / 2) + 5);
     }
@@ -475,8 +497,9 @@ export class EdenUi {
     }
     g.fillStyle = 'rgba(200,240,255,0.6)'; g.font = '500 13px "Share Tech Mono", monospace'; g.textAlign = 'left'; g.fillText('BOW ▲', 10, 20);
   }
+  mapFrame(cam) { if (!this.$nav.hidden) this.map.frame(cam); }
   update(dt) {
-    if (!this.$nav.hidden) { this.clk = (this.clk || 0) + dt; if (this.clk > 0.5) { this.clk = 0; this.tickClock(); } }
+    if (!this.$nav.hidden) { this.map.tick(dt); this.clk = (this.clk || 0) + dt; if (this.clk > 0.5) { this.clk = 0; this.tickClock(); if (this.tab === 'fleet') this.fleet.tick(); } }
     if (!this.$panel.hidden && (this.kind === 'map' || this.kind === 'lab' || this.kind === 'plot')) {
       this.acc = (this.acc || 0) + dt;
       if (this.acc > (this.kind === 'map' ? 0.1 : 1)) { this.acc = 0; this.kind === 'map' ? this.drawMap() : this.render(); }

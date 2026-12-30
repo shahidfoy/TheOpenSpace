@@ -42,7 +42,7 @@ function fresh() {
     plots: Array.from({ length: MAX_PLOTS }, () => ({ sp: null, at: 0 })),
     found, display: ['heartstone'],
     upgrades: { hydro: 0, beds: 0, scanner: 0, lab: 0 },
-    analysis: null, log: [], visits: {}, mixes: {}, lastMix: null, pets: 0,
+    analysis: null, log: [], visits: {}, mixes: {}, lastMix: null, pets: 0, ember: 0, grown: {}, // (ember: which form the fox is in, 1 its galaxy)
     ride: { car: null, bike: null }, suit: 'factory', nav: { recent: [], saved: [], last: null },
   };
 }
@@ -105,6 +105,7 @@ export const eden = {
     this.s.seeds[sp] = (this.s.seeds[sp] || 0) + seeds;
     this.s.rd += F.rd;
     p.sp = null; p.at = 0;
+    this.s.grown = { ...this.s.grown, [sp]: (this.s.grown?.[sp] || 0) + 1 }; // (what the Garden's bays show)
     // the first of some flowers goes to the museum, pressed
     const spec = { lumen: 'pressed-lumen', sakura: 'pressed-sakura', voidbloom: 'void-sample' }[sp];
     const specimen = spec && !this.s.found[spec] ? spec : null;

@@ -10,7 +10,7 @@ import { PLACES } from '../render/earthView.js';
 //   base  the outpost you built on another world (state.bases): a neural uplink to it
 // `modes` lists the game modes (gameModes.js) each option suits. A destination with no options, or with
 // status 'planned', is on the table to show where Eden is heading and can't be launched.
-// To add a destination: add an entry here (and art in ui/edenArt.js, or it falls back to its planet).
+// To add a destination: add an entry here (and its picture in ui/navPics.js).
 
 const act = (id, modes, label) => ({ kind: 'act', id, modes, label });
 const place = (id, modes, label) => ({ kind: 'place', id, modes, label });
@@ -78,7 +78,7 @@ export const DESTINATIONS = [
     headline: 'Lunar Base', tagline: 'Regolith, craters and the arena',
     desc: 'Your outpost on the Moon, at its real place in its real orbit. Land your mech, mine, and fight the arena\'s waves in one-sixth gravity.',
     tags: ['Mech', 'Survival', 'Mining'], status: 'base', body: 'moon', art: 'moon',
-    needs: 'Build an outpost first: send a Seed Ship to the Moon from FLEET.',
+    needs: 'Build an outpost first: send a Seed Ship to the Moon from Fleet.',
     options: [{ kind: 'base', id: 'moon', modes: ['open', 'survival'], label: 'Neural uplink to the base' }],
   },
   {
@@ -86,7 +86,7 @@ export const DESTINATIONS = [
     headline: 'Mars', tagline: 'The red planet, for real',
     desc: 'Your outpost on Mars, wherever Mars really is right now. Real travel times: light takes minutes to get there.',
     tags: ['Explore', 'Mining', 'Mech'], status: 'base', body: 'mars', art: 'mars',
-    needs: 'Build an outpost first: send a Seed Ship to Mars from FLEET.',
+    needs: 'Build an outpost first: send a Seed Ship to Mars from Fleet.',
     options: [{ kind: 'base', id: 'mars', modes: ['open', 'survival'], label: 'Neural uplink to the base' }],
   },
   {

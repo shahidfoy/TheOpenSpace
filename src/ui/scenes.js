@@ -10,25 +10,18 @@ export const upright = () => innerWidth / innerHeight < 0.8;
 export const sceneUrl = (id, tall = upright()) => `${DIR}${id}${tall ? '-p' : ''}.webp`;
 export const thumbUrl = (id) => `${DIR}${id}-s.webp`;
 
-// ---- the start menu: a roof by Yoyogi Park, looking over to Shibuya, at three times of the day
-export const BANDS = { day: 13, gold: 16.4, night: 20 }; // (and the hour each was taken at)
-export function bandNow() {
-  const q = new URLSearchParams(location.search).get('sky');
-  if (BANDS[q]) return q;
-  const d = new Date(), h = d.getHours() + d.getMinutes() / 60;
-  return h >= 7 && h < 15.5 ? 'day' : h >= 5 && h < 18.5 ? 'gold' : 'night';
-}
-export const titleUrl = (band, tall = upright()) => sceneUrl(`title-${band}`, tall);
+// ---- the start menu: the terrace over Eden's Garden, the Tree of Life before you (taken by scripts/title-shots.mjs)
+export const titleUrl = (tall = upright()) => sceneUrl('title-eden', tall);
 // the shape of the two pictures, and where the character (a cut-out of its own) stands in each: left, top, width, height
 // as shares of the picture. The live view's camera is set up the same way (titleLive.js)
-export const FRAME = { wide: { ratio: 16 / 9, me: [0.57, 0.34, 0.2, 0.64] }, tall: { ratio: 9 / 19.5, me: [0.3, 0.37, 0.55, 0.46] } };
+export const FRAME = { wide: { ratio: 16 / 9, me: [0.47, 0.38, 0.32, 0.62] }, tall: { ratio: 9 / 19.5, me: [0.14, 0.27, 0.8, 0.44] } };
 // everyone who can stand there, in each of their outfits (the first is the one they come in). A swimsuit and the like
 // have none: it is their usual clothes then, as it is in the live view
-const ME = { emo: ['hoodie'], rachael: ['goth', 'vampire', 'dream', 'xmas'], remi: ['hoodie', 'rider', 'ninja', 'coat', 'dress', 'yukata'], toma: ['wolf'], sena: ['fox'], ao: ['stylish', 'gal'], clara: ['street'], m9: ['tech'], akane: ['hoodie'], himari: ['everyday'], nemesia: ['pajamas'], tsunoko: ['coat'], jiangshi: ['maid'], tbb: ['uniform'], actor5: ['coat'], actor3: ['butler'] };
+export const ME = { emo: ['hoodie'], rachael: ['goth', 'vampire', 'dream', 'xmas'], remi: ['hoodie', 'rider', 'ninja', 'coat', 'dress', 'yukata'], toma: ['wolf'], sena: ['fox'], ao: ['stylish', 'gal'], clara: ['street'], m9: ['tech'], akane: ['hoodie'], himari: ['everyday'], nemesia: ['pajamas'], tsunoko: ['coat'], jiangshi: ['maid'], tbb: ['uniform'], actor5: ['coat'], actor3: ['butler'] };
 const BARE = ['swim', 'cat'];
 // the picture of who you play, as you left them. like: it is them to a hair. Dyed, in borrowed clothes or with something
 // on their head they have no picture: the nearest there is would turn into somebody else as the live view takes over
-export function me(band, tall = upright()) {
+export function me(tall = upright()) {
   let id = 'emo', look = {}, own = false; // (own: somebody made in the creator, of whom there is no such picture)
   try {
     const c = localStorage.getItem('openspace_char2'); if (ME[c]) id = c; own = !!c?.startsWith('my-');
@@ -37,7 +30,7 @@ export function me(band, tall = upright()) {
   const fit = look.outfit, has = ME[id].includes(fit);
   // (each was taken with the weapons they come with)
   const like = !own && classOf(id).id === bornClass(id) && (!fit || has || BARE.includes(fit)) && !look.cloth && !look.hair && !look.skin && !look.hairFrom && !(look.height && look.height !== 1) && !(look.build && look.build !== 1) && !Object.values(look.acc || {}).some(Boolean);
-  return { like, url: `${DIR}me/${id}-${has ? fit : ME[id][0]}-${band}${tall ? '-p' : ''}.webp` };
+  return { like, url: `${DIR}me/${id}-${has ? fit : ME[id][0]}${tall ? '-p' : ''}.webp` };
 }
 
 // ---- the loading screens: [picture, the place in it, lat, lon, where the title of the place goes: on the wide picture
@@ -50,9 +43,12 @@ const SCENES = [
   ['london-westminster', 'Westminster, London', 51.5009, -0.1205, 'lt'], ['london-covent', 'Covent Garden, London', 51.5122, -0.1235, 'lt'],
   ['singapore', 'Marina Bay and the space elevator, Singapore', 1.2868, 103.8545, 'lt'], ['golden-gate', 'The Golden Gate Bridge', 37.815, -122.4783, 'rt'], ['sydney', 'Sydney Harbour', -33.858, 151.2095, 'rt'],
 ];
+const D2R = Math.PI / 180, farKm = (lat, lon, a, b) => Math.acos(Math.min(1, Math.sin(lat * D2R) * Math.sin(a * D2R) + Math.cos(lat * D2R) * Math.cos(a * D2R) * Math.cos((b - lon) * D2R))) * 6371;
+// the picture taken nearest to a place, if any was within `km` of it
+export function near(lat, lon, km = 35) { let id = null, best = km; for (const [q, , a, b] of SCENES) { const d = farKm(lat, lon, a, b); if (d < best) { best = d; id = q; } } return id; }
 // the two for a drop at lat, lon: the very place first, then its city's (another one each time), the nearest or any elsewhere
 export function scenesFor(lat, lon) {
-  const k = Math.PI / 180, far = (a, b) => Math.acos(Math.min(1, Math.sin(lat * k) * Math.sin(a * k) + Math.cos(lat * k) * Math.cos(a * k) * Math.cos((b - lon) * k))) * 6371;
+  const far = (a, b) => farKm(lat, lon, a, b);
   const all = SCENES.map(([id, place, a, b, side = 'lb'], n) => ({ id, place, side, n, d: far(a, b), r: Math.random() }));
   const near = all.filter((s) => s.d < 60).sort((a, b) => (a.d < 1 ? 0 : 1) - (b.d < 1 ? 0 : 1) || a.r - b.r), rest = all.filter((s) => s.d >= 60).sort((a, b) => (a.d < 600 ? 0 : 1) - (b.d < 600 ? 0 : 1) || a.r - b.r);
   let last = null; try { last = sessionStorage.getItem('openspace_scene'); } catch { /* the same one twice, then */ }

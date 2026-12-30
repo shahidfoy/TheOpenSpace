@@ -1,5 +1,5 @@
-// THE START MENU: whoever you play, on a roof by Yoyogi Park with their back to you, looking over the rooftops to
-// Shibuya. It is there before the game is: a still of the view (taken in the game, at this time of the day) and the
+// THE START MENU: whoever you play, on the terrace over Eden's Garden with their back to you, looking at the Tree of Life.
+// It is there before the game is: a still of the view (taken in the game) and the
 // character's own picture over it are the first things the page shows, with the menu already working on top. Whatever
 // is chosen while the game is still coming down is done the moment it can be. Then, on a machine with power to spare,
 // the very same scene comes up live behind the still and the still goes (titleLive.js); on the rest it stays, with a
@@ -12,7 +12,7 @@
 //   title.active · title.hold (nothing to draw behind it) · title.rest (nor anything to move)
 //
 // It pulls in nothing heavy: the game's own modules reach it through `app`.
-import { bandNow, titleUrl, me, thumbUrl, upright, FRAME } from './scenes.js';
+import { titleUrl, me, thumbUrl, upright, FRAME } from './scenes.js';
 import { applyTokens } from './motion.js';
 import './title.css';
 
@@ -40,7 +40,6 @@ class TitleScreen {
     const q = new URLSearchParams(location.search);
     this.plain = q.has('notitle') || (import.meta.env.DEV && q.has('drop')); el.classList.toggle('plain', this.plain);
     this.active = true; this.saved = !!get(SAVE_KEY); this.t = 0;
-    this.band = bandNow(); el.dataset.band = this.band;
     this.picture();
     this.items = [
       ['start', this.saved ? 'Continue' : 'Start', this.saved ? 'Back to where you were' : 'Your first day aboard Eden'],
@@ -78,7 +77,7 @@ class TitleScreen {
     if (!f) { f = document.createElement('div'); f.className = 'ts-still'; f.innerHTML = '<img id="boot-still" alt=""><img id="boot-me" alt="">'; el.prepend(f); }
     f.style.setProperty('--ar', F.ratio);
     const [a, m] = f.children;
-    const s1 = titleUrl(this.band, tall), p = me(this.band, tall), s2 = p.like || this.near ? p.url : null;
+    const s1 = titleUrl(tall), p = me(tall), s2 = p.like || this.near ? p.url : null;
     if (a.getAttribute('src') !== s1) a.src = s1;
     // (nobody there rather than somebody else: they come in with the live view, or once it is known that there will be none)
     if (s2 && m.getAttribute('src') !== s2) { m.classList.toggle('late', !!this.near && !p.like); m.src = s2; }
@@ -108,7 +107,7 @@ class TitleScreen {
     if (w) this.run(...w);
   }
 
-  // nobody is choosing anything just now: the city behind the picture may take bigger bites of the time (main.js)
+  // nobody is choosing anything just now: a city behind the picture may take bigger bites of the time (main.js)
   get quiet() { return this.active && this.hold && performance.now() - (this.usedAt || 0) > 1500; }
 
   // ---------------- choosing
@@ -236,7 +235,7 @@ class TitleScreen {
     } else if (this.step === 'still') {
       if (!this.tried && this.api.live()) {
         this.tried = true; this.step = 'live';
-        import('./titleLive.js').then(({ LiveTitle }) => { if (this.active) this.live = new LiveTitle(app, this.band); }).catch((e) => { console.warn('title live', e); this.step = 'still'; });
+        import('./titleLive.js').then(({ LiveTitle }) => { if (this.active) this.live = new LiveTitle(app); }).catch((e) => { console.warn('title live', e); this.step = 'still'; });
       }
     } else if (this.step === 'live' && this.live) {
       const L = this.live;

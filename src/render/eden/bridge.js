@@ -4,7 +4,9 @@ import { ROOM } from './layout.js';
 import { label } from '../worlds/area.js';
 import { Batch, armour, decorMats, escutcheon, extrude, hoop, inlay, line, onWall, readout, ribs, rosette, screenMat, seg, shieldShape, turned, workstation } from './decor.js';
 import { roundRectShape } from './curves.js';
-import { GalaxyHolo } from './galaxy.js';
+import { lean } from '../lean.js';
+import { pearl } from './sanctuary.js';
+import { NavMap } from './navMap.js';
 import { eden } from '../../sim/eden.js';
 import { MODE } from '../../data/gameModes.js';
 import { COLLECTIBLES } from '../../data/collectibles.js';
@@ -19,18 +21,18 @@ export function buildBridge(A, view, ctx) {
   const K = mats(), D = decorMats(), S = A.scene, r = ROOM.bridge, H = r.h, B = new Batch();
   const SH = shell(A, view, r, {
     open: { s: [[-3, 3, 5]] },
-    glass: { n: [[-14, 14, 0.9, 10.2]], w: [[-44, -28, 1, 9.5]], e: [[-44, -28, 1, 9.5]] },
+    glass: { n: [[-14, 14, 0.9, 10.2]], w: [[-44, -28, 1, 9.5, !lean()]], e: [[-44, -28, 1, 9.5]] },
     roof: { x0: -10, z0: -42, x1: 10, z1: -26 },
-    floor: D.slate, wall: D.navy, accent: K.amber,
+    floor: D.slate, wall: pearl().shell, ceil: pearl().ceil, accent: K.amber,
   });
   doorFrame(A, 0, r.z1 + 0.25, 6, 5, 'x');
   const bl = label('COMMAND BRIDGE', '', '#7fe6ff'); bl.position.set(0, 6.4, r.z1 - 0.6); bl.scale.set(4, 1, 1); S.add(bl);
 
   // ---- the great ribs, over the glass and between the walls' plates
   const N = { foot: 0.95, waist: 0.34, shoulder: 0.8, reach: 3.4, thick: 0.6 };
-  ribs(A, B, r, SH, 'n', [-12.75, -8.5, -4.27, 4.27, 8.5, 12.75], N, D.gun, D.gold);
-  for (const s of ['w', 'e']) ribs(A, B, r, SH, s, [-42.6, -35.4, -28], N, D.gun, D.gold);
-  ribs(A, B, r, SH, 's', [-12.9, 12.9], N, D.gun, D.gold);
+  ribs(A, B, r, SH, 'n', [-12.75, -8.5, -4.27, 4.27, 8.5, 12.75], N, D.ivory, D.gold);
+  for (const s of ['w', 'e']) ribs(A, B, r, SH, s, [-42.6, -35.4, -28], N, D.ivory, D.gold);
+  ribs(A, B, r, SH, 's', [-12.9, 12.9], N, D.ivory, D.gold);
   for (const x of [-8, 8]) escutcheon(onWall(B, r, 's', x, 4.7), 5.4, 8.2, D.dark, D.gun, D.gold, D.cyan);
   for (const x of [-4.55, 4.55]) escutcheon(onWall(B, r, 's', x, 4.4), 1.7, 6.6, D.dark, D.ivory, D.gold, D.amber);
   // (a plinth of plates along the foot of the walls)
@@ -64,9 +66,8 @@ export function buildBridge(A, view, ctx) {
   cr.add(D.gun, armour([[4.1, 0.5], [4.6, 0.36], [4.75, 0], [4.45, -0.5], [4.2, -0.1]], 16, { gap: 0.05, taper: (k) => 0.35 + 0.65 * k }));
   cr.add(D.gold, hoop(4.62, 0.05, 96), 0, 0.3, 0).add(D.amber, hoop(4.2, 0.04, 96), 0, 0.1, 0).add(D.cyan, hoop(4.0, 0.025, 96), 0, 0.28, 0);
   for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + (i * Math.PI) / 2; cr.add(D.gun, line([new THREE.Vector3(Math.cos(a) * 4.4, 0.3, Math.sin(a) * 4.4), new THREE.Vector3(Math.cos(a) * 6.4, 1.1, Math.sin(a) * 6.4), new THREE.Vector3(Math.cos(a) * 9.4, 1.5, Math.sin(a) * 7.6)], 0.09, false, 8)); }
-  A.collider(T.x - 2.6, 0, T.z - 2.6, 5.2, 1.05, 5.2);
-  A.collider(T.x - 3.6, 0, T.z - 1.5, 7.2, 1.05, 3); A.collider(T.x - 1.5, 0, T.z - 3.6, 3, 1.05, 7.2);
-  const galaxy = new GalaxyHolo(2.9);
+  A.round(T.x, 0, T.z, 3.55, 1.05);
+  const galaxy = new NavMap(2.9, { small: lean() });
   galaxy.group.position.set(T.x, 2.3, T.z);
   S.add(galaxy.group);
   // light from the table up the hologram
@@ -74,7 +75,7 @@ export function buildBridge(A, view, ctx) {
   for (const [x, z, txt] of [[0, -27.0, 'Navigation table · choose a destination'], [-4.4, -31, 'Navigation table · destinations'], [4.4, -31, 'Navigation table · destinations'], [0, -35.2, 'Navigation table · destinations']]) {
     A.interact.push({ pos: new THREE.Vector3(x, 0, z), r: 1.7, text: txt, act: 'nav' });
   }
-  const nl = label('NAVIGATION', 'walk up to the table · E', '#7fe6ff'); nl.position.set(0, 7.3, -31); nl.scale.set(3.6, 0.9, 1); S.add(nl);
+  const nl = label('NAVIGATION', 'walk up to the table · E', '#7fe6ff'); nl.position.set(0, 7.3, -31); nl.scale.set(3.6, 0.9, 1); S.add(nl); ctx.ticks.push(() => { nl.visible = !view.navOpen; });
 
   // ---- the helm at the front window: a shell of a seat, controls at both hands, a wide desk
   const W = { body: D.gun, top: D.dark, trim: D.gold, glow: D.cyan }, helm = B.at(0, 0.55, -41.5);
@@ -97,6 +98,8 @@ export function buildBridge(A, view, ctx) {
     workstation(B.at(x, 0, z, -a), views[(n++ % 3) + 1], { ...W, glow: i % 2 ? D.amber : D.cyan });
     const dx = x + Math.sin(a) * 0.25, dz = z - Math.cos(a) * 0.25;
     A.collider(dx - 0.65, 0, dz - 0.65, 1.3, 0.95, 1.3);
+    A.round(x - Math.sin(a) * 1.15, 0, z + Math.cos(a) * 1.15, 0.26, 0.6);
+    (ctx.seats ||= []).push({ x: x - Math.sin(a) * 1.15, y: 0, z: z + Math.cos(a) * 1.15, ry: Math.atan2(Math.sin(a), -Math.cos(a)), h: 0.6, text: 'Take a seat' });
     const st = B.at(x - Math.sin(a) * 1.15, 0, z + Math.cos(a) * 1.15, -a); // a stool
     st.add(D.gun, turned([[0.3, 0], [0.26, 0.04], [0.05, 0.1], [0.05, 0.48], [0.24, 0.52]], 14)).add(K.fabricDark, turned([[0, 0.62], [0.2, 0.61], [0.27, 0.56], [0.24, 0.51]], 16)).add(D.gold, hoop(0.265, 0.012, 24), 0, 0.53, 0);
   }
@@ -124,7 +127,7 @@ export function buildBridge(A, view, ctx) {
   for (const [x, y, z, c, i] of [[-9, 7.5, -24, 0xffcf98, 26], [9, 7.5, -24, 0xffcf98, 26], [0, 7.6, -37.5, 0x9fd4ff, 30]]) { const l = new THREE.PointLight(c, i, 26, 1.5); l.position.set(x, y, z); l.userData.room = 'bridge'; S.add(l); }
   let acc = 9;
   ctx.ticks.push((dt) => {
-    galaxy.update(dt, view.navOpen);
+    galaxy.update(dt, view.navOpen, view.camera);
     acc += dt;
     if (acc > 2) { acc = 0; if (view.ctrl && view.ctrl.pos.z < -12) { status.redraw(); logS.redraw(); } } // (nobody is there to read them otherwise)
   });

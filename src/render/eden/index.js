@@ -17,8 +17,11 @@ import { ivyClimb, ivyDrape, growthRng } from '../veg/wallGrowth.js';
 import { Lamps } from './lamps.js';
 import { decorMats, shiny, tickHolo } from './decor.js';
 import { Probes } from './probes.js';
+import { buildGrove } from './grove.js';
 import { buildPets } from './pets.js';
 import { lean } from '../lean.js';
+import { LIFE, sunlit } from './treeOfLife.js';
+import { buildSeats } from './seats.js';
 
 // EDEN, the mothership's interior: every wing on one deck, one scene, walked without loading (the plan is in
 // layout.js). Each wing's builder adds its geometry, colliders and E-interactions to the Area and its per-frame
@@ -26,8 +29,10 @@ import { lean } from '../lean.js';
 // cool hemisphere, a few point lights per wing, and one shadow-casting key light that follows you and takes the
 // colour of the wing you're in (warm sunlight in the Garden).
 
-const KEY_COL = { garden: 0xfff0d0, quarters: 0xffe2c0, hangar: 0xffe8c8, museum: 0xffe6c0, lab: 0xeef4ff, bridge: 0xffe9cf, atrium: 0xe8f4ff };
-const KEY_K = { garden: 2.4, hangar: 2.0, museum: 1.35, bridge: 1.25, lab: 1.5 };
+const KEY_COL = { garden: 0xffe9c4, quarters: 0xffe2c0, hangar: 0xffe8c8, museum: 0xffe6c0, lab: 0xeef4ff, bridge: 0xffe9cf, atrium: 0xe8f4ff };
+// (what comes back up off the floor: a white ceiling is only as bright as this)
+const EARTH = { atrium: 0x9a8a7a, bridge: 0x4c4a5c, quarters: 0x7c7068, lab: 0x5c5666, hangar: 0x665c50, museum: 0x2e2822 };
+const KEY_K = { garden: 2.7, atrium: 2.0, hangar: 2.0, museum: 1.35, bridge: 1.7, lab: 1.7 };
 
 // (it takes most of a second in all: a wing at a time, the page alive between them)
 export async function buildEden(view) {
@@ -56,7 +61,8 @@ export async function buildEden(view) {
   buildHangar(A, view, ctx); into('hangar'); await breath();
   buildQuarters(A, view, ctx); into('quarters'); await breath();
   A.box = box0;
-  buildPets(A, view, ctx, wings); // (once every wing's walls and benches are there to walk round)
+  buildGrove(A, wings); await breath();
+  buildPets(A, view, ctx, wings); buildSeats(A, ctx.seats); // (once every wing's walls and benches are there to walk round)
   await smoothen(S); // (no hard box edges and no faceted columns aboard)
   await breath();
   for (const g of Object.values(wings)) mergeStatic(A, g);
@@ -64,7 +70,7 @@ export async function buildEden(view) {
 
   // the wings' own lamps: only the few nearest you burn (lamps.js)
   const lamps = new Lamps(S, lean() ? 4 : 7);
-  S.add(new THREE.HemisphereLight(0xb8d8ff, 0x2a2620, 0.55));
+  const hemi = new THREE.HemisphereLight(0xb8d8ff, 0x2a2620, 0.55), skyCol = new THREE.Color(), earthCol = new THREE.Color(); S.add(hemi);
   const key = new THREE.DirectionalLight(0xe8f4ff, 1.5);
   key.castShadow = true;
   key.shadow.mapSize.setScalar(lean() ? 1024 : 2048);
@@ -76,11 +82,11 @@ export async function buildEden(view) {
   // the plants (vegetation.js, built in src/render/veg): one instanced mesh per species, and the green walls
   loadVeg().then((kit) => {
     if (!kit) return;
-    const mat = foliageShared(), by = new Map(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    for (const tr of ctx.trees) if (kit[tr[4]]) { const k = `${tr[4]}|${roomAt(tr[0], tr[2])?.id || 'halls'}`; (by.get(k) || by.set(k, []).get(k)).push(tr); }
+    const mat = foliageShared(), sunny = sunlit(), by = new Map(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    for (const tr of ctx.trees) if (kit[tr[4]] && roomAt(tr[0], tr[2])?.id !== 'garden') { const k = `${tr[4]}|${roomAt(tr[0], tr[2])?.id || 'halls'}`; (by.get(k) || by.set(k, []).get(k)).push(tr); }
     for (const [k, list] of by) {
       const [sp, room] = k.split('|');
-      const m = new THREE.InstancedMesh(kit[sp].geo, mat, list.length);
+      const m = new THREE.InstancedMesh(kit[sp].geo, room === 'garden' ? sunny : mat, list.length);
       list.forEach(([x, y, z, h], i) => {
         Q.setFromAxisAngle(up, (x * 7 + z * 13) % 6.28);
         m.setMatrixAt(i, M.compose(new THREE.Vector3(x, y, z), Q, new THREE.Vector3(h, h, h)));
@@ -94,24 +100,30 @@ export async function buildEden(view) {
   await breath();
 
   const probes = new Probes(A, view, shiny());
-  let t = 0, seenIn;
+  let t = 0, seenIn, wasSunny = false; const outer = []; S.traverse((o) => { if (o.name === 'outer-hull') outer.push(o); });
   A.tick = (dt, v) => {
     t += dt;
     tickFoliage(t); tickHolo(t);
     for (const f of ctx.ticks) f(dt, t);
     // the key light rides above you, angled like a high sun through the roof
     const p = v.ctrl?.pos || A.spawn.pos;
-    key.position.set(p.x + 8, p.y + 30, p.z + 5); key.target.position.copy(p);
-    const room = roomAt(p.x, p.z);
-    if (seenIn !== (room?.id || '')) { seenIn = room?.id || ''; const off = unseenFrom(seenIn); for (const id in wings) wings[id].visible = !off.includes(id); }
+    const room = roomAt(p.x, p.z), sunny = room?.id === 'garden', c = ROOM.garden.round;
+    // (in the Garden it stands still over the whole of it, tree and all, and slants down through the crown)
+    if (sunny !== wasSunny) { const w = sunny ? 34 : 24; Object.assign(key.shadow.camera, { left: -w, right: w, top: w, bottom: -w, far: sunny ? 100 : 70 }); key.shadow.camera.updateProjectionMatrix(); key.shadow.normalBias = sunny ? 0.06 : 0.03; key.shadow.intensity = sunny ? 0.62 : 1; wasSunny = sunny; }
+    if (sunny) { key.target.position.set(c.x, 4, c.z); key.position.copy(key.target.position).addScaledVector(LIFE.uSun.value, 52); } else { key.position.set(p.x + 8, p.y + 30, p.z + 5); key.target.position.copy(p); }
+    const h = Math.min(1, dt * 2); hemi.intensity += ((sunny ? 0.62 : 0.55) - hemi.intensity) * h; hemi.color.lerp(skyCol.set(sunny ? 0xcfe0ff : 0xb8d8ff), h); hemi.groundColor.lerp(earthCol.set(sunny ? 0x5a6a3a : EARTH[room?.id] || 0x5a5048), h);
+    // (a phone, well into the Garden: the wings beyond the atrium are a speck in its far doorway, and half the picture's work)
+    const deep = lean() && sunny && p.x < -34, at = (room?.id || '') + (deep ? ' deep' : '');
+    if (seenIn !== at) { seenIn = at; for (const o of outer) o.visible = sunny; // (the ship's own roofs, for whoever looks out through the dome: indoors they would hang in the room)
+      const off = deep ? ['bridge', 'museum', 'hangar', 'lab'] : unseenFrom(room?.id); for (const id in wings) wings[id].visible = !off.includes(id); }
     lamps.update(dt, p, room?.id); ctx.room(room?.id);
     if (v.area === A) probes.update(dt, room?.hall ? probes.in : room?.id);
     keyCol.set(KEY_COL[room?.id] || 0xe8f4ff);
     key.color.lerp(keyCol, Math.min(1, dt * 2));
     key.intensity += ((KEY_K[room?.id] || 1.4) - key.intensity) * Math.min(1, dt * 2);
   };
-  A.spawn.pos.set(0, 0, 7); A.spawn.yaw = Math.PI;
-  A.title = 'GRAND ATRIUM';
+  A.spawn.pos.set(-25.4, 0, -0.6); A.spawn.yaw = Math.atan2(ROOM.garden.round.x - A.spawn.pos.x, ROOM.garden.round.z - A.spawn.pos.z); // (you come aboard at the Garden's overlook, the Tree of Life before you)
+  A.title = ROOM.garden.name;
   A.zoneTitle = (p) => roomAt(p.x, p.z)?.name || 'CORRIDOR';
   return A;
 }

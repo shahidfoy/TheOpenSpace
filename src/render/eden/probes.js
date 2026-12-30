@@ -5,9 +5,9 @@ import { stand } from './surfaces.js';
 // WHAT EACH ROOM'S METAL AND FLOORS REFLECT: that room. A moment after you walk in for the first time it is photographed all
 // round from one spot, a side a frame, small (a phone smaller still), and kept. The change over is eased: the shine fades,
 // the picture is swapped, and it comes back.
-const AT = { atrium: [5.5, 2.6, 5.5], bridge: [0, 3.2, -24.4], garden: [-22, 2.6, 0], museum: [34, 3.2, 5.6], lab: [30, 2.4, 29], hangar: [0, 3.5, 25], quarters: [-34, 2.3, 33] };
+const AT = { atrium: [5.5, 2.6, 5.5], bridge: [0, 3.2, -24.4], garden: [-32, 3.4, -4], museum: [34, 3.2, 5.6], lab: [30, 2.4, 29], hangar: [0, 3.5, 25], quarters: [-34, 2.3, 33] };
 // a small picture of a room holds less light than the room: how much each is lifted
-const LIFT = { atrium: 1.9, bridge: 1.35, garden: 4.4, museum: 2.9, lab: 1.5, hangar: 2.8, quarters: 2.6 };
+const LIFT = { atrium: 1.9, bridge: 1.35, garden: 0.75, museum: 2.9, lab: 1.5, hangar: 2.8, quarters: 2.6 };
 export class Probes {
   constructor(A, view, mats) {
     this.A = A; this.view = view; this.have = {}; this.mats = mats.map((m) => [m, m.envMapIntensity]); this.k = 1; this.now = null; this.job = null; this.size = lean() ? 128 : 256; this.wait = 0;

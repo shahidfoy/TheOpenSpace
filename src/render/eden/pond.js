@@ -6,14 +6,16 @@ import { lean } from '../lean.js';
 import { Batch, decorMats, line, turned } from './decor.js';
 import { Adrift, boulder, cascade, deepBed, lotus, mist, padGeo, rockMat } from './pondDress.js';
 import { glowSprite } from './kit.js';
+import { Koi } from './koi.js';
+import { LOCAL, levelAt, roomAt, waterway } from './waterway.js';
 
 // THE GARDEN'S WATER: pools whose surface moves (sim/ripples.js) wherever something touches it: your legs, a koi coming up,
 // the waterfall, a petal. And THE KOI POND: water that looks far deeper than it is, with light down in it; a fall in two
-// drops over mossed rock, lotuses, paper lanterns adrift, mist, a red bridge, a stone lantern, and the koi, which you can
-// feed. Two of them give light.
+// drops over mossed rock, lotuses, paper lanterns adrift, mist, a stone lantern, and the koi, which you can
+// feed (koi.js).
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const T = { value: 0 };
+export const T = { value: 0 };
 
 // the surface: what it stands over seen through it, tinted by how deep it is; the roof's light and the blossom above in it,
 // both bent by the ripples. inside: the bank's shape for the shader ('' for a rectangle that fills its field)
@@ -36,8 +38,8 @@ function surface(R, { tint = 0x0f5560, clear = 0.42, bank = '1.0', fall = 0, lig
         vec3 N = normalize(vec3(g.x, 1.0, g.y)), E = normalize(cameraPosition - vW), L = reflect(-E, N); L.y = abs(L.y);
         float F = 0.03 + 0.97 * pow(1.0 - max(0.0, dot(N, E)), 4.2);
         vec2 up = q + L.xz / max(0.12, L.y) * 6.0;                                    // where that ray meets what is overhead
-        float bloom = smoothstep(7.5, 4.0, length(up - vec2(-38.0, 0.0))) * (0.55 + 0.6 * n2(up * 1.4));
-        vec3 sky = mix(vec3(0.05, 0.09, 0.11), vec3(0.20, 0.30, 0.34), smoothstep(0.1, 0.9, L.y)) + vec3(0.95, 0.42, 0.62) * bloom * 0.55;
+        float bloom = smoothstep(9.0, 4.0, length(up - vec2(-51.0, -8.0)) - 3.0) * (0.55 + 0.6 * n2(up * 1.4));
+        vec3 sky = mix(vec3(0.06, 0.12, 0.13), vec3(0.16, 0.28, 0.40), smoothstep(0.1, 0.9, L.y)) + vec3(0.34, 0.52, 0.16) * bloom * 0.6;
         sky += vec3(1.0, 0.88, 0.66) * (pow(max(0.0, dot(L, normalize(vec3(0.5, 0.8, -0.35)))), 420.0) * 5.0 + pow(max(0.0, dot(L, normalize(vec3(0.5, 0.8, -0.35)))), 24.0) * 0.16);
         float crest = smoothstep(0.02, 0.2, s.b - 0.502) * 0.35, foam = uFall * smoothstep(0.45, 1.25, n2(q * 5.0 + vec2(uT * 1.6, uT * 0.4)) * 0.6 + n2(q * 13.0 - vec2(uT * 2.1, 0.0)) * 0.4 + smoothstep(2.4, 0.0, q.x - uBox.x) * 0.7);
         float edge = bank < 0.04 ? smoothstep(0.04, 0.0, bank) * 0.35 : 0.0;
@@ -87,71 +89,37 @@ class Drops {
     for (let q = 0; q < n; q++) { const i = (this.i = (this.i + 1) % this.n), a = Math.random() * 6.283, s = (0.4 + Math.random() * 0.8) * k; this.p.set([x + Math.cos(a) * 0.1, y, z + Math.sin(a) * 0.1], i * 3); this.v.set([Math.cos(a) * s * 0.8 + dx, 1.1 + Math.random() * 1.9 * k, Math.sin(a) * s * 0.8 + dz], i * 3); this.life[i] = 1; }
     this.left = 1.4;
   }
+  drip(x, y, z) { const i = (this.i = (this.i + 1) % this.n); this.p.set([x, y, z], i * 3); this.v.set([0, 0, 0], i * 3); this.life[i] = 0.55; this.left = Math.max(this.left, 0.7); }
   step(dt, hit) {
     if (this.left <= 0) return;
     this.left -= dt;
-    for (let i = 0; i < this.n; i++) if (this.life[i] > 0) { const k = i * 3; this.v[k + 1] -= 9.8 * dt; for (let q = 0; q < 3; q++) this.p[k + q] += this.v[k + q] * dt; this.life[i] -= dt * 0.9; if (this.p[k + 1] < 0.3 && this.v[k + 1] < 0) { this.life[i] = 0; if (Math.random() < 0.35) hit(this.p[k], this.p[k + 2]); } }
+    for (let i = 0; i < this.n; i++) if (this.life[i] > 0) { const k = i * 3; this.v[k + 1] -= 9.8 * dt; for (let q = 0; q < 3; q++) this.p[k + q] += this.v[k + q] * dt; this.life[i] -= dt * 0.9; if (this.p[k + 1] < OY && this.v[k + 1] < 0) { this.life[i] = 0; if (Math.random() < 0.35) hit(this.p[k], this.p[k + 2]); } }
     this.g.attributes.position.needsUpdate = true; this.a.needsUpdate = true;
   }
 }
 
 // ---------------------------------------------------------------- the pond's shape
 // how far inside it a place is: 1 in the middle, 0 at the bank, less than 0 on land. An uneven oval, the same in the shader
-const PC = [-27.2, 7.1], PR = [5.15, 3.65];
+// (it lies on the garden's sunken floor: OY. Its own heights below are counted from there, the world's are HIGH)
+const OX = -11.8, OZ = 0.2, OY = -4, PC = [-27.2 + OX, 7.1 + OZ], PR = [5.15, 3.65];
 export function room(x, z) { const u = (x - PC[0]) / PR[0], v = (z - PC[1]) / PR[1], a = Math.atan2(v, u); return 1 - Math.hypot(u, v) / (1 + 0.07 * Math.sin(a * 3 + 0.6) + 0.045 * Math.cos(a * 5)); }
 const ROOM_GLSL = `(1.0 - length((vW.xz - vec2(${PC[0].toFixed(3)}, ${PC[1].toFixed(3)})) / vec2(${PR[0].toFixed(3)}, ${PR[1].toFixed(3)})) / (1.0 + 0.07 * sin(atan((vW.z - ${PC[1].toFixed(3)}) / ${PR[1].toFixed(3)}, (vW.x - (${PC[0].toFixed(3)})) / ${PR[0].toFixed(3)}) * 3.0 + 0.6) + 0.045 * cos(atan((vW.z - ${PC[1].toFixed(3)}) / ${PR[1].toFixed(3)}, (vW.x - (${PC[0].toFixed(3)})) / ${PR[0].toFixed(3)}) * 5.0)))`;
 const rim = (a, k = 1) => { const r = (1 + 0.07 * Math.sin(a * 3 + 0.6) + 0.045 * Math.cos(a * 5)) * k; return [PC[0] + Math.cos(a) * PR[0] * r, PC[1] + Math.sin(a) * PR[1] * r]; };
-const LEVEL = 0.33;
+const LEVEL = 0.33, HIGH = LEVEL + OY;
 // where the fall lands, the lotuses [x, z, size, 0 rose / 1 moon-blue], and how many lanterns are adrift
-export const FALL = [-29.6, 9.75];
-const BLOOMS = [[-30.9, 5.5, 0.27, 0], [-28.3, 4.75, 0.22, 1], [-31.3, 7.7, 0.2, 1], [-23.3, 6.2, 0.26, 0], [-24.0, 9.0, 0.22, 0]], LANTERNS = () => (lean() ? 3 : 5), _c = new THREE.Color();
-
-// a koi, 60 cm of it, nose at +z: body and fins in one shape, its colours laid on in patches. kind: which patches
-function koiGeo(kind) {
-  const D = decorMats(), B = new Batch(), C = [['#f4efe4', '#ff5a24', '#ff5a24'], ['#f6f1e8', '#e8321e', '#1a1a20'], ['#ffb02e', '#ffcb5e', '#ff9a1e'], ['#22242c', '#f3eee2', '#ff6a2a'], ['#d8fbff', '#9fe8ff', '#ffffff']][kind];
-  const patch = (x, y, z) => { const n = Math.sin(z * 17 + kind * 2.1) + Math.sin(x * 31 + z * 9 + kind) * 0.7 + (y > 0 ? 0.35 : -1.1); const m = Math.sin(z * 26 + x * 40 + kind * 4) + (y > 0.02 ? 0.1 : -1.2); return n > 0.55 ? C[1] : m > 0.72 ? C[2] : C[0]; };
-  const body = turned([[0, -0.27], [0.012, -0.262], [0.022, -0.2], [0.045, -0.08], [0.064, 0.05], [0.062, 0.14], [0.046, 0.215], [0.024, 0.255], [0, 0.265]], 14); body.rotateX(Math.PI / 2);
-  B.add(D.paint, body, 0, 0, 0, { sx: 0.8, sy: 1.08, color: patch });
-  const fin = (pts) => { const s = new THREE.Shape(); s.moveTo(...pts[0]); for (const p of pts.slice(1)) s.quadraticCurveTo(...p); const g = new THREE.ShapeGeometry(s, 4), b = g.clone(), k = b.index.array; for (let i = 0; i < k.length; i += 3) [k[i], k[i + 1]] = [k[i + 1], k[i]]; b.computeVertexNormals(); return [g, b]; };
-  const col = kind === 4 ? '#8fe6ff' : kind === 3 ? '#4a4a58' : kind === 2 ? '#ffd68a' : '#fff2e4';
-  for (const g of fin([[0, 0], [0.09, 0.05, 0.2, 0.09], [0.13, 0.0, 0.17, -0.02], [0.11, -0.04, 0.17, -0.09], [0.07, -0.05, 0, 0]])) B.add(D.paint, g, 0, 0, -0.24, { ry: Math.PI / 2, color: col });          // tail
-  for (const g of fin([[-0.09, 0], [-0.05, 0.085, 0.02, 0.07], [0.09, 0.04, 0.11, 0], [0, 0, -0.09, 0]])) B.add(D.paint, g, 0, 0.055, 0.0, { ry: Math.PI / 2, color: col });                                     // back
-  for (const s of [-1, 1]) for (const g of fin([[0, 0], [0.06, 0.05, 0.13, 0.0], [0.09, -0.05, 0, -0.035], [0, -0.02, 0, 0]])) B.add(D.paint, g, s * 0.04, -0.02, 0.13, { rx: -Math.PI / 2, ry: 0, sx: s, color: col }); // sides
-  for (const s of [-1, 1]) B.add(D.paint, new THREE.SphereGeometry(0.0085, 6, 5), s * 0.034, 0.018, 0.2, { color: '#0a0a0c' });
-  return B.by.get(D.paint);
-}
-class KoiMesh {
-  constructor(S, school, merge) {
-    this.sets = []; const N = school.fish.length, kinds = Math.min(5, N);
-    this.U = { uT: T };
-    for (let k = 0; k < kinds; k++) {
-      const of = school.fish.filter((_, i) => i % kinds === k), g = merge(koiGeo(k)), sw = new THREE.InstancedBufferAttribute(new Float32Array(of.length * 3), 3); g.setAttribute('aSwim', sw);
-      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.05, side: THREE.DoubleSide });
-      if (k === 4) { mat.emissive.set(0x4fd8ff); mat.emissiveIntensity = 1.5; this.spirits = of; this.glows = of.map(() => { const q = glowSprite(0x5fe0ff, 1.5, 0.34); S.add(q); return q; }); } // (the spirit koi)
-      // (it swims in its own shader: the bend runs down the body and is widest at the tail)
-      mat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aSwim;').replace('#include <begin_vertex>', 'vec3 transformed = position; { float w = clamp((0.2 - position.z) / 0.62, 0.0, 1.0); transformed.x += sin(aSwim.x + position.z * 7.0) * aSwim.y * w * w + aSwim.z * (0.2 - position.z) * (0.2 - position.z); }'); };
-      const m = new THREE.InstancedMesh(g, mat, of.length); m.frustumCulled = false; S.add(m); this.sets.push({ m, of, sw });
-    }
-    this.M = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.E = new THREE.Euler(0, 0, 0, 'YXZ'); this.s = V(1, 1, 1); this.p = V(0, 0, 0);
-  }
-  update() {
-    this.spirits?.forEach((f, i) => { this.glows[i].position.set(f.x, 0.34, f.z); this.glows[i].material.opacity = 0.3 + 0.08 * Math.sin(T.value * 1.7 + i * 2); });
-    for (const { m, of, sw } of this.sets) {
-      of.forEach((f, i) => { this.E.set(-f.y * 0.35, f.yaw, 0); this.M.compose(this.p.set(f.x, 0.13 + f.y * 0.13 + Math.sin(f.ph * 0.13) * 0.02, f.z), this.Q.setFromEuler(this.E), this.s.setScalar(f.size)); m.setMatrixAt(i, this.M); sw.setXYZ(i, f.ph, 0.035 + Math.min(0.07, f.v * 0.05), Math.max(-1.1, Math.min(1.1, (f.turn || 0) * 0.7))); });
-      m.instanceMatrix.needsUpdate = true; sw.needsUpdate = true;
-    }
-  }
-}
+export const FALL = [-26.4 + OX, 9.85 + OZ];
+const BLOOMS = [[-30.9, 5.5, 0.27, 0], [-28.3, 4.75, 0.22, 1], [-31.3, 7.7, 0.2, 1], [-23.3, 6.2, 0.26, 0], [-24.0, 9.0, 0.22, 0]].map(([x, z, ...q]) => [x + OX, z + OZ, ...q]), LANTERNS = () => (lean() ? 3 : 5), _c = new THREE.Color();
 
 // ---------------------------------------------------------------- the water of the whole Garden
 export class GardenWater {
   constructor(A, S, merge) {
     this.A = A; this.S = S; this.merge = merge; this.pools = []; this.drops = new Drops(S, lean() ? 70 : 150); this.stride = 0; this.t = 0; this.was = null;
     // (what the character's legs meet: parkour.js wades by it)
-    const hit = { y: LEVEL, base: LEVEL, bed: 0, depth: LEVEL, slopeX: 0, slopeZ: 0 };
-    A.water = { y: LEVEL, contains: (x, z) => !!this.at(x, z), at: (x, z) => { const p = this.at(x, z); if (!p) return null; hit.y = hit.base = hit.depth = p.y; return hit; } };
+    const hit = { y: HIGH, base: HIGH, bed: OY, depth: LEVEL, slopeX: 0, slopeZ: 0 };
+    this.wader = null; this.drip = 0; A.water = { y: HIGH - 0.25, contains: (x, z) => !!this.at(x, z), at: (x, z) => { const p = this.at(x, z); if (!p) return null; hit.y = hit.base = p.y; hit.bed = p.bed ?? OY; hit.depth = hit.y - hit.bed; return hit; } };
   }
-  at(x, z) { return this.pools.find((p) => p.has(x, z)) || null; }
+  // (wild: the lagoon and the rivers, (x, z) → { y, bed, R } or null: waters.js)
+  at(x, z) { return this.pools.find((p) => p.has(x, z)) || this.wild?.(x, z) || null; }
   // a plain pool inside a stone rim
   pool(x0, z0, x1, z1, { fall = 0, y = 0.28, ...o } = {}) {
     const R = new Ripples(x0, z0, x1, z1, undefined, lean() ? 0.24 : 0.17), W = surface(R, { fall, ...o }), P = { R, W, y, fall, has: (x, z) => x > x0 && x < x1 && z > z0 && z < z1 };
@@ -160,20 +128,21 @@ export class GardenWater {
     this.pools.push(P); return P;
   }
   koiPond(ctx) {
-    const { A, S } = this, D = decorMats(), B = new Batch(), [cx, cz] = PC, x0 = cx - PR[0] * 1.13, x1 = cx + PR[0] * 1.13, z0 = cz - PR[1] * 1.13, z1 = cz + PR[1] * 1.13;
+    const S = new THREE.Group(), A = { collider: (x, y, ...q) => this.A.collider(x, y + OY, ...q), interact: { push: (...L) => L.forEach((q) => { q.pos.y += OY; this.A.interact.push(q); }) } }, trees = { push: (...L) => L.forEach((q) => { q[1] += OY; ctx.trees.push(q); }) }; S.position.y = OY; this.S.add(S);
+    const D = decorMats(), B = new Batch(), [cx, cz] = PC, x0 = cx - PR[0] * 1.13, x1 = cx + PR[0] * 1.13, z0 = cz - PR[1] * 1.13, z1 = cz + PR[1] * 1.13;
     this.lights = Array.from({ length: LANTERNS() + BLOOMS.length }, (_, i) => { const b = BLOOMS[i - LANTERNS()]; return new THREE.Vector4(b ? b[0] : 0, b ? b[1] : 0, 0.8, b ? 1 + b[3] : 0); });
     const R = new Ripples(x0, z0, x1, z1, (x, z) => room(x, z) > 0, lean() ? 0.22 : 0.15), W = surface(R, { tint: 0x0b4a50, clear: 0.12, bank: ROOM_GLSL, lights: this.lights, foot: [FALL[0], FALL[1], 0.95] });
-    const P = (this.pond = { R, W, y: LEVEL, fall: 0, has: (x, z) => room(x, z) > 0.01 }); this.pools.push(P);
+    const P = (this.pond = { R, W, y: HIGH, bed: OY, fall: 0, has: (x, z) => room(x, z) > 0.01 }); this.pools.push(P);
     const flat = (mat, y, nx = 1, nz = 1) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0, nx, nz), mat); m.rotation.x = -Math.PI / 2; m.position.set(cx, y, cz); S.add(m); return m; };
     const outline = new THREE.Shape(Array.from({ length: 64 }, (_, i) => { const [x, z] = rim((i / 64) * Math.PI * 2, 1.04); return new THREE.Vector2(x, z); })), bed = new THREE.ShapeGeometry(outline); bed.rotateX(Math.PI / 2); { const k = bed.index.array; for (let i = 0; i < k.length; i += 3) [k[i], k[i + 1]] = [k[i + 1], k[i]]; bed.computeVertexNormals(); }
     const bm = new THREE.Mesh(bed, deepBed(ROOM_GLSL, T)); bm.position.y = 0.07; S.add(bm); flat(W.m, LEVEL, R.nx >> 1, R.nz >> 1);
     // the boulders round it: no two alike, mossy on top, each with a wall you step over
     let s = 5; const Q = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-    const stones = Array.from({ length: 5 }, () => boulder(Q)), rock = rockMat(LEVEL, [FALL[0], FALL[1], 1.7]), TONE = ['#77787c', '#8a857d', '#6a6e74', '#928b80'];
+    const stones = Array.from({ length: 5 }, () => boulder(Q)), rock = rockMat(HIGH, [FALL[0], FALL[1], 1.7]), TONE = ['#77787c', '#8a857d', '#6a6e74', '#928b80'];
     const lay = (x, y, z, sx, sy, sz, ry = Q() * 6.28, i = (Q() * 5) | 0) => B.add(rock, stones[i], x, y, z, { ry, rx: (Q() - 0.5) * 0.3, rz: (Q() - 0.5) * 0.3, sx, sy, sz, color: TONE[(Q() * 4) | 0] });
     const N = 34;
     for (let i = 0; i < N; i++) {
-      const a = ((i + Q() * 0.5) / N) * Math.PI * 2, [x, z] = rim(a, 1.05 + Q() * 0.04), k = 0.26 + Q() * Q() * 0.42; if (Math.abs(x + 26) < 1.2 && (z < 4.2 || z > 10)) continue; // (the bridge's ends)
+      const a = ((i + Q() * 0.5) / N) * Math.PI * 2, [x, z] = rim(a, 1.05 + Q() * 0.04), k = 0.26 + Q() * Q() * 0.42;
       lay(x, 0.06 + Q() * 0.05, z, k * 1.25, k * (0.65 + Q() * 0.35), k * 1.05); if (Q() < 0.55) { const [u, v] = rim(a + 0.09, 1.13 + Q() * 0.07); lay(u, 0.02, v, k * 0.45, k * 0.35, k * 0.45); }
       A.collider(x - 0.2, 0, z - 0.2, 0.4, 0.4, 0.4);
     }
@@ -200,42 +169,45 @@ export class GardenWater {
       for (let k = 0; k < 4; k++) { const a = k * 1.65 + x, q = 0.3 + Q() * 0.16; put(x + Math.cos(a) * q, z + Math.sin(a) * q, 0.16 + Q() * 0.13, li++); }
       lotus(B, petals, D, x, LEVEL + 0.05, z, r, kind ? '#4fc8ff' : '#ff4f9e', kind ? '#eafcff' : '#ffeaf2', x); const g = glowSprite(kind ? 0x6fe0ff : 0xff7ab8, r * 4.6, 0.26); g.position.set(x, LEVEL + 0.18, z); S.add(g); (this.blooms ||= []).push(g);
     }
-    for (let i = 0; i < 22; i++) { let x, z, n = 0; do { x = cx + (Q() - 0.5) * 10; z = cz + (Q() - 0.5) * 7; } while ((room(x, z) < 0.07 || room(x, z) > 0.3 || Math.abs(x + 26) < 1.2 || Math.hypot(x - fx, z - fz) < 1.6) && ++n < 60); if (n < 60) put(x, z, 0.12 + Q() * 0.17, li++); }
+    for (let i = 0; i < 22; i++) { let x, z, n = 0; do { x = cx + (Q() - 0.5) * 10; z = cz + (Q() - 0.5) * 7; } while ((room(x, z) < 0.07 || room(x, z) > 0.3 || Math.hypot(x - fx, z - fz) < 1.6) && ++n < 60); if (n < 60) put(x, z, 0.12 + Q() * 0.17, li++); }
     // ---- reeds of light: little caps that glow, in the damp between the rocks
-    for (const [x, z] of [[fx - 2.35, fz + 0.1], [fx + 2.45, fz + 0.05], [-32.2, 8.9], [-32.5, 5.7], [-22.1, 8.7], [-23.0, 4.0], [-30.4, 3.55]]) for (let k = 0; k < 5; k++) { const h = 0.14 + Q() * 0.2, u = x + (Q() - 0.5) * 0.5, v = z + (Q() - 0.5) * 0.4, w = 0.04 + Q() * 0.05; B.add(D.pale, new THREE.CylinderGeometry(0.008, 0.013, h, 5), u, h / 2 + 0.03, v).add(D.cyan, turned([[w, 0], [w * 0.95, w * 0.35], [w * 0.55, w * 0.85], [0, w]], 9), u, h + 0.02, v); }
+    for (const [x, z] of [[fx - 2.35, fz + 0.1], [fx + 2.45, fz + 0.05], ...[[-32.2, 8.9], [-32.5, 5.7], [-22.1, 8.7], [-23.0, 4.0], [-30.4, 3.55]].map(([a, b]) => [a + OX, b + OZ])]) for (let k = 0; k < 5; k++) { const h = 0.14 + Q() * 0.2, u = x + (Q() - 0.5) * 0.5, v = z + (Q() - 0.5) * 0.4, w = 0.04 + Q() * 0.05; B.add(D.pale, new THREE.CylinderGeometry(0.008, 0.013, h, 5), u, h / 2 + 0.03, v).add(D.cyan, turned([[w, 0], [w * 0.95, w * 0.35], [w * 0.55, w * 0.85], [0, w]], 9), u, h + 0.02, v); }
     this.adrift = new Adrift(S, LANTERNS(), LEVEL);
-    for (const [x, y, z, col, i] of [[fx + 0.2, 1.5, fz - 1.4, 0x6fe8ff, 9], [-24.2, 1.3, 7.2, 0xffa860, 6]]) { const l = new THREE.PointLight(col, i, 9, 1.5); l.position.set(x, y, z); l.userData.room = 'garden'; S.add(l); }
+    for (const [x, y, z, col, i] of [[fx + 0.2, 1.5, fz - 1.4, 0x6fe8ff, 9], [-24.2 + OX, 1.3, 7.2 + OZ, 0xffa860, 6]]) { const l = new THREE.PointLight(col, i, 9, 1.5); l.position.set(x, y, z); l.userData.room = 'garden'; S.add(l); }
 
-    // the bridge: red lacquer, arched, black caps with a line of gold, over the garden's cross path
-    const bx = -26, bz0 = 3.0, bz1 = 11.2, L = bz1 - bz0, up = (k) => 0.98 * Math.sin(Math.PI * Math.min(1, Math.max(0, k))) ** 0.85, red = '#b3261c', n = 26;
-    const plank = new THREE.BoxGeometry(1.75, 0.055, (L / n) * 0.9);
-    for (let i = 0; i < n; i++) { const k = (i + 0.5) / n, y = up(k), sl = Math.atan2(up(k + 0.02) - up(k - 0.02), 0.04 * L); B.add(D.paint, plank, bx, y + 0.02, bz0 + k * L, { rx: -sl, color: i % 2 ? '#8a5a38' : '#7c4f31' }); A.collider(bx - 0.88, 0, bz0 + (i / n) * L, 1.76, y + 0.045, L / n); }
-    for (const q of [-1, 1]) {
-      const curve = (dy, t, c, m = D.paint) => B.add(m, line(Array.from({ length: 21 }, (_, i) => V(bx + q * 0.88, up(i / 20) + dy, bz0 + (i / 20) * L)), t, false, 8), 0, 0, 0, { color: c });
-      curve(-0.05, 0.085, '#8e1d15'); curve(0.86, 0.05, red); curve(0.5, 0.03, red); curve(0.91, 0.014, 0, D.gold);
-      for (let i = 0; i <= 6; i++) { const k = i / 6, y = up(k); B.add(D.paint, new THREE.CylinderGeometry(0.055, 0.06, 1.05, 8), bx + q * 0.88, y + 0.45, bz0 + k * L, { color: red }).add(D.dark, turned([[0.075, 0], [0.075, 0.05], [0.05, 0.09], [0.06, 0.14], [0, 0.23]], 10), bx + q * 0.88, y + 0.97, bz0 + k * L); }
-      for (let i = 0; i < 12; i++) A.collider(bx + q * 0.88 - 0.06, up((i + 0.5) / 12), bz0 + (i / 12) * L, 0.12, 0.95, L / 12);
-    }
     // a stone lantern on the bank, lit
-    const lan = B.at(-32.9, 0, 9.9), st = '#8b8a86'; for (const prof of [[[0.3, 0], [0.26, 0.12], [0.12, 0.18], [0.1, 0.75], [0.26, 0.86], [0.27, 0.92], [0, 0.92]], [[0.17, 1.28], [0.42, 1.24], [0.4, 1.3], [0.14, 1.5], [0.05, 1.56], [0.08, 1.63], [0, 1.72]]]) { lan.add(D.paint, new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 6), 0, 0, 0, { color: st }); }
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; lan.add(D.paint, new THREE.BoxGeometry(0.05, 0.36, 0.05), Math.cos(a) * 0.17, 1.09, Math.sin(a) * 0.17, { color: st }); } lan.add(D.warm, new THREE.CylinderGeometry(0.11, 0.11, 0.26, 10), 0, 1.08, 0); A.collider(-33.2, 0, 9.6, 0.6, 1.7, 0.6);
+    const lan = B.at(-32.9 + OX, 0, 9.9 + OZ), st = '#8b8a86'; for (const prof of [[[0.3, 0], [0.26, 0.12], [0.12, 0.18], [0.1, 0.75], [0.26, 0.86], [0.27, 0.92], [0, 0.92]], [[0.17, 1.28], [0.42, 1.24], [0.4, 1.3], [0.14, 1.5], [0.05, 1.56], [0.08, 1.63], [0, 1.72]]]) { lan.add(D.paint, new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 6), 0, 0, 0, { color: st }); }
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; lan.add(D.paint, new THREE.BoxGeometry(0.05, 0.36, 0.05), Math.cos(a) * 0.17, 1.09, Math.sin(a) * 0.17, { color: st }); } lan.add(D.warm, new THREE.CylinderGeometry(0.11, 0.11, 0.26, 10), 0, 1.08, 0); A.collider(-33.2 + OX, 0, 9.6 + OZ, 0.6, 1.7, 0.6);
     B.flush(S);
-    for (const [x, z, h] of [[-32.6, 5.2, 1.2], [-21.6, 9.4, 1.3], [-22.2, 4.6, 0.9]]) ctx.trees.push([x, 0.02, z, h, 'grass'], [x + 0.6, 0.02, z + 0.4, h * 0.8, 'flowering']);
+    for (const [x, z, h] of [[-32.6 + OX, 5.2 + OZ, 1.2], [-21.6 + OX, 9.4 + OZ, 1.3], [-22.2 + OX, 4.6 + OZ, 0.9]]) trees.push([x, 0.02, z, h, 'grass'], [x + 0.6, 0.02, z + 0.4, h * 0.8, 'flowering']);
 
-    ctx.trees.push([fx - 2.3, 0, fz + 1.75, 4.6, 'cherry_bloom'], [fx + 2.0, 0.02, fz + 1.9, 0.9, 'flowering'], [fx - 1.6, 1.5, fz + 1.7, 0.6, 'scrub'], [fx + 1.35, 1.6, fz + 1.65, 0.55, 'scrub'], [fx + 0.1, 2.75, fz + 2.35, 0.6, 'flowering']);
+    trees.push([fx - 2.3, 0, fz + 1.75, 4.6, 'cherry_bloom'], [fx + 2.0, 0.02, fz + 1.9, 0.9, 'flowering'], [fx - 1.6, 1.5, fz + 1.7, 0.6, 'scrub'], [fx + 1.35, 1.6, fz + 1.65, 0.55, 'scrub'], [fx + 0.1, 2.75, fz + 2.35, 0.6, 'flowering']);
 
     // ---- the koi, and the food you throw them
-    this.school = new School(lean() ? 9 : 14, { cx, cz, room }); this.koi = new KoiMesh(S, this.school, this.merge);
+    this.school = new School(lean() ? 9 : 14, { cx, cz, room });
+    this.koi = new Koi(S, this.school, { centre: PC, level: LEVEL, T, hit: (x, z, k) => { this.pond.R.push(x, z, 0.35 * k, 0.4); this.drops.burst(x, HIGH, z, Math.round(16 * k), 0.75 * k); this.plop(x, z, k); } });
     this.pellets = new THREE.InstancedMesh(new THREE.SphereGeometry(0.022, 7, 5), new THREE.MeshStandardMaterial({ color: 0xb5793a, roughness: 0.8 }), 60); this.pellets.count = 0; this.pellets.frustumCulled = false; S.add(this.pellets); this.flying = [];
     const say = () => (this.school.food.length > 24 ? 'The koi have plenty for now' : 'Feed the koi');
-    for (const [x, y, z, r] of [[-26, 0.9, 7.1, 1.7], [-29.6, 0, 3.0, 1.5], [-33, 0, 7.4, 1.5], [-32.6, 0, 9.6, 1.0], [-21.2, 0, 7.6, 1.5], [-22.9, 0, 3.0, 1.0]]) A.interact.push({ pos: V(x, y, z), r, text: say, act: 'koi' });
+    for (const [x, y, z, r] of [[-29.6, 0, 3.0, 1.5], [-33, 0, 7.4, 1.5], [-32.6, 0, 9.6, 1.0], [-21.2, 0, 7.6, 1.5], [-22.9, 0, 3.0, 1.0]]) A.interact.push({ pos: V(x + OX, y, z + OZ), r, text: say, act: 'koi' });
   }
+  // the lagoon's koi, and the rivers' (waterway.js). ring(x, z): a ripple there
+  wildKoi(ring) {
+    const S = new THREE.Group(); S.position.y = OY; this.S.add(S); const w = waterway(lean() ? 16 : 36); this.roam = new School(w.n, w);
+    this.wilds = new Koi(S, this.roam, { level: (x, z) => LOCAL(levelAt(x, z)), T, spirits: false, hit: (x, z, k) => { ring(x, z); this.drops.burst(x, levelAt(x, z), z, Math.round(14 * k), 0.7 * k); this.plop(x, z, k); } });
+  }
+  // (heard only by somebody near)
+  plop(x, z, k) { const p = this.ear, d = p ? Math.hypot(p.x - x, p.z - z) : 99; if (d < 9) audio.garden.plop(0.4 * k * (1 - d / 9)); }
+  // all of them, wherever they are, and how high: for the fox (sim/foxMind.js); and the fox itself, running on the water: { x, z, v } or null
+  shoal() { return this.all ||= [...(this.school?.fish || []).map((fish) => ({ fish, y: HIGH })), ...(this.roam?.fish || []).map((fish) => ({ fish, get y() { return levelAt(fish.x, fish.z); } }))]; }
+  tread(g, dt) { this.guest = g && { ...g, soft: true }; if (!g || (this.trod = (this.trod || 0) - dt * (0.6 + g.v)) > 0) return; this.trod = 0.22; const P = this.at(g.x, g.z); P?.R.push(g.x, g.z, 0.1 + g.v * 0.05, 0.3); }
+  splash(x, z) { const P = this.at(x, z); if (!P) return; P.R.push(x, z, 0.25, 0.35); this.drops.burst(x, P.y, z, 12, 0.6); this.plop(x, z, 0.7); }
+  levelAt(x, z) { return room(x, z) > 0.02 ? HIGH : roomAt(x, z) > 0 ? levelAt(x, z) : null; }
   // a handful from `from`, towards the way you look
   feed(from, yaw) {
     if (!this.pond || this.school.food.length + this.flying.length > 28) return false;
     let dx = Math.sin(yaw), dz = Math.cos(yaw), far = 2.2;
     if (room(from.x + dx * far, from.z + dz * far) < 0.12) { const d = Math.hypot(PC[0] - from.x, PC[1] - from.z) || 1; dx = (PC[0] - from.x) / d; dz = (PC[1] - from.z) / d; far = Math.min(2.6, d); }
-    for (let i = 0; i < 9; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.75; this.flying.push({ x0: from.x, y0: from.y + 1.15, z0: from.z, x1: from.x + dx * far + Math.cos(a) * r, z1: from.z + dz * far + Math.sin(a) * r, k: -i * 0.03 }); }
+    for (let i = 0; i < 9; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.75; this.flying.push({ x0: from.x, y0: from.y - OY + 1.15, z0: from.z, x1: from.x + dx * far + Math.cos(a) * r, z1: from.z + dz * far + Math.sin(a) * r, k: -i * 0.03 }); }
     audio.garden.throwFood(); return true;
   }
   // who: the character's controller, when they are in the Garden
@@ -246,21 +218,25 @@ export class GardenWater {
     let wader = null;
     const p = who?.pos, P = p && this.at(p.x, p.z), wet = P && p.y < P.y - 0.02;
     if (wet) {
-      const v = Math.hypot(who.vel.x, who.vel.z), k = Math.min(1, v / 6); wader = { x: p.x, z: p.z, v };
+      const v = Math.hypot(who.vel.x, who.vel.z), k = Math.min(1, v / 6); wader = { x: p.x, z: p.z, v, vx: who.vel.x, vz: who.vel.z }; this.drip = 1; if (v < 0.35 && Math.random() < dt * 0.9) P.R.push(p.x + (Math.random() - 0.5) * 0.2, p.z + (Math.random() - 0.5) * 0.2, 0.13, 0.25);
       const side = Math.sin(this.stride * 4.9) * 0.13, ox = Math.cos(who.yaw) * side, oz = -Math.sin(who.yaw) * side;
       if (v > 0.35) P.R.push(p.x + ox + Math.sin(who.yaw) * 0.14, p.z + oz + Math.cos(who.yaw) * 0.14, (0.05 + k * 0.1) * Math.min(1, dt * 60), 0.32);
       if (!this.was) { const h = Math.min(1, 0.35 + Math.max(0, -(this.fell || 0)) / 7); P.R.push(p.x, p.z, 0.35 + h * 0.4, 0.45); this.drops.burst(p.x, P.y, p.z, Math.round(8 + h * 26), 0.6 + h * 0.7); audio.garden.step(h); this.stride = 0; }
       const before = Math.floor(this.stride / 0.64); this.stride += v * dt;
       if (Math.floor(this.stride / 0.64) !== before) { P.R.push(p.x + ox, p.z + oz, 0.16 + k * 0.22, 0.3); this.drops.burst(p.x + ox, P.y, p.z + oz, Math.round(2 + k * 13), 0.35 + k * 0.6, who.vel.x * 0.3, who.vel.z * 0.3); audio.garden.step(0.15 + k * 0.7); }
     }
-    this.was = wet; if (who) this.fell = who.vel.y;
+    // (and out of it again, dripping)
+    else if (p && this.drip > 0) { if (this.was) this.drops.burst(p.x, p.y + 0.12, p.z, 7, 0.35, who.vel.x * 0.3, who.vel.z * 0.3); this.drip -= dt * 0.38; if (Math.random() < dt * 26 * this.drip) this.drops.drip(p.x + (Math.random() - 0.5) * 0.24, p.y + 0.15 + Math.random() * 0.35, p.z + (Math.random() - 0.5) * 0.24); }
+    this.wader = wet && P !== this.pond ? wader : null; this.was = wet; if (who) this.fell = who.vel.y;
     this.drops.step(dt, (x, z) => this.at(x, z)?.R.push(x, z, 0.05, 0.16));
     // the waterfall never lets its basin rest; a petal lands on the others now and then
     for (const q of this.pools) { if (q.fall) for (let i = 0; i < 2; i++) q.R.push(q.R.x0 + 0.3 + Math.random() * 0.9, q.R.z0 + 1 + Math.random() * (q.R.d - 2), 0.12 * Math.min(1, dt * 60), 0.3); else if (Math.random() < dt * 0.7) q.R.push(q.R.x0 + Math.random() * q.R.w, q.R.z0 + Math.random() * q.R.d, 0.035, 0.18); }
+    this.ear = who?.pos; if (this.roam) { this.roam.step(dt, wet && P !== this.pond ? wader : this.guest); for (const e of this.roam.splash) this.wilds.hit(e.x, e.z, e.k); this.wilds.update(dt); }
     if (this.school) {
-      for (const e of this.school.step(dt, P === this.pond ? wader : null)) { this.pond.R.push(e.x, e.z, 0.2, 0.26); audio.garden.plop(0.5); if (Math.random() < 0.4) this.drops.burst(e.x, LEVEL, e.z, 3, 0.4); }
-      for (const f of this.school.fish) if (f.v > 1.1 && Math.random() < dt * 9) this.pond.R.push(f.x, f.z, 0.05, 0.25);
-      this.koi.update(); this.adrift.update(this.t, dt, rim, this.lights);
+      for (const e of this.school.step(dt, P === this.pond ? wader : this.guest)) { this.pond.R.push(e.x, e.z, 0.2, 0.26); audio.garden.plop(0.5); if (Math.random() < 0.4) this.drops.burst(e.x, HIGH, e.z, 3, 0.4); }
+      for (const f of this.school.fish) if (!f.h && f.v > 1.1 && Math.random() < dt * 9) this.pond.R.push(f.x, f.z, 0.05, 0.25);
+      for (const e of this.school.splash) this.koi.hit(e.x, e.z, e.k);
+      this.koi.update(dt); this.adrift.update(this.t, dt, rim, this.lights);
       const beat = 0.5 + 0.5 * Math.sin(this.t * 0.8); this.petals.emissiveIntensity = 0.24 + 0.16 * beat; this.blooms.forEach((g, i) => { g.material.opacity = 0.2 + 0.1 * Math.sin(this.t * 0.8 + i); });
       if (Math.random() < dt * 26) this.pond.R.push(FALL[0] + (Math.random() - 0.5) * 1.2, FALL[1] - 0.05 + (Math.random() - 0.5) * 0.3, 0.1, 0.24);
       const M = this.M ||= new THREE.Matrix4(); let n = 0;

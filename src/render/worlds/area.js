@@ -39,6 +39,10 @@ export class Area {
     if (collide) { this.collider(x, y, z, w, h, d, kind); this.meshes.push(m); }
     return m;
   }
+  // something round (or oval: a across, b deep) as strips laid side by side, so you meet its true edge and not a square's inside it
+  round(x, y, z, a, h, b = a, n = Math.max(6, Math.round(Math.sqrt(a) * 7))) {
+    for (let i = 0; i < n; i++) { const p = Math.sin(((i / n) * 2 - 1) * (Math.PI / 2)), q = Math.sin((((i + 1) / n) * 2 - 1) * (Math.PI / 2)), w = a * Math.sqrt(Math.max(0, 1 - ((p + q) / 2) ** 2)); this.collider(x - w, y, z + p * b, w * 2, h, (q - p) * b); }
+  }
   collider(x, y, z, w, h, d, kind = 'solid') {
     this.boxes.push({ min: new THREE.Vector3(x, y, z), max: new THREE.Vector3(x + w, y + h, z + d), kind });
   }

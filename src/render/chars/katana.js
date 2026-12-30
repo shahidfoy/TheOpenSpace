@@ -414,6 +414,15 @@ export class HumanSword {
     this.fold = clamp((this.fold || 0) + (hit ? dt : -dt) * 4, 0, 1);
   }
 
+  // SITTING (k: 0 on your feet .. 1 sat down): a scabbard at the belt would go through the seat, so it lies level behind you over a
+  // bench or a stool; where there is a back to lean on, it is taken from the belt and laid across the lap
+  sitWith(k, lap, thigh = 0.36) {
+    const S = this.sheath; if (!S || !this.katana) return; this.sitK = k; this.cord.visible = k < 0.4;
+    if (!this.level) { const q = (d) => { d.normalize(); const e = UP.clone().addScaledVector(d, -UP.dot(d)).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(e, d, new THREE.Vector3().crossVectors(e, d))); }; this.level = [q(S.fwd.clone().multiplyScalar(-1).addScaledVector(UP, -0.05).addScaledVector(S.left, 0.1)), q(S.left.clone().addScaledVector(S.fwd, 0.12))]; }
+    this.sitQ = this.level[lap ? 1 : 0]; const L = this.katana.userData.length;
+    this.mount.position.copy(S.p); if (lap) this.mount.position.lerp(_a.copy(S.fwd).multiplyScalar(thigh * 0.66).addScaledVector(UP, 0.088).addScaledVector(S.left, -L * 0.32), k); else this.mount.position.addScaledVector(S.fwd, -0.1 * k).addScaledVector(S.left, 0.02 * k).addScaledVector(UP, 0.03 * k);
+  }
+
   // the cord and the scabbard hang from the hip by a spring each start, stop and step pulls at: they trail the way
   // you go and settle
   swingCord(dt) {
@@ -435,6 +444,7 @@ export class HumanSword {
     S.x = clamp(S.x, -1.2, 1.2); S.z = clamp(S.z, -0.2, 0.7); // (toward the leg it soon lies on it)
     this.cord.quaternion.setFromAxisAngle(side, S.x).multiply(_q2.setFromAxisAngle(_c.copy(this.sheath.fwd), S.z));
     this.scab.quaternion.setFromAxisAngle(side, clamp(S.x * 0.16 + S.vx * 0.006, -0.16, 0.16)).multiply(_q2.copy(this.sheath.q).slerp(this.sheath.in, (this.fold || 0) * (this.fold || 0) * (3 - 2 * (this.fold || 0))));
+    if (this.sitK > 0) this.scab.quaternion.slerp(this.sitQ, this.sitK);
   }
 
   // The right hand closes around the handle; in the pack's two-handed frames the left hand is brought onto the

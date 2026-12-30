@@ -16,16 +16,13 @@
       <div id="labels"></div>
       <div id="ui"></div>
     </div>
-    <!-- the start menu's picture, before anything else: which one goes by the clock, the screen's shape and who you play (ui/scenes.js has the same rule) -->
+    <!-- the start menu's picture, before anything else: which one goes by the screen's shape and who you play (ui/scenes.js has the same rule) -->
     <div id="title">
       <div class="ts-still"><img id="boot-still" alt="" fetchpriority="high" /><img id="boot-me" alt="" /></div>
     </div>
     <script>
       (function () {
-        var q = new URLSearchParams(location.search).get('sky'), d = new Date(), h = d.getHours() + d.getMinutes() / 60;
-        var b = /^(day|gold|night)$/.test(q) ? q : h >= 7 && h < 15.5 ? 'day' : h >= 5 && h < 18.5 ? 'gold' : 'night';
-        document.getElementById('title').dataset.band = b;
-        document.getElementById('boot-still').src = './scenes/title-' + b + (innerWidth / innerHeight < 0.8 ? '-p' : '') + '.webp';
+        document.getElementById('boot-still').src = './scenes/title-eden' + (innerWidth / innerHeight < 0.8 ? '-p' : '') + '.webp';
       })();
     </script>
     <script type="module" src="/src/boot.js"></script>

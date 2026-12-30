@@ -322,7 +322,7 @@ async function boot() {
     const out = eden.expedition(x.dest, (Date.now() - x.at) / 1000, x.place);
     setTimeout(() => app.shipView.ui.report(out), 700);
   };
-  // ⌂ EDEN from anywhere: straight back aboard, on foot in the atrium
+  // ⌂ EDEN from anywhere: straight back aboard, on foot in the Garden
   app.returnToEden = () => {
     if (app.mode === 'ship') return;
     if (state.aboard) { app.hud.toast('Your mind rides with the fleet · rejoin Eden from BASE', ''); return; }
@@ -357,7 +357,7 @@ async function boot() {
     if (app.localView.mode === 'base' && app.localView.cargoTotal()) app.localView.unload();
     if (app.surfaceView.cargoTotal()) app.surfaceView.unload();
     jump(() => {
-      state.presence = id;
+      state.presence = id; (state.been ||= {})[id] = 1;
       state.aboard = false;
       app.localView.setBase(id);
     }, `Neural uplink established · ${BODY[id].base}${state.voyage ? ' · fleet continues on autopilot' : ''}`);
@@ -435,7 +435,7 @@ async function boot() {
     settings: () => { const h = app.hud.pSettings().html, i = h.indexOf('<h3>Graphics'); return i > 0 ? h.slice(i) : h; },
     credits: () => app.hud.pMenu('credits').html,
     // the live scene only where there is power to spare; everywhere else the still is the menu's picture
-    live: () => (app.quality === 'ultra' || app.quality === 'high') && (navigator.hardwareConcurrency || 8) > 4,
+    live: () => aboard && (app.quality === 'ultra' || app.quality === 'high') && (navigator.hardwareConcurrency || 8) > 4,
     // the shaders of where you are about to be, made in the background: a few at a time, and no more of them once you pick a
     // city instead (all eighty asked for at once, the city's own stood in line behind a room you were not going to)
     ready: () => {
