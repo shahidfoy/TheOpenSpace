@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.56.2] - 2026-12-30
+## [0.57.1] - 2026-12-30
 
 ### Fixed
 
@@ -15,6 +15,22 @@ All notable changes to this project are documented here. The format follows
 - The blocks round you are built once when you land instead of up to seven times, and before those further away.
 - The tracks, platforms and trains near you stay in place while their block is updated.
 - Memory for station halls and walls is freed once they are drawn.
+
+## [0.57.0] - 2026-12-30
+
+### Added
+
+- Wind in the world: hair and clothes stir in the live weather's wind, in gusts, when you stand still as well as when you run. Below the street only a breath of it reaches you.
+
+### Changed
+
+- Hair from behind: the bobs, the short and long cuts, the side ponytail and the braided crown now fall in layers of pointed locks, with an uneven hem.
+- Every hairstyle swings, each lock a little out of step with the next, and at the same pace on fast and slow screens. The sharp bob and the side ponytail were stiff before.
+
+### Fixed
+
+- No bare skull under any hairstyle, from any side or from below. Tied-up hair ends in fine points on the neck.
+- Turning with the mouse on a run no longer whips the hair from side to side.
 
 ## [0.56.1] - 2026-12-30
 
@@ -1699,8 +1715,9 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.2...HEAD
-[0.56.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.1...v0.56.2
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.1...HEAD
+[0.57.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.57.0...v0.57.1
+[0.57.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.1...v0.57.0
 [0.56.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.56.0...v0.56.1
 [0.56.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.1...v0.56.0
 [0.55.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.55.0...v0.55.1

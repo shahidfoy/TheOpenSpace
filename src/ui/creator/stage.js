@@ -6,6 +6,7 @@ import { VrmChar } from '../../render/chars/vrmChar.js';
 import { defOf } from '../../creator/mine.js';
 import { small } from '../../creator/forge.js';
 import { letGo } from '../../creator/letGo.js';
+import { breezeAt } from '../../render/chars/breeze.js';
 
 const VIEWS = { full: [2.25, .84], head: [.62, 1.46], feet: [1.0, .34], near: [1.15, 1.26] }; // (metres seen from top to bottom, and the height looked at, of somebody whose head turns at HEAD)
 const HEAD = 1.4, RUN = 5, _p = new THREE.Vector3();
@@ -61,6 +62,7 @@ export class Stage {
     const e = 1 - Math.exp(-dt * 7), [tall, cy] = VIEWS[this.view], k = this.k || 1; this.tall += (tall * this.zoom - this.tall) * e; this.cy += (cy - this.cy) * e;
     if (!this.held()) { this.yaw += this.spin; this.spin *= Math.exp(-dt * 5); if (Math.abs(this.spin) < 1e-4) this.spin = 0; } else this.spin *= .8;
     this.v += ((this.moving ? RUN : 0) - this.v) * (1 - Math.exp(-dt * 6)); const c = this.ch;
+    if (c?.spring) breezeAt((c.spring.breeze ||= new THREE.Vector3()), (this.airT = (this.airT || 0) + dt)); // (an ordinary day's wind, so hair and skirts show how they move)
     if (c) { const n = dt > .02 ? 2 : 1; for (let i = 0; i < n; i++) { c.root.position.z += this.v * dt / n; c.update(dt / n); } if (c.root.position.z > 500) c.root.position.z -= 500; _p.copy(c.root.position); }
     this.aim(w / h, this.tall * k, this.cy * k, this.yaw); this.shade.position.z = _p.z; this.r.render(this.scene, this.cam);
   }

@@ -15,6 +15,7 @@ import { carBodies, carHit } from './osm/carBodies.js';
 import { lightUp } from './chars/charLight.js';
 import { haptic } from '../telegram.js';
 import { sink } from './osm/under/sunk.js';
+import { breezeAt } from './chars/breeze.js';
 
 // ON FOOT ON EARTH: your character (the one picked in the ship's wardrobe) walks, sprints, jumps, climbs and
 // wall-runs anywhere on the real planet. The ground is the streamed terrain; the walls are the OpenStreetMap
@@ -237,6 +238,11 @@ export class EarthWalk {
     this.swapCd = Math.max(0, (this.swapCd || 0) - dt);
     if (I.squad) this.swapTo(I.squad - 1, fight);
     const P = this.ctrl, S = this.sword;
+    // the wind of the day in your hair and clothes, in gusts. Below the street only a breath of it reaches you
+    const below = this.view.osm?.roadTunnels?.inside || P.pos.y < this.view.cameraRoom(P.pos.x, P.pos.z, P.pos.y).lo - 1.8;
+    this.airK = (this.airK ?? 1) + ((below ? 0.15 : 1) - (this.airK ?? 1)) * Math.min(1, dt * 2);
+    breezeAt((this.air ||= new THREE.Vector3()), (this.airT = (this.airT || 0) + dt), this.view.wx, this.airK);
+    if (this.ch?.spring) this.ch.spring.breeze = this.air;
     // a rifle out: the crosshair and the mouse to move it, the view over the shoulder or through the scope
     const kit = S?.kit.scope ? S.kit : null, rifle = !!kit?.gun && P.state !== 'swim';
     let ads = 0, sens = 1;
