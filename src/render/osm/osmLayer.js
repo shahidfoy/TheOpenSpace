@@ -1,3 +1,4 @@
+import { lowRise } from './levelBridges.js';
 import { signFrame } from './signLight.js';
 import * as THREE from 'three';
 import { ownNames } from './stretchNames.js';
@@ -934,7 +935,7 @@ export class OsmLayer {
     const toScene = (L, ri) => {
       const pts = new Float32Array(L.pts.length);
       for (let k = 0; k < pts.length; k += 2) { pts[k] = L.pts[k] * c + L.pts[k + 1] * sn + ox; pts[k + 1] = -L.pts[k] * sn + L.pts[k + 1] * c + oz; }
-      return { cls: L.cls, link: L.link, hw: L.lane || L.hw, wide: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, wall: L.wall, edge: L.edge, lanes: L.lanes, lw: L.lw, mouth: L.mouth || 0, out: L.over ? L.street : null, jx: L.jx, pave: L.bridge && L.street ? L.street.map((q) => (q.open || q.w <= 1 ? 0 : q.w)) : null, pts, tk: t.key, ri, org: this.view.origin };
+      return { cls: L.cls, link: L.link, hw: L.lane || L.hw, wide: L.hw, oneway: L.oneway, sw: L.sw || 0, bridge: L.bridge, rise: L.riseY || null, wall: L.wall, edge: L.edge, lanes: L.lanes, lw: L.lw, mouth: L.mouth || 0, room: L.room || null, out: L.over ? L.street : null, jx: L.jx, pave: L.bridge && L.street ? L.street.map((q) => (q.open || q.w <= 1 ? 0 : q.w)) : null, pts, tk: t.key, ri, org: this.view.origin };
     };
     t.roads = [];
     t.paths = [];
@@ -2268,6 +2269,7 @@ export class OsmLayer {
     for (const { L, g, R, m, at, T } of BL) {
       // the lift over low ground comes in with the ramp (an end that lands on a street stays on it)
       const ex = (L.ex = new Float32Array(m)), k = K.get(L.comp) || 0, an = L.anch || [];
+      if (L.low != null) { const H = lowRise(g, at, L.riseY, L.low); for (let i = 0; i < m; i++) { ex[i] = Math.max(0, H[i] - L.riseY[i]); L.riseY[i] = H[i]; } }
       if (high.has(L.comp)) continue;
       // a city overpass (it crosses streets, so it already stands its clearance above them) follows the ground: held
       // at the ridge it set off from, a viaduct through a valley town (Shibuya) floats tens of metres up. Only over a

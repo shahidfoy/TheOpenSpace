@@ -10,6 +10,8 @@ import { bridgeAreas, flatOn } from './bridgeAreas.js';
 // 1 in 25, from the street down to the portal (MOUTH).
 const STEP = 8, G = 0.03, STEEP = 0.055, SIDE = 6.2, NEAR = 350, LONG = 80, C = 24;
 const MOUTH = 6.84, RAMP = 0.04, HARD = 0.07, HARDEST = 0.115, DOWN = 230, GAP = 45; // m: how deep a tunnel begins (railways.js COVER, less what a rail lies over its bed); its ramp; a gap in the open this short is roofed over (railways.js lid)
+const ALIKE = 200; // m along the line from a known level crossing: the crossings there are level ones too
+const LOW = 3.6; // m: over a street under a low bridge (levelBridges.js)
 export const RAIL_REACH = 300; // how far past the tile's edge the map matters (m)
 const SKIP = new Set(['tram', 'monorail', 'funicular']);
 export const isRail = (p) => (p.class === 'rail' || p.class === 'transit') && !SKIP.has(p.subclass);
@@ -84,6 +86,7 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
       if (!w.rail) {
         if (w.bridge && lev(w) > lev(o)) { if (!keep(ax + ex * t, az + ez * t)) under.push([o, s, Math.min(40, (w.hw + 2) / sin), w, w.d[a[5] - 1] + u * L2]); }
         else if (!o.bridge && !w.bridge) { if (w.car) plain.push([o, s, Math.min(30, (w.hw + 2.5) / sin)]); } // (a level crossing)
+        else if (o.bridge && o.low != null && !w.bridge) hold(o, s, (w.hw + 1) / sin, Math.max(0, Math.min(LOW, 0.05 * Math.min(o.low & 1 ? s : 1e9, o.low & 2 ? o.d[o.d.length - 1] - s : 1e9)))); // (between two level crossings: as much room as there is)
         else if (o.bridge && lev(o) > lev(w)) hold(o, s, Math.min(40, (w.hw + 4) / sin), LV.over + (w.bridge ? LV.storey + LV.up * (Math.min(3, w.layer || 1) - 1) : 0));
       } else if (lev(o) > lev(w) && t > 0.001 && t < 0.999) over.push([o, s, Math.min(25, 4 / sin), w, w.d[a[5] - 1] + u * L2, sin]);
     }
@@ -97,7 +100,7 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
   const spread = (A, g) => { for (let it = 0, more = true; more && it < 80; it++) { more = false; for (const [a, b, l] of E) { if (A[a] - g * l > A[b] + 1e-4) { A[b] = A[a] - g * l; more = true; } if (A[b] - g * l > A[a] + 1e-4) { A[a] = A[b] - g * l; more = true; } } E.reverse(); } };
   // (but comes down to a tunnel's mouth, as steep as it must)
   const on = new Float64Array(N).fill(-1e6); for (const [o, s] of mouths) hold(o, s, 0, 0, on); if (mouths.length) spread(on, 1);
-  for (const o of R) if (o.bridge) { const b = box.get(find(id.get(o))); if (Math.hypot(b[2] - b[0], b[3] - b[1]) > LONG) for (const v of o.v) { const h = Math.min(LV.over + LV.up * (Math.min(3, Math.max(1, o.layer)) - 1), -on[v] * STEEP - MOUTH); if (h > 0) need[v] = Math.max(need[v], h); } }
+  for (const o of R) if (o.bridge && o.low == null) { const b = box.get(find(id.get(o))); if (Math.hypot(b[2] - b[0], b[3] - b[1]) > LONG) for (const v of o.v) { const h = Math.min(LV.over + LV.up * (Math.min(3, Math.max(1, o.layer)) - 1), -on[v] * STEEP - MOUTH); if (h > 0) need[v] = Math.max(need[v], h); } }
   // how far each point is from a bridge of its own line: a plain track beside a bridge goes up with it if it comes to one
   // itself close by (the map's bridges don't all begin at the same place); one that doesn't stays down beside the ramp
   const far = new Float64Array(N).fill(-1e6); for (const o of R) if (o.bridge) for (const v of o.v) far[v] = 0;
@@ -116,6 +119,15 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
       if ((-on[v] < DOWN) !== (Math.max(-on[w.v[k]], -on[w.v[k + 1]]) < DOWN)) continue; // (one goes down into a tunnel there, and the one beside it goes on over the streets)
       E.push([v, w.v[k], Math.abs(sw - w.s[k])], [v, w.v[k + 1], Math.abs(w.s[k + 1] - sw)]);
     }
+  }
+  // a crossing known to be on the level (levelBridges.js) stays so, and so do the others the line comes to close by (as the four
+  // south of Shinjuku): a bridge among them is only as high as the track can climb from there
+  const known = R.filter((o) => o.known), most = known.length ? new Float64Array(N).fill(-1e6) : null, limit = () => { if (most) for (let v = 0; v < N; v++) need[v] = Math.min(need[v], -most[v]); };
+  if (most) {
+    const c = most.slice(); for (const o of known) for (const v of o.v) c[v] = 0; spread(c, 1);
+    for (const q of plain) { const [o, s] = q; q.level = o.s.some((v, j) => Math.abs(v - s) <= STEP && -c[o.v[j]] < ALIKE); if (q.level) hold(o, s, 0, 0, most); }
+    for (const o of known) for (const v of o.v) most[v] = 0;
+    spread(most, STEEP); limit();
   }
   // one railway over another, from the lowest up. The lower one keeps the height it has without the upper: the two are
   // often one line further on, and would push each other up without end
@@ -136,14 +148,17 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
   for (let it = 0; it < 3; it++) {
     const low = need.slice(); spread(low, STEEP);
     let more = false;
-    for (const q of plain) if (!q.open) {
+    for (const q of plain) if (!q.open && !q.level) {
       const [o, s, w] = q; let top = 0; o.s.forEach((v, j) => { if (Math.abs(v - s) <= STEP) top = Math.max(top, low[o.v[j]]); });
       if (top > 1) { q.open = more = true; hold(o, s, w, LV.over); hold(o, s, w, LV.over, Y); (o.open ||= []).push([s - w, s + w]); }
     }
-    if (!more) break;
+    limit(); if (!more) break;
     spread(Y, G);
   }
   for (const q of plain) if (!q.open) hold(q[0], q[1], 0, 0, up, Math.min);
+  // (what keeps a track from going down: a level crossing. One that passes over it doesn't, there is only the more room: by Osaka
+  // station the tracks lay on the street at the mouths of their tunnels, 7 m over them, for the viaduct above)
+  const cross = new Float64Array(N).fill(1e6); for (const q of plain) if (!q.open) hold(q[0], q[1], 0, 0, cross, Math.min);
   // a street over the railway with no room to climb (Jingu-bashi by Harajuku, the bridges at Ebisu and Meguro) stays about
   // level, and the railway goes under it in a cutting. A level crossing or a bridge of its own close by holds it up
   const dip = new Float64Array(N).fill(1e6), room = climbs(X);
@@ -154,23 +169,27 @@ export function railGrade(lines, LV, keep = () => false) { // keep(x, z): a surv
     (q.under ||= []).push([o, s, sq]);
   }
   const neg = (A) => { for (let v = 0; v < N; v++) A[v] = -A[v]; }, least = need.slice();
-  for (let v = 0; v < N; v++) if (!(need[v] > 0)) least[v] = up[v] < 1 ? up[v] : -1e6; // (up: still only where a level crossing or a flyover holds it)
+  for (let v = 0; v < N; v++) if (!(need[v] > 0)) least[v] = cross[v] < 1 ? cross[v] : -1e6; // (cross: still only where a level crossing holds it)
   spread(least, STEEP);
   neg(up); spread(up, STEEP); neg(up); neg(dip); spread(dip, G); neg(dip);
+  let sharp = 0.07, by = null; // (how steep it is near a mouth with no room, and how far from one)
   if (mouths.length) { const down = new Float64Array(N).fill(-1e6); for (const [o, s] of mouths) hold(o, s, 4, MOUTH, down); spread(down, RAMP);
     // (a viaduct ends right before the mouth, as at Meguro: the ramp there as steep as a metro climbs)
-    const hard = need.slice(); for (let v = 0; v < N; v++) if (!(need[v] > 0)) hard[v] = up[v] < 1 ? up[v] : -1e6;
+    const hard = need.slice(); for (let v = 0; v < N; v++) if (!(need[v] > 0)) hard[v] = cross[v] < 1 ? cross[v] : -1e6;
     spread(hard, HARD);
     // (and where even that is too gentle to get down from the street before it, steeper still: better than a step in the track)
-    const stuck = mouths.filter(([o, s]) => hard[o.v[s ? o.v.length - 1 : 0]] > 0.3 - MOUTH);
-    if (stuck.length) { const by = new Float64Array(N).fill(-1e6), most = need.slice(); for (const [o, s] of stuck) hold(o, s, 0, 0, by); spread(by, 1); for (let v = 0; v < N; v++) if (!(need[v] > 0)) most[v] = up[v] < 1 ? up[v] : -1e6; spread(most, HARDEST); for (let v = 0; v < N; v++) if (-by[v] < DOWN) hard[v] = most[v]; }
+// (and where not even that is enough, the crossing being right at the mouth, as steep as it takes: over a few metres of track)
+    for (const steep of [HARDEST, 0.15, 0.2]) {
+      const stuck = mouths.filter(([o, s]) => hard[o.v[s ? o.v.length - 1 : 0]] > 0.3 - MOUTH); if (!stuck.length) break;
+      sharp = steep; by = new Float64Array(N).fill(-1e6); const most = need.slice(); for (const [o, s] of stuck) hold(o, s, 0, 0, by); spread(by, 1); for (let v = 0; v < N; v++) if (!(need[v] > 0)) most[v] = cross[v] < 1 ? cross[v] : -1e6; spread(most, steep); for (let v = 0; v < N; v++) if (-by[v] < DOWN) hard[v] = most[v]; }
     for (let v = 0; v < N; v++) { dip[v] = Math.min(dip[v], -down[v]); const f = Math.max(0, Math.min(1, (-down[v] - 2) / 8)); if (f < 1 && hard[v] < least[v]) least[v] = hard[v] + (least[v] - hard[v]) * f; }
   }
   for (let v = 0; v < N; v++) Y[v] = Math.max(least[v], Math.min(Y[v], up[v], dip[v]));
   // (a level crossing left less than a metre off the street: the last of it on a steeper bit of track)
   const cap = new Float64Array(N).fill(1e6);
   for (const [o, s, w, open] of plain.map((q) => [...q, q.open])) if (!open && Math.abs(gradeAt({ s: o.s, y: o.v.map((v) => Y[v]) }, s)) < 1) hold(o, s, w, 0, cap, Math.min);
-  neg(cap); spread(cap, 0.07); neg(cap);
+  const caps = cap.slice(); neg(cap); spread(cap, 0.07); neg(cap);
+  if (by) { neg(caps); spread(caps, sharp); neg(caps); for (let v = 0; v < N; v++) if (-by[v] < DOWN) cap[v] = caps[v]; }
   for (let v = 0; v < N; v++) Y[v] = Math.max(-cap[v], Math.min(cap[v], Y[v]));
   for (const q of X) if (q.under) q.rails = q.under.map(([o, s, sq]) => [sq, gradeAt({ s: o.s, y: o.v.map((v) => Y[v]) }, s)]);
   for (const o of R) o.g = { s: o.s, y: o.v.map((v) => Y[v]), open: o.open };
@@ -240,6 +259,6 @@ function gather(layer, k, roadOf, out, ox, oy, keep) {
     const e = layer.feature(f), p = e.properties, w = roadOf(p), rail = isRail(p); if (e.type !== 2 || w == null || p.indoor || (p.brunnel === 'tunnel' && !rail)) continue;
     if (p.brunnel === 'tunnel') { for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push(tunnelOf(l, k, ox, oy)); continue; }
     if (!rail && (p.class === 'rail' || p.class === 'transit')) continue;
-    for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push({ x: l.map((q) => (q.x + ox) * k), z: l.map((q) => (q.y + oy) * k), rail, bridge: p.brunnel === 'bridge', layer: +p.layer || 0, hw: w, car: p.class !== 'service', main: p.class === 'motorway', flat: p.brunnel === 'bridge' && !rail && !/motorway|trunk/.test(p.class) && flatOn(areas, l.map((q) => q.x * k), l.map((q) => q.y * k)) });
+    for (const l of e.loadGeometry()) if (l.length > 1 && l.some((q) => keep(q.x + ox, q.y + oy))) out.push({ x: l.map((q) => (q.x + ox) * k), z: l.map((q) => (q.y + oy) * k), rail, bridge: p.brunnel === 'bridge', low: p.low, known: p.known, layer: +p.layer || 0, hw: w, car: p.class !== 'service', main: p.class === 'motorway', flat: p.brunnel === 'bridge' && !rail && !/motorway|trunk/.test(p.class) && flatOn(areas, l.map((q) => q.x * k), l.map((q) => q.y * k)) });
   }
 }

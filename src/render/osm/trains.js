@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { lineOfTrack, lineOfTrackAlong, linesReady, shinkansenAt, tileLatLon } from './railLines.js';
-import { carGeo, isFast } from './trainCars.js';
+import { carGeo, isFast, AXLES, bogieGeo, pivotOf } from './trainCars.js';
 import { fleetAt, terminusAt, inJapan, JP } from '../../data/fleets.js';
 import { onFastLine, fastReady, loadFast } from './fastLines.js';
 
@@ -30,6 +30,10 @@ function sameStation(a, b) { return !!a && !!b && (a === b || (a.at && b.at ? Ma
 function rampY(r, s) { const f = Math.max(0, 1 - Math.abs(s - r.s0) / r.len); return r.dy * f * f * (3 - 2 * f); }
 // how far over its rails a train is at s on a leg L: a step at its start still easing away, one at its end eased to before it (out)
 const lift = (L, s) => (L.ramp ? rampY(L.ramp, s) : 0) + (L.out ? rampY(L.out, s) : 0);
+const SPRING = 0.4; // m: how far a car's body may ride over or under its bogies (a bigger step in the track they go up together)
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+// q: the turn that lays +z along a → b, level across
+function facing(q, a, b) { const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z; return q.setFromEuler(_e.set(-Math.atan2(y, Math.hypot(x, z)), Math.atan2(x, z), 0, 'YXZ')); }
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35 });
 // windows and lamps: dark glass by day; lit from inside at night (the warm glow of a carriage passing)
 const litMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, metalness: 0.3, emissive: new THREE.Color(1, 0.93, 0.8), emissiveIntensity: 0 });
@@ -175,7 +179,7 @@ export class Trains {
   behind(R, d, out) {
     for (let i = R.legs.length - 1; i >= 0; i--) {
       const L = R.legs[i], from = i === R.legs.length - 1 ? R.s : L.sOut, avail = (from - L.sIn) * L.dir;
-      if (d <= avail || i === 0) { const s = from - L.dir * d; this.at(L.t, L.T, s, out); out.y += lift(L, s); return out; }
+      if (d <= avail || i === 0) { const s = from - L.dir * d; this.at(L.t, L.T, s, out); out.up = lift(L, s); out.T = L.T; out.y += out.up; return out; }
       d -= avail;
     }
     return out;
@@ -489,7 +493,8 @@ export class Trains {
       const lit = new THREE.Mesh(G.lit, litMat), door = G.door ? new THREE.Mesh(G.door, doorMat) : null;
       m._alike = lit._alike = true; // (the cars of one shape in one draw: flatScene.js)
       m.add(lit); if (door) { door.visible = false; m.add(door); }
-      m.userData = { lit, door, cab };
+      m.userData = { lit, door, cab, bogies: [] };
+      if (look.kind !== 'monorail') for (let k = 0; k < 2; k++) { const b = new THREE.Mesh(bogieGeo(T.gauge || 1.435, look.kind === 'tram'), mat); b.castShadow = b.receiveShadow = true; b._alike = true; m.userData.bogies.push(b); m.add(b); }
       g.add(m);
     }
     this.group.add(g);
@@ -521,11 +526,23 @@ export class Trains {
       for (let i = 0; i < R.g.children.length; i++) {
         const m = R.g.children[i], n = R.g.children.length;
         const c = (R.rev ? n - 1 - i : i) * R.look.len + R.look.len / 2;
-        this.behind(R, c + R.look.len * 0.35, A); this.behind(R, c - R.look.len * 0.35, B);
-        m.position.set((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
-        // facing the way it runs (each car's +z), pitched with the grade
-        const fx = B.x - A.x, fy = B.y - A.y, fz = B.z - A.z;
+// each bogie's two axles on the rails: its middle, and the way it points
+        const pv = pivotOf(R.look), E = this._ends ||= [0, 1].map(() => ({ p: new THREE.Vector3(), q: new THREE.Quaternion(), up: 0, T: null }));
+        for (const k of [0, 1]) {
+          const e = E[k], d = c + (k ? -pv : pv); this.behind(R, d + AXLES, A); e.up = A.up; this.behind(R, d - AXLES, B); e.up = (e.up + B.up) / 2; e.T = B.T;
+          e.p.copy(A).add(B).multiplyScalar(0.5); facing(e.q, A, B);
+        }
+        // the car's body on the two of them, facing the way it runs (each car's +z), pitched with the grade
+        m.position.copy(E[0].p).add(E[1].p).multiplyScalar(0.5);
+        const fx = E[1].p.x - E[0].p.x, fy = E[1].p.y - E[0].p.y, fz = E[1].p.z - E[0].p.z;
         m.rotation.set(-Math.atan2(fy, Math.hypot(fx, fz)) * (R.rev ? -1 : 1), Math.atan2(fx, fz) + (R.rev ? Math.PI : 0), 0);
+        // (a step where two pieces of track meet is eased away over 120 m: that is the springs' work, for the body. The wheels
+        // stay on the rails, however the body rides over them)
+        const Q = _q.copy(m.quaternion).invert();
+        for (const [k, b] of m.userData.bogies.entries()) {
+          const e = E[k]; b.position.copy(e.p); b.position.y -= Math.max(-SPRING, Math.min(SPRING, e.up)); b.position.sub(m.position).applyQuaternion(Q); b.quaternion.copy(Q).multiply(e.q);
+          const G = bogieGeo(e.T?.gauge || 1.435, R.look.kind === 'tram'); if (b.geometry !== G) b.geometry = G;
+        }
       }
       if (R.needSide) { R.needSide = false; R.side = this.doorSide(R); }
       const open = R.doors > 0.12;

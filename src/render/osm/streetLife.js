@@ -600,6 +600,7 @@ export class StreetLife {
       if (o * p.side < 0 && (here || r.bridge) && !path) return;
       if (this.laneAt(X, Z, rise) > 1) c += LANE;
       if (!path && Math.abs(o) < r.hw) c += onRoad;
+      if (r.room && Math.abs(o) > r.hw + this.roomAt(p, o * p.dir > 0 ? 0 : 1) - 0.3) c += LANE; // (a railway's cutting there)
       if (c >= bc) return;
       if (!path && Math.abs(o) >= r.hw && this.osm.plateau?.roadAt(X, Z)) c += onRoad; // (a surveyed street is wider than the map's)
       if (c >= bc || this.wallIn(X, Z, y, 0.35)) return;
@@ -612,6 +613,8 @@ export class StreetLife {
     p.roadN = !path && bc >= onRoad ? (p.roadN || 0) + 1 : 0;
     return best;
   }
+  // how wide the pavement is where p walks, on the road's one side (0) or the other (1): it ends at a railway's cutting (cutEdge.js)
+  roomAt(p, c) { const R = p.r.room, a = p.v * 2 + c, b = (p.v + p.dir) * 2 + c; return R ? Math.min(R[a] ?? 99, R[b] ?? 99) : 99; }
   // lanes at (x, z)? (pavements.js; in a surveyed square the survey's own roads count: roadAt)
   laneAt(x, z, rise) { return this.osm.plateau?.inside(x, z) ? 0 : this.pavements.at(x, z, rise); }
   pickSide(p, keep) {
@@ -624,7 +627,7 @@ export class StreetLife {
     // (the inner side of an avenue's half lies in the other half's lanes: then the outer one)
     if (!Pavements.laned(r) && !r.bridge) return;
     const Q = r.pts, w = p.v + p.dir; if (w < 0 || w * 2 >= Q.length) return;
-    const ax = Q[p.v * 2], az = Q[p.v * 2 + 1], ex = Q[w * 2] - ax, ez = Q[w * 2 + 1] - az, l = Math.hypot(ex, ez) || 1, bad = () => !p.off || this.laneAt(ax + ex / 2 - (ez / l) * p.off * p.side, az + ez / 2 + (ex / l) * p.off * p.side, r.rise ? (r.rise[p.v] + r.rise[w]) / 2 : 0) > 1;
+    const ax = Q[p.v * 2], az = Q[p.v * 2 + 1], ex = Q[w * 2] - ax, ez = Q[w * 2 + 1] - az, l = Math.hypot(ex, ez) || 1, bad = () => !p.off || (r.room && p.off > r.hw + this.roomAt(p, p.side * p.dir > 0 ? 0 : 1) - 0.3) || this.laneAt(ax + ex / 2 - (ez / l) * p.off * p.side, az + ez / 2 + (ex / l) * p.off * p.side, r.rise ? (r.rise[p.v] + r.rise[w]) / 2 : 0) > 1;
     // (nor over the lanes to get there: somebody walking takes the side they can reach)
     const cut = () => { if (!keep) return false; const f = Math.min(l, 4), X = ax + (ex / l) * f - (ez / l) * p.off * p.side, Z = az + (ez / l) * f + (ex / l) * p.off * p.side; for (const t of [0.2, 0.4, 0.6, 0.8, 1]) if (this.laneAt(p.pos.x + (X - p.pos.x) * t, p.pos.z + (Z - p.pos.z) * t, r.rise ? r.rise[p.v] : 0) > 1) return true; return false; };
     if (!bad() && !cut()) return;

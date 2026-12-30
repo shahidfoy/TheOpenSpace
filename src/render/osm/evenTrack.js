@@ -2,6 +2,7 @@
 // with it. Real track runs level or on one long slope: here it is drawn tight, like a string, between the lowest and the
 // highest it may lie at each point, through all the pieces that run on into one another, and its bends are eased. No three.js in here
 // (test/evenTrack.test.js).
+const DEEPEST = -5, GIVE = 0.06; // (tracks on five levels, as under Grand Central: how steeply a line leaves the place where it must keep clear of another there. At STEEP, less than the ramps between the levels, the lower ones were drawn up in among the upper)
 const JOIN = 1.5, STEEP = 0.05, EASED = 24, MOST = 14, ON = 1.6, DEEP = 7, APART = 5.6, SOFT = 0.8; // (a branch: how near its end lies to the line, how far apart in height the map may have them, from where on they are two tubes)
 // m: ends that meet; the steepest left alone; how far a bend is drawn out; how far a steep piece may leave its place
 
@@ -101,8 +102,9 @@ export function* evenOut(tracks, room, fixed = () => false, loose = null, must =
   const soft = new Float64Array(n); // (how much of that room its bends may take back)
   const lim = [new Float64Array(n).fill(1e9), new Float64Array(n).fill(1e9)]; let any = false; // (how high at the most; how low, the other way up)
   for (const T of tracks) { const b = base.get(T); for (let i = 0; i < T.P.length; i++) { const m = must(T, i), v = find(b + i); if (!m || pin[v]) continue; any = true; lim[0][v] = Math.min(lim[0][v], m[1]); lim[1][v] = Math.min(lim[1][v], -m[0]); } }
+  const give = tracks.some((T) => T.layer <= DEEPEST) ? GIVE : STEEP;
   if (any) for (const [k, up] of [[0, 1], [1, -1]]) {
-    yield; const spread = (A) => { const todo = []; for (let v = 0; v < n; v++) if (A[v] < 1e8) todo.push(v); for (let h = 0; h < todo.length; h++) { const v = todo[h]; for (const [u, l] of way[v]) if (A[v] + STEEP * l < A[u] - 0.001) { A[u] = A[v] + STEEP * l; todo.push(u); } } return A; };
+    yield; const spread = (A) => { const todo = []; for (let v = 0; v < n; v++) if (A[v] < 1e8) todo.push(v); for (let h = 0; h < todo.length; h++) { const v = todo[h]; for (const [u, l] of way[v]) if (A[v] + give * l < A[u] - 0.001) { A[u] = A[v] + give * l; todo.push(u); } } return A; };
     const from = new Float64Array(n).fill(1e9); for (let v = 0; v < n; v++) if (pin[v] && top[v] === v) from[v] = -up * Y[v]; spread(from);
     const L = lim[k]; for (let v = 0; v < n; v++) if (L[v] < 1e8 && from[v] < 1e8) L[v] = Math.max(L[v], -from[v]); spread(L);
     for (let v = 0; v < n; v++) { if (L[v] > 1e8) continue; if (up > 0) { if (L[v] < hi[v]) { soft[v] = SOFT; hi[v] = L[v]; lo[v] = Math.min(lo[v], L[v] - (free[v] > 0 ? 3 : 0)); } } else if (-L[v] > lo[v]) { soft[v] = SOFT; lo[v] = -L[v]; hi[v] = Math.max(hi[v], lo[v]); } }

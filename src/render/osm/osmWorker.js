@@ -6,9 +6,13 @@ import earcut from 'earcut';
 import { areaAt, bridgeAreas, flatOn } from './bridgeAreas.js';
 import { trackGaps } from './trackGaps.js';
 import { cutGreen, offTracks } from './cutGreen.js';
+import { yardsOf } from './railYard.js';
+import { deckOf, inDeck } from '../../data/trackDecks.js';
 import { railways } from './railWorker.js';
 import { makeRoom } from './roadRoom.js';
-import { withRamps } from './tunnelRamps.js';
+import { mouthsRound, withRamps } from './tunnelRamps.js';
+import { cutEdge } from './cutEdge.js';
+import { onTheLevel, spotsOf } from './levelBridges.js';
 import { railGrade, gradeAt, railsRound, trackSides, tunnelOf, isRail } from './railGrade.js';
 import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
@@ -1245,7 +1249,7 @@ function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, unde
   });
   const B = L.filter((o) => o.bridge);
   // (the railways first, and on their own)
-  const RL = L.filter((o) => !o.rail || o.own).map((o) => ({ x: o.x.slice(), z: o.z.slice(), rail: o.rail, bridge: o.bridge, layer: feats[o.fi][0].layer || 0, hw: o.hw, car: o.cls !== 6, main: o.cls === 0, flat: o.flat, o }));
+  const RL = L.filter((o) => !o.rail || o.own).map((o) => ({ x: o.x.slice(), z: o.z.slice(), rail: o.rail, bridge: o.bridge, layer: feats[o.fi][0].layer || 0, hw: o.hw, car: o.cls !== 6, main: o.cls === 0, flat: o.flat, low: feats[o.fi][0].low, known: feats[o.fi][0].known, o }));
   railGrade(RL.concat(round), { over: CLEAR + SLAB, up: LAYER_UP, storey: STOREY }, (x, z) => boxes.some((q) => x > q[0] - 30 && x < q[2] + 30 && z > q[1] - 30 && z < q[3] + 30));
   for (const q of RL) if (q.rail && q.g) q.o.grade = q.g;
   const lie = (o) => o.grade?.y.some((y) => Math.abs(y) > 0.05);
@@ -2149,7 +2153,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
   // where two ways of one bridge, highway or railway meet end to end: the way the other one leaves that point, so both ribbons
   // end on the same mitre. (Each was cut square to itself: on a curve a wedge of daylight stood open in the deck and its
   // parapet, and the rails jogged)
-  const tail = new Map();
+  const tail = new Map(); let roomBy = null; // (how much pavement fits beside a street, by a railway's cutting: cutEdge.js)
   feats.forEach(([p, spec, geom], fi) => {
     if (spec[1] === 2) return;
     geom.forEach((line, li) => {
@@ -2588,6 +2592,13 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       // city streets: a vertex where the raised kerb starts dropping for the crossing, and one where it meets the road
       // (KERB_DROP), so the dropped kerb is a short ramp rather than a slope over a whole 16 m segment
       if (city) for (const J of jx) for (const d of KERB_DROP) { if (J.s > 0.1) insertAt(J.s - d - (J.cB - 5)); if (J.s < total - 0.1) insertAt(J.s + d + (J.cF - 5)); }
+      // (its pavements stop short of a railway's cutting beside it: a point wherever that changes)
+      if (walked && !bridge && EL) {
+        roomBy ??= cutEdge(feats.flatMap(([q, sp, G], a) => (sp[1] === 1 && q.brunnel !== 'bridge' ? G.flatMap((l, b) => { const f = l.length > 1 && EL.prof.get(a + ':' + b)?.f; return f ? [[l.flatMap((v) => [v.x * k, v.y * k]), f, sp[0]]] : []; }) : []))) || false;
+        if (roomBy) { const at = (d) => { let j = 1; while (j < n - 1 && run[j] < d) j++; const L = run[j] - run[j - 1] || 1, t = (d - run[j - 1]) / L, tx = (pts[j * 2] - pts[j * 2 - 2]) / L, tz = (pts[j * 2 + 1] - pts[j * 2 - 1]) / L, x = pts[j * 2 - 2] + tx * L * t, z = pts[j * 2 - 1] + tz * L * t; return [roomBy(x, z, -tz, tx, hw, sw + BACK), roomBy(x, z, tz, -tx, hw, sw + BACK)]; };
+          const more = []; for (let d = 0, was = null, on = 0; d <= total; d += 2) { const R = at(d); if (was && Math.max(Math.abs(R[0] - was[0]), Math.abs(R[1] - was[1])) > 0.4) { if (on !== d - 2) more.push(d - 2); more.push(d); was = R; on = d; } was ??= R; }
+          for (const d of more) insertAt(d); }
+      }
       const laid = city && EL ? EL.tracks(pts, run, hw + sw) : []; // (tracks across it: no fence, no kerb stone there)
       for (const q of laid) for (const d of q) if (d > 0.1 && d < total - 0.1) insertAt(d);
       if (kd === 0 && bridge && dense && cls >= 2 && cls <= 6 && total < 120) for (let d = 2; d < total - 0.5; d += 2) insertAt(d); // (its railings end where a street joins it)
@@ -2710,9 +2721,10 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       const riseAt = (i) => (rz ? rz[i] : 0), dug = kd === 1 && !!rz && rz.some((v) => v < -0.05); // (dug: a railway in its cutting)
       let pv = kd === 1 && inStreet(p) ? pavedRun(pts, run, bridge, p) : null;
       // (a light railway's own ramp up to its viaduct keeps its bed, whatever street lies under it)
-      if (pv && !bridge && rz && p.subclass === 'light_rail') { for (let i = 0; i < n; i++) if (rz[i] > 0.6) pv[i] = 0; if (!pv.some((v) => v)) pv = null; }
+      // (and its way down into a tunnel its cutting: flush in the street to the last, it stopped 7 m over the tunnel, as all along the E Line in Los Angeles)
+      if (pv && !bridge && rz && p.subclass !== 'tram') { for (let i = 0; i < n; i++) if ((rz[i] > 0.6 && p.subclass === 'light_rail') || rz[i] < -0.4) pv[i] = 0; if (!pv.some((v) => v)) pv = null; }
       lines.push({ edge: ED && Float32Array.from(ED.flatMap((v) => [v[1].hi, v[1].lo])), lanes: fast ? totalLanes : 0, lw: fast ? LW : 0, pts, cls: p.class, link: !!p.ramp, sub: kd === 1 ? p.subclass || 'rail' : undefined, svc: kd === 1 ? p.service || '' : undefined, layer: +p.layer || 0, oneway, bridge, hw, v0: pos.length / 3, sw: walked ? sw : 0, j0, j1, total, jx: jx.flatMap((J) => [J.s, J.cB, J.cF]),
-        paved: pv, poles: kd === 1 && !bridge && !p.service && inStreet(p) && (pv || p.subclass === 'tram') ? wirePoles(pts, run) : null, rise: up > 0.02 || dug ? Float32Array.from(rz) : null, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, mid, shut: line.shut, anch: pf?.anch, own: kd === 1 && isRail(p) });
+        paved: pv, poles: kd === 1 && !bridge && !p.service && inStreet(p) && (pv || p.subclass === 'tram') ? wirePoles(pts, run) : null, rise: up > 0.02 || dug ? Float32Array.from(rz) : p.low ? new Float32Array(n) : null, low: p.low, ends: bridge && rz ? EL.ends.get(fi + ':' + li) : undefined, comp, mid, shut: line.shut, anch: pf?.anch, own: kd === 1 && isRail(p) });
       const LI = lines.length - 1;
       if (pf) lineOf.set(fi + ':' + li, LI);
       if (H) hwLine.set(H, LI);
@@ -3071,7 +3083,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
         return 0.06 + (rdrop - KERB - 0.06) * k2; // the old 6 cm below the road (the road wins) up to KERB above it
       };
       if (walked) {
-        const lp = lift(2), lm = lift(3);
+        const lp = lift(2), lm = lift(3), v0 = pos.length / 3;
         const paveP = ribbon(hw + sw, hw, 3, walk, [sw, 0], lp), paveM = ribbon(-hw, -hw - sw, 3, walk, [0, sw], lm);
         if (!bridge && !(up > 0.15)) { kerbKit(1, roadS, paveP); kerbKit(-1, roadS, paveM); }
         // the kerb faces: road level up to the pavement along the inner edge, and the outer edge down to the ground
@@ -3083,6 +3095,14 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
           // the back of the pavement slopes down into the ground over BACK metres (the paved ground behind it carries
           // on from there), instead of standing as a slab on the ground with a wall face at its edge
           face(hw + sw, lp, SKIRT_DEEP, walk, sw, 3, BACK); face(-hw - sw, lm, SKIRT_DEEP, walk, sw, 3, BACK);
+        }
+        if (roomBy && !bridge) { // (no farther out than the cutting's wall)
+          const at = new Map(run.map((d, i) => [d, i])), room = new Float32Array(n * 2); let any = false;
+          for (let i = 0; i < n; i++) { const l = Math.hypot(nrmAt[i * 2], nrmAt[i * 2 + 1]) || 1; for (const c of [0, 1]) { const sd = (c ? -1 : 1) / l; room[i * 2 + c] = roomBy(pts[i * 2], pts[i * 2 + 1], nrmAt[i * 2] * sd, nrmAt[i * 2 + 1] * sd, hw, sw + BACK); any ||= room[i * 2 + c] < sw + BACK; } }
+          if (any) { lines[LI].room = room;
+            for (let v = v0; v < pos.length / 3; v++) { const i = at.get(uv.a[v * 2 + 1]); if (i === undefined) continue;
+              const nx = nrmAt[i * 2], nz = nrmAt[i * 2 + 1], w = ((pos.a[v * 3] - pts[i * 2]) * nx + (pos.a[v * 3 + 2] - pts[i * 2 + 1]) * nz) / (nx * nx + nz * nz || 1), m = room[i * 2 + (w > 0 ? 0 : 1)]; if (Math.abs(w) <= hw + m + 0.001) continue;
+              const o = Math.sign(w) * (hw + m), x = pts[i * 2] + nx * o, z = pts[i * 2 + 1] + nz * o; pos.a[v * 3] = x; pos.a[v * 3 + 2] = z; geo.a[v * 2] = x / S; geo.a[v * 2 + 1] = z / S; uv.a[v * 2] = m; } }
         }
       } else if (!bridge && !(up > 0.15)) {
         // a road, path or track with no pavement: its edges go down into the ground (a kerb of concrete for a road),
@@ -3134,7 +3154,8 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
         let J = nodes.get(kk);
         if (!J) nodes.set(kk, (J = { x: line[i].x * k, z: line[i].y * k, hw: 0, sw: 0, cls, lanes: totalLanes, flags, bridge: false }));
         if (hw > J.hw) { J.hw = hw; J.cls = cls; J.lanes = totalLanes; J.flags = flags; }
-        if (walked && !cutAt.has(kk)) J.sw = Math.max(J.sw, hw + sw); // (a pavement round its corners lay right across the way down)
+        const tight = lines[LI].room; let fit = sw; if (tight) for (let j = 0; j < n; j++) if (Math.hypot(pts[j * 2] - line[i].x * k, pts[j * 2 + 1] - line[i].y * k) < 16) fit = Math.min(fit, tight[j * 2], tight[j * 2 + 1]);
+        if (walked && !cutAt.has(kk) && fit > 0.5) J.sw = Math.max(J.sw, hw + fit); // (a pavement round its corners lay right across the way down)
         J.bridge ||= (EL?.nodeH.get('0:' + kk) || 0) > 0.05; // up on a deck: no fill on the street
       }
       // street props along the line: lamps (or utility poles carrying wires, in Asia and the Americas), trees
@@ -3634,7 +3655,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines, doorsAt) {
     const P = L.pts, reach = L.hw + L.sw + 0.1;
     for (let k = 0, along = 0; k + 3 < P.length; k += 2) {
       const ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, sl = Math.hypot(ex, ez);
-      const sg = { L, ax, az, ex, ez, sl, a0: along };
+      const sg = { L, ax, az, ex, ez, sl, a0: along, i: k / 2 };
       along += sl;
       for (let gx = Math.floor((Math.min(ax, ax + ex) - reach) / CS); gx <= Math.floor((Math.max(ax, ax + ex) + reach) / CS); gx++)
         for (let gz = Math.floor((Math.min(az, az + ez) - reach) / CS); gz <= Math.floor((Math.max(az, az + ez) + reach) / CS); gz++) {
@@ -3654,6 +3675,7 @@ function shopfronts(signs, region, bgrid, outlines, items, S, lines, doorsAt) {
       const l2 = g.ex * g.ex + g.ez * g.ez || 1, t = Math.max(0, Math.min(1, ((x - g.ax) * g.ex + (z - g.az) * g.ez) / l2));
       const d = Math.hypot(x - g.ax - g.ex * t, z - g.az - g.ez * t);
       const foot = L.cls === 'path' || L.cls === 'track';
+      if (L.room && d > L.hw) { const i = g.i, c = (x - g.ax) * -g.ez + (z - g.az) * g.ex > 0 ? 0 : 1; if (d > L.hw + Math.min(L.room[i * 2 + c], L.room[i * 2 + 2 + c]) - 0.3) { if (d < L.hw + L.sw + 0.1) road = true; continue; } } // (its pavement ends at a railway's cutting)
       if (d < L.hw) { best = Math.max(best, foot ? ROAD_SKIRT - 0.035 : ROAD_SKIRT); if (!foot && L.cls !== 'rail' && L.cls !== 'transit') road = true; }
       else if (L.sw && d < L.hw + L.sw) { // the raised pavement, down at the dropped kerb by a junction
         const r = g.a0 + g.sl * t, J = L.jx || [];
@@ -4101,7 +4123,7 @@ self.onmessage = async (e) => {
     // shops and the like, with their real names (ground floor only)
     const pois = [], worship = [];
     const P = vt.layers.poi, k = S / EXT;
-    if (vt.layers.transportation) vt.layers.transportation = withRamps(vt.layers.transportation, k, surveyedBy(x, y, N, S));
+    if (vt.layers.transportation) vt.layers.transportation = onTheLevel(withRamps(vt.layers.transportation, k, surveyedBy(x, y, N, S)), k, spotsOf(x, y, N, S));
     if (P) for (let i = 0; i < P.length; i++) {
       const f = P.feature(i), p = f.properties;
       // (a synagogue, a temple or a shrine isn't a church; one whose faith isn't mapped is taken for one, but not in Asia)
@@ -4158,7 +4180,8 @@ self.onmessage = async (e) => {
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;
     const water = waterMask(vt.layers.water, S);
-    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), await railsRound(vt.layers.transportation, k, EXT, (p) => (ROAD[p.class] && ROAD[p.class][1] < 2 ? ROAD[p.class][0] : null), async (dx, dy) => { const n = await fetch((await template()).replace('{z}', z).replace('{x}', (x + dx + N) % N).replace('{y}', y + dy)); return n.ok ? withRamps(new VectorTile(new Pbf(new Uint8Array(await n.arrayBuffer()))).layers.transportation, k, surveyedBy((x + dx + N) % N, y + dy, N, S)) : null; }), cut, vt.layers.transportation_name, shell, lanesOfTile(x, y)) : null;
+    const round = new Map(), nextDoor = async (dx, dy) => { const n = await fetch((await template()).replace('{z}', z).replace('{x}', (x + dx + N) % N).replace('{y}', y + dy)); return n.ok ? onTheLevel(withRamps(new VectorTile(new Pbf(new Uint8Array(await n.arrayBuffer()))).layers.transportation, k, surveyedBy((x + dx + N) % N, y + dy, N, S)), k, spotsOf((x + dx + N) % N, y + dy, N, S)) : null; }, nextTo = (dx, dy) => { const q = dx + ',' + dy; if (!round.has(q)) round.set(q, nextDoor(dx, dy)); return round.get(q); }; // (the tiles round it, each read once)
+    const rd = vt.layers.transportation ? roads(vt.layers.transportation, S, region, dense, B?.grid || new Grid(48), B?.outlines || [], water, hung, squares, skip.filter((q) => q[4] === 'box'), await railsRound(vt.layers.transportation, k, EXT, (p) => (ROAD[p.class] && ROAD[p.class][1] < 2 ? ROAD[p.class][0] : null), nextTo), cut, vt.layers.transportation_name, shell, lanesOfTile(x, y)) : null;
     if (rd) rd.areas = rd.lines.areas.map((q) => q[0]);
     if (rd && B) { rd.cuts = roadCuts(rd.lines, B.grid, B.outlines, S); rd.edge = rd.cuts.edge; rd.meets = !!rd.cuts.meets; }
     const land = cut && landOf(cut, EXT / S);
@@ -4176,7 +4199,8 @@ self.onmessage = async (e) => {
       const P = []; for (let i = 0; i < w.run.length; i++) if ((e ? w.total - w.run[i] : w.run[i]) < R + 5) P.push(w.pts[i * 2], w.pts[i * 2 + 1]);
       return [{ cls: w.cls, pts: P, hw: Math.max(...w.hi, ...w.lo) + 1.2 }];
     }))], S);
-    if (rd) offTracks(rd.lines, rd.items);
+    if (rd) { offTracks(rd.lines, rd.items); rd.yards = yardsOf(vt, k); }
+    { const D = rd && z === 14 && deckOf(x, y); if (D) { const I = rd.items; let w = 0; for (let i = 0; i + 5 < I.length; i += 6) if (!inDeck(D.ring, I[i + 1], I[i + 2], 0.8)) for (let e = 0; e < 6; e++) I[w++] = I[i + e]; I.length = w; } } // (a deck over the tracks has plants of its own: trackDeck.js)
     if (rd) cutGreen(vt, k, S, rd.lines, rd.items, (x, z) => { for (const i of B?.grid.near(x, z) || []) { const o = B.outlines[i]; if (x > o.x0 - 1 && x < o.x1 + 1 && z > o.z0 - 1 && z < o.z1 + 1) return true; } return false; });
     if (rd && cut) { // (in a highway's cut grows only what was planted there)
       const own = plantsOf(cut, S), keep = [];
@@ -4192,7 +4216,7 @@ self.onmessage = async (e) => {
     if (water) transfer.push(water.buffer);
     for (const o of [b, rd, rd?.kit]) if (o) for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) transfer.push(v.buffer);
     // the railway underground, its walkways and the stations (railWorker.js)
-    const rail = railways(vt, S, S / EXT, region);
+    const rail = railways(vt, S, S / EXT, region, vt.layers.transportation && (await mouthsRound(vt.layers.transportation, k, EXT, nextTo)));
     self.postMessage({ id, b, rd, region, dense, urban, built, cover, water, shore, rail, open: open.map((o) => o.at), gates: B?.gates || [] }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err) });

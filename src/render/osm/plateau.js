@@ -10,7 +10,7 @@ import { arcadeFronts, arcadeSolids, clearFronts, inFront } from '../arcade/fron
 import { ShibuyaStation } from './shibuyaStation.js';
 import { GinzaStation } from './ginzaStation.js';
 import * as STREET_GREEN from '../../data/shibuyaGreen.js';
-import { onJr } from '../../data/shibuyaRail.js';
+import { onJr, inGinzaCut } from '../../data/shibuyaRail.js';
 import { TUBES } from '../../data/shibuyaTubes.js';
 import { boreOut } from './boreOut.js';
 import { hall } from './hallCut.js';
@@ -486,7 +486,9 @@ export class Plateau {
     return null;
   }
   // is (lat, lon) over an expressway's open cut? (nothing of the map stands or lies there)
-  openCut(lat, lon) { const e = this.expressNear(lat, lon); return !!e && e.E.openPast(e.x, e.s, 0.4) || this.layer.cuts.bare(lat, lon); }
+  // (nor in the Ginza line's, where the survey's cover has gaps: one of the map's trees stood between its rails)
+  openCut(lat, lon) { const e = this.expressNear(lat, lon); return !!e && e.E.openPast(e.x, e.s, 0.4) || this.layer.cuts.bare(lat, lon) || this.inGinza(lat, lon); }
+  inGinza(lat, lon) { const Z = this.zones.find((q) => q.Z.id === 'shibuya' && q.B); return !!Z && inGinzaCut(...this.local(Z, lat, lon), 1); }
   // every height the survey has something to stand or drive on at (lat, lon), in the scene: the ground, decks, the
   // expressway; null outside a zone
   // (way: for an expressway's own line; the streets under one never take its deck)
@@ -968,7 +970,7 @@ export class Plateau {
       const bloom = (this.layer.U?.uSeason?.value.y || 0) > 0.05;
       return r < 0.42 ? 'zelkova' : r < 0.72 ? 'ginkgo' : r < 0.9 ? (bloom ? 'cherry_bloom' : 'cherry_leaf') : 'maple_jp';
     };
-    for (let i = 0; i < T.length / 5; i++) { const sp = pick(i, T[i * 5 + 3]); if (K[sp]) (by.get(sp) || by.set(sp, []).get(sp)).push(i); }
+    for (let i = 0; i < T.length / 5; i++) { if (z.Z.id === 'shibuya' && inGinzaCut(T[i * 5], T[i * 5 + 2], 1)) continue; const sp = pick(i, T[i * 5 + 3]); if (K[sp]) (by.get(sp) || by.set(sp, []).get(sp)).push(i); }
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), Sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), Cc = new THREE.Color();
     for (const [sp, list] of by) {
       const pair = ['geo', 'far'].map((lod) => {
@@ -1070,6 +1072,7 @@ export class Plateau {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       // (not in the expressway's cut: a cell half on its floor and half on the street hung over the lanes as a ragged sheet)
       if (z.express?.inCut(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 1.3)) continue;
+      if (z.Z.id === 'shibuya' && inGinzaCut(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, cell * 0.6)) continue; // (nor in the Ginza line's: ginzaStation.js)
       // (inside a building; its edge cells are drawn, to its walls. Round the railway all of them: the buildings there are
       // opened under the tracks, or stand over the forecourts, and the ground under them was left a dark hole)
       if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1 && !(z.Z.id === 'shibuya' && onJr(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 45))) continue;
@@ -1118,7 +1121,7 @@ export class Plateau {
       pos[k] = -half + i * K * cell; pos[k + 1] = min + lo / 100 - 0.25; pos[k + 2] = -half + j * K * cell;
     }
     // (none across the expressway's cut, whose mouth it closed like a wall)
-    const cutAt = (k) => z.express?.inCut(pos[k * 3], pos[k * 3 + 2], 2.5);
+    const cutAt = (k) => z.express?.inCut(pos[k * 3], pos[k * 3 + 2], 2.5) || (z.Z.id === 'shibuya' && inGinzaCut(pos[k * 3], pos[k * 3 + 2], cell));
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const a = j * (m + 1) + i, b = a + 1, c = a + m + 2, d = a + m + 1; if (cutAt(a) || cutAt(b) || cutAt(c) || cutAt(d)) continue; idx.push(a, d, c, a, c, b); }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));

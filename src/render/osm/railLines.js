@@ -1,16 +1,26 @@
 // Which real line a piece of track belongs to, in Japan: public/rail/jp-lines.json (scripts/build-jp-rail.mjs, from
 // OpenStreetMap's route relations): each line's name, official colour, operator and train formation, and each
 // station with the lines that stop there. A track takes the line most of the stations along it share.
+// Where lines run side by side, its stations can't tell: there the real tracks say whose it is (public/rail/jp-tracks.json).
 // Outside Japan (or before the file arrives) there's no answer and trains wear a plain livery.
 
-let data = null, grid = null, shinGrid = null, loading = null, canon = null;
+let data = null, grid = null, shinGrid = null, loading = null, canon = null, trackGrid = null;
 const CELL = 0.01; // degrees per grid cell (~1 km)
 
 export function loadLines() {
   if (loading) return loading;
-  loading = fetch(`${import.meta.env.BASE_URL}rail/jp-lines.json`).then((r) => (r.ok ? r.json() : null)).then((j) => {
+  const get = (f) => fetch(`${import.meta.env.BASE_URL}rail/${f}.json`).then((r) => (r.ok ? r.json() : null));
+  loading = Promise.all([get('jp-lines'), get('jp-tracks').catch(() => null)]).then(([j, T]) => useLines(j, T)).catch(() => {});
+  return loading;
+}
+export function useLines(j, T) { // (the two files, read)
     if (!j) return;
     data = j;
+    trackGrid = new Map();
+    for (const [own, ...d] of T?.t || []) for (let i = 2, la = d[0], lo = d[1]; i + 1 < d.length; i += 2) {
+      const a = la, b = lo; la += d[i]; lo += d[i + 1]; const n = Math.ceil(Math.max(Math.abs(la - a), Math.abs(lo - b)) / TC) + 1, q = [a, b, la, lo, own], had = new Set();
+      for (let k = 0; k <= n; k++) { const c = `${Math.floor((a + ((la - a) * k) / n) / TC)},${Math.floor((b + ((lo - b) * k) / n) / TC)}`; if (had.has(c)) continue; had.add(c); const l = trackGrid.get(c); if (l) l.push(q); else trackGrid.set(c, [q]); }
+    }
     // (a line mapped as two routes, one each way, as the Hanzōmon Line is: one line, its votes not split in two)
     const first = new Map();
     canon = j.lines.map((L, i) => { const k = `${L.e || L.n}|${L.k}`; if (!first.has(k)) first.set(k, i); return first.get(k); });
@@ -30,8 +40,23 @@ export function loadLines() {
       if (!grid.has(k)) grid.set(k, []);
       grid.get(k).push(s);
     }
-  }).catch(() => {});
-  return loading;
+}
+
+// the lines of the real track that lies where these points of a track do: line → how many of the points are on its track; null: none
+// of them known. (TOL: two tracks side by side are 3.6 m and more apart, so the nearest is the one)
+const TC = 100, TOL = 3.2; // 1e-5 degrees to a cell; m
+export function onTracks(points) {
+  if (!trackGrid?.size) return null;
+  const sum = new Map(); let known = 0;
+  for (const [lat, lon] of points) {
+    const la = lat * 1e5, lo = lon * 1e5, cl = Math.cos((lat * Math.PI) / 180), ci = Math.floor(la / TC), cj = Math.floor(lo / TC); let bd = TOL / 1.11195, own = null;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const s of trackGrid.get(`${ci + a},${cj + b}`) || []) {
+      const ex = (s[3] - s[1]) * cl, ez = s[2] - s[0], x = (lo - s[1]) * cl, z = la - s[0], u = Math.max(0, Math.min(1, (x * ex + z * ez) / (ex * ex + ez * ez || 1))), d = Math.hypot(x - ex * u, z - ez * u);
+      if (d < bd) { bd = d; own = s[4]; }
+    }
+    if (own) { known++; for (const l of own) sum.set(l, (sum.get(l) || 0) + 1); }
+  }
+  return known >= Math.max(1, points.length * 0.5) ? sum : null;
 }
 
 // stations within r metres of (lat, lon): [[lat, lon, lines, name, d], …]
@@ -47,7 +72,7 @@ function stationsNear(lat, lon, r) {
 }
 
 // is (lat, lon) on the Shinkansen's track (within 18 m of it)?
-function onShinkansen(lat, lon) {
+export function onShinkansen(lat, lon) {
   if (!shinGrid?.size) return null; // (not known: no track data)
   const cl = Math.cos((lat * Math.PI) / 180), ci = Math.floor(lat / CELL), cj = Math.floor(lon / CELL);
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const s of shinGrid.get(`${ci + a},${cj + b}`) || []) {
@@ -74,6 +99,14 @@ function votesFor(points, sub) {
     const L = data.lines[li];
     if (!ok.includes(L.k)) continue;
     votes.set(li, (votes.get(li) || 0) + 1 / (1 + s[4] / 60));
+  }
+  // (whose track it is, where that is known, before all else; its stations only choose among the lines that share it)
+  const T = onTracks(points), real = T && [...T].filter(([l]) => ok.includes(data.lines[l].k));
+  if (real?.length) {
+    // (several run on it: the one with a colour of its own that stops the most round here, the everyday train, before an express)
+    const top = Math.max(...real.map(([, n]) => n)), [la, lo] = points[(points.length / 2) | 0], stops = new Map();
+    if (real.length > 1) for (const s of stationsNear(la, lo, 4000)) for (const l of new Set(s[2].map((v) => canon[v]))) stops.set(l, (stops.get(l) || 0) + 1);
+    return { votes: new Map(real.filter(([, n]) => n > top * 0.6).map(([l]) => [l, 1000 + (data.lines[l].c ? 500 : 0) + (stops.get(l) || 0) + Math.min(0.9, (votes.get(l) || 0) / 100)])), ok, real: true };
   }
   return { votes, ok };
 }
@@ -149,7 +182,7 @@ function sure(V) {
 // stations' line: they outvote what it runs on to.)
 export function lineOfTrackAlong(t, P, sub, chain) {
   const V = votesFor(trackPoints(t, P), sub);
-  if (!V || (V.ok.length === 1 && V.ok[0] === 'shinkansen')) return lineOfTrack(t, P, sub);
+  if (!V || V.real || (V.ok.length === 1 && V.ok[0] === 'shinkansen')) return lineOfTrack(t, P, sub);
   const sum = new Map(V.votes);
   for (const dir of [1, -1]) chain(dir).forEach(([nt, NP, nsub], i) => {
     const N = votesFor(trackPoints(nt, NP), nsub), S = N && sure(N);

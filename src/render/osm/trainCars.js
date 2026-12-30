@@ -50,6 +50,26 @@ function halfAt(look, y, y0) {
   return y <= t ? W - low : (W - R * 1.25) + R * 1.25 * Math.sqrt(Math.max(0, 1 - ((y - t) / R) ** 2));
 }
 
+// A BOGIE: two axles in a frame, as wide as the rails it is on are apart. Its own middle, the rails' top at y 0: the wheels'
+// treads stand on the rails, their flanges hang inside them. Every car stands on two (trains.js puts each one's axles on the
+// track; they were part of the car, stiff, all of one width: off the rails on every bend, hump and narrow line)
+export const AXLES = 1.05, pivotOf = (look) => look.len / 2 - Math.min(3.6, look.len * 0.18); // m: an axle from its middle; a bogie from its car's
+export function bogieGeo(gauge, tram = false) {
+  const key = `bogie ${gauge} ${tram}`; if (cache.has(key)) return cache.get(key);
+  const parts = [], g = gauge / 2, r = tram ? 0.33 : 0.42, f = g + 0.24, h = r + 0.13;
+  for (const e of [-1, 1]) {
+    box(parts, 0.14, 0.24, AXLES * 2 + 0.55, e * f, h, 0, '#1d1f22');
+    for (const o of [-AXLES, AXLES]) {
+      wheel(parts, r, 0.11, e * (g + 0.02), r, o, '#6a6d72'); wheel(parts, r + 0.03, 0.025, e * (g - 0.05), r, o, '#53565b'); wheel(parts, r * 0.45, 0.13, e * (g + 0.025), r, o, '#2b2d31');
+      box(parts, 0.2, 0.22, 0.26, e * f, r, o, '#26282c');
+    }
+  }
+  for (const o of [-AXLES, AXLES]) wheel(parts, 0.08, gauge, 0, r, o, '#3a3c40');
+  box(parts, f * 2, 0.2, 0.6, 0, h + 0.03, 0, '#1d1f22');
+  const G = mergeGeometries(parts); G.computeBoundingSphere(); cache.set(key, G);
+  return G;
+}
+
 // look: { len, w, h, body, lower, band, top, door, front, roof, kind, shape, doors, double, nose, cab: -1|0|1, panto }
 export function carGeo(look) {
   const key = JSON.stringify(look); if (cache.has(key)) return cache.get(key);
@@ -147,10 +167,7 @@ export function carGeo(look) {
   // ---- under the floor, and on the roof
   if (mono) box(parts, 0.95, 0.3, L - 1.5, 0, -1.3, 0, '#9a9ca0');
   else {
-    for (const s of [-1, 1]) { // bogies: frames, wheels, axles
-      const bz = s * (L / 2 - Math.min(3.6, L * 0.18));
-      for (const e of [-1, 1]) { box(parts, 0.16, 0.26, 2.7, e * 0.98, 0.58, bz, '#1d1f22'); for (const o of [-1.05, 1.05]) wheel(parts, 0.42, 0.12, e * 0.76, 0.43, bz + o, '#53565b'); }
-      box(parts, 1.9, 0.22, 0.6, 0, 0.62, bz, '#1d1f22');
+    for (const s of [-1, 1]) { // (its bogies are things of their own, on the rails: bogieGeo)
       if (!cab || s !== cab) box(parts, 1.35, Math.min(2.2, H - 1.5), 0.24, 0, 1.05 + Math.min(2.2, H - 1.5) / 2, s * (L / 2 - 0.1), '#26282c'); // the gangway's bellows
     }
     if (!fast) for (const [z, w, k] of [[-L * 0.14, 2.2, '#33363b'], [0.4, 1.5, '#3d4046'], [L * 0.13, 1.9, '#303338']]) for (const e of [-1, 1]) box(parts, 0.7, 0.46, w, e * (W / 2 - 0.55), 0.68, z, k);

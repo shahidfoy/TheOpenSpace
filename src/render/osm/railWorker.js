@@ -19,7 +19,7 @@ function flat(line, k, S) {
 }
 const num = (v) => (v == null || v === '' ? null : Number(v));
 
-export function railways(vt, S, k, region) {
+export function railways(vt, S, k, region, ahead) { // (ahead: tunnelRamps.js mouthsRound)
   // (a station's name as its own country writes it: the Japanese one only in Japan. New York's boards read ハーレム)
   const { lat = 0, lon = 0 } = region || {}, japan = lat > 24 && lat < 46 && lon > 122.5 && lon < 146 && !(lat > 33.9 && lat < 39 && lon < 129.6);
   const T = vt.layers.transportation;
@@ -30,9 +30,9 @@ export function railways(vt, S, k, region) {
     const isRail = (p.class === 'rail' || p.class === 'transit') && RAIL_SUB.has(p.subclass || 'rail');
     // railway tunnels (surface and elevated track is roads()' business)
     if (isRail && p.brunnel === 'tunnel') {
-      for (const line of feat.loadGeometry()) {
+      for (const [li, line] of feat.loadGeometry().entries()) {
         const pts = flat(line, k, S);
-        if (pts && pts.length >= 4) tunnels.push({ pts, sub: p.subclass || 'rail', layer: num(p.layer) ?? -1, svc: p.service || '' });
+        if (pts && pts.length >= 4) tunnels.push({ on: ahead?.get(f + ':' + li), pts, sub: p.subclass || 'rail', layer: num(p.layer) ?? -1, svc: p.service || '' });
       }
       continue;
     }
