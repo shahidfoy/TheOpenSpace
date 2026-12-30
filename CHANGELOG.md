@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Navigation on the bridge finds places as you type: about 300 cities, sights and wild places, by name, country or coordinates, with filters, favourites and where you have been lately.
+- A proving ground in the training sim for whatever you own: a timed circuit, a skid pad, a slalom, jumps, and a lagoon for boats. It shows your speed, 0 to 100, braking distance and best lap. Go from the hangar's garage or the navigation table.
+- The hangar shows the vehicles you own. Paint them, choose which to take down with you, and get on to see how you look riding. The flight suit has skins too.
+- A koi pond in the Garden: deep, glowing water under a small waterfall that comes down over mossed rock, with lotuses, paper lanterns adrift, mist and fireflies, and spirit koi among the others. Throw food and the fish come for it. The water moves when you wade in, and you can hear the birds, the waterfall and your own steps in the water.
+- Cats about the ship, and a fox in the Garden. Stroke them and they may follow you.
+- The Lab has a chemistry bench with test tubes, flasks and burners, and 15 mixtures to find. A periodic table and a chart of the elements' light hang on its walls.
+- A mirror on the wall by the wardrobe in your quarters that shows you as you are dressed.
+
+### Changed
+
+- The bridge, the Collection and the Lab are built anew, with ribbed arches, armour plate and gold inlay. Each planet in the Collection has an exhibit of its own.
+- Floors and walls all over Eden have finer surfaces, and reflect the room they are in.
+
+### Fixed
+
+- Dropping in on Singapore from the bridge takes you to the real Singapore. The training sim's Marina Bay is listed with the sims.
+- The blank wall inside the door of your quarters is gone.
+
 ## [0.61.0] - 2026-12-30
 
 ### Added

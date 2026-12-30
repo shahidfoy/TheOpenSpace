@@ -6,10 +6,34 @@ import { label } from '../worlds/area.js';
 import { sofa, bed, table, lamp, itemModel } from './props.js';
 import { eden, THEMES, DISPLAY_SLOTS } from '../../sim/eden.js';
 import { COLLECTIBLE } from '../../data/collectibles.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { Batch, archShape, decorMats, extrude, line, archLine } from './decor.js';
+import { lean } from '../lean.js';
 
 // EDEN'S QUARTERS: your rooms. A lounge with a sofa facing a wall of glass onto deep space, the bedroom, the
 // dressing area (the wardrobe pedestal: change character), storage, a shelf showing three pieces from the
 // Collection that you pick, and accent lighting in a colour you choose.
+
+// THE MIRROR by the wardrobe: tall, arched, hung on the wall between the rail and the lockers. A real one: the room is drawn again from
+// behind the glass, so only while you're near enough to look, and on phones smaller and every other frame
+function mirror(A, view, ctx, x, z) {
+  const D = decorMats(), B = new Batch(), M = B.at(x, 0, z, 0), w = 2.3, h = 3.1;
+  const frame = archShape(w + 0.34, h + 0.26); frame.holes.push(new THREE.Path(archShape(w - 0.04, h - 0.04).getPoints(16).map((p) => new THREE.Vector2(p.x, p.y + 0.09))));
+  M.add(D.ivory, extrude(frame, 0.16, 0.03), 0, 0.14, 0).add(D.gold, line(archLine(w, h, 0.09), 0.022), 0, 0.23, 0).add(D.dark, extrude(archShape(w + 0.2, h + 0.16), 0.05, 0.01), 0, 0.16, -0.09);
+  for (const s of [-1, 1]) M.add(D.warm, new THREE.CylinderGeometry(0.022, 0.022, 1.7, 8), s * (w / 2 + 0.28), 1.35, 0.03).add(D.gold, new THREE.SphereGeometry(0.045, 12, 8), s * (w / 2 + 0.28), 2.24, 0.03).add(D.gold, new THREE.SphereGeometry(0.045, 12, 8), s * (w / 2 + 0.28), 0.46, 0.03);
+  B.flush(A.scene);
+  const k = lean() ? 0.5 : 1, g = new THREE.ShapeGeometry(archShape(w, h), 16), uv = g.attributes.uv, p = g.attributes.position;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h);
+  const m = new Reflector(g, { textureWidth: 768 * k, textureHeight: 1024 * k, color: 0xc4ccd2, clipBias: 0.002, multisample: lean() ? 0 : 4 });
+  m.position.set(x, 0.23, z + 0.02); m.name = 'mirror'; A.scene.add(m);
+  const draw = m.onBeforeRender; let n = 0, busy = false;
+  m.onBeforeRender = (r, sc, cam) => {
+    const q = view.ctrl?.pos; if (busy || cam !== view.camera || !q || q.z < z || Math.hypot(q.x - x, q.z - z) > 9 || (lean() && ++n % 2 && n > 2)) return;
+    const hid = view.char?.root, was = hid?.visible; busy = true; if (hid) hid.visible = true; // (you are in the mirror even when the camera is in your eyes)
+    try { draw.call(m, r, sc, cam); } finally { busy = false; if (hid) hid.visible = was; }
+  };
+  A.collider(x - 1.45, 0, z - 0.3, 2.9, 3.3, 0.5);
+}
 
 export function buildQuarters(A, view, ctx) {
   const K = mats(), S = A.scene, r = ROOM.quarters, H = r.h;
@@ -23,7 +47,7 @@ export function buildQuarters(A, view, ctx) {
     accent,
   });
   doorFrame(A, -36, r.z0 - 0.25, 6, 4, 'x', 0xff9edb);
-  const ql = label("EDEN'S QUARTERS", 'home', '#ff9edb'); ql.position.set(-36, 4.8, r.z0 + 0.6); ql.scale.set(3.6, 0.9, 1); S.add(ql);
+  const ql = label("EDEN'S QUARTERS", 'home', '#ff9edb'); ql.position.set(-36, 4.8, r.z0 + 1.7); ql.scale.set(3.6, 0.9, 1); S.add(ql);
 
   put(S, loopTube(roundRectPts(r.x0 + 0.36, r.z0 + 0.36, r.x1 - 0.36, r.z1 - 0.36, SH.rc - 0.36, 160), 0.05, 0.025), accent, 0, 0, 0, { shadow: false });
   // a floating ceiling cove over the lounge, its rim lit
@@ -55,16 +79,15 @@ export function buildQuarters(A, view, ctx) {
 
   // ---- dressing area: the wardrobe pedestal, a mirror, rails of clothes
   const PX = -36, PZ = 29;
-  const mirror = new THREE.MeshStandardMaterial({ color: 0xdfe8f0, metalness: 1, roughness: 0.04 });
-  A.box(-40.5, 0.3, r.z0 + 0.05, 3.4, 3.4, 0.1, mirror, { collide: false });
+  mirror(A, view, ctx, -28.62, r.z0 + 0.2);
   const ped = put(S, new THREE.CylinderGeometry(1.1, 1.3, 0.3, 32), K.trim, PX, 0.15, PZ);
   const ring = put(S, new THREE.TorusGeometry(1.15, 0.04, 8, 48), K.pink, PX, 0.32, PZ, { rx: Math.PI / 2, shadow: false });
   A.collider(PX - 1.3, 0, PZ - 1.3, 2.6, 0.3, 2.6);
   view.pedestal = new THREE.Vector3(PX, 0.3, PZ); view.wardrobeRing = ring;
   A.interact.push({ pos: new THREE.Vector3(PX, 0, PZ), r: 2.2, text: 'Wardrobe · change character', act: 'wardrobe' });
-  const wl = label('WARDROBE', 'choose your character', '#ff9edb'); wl.position.set(PX, 3.4, PZ); wl.scale.set(2.8, 0.7, 1); S.add(wl);
+  const wl = label('WARDROBE', 'choose your character', '#ff9edb'); wl.position.set(-28.62, 4.05, r.z0 + 0.5); wl.scale.set(2.6, 0.65, 1); S.add(wl);
   const cols = [0x2a1d3a, 0xd7d9de, 0x14161b, 0x7a1830, 0x24344f, 0xe0b0c8];
-  for (const [x0, k0] of [[-32.2, 0], [-30, 2]]) {
+  for (const [x0, k0] of [[-32.2, 0], [-41.8, 2]]) {
     A.box(x0, 2.4, r.z0 + 0.3, 2, 0.06, 0.06, K.chrome, { collide: false });
     for (let k = 0; k < 5; k++) put(S, new THREE.BoxGeometry(0.32, 1.3, 0.42), new THREE.MeshStandardMaterial({ color: cols[(k + k0) % 6], roughness: 0.85 }), x0 + 0.2 + k * 0.38, 1.7, r.z0 + 0.4);
   }
@@ -92,7 +115,7 @@ export function buildQuarters(A, view, ctx) {
   void themeLight;
   A.interact.push({ pos: new THREE.Vector3(-31.8, 0, r.z0 + 1.4), r: 1.3, text: () => `Room lighting · ${THEMES[eden.s.theme].name}`, act: 'theme' });
 
-  const warm = new THREE.PointLight(0xffd4a8, 16, 22, 1.6); warm.position.set(-36, 5, 36); S.add(warm);
+  const warm = new THREE.PointLight(0xffd4a8, 16, 22, 1.6); warm.position.set(-36, 5, 36); warm.userData.room = 'quarters'; S.add(warm);
   const sync = (w) => {
     if (w === 'theme' || w === undefined) accent.emissive.set(THEMES[eden.s.theme].color);
     if (w === 'display') syncShelf();

@@ -150,7 +150,7 @@ export function createInput(app) {
     out.move.x = clamp(joy.x + k('KeyD') - k('KeyA'));
     out.move.y = clamp(joy.y + k('KeyW') - k('KeyS'));
     // driving: the arrows drive too, and the stick is a wheel and an accelerator in one
-    const car = app.mode === 'earth' && !!app.earthView?.drive?.active;
+    const car = (app.mode === 'earth' && !!app.earthView?.drive?.active) || (app.mode === 'ship' && !!app.shipView?.onTrack);
     if (car) {
       const s = stickDrive(joy.x, joy.y);
       out.move.x = clamp(s.steer + k('KeyD') - k('KeyA') + k('ArrowRight') - k('ArrowLeft'));

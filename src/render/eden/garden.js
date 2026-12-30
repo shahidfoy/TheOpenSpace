@@ -8,50 +8,15 @@ import { FLORA } from '../../data/flora.js';
 import { loadVeg, vegKit } from '../osm/vegetation.js';
 import { foliageShared } from '../veg/foliage.js';
 import { greatTree } from './sakura.js';
+import { GardenWater, room as pondRoom, waterfall } from './pond.js';
+import { mergeParts } from './pets.js';
 
 // THE GARDEN: Eden's botanical sanctuary under a glass roof. The great tree on its island in the middle (grown from
-// the First Seed) dropping petals, reflecting pools either side of the path, a waterfall down the far wall, vertical
+// the First Seed) dropping petals, a reflecting pool on one side of the path and the koi pond on the other (pond.js), a waterfall down the far wall, vertical
 // hydroponic towers along the walls, and the hydroponic beds where you plant the seeds you bring back: each bed
 // shows what's in it and how far it's grown (render), and E plants or harvests (ui/edenUi.js).
 
 const rngOf = (s) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-
-// water: a dark, glossy surface whose ripples drift
-function waterMat() {
-  const U = { uTime: { value: 0 } };
-  const m = new THREE.MeshStandardMaterial({ color: 0x0b3a4a, metalness: 0.3, roughness: 0.06, transparent: true, opacity: 0.82, envMapIntensity: 2 });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = U.uTime;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime; varying vec3 vWp;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        float wa = sin(vWp.x * 2.3 + uTime * 1.3) + sin(vWp.z * 3.1 - uTime * 1.1) + sin((vWp.x + vWp.z) * 5.0 + uTime * 2.0) * 0.5;
-        float wb = cos(vWp.x * 2.9 - uTime * 1.2) + cos(vWp.z * 2.2 + uTime * 1.6);
-        normal = normalize(normal + vec3(wa, 0.0, wb) * 0.06);`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.02, 0.09, 0.11) * (0.6 + 0.4 * sin(vWp.x * 1.7 + uTime));');
-  };
-  return { m, U };
-}
-// the waterfall: streaks of falling light on a dark sheet
-function fallMat() {
-  const U = { uTime: { value: 0 } };
-  const m = new THREE.ShaderMaterial({
-    uniforms: U, transparent: true, depthWrite: false,
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: `uniform float uTime; varying vec2 vUv;
-      float h(float n){ return fract(sin(n) * 43758.5453); }
-      void main(){
-        float col = floor(vUv.x * 90.0), sp = 0.6 + h(col) * 0.8;
-        float y = fract(vUv.y * 3.0 + uTime * sp + h(col * 1.7));
-        float streak = smoothstep(0.0, 0.5, y) * smoothstep(1.0, 0.6, y);
-        float edge = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
-        vec3 c = mix(vec3(0.15, 0.45, 0.55), vec3(0.75, 0.95, 1.0), streak);
-        float foam = smoothstep(0.08, 0.0, vUv.y);
-        gl_FragColor = vec4(c + foam, (0.35 + streak * 0.5 + foam) * edge);
-      }`,
-  });
-  return { m, U };
-}
 
 // falling petals and drifting fireflies: points moved in the vertex shader
 function drifters(S, n, box, color, size, fall) {
@@ -115,21 +80,22 @@ export function buildGarden(A, view, ctx) {
   const petals = drifters(S, 900, [TX - 9, 0.2, TZ - 9, TX + 9, 11, TZ + 9], 0xffb8de, 0.14, true);
   const flies = drifters(S, 140, [-56, 0.5, -18, -20, 6, 18], 0xc8ff7a, 0.07, false);
 
-  // ---- reflecting pools either side of the path, rimmed in stone (stand in them: they're ankle deep)
-  const W = waterMat();
-  const pool = (x0, z0, x1, z1) => {
+  // round the koi pond: fireflies thick over it, and motes of light coming up off the water
+  const gold = drifters(S, 55, [-33, 0.6, 3, -21.5, 3.4, 12.5], 0xffd27a, 0.055, false), motes = drifters(S, 45, [-31.5, 0.5, 4, -22.5, 2.2, 10.2], 0x7ff0ff, 0.04, false), blossom = drifters(S, 90, [-33.5, 0.35, 8, -28.5, 4.6, 13], 0xffb8de, 0.1, true);
+
+  // ---- the water: a reflecting pool rimmed in stone, the koi pond, the waterfall's basin (walk in: they're knee deep)
+  const W = new GardenWater(A, S, mergeParts);
+  const pool = (x0, z0, x1, z1, o) => {
     for (const [a, b, c, d] of [[x0, z0, x1 - x0, 0.35], [x0, z1 - 0.35, x1 - x0, 0.35], [x0, z0, 0.35, z1 - z0], [x1 - 0.35, z0, 0.35, z1 - z0]]) A.box(a, 0, b, c, 0.4, d, K.stone, { tile: 2 });
-    put(S, new THREE.PlaneGeometry(x1 - x0 - 0.7, z1 - z0 - 0.7), W.m, (x0 + x1) / 2, 0.26, (z0 + z1) / 2, { rx: -Math.PI / 2, shadow: false });
-    put(S, new THREE.PlaneGeometry(x1 - x0 - 0.7, z1 - z0 - 0.7), K.dark, (x0 + x1) / 2, 0.06, (z0 + z1) / 2, { rx: -Math.PI / 2, shadow: false });
+    W.pool(x0 + 0.35, z0 + 0.35, x1 - 0.35, z1 - 0.35, o);
   };
-  pool(-32, -8, -22, -3.2); pool(-32, 3.2, -22, 8);
+  pool(-32, -8, -22, -3.2, { tint: 0x0d3f4c, clear: 0.55 }); W.koiPond(ctx); view.water = W;
   // stepping stones across the far pool to the waterfall basin
   // ---- the waterfall down the west glass's frame into a basin
-  const F = fallMat();
-  put(S, new THREE.PlaneGeometry(7, 12.5), F.m, r.x0 + 0.6, 6.5, 0, { ry: Math.PI / 2, shadow: false });
+  waterfall(S, r.x0 + 0.5, 0, 7, 12.4);
   A.box(r.x0, 12.5, -4, 1.2, 0.6, 8, K.trim, { collide: false });
-  pool(-58, -5, -52.5, 5);
-  for (const z of [-3, 0, 3]) S.add(at(glowSprite(0xbff4ff, 3, 0.35), r.x0 + 1.4, 0.8, z));
+  pool(-58, -5, -52.5, 5, { fall: 1, tint: 0x12586a, clear: 0.5 });
+  for (const z of [-3, 0, 3]) S.add(at(glowSprite(0xbff4ff, 2.4, 0.08), r.x0 + 1.4, 0.8, z));
   A.interact.push({ pos: new THREE.Vector3(-51.5, 0, 0), r: 2, text: 'The waterfall · recycled ship water, 12 m drop', act: 'note', arg: 'Eden recycles every drop: this water has fallen down this wall for twenty years.' });
 
   // ---- hydroponic towers along the north and south walls: tiers of seedlings under pink grow lights
@@ -195,13 +161,13 @@ export function buildGarden(A, view, ctx) {
   ctx.trees.push(
     [-55, 0, -16, 10, 'bamboo'], [-55, 0, -11, 9, 'bamboo'], [-52, 0, 16, 8, 'tropical'], [-21, 0, -16.5, 7, 'palm'], [-21, 0, 16.5, 7.5, 'palm'],
     [-34, 0, -11, 5.5, 'maple_jp'], [-42, 0, 11, 5, 'maple_jp'], [-48, 0, -10, 6, 'cherry_bloom'], [-48, 0, 10, 6.5, 'cherry_bloom'],
-    [-33, 0, 11.5, 1.2, 'scrub'], [-45, 0, -11.5, 1.2, 'scrub'], [-50, 0, 6, 1, 'grass'], [-26, 0, 10.5, 1, 'grass'], [-26, 0, -10.5, 1, 'grass'],
+    [-33, 0, 11.5, 1.2, 'scrub'], [-45, 0, -11.5, 1.2, 'scrub'], [-50, 0, 6, 1, 'grass'], [-26, 0, -10.5, 1, 'grass'],
   );
   // the lawns grown in: tufts of grass, ferns and flowering bushes everywhere off the paths, pools and beds
   const R2 = rngOf(4242);
   const bedAt = (x, z) => Math.abs(z) > 11.8 && Math.abs(z) < 18 && (z < 0 ? N : Sx).some((bx) => Math.abs(x - bx) < 2.7);
   const free = (x, z) => !(Math.abs(z) < 3.4 || (x > -27.4 && x < -24.6) || (x > -45.4 && x < -42.6) || Math.hypot(x - TX, z - TZ) < 5.5 ||
-    (x > -32.6 && x < -21.4 && Math.abs(z) > 2.6 && Math.abs(z) < 8.6) || (x < -51.8 && Math.abs(z) < 5.6) || Math.abs(z) > 18.2 || x > -20.2 || x < -57.4 || bedAt(x, z) ||
+    (x > -32.6 && x < -21.4 && z < -2.6 && z > -8.6) || pondRoom(x, z) > -0.24 || (x > -32.6 && x < -27.1 && z > 9 && z < 12.7) || (x < -51.8 && Math.abs(z) < 5.6) || Math.abs(z) > 18.2 || x > -20.2 || x < -57.4 || bedAt(x, z) ||
     (x > -32 && x < -29 && Math.abs(z) < 2.6));
   for (let k = 0; k < 420; k++) {
     const x = -57.4 + R2() * 37, z = -18.2 + R2() * 36.4;
@@ -213,13 +179,13 @@ export function buildGarden(A, view, ctx) {
   const sun = new THREE.Mesh(new THREE.CircleGeometry(2.2, 40), new THREE.MeshBasicMaterial({ color: 0xfff1cc, toneMapped: false }));
   sun.position.set(-26, H - 0.2, -10); sun.rotation.x = Math.PI / 2; S.add(sun);
   S.add(at(glowSprite(0xffe3a0, 9, 0.5), -26, H - 0.8, -10));
-  for (const [x, y, z, c, i] of [[-38, 11, 0, 0xffd9b0, 28], [-26, 7, 8, 0xc8ffd8, 12]]) { const l = new THREE.PointLight(c, i, 30, 1.4); l.position.set(x, y, z); S.add(l); }
+  for (const [x, y, z, c, i] of [[-38, 11, 0, 0xffd9b0, 28], [-26, 7, 8, 0xc8ffd8, 12]]) { const l = new THREE.PointLight(c, i, 30, 1.4); l.position.set(x, y, z); l.userData.room = 'garden'; S.add(l); }
 
   // ---- per frame: water, petals, lights, beds
   let acc = 1;
   eden.on(() => { acc = 1; });
   ctx.ticks.push((dt, t) => {
-    W.U.uTime.value = t; F.U.uTime.value = t; petals.uTime.value = t; flies.uTime.value = t; tree.U.uTime.value = t;
+    const p = view.ctrl?.pos, here = p && p.x < -17 && Math.abs(p.z) < 21; W.update(dt, here ? view.ctrl : null, view.area === A && (here || !p || p.x < 14)); petals.uTime.value = t; flies.uTime.value = t; gold.uTime.value = t * 0.8; motes.uTime.value = t * 0.6; blossom.uTime.value = t; tree.U.uTime.value = t;
     tree.lights.forEach((b, i) => { b.material.emissiveIntensity = 2 + Math.sin(t * 1.5 + i) * 0.6; });
     acc += dt;
     if (acc > 0.5) { acc = 0; for (const p of plots) syncPlot(p, t); }

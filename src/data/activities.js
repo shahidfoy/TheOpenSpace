@@ -15,6 +15,8 @@ export const ACTIVITIES = [
   { id: 'tokyo-walk', name: 'Walk Shibuya', sub: 'on foot through Tokyo', mode: 'walk', icon: '🚶', lat: 35.6595, lon: 139.7005, heading: 0 },
   { id: 'paris-walk', name: 'Walk Paris', sub: 'Le Marais, a café terrace under lanterns', mode: 'walk', icon: '🥐', lat: 48.8573, lon: 2.3555, heading: 90 },
   { id: 'london-walk', name: 'Walk London', sub: 'Covent Garden, market barrows and lantern light', mode: 'walk', icon: '☂', lat: 51.5122, lon: -0.1235, heading: 0 },
+  { id: 'sg-walk', name: 'Walk Singapore', sub: 'Merlion Park, the promenade round Marina Bay', mode: 'walk', icon: '🦁', lat: 1.2868, lon: 103.8545, heading: 120 },
+  { id: 'sg-drive', name: 'Drive Singapore', sub: 'round Marina Bay and the city streets', mode: 'drive', car: 'sports', icon: '🚗', lat: 1.2903, lon: 103.8519, heading: 160 },
   { id: 'nyc-walk', name: 'Walk New York', sub: 'West Village walk-ups and fire escapes', mode: 'walk', icon: '🗽', lat: 40.734522, lon: -74.003103, heading: 348 },
   { id: 'nyc-drive', name: 'Drive New York', sub: 'a yellow cab on real Manhattan streets', mode: 'drive', car: 'taxi', icon: '🚗', lat: 40.758, lon: -73.9855, heading: 30 },
   { id: 'monaco-race', name: 'Street race · Monaco', sub: 'gates along the real streets', mode: 'race', car: 'sports', icon: '🏁', lat: 43.7347, lon: 7.4206, heading: 50 },

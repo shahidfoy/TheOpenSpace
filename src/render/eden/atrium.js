@@ -82,7 +82,7 @@ export function buildAtrium(A, view, ctx) {
     const x = Math.cos(a) * 5.3, z = Math.sin(a) * 5.3;
     put(S, new THREE.BoxGeometry(2.2, 0.42, 0.6), K.wood, x, 0.21, z, { ry: -a + Math.PI / 2 });
   }
-  const l = new THREE.PointLight(0xdff4ff, 14, 26, 1.5); l.position.set(0, 8.5, 0); S.add(l);
+  const l = new THREE.PointLight(0xdff4ff, 14, 26, 1.5); l.position.set(0, 8.5, 0); l.userData.room = 'atrium'; S.add(l);
   ctx.ticks.push((dt, t) => {
     rings[0].rotation.set(t * 0.3, t * 0.2, 0); rings[1].rotation.set(0, t * 0.45, t * 0.25); rings[2].rotation.set(t * 0.6, 0, t * 0.4);
     stone.rotation.y = t * 0.8; stone.position.y = Math.sin(t * 1.3) * 0.12;

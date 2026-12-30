@@ -6,6 +6,8 @@ import { consoleDesk, robotArm } from './props.js';
 import { makeSkiff } from '../models.js';
 import { paintShip } from './livery.js';
 import { eden, LIVERIES } from '../../sim/eden.js';
+import { buildGarage } from './garage.js';
+import { Batch, decorMats } from './decor.js';
 
 // HANGAR AND ENGINEERING: your Kestrel on a turntable pad in the middle, robot arms working on it, a gantry crane,
 // the launch bay door at the far end (a force field onto space: the way out to fly), and the two engineering
@@ -26,7 +28,7 @@ export function buildHangar(A, view, ctx) {
   shell(A, view, r, {
     open: { n: [[-3, 3, 5]] },
     glass: { s: [[-12, 12, 0.6, 12]] },
-    roof: { x0: -8, z0: 28, x1: 8, z1: 52 },
+    roof: { x0: -8, z0: 28, x1: 8, z1: 52 }, floor: decorMats().slate,
     accent: K.amber,
   });
   doorFrame(A, 0, r.z0 - 0.25, 6, 5, 'x', 0xffb040);
@@ -57,6 +59,8 @@ export function buildHangar(A, view, ctx) {
   A.collider(P.x - Math.max(hw, hd), 0.25, P.z - Math.max(hw, hd), Math.max(hw, hd) * 2, size.y * k + 1.9, Math.max(hw, hd) * 2);
   const sl = label('KESTREL MK II', 'your ship', '#ffc46a'); sl.position.set(P.x, size.y * k + 3.6, P.z); sl.scale.set(3, 0.75, 1); S.add(sl);
   A.interact.push({ pos: new THREE.Vector3(0, 0, P.z - 10.8), r: 2.4, text: () => `Inspect your ship · ${LIVERIES[eden.s.livery].name} livery`, act: 'livery' });
+
+  buildGarage(A, view, ctx); // (what else you own, in bays round it)
 
   // ---- robot arms round the pad
   const arms = [[-11.5, 31], [11.5, 31], [-11.5, 49], [11.5, 49]].map(([x, z], i) => {
@@ -121,7 +125,10 @@ export function buildHangar(A, view, ctx) {
   const bl = label('LAUNCH BAY', 'E · fly out to space', '#ffc46a'); bl.position.set(0, 9.5, r.z1 - 1.6); bl.scale.set(4, 1, 1); S.add(bl);
   A.interact.push({ pos: new THREE.Vector3(0, 0, r.z1 - 3), r: 3.2, text: 'Launch bay · fly out to space', act: 'exit' });
 
-  for (const [x, z] of [[0, 30], [0, 52]]) { const l = new THREE.PointLight(0xffe0b0, 26, 30, 1.5); l.position.set(x, 10, z); S.add(l); }
+  for (const [x, z] of [[0, 30], [0, 52]]) { const l = new THREE.PointLight(0xffe0b0, 90, 40, 1.4); l.position.set(x, 9.5, z); l.userData.room = 'hangar'; S.add(l); }
+  // tubes of light over the bays, and two lamps that reach them
+  { const D = decorMats(), B = new Batch(); for (const x of [-12.6, 12.6]) for (const z of [36.4, 43.6]) B.add(D.gun, new THREE.BoxGeometry(5.2, 0.12, 0.5), x, 5.5, z).add(D.warm, new THREE.BoxGeometry(4.8, 0.05, 0.22), x, 5.43, z); for (const x of [-7.8, 7.4]) B.add(D.gun, new THREE.BoxGeometry(4.8, 0.12, 0.5), x, 4.9, 22.4).add(D.warm, new THREE.BoxGeometry(4.4, 0.05, 0.22), x, 4.83, 22.4); B.flush(S); }
+  for (const [x, z] of [[-9, 25], [9, 25], [-10.5, 40], [10.5, 40]]) { const l = new THREE.PointLight(0xffe8c8, 34, 17, 1.4); l.position.set(x, 4.8, z); l.userData.room = 'hangar'; S.add(l); }
   ctx.ticks.push((dt, t) => {
     spin.rotation.y = t * 0.06;
     lift.position.y = Math.sin(t * 0.9) * 0.08;

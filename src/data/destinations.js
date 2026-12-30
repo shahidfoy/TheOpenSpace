@@ -5,7 +5,8 @@ import { PLACES } from '../render/earthView.js';
 // get there: its launch `options`, each one a real way into the game:
 //   act   an Earth drop activity (activities.js): walk, drive, fly... at a real place
 //   place an Earth drop flying in over a real place (earthView PLACES)
-//   sim   a simulated area aboard Eden (the holo-sim, or a city it has simulated, like Singapore)
+//   spot  an Earth drop at any place at all, made up by the table's search (navIndex.js): it carries its own `drop`
+//   sim   a simulated area aboard Eden (the holo-sim, or the city it has simulated)
 //   base  the outpost you built on another world (state.bases): a neural uplink to it
 // `modes` lists the game modes (gameModes.js) each option suits. A destination with no options, or with
 // status 'planned', is on the table to show where Eden is heading and can't be launched.
@@ -38,13 +39,14 @@ export const DESTINATIONS = [
     ],
   },
   {
-    id: 'singapore', world: 'earth', name: 'Singapore', region: 'Marina Bay', kicker: 'EARTH · SIMULATED',
-    headline: 'Marina Bay', tagline: 'A city Eden has simulated',
-    desc: 'Eden\'s holo-sim rebuilt Marina Bay at half scale, with see-through towers, rain trees and the bay to swim in. Or fly in over the real city.',
-    tags: ['Open World', 'Parkour', 'Swim'], status: 'live', lat: 1.2903, lon: 103.8519, art: 'singapore',
+    id: 'singapore', world: 'earth', name: 'Singapore', region: 'Marina Bay', kicker: 'EARTH',
+    headline: 'Drop to Earth', tagline: 'Singapore, round Marina Bay',
+    desc: 'The real city: step out at Merlion Park and walk the bay, drive the streets behind it, or come down on it from the air or from orbit. Real buildings, live weather and the real time of day. (Eden\'s own simulation of the bay is in the Holo-Sim.)',
+    tags: ['Open World', 'Drive', 'Fly'], status: 'live', lat: 1.2868, lon: 103.8545, art: 'singapore',
     options: [
-      { kind: 'sim', id: 'sg', modes: ['open', 'creative'], label: 'Holo-sim · Marina Bay' },
-      place('singapore', ['open', 'creative'], 'Fly in over the real city'),
+      act('sg-walk', ['open', 'story', 'creative'], 'On foot · Merlion Park'),
+      act('sg-drive', ['open', 'creative'], 'By car · Marina Bay'),
+      place('singapore', ['open', 'creative'], 'Fly in over the city'),
       act('entry', ['open', 'creative'], 'Orbital entry from 100 km'),
     ],
   },
@@ -54,7 +56,7 @@ export const DESTINATIONS = [
     desc: 'Every other Earth drop: walks through Paris and London, flights down the Alps and the Grand Canyon, a street race in Monaco, the Golden Gate by bike and a hang-glide off Rio.',
     tags: ['Open World', 'Fly', 'Drive'], status: 'live', lat: 20, lon: 10, art: 'earth', more: true,
     options: [
-      ...ACTIVITIES.filter((a) => activityReady(a) && !['tokyo-walk', 'tokyo-moto', 'nyc-walk', 'nyc-drive', 'nyc-fly', 'entry'].includes(a.id))
+      ...ACTIVITIES.filter((a) => activityReady(a) && !['tokyo-walk', 'tokyo-moto', 'nyc-walk', 'nyc-drive', 'nyc-fly', 'sg-walk', 'sg-drive', 'entry'].includes(a.id))
         .map((a) => act(a.id, a.mode === 'walk' ? ['open', 'story', 'creative'] : ['open', 'creative'])),
       ...PLACES.filter((p) => !['tokyo', 'singapore'].includes(p.id)).map((p) => place(p.id, ['open', 'creative'], `Fly in · ${p.name}`)),
     ],
@@ -62,10 +64,12 @@ export const DESTINATIONS = [
   {
     id: 'holo', world: 'eden', name: 'Holo-Sim', region: 'Aboard Eden', kicker: 'EDEN · TRAINING',
     headline: 'Holo-Sim', tagline: 'Train, spar and run the course',
-    desc: 'Eden\'s holographic training deck: a parkour course, the practice range, sparring bots, the mech yard with holo enemy waves, and the portal atrium.',
+    desc: 'Eden\'s holographic deck: a parkour course, the practice range, sparring bots, the mech yard with holo enemy waves, and a half-scale Marina Bay to climb about in and swim.',
     tags: ['Combat', 'Parkour', 'Mech'], status: 'live', art: 'holo',
     options: [
       { kind: 'sim', id: 'sim', modes: ['open', 'creative'], label: 'Practice range & parkour' },
+      { kind: 'sim', id: 'sg', modes: ['open', 'creative'], label: 'Simulated Marina Bay · climb and swim' },
+      { kind: 'sim', id: 'track', modes: ['open', 'creative'], label: 'Proving ground · test drive your vehicles' },
       { kind: 'sim', id: 'waves', modes: ['survival', 'open'], label: 'Mech yard · survive the waves' },
     ],
   },
@@ -112,7 +116,7 @@ export function optionLabel(o) {
 export function destReady(d, state) {
   if (d.status === 'planned' || !d.options.length) return { ok: false, why: 'In development · not playable yet' };
   if (d.status === 'base' && !state.bases?.[d.body]) return { ok: false, why: d.needs };
-  if (d.world === 'earth' && d.options.some((o) => o.kind === 'act' || o.kind === 'place') && !d.options.some((o) => o.kind === 'sim')
+  if (d.world === 'earth' && d.options.some((o) => o.kind === 'act' || o.kind === 'place' || o.kind === 'spot') && !d.options.some((o) => o.kind === 'sim')
     && (state.presence !== 'earth' || state.aboard)) return { ok: false, why: 'Earth drops work while Eden holds over Earth' };
   return { ok: true };
 }
