@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-30
+
 ### Added
 
 - Navigation on the bridge finds places as you type: about 300 cities, sights and wild places, by name, country or coordinates, with filters, favourites and where you have been lately.
@@ -1822,7 +1824,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.61.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.62.0...HEAD
+[0.62.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.1...v0.61.0
 [0.60.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.59.1...v0.60.0
