@@ -259,7 +259,7 @@ export class Career {
     }
     // caught: close enough to grab, on the same level
     if (T.rt > 1.5 && d < 1.9 && Math.abs(T.pos.y - me.y) < 2.2) {
-      T.gait = 0; T.thief = false; T.wave = false; T.armsUp = 2.6; T.walkT = 0; T.leaving = false;
+      T.gait = 0; T.thief = false; T.wave = false; T.caught = true; T.armsUp = 2.6; T.walkT = 0; T.leaving = false;
       v.fight?.impact?.(new THREE.Vector3(T.pos.x, T.pos.y + 1, T.pos.z), 1.6, 0xff8a3d);
       v.fight?.slow?.(0.25, 0.6);
       emit('toast', { text: 'Got them · the bag goes back to its owner', kind: 'good' });
@@ -363,6 +363,7 @@ export class Career {
     // the people jobs put on the street: waving, getting in, walking off
     for (const p of this.people) {
       p.phase += dt;
+      p.act = p.wave ? 'wave' : p.caught ? 'giveUp' : null;
       p.armsUp = p.wave ? 2.4 + Math.sin(p.phase * 9) * 0.4 : 0;
       if (p.walkT > 0) { p.walkT -= dt; p.gait = 1; p.pos.x += Math.sin(p.yaw) * 1.3 * dt; p.pos.z -= Math.cos(p.yaw) * 1.3 * dt; p.pos.y = v.standAtXZ(p.pos.x, p.pos.z); }
     }

@@ -285,7 +285,7 @@ export class Crossing {
       const p = this.life.newPed(px + this.gx, pz + this.gz);
       if (!p) break;
       this.adopt(p, team, px, pz);
-      p.text = size === 1 && Math.random() < 0.24; p.call = size === 1 && !p.text && Math.random() < 0.08;
+      p.keen = 1.7; p.text = size === 1 && Math.random() < 0.1; // (Shibuya is on its phone)
       made++;
     }
     return made;
@@ -294,7 +294,7 @@ export class Crossing {
   adopt(p, team = { plan: null, all: [], speed: p.speed || rand(1.1, 1.5) }, x = p.pos.x - this.gx, z = p.pos.z - this.gz) {
     team.all.push(p);
     p.at = { team, i: 0, x, z, vx: 0, vz: 0, next: -1, spot: null, side: rand(-1, 1), near: rand(0.8, 5), dir: 0, dirT: rand(0, 0.2), stay: 0, look: p.yaw };
-    p.idle = false; p.buddy = null; p.chat = false;
+    p.idle = false; p.buddy = p.with = null; p.chat = false; p.beside = 0;
   }
   queue() {
     const c0 = this.nearFree(this.map.kind, QUEUE.x, QUEUE.z, 2, this.map.region);
@@ -372,7 +372,7 @@ export class Crossing {
       }
     } else {
       if (!T.plan) this.plan(at);
-      const L = T.plan[at.i], sp = T.speed * (this.life.raining && !p.umb ? 1.2 : 1) * (p.text ? 0.88 : 1);
+      const L = T.plan[at.i], sp = T.speed * (this.life.raining && !p.umb ? 1.2 : 1) * (p.act === 'text' ? 0.88 : 1);
       if (!L) {
         // here, and waiting for the others
         at.idle = true; firm = 0.6;
@@ -469,6 +469,12 @@ export class Crossing {
     if (face != null) p.yaw = turnTo(p.yaw, face, 1 - Math.exp(-dt * (gone > 0.35 ? 7 : 3)));
     at.v = (at.v || 0) + (gone - (at.v || 0)) * (1 - Math.exp(-dt * 8));
     p.gait = still || at.v < 0.16 ? 0 : at.v / 1.35;
+    // (walking with others: a word to whoever is next to them)
+    p.beside = 0;
+    if (p.gait && !run && T.all.length > 1) for (const q of T.all) if (q !== p && q.at && !q.gone) {
+      const x = q.at.x - at.x, z = q.at.z - at.z, d = Math.hypot(x, z), side = x * Math.cos(p.yaw) + z * Math.sin(p.yaw);
+      if (d < 1.9 && Math.abs(side) > d * 0.6) { p.beside = -Math.sign(side); p.chat = true; break; }
+    }
     p.crossing = !!at.over && !at.kerb; if (!at.over) at.kerb = false;
     at.off = here !== FREE && at.v < 0.1 ? (at.off || 0) + dt : 0; // (boxed in between a post and the kerb: somebody else takes their place when you look away)
   }

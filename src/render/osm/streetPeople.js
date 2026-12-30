@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { personMaterial, personOutline, personRamp, loadPeopleKit } from '../chars/personLook.js';
 import { fitLook } from '../chars/crowdModels.js';
+import { ACTS, actOf } from '../chars/pedActs.js';
 
 // ANIME PEDESTRIANS, drawn as instanced parts: one InstancedMesh per part shape (left and right limbs share
 // one), each with a dark inverted-hull twin for the cel outline. Proportions and outfits follow the anime
@@ -323,7 +324,7 @@ function makeLook(w = {}) {
   L.size = (fem ? 0.955 : 1.02) * (0.93 + Math.random() * 0.13);
   L.build = (fem ? 0.9 : 0.98) + Math.random() * (arch === 'office' ? 0.18 : 0.26);
   L.eyeC = vary(C(pick(EYES)), 0.02, 0.1, 0.05);
-  if (arch !== 'school' && arch !== 'y2k' && chance(0.09)) {
+  if (arch !== 'school' && arch !== 'y2k' && chance(0.13)) {
     L.old = true; L.hairC.set(pick(GREYS)); L.hair = fem ? pick(['bob', 'bun', 'short', 'wavy']) : pick(['short', 'buzz', 'side']);
     L.size *= 0.97; L.glasses = chance(0.45);
   }
@@ -342,7 +343,7 @@ function makeLook(w = {}) {
   L.soleC = C(lum(L.shoes) < 0.3 ? (chance(0.75) ? 0xf2f2f2 : 0x18181b) : chance(0.2) ? pick(ACCENT) : 0xf2f2f2);
   if (chance(0.5)) L.panelC = C(pick(lum(L.shoes) > 0.6 ? [...ACCENT, 0x18181b, 0x2a2d36] : [0xf2f2f2, ...ACCENT]));
   // the VRoid model this person is up close decides their cut from afar too (chars/crowdModels.js)
-  if (w.fit !== false) fitLook(L);
+  if (w.fit !== false) fitLook(L, null, t);
   L.face = +weighted(L.fem ? { 0: 6, 2: 2.5, 3: 1 } : { 1: 6, 2: 3, 3: 0.8 });
   L.sig = sig(L);
   // the older fields other code reads
@@ -372,11 +373,11 @@ export function quietLook(L) {
     else if (_hsl.l > 0.6 && chance(0.5)) vary(c.set(pick(QUIET)));
     else c.setHSL(_hsl.h, _hsl.s * 0.8, Math.min(0.74, _hsl.l * 0.88));
   }
-  if (loud) { const c = L[one]; c.getHSL(_hsl); if (_hsl.s < 0.5 || _hsl.l < 0.25) vary(c.set(pick(LOUD))); }
+  if (loud) vary(L[one].set(pick(LOUD)));
   if (L.bottom === 'skirt' && L.top !== 'jacket' && L._vrm?.shape?.dress) L.skirt.copy(L.top === 'tee' || L.top === 'shirt' ? L.shirt : L.jacket);
   if (L._vrm?.shape?.suit) L.legs.copy(vary(L.jacket.set(pick([0x18181b, 0x1c2030, 0x24262c])))); // (leathers are black, or near it)
   L.hairC.getHSL(_hsl);
-  if (_hsl.s > 0.2 && _hsl.l > 0.42 && chance(0.8)) L.hairC.set(pick(P.hair)); // (dyed hair now and then, not on every third head)
+  if (_hsl.s > 0.2 && (_hsl.l > 0.42 || _hsl.s > 0.6) && chance(0.94)) L.hairC.set(pick(P.hair)); // (dyed hair once in a while)
   L._pk = null;
   return L;
 }
@@ -405,6 +406,24 @@ function canopy() {
   g.computeVertexNormals();
   return g;
 }
+// a phone: a slab with round corners
+function slab(w, h, t, r) {
+  const x = w / 2, y = h / 2, S = new THREE.Shape().moveTo(-x + r, -y).lineTo(x - r, -y).quadraticCurveTo(x, -y, x, -y + r).lineTo(x, y - r).quadraticCurveTo(x, y, x - r, y).lineTo(-x + r, y).quadraticCurveTo(-x, y, -x, y - r).lineTo(-x, -y + r).quadraticCurveTo(-x, -y, -x + r, -y);
+  const lens = new THREE.BoxGeometry(0.024, 0.024, 0.004).translate(0.018, 0.053, -t / 2 - 0.001).toNonIndexed();
+  return mergeGeometries([new THREE.ExtrudeGeometry(S, { depth: t, bevelEnabled: false, curveSegments: 3 }).translate(0, 0, -t / 2), lens]);
+}
+// what is on it: messages, as one sees them over a shoulder
+function screens() {
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128; const g = cv.getContext('2d');
+  g.fillStyle = '#e9eef6'; g.fillRect(0, 0, 64, 128); g.fillStyle = '#3c5a86'; g.fillRect(0, 0, 64, 16); g.fillStyle = '#ffffff'; g.fillRect(0, 114, 64, 14);
+  [[0, 22, 38, 12], [1, 38, 42, 9], [0, 51, 30, 9], [0, 63, 44, 16], [1, 83, 34, 10], [1, 96, 46, 12]].forEach(([me, y, w, h]) => { g.fillStyle = me ? '#6fcf97' : '#ffffff'; g.fillRect(me ? 60 - w : 4, y, w, h); g.fillStyle = 'rgba(40,50,70,.45)'; g.fillRect((me ? 60 - w : 4) + 4, y + h / 2 - 1, w - 10, 2); });
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function paperCup() {
+  const part = (g, c) => { const n = g.attributes.position.count, k = new THREE.Color(c); g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [k.r, k.g, k.b]).flat(), 3)); return g; };
+  return mergeGeometries([part(new THREE.CylinderGeometry(0.039, 0.029, 0.112, 14), 0xffffff), part(new THREE.CylinderGeometry(0.0375, 0.0335, 0.045, 14), 0x8a6a4c), part(new THREE.CylinderGeometry(0.036, 0.041, 0.013, 14).translate(0, 0.061, 0), 0x2b2724)]);
+}
+const CASES = [0x17181d, 0x17181d, 0x23262e, 0xe8e6e1, 0x6f7f96, 0xd9a3a8, 0x3f5a52, 0xb8a48a].map((h) => new THREE.Color(h)), CUPS = [0xf6f3ec, 0xf6f3ec, 0xe9dcc6, 0xc9d8cf].map((h) => new THREE.Color(h));
 export class Carried {
   constructor(group, ramp, max = 160) {
     this.group = group; this.max = max; this.list = [];
@@ -428,13 +447,14 @@ export class Carried {
     };
     vinyl.customProgramCacheKey = () => 'umbrella-clear';
     const G = canopy(), cyl = (r, h, y, n = 5) => new THREE.CylinderGeometry(r, r, h, n).translate(0, y, 0);
-    const bag = mergeGeometries([new THREE.BoxGeometry(0.11, 0.3, 0.27).translate(0, -0.33, 0), ...[-1, 1].map((x) => new THREE.TorusGeometry(0.075, 0.007, 4, 8, Math.PI).rotateY(Math.PI / 2).scale(1, 1.7, 1).translate(x * 0.045, -0.185, 0))]);
+    const bag = mergeGeometries([new THREE.BoxGeometry(0.11, 0.3, 0.27).translate(0, -0.33, 0), ...[-1, 1].map((x) => new THREE.TorusGeometry(0.075, 0.007, 4, 8, Math.PI).rotateY(Math.PI / 2).scale(1, 1.7, 1).translate(x * 0.045, -0.185, 0))]).translate(0, 0.055, 0);
     const kase = mergeGeometries([new THREE.BoxGeometry(0.1, 0.27, 0.38).translate(0, -0.21, 0), new THREE.BoxGeometry(0.106, 0.02, 0.386).translate(0, -0.15, 0), new THREE.TorusGeometry(0.05, 0.011, 4, 8, Math.PI).rotateY(Math.PI / 2).translate(0, -0.07, 0)]);
-    const screen = new THREE.MeshBasicMaterial({ color: 0x9fd0ff });
+    const screen = new THREE.MeshBasicMaterial({ map: screens(), toneMapped: false }), cupC = toon({ vertexColors: true });
     this.kinds = {
       cloth: this.kind(G, cloth, 4, true), clear: this.kind(G.clone(), vinyl), shaft: this.kind(mergeGeometries([cyl(0.009, 0.9, 0.4), new THREE.CylinderGeometry(0.018, 0.018, 0.13, 6).translate(0, -0.03, 0)]), toon({ color: 0x55585f })),
       bag: this.kind(bag, toon(), 0, true), case: this.kind(kase, toon(), 0, true),
-      phone: this.kind(new THREE.BoxGeometry(0.072, 0.145, 0.012), toon({ color: 0x17181d })), screen: this.kind(new THREE.PlaneGeometry(0.062, 0.128), screen),
+      phone: this.kind(slab(0.072, 0.148, 0.0095, 0.011), toon(), 0, true), glass: this.kind(new THREE.PlaneGeometry(0.066, 0.142).translate(0, 0, 0.0051), new THREE.MeshBasicMaterial({ color: 0x0a0b0e })),
+      screen: this.kind(new THREE.PlaneGeometry(0.0625, 0.136).translate(0, 0, 0.0057), screen), cup: this.kind(paperCup(), cupC, 0, true),
     };
   }
   kind(geo, mat, second = 0, tint = false) {
@@ -456,31 +476,23 @@ export class Carried {
   end(near) {
     for (const m of Object.values(this.kinds)) m.count = 0;
     for (const s of this.list) {
-      const sl = near?.slots.get(s.look), fig = sl?.fedNow && sl.fig.root.visible ? sl.fig : null, h = s.look._an?.hand;
-      let k = 1;
-      if (fig) { k = fig.k; fig.handN?.getWorldPosition(_hr); (fig.byName.leftHand?.rawN || fig.handN)?.getWorldPosition(_hl); }
-      else if (h && h.t === near?.far.now) { k = h.k; _hr.copy(h.r); _hl.copy(h.l); } else continue;
-      const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw);
-      if (s.umb && !(s.film > 0 || s.sit || s.flee > 0 || s.down > 0)) {
-        // over the head, leaning on the shoulder a little and into the way they walk
-        const u = s.umb, tilt = 0.1 + u.lift * 0.08;
-        _q.setFromEuler(_e.set(-0.05 - 0.05 * Math.min(1, s.gait || 0), -s.yaw, tilt, 'YXZ'));
-        _B.compose(_p.copy(_hr), _q, _s.set(1, 0.94 + u.lift * 0.16, 1));
-        if (u.clear) this.put('clear', _B); else this.put('cloth', _B, u.of[0], u.of[1], u.of[2]);
+      const sl = near?.slots.get(s.look), fig = sl?.fedNow && sl.fig.root.visible && sl.fig.grips ? sl.fig : null, h = s.look._an?.hand;
+      let hold = null;
+      if (fig) {
+        fig.root.updateWorldMatrix(true, false); _hl.copy(fig.grips.left).applyMatrix4(fig.root.matrixWorld);
+        if ((hold = fig.held)) _H.multiplyMatrices(fig.root.matrixWorld, fig.heldAt);
+      } else if (h && h.t === near?.far.now) { _hl.copy(h.l); if ((hold = h.hold)) _H.copy(h.M); } else continue;
+      if (hold === 'umb' && s.umb) {
+        const u = s.umb; _B.copy(_H).scale(_s.set(1, 0.94 + u.lift * 0.16, 1));
+        if (u.clear) this.put('clear', _B); else this.put('cloth', _B, ...(u.of || UMBS[0]));
         this.put('shaft', _B);
-      }
+      } else if (hold === 'phone') {
+        this.put('phone', _H, (s.look.caseC ||= pick(CASES))); this.put('glass', _H); if (actOf(s) !== 'call') this.put('screen', _H);
+      } else if (hold === 'cup') this.put('cup', _H, (s.look.cupC ||= pick(CUPS)));
       if (s.bag && !s.sit && !(s.flee > 0 || s.down > 0)) {
         _q.setFromEuler(_e.set(0.1 * Math.sin((s.look._an?.phi || 0) * 6.28), -s.yaw, 0, 'YXZ'));
         const b = s.bag.s || 1;
         this.put(s.bag.kind, _B.compose(_hl, _q, _s.set(b, b, b)), s.bag.c);
-      }
-      if (!fig && (s.phone || s.film > 0) && !(s.down > 0)) {
-        // (in the palm: its screen to the face)
-        const call = s.call && !s.text, f = s.film > 0;
-        _q.setFromEuler(_e.set(call ? 0 : f ? 0 : 0.75, -s.yaw + (call ? Math.PI / 2 : 0), 0, 'YXZ'));
-        _p.set(_hr.x + sy * 0.05 * k, _hr.y + 0.06, _hr.z - cy * 0.05 * k);
-        this.put('phone', _B.compose(_p, _q, _s.set(1, 1, 1)));
-        if (!call) { _p.x -= sy * 0.009; _p.z += cy * 0.009; _p.y += f ? 0 : 0.008; this.put('screen', _B.compose(_p, _q, _s)); }
       }
     }
     this.list.length = 0;
@@ -491,7 +503,7 @@ export class Carried {
     }
   }
 }
-const _hr = new THREE.Vector3(), _hl = new THREE.Vector3();
+const _hl = new THREE.Vector3(), _H = new THREE.Matrix4();
 
 const _B = new THREE.Matrix4(), _M = new THREE.Matrix4(), _J = new THREE.Matrix4(), _K = new THREE.Matrix4(), _R = new THREE.Matrix4();
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -625,7 +637,7 @@ export class PeopleRenderer {
     // are no longer drawn. Whoever the VRoid tiers don't take this frame (past their range, or beyond how many
     // they hold) is simply not drawn
     if (this.near?.enabled) {
-      if (this.near.take(s) && (s.umb || s.bag || s.phone || s.film > 0)) this.carried.list.push(s);
+      if (this.near.take(s) && (s.umb || s.bag || ACTS[actOf(s)]?.hold || s.look._an?.held || this.near.slots.get(s.look)?.fig.holds)) this.carried.list.push(s);
       return;
     }
     if (this.near?.take(s)) return;

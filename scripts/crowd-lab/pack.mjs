@@ -1,0 +1,69 @@
+// The creator's people made small enough to fill a street: node scripts/crowd-lab/pack.mjs [name...]   (art-src/crowd/raw → public/characters/crowd/people)
+// A character to play as has a piece of clothing to a picture, 60 to 180 thousand triangles, hair and hems that swing and 56 faces. Someone who walks past has
+// one picture each for what is dyed alike (top, bottom, shoes, hat and bag, and what keeps its own colour), about 24,000 triangles, and only the bones that move.
+import fs from 'node:fs'; import path from 'node:path'; import sharp from 'sharp'; import { MeshoptSimplifier as S } from 'meshoptimizer';
+const IN = 'art-src/crowd/raw/', OUT = 'public/characters/crowd/people/', only = process.argv.slice(2); await S.ready; S.useExperimentalFeatures = true; fs.mkdirSync(OUT, { recursive: true });
+// class → [its material's name (npcVrm.js partOf reads it), triangles at most]
+const CLASS = { top: ['N00_007_01_Tops_01_CLOTH', 5200], bottom: ['N00_001_01_Bottoms_01_CLOTH', 4000], shoes: ['N00_008_01_Shoes_01_CLOTH', 2200], acc: ['N00_009_01_Accessory_01_CLOTH', 2600], own: ['N00_010_01_Undyed', 2600] };
+const HAIR = 7000, POCKETS = ['f_puffer', 'm_track']; // (cargo pockets on two of them: on the others they are plain trousers)
+const classOf = (n, all) => (/Shades/.test(n) ? 'own' : /Beanie|Cap$|BucketHat|FannyPack/.test(n) ? 'acc' : /Sneaker|Soles|Boot/.test(n) ? 'shoes'
+  : /Leggings/.test(n) && all.some((x) => /Skirt|Mini/.test(x)) ? 'own' : /Trouser|Cargo|Leggings|Shorts|Skirt|Mini/.test(n) ? 'bottom'
+    : /Tee|Crop|Lining/.test(n) && all.some((x) => /Puffer|Moto|CoatTop|Knit/.test(x)) ? 'own' : 'top');
+const T = { 5121: [Uint8Array, 1], 5123: [Uint16Array, 2], 5125: [Uint32Array, 4], 5126: [Float32Array, 4] }, W = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+
+async function pack(name) {
+  const buf = fs.readFileSync(`${IN}${name}.vrm`), jl = buf.readUInt32LE(12), J = JSON.parse(buf.subarray(20, 20 + jl)), bin = buf.subarray(28 + jl), V = J.extensions.VRM, props = V.materialProperties;
+  const read = (i) => { const a = J.accessors[i], v = J.bufferViews[a.bufferView], [A, b] = T[a.componentType], w = W[a.type], st = v.byteStride || b * w, o = (v.byteOffset || 0) + (a.byteOffset || 0), out = new A(a.count * w), dv = new DataView(bin.buffer, bin.byteOffset), get = { 5121: 'getUint8', 5123: 'getUint16', 5125: 'getUint32', 5126: 'getFloat32' }[a.componentType]; for (let k = 0; k < a.count; k++) for (let c = 0; c < w; c++) out[k * w + c] = dv[get](o + k * st + c * b, true); return out; };
+  const image = (t) => { const v = J.bufferViews[J.images[J.textures[t].source].bufferView]; return bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength); };
+  // the bones that move: what hangs from them on springs is held by the bone above
+  const par = {}; J.nodes.forEach((n, i) => (n.children || []).forEach((c) => { par[c] = i; }));
+  const firm = (i) => { while (i !== undefined && /^J_Sec|_end$/.test(J.nodes[i].name || '')) i = par[i]; return i; }, joints = [], at = new Map(), ibm = [];
+  const world = (i) => { const p = [0, 0, 0]; for (; i !== undefined; i = par[i]) (J.nodes[i].translation || [0, 0, 0]).forEach((x, k) => { p[k] += x; }); return p; };
+  const joint = (i) => { i = firm(i); if (!at.has(i)) { const p = world(i); at.set(i, joints.push(i) - 1); ibm.push(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p[0], -p[1], -p[2], 1); } return at.get(i); };
+  // every part's triangles with their own points
+  const parts = [], names = J.materials.map((m) => m.name.replace(/^N00_\d+_|_CLOTH$/g, ''));
+  J.nodes.forEach((n) => { if (n.mesh === undefined) return; const sk = J.skins[n.skin]; for (const p of J.meshes[n.mesh].primitives) {
+    if (J.accessors[p.indices].count < 3 || (/CargoPockets/.test(J.materials[p.material].name) && !POCKETS.includes(name))) continue; const P = read(p.attributes.POSITION), N = read(p.attributes.NORMAL), U = read(p.attributes.TEXCOORD_0), JO = read(p.attributes.JOINTS_0), WE = read(p.attributes.WEIGHTS_0), I = read(p.indices), map = new Map(), o = { mat: p.material, P: [], N: [], U: [], J: [], W: [], I: [] };
+    for (const i of I) { if (!map.has(i)) { map.set(i, o.P.length / 3); for (let k = 0; k < 3; k++) { o.P.push(P[i * 3 + k]); o.N.push(N[i * 3 + k]); } o.U.push(U[i * 2], U[i * 2 + 1]);
+      const m = new Map(); for (let k = 0; k < 4; k++) if (WE[i * 4 + k] > 0) { const q = joint(sk.joints[JO[i * 4 + k]]); m.set(q, (m.get(q) || 0) + WE[i * 4 + k]); }
+      const l = [...m].sort((a, b) => b[1] - a[1]).slice(0, 4), s = l.reduce((a, b) => a + b[1], 0) || 1; let left = 255; for (let k = 0; k < 4; k++) { const w = k < l.length ? Math.min(left, k === l.length - 1 ? left : Math.round((l[k][1] / s) * 255)) : 0; left -= w; o.J.push(l[k]?.[0] || 0); o.W.push(w); } } o.I.push(map.get(i)); }
+    parts.push(o); } });
+  const all = parts.map((p) => names[p.mat]).filter((n) => !/^[FM]00/.test(n)), sets = { top: [], bottom: [], shoes: [], acc: [], own: [] }, rest = [];
+  for (const p of parts) { const n = names[p.mat]; if (/^[FM]00/.test(n)) rest.push(p); else sets[classOf(n, all)].push(p); }
+  // fewer triangles: seams, hems and creases are kept, flat cloth goes first
+  const cut = (p, most) => { const idx = new Uint32Array(p.I), n = p.P.length / 3, at = new Float32Array(n * 5); if (idx.length / 3 <= most) return; for (let i = 0; i < n; i++) at.set([p.N[i * 3], p.N[i * 3 + 1], p.N[i * 3 + 2], p.U[i * 2], p.U[i * 2 + 1]], i * 5);
+    const [I] = S.simplifyWithAttributes(idx, new Float32Array(p.P), 3, at, 5, [.25, .25, .25, .6, .6], null, Math.floor(most) * 3, .05, ['Prune']); const map = new Map(), o = { P: [], N: [], U: [], J: [], W: [] };
+    p.I = [...I].map((i) => { if (!map.has(i)) { map.set(i, map.size); for (const [k, w] of [['P', 3], ['N', 3], ['U', 2], ['J', 4], ['W', 4]]) for (let c = 0; c < w; c++) o[k].push(p[k][i * w + c]); } return map.get(i); }); Object.assign(p, o); };
+  // what to write
+  const views = [], chunks = [], acc = []; let len = 0;
+  const view = (b, target) => { const pad = (4 - len % 4) % 4; if (pad) { chunks.push(Buffer.alloc(pad)); len += pad; } views.push({ buffer: 0, byteOffset: len, byteLength: b.length, ...(target ? { target } : {}) }); chunks.push(b); len += b.length; return views.length - 1; }, u8 = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
+  const put = (arr, componentType, type, x = {}, target) => acc.push({ bufferView: view(u8(arr), target), componentType, type, count: arr.length / W[type], ...x }) - 1;
+  const images = [], textures = [], tex = (b, name) => textures.push({ source: images.push({ name, mimeType: 'image/webp', bufferView: view(b) }) - 1, sampler: 0 }) - 1;
+  const mats = [], vprops = [], prims = { Face: [], Body: [], Cloth: [], Hair: [] };
+  const prim = (where, p, material) => { const mn = [9, 9, 9], mx = [-9, -9, -9]; p.P.forEach((v, i) => { mn[i % 3] = Math.min(mn[i % 3], v); mx[i % 3] = Math.max(mx[i % 3], v); });
+    prims[where].push({ attributes: { POSITION: put(new Float32Array(p.P), 5126, 'VEC3', { min: mn.map(Math.fround), max: mx.map(Math.fround) }, 34962), NORMAL: put(new Float32Array(p.N), 5126, 'VEC3', {}, 34962), TEXCOORD_0: put(new Float32Array(p.U), 5126, 'VEC2', {}, 34962), JOINTS_0: put(new Uint8Array(p.J), 5121, 'VEC4', {}, 34962), WEIGHTS_0: put(new Uint8Array(p.W), 5121, 'VEC4', { normalized: true }, 34962) }, indices: put(p.P.length / 3 < 65535 ? new Uint16Array(p.I) : new Uint32Array(p.I), p.P.length / 3 < 65535 ? 5123 : 5125, 'SCALAR', {}, 34963), material }); };
+  const kept = new Map(), pics = new Map(); let tris = 0;
+  const material = async (i) => { if (kept.has(i)) return kept.get(i); const m = structuredClone(J.materials[i]), q = structuredClone(props[i]), hair = /_HAIR/.test(m.name), big = /Face_00_SKIN|EyeIris/.test(m.name) ? 1024 : hair ? 768 : 512, X = q.textureProperties, pic = async (t, size) => { const s = J.textures[t].source; if (!pics.has(s)) pics.set(s, tex(await sharp(image(t)).resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true }).webp({ quality: 86, alphaQuality: 90 }).toBuffer(), m.name)); return pics.get(s); };
+    const main = X._MainTex === undefined ? undefined : await pic(X._MainTex, big), shine = hair && X._EmissionMap !== undefined ? await pic(X._EmissionMap, 512) : undefined; q.textureProperties = { ...(main !== undefined ? { _MainTex: main, _ShadeTexture: main } : {}), ...(shine !== undefined ? { _EmissionMap: shine } : {}) }; if (shine === undefined && q.vectorProperties._EmissionColor) q.vectorProperties._EmissionColor = [0, 0, 0, 1];
+    delete m.normalTexture; delete m.emissiveTexture; delete m.occlusionTexture; m.pbrMetallicRoughness = { ...m.pbrMetallicRoughness }; if (main !== undefined) m.pbrMetallicRoughness.baseColorTexture = { index: main }; else delete m.pbrMetallicRoughness.baseColorTexture; vprops.push(q); kept.set(i, mats.push(m) - 1); return kept.get(i); };
+  for (const p of rest) { const n = names[p.mat]; if (/_HAIR/.test(n)) cut(p, HAIR); tris += p.I.length / 3; prim(/_HAIR/.test(n) ? 'Hair' : /Body/.test(n) ? 'Body' : 'Face', p, await material(p.mat)); }
+  // the clothes: one part and one picture for everything dyed alike
+  for (const [k, L] of Object.entries(sets)) { if (!L.length) continue; const [title, most] = CLASS[k], sum = L.reduce((a, p) => a + Math.sqrt(p.I.length), 0); for (const p of L) cut(p, most * Math.sqrt(p.I.length) / sum);
+    const cols = Math.ceil(Math.sqrt(L.length)), rows = Math.ceil(L.length / cols), C = L.length === 1 ? 768 : Math.floor(1024 / cols), pad = 3, one = { P: [], N: [], U: [], J: [], W: [], I: [] }, cells = [];
+    for (const [i, p] of L.entries()) { const cx = i % cols, cy = Math.floor(i / cols), base = one.P.length / 3; cells.push({ input: await sharp(image(props[p.mat].textureProperties._MainTex)).resize(C - pad * 2, C - pad * 2, { fit: 'fill' }).extend({ top: pad, bottom: pad, left: pad, right: pad, extendWith: 'copy' }).removeAlpha().png().toBuffer(), left: cx * C, top: cy * C });
+      for (let v = 0; v < p.U.length / 2; v++) one.U.push((cx * C + pad + Math.min(1, Math.max(0, p.U[v * 2])) * (C - pad * 2)) / (cols * C), (cy * C + pad + Math.min(1, Math.max(0, p.U[v * 2 + 1])) * (C - pad * 2)) / (rows * C));
+      for (const q of ['P', 'N', 'J', 'W']) for (const x of p[q]) one[q].push(x); for (const x of p.I) one.I.push(x + base); }
+    const t = tex(await sharp({ create: { width: cols * C, height: rows * C, channels: 3, background: '#888' } }).composite(cells).webp({ quality: 86 }).toBuffer(), k), lead = L.reduce((a, b) => (b.I.length > a.I.length ? b : a)).mat, q = structuredClone(props[lead]), m = structuredClone(J.materials[lead]);
+    q.name = m.name = title; q.textureProperties = { _MainTex: t, _ShadeTexture: t }; q.vectorProperties._EmissionColor = [0, 0, 0, 1]; delete m.normalTexture; delete m.emissiveTexture; m.pbrMetallicRoughness = { baseColorTexture: { index: t }, metallicFactor: 0, roughnessFactor: .9 }; tris += one.I.length / 3; vprops.push(q); prim('Cloth', one, mats.push(m) - 1); }
+  // the file, with nothing in it that isn't used
+  for (const n of J.nodes) { delete n.mesh; delete n.skin; if (n.children) { n.children = n.children.filter((c) => !/^J_Sec/.test(J.nodes[c].name || '')); if (!n.children.length) delete n.children; } }
+  const meshes = [], scene = J.scenes[J.scene || 0]; scene.nodes = scene.nodes.filter((i) => J.nodes[i].children); for (const [n, l] of Object.entries(prims)) if (l.length) scene.nodes.push(J.nodes.push({ name: n, mesh: meshes.push({ name: n, primitives: l }) - 1, skin: 0 }) - 1);
+  const skins = [{ joints, inverseBindMatrices: put(new Float32Array(ibm), 5126, 'MAT4') }]; if (joints.length > 255) throw new Error('bones');
+  // (the nodes numbered anew: only those the figure stands on)
+  const live = [], walk = (i) => { live.push(i); (J.nodes[i].children || []).forEach(walk); }; scene.nodes.forEach(walk); const to = new Map(live.map((o, i) => [o, i])), nodes = live.map((i) => { const n = J.nodes[i]; if (n.children) n.children = n.children.map((c) => to.get(c)); delete n.extras; return n; }); scene.nodes = scene.nodes.map((i) => to.get(i)); skins[0].joints = joints.map((i) => to.get(i));
+  V.humanoid.humanBones = V.humanoid.humanBones.filter((b) => to.has(b.node)).map((b) => ({ ...b, node: to.get(b.node) })); V.materialProperties = vprops; V.blendShapeMaster = { blendShapeGroups: [] }; V.secondaryAnimation = { boneGroups: [], colliderGroups: [] }; if (V.firstPerson) { V.firstPerson.firstPersonBone = to.get(V.firstPerson.firstPersonBone) ?? -1; V.firstPerson.meshAnnotations = []; } delete V.meta.texture; V.meta.title = name; V.meta.author = 'The Open Space (character creator, from pixiv\'s CC0 VRoid models)';
+  const o = { asset: J.asset, extensionsUsed: J.extensionsUsed, scene: 0, scenes: [scene], nodes, meshes, skins, materials: mats, textures, images, samplers: [J.samplers?.[0] || {}], accessors: acc, bufferViews: views, buffers: [{ byteLength: len }], extensions: { VRM: V } };
+  let t = Buffer.from(JSON.stringify(o)); t = Buffer.concat([t, Buffer.alloc((4 - t.length % 4) % 4, 32)]); const body = Buffer.concat([...chunks, Buffer.alloc((4 - len % 4) % 4)]), h = Buffer.alloc(20), h2 = Buffer.alloc(8); h.writeUInt32LE(0x46546C67, 0); h.writeUInt32LE(2, 4); h.writeUInt32LE(28 + t.length + body.length, 8); h.writeUInt32LE(t.length, 12); h.writeUInt32LE(0x4E4F534A, 16); h2.writeUInt32LE(body.length, 0); h2.writeUInt32LE(0x004E4942, 4);
+  fs.writeFileSync(path.join(OUT, name + '.vrm'), Buffer.concat([h, t, h2, body])); console.log(name, (buf.length / 1e6).toFixed(1), '->', ((28 + t.length + body.length) / 1e6).toFixed(2), 'MB', tris, 'triangles', joints.length, 'bones');
+}
+await Promise.all(fs.readdirSync(IN).map((f) => f.replace('.vrm', '')).filter((n) => !only.length || only.includes(n)).map(pack));

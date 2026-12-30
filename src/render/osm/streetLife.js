@@ -6,6 +6,7 @@ import { Crossing } from './crossing.js';
 import { insidePoly, nearestEdge } from './streetParkour.js';
 import { stretchTables } from './stretchTables.js';
 import { NearCrowd } from '../chars/npcVrm.js';
+import { momentOf, seated } from '../chars/pedActs.js';
 import { Ragdolls } from '../chars/ragdoll.js';
 import { ranInto } from './carBodies.js';
 import { haptic } from '../../telegram.js';
@@ -780,14 +781,20 @@ export class StreetLife {
     if (Math.random() < 0.8 && this.osm.plateau?.roadAt(W.x - W.dz * o, W.z + W.dx * o)) return null; // (a surveyed street with no pavement: few)
     p.side = Math.sign(o) || 1; p.off = Math.abs(o); p.free = o;
     this.peds.push(p);
-    // everyday moments: walkers texting as they go (Tokyo most of all), people on their own taking a call
-    if (!idle && Math.random() < (this.asia ? 0.3 : 0.15)) { p.text = true; p.speed *= 0.85; }
+    p.keen = this.asia ? 1.35 : 0.85; // (Tokyo is on its phone most of all)
+    // people out together walk side by side, talking (pedActs.js beside: which way their friend is)
+    if (!idle && Math.random() < 0.3 && this.peds.length < (this.pedCap ?? this.maxPeds)) {
+      const q = { ...p, look: quietLook(randomLook(this.wardrobe)), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3), habit: null, with: p, wing: 0 };
+      this.kitOut(q); p.friend = q; q.friend = p;
+      p.speed = q.speed = Math.min(p.speed, rand(1.0, 1.25)); p.chat = q.chat = true; p.buddy = q; q.buddy = p;
+      this.peds.push(q);
+    }
     // people standing about often stand in twos, facing each other
     if (idle && Math.random() < 0.65 && this.peds.length < (this.pedCap ?? this.maxPeds)) {
       const q = { ...p, look: quietLook(randomLook(this.wardrobe)), pos: new THREE.Vector3(), push: new THREE.Vector3(), fly: new THREE.Vector3(), scale: rand(0.92, 1.06), phase: rand(0, 6.3) };
       q.off = p.off + (p.off > 1 && p.off - 0.85 > e.r.hw ? -0.85 : 0.85); q.free = q.off * q.side;
       if (this.laneAt(W.x - W.dz * q.free, W.z + W.dx * q.free, W.rise) > 1 || this.wallIn(W.x - W.dz * q.free, W.z + W.dx * q.free, this.view.standAtXZ(W.x, W.z), 0.3)) return p;
-      this.kitOut(q);
+      q.habit = null; this.kitOut(q);
       p.buddy = q; q.buddy = p;
       p.chat = q.chat = true; // chatting: hands going, nods
       this.peds.push(q);
@@ -1100,28 +1107,33 @@ export class StreetLife {
     p.srcX = walker.x; p.srcZ = walker.z;
     if (Math.random() < 0.6) { p.film = 3 + Math.random() * 3; p.scared = p.film + 8; } else { p.point = 1.6 + Math.random(); p.scared = p.point + 8; }
   }
-  // the arms, head and phone for whatever moment someone is in (fighters and job people pose their own)
-  moment(p, t) {
-    p.armR = p.armL = p.elbowR = p.elbowL = undefined; p.phone = false; p.armsUp = 0;
-    if (p.down > 0 || p.flee > 0 || p.cower > 0 || p.film > 0) return;
-    const w = t * 1.0 + p.phase;
-    if (p.cheer > 0) {
-      const b = Math.sin(t * 10 + p.phase * 3);
-      p.armR = 2.75 + 0.2 * b; p.armL = 2.75 - 0.2 * b; p.elbowR = p.elbowL = 0.3 + 0.2 * b;
-      p.pos.y += Math.max(0, b) * 0.09; p.look2 = -0.15;
-    } else if (p.point > 0) {
-      p.armR = 1.5; p.elbowR = 0.05; p.look2 = -0.05;
-    } else if (p.umb) {
-      p.armR = 0.32; p.elbowR = 2.2; // (the handle in front of the shoulder)
-    } else if (p.text) {
-      p.armR = 0.7; p.elbowR = 1.6; p.armL = 0.55; p.elbowL = 1.45; p.phone = true; p.look2 = 0.4;
-    } else if (p.call) {
-      p.armR = 0.3; p.elbowR = 2.65; p.phone = true; p.look2 = 0.05 * Math.sin(w * 0.5); p.turn = 0.25 * Math.sin(w * 0.23);
-    } else if (p.chat) {
-      const g = Math.max(0, Math.sin(w * 1.7)) * Math.max(0, Math.sin(w * 0.37 + 1));
-      p.armR = 0.3 + 0.75 * g; p.elbowR = 0.6 + 0.9 * g; p.look2 = 0.06 * Math.sin(w * 2.3); p.turn = 0.12 * Math.sin(w * 0.4);
+  // someone walking with a friend: beside them, on whichever side there is room for it; behind them where there is none
+  keepUp(p, dt) {
+    const o = p.with, W = p.wW ||= {};
+    if (o?.at) { p.with = o.with = null; p.beside = o.beside = 0; p.chat = false; p.free = undefined; return false; } // (gone ahead on to the square: found again there)
+    if (!o || o.down > 0 || o.flee > 0 || p.flee > 0 || p.down > 0 || o.gone || (o.pos.x - p.pos.x) ** 2 + (o.pos.z - p.pos.z) ** 2 > 64) { if (o) this.part(p); return false; }
+    p.r = o.r; p.v = o.v; p.dir = o.dir; p.t = o.t; p.side = o.side; p.off = o.off; p.speed = o.speed; p.up = o.up;
+    if ((p.wingT = (p.wingT ?? 0) - dt) <= 0) {
+      p.wingT = 0.5; this.where(o, W); const f = o.free ?? o.off * o.side, y = this.view.standAtXZ(o.pos.x, o.pos.z, o.pos.y);
+      const room = (w) => { for (const a of [0, 1.4]) { const x = W.x + W.dx * a - W.dz * (f + w), z = W.z + W.dz * a + W.dx * (f + w); if (this.laneAt(x, z, p.up ?? W.rise) > 1 || this.wallIn(x, z, y, 0.32)) return false; } return true; };
+      const w = p.wing || (f > 0 ? 0.72 : -0.72); p.wing = room(w) ? w : room(-w) ? -w : 0;
     }
+    p.free = (o.free ?? o.off * o.side) + p.wing;
+    const s = Math.sign(p.wing); p.beside = s; o.beside = -s; // (p on the right of o: o turns right, which is minus)
+    return true;
   }
+  // nobody walks through anybody: a step aside for whoever is in the way (the wall and kerb checks still have the last word)
+  giveWay(p, i, W, dt) {
+    if ((this.pedTurn + i) % 3 === 0 || p.near?.gone) { p.near = null; let b = 0.8 * 0.8; for (const q of this.peds) { if (q === p || q.fresh || q.down > 0) continue; const x = q.pos.x - p.pos.x, z = q.pos.z - p.pos.z, d = x * x + z * z; if (d < b && Math.abs(q.pos.y - p.pos.y) < 1.5) { b = d; p.near = q; } } }
+    const q = p.near; if (!q) return;
+    const x = p.pos.x - q.pos.x, z = p.pos.z - q.pos.z, d = Math.hypot(x, z), least = q === p.with || q.with === p ? 0.5 : 0.62; if (d >= least) return;
+    const side = x * -W.dz + z * W.dx, s = Math.abs(side) > 0.03 ? Math.sign(side) : p.phase % 2 < 1 ? 1 : -1, f = (least - d) * Math.min(1, dt * 7);
+    p.push.x -= W.dz * s * f; p.push.z += W.dx * s * f; // (sideways to the way they walk)
+  }
+  lose(i) { const p = this.peds[i]; p.gone = true; this.peds.splice(i, 1); } // (gone: whoever walked with them walks on alone)
+  part(p) { const o = p.with || p.friend; for (const q of [p, o]) if (q) { q.with = q.friend = q.buddy = null; q.chat = false; q.beside = 0; q.free = undefined; } }
+  // the arms, head and phone for whatever moment someone is in (chars/pedActs.js; fighters and job people pose their own)
+  moment(p, t) { momentOf(p, t, this.you); }
   // standing people within r of (x, z): who would see a crime there
   witnesses(x, z, y = null, r = 30) {
     let n = 0;
@@ -1199,6 +1211,7 @@ export class StreetLife {
     const W = {}, drive = this.view.drive, walk = this.view.walk;
     const me = drive.active ? drive.car : null;
     const walker = walk.active && walk.ctrl ? walk.ctrl.pos : null;
+    this.you = walker || me?.pos || null; // (whom they may glance at)
     const R = this.people;
     this.pedTurn = (this.pedTurn || 0) + 1;
     this.dolls.begin();
@@ -1207,12 +1220,12 @@ export class StreetLife {
       const p = this.peds[i];
       p.umb = this.raining ? p.brolly : null;
       if (!p.at && this.crossing.on && !p.fresh && this.crossing.owns(p.pos.x, p.pos.z)) { // (walked in from a street round it: the crossing's now, if it has room)
-        if (this.crossing.count < this.maxCross * 1.1) { this.crossing.adopt(p); this.crossing.count++; } else if (p.down <= 0 && !p.turned) { p.turned = 6; p.dir = -p.dir; p.v -= p.dir; p.t = Math.max(0, segLen(p.r.pts, p.v, p.dir) - p.t); p.side = -p.side; p.free = undefined; }
+        if (this.crossing.count < this.maxCross * 1.1) { const f = p.friend?.at; this.crossing.adopt(p, f && !p.friend.gone && !f.i ? f.team : undefined); this.crossing.count++; } else if (p.down <= 0 && !p.turned) { p.turned = 6; p.dir = -p.dir; p.v -= p.dir; p.t = Math.max(0, segLen(p.r.pts, p.v, p.dir) - p.t); p.side = -p.side; p.free = undefined; }
       }
       if (p.turned) p.turned = Math.max(0, p.turned - dt0);
-      if (p.at && !this.crossing.on) { this.peds.splice(i, 1); continue; }
+      if (p.at && !this.crossing.on) { this.lose(i); continue; }
       if (!p.at && !this.resolve(p)) continue;
-      if (Math.hypot(p.pos.x - fx, p.pos.z - fz) > 190 && !p.fresh) { this.peds.splice(i, 1); continue; }
+      if (Math.hypot(p.pos.x - fx, p.pos.z - fz) > 190 && !p.fresh) { this.lose(i); continue; }
       // (people further off take their steps every other frame, two at a time, half of them in each: at that distance a
       // step is less than a pixel)
       let dt = dt0;
@@ -1227,7 +1240,7 @@ export class StreetLife {
         if (p.rag) {
           if (me && Math.abs(me.speed) > 3 && p.rag.state === 'rise' && level(me.pos.y, p.pos.y) && ranInto(me, p.pos, 0.3)) this.dolls.start(p, me); // (hit again, half up)
           const on = p.rag.step(dt);
-          if (p.rag.gone) { this.dolls.end(p.rag); this.peds.splice(i, 1); continue; }
+          if (p.rag.gone) { this.dolls.end(p.rag); this.lose(i); continue; }
           if (on && R.near.slots.get(p.look)?.fig === p.rag.fig) { if (!this.osm.plateau?.below(p.pos.x, p.pos.z, p.pos.y)) { R.draw(p); continue; } } else p.down = 0;
         } else {
           // (too many at once, or their figure not in yet: a plain fall, tipped over the way they were pushed)
@@ -1277,13 +1290,14 @@ export class StreetLife {
           continue;
         }
         if (p.idle && this.osm.rail?.crossings?.onRails(p.pos.x, p.pos.z)) { p.idle = p.chat = p.call = false; p.speed = 1.3; p.buddy = null; } // (nobody stands about on a level crossing)
-        const still = !run && (p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 || this.osm.rail?.crossings?.shut(p.pos.x, p.pos.z, Math.sin(p.yaw), -Math.cos(p.yaw)));
-        const speed = run ? 4.2 : p.speed;
+        const still = !run && (p.stop > 0 || p.with?.stop > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 || this.osm.rail?.crossings?.shut(p.pos.x, p.pos.z, Math.sin(p.yaw), -Math.cos(p.yaw)));
+        const speed = run ? 4.2 : p.speed * (p.act === 'text' ? 0.82 : 1) * (p.look?.old ? 0.8 : 1); // (slower with their eyes on a phone)
         // (not while it is still on its way over to its line, over a crossing or round a wall)
-        if (((!p.idle && !still) || run) && !(p.lag > 1.2)) { const r0 = p.r, d0 = p.dir; this.advance(p, (run ? p.speed : speed) * dt, false); if (p.r !== r0 || p.dir !== d0) { p.free = undefined; p.lookT = 0; } }
+        const along = p.with ? this.keepUp(p, dt) : false;
+        if (((!p.idle && !still) || run) && !(p.lag > 1.2) && !along) { const r0 = p.r, d0 = p.dir; this.advance(p, (run ? p.speed : speed) * dt, false); if (p.r !== r0 || p.dir !== d0) { p.free = undefined; p.lookT = 0; } }
         this.where(p, W);
         // the strip that is free here and just ahead, looked for a few times a second
-        if ((p.lookT = (p.lookT ?? Math.random() * 0.4) - dt) <= 0 && !p.idle) {
+        if ((p.lookT = (p.lookT ?? Math.random() * 0.4) - dt) <= 0 && !p.idle && !along) {
           p.lookT = 0.4;
           if (!p.fresh) p.up = p.pos.y - this.view.groundAtXZ(p.pos.x, p.pos.z); // (how high over the ground they really are: beside a ramp, not on it)
           const o = this.freeOff(p, W.x + W.dx * 1.2, W.z + W.dz * 1.2, W.dx, W.dz);
@@ -1292,6 +1306,9 @@ export class StreetLife {
         }
         const off = p.idle ? p.off * p.side : p.free ?? p.off * p.side;
         let tx = W.x - W.dz * off, tz = W.z + W.dx * off;
+        // (no room beside their friend: a step behind them)
+        if (along && !p.wing) { const o = p.with; tx = o.pos.x - Math.sin(o.yaw) * 0.95; tz = o.pos.z + Math.cos(o.yaw) * 0.95; }
+        if (!p.idle && !run && !p.fresh) this.giveWay(p, i, W, dt);
         if (run) { p.push.x += p.fleeX * 4.2 * dt; p.push.z += p.fleeZ * 4.2 * dt; }
         // step round you
         if (walker) {
@@ -1307,8 +1324,8 @@ export class StreetLife {
         if (p.back) { p.push.set(0, 0, 0); p.back = false; p.home = true; } // getting back to the pavement after a fall: on foot, however far they were thrown
         p.push.multiplyScalar(Math.exp(-dt * (run ? 0.3 : 0.8)));
         tx += p.push.x; tz += p.push.z;
-        const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.film > 0 || p.cheer > 0 || p.point > 0 ? Math.atan2(p.srcX - p.pos.x, -(p.srcZ - p.pos.z)) : still ? p.yaw : p.idle ? (p.buddy && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
-        if (p.fresh && this.wallIn(tx, tz, this.view.groundAtXZ(tx, tz) + 0.3, 0.25)) { this.peds.splice(i, 1); continue; }
+        const yawT = run ? Math.atan2(p.fleeX, -p.fleeZ) : p.film > 0 || p.cheer > 0 || p.point > 0 ? Math.atan2(p.srcX - p.pos.x, -(p.srcZ - p.pos.z)) : still ? p.yaw : p.idle ? (p.buddy && !p.buddy.gone && p.buddy.down <= 0 ? Math.atan2(p.buddy.pos.x - p.pos.x, -(p.buddy.pos.z - p.pos.z)) : p.yaw) : Math.atan2(W.dx, -W.dz);
+        if (p.fresh && this.wallIn(tx, tz, this.view.groundAtXZ(tx, tz) + 0.3, 0.25)) { this.lose(i); continue; }
         if (p.fresh) { p.pos.set(tx, this.view.groundAtXZ(tx, tz) + 0.3, tz); p.yaw = yawT; p.fresh = false; }
         else {
           // at a walk, or a run: eased straight to its line it slid across the junctions
@@ -1341,16 +1358,16 @@ export class StreetLife {
           // held up behind a wall for a while: gone, once you can't see it happen
           if (p.home && p.lag < 1.2) p.home = false;
           p.stuck = p.lag > 1.2 && st > 0 && !(p.home && gone > st * 0.5) ? (p.stuck || 0) + dt : 0;
-          if (p.stuck > 14 || (p.stuck > 3 && Math.hypot(nx - fx, nz - fz) > 40)) { this.peds.splice(i, 1); continue; }
+          if (p.stuck > 14 || (p.stuck > 3 && Math.hypot(nx - fx, nz - fz) > 40)) { this.lose(i); continue; }
           const face = p.lag > 0.8 && !run && !still ? Math.atan2(ox, -oz) : yawT; // (crossing over: the way it goes)
           p.yaw += Math.atan2(Math.sin(face - p.yaw), Math.cos(face - p.yaw)) * (1 - Math.exp(-dt * 6));
         }
         p.pos.y = this.view.standAtXZ(p.pos.x, p.pos.z, p.pos.y); // (the level it is on: under a bridge or up a raised approach)
         p.phase += dt * (p.idle && !run ? 0 : speed * 4.3);
       }
-      p.gait = p.down > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
+      p.gait = p.down > 0 || p.cower > 0 || p.film > 0 || p.cheer > 0 || p.point > 0 || p.stop > 0 || p.with?.stop > 0 ? 0 : p.flee > 0 ? 2 : p.idle ? 0 : p.speed / 1.35;
       this.moment(p, this.clock);
-      if (this.osm.plateau?.below(p.pos.x, p.pos.z, p.pos.y)) { this.peds.splice(i, 1); continue; } // (nobody walks in the expressway's cut or tunnel)
+      if (this.osm.plateau?.below(p.pos.x, p.pos.z, p.pos.y)) { this.lose(i); continue; } // (nobody walks in the expressway's cut or tunnel)
       if (!this.inLens(p)) R.draw(p);
     }
     // people the jobs put on the street (a fare waving at the kerb, a crew, a passenger walking off)
@@ -1359,7 +1376,6 @@ export class StreetLife {
     for (const p of (this.stationPeople ||= new StationPeople(this)).update(dt0)) R.draw(p); // on the platforms, in the passages, over the crossings
     for (const p of this.view.ride?.crowd() || []) R.draw(p); // the passengers in the train you're riding
     // café tables at real cafés, with people sitting at them
-    const sitter = { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, sit: 1, phase: 0 };
     for (const c of [...this.cafes, ...stretchTables(this.osm, this.wardrobe, this.guests ||= [])]) {
       if (Math.hypot(c.x - fx, c.z - fz) > 160) continue;
       if (!c.own) R.table(c.x, c.y, c.z, c.yaw); // (a hand-set street has its own)
@@ -1368,11 +1384,11 @@ export class StreetLife {
         if (!d) return;
         const side = k ? 1 : -1;
         d.phase += dt0;
+        const sitter = (d.s ||= { pos: new THREE.Vector3(), yaw: 0, scale: 1, gait: 0, sit: 1, phase: 0 });
         sitter.pos.set(c.x + side * 0.62 * ax, c.y, c.z + side * 0.62 * az);
         sitter.yaw = Math.atan2(-side * ax, side * az);
         sitter.look = d.look; sitter.phase = d.phase;
-        sitter.look2 = 0.12 + Math.sin(d.phase * 0.7) * 0.08; // glancing down at the table, up again
-        sitter.turn = Math.sin(d.phase * 0.31) * 0.3;
+        seated(sitter, this.clock, k, c.diners[1 - k] ? (c.seed ??= Math.random() * 20) : null); // (talking by turns, drinking, or on their phone)
         R.draw(sitter);
       });
     }
