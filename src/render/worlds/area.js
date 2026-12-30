@@ -5,13 +5,15 @@ import { worldBox } from '../chars/simTextures.js';
 // axis-aligned collision boxes the parkour controller runs on, the meshes the chase camera collides with, and the
 // interaction points (E prompts). Labels are glowing holo signs.
 
-export function label(text, sub = '', color = '#7fe6ff') {
+// plate: on a dark board, for a sign out in daylight
+export function label(text, sub = '', color = '#7fe6ff', plate = false) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
   const g = c.getContext('2d');
   g.font = '700 54px "Rajdhani", "Segoe UI", sans-serif'; g.textAlign = 'center';
-  g.shadowColor = color; g.shadowBlur = 18; g.fillStyle = color;
-  g.fillText(text, 256, 66);
-  if (sub) { g.font = '500 26px "Rajdhani", "Segoe UI", sans-serif'; g.shadowBlur = 8; g.fillStyle = '#cfefff'; g.fillText(sub, 256, 108); }
+  if (plate) { const h = sub ? 116 : 76; g.fillStyle = 'rgba(10,13,18,0.86)'; g.fillRect(4, 6, 504, h); g.fillStyle = color; g.fillRect(4, 6, 8, h); }
+  g.shadowColor = color; g.shadowBlur = plate ? 0 : 18; g.fillStyle = color;
+  g.fillText(text, 256, 66, 470);
+  if (sub) { g.font = '500 26px "Rajdhani", "Segoe UI", sans-serif'; g.shadowBlur = plate ? 0 : 8; g.fillStyle = plate ? '#ffffff' : '#cfefff'; g.fillText(sub, 256, 105, 470); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
   s.scale.set(4, 1, 1);

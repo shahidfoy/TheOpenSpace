@@ -41,22 +41,21 @@ const SNIPER = {
 const stepsOf = (kit) => (kit?.cls?.id !== 'sniper' ? STEPS : STEPS.map((s) => { const o = SNIPER[s[5]]; return o ? s.map((x, i) => o[i] ?? x) : s; }));
 
 export class KitTutorial {
-  constructor(parent) {
+  // again: the button that starts it over, shown once it is done
+  constructor(parent, again) {
     const el = (this.el = document.createElement('div'));
     el.className = 'kit-tut'; el.hidden = true;
     el.innerHTML = `
-      <div class="kt-head"><span class="kt-step"></span><b class="kt-title"></b><button class="kt-skip">SKIP STEP</button></div>
+      <div class="kt-head"><span class="kt-step"></span><b class="kt-title"></b><button class="kt-skip">SKIP</button><button class="kt-end" aria-label="Close the tutorial">✕</button></div>
       <p class="kt-text"></p>
       <div class="kt-keys"></div>
       <div class="kt-task"><i></i><span></span><em></em></div>
       <div class="kt-dots"></div>`;
     parent.appendChild(el);
-    const again = (this.again = document.createElement('button'));
-    again.className = 'kit-tut-again'; again.hidden = true; again.textContent = '↻ ABILITY TUTORIAL';
-    parent.appendChild(again);
+    this.again = again;
     this.q = (s) => el.querySelector(s);
     this.q('.kt-skip').addEventListener('click', () => this.next());
-    again.addEventListener('click', () => this.restart());
+    this.q('.kt-end').addEventListener('click', () => { this.i = STEPS.length - 1; this.next(); });
     this.q('.kt-dots').innerHTML = STEPS.map(() => '<i></i>').join('');
     let done = false;
     try { done = localStorage.getItem(DONE_KEY) === '1'; } catch { /* private mode */ }
@@ -87,7 +86,7 @@ export class KitTutorial {
     const sig = `${this.i}|${keyboard}|${kit.cls?.id}`;
     if (this.shown !== sig) {
       this.shown = sig;
-      this.q('.kt-step').textContent = `TUTORIAL ${this.i + 1}/${STEPS.length}`;
+      this.q('.kt-step').textContent = `${this.i + 1}/${STEPS.length}`;
       this.q('.kt-title').textContent = title;
       this.q('.kt-text').textContent = text;
       this.q('.kt-keys').innerHTML = keyboard ? keys : touch;

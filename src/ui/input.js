@@ -165,7 +165,7 @@ export function createInput(app) {
     out.zoom = zoom;
     zoom = 1;
     out.mine = now.mine || !!keys.Space;
-    out.boost = now.boost || !!keys.ShiftLeft || !!keys.ShiftRight || (joy.run && app.mode === 'earth' && !!app.earthView?.walk?.active);
+    out.boost = now.boost || !!keys.ShiftLeft || !!keys.ShiftRight || (joy.run && (app.mode === 'ship' || (app.mode === 'earth' && !!app.earthView?.walk?.active)));
     out.jump = now.up || !!keys.Space;
     out.slashHold = now.mine;
     // primary held: J, the attack button, or the left mouse button held still (a drag steers the camera instead)

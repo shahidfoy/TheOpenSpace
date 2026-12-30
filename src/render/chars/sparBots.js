@@ -34,8 +34,9 @@ function makeBot() {
 
 export class SparBots {
   // zones: [{ name, rect: [x0, x1, z0, z1], count, max }]; onWave(zone, n) announces a wave
-  constructor(scene, fx, zones, onWave) {
-    this.fx = fx; this.onWave = onWave;
+  // on: { hit(bot, dmg, mv), struck('hit' | 'block' | 'dodge') }: told of every blow, for the readout
+  constructor(scene, fx, zones, onWave, on = {}) {
+    this.fx = fx; this.onWave = onWave; this.on = on;
     this.zones = zones.map((z) => ({ ...z, wave: 1, restT: 0, bots: [], active: false }));
     this.targets = [];
     for (const Z of this.zones) {
@@ -71,7 +72,7 @@ export class SparBots {
 
   damage(b, dmg, dir, mv) {
     if (!b.alive) return;
-    b.hp -= dmg;
+    b.hp -= dmg; b.maxHp = HP; this.on.hit?.(b, dmg, mv);
     b.state = 'stagger'; b.t = 0;
     b.vel.copy(dir).setY(0).multiplyScalar(mv?.heavy || mv?.finisher ? 7 : mv?.light ? 1.2 : 3.5);
     if (b.hp > 0) return;
@@ -113,6 +114,7 @@ export class SparBots {
             b.state = 'recover'; b.t = 0; b.cd = 1.3 + Math.random() * 0.9;
             if (d < REACH + 0.6 && Math.abs(P.pos.y - b.pos.y) < 1.6) {
               const res = sword.temporal?.catch(b, P) ? 'block' : sword.takeHit(b.pos, P);
+              this.on.struck?.(res);
               _v.copy(P.pos).setY(P.pos.y + 1.1).addScaledVector(_d.set(-dx / d, 0, -dz / d), 0.4);
               this.fx.sparksAt(_v, res === 'hit' ? 16 : 22, { color: res === 'hit' ? 0xff4a3a : 0xbfe8ff, speed: 8, life: 0.35, width: 0.03 });
             }

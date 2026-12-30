@@ -107,6 +107,7 @@ export class LunarArena {
       const a = (i / 12) * Math.PI * 2;
       const p = new THREE.Group();
       p.position.set(Math.cos(a) * (this.R + 1.4), 0, Math.sin(a) * (this.R + 1.4));
+      (this.posts ||= []).push(p);
       p.rotation.y = -a;
       const body = new THREE.Mesh(pylonGeo, MAT.hullDark);
       body.position.y = 4.5; body.castShadow = true;
@@ -155,6 +156,14 @@ export class LunarArena {
   }
 
   // flatten the terrain under the arena: { x, z, r (flat), blend }
+  // a post between the camera and your mech steps aside
+  clearPosts(eye, at) {
+    const dx = at.x - eye.x, dz = at.z - eye.z, L = dx * dx + dz * dz || 1;
+    for (const p of this.posts || []) {
+      const x = this.center.x + p.position.x - eye.x, z = this.center.z + p.position.z - eye.z, k = Math.min(1, Math.max(-0.1, (x * dx + z * dz) / L));
+      p.visible = Math.hypot(x - dx * k, z - dz * k) > 4;
+    }
+  }
   static flat() { return { x: ARENA.x, z: ARENA.z, r: ARENA.R + 6, blend: 30 }; }
 
   // ---------------- flow ----------------

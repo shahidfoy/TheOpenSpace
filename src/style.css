@@ -656,7 +656,7 @@ b, strong { font-weight: 600; }
 .enter-ship kbd { display: inline-block; margin-left: 6px; padding: 0 5px; font-family: var(--mono); font-size: 10.5px; background: rgba(10,14,22,0.2); border: 1px solid rgba(10,14,22,0.5); border-radius: 3px; }
 .enter-ship[hidden] { display: none; }
 .mode-ship .pilot-hud { display: none; }
-.mode-ship .controls .btns > :not(.up) { display: none !important; }
+.mode-ship:not(.mode-sim) .controls .btns > :not(.up) { display: none !important; }
 .mode-ship .controls .hint { display: none; }
 .ship-hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; font-family: var(--mono); color: var(--text); }
 .ship-hud[hidden] { display: none; }
@@ -777,7 +777,7 @@ b, strong { font-weight: 600; }
 
 /* training sim: the ability tutorial (ui/kitTutorial.js) */
 .kit-tut { position: absolute; left: 50%; top: calc(var(--top) + 96px); transform: translateX(-50%); width: min(460px, calc(100vw - 24px)); padding: 10px 14px 9px; background: rgba(8,11,16,0.82); border: 1px solid var(--line-2); border-left: 2px solid var(--amber); clip-path: var(--cut); font-family: var(--mono); color: #e9f1f8; pointer-events: auto; }
-.kit-tut[hidden], .kit-tut-again[hidden] { display: none; }
+.kit-tut[hidden] { display: none; }
 .kt-head { display: flex; align-items: baseline; gap: 10px; }
 .kt-step { font-size: 10px; letter-spacing: 0.18em; color: var(--amber); }
 .kt-title { font-family: var(--ui); font-size: 17px; font-weight: 700; letter-spacing: 0.08em; }
@@ -796,8 +796,6 @@ b, strong { font-weight: 600; }
 .kt-dots i { flex: 1; height: 2px; background: rgba(255,255,255,0.14); }
 .kt-dots i.done { background: #6dffa8; }
 .kt-dots i.on { background: var(--amber); }
-.kit-tut-again { position: absolute; left: 50%; top: calc(var(--top) + 96px); transform: translateX(-50%); padding: 4px 10px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; color: var(--dim); background: rgba(8,11,16,0.6); border: 1px solid var(--line-2); cursor: pointer; pointer-events: auto; }
-.kit-tut-again:hover { color: #fff; border-color: #fff; }
 @media (max-width: 640px) { .kit-tut { top: calc(var(--top) + 78px); padding: 8px 10px; } .kt-text { font-size: 12px; } }
 
 /* gun mode crosshair (render/chars/gunView.js) */
@@ -1738,3 +1736,72 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
 @media (prefers-reduced-motion: reduce) { .arc-play { animation: none; } }
 .sh-new i { display: grid; place-items: center; width: 100%; aspect-ratio: 1; font: 300 44px/1 var(--mono); color: var(--ice); background: #1a2230; }
 .sh-edit { width: 100%; margin-top: 12px; padding: 12px; font-family: var(--mono); letter-spacing: 0.12em; color: var(--ice); background: transparent; border: 1px solid var(--ice); cursor: pointer; } .sh-made[hidden] { display: none; }
+
+/* ---------- THE TRAINING SIM (body.sim, over the street's look: hud.js setSim): where you are and what your blows are worth on the
+   left, the ways out in a row on the right, the tutorial's card under them, and the middle left to the fight */
+.sim-hud { display: none; }
+body.sim .sh-title, body.sim .menu-btn, body.sim .to-menu { display: none !important; }
+body.sim .sim-hud { display: block; position: absolute; left: calc(env(safe-area-inset-left, 0px) + 20px); top: calc(var(--top) + 16px); color: var(--paper); font-family: var(--display); }
+.sim-name { display: inline-grid; gap: 3px; padding: 7px 18px 7px 13px; background: rgba(18,16,22,0.8); border-left: 5px solid var(--orange); clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+.sim-name small { font: 700 10px/1 var(--display); letter-spacing: 0.08em; color: #cfc9bb; white-space: nowrap; }
+.sim-name b { font: 700 18px/1 var(--display); text-transform: uppercase; white-space: nowrap; }
+.sim-num { display: flex; gap: 14px; width: max-content; margin-top: 5px; padding: 6px 16px 6px 13px; background: rgba(18,16,22,0.66); clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); opacity: 0; transition: opacity 0.25s; }
+.sim-num.on { opacity: 1; }
+.sim-num span { font: 700 9.5px/1 var(--display); letter-spacing: 0.04em; color: #cfc9bb; } .sim-num b { display: block; margin-bottom: 2px; font-size: 19px; color: var(--paper); font-variant-numeric: tabular-nums; } .sim-num span:nth-child(2) b { color: var(--orange); }
+body.sim .sh-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; right: calc(env(safe-area-inset-right, 0px) + 16px); top: calc(var(--top) + 16px); }
+body.sim .sh-btn { min-height: 40px; padding: 0 15px; font: 700 13px/1 var(--display); letter-spacing: 0.05em; color: var(--paper); background: rgba(18,16,22,0.8); border: 0; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+body.sim .sh-btn:hover, body.sim .sh-btn:active { color: var(--ink); background: var(--paper); }
+body.sim .sh-btn[data-act="deck"] { order: 9; } body.sim .sh-btn.sim-set { order: 8; padding: 0 13px; font-size: 18px; }
+body.sim .sh-btn.spar { color: var(--ink); background: var(--orange); }
+body.sim .kit-tut { left: calc(env(safe-area-inset-left, 0px) + 20px); top: calc(var(--top) + 122px); transform: none; width: 350px; padding: 11px 16px 11px 14px; font-family: var(--display); color: var(--paper); background: rgba(18,16,22,0.86); border: 0; border-left: 5px solid var(--orange); clip-path: none; }
+body.sim .kit-tut.ok { border-left-color: var(--energy); } body.sim .kit-tut.ok .kt-task { color: var(--energy); } body.sim .kit-tut.ok .kt-task i { background: var(--energy); border-color: var(--energy); box-shadow: none; }
+body.sim .kt-head { align-items: center; gap: 8px; } body.sim .kt-step { font: 700 13px/1 var(--display); letter-spacing: 0; color: var(--orange); }
+body.sim .kt-title { flex: 1; font: 700 17px/1.1 var(--display); letter-spacing: 0.02em; }
+.kt-end { display: none; } body.sim .kt-skip, body.sim .kt-end { display: grid; place-items: center; min-width: 32px; height: 32px; margin: 0; padding: 0 9px; font: 700 12px/1 var(--display); letter-spacing: 0.04em; color: var(--paper); background: rgba(244,239,226,0.14); border: 0; cursor: pointer; }
+body.sim .kt-skip:hover, body.sim .kt-end:hover { color: var(--ink); background: var(--paper); }
+body.sim .kt-text { margin: 7px 0 8px; font: 500 13.5px/1.35 var(--ui); color: #ddd7c9; } body.sim .kt-keys { font: 700 12.5px/1.9 var(--display); letter-spacing: 0; color: #cfc9bb; }
+body.sim .kit-tut kbd { padding: 3px 7px; font: 700 12px/1 var(--display); color: var(--ink); background: var(--paper); border: 0; border-radius: 0; }
+body.sim .kt-task { margin-top: 7px; font: 700 13.5px/1.25 var(--display); letter-spacing: 0; color: var(--paper); }
+body.sim .kt-dots i.done { background: var(--paper); }
+body.sim .sh-prompt { bottom: calc(var(--bot) + 150px); min-height: 44px; padding: 0 20px; font: 700 15px/1 var(--display); letter-spacing: 0.03em; color: var(--ink); background: var(--orange); border: 0; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+body.sim .sh-help { left: calc(env(safe-area-inset-left, 0px) + 20px); bottom: calc(var(--bot) + 18px); transform: none; padding: 6px 10px; font: 500 12px/1 var(--ui); letter-spacing: 0; color: var(--paper); background: rgba(18,16,22,0.6); }
+body.sim .ah-panel { top: calc(var(--top) + 70px); left: 20px; }
+@media (pointer: coarse) { .sh-help { display: none; } }
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
+  body.sim .sim-hud { left: calc(env(safe-area-inset-left, 0px) + 12px); top: calc(var(--top) + 10px); } body.sim .sh-btns { right: calc(env(safe-area-inset-right, 0px) + 10px); top: calc(var(--top) + 10px); }
+  .sim-name { padding: 6px 14px 6px 10px; } .sim-name b { font-size: 15px; } .sim-name small { font-size: 9px; } .sim-num { gap: 11px; padding: 5px 13px 5px 10px; } .sim-num b { font-size: 16px; }
+  body.sim .kit-tut { left: calc(env(safe-area-inset-left, 0px) + 12px); top: calc(var(--top) + 100px); }
+}
+/* a phone held upright: the buttons in a row of their own under the name, the card across the screen under that */
+@media (max-width: 599px) and (min-height: 521px) {
+  body.sim .sh-btns { left: 12px; right: 12px; top: calc(var(--top) + 58px); flex-wrap: nowrap; } body.sim .sh-btn { flex: 1 1 auto; min-height: 42px; padding: 0 8px; font-size: 12.5px; white-space: nowrap; } body.sim .sh-btn.sim-set { flex: none; width: 46px; }
+  body.sim .sim-hud { right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; } .sim-num { margin-top: 0; padding: 6px 12px 7px; gap: 10px; } .sim-num b { font-size: 15px; } .sim-num span { font-size: 8px; }
+  body.sim .kit-tut { left: 12px; right: 12px; top: calc(var(--top) + 108px); width: auto; padding: 9px 12px 10px 11px; } body.sim .kt-text { margin: 5px 0; font-size: 13px; }
+  body.sim .sh-prompt { bottom: calc(var(--bot) + 268px); } body.sim .sh-meters { bottom: calc(var(--bot) + 326px); }
+  body.sim .toasts { top: calc(var(--top) + 300px); }
+  body.sim .ah-panel { left: 12px; top: calc(var(--top) + 110px); }
+}
+/* on its side: the card stays in the left column, clear of the stick, its words fewer */
+@media (max-height: 520px) and (max-width: 899px), (max-height: 520px) and (pointer: coarse) {
+  body.sim .kit-tut { top: calc(var(--top) + 58px); width: 292px; padding: 8px 11px 9px; } body.sim .kt-text { display: none; } body.sim .kt-title { font-size: 14.5px; } body.sim .kt-keys { margin-top: 5px; font-size: 11.5px; } body.sim .kt-task { margin-top: 4px; padding-top: 5px; font-size: 12.5px; }
+  body.sim .sim-num { position: absolute; left: 0; top: 48px; } body.sim:has(.kit-tut:not([hidden])) .sim-num { left: 302px; top: 48px; margin: 0; }
+  body.sim .toasts { top: calc(var(--top) + 100px); left: 320px; right: 150px; } body.sim .sh-prompt { bottom: calc(var(--bot) + 24px); } body.sim .sh-meters { bottom: calc(var(--bot) + 84px); }
+  body.sim .fh-combo { top: 100px; }
+  body.sim .ah-panel { left: 12px; top: calc(var(--top) + 58px); }
+}
+/* the places to go: two to a row on a phone, big enough for a thumb */
+body.sim .sh-portal .sh-card-wrap { clip-path: none; border: 0; border-left: 5px solid var(--orange); background: rgba(18,16,22,0.94); max-height: calc(100dvh - 24px); font-family: var(--display); }
+body.sim .sh-portal h3 { font: 700 22px/1 var(--display); letter-spacing: 0.03em; } body.sim .sh-dest { background: none; border-color: var(--line); } body.sim .sh-dest > b { font: 700 15px/1.2 var(--display); }
+body.sim .sh-portal .sh-spots { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 7px; }
+body.sim .sh-spot { align-content: center; min-width: 0; min-height: 50px; padding: 7px 10px; font-family: var(--display); color: var(--paper); background: rgba(244,239,226,0.1); border: 0; }
+body.sim .sh-spot b { font: 700 13.5px/1.15 var(--display); letter-spacing: 0; } body.sim .sh-spot small { font: 500 11.5px/1.2 var(--ui); color: #cfc9bb; }
+body.sim .sh-spot:hover, body.sim .sh-spot:hover small { color: var(--ink); background: var(--paper); }
+body.sim .sh-portal .sh-close { position: sticky; bottom: 0; }
+/* a panel open: nothing of the sim over it. In the mech the arena has its own START button */
+body.sim:has(#ui.sheet-open) .ship-hud, body.sim .ship-hud:has(.sh-portal:not([hidden])) :is(.sim-hud, .sh-btns, .kit-tut) { visibility: hidden; }
+body.sim .sh-btn.spar { display: none; }
+@media (pointer: coarse) { .sh-btn kbd { display: none; } }
+/* the mech's START sign: under the buttons, not across the machine */
+body.sim #ui .ah-start { top: calc(var(--top) + 76px); bottom: auto; }
+@media (max-width: 599px) and (min-height: 521px) { body.sim #ui .ah-start { top: calc(var(--top) + 118px); } }
+body.sim .ah-panel { background: rgba(18,16,22,0.8); } body.sim .ah-stats { font: 700 11px/1 var(--display); letter-spacing: 0; color: #cfc9bb; }
