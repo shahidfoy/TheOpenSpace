@@ -36,9 +36,9 @@ export function gearClash(n, r) {
     default: return '';
   }
 }
-// HOW A ROBOT LIMB IS WORN WITH THESE CLOTHES. arms: 'bare' over everything, 'short' the whole arm but its shoulder cap, under a short sleeve, 'under' a long
+// HOW A ROBOT LIMB IS WORN WITH THESE CLOTHES. arms: 'bare' over everything, 'short' the whole arm but its shoulder cap, under a short sleeve ('wide': one that stands open), 'under' a long
 // sleeve, with the hand showing. legs: 'bare' the whole leg, 'short' under shorts, 'skirt' from mid-thigh, any tights ending there, 'under' a trouser leg
-export const limbWay = (r) => { const T = TOPS[r.top], B = BOTTOMS[r.bottom]; return { arms: r.coat ? 'under' : BARE.test(r.top) ? 'bare' : T.short ? 'short' : 'under', legs: B.swim && B.shape === 'legs' ? 'bare' : B.shape === 'shorts' ? 'short' : B.shape === 'skirt' || B.shape === 'long' ? 'skirt' : 'under' }; };
+export const limbWay = (r) => { const T = TOPS[r.top], B = BOTTOMS[r.bottom]; return { arms: r.coat ? 'under' : BARE.test(r.top) ? 'bare' : r.top === 'Sleeveless hoodie' ? 'wide' : T.short ? 'short' : 'under', legs: B.swim && B.shape === 'legs' ? 'bare' : B.shape === 'shorts' ? 'short' : B.shape === 'skirt' || B.shape === 'long' ? 'skirt' : 'under' }; };
 // after `slot` was changed: whatever cannot stay with it is swapped or taken off, and what was done is said. The newest choice always wins
 export function settle(r, slot = '') {
   const said = [], fits = (o, n) => o[n]?.who.includes(me(r)), swap = (k, to, why) => { if (r[k] && r[k] !== to) said.push(to ? `${r[k]} swapped for ${to.toLowerCase()}: ${why}` : `${r[k]} taken off: ${why}`); r[k] = to; delete r.dye[k]; };

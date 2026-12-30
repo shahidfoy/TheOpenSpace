@@ -64,7 +64,7 @@ test('robot arms and legs go with any clothes', () => {
     if (clash({ top, bottom, coat, male })) continue; const r = clean({ male, top, bottom, coat, gear: { arms: 70, legs: 84 } });
     assert.equal(r.top, top); assert.equal(r.bottom, bottom); assert.equal(r.coat, coat); assert.equal(r.gear.arms, 70); assert.equal(r.gear.legs, 84); const w = limbWay(r); if (coat || /^(Big h|H)oodie/.test(top)) assert.equal(w.arms, 'under');
   }
-  assert.deepEqual(limbWay(clean({ top: 'T-shirt', bottom: 'Shorts' })), { arms: 'short', legs: 'short' }); assert.deepEqual(limbWay(clean({ top: 'Vest', bottom: 'Pleated skirt' })), { arms: 'bare', legs: 'skirt' }); assert.equal(clean({ shoes: 'Tall boots', gear: { legs: 84 } }).shoes, 'Tall boots');
+  assert.deepEqual(limbWay(clean({ top: 'T-shirt', bottom: 'Shorts' })), { arms: 'short', legs: 'short' }); assert.equal(limbWay(clean({ top: 'Sleeveless hoodie' })).arms, 'wide'); assert.deepEqual(limbWay(clean({ top: 'Vest', bottom: 'Pleated skirt' })), { arms: 'bare', legs: 'skirt' }); assert.equal(clean({ shoes: 'Tall boots', gear: { legs: 84 } }).shoes, 'Tall boots');
 });
 test('a link opens the creator, or a character in it, and gives back just what went in', () => {
   const r = { ...draw(12), name: 'Mei' }, at = 'https://example.org/play/'; globalThis.location = { origin: 'https://example.org', pathname: '/play/', search: '', hash: '' };
