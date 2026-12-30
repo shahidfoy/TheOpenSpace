@@ -14,13 +14,14 @@ import { defs, mine } from '../../creator/mine.js';
 
 const WARM = { rt: null }; // (shared by every warm-up)
 // how much of the body's speed the hair feels; how much of each frame's turn (at 60 fps); the most turn it feels (rad)
-const SPRING_FLOW = 0.04, SPRING_TURN = 0.12, SPRING_TURN_MAX = 0.2;
+const SPRING_FLOW = 0.055, WIND_EASE = 1.6;
 // the wind on a run: gravity added per m/s of the body's speed (up to SPRING_WIND_MAX m/s), and how fast the speed it
 // follows catches up with the body's (1/s)
 const SPRING_WIND = 0.05, SPRING_WIND_MAX = 9, SPRING_VEL_EASE = 6;
 // the swim: its side-to-side push at a run, how often it beats (Hz), and how far it lags per joint down a chain (rad)
-const SWIM_AMP = 0.22, SWIM_HZ = 1.4, SWIM_PHASE = 0.7;
-const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sw = new THREE.Vector3(), _sr = new THREE.Vector3(), _sb = new THREE.Vector3(), _sq = new THREE.Quaternion();
+// (SWIM_REST: how much of it is left standing still: enough to see that the hair is alive)
+const SWIM_AMP = 0.22, SWIM_HZ = 1.4, SWIM_PHASE = 0.7, SWIM_REST = 0.24;
+const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sw = new THREE.Vector3(), _sr = new THREE.Vector3(), _sb = new THREE.Vector3(), _sq = new THREE.Quaternion(), _st = new THREE.Quaternion();
 // hand the main thread back for a frame between the heavy steps of a load, so a character loading in the
 // background (a squad-mate on Earth) costs a few short stalls rather than one long one
 const breathe = () => (globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise((r) => setTimeout(r, 0)));
@@ -635,7 +636,7 @@ export class VrmChar {
     // at nearly its speed, so the hair feels a little of each start, stop, jump and turn. The flow on a run is a
     // wind against the body's own (smoothed) velocity, added to each joint's gravity: it turns with you, so a
     // swing of the mouse mid-run doesn't sling the hair round the way it was streaming.
-    this.spring = { center: new THREE.Object3D(), last: null, flow: SPRING_FLOW, turn: SPRING_TURN, wind: SPRING_WIND,
+    this.spring = { center: new THREE.Object3D(), last: null, flow: SPRING_FLOW, wind: SPRING_WIND,
       vel: new THREE.Vector3(), joints: [], soft: [] };
     this.springCentre(vrm);
     this.wide = hipRoom(vrm, !!def.made);
@@ -655,6 +656,10 @@ export class VrmChar {
       let depth = 0; // (how far down its chain: the swim wave travels down it)
       for (let o = j.bone.parent; o && bones.has(o); o = o.parent) depth++;
       j.depth = depth;
+      // (each chain is a little out of step with the next, by where it grows, so a head of hair ripples and does not swing as one board)
+      let top = j.bone; while (top.parent && bones.has(top.parent)) top = top.parent;
+      j.lag = Math.atan2(top.position.x, top.position.z) * 1.3;
+      j.own = { stiff: j.settings.stiffness, drag: j.settings.dragForce };
       j.body = /Bust|Butt/i.test(j.bone.name);
       if (j.body) { // (these move by a spring of their own: chars/softBody.js)
         m.deleteJoint(j);
@@ -678,11 +683,10 @@ export class VrmChar {
       const tp = move.lengthSq() > 4;
       C.position.addScaledVector(move, tp ? 1 : 1 - S.flow);
       if (!tp && dt > 0) S.vel.lerp(_sw.set(move.x / dt, 0, move.z / dt), 1 - Math.exp(-SPRING_VEL_EASE * Math.min(dt, 0.05)));
-      // turns (a flick of the mouse turns the body in a frame or two): the hair feels only a small share of each
-      // frame's turn, and never more than a few degrees of it all told
-      if (dt > 0) C.quaternion.slerp(_sq, 1 - Math.pow(S.turn, Math.min(dt, 0.05) * 60));
-      const lag = C.quaternion.angleTo(_sq);
-      if (lag > SPRING_TURN_MAX) C.quaternion.rotateTowards(_sq, lag - SPRING_TURN_MAX);
+      // turns: the hair goes all the way round with the body, so the mouse never whips it. The centre has fallen metres
+      // behind on a run, so it is carried round the body too: turned where it stood, it swung the hair by as many metres
+      _sr.subVectors(C.position, p).applyQuaternion(_st.copy(C.quaternion).invert());
+      C.quaternion.copy(_sq); C.position.copy(p).add(_sr.applyQuaternion(_sq));
       S.last.copy(p);
     }
     C.updateMatrixWorld(true);
@@ -690,19 +694,27 @@ export class VrmChar {
     // that runs from the roots to the tips, side to side across the way you're going: the hair swims, like a fish
     // through water, more the faster you go (and only a breath of it standing)
     // (breeze: air that moves by itself, m/s, for somebody standing in it: the same as running the other way)
-    const V = S.breeze ? _sb.subVectors(S.vel, S.breeze) : S.vel;
+    // (felt against the body, and slow to come round: a turn is not a gust from the side)
+    _sb.copy(S.vel); if (S.breeze) _sb.sub(S.breeze);
+    _sb.applyQuaternion(_st.copy(_sq).invert());
+    if (S.felt) S.felt.lerp(_sb, 1 - Math.exp(-WIND_EASE * Math.min(dt, 0.05))); else S.felt = _sb.clone();
+    const V = _sb.copy(S.felt).applyQuaternion(_sq);
     const sp = V.length(), k = S.wind * Math.min(sp, SPRING_WIND_MAX) / (sp || 1);
     S.t = (S.t || 0) + Math.min(dt, 0.05) * SWIM_HZ * 2 * Math.PI * (0.6 + 0.4 * Math.min(1, sp / 6));
-    const swim = SWIM_AMP * (0.08 + 0.92 * Math.min(1, sp / 6));
+    const swim = SWIM_AMP * (SWIM_REST + (1 - SWIM_REST) * Math.min(1, sp / 6));
     if (sp > 0.3) _sr.set(V.z, 0, -V.x).multiplyScalar(1 / sp); // (across the way you're going)
     else _sr.set(1, 0, 0).applyQuaternion(C.quaternion);
+    // VRM steps a spring once a drawn frame, so on a fast screen hair would hang and on a slow one fly: as if it were 60 a second
+    const f = Math.min(3, Math.max(0.2, dt * 60));
     for (const j of S.joints) {
       if (j.body) continue; // (hair and cloth stream in the wind of a run; the chest and hips only follow the body)
       const g = j.g0;
       _sw.copy(g.dir).multiplyScalar(g.power).addScaledVector(V, -k);
-      _sw.addScaledVector(_sr, swim * Math.sin(S.t - j.depth * SWIM_PHASE));
+      _sw.addScaledVector(_sr, swim * (Math.sin(S.t - j.depth * SWIM_PHASE - j.lag) + 0.45 * Math.sin(S.t * 2.3 - j.depth - j.lag * 2)));
       const len = _sw.length();
-      j.settings.gravityPower = len;
+      j.settings.gravityPower = len * f;
+      j.settings.stiffness = j.own.stiff * f;
+      j.settings.dragForce = 1 - Math.pow(1 - j.own.drag, f);
       if (len > 1e-6) j.settings.gravityDir.copy(_sw).multiplyScalar(1 / len);
     }
   }

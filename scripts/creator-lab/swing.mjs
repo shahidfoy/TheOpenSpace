@@ -1,0 +1,3 @@
+// Does turning with the mouse whip the hair? node scripts/creator-lab/swing.mjs [ids] [port]   (mm the ends travel: [most, mean])
+import { chrome } from './chrome.mjs'; const [, , ids = 'sharp,long,twin,boxbraids', port = 9561] = process.argv, c = await chrome({ port: +port });
+try { await Promise.all(ids.split(',').map(async (id) => { const p = await c.page('http://localhost:5173/scripts/creator-lab/backs.html', { w: 400, h: 400 }); await p.until('document.title==="ready"', 90000); for (const [m, fps] of [[5, 60], [200, 60], [200, 25]]) console.log(id, m + ' m', fps + ' fps', await p.run(`swing('${id}', ${m}, ${fps}).then(JSON.stringify)`)); })); } catch (e) { console.log('FAILED', String(e).slice(0, 400)); process.exitCode = 1; } finally { await c.close(); }
