@@ -9,6 +9,7 @@
 //   audio.hit(strength 0..1)                          (one-shot: a car into something)
 //   audio.city.set({ cars, cam, inside, on })         (per frame: the traffic round you, each car from where it is: city.js)
 //   audio.wind.set(k 0..1)                            (per frame: how fast the vehicle you are in goes)
+//   audio.garden.set({ near, fall, pan } or null)     (per frame: aboard Eden, how much of the Garden you hear: garden.js)
 //   audio.siren.set(level 0..1)                       (per frame: the police chasing you)
 //   audio.rotor.set(level 0..1)                       (per frame: the police helicopter overhead)
 //   audio.space.set(k 0..1)                           (per frame: in a road tunnel, where everything booms)
@@ -23,6 +24,7 @@ import { loadBank, fetchStrips } from './bank.js';
 import { Engine } from './engine.js';
 import { Space } from './space.js';
 import { City } from './city.js';
+import { Garden } from './garden.js';
 
 const KEY = 'openspace_sound', LEVELS = 'openspace_levels';
 
@@ -174,6 +176,7 @@ class AudioEngine {
     const wind = [-0.8, 0.8].map((side) => new Noise(this, { type: 'lowpass', freq: 400, q: 0.7, bus: 'amb', side }));
     this.wind = { set: (k = 0) => wind.forEach((w, i) => w.level(k * k * 0.07, 220 + k * 800 + Math.sin(performance.now() / (i ? 700 : 910)) * 80 * k, 0.4)) };
     this.city = new City(this);
+    this.garden = new Garden(this);
     this.siren = new Siren(this);
     this.train = new TrainSound(this);
     this.rotor = new Rotor(this);

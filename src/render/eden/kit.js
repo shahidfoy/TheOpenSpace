@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { breath } from '../bootJobs.js';
 import { worldBox } from '../chars/simTextures.js';
+import { SURF, roomed } from './surfaces.js';
 import { roomCurves, roomSurface, arch, tube, archRib, portal, portalGlow, ring, softBox, loopTube, roundRectPts } from './curves.js';
 
 // Shared pieces for Eden's interior: canvas-painted materials (navy hull plating, white ceramic panels, polished
@@ -74,20 +75,6 @@ function ceilTex() {
   grain(g, n, n, 0.05, 9);
   return tex(c);
 }
-function woodTex() {
-  const w = 512, h = 512, c = canvas(w, h), g = c.getContext('2d');
-  seed = 11;
-  g.fillStyle = '#5a3a24'; g.fillRect(0, 0, w, h);
-  for (let r = 0; r < 8; r++) {
-    const y = r * 64, k = 0.8 + rand() * 0.4;
-    g.fillStyle = `rgb(${Math.round(98 * k)},${Math.round(64 * k)},${Math.round(40 * k)})`; g.fillRect(0, y, w, 62);
-    g.strokeStyle = 'rgba(30,16,8,0.35)'; g.lineWidth = 1;
-    for (let i = 0; i < 9; i++) { g.beginPath(); const yy = y + 4 + rand() * 54; g.moveTo(0, yy); for (let x = 0; x < w; x += 32) g.lineTo(x, yy + Math.sin(x * 0.02 + i) * 3); g.stroke(); }
-    g.fillStyle = '#2a170c'; g.fillRect(0, y + 62, w, 2); g.fillRect((rand() * w) | 0, y, 2, 62);
-  }
-  grain(g, w, h, 0.1, 12);
-  return tex(c);
-}
 function soilTex() {
   const n = 256, c = canvas(n), g = c.getContext('2d');
   seed = 21;
@@ -95,35 +82,16 @@ function soilTex() {
   for (let i = 0; i < 2600; i++) { const k = rand(); g.fillStyle = k < 0.5 ? 'rgba(20,12,8,0.6)' : k < 0.85 ? 'rgba(70,52,38,0.6)' : 'rgba(90,140,70,0.5)'; g.fillRect(rand() * n, rand() * n, 1 + rand() * 3, 1 + rand() * 3); }
   return tex(c);
 }
-function mossTex() {
-  const n = 256, c = canvas(n), g = c.getContext('2d');
-  seed = 31;
-  g.fillStyle = '#2f5a2a'; g.fillRect(0, 0, n, n);
-  for (let i = 0; i < 3000; i++) { const k = rand(); g.fillStyle = k < 0.4 ? 'rgba(30,70,30,0.7)' : k < 0.8 ? 'rgba(90,150,60,0.6)' : 'rgba(150,210,90,0.5)'; g.fillRect(rand() * n, rand() * n, 2 + rand() * 4, 2 + rand() * 4); }
-  return tex(c);
-}
-function stoneTex() {
-  const n = 512, c = canvas(n), g = c.getContext('2d');
-  seed = 41;
-  g.fillStyle = '#6d6a64'; g.fillRect(0, 0, n, n);
-  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-    const ox = (y % 2) * 64, k = 0.85 + rand() * 0.3;
-    g.fillStyle = `rgb(${Math.round(190 * k)},${Math.round(184 * k)},${Math.round(172 * k)})`;
-    g.fillRect(((x * 128 + ox) % n) + 3, y * 128 + 3, 122, 122);
-    if (x === 3 && ox) g.fillRect(3 - 64, y * 128 + 3, 122, 122);
-  }
-  grain(g, n, n, 0.14, 42);
-  return tex(c);
-}
 
 let M = null;
 // the shared materials (made once)
 export function mats() {
   if (M) return M;
+  const armour = SURF.armour();
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const glowMat = (hex, k = 1.6) => std({ color: 0x05080c, emissive: hex, emissiveIntensity: k });
   M = {
-    deck: std({ map: deckTex(), metalness: 0.55, roughness: 0.28, envMapIntensity: 1.4 }),
+    deck: roomed(std({ ...armour, metalness: 0.62, roughness: 1 })),
     deckWarm: std({ map: deckTex('#2a2522', '#120e0c', 'rgba(255,190,120,0.35)'), metalness: 0.4, roughness: 0.32 }),
     hull: std({ map: panelTex('#232a38', '#10141c', '#3a4558', 3), metalness: 0.6, roughness: 0.42 }),
     ceramic: std({ map: panelTex('#b4bdca', '#737d8a', '#dfe6ee', 5), metalness: 0.1, roughness: 0.35 }),
@@ -133,12 +101,12 @@ export function mats() {
     gold: std({ color: 0xc89a4a, metalness: 1, roughness: 0.25 }),
     white: std({ color: 0xe8edf2, metalness: 0.05, roughness: 0.4 }),
     dark: std({ color: 0x0c0f15, metalness: 0.4, roughness: 0.5 }),
-    wood: std({ map: woodTex(), roughness: 0.55, metalness: 0.05 }),
+    wood: roomed(std({ ...SURF.boards(), roughness: 1, metalness: 0.02 })),
     fabric: std({ color: 0xd9d3c8, roughness: 0.95 }),
     fabricDark: std({ color: 0x2c3242, roughness: 0.95 }),
     soil: std({ map: soilTex(), roughness: 1 }),
-    moss: std({ map: mossTex(), roughness: 0.95 }),
-    stone: std({ map: stoneTex(), color: 0x9c988f, roughness: 0.85 }),
+    moss: std({ ...SURF.lawn(), roughness: 1 }),
+    stone: std({ ...SURF.flags(), roughness: 1 }),
     glass: std({ color: 0xbfe6ff, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.14, depthWrite: false, envMapIntensity: 2 }),
     cyan: glowMat(0x58e4ff), amber: glowMat(0xffb040, 2), violet: glowMat(0xa070ff, 1.8), pink: glowMat(0xff6ec7, 1.6),
     green: glowMat(0x6dff8a, 1.4), warm: glowMat(0xffe2b0, 1.6), red: glowMat(0xff4050, 1.6),

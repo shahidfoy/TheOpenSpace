@@ -7,6 +7,7 @@ import { PBR, ROCK_NORMAL, SUIT_GLOW } from './materials.js';
 import { buildMechRig, applyPose } from './mech/mechRig.js';
 import { locoPose, newPose } from './mech/swordAnim.js';
 import { loadLivery } from './mech/livery.js';
+import { paintSuit } from './eden/suitPaint.js';
 import { paintShip } from './eden/livery.js';
 
 // Hero assets come from Blender GLBs (blender/build_models.py); the procedural
@@ -289,6 +290,7 @@ function makeSuitFrame() {
   const l = guestLight(0x9fd4ff, 0.5, 3, 2); // thruster glow on the legs, clear of the back
   l.position.set(0, -0.6, -1.2);
   g.add(l);
+  paintSuit(g);
   return g;
 }
 

@@ -123,9 +123,18 @@ export class GalaxyHolo {
     this.sel = null;
     this.select('earth', 35.66, 139.7);
   }
+  // every place the table knows, as a point of light on the globe (shown while it is Earth)
+  setDots(list) {
+    if (this.dots) return;
+    const p = new Float32Array(list.length * 3);
+    list.forEach((d, i) => { const phi = (90 - d.lat) * Math.PI / 180, th = (d.lon + 180) * Math.PI / 180; p.set([-Math.cos(th) * Math.sin(phi) * 0.756, Math.cos(phi) * 0.756, Math.sin(th) * Math.sin(phi) * 0.756], i * 3); });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    this.dots = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying float vF; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = smoothstep(-0.05, 0.35, dot(normalize(normalMatrix * position), normalize(-mv.xyz))); gl_Position = projectionMatrix * mv; gl_PointSize = 26.0 / -mv.z; }', fragmentShader: 'varying float vF; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard; gl_FragColor = vec4(vec3(1.0, 0.82, 0.5) * (1.0 - r) * vF * 1.3, 1.0); }' }));
+    this.dots.visible = this.sel === 'earth'; this.globe.add(this.dots);
+  }
   // world: earth | moon | mars | eden | alien | deep; lat/lon puts the pin on it (Earth)
   select(world, lat = null, lon = null) {
-    this.sel = world;
+    this.sel = world; if (this.dots) this.dots.visible = world === 'earth';
     const col = WORLD_COL[world] || 0x58e4ff;
     this.globeU.uCol.value.set(col);
     const t = TEX[world];

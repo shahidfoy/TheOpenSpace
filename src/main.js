@@ -38,6 +38,7 @@ import { Hud, fmtDur } from './ui/hud.js';
 import { dropLoader } from './ui/dropLoader.js';
 import { eden } from './sim/eden.js';
 import { paintShip } from './render/eden/livery.js';
+import { paintSuit } from './render/eden/suitPaint.js';
 import { lean, park, setLean } from './render/lean.js';
 import { PixelBudget, Ease } from './render/pixelBudget.js';
 import { battery, choose, facts, measure, Tuner } from './render/hardware.js';
@@ -113,6 +114,7 @@ async function boot() {
   setPlanetAnisotropy(Math.min(16, renderer.capabilities.getMaxAnisotropy()));
 
   const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  app.env = env; // (for metals that show more of it than their scene does)
   // (asking a shader how it fared waits for it: only when working on them)
   renderer.debug.checkShaderErrors = import.meta.env.DEV && params.has('shaders');
   { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); splitWalls(/direct3d|d3d11/i.test(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : '')); }
@@ -306,7 +308,7 @@ async function boot() {
     app.mode = m;
     if (m === 'earth' && was !== m && lean()) park([app.localView.scene, app.mapView.scene, app.surfaceView.scene, ...app.shipView.scenes], app.earthView.scene);
     // home aboard Eden after an expedition launched from the bridge: what you found comes back with you
-    if (m === 'ship' && was !== 'map') app.finishExpedition(['act', 'place', 'base']);
+    if (m === 'ship' && was !== 'map') app.finishExpedition(['act', 'place', 'spot', 'base']);
     document.getElementById('labels').style.display = m === 'map' ? '' : 'none';
     if (m === 'map') app.mapView.focus(state.aboard && state.voyage ? 'fleet' : state.presence, 42);
     app.hud.syncNav();
@@ -317,7 +319,7 @@ async function boot() {
     const x = app.expedition;
     if (!x || !kinds.includes(x.kind)) return;
     app.expedition = null;
-    const out = eden.expedition(x.dest, (Date.now() - x.at) / 1000);
+    const out = eden.expedition(x.dest, (Date.now() - x.at) / 1000, x.place);
     setTimeout(() => app.shipView.ui.report(out), 700);
   };
   // ⌂ EDEN from anywhere: straight back aboard, on foot in the atrium
@@ -331,7 +333,7 @@ async function boot() {
   };
   // the livery from the hangar on the ships out in space too
   app.repaintShips = () => {
-    for (const o of [app.localView.craft, app.localView.parked, app.earthView.craft]) if (o && !o.userData?.parts) paintShip(o);
+    for (const o of [app.localView.craft, app.localView.parked, app.earthView.craft]) if (o) (o.userData?.parts ? paintSuit : paintShip)(o);
   };
 
   app.selectBody = (id) => {
@@ -455,7 +457,7 @@ async function boot() {
   function frame(now) {
     requestAnimationFrame(frame);
     const began = performance.now();
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
     last = now;
 
     tickAcc += dt;
@@ -519,6 +521,8 @@ async function boot() {
       const street = app.mode === 'earth' && app.earthView.streetLevel;
       // (so nothing is left for the lens pass to do there: the grade adds the grain, and has its own, lighter vignette)
       lens.enabled = !street;
+      // (and indoors aboard Eden only a trace of it: on a wall's straight edge the fringing looks like a fault)
+      lens.uniforms.uCA.value = app.mode === 'ship' ? 0.0025 : 0.012; lens.uniforms.uGrain.value = app.mode === 'ship' ? 0.014 : 0.035;
       grade.uniforms.uGrain.value = street && q.lens ? 0.012 : 0;
       grade.uniforms.uTime.value = now * 0.001 % 100;
       // the street's light (bright day, overcast, golden hour, night) sets exposure, bloom and the grade's warmth
@@ -538,14 +542,14 @@ async function boot() {
       const tm = street ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
       if (renderer.toneMapping !== tm) renderer.toneMapping = tm;
       const wet = street && !indoors && q.ao ? app.earthView.osm.U.uWet.value : 0; // wet ground mirrors the street where there is power to spare (phones keep the darkened asphalt and lamp pools)
-      ink.uniforms.uAO.value = street && q.ao ? 1 : 0;
+      ink.uniforms.uAO.value = q.ao ? (street ? 1 : app.mode === 'ship' ? 0.85 : 0) : 0;
       ink.uniforms.uWet.value = wet;
       ink.uniforms.uHaze.value.copy(app.earthView.osm.U.uSkyH.value);
       view.camera.updateMatrixWorld(); // (this frame's, or the puddles trail behind a fast car)
       ink.uniforms.uV2W.value.copy(view.camera.matrixWorld);
       ink.uniforms.uProj.value.set(view.camera.projectionMatrix.elements[0], view.camera.projectionMatrix.elements[5]);
       if (contact) {
-        contact.enabled = !!street; mirror.enabled = wet > 0.25; // (no pass at all where it would show nothing)
+        contact.enabled = !!street || app.mode === 'ship'; mirror.enabled = wet > 0.25; // (no pass at all where it would show nothing)
         for (const p of [contact, mirror]) p.camera(view.camera);
         contact.uniforms.uOn.value = 1; contact.uniforms.uTaps.value = Math.min(app.quality === 'ultra' ? 12 : 8, app.set.taps ?? 99);
         mirror.uniforms.uV2W.value.copy(view.camera.matrixWorld); mirror.uniforms.uSteps.value = Math.min(app.quality === 'ultra' ? 24 : 16, app.set.steps ?? 99);
@@ -568,7 +572,7 @@ async function boot() {
     if (app.mode === 'map') labels.render(view.scene, view.camera);
     app.hud.frame(dt);
     // (no engine once you leave the streets)
-    if (!(app.mode === 'earth' && app.earthView.drive.active)) { audio.engine.set({ on: false }); audio.tyres.set(0); }
+    if (!(app.mode === 'earth' && app.earthView.drive.active) && !(app.mode === 'ship' && app.shipView.onTrack)) { audio.engine.set({ on: false }); audio.tyres.set(0); }
     // music: the radio, in any vehicle with an engine, and the title screen's own. None on foot
     const ev = app.earthView, inside = !title.active && app.mode === 'earth' && ev.drive.active, driving = inside && !ev.drive.car?.spec?.pedal;
     audio.wind.set(inside ? Math.min(1, (ev.info.speed || 0) / 60) : 0);
@@ -576,6 +580,7 @@ async function boot() {
     const out = !title.active && app.mode === 'earth' && ev.streetLevel && !!ev.life?.on;
     audio.city.set({ on: out, cars: out ? ev.life.cars : null, cam: view.camera, most: ev.life?.few ? 4 : 8, inside: ev.arcade.active || ev.ride.active ? 0.95 : driving && !ev.drive.car?.spec?.bike ? 0.6 : 0 });
     audio.space.set(app.mode === 'earth' && ev.osm?.roadTunnels?.inside ? 1 : 0);
+    audio.garden.set(!title.active && app.mode === 'ship' ? app.shipView.hears : null);
     radio.update(dt, { on: driving, context: radioContext });
     score.update({ place: title.active ? 'title' : null });
     { const ms = performance.now() - began; perf.busy += ms; app.work = (app.work ?? ms) * 0.9 + Math.max(0, ms - (app.mode === 'earth' ? app.earthView.osm.buildMs || 0 : 0)) * 0.1; } // (the frame's own work, without what was built for the city)

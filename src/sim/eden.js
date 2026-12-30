@@ -1,6 +1,7 @@
 import { FLORA, EXPEDITION_SEEDS } from '../data/flora.js';
 import { COLLECTIBLES, COLLECTIBLE, RARITY } from '../data/collectibles.js';
 import { MODE } from '../data/gameModes.js';
+import { mixture, mixKey, MIX_RD } from '../data/reagents.js';
 
 // EDEN: the mothership's own progress, kept apart from the economy save (sim/state.js) in its own local key.
 // The loop: expeditions turn up seeds and samples → the Garden grows the seeds (real time, also while you're away)
@@ -41,7 +42,8 @@ function fresh() {
     plots: Array.from({ length: MAX_PLOTS }, () => ({ sp: null, at: 0 })),
     found, display: ['heartstone'],
     upgrades: { hydro: 0, beds: 0, scanner: 0, lab: 0 },
-    analysis: null, log: [], visits: {},
+    analysis: null, log: [], visits: {}, mixes: {}, lastMix: null, pets: 0,
+    ride: { car: null, bike: null }, suit: 'factory', nav: { recent: [], saved: [], last: null },
   };
 }
 
@@ -70,6 +72,12 @@ export const eden = {
   // ---------------- game mode, looks
   setMode(id) { if (MODE[id]) { this.s.mode = id; this.changed('mode'); } },
   setLivery(id) { if (LIVERIES[id]) { this.s.livery = id; this.changed('livery'); } },
+  // the vehicle of its kind (car, bike, boat) you take down with you; the flight suit's skin
+  setRide(kind, type) { this.s.ride = { ...this.s.ride, [kind]: type }; this.changed('garage'); },
+  setSuit(id) { this.s.suit = id; this.changed('garage'); },
+  // the navigation table's memory: where you went lately, what you starred
+  went(id) { const N = this.s.nav; N.last = id; N.recent = [id, ...N.recent.filter((x) => x !== id)].slice(0, 8); this.changed('nav'); },
+  star(id) { const N = this.s.nav; N.saved = N.saved.includes(id) ? N.saved.filter((x) => x !== id) : [id, ...N.saved].slice(0, 40); this.changed('nav'); },
   setTheme(id) { if (THEMES[id]) { this.s.theme = id; this.changed('theme'); } },
 
   // ---------------- the garden
@@ -129,6 +137,16 @@ export const eden = {
     this.changed('lab');
     return a.id;
   },
+  // two reagents into the flask → { name, color, text, first } or null (the same one twice does nothing)
+  mix(a, b) {
+    const m = mixture(a, b), k = mixKey(a, b);
+    if (!m) return null;
+    const first = !this.s.mixes[k];
+    if (first) { this.s.mixes[k] = now(); this.s.rd += MIX_RD; }
+    this.s.lastMix = k;
+    this.changed('mix');
+    return { ...m, first };
+  },
   setDisplay(slot, id) {
     if (slot < 0 || slot >= DISPLAY_SLOTS || (id && !this.s.found[id])) return;
     const d = this.s.display;
@@ -149,8 +167,9 @@ export const eden = {
 
   // ---------------- expeditions: what you bring back
   // dest: destination id; secs on the ground → { secs, seeds: {sp: n}, found: [ids], rd }
-  expedition(dest, secs) {
-    const S = this.s, sc = S.upgrades.scanner, out = { dest, secs, seeds: {}, found: [], rd: 0 };
+  // place: its own name, when it is one of the many under 'earth'
+  expedition(dest, secs, place = null) {
+    const S = this.s, sc = S.upgrades.scanner, out = { dest, secs, seeds: {}, found: [], rd: 0, place };
     S.visits[dest] = (S.visits[dest] || 0) + 1;
     if (secs >= 45) {
       const pool = EXPEDITION_SEEDS[dest] || ['lumen'];
@@ -171,7 +190,7 @@ export const eden = {
     }
     out.rd += Math.min(20, Math.floor(secs / 60) * 2);
     S.rd += out.rd;
-    S.log.unshift({ dest, at: now(), secs: Math.round(secs), found: out.found.length });
+    S.log.unshift({ dest, ...(place && { place }), at: now(), secs: Math.round(secs), found: out.found.length });
     S.log.length = Math.min(S.log.length, 20);
     this.changed('expedition');
     return out;
