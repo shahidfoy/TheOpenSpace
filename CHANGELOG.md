@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.69.1] - 2026-12-31
+
 ### Changed
 
 - Awakening is on B now, not K.
@@ -1989,7 +1991,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.1...HEAD
+[0.69.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.0...v0.69.1
 [0.69.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.66.0...v0.67.0
