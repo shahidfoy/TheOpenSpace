@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.70.3] - 2026-12-31
+
+### Fixed
+
+- Once you had visited two worlds, a tree planted on Eden's terrace stood right where your character does on the start menu and hid them. No tree is planted there any more; the ones after it each move along one place.
+
 ## [0.70.2] - 2026-12-31
 
 ### Changed
@@ -2024,7 +2030,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.3...HEAD
+[0.70.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.2...v0.70.3
 [0.70.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.1...v0.70.2
 [0.70.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.2...v0.70.0
