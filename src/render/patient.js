@@ -10,7 +10,9 @@
 //   P.missing                           how many materials the last frame had to leave out
 //   P.ahead(camera, target)             begins the shaders of what is in the scene but not in view yet
 //   P.ready(object, camera, target)     a promise: everything that object is made of can be drawn (few: no more than so many
-//                                       in the making at once, as the driver takes them one by one; until: given up when it says so)
+//                                       in the making at once, as the driver takes them one by one, or a function that says how many;
+//                                       until: given up when it says so; rest: each is let lie as long again as it took, for the driver's
+//                                       own part in it (RIPE): what the browser had by from last time is there at once, and stays so)
 //
 // A material may also be made of several (material.userData.parts), each drawing its own share of the same mesh
 // (shading/facade.js: one shader for all kinds of building took thirty seconds to make, four small ones take four).
@@ -338,15 +340,17 @@ export function patient(renderer, sending) {
     P.waiting = queue.length;
     while (queue.length && !over()) begin([queue.shift()], camera, target);
   };
-  P.ready = (root, camera, target, most = 6000, { few = Infinity, until = null, scene } = {}) => {
+  P.ready = (root, camera, target, most = 6000, { few = Infinity, until = null, scene, rest = false } = {}) => {
     const objs = todo(root), mats = new Set();
     root.traverse((o) => { for (const m of [].concat(o.material || [])) for (const p of m.userData.parts || [m]) mats.add(p); });
-    const till = performance.now() + most;
+    const till = performance.now() + most, limit = () => (typeof few === 'function' ? few() : few);
+    const there = (p) => { if (p.done && (!rest || p.used)) return true; if (!p.had && !p.isReady()) return false; p.had ||= performance.now(); return !rest || performance.now() - p.had >= Math.min(RIPE, p.had - (p.born || p.had)); };
+    const making = () => { let n = 0; for (const p of unmade) if (!p.had) { if (p.isReady()) p.had = performance.now(); else n++; } return n; }; // (not those that only lie there to ripen)
     return new Promise((done) => {
       const step = () => {
         if (performance.now() > till || until?.()) return done(false);
-        while (objs.length && !over() && unmade.size < few) begin([objs.shift()], camera, target, scene);
-        if (!objs.length && [...mats].every((m) => { const p = props.get(m).currentProgram; return !p || p.done || (p.done = p.isReady()); })) return done(true);
+        while (objs.length && !over() && making() < limit()) begin([objs.shift()], camera, target, scene);
+        if (!objs.length && [...mats].every((m) => { const p = props.get(m).currentProgram; return !p || there(p) && (p.done = true); })) return done(true);
         setTimeout(step, 16);
       };
       step();

@@ -1,3 +1,4 @@
+import { busy } from '../ui/busy.js';
 import { slideAlong } from './osm/under/slide.js';
 import * as THREE from 'three';
 import { VrmChar, CHARACTERS, lookKey, picOf } from './chars/vrmChar.js';
@@ -149,7 +150,7 @@ export class EarthWalk {
     if (this.solo) return false; // (a mission with others: each of you is one)
     const P = this.ctrl, m = this.squad?.[i];
     if (!P || !m || i === this.cur || m.down || (!forced && (this.swapCd > 0 || !this.active))) return false;
-    if (!m.ch) { this.loadMember(m); this.view.fight?.fx('squadwait', { name: m.def.name }); return false; }
+    if (!m.ch) { busy.during(this.loadMember(m), m.def.name); this.view.fight?.fx('squadwait', { name: m.def.name }); return false; }
     if (P.state === 'mantle' || P.state === 'climb') return false;
     if (this.held) { if (!forced) return false; this.letGo(); } // (sitting, or down on the ground)
     P.action = null; // (a swap cuts into whatever move was on: the one coming in moves at once)

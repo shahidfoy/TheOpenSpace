@@ -1,3 +1,4 @@
+import { busy } from '../../ui/busy.js';
 import { locker } from '../../sim/locker.js';
 import { eden } from '../../sim/eden.js';
 import { MISSION, DIFF } from '../../data/missions.js';
@@ -27,7 +28,7 @@ export class Missions {
 
   async open(tab = 'missions') {
     if (this.active) return;
-    const { MissionBoard } = await import('../../ui/mission/missionBoard.js');
+    const { MissionBoard } = await busy.during(import('../../ui/mission/missionBoard.js'), 'Missions');
     (this.board ||= new MissionBoard(this.app)).open(tab);
   }
 

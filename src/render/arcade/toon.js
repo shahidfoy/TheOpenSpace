@@ -64,19 +64,22 @@ export function picture(shape, uv = [0, 0, 1, 1]) {
   for (let i = 0; i < P.count; i++) U.setXY(i, uv[0] + (P.getX(i) - min.x) / (max.x - min.x) * (uv[2] - uv[0]), uv[1] + (P.getY(i) - min.y) / (max.y - min.y) * (uv[3] - uv[1])); return g;
 }
 
-const _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Matrix3(), _v = new THREE.Vector3();
+const _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Matrix3();
 export class Model {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.glow = []; this.edge = []; this.at = new THREE.Matrix4(); }
   // glow: 0 painted, 1 a lamp; shine: how much it glints
   add(geo, color, [x, y, z] = [0, 0, 0], { r = [0, 0, 0], s = 1, glow = 0, shine = 0.5 } = {}) {
     const k = Array.isArray(s) ? s : [s, s, s]; _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(...r)), _s.set(...k)).premultiply(this.at); _n.getNormalMatrix(_m); const flip = _m.determinant() < 0; _c.set(color);
-    const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, N = g.attributes.normal, start = this.pos.length / 3, sum = new Map(), keys = [];
-    for (let i = 0; i < P.count; i++) {
-      const j = flip ? i - (i % 3) + (2 - (i % 3)) : i, key = `${Math.round(P.getX(j) * 2e3)},${Math.round(P.getY(j) * 2e3)},${Math.round(P.getZ(j) * 2e3)}`;
-      _v.fromBufferAttribute(P, j).applyMatrix4(_m); this.pos.push(_v.x, _v.y, _v.z); _v.fromBufferAttribute(N, j).applyMatrix3(_n).normalize(); this.nor.push(_v.x, _v.y, _v.z);
-      this.col.push(_c.r, _c.g, _c.b); this.glow.push(glow, shine); keys.push(key); const q = sum.get(key) || [0, 0, 0]; q[0] += _v.x; q[1] += _v.y; q[2] += _v.z; sum.set(key, q);
+    // (tens of thousands of corners in a room, so: plain numbers, straight from the shape's own list. A corner is known by where it
+    // is, to half a millimetre, all three in one number: a text for each was half the time a machine took)
+    const n = geo.attributes.position.count, ix = geo.index?.array, P = geo.attributes.position.array, N = geo.attributes.normal.array, count = ix ? ix.length : n, sum = new Map(), at = new Array(count), a = _m.elements, b = _n.elements;
+    for (let i = 0; i < count; i++) {
+      const j = flip ? i - (i % 3) + (2 - (i % 3)) : i, o = (ix ? ix[j] : j) * 3, X = P[o], Y = P[o + 1], Z = P[o + 2], U = N[o], V = N[o + 1], W = N[o + 2], key = ((Math.round(X * 2e3) + 65536) * 131072 + Math.round(Y * 2e3) + 65536) * 131072 + Math.round(Z * 2e3) + 65536;
+      this.pos.push(a[0] * X + a[4] * Y + a[8] * Z + a[12], a[1] * X + a[5] * Y + a[9] * Z + a[13], a[2] * X + a[6] * Y + a[10] * Z + a[14]);
+      let nx = b[0] * U + b[3] * V + b[6] * W, ny = b[1] * U + b[4] * V + b[7] * W, nz = b[2] * U + b[5] * V + b[8] * W; const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= l; ny /= l; nz /= l;
+      this.nor.push(nx, ny, nz); this.col.push(_c.r, _c.g, _c.b); this.glow.push(glow, shine); let q = sum.get(key); if (!q) sum.set(key, (q = [0, 0, 0])); q[0] += nx; q[1] += ny; q[2] += nz; at[i] = q;
     }
-    for (let i = 0; i < P.count; i++) { const q = sum.get(keys[i]), l = Math.hypot(...q) || 1; this.edge.push(q[0] / l, q[1] / l, q[2] / l); } void start; return this;
+    for (let i = 0; i < count; i++) { const q = at[i], l = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) || 1; this.edge.push(q[0] / l, q[1] / l, q[2] / l); } return this;
   }
   pair(geo, color, [x, y, z], o = {}) { this.add(geo, color, [x, y, z], o); const r = o.r || [0, 0, 0]; return this.add(geo, color, [-x, y, z], { ...o, r: [r[0], -r[1], -r[2]] }); }
   geometry() { const g = new THREE.BufferGeometry(); for (const [n, a, k] of [['position', this.pos, 3], ['normal', this.nor, 3], ['color', this.col, 3], ['glow', this.glow, 2], ['edge', this.edge, 3]]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k)); return g; }
