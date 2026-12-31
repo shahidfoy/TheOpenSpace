@@ -827,7 +827,7 @@ export class ShipView {
     this.$btns.querySelector('[data-act="spar"]').hidden = !this.mechActive || !!this.arena?.fighting;
     this.$help.hidden = this.mechActive;             // the arena HUD shows the mech's controls
     this.$help.textContent = this.mechActive
-      ? 'WASD move · Space jump/fly · click attack · wheel swap · gun: right-click aims · E dash · F/right-click block · K awaken · Q ultimate · X leave'
+      ? 'WASD move · Space jump/fly · click attack · wheel swap · gun: right-click aims · E dash · F/right-click block · B awaken · Q ultimate · X leave'
       : this.helm ? 'Drag to look around · E to stand up'
       : this.area === this.deck ? 'WASD move · Shift sprint · Space jump · drag to look · E interact · M deck map'
       : this.sg && this.area === this.sg ? 'WASD move · Shift sprint · Space jump (again in the air) · climb any wall · drag to look · E interact · ◎ portals'

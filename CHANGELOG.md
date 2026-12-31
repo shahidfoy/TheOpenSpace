@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Awakening is on B now, not K.
+
 ## [0.69.0] - 2026-12-31
 
 ### Added

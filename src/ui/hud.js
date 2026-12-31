@@ -79,7 +79,7 @@ const DID = { foot: { KeyW: 'move', KeyA: 'move', KeyS: 'move', KeyD: 'move', Sh
 const CONTROLS = [
   ['ON FOOT', 'shoe', [['W A S D', 'Move'], ['Drag', 'Look round'], ['Shift', 'Sprint'], ['Alt', 'Walk'], ['Space', 'Jump · twice for a double jump'], ['W at a wall', 'Climb it, or run along it'], ['E', 'Take a car, board a train'], ['C', 'Camera'], ['O', 'Photo mode'], ['P', 'Phone'], ['M', 'Menu']],
     [['Stick', 'Move'], ['Drag', 'Look round'], ['SPRINT', 'Sprint'], ['▲', 'Jump · twice for a double jump'], ['Stick at a wall', 'Climb it, or run along it'], ['The orange prompt', 'Take a car, board a train'], ['MENU', 'Everything else']]],
-  ['FIGHTING', 'crew', [['Click · J', 'Attack'], ['R', 'Close or far weapon'], ['E', 'Dash'], ['F · right click', 'Block: just before the hit, a parry'], ['Right click with a rifle', 'Scope · wheel to zoom'], ['K', 'Awakening'], ['Q', 'Ultimate'], ['L', 'Launcher'], ['Tab', 'Lock on'], ['1 2 3', 'Swap to a squad member']],
+  ['FIGHTING', 'crew', [['Click · J', 'Attack'], ['R', 'Close or far weapon'], ['E', 'Dash'], ['F · right click', 'Block: just before the hit, a parry'], ['Right click with a rifle', 'Scope · wheel to zoom'], ['B', 'Awakening'], ['Q', 'Ultimate'], ['L', 'Launcher'], ['Tab', 'Lock on'], ['1 2 3', 'Swap to a squad member']],
     [['Stick past its ring', 'Sprint'], ['ATTACK', 'Attack'], ['SWAP', 'Close or far weapon'], ['DASH', 'Dash'], ['BLOCK', 'Block: just before the hit, a parry. With a rifle: scope'], ['AWAKEN', 'Awakening, when you can'], ['ULT', 'Ultimate, when it is ready']]],
   ['DRIVING', 'car', [['W S · ↑ ↓', 'Drive, brake and reverse'], ['A D · ← →', 'Steer'], ['Space', 'Handbrake: drift'], ['Shift', 'Boost'], [', .', 'Radio station'], ['E', 'Leave the car (once you have slowed)']],
     [['Stick', 'Push it the way you want to go · back to brake'], ['BRAKE', 'Brake, then reverse'], ['DRIFT', 'Handbrake'], ['BOOST', 'Boost'], ['GET OUT', 'Leave the car (once you have slowed)']]],
@@ -230,7 +230,7 @@ export class Hud {
       this.setLivery({ ...this.livery(), [z]: e.target.value, preset: null });
     });
 
-    // B: board your ship / step out on EVA · C: cycle camera views
+    // B: board your ship / step out on EVA (in flight; in a fight it awakens, ui/input.js) · C: cycle camera views
     addEventListener('keydown', (e) => this.menuKeys(e), true);
     addEventListener('keydown', (e) => {
       if (!e.repeat && !this.panel && this.street()) this.did(e.code);
