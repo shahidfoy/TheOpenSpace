@@ -19,3 +19,11 @@ export const ROOFS = [
   { no: 'B3', open: [178.1, -56.1], down: [0.052, 0.999], len: 11 },
   { no: 'B4', open: [192.3, 8.9], down: [0.358, 0.934], len: 12.1 },
 ];
+// PAVILIONS: the flat-roofed glass houses over the stairs before MAGNET, at the scramble (under/pavilion.js). Their outlines are
+// OpenStreetMap's buildings 142438895 and 142438894; which end each is entered by, and how they look, from photographs (Wikimedia
+// Commons, and the street as it was in December 2024 and November 2026). open: the middle of the roof's front edge; down: the way
+// its steps go; len: the roof's length; hw: half the stair's width; vent: with the tall vent on its back.
+export const PAVILIONS = [
+  { no: 'A7a', open: [23.1, -12.8], down: [0.674, 0.738], len: 7.9, hw: 1.2, vent: true },
+  { no: 'A7b', open: [45.9, -3.1], down: [-0.996, -0.087], len: 8.6, hw: 1.2 },
+];

@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.73.0] - 2026-12-31
+## [0.74.0] - 2026-12-31
 
 ### Added
 
@@ -16,6 +16,18 @@ All notable changes to this project are documented here. The format follows
 
 - Arcades get ready from further off and a little at a time: the street stops for much less as you come near one, and the room is complete when the lights come on.
 - The game no longer lowers its resolution while a city is loading, so you land with a sharp picture.
+
+## [0.73.1] - 2026-12-31
+
+### Fixed
+
+- Nothing invisible stops you in the middle of a subway passage where two of them meet, as on the way out to Shibuya's A5a.
+
+## [0.73.0] - 2026-12-31
+
+### Changed
+
+- Shibuya's subway entrances A7a and A7b, at the scramble, look like the real ones: flat-roofed glass houses with white tiles, the slate しぶちか sign and the tall vent, standing on their real outlines and entered from the real side.
 
 ## [0.72.0] - 2026-12-31
 
@@ -2064,7 +2076,9 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.0...HEAD
+[0.74.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.1...v0.74.0
+[0.73.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.3...v0.71.0

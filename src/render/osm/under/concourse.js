@@ -5,6 +5,7 @@ import { planUnder, clearOf, DEPTH, halfOf, OPEN } from './plan.js';
 import { Field, CEIL, oneSided } from './field.js';
 import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW } from './surfaces.js';
 import { sweptRoof, roofAt, BOX } from './sweptRoof.js';
+import { pavilion, boardTexture, backOf, BOARD, TALL } from './pavilion.js';
 import { gpuOnly, signTexture as lettering } from '../../lean.js';
 
 // THE STATIONS UNDER THE STREET: a tile's concourse (plan.js, field.js), the halls over its platforms, the stairs between
@@ -366,10 +367,11 @@ export class Under {
 
   // ---------------------------------------------------------------- the way in from the street
   // stone kerb, glass and steel on three sides, a glass roof, its name in light over the steps
-  entrance(X, { frame, glass, stone, blue, light }, guards) {
-    const { m: [mx, mz], u: [ux, uz], hw, g } = X, ang = Math.atan2(ux, uz), at = (s, a) => [mx + ux * s - uz * a, mz + uz * s + ux * a], h = (s) => g[0] + ((g[1] - g[0]) * s) / OPEN, w = hw + 0.14, L = OPEN + 0.28, base = Math.min(...g), swept = X.swept && blue, top = Math.max(...g) + (swept ? roofAt(-0.62) - 0.02 : 2.75);
+  entrance(X, { frame, glass, stone, blue, light, pale, bronze, clear }, guards) {
+    const { m: [mx, mz], u: [ux, uz], hw, g } = X, ang = Math.atan2(ux, uz), at = (s, a) => [mx + ux * s - uz * a, mz + uz * s + ux * a], h = (s) => g[0] + ((g[1] - g[0]) * s) / OPEN, w = hw + 0.14, L = OPEN + 0.28, base = Math.min(...g), swept = X.roof?.kind === 'swept' && blue, hall = X.roof?.kind === 'pavilion' && pale, top = Math.max(...g) + (swept ? roofAt(-0.62) - 0.02 : 2.75);
     const box = (G, s, a, y, along, tall, across) => { const [x, z] = at(s, a); G.box(x, y, z, across, tall, along, ang); };
     if (swept) sweptRoof({ stone, glass, steel: frame, blue, light }, { at, u: X.u, y: Math.max(...g), ang, w, base });
+    else if (hall) pavilion({ stone, glass: clear, steel: frame, pale, bronze, light }, { at, u: X.u, y: Math.max(...g), ang, w, base, len: X.roof.len, vent: X.roof.vent });
     else {
     for (const a of [-w, w]) {
       box(stone, L / 2, a, base - 0.3, L, Math.max(...g) - base + 0.72, 0.28); box(glass, L / 2, a, Math.max(...g) + 0.42, L, 0.72, 0.03); box(frame, L / 2, a, Math.max(...g) + 1.12, L, 0.06, 0.07);
@@ -380,11 +382,14 @@ export class Under {
     for (let s = -0.7; s <= L + 0.05; s += (L + 0.7) / 5) box(frame, s, 0, top - 0.02, 0.07, 0.1, 2 * w);
     box(glass, L / 2 - 0.35, 0, top + 0.1, L + 1.3, 0.03, 2 * w + 0.5);
     }
-    const far = swept ? L + BOX : L; if (swept) { const q = [at(L, -w), at(L, w)]; guards.push([...q[0], h(0), ...q[1], h(0)]); }
-    const p = [at(0, -w), at(far, -w), at(far, w), at(0, w)]; for (let i = 0; i < 3; i++) guards.push([...p[i], h(0), ...p[i + 1], h(0)]);
+    const far = swept ? L + BOX : hall ? backOf(X.roof.len) : L, tall = hall ? Math.max(...g) + TALL : undefined; if (swept) { const q = [at(L, -w), at(L, w)]; guards.push([...q[0], h(0), ...q[1], h(0)]); }
+    const p = [at(0, -w), at(far, -w), at(far, w), at(0, w)]; for (let i = 0; i < 3; i++) guards.push([...p[i], h(0), ...p[i + 1], h(0), ...(hall ? [tall] : [])]);
     // the lit name: over the steps, and over the door at their foot
     const H = this.near(mx, mz), own = X.name && X.name.replace(/駅$/, '') !== H?.name, name = (own ? X.name : H?.name) || '', en = (own ? X.en !== X.name && X.en : H?.en) || '', tex = signTexture(X.no, name, en, this.jp, this.style), mat = new THREE.MeshBasicMaterial({ map: tex }), sign = (s, y, size, turn, down) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 6), mat); const [x, z] = at(s, 0); m.position.set(x, y, z); m.rotation.y = ang + turn; if (down) m.renderOrder = ORDER; this.signs.push(m); };
+    if (hall) { const m = new THREE.Mesh(new THREE.PlaneGeometry(...BOARD), new THREE.MeshBasicMaterial({ map: boardTexture(X.no) })), [x, z] = at(-0.645, 0); m.position.set(x, Math.max(...g) + 2.84, z); m.rotation.y = ang + Math.PI; this.signs.push(m); }
+    else {
     box(frame, -0.62, 0, top - 0.6, 0.1, 0.62, 2 * w + 0.1); const wide = Math.min(3.1, 2 * w); sign(-0.68, top - 0.3, wide, Math.PI, false); sign(-0.56, top - 0.3, wide, 0, false);
+    }
     sign(X.run + 0.48, X.y1 + 2.86, Math.min(3, 2 * w), 0, true);
     // the opening itself
     // (a little over the pavement, but down to it at the first step, by a long slope: from the stair you saw under that edge, on to pavement
@@ -450,7 +455,7 @@ export class Under {
   floor(x, z, hint) {
     let best = null; const take = (y, drop) => { if (y <= hint + 0.55 && y >= hint - drop && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; };
     for (const X of this.wellsAt(x, z)) { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - (X.plat ? 0.22 : edgeAt(s))) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); take(y, !X.plat && s < OPEN ? 9 : 1.6); }
-    if (this.field.d(x, z) < -0.3) take(this.field.y(x, z), 1.6);
+    if (this.field.stand(x, z)) take(this.field.y(x, z), 1.6);
     return best;
   }
   // the step of a platform's stair under (x, z), for feet at height `hint`: it goes before the platform, which runs on underneath
