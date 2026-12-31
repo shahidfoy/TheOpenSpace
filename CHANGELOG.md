@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.73.1] - 2026-12-31
+
 ### Fixed
 
 - Nothing invisible stops you in the middle of a subway passage where two of them meet, as on the way out to Shibuya's A5a.
@@ -2063,7 +2065,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.1...HEAD
+[0.73.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.3...v0.71.0
