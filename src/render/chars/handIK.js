@@ -61,7 +61,7 @@ export function twoBoneIK(upper, lower, hand, target, weight = 1, { pole = null,
 // Measured once on the rest pose (T-pose, palms down), in the hand bone's own frame: where a handle sits in the fist
 // (under the first finger bones, along the knuckle row), which way it runs, and finger poses that close around it.
 // The katana pack and the Mixamo clips leave the fingers open, so the grip is posed here.
-const GRIP = [1.2, 1.5, 1.05], RELAX = [0.28, 0.42, 0.3], THUMB = [1.15, 0.55, 0.6];
+const GRIP = [1.2, 1.5, 1.05], RELAX = [0.28, 0.42, 0.3], THUMB = [1.15, 0.55, 0.6], WRAP = [0.42, 1.25, 0.95], WRAP_THUMB = [1.2, 0.5, 0.5];
 export class Hand {
   // node(b): the normalized bone for a humanoid bone name; root: the VRM scene; side: 'left' | 'right'
   constructor(node, root, side) {
@@ -105,10 +105,21 @@ export class Hand {
         if (!ax) return;
         const grip = f === 'Thumb' ? THUMB[i] : GRIP[i] * (f === 'Little' ? 1.06 : f === 'Index' ? 0.94 : 1);
         const relax = f === 'Thumb' ? [0.15, 0.1, 0.15][i] : RELAX[i] * (f === 'Little' ? 1.3 : f === 'Index' ? 0.8 : 1);
-        this.joints.push({ n, grip: new THREE.Quaternion().setFromAxisAngle(ax, grip), relax: new THREE.Quaternion().setFromAxisAngle(ax, relax) });
+        this.joints.push({ n, thumb: f === 'Thumb' ? i : -1, i, ax, grip: new THREE.Quaternion().setFromAxisAngle(ax, grip), relax: new THREE.Quaternion().setFromAxisAngle(ax, relax) });
       });
     }
   }
   // k: 0 relaxed .. 1 closed around a handle
   curl(k) { for (const j of this.joints) j.n.quaternion.copy(j.relax).slerp(j.grip, k); }
+  // a hand resting round the handle of a sheathed sword: the fingers down over the outside of it and under, the thumb over the top
+  wrap(k) {
+    // (the thumb swings over to the palm's side, and from there round the handle to meet them)
+    const round = _n.crossVectors(this.palm, this.dir).normalize(), over = this.joints.find((j) => j.thumb === 0);
+    if (over) _u0.setFromAxisAngle(over.ax, WRAP_THUMB[0]); else _u0.identity();
+    _ba.copy(round).applyQuaternion(_l0.copy(_u0).invert());
+    for (const j of this.joints) {
+      if (j.thumb < 0) _q.setFromAxisAngle(j.ax, WRAP[j.i]); else if (j.thumb === 0) _q.setFromAxisAngle(round, 0.3).multiply(_u0); else _q.setFromAxisAngle(_ba, WRAP_THUMB[j.i]);
+      j.n.quaternion.slerp(_q, k);
+    }
+  }
 }

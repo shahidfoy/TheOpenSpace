@@ -4,6 +4,7 @@ import { radio } from './audio/radio.js';
 import { score } from './audio/score.js';
 import { photo } from './ui/photoMode.js';
 import { title } from './ui/titleScreen.js';
+import { firstPick } from './ui/firstPick.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
@@ -21,6 +22,8 @@ import { SurfaceView, SURFACES } from './render/surfaceView.js';
 import { EarthView } from './render/earthView.js';
 import { ShipView } from './render/shipView.js';
 import { Missions } from './render/mission/missions.js';
+import { Together } from './render/together.js';
+import { linked } from './sim/together.js';
 import { loadAssets } from './render/assets.js';
 import { setAnisotropy, materialsReady } from './render/materials.js';
 import { breath } from './render/bootJobs.js';
@@ -399,6 +402,7 @@ async function boot() {
   startWeather(); // real clouds download in the background
   app.hud = new Hud(app);
   app.missions = new Missions(app);
+  app.together = new Together(app);
   app.setMode('local');
   // start aboard the station (Eden at Earth), on foot and free to explore; the Earth Drop console and the hangar are inside
   if (app.canEnterShip()) app.setMode('ship');
@@ -420,6 +424,9 @@ async function boot() {
   };
   // a link to the character creator, or to a character (creator/link.js), when the page opens with one and when one is put in the address later
   const follow = () => { const q = asked(location.href); if (!q) return; followed(); if (q.bad) app.hud.toast('There is no character in that link. Was all of it copied?', 'bad'); if (creator.active) { if (q.recipe) creator.at?.take(q.recipe); } else app.shipView.openCreator(null, q.recipe); };
+  // (and a friend's invite; taken out of the address, so that it is not used twice)
+  const invited = () => { const j = linked(location.hash); if (!j) return; history.replaceState(null, '', location.pathname + location.search); app.together.open(j); };
+  addEventListener('hashchange', () => { if (!linked(location.hash)) return; if (title.active) title.run('friends'); else invited(); });
   addEventListener('hashchange', () => { if (!asked(location.href)) return; if (title.active) title.run('creator', 'link'); else follow(); });
   // the start menu, up since the page opened, takes the game over (skipped by the dev drops and by ?notitle)
   const aboard = app.mode === 'ship';
@@ -430,7 +437,9 @@ async function boot() {
     drop: (kind, id) => app.shipView.earthDrop(kind, id),
     nav: () => app.shipView.ui.openNav(),
     missions: () => app.missions.open(),
-    creator: (from) => (from === 'link' ? follow() : app.shipView.openCreator()),
+    friends: () => invited(),
+    creator: (from, then) => (from === 'link' ? follow() : app.shipView.openCreator(null, null, then || null)),
+    play: (id) => app.shipView.playAs(id),
     help: () => app.hud.act('help'),
     // (the street's own panels, from the part that matters here on)
     settings: () => { const h = app.hud.pSettings().html, i = h.indexOf('<h3>Graphics'); return i > 0 ? h.slice(i) : h; },
@@ -478,7 +487,7 @@ async function boot() {
     guard.playing(phone && app.mode === 'earth' && !document.hidden);
 
     if (app.hud.pause.frame(dt)) return; // (the street menu is open: it draws the screen, the city stands still)
-    if (creator.active) { app.input.sample(0); creator.frame(dt); return; } // (a character is being made: that screen draws for itself)
+    if (creator.active || (firstPick.active && !title.active)) { app.input.sample(0); creator.frame(dt); return; } // (a character is being made: that screen draws for itself)
     if (arcadePlay.active) { app.input.sample(0); return; } // (a cabinet's game is on: it has the screen and the machine)
     app.earthView.loading = dropLoader.active || title.quiet; // (the city is built faster behind them: osmLayer)
     const view = app.mode === 'local' ? app.localView : app.mode === 'surface' ? app.surfaceView : app.mode === 'earth' ? app.earthView : app.mode === 'ship' ? app.shipView : app.mapView;
@@ -498,7 +507,7 @@ async function boot() {
       photo.camera(view);
     } else view.update(dt, app.input);
 
-    app.missions.frame(dt);
+    app.missions.frame(dt); app.together.frame(dt);
     dropLoader.update(dt, app);
     const cov = dropLoader.covers;
     if (cov && !covered && app.auto) { if (tuner.load()) { changed = true; remember(); } if (changed) { pick(); setAll(); } }

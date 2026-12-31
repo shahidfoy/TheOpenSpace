@@ -53,7 +53,7 @@ At Eden tap **DESCEND TO EARTH**: you enter the atmosphere 100 km above the stat
 
 **Driving and street races** (`src/render/drive/`): on foot, CALL A CAR puts one on the nearest real road (or pick Drive New York / Street race · Monaco in Earth drop). Arcade car physics sample the terrain under all four wheels (slopes, crests, jumps) and collide with the real building outlines; Space is the handbrake for drifts, Shift a boost. STREET RACE grows a ~2.6 km route along the real road network with a gate every ~180 m; beat your best for credits. Car models are generated with Tripo3D (`scripts/tripo-generate.mjs`, `scripts/build-vehicles.mjs`).
 
-**Bikes, planes and hang gliders**: on foot, pick a car, motorbike or bicycle (bikes lean into turns with your character on the saddle), or launch a hang glider or light aircraft. The glider has no engine: it stays up on ridge lift (the real live wind blowing up the real terrain under you) and daytime thermals; the plane has a throttle, stalls below flying speed and lands on any flat ground. EJECT drops you back into your exosuit. Rider and pilot poses are procedural (`src/render/chars/poses.js`), so they fit any character.
+**Bikes, planes and hang gliders**: on foot, pick a car, motorbike, bicycle or skateboard (bikes lean into turns with your character on the saddle), or launch a hang glider or light aircraft. The glider has no engine: it stays up on ridge lift (the real live wind blowing up the real terrain under you) and daytime thermals; the plane has a throttle, stalls below flying speed and lands on any flat ground. EJECT drops you back into your exosuit. Rider and pilot poses are procedural (`src/render/chars/poses.js`), so they fit any character.
 
 **Earth drop**: aboard your ship, the holo globe on the command deck (or the EARTH DROP button) lists destinations and activities; pick one to drop straight there instead of entering from 100 km. Activities still being built are listed as coming soon (`src/data/activities.js`).
 
@@ -71,6 +71,10 @@ Eden is the hub you walk around between expeditions (press **E** to use things, 
 - **Quarters**: a lounge with a sofa you can sit on, a bed that dims the lights, a wardrobe, lockers, a display shelf for three favourite finds and the room's accent colour.
 
 **Expeditions**: leave from the bridge and come back with **⌂ EDEN**. You get a report of what you brought home: seeds after 45 s on the ground, discovery rolls after 90 s (the Expedition Scanner upgrade improves the odds) and RD. **Game modes**: Open World is fully playable. Story Missions, Survival and Creative are partial, and the table lists what each one has now and what's still to come. Multiplayer is planned. Eden's state is saved locally (`openspace_eden`).
+
+## Exploring together
+
+Invite up to three friends to walk about Eden, train in the sim, and go through the streets of Earth with you, on foot or driving. How it works and what it does not do: [docs/EXPLORING_TOGETHER.md](docs/EXPLORING_TOGETHER.md).
 
 ## Extraction missions
 

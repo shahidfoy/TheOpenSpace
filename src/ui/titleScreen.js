@@ -12,6 +12,9 @@
 //   title.active · title.hold (nothing to draw behind it) · title.rest (nor anything to move)
 //
 // It pulls in nothing heavy: the game's own modules reach it through `app`.
+import { linked } from '../sim/together.js';
+import { firstPick } from './firstPick.js';
+import { undecided } from '../render/chars/roster.js';
 import { titleUrl, me, thumbUrl, upright, FRAME } from './scenes.js';
 import { applyTokens } from './motion.js';
 import './title.css';
@@ -68,6 +71,8 @@ class TitleScreen {
     this.pick(0);
     // (the page was opened by a link to the character creator, or to somebody's character: creator/link.js. As if that had been pressed)
     if (!this.plain && /[#?&](create\b|character=)/.test(location.search + location.hash)) { this.pick(this.items.findIndex(([id]) => id === 'creator')); this.run('creator', 'link'); }
+    // (or by a friend's invite: sim/together.js)
+    else if (!this.plain && linked(location.hash)) this.run('friends');
   }
 
   // the still and the character over it, in the shape of the screen (index.html has put the first ones up already)
@@ -104,7 +109,8 @@ class TitleScreen {
     if (this.saved && api.where) say('start', api.where);
     if (!api.aboard) for (const id of ['missions', 'drop', 'creator']) { const b = this.el.querySelector(`.ts-list [data-t=${id}]`); b.classList.add('off'); say(id, 'Once you are back aboard Eden'); }
     const w = this.want; this.want = null; this.el.classList.remove('waiting');
-    if (w) this.run(...w);
+    // (whoever was picked while it was loading: they are there before the menu goes)
+    if (this.me) { this.el.classList.toggle('waiting', !!w); api.play(this.me).then(() => { this.el.classList.remove('waiting'); if (w && this.active) this.run(...w); }); } else if (w) this.run(...w);
   }
 
   // nobody is choosing anything just now: a city behind the picture may take bigger bites of the time (main.js)
@@ -132,10 +138,25 @@ class TitleScreen {
   }
   // something that leaves this menu: now, or as soon as the game can
   run(what, kind, id) {
+    // a new player says who they are first (a link to the creator, or to a character, is an answer to that already)
+    if (undecided() && !(what === 'creator' && kind)) return this.ask(what, kind, id);
     if (!this.app) { this.want = [what, kind, id]; this.el.classList.add('waiting'); this.shut(); return; }
-    this.start();
+    this.start(); this.carryOn(what, kind, id);
+  }
+  // (next: what they were on their way to when they went to make a character)
+  carryOn(what, kind, id) {
     const A = this.api;
-    if (what === 'missions') A.missions(); else if (what === 'creator') A.creator(kind); else if (what === 'go') A.drop(kind, id); else if (what === 'nav') A.nav(); else if (what === 'help') A.help(); else A.start();
+    if (what === 'missions') A.missions(); else if (what === 'friends') A.friends(); else if (what === 'creator') A.creator(kind, id && (() => this.carryOn(...id))); else if (what === 'go') A.drop(kind, id); else if (what === 'nav') A.nav(); else if (what === 'help') A.help(); else A.start();
+  }
+  // who will you be? And then on to where they were going
+  ask(...to) {
+    const next = to[0] === 'creator' ? ['start'] : to;
+    const make = () => this.run('creator', 'first', next);
+    if (to[0] === 'creator') { make(); return; }
+    firstPick.open({
+      make, back: () => {},
+      play: async (id) => { if (this.app) await this.api.play(id); else this.me = id; this.picture(); this.run(...to); },
+    });
   }
   key(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -207,6 +228,7 @@ class TitleScreen {
 
   // the pad: stick or cross to move, A to choose, B to go back
   pad() {
+    if (firstPick.active) return;
     const p = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected);
     if (!p) return;
     const d = (i) => !!p.buttons[i]?.pressed, ax = p.axes[0] || 0, ay = p.axes[1] || 0;

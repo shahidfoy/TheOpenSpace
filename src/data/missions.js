@@ -12,7 +12,7 @@ export const DIFFICULTY = [
 export const MISSIONS = [
   {
     id: 'shibuya-breach', name: 'Shibuya: Temporal Breach', short: 'TEMPORAL BREACH', place: 'Shibuya, Tokyo', status: 'live', threat: 3, players: [1, 4], best: '1 to 4', minutes: '10 to 15',
-    lat: 35.6595, lon: 139.7005, hour: 18.35, pic: 'title-night',
+    lat: 35.6595, lon: 139.7005, hour: 18.35, pic: 'shibuya-breach',
     text: 'At 18:21 the clocks over the Scramble stopped, and so did everyone under them. Something is coming through the gap. Find the three echoes that hold it open, take the crossing back, and get out with what you can carry.',
     steps: ['Find three echo keys in the streets round the crossing', 'Bring down the Ravager on the Scramble', 'Set three anchors and hold them', 'Leave, or wake what is behind the tear', 'Call the skiff and hold out until it lands'],
     rewards: ['fragment', 'crystal', 'filament', 'plate', 'heart', 'hourglass'], unlocks: ['w-violet', 'a-halo', 'v-breach', 'w-hour', 'a-crown'],
@@ -23,4 +23,4 @@ export const MISSIONS = [
 ];
 export const MISSION = Object.fromEntries(MISSIONS.map((m) => [m.id, m]));
 export const DIFF = Object.fromEntries(DIFFICULTY.map((d) => [d.id, d]));
-export const PROTOCOL = 1; // (both ends of a co-op game must speak the same: raise it whenever a message changes)
+export const PROTOCOL = 2; // (both ends of a co-op game must speak the same: raise it whenever a message changes)

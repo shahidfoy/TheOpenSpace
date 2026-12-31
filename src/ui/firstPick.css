@@ -1,0 +1,35 @@
+/* Who a new player is (firstPick.js), in the start menu's print: ink, paper and burnt orange, cut along the falling line */
+.fp { position: fixed; inset: 0; z-index: 88; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(300px, 40%) minmax(0, 1fr); gap: 20px 36px; box-sizing: border-box;
+  padding: calc(4vh + env(safe-area-inset-top)) calc(4vw + env(safe-area-inset-right)) calc(3vh + env(safe-area-inset-bottom)) calc(4vw + env(safe-area-inset-left)); background: var(--ink, #121016); color: var(--paper, #f4efe2);
+  font: 600 15px/1.3 'Chakra Petch', 'Hiragino Sans', 'Yu Gothic UI', 'Yu Gothic', 'Noto Sans JP', sans-serif; user-select: none; -webkit-user-select: none; touch-action: manipulation; animation: fp-in 0.18s ease-out; }
+@keyframes fp-in { from { opacity: 0; } }
+.fp button { font: inherit; color: inherit; border: 0; cursor: pointer; } .fp button:focus { outline: 0; }
+.fp header { grid-column: 1 / -1; }
+.fp h2 { margin: 0; font-size: min(6vw, 58px); line-height: 1; font-weight: 700; letter-spacing: -0.01em; transform: skewX(var(--lean, -12deg)); transform-origin: left bottom; }
+.fp header p { margin: 10px 0 0; color: #cfc9bb; }
+/* one of your own */
+.fp-make { position: relative; min-height: 0; display: flex; flex-direction: column; padding: 0; text-align: left; background: var(--paper, #f4efe2) !important; color: var(--ink, #121016) !important; box-shadow: 8px 8px 0 var(--orange, #ff5a1f); }
+.fp-folk { flex: 1; min-height: 0; display: flex; overflow: hidden; background: #d6dbe7; }
+.fp-folk img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.fp-make > span { display: block; padding: 14px 20px 18px; } .fp-make b { display: block; font-size: 30px; line-height: 1.1; font-weight: 700; } .fp-make small { font-size: 15px; }
+/* or somebody who is there already */
+.fp-who { min-height: 0; overflow: hidden auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px; align-content: start; padding: 6px 12px 12px 6px; scrollbar-width: thin; scrollbar-color: var(--orange, #ff5a1f) transparent; }
+.fp-who button { padding: 0; text-align: left; background: var(--ink2, #2b2731); }
+.fp-who img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #1b2136; } .fp-who b { display: block; padding: 6px 8px 8px; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-who button:hover { background: #3b3644; } .fp-who [aria-checked=true] { background: var(--orange, #ff5a1f) !important; color: var(--ink, #121016); outline: 4px solid var(--orange, #ff5a1f) !important; }
+.fp button.at, .fp button:focus-visible { outline: 3px solid var(--paper, #f4efe2); outline-offset: 3px; } .fp .fp-make.at, .fp .fp-make:focus-visible { outline-color: var(--orange, #ff5a1f); }
+.fp footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 20px; min-height: 52px; } .fp footer p { flex: 1; min-width: 0; margin: 0; text-align: right; color: #cfc9bb; }
+.fp footer button { padding: 14px 26px; background: var(--ink2, #2b2731); font-size: 17px; font-weight: 700; white-space: nowrap; transform: skewX(var(--lean, -12deg)); }
+.fp .fp-go { background: var(--orange, #ff5a1f); color: var(--ink, #121016); } .fp .fp-go:disabled { background: var(--ink2, #2b2731); color: #8d8795; cursor: default; }
+.fp.busy button { pointer-events: none; } .fp.busy .fp-go { animation: fp-busy 0.7s ease-in-out infinite alternate; } @keyframes fp-busy { to { background: var(--paper, #f4efe2); } }
+
+@media (max-width: 820px), (max-aspect-ratio: 4/5) {
+  .fp { grid-template: auto minmax(150px, 30%) minmax(0, 1fr) auto / minmax(0, 1fr); gap: 16px; } .fp h2 { font-size: min(9vw, 50px); }
+  .fp-who { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px; } .fp-folk img { object-position: 50% 12%; } .fp-make > span { padding: 10px 16px 12px; } .fp-make b { font-size: 24px; }
+}
+@media (max-width: 520px) { .fp footer { gap: 12px; } .fp footer p { display: none; } .fp footer button { padding: 14px 18px; } .fp footer .fp-go { flex: 1; } }
+@media (max-height: 520px) and (min-aspect-ratio: 4/5) {
+  .fp { grid-template: auto minmax(0, 1fr) auto / 34% minmax(0, 1fr); gap: 10px 26px; } .fp h2 { font-size: 26px; } .fp header { display: flex; align-items: baseline; gap: 22px; } .fp header p { margin: 0; font-size: 13px; }
+  .fp-who { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; } .fp-make > span { padding: 7px 14px 9px; } .fp-make b { font-size: 20px; } .fp-make small { font-size: 13px; } .fp footer { min-height: 0; } .fp footer button { padding: 9px 20px; font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) { .fp, .fp * { animation: none !important; } }

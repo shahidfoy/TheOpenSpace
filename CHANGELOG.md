@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-31
+
 ### Added
 
 - **Skateboarding.** Every garage gets a skateboard: call it like any bike. You stand sideways with soft knees, push with your back foot to go faster, lean into the turns, and the board tilts over its trucks with you.
@@ -20,6 +22,42 @@ All notable changes to this project are documented here. The format follows
 - The light a bike throws on the road stays on the road when you lean into a turn: it used to tilt with the bike and sink out of sight. It follows kerbs and slopes too, for cars as well. The skateboard has a lamp at each end now, where its lights shine from.
 - Riders sit properly on the moped, the motorbikes, the bicycle and the jet ski: hands closed round the grips, hips on the seat, feet on the floorboard, pegs or pedals, whoever you play. On the bicycle their feet go round with the pedals.
 - A car stays the same car when you get in. Hatchbacks, sports cars, SUVs and supercars could turn into another model the moment you took them, and your own could change from one call to the next.
+- Friends you explore with ride their bikes, boards and jet skis the same way.
+
+## [0.65.0] - 2026-12-31
+
+### Added
+
+- New players choose who they are before they first enter the game: a character of their own from the creator, or anybody from the wardrobe. They can change it later aboard Eden. Whoever has already started keeps the character they have.
+
+### Fixed
+
+- The Shibuya mission has its picture on the mission board again.
+
+## [0.64.1] - 2026-12-31
+
+### Fixed
+
+- Fingers close toward the palm in the street menu and in photo mode. They were bending over the back of the hand, and the V sign's fingers were crossed.
+- Standing idle, you hold the sword by its handle, with a straight wrist and your fingers and thumb round it.
+- Phones are held as people hold them, by you and by everybody in the street: the phone across the fingers, the fingertips round its far edge, the thumb on the glass.
+
+## [0.64.0] - 2026-12-31
+
+### Added
+
+- **Explore with friends.** Up to four of you can walk about Eden, train in the sim and go through the streets of Earth together, on foot or driving, with your names over your heads. Press Friends in Eden or in the street's menu.
+- Invite a friend with a link that opens the game ready to join, or with a room code where there is a room server.
+- See where each friend is, go straight to them, or call everybody to you. The same crew can set off on an extraction mission.
+
+### Changed
+
+- The cats purr with a real cat's purr, breath by breath, each in a voice of its own.
+
+### Fixed
+
+- Joining an extraction crew by a pasted invite works again: the reply to send back is shown. Before, the board went to an empty crew list instead.
+- A crew no longer falls apart when one machine is held up for some seconds, as while a city loads.
 
 ## [0.63.0] - 2026-12-30
 
@@ -1890,7 +1928,11 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.63.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.66.0...HEAD
+[0.66.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.65.0...v0.66.0
+[0.65.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.1...v0.65.0
+[0.64.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.0...v0.64.1
+[0.64.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.1...v0.61.0

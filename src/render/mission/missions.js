@@ -37,12 +37,14 @@ export class Missions {
     const { Crew } = await import('../../net/session.js');
     const c = (this.crew = new Crew());
     c.on = {
-      roster: () => this.board?.dirty(),
+      roster: () => { this.board?.dirty(); this.app.together.ui?.dirty(); },
       start: (m) => this.go(m, { seed: m.seed }),
-      joined: (id) => { if (c.playing) c.send({ t: 'start', ...c.pick, seed: this.seed }, false, id); },
+      where: (id, w) => this.app.together.hear(id, w),
+      call: (id) => this.app.together.called(id),
+      joined: (id) => { this.app.together.joined(id); if (c.playing) c.send({ t: 'start', ...c.pick, seed: this.seed }, false, id); },
       msg: (id, m) => this.hear(id, m),
-      left: (id) => { this.inside?.delete(id); if (this.run && this.sim) this.sim.removePlayer(id); },
-      lost: (why) => { const w = why === 'quiet' || why === 'lost' ? 'The connection to the host is gone' : why; if (this.state === 'running') this.over({ cut: w, how: 'cut', out: false, mission: this.pick.mission, difficulty: this.pick.difficulty, time: Math.round(this.run?.S.t || 0), boss: false, team: this.run?.S.players.size || 1, kept: {}, bonus: {}, lost: this.run?.player?.haul || {}, relics: [], lostRelics: [], unlocks: this.run?.found || [], kills: this.run?.myKills || 0, revives: 0, falls: 0, dmg: 0, all: null }); else if (this.state === 'loading') this.fail(w); else this.board?.say(w); },
+      left: (id) => { this.app.together.left(id); this.inside?.delete(id); if (this.run && this.sim) this.sim.removePlayer(id); },
+      lost: (why) => { const w = why === 'quiet' || why === 'lost' ? 'The connection to the host is gone' : why; if (this.state === 'running') this.over({ cut: w, how: 'cut', out: false, mission: this.pick.mission, difficulty: this.pick.difficulty, time: Math.round(this.run?.S.t || 0), boss: false, team: this.run?.S.players.size || 1, kept: {}, bonus: {}, lost: this.run?.player?.haul || {}, relics: [], lostRelics: [], unlocks: this.run?.found || [], kills: this.run?.myKills || 0, revives: 0, falls: 0, dmg: 0, all: null }); else if (this.state === 'loading') this.fail(w); else { this.board?.say(w); this.app.hud.toast(w || 'Your friends are gone', ''); this.app.together.ui?.dirty(); } },
     };
     return c;
   }
@@ -58,7 +60,7 @@ export class Missions {
     if (this.active || M?.status !== 'live' || !this.possible) { if (!this.possible) app.hud.toast('Missions start from Eden, in orbit round Earth', 'bad'); return false; }
     this.state = 'loading'; this.pick = { mission: M.id, difficulty: DIFF[pick.difficulty] ? pick.difficulty : 'standard' }; this.seed = seed; this.t = 0; this.inside = new Set(); this.box = []; this.began = false;
     this.back = app.mode === 'earth' ? { lat: app.earthView.info.lat, lon: app.earthView.info.lon, name: 'Back on the street' } : null;
-    this.board?.close(); this.results?.close(); app.hud.close?.();
+    this.board?.close(); this.results?.close(); app.together.ui?.close(); app.hud.close?.();
     if (app.hud.pause.active) await new Promise((ok) => app.hud.pause.close(ok, true));
     const drop = { name: M.name, lat: M.lat, lon: M.lon, heading: 90, mode: 'walk' };
     const up = dropLoader.show({ ...drop, sub: `Extraction, ${DIFF[this.pick.difficulty].name.toLowerCase()}` });

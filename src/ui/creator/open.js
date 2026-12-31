@@ -2,11 +2,11 @@
 // still behind it and hears no keys (main.js calls frame instead)
 export const creator = {
   active: false, at: null,
-  // given: a character that came with a link (creator/link.js). id: one of the player's own, to change. saved(id): kept, and to be played as. dropped(id): thrown away
-  async open(app, { id = null, given = null, saved, dropped } = {}) {
+  // given: a character that came with a link (creator/link.js). id: one of the player's own, to change. saved(id): kept, and to be played as. closed(): out of it again, either way. dropped(id): thrown away
+  async open(app, { id = null, given = null, saved, dropped, closed } = {}) {
     if (this.active) return; this.active = true; document.exitPointerLock?.();
-    try { const { Creator } = await import('./creator.js'); this.at = new Creator(app, { id, given, saved, dropped, done: () => { this.at = null; this.active = false; } }); }
-    catch (e) { console.error('the character creator did not open', e); this.active = false; this.at = null; app.hud?.toast('The character creator could not be opened. Reload the page and try again', 'bad'); }
+    try { const { Creator } = await import('./creator.js'); this.at = new Creator(app, { id, given, saved, dropped, done: () => { this.at = null; this.active = false; closed?.(); } }); }
+    catch (e) { console.error('the character creator did not open', e); this.active = false; this.at = null; app.hud?.toast('The character creator could not be opened. Reload the page and try again', 'bad'); closed?.(); }
   },
   frame(dt) { this.at?.frame(dt); },
 };

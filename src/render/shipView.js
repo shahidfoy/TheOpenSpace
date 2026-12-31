@@ -5,7 +5,9 @@ import { FALLS, at as gardenAt } from './eden/grounds.js';
 import { dropLoader } from '../ui/dropLoader.js';
 import * as THREE from 'three';
 import { VrmChar, CHARACTERS, SWATCHES, EYE_SWATCHES, SKIN_SWATCHES, lookKey, resolveOutfit, picOf } from './chars/vrmChar.js';
+import { decided, undecided } from './chars/roster.js';
 import { creator } from '../ui/creator/open.js';
+import { firstPick } from '../ui/firstPick.js';
 import { mine } from '../creator/mine.js';
 import { ACCESSORIES } from './chars/accessories.js';
 import { Parkour } from './chars/parkour.js';
@@ -641,6 +643,7 @@ export class ShipView {
     else if (a === 'settings') { const H = this.app.hud; if (H.panel) H.close(); else H.open('settings'); }
     else if (a === 'wardrobe') this.openWardrobe();
     else if (a === 'missions') this.app.missions.open();
+    else if (a === 'friends') this.app.together.open();
     else if (a === 'sim') this.fade(() => this.go(this.sim));
     else if (a === 'deck') this.fade(() => this.go(this.deck));
     else if (a === 'exit') this.fade(() => this.app.setMode('local'));
@@ -665,7 +668,7 @@ export class ShipView {
     el.className = 'ship-hud'; el.hidden = true;
     el.innerHTML = `
       <div class="sh-title"></div>
-      <div class="sh-btns"><div class="sh-drop" hidden><button class="sh-drop-go" data-act="drop"><i>⤓</i><span><b>DROP TO EARTH</b><small></small></span><kbd>T</kbd></button><button class="sh-drop-more" data-act="nav" title="Pick another destination at the navigation table">⋯</button></div><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="tutorial" hidden>↻ TUTORIAL</button><button class="sh-btn" data-act="portal" hidden>◎ PLACES</button><button class="sh-btn sim-set" data-act="settings" hidden aria-label="Settings">⚙</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
+      <div class="sh-btns"><div class="sh-drop" hidden><button class="sh-drop-go" data-act="drop"><i>⤓</i><span><b>DROP TO EARTH</b><small></small></span><kbd>T</kbd></button><button class="sh-drop-more" data-act="nav" title="Pick another destination at the navigation table">⋯</button></div><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="tutorial" hidden>↻ TUTORIAL</button><button class="sh-btn" data-act="portal" hidden>◎ PLACES</button><button class="sh-btn sim-set" data-act="settings" hidden aria-label="Settings">⚙</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="friends">⚇ FRIENDS</button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
       <div class="sh-help"></div>
       <button class="sh-prompt" hidden></button><button class="sh-prompt sh-also" hidden></button>
       <div class="sh-load" hidden></div>
@@ -842,9 +845,16 @@ export class ShipView {
     this.renderWardrobe();
   }
   // the character creator (ui/creator): over everything, the ship standing still behind it. Whoever is saved there is who you are
-  openCreator(id = null, given = null) {
-    creator.open(this.app, { id, given, saved: (now) => { this.simMech = false; store.set(MECH_KEY, '0'); store.set(CHAR_KEY, now); this.wardSel = now; this.ensureChar(now); this.renderWardrobe(); },
+  // then: what comes next. A new player who leaves without a character is asked who they are (ui/firstPick.js) before that
+  openCreator(id = null, given = null, then = null) {
+    const closed = () => { if (undecided()) firstPick.open({ play: async (now) => { await this.playAs(now); then?.(); }, make: () => this.openCreator(null, null, then) }); else then?.(); };
+    creator.open(this.app, { id, given, closed, saved: (now) => { decided(); this.simMech = false; store.set(MECH_KEY, '0'); store.set(CHAR_KEY, now); this.wardSel = now; this.ensureChar(now); this.renderWardrobe(); },
       dropped: (was) => { if (store.get(CHAR_KEY) === was) { store.set(CHAR_KEY, CHARACTERS[0].id); this.wardSel = CHARACTERS[0].id; this.ensureChar(CHARACTERS[0].id); } this.renderWardrobe(); } });
+  }
+  // to be somebody else from here on. Done once they are there (or cannot be had)
+  async playAs(id) {
+    this.simMech = false; store.set(MECH_KEY, '0'); store.set(CHAR_KEY, id); this.wardSel = id; this.ensureChar(id);
+    for (let i = 0; i < 200 && this.loading; i++) await new Promise((k) => setTimeout(k, 100));
   }
   closeWardrobe() {
     if (this.$ward.hidden) return;

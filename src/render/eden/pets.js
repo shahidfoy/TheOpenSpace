@@ -53,6 +53,8 @@ function mood(M, at, met, since) {
   if (met < 1.1) return { ...CALM, open: 1.24, wide: 0.75 }; if (met < 2.3) return { ...CALM, joy: 1, blush: 0.6 }; if (met < 60) return { ...CALM, wide: 0.6, blush: 0.25, brow: -0.15 }; // (here you are; hello; what now?)
   return M.act === 'watch' ? { ...CALM, open: 0.72 } : CALM;
 }
+// how deep each cat's purr is: always the same for the same cat, and Mochi, all that fluff, the deepest
+const voice = (n) => (n === 'Mochi' ? 0.88 : 0.94 + ([...n].reduce((k, c) => k * 31 + c.charCodeAt(0), 7) % 14) / 100);
 export class Pet {
   constructor(name, coat, spots, o) {
     this.name = name; this.B = buildBody(coat); this.mind = new (this.B.fox ? FoxMind : PetMind)(spots, o); this.gait = new Gait(this.B, { fox: this.B.fox, scale: this.B.scale }); this.blink = 2; this.t = Math.random() * 50; this.f = { ...CALM }; this.met = 99; this.since = 99; this.wink = 0;
@@ -134,12 +136,12 @@ export async function buildPets(A, view, ctx, wings) {
   ctx.ticks.push((dt) => {
     const at = view.area === A ? view.ctrl?.pos : null; if (at && at.distanceTo(last) < 0.03) view.idle += dt; else { view.idle = 0; if (at) last.copy(at); }
     const you = at && { x: at.x, y: at.y, z: at.z, yaw: view.ctrl.yaw, idle: view.idle };
-    for (const p of pets) { if (!wings[p.wing].visible || ctx.asleep?.(p.wing)) continue; const M = p.mind, was = M.act; p.update(dt, you && here === p.wing ? you : null); if (M.act === 'weave' && was !== 'weave') { audio.garden.mrrp(false); setTimeout(() => audio.garden.purr(), 600); } p.spot.pos.set(M.x, p.fan ? M.y : 0, M.z);
+    for (const p of pets) { if (!wings[p.wing].visible || ctx.asleep?.(p.wing)) continue; const M = p.mind, was = M.act; p.update(dt, you && here === p.wing ? you : null); if (M.act === 'weave' && was !== 'weave') { audio.garden.mrrp(false); setTimeout(() => audio.garden.purr(voice(p.name)), 600); } p.spot.pos.set(M.x, p.fan ? M.y : 0, M.z);
       if (p.fan && W) { { const h = M.y < -3.4 && M.y > -4.6 && !M.hop && !M.wet ? A.slope?.(M.x, M.z, M.y + 0.2) : null; if (h != null && Math.abs(h - M.y) < 0.6) p.B.root.position.y += h - M.y; } if (p.fan && W) W.tread(M.form && M.wet ? { x: M.x, z: M.z, v: M.v } : null, dt); const near = you && Math.hypot(you.x - M.x, you.z - M.z) < 14; for (const n of M.news.splice(0)) { if (n.splash) W.splash(...n.splash); else if (near) { audio.garden.mrrp(true); } } } }
   });
   view.pets = pets;
   // a hand held out: act 'pet' (ui/edenUi.js)
-  view.petOne = (p) => { p.mind.pet(); audio.garden.mrrp(p.B.fox); if (!p.B.fox) setTimeout(() => audio.garden.purr(), 380); };
+  view.petOne = (p) => { p.mind.pet(); audio.garden.mrrp(p.B.fox); if (!p.B.fox) setTimeout(() => audio.garden.purr(voice(p.name)), 380); };
   // the fox, from one of its forms to the other: act 'form'
   view.turnFox = (p) => { if (!p.mind.turn(undefined, true)) return; eden.s.ember = p.mind.form; eden.save(); audio.garden.mrrp(true); };
   return pets;

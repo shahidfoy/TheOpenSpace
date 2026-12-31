@@ -4,6 +4,8 @@ import { PROTOCOL, MISSION, DIFF } from '../data/missions.js';
 import { UNLOCK } from '../data/loot.js';
 import { fromCode, toCode } from '../creator/recipe.js';
 import { isMade } from '../creator/mine.js';
+import { clean } from '../sim/together.js';
+import { ticker } from './ticker.js';
 
 // A CREW: up to four players, one of them the host, everybody else connected to the host and to nobody else. Who is in it,
 // what they are about to play, and the mission's own messages on their way (sim/mission): requests from the guests up to
@@ -12,9 +14,12 @@ import { isMade } from '../creator/mine.js';
 //
 //   crew.host(me) · crew.invite() -> text · crew.accept(reply)
 //   crew.join(room, me) · crew.answer(invite, me) -> reply
-//   crew.on = { roster(), start(m), msg(id, m), left(id, why), lost(why) }
+//   crew.where(w) · crew.call()      out of a mission: where you are, told to everybody (sim/together.js); come to me
+//   crew.on = { roster(), start(m), msg(id, m), left(id, why), lost(why), where(id, w), call(id) }
 export const MAX = 4;
-const QUIET_MS = 12000, BEAT_MS = 2000;
+// (how long nothing may be heard of somebody. While you are only about together that is long: a city loading holds a slow
+// machine up for many seconds. A line that is really cut says so itself: peer.js)
+const QUIET_MS = { playing: 15000, about: 45000 }, BEAT_MS = 2000;
 const str = (v, n) => String(v ?? '').replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, n);
 // (a character they made themselves goes along as its code: read, cleaned and written anew, so nothing else can be in it)
 const madeOf = (m) => { const r = isMade(m.char) && fromCode(m.made); return r ? toCode({ ...r, name: '' }) : ''; };
@@ -28,7 +33,7 @@ export class Crew {
   // ---------------- the host
   host(me, pick) {
     this.role = 'host'; this.me = 'p1'; this.n = 1; this.pick = { ...pick }; this.roster = [{ id: 'p1', host: true, ready: true, ...card(me) }];
-    this.beat = setInterval(() => this.pulse(), BEAT_MS);
+    this.beat = ticker(BEAT_MS, () => this.pulse());
     this.roomReady = signal.probe().then(async (yes) => { if (!yes || this.role !== 'host') return null; const r = await signal.open(); if (this.role !== 'host') { signal.shut(r.room, r.key); return null; } this.room = r; this.poll(); this.on.roster?.(); return r.room; }).catch(() => null);
   }
   async poll() {
@@ -62,15 +67,22 @@ export class Crew {
     const key = str(m.key, 40), was = key && this.gone.get(key);
     if (this.roster.length >= MAX) return no('The crew is full');
     p.id = was || `p${++this.n}`; p.key = key; this.gone.delete(key);
-    this.peers.set(p.id, p); this.roster.push({ id: p.id, ready: false, ...card(m) });
+    this.peers.set(p.id, p); this.roster.push(this.own({ id: p.id, ready: false, ...card(m) }));
     p.send({ t: 'hi', id: p.id, pick: this.pick, playing: this.playing });
     this.tell(); this.on.joined?.(p.id);
   }
+  // (two of the same name: the later one gets a number)
+  own(r) { const base = r.name.slice(0, 14); for (let n = 2; this.roster.some((q) => q !== r && q.name === r.name); n++) r.name = `${base} ${n}`; return r; }
   // a guest's message
   up(p, m) {
     const r = this.roster.find((q) => q.id === p.id); if (!r) return;
-    if (m.t === 'card') { Object.assign(r, card(m)); this.tell(); } else if (m.t === 'ready') { r.ready = !!m.on; this.tell(); } else if (m.t === 'bye') p.close('left'); else if (m.t === 'beat') { /* heard */ } else if (m.t === 'in' || m.t === 'c') this.on.msg?.(p.id, m);
+    if (m.t === 'card') { Object.assign(r, card(m)); this.own(r); this.tell(); } else if (m.t === 'ready') { r.ready = !!m.on; this.tell(); } else if (m.t === 'bye') p.close('left'); else if (m.t === 'beat') { /* heard */ } else if (m.t === 'w') this.pass(p.id, m.w); else if (m.t === 'call') this.shout(p.id); else if (m.t === 'in' || m.t === 'c') this.on.msg?.(p.id, m);
   }
+  // (the host hands on what one says of where they are, or that they call, to all the others)
+  pass(id, w) { const c = clean(w); if (!c) return; for (const [q, p] of this.peers) if (q !== id) p.send({ t: 'w', id, w: c }, true); if (id !== this.me) this.on.where?.(id, c); }
+  shout(id) { const now = performance.now(), T = (this.shouts ||= {}); if (now - (T[id] || -1e9) < 3000) return; T[id] = now; for (const [q, p] of this.peers) if (q !== id) p.send({ t: 'call', id }); if (id !== this.me) this.on.call?.(id); }
+  where(w) { if (this.role === 'host') this.pass(this.me, w); else this.line?.send({ t: 'w', w }, true); }
+  call() { if (this.role === 'host') this.shout(this.me); else this.line?.send({ t: 'call' }); }
   drop(p, why) {
     if (!p.id || this.peers.get(p.id) !== p) return;
     this.peers.delete(p.id); this.roster = this.roster.filter((r) => r.id !== p.id); if (p.key) this.gone.set(p.key, p.id);
@@ -81,9 +93,10 @@ export class Crew {
   start(seed) { this.playing = true; const m = { t: 'start', ...this.pick, seed }; this.send(m); return m; }
   stop() { if (!this.playing) return; this.playing = false; for (const r of this.roster) if (!r.host) r.ready = false; this.tell(); }
   send(m, fast = false, to = null) { if (to) this.peers.get(to)?.send(m, fast); else for (const p of this.peers.values()) p.send(m, fast); }
-  pulse() {
-    const now = performance.now();
-    for (const p of this.role === 'host' ? this.peers.values() : [this.line]) if (p?.open) { p.send({ t: 'beat' }); if (now - p.lastAt > QUIET_MS) p.close('quiet'); }
+  pulse(now = performance.now()) {
+    // (a wait of our own is not their silence: what they sent meanwhile is still to be read, so one beat never counts for more than one and a half)
+    const step = Math.min(now - (this.pulsed ?? now), BEAT_MS * 1.5); this.pulsed = now;
+    for (const p of this.role === 'host' ? this.peers.values() : [this.line]) if (p?.open) { p.send({ t: 'beat' }); p.quiet = p.lastAt === p.heard ? (p.quiet || 0) + step : 0; p.heard = p.lastAt; if (p.quiet > QUIET_MS[this.playing ? 'playing' : 'about']) p.close('quiet'); }
   }
 
   // ---------------- a guest
@@ -94,7 +107,7 @@ export class Crew {
   }
   hello(p, me) {
     let key = null; try { key = sessionStorage.getItem('openspace_crew'); if (!key) sessionStorage.setItem('openspace_crew', (key = crypto.randomUUID?.() || String(Math.random()).slice(2))); } catch { /* a new place, then, after a break */ }
-    p.send({ t: 'hello', v: PROTOCOL, key, ...card(me) }); this.beat = setInterval(() => this.pulse(), BEAT_MS);
+    p.send({ t: 'hello', v: PROTOCOL, key, ...card(me) }); this.beat = ticker(BEAT_MS, () => this.pulse());
   }
   async join(room, me) {
     const p = this.guest(); p.onOpen = () => this.hello(p, me);
@@ -118,7 +131,7 @@ export class Crew {
   down(m) {
     if (m.t === 'hi') { this.me = str(m.id, 6); this.take(m); this.on.roster?.(); } else if (m.t === 'roster') {
       this.roster = (Array.isArray(m.list) ? m.list : []).slice(0, MAX).map((r) => ({ id: str(r.id, 6), host: !!r.host, ready: !!r.ready, ...card(r) })); this.take(m); this.on.roster?.();
-    } else if (m.t === 'no') { this.why = str(m.why, 120); } else if (m.t === 'start') { this.take({ pick: m }); this.playing = true; this.on.start?.({ ...this.pick, seed: +m.seed || 1 }); } else if (m.t === 'bye') { this.why = 'The host has left'; this.line?.close('left'); } else if (['s', 'e'].includes(m.t)) this.on.msg?.(null, m);
+    } else if (m.t === 'no') { this.why = str(m.why, 120); } else if (m.t === 'start') { this.take({ pick: m }); this.playing = true; this.on.start?.({ ...this.pick, seed: +m.seed || 1 }); } else if (m.t === 'bye') { this.why = 'The host has left'; this.line?.close('left'); } else if (m.t === 'w' || m.t === 'call') { const id = str(m.id, 6); if (id !== this.me && this.roster.some((r) => r.id === id)) { if (m.t === 'call') this.on.call?.(id); else { const w = clean(m.w); if (w) this.on.where?.(id, w); } } } else if (['s', 'e'].includes(m.t)) this.on.msg?.(null, m);
   }
   take(m) { const q = m.pick || {}; if (MISSION[q.mission]?.status === 'live' && DIFF[q.difficulty]) this.pick = { mission: q.mission, difficulty: q.difficulty }; if ('playing' in m) this.playing = !!m.playing; }
   ready(on) { this.line?.send({ t: 'ready', on }); }
@@ -127,7 +140,7 @@ export class Crew {
   card(me) { if (this.role === 'host') { Object.assign(this.roster[0], card(me)); this.tell(); } else this.line?.send({ t: 'card', ...card(me) }); }
   quit() {
     const role = this.role; if (!role) return;
-    this.role = null; clearInterval(this.beat); clearTimeout(this.pollT);
+    this.role = null; this.beat?.(); this.beat = null; clearTimeout(this.pollT);
     if (role === 'host') { this.send({ t: 'bye' }); if (this.room) signal.shut(this.room.room, this.room.key); const all = [...this.peers.values(), ...this.pending]; setTimeout(() => all.forEach((p) => p.close()), 300); } else { this.line?.send({ t: 'bye' }); const p = this.line; this.line = null; setTimeout(() => p?.close(), 200); }
     this.peers.clear(); this.pending = []; this.roster = []; this.me = null; this.room = null; this.playing = false; this.gone.clear();
   }

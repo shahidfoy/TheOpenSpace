@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { phoneGrip, handFor } from './phoneGrip.js';
 
 // HANDS THAT REACH AND HOLD, for the people in the street (npcVrm.js Figure). A pose here says where a hand is, which way its palm
 // and its fingers point; the shoulder, elbow and wrist follow. Everything is on the normalized rig (every bone at rest unturned,
@@ -12,8 +13,6 @@ export const GRIPS = {
   open: { f: [0.08, 0.14, 0.1], lag: 0.03, t: [0.05, 0, 0.05] },
   fist: { f: [1.25, 1.5, 1.0], lag: 0.03, t: [0.95, 0.5, 0.65] },
   loose: { f: [0.75, 1.0, 0.6], lag: 0.07, t: [0.55, 0.3, 0.3] },   // (running, a pocket)
-  phone: { f: [0.42, 0.72, 0.62], lag: 0.1, t: [0.62, 0.3, 0.25] },  // round its back, the thumb over the screen
-  ear: { f: [0.38, 0.62, 0.5], lag: 0.05, t: [0.55, 0.1, 0.1] },
   cup: { f: [0.62, 0.78, 0.5], lag: 0.03, t: [1.0, 0.1, 0.25] },
   point: { f: [1.25, 1.5, 1.0], lag: 0.03, t: [0.95, 0.5, 0.65], index: [0.04, 0.05, 0.05] },
 };
@@ -103,15 +102,16 @@ export class PedRig {
     const f = this.F.z; yaw += this.turn || 0; // (turn: to whoever they are with, or have noticed)
     for (const [b, k] of N ? [[N, 0.42], [H, 0.58]] : [[H, 1]]) { _qa.setFromEuler(_eu.set(f * pitch * k, yaw * k, f * roll * k, 'YXZ')); b.quaternion.slerp(_qa, w); }
   }
-  // a phone held in this hand with its middle at C, its screen toward `to`. The hand comes at it from below, its fingers across the
+  // a phone held in this hand (phoneGrip.js) with its middle at C, its screen toward `to`. The hand comes at it from below, its fingers across the
   // back. out: the phone's own frame (x across, y up the screen, z out of the screen)
-  // over: which way the fingers go across it (or, with nothing said, away from the holding hand's side)
-  phone(side, C, to, out, { lean = 0.85, pole = null, long = null, wiggle = 0, grip = 'phone', over = null } = {}) {
-    const A = this.side[side], h = A.h, n = V().subVectors(to, C).normalize(), y = (long ? long.clone() : V().copy(this.U)); y.addScaledVector(n, -y.dot(n)).normalize();
-    const inn = V().crossVectors(y, n); if (over ? inn.dot(over) < 0 : inn.dot(A.O) > 0) inn.negate(); // (across the screen, away from the holding hand's side)
-    const d = V().copy(y).multiplyScalar(Math.cos(lean)).addScaledVector(inn, Math.sin(lean));
-    const wrist = V().copy(C).addScaledVector(d, -0.088 * h).addScaledVector(n, -0.026 * h).addScaledVector(y, -0.012 * h);
-    this.reach(side, wrist, d, n, pole || this.dir(side, 0.35, -1, -0.25)); this.grip(side, grip, 1, 'relax', wiggle);
+  // lean, thumb, under: how it is held
+  phone(side, C, to, out, { lean = 0.95, pole = null, long = null, wiggle = 0, thumb = 'glass', under = 0 } = {}) {
+    const A = this.side[side], key = `${lean} ${thumb} ${under}`, G = ((A.holds ||= {})[key] ||= phoneGrip((n) => this.node(n), side, { dir: A.O, palm: V().set(0, -1, 0), axis: this.F }, { lean, thumb, under }) || { none: true });
+    const n = V().subVectors(to, C).normalize(), y = (long ? long.clone() : V().copy(this.U)); y.addScaledVector(n, -y.dot(n)).normalize();
+    if (G.none) { this.reach(side, V().copy(C).addScaledVector(y, -0.08 * A.h), y, n, pole || this.dir(side, 0.35, -1, -0.25)); } else {
+      const wrist = V(), q = Q(); handFor(G, C, n, y, q, wrist);
+      this.reach(side, wrist, V().copy(G.dir).applyQuaternion(q), n, pole || this.dir(side, 0.35, -1, -0.25)); G.set(1, wiggle);
+    }
     if (out) out.makeBasis(V().crossVectors(y, n), y, n).setPosition(C);
   }
   // something upright in the fist (a cup, an umbrella's handle), its middle at C. ax: which way it stands; inward: how far the fingers point across the body
