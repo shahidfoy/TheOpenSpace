@@ -44,7 +44,7 @@ export class Arcade {
   // (now and then, on foot: the room of an arcade you come near is made before you ask for it)
   ahead(dt) {
     if ((this.aheadT = (this.aheadT || 0) - dt) > 0) return; this.aheadT = 1; const z = this.zone; if (!z || this.going || !this.view.walk.active) return;
-    const g = z.group.position, p = this.view.walk.pos, n = nearestArcade(p.x - g.x, p.z - g.z); if (n.d < AHEAD) this.make(n.A); else if (n.d > AHEAD * 4) this.drop();
+    const g = z.group.position, p = this.view.walk.pos, n = nearestArcade(p.x - g.x, p.z - g.z); if (n.d < AHEAD) { const R = this.make(n.A); if (R.made) this.dress(R, this.view.walk.ch); } else if (n.d > AHEAD * 4) this.drop();
   }
   make(A) {
     if (this.room?.A === A) return this.room; this.drop(); const app = this.view.app, q = app.quality;
@@ -59,6 +59,13 @@ export class Arcade {
     while (!R.step(this.going ? 24 : 2)) { if (R.gone) return; await wait(this.going ? 0 : 16); }
     if (R.gone) return; R.cranes.late = (i, toy) => this.won(i, toy); const app = this.view.app;
     R.made = await app.shaders.ready(R.scene, this.view.camera, app.post?.target || null, READY, { scene: R.scene, few: () => (this.going ? 12 : 4), until: () => R.gone, rest: true });
+    await this.dress(R, this.view.walk.ch);
+  }
+  // and you: in its light you are drawn with other shaders than in the street's. Made only once you were inside, they had you
+  // turn up four seconds after the lights came on. (Once for each room and whoever you are at the time)
+  dress(R, ch) {
+    if (!ch || R.gone || R.you?.ch === ch) return R.you?.done; const app = this.view.app, you = (R.you = { ch });
+    return (you.done = app.shaders.ready(ch.root, this.view.camera, app.post?.target || null, READY, { scene: R.scene, few: () => (this.going ? 12 : 4), until: () => R.gone || R.you !== you, rest: true, other: true }));
   }
   drop() { if (!this.room || this.active) return; this.view.app.shaders.live.delete(this.room.scene); this.room.dispose(); this.room = null; }
 
@@ -71,7 +78,7 @@ export class Arcade {
   }
   async goIn(A) {
     const v = this.view, app = v.app, W = v.walk; audio.play('call'); arcadePlay.shade(true); await wait(230); this.dark = true; // (nothing of the city is drawn behind it: main.js)
-    const R = this.make(A), ch = W.ch, target = app.post?.target || null; await R.ready; if (R.broken) { this.drop(); throw R.broken; }
+    const R = this.make(A), ch = W.ch; await R.ready; if (R.broken) { this.drop(); throw R.broken; } await this.dress(R, ch);
     if (!W.active || !this.near()) return; // (something else came of it meanwhile)
     // (its first picture: all of it is sent to the card and drawn at once, not a little in each frame as the city is (uploads.js,
     // patient.js), or machines went on turning up after the lights came on. It is dark: nobody sees it stop for a moment)
@@ -80,7 +87,7 @@ export class Arcade {
     this.ch = ch; if (ch?.spring) ch.spring.breeze = null; /* (no wind in here; the street gives it back: earthWalk.js) */ this.A = A; this.lit.walk.ch = ch; this.lit.nightLights.list = R.lights;
     const P = (this.ctrl = new Parkour(ch)); P.spawn(_q.set(0, 0.02, -3), Math.PI); this.lit.walk.ctrl = P; this.lit.walk.pos = P.pos;
     this.camYaw = 0; this.camPitch = 0.12; this.camDist = 3; this.snap = true; this.push = 0; this.cab = null; this.state = 'walk'; this.tell();
-    await Promise.race([ch.warm(app.renderer, R.scene, v.camera, target), wait(4000)]); if (this.active) ch.root.visible = true; await wait(60);
+    ch.root.visible = true; await wait(60);
   }
   // out again, onto the pavement in front
   leave() {
