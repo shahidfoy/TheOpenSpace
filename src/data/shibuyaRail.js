@@ -52,7 +52,8 @@ export function onJr(x, z, over = 0) {
 // the height of the rails of a surface track at (x, z): { y, w (how much of it: 1, less where it eases on to the map's own) },
 // or null where the map's own will do. sub: 'rail' (JR) or 'subway' (Ginza)
 export function railAt(x, z, sub) {
-  if (sub === 'rail') { const q = onJr(x, z, 2); return q && { y: jrLevel(q.z), w: Math.max(0, Math.min(1, (JR_OUT[1] - q.z) / (JR_OUT[1] - JR_OUT[0]))) }; }
+  if (sub === 'rail') { const q = onJr(x, z, 2) || (z < 24 ? onJr(x, z + 4, 2) : null); // (and the first metres north of it, where the bridge over the street begins: a track that fell short of it dipped there)
+    return q && { y: jrLevel(q.z), w: Math.max(0, Math.min(1, (JR_OUT[1] - q.z) / (JR_OUT[1] - JR_OUT[0]))) }; }
   if (sub === 'subway' && x > DEPOT - 1 && x < HILL + 2 && Math.abs(z - lerp(GINZA, x, 1)) < 26) return { y: lerp(GINZA, x, 2), w: 1 };
   return null;
 }

@@ -66,7 +66,7 @@ export class Passages {
     };
     const at2 = this.at, top = Math.min(h0 - g0, h1 - g1), low = Math.max(l0 - g0, l1 - g1);
     if (slim || (kind === 'road' && Math.min(h0 - g0, h1 - g1) < clear - 0.3)) { strip(B, 75, C.granite, -20, 30, 0, 0, 0, 9); strip(B, 91, C.kerb, -1, 0.35, 0.06); return; } // (a ground floor set back, or a low house cut through with the sky over it)
-    if (kind !== 'road' || top < 2.6 || low > 1) { strip(B, 75, kind === 'road' ? C.conc : C.panel, -20, 30, 0, 0, 0, 3); return; } // (beside the railway, in the station; a low wall, or the edge of a floor)
+    if (kind !== 'road' || top < 2.6 || low > 1) { strip(B, kind === 'rail' ? 98 : 75, kind === 'road' ? C.conc : C.panel, -20, 30, 0, 0, 0, 3); return; } // (beside the railway, in the station; a low wall, or the edge of a floor)
     strip(B, 79, C.conc, -20, -1); strip(B, 91, C.kerb, -1, KERB, 0.14, 0.14); strip(B, 91, C.kerb, KERB, KERB, 0, 0.14, 1);
     strip(B, 75, C.panel, KERB, 30, 0, 0, 0, 6);
     strip(F, 79, at2.band[0], 1.5, 1.72, 0.02); strip(F, 79, at2.band[1], 1.72, 1.82, 0.02);

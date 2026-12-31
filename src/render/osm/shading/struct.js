@@ -120,7 +120,16 @@ void structure(inout vec3 alb) {
     sEmit = mix(uSkyH, uSkyZ, 0.25) * (0.3 + 0.2 * band(dg, 0.5, 0.16, 0.02)) * (1.0 - fr);
     c = mix(c * 0.62, vec3(0.42, 0.47, 0.5), fr);
   } else if (kd < 96.5) { sEmit = alb * mix(0.55, 1.5, uNight); } // (bright, with a small halo: at 4.0 a hall of them was white fog)
-  else if (kd < 97.5) { // an expansion joint: a steel edge either side, and between them the fingers of the two halves
+  else if (kd > 97.5 && kd < 98.5) { // a JR hall's walls: plain white enamel, a grey skirting
+    vec2 t = vec2(u / 1.2, v / 1.45);
+    c *= 0.975 + 0.03 * hh(floor(t) + sd);
+    c *= 1.0 - 0.3 * max(sline(t.x, 0.02), sline(t.y, 0.016)) * sfade(t.x + t.y, 1.0);
+    c = mix(c, vec3(0.42, 0.43, 0.44), step(v, 0.16) * step(-0.5, v));
+  } else if (kd > 98.5 && kd < 99.5) { // and its floor: grey stone, two tones, laid in 60 cm squares
+    vec2 t = vec2(u, v) / 0.6;
+    c *= 0.94 + 0.09 * hh(floor(t)) + 0.04 * grime;
+    c *= 1.0 - 0.16 * max(sline(t.x, 0.03), sline(t.y, 0.03)) * sfade(t.x + t.y, 1.0);
+  } else if (kd < 97.5) { // an expansion joint: a steel edge either side, and between them the fingers of the two halves
     float f = abs(fract(u / 0.12) - 0.5) * 2.0, w = 0.12 + 0.05 * (smoothstep(0.35, 0.65, f) * 2.0 - 1.0) * sfade(u, 0.12);
     float gap = band(v, w, 0.016, fwidth(v) + 0.002), far = clamp(fwidth(v) / 0.2, 0.0, 1.0);
     c = vec3(0.3, 0.31, 0.33) * (0.92 + 0.12 * fine);

@@ -30,7 +30,8 @@ let geos = null;
 const R0 = { ac: 1.3, acRow: 3.4, duct: 4, tank: 1.7, vent: 1.1, aerial: 1.8, hut: 2.2, pad: 9 };
 
 // pieces: the chunk's roofs (plateauWorker roofPieces); roofAt(tris, x, z): the roof's height there, or null
-export function roofKit(pieces, roofAt, mat, seed, share = 1) {
+// (cut(x, y, z, r): whether that roof was taken off there, for a room)
+export function roofKit(pieces, roofAt, mat, seed, share = 1, cut = null) {
   if (!pieces?.length) return null;
   geos ||= Object.fromEntries(Object.entries(PIECES).map(([k, f]) => [k, f().geometry()]));
   let s = (seed * 2654435761) >>> 0 || 1;
@@ -56,7 +57,7 @@ export function roofKit(pieces, roofAt, mat, seed, share = 1) {
       for (let t = 0; t < tries; t++) {
         const x = p.x0 + R() * w, z = p.z0 + R() * d, rad = R0[k];
         if (taken.some(([a, b, c]) => Math.hypot(a - x, b - z) < c + rad)) continue;
-        const y = flat(x, z, rad); if (y == null || under(x, z)) continue;
+        const y = flat(x, z, rad); if (y == null || under(x, z) || cut?.(x, y, z, rad)) continue;
         taken.push([x, z, rad]); put.get(k).push(x, y, z, yaw + (R() < 0.75 ? 0 : Math.PI / 2)); return true;
       }
       return false;

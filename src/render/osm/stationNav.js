@@ -25,17 +25,18 @@ export class StationNav {
   // rail: a tile's t.rail; onSeg(f, i, x, z): railways.js; surf(x, z): the pavement
   constructor(rail, onSeg, surf) {
     this.rail = rail; this.onSeg = onSeg; this.trees = new Map(); this.doors = rail.ways?.doors || waysIn(rail, surf); this.streets = rail.ways?.ways || []; this.walks = new Map(); // (walks: by door, the ways on over a surveyed square's pavement: pavementWay.js)
-    this.guards = hash(rail.guards || [], ([ax, az, , bx, bz]) => [Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz)]);
+    this.list = [...(rail.guards || []), ...(rail.jr?.walls || [])]; // (and the JR station's: solid in the square's own frame, shibuyaStation.js)
+    this.guards = hash(this.list, ([ax, az, , bx, bz]) => [Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz)]);
     const pts = []; for (const T of rail.tracks || []) T.P.forEach((p, i) => pts.push([p, T, i])); this.pts = pts; this.track = hash(pts, ([p]) => [p.x, p.z, p.x, p.z]);
   }
   floor(x, z, y) {
     const up = this.rail.under?.step(x, z, y); if (up != null && Math.abs(up - y) < 0.6) return up;
     let best = this.rail.under ? this.rail.under.floor(x, z, y) : null; const L = this.rail.grid?.get(Math.floor(x / FLOORS) * 65536 + Math.floor(z / FLOORS));
-    if (L) for (let j = 0; j < L.length; j += 2) { const f = this.rail.floors[L[j]]; if (f.road || f.ring) continue; const h = this.onSeg(f, L[j + 1], x, z); if (h == null || h > y + 0.6 || h < y - 0.6) continue; if (best == null || Math.abs(h - y) < Math.abs(best - y)) best = h; }
+    if (L) for (let j = 0; j < L.length; j += 2) { const f = this.rail.floors[L[j]]; if (f.road || (f.ring && !f.at)) continue; const h = f.at ? f.at(x, z) : this.onSeg(f, L[j + 1], x, z); if (h == null || h > y + 0.6 || h < y - 0.6) continue; if (best == null || Math.abs(h - y) < Math.abs(best - y)) best = h; }
     return best != null && Math.abs(best - y) < 0.6 ? best : null;
   }
   shut(ax, az, bx, bz, y) { // is a railing, a gate or a glass wall between two points?
-    for (const [x, z] of [[ax, az], [bx, bz]]) for (const i of this.guards.get(Math.floor(x / GC) * 65536 + Math.floor(z / GC)) || []) { const g = this.rail.guards[i]; if (Math.min(g[2], g[5]) < y + 1.4 && (g[6] ?? Math.max(g[2], g[5])) > y - 1.4 && cross(ax, az, bx, bz, g[0], g[1], g[3], g[4])) return true; }
+    for (const [x, z] of [[ax, az], [bx, bz]]) for (const i of this.guards.get(Math.floor(x / GC) * 65536 + Math.floor(z / GC)) || []) { const g = this.list[i]; if (Math.min(g[2], g[5]) < y + 1.4 && (g[6] ?? Math.max(g[2], g[5])) > y - 1.4 && cross(ax, az, bx, bz, g[0], g[1], g[3], g[4])) return true; }
     return false;
   }
   key(x, z, y) { return (Math.round(x / H) * 4096 + Math.round(z / H)) * 64 + ((Math.round(y / 2.5) + 32) & 63); }
@@ -52,7 +53,7 @@ export class StationNav {
     while (heap.length && T.N.length < MOST) {
       if ((++c & 127) === 0) yield;
       const n = pop(), k = this.key(n.x, n.z, n.y); if (T.at.has(k)) continue;
-      T.at.set(k, n); T.N.push(n); if (n.d > FAR) continue;
+      T.at.set(k, n); T.N.push(n); if (n.d > (this.rail.under?.far || FAR)) continue; // (a real station may be a longer walk: shibuyaLay.js)
       let open = 0; const next = [];
       for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) {
         if (!a && !b) continue; const x = n.x + a * H, z = n.z + b * H, y = this.floor(x, z, n.y); if (y == null) continue; open++;

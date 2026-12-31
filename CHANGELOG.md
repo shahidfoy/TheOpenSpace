@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Under Shibuya's scramble is the real station now, on its real floors: the arcade that the A exits lead to (しぶちか), under it the long passage from Dogenzaka to Miyamasuzaka, and under that the whole 219-metre island platform of the Hanzomon and Den-en-toshi lines, tracks 1 and 2. The Dogenzaka, Hachiko and Miyamasuzaka ticket gates stand between the passage and the platform, and exit B7 goes straight down to the passage, as it does in Shibuya. Drawn after OpenStreetMap's map and the operators' floor plans. The Toyoko and Fukutoshin side, east of Miyamasuzaka, is still as it was.
+- Shibuya's JR station has its real insides, after JR East's own floor plan: the Hachiko and South gates on the first floor, the Central and New South gates on the third, both island platforms at their real length, and the stairs, escalators and lifts between them. The Hachiko, Miyamasuzaka, West and East exits lead out to the street, and the third-floor passage leads to the Ginza Line's platform. The parts under construction are shut off, as they are now. The escalators stand still, and the East Exit comes out just north of Scramble Square instead of through it.
+- A station lift takes you to its next floor. Where there is only the one, it still takes you up to the street.
+
 ## [0.73.0] - 2026-12-31
 
 ### Changed
