@@ -354,7 +354,7 @@ export class PauseMenu {
       const u = (M.held % TOSS) / TOSS, air = clamp((u - 0.08) / 0.8);
       K.position.copy(b).addScaledVector(_c.subVectors(b, a), 0.25); K.position.y += 0.035 + 1.5 * air * (1 - air);
       K.rotation.set(air * 9.4, air * 6.3, 0.4);
-    } else { P.position.copy(b).addScaledVector(_c.subVectors(b, a), 0.35); P.position.y += 0.035; P.lookAt(H.getRawBoneNode('head').getWorldPosition(_c)); }
+    } else if (M.phoneAt) { const G = M.phoneAt, o = H.getNormalizedBoneNode('rightHand'); o.updateWorldMatrix(true, false); root.updateWorldMatrix(true, false); P.matrix.copy(root.matrixWorld).invert().multiply(o.matrixWorld).multiply(G.at).decompose(P.position, P.quaternion, P.scale); P.scale.setScalar(P.scale.x * G.k); }
     root.updateMatrixWorld(true);
   }
 
@@ -527,6 +527,6 @@ function keyring() {
 }
 function handset() {
   const G = new THREE.Group(), box = (w, h, d, m, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.z = z; o.frustumCulled = false; G.add(o); };
-  box(0.074, 0.15, 0.009, flat(0x17141c), 0); box(0.066, 0.138, 0.002, flat(0xffb27a), 0.005); box(0.03, 0.05, 0.003, flat(0xff4a10), -0.006);
+  box(0.074, 0.15, 0.009, flat(0xe9dfcc), 0); box(0.07, 0.145, 0.002, flat(0x17141c), 0.0042); box(0.066, 0.138, 0.002, flat(0xffb27a), 0.005); box(0.03, 0.05, 0.003, flat(0xff4a10), -0.006);
   return G;
 }
