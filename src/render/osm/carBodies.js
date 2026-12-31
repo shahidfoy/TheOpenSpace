@@ -54,7 +54,7 @@ export function carBodies(view, x, z, r, out) {
 export function carHit(boxes, P) {
   for (const b of boxes) {
     const c = b.car, sp = Math.abs(c.vel ? Math.hypot(c.vel.x, c.vel.z) : c.speed || 0);
-    if (sp < 2.5 || P.pos.y > b.top - 0.1 || P.pos.x < b.min.x - 0.45 || P.pos.x > b.max.x + 0.45 || P.pos.z < b.min.z - 0.45 || P.pos.z > b.max.z + 0.45) continue;
+    if (sp < 2.5 || P.pos.y > b.top - 0.1 || P.pos.y + 1.5 < b.min.y /* (it goes by overhead, on a bridge or in the street over a station) */ || P.pos.x < b.min.x - 0.45 || P.pos.x > b.max.x + 0.45 || P.pos.z < b.min.z - 0.45 || P.pos.z > b.max.z + 0.45) continue;
     const fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), dx = P.pos.x - c.pos.x, dz = P.pos.z - c.pos.z, on = dx * fx + dz * fz, side = -dx * fz + dz * fx;
     if (on < (c.len || 4.2) * 0.3) continue; // (its flank slides past you: only its front hits)
     const s = Math.sign(side) || 1;

@@ -346,8 +346,8 @@ export class EarthWalk {
     const was = this._was ||= new THREE.Vector3(); was.copy(P.pos);
     // (the cars first: between one and a wall, the wall holds)
     // (down in a station, or on its steps, only what stands there is in your way: the buildings' walls over it reach down
-    // through it, and you climbed them back up to the street)
-    const sub = this.view.osm?.rail, down = !!sub?.under(P.pos.x, P.pos.z, (U, x, z) => (P.pos.y < g - 1.2 && U.floor(x, z, P.pos.y + 0.3) != null) || (P.pos.y < g - 0.1 && U.inWell(x, z)));
+    // through it, and you climbed them back up to the street. Its platforms too: the traffic overhead ran you down there)
+    const sub = this.view.osm?.rail, down = !!sub?.under(P.pos.x, P.pos.z, (U, x, z) => P.pos.y < g - 0.1 && U.inWell(x, z)) || !!sub?.inStation(P.pos.x, P.pos.y, P.pos.z);
     const cars0 = down || this.aboard ? [] : carBodies(this.view, P.pos.x, P.pos.z, 8, (this.carBoxes ||= []));
     // (and the trains, wherever you are: beside a platform, on a level crossing, on the rails)
     const run = trainCars(this.view, P.pos.x, P.pos.z, 4), rolling = trainBoxes(run, (this.trainBox ||= [])), over = !this.doll && !this.aboard && trainHit(run, P.pos);
@@ -363,6 +363,12 @@ export class EarthWalk {
       if (bumpPeople(this.view.life, P, (x, z) => !boxes.some((b) => P.pos.y + P.H > b.min.y && P.pos.y < b.max.y - 0.45 && x > b.min.x - P.R && x < b.max.x + P.R && z > b.min.z - P.R && z < b.max.z + P.R && (insidePoly(b.poly, x, z) || nearestEdge(b.poly, x, z).d < P.R * 0.9))) && (this.bumpT = (this.bumpT || 0)) < performance.now()) { this.bumpT = performance.now() + 500; audio.play('land', { vol: 0.5, gap: 0.2 }); haptic('light'); }
       const hit = (this.hitT = (this.hitT || 0) - dt) <= 0 && carHit(cars0, P);
       if (hit) { this.hitT = 1.2; haptic('heavy'); if (Math.abs(hit.vel ? Math.hypot(hit.vel.x, hit.vel.z) : hit.speed || 0) > KNOCK) this.knockDown(hit); }
+      // (a ramp's solid foot: along its wall, or back. Whoever is in there already walks out)
+      const Os = this.view.osm;
+      if (!down && P.pos.y < g + 0.9 && Os?.inRamp(P.pos.x, P.pos.z, P.pos.y) && !Os.inRamp(was.x, was.z, was.y)) {
+        const q = slideAlong(was, P.pos.x, P.pos.z, (x, z) => !Os.inRamp(x, z, was.y)), v = q ? Math.max(0, P.vel.x * q.ux + P.vel.z * q.uz) : 0;
+        P.pos.x = q ? q.x : was.x; P.pos.z = q ? q.z : was.z; P.vel.x = q ? q.ux * v : 0; P.vel.z = q ? q.uz * v : 0;
+      }
     }
     // below the street, the passages' walls hold you: no floor of the railway under you there, along the wall you go, or back
     const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8 && !this.view.afloat(P.pos.x, P.pos.z, P.pos.y);

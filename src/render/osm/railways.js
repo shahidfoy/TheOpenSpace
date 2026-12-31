@@ -29,6 +29,7 @@ import { nightSign } from './signLight.js';
 import { Under } from './under/concourse.js';
 import { RoadsBelow } from './under/roads.js';
 import { apart, evenGround, evenOut } from './evenTrack.js';
+import { onSeg } from './onSeg.js';
 import { follow as followOver, tie } from './under/tieTracks.js';
 import { CEIL, meeting } from './under/field.js';
 import { drawCrossing, joinPlatforms } from './under/crossing.js';
@@ -966,7 +967,7 @@ export class Railways {
         // (a station the map has twice over, once for each of its lines: one hall)
         if (own.some((q) => q.hallsAt?.some(([x, z]) => Math.hypot(x - c0.x, z - c0.z) < 90))) continue;
         for (const q of own) (q.hallsAt ||= []).push([c0.x, c0.z]);
-        const colour = info?.colour || (jpn ? null : abroad(t, T)?.colour) || null, H = U.hall({ P: HP, N: HN, y: HY, side, lanes, band: colour, name: st.name, en: st.en, floors, line: this.lineSign(t, T, info, style) }), k = HP.length >> 1, q = HP[k], n = HN[k], pad = H.hwH + Math.abs(H.mo) + 2;
+        const colour = info?.colour || (jpn ? null : abroad(t, T)?.colour) || null, H = U.hall({ P: HP, N: HN, y: HY, side, lanes, band: colour, name: st.name, en: st.en, floors, guards, line: this.lineSign(t, T, info, style) }), k = HP.length >> 1, q = HP[k], n = HN[k], pad = H.hwH + Math.abs(H.mo) + 2;
         halls.push({ own, over: H.over, sub: HP, sn: HN, sy: HY, mo: H.mo, hwH: H.hwH, top: H.top, len: HP[HP.length - 1].s - HP[0].s, cuts: [], bb: [Math.min(...HP.map((p) => p.x)) - pad, Math.max(...HP.map((p) => p.x)) + pad, Math.min(...HP.map((p) => p.z)) - pad, Math.max(...HP.map((p) => p.z)) + pad] });
         const myBoards = [];
         for (const o of H.boards) for (const f of [0.12, 0.5, 0.88]) { const i = Math.round((HP.length - 1) * f), p = HP[i], v = HN[i], m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), boardMat(st.name, st.en, colour)); m.position.set(p.x + v[0] * o, HY[i] + PLAT_Y + 2.75, p.z + v[1] * o); m.rotation.y = Math.atan2(v[0], v[1]) + Math.PI / 2; m.renderOrder = 7; boards.push(m); myBoards.push(m); }
@@ -1565,7 +1566,7 @@ export class Railways {
       if (!t.mesh || !t.rail || !t.box) continue;
       if (x < t.box[0] || x > t.box[1] || z < t.box[2] || z > t.box[3]) continue;
       const [lx, lz] = this.local(t, x, z);
-      if (t.rail.under && !t.mesh.userData.adrift) { const y = t.rail.under.floor(lx, lz, hint); if (y != null && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; }
+      if (t.rail.under && !t.mesh.userData.adrift) { const up = t.rail.under.step(lx, lz, hint); if (up != null) return up; const y = t.rail.under.floor(lx, lz, hint); if (y != null && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; }
       const L = t.rail.grid.get(Math.floor(lx / GC) * 65536 + Math.floor(lz / GC));
       if (!L) continue;
       for (let j = 0; j < L.length; j += 2) {
@@ -1629,11 +1630,11 @@ export class Railways {
     for (const t of this.layer.tiles.values()) {
       if (!t.mesh || !t.rail?.guards.length || t.mesh.userData.adrift || !t.box || x < t.box[0] - r || x > t.box[1] + r || z < t.box[2] - r || z > t.box[3] + r) continue;
       const [lx, lz] = this.local(t, x, z);
-      for (const [ax, az, ay, bx, bz, by] of t.rail.guards) {
+      for (const [ax, az, ay, bx, bz, by, top] of t.rail.guards) {
         if (Math.abs(ax - lx) > r || Math.abs(az - lz) > r) continue;
         const l = Math.hypot(bx - ax, bz - az) || 1, nx = (-(bz - az) / l) * 0.03, nz = ((bx - ax) / l) * 0.03, poly = new Float32Array(8), v = this.tmp;
         [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]].forEach(([u, w], i) => { this.trains.toScene(t, u, w, v); poly[i * 2] = v.x; poly[i * 2 + 1] = v.z; });
-        out.push({ kind: 'rail', roof: () => null, poly, min: new THREE.Vector3(Math.min(poly[0], poly[2], poly[4], poly[6]), Math.min(ay, by), Math.min(poly[1], poly[3], poly[5], poly[7])), max: new THREE.Vector3(Math.max(poly[0], poly[2], poly[4], poly[6]), Math.max(ay, by) + 1.05, Math.max(poly[1], poly[3], poly[5], poly[7])), t });
+        out.push({ kind: 'rail', roof: () => null, poly, min: new THREE.Vector3(Math.min(poly[0], poly[2], poly[4], poly[6]), Math.min(ay, by), Math.min(poly[1], poly[3], poly[5], poly[7])), max: new THREE.Vector3(Math.max(poly[0], poly[2], poly[4], poly[6]), top ?? Math.max(ay, by) + 1.05, Math.max(poly[1], poly[3], poly[5], poly[7])), t });
       }
     }
     return out;
@@ -1739,6 +1740,18 @@ export class Railways {
     }
     return out;
   }
+  // the lift you stand by (concourse.js: on a platform no stair gets up from), or null
+  liftNear(P) {
+    for (const t of this.layer.tiles.values()) for (const q of (t.mesh && t.rail?.under?.lifts) || []) { const [x, z] = this.local(t, P.x, P.z); if (Math.hypot(x - q.x, z - q.z) < 3.4 && Math.abs(P.y - q.y - t.mesh.position.y) < 1.5) return q; }
+    return null;
+  }
+  // is someone at (x, y, z) down in a station: in its passages, on its stairs or its platforms, or in the air over one of them? What
+  // stands and drives up in the street is not in their way there
+  inStation(x, y, z) {
+    if (!this.under(x, z, () => true) || y > this.view.groundAtXZ(x, z) - 1.2) return false;
+    for (const h of [y + 0.3, y - 1.2, y - 2.4]) if (this.floorAt(x, z, h, true) != null) return true;
+    return false;
+  }
   // is someone at (x, y, z) on the steps down from the street, or further in? (they are drawn before the lid: under/sunk.js)
   sunk(x, y, z) { return !!this.under(x, z, (U, lx, lz, h) => U.inWell(lx, lz, 0.7) || U.floor(lx, lz, y - h + 0.3) != null && this.below(x, z, y)); }
 
@@ -1841,19 +1854,6 @@ function wallAcross(paras, P, N, y, side, w, gnd) {
   return best;
 }
 
-function onSeg(f, i, x, z) {
-  const P = f.P, a = P[i], b = P[i + 1], ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
-  const t = ((x - a.x) * ex + (z - a.z) * ez) / L2;
-  const past = f.part ? 0.05 : f.plat && !f.under ? 0.3 : Infinity; // (a platform goes no further than it is long: its floor ran on through the air to the end of the grid's cell, over the steps down from its end)
-  if ((i === 0 && t * Math.sqrt(L2) < -past) || (i + 2 === P.length && (t - 1) * Math.sqrt(L2) > past)) return null;
-  if ((t < -0.12 && i > 0) || (t > 1.12 && i + 2 < P.length)) return null; // (the neighbouring segment's; overlapping a little: on the outside of a bend there was a sliver between the two with no floor, and no train stopped at Shibuya, whose middle is on one)
-  const u = Math.max(0, Math.min(1, t)), px = a.x + ex * u, pz = a.z + ez * u;
-  if (f.plat) { // across: between the platform's two edge offsets (signed, left +)
-    const n = f.N[i], o = (x - px) * n[0] + (z - pz) * n[1];
-    if (o < f.lo - 0.05 || o > f.hi + 0.05) return null;
-  } else if (Math.hypot(x - px, z - pz) > f.hw + 0.05) return null;
-  return f.y[i] + (f.y[i + 1] - f.y[i]) * u;
-}
 // is (x, z) within r of the outline P (x0, z0, x1, z1, …)
 function nearRing(x, z, P, r) {
   for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {

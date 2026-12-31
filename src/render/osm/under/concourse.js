@@ -13,7 +13,7 @@ import { gpuOnly, signTexture as lettering } from '../../lean.js';
 // A stairwell X: { m: [x, z] its first step, u: which way it runs, run, hw, y0, y1: its height there and at its end, c0 }.
 // It always ends at a door of the concourse: one from the street runs down to it, one from a platform up.
 const WHITE = [1, 1, 1], STONE = paint('#b9b5ab'), DARK = paint('#4a4c50'), STEEL = [1, 1, 1], BLUE = paint('#1f5fa8');
-const SIDE = 5, EDGE = 1.55, PLAT = 1.1, TOP = 5.2, SLOPE = 0.56, SW = 1.2;  // m: a platform beside the track; its edge from the track's middle; its height; the hall's; a stair's slope and half-width
+const SIDE = 5, EDGE = 1.55, PLAT = 1.1, TOP = 5.2, SLOPE = 0.56, STEEP = 0.72, SW = 1.2, DOOR = 2.5;  // m: a platform beside the track; its edge from the track's middle; its height; the hall's; a stair's slope and half-width
 const ORDER = -7;                                                           // (drawn before the street, and before the lids of its openings: below)
 
 let MASK = null;
@@ -37,6 +37,14 @@ function within([ax, az], [bx, bz], S) {
 }
 // how far (x, z) is from the line L of [x, z]
 const fromLine = (L, x, z) => { let b = Infinity; for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], dx = L[i][0] - ax, dz = L[i][1] - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); b = Math.min(b, Math.hypot(x - ax - dx * k, z - az - dz * k)); } return b; };
+// what holds you beside a platform's stair, on it and round it: its two parapets, as high as the steps beside them and a rail more, and
+// the wall at the back of it, where it has gone up through the ceiling. [ax, az, ay, bx, bz, by, how high its top is]
+function parapet({ m: [mx, mz], u: [ux, uz], run, hw, y0, y1, c1 }, guards) {
+  const at = (s, a) => [mx + ux * s - uz * a, mz + uz * s + ux * a], end = Math.min(run, c1), n = Math.ceil(end / 1.2);
+  for (const a of [-hw - 0.05, hw + 0.05]) for (let i = 0; i < n; i++) { const p = at((end * i) / n, a), q = at((end * (i + 1)) / n, a); guards.push([...p, y0, ...q, y0, y0 + ((y1 - y0) * end * (i + 1)) / n / run + 1.05]); }
+  guards.push([...at(end, -hw), y0, ...at(end, hw), y0, y0 + 2.5]);
+}
+const NO_WELLS = [];
 export class Under {
   constructor({ S, gnd, surf, mobile, jp, style = 'box', roads = null, onTrack = () => false, way = null, meet = (x, z) => [x, z] }) {
     this.style = style; // (how the city builds its stations: metroStyle.js)
@@ -50,7 +58,7 @@ export class Under {
   // ---------------------------------------------------------------- a platform and the hall round it
   // P, N, y: the track's points along it (their normals, the rail's height); side: ±1, where the other track lies or the platform
   // goes; lanes: how far off each of the tracks in this hall is at each point, this one's (0) with them, or null; back: { floors, guards }, for the feet
-  hall({ P, N, y, side, lanes, band, name, en, floors, line = null }) {
+  hall({ P, N, y, side, lanes, band, name, en, floors, guards = [], line = null }) {
     const n = P.length, kit = this.kit, s0 = P[0].s, len = P[n - 1].s - s0, col = band ? paint(band) : BLUE;
     // (the tracks from one side to the other; a platform goes wherever two are far enough apart, else outside them all)
     const Q = [...(lanes || [P.map(() => 0)])].sort((a, b) => a[n >> 1] - b[n >> 1]), one = Q.length === 1, F = Q[0], E = Q[Q.length - 1], lo0 = Math.min(...F), hi0 = Math.max(...E);
@@ -61,19 +69,53 @@ export class Under {
     const loc = (s) => { let i = 0; while (i < n - 2 && P[i + 1].s - s0 < s) i++; const f = Math.max(0, Math.min(1, (s - P[i].s + s0) / (P[i + 1].s - P[i].s || 1))), a = P[i], b = P[i + 1], l = (u, v) => u + (v - u) * f; let nx = l(N[i][0], N[i + 1][0]), nz = l(N[i][1], N[i + 1][1]); const m = Math.hypot(nx, nz) || 1; nx /= m; nz /= m; return { x: l(a.x, b.x), z: l(a.z, b.z), nx: nx * side, nz: nz * side, y: l(y[i], y[i + 1]), i, f }; };
     const val = (fn, q) => fn(q.i) + (fn(Math.min(n - 1, q.i + 1)) - fn(q.i)) * q.f;
     // the stairs up: two to a platform, away from its ends, where the concourse over them stays in the tile
-    const M = 11, inTile = (x, z) => x > M && z > M && x < this.S - M && z < this.S - M, mine = [];
-    for (const [a, b] of plats) for (const [way, F] of [[-1, [0.3, 0.38, 0.22, 0.46, 0.54]], [1, [0.7, 0.62, 0.78, 0.54, 0.46]]]) for (const f of F) {
+    const M = 11, inTile = (x, z, m = M) => x > m && z > m && x < this.S - m && z < this.S - m, mine = [];
+    // (each way along, at the places that suit it best; a platform that got none that way, deep down or crossed by other lines, is gone
+    // over again closely, its stair as long as it takes: past the ceiling it is in a shaft of its own, and may run on beyond the platform's end)
+    const WAYS = [[-1, [0.3, 0.38, 0.22, 0.46, 0.54]], [1, [0.7, 0.62, 0.78, 0.54, 0.46]]], LAST = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.12, 0.88].flatMap((f) => [[-1, [f]], [1, [f]]]);
+    for (const [a, b] of plats) for (const [slope, ways, m] of [[SLOPE, WAYS, M], [SLOPE, LAST, M], [STEEP, LAST, M], [STEEP, LAST, 4.5]]) { const had = mine.length; if (ways === LAST && mine.some((X) => X.on === a)) break;
+     for (const [way, F] of ways) { if (ways === LAST && mine.length > had) break; for (const f of F) {
       const s = len * f, q = loc(s), A = val(a, q), B = val(b, q), o = island ? (A + B) / 2 : !one && a === plats[0][0] ? A + SW + 0.12 : B - SW - 0.12;
       const ux = q.nz * side * way, uz = -q.nx * side * way, // (along the track, the way s grows: railways.js normals)
          x = q.x + q.nx * o, z = q.z + q.nz * o, py = q.y + PLAT;
-      let run = 11, top = 0; for (let k = 0; k < 4; k++) { top = this.field.y(x + ux * run, z + uz * run); run = (top - py) / SLOPE; }
-      if (!(run > 6) || run > len * 0.45 || !inTile(x + ux * (run + 4), z + uz * (run + 4)) || !inTile(x, z)) continue;
-      const X = { m: [x, z], u: [ux, uz], run, hw: SW, y0: py, y1: top, plat: true, col, wall: island ? 0 : 1, s0: s, line: line && line(island || one ? 0 : Math.sign((o - (o0 + o1) / 2) * side) * -1, [q.nz * side, -q.nx * side]) };
-      X.c0 = Math.max(1, (TOP - PLAT - 2.35) / SLOPE); // (from here on it goes up through the hall's ceiling)
-      X.c1 = (TOP - PLAT) / SLOPE + 0.25; // (and here it is through it: the ceiling goes on underneath)
+      let run = 11, top = 0; for (let k = 0; k < 4; k++) { top = this.field.y(x + ux * run, z + uz * run); run = (top - py) / slope; }
+      const c1 = (TOP - PLAT) / slope + 0.25;
+      if (!(run > 6) || (ways === LAST ? s + way * (c1 + 1) < 0 || s + way * (c1 + 1) > len : run > len * 0.45) || !inTile(x + ux * (run + 4), z + uz * (run + 4), m) || !inTile(x, z, m)) continue;
+      const X = { m: [x, z], u: [ux, uz], run, hw: SW, y0: py, y1: top, plat: true, on: a, col, wall: island ? 0 : 1, s0: s, line: line && line(island || one ? 0 : Math.sign((o - (o0 + o1) / 2) * side) * -1, [q.nz * side, -q.nx * side]) };
+      X.c0 = Math.max(1, (TOP - PLAT - 2.35) / slope); // (from here on it goes up through the hall's ceiling)
+      X.brink = m < M; X.c1 = c1; // (and here it is through it: the ceiling goes on underneath)
       const k = (d) => s + way * d; X.hole = [Math.min(k(X.c0), k(X.c1)), Math.max(k(X.c0), k(X.c1)), o - SW - 0.12, o + SW + 0.12]; X.foot = [Math.min(k(0), k(run)), Math.max(k(0), k(run))];
       if (this.crosses(X) || this.roads?.stair(X) || this.onTrack(X)) continue; // (another line's stair is in the way: a little further along, then)
       mine.push(X); this.wells.push(X); break;
+     } }
+    }
+    for (const X of mine) parapet(X, guards);
+    // (none all along it: another line runs right over the platform (Sangen-jaya), or it lies on the map tile's edge, where no concourse
+    // can. Out through a door in the wall at its back, then, and up away from the tracks into a hall of its own)
+    const doors = [];
+    if (!island) for (const [a, b] of plats) {
+      if (mine.some((X) => X.on === a)) continue;
+      const d = !one && a === plats[0][0] ? -1 : 1, o = d > 0 ? o1 : o0;
+      find: for (const slope of [SLOPE, STEEP]) for (const f of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.12, 0.88]) {
+        const s = len * f, q = loc(s), ux = q.nx * d, uz = q.nz * d, x = q.x + q.nx * o, z = q.z + q.nz * o, py = q.y + PLAT;
+        let run = 8, top = 0; for (let k = 0; k < 4; k++) { top = this.field.y(x + ux * run, z + uz * run); run = Math.max(2.4, Math.abs(top - py) / slope); }
+        const e = [x + ux * (run + 5), z + uz * (run + 5)]; if (Math.abs(top - py) > run * slope + 0.05 || !inTile(...e) || !inTile(e[0] - uz * 9, e[1] + ux * 9) || !inTile(e[0] + uz * 9, e[1] - ux * 9)) continue;
+        const X = { m: [x, z], u: [ux, uz], run, hw: SW, y0: py, y1: top, plat: true, shaft: true, on: a, col, wall: 1, s0: s, line: line && line(0, [q.nz * side, -q.nx * side]) };
+        X.c0 = Math.max(0.7, run - (CEIL + 0.6) / slope); X.c1 = run; X.hole = [s - SW - 0.06, s + SW + 0.06, val(a, q), val(b, q)]; X.foot = [s - SW - 0.4, s + SW + 0.4];
+        if (this.crosses(X) || this.roads?.stair(X) || this.onTrack(X)) continue;
+        if (this.roads && [-8, 0, 8].some((t) => { const h = [e[0] - uz * t, e[1] + ux * t], y = this.field.y(...h); return this.roads.blocks(...h, y - 0.3, y + CEIL + 0.3, 5); })) continue;
+        doors.push(X); this.wells.push(X); X.at = d;
+        this.halls.push({ P: [[e[0] - uz * 9, e[1] + ux * 9], [e[0] + uz * 9, e[1] - ux * 9]], hw: 5, holes: [], name, en });
+        break find;
+      }
+    }
+    for (const [p] of plats) if (![...mine, ...doors].some((X) => X.on === p)) {
+      (this.noStair ||= []).push(name); // (told by scripts/rail-lab/exits.mjs)
+      // (right under another line's platforms, as New York's Chambers Street: no stair gets up through that. A lift does, to the street:
+      // earthView.js takes you)
+      const [a, b] = plats.find((q) => q[0] === p), s = Math.min(len - 3, 8 + 6 * Math.max(0, Math.round((len / 2 - 8) / 6))), q = loc(s), A = val(a, q), B = val(b, q), o = island ? (A + B) / 2 : Math.abs(A - o0) < 0.3 ? A + 1.2 : B - 1.2, t = [-q.nz, q.nx];
+      const x = q.x + q.nx * o, z = q.z + q.nz * o, y0 = q.y + PLAT; kit.room([0, -9, 9, TOP - PLAT], [0, 0]);
+      this.lift(x, y0, z, t, col, guards, name);
     }
     if (mine.length) { // the concourse over it, as wide as its stairs need
       const lo = Math.min(...mine.map((X) => X.hole[2])) - 2.6, hi = Math.max(...mine.map((X) => X.hole[3])) + 2.6, m = (lo + hi) / 2, a = Math.min(...mine.map((X) => X.foot[0])) - 5, b = Math.max(...mine.map((X) => X.foot[1])) + 5, L = [];
@@ -90,8 +132,13 @@ export class Under {
       const inRoad = (x, z) => { const y = this.field.y(x, z); return this.roads.blocks(x, z, y - 0.3, y + CEIL + 0.3, Math.min(8, hw + 0.4)); };
       if (L.length > 1 && mine.length) for (const Q of this.roads ? clearOf(L, inRoad) : [L]) this.halls.push({ P: Q, hw, holes: mine.map((X) => [X.m[0] + X.u[0] * X.c0, X.m[1] + X.u[1] * X.c0, X.m[0] + X.u[0] * X.run, X.m[1] + X.u[1] * X.run, SW + 0.5]), name, en });
     }
+    // (one on the brink of the tile, where no passage of ours can join on: its hall has an arm in from there)
+    for (const X of mine) if (X.brink) {
+      const c = [X.m[0] + X.u[0] * (X.run + 2), X.m[1] + X.u[1] * (X.run + 2)], i = [[c[0], 1, 0], [c[1], 0, 1], [this.S - c[0], -1, 0], [this.S - c[1], 0, -1]].sort((a, b) => a[0] - b[0])[0];
+      this.halls.push({ P: [c, [c[0] + i[1] * 11, c[1] + i[2] * 11]], hw: 2.6, holes: [], name, en });
+    }
     // ---- drawn stretch by stretch
-    const cuts = new Set([0, len]); for (let i = 1; i < n - 1; i++) cuts.add(P[i].s - s0); for (const X of mine) { cuts.add(Math.max(0, X.hole[0])); cuts.add(Math.min(len, X.hole[1])); }
+    const cuts = new Set([0, len]); for (let i = 1; i < n - 1; i++) cuts.add(P[i].s - s0); for (const X of [...mine, ...doors]) { cuts.add(Math.max(0, X.hole[0])); cuts.add(Math.min(len, X.hole[1])); }
     const C = [...cuts].sort((a, b) => a - b).filter((s, i, A) => !i || s - A[i - 1] > 0.02), mid = (o0 + o1) / 2;
     for (let c = 0; c + 1 < C.length; c++) {
       const p = loc(C[c]), q = loc(C[c + 1]), l = Math.hypot(q.x - p.x, q.z - p.z) || 1, dir = [(q.x - p.x) / l, (q.z - p.z) / l];
@@ -112,7 +159,10 @@ export class Under {
         }
       }
       kit.room([0, B[1], B[2], TOP - PLAT], dir);
-      up(K.wall, o0, o0, -0.42, TOP, 1, col, PLAT); up(K.wall, o1, o1, -0.42, TOP, -1, col, PLAT);
+      for (const [o, d] of [[o0, -1], [o1, 1]]) {
+        if (!doors.some((X) => X.at === d && (C[c] + C[c + 1]) / 2 > X.hole[0] && (C[c] + C[c + 1]) / 2 < X.hole[1])) { up(K.wall, o, o, -0.42, TOP, -d, col, PLAT); continue; }
+        up(K.wall, o, o, -0.42, PLAT, -d, col, PLAT); up(K.wall, o, o, PLAT + DOOR, TOP, -d, col, PLAT);
+      }
       // London's and Paris' round vault: tiled, in from each wall and over the tracks, but where a stair goes up through it
       const sm0 = (C[c] + C[c + 1]) / 2; if ((this.style === 'ring' || this.style === 'vault') && !mine.some((X) => sm0 > X.hole[0] - 0.05 && sm0 < X.hole[1] + 0.05)) {
         const half = (o1 - o0) / 2, foot = 2.35, V = (i) => { const a = (Math.PI * i) / 12; return [mid - Math.cos(a) * half, foot + Math.sin(a) * (TOP - 0.03 - foot)]; };
@@ -125,7 +175,7 @@ export class Under {
       for (const [a, b] of plats) floors.push({ P: [{ x: p.x, z: p.z, s: 0 }, { x: q.x, z: q.z, s: l }], N: [[p.nx, p.nz], [q.nx, q.nz]], y: [p.y + PLAT, q.y + PLAT], lo: Math.min(val(a, p), val(a, q)), hi: Math.max(val(b, p), val(b, q)), plat: true, under: true, part: true });
     }
     // columns down an island's middle; posters on the walls across the tracks; benches against the wall
-    const free = (s) => !mine.some((X) => s > X.foot[0] - 1.2 && s < X.foot[1] + 1.2);
+    const free = (s) => ![...mine, ...doors].some((X) => s > X.foot[0] - 1.2 && s < X.foot[1] + 1.2);
     // New York's steel: columns along the platforms' edges and between the tracks, every 15 feet, a beam across over each row
     if (this.style === 'steel') for (let s = 3; s < len - 2; s += 4.57) {
       const q = loc(s), t = [-q.nz, q.nx], ink = paint('#24523f'); kit.room([0, -9, 9, TOP - PLAT], [0, 0]);
@@ -142,9 +192,17 @@ export class Under {
       const w = !one && !island ? null : o0; if (w != null && Math.round(s / 6) % 2) this.poster(q.x + q.nx * (w + 0.03), q.y + PLAT + 0.45, q.z + q.nz * (w + 0.03), [q.nx, q.nz], 2.6, 1.9, false);
     }
     // (where the signs to the stairs hang over the platforms: wayfinding.js)
-    if (mine.length) for (const [a, b] of plats) for (let s = 14; s < len - 8; s += 27) { if (!free(s)) continue; const q = loc(s), A = val(a, q), B = val(b, q), wide = B - A > 6; /* (an island's columns stand down its middle: a sign either side of them) */ for (const o of wide ? [-1, 1] : [0]) { const m = (A + B) / 2 + o * ((B - A) / 4 - 0.1); (this.platSigns ||= []).push({ x: q.x + q.nx * m, y: q.y + PLAT + 2.72, z: q.z + q.nz * m, t: [q.nz * side, -q.nx * side], s, line: mine.find((X) => Math.abs(X.hole[2] + X.hole[3] - A - B) < 7)?.line, mine: mine.filter((X) => Math.abs(X.hole[2] + X.hole[3] - A - B) < 7), w: wide ? Math.min(2.8, (B - A) / 2 - 1.4) : Math.min(2.8, B - A - 1.2), top: q.y + TOP }); } }
+    { const ways = [...mine, ...doors]; if (ways.length) for (const [a, b] of plats) for (let s = 14; s < len - 8; s += 27) { if (!free(s)) continue; const q = loc(s), A = val(a, q), B = val(b, q), wide = B - A > 6; /* (an island's columns stand down its middle: a sign either side of them) */ for (const o of wide ? [-1, 1] : [0]) { const m = (A + B) / 2 + o * ((B - A) / 4 - 0.1); (this.platSigns ||= []).push({ x: q.x + q.nx * m, y: q.y + PLAT + 2.72, z: q.z + q.nz * m, t: [q.nz * side, -q.nx * side], s, line: ways.find((X) => Math.abs(X.hole[2] + X.hole[3] - A - B) < 7)?.line, mine: ways.filter((X) => Math.abs(X.hole[2] + X.hole[3] - A - B) < 7), w: wide ? Math.min(2.8, (B - A) / 2 - 1.4) : Math.min(2.8, B - A - 1.2), top: q.y + TOP }); } } }
     (this.rooms ||= []).push({ P, N, y, side, o0, o1 });
     return { mo: ((o0 + o1) / 2) * side, hwH: (o1 - o0) / 2, top: TOP, col, mid: mid * side, over: (s, o) => { const q = loc(Math.max(0, Math.min(len, s))); return plats.some(([a, b]) => o * side > val(a, q) - 1.3 && o * side < val(b, q) + 1.3); }, boards: plats.map(([a, b]) => { const q = loc(len / 2); return ((val(a, q) + val(b, q)) / 2) * side; }), island };
+  }
+  // a lift up to the street, its doors at both ends along t; it keeps you out of itself (earthView.js takes you up)
+  lift(x, y, z, t, col, guards, name) {
+    const kit = this.kit, at = (u, v) => [x + t[0] * u - t[1] * v, z + t[1] * u + t[0] * v];
+    kit.block(K.steel, x, y, z, t, 2.3, 2.7, 2.2, STEEL);
+    for (const e of [-1, 1]) { const [cx, cz] = at(e * 1.16, 0), [tx, tz] = at(e * 1.17, 0); kit.block(K.paint, cx, y + 0.02, cz, t, 0.05, 2.15, 1.5, col); kit.block(K.steel, tx, y + 0.02, tz, t, 0.06, 2.15, 0.05, DARK); kit.block(K.light, tx, y + 2.27, tz, t, 0.06, 0.22, 1.5, WHITE); }
+    const C = [[-1.2, -1.15], [1.2, -1.15], [1.2, 1.15], [-1.2, 1.15]].map((c) => at(...c)); C.forEach((c, i) => { const d = C[(i + 1) % 4]; guards.push([...c, y, ...d, y, y + 2.7]); });
+    (this.lifts ||= []).push({ x, z, y, name });
   }
   // does stair X run through one of the others?
   crosses(X) {
@@ -187,7 +245,12 @@ export class Under {
     const under = (s, e, h, up = -1) => kit.poly(K.ceil, [at(s, -hw, h(s), s, -hw, 3), at(e, -hw, h(e), e, -hw, 3), at(e, hw, h(e), e, hw, 3), at(s, hw, h(s), s, hw, 3)], [0, up, 0]);
     const lintel = (s, lo, hi, way) => kit.poly(K.wall, [at(s, -hw, lo, 0, 2.5, 2.6), at(s, hw, lo, 2 * hw, 2.5, 2.6), at(s, hw, hi, 2 * hw, 2.5 + hi - lo, 2.6 + hi - lo), at(s, -hw, hi, 0, 2.5 + hi - lo, 2.6 + hi - lo)], [ux * way, 0, uz * way], col);
     const low = (s) => line(s) - 0.35;
-    if (X.plat) {
+    if (X.shaft) { // (from a door in a platform's wall: a shaft of its own from the first step)
+      const cv = (s) => (s > run ? y1 : line(s)) + CEIL;
+      for (const a of [-hw, hw]) { const f = -Math.sign(a); side(a, 0, run, low, cv, f); side(a, run, end, low, cv, f); }
+      under(0, run, cv); under(run, end, cv); lintel(0, y0 + DOOR, y0 + CEIL, 1);
+      for (const a of [-hw - 0.06, hw + 0.06]) { const p = at(-0.06, a, y0); kit.block(K.steel, p[0], p[1], p[2], [ux, uz], 0.2, DOOR, 0.14, STEEL); }
+    } else if (X.plat) {
       const c0 = X.c0, ceil = y0 + TOP - PLAT, top = y1 + CEIL;
       for (const a of [-hw, hw]) { const f = -Math.sign(a);
         side(a, 0, c0, () => y0, (s) => Math.min(ceil, line(s) + 1.02), f); side(a + -f * 0.1, 0, X.c1, () => y0, (s) => Math.min(ceil, line(s) + 1.02), -f); // a parapet, either face
@@ -265,6 +328,12 @@ export class Under {
     }
     for (const X of wells) { this.stairs(X); yield; }
     for (const X of wells) { if (X.plat) this.gates(X, guards); else this.entrance(X, street, guards); yield; }
+    // (a hall from which no stair gets up, built over all round, as Kowloon's under its mall: a lift, where there is room to walk round it)
+    for (const H of plan.shut) {
+      let best = null, bd = 3.1; for (const [p, q] of H.P.slice(1).map((q, i) => [H.P[i], q])) { const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, t = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+        for (let s = 0; s <= l; s += 2) for (let o = -H.hw; o <= H.hw; o += 1) { const x = p[0] + t[0] * s - t[1] * o, z = p[1] + t[1] * s + t[0] * o, d = Math.min(-F.d(x, z), 5, ...wells.map((X) => { const u = Math.max(-2, Math.min(X.run + 4, (x - X.m[0]) * X.u[0] + (z - X.m[1]) * X.u[1])); return Math.hypot(x - X.m[0] - X.u[0] * u, z - X.m[1] - X.u[1] * u) - X.hw; })); if (d > bd + 0.01) { bd = d; best = [x, z, t]; } } }
+      if (best) { kit.room([0, 0, 0, CEIL]); this.lift(best[0], F.y(best[0], best[1]), best[1], best[2], BLUE, guards, H.name); }
+    }
     yield* hangSigns(this, plan.strips, ORDER);
     for (const s of plan.strips) { const q = s.P[s.P.length >> 1], p = s.P[(s.P.length >> 1) - 1] || q; this.at ||= []; this.at.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); }
     return true;
@@ -342,6 +411,7 @@ export class Under {
   }
   // its meshes, added to g; cells: railways.js's list of what is shown when
   * mesh(g, cells) {
+    this.nearN = -1; // (its stairs are as they will be)
     this.mat = surfaceMaterial(this.mobile);
     for (const q of yield* this.kit.squares(90)) { const m = this.piece(q); g.add(m); cells.push([m, g]); }
     for (const [m, x, z] of this.masks) { m.userData.rail = { x, z, r: -10, under: true, low: true }; g.add(m); cells.push([m, g]); }
@@ -359,11 +429,30 @@ export class Under {
     const d = this.tex.image.data; for (let k = 0; k < f.length; k++) d[k] = THREE.DataUtils.toHalfFloat(f[k]); this.tex.needsUpdate = true;
     u.uWin.value.set((i - 0.5) * h, (j - 0.5) * h, 1 / (WIN * h), 1);
   }
+  // the stairs that reach the square of 8 m (x, z) is in. (Asked for everybody's feet in every frame: a big station's eighty, one by
+  // one, twice over for each of the crowd)
+  wellsAt(x, z) {
+    if (this.nearN !== this.wells.length) {
+      this.nearN = this.wells.length; this.near8 = new Map();
+      for (const X of this.wells) {
+        const e = X.run + 1, dx = Math.abs(X.u[1]) * X.hw, dz = Math.abs(X.u[0]) * X.hw, ex = X.m[0] + X.u[0] * e, ez = X.m[1] + X.u[1] * e;
+        for (let i = Math.floor((Math.min(X.m[0], ex) - dx) / 8); i <= Math.floor((Math.max(X.m[0], ex) + dx) / 8); i++) for (let j = Math.floor((Math.min(X.m[1], ez) - dz) / 8); j <= Math.floor((Math.max(X.m[1], ez) + dz) / 8); j++) { const k = i * 65536 + j, L = this.near8.get(k); if (L) L.push(X); else this.near8.set(k, [X]); }
+      }
+    }
+    return this.near8.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || NO_WELLS;
+  }
   // the floor under a tile point for feet at height `hint`, or null
   floor(x, z, hint) {
     let best = null; const take = (y, drop) => { if (y <= hint + 0.55 && y >= hint - drop && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; };
-    for (const X of this.wells) { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - 0.22) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); take(y, !X.plat && s < OPEN ? 9 : 1.6); }
+    for (const X of this.wellsAt(x, z)) { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - 0.22) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); take(y, !X.plat && s < OPEN ? 9 : 1.6); }
     if (this.field.d(x, z) < -0.3) take(this.field.y(x, z), 1.6);
+    return best;
+  }
+  // the step of a platform's stair under (x, z), for feet at height `hint`: it goes before the platform, which runs on underneath
+  // it (that was always the nearer of the two, and nobody could walk up)
+  step(x, z, hint) {
+    let best = null;
+    for (const X of this.wellsAt(x, z)) { if (!X.plat) continue; const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - 0.22) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); if (y <= hint + 0.55 && y >= hint - 0.9 && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; }
     return best;
   }
   // may a camera hang at (x, y, z)?

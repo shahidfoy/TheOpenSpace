@@ -89,7 +89,7 @@ export class WaterMirror {
     P[2] = _clip.x; P[6] = _clip.y; P[10] = _clip.z + 1; P[14] = _clip.w;
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     const was = scene.children.map((o) => o.visible), bg = scene.background;
-    scene.children.forEach((o) => { if (!o.isLight && !show.includes(o)) o.visible = false; });
+    scene.children.forEach((o) => { if (!o.isLight && !show.includes(o) && o.name !== 'last') o.visible = false; }); // ('last' sees to it that what patient.js still holds is drawn: without it the last of the city's buildings were not in the water)
     scene.background = null;
     const prev = renderer.getRenderTarget(), shadow = renderer.shadowMap.autoUpdate, a = renderer.getClearAlpha(), auto = renderer.autoClear;
     renderer.getClearColor(_col);

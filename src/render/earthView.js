@@ -41,6 +41,7 @@ import { ReentryDebris } from './reentryDebris.js';
 import { Arcade } from './arcade/arcade.js';
 import { SKIFF_CAP } from '../sim/state.js';
 import { setWindFrom } from './wind.js';
+import { buried, insideRing, roomAt } from './safeSpot.js';
 
 // Atmospheric flight over the real Earth. Terrain heights stream from AWS Terrain Tiles
 // (Terrarium encoding: SRTM, GMTED, ETOPO1) and imagery from Sentinel-2 cloudless 2016 by EOX
@@ -72,6 +73,7 @@ function flakeTexture() {
 }
 const LUSH = { tropical: 1, temperate: 1, boreal: 1, med: 0.5, savanna: 0.35, tundra: 0.7, desert: 0 }; // (how green the climates of vegetation.js are)
 const BESIDE = [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]];
+const DROP_ROOM = 120; // m round a drop's spot that has to stand before anyone is set down there
 const _wat = {}; // (scratch for the water under a point)
 const CLOUD_BASE = 1900; // cumulus base (m); the deck is ~760 m thick, its middle casts the ground shadows
 
@@ -759,6 +761,7 @@ export class EarthView {
     this.walk = new EarthWalk(this); // on foot
     this.drive = new EarthDrive(this); // cars and street races
     this.ride = new TrainRide(this); // riding a train
+    this.near = (x, z, r) => this.osm.collidersNear(x, z, r); this.ground = (x, z) => this.groundAtXZ(x, z); // (for roomAt)
     this.arcade = new Arcade(this); // inside a game centre (its room is a scene of its own)
     this.air = new EarthAir(this); // light aircraft and hang gliders
     this.life = new StreetLife(this); // traffic and people on the real streets
@@ -1604,16 +1607,18 @@ export class EarthView {
     if (this.walkWait != null && !this.dropAGL) {
       this.walkWait += dt;
       this.speed = 0;
-      if ((this.osm.hereIn && (this.osm.nearestRoad(this.pos.x, this.pos.z, 150) || this.osm.nearestRoad(this.pos.x, this.pos.z, 60, 0, true))) || this.walkWait > 12) { this.walkWait = null; this.land(); }
+      // (all of it: on its own tile alone you came down by a street that the next one, or the surveyed square, then built over)
+      if (this.dropReady() || this.walkWait > 40) { this.walkWait = null; this.land(); }
     }
     // a driving drop waits on the ground until the streets around have streamed in
     if (this.dropCar && !this.dropAGL && gh !== null) {
       const D = this.dropCar;
       D.t += dt;
       this.speed = 0;
-      if (this.osm.nearestRoad(this.pos.x, this.pos.z, 300) || D.t > 20) {
+      if (this.dropReady() || D.t > 40) {
         this.dropCar = null;
-        this.drive.spawnNear(this.pos.x, this.pos.z, D.type, this.yaw);
+        const at = this.carSpot(this.pos.x, this.pos.z);
+        this.drive.spawnNear(at.x, at.z, D.type, this.yaw);
         this.craft.visible = false;
         if (D.race) setTimeout(() => this.drive.startRace(), 600);
       }
@@ -1825,7 +1830,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, seated: this.walk.active && !!this.walk.sat, aboard: this.walk.active && this.walk.aboard ? { type: this.walk.aboard.car.type, slow: this.walk.aboard.slow } : null, nearRide: (() => { const r = this.app.together?.rideNear(); return r && { type: r.car.type, name: r.name }; })(), nearSeat: !!this.walk.seatNear, nearTrain: this.walk.active && !this.walk.loading && !this.walk.held && !!this.ride.near(this.walk.pos), arcade: null, nearArcade: this.arcade.near(), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !this.walk.held && (this.drive.nearestParked(this.walk.pos)?.type || false), nearStreet: this.walk.active && !this.walk.held && !this.walk.loading && !this.mission && (this.drive.street.near(this.walk.pos)?.type || null), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.walk.held && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, seated: this.walk.active && !!this.walk.sat, aboard: this.walk.active && this.walk.aboard ? { type: this.walk.aboard.car.type, slow: this.walk.aboard.slow } : null, nearRide: (() => { const r = this.app.together?.rideNear(); return r && { type: r.car.type, name: r.name }; })(), nearSeat: !!this.walk.seatNear, nearTrain: this.walk.active && !this.walk.loading && !this.walk.held && !!this.ride.near(this.walk.pos), nearLift: this.walk.active && !this.walk.loading && !this.walk.held && !!this.osm.rail?.liftNear(this.walk.pos), arcade: null, nearArcade: this.arcade.near(), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !this.walk.held && (this.drive.nearestParked(this.walk.pos)?.type || false), nearStreet: this.walk.active && !this.walk.held && !this.walk.loading && !this.mission && (this.drive.street.near(this.walk.pos)?.type || null), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.walk.held && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -1853,6 +1858,9 @@ export class EarthView {
   }
 
   // ---------------- on foot
+  // is the place a drop comes down on all there: its ground at the finest level (it rose or fell by ten metres on a cliff when that
+  // came in after you), and the city round it?
+  dropReady() { return this.heightZoom(this.info.lat, this.info.lon) >= Math.min(14, this.zc || 14) && this.osm.settled(DROP_ROOM); }
   // step out onto the ground below (LAND, or a walking drop)
   land() {
     this.autopilot = false;
@@ -1860,22 +1868,57 @@ export class EarthView {
     const at = this.streetSpot(this.pos.x, this.pos.z);
     const x = at ? at.x : this.pos.x, z = at ? at.z : this.pos.z;
     const gh = this.groundAtXZ(x, z);
-    this.walk.start(new THREE.Vector3(x, gh + 0.5, z), at ? at.yaw : Math.PI - this.yaw).then(() => { this.craft.visible = false; });
+    // (its street may lie on a bridge or a bank: on that, not under it)
+    this.walk.start(new THREE.Vector3(x, Math.max(gh, this.standAtXZ(x, z, gh + 1.2) ?? gh) + 0.5, z), at ? at.yaw : Math.PI - this.yaw).then(() => { this.craft.visible = false; });
   }
   // the pavement (or road edge) of the nearest street within 60 m, clear of buildings, facing along the street:
   // the low look-down-the-street framing of an anime city frame, instead of nose to a wall
   streetSpot(x, z) {
     // a street, else a pedestrian street or footpath (stood on, not beside). Where all of it near you runs through or
     // hard against a building (a gateway, an arcade, a courtyard), the next one, then any open ground
-    for (const paths of [false, true]) {
-      const r = this.osm.nearestRoad(x, z, 60, paths ? 0 : 2.4, paths), at = r && this.spotOn(r, x, z);
-      if (at) return at;
-    }
-    for (let d = 0; d <= 90; d += 3) for (let k = 0, n = Math.max(1, Math.round(d * 1.2)); k < n; k++) {
-      const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
-      if (this.openAt(px, pz, 2.5) && !this.osm.inTraffic(px, pz)) return { x: px, z: pz, yaw: d ? Math.atan2(px - x, pz - z) : Math.PI - this.yaw };
+    // (and further and further off: a stadium, a palace and its gardens, a pier. Never a motorway's hard shoulder)
+    const fast = (q) => q.cls === 'motorway', free = (at) => at && roomAt(this.near, this.ground, at.x, at.z);
+    for (const far of [60, 160, 420]) {
+      for (const paths of [false, true]) {
+        const r = this.osm.nearestRoad(x, z, far, paths ? 0 : 2.4, paths, fast), at = r && this.spotOn(r, x, z);
+        if (free(at)) return at;
+      }
+      let tries = 0;
+      for (let d = far === 60 ? 0 : far * 0.4; d <= Math.min(far * 1.5, 420) && tries < 12; d += Math.max(3, far / 20)) for (let k = 0, n = Math.max(1, Math.min(40, Math.round(d * 1.2))); k < n && tries < 12; k++) {
+        const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+        if (!this.openAt(px, pz, 2.5) || this.osm.inTraffic(px, pz) || this.water?.at(px, pz, _wat)) continue;
+        const at = { x: px, z: pz, yaw: d ? Math.atan2(px - x, pz - z) : Math.PI - this.yaw }; tries++;
+        if (free(at)) return at;
+      }
     }
     return null;
+  }
+  // where a car is set down for a drop on (x, z): on the nearest street, at a place along it with no building over it or hard
+  // against it; far from any, in the open
+  carSpot(x, z) {
+    const r = this.osm.nearestRoad(x, z, 600), P = r?.road.pts;
+    if (r) for (const d of [0, 8, -8, 16, -16, 28, -28, 45, -45, 70, -70]) {
+      let i = r.i, left = Math.abs(d), ax = r.x, az = r.z; const w = Math.sign(d) || 1;
+      for (; i >= 0 && i * 2 + 3 < P.length; i += w) { const j = w > 0 ? i + 1 : i, ex = P[j * 2] - ax, ez = P[j * 2 + 1] - az, L = Math.hypot(ex, ez); if (L >= left) { if (L) { ax += (ex / L) * left; az += (ez / L) * left; } left = 0; break; } left -= L; ax = P[j * 2]; az = P[j * 2 + 1]; }
+      if (!left && this.openAt(ax, az, 1.4)) return { x: ax, z: az };
+    }
+    return r || this.streetSpot(x, z) || { x, z };
+  }
+  // out of a wall, a pit or the ground, on to the nearest street (the pause menu's BACK TO THE STREET, and by itself: updateOnFoot)
+  unstick(say = true) {
+    if (this.mission || this.arcade.active || this.ride.active || this.air.active) return false;
+    if (this.drive.active) {
+      const c = this.drive.car, at = this.carSpot(c.pos.x, c.pos.z), r = this.osm.nearestRoad(at.x, at.z, 30); if (c.spec.boat) return false;
+      const hint = r ? this.osm.roadHeightAt(r) : undefined; let yaw = r ? Math.atan2(r.dx, -r.dz) : c.yaw; if (Math.cos(yaw - c.yaw) < 0) yaw += Math.PI;
+      c.vel.set(0, 0, 0); c.place(at.x, at.z, yaw, (a, b) => this.standAtXZ(a, b, hint));
+    } else {
+      const W = this.walk; if (!W.active || W.loading || !W.ctrl) return false;
+      const at = this.streetSpot(W.pos.x, W.pos.z); if (!at) return false;
+      W.letGo();
+      W.ctrl.spawn(new THREE.Vector3(at.x, this.groundAtXZ(at.x, at.z) + 0.3, at.z), at.yaw); W.safe.pos.copy(W.ctrl.pos); W.safe.yaw = at.yaw; W.camYaw = at.yaw + Math.PI; W.snap = true; W.colT = 0;
+    }
+    if (say) emit('toast', { text: 'Back on the street', kind: '' });
+    return true;
   }
   // a place to stand along the road r (osm.nearestRoad): beside its nearest point, else up to 60 m either way along it
   spotOn(r, x, z) {
@@ -2049,7 +2092,8 @@ export class EarthView {
       const p = this.air.pos.clone(), yaw = this.air.yaw;
       this.air.stop();
       this.yaw = yaw;
-      this.walk.start(new THREE.Vector3(p.x, this.groundAtXZ(p.x, p.z) + 0.5, p.z), Math.PI - yaw);
+      const at = this.openAt(p.x, p.z, 0.4) ? null : this.streetSpot(p.x, p.z); // (not in the building you came down on)
+      this.walk.start(at ? new THREE.Vector3(at.x, this.groundAtXZ(at.x, at.z) + 0.5, at.z) : new THREE.Vector3(p.x, this.groundAtXZ(p.x, p.z) + 0.5, p.z), at ? at.yaw : Math.PI - yaw);
     }
     const fwd = this.camera.getWorldDirection(new THREE.Vector3());
     this.debrisMarkers = null; // the debris corridor is a flight thing
@@ -2106,13 +2150,15 @@ export class EarthView {
     const dt = real * this.fight.timeScale(), M = this.mission;
     if (M) M.update(real, I); // (an extraction mission: render/mission. It comes first, so that what it says of your controls counts)
     // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)
-    if (I.dodge && !this.mission && !this.walk.held && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.arcade.enter()) return; if (this.boardTrain()) return; if (this.app.together.rideWith()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeStreet()) return; if (this.takeTraffic()) return; if (this.walk.sitDown()) return; }
+    if (I.dodge && !this.mission && !this.walk.held && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.arcade.enter()) return; if (this.boardTrain()) return; if (this.osm.rail?.liftNear(this.walk.pos) && this.unstick()) return; if (this.app.together.rideWith()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeStreet()) return; if (this.takeTraffic()) return; if (this.walk.sitDown()) return; }
     this.arcade.ahead(real);
     this.walk.update(real * this.fight.beat(), I, this.camera, this.fight);
     if (this.walk.ctrl) {
       if (this.walk.aboard) this.fight.update(dt, dt, null, null, null, this.walk.aboard.car); else this.fight.update(dt, real, I, this.walk.ctrl, this.walk.sword);
       if (!this.mission) { this.police.update(dt, { pos: this.walk.pos, vel: this.walk.ctrl.vel, car: null }); this.updateCareer(dt); }
     }
+    // (inside a wall or under the ground, twice in a row: the city that came in round you built over the place)
+    if (!M && this.walk.ctrl && !this.walk.loading && (this.shutT = (this.shutT || 0) + real) > 0.6) { this.shutT = 0; this.shutN = !this.walk.held && this.walk.ctrl.state !== 'climb' && buried(this, this.walk.pos) ? (this.shutN || 0) + 1 : 0; if (this.shutN > 1) { this.shutN = 0; this.unstick(false); } }
     this.pos.copy(this.walk.pos);
     this.updateGeo();
     if (Math.hypot(this.pos.x, this.pos.z) > RECENTER) this.recenter();
@@ -2248,14 +2294,4 @@ export class EarthView {
     const s = dirScene.clone().normalize().applyQuaternion(bodyQuat('earth', t).invert());
     return { lat: Math.asin(THREE.MathUtils.clamp(s.y, -1, 1)) / D2R, lon: Math.atan2(-s.z, s.x) / D2R };
   }
-}
-
-// point in a flat [x, z, ...] outline
-function insideRing(P, x, z) {
-  let c = false;
-  for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
-    const xi = P[i], zi = P[i + 1], xj = P[j], zj = P[j + 1];
-    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
-  }
-  return c;
 }

@@ -148,7 +148,7 @@ export class PauseMenu {
       { id: 'squad', name: 'SQUAD', sub: I.onFoot ? (fight ? 'swap in the fight with 1 2 3' : 'who goes on') : 'on foot only', body: `<div class="pm-mates">${mates || '<p>On foot you have company.</p>'}</div>` },
       { id: 'class', name: 'CLASS', sub: fight ? 'not in the middle of a fight' : 'what you fight with', body: `<div class="pm-classes">${CLASSES.map((c) => `<button class="pm-class${c === classOf(this.who()) ? ' on' : ''}" data-cls="${c.id}" ${fight ? 'disabled' : ''}><b>${c.name.toUpperCase()}</b><em>${c.arms}</em><small>${c.text}</small></button>`).join('')}</div>` },
       { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') + tile('data-act="help"', 'help', 'HOW TO PLAY') + tile('data-open="menu:credits"', 'info', 'CREDITS') },
-      { id: 'resume', name: 'RESUME', sub: D ? `back to ${D.name.toLowerCase()}` : 'back to the street', key: touch ? '' : 'M', body: (go ? tile(`data-act="${go[0]}"`, go[1], go[2]) : '') + tile('data-act="camView"', 'eye', 'CAMERA') + tile('data-act="photo"', 'camera', 'PHOTO') + tile('data-open="phone:radio"', 'radio', 'RADIO') },
+      { id: 'resume', name: 'RESUME', sub: D ? `back to ${D.name.toLowerCase()}` : 'back to the street', key: touch ? '' : 'M', body: (go ? tile(`data-act="${go[0]}"`, go[1], go[2]) : '') + (I.onFoot || I.driving ? tile('data-act="unstick"', 'gps', 'STUCK? BACK TO THE STREET') : '') + tile('data-act="camView"', 'eye', 'CAMERA') + tile('data-act="photo"', 'camera', 'PHOTO') + tile('data-open="phone:radio"', 'radio', 'RADIO') },
     ];
   }
 
