@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-31
+
+### Fixed
+
+- Fingers close toward the palm in the street menu and in photo mode. They were bending over the back of the hand, and the V sign's fingers were crossed.
+- Standing idle, you hold the sword by its handle, with a straight wrist and your fingers and thumb round it.
+- Phones are held as people hold them, by you and by everybody in the street: the phone across the fingers, the fingertips round its far edge, the thumb on the glass.
+
 ## [0.64.0] - 2026-12-31
 
 ### Added
@@ -1892,7 +1900,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.1...HEAD
+[0.64.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.61.0...v0.62.0

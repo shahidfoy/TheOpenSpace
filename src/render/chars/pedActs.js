@@ -15,10 +15,10 @@ const say = (R, side, g, w) => { R.reach(side, R.at(side, 0.1 + 0.07 * g, -0.31 
 const cup = (R, q, C, tip = 0) => { e.copy(R.U).addScaledVector(R.F, -tip).normalize(); R.upright('right', C, q.out, { ax: e }); };
 const text = (R, q, o, u, f, two) => {
   const up = q.P(0.74, 0.92), C = R.at('right', o, u, f), wig = 0.16 * Math.max(0, q.S(9)) * (1 - up);
-  R.phone('right', C, R.eye, q.out, { wiggle: wig, lean: two ? 0.6 : 0.85 });
-  if (two) R.phone('left', C.addScaledVector(R.F, 0.006), R.eye, null, { lean: 0.6, wiggle: 0.16 * Math.max(0, -q.S(7)) * (1 - up) });
+  R.phone('right', C, R.eye, q.out, { wiggle: wig, lean: two ? 0.7 : 0.95 });
+  if (two) R.phone('left', C, R.eye, null, { lean: 0.7, under: 0.014, wiggle: 0.16 * Math.max(0, -q.S(7)) * (1 - up) });
   // (now and then a look round, or where they are going)
-  C.addScaledVector(R.U, 0); lookAt(R, C, mix(0.66, 0.1, up), up * 0.3 * (two ? -1 : 1));
+  lookAt(R, C, mix(0.66, 0.1, up), up * 0.3 * (two ? -1 : 1));
 };
 const sip = (R, q, C) => { // the cup at C, and up to the mouth once in a loop
   const k = q.P(0.55, 0.72), m = R.face('right', 0.012, -0.012, 0.135, a); m.lerpVectors(C, m, k);
@@ -33,11 +33,11 @@ export const ACTS = {
     const C = R.face('right', 0.098, 0.028, 0.03), to = V().copy(C).addScaledVector(R.side.right.O, -1);
     // (it turns with the head it is held to)
     if (R.head) { const h = R.head.matrixWorld; C.sub(R.headAt); d.setFromMatrixPosition(h); b.copy(C).transformDirection(h).multiplyScalar(C.length()); C.copy(d).add(b); to.copy(C).add(b.copy(R.side.right.O).negate().transformDirection(h)); }
-    R.phone('right', C, to, q.out, { grip: 'ear', lean: 0.5, long: R.dir('right', 0, 0.85, -0.42), over: R.dir('right', 0, 0, -1), pole: R.dir('right', 0.75, -1, 0.15) });
+    R.phone('right', C, to, q.out, { thumb: 'edge', lean: 0.8, long: R.dir('right', 0, 0.85, -0.42), pole: R.dir('right', 0.25, -1, 0.35) });
   } },
   film: { eyes: true, loop: 6, rows: 6, hold: 'phone', left: true, pose: (R, q) => {
     const C = V().copy(R.eye).addScaledVector(R.F, 0.31 * R.k).addScaledVector(R.U, (-0.095 + 0.008 * q.S(1)) * R.k);
-    R.phone('right', C, R.eye, q.out, { lean: 0.55 }); R.phone('left', C, R.eye, null, { lean: 0.55 }); lookAt(R, C, 0.8, 0.03 * q.S(1));
+    R.phone('right', C, R.eye, q.out, { lean: 0.7 }); R.phone('left', C, R.eye, null, { lean: 0.7, under: 0.014 }); lookAt(R, C, 0.8, 0.03 * q.S(1));
   } },
   pocket: { loop: 10, rows: 12, left: true, pose: (R, q) => { pocket(R, 'right'); pocket(R, 'left'); R.look(0.3 * q.S(1) * (1 - q.going * 0.6), 0.03 + 0.03 * q.S(2)); } },
   pocket1: { loop: 10, rows: 12, pose: (R, q) => { pocket(R, 'right'); R.look(-0.25 * q.S(1) * (1 - q.going * 0.6), 0.03); } },

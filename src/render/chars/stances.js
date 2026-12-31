@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makePhone } from './accessories.js';
+import { phoneGrip, handFor } from './phoneGrip.js';
 
 // HOW THEY STAND. The idle clip has everyone upright, feet together, arms out and fingers spread. This lays a stance over it
 // while nothing is happening: the weight on one leg, the hips and shoulders tipped against each other, a hand in a pocket or
@@ -26,8 +27,9 @@ const HANDS = {
   hang: { on: 'hips', p: [0.045, -0.06, 0.045], w: 1, fingers: [-0.06, -1, 0.16], palm: [-1, 0, -0.28], elbow: [0.45, 0, -1], curl: 0.16 },
   // thumb in the pocket's edge, the hand out of sight in it
   pocket: { on: 'hips', p: [-0.022, 0.02, 0.012], w: 1, fingers: [-0.3, -1, 0.12], palm: [-1, 0.3, 0], elbow: [1, 0, -0.42], curl: 0.75 },
-  // the wrist resting on the sword's grip, the fingers over it
-  hilt: { on: 'hilt', p: [0.012, 0.05, -0.03], fingers: [-0.08, -0.62, 0.78], palm: [-0.35, -0.8, -0.5], elbow: [0.9, 0, -0.75], curl: 0.42 },
+  // on the sword, as they are worn: the hand round the handle, well up from the guard, the back of it outward, thumb to the end of it,
+  // the forearm straight on into it (`holds`, below; p, fingers and palm are for a hand without fingers to close)
+  hilt: { on: 'hilt', p: [0.012, 0.05, -0.03], fingers: [-0.08, -0.62, 0.78], palm: [-0.35, -0.8, -0.5], elbow: [0.55, 0, -1], curl: 0.8 },
   // on the hip bone, fingers forward
   hip: { on: 'hips', p: [0.045, 0.095, -0.035], w: 1, fingers: [-0.5, -0.45, 0.74], palm: [-0.86, -0.1, -0.5], elbow: [1, 0, -0.3], curl: 0.22 },
   // behind the back, one hand in the other
@@ -113,6 +115,8 @@ const turnTo = (a, b, rest, out) => frame(a, b, out).multiply(rest);
 const square = (b, a) => { b.addScaledVector(a, -b.dot(a)); if (b.lengthSq() < 1e-8) b.set(a.y, a.z, a.x).addScaledVector(a, -(a.y * a.x + a.z * a.y + a.x * a.z)); return b.normalize(); };
 const worldQ = (o, out) => { o.matrixWorld.decompose(_s, out, _z); return out; };
 
+const HOLD = 0.165; // how far up from the guard, by the length of the blade (the handle is 0.3 long)
+
 export class Stances {
   // ch: VrmChar; view: the Earth view (who is near, the weather)
   constructor(ch, view = null) {
@@ -166,7 +170,7 @@ export class Stances {
     this.w = clamp(this.w + (still ? dt / FADE : -dt / 0.16), 0, 1);
     this.t += dt;
     // the fingers at rest whenever nothing is held (the clips leave them spread like a doll's)
-    if (sword.held === '') for (const k of ['L', 'R']) { const l = this.limbs[k]; if (l.hand?.ok) l.hand.curl(this.w > 0 ? 0.35 + (l.curl - 0.35) * ease(this.w) : 0.35); }
+    if (sword.held === '') for (const k of ['L', 'R']) { const l = this.limbs[k]; if (l.hand?.ok) { l.hand.curl(this.w > 0 ? 0.35 + (l.curl - 0.35) * ease(this.w) : 0.35); if (this.w > 0 && l.to === 'hilt') l.hand.wrap(ease(this.w) * ease(l.k ?? 1)); if (l.grip && l.to === 'phone' && this.w > 0) l.grip.set(ease(this.w) * smoothstep(l.k, 0.3, 0.75)); } }
     this.blinkEyes(dt);
     if (this.w <= 0) { this.rest(); return; }
     const goal = this.choose(dt);
@@ -222,10 +226,8 @@ export class Stances {
     const h = this.limbs.R.hand;
     if (!h?.ok) return;
     const g = (this.phone = makePhone());
-    // flat on the fingers, its screen out of the palm
-    frame(_x.crossVectors(h.dir, h.palm).normalize(), _y.copy(h.dir), g.quaternion);
-    g.position.copy(h.centre).addScaledVector(h.dir, 0.03).addScaledVector(h.palm, -0.004);
-    g.scale.setScalar(this.u); g.visible = false;
+    const G = this.gripOf(this.limbs.R); if (!G) return;
+    G.at.decompose(g.position, g.quaternion, g.scale); g.scale.set(G.k, G.k, 1); g.visible = false;
     h.hand.add(g);
   }
 
@@ -352,10 +354,33 @@ export class Stances {
     }
     p.multiplyScalar(z).applyQuaternion(_q).add(_a);
     p.y += br * 0.002;
+    if (H.on === 'hilt' && l.hand?.ok) return this.holds(l, sword, H, br, p, q, e);
+    if (to === 'phone' && this.gripOf(l)) return this.reads(l, H, br, p, q, e);
     const dir = (v, o) => o.set(v[0] * s, v[1], v[2]).applyQuaternion(_q);
     const F = dir(H.fingers, _b).normalize(), M = square(dir(H.palm, _c), F);
     turnTo(F, _y.copy(M), l.handR, q);
     e.set(H.elbow[0] * s, H.elbow[1], H.elbow[2]).applyQuaternion(_qh).normalize();
+    return H;
+  }
+
+  // a hand round the handle, however it hangs: thumb to its end, the fingers over the outside of it and under
+  holds(l, sword, H, br, p, q, e) {
+    const g = sword.katana, s = l.s, h = l.hand, z = this.size, along = _a.set(0, -1, 0).transformDirection(g.matrixWorld); // (from the scabbard to the guard)
+    const F = square(_b.set(-0.6 * s, -1, 0).applyQuaternion(_qh), along), M = _c.crossVectors(F, along).multiplyScalar(s).normalize();
+    turnTo(F, _y.copy(M), l.handR, q);
+    // (where the palm holds it: against the roots of the fingers)
+    p.set(0, -g.userData.length * HOLD, 0).applyMatrix4(g.matrixWorld).sub(_s.copy(h.centre).addScaledVector(h.dir, 0.004 * h.size).addScaledVector(h.palm, 0.021 + 0.019 * h.size - h.palm.dot(h.centre)).multiplyScalar(z).applyQuaternion(_q.copy(q).multiply(this.G))); p.y += br * 0.001;
+    e.set(H.elbow[0] * s, H.elbow[1], H.elbow[2]).applyQuaternion(_qh).normalize();
+    return H;
+  }
+
+  // a hand with the phone in it: the phone before the chest, its glass to the eyes, and the hand where that puts it
+  gripOf(l) { const h = l.hand; return (l.grip ??= h?.ok && phoneGrip((b) => this.ch.vrm.humanoid.getNormalizedBoneNode(b), l.s > 0 ? 'left' : 'right', h, { lean: 0.95 }) || false); }
+  reads(l, H, br, p, q, e) {
+    const C = p.set(0.035 * l.s, 0.045, 0.27).multiplyScalar(this.u * this.size).applyQuaternion(_qh).add(_a.setFromMatrixPosition(this.n.chest.matrixWorld)); p.y += br * 0.002;
+    const eye = _b.setFromMatrixPosition(this.n.head.matrixWorld).add(_s.set(0, 0.06, 0.07).multiplyScalar(this.u * this.size).applyQuaternion(_qh));
+    const n = _c.subVectors(eye, C).normalize(); handFor(l.grip, C.clone(), n, _y.set(0, 1, 0), q, p, this.size); q.multiply(this.Gi);
+    e.set(H.elbow[0] * l.s, H.elbow[1], H.elbow[2]).applyQuaternion(_qh).normalize();
     return H;
   }
 
