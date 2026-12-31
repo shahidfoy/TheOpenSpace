@@ -45,6 +45,7 @@ import { battery, choose, facts, measure, Tuner } from './render/hardware.js';
 import { patient } from './render/patient.js';
 import { uploads } from './render/uploads.js';
 import { guests } from './render/guestLights.js';
+import { loadSkins } from './render/eden/skins.js';
 import { splitWalls } from './render/osm/osmShaders.js';
 
 // Quality tiers. ULTRA pushes the device: MSAA, full-res bloom, high DPR, adaptive resolution.
@@ -108,7 +109,7 @@ async function boot() {
   app.input = createInput(app);
 
   progress(0.2, 'Loading Eden');
-  await Promise.all([materialsReady, loadAssets(15000, (k) => progress(0.2 + k * 0.6)), loadSky(), preloadPlanets(BODIES.map((b) => b.id))]);
+  await Promise.all([materialsReady, loadAssets(15000, (k) => progress(0.2 + k * 0.6)), loadSky(), loadSkins(lean()), preloadPlanets(BODIES.map((b) => b.id))]);
   progress(0.85, 'Starting up');
   setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   setPlanetAnisotropy(Math.min(16, renderer.capabilities.getMaxAnisotropy()));

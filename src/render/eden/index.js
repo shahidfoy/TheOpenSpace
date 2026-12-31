@@ -22,6 +22,8 @@ import { buildPets } from './pets.js';
 import { lean } from '../lean.js';
 import { LIFE, sunlit } from './treeOfLife.js';
 import { buildSeats } from './seats.js';
+import { chop, quickRays } from './chop.js';
+import { awayFrom, seen } from './sight.js';
 
 // EDEN, the mothership's interior: every wing on one deck, one scene, walked without loading (the plan is in
 // layout.js). Each wing's builder adds its geometry, colliders and E-interactions to the Area and its per-frame
@@ -62,7 +64,7 @@ export async function buildEden(view) {
   buildQuarters(A, view, ctx); into('quarters'); await breath();
   A.box = box0;
   buildGrove(A, wings); await breath();
-  buildPets(A, view, ctx, wings); buildSeats(A, ctx.seats); // (once every wing's walls and benches are there to walk round)
+  await buildPets(A, view, ctx, wings); buildSeats(A, ctx.seats); // (once every wing's walls and benches are there to walk round)
   await smoothen(S); // (no hard box edges and no faceted columns aboard)
   await breath();
   for (const g of Object.values(wings)) mergeStatic(A, g);
@@ -99,6 +101,9 @@ export async function buildEden(view) {
   await greenWalls(A, ctx.vines, wings);
   await breath();
 
+  ctx.asleep = onlyWhatIsSeen(S, wings, view, A); for (const q of A.meshes) quickRays(q); for (const id in wings) wings[id].traverse(still);
+  // (the biggest of the Garden's and the corridors' things in squares: not what the camera feels its way round)
+  { const solid = new Set(A.meshes), big = []; for (const id of ['garden', 'halls']) wings[id].traverse((o) => { if (o.isMesh && o.frustumCulled && !solid.has(o) && !Array.isArray(o.material) && !o.children.length && !/water|floor|koi|bird|pet|fox|petal/.test(o.name)) { const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position?.count || 0) / 3 * (o.isInstancedMesh ? o.count : 1); if (n > (lean() ? 45000 : id === 'halls' ? 4000 : 12000)) big.push(o); /* (a phone minds the number of things more than their size) */ } }); for (const o of big) chop(o, lean() ? 26 : 12); await breath(); }
   const probes = new Probes(A, view, shiny());
   let t = 0, seenIn, wasSunny = false; const outer = []; S.traverse((o) => { if (o.name === 'outer-hull') outer.push(o); });
   A.tick = (dt, v) => {
@@ -126,6 +131,32 @@ export async function buildEden(view) {
   A.title = ROOM.garden.name;
   A.zoneTitle = (p) => roomAt(p.x, p.z)?.name || 'CORRIDOR';
   return A;
+}
+
+// Each picture draws only the rooms that are in it (sight.js), and shadows only from the room you are in and those close by
+// that can be seen. Just while it is drawn: for all else (patient.js, making the shaders of what comes next) they are there.
+// A room not in the picture for a while sleeps: nobody works out where everything in it stands, until it is looked into again.
+// → is this room asleep?
+function onlyWhatIsSeen(S, wings, view, A) {
+  const m = new THREE.Matrix4(), e = new THREE.Vector3(), stack = []; let now = null, hooked = null;
+  const last = {}, sleeps = {}, place = THREE.Object3D.prototype.updateMatrixWorld, near = (id) => { const p = view.ctrl?.pos || A.spawn.pos; return awayFrom(id, p.x, p.z) < 7; };
+  for (const id in wings) if (id !== 'halls') { last[id] = performance.now() + 4000; const w = wings[id]; w.updateMatrixWorld = (force) => { sleeps[id] = !force && performance.now() - last[id] > 500 && !near(id); if (!sleeps[id]) place.call(w, force); }; }
+  const wake = (id) => { last[id] = Math.max(last[id], performance.now()); if (sleeps[id]) { sleeps[id] = false; place.call(wings[id]); } };
+  const hide = (keep) => { const off = []; for (const id in wings) if (id !== 'halls' && wings[id].visible && !keep(id)) { wings[id].visible = false; off.push(wings[id]); } return off; }, show = (off) => { for (const w of off) w.visible = true; };
+  // (on a phone, the Garden looked into from another room is without its undergrowth: it is a doorway's width across)
+  const under = []; if (lean()) wings.garden.traverse((o) => { if (/grass|daisy|star|bell|spire|fern$|petal|bird|koi|mophead|sprigs|ivy/.test(o.name)) under.push(o); }); let bare = false;
+  S.onBeforeRender = (R, s, cam) => {
+    if (hooked !== R) { hooked = R; const M = R.shadowMap, was = M.render; M.render = function (l, sc, c) { if (sc !== S) return was.call(this, l, sc, c); const off = hide(near); try { return was.call(this, l, sc, c); } finally { show(off); } }; }
+    e.setFromMatrixPosition(cam.matrixWorld); if (under.length && bare !== awayFrom('garden', e.x, e.z) > 4) { bare = !bare; for (const o of under) o.visible = !bare; } now = seen(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements, e.x, e.y, e.z); for (const id in last) if (!now || now.has(id)) wake(id); stack.push(now ? hide((id) => now.has(id)) : []);
+  };
+  S.onAfterRender = () => { if (stack.length) show(stack.pop()); };
+  return (id) => !!sleeps[id];
+}
+
+// Most things aboard never move, and three.js works out anew each frame where each one stands: here only if it has moved
+function still(o) {
+  if (!o.matrixAutoUpdate || o.isBone || o.isLight || o.isCamera) return; const w = new Float64Array(10).fill(NaN), was = o.updateMatrix;
+  o.updateMatrix = function () { const p = this.position, q = this.quaternion, s = this.scale; if (w[0] === p.x && w[1] === p.y && w[2] === p.z && w[3] === q._x && w[4] === q._y && w[5] === q._z && w[6] === q._w && w[7] === s.x && w[8] === s.y && w[9] === s.z) return; w[0] = p.x; w[1] = p.y; w[2] = p.z; w[3] = q._x; w[4] = q._y; w[5] = q._z; w[6] = q._w; w[7] = s.x; w[8] = s.y; w[9] = s.z; was.call(this); };
 }
 
 // GREEN WALLS: ivy up the walls and vines down from their tops (src/render/veg/wallGrowth.js), most in the Garden,

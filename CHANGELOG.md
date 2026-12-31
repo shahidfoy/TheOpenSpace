@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Eden loads and runs much faster on computers and phones: the animals are read in ready made, only the rooms in view are drawn, and the camera feels its way round the walls with far less work.
 - The start menu looks out over the Garden from Eden's terrace, with you by the rail and Ember about on the lawn in its galaxy form. The pictures behind it while it loads are new too.
 - The navigation screen is laid out anew, with pictures out of the game for each place. It has a layout for wide screens, for narrow windows and for phones held either way.
 - A hand going up to the neck and down again moves in an arc from the shoulder and elbow.

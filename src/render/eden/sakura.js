@@ -226,7 +226,7 @@ export function greatTree(S, x, z) {
   cards.instanceMatrix.needsUpdate = true; if (cards.instanceColor) cards.instanceColor.needsUpdate = true;
   g.add(cards);
   // the cores: soft rose blobs filling each cloud
-  const coreGeo = lean() ? new THREE.SphereGeometry(1, 11, 8) : new THREE.SphereGeometry(1, 24, 16);
+  const coreGeo = lean() ? new THREE.SphereGeometry(1, 11, 8) : new THREE.SphereGeometry(1, 14, 10); // (deep in the blossom: nobody sees how round it is)
   // (the cores wear the same blossom over a solid rose ground: no transparency inside the canopy)
   const cc = canvas(512), cg = cc.getContext('2d'); cg.fillStyle = '#e38aae'; cg.fillRect(0, 0, 512, 512);
   for (const [dx, dy] of [[0, 0], [256, 256], [-256, 256], [256, -256], [-256, -256]]) cg.drawImage(cardMat.map.image, dx, dy);

@@ -98,7 +98,7 @@ const hollow = (p) => { const k = Math.min(1, Math.max(0, (p.y - 0.009) / 0.061)
 function point(G) { const { P } = G, p = V(), a = V(); for (let i = 0; i < P.length; i += 3) { const s = Math.sign(P[i]) || 1; p.set(Math.abs(P[i]), P[i + 1], P[i + 2]); for (const L of LEAVES) { a.copy(p).sub(L.tip); const l = a.dot(L.way), k = sm(-0.012, 0.0005, l); if (k <= 0 || a.addScaledVector(L.way, -l).length() > 0.006 || l > 0.004) continue; p.copy(L.tip).addScaledVector(L.way, l + 0.006 * k * k).addScaledVector(a, 1 - 0.85 * k); break; } P[i] = p.x * s; P[i + 1] = p.y; P[i + 2] = p.z; } return G; }
 export function foxHead(F, headF, skin) {
   if (MADE) return MADE;
-  const small = lean(), h = small ? 0.0034 : 0.002, lo = [-0.108, 0.292, 0.126], G = point(skin(headF, h, lo, [Math.ceil(0.216 / h), Math.ceil(0.15 / h), Math.ceil(0.19 / h)])), c = new THREE.Color(), X = small ? [-1, 0, 1] : [-1, -0.5, 0, 0.5, 1];
+  const small = lean(), h = small ? 0.0034 : 0.002, lo = [-0.108, 0.292, 0.126], G = point(skin(headF, h, lo, [Math.ceil(0.216 / h), Math.ceil(0.15 / h), Math.ceil(0.19 / h)], 'fox-head')), c = new THREE.Color(), X = small ? [-1, 0, 1] : [-1, -0.5, 0, 0.5, 1];
   const shade = (S, p, n, d) => sm(-0.1, 0.85, S(p.x + n.x * d, p.y + n.y * d, p.z + n.z * d) / d); // (how open it lies: a crease is not)
   const head = (() => {
     const { P, N, I } = G, C = [], H = [];
@@ -108,8 +108,8 @@ export function foxHead(F, headF, skin) {
     }
     return { P, N, C, I, H };
   })();
-  const ears = [-1, 1].map((s) => {
-    const E = skin(EAR, h, [-0.042, -0.026, -0.034], [Math.ceil(0.084 / h), Math.ceil(0.12 / h), Math.ceil(0.07 / h)]), P = Array.from(E.P), N = Array.from(E.N), C = [], H = [], I = Array.from(E.I), R = seeds(s + 5), grad = slope(EAR), red = new THREE.Color(0.5, 0.012, 0.022);
+  const ear = skin(EAR, h, [-0.042, -0.026, -0.034], [Math.ceil(0.084 / h), Math.ceil(0.12 / h), Math.ceil(0.07 / h)], 'fox-ear'), ears = [-1, 1].map((s) => {
+    const E = ear; const P = Array.from(E.P), N = Array.from(E.N), C = [], H = [], I = Array.from(E.I), R = seeds(s + 5), grad = slope(EAR), red = new THREE.Color(0.5, 0.012, 0.022);
     for (let i = 0; i < P.length; i += 3) { const p = V(P[i], P[i + 1], P[i + 2]), n = V(N[i], N[i + 1], N[i + 2]), o = shade(EAR, p, n, 0.014); const cup = hollow(p); c.copy(WHITE).lerp(CREASE, 0.75 * sm(0.015, 0.065, p.y)).lerp(red, Math.max(cup, sm(0.052, 0.074, p.y))).lerp(DEEP, sm(0.036, 0.068, p.y) * 0.96).multiplyScalar(1 - cup * 0.45 * sm(0.9, 0.3, o)).multiplyScalar(mix(0.72, 1, sm(-0.012, 0.02, p.y))); C.push(c.r, c.g, c.b); H.push(p.x * 6, 1, 0, (0.0018 + 0.0022 * sm(0.01, -0.02, p.y)) * (1 - 0.8 * cup)); }
     // (the hair in it: from the edge nearer the crown, lock over lock, up and across)
     // (two layers of feathers: the under one longer, reaching for the outer edge; the upper one short, in the gaps between)

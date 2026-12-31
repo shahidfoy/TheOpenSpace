@@ -7,6 +7,7 @@ import { Nav } from '../../sim/roam.js';
 import { audio } from '../../audio/audio.js';
 import { lean } from '../lean.js';
 import { clothe } from './fauna.js';
+import { breath } from '../bootJobs.js';
 import { Gait, bones } from './petMoves.js';
 import { glowTex } from './kit.js';
 import { halo } from './spiritForm.js';
@@ -115,24 +116,25 @@ export const CREW = [
   { name: 'Cobalt', coat: 'blue', wing: 'hangar', extra: true, spots: [sp(-13.5, 22.8, 1.2, ['sleep', 'watch'], 1.2, [-12.4, 22.8]), sp(-4.6, 24.4, 0.5, ['sit', 'wash']), sp(-7.2, 29.4, 0.4, ['watch', 'sit']), sp(-9.4, 24.0, 0.7, ['look', 'sit'])] },
   { name: 'Dumpling', coat: 'calico', wing: 'garden', spots: [sp(-24.4, 7.4, 2.6, ['sit', 'wash']), sp(-22.8, 3.8, -1.4, ['sleep', 'sit']), sp(-27.6, -2.6, -1.2, ['look', 'watch'])] },
 ];
-export function buildPets(A, view, ctx, wings) {
+export async function buildPets(A, view, ctx, wings) {
   // (the Garden as the fox knows it: made of the boxes you walk on)
   const W = view.water, G = CREW.find((c) => c.coat === 'fox'), nav = new Nav(A.boxes.filter((b) => b.min.x < C[0] + RW + 1 && b.max.x > C[0] - RW - 1 && b.min.z < C[1] + RW + 1 && b.max.z > C[1] - RW - 1).map((b) => [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]), { area: [C[0] - RW - 1, C[1] - RW - 1, C[0] + RW + 1, C[1] + RW + 1], water: (x, z) => W?.levelAt(x, z) ?? null, wood: rootTop, start: [G.spots[1].x, 0, G.spots[1].z] });
   const friends = () => pets.filter((p) => p.wing === 'garden' && !p.B.fox).map((p) => p.mind);
-  const pets = CREW.filter((c) => !(c.extra && lean())).map((c) => { // (a phone has one cat fewer in the big rooms)
+  const pets = []; for (const c of CREW.filter((q) => !(q.extra && lean()))) { // (a phone has one cat fewer in the big rooms; one at a time, the page alive between them)
+    await breath();
     const p = new Pet(c.name, c.coat, c.spots, { loyal: c.loyal ?? 0.5, speed: c.speed ?? 0.75, clear: (a, b, x, z) => clearWay(A.boxes, a, b, x, z) && noWood(a, b, x, z), friends: () => pets.filter((q) => q !== p && q.wing === c.wing && !q.B.fox).map((q) => q.mind), ...(c.coat === 'fox' && { nav, koi: () => W?.shoal() || [], cats: friends, dance: () => W?.school?.dancing || 0, form: eden.s?.ember ? 1 : 0 }) });
     p.gl = view.app?.renderer; p.wing = c.wing; wings[c.wing].add(p.B.root);
     const at = V(0, 0, 0); p.spot = { pos: at, r: 1.15, act: 'pet', arg: p, text: () => `Pet ${c.name}${p.mind.act === 'sleep' ? ' · asleep' : c.coat === 'fox' ? ' the nine-tailed fox' : ''}` };
     if (p.fan) p.spot.also = { act: 'form', arg: p, text: () => (p.mind.form ? 'Physical form' : 'Galaxy form') };
     A.interact.unshift(p.spot); // (first in the list: a station you stand at comes before a cat at your feet)
-    return p;
-  });
+    pets.push(p);
+  }
   let here = null; const last = V(0, -99, 0); view.idle = 0; // (how long you have stood still: a cat comes to your legs, petMind.js)
   ctx.room = (id) => { here = id; };
   ctx.ticks.push((dt) => {
     const at = view.area === A ? view.ctrl?.pos : null; if (at && at.distanceTo(last) < 0.03) view.idle += dt; else { view.idle = 0; if (at) last.copy(at); }
     const you = at && { x: at.x, y: at.y, z: at.z, yaw: view.ctrl.yaw, idle: view.idle };
-    for (const p of pets) { if (!wings[p.wing].visible) continue; const M = p.mind, was = M.act; p.update(dt, you && here === p.wing ? you : null); if (M.act === 'weave' && was !== 'weave') { audio.garden.mrrp(false); setTimeout(() => audio.garden.purr(), 600); } p.spot.pos.set(M.x, p.fan ? M.y : 0, M.z);
+    for (const p of pets) { if (!wings[p.wing].visible || ctx.asleep?.(p.wing)) continue; const M = p.mind, was = M.act; p.update(dt, you && here === p.wing ? you : null); if (M.act === 'weave' && was !== 'weave') { audio.garden.mrrp(false); setTimeout(() => audio.garden.purr(), 600); } p.spot.pos.set(M.x, p.fan ? M.y : 0, M.z);
       if (p.fan && W) { { const h = M.y < -3.4 && M.y > -4.6 && !M.hop && !M.wet ? A.slope?.(M.x, M.z, M.y + 0.2) : null; if (h != null && Math.abs(h - M.y) < 0.6) p.B.root.position.y += h - M.y; } if (p.fan && W) W.tread(M.form && M.wet ? { x: M.x, z: M.z, v: M.v } : null, dt); const near = you && Math.hypot(you.x - M.x, you.z - M.z) < 14; for (const n of M.news.splice(0)) { if (n.splash) W.splash(...n.splash); else if (near) { audio.garden.mrrp(true); } } } }
   });
   view.pets = pets;

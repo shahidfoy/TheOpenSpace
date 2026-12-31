@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { baked } from './skins.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lean } from '../lean.js';
 import { beans, catEar, catMat, FINE, lipY, MUZZLE } from './catCoat.js';
@@ -46,7 +47,12 @@ const one = (m, x, y, z) => {
 const field = (M) => (x, y, z) => { let d = 9; for (const m of M) { const q = one(m, x, y, z), h = Math.max(m.k - Math.abs(d - q), 0) / m.k; d = Math.min(d, q) - h * h * m.k * 0.25; } return d; };
 
 // a skin over any shape: a grid cut where the shape passes through, each point then drawn onto it exactly. lo: its corner; n: how many cells
-function skin(F, h, lo, n) {
+// name: what it is of, to look for it among those found beforehand (skins.js); told: hears of each one found here
+let told = null; export const listen = (f) => { told = f; };
+function skin(F, h, lo, n, name) {
+  const had = name && !told && baked(name, h, n); if (had) return had; const S = find(F, h, lo, n); told?.(name, h, n, S, F); return S;
+}
+function find(F, h, lo, n) {
   const [nx, ny, nz] = n, G = new Float32Array(nx * ny * nz), at = (i, j, k) => (k * ny + j) * nx + i, B = 4, far = h * B * 0.87 + 0.02;
   for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) { const c = F(lo[0] + (i + 1.5) * h, lo[1] + (j + 1.5) * h, lo[2] + (k + 1.5) * h), skip = Math.abs(c) > far; for (let c2 = k; c2 < Math.min(nz, k + B); c2++) for (let b = j; b < Math.min(ny, j + B); b++) for (let a = i; a < Math.min(nx, i + B); a++) G[at(a, b, c2)] = skip ? c : F(lo[0] + a * h, lo[1] + b * h, lo[2] + c2 * h); }
   const P = [], I = [], id = new Int32Array(nx * ny * nz).fill(-1), E = [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]], q = new Float32Array(8);
@@ -74,7 +80,7 @@ function shape(fox, fluff) {
   const all = masses(fox, fluff), eye = fox ? EYE : [0.0272, 0.3752, 0.0197], F0 = field(all), M = fox ? all.filter((m) => m.bone !== 'head') : all; // (the fox's head is a piece of its own, foxHead.js)
   // (the sockets: a shallow hollow each side of the nose for the eyes to sit in, under a brow)
   let ez = 0.42; for (let i = 0; i < 80; i++) { const d = F0(eye[0], eye[1], ez); if (d < 0.0003) break; ez -= d * 0.8; } const ro = eye[2] * 0.95, oz = ez + ro - (fox ? 0.0054 : 0.0042), ox = eye[0] + 0.004;
-  const F = (x, y, z) => { const d = F0(x, y, z); return socket(d, x, y, z); }, socket = (d, x, y, z) => { if (z < 0.2 || y < 0.33) return d; const dx = Math.abs(x) - ox, dy = y - eye[1], q = ro - (fox ? Math.hypot((dx * 0.95 + dy * 0.31) / 1.34, (dy * 0.95 - dx * 0.31) * 1.12, z - oz) : Math.hypot(dx, dy * 1.05, z - oz)) /* (the fox's is an almond, set aslant) */, k = 0.007, w = Math.max(k - Math.abs(d - q), 0) / k; return Math.max(d, q) + w * w * k * 0.25; }, h = lean() ? (fox ? 0.0072 : 0.0092) : fox ? 0.0046 : 0.0058, lo = [-0.125, -0.012, fox ? -0.65 : -0.57], n = [Math.ceil(0.25 / h), Math.ceil(0.47 / h), Math.ceil(((fox ? 0.35 : 0.31) - lo[2]) / h)], { P, N, I } = skin(fox ? field(M) : F, h, lo, n), HF = fox && cheeks(field(all.filter((m) => m.bone === 'head')));
+  const F = (x, y, z) => { const d = F0(x, y, z); return socket(d, x, y, z); }, socket = (d, x, y, z) => { if (z < 0.2 || y < 0.33) return d; const dx = Math.abs(x) - ox, dy = y - eye[1], q = ro - (fox ? Math.hypot((dx * 0.95 + dy * 0.31) / 1.34, (dy * 0.95 - dx * 0.31) * 1.12, z - oz) : Math.hypot(dx, dy * 1.05, z - oz)) /* (the fox's is an almond, set aslant) */, k = 0.007, w = Math.max(k - Math.abs(d - q), 0) / k; return Math.max(d, q) + w * w * k * 0.25; }, h = lean() ? (fox ? 0.0072 : 0.0092) : fox ? 0.0046 : 0.0058, lo = [-0.125, -0.012, fox ? -0.65 : -0.57], n = [Math.ceil(0.25 / h), Math.ceil(0.47 / h), Math.ceil(((fox ? 0.35 : 0.31) - lo[2]) / h)], { P, N, I } = skin(fox ? field(M) : F, h, lo, n, key), HF = fox && cheeks(field(all.filter((m) => m.bone === 'head')));
   const names = [...new Set(M.map((m) => m.bone))], SI = [], SW = [];
   for (let v = 0; v < P.length; v += 3) {
     const D = {}; for (const m of M) D[m.bone] = Math.min(D[m.bone] ?? 9, one(m, P[v], P[v + 1], P[v + 2])); if (!fox) { const e = Math.hypot(...MUZZLE[0].map((c, i) => (P[v + i] - c) / MUZZLE[1][i])), far = 0.06 * sm(1.7, 1.15, e); for (const b in D) if (b !== 'head') D[b] += far; } /* (all the muzzle is the head's: the jaw closes against it) */ const L = Object.entries(D).sort((a, b) => a[1] - b[1]).slice(0, 4), w = L.map(([b, d]) => Math.exp(-(d - L[0][1]) / (SPINE.has(b) && SPINE.has(L[0][0]) ? 0.021 : 0.0115))), t = w.reduce((a, b) => a + b, 0); L.forEach(([b], i) => { SI.push(names.indexOf(b)); SW.push(w[i] / t); });
@@ -93,7 +99,7 @@ const JAW = {};
 function jawShape(fluff) {
   const key = fluff ? 'fluffy' : 'cat'; if (JAW[key]) return JAW[key];
   const S = shape(false, fluff), egg = { a: MUZZLE[0], b: MUZZLE[1].map((v) => v * 1.05), e: true }, bowl = { a: MOUTH.tray[0], b: MOUTH.tray[1], e: true }, tray = (x, y, z) => one(bowl, x, y, z);
-  const F = (x, y, z) => Math.max(S.F(x, y, z), one(egg, x, y, z), y - Math.min(0.351, lipY(x)), -Math.max(tray(x, y, z), S.F(x, y, z) + 0.0017)), h = lean() ? 0.0024 : 0.0015, lo = [-0.027, 0.324, 0.232], G = skin(F, h, lo, [Math.ceil(0.054 / h), Math.ceil(0.036 / h), Math.ceil(0.062 / h)]);
+  const F = (x, y, z) => Math.max(S.F(x, y, z), one(egg, x, y, z), y - Math.min(0.351, lipY(x)), -Math.max(tray(x, y, z), S.F(x, y, z) + 0.0017)), h = lean() ? 0.0024 : 0.0015, lo = [-0.027, 0.324, 0.232], G = skin(F, h, lo, [Math.ceil(0.054 / h), Math.ceil(0.036 / h), Math.ceil(0.062 / h)], `jaw-${key}`);
   // (which of it is bare: the hollow, all gum, 1; and what is only seen when it opens, the lip's edge and the back, 2)
   const bare = new Float32Array(G.P.length / 3); for (let i = 0; i < bare.length; i++) { const [x, y, z] = [G.P[i * 3], G.P[i * 3 + 1], G.P[i * 3 + 2]]; bare[i] = S.F(x, y, z) > -0.0014 ? 0 : tray(x, y, z) < 0.0006 ? 1 : 2; }
   return (JAW[key] = { ...G, bare, eye: S.eye });
@@ -247,3 +253,6 @@ export function clothe(root, J, C, fox) {
     const g = Math.max(joy, wink * 0.7, blush * 0.6); if (!mouth) return; const { jaw, tongue, wall, wallC, inside } = mouth; uGrin.value = g; wallC.color.setScalar(mix(0.06, 1, sm(0.02, 0.3, o)));
     jaw.rotation.x = o * 0.5; tongue.rotation.x = -o * 0.16; wall.scale.y = mouth.deep * mix(0.5, 1.5, o); wall.scale.z = mouth.long * mix(0.5, 1, sm(0, 0.4, o)); /* (folded away when it is shut) */ for (const q of inside) q.visible = o > 0.02; } };
 }
+
+// every shape there is, for scripts/bake-skins.mjs
+export function shapes() { const S = shape(true, false); foxHead(S.F, S.headF, skin); for (const f of [false, true]) jawShape(f); }
