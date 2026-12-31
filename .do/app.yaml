@@ -18,6 +18,7 @@ functions:
   # cyber-threat aggregator (functions/packages/threats/feed) → /api/threats/feed
   # tropical cyclones for Earth weather (functions/packages/weather/storms) → /api/weather/storms
   # plays in the arcades, counted on Tamamo (functions/packages/arcade/play) → /api/arcade/play
+  # players' reports, made into GitHub issues (functions/packages/reports/send) → /api/reports/send
   - name: api
     github:
       repo: shahidfoy/TheOpenSpace
@@ -31,7 +32,8 @@ functions:
     #     type: SECRET
     #     scope: RUN_AND_BUILD_TIME
     #     value: <set in the console, never commit a real key>
-    # Others: OTX_KEY, CLOUDFLARE_RADAR_TOKEN, ABUSEIPDB_KEY, NVD_API_KEY. Each must also be listed
+    # Others: OTX_KEY, CLOUDFLARE_RADAR_TOKEN, ABUSEIPDB_KEY, NVD_API_KEY; and
+    # GITHUB_ISSUES_TOKEN, which players' reports need. Each must also be listed
     # in functions/project.yml, and only once it is set here: an unset one fails the build.
 ingress:
   rules:

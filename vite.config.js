@@ -6,8 +6,8 @@ import { gzipSync } from 'node:zlib';
 import { signalServer } from './scripts/signal-server.mjs';
 
 // Dev only: serve the DigitalOcean Functions locally at the same paths they have in production.
-// Optional threat-feed keys (ABUSECH_KEY, OTX_KEY, ...) can go in an untracked .env.local.
-const FEED_KEYS = ['ABUSECH_KEY', 'OTX_KEY', 'CLOUDFLARE_RADAR_TOKEN', 'ABUSEIPDB_KEY', 'NVD_API_KEY'];
+// Optional keys (ABUSECH_KEY, OTX_KEY, ...) can go in an untracked .env.local; .env.example lists them.
+const FEED_KEYS = ['ABUSECH_KEY', 'OTX_KEY', 'CLOUDFLARE_RADAR_TOKEN', 'ABUSEIPDB_KEY', 'NVD_API_KEY', 'GITHUB_ISSUES_TOKEN'];
 function functionsDev() {
   return {
     name: 'do-functions-dev',
@@ -15,8 +15,9 @@ function functionsDev() {
       const e = loadEnv(server.config.mode, process.cwd(), '');
       for (const k of FEED_KEYS) if (e[k] && !process.env[k]) process.env[k] = e[k];
       process.env.ARCADE_DRY ??= '1'; // (nothing played here is counted on Tamamo)
+      process.env.REPORT_DRY ??= e.REPORT_DRY ?? '1'; // (no report made here is filed on GitHub, unless .env.local says REPORT_DRY= )
       const require = createRequire(import.meta.url);
-      for (const fnPath of ['threats/feed', 'weather/storms', 'arcade/play']) {
+      for (const fnPath of ['threats/feed', 'weather/storms', 'arcade/play', 'reports/send']) {
         server.middlewares.use(`/api/${fnPath}`, async (req, res) => {
           try {
             const path = require.resolve(`./functions/packages/${fnPath}/index.js`);
@@ -45,6 +46,7 @@ const packModels = () => { let out = ''; return { name: 'pack-models', apply: 'b
 // base './' so the build can be hosted from any static path (Telegram Mini Apps just need an HTTPS URL).
 export default defineConfig({
   base: './',
+  define: { __VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) }, // (for a player's report)
   plugins: [functionsDev(), signalDev(), packModels()],
   server: { host: true, port: 5173 },
   worker: { format: 'es' }, // (the character builder: src/creator/worker.js)

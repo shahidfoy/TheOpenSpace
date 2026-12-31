@@ -1676,7 +1676,8 @@ body.sim .sh-spot b { font: 700 13.5px/1.15 var(--display); letter-spacing: 0; }
 body.sim .sh-spot:hover, body.sim .sh-spot:hover small { color: var(--ink); background: var(--paper); }
 body.sim .sh-portal .sh-close { position: sticky; bottom: 0; }
 /* a panel open: nothing of the sim over it. In the mech the arena has its own START button */
-body.sim:has(#ui.sheet-open) .ship-hud, body.sim .ship-hud:has(.sh-portal:not([hidden])) :is(.sim-hud, .sh-btns, .kit-tut) { visibility: hidden; }
+body:has(#ui.mode-ship.sheet-open) .ship-hud, /* (it lies in a layer over every panel: DECK MAP and FRIENDS stood on them) */
+body.sim .ship-hud:has(.sh-portal:not([hidden])) :is(.sim-hud, .sh-btns, .kit-tut) { visibility: hidden; }
 body.sim .sh-btn.spar { display: none; }
 @media (pointer: coarse) { .sh-btn kbd { display: none; } }
 /* the mech's START sign: under the buttons, not across the machine */

@@ -228,7 +228,7 @@ class TitleScreen {
 
   // the pad: stick or cross to move, A to choose, B to go back
   pad() {
-    if (firstPick.active) return;
+    if (firstPick.active || document.body.classList.contains('xm-open')) return;
     const p = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected);
     if (!p) return;
     const d = (i) => !!p.buttons[i]?.pressed, ax = p.axes[0] || 0, ay = p.axes[1] || 0;

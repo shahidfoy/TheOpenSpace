@@ -32,7 +32,7 @@ export class Overlay {
       const typing = e.target.closest?.('input,textarea');
       e.stopImmediatePropagation();
       if (e.code === 'Escape') { e.preventDefault(); if (typing) typing.blur(); else this.back(); return; }
-      if (typing) { if (e.code === 'Enter') { e.preventDefault(); typing.closest('[data-enter]')?.querySelector('[data-x]')?.click(); } return; }
+      if (typing) { if (e.code === 'Enter' && !('lines' in typing.dataset)) { e.preventDefault(); typing.closest('[data-enter]')?.querySelector('[data-x]')?.click(); } return; }
       const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] }[e.code];
       if (d) { e.preventDefault(); this.move(...d); }
     };
@@ -43,7 +43,7 @@ export class Overlay {
     if (on) { document.exitPointerLock?.(); addEventListener('keydown', this.onKey, true); this.pad(); } else { removeEventListener('keydown', this.onKey, true); cancelAnimationFrame(this.raf); }
   }
   move(dx, dy) {
-    const all = [...this.el.querySelectorAll('button:not(:disabled),input')].filter((b) => b.offsetParent), at = document.activeElement, a = at?.getBoundingClientRect?.();
+    const all = [...this.el.querySelectorAll('button:not(:disabled),input,textarea:not(:disabled),a[href]')].filter((b) => b.offsetParent), at = document.activeElement, a = at?.getBoundingClientRect?.();
     if (!all.includes(at)) { (this.el.querySelector('[data-first]') || all[0])?.focus(); return; }
     let best = null, bs = 1e9;
     for (const b of all) { const q = b.getBoundingClientRect(), x = q.left + q.width / 2 - a.left - a.width / 2, y = q.top + q.height / 2 - a.top - a.height / 2, along = x * dx + y * dy, off = Math.abs(dx ? y : x); if (b !== at && along > 4 && along + off * 2 < bs) { bs = along + off * 2; best = b; } }

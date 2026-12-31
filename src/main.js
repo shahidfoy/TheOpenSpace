@@ -414,7 +414,9 @@ async function boot() {
     const a = ACTIVITIES.find((x) => x.id === devDrop), [lat, lon] = devAt.split(',').map(Number);
     if (a && Number.isFinite(lat) && Number.isFinite(lon)) Object.assign(a, { lat, lon });
   });
-  if (devDrop && app.mode === 'ship') setTimeout(() => app.shipView.earthDrop('act', devDrop), 800);
+  // (or any place at all, on foot: ?drop=lat,lon, as a player's report gives it)
+  const spot = devDrop && devDrop.match(/^(-?[\d.]+),(-?[\d.]+)$/);
+  if (devDrop && app.mode === 'ship') setTimeout(() => (spot ? app.shipView.earthDrop('spot', { name: 'Reported place', sub: 'on foot', lat: +spot[1], lon: +spot[2], mode: 'walk', heading: 0 }) : app.shipView.earthDrop('act', devDrop)), 800);
   resize();
   progress(1, 'Ready');
   const greet = () => {
