@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The character creator downloads about a third of what it did, so the first character is there sooner on phones and slow connections. Characters look exactly as they did.
+
 ## [0.70.1] - 2026-12-31
 
 ### Changed

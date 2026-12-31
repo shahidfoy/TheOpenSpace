@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SWING, SWAY } from './body.js';
+import { fileOf } from './files.js';
 // Write a made character as a VRM: the free base file, with its hair, face shape, pictures and colours replaced.
 // where long hair swings: chains of bones, each [x, z, top, bottom, joints], in metres from the head bone (+Z forward)
 // short hair: three in the fringe, one at each temple, four behind, two bones long and stiff, so tips move and roots do not
@@ -14,8 +15,6 @@ const SOFT = { side: 6, mane: 5,  crown: 5, twin: 2, long: 5 }; // (the first so
 const parse = (b) => { const d = new DataView(b), n = d.getUint32(12, true); return [JSON.parse(new TextDecoder().decode(new Uint8Array(b, 20, n))), new Uint8Array(b, 28 + n)]; };
 // (a browser that cannot write WebP writes PNG instead, and says so)
 const packed = new WeakMap(), packNew = (c, q) => new Promise((r) => c.toBlob(async (b) => r([new Uint8Array(await b.arrayBuffer()), b.type || 'image/png']), 'image/webp', q));
-// (the loader has just read this very file and keeps it: asked for again, it came over the network once more for every choice)
-const fileOf = async (url) => { const had = THREE.Cache.get(`file:${url}`); return had instanceof ArrayBuffer ? had : (await fetch(url)).arrayBuffer(); };
 export async function bake(url, v, hair, title, cup = 'B', fit = null, id = title) { const [j, bin0] = parse(await fileOf(url)), bin = bin0.slice(), parts = [bin]; let at = bin.length; const dv = new DataView(bin.buffer);
   const view = (u8, target) => { const pad = (4 - at % 4) % 4; if (pad) { parts.push(new Uint8Array(pad)); at += pad; } j.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: u8.length, ...(target ? { target } : {}) }); parts.push(u8); at += u8.length; return j.bufferViews.length - 1; };
   const vm = j.extensions.VRM.materialProperties, S = {}; v.scene.traverse((m) => { for (const t of m.isMesh ? [].concat(m.material) : []) if (!t.isOutline) S[t.name] ??= t; });
