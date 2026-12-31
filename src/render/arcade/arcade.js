@@ -4,7 +4,7 @@
 //
 //   WASD walks (Shift runs), the mouse looks round, the wheel zooms, E plays the cabinet you are at, or leaves at the door.
 //   At a crane machine E starts it: WASD moves the claw, E (or Space) lets it down, Q stops. What you win is kept (state.plush).
-//   arcade.active; .info for the HUD: { name, jp, game, line, cab, door, playing }
+//   arcade.dark: it is all dark, there is nothing to draw;  arcade.active; .info for the HUD: { name, jp, game, line, cab, door, playing }
 import * as THREE from 'three';
 import { ROOM, cabinetAt, stand } from '../../data/arcades.js';
 import { Parkour } from '../chars/parkour.js';
@@ -12,6 +12,7 @@ import { charLight } from '../chars/charLight.js';
 import { Room } from './room.js';
 import { doorAt, doorstep, doorway, nearestArcade } from './front.js';
 import { Outside } from './outside.js';
+import { busy } from '../../ui/busy.js';
 import { arcadePlay } from '../../ui/arcadePlay.js';
 import { audio } from '../../audio/audio.js';
 import { emit } from '../../sim/state.js';
@@ -19,7 +20,8 @@ import { PLUSH } from '../../sim/clawGame.js';
 import { Sitter, placeOn } from '../eden/seats.js';
 import { nearestSeat } from '../osm/streetSeats.js';
 
-const AHEAD = 45, PACE = 0.27, JOG = 0.6; // m from a front: its room is made; and how fast you go in there, of a full run: a stroll (1.7 m/s, what the walk is made for: sped up it was a skip), and with Shift a jog
+const AHEAD = 110, PACE = 0.27, JOG = 0.6; // m from a front: its room is made (its shaders can take ten seconds the first time ever); and how fast you go in there, of a full run: a stroll (1.7 m/s, what the walk is made for: sped up it was a skip), and with Shift a jog
+const READY = 30000; // ms, the longest its shaders are waited for
 const _pv = new THREE.Vector3(), _want = new THREE.Vector3(), _aim = new THREE.Vector3(), _q = new THREE.Vector3();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -42,14 +44,28 @@ export class Arcade {
   // (now and then, on foot: the room of an arcade you come near is made before you ask for it)
   ahead(dt) {
     if ((this.aheadT = (this.aheadT || 0) - dt) > 0) return; this.aheadT = 1; const z = this.zone; if (!z || this.going || !this.view.walk.active) return;
-    const g = z.group.position, p = this.view.walk.pos, n = nearestArcade(p.x - g.x, p.z - g.z); if (n.d < AHEAD) this.make(n.A); else if (n.d > AHEAD * 4) this.drop();
+    const g = z.group.position, p = this.view.walk.pos, n = nearestArcade(p.x - g.x, p.z - g.z); if (n.d < AHEAD) { const R = this.make(n.A); if (R.made) this.dress(R, this.view.walk.ch); } else if (n.d > AHEAD * 4) this.drop();
   }
   make(A) {
     if (this.room?.A === A) return this.room; this.drop(); const app = this.view.app, q = app.quality;
-    const R = (this.room = new Room(A, { mirror: q === 'ultra' ? 0.6 : q === 'high' ? 0.5 : 0, slow: q === 'low' || q === 'mobile', renderer: app.renderer })), S = app.shaders; R.cranes.late = (i, toy) => this.won(i, toy);
+    const R = (this.room = new Room(A, { mirror: q === 'ultra' ? 0.6 : q === 'high' ? 0.5 : 0, slow: q === 'low' || q === 'mobile', renderer: app.renderer })), S = app.shaders;
     const V = this.view, group = V.osm.plateau.zones.find((z) => z.Z.id === 'shibuya' && z.group).group.position; // (what is out there, through the doors)
     R.see(new Outside(V, () => { const [x, z] = doorstep(A); return doorway(A, group, V.groundAtXZ(x + group.x, z + group.z)); }, { ultra: { w: 1600, h: 900 }, high: { w: 1280, h: 720, every: 2 } }[q] || { w: 800, h: 450, every: 3 }));
-    S.live.add(R.scene); R.scene.add(S.last()); R.ready = S.ready(R.scene, this.view.camera, app.post?.target || null, 5000, { scene: R.scene }).catch(() => {}); return R;
+    S.live.add(R.scene); R.scene.add(S.last()); R.ready = this.finish(R).catch((e) => { console.error('arcade room', e); R.broken = e; }); return R;
+  }
+  // built a little in each frame, or as fast as it goes once you stand in the dark waiting for it (never so long at a time that the
+  // page stands still); then its shaders, each left alone until the graphics chip is really done with it (patient.js)
+  async finish(R) {
+    while (!R.step(this.going ? 24 : 2)) { if (R.gone) return; await wait(this.going ? 0 : 16); }
+    if (R.gone) return; R.cranes.late = (i, toy) => this.won(i, toy); const app = this.view.app;
+    R.made = await app.shaders.ready(R.scene, this.view.camera, app.post?.target || null, READY, { scene: R.scene, few: () => (this.going ? 12 : 4), until: () => R.gone, rest: true });
+    await this.dress(R, this.view.walk.ch);
+  }
+  // and you: in its light you are drawn with other shaders than in the street's. Made only once you were inside, they had you
+  // turn up four seconds after the lights came on. (Once for each room and whoever you are at the time)
+  dress(R, ch) {
+    if (!ch || R.gone || R.you?.ch === ch) return R.you?.done; const app = this.view.app, you = (R.you = { ch });
+    return (you.done = app.shaders.ready(ch.root, this.view.camera, app.post?.target || null, READY, { scene: R.scene, few: () => (this.going ? 12 : 4), until: () => R.gone || R.you !== you, rest: true, other: true }));
   }
   drop() { if (!this.room || this.active) return; this.view.app.shaders.live.delete(this.room.scene); this.room.dispose(); this.room = null; }
 
@@ -58,25 +74,25 @@ export class Arcade {
     const A = this.near(); if (!A || this.going || this.active) return false; const v = this.view;
     if (v.walk.ctrl && v.fight.engaged(v.walk.pos, 14)) return false;
     if (v.police.info?.stars) { emit('toast', { text: 'Lose the police before you go in', kind: '' }); return true; }
-    this.going = true; this.goIn(A).catch((e) => { console.error('arcade', e); if (this.active) this.out(); }).finally(() => { this.going = false; arcadePlay.shade(false); }); return true;
+    this.going = true; const free = busy.start(A.name); this.goIn(A).finally(() => { this.dark = false; }).catch((e) => { console.error('arcade', e); if (this.active) this.out(); }).finally(() => { this.going = false; arcadePlay.shade(false); free(); }); return true;
   }
   async goIn(A) {
-    const v = this.view, app = v.app, W = v.walk; audio.play('call'); arcadePlay.shade(true); await wait(230);
-    const R = this.make(A), ch = W.ch, target = app.post?.target || null; await Promise.race([R.ready, wait(3500)]);
+    const v = this.view, app = v.app, W = v.walk; audio.play('call'); arcadePlay.shade(true); await wait(230); this.dark = true; // (nothing of the city is drawn behind it: main.js)
+    const R = this.make(A), ch = W.ch; await R.ready; if (R.broken) { this.drop(); throw R.broken; } await this.dress(R, ch);
     if (!W.active || !this.near()) return; // (something else came of it meanwhile)
     // (its first picture: all of it is sent to the card and drawn at once, not a little in each frame as the city is (uploads.js,
     // patient.js), or machines went on turning up after the lights came on. It is dark: nobody sees it stop for a moment)
     const U = app.sending, S = app.shaders; W.stop(); v.pos.copy(W.pos); try { R.street(); U.on = S.on = false; R.light(app.renderer); } catch (e) { W.start(W.pos.clone(), A.yaw); throw e; } finally { U.on = S.on = true; } // (should it fail, you are still out on the pavement)
-    this.active = true; R.scene.add(ch.root); ch.root.visible = false; // (the city lets go of you, and of the last thing you were asked)
+    this.dark = false; this.active = true; R.scene.add(ch.root); ch.root.visible = false; // (the city lets go of you, and of the last thing you were asked)
     this.ch = ch; if (ch?.spring) ch.spring.breeze = null; /* (no wind in here; the street gives it back: earthWalk.js) */ this.A = A; this.lit.walk.ch = ch; this.lit.nightLights.list = R.lights;
     const P = (this.ctrl = new Parkour(ch)); P.spawn(_q.set(0, 0.02, -3), Math.PI); this.lit.walk.ctrl = P; this.lit.walk.pos = P.pos;
     this.camYaw = 0; this.camPitch = 0.12; this.camDist = 3; this.snap = true; this.push = 0; this.cab = null; this.state = 'walk'; this.tell();
-    await Promise.race([ch.warm(app.renderer, R.scene, v.camera, target), wait(4000)]); if (this.active) ch.root.visible = true; await wait(60);
+    ch.root.visible = true; await wait(60);
   }
   // out again, onto the pavement in front
   leave() {
-    if (!this.active || this.going) return; this.going = true; audio.play('call'); arcadePlay.shade(true);
-    wait(230).then(async () => { if (this.active) this.out(); await wait(120); }).finally(() => { this.going = false; arcadePlay.shade(false); });
+    if (!this.active || this.going) return; this.going = true; audio.play('call'); arcadePlay.shade(true); const free = busy.start('Street');
+    wait(230).then(async () => { if (this.active) this.out(); await wait(120); }).finally(() => { this.going = false; arcadePlay.shade(false); free(); });
   }
   out() {
     const v = this.view, z = v.osm?.plateau?.zones?.find((q) => q.Z.id === 'shibuya' && q.group), A = this.A; this.stop(); if (!z) return;

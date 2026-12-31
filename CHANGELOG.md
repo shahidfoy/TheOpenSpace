@@ -12,6 +12,35 @@ All notable changes to this project are documented here. The format follows
 - Shibuya's JR station has its real insides, after JR East's own floor plan: the Hachiko and South gates on the first floor, the Central and New South gates on the third, both island platforms at their real length, and the stairs, escalators and lifts between them. The Hachiko, Miyamasuzaka, West and East exits lead out to the street, and the third-floor passage leads to the Ginza Line's platform. The parts under construction are shut off, as they are now. The escalators stand still, and the East Exit comes out just north of Scramble Square instead of through it.
 - A station lift takes you to its next floor. Where there is only the one, it still takes you up to the street.
 
+## [0.74.2] - 2026-12-31
+
+### Fixed
+
+- The scabbard is there at once when you switch to a teammate, in the street and in an arcade. It could take up to four seconds to turn up.
+
+## [0.74.1] - 2026-12-31
+
+### Fixed
+
+- You are there when the lights come on in an arcade. On a first visit you turned up in the room up to five seconds after them.
+
+## [0.74.0] - 2026-12-31
+
+### Added
+
+- A small ring turns in the bottom right corner during short waits: going in and out of an arcade, and the first time you open the character creator, the missions, your friends or switch to a teammate who is still on the way. Nothing shows when the wait is under a quarter of a second.
+
+### Changed
+
+- Arcades get ready from further off and a little at a time: the street stops for much less as you come near one, and the room is complete when the lights come on.
+- The game no longer lowers its resolution while a city is loading, so you land with a sharp picture.
+
+## [0.73.1] - 2026-12-31
+
+### Fixed
+
+- Nothing invisible stops you in the middle of a subway passage where two of them meet, as on the way out to Shibuya's A5a.
+
 ## [0.73.0] - 2026-12-31
 
 ### Changed
@@ -2065,7 +2094,11 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.2...HEAD
+[0.74.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.1...v0.74.2
+[0.74.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.0...v0.74.1
+[0.74.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.1...v0.74.0
+[0.73.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.3...v0.71.0

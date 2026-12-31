@@ -199,6 +199,9 @@ async function boot() {
   }
   function adapt(dt) {
     const q = app.set;
+    // (behind a loading picture a city is being built: how fast that goes says nothing about the pixels. Judged by it, the picture was made
+    // coarser there and sharp again after you landed, and each change held the page up for a third of a second)
+    if (dropLoader.active) { perf.acc = perf.frames = perf.busy = 0; budget.trial = budget.raised = null; perf.cool = performance.now() + 1500; return; }
     perf.acc += dt; perf.frames++;
     if (perf.acc < 2 || document.hidden || photo.active) return;
     const fps = perf.frames / perf.acc, busy = perf.busy / perf.frames;
@@ -507,14 +510,15 @@ async function boot() {
       // photo mode: the world holds still (a tiny step keeps the sky, lights and streaming alive), the photo camera on top
       view.update(1e-5, IDLE_INPUT);
       photo.camera(view);
-    } else view.update(dt, app.input);
+    } else if (app.mode === 'earth' && view.arcade.dark) { app.input.sample(0); view.update(dt, IDLE_INPUT); } // (on your way in at an arcade's door: a key still held would walk you away from it)
+    else view.update(dt, app.input);
 
     app.missions.frame(dt); app.together.frame(dt);
     dropLoader.update(dt, app);
     const cov = dropLoader.covers;
     if (cov && !covered && app.auto) { if (tuner.load()) { changed = true; remember(); } if (changed) { pick(); setAll(); } }
     covered = cov;
-    const q = app.set, unseen = (title.active && title.hold) || (dropLoader.covers && (skip = (skip + 1) % 4) !== 0); // (the start menu's still covers everything; and under a loading picture one frame in four is enough to send things to the GPU)
+    const q = app.set, unseen = (title.active && title.hold) || (app.mode === 'earth' && app.earthView.arcade.dark) || (dropLoader.covers && (skip = (skip + 1) % 4) !== 0); // (the start menu's still covers everything; so does the dark at an arcade's door, and the graphics chip has the room to get ready; and under a loading picture one frame in four is enough to send things to the GPU)
     // the photo is drawn at 2x (at least) whatever the adaptive resolution is doing: the world is frozen, one slow frame is fine
     const shotPr = photo.active && photo.shoot ? pr : 0;
     if (shotPr) { pr = Math.min(3, Math.max(2, devicePixelRatio), 4096 / innerWidth); applySize(); }

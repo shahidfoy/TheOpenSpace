@@ -1,0 +1,11 @@
+/* The small ring for a short wait (busy.js). It comes after a quarter of a second, and only opacity and transform move: the
+   compositor does those by itself, also while the page is hard at work. */
+.busy-spin { position: fixed; z-index: 95; right: calc(env(safe-area-inset-right, 0px) + 22px); bottom: calc(var(--bot) + 22px); display: flex; flex-direction: row-reverse; align-items: center; gap: 11px; padding: 9px 11px 9px 16px; pointer-events: none;
+  color: var(--paper); background: rgba(18, 16, 22, 0.82); font: 700 15px/1 var(--display); opacity: 0; transition: opacity 0.2s; will-change: opacity; }
+.busy-spin.on { opacity: 1; animation: busy-in 0.18s 0.25s both; }
+.busy-spin i { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 3.5px solid rgba(244, 239, 226, 0.24); border-top-color: var(--orange); will-change: transform; animation: busy-turn 0.8s linear infinite; }
+.busy-spin span { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes busy-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes busy-turn { to { transform: rotate(360deg); } }
+/* (little movement asked for: slowly) */
+@media (prefers-reduced-motion: reduce) { .busy-spin i { animation-duration: 2.4s; } }

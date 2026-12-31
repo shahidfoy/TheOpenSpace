@@ -17,9 +17,12 @@ const _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternio
 export class Parts {
   constructor() { this.pos = []; this.nor = []; this.hue = []; this.pbr = []; this.tint = []; this.at = new THREE.Matrix4(); }
   add(geo, color, [x, y, z] = [0, 0, 0], { r = [0, 0, 0], s = 1, rough = 0.32, metal = 0, glow = 0, tint = 0 } = {}) {
-    const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, N = g.attributes.normal, k = Array.isArray(s) ? s : [s, s, s];
+    const ix = geo.index?.array, P = geo.attributes.position.array, N = geo.attributes.normal.array, count = ix ? ix.length : geo.attributes.position.count, k = Array.isArray(s) ? s : [s, s, s];
     _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(...r)), _s.set(...k)).premultiply(this.at); _n.getNormalMatrix(_m); const flip = _m.determinant() < 0; _c.set(color);
-    for (let i = 0; i < P.count; i++) { const j = flip ? i - (i % 3) + (2 - (i % 3)) : i; _v.fromBufferAttribute(P, j).applyMatrix4(_m); this.pos.push(_v.x, _v.y, _v.z); _v.fromBufferAttribute(N, j).applyMatrix3(_n).normalize(); this.nor.push(_v.x, _v.y, _v.z); this.hue.push(_c.r, _c.g, _c.b); this.pbr.push(rough, metal, glow); this.tint.push(tint); }
+    const a = _m.elements, b = _n.elements; // (plain numbers, as in toon.js)
+    for (let i = 0; i < count; i++) { const j = flip ? i - (i % 3) + (2 - (i % 3)) : i, o = (ix ? ix[j] : j) * 3, X = P[o], Y = P[o + 1], Z = P[o + 2], U = N[o], V = N[o + 1], W = N[o + 2];
+      this.pos.push(a[0] * X + a[4] * Y + a[8] * Z + a[12], a[1] * X + a[5] * Y + a[9] * Z + a[13], a[2] * X + a[6] * Y + a[10] * Z + a[14]);
+      const nx = b[0] * U + b[3] * V + b[6] * W, ny = b[1] * U + b[4] * V + b[7] * W, nz = b[2] * U + b[5] * V + b[8] * W, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; this.nor.push(nx / l, ny / l, nz / l); this.hue.push(_c.r, _c.g, _c.b); this.pbr.push(rough, metal, glow); this.tint.push(tint); }
     return this;
   }
   pair(geo, color, [x, y, z], o = {}) { const r = o.r || [0, 0, 0]; return this.add(geo, color, [x, y, z], o).add(geo, color, [-x, y, z], { ...o, r: [r[0], -r[1], -r[2]] }); }

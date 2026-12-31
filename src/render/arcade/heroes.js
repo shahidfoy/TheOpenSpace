@@ -4,12 +4,13 @@
 //   alchemy   a cauldron with a brew in it, the screen in a golden arch, a world in a flask and four elements going round it
 //   hero(game, { screens, uv, art, i, rich }) -> { group, tick(t, dt) }: its front to +z, about 1.3 m wide and 3 m tall
 import * as THREE from 'three';
+import { WHITE } from './attract.js';
 import { Model, ball, box, cyl, ring, turned, tube, cut, detail, outline, soft, glassy, plate, frame, picture, toon } from './toon.js';
 
 const PI = Math.PI, TAU = PI * 2;
 export const HALF = { a: 0.64, b: 0.56 }; // m: what it takes up of the floor, from its middle
 const flat = (map, o = {}) => new THREE.MeshBasicMaterial({ map, ...o });
-const clear = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
+const clear = (color, opacity) => new THREE.MeshBasicMaterial({ map: WHITE, color, transparent: true, opacity, depthWrite: false });
 const glass = (r, h, color = '#8fe9ff', o = 0.12) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 24, 1, true), glassy(color, o, 0.5));
 // a stick and buttons, on a panel at [y, z] that leans by a
 function panel(M, y, z, a, stick, colors, wide = 0.26) {
@@ -107,7 +108,7 @@ const BUILD = {
     const world = E.mesh({ line: 0.004 }); world.position.set(0, 2.73, -0.1); add(world);
     // the elements round it
     const orb = [new Model().add(turned([[0, -0.07], [0.055, -0.045], [0.06, 0], [0.03, 0.06], [0, 0.12]], 18), '#ff5a1f', [0, 0, 0], { glow: 0.7 }).add(turned([[0, -0.05], [0.034, -0.03], [0.034, 0.005], [0, 0.065]], 14), '#ffe04a', [0, 0, 0.032], { glow: 1 }), new Model().add(turned([[0, -0.07], [0.05, -0.05], [0.062, -0.01], [0.035, 0.05], [0, 0.11]], 18), '#2fa8ff', [0, 0, 0], { glow: 0.45, shine: 1.5 }).add(ball(0.013, 8), '#ffffff', [-0.022, 0.0, 0.054], { glow: 1 }), new Model().add(ball(0.068, 14), '#8a5a33', [0, 0, 0]).add(ball(0.062, 14), '#62d04e', [0, 0.022, 0], { s: [1.08, 0.75, 1.08] }).add(cyl(0, 0.028, 0.07, 8), '#2f8f3c', [0.01, 0.095, 0.0]), new Model().add(ball(0.048, 14), '#ffffff', [0, 0, 0], { glow: 0.4 }).add(ball(0.036, 12), '#e4f1ff', [0.05, -0.008, 0], { glow: 0.4 }).add(ball(0.036, 12), '#e4f1ff', [-0.05, -0.008, 0], { glow: 0.4 })].map((m) => { const o = m.mesh({ line: 0.004 }); add(o); return o; });
-    const path = new THREE.Mesh(ring(0.46, 0.0055, 70, 6), new THREE.MeshBasicMaterial({ color: 0xffd98a })); path.position.set(0, 2.72, -0.1); path.rotation.set(PI / 2 - 0.3, 0, 0); add(path);
+    const path = new THREE.Mesh(ring(0.46, 0.0055, 70, 6), new THREE.MeshBasicMaterial({ map: WHITE, color: 0xffd98a })); path.position.set(0, 2.72, -0.1); path.rotation.set(PI / 2 - 0.3, 0, 0); add(path);
     const N = rich ? 22 : 12, bub = new THREE.InstancedMesh(new THREE.SphereGeometry(0.03, 12, 8), toon(), N), m = new THREE.Matrix4(); { const g = bub.geometry, c = g.attributes.position.count, col = new Float32Array(c * 3), gl = new Float32Array(c * 2); for (let i = 0; i < c; i++) { col.set([1, 0.16, 0.6], i * 3); gl.set([0.75, 1.5], i * 2); } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('glow', new THREE.BufferAttribute(gl, 2)); } bub.frustumCulled = false; add(bub);
     return (t) => {
       world.rotation.set(0.35, t * 0.7, 0); world.position.y = 2.73 + Math.sin(t * 1.4) * 0.014; const c = Math.cos(0.3), s = Math.sin(0.3); orb.forEach((o, i) => { const a = t * 0.75 + i * PI / 2, x = Math.cos(a) * 0.46, z = Math.sin(a) * 0.46; o.position.set(x, 2.72 - z * s, -0.1 + z * c); o.rotation.y = Math.sin(t + i) * 0.4; o.rotation.z = Math.sin(t * 2.2 + i) * 0.12; });
