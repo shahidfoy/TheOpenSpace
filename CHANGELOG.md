@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.70.1] - 2026-12-31
+
 ### Changed
 
 - The character creator shows your choices sooner: clothes are made about a third faster, a jacket about twice as fast, and a change of colour in little more than half the time. It downloads its files together, and each of them once. Characters look exactly as they did.
@@ -2016,7 +2018,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.1...HEAD
+[0.70.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.2...v0.70.0
 [0.69.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.1...v0.69.2
 [0.69.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.0...v0.69.1
