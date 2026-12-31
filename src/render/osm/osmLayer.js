@@ -32,6 +32,7 @@ import { Railways } from './railways.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { railAt } from '../../data/shibuyaRail.js';
+import { JrPlan } from './jr/plan.js';
 
 // the season on the ground, from today's date where you are: fallen leaves through autumn (a few all year),
 // cherry blossom petals for the fortnight they fall in Japan and Korea. Dev: ?season=autumn|blossom|none
@@ -985,10 +986,11 @@ export class OsmLayer {
   bankCols(t) {
     const m = t.mesh, c = Math.cos(m.rotation.y), sn = Math.sin(m.rotation.y), ox = m.position.x, oz = m.position.z, oy = m.position.y, out = [], S = t.S, Z = this.plateau;
     const to = (x, z) => [x * c + z * sn + ox, -x * sn + z * c + oz], past = (x, z) => x < 0 || z < 0 || x > S || z > S, gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S), W = []; // (past the tile's edge it is the next tile's)
+    const F = this.zoneFrame(t, S); // (Shibuya's JR station stands under its tracks: no bank there)
     for (const L of t.data.rd?.lines || []) {
       if (!L.bank || L.dead || L.shut) continue;
       const rail = L.cls === 'rail' || L.cls === 'transit'; // (a surveyed square's streets are the survey's own, its railways the map's)
-      W.push(...bankWalls(L, gnd, (x, z) => past(x, z) || (!rail && Z.insideSurvey(...to(x, z)))));
+      W.push(...bankWalls(L, gnd, (x, z) => past(x, z) || (!rail && Z.insideSurvey(...to(x, z))) || (rail && F && JrPlan.onDeck(F.x(x), F.s(z), 3))));
     }
     if (!W.length) return out;
     const ways = t.data.rd.lines.filter((L) => L.cls !== 'rail' && L.cls !== 'transit' && !L.dead && !L.shut).map((L) => ({ pts: L.pts, rise: L.riseY, hw: L.hw }));

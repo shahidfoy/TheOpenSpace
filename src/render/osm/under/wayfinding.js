@@ -84,20 +84,23 @@ export function sayAt(plan, ways, x, z, fx, fz) {
   const lines = new Map(), exits = [];
   for (const w of ways) {
     const q = plan.next(w.D, x, z); if (!q) continue; const a = arrowFor(fx, fz, q.dx, q.dz); if (a == null) continue;
-    if (w.line) { const e = lines.get(w.key); if (!e || q.d < e.d) lines.set(w.key, { d: q.d, arrow: a, line: w.line }); } else exits.push({ d: q.d, arrow: a, no: w.exit });
+    if (w.line) { const e = lines.get(w.key); if (!e || q.d < e.d) lines.set(w.key, { d: q.d, arrow: a, line: w.line }); } else exits.push({ d: q.d, arrow: a, nos: [w.exit].flat() });
   }
   // (one line's two platforms, the same way: said once, with where both go)
   const all = []; for (const q of [...lines.values()].sort((a, b) => a.d - b.d)) { const e = all.find((o) => o.arrow === q.arrow && o.line.en === q.line.en && o.line.colour === q.line.colour); if (e) e.line = { ...e.line, to: [...new Set([...(e.line.to || []), ...(q.line.to || [])])].slice(0, 2) }; else all.push(q); }
   const L = all.slice(0, 2); exits.sort((a, b) => a.d - b.d);
   const out = L.map(({ arrow: a, line }) => ({ arrow: a, line }));
-  if (exits.length) out.push({ arrow: exits[0].arrow, exits: [...new Set(exits.filter((e) => e.arrow === exits[0].arrow).map((e) => String(e.no || '')))].slice(0, 4).sort() });
+  if (exits.length) out.push({ arrow: exits[0].arrow, exits: [...new Set(exits.filter((e) => e.arrow === exits[0].arrow).flatMap((e) => e.nos.map((no) => String(no || ''))))].slice(0, 4).sort() });
   return out.sort((a, b) => a.arrow - b.arrow); // (what lies to the left stands on the left)
 }
 
 // U: the station's builder (concourse.js); strips: its passages. Hangs the signs, and gives U.exitsOf(X): the exits near stair X
 export function* hangSigns(U, strips, order) {
   const plan = new WayPlan(U.field), ways = [], end = (X) => [X.m[0] + X.u[0] * (X.run + 1.6), X.m[1] + X.u[1] * (X.run + 1.6)];
-  for (const X of U.wells) { const [x, z] = end(X), D = plan.from(x, z); if (D.size > 4) ways.push(X.plat ? { X, D, line: X.line, key: `${X.line?.en}|${X.line?.colour}|${X.line?.to}` } : { X, D, exit: X.no }); yield; }
+  for (const X of U.wells) { const [x, z] = end(X), D = plan.from(x, z); if (D.size > 4) for (const line of X.plat ? [X.line].flat() : [0]) ways.push(X.plat ? { X, D, line, key: `${line?.en}|${line?.colour}|${line?.to}` } : { X, D, exit: X.no }); yield; }
+  // (from a lower storey: up the stairs to the ways out of the one above)
+  for (const { X, of } of U.ups || []) { const D = plan.from(X.m[0] - X.u[0] * 1.6, X.m[1] - X.u[1] * 1.6), exit = of.exitsOf?.(X) || []; if (D.size > 4 && exit.length) ways.push({ X, D, exit, up: true }); yield; }
+  for (const { x, z, exit } of U.beyond || []) { const D = plan.from(x, z); if (D.size > 4) ways.push({ X: { plat: false }, D, exit, up: true }); yield; } // (ways out past the tile's edge)
   const put = (x, y, z, fx, fz, w, items) => { // (seen by whoever walks along f)
     if (!items.length) return; if (w < 3.6 && items.length > 2) items = items.filter((q, i) => i !== items.map((e) => !!e.line).lastIndexOf(true)); const h = 0.52, m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial());
     m.visible = false; m.userData.face = () => signFace(items, U.style, w / h, U.jp); // (painted once you are near: railways.js, faced)
@@ -111,13 +114,15 @@ export function* hangSigns(U, strips, order) {
         for (const o of [0, 3, -3, 6, -6]) { const at = run + o, x = ax + vx * at, z = az + vz * at; if (at < 0 || at > l || x < 3 || z < 3 || x > U.S - 3 || z > U.S - 3 || near.some(([a, b]) => Math.hypot(a - x, b - z) < EVERY * 0.6)) continue;
           let w = 0; for (const k of [5, 4.2, 3.4, 2.8]) if ([-1, -0.5, 0, 0.5, 1].every((e) => U.field.d(x - vz * e * (k / 2 + 0.3), z + vx * e * (k / 2 + 0.3)) < -0.05)) { w = k; break; } if (!w) continue;
           const A = sayAt(plan, ways, x, z, vx, vz), B = sayAt(plan, ways, x, z, -vx, -vz); if (!A.length && !B.length) continue;
+          // (nothing on from here that way: the station's name, not a blank)
+          const H = U.near(x, z) || U.lower.map((L) => L.near(x, z)).find(Boolean), who = H?.name ? [{ arrow: null, line: { colour: '#7a828c', name: H.name, en: H.en } }] : []; if (!A.length) A.push(...who); if (!B.length) B.push(...who);
           const y = U.field.y(x, z) + 2.62; put(x, y, z, vx, vz, w, A); put(x, y, z, -vx, -vz, w, B); U.hanger(x, y, z, [-vz, vx], w, U.field.y(x, z) + CEIL); near.push([x, z]); break; }
       }
       run -= l; yield;
     }
   }
   // the platforms: to the stairs, and what is up them
-  U.exitsOf = (X) => { const [x, z] = end(X), k = plan.cell(x, z), L = []; for (const w of ways) if (!w.line && !w.X.plat && w.D.has(k)) L.push([w.D.get(k), String(w.exit || '')]); return [...new Set(L.sort((a, b) => a[0] - b[0]).map((e) => e[1]))].slice(0, 4); };
+  U.exitsOf = (X) => { const [x, z] = end(X), k = plan.cell(x, z), L = []; for (const w of ways) if (!w.line && (w.up || !w.X.plat) && w.D.has(k)) for (const no of [w.exit].flat()) L.push([w.D.get(k), String(no || '')]); return [...new Set(L.sort((a, b) => a[0] - b[0]).map((e) => e[1]))].slice(0, 4); };
   for (const Q of U.platSigns || []) {
     const say = (sg) => { let b = null; for (const X of Q.mine) { const d = (X.s0 - Q.s) * sg; if (d > 1 && (!b || d < b.d)) b = { d, X }; } return b ? [{ arrow: 0, exits: U.exitsOf(b.X) }] : Q.line ? [{ arrow: null, line: Q.line }] : null; }; // (no stair that way: whose platform this is)
     const A = say(1), B = say(-1), t = Q.t; if (A?.length) put(Q.x, Q.y, Q.z, t[0], t[1], Q.w, A); if (B?.length) put(Q.x, Q.y, Q.z, -t[0], -t[1], Q.w, B); if (A?.length || B?.length) U.hanger(Q.x, Q.y, Q.z, [-t[1], t[0]], Q.w, Q.top); yield;

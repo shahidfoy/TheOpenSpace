@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { onJr, jrLevel } from '../data/shibuyaRail.js';
+import { inside } from './osm/jr/shapes.js';
 import { DIR, WIND_DIR, gustAt } from './wind.js';
 
 // THE LIVING AIR: the small things that move in a street when nobody does anything. Down in the streets only, near you:
@@ -396,7 +397,7 @@ export class AmbientFx {
       if (Z.state !== 'ready' || Z.off == null || !(Z.express || Z.station)) continue;
       const lx = x - Z.group.position.x, lz = z - Z.group.position.z, ly = y - Z.off;
       if (Z.express && (Z.express.deckAt(lx, lz) ?? -1e9) > ly + 2.4) return true;
-      if (Z.station && jrLevel(lz) > ly + 2.4 && (onJr(lx, lz) || (lx > 46.4 && lx < 67 && lz > 46.8 && lz < 59.8))) return true;
+      if (Z.station && ((jrLevel(lz) > ly + 2.4 && onJr(lx, lz)) || Z.station.plan.halls.some((h) => h.top > ly + 1.5 && (h.flat ?? 14) < ly + 1.5 && inside(lx, lz, h.ring)))) return true;
     }
     return false;
   }

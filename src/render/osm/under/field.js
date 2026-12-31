@@ -11,8 +11,10 @@ const KEEP = 0.3, ROUND = Array.from({ length: 12 }, (_, i) => [Math.cos((i * Ma
 export const CEIL = 3.2; // the concourse's height (m)
 
 export class Field {
-  // gnd(x, z): the street's height over a tile point; drop(x, z): how much lower than a storey under it the floor lies there (roads.js)
-  constructor(S, gnd, drop = null) {
+  // gnd(x, z): the street's height over a tile point; drop(x, z): how much lower than a storey under it the floor lies there (roads.js);
+  // level: the height of a floor that lies level, whatever the street over it does (a real station's lower storeys: under/shibuya.js)
+  constructor(S, gnd, drop = null, level = null) {
+    this.level = level;
     this.S = S; this.n = Math.round(S / B); this.b = S / this.n; this.h = this.b / B; // (b: a block's side; h: a cell's, 1 m or a hair off it, so that tiles meet)
     this.gnd = gnd; this.drop = drop; this.blocks = new Map(); this.lat = new Map(); this.wells = [];
   }
@@ -36,6 +38,14 @@ export class Field {
           if (d < D[u * W + v]) D[u * W + v] = d;
         }
       }
+    }
+  }
+  // a room by its outline: [[x, z], …]
+  fill(R) {
+    const { b, h } = this, r = 2, xs = R.map((p) => p[0]), zs = R.map((p) => p[1]);
+    for (let i = Math.floor((Math.min(...xs) - r) / b); i <= Math.floor((Math.max(...xs) + r) / b); i++) for (let j = Math.floor((Math.min(...zs) - r) / b); j <= Math.floor((Math.max(...zs) + r) / b); j++) {
+      const D = this.block(i, j, true); if (!D) continue;
+      for (let u = 0; u < W; u++) for (let v = 0; v < W; v++) { const d = fromRing(R, i * b + u * h, j * b + v * h); if (d < D[u * W + v]) D[u * W + v] = d; }
     }
   }
   // a stairwell X { m: its first step, u: which way it runs, run, hw, c0: from where along it, walls and all, it stands in
@@ -73,6 +83,7 @@ export class Field {
   }
   // the floor's height: a storey under the street, evened out, never less than that under a dip in it
   corner(i, j) {
+    if (this.level != null) return this.level;
     const k = (i + 8) * 4096 + j + 8; let y = this.lat.get(k); if (y !== undefined) return y;
     let sum = 0, lo = Infinity; const x = i * this.b, z = j * this.b;
     for (const [a, c] of [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12], [20, 20], [-20, 20], [20, -20], [-20, -20]]) { const g = this.gnd(x + a, z + c); sum += g; if (g < lo) lo = g; }
@@ -151,6 +162,26 @@ export class Field {
     }
   }
 }
+// how far (x, z) is from the outline R (< 0: inside)
+export function fromRing(R, x, z) {
+  let d = Infinity, odd = false;
+  for (let i = 0, j = R.length - 1; i < R.length; j = i++) {
+    const [ax, az] = R[j], ex = R[i][0] - ax, ez = R[i][1] - az, f = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))); d = Math.min(d, Math.hypot(ax + ex * f - x, az + ez * f - z));
+    if (az > z !== az + ez > z && x < (ex * (z - az)) / ez + ax) odd = !odd;
+  }
+  return odd ? -d : d;
+}
+// the convex piece Q less the oblong hole { m, u, s0, s1, w } (from s0 to s1 along u, w to either side): what is left of it, in convex pieces
+export function less(Q, { m: [mx, mz], u: [ux, uz], s0, s1, w }) {
+  const out = [], S = ([x, z]) => (x - mx) * ux + (z - mz) * uz, A = ([x, z]) => (z - mz) * ux - (x - mx) * uz;
+  let P = Q;
+  for (const far of [(p) => s0 - S(p), (p) => S(p) - s1, (p) => -w - A(p), (p) => A(p) - w]) { // (> 0: past that side of it)
+    const off = [], on = [];
+    P.forEach((p, i) => { const q = P[(i + 1) % P.length], a = far(p), b = far(q); (a > 0 ? off : on).push(p); if (a > 0 !== b > 0) { const f = a / (a - b), c = [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; off.push(c); on.push(c); } });
+    if (off.length > 2) out.push(off); P = on; if (P.length < 3) break;
+  }
+  return out;
+}
 // Where tile A's floor runs up to its edge and the next tile B has none to go on with (each plans its own passages: a hall
 // close by the edge reaches over it, or B left out a dead end): [[from, to]] in metres along A's edge. east: B lies east or
 // west of A, else north or south; far: at A's end of that axis (B east or south), else at its start. B null: nothing under the street there
@@ -184,6 +215,7 @@ function straight(P, tol) {
 // the rows north and south of one are a little narrower or wider. The street hides it; in a station there was a slit
 // through floor, wall and ceiling. So every point on an edge goes half way to where the next tile has it, as that one's does.
 // S: the tile's side; north, south: its neighbours'; turn: how far the next one east is turned against it (radians)
+export const TILE_EDGE = 0.12; // m: how far a platform's hall runs on over the edge (shibuyaLay.js)
 const LAP = 0.003; // m: and a hair over it
 export function meeting(S, north, south, turn) {
   const e = (S * turn) / 4, at = 1e-3;

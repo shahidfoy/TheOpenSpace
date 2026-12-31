@@ -107,7 +107,7 @@ export class Kit {
   constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.b = []; this.d = []; this.i = []; this.box = [0, 0, 0, 3.2]; this.dir = [0, 0]; }
   // where the next pieces stand: in a hall (from o0 to o1 across, its direction) or in the concourse
   room(box, dir = [0, 0]) { this.box = box; this.dir = dir; return this; }
-  // a convex polygon facing out: pts [[x, y, z, u, v, h, o]]
+  // a convex polygon facing out: pts [[x, y, z, u, v, h, o, o0, o1]] (the last three where they are not the room's)
   poly(kind, pts, out, col = WHITE) {
     if (this.way && pts.length === 4 && Math.abs(out[1]) < 0.5 && this.open(kind, pts, out, col)) return;
     const [a, b] = pts; let nx = 0, ny = 0, nz = 0, l = 0;
@@ -115,7 +115,7 @@ export class Kit {
     if (l < 1e-7) return;
     const flip = nx * out[0] + ny * out[1] + nz * out[2] < 0 ? -1 : 1, s = this.p.length / 3; nx *= flip / l; ny *= flip / l; nz *= flip / l;
     const [o, o0, o1, top] = this.box;
-    for (const q of pts) { this.p.push(q[0], q[1], q[2]); this.n.push(nx, ny, nz); this.c.push(...col); this.s.push(kind, q[3] || 0, q[4] || 0, q[5] || 0); this.b.push(q[6] ?? o, o0, o1, top); this.d.push(...this.dir); }
+    for (const q of pts) { this.p.push(q[0], q[1], q[2]); this.n.push(nx, ny, nz); this.c.push(...col); this.s.push(kind, q[3] || 0, q[4] || 0, q[5] || 0); this.b.push(q[6] ?? o, q[7] ?? o0, q[8] ?? o1, top); this.d.push(...this.dir); }
     for (let k = 1; k + 1 < pts.length; k++) if (flip > 0) this.i.push(s, s + k, s + k + 1); else this.i.push(s, s + k + 1, s + k);
   }
   // A WALL ACROSS A TRACK (another line's, that comes through a station): the same less a train's way through it, in

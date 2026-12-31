@@ -10,6 +10,7 @@ import { arcadeFronts, arcadeSolids, clearFronts } from '../arcade/front.js';
 import { inFront, CLEAR } from '../../data/shops.js';
 import { shells } from './under/realExits.js';
 import { ShibuyaStation } from './shibuyaStation.js';
+import { clearMesh, dropIn, openCells, overDeck, roomsAt } from './jr/clear.js';
 import { GinzaStation } from './ginzaStation.js';
 import * as STREET_GREEN from '../../data/shibuyaGreen.js';
 import { onJr, inGinzaCut } from '../../data/shibuyaRail.js';
@@ -413,8 +414,9 @@ export class Plateau {
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
-      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U), arcadeFronts((x, s) => this.field(z, x, s), this.mats)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
+      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); openCells(z.open, z.station.plan.clear()); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U), arcadeFronts((x, s) => this.field(z, x, s), this.mats)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
       const bored = await fetch(base + 'tunnels.json').then((r) => (r.ok ? r.json() : null)).catch(() => null); // (the streets' ways through buildings: bore.mjs)
+      if (bored && z.station) bored.walls = overDeck(bored.walls, bored.regions);
       if (bored) { z.passages = new Passages(bored, this.mats, this.view.app?.quality); z.group.add(z.passages.group); for (const w of z.passages.walls) this.putWall(z, w); }
       gpuOnlyAll(z.group); // (before any of it is drawn: let go as it reaches the GPU)
       this.layer.group.add(z.group);
@@ -699,6 +701,10 @@ export class Plateau {
       for (const M of meshes) if (M.kind === 'bldg') for (let k = 0; k < M.pos.length; k += 3) set(M.pos, k);
       for (const p of pieces || []) for (let k = 0; k < (p.ring || []).length; k += 2) { const r = E.rim(p.ring[k], p.ring[k + 1]); if (r) { p.ring[k] = r[0]; p.ring[k + 1] = r[1]; } }
     }
+    if (z.station) { // (the JR station's halls, cut out of the buildings they lie in)
+      const all = z.station.plan.clear(), rooms = all.filter((r) => r.ring.some(([x, s]) => x > head.x0 - 60 && x < head.x0 + head.size + 60 && s > head.z0 - 60 && s < head.z0 + head.size + 60));
+      if (rooms.length) for (const M of meshes) { if (M.kind === 'bldg' || M.kind === 'struct') clearMesh(M, rooms); else if (M.kind === 'prop' || M.kind === 'mark') dropIn(M, rooms); await breath(); }
+    }
     for (const M of meshes) {
       await breath();
       const gnd = M.kind === 'bldg' ? this.footing(z, M, head, pieces) : null;
@@ -779,7 +785,7 @@ export class Plateau {
     if (ivy) C.ivy = cellMeshes(ivy.geometry, ivy.material, 3, 6).map((m) => { m.name = ivy.name; m.receiveShadow = true; gpuOnly(m.geometry); z.group.add(m); return m; });
     await breath();
     const q = this.view.app?.quality;
-    C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' || q === 'low' ? 0.4 : q === 'medium' ? 0.7 : 1);
+    C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' || q === 'low' ? 0.4 : q === 'medium' ? 0.7 : 1, z.station ? roomsAt(z.station.plan.clear()) : null);
     if (C.roof) { z.roofs ||= new KitTiers(z.group, { far: ROOF_NEAR + 80 }); for (const m of C.roof.children.slice()) z.roofs.take(m); C.roof = null; } // (all the zone's together, those in the picture: kitTiers.js)
     if (data.trees?.length) this.trees(z, data.trees);
     return C;
