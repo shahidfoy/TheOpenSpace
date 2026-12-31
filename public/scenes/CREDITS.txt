@@ -1,4 +1,4 @@
-Start menu and loading pictures (*.webp, me/*.webp)
+Start menu, loading and navigation pictures (*.webp, me/*.webp, nav/*.webp)
 
 All of them were taken inside The Open Space, with the game's own models, for this project.
 

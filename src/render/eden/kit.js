@@ -158,9 +158,9 @@ export function shell(A, view, r, { open = {}, glass = {}, roof = 'solid', floor
   for (const k of ['n', 's', 'w', 'e']) {
     const sd = sides[k], L = (holes[k] = []);
     for (const [a, b, h = 5] of open[k] || []) L.push({ a, b, y0: 0, y1: h, door: true });
-    for (const [a0, b0, y0, y1] of glass[k] || []) {
+    for (const [a0, b0, y0, y1, clear] of glass[k] || []) {
       const a = Math.max(a0, sd.lo + rc + 0.3), b = Math.min(b0, sd.hi - rc - 0.3);
-      if (b - a > 1) L.push({ a, b, y0, y1: Math.min(y1, wallTop - 0.12) });
+      if (b - a > 1) L.push({ a, b, y0, y1: Math.min(y1, wallTop - 0.12), clear });
     }
     L.sort((p, q) => p.a - q.a);
     let cur = sd.lo - t, wcur = sd.lo;
@@ -173,7 +173,9 @@ export function shell(A, view, r, { open = {}, glass = {}, roof = 'solid', floor
         // the window: space beyond, a rounded frame, slim mullions
         const c = (o.a + o.b) / 2, my = (o.y0 + o.y1) / 2, w = o.b - o.a, h = o.y1 - o.y0, nrm = new THREE.Vector3(...sd.n);
         const out = -0.06;
-        if (sd.along === 'x') view.pane(A, c, my, sd.at + sd.n[2] * out, w + 0.6, h + 0.6, nrm);
+        // (clear: a real window, onto the Garden's dome next door)
+        if (o.clear) put(S, new THREE.PlaneGeometry(w + 0.6, h + 0.6), K.glass, sd.along === 'x' ? c : sd.at + sd.n[0] * out, my, sd.along === 'x' ? sd.at + sd.n[2] * out : c, { ry: Math.atan2(sd.n[0], sd.n[2]), shadow: false });
+        else if (sd.along === 'x') view.pane(A, c, my, sd.at + sd.n[2] * out, w + 0.6, h + 0.6, nrm);
         else view.pane(A, sd.at + sd.n[0] * out, my, c, w + 0.6, h + 0.6, nrm);
         const fr = put(S, ring(w, h, 0.28, 0.4, Math.min(1.2, h * 0.2)), K.trim, sd.along === 'x' ? c : sd.at, my, sd.along === 'x' ? sd.at : c, { ry: sd.along === 'x' ? 0 : Math.PI / 2, shadow: false });
         fr.userData.mergeable = true;
@@ -217,6 +219,7 @@ export function shell(A, view, r, { open = {}, glass = {}, roof = 'solid', floor
       for (let x = sky.x0 + 4; x < sky.x1 - 1; x += 4) { const m = put(S, softBox(0.2, 0.22, sky.z1 - sky.z0 + 0.2), K.trim, x, H + 0.05, (sky.z0 + sky.z1) / 2, { shadow: false }); m.userData.mergeable = true; }
     }
   }
+  (A.shells ||= {})[r.id] = { R, rc, wallTop };
   return { R, rc, wallTop };
 }
 
@@ -231,11 +234,11 @@ export function hall(A, h, H, along) {
   if (along === 'z') { A.collider(h.x0 - t, 0, h.z0, t, H, h.z1 - h.z0); A.collider(h.x1, 0, h.z0, t, H, h.z1 - h.z0); }
   else { A.collider(h.x0, 0, h.z0 - t, h.x1 - h.x0, H, t); A.collider(h.x0, 0, h.z1, h.x1 - h.x0, H, t); }
   const L = b - a, n = Math.max(1, Math.round(L / 1.6));
-  for (let i = 0; i <= n; i++) put(S, archRib(sec, along, a + 0.5 + ((L - 1) * i) / n, c, 0.05, 0.06), i % 2 ? K.trim : K.chrome, 0, 0, 0, { shadow: false });
+  for (let i = 0; i <= n; i++) if (h.b !== 'quarters' || 0.5 + ((L - 1) * i) / n > 4) put(S, archRib(sec, along, a + 0.5 + ((L - 1) * i) / n, c, 0.05, 0.06), i % 2 ? K.trim : K.chrome, 0, 0, 0, { shadow: false });
   const at = (x, y, len, wd, ht, mat) => put(S, softBox(along === 'z' ? wd : len, ht, along === 'z' ? len : wd), mat, along === 'z' ? c + x : (a + b) / 2, y, along === 'z' ? (a + b) / 2 : c + x, { shadow: false });
-  const crown = put(S, new THREE.CylinderGeometry(0.06, 0.06, L - 1.4, 12), K.cyan, along === 'z' ? c : (a + b) / 2, H - 0.06, along === 'z' ? (a + b) / 2 : c, { rx: along === 'z' ? Math.PI / 2 : 0, rz: along === 'z' ? 0 : Math.PI / 2, shadow: false });
+  const crown = put(S, new THREE.CylinderGeometry(0.06, 0.06, L - 1.4, 12), K.warm, along === 'z' ? c : (a + b) / 2, H - 0.06, along === 'z' ? (a + b) / 2 : c, { rx: along === 'z' ? Math.PI / 2 : 0, rz: along === 'z' ? 0 : Math.PI / 2, shadow: false });
   void crown;
-  for (const s of [-1, 1]) at(s * (w / 2 - 0.35), 0.03, L, 0.08, 0.05, K.cyan);
+  for (const s of [-1, 1]) at(s * (w / 2 - 0.35), 0.03, L, 0.08, 0.05, K.warm);
 }
 
 // a doorway: a rounded plate round an arched opening the shape of the corridor beyond, a glowing line round the

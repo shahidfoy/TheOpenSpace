@@ -7,6 +7,9 @@ import { ledgePose } from './ledgePose.js';
 // glowing "run" panels, climb anything (the glowing "climb" panels freely, any other tall wall on stamina), leap up
 // a wall while climbing, kick off walls, grab ledges and pull up onto them. The level is made of axis-
 // aligned boxes ({ min, max, kind: 'solid' | 'run' | 'climb' }); the character is a vertical cylinder (feet at pos).
+// An area may also have true slopes (ctx.slope(x, z, y) → the height of the one underfoot, or null): the boxes marked
+// `slope` are its blocks, passed over while you are on it. ctx.within(p, v, height, from) keeps you inside what no box can be
+// the shape of (a dome). `smooth`: nothing to climb by. `rail`: [x0, z0, x1, z1], a railing's real line in its box.
 
 const G = 24, RUN = 6.2, SPRINT = 9.6, JUMP_V = 8.2, AIR_JUMP_V = 7.4;
 const WALK_MAX = 3.1; // m/s: slower than this on the ground, the walk plays instead of the run
@@ -14,7 +17,7 @@ const WALLRUN_T = 1.6, WALLRUN_V = 9, CLIMB_V = 2.6, CLIMB_SIDE = 1.6, MANTLE_T 
 const UP = new THREE.Vector3(0, 1, 0);
 const _w = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3(), _t = new THREE.Vector3(), _c = new THREE.Vector3();
 const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
-const _wa = {}; // (scratch: the water ahead of a swimmer)
+const _from = new THREE.Vector3(), _wa = {}; // (scratch: the water ahead of a swimmer)
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 // linear sample of a keyed curve
 function sampleCurve(T, V, t) {
@@ -47,7 +50,7 @@ export class Parkour {
 
   // I: sampled input; ctx: { boxes, camYaw, killY, spawn: { pos, yaw } }
   update(dt, I, ctx) {
-    this.boxes = ctx.boxes;
+    this.boxes = ctx.boxes; this.slope = ctx.slope; this.within = ctx.within;
     const jumpEdge = I.jump && !this.jumpHeld;
     this.jumpHeld = I.jump;
     _f.set(-Math.sin(ctx.camYaw), 0, -Math.cos(ctx.camYaw));
@@ -160,7 +163,7 @@ export class Parkour {
         const along = Math.abs(v.dot(_t));
         const tall = w.box.max.y - this.pos.y > this.H * 1.25;
         this.wallPush = this.grounded && into > 0.7 && w.box.kind === 'solid' ? this.wallPush + dt : 0;
-        const freeClimb = w.box.kind === 'solid' && !w.inner && tall && this.stamina > 0.08 && into > 0.55 && (!this.grounded || this.wallPush > 0.3);
+        const freeClimb = w.box.kind === 'solid' && !w.box.smooth && !w.inner && tall && this.stamina > 0.08 && into > 0.55 && (!this.grounded || this.wallPush > 0.3);
         if ((w.box.kind === 'climb' && into > 0.55) || freeClimb) {
           this.state = 'climb'; v.set(0, 0, 0); this.leapT = 0; this.wallPush = 0;
           this.ch.play('climb_up', { fade: 0.15 });
@@ -178,7 +181,8 @@ export class Parkour {
         const air = !this.grounded && v.y < 4.5 && reach > this.H * 0.35 && reach < this.H * 1.3;
         const runUp = this.grounded && this.runMemo > 4.5 && wish.lengthSq() > 0.5 && reach > 0.45 && reach < this.climbRise() * 0.98;
         const low = this.grounded && reach > 0.45 && reach < this.H * 0.95;
-        if ((into > 0.3 && (air || low)) || (into > 0.7 && runUp)) { if (this.tryMantle(L.box, L.n, L.lip)) return; }
+        if ((into > 0.3 && (air || (low && !L.box.rail))) || (into > 0.7 && runUp && !L.box.rail)) // (a railing holds you: jump to go over)
+          { if (this.tryMantle(L.box, L.n, L.lip)) return; }
       }
     }
 
@@ -370,18 +374,24 @@ export class Parkour {
     const wasGrounded = this.grounded;
     let ground = false, wall = null;
     for (let s = 0; s < steps; s++) {
-      const prevY = p.y;
-      p.addScaledVector(v, h);
+      const prevY = p.y; _from.copy(p);
+      p.addScaledVector(v, h); this.within?.(p, v, this.H, _from);
+      const feet = this.slope && (this.state === 'ground' || this.state === 'air'), on = feet ? this.slope(p.x, p.z, Math.max(p.y, prevY)) : null, riding = on != null && p.y < on + 0.35;
+      let top = false; // (a box underfoot, this step)
       for (const b of boxes) {
         if (p.y + this.H <= b.min.y || p.y >= b.max.y + 0.001) continue;
-        const cx = clamp(p.x, b.min.x, b.max.x), cz = clamp(p.z, b.min.z, b.max.z);
+        if (feet && b.slope && ((riding && b.max.y < on + 0.6) || (b.slope === 'over' && b.max.y - Math.max(p.y, prevY) < 0.45))) continue;
+        let cx = clamp(p.x, b.min.x, b.max.x), cz = clamp(p.z, b.min.z, b.max.z);
+        if (b.rail && b.max.y - p.y > 0.1) { const [ax, az, bx, bz] = b.rail, ex = bx - ax, ez = bz - az, u = clamp(((p.x - ax) * ex + (p.z - az) * ez) / (ex * ex + ez * ez || 1), 0, 1); cx = ax + ex * u; cz = az + ez * u; }
+        // (on a slope that meets a floor: the floor is yours once you are over it, not a foot's width before)
+        else if (riding && Math.abs(b.max.y - on) < 0.3 && (cx !== p.x || cz !== p.z)) continue;
         let dx = p.x - cx, dz = p.z - cz;
         const d = Math.hypot(dx, dz);
         if (d >= this.R) continue;
         const thin = b.kind !== 'solid' && Math.min(b.max.x - b.min.x, b.max.z - b.min.z) < 0.3;   // panel lips are not floors
-        if (!thin && prevY >= b.max.y - 0.06 && v.y <= 0.01) { p.y = b.max.y; v.y = 0; ground = true; continue; }        // landed on top
+        if (!thin && prevY >= b.max.y - 0.06 && v.y <= 0.01) { p.y = b.max.y; v.y = 0; ground = top = true; continue; }        // landed on top
         if (prevY + this.H <= b.min.y + 0.06 && v.y > 0) { p.y = b.min.y - this.H; v.y = 0; continue; }         // head bump
-        if (b.max.y - p.y < 0.45 && (wasGrounded || ground) && this.state !== 'climb') { p.y = b.max.y; v.y = Math.max(0, v.y); ground = true; continue; }   // step up
+        if (b.max.y - p.y < 0.45 && (wasGrounded || ground) && this.state !== 'climb') { p.y = b.max.y; v.y = Math.max(0, v.y); ground = top = true; continue; }   // step up
         let nx, nz, pen;
         if (d > 1e-5) { nx = dx / d; nz = dz / d; pen = this.R - d; }
         else {
@@ -393,6 +403,13 @@ export class Parkour {
         const vn = v.x * nx + v.z * nz;
         if (vn < 0) { v.x -= vn * nx; v.z -= vn * nz; }
         if (!wall || b.kind !== 'solid') wall = { n: new THREE.Vector3(nx, 0, nz), box: b };
+      }
+      // (sliding down a wall you climb, on to a slope: you stand on it, not in it)
+      if (this.state === 'climb' && this.slope && v.y <= 0.01) { const y = this.slope(p.x, p.z, p.y + 0.3); if (y != null && p.y < y) { p.y = y; v.y = 0; ground = true; } }
+      // on a slope the feet keep to it, up and down
+      if (feet && v.y <= 0.01) {
+        const y = this.slope(p.x, p.z, Math.max(p.y, prevY));
+        if (y != null && (p.y <= y || (!top && wasGrounded && p.y - y < 0.35))) { p.y = y > p.y ? (y - p.y < 0.5 ? Math.min(y, p.y + 5 * h) : y) : Math.max(y, p.y - (0.7 + 0.7 * Math.hypot(v.x, v.z)) * h); v.y = 0; ground = true; } // (a small step up or down is taken in stride, not in one frame)
       }
     }
     // still on a top surface (not moving down this frame)?
@@ -474,7 +491,9 @@ export class Parkour {
     }
     this.roll += (wantRoll - this.roll) * Math.min(1, dt * 12);
     const root = c.root;
-    root.position.copy(this.pos);
+    // (a kerb or a step the feet are set on at once: the body follows in a moment)
+    { const d = this.pos.y - (this.lastY ?? this.pos.y), far = Math.abs(d) > 0.6 || !this.grounded || !this.onFoot; this.settle = far ? 0 : Math.max(-0.45, Math.min(0.45, (this.settle || 0) - (Math.abs(d) > 0.09 ? d : 0))) * Math.exp(-dt * 13); this.lastY = this.pos.y; this.onFoot = this.grounded; }
+    root.position.copy(this.pos); root.position.y += this.settle;
     // contact: slide the body along the wall normal so the hands (climbing) or the nearer foot (wall-running) meet
     // the wall; measured after each pose and settled over a few frames
     const contact = (st === 'climb' || st === 'wallrun') && this.wall;

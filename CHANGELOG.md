@@ -6,6 +6,57 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-30
+
+### Added
+
+- The Garden is a world of its own now: a round sanctuary under a glass dome, on several levels, with rock terraces, four rivers, four waterfalls, bridges, balconies and stairs you can walk all the way round.
+- The Tree of Life stands in the middle of it, a cherry in full blossom whose petals fall all over the Garden. A ramp winds up its trunk to a deck among the boughs. For everything you find, one more light opens in its crown.
+- Its roots have found their way through the whole ship, along the corridors and up the walls of the rooms.
+- New plants, painted by hand: trees, ferns, blossom, reeds, meadow grass and flowers that sway in the wind and part round your feet.
+- **The navigation table is a map you can turn.** Pull it round, zoom with the wheel or two fingers, and go from the galaxy to the solar system, with every planet where it really is today, to a globe of the Earth with its day and night and hundreds of places to land. A line shows the way from Eden to where you are going, and how far it is. Click a place, a planet, or any spot on the Earth to go there.
+- **Run your fleet from the navigation table.** Its Fleet tab shows your ships and where they are, builds new ones, sends Seed Ships and haulers to other worlds, and takes you along with a convoy. Ships under way move along their lines on the map.
+- Every planet and moon has a page of its own on the table, with its landing place and how long the flight takes.
+- A second navigation table, in an observatory over the Garden. You can launch from there as well as from the bridge.
+- What you harvest is shown in the Garden's bays, and a young tree comes up for each world you have visited.
+- A window from the bridge onto the Garden, a botanical station in the Lab, and a cherry tree of your own in your quarters.
+- You can sit down on every bench, stool and sofa aboard Eden. Your sword lies across your lap with both hands closed round it, or level behind you, and no longer goes through the seat.
+- The Star Loom, on the walk round the Tree of Life: an old instrument that shows how much of the game you have discovered and completed, down to the planets you have visited.
+- Small birds live in the Garden: snow tits, white-eyes, blue flycatchers and robins. They sing on the boughs and rails, hop about the paths, and fly up when you walk in among them.
+- Two cats each in the Atrium and the Hangar.
+
+### Changed
+
+- Eden loads and runs much faster on computers and phones: the animals are read in ready made, only the rooms in view are drawn, and the camera feels its way round the walls with far less work.
+- The start menu looks out over the Garden from Eden's terrace, with you by the rail and Ember about on the lawn in its galaxy form. The pictures behind it while it loads are new too.
+- The navigation screen is laid out anew, with pictures out of the game for each place. It has a layout for wide screens, for narrow windows and for phones held either way.
+- A hand going up to the neck and down again moves in an arc from the shoulder and elbow.
+- Ember and the cats go round the tall roots and step over the low ones.
+- Eden's fox walks and trots as a real fox does, its hind paws falling where its front ones were; the cats' steps come in the right order too.
+- The Garden's trees have furrowed bark, roots, and boughs that divide down to twigs. Its bridges are open planks of wood, and the grass parts and stays trodden where you walk.
+- The Tree of Life's roots are solid: you climb over them instead of sinking in. So are the planters under the glass and the rim of the Hangar's launch pad.
+- You can no longer climb out over the Garden's glass, and the bridge over the Pishon stands on dry ground at both ends.
+- The cats have new bodies with real fur, bright wet eyes and whiskers. They and the fox have faces out of an anime: they beam and blush when you pet them, their pupils go huge at something they want, they frown when they stalk, beg, wink, yawn and say hello. The cats' mouths open on a real jaw, with a tongue and small fangs. Mochi, the white cat, is extra fluffy.
+- The koi are painted like an anime, with long fins like silk. Their bodies pour round a bend, light runs down their scales and trails behind them, and when left in peace they dance in two rings and leap.
+- Two spirit koi, moon and blossom, rise out of the pond and swim over it through the air.
+- The cats and the fox move like real animals: paws grip the floor, the back bends, the tail follows. They gather themselves before a jump, stretch, yawn, wash, curl up to sleep, and stalk and pounce on a little moth of light.
+- Stand still for half a minute with a cat in the room, and it comes over to rub round your legs until you move.
+- **The cats have been made anew.** Bigger heads, larger eyes, cupped ears with long pale hairs, round toes and pink pads, and softer fur combed the way it grows. Each has its own markings: stripes and an M on the brow, calico patches, a Siamese mask. Mochi is the fluffiest.
+- A cat's mouth is a real one: the lips part from the groove under the nose, over fangs and a tongue, and the jaw closes flush against them.
+- The cats have new habits. They fold up into a loaf, tread their bed before a nap, yawn, tilt their heads at you, rub cheeks, roll over to show their bellies, visit each other to touch noses, and sometimes gallop across the room for no reason. Their tails swing, swish and stand straight up when they are pleased to see you.
+- Koi live in all the Garden's water now. Small companies of them swim round the lagoon, go up the four rivers and leap the little falls.
+- You come aboard in the Garden, at the overlook, with the Tree of Life in front of you.
+- Ember is a white and crimson nine-tailed fox, smooth as a carved figure: a mane of long sweeping locks, tall crimson-lined ears, red eyes under a bold black line, cheeks that run out into pointed tufts, crimson claws, a glowing ring on its brow and blue foxfire at its feet. Its nine matching tails, each dipped in crimson, swing and follow through as it moves, and every few seconds do something together: a wave round the fan, a bud that bursts open, circles, a sweep, a serpent, a crown.
+- **Ember has a second form.** Stand beside it and choose Galaxy form (F, or the button on a phone): it turns into a see-through fox of stars and nebula that floats, with lines of light and writing along its tails and dark crystals turning round it. Rings of runes whirl out for a moment as it changes, when you pet it and now and then, and are gone. Choose Physical form to turn it back. It also changes by itself when the mood takes it, and petting it can set it off.
+- **Ember gallops.** Chasing the koi, playing tag, catching up with you or just for joy, it runs flat out: both hind paws drive, it flies stretched out, lands and gathers itself again, ears back, leaning into the turns, its tails rippling behind.
+- **Ember has a life of its own.** It strolls the whole Garden, naps, comes to see you, plays tag with the cats, and stalks the koi from the bank before running after them across the water in its galaxy form. Dumpling the calico has moved into the Garden to play too.
+- Walking the ramps and stairs of the Garden is smooth, up and down. You used to leave the ground on the way down and catch on the edges. Railings hold you now; jump to go over one.
+- The Garden has fewer bridges. The high one to the terrace and the red one over the koi pond are gone, and most of the crossings over water are flat stones or planks. The stairs down from the promenade start from a proper landing.
+- The Tree's roots are part of the ship: arches and long roots in the corridors, joined to one another and out through the doorways, and stout trunks here and there on the walls of the rooms, some reaching the ceiling. They turn at knuckles instead of curving, and a few small branches carry leaves or blossom.
+- The lamps in the hangar no longer wash you out when you stand near a wall.
+- The atrium, bridge, Lab, hangar and quarters are brighter and warmer, with beds of flowers along the walls.
+- The deck map shows the new Garden.
+
 ## [0.62.0] - 2026-12-30
 
 ### Added
@@ -1824,7 +1875,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.62.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.63.0...HEAD
+[0.63.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.1...v0.61.0
 [0.60.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.0...v0.60.1

@@ -1,3 +1,4 @@
+import { pearl } from './sanctuary.js';
 import * as THREE from 'three';
 import { shell, put, doorFrame, glowSprite, at } from './kit.js';
 import { portal, portalGlow, roundRectShape } from './curves.js';
@@ -30,7 +31,7 @@ function bench(B, w, d, h = 0.95) {
 
 export function buildLab(A, view, ctx) {
   const D = decorMats(), S = A.scene, r = ROOM.lab, H = r.h, B = new Batch(), bubbles = [];
-  const SH = shell(A, view, r, { open: { n: [[31, 37, 4.5]] }, wall: D.pale, floor: D.tile, glass: { e: [[22, 36, 1.2, 6.5]] }, accent: D.violet });
+  const SH = shell(A, view, r, { open: { n: [[31, 37, 4.5]] }, wall: pearl().shell, ceil: pearl().ceil, floor: D.tile, glass: { e: [[22, 36, 1.2, 6.5]] }, accent: D.violet });
   doorFrame(A, 34, r.z0 - 0.25, 6, 4.5, 'x', 0xb98bff);
   const ll = label('RESEARCH LAB', 'analyse · research · upgrade', '#c9a8ff'); ll.position.set(34, 5.4, r.z0 + 0.6); ll.scale.set(4.2, 1.05, 1); S.add(ll);
   const N = { foot: 0.62, waist: 0.24, shoulder: 0.56, reach: 3.4, thick: 0.42 };

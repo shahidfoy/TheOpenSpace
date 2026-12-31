@@ -72,19 +72,19 @@ export function deepBed(ROOM, T) {
 }
 
 // ---- a sheet of water leaving a lip at y1 and landing `out` metres further on at y0, facing −z; w wide
-export function cascade(S, T, x, z, w, y0, y1, out) {
+export function cascade(S, T, x, z, w, y0, y1, out, pale = 0) {
   const m = new THREE.ShaderMaterial({
-    uniforms: { uT: T, uS: { value: new THREE.Vector3(w, y1 - y0, out) } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uT: T, uS: { value: new THREE.Vector3(w, y1 - y0, out) }, uPale: { value: pale } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: `uniform vec3 uS; uniform float uT; varying vec2 vU; varying float vK; ${NOISE}
       void main(){ vU = uv; float k = 1.0 - uv.y; vK = k; vec3 p; float lip = min(1.0, k / 0.16), d = max(0.0, (k - 0.16) / 0.84);          // over the lip, then down in a curve
         p.x = (uv.x - 0.5) * uS.x * (1.0 - d * 0.1); p.z = -uS.z * (lip * 0.42 + d * 0.58) + 0.12; p.y = uS.y * (1.0 - d * d * 0.55 - d * 0.45) + 0.03 - lip * lip * 0.03; p.z += (n2(vec2(uv.x * 7.0, k * 4.0 - uT * 3.0)) - 0.5) * 0.09 * d; p.z += pow(abs(uv.x - 0.5) * 2.0, 2.0) * 0.1;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
-    fragmentShader: `uniform float uT; uniform vec3 uS; varying vec2 vU; varying float vK; ${NOISE}
+    fragmentShader: `uniform float uT, uPale; uniform vec3 uS; varying vec2 vU; varying float vK; ${NOISE}
       void main(){ float k = vK, x = vU.x * uS.x, f = sqrt(k + 0.03) * uS.y * 1.6;
         float a = n2(vec2(x * 9.0, f * 1.3 - uT * 3.2)), b = n2(vec2(x * 24.0 + 9.0, f * 2.2 - uT * 4.6)), c = n2(vec2(x * 3.6 + 4.0, f * 0.8 - uT * 2.2));
         float body = c * 0.42 + a * 0.4 + b * 0.4, torn = smoothstep(0.3 + k * 0.16, 0.86, body), foam = smoothstep(0.86, 1.0, k + (a - 0.5) * 0.16) + smoothstep(0.68, 0.98, body);
         float e = smoothstep(0.0, 0.05 + 0.1 * k * n2(vec2(k * 6.0 - uT * 1.6, 3.0)), vU.x) * smoothstep(1.0, 0.95 - 0.1 * k * n2(vec2(k * 6.0 - uT * 1.6, 8.0)), vU.x);
-        vec3 col = mix(vec3(0.02, 0.24, 0.28), vec3(0.42, 0.78, 0.82), torn) + vec3(0.6, 0.8, 0.8) * foam * 0.4 + vec3(0.0, 0.16, 0.2) * (1.0 - k);
+        vec3 col = mix(vec3(0.02, 0.24, 0.28), vec3(0.42, 0.78, 0.82), torn) + vec3(0.6, 0.8, 0.8) * foam * 0.4 + vec3(0.0, 0.16, 0.2) * (1.0 - k); col = mix(col, mix(vec3(0.16, 0.30, 0.34), vec3(0.80, 0.88, 0.90), torn) + foam * 0.12, uPale);
         gl_FragColor = vec4(col, clamp(0.42 + torn * 0.45 + foam * 0.3, 0.0, 0.95) * e); ${TAIL} }`,
   });
   const g = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 16, 26), m); g.position.set(x, y0, z); g.frustumCulled = false; g.renderOrder = 3; S.add(g); return g;

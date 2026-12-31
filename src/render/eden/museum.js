@@ -138,7 +138,7 @@ export function buildMuseum(A, view, ctx) {
   slab(6.3, 2.9, 0.2, D.gun, 0); slab(5.7, 2.4, 0.42, D.marble, 0);
   const oline = (a, b, y, m, t) => B.add(m, line(oval(a, b).getSpacedPoints(64).slice(0, -1).map((p) => new THREE.Vector3(p.x, y, p.y)), t, true), 34, 0, 0);
   oline(6.32, 2.92, 0.12, D.gold, 0.03); oline(5.72, 2.42, 0.42, D.gold, 0.03); oline(5.2, 2.0, 0.43, D.amber, 0.022); oline(7.1, 3.7, 0.012, D.gold, 0.02);
-  A.collider(28.6, 0, -1.9, 10.8, 0.42, 3.8); A.collider(30, 0, -2.4, 8, 0.42, 4.8);
+  A.round(34, 0, 0, 6.33, 0.2, 2.93); A.round(34, 0, 0, 5.72, 0.42, 2.42);
   let skel = null;
   const bone = new THREE.MeshStandardMaterial({ color: 0xb8a47e, roughness: 0.62, metalness: 0.05 }), holoBone = holoMat(0x5a90ff, 1.15), hang = new THREE.Group(); hang.position.set(34.4, 4.5, 0); S.add(hang);
   const fillBig = () => {

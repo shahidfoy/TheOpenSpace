@@ -1,3 +1,7 @@
+import { FALL } from './eden/pond.js';
+import { Sitter, placeOn } from './eden/seats.js';
+import { rootTop } from './eden/rootField.js';
+import { FALLS, at as gardenAt } from './eden/grounds.js';
 import { dropLoader } from '../ui/dropLoader.js';
 import * as THREE from 'three';
 import { VrmChar, CHARACTERS, SWATCHES, EYE_SWATCHES, SKIN_SWATCHES, lookKey, resolveOutfit, picOf } from './chars/vrmChar.js';
@@ -47,8 +51,8 @@ import { kindOf } from '../data/vehicles.js';
 const CHAR_KEY = 'openspace_char2', MECH_KEY = 'openspace_sim_mech', LOOK_KEY = 'openspace_look';
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const _size = new THREE.Vector2();
-// deck-frame basis around NADIR (about 52° off straight down, toward the hangar windows and the bridge's front glass)
-const NADIR = new THREE.Vector3(0.5, -0.62, -0.6).normalize();
+// deck-frame basis around NADIR (about 50° off straight down, off the bow: it fills the bridge's front glass, and its limb stands to the right of the Tree as you come into the Garden)
+const NADIR = new THREE.Vector3(-0.2, -0.16, -0.97).normalize();
 const DECK_FRAME_INV = (() => {
   const b = new THREE.Vector3().crossVectors(NADIR, new THREE.Vector3(0, 0, 1)).normalize();
   const c = new THREE.Vector3().crossVectors(NADIR, b);
@@ -121,9 +125,11 @@ export class ShipView {
     const p = this.ctrl?.pos;
     if (this.area !== this.deck || !p) return null;
     const G = ROOM.garden, out = Math.hypot(Math.max(G.x0 - p.x, 0, p.x - G.x1), Math.max(G.z0 - p.z, 0, p.z - G.z1)), near = Math.max(0, 1 - out / 22);
-    const dx = G.x0 + 1 - p.x, dz = -p.z, d = Math.hypot(dx, dz), fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw);
+    // (four falls come down round the Tree: the nearest is the one you hear)
+    let dx = 0, dz = 0, d = 1e9; for (const f of FALLS) { const [x, z] = gardenAt(9, f.a), q = Math.hypot(x - p.x, z - p.z); if (q < d) { d = q; dx = x - p.x; dz = z - p.z; } }
+    const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw);
     // (the koi pond's little fall is heard close to, over the great one)
-    const px = -29.6 - p.x, pz = 9.75 - p.z, q = Math.hypot(px, pz), big = 1.15 / (1 + (d / 7) ** 2), small = 0.5 / (1 + (q / 2.6) ** 2), all = big + small, side = (x, z, l) => (l > 1 ? (z * fx - x * fz) / l : 0);
+    const px = FALL[0] - p.x, pz = FALL[1] - p.z, q = Math.hypot(px, pz), big = 1.15 / (1 + (d / 7) ** 2), small = 0.5 / (1 + (q / 2.6) ** 2), all = big + small, side = (x, z, l) => (l > 1 ? (z * fx - x * fz) / l : 0);
     return { near: out ? near * 0.55 : 1, fall: near * near * all * (out ? 0.6 : 1), pan: (side(dx, dz, d) * big + side(px, pz, q) * small) / all };
   }
   // a glass pane looking into space: a plane at the given centre, facing `normal` (into the room)
@@ -357,14 +363,14 @@ export class ShipView {
   leave() {
     this.hud.hidden = true; this.closeWardrobe();
     this.gunView.hide(); this.app.input?.setAim?.(false);
-    this.stopMech(false); this.setHelm(false); this.getOff(); if (this.onTrack) { this.track.leave(); this.area = this.deck; this.scene = this.deck.scene; }
+    this.stopMech(false); this.setHelm(false); this.getOff(); this.standUp(true); if (this.onTrack) { this.track.leave(); this.area = this.deck; this.scene = this.deck.scene; }
     const craft = this.app.localView.craft;
     if (craft) craft.visible = true;
   }
 
   go(area, at = null) {
     if (this.area === this.sim && area !== this.sim) this.stopMech(false);
-    this.setHelm(false); this.getOff();
+    this.setHelm(false); this.getOff(); this.standUp(true);
     if (this.onTrack && area !== this.track.area) { this.track.leave(); this.camera.fov = 60; this.camera.updateProjectionMatrix(); if (area === this.deck && !at) at = { pos: [0, 0, 26], yaw: 0 }; } // (home to the hangar)
     // back on the deck from a simulated area: an expedition launched from the bridge ends here
     if (area === this.deck && this.area !== this.deck) this.app.finishExpedition?.(['sim']);
@@ -504,7 +510,7 @@ export class ShipView {
     this.mechActive = true;
     if (this.char) this.char.root.visible = false;
     this.camYaw = Math.PI; this.camPitch = 0.25; this.snapCam = true;
-    this.near = null; this.$prompt.hidden = true;
+    this.near = null; this.$prompt.hidden = this.$also.hidden = true;
     this.syncButtons();
   }
   stopMech(placeHuman = true) {
@@ -601,13 +607,13 @@ export class ShipView {
   }
   // ---------------- on one of your own vehicles in the hangar, to see how you look (render/eden/garage.js)
   getOn(type) {
-    this.getOff(); this.setHelm(false);
+    this.getOff(); this.standUp(true); this.setHelm(false);
     const m = this.garage?.mount(type, this.char);
     if (!m) { this.app.hud?.toast('Still being brought up · try again in a moment', ''); return false; }
     this.astride = m; this.camPitch = 0.14; this.camDist = m.far;
     // (seen from whichever side nothing stands in the way: a robot arm, the tool racks)
     { let best = -1; const from = new THREE.Vector3(m.at.x, 1.3, m.at.z), to = new THREE.Vector3(); for (const a of [0.75, -0.75, 0.3, -0.3, 1.2, -1.2]) { const y = m.ry + Math.PI + a; to.set(Math.sin(y), 0.14, Math.cos(y)).normalize(); this.ray.set(from, to); this.ray.far = m.far + 1; const L = []; this.scene.traverseVisible((o) => { if (o.isMesh && !o.isSkinnedMesh) L.push(o); }); const hit = this.ray.intersectObjects(L, false).find((h) => h.distance > (m.on ? 1.2 : 2.9)), d = hit ? hit.distance : 99; if (d > best + 0.3) { best = d; this.camYaw = y; } } }
-    this.snapCam = true; this.near = null; this.$prompt.hidden = true;
+    this.snapCam = true; this.near = null; this.$prompt.hidden = this.$also.hidden = true;
     this.syncButtons(); return true;
   }
   getOff() {
@@ -615,6 +621,18 @@ export class ShipView {
     this.astride = null; m.off(); this.camDist = 4.2;
     if (this.ctrl) { this.ctrl.spawn(_v.set(m.at.x * 0.72, 0, 40 + (m.at.z - 40) * 0.78), Math.atan2(m.at.x, m.at.z - 40)); this.snapCam = true; }
     this.syncButtons();
+  }
+
+  // ---------------- on a bench, a sofa or a stool aboard Eden (render/eden/seats.js)
+  sitDown(s) {
+    const P = this.ctrl; if (!P || !this.char || this.sat || !P.grounded) return;
+    this.sat = new Sitter(this.char, s, placeOn(s, P.pos, (this.pets || []).map((q) => q.mind)), P.pos, P.yaw, this.sword); P.vel.set(0, 0, 0); P.pos.set(this.sat.place.x, s.y, this.sat.place.z);
+    if (s.soft) { this.camYaw = s.ry + Math.PI + 0.35; this.camPitch = 0.12; } // (the sofas look out at the stars)
+    this.near = null; this.$prompt.hidden = this.$also.hidden = true; this.syncButtons();
+  }
+  standUp(now = false) {
+    const s = this.sat; if (!s) return; if (!now) { s.stand(); return; }
+    this.sat = null; s.sword?.sitWith(0, !!s.seat.soft); s.ch.onPose = s.was || null; this.ctrl?.spawn(s.from, s.ch.root.rotation.y); this.syncButtons();
   }
 
   act(a, it) {
@@ -631,7 +649,7 @@ export class ShipView {
     else if (a === 'mech') this.fade(() => this.startMech());
     else if (a === 'leaveMech') this.fade(() => this.stopMech(true));
     else if (a === 'spar') { if (this.arena && !this.arena.fighting && this.mech?.alive) this.arena.start(); }
-    else if (a === 'helm') { if (this.astride) this.getOff(); else this.setHelm(!this.helm); }
+    else if (a === 'helm') { if (this.sat) this.standUp(); else if (this.astride) this.getOff(); else this.setHelm(!this.helm); }
     else if (a === 'portal') this.openPortal();
     else if (a === 'offline') this.app.hud?.toast('This gate is offline · that area has not been simulated yet', 'bad');
   }
@@ -649,7 +667,7 @@ export class ShipView {
       <div class="sh-title"></div>
       <div class="sh-btns"><div class="sh-drop" hidden><button class="sh-drop-go" data-act="drop"><i>⤓</i><span><b>DROP TO EARTH</b><small></small></span><kbd>T</kbd></button><button class="sh-drop-more" data-act="nav" title="Pick another destination at the navigation table">⋯</button></div><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="tutorial" hidden>↻ TUTORIAL</button><button class="sh-btn" data-act="portal" hidden>◎ PLACES</button><button class="sh-btn sim-set" data-act="settings" hidden aria-label="Settings">⚙</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
       <div class="sh-help"></div>
-      <button class="sh-prompt" hidden></button>
+      <button class="sh-prompt" hidden></button><button class="sh-prompt sh-also" hidden></button>
       <div class="sh-load" hidden></div>
       <div class="sh-fade"></div>
       <div class="sh-impact"></div>
@@ -682,7 +700,7 @@ export class ShipView {
     this.hud = el;
     this.$title = el.querySelector('.sh-title');
     this.$help = el.querySelector('.sh-help');
-    this.$prompt = el.querySelector('.sh-prompt');
+    this.$prompt = el.querySelector('.sh-prompt'); this.$also = el.querySelector('.sh-also');
     this.$load = el.querySelector('.sh-load');
     this.$fade = el.querySelector('.sh-fade');
     this.$ward = el.querySelector('.sh-ward');
@@ -778,6 +796,9 @@ export class ShipView {
     el.querySelector('.sh-ward .sh-close').addEventListener('click', () => this.closeWardrobe());
     this.$prompt.addEventListener('click', () => { if (this.near) this.act(this.near.act, this.near); });
     this.$btns.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) this.act(b.dataset.act); });
+    // (some things can be done two ways: the second on F)
+    const also = () => { const a = !this.$also.hidden && this.near?.also; if (a) { this.act(a.act, a); this.nearText = null; } }; this.$also.addEventListener('click', also);
+    addEventListener('keydown', (e) => { if (e.code === 'KeyF' && !e.repeat && this.app.mode === 'ship' && !this.uiOpen && !this.$prompt.hidden && !e.target.closest?.('input,textarea')) also(); });
     // X leaves the mech (E is the mech's dodge)
     addEventListener('keydown', (e) => { if (e.code === 'KeyX' && !e.repeat && this.mechActive && this.app.mode === 'ship') this.act('leaveMech'); });
     // T: drop to Earth from anywhere on the deck
@@ -799,7 +820,7 @@ export class ShipView {
     const drop = this.$btns.querySelector('.sh-drop');
     drop.hidden = this.area !== this.deck || this.mechActive;
     if (!drop.hidden && this.ui) { const t = this.ui.dropTarget(); drop.querySelector('small').textContent = `${t.d.name} · ${t.o?.label?.split(' · ')[0] || 'On foot'}`; }
-    { const b = this.$btns.querySelector('[data-act="helm"]'); b.hidden = !this.helm && !this.astride; b.firstChild.textContent = this.astride ? 'GET OFF ' : 'STAND UP '; }
+    { const b = this.$btns.querySelector('[data-act="helm"]'); b.hidden = !this.helm && !this.astride && !this.sat; b.firstChild.textContent = this.astride ? 'GET OFF ' : 'STAND UP '; }
     this.$btns.querySelector('[data-act="spar"]').hidden = !this.mechActive || !!this.arena?.fighting;
     this.$help.hidden = this.mechActive;             // the arena HUD shows the mech's controls
     this.$help.textContent = this.mechActive
@@ -810,7 +831,8 @@ export class ShipView {
       : this.area === this.sim ? 'Click attack · right-click block, or aim a gun · L launcher · Shift sprint · Space jump, wall kick'
       : 'WASD move · Shift sprint · Space jump (again in the air) · drag to look · E interact';
     if (this.astride) this.$help.textContent = 'Drag to look round · E to get off';
-    if (this.helm || this.mechActive || this.astride) { this.near = null; this.$prompt.hidden = true; }
+    if (this.sat) this.$help.textContent = 'Drag to look round · move or E to stand up';
+    if (this.helm || this.mechActive || this.astride || this.sat) { this.near = null; this.$prompt.hidden = this.$also.hidden = true; }
   }
   openWardrobe() {
     this.$ward.hidden = false;
@@ -927,7 +949,7 @@ export class ShipView {
 
     const P = this.ctrl;
     if (!P) {
-      this.camera.position.set(0, 2, this.area.spawn.pos.z + 4); this.camera.lookAt(this.area.spawn.pos.x, 1.4, this.area.spawn.pos.z);
+      const { pos: p, yaw: y } = this.area.spawn; this.camera.position.set(p.x - Math.sin(y) * 4, p.y + 2, p.z - Math.cos(y) * 4); this.camera.lookAt(p.x, p.y + 1.4, p.z);
       if (this.area === this.deck) { this.app.localView.tickWorld(dt); this.camera.updateMatrixWorld(); this.renderSpace(); }
       return;
     }
@@ -938,6 +960,10 @@ export class ShipView {
       const dir = _v2.set(Math.sin(this.camYaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
       this.camera.position.copy(this.seat || this.helmSeat);
       this.camera.lookAt(_v.copy(this.camera.position).sub(dir));
+    } else if (this.sat) {
+      const s = this.sat; if (I.dodge || I.jump || Math.hypot(I.move.x, I.move.y) > 0.35) s.stand();
+      if (s.update(dt)) this.standUp(true);
+      const h = s.ch.root.position; this.camDist = THREE.MathUtils.clamp(this.camDist, 1.6, 7.5); this.chaseCam(dt, _v.set(h.x, s.from.y + this.char.height * (0.88 - 0.16 * s.k), h.z), this.camDist, true);
     } else if (this.astride) {
       if (I.dodge) this.getOff();
       else { this.char.update(dt); this.camDist = THREE.MathUtils.clamp(this.camDist, 2.2, 7.5); this.chaseCam(dt, _v.copy(this.astride.at).setY(this.astride.on ? 1.15 : 0.95), this.camDist, false); }
@@ -949,7 +975,7 @@ export class ShipView {
       const txt = near ? (typeof near.text === 'function' ? near.text() : near.text) : '';
       if (near !== this.near || txt !== this.nearText) {
         this.near = near; this.nearText = txt;
-        this.$prompt.hidden = !near;
+        this.$prompt.hidden = !near; this.$also.hidden = !near?.also; if (near?.also) this.$also.innerHTML = `${isTouch() ? '' : '<kbd>F</kbd> '}${near.also.text()}`;
         if (near) this.$prompt.innerHTML = `${isTouch() ? '' : '<kbd>E</kbd> '}${txt}`;
       }
       if (near && I.dodge) { this.act(near.act, near); I.dodge = 0; }
@@ -958,8 +984,10 @@ export class ShipView {
       const fighting = this.area === this.sim && !this.uiOpen;
       if (this.sword) { this.sword.aim = this.gunView.ray(); this.sword.cam = this.camera; this.sword.ads = this.gunView.adsK > 0.05; this.sword.world = this.simWorld ||= worldOfBoxes(this.sim.boxes); this.sword.onFire = () => this.gunView.fired(); this.sword.onGunHit = (k) => this.gunView.hit(k); this.sword.vm = this.gunView.vm; }
       const pdt = this.sword ? this.sword.update(dt, I, P, this.simTargets, fighting) : dt;
+      // (the scabbard turns in behind the leg where a bench, a chair or a root is in its way)
+      if (this.sword && this.area !== this.sim) { const near = this.area.boxes.filter((b) => b.max.y > P.pos.y + 0.05 && b.min.y < P.pos.y + 1.2 && b.min.x < P.pos.x + 1.3 && b.max.x > P.pos.x - 1.3 && b.min.z < P.pos.z + 1.3 && b.max.z > P.pos.z - 1.3); this.sword.foldScabbard(dt, (x, y, z) => near.some((b) => x > b.min.x - 0.03 && x < b.max.x + 0.03 && y > b.min.y && y < b.max.y + 0.03 && z > b.min.z - 0.03 && z < b.max.z + 0.03) || (rootTop(x, z) ?? -99) > y); }
       if (this.sword && this.area === this.sim) this.bots.update(pdt * calm, P, this.sword, fighting);
-      P.update(pdt, I, { boxes: this.area.boxes, camYaw: this.camYaw, killY: this.area.killY, spawn: this.area.spawn, water: this.area.water });
+      P.update(pdt, I, { boxes: this.area.boxes, camYaw: this.camYaw, killY: this.area.killY, spawn: this.area.spawn, water: this.area.water, slope: this.area.slope, within: this.area.within });
       this.updateMeters(P);
       if (!this.$ward.hidden && this.area === this.deck) {
         // wardrobe preview: face-on, framed to the left of the panel
@@ -979,12 +1007,12 @@ export class ShipView {
       if (Math.abs(this.camRoll) > 1e-3) this.camera.rotateZ(this.camRoll);
       const hs = Math.hypot(P.vel.x, P.vel.z);
       const fovWant = THREE.MathUtils.lerp(this.area !== this.deck ? 60 + (wr ? 7 : THREE.MathUtils.clamp((hs - 6.5) * 1.2, 0, 4)) : 60, this.gunView.fov(kit), adsK);
-      if (!this.navLook && Math.abs(this.camera.fov - fovWant) > 0.05) { this.camera.fov += (fovWant - this.camera.fov) * Math.min(1, dt * (adsK > 0 ? 14 : 5)); this.camera.updateProjectionMatrix(); }
+      if (!this.navLook && !this.director && Math.abs(this.camera.fov - fovWant) > 0.05) { this.camera.fov += (fovWant - this.camera.fov) * Math.min(1, dt * (adsK > 0 ? 14 : 5)); this.camera.updateProjectionMatrix(); }
       const sk = this.sword?.shake || 0;
       if (sk > 0) { const k = sk * sk * 0.12; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; }
       if ((this.navOpen || this.dive) && this.area === this.deck) this.navCam(dt);
       else if (this.navLook) {
-        this.navLook = null; this.navShift = this.navShiftY = 0;
+        this.navLook = this.navPos = null; this.navShift = this.navShiftY = 0;
         this.camera.clearViewOffset(); this.char.root.visible = !this.helm && !this.mechActive;
       }
     }
@@ -1004,10 +1032,12 @@ export class ShipView {
     if (!T) return;
     this.navT = (this.navT || 0) + dt;
     // a phone held upright: a wider lens so the whole hologram fits the gap between the list and the card
-    const portrait = innerWidth < innerHeight, baseFov = portrait ? 84 : 60;
-    const a = Math.sin(this.navT * 0.12) * 0.35, rad = portrait ? 11.5 : 10.5;
-    const want = _v.set(T.x + Math.sin(a) * rad, portrait ? 8 : 7.6, T.z + Math.cos(a) * rad);
-    const look = _v2.set(T.x, portrait ? 4 : 3.6, T.z);
+    // (the observatory's table from over its own rail, close and wide: past that are treetops)
+    const portrait = innerWidth < innerHeight, G = ROOM.garden.round, inG = Math.hypot(T.x - G.x, T.z - G.z) < G.r, a = Math.sin(this.navT * 0.12) * 0.05 + (inG ? Math.atan2(G.x - T.x, G.z - T.z) : 0), M = this.galaxy.view, base = this.galaxy.group.position.y + (portrait && this.galaxy.level === 'sol' ? 1.05 : 0), full = M.rad * (portrait ? 1.12 : 1), rad = inG ? Math.min(6, full) : full;
+    // (as near as the map asks for: what it cannot step back it takes with a wider lens)
+    const baseFov = 2 * Math.atan(Math.tan((portrait ? 78 : 56) * Math.PI / 360) * full / rad) * 180 / Math.PI;
+    const want = _v.set(T.x + Math.sin(a) * rad, base + M.look + (M.y - M.look) * rad / full, T.z + Math.cos(a) * rad);
+    const look = _v2.set(T.x, base + M.look, T.z);
     this.char.root.visible = false;
     // centre the hologram in the gap the table's UI leaves (between the mode column and the destination card)
     const L = document.querySelector('.evn-find')?.getBoundingClientRect(), R = document.querySelector('.evn-card')?.getBoundingClientRect();
@@ -1030,9 +1060,10 @@ export class ShipView {
     } else if (Math.abs(C.fov - baseFov) > 0.05) { C.fov += (baseFov - C.fov) * Math.min(1, dt * 3); C.updateProjectionMatrix(); }
     if (!this.navLook) { this.navLook = new THREE.Vector3(); C.getWorldDirection(this.navLook).multiplyScalar(6).add(C.position); }
     const f = this.dive ? 1 - Math.exp(-dt * 8) : 1 - Math.exp(-dt * 2.6);
-    C.position.lerp(want, f);
+    // (from where it was, not from where the camera behind your back has just put it)
+    C.position.copy((this.navPos ||= C.position.clone()).lerp(want, f));
     this.navLook.lerp(look, f);
-    C.lookAt(this.navLook);
+    C.lookAt(this.navLook); C.updateMatrixWorld(); this.ui.mapFrame(C);
   }
 
   updateMech(dt, I, adsK = 0) {
@@ -1099,6 +1130,7 @@ export class ShipView {
 
   // third-person camera around `head`, pulled in when something is between it and the character
   chaseCam(dt, head, distWant, collide) {
+    if (this.director) { this.director(dt); return; } // (somebody else holds the camera: the start menu, ui/titleLive.js)
     const cp = this.camPitch;
     const want = _v2.set(Math.sin(this.camYaw) * Math.cos(cp), Math.sin(cp), Math.cos(this.camYaw) * Math.cos(cp));
     let dist = distWant;

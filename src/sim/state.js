@@ -202,6 +202,7 @@ function resolveVoyage(s) {
   s.stats.voyages = (s.stats.voyages || 0) + 1;
   s.stats.mined += n;
   const wasAboard = s.aboard;
+  if (wasAboard) (s.been ||= {})[v.to] = 1; // (a world you have been to yourself: the Star Loom counts them)
   if (base && wasAboard) s.presence = v.to;
   s.aboard = false;
   emit('toast', { text: founded ? `Fleet arrived · ${body.base} established at ${body.name}!` : `Fleet arrived at ${body.name}${n ? ` · unloaded ${Math.round(n)} t` : ''}`, kind: 'good' });
@@ -367,6 +368,7 @@ export function hydrate(raw) {
   for (const sh of s.ships) sh.at = sh.at || 'earth';
   s.stats = { voyages: 0, ...s.stats };
   s.earth = { cars: ['bicycle', 'moped', 'sedan'], homes: [], story: {}, jobs: 0, earned: 0, ...(raw.earth || {}) };
+  s.been = raw.been || Object.fromEntries([s.presence, ...Object.keys(s.bases)].map((id) => [id, 1])); // (a save from before this was kept: wherever there is a station)
   const now = Date.now();
   // Time spent offline always passes at 1x.
   s.clock = { sim: s.clock.sim + (now - s.clock.real), real: now, scale: 1 };

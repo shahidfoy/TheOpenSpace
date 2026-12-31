@@ -4,6 +4,9 @@ import { NAV_PLACES } from './navPlaces.js';
 import { LANDMARKS } from './landmarks.js';
 import { stormPlaces } from '../render/earthView.js';
 import { build, coords, find } from '../ui/navSearch.js';
+import { BODIES } from './bodies.js';
+import { BODY } from '../sim/orbits.js';
+import { SITES } from './worldSites.js';
 
 // WHAT THE NAVIGATION TABLE LISTS: the destinations, every ready made drop (a walk, a ride, a flight), every landmark the
 // game has built, some three hundred cities, sights and wild places by name, live storms, and any spot at all by its
@@ -32,8 +35,15 @@ const TEXT = {
 };
 // a page for the table's card, in the shape of a destination
 export function spot(p) {
+  if (p.world) return worldPage(BODY[p.world], p.id);
   return { id: p.id, world: 'earth', spot: true, name: p.name, region: p.region, kicker: `EARTH · ${{ city: 'CITY', sight: 'LANDMARK', wild: 'WILDERNESS', storm: 'LIVE STORM', spot: 'COORDINATES' }[p.kind]}`, headline: p.name, tagline: p.region, desc: TEXT[p.kind](p),
     tags: p.kind === 'wild' ? ['Fly', 'Explore', 'Nature'] : p.kind === 'storm' ? ['Fly', 'Extreme weather'] : ['Open World', 'Drive', 'Fly'], status: 'live', lat: p.lat, lon: p.lon, art: 'earth', options: waysTo(p) };
+}
+
+// every other world of the solar system: your outpost there, if you have one
+function worldPage(b, id) {
+  return { id, world: b.id, body: b.id, far: true, name: b.name, region: b.base, kicker: { star: 'STAR', planet: 'PLANET', moon: `MOON OF ${BODY[b.parent]?.name.toUpperCase()}`, dwarf: 'DWARF PLANET' }[b.kind] || 'WORLD', tagline: SITES[b.id] ? `${b.base} · ${SITES[b.id][0]}` : b.base, desc: b.desc, tags: ['Mining', 'Outpost'], status: 'base',
+    needs: `Build an outpost first: send a Seed Ship to ${b.id === 'sun' ? 'the Sun' : b.name} from Fleet.`, options: [{ kind: 'base', id: b.id, modes: ['open', 'survival'], label: `Neural uplink to ${b.base}` }] };
 }
 
 const KIND = (d) => (d.status === 'planned' || d.world === 'alien' || d.world === 'deep' ? 'space' : d.world === 'earth' ? 'city' : 'space');
@@ -44,6 +54,7 @@ function items() {
   // (every ready made drop, straight to its line on the destination that has it)
   for (const a of ACTIVITIES.filter(activityReady)) { const d = DESTINATIONS.find((x) => x.options.some((o) => o.kind === 'act' && o.id === a.id)); if (d) L.push({ id: `act:${a.id}`, dest: d.id, opt: a.id, kind: 'drive', icon: a.icon, name: a.name, region: a.sub, lat: a.lat, lon: a.lon, also: a.mode, rank: 8 }); }
   for (const o of DEST.holo.options) L.push({ id: `sim:${o.id}`, dest: 'holo', opt: o.id, kind: 'space', icon: '⌬', name: optionLabel(o).split(' · ')[0], region: `Holo-sim · ${optionLabel(o).split(' · ')[1] || 'aboard Eden'}`, also: `simulation training ${o.id === 'track' ? 'car bike race circuit' : ''} ${o.id === 'sg' ? 'singapore marina bay' : ''}`, rank: -6 });
+  for (const b of BODIES) if (b.id !== 'earth' && !DESTINATIONS.some((d) => d.body === b.id)) L.push({ id: `world:${b.id}`, world: b.id, kind: 'space', icon: '●', name: b.name, region: b.base, also: `${b.kind} outpost world solar system`, rank: 7 });
   for (const p of NAV_PLACES) L.push({ ...p, icon: { city: '▦', sight: '◈', wild: '▲' }[p.kind], rank: p.kind === 'city' ? 6 : 4 });
   for (const m of LANDMARKS) if (!m.skin && m.name) L.push({ id: `mark:${m.id}`, kind: 'sight', icon: '◈', name: m.name, region: 'Landmark', lat: m.lat, lon: m.lon, also: m.id, rank: 5 });
   return (base = L);
@@ -51,7 +62,7 @@ function items() {
 let index = null;
 export const FILTERS = [['all', 'All'], ['city', 'Cities'], ['sight', 'Landmarks'], ['wild', 'Nature'], ['drive', 'Drives & flights'], ['space', 'Space & sims']];
 const storms = () => stormPlaces().map((s) => ({ id: `at:${s.id}`, kind: 'storm', icon: '◍', name: s.name, region: 'Live storm', lat: s.lat, lon: s.lon, also: 'hurricane typhoon cyclone weather', rank: 10 }));
-const here = (c) => ({ id: `at:spot:${c.lat.toFixed(4)}:${c.lon.toFixed(4)}`, kind: 'spot', icon: '⌖', name: `${Math.abs(c.lat).toFixed(3)}°${c.lat < 0 ? 'S' : 'N'} ${Math.abs(c.lon).toFixed(3)}°${c.lon < 0 ? 'W' : 'E'}`, region: 'Exact coordinates', lat: c.lat, lon: c.lon });
+export const here = (c) => ({ id: `at:spot:${c.lat.toFixed(4)}:${c.lon.toFixed(4)}`, kind: 'spot', icon: '⌖', name: `${Math.abs(c.lat).toFixed(3)}°${c.lat < 0 ? 'S' : 'N'} ${Math.abs(c.lon).toFixed(3)}°${c.lon < 0 ? 'W' : 'E'}`, region: 'Exact coordinates', lat: c.lat, lon: c.lon });
 // q: what was typed ('' lists the kind asked for) → [{ item, mark }]
 export function lookUp(q, kind = 'all') {
   const c = coords(q); if (c) return [{ item: here(c), mark: null }];

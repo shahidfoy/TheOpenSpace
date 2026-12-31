@@ -1,3 +1,4 @@
+import { pearl } from './sanctuary.js';
 import * as THREE from 'three';
 import { mats, shell, put, doorFrame } from './kit.js';
 import { loopTube, roundRectPts, roundRectShape } from './curves.js';
@@ -37,13 +38,14 @@ function mirror(A, view, ctx, x, z) {
 
 export function buildQuarters(A, view, ctx) {
   const K = mats(), S = A.scene, r = ROOM.quarters, H = r.h;
-  const wallWarm = new THREE.MeshStandardMaterial({ map: K.ceramic.map, color: 0xf0e4d8, roughness: 0.5 });
+  const honey = K.wood.clone(); honey.color.setRGB(1.35, 1.62, 1.6); honey.onBeforeCompile = K.wood.onBeforeCompile; honey.customProgramCacheKey = K.wood.customProgramCacheKey;
+  const wallWarm = new THREE.MeshStandardMaterial({ color: 0xc6b6ae, roughness: 0.5 });
   // accent lines in the room's theme colour (along the vault, the skirting and round the lounge's ceiling cove)
   const accent = new THREE.MeshStandardMaterial({ color: 0x05080c, emissive: THEMES[eden.s.theme].color, emissiveIntensity: 1.6 });
   const SH = shell(A, view, r, {
     open: { n: [[-39, -33, 4]] },
     glass: { s: [[-48, -24, 0.5, 5.4]], w: [[27, 43, 0.5, 5.4]] },
-    floor: K.wood, wall: wallWarm, tile: 3,
+    floor: honey, wall: wallWarm, ceil: pearl().ceil, tile: 3,
     accent,
   });
   doorFrame(A, -36, r.z0 - 0.25, 6, 4, 'x', 0xff9edb);
@@ -61,8 +63,7 @@ export function buildQuarters(A, view, ctx) {
   const s2 = sofa(2.6); s2.position.set(-32.9, 0, 39.3); s2.rotation.y = Math.PI / 2; S.add(s2); A.collider(-33.5, 0, 37.9, 1.2, 0.8, 2.8);
   const t1 = table(1.8, 1, 0.42); t1.position.set(-29, 0, 39.6); S.add(t1); A.collider(-29.9, 0, 39.1, 1.8, 0.45, 1);
   const lp = lamp(); lp.position.set(-24, 0, 36.5); S.add(lp);
-  A.interact.push({ pos: new THREE.Vector3(-29, 0, 38.4), r: 1.5, text: 'Sit down · enjoy the view', act: 'sofa' });
-  view.sofaSeat = new THREE.Vector3(-29, 1.15, 36.9);
+  (ctx.seats ||= []).push({ x: -29, y: 0, z: 37.06, ry: 0, h: 0.54, half: 1.5, soft: true, text: 'Sit down · enjoy the view' }, { x: -32.62, y: 0, z: 39.3, ry: Math.PI / 2, h: 0.54, half: 0.75, soft: true });
   // plants in tall pots by the window
   for (const [x, z] of [[-23.4, 45], [-47.2, 45]]) {
     put(S, new THREE.CylinderGeometry(0.4, 0.3, 0.8, 16), K.white, x, 0.4, z);
@@ -115,7 +116,7 @@ export function buildQuarters(A, view, ctx) {
   void themeLight;
   A.interact.push({ pos: new THREE.Vector3(-31.8, 0, r.z0 + 1.4), r: 1.3, text: () => `Room lighting · ${THEMES[eden.s.theme].name}`, act: 'theme' });
 
-  const warm = new THREE.PointLight(0xffd4a8, 16, 22, 1.6); warm.position.set(-36, 5, 36); warm.userData.room = 'quarters'; S.add(warm);
+  const warm = new THREE.PointLight(0xffd4a8, 15, 24, 1.5); warm.position.set(-36, 3.4, 34); warm.userData.room = 'quarters'; S.add(warm);
   const sync = (w) => {
     if (w === 'theme' || w === undefined) accent.emissive.set(THEMES[eden.s.theme].color);
     if (w === 'display') syncShelf();

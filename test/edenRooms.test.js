@@ -23,6 +23,12 @@ for (const p of NAV_PLACES) assert.ok(p.name && p.region && Math.abs(p.lat) < 86
   assert.equal(R.step(0.016), false); R.push(0, 0, 0.5, 0.3); let far = 0; for (let i = 0; i < 90; i++) { R.step(1 / 60); far = Math.max(far, Math.abs(at(1.5))); } assert.ok(far > 1e-3, `${far}`);
   for (let i = 0; i < 60 * 8; i++) { if (i % 9 === 0 && i < 240) R.push(1, 1, 2, 0.4); R.step(1 / 60); } for (const h of R.h) assert.ok(Math.abs(h) <= 1); for (let i = 0; i < 60 * 8; i++) R.step(1 / 60); assert.ok(R.h.every((h) => h === 0));
 }
+{ // left in peace they dance in two rings, and leap; in the air or not they stay over the pond, and food ends the dance
+  const room = (x, z) => 1 - Math.hypot(x / 5.15, z / 3.65), S = new School(12, { cx: 0, cz: 0, room, rnd: seeded() }); let danced = 0, leapt = 0, high = 0, out = 0, down = 0;
+  for (let i = 0; i < 60 * 90; i++) { S.step(1 / 60); leapt += S.splash.length; for (const f of S.fish) { high = Math.max(high, f.h); if (f.h < 0) down++; if (room(f.x, f.z) <= 0) out++; } if (S.dancing === 1 && !danced && S.rest < -12) { danced = 1; const near = S.fish.filter((f, k) => !f.leap && Math.abs(Math.hypot(f.x, f.z) - (k % 2 ? 1.95 : 1.05)) < 0.6).length; assert.ok(near >= 8, `in their rings: ${near}`); } }
+  assert.ok(danced && leapt > 1 && high > 0.5 && high < 1.2 && !out && !down, JSON.stringify({ danced, leapt, high, out, down }));
+  S.rest = -5; S.throwFood(0.5, 0.5); S.step(1 / 60); assert.equal(S.dancing, 0);
+}
 { // the koi keep to the water, come to food and eat it, and flee a wader
   const room = (x, z) => 1 - Math.hypot(x / 6, z / 4.5), S = new School(9, { cx: 0, cz: 0, room, rnd: seeded() }), inside = () => S.fish.every((f) => room(f.x, f.z) > 0);
   for (let i = 0; i < 1800; i++) { S.step(1 / 30); assert.ok(inside()); }

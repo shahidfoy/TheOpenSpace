@@ -334,7 +334,7 @@ export function patient(renderer, sending) {
   let queue = [], looked = 0;
   P.ahead = (camera, target) => {
     if (!P.on || !P.scene || P.rank < 9) return;
-    if (!queue.length && performance.now() - looked > 700) { looked = performance.now(); queue = todo(P.scene); }
+    if (!queue.length && performance.now() - looked > 700) { looked = performance.now(); queue = todo(P.scene); for (const p of programs) if (!p.done && !p.had && p.isReady()) p.had = looked; } // (its few seconds' rest counts from when it was there, seen or not)
     P.waiting = queue.length;
     while (queue.length && !over()) begin([queue.shift()], camera, target);
   };

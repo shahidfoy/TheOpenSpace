@@ -14,11 +14,13 @@ import { makePhone } from './accessories.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const { clamp, smoothstep } = THREE.MathUtils;
 const ease = (k) => k * k * (3 - 2 * k);
+const glide = (k) => k * k * k * (10 - 15 * k + 6 * k * k); // (how a hand really travels: gently off, gently there)
 
 // Where a hand can be, for a left hand (the right one mirrored). on: the bone it goes with; p: the wrist from that bone at
 // rest (w: that share of the hips' own half width added outward; b, f: of their back and front); fingers: the way the
 // fingers point; palm: the way the palm faces; elbow: where the elbow goes; curl: how closed; lift: how far the shoulder
-// comes up
+// comes up; via: a place it passes on its way up there and down again (the hand goes round the shoulder, before the body);
+// rub: how far it slides up and down once it is there
 const HANDS = {
   // by the thigh, a little ahead of it, the elbow just off the body
   hang: { on: 'hips', p: [0.045, -0.06, 0.045], w: 1, fingers: [-0.06, -1, 0.16], palm: [-1, 0, -0.28], elbow: [0.45, 0, -1], curl: 0.16 },
@@ -31,16 +33,18 @@ const HANDS = {
   // behind the back, one hand in the other
   back: { on: 'hips', p: [0.055, 0.03, -0.045], b: -1, fingers: [-1, -0.42, -0.05], palm: [0, 0.1, -1], elbow: [1, 0, -0.55], curl: 0.3 },
   // the back of the neck
-  neck: { on: 'head', p: [0.115, -0.025, -0.045], fingers: [-0.86, 0.12, -0.5], palm: [-0.45, 0, 0.9], elbow: [1, 0.05, 0.25], curl: 0.3, lift: 0.16 },
+  neck: { on: 'head', p: [0.115, -0.03, -0.05], fingers: [-0.88, 0.2, -0.44], palm: [-0.42, 0, 0.9], elbow: [1, -0.42, 0.5], curl: 0.34, lift: 0.14, via: 'rise', rub: 0.017 },
+  // (on the way up: the hand loose before the shoulder, the forearm folded, the elbow down and ahead)
+  rise: { on: 'chest', p: [0.215, 0.05, 0.2], fingers: [-0.34, 0.9, 0.1], palm: [-0.62, 0, -0.78], elbow: [0.62, -1, 0.3], curl: 0.42, lift: 0.05 },
   // up by the ear, and out from it: the hair pushed back
-  ear: { on: 'head', p: [0.15, 0.03, 0.035], fingers: [-0.45, 0.75, -0.45], palm: [-0.85, -0.1, -0.35], elbow: [0.8, -0.8, 0.35], curl: 0.3, lift: 0.1 },
+  ear: { on: 'head', p: [0.15, 0.03, 0.035], fingers: [-0.45, 0.75, -0.45], palm: [-0.85, -0.1, -0.35], elbow: [0.8, -0.8, 0.35], curl: 0.3, lift: 0.1, via: 'rise' },
   flick: { on: 'head', p: [0.27, -0.05, -0.04], fingers: [0.35, 0.8, -0.5], palm: [-0.3, 0.35, -0.9], elbow: [0.6, -1, 0.1], curl: 0.1, lift: 0.1 },
   // the phone, held at the chest
   phone: { on: 'chest', p: [0.045, -0.02, 0.24], fingers: [-0.3, 0.8, 0.45], palm: [-0.25, 0.42, -0.87], elbow: [0.6, -1, -0.3], curl: 0.34 },
   // the nails, looked over
   nails: { on: 'chest', p: [0.085, -0.075, 0.265], fingers: [-0.35, 0.85, 0.25], palm: [-0.15, 0.2, -1], elbow: [0.7, -1, -0.2], curl: 0.36 },
   // shading the eyes
-  shade: { on: 'head', p: [0.135, 0.125, 0.135], fingers: [-0.95, 0.12, 0.08], palm: [0, -0.86, -0.4], elbow: [1, -0.15, 0.45], curl: 0.04, lift: 0.16 },
+  shade: { on: 'head', p: [0.135, 0.125, 0.135], fingers: [-0.95, 0.12, 0.08], palm: [0, -0.86, -0.4], elbow: [1, -0.15, 0.45], curl: 0.04, lift: 0.16, via: 'rise' },
   // arms up, a good stretch
   up: { on: 'head', p: [0.045, 0.4, -0.02], fingers: [-0.3, 0.9, 0], palm: [0.2, 0.3, 1], elbow: [1, 0, -0.1], curl: 0.1, lift: 0.34 },
 };
@@ -76,12 +80,12 @@ const ANYONE = {
 
 // What they do now and then: over the base, for so many seconds. own: the head is busy with it, no looking round
 const BREAKS = {
-  neckrub: { t: 2.8, own: true, o: { R: 'neck', neck: [0.12, 0, 0.05], head: [0.12, -0.1, 0.12], chest: [0.08, -0.06, -0.02] } },
+  neckrub: { t: 4, own: true, o: { R: 'neck', neck: [0.12, 0, 0.05], head: [0.12, -0.1, 0.12], chest: [0.08, -0.06, -0.02] } },
   lookup: { t: 3.4, own: true, o: { neck: [-0.16, 0.1, 0], head: [-0.24, 0.16, -0.04], chest: [-0.09, 0.03, 0.05] } },
   phone: { t: 4.2, own: true, phone: true, o: { R: 'phone', neck: [0.16, 0, 0], head: [0.24, -0.06, 0.03], chest: [0.07, 0, 0.03] } },
-  hair: { t: 2.4, own: true, o: { R: 'ear', neck: [0, 0, -0.06], head: [-0.05, -0.1, -0.16] }, then: { R: 'flick', neck: [-0.05, 0, 0], head: [-0.13, 0.16, 0.05] } },
+  hair: { t: 3, own: true, o: { R: 'ear', neck: [0, 0, -0.06], head: [-0.05, -0.1, -0.16] }, then: { R: 'flick', neck: [-0.05, 0, 0], head: [-0.13, 0.16, 0.05] } },
   nails: { t: 3.2, own: true, o: { R: 'nails', neck: [0.1, -0.04, 0], head: [0.13, -0.14, -0.1] } },
-  shade: { t: 3.2, own: true, o: { R: 'shade', L: 'hip', neck: [-0.06, -0.1, 0], head: [-0.12, -0.16, 0.05], chest: [-0.06, -0.08, -0.04], fL: [0.12, 0.1, 0.35, 0] } },
+  shade: { t: 3.6, own: true, o: { R: 'shade', L: 'hip', neck: [-0.06, -0.1, 0], head: [-0.12, -0.16, 0.05], chest: [-0.06, -0.08, -0.04], fL: [0.12, 0.1, 0.35, 0] } },
   stretch: { t: 2.9, own: true, o: { L: 'up', R: 'up', hips: [0, -0.004, 0], lean: [0, 0, 0], spine: [-0.08, 0, 0.03], chest: [-0.13, 0, 0.06], neck: [-0.05, 0, 0.03], head: [-0.13, 0, 0.1], fL: [0.09, 0.02, 0.15, 0], fR: [0.08, 0, 0.15, 0] } },
   shift: { t: 5.5, flip: true },
 };
@@ -93,12 +97,13 @@ const flip = (p) => {
 // in the rain: shoulders up, chin down
 const HUNCH = { spine: 0.05, chest: 0.09, neck: 0.1, head: 0.05, lift: 0.14 };
 
-const FADE = 0.4, BREAK_FADE = 0.34;  // s: into the stance, and in and out of a break
+const FADE = 0.4, REACH = [0.42, 0.95]; // s: into the stance; and for a hand to get somewhere else, by how far that is (m)
 const FIRST = 5.4, GAP = [6, 10];     // s: before the first break, and between them
 const LOOK_FAR = { person: 9, car: 16 }, LOOK_MAX = 60 * Math.PI / 180, LOOK_TURN = 3.2; // m, rad, and how briskly the head follows (1/s)
 
 const LEAN = ['hips', 'spine', 'chest', 'neck', 'head'];
 const _a = V(), _b = V(), _c = V(), _d = V(), _e = V(), _t = V(), _x = V(), _y = V(), _z = V(), _s = V();
+const _p1 = V(), _p2 = V(), _p3 = V(), _q4 = new THREE.Quaternion(), _q5 = new THREE.Quaternion();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _qh = new THREE.Quaternion(), _qe = new THREE.Quaternion();
 const _m = new THREE.Matrix4(), _eu = new THREE.Euler();
 // the turn that takes the directions (a0, b0) to (a, b); each pair square to each other and of length one
@@ -206,8 +211,8 @@ export class Stances {
     for (const key of ['L', 'R']) {
       const l = this.limbs[key], to = goal[key];
       if (this.fresh || !l.to) { l.to = to; l.from = null; l.k = 1; }
-      else if (l.to !== to) { l.from = { pos: l.pos.clone(), quat: l.quat.clone(), pole: l.pole.clone(), curl: l.curl, lift: l.lift }; l.to = to; l.k = 0; }
-      l.k = Math.min(1, l.k + dt / BREAK_FADE / (l.from ? 1.35 : 1));
+      else if (l.to !== to) { l.from = { pos: l.pos.clone(), quat: l.quat.clone(), pole: l.pole.clone(), curl: l.curl, lift: l.lift, via: HANDS[to].via || HANDS[l.to].via }; l.to = to; l.k = 0; l.took = 0; }
+      l.k = Math.min(1, l.k + dt / (l.took || REACH[0]));
     }
     if (goal.phone && !this.phone) this.makePhone();
     if (this.phone) this.phone.visible = !!goal.phone && this.limbs.R.k > 0.55;
@@ -330,10 +335,10 @@ export class Stances {
     square(_e, _b);
   }
 
-  // the place a hand is meant to be, into the limb's pos, quat, pole (all in the world)
-  place(l, sword, br) {
-    const H = HANDS[l.to], s = l.s, u = this.u, z = this.size;
-    const p = _t.set(H.p[0] * u + (H.w || 0) * this.hip.w, H.p[1] * u, H.p[2] * u + (H.b || 0) * this.hip.back);
+  // the place `to` for a hand, now, in the world: where the wrist is (p), which way round the hand is (q), and where the elbow goes (e)
+  spot(l, to, sword, br, p, q, e) {
+    const H = HANDS[to], s = l.s, u = this.u, z = this.size;
+    p.set(H.p[0] * u + (H.w || 0) * this.hip.w, H.p[1] * u, H.p[2] * u + (H.b || 0) * this.hip.back);
     p.x *= s;
     if (H.on === 'hilt') {
       // the middle of the grip, where the sword hangs now
@@ -349,10 +354,31 @@ export class Stances {
     p.y += br * 0.002;
     const dir = (v, o) => o.set(v[0] * s, v[1], v[2]).applyQuaternion(_q);
     const F = dir(H.fingers, _b).normalize(), M = square(dir(H.palm, _c), F);
-    turnTo(F, _y.copy(M), l.handR, _q2);
-    _d.set(H.elbow[0] * s, H.elbow[1], H.elbow[2]).applyQuaternion(_qh);
-    const f = l.from, k = f ? ease(l.k) : 1;
-    if (f) {
+    turnTo(F, _y.copy(M), l.handR, q);
+    e.set(H.elbow[0] * s, H.elbow[1], H.elbow[2]).applyQuaternion(_qh).normalize();
+    return H;
+  }
+
+  // the place a hand is meant to be, into the limb's pos, quat, pole (all in the world)
+  place(l, sword, br) {
+    const s = l.s, u = this.u, z = this.size, p = _p1, H = this.spot(l, l.to, sword, br, p, _q2, _d), f = l.from, k = f ? glide(l.k) : 1;
+    // (there: it does not just lie there, it rubs)
+    if (H.rub) { l.there = f ? 0 : Math.min(1, (l.there || 0) + 0.03); const a = Math.sin(this.brkT * 5.6) * H.rub * u * l.there; p.y += a * z; _q2.multiply(_q4.setFromAxisAngle(_y.set(0, 0, 1), s * a * 4)); }
+    if (f && f.via) {
+      // up there, or down from there: one round sweep by way of `via`, the hand turning over as it goes; the elbow leads on
+      // the way up and is let down first on the way back
+      const v = this.spot(l, f.via, sword, br, _p2, _q4, _p3), up = !!H.via, a = 1 - k, ke = glide(clamp(l.k * 1.12, 0, 1));
+      if (!l.took) l.took = clamp((f.pos.distanceTo(_p2) + _p2.distanceTo(p)) / z * REACH[1] * (up ? 1 : 1.12), REACH[0], 1.15);
+      // (a curve through via itself, half way)
+      _p2.multiplyScalar(2).addScaledVector(f.pos, -0.5).addScaledVector(p, -0.5);
+      l.pos.copy(f.pos).multiplyScalar(a * a).addScaledVector(_p2, 2 * a * k).addScaledVector(p, k * k);
+      _q5.copy(f.quat).slerp(_q4, k); _q4.slerp(_q2, k); l.quat.copy(_q5).slerp(_q4, k);
+      l.pole.copy(f.pole).normalize().multiplyScalar((1 - ke) ** 2).addScaledVector(_p3, 2 * ke * (1 - ke)).addScaledVector(_d, ke * ke);
+      const mix = (x, y, w) => x * a * a + y * 2 * a * k + w * k * k;
+      l.curl = mix(f.curl, v.curl, H.curl); l.lift = mix(f.lift, v.lift || 0, H.lift || 0);
+      if (l.k >= 1) l.from = null;
+    } else if (f) {
+      if (!l.took) l.took = clamp(f.pos.distanceTo(p) / z * REACH[1], REACH[0], 1);
       // on the way: out and round, not through the body
       const arc = Math.sin(k * Math.PI) * 0.09 * u;
       l.pos.lerpVectors(f.pos, p, k).add(_e.set(s * arc, 0, arc * 0.7).applyQuaternion(_qh));
