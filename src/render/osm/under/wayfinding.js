@@ -24,20 +24,21 @@ export function arrowFor(fx, fz, wx, wz) {
 }
 
 export class WayPlan {
-  constructor(F) { this.F = F; this.open = new Map(); }
-  floor(i, j) { const k = i * 65536 + j; let v = this.open.get(k); if (v === undefined) this.open.set(k, (v = this.F.d(i * CELL, j * CELL) < -0.6)); return v; }
-  cell(x, z, r = 2) { const i = Math.round(x / CELL), j = Math.round(z / CELL); let b = null, bd = 1e9; for (let a = -r; a <= r; a++) for (let c = -r; c <= r; c++) if (this.floor(i + a, j + c)) { const d = Math.hypot((i + a) * CELL - x, (j + c) * CELL - z); if (d < bd) { bd = d; b = (i + a) * 65536 + j + c; } } return b; }
+  // (fine: every metre, for a station with passages hardly wider than the stairs in them)
+  constructor(F, fine = false) { this.F = F; this.open = new Map(); this.c = fine ? 1 : CELL; this.look = (LOOK * CELL) / this.c; }
+  floor(i, j) { const k = i * 65536 + j; let v = this.open.get(k); if (v === undefined) this.open.set(k, (v = this.F.d(i * this.c, j * this.c) < -0.6)); return v; }
+  cell(x, z, r = (2 * CELL) / this.c) { const i = Math.round(x / this.c), j = Math.round(z / this.c); let b = null, bd = 1e9; for (let a = -r; a <= r; a++) for (let c = -r; c <= r; c++) if (this.floor(i + a, j + c)) { const d = Math.hypot((i + a) * this.c - x, (j + c) * this.c - z); if (d < bd) { bd = d; b = (i + a) * 65536 + j + c; } } return b; }
   // how far every cell within reach is from (x, z), over the floor
   from(x, z) {
     const D = new Map(), k0 = this.cell(x, z); if (k0 == null) return D; D.set(k0, 0); let ring = [k0];
-    for (let s = 1; ring.length && s * CELL < REACH; s++) { const next = []; for (const k of ring) { const i = Math.floor(k / 65536), j = k % 65536; for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { const q = (i + a) * 65536 + j + b; if (D.has(q) || !this.floor(i + a, j + b)) continue; D.set(q, s); next.push(q); } } ring = next; }
+    for (let s = 1; ring.length && s * this.c < REACH; s++) { const next = []; for (const k of ring) { const i = Math.floor(k / 65536), j = k % 65536; for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { const q = (i + a) * 65536 + j + b; if (D.has(q) || !this.floor(i + a, j + b)) continue; D.set(q, s); next.push(q); } } ring = next; }
     return D;
   }
   // from (x, z), where the way down D has got to a few metres on: [dx, dz], how far it is in all; or null: no way
   next(D, x, z) {
-    let k = this.cell(x, z); if (k == null || !D.has(k)) return null; const d0 = D.get(k); if (d0 < 2) return null;
-    for (let n = 0; n < LOOK && D.get(k) > 0; n++) { const i = Math.floor(k / 65536), j = k % 65536; let b = k; for (let a = -1; a < 2; a++) for (let c = -1; c < 2; c++) { const q = (i + a) * 65536 + j + c; if (D.has(q) && D.get(q) < D.get(b)) b = q; } if (b === k) break; k = b; }
-    return { dx: Math.floor(k / 65536) * CELL - x, dz: (k % 65536) * CELL - z, d: d0 * CELL };
+    let k = this.cell(x, z); if (k == null || !D.has(k)) return null; const d0 = D.get(k); if (d0 * this.c < 2 * CELL) return null;
+    for (let n = 0; n < this.look && D.get(k) > 0; n++) { const i = Math.floor(k / 65536), j = k % 65536; let b = k; for (let a = -1; a < 2; a++) for (let c = -1; c < 2; c++) { const q = (i + a) * 65536 + j + c; if (D.has(q) && D.get(q) < D.get(b)) b = q; } if (b === k) break; k = b; }
+    return { dx: Math.floor(k / 65536) * this.c - x, dz: (k % 65536) * this.c - z, d: d0 * this.c };
   }
 }
 
@@ -96,7 +97,7 @@ export function sayAt(plan, ways, x, z, fx, fz) {
 
 // U: the station's builder (concourse.js); strips: its passages. Hangs the signs, and gives U.exitsOf(X): the exits near stair X
 export function* hangSigns(U, strips, order) {
-  const plan = new WayPlan(U.field), ways = [], end = (X) => [X.m[0] + X.u[0] * (X.run + 1.6), X.m[1] + X.u[1] * (X.run + 1.6)];
+  const plan = new WayPlan(U.field, U.fine), ways = [], end = (X) => [X.m[0] + X.u[0] * (X.run + 1.6), X.m[1] + X.u[1] * (X.run + 1.6)];
   for (const X of U.wells) { const [x, z] = end(X), D = plan.from(x, z); if (D.size > 4) for (const line of X.plat ? [X.line].flat() : [0]) ways.push(X.plat ? { X, D, line, key: `${line?.en}|${line?.colour}|${line?.to}` } : { X, D, exit: X.no }); yield; }
   // (from a lower storey: up the stairs to the ways out of the one above)
   for (const { X, of } of U.ups || []) { const D = plan.from(X.m[0] - X.u[0] * 1.6, X.m[1] - X.u[1] * 1.6), exit = of.exitsOf?.(X) || []; if (D.size > 4 && exit.length) ways.push({ X, D, exit, up: true }); yield; }
@@ -122,9 +123,9 @@ export function* hangSigns(U, strips, order) {
     }
   }
   // the platforms: to the stairs, and what is up them
-  U.exitsOf = (X) => { const [x, z] = end(X), k = plan.cell(x, z), L = []; for (const w of ways) if (!w.line && (w.up || !w.X.plat) && w.D.has(k)) for (const no of [w.exit].flat()) L.push([w.D.get(k), String(no || '')]); return [...new Set(L.sort((a, b) => a[0] - b[0]).map((e) => e[1]))].slice(0, 4); };
+  U.exitsOf = (X) => { if (X.exits) return X.exits; const [x, z] = end(X), k = plan.cell(x, z), L = []; for (const w of ways) if (!w.line && (w.up || !w.X.plat) && w.D.has(k)) for (const no of [w.exit].flat()) L.push([w.D.get(k), String(no || '')]); return [...new Set(L.sort((a, b) => a[0] - b[0]).map((e) => e[1]))].slice(0, 4); };
   for (const Q of U.platSigns || []) {
-    const say = (sg) => { let b = null; for (const X of Q.mine) { const d = (X.s0 - Q.s) * sg; if (d > 1 && (!b || d < b.d)) b = { d, X }; } return b ? [{ arrow: 0, exits: U.exitsOf(b.X) }] : Q.line ? [{ arrow: null, line: Q.line }] : null; }; // (no stair that way: whose platform this is)
+    const say = (sg) => { if (Q.says) return Q.says; let b = null; for (const X of Q.mine) { const d = (X.s0 - Q.s) * sg; if (d > 1 && (!b || d < b.d)) b = { d, X }; } return b ? [{ arrow: 0, exits: U.exitsOf(b.X) }] : Q.line ? [{ arrow: null, line: Q.line }] : null; }; // (no stair that way: whose platform this is)
     const A = say(1), B = say(-1), t = Q.t; if (A?.length) put(Q.x, Q.y, Q.z, t[0], t[1], Q.w, A); if (B?.length) put(Q.x, Q.y, Q.z, -t[0], -t[1], Q.w, B); if (A?.length || B?.length) U.hanger(Q.x, Q.y, Q.z, [-t[1], t[0]], Q.w, Q.top); yield;
   }
 }

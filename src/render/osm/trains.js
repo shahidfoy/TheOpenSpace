@@ -426,7 +426,7 @@ export class Trains {
     const mine = own[0].st; // (a train at another of its platforms is no use to you)
     if (this.list.some((R) => (R.T === mine.T && (R.atStop || !same(R.lastStop?.st))) || (R.due?.st === mine && now < R.due.until && !same(R.lastStop?.st)))) return;
     for (let k = 0; k < 4; k++) {
-      const { t, st } = own[Math.min(own.length - 1, k >> 1)], dir = (k & 1) === (this.ids & 1) ? 1 : -1;
+      const { t, st } = own[Math.min(own.length - 1, k >> 1)], dir = (k & 1) === (this.ids & 1) ? 1 : -1; if (st.T.way && dir !== st.T.way) continue; // (way: a track whose trains all run one way)
       // back up the line from the platform, against the way it will come
       let L = { t, T: st.T, dir: -dir, ramp: null }, gone = dir > 0 ? st.s : st.T.P[st.T.P.length - 1].s - st.s;
       for (let i = 0; i < 6; i++) {
@@ -460,7 +460,7 @@ export class Trains {
     const info = on?.info || this.lineOf(t, T), look = lookOf(T, info, t.data.region);
     const total = look.cars * look.len;
     if (Ls < total + 20) return;
-    const dir = on ? on.dir : Math.random() < 0.5 ? 1 : -1;
+    const dir = on ? on.dir : T.way || (Math.random() < 0.5 ? 1 : -1);
     // somewhere along it near you (its closest point, give or take 500 m)
     let bi = 0, bd = Infinity;
     const C = this._c ||= new THREE.Vector3();
