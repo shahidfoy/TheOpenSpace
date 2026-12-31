@@ -130,14 +130,14 @@ export class PauseMenu {
       return [
         { id: 'eden', name: 'GIVE UP', sub: 'what you carry stays here', body: tile('data-act="missionQuit"', 'eden', co && this.app.missions.crew.role === 'guest' ? 'LEAVE THE CREW' : co ? 'CALL IT OFF FOR ALL' : 'CALL IT OFF') },
         ...(co ? [] : [{ id: 'squad', name: 'SQUAD', sub: 'swap in the fight with 1 2 3', body: `<div class="pm-mates">${mates}</div>` }]),
-        { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') },
+        { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') + tile('data-act="report"', 'flag', 'REPORT A PROBLEM') },
         { id: 'resume', name: 'RESUME', sub: co ? 'the others did not stop' : 'back to the mission', key: touch ? '' : 'M', body: tile('data-act="camView"', 'eye', 'CAMERA') + (co ? '' : tile('data-act="photo"', 'camera', 'PHOTO')) },
       ];
     }
     if (I.arcade) return [ // (indoors: the way out, what you won, and the settings)
       { id: 'eden', name: 'LEAVE', sub: 'back to the street', body: tile('data-act="arcadeOut"', 'exit', 'LEAVE THE ARCADE') },
       { id: 'plush', name: 'PLUSHIES', sub: `${PLUSH.filter((p) => this.app.state.plush?.[p.id]).length} of ${PLUSH.length} found`, body: `<div class="pm-plush">${PLUSH.map((p) => { const n = this.app.state.plush?.[p.id] || 0; return `<span class="${n ? 'on' : ''}"><b>${n ? p.name : '? ? ?'}</b>${n > 1 ? `<em>×${n}</em>` : ''}</span>`; }).join('')}</div>` },
-      { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') },
+      { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') + tile('data-act="report"', 'flag', 'REPORT A PROBLEM') },
       { id: 'resume', name: 'RESUME', sub: 'back to the games', key: touch ? '' : 'M', body: tile('data-act="arcadeOut"', 'exit', 'LEAVE THE ARCADE') },
     ];
     return [
@@ -147,7 +147,7 @@ export class PauseMenu {
       { id: 'garage', name: 'GARAGE', sub: 'bring me a ride', go: 'data-open="phone:garage"', body: (cars.length ? `<div class="mn-vehs">${cars.map(veh).join('')}${I.onFoot ? veh('glider') + veh('plane') : ''}</div>` : '') + tile('data-open="phone:garage"', 'car', 'BUY · PAINT') + (I.driving ? (I.race ? tile('data-act="endRace"', 'flag', 'END RACE') : tile('data-act="startRace"', 'flag', 'STREET RACE')) : '') + (I.driving && I.repairCost > 0 ? tile('data-act="repairCar"', 'fix', `REPAIR ${I.repairCost}`) : '') },
       { id: 'squad', name: 'SQUAD', sub: I.onFoot ? (fight ? 'swap in the fight with 1 2 3' : 'who goes on') : 'on foot only', body: `<div class="pm-mates">${mates || '<p>On foot you have company.</p>'}</div>` },
       { id: 'class', name: 'CLASS', sub: fight ? 'not in the middle of a fight' : 'what you fight with', body: `<div class="pm-classes">${CLASSES.map((c) => `<button class="pm-class${c === classOf(this.who()) ? ' on' : ''}" data-cls="${c.id}" ${fight ? 'disabled' : ''}><b>${c.name.toUpperCase()}</b><em>${c.arms}</em><small>${c.text}</small></button>`).join('')}</div>` },
-      { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') + tile('data-act="help"', 'help', 'HOW TO PLAY') + tile('data-open="menu:credits"', 'info', 'CREDITS') },
+      { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') + tile('data-act="help"', 'help', 'HOW TO PLAY') + tile('data-open="menu:credits"', 'info', 'CREDITS') + tile('data-act="report"', 'flag', 'REPORT A PROBLEM') },
       { id: 'resume', name: 'RESUME', sub: D ? `back to ${D.name.toLowerCase()}` : 'back to the street', key: touch ? '' : 'M', body: (go ? tile(`data-act="${go[0]}"`, go[1], go[2]) : '') + (I.onFoot || I.driving ? tile('data-act="unstick"', 'gps', 'STUCK? BACK TO THE STREET') : '') + tile('data-act="camView"', 'eye', 'CAMERA') + tile('data-act="photo"', 'camera', 'PHOTO') + tile('data-open="phone:radio"', 'radio', 'RADIO') },
     ];
   }
@@ -501,7 +501,7 @@ export class PauseMenu {
     const start = edge('start', b(9)), a = edge('a', b(0)), back = edge('b', b(1)), dir = b(12) || y < -0.6 ? [0, -1] : b(13) || y > 0.6 ? [0, 1] : b(14) || x < -0.6 ? [-1, 0] : b(15) || x > 0.6 ? [1, 0] : null;
     let go = null;
     if (!dir) P.dir = null; else if (P.dir !== String(dir)) { P.dir = String(dir); P.at = now + 380; go = dir; } else if (now > P.at) { P.at = now + 110; go = dir; }
-    if (!hud.street() || this.app.earthView.loading || photo.active || this.leaving) return;
+    if (!hud.street() || this.app.earthView.loading || photo.active || this.leaving || document.body.classList.contains('xm-open')) return;
     if (start) { this.setPad(true); hud.panel ? hud.close() : hud.open('menu'); return; }
     if (!hud.panel) return;
     if (go || a || back) this.setPad(true);

@@ -100,6 +100,10 @@ A real-time threat globe: ransomware incidents posted on leak sites in the last 
 
 Browsers can't read most of these feeds (no CORS), so a serverless function aggregates them: `functions/packages/threats/feed/index.js` (cached 10 min, ~20 KB JSON) is served at `/api/threats/feed` on the game's own domain. In dev, `vite.config.js` serves the same function locally.
 
+## Players' reports
+
+**Report a problem** (settings, the street's menu, the start menu) takes down where you are and how the game is running, and `functions/packages/reports/send/index.js`, served at `/api/reports/send`, makes an issue of it here. It needs `GITHUB_ISSUES_TOKEN` (see [.env.example](.env.example)). In dev nothing is filed. An issue made on Earth has a `?drop=lat,lon` link that puts you at the very spot in a dev build.
+
 ## Hosting
 
 `npm run build` writes a static site to `dist/`, which any HTTPS static host can serve. **Every merge to `main` deploys to production.**

@@ -13,5 +13,5 @@ Include what you found, how to reproduce it, and what an attacker could do with 
 7 days, and we'll agree a disclosure date once a fix is ready.
 
 In scope: the game client, the serverless functions in `functions/` (`/api/threats/feed`,
-`/api/weather/storms`), and the build and deploy configuration. Third-party data feeds and hosted services
+`/api/weather/storms`, `/api/arcade/play`, `/api/reports/send`), and the build and deploy configuration. Third-party data feeds and hosted services
 belong to their providers.

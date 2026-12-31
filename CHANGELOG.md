@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-31
+
+### Added
+
+- **Report a problem**, in the settings, the street's menu and the start menu. It takes down where you are, you say what is wrong, and it becomes an issue on the game's GitHub. Everything that is sent is shown to you first.
+
+### Fixed
+
+- Aboard Eden, DROP TO EARTH, DECK MAP and FRIENDS no longer lie over the BASE, TECH, FLEET, MARKET and settings panels.
+
 ## [0.70.3] - 2026-12-31
 
 ### Fixed
@@ -2030,7 +2040,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.71.0...HEAD
+[0.71.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.3...v0.71.0
 [0.70.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.2...v0.70.3
 [0.70.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.1...v0.70.2
 [0.70.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.0...v0.70.1

@@ -87,7 +87,8 @@ Every model, texture, sound or data file needs a licence that allows redistribut
 
 ## Secrets
 
-Never commit API keys. Local keys go in `.env.local` (gitignored). Deployed keys go in the App Platform
+Never commit API keys. Local keys go in `.env.local` (gitignored); [.env.example](.env.example) lists
+them all. Deployed keys go in the App Platform
 environment as encrypted variables (see `.do/app.yaml`).
 
 ## Conduct

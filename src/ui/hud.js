@@ -28,6 +28,7 @@ import { CONTACTS } from '../data/earthStory.js';
 import { applyTokens, CARD, reduced } from './motion.js';
 import { icon, vehicleIcon, vehicleShot, CONTACT_ICON } from './icons.js';
 import { PauseMenu } from './pauseMenu.js';
+import { report } from './report.js';
 
 const VIEW_NAMES = { chase: 'CHASE', free: 'FREE LOOK', cockpit: 'COCKPIT', flyby: 'FLY-BY', overhead: 'OVERHEAD', wide: 'WIDE' };
 
@@ -214,6 +215,7 @@ export class Hud {
       haptic('light');
       if (this.pause.leaving) return;
       if (t.dataset.act in LEAVE && this.pause.active) { const { act, arg, arg2 } = t.dataset; this.leave(() => this.act(act, arg, arg2), LEAVE[act]); return; }
+      if (t.dataset.act === 'report') { report(this.app); return; } // (over whatever is open, which stays as it is)
       if (t.dataset.act && this.panel?.startsWith('menu')) this.close();
       if (t.dataset.cls) this.pause.arm(t.dataset.cls);
       else if (t.dataset.mate !== undefined) this.pause.swap(+t.dataset.mate);
@@ -387,6 +389,7 @@ export class Hud {
         return;
       case 'start': s.seenIntro = true; this.app.save(); this.showTutorial(0); return;
       case 'help': this.close(); this.showTutorial(0); return;
+      case 'report': report(this.app); return;
       case 'tutNext': this.tutStep < TUTORIAL.length - 1 ? this.showTutorial(this.tutStep + 1) : this.endTutorial(); return;
       case 'tutBack': this.showTutorial(Math.max(0, this.tutStep - 1)); return;
       case 'tutGo': this.showTutorial(+arg); return;
@@ -956,7 +959,7 @@ export class Hud {
   // M, the button or START on a gamepad. Arrows move, Enter picks, M or Esc closes. While it is open those keys are the menu's alone (the
   // game reads the same keys to walk and turn, so they are caught before it).
   menuKeys(e) {
-    if (e.target.closest?.('input,textarea') || photo.active || document.body.classList.contains('title-on') || !this.street() || this.$('overlay').classList.contains('show')) return;
+    if (e.target.closest?.('input,textarea') || photo.active || document.body.classList.contains('title-on') || document.body.classList.contains('xm-open') || !this.street() || this.$('overlay').classList.contains('show')) return;
     const own = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (this.app.earthView.loading || this.app.earthView.arcade.going) return;
     if (this.pause.active && this.panel === 'menu') { this.pause.key(e); return; }
@@ -1411,6 +1414,7 @@ export class Hud {
         <h3>Sound</h3><div class="seg wide">${['on', 'off'].map((k) => `<button class="${(audio.muted ? 'off' : 'on') === k ? 'on' : ''}" data-act="sound" data-arg="${k}">${k.toUpperCase()}</button>`).join('')}</div>
         ${[['music', 'Music'], ['sounds', 'Sounds']].map(([id, name]) => `<p class="note">${name}</p><div class="seg wide">${[['OFF', 0], ['LOW', 0.35], ['MEDIUM', 0.8], ['FULL', 1]].map(([n, v]) => `<button class="${audio.levels[id] === v ? 'on' : ''}" data-act="level" data-arg="${id}" data-arg2="${v}">${n}</button>`).join('')}</div>`).join('')}
         <h3>How to play</h3><button class="btn big ghost" data-act="help">OPEN THE TUTORIAL</button>
+        <h3>Something wrong?</h3><button class="btn big ghost" data-act="report">REPORT A PROBLEM</button>
         <h3>Save</h3><p class="note">Progress saves automatically, and to Telegram Cloud when played inside Telegram.</p>
         <button class="btn danger" data-act="reset">RESET GAME</button>
         <h3>About</h3><p class="note">Planet positions use real inclined orbital elements, so every distance and travel time is computed from where the planets really are right now. Planet maps: Solar System Scope (CC BY 4.0) and NASA/USGS/JPL. Star catalogue: Hipparcos/BSC via d3-celestial. Prototype v0.3.</p>`,
