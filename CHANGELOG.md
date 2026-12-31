@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-31
+
+### Added
+
+- New players choose who they are before they first enter the game: a character of their own from the creator, or anybody from the wardrobe. They can change it later aboard Eden. Whoever has already started keeps the character they have.
+
+### Fixed
+
+- The Shibuya mission has its picture on the mission board again.
+
 ## [0.64.1] - 2026-12-31
 
 ### Fixed
@@ -1900,7 +1910,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.65.0...HEAD
+[0.65.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.1...v0.65.0
 [0.64.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.62.0...v0.63.0

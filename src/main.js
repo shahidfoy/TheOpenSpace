@@ -4,6 +4,7 @@ import { radio } from './audio/radio.js';
 import { score } from './audio/score.js';
 import { photo } from './ui/photoMode.js';
 import { title } from './ui/titleScreen.js';
+import { firstPick } from './ui/firstPick.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
@@ -437,7 +438,8 @@ async function boot() {
     nav: () => app.shipView.ui.openNav(),
     missions: () => app.missions.open(),
     friends: () => invited(),
-    creator: (from) => (from === 'link' ? follow() : app.shipView.openCreator()),
+    creator: (from, then) => (from === 'link' ? follow() : app.shipView.openCreator(null, null, then || null)),
+    play: (id) => app.shipView.playAs(id),
     help: () => app.hud.act('help'),
     // (the street's own panels, from the part that matters here on)
     settings: () => { const h = app.hud.pSettings().html, i = h.indexOf('<h3>Graphics'); return i > 0 ? h.slice(i) : h; },
@@ -485,7 +487,7 @@ async function boot() {
     guard.playing(phone && app.mode === 'earth' && !document.hidden);
 
     if (app.hud.pause.frame(dt)) return; // (the street menu is open: it draws the screen, the city stands still)
-    if (creator.active) { app.input.sample(0); creator.frame(dt); return; } // (a character is being made: that screen draws for itself)
+    if (creator.active || (firstPick.active && !title.active)) { app.input.sample(0); creator.frame(dt); return; } // (a character is being made: that screen draws for itself)
     if (arcadePlay.active) { app.input.sample(0); return; } // (a cabinet's game is on: it has the screen and the machine)
     app.earthView.loading = dropLoader.active || title.quiet; // (the city is built faster behind them: osmLayer)
     const view = app.mode === 'local' ? app.localView : app.mode === 'surface' ? app.surfaceView : app.mode === 'earth' ? app.earthView : app.mode === 'ship' ? app.shipView : app.mapView;
