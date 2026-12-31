@@ -131,7 +131,7 @@ export function* planUnder(I) {
     const P = []; for (let i = 0; i + 1 < w.pts.length; i += 2) { const q = [w.pts[i], w.pts[i + 1]], l = P[P.length - 1]; if (!l || hyp(l[0] - q[0], l[1] - q[1]) > 0.4) P.push(q); }
     if (P.length < 2) continue;
     // (and not through a road tunnel: up to it from either side)
-    for (const Q of clearOf(P, dug)) net.add(Q, { mapped: true, steps: w.steps });
+    for (const Q of clearOf(P, dug)) net.add(Q, { mapped: true, steps: w.steps, ...(w.landing ? { landing: true } : {}) }); // (landing: a stair of its own goes on down from there, to a real station's floors: no dead end, and nothing to be joined to)
     yield;
   }
   // where one runs into another's side they meet
@@ -175,10 +175,10 @@ export function* planUnder(I) {
   // (known: what was found for a pair of pieces, and how far it was looked for. Every pair was searched again after every join, most of the time a city took to load)
   const known = new Map();
   for (let guard = 0; guard < 400; guard++) {
-    const parts = [...net.parts().values()].map((L) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const e of L) { b[0] = Math.min(b[0], e.box[0]); b[1] = Math.min(b[1], e.box[1]); b[2] = Math.max(b[2], e.box[2]); b[3] = Math.max(b[3], e.box[3]); } return { L, b, hall: L.some((e) => e.hall), id: L.length + '|' + b.map((v) => v.toFixed(1)).join() }; });
+    const parts = [...net.parts().values()].map((L) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const e of L) { b[0] = Math.min(b[0], e.box[0]); b[1] = Math.min(b[1], e.box[1]); b[2] = Math.max(b[2], e.box[2]); b[3] = Math.max(b[3], e.box[3]); } return { L, b, hall: L.some((e) => e.hall), landing: L.some((e) => e.landing), id: L.length + '|' + b.map((v) => v.toFixed(1)).join() }; });
     let best = null;
     for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
-      const p = parts[i], q = parts[j], max = p.hall && q.hall ? 130 : p.hall || q.hall ? 80 : 45, k = p.id + '~' + q.id;
+      const p = parts[i], q = parts[j]; if (p.landing || q.landing) continue; const max = p.hall && q.hall ? 130 : p.hall || q.hall ? 80 : 45, k = p.id + '~' + q.id;
       if (p.b[0] - max > q.b[2] || q.b[0] - max > p.b[2] || p.b[1] - max > q.b[3] || q.b[1] - max > p.b[3]) continue;
       const far = best ? Math.min(max, best.d) : max; if (Math.hypot(Math.max(0, p.b[0] - q.b[2], q.b[0] - p.b[2]), Math.max(0, p.b[1] - q.b[3], q.b[1] - p.b[3])) >= far) continue;
       let l = known.get(k); if (!l || (!l.on && l.far < far)) known.set(k, (l = { far, on: yield* link(p.L, q.L, far) }));
@@ -246,7 +246,7 @@ export function* planUnder(I) {
   // its passage are looked for. Clear of the passages there are, if it can be: its side walls would stand across them)
   const over = (X, e) => [0, 0.25, 0.5, 0.75, 1].some((f) => nearest(e.P, X.m[0] + X.u[0] * X.run * f, X.m[1] + X.u[1] * X.run * f).d < e.hw + halfOf(X) + 0.5), astride = (X) => net.E.some((e) => over(X, e));
   // (a passage mapped right under it goes, if every other one is still joined to all it was)
-  const makeWay = (X) => { for (const e of net.E.filter((o) => !o.hall && !o.out && over(X, o))) { const n = net.parts().size, i = net.E.indexOf(e); net.E.splice(i, 1); if (net.parts().size > n) net.E.splice(i, 0, e); } };
+  const makeWay = (X) => { for (const e of net.E.filter((o) => !o.hall && !o.out && !o.landing && over(X, o))) { const n = net.parts().size, i = net.E.indexOf(e); net.E.splice(i, 1); if (net.parts().size > n) net.E.splice(i, 0, e); } };
   const fix = function* (g, o, strict) {
     const { u } = g.fixed, m = [g.fixed.m[0] + u[0] * o, g.fixed.m[1] + u[1] * o], run = reachOf(...m), X = { m, u, run, hw: g.fixed.hw }, f = [m[0] + u[0] * run, m[1] + u[1] * run], t = [f[0] + u[0] * 1.8, f[1] + u[1] * 1.8], no = new Set();
     if (blocked(X) || !inside(...t) || (strict && astride(X))) return false;
@@ -269,11 +269,11 @@ export function* planUnder(I) {
     const ends = freeEnds(); if (!ends.length) break;
     const i = ends[0], n = net.N[i], e = net.E.find((q) => q.a === i || q.b === i), L = lengthOf(e.P);
     yield;
-    if (!wells.some((X) => hyp(X.m[0] - n.x, X.m[1] - n.z) < 38) && (L > 9 || e.hall)) {
+    if (!e.landing && !wells.some((X) => hyp(X.m[0] - n.x, X.m[1] - n.z) < 38) && (L > 9 || e.hall)) {
       const B = yield* stairAt(n.x, n.z, 26, { spread: 5 });
       if (B && place(B, { name: '', en: '' })) continue; // (the net has changed: what is left of this end is looked at afresh)
     }
-    if (e.hall || e.out) { n.end = true; continue; }
+    if (e.hall || e.out || e.landing) { n.end = true; continue; }
     const q = net.at(n.x, n.z, 30, (o) => o !== e && !o.foot && !(o.a === e.a || o.b === e.a || o.a === e.b || o.b === e.b));
     if (q && L > 12 && inside(n.x, n.z) && inside(q.x, q.z) && clearLine([[n.x, n.z], [q.x, q.z]]) && !crosses(wells, [[n.x, n.z], [q.x, q.z]], GEN + 0.2) && !overHole([[n.x, n.z], [q.x, q.z]], GEN)) {
       const m = net.split(q.e, q), o = net.add([[n.x, n.z], [net.N[m].x, net.N[m].z]], { hw: GEN }); if (o) continue;
@@ -288,6 +288,7 @@ export function* planUnder(I) {
   // ---- a piece with no way in is no use to anyone; a station always has one
   const shut = [];
   for (const L of net.parts().values()) {
+    if (L.some((e) => e.landing)) continue;
     // (two stairs down to one small room, and nothing else there: Place Diaghilev in Paris, far from its station's hall)
     if (!L.some((e) => e.out || e.hall) && L.reduce((s, e) => s + lengthOf(e.P), 0) < LEAST) { for (const e of L) net.E.splice(net.E.indexOf(e), 1); stats.dropped++; continue; }
     const has = () => wells.filter((X) => L.some((e) => net.N[e.a].exit && hyp(net.N[e.a].x - X.m[0] - X.u[0] * X.run, net.N[e.a].z - X.m[1] - X.u[1] * X.run) < 1.6)).length;

@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-31
+
+### Changed
+
+- The Toyoko and Fukutoshin lines have their real station in Shibuya now, deep under the street east of the scramble: two island platforms, tracks 3 to 6, where they really lie, with the floor to change lines on above them. A stair in the Hanzomon line's platform leads straight down to it. The Miyamasuzaka and both Hikarie gates stand where they do in Shibuya, and exits B1 to B4, B6 and C1 to C3 each lead down to the station.
+- Trains on those four tracks run the right way: 3 and 4 for Yokohama, 5 and 6 for Ikebukuro.
+- Signs name the lines in passages hardly wider than the stairs in them.
+
+### Fixed
+
+- Trains on tracks 4 and 5 in Shibuya no longer run through one another.
+- The long fences beside Shibuya's ticket gates stop you all along. You could walk through them more than 12 metres from where they begin.
+
 ## [0.75.0] - 2026-12-31
 
 ### Changed
@@ -2096,7 +2109,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.75.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.76.0...HEAD
+[0.76.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.2...v0.75.0
 [0.74.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.1...v0.74.2
 [0.74.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.0...v0.74.1

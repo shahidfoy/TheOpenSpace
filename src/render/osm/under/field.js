@@ -52,7 +52,7 @@ export class Field {
   // the concourse } is in the way: no floor there (its own steps go through it), and a doorway at its end, m + u * run
   carve(X) {
     this.wells.push(X);
-    const { b, h } = this, w = X.hw + 0.25, c0 = X.c0 - 0.6, [mx, mz] = X.m, [ux, uz] = X.u, r = X.run + 3;
+    const { b, h } = this, w = X.hw + 0.25, c0 = X.cc ?? X.c0 - 0.6 /* (cc: where a long stair, its ceiling sloping with it, first comes up into this floor) */, [mx, mz] = X.m, [ux, uz] = X.u, r = X.run + 3;
     for (let i = Math.floor((mx - r) / b); i <= Math.floor((mx + r) / b); i++) for (let j = Math.floor((mz - r) / b); j <= Math.floor((mz + r) / b); j++) {
       const D = this.block(i, j); if (!D) continue;
       for (let u = 0; u < W; u++) for (let v = 0; v < W; v++) {
