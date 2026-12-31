@@ -10,6 +10,21 @@ All notable changes to this project are documented here. The format follows
 
 - The character creator shows your choices sooner: clothes are made about a third faster, a jacket about twice as fast, and a change of colour in little more than half the time. It downloads its files together, and each of them once. Characters look exactly as they did.
 
+## [0.70.0] - 2026-12-31
+
+### Added
+
+- **Every metro station leads up to the street.** Stations that were shut in have stairs now, and where the lines above leave no room for any, or the station is built over all round, there is a lift: walk up to it and press E.
+- STUCK? BACK TO THE STREET in the pause menu puts you, or your car, on the nearest street.
+
+### Fixed
+
+- You no longer hop about on a station's stairs and passages: the floor under you is one floor, and walls and railings stand where you see them.
+- The big junction south of Shibuya station and the streets round it are level. Cars no longer catch on edges that weren't there, and nobody drives or walks through the foot of a motorway ramp: low ramps have solid sides down to the ground, everywhere on Earth.
+- Road tunnels stay under the ground. By Berlin's main station and in the middle of Hong Kong, their open walls came up through street crossings.
+- **Going down from Eden never leaves you inside a building or under the ground.** You land when the ground and the houses round you are really there, on open street, and if you ever do end up in a wall, the game brings you out by itself.
+- The buildings furthest away are no longer missing from reflections in the water.
+
 ## [0.69.2] - 2026-12-31
 
 ### Changed
@@ -2001,7 +2016,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.0...HEAD
+[0.70.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.2...v0.70.0
 [0.69.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.1...v0.69.2
 [0.69.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.0...v0.69.1
 [0.69.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.68.0...v0.69.0

@@ -405,8 +405,9 @@ export class Expressway {
       const p = S[i], q = S[i + 1];
       if (!out(p) && !out(q)) continue;
       if (p.kind === 'tube' && q.kind === 'tube' || p.x < 0) continue; // (the ground is cut away from the tunnel's mouth to where the road is up level with it)
-      H ||= [1e9, 1e9, -1e9, -1e9];
-      for (const e of [p, q]) for (const o of [-e.w - 0.3, e.w + 0.3]) { const m = at(e, o, 0); H[0] = Math.min(H[0], m[0]); H[1] = Math.min(H[1], m[2]); H[2] = Math.max(H[2], m[0]); H[3] = Math.max(H[3], m[2]); }
+      // (only what lies past the square's edge: the last cut section before the tunnel is in the square, and with it in the
+      // rectangle took in all the street over the tunnel, 80 m of it; you fell through on to the lanes)
+      if (Math.max(p.x, q.x) > this.half) { H ||= [1e9, 1e9, -1e9, -1e9]; for (const e of [p, q]) for (const o of [-e.w - 0.3, e.w + 0.3]) { const m = at(e, o, 0); H[0] = Math.min(H[0], m[0]); H[1] = Math.min(H[1], m[2]); H[2] = Math.max(H[2], m[0]); H[3] = Math.max(H[3], m[2]); } }
       const [pl, pr] = this.beside(p), [ql, qr] = this.beside(q);
       quad(at(p, -p.w - 7, pl - 0.05), at(p, -p.w - 0.3, pl - 0.05), at(q, -q.w - 0.3, ql - 0.05), at(q, -q.w - 7, ql - 0.05), 3);
       quad(at(p, p.w + 0.3, pr - 0.05), at(p, p.w + 7, pr - 0.05), at(q, q.w + 7, qr - 0.05), at(q, q.w + 0.3, qr - 0.05), 3);

@@ -44,3 +44,16 @@ test('one tunnel under another either has room for it or runs at its height, nev
   const [a, b] = [W.find((w) => w.layer === -1), W.find((w) => w.layer === -2)], gap = at(a) - at(b);
   assert.ok(gap > ROOM || Math.abs(gap) < 0.6, `gap ${gap}`);
 });
+
+test('a slip road that has only just left the street does not have the tunnel beside it up there with it', () => {
+  // the tunnel right across, and a road beside it, 8 m off, that goes down into it from a mouth in its middle
+  const line = (x0, x1, y) => { const pts = [], run = []; for (let x = x0; x <= x1; x += 5) { pts.push(x, y(x)); run.push(x - x0); } return { pts, run, total: x1 - x0, hi: run.map(() => 5), lo: run.map(() => 5), hw: 3.7, layer: -1 }; };
+  const main = { ...line(100, 900, () => 800), ends: [{ R: 84 }, { R: 84 }], joins: [1] }, slip = { ...line(450, 700, (x) => 808 - Math.max(0, x - 600) * 0.08), ends: [{ R: 84 }, { id: 'a' }], joins: [0] };
+  const [w] = settle([main, slip], flat, () => null, S);
+  for (let i = 0; i < w.run.length; i++) if (w.run[i] > 90 && w.run[i] < 710) assert.ok(w.dep[i] > 3.5, `${w.run[i]} m along it is ${w.dep[i].toFixed(1)} m down`);
+});
+
+test('down a steep hill a tunnel keeps under the street', () => {
+  const hill = (x) => 40 - 0.2 * Math.max(0, Math.min(60, x - 640)), depth = (R) => { const [w] = settle(R.ways, hill, () => null, S); assert.ok(steepest(w) < 0.26); return Math.min(...Array.from(w.run, (s, i) => (s > 90 && s < w.total - 90 ? w.dep[i] : 9))); };
+  assert.ok(depth(plan(across(800, 500, 1100))) > ROOM - 0.4);
+});

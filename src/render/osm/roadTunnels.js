@@ -56,18 +56,24 @@ export function settle(given, ground, start = () => null, S = 0) {
       if (j < 0 || w.v[i] === o.v[j] || bd > 12) continue;
       const p = Math.max(0, j - 1), n = Math.min(o.run.length - 1, j + 1), ex = o.pts[n * 2] - o.pts[p * 2], ez = o.pts[n * 2 + 1] - o.pts[p * 2 + 1], l = Math.hypot(ex, ez) || 1, off = ((z - o.pts[j * 2 + 1]) * ex - (x - o.pts[j * 2]) * ez) / l, along = Math.abs(((x - o.pts[j * 2]) * ex + (z - o.pts[j * 2 + 1]) * ez) / l);
       if (along > 3.5 || Math.abs(off) > (off > 0 ? o.hi[j] : o.lo[j]) + w.hw + 0.3) continue;
+      // (one that has only just left the street, on its own way down, doesn't have the other up there with it: by Berlin's main
+      // station that came up through a crossing)
+      if ([[w, i], [o, j]].some(([q, e]) => N[q.v[e]].fix && q.g[e] + LIFT - N[q.v[e]].y < DEEP - 1.2) && !(N[w.v[i]].fix && N[o.v[j]].fix)) continue;
       E.push([w.v[i], o.v[j], 0.5]); N[w.v[i]].by.push(o.v[j], 0.5); N[o.v[j]].by.push(w.v[i], 0.5);
     }
   } });
+  let hold = GRADE * 1.25;
   const relax = () => {
     for (const q of N) { q.held = false; if (!q.fix) q.y = q.cap; }
     // under the ground all along, and never steeper than GRADE where it can be helped
     for (let it = 0, on = true; on && it < 400; it++) { on = false; for (const [a, b, l] of it & 1 ? E : E.slice().reverse()) { const A = N[a], B = N[b], d = GRADE * l; if (!B.fix && B.y > A.y + d + 1e-3) { B.y = A.y + d; on = true; } if (!A.fix && A.y > B.y + d + 1e-3) { A.y = B.y + d; on = true; } } }
     // (nor down from a mouth: over a valley it stays up)
-    for (let it = 0, on = true; on && it < 400; it++) { on = false; for (const [a, b, l] of it & 1 ? E : E.slice().reverse()) { const A = N[a], B = N[b], d = GRADE * 1.25 * l; if (!B.fix && B.y < A.y - d - 1e-3 && (A.fix || A.held)) { B.y = A.y - d; B.held = on = true; } if (!A.fix && A.y < B.y - d - 1e-3 && (B.fix || B.held)) { A.y = B.y - d; A.held = on = true; } } }
+    for (let it = 0, on = true; on && it < 400; it++) { on = false; for (const [a, b, l] of it & 1 ? E : E.slice().reverse()) { const A = N[a], B = N[b], d = hold * l; if (!B.fix && B.y < A.y - d - 1e-3 && (A.fix || A.held)) { B.y = A.y - d; B.held = on = true; } if (!A.fix && A.y < B.y - d - 1e-3 && (B.fix || B.held)) { A.y = B.y - d; A.held = on = true; } } }
     for (let it = 0; it < 60; it++) for (const q of N) if (!q.fix && q.by.length) { let t = 0, m = 0; for (let i = 0; i < q.by.length; i += 2) { const k = 1 / q.by[i + 1]; t += N[q.by[i]].y * k; m += k; } q.y = q.held ? t / m : Math.min(Math.max(q.cap, q.y), t / m); }
   };
   relax();
+  // (down a hill steeper than that its roof came up through the street, as under Hong Kong's Pedder Street: there it goes down as steeply as it must)
+  for (const more of [0.14, 0.25]) if (N.some((q) => !q.fix && q.y > q.cap + 0.6)) { hold = more; relax(); }
   // one that passes under another: lower still. Where the way down is too short for that, the two are let run at one height
   // instead, as one wide tunnel or an underground crossing (w.level): half a storey apart, the wall of each stood in the other
   const over = []; // [the lower, its point, the upper, its point]
