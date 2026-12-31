@@ -12,7 +12,8 @@
 //   P.ready(object, camera, target)     a promise: everything that object is made of can be drawn (few: no more than so many
 //                                       in the making at once, as the driver takes them one by one, or a function that says how many;
 //                                       until: given up when it says so; rest: each is let lie as long again as it took, for the driver's
-//                                       own part in it (RIPE): what the browser had by from last time is there at once, and stays so)
+//                                       own part in it (RIPE): what the browser had by from last time is there at once, and stays so;
+//                                       other: it is on show in another scene now, and goes on being drawn there as it was)
 //
 // A material may also be made of several (material.userData.parts), each drawing its own share of the same mesh
 // (shading/facade.js: one shader for all kinds of building took thirty seconds to make, four small ones take four).
@@ -308,18 +309,22 @@ export function patient(renderer, sending) {
 
   // begun ahead of being seen. Handed to three's own compile() a few at a time, as if they were a scene
   const list = [], batch = { traverse(f) { for (const o of list) f(o); }, traverseVisible() {} };
-  const begin = (objs, camera, target, scene = P.scene) => {
+  const useOf = (m, o) => `${m.id} ${kindOf(o)} ${o.morphTargetInfluences?.length || 0}`; // (one material on two sorts of mesh, a face with looks and a neck without, is two shaders)
+  const begin = (objs, camera, target, scene = P.scene, other = null) => {
     list.length = 0;
     for (const o of objs) {
       for (const m of [].concat(o.material)) for (const p of m?.userData.parts || [m]) {
-        if (!p || props.get(p).currentProgram) continue;
+        if (!p || (other ? other.has(useOf(p, o)) : props.get(p).currentProgram)) continue;
+        other?.set(useOf(p, o), null);
         list.push(p === o.material ? o : Object.create(o, { material: { value: p } }));
       }
     }
     if (!list.length) return;
-    const was = renderer.getRenderTarget(), t = performance.now();
+    const was = renderer.getRenderTarget(), t = performance.now(), had = other && list.map((o) => [].concat(o.material).map((p) => props.get(p).currentProgram));
     kind = kindOf(list[0]);
     try { renderer.setRenderTarget(target); renderer.compile(batch, camera, scene); } catch (e) { console.warn('shaders ahead', e); } finally { renderer.setRenderTarget(was); }
+    // (other: what each was drawn with goes back in its place, and what was made for the other scene is noted instead)
+    if (other) for (const [i, o] of list.entries()) for (const [k, p] of [].concat(o.material).entries()) { const M = props.get(p), old = had[i][k]; other.set(useOf(p, o), M.currentProgram); if (old && old !== M.currentProgram) { M.currentProgram = old; M.uniformsList = null; M.__version = -1; } } // (-1: whichever scene draws it next asks which one is its own)
     P.spent += performance.now() - t;
   };
   const todo = (root, into = []) => {
@@ -340,8 +345,9 @@ export function patient(renderer, sending) {
     P.waiting = queue.length;
     while (queue.length && !over()) begin([queue.shift()], camera, target);
   };
-  P.ready = (root, camera, target, most = 6000, { few = Infinity, until = null, scene, rest = false } = {}) => {
-    const objs = todo(root), mats = new Set();
+  P.ready = (root, camera, target, most = 6000, { few = Infinity, until = null, scene, rest = false, other = false } = {}) => {
+    const objs = other ? [] : todo(root), mats = new Set(), of = other ? new Map() : null;
+    if (other) root.traverse((o) => { if (o.material && (o.isMesh || o.isPoints || o.isLine || o.isSprite)) objs.push(o); });
     root.traverse((o) => { for (const m of [].concat(o.material || [])) for (const p of m.userData.parts || [m]) mats.add(p); });
     const till = performance.now() + most, limit = () => (typeof few === 'function' ? few() : few);
     const there = (p) => { if (p.done && (!rest || p.used)) return true; if (!p.had && !p.isReady()) return false; p.had ||= performance.now(); return !rest || performance.now() - p.had >= Math.min(RIPE, p.had - (p.born || p.had)); };
@@ -349,8 +355,8 @@ export function patient(renderer, sending) {
     return new Promise((done) => {
       const step = () => {
         if (performance.now() > till || until?.()) return done(false);
-        while (objs.length && !over() && making() < limit()) begin([objs.shift()], camera, target, scene);
-        if (!objs.length && [...mats].every((m) => { const p = props.get(m).currentProgram; return !p || there(p) && (p.done = true); })) return done(true);
+        while (objs.length && !over() && making() < limit()) begin([objs.shift()], camera, target, scene, of);
+        if (!objs.length && [...(of ? of.values() : mats)].every((m) => { const p = of ? m : props.get(m).currentProgram; return !p || there(p) && (p.done = true); })) return done(true);
         setTimeout(step, 16);
       };
       step();

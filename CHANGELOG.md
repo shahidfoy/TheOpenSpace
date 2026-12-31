@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.74.1] - 2026-12-31
+
+### Fixed
+
+- You are there when the lights come on in an arcade. On a first visit you turned up in the room up to five seconds after them.
+
 ## [0.74.0] - 2026-12-31
 
 ### Added
@@ -2076,7 +2082,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.1...HEAD
+[0.74.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.0...v0.74.1
 [0.74.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.1...v0.74.0
 [0.73.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.72.0...v0.73.0
