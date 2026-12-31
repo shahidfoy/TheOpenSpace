@@ -32,8 +32,9 @@ export function cut(o, f) {
   o.I = I; return tidy(o);
 }
 export function tidy(o) { const m = new Map(), q = { P: [], N: [], U: [], S: [] }; const X = o.X ? [] : null; o.I = o.I.map((i) => { if (!m.has(i)) { m.set(i, q.P.length); q.P.push(o.P[i]); q.N.push(o.N[i]); q.U.push(o.U[i]); q.S.push(o.S[i]); X?.push(o.X[i]); } return m.get(i); }); Object.assign(o, q); if (X) o.X = X; return o; }
-const key = (p) => `${Math.round(p.x * 5e4)},${Math.round(p.y * 5e4)},${Math.round(p.z * 5e4)}`;
-const welds = (o) => { const m = new Map(); return o.P.map((p) => { const k = key(p); if (!m.has(k)) m.set(k, m.size); return m.get(k); }); };
+// a place, to a fiftieth of a millimetre, as one number: 17 bits across, 19 up and 17 deep is all a number holds exactly. (farther out than anybody reaches: in words)
+export const placeOf = (p) => { const x = Math.round(p.x * 5e4) + 65536, y = Math.round(p.y * 5e4) + 262144, z = Math.round(p.z * 5e4) + 65536; return x >= 0 && x < 131072 && y >= 0 && y < 524288 && z >= 0 && z < 131072 ? (x * 524288 + y) * 131072 + z : `${x},${y},${z}`; };
+const welds = (o) => { const m = new Map(); return o.P.map((p) => { const k = placeOf(p); let i = m.get(k); if (i === undefined) m.set(k, (i = m.size)); return i; }); };
 // one normal per place, seams or not
 export function normals(o, W = welds(o)) { const A = []; const a = new V3(), b = new V3(); for (let i = 0; i < o.I.length; i += 3) { const [x, y, z] = [o.I[i], o.I[i + 1], o.I[i + 2]]; a.subVectors(o.P[y], o.P[x]); b.subVectors(o.P[z], o.P[x]); a.cross(b); for (const q of [x, y, z]) (A[W[q]] ||= new V3()).add(a); } o.N = o.P.map((_, i) => (A[W[i]] ? A[W[i]].clone().normalize() : o.N[i])); return o; }
 // evens the surface out, so a loose garment does not show every muscle
@@ -90,4 +91,10 @@ function paintNew(o, at, f, size) {
 }
 export const rgb = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
 const H = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
-export function noise(x, y, z) { const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), f = x - X, g = y - Y, h = z - Z, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), w = h * h * (3 - 2 * h); return mixN(mixN(mixN(H(X, Y, Z), H(X + 1, Y, Z), u), mixN(H(X, Y + 1, Z), H(X + 1, Y + 1, Z), u), v), mixN(mixN(H(X, Y, Z + 1), H(X + 1, Y, Z + 1), u), mixN(H(X, Y + 1, Z + 1), H(X + 1, Y + 1, Z + 1), u), v), w); }
+// (the eight corners of a cell are worked out once and kept: the dots of a picture lie many to a cell, and the sines were the dearest thing in a whole character)
+const CELLS = 1 << 15, cellAt = new Float64Array(CELLS * 3).fill(NaN), cellOf = new Float64Array(CELLS * 8);
+export function noise(x, y, z) {
+  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), f = x - X, g = y - Y, h = z - Z, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), w = h * h * (3 - 2 * h), n = (Math.imul(X, 73856093) ^ Math.imul(Y, 19349663) ^ Math.imul(Z, 83492791)) & (CELLS - 1), k = n * 3, c = n * 8, C = cellOf;
+  if (cellAt[k] !== X || cellAt[k + 1] !== Y || cellAt[k + 2] !== Z) { cellAt[k] = X; cellAt[k + 1] = Y; cellAt[k + 2] = Z; for (let i = 0; i < 8; i++) C[c + i] = H(X + (i & 1), Y + (i >> 1 & 1), Z + (i >> 2)); }
+  return mixN(mixN(mixN(C[c], C[c + 1], u), mixN(C[c + 2], C[c + 3], u), v), mixN(mixN(C[c + 4], C[c + 5], u), mixN(C[c + 6], C[c + 7], u), v), w);
+}
