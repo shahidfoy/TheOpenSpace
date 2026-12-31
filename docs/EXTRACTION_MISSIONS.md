@@ -28,7 +28,9 @@ Skins, auras and wraps are kept the moment they are found. Materials and relics 
 | Path | What |
 |---|---|
 | `src/data/missions.js` | The list. A new mission is an entry here and a map |
-| `src/data/missions/` | Shibuya's places, and its walk grid (`scripts/build-mission-grid.mjs`) |
+| `src/data/missions/` | Shibuya's places, and its walk grid (`scripts/mission-grid-console.js`, then `scripts/build-mission-grid.mjs`) |
+| `src/render/mission/relic.js` | What the mission's things are made of: painted metal with an ink line, glass, light and signs on the ground |
+| `src/render/osm/bankWalls.js` | The walls of raised railways and roads, solid on foot |
 | `src/data/{ryfts,loot,temporalArts}.js` | Foes, rewards, abilities: the numbers |
 | `src/sim/mission/` | The rules, with no picture. `sim.js` decides, `replica.js` is what a guest has of it |
 | `src/sim/locker.js` | What you own and wear (`openspace_locker`), apart from the game's other saves |
@@ -36,6 +38,13 @@ Skins, auras and wraps are kept the moment they are found. Materials and relics 
 | `src/render/chars/{temporal,aura}.js` | The arts and the auras, everywhere you play |
 | `src/ui/mission/` | Board, HUD, results |
 | `src/net/` | Crew, peer connections, room codes |
+
+**Moving.** You run at 7 m/s and sprint at 10.6 (`SWIFT`, `src/render/chars/parkour.js`), on the street, in missions and in the
+training sim; Eden's deck stays calm. A dash has three charges and runs on into a sprint. While awakened you are an eighth faster and
+any tall wall is a floor (`src/render/chars/wallRun.js`): up it, along it, over the top; jump kicks off, a dash shoots you on.
+
+**What you leave behind** is paper (`src/render/chars/paper.js`): a double in the pose you had, edged in your class's colour, that
+tears into charms. Fast moves leave your outline instead.
 
 **Who decides.** The host's machine runs the mission. A guest sends requests ("I hit this", "I am holding that"); range,
 rate, damage, objectives, loot and the end are decided at the host's. The host's own machine is trusted: there is no neutral server.

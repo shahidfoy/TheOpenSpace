@@ -14,6 +14,7 @@ import { CLASSES } from './classes.js';
 import { makeRifle, makeScythe, rail } from './sniperKit.js';
 import { SniperArts } from './sniperArts.js';
 import { TemporalKit } from './temporal.js';
+import { burstWall } from './wallRun.js';
 import { locker } from '../../sim/locker.js';
 
 // Sword and pistol combat for the VRM characters, on the anime katana pack (see katanaPack.js) and the Daywalker
@@ -25,8 +26,9 @@ import { locker } from '../../sim/locker.js';
 //   J / click (hold)     sword: 5-hit slash chain (sprinting: running slash; in the air: 3-hit air combo)
 //                        pistol: single bolts, twelve to a cell, reloads on its own
 //   R / middle-click     swap sword and pistol
-//   E                    Daywalker Dash, two charges: the sword's ends in a cleaving strike that slows, the pistol's
-//                        in a fan of shots that wounds; hold jump to dash upward (also in the air)
+//   E                    Daywalker Dash, three charges: the sword's cuts and slows what it passes, the pistol's ends in
+//                        a fan of shots that wounds; hold jump to dash upward (also in the air, twice; a hit gives one
+//                        back). With the stick held it runs straight on into a sprint. On a wall: a burst along it
 //   F / right-click hold Scarlet Shroud: block with the sword (you can still walk)
 //   K / C                Bloodline Awakening: a sword stance; hits fill a meter that speeds the cuts into a whirlwind
 //   Q                    Thousand-Fold Slash: lay a path, confirm with attack, dash down it; the path is cut to ribbons
@@ -219,7 +221,7 @@ export function makeCord() {
 }
 
 // ---------------- the fighter ----------------
-const DASH_DIST = 8.5, DASH_DUR = 0.34, AIR_DASH_DUR = 0.26;
+const DASH_DIST = 8.5, DASH_DUR = 0.3, AIR_DASH_DUR = 0.26, AIR_DASHES = 2;
 const ULT_LEN = 16, ULT_W = 3.8;             // the Thousand-Fold Slash's path: length and width, metres
 const GUN_RANGE = 30, GUN_REACH = 220;      // metres: full-damage range, and how far a bolt flies
 const SHOT_DMG = 15, FAN_DMG = 6, FAN = { range: 14, spread: 0.2, pellets: 8 };      // a pistol shot; the dash's fan of shots
@@ -251,7 +253,7 @@ export class HumanSword {
     this.act = null;                     // current action: { kind: 'move' | 'dash' | 'guard', ... }
     this.combo = 0; this.comboGap = 9; this.buf = null; this.bufT = 0;
     this.drawnT = 0; this.hitstop = 0; this.shake = 0; this.now = 0;
-    this.airDashes = 1; this.zone = null;
+    this.airDashes = AIR_DASHES; this.zone = null;
     this.pale = sniper ? 0xffc4e2 : 0xcfe9ff;
     this.trail = fx.makeTrail(this.pale);
     this.hits = new Set();
@@ -567,6 +569,7 @@ export class HumanSword {
       if (this.act) this.end(P);
       this.hold(''); this.trail.on = false; this.ground = null; this.zone = null; this.lane.visible = false; K.aiming = false; this.arts?.stop();
       this.aimK = 0; P.faceYaw = null; P.legs = null; if (this.legs) this.legs.leg = 0;
+      P.awake = false; P.flow = false;
       P.idleClip = 'idle'; P.runClip = 'run';
       return dt;
     }
@@ -576,7 +579,15 @@ export class HumanSword {
     // through the scope, standing still: the next shot is worth more
     if (K.scope) K.steady = (K.scoped = K.gun && !!this.aim?.fps) && Math.hypot(P.vel.x, P.vel.z) < 0.8 && K.canFire() ? Math.min(1, K.steady + dt / RIFLE.still) : Math.max(0, K.steady - dt * 4);
     this.trail.on = true;
-    if (P.grounded || P.state === 'climb' || P.state === 'wallrun') this.airDashes = 1;
+    P.awake = K.stance;                                                  // (faster, and any tall wall can be run on: chars/wallRun.js)
+    this.stick = I.move ? Math.hypot(I.move.x, I.move.y) : 0;
+    if (P.grounded || P.state === 'climb' || P.state === 'wallrun') this.airDashes = AIR_DASHES;
+    // (awakened, on a wall: it sparks under your feet, and now and then your outline stays behind on it)
+    if (P.wr && (this.wallT = (this.wallT || 0) - dt) <= 0) {
+      this.wallT = 0.07; this.wallN = ((this.wallN || 0) + 1) % 4; const col = K.raging ? RAGE_COLOR : this.cls.glow;
+      this.fx.sparksAt(_a.copy(P.pos).addScaledVector(P.wr.n, -P.R + 0.04), 2, { speed: 4, dir: _b.copy(P.wr.dir).multiplyScalar(-0.6).add(P.wr.n), spread: 0.5, life: 0.35, width: 0.028, grav: 9, color: col });
+      if (!this.wallN) this.temporal.image(P, 0.34);
+    }
     const parkourBusy = P.state === 'climb' || P.state === 'mantle' || P.state === 'wallrun';
     const free = !this.act || this.cancellable(this.act);
 
@@ -607,6 +618,7 @@ export class HumanSword {
     if (I.guard && P.grounded && !parkourBusy && (!this.act || this.act.kind === 'guard')) { if (!this.act) this.startGuard(P); else this.guardWalk(P); }
     else if (this.act?.kind === 'guard') this.end(P);
     // buffered actions
+    if (this.buf === 'dash' && P.state === 'wallrun' && P.wr && K.canDash()) this.wallDash(P);
     if (this.buf && !parkourBusy && (!this.act || this.cancellable(this.act))) {
       const b = this.buf;
       if (b === 'dash') { if (K.canDash() && (P.grounded || this.airDashes > 0)) { this.startDash(P, I); this.buf = null; } }
@@ -629,8 +641,10 @@ export class HumanSword {
     if (fps) mountFps(this.gun, this.cam, this.ch.root.parent, this.recoil, this.vm);
     // is the crosshair on something?
     this.aimOn = K.gun && !!this.aim && K.scope ? rail(this.aim.o, this.aim.d, targets, { range: RIFLE.reach, world: this.world }).hits.length > 0 : !!(K.gun && this.aim) && shotgun(this.aim.o, this.aim.d, targets, { range: GUN_REACH, spread: 0, pellets: 1, world: this.world }).hits.size > 0;
-    P.idleClip = sword ? 'k_idle' : 'idle';
-    P.runClip = sword ? 'k_run' : 'run';
+    // (waiting for a blow, the blade is up: chars/temporal.js raise)
+    const brace = sword && this.temporal.window > 0 && this.ch.actions.k_block;
+    P.idleClip = brace ? 'k_block' : sword ? 'k_idle' : 'idle';
+    P.runClip = brace && this.ch.actions.k_block_walk ? 'k_block_walk' : sword ? 'k_run' : 'run';
     // the gun arm: up while a shot is fresh, the body turned onto the aim
     // the pistol comes up into the two-handed aim only for a shot (and a moment after) or while aim is held;
     // otherwise it stays in one hand at the side and you run as usual
@@ -797,7 +811,7 @@ export class HumanSword {
       const n = prev?.mv.air ? this.combo : 0; mv = this.moves.air[n % this.moves.air.length]; this.combo = n + 1;
     } else if (kind === 'launch') { mv = this.moves.launch; this.combo = 0; }
     // the dash attack: running fast, or attacking out of the dash's follow-through
-    else if ((Math.hypot(P.vel.x, P.vel.z) > 7.2 && !prev) || (prev?.mv.clip === 'k_rush' && !prev.mv.arcs.length)) { mv = { ...this.moves.run, dashAtk: true, hitstop: 0.09 }; this.combo = 0; }
+    else if ((Math.hypot(P.vel.x, P.vel.z) > P.run * P.fast + 1 && !prev) || (prev?.mv.clip === 'k_rush' && !prev.mv.arcs.length)) { mv = { ...this.moves.run, dashAtk: true, hitstop: 0.09 }; this.combo = 0; }
     else if (this.kit.whirl && (prev?.mv.whirl || this.combo >= this.moves.ground.length)) { mv = this.moves.whirl; this.kit.mark('whirlCut'); }
     else {
       if (!(prev || this.comboGap < 0.45) || this.combo >= this.moves.ground.length) this.combo = 0;
@@ -842,6 +856,15 @@ export class HumanSword {
     if (d.lengthSq() < 0.05) d.set(Math.sin(P.yaw), 0, Math.cos(P.yaw));          // no stick: straight ahead
     return d.normalize().clone();
   }
+  // up the wall, or along it: a burst the way you are going
+  wallDash(P) {
+    this.buf = null; if (!burstWall(P)) return;
+    this.kit.useDash(); this.kit.mark('dashWall');
+    const col = this.kit.raging ? RAGE_COLOR : this.pale;
+    this.temporal.image(P, 0.4);
+    this.fx.sparksAt(_a.copy(P.pos).addScaledVector(P.wr.n, -P.R), 16, { speed: 8, dir: _b.copy(P.wr.dir).negate(), spread: 0.7, color: col, width: 0.03, grav: 2 });
+    audio.play('dash'); this.punchCb?.(0.4);
+  }
   // a dash along the stick (or straight ahead). opts.ult: the Thousand-Fold Slash's entry, to opts.to
   startDash(P, I, opts = {}) {
     const K = this.kit, air = !P.grounded;
@@ -855,7 +878,7 @@ export class HumanSword {
     if (leap) { dist = RIFLE.back; if (Math.hypot(I.move.x, I.move.y) < 0.25) d.set(-Math.sin(this.camForward()), 0, -Math.cos(this.camForward())); P.yaw = this.camForward(); }
     else P.yaw = Math.atan2(d.x, d.z);
     const dur = opts.ult ? 0.4 : air ? AIR_DASH_DUR : DASH_DUR;
-    this.act = { kind: 'dash', dir: d, dist, dur, from: P.pos.clone(), gun, ult: !!opts.ult, air: air || up, up, zone: opts.to || null };
+    this.act = { kind: 'dash', dir: d, dist, dur, from: P.pos.clone(), gun, ult: !!opts.ult, air: air || up, up, zone: opts.to || null, flow: !opts.ult && !leap && !up && this.stick > 0.7, shed: 0 };
     if (up) { P.grounded = false; P.state = 'air'; P.pos.y += 0.05; K.mark('dashUp'); }
     this.t = 0; this.hits.clear();
     if (leap && d.x * Math.sin(P.yaw) + d.z * Math.cos(P.yaw) < 0.3) this.ch.play('jump', { fade: 0.05, time: 0.1, speed: 1.3, restart: true });
@@ -929,7 +952,7 @@ export class HumanSword {
   // A foe's blow reaches you, from a point on the ground. Returns 'dodge' (mid-dash), 'block' (the Shroud took it:
   // the dash comes back sooner) or 'hit' (a stagger).
   takeHit(from, P) {
-    if (this.act?.kind === 'dash' || this.act?.kind === 'art') return 'dodge';
+    if (this.act?.kind === 'dash' || this.act?.kind === 'art') { if (this.act.kind === 'dash') this.temporal.spared(P); return 'dodge'; }
     const dx = from.x - P.pos.x, dz = from.z - P.pos.z, d = Math.hypot(dx, dz) || 1;
     const facing = (dx * Math.sin(P.yaw) + dz * Math.cos(P.yaw)) / d;
     if (this.act?.kind === 'guard' && facing > 0.1) {
@@ -1005,7 +1028,8 @@ export class HumanSword {
     }
     if (a.kind === 'dash') {
       // a fast start easing out; the whole distance in the dash's time
-      const k = Math.min(1, this.t / a.dur), sp = a.dist / a.dur * 2 * (1 - k);
+      // (with the stick held it comes down to a sprint and no further: you run on out of it)
+      const k = Math.min(1, this.t / a.dur), on = a.flow ? P.sprint * P.fast : 0, sp = on + (a.dist / a.dur - on) * 2 * (1 - k);
       v.x = a.dir.x * sp * (a.up ? 0.6 : 1); v.z = a.dir.z * sp * (a.up ? 0.6 : 1);
       v.y = a.up ? sp * 0.62 : P.grounded || a.air ? 0 : v.y - 24 * dt;
       return;
@@ -1034,8 +1058,10 @@ export class HumanSword {
       setLane(this.lane, P.pos, P.yaw, ULT_LEN, ULT_W);
       return;
     }
+    if (a.kind === 'art') { if (a.mv) this.temporal.playOut(dt, P, a); return; }
     if (a.kind === 'dash') {
       const k = Math.min(1, this.t / a.dur);
+      this.temporal.shed(P, a, k);
       if (!a.gun) {
         this.ch.scrub(RUSH.dash0 + (RUSH.dash1 - RUSH.dash0) * k);
         // the cleaving strike: everything along the path gets cut, and slowed
@@ -1052,18 +1078,32 @@ export class HumanSword {
       if (a.gun) {
         // out of the dash with a wide blast at whatever is in front
         this.fireGun(P, targets, { free: true, wide: true });
-        P.vel.multiplyScalar(0.3);
+        this.runOn(P, a);
         return this.end(P);
       }
-      // the flash line along the cut, and the finish
-      this.beam.set(_a.copy(a.from).setY(a.from.y + 1.1), _b.copy(P.pos).setY(P.pos.y + 1.1), a.ult ? 0.16 : 0.09, 1, 1);
-      this.beamT = 0.35;
-      this.fx.crescent(_c.copy(P.pos).setY(P.pos.y + 1.1), _U.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)), _V.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)), -1.2, 1.2, 0.08, { radius: a.ult ? 3 : 2.3, innerFrac: 0.6, life: 0.3, color: this.slashColor(true) });
+      if (a.flow && this.stick > 0.5) {
+        if (this.hits.size) this.flashLine(P, a);
+        this.runOn(P, a); this.drawnT = 3;
+        return this.end(P);
+      }
+      this.flashLine(P, a);
       if (a.ult) this.openZone(a.from, P.pos);
       P.vel.multiplyScalar(0.2);
       this.act = { kind: 'move', mv: this.finishMove(), warp: 0 };
       this.t = 0;
     }
+  }
+
+  // straight on out of a dash, at a sprint
+  runOn(P, a) {
+    if (!a.flow || this.stick < 0.5) { P.vel.multiplyScalar(0.3); return; }
+    const s = P.sprint * P.fast; P.vel.x = a.dir.x * s; P.vel.z = a.dir.z * s; P.flow = true; P.flowT = 0;
+  }
+  // the flash line along the cut, and the finish
+  flashLine(P, a) {
+    this.beam.set(_a.copy(a.from).setY(a.from.y + 1.1), _b.copy(P.pos).setY(P.pos.y + 1.1), a.ult ? 0.16 : 0.09, 1, 1);
+    this.beamT = 0.35;
+    this.fx.crescent(_c.copy(P.pos).setY(P.pos.y + 1.1), _U.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)), _V.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)), -1.2, 1.2, 0.08, { radius: a.ult ? 3 : 2.3, innerFrac: 0.6, life: 0.3, color: this.slashColor(true) });
   }
 
   // the end of the rush: the follow-through after the dash, quickly back to stance
@@ -1122,7 +1162,7 @@ export class HumanSword {
     const p = _p.copy(t.pos); p.y += 1.2;
     t.hit?.(dmg, dir ? _s.copy(dir) : _s.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)), { ...mv, dmg });
     if (!mv.zone) K.dealt(dmg);
-    if (!mv.zone && !mv.gun) K.swordHit();
+    if (!mv.zone && !mv.gun) { K.swordHit(); this.airDashes = Math.min(AIR_DASHES, this.airDashes + 1); }
     if (mv.gun) { K.mark('gunHit'); this.onGunHit?.(!t.alive); }
     if (mv.finisher && !mv.zone) K.mark('finisher');
     const big = mv.heavy || mv.finisher;

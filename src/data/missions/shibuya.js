@@ -14,7 +14,7 @@ export const MAP = {
   // the echoes: a key each, and what sits on them
   keys: [
     { id: 'k1', name: 'Center-gai echo', x: -88, z: -67, guard: ['shadling', 'shadling', 'shadling', 'stalker'] },
-    { id: 'k2', name: 'Miyashita echo', x: 80, z: -46, guard: ['shadling', 'shadling', 'shadling', 'shadling', 'stalker'] },
+    { id: 'k2', name: 'Miyashita echo', x: 93, z: -76, guard: ['shadling', 'shadling', 'shadling', 'shadling', 'stalker'] },
     { id: 'k3', name: 'West Exit echo', x: 18, z: 74, guard: ['shadling', 'shadling', 'shadling', 'shadling', 'shadling', 'stalker'] },
   ],
   ravager: { x: 6, z: 5 },
@@ -23,7 +23,7 @@ export const MAP = {
   beacon: { id: 'beacon', x: 21, z: 56, r: 7 },
   caches: [
     { id: 'c1', kind: 'crate', x: -127, z: 2 }, { id: 'c2', kind: 'crate', x: -115, z: -64 }, { id: 'c3', kind: 'crate', x: -70, z: -61 },
-    { id: 'c4', kind: 'crate', x: -25, z: -19 }, { id: 'c5', kind: 'crate', x: 21, z: -91 }, { id: 'c6', kind: 'crate', x: 92, z: -76 },
+    { id: 'c4', kind: 'crate', x: -25, z: -19 }, { id: 'c5', kind: 'crate', x: 21, z: -91 }, { id: 'c6', kind: 'crate', x: 104, z: -46 },
     { id: 'c7', kind: 'crate', x: -13, z: 50 }, { id: 'c8', kind: 'crate', x: 34, z: 83 }, { id: 'c9', kind: 'crate', x: 74, z: 8 },
     { id: 'v1', kind: 'vault', x: 112, z: 23, guard: ['alpha', 'shadling', 'shadling'] },
   ],
@@ -35,7 +35,7 @@ export const MAP = {
   // where time does not run as it should
   //   still: whatever comes after you in there is slow · surge: they are quicker, and your energy comes back three times as fast
   zones: [
-    { id: 'z1', kind: 'still', x: -100, z: 5, r: 9 }, { id: 'z2', kind: 'surge', x: -86, z: -60, r: 8 }, { id: 'z3', kind: 'still', x: 21, z: -50, r: 8 },
-    { id: 'z4', kind: 'surge', x: 78, z: -30, r: 9 }, { id: 'z5', kind: 'still', x: 12, z: 60, r: 9 }, { id: 'z6', kind: 'surge', x: 18, z: 2, r: 9 }, { id: 'z7', kind: 'still', x: -22, z: 4, r: 9 },
+    { id: 'z1', kind: 'still', x: -100, z: 5, r: 9 }, { id: 'z2', kind: 'surge', x: -92, z: -71, r: 8 }, { id: 'z3', kind: 'still', x: 21, z: -50, r: 8 },
+    { id: 'z4', kind: 'surge', x: 101, z: -79, r: 9 }, { id: 'z5', kind: 'still', x: 10, z: 52, r: 9 }, { id: 'z6', kind: 'surge', x: 18, z: 2, r: 9 }, { id: 'z7', kind: 'still', x: -22, z: 4, r: 9 },
   ],
 };

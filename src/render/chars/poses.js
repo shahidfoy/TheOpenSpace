@@ -5,6 +5,12 @@
 
 const P = {
   ride: {}, // on a bike: every bone is set by drive/ride.js
+  // up behind whoever rides: astride, leant a little to them, hands at their waist
+  pillion: {
+    spine: [-0.12, 0, 0], chest: [-0.06, 0, 0], neck: [0.1, 0, 0],
+    leftUpperLeg: [1.2, 0, -0.42], rightUpperLeg: [1.2, 0, 0.42], leftLowerLeg: [-1.5, 0, 0], rightLowerLeg: [-1.5, 0, 0], leftFoot: [0.2, 0, 0], rightFoot: [0.2, 0, 0],
+    leftUpperArm: [0, -1.05, 0.95], rightUpperArm: [0, 1.05, -0.95], leftLowerArm: [0, -0.55, 0], rightLowerArm: [0, 0.55, 0],
+  },
   // standing at a boat's wheel: knees soft against the swell, hands forward on the wheel at waist height
   helm: {
     spine: [-0.08, 0, 0], neck: [0.06, 0, 0],

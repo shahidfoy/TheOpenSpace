@@ -37,7 +37,7 @@ const BIKES = new Set(['moped', 'motorbike', 'bicycle']);
 const FOOT = new Set(['brawl', 'chase', 'run']);
 export const KIND_COL = { taxi: '#ffd23f', delivery: '#3fd2c7', courier: '#ff4fa3', getaway: '#e8343f', brawl: '#7b5cff', chase: '#ff8a3d', run: '#7fffd8' };
 const KIND_NAME = { taxi: 'TAXI', delivery: 'DELIVERY', courier: 'COURIER', getaway: 'GETAWAY', brawl: 'STREET FIGHT', chase: 'CHASE', run: 'ROOF RUN' };
-const THIEF_SPEED = 6.9; // m/s: faster than your run (6.2), slower than your sprint (9.6)
+const THIEF_SPEED = 8.4; // m/s: faster than your run (7.6), slower than your sprint (12.8): parkour.js SWIFT
 
 export function careerState(s) {
   s.earth = { cars: [...START_CARS], homes: [], story: {}, jobs: 0, earned: 0, ...(s.earth || {}) };

@@ -1,9 +1,8 @@
 // The walk grid of a mission's area: which 3 m cells of the real streets can be stood on. The mission's rules
 // (src/sim/mission) run without the city, so enemies find their way on this instead of on the drawn buildings.
 //
-// 1. In the game (npm run dev), stand in the area on foot and run in the console, with the area's middle as the drop:
-//      const v = __app.earthView, N = 110, C = 3, at = (k) => (k - N / 2 + 0.5) * C;
-//      copy([...Array(N)].map((_, j) => [...Array(N)].map((_, i) => (v.openAt(at(i), at(j), 0.5) ? '.' : '#')).join('')).join('\n'))
+// 1. In the game (npm run dev), stand in the area on foot, with the area's middle as the drop, and run in the console
+//    what is in scripts/mission-grid-console.js
 // 2. Save it to a text file, then: node scripts/build-mission-grid.mjs <file.txt> <name>
 //
 // Cells that cannot be reached from the middle are closed. Written: src/data/missions/<name>Grid.js

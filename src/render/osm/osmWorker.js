@@ -2901,6 +2901,8 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       if (gap) for (let i = 0; i < n; i++) for (const c of [0, 1]) { const l = Math.hypot(nrmAt[i * 2], nrmAt[i * 2 + 1]) || 1, s = c ? -1 : 1, t = Math.abs(rz[i]) > 0.05 ? EL.beside(fi + ':' + li, pts[i * 2], pts[i * 2 + 1], (nrmAt[i * 2] / l) * s, (nrmAt[i * 2 + 1] / l) * s, rz[i], rz[i] < -0.3 ? 17 : 9) : 0; gap[i * 2 + c] = t ? Math.max(hw, t / 2 + 0.06) / l : 0; }
       if (gap) lines[LI].gap = gap;
       const gapAt = (i, sd) => (gap ? gap[i * 2 + (sd > 0 ? 0 : 1)] : 0);
+      // (where its side stands as a wall down to the ground, and how far out: solid, bankWalls.js)
+      const bankAt = (i, c, o) => { (lines[LI].bank ||= new Float32Array(n * 2))[i * 2 + c] = Math.abs(o); };
       function bridgeBody(LI) {
         const deep = kd === 0 && EL.dug(fi + ':' + li), e = hw + 0.35, PAR = 1.0, E = (i, sd) => gapAt(i, sd) || (street ? hw + street[sd > 0 ? 0 : 1].w : e);
         const r = (i) => riseAt(i), low = (i) => r(i) < SLAB + 2.6;
@@ -2924,6 +2926,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
         if (gap) for (let i = 0; i < n * 2; i++) wall[i] = gap[i] ? 0 : 1;
         if (street) for (let i = 0; i < n; i++) for (const k of [0, 1]) { if (street[k].open || !street[k].ok[i]) wall[i * 2 + k] = 0; else if (deep && pts[i * 2] > -2 && pts[i * 2 + 1] > -2 && pts[i * 2] < S + 2 && pts[i * 2 + 1] < S + 2) wall[i * 2 + k] = 1; }
         lines[LI].wall = wall; if (deep) lines[LI].over = true;
+        if (!deep) for (let i = 0; i < n; i++) for (const c of [0, 1]) if (low(i) && r(i) > 0.3 && !gapAt(i, c ? -1 : 1) && !(ED && (c ? ED[i][1].a : ED[i][1].b)) && !street?.[c].open) bankAt(i, c, ED ? (c ? ED[i][1].lo : ED[i][1].hi) : E(i, c ? -1 : 1)); // (walled in down to the ground)
         // how far across its edge is, and the deck's own rim outside that (none where another road's deck goes on)
         const O = (i, sd) => (ED ? (sd > 0 ? ED[i][1].hi : ED[i][1].lo) : sd * hw), X = (i, sd) => O(i, sd) + (ED && (sd > 0 ? ED[i][1].b : ED[i][1].a) ? 0 : sd * 0.35);
         if (ED) highwayWalls(LI, wall, r, low, O, X);
@@ -3064,6 +3067,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       if (!bridge && !(raised && !walked && rz) && up > 0.15 && !walked && !pv) { // a road climbing to a deck: retaining walls down to the ground, or out in the open its banks
         for (const sd of [1, -1]) {
           const O = (i) => (ED ? (sd > 0 ? ED[i][1].hi : ED[i][1].lo) : sd * hw), on = ED ? (i) => !(sd > 0 ? ED[i][1].b : ED[i][1].a) : null;
+          for (let i = 0; i < n; i++) if (riseAt(i) > 0.3 && !gapAt(i, sd) && !under(i) && (!on || on(i))) bankAt(i, sd > 0 ? 0 : 1, O(i));
           if (openGround) {
             const runs = Array.from({ length: n }, (_, i) => (gapAt(i, sd) || under(i) ? 0 : bankRun(i, sd, Math.abs(O(i)), riseAt(i))));
             if (ED) strip((i) => [O(i), 0, riseAt(i), false], (i) => [O(i) + sd * runs[i], GND, 0, false], 0, 0, runs.some((r) => r > 0) ? 5 : 4, on);

@@ -4,7 +4,7 @@ import { PROTOCOL, MISSION, DIFF } from '../data/missions.js';
 import { UNLOCK } from '../data/loot.js';
 import { fromCode, toCode } from '../creator/recipe.js';
 import { isMade } from '../creator/mine.js';
-import { clean } from '../sim/together.js';
+import { clean, cleanActs } from '../sim/together.js';
 import { ticker } from './ticker.js';
 
 // A CREW: up to four players, one of them the host, everybody else connected to the host and to nobody else. Who is in it,
@@ -15,7 +15,8 @@ import { ticker } from './ticker.js';
 //   crew.host(me) · crew.invite() -> text · crew.accept(reply)
 //   crew.join(room, me) · crew.answer(invite, me) -> reply
 //   crew.where(w) · crew.call()      out of a mission: where you are, told to everybody (sim/together.js); come to me
-//   crew.on = { roster(), start(m), msg(id, m), left(id, why), lost(why), where(id, w), call(id) }
+//   crew.act(L)                      what your weapon does, for the eyes of the others (render/chars/bodyNet.js)
+//   crew.on = { roster(), start(m), msg(id, m), left(id, why), lost(why), where(id, w), call(id), act(id, L) }
 export const MAX = 4;
 // (how long nothing may be heard of somebody. While you are only about together that is long: a city loading holds a slow
 // machine up for many seconds. A line that is really cut says so itself: peer.js)
@@ -76,10 +77,12 @@ export class Crew {
   // a guest's message
   up(p, m) {
     const r = this.roster.find((q) => q.id === p.id); if (!r) return;
-    if (m.t === 'card') { Object.assign(r, card(m)); this.own(r); this.tell(); } else if (m.t === 'ready') { r.ready = !!m.on; this.tell(); } else if (m.t === 'bye') p.close('left'); else if (m.t === 'beat') { /* heard */ } else if (m.t === 'w') this.pass(p.id, m.w); else if (m.t === 'call') this.shout(p.id); else if (m.t === 'in' || m.t === 'c') this.on.msg?.(p.id, m);
+    if (m.t === 'card') { Object.assign(r, card(m)); this.own(r); this.tell(); } else if (m.t === 'ready') { r.ready = !!m.on; this.tell(); } else if (m.t === 'bye') p.close('left'); else if (m.t === 'beat') { /* heard */ } else if (m.t === 'w') this.pass(p.id, m.w); else if (m.t === 'x') this.passAct(p.id, m.L); else if (m.t === 'call') this.shout(p.id); else if (m.t === 'in' || m.t === 'c') this.on.msg?.(p.id, m);
   }
   // (the host hands on what one says of where they are, or that they call, to all the others)
   pass(id, w) { const c = clean(w); if (!c) return; for (const [q, p] of this.peers) if (q !== id) p.send({ t: 'w', id, w: c }, true); if (id !== this.me) this.on.where?.(id, c); }
+  passAct(id, L) { const c = cleanActs(L); if (!c.length) return; for (const [q, p] of this.peers) if (q !== id) p.send({ t: 'x', id, L: c }); if (id !== this.me) this.on.act?.(id, c); }
+  act(L) { if (this.role === 'host') this.passAct(this.me, L); else this.line?.send({ t: 'x', L }); }
   shout(id) { const now = performance.now(), T = (this.shouts ||= {}); if (now - (T[id] || -1e9) < 3000) return; T[id] = now; for (const [q, p] of this.peers) if (q !== id) p.send({ t: 'call', id }); if (id !== this.me) this.on.call?.(id); }
   where(w) { if (this.role === 'host') this.pass(this.me, w); else this.line?.send({ t: 'w', w }, true); }
   call() { if (this.role === 'host') this.shout(this.me); else this.line?.send({ t: 'call' }); }
@@ -131,7 +134,7 @@ export class Crew {
   down(m) {
     if (m.t === 'hi') { this.me = str(m.id, 6); this.take(m); this.on.roster?.(); } else if (m.t === 'roster') {
       this.roster = (Array.isArray(m.list) ? m.list : []).slice(0, MAX).map((r) => ({ id: str(r.id, 6), host: !!r.host, ready: !!r.ready, ...card(r) })); this.take(m); this.on.roster?.();
-    } else if (m.t === 'no') { this.why = str(m.why, 120); } else if (m.t === 'start') { this.take({ pick: m }); this.playing = true; this.on.start?.({ ...this.pick, seed: +m.seed || 1 }); } else if (m.t === 'bye') { this.why = 'The host has left'; this.line?.close('left'); } else if (m.t === 'w' || m.t === 'call') { const id = str(m.id, 6); if (id !== this.me && this.roster.some((r) => r.id === id)) { if (m.t === 'call') this.on.call?.(id); else { const w = clean(m.w); if (w) this.on.where?.(id, w); } } } else if (['s', 'e'].includes(m.t)) this.on.msg?.(null, m);
+    } else if (m.t === 'no') { this.why = str(m.why, 120); } else if (m.t === 'start') { this.take({ pick: m }); this.playing = true; this.on.start?.({ ...this.pick, seed: +m.seed || 1 }); } else if (m.t === 'bye') { this.why = 'The host has left'; this.line?.close('left'); } else if (m.t === 'w' || m.t === 'call' || m.t === 'x') { const id = str(m.id, 6); if (id !== this.me && this.roster.some((r) => r.id === id)) { if (m.t === 'call') this.on.call?.(id); else if (m.t === 'x') { const L = cleanActs(m.L); if (L.length) this.on.act?.(id, L); } else { const w = clean(m.w); if (w) this.on.where?.(id, w); } } } else if (['s', 'e'].includes(m.t)) this.on.msg?.(null, m);
   }
   take(m) { const q = m.pick || {}; if (MISSION[q.mission]?.status === 'live' && DIFF[q.difficulty]) this.pick = { mission: q.mission, difficulty: q.difficulty }; if ('playing' in m) this.playing = !!m.playing; }
   ready(on) { this.line?.send({ t: 'ready', on }); }
