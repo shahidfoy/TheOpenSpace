@@ -1190,16 +1190,16 @@ export class StreetLife {
   // your car against a traffic car: three circles each
   bump(me, c, npc = false) {
     if (!level(me.pos.y, c.pos.y, CARS)) return;
-    const r = 1.0;
+    const R = me.spec?.board ? 1.3 : 2; // (how near their middles come: a car's half width each, a board's is next to nothing)
     const mf = [Math.sin(me.yaw), -Math.cos(me.yaw)], cf = [Math.sin(c.yaw), -Math.cos(c.yaw)];
     for (const a of [-0.3, 0, 0.3]) for (const b of [-0.3, 0, 0.3]) {
       const ax = me.pos.x + mf[0] * me.len * a, az = me.pos.z + mf[1] * me.len * a;
       const bx = c.pos.x + cf[0] * c.len * b, bz = c.pos.z + cf[1] * c.len * b;
       let nx = ax - bx, nz = az - bz;
       const d = Math.hypot(nx, nz);
-      if (d >= 2 * r || d < 1e-4) continue;
+      if (d >= R || d < 1e-4) continue;
       nx /= d; nz /= d;
-      const push = 2 * r - d;
+      const push = R - d;
       me.pos.x += nx * push * 0.7; me.pos.z += nz * push * 0.7;
       c.shove.x -= nx * push * 0.3; c.shove.z -= nz * push * 0.3;
       const vn = me.vel.x * nx + me.vel.z * nz;

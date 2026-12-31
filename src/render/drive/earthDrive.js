@@ -9,6 +9,7 @@ import { ride, rides } from './ride.js';
 import { leftHandTraffic, roadId } from '../osm/streetLife.js';
 import { lean } from '../lean.js';
 import { DriveFx } from './driveFx.js';
+import { ranAtCar } from '../chars/tumble.js';
 import { tricks } from './skateTricks.js';
 import { railsNear } from '../osm/grindRails.js';
 import { StreetRides } from '../osm/streetRides.js';
@@ -54,7 +55,7 @@ export const CARS = {
   moped: { vmax: 17, accel: 5, brake: 7.5, steer: 0.62, grip: 8, wheelbase: 1.22, bike: true, seat: 0.93, wid: 0.6, riderZ: 0.3 },
   bicycle: { vmax: 13, accel: 2.4, brake: 5.5, steer: 0.62, grip: 8, wheelbase: 1.05, bike: true, seat: 0.9, wid: 0.6, riderZ: 0.3, pedal: true },
   // (it leans less than a bike, turns in its own length, and rolls on a long way)
-  skateboard: { vmax: 10.5, accel: 2.6, brake: 4.5, steer: 0.6, grip: 9, wheelbase: 0.9, bike: true, seat: 0, wid: 0.45, pedal: true, lean: 0.4, board: true },
+  skateboard: { vmax: 11.5, accel: 3.4, dash: [1.5, 2.2], brake: 4.5, steer: 0.6, grip: 9, wheelbase: 0.9, bike: true, seat: 0, wid: 0.45, pedal: true, lean: 0.4, board: true },
   // ON THE WATER (see Car.updateBoat): turn = yaw rate at full lock (rad/s), lat = how fast sideways drift dies,
   // draft = how deep the hull sits at rest (m), buoy = how stiffly it rides the swell, plane = how much it lifts
   // onto the plane at speed. ride: the driver shows (seat: saddle or deck height; stand: on the deck at the wheel)
@@ -64,6 +65,7 @@ export const CARS = {
 };
 export const BOATS = new Set(Object.keys(CARS).filter((k) => CARS[k].boat));
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _pre = new THREE.Vector3(); // (the board's speed before it met anything)
 const _wc = {}, _wb = {}; // (scratch: the water under and ahead of a vehicle)
 // the underglow's pool of light on the road: a soft rounded rectangle
 let _glowTex = null;
@@ -174,7 +176,7 @@ export class Car {
     const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = Math.sin(this.yaw);
     let v = this.vel.x * fx + this.vel.z * fz; // forward
     let side = this.vel.x * rx + this.vel.z * rz;
-    const vmax = s.vmax * (I.boost ? 1.25 : 1);
+    const [dashV, dashA] = s.dash || [1.25, 1.6], vmax = s.vmax * (I.boost ? dashV : 1); this.dash = !!I.boost; // (dash: how much further and harder Shift takes it)
     // ground under the wheels
     const hb = this.len * 0.36, hw = this.wid * 0.42;
     const H = (a, b) => env.ground(this.pos.x + fx * a + rx * b, this.pos.z + fz * a + rz * b);
@@ -200,7 +202,7 @@ export class Car {
       // how hard the tyres are sliding: sideways speed, wheelspin from a standing start, locked-wheel braking
       this.slip = Math.min(1, Math.max(Math.abs(side) / 6, t > 0.5 && v > 0 && v < 9 && s.accel > 9 ? 0.4 * (1 - v / 9) : 0, this.braking && Math.abs(v) > 12 ? 0.3 : 0));
       if (s.pedal) this.slip = 0;
-      if (t > 0) v += (v < -0.5 ? s.brake : s.accel * (1 - Math.max(0, v) / vmax) * (I.boost ? 1.6 : 1)) * t * dt;
+      if (t > 0) v += (v < -0.5 ? s.brake : s.accel * (1 - Math.max(0, v) / vmax) * (I.boost ? dashA : 1)) * t * dt;
       else if (t < 0) v += (v > 0.5 ? -s.brake : -s.accel * 0.6 * (v < -s.vmax * 0.25 ? 0 : 1)) * -t * dt;
       // rolling resistance + air drag
       v -= Math.sign(v) * Math.min(Math.abs(v), (0.5 + 0.0016 * v * v) * dt);
@@ -937,6 +939,8 @@ export class EarthDrive {
     }
   }
 
+  // the cars round the board: the traffic, the patrol cars, yours, and those that stand in the street
+  *about(c) { for (const t of this.view.life?.cars || []) if (t.live) yield t; yield* this.view.police?.cops || []; for (const t of this.parked) if (!t.spec.boat && !t.spec.board) yield t; yield* this.street.whole(c.pos); }
   // whoever could be drawing a light trail: you, the patrol cars, the traffic
   *fast(c) { if (!c.spec.boat) yield c; yield* this.view.police?.cops || []; for (const t of this.view.life?.cars || []) if (t.live) yield t; }
 
@@ -962,8 +966,18 @@ export class EarthDrive {
     const ground = (x, z) => this.view.standAtXZ(x, z, c.pos.y);
     // (a skateboard: the guard rails round you, to grind on)
     if (c.spec.board && (this.railT = (this.railT || 0) - dt) <= 0) { this.railT = 0.25; railsNear(this.view.osm, c.pos.x, c.pos.z, 14, (this.rails ||= [])); }
+    if (c.spec.board) _pre.copy(c.vel);
     c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, jump: !!I.jump, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost, help: true }, { ground, rails: c.spec.board ? this.rails : null, cols: this.cols, road: this.road, water: this.view.osm.roadTunnels.inside ? null : this.view.water, low: (x, z, y) => this.view.tooLow(x, z, y) });
     if (c.popped || c.locked) { haptic(c.locked ? 'medium' : 'light'); audio.play('kerb', { vol: c.locked ? 1 : 0.7, gap: 0.05 }); c.popped = c.locked = 0; }
+    // a skateboard into a car, or a car into it: off you fly
+    if (c.spec.board && !c.grind && !this.thrown) {
+      const h = ranAtCar(c.pos, _pre, this.about(c));
+      if (h) {
+        this.thrown = true; const up = Math.min(3, 1 + Math.hypot(_pre.x, _pre.z) * 0.12), push = { x: _pre.x * 0.9 + h.vx * 0.6, z: _pre.z * 0.9 + h.vz * 0.6, up };
+        haptic('heavy'); audio.hit(Math.min(1, h.into / 14)); audio.play('runover'); this.fx.sparkBurst(c, h.into);
+        setTimeout(() => { this.thrown = false; if (this.car === c) this.view.wipeOut(push); }, 0);
+      }
+    }
     this.waterFx(dtReal, c);
     // a car that went into deep water: once it's filling, out you get, swimming
     if (c.flood != null && c.flood > 1.6 && !this.bailed) {

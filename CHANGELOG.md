@@ -10,8 +10,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Skateboarding.** Every garage gets a skateboard: call it like any bike. You stand sideways with soft knees, push with your back foot to go faster, lean into the turns, and the board tilts over its trucks with you.
-- **Ollies and grinds.** Space pops the board. Come down on one of the white guard rails along the pavements and you slide along it, round its bends, until it ends or you pop off with Space (A or D takes you to that side).
+- **Skateboarding.** Every garage gets a skateboard: call it like any bike. You stand sideways with soft knees, push with your back foot to go faster, sprint with Shift (SPRINT on a phone), lean into the turns, and the board tilts over its trucks with you.
+- **Ollies and grinds.** Space pops the board. Come down on one of the white guard rails along the pavements and you slide along it, round its bends, until it ends or you pop off with Space (A or D takes you to that side). A grind gives you a burst of speed that slowly wears off.
+- Run into a car on the skateboard and you are thrown off it, tumble along the street, and pick yourself up.
 - **Ride what you find.** Walk up to a bicycle or scooter parked in the street, or a car standing in a lot, a taxi in its rank or a bus at its stop, and press E to take it. What you take is gone from where it stood.
 - A new jet ski: a sculpted hull and deck, a two-tone stepped seat, footwells, mirrors, a lit display, and bars that turn as you steer.
 - A new bicycle with wheels, cranks, pedals and bars that all move. The bikes and scooters parked in the streets are now the very ones you ride.

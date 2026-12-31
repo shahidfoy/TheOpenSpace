@@ -119,6 +119,17 @@ export class StreetRides {
     return null;
   }
 
+  // the cars that stand there whole within 9 m of p, as bodies in the scene (chars/tumble.js)
+  *whole(p) {
+    for (const z of this.view.osm.plateau.zones) {
+      if (z.state !== 'ready' || !z.group?.visible) continue;
+      for (const c of [...(z.bare?.standing || []), ...(z.west?.standing || [])]) {
+        const at = c.g.position.clone().applyMatrix4(z.group.matrixWorld); if (Math.abs(at.x - p.x) > 9 || Math.abs(at.z - p.z) > 9) continue;
+        _d.set(0, 0, -1).applyQuaternion(c.g.quaternion).transformDirection(z.group.matrixWorld); yield { type: c.type, pos: at, yaw: Math.atan2(_d.x, -_d.z), len: c.hl * 2, wid: c.hw * 2, speed: 0 };
+      }
+    }
+  }
+
   // which way to set off from p: as you face, or the nearest to it with the street open before you
   facing(p, yaw) {
     const cols = this.view.osm.collidersNear(p.x, p.z, 5);

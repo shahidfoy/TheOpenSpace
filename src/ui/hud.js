@@ -71,7 +71,7 @@ const pct = (k) => `${Math.max(0, Math.min(100, k * 100)).toFixed(1)}%`;
 const TEACH = {
   foot: [[['W', 'A', 'S', 'D'], 'MOVE', 'move'], [['SHIFT'], 'SPRINT', 'sprint'], [['SPACE'], 'JUMP', 'jump'], [['W'], 'RUN AT A WALL TO CLIMB', 'climb'], [['M'], 'MENU', 'menu']],
   car: [[['W', 'S'], 'DRIVE · BRAKE', 'gas'], [['A', 'D'], 'STEER', 'steer'], [['SPACE'], 'HANDBRAKE', 'hand'], [['SHIFT'], 'BOOST', 'boost'], [['.'], 'RADIO', 'radio']],
-  board: [[['W', 'S'], 'PUSH · BRAKE', 'gas'], [['A', 'D'], 'STEER', 'steer'], [['SPACE'], 'OLLIE · LAND ON A RAIL TO GRIND', 'hand'], [['SHIFT'], 'FASTER', 'boost']],
+  board: [[['W', 'S'], 'PUSH · BRAKE', 'gas'], [['A', 'D'], 'STEER', 'steer'], [['SPACE'], 'OLLIE · LAND ON A RAIL TO GRIND', 'hand'], [['SHIFT'], 'SPRINT', 'boost']],
 };
 const DID = { foot: { KeyW: 'move', KeyA: 'move', KeyS: 'move', KeyD: 'move', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyM: 'menu' }, car: { KeyW: 'gas', KeyS: 'gas', KeyA: 'steer', KeyD: 'steer', ArrowUp: 'gas', ArrowDown: 'gas', ArrowLeft: 'steer', ArrowRight: 'steer', Space: 'hand', ShiftLeft: 'boost', ShiftRight: 'boost', Period: 'radio', Comma: 'radio' } };
 // every street control, for the menu's CONTROLS page: [title, icon, [keys, what] for a keyboard, [button, what] for a thumb]
@@ -724,10 +724,11 @@ export class Hud {
   // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
   padLabels(info) {
     this.scopeLabel(info.onFoot ? this.app.earthView.walk.sword?.kit : null);
-    if (this.root.classList.contains('earth-foot') === !!info.onFoot) return;
+    const board = !!info.driving && info.vehicle === 'skateboard'; if (this.root.classList.contains('earth-foot') === !!info.onFoot && this.root.classList.contains('on-board') === board) return;
+    this.root.classList.toggle('on-board', board); // (its DRIFT button is the ollie: style.css)
     this.root.classList.toggle('earth-foot', !!info.onFoot);
     this.root.querySelector('.hold.mine span').textContent = info.onFoot ? 'ATTACK' : 'BRAKE';
-    this.root.querySelector('.hold.boost').textContent = info.onFoot ? 'SPRINT' : 'BOOST';
+    this.root.querySelector('.hold.boost').textContent = info.onFoot || board ? 'SPRINT' : 'BOOST';
   }
 
   // the wanted level: falling chevrons at the top, one per level; they blink while the police have lost sight of you

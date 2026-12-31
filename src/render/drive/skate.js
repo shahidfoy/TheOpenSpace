@@ -23,8 +23,8 @@ export function skate(car, ch) {
   car.group.add(root); root.position.set(0, 0, 0); root.rotation.set(0, Math.PI / 2, 0); root.visible = true;
   setPose(ch, 'ride', (H, dt) => {
     const rig = car.rig; t += dt; if (car.show) rig?.animate?.(car, dt);
-    const speed = car.show ? 0 : car.speed, ask = !car.show && (car.inThrottle || 0) > 0.05 && speed > -0.5 && speed < car.spec.vmax * 0.97 && !car.air && !car.grind;
-    if (u >= 0) { u += dt / (CYCLE - 0.16 * Math.min(1, speed / 8)); if (u >= 1 || car.air || car.grind) { u = -1; wait = REST; } } else { wait -= dt; if (ask && wait <= 0) u = 0; }
+    const speed = car.show ? 0 : car.speed, ask = !car.show && (car.inThrottle || 0) > 0.05 && speed > -0.5 && speed < car.spec.vmax * (car.dash ? car.spec.dash[0] : 1) * 0.97 && !car.air && !car.grind;
+    if (u >= 0) { u += dt / (CYCLE - 0.16 * Math.min(1, speed / 8) - (car.dash ? 0.26 : 0)); if (u >= 1 || car.air || car.grind) { u = -1; wait = REST; } } else { wait -= dt; if (ask && wait <= 0) u = 0; }
     const K = u < 0 ? 0 : S01(u, 0, 0.17) * (1 - S01(u, 0.66, 0.96)), ease = Math.min(1, dt * 9), st = THREE.MathUtils.clamp(car.show ? 0 : car.steer || 0, -0.5, 0.5);
     on += (K - on) * Math.min(1, dt * 16); turn += (st - turn) * ease; air += ((car.air ? 1 : 0) - air) * Math.min(1, dt * 7); slide += ((car.grind ? 1 : 0) - slide) * Math.min(1, dt * 8);
     crouch += (0.055 + Math.abs(turn) * 0.1 + air * 0.13 + slide * 0.11 + (car.inThrottle < -0.05 ? 0.07 : 0) + Math.min(0.045, Math.max(0, speed) * 0.004) - crouch) * Math.min(1, dt * 6);

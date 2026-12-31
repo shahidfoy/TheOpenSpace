@@ -5,6 +5,7 @@ import { shelf } from '../src/render/water/seaState.js';
 import { railLines } from '../src/render/osm/grindRails.js';
 import { catchRail, nextRail, tricks } from '../src/render/drive/skateTricks.js';
 import { layPool, poolCloth } from '../src/render/drive/driveFx.js';
+import { ranAtCar } from '../src/render/chars/tumble.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -46,6 +47,12 @@ test('an ollie at a rail ends on it; it is ground to its end, round a bend, and 
   assert.ok(on > 7, `ground ${on} m`); assert.ok(end.distanceTo(rails[1].a) < 0.4, 'left at the far end'); assert.equal(c.grind, null); assert.equal(c.pos.y, 0);
 });
 
+test('a grind speeds you up for a moment, then slowly down, and never past its limit', () => {
+  const rails = [{ a: V(0, 0.85, 0), b: V(60, 0.85, 0) }], ride = (v) => { const c = board(0.5, 0.95, 0, v, 0), L = []; c.air = true; c.trick = { held: false, pop: 9, wait: 0 }; for (let i = 0; i < 180; i++) { step(c, { jump: false, steer: 0 }, rails); if (c.grind) L.push(c.grind.v); } return L; };
+  const L = ride(6), top = Math.max(...L), at = L.indexOf(top) / 60; assert.ok(top > 10 && top < 11.5, `${top}`); assert.ok(at > 0.5 && at < 0.9); assert.ok(L.at(-1) < top - 1.5 && L.at(-1) > 6, 'still faster than you came'); assert.ok(L.slice(45).every((v, i, a) => !i || v < a[i - 1]));
+  assert.ok(Math.max(...ride(17)) < 18.2);
+});
+
 test('a rail is not caught across it, from the street, or standing still; the next one must go on the same way', () => {
   const L = [{ a: V(0, 0.85, 0), b: V(6, 0.85, 0) }];
   assert.ok(catchRail(L, V(3, 0.95, 0.3), V(5, -1, 0))); assert.equal(catchRail(L, V(3, 0.95, 0.3), V(0, -1, -5)), null);
@@ -63,4 +70,10 @@ test('the light a vehicle throws lies on the ground, however it leans and wherev
     for (let i = 0; i < P.count; i++) { const q = V(0, 0, 0).fromBufferAttribute(P, i).applyMatrix4(pool.matrixWorld); mid.add(q); assert.ok(Math.abs(q.y - (ground === wall ? 3 : ground(q.x, q.z)) - 0.07) < 1e-4, `${q.y} over ${ground(q.x, q.z)}`); }
     mid.divideScalar(P.count); assert.ok(Math.hypot(mid.x - Math.sin(yaw) * 8, mid.z + Math.cos(yaw) * 8) < 1e-3, 'ahead of you');
   }
+});
+
+test('a car met hard enough throws you off the board; one you brush, clear or barely touch does not', () => {
+  const car = { type: 'sedan', pos: V(0, 0, 0), yaw: 0, len: 4.4, wid: 1.8, speed: 0 }, at = (x, y, z, vx, vz, c = car) => ranAtCar(V(x, y, z), V(vx, 0, vz), [c]); // (its nose at z -2.15, its sides at x 0.9)
+  assert.ok(at(0, 0, 2.4, 0, -8), 'its tail'); assert.ok(at(1.2, 0, 0, -6, 0), 'its side'); assert.ok(at(1.1, 0, 1, 0, 0, { ...car, vel: V(6, 0, 0) }), 'it runs into you');
+  assert.equal(at(1.2, 0, 0, 0, -12), null, 'along it'); assert.equal(at(0, 0, 2.4, 0, -2.5), null, 'slowly'); assert.equal(at(0, 0, 2.4, 0, 8), null, 'away from it'); assert.equal(at(0, 1.2, 0, 0, -8), null, 'over it'); assert.equal(at(0, 0, 4, 0, -8), null, 'not there yet'); assert.equal(at(0, 6, 2.4, 0, -8), null, 'on the bridge');
 });

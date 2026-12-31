@@ -7,6 +7,8 @@ import * as THREE from 'three';
 //   tricks(car, dt, I, env) → true while on a rail (it has moved the board itself).  I.jump: Space;  env.rails: [{ a, b }]
 const G = 9.81, POP = 5.1, OFF = 3.6, SIT = 0.017; // m/s: an ollie (1.3 m), a pop off a rail; m: the axles' height over the wheels' foot
 const REACH = 0.6, LOW = 0.35, HIGH = 0.3;       // m: how far beside a rail, under and over its top, the board still finds it
+// A rail gives you speed: it builds over the first moments of a grind, then the pipe slowly takes it back
+const RUSH = 0.7, GAIN = 7, MOST = 18, DRAG = 0.9; // s; m/s²; m/s: no faster than this by grinding; m/s²
 export function catchRail(L, p, v) {
   const sp = Math.hypot(v.x, v.z); if (sp < 1.2 || v.y > 1.2) return null;
   let best = null, bd = REACH;
@@ -34,11 +36,11 @@ export function tricks(car, dt, I, env) {
   if (!R) {
     if (press && !car.air && car.flood == null) { car.vel.y = POP; car.pos.y += 0.02; car.air = true; T.pop = 0; T.wait = 0.1; car.popped = 1; return false; }
     const c = car.air && T.wait <= 0 && env.rails?.length ? catchRail(env.rails, car.pos, car.vel) : null; if (!c) return false;
-    const l = c.s.a.distanceTo(c.s.b); R = car.grind = { s: c.s, way: c.way, d: (c.way > 0 ? c.u : 1 - c.u) * l, v: Math.max(2.2, Math.hypot(car.vel.x, car.vel.z)), ease: 1, from: car.pos.clone(), len: 0 }; car.locked = 1;
+    const l = c.s.a.distanceTo(c.s.b); R = car.grind = { s: c.s, way: c.way, d: (c.way > 0 ? c.u : 1 - c.u) * l, v: Math.max(2.2, Math.hypot(car.vel.x, car.vel.z)), ease: 1, from: car.pos.clone(), len: 0, t: 0 }; car.locked = 1;
   }
-  // along it: the pipe slides well; downhill it runs faster
+  // along it: downhill it runs faster
   let p = R.way > 0 ? R.s.a : R.s.b, q = R.way > 0 ? R.s.b : R.s.a, l = p.distanceTo(q); const fall = (p.y - q.y) / (l || 1);
-  R.v += (G * fall - 0.55) * dt; R.d += R.v * dt; R.len += R.v * dt;
+  R.t += dt; const rush = R.t < RUSH && R.v < MOST ? GAIN : -DRAG; R.v += (G * fall + rush) * dt; R.d += R.v * dt; R.len += R.v * dt;
   let off = press || R.v < 0.8;
   for (let n = 0; R.d > l && !off && n < 8; n++) { const h = Math.hypot(q.x - p.x, q.z - p.z) || 1, x = env.rails && nextRail(env.rails, R.s, q, (q.x - p.x) / h, (q.z - p.z) / h); if (!x) { off = true; break; } R.d -= l; R.s = x.s; R.way = x.way; p = R.way > 0 ? R.s.a : R.s.b; q = R.way > 0 ? R.s.b : R.s.a; l = p.distanceTo(q); }
   const k = Math.min(1, R.d / (l || 1)), h = Math.hypot(q.x - p.x, q.z - p.z) || 1, ux = (q.x - p.x) / h, uz = (q.z - p.z) / h;

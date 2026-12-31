@@ -2003,6 +2003,12 @@ export class EarthView {
     const at = this.drive.exit();
     if (at) this.walk.start(at.pos, at.yaw);
   }
+  // thrown off your board (drive/earthDrive.js): it stays where it hit, you fall as you stood on it (chars/tumble.js)
+  wipeOut(push) {
+    const c = this.drive.car, ch = this.drive.rider; if (!ch) return this.exitCar();
+    ch.root.updateWorldMatrix(true, false); const pos = ch.root.getWorldPosition(new THREE.Vector3()), f = new THREE.Vector3(0, 0, 1).transformDirection(ch.root.matrixWorld), yaw = Math.PI - c.yaw;
+    this.drive.exit(); this.walk.start(pos.clone(), yaw).then(() => this.walk.fall(pos, Math.atan2(f.x, -f.z), push));
+  }
   // walking, driving, riding, or flying low over a city
   // what is drawn: the city, or the room you are in
   get drawn() { return this.arcade.active ? this.arcade.room.scene : this.scene; }
@@ -2100,7 +2106,7 @@ export class EarthView {
     const dt = real * this.fight.timeScale(), M = this.mission;
     if (M) M.update(real, I); // (an extraction mission: render/mission. It comes first, so that what it says of your controls counts)
     // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)
-    if (I.dodge && !this.mission && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.arcade.enter()) return; if (this.boardTrain()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeStreet()) return; if (this.takeTraffic()) return; }
+    if (I.dodge && !this.mission && !this.walk.tumble && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.arcade.enter()) return; if (this.boardTrain()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeStreet()) return; if (this.takeTraffic()) return; }
     this.arcade.ahead(real);
     this.walk.update(real * this.fight.beat(), I, this.camera, this.fight);
     if (this.walk.ctrl) {

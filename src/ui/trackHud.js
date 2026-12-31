@@ -17,7 +17,7 @@ export class TrackHud {
     addEventListener('keydown', (e) => { if (!el.hidden && e.code === 'KeyR' && !e.repeat && !e.target.closest?.('input,textarea')) act.reset(); });
     this.bound = false;
   }
-  show(type) { this.el.hidden = false; this.boat = null; this.q('.trk-name b').textContent = VEH_NAME[type] || type; }
+  show(type) { this.el.hidden = false; this.boat = null; this.q('.trk-name b').textContent = VEH_NAME[type] || type; const board = type === 'skateboard'; this.q('[data-h=up]').textContent = board ? 'OLLIE' : 'DRIFT'; this.q('[data-h=boost]').textContent = board ? 'SPRINT' : 'BOOST'; }
   hide() { this.el.hidden = true; }
   bind(input) { if (this.bound) return; this.bound = true; this.el.querySelectorAll('[data-h]').forEach((b) => input.bindHold(b, b.dataset.h)); }
   set(k, el, v) { if (this.was[k] !== v) { this.was[k] = v; el.textContent = v; } }

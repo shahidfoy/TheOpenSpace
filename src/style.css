@@ -1439,7 +1439,7 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
 .mode-street .controls .btns .hold { font: 700 11px/1 var(--display); letter-spacing: 0.02em; color: var(--paper); background: rgba(18,16,22,0.78); border: 0; box-shadow: none; clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
 .mode-street .controls .btns .hold.heavy { font-size: 10px; letter-spacing: -0.02em; } /* (AWAKEN, the longest word on the narrowest key) */
 .mode-street .controls .btns .hold svg { stroke: var(--paper); stroke-width: 3.5; }
-.mode-street.mode-drive .controls .btns .hold.up svg { display: none; } .mode-street.mode-drive .controls .btns .hold.up::after { content: 'DRIFT'; }
+.mode-street.mode-drive .controls .btns .hold.up svg { display: none; } .mode-street.mode-drive .controls .btns .hold.up::after { content: 'DRIFT'; } .mode-street.mode-drive.on-board .controls .btns .hold.up::after { content: 'OLLIE'; }
 .mode-street .controls .btns .hold.mine { font-size: 15px; color: var(--ink); background: var(--orange); }
 .mode-street .controls .btns .hold.on, .mode-street .controls .btns .hold:active { color: var(--ink); background: var(--paper); }
 .mode-street .controls .btns .hold.on svg { stroke: var(--ink); }
