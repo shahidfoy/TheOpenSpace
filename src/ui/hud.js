@@ -71,6 +71,7 @@ const pct = (k) => `${Math.max(0, Math.min(100, k * 100)).toFixed(1)}%`;
 const TEACH = {
   foot: [[['W', 'A', 'S', 'D'], 'MOVE', 'move'], [['SHIFT'], 'SPRINT', 'sprint'], [['SPACE'], 'JUMP', 'jump'], [['W'], 'RUN AT A WALL TO CLIMB', 'climb'], [['M'], 'MENU', 'menu']],
   car: [[['W', 'S'], 'DRIVE · BRAKE', 'gas'], [['A', 'D'], 'STEER', 'steer'], [['SPACE'], 'HANDBRAKE', 'hand'], [['SHIFT'], 'BOOST', 'boost'], [['.'], 'RADIO', 'radio']],
+  board: [[['W', 'S'], 'PUSH · BRAKE', 'gas'], [['A', 'D'], 'STEER', 'steer'], [['SPACE'], 'OLLIE · LAND ON A RAIL TO GRIND', 'hand'], [['SHIFT'], 'SPRINT', 'boost']],
 };
 const DID = { foot: { KeyW: 'move', KeyA: 'move', KeyS: 'move', KeyD: 'move', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyM: 'menu' }, car: { KeyW: 'gas', KeyS: 'gas', KeyA: 'steer', KeyD: 'steer', ArrowUp: 'gas', ArrowDown: 'gas', ArrowLeft: 'steer', ArrowRight: 'steer', Space: 'hand', ShiftLeft: 'boost', ShiftRight: 'boost', Period: 'radio', Comma: 'radio' } };
 // every street control, for the menu's CONTROLS page: [title, icon, [keys, what] for a keyboard, [button, what] for a thumb]
@@ -87,6 +88,7 @@ const CONTROLS = [
 // the credits, one line each: the string is one run of "Label: who · who" (earthView.js)
 const CREDITS = () => ATTRIBUTION.split(/ · (?=[A-Z0-9][^·:]*:)/).map((l) => { const i = l.indexOf(':'); return `<p><b>${esc(l.slice(0, i))}</b>${esc(l.slice(i + 1))}</p>`; }).join('');
 // what happens out in the street, or takes you off it: the menu gets out of the way first (at once, where the street itself goes)
+const RIDDEN = new Set(['bicycle', 'moped', 'motorbike', 'policebike', 'skateboard']);
 const LEAVE = { takeoff: 0, exitCar: 0, eject: 0, alight: 0, camView: 0, startRace: 0, endRace: 0, repairCar: 0, jobCancel: 0, deliverCar: 0, launchAir: 0, jobTake: 0, storyTake: 0, gpsTo: 0, gpsHome: 0, photo: 1, help: 1, toEden: 1, toOrbit: 1 };
 const wide = (name) => (name.length > 12 ? ' long' : '');
 
@@ -297,6 +299,7 @@ export class Hud {
       case 'launchAir': this.app.earthView.launchFromFoot(arg); return;
       case 'eject': this.app.earthView.ejectAir(); return;
       case 'enterCar': this.app.earthView.enterParked(); return;
+      case 'takeStreet': this.app.earthView.takeStreet(); return;
       case 'takeCar': this.app.earthView.takeTraffic(); return;
       case 'jobTake': { const C = this.app.earthView.career, o = C.offerList[+arg]; if (o) { this.close(); C.start(o); } return; }
       case 'storyTake': { const C = this.app.earthView.career, m = C.story(), j = m && C.storyJob(m); if (j) { this.close(); C.start(j); } else S.emit('toast', { text: 'No places loaded around you yet · try again in a moment', kind: 'bad' }); return; }
@@ -721,10 +724,11 @@ export class Hud {
   // on foot the touch pad turns into the fighting pad: ATTACK, BLOCK, DASH, SWAP, AWAKEN, ULT
   padLabels(info) {
     this.scopeLabel(info.onFoot ? this.app.earthView.walk.sword?.kit : null);
-    if (this.root.classList.contains('earth-foot') === !!info.onFoot) return;
+    const board = !!info.driving && info.vehicle === 'skateboard'; if (this.root.classList.contains('earth-foot') === !!info.onFoot && this.root.classList.contains('on-board') === board) return;
+    this.root.classList.toggle('on-board', board); // (its DRIFT button is the ollie: style.css)
     this.root.classList.toggle('earth-foot', !!info.onFoot);
     this.root.querySelector('.hold.mine span').textContent = info.onFoot ? 'ATTACK' : 'BRAKE';
-    this.root.querySelector('.hold.boost').textContent = info.onFoot ? 'SPRINT' : 'BOOST';
+    this.root.querySelector('.hold.boost').textContent = info.onFoot || board ? 'SPRINT' : 'BOOST';
   }
 
   // the wanted level: falling chevrons at the top, one per level; they blink while the police have lost sight of you
@@ -891,19 +895,20 @@ export class Hud {
     setHtml(nav.firstChild, html); setHtml(nav.lastChild, btns);
     // ---- the one prompt: what you can do right here. (Getting out of a car waits until you've slowed; it is always in
     // the menu too, as TAKE OFF and the way back to Eden are)
-    const land = this.$('land'), bike = ['motorbike', 'bicycle', 'moped', 'jetski', 'policebike'].includes(info.vehicle);
+    const land = this.$('land'), bike = info.vehicle === 'jetski' || RIDDEN.has(info.vehicle);
     const P = AR ? (AR.claw?.on ? (AR.claw.phase === 'aim' ? ['arcadeUse', 'pad', 'DROP', 'E'] : AR.claw.phase === 'rest' && !AR.claw.busy ? ['arcadeUse', 'pad', 'PLAY AGAIN', 'E'] : null) : AR.moving ? null : AR.game ? ['arcadeUse', 'pad', 'PLAY', 'E'] : AR.door ? ['arcadeUse', 'exit', 'LEAVE', 'E'] : null) : RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
       : info.air ? ['eject', 'exit', 'EJECT']
         : info.driving ? (this.slow() ? ['exitCar', 'exit', bike ? 'GET OFF' : info.boat ? 'LEAVE BOAT' : 'GET OUT', 'E'] : null)
           : info.nearArcade ? ['arcadeIn', 'pad', `ENTER ${esc(info.nearArcade.name.toUpperCase())}`, 'E']
           : info.nearTrain ? ['board', 'train', 'BOARD', 'E']
-            : info.nearCar ? ['enterCar', info.nearBoat ? 'boat' : 'car', info.nearBoat ? 'BOARD' : 'DRIVE', 'E']
+            : info.nearCar ? ['enterCar', vehicleIcon(info.nearCar), info.nearBoat ? 'BOARD' : RIDDEN.has(info.nearCar) ? 'RIDE' : 'DRIVE', 'E']
+            : info.nearStreet ? ['takeStreet', vehicleIcon(info.nearStreet), `${RIDDEN.has(info.nearStreet) ? 'RIDE' : 'DRIVE'} ${esc((VEH_NAME[info.nearStreet] || '').toUpperCase())}`, 'E']
               : info.nearTraffic ? ['takeCar', 'fist', 'TAKE CAR', 'E'] : null;
     const fix = info.driving && info.repairCost > 0 && info.speed < 1.5;
     land.style.display = P ? '' : 'none'; land.disabled = false;
     if (P) { land.dataset.act = P[0]; setHtml(land, `${touch || !P[3] ? icon(P[1]) : `<kbd>${P[3]}</kbd>`}<b>${P[2]}</b>`); }
     // ---- the lesson, in the prompt's place while there is none (a thumb has its buttons labelled already)
-    const set = info.driving ? 'car' : info.onFoot ? 'foot' : null, n = this.app.state.taught || {};
+    const set = info.driving ? (info.vehicle === 'skateboard' ? 'board' : 'car') : info.onFoot ? 'foot' : null, n = this.app.state.taught || {};
     if (info.onFoot && ['climb', 'wallrun', 'mantle'].includes(e.walk.ctrl?.state)) this.done('climb');
     const L = !touch && !P && !html && set && !info.fight?.fighting ? TEACH[set].find(([, , id]) => (n[id] || 0) < 3 && !this.taughtNow?.has(id)) : null;
     const T = this.$('teach');
@@ -994,7 +999,7 @@ export class Hud {
       html += `<div class="table">${this.gpsList.map((p, i) => `<div class="row"><span>${esc(p.name)}<small>${esc((p.cls || '').replace(/_/g, ' '))}</small></span><span>${p.d > 1000 ? (p.d / 1000).toFixed(1) + ' km' : Math.round(p.d) + ' m'}</span><button class="btn sm" data-act="gpsTo" data-arg="${i}">GO</button></div>`).join('') || '<p class="note">No named places loaded around you yet.</p>'}</div>`;
     } else if (tab === 'garage' && sub && E.cars.includes(sub)) {
       // one car: paint and underglow
-      const cu = E.custom?.[sub] || {}, bike = ['bicycle', 'moped', 'motorbike', 'policebike', 'jetski', 'speedboat', 'fishingboat'].includes(sub);
+      const cu = E.custom?.[sub] || {}, bike = ['skateboard', 'bicycle', 'moped', 'motorbike', 'policebike', 'jetski', 'speedboat', 'fishingboat'].includes(sub);
       const sw = (what, hex, label) => { const on = (cu[what] ?? null) === (hex === 'off' ? null : parseInt(hex, 16)); return `<button class="swatch ${on ? 'on' : ''}" style="--c:${hex === 'off' ? 'transparent' : '#' + hex}" data-act="custom" data-arg="${sub}:${what}:${hex}" title="${label}">${hex === 'off' ? '✕' : ''}</button>`; };
       html += `<button class="btn sm ghost" data-open="phone:garage">${icon('back')}GARAGE</button><h3 class="ph-h">${pic(sub)}${VEH_NAME[sub] || sub}</h3>`;
       html += `<p class="note">PAINT · 150 cr</p><div class="swatches">${PAINTS.map(([h, n]) => sw('paint', h, n)).join('')}</div>`;

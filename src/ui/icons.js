@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { vehicleModel } from '../render/drive/vehicleModels.js';
+import { ownModel, vehicleModel } from '../render/drive/vehicleModels.js';
 
 // THE STREET INTERFACE'S ICONS: solid shapes on a 24 px grid, holes punched out, boxy ones with one corner cut. They
 // replace the emoji, which every phone and computer draws its own way. A string of path data is a filled shape (the
@@ -17,6 +17,7 @@ const I = {
   taxi: 'M9.500 1.500h5V4H18l2.700 6.500H22v8h-3V21h-3.500v-2.500h-7V21H5v-2.500H2v-8h1.300L6 4h3.500zM7.800 6.600l-1.500 3.900h11.400l-1.500-3.900zM5 13v2.500h3.600V13zM15.400 13v2.500H19V13z',
   van: 'M2 5h13.500L22 12v7h-2.600a2.600 2.600 0 0 1-5.200 0H9.800a2.600 2.600 0 0 1-5.200 0H2zM4.800 7.800V12H9V7.800zM11.500 7.800V12h6.300l-3.700-4.200z',
   truck: 'M2 4h11.500v4H18l4 5v6h-2.600a2.600 2.600 0 0 1-5.200 0H9.800a2.600 2.600 0 0 1-5.200 0H2zM15.500 10.300V13h3.900l-2.200-2.700z',
+  board: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M2.500 8.500c1.500 3 3 3.500 5 3.500h9c2 0 3.500-.5 5-3.500"/><circle cx="7.500" cy="16" r="2"/><circle cx="16.500" cy="16" r="2"/>',
   bike: wheels('<path fill="none" stroke="currentColor" stroke-width="2.200" d="M5.400 16.400 9 8.600h7l2.600 7.800M9 8.600l3 7.800H5.400M12 16.400l4.200-7.800L15 5h3.600M6.800 6.200H11"/>', 3.9),
   moto: wheels('<path d="M2.500 9.500H9l2.500-2.700h4L14.300 4h4.200l3 7.600h-4L15 15.500H9L6.500 12z"/>'),
   boat: 'M2 13h20l-3.500 7.500H5zM12.500 2.500 20 11h-7.500zM10.500 5.500V11H5.300z',
@@ -63,7 +64,7 @@ const paths = {};
 export const glyph = (name) => (paths[name] ||= new Path2D(I[name]));
 
 // which shape stands for a vehicle until its picture is taken, and for each contact on the phone
-const KIND = { taxi: 'taxi', tokyotaxi: 'taxi', londoncab: 'taxi', van: 'van', minivan: 'van', ambulance: 'van', truck: 'truck', firetruck: 'truck', motorbike: 'moto', moped: 'moto', policebike: 'moto', bicycle: 'bike', jetski: 'boat', speedboat: 'boat', fishingboat: 'boat', glider: 'glider', plane: 'plane' };
+const KIND = { taxi: 'taxi', tokyotaxi: 'taxi', londoncab: 'taxi', van: 'van', minivan: 'van', ambulance: 'van', truck: 'truck', firetruck: 'truck', motorbike: 'moto', moped: 'moto', policebike: 'moto', bicycle: 'bike', skateboard: 'board', jetski: 'boat', speedboat: 'boat', fishingboat: 'boat', glider: 'glider', plane: 'plane' };
 export const vehicleIcon = (type) => KIND[type] || 'car';
 export const CONTACT_ICON = { rosa: 'taxi', pip: 'parcel', kiko: 'moto', vee: 'fist', mika: 'horn', jun: 'shoe', fixer: 'mask' };
 
@@ -75,7 +76,7 @@ let queue = Promise.resolve();
 export function vehicleShot(app, type, ready) {
   if (shots.has(type)) return shots.get(type);
   shots.set(type, null);
-  queue = queue.then(() => vehicleModel(type)).then((m) => shoot(app.renderer, m, app.earthView?.osm?.U)).then((url) => { shots.set(type, url); ready?.(); })
+  queue = queue.then(() => vehicleModel(type, ownModel(type))).then((m) => shoot(app.renderer, m, app.earthView?.osm?.U)).then((url) => { shots.set(type, url); ready?.(); })
     .catch((e) => console.warn(`picture of ${type}: ${e?.message || e}`)); // (its icon stays)
   return null;
 }

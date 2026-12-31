@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-31
+
+### Added
+
+- **Skateboarding.** Every garage gets a skateboard: call it like any bike. You stand sideways with soft knees, push with your back foot to go faster, sprint with Shift (SPRINT on a phone), lean into the turns, and the board tilts over its trucks with you.
+- **Ollies and grinds.** Space pops the board. Come down on one of the white guard rails along the pavements and you slide along it, round its bends, until it ends or you pop off with Space (A or D takes you to that side). A grind gives you a burst of speed that slowly wears off.
+- Run into a car on the skateboard and you are thrown off it, tumble along the street, and pick yourself up.
+- **Ride what you find.** Walk up to a bicycle or scooter parked in the street, or a car standing in a lot, a taxi in its rank or a bus at its stop, and press E to take it. What you take is gone from where it stood.
+- A new jet ski: a sculpted hull and deck, a two-tone stepped seat, footwells, mirrors, a lit display, and bars that turn as you steer.
+- A new bicycle with wheels, cranks, pedals and bars that all move. The bikes and scooters parked in the streets are now the very ones you ride.
+
+### Fixed
+
+- **Swimming works wherever there is water.** Canals, town rivers, docks and pools were too shallow to swim in unless they were some 18 m across; now you float from their very edge. And where a canal lies well below its street over a metro station, you are no longer held fast in the water as if you were down in the station.
+- The light a bike throws on the road stays on the road when you lean into a turn: it used to tilt with the bike and sink out of sight. It follows kerbs and slopes too, for cars as well. The skateboard has a lamp at each end now, where its lights shine from.
+- Riders sit properly on the moped, the motorbikes, the bicycle and the jet ski: hands closed round the grips, hips on the seat, feet on the floorboard, pegs or pedals, whoever you play. On the bicycle their feet go round with the pedals.
+- A car stays the same car when you get in. Hatchbacks, sports cars, SUVs and supercars could turn into another model the moment you took them, and your own could change from one call to the next.
+- Friends you explore with ride their bikes, boards and jet skis the same way.
+
 ## [0.65.0] - 2026-12-31
 
 ### Added
@@ -1910,7 +1929,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.65.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.66.0...HEAD
+[0.66.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.1...v0.65.0
 [0.64.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.63.0...v0.64.0

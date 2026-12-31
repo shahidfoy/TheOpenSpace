@@ -44,7 +44,8 @@ export class Mates {
     if (!m.ch) return;
     const c = m.ch; c.root.visible = !p.lost && !p.hid; c.root.position.copy(m.pos); c.root.rotation.y = p.yaw;
     if (p.down) { c.root.rotation.x = -1.45; c.root.position.y += 0.18; } else c.root.rotation.x = 0;
-    if (p.seat) { p.seat(c, !m.sat); m.sat = true; } else if (m.sat) { m.sat = false; clearPose(c); c.root.rotation.z = 0; m.clip = ''; } // (on a friend's motorbike: render/together.js)
+    if (m.sat && (!p.seat || m.sat !== p.on)) { m.sat = null; clearPose(c); M.view.scene.add(c.root); c.root.position.copy(m.pos); c.root.rotation.set(0, p.yaw, 0); m.clip = ''; }
+    if (p.seat) { p.seat(c, !m.sat); m.sat = p.on; } // (on a friend's motorbike: render/together.js)
     sink(c.root, !!M.view.osm?.rail?.sunk(m.pos.x, m.pos.y, m.pos.z)); // (on a station's steps)
     const [clip, time, speed, held] = p.anim || ['idle', 0, 1, 0];
     if (m.sat) { /* (the saddle has them) */ } else if (clip && clip !== m.clip) { m.clip = clip; c.play(clip, { fade: 0.12, time: time || 0, speed: speed || 1, restart: true }); }

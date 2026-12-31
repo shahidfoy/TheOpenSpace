@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Car, CARS } from '../drive/earthDrive.js';
 import { setPose, clearPose } from '../chars/poses.js';
+import { ownModel } from '../drive/vehicleModels.js';
+import { ride, rides } from '../drive/ride.js';
 import { makeFrame } from '../models.js';
 import { paintSuit } from './suitPaint.js';
 import { locker } from '../../sim/locker.js';
@@ -26,10 +28,10 @@ const E = (view) => view.app.state.earth || { cars: [] };
 // somebody on a bike or a boat, or at the wheel of a car: their pose and place are the street's own (earthDrive.js enter).
 // → a function that takes them off again, back into the scene
 export function seat(car, ch, S) {
-  const sp = car.spec, on = sp.bike || sp.ride; let k = 0;
-  if (on) {
-    car.group.add(ch.root); ch.root.position.set(0, sp.stand ? sp.seat : sp.seat - ch.height * 0.5, sp.riderZ ?? 0.12); ch.root.rotation.set(0, Math.PI, 0); ch.root.visible = true;
-    setPose(ch, sp.pedal ? 'bicycle' : sp.pose || 'bike', sp.pedal ? (H, dt) => { k += (Math.abs(car.speed) > 0.3 ? (car.speed / 2.1) * Math.PI * 2 : 1.6) * dt; for (const [s, ph] of [['left', 0], ['right', Math.PI]]) { const a = Math.sin(k + ph), c = Math.cos(k + ph), up = H.getNormalizedBoneNode(`${s}UpperLeg`), lo = H.getNormalizedBoneNode(`${s}LowerLeg`), ft = H.getNormalizedBoneNode(`${s}Foot`); if (up) up.rotation.x = 1.6 + 0.3 * a; if (lo) lo.rotation.x = -1.45 - 0.4 * a + 0.15 * c; if (ft) ft.rotation.x = 0.15 * c; } } : null);
+  const sp = car.spec, on = sp.bike || sp.ride;
+  if (rides(car.type)) ride(car, ch);
+  else if (on) {
+    car.group.add(ch.root); ch.root.position.set(0, sp.stand ? sp.seat : sp.seat - ch.height * 0.5, sp.riderZ ?? 0.12); ch.root.rotation.set(0, Math.PI, 0); ch.root.visible = true; setPose(ch, sp.pose);
   } else { car.setDriver(ch.def?.id || 'emo'); ch.root.visible = false; }
   return () => { if (on) { clearPose(ch); S.add(ch.root); ch.root.rotation.set(0, 0, 0); } else car.setDriver(null); ch.root.visible = true; };
 }
@@ -68,14 +70,15 @@ export function buildGarage(A, view, ctx) {
     // someone on it: their pose and place are the street's own (earthDrive.js enter). Returns how to get off again
     mount(t, ch) {
       const b = bays.find((q) => q.type === t), car = b?.car; if (!car?.loaded || !ch) return null;
-      const off = seat(car, ch, S), on = car.spec.bike || car.spec.ride;
+      car.show = true; // (its pedals and wheels turn while you look at yourself on it)
+      const get = seat(car, ch, S), off = () => { car.show = false; get(); }, on = car.spec.bike || car.spec.ride;
       return { at: new THREE.Vector3(b.x, 0, b.z), ry: b.ry, far: on ? 3.4 : 6.2, on, off };
     },
   });
   function clear(b) { if (b.car) { G.remove(b.car.group); b.car = null; } if (b.sign) { G.remove(b.sign); b.sign.material.map.dispose(); b.sign = null; } if (b.box) { const i = A.boxes.indexOf(b.box); if (i >= 0) A.boxes.splice(i, 1); b.box = null; } }
   function fill(b) {
     const t = b.type, spec = CARS[t]; if (!spec) { b.type = null; return Promise.resolve(); }
-    const car = (b.car = new Car(t)); car.setDriver(null); car.group.rotation.set(0, b.ry + Math.PI, 0); car.group.position.set(b.x, 0.04, b.z); G.add(car.group); car.applyCustom(locker.wrap(E(view).custom?.[t] || {}));
+    const car = (b.car = new Car(t, ownModel(t))); car.setDriver(null); car.group.rotation.set(0, b.ry + Math.PI, 0); car.group.position.set(b.x, 0.04, b.z); G.add(car.group); car.applyCustom(locker.wrap(E(view).custom?.[t] || {}));
     return new Promise((done) => { let n = 0; const wait = setInterval(() => { if (!car.loaded && ++n < 200) return; clearInterval(wait); if (b.car !== car) return done();
       const L = car.len || 4; if (L > b.d - 0.4) car.group.scale.setScalar((b.d - 0.4) / L); // (a lorry is shown a size down)
       car.group.traverse((o) => { if (o.isMesh) o.castShadow = !lean(); });
