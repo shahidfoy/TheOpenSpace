@@ -266,6 +266,7 @@ export function* planUnder(I) {
   const loose = () => { for (let i = wells.length - 1; i >= 0; i--) if (!joined(wells[i])) { wells.splice(i, 1); stats.exits--; } };
   loose();
   // ---- a piece with no way in is no use to anyone; a station always has one
+  const shut = [];
   for (const L of net.parts().values()) {
     // (two stairs down to one small room, and nothing else there: Place Diaghilev in Paris, far from its station's hall)
     if (!L.some((e) => e.out || e.hall) && L.reduce((s, e) => s + lengthOf(e.P), 0) < LEAST) { for (const e of L) net.E.splice(net.E.indexOf(e), 1); stats.dropped++; continue; }
@@ -279,6 +280,15 @@ export function* planUnder(I) {
         for (const o of [14, -14, 24, -24, 36, -36]) { yield; const B = yield* stairAt(c[0] + nx * o, c[1] + nz * o, 60, { spread: 6 }); if (B && place(B, { name: '', en: '' })) { k++; break; } }
       }
     }
+    // (a station still shut in, its street all carriageway and shop fronts (Ikejiri-ohashi, under a motorway on legs): every heading and
+    // every few metres along it, near and far. Nobody is to be left down there)
+    if (!k && !on) for (const e of L.filter((e) => e.hall)) for (const f of [0.5, 0.25, 0.75, 0.05, 0.95]) for (const o of [16, -16, 30, -30, 48, -48]) {
+      if (k >= 2) break;
+      const i = Math.min(e.P.length - 2, Math.floor((e.P.length - 1) * f)), p = e.P[i], r = e.P[i + 1], l = hyp(r[0] - p[0], r[1] - p[1]) || 1, B = yield* stairAt((p[0] + r[0]) / 2 - ((r[1] - p[1]) / l) * o, (p[1] + r[1]) / 2 + ((r[0] - p[0]) / l) * o, 80, { fine: true });
+      if (B && place(B, { name: '', en: '' })) k++;
+    }
+    // (and if there is none even so: concourse.js puts a lift in its hall)
+    if (!k) { const H = L.filter((e) => e.hall).sort((a, b) => lengthOf(b.P) * b.hw - lengthOf(a.P) * a.hw)[0]; if (H) shut.push({ P: H.P, hw: H.hw, name: H.hall.name || '' }); }
     if (k < 2 && !on && !L.some((e) => e.hall)) { // (one way in and no other out: a dead end)
       const n = L[0].a, now = [...net.parts().values()].find((M) => M.some((e) => e.a === n || e.b === n)) || []; // (a stair put in since has cut its passages anew)
       for (const e of now) net.E.splice(net.E.indexOf(e), 1);
@@ -289,5 +299,5 @@ export function* planUnder(I) {
   const taken = new Set(wells.map((X) => X.no)); let no = 0;
   for (const X of wells) if (!X.no) { do no++; while (taken.has(String(no))); X.no = String(no); } // (one with no number on the map: the next that is free)
   stats.parts = net.parts().size; stats.ends = freeEnds().length;
-  return { strips: net.E.map((e) => ({ P: e.P, hw: e.hw, hall: e.hall || null, foot: !!e.foot })), exits: wells, stats };
+  return { strips: net.E.map((e) => ({ P: e.P, hw: e.hw, hall: e.hall || null, foot: !!e.foot })), exits: wells, shut, stats };
 }

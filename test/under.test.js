@@ -93,3 +93,11 @@ for (const tight of [false, true]) {
   for (let q = 0; q <= 6.4; q += 0.4) for (const a of [-WELL_HW, WELL_HW]) assert.ok(!road(X.m[0] + X.u[0] * q - X.u[1] * a, X.m[1] + X.u[1] * q + X.u[0] * a, 0), 'none of it in the road');
   assert.ok(!make(false).exits.some((e) => e.gate), 'which the first look does not find');
 }
+
+// a station built over all round, no room for a stair anywhere: its hall is told of, and gets a lift
+{
+  const shut = run(planUnder({ S, road, solid: () => true, barred: none, walks: [], gates: [], halls: [{ P: [[260, 296], [320, 296]], hw: 7, holes: [], name: 'K' }] })).shut;
+  assert.equal(shut.length, 1); assert.equal(plan.shut.length, 0);
+  const U = new Under({ S: 600, gnd: () => 20, surf: () => 20, mobile: false, jp: true }), guards = []; U.lift(300, 14, 300, [1, 0], [1, 1, 1], guards, 'K');
+  assert.equal(U.lifts.length, 1); assert.equal(guards.length, 4);
+}

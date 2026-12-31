@@ -15,6 +15,7 @@ import { tollGate } from './overRoad.js';
 import { overCut } from './overCuts.js';
 import { cutDeck } from './deckOpening.js';
 import { evenDecks } from './evenDeck.js';
+import { fillRamps } from './rampFill.js';
 import { railBridges, levelCrossings, streetBridges } from './railBridges.js';
 import { RailCuts } from './railCuts.js';
 import { RoadTunnels } from './roadTunnels.js';
@@ -448,6 +449,10 @@ export class OsmLayer {
         for (let q = 0; q < 3; q++) if (up[q] > 0) own.set(K3[q], up[q]);
         continue;
       }
+      // (a corner of it down in a hole beside it, a cutting's: steeper than any street goes. The rim is no ridge under the road:
+      // the whole of Aoyama-dori's crossing stood a metre and a half up because of one)
+      const hi = Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) - Math.min(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]);
+      if (hi > 2.5 && hi > Math.max(Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz), Math.hypot(ax - cx, az - cz)) * 0.7) continue;
       let dm = 0;
       for (const [wa, wb, wc] of W) {
         const x = ax * wa + bx * wb + cx * wc, z = az * wa + bz * wb + cz * wc;
@@ -784,7 +789,7 @@ export class OsmLayer {
   unbuild(t) {
     this.facade?.drop(t);
     this.group.remove(t.mesh); this.dispose(t.mesh);
-    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.open = t.base = t.rise = t.halls = t.tun = null;
+    t.mesh = t.props = t.kit = t.roads = t.paths = t.rail = t.rails = t.cols = t.lift = t.surf = t.surfJob = t.roadY = t.open = t.bank = t.fill = t.base = t.rise = t.halls = t.tun = null;
   }
   dispose(m) {
     const T = []; m.traverse((o) => { if (o.userData.tiers) T.push(o.userData.tiers); });
@@ -844,6 +849,7 @@ export class OsmLayer {
     for (const [P, I, bid, K] of parts) {
       for (let k = 0; k < I.length; k += 3) {
         if (k % 24576 === 24573) yield;
+        if (K && t.bank && (t.bank[I[k]] || t.bank[I[k + 1]] || t.bank[I[k + 2]])) continue; // (cutExpress)
         if (K && K[I[k]] > 3.5 && K[I[k]] !== 5) continue; // a bridge's body (parapets, slab, columns) isn't stood on; the grass bank of a road climbing to one is
         const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3;
         const ax = P[a], ay = P[a + 1], az = P[a + 2], bx = P[b], by = P[b + 1], bz = P[b + 2], cx = P[c], cy = P[c + 1], cz = P[c + 2];
@@ -890,7 +896,7 @@ export class OsmLayer {
       if (Math.abs(d) < 1e-9) continue;
       const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
       if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
-      visit(l1 * V[a + 1] + l2 * V[b + 1] + l3 * V[e + 1] + m.position.y);
+      visit(l1 * V[a + 1] + l2 * V[b + 1] + l3 * V[e + 1] + m.position.y, a / 3);
     }
     return true;
   }
@@ -904,9 +910,18 @@ export class OsmLayer {
     for (const t of this.tiles.values()) {
       const B = t.box;
       if (hit || !t.mesh || !t.roadY || !B || x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
-      this.surfHeights(t, x, z, -1, (h) => { if (h > y + 0.62 && h < y + 1.6) hit = true; });
+      this.surfHeights(t, x, z, -1, (h, v) => { if (h > y + 0.62 && (h < y + 1.6 || (h < y + 3.6 && t.fill?.[v]))) hit = true; }); // (fill: a ramp on its solid foot, rampFill.js)
     }
     return hit;
+  }
+  // is (x, z), at height y, inside a ramp's solid foot (rampFill.js)?
+  inRamp(x, z, y) {
+    for (const t of this.tiles.values()) {
+      const B = t.box; if (!t.fill || !t.mesh || !t.roadY || !B || x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
+      let hit = false; this.surfHeights(t, x, z, -1, (h, v) => { if (t.fill[v] && h > y + 0.62 && h < y + 3.6) hit = true; });
+      if (hit) return true;
+    }
+    return false;
   }
   streetAt(x, z, hint, ref) {
     let best = null, bd = Infinity, known = false, wait = false;
@@ -981,6 +996,14 @@ export class OsmLayer {
       out[i] = { kind: 'solid', poly, open: this.hall ||= (x, z, y) => this.rail.hallAt(x, z, y), min: new THREE.Vector3(x0, base + (b.fpMin[i] || -4), z0), max: new THREE.Vector3(x1, base + b.fpH[i], z1), t, bi: i };
     }
     return out;
+  }
+
+  // does everything within r metres of you stand: the streets and buildings of each tile there, and a surveyed square's? (a drop
+  // comes down when it does. Not what a phone leaves out under the survey, nor a tile that could not be had)
+  settled(r) {
+    if (!this.hereIn || this.building?.t.edge < r) return false;
+    for (const t of this.tiles.values()) if (this.wantNear?.has(t.key) && t.edge < r && !t.mesh && t.state !== 'empty' && t.state !== 'error' && !(lean() && this.survey(t))) return false;
+    return this.plateau.settled(r);
   }
 
   // nearest point on a drivable road to (x, z): { x, z, dx, dz (unit, along the line), road, i, d } or null
@@ -2192,6 +2215,16 @@ export class OsmLayer {
     const R = F.E.beyond;
     const I = geo.index.array, pos = geo.attributes.position.array, out = [];
     let w = 0;
+    // (the banks of the map's own line, from the road down in the cut up to the street, are not drawn there, and nothing
+    // stands on them either: a metre of one lay unseen across Aoyama-dori, and cars stuck fast on it. By the point, for surfSteps)
+    const m = pos.length / 3, bank = (t.bank = new Uint8Array(m));
+    for (let i = 0; i < m; i++) {
+      if (Math.floor(cls[i * 4]) !== 0) continue;
+      const x = F.x(pos[i * 3]), s = F.s(pos[i * 3 + 2]);
+      if (!R.some((q) => x > q[0] - 12 && x < q[2] && s > q[1] && s < q[3])) continue;
+      const q = F.E.at(x, s, 9);
+      if (q && pos[i * 3 + 1] - F.off > q.y + 2) bank[i] = 1;
+    }
     // (at the line's two ends the map's road is cut to the survey's: what reaches past its end is drawn back to it.
     // Dropped whole, every piece that touched the survey's left a gap across the road as long as the piece)
     const kx = F.x(1) - F.x(0), ks = F.s(1) - F.s(0), back = new Map();
@@ -2555,6 +2588,7 @@ export class OsmLayer {
       yield;
       this.clearDecks(rd);
       yield;
+      t.fill = yield* fillRamps(rd, pos, (x, z) => this.ground(t.x, t.y, x / S, z / S));
       // footbridges (not raised): span straight between their ends unless the ground rises above that
       for (const L of rd.lines) {
         if (!L.bridge || L.rise) continue;

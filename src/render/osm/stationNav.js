@@ -29,12 +29,13 @@ export class StationNav {
     const pts = []; for (const T of rail.tracks || []) T.P.forEach((p, i) => pts.push([p, T, i])); this.pts = pts; this.track = hash(pts, ([p]) => [p.x, p.z, p.x, p.z]);
   }
   floor(x, z, y) {
+    const up = this.rail.under?.step(x, z, y); if (up != null && Math.abs(up - y) < 0.6) return up;
     let best = this.rail.under ? this.rail.under.floor(x, z, y) : null; const L = this.rail.grid?.get(Math.floor(x / FLOORS) * 65536 + Math.floor(z / FLOORS));
     if (L) for (let j = 0; j < L.length; j += 2) { const f = this.rail.floors[L[j]]; if (f.road || f.ring) continue; const h = this.onSeg(f, L[j + 1], x, z); if (h == null || h > y + 0.6 || h < y - 0.6) continue; if (best == null || Math.abs(h - y) < Math.abs(best - y)) best = h; }
     return best != null && Math.abs(best - y) < 0.6 ? best : null;
   }
   shut(ax, az, bx, bz, y) { // is a railing, a gate or a glass wall between two points?
-    for (const [x, z] of [[ax, az], [bx, bz]]) for (const i of this.guards.get(Math.floor(x / GC) * 65536 + Math.floor(z / GC)) || []) { const g = this.rail.guards[i]; if (Math.min(g[2], g[5]) < y + 1.4 && Math.max(g[2], g[5]) > y - 1.4 && cross(ax, az, bx, bz, g[0], g[1], g[3], g[4])) return true; }
+    for (const [x, z] of [[ax, az], [bx, bz]]) for (const i of this.guards.get(Math.floor(x / GC) * 65536 + Math.floor(z / GC)) || []) { const g = this.rail.guards[i]; if (Math.min(g[2], g[5]) < y + 1.4 && (g[6] ?? Math.max(g[2], g[5])) > y - 1.4 && cross(ax, az, bx, bz, g[0], g[1], g[3], g[4])) return true; }
     return false;
   }
   key(x, z, y) { return (Math.round(x / H) * 4096 + Math.round(z / H)) * 64 + ((Math.round(y / 2.5) + 32) & 63); }

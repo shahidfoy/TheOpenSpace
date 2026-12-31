@@ -1,3 +1,4 @@
+import { before } from '../render/safeSpot.js';
 import { DESTINATIONS, DEST, optionLabel } from './destinations.js';
 import { ACTIVITIES, activityReady } from './activities.js';
 import { NAV_PLACES } from './navPlaces.js';
@@ -15,15 +16,16 @@ import { SITES } from './worldSites.js';
 const drop = (p, mode, x = {}) => ({ name: p.name, sub: p.region, lat: p.lat, lon: p.lon, mode, ...x });
 const way = (p, label, modes, mode, x) => ({ kind: 'spot', id: `${p.id}/${label}`, label, modes, drop: drop(p, mode, x) });
 const ALL = ['open', 'creative'], FOOT = ['open', 'story', 'creative'];
+const HDG = 60;
 export function waysTo(p) {
   const street = p.kind !== 'wild' && p.kind !== 'storm', built = !!p.built;
   return [
     ...(street ? [way(p, 'On foot', FOOT, 'walk', { heading: 0 })] : []),
     ...(street && !built ? [way(p, 'By car', ALL, 'drive', { car: 'sports', pick: 'car' }), way(p, 'By motorbike', ALL, 'bike', { car: 'motorbike', pick: 'bike' }), way(p, 'By bicycle', ALL, 'bike', { car: 'bicycle' })] : []),
-    way(p, street ? 'Fly low · 400 m' : 'Fly in · 1,500 m', ALL, 'fly', { alt: street ? 400 : 1500, heading: 60 }),
-    way(p, 'Light aircraft', ALL, 'plane', { alt: street ? 600 : 1200, heading: 60 }),
-    ...(p.kind === 'storm' ? [] : [way(p, 'Hang-glider', ALL, 'glide', { alt: street ? 350 : 700, heading: 60 })]),
-    way(p, 'Orbital entry from 100 km', ALL, 'orbit', { alt: 100000, heading: 60 }),
+    way(p, street ? 'Fly low · 400 m' : 'Fly in · 1,500 m', ALL, 'fly', street ? { alt: 400, ...before(p) } : { alt: 1500, heading: HDG }),
+    way(p, 'Light aircraft', ALL, 'plane', street ? { alt: 600, ...before(p) } : { alt: 1200, heading: HDG }),
+    ...(p.kind === 'storm' ? [] : [way(p, 'Hang-glider', ALL, 'glide', street ? { alt: 350, ...before(p) } : { alt: 700, heading: HDG })]),
+    way(p, 'Orbital entry from 100 km', ALL, 'orbit', { alt: 100000, heading: HDG }),
   ];
 }
 const TEXT = {

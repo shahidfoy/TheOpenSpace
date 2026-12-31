@@ -643,7 +643,7 @@ function sendTextures(tpl, renderer, now = false) {
     tpl.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m) of(m); });
     if (tpl.liteMat) of(tpl.liteMat);
     tpl.maps = new Set();
-    tpl.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.map) tpl.maps.add(m.map); });
+    tpl.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m?.map && /_(HAIR|CLOTH)/.test(m.name)) tpl.maps.add(m.map); }); // (only hair and clothes are recoloured. A face is painted on the graphics card, and to ask it for that picture back held the page for up to half a second a head)
     tpl.unsent = [...seen].filter((t) => t.image && !t.isRenderTargetTexture);
   }
   if (tpl.unsent.length) {

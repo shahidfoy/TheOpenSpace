@@ -321,6 +321,7 @@ export class Hud {
       case 'sitDown': this.app.earthView.walk.sitDown(); return;
       case 'standUp': this.app.earthView.walk.standUp(); return;
       case 'board': this.app.earthView.boardTrain(); return;
+      case 'lift': audio.play('kerb', { vol: 0.6 }); this.app.earthView.unstick(); return;
       case 'alight': this.app.earthView.alightTrain(); return;
       case 'arcadeIn': this.app.earthView.arcade.enter(); return;
       case 'arcadeUse': this.app.earthView.arcade.use(); return;
@@ -333,6 +334,7 @@ export class Hud {
       case 'repairCar': this.app.earthView.drive.repair(); return;
       case 'landWalk': this.app.earthView.land(); return;
       case 'takeoff': this.app.earthView.takeOff(); return;
+      case 'unstick': this.app.earthView.unstick(); return;
       case 'missions': this.close(); this.app.missions.open(); return;
       case 'friends': this.close(); this.app.together.open(); return;
       case 'missionQuit': this.close(); this.app.missions.quit(); return;
@@ -912,6 +914,7 @@ export class Hud {
         : info.driving ? (this.slow() ? ['exitCar', 'exit', bike ? 'GET OFF' : info.boat ? 'LEAVE BOAT' : 'GET OUT', 'E'] : null)
           : info.seated ? ['standUp', 'seat', 'STAND UP', 'E'] : info.nearArcade ? ['arcadeIn', 'pad', `ENTER ${esc(info.nearArcade.name.toUpperCase())}`, 'E']
           : info.nearTrain ? ['board', 'train', 'BOARD', 'E']
+          : info.nearLift ? ['lift', 'exit', 'LIFT TO THE STREET', 'E']
             : info.nearCar ? ['enterCar', vehicleIcon(info.nearCar), info.nearBoat ? 'BOARD' : RIDDEN.has(info.nearCar) ? 'RIDE' : 'DRIVE', 'E']
             : info.nearStreet ? ['takeStreet', vehicleIcon(info.nearStreet), `${RIDDEN.has(info.nearStreet) ? 'RIDE' : 'DRIVE'} ${esc((VEH_NAME[info.nearStreet] || '').toUpperCase())}`, 'E']
               : info.nearTraffic ? ['takeCar', 'fist', 'TAKE CAR', 'E'] : info.nearSeat ? ['sitDown', 'seat', 'SIT DOWN', 'E'] : null;

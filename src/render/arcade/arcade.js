@@ -122,7 +122,7 @@ export class Arcade {
   }
   tell() {
     const c = this.cab, A = this.A; this.info = { name: A.name, jp: A.jp, address: A.address, game: c?.game.name || null, line: c?.game.line || null, main: !!c?.main, door: !!this.door, stool: !!this.stool, sat: !!this.sat, moving: this.state !== 'walk', claw: c?.claw ? this.clawInfo(c) : null };
-    Object.assign(this.view.info, { arcade: this.info, onFoot: false, driving: false, ride: null, air: null, nearTrain: false, nearCar: false, nearBoat: false, nearTraffic: false, nearArcade: null, fight: null, race: null, board: null, job: null, canLand: false, speed: 0 });
+    Object.assign(this.view.info, { arcade: this.info, onFoot: false, driving: false, ride: null, air: null, nearTrain: false, nearLift: false, nearCar: false, nearBoat: false, nearTraffic: false, nearArcade: null, fight: null, race: null, board: null, job: null, canLand: false, speed: 0 });
   }
 
   update(dt, I) {

@@ -1192,6 +1192,11 @@ export class Plateau {
     z.cols = z.wallOrigin = null; // (walls made for where it stood before)
     for (const c of z.chunks || []) c.cols = null;
   }
+  // is every zone within r metres of you in, and lined up with the ground? (or not to be had)
+  settled(r) {
+    const { lat, lon } = this.view.info;
+    return this.zones.every((z) => { if (z.away || z.state === 'failed' || (z.state === 'ready' && z.off != null)) return true; const [x, s] = this.local(z, lat, lon); return Math.max(Math.abs(x), Math.abs(s)) - z.Z.half > r; });
+  }
   // does a box (degrees) reach a lined-up zone or its blend? (a terrain tile there takes the zone's ground)
   // (coming: of those still on their way, or not lined up with the ground yet)
   overlaps(T, coming = false) {
