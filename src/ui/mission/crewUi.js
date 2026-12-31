@@ -12,16 +12,16 @@ export function renamed(e, app) {
   locker.s.pilot = e.target.value.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, 16); locker.save(); if (A.crew?.role) A.crew.card(A.me()); return true;
 }
 // the host's: the room code, or an invite for each
-export const askHtml = (B, C) => (!C.host_ ? '' : `${C.room ? `<div class="xm-code"><small>Room code</small><b>${C.room.room}</b><button data-x="copy" data-v="${C.room.room}">Copy</button><button data-x="copyRoom">Copy a link</button></div>` : ''}
+export const askHtml = (B, C) => (!C.host_ ? '' : `${C.room ? `<div class="xm-code"><small>Room code</small><b>${esc(C.room.room)}</b><button data-x="copy" data-v="${esc(C.room.room)}">Copy</button><button data-x="copyRoom">Copy a link</button></div>` : ''}
       <details class="xm-inv" ${!C.room || B.inv ? 'open' : ''}><summary>${C.room ? 'Or invite somebody by hand' : 'Invite somebody'}</summary>
       <p class="xm-small">One invite for each friend. Send them the link. They get a reply to send back to you: paste it here.</p>
-      ${B.inv ? `<div class="xm-paste"><textarea readonly data-in="inv">${linkOf(location.href, { invite: B.inv })}</textarea><button data-x="copyInv">Copy link</button></div><div class="xm-paste" data-enter><textarea data-in="reply" placeholder="Paste their reply here"></textarea><button data-x="accept">Connect</button></div>` : `<button data-x="invite" ${C.roster.length >= 4 || B.busy ? 'disabled' : ''}>${B.busy ? 'Making it…' : 'Make an invite'}</button>`}</details>`);
+      ${B.inv ? `<div class="xm-paste"><textarea readonly data-in="inv">${esc(linkOf(location.href, { invite: B.inv }))}</textarea><button data-x="copyInv">Copy link</button></div><div class="xm-paste" data-enter><textarea data-in="reply" placeholder="Paste their reply here"></textarea><button data-x="accept">Connect</button></div>` : `<button data-x="invite" ${C.roster.length >= 4 || B.busy ? 'disabled' : ''}>${B.busy ? 'Making it…' : 'Make an invite'}</button>`}</details>`);
 export function joinHtml(B) {
   const J = B.join;
   return `<div class="xm-crew"><h3>${J.title || 'Join a crew'}</h3>${nameBox()}
       ${J.rooms ? `<div class="xm-paste" data-enter><input data-in="room" maxlength="5" value="${esc(J.room || '')}" placeholder="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button data-x="joinRoom" ${B.busy ? 'disabled' : ''}>${B.busy ? 'Knocking…' : 'Join'}</button></div>` : ''}
       <details class="xm-inv" ${J.rooms && !J.reply ? '' : 'open'}><summary>${J.rooms ? 'Or use an invite' : 'Use an invite'}</summary>
-      ${J.reply ? `<p class="xm-small">Send this reply back to the host. You are in as soon as they have pasted it.</p><div class="xm-paste"><textarea readonly data-in="rep">${J.reply}</textarea><button data-x="copyRep">Copy reply</button></div>` : `<div class="xm-paste" data-enter><textarea data-in="invite" placeholder="Paste the host's link here"></textarea><button data-x="answer" ${B.busy ? 'disabled' : ''}>Make a reply</button></div>`}</details>
+      ${J.reply ? `<p class="xm-small">Send this reply back to the host. You are in as soon as they have pasted it.</p><div class="xm-paste"><textarea readonly data-in="rep">${esc(J.reply)}</textarea><button data-x="copyRep">Copy reply</button></div>` : `<div class="xm-paste" data-enter><textarea data-in="invite" placeholder="Paste the host's link here"></textarea><button data-x="answer" ${B.busy ? 'disabled' : ''}>Make a reply</button></div>`}</details>
       <p class="xm-small">You connect straight to each other, so the players in a crew can see each other's internet address, as in any direct call.</p>
       <div class="xm-go"><button data-x="nojoin">Back</button></div></div>`;
 }
