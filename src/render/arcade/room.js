@@ -110,6 +110,7 @@ export class Room {
     // what is in your way: too tall to climb, all of it
     const wall = (x0, z0, x1, z1, top = 9) => ({ min: new THREE.Vector3(x0, 0, z0), max: new THREE.Vector3(x1, top, z1), kind: 'arcade' });
     this.things = [...cabs.map((c) => ({ x: c.x, z: c.z, a: c.a || 0.4 * c.size, b: c.b || 0.4 * c.size, yaw: c.yaw, h: c.main ? 3 : 1.95 * c.size })), ...cranes.map((c) => ({ ...c, a: 0.64, b: 0.56, h: 2.14 })), ...decor].map((t) => { const turned = Math.abs(Math.sin(t.yaw)) > 0.5, a = turned ? t.b : t.a, b = turned ? t.a : t.b; return { ...wall(t.x - a, t.z - b, t.x + a, t.z + b), h: t.h }; });
+    this.stools = []; for (const o of decor) if (o.kind === 'stools') for (const i of [-1.5, -0.5, 0.5, 1.5]) this.stools.push({ x: o.x + Math.cos(o.yaw) * i * 0.45, y: 0, z: o.z - Math.sin(o.yaw) * i * 0.45, ry: o.yaw, h: 0.45, both: true });
     this.boxes = [{ min: new THREE.Vector3(-X - 2, -2, -d - 2), max: new THREE.Vector3(X + 2, 0, 2), kind: 'solid' }, wall(-X - 2, -d - 2, -X, 2), wall(X, -d - 2, X + 2, 2), wall(-X, -d - 2, X, -d), wall(-X, 0, X, 2), ...this.things];
     // (for the light on you: charLight.js)
     this.lights = cabs.filter((_, i) => i % 2 === 0).map((c) => ({ x: c.x + Math.sin(c.yaw) * 0.5, y: 1.4, z: c.z + Math.cos(c.yaw) * 0.5, k: 0.8, r: 5, color: c.game.b }));

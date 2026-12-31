@@ -670,7 +670,7 @@ export class Railways {
       for (const T of list) for (let i = 0; i < T.P.length; i++) { const d = Math.hypot(T.P[i].x - x, T.P[i].z - z); if (d < maxD && (!best || d < best.d)) best = { T, i, d }; }
       return best;
     };
-    const plat = new Geo(), platEdge = new Geo(), canopy = new Geo(), tile = new Geo(), lampG = new Geo(), seat = new Geo(), boards = [];
+    const plat = new Geo(), platEdge = new Geo(), canopy = new Geo(), tile = new Geo(), lampG = new Geo(), seat = new Geo(), boards = [], benches = [];
     const stations = [];
     // the room to one side of a track (sd: +1 its left) at its point i: how far off the nearest other track is
     const roomBeside = (T, N, i, sd, others) => {
@@ -1029,6 +1029,7 @@ export class Railways {
       const mid = (sub.length / 2) | 0, mq = sub[mid], mn = sn[mid], mo = (o0 + o1) / 2;
       const cx = mq.x + mn[0] * mo, cz = mq.z + mn[1] * mo, ang = Math.atan2(mn[0], mn[1]);
       const roof = canopyOver({ steel: frame, roof: canopy, light: lampG, seat }, sub, sn, py, lo, hi, hole);
+      benches.push(...roof.seats);
       // name boards along it
       const colour = info?.colour || null;
       const myBoards = [];
@@ -1376,7 +1377,7 @@ export class Railways {
       if (squares.length > 1) joinCells(squares, o.userData.railSolid); // (one index for them all: drawn in one go)
     }
     for (const o of track) if (o.parent === g) { g.remove(o); o.geometry.dispose(); } // (the ones put together: not before their squares stand)
-    t.rail = { ways: { doors: comeOut, ways: over.ways, zebras: over.zebras }, paras, tracks, floors, stations, grid, stairs: stairs.map((E) => E.plan), noStair, join, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...join.crossings.flatMap((C) => C.pieces.map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.6, p.hw + 0.6))), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
+    t.rail = { ways: { doors: comeOut, ways: over.ways, zebras: over.zebras }, paras, tracks, floors, seats: benches, stations, grid, stairs: stairs.map((E) => E.plan), noStair, join, guards, halls: [...this.roadHalls(t, gnd), ...(yield* this.trackHalls(t, [...tracks, ...this.raisedRoads(t, gnd)])), ...this.hallsOf(tracks, whole), ...join.crossings.flatMap((C) => C.pieces.map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.6, p.hw + 0.6))), ...stairs.flatMap((E) => E.plan.pieces.filter((p) => p.inside || p.P.some((q) => Math.min(q.x, q.z, S - q.x, S - q.z) < 40)).map((p) => openHall(p.P, p.N, p.y, -p.hw - 0.2, p.hw + 0.2)))] };
     yield* this.openHalls(t, g, U.field);
     if (under || halls.length) { yield* U.mesh(g, (this.cells ||= [])); t.rail.under = U; }
     t.rail.laid = laid; t.rail.surveyed = surveyed; g.userData.adrift = this.moved(t, laid);

@@ -24,7 +24,7 @@ function box(i, c, wid, from, to, h) {
 // a vehicle's body seen as a box with a lower bonnet and boot: half its length and width, its height, its bonnet's
 const _s = { L: 0, w: 0, h: 0, hood: 0 };
 export function carShape(c) {
-  const type = c.type, h = c.spec?.bike ? 0.95 : TALL[type] || 1.45;
+  const type = c.type, h = c.tall || (c.spec?.bike ? 0.95 : TALL[type] || 1.45);
   _s.L = (c.len || 4.2) / 2 - 0.05; _s.w = c.spec?.bike ? 0.3 : (c.wid || (c.heavy ? 2.45 : type === 'kei' ? 1.5 : 1.8)) / 2; _s.h = h;
   _s.hood = h > 1.8 || c.spec?.bike ? h : h * 0.64;
   return _s;

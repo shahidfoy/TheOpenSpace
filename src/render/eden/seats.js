@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// SITTING DOWN. A seat: { x, y, z, ry, h, half, arc, both, text }: the middle of its edge-to-edge, the floor under it, the way you
+// SITTING DOWN. A seat: { x, y, z, ry, h, half, arc, both, round, text }: the middle of its edge-to-edge, the floor under it, the way you
 // face, how high it is, how far to either side of the middle there is room, the radius it curves with (its middle in front),
 // and whether you may face the other way too. You sit where you walked up to it, thighs level and feet on the floor whatever
 // the length of your legs, and are up again as soon as you move.
@@ -9,6 +9,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), E = new THREE.Eul
 
 // the place on it nearest to p, off which nobody is sitting: { x, z, ry }
 export function placeOn(s, p, taken = []) {
+  if (s.round) { const a = Math.atan2(p.x - s.x, p.z - s.z); return { x: s.x + Math.sin(a) * s.round, z: s.z + Math.cos(a) * s.round, ry: a }; } // (a ring to sit on, facing out)
   const at = (u) => { if (!s.arc) return { x: s.x + Math.cos(s.ry) * u, z: s.z - Math.sin(s.ry) * u, ry: s.ry }; const a = u / s.arc, cx = s.x + Math.sin(s.ry) * s.arc, cz = s.z + Math.cos(s.ry) * s.arc, d = s.ry + Math.PI - a; return { x: cx + Math.sin(d) * s.arc, z: cz + Math.cos(d) * s.arc, ry: d - Math.PI }; };
   let best = null, bd = 1e9; const n = s.half ? 8 : 0; for (let i = -n; i <= n; i++) { const q = at(n ? (i / n) * s.half : 0), d = Math.hypot(q.x - p.x, q.z - p.z) + (taken.some((c) => Math.hypot(c.x - q.x, c.z - q.z) < 0.5) ? 9 : 0); if (d < bd) { bd = d; best = q; } }
   if (s.both && (p.x - s.x) * Math.sin(s.ry) + (p.z - s.z) * Math.cos(s.ry) < 0) best.ry += Math.PI;
@@ -73,10 +74,14 @@ export class Sitter {
     T.forEach((b, i) => { if (!b) return; const rest = (T[i + 1] || b).position.clone().normalize(); now.setFromUnitVectors(rest, way[i].normalize()); b.quaternion.slerp(was.invert().multiply(now), k); was.copy(now); });
   }
   stand() { this.up = true; }
+  // the body where it is by now, between standing and sitting
+  put() {
+    const k = sm(this.k), p = this.place, r = this.ch.root, s = this.seat;
+    r.position.set(this.from.x + (p.x - this.from.x) * k, this.from.y + (s.y + s.h + this.flesh - this.rest + this.drop - this.from.y) * k, this.from.z + (p.z - this.from.z) * k); r.rotation.set(0, this.yaw0 + wrap(p.ry - this.yaw0) * sm(Math.min(1, this.k * 1.5)), 0);
+  }
   // → true once they are on their feet
   update(dt) {
-    this.t += dt; this.k = Math.max(0, Math.min(1, this.k + (this.up ? -dt / 0.32 : dt / 0.55))); const k = sm(this.k), p = this.place, r = this.ch.root, s = this.seat;
-    r.position.set(this.from.x + (p.x - this.from.x) * k, this.from.y + (s.y + s.h + this.flesh - this.rest + this.drop - this.from.y) * k, this.from.z + (p.z - this.from.z) * k); r.rotation.set(0, this.yaw0 + wrap(p.ry - this.yaw0) * sm(Math.min(1, this.k * 1.5)), 0);
+    this.t += dt; this.k = Math.max(0, Math.min(1, this.k + (this.up ? -dt / 0.32 : dt / 0.55))); const k = sm(this.k), s = this.seat; this.put();
     this.sword?.sitWith(k, !!s.soft, this.thigh); this.ch.update(dt); if (this.up && this.k <= 0) { this.ch.onPose = this.was || null; return true; } return false;
   }
 }

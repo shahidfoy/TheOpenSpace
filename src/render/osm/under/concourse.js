@@ -138,7 +138,7 @@ export class Under {
       const q = loc(s), t = [-q.nz, q.nx], put = (o, h) => [q.x + q.nx * o, q.y + h, q.z + q.nz * o]; kit.room([0, -9, 9, TOP - PLAT], [0, 0]);
       if (island && !mine.some((X) => { return s > X.foot[0] - 5 && s < X.foot[1] + 5; })) { // (none right in front of a stair)
         for (const [a, b] of plats) { const [x, h, z] = put((val(a, q) + val(b, q)) / 2, PLAT); kit.block(K.wall, x, h, z, t, 0.6, TOP - PLAT, 0.6, col); kit.block(K.steel, x, h, z, t, 0.64, 0.16, 0.64, STEEL); } }
-      if (!island) for (const o of one ? [o1] : [o0, o1]) if (free(s) && Math.round(s / 6) % 3 === 1) { const e = o + (o === o0 ? 0.42 : -0.42), [x, h, z] = put(e, PLAT + 0.4); kit.block(K.paint, x, h, z, t, 2, 0.07, 0.46, paint('#2f4f6f')); for (const d of [-0.8, 0.8]) kit.block(K.steel, x + t[0] * d, h - 0.4, z + t[1] * d, t, 0.06, 0.4, 0.4, STEEL); }
+      if (!island) for (const o of one ? [o1] : [o0, o1]) if (free(s) && Math.round(s / 6) % 3 === 1) { const e = o + (o === o0 ? 0.42 : -0.42), [x, h, z] = put(e, PLAT + 0.4), f = o === o0 ? 1 : -1; (this.seats ||= []).push([x, h - 0.4, z, Math.atan2(q.nx * f, q.nz * f), 0.47, 0.75]); kit.block(K.paint, x, h, z, t, 2, 0.07, 0.46, paint('#2f4f6f')); for (const d of [-0.8, 0.8]) kit.block(K.steel, x + t[0] * d, h - 0.4, z + t[1] * d, t, 0.06, 0.4, 0.4, STEEL); }
       const w = !one && !island ? null : o0; if (w != null && Math.round(s / 6) % 2) this.poster(q.x + q.nx * (w + 0.03), q.y + PLAT + 0.45, q.z + q.nz * (w + 0.03), [q.nx, q.nz], 2.6, 1.9, false);
     }
     // (where the signs to the stairs hang over the platforms: wayfinding.js)

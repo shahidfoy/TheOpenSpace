@@ -1,4 +1,5 @@
 import { plateauAt } from '../data/plateau.js';
+import { ARCADES } from '../data/arcades.js';
 import { glyph } from './icons.js';
 import { INK, INK2, PAPER, ORANGE, TAN } from './motion.js';
 
@@ -13,7 +14,7 @@ const PAD = 50; // how far you go before the streets are drawn afresh (m)
 const CJK = /[\u3040-\u30ff\u3400-\u9fff]/;
 
 // the stations of the loaded tiles, one per name, in scene metres, nearest first: [{ name, en, x, z, d }]
-function stationsRound(ev, me) {
+export function stationsRound(ev, me) {
   const seen = new Map();
   for (const t of ev.osm.tiles.values()) {
     if (!t.mesh || !t.rail) continue;
@@ -26,6 +27,30 @@ function stationsRound(ev, me) {
     }
   }
   return [...seen.values()].sort((a, b) => a.d - b.d);
+}
+
+// what else there is to know a part of town by, within `far` m: [{ x, z, g: its pictogram, name }]
+// (the 109's group stands at the zone's origin: its middle is given)
+export function landmarksRound(ev, me, far) {
+  const v = ev.camera.position.clone(), out = [];
+  const add = (o, g, name, x = 0, z = 0) => { if (!o) return; v.set(x, 0, z).applyMatrix4(o.matrixWorld); if (Math.hypot(v.x - me.x, v.z - me.z) < far) out.push({ x: v.x, z: v.z, g, name }); };
+  for (const z of ev.osm.plateau?.zones || []) if (z.state === 'ready') { add(z.dog ||= z.group.getObjectByName('statue-hachiko'), 'gps', 'Hachiko'); add(z.t109 ||= z.group.getObjectByName('tower-109'), 'tower', 'Shibuya 109', -134.9, -7.3); const G = z.arcades ||= z.group.getObjectByName('arcades')?.children || []; G.forEach((a, i) => add(a, 'pad', ARCADES[i]?.name || 'Arcade')); }
+  for (const it of ev.osm.landmarks?.items || []) if (it.g) add(it.g, 'tower', it.L?.name || it.L?.id || 'Landmark');
+  return out;
+}
+// a leaning tag with a pictogram, its middle at (x, y); h: half its height
+export function leanPin(g, x, y, name, bg, fg, h, px) {
+  const t = h * TAN, e = (h * 1.5) / 24;
+  g.beginPath(); g.moveTo(x - h + t, y - h); g.lineTo(x + h + t, y - h); g.lineTo(x + h - t, y + h); g.lineTo(x - h - t, y + h); g.closePath();
+  g.strokeStyle = fg; g.lineWidth = 2.4 * px; g.stroke(); g.fillStyle = bg; g.fill();
+  g.save(); g.translate(x - 12 * e, y - 12 * e); g.scale(e, e); g.fillStyle = fg; g.fill(glyph(name), 'evenodd'); g.restore();
+}
+// you: the falling chevron, at the canvas's own middle and pointing up it
+export function youMark(g, px) {
+  g.beginPath(); g.moveTo(0, -10 * px); g.lineTo(8 * px, 8 * px); g.lineTo(0, 3.5 * px); g.lineTo(-8 * px, 8 * px); g.closePath();
+  g.strokeStyle = PAPER; g.lineWidth = 5 * px; g.lineJoin = 'miter'; g.stroke();
+  g.strokeStyle = INK; g.lineWidth = 2 * px; g.stroke();
+  g.fillStyle = ORANGE; g.fill();
 }
 
 export class Minimap {
@@ -62,17 +87,13 @@ export class Minimap {
     return M;
   }
 
-  // the stations and landmarks round you, every two seconds (they stand still; the scene's origin moves.
-  // The 109's group stands at the zone's origin: its middle is given)
+  // the stations and landmarks round you, every two seconds (they stand still; the scene's origin moves)
   look(ev, me) {
     const now = performance.now();
     if (now - this.at < 2000 && this.org === ev.origin) return;
     this.at = now; this.org = ev.origin;
     this.sts = stationsRound(ev, me);
-    const v = (this._v ||= ev.camera.position.clone()), out = (this.marks = []);
-    const add = (o, g, x = 0, z = 0) => { if (!o) return; v.set(x, 0, z).applyMatrix4(o.matrixWorld); if (Math.hypot(v.x - me.x, v.z - me.z) < 400) out.push({ x: v.x, z: v.z, g }); };
-    for (const z of ev.osm.plateau?.zones || []) if (z.state === 'ready') { add(z.dog ||= z.group.getObjectByName('statue-hachiko'), 'gps'); add(z.t109 ||= z.group.getObjectByName('tower-109'), 'tower', -134.9, -7.3); for (const a of z.arcades ||= z.group.getObjectByName('arcades')?.children || []) add(a, 'pad'); }
-    for (const it of ev.osm.landmarks?.items || []) if (it.g) add(it.g, 'tower');
+    this.marks = landmarksRound(ev, me, 400);
   }
 
   // what this part of town is called: the surveyed zone, or the nearest station: { name, jp }, or null
@@ -131,11 +152,7 @@ export class Minimap {
       // (along the slanted side the edge moves with the height: measured from the leaning middle line)
       const lean = -(y - H / 2) * TAN, q = Math.max(Math.abs(dx - lean) / side, dy < 0 ? -dy / top : dy / bot);
       if (q > 1) { if (!hold) return; dx /= q; dy /= q; x = cx + dx; y = cy + dy; }
-      const h = s * dpr, t = h * TAN;
-      g.beginPath(); g.moveTo(x - h + t, y - h); g.lineTo(x + h + t, y - h); g.lineTo(x + h - t, y + h); g.lineTo(x - h - t, y + h); g.closePath();
-      g.strokeStyle = fg; g.lineWidth = 2.4 * dpr; g.stroke(); g.fillStyle = bg; g.fill();
-      const e = (h * 1.5) / 24;
-      g.save(); g.translate(x - 12 * e, y - 12 * e); g.scale(e, e); g.fillStyle = fg; g.fill(glyph(name), 'evenodd'); g.restore();
+      leanPin(g, x, y, name, bg, fg, s * dpr, dpr);
     };
     for (const o of this.marks) pin(o.x, o.z, o.g, false);
     for (const o of this.sts.slice(0, 3)) pin(o.x, o.z, 'train', false);
@@ -148,10 +165,7 @@ export class Minimap {
     const yaw = ev.drive.active ? ev.drive.car.yaw : head;
     g.save();
     g.translate(cx, cy); g.rotate(ev.walk.active ? 0 : yaw - head);
-    g.beginPath(); g.moveTo(0, -10 * dpr); g.lineTo(8 * dpr, 8 * dpr); g.lineTo(0, 3.5 * dpr); g.lineTo(-8 * dpr, 8 * dpr); g.closePath();
-    g.strokeStyle = PAPER; g.lineWidth = 5 * dpr; g.lineJoin = 'miter'; g.stroke();
-    g.strokeStyle = INK; g.lineWidth = 2 * dpr; g.stroke();
-    g.fillStyle = ORANGE; g.fill();
+    youMark(g, dpr);
     g.restore();
     // north: a letter that runs round the edge
     const ux = Math.sin(-head), uy = -Math.cos(-head), f = Math.min((W / 2 - (H / 2) * TAN - 10 * dpr) / Math.max(1e-3, Math.abs(ux)), (uy < 0 ? cy : H - TAG * dpr - cy) - 10 * dpr > 0 ? ((uy < 0 ? cy : H - TAG * dpr - cy) - 10 * dpr) / Math.max(1e-3, Math.abs(uy)) : 1e9);

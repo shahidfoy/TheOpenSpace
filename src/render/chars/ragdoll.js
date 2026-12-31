@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { lean } from '../lean.js';
 import { carShape, ranInto } from '../osm/carBodies.js';
 import { insidePoly, nearestEdge } from '../osm/streetParkour.js';
+import { trainCars } from '../osm/trainBodies.js';
 
 // KNOCKED DOWN BY A CAR. Whoever is hit goes limp: nineteen points (hips, waist, shoulders, neck, head, elbows, wrists,
 // hands, knees, ankles, toes) held at their distances from each other, starting in the pose the person was in and with
@@ -98,7 +99,7 @@ function restOf(fig) {
   return (T.limp = R);
 }
 
-class Body {
+export class Body {
   constructor(pool) {
     this.pool = pool; this.view = pool.view;
     this.x = new Float64Array(N * 3); this.p = new Float64Array(N * 3); // where each point is, and was
@@ -108,9 +109,9 @@ class Body {
     this.from = Object.fromEntries(BONES.map((b) => [b, new THREE.Quaternion()])); this.fromP = new THREE.Vector3();
     this.walls = []; this.cars = []; this.F = new Float64Array(18);
   }
-  // s: the person; fig: their near figure, posed; car: what hit them, or push: { x, z, up } m/s, they are thrown (tumble.js)
+  // s: the person; fig: their near figure, posed; car: what hit them, or push: { x, z, up } m/s, they are thrown (playerDoll.js)
   begin(s, fig, car, push = null) {
-    const R = restOf(fig), k = fig.k, x = this.x, p = this.p;
+    const R = restOf(fig), k = fig.k, x = this.x, p = this.p; if (!R) return null;
     this.s = s; this.fig = fig; this.R = R; this.k = k; this.state = 'fall'; this.t = 0; this.still = 0; this.low = false; this.acc = 0; this.wait = 1.4 + Math.random() * 1.6; this.gone = false;
     this.base = s.pos.y; this.seen = this.pool.tick;
     // the pose they are in
@@ -134,11 +135,11 @@ class Body {
       sp = Math.hypot(cvx, cvz); vx = cvx; vz = cvz; hood = C.hood;
       const end = C.L + 0.12 - on * way, flank = C.w + 0.12 - Math.abs(side), S = Math.sign(side) || 1;
       let dx = 0, dz = 0;
-      if (end > 0 && (end < 1.6 || Math.abs(side) < C.w * 0.7)) { dx = fx * way * end; dz = fz * way * end; } // the front
+      if (end > 0 && (end < 1.6 || (!car.rail && Math.abs(side) < C.w * 0.7))) { dx = fx * way * end; dz = fz * way * end; } // the front
       else if (flank > 0) { dx = -fz * S * flank; dz = fx * S * flank; vx *= 0.35; vz *= 0.35; sp *= 0.35; } // its side brushes them off
       if (this.view.life.wallIn(s.pos.x + dx, s.pos.z + dz, this.base, 0.1)) dx = dz = 0;
       if (dx || dz) for (let i = 0; i < N; i++) { x[i * 3] += dx; x[i * 3 + 2] += dz; }
-      const off = THREE.MathUtils.clamp(side / Math.max(0.5, C.w), -1, 1) * (0.5 + sp * 0.1); sx = -fz * off; sz = fx * off; // (caught by a corner: off to that side)
+      const off = THREE.MathUtils.clamp(side / Math.max(0.5, C.w), -1, 1) * (0.5 + sp * 0.1) + (car.rail ? S * 4.5 : 0); sx = -fz * off; sz = fx * off; // (caught by a corner: off to that side. By a train: clear of the rails)
     }
     for (let i = 0; i < N; i++) { const w = this.view.life.wallIn(x[i * 3], x[i * 3 + 2], this.base); this.ok[i * 2] = w ? s.pos.x : x[i * 3]; this.ok[i * 2 + 1] = w ? s.pos.z : x[i * 3 + 2]; }
     const lag = THREE.MathUtils.smoothstep(sp, 4.5, 9.5), lift = car ? Math.min(3.6, 0.7 + sp * 0.13) : 0;
@@ -199,6 +200,7 @@ class Body {
     for (const c of V.life.cars) if (c.live) this.meet(c);
     for (const c of V.police?.cops || []) this.meet(c);
     for (const c of V.drive?.parked || []) this.meet(c);
+    for (const c of trainCars(V, px, pz, 4)) if (Math.abs(c.pos.y - y) < 4) this.cars.push(c);
   }
   meet(c) { const s = this.s.pos; if (c && !c.spec?.boat && !c.spec?.board && Math.abs(c.pos.x - s.x) < 10 && Math.abs(c.pos.z - s.z) < 10 && Math.min(Math.abs(c.pos.y - this.base), Math.abs(c.pos.y - this.x[HL * 3 + 1])) < 3) this.cars.push(c); }
 
@@ -535,8 +537,6 @@ export class Ragdolls {
     if (!b) { b = this.free.pop() || new Body(this); this.out.push(b); }
     return (s.rag = b.begin(s, fig, car));
   }
-  // you (tumble.js): whoever else is falling
-  startOn(s, fig, push) { if (!restOf(fig)) return null; const b = this.free.pop() || new Body(this); this.out.push(b); return (s.rag = b.begin(s, fig, null, push)); }
   // done with, or nobody's any more
   end(b) { const i = this.out.indexOf(b); if (i >= 0) this.out.splice(i, 1); if (b.s?.rag === b) b.s.rag = null; b.s = b.fig = null; b.walls.length = b.cars.length = 0; this.free.push(b); }
   // once a frame: whoever has not been stepped for a while has left the street
