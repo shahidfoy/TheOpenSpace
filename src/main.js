@@ -582,7 +582,7 @@ async function boot() {
     if (app.mode === 'map') labels.render(view.scene, view.camera);
     app.hud.frame(dt);
     // (no engine once you leave the streets)
-    if (!(app.mode === 'earth' && app.earthView.drive.active) && !(app.mode === 'ship' && app.shipView.onTrack)) { audio.engine.set({ on: false }); audio.tyres.set(0); }
+    if (!(app.mode === 'earth' && (app.earthView.drive.active || app.earthView.walk.aboard)) && !(app.mode === 'ship' && app.shipView.onTrack)) { audio.engine.set({ on: false }); audio.tyres.set(0); }
     // music: the radio, in any vehicle with an engine, and the title screen's own. None on foot
     const ev = app.earthView, inside = !title.active && app.mode === 'earth' && ev.drive.active, driving = inside && !ev.drive.car?.spec?.pedal;
     audio.wind.set(inside ? Math.min(1, (ev.info.speed || 0) / 60) : 0);

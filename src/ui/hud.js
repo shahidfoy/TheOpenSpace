@@ -70,7 +70,7 @@ const pct = (k) => `${Math.max(0, Math.min(100, k * 100)).toFixed(1)}%`;
 // The street teaches its controls one line at a time, where the action prompt stands: each goes away once you have done
 // it, and for good after three visits (kept in the save). [the keys, what they do, id]
 const TEACH = {
-  foot: [[['W', 'A', 'S', 'D'], 'MOVE', 'move'], [['SHIFT'], 'SPRINT', 'sprint'], [['SPACE'], 'JUMP', 'jump'], [['W'], 'RUN AT A WALL TO CLIMB', 'climb'], [['M'], 'MENU', 'menu']],
+  foot: [[['W', 'A', 'S', 'D'], 'MOVE', 'move'], [['SHIFT'], 'SPRINT', 'sprint'], [['SPACE'], 'JUMP', 'jump'], [['W'], 'RUN AT A WALL TO CLIMB · AWAKENED, RUN UP IT', 'climb'], [['M'], 'MENU', 'menu']],
   car: [[['W', 'S'], 'DRIVE · BRAKE', 'gas'], [['A', 'D'], 'STEER', 'steer'], [['SPACE'], 'HANDBRAKE', 'hand'], [['SHIFT'], 'BOOST', 'boost'], [['.'], 'RADIO', 'radio']],
   board: [[['W', 'S'], 'PUSH · BRAKE', 'gas'], [['A', 'D'], 'STEER', 'steer'], [['SPACE'], 'OLLIE · LAND ON A RAIL TO GRIND', 'hand'], [['SHIFT'], 'SPRINT', 'boost']],
 };
@@ -301,6 +301,8 @@ export class Hud {
       case 'launchAir': this.app.earthView.launchFromFoot(arg); return;
       case 'eject': this.app.earthView.ejectAir(); return;
       case 'enterCar': this.app.earthView.enterParked(); return;
+      case 'rideWith': this.app.together.rideWith(); return;
+      case 'rideOff': this.app.earthView.walk.aboard?.out(); return;
       case 'takeStreet': this.app.earthView.takeStreet(); return;
       case 'takeCar': this.app.earthView.takeTraffic(); return;
       case 'jobTake': { const C = this.app.earthView.career, o = C.offerList[+arg]; if (o) { this.close(); C.start(o); } return; }
@@ -910,8 +912,10 @@ export class Hud {
     const P = AR ? (AR.claw?.on ? (AR.claw.phase === 'aim' ? ['arcadeUse', 'pad', 'DROP', 'E'] : AR.claw.phase === 'rest' && !AR.claw.busy ? ['arcadeUse', 'pad', 'PLAY AGAIN', 'E'] : null) : AR.sat ? ['arcadeUse', 'seat', 'STAND UP', 'E'] : AR.moving ? null : AR.game ? ['arcadeUse', 'pad', 'PLAY', 'E'] : AR.door ? ['arcadeUse', 'exit', 'LEAVE', 'E'] : AR.stool ? ['arcadeUse', 'seat', 'SIT DOWN', 'E'] : null) : RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
       : info.air ? ['eject', 'exit', 'EJECT']
         : info.driving ? (this.slow() ? ['exitCar', 'exit', bike ? 'GET OFF' : info.boat ? 'LEAVE BOAT' : 'GET OUT', 'E'] : null)
+          : info.aboard ? (info.aboard.slow ? ['rideOff', 'exit', RIDDEN.has(info.aboard.type) || info.aboard.type === 'jetski' ? 'GET OFF' : 'GET OUT', 'E'] : null)
           : info.seated ? ['standUp', 'seat', 'STAND UP', 'E'] : info.nearArcade ? ['arcadeIn', 'pad', `ENTER ${esc(info.nearArcade.name.toUpperCase())}`, 'E']
           : info.nearTrain ? ['board', 'train', 'BOARD', 'E']
+            : info.nearRide ? ['rideWith', vehicleIcon(info.nearRide.type), `RIDE WITH ${esc(info.nearRide.name.toUpperCase())}`, 'E']
             : info.nearCar ? ['enterCar', vehicleIcon(info.nearCar), info.nearBoat ? 'BOARD' : RIDDEN.has(info.nearCar) ? 'RIDE' : 'DRIVE', 'E']
             : info.nearStreet ? ['takeStreet', vehicleIcon(info.nearStreet), `${RIDDEN.has(info.nearStreet) ? 'RIDE' : 'DRIVE'} ${esc((VEH_NAME[info.nearStreet] || '').toUpperCase())}`, 'E']
               : info.nearTraffic ? ['takeCar', 'fist', 'TAKE CAR', 'E'] : info.nearSeat ? ['sitDown', 'seat', 'SIT DOWN', 'E'] : null;
@@ -919,7 +923,7 @@ export class Hud {
     land.style.display = P ? '' : 'none'; land.disabled = false;
     if (P) { land.dataset.act = P[0]; setHtml(land, `${touch || !P[3] ? icon(P[1]) : `<kbd>${P[3]}</kbd>`}<b>${P[2]}</b>`); }
     // ---- the lesson, in the prompt's place while there is none (a thumb has its buttons labelled already)
-    const set = info.driving ? (info.vehicle === 'skateboard' ? 'board' : 'car') : info.onFoot ? 'foot' : null, n = this.app.state.taught || {};
+    const set = info.driving ? (info.vehicle === 'skateboard' ? 'board' : 'car') : info.onFoot && !info.aboard ? 'foot' : null, n = this.app.state.taught || {};
     if (info.onFoot && ['climb', 'wallrun', 'mantle'].includes(e.walk.ctrl?.state)) this.done('climb');
     const L = !touch && !P && !html && set && !info.fight?.fighting ? TEACH[set].find(([, , id]) => (n[id] || 0) < 3 && !this.taughtNow?.has(id)) : null;
     const T = this.$('teach');

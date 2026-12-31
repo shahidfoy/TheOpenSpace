@@ -21,6 +21,10 @@ export class StreetParkour extends Parkour {
     this.roof = roof;
   }
 
+  edgeOf(b, x, z) { return nearestEdge(b.poly, x, z); }
+  inBox(b, x, z) { const o = b.open?.(x, z, this.pos.y); return !(o != null && this.pos.y + this.H <= o) && (insidePoly(b.poly, x, z) || nearestEdge(b.poly, x, z).d < this.R); }
+  floorNear(x, z) { return Math.abs(this.ground(x, z, this.pos.y + 0.3) - this.pos.y) < 1; }
+
   integrate(dt, boxes) {
     const v = this.vel, p = this.pos, R = this.R;
     if (this.grounded) this.stamina = Math.min(1, this.stamina + dt * 0.45);

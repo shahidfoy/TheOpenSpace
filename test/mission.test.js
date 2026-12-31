@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MissionSim, RULES } from '../src/sim/mission/sim.js';
 import { Replica } from '../src/sim/mission/replica.js';
+import { heightOf } from '../src/sim/together.js';
 import { MAP } from '../src/data/missions/shibuya.js';
 import { MISSIONS, MISSION } from '../src/data/missions.js';
 import { UNLOCK, UNLOCKS, MATERIALS, TIERS, RELICS } from '../src/data/loot.js';
@@ -124,4 +125,9 @@ test('what a guest is sent says the same as the host has', () => {
   assert.equal(R.foes.size, S.foes.size); assert.equal(R.phase, S.phase);
   for (const f of S.foes.values()) { const g = R.foes.get(f.id); assert.equal(g.type, f.type); assert.ok(Math.hypot(g.x - f.x, g.z - f.z) < 3, `${g.x - f.x}`); }
   assert.ok(size < 6000, `${size} bytes`);
+});
+
+test('a guest has the others on the street, not at the height nought', () => {
+  const S = make(2), R = new Replica({ map: MAP, mission: MISSION['shibuya-breach'] }); for (let i = 0; i < 6; i++) { S.step(0.05); R.take(JSON.parse(JSON.stringify(S.pack()))); R.step(0.05); }
+  assert.ok(R.players.size); for (const p of R.players.values()) assert.ok(Math.abs(heightOf(p, false, () => 22) - 22) < 1); assert.equal(heightOf({ y: 5, h: 1 }, true, () => 22), 5);
 });

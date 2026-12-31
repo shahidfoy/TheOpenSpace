@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // Marvel Rivals.
 //   primary              Ancestral Sword: a five-hit slash chain / Hunter's Pistol: single bolts, twelve to a cell
 //   swap                 switch between the sword and the pistol
-//   Daywalker Dash       two charges. A short invulnerable dash, upward too if jump is held. With the sword it ends
+//   Daywalker Dash       two charges (three on foot, and quicker back). A short invulnerable dash, upward too if jump is held. With the sword it ends
 //                        in a cleaving strike that slows; with the pistol in a fan of shots that wounds (the target takes
 //                        more damage for a while)
 //   Scarlet Shroud       hold: block with the sword. Every blow it takes shortens the dash cooldown
@@ -23,14 +23,17 @@ export const KIT = {
   breathT: 7, breathIdle: 22, breathBack: 12, breathMin: 0.3,         // the sniper's: s a full breath lasts through the scope, and beside it; s to get it back; what it takes to start
 };
 export const RAGE_COLOR = 0xff2a3a;
+// ON FOOT a dash is how you get about as much as how you fight: three of them, each back in under two seconds, and sooner
+// for every cut that lands. (The mech keeps the two slow ones above.)
+export const FOOT = { dashN: 3, dashCd: 1.8, hitRefund: 0.4 };
 
 export class BladeKit {
   // cls: the class it belongs to (chars/classes.js); none: the mech's, sword and pistol
-  constructor(cls = null) { this.cls = cls; this.K = { ...KIT, ...cls?.kit }; this.scope = !!cls?.gun.scope; this.breathes = !!cls?.breath; this.reset(); }
+  constructor(cls = null) { this.cls = cls; this.K = { ...KIT, ...(cls ? FOOT : null), ...cls?.kit }; this.scope = !!cls?.gun.scope; this.breathes = !!cls?.breath; this.reset(); }
   reset() {
     this.weapon = 'sword';
     this.ammo = this.K.mag; this.reload = 0; this.fireCd = 0; this.idleT = 0;
-    this.dashes = KIT.dashN; this.dashCd = 0;
+    this.dashes = this.K.dashN; this.dashCd = 0;
     this.stance = false; this.meter = this.breathes ? 1 : 0; this.meterT = 9; this.rageLock = 0;
     this.ult = 1;                          // 0..1; starts ready so it can be tried, then it has to be earned
     this.marks = 0;                        // foes marked for the sniper's ultimate
@@ -53,7 +56,8 @@ export class BladeKit {
     this.rageLock = Math.max(0, this.rageLock - dt);
     this.aimT = Math.max(0, this.aimT - dt);
     // dash charges come back one at a time
-    if (this.dashes < KIT.dashN) { this.dashCd -= dt; if (this.dashCd <= 0) { this.dashes++; this.dashCd = this.dashes < KIT.dashN ? KIT.dashCd : 0; } }
+    const N = this.K.dashN;
+    if (this.dashes < N) { this.dashCd -= dt; if (this.dashCd <= 0) { this.dashes++; this.dashCd = this.dashes < N ? this.K.dashCd : 0; } }
     // the awakening meter holds for a moment after the last hit, then drains
     this.meterT += dt;
     if (this.breathes) this.meter = Math.max(0, Math.min(1, this.meter + dt * (this.stance ? -1 / (this.scoped ? KIT.breathT : KIT.breathIdle) : 1 / KIT.breathBack)));
@@ -78,8 +82,8 @@ export class BladeKit {
     this.idleT = 0; this.aimT = this.K.aimT; this.steady = 0;
   }
   canDash() { return this.dashes > 0; }
-  useDash() { if (this.dashes === KIT.dashN) this.dashCd = KIT.dashCd; this.dashes--; this.mark(this.gun ? 'dashGun' : 'dashSword'); this.mark('dash'); }
-  blocked() { if (this.dashes < KIT.dashN) this.dashCd -= KIT.blockRefund; this.mark('blocked'); }
+  useDash() { if (this.dashes === this.K.dashN) this.dashCd = this.K.dashCd; this.dashes--; this.mark(this.gun ? 'dashGun' : 'dashSword'); this.mark('dash'); }
+  blocked() { if (this.dashes < this.K.dashN) this.dashCd -= KIT.blockRefund; this.mark('blocked'); }
   canRage() { return this.rageLock <= 0 && (!this.breathes || this.stance || this.meter >= KIT.breathMin); }
   // toggles the stance; returns whether it is now on
   toggleStance() {
@@ -89,7 +93,7 @@ export class BladeKit {
   }
   leaveStance() { this.stance = false; if (!this.breathes) this.meter *= 0.5; }
   // a sword hit landed
-  swordHit() { this.mark('swordHit'); if (this.raging) { this.meter = Math.min(1, this.meter + KIT.meterHit); this.meterT = 0; if (this.whirl) this.mark('whirl'); } }
+  swordHit() { this.mark('swordHit'); if (this.K.hitRefund && this.dashes < this.K.dashN) this.dashCd -= this.K.hitRefund; if (this.raging) { this.meter = Math.min(1, this.meter + KIT.meterHit); this.meterT = 0; if (this.whirl) this.mark('whirl'); } }
   // damage dealt charges the ultimate
   dealt(dmg) { this.ult = Math.min(1, this.ult + dmg / KIT.ultFull); }
   canUlt() { return this.ult >= 1; }

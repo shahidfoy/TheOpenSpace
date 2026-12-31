@@ -2,6 +2,7 @@ import { slideAlong } from './osm/under/slide.js';
 import * as THREE from 'three';
 import { VrmChar, CHARACTERS, lookKey, picOf } from './chars/vrmChar.js';
 import { StreetParkour, insidePoly } from './osm/streetParkour.js';
+import { SWIFT } from './chars/parkour.js';
 import { HumanSword } from './chars/katana.js';
 import { Aura } from './chars/aura.js';
 import { classOf } from './chars/classes.js';
@@ -173,7 +174,7 @@ export class EarthWalk {
     this.loading = (async () => {
       const c = await this.loadChar();
       this.ctrl = new StreetParkour(c, (x, z, hint) => this.view.standAtXZ(x, z, hint), (b, x, z) => this.view.osm?.roofAt(b, x, z) ?? null);
-      this.ctrl.spawn(pos.clone(), yaw);
+      this.ctrl.pace(SWIFT); this.ctrl.spawn(pos.clone(), yaw);
       this.safe = { pos: pos.clone(), yaw };
       this.camYaw = yaw + Math.PI; this.snap = true; // behind the character (same convention as the ship)
       c.root.visible = true;
@@ -206,15 +207,16 @@ export class EarthWalk {
     if (!this.ctrl) return;
     this.ctrl.pos.x -= dx; this.ctrl.pos.z -= dz;
     this.safe.pos.x -= dx; this.safe.pos.z -= dz;
-    this.doll?.shift(dx, dz); this.seats.list = []; if (this.sat) for (const p of [this.sat.from, this.sat.place, this.sat.seat]) { p.x -= dx; p.z -= dz; }
+    this.doll?.shift(dx, dz); this.seats.list = []; if (this.sat) for (const p of [this.sat.from, this.sat.place, this.sat.seat]) { p.x -= dx; p.z -= dz; } this.aboard?.shift(dx, dz);
     this.colT = 0;
   }
 
   get pos() { return this.ctrl.pos; }
 
-  // ---------------- not on your feet: on a bench, or knocked down
-  get held() { return !!(this.sat || this.doll); }
-  letGo() { if (this.doll) { this.doll.end(); this.doll = null; } if (this.sat) this.standUp(true); this.lowK = 0; }
+  // ---------------- not on your feet: on a bench, knocked down, or riding along with a friend (drive/aboard.js)
+  get held() { return !!(this.sat || this.doll || this.aboard); }
+  climbIn(A) { const P = this.ctrl; this.sword?.arts?.stop(); this.sword?.update(0, null, P, [], false); this.lower(); P.action = null; P.vel.set(0, 0, 0); this.ch.overlay = null; this.aboard = A; haptic('light'); }
+  letGo() { this.aboard?.out(); if (this.doll) { this.doll.end(); this.doll = null; } if (this.sat) this.standUp(true); this.lowK = 0; }
   // the seat you could take from where you stand (osm/streetSeats.js)
   get seatNear() { const P = this.ctrl; return this.active && !this.loading && P?.grounded && P.state === 'ground' && !P.action && !this.held && !this.view.fight?.engaged(P.pos, 14) ? this.seats.near(P.pos) : null; }
   sitDown() {
@@ -346,12 +348,12 @@ export class EarthWalk {
     // (down in a station, or on its steps, only what stands there is in your way: the buildings' walls over it reach down
     // through it, and you climbed them back up to the street)
     const sub = this.view.osm?.rail, down = !!sub?.under(P.pos.x, P.pos.z, (U, x, z) => (P.pos.y < g - 1.2 && U.floor(x, z, P.pos.y + 0.3) != null) || (P.pos.y < g - 0.1 && U.inWell(x, z)));
-    const cars0 = down ? [] : carBodies(this.view, P.pos.x, P.pos.z, 8, (this.carBoxes ||= []));
+    const cars0 = down || this.aboard ? [] : carBodies(this.view, P.pos.x, P.pos.z, 8, (this.carBoxes ||= []));
     // (and the trains, wherever you are: beside a platform, on a level crossing, on the rails)
-    const run = trainCars(this.view, P.pos.x, P.pos.z, 4), rolling = trainBoxes(run, (this.trainBox ||= [])), over = !this.doll && trainHit(run, P.pos);
+    const run = trainCars(this.view, P.pos.x, P.pos.z, 4), rolling = trainBoxes(run, (this.trainBox ||= [])), over = !this.doll && !this.aboard && trainHit(run, P.pos);
     if (over) this.knockDown(over, down);
     const boxes = down ? (rolling.length ? [...rolling, ...this.railCols] : this.railCols) : cars0.length || rolling.length ? [...rolling, ...cars0, ...this.cols] : this.cols;
-    if (this.doll) this.fallen(pdt, I); else if (this.sat) this.seated(pdt, I, fight); else P.update(pdt, I, {
+    if (this.doll) this.fallen(pdt, I); else if (this.sat) this.seated(pdt, I, fight); else if (this.aboard) this.aboard.update(pdt, I); else P.update(pdt, I, {
       boxes, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
       water: this.view.osm.roadTunnels.inside ? null : this.view.water,
     });
@@ -371,7 +373,7 @@ export class EarthWalk {
     }
     // (on the steps down from the pavement you are drawn before the lid of the opening: under/concourse.js)
     sink(this.ch?.root, !!rail?.sunk(P.pos.x, P.pos.y, P.pos.z));
-    this.waterFx(dt, P);
+    if (!this.aboard) this.waterFx(dt, P);
     // remember a safe spot to come back to after a bad fall
     if (P.grounded && P.state === 'ground' && !this.held) { this.safeT = (this.safeT || 0) + dt; if (this.safeT > 1) { this.safe.pos.copy(P.pos); this.safe.yaw = P.yaw; this.safeT = 0; } }
 
@@ -388,16 +390,16 @@ export class EarthWalk {
     // camera there. It sat in your head)
     const hall = this.view.osm?.rail?.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.1) != null && this.cols.some((b) => within(b, head.x, head.y, head.z));
     // the framing: the old one in the middle, or off centre (OFF_CENTRE), eased from one to the other
-    const upright = camera.aspect < 1, plain = !OFF_CENTRE || upright || under || hall || swimming || !!foe || rifle;
+    const upright = camera.aspect < 1, plain = !OFF_CENTRE || upright || under || hall || swimming || !!foe || rifle || !!this.aboard;
     this.wideK = this.snap ? (plain ? 0 : 1) : THREE.MathUtils.clamp(this.wideK + (plain ? -dt : dt) * 1.7, 0, 1);
     const wk = this.wideK * this.wideK * (3 - 2 * this.wideK), mix = (a, b, k) => a + (b - a) * k;
     // an arrival (vistas.js) borrows the camera: low on the pavement, looking up. What is held down goes on; a new press ends it
-    const busy = under || hall || swimming || !!foe || rifle || P.state !== 'ground' || !!this.doll || !!S?.act;
+    const busy = under || hall || swimming || !!foe || rifle || P.state !== 'ground' || !!this.doll || !!this.aboard || !!S?.act;
     const press = !!(I.attack || I.jump || I.dodge || I.heavy || I.spin || I.guard || I.launch || I.swap || I.squad || I.attackHold), stick = Math.hypot(I.move.x, I.move.y) > 0.3;
     const touched = (press && !this.pressed) || (stick && !this.stuck) || Math.abs(I.lookX) + Math.abs(I.lookY) > 1.5;
     this.pressed = press; this.stuck = stick;
     // a fight pulls the camera back a little, so you and the foes around you share the frame
-    const far0 = this.camDist + 1.1 * this.fightK * THREE.MathUtils.smoothstep(this.camDist, 1.8, 3.5);
+    const far0 = this.camDist + (this.aboard ? this.aboard.car.len * 0.75 : 0) + 1.1 * this.fightK * THREE.MathUtils.smoothstep(this.camDist, 1.8, 3.5);
     this.fallK = THREE.MathUtils.clamp((this.fallK || 0) + (this.doll ? dt * 5 : -dt * 1.2), 0, 1); // (thrown over a car: from further back and above, and the car is no wall to it)
     const far1 = far0 * mix(1, WIDE.far, wk) + 1.4 * this.fallK;
     // only what the camera could reach is asked about, some of it many times over. Cars standing still are walls to it too
@@ -434,6 +436,13 @@ export class EarthWalk {
     A.update(dt, P, busy, touched, upright || this.view.app?.quality === 'mobile', (y) => back(y, 0, 4.1, 0.3) / 4.1);
     const ak = A.on ? A.k : 0;
     const want0 = mix(far1, 4.1, ak);
+    // running up or along a wall: it looks up it with you, or swings in behind, unless you turn it yourself
+    if (P.state === 'wallrun' && P.wr && this.lookT > 0.5) {
+      const d = P.wr.dir, ahead = Math.hypot(d.x, d.z);
+      this.camPitch += ((d.y > 0.5 ? -0.5 : 0.08) - this.camPitch) * Math.min(1, dt * 2.6);
+      if (ahead > 0.7 && I.move.y > 0.6) this.camYaw += wrap(Math.atan2(-d.x + P.wr.n.x * 0.35, -d.z + P.wr.n.z * 0.35) - this.camYaw) * Math.min(1, dt * 2.6);
+    } else if (this.wasWall && this.lookT > 0.5) { this.camPitch += (0.12 - this.camPitch) * Math.min(1, dt * 4); if (Math.abs(this.camPitch - 0.12) < 0.03) this.wasWall = false; }
+    if (P.state === 'wallrun') this.wasWall = true; else if (this.lookT < 0.2) this.wasWall = false;
     pitch = mix(this.camPitch - WIDE.down * wk, 0, ak); pitch = Math.max(pitch, mix(pitch, 0.36, this.fallK));
     pivY = P.pos.y + mix(tall * mix(0.88, WIDE.high, wk), A.on?.low ?? 0, ak);
     // standing about: it turns to the best view (vistas.js), and any input gives it back
@@ -482,7 +491,7 @@ export class EarthWalk {
     if (ws != null) want.y = Math.max(want.y, ws + 0.35);
     this.shakeOff ||= new THREE.Vector3();
     camera.position.sub(this.shakeOff); this.shakeOff.set(0, 0, 0);        // (last frame's shake comes off first)
-    if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * mix(14, 22, ak)));
+    if (this.snap) { camera.position.copy(want); this.snap = false; } else camera.position.lerp(want, 1 - Math.exp(-dt * mix(S?.temporal?.hang > 0 ? 2.2 : 14, 22, ak))); // (it hangs back a moment to see what you left behind)
     // eased out, never in: when a wall cuts in the camera jumps to the safe distance at once (no frames inside it)
     if (blocked && camera.position.distanceTo(piv) > dist + 0.05) camera.position.sub(piv).setLength(dist).add(piv);
     // (and whatever it is still easing across, it never eases through a wall)
@@ -505,7 +514,10 @@ export class EarthWalk {
     // (a heavy blow punches the lens in for a moment, in real time so it plays through the hit-stop)
     const rdt = this.view.fight ? dt / Math.max(0.03, this.view.fight.beat()) : dt;
     this.punch = Math.max(0, (this.punch || 0) - rdt * 4);
-    const fov = mix(mix(camera.aspect < 1 ? 62 : 55, A.on?.fov ?? 55, ak) - this.punch * 6, this.gunView?.fov(kit) ?? 55, ads);
+    // (and it opens with your speed: a sprint, a dash, a run up a wall)
+    const pace = this.held ? 0 : THREE.MathUtils.clamp((P.vel.length() - P.run - 1.5) / 9, 0, 1) * (P.grounded || P.state === 'wallrun' || S?.act?.kind === 'dash' ? 1 : 0.6);
+    this.paceK = (this.paceK || 0) + (pace - (this.paceK || 0)) * Math.min(1, rdt * 5);
+    const fov = mix(mix(camera.aspect < 1 ? 62 : 55, A.on?.fov ?? 55, ak) + this.paceK * 9 - this.punch * 6, this.gunView?.fov(kit) ?? 55, ads);
     if (ak > 0 || ads > 0) { camera.fov = fov; camera.updateProjectionMatrix(); }
     else if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, this.punch > 0 ? 1 : dt * 3); camera.updateProjectionMatrix(); }
     // the shake: a kick along the blow, then a jitter that dies away
@@ -519,7 +531,7 @@ export class EarthWalk {
     camera.near = 0.08;
     S?.foldScabbard(dt, solid);
     // squeezed against a wall the camera would sit inside your head: hide the body instead
-    if (this.ch) this.ch.root.visible = camera.position.distanceTo(head) > 0.75;
+    if (this.ch) this.ch.root.visible = camera.position.distanceTo(head) > 0.75 && (this.aboard?.shown ?? true);
     (this.aura ||= new Aura(this.view.scene)).update(dt, this.ch?.root, this.ch?.height); // (what you wear from the missions)
   }
 }

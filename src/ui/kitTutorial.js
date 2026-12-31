@@ -80,7 +80,7 @@ export class KitTutorial {
       // each step starts with what it needs in hand
       if (key === 'ult') kit.ult = 1;
       if (key === 'weakHit') kit.meter = 1;
-      if (key.startsWith('dash')) { kit.dashes = KIT.dashN; kit.dashCd = 0; }
+      if (key.startsWith('dash')) { kit.dashes = kit.K.dashN; kit.dashCd = 0; }
     }
     const n = Math.min(need, (kit.used[key] || 0) - (this.base[key] || 0));
     const sig = `${this.i}|${keyboard}|${kit.cls?.id}`;
@@ -88,7 +88,8 @@ export class KitTutorial {
       this.shown = sig;
       this.q('.kt-step').textContent = `${this.i + 1}/${STEPS.length}`;
       this.q('.kt-title').textContent = title;
-      this.q('.kt-text').textContent = text;
+      this.q('.kt-text').textContent = kit.K.dashN > 2 ? text.replace('Two charges.', 'Three charges, soon back; keep moving after one and you sprint on.') : text; // (the mech has two)
+      if (kit.cls && (key === 'whirlCut' || key === 'weakHit')) this.q('.kt-text').textContent += ' On foot it also lets you run up walls, and along them.';
       this.q('.kt-keys').innerHTML = keyboard ? keys : touch;
       this.q('.kt-task span').textContent = task;
       this.q('.kt-dots').querySelectorAll('i').forEach((d, k) => { d.className = k < this.i ? 'done' : k === this.i ? 'on' : ''; });

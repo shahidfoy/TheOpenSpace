@@ -41,6 +41,7 @@ export class Missions {
       start: (m) => this.go(m, { seed: m.seed }),
       where: (id, w) => this.app.together.hear(id, w),
       call: (id) => this.app.together.called(id),
+      act: (id, L) => this.app.together.acted(id, L),
       joined: (id) => { this.app.together.joined(id); if (c.playing) c.send({ t: 'start', ...c.pick, seed: this.seed }, false, id); },
       msg: (id, m) => this.hear(id, m),
       left: (id) => { this.app.together.left(id); this.inside?.delete(id); if (this.run && this.sim) this.sim.removePlayer(id); },
@@ -58,7 +59,7 @@ export class Missions {
   async go(pick, { seed = (Math.random() * 1e9) | 0 } = {}) {
     const M = MISSION[pick.mission], app = this.app;
     if (this.active || M?.status !== 'live' || !this.possible) { if (!this.possible) app.hud.toast('Missions start from Eden, in orbit round Earth', 'bad'); return false; }
-    this.state = 'loading'; this.pick = { mission: M.id, difficulty: DIFF[pick.difficulty] ? pick.difficulty : 'standard' }; this.seed = seed; this.t = 0; this.inside = new Set(); this.box = []; this.began = false;
+    this.state = 'loading'; this.pick = { mission: M.id, difficulty: DIFF[pick.difficulty] ? pick.difficulty : 'standard' }; this.seed = seed; this.t = 0; this.inside = new Set(); this.box = []; this.sent = false; // (sent: on the way there. Until then the street that is there is the one you were on)
     this.back = app.mode === 'earth' ? { lat: app.earthView.info.lat, lon: app.earthView.info.lon, name: 'Back on the street' } : null;
     this.board?.close(); this.results?.close(); app.together.ui?.close(); app.hud.close?.();
     if (app.hud.pause.active) await new Promise((ok) => app.hud.pause.close(ok, true));
@@ -70,7 +71,10 @@ export class Missions {
     } catch (e) { console.error(e); return this.fail('The mission could not be loaded'); }
     await up;
     if (this.state !== 'loading') return false;
-    const leave = () => { if (this.state === 'loading') { app.setMode('earth', drop); if (app.mode !== 'earth') this.fail('The skiff could not leave from here'); } };
+    // (the hour the mission is at from the start: set when it began, every lamp and window came on in front of you, and the
+    // graphics chip held the game up for most of a second)
+    const E = app.earthView, evening = () => { this.was = { hour: E.hourOverride }; E.hourOverride = M.hour; E.skyAcc = 99; };
+    const leave = () => { if (this.state === 'loading') { this.sent = true; evening(); app.setMode('earth', drop); if (app.mode !== 'earth') this.fail('The skiff could not leave from here'); } };
     if (app.mode === 'ship') app.shipView.fade(leave); else leave();
     return true;
   }
@@ -124,7 +128,7 @@ export class Missions {
     const app = this.app, E = app.earthView;
     this.t += dt;
     if (this.state === 'loading') {
-      if (app.mode !== 'earth') return;
+      if (app.mode !== 'earth' || !this.sent) return;
       if (!this.run && !this.building && E.walk.ctrl && !E.walk.loading && (!dropLoader.active || E.loadState().ready)) this.build().catch((e) => { console.error(e); this.building = false; this.fail('The mission could not be started'); });
       if (this.run && !dropLoader.active) {
         if (this.run.link.local) return this.start();
@@ -164,5 +168,5 @@ export class Missions {
     if (!back) app.returnToEden();
     app.save();
   }
-  reset() { this.stopTick?.(); this.stopTick = null; this.state = 'idle'; this.run = null; this.sim = null; this.queue = null; this.result = null; this.asked = 0; this.building = false; }
+  reset() { if (this.was) { const E = this.app.earthView; E.hourOverride = this.was.hour; E.skyAcc = 99; this.was = null; } this.stopTick?.(); this.stopTick = null; this.state = 'idle'; this.run = null; this.sim = null; this.queue = null; this.result = null; this.asked = 0; this.building = false; }
 }

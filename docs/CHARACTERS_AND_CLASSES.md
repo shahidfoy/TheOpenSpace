@@ -83,7 +83,7 @@ their layout, and learning a new class means learning new answers to the same qu
 |---|---|---|
 | Attack, close and far | `J` / click | What do I do most of the time? |
 | Swap state | `R` | How do I change distance? |
-| Dash | `E` | How do I get in or out? Two charges; it differs in each state. |
+| Dash | `E` | How do I get in or out? Three charges, 1.8 s each; it runs on into a sprint, and differs in each state. |
 | Guard | `F` / right click | How do I survive a yellow tell? |
 | Launcher | `L` | How do I start or finish an air combo? |
 | Stance | `K` | What is my power moment? |

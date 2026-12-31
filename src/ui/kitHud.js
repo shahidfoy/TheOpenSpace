@@ -61,7 +61,7 @@ export class KitHud {
     this.arts(T);
     const D = this.$pad.d, W = this.$pad.w;
     if (this.pad) { this.set('pr', K.canRage() || !!K.stance, (v) => this.$pad.r.classList.toggle('use', v)); this.set('pu', K.canUlt() || K.aiming, (v) => this.$pad.u.classList.toggle('use', v)); }
-    if (D) this.set('pd', K.dashes, (n) => { D.dataset.n = '●'.repeat(n) + '○'.repeat(KIT.dashN - n); });
+    if (D) this.set('pd', K.dashes, (n) => { D.dataset.n = '●'.repeat(n) + '○'.repeat(K.K.dashN - n); });
     if (W) this.set('pw', K.weapon !== 'gun' ? (c?.blade.name || 'SWORD') : K.reload > 0 ? 'RELOAD' : `${K.ammo}/${K.K.mag}`, (t) => { W.dataset.n = t; });
     const shells = K.reload > 0 ? -1 : K.ammo;
     this.set('a', shells, (n) => {
@@ -70,8 +70,8 @@ export class KitHud {
     });
     const sec = (t) => (t > 0.05 ? `${t.toFixed(t < 9.95 ? 1 : 0)}s` : '');
     // dash: its charges, and the next one coming back
-    const full = K.dashes >= KIT.dashN;
-    this.chip('d', this.$dash, full ? 1 : 1 - K.dashCd / KIT.dashCd, '●'.repeat(K.dashes) + '○'.repeat(KIT.dashN - K.dashes) + (full ? '' : ' ' + sec(K.dashCd)), K.dashes > 0 ? 'ready' : 'cd');
+    const full = K.dashes >= K.K.dashN;
+    this.chip('d', this.$dash, full ? 1 : 1 - K.dashCd / K.K.dashCd, '●'.repeat(K.dashes) + '○'.repeat(K.K.dashN - K.dashes) + (full ? '' : ' ' + sec(K.dashCd)), K.dashes > 0 ? 'ready' : 'cd');
     // awakening: the stance and its meter
     this.set('rn', !!K.breathes, (b) => { this.$rage.querySelector('b').textContent = b ? 'BREATH' : 'AWAKEN'; });
     if (K.breathes) this.chip('r', this.$rage, K.meter, K.meter < 0.995 ? `${Math.round(K.meter * 100)}%` : '', K.stance ? 'on' : K.meter >= KIT.breathMin ? 'ready' : 'cd');
