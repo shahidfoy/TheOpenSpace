@@ -101,3 +101,12 @@ for (const tight of [false, true]) {
   const U = new Under({ S: 600, gnd: () => 20, surf: () => 20, mobile: false, jp: true }), guards = []; U.lift(300, 14, 300, [1, 0], [1, 1, 1], guards, 'K');
   assert.equal(U.lifts.length, 1); assert.equal(guards.length, 4);
 }
+
+// the stairs looked up by the square they reach are the very ones a look through all of them finds
+{
+  const U = new Under({ S: 600, gnd: () => 20, surf: () => 20, mobile: false, jp: true }); let n = 11, hits = 0; const r = () => (n = n * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 60; i++) { const a = r() * 6.28; U.wells.push({ m: [r() * 600, r() * 600], u: [Math.cos(a), Math.sin(a)], run: 8 + r() * 30, hw: 1.6, y0: 10, y1: 10, plat: i % 2 === 0 }); }
+  const slow = (x, z) => U.wells.some((X) => { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; return X.plat && s >= 0 && s <= X.run + 0.9 && Math.abs(a) <= X.hw - 0.22; });
+  for (let i = 0; i < 40000; i++) { const x = r() * 600, z = r() * 600, w = slow(x, z); if (w) hits++; assert.equal(U.step(x, z, 10) != null, w); }
+  assert.ok(hits > 100);
+}

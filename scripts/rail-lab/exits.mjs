@@ -24,6 +24,8 @@ try {
     await p.run(`__app.earthView.walk.stop?.();__app.shipView.earthDrop('spot',${JSON.stringify({ name, mode: 'walk', heading: 0, lat, lon })});1`);
     await p.until('__app.mode==="earth" && !!__app.earthView.walk.ctrl && __app.earthView.walkWait==null && !__app.loader.active', 120000);
     await p.until('__app.earthView.osm.settled(700)', 60000).catch(() => console.log('(not all of it was there)')); await wait(2000);
+    // (and all the city round it: half built, a square with none of its stairs yet looked like eighteen platforms shut in)
+    await p.until('!__app.earthView.osm.building && !__app.earthView.osm.rail.job', 150000).catch(() => console.log('(still being built)'));
     const r = JSON.parse(await p.run(AUDIT)); bad += r.bad; console.log(name, JSON.stringify(r));
   }
 } finally { await c.close(); }

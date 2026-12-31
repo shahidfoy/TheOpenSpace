@@ -44,6 +44,7 @@ function parapet({ m: [mx, mz], u: [ux, uz], run, hw, y0, y1, c1 }, guards) {
   for (const a of [-hw - 0.05, hw + 0.05]) for (let i = 0; i < n; i++) { const p = at((end * i) / n, a), q = at((end * (i + 1)) / n, a); guards.push([...p, y0, ...q, y0, y0 + ((y1 - y0) * end * (i + 1)) / n / run + 1.05]); }
   guards.push([...at(end, -hw), y0, ...at(end, hw), y0, y0 + 2.5]);
 }
+const NO_WELLS = [];
 export class Under {
   constructor({ S, gnd, surf, mobile, jp, style = 'box', roads = null, onTrack = () => false, way = null, meet = (x, z) => [x, z] }) {
     this.style = style; // (how the city builds its stations: metroStyle.js)
@@ -410,6 +411,7 @@ export class Under {
   }
   // its meshes, added to g; cells: railways.js's list of what is shown when
   * mesh(g, cells) {
+    this.nearN = -1; // (its stairs are as they will be)
     this.mat = surfaceMaterial(this.mobile);
     for (const q of yield* this.kit.squares(90)) { const m = this.piece(q); g.add(m); cells.push([m, g]); }
     for (const [m, x, z] of this.masks) { m.userData.rail = { x, z, r: -10, under: true, low: true }; g.add(m); cells.push([m, g]); }
@@ -427,10 +429,22 @@ export class Under {
     const d = this.tex.image.data; for (let k = 0; k < f.length; k++) d[k] = THREE.DataUtils.toHalfFloat(f[k]); this.tex.needsUpdate = true;
     u.uWin.value.set((i - 0.5) * h, (j - 0.5) * h, 1 / (WIN * h), 1);
   }
+  // the stairs that reach the square of 8 m (x, z) is in. (Asked for everybody's feet in every frame: a big station's eighty, one by
+  // one, twice over for each of the crowd)
+  wellsAt(x, z) {
+    if (this.nearN !== this.wells.length) {
+      this.nearN = this.wells.length; this.near8 = new Map();
+      for (const X of this.wells) {
+        const e = X.run + 1, dx = Math.abs(X.u[1]) * X.hw, dz = Math.abs(X.u[0]) * X.hw, ex = X.m[0] + X.u[0] * e, ez = X.m[1] + X.u[1] * e;
+        for (let i = Math.floor((Math.min(X.m[0], ex) - dx) / 8); i <= Math.floor((Math.max(X.m[0], ex) + dx) / 8); i++) for (let j = Math.floor((Math.min(X.m[1], ez) - dz) / 8); j <= Math.floor((Math.max(X.m[1], ez) + dz) / 8); j++) { const k = i * 65536 + j, L = this.near8.get(k); if (L) L.push(X); else this.near8.set(k, [X]); }
+      }
+    }
+    return this.near8.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || NO_WELLS;
+  }
   // the floor under a tile point for feet at height `hint`, or null
   floor(x, z, hint) {
     let best = null; const take = (y, drop) => { if (y <= hint + 0.55 && y >= hint - drop && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; };
-    for (const X of this.wells) { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - 0.22) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); take(y, !X.plat && s < OPEN ? 9 : 1.6); }
+    for (const X of this.wellsAt(x, z)) { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - 0.22) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); take(y, !X.plat && s < OPEN ? 9 : 1.6); }
     if (this.field.d(x, z) < -0.3) take(this.field.y(x, z), 1.6);
     return best;
   }
@@ -438,7 +452,7 @@ export class Under {
   // it (that was always the nearer of the two, and nobody could walk up)
   step(x, z, hint) {
     let best = null;
-    for (const X of this.wells) { if (!X.plat) continue; const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - 0.22) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); if (y <= hint + 0.55 && y >= hint - 0.9 && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; }
+    for (const X of this.wellsAt(x, z)) { if (!X.plat) continue; const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - 0.22) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); if (y <= hint + 0.55 && y >= hint - 0.9 && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; }
     return best;
   }
   // may a camera hang at (x, y, z)?
