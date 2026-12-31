@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.74.2] - 2026-12-31
+
+### Fixed
+
+- The scabbard is there at once when you switch to a teammate, in the street and in an arcade. It could take up to four seconds to turn up.
+
 ## [0.74.1] - 2026-12-31
 
 ### Fixed
@@ -2082,7 +2088,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.2...HEAD
+[0.74.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.1...v0.74.2
 [0.74.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.0...v0.74.1
 [0.74.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.1...v0.74.0
 [0.73.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...v0.73.1

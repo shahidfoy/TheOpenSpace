@@ -114,6 +114,7 @@ export function patient(renderer, sending) {
 
   function one(camera, scene, geometry, material, object, group) {
     const M = props.get(material), had = M.currentProgram;
+    if (M.next && scene && M.nextIn !== scene) M.next = null; // (it was on its way for another scene: this one has its own)
     if (M.next) { // (a newer one was on its way)
       if (M.next.usedTimes > 0 && made(M.next) && !over()) { M.currentProgram = M.next; M.uniformsList = null; M.next = null; }
       else if (!had || had === M.next || had.kind !== kindOf(object)) { if (M.next.usedTimes > 0) { leaveOut(material, M, object); return; } M.next = null; }
@@ -151,9 +152,9 @@ export function patient(renderer, sending) {
       const next = M.currentProgram;
       if (M.owed) { M.__version = -1; leaveOut(material, M, object); }
       else if (had && had !== next && had.done && had.kind === kind) { // (as it was, until the new one is there)
-        M.next = next; M.currentProgram = had; M.uniformsList = null;
+        M.next = next; M.nextIn = scene; M.currentProgram = had; M.uniformsList = null;
         try { draw(camera, scene, geometry, material, object, group); } catch { leaveOut(material, M, object); }
-      } else { M.next = next; leaveOut(material, M, object); }
+      } else { M.next = next; M.nextIn = scene; leaveOut(material, M, object); }
     } finally { now = null; }
     if (P.begun !== n || fresh) P.spent += performance.now() - t;
     if (M.owed) M.programVariants?.clear();
