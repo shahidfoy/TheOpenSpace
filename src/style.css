@@ -440,6 +440,7 @@ b, strong { font-weight: 600; }
 .card-lg { max-width: 420px; padding: 28px 24px 24px; background: linear-gradient(160deg, rgba(22,28,37,0.94), rgba(10,13,18,0.96)); border: 1px solid var(--line-2); border-top: 2px solid var(--amber); clip-path: var(--cut-l); }
 .card-lg .kicker { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.22em; color: var(--amber); }
 .card-lg h1 { font-weight: 700; font-size: 38px; line-height: 0.95; letter-spacing: 0.06em; margin: 10px 0 14px; color: #fff; }
+.card-lg h1.logo { transform: none; } .card-lg h1.logo img { display: block; width: min(260px, 72%); }
 .card-lg p { font-size: 15px; line-height: 1.45; color: #c3ccd5; font-weight: 400; }
 .card-lg b { color: var(--ice); }
 /* ---------- tutorial ---------- */

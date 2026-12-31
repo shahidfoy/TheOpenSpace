@@ -1,0 +1,2 @@
+The logo of The Open Space: drawn for this project as plain shapes (docs/tamamo-page/src/logo.mjs), no font and nothing from outside.
+Made into these files by docs/tamamo-page/src/game.mjs.
