@@ -24,8 +24,9 @@ function figureOf(ch) {
 }
 
 export class PlayerDoll {
-  // P: your controller; car: what hit you (a car, or a car of a train); walls: only these are in the way (down in a station), or null: the street's
-  static start(view, ch, P, car, walls = null) {
+  // P: your controller; car: what hit you (a car, or a car of a train); walls: only these are in the way (down in a station), or null: the street's;
+  // push: { x, z, up } m/s, thrown off a board instead
+  static start(view, ch, P, car, walls = null, push = null) {
     const fig = figureOf(ch); if (!fig) return null; const D = new PlayerDoll(); D.ch = ch; D.fig = fig; D.posed = false;
     const V = Object.create(view); // (the street as the body asks about it)
     // (down in a tunnel, where there is no floor, the street answers with the height it is asked about: asked again from there, they
@@ -36,7 +37,7 @@ export class PlayerDoll {
       wallIn: { value: (x, z, y, r = 0) => walls.find((b) => y + 1.6 >= b.min.y && y <= b.max.y - 0.5 && (insidePoly(b.poly, x, z) || (r && nearestEdge(b.poly, x, z).d < r))) || null },
     });
     const hs = Math.hypot(P.vel.x, P.vel.z), s = (D.s = { pos: P.pos.clone(), yaw: Math.PI - P.yaw, gait: hs / 1.35, rag: null });
-    D.take(); D.body = new Body({ view: V, tick: 0, ms: 0, steps: 0 }); if (!D.body.begin(s, fig, car)) return null;
+    D.take(); D.body = new Body({ view: V, tick: 0, ms: 0, steps: 0 }); if (!D.body.begin(s, fig, car, push)) return null;
     s.rag = D.body; ch.play('idle', { fade: 0.1 }); ch.limp = () => D.pose(); return D;
   }
   take() { const F = this.fig; for (const q of F.pairs) { q[2].copy(q[0].quaternion); q[1].quaternion.copy(q[0].quaternion); } F.at.copy(F.hips.position); F.byName.hips.normN.position.copy(F.hips.position); this.posed = true; }

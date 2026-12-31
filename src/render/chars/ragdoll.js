@@ -109,8 +109,8 @@ export class Body {
     this.from = Object.fromEntries(BONES.map((b) => [b, new THREE.Quaternion()])); this.fromP = new THREE.Vector3();
     this.walls = []; this.cars = []; this.F = new Float64Array(18);
   }
-  // s: the person; fig: their near figure, posed; car: what hit them
-  begin(s, fig, car) {
+  // s: the person; fig: their near figure, posed; car: what hit them, or push: { x, z, up } m/s, they are thrown (playerDoll.js)
+  begin(s, fig, car, push = null) {
     const R = restOf(fig), k = fig.k, x = this.x, p = this.p; if (!R) return null;
     this.s = s; this.fig = fig; this.R = R; this.k = k; this.state = 'fall'; this.t = 0; this.still = 0; this.low = false; this.acc = 0; this.wait = 1.4 + Math.random() * 1.6; this.gone = false;
     this.base = s.pos.y; this.seen = this.pool.tick;
@@ -148,6 +148,8 @@ export class Body {
       const w = THREE.MathUtils.lerp(0.95 + 0.3 * u, 1 - 0.62 * u, lag), j = 1 + 0.06 * Math.sin(i * 2.4 + this.wait * 9); // (no two fall alike)
       p[i * 3] = x[i * 3] - (wx + vx * w * j + sx) * H; p[i * 3 + 1] = x[i * 3 + 1] - lift * (1 - 0.25 * u) * H; p[i * 3 + 2] = x[i * 3 + 2] - (wz + vz * w * j + sz) * H;
     }
+    // (thrown: the feet are stopped first, the rest goes on over them)
+    if (push) for (let i = 0; i < N; i++) { const u = THREE.MathUtils.smoothstep(x[i * 3 + 1] - s.pos.y, 0.1, 1.3), w = 0.45 + 0.6 * u; p[i * 3] = x[i * 3] - push.x * w * H; p[i * 3 + 1] = x[i * 3 + 1] - push.up * H; p[i * 3 + 2] = x[i * 3 + 2] - push.z * w * H; }
     this.place();
     return this;
   }
@@ -200,7 +202,7 @@ export class Body {
     for (const c of V.drive?.parked || []) this.meet(c);
     for (const c of trainCars(V, px, pz, 4)) if (Math.abs(c.pos.y - y) < 4) this.cars.push(c);
   }
-  meet(c) { const s = this.s.pos; if (c && !c.spec?.boat && Math.abs(c.pos.x - s.x) < 10 && Math.abs(c.pos.z - s.z) < 10 && Math.min(Math.abs(c.pos.y - this.base), Math.abs(c.pos.y - this.x[HL * 3 + 1])) < 3) this.cars.push(c); }
+  meet(c) { const s = this.s.pos; if (c && !c.spec?.boat && !c.spec?.board && Math.abs(c.pos.x - s.x) < 10 && Math.abs(c.pos.z - s.z) < 10 && Math.min(Math.abs(c.pos.y - this.base), Math.abs(c.pos.y - this.x[HL * 3 + 1])) < 3) this.cars.push(c); }
 
   // dt on: falling, lying, getting up. True while they are at it
   step(dt) {

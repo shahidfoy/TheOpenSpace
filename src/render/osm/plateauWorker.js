@@ -1,4 +1,5 @@
 import { MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
+import { railLines } from './grindRails.js';
 import { BAY, WALLS, REGION_WALLS, KIT } from './palettes.js';
 import { PITCH, roofMix, pickRoof, slopeUV, packSlope } from './roofs.js';
 const ROOFS = roofMix(35.66, 139.7); // (the surveyed zones are Tokyo's)
@@ -347,13 +348,14 @@ async function unpack(url) {
   await MeshoptDecoder.ready;
   const { head, body } = await fetchChunk(url);
   const meshes = [], keep = [];
-  let off = 0, pieces = null, trees = null, car = null;
+  let off = 0, pieces = null, trees = null, car = null, rails = null;
   const put = (kind, L, idx, col, extra = {}) => { meshes.push({ kind, pos: L.pos, nrm: L.nrm, idx, col, ...extra }); };
   for (const k of ['bldg', 'road', 'frn', 'veg', 'brid']) {
     const m = head.layers[k];
     if (!m) continue;
     const L = decodeLayer(m, body, off);
     off = L.next;
+    if (k !== 'bldg') rails = railLines(L.pos, L.idx, (v) => L.code[v] === 45) || rails; // (the guard rails: skateTricks.js)
     if (k === 'bldg') {
       const A = buildingAttrs(L, head.table);
       put('bldg', L, L.idx, A.col, { fac: A.fac, uv: A.uv, bid: Uint16Array.from(L.code), feet: wallFeet(L) });
@@ -379,7 +381,8 @@ async function unpack(url) {
   for (const p of pieces || []) keep.push(p.ring.buffer, p.tris.buffer);
   if (trees) keep.push(trees.buffer);
   if (car) keep.push(car.buffer);
-  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length, base: Float32Array.from(head.table, (T) => T[4]), span: Uint8Array.from(head.table, (T) => (T[3] & 128 ? 1 : 0)) }, meshes, pieces, trees, car }, keep };
+  if (rails) keep.push(rails.buffer);
+  return { msg: { head: { x0: head.x0, z0: head.z0, size: head.size, buildings: head.table.length, base: Float32Array.from(head.table, (T) => T[4]), span: Uint8Array.from(head.table, (T) => (T[3] & 128 ? 1 : 0)) }, meshes, pieces, trees, car, rails }, keep };
 }
 async function unpackGround(url) {
   const { head, body } = await fetchChunk(url);

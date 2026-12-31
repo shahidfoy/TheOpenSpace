@@ -202,12 +202,15 @@ export class WestExit {
         // (sat on the forecourt's fall)
         const y0 = this.ground(...at(t - 3, o)), y1 = this.ground(...at(t + 3, o));
         g.position.set(x, (y0 + y1) / 2 + 0.02, z); g.rotation.set(Math.atan2(y0 - y1, 6), yaw + Math.PI, 0, 'YXZ');
-        this.group.add(g);
+        this.group.add(g); g.updateMatrix();
+        // (yours to drive off in: streetRides.js)
+        const it = { g, type, model: m.userData.real, hw: w / 2, hl: L / 2, paint: m.userData.rig?.paint?.color.getHex() ?? null, off: () => { g.removeFromParent(); this.standing.splice(this.standing.indexOf(it), 1) }, solid: box };
+        (this.standing ||= []).push(it);
       }).catch(() => {});
       const r = [];
       for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) r.push(...at(t + a * L / 2, o + b * w / 2));
       const g = this.ground(x, z);
-      this.solid(r, g - 0.5, g + h);
+      const box = { ring: r, y0: g - 0.5, y1: g + h }; this.solids.push(box);
     };
     put('bus', 18.5, 9 - 1.7 - 1.95, 10.5, 2.5, 3); put('bus', 51, 9 - 1.7 - 1.95, 10.5, 2.5, 3); put('bus', 20, 17.6 - 1.6 - 1.95, 10.5, 2.5, 3);
     for (const t of [44, 50, 56, 62]) put('tokyotaxi', t, 1.75, 4.6, 1.8, 1.6);

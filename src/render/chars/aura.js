@@ -25,7 +25,7 @@ export class Aura {
     if (key !== this.key) { this.clear(); this.key = key; if (L && BUILD[L.kind]) { this.it = BUILD[L.kind](L.color); this.group = new THREE.Group(); this.group.name = 'aura'; this.group.add(this.it.o); this.it.o.traverse((m) => { m.frustumCulled = false; m.castShadow = false; }); this.scene.add(this.group); } }
     if (!this.it) return;
     this.group.visible = !!root?.visible; if (!this.group.visible) return;
-    this.t += dt; this.group.position.copy(root.position); this.group.rotation.y = root.rotation.y; this.it.up(this.t, height || 1.6);
+    this.t += dt; if (root.parent?.isScene) { this.group.position.copy(root.position); this.group.rotation.y = root.rotation.y; } else root.getWorldPosition(this.group.position); /* (on a bike: they are part of it) */ this.it.up(this.t, height || 1.6);
   }
   clear() { this.group?.removeFromParent(); this.group?.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose(); m.dispose?.(); } }); this.group = this.it = null; }
 }

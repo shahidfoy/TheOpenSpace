@@ -28,8 +28,8 @@ import { STORY, CONTACTS, cityAt } from '../../data/earthStory.js';
 // GARAGE: the cars you own are the ones the phone can have delivered; anything else you take off the street.
 // SAFEHOUSES: buy one where you stand; near it the police lose you, and your car is fixed for free.
 
-export const CAR_PRICES = { bicycle: 150, moped: 700, kei: 900, sedan: 1200, taxi: 1500, tokyotaxi: 1600, londoncab: 1800, van: 2200, suv: 2600, minivan: 2800, pickup: 3400, ambulance: 3000, motorbike: 3200, truck: 3800, policebike: 4500, muscle: 5200, firetruck: 5500, sports: 6500, supercar: 14000, jetski: 1800, fishingboat: 4200, speedboat: 6000 };
-export const START_CARS = ['bicycle', 'moped', 'sedan'];
+export const CAR_PRICES = { skateboard: 80, bicycle: 150, moped: 700, kei: 900, sedan: 1200, taxi: 1500, tokyotaxi: 1600, londoncab: 1800, van: 2200, suv: 2600, minivan: 2800, pickup: 3400, ambulance: 3000, motorbike: 3200, truck: 3800, policebike: 4500, muscle: 5200, firetruck: 5500, sports: 6500, supercar: 14000, jetski: 1800, fishingboat: 4200, speedboat: 6000 };
+export const START_CARS = ['bicycle', 'moped', 'sedan', 'skateboard'];
 const SAFEHOUSE = 5000;
 const NEAR = 9; // arrived (m)
 const PASSENGERS = { taxi: 1, getaway: 2 };
@@ -41,6 +41,7 @@ const THIEF_SPEED = 6.9; // m/s: faster than your run (6.2), slower than your sp
 
 export function careerState(s) {
   s.earth = { cars: [...START_CARS], homes: [], story: {}, jobs: 0, earned: 0, ...(s.earth || {}) };
+  if (!s.earth.boards) { if (!s.earth.cars.includes('skateboard')) s.earth.cars.push('skateboard'); s.earth.boards = 1; } // (and a skateboard, the same way)
   // the water opened up: every garage gets a jet ski (once per save)
   if (!s.earth.boats) { if (!s.earth.cars.includes('jetski')) s.earth.cars.push('jetski'); s.earth.boats = 1; }
   return s.earth;

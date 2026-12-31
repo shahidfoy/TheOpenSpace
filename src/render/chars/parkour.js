@@ -80,7 +80,7 @@ export class Parkour {
     this.inWater = !!w && this.pos.y < w.y + 0.2;
     if (w) {
       const floatY = w.y - this.H * 0.72;
-      if (w.bed < floatY - 0.1 && (st === 'swim' || (this.pos.y < floatY + 0.15 && v.y <= 0.5))) return this.swim(dt, I, ctx, wish, jumpEdge, w, floatY);
+      if (w.bed < floatY - (st === 'swim' ? -0.05 : 0.1) && (st === 'swim' || (this.pos.y < floatY + 0.15 && v.y <= 0.5))) return this.swim(dt, I, ctx, wish, jumpEdge, w, floatY);
     }
     if (st === 'swim') { this.state = 'air'; this.crawling = false; } // too shallow now: stand up
 

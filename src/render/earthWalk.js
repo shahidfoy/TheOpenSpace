@@ -193,6 +193,11 @@ export class EarthWalk {
     this.aura?.update(0, null); // (or it would stay standing where you got into the car)
   }
 
+  // thrown, face the way you face (0: -z), push m/s; you get up by yourself
+  fall(pos, face, push) {
+    this.letGo(); if (!this.ch || !this.ctrl) return; const P = this.ctrl; P.pos.copy(pos); P.yaw = Math.PI - face; P.vel.set(0, 0, 0);
+    this.doll = PlayerDoll.start(this.view, this.ch, P, null, null, push); this.snap = false; // (the camera comes along from where it was)
+  }
   // the crosshair and the scope away, the mouse let go
   lower() { if (this.gunView) { this.gunView.hide(); this.view.app.input?.setAim?.(false); } }
 
@@ -358,7 +363,7 @@ export class EarthWalk {
       if (hit) { this.hitT = 1.2; haptic('heavy'); if (Math.abs(hit.vel ? Math.hypot(hit.vel.x, hit.vel.z) : hit.speed || 0) > KNOCK) this.knockDown(hit); }
     }
     // below the street, the passages' walls hold you: no floor of the railway under you there, along the wall you go, or back
-    const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8;
+    const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8 && !this.view.afloat(P.pos.x, P.pos.z, P.pos.y);
     if (under && rail && !this.held && rail.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.3) == null) {
       const at = (x, z) => rail.floorAt(x, z, P.pos.y + 0.3) != null, x = P.pos.x, z = P.pos.z;
       const q = slideAlong(was, x, z, at), v = q ? Math.max(0, P.vel.x * q.ux + P.vel.z * q.uz) : 0;
@@ -393,14 +398,15 @@ export class EarthWalk {
     this.pressed = press; this.stuck = stick;
     // a fight pulls the camera back a little, so you and the foes around you share the frame
     const far0 = this.camDist + 1.1 * this.fightK * THREE.MathUtils.smoothstep(this.camDist, 1.8, 3.5);
-    const far1 = far0 * mix(1, WIDE.far, wk);
+    this.fallK = THREE.MathUtils.clamp((this.fallK || 0) + (this.doll ? dt * 5 : -dt * 1.2), 0, 1); // (thrown over a car: from further back and above, and the car is no wall to it)
+    const far1 = far0 * mix(1, WIDE.far, wk) + 1.4 * this.fallK;
     // only what the camera could reach is asked about, some of it many times over. Cars standing still are walls to it too
     const reach = Math.max(far1, 4.1) + 2.2, near = (this.nearCols ||= []); near.length = 0;
     const by = (b) => { if (b.kind !== 'rail' && head.x > b.min.x - reach && head.x < b.max.x + reach && head.z > b.min.z - reach && head.z < b.max.z + reach) near.push(b); };
     // (what you sit on, and the table by it, is round you: no wall to the camera)
     const mine = (b) => this.sat && b.max.y < P.pos.y + 3.6 && head.x > b.min.x - 0.6 && head.x < b.max.x + 0.6 && head.z > b.min.z - 0.6 && head.z < b.max.z + 0.6;
     if (!hall) for (const b of this.cols) if (!mine(b)) by(b);
-    for (const b of cars0) if (Math.abs(b.car.vel ? Math.hypot(b.car.vel.x, b.car.vel.z) : b.car.speed || 0) < 0.5 && !within(b, head.x, P.pos.y + 0.4, head.z)) by(b);
+    if (!this.doll) for (const b of cars0) if (Math.abs(b.car.vel ? Math.hypot(b.car.vel.x, b.car.vel.z) : b.car.speed || 0) < 0.5 && !within(b, head.x, P.pos.y + 0.4, head.z)) by(b);
     // (of those, the ones along one line of it: it is felt out every 15 cm, five points at a time)
     let line = near; const some = (this.lineCols ||= []);
     const along = (x0, z0, x1, z1, m) => {
@@ -428,7 +434,7 @@ export class EarthWalk {
     A.update(dt, P, busy, touched, upright || this.view.app?.quality === 'mobile', (y) => back(y, 0, 4.1, 0.3) / 4.1);
     const ak = A.on ? A.k : 0;
     const want0 = mix(far1, 4.1, ak);
-    pitch = mix(this.camPitch - WIDE.down * wk, 0, ak);
+    pitch = mix(this.camPitch - WIDE.down * wk, 0, ak); pitch = Math.max(pitch, mix(pitch, 0.36, this.fallK));
     pivY = P.pos.y + mix(tall * mix(0.88, WIDE.high, wk), A.on?.low ?? 0, ak);
     // standing about: it turns to the best view (vistas.js), and any input gives it back
     const idle = !touched && !press && !stick && !I.lookX && !I.lookY && (I.zoom || 1) === 1 && !busy && !S?.kit.gun && S?.held !== 'sword' && !A.on && !upright && this.compose;

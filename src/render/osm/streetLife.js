@@ -709,7 +709,7 @@ export class StreetLife {
     this.group.add(group);
     const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: VEHICLE_SPECS[type]?.len || 4.2, lights: [], heavy: type === 'bus' || type === 'truck' || type === 'firetruck', blues: type === 'ambulance' || type === 'jpambulance' || type === 'firetruck' };
     vehicleModel(type).then((m) => {
-      const rig = m.userData.rig;
+      const rig = m.userData.rig; c.model = m.userData.real;
       if (rig) {
         // the Blender-kit cars: paint per car (taxis in the local livery), their own lamps, rolling wheels
         if ((type === 'sedan' || type === 'suv' || type === 'pickup') && rig.paint) rig.paint.color.set(pick(PAINT));
@@ -1184,22 +1184,22 @@ export class StreetLife {
     }
     audio.scream(1);
     this.panic(c.pos.x, c.pos.z, 16, null, c.pos.y);
-    return { type: c.type, paint, pos: c.pos.clone(), yaw: c.yaw };
+    return { type: c.type, model: c.model, paint, pos: c.pos.clone(), yaw: c.yaw };
   }
 
   // your car against a traffic car: three circles each
   bump(me, c, npc = false) {
     if (!level(me.pos.y, c.pos.y, CARS)) return;
-    const r = 1.0;
+    const R = me.spec?.board ? 1.3 : 2; // (how near their middles come: a car's half width each, a board's is next to nothing)
     const mf = [Math.sin(me.yaw), -Math.cos(me.yaw)], cf = [Math.sin(c.yaw), -Math.cos(c.yaw)];
     for (const a of [-0.3, 0, 0.3]) for (const b of [-0.3, 0, 0.3]) {
       const ax = me.pos.x + mf[0] * me.len * a, az = me.pos.z + mf[1] * me.len * a;
       const bx = c.pos.x + cf[0] * c.len * b, bz = c.pos.z + cf[1] * c.len * b;
       let nx = ax - bx, nz = az - bz;
       const d = Math.hypot(nx, nz);
-      if (d >= 2 * r || d < 1e-4) continue;
+      if (d >= R || d < 1e-4) continue;
       nx /= d; nz /= d;
-      const push = 2 * r - d;
+      const push = R - d;
       me.pos.x += nx * push * 0.7; me.pos.z += nz * push * 0.7;
       c.shove.x -= nx * push * 0.3; c.shove.z -= nz * push * 0.3;
       const vn = me.vel.x * nx + me.vel.z * nz;

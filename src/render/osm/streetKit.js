@@ -3,6 +3,7 @@ import { breath } from '../bootJobs.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { plainShape } from '../drive/vehicleModels.js';
 
 // THE STREET KIT: the street furniture modelled in Blender (blender/build_street.py → public/models/street.glb).
 // Each asset becomes up to three merged geometries with its colours baked into vertex colours, so a whole tile's
@@ -21,9 +22,17 @@ export function streetHq() { return hq; }
 export function loadStreetKit() {
   if (pending) return pending;
   pending = loadKitFile('street.glb', { all: true })
-    .then((k) => loadHqProps(k).then((h) => { hq = h; kit = k; }))
+    .then((k) => parked(k)).then((k) => loadHqProps(k).then((h) => { hq = h; kit = k; }))
     .catch((e) => console.warn('street kit failed to load; using the simple props', e));
   return pending;
+}
+
+// the bikes and scooters that stand about are the very ones you ride (drive/vehicleModels.js), in their plain shape
+async function parked(k) {
+  await Promise.all([['bicycle', 'bicycle', 'bicycle_b'], ['moped', 'scooter']].map(async ([type, ...names]) => {
+    try { const all = await plainShape(type); for (const n of names) k[n] = { marks: {}, all }; } catch (e) { console.warn(`parked ${type}`, e); }
+  }));
+  return k;
 }
 
 // THE DETAILED STREET PROPS: near-detail models that stand in for the kit pieces near you, fitted onto their kit

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadKitFile } from './streetKit.js';
 import { HeroStretch } from './heroStretch.js';
 import { lean } from '../lean.js';
+import { SETS, bikesOf } from './streetRides.js';
 
 // THE CITY STRETCHES: at the place you land in New York, Paris or London, some fifty metres of street finished by hand
 // with the city's own things (src/data/stretch/<city>.js, built in blender/build_<city>_kit.py), as heroStretch.js does
@@ -230,7 +231,9 @@ export class CityStretches {
       const s = this.live.get(def) || { def, kinds: def.KIND, pieces: def.PLACES.map(([k, x, z, a, up]) => ({ t: k, x, z, a: a * D2R, up })) };
       const keep = [], ox = (fx - t.x) * S, oz = (fy - t.y) * S, J = rd.items;
       for (let i = 0; i + 5 < J.length; i += 6) if (!Site.prototype.takes.call(s, J[i], J[i + 1] - ox, J[i + 2] - oz)) for (let q = 0; q < 6; q++) keep.push(J[i + q]);
-      if (keep.length < J.length) rd.items = J.constructor.from(keep);
+      const n = keep.length;
+      for (const p of s.pieces) if (SETS[p.t]) keep.push(...bikesOf({ ...p, x: p.x + ox, z: p.z + oz }, 0.15)); // (the bikes in its racks are the street's own kind)
+      if (keep.length !== J.length || n < J.length) rd.items = J.constructor.from(keep);
     }
   }
 

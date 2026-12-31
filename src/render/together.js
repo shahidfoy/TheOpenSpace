@@ -49,7 +49,7 @@ export class Together {
     if (mode === 'earth') {
       const at = app.hud.placeNow?.name || app.hud.cityOf(E.info)?.name, n = at ? spoken(at) : 'Somewhere on Earth', W = E.walk, C = E.drive, ll = (p) => { const g = E.toGlobe(p.x, p.z); return { la: +g.lat.toFixed(7), lo: +g.lon.toFixed(7) }; };
       if (E.arcade?.active) return { k: 'off', n: `${n}, in an arcade` };
-      if (C.active && C.car) return { k: 'street', n, ...ll(C.car.pos), y: r2(C.car.pos.y), yaw: r2(C.car.yaw), g: !C.car.air, a: ['idle', 0, 1, 0], car: C.car.type, paint: C.car.custom?.paint ?? C.car.paint ?? null, p: r2(C.car.pitch), r: r2(C.car.roll) };
+      if (C.active && C.car) return { k: 'street', n, ...ll(C.car.pos), y: r2(C.car.pos.y), yaw: r2(C.car.yaw), g: !C.car.air && !C.car.grind, a: ['idle', 0, 1, 0], car: C.car.type, paint: C.car.custom?.paint ?? C.car.paint ?? null, p: r2(C.car.pitch), r: r2(C.car.roll) };
       if (W.active && W.ctrl) return { k: 'street', n, ...ll(W.ctrl.pos), ...body(W.ctrl, W.ch, W.sword?.held), ...resting(W) };
       return { k: 'off', n: E.ride?.active ? `${n}, on a train` : at ? `Flying over ${n}` : 'Flying over the Earth' };
     }
@@ -91,10 +91,13 @@ export class Together {
   // a friend at the wheel
   drive(p, w, dt) {
     let c = this.cars.get(p.id); if (c && c.type !== w.car) { this.park(p.id); c = null; }
-    if (!c) { c = { type: w.car, car: null }; this.cars.set(p.id, c); import('./drive/earthDrive.js').then(({ Car, CARS }) => { if (this.cars.get(p.id) !== c || !this.show) return; c.car = new Car(Object.hasOwn(CARS, w.car) ? w.car : 'sedan'); if (w.paint != null) c.car.applyCustom({ paint: w.paint }); c.car.setDriver(p.char); this.show.scene.add(c.car.group); }); }
-    if (!c.car) return; const q = c.car, was = AT.copy(q.pos); q.pos.set(p.x, p.y, p.z); q.yaw = w.yaw; q.pitch = w.p || 0; q.roll = w.r || 0; if (dt > 0) q.vel.copy(q.pos).sub(was).divideScalar(dt); if (q.vel.length() > 120) q.vel.set(0, 0, 0); q.sync(); q.animate(dt);
+    if (!c) { c = { type: w.car, car: null }; this.cars.set(p.id, c); Promise.all([import('./drive/earthDrive.js'), import('./drive/ride.js')]).then(([{ Car, CARS }, R]) => { if (this.cars.get(p.id) !== c || !this.show) return; c.car = new Car(Object.hasOwn(CARS, w.car) ? w.car : 'sedan'); c.R = R; if (w.paint != null) c.car.applyCustom({ paint: w.paint }); c.car.setDriver(p.char); this.show.scene.add(c.car.group); }); }
+    if (!c.car) return; const q = c.car, was = AT.copy(q.pos), yaw = q.yaw, v = q.speed; q.pos.set(p.x, p.y, p.z); q.yaw = w.yaw; q.pitch = w.p || 0; q.roll = w.r || 0; if (dt > 0) q.vel.copy(q.pos).sub(was).divideScalar(dt); if (q.vel.length() > 120) q.vel.set(0, 0, 0);
+    // (what their bars, pedals and feet go by, told from how they move)
+    if (dt > 0 && q.spec.wheelbase) { const s = q.speed, r = Math.atan2(Math.sin(q.yaw - yaw), Math.cos(q.yaw - yaw)) / dt, to = s > 1 ? THREE.MathUtils.clamp(Math.atan((r * q.spec.wheelbase) / s), -0.6, 0.6) : 0; q.steer += (to - q.steer) * Math.min(1, dt * 8); q.air = !w.g; q.inThrottle = s > 0.5 && s > v - dt * 1.5 ? 1 : 0; }
+    q.sync(); q.animate(dt);
     // (in the saddle you see all of them; in a car, whoever sits behind the glass)
-    if (q.spec.bike || q.spec.ride) { p.hid = false; p.seat = (ch, first) => { const s = q.spec; if (first) setPose(ch, s.pedal ? 'bicycle' : s.pose || 'bike'); q.group.updateMatrixWorld(); q.group.localToWorld(ch.root.position.set(0, s.stand ? s.seat : s.seat - ch.height * 0.5, s.riderZ ?? 0.12)); ch.root.quaternion.copy(q.group.quaternion).multiply(ROUND); }; }
+    if (q.spec.bike || q.spec.ride) { p.hid = false; p.on = q; p.seat = (ch, first) => { const s = q.spec; if (c.R.rides(q.type)) { if (first) c.R.ride(q, ch); ch.root.position.set(0, 0, 0); ch.root.rotation.set(0, Math.PI, 0); return; } if (first) setPose(ch, s.pose); q.group.updateMatrixWorld(); q.group.localToWorld(ch.root.position.set(0, s.stand ? s.seat : s.seat - ch.height * 0.5, s.riderZ ?? 0.12)); ch.root.quaternion.copy(q.group.quaternion).multiply(ROUND); }; }
   }
   park(id) { const c = this.cars.get(id); if (!c) return; this.cars.delete(id); c.car?.group.removeFromParent(); }
   // their names over them, and how far when it is

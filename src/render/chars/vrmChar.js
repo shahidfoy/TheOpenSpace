@@ -718,7 +718,7 @@ export class VrmChar {
     if (this.wide) this.clearHips();
     this.onPose?.(dt);                // overrides on the normalized bones (sword grip) before they reach the mesh
     this.overlay?.();                 // and what is laid over those for a moment (a hand on a ledge: ledgePose.js)
-    this.limp?.();                    // and a body that has been knocked down over all of it (playerDoll.js)
+    this.limp?.();                    // and a body that has been knocked down, or thrown off a board, over all of it (playerDoll.js)
     this.vrm.update(dt);              // humanoid -> raw bones, spring-bone hair and cloth, expressions
     for (const b of this.spring.soft) b.update(dt, this.spring.center); // (from the ribs outward: a chain's first bone comes first)
     this.pet?.update(dt, { speed: this.spring.vel.length(), calm: !/^(idle|walk|run|sprint)$/.test(this.currentName) });

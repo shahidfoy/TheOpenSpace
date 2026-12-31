@@ -284,14 +284,25 @@ export class BareGround {
     const most = quality === 'mobile' || quality === 'low' ? 3 : quality === 'medium' ? 6 : 9, KIND = ['kei', 'sedan', 'minivan', 'suv', 'kei', 'van'];
     // (every so-manieth of them, so they stand about all over it and not in one end)
     const step = Math.max(1, this.cars.length / most);
-    const all = this.cars.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)).slice(0, most).map((C) => vehicleModel(KIND[C.n % KIND.length]).then((m) => {
+    const all = this.cars.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)).slice(0, most).map((C) => this.stand(L, C, KIND[C.n % KIND.length]));
+    Promise.all(all).then((cars) => { L.standing = cars.filter(Boolean); this.standing = this.lots.flatMap((q) => q.standing || []); this.weld(L.standing.map((c) => c.g), L.parked); });
+  }
+  // one of them, for you to drive off in (streetRides.js)
+  stand(L, C, type) {
+    return vehicleModel(type).then((m) => {
       const S = m.userData.size, hl = (S?.z || 4.2) / 2, hw = Math.min(1, (S?.x || 1.8) / 2), g = new THREE.Group(), [x, z] = C.at, y = L.field(x, z) + 0.05;
       g.add(m); g.position.set(x, y, z); g.rotation.y = C.yaw;
       const c = Math.cos(C.yaw), s = Math.sin(C.yaw);
-      this.solids.push({ ring: [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].flatMap(([a, b]) => [x + a * c + b * s, z - a * s + b * c]), y0: y - 0.2, y1: y + 1.4 });
-      return g;
-    }).catch(() => null));
-    Promise.all(all).then((cars) => this.weld(cars.filter(Boolean), L.parked));
+      const solid = { ring: [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].flatMap(([a, b]) => [x + a * c + b * s, z - a * s + b * c]), y0: y - 0.2, y1: y + 1.4 }; this.solids.push(solid);
+      g.updateMatrix(); const it = { g, type, model: m.userData.real, hw, hl, paint: m.userData.rig?.paint?.color.getHex() ?? null, off: () => this.takeOut(L, it, solid) };
+      return it;
+    }).catch(() => null);
+  }
+  // (the others are put together again without it)
+  takeOut(L, c, solid) {
+    L.standing.splice(L.standing.indexOf(c), 1); this.standing.splice(this.standing.indexOf(c), 1); this.solids.splice(this.solids.indexOf(solid), 1);
+    for (const m of [...L.parked.children]) { m.removeFromParent(); m.geometry.dispose(); }
+    this.weld(L.standing.map((q) => q.g), L.parked);
   }
   // they never move: the parts of all of them that share a material made one shape (a car is some forty parts, and each was
   // drawn by itself, once more for its shadow)

@@ -85,6 +85,27 @@ function glowTexture(stops) {
   return t;
 }
 
+// The pool of light lies on the road, whatever the vehicle does: a flat sheet fixed to a bike leaned into the turns with it, and
+// went under the road on that side; and over a kerb or a crest any flat sheet does. So it is a cloth, each of its points
+// put on the ground there. ground(x, z) → height; ahead: how far before the vehicle's middle its own middle is
+const ACROSS = 4, ALONG = 9, LIFT = 0.07;
+const _up = new THREE.Vector3(0, 1, 0), _turn = new THREE.Quaternion();
+export function poolCloth(w, l) { const g = new THREE.PlaneGeometry(w, l, ACROSS, ALONG).rotateX(-Math.PI / 2); g.attributes.position.setUsage(THREE.DynamicDrawUsage); return g; }
+export function layPool(pool, car, ahead, ground) {
+  const P = pool.geometry.attributes.position, A = P.array, c = Math.cos(car.yaw), s = Math.sin(car.yaw), N = ACROSS + 1, here = ground(car.pos.x, car.pos.z);
+  for (let i = 0; i < N; i++) {
+    let was = here;
+    for (let j = ALONG; j >= 0; j--) { // (from the vehicle outward; a wall or a drop is not the road: there it goes on as it was)
+      const o = (j * N + i) * 3, x = A[o], z = A[o + 2] - ahead, h = ground(car.pos.x + x * c - z * s, car.pos.z + x * s + z * c);
+      if (Math.abs(h - was) < 0.8) was = h;
+      A[o + 1] = was + LIFT - car.pos.y;
+    }
+  }
+  P.needsUpdate = true;
+  pool.quaternion.copy(car.group.quaternion).invert().multiply(_turn.setFromAxisAngle(_up, -car.yaw));
+  pool.position.set(0, 0, -ahead).applyQuaternion(pool.quaternion);
+}
+
 export class DriveFx {
   constructor(scene) {
     this.scene = scene;
@@ -143,19 +164,18 @@ export class DriveFx {
       car.fx.kit = true;
       return car.fx;
     }
-    const L = car.len, W = car.wid, bike = car.spec.bike;
+    const L = car.len, W = car.wid, bike = car.spec.bike, small = car.spec.board ? 0.5 : 1; // (a board's lamps are a hand above the road)
     const add = (tex, size, x, y, z) => {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
       s.scale.setScalar(size); s.position.set(x, y, z); car.group.add(s); return s;
     };
     const xs = bike ? [0] : [-W * 0.36, W * 0.36];
     const fx = {
-      brake: xs.map((x) => add(this.redTex, bike ? 0.28 : 0.34, x, bike ? 0.85 : 0.8, L * 0.5)),
-      head: xs.map((x) => add(this.headTex, bike ? 0.5 : 0.55, x, bike ? 1.0 : 0.68, -L * 0.5)),
-      pool: new THREE.Mesh(new THREE.PlaneGeometry(bike ? 5 : 8, 18), new THREE.MeshBasicMaterial({ map: this.poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: true })),
+      brake: xs.map((x) => add(this.redTex, bike ? 0.28 * small : 0.34, x, bike ? 0.85 : 0.8, L * 0.5)),
+      head: xs.map((x) => add(this.headTex, bike ? 0.5 * small : 0.55, x, bike ? 1.0 : 0.68, -L * 0.5)),
+      pool: new THREE.Mesh(poolCloth(bike ? 5 : 8, 18), new THREE.MeshBasicMaterial({ map: this.poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })),
     };
-    fx.pool.rotation.x = -Math.PI / 2;
-    fx.pool.position.set(0, 0.06, -L * 0.5 - 7);
+    fx.pool.renderOrder = 2; fx.pool.frustumCulled = false; fx.pool.visible = false;
     car.group.add(fx.pool);
     return (car.fx = fx);
   }
@@ -225,6 +245,7 @@ export class DriveFx {
     for (const h of fx.head) h.material.opacity += (on * (kit ? 0.7 : 0.9) - h.material.opacity) * Math.min(1, dt * 6);
     fx.pool.material.opacity += (on * 0.32 - fx.pool.material.opacity) * Math.min(1, dt * 6);
     fx.pool.visible = fx.pool.material.opacity > 0.01;
+    if (fx.pool.visible) layPool(fx.pool, car, car.len * 0.5 + 7, ground);
 
     const fwx0 = Math.sin(car.yaw), fwz0 = -Math.cos(car.yaw);
     // scraping a wall: a shower of sparks from the contact point

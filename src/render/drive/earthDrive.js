@@ -1,12 +1,18 @@
 import * as THREE from 'three';
-import { vehicleModel, VEHICLE_SPECS } from './vehicleModels.js';
+import { ownModel, vehicleModel, VEHICLE_SPECS } from './vehicleModels.js';
 import { paintMat } from '../water/boats.js';
 import { insidePoly } from '../osm/streetParkour.js';
 import { emit } from '../../sim/state.js';
 import { haptic } from '../../telegram.js';
 import { setPose, clearPose } from '../chars/poses.js';
+import { ride, rides } from './ride.js';
 import { leftHandTraffic, roadId } from '../osm/streetLife.js';
+import { lean } from '../lean.js';
 import { DriveFx } from './driveFx.js';
+import { ranAtCar } from '../chars/tumble.js';
+import { tricks } from './skateTricks.js';
+import { railsNear } from '../osm/grindRails.js';
+import { StreetRides } from '../osm/streetRides.js';
 import { audio } from '../../audio/audio.js';
 import { Skid } from '../../audio/skid.js';
 import { steerHelp, cornerBrake, laneHelp, gripOf } from './driveHelp.js';
@@ -48,6 +54,8 @@ export const CARS = {
   motorbike: { vmax: 72, accel: 10.5, brake: 9.5, steer: 0.5, grip: 9, wheelbase: 1.45, bike: true, seat: 0.97, wid: 0.75, riderZ: 0.2 },
   moped: { vmax: 17, accel: 5, brake: 7.5, steer: 0.62, grip: 8, wheelbase: 1.22, bike: true, seat: 0.93, wid: 0.6, riderZ: 0.3 },
   bicycle: { vmax: 13, accel: 2.4, brake: 5.5, steer: 0.62, grip: 8, wheelbase: 1.05, bike: true, seat: 0.9, wid: 0.6, riderZ: 0.3, pedal: true },
+  // (it leans less than a bike, turns in its own length, and rolls on a long way)
+  skateboard: { vmax: 11.5, accel: 3.4, dash: [1.5, 2.2], brake: 4.5, steer: 0.6, grip: 9, wheelbase: 0.9, bike: true, seat: 0, wid: 0.45, pedal: true, lean: 0.4, board: true },
   // ON THE WATER (see Car.updateBoat): turn = yaw rate at full lock (rad/s), lat = how fast sideways drift dies,
   // draft = how deep the hull sits at rest (m), buoy = how stiffly it rides the swell, plane = how much it lifts
   // onto the plane at speed. ride: the driver shows (seat: saddle or deck height; stand: on the deck at the wheel)
@@ -57,6 +65,7 @@ export const CARS = {
 };
 export const BOATS = new Set(Object.keys(CARS).filter((k) => CARS[k].boat));
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _pre = new THREE.Vector3(); // (the board's speed before it met anything)
 const _wc = {}, _wb = {}; // (scratch: the water under and ahead of a vehicle)
 // the underglow's pool of light on the road: a soft rounded rectangle
 let _glowTex = null;
@@ -75,7 +84,8 @@ function glowTexture() {
 
 export class Car {
   static night = 0; // set by the view each frame: underglow burns brighter after dark
-  constructor(type) {
+  // model: which of the kind's real cars it is (vehicleModels.js); any, if not said
+  constructor(type, model = null) {
     this.type = type;
     this.spec = CARS[type] || CARS.sedan;
     this.group = new THREE.Group();
@@ -86,11 +96,11 @@ export class Car {
     this.health = 1; // 0: wrecked (smoking, no drive)
     this.aLong = 0; this.aLat = 0; this.vPrev = 0; this.landed = 0;
     this.len = VEHICLE_SPECS[type]?.len || 4.2; this.wid = this.spec.wid || 1.85;
-    vehicleModel(type).then((m) => {
-      this.group.add(m);
+    vehicleModel(type, model).then((m) => {
+      this.group.add(m); this.model = m.userData.real || null;
       this.hgt = m.userData.size?.y;
       // a boat's body colour is its own (the garage repaints it)
-      if (this.spec.boat) { const pm = (this.boatPaint = paintMat(VEHICLE_SPECS[type]?.color ?? 0xffffff)); m.traverse((o) => { if (o.material?.name === 'boat-paint') o.material = pm; }); }
+      if (this.spec.boat && !m.userData.rig) { const pm = (this.boatPaint = paintMat(VEHICLE_SPECS[type]?.color ?? 0xffffff)); m.traverse((o) => { if (o.material?.name === 'boat-paint') o.material = pm; }); }
       this.rig = m.userData.rig || null; // the Blender-kit vehicles: wheels, suspension, switchable lights
       if (this.paint != null && this.rig?.paint) { this.rig.paint.color.setHex(this.paint); this.rig.paintBase = this.rig.paint.color.clone(); } // a car taken from the traffic keeps its colour
       this.loaded = true;
@@ -129,6 +139,7 @@ export class Car {
   animate(dt) {
     const r = this.rig;
     if (!r) return;
+    if (r.animate) return r.animate(this, dt); // (one with moving parts of its own: the bicycle)
     const S = this.susp || (this.susp = { p: 0, pv: 0, r: 0, rv: 0, h: 0, hv: 0 });
     const bike = this.spec.bike;
     const tp = THREE.MathUtils.clamp(this.aLong * 0.006, -0.06, 0.045);
@@ -161,10 +172,11 @@ export class Car {
     const wc = env.water?.at(this.pos.x, this.pos.z, _wc);
     if (wc && (this.flood != null || this.pos.y < wc.y - 0.35)) return this.sink(dt, wc);
     const s = this.spec;
+    if (s.board) { if (tricks(this, dt, I, env)) { this.sync(); this.animate(dt); return; } I.handbrake = false; } // (Space is the ollie)
     const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = Math.sin(this.yaw);
     let v = this.vel.x * fx + this.vel.z * fz; // forward
     let side = this.vel.x * rx + this.vel.z * rz;
-    const vmax = s.vmax * (I.boost ? 1.25 : 1);
+    const [dashV, dashA] = s.dash || [1.25, 1.6], vmax = s.vmax * (I.boost ? dashV : 1); this.dash = !!I.boost; // (dash: how much further and harder Shift takes it)
     // ground under the wheels
     const hb = this.len * 0.36, hw = this.wid * 0.42;
     const H = (a, b) => env.ground(this.pos.x + fx * a + rx * b, this.pos.z + fz * a + rz * b);
@@ -190,7 +202,7 @@ export class Car {
       // how hard the tyres are sliding: sideways speed, wheelspin from a standing start, locked-wheel braking
       this.slip = Math.min(1, Math.max(Math.abs(side) / 6, t > 0.5 && v > 0 && v < 9 && s.accel > 9 ? 0.4 * (1 - v / 9) : 0, this.braking && Math.abs(v) > 12 ? 0.3 : 0));
       if (s.pedal) this.slip = 0;
-      if (t > 0) v += (v < -0.5 ? s.brake : s.accel * (1 - Math.max(0, v) / vmax) * (I.boost ? 1.6 : 1)) * t * dt;
+      if (t > 0) v += (v < -0.5 ? s.brake : s.accel * (1 - Math.max(0, v) / vmax) * (I.boost ? dashA : 1)) * t * dt;
       else if (t < 0) v += (v > 0.5 ? -s.brake : -s.accel * 0.6 * (v < -s.vmax * 0.25 ? 0 : 1)) * -t * dt;
       // rolling resistance + air drag
       v -= Math.sign(v) * Math.min(Math.abs(v), (0.5 + 0.0016 * v * v) * dt);
@@ -232,7 +244,7 @@ export class Car {
       // body tilt from the wheels
       this.pitch += (Math.atan(slope) - this.pitch) * Math.min(1, dt * 10);
       // positive roll lifts the right side; bikes lean into the turn instead (right turn → right side down)
-      const rollT = s.bike ? THREE.MathUtils.clamp(-Math.atan((v * yawRate) / G), -0.75, 0.75) : Math.atan(((hFR + hRR) - (hFL + hRL)) / 2 / (2 * hw));
+      const rollT = s.bike ? THREE.MathUtils.clamp(-Math.atan((v * yawRate) / G), -(s.lean || 0.75), s.lean || 0.75) : Math.atan(((hFR + hRR) - (hFL + hRL)) / 2 / (2 * hw));
       this.roll += (rollT - this.roll) * Math.min(1, dt * (s.bike ? 5 : 10));
       // how the car is being thrown about (for the suspension)
       this.aLong += ((v - this.vPrev) / Math.max(dt, 1e-3) - this.aLong) * Math.min(1, dt * 10);
@@ -389,6 +401,7 @@ export class Car {
     this.surf = surf; this.draftNow = draft;
     this.collide(env.cols);
     this.sync();
+    this.rig?.animate?.(this, dt);
   }
 
   // three circles along the body against building outlines
@@ -597,6 +610,7 @@ export class EarthDrive {
     this.gateGroup = new THREE.Group();
     view.scene.add(this.gateGroup);
     this.parked = []; // cars left where you got out
+    this.street = new StreetRides(view, (type, c) => { const car = new Car(type, c.model); if (c.paint != null) car.paint = c.paint; car.setDriver(null); return car; }, lean); // (and what stands parked in the street, for anyone to take)
     this.fx = new DriveFx(view.scene); // skid marks, tyre smoke, sparks, damage smoke, car lights
     this.timeScale = 1; // hit-stop on big crashes, slow motion on big jumps (the world runs at this rate too)
     this.hitStop = 0; this.slow = 1; this.airT = 0;
@@ -658,7 +672,7 @@ export class EarthDrive {
     const P = this.view.osm.plateau, lane = y == null ? null : P?.expressLane(x, y, z, yawHint);
     const zoned = y != null && !lane && P?.inside(x, z);
     const r = lane ? null : this.view.osm.nearestRoad(x, z, 300, 2.4, false, zoned ? (q) => q.cls === 'motorway' : null);
-    const car = new Car(type);
+    const car = new Car(type, ownModel(type));
     const cu = locker.wrap(this.view.app.state.earth?.custom?.[type]); // your garage's paint and underglow
     if (cu) car.applyCustom(cu);
     this.view.scene.add(car.group);
@@ -684,22 +698,12 @@ export class EarthDrive {
     // bikes carry your character on the saddle (loaded first if you arrived without walking)
     const mount = (ch) => {
       if (this.car !== car || !ch) return;
+      if (rides(car.type)) { ride(car, ch); this.rider = ch; return; }
       car.group.add(ch.root);
       ch.root.position.set(0, car.spec.stand ? car.spec.seat : car.spec.seat - ch.height * 0.5, car.spec.riderZ ?? 0.12);
       ch.root.rotation.set(0, Math.PI, 0); // the character faces +z, the bike -z
       ch.root.visible = true;
-      // on a bicycle the legs turn the cranks, at a cadence that follows the road speed (one turn per ~2 m)
-      let crank = 0;
-      setPose(ch, car.spec.pedal ? 'bicycle' : car.spec.pose || 'bike', car.spec.pedal ? (H, dt) => {
-        crank += (car.speed / 2.1) * Math.PI * 2 * dt;
-        for (const [side, ph] of [['left', 0], ['right', Math.PI]]) {
-          const a = Math.sin(crank + ph), b = Math.cos(crank + ph);
-          const up = H.getNormalizedBoneNode(`${side}UpperLeg`), lo = H.getNormalizedBoneNode(`${side}LowerLeg`), ft = H.getNormalizedBoneNode(`${side}Foot`);
-          if (up) up.rotation.x = 1.6 + 0.3 * a;
-          if (lo) lo.rotation.x = -1.45 - 0.4 * a + 0.15 * b;
-          if (ft) ft.rotation.x = 0.15 * b;
-        }
-      } : null);
+      setPose(ch, car.spec.pose);
       this.rider = ch;
     };
     if (car.spec.bike || car.spec.ride) { if (this.view.walk.ch) mount(this.view.walk.ch); else this.view.walk.loadChar().then(mount).catch(() => {}); }
@@ -714,6 +718,7 @@ export class EarthDrive {
     this.active = false;
     c.vel.set(0, 0, 0);
     c.braking = false; c.slip = 0;
+    if (c.grind || c.spec.board) { c.grind = null; c.air = false; c.trick = null; c.pos.y = Math.min(c.pos.y, this.view.standAtXZ(c.pos.x, c.pos.z, c.pos.y)); c.sync(); } // (off a rail: the board drops to the street)
     audio.engine.set({ on: false }); audio.tyres.set(0);
     this.fx.park(c);
     c.setDriver(null);
@@ -762,7 +767,7 @@ export class EarthDrive {
       const sh = w ? w.shore + 2 * Math.cos(a - yawHint) : -1;
       if (sh > far) { far = sh; yaw = a; }
     }
-    const car = new Car(type);
+    const car = new Car(type, ownModel(type));
     const cu = locker.wrap(this.view.app.state.earth?.custom?.[type]);
     if (cu) car.applyCustom(cu);
     this.view.scene.add(car.group);
@@ -790,7 +795,17 @@ export class EarthDrive {
     return best;
   }
 
+  // on whatever stands parked beside you in the street: out of the scenery, and a real one under you
+  takeStreet(p, yaw) {
+    const S = this.street, r = S.near(p); if (!r) return false;
+    const { car, at, yaw: as } = r.take();
+    this.view.scene.add(car.group);
+    car.place(at.x, at.z, as ?? S.facing(p, yaw), (a, b) => this.view.standAtXZ(a, b, at.y));
+    this.enter(car); return true;
+  }
+
   shift(dx, dz) {
+    this.street.shift(dx, dz);
     for (const c of [this.car, ...this.parked]) if (c) { c.pos.x -= dx; c.pos.z -= dz; c.sync(); }
     if (this.race) for (const g of this.race.gates) { g.x -= dx; g.z -= dz; g.mesh.position.x -= dx; g.mesh.position.z -= dz; }
     if (this.race) for (let i = 0; i < this.race.path.length; i += 2) { this.race.path[i] -= dx; this.race.path[i + 1] -= dz; }
@@ -924,6 +939,8 @@ export class EarthDrive {
     }
   }
 
+  // the cars round the board: the traffic, the patrol cars, yours, and those that stand in the street
+  *about(c) { for (const t of this.view.life?.cars || []) if (t.live) yield t; yield* this.view.police?.cops || []; for (const t of this.parked) if (!t.spec.boat && !t.spec.board) yield t; yield* this.street.whole(c.pos); }
   // whoever could be drawing a light trail: you, the patrol cars, the traffic
   *fast(c) { if (!c.spec.boat) yield c; yield* this.view.police?.cops || []; for (const t of this.view.life?.cars || []) if (t.live) yield t; }
 
@@ -947,7 +964,20 @@ export class EarthDrive {
     }
     // the surface at the level the car is on: up on a bridge deck it stays on the deck, under it on the street
     const ground = (x, z) => this.view.standAtXZ(x, z, c.pos.y);
-    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost, help: true }, { ground, cols: this.cols, road: this.road, water: this.view.osm.roadTunnels.inside ? null : this.view.water, low: (x, z, y) => this.view.tooLow(x, z, y) });
+    // (a skateboard: the guard rails round you, to grind on)
+    if (c.spec.board && (this.railT = (this.railT || 0) - dt) <= 0) { this.railT = 0.25; railsNear(this.view.osm, c.pos.x, c.pos.z, 14, (this.rails ||= [])); }
+    if (c.spec.board) _pre.copy(c.vel);
+    c.update(Math.min(dt, 0.05), { throttle: I.move.y, steer: I.move.x, jump: !!I.jump, handbrake: !!I.jump || I.lift < 0, boost: !!I.boost, help: true }, { ground, rails: c.spec.board ? this.rails : null, cols: this.cols, road: this.road, water: this.view.osm.roadTunnels.inside ? null : this.view.water, low: (x, z, y) => this.view.tooLow(x, z, y) });
+    if (c.popped || c.locked) { haptic(c.locked ? 'medium' : 'light'); audio.play('kerb', { vol: c.locked ? 1 : 0.7, gap: 0.05 }); c.popped = c.locked = 0; }
+    // a skateboard into a car, or a car into it: off you fly
+    if (c.spec.board && !c.grind && !this.thrown) {
+      const h = ranAtCar(c.pos, _pre, this.about(c));
+      if (h) {
+        this.thrown = true; const up = Math.min(3, 1 + Math.hypot(_pre.x, _pre.z) * 0.12), push = { x: _pre.x * 0.9 + h.vx * 0.6, z: _pre.z * 0.9 + h.vz * 0.6, up };
+        haptic('heavy'); audio.hit(Math.min(1, h.into / 14)); audio.play('runover'); this.fx.sparkBurst(c, h.into);
+        setTimeout(() => { this.thrown = false; if (this.car === c) this.view.wipeOut(push); }, 0);
+      }
+    }
     this.waterFx(dtReal, c);
     // a car that went into deep water: once it's filling, out you get, swimming
     if (c.flood != null && c.flood > 1.6 && !this.bailed) {

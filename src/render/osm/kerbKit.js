@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { KIT } from './palettes.js';
+import { railLines } from './grindRails.js';
 
 // THE KERB KIT ON THE MAP'S STREETS: the kerb stones, gutter strips, drain grates and guard-pipe rails along every
 // kerbed city street, the same pieces in the same colours as Shibuya's survey streets (scripts/plateau/streetDetail.mjs).
@@ -105,7 +106,7 @@ export function kitCell(kit, Y, cell, mat, drop = null) {
       const tx = (b[0] - a[0]) / L * 0.035, tz = (b[2] - a[2]) / L * 0.035;
       for (let q = fl & 4 ? 0 : 1; q <= n; q++) {
         const c = lerp(a, b, q / n);
-        box([c[0] - tx, c[1] - 0.05, c[2] - tz], [c[0] + tx, c[1] - 0.05, c[2] + tz], 0.07, 0.95, COL.rail, true);
+        box([c[0] - tx, c[1] - 0.05, c[2] - tz], [c[0] + tx, c[1] - 0.05, c[2] + tz], 0.07, 0.9, COL.rail, true);
       }
       for (const hh of [0.42, 0.8]) box([a[0], a[1] + hh, a[2]], [b[0], b[1] + hh, b[2]], 0.05, 0.05, COL.rail, false);
     }
@@ -132,6 +133,7 @@ export function kitCell(kit, Y, cell, mat, drop = null) {
   geo.setIndex(I);
   const m = new THREE.Mesh(geo, mat);
   m.name = 'kerb-kit';
+  m.userData.rails = railLines(P, I, (i) => K[i * 3 + 2] === 3); // (what a skateboard grinds on)
   m.frustumCulled = false; // (the curvature bend moves it off its bounding sphere, like the roads)
   m.castShadow = m.receiveShadow = true;
   m.renderOrder = 1;
