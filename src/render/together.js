@@ -1,3 +1,4 @@
+import { busy } from '../ui/busy.js';
 import * as THREE from 'three';
 import { setPose } from './chars/poses.js';
 import { bodyLine, Tap } from './chars/bodyNet.js';
@@ -26,7 +27,7 @@ export class Together {
   get crew() { const c = this.app.missions.crew; return c?.role && c.me ? c : null; }
   name(id) { return this.crew?.roster.find((r) => r.id === id)?.name || 'A friend'; }
   where(id) { return this.T.get(id)?.last || null; }
-  async open(join = null) { if (this.app.missions.active) return; const { Friends } = await import('../ui/friends.js'); (this.ui ||= new Friends(this.app)).open(join); }
+  async open(join = null) { if (this.app.missions.active) return; const { Friends } = await busy.during(import('../ui/friends.js'), 'Friends'); (this.ui ||= new Friends(this.app)).open(join); }
 
   // ---------------- from the others
   hear(id, w) { let q = this.T.get(id); if (!q) this.T.set(id, (q = new Track())); const was = q.last; q.push(w, this.t); if (was?.n !== w.n || was?.k !== w.k) this.ui?.dirty(); }

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-31
+
+### Added
+
+- A small ring turns in the bottom right corner during short waits: going in and out of an arcade, and the first time you open the character creator, the missions, your friends or switch to a teammate who is still on the way. Nothing shows when the wait is under a quarter of a second.
+
+### Changed
+
+- Arcades get ready from further off and a little at a time: the street stops for much less as you come near one, and the room is complete when the lights come on.
+- The game no longer lowers its resolution while a city is loading, so you land with a sharp picture.
+
 ## [0.73.1] - 2026-12-31
 
 ### Fixed
@@ -2065,7 +2076,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.0...HEAD
+[0.74.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.1...v0.74.0
 [0.73.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.71.0...v0.72.0

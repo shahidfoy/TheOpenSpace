@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Claw, IN, CHUTE, stock } from '../../sim/clawGame.js';
 import { Model, ball, box, cyl, detail, tube, toon } from './toon.js';
 import { plush } from './plush.js';
+import { WHITE } from './attract.js';
 
 const _m = new THREE.Matrix4(), _l = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _z = new THREE.Matrix4().makeScale(0, 0, 0), UP = new THREE.Vector3(0, 1, 0);
 const PARTS = ['rail', 'trolley', 'cable', 'hub'];
@@ -23,7 +24,7 @@ export class Cranes {
     this.parts = PARTS.map((k) => add(P[k], n, `arcade-claw-${k}`)); this.fingers = add(F, n * 3, 'arcade-claw-finger');
     // where the claw will come down: a light on the toys under it
     { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.arc(32, 32, 24, 0, 7); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 6, 0, 7); g.fill(); const o = { transparent: true, depthWrite: false, depthTest: false };
-      this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0xff2f5e, ...o })); this.mark.renderOrder = 6; this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xff2f5e, opacity: 0.6, ...o, depthTest: true })); this.beam.renderOrder = 5; this.mark.visible = this.beam.visible = false; this.mark.name = this.beam.name = 'arcade-aim'; this.group.add(this.mark, this.beam); }
+      this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0xff2f5e, ...o })); this.mark.renderOrder = 6; this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 6).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ map: WHITE, color: 0xff2f5e, opacity: 0.6, ...o, depthTest: true })); this.beam.renderOrder = 5; this.mark.visible = this.beam.visible = false; this.mark.name = this.beam.name = 'arcade-aim'; this.group.add(this.mark, this.beam); }
     // what bursts out when you win
     { const N = rich ? 90 : 40, g = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.028, 0.018), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), N), C = ['#ff4d6a', '#ffd23e', '#38d0ff', '#7be04a', '#c78bff', '#ffffff'], c = new THREE.Color(); for (let i = 0; i < N; i++) g.setColorAt(i, c.set(C[i % 6])); g.frustumCulled = false; g.name = 'arcade-confetti'; g.count = N; g.visible = false; this.bits = Array.from({ length: N }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), r: Math.random() * 9 })); this.confetti = g; this.group.add(g); }
     list.forEach((_, i) => this.draw(i));
