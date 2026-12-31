@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { setPose } from './chars/poses.js';
+import { Sitter } from './eden/seats.js';
 import { dropLoader } from '../ui/dropLoader.js';
 import { esc } from '../ui/mission/parts.js';
 import { SEND_S, Track } from '../sim/together.js';
@@ -39,16 +40,17 @@ export class Together {
     const app = this.app, S = app.shipView, E = app.earthView, mode = app.mode === 'map' ? app.flight : app.mode;
     if (app.missions.active) { this.dest = null; return { k: 'off', n: 'On a mission' }; }
     const body = (P, c, held) => { const q = c?.current; return { y: r2(P.pos.y), yaw: r2(P.yaw), g: !!P.grounded, a: [c?.currentName || 'idle', r2(q?.time || 0), r2(q?.timeScale || 1), HELD[held] || 0] }; };
+    const resting = (o) => (o.sat && !o.sat.up ? { sit: r2(o.sat.seat.h), yaw: r2(o.sat.place.ry) } : o.doll ? { down: 1 } : null); // (on a bench; knocked down)
     if (mode === 'ship') {
       const k = S.area === S.deck ? 'deck' : S.area === S.sim ? 'sim' : null, P = S.ctrl, n = k === 'deck' ? `Eden, ${(S.deck.zoneTitle?.(P?.pos || AT) || 'aboard').toLowerCase()}` : k === 'sim' ? 'The training sim' : 'The simulator';
       if (!k || !P || S.mechActive || S.onTrack) return { k: 'off', n };
-      return { k, n, x: r2(P.pos.x), z: r2(P.pos.z), ...body(P, S.char, k === 'sim' ? S.sword?.held : '') };
+      return { k, n, x: r2(P.pos.x), z: r2(P.pos.z), ...body(P, S.char, k === 'sim' ? S.sword?.held : ''), ...resting(S) };
     }
     if (mode === 'earth') {
       const at = app.hud.placeNow?.name || app.hud.cityOf(E.info)?.name, n = at ? spoken(at) : 'Somewhere on Earth', W = E.walk, C = E.drive, ll = (p) => { const g = E.toGlobe(p.x, p.z); return { la: +g.lat.toFixed(7), lo: +g.lon.toFixed(7) }; };
       if (E.arcade?.active) return { k: 'off', n: `${n}, in an arcade` };
       if (C.active && C.car) return { k: 'street', n, ...ll(C.car.pos), y: r2(C.car.pos.y), yaw: r2(C.car.yaw), g: !C.car.air, a: ['idle', 0, 1, 0], car: C.car.type, paint: C.car.custom?.paint ?? C.car.paint ?? null, p: r2(C.car.pitch), r: r2(C.car.roll) };
-      if (W.active && W.ctrl) return { k: 'street', n, ...ll(W.ctrl.pos), ...body(W.ctrl, W.ch, W.sword?.held) };
+      if (W.active && W.ctrl) return { k: 'street', n, ...ll(W.ctrl.pos), ...body(W.ctrl, W.ch, W.sword?.held), ...resting(W) };
       return { k: 'off', n: E.ride?.active ? `${n}, on a train` : at ? `Flying over ${n}` : 'Flying over the Earth' };
     }
     return { k: 'off', n: mode === 'surface' ? 'On another world' : app.state.aboard ? 'With the fleet' : 'Piloting a ship' };
@@ -76,10 +78,15 @@ export class Together {
     for (const r of C.roster) {
       if (r.id === C.me) continue; const w = this.T.get(r.id)?.at(this.t); if (!w || w.k !== S.kind) continue;
       let x = w.x, z = w.z, y = w.y; if (street) { const q = E.toScene(w.la, w.lo); x = q.x; z = q.z; if (Math.hypot(x - S.V.camera.position.x, z - S.V.camera.position.z) > 900) continue; if (w.g) { const f = E.standAtXZ(x, z, y); if (Number.isFinite(f) && Math.abs(f - y) < 3) y = f; } }
-      seen.add(r.id); const p = S.players.get(r.id) || {}; Object.assign(p, { id: r.id, char: r.char, cls: r.cls, x, y, z, yaw: w.yaw, anim: w.a, held: w.a[3], hid: !!w.car, seat: null }); S.players.set(r.id, p); if (w.car) this.drive(p, w, dt); else this.park(r.id);
+      seen.add(r.id); const p = S.players.get(r.id) || {}; Object.assign(p, { id: r.id, char: r.char, cls: r.cls, x, y, z, yaw: w.yaw, anim: w.a, held: w.a[3], hid: !!w.car, seat: null, down: !!w.down }); S.players.set(r.id, p); if (w.car) this.drive(p, w, dt); else this.park(r.id); if (w.sit) p.seat = (ch, first) => this.bench(p, w, ch, first, dt);
     }
     for (const id of S.players.keys()) if (!seen.has(id)) { S.players.delete(id); this.park(id); }
     S.mates?.update(dt); this.label(C, S);
+  }
+  // a friend on a bench
+  bench(p, w, ch, first, dt) {
+    const at = AT.set(p.x, p.y, p.z); if (first || p.sits?.ch !== ch) { ch.onPose = null; p.sits = new Sitter(ch, { y: p.y, h: w.sit }, { x: p.x, z: p.z, ry: w.yaw }, at, w.yaw); }
+    const s = p.sits; s.t += dt; s.k = Math.min(1, s.k + dt / 0.55); s.from.copy(at); s.seat.y = p.y; s.place.x = p.x; s.place.z = p.z; s.place.ry = w.yaw; s.put();
   }
   // a friend at the wheel
   drive(p, w, dt) {

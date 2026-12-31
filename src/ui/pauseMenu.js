@@ -142,7 +142,7 @@ export class PauseMenu {
     ];
     return [
       { id: 'eden', name: 'EDEN', sub: 'home, in orbit', body: tile('data-act="toEden"', 'eden', 'RETURN TO EDEN') + tile('data-act="missions"', 'gem', 'EXTRACTION MISSIONS') + tile('data-act="friends"', 'pilot', 'FRIENDS') + tile('data-act="toOrbit"', 'pilot', 'PILOT YOUR SHIP') + tile('data-open="base"', 'base', 'BASE') + tile('data-open="tech"', 'tech', 'TECH') + tile('data-open="fleet"', 'fleet', 'FLEET') + tile('data-open="market"', 'market', 'MARKET') + tile('data-open="goals"', 'goal', 'OBJECTIVES') },
-      { id: 'map', name: 'MAP', sub: 'where to next', key: '', go: 'data-mode="map"', body: tile('data-mode="map"', 'map', 'SOLAR SYSTEM') + tile('data-open="phone:gps"', 'gps', 'CITY GPS') },
+      { id: 'map', name: 'MAP', sub: D ? `the streets of ${D.name.toLowerCase()}` : 'the streets round you', key: '', go: 'data-open="citymap"', body: tile('data-open="citymap"', 'map', 'STREET MAP') + tile('data-open="phone:gps"', 'gps', 'CITY GPS') + tile('data-mode="map"', 'eden', 'SOLAR SYSTEM') },
       { id: 'phone', name: 'PHONE', sub: 'who is calling', go: 'data-open="phone"', body: tile('data-open="phone:jobs"', 'jobs', 'JOBS') + tile('data-open="phone:home"', 'home', 'HOME') + tile('data-open="phone:radio"', 'radio', 'RADIO') + tile('data-open="phone:gps"', 'gps', 'GPS') + (I.job ? tile('data-act="jobCancel"', 'x', 'CANCEL JOB') : '') },
       { id: 'garage', name: 'GARAGE', sub: 'bring me a ride', go: 'data-open="phone:garage"', body: (cars.length ? `<div class="mn-vehs">${cars.map(veh).join('')}${I.onFoot ? veh('glider') + veh('plane') : ''}</div>` : '') + tile('data-open="phone:garage"', 'car', 'BUY · PAINT') + (I.driving ? (I.race ? tile('data-act="endRace"', 'flag', 'END RACE') : tile('data-act="startRace"', 'flag', 'STREET RACE')) : '') + (I.driving && I.repairCost > 0 ? tile('data-act="repairCar"', 'fix', `REPAIR ${I.repairCost}`) : '') },
       { id: 'squad', name: 'SQUAD', sub: I.onFoot ? (fight ? 'swap in the fight with 1 2 3' : 'who goes on') : 'on foot only', body: `<div class="pm-mates">${mates || '<p>On foot you have company.</p>'}</div>` },
@@ -256,7 +256,7 @@ export class PauseMenu {
 
   sub(panel) {
     this.panel = panel; this.el.classList.toggle('side', !!panel);
-    if (panel) { const [n, a] = panel.split(':'); this.pose(n === 'phone' && a === 'garage' ? 'garage' : n === 'phone' && a === 'gps' ? 'map' : PANEL_POSE[n] || 'settings'); return; }
+    if (panel) { const [n, a] = panel.split(':'); this.pose(n === 'phone' && a === 'garage' ? 'garage' : panel === 'citymap' || (n === 'phone' && a === 'gps') ? 'map' : PANEL_POSE[n] || 'settings'); return; }
     this.fill(); this.pose(this.sel);
     if (!this.touch) this.button(this.sel)?.focus({ preventScroll: true });
   }
@@ -505,6 +505,7 @@ export class PauseMenu {
     if (start) { this.setPad(true); hud.panel ? hud.close() : hud.open('menu'); return; }
     if (!hud.panel) return;
     if (go || a || back) this.setPad(true);
+    if (hud.panel === 'citymap') { hud.cityMap.pad(g, Math.min(0.1, (now - (P.now || now)) / 1000), a, back, go); P.now = now; return; } P.now = 0;
     const sheet = hud.$('sheet-body');
     if (this.panel || !this.active) { const s = g.axes[3] || 0; if (Math.abs(s) > 0.2) sheet.scrollTop += s * 14; }
     if (back) { hud.panel === 'menu' ? hud.close() : this.active ? hud.open('menu') : hud.close(); return; }

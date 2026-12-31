@@ -139,11 +139,12 @@ export function canopyOver({ steel, roof, light, seat }, P, N, y, lo, hi, hole) 
     steel.box(x, h, z, 0.2, HIGH, 0.26, a); steel.box(x, h, z, 0.38, 0.05, 0.44, a);
     for (const f of [-1, 1]) beam(steel, at(s, f * 0.1, HIGH - 0.75), at(s, f * hw * 0.55, roofAt(hw * 0.55) - 0.06), 0.1, 0.12);
   }
+  const seats = [];
   mids.forEach((s, i) => {
     if (i % 2 || stair(s, 2)) return;
     for (const f of hw > 2.2 ? [-1, 1] : [1]) { const a = turn(s), [x, h, z] = at(s, f * 0.32, 0.42); // two seats back to back
-      seat.box(x, h, z, 1.9, 0.06, 0.42, a); const [u, v, w] = at(s, f * 0.1, 0.5); seat.box(u, v, w, 1.9, 0.36, 0.05, a);
+      seats.push([x, h - 0.42, z, f > 0 ? a : a + Math.PI, 0.48, 0.7]); seat.box(x, h, z, 1.9, 0.06, 0.42, a); const [u, v, w] = at(s, f * 0.1, 0.5); seat.box(u, v, w, 1.9, 0.36, 0.05, a);
       for (const d of [-0.75, 0.75]) { const [p, q, r] = at(s + d, f * 0.32, 0); steel.box(p, q, r, 0.06, 0.42, 0.36, a); } }
   });
-  return { at, turn, mids: mids.filter((s) => !stair(s, 2)), len };
+  return { at, turn, seats, mids: mids.filter((s) => !stair(s, 2)), len };
 }

@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-31
+
+### Added
+
+- MAP on Earth opens a map of the streets around you, drawn like the small one in the corner: drag it, zoom, pick a place and have the way there shown. The solar system is one button away.
+- You can sit down on every bench, stool and café chair in the streets, on station platforms and down in the metro, as well as in Eden and in the arcades. A chair somebody is sitting on is taken.
+- A car or a train that runs into you knocks you off your feet: you go limp, tumble, and get up again. It costs some health and never the last of it.
+- Friends you explore with see you sit, and see you knocked over.
+
+### Changed
+
+- Trains are solid: you walk along them, not through them, and can ride on their roofs. People are solid too: walk into them and you both give way, sprint into them and they start back.
+
 ## [0.65.0] - 2026-12-31
 
 ### Added
@@ -1910,7 +1923,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.65.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.66.0...HEAD
+[0.66.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.1...v0.65.0
 [0.64.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.63.0...v0.64.0

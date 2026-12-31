@@ -834,7 +834,7 @@ export class OsmLayer {
     const parts = [];
     for (const m of t.mesh.children) {
       if (m.userData.cellOf) continue; // (one square of a mesh already taken whole: meshCells.js)
-      if (m.material === this.wallMat && t.data.b) { const b = t.data.b, R = b.roof; parts.push(R ? [R.pos, R.idx, R.bid] : [m.geometry.attributes.position.array, b.idx.subarray(b.wallCount), b.bid]); } // roofs only (they follow the walls)
+      if (m.material === this.wallMat && t.data.b) { const b = t.data.b, R = b.roof; if (!R && !m.geometry.attributes.position.array) continue; /* (walls alone, already handed to the card) */ parts.push(R ? [R.pos, R.idx, R.bid] : [m.geometry.attributes.position.array, b.idx.subarray(b.wallCount), b.bid]); } // roofs only (they follow the walls)
       else if (m.material?.[0] === this.roadMat && t.roadY) parts.push(t.open || [t.roadY, t.data.rd.idx, null, t.data.rd.kind]); // (by its own material: a railway's blocks have several too, and each brought the tile's whole road network in once more, 59 times over in one)
     }
     let cap = 0;

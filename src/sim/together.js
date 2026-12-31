@@ -4,6 +4,7 @@
 //   { k: where, n: its name, x, y, z, yaw, a: [clip, time, speed, held], g: on the ground }   aboard Eden, or in the sim
 //   the same with la, lo in place of x, z                                                      in a street on Earth
 //   and with car, paint, p, r                                                                  at the wheel there
+//   with sit: how high the seat is they are on; or down: knocked over
 //   { k: 'off', n }                                                                            anywhere else: only its name
 export const SEND_S = 0.1, LATE_S = 0.16;
 export const KINDS = ['deck', 'sim', 'street'];
@@ -15,6 +16,7 @@ export function clean(w) {
   if (!w || typeof w !== 'object') return null;
   const k = KINDS.includes(w.k) ? w.k : 'off', n = plain(w.n) || 'Somewhere'; if (k === 'off') return { k, n };
   const a = Array.isArray(w.a) ? w.a : [], o = { k, n, y: num(w.y, -12000, 12000), yaw: num(w.yaw, -1e4, 1e4), g: !!w.g, a: [/^[\w-]{1,32}$/.test(a[0]) ? a[0] : 'idle', num(a[1], 0, 600), num(a[2], 0, 4) || 1, num(a[3], 0, 2) | 0] };
+  if (w.sit) o.sit = num(w.sit, 0.2, 1.2) || 0.45; else if (w.down) o.down = true;
   if (k === 'street') { if (!Number.isFinite(+w.la) || !Number.isFinite(+w.lo)) return { k: 'off', n }; o.la = num(w.la, -90, 90); o.lo = num(w.lo, -180, 180); if (typeof w.car === 'string' && /^[\w-]{1,24}$/.test(w.car)) { o.car = w.car; o.paint = Number.isInteger(w.paint) ? w.paint & 0xffffff : null; o.p = num(w.p, -2, 2); o.r = num(w.r, -2, 2); } }
   else { o.x = num(w.x, -2000, 2000); o.z = num(w.z, -2000, 2000); }
   return o;

@@ -5,6 +5,7 @@ import { poolMeshes } from './meshCells.js';
 import { propMaterial, glowMaterial } from './osmShaders.js';
 import { loadKitFile } from './streetKit.js';
 import { groundGlow } from '../post/ink.js';
+import { SIT } from './streetSeats.js';
 import { KIND, PLACES, LINES, LINE_H, SHOP_BOX, GIVES, FALLEN_FRAGMENT, FRAGMENT_AT } from '../../data/heroStretch.js';
 import { STREET_PLACES, LANE_LINES, STREET_SHOPS } from '../../data/stretchStreets.js';
 
@@ -52,6 +53,7 @@ export class HeroStretch {
       all.push({ t: L[Math.floor(Math.abs(x * 3.1 + s * 1.7)) % L.length], x, z: s, a: S[i + 3], y: S[i + 4], lane: !hero });
     }
     if (z.meta.shops) z.meta.shops = keep;
+    this.sit = all.filter((P) => SIT.shibuya[P.t]); // (where one may sit down: streetSeats.js)
     // what each stands on is known before its shape is in: people, the crossing's crowd and you go round it from the
     // start (plateau.js collidersNear)
     for (const P of all) {

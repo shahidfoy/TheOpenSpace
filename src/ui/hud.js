@@ -15,6 +15,7 @@ import { KitHud } from './kitHud.js';
 import { CRAFTS } from '../render/models.js';
 import { LIVERIES, FINISHES, ZONES, loadLivery, saveLivery } from '../render/mech/livery.js';
 import { Minimap } from './minimap.js';
+import { CityMap } from './cityMap.js';
 import { PerfOverlay } from './perf.js';
 import { audio } from '../audio/audio.js';
 import { radio, STATIONS } from '../audio/radio.js';
@@ -203,6 +204,7 @@ export class Hud {
     this.perf = new URLSearchParams(location.search).has('perf') ? new PerfOverlay(root, app) : null;
     this.keyboard = matchMedia('(hover: hover) and (pointer: fine)').matches;
     this.pause = new PauseMenu(this, { names: VEH_NAME, esc, fmt });
+    this.cityMap = new CityMap(this, { esc });
 
     root.addEventListener('click', (e) => {
       const t = e.target.closest('[data-open],[data-mode],[data-close],[data-act],[data-mate],[data-cls]');
@@ -313,6 +315,8 @@ export class Hud {
       case 'buyHome': this.app.earthView.career.buyHome(); this.renderSheet(); return;
       case 'photo': this.close(); if (this.app.mode === 'earth') photo.open(this.app); return;
       case 'exitCar': this.app.earthView.exitCar(); return;
+      case 'sitDown': this.app.earthView.walk.sitDown(); return;
+      case 'standUp': this.app.earthView.walk.standUp(); return;
       case 'board': this.app.earthView.boardTrain(); return;
       case 'alight': this.app.earthView.alightTrain(); return;
       case 'arcadeIn': this.app.earthView.arcade.enter(); return;
@@ -410,6 +414,13 @@ export class Hud {
       sv.camYaw = sv.pilot.yaw + 0.45; sv.camDist = 12; sv.camPitch = 0.1;
     }
     this.panel = panel;
+    this.cityMap.close();
+    if (panel === 'citymap') { // (all of the streets round you, over the whole screen: cityMap.js)
+      this.$('sheet').classList.remove('open'); this.root.classList.add('sheet-open');
+      backButton(true, () => this.open('menu'));
+      this.pause.sub(panel); this.cityMap.open(); this.syncNav();
+      return;
+    }
     if (panel === 'menu') { // (drawn over the whole screen: pauseMenu.js)
       this.done('menu');
       this.$('sheet').classList.remove('open'); this.root.classList.add('sheet-open');
@@ -430,7 +441,7 @@ export class Hud {
   }
   close() {
     if (this.$('sheet').contains(document.activeElement)) document.activeElement.blur(); // (or Space presses it again)
-    this.panel = null;
+    this.panel = null; this.cityMap.close();
     this.$('sheet').classList.remove('open');
     this.root.classList.remove('sheet-open');
     this.pause.close();
@@ -892,13 +903,13 @@ export class Hud {
     // ---- the one prompt: what you can do right here. (Getting out of a car waits until you've slowed; it is always in
     // the menu too, as TAKE OFF and the way back to Eden are)
     const land = this.$('land'), bike = ['motorbike', 'bicycle', 'moped', 'jetski', 'policebike'].includes(info.vehicle);
-    const P = AR ? (AR.claw?.on ? (AR.claw.phase === 'aim' ? ['arcadeUse', 'pad', 'DROP', 'E'] : AR.claw.phase === 'rest' && !AR.claw.busy ? ['arcadeUse', 'pad', 'PLAY AGAIN', 'E'] : null) : AR.moving ? null : AR.game ? ['arcadeUse', 'pad', 'PLAY', 'E'] : AR.door ? ['arcadeUse', 'exit', 'LEAVE', 'E'] : null) : RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
+    const P = AR ? (AR.claw?.on ? (AR.claw.phase === 'aim' ? ['arcadeUse', 'pad', 'DROP', 'E'] : AR.claw.phase === 'rest' && !AR.claw.busy ? ['arcadeUse', 'pad', 'PLAY AGAIN', 'E'] : null) : AR.sat ? ['arcadeUse', 'seat', 'STAND UP', 'E'] : AR.moving ? null : AR.game ? ['arcadeUse', 'pad', 'PLAY', 'E'] : AR.door ? ['arcadeUse', 'exit', 'LEAVE', 'E'] : AR.stool ? ['arcadeUse', 'seat', 'SIT DOWN', 'E'] : null) : RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
       : info.air ? ['eject', 'exit', 'EJECT']
         : info.driving ? (this.slow() ? ['exitCar', 'exit', bike ? 'GET OFF' : info.boat ? 'LEAVE BOAT' : 'GET OUT', 'E'] : null)
-          : info.nearArcade ? ['arcadeIn', 'pad', `ENTER ${esc(info.nearArcade.name.toUpperCase())}`, 'E']
+          : info.seated ? ['standUp', 'seat', 'STAND UP', 'E'] : info.nearArcade ? ['arcadeIn', 'pad', `ENTER ${esc(info.nearArcade.name.toUpperCase())}`, 'E']
           : info.nearTrain ? ['board', 'train', 'BOARD', 'E']
             : info.nearCar ? ['enterCar', info.nearBoat ? 'boat' : 'car', info.nearBoat ? 'BOARD' : 'DRIVE', 'E']
-              : info.nearTraffic ? ['takeCar', 'fist', 'TAKE CAR', 'E'] : null;
+              : info.nearTraffic ? ['takeCar', 'fist', 'TAKE CAR', 'E'] : info.nearSeat ? ['sitDown', 'seat', 'SIT DOWN', 'E'] : null;
     const fix = info.driving && info.repairCost > 0 && info.speed < 1.5;
     land.style.display = P ? '' : 'none'; land.disabled = false;
     if (P) { land.dataset.act = P[0]; setHtml(land, `${touch || !P[3] ? icon(P[1]) : `<kbd>${P[3]}</kbd>`}<b>${P[2]}</b>`); }
@@ -937,6 +948,7 @@ export class Hud {
     const own = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (this.app.earthView.loading || this.app.earthView.arcade.going) return;
     if (this.pause.active && this.panel === 'menu') { this.pause.key(e); return; }
+    if (this.panel === 'citymap') { this.cityMap.key(e); return; }
     if (!this.panel) { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey) { own(); this.open('menu'); } return; }
     if (e.code === 'Escape' || (e.code === 'KeyM' && !e.repeat)) { own(); if (e.code === 'Escape' && this.panel !== 'menu') this.open('menu'); else this.close(); return; }
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter', 'Space'].includes(e.code)) return;
@@ -1180,6 +1192,7 @@ export class Hud {
     this.dirty = false;
     if (!this.panel) return;
     if (this.panel === 'menu') { this.pause.stale = true; return; }
+    if (this.panel === 'citymap') return;
     const [name, arg, sub] = this.panel.split(':');
     const body = this.$('sheet-body');
     const keep = body.scrollTop;

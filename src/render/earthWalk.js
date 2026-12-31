@@ -12,6 +12,13 @@ import { Arrivals, Composer } from './vistas.js';
 import { SwordFx } from './mech/swordFx.js';
 import { worldOfHeight } from './chars/bullets.js';
 import { carBodies, carHit } from './osm/carBodies.js';
+import { trainCars, trainBoxes, trainHit } from './osm/trainBodies.js';
+import { bumpPeople } from './osm/bumps.js';
+import { StreetSeats } from './osm/streetSeats.js';
+import { Sitter, placeOn } from './eden/seats.js';
+import { PlayerDoll } from './chars/playerDoll.js';
+import { nearestEdge } from './osm/ledge.js';
+import { audio } from '../audio/audio.js';
 import { lightUp } from './chars/charLight.js';
 import { haptic } from '../telegram.js';
 import { sink } from './osm/under/sunk.js';
@@ -45,6 +52,7 @@ export const OFF_CENTRE = true;
 // height it aims, per metre of distance)
 const WIDE = { side: 0.205, far: 1.22, high: 0.7, down: 0.1, up: 0.1 };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const KNOCK = 4.2; // m/s: a car slower than this only shoves you aside
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3();
 
 export class EarthWalk {
@@ -53,6 +61,7 @@ export class EarthWalk {
     this.active = false;
     this.ch = null; this.ctrl = null;
     this.cols = []; this.railCols = []; this.colT = 0;
+    this.seats = new StreetSeats(view); this.sat = null; this.doll = null; this.lowK = 0; // sitting on a bench; knocked down
     this.farCols = [];                    // (the walls as far as a rifle shoots)
     this.camYaw = 0; this.camPitch = 0.1; this.camDist = 3.0;
     this.loading = null;
@@ -141,6 +150,7 @@ export class EarthWalk {
     if (!P || !m || i === this.cur || m.down || (!forced && (this.swapCd > 0 || !this.active))) return false;
     if (!m.ch) { this.loadMember(m); this.view.fight?.fx('squadwait', { name: m.def.name }); return false; }
     if (P.state === 'mantle' || P.state === 'climb') return false;
+    if (this.held) { if (!forced) return false; this.letGo(); } // (sitting, or down on the ground)
     P.action = null; // (a swap cuts into whatever move was on: the one coming in moves at once)
     const old = this.member;
     if (fight) old.hp = fight.hp;
@@ -174,7 +184,7 @@ export class EarthWalk {
   }
 
   stop() {
-    this.active = false;
+    this.active = false; this.letGo();
     if (this.view.fight) this.view.fight.breathK = 1;
     this.sword?.arts?.stop();
     this.lower();
@@ -191,10 +201,48 @@ export class EarthWalk {
     if (!this.ctrl) return;
     this.ctrl.pos.x -= dx; this.ctrl.pos.z -= dz;
     this.safe.pos.x -= dx; this.safe.pos.z -= dz;
+    this.doll?.shift(dx, dz); this.seats.list = []; if (this.sat) for (const p of [this.sat.from, this.sat.place, this.sat.seat]) { p.x -= dx; p.z -= dz; }
     this.colT = 0;
   }
 
   get pos() { return this.ctrl.pos; }
+
+  // ---------------- not on your feet: on a bench, or knocked down
+  get held() { return !!(this.sat || this.doll); }
+  letGo() { if (this.doll) { this.doll.end(); this.doll = null; } if (this.sat) this.standUp(true); this.lowK = 0; }
+  // the seat you could take from where you stand (osm/streetSeats.js)
+  get seatNear() { const P = this.ctrl; return this.active && !this.loading && P?.grounded && P.state === 'ground' && !P.action && !this.held && !this.view.fight?.engaged(P.pos, 14) ? this.seats.near(P.pos) : null; }
+  sitDown() {
+    const s = this.seatNear, P = this.ctrl; if (!s || !this.ch) return false;
+    this.sword?.update(0, null, P, [], false); this.lower(); P.vel.set(0, 0, 0);
+    this.sat = new Sitter(this.ch, s, placeOn(s, P.pos), P.pos, P.yaw, this.sword); P.pos.set(this.sat.place.x, s.y, this.sat.place.z); haptic('light'); return true;
+  }
+  standUp(now = false) {
+    const s = this.sat; if (!s) return; if (!now) { s.stand(); return; }
+    this.sat = null; s.sword?.sitWith(0, !!s.seat.soft); s.ch.onPose = s.was || null; const P = this.ctrl; P?.spawn(s.from, s.ch.root.rotation.y); if (P) { P.state = 'ground'; P.grounded = true; P.jumpHeld = true; }
+  }
+  seated(dt, I, fight) {
+    const s = this.sat, P = this.ctrl; if (I.dodge || I.jump || I.attack || I.heavy || Math.hypot(I.move.x, I.move.y) > 0.35 || (fight && fight.hurtT < 0.1)) s.stand();
+    if (s.update(dt)) this.standUp(true); else P.yaw = s.ch.root.rotation.y;
+  }
+  // run down by a car, or a car of a train: you go limp, lie where you come to rest, and get up again
+  knockDown(c, down = false) {
+    if (this.doll) return true; if (this.sat) this.standUp(true); const P = this.ctrl, F = this.view.fight, v = Math.hypot(c.vel?.x || 0, c.vel?.z || 0) || Math.abs(c.speed || 0);
+    P.action = null; this.sword?.arts?.stop(); this.sword?.update(0, null, P, [], false); this.lower();
+    const D = PlayerDoll.start(this.view, this.ch, P, c, down ? this.railCols : null); if (!D) return false;
+    this.doll = D; P.vel.set(0, 0, 0); P.mantle = null; P.wall = null; this.ch.overlay = null;
+    audio.play('runover', { vol: c.rail ? 1.2 : 1 }); haptic('heavy'); this.punch = 1; this.view.life?.panic(P.pos.x, P.pos.z, 13, null, P.pos.y);
+    // (it hurts, and it never kills: that is left to a fight)
+    if (F) { F.hurt(Math.max(0, Math.min(c.rail ? 40 : Math.min(30, v * 2), F.hp - 5))); F.graceT = 3; F.lock = null; }
+    return true;
+  }
+  fallen(dt, I) {
+    const D = this.doll, P = this.ctrl, up = !D.update(dt, !!(I.jump || I.dodge || I.attack || Math.hypot(I.move.x, I.move.y) > 0.35));
+    P.pos.copy(D.s.pos); P.yaw = Math.PI - D.s.yaw; P.vel.set(0, 0, 0); if (!up) { P.state = 'ground'; P.grounded = true; return; }
+    // (thrown where a tunnel has no floor to walk on: back to where you last stood)
+    const p = D.s.pos, V = this.view; if (p.y < V.groundAtXZ(p.x, p.z) - 1.8 && V.osm?.rail?.under(p.x, p.z, () => true) && V.osm.rail.floorAt(p.x, p.z, p.y + 0.3) == null) p.copy(this.safe.pos);
+    this.doll = null; P.spawn(D.s.pos, P.yaw); P.jumpHeld = true; if (!D.body.gone) { P.state = 'ground'; P.grounded = true; }
+  }
 
   // the foe the combat camera frames: the nearest one in the fight, within 12 m
   framed(P, fight) {
@@ -237,14 +285,14 @@ export class EarthWalk {
   update(dt, I, camera, fight = null) {
     this.swapCd = Math.max(0, (this.swapCd || 0) - dt);
     if (I.squad) this.swapTo(I.squad - 1, fight);
-    const P = this.ctrl, S = this.sword;
+    const P = this.ctrl, S = this.sword, held = this.held;
     // the wind of the day in your hair and clothes, in gusts. Below the street there is none
     const below = this.view.osm?.roadTunnels?.inside || P.pos.y < this.view.cameraRoom(P.pos.x, P.pos.z, P.pos.y).lo - 1.8;
     this.airK = (this.airK ?? 1) + ((below ? 0 : 1) - (this.airK ?? 1)) * Math.min(1, dt * 2);
     breezeAt((this.air ||= new THREE.Vector3()), this.view.osm?.U?.uTime.value ?? performance.now() / 1000, this.view.wx, this.airK, P.pos); // (on the trees' clock: the gust that leans them over is the one you feel)
     if (this.ch?.spring) this.ch.spring.breeze = this.air;
     // a rifle out: the crosshair and the mouse to move it, the view over the shoulder or through the scope
-    const kit = S?.kit.scope ? S.kit : null, rifle = !!kit?.gun && P.state !== 'swim';
+    const kit = S?.kit.scope ? S.kit : null, rifle = !!kit?.gun && P.state !== 'swim' && !held;
     let ads = 0, sens = 1;
     if (kit) {
       const G = (this.gunView ||= new GunView()), aim = G.aiming(I, rifle ? kit : null);
@@ -263,7 +311,7 @@ export class EarthWalk {
     // the sword first: its hit-stop slows the body for a beat (C cycles the camera here, so K alone awakens)
     let pdt = Math.min(dt, 0.05);
     const swimming = P.state === 'swim';
-    if (S && swimming) S.update(0, null, P, [], false); // (the blade stays sheathed in the water)
+    if (S && (swimming || held)) S.update(0, null, P, [], false); // (the blade stays sheathed in the water)
     else if (S) {
       S.camYaw = this.camYaw;
       if (!rifle && fight?.counterT > 0 && (I.attack || I.attackHold) && S.act?.kind !== 'dash') fight.lunge(P);
@@ -294,14 +342,24 @@ export class EarthWalk {
     // through it, and you climbed them back up to the street)
     const sub = this.view.osm?.rail, down = !!sub?.under(P.pos.x, P.pos.z, (U, x, z) => (P.pos.y < g - 1.2 && U.floor(x, z, P.pos.y + 0.3) != null) || (P.pos.y < g - 0.1 && U.inWell(x, z)));
     const cars0 = down ? [] : carBodies(this.view, P.pos.x, P.pos.z, 8, (this.carBoxes ||= []));
-    P.update(pdt, I, {
-      boxes: down ? this.railCols : cars0.length ? [...cars0, ...this.cols] : this.cols, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
+    // (and the trains, wherever you are: beside a platform, on a level crossing, on the rails)
+    const run = trainCars(this.view, P.pos.x, P.pos.z, 4), rolling = trainBoxes(run, (this.trainBox ||= [])), over = !this.doll && trainHit(run, P.pos);
+    if (over) this.knockDown(over, down);
+    const boxes = down ? (rolling.length ? [...rolling, ...this.railCols] : this.railCols) : cars0.length || rolling.length ? [...rolling, ...cars0, ...this.cols] : this.cols;
+    if (this.doll) this.fallen(pdt, I); else if (this.sat) this.seated(pdt, I, fight); else P.update(pdt, I, {
+      boxes, camYaw: this.camYaw, killY: g - 60, spawn: this.safe,
       water: this.view.osm.roadTunnels.inside ? null : this.view.water,
     });
-    if ((this.hitT = (this.hitT || 0) - dt) <= 0 && carHit(cars0, P)) { this.hitT = 1.2; haptic('heavy'); }
+    if (!this.held) {
+      // (standing on a train's roof you go where it goes)
+      if (P.grounded) for (const b of rolling) if (Math.abs(P.pos.y - b.top) < 0.12 && insidePoly(b.poly, P.pos.x, P.pos.z)) { P.pos.addScaledVector(b.car.vel, pdt); break; }
+      if (bumpPeople(this.view.life, P, (x, z) => !boxes.some((b) => P.pos.y + P.H > b.min.y && P.pos.y < b.max.y - 0.45 && x > b.min.x - P.R && x < b.max.x + P.R && z > b.min.z - P.R && z < b.max.z + P.R && (insidePoly(b.poly, x, z) || nearestEdge(b.poly, x, z).d < P.R * 0.9))) && (this.bumpT = (this.bumpT || 0)) < performance.now()) { this.bumpT = performance.now() + 500; audio.play('land', { vol: 0.5, gap: 0.2 }); haptic('light'); }
+      const hit = (this.hitT = (this.hitT || 0) - dt) <= 0 && carHit(cars0, P);
+      if (hit) { this.hitT = 1.2; haptic('heavy'); if (Math.abs(hit.vel ? Math.hypot(hit.vel.x, hit.vel.z) : hit.speed || 0) > KNOCK) this.knockDown(hit); }
+    }
     // below the street, the passages' walls hold you: no floor of the railway under you there, along the wall you go, or back
     const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8;
-    if (under && rail && rail.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.3) == null) {
+    if (under && rail && !this.held && rail.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.3) == null) {
       const at = (x, z) => rail.floorAt(x, z, P.pos.y + 0.3) != null, x = P.pos.x, z = P.pos.z;
       const q = slideAlong(was, x, z, at), v = q ? Math.max(0, P.vel.x * q.ux + P.vel.z * q.uz) : 0;
       P.pos.x = q ? q.x : was.x; P.pos.z = q ? q.z : was.z; P.vel.x = q ? q.ux * v : 0; P.vel.z = q ? q.uz * v : 0;
@@ -310,10 +368,12 @@ export class EarthWalk {
     sink(this.ch?.root, !!rail?.sunk(P.pos.x, P.pos.y, P.pos.z));
     this.waterFx(dt, P);
     // remember a safe spot to come back to after a bad fall
-    if (P.grounded && P.state === 'ground') { this.safeT = (this.safeT || 0) + dt; if (this.safeT > 1) { this.safe.pos.copy(P.pos); this.safe.yaw = P.yaw; this.safeT = 0; } }
+    if (P.grounded && P.state === 'ground' && !this.held) { this.safeT = (this.safeT || 0) + dt; if (this.safeT > 1) { this.safe.pos.copy(P.pos); this.safe.yaw = P.yaw; this.safeT = 0; } }
 
     // camera: orbit behind, pulled in front of buildings, kept above the ground
-    const head = _v.copy(P.pos); head.y += P.H * 0.88;
+    // (lower while you sit, or lie in the road)
+    this.lowK += ((this.doll ? this.doll.low * 0.55 : this.sat ? 0.24 * this.sat.k : 0) - this.lowK) * (1 - Math.exp(-dt * 5)); const tall = P.H * (1 - this.lowK);
+    const head = _v.copy(P.pos); head.y += tall * 0.88;
     // (fine steps, and a clear margin round the camera itself so the near plane never slices into a wall it slides along)
     // (a building opened over a road, b.open: below the opening it is not there)
     const cars = this.view.osm?.rail?.trains?.carsNear(head.x, head.z) || [];
@@ -327,7 +387,7 @@ export class EarthWalk {
     this.wideK = this.snap ? (plain ? 0 : 1) : THREE.MathUtils.clamp(this.wideK + (plain ? -dt : dt) * 1.7, 0, 1);
     const wk = this.wideK * this.wideK * (3 - 2 * this.wideK), mix = (a, b, k) => a + (b - a) * k;
     // an arrival (vistas.js) borrows the camera: low on the pavement, looking up. What is held down goes on; a new press ends it
-    const busy = under || hall || swimming || !!foe || rifle || P.state !== 'ground' || !!S?.act;
+    const busy = under || hall || swimming || !!foe || rifle || P.state !== 'ground' || !!this.doll || !!S?.act;
     const press = !!(I.attack || I.jump || I.dodge || I.heavy || I.spin || I.guard || I.launch || I.swap || I.squad || I.attackHold), stick = Math.hypot(I.move.x, I.move.y) > 0.3;
     const touched = (press && !this.pressed) || (stick && !this.stuck) || Math.abs(I.lookX) + Math.abs(I.lookY) > 1.5;
     this.pressed = press; this.stuck = stick;
@@ -337,7 +397,9 @@ export class EarthWalk {
     // only what the camera could reach is asked about, some of it many times over. Cars standing still are walls to it too
     const reach = Math.max(far1, 4.1) + 2.2, near = (this.nearCols ||= []); near.length = 0;
     const by = (b) => { if (b.kind !== 'rail' && head.x > b.min.x - reach && head.x < b.max.x + reach && head.z > b.min.z - reach && head.z < b.max.z + reach) near.push(b); };
-    if (!hall) this.cols.forEach(by);
+    // (what you sit on, and the table by it, is round you: no wall to the camera)
+    const mine = (b) => this.sat && b.max.y < P.pos.y + 3.6 && head.x > b.min.x - 0.6 && head.x < b.max.x + 0.6 && head.z > b.min.z - 0.6 && head.z < b.max.z + 0.6;
+    if (!hall) for (const b of this.cols) if (!mine(b)) by(b);
     for (const b of cars0) if (Math.abs(b.car.vel ? Math.hypot(b.car.vel.x, b.car.vel.z) : b.car.speed || 0) < 0.5 && !within(b, head.x, P.pos.y + 0.4, head.z)) by(b);
     // (of those, the ones along one line of it: it is felt out every 15 cm, five points at a time)
     let line = near; const some = (this.lineCols ||= []);
@@ -367,7 +429,7 @@ export class EarthWalk {
     const ak = A.on ? A.k : 0;
     const want0 = mix(far1, 4.1, ak);
     pitch = mix(this.camPitch - WIDE.down * wk, 0, ak);
-    pivY = P.pos.y + mix(P.H * mix(0.88, WIDE.high, wk), A.on?.low ?? 0, ak);
+    pivY = P.pos.y + mix(tall * mix(0.88, WIDE.high, wk), A.on?.low ?? 0, ak);
     // standing about: it turns to the best view (vistas.js), and any input gives it back
     const idle = !touched && !press && !stick && !I.lookX && !I.lookY && (I.zoom || 1) === 1 && !busy && !S?.kit.gun && S?.held !== 'sword' && !A.on && !upright && this.compose;
     if (!idle) this.composer.reset();
@@ -398,7 +460,7 @@ export class EarthWalk {
     if (Math.abs(sd) > 0.26 * free) { sd = Math.sign(sd) * 0.26 * free; free = Math.min(free, back(yaw, sd, free, 0.22)); }
     // (squeezed right up behind you it climbs back to your head: from the chest it had your back for a view)
     const close = (1 - THREE.MathUtils.smoothstep(free, 1.3, 2.7)) * Math.max(wk, ak), low = pivY;
-    if (close > 0) { pivY = mix(low, P.pos.y + P.H * 0.92, close); free = back(yaw, sd, Math.min(want0, free + 0.3), 0.22); }
+    if (close > 0) { pivY = mix(low, P.pos.y + tall * 0.92, close); free = back(yaw, sd, Math.min(want0, free + 0.3), 0.22); }
     const blocked = free < want0 - 0.01;
     // in at once, out again at a walk: past a pole it does not pump
     this.boom = this.snap || !(this.boom > 0) ? free : Math.min(free, this.boom + dt * (2.5 + want0 * 1.4));

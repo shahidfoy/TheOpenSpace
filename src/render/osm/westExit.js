@@ -18,7 +18,7 @@ export class WestExit {
   // ground(x, z): the zone's height; mats: { struct, paint }
   constructor(ground, mats) {
     this.group = resting(new THREE.Group()); this.group.name = 'west-exit';
-    this.solids = []; this.lights = [];
+    this.solids = []; this.lights = []; this.seats = [];
     this.ground = ground;
     const B = new StructMesh(), P = new StructMesh();
     this.boards = [];
@@ -63,7 +63,7 @@ export class WestExit {
       for (const k of [-1, 1]) { const [px, pz] = at(t, o + k * 1.5); B.tube(79, C.post, [x, y + 2.7, z], [px, y + 3.35, pz], 0.05, 6); }
       if (i < n) { // between the posts: a bench or a glazed screen with the timetable
         const [bx, bz] = at(t + (len - 4) / n / 2, o), bg = G(bx, bz) + H;
-        if (i % 2) { B.box(79, C.seat, [bx, bg + 0.42, bz], D, 1.2, 0.22, 0.07, { bottom: true }); for (const e of [-0.9, 0.9]) B.box(79, C.dark, [bx + D[0] * e, bg, bz + D[1] * e], D, 0.05, 0.18, 0.42); }
+        if (i % 2) { this.seats.push({ x: bx, y: bg, z: bz, ry: Math.atan2(N[0], N[1]), h: 0.49, half: 0.95, both: true }); B.box(79, C.seat, [bx, bg + 0.42, bz], D, 1.2, 0.22, 0.07, { bottom: true }); for (const e of [-0.9, 0.9]) B.box(79, C.dark, [bx + D[0] * e, bg, bz + D[1] * e], D, 0.05, 0.18, 0.42); }
         else { B.box(81, 0x9fc6cc, [bx, bg + 0.35, bz], D, 1.4, 0.03, 1.75); B.box(79, C.post, [bx, bg + 2.1, bz], D, 1.45, 0.06, 0.08); for (const e of [-1.4, 1.4]) B.box(79, C.post, [bx + D[0] * e, bg, bz + D[1] * e], D, 0.05, 0.06, 2.15); }
       }
     }
