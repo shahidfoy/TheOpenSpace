@@ -26,6 +26,7 @@ const FRN_COL = {
   77: lin(0x858786), 78: lin(0xa4a6a5), 79: lin(0xeeefec), 80: lin(0x9c9e9f), 81: lin(0x4a6470),
 };
 const MARK = new Set([10, 11, 12, 13, 14, 20, 21, 22, 23, 25, 26]); // flat on the road: drawn over it
+const WAY_DOWN = 39; // a subway entrance, a shell with no stair in it: a real one is built in its place (data/shibuyaExits.js)
 const GROUND = lin(0x9c978e);
 
 // a chunk file: 'PLT1', header length, JSON header, the layers' meshopt buffers; deflated
@@ -361,6 +362,7 @@ async function unpack(url) {
       put('bldg', L, L.idx, A.col, { fac: A.fac, uv: A.uv, bid: Uint16Array.from(L.code), feet: wallFeet(L) });
       pieces = roofPieces(L, head.table);
     } else if (k === 'frn') {
+      L.idx = L.idx.filter((v, i) => L.code[L.idx[i - (i % 3)]] !== WAY_DOWN);
       const [flat, solid] = split(L, (c) => MARK.has(c)), col = colours(L, FRN_COL);
       if (flat) put('mark', L, flat, col);
       if (solid) put('prop', L, solid, col, { far: await plainer(L, solid, col) });

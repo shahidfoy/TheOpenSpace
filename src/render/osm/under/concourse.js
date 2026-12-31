@@ -1,9 +1,10 @@
 import { SIGNS_OF } from '../metroStyle.js';
 import { hangSigns, signFace } from './wayfinding.js';
 import * as THREE from 'three';
-import { planUnder, clearOf, DEPTH, WELL_HW, OPEN } from './plan.js';
+import { planUnder, clearOf, DEPTH, halfOf, OPEN } from './plan.js';
 import { Field, CEIL, oneSided } from './field.js';
 import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW } from './surfaces.js';
+import { sweptRoof, roofAt, BOX } from './sweptRoof.js';
 import { gpuOnly, signTexture as lettering } from '../../lean.js';
 
 // THE STATIONS UNDER THE STREET: a tile's concourse (plan.js, field.js), the halls over its platforms, the stairs between
@@ -278,11 +279,11 @@ export class Under {
     const F = this.field, kit = this.kit, wells = this.wells;
     if (!walks.length && !gates.length && !this.halls.length) return false;
     const R = this.roads, dugAt = new Map(), dug = (x, z) => { const k = Math.floor(x) * 65536 + Math.floor(z); let v = dugAt.get(k); if (v === undefined) { const y = F.y(x, z); dugAt.set(k, (v = R.blocks(x, z, y - 0.3, y + CEIL + 0.3, 3.3))); } return v; };
-    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, snug, barred: R ? (x, z) => barred(x, z) || dug(x, z) : barred, ...(R ? { dug, reachOf: (x, z) => R.run(x, z) } : {}), blocked: (X) => R?.well(X, (x, z) => F.y(x, z), this.surf) || this.onTrack({ ...X, hw: WELL_HW, y0: this.surf(...X.m), y1: F.y(X.m[0] + X.u[0] * X.run, X.m[1] + X.u[1] * X.run) }) }); this.stats = plan.stats;
+    const plan = yield* planUnder({ S: this.S, walks, gates, halls: this.halls, road, solid, snug, barred: R ? (x, z) => barred(x, z) || dug(x, z) : barred, ...(R ? { dug, reachOf: (x, z) => R.run(x, z) } : {}), blocked: (X) => R?.well(X, (x, z) => F.y(x, z), this.surf) || this.onTrack({ ...X, hw: halfOf(X), y0: this.surf(...X.m), y1: F.y(X.m[0] + X.u[0] * X.run, X.m[1] + X.u[1] * X.run) }) }); this.stats = plan.stats;
     for (const s of plan.strips) { F.put(s.P, s.hw); yield; }
     for (const E of plan.exits) {
       const [x, z] = E.m, [ux, uz] = E.u, y1 = F.y(x + ux * E.run, z + uz * E.run), g = [this.surf(x, z), this.surf(x + ux * OPEN, z + uz * OPEN)];
-      wells.push({ ...E, hw: WELL_HW, c0: -0.4, y0: g[0], y1, g }); yield;
+      wells.push({ ...E, hw: halfOf(E), c0: -0.4, y0: g[0], y1, g }); yield;
     }
     for (const X of wells) F.carve(X);
     if (R) { F.keepOut((x, z) => R.inside(x, z, F.y(x, z))); yield; } // (and none of it in a road tunnel)
@@ -365,9 +366,11 @@ export class Under {
 
   // ---------------------------------------------------------------- the way in from the street
   // stone kerb, glass and steel on three sides, a glass roof, its name in light over the steps
-  entrance(X, { frame, glass, stone }, guards) {
-    const { m: [mx, mz], u: [ux, uz], hw, g } = X, ang = Math.atan2(ux, uz), at = (s, a) => [mx + ux * s - uz * a, mz + uz * s + ux * a], h = (s) => g[0] + ((g[1] - g[0]) * s) / OPEN, w = hw + 0.14, L = OPEN + 0.28, base = Math.min(...g), top = Math.max(...g) + 2.75;
+  entrance(X, { frame, glass, stone, blue, light }, guards) {
+    const { m: [mx, mz], u: [ux, uz], hw, g } = X, ang = Math.atan2(ux, uz), at = (s, a) => [mx + ux * s - uz * a, mz + uz * s + ux * a], h = (s) => g[0] + ((g[1] - g[0]) * s) / OPEN, w = hw + 0.14, L = OPEN + 0.28, base = Math.min(...g), swept = X.swept && blue, top = Math.max(...g) + (swept ? roofAt(-0.62) - 0.02 : 2.75);
     const box = (G, s, a, y, along, tall, across) => { const [x, z] = at(s, a); G.box(x, y, z, across, tall, along, ang); };
+    if (swept) sweptRoof({ stone, glass, steel: frame, blue, light }, { at, u: X.u, y: Math.max(...g), ang, w, base });
+    else {
     for (const a of [-w, w]) {
       box(stone, L / 2, a, base - 0.3, L, Math.max(...g) - base + 0.72, 0.28); box(glass, L / 2, a, Math.max(...g) + 0.42, L, 0.72, 0.03); box(frame, L / 2, a, Math.max(...g) + 1.12, L, 0.06, 0.07);
       for (const s of [0.05, L / 2, L - 0.05]) box(frame, s, a, Math.max(...g) + 0.42, 0.1, top - Math.max(...g) - 0.42, 0.1);
@@ -376,11 +379,13 @@ export class Under {
     box(stone, L, 0, base - 0.3, 0.28, Math.max(...g) - base + 0.72, 2 * w + 0.28); box(glass, L, 0, Math.max(...g) + 0.42, 0.03, 0.72, 2 * w); box(frame, L, 0, Math.max(...g) + 1.12, 0.07, 0.06, 2 * w);
     for (let s = -0.7; s <= L + 0.05; s += (L + 0.7) / 5) box(frame, s, 0, top - 0.02, 0.07, 0.1, 2 * w);
     box(glass, L / 2 - 0.35, 0, top + 0.1, L + 1.3, 0.03, 2 * w + 0.5);
-    const p = [at(0, -w), at(L, -w), at(L, w), at(0, w)]; for (let i = 0; i < 3; i++) guards.push([...p[i], h(0), ...p[i + 1], h(0)]);
+    }
+    const far = swept ? L + BOX : L; if (swept) { const q = [at(L, -w), at(L, w)]; guards.push([...q[0], h(0), ...q[1], h(0)]); }
+    const p = [at(0, -w), at(far, -w), at(far, w), at(0, w)]; for (let i = 0; i < 3; i++) guards.push([...p[i], h(0), ...p[i + 1], h(0)]);
     // the lit name: over the steps, and over the door at their foot
     const H = this.near(mx, mz), own = X.name && X.name.replace(/駅$/, '') !== H?.name, name = (own ? X.name : H?.name) || '', en = (own ? X.en !== X.name && X.en : H?.en) || '', tex = signTexture(X.no, name, en, this.jp, this.style), mat = new THREE.MeshBasicMaterial({ map: tex }), sign = (s, y, size, turn, down) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 6), mat); const [x, z] = at(s, 0); m.position.set(x, y, z); m.rotation.y = ang + turn; if (down) m.renderOrder = ORDER; this.signs.push(m); };
-    box(frame, -0.62, 0, top - 0.6, 0.1, 0.62, 2 * w + 0.1); sign(-0.68, top - 0.3, 3.1, Math.PI, false); sign(-0.56, top - 0.3, 3.1, 0, false);
-    sign(X.run + 0.48, X.y1 + 2.86, 3, 0, true);
+    box(frame, -0.62, 0, top - 0.6, 0.1, 0.62, 2 * w + 0.1); const wide = Math.min(3.1, 2 * w); sign(-0.68, top - 0.3, wide, Math.PI, false); sign(-0.56, top - 0.3, wide, 0, false);
+    sign(X.run + 0.48, X.y1 + 2.86, Math.min(3, 2 * w), 0, true);
     // the opening itself
     // (a little over the pavement, but down to it at the first step, by a long slope: from the stair you saw under that edge, on to pavement
     // that was not drawn, and a line of sky shone there)
@@ -444,7 +449,7 @@ export class Under {
   // the floor under a tile point for feet at height `hint`, or null
   floor(x, z, hint) {
     let best = null; const take = (y, drop) => { if (y <= hint + 0.55 && y >= hint - drop && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; };
-    for (const X of this.wellsAt(x, z)) { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - 0.22) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); take(y, !X.plat && s < OPEN ? 9 : 1.6); }
+    for (const X of this.wellsAt(x, z)) { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - (X.plat ? 0.22 : edgeAt(s))) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); take(y, !X.plat && s < OPEN ? 9 : 1.6); }
     if (this.field.d(x, z) < -0.3) take(this.field.y(x, z), 1.6);
     return best;
   }
@@ -468,6 +473,10 @@ export class Under {
   // or in the opening itself, and the pavement before its first step?
   inOpening(x, z) { return this.exits.some((X) => { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; return s > -1.8 && s < OPEN + 0.4 && Math.abs(a) < X.hw + 0.4; }); }
 }
+
+// how far short of its walls a stair's floor ends, s along it. Under the street a little, to keep you off them; in the opening not at
+// all: you went along the wall there on the pavement that was no longer there, over the steps, to the wall across their far end
+export const edgeAt = (s) => 0.22 * Math.max(0, Math.min(1, (s - 3.5) / (OPEN - 3.5)));
 
 const SIGNS = new Map();
 function signTexture(no, name, en, jp, style = 'box') {

@@ -45,8 +45,8 @@ export const MIYASHITA = [
   // round what the survey has as bare boxes (its cases by the kerb, cable cabinets, a telephone box), and on its two
   // stair heads
   ['panel', 154.755, -113.05, 272.9], ['panel', 173.53, -126.33, 92.9], ['panel', 178.155, -37.09, 92.9], ['transformer', 150.72, -191.09, 272.5], ['transformer_b', 153.61, -133.4, 272.5],
-  ['transformer_b', 169.58, -210.08, 92.5], ['transformer', 173.25, -132.67, 92.5], ['transformer_b', 176.99, -60.69, 92.5], ['booth', 169.29, -221.2, 92.5], ['stairtrim', 177.95, -50.06, 182.6],
-  ['stairtrim', 157.28, -48.01, 182.6],
+  ['transformer_b', 169.58, -210.08, 92.5], ['transformer', 173.25, -132.67, 92.5], ['transformer_b', 176.99, -60.69, 92.5], ['booth', 169.29, -221.2, 92.5],
+
   // the left side, going out
   ['walllamp', 149.17, -103.54, 93.2], ['blocks', 154.27, -106.83, 93.2], ['glowpost', 154.47, -108.85, 93.2], ['vend_pair', 149.38, -108.57, 93.2],
   ['glowpost', 154.01, -115.35, 93.2], ['gacha', 148.85, -115.56, 93.2], ['postboard', 148.28, -119.54, 93.2], ['share_bikes', 153.15, -121.82, 91.3], ['walllamp', 148.03, -125.98, 93.2],

@@ -24,7 +24,7 @@ export function waysIn(rail, surf) {
 export class StationNav {
   // rail: a tile's t.rail; onSeg(f, i, x, z): railways.js; surf(x, z): the pavement
   constructor(rail, onSeg, surf) {
-    this.rail = rail; this.onSeg = onSeg; this.trees = new Map(); this.doors = rail.ways?.doors || waysIn(rail, surf); this.streets = rail.ways?.ways || [];
+    this.rail = rail; this.onSeg = onSeg; this.trees = new Map(); this.doors = rail.ways?.doors || waysIn(rail, surf); this.streets = rail.ways?.ways || []; this.walks = new Map(); // (walks: by door, the ways on over a surveyed square's pavement: pavementWay.js)
     this.guards = hash(rail.guards || [], ([ax, az, , bx, bz]) => [Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz)]);
     const pts = []; for (const T of rail.tracks || []) T.P.forEach((p, i) => pts.push([p, T, i])); this.pts = pts; this.track = hash(pts, ([p]) => [p.x, p.z, p.x, p.z]);
   }
@@ -39,6 +39,8 @@ export class StationNav {
     return false;
   }
   key(x, z, y) { return (Math.round(x / H) * 4096 + Math.round(z / H)) * 64 + ((Math.round(y / 2.5) + 32) & 63); }
+  // the way on from door e over the street, or null: [[x, z, crossing], …]
+  street(e) { const W = this.walks.get(e); return W?.length ? W[Math.floor(Math.random() * W.length)] : this.streets[e]; }
   // everything within reach of way in e: a tree of steps back to it. A generator (a big station takes a while)
   * grow(e) {
     const D = this.doors[e], T = { N: [], at: new Map() }, heap = [], push = (n) => { let i = heap.push(n) - 1; while (i && heap[(i - 1) >> 1].d > n.d) { heap[i] = heap[(i - 1) >> 1]; i = (i - 1) >> 1; } heap[i] = n; };

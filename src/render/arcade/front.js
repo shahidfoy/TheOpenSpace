@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARCADES } from '../../data/arcades.js';
+import { inFront } from '../../data/shops.js';
 import { nightSign } from '../osm/signLight.js';
 import { BOARDS } from './shopArt.js';
 import { portal } from './portal.js';
@@ -98,8 +99,6 @@ export const doorstep = (A, d = PORCH + 1.4) => { const s = Math.sin(A.yaw), c =
 export const doorway = (A, group, y) => { const s = Math.sin(A.yaw), c = Math.cos(A.yaw), d = PORCH + 0.13; return new THREE.Matrix4().makeRotationY(A.yaw).setPosition(A.x + c * A.door + s * d + group.x, y, A.z - s * A.door + c * d + group.z); };
 // what you bump into: { ring, y0, y1 } (plateau.js solids)
 export const arcadeSolids = (field) => ARCADES.map((A) => { const s = Math.sin(A.yaw), c = Math.cos(A.yaw), y = field(A.x + s * 0.9, A.z + c * 0.9) ?? 15; return { ring: [[-1, -0.5], [1, -0.5], [1, PORCH], [-1, PORCH]].flatMap(([u, v]) => { const a = u * A.w / 2; return [A.x + c * a + s * v, A.z - s * a + c * v]; }), y0: y - 0.8, y1: y + 8 }; });
-// is (x, z), in the zone's metres, right in front of one? side: how far past its ends that still counts, out: how far from the wall
-export const inFront = (x, z, side = 1, out = 4.5) => ARCADES.some((A) => { const dx = x - A.x, dz = z - A.z, s = Math.sin(A.yaw), c = Math.cos(A.yaw), d = dx * s + dz * c; return d > -1.5 && d < out && Math.abs(dx * c - dz * s) < A.w / 2 + side; });
 // the stands, bicycles and awnings the street had where they are now, out of its list (kind, x, z, turn, y, seed: plateau.js shopfronts)
 export function clearFronts(shops) { const keep = []; for (let i = 0; i < shops.length; i += 6) if (!inFront(shops[i + 1], shops[i + 2])) for (let k = 0; k < 6; k++) keep.push(shops[i + k]); return keep; }
 // what they throw on the pavement at night (nightLights.js)
