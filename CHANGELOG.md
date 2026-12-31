@@ -21,6 +21,18 @@ All notable changes to this project are documented here. The format follows
 - **Going down from Eden never leaves you inside a building or under the ground.** You land when the ground and the houses round you are really there, on open street, and if you ever do end up in a wall, the game brings you out by itself.
 - The buildings furthest away are no longer missing from reflections in the water.
 
+## [0.69.2] - 2026-12-31
+
+### Changed
+
+- The README is up to date: current controls, game modes and roadmap, and no more Telegram setup.
+
+## [0.69.1] - 2026-12-31
+
+### Changed
+
+- Awakening is on B now, not K.
+
 ## [0.69.0] - 2026-12-31
 
 ### Added
@@ -2001,7 +2013,9 @@ First public version: real-time solar system, salvage and mining economy, piloti
 Marina Bay area.
 
 [Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.0...HEAD
-[0.70.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.0...v0.70.0
+[0.70.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.2...v0.70.0
+[0.69.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.1...v0.69.2
+[0.69.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.0...v0.69.1
 [0.69.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.66.0...v0.67.0

@@ -1,6 +1,6 @@
 # The Open Space
 
-A real-time space economy game for Telegram Mini Apps, built with Three.js. Planet and moon positions come from real ephemerides, so every distance and travel time matches the actual solar system right now. At light speed the Sun is 8.3 minutes away.
+A real-time space economy game that runs in the browser, built with Three.js. Mine, build and haul across the real solar system, then drop to Earth to walk, drive, fly and fight through its real cities, alone or with up to three friends. Planet and moon positions come from real ephemerides, so every distance and travel time matches the actual solar system right now. At light speed the Sun is 8.3 minutes away.
 
 **▶ Play it now: [tamamogram.com/p/the-open-space](https://tamamogram.com/p/the-open-space)** (runs in any modern browser, on phone or desktop).
 
@@ -10,10 +10,14 @@ A real-time space economy game for Telegram Mini Apps, built with Three.js. Plan
 
 ## Run
 
+You need Node.js 20.19+ or 22.12+.
+
 ```bash
 npm install
 npm run dev          # http://localhost:5173  (add ?dev=1 for time-warp buttons in Settings)
+npm test             # unit tests
 npm run build        # static output in dist/
+npm run preview      # serve the build locally
 ```
 
 ## 3D models (Blender)
@@ -70,7 +74,7 @@ Eden is the hub you walk around between expeditions (press **E** to use things, 
 - **Hangar**: your Kestrel on a turntable. Pick a paint scheme for it here, and every Kestrel you fly takes the same livery.
 - **Quarters**: a lounge with a sofa you can sit on, a bed that dims the lights, a wardrobe, lockers, a display shelf for three favourite finds and the room's accent colour.
 
-**Expeditions**: leave from the bridge and come back with **⌂ EDEN**. You get a report of what you brought home: seeds after 45 s on the ground, discovery rolls after 90 s (the Expedition Scanner upgrade improves the odds) and RD. **Game modes**: Open World is fully playable. Story Missions, Survival and Creative are partial, and the table lists what each one has now and what's still to come. Multiplayer is planned. Eden's state is saved locally (`openspace_eden`).
+**Expeditions**: leave from the bridge and come back with **⌂ EDEN**. You get a report of what you brought home: seeds after 45 s on the ground, discovery rolls after 90 s (the Expedition Scanner upgrade improves the odds) and RD. **Game modes**: Open World is fully playable. Story Missions, Survival, Creative and Multiplayer are partial, and the table lists what each one has now and what's still to come. Eden's state is saved locally (`openspace_eden`).
 
 ## Exploring together
 
@@ -94,17 +98,20 @@ Earth's sea is live too. Near a coast the game asks the [Open-Meteo Marine API](
 
 A real-time threat globe: ransomware incidents posted on leak sites in the last 72 h (ransomware.live; shown by victim country and sector only, no names), the IPs hitting the most SANS ISC/DShield sensors (by network country), abuse.ch Feodo botnet command servers, and CISA's newest known-exploited vulnerabilities. Tap a country for details; INCIDENT LOG shows top groups, targets and sectors. US incidents are split by state: ransomware posts by the state named in the post itself (state names, "City, ST", ZIP codes; otherwise "state unknown"), attack sources and botnet servers by IP location (ip-api.com). The globe also shows the real submarine cable network (TeleGeography Submarine Cable Map, CC BY-NC-SA 3.0; rebuilt with `node scripts/build-cables.mjs`). For ransomware groups with solid public attribution (sanctions, indictments, major research; table in `src/data/ransomwareGroups.js`), pulses travel from the origin country's main internet hub to each victim along the shortest path over those cables, with straight links standing in for land fibre between landing stations. It is a plausible physical path, not a traced one; other groups stay "origin unknown" and get no route. Nothing is simulated.
 
-Browsers can't read most of these feeds (no CORS), so a **DigitalOcean Function** aggregates them: `functions/packages/threats/feed/index.js` (cached 10 min, ~20 KB JSON) is served at `/api/threats/feed` on the game's own domain. In dev, `vite.config.js` serves the same function locally. To deploy, add the `functions` component and `ingress` rules from `.do/app.yaml` to the app's spec (match the static site's component name in the `/` rule).
+Browsers can't read most of these feeds (no CORS), so a serverless function aggregates them: `functions/packages/threats/feed/index.js` (cached 10 min, ~20 KB JSON) is served at `/api/threats/feed` on the game's own domain. In dev, `vite.config.js` serves the same function locally.
 
-## Ship it as a Telegram Mini App
+## Hosting
 
-1. Host `dist/` on any HTTPS static host. This repo includes a DigitalOcean App Platform spec (`.do/app.yaml`): a static site that runs `npm run build`, serves `dist/`, and redeploys on every push to `main`.
-2. In @BotFather: `/newbot`, then `/newapp` (or Bot Settings → Menu Button) and paste the HTTPS URL.
-3. Saves go to `localStorage` and Telegram CloudStorage (chunked), so progress follows the player across devices.
+`npm run build` writes a static site to `dist/`, which any HTTPS static host can serve. **Every merge to `main` deploys to production.**
+
+Progress is saved in the browser (`localStorage`), so it stays on the device and browser you play in.
 
 ## Controls
 
 - **Pilot (third person):** left stick to fly, drag anywhere to steer, hold MINE on salvage or rock (the amber bracket marks your target), ▲ to rise, BOOST. Desktop: WASD, drag/arrows, R/F, Space, Shift.
+- **On foot in the cities:** WASD to move, drag to look, Shift to sprint, Alt to walk, Space to jump (twice for a double jump). Run at a wall to climb it. **E** takes a car or boards a train, **C** changes the camera, **O** is photo mode, **P** the phone, **M** the menu. On a phone: the stick (pushed past its ring to sprint) and the buttons on screen.
+- **Fighting:** click or **J** attacks, **R** swaps weapon, **E** dashes, **F** or right-click blocks (just before a hit, it parries; with a rifle, right-click is the scope), **B** awakens, **Q** is the ultimate, **L** the launcher, **Tab** locks on, **Z X V** are the temporal arts.
+- **Driving:** WASD or the arrows, Space for the handbrake, Shift to boost, **,** and **.** for the radio, **E** to get out once you have slowed. The full list is on the menu's CONTROLS page.
 - **Mech (on foot):** at a base on a solid world (Moon, Mars, Mercury, Ceres, Europa, Titan, Pluto) tap DEPLOY MECH. Stick to walk, drag to orbit the camera, ▲ jetpack, SPRINT, hold DRILL at glowing deposits, walk back onto the landing pad to unload. Gravity is each world's real value. Earth has one too: at Eden, LAND drops you into a desert canyon with its own arena. The player suit is "NEXORION // The Neon Vanguard" by Atahan3D (Sketchfab, CC BY 4.0), rigged and skinned with a sword, animated with retargeted Mixamo and katana mocap; rebuild it with `blender --background --factory-startup --python blender/build_mech_player.py` (sources in `D:\TAMAMO\game-assets` or `MECH_ASSETS`; credits in `public/models/CREDITS.txt`). The HANGAR button on the surface sets its light and blade colours (saved per device). Arena enemies are "JSDF MECHA" by Kussa (Sketchfab, CC BY 4.0) in hostile liveries (`--lod` build, `mech_enemy.glb`). Without these files the game falls back to the procedural knight frame.
 - **Map (top-down):** drag to pan, pinch/scroll to zoom, right-drag (or two-finger twist on touch) to rotate, two-finger drag up/down to tilt, tap a world to open it and teleport, launch or haul. SYSTEM shows real inclined orbits with drop lines to the ecliptic; DRIFT shows each planet's helix as the Sun moves 230 km/s around the galaxy (ecliptic tilted 60° to the galactic plane); GALAXY shows the Milky Way as mapped today (bar, Perseus / Scutum–Centaurus / Sagittarius–Carina / Norma arms, the Sun in the Orion Spur, Magellanic Clouds at real positions); COSMOS shows the observable universe on a log scale: Local Group, Virgo Cluster, Great Attractor, Shapley Supercluster, out to the cosmic microwave background.
 - **Fleet autopilot:** in MAP, tap a world → AUTOPILOT FLEET, pick escorts (haulers add hold, a seed ship founds a base on arrival). The convoy flies a real intercept at the speed of its slowest hull. You ride along in third person: fly around the convoy and salvage what you cross (LEO junk leaving Earth, asteroids in the Belt, ice in the Kuiper Belt, rare drifting contacts in open space). Neural-uplink to a base any time and REJOIN FLEET later; the fleet keeps flying offline.
@@ -125,7 +132,11 @@ Browsers can't read most of these feeds (no CORS), so a **DigitalOcean Function*
 | `src/data/destinations.js`, `gameModes.js`, `flora.js`, `collectibles.js` | What the navigation table offers, the game modes, garden species and collectibles: add entries here to extend them |
 | `src/sim/eden.js` | Eden's persistent state: garden, collection, analysis, upgrades, livery, expedition rewards |
 | `src/sim/mission/*`, `src/render/mission/*`, `src/ui/mission/*`, `src/net/*` | Extraction missions: rules, street, screens, co-op ([docs](docs/EXTRACTION_MISSIONS.md)) |
-| `src/telegram.js` | Mini App SDK: expand, haptics, back button, CloudStorage |
+| `src/render/drive/*`, `src/render/osm/*` | Driving, races and police; the streamed city: buildings, roads, railways, stations |
+| `src/render/chars/*`, `src/creator/*` | Characters, movement and fighting; the character creator |
+| `src/audio/*` | Sound effects, music and the car radio |
+| `functions/*` | Serverless functions served under `/api` |
+| `test/*` | Unit tests (`npm test`) |
 
 ## Drive ladder (constant cruise)
 
@@ -140,12 +151,16 @@ Browsers can't read most of these feeds (no CORS), so a **DigitalOcean Function*
 
 ## Roadmap
 
-- **Phase 1 (done):** engine, real-time solar system, economy loop, piloting/mining, map, 14 worlds, Telegram integration.
-- **Phase 2 (done):** Blender hero assets, PBR texture generator, pilotable mech, fleet autopilot with explore mode, realistic orbital fields, inclined orbits + galactic motion, UI overhaul.
-- **Phase 2b:** audio, Blender station modules, per-world surface props.
-- **Phase 3:** automated trade routes, outpost-to-outpost logistics, ship classes and refits, crew/robot upgrades.
-- **Phase 4:** sky pirate factions, contracts and bounties, light combat and escorts (still exploration-first).
-- **Phase 5:** multiplayer economy: shared market, player stations, leaderboards, Telegram Stars cosmetics.
+**Playable now:** the real-time solar system, mining and fleets, Eden, open-world Earth on foot and in vehicles, city stories, the character creator, extraction missions, and exploring with friends.
+
+**Planned:**
+
+- **Destinations:** alien worlds and deep space.
+- **Story:** an Eden-wide campaign across the Moon, Mars and alien worlds.
+- **Survival:** oxygen, heat and supply management, and hostile alien biomes.
+- **Creative:** building and placing structures, and sharing creations.
+- **Multiplayer:** shared expeditions to any destination.
+- **Economy:** automated trade routes, ship refits, contracts and bounties, a shared market and leaderboards.
 
 ## Contributing
 

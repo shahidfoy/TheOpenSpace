@@ -4,7 +4,7 @@
 // Driving: WASD or the arrows; on touch the stick points the car where to go (driveHelp.js), BRAKE brakes and reverses, DRIFT is the handbrake.
 // Surface mech: Space jump (again in the air = double jump, hold = fly up; Shift in the air = rocket boost).
 // Fighting (mech and characters, the Daywalker kit): click / J attack (hold to keep going), R / middle-click swap sword and
-// shotgun, E dash, F / right-click hold block (press just before a hit to parry), K / C awakening, Q ultimate, L launcher.
+// shotgun, E dash, F / right-click hold block (press just before a hit to parry), B / C awakening, Q ultimate, L launcher.
 // The mouse wheel swaps weapons too. With the shotgun out the mouse is captured: move to aim at the crosshair, left
 // button fires, right button looks down the sights (Esc frees the mouse).
 // Arena: Tab switch lock-on, Enter start a battle.
@@ -32,7 +32,7 @@ export function createInput(app) {
     if (e.target.closest?.('input,textarea')) return;
     if (!e.repeat) {
       if (e.code === 'KeyJ') taps.attack++;
-      else if (e.code === 'KeyK') taps.heavy++;
+      else if (e.code === 'KeyB') taps.heavy++;
       else if (e.code === 'KeyQ') taps.spin++;
       else if (e.code === 'KeyE') taps.dodge++;
       else if (e.code === 'KeyL') taps.launch++;

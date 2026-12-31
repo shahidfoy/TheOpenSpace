@@ -315,7 +315,7 @@ export class EarthWalk {
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004 * sens, rifle ? -1.1 : -0.6, 1.2);
     this.camDist = THREE.MathUtils.clamp(this.camDist * (I.zoom || 1), 1.8, 14);
     const g = this.view.cameraRoom(P.pos.x, P.pos.z, P.pos.y).lo;
-    // the sword first: its hit-stop slows the body for a beat (C cycles the camera here, so K alone awakens)
+    // the sword first: its hit-stop slows the body for a beat (C cycles the camera here, so B alone awakens)
     let pdt = Math.min(dt, 0.05);
     const swimming = P.state === 'swim';
     if (S && (swimming || held)) S.update(0, null, P, [], false); // (the blade stays sheathed in the water)
