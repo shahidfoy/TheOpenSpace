@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { propMaterial } from '../osm/osmShaders.js';
 
 // THE BOATS, modelled here in the street's style (chunky bevel-free shapes, flat colour blocks, toon shaded with the
-// city's own lighting): a jet ski, a speedboat and a fishing boat. Bow at -z, the waterline at y = 0 (the hull below
+// city's own lighting): a speedboat and a fishing boat (the jet ski: jetski.js). Bow at -z, the waterline at y = 0 (the hull below
 // it is hidden by the water). The body colour is its own material ('boat-paint') so the garage can repaint it.
 
 let look = null;
@@ -72,29 +72,6 @@ function addHull(g, H, paint, bottomM, deckM) {
   }
 }
 
-function jetski(color) {
-  const g = new THREE.Group(), L = 3.1, W = 1.15;
-  const paint = paintMat(color), white = mat(0xf2f3f5), dark = mat(0x22252b), grey = mat(0x5a6068), chrome = mat(0xc8ccd2);
-  addHull(g, hull(L, W, 0.3, 0.28, 0.12, 0.5), white, grey, dark); // white hull, dark footwells
-  // the body over the engine: a narrower raised shell, in the paint colour, its nose swept down to the bow
-  const top = hull(2.1, 0.8, 0.2, 0.02, 0.06, 0.45);
-  const tg = new THREE.Group(); tg.position.set(0, 0.28, -0.42);
-  addHull(tg, top, paint, paint, paint);
-  g.add(tg);
-  // the seat: a long saddle, and the handlebars on their column
-  box(g, 0.42, 0.18, 1.25, dark, 0, 0.6, 0.45);
-  box(g, 0.38, 0.06, 1.15, grey, 0, 0.7, 0.45);
-  cyl(g, 0.035, 0.42, grey, 0, 0.72, -0.28, -0.5);
-  cyl(g, 0.025, 0.72, chrome, 0, 0.92, -0.18, 0, 0, Math.PI / 2);
-  box(g, 0.12, 0.08, 0.08, dark, 0.36, 0.92, -0.18); box(g, 0.12, 0.08, 0.08, dark, -0.36, 0.92, -0.18); // grips
-  box(g, 0.5, 0.16, 0.22, mat(0x1a1d22, 'boat-glass'), 0, 0.72, -0.48, -0.6); // the little screen
-  // a stripe down each side and the jet nozzle at the stern
-  box(g, 0.02, 0.07, 1.9, paint, W / 2 - 0.005, 0.2, 0.15); box(g, 0.02, 0.07, 1.9, paint, -W / 2 + 0.005, 0.2, 0.15);
-  cyl(g, 0.1, 0.25, grey, 0, 0.0, L / 2 + 0.05, Math.PI / 2);
-  g.userData.size = new THREE.Vector3(W, 1.0, L);
-  return g;
-}
-
 function speedboat(color) {
   const g = new THREE.Group(), L = 6.4, W = 2.3;
   const paint = paintMat(color), white = mat(0xf4f4f2), grey = mat(0x9aa0a8), dark = mat(0x23262c), deckC = mat(0xe8e2d4), glass = mat(0x2a3c4c, 'boat-glass'), seat = mat(0xf0ece2);
@@ -153,7 +130,7 @@ function fishingboat(color) {
   return g;
 }
 
-const BUILDERS = { jetski, speedboat, fishingboat };
+const BUILDERS = { speedboat, fishingboat };
 export function boatModel(type, spec) {
   return (BUILDERS[type] || speedboat)(spec.color);
 }

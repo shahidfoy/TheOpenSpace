@@ -690,7 +690,7 @@ export class Plateau {
       const n = Math.ceil(z.Z.half * 4), o = 8192 - n / 2, B = (z.car ||= { n, bits: new Uint8Array((n * n >> 3) + 1) }).bits;
       for (const c of data.car) { const i = (c & 65535) - o, j = (c >>> 16) - o; if (i >= 0 && j >= 0 && i < n && j < n) { const k = j * n + i; B[k >> 3] |= 1 << (k & 7); } }
     }
-    const C = { x0: head.x0, z0: head.z0, size: head.size, buildings: head.buildings, pieces, cols: null, colOrigin: null, casters: [], cast: true };
+    const C = { x0: head.x0, z0: head.z0, size: head.size, buildings: head.buildings, pieces, rails: data.rails, cols: null, colOrigin: null, casters: [], cast: true };
     if (z.express) { // (a house by the cutting stood out over its wall by a metre or two: back to its rim, outline and walls)
       const E = z.express, set = (A, k) => { const r = E.rim(A[k], A[k + 2]); if (r) { A[k] = r[0]; A[k + 2] = r[1]; } };
       for (const M of meshes) if (M.kind === 'bldg') for (let k = 0; k < M.pos.length; k += 3) set(M.pos, k);

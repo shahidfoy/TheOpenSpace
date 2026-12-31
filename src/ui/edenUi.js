@@ -128,7 +128,7 @@ export class EdenUi {
   }
   modeOptions(d) { return d.options.filter((o) => o.modes.includes(eden.s.mode)); }
   // the vehicle an option goes down with: the one you picked in the hangar, else its usual
-  rideOf(o) { const t = o.drop?.pick && eden.s.ride?.[o.drop.pick]; return t && this.app.state.earth.cars.includes(t) && !(o.drop.pick === 'bike' && t === 'bicycle') ? t : o.drop?.car; }
+  rideOf(o) { const t = o.drop?.pick && eden.s.ride?.[o.drop.pick]; return t && this.app.state.earth.cars.includes(t) && !(o.drop.pick === 'bike' && (t === 'bicycle' || t === 'skateboard')) ? t : o.drop?.car; }
   nameOf(o) { const t = o.drop?.pick && this.rideOf(o); return optionLabel(o) + (t && t !== o.drop.car ? ` · your ${VEH_NAME[t].toLowerCase()}` : ''); }
 
   // the places to go, or your ships

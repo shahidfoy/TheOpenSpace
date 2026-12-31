@@ -7,6 +7,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { propMaterial, glossyMaterial } from '../osm/osmShaders.js';
 import { drawPano, beginPano, carPaintMaterial, carTexMaterial, carGlassMaterial, carFarMaterial, carLampMaterial, carDriverMaterial, setDriverSheet, FAR_GLASS } from '../osm/shading/gloss.js';
 import { boatModel, setBoatLook } from '../water/boats.js';
+import { bicycle } from './bicycle.js';
+import { skateboard } from './skateboard.js';
+import { jetski } from '../water/jetski.js';
 
 // THE HERO VEHICLES (kit: ...) are modelled in Blender (blender/build_vehicles.py → public/models/vehicles.glb) to
 // the vehicle rig: a body that rides on a suspension pivot, paint tinted per car, lights the game switches
@@ -44,13 +47,14 @@ export const VEHICLE_SPECS = {
   policebike: { name: 'Police bike', len: 2.5, face: Math.PI, color: 0xf0f0ec, kit: 'policebike', real: 'harley' },
   heli: { name: 'Police helicopter', len: 8.6, face: Math.PI / 2, color: 0x1f2a44, kit: 'heli' },
   motorbike: { name: 'Sport bike', len: 2.1, face: Math.PI, color: 0x2f6cf2, kit: 'sportbike', real: 'h2' },
-  bicycle: { name: 'Bicycle', len: 1.75, face: 0, color: 0x202020 },
+  bicycle: { name: 'Bicycle', len: 1.66, color: 0x1f5a5e, make: bicycle }, // modelled here, with parts that move (bicycle.js)
+  skateboard: { name: 'Skateboard', len: 0.82, color: 0x14b8a6, make: skateboard },
   plane: { name: 'Light aircraft', len: 7.3, face: Math.PI / 2, color: 0xf0f0f0 },
   glider: { name: 'Hang glider', len: 3.2, color: 0xff8a2a, build: hangGlider }, // modelled here: Tripo's attempt was a tangle
   skis: { name: 'Skis', len: 1.75, face: Math.PI / 2, color: 0x2a6fd6 },
   snowboard: { name: 'Snowboard', len: 1.55, face: Math.PI / 2, color: 0x2a2a2a },
   // boats: modelled here (boats.js), waterline at y = 0
-  jetski: { name: 'Jet ski', len: 3.1, color: 0x18b6d8, build: (sp) => boatModel('jetski', sp) },
+  jetski: { name: 'Jet ski', len: 3.1, color: 0x18b6d8, make: jetski },
   speedboat: { name: 'Speedboat', len: 6.4, color: 0xe8343f, build: (sp) => boatModel('speedboat', sp) },
   fishingboat: { name: 'Fishing boat', len: 9.2, color: 0x2a5d9e, build: (sp) => boatModel('fishingboat', sp) },
 };
@@ -938,7 +942,10 @@ function loadReal(key) {
 }
 
 // → a fresh Object3D for `name`; resolves with the real model when it has loaded, else the stand-in
-// (variant: which of a spec's `reals` to use; random if not given)
+// (variant: which of a spec's `reals` to use; random if not given. m.userData.real says which it was, so that a car that is
+// built again, as when you get in one from the traffic, is the same car again)
+// … and the one of a kind that is yours, always the same
+export const ownModel = (type) => VEHICLE_SPECS[type]?.reals?.[0] || VEHICLE_SPECS[type]?.real || null;
 export const REAL_CARS = ['r34', 'p930', 'prius', 'challenger', 'crownvic', 'crown', 'cast', 'hiace', 'erga', 'elf', 'vino', 'h2', 'harley', 'ae86', 'rx7', 'mx5', 'nsx', 'cedric', 'rav4', 'crv', 'gclass', 'f150', 'tx4', 'camry', 'civic', 'model3', 'mini', 'lc200', 's14', 'fc', 'ambo', 'vellfire', 'wrx', 'jambo'];
 // (made: what the street does with each before it is handed out: its shaders, off to the side. The first bus stood the
 // whole picture still for a quarter of a second)
@@ -953,17 +960,37 @@ function model(name, variant) {
   const reals = spec.reals || (spec.real ? [spec.real] : null);
   if (reals) {
     const key = variant && reals.includes(variant) ? variant : reals[Math.floor(Math.random() * reals.length)];
-    return loadReal(key).then((T) => { if (!T) throw new Error('empty'); const m = kitInstance(T, { ...spec, color: spec.paints ? spec.paints[Math.floor(Math.random() * spec.paints.length)] : spec.realColor ?? T.paintCol ?? spec.color }); m.userData.real = key; return m; })
+    return loadReal(key).then((T) => { if (!T) throw new Error('empty'); const m = kitInstance(T, { ...spec, color: spec.paints ? spec.paints[variant ? 0 : Math.floor(Math.random() * spec.paints.length)] : spec.realColor ?? T.paintCol ?? spec.color }); m.userData.real = key; return m; })
       .catch((e) => { console.warn(`real car ${key}: ${e?.message || e}, using the kit`); return kitModel(name, spec); });
   }
   return kitModel(name, spec);
 }
+// the surfaces of what is modelled here (vehicleParts.js): a paint of its own colour, shared trim, or a lamp
+const madeMats = (s, color) => (s === 'paint' ? Object.assign(carPaint(color), look ? {} : { roughness: 0.35, metalness: 0.2 }) : LIGHT_EMIT[s] ? toon({ emissive: new THREE.Color(...LIGHT_EMIT[s]), emissiveIntensity: 0 }, 'veh-light') : surfMat(s));
 function kitModel(name, spec) {
+  if (spec.make) return Promise.resolve(spec.make(spec, madeMats));
   if (spec.kit) {
     return loadKit().then((K) => (K[spec.kit] ? hqBody(spec.kit, K[spec.kit]).then((hq) => kitInstance(K[spec.kit], spec, hq)) : Promise.reject(new Error('not in kit'))))
       .catch((e) => { console.warn(`vehicle kit: ${name} unavailable (${e?.message || e}), using the older model`); return tripoModel(name, spec); });
   }
   return tripoModel(name, spec);
+}
+
+// A vehicle as one plain shape for the many that stand in the street (streetKit.js): what a car is from afar, its paint in
+// white (aBase 0, tinted one by one) and all else in its colours (aBase 1); its front at +z, as the kit's pieces have it
+export async function plainShape(name) {
+  const root = await vehicleModel(name), rig = root.userData.rig, geos = [], turn = new THREE.Matrix4().makeRotationY(Math.PI), M = new THREE.Matrix4(), far = [], jobs = [];
+  root.updateMatrixWorld(true); root.traverse((o) => { if (o.isMesh) far.push(o); });
+  const one = far.find((o) => o.material.name === 'veh-far'), take = one ? far.filter((o) => o === one || o.material === rig.paint) : far;
+  for (const o of take) jobs.push((one ? new Promise((ok) => { const g = plainCar(o.geometry, ok), J = plain.get(o.geometry); if (!J || J.geo) ok(g); }) : Promise.resolve(o.geometry)).then((src) => {
+    const P = src.attributes, n = P.position.count, g = new THREE.BufferGeometry(), painted = o.material === rig.paint, m = o.material.color || new THREE.Color(1, 1, 1), I = src.index;
+    const at = (a, f = (v) => v) => { const A = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) A[i * 3 + k] = f(a ? a.getComponent(i, k) : 1, k); return new THREE.BufferAttribute(A, 3); };
+    g.setAttribute('position', at(P.position)); g.setAttribute('normal', at(P.normal)); g.setAttribute('color', painted ? at(null) : at(P.color, (v, k) => v * [m.r, m.g, m.b][k]));
+    g.setAttribute('aBase', new THREE.BufferAttribute(new Float32Array(n).fill(painted ? 0 : 1), 1));
+    g.setIndex(I ? Array.from(I.array) : Array.from({ length: n }, (_, i) => i));
+    geos.push(g.applyMatrix4(M.multiplyMatrices(turn, o.matrixWorld)));
+  }));
+  await Promise.all(jobs); return mergeGeometries(geos);
 }
 
 function tripoModel(name, spec) {

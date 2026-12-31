@@ -300,7 +300,7 @@ export class EarthWalk {
     });
     if ((this.hitT = (this.hitT || 0) - dt) <= 0 && carHit(cars0, P)) { this.hitT = 1.2; haptic('heavy'); }
     // below the street, the passages' walls hold you: no floor of the railway under you there, along the wall you go, or back
-    const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8;
+    const rail = this.view.osm?.rail, under = P.pos.y < g - 1.8 && !this.view.afloat(P.pos.x, P.pos.z, P.pos.y);
     if (under && rail && rail.floorAt(P.pos.x, P.pos.z, P.pos.y + 0.3) == null) {
       const at = (x, z) => rail.floorAt(x, z, P.pos.y + 0.3) != null, x = P.pos.x, z = P.pos.z;
       const q = slideAlong(was, x, z, at), v = q ? Math.max(0, P.vel.x * q.ux + P.vel.z * q.uz) : 0;

@@ -5,6 +5,7 @@ import { poolMeshes } from './meshCells.js';
 import { propMaterial, glowMaterial } from './osmShaders.js';
 import { loadKitFile } from './streetKit.js';
 import { groundGlow } from '../post/ink.js';
+import { bikesOf, standOnly } from './streetRides.js';
 import { KIND, PLACES, LINES, LINE_H, SHOP_BOX, GIVES, FALLEN_FRAGMENT, FRAGMENT_AT } from '../../data/heroStretch.js';
 import { STREET_PLACES, LANE_LINES, STREET_SHOPS } from '../../data/stretchStreets.js';
 
@@ -33,7 +34,7 @@ export class HeroStretch {
     this.cells = [];
     z.group.add(this.group);
     const at = (lane) => ([t, x, s, a]) => ({ t, x, z: s, a: a * D2R, y: ground(x, s), lane });
-    const all = [...[...PLACES, ...(FALLEN_FRAGMENT ? [FRAGMENT_AT] : [])].map(at(false)), ...STREET_PLACES.map(at(true))];
+    let all = [...[...PLACES, ...(FALLEN_FRAGMENT ? [FRAGMENT_AT] : [])].map(at(false)), ...STREET_PLACES.map(at(true))];
     // the lines over the street: a metre of cord, flag and lamp at a time, each tilted along the line's sag
     for (const [x0, z0, x1, z1, sag, h] of [...LINES, ...LANE_LINES]) {
       const L = Math.hypot(x1 - x0, z1 - z0), n = Math.round(L), y0 = ground(x0, z0) + (h || LINE_H), y1 = ground(x1, z1) + (h || LINE_H);
@@ -51,7 +52,10 @@ export class HeroStretch {
       if ((hero ? PLACES : STREET_PLACES).some(([t, a, b]) => t.startsWith('shutter') && Math.hypot(a - x, b - s) < 2)) continue; // (nothing trades in front of a shut door)
       all.push({ t: L[Math.floor(Math.abs(x * 3.1 + s * 1.7)) % L.length], x, z: s, a: S[i + 3], y: S[i + 4], lane: !hero });
     }
-    if (z.meta.shops) z.meta.shops = keep;
+    // (its bikes and scooters are the street's own kind, for you to ride off on: streetRides.js)
+    for (const p of all) keep.push(...(p.t === 'scooter' ? [7, p.x, p.z, p.a, p.y, Math.abs(p.x * 0.77) % 1] : bikesOf(p, p.y)));
+    all = all.filter((p) => p.t !== 'scooter');
+    z.meta.shops = keep;
     // what each stands on is known before its shape is in: people, the crossing's crowd and you go round it from the
     // start (plateau.js collidersNear)
     for (const P of all) {
@@ -162,20 +166,20 @@ export class HeroStretch {
       let nv = 0, ni = 0;
       P.forEach((p) => {
         const A = kit[p.t + tier];
-        for (const k of lit ? ['glow'] : ['base', 'tint']) if (A?.[k]) { parts.push([p, A[k], k]); nv += A[k].attributes.position.count; ni += A[k].index.count; }
+        for (const k of lit ? ['glow'] : ['base', 'tint']) if (A?.[k]) { const I = standOnly(A[k], p.t); if (!I.length) continue; parts.push([p, A[k], k, I]); nv += A[k].attributes.position.count; ni += I.length; }
       });
       if (!nv) continue;
       const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uv = new Uint16Array(nv * 2), col = new Uint16Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
       const tint = new THREE.Color();
       let v = 0, q = 0;
-      for (const [p, g, k] of parts) {
-        const { position: gp, normal: gn, uv: gu, color: gc } = g.attributes, I = g.index, c = Math.cos(p.a), s = Math.sin(p.a);
+      for (const [p, g, k, I] of parts) {
+        const { position: gp, normal: gn, uv: gu, color: gc } = g.attributes, c = Math.cos(p.a), s = Math.sin(p.a);
         // it stands on the street's slope with its sides upright: its foot follows the ground, as the guard rails do
         const flat = this.kinds[p.t].wall && !p.t.startsWith('cloth'), gx = flat ? 0 : (this.ground(p.x + 0.8, p.z) - this.ground(p.x - 0.8, p.z)) / 1.6, gz = flat ? 0 : (this.ground(p.x, p.z + 0.8) - this.ground(p.x, p.z - 0.8)) / 1.6;
         const kx = p.dir ? p.dir[0] * p.tilt : Math.abs(gx) < 0.2 ? gx : 0, kz = p.dir ? p.dir[1] * p.tilt : Math.abs(gz) < 0.2 ? gz : 0;
         const L = k === 'tint' && this.paint[p.t]; tint.setHex(L ? L[Math.floor(Math.abs(p.x * 7.7)) % L.length] : 0xffffff);
         if (L) { const w = tint.clone().setHex(0xf1ebdc); tint.r /= w.r; tint.g /= w.g; tint.b /= w.b; } // (it was built in paper white)
-        for (let i = 0; i < I.count; i++) idx[q++] = I.getX(i) + v;
+        for (let i = 0; i < I.length; i++) idx[q++] = I[i] + v;
         for (let i = 0; i < gp.count; i++, v++) {
           const x = gp.getX(i), z = gp.getZ(i), dx = c * x + s * z, dz = -s * x + c * z, a = gn.getX(i), b = gn.getZ(i);
           pos[v * 3] = p.x + dx; pos[v * 3 + 1] = p.y + gp.getY(i) + dx * kx + dz * kz; pos[v * 3 + 2] = p.z + dz;

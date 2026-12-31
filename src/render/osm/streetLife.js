@@ -709,7 +709,7 @@ export class StreetLife {
     this.group.add(group);
     const c = { group, type, live: false, pos: new THREE.Vector3(), yaw: 0, shove: new THREE.Vector3(), len: VEHICLE_SPECS[type]?.len || 4.2, lights: [], heavy: type === 'bus' || type === 'truck' || type === 'firetruck', blues: type === 'ambulance' || type === 'jpambulance' || type === 'firetruck' };
     vehicleModel(type).then((m) => {
-      const rig = m.userData.rig;
+      const rig = m.userData.rig; c.model = m.userData.real;
       if (rig) {
         // the Blender-kit cars: paint per car (taxis in the local livery), their own lamps, rolling wheels
         if ((type === 'sedan' || type === 'suv' || type === 'pickup') && rig.paint) rig.paint.color.set(pick(PAINT));
@@ -1184,7 +1184,7 @@ export class StreetLife {
     }
     audio.scream(1);
     this.panic(c.pos.x, c.pos.z, 16, null, c.pos.y);
-    return { type: c.type, paint, pos: c.pos.clone(), yaw: c.yaw };
+    return { type: c.type, model: c.model, paint, pos: c.pos.clone(), yaw: c.yaw };
   }
 
   // your car against a traffic car: three circles each

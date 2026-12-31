@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NW, FETCH_MAX, FIELD, Waves, seaState, toward, smooth, whitecaps } from './seaState.js';
+import { NW, FETCH_MAX, FIELD, Waves, seaState, shelf, toward, smooth, whitecaps } from './seaState.js';
 import { waterVert, waterFrag, bankVert, BANK_FRAG } from './waterShaders.js';
 import { WaterDetail, WaterMirror, foamTexture, TILE_A, TILE_B } from './waterDetail.js';
 import { lean } from '../lean.js';
@@ -45,7 +45,6 @@ function tileXY(lat, lon) {
 // what the kind byte (0..1) makes of a cell: sea and inland shares (pools: neither, so no waves)
 const seaK = (b) => smooth(0.8, 0.95, b), inlandK = (b) => smooth(0.45, 0.6, b) * (1 - seaK(b));
 // depth (m) from the distance to the shore (m): a shelving bank
-const ramp = (d) => 0.35 + d * 0.11;
 
 // a disc of rings round (0, 0): a dense centre, then rings that widen out to MESH_R by a constant share
 function discGeometry(SEGS, grow) {
@@ -382,7 +381,7 @@ export class EarthWater {
       const kind = m[2] > 0.8 ? 'sea' : m[2] > 0.45 ? 'inland' : 'pool';
       // shelving from the shore; pools 1.7 m, rivers and lakes to 7 m, the sea as deep as its floor in the elevation data
       const cap = kind === 'pool' ? 1.7 : kind === 'inland' ? 7 : Math.max(7, this.gridAt(this.depth, cu, cv));
-      const depth = Math.max(0.3, Math.min(cap, ramp(d)));
+      const depth = Math.max(0.3, Math.min(cap, shelf(kind, d)));
       out.base = base; out.y = base; out.depth = depth; out.bed = base - depth; out.kind = kind; out.shore = d; out.slopeX = 0; out.slopeZ = 0; out.expo = 0;
       if (kind === 'pool') return out;
       const f = this.read(this.field, FIELD, cu, cv, _f), W = this.waves;

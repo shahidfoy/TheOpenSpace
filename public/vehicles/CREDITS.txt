@@ -10,6 +10,5 @@ sedan.glb   "generic modern four-door hatchback car"
 taxi.glb    "generic yellow city taxi sedan with a roof sign"
 sports.glb  "generic sleek two-seat sports car"
 motorbike.glb  "generic sport motorcycle"
-bicycle.glb    "generic road bicycle"
 plane.glb      "generic small single-engine propeller light aircraft"
-(The hang glider is modelled in code: src/render/drive/vehicleModels.js.)
+(The hang glider, the bicycle, the jet ski and the skateboard are modelled in code: src/render/drive, src/render/water.)

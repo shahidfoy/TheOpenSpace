@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ownModel } from '../drive/vehicleModels.js';
 import { Area, label } from './area.js';
 import { Car } from '../drive/earthDrive.js';
 import { seat } from '../eden/garage.js';
@@ -102,7 +103,7 @@ export class Proving {
   // out with one of yours: painted as you have it, you on it or in it
   take(type) {
     this.leave(true); this.type = type;
-    const car = (this.car = new Car(type)); car.applyCustom(locker.wrap(this.view.app.state.earth.custom?.[type] || {})); this.area.scene.add(car.group);
+    const car = (this.car = new Car(type, ownModel(type))); car.applyCustom(locker.wrap(this.view.app.state.earth.custom?.[type] || {})); this.area.scene.add(car.group);
     this.lap = new Lap(this.best[type] ?? null); this.place();
     let n = 0; const get = () => { if (this.car !== car) return; if (this.view.char && (car.loaded || ++n > 100)) this.off = seat(car, this.view.char, this.area.scene); else setTimeout(get, 80); }; get();
     this.hud.show(type); document.body.classList.add('track');
@@ -123,7 +124,7 @@ export class Proving {
     const c = this.car, dt = Math.min(0.05, dtReal); this.T += dt; this.water.value = this.T; if (!c) return;
     if (this.view.uiOpen) { I.move.x = I.move.y = 0; I.jump = I.boost = false; }
     const env = { ground: groundAt, cols: this.cols, road: null, water: { at: (x, z, o) => waterAt(x, z, o, this.T) } };
-    c.update(dt, { throttle: I.move.y, steer: I.move.x, handbrake: !!I.jump, boost: !!I.boost, help: true }, env); this.view.char?.update(dt);
+    c.update(dt, { throttle: I.move.y, steer: I.move.x, jump: !!I.jump, handbrake: !!I.jump, boost: !!I.boost, help: true }, env); this.view.char?.update(dt);
     c.impact = 0; if (c.health < 0.35) c.health = 0.35; // (nothing is ever wrecked in here)
     // a car in the lagoon, or anything gone over the hills: back to the line
     if ((c.flood != null && c.flood > 1.4) || Math.abs(c.pos.x) > 560 || c.pos.z < -560 || c.pos.z > 620) { this.view.app.hud?.toast(c.flood != null ? 'That one doesn\'t float · back to the line' : 'Back to the line', ''); this.place(); }

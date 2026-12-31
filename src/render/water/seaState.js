@@ -205,3 +205,9 @@ export function detailWaves(tile, long, short, variance, windFrom, seed) {
   return { n: out, tile };
 }
 export const seaVariance = (U) => 0.003 + 0.00512 * clamp(U, 0.6, 18);
+
+// how deep it is d metres from the shore, before its floor (earthWater.js at): a beach you wade out from; but a canal, a
+// river in town, a dock or a pool has an upright side, and you float from its very edge. (All of them went down like the
+// beach, 11 cm a metre: nothing under some 18 m across was ever deep enough to swim in, and off a quay you stood stuck at
+// the foot of its wall.) 1.6 m: enough for the tallest of you to float
+export const shelf = (kind, d) => (kind === 'pool' ? 1.6 + d * 0.1 : kind === 'inland' ? 1.6 + d * 0.4 : 0.35 + d * 0.19);
