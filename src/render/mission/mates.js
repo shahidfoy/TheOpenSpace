@@ -4,12 +4,14 @@ import { HumanSword } from '../chars/katana.js';
 import { CLASSES } from '../chars/classes.js';
 import { lightUp } from '../chars/charLight.js';
 import { Aura } from '../chars/aura.js';
+import { clearPose } from '../chars/poses.js';
 import { UNLOCK } from '../../data/loot.js';
 import { sink } from '../osm/under/sunk.js';
 import { defOfCode, isMade } from '../../creator/mine.js';
 
 // THE OTHERS in a mission, as they are on their own machines: their character, their weapon in their hand, the clip they
-// are in and how far into it. Where they are comes from the mission (x, z, height over the street).
+// are in and how far into it. Where they are comes from the mission (x, z, height over the street); out of one, from
+// render/together.js (which gives the height itself: y).
 const WEAPON = ['', 'sword', 'gun'];
 
 export class Mates {
@@ -38,13 +40,14 @@ export class Mates {
   }
   step(m, p, dt) {
     const M = this.M, x = p.x + M.off.x, z = p.z + M.off.z;
-    m.pos.set(x, M.floor(p.x, p.z) + Math.max(-6, p.h || 0), z); m.p = p;
+    m.pos.set(x, p.y ?? M.floor(p.x, p.z) + Math.max(-6, p.h || 0), z); m.p = p;
     if (!m.ch) return;
-    const c = m.ch; c.root.visible = !p.lost; c.root.position.copy(m.pos); c.root.rotation.y = p.yaw;
+    const c = m.ch; c.root.visible = !p.lost && !p.hid; c.root.position.copy(m.pos); c.root.rotation.y = p.yaw;
     if (p.down) { c.root.rotation.x = -1.45; c.root.position.y += 0.18; } else c.root.rotation.x = 0;
+    if (p.seat) { p.seat(c, !m.sat); m.sat = true; } else if (m.sat) { m.sat = false; clearPose(c); c.root.rotation.z = 0; m.clip = ''; } // (on a friend's motorbike: render/together.js)
     sink(c.root, !!M.view.osm?.rail?.sunk(m.pos.x, m.pos.y, m.pos.z)); // (on a station's steps)
     const [clip, time, speed, held] = p.anim || ['idle', 0, 1, 0];
-    if (clip && clip !== m.clip) { m.clip = clip; c.play(clip, { fade: 0.12, time: time || 0, speed: speed || 1, restart: true }); }
+    if (m.sat) { /* (the saddle has them) */ } else if (clip && clip !== m.clip) { m.clip = clip; c.play(clip, { fade: 0.12, time: time || 0, speed: speed || 1, restart: true }); }
     else if (c.current && Math.abs(c.current.time - time) > 0.4 && !/idle|run|walk/.test(clip)) c.current.time = time;
     const wear = M.app.missions.crew?.roster.find((r) => r.id === p.id)?.wear || [];
     (m.aura ||= new Aura(M.scene)).update(dt, c.root, c.height, UNLOCK[wear[1]]?.look || null);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { lateBy } from '../src/audio/click.js';
+import { BREATHS } from '../src/audio/garden.js';
 import { mixAt } from '../src/audio/mix.js';
 
 const read = (f) => JSON.parse(fs.readFileSync(new URL(`../src/audio/${f}.json`, import.meta.url))), MORE = read('more'), BANK = read('bank');
@@ -40,4 +41,9 @@ test('at any speed one or two neighbouring loops play, never silence', () => {
     const g = mixAt(R, r), on = g.map((v, i) => (v > 0 ? i : -1)).filter((i) => i >= 0), p = g.reduce((n, v) => n + v * v, 0);
     assert.ok(on.length >= 1 && on.length <= 2 && on.at(-1) - on[0] <= 1); assert.ok(p > 0.7 && p < 1.01);
   }
+});
+
+test('the cats have their recording, and it is long enough for its breaths', () => {
+  const size = fs.statSync(new URL('../public/audio/sfx/purr.mp3', import.meta.url)).size; // (80 kbit/s)
+  assert.ok(size * 8 / 80000 >= BREATHS.at(-1), 'too short'); for (let i = 1; i < BREATHS.length; i++) assert.ok(BREATHS[i] - BREATHS[i - 1] > 1);
 });

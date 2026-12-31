@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-31
+
+### Added
+
+- **Explore with friends.** Up to four of you can walk about Eden, train in the sim and go through the streets of Earth together, on foot or driving, with your names over your heads. Press Friends in Eden or in the street's menu.
+- Invite a friend with a link that opens the game ready to join, or with a room code where there is a room server.
+- See where each friend is, go straight to them, or call everybody to you. The same crew can set off on an extraction mission.
+
+### Changed
+
+- The cats purr with a real cat's purr, breath by breath, each in a voice of its own.
+
+### Fixed
+
+- Joining an extraction crew by a pasted invite works again: the reply to send back is shown. Before, the board went to an empty crew list instead.
+- A crew no longer falls apart when one machine is held up for some seconds, as while a city loads.
+
 ## [0.63.0] - 2026-12-30
 
 ### Added
@@ -1875,7 +1892,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.63.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.64.0...HEAD
+[0.64.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.60.1...v0.61.0

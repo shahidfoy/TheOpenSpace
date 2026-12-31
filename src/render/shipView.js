@@ -641,6 +641,7 @@ export class ShipView {
     else if (a === 'settings') { const H = this.app.hud; if (H.panel) H.close(); else H.open('settings'); }
     else if (a === 'wardrobe') this.openWardrobe();
     else if (a === 'missions') this.app.missions.open();
+    else if (a === 'friends') this.app.together.open();
     else if (a === 'sim') this.fade(() => this.go(this.sim));
     else if (a === 'deck') this.fade(() => this.go(this.deck));
     else if (a === 'exit') this.fade(() => this.app.setMode('local'));
@@ -665,7 +666,7 @@ export class ShipView {
     el.className = 'ship-hud'; el.hidden = true;
     el.innerHTML = `
       <div class="sh-title"></div>
-      <div class="sh-btns"><div class="sh-drop" hidden><button class="sh-drop-go" data-act="drop"><i>⤓</i><span><b>DROP TO EARTH</b><small></small></span><kbd>T</kbd></button><button class="sh-drop-more" data-act="nav" title="Pick another destination at the navigation table">⋯</button></div><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="tutorial" hidden>↻ TUTORIAL</button><button class="sh-btn" data-act="portal" hidden>◎ PLACES</button><button class="sh-btn sim-set" data-act="settings" hidden aria-label="Settings">⚙</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
+      <div class="sh-btns"><div class="sh-drop" hidden><button class="sh-drop-go" data-act="drop"><i>⤓</i><span><b>DROP TO EARTH</b><small></small></span><kbd>T</kbd></button><button class="sh-drop-more" data-act="nav" title="Pick another destination at the navigation table">⋯</button></div><button class="sh-btn" data-act="leaveMech" hidden>⏏ LEAVE MECH <kbd>X</kbd></button><button class="sh-btn" data-act="tutorial" hidden>↻ TUTORIAL</button><button class="sh-btn" data-act="portal" hidden>◎ PLACES</button><button class="sh-btn sim-set" data-act="settings" hidden aria-label="Settings">⚙</button><button class="sh-btn" data-act="deckmap" hidden>⌗ DECK MAP <kbd>M</kbd></button><button class="sh-btn" data-act="friends">⚇ FRIENDS</button><button class="sh-btn" data-act="deck" hidden>⟲ EXIT SIM</button><button class="sh-btn" data-act="helm" hidden>STAND UP <kbd>E</kbd></button><button class="sh-btn spar" data-act="spar" hidden>⚔ START SPARRING <kbd>Enter</kbd></button></div>
       <div class="sh-help"></div>
       <button class="sh-prompt" hidden></button><button class="sh-prompt sh-also" hidden></button>
       <div class="sh-load" hidden></div>

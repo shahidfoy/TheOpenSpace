@@ -23,4 +23,4 @@ export const MISSIONS = [
 ];
 export const MISSION = Object.fromEntries(MISSIONS.map((m) => [m.id, m]));
 export const DIFF = Object.fromEntries(DIFFICULTY.map((d) => [d.id, d]));
-export const PROTOCOL = 1; // (both ends of a co-op game must speak the same: raise it whenever a message changes)
+export const PROTOCOL = 2; // (both ends of a co-op game must speak the same: raise it whenever a message changes)

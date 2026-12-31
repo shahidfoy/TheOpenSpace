@@ -12,6 +12,7 @@
 //   title.active · title.hold (nothing to draw behind it) · title.rest (nor anything to move)
 //
 // It pulls in nothing heavy: the game's own modules reach it through `app`.
+import { linked } from '../sim/together.js';
 import { titleUrl, me, thumbUrl, upright, FRAME } from './scenes.js';
 import { applyTokens } from './motion.js';
 import './title.css';
@@ -68,6 +69,8 @@ class TitleScreen {
     this.pick(0);
     // (the page was opened by a link to the character creator, or to somebody's character: creator/link.js. As if that had been pressed)
     if (!this.plain && /[#?&](create\b|character=)/.test(location.search + location.hash)) { this.pick(this.items.findIndex(([id]) => id === 'creator')); this.run('creator', 'link'); }
+    // (or by a friend's invite: sim/together.js)
+    else if (!this.plain && linked(location.hash)) this.run('friends');
   }
 
   // the still and the character over it, in the shape of the screen (index.html has put the first ones up already)
@@ -135,7 +138,7 @@ class TitleScreen {
     if (!this.app) { this.want = [what, kind, id]; this.el.classList.add('waiting'); this.shut(); return; }
     this.start();
     const A = this.api;
-    if (what === 'missions') A.missions(); else if (what === 'creator') A.creator(kind); else if (what === 'go') A.drop(kind, id); else if (what === 'nav') A.nav(); else if (what === 'help') A.help(); else A.start();
+    if (what === 'missions') A.missions(); else if (what === 'friends') A.friends(); else if (what === 'creator') A.creator(kind); else if (what === 'go') A.drop(kind, id); else if (what === 'nav') A.nav(); else if (what === 'help') A.help(); else A.start();
   }
   key(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
