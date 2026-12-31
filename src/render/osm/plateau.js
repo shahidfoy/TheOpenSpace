@@ -6,7 +6,9 @@ import { Expressway, tidy } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { KitTiers, tierKit } from './kitTiers.js';
 import { tower109 } from './tower109.js';
-import { arcadeFronts, arcadeSolids, clearFronts, inFront } from '../arcade/front.js';
+import { arcadeFronts, arcadeSolids, clearFronts } from '../arcade/front.js';
+import { inFront, CLEAR } from '../../data/shops.js';
+import { shells } from './under/realExits.js';
 import { ShibuyaStation } from './shibuyaStation.js';
 import { GinzaStation } from './ginzaStation.js';
 import * as STREET_GREEN from '../../data/shibuyaGreen.js';
@@ -259,6 +261,7 @@ function edgeProfile({ n, cell, half, min, H, M }, xw) {
 const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere();
 
 // a building that stood wholly in a road or on the railway (posts-shibuya.mjs): the opening left only its roof in the air
+function clearShells(z, data, gone = []) { return leaveOut(data, z.Z.id === 'shibuya' ? [...gone, ...shells(data.pieces)] : gone); } // (its subway entrances, which it has as buildings too: ours stand there)
 function leaveOut(data, gone) {
   if (!gone) return data;
   for (const M of data.meshes) {
@@ -417,7 +420,7 @@ export class Plateau {
       this.layer.group.add(z.group);
       // the chunks, two at a time in the worker; each goes into the scene as it comes
       const todo = meta.chunks.slice();
-      const next = async () => { for (let c; (c = todo.shift()); ) z.chunks.push(await this.buildChunk(z, leaveOut(await unpack(base + c.file), meta.gone?.[c.file]))); };
+      const next = async () => { for (let c; (c = todo.shift()); ) z.chunks.push(await this.buildChunk(z, clearShells(z, await unpack(base + c.file), meta.gone?.[c.file]))); };
       await Promise.all([next(), next()]);
       if (meta.posts?.length) this.posts(z, meta.posts);
       await this.extras(z, meta);
@@ -910,6 +913,8 @@ export class Plateau {
   coverAt(Z, x, s) { const G = Z.ground, i = Math.min(G.n - 1, Math.max(0, Math.floor((x + G.half) / G.cell))), j = Math.min(G.n - 1, Math.max(0, Math.floor((s + G.half) / G.cell))); return G.cover[j * G.n + i] === 1; }
   // the same at scene (x, z)
   insideSurvey(x, z) { return this.zones.some((Z) => { if (Z.state !== 'ready' || Z.off == null) return false; const lx = x - Z.group.position.x, lz = z - Z.group.position.z; return Math.abs(lx) < Z.Z.half && Math.abs(lz) < Z.Z.half && this.coverAt(Z, lx, lz); }); }
+  // is scene (x, z) before a shop you can go into, where no subway entrance may stand? (data/shops.js)
+  beforeShop(x, z) { const Z = this.zones.find((q) => q.Z.id === 'shibuya' && q.state === 'ready'); return !!Z && inFront(x - Z.group.position.x, z - Z.group.position.z, 0.5, CLEAR); }
   // is scene (x, z) in a zone that is in?
   inside(x, z) { return this.zones.some((Z) => Z.state === 'ready' && Z.off != null && Math.abs(x - Z.group.position.x) < Z.Z.half && Math.abs(z - Z.group.position.z) < Z.Z.half); }
   // is scene (x, z) on a surveyed carriageway?

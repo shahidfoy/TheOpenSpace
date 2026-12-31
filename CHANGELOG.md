@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-31
+
+### Added
+
+- Shibuya's subway entrances B2, B3 and B4 stand where they really are, under the swept blue roof they really have, with stairs that go down. The bare shells that stood there are gone.
+- Shibuya's subway entrances have their real numbers (A7a, B3, C1), from OpenStreetMap.
+
+### Fixed
+
+- No subway entrance stands in front of an arcade any more. Any shop added to `src/data/shops.js` keeps its front clear in the same way (#243).
+- People come out of the subway and walk off down the pavement, and others go in, where they used to vanish on the top step (#243).
+- No more invisible walls on subway stairs: a wall was built across some of them, and close to the side you walked on air over the steps.
+
 ## [0.71.0] - 2026-12-31
 
 ### Added
@@ -2040,7 +2053,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.71.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.72.0...HEAD
+[0.72.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.3...v0.71.0
 [0.70.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.2...v0.70.3
 [0.70.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.1...v0.70.2

@@ -2,6 +2,8 @@ import { easeBends } from './easeBends.js';
 import { bound, faced } from './under/wayfinding.js';
 import { leftHandTraffic } from './streetLife.js';
 import { stationCrossings, paintCrossings } from './stationCross.js';
+import { numberAt, surveyed } from './under/realExits.js';
+import { BOX } from './under/sweptRoof.js';
 import { waysIn } from './stationNav.js';
 import { metroStyle, lining, invert } from './metroStyle.js';
 import * as THREE from 'three';
@@ -33,7 +35,7 @@ import { onSeg } from './onSeg.js';
 import { follow as followOver, tie } from './under/tieTracks.js';
 import { CEIL, meeting } from './under/field.js';
 import { drawCrossing, joinPlatforms } from './under/crossing.js';
-import { OPEN, WELL_HW } from './under/plan.js';
+import { OPEN } from './under/plan.js';
 import { openingOf, sameOpenings } from './deckOpening.js';
 import { surfaceFrame } from './under/surfaces.js';
 import { canopyOver, hallCeilingMaterial, sideWallMaterial, tiledFloor, tileMaterial } from './under/platform.js';
@@ -92,6 +94,7 @@ function mats() {
     tactile: std({ color: 0xf2c200, roughness: 0.6 }),
     steel: std({ color: 0x6e737a, metalness: 0.6, roughness: 0.45 }),
     seat: std({ color: 0x2f5a8c, roughness: 0.5 }),
+    blue: std({ color: 0x2f5596, metalness: 0.25, roughness: 0.45, side: THREE.DoubleSide }), // (the swept roofs: under/sweptRoof.js)
     canopy: std({ color: 0xe8e8e4, metalness: 0.2, roughness: 0.5 }),
     glass: std({ color: 0x9fb8c4, metalness: 0.1, roughness: 0.1, transparent: true, opacity: 0.45 }),
     beam: std({ color: 0xb8b5ae }),
@@ -374,7 +377,9 @@ export class Railways {
     const surf = (x, z) => {
       const g0 = gnd(x, z);
       if (!t.mesh) return g0;
-      const s = this.view.standAtXZ(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, g0 + 3);
+      // (without the stations' floors: laid anew, a tile still has its old stairs in it, and took the steps in an opening for the
+      // pavement, 3 m down. A wall was built to there, right across the new stair)
+      this.blind = true; const s = this.view.standAtXZ(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, g0 + 3); this.blind = false;
       return s != null && Math.abs(s - g0) < 8 ? s : g0;
     };
     // the street surfaces drawn over a tile point, as heights (undefined: not known yet, ask again next frame)
@@ -664,7 +669,7 @@ export class Railways {
       const { x: X, z: Z } = spot;
       return [[0, 0], [more, 0], [-more, 0], [0, more], [0, -more]].some(([a, b]) => survey.roadAt(X + a, Z + b)) || onCarriage(x, z, more, true);
     };
-    const stairG = new Geo(), glassG = new Geo(), frame = new Geo();
+    const stairG = new Geo(), glassG = new Geo(), frame = new Geo(), blueG = new Geo();
     // ---- stations: the real names; platforms where the track runs past them
     const near = (x, z, list, maxD) => { // nearest point on any track in list: {T, i, d}
       let best = null;
@@ -1320,9 +1325,10 @@ export class Railways {
     // ---- the concourse over them all, and the ways in
     const cutLines = lines.filter((L) => L.own && L.riseY).map((L) => { const b = [Infinity, -Infinity, Infinity, -Infinity], p = L.pts; for (let i = 0; i < p.length; i += 2) { b[0] = Math.min(b[0], p[i] - 9); b[1] = Math.max(b[1], p[i] + 9); b[2] = Math.min(b[2], p[i + 1] - 9); b[3] = Math.max(b[3], p[i + 1] + 9); } return [L, b]; }), wetAt = new Map();
     const barred = (x, z) => { const i = Math.round(x / 2), j = Math.round(z / 2), k = i * 65536 + j; let v = wetAt.get(k); if (v === undefined) { x = i * 2; z = j * 2; wetAt.set(k, (v = !!water?.at(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, wat) || cutLines.some(([L, b]) => x > b[0] && x < b[1] && z > b[2] && z < b[3] && nearCut(L, x, z)))); } return v; };
-    const under = yield* U.build({ walks: R?.walks || [], gates, road: onStreet, solid: this.standing(t, gnd), barred, snug: inSurvey, street: { frame, glass: glassG, stone: plat }, guards });
+    const ways0 = this.realExits(t, gates), stands = this.standing(t, gnd), atShop = (x, z) => { const v = this.trains.toScene(t, x, z, spot); return survey.beforeShop(v.x, v.z); };
+    const under = yield* U.build({ walks: R?.walks || [], gates: ways0, road: onStreet, solid: (x, z) => atShop(x, z) || stands(x, z), barred, snug: inSurvey, street: { frame, glass: glassG, stone: plat, blue: blueG, light: lampG }, guards });
     for (const [x, z] of U.at || []) laid.push([x, z, gnd(x, z)]);
-    for (const [G, m, sh] of [[stairG, MM.stair], [plat, MM.concrete, true], [platEdge, MM.tactile], [canopy, MM.canopy, true], [tile, (this.tileMat ||= tileMaterial(this.layer.U)), false], [lampG, MM.light], [seat, MM.seat], [glassG, MM.glass], [frame, MM.steel]]) { yield;
+    for (const [G, m, sh] of [[stairG, MM.stair], [plat, MM.concrete, true], [platEdge, MM.tactile], [canopy, MM.canopy, true], [tile, (this.tileMat ||= tileMaterial(this.layer.U)), false], [lampG, MM.light], [seat, MM.seat], [glassG, MM.glass], [frame, MM.steel], [blueG, MM.blue, true]]) { yield;
       const o = G.mesh(m, sh);
       if (!o) continue;
       if (G === plat) o.userData.railSolid = true; // (what a camera down there can't see through: the ride's outside view checks its sight of the train against these)
@@ -1560,7 +1566,7 @@ export class Railways {
   // within reach of it (a step down or up); null if none. feet: to stand on, so not a tram stop in the street itself,
   // which has no platform: its floor is the track's own even line, up to a metre over or under a steep street
   floorAt(x, z, hint, feet = false) {
-    if (hint == null) return null;
+    if (hint == null || this.blind) return null; // (blind: only the street itself is asked after: surf in buildNow)
     let best = null;
     for (const t of this.layer.tiles.values()) {
       if (!t.mesh || !t.rail || !t.box) continue;
@@ -1686,7 +1692,10 @@ export class Railways {
   // the same for a stair planned by the map's streets before the survey was in, that stands in one of the survey's
   strayed(t) {
     const P = this.layer.plateau, v = this.tmp;
-    return !!t.rail.under?.exits.some((X) => [0, OPEN / 2, OPEN].some((s) => [-WELL_HW, 0, WELL_HW].some((a) => { this.trains.toScene(t, X.m[0] + X.u[0] * s - X.u[1] * a, X.m[1] + X.u[1] * s + X.u[0] * a, v); return P.roadAt(v.x, v.z); })));
+    // (nor was it known then where the real entrances stand, nor what shops there are)
+    const Z = P.zones.find((q) => q.Z.id === 'shibuya' && q.state === 'ready' && q.off != null), g = Z?.group.position;
+    if (g && t.rail.under?.exits.some((X) => { this.trains.toScene(t, ...X.m, v); return P.insideSurvey(v.x, v.z) && (P.beforeShop(v.x, v.z) || numberAt(v.x - g.x, v.z - g.z, 14)); })) return true;
+    return !!t.rail.under?.exits.some((X) => [0, OPEN / 2, OPEN].some((s) => [-X.hw, 0, X.hw].some((a) => { this.trains.toScene(t, X.m[0] + X.u[0] * s - X.u[1] * a, X.m[1] + X.u[1] * s + X.u[0] * a, v); return P.roadAt(v.x, v.z); })));
   }
   settled() {
     for (const t of this.layer.tiles.values()) {
@@ -1696,6 +1705,17 @@ export class Railways {
       t.mesh.userData.adrift = off;
       if (off && t.edge < 400 && this.layer.building?.t !== t) t.hz = -1;
     }
+  }
+  // the entrances the map has in tile t, with what is known of the real ones: their numbers, and where the surveyed ones stand (under/realExits.js)
+  realExits(t, gates) {
+    const Z = this.layer.plateau.zones.find((q) => q.Z.id === 'shibuya' && q.state === 'ready' && q.off != null); if (!Z) return gates;
+    const g = Z.group.position, a = t.mesh?.rotation.y || 0, c = Math.cos(a), s = Math.sin(a), v = new THREE.Vector3(), out = gates.map((q) => { this.trains.toScene(t, q.x, q.z, v); const no = numberAt(v.x - g.x, v.z - g.z); return no ? { ...q, no } : q; });
+    for (const X of surveyed) {
+      const [x, z] = this.local(t, X.m[0] + g.x, X.m[1] + g.z); if (x < 0 || z < 0 || x > t.S || z > t.S) continue;
+      const i = out.findIndex((q) => q.no === X.no), q = i < 0 ? { kind: 'entrance', name: '', en: '' } : out.splice(i, 1)[0];
+      out.push({ ...q, no: X.no, x, z, fixed: { m: [x, z], slide: X.slide, hw: X.hw, swept: true, u: [X.u[0] * c - X.u[1] * s, X.u[0] * s + X.u[1] * c] } });
+    }
+    return out;
   }
   // does something stand at (x, z) of the tile: a building by the map's outline, or whatever you would walk into there (a
   // surveyed city's walls are not where the map has them). Street furniture doesn't count: it makes way (clearWays). A
@@ -1730,8 +1750,8 @@ export class Railways {
       for (const X of t.rail.under.exits) {
         let D = X.door;
         if (!D || D.px !== p.x || D.py !== p.y || D.pz !== p.z) {
-          const w = X.hw + 0.3, poly = [];
-          for (const [s, a] of [[-0.3, -w], [OPEN + 0.45, -w], [OPEN + 0.45, w], [-0.3, w]]) { this.trains.toScene(t, X.m[0] + X.u[0] * s - X.u[1] * a, X.m[1] + X.u[1] * s + X.u[0] * a, v); poly.push(v.x, v.z); }
+          const w = X.hw + 0.3, poly = [], end = OPEN + 0.45 + (X.swept ? BOX : 0);
+          for (const [s, a] of [[-0.3, -w], [end, -w], [end, w], [-0.3, w]]) { this.trains.toScene(t, X.m[0] + X.u[0] * s - X.u[1] * a, X.m[1] + X.u[1] * s + X.u[0] * a, v); poly.push(v.x, v.z); }
           const xs = [0, 2, 4, 6].map((k) => poly[k]), zs = [1, 3, 5, 7].map((k) => poly[k]), y = p.y + X.y0;
           D = X.door = { kind: 'solid', door: true, px: p.x, py: p.y, pz: p.z, poly, min: new THREE.Vector3(Math.min(...xs), y - 0.8, Math.min(...zs)), max: new THREE.Vector3(Math.max(...xs), y + 2.9, Math.max(...zs)) };
         }
