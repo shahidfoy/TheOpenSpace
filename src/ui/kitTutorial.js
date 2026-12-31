@@ -20,7 +20,7 @@ const STEPS = [
   ['SCARLET SHROUD', 'Block with the sword. It takes most of a blow from the front, and every blow it takes brings your dash back sooner. You can still walk.',
     'Hold <kbd>F</kbd> or <kbd>right-click</kbd>', 'Hold <kbd>BLOCK</kbd>', 'Raise the block', 'block', 1],
   ['BLOODLINE AWAKENING', 'A sword stance. Every hit fills the meter and speeds your cuts up, until the chain becomes a whirlwind; hits steal life. Drawing the pistol drops the stance.',
-    '<kbd>K</kbd> or <kbd>C</kbd> to enter · keep attacking', '<kbd>AWAKEN</kbd> · hold <kbd>ATTACK</kbd>', 'Fill the meter until the whirlwind starts', 'whirlCut', 1],
+    '<kbd>B</kbd> or <kbd>C</kbd> to enter · keep attacking', '<kbd>AWAKEN</kbd> · hold <kbd>ATTACK</kbd>', 'Fill the meter until the whirlwind starts', 'whirlCut', 1],
   ['THOUSAND-FOLD SLASH', 'The ultimate, charged by dealing damage. Lay a path on the ground, confirm, and you dash down it; the path is then cut to ribbons while you fight on.',
     '<kbd>Q</kbd> to aim · <kbd>J</kbd> / <kbd>click</kbd> to confirm', '<kbd>ULT</kbd> to aim · <kbd>ATTACK</kbd> to confirm', 'Unleash it across the targets', 'ult', 1],
 ];
@@ -34,7 +34,7 @@ const SNIPER = {
   dashGun: ['LEAP BACK · RIFLE', 'With the rifle out the dash is a leap away from what is in front of you, and ends in a shot that slows and wounds it.', '<kbd>R</kbd> to the rifle · <kbd>E</kbd> leap', '<kbd>SWAP</kbd> to the rifle · <kbd>DASH</kbd>', 'Leap back with the rifle out'],
   block: ['BLOCK', 'Block with the scythe\'s shaft. It takes most of a blow from the front, and every blow it takes brings your dash back sooner.', 'Hold <kbd>F</kbd> (or <kbd>right-click</kbd> with the scythe out)', 'Hold <kbd>BLOCK</kbd> with the scythe out'],
   whirlCut: ['HOLD BREATH', 'Look through the scope and everything slows down but you. A weak point lights up on each target: hit it for double damage, and it gives you breath back. Walking, missing or being hit ends it.',
-    '<kbd>K</kbd> or <kbd>C</kbd> to hold it · <kbd>right-click</kbd> scope · <kbd>click</kbd> fire', '<kbd>AWAKEN</kbd> · <kbd>SCOPE</kbd> · <kbd>ATTACK</kbd>', 'Hit two weak points', 'weakHit', 2],
+    '<kbd>B</kbd> or <kbd>C</kbd> to hold it · <kbd>right-click</kbd> scope · <kbd>click</kbd> fire', '<kbd>AWAKEN</kbd> · <kbd>SCOPE</kbd> · <kbd>ATTACK</kbd>', 'Hit two weak points', 'weakHit', 2],
   ult: ['CLEAR THE LINE', 'The ultimate, charged by dealing damage. Sweep the crosshair over up to six targets to mark them, then confirm: a gun in orbit fires once at each. Dash or block calls it off, and costs nothing.',
     '<kbd>Q</kbd> to mark · <kbd>click</kbd> or <kbd>Q</kbd> to fire', '<kbd>ULT</kbd> to mark · <kbd>ATTACK</kbd> to fire', 'Mark a target and fire'],
 };

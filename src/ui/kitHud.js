@@ -14,7 +14,7 @@ export class KitHud {
     el.innerHTML = `
       <div class="kit-chip kit-weapon"><kbd>R</kbd><b></b><span class="kit-shells">${'<i></i>'.repeat(KIT.mag)}</span></div>
       <div class="kit-chip kit-dash"><kbd>E</kbd><b>DASH</b><em></em></div>
-      <div class="kit-chip kit-rage"><kbd>K</kbd><b>AWAKEN</b><em></em></div>
+      <div class="kit-chip kit-rage"><kbd>B</kbd><b>AWAKEN</b><em></em></div>
       <div class="kit-chip kit-ult"><kbd>Q</kbd><b>ULT</b><em></em></div>
       <div class="kit-arts"><div class="ka-en"><i></i><span></span></div>${'ZXV'.split('').map((k, i) => `<button type="button" class="ka" data-i="${i}"><kbd>${k}</kbd><b></b><em></em></button>`).join('')}</div>`;
     parent.appendChild(el);

@@ -30,7 +30,7 @@ import { locker } from '../../sim/locker.js';
 //                        a fan of shots that wounds; hold jump to dash upward (also in the air, twice; a hit gives one
 //                        back). With the stick held it runs straight on into a sprint. On a wall: a burst along it
 //   F / right-click hold Scarlet Shroud: block with the sword (you can still walk)
-//   K / C                Bloodline Awakening: a sword stance; hits fill a meter that speeds the cuts into a whirlwind
+//   B / C                Bloodline Awakening: a sword stance; hits fill a meter that speeds the cuts into a whirlwind
 //   Q                    Thousand-Fold Slash: lay a path, confirm with attack, dash down it; the path is cut to ribbons
 //   L                    launcher: a rising cut that carries you into the air; in the air: plunge with a shockwave
 
