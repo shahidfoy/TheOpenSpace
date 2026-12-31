@@ -4,6 +4,7 @@ import { leftHandTraffic } from './streetLife.js';
 import { stationCrossings, paintCrossings } from './stationCross.js';
 import { numberAt, surveyed } from './under/realExits.js';
 import { BOX } from './under/sweptRoof.js';
+import { backOf } from './under/pavilion.js';
 import { waysIn } from './stationNav.js';
 import { metroStyle, lining, invert } from './metroStyle.js';
 import * as THREE from 'three';
@@ -95,14 +96,16 @@ function mats() {
     steel: std({ color: 0x6e737a, metalness: 0.6, roughness: 0.45 }),
     seat: std({ color: 0x2f5a8c, roughness: 0.5 }),
     blue: std({ color: 0x2f5596, metalness: 0.25, roughness: 0.45, side: THREE.DoubleSide }), // (the swept roofs: under/sweptRoof.js)
+    bronze: std({ color: 0x5b463c, metalness: 0.5, roughness: 0.4 }), // (a pavilion's columns: under/pavilion.js)
     canopy: std({ color: 0xe8e8e4, metalness: 0.2, roughness: 0.5 }),
     glass: std({ color: 0x9fb8c4, metalness: 0.1, roughness: 0.1, transparent: true, opacity: 0.45 }),
+    clear: std({ color: 0xa9c4c8, metalness: 0.1, roughness: 0.08, transparent: true, opacity: 0.2, depthWrite: false }), // (a pavilion's panes)
     beam: std({ color: 0xb8b5ae }),
   };
   // ALL THE PLAIN COLOURS IN ONE. A dozen paints (steel, concrete, tile, tactile yellow …) in squares of 400 m were a
   // hundred draws round a big station. A tile's pieces go together by what they do (cast a shadow, stop the ride's
   // camera, lie under the street: paintOver), each point carrying the number of its paint, and look just as they did
-  M.paints = ['rail', 'concrete', 'tunnel', 'stair', 'tactile', 'steel', 'canopy', 'seat', 'beam'].map((k) => M[k]);
+  M.paints = ['rail', 'concrete', 'tunnel', 'stair', 'tactile', 'steel', 'canopy', 'seat', 'beam', 'bronze'].map((k) => M[k]);
   M.all = std({});
   const n = M.paints.length, U = { uPaint: { value: M.paints.map((m) => m.color) }, uGlow: { value: M.paints.map((m) => m.emissive) }, uFeel: { value: M.paints.map((m) => new THREE.Vector2(m.roughness, m.metalness)) } };
   M.all.onBeforeCompile = (sh) => {
@@ -669,7 +672,7 @@ export class Railways {
       const { x: X, z: Z } = spot;
       return [[0, 0], [more, 0], [-more, 0], [0, more], [0, -more]].some(([a, b]) => survey.roadAt(X + a, Z + b)) || onCarriage(x, z, more, true);
     };
-    const stairG = new Geo(), glassG = new Geo(), frame = new Geo(), blueG = new Geo();
+    const stairG = new Geo(), glassG = new Geo(), frame = new Geo(), blueG = new Geo(), bronzeG = new Geo(), clearG = new Geo();
     // ---- stations: the real names; platforms where the track runs past them
     const near = (x, z, list, maxD) => { // nearest point on any track in list: {T, i, d}
       let best = null;
@@ -1326,9 +1329,9 @@ export class Railways {
     const cutLines = lines.filter((L) => L.own && L.riseY).map((L) => { const b = [Infinity, -Infinity, Infinity, -Infinity], p = L.pts; for (let i = 0; i < p.length; i += 2) { b[0] = Math.min(b[0], p[i] - 9); b[1] = Math.max(b[1], p[i] + 9); b[2] = Math.min(b[2], p[i + 1] - 9); b[3] = Math.max(b[3], p[i + 1] + 9); } return [L, b]; }), wetAt = new Map();
     const barred = (x, z) => { const i = Math.round(x / 2), j = Math.round(z / 2), k = i * 65536 + j; let v = wetAt.get(k); if (v === undefined) { x = i * 2; z = j * 2; wetAt.set(k, (v = !!water?.at(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, wat) || cutLines.some(([L, b]) => x > b[0] && x < b[1] && z > b[2] && z < b[3] && nearCut(L, x, z)))); } return v; };
     const ways0 = this.realExits(t, gates), stands = this.standing(t, gnd), atShop = (x, z) => { const v = this.trains.toScene(t, x, z, spot); return survey.beforeShop(v.x, v.z); };
-    const under = yield* U.build({ walks: R?.walks || [], gates: ways0, road: onStreet, solid: (x, z) => atShop(x, z) || stands(x, z), barred, snug: inSurvey, street: { frame, glass: glassG, stone: plat, blue: blueG, light: lampG }, guards });
+    const under = yield* U.build({ walks: R?.walks || [], gates: ways0, road: onStreet, solid: (x, z) => atShop(x, z) || stands(x, z), barred, snug: inSurvey, street: { frame, glass: glassG, stone: plat, blue: blueG, light: lampG, pale: canopy, bronze: bronzeG, clear: clearG }, guards });
     for (const [x, z] of U.at || []) laid.push([x, z, gnd(x, z)]);
-    for (const [G, m, sh] of [[stairG, MM.stair], [plat, MM.concrete, true], [platEdge, MM.tactile], [canopy, MM.canopy, true], [tile, (this.tileMat ||= tileMaterial(this.layer.U)), false], [lampG, MM.light], [seat, MM.seat], [glassG, MM.glass], [frame, MM.steel], [blueG, MM.blue, true]]) { yield;
+    for (const [G, m, sh] of [[stairG, MM.stair], [plat, MM.concrete, true], [platEdge, MM.tactile], [canopy, MM.canopy, true], [tile, (this.tileMat ||= tileMaterial(this.layer.U)), false], [lampG, MM.light], [seat, MM.seat], [glassG, MM.glass], [frame, MM.steel], [blueG, MM.blue, true], [bronzeG, MM.bronze], [clearG, MM.clear]]) { yield;
       const o = G.mesh(m, sh);
       if (!o) continue;
       if (G === plat) o.userData.railSolid = true; // (what a camera down there can't see through: the ride's outside view checks its sight of the train against these)
@@ -1713,7 +1716,7 @@ export class Railways {
     for (const X of surveyed) {
       const [x, z] = this.local(t, X.m[0] + g.x, X.m[1] + g.z); if (x < 0 || z < 0 || x > t.S || z > t.S) continue;
       const i = out.findIndex((q) => q.no === X.no), q = i < 0 ? { kind: 'entrance', name: '', en: '' } : out.splice(i, 1)[0];
-      out.push({ ...q, no: X.no, x, z, fixed: { m: [x, z], slide: X.slide, hw: X.hw, swept: true, u: [X.u[0] * c - X.u[1] * s, X.u[0] * s + X.u[1] * c] } });
+      out.push({ ...q, no: X.no, x, z, fixed: { m: [x, z], slide: X.slide, hw: X.hw, roof: X.roof, u: [X.u[0] * c - X.u[1] * s, X.u[0] * s + X.u[1] * c] } });
     }
     return out;
   }
@@ -1750,7 +1753,7 @@ export class Railways {
       for (const X of t.rail.under.exits) {
         let D = X.door;
         if (!D || D.px !== p.x || D.py !== p.y || D.pz !== p.z) {
-          const w = X.hw + 0.3, poly = [], end = OPEN + 0.45 + (X.swept ? BOX : 0);
+          const w = X.hw + 0.3, poly = [], end = OPEN + 0.45 + (X.roof?.kind === 'swept' ? BOX : X.roof ? backOf(X.roof.len) - OPEN : 0);
           for (const [s, a] of [[-0.3, -w], [end, -w], [end, w], [-0.3, w]]) { this.trains.toScene(t, X.m[0] + X.u[0] * s - X.u[1] * a, X.m[1] + X.u[1] * s + X.u[0] * a, v); poly.push(v.x, v.z); }
           const xs = [0, 2, 4, 6].map((k) => poly[k]), zs = [1, 3, 5, 7].map((k) => poly[k]), y = p.y + X.y0;
           D = X.door = { kind: 'solid', door: true, px: p.x, py: p.y, pz: p.z, poly, min: new THREE.Vector3(Math.min(...xs), y - 0.8, Math.min(...zs)), max: new THREE.Vector3(Math.max(...xs), y + 2.9, Math.max(...zs)) };

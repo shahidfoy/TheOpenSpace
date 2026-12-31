@@ -254,7 +254,7 @@ export function* planUnder(I) {
     const main = new Set([...net.parts().values()].filter((L) => L.some((e) => e.hall)).flat());
     for (let k = 0; k < 40; k++) {
       yield; const q = net.at(...t, 95, (e) => !no.has(e) && main.has(e)) || net.at(...t, 95, (e) => !no.has(e)); if (!q) return false; const P = [f, t, [q.x, q.z]];
-      if (hyp(q.x - f[0], q.z - f[1]) > SNAP + 0.2 && inside(q.x, q.z) && clearLine(P.slice(1)) && !crosses([...wells, X], [t, P[2]], GEN + 0.2) && !overHole([t, P[2]], GEN) && place({ X, q, P }, { ...exitLabel(g.name, g.en), ...(g.no ? { no: g.no } : {}), gate: true, swept: !!g.fixed.swept })) return true;
+      if (hyp(q.x - f[0], q.z - f[1]) > SNAP + 0.2 && inside(q.x, q.z) && clearLine(P.slice(1)) && !crosses([...wells, X], [t, P[2]], GEN + 0.2) && !overHole([t, P[2]], GEN) && place({ X, q, P }, { ...exitLabel(g.name, g.en), ...(g.no ? { no: g.no } : {}), gate: true, roof: g.fixed.roof })) return true;
       no.add(q.e);
     }
     return false;

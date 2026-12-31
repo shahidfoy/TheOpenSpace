@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SHOPFRONTS, inFront } from '../src/data/shops.js';
 import { ARCADES } from '../src/data/arcades.js';
-import { EXITS, ROOFS } from '../src/data/shibuyaExits.js';
+import { EXITS, ROOFS, PAVILIONS } from '../src/data/shibuyaExits.js';
 import { surveyed, shells, beforeShop, numberAt } from '../src/render/osm/under/realExits.js';
 import { planUnder, OPEN, WELL_HW } from '../src/render/osm/under/plan.js';
 import { pavementWays } from '../src/render/osm/pavementWay.js';
@@ -19,9 +19,9 @@ test('no entrance is planned before a shop, whichever shop it is', () => {
   }
 });
 test('the surveyed entrances stand where the survey has them, with their real numbers, and before no shop', () => {
-  assert.equal(surveyed.length, ROOFS.length);
+  const known = [...ROOFS, ...PAVILIONS]; assert.equal(surveyed.length, known.length);
   for (const X of surveyed) {
-    const R = ROOFS.find((r) => r.no === X.no), E = EXITS.find((e) => e[0] === X.no), s = (X.m[0] - R.open[0]) * R.down[0] + (X.m[1] - R.open[1]) * R.down[1];
+    const R = known.find((r) => r.no === X.no), E = EXITS.find((e) => e[0] === X.no), s = (X.m[0] - R.open[0]) * R.down[0] + (X.m[1] - R.open[1]) * R.down[1];
     assert.ok(E && Math.hypot(E[1] - X.m[0], E[2] - X.m[1]) < 12, `${X.no} is by the map's`); assert.ok(s >= 0 && s + OPEN < R.len + 1, `${X.no} is on its spot`); assert.ok(!beforeShop(X.m, X.u), `${X.no} leaves the shops free`);
   }
   assert.equal(new Set(EXITS.map((e) => e[0])).size, EXITS.length); assert.equal(numberAt(25.4, -10.4), 'A7a'); assert.equal(numberAt(0, 300), null);
@@ -44,4 +44,13 @@ test('the shell of a surveyed entrance goes, and no real building with it', () =
 test('a stair whose place is known joins the station, not a stub that is nearer', () => {
   const fixed = { m: [300, 320], u: [0, -1] }, plan = run(planUnder({ S: 600, road: none, solid: () => true, barred: none, walks: [{ pts: [303, 304, 303, 309], level: -1, layer: -1 }], gates: [{ x: 300, z: 320, name: '', no: 'B9', fixed }], halls: [{ P: [[260, 270], [340, 270]], hw: 7, holes: [] }] }));
   assert.ok(plan.exits.some((e) => e.no === 'B9'));
+});
+test('the pavilions at the scramble stand on their real outlines, one way in towards the crossing and one towards the railway', () => {
+  const OUT = { A7a: [[24.3, -13.9], [29.6, -8.1], [27.2, -5.9], [21.9, -11.7]], A7b: [[37.5, -5.4], [37.2, -2.3], [45.8, -1.6], [46, -4.6]] };
+  for (const P of PAVILIONS) {
+    const c = [0, 1].map((k) => OUT[P.no].reduce((s, q) => s + q[k], 0) / 4), m = [0, 1].map((k) => P.open[k] + (P.down[k] * P.len) / 2);
+    assert.ok(Math.hypot(c[0] - m[0], c[1] - m[1]) < 0.5, P.no); assert.ok(Math.abs(Math.hypot(...P.down) - 1) < 0.01);
+    const X = surveyed.find((q) => q.no === P.no); assert.equal(X.roof.kind, 'pavilion'); assert.equal(X.hw, P.hw);
+  }
+  const [a, b] = PAVILIONS; assert.ok(a.down[0] > 0 && a.down[1] > 0); assert.ok(b.down[0] < -0.9);
 });
