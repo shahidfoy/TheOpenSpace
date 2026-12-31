@@ -70,4 +70,7 @@ sfx/more.mp3 is cut (music/more.mjs) from these, also from freesound.org and CC0
   650317   Japanese Railway Level Crossing Electronic Beeping Loop. by JotrainG
   720565   GO Transit Station PA chime by chungus43A
 
+sfx/purr.mp3 is cut (music/purr.mjs) from "Cat purr" by Joseph Sardin, BigSoundBank.com, no. 0436, CC0 1.0, as downloaded on 30 December 2026:
+https://bigsoundbank.com/cat-purr-s0436.html
+
 The menu blips, the radio's chime and the air of a dash are made in code (src/audio/audio.js).

@@ -1,10 +1,12 @@
 // THE GARDEN'S SOUNDS: birds in the great tree and the bamboo, the waterfall, and water when you walk in it; the cats too.
-// All of it is made here with Web Audio. The waterfall is heard from where it is: a low rush close by, next to nothing
+// The purr is a real cat (music/purr.mjs); the rest is made here with Web Audio. The waterfall is heard from where it is: a low rush close by, next to nothing
 // from the far end (a hiss that is everywhere is only noise), and gone two rooms away.
 //
 //   audio.garden.set({ near 0..1, fall 0..1, pan -1..1 } or null)   (per frame aboard Eden)
-//   audio.garden.step(k) .plop(k) .throwFood() .purr() .mrrp(fox) .pour()
+//   audio.garden.step(k) .plop(k) .throwFood() .purr(k) .mrrp(fox) .pour()
 
+// where the purring cat breathes in (s), and where the recording ends. A purr goes from one breath to another, so it is never cut short
+export const BREATHS = [0, 1.49, 2.75, 3.95, 5.5];
 const rnd = (a, b) => a + Math.random() * (b - a);
 // each bird: how it sings. notes: [from kHz, to kHz, seconds, pause after]; trill: wobble [Hz, kHz]
 const BIRDS = [
@@ -71,14 +73,16 @@ export class Garden {
   plop(k = 0.5) { if (!this.can) return; this.drop(rnd(330, 620), 0.06 * k + 0.03); this.wash(800, 420, 0.09, 0.05 * k); }
   throwFood() { if (!this.can) return; for (let i = 0; i < 9; i++) this.drop(rnd(700, 1700), rnd(0.01, 0.025), undefined, 0.35 + i * 0.045 + rnd(0, 0.05)); }
   pour() { if (!this.can) return; for (let i = 0; i < 16; i++) this.drop(380 + i * 38 + rnd(-40, 40), rnd(0.02, 0.05), undefined, i * 0.055 + rnd(0, 0.03)); this.wash(2400, 5200, 0.9, 0.03, 0.6, 0.85); }
-  // a cat that likes what you're doing: breath in, breath out, twenty-five beats a second
-  purr() {
+  // a cat that likes what you're doing: three or four breaths. k: how deep its voice is (under 1: a big cat)
+  async purr(k = 1) {
     if (!this.can) return;
-    const c = this.A.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), am = c.createGain(), o = c.createOscillator(), m = c.createGain();
-    if (!this.on) this.build();
-    s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.8; f.type = 'lowpass'; f.frequency.value = 240; f.Q.value = 2; o.type = 'sawtooth'; o.frequency.value = 25; m.gain.value = 0.5; am.gain.value = 0.5; o.connect(m).connect(am.gain);
-    g.gain.setValueAtTime(0, t); for (let i = 0; i < 4; i++) { const a = t + i * 1.05; g.gain.linearRampToValueAtTime(i % 2 ? 0.5 : 0.75, a + 0.25); g.gain.setValueAtTime(i % 2 ? 0.5 : 0.75, a + 0.8); g.gain.linearRampToValueAtTime(0.12, a + 1.02); } g.gain.linearRampToValueAtTime(0, t + 4.4);
-    s.connect(f).connect(am).connect(g).connect(this.A.bus.sfx); s.start(t); o.start(t); s.stop(t + 4.5); o.stop(t + 4.5); s.onended = () => g.disconnect();
+    const A = this.A, c = A.ctx, asked = c.currentTime; let B = null;
+    try { B = await (this.cat ||= fetch('/audio/sfx/purr.mp3').then((r) => { if (!r.ok) throw new Error(`purr: ${r.status}`); return r.arrayBuffer(); }).then((b) => c.decodeAudioData(b))); } catch (e) { this.cat = null; console.warn('the cat stays silent:', e); return; }
+    const t = c.currentTime; if (!this.can || t - asked > 2 || (this.purrs?.end || 0) - t > 1.2) return; // (too late by now; or it is purring already)
+    const [i, j] = [[0, 4], [0, 3], [1, 4]][Math.floor(Math.random() * 3)], rate = k * rnd(0.97, 1.03), len = (BREATHS[j] - BREATHS[i]) / rate, s = c.createBufferSource(), g = c.createGain();
+    if (this.purrs?.end > t) this.purrs.g.gain.setTargetAtTime(0, t, 0.08);
+    s.buffer = B; s.playbackRate.value = rate; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.7, t + 0.12); g.gain.setValueAtTime(0.7, t + len - 0.35); g.gain.linearRampToValueAtTime(0, t + len);
+    s.connect(g).connect(A.bus.sfx); s.start(t, BREATHS[i]); s.stop(t + len + 0.02); s.onended = () => g.disconnect(); this.purrs = { g, end: t + len };
   }
   // hello: a cat's short rolled trill, or a fox's two small yips
   mrrp(fox = false) {

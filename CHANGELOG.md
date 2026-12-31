@@ -14,6 +14,10 @@ All notable changes to this project are documented here. The format follows
 - Invite a friend with a link that opens the game ready to join, or with a room code where there is a room server.
 - See where each friend is, go straight to them, or call everybody to you. The same crew can set off on an extraction mission.
 
+### Changed
+
+- The cats purr with a real cat's purr, breath by breath, each in a voice of its own.
+
 ### Fixed
 
 - Joining an extraction crew by a pasted invite works again: the reply to send back is shown. Before, the board went to an empty crew list instead.
