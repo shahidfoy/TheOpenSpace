@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-31
+
+### Changed
+
+- Shibuya's subway entrances A7a and A7b, at the scramble, look like the real ones: flat-roofed glass houses with white tiles, the slate しぶちか sign and the tall vent, standing on their real outlines and entered from the real side.
+
 ## [0.72.0] - 2026-12-31
 
 ### Added
@@ -2053,7 +2059,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.72.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.73.0...HEAD
+[0.73.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.3...v0.71.0
 [0.70.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.2...v0.70.3
