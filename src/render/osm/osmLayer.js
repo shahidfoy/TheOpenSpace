@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { ownNames } from './stretchNames.js';
 import { toonRamp, streetUniforms, buildingMaterial, roadMaterial, kerbMaterial, propMaterial, shutShare, SHUT } from './osmShaders.js';
 import { kitCells, kitCell, CELL as KIT_CELL } from './kerbKit.js';
+import { bankWalls, openings, wallPoly } from './bankWalls.js';
 import { StreetProps, PROP_FAR } from './streetProps.js';
 import { FacadeKit } from './facadeKit.js';
 import { tierKit } from './kitTiers.js';
@@ -980,9 +981,26 @@ export class OsmLayer {
     t.rails = null; // (made when a car comes near: deckRails)
     t.cols = null; // (the buildings' outlines: made when something first looks for one near this tile, buildingCols)
   }
+  // the walls a raised railway or road stands between (bankWalls.js), in scene space
+  bankCols(t) {
+    const m = t.mesh, c = Math.cos(m.rotation.y), sn = Math.sin(m.rotation.y), ox = m.position.x, oz = m.position.z, oy = m.position.y, out = [], S = t.S, Z = this.plateau;
+    const to = (x, z) => [x * c + z * sn + ox, -x * sn + z * c + oz], past = (x, z) => x < 0 || z < 0 || x > S || z > S, gnd = (x, z) => this.ground(t.x, t.y, x / S, z / S), W = []; // (past the tile's edge it is the next tile's)
+    for (const L of t.data.rd?.lines || []) {
+      if (!L.bank || L.dead || L.shut) continue;
+      const rail = L.cls === 'rail' || L.cls === 'transit'; // (a surveyed square's streets are the survey's own, its railways the map's)
+      W.push(...bankWalls(L, gnd, (x, z) => past(x, z) || (!rail && Z.insideSurvey(...to(x, z)))));
+    }
+    if (!W.length) return out;
+    const ways = t.data.rd.lines.filter((L) => L.cls !== 'rail' && L.cls !== 'transit' && !L.dead && !L.shut).map((L) => ({ pts: L.pts, rise: L.riseY, hw: L.hw }));
+    for (const [x0, z0, x1, z1, lo, hi] of openings(W, ways, gnd)) {
+      const poly = wallPoly(...to(x0, z0), ...to(x1, z1)), top = hi + oy;
+      out.push({ kind: 'solid', bank: true, poly, open: this.hall ||= (x, z, y) => this.rail.hallAt(x, z, y), roof: () => top, min: new THREE.Vector3(Math.min(poly[0], poly[2], poly[4], poly[6]), lo + oy, Math.min(poly[1], poly[3], poly[5], poly[7])), max: new THREE.Vector3(Math.max(poly[0], poly[2], poly[4], poly[6]), top, Math.max(poly[1], poly[3], poly[5], poly[7])), t });
+    }
+    return out;
+  }
   buildingCols(t) {
-    const b = t.data.b;
-    if (!b?.fpOff || !t.base) return [];
+    const b = t.data.b, banks = this.bankCols(t);
+    if (!b?.fpOff || !t.base) return banks;
     const th = t.mesh.rotation.y, c = Math.cos(th), sn = Math.sin(th), ox = t.mesh.position.x, oz = t.mesh.position.z, out = new Array(b.fpH.length);
     for (let i = 0; i < out.length; i++) {
       const o = b.fpOff[i], poly = new Float32Array(b.fpOff[i + 1] - o);
@@ -995,7 +1013,7 @@ export class OsmLayer {
       const base = t.base[i];
       out[i] = { kind: 'solid', poly, open: this.hall ||= (x, z, y) => this.rail.hallAt(x, z, y), min: new THREE.Vector3(x0, base + (b.fpMin[i] || -4), z0), max: new THREE.Vector3(x1, base + b.fpH[i], z1), t, bi: i };
     }
-    return out;
+    return banks.length ? out.concat(banks) : out;
   }
 
   // does everything within r metres of you stand: the streets and buildings of each tile there, and a surveyed square's? (a drop

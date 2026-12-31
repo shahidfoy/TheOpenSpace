@@ -2,6 +2,7 @@ import { DIFF } from '../../data/missions.js';
 import { CACHES, MATERIALS } from '../../data/loot.js';
 import { artsOf } from '../../data/temporalArts.js';
 import { ALPHA } from '../../data/ryfts.js';
+import { cleanBody } from '../together.js';
 import { Grid } from './grid.js';
 import { rng } from './rng.js';
 import { rollMaterials, rollRelic, rollUnlock } from './rolls.js';
@@ -75,7 +76,7 @@ export class MissionSim {
         p.moved = Math.max(0, p.moved - 1);
         const lim = (this.grid.n * this.grid.cell) / 2 + 40;
         p.x = clamp(p.x + (x - p.x) * k, -lim, lim); p.z = clamp(p.z + (z - p.z) * k, -lim, lim);
-        p.h = clamp(num(m.h), -20, 200); p.yaw = num(m.yaw); p.hp = clamp(num(m.hp, 100), 0, 100); p.anim = m.a || null; p.held = m.w || ''; p.en = clamp(num(m.en), 0, 200);
+        p.h = clamp(num(m.h), -20, 200); p.yaw = num(m.yaw); p.hp = clamp(num(m.hp, 100), 0, 100); p.anim = m.a ? cleanBody(m.a) : null; p.held = m.w || ''; p.en = clamp(num(m.en), 0, 200);
         break;
       }
       case 'hit': return this.hitFrom(p, m);

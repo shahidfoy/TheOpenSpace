@@ -54,6 +54,8 @@ const ORBIT_KM = 412, CLOUD_KM = 26; // where Eden is, and how low the opening g
 const TIPS = [
   'Shift sprints. Space, and Space again in the air, jumps twice',
   'Every wall can be climbed: run at it and keep going',
+  'Awakened, you run up walls and along them. Jump kicks off, a dash shoots you on',
+  'Keep the stick or W held after a dash and you sprint on',
   'E talks to people, opens doors and boards trains',
   'Hold Alt to walk with the crowd',
   'M opens the street menu: the map, your phone, photo mode',
@@ -61,7 +63,7 @@ const TIPS = [
   'The hour and the weather are the real ones, there and now',
 ];
 // (no keys on a phone)
-const TIPS_TOUCH = ['Every wall can be climbed: run at it and keep going', 'Drag anywhere to look round', 'You can take off at any time and fly over the city', 'The hour and the weather are the real ones, there and now'];
+const TIPS_TOUCH = ['Every wall can be climbed: run at it and keep going', 'Awakened, you run up walls and along them', 'Drag anywhere to look round', 'You can take off at any time and fly over the city', 'The hour and the weather are the real ones, there and now'];
 
 function tileXY(lat, lon, z) {
   const n = 2 ** z, l = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;

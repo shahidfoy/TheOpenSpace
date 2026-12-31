@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { audio } from '../../audio/audio.js';
 import { swimPose } from './swimPose.js';
 import { ledgePose } from './ledgePose.js';
+import { takeWall, runWall, keepWall, poseWall } from './wallRun.js';
 
 // Third-person parkour controller for the VRM characters: run / sprint, jump + one air jump, wall-run along the
 // glowing "run" panels, climb anything (the glowing "climb" panels freely, any other tall wall on stamina), leap up
@@ -11,7 +12,11 @@ import { ledgePose } from './ledgePose.js';
 // `slope` are its blocks, passed over while you are on it. ctx.within(p, v, height, from) keeps you inside what no box can be
 // the shape of (a dome). `smooth`: nothing to climb by. `rail`: [x0, z0, x1, z1], a railing's real line in its box.
 
-const G = 24, RUN = 6.2, SPRINT = 9.6, JUMP_V = 8.2, AIR_JUMP_V = 7.4;
+// Awakened, any tall wall is run on as well, up or along (chars/wallRun.js).
+// RUN and SPRINT are the calm pace, of Eden and the arcade; where there is room and a fight it is SWIFT (P.pace).
+
+export const SWIFT = { run: 7, sprint: 10.6 };
+const G = 24, RUN = 6.2, SPRINT = 9.6, AWAKE = 1.12, JUMP_V = 8.2, AIR_JUMP_V = 7.4;
 const WALK_MAX = 3.1; // m/s: slower than this on the ground, the walk plays instead of the run
 const WALLRUN_T = 1.6, WALLRUN_V = 9, CLIMB_V = 2.6, CLIMB_SIDE = 1.6, MANTLE_T = 0.5;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -42,10 +47,29 @@ export class Parkour {
     this.stamina = 1;               // free climbing on plain walls spends it; the ground refills it
     this.leapT = 0; this.wallPush = 0; this.kickWall = null;
     this.climbOff = 0; this.wrOff = 0;
+    this.run = RUN; this.sprint = SPRINT; // m/s
+    this.awake = false;             // awakened (the sword says so): faster, and walls are floors
+    this.flow = false; this.flowT = 0; // out of a dash with the stick held: you sprint on, without the key
+    this.wr = null; this.wallK = 0; this.flip = null;
   }
+  pace(p) { this.run = p?.run || RUN; this.sprint = p?.sprint || SPRINT; }
+  get fast() { return this.awake ? AWAKE : 1; }
+  // could you stand at (x, z), at the height you are at, and is the way there free? (a step through somebody: chars/temporal.js)
+  roomAt(x, z) {
+    const p = this.pos, n = Math.max(1, Math.ceil(Math.hypot(x - p.x, z - p.z) / 0.25)), y = p.y; if (!this.boxes) return false;
+    for (const b of this.boxes) {
+      if (y + this.H <= b.min.y || y >= b.max.y - 0.45 || b.slope) continue;
+      for (let i = 1; i <= n; i++) { const X = p.x + ((x - p.x) * i) / n, Z = p.z + ((z - p.z) * i) / n; if (X > b.min.x - this.R && X < b.max.x + this.R && Z > b.min.z - this.R && Z < b.max.z + this.R && this.inBox(b, X, Z)) return false; }
+    }
+    return this.floorNear(x, z);
+  }
+  inBox(b, x, z) { return this.edgeOf(b, x, z).d < this.R; }
+  floorNear(x, z) { const y = this.pos.y, s = this.slope?.(x, z, y); return (s != null && Math.abs(s - y) < 1) || this.boxes.some((b) => Math.abs(b.max.y - y) < 0.7 && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z); }
+  // the nearest point of a box to (x, z)
+  edgeOf(b, x, z) { const cx = clamp(x, b.min.x, b.max.x), cz = clamp(z, b.min.z, b.max.z); return { cx, cz, d: Math.hypot(x - cx, z - cz) }; }
 
   spawn(p, yaw) {
-    this.pos.copy(p); this.vel.set(0, 0, 0); this.yaw = yaw; this.state = 'air'; this.mantle = null; this.ch.overlay = null;
+    this.pos.copy(p); this.vel.set(0, 0, 0); this.yaw = yaw; this.state = 'air'; this.mantle = null; this.ch.overlay = null; this.wr = null; this.flip = null; this.flow = false;
   }
 
   // I: sampled input; ctx: { boxes, camYaw, killY, spawn: { pos, yaw } }
@@ -101,6 +125,8 @@ export class Parkour {
       else if (I.move.y < -0.1 && this.grounded) this.leaveWall('ground');
       // (nowhere to stand up there: hang on below the edge. You climbed out over it into the air, fell and began again)
       else if (this.pos.y + this.H * 0.45 > b.max.y) { v.y = Math.min(v.y, 0); this.leapT = 0; }
+    } else if (st === 'wallrun' && this.wr) {
+      if (runWall(this, dt, wish, jumpEdge)) return;
     } else if (st === 'wallrun') {
       const n = this.wall.n;
       _t.crossVectors(UP, n);
@@ -128,7 +154,9 @@ export class Parkour {
       const LG = this.legs, slow = this.grounded && LG ? LG.speed : 1;
       // wading: the water holds you back, more the deeper it is (knee deep, then waist deep: a slog)
       const wade = this.grounded && this.wet > 0.15 ? clamp(1 - (this.wet - 0.15) / (this.H * 0.75), 0.3, 1) : 1;
-      const top = this.grounded ? (I.boost && !(LG && LG.back) ? SPRINT : RUN) * slow * wade : Math.max(RUN, Math.hypot(v.x, v.z));
+      // (a sprint out of a dash goes on until you let the stick go)
+      if (this.flow) { this.flowT = wish.lengthSq() > 0.5 ? 0 : this.flowT + dt; if (this.flowT > 0.14 || LG?.leg) this.flow = false; }
+      const top = this.grounded ? ((I.boost || this.flow) && !(LG && LG.back) ? this.sprint : this.run) * this.fast * slow * wade : Math.max(this.run, Math.hypot(v.x, v.z));
       const k = 1 - Math.exp(-(this.grounded ? (this.landT > 0 ? 4 : 14) : 3) * dt);
       v.x = lerp(v.x, wish.x * top, k); v.z = lerp(v.z, wish.z * top, k);
       v.y -= G * dt;
@@ -151,12 +179,12 @@ export class Parkour {
         this.ch.play('jump', { time: 0.22, fade: 0.08, speed: 1.15, restart: true });
       } else if (jumpEdge && this.airJumps > 0) {
         v.y = AIR_JUMP_V; this.airJumps--; audio.play('dash', { vol: 0.45, rate: 1.2 });
-        if (wish.lengthSq() > 0.05) { v.x = wish.x * Math.max(RUN, hs); v.z = wish.z * Math.max(RUN, hs); this.yaw = Math.atan2(wish.x, wish.z); }
+        if (wish.lengthSq() > 0.05) { v.x = wish.x * Math.max(this.run, hs); v.z = wish.z * Math.max(this.run, hs); this.yaw = Math.atan2(wish.x, wish.z); }
         this.ch.play('jump', { time: 0.3, fade: 0.06, speed: 1.3, restart: true });
       }
       // walls: run along a run panel when moving fast beside it, climb a climb panel when pushing into it.
       // The wall you just left stays off-limits until you touch the ground (no endless re-runs up one wall).
-      const w = this.wall && this.wall.box !== this.lastWall ? this.wall : null;
+      const took = !kick && takeWall(this, wish), w = !took && this.wall && this.wall.box !== this.lastWall ? this.wall : null;
       if (w) {
         const into = -wish.dot(w.n);
         _t.crossVectors(UP, w.n);
@@ -168,7 +196,7 @@ export class Parkour {
           this.state = 'climb'; v.set(0, 0, 0); this.leapT = 0; this.wallPush = 0;
           this.ch.play('climb_up', { fade: 0.15 });
         } else if (w.box.kind === 'run' && !this.grounded && along > 3 && into > -0.2) {
-          this.state = 'wallrun'; this.wallT = 0;
+          this.state = 'wallrun'; this.wallT = 0; this.wr = null;
           this.wrSpeed = clamp(along, WALLRUN_V, 11);
           v.y = Math.max(v.y, 3.4);
         }
@@ -189,6 +217,7 @@ export class Parkour {
     // remember how fast you were running a moment ago (a wall you run into stops you dead, but you still ran at it)
     this.runMemo = Math.max(this.grounded ? Math.hypot(v.x, v.z) : 0, (this.runMemo || 0) - dt * 10);
     this.integrate(dt, ctx.boxes);
+    if (this.state === 'wallrun' && this.wr) keepWall(this, dt);
     // wading into a quay or a high bank: push on into it (or jump) to haul yourself out
     if (this.bank && wish.lengthSq() > 0.2) {
       const B = this.bank;
@@ -203,7 +232,7 @@ export class Parkour {
     // climbing off the side of the panel or wall-running past its end
     if ((this.state === 'climb' || this.state === 'wallrun') && !this.wall) this.leaveWall('air');
     if (this.state === 'climb' && this.wall && this.wall.box.kind === 'run') this.leaveWall('air');
-    if (this.state === 'wallrun' && this.wall && this.wall.box.kind !== 'run') this.leaveWall('air');
+    if (this.state === 'wallrun' && !this.wr && this.wall && this.wall.box.kind !== 'run') this.leaveWall('air');
     if (this.state === 'wallrun' && this.grounded) this.leaveWall('ground');
     if (this.state === 'climb') this.grounded = false;
     this.animate(dt);
@@ -211,6 +240,7 @@ export class Parkour {
 
   leaveWall(next) {
     if (this.wall) this.lastWall = this.wall.box;
+    this.wr = null;
     this.wallCool = 0.35;
     this.state = next;
   }
@@ -455,7 +485,7 @@ export class Parkour {
       const mv = v.y;
       c.play(mv < -0.1 ? 'climb_down' : 'climb_up', { fade: 0.15, speed: Math.abs(mv) > 0.1 || Math.abs(hs) > 0.1 ? 1 : 0 });
     } else if (st === 'wallrun') {
-      c.play(c.actions.k_run ? 'k_run' : 'sprint', { fade: 0.12, speed: clamp((this.wrSpeed || WALLRUN_V) / WALLRUN_V, 0.95, 1.35) });
+      c.play(c.actions.k_run ? 'k_run' : 'sprint', { fade: 0.12, speed: this.wr ? clamp((this.wrSpeed || 0) / WALLRUN_V, this.wrSpeed > 1 ? 0.7 : 0.05, 1.6) : clamp((this.wrSpeed || WALLRUN_V) / WALLRUN_V, 0.95, 1.35) });
     } else if (st === 'mantle') {
       // the climb clip at speed sells the pull-up
     } else if (st === 'swim') {
@@ -474,15 +504,15 @@ export class Parkour {
       // slowed down (that slid the feet: the slowest run stride still covers ~3.4 m/s)
       else if (hs < WALK_MAX && run === 'run' && c.actions.walk && !this.legs?.back) c.play('walk', { fade: 0.25, speed: clamp(hs / (c.walkSpeed || 1.8), 0.45, 1.75) });
       // backpedalling: the same stride, run in reverse
-      else if (hs < 7.4) c.play(run, { fade: 0.2, speed: clamp(hs / RUN, 0.5, 1.25) * (run === 'run' ? 1 : 0.9) * (this.legs?.back ? -1 : 1) });
-      else c.play('sprint', { fade: 0.2, speed: clamp(hs / SPRINT, 0.8, 1.2) });
+      else if (hs < (this.run + 1.2) * this.fast) c.play(run, { fade: 0.2, speed: clamp(hs / RUN, 0.5, 1.35) * (run === 'run' ? 1 : 0.9) * (this.legs?.back ? -1 : 1) });
+      else c.play('sprint', { fade: 0.2, speed: clamp(hs / SPRINT, 0.8, 1.2 + Math.max(0, hs - 11.5) * 0.06) }); // (past that the stride lengthens instead: the feet are a blur)
     } else {
       const jumping = c.currentName === 'jump' && !c.done() && v.y > -2;
       if (!jumping) c.play('fall', { fade: 0.3 });
     }
     // wall-run lean: tilt away from the wall
     let wantRoll = 0;
-    if (st === 'wallrun' && this.wall) {
+    if (st === 'wallrun' && this.wall && !this.wr) {
       // which side the wall is on (+1 left); lean the head away from it with the feet planted on the wall
       // (positive roll tips the head toward the character's right, local -X)
       const n = this.wall.n, leftX = Math.cos(this.yaw), leftZ = -Math.sin(this.yaw);
@@ -494,12 +524,13 @@ export class Parkour {
     // (a kerb or a step the feet are set on at once: the body follows in a moment)
     { const d = this.pos.y - (this.lastY ?? this.pos.y), far = Math.abs(d) > 0.6 || !this.grounded || !this.onFoot; this.settle = far ? 0 : Math.max(-0.45, Math.min(0.45, (this.settle || 0) - (Math.abs(d) > 0.09 ? d : 0))) * Math.exp(-dt * 13); this.lastY = this.pos.y; this.onFoot = this.grounded; }
     root.position.copy(this.pos); root.position.y += this.settle;
+    if (this.drawOff) root.position.add(this.drawOff); // (drawn beside where you stand, for a moment: chars/temporal.js cuts)
     // contact: slide the body along the wall normal so the hands (climbing) or the nearer foot (wall-running) meet
     // the wall; measured after each pose and settled over a few frames
-    const contact = (st === 'climb' || st === 'wallrun') && this.wall;
+    const contact = (st === 'climb' || (st === 'wallrun' && !this.wr)) && this.wall;
     if (!contact) { this.climbOff *= 0.8; this.wrOff *= 0.8; }
     if (this.wall && (st === 'climb' || Math.abs(this.climbOff) > 1e-3)) root.position.addScaledVector(this.wall.n, this.climbOff);
-    if (this.wall && (st === 'wallrun' || Math.abs(this.wrOff) > 1e-3)) root.position.addScaledVector(this.wall.n, this.wrOff);
+    if (this.wall && ((st === 'wallrun' && !this.wr) || Math.abs(this.wrOff) > 1e-3)) root.position.addScaledVector(this.wall.n, this.wrOff);
     // swimming: the body tips from upright (treading) toward flat (breaststroke, flatter still in the crawl), turning
     // about the chest so the chest stays at the surface
     const S = this.swimS, swimTilt = st === 'swim' && S ? lerp(0.12, lerp(1.12, 1.4, S.crawl), S.move) : 0;
@@ -511,6 +542,7 @@ export class Parkour {
       root.position.z -= Math.cos(this.yaw) * ch * Math.sin(this.pitch) * 0.6;
     }
     root.rotation.set(this.pitch, this.yaw + (this.legs?.leg || 0), this.roll, 'YXZ');
+    poseWall(this, root, dt);
     c.update(dt);
     if (contact) {
       root.updateMatrixWorld(true);

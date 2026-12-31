@@ -5,11 +5,13 @@ import { MATERIALS, TIERS, UNLOCK, CACHES } from '../../data/loot.js';
 import { COLLECTIBLE } from '../../data/collectibles.js';
 import { locker } from '../../sim/locker.js';
 import { RULES } from '../../sim/mission/sim.js';
+import { RYFTS } from '../../data/ryfts.js';
 import { makeRyft, ryftClock } from './ryftModels.js';
 import { Hazards } from './hazards.js';
 import { Breach } from './breach.js';
 import { Props } from './props.js';
 import { Mates } from './mates.js';
+import { bodyLine } from '../chars/bodyNet.js';
 
 // A MISSION ON THIS MACHINE: the rules (sim/mission, here or at the host's: `link`) put on to the real street. It lends the
 // Ryfts to the street fight as foes (osm/streetFight.js `foreign`), so every cut, shot, lock-on and team strike works on them
@@ -19,7 +21,7 @@ import { Mates } from './mates.js';
 //   link: { S: the mission's state (sim or replica), me: your id, coop, local, claim(m), step(dt), drain() }
 const YELLOW = new THREE.Color(1, 0.8, 0.15), RED = new THREE.Color(1, 0.16, 0.2), VIOLET = 0xb06bff;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
-const CLIP_GUN = { sword: 1, gun: 2, gunfps: 2 };
+
 
 export class MissionRun {
   constructor(app, link, { map, mission, difficulty }, hud) {
@@ -58,7 +60,11 @@ export class MissionRun {
 
   // (one of each kind of thing that appears later, under the loading picture: their shaders are made there and not in the first fight)
   warm() {
-    const at = this.at(this.map.start.x, this.map.start.z, 0.2), m = makeRyft('shadling', { color: VIOLET }, 1); m.root.position.copy(at); this.scene.add(m.root); this.dummy = m;
+    // (the great ones' shapes too, and the skiff's, and what can lie about: each came in with a jolt when it first turned up)
+    const at = this.at(this.map.start.x, this.map.start.z, 0.2), kinds = Object.entries(RYFTS).map(([k, T]) => makeRyft(k, T, 1)), G = new THREE.Group(), skiff = this.props.craft(), was = skiff.parent;
+    kinds.forEach((m, i) => { m.root.position.set(4 + i * 3, 0, 3); G.add(m.root); }); this.props.samples().forEach((m, i) => { m.position.set(3 + i, 1, 0); G.add(m); });
+    skiff.visible = true; skiff.position.set(9, 5, 6); G.add(skiff); G.position.copy(at); this.scene.add(G);
+    this.dummy = { dispose: () => { skiff.visible = false; was.add(skiff); G.removeFromParent(); for (const m of kinds) m.dispose(); } };
     this.haz.add({ k: 'circle', f: -1, x: this.map.start.x, z: this.map.start.z, r: 1, T: 9, tell: 'red' }); this.haz.put(this.haz.list[0]);
   }
 
@@ -66,8 +72,8 @@ export class MissionRun {
   begin() {
     this.dummy?.dispose(); this.dummy = null; this.haz.clear();
     const V = this.view, W = V.walk, F = this.fight, p = this.player, s = this.map.start, x = p?.x ?? s.x, z = p?.z ?? s.z;
-    this.was = { hour: V.hourOverride, solo: W.solo };
-    V.mission = this; V.hourOverride = this.mission.hour; W.solo = this.link.coop;
+    this.was = { solo: W.solo };
+    V.mission = this; W.solo = this.link.coop;
     V.life.setQuality(this.app.quality, { ...this.app.set, cars: 0.3 * (this.app.set.cars ?? 1) }); V.lifeK = 0; // (the crowd stands where 18:21 left it)
     F.crews = []; F.foreign = this.foreign; F.hp = 100; F.lock = null; F.chain = null; F.rules = { live: this.link.coop, solo: this.link.coop, down: () => this.fall() };
     for (const m of W.squad || []) { m.hp = 100; m.down = false; }
@@ -85,7 +91,7 @@ export class MissionRun {
     this.dummy?.dispose();
     const V = this.view, F = this.fight, W = V.walk;
     if (V.mission === this) V.mission = null;
-    if (this.was) { V.hourOverride = this.was.hour; V.lifeK = 1; W.solo = this.was.solo || false; V.life.setQuality(this.app.quality, this.app.set); V.skyAcc = 99; }
+    if (this.was) { V.lifeK = 1; W.solo = this.was.solo || false; V.life.setQuality(this.app.quality, this.app.set); }
     if (this.started && F.foreign === this.foreign) { F.foreign = null; F.rules = null; F.lock = null; F.chain = null; F.hp = 100; }
     this.unhook(); if (this.downed && W.sword) { W.sword.act = null; if (this.P) this.P.action = null; }
     this.breach.dispose(); this.props.dispose(); this.haz.dispose(); this.hazGroup.removeFromParent(); this.mates.dispose();
@@ -131,8 +137,8 @@ export class MissionRun {
     const P = this.P, W = this.view.walk; if (!P) return;
     if (!this.link.local && (this.sendT -= dt) > 0) return;
     this.sendT = 0.07;
-    const x = P.pos.x - this.off.x, z = P.pos.z - this.off.z, c = W.ch?.current, r = (v) => Math.round(v * 100) / 100;
-    this.link.claim({ t: 'me', x: r(x), z: r(z), h: r(P.pos.y - this.floor(x, z)), yaw: r(P.yaw), hp: Math.round(this.fight.hp), en: Math.round(W.sword?.temporal.energy || 0), a: [W.ch?.currentName || 'idle', r(c?.time || 0), r(c?.timeScale || 1), CLIP_GUN[W.sword?.held] || 0] }, true);
+    const x = P.pos.x - this.off.x, z = P.pos.z - this.off.z, r = (v) => Math.round(v * 100) / 100;
+    this.link.claim({ t: 'me', x: r(x), z: r(z), h: r(P.pos.y - this.floor(x, z)), yaw: r(P.yaw), hp: Math.round(this.fight.hp), en: Math.round(W.sword?.temporal.energy || 0), a: bodyLine(P, W.ch, W.sword) }, true);
   }
   fall() {
     if (this.downed) return;
@@ -278,7 +284,7 @@ export class MissionRun {
       case 'join': if (!my && this.started) H.warn(`${e.name} ${e.back ? 'is back' : 'has joined'}`); break;
       case 'left': if (!my) H.warn(`${e.name} has left`); break;
       case 'shot': if (!my && this.sword) { const a = new THREE.Vector3(e.a[0] + this.off.x, e.a[1], e.a[2] + this.off.z), b = new THREE.Vector3(e.b[0] + this.off.x, e.b[1], e.b[2] + this.off.z); if ([a.x, a.y, b.x, b.y].every(Number.isFinite)) { Object.getPrototypeOf(this.sword.bullets).fire.call(this.sword.bullets, a, b, { kind: 'air', color: e.k === 'rifle' ? 0xff4fa8 : 0x39d8ff, speed: e.k === 'rifle' ? 420 : undefined }); audio.play(e.k, { vol: 0.35, gap: 0.05 }); } } break;
-      case 'art': if (!my) { const at = this.at(e.x, e.z, 0.12, _v); fx?.ring(at, e.k === 'slowaim' ? 5 : 2.6, { life: 0.5, color: ['slowaim', 'mark', 'echo'].includes(e.k) ? 0xff8ad0 : 0x6fe8ff }); } break;
+      case 'art': if (!my) { this.mates.art(e.p, e.k); const at = this.at(e.x, e.z, 0.12, _v); fx?.ring(at, e.k === 'slowaim' ? 5 : 2.6, { life: 0.5, color: ['slowaim', 'mark', 'echo'].includes(e.k) ? 0xff8ad0 : 0x6fe8ff }); } break;
       case 'result': this.app.missions.over(e.r); break;
       default:
     }

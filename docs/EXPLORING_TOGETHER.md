@@ -15,7 +15,9 @@ The Friends screen shows where everybody is. **Go there** takes you to a friend;
 
 ## What is shared, and what is not
 
-- Shared: where each of you is, your character, class, weapon in hand, movements, and the car you drive.
+- Shared: where each of you is, your character, class, weapon in hand, movements, what your weapon does (slashes, shots, arts), and the car you drive.
+- You can ride along: beside a friend's vehicle that is slow and has a seat free, E gets you in (`RIDE WITH …`), and out again. How many fit is in `src/sim/seats.js`. You get out by yourself when the driver does, or leaves.
+- Heights are told over the ground, not over the sea: while a city loads, the ground is not equally high on two machines, and friends stood under the street or in the air.
 - Not shared: ship, story, money, foes, traffic, animals and weather. Each of you has your own, and friends are guests in it. You cannot hurt each other.
 - Friends are drawn in Eden, in the training sim and in the streets. Flying, in space, on other worlds, in an arcade or on a train, only the name of the place is shown.
 - To follow a friend to a street, your own Eden must be over the Earth.
@@ -28,7 +30,10 @@ The Friends screen shows where everybody is. **Go there** takes you to a friend;
 | --- | --- |
 | `src/sim/together.js` | What is told, cleaned on arrival; moving between two messages; invite links |
 | `src/net/session.js` | `where()` and `call()`: a guest tells the host, who hands it on |
-| `src/render/together.js` | `app.together`: tells where you are ten times a second, draws the others, takes you to them |
+| `src/render/chars/bodyNet.js` | How a body is, in ten numbers; what a weapon puts into the air, noted on one side and played on the other |
+| `src/render/mission/mates.js` | Draws a friend, in a mission and out of one: the clip, or a clip led by hand (a blow), the gun arm, the weapon |
+| `src/render/drive/aboard.js`, `src/sim/seats.js` | Riding along in a friend's vehicle |
+| `src/render/together.js` | `app.together`: tells where you are ten times a second (twenty while you fight), draws the others, takes you to them |
 | `src/ui/friends.js`, `src/ui/mission/crewUi.js` | The screen, and the invite forms it shares with the mission board |
 
 `PROTOCOL` in `src/data/missions.js` goes up when the messages change: two versions of the game do not join each other.

@@ -10,7 +10,7 @@ import { creator } from '../ui/creator/open.js';
 import { firstPick } from '../ui/firstPick.js';
 import { mine } from '../creator/mine.js';
 import { ACCESSORIES } from './chars/accessories.js';
-import { Parkour } from './chars/parkour.js';
+import { Parkour, SWIFT } from './chars/parkour.js';
 import { MechPilot } from './mech/mechPilot.js';
 import { FRAMES, loadFrame, saveFrame } from './mech/frames.js';
 import { SwordFx } from './mech/swordFx.js';
@@ -997,6 +997,7 @@ export class ShipView {
       // (the scabbard turns in behind the leg where a bench, a chair or a root is in its way)
       if (this.sword && this.area !== this.sim) { const near = this.area.boxes.filter((b) => b.max.y > P.pos.y + 0.05 && b.min.y < P.pos.y + 1.2 && b.min.x < P.pos.x + 1.3 && b.max.x > P.pos.x - 1.3 && b.min.z < P.pos.z + 1.3 && b.max.z > P.pos.z - 1.3); this.sword.foldScabbard(dt, (x, y, z) => near.some((b) => x > b.min.x - 0.03 && x < b.max.x + 0.03 && y > b.min.y && y < b.max.y + 0.03 && z > b.min.z - 0.03 && z < b.max.z + 0.03) || (rootTop(x, z) ?? -99) > y); }
       if (this.sword && this.area === this.sim) this.bots.update(pdt * calm, P, this.sword, fighting);
+      P.pace(this.area === this.sim ? SWIFT : null); // (Eden is for walking about)
       P.update(pdt, I, { boxes: this.area.boxes, camYaw: this.camYaw, killY: this.area.killY, spawn: this.area.spawn, water: this.area.water, slope: this.area.slope, within: this.area.within });
       this.updateMeters(P);
       if (!this.$ward.hidden && this.area === this.deck) {

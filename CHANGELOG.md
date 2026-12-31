@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.69.0] - 2026-12-31
+## [0.70.0] - 2026-12-31
 
 ### Added
 
@@ -20,6 +20,39 @@ All notable changes to this project are documented here. The format follows
 - Road tunnels stay under the ground. By Berlin's main station and in the middle of Hong Kong, their open walls came up through street crossings.
 - **Going down from Eden never leaves you inside a building or under the ground.** You land when the ground and the houses round you are really there, on open street, and if you ever do end up in a wall, the game brings you out by itself.
 - The buildings furthest away are no longer missing from reflections in the water.
+
+## [0.69.0] - 2026-12-31
+
+### Added
+
+- Awakened, you run on walls: straight up, along them, and over the top onto the roof. Jump kicks you off, and a dash shoots you on along the wall. Both classes can do it.
+- Vanish from a blow and a double of you stays behind, made of paper and edged in your colour. It tears into charms that flutter down.
+- **Ride with your friends.** Walk up to a friend's car, bike, jet ski or boat when it is slow and press E (or RIDE WITH on the screen) to get in, as long as it has a seat free: four in most cars, two in a sports car or on a motorbike. E gets you out again once it has slowed, and you step out by yourself when the driver does.
+- Fast moves leave your outline in the air for a moment. Friends see the paper you leave behind, and see you run on walls.
+
+### Changed
+
+- You run and sprint faster in the streets, in missions and in the training sim, and faster still while awakened.
+- On foot you have three dashes instead of two, and they come back much sooner. Keep moving after a dash and you sprint on. You can dash twice in the air, and a sword hit gives a dash back.
+- The Duelist's counter now swaps you for paper and brings you out behind the attacker with a cut. The time slice shows you at every cut.
+- The Sniper raises the rifle for slow aim and for marking, and the charms stay on a marked target. The echo is a paper double of you that keeps shooting.
+- The Ryfts have new shapes: the Shadling is a hound with mandibles, the Stalker a reaper with scythes for arms, the Ravager has horns and spiked fists, and the Riftborn stands crowned before a broken clock. They are also a little faster.
+- The things of a mission are drawn anew: painted supply cases that light up when they open, an iced-over vault, crystal echoes with a clock hand inside, clawed anchors with a ring that spins up, a landing place with arrows, and a shape of its own for every material you pick up.
+- The patches where time runs wrong are light on the ground with sparks around the edge, no longer a striped wall.
+- The Miyashita echo is on the open street north of the station now.
+
+### Fixed
+
+- In a mission, everybody sees everybody: those who joined could not see the host, who was drawn far below the street.
+- Friends you explore with see you fight: every sword move, the gun raised and fired, slashes, sparks and arts, in the streets as in the training sim.
+- Friends see you sit down on benches, and stand and walk properly after you get off a bench or a bike.
+- A friend no longer goes missing because their city had not finished loading, or because their character failed to load the first time.
+- A friend's car is the same model and colour as the one they are driving.
+- You can no longer walk through the walls of a raised railway or a road's ramp. Streets that lead under them stay open.
+- Ryfts and one echo of the mission no longer stand inside the railway's bank.
+- Missions freeze less: evening falls behind the loading picture, and the great Ryfts, the skiff and the finds are ready before you land.
+- Moves no longer leave a plain dummy standing in the street.
+- White specks no longer flicker along the edges of the Ryfts.
 
 ## [0.68.0] - 2026-12-31
 
@@ -1967,7 +2000,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.0...HEAD
+[0.70.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.66.0...v0.67.0

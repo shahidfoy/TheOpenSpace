@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { audio } from '../../audio/audio.js';
 import { ENERGY, artsOf } from '../../data/temporalArts.js';
 import { locker } from '../../sim/locker.js';
+import { Doubles, papersOf } from './paper.js';
 
 // TEMPORAL ENERGY and what it pays for (data/temporalArts.js has the numbers): three arts for each class on Z, X and V,
 // wherever the class fights: the streets, the training sim, a mission. It belongs to a HumanSword (chars/katana.js),
@@ -10,6 +10,8 @@ import { locker } from '../../sim/locker.js';
 //
 // What an art does to a foe is told to the foe: t.temporal(kind, data) when it has one (a Ryft: the host of the mission
 // decides), else by the clocks the street's thugs and the training bots read: slowUntil, freezeUntil, markUntil.
+// What you leave behind is paper (paper.js): a double in your own pose that tears into its sheets, or for a moment only its
+// outline and its light.
 // `calm`: how fast the world goes against you, read by the view that drives it, like the sniper's breath.
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
 const BEGIN = { tdash: 'dash', counter: 'raise', slice: 'cut', slowaim: 'slowDown', mark: 'pin', echo: 'leaveOne' };
@@ -20,7 +22,8 @@ export class TemporalKit {
     this.S = S; this.scene = scene; this.arts = artsOf(S.cls.id); this.color = S.cls.gun.scope ? ROSE : CYAN;
     this.max = ENERGY.max + locker.bonusEnergy(); this.energy = this.max * 0.6; this.regenK = 1;
     this.cd = {}; this.on = null; this.calm = 1; this.live = false; // (live: others are here too, the world is not ours to slow)
-    this.window = 0; this.cutting = null; this.echo = null; this.last = null; this.events = []; this.ghosts = [];
+    this.window = 0; this.cutting = null; this.echo = null; this.last = null; this.events = [];
+    this.doubles = new Doubles(S.ch, scene, S.cls.glow); this.sheets = papersOf(scene); this.guard = null; this.tags = []; this.sparedT = 0;
   }
   get(id) { return this.arts.find((a) => a.id === id); }
   ready(a) { return (this.cd[a.id] || 0) <= 0 && this.energy >= a.cost; }
@@ -31,13 +34,14 @@ export class TemporalKit {
   // ---------------- each frame, on your own time
   update(dt, I, P, targets, enabled) {
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
-    this.updateGhosts(dt);
-    if (!enabled) { this.stop(); return; }
+    this.updateFace(dt);
+    if (!enabled) { this.stop(P); return; }
+    this.sparedT -= dt; this.hang = Math.max(0, (this.hang || 0) - dt);   // (hang: s the camera stays behind to see the paper)
     this.energy = Math.min(this.max, this.energy + dt * ENERGY.regen * this.regenK);
-    this.window = Math.max(0, this.window - dt);
+    if (this.window > 0 && (this.window = Math.max(0, this.window - dt)) === 0) { this.guard?.end(); this.guard = null; } // (nobody took it: the charms fall)
     const busy = ['climb', 'mantle', 'wallrun', 'swim'].includes(P.state), hurt = this.S.act?.kind === 'hit' || this.S.act?.kind === 'aim';
     this.arts.forEach((a, i) => { if (I?.arts?.[i] && !busy) { if (this.on === a.id) this.off(); else if (!hurt) this.use(a, P, I, targets); } });
-    if (this.on === 'slowaim') { const a = this.get('slowaim'); this.energy -= dt * (a.drain + ENERGY.regen); if (this.energy <= 0) { this.energy = 0; this.off(); } }
+    if (this.on === 'slowaim') { const a = this.get('slowaim'); this.energy -= dt * (a.drain + ENERGY.regen); if (this.energy <= 0) { this.energy = 0; this.off(); } else if (this.S.kit.gun) this.S.kit.aimT = Math.max(this.S.kit.aimT, 0.4); } // (the rifle stays up for as long as it lasts)
     const want = this.on === 'slowaim' && !this.live ? this.get('slowaim').slow : 1;
     this.calm += (want - this.calm) * Math.min(1, dt * 8); if (Math.abs(this.calm - want) < 0.01) this.calm = want;
     if (this.cutting) this.cuts(dt, P);
@@ -56,10 +60,12 @@ export class TemporalKit {
     const S = this.S, d = S.dirFrom(P, I).clone(), from = P.pos.clone();
     this.spend(a);
     // as far as nothing stands in the way (the body is moved in steps, by the same controller that keeps it out of walls)
-    S.act = { kind: 'dash', dir: d, dist: a.dist, dur: 0.2, from, gun: false, ult: false, air: !P.grounded, up: false, zone: null, art: true };
+    this.hang = 0.34; this.doubles.leave({ hold: 0.42, tear: 0.65, dir: d }); // (before the body moves: the pose you were in)
+    this.sheets.burst(_a.copy(from).setY(from.y + 1), 10, { r: 0.35, speed: 3.4, dir: d, floor: from.y });
+    S.act = { kind: 'dash', dir: d, dist: a.dist, dur: 0.2, from, gun: false, ult: false, air: !P.grounded, up: false, zone: null, art: true, flow: S.stick > 0.5, shed: 0 };
     S.t = 0; S.hits.clear(); P.action = S; P.yaw = Math.atan2(d.x, d.z); S.drawnT = 3;
     S.ch.play('k_rush', { fade: 0.02, time: 2.45, restart: true }); S.ch.scrub(2.45);
-    for (let i = 0; i < 4; i++) this.ghost(_a.copy(from).addScaledVector(d, i * a.dist * 0.24), P.yaw, 0.5 + i * 0.08);
+
     const met = targets.filter((t) => t.alive && Math.abs(t.pos.y - from.y) < 3 && this.beside(t.pos, from, d, a.dist) < 1.9 + t.radius);
     for (const t of met) { this.slowFoe(t, a); S.hits.add(t); } // (cut here, not once more by the dash's own sweep)
     this.tell('tdash', { fs: met });
@@ -70,24 +76,42 @@ export class TemporalKit {
   }
   beside(p, from, d, len) { const x = p.x - from.x, z = p.z - from.z, k = Math.max(0, Math.min(len, x * d.x + z * d.z)); return Math.hypot(x - d.x * k, z - d.z * k); }
 
+  // a dash of any kind leaves its outline along the way (HumanSword.step, k: how far through it)
+  shed(P, A, k) {
+    const n = A.art ? 4 : A.ult ? 5 : 3;
+    if (A.shed < n && k >= (A.shed + 0.35) / n) { A.shed++; this.image(P, 0.26 + A.shed * 0.05); if (!A.art && A.shed === 1) this.sheets.burst(_a.copy(P.pos).setY(P.pos.y + 0.9), 3, { r: 0.3, speed: 1.6, floor: P.pos.y }); }
+  }
+  image(P, life = 0.32) { return this.doubles.image(life); }
+  // a blow went through where you were, in the middle of a dash: it hit paper
+  spared(P) {
+    if (this.sparedT > 0) return; this.sparedT = 0.5;
+    this.doubles.leave({ hold: 0.12, tear: 0.5 }); this.sheets.burst(_a.copy(P.pos).setY(P.pos.y + 1.1), 14, { r: 0.4, speed: 3, floor: P.pos.y });
+  }
+
+  // the stance: blade up, charms going round you. The first blow to land lands on one of them
   raise(a, P) {
     const S = this.S;
     if (S.kit.gun) S.swap(P, 'sword');
     this.spend(a); this.window = a.window; S.drawnT = 3;
-    this.dial(P, 1.5, a.window); S.ch.play('k_block', { fade: 0.06, time: 0.6, speed: 0, restart: true });
+    this.dial(P, 1.5, a.window); this.guard?.end();
+    this.guard = this.sheets.ring(P.pos, 8, { r: 0.85, h: S.ch.height * 0.62, life: a.window, spin: 7, tilt: 0.3 });
     S.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.06), 1.8, { life: a.window, color: CYAN });
     audio.play('parry', { rate: 0.7, vol: 0.6 }); this.tell('counter', { raise: true });
   }
   // a blow is about to land (StreetFight.strike, SparBots, the Ryfts' hazards): does the counter catch it?
   catch(from, P) {
     if (this.window <= 0) return false;
-    const a = this.get('counter'), S = this.S; this.window = 0;
+    const a = this.get('counter'), S = this.S; this.window = 0; this.guard?.end(); this.guard = null;
     this.energy = Math.min(this.max, this.energy + 12);
+    // SUBSTITUTION: what it struck is paper. You are behind it
+    const dbl = this.doubles.leave({ hold: 0.3, tear: 0.45 }); this.sheets.burst(_a.copy(P.pos).setY(P.pos.y + 1.1), 22, { r: 0.4, speed: 3.6, floor: P.pos.y });
+    if (S.act) S.end(P);
+    if (from && this.behind(from, P)) { this.image(P, 0.4); P.vel.set(0, 0, 0); this.events.push('swapped'); } else this.doubles.tear(dbl, 0.4);
     if (from) {
       const d = _d.set(from.pos.x - P.pos.x, 0, from.pos.z - P.pos.z).normalize().clone();
       P.yaw = Math.atan2(d.x, d.z);
       this.freeze(from, a.freeze); this.tell('counter', { f: from });
-      if (Math.hypot(from.pos.x - P.pos.x, from.pos.z - P.pos.z) < 7) S.hit(from, { dmg: a.back, heavy: true, hitstop: 0.09, art: true }, P, d);
+      if (Math.hypot(from.pos.x - P.pos.x, from.pos.z - P.pos.z) < 7) { this.riposte(P, d); S.hit(from, { dmg: a.back, heavy: true, hitstop: 0.09, art: true }, P, d); }
     }
     S.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.1), 5, { life: 0.5, color: CYAN });
     S.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 1.2), 34, { speed: 11, life: 0.5, width: 0.03, color: CYAN, grav: 0 });
@@ -95,28 +119,47 @@ export class TemporalKit {
     return true;
   }
 
+  // the cut out of it: the last of the chain, from its swing on
+  riposte(P, d) {
+    const S = this.S, mv = S.moves.ground[S.moves.ground.length - 1]; if (S.kit.gun) S.swap(P, 'sword');
+    S.ch.play(mv.clip, { fade: 0.03, time: mv.seg[1], restart: true }); S.act = { kind: 'art', mv, from: mv.seg[1], to: mv.seg[3], t: 0, dur: 0.42 }; S.t = 0; P.action = S; S.drawnT = 3;
+    S.fx.crescent(_a.copy(P.pos).setY(P.pos.y + 1.15), _b.set(d.z, 0.15, -d.x).normalize(), _d.copy(d), -1.4, 1.5, 0.07, { radius: 2.4, innerFrac: 0.62, life: 0.3, color: 0xffffff });
+  }
+  // to the far side of a foe, if there is room to stand there; else to one side of it. Is there none you stay where you are
+  behind(t, P) {
+    const dx = t.pos.x - P.pos.x, dz = t.pos.z - P.pos.z, l = Math.hypot(dx, dz); if (l > 9 || !P.roomAt || Math.abs(t.pos.y - P.pos.y) > 1.6) return false;
+    const a = Math.atan2(dx, dz), r = (t.radius || 0.5) + 1.25;
+    for (const o of [0, 0.7, -0.7, 1.4, -1.4]) { const x = t.pos.x + Math.sin(a + o) * r, z = t.pos.z + Math.cos(a + o) * r; if (P.roomAt(x, z)) { P.pos.x = x; P.pos.z = z; return true; } }
+    return false;
+  }
+
   cuts(dt, P) {
     const C = this.cutting, S = this.S, a = this.get('slice');
     C.t += dt; P.vel.set(0, 0, 0);
     const t = C.f, r = (t.radius || 0.5) + 1.25;
+    // the body is where the cut is: through the swing of each in turn, then the last, held (P.drawOff: drawn there; you stand where you stood)
+    if (C.mv) { const k = Math.min(1, (C.t - C.at0) / C.span); S.ch.scrub(C.mv.seg[1] - 0.06 + (C.mv.seg[2] + 0.05 - C.mv.seg[1]) * k); }
     if (C.n < a.hits) {
       if (C.t < C.next) return;
       C.next = C.t + 0.075; C.n++;
       // round it, a cut from each side
       const an = C.a0 + C.n * 2.4; C.at.set(t.pos.x + Math.sin(an) * r, P.pos.y, t.pos.z + Math.cos(an) * r);
-      this.ghost(C.at, Math.atan2(t.pos.x - C.at.x, t.pos.z - C.at.z), 0.34, C.n % 2 ? 'k_combo1' : 'k_rush');
+      if (C.n > 1) this.image(P, 0.42);
+      (P.drawOff ||= new THREE.Vector3()).copy(C.at).sub(P.pos); P.yaw = Math.atan2(t.pos.x - C.at.x, t.pos.z - C.at.z);
+      C.mv = S.moves.ground[C.n % S.moves.ground.length]; C.at0 = C.t; C.span = 0.075; S.ch.play(C.mv.clip, { fade: 0, time: C.mv.seg[1] - 0.06, restart: true });
+      this.sheets.burst(_a.copy(C.at).setY(C.at.y + 1.1), 2, { r: 0.4, speed: 2.4, floor: P.pos.y });
       const c = _a.set(t.pos.x, t.pos.y + (t.height || 1.7) * (0.35 + 0.4 * Math.random()), t.pos.z), tilt = (Math.random() - 0.5) * 2.2;
       _b.set(Math.sin(an + 1.57), Math.sin(tilt), Math.cos(an + 1.57)).normalize(); _d.set(-Math.sin(an) * 0.4, Math.cos(tilt), -Math.cos(an) * 0.4).normalize();
       S.fx.crescent(c, _b, _d, -1.3, 2.6, 0.06, { radius: (t.radius || 0.5) + 1.5, innerFrac: 0.8, life: 0.28, color: C.n % 2 ? 0xffffff : CYAN });
       if (t.alive) S.hit(t, { dmg: a.dmg, light: true, hitstop: 0.012, art: true }, P, _b.set(-Math.sin(an), 0, -Math.cos(an)));
       audio.play('slash', { rate: 1.2 + C.n * 0.05, vol: 0.7, gap: 0 });
     } else if (C.t > C.next + 0.2) {
-      this.cutting = null; S.end(P);
+      this.image(P, 0.5); this.cutting = null; S.end(P); P.drawOff?.set(0, 0, 0);
       P.pos.copy(C.home); P.yaw = Math.atan2(t.pos.x - P.pos.x, t.pos.z - P.pos.z);
       const d = _b.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)).clone();
       if (t.alive) S.hit(t, { dmg: a.end, heavy: true, finisher: true, hitstop: 0.13, art: true, dazeAdd: 0.3 }, P, d);
       S.fx.ring(_a.copy(t.pos).setY(t.pos.y + 0.1), 5, { life: 0.5, color: CYAN });
-      audio.play('slashBig', { gap: 0 }); S.ch.play('k_idle', { fade: 0.15 });
+      audio.play('slashBig', { gap: 0 }); this.riposte(P, d); this.sheets.burst(_a.copy(t.pos).setY(t.pos.y + 1.2), 24, { r: 0.8, speed: 4, floor: P.pos.y });
     }
   }
   cut(a, P, I, targets) {
@@ -126,7 +169,7 @@ export class TemporalKit {
     this.spend(a); this.freeze(t, 1.7); this.tell('slice', { f: t });
     // beside it at once, blade out
     const dx = t.pos.x - P.pos.x, dz = t.pos.z - P.pos.z, l = Math.hypot(dx, dz) || 1, k = Math.max(0, l - (t.radius || 0.5) - 1.3);
-    this.ghost(P.pos, P.yaw, 0.6);
+    this.doubles.leave({ hold: 0.7, tear: 0.6 });
     P.pos.x += (dx / l) * k; P.pos.z += (dz / l) * k; P.yaw = Math.atan2(dx, dz); P.vel.set(0, 0, 0);
     S.act = { kind: 'art' }; S.t = 0; P.action = S; S.drawnT = 3;
     S.ch.play('k_rush', { fade: 0.03, time: 0.7, speed: 0.25, restart: true });
@@ -138,6 +181,8 @@ export class TemporalKit {
   slowDown(a, P) {
     this.energy -= a.cost; this.on = 'slowaim'; this.S.kit.mark('slowaim');
     if (!this.S.kit.gun) this.S.swap(P, 'gun');
+    this.steady(P, null, 0.9); this.image(P, 0.6);
+    this.sheets.ring(P.pos, 6, { r: 1.15, h: this.S.ch.height * 0.6, life: 1.6, spin: 0.7, tilt: 0.4 }); // (charms that all but hang in the air: time, slowed)
     this.dial(P, 4, 0.9); audio.play('awaken', { rate: 0.75, vol: 0.7 }); this.S.flashCb?.('#ff8ad0', 0.08); this.tell('slowaim', { on: true });
   }
   off() { if (this.on !== 'slowaim') return; const a = this.get('slowaim'); this.on = null; this.cd.slowaim = a.cd; this.tell('slowaim', { on: false }); audio.play('reload', { rate: 0.8, vol: 0.5 }); }
@@ -147,8 +192,20 @@ export class TemporalKit {
     this.spend(a);
     if (t.temporal) t.temporal('mark', a); else { t.markUntil = this.S.now + a.dur; t.markMul = a.mul; }
     this.tell('mark', { f: t }); this.dial(P, (t.radius || 0.5) + 0.9, 0.8, t.pos);
-    this.S.fx.sparksAt(_a.copy(t.pos).setY(t.pos.y + (t.height || 1.7) * 0.6), 18, { color: ROSE, speed: 5, life: 0.5, width: 0.03, grav: 0 });
+    // the rifle comes up, a thin line of light, and three charms fly down it and stay on the foe as long as the mark does
+    const S = this.S, h = (t.height || 1.7) * 0.6, to = _b.copy(t.pos).setY(t.pos.y + h).clone(), from = _a.copy(P.pos).setY(P.pos.y + S.ch.height * 0.78).clone(), d = to.clone().sub(from).normalize();
+    this.steady(P, d, 0.7); from.addScaledVector(d, 0.7);
+    S.beam.set(from, to, 0.035, 0.9, 1); S.beamT = 0.35; S.recoil = Math.max(S.recoil, 0.35);
+    const until = S.now + a.dur; this.tags.push(this.sheets.ring(t.pos, 3, { r: (t.radius || 0.5) + 0.4, h, life: a.dur, spin: 1.6, size: 1.5 + (t.height || 1.7) * 0.25, from, tilt: 0.18, ok: () => t.alive !== false && S.now < until }));
+    if (this.tags.length > 4) this.tags.shift().end();
+    S.fx.sparksAt(to, 18, { color: ROSE, speed: 5, life: 0.5, width: 0.03, grav: 0 });
     audio.play('marked', { gap: 0 });
+  }
+  // the rifle up to the shoulder, on d (or the way you look), for s
+  steady(P, d, s) {
+    const S = this.S, K = S.kit; if (!K.gun) S.swap(P, 'gun');
+    if (d) S.aimDir.copy(d); else if (!S.aim) { const y = S.camForward(); S.aimDir.set(Math.sin(y), 0, Math.cos(y)); }
+    K.aimT = Math.max(K.aimT, s);
   }
   // what the crosshair is on, or nearly
   under(P, targets, range) {
@@ -167,7 +224,8 @@ export class TemporalKit {
   leaveOne(a, P, I, targets) {
     if (!this.last) { const t = this.under(P, targets, 110); if (!t) return this.deny(a); }
     this.spend(a);
-    const g = this.ghost(P.pos, P.yaw, a.dur, null, true);
+    const g = this.doubles.leave({ hold: a.dur, tear: 0.7 }); // (of paper, in the pose you had, rifle and all)
+    this.sheets.burst(_a.copy(P.pos).setY(P.pos.y + 1.1), 8, { r: 0.4, speed: 2, floor: P.pos.y });
     this.echo = { n: a.shots, t: a.dur, at: P.pos.clone(), queue: [], g };
     if (this.last && this.S.now - this.last.at < 6 && this.last.t?.alive) this.echo.queue.push({ ...this.last, wait: 0.35 });
     this.S.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.06), 2.4, { life: 0.5, color: ROSE }); audio.play('call', { rate: 1.2, vol: 0.7 }); this.tell('echo', {});
@@ -182,13 +240,14 @@ export class TemporalKit {
       if (t?.alive) {
         const to = _b.copy(t.pos).setY(t.pos.y + (t.height || 1.7) * 0.62).clone(), d = to.clone().sub(from).normalize();
         S.bullets.fire(from, to, { kind: 'target', color: ROSE, speed: 420 });
+        this.sheets.burst(from, 7, { r: 0.35, speed: 2.6, dir: d.clone().negate(), floor: E.at.y }); // (each shot costs it some of itself)
         S.fx.sparksAt(from.clone().addScaledVector(d, 0.8), 8, { dir: d, spread: 0.5, speed: 8, life: 0.15, width: 0.03, grav: 0, color: ROSE });
         S.hit(t, { dmg: q.dmg * this.get('echo').share, gun: true, echo: true, art: true, hitstop: 0.03 }, P, d);
         audio.play('rifle', { vol: 0.5, rate: 1.35, gap: 0 });
       }
     }
     E.queue = E.queue.filter((q) => !q.done);
-    if (E.n <= 0 || E.t <= 0) { E.g.life = Math.min(E.g.life, E.g.t + 0.3); this.echo = null; }
+    if (E.n <= 0 || E.t <= 0) { this.doubles.tear(E.g, 0.7); this.echo = null; }
   }
 
   // ---------------- told of each hit (HumanSword.hit)
@@ -204,57 +263,39 @@ export class TemporalKit {
   slowFoe(t, a) { if (!t.temporal) { t.slowUntil = this.S.now + a.slowT; t.slowT = a.slowT; } }
   freeze(t, s) { if (!t.temporal) t.freezeUntil = this.S.now + s; }
 
-  // ---------------- what is seen: yourself left behind, and a clock face on the ground
-  ghost(at, yaw, life, clip = null, solid = false) {
-    let g = this.ghosts.find((x) => x.free);
-    if (!g) {
-      if (this.ghosts.length > 10) g = this.ghosts.reduce((m, x) => (x.life - x.t < m.life - m.t ? x : m));
-      else { g = { m: silhouette(this.color), t: 0, life: 0 }; this.scene.add(g.m); this.ghosts.push(g); }
-    }
-    g.free = false; g.t = 0; g.life = life; g.solid = solid; g.m.visible = true;
-    g.m.position.copy(at); g.m.rotation.set(0, yaw, 0); g.m.scale.setScalar(this.S.ch.height / 1.65);
-    return g;
+  // the cut out of a counter or a slice plays itself out (HumanSword.step)
+  playOut(dt, P, A) {
+    A.t += dt; const k = Math.min(1, A.t / A.dur); this.S.ch.scrub(A.from + (A.to - A.from) * (1 - (1 - k) ** 1.6));
+    P.vel.x *= Math.exp(-dt * 12); P.vel.z *= Math.exp(-dt * 12); if (k >= 1 || (k > 0.55 && (this.S.stick > 0.5 || this.S.buf))) this.S.end(P);
   }
+  // what a friend's arts leave behind, seen from here (render/mission/missionRun.js)
+  seen(k, P) {
+    if (k === 'tdash') this.doubles.leave({ hold: 0.38, tear: 0.6 }); else if (k === 'slice' || k === 'counter') { this.doubles.leave({ hold: 0.5, tear: 0.5 }); this.sheets.burst(_a.copy(P.pos).setY(P.pos.y + 1.1), 14, { r: 0.4, speed: 3, floor: P.pos.y }); }
+    else if (k === 'echo') this.doubles.leave({ hold: 6, tear: 0.7 }); else this.doubles.image(0.5);
+  }
+
+  // ---------------- a clock face on the ground
   dial(P, r, life, at = P.pos) {
     this.face ||= (() => { const m = clockFace(this.color); this.scene.add(m); return m; })();
     this.face.position.copy(at); this.face.position.y += 0.08; this.face.scale.setScalar(r); this.face.visible = true; this.faceT = 0; this.faceL = life;
   }
-  updateGhosts(dt) {
-    for (const g of this.ghosts) {
-      if (g.free) continue;
-      g.t += dt; const k = g.t / g.life;
-      if (k >= 1) { g.free = true; g.m.visible = false; continue; }
-      g.m.userData.o = g.solid ? 0.5 * Math.min(1, (1 - k) * 6) * (0.8 + 0.2 * Math.sin(g.t * 20)) : 0.5 * (1 - k);
-    }
+  updateFace(dt) {
+    this.doubles.update(dt);
     if (this.face?.visible) { this.faceT += dt; const k = this.faceT / this.faceL; if (k >= 1) this.face.visible = false; else { this.face.material.opacity = 0.75 * (1 - k * k); this.face.rotation.y -= dt * 2.5; } }
   }
-  stop() { if (this.on) this.off(); this.window = 0; this.echo = null; this.calm = 1; if (this.cutting) { this.cutting = null; } }
+  stop(P = null) {
+    if (this.on) this.off(); this.window = 0; this.calm = 1; this.guard?.end(); this.guard = null;
+    if (this.echo) { this.doubles.tear(this.echo.g, 0.4); this.echo = null; }
+    if (this.cutting) this.cutting = null; if (P) P.drawOff?.set(0, 0, 0);
+  }
   dispose() {
     this.stop();
-    for (const g of this.ghosts) { g.m.removeFromParent(); g.m.material.dispose(); }
+    for (const t of this.tags) t.end();
+    this.doubles.dispose();
     if (this.face) { this.face.removeFromParent(); this.face.material.dispose(); }
-    this.ghosts = [];
   }
 }
 
-// somebody in the pose of a cut, in a dozen shapes: seen for a third of a second, it does not need a face
-let body = null;
-function silhouette(color) {
-  body ||= (() => {
-    const at = (g, x, y, z, rx = 0, rz = 0) => g.rotateX(rx).rotateZ(rz).translate(x, y, z).toNonIndexed();
-    return mergeGeometries([
-      at(new THREE.SphereGeometry(0.12, 10, 8), 0.02, 1.5, 0.1), at(new THREE.CapsuleGeometry(0.15, 0.36, 3, 10), 0, 1.13, 0.03, 0.2),
-      at(new THREE.CapsuleGeometry(0.075, 0.68, 2, 8), 0.14, 0.44, 0.18, -0.38, 0.1), at(new THREE.CapsuleGeometry(0.075, 0.68, 2, 8), -0.14, 0.44, -0.2, 0.42, -0.1),
-      at(new THREE.CapsuleGeometry(0.05, 0.5, 2, 6), -0.3, 1.18, 0.2, -1.1, -0.5), at(new THREE.CapsuleGeometry(0.05, 0.5, 2, 6), 0.3, 1.1, -0.08, 0.6, 0.5),
-      at(new THREE.BoxGeometry(0.025, 0.95, 0.06), -0.42, 1.25, 0.75, 1.25, -0.2),
-    ]);
-  })();
-  const m = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.5), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
-  m.frustumCulled = false; m.renderOrder = 4; m.name = 'afterimage'; m.userData.o = 0;
-  // (the camera runs after you straight through the first of them: near it they are not there)
-  m.onBeforeRender = (r, s, camera) => { const d = Math.hypot(camera.position.x - m.position.x, camera.position.z - m.position.z); m.material.opacity = m.userData.o * THREE.MathUtils.smoothstep(d, 3.4, 6.5); };
-  return m;
-}
 // a clock's face, flat on the ground, one metre in radius
 let faceTex = null;
 export function clockTexture() {
