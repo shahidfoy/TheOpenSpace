@@ -56,7 +56,7 @@ offers invites only. `VITE_STUN` changes the STUN server (default: Google's publ
 - The host's machine is the authority, and the host is trusted. When the host leaves, the mission ends for everybody; nobody takes over.
 - Whether a blow landed on you is judged on your own machine, so that dodging feels right. Everything else is the host's to decide.
 - Connections are direct. There is no relay (TURN), so two strict routers may not find each other.
-- Co-op is for missions only. The open world and Eden are played alone.
+- The same crew can also walk about Eden and the streets of Earth together between missions: [EXPLORING_TOGETHER.md](EXPLORING_TOGETHER.md).
 - Friends see your character, class, weapon, skin, aura, health and moves. The trails of a blade only its owner sees.
 - In co-op nobody swaps squad members, and slow motion slows the foes, not the others.
 - Osaka and New York are on the board as announced missions. They cannot be played yet.

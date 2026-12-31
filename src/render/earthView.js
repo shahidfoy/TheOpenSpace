@@ -1942,6 +1942,7 @@ export class EarthView {
     this.drive.enter(c);
   }
   // lat/lon to scene (x, z) on the current floating origin
+  toGlobe(x, z) { return unproject(this.origin, x, z); } // (and back)
   toScene(lat, lon) { const o = { x: 0, z: 0 }; project(this.origin, lat, lon, o); return o; }
   // the jobs, GPS and safehouses run while you're on the street (on foot or driving)
   updateCareer(dt) {

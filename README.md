@@ -72,6 +72,10 @@ Eden is the hub you walk around between expeditions (press **E** to use things, 
 
 **Expeditions**: leave from the bridge and come back with **⌂ EDEN**. You get a report of what you brought home: seeds after 45 s on the ground, discovery rolls after 90 s (the Expedition Scanner upgrade improves the odds) and RD. **Game modes**: Open World is fully playable. Story Missions, Survival and Creative are partial, and the table lists what each one has now and what's still to come. Multiplayer is planned. Eden's state is saved locally (`openspace_eden`).
 
+## Exploring together
+
+Invite up to three friends to walk about Eden, train in the sim, and go through the streets of Earth with you, on foot or driving. How it works and what it does not do: [docs/EXPLORING_TOGETHER.md](docs/EXPLORING_TOGETHER.md).
+
 ## Extraction missions
 
 Shibuya: Temporal Breach, alone or in a crew of up to four, from the start menu or the mission table on Eden's bridge. How to play, host and add missions: [docs/EXTRACTION_MISSIONS.md](docs/EXTRACTION_MISSIONS.md).

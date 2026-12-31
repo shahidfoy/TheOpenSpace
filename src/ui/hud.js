@@ -327,6 +327,7 @@ export class Hud {
       case 'landWalk': this.app.earthView.land(); return;
       case 'takeoff': this.app.earthView.takeOff(); return;
       case 'missions': this.close(); this.app.missions.open(); return;
+      case 'friends': this.close(); this.app.together.open(); return;
       case 'missionQuit': this.close(); this.app.missions.quit(); return;
       case 'toEden': this.close(); this.app.returnToEden(); return;
       case 'toOrbit': this.app.hud.flash(); this.app.setMode('local'); this.toast('Back in orbit · Eden', 'good'); return;

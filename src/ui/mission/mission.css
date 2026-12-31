@@ -176,3 +176,12 @@ body.on-mission:has(.mh-down:not([hidden])) :is(.controls, .kit-hud, .fh-lock, .
 }
 @media (max-width: 599px) and (orientation: portrait) { body.street.on-mission .fh-lock { top: calc(var(--top) + 66px); } .mh-loot { top: 24%; } }
 @media (max-height: 520px) and (max-width: 899px), (max-height: 520px) and (pointer: coarse) { body.street.on-mission .fh-lock { right: 72px; } .mh-top { left: 126px; right: 130px; } }
+
+/* friends while exploring (render/together.js): their names over them, and a call to come */
+.tg-tag { position: fixed; left: 0; top: 0; z-index: 6; padding: 2px 8px; pointer-events: none; white-space: nowrap; font: 700 13px/1.35 var(--display, sans-serif); color: #fff; background: rgba(14, 12, 18, 0.62); border-bottom: 2px solid #ff7a2f; }
+.tg-tag[hidden] { display: none; }
+.tg-ask { position: fixed; z-index: 60; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); padding: 10px 12px; color: #f6efe4; background: #17151b; border-left: 5px solid #ff7a2f; font: 500 15px/1.35 var(--display, sans-serif); }
+.tg-ask p { margin: 0 6px 0 0; } .tg-ask button { min-height: 40px; padding: 0 14px; font: 700 14px/1 var(--display, sans-serif); color: #17151b; background: #f6efe4; border: 0; cursor: pointer; white-space: nowrap; } .tg-ask [data-go] { background: #ff7a2f; }
+body.title-on .tg-ask, body.title-on .tg-tag { display: none; }
+.xm-friends main { max-width: 720px; } .xm-friends .xm-crew li button { margin-left: 6px; } .xm-friends .xm-crew li em { margin-left: auto; }
+@media (max-height: 500px) { .tg-ask { bottom: calc(env(safe-area-inset-bottom, 0px) + 56px); } }

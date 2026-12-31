@@ -7,7 +7,7 @@ import { locker } from '../../sim/locker.js';
 import { eden } from '../../sim/eden.js';
 import { sceneUrl } from '../scenes.js';
 import { isTouch } from '../tutorial.js';
-import { signal } from '../../net/signal.js';
+import { askHtml, crewAct, joinHtml, nameBox, renamed } from './crewUi.js';
 import { esc, setHtml, mats, swatch, clock, Overlay } from './parts.js';
 import './mission.css';
 
@@ -24,13 +24,13 @@ export class MissionBoard extends Overlay {
     this.el.innerHTML = '<div class="xm-back"></div><div class="xm-frame"><header><h1>Extraction</h1><nav></nav><button class="xm-x" data-x="close" aria-label="Close">Close</button></header><main></main><p class="xm-note" role="status"></p></div>';
     this.main = this.el.querySelector('main');
     locker.on(() => this.dirty());
-    this.el.addEventListener('change', (e) => { if (e.target.dataset.in === 'name') { locker.s.pilot = e.target.value.replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, 16); locker.save(); this.app.missions.crew?.role && this.app.missions.crew.card(this.app.missions.me()); this.draw(); } });
+    this.el.addEventListener('change', (e) => { if (renamed(e, this.app)) this.draw(); });
   }
   get crew() { return this.app.missions.crew?.role ? this.app.missions.crew : null; }
   open(tab) { this.tab = TABS.some(([k]) => k === tab) ? tab : 'missions'; this.say(''); this.show(true); this.app.shipView?.ui?.closeNav?.(); this.draw(true); if (!isTouch()) this.el.querySelector('[data-first]')?.focus({ preventScroll: true }); }
   dirty() { if (this.shown && !this.queued) { this.queued = true; requestAnimationFrame(() => { this.queued = false; if (this.shown) this.draw(); }); } }
   say(t) { this.note = t; this.el.querySelector('.xm-note').textContent = t; }
-  back() { if (this.join) { this.join = null; this.draw(); } else this.close(); }
+  back() { if (this.join && !this.crew?.me) this.act('nojoin'); else this.close(); }
 
   draw(fresh) {
     setHtml(this.el.querySelector('nav'), TABS.map(([k, n]) => `<button data-x="tab" data-v="${k}" class="${k === this.tab ? 'on' : ''}">${n}</button>`).join(''));
@@ -59,30 +59,15 @@ export class MissionBoard extends Overlay {
       <h3>Difficulty</h3><div class="xm-row">${DIFFICULTY.map((d) => `<button data-x="diff" data-v="${d.id}" class="xm-opt ${d.id === pick ? 'on' : ''}" ${C && !C.host_ ? 'disabled' : ''}><b>${d.name}</b><small>${d.text}</small></button>`).join('')}</div>
       <h3>Class</h3><div class="xm-row">${CLASSES.map((c) => `<button data-x="cls" data-v="${c.id}" class="xm-opt ${c.id === cls.id ? 'on' : ''}"><b>${c.name}</b><small>${artsOf(c.id).map((a) => a.name.toLowerCase().replace(/^./, (x) => x.toUpperCase())).join(', ')}</small></button>`).join('')}</div>
       <div class="xm-kit"><span>Weapon: <b>${UNLOCK[locker.worn('weapon')]?.name || 'Standard issue'}</b></span><span>Aura: <b>${UNLOCK[locker.worn('aura')]?.name || 'None'}</b></span><span>Core: <b>${locker.s.core}/${CORE.max}</b></span><button class="xm-link" data-x="tab" data-v="locker">Change in the locker</button></div>
-      ${can ? (C ? this.pCrew(C) : this.join ? this.pJoin() : `<div class="xm-go"><button class="xm-big" data-x="solo">Deploy alone</button><button data-x="host">Host a crew</button><button data-x="join">Join a crew</button></div>`) : '<p class="xm-warn">Missions leave from Eden, in orbit round Earth. Come back aboard first.</p>'}
+      ${can ? (C?.me ? this.pCrew(C) : this.join ? joinHtml(this) : `<div class="xm-go"><button class="xm-big" data-x="solo">Deploy alone</button><button data-x="host">Host a crew</button><button data-x="join">Join a crew</button></div>`) : '<p class="xm-warn">Missions leave from Eden, in orbit round Earth. Come back aboard first.</p>'}
     </section>`;
     return `<div class="xm-list">${list}</div>${page}${setup}`;
   }
-  name() { return `<label class="xm-name">Your name <input data-in="name" maxlength="16" placeholder="Pilot" value="${esc(locker.s.pilot)}" autocomplete="off" spellcheck="false"></label>`; }
   pCrew(C) {
     const me = C.mine(), H = C.host_, others = C.roster.filter((r) => !r.host), all = others.every((r) => r.ready);
     const seats = Array.from({ length: 4 }, (_, i) => { const r = C.roster[i]; return r ? `<li class="${r.id === C.me ? 'me' : ''}"><b>${esc(r.name)}</b><small>${CLASSES.find((c) => c.id === r.cls)?.name}</small><em class="${r.host || r.ready ? 'ok' : ''}">${r.host ? 'Host' : r.ready ? 'Ready' : 'Getting ready'}</em></li>` : '<li class="free"><b>Free place</b></li>'; }).join('');
-    const ask = H ? `${C.room ? `<div class="xm-code"><small>Room code</small><b>${C.room.room}</b><button data-x="copy" data-v="${C.room.room}">Copy</button></div>` : ''}
-      <details class="xm-inv" ${!C.room || this.inv ? 'open' : ''}><summary>${C.room ? 'Or invite somebody by hand' : 'Invite somebody'}</summary>
-      <p class="xm-small">One invite for each player. Send it to them, and paste the reply they send you.</p>
-      ${this.inv ? `<div class="xm-paste"><textarea readonly data-in="inv">${this.inv}</textarea><button data-x="copyInv">Copy invite</button></div><div class="xm-paste" data-enter><textarea data-in="reply" placeholder="Paste their reply here"></textarea><button data-x="accept">Connect</button></div>` : `<button data-x="invite" ${C.roster.length >= 4 || this.busy ? 'disabled' : ''}>${this.busy ? 'Making it…' : 'Make an invite'}</button>`}</details>` : '';
-    return `<div class="xm-crew"><h3>Crew</h3><ul>${seats}</ul>${this.name()}${ask}<div class="xm-go">${H ? `<button class="xm-big" data-x="start" ${all ? '' : 'disabled'}>${others.length ? (all ? 'Deploy the crew' : 'Waiting for the crew') : 'Deploy alone'}</button>` : `<button class="xm-big" data-x="ready">${C.playing ? 'The mission is on its way' : me?.ready ? 'Not ready after all' : 'Ready'}</button>`}<button data-x="leave">${H ? 'Close the room' : 'Leave'}</button></div></div>`;
+    return `<div class="xm-crew"><h3>Crew</h3><ul>${seats}</ul>${nameBox()}${askHtml(this, C)}<div class="xm-go">${H ? `<button class="xm-big" data-x="start" ${all ? '' : 'disabled'}>${others.length ? (all ? 'Deploy the crew' : 'Waiting for the crew') : 'Deploy alone'}</button>` : `<button class="xm-big" data-x="ready">${C.playing ? 'The mission is on its way' : me?.ready ? 'Not ready after all' : 'Ready'}</button>`}<button data-x="leave">${H ? 'Close the room' : 'Leave'}</button></div></div>`;
   }
-  pJoin() {
-    const J = this.join;
-    return `<div class="xm-crew"><h3>Join a crew</h3>${this.name()}
-      ${J.rooms ? `<div class="xm-paste" data-enter><input data-in="room" maxlength="5" placeholder="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button data-x="joinRoom" ${this.busy ? 'disabled' : ''}>${this.busy ? 'Knocking…' : 'Join'}</button></div>` : ''}
-      <details class="xm-inv" ${J.rooms && !J.reply ? '' : 'open'}><summary>${J.rooms ? 'Or use an invite' : 'Use an invite'}</summary>
-      ${J.reply ? `<p class="xm-small">Send this reply back to the host. You are in as soon as they have pasted it.</p><div class="xm-paste"><textarea readonly data-in="rep">${J.reply}</textarea><button data-x="copyRep">Copy reply</button></div>` : `<div class="xm-paste" data-enter><textarea data-in="invite" placeholder="Paste the host's invite here"></textarea><button data-x="answer" ${this.busy ? 'disabled' : ''}>Make a reply</button></div>`}</details>
-      <p class="xm-small">You connect straight to each other, so the players in a crew can see each other's internet address, as in any direct call.</p>
-      <div class="xm-go"><button data-x="nojoin">Back</button></div></div>`;
-  }
-
   // ---------------- the locker and its bench
   pLocker() {
     const u = UNLOCK[this.item], own = locker.owns(u.id), on = locker.worn(u.slot) === u.id, T = TIERS[u.tier], price = locker.corePrice();
@@ -107,9 +92,8 @@ export class MissionBoard extends Overlay {
 
   // ---------------- what the buttons do
   async act(x, v) {
-    const A = this.app.missions, C = this.crew, val = (k) => this.main.querySelector(`[data-in="${k}"]`)?.value.trim() || '';
-    this.say('');
-    const doing = async (f) => { this.busy = true; this.draw(); try { await f(); } catch (e) { this.say(e.message); } this.busy = false; this.dirty(); };
+    const A = this.app.missions, C = this.crew;
+    this.say(''); if (await crewAct(this, x, v)) return;
     switch (x) {
       case 'close': this.close(); return;
       case 'tab': this.tab = v; this.draw(true); return;
@@ -122,21 +106,11 @@ export class MissionBoard extends Overlay {
       case 'core': if (locker.upgradeCore()) this.say('The core holds more'); break;
       case 'solo': A.go({ mission: this.sel, difficulty: this.diff }); return;
       case 'host': this.inv = null; { const c = await A.gather(); c.host(A.me(), { mission: this.sel, difficulty: this.diff }); } break;
-      case 'join': this.join = { rooms: await signal.probe() }; break;
-      case 'nojoin': this.join = null; if (C && !C.me) A.leaveCrew(); break;
-      case 'invite': await doing(async () => { this.inv = await C.invite(); }); return;
-      case 'accept': if (val('reply')) await doing(async () => { await C.accept(val('reply')); this.inv = null; this.say('Connected'); }); return;
-      case 'joinRoom': if (val('room')) await doing(async () => { const c = await A.gather(); await c.join(val('room'), A.me()); this.join = null; }); return;
-      case 'answer': if (val('invite')) await doing(async () => { const c = await A.gather(); this.join.reply = await c.answer(val('invite'), A.me()); }); return;
       case 'ready': if (!C.playing) C.ready(!C.mine()?.ready); break;
       case 'start': A.launch({ mission: C.pick.mission, difficulty: C.pick.difficulty }); return;
       case 'leave': this.inv = null; this.join = null; A.leaveCrew(); break;
-      case 'copy': this.copy(v); return;
-      case 'copyInv': this.copy(this.inv); return;
-      case 'copyRep': this.copy(this.join?.reply); return;
       default:
     }
     this.draw();
   }
-  async copy(t) { try { await navigator.clipboard.writeText(t); this.say('Copied'); } catch { this.main.querySelector('textarea[readonly]')?.select(); this.say('Select it and copy it by hand'); } }
 }
