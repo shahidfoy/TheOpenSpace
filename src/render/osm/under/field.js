@@ -7,6 +7,7 @@ import { DEPTH } from './plan.js';
 const B = 8, W = B + 1, FAR = 6, OUT = 0.2;
 const RING = 3; // (how many blocks of the next tile's floor are known too, for the light and the reflections: they stopped as at a wall there)
 const cell = (i, j) => (i + 8) * 4096 + j + 8;
+const KEEP = 0.3, ROUND = Array.from({ length: 12 }, (_, i) => [Math.cos((i * Math.PI) / 6) * KEEP, Math.sin((i * Math.PI) / 6) * KEEP]); // (how far from a wall feet keep, and the points that far round them)
 export const CEIL = 3.2; // the concourse's height (m)
 
 export class Field {
@@ -62,6 +63,13 @@ export class Field {
     const { b, h } = this, i = Math.floor(x / b), j = Math.floor(z / b), D = this.block(i, j); if (!D) return FAR;
     const fu = (x - i * b) / h, fv = (z - j * b) / h, u = Math.min(B - 1, Math.floor(fu)), v = Math.min(B - 1, Math.floor(fv)), p = fu - u, q = fv - v, k = u * W + v;
     return (D[k] * (1 - p) + D[k + W] * p) * (1 - q) + (D[k + 1] * (1 - p) + D[k + W + 1] * p) * q;
+  }
+  // may feet stand here: on the floor, and not up against a wall. (Where two passages run together the field can come near 0 in
+  // the middle of the floor and never reach it: no wall is drawn there, and you stopped at nothing. So a wall has to be there)
+  stand(x, z) {
+    const d = this.d(x, z); if (d < -KEEP) return true; if (d >= 0) return false;
+    for (const [a, b] of ROUND) if (this.d(x + a, z + b) >= 0) return false;
+    return true;
   }
   // the floor's height: a storey under the street, evened out, never less than that under a dip in it
   corner(i, j) {

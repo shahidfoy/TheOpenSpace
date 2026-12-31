@@ -455,7 +455,7 @@ export class Under {
   floor(x, z, hint) {
     let best = null; const take = (y, drop) => { if (y <= hint + 0.55 && y >= hint - drop && (best == null || Math.abs(y - hint) < Math.abs(best - hint))) best = y; };
     for (const X of this.wellsAt(x, z)) { const dx = x - X.m[0], dz = z - X.m[1], s = dx * X.u[0] + dz * X.u[1], a = dz * X.u[0] - dx * X.u[1]; if (s < 0 || s > X.run + 0.9 || Math.abs(a) > X.hw - (X.plat ? 0.22 : edgeAt(s))) continue; const y = X.y0 + (X.y1 - X.y0) * Math.min(1, s / X.run); take(y, !X.plat && s < OPEN ? 9 : 1.6); }
-    if (this.field.d(x, z) < -0.3) take(this.field.y(x, z), 1.6);
+    if (this.field.stand(x, z)) take(this.field.y(x, z), 1.6);
     return best;
   }
   // the step of a platform's stair under (x, z), for feet at height `hint`: it goes before the platform, which runs on underneath

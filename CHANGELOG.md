@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Nothing invisible stops you in the middle of a subway passage where two of them meet, as on the way out to Shibuya's A5a.
+
 ## [0.73.0] - 2026-12-31
 
 ### Changed

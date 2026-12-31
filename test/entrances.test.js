@@ -7,6 +7,7 @@ import { EXITS, ROOFS, PAVILIONS } from '../src/data/shibuyaExits.js';
 import { surveyed, shells, beforeShop, numberAt } from '../src/render/osm/under/realExits.js';
 import { planUnder, OPEN, WELL_HW } from '../src/render/osm/under/plan.js';
 import { pavementWays } from '../src/render/osm/pavementWay.js';
+import { Field } from '../src/render/osm/under/field.js';
 const run = (g) => { let r; while (!(r = g.next()).done); return r.value; }, none = () => false;
 
 test('every arcade is among the shops the street keeps clear of', () => { for (const A of ARCADES) assert.ok(SHOPFRONTS.includes(A)); });
@@ -53,4 +54,13 @@ test('the pavilions at the scramble stand on their real outlines, one way in tow
     const X = surveyed.find((q) => q.no === P.no); assert.equal(X.roof.kind, 'pavilion'); assert.equal(X.hw, P.hw);
   }
   const [a, b] = PAVILIONS; assert.ok(a.down[0] > 0 && a.down[1] > 0); assert.ok(b.down[0] < -0.9);
+});
+test('nothing stops you in the middle of a passage where no wall is drawn, and the walls still do', () => {
+  const F = new Field(600, () => 20); let bare = 0, kept = 0; // (three passages round a corner of ground so small that the field never gets to 0 in it)
+  for (let k = 0; k < 12; k++) { const x = 60 + k * 40, r = 2.7 + k * 0.05, P = [0, 1, 2].map((i) => [x + Math.cos(i * 2.094) * 2 * r, 100 + Math.sin(i * 2.094) * 2 * r]); for (let i = 0; i < 3; i++) F.put([P[i], P[(i + 1) % 3]], 2.6); }
+  for (let x = 45; x < 520; x += 0.23) for (let z = 85; z < 115; z += 0.23) {
+    const d = F.d(x, z); let wall = d >= 0; for (let a = 0; a < 6.28 && !wall; a += 0.1) for (const q of [0.1, 0.2, 0.28]) wall ||= F.d(x + Math.cos(a) * q, z + Math.sin(a) * q) >= 0;
+    if (d < -0.3) assert.ok(F.stand(x, z)); else if (d >= 0) assert.ok(!F.stand(x, z)); else if (!wall && F.stand(x, z)) bare++; else if (wall && !F.stand(x, z)) kept++;
+  }
+  assert.ok(bare > 0, 'open floor is open'); assert.ok(kept > 100, 'walls hold');
 });
