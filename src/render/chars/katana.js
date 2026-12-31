@@ -172,6 +172,10 @@ const tinted = (geo, c) => {
   geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return geo;
 };
+// (one for all of them, for good: with one of its own, made and thrown away at every change of who you are, its shader went too,
+// and the scabbard was missing from your hip for the four seconds a new one is left to rest, patient.js)
+const LACQUER = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 }), CORD = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+LACQUER.onBeforeCompile = calmSteel;
 const SAGEO = 0.15; // (where along it the cord is tied)
 export function makeScabbard(L) {
   const len = L * 1.04, bend = (y) => -0.035 * (y / L) * (y / L);
@@ -199,8 +203,7 @@ export function makeScabbard(L) {
     parts.push(tinted(tube(y, y + 0.02, 0.0265, 0.0185, 1), HORN));
     parts.push(tinted(new THREE.BoxGeometry(0.018, 0.018, 0.05).translate(bend(y), y + 0.01, 0.036), HORN));
   }
-  const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 }));
-  m.material.onBeforeCompile = calmSteel;
+  const m = new THREE.Mesh(mergeGeometries(parts), LACQUER);
   m.castShadow = true; m.frustumCulled = false;
   return m;
 }
@@ -215,7 +218,7 @@ export function makeCord() {
     new THREE.CylinderGeometry(0.006, 0.0105, 0.036, 7).translate(0.01, -0.218, 0.014),
     new THREE.CylinderGeometry(0.006, 0.0105, 0.036, 7).translate(0.014, -0.184, -0.016),
   ].map((g) => tinted(g, ORANGE));
-  const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+  const m = new THREE.Mesh(mergeGeometries(parts), CORD);
   m.castShadow = true; m.frustumCulled = false;
   return m;
 }
@@ -1217,7 +1220,7 @@ export class HumanSword {
   }
 
   dispose() {
-    this.mount.removeFromParent(); this.mount.traverse((o) => { if (o.isMesh && o.parent !== this.katana) { o.geometry.dispose(); o.material.dispose(); } });
+    this.mount.removeFromParent(); this.mount.traverse((o) => { if (o.isMesh && o.parent !== this.katana) o.geometry.dispose(); });
     this.stance?.dispose(); this.arts?.dispose(); this.temporal.dispose();
     this.katana.removeFromParent(); this.gun.removeFromParent(); this.lane.removeFromParent();
     this.trail.on = false; this.trail.mesh.visible = false;
