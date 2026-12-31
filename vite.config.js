@@ -1,5 +1,8 @@
 import { defineConfig, loadEnv } from 'vite';
 import { createRequire } from 'node:module';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { signalServer } from './scripts/signal-server.mjs';
 
 // Dev only: serve the DigitalOcean Functions locally at the same paths they have in production.
@@ -36,10 +39,13 @@ function functionsDev() {
 // Dev only: the room codes of co-op missions (the published site has none unless VITE_SIGNAL_URL names a server).
 const signalDev = () => ({ name: 'signal-dev', configureServer(server) { server.middlewares.use('/signal', signalServer()); } });
 
+// The character creator's models go out packed too, a third of the size: the host sends .vrm files as they are (unpacked in src/creator/files.js).
+const packModels = () => { let out = ''; return { name: 'pack-models', apply: 'build', configResolved(c) { out = resolve(c.root, c.build.outDir, 'characters/creator'); }, closeBundle() { for (const f of readdirSync(out)) if (f.endsWith('.vrm')) writeFileSync(join(out, f + '.gz'), gzipSync(readFileSync(join(out, f)), { level: 9 })); } }; };
+
 // base './' so the build can be hosted from any static path (Telegram Mini Apps just need an HTTPS URL).
 export default defineConfig({
   base: './',
-  plugins: [functionsDev(), signalDev()],
+  plugins: [functionsDev(), signalDev(), packModels()],
   server: { host: true, port: 5173 },
   worker: { format: 'es' }, // (the character builder: src/creator/worker.js)
   build: { target: 'es2020', chunkSizeWarningLimit: 1200 },

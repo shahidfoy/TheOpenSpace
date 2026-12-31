@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.70.2] - 2026-12-31
+
+### Changed
+
+- The character creator downloads about a third of what it did, so the first character is there sooner on phones and slow connections. Characters look exactly as they did.
+
 ## [0.70.1] - 2026-12-31
 
 ### Changed
@@ -2018,7 +2024,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.2...HEAD
+[0.70.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.1...v0.70.2
 [0.70.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.2...v0.70.0
 [0.69.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.69.1...v0.69.2
