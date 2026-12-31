@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The character creator shows your choices sooner: clothes are made about a third faster, a jacket about twice as fast, and a change of colour in little more than half the time. It downloads its files together, and each of them once. Characters look exactly as they did.
+
 ## [0.69.2] - 2026-12-31
 
 ### Changed

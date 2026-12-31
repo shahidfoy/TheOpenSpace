@@ -70,6 +70,8 @@ function lockSheet(o) { const W = 256 * ALL, H = 1024, w = W / ALL, mk = () => {
   const t = (q) => { const x = new THREE.CanvasTexture(q); x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 8; return x; }; return { map: t(c), shine: t(e) }; }
 // never let a lock sink into the skull
 const C0 = V(0, .105, -.003), clear = (p, d) => { if (p.y < .075) return p; const f = sm(.075, .11, p.y), k = Math.hypot(p.x / (.0985 + d), (p.y - .105) / (.107 + d), (p.z - C0.z) / (.1085 + d)); if (k < 1) p.sub(C0).multiplyScalar(1 + (1 / Math.max(.3, k) - 1) * f).add(C0); return p; };
+// the files a style is put together from
+export const filesOf = (id) => [...new Set((MIX[id] || []).map(([src]) => SRC[src]))];
 export async function mixHair(loader, id, col, male = false) { const list = [], under = [], grp = new THREE.Group(); let n = 0, tris = 0, sd = 5; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
   for (const [src, keep, bend, mirror, turned] of MIX[id]) for (const l of (await locksOf(loader, src)).locks) { if (!keep(l) || !l.back && isBack(l, LAYERED[id])) { if (keep(l)) { const p = l.G.attributes.position; for (let i = 0; i < p.count; i += 2) under.push(V(mirror ? -p.getX(i) : p.getX(i), p.getY(i), p.getZ(i))); } continue; } /* (where the back's own locks go; it still says how far out hair reaches) */ const U0 = l.G.attributes.uv, N0 = l.G.attributes.normal, P0 = l.G.attributes.position, cnt = P0.count; let u0 = 9, u1 = -9, v1 = 0; for (let i = 0; i < cnt; i++) { u0 = Math.min(u0, U0.getX(i)); u1 = Math.max(u1, U0.getX(i)); v1 = Math.max(v1, U0.getY(i)); }
       // where the middle of the lock runs, ring by ring

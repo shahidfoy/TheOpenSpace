@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import { mixHair } from './sample.js';
+import { filesOf, mixHair } from './sample.js';
 import { doFace } from './face.js';
 import { setCup, setShape } from './body.js';
 import { Fit } from './fit.js';
@@ -26,5 +26,12 @@ export const TOP = '#e6e7ee', LEG = '#4a4d5c', shoesOf = (f, o = {}) => shoe(f, 
 export const paw = (x, y) => Math.max(...[[.5, .66, .22, .18], [.20, .42, .085, .12], [.39, .24, .09, .13], [.61, .24, .09, .13], [.80, .42, .085, .12]].map(([a, b, r, q]) => (Math.hypot((x - a) / r, (y - b) / q) < 1 ? 1 : 0)));
 export const GOLD = { col: '#1a151c', alt: '#e2b552', sole: '#e2b552', shaft: .72, buckle: false };
 const BARE = ['Short wetsuit, men', 'Swim shorts, men'];
+// ALL THE FILES IT WILL TAKE ARE SENT FOR AT ONCE: one after another, each waited for the one before it to come over the network and be read.
+// (three.js keeps them, and whoever asks for one on its way waits for the same one. One left out here only comes later, and one that fails is asked for again where it is needed)
+const sent = new Set();
+function ahead(o) {
+  const r = o.recipe || {}, l = [FILE[o.male ? 'M' : 'F'], ...filesOf(o.hair)]; if (/hoodie/i.test(r.top) || /cargo/i.test(r.bottom)) l.push(FILE.M); if (/pleated/i.test(r.bottom)) l.push(SRC.skirt[0]);
+  for (const u of l) if (!sent.has(u)) { sent.add(u); new THREE.FileLoader().setResponseType('arraybuffer').load(u, undefined, undefined, () => sent.delete(u)); }
+}
 // a character: a body, a face, hair, and whatever o.wear puts on it
-export async function make(o) { const file = FILE[o.male ? 'M' : 'F'], g = await L.loadAsync(file), v = g.userData.vrm; v.scene.updateMatrixWorld(true); v.scene.traverse((m) => { m.frustumCulled = false; if (m.isMesh && /_HAIR|_CLOTH/.test([].concat(m.material)[0].name)) m.visible = false; }); v.hold = o.male ? 0 : o.hold || 0; setCup(v, o.cup); if (!o.male) setShape(v, { hips: o.hips, butt: o.butt }); doFace(v, { male: o.male, eyes: o.eyes, eye: o.eye ?? (o.male ? undefined : .1), bare: o.bare ?? BARE.includes(o.name), skin: o.skin, brow: o.col.root }); const h = await mixHair(L, o.hair, o.col, o.male), f = new Fit(v, { male: o.male, cup: o.cup, hair: h.group, col: o.col }); const t0 = performance.now(); await o.wear(f); drape(f); const tris = f.finish(); h.group.rotation.y = Math.PI; VRMUtils.rotateVRM0(v); v.humanoid.getRawBoneNode('head').add(h.group); return { v, f, h, o, file, tris, ms: Math.round(performance.now() - t0) }; }
+export async function make(o) { if (THREE.Cache.enabled) ahead(o); const file = FILE[o.male ? 'M' : 'F'], g = await L.loadAsync(file), v = g.userData.vrm; v.scene.updateMatrixWorld(true); v.scene.traverse((m) => { m.frustumCulled = false; if (m.isMesh && /_HAIR|_CLOTH/.test([].concat(m.material)[0].name)) m.visible = false; }); v.hold = o.male ? 0 : o.hold || 0; setCup(v, o.cup); if (!o.male) setShape(v, { hips: o.hips, butt: o.butt }); doFace(v, { male: o.male, eyes: o.eyes, eye: o.eye ?? (o.male ? undefined : .1), bare: o.bare ?? BARE.includes(o.name), skin: o.skin, brow: o.col.root }); const h = await mixHair(L, o.hair, o.col, o.male), f = new Fit(v, { male: o.male, cup: o.cup, hair: h.group, col: o.col }); const t0 = performance.now(); await o.wear(f); drape(f); const tris = f.finish(); h.group.rotation.y = Math.PI; VRMUtils.rotateVRM0(v); v.humanoid.getRawBoneNode('head').add(h.group); return { v, f, h, o, file, tris, ms: Math.round(performance.now() - t0) }; }
