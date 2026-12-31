@@ -24,13 +24,13 @@ const BARE = ['swim', 'cat'];
 export function me(tall = upright()) {
   let id = 'emo', look = {}, own = false; // (own: somebody made in the creator, of whom there is no such picture)
   try {
-    const c = localStorage.getItem('openspace_char2'); if (ME[c]) id = c; own = !!c?.startsWith('my-');
+    const c = localStorage.getItem('openspace_char2'); id = Object.keys(ME).find((k) => k === c) || id; own = !!c?.startsWith('my-');
     look = JSON.parse(localStorage.getItem('openspace_look') || '{}')?.[id] || {};
   } catch { /* the usual one, then */ }
-  const fit = look.outfit, has = ME[id].includes(fit);
+  const fit = look.outfit, mine = ME[id].find((o) => o === fit), has = mine !== undefined; // (what was stored only chooses: the names in the address are ours)
   // (each was taken with the weapons they come with)
   const like = !own && classOf(id).id === bornClass(id) && (!fit || has || BARE.includes(fit)) && !look.cloth && !look.hair && !look.skin && !look.hairFrom && !(look.height && look.height !== 1) && !(look.build && look.build !== 1) && !Object.values(look.acc || {}).some(Boolean);
-  return { like, url: `${DIR}me/${id}-${has ? fit : ME[id][0]}${tall ? '-p' : ''}.webp` };
+  return { like, url: `${DIR}me/${id}-${mine ?? ME[id][0]}${tall ? '-p' : ''}.webp` };
 }
 
 // ---- the loading screens: [picture, the place in it, lat, lon, where the title of the place goes: on the wide picture
