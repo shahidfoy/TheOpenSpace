@@ -55,7 +55,7 @@ class TitleScreen {
     const ui = document.createElement('div');
     ui.className = 'ts-ui';
     ui.innerHTML = `<div class="ts-shade"></div>
-      <h1 class="ts-logo" aria-label="The Open Space"><b>THE OPEN</b><b>SPACE</b></h1>
+      <h1 class="ts-logo"><img src="${import.meta.env.BASE_URL}logo/title.svg" alt="The Open Space" draggable="false"></h1>
       <nav class="ts-list">${this.items.map(([id, name, what], i) => `<button data-t="${id}" data-i="${i}" style="--i:${i}"><b>${name}</b><small>${what}</small></button>`).join('')}</nav>
       <section class="ts-panel" hidden><header><h2></h2><button class="ts-back" data-t="back">Back</button></header><div class="ts-body"></div></section>
       <div class="ts-load"><i id="boot-bar"></i><span id="boot-sub">Loading</span></div>

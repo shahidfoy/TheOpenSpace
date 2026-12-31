@@ -1437,7 +1437,7 @@ export class Hud {
 
   showIntro() {
     const o = this.$('overlay');
-    o.innerHTML = `<div class="card-lg"><div class="kicker">YEAR 2087 · LOW EARTH ORBIT · 400 KM</div><h1>THE OPEN<br>SPACE</h1>
+    o.innerHTML = `<div class="card-lg"><div class="kicker">YEAR 2087 · LOW EARTH ORBIT · 400 KM</div><h1 class="logo"><img src="${import.meta.env.BASE_URL}logo/title.svg" alt="The Open Space"></h1>
       <p>You run a one-skiff salvage outfit out of <b>Eden</b>. Low orbit is a junkyard of dead satellites and spent rocket stages. That scrap is your first fortune.</p>
       <p>Build robot swarms, found outposts, and fly your fleet across the real solar system in <b>real time</b>. Push your drives from 15 km/s to the <b>speed of light</b>: at c, the Sun is 8.3 minutes away.</p>
       <button class="btn big" data-act="start">ENGAGE</button></div>`;
