@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { joinCells } from './meshCells.js';
+import { noted } from '../uploads.js';
 
 // STATION HALLS: the map's buildings stand on their outlines from the street up, and a station's is laid right over
 // its platforms: walls ran across them, and you stood in the middle of a shop. Here a tile's buildings are cut open
@@ -103,7 +104,7 @@ export function* liftFeet(g, b, base, ceil, wall, near = null) {
   }
   if (!up.size) return 0;
   // (the walls' uv is in metres up: the same again, or their windows stretched. A copy: the tile's own is built from anew)
-  const uv = A.uv.clone(); // (cloned with its array)
+  const uv = A.uv.clone().onUpload(noted); // (cloned with its array, but not with word of its being sent: never told that it had been, slim waited for it for good)
   for (let v = 0; v * 3 < P.length; v++) {
     if ((v & 16383) === 16383) yield;
     const c = up.get(b.bid[v]); if (c === undefined || !foot(v)) continue;
@@ -111,7 +112,7 @@ export function* liftFeet(g, b, base, ceil, wall, near = null) {
     P[v * 3 + 1] += dy; uv.array[v * 2 + 1] += dy;
   }
   A.position.needsUpdate = uv.needsUpdate = true;
-  for (const m of cells) m.geometry.setAttribute('uv', uv);
+  for (const m of cells) { m.geometry.setAttribute('uv', uv); m._many?.geometry.setAttribute('uv', uv); } // (and what draws several of them at once: it kept the old ones)
   return up.size;
 }
 

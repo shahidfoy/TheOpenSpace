@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.85.1] - 2027-01-01
+
+### Fixed
+
+- Crowded cities take less graphics memory: people with the same eyes and brows share one picture of them, where each kind of person had its own.
+- What the city no longer needs is let go sooner while it fills in around you: a few buildings over the underground passages held up everything behind them for a minute.
+
 ## [0.85.0] - 2027-01-01
 
 ### Changed
@@ -2234,7 +2241,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.1...HEAD
+[0.85.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.0...v0.85.1
 [0.85.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.84.0...v0.85.0
 [0.84.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.82.0...v0.83.0

@@ -375,11 +375,33 @@ function cleanFace(scene) {
 // lashes, the lights in the eyes) another, each with a picture that holds its parts' own side by side, their colours
 // worked in. They were eight of a figure's fifteen draws. Whatever doesn't fit (a part on another rig, a picture that
 // repeats) stays as it was.
+// ONE FACE, ONE PICTURE. Most of the cast came out of the same creator: twenty-four of them carry the same few eyes, brows and
+// mouths, and each had its own four pictures of them, 80 MB a model. What a picture is made from (the files' own bytes,
+// told by their digest, never read back from the card) says whether it is there already. A phone's are cut small instead, one
+// model at a time (fitTextures), and stay apart
+const SAME = new Map(), BYTES = new WeakMap(); // what it is made from → the texture; a loaded picture → its digest
+async function digests(gltf) {
+  const P = gltf.parser, J = P?.json;
+  if (lean() || !J || !globalThis.crypto?.subtle) return; // (no digests on a page without https: each keeps its own)
+  const wanted = new Set();
+  for (const m of J.materials || []) if (FACE.test(m.name)) { wanted.add(m.pbrMetallicRoughness?.baseColorTexture?.index); wanted.add(m.extensions?.VRMC_materials_mtoon?.shadeMultiplyTexture?.index); }
+  (J.extensions?.VRM?.materialProperties || []).forEach((m) => { if (FACE.test(m.name)) { wanted.add(m.textureProperties?._MainTex); wanted.add(m.textureProperties?._ShadeTexture); } });
+  await Promise.all([...P.associations].map(async ([t, a]) => {
+    if (!t?.isTexture || !wanted.has(a?.textures) || !t.image || BYTES.has(t.image)) return;
+    const d = J.textures[a.textures], im = J.images[d.source ?? d.extensions?.EXT_texture_webp?.source];
+    if (im?.bufferView == null) return;
+    const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', await P.getDependency('bufferView', im.bufferView)));
+    BYTES.set(t.image, Array.from(sum, (x) => x.toString(16).padStart(2, '0')).join(''));
+  }));
+}
+const FACE = /_(EYE|FACE)\b/;
 const FACE_SETS = [/EyeWhite|FaceMouth|EyeIris/, /FaceBrow|EyeHighlight|FaceEyeline|EyeExtra|FaceEyelash/];
+// what a picture of a face's parts is made from, in words: the same words, the same picture. None if a part's own isn't known
+export const faceKey = (parts, C) => (parts.every((p) => p.from) ? C + '|' + parts.map((p) => [p.from, p.w, p.h, p.box.map((v) => v.toFixed(5)), p.col, +p.solid].join()).join('|') : null);
 const WHITE = new THREE.Color(1, 1, 1), gainOf = (n) => (/EyeHighlight/i.test(n) ? 1.25 : /Eyeline|Eyelash|Brow|Mouth/i.test(n) ? 0.9 : 1.06);
 function mergeFace(scene) {
   const all = [];
-  scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow && o.material?.isMToonMaterial && /_(EYE|FACE)\b/.test(o.material.name)) all.push(o); });
+  scene.traverse((o) => { if (o.isSkinnedMesh && !o.userData.ink && !o.userData.shadow && o.material?.isMToonMaterial && FACE.test(o.material.name)) all.push(o); });
   const plain = (t) => !t || (t.offset.x === 0 && t.offset.y === 0 && t.repeat.x === 1 && t.repeat.y === 1 && !t.rotation);
   FACE_SETS.forEach((re, over) => {
     let L = all.filter((o) => re.test(o.material.name) && !!o.material.transparent === !!over && o.material.map?.image && plain(o.material.map) && plain(o.material.shadeMultiplyTexture));
@@ -404,11 +426,14 @@ function mergeFace(scene) {
     C = Math.min(1024, 2 ** Math.ceil(Math.log2(C)));
     // (the character light has a gain for each of these kinds, charLight.js: the brightest is the material's, the rest in the picture)
     const top = Math.max(...L.map((o) => gainOf(o.material.name))), lead = L.find((o) => gainOf(o.material.name) === top);
+    const shade = (m, tint) => '#' + _c.copy(m[tint] || WHITE).multiplyScalar(gainOf(m.name) / top).getHexString(THREE.SRGBColorSpace);
     const atlas = (tex, tint) => {
+      const key = faceKey(L.map((o) => { const m = o.material, im = m[tex]?.image; return { from: im ? BYTES.get(im) : 'none', w: im?.width, h: im?.height, box: boxes.get(o), col: shade(m, tint), solid: !over && !(m.alphaTest > 0) }; }), C);
+      if (key && SAME.has(key)) return SAME.get(key);
       const cv = document.createElement('canvas'); cv.width = cols * C; cv.height = rows * C;
       const g = cv.getContext('2d');
       L.forEach((o, i) => {
-        const m = o.material, im = m[tex]?.image, B = boxes.get(o), x = (i % cols) * C, y = Math.floor(i / cols) * C, col = '#' + _c.copy(m[tint] || WHITE).multiplyScalar(gainOf(m.name) / top).getHexString(THREE.SRGBColorSpace);
+        const m = o.material, im = m[tex]?.image, B = boxes.get(o), x = (i % cols) * C, y = Math.floor(i / cols) * C, col = shade(m, tint);
         const cell = document.createElement('canvas'); cell.width = cell.height = C;
         const q = cell.getContext('2d');
         if (im) {
@@ -422,9 +447,12 @@ function mergeFace(scene) {
           if (!over && !(m.alphaTest > 0)) { q.globalCompositeOperation = 'destination-over'; q.fillRect(0, 0, C, C); }
         } else { q.fillStyle = col; q.fillRect(0, 0, C, C); }
         g.drawImage(cell, x, y);
+        cell.width = cell.height = 0;
       });
+      cv.spare = true; // (nothing draws from it again: let go once it is on the card, closeTextures)
       const t = first.material.map.clone();
       t.source = new THREE.Source(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
+      if (key) SAME.set(key, t);
       return t;
     };
     const geos = L.map((o, i) => {
@@ -479,6 +507,7 @@ async function buildTemplate(entry) {
   loader.register((p) => new VRMLoaderPlugin(p));
   const [gltf, pack, loco] = await Promise.all([loader.loadAsync(BASE + entry.file), loadVrmPack(), loadPack('loco')]);
   const vrm = gltf.userData.vrm;
+  try { await digests(gltf); } catch (e) { console.warn('npc pictures not told apart', e); }
   await breath();
   // VRM 0.x rigs face -Z, VRM 1.0 ones +Z: the hand-made poses below are written for 0.x, and turned round for 1.0
   const v1 = vrm.meta?.metaVersion !== '0';
