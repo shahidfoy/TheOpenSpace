@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.78.1] - 2027-01-01
+
 ### Added
 
 - Friends see each other inside the arcades, walking, at the cabinets and on the stools. Go there takes you to the door of the arcade a friend is in.
@@ -2140,7 +2142,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.1...HEAD
+[0.78.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.0...v0.78.1
 [0.78.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.77.0...v0.78.0
 [0.77.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.76.0...v0.77.0
 [0.76.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.75.0...v0.76.0
