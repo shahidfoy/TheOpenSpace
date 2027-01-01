@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Friends see each other inside the arcades, walking, at the cabinets and on the stools. Go there takes you to the door of the arcade a friend is in.
+
+### Fixed
+
+- On Eden's sofas you sit back in the cushions, against new ones behind you, and not on the front edge in the air. Friends look the same to each other, and nobody sits down inside a friend.
+- After running up a wall awakened and over its top, you no longer lie sideways in the air on your friends' screens.
+- An extraction mission ends when everybody in the crew is down. The skiff used to lift you all out again after half a minute on the ground. Alone you still have its two lifts.
+
 ## [0.77.0] - 2027-01-01
 
 ### Changed

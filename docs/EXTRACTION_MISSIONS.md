@@ -19,6 +19,7 @@ first mission is **Shibuya: Temporal Breach**, played on the real Shibuya of the
 | Ravager | The mini-boss on the Scramble |
 | Anchors | Three devices, 36 s each. They charge only while somebody is near and no Ryft is |
 | Choice | Call the skiff, or wake the Riftborn (three phases, the best loot) |
+| Falling | A friend gets you up, or one of two lifts from the skiff. With nobody in the crew left standing the mission is lost; alone you still have the lifts |
 | Extraction | Hold for 50 s, then be aboard. What you carried is yours; lost, it stays there |
 
 Skins, auras and wraps are kept the moment they are found. Materials and relics have to be carried out.

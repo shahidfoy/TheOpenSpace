@@ -4,7 +4,7 @@ import { mats, shell, put, doorFrame } from './kit.js';
 import { loopTube, roundRectPts, roundRectShape } from './curves.js';
 import { ROOM } from './layout.js';
 import { label } from '../worlds/area.js';
-import { sofa, bed, table, lamp, itemModel } from './props.js';
+import { sofa, SOFA_FRONT, bed, table, lamp, itemModel } from './props.js';
 import { eden, THEMES, DISPLAY_SLOTS } from '../../sim/eden.js';
 import { COLLECTIBLE } from '../../data/collectibles.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
@@ -63,7 +63,7 @@ export function buildQuarters(A, view, ctx) {
   const s2 = sofa(2.6); s2.position.set(-32.9, 0, 39.3); s2.rotation.y = Math.PI / 2; S.add(s2); A.collider(-33.5, 0, 37.9, 1.2, 0.8, 2.8);
   const t1 = table(1.8, 1, 0.42); t1.position.set(-29, 0, 39.6); S.add(t1); A.collider(-29.9, 0, 39.1, 1.8, 0.45, 1);
   const lp = lamp(); lp.position.set(-24, 0, 36.5); S.add(lp);
-  (ctx.seats ||= []).push({ x: -29, y: 0, z: 37.06, ry: 0, h: 0.54, half: 1.5, soft: true, text: 'Sit down · enjoy the view' }, { x: -32.62, y: 0, z: 39.3, ry: Math.PI / 2, h: 0.54, half: 0.75, soft: true });
+  (ctx.seats ||= []).push({ x: -29, y: 0, z: 36.8 + SOFA_FRONT, ry: 0, h: 0.51, half: 1.5, soft: true, edge: true, text: 'Sit down · enjoy the view' }, { x: -32.9 + SOFA_FRONT, y: 0, z: 39.3, ry: Math.PI / 2, h: 0.51, half: 0.75, soft: true, edge: true });
   // plants in tall pots by the window
   for (const [x, z] of [[-23.4, 45], [-47.2, 45]]) {
     put(S, new THREE.CylinderGeometry(0.4, 0.3, 0.8, 16), K.white, x, 0.4, z);

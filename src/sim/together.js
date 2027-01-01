@@ -6,10 +6,13 @@
 //     (y alone put friends under the street or up in the air: the ground's own height comes in finer and finer as a city loads,
 //     and is not the same on two machines until it all has)
 //   and with car, m (which of that kind's models), paint, p, r                                                                  at the wheel there
+//   { k: 'arcade', room: which one, x, z: in its room, la, lo: its door }                        inside an arcade
 //   with sit: how high the seat is they are on; or down: knocked over; or on, seat: riding along in that friend's vehicle
 //   { k: 'off', n }                                                                            anywhere else: only its name
 export const SEND_S = 0.1, LATE_S = 0.16;
-export const KINDS = ['deck', 'sim', 'street'];
+export const KINDS = ['deck', 'sim', 'street', 'arcade'];
+// two who are in the same one of these can see each other
+export const placeOf = (w) => (w.k === 'arcade' ? `arcade ${w.room}` : w.k);
 const num = (v, lo, hi) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : 0);
 export const plain = (v, n = 40) => String(v ?? '').replace(/[^\p{L}\p{N} _.,·\-']/gu, '').trim().slice(0, n);
 
@@ -37,11 +40,12 @@ export function cleanActs(L) {
 export function clean(w) {
   if (!w || typeof w !== 'object') return null;
   const k = KINDS.includes(w.k) ? w.k : 'off', n = plain(w.n) || 'Somewhere'; if (k === 'off') return { k, n };
+  const room = k === 'arcade' && /^[a-z-]{1,32}$/.test(w.room) && w.room; if (k === 'arcade' && !(room && Number.isFinite(+w.la) && Number.isFinite(+w.lo))) return { k: 'off', n };
   const o = { k, n, y: num(w.y, -12000, 12000), yaw: num(w.yaw, -1e4, 1e4), g: !!w.g, a: cleanBody(w.a) };
   if (Number.isFinite(w.u)) o.u = num(w.u, -500, 2000);
   if (/^p\d{1,4}$/.test(w.on)) { o.on = w.on; o.seat = num(w.seat, 1, 7) | 0; } else if (w.sit) { o.sit = num(w.sit, 0.2, 1.2) || 0.45; if (w.lap) o.lap = 1; } else if (w.down) o.down = true;
   if (k === 'street') { if (!Number.isFinite(+w.la) || !Number.isFinite(+w.lo)) return { k: 'off', n }; o.la = num(w.la, -90, 90); o.lo = num(w.lo, -180, 180); if (typeof w.car === 'string' && /^[\w-]{1,24}$/.test(w.car)) { o.car = w.car; o.paint = Number.isInteger(w.paint) ? w.paint & 0xffffff : null; if (typeof w.m === 'string' && /^[\w-]{1,32}$/.test(w.m)) o.m = w.m; o.p = num(w.p, -2, 2); o.r = num(w.r, -2, 2); } }
-  else { o.x = num(w.x, -2000, 2000); o.z = num(w.z, -2000, 2000); }
+  else { if (room) { o.room = room; o.la = num(w.la, -90, 90); o.lo = num(w.lo, -180, 180); } o.x = num(w.x, -2000, 2000); o.z = num(w.z, -2000, 2000); }
   return o;
 }
 
@@ -50,7 +54,7 @@ const turn = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 export class Track {
   constructor() { this.L = []; }
   get last() { return this.L[this.L.length - 1]?.w || null; }
-  push(w, t) { const was = this.last; if (was && (was.k !== w.k || (was.car || '') !== (w.car || '') || (was.on || '') !== (w.on || ''))) this.L.length = 0; this.L.push({ w, t }); if (this.L.length > 12) this.L.shift(); }
+  push(w, t) { const was = this.last; if (was && (placeOf(was) !== placeOf(w) || (was.car || '') !== (w.car || '') || (was.on || '') !== (w.on || ''))) this.L.length = 0; this.L.push({ w, t }); if (this.L.length > 12) this.L.shift(); }
   at(t) {
     const L = this.L; if (!L.length) return null; t -= LATE_S; while (L.length > 2 && L[1].t <= t) L.shift();
     const A = L[0], B = L[1]; if (!B || t <= A.t) return A.w; const k = Math.min(1, (t - A.t) / Math.max(1e-3, B.t - A.t)), a = A.w, b = B.w; if (b.k === 'off') return b;

@@ -628,7 +628,7 @@ export class ShipView {
   // ---------------- on a bench, a sofa or a stool aboard Eden (render/eden/seats.js)
   sitDown(s) {
     const P = this.ctrl; if (!P || !this.char || this.sat || !P.grounded) return;
-    this.sat = new Sitter(this.char, s, placeOn(s, P.pos, (this.pets || []).map((q) => q.mind)), P.pos, P.yaw, this.sword); P.vel.set(0, 0, 0); P.pos.set(this.sat.place.x, s.y, this.sat.place.z);
+    this.sat = new Sitter(this.char, s, placeOn(s, P.pos, [...(this.pets || []).map((q) => q.mind), ...(this.app.together?.sitting() || [])]), P.pos, P.yaw, this.sword); P.vel.set(0, 0, 0); P.pos.set(this.sat.place.x, s.y, this.sat.place.z);
     if (s.soft) { this.camYaw = s.ry + Math.PI + 0.35; this.camPitch = 0.12; } // (the sofas look out at the stars)
     this.near = null; this.$prompt.hidden = this.$also.hidden = true; this.syncButtons();
   }

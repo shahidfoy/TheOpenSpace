@@ -311,7 +311,7 @@ export class Parkour {
     if (drop) { over.lerp(from, 0.45); over.y = top; }
     const run = Math.min(RUN, this.runMemo || 0), hop = h < this.H * 0.62 && this.state !== 'climb'; // (off a wall you hang on you pull yourself up)
     const m = (this.mantle = { t: 0, dur: MANTLE_T * clamp(h / 1.3, 0.55, 1.25) + 0.1, from, to: over, h, end: end.clone(), drop, fall: 0, hop, yaw: Math.atan2(-n.x, -n.z), keep: hop ? Math.max(1.5, run * 0.85) : 1.2 });
-    this.state = 'mantle'; this.grounded = false;
+    this.state = 'mantle'; this.grounded = false; this.wr = null; // (off the wall: left behind, friends still saw you stand out from it, flat over the roof)
     this.vel.set(0, 0, 0);
     this.wall = null; this.wallPush = 0; // (you leave it behind: still held to be touching it, you climbed it again from the roof, over and over)
     if (hop) {

@@ -69,6 +69,8 @@ export class Arcade {
   }
   drop() { if (!this.room || this.active) return; this.view.app.shaders.live.delete(this.room.scene); this.room.dispose(); this.room = null; }
 
+  // its door, out in the street (for friends who come after you: render/together.js)
+  door_() { const z = this.view.osm?.plateau?.zones?.find((q) => q.Z.id === 'shibuya' && q.group); if (!z) return null; const [x, zz] = doorstep(this.A), g = z.group.position; return { x: x + g.x, z: zz + g.z }; }
   // in at the door. False: not from here, or not now (and it says why)
   enter() {
     const A = this.near(); if (!A || this.going || this.active) return false; const v = this.view;
@@ -114,6 +116,7 @@ export class Arcade {
     if (!c && this.stool) { const P = this.ctrl, s = this.stool; P.vel.set(0, 0, 0); this.sat = new Sitter(this.ch, s, placeOn(s, P.pos), P.pos, P.yaw, this.view.walk.sword); this.state = 'sit'; return; }
     if (c) { this.state = 'in'; this.push = 0; if (!c.claw) arcadePlay.whole(); audio.play('perfect'); } else if (this.door) this.leave();
   }
+  freeStools(R) { const L = this.view.app.together?.sitting() || []; return L.length ? R.stools.filter((s) => !L.some((w) => Math.hypot(w.x - s.x, w.z - s.z) < 0.3)) : R.stools; }
   // up from the stool
   rise() { const s = this.sat, P = this.ctrl; this.sat = null; this.state = 'walk'; s.sword?.sitWith(0, false); s.ch.onPose = s.was || null; P.spawn(s.from, s.ch.root.rotation.y); P.state = 'ground'; P.grounded = true; P.jumpHeld = true; }
   // away from the crane machine
@@ -150,7 +153,7 @@ export class Arcade {
     // whose legs these are, it lets go as you set off. Without that they slid about in their pose)
     const S = this.view.walk.sword; if (S) { if (S.stance) S.stance.P = P; S.ground = Math.hypot(P.vel.x, P.vel.z) < 0.6 ? 'full' : 'floor'; }
     if (this.sat) { if (Math.hypot(I.move.x, I.move.y) > 0.35 || I.jump) this.sat.stand(); this.camYaw -= I.lookX * 0.006; this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004, -0.35, 0.7); if (this.sat.update(Math.min(dt, 0.05))) this.rise(); } else P.update(Math.min(dt, 0.05), { ...I, move, boost: false, jump: false, mine: false }, { boxes: R.boxes, camYaw: this.camYaw, killY: -5, spawn: { pos: _q.set(0, 0.02, -3), yaw: Math.PI }, water: null });
-    if (this.state === 'walk') { this.cab = cabinetAt(R.spots, P.pos.x, P.pos.z); this.door = !this.cab && P.pos.z > -1.7 && Math.abs(P.pos.x) < 2.4; this.stool = this.cab || this.door ? null : nearestSeat(R.stools, P.pos); }
+    if (this.state === 'walk') { this.cab = cabinetAt(R.spots, P.pos.x, P.pos.z); this.door = !this.cab && P.pos.z > -1.7 && Math.abs(P.pos.x) < 2.4; this.stool = this.cab || this.door ? null : nearestSeat(this.freeStools(R), P.pos); }
     this.camera(dt, cam, P); R.outside.draw(dt, cam); this.tell(); R.tick(dt, P.pos, cam, this.view.app.set?.post ? this.view.app.renderer : null);
     this.lit.pos.copy(P.pos); charLight(this.lit, 1, 0.75);
   }

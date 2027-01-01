@@ -167,12 +167,15 @@ export function itemModel(c) {
 }
 
 // ---------------------------------------------------------------- furniture
+export const SOFA_FRONT = 0.42; // (its cushions' front edge, from its middle)
 export function sofa(w = 3, color = 0xd9d3c8) {
   const K = mats(), g = new THREE.Group(), f = std({ color, roughness: 0.95 });
-  mesh(g, new THREE.BoxGeometry(w, 0.42, 0.95), f, 0, 0.21, 0);
+  mesh(g, new THREE.BoxGeometry(w, 0.42, 0.86), f, 0, 0.21, -0.045); // (the cushions reach a little past it, so there is room for your calves)
   mesh(g, new THREE.BoxGeometry(w, 0.55, 0.25), f, 0, 0.7, -0.38);
   for (const s of [-1, 1]) mesh(g, new THREE.BoxGeometry(0.25, 0.35, 0.95), f, s * (w / 2 - 0.12), 0.55, 0);
-  for (let i = 0; i < Math.round(w / 0.9); i++) mesh(g, new THREE.BoxGeometry(w / Math.round(w / 0.9) - 0.06, 0.14, 0.7), f, -w / 2 + (i + 0.5) * (w / Math.round(w / 0.9)), 0.49, 0.06);
+  for (let i = 0; i < Math.round(w / 0.9); i++) mesh(g, new THREE.BoxGeometry(w / Math.round(w / 0.9) - 0.06, 0.14, 0.7), f, -w / 2 + (i + 0.5) * (w / Math.round(w / 0.9)), 0.49, SOFA_FRONT - 0.35);
+  // (and as many at your back)
+  for (let i = 0, n = Math.round(w / 0.9), W = w - 0.5; i < n; i++) mesh(g, new THREE.BoxGeometry(W / n - 0.03, 0.38, 0.2), f, -W / 2 + (i + 0.5) * (W / n), 0.74, -0.165).rotation.x = -0.08;
   mesh(g, new THREE.BoxGeometry(w + 0.1, 0.06, 1), K.trim, 0, 0.03, 0);
   return g;
 }

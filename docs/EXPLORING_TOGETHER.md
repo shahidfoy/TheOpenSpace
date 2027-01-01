@@ -19,7 +19,7 @@ The Friends screen shows where everybody is. **Go there** takes you to a friend;
 - You can ride along: beside a friend's vehicle that is slow and has a seat free, E gets you in (`RIDE WITH …`), and out again. How many fit is in `src/sim/seats.js`. You get out by yourself when the driver does, or leaves.
 - Heights are told over the ground, not over the sea: while a city loads, the ground is not equally high on two machines, and friends stood under the street or in the air.
 - Not shared: ship, story, money, foes, traffic, animals and weather. Each of you has your own, and friends are guests in it. You cannot hurt each other.
-- Friends are drawn in Eden, in the training sim and in the streets. Flying, in space, on other worlds, in an arcade or on a train, only the name of the place is shown.
+- Friends are drawn in Eden, in the training sim, in the streets and in an arcade when you are in the same one. The crane machines and games there are each your own. Flying, in space, on other worlds or on a train, only the name of the place is shown.
 - To follow a friend to a street, your own Eden must be over the Earth.
 - When the host leaves, the crew ends.
 - Connections are direct, without a relay. Two strict routers may not find each other, and the players can see each other's internet address.

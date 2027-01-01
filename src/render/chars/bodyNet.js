@@ -13,7 +13,7 @@ import { wallAngles } from './wallRun.js';
 const HELD = { sword: 1, gun: 2, gunfps: 2 }, r2 = (v) => Math.round((+v || 0) * 100) / 100;
 
 export function bodyLine(P, ch, S) {
-  const q = ch?.current, wr = P.wr ? wallAngles(P.wr).map(r2) : [null, null], gun = S && String(S.held).startsWith('gun') && (S.held === 'gunfps' || S.aimK > 0.5), d = S?.aimDir;
+  const q = ch?.current, wr = P.state === 'wallrun' && P.wr ? wallAngles(P.wr).map(r2) : [null, null], gun = S && String(S.held).startsWith('gun') && (S.held === 'gunfps' || S.aimK > 0.5), d = S?.aimDir;
   return [ch?.currentName || 'idle', r2(q?.time), q ? r2(q.timeScale) : 1, HELD[S?.held] || 0, ...wr, gun ? r2(Math.atan2(d.x, d.z)) : null, gun ? r2(Math.asin(THREE.MathUtils.clamp(d.y, -1, 1))) : 0, r2(P.legs?.leg), S?.kit?.raging ? 1 : 0];
 }
 
