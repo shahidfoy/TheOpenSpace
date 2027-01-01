@@ -4,7 +4,7 @@
 import { TILE_EDGE as LAP } from './field.js';
 import { OPEN } from './plan.js';
 import { LINES5, between5, NUMBERS, inEast, TRACKS5, ENDS, LEVEL5, RAIL5, HIGH, FLOORS, landings, stairs, rises5, pit, barriers5, lifts5, trackOf5, spread, doorways5, VOID } from './shibuyaEast.js';
-import { PRECINCT, PLATFORM, LEVEL_FROM, RAIL, FLOOR, RISE, within, walks, upper, lower, between, rises, barriers, deep, lifts, trackOf, LINES, beyond, doorways } from './shibuya.js';
+import { PRECINCT, PLATFORM, LEVEL_FROM, RAIL, FLOOR, RISE, within, walks, upper, lower, between, rises, barriers, deep, lifts, trackOf, LINES, beyond, doorways, ARCADE } from './shibuya.js';
 
 const cut = (P, k, f) => { const a = P[k], b = P[k + 1], l = (u, v) => u + (v - u) * f; return { x: l(a.x, b.x), z: l(a.z, b.z), s: l(a.s, b.s) }; };
 
@@ -91,7 +91,7 @@ export class ShibuyaLay {
   // the real floors, and the stairs between them, once the planner's passages and ways up are known. line: whose trains run below
   // more: { H, B4 }, the deeper ones
   floors(U, L, line, guards, more = null, deep = null) {
-    U.far = 420; const inn = ([x, z], m = 0) => x > -m && z > -m && x < this.S + m && z < this.S + m;
+    U.far = 420; if (!this.east) U.arcade = this.line(ARCADE); const inn = ([x, z], m = 0) => x > -m && z > -m && x < this.S + m && z < this.S + m;
     for (const [F, list] of [[U.field, upper], [L.field, lower]]) for (const { ring, line: P, hw } of list) if (ring) F.fill(this.line(ring)); else F.put(this.line(P), hw);
     L.beyond = beyond.map(({ at, exit }) => ({ at: this.to(...at), exit })).filter(({ at }) => inn(at)).map(({ at, exit }) => ({ x: at[0], z: at[1], exit }));
     if (more) {
