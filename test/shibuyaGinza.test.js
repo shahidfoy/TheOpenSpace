@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JrPlan } from '../src/render/osm/jr/plan.js';
-import { doorways } from '../src/render/osm/jr/doors.js';
+import { doorways, GINZA_DOORS } from '../src/render/osm/jr/doors.js';
 import { inside } from '../src/render/osm/jr/shapes.js';
 import { onSeg } from '../src/render/osm/onSeg.js';
 import * as GINZA from '../src/data/shibuyaGinza.js';
@@ -50,5 +50,15 @@ test('Keio: a pair of platform doors wherever a train has one, none of them in t
     const D = doorways(I, sg); assert.equal(D.length, 20); // (five cars of four)
     D.forEach((s, i) => { assert.ok(s > I.from + 1.3 && s < I.to - 1); if (i) assert.ok(Math.abs(s - D[i - 1] - 5) < 0.35, `${s - D[i - 1]} m apart`); });
     for (const F of J.flights.filter((q) => q.isle === 'k')) for (let s = Math.min(F.s0, F.s1); s <= Math.max(F.s0, F.s1); s++) assert.ok(I.half(s) - 0.36 - Math.max(-F.lo, F.hi) > 0.9); // (room to walk past)
+  }
+});
+
+test('the Ginza Line: platform doors along both edges, and a train stands with its doors at them', () => {
+  const I = plan.isles.g;
+  assert.ok(Math.abs(GINZA.along(...I.at(I.stop))[0] - 53.5) < 0.3); // (the doorways are reckoned from where its middle stops)
+  for (const sg of [-1, 1]) {
+    const D = doorways(I, sg, GINZA_DOORS); assert.equal(D.length, 16); // (of eighteen: the first and the last are past its ends)
+    D.forEach((s, i) => { if (i) assert.ok(s - D[i - 1] > 4.8 && s - D[i - 1] < 6.8, `${s - D[i - 1]} m apart`); });
+    for (const F of plan.flights) for (let s = Math.min(F.s0, F.s1); s <= Math.min(I.to, Math.max(F.s0, F.s1)); s++) assert.ok(I.half(s) - 0.36 - Math.max(-F.lo, F.hi) > 0.9, `room to walk past ${F.id}`);
   }
 });

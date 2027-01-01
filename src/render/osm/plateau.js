@@ -334,7 +334,7 @@ export class Plateau {
       if (z.t <= 0) { z.t = 2; this.align(z); }
       if (z.off == null) continue;
       if (z.origin !== this.view.origin) this.place(z);
-      z.station?.update(this.view.osm?.rail?.trains?.list, z.group.position); // (its platform doors)
+      for (const q of [z.station, z.ginza]) q?.update(this.view.osm?.rail?.trains?.list, z.group.position); // (its platform doors)
       hole = z.B;
       if (z.express?.hole) cut = z;
       screens ||= d < 1500 && z.screens?.length > 0;

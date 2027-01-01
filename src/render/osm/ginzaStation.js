@@ -4,6 +4,7 @@ import { nightSign } from './signLight.js';
 import { JrPlan } from './jr/plan.js';
 import { mix, StationRooms } from './jr/rooms.js';
 import { minus } from './jr/shapes.js';
+import { GINZA_DOORS, PlatformDoors } from './jr/doors.js';
 import { railAt, CUTTING, cutLine, ginzaRail } from '../../data/shibuyaRail.js';
 import * as GINZA from '../../data/shibuyaGinza.js';
 
@@ -17,7 +18,7 @@ const { D, N, at, TUBE: { from: S0, to: S1, wide: W } } = GINZA; // its frame: a
 const rail = (s) => { const [x, z] = at(s, 9); return railAt(x, z, 'subway')?.y ?? 28.8; };
 const UNDER = 0.42, THICK = 1.7;         // the deck's top under the rails' heads, and its depth
 const SILL = 2.0, HEAD = 4.6;            // the girder's top and the glass's, over the rails
-const C = { girder: 0xe4e2da, seam: 0xa9a79f, belly: 0x34373b, roof: [0x8d8379, 0x7d756d, 0x968b7f, 0x857c73], rib: 0xf1f1ee, inner: 0x4a4b4e, glass: 0x8fb0b6, pier: 0xb7b2a6, lamp: 0xfff1d2, cool: 0xdfe8ff, ballast: 0x8c857a, paving: 0xa3a5a8 };
+const C = { girder: 0xe4e2da, seam: 0xa9a79f, belly: 0x34373b, roof: [0x8d8379, 0x7d756d, 0x968b7f, 0x857c73], rib: 0xf1f1ee, inner: 0x4a4b4e, glass: 0x8fb0b6, pier: 0xb7b2a6, lamp: 0xfff1d2, cool: 0xdfe8ff, ballast: 0x8c857a, tile: 0xcfcdc6, paving: 0xa3a5a8 };
 // the roof across, t from one side to the other (0..1): how high over the glass's head
 const vault = (t) => 4.6 * Math.pow(Math.sin(Math.PI * t), 0.62) - 0.9 * Math.exp(-(((t - 0.5) / 0.13) ** 2));
 
@@ -26,8 +27,17 @@ export class GinzaStation extends StationRooms {
     super(ground, new JrPlan(ground, [GINZA]), 'ginza-station', 'ginza');
     const B = new StructMesh();
     this.deck(B); this.sides(B); this.roof(B); this.piers(B); this.cutting(B);
-    this.group.add(B.mesh(mats.struct, 'ginza-station'), this.sign(), ...this.build(mats));
+    this.platform(B); this.doors = new PlatformDoors(B, this, mats.struct, GINZA_DOORS);
+    this.group.add(B.mesh(mats.struct, 'ginza-station'), this.sign(), ...this.doors.meshes, ...this.build(mats));
   }
+  update(trains, at) { this.doors.update(trains, at); }
+  // the island's floor, in white tiles
+  platform(B) {
+    const J = this.plan, I = J.isles.g, e = (s, g, v) => { const o = v ?? g * I.half(s), [x, z] = I.at(s, o); return [x, I.y(s), z, s, o]; };
+    for (const p of J.plats) B.poly(103, C.tile, [e(p.a, -1, p.o0), e(p.b, -1, p.o0), e(p.b, 1, p.o1), e(p.a, 1, p.o1)], [0, 1, 0]);
+  }
+  // what a sign hangs from, in the tube: the roof over it
+  overhead(x, z) { const [s, o] = GINZA.along(x, z); return GINZA.inTube(x, z) && s > S0 && s < S1 ? rail(s) + HEAD + vault((o - 0.35) / (W - 0.7)) - 0.2 : null; }
   p(s, o, y) { const [x, z] = at(s, o); return [x, y, z]; }
   deck(B) {
     const wells = this.plan.flights.filter((F) => !F.up).flatMap((F) => F.well), n = 12;

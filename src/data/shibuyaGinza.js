@@ -13,8 +13,14 @@ export const inTube = (x, z) => { const [s, o] = along(x, z); return s > TUBE.fr
 const ring = (tube) => tube.map(([s, o]) => at(s, o));
 
 export const ISLES = {
-  g: { from: 0, to: 86, thick: 1.7, rail: (q) => ginzaRail(q.x), roof: false, open: ['from'], tracks: ['1', '2'], line: [[10.5, 5.95, 18.2], [20, 5.9, 18.2], [30, 5.8, 18.2], [40, 5.7, 18], [50, 5.55, 17.7], [58, 5.55, 17.5], [66, 5.6, 17.3], [75, 5.6, 17.1], [84, 5.65, 15.9], [90, 5.7, 15], [97, 5.75, 13.9]].map(([s, n, o]) => [...at(s, (n + o) / 2), (o - n) / 2]) }, // (its two edges, across the tube)
+  // (stop: where along it the middle of a train comes to stand; own: its floor is drawn with the tube, ginzaStation.js)
+  g: { from: 0, to: 86, stop: 43, own: true, thick: 1.7, rail: (q) => ginzaRail(q.x), roof: false, open: ['from'], tracks: ['1', '2'], line: [[10.5, 5.95, 18.2], [20, 5.9, 18.2], [30, 5.8, 18.2], [40, 5.7, 18], [50, 5.55, 17.7], [58, 5.55, 17.5], [66, 5.6, 17.3], [75, 5.6, 17.1], [84, 5.65, 15.9], [90, 5.7, 15], [97, 5.75, 13.9]].map(([s, n, o]) => [...at(s, (n + o) / 2), (o - n) / 2]) }, // (its two edges, across the tube)
 };
+// its two tracks, by the side of the island they pass (along the tube, across it), and where a train's doorways stand along it:
+// six cars of three, the first and the last just past the platform's ends (the west car stands a metre off from the others: two
+// pieces of track meet under it)
+export const TRACK = { 1: [[0, 4.5], [50, 4.3], [110, 4.2]], [-1]: [[0, 19.8], [40, 19.6], [60, 19], [80, 17.4], [100, 15]] };
+export const DOORWAYS = Array.from({ length: 18 }, (_, i) => 53.65 + (i - 8.5) * 5.333 - (i < 3 ? 0.95 : 0));
 export const LEVEL = { g2: 24 };
 export const CEIL = { ground: 19.8, g2: 26.55 };
 const S = 'stair', X = 'esc';

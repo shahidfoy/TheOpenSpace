@@ -24,7 +24,7 @@ export function jrStation(of, zone, gnd, { tile, plat, edge, canopy, frame, lamp
   // ---- the platforms
   const at = (I, s, o, dy = 0) => { const [x, z] = I.at(s, o); return [X(x), I.y(s) + dy + H, Z(z)]; };
   for (const p of J.plats) {
-    if (J.isles[p.isle].own) continue; // (drawn with its hall: keio.js)
+    if (J.isles[p.isle].own) continue; // (drawn with its hall: keio.js, ginzaStation.js)
     const I = J.isles[p.isle], o = (s, sg, v) => v ?? sg * I.half(s), a0 = o(p.a, -1, p.o0), b0 = o(p.b, -1, p.o0), a1 = o(p.a, 1, p.o1), b1 = o(p.b, 1, p.o1);
     tile.quad(at(I, p.a, a0), at(I, p.b, b0), at(I, p.b, b1), at(I, p.a, a1), [0, 1, 0], [a0, p.a, b0, p.b, b1, p.b, a1, p.a]);
   }
@@ -76,7 +76,8 @@ export function jrStation(of, zone, gnd, { tile, plat, edge, canopy, frame, lamp
       let best = null; const u = ax + x * kx, v = az + z * kz;
       for (const [k, I] of Object.entries(J.isles)) for (let s = I.from; s < I.to; s += 3) for (const g of [-1, 1]) { const [p, q] = I.at(s, g * (I.half(s) + 1.55)), d = Math.hypot(p - u, q - v); if (!best || d < best.d) best = { d, k, I, g, s }; }
       const { k, I, g } = best, out = []; for (const f of [0.08, 0.24, 0.4, 0.56, 0.72, 0.88]) { let s = I.from + (I.to - I.from) * f; for (let n = 0; n < 8 && !clearAt(I, k, s); n++) s += 2; if (!clearAt(I, k, s)) continue; const t = I.t(s); out.push({ at: at(I, s, g * (I.half(s) * 0.5), 3.0), turn: Math.atan2(t[1], -t[0]) }); }
-      return { stand: at(I, best.s, g * (I.half(best.s) - 1)), list: out };
+      const m = I.stop ?? best.s; // (trains come to stand with their middle here: trains.js findStops)
+      return { stand: at(I, m, g * (I.half(m) - 1)), list: out };
     },
   };
 }
