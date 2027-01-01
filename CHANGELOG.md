@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.78.0] - 2027-01-01
+
+### Changed
+
+- Keio's station in Shibuya looks like the real one: round columns in white and blue-grey, a beige tiled floor, a ceiling of white slats, the glass vault over track 2, and lit posters.
+- Keio's platform has platform doors: purple leaves that slide open with the train's own, and stop you while they are shut.
+- The JR station in Shibuya looks more like the real one: green ticket gates, green boards over them and yellow ones over the ways out, a white ceiling, a dark steel roof over the platforms and an orange strip along their edges.
+
 ## [0.77.0] - 2027-01-01
 
 ### Changed
@@ -2122,7 +2130,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.77.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.0...HEAD
+[0.78.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.77.0...v0.78.0
 [0.77.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.76.0...v0.77.0
 [0.76.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.2...v0.75.0

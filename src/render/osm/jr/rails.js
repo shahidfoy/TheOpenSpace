@@ -24,6 +24,7 @@ export function jrStation(of, zone, gnd, { tile, plat, edge, canopy, frame, lamp
   // ---- the platforms
   const at = (I, s, o, dy = 0) => { const [x, z] = I.at(s, o); return [X(x), I.y(s) + dy + H, Z(z)]; };
   for (const p of J.plats) {
+    if (J.isles[p.isle].own) continue; // (drawn with its hall: keio.js)
     const I = J.isles[p.isle], o = (s, sg, v) => v ?? sg * I.half(s), a0 = o(p.a, -1, p.o0), b0 = o(p.b, -1, p.o0), a1 = o(p.a, 1, p.o1), b1 = o(p.b, 1, p.o1);
     tile.quad(at(I, p.a, a0), at(I, p.b, b0), at(I, p.b, b1), at(I, p.a, a1), [0, 1, 0], [a0, p.a, b0, p.b, b1, p.b, a1, p.a]);
   }
@@ -49,12 +50,12 @@ export function jrStation(of, zone, gnd, { tile, plat, edge, canopy, frame, lamp
       if (!roofed(s) || !roofed(s + 1) || !roofed(s + 1.99)) continue;
       const e = s + 2, w0 = I.half(s) + 0.35, w1 = I.half(e) + 0.35;
       canopy.quad(at(I, s, -w0, TOP + 0.16), at(I, e, -w1, TOP + 0.16), at(I, e, w1, TOP + 0.16), at(I, s, w0, TOP + 0.16), [0, 1, 0]);
-      canopy.quad(at(I, s, w0, TOP), at(I, e, w1, TOP), at(I, e, -w1, TOP), at(I, s, -w0, TOP), [0, -1, 0]);
+      frame.quad(at(I, s, w0, TOP), at(I, e, w1, TOP), at(I, e, -w1, TOP), at(I, s, -w0, TOP), [0, -1, 0]); // (dark steel over your head)
       const t = I.t(s + 1);
       for (const g of [-1, 1]) { const c = at(I, s + 1, g * (I.half(s + 1) + 0.33), TOP - 0.06), l = at(I, s + 1, g * I.half(s + 1) * 0.5, TOP - 0.1); frame.box(c[0], c[1], c[2], 2.02, 0.24, 0.07, Math.atan2(-t[1], t[0])); lampG.box(l[0], l[1], l[2], 1.5, 0.06, 0.12, Math.atan2(-t[1], t[0])); }
     }
     for (let s = I.from + 4; s < I.to - 3; s += 8) {
-      const t = I.t(s), rot = Math.atan2(-t[1], t[0]); if (I.roof === false) { if (I.top && I.half(s) > 2.6 && !busy(s, 0.8)) { const c = at(I, s, 0), h = I.top - I.y(s); canopy.box(c[0], c[1], c[2], 0.62, h, 0.62, rot); } continue; } // (a hall's own columns)
+      const t = I.t(s), rot = Math.atan2(-t[1], t[0]); if (I.roof === false) { if (I.top && !I.own && I.half(s) > 2.6 && !busy(s, 0.8)) { const c = at(I, s, 0), h = I.top - I.y(s); canopy.box(c[0], c[1], c[2], 0.62, h, 0.62, rot); } continue; } // (a hall's own columns)
       if (!roofed(s)) continue; const O = busy(s, 0.6) ? [-1, 1].map((g) => g * (I.half(s) - 1.35)) : [0];
       for (const o of O) { const c = at(I, s, o); if (O.length > 1 && J.flights.some((F) => F.isle === k && o > F.lo - 0.3 && o < F.hi + 0.3 && s > Math.min(F.s0, F.s1) - 0.5 && s < Math.max(F.s0, F.s1) + 0.5)) continue; frame.box(c[0], c[1], c[2], 0.26, TOP, 0.22, rot); }
       const b = at(I, s, 0, TOP - 0.22); frame.box(b[0], b[1], b[2], 0.18, 0.22, I.half(s) * 2, rot);

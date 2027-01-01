@@ -4,6 +4,7 @@ import { JrPlan } from './jr/plan.js';
 import { C, mix, StationRooms } from './jr/rooms.js';
 import { inside, minus } from './jr/shapes.js';
 import { keioShell } from './jr/keio.js';
+import { PlatformDoors } from './jr/doors.js';
 
 // SHIBUYA'S JR STATION. The survey has the station's buildings but not the railway through them, and with the tracks up at
 // their real height (shibuyaRail.js) there has to be something to carry them: a deck on columns from the viaduct by
@@ -26,8 +27,13 @@ export class ShibuyaStation extends StationRooms {
   constructor(ground, mats) {
     super(ground, new JrPlan(ground), 'shibuya-station');
     const B = new StructMesh(), K = new StructMesh();
-    this.deck(B); this.columns(B); this.front(B); keioShell(K, this);
-    this.group.add(B.mesh(mats.struct, 'shibuya-station'), K.mesh(mats.struct, 'keio-station'), ...this.build(mats));
+    this.deck(B); this.columns(B); this.front(B); this.edges(B); keioShell(K, this); this.doors = new PlatformDoors(K, this, mats.struct);
+    this.group.add(B.mesh(mats.struct, 'shibuya-station'), K.mesh(mats.struct, 'keio-station'), ...this.doors.meshes, ...this.build(mats));
+  }
+  update(trains, at) { this.doors.update(trains, at); }
+  // the JR platforms' edges: an orange strip along each
+  edges(B) {
+    for (const k of ['a', 'b']) { const I = this.plan.isles[k]; for (let s = I.from; s < I.to - 0.01; s += 4) { const e = Math.min(I.to, s + 4); for (const g of [-1, 1]) B.poly(79, 0xe4512b, [[s, 0], [e, 0], [e, 0.3], [s, 0.3]].map(([a, d]) => { const [x, z] = I.at(a, g * (I.half(a) - d)); return [x, I.y(a) + 0.014, z]; }), [0, 1, 0]); } }
   }
 
   deck(B) {
