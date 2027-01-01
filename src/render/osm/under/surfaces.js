@@ -16,10 +16,14 @@ varying vec3 vL; varying vec3 vNl; varying vec4 vSt; varying vec4 vBx; varying v
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 vec4 fld(vec2 p) { vec2 q = (p - uWin.xy) * uWin.z; if (uWin.w < 0.5 || q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return vec4(0.0, 0.0, 0.0, -2.4); return texture2D(uField, q); }
 // lines of light in the ceiling, a metre in from the walls and every 3 m from there
-// (LOOK 1, Shibuya's deep station: further apart, in dark concrete, over walls of grey metal: deepLook.js)
+// (LOOK 1, Shibuya's deep station: further apart, in dark concrete, over walls of grey metal: deepLook.js. LOOK 2, the platform of its
+// Hanzomon and Den-en-toshi lines: cream tile, beige tiled columns, a ceiling of metal slats; the passages over it as everywhere)
 #if LOOK == 1
 #define EVERY 4.2
 vec3 bare() { return dot(vDr, vDr) > 0.5 ? vec3(0.07, 0.073, 0.08) : vec3(0.15, 0.153, 0.16); }
+#elif LOOK == 2
+#define EVERY 3.0
+vec3 bare() { return dot(vDr, vDr) > 0.5 ? vec3(0.27, 0.262, 0.245) : vec3(0.32, 0.325, 0.325); }
 #else
 #define EVERY 3.0
 vec3 bare() { return vec3(0.32, 0.325, 0.325); }
@@ -34,7 +38,7 @@ vec3 wallAt(float h, vec3 glow, vec3 band) {
   vec3 c = (dot(vDr, vDr) > 0.5 ? vec3(0.4, 0.4, 0.39) : vec3(0.3, 0.305, 0.315)) * mix(0.62, 1.0, smoothstep(0.0, 2.4, h));
   if (dot(vDr, vDr) > 0.5) c = mix(c, band * 0.8, step(2.28, h) * step(h, 2.46));
 #else
-  vec3 c = vec3(0.49, 0.485, 0.455) * mix(0.62, 1.0, smoothstep(0.0, 2.4, h));
+  vec3 c = (LOOK == 2 && dot(vDr, vDr) > 0.5 ? vec3(0.55, 0.51, 0.415) : vec3(0.49, 0.485, 0.455)) * mix(0.62, 1.0, smoothstep(0.0, 2.4, h));
   c = mix(c, band * 0.8, step(2.28, h) * step(h, 2.46));
 #endif
   c = mix(c, vec3(0.05), step(h, 0.14));
@@ -75,6 +79,14 @@ const BODY = /* glsl */`
     else if (kind == 11) { float turn = clamp(-dot(V, nl), 0.0, 1.0); vec3 t = tiled(vec2(0.3, uv.y), vec2(9.0, 1.4), 0.006); alb = mix(vec3(0.56, 0.555, 0.535), vec3(0.2), t.z); alb = mix(alb, band, step(2.28, h) * step(h, 2.4)); alb = mix(alb, vec3(0.2, 0.205, 0.21), step(h, 0.16));
       lit = mix(0.72, 1.0, smoothstep(0.0, 2.4, h)) * (0.58 + 0.46 * turn) * (1.0 - 0.3 * smoothstep(2.9, 4.1, h)); f0 = 0.05; }
 #endif
+#if LOOK == 2
+    else if (kind == 1 && hall > 0.5) { vec3 t = tiled(uv, vec2(0.2), 0.003); id = t.xy; alb = vec3(0.56, 0.52, 0.425) * (0.91 + 0.13 * h21(id)); alb = mix(alb, vec3(0.33, 0.3, 0.24), t.z); alb = mix(alb, band, step(2.28, h) * step(h, 2.46));
+      if (h < 0.14) { alb = vec3(0.05); f0 = 0.03; } else f0 = 0.07 * (1.0 - t.z); tilt = 0.014; lit = wallLit * (0.9 + 0.2 * exp(-max(0.0, vBx.w - h) * 2.5)); }
+    else if (kind == 2 && hall > 0.5) { float w = fwidth(uv.y) + 1e-4, r = abs(fract(uv.y / 0.15) - 0.5) * 0.15, gap = mix(clamp((r - 0.054) / w + 0.5, 0.0, 1.0), 0.28, smoothstep(0.05, 0.13, w)), k = floor(uv.y / 0.15); vec3 t = tiled(vec2(uv.x + k * 1.37, 0.3), vec2(3.6, 9.0), 0.006); // (slats along the platform, the dark over them between)
+      alb = mix(vec3(0.37, 0.36, 0.335) * (0.95 + 0.08 * h21(vec2(k, t.x))), vec3(0.045), max(gap, t.z * 0.6)); f0 = 0.09 * (1.0 - gap); tilt = 0.008; lit = 0.72 + 0.4 * near(d); float l = lamp(d); alb = mix(alb, LAMP, l); lit = mix(lit, 1.0, l); f0 *= 1.0 - l; }
+    else if (kind == 11) { float turn = clamp(-dot(V, nl), 0.0, 1.0); vec3 t = tiled(uv, vec2(0.132, 0.066), 0.0028); id = t.xy; alb = vec3(0.5, 0.405, 0.285) * (0.86 + 0.22 * h21(id)); alb = mix(alb, vec3(0.33, 0.28, 0.21), t.z); alb = mix(alb, vec3(0.2, 0.205, 0.21), step(h, 0.16));
+      lit = mix(0.74, 1.05, smoothstep(0.0, 2.4, h)) * (0.6 + 0.46 * turn) * (1.0 - 0.25 * smoothstep(2.9, 4.1, h)); f0 = 0.05 * (1.0 - t.z); tilt = 0.02; }
+#endif
     else if (kind == 1) { vec3 t = tiled(uv, vec2(0.3, 0.15), 0.0025); id = t.xy; alb = vec3(0.5, 0.495, 0.465) * (0.9 + 0.14 * h21(id)); alb = mix(alb, vec3(0.27, 0.265, 0.25), t.z);
       float b = step(2.28, h) * step(h, 2.46); alb = mix(alb, band, b); if (h < 0.14) { alb = vec3(0.05); f0 = 0.03; } else f0 = 0.075 * (1.0 - t.z); tilt = 0.014; lit = wallLit * (0.9 + 0.2 * exp(-max(0.0, vBx.w - h) * 2.5)); }
     else if (kind == 2) { vec3 t = tiled(uv, vec2(1.2, 0.6), 0.005); id = t.xy; alb = vec3(0.33, 0.335, 0.335) * (0.97 + 0.05 * h21(id)); alb = mix(alb, vec3(0.16), t.z * 0.7); f0 = 0.05; tilt = 0.01; lit = 0.75 + 0.35 * near(d); float l = lamp(d); alb = mix(alb, LAMP, l); lit = mix(lit, 1.0, l); f0 *= 1.0 - l; }
@@ -96,12 +108,12 @@ const BODY = /* glsl */`
     }
     diffuseColor.rgb = col * uFix; }
 `;
-// (look: 1 for Shibuya's deep station, else 0)
+// (look: 1 for Shibuya's deep station, 2 for its Hanzomon and Den-en-toshi platform, else 0)
 export function surfaceMaterial(mobile, look = 0) {
   const m = new THREE.MeshBasicMaterial({ vertexColors: true });
   const blank = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType); blank.needsUpdate = true;
   m.userData.u = { uField: { value: blank }, uWin: { value: new THREE.Vector4(0, 0, 1, 0) }, uMe: { value: new THREE.Vector3(0, -1e4, 0) }, ...SHARED };
-  posterSheet(); if (look) SHARED.uPan.value ||= panels();
+  posterSheet(); if (look === 1) SHARED.uPan.value ||= panels();
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, m.userData.u);
     sh.vertexShader = `attribute vec4 aSt; attribute vec4 aBox; attribute vec2 aDir;\nvarying vec3 vL; varying vec3 vNl; varying vec4 vSt; varying vec4 vBx; varying vec2 vDr; varying vec3 vCam;\n${sh.vertexShader}`

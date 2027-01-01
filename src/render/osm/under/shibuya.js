@@ -69,6 +69,14 @@ export function trackOf(pts) {
   return TRACKS.findIndex((P) => on.filter(([x, z]) => off(P, x, z) < 1.6).length > on.length * 0.8);
 }
 
+// where the trains' doors stand along each of them, ten cars of four, five metres apart: metres along TRACKS to the first; then, from the n-th on, how
+// much further (a car stands straight across a joint of the map's track)
+const DOORS = [[40.8, [28, 0.25], [32, 1.85]], [35.27, [32, 1.97]]];
+export const doorways = (k) => Array.from({ length: 40 }, (_, i) => {
+  const [first, ...more] = DOORS[k], T = TRACKS[k]; let s = first + i * 5 + more.reduce((a, [n, d]) => (i >= n ? d : a), 0);
+  for (let j = 1; ; j++) { const [a, b] = [T[j - 1], T[j]], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (s <= l || j === T.length - 1) return [a[0] + ((b[0] - a[0]) * s) / l, a[1] + ((b[1] - a[1]) * s) / l]; s -= l; }
+});
+
 // whose trains stop there, as the signs have it: track 2, then track 1
 export const LINES = [{ colour: '#8f76d6', ref: 'Z', name: '半蔵門線', en: 'Hanzomon Line', to: ['押上'], named: true }, { colour: '#1aa260', ref: 'DT', name: '田園都市線', en: 'Den-en-toshi Line', to: ['中央林間'], named: true }];
 

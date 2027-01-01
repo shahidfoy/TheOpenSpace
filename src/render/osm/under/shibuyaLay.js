@@ -4,7 +4,7 @@
 import { TILE_EDGE as LAP } from './field.js';
 import { OPEN } from './plan.js';
 import { LINES5, between5, NUMBERS, inEast, TRACKS5, ENDS, LEVEL5, RAIL5, HIGH, FLOORS, landings, stairs, rises5, pit, barriers5, lifts5, trackOf5, spread, doorways5, VOID } from './shibuyaEast.js';
-import { PRECINCT, PLATFORM, LEVEL_FROM, RAIL, FLOOR, RISE, within, walks, upper, lower, between, rises, barriers, deep, lifts, trackOf, LINES, beyond } from './shibuya.js';
+import { PRECINCT, PLATFORM, LEVEL_FROM, RAIL, FLOOR, RISE, within, walks, upper, lower, between, rises, barriers, deep, lifts, trackOf, LINES, beyond, doorways } from './shibuya.js';
 
 const cut = (P, k, f) => { const a = P[k], b = P[k + 1], l = (u, v) => u + (v - u) * f; return { x: l(a.x, b.x), z: l(a.z, b.z), s: l(a.s, b.s) }; };
 
@@ -58,7 +58,7 @@ export class ShibuyaLay {
     // (where each stair's foot is along it: those in this tile, and the one at its very end)
     const R = []; for (const r of rises) { const k = zx.findIndex((x, i) => i + 1 < zx.length && (x - r.x) * (zx[i + 1] - r.x) <= 0), end = Math.abs(r.x - PLATFORM[0]) < 0.1 && [0, zx.length - 1].find((i) => Math.abs(zx[i] - r.x) < 0.3);
       if (end !== undefined && end !== false) R.push({ s: end ? len : 0, way: r.way * up, to: r.to && this.to(...r.to) }); else if (k >= 0) { const f = (r.x - zx[k]) / (zx[k + 1] - zx[k] || 1); R.push({ s: P[k].s + (P[k + 1].s - P[k].s) * f - P[0].s, way: r.way * up, to: r.to && this.to(...r.to) }); } }
-    return { own: [...A.own, ...B.own], P, N, y: P.map(() => RAIL + this.off), side, lanes: [P.map(() => 0), gap.map((g) => g.d)], rises: R, open: [0, P.length - 1].filter((i) => P[i].x < 0.5 || P[i].x > this.S - 0.5), mid: Math.min(...zx) < 87 && Math.max(...zx) > 87 };
+    return { own: [...A.own, ...B.own], rails: [A.P, B.P], doors: [0, 1].map((k) => doorways(k).map((p) => this.to(...p))), sides: LINES.map((q) => q.colour), P, N, y: P.map(() => RAIL + this.off), side, lanes: [P.map(() => 0), gap.map((g) => g.d)], rises: R, open: [0, P.length - 1].filter((i) => P[i].x < 0.5 || P[i].x > this.S - 0.5), mid: Math.min(...zx) < 87 && Math.max(...zx) > 87 };
   }
   // is (x, z, y) in that hall, for the tile west of the edge, which has the same tracks some way on but nothing of the hall? (its tubes would stand on the platform)
   hallOver(x, z, y) { if (this.east || Math.abs(y - RAIL5 - this.off) > 3) return null; const [X, Z] = this.of(x, z); return Z > ENDS[0] && Z < ENDS[1] && between5(X, Z) ? (this.beside ||= { cuts: [] }) : null; }
@@ -84,7 +84,7 @@ export class ShibuyaLay {
   // the storeys of the east side under U: { H, B4 }, or null
   deeper(U) { if (!this.east) return null; const out = {}; for (const k of ['H', 'B4']) { out[k] = U.storey(HIGH[k] + this.off); out[k].fine = out[k].deepLook = true; out[k].halls.push({ P: [this.to(200, 70), this.to(240, 140)], hw: 0, holes: [], name: '渋谷', en: 'Shibuya' }); } return out; }
   // the long passage's storey under U
-  storey(U) { const L = U.storey(FLOOR.B2 + this.off); L.fine = this.east; return L; }
+  storey(U) { const L = U.storey(FLOOR.B2 + this.off); L.fine = this.east; L.tiledLook = true; return L; }
   // which of the map's passages and ways in the planner still has to do with, here
   walks(list) { const west = this.of(0, 0)[0] < 0; return [...list.filter((w) => { const i = (w.pts.length >> 2) * 2; const [x, z] = this.of(w.pts[i], w.pts[i + 1]); return !(within(x, z) || inEast(x, z) || (west && within(x - 20, z))); }), ...walks.concat(this.east ? landings : []).map((P) => ({ pts: this.line(P).flat(), level: -1, layer: -1, landing: landings.includes(P) })).filter((w) => w.pts.some((v, i) => i % 2 === 0 && v > 0 && v < this.S))]; }
   gates(list) { return list.filter((q) => { const [x, z] = this.of(q.x, q.z); return (!within(x, z) && !inEast(x, z)) || /^A/.test(q.no || '') || (this.east && NUMBERS.includes(q.no)); }); }

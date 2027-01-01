@@ -33,7 +33,7 @@ import { insidePoly } from './streetParkour.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
 import { nightSign } from './signLight.js';
 import { Under } from './under/concourse.js';
-import { ledFace } from './under/deepLook.js';
+import { ledFace, between } from './under/deepLook.js';
 import { RoadsBelow } from './under/roads.js';
 import { apart, evenGround, evenOut } from './evenTrack.js';
 import { onSeg } from './onSeg.js';
@@ -1742,13 +1742,26 @@ export class Railways {
   shibuyaPlatform(t, lay, { U, TT, normals, floors, guards, halls, stations, boards, boardMat, plat }) {
     const H = lay.platform(TT, normals); if (!H) return null;
     const L = lay.storey(U), more = lay.deeper(U), { own, P, N, y, side, lanes } = H, info = lineOfTrack(t, P, own[0].sub), colour = lay.lines[1].colour, name = '渋谷', en = 'Shibuya';
-    const h = L.hall({ P, N, y, side, lanes, band: colour, name, en, floors, guards, line: () => lay.lines, rises: H.rises, downs: more ? lay.downs(P, more.B4) : [] }), k = P.length >> 1, pad = h.hwH + Math.abs(h.mo) + 2;
+    const h = L.hall({ P, N, y, side, lanes, band: colour, name, en, floors, guards, line: () => lay.lines, rises: H.rises, doors: H.doors, rails: H.rails, sides: H.sides, open: H.open, downs: more ? lay.downs(P, more.B4) : [] }), k = P.length >> 1, pad = h.hwH + Math.abs(h.mo) + 2;
     for (const q of own) (q.hallsAt ||= []).push([P[k].x, P[k].z]);
     halls.push({ own, over: h.over, sub: P, sn: N, sy: y, mo: h.mo, hwH: h.hwH, top: h.top, len: P[P.length - 1].s - P[0].s, cuts: [], open: H.open, doorway: h.doorway, storey: L, bb: [Math.min(...P.map((p) => p.x)) - pad, Math.max(...P.map((p) => p.x)) + pad, Math.min(...P.map((p) => p.z)) - pad, Math.max(...P.map((p) => p.z)) + pad].map((v, i) => (H.open.length ? v + (i % 2 ? 30 : -30) : v)) });
-    const mine = []; for (const o of h.boards) for (const f of [0.12, 0.4, 0.62, 0.88]) { const i = Math.round((P.length - 1) * f), p = P[i], v = N[i], m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), boardMat(name, en, colour)), at = side * (lanes[0][i] + lanes[1][i]) / 2; m.position.set(p.x + v[0] * at, y[i] + plat + 2.75, p.z + v[1] * at); m.rotation.y = Math.atan2(v[0], v[1]) + Math.PI / 2; m.renderOrder = 7; boards.push(m); mine.push(m); }
+    const mine = []; const at = (i) => { const o = (side * (lanes[0][i] + lanes[1][i])) / 2; return [P[i].x + N[i][0] * o, P[i].z + N[i][1] * o]; }, long = P[P.length - 1].s - P[0].s; for (const f of long > 90 ? [0.12, 0.4, 0.62, 0.88] : [0.3]) { const { i, x, z } = between(P, at, f), v = N[i], m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), boardMat(name, en, colour)); m.position.set(x, y[i] + plat + 2.75, z); m.rotation.y = Math.atan2(v[0], v[1]) + Math.PI / 2; m.renderOrder = 7; boards.push(m); mine.push(m); }
+    // (and which train goes from which side; none over a stair)
+    for (const f of long > 90 ? [0.06, 0.34, 0.56, 0.8] : [0.62]) {
+      const q = between(P, at, f); if (H.rises.some((r) => (q.s - r.s) * r.way > -3 && (q.s - r.s) * r.way < 13)) continue;
+      const half = (no, head, rows, k) => ({ no, head, line: { colour: lay.lines[k].colour }, rows }), two = [half('2', '半蔵門線 押上 方面', [['各停', '押上', '13:03'], ['急行', '久喜', '13:07']], 0), half('1', '田園都市線 中央林間 方面', [['急行', '中央林間', '13:04'], ['各停', '長津田', '13:06']], 1)];
+      this.trainBoard(L, q, two, N[q.i], side, y[q.i] + plat + 3.1, y[q.i] + h.top);
+    }
     if (H.mid) { let i = 0, b = Infinity; P.forEach((p, j) => { const d = Math.abs(lay.of(p.x, p.z)[0] - 87); if (d < b) { b = d; i = j; } }); let T = own[0], s = 0, c = Infinity; for (const O of own) for (const p of O.P) { const d = Math.hypot(p.x - P[i].x, p.z - P[i].z); if (d < c) { c = d; T = O; s = p.s; } } const x = P[i].x + N[i][0] * h.boards[0], z = P[i].z + N[i][1] * h.boards[0]; stations.push({ x, z, lx: x, lz: z, y: y[i] + plat, name, en, underground: true, T, s, info, boards: mine }); }
     const deep = more && this.shibuyaIslands(t, lay, more.B4, { TT, normals, floors, guards, halls, stations, boards, boardMat, plat });
     return { L, line: lay.lines, more: more || undefined, deep: deep || [] };
+  }
+  // a board for the next trains across an island of storey L, hung from top: at q (between(), deepLook.js), with both its tracks' halves on both its faces, each on
+  // the side its track is for whoever reads it. v, side: which way the second track lies from the first
+  trainBoard(L, { x, z, t }, two, v, side, Y, top) {
+    const across = Math.sign((v[0] * -t[1] + v[1] * t[0]) * side) || 1; // (1 where the second track is on the right of whoever walks along it)
+    for (const d of [1, -1]) { const w = across * d > 0 ? two : [two[1], two[0]], m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.74), new THREE.MeshBasicMaterial()); m.visible = false; m.userData.face = () => ledFace(w, true); m.userData.far = 60; m.position.set(x - t[0] * d * 0.07, Y, z - t[1] * d * 0.07); m.rotation.y = Math.atan2(-t[0] * d, -t[1] * d); m.renderOrder = -7; m.name = 'way-sign'; L.signs.push(m); }
+    L.board(x, Y, z, [-t[1], t[0]], 3.4, 0.74, top);
   }
   // and the hall of the Toyoko and Fukutoshin lines' two islands, under B4 (under/shibuyaEast.js): whose trains run there
   shibuyaIslands(t, lay, B4, { TT, normals, floors, guards, halls, stations, boards, boardMat, plat }) {
@@ -1762,14 +1775,11 @@ export class Railways {
     const stop = (e) => [0, 1].map((c) => [0, 1].reduce((s, k) => s + H.doors[e * 2 + k][19][c] + H.doors[e * 2 + k][20][c], 0) / 4);
     lines.forEach((L, e) => {
       const o = (i) => (side * (lanes[e * 2][i] + lanes[e * 2 + 1][i])) / 2, at = (i) => [P[i].x + N[i][0] * o(i), P[i].z + N[i][1] * o(i)], mine = [];
-      // (about f of the way along, half way between two of the columns, which stand every 6 m from the fifth: concourse.js)
-      const spot = (f) => { const s = P[0].s + 8 + Math.round(((P[P.length - 1].s - P[0].s) * f - 8) / 6) * 6; let i = 0; while (i < P.length - 2 && P[i + 1].s < s) i++; const k = (s - P[i].s) / (P[i + 1].s - P[i].s), a = at(i), b = at(i + 1), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { i, x: a[0] + (b[0] - a[0]) * k, z: a[1] + (b[1] - a[1]) * k, t: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] }; };
+      const spot = (f) => between(P, at, f);
       for (const f of [0.1, 0.36, 0.64, 0.9]) { const { i, x, z } = spot(f), m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), boardMat(name, en, L.colour)); m.position.set(x, y[i] + plat + 2.75, z); m.rotation.y = Math.atan2(N[i][0], N[i][1]) + Math.PI / 2; m.renderOrder = 7; boards.push(m); mine.push(m); }
       // (which train goes from which side, on a board over either end)
       const no = [['6', '5'], ['4', '3']][e], F = L.ref === 'F', rows = [[['各停', '和光市', '13:04'], ['急行', '川越市', '13:09']], [['各停', '池袋', '13:12'], ['急行', '小手指', '13:17']], [['特急', '元町・中華街', '13:05'], ['各停', '元町・中華街', '13:08']], [['急行', '元町・中華街', '13:13'], ['各停', '武蔵小杉', '13:16']]], half = (k) => ({ no: no[k], line: { colour: L.colour }, head: F ? '副都心線 池袋 方面' : '東横線 横浜 方面', rows: rows[e * 2 + k] });
-      for (const f of [0.22, 0.61, 0.78]) { const { i, x, z, t } = spot(f), across = Math.sign((N[i][0] * -t[1] + N[i][1] * t[0]) * side) || 1, Y = y[i] + plat + 3.1; // (across: 1 where the second of the two tracks lies on the right of whoever walks along it)
-        for (const d of [1, -1]) { const w = across * d > 0 ? [half(0), half(1)] : [half(1), half(0)], m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.74), new THREE.MeshBasicMaterial()); m.visible = false; m.userData.face = () => ledFace(w, true); m.userData.far = 60; m.position.set(x - t[0] * d * 0.07, Y, z - t[1] * d * 0.07); m.rotation.y = Math.atan2(-t[0] * d, -t[1] * d); m.renderOrder = -7; m.name = 'way-sign'; B4.signs.push(m); }
-        B4.board(x, Y, z, [-t[1], t[0]], 3.4, 0.74, y[i] + h.top); }
+      for (const f of [0.22, 0.61, 0.78]) { const q = spot(f); this.trainBoard(B4, q, [half(0), half(1)], N[q.i], side, y[q.i] + plat + 3.1, y[q.i] + h.top); }
       const [x, z] = stop(e), beside = (T) => { let b = null; for (let i = 1; i < T.length; i++) { const a = T[i - 1], q = T[i], ex = q.x - a.x, ez = q.z - a.z, f = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1))), p = [a.x + ex * f, a.z + ez * f], d = Math.hypot(p[0] - x, p[1] - z); if (!b || d < b.d) b = { d, p }; } return b.p; }; let T = null, s = 0, c = Infinity; for (const O of tracks[e * 2]) for (const p of O.P) { const d = Math.hypot(p.x - x, p.z - z); if (d < c) { c = d; T = O; s = p.s; } }
       stations.push({ x, z, lx: x, lz: z, y: y[mid] + plat, name, en, underground: true, T, s, info: { name: L.name, en: L.en, colour: L.colour, ref: L.ref, kind: 'subway' }, rails: [0, 1].map((k) => beside(H.rails[e * 2 + k])), boards: mine });
     });

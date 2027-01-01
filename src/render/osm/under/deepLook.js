@@ -51,21 +51,21 @@ export function glassMesh(quads) {
 
 // ------------------------------------------------------------------------------------------------ the doors along a platform's edge
 export const HIGH = 1.3, IN = 0.36, GAP = 1; // m: how high; how far in from the edge; half a doorway
-// along one edge: at(s): [x, z] on the doors' line, y: the platform's height, S: where the doorways' middles are, len: how long the
-// edge is, line: its colour; rail: the track beside it. Draws what stands still into kit, and gives { rail, y, kit: the leaves, slide, guards, now }
-export function lowDoors(kit, { at, y, S, len, line, rail }, guards) {
+// along one edge: at(s): [x, z] on the doors' line, y: the platform's height, S: where the doorways' middles are, from, to: where the
+// doors begin and end (past the edge of the map's tile, where a doorway lies on it), open: whether they go on in the next tile there, [at from, at to]; line: its colour; rail: the track beside it. Draws what stands still into kit, and gives { rail, y, kit: the leaves, slide, guards, now }
+export function lowDoors(kit, { at, y, S, from: s0, to: s1, open: on = [false, false], line, rail }, guards) {
   const leaves = new Kit(), slide = [], open = []; for (const k of [kit, leaves]) k.room([0, -9, 9, 4.1], [0, 0]);
   const bar = (to, kind, a, b, h0, h, w, col) => { const p = at(a), q = at(b), L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, t = [(q[0] - p[0]) / L, (q[1] - p[1]) / L]; to.block(kind, (p[0] + q[0]) / 2, y + h0, (p[1] + q[1]) / 2, t, L, h, w, col, { h0 }); return t; };
   const hold = (a, b) => { const p = at(a), q = at(b), G = [p[0], p[1], y, q[0], q[1], y, y + HIGH]; G.holds = true; guards.push(G); return G; };
   const housing = (a, b) => { bar(kit, K.paint, a, b, 0, HIGH, 0.26, BODY); bar(kit, K.paint, a + 0.01, b - 0.01, HIGH - 0.3, 0.16, 0.27, line); bar(kit, K.paint, a, b, 0, 0.1, 0.275, PANE); };
   const pane = (a, b) => { bar(kit, K.paint, a, b, 0, 0.5, 0.14, BODY); bar(kit, K.steel, a, b, 0.5, HIGH - 0.62, 0.06, PANE); bar(kit, K.paint, a, b, HIGH - 0.12, 0.12, 0.14, BODY); };
   const wall = (a, b) => { bar(kit, K.paint, a, b, 0, HIGH, 0.14, BODY); bar(kit, K.paint, a, b, HIGH - 0.3, 0.16, 0.15, line); bar(kit, K.paint, a, b, 0, 0.1, 0.155, PANE); }; // (past the last door, to the platform's end)
-  let s = 0.15;
+  let s = s0;
   for (const d of [...S, null]) {
-    const a = s, b = d == null ? len - 0.15 : d - GAP; s = d == null ? b : d + GAP;
+    const a = s, b = d == null ? s1 : d - GAP; s = d == null ? b : d + GAP;
     if (b - a > 0.1) {
-      const first = a < 1, l = first ? 0 : Math.min(0.98, (b - a) / 2), r = d == null ? 0 : Math.min(0.98, (b - a) / 2);
-      if (l) housing(a, a + l); if (r) housing(b - r, b); for (let k = a + l; k < b - r - 0.06; k += 2.5) (first || d == null ? wall : pane)(k, Math.min(b - r, k + 2.5));
+      const first = a === s0, last = d == null, l = first ? 0 : Math.min(0.98, (b - a) / 2), r = d == null ? 0 : Math.min(0.98, (b - a) / 2);
+      if (l) housing(a, a + l); if (r) housing(b - r, b); for (let k = a + l; k < b - r - 0.06; k += 2.5) ((first && !on[0]) || (last && !on[1]) ? wall : pane)(k, Math.min(b - r, k + 2.5));
       for (let k = a; k < b - 0.01; k += 4) hold(k, Math.min(b, k + 4));
     }
     if (d == null) break;
@@ -76,7 +76,7 @@ export function lowDoors(kit, { at, y, S, len, line, rail }, guards) {
     }
     open.push(hold(d - GAP, d + GAP));
   }
-  return { rail, y, kit: leaves, slide, guards: open, now: 0, S };
+  return { rail, y, kit: leaves, slide, guards: open, now: 0, S, from: s0, to: s1, on };
 }
 // its leaves as one mesh, whose points are moved (so nothing of it is let go of once drawn)
 export function* leafMesh(D, mat) {
@@ -88,8 +88,9 @@ const offLine = (T, x, z) => { let d = Infinity; for (let i = 1; i < T.length; i
 export function moveDoors(sides, trains, local) {
   const want = sides.map(() => 0);
   for (const R of trains || []) {
-    if (!(R.doors > 0)) continue; const C = R.g.children, [x, z, y] = local(C[C.length >> 1].position); if (Math.abs(y - sides[0].y) > 3) continue;
-    let k = -1, b = 1.8; sides.forEach((q, i) => { const d = offLine(q.rail, x, z); if (d < b) { b = d; k = i; } }); if (k >= 0) want[k] = Math.max(want[k], R.doors);
+    if (!(R.doors > 0)) continue;
+    let k = -1, b = 1.8; for (const c of R.g.children) { const [x, z, y] = local(c.position); if (Math.abs(y - sides[0].y) < 3) sides.forEach((q, i) => { const d = offLine(q.rail, x, z); if (d < b) { b = d; k = i; } }); } // (any of its cars: the platform may go on in the next tile)
+    if (k >= 0) want[k] = Math.max(want[k], R.doors);
   }
   sides.forEach((q, k) => {
     if (!q.mesh || Math.abs(q.now - want[k]) < 0.004) return; q.now = want[k]; for (const G of q.guards) G.open = q.now > 0.5;
@@ -99,6 +100,12 @@ export function moveDoors(sides, trains, local) {
   });
 }
 
+// a place about f of the way along a platform, half way between two of its columns (every 6 m from the fifth: concourse.js). P: its track's points, at(i): the
+// platform's middle beside the i-th; { i, s, x, z, t: the way along }
+export function between(P, at, f) {
+  const s = 8 + Math.round(((P[P.length - 1].s - P[0].s) * f - 8) / 6) * 6, S = P[0].s + s; let i = 0; while (i < P.length - 2 && P[i + 1].s < S) i++;
+  const k = (S - P[i].s) / (P[i + 1].s - P[i].s), a = at(i), b = at(i + 1), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { i, s, x: a[0] + (b[0] - a[0]) * k, z: a[1] + (b[1] - a[1]) * k, t: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] };
+}
 // ------------------------------------------------------------------------------------------------ the boards over the platforms: which train goes from which side
 const LED = new Map();
 // halves: [left, right], each { no: the platform's number, line: { colour, ref }, rows: [[kind, where to, when], …] }

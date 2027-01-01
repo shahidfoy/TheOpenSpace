@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.81.0] - 2027-01-01
+
+### Added
+
+- Low platform doors along both tracks of Shibuya's Hanzomon and Den-en-toshi platform. They slide open with the train's own, and hold you while they are shut.
+- Boards over that platform for the next trains from either side.
+
+### Changed
+
+- The Hanzomon and Den-en-toshi platform in Shibuya looks like the real one: round columns in beige tile, cream tiled walls with each line's colour on its own side, and a ceiling of metal slats.
+
 ## [0.80.0] - 2027-01-01
 
 ### Added
@@ -2171,7 +2182,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.80.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.81.0...HEAD
+[0.81.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.79.0...v0.80.0
 [0.79.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.1...v0.79.0
 [0.78.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.0...v0.78.1
