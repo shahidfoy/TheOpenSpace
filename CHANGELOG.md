@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.83.0] - 2027-01-01
+
 ### Added
 
 - Every vending machine sells something that helps you: in the streets, in Shibuya, under the ground, at Shinagawa and in the arcades. Apple juice, water, soda, beer, coffee and tea from the drinks machines; rice balls, melon bread, chocolate and crisps from the snack machines. Each heals you, or makes you faster, tougher or stronger for a while, and a chip shows how long it has left.
@@ -2208,7 +2210,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.82.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.83.0...HEAD
+[0.83.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.79.0...v0.80.0
