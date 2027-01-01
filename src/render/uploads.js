@@ -18,6 +18,17 @@ export const freeArray = freeing;
 export const noted = function () { this.sent = true; this.sentAt = this.version; };
 export const letGo = (a) => { if (a.sent && a.sentAt === a.version) freeing.call(a); else a.onUpload(freeing); };
 
+// GIVEN BACK AT ONCE. Numbers nobody asks for again stay in memory until the browser next tidies up, and with a city coming
+// in that was a gigabyte of them. For ones that are certainly done with: whoever still held them would find them empty. Not
+// those still on their way to the card. (An older browser can't, and tidies up in its own time)
+export const giveBack = (a) => {
+  const b = ArrayBuffer.isView(a) ? a.buffer : null, j = b && jobs.get(a);
+  if (!b?.transfer || !b.byteLength || (j && !j.done)) return 0;
+  const n = b.byteLength;
+  b.transfer(0);
+  return n;
+};
+
 export function uploads(renderer) {
   const gl = renderer.getContext(), data = gl.bufferData.bind(gl), sub = gl.bufferSubData.bind(gl), bind = gl.bindBuffer.bind(gl), drop = gl.deleteBuffer.bind(gl);
   const U = { on: true, queue: [], left: 0, begun: 0 }, of = new Map();
