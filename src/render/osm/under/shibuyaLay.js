@@ -3,7 +3,7 @@
 // each tile lays what is in it (and what is just past its edge, for the light) and both get the same heights: they are the survey's
 import { TILE_EDGE as LAP } from './field.js';
 import { OPEN } from './plan.js';
-import { LINES5, between5, NUMBERS, inEast, TRACKS5, ENDS, LEVEL5, RAIL5, HIGH, FLOORS, landings, stairs, rises5, pit, barriers5, lifts5, trackOf5, spread } from './shibuyaEast.js';
+import { LINES5, between5, NUMBERS, inEast, TRACKS5, ENDS, LEVEL5, RAIL5, HIGH, FLOORS, landings, stairs, rises5, pit, barriers5, lifts5, trackOf5, spread, doorways5, VOID } from './shibuyaEast.js';
 import { PRECINCT, PLATFORM, LEVEL_FROM, RAIL, FLOOR, RISE, within, walks, upper, lower, between, rises, barriers, deep, lifts, trackOf, LINES, beyond } from './shibuya.js';
 
 const cut = (P, k, f) => { const a = P[k], b = P[k + 1], l = (u, v) => u + (v - u) * f; return { x: l(a.x, b.x), z: l(a.z, b.z), s: l(a.s, b.s) }; };
@@ -74,7 +74,7 @@ export class ShibuyaLay {
     const P = [], A = L[0].P; for (let k = 0; k < A.length; k++) { const p = A[k], q = A[k + 1], a = Z(p); if (a > ENDS[0] && a < ENDS[1]) P.push(p); if (q) for (const e of ENDS) if ((a - e) * (Z(q) - e) < 0) P.push(cut(A, k, (e - a) / (Z(q) - a))); }
     const N = normals(P), off = (B) => P.map((q, i) => { let b = null; for (let v = 0; v + 1 < B.length; v++) { const a = B[v], e = B[v + 1], dx = e.x - a.x, dz = e.z - a.z, f = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / (dx * dx + dz * dz || 1))), ox = a.x + dx * f - q.x, oz = a.z + dz * f - q.z, d = Math.hypot(ox, oz); if (!b || d < b.d) b = { d, o: ox * N[i][0] + oz * N[i][1] }; } return b; });
     const lanes = L.slice(1).map((q) => off(q.P)), side = Math.sign(lanes[2][P.length >> 1].o) || 1, along = ([x, z]) => { let b = null; P.forEach((p, i) => { const q = P[i + 1]; if (!q) return; const dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz) || 1, f = ((x - p.x) * dx + (z - p.z) * dz) / l, d = Math.max(0, -f, f - l) + Math.hypot(p.x - x, p.z - z) * 1e-3; if (!b || d < b.d) b = { d, s: p.s + Math.max(0, Math.min(l, f)) - P[0].s }; }); return b.s; };
-    return { tracks: L.map((q) => q.own), P, N, y: P.map(() => RAIL5 + this.off), side, lanes: [P.map(() => 0), ...lanes.map((G) => G.map((g) => g.d))], rises: rises5.map((r) => ({ s: along(this.to(...r.p)), way: r.way, on: r.on, exits: r.exits })) };
+    return { tracks: L.map((q) => q.own), rails: L.map((q) => q.P), doors: L.map((_, k) => doorways5(k).map((p) => this.to(...p))), voids: [this.line(VOID)], P, N, y: P.map(() => RAIL5 + this.off), side, lanes: [P.map(() => 0), ...lanes.map((G) => G.map((g) => g.d))], rises: rises5.map((r) => ({ s: along(this.to(...r.p)), way: r.way, on: r.on, exits: r.exits })) };
   }
   // where along the Hanzomon line's platform (its P) the stair down to the change of lines has its top step, and which way it lies from its foot
   downs(P, to) {
@@ -82,7 +82,7 @@ export class ShibuyaLay {
     const f = (pit.x - X[k]) / (X[k + 1] - X[k] || 1); return [{ s: P[k].s + (P[k + 1].s - P[k].s) * f - P[0].s, way: pit.way * Math.sign(X[X.length - 1] - X[0]), to, says: [{ arrow: 2, line: LINES5.west }, { arrow: 2, line: LINES5.east }] }];
   }
   // the storeys of the east side under U: { H, B4 }, or null
-  deeper(U) { if (!this.east) return null; const out = {}; for (const k of ['H', 'B4']) { out[k] = U.storey(HIGH[k] + this.off); out[k].fine = true; out[k].halls.push({ P: [this.to(200, 70), this.to(240, 140)], hw: 0, holes: [], name: '渋谷', en: 'Shibuya' }); } return out; }
+  deeper(U) { if (!this.east) return null; const out = {}; for (const k of ['H', 'B4']) { out[k] = U.storey(HIGH[k] + this.off); out[k].fine = out[k].deepLook = true; out[k].halls.push({ P: [this.to(200, 70), this.to(240, 140)], hw: 0, holes: [], name: '渋谷', en: 'Shibuya' }); } return out; }
   // the long passage's storey under U
   storey(U) { const L = U.storey(FLOOR.B2 + this.off); L.fine = this.east; return L; }
   // which of the map's passages and ways in the planner still has to do with, here

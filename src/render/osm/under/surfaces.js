@@ -6,24 +6,38 @@ import { lean, packedNormals } from '../../lean.js';
 // through the concourse by the field of distances to its walls (field.js), in a platform's hall by its two walls, till it
 // meets a wall, the floor or the ceiling, whose light lines it then shows. The street's sun does not come down here: the
 // surfaces carry their own light. One material a tile (its field), one program for them all.
-export const K = { floor: 0, wall: 1, ceil: 2, steel: 3, light: 4, step: 5, guide: 6, rough: 7, poster: 8, paint: 9 };
+export const K = { floor: 0, wall: 1, ceil: 2, steel: 3, light: 4, step: 5, guide: 6, rough: 7, poster: 8, paint: 9, panel: 10, column: 11 }; // (panel and column: a deep station's only, look 1)
 export const N = 192;     // the window of field the shader sees, in cells
-const SHARED = { uFix: { value: 1 }, uAds: { value: null } };
+const SHARED = { uFix: { value: 1 }, uAds: { value: null }, uPan: { value: null } };
 
 const HEAD = /* glsl */`
-uniform sampler2D uField; uniform vec4 uWin; uniform float uFix; uniform vec3 uMe; uniform sampler2D uAds;
+uniform sampler2D uField; uniform vec4 uWin; uniform float uFix; uniform vec3 uMe; uniform sampler2D uAds; uniform sampler2D uPan;
 varying vec3 vL; varying vec3 vNl; varying vec4 vSt; varying vec4 vBx; varying vec2 vDr; varying vec3 vCam;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 vec4 fld(vec2 p) { vec2 q = (p - uWin.xy) * uWin.z; if (uWin.w < 0.5 || q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return vec4(0.0, 0.0, 0.0, -2.4); return texture2D(uField, q); }
 // lines of light in the ceiling, a metre in from the walls and every 3 m from there
-float lamp(float d) { float m = -d - 1.0; if (m < 0.0) return 0.0; float r = abs(mod(m, 3.0) - 0.1), w = fwidth(d) + 0.004; return 1.0 - smoothstep(0.1 - w * 0.5, 0.1 + w, r); }
-float near(float d) { float m = max(0.0, -d - 1.0), r = mod(m, 3.0); r = min(r, 3.0 - r); return exp(-r * r * 1.1); }
+// (LOOK 1, Shibuya's deep station: further apart, in dark concrete, over walls of grey metal: deepLook.js)
+#if LOOK == 1
+#define EVERY 4.2
+vec3 bare() { return dot(vDr, vDr) > 0.5 ? vec3(0.07, 0.073, 0.08) : vec3(0.15, 0.153, 0.16); }
+#else
+#define EVERY 3.0
+vec3 bare() { return vec3(0.32, 0.325, 0.325); }
+#endif
+float lamp(float d) { float m = -d - 1.0; if (m < 0.0) return 0.0; float r = abs(mod(m, EVERY) - 0.1), w = fwidth(d) + 0.004; return 1.0 - smoothstep(0.1 - w * 0.5, 0.1 + w, r); }
+float near(float d) { float m = max(0.0, -d - 1.0), r = mod(m, EVERY); r = min(r, EVERY - r); return exp(-r * r * 1.1); }
 const vec3 LAMP = vec3(1.25, 1.2, 1.1);
-vec3 ceilAt(float d) { float m = -d - 1.0, r = m < 0.0 ? -m : abs(mod(m, 3.0) - 0.1); return mix(vec3(0.32, 0.325, 0.325) * (0.75 + 0.35 * near(d)), LAMP, 1.0 - smoothstep(0.08, 0.13, r)); }
+vec3 ceilAt(float d) { float m = -d - 1.0, r = m < 0.0 ? -m : abs(mod(m, EVERY) - 0.1); return mix(bare() * (0.75 + 0.35 * near(d)), LAMP, 1.0 - smoothstep(0.08, 0.13, r)); }
 vec3 floorAt(float d) { return vec3(0.25, 0.245, 0.235) * (0.62 + 0.42 * near(d)) * mix(0.6, 1.0, smoothstep(0.0, -0.7, d)); }
 vec3 wallAt(float h, vec3 glow, vec3 band) {
+#if LOOK == 1
+  vec3 c = (dot(vDr, vDr) > 0.5 ? vec3(0.4, 0.4, 0.39) : vec3(0.3, 0.305, 0.315)) * mix(0.62, 1.0, smoothstep(0.0, 2.4, h));
+  if (dot(vDr, vDr) > 0.5) c = mix(c, band * 0.8, step(2.28, h) * step(h, 2.46));
+#else
   vec3 c = vec3(0.49, 0.485, 0.455) * mix(0.62, 1.0, smoothstep(0.0, 2.4, h));
-  c = mix(c, band * 0.8, step(2.28, h) * step(h, 2.46)); c = mix(c, vec3(0.05), step(h, 0.14));
+  c = mix(c, band * 0.8, step(2.28, h) * step(h, 2.46));
+#endif
+  c = mix(c, vec3(0.05), step(h, 0.14));
   return mix(c, glow, step(0.04, max(glow.r, max(glow.g, glow.b))) * step(0.75, h) * step(h, 2.3));
 }
 // what a ray from ro (tile metres; h over the floor) along rd comes to
@@ -51,6 +65,16 @@ const BODY = /* glsl */`
     float away = distance(vL, vCam), hall = step(0.5, dot(vDr, vDr)), d = hall > 0.5 ? -min(vBx.x - vBx.y, vBx.z - vBx.x) : fld(vL.xz).a, lit = 0.62 + 0.42 * near(d), wallLit = mix(0.62, 1.0, smoothstep(0.0, 2.4, h)); vec2 id = vec2(0.0);
     if (kind == 0) { vec3 t = tiled(uv, vec2(0.6), 0.004); id = t.xy; float s = h21(floor(uv * 90.0)), far = clamp(1.0 - away / 9.0, 0.0, 1.0);
       alb = vec3(0.27, 0.265, 0.255) * (0.94 + 0.1 * h21(id)) * (1.0 + (s - 0.5) * 0.28 * far); alb = mix(alb, vec3(0.12), t.z * 0.8); f0 = 0.09 * (1.0 - t.z); tilt = 0.006; lit *= mix(0.6, 1.0, smoothstep(0.0, -0.7, d)); }
+#if LOOK == 1
+    else if (kind == 1) { bool metal = hall < 0.5; vec3 t = tiled(uv + vec2(0.0, metal ? 0.9 : 0.0), metal ? vec2(0.9, 4.2) : vec2(1.2, 0.8), 0.006); id = t.xy; float near1 = clamp(1.0 - away / 6.0, 0.0, 1.0);
+      alb = metal ? vec3(0.3, 0.305, 0.315) * (0.93 + 0.1 * h21(id)) * (1.0 + (h21(vec2(floor(uv.x * 220.0), 5.0)) - 0.5) * 0.09 * near1) : vec3(0.4, 0.4, 0.39) * (0.95 + 0.08 * h21(id)); alb = mix(alb, vec3(0.07), t.z * 0.85);
+      if (!metal) alb = mix(alb, band, step(2.28, h) * step(h, 2.46)); if (h < 0.14) { alb = vec3(0.05); f0 = 0.03; } else f0 = (metal ? 0.13 : 0.06) * (1.0 - t.z); tilt = metal ? 0.008 : 0.012; lit = wallLit * (0.9 + 0.25 * exp(-max(0.0, vBx.w - h) * 2.5)); }
+    else if (kind == 2) { vec3 t = tiled(uv, vec2(1.8, 0.9), 0.008); id = t.xy; float near2 = clamp(1.0 - away / 9.0, 0.0, 1.0); vec2 q = abs(fract(uv / vec2(0.9, 0.45)) - 0.5) * vec2(0.9, 0.45); // (cast: the marks of its boards, and the holes of their ties)
+      alb = bare() * (0.88 + 0.2 * h21(id)) * (1.0 + (h21(floor(uv * 26.0)) - 0.5) * 0.16 * near2); alb = mix(alb, alb * 0.45, max(t.z, (1.0 - smoothstep(0.022, 0.03, length(q))) * near2)); f0 = 0.015; tilt = 0.02; lit = 0.7 + 0.75 * near(d); float l = lamp(d); alb = mix(alb, LAMP, l); lit = mix(lit, 1.0, l); f0 *= 1.0 - l; }
+    else if (kind == 10) { alb = texture2D(uPan, uv).rgb; lit = 0.92; f0 = 0.04; }
+    else if (kind == 11) { float turn = clamp(-dot(V, nl), 0.0, 1.0); vec3 t = tiled(vec2(0.3, uv.y), vec2(9.0, 1.4), 0.006); alb = mix(vec3(0.56, 0.555, 0.535), vec3(0.2), t.z); alb = mix(alb, band, step(2.28, h) * step(h, 2.4)); alb = mix(alb, vec3(0.2, 0.205, 0.21), step(h, 0.16));
+      lit = mix(0.72, 1.0, smoothstep(0.0, 2.4, h)) * (0.58 + 0.46 * turn) * (1.0 - 0.3 * smoothstep(2.9, 4.1, h)); f0 = 0.05; }
+#endif
     else if (kind == 1) { vec3 t = tiled(uv, vec2(0.3, 0.15), 0.0025); id = t.xy; alb = vec3(0.5, 0.495, 0.465) * (0.9 + 0.14 * h21(id)); alb = mix(alb, vec3(0.27, 0.265, 0.25), t.z);
       float b = step(2.28, h) * step(h, 2.46); alb = mix(alb, band, b); if (h < 0.14) { alb = vec3(0.05); f0 = 0.03; } else f0 = 0.075 * (1.0 - t.z); tilt = 0.014; lit = wallLit * (0.9 + 0.2 * exp(-max(0.0, vBx.w - h) * 2.5)); }
     else if (kind == 2) { vec3 t = tiled(uv, vec2(1.2, 0.6), 0.005); id = t.xy; alb = vec3(0.33, 0.335, 0.335) * (0.97 + 0.05 * h21(id)); alb = mix(alb, vec3(0.16), t.z * 0.7); f0 = 0.05; tilt = 0.01; lit = 0.75 + 0.35 * near(d); float l = lamp(d); alb = mix(alb, LAMP, l); lit = mix(lit, 1.0, l); f0 *= 1.0 - l; }
@@ -72,18 +96,19 @@ const BODY = /* glsl */`
     }
     diffuseColor.rgb = col * uFix; }
 `;
-export function surfaceMaterial(mobile) {
+// (look: 1 for Shibuya's deep station, else 0)
+export function surfaceMaterial(mobile, look = 0) {
   const m = new THREE.MeshBasicMaterial({ vertexColors: true });
   const blank = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType); blank.needsUpdate = true;
   m.userData.u = { uField: { value: blank }, uWin: { value: new THREE.Vector4(0, 0, 1, 0) }, uMe: { value: new THREE.Vector3(0, -1e4, 0) }, ...SHARED };
-  posterSheet();
+  posterSheet(); if (look) SHARED.uPan.value ||= panels();
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, m.userData.u);
     sh.vertexShader = `attribute vec4 aSt; attribute vec4 aBox; attribute vec2 aDir;\nvarying vec3 vL; varying vec3 vNl; varying vec4 vSt; varying vec4 vBx; varying vec2 vDr; varying vec3 vCam;\n${sh.vertexShader}`
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vL = position; vNl = normal; vSt = aSt; vBx = aBox; vDr = aDir; vCam = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;');
-    sh.fragmentShader = `#define STEPS ${mobile ? 7 : 16}\n${HEAD}\n${sh.fragmentShader}`.replace('#include <color_fragment>', BODY);
+    sh.fragmentShader = `#define STEPS ${mobile ? 7 : 16}\n#define LOOK ${look}\n${HEAD}\n${sh.fragmentShader}`.replace('#include <color_fragment>', BODY);
   };
-  m.customProgramCacheKey = () => `station-surface${mobile ? 'm' : ''}`;
+  m.customProgramCacheKey = () => `station-surface${mobile ? 'm' : ''}${look || ''}`;
   return m;
 }
 // once a frame: the picture's exposure taken out again (the street's opens up at night; it is never night down here)
@@ -141,6 +166,12 @@ export class Kit {
     this.poly(topKind, [at(-a, -b, sy, 0, 0), at(a, -b, sy, sx, 0), at(a, b, sy, sx, sz), at(-a, b, sy, 0, sz)], [0, 1, 0], col);
     if (under) this.poly(topKind, [at(-a, -b, 0, 0, 0), at(a, -b, 0, sx, 0), at(a, b, 0, sx, sz), at(-a, b, 0, 0, sz)], [0, -1, 0], col);
   }
+  // a round column standing on (x, y, z)
+  round(kind, x, y, z, r, h, col = WHITE, n = 20) {
+    const [o, o0, o1, top] = this.box, s = this.p.length / 3;
+    for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2, c = Math.cos(a), e = Math.sin(a); for (const v of [0, h]) { this.p.push(x + c * r, y + v, z + e * r); this.n.push(c, 0, e); this.c.push(...col); this.s.push(kind, a * r, v, v); this.b.push(o, o0, o1, top); this.d.push(...this.dir); } }
+    for (let i = 0; i < n; i++) { const k = s + i * 2; this.i.push(k, k + 1, k + 3, k, k + 3, k + 2); }
+  }
   // a bar from a to b, w thick
   bar(kind, a, b, w, col = WHITE, h = 1) {
     const L = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1e-3, tx = (b[0] - a[0]) / L, tz = (b[2] - a[2]) / L, nx = -tz * w * 0.5, nz = tx * w * 0.5, k = w * 0.5;
@@ -168,6 +199,21 @@ export class Kit {
 export const ADS = 8;
 export const adUV = (i) => { const x = (i % 4) / 4, y = Math.floor(i / 4) / 2; return [x + 0.004, 1 - y - 0.492, x + 0.246, 1 - y - 0.008]; };
 export const AD_GLOW = [[0.75, 0.2, 0.28], [0.12, 0.42, 0.62], [0.8, 0.62, 0.2], [0.3, 0.58, 0.32], [0.38, 0.22, 0.6], [0.72, 0.68, 0.6], [0.08, 0.14, 0.34], [0.8, 0.36, 0.14]];
+// THE PANELS OF COLOURED LIGHT in the deep station's walls, each a line's: its letter, its name. Four, side by side
+export const PANELS = [{ ref: 'F', name: '副都心線', en: 'Fukutoshin Line', c: '#94521f', hot: '#ffb25e' }, { ref: 'TY', name: '東横線', en: 'Toyoko Line', c: '#a80f2c', hot: '#ff7a66' }, { ref: 'Z', name: '半蔵門線', en: 'Hanzomon Line', c: '#6a4bc0', hot: '#c3a4ff' }, { ref: 'DT', name: '田園都市線', en: 'Den-en-toshi Line', c: '#0b8a7c', hot: '#6fe8cf' }];
+export const PANEL_GLOW = [[0.75, 0.4, 0.14], [0.78, 0.13, 0.16], [0.42, 0.28, 0.75], [0.08, 0.55, 0.48]];
+export const panelUV = (i) => [i / 4 + 0.002, 0.004, (i + 1) / 4 - 0.002, 0.996];
+function panels() {
+  const c = document.createElement('canvas'); c.width = 2048; c.height = 448; const g = c.getContext('2d'), F = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", "Segoe UI", sans-serif';
+  PANELS.forEach((q, i) => {
+    const x = i * 512; g.fillStyle = q.c; g.fillRect(x, 0, 512, 448);
+    for (const [u, v, r, a] of [[256, 470, 420, 0.85], [90, 40, 240, 0.3], [440, 120, 200, 0.25]]) { const w = g.createRadialGradient(x + u, v, 0, x + u, v, r); w.addColorStop(0, q.hot); w.addColorStop(1, q.hot + '00'); g.globalAlpha = a; g.save(); g.beginPath(); g.rect(x, 0, 512, 448); g.clip(); g.fillStyle = w; g.fillRect(x, 0, 512, 448); g.restore(); }
+    g.globalAlpha = 0.22; g.fillStyle = '#000'; for (const u of [170, 341]) g.fillRect(x + u, 0, 3, 448); g.globalAlpha = 1; // (three sheets of glass to a panel)
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(x + 82, 224, 54, 0, 7); g.fill(); g.fillStyle = q.c; g.beginPath(); g.arc(x + 82, 224, 46, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(x + 82, 224, 35, 0, 7); g.fill();
+    g.fillStyle = '#14161a'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${q.ref.length > 1 ? 36 : 48}px ${F}`; g.fillText(q.ref, x + 82, 227); g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = `700 66px ${F}`; g.fillText(q.name, x + 156, 204, 336); g.font = `600 32px ${F}`; g.fillText(q.en, x + 158, 262, 332);
+  });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
 export const posterSheet = () => (SHARED.uAds.value ||= posters());
 function posters() {
   const c = document.createElement('canvas'); c.width = 1536; c.height = 1024; const g = c.getContext('2d'), jp = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', en = '"Segoe UI", "Helvetica Neue", sans-serif';

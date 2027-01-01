@@ -55,6 +55,12 @@ if (process.argv[1]?.endsWith('shibuyaLay.test.js')) {
     for (const p of at[1]) if (p[1] > -100 && p[1] < 125) assert.ok(Math.min(...at[2].slice(1).map((b, i) => { const a = at[2][i], ex = b[0] - a[0], ez = b[1] - a[1], f = Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ez) / (ex * ex + ez * ez))); return Math.hypot(a[0] + ex * f - p[0], a[1] + ez * f - p[1]); })) > 3.5, `room between tracks 5 and 4 at ${p.map(Math.round)}`);
     TRACKS5.forEach((T, k) => assert.equal(trackOf5(T), k)); assert.deepEqual(spread(100, 0), [100, 0], 'nothing else is moved'); assert.deepEqual(E.T5.map((T) => T.way), [-1, -1, 1, 1], '6 and 5 north, 4 and 3 south');
   }
+  { // (low doors along all four edges, one for each of a ten-car train's forty; and the opening between the two floors, with a rail right round it)
+    const D = E.more.B4.doorSides, V = E.more.B4.voids[0], held = E.guards.filter((g) => g.holds); assert.deepEqual(D.map((q) => q.S.length), [40, 40, 40, 40], 'a doorway for every door');
+    for (const q of D) { q.S.slice(1).forEach((s, i) => assert.ok(s - q.S[i] > 4.9 && s - q.S[i] < 8.2, 'the doorways are a door apart, or a little more round the outside of the bend')); assert.ok(q.guards.every((g) => held.includes(g)), 'each of them is shut till a train is there'); }
+    const c = V.ring.reduce((a, p) => [a[0] + p[0] / V.ring.length, a[1] + p[1] / V.ring.length], [0, 0]); assert.ok(Math.abs(E.more.B4.floor(...c, V.top + 0.2) - V.foot) < 0.01, 'under the opening is the platform'); assert.ok(E.floors.some((f) => f.plat && Math.abs(f.y[0] - V.foot) < 0.01));
+    assert.equal(held.filter((g) => Math.abs(g[2] - V.top) < 0.01).length, V.ring.length, 'its rail goes all the way round');
+  }
   for (const no of ['B1', 'B2', 'B3', 'B4', 'B6', 'C1', 'C2', 'C3']) {
     const X = E.U.exits.find((q) => q.no === no); assert.ok(X, `there is a way in at ${no}`);
     const { near } = flood(E, { x: X.m[0] + X.u[0] * 0.5, z: X.m[1] + X.u[1] * 0.5, y: X.y0 }); assert.ok(near(222, 97.5, HIGH.H) || near(187.5, -3, FLOOR.B2), `${no} leads to the station`);

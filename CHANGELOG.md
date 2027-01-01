@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.80.0] - 2027-01-01
+
+### Added
+
+- An oval opening between the two deepest floors of Shibuya's Toyoko and Fukutoshin station, with a glass rail round it: from where you change lines you look down on the platform, and from the platform up.
+- Low platform doors along all four tracks there. They slide open with the train's own, and hold you while they are shut.
+- Boards over those platforms for the next trains from either side.
+
+### Changed
+
+- The Toyoko and Fukutoshin station looks like the real one: dark concrete overhead, pale round columns, and walls of grey metal with glowing panels in the colours of the lines.
+- Its platforms are 9 m longer, so every door of a ten-car train opens onto them.
+
+### Fixed
+
+- Trains on the two middle tracks of that station stop in the right place. They sometimes stopped for the platform across from theirs, about 5 m off.
+
 ## [0.79.0] - 2027-01-01
 
 ### Changed
@@ -2154,7 +2171,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.79.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.80.0...HEAD
+[0.80.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.79.0...v0.80.0
 [0.79.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.1...v0.79.0
 [0.78.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.0...v0.78.1
 [0.78.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.77.0...v0.78.0

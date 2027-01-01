@@ -163,6 +163,8 @@ export class Trains {
         const h = this.nearestOn(L.t, L.T, P.x, P.z, 2);
         // (a tram stop is its own track's only: the other way's, 100 m on under the same name, was stopped at instead)
         if (st.rail && this.nearestOn(L.t, L.T, this.toScene(t, st.rail[0], st.rail[1], P).x, P.z, 2).d > 1) continue;
+        // (nor at the platform across the next track, where they lie closer than that: Shibuya's 5 and 4, a train stood at the other's stop)
+        if (st.rails && !st.rails.some((p) => this.nearestOn(L.t, L.T, this.toScene(t, p[0], p[1], P).x, P.z, 2).d < 1)) continue;
         if (h.d > 14 || Math.abs(st.y - 1.1 - (L.T.y[h.i] ?? st.y)) > 3) continue;
         // (only where a platform is beside this track: not a station whose platform is on the line next door)
         const Q = this.at(L.t, L.T, h.s, this._q || (this._q = new THREE.Vector3())), y = Q.y + 1.1;

@@ -33,6 +33,7 @@ import { insidePoly } from './streetParkour.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
 import { nightSign } from './signLight.js';
 import { Under } from './under/concourse.js';
+import { ledFace } from './under/deepLook.js';
 import { RoadsBelow } from './under/roads.js';
 import { apart, evenGround, evenOut } from './evenTrack.js';
 import { onSeg } from './onSeg.js';
@@ -1650,11 +1651,12 @@ export class Railways {
     for (const t of this.layer.tiles.values()) {
       if (!t.mesh || !t.rail?.guards.length || t.mesh.userData.adrift || !t.box || x < t.box[0] - r || x > t.box[1] + r || z < t.box[2] - r || z > t.box[3] + r) continue;
       const [lx, lz] = this.local(t, x, z);
-      for (const [ax, az, ay, bx, bz, by, top] of t.rail.guards) {
+      for (const G of t.rail.guards) {
+        if (G.open) continue; const [ax, az, ay, bx, bz, by, top] = G; // (a platform's doors, standing open)
         if (Math.min(ax, bx) > lx + r || Math.max(ax, bx) < lx - r || Math.min(az, bz) > lz + r || Math.max(az, bz) < lz - r) continue; // (all of it, not where it begins: you walked through the far end of a long fence)
         const l = Math.hypot(bx - ax, bz - az) || 1, nx = (-(bz - az) / l) * 0.03, nz = ((bx - ax) / l) * 0.03, poly = new Float32Array(8), v = this.tmp;
         [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]].forEach(([u, w], i) => { this.trains.toScene(t, u, w, v); poly[i * 2] = v.x; poly[i * 2 + 1] = v.z; });
-        out.push({ kind: 'rail', roof: () => null, poly, min: new THREE.Vector3(Math.min(poly[0], poly[2], poly[4], poly[6]), Math.min(ay, by), Math.min(poly[1], poly[3], poly[5], poly[7])), max: new THREE.Vector3(Math.max(poly[0], poly[2], poly[4], poly[6]), top ?? Math.max(ay, by) + 1.05, Math.max(poly[1], poly[3], poly[5], poly[7])), t });
+        out.push({ kind: 'rail', rail: G.holds, roof: () => null, poly, min: new THREE.Vector3(Math.min(poly[0], poly[2], poly[4], poly[6]), Math.min(ay, by), Math.min(poly[1], poly[3], poly[5], poly[7])), max: new THREE.Vector3(Math.max(poly[0], poly[2], poly[4], poly[6]), top ?? Math.max(ay, by) + 1.05, Math.max(poly[1], poly[3], poly[5], poly[7])), t });
       }
     }
     return out;
@@ -1752,15 +1754,24 @@ export class Railways {
   shibuyaIslands(t, lay, B4, { TT, normals, floors, guards, halls, stations, boards, boardMat, plat }) {
     const H = lay.islands(TT, normals); if (!H) return null;
     const { P, N, y, side, lanes, tracks } = H, own = tracks.flat(), lines = [LINES5.west, LINES5.east], name = '渋谷', en = 'Shibuya', mid = P.length >> 1;
-    const h = B4.hall({ P, N, y, side, lanes, band: LINES5.east.colour, name, en, floors, guards, line: (i) => lines[i], rises: H.rises }), pad = h.hwH + Math.abs(h.mo) + 2;
+    const h = B4.hall({ P, N, y, side, lanes, band: LINES5.east.colour, name, en, floors, guards, line: (i) => lines[i], rises: H.rises, doors: H.doors, rails: H.rails, voids: H.voids }), pad = h.hwH + Math.abs(h.mo) + 2;
     // (the map has the stop of either line somewhere else: no second hall there)
     const [mx, mz] = lay.to(243, 150); for (const q of own) (q.hallsAt ||= []).push([P[mid].x, P[mid].z], [mx, mz]);
     halls.push({ own, over: h.over, sub: P, sn: N, sy: y, mo: h.mo, hwH: h.hwH, top: h.top, len: P[P.length - 1].s - P[0].s, cuts: [], open: [], doorway: h.doorway, storey: B4, bb: [Math.min(...P.map((p) => p.x)) - pad, Math.max(...P.map((p) => p.x)) + pad, Math.min(...P.map((p) => p.z)) - pad, Math.max(...P.map((p) => p.z)) + pad] });
+    // (the trains stop with their middles at the middle of the platform's doors: shibuyaEast.js)
+    const stop = (e) => [0, 1].map((c) => [0, 1].reduce((s, k) => s + H.doors[e * 2 + k][19][c] + H.doors[e * 2 + k][20][c], 0) / 4);
     lines.forEach((L, e) => {
       const o = (i) => (side * (lanes[e * 2][i] + lanes[e * 2 + 1][i])) / 2, at = (i) => [P[i].x + N[i][0] * o(i), P[i].z + N[i][1] * o(i)], mine = [];
-      for (const f of [0.1, 0.36, 0.64, 0.9]) { const i = Math.round((P.length - 1) * f), [x, z] = at(i), m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), boardMat(name, en, L.colour)); m.position.set(x, y[i] + plat + 2.75, z); m.rotation.y = Math.atan2(N[i][0], N[i][1]) + Math.PI / 2; m.renderOrder = 7; boards.push(m); mine.push(m); }
-      const [x, z] = at(mid); let T = null, s = 0, c = Infinity; for (const O of tracks[e * 2]) for (const p of O.P) { const d = Math.hypot(p.x - x, p.z - z); if (d < c) { c = d; T = O; s = p.s; } }
-      stations.push({ x, z, lx: x, lz: z, y: y[mid] + plat, name, en, underground: true, T, s, info: { name: L.name, en: L.en, colour: L.colour, ref: L.ref, kind: 'subway' }, boards: mine });
+      // (about f of the way along, half way between two of the columns, which stand every 6 m from the fifth: concourse.js)
+      const spot = (f) => { const s = P[0].s + 8 + Math.round(((P[P.length - 1].s - P[0].s) * f - 8) / 6) * 6; let i = 0; while (i < P.length - 2 && P[i + 1].s < s) i++; const k = (s - P[i].s) / (P[i + 1].s - P[i].s), a = at(i), b = at(i + 1), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { i, x: a[0] + (b[0] - a[0]) * k, z: a[1] + (b[1] - a[1]) * k, t: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] }; };
+      for (const f of [0.1, 0.36, 0.64, 0.9]) { const { i, x, z } = spot(f), m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), boardMat(name, en, L.colour)); m.position.set(x, y[i] + plat + 2.75, z); m.rotation.y = Math.atan2(N[i][0], N[i][1]) + Math.PI / 2; m.renderOrder = 7; boards.push(m); mine.push(m); }
+      // (which train goes from which side, on a board over either end)
+      const no = [['6', '5'], ['4', '3']][e], F = L.ref === 'F', rows = [[['各停', '和光市', '13:04'], ['急行', '川越市', '13:09']], [['各停', '池袋', '13:12'], ['急行', '小手指', '13:17']], [['特急', '元町・中華街', '13:05'], ['各停', '元町・中華街', '13:08']], [['急行', '元町・中華街', '13:13'], ['各停', '武蔵小杉', '13:16']]], half = (k) => ({ no: no[k], line: { colour: L.colour }, head: F ? '副都心線 池袋 方面' : '東横線 横浜 方面', rows: rows[e * 2 + k] });
+      for (const f of [0.22, 0.61, 0.78]) { const { i, x, z, t } = spot(f), across = Math.sign((N[i][0] * -t[1] + N[i][1] * t[0]) * side) || 1, Y = y[i] + plat + 3.1; // (across: 1 where the second of the two tracks lies on the right of whoever walks along it)
+        for (const d of [1, -1]) { const w = across * d > 0 ? [half(0), half(1)] : [half(1), half(0)], m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.74), new THREE.MeshBasicMaterial()); m.visible = false; m.userData.face = () => ledFace(w, true); m.userData.far = 60; m.position.set(x - t[0] * d * 0.07, Y, z - t[1] * d * 0.07); m.rotation.y = Math.atan2(-t[0] * d, -t[1] * d); m.renderOrder = -7; m.name = 'way-sign'; B4.signs.push(m); }
+        B4.board(x, Y, z, [-t[1], t[0]], 3.4, 0.74, y[i] + h.top); }
+      const [x, z] = stop(e), beside = (T) => { let b = null; for (let i = 1; i < T.length; i++) { const a = T[i - 1], q = T[i], ex = q.x - a.x, ez = q.z - a.z, f = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1))), p = [a.x + ex * f, a.z + ez * f], d = Math.hypot(p[0] - x, p[1] - z); if (!b || d < b.d) b = { d, p }; } return b.p; }; let T = null, s = 0, c = Infinity; for (const O of tracks[e * 2]) for (const p of O.P) { const d = Math.hypot(p.x - x, p.z - z); if (d < c) { c = d; T = O; s = p.s; } }
+      stations.push({ x, z, lx: x, lz: z, y: y[mid] + plat, name, en, underground: true, T, s, info: { name: L.name, en: L.en, colour: L.colour, ref: L.ref, kind: 'subway' }, rails: [0, 1].map((k) => beside(H.rails[e * 2 + k])), boards: mine });
     });
     return lines;
   }
@@ -1899,6 +1910,7 @@ export class Railways {
     { const W = this.view.walk?.active ? this.view.walk.ctrl.pos : camPos; for (const t of this.layer.tiles.values()) if (t.mesh && t.rail?.under) { const [x, z] = this.local(t, W.x, W.z); t.rail.under.look(x, W.y - t.mesh.position.y, z); } surfaceFrame(this.view.app?.renderer?.toneMappingExposure); }
     this.ways(camPos);
     this.trains.update(dt, info, camPos);
+    for (const t of this.layer.tiles.values()) if (t.mesh && t.rail?.under?.win) t.rail.under.doors(this.trains.list, (p) => [...this.local(t, p.x, p.z), p.y - t.mesh.position.y]);
     this.crossings.update(Math.min(dt, 0.1), camPos, this.trains);
   }
 
