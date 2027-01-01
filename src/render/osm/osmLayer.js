@@ -25,7 +25,7 @@ import { Plateau } from './plateau.js';
 import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
-import { letGo, noted } from '../uploads.js';
+import { giveBack, letGo, noted } from '../uploads.js';
 import { railReach, roofsOf } from './tileKeep.js';
 import { wetAt } from './waterMask.js';
 import { gpuOnly, gpuOnlyAll, halved, lean, packedNormals, reach } from '../lean.js';
@@ -654,7 +654,7 @@ export class OsmLayer {
       }
       if ((t.railLater || t.plain) && t.mesh && t.state === 'built' && this.railNear(t)) { t.railLater = t.plain = false; t.hz = -1; } // (you come near: once more, with its railway and all that is only seen from close by)
       if (t.mesh && t.origin !== this.view.origin) this.place(t);
-      if (t.mesh && !t.slim && !t.cutWait && !t.mend && t.state === 'built' && t.hz >= 14 && !this.view.loading && !slimmed) { slimmed = true; this.slim(t); } // (one a frame) (not behind the loading picture: one built again as its neighbours come in was fetched all over)
+      if (t.mesh && !t.slim && !t.cutWait && !t.mend && t.state === 'built' && t.hz >= 14 && !slimmed && (!this.view.loading || this.settled(t, near))) { slimmed = true; this.slim(t); } // (one a frame)
     }
     this.updateUrban(cx, cy);
     // drop meshes that left the ring; forget their data a while later
@@ -759,6 +759,17 @@ export class OsmLayer {
     this.updateSigns(dt, camPos, info.agl);
   }
 
+  // BEHIND THE LOADING PICTURE a tile may be built again as its neighbours come in, and one that had let go of its data was
+  // fetched all over. So they all kept it until you landed, 130 MB each, a third of the most a city ever took. Once those
+  // round it stand, and their railways with them, nothing asks for it again
+  settled(t, near) {
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const k = `${(((t.x + dx) % N) + N) % N}/${t.y + dy}`, n = near.has(k) && this.tiles.get(k);
+      if (!n || n.state === 'empty' || n.state === 'error') continue;
+      if (!n.mesh || n.hz < 14 || n.cutWait || n.mend || this.building?.t === n || this.survey(n)) return false;
+    }
+    return !this.plateau.overlaps({ s: latOfRow(t.y + 1), n: latOfRow(t.y), w: lonOfCol(t.x), e: lonOfCol(t.x + 1) }, true); // (a surveyed square on its way changes the ground)
+  }
   // Memory. A tile built on the finest terrain is never re-draped, so the per-vertex data only the
   // GPU reads (normals, colours, UVs, facade and road attributes: most of a city's ~1 GB) is let go once it is on the
   // GPU. Positions, indices and everything the game queries (outlines, lines, roof heights) stay.
@@ -775,7 +786,8 @@ export class OsmLayer {
     if (W?.array) { b.roof = roofsOf(W.array, b); letGo(W); if (t.surf) t.surf.mesh = null; }
     this.view.app?.sending?.unseen(t.mesh);
     // (and what only a rebuild would want: a tile let go like this is fetched afresh for that)
-    if (b) for (const k of ['pos', 'nrm', 'uv', 'col', 'fac', 'samples', 'sampleOff']) b[k] = null;
+    const spent = [];
+    if (b) for (const k of ['pos', 'nrm', 'uv', 'col', 'fac', 'samples', 'sampleOff']) { spent.push(b[k]); b[k] = null; }
     if (rd?.rise || rd?.drop) { const n = t.roadY ? t.roadY.length / 3 : 0, F = (rd.feet = new Uint8Array(n)); for (let v = 0; v < n; v++) F[v] = rd.rise?.[v] > 0.02 || (rd.drop && rd.drop[v] < 0.4) ? 0 : 1; } // (which points stay on the ground: a neighbour built later still brings the road's edge to its own, meetEdge)
     // (what the feet still ask of them, in as few bytes as it takes; of the buildings only the roofs)
     if (b) {
@@ -785,7 +797,13 @@ export class OsmLayer {
     }
     if (t.open) rd.idx = rd.kind = null; // (the streets with their stairs cut in stand for them: surfSteps)
     else if (rd?.kind) rd.kind = Uint8Array.from(rd.kind);
-    if (rd) for (const k of ['pos', 'geo', 'uv', 'rd', 'jn', 'mg', 'rise', 'riseC', 'drop', 'deck', 'crossings', 'items0']) rd[k] = null;
+    if (rd) for (const k of ['pos', 'geo', 'uv', 'rd', 'jn', 'mg', 'rise', 'riseC', 'drop', 'deck', 'crossings', 'items0']) { spent.push(rd[k]); rd[k] = null; }
+    // (what the meshes still hold goes by itself once it is on the card)
+    // (and some of what is kept is the same numbers under another name: the plants are, where none was taken out)
+    const held = new Set(), keep = (o, d) => { if (ArrayBuffer.isView(o)) held.add(o.buffer); else if (o && typeof o === 'object' && !o.isObject3D && d < 3) for (const v of Object.values(o)) keep(v, d + 1); };
+    for (const o of [b, rd, t.roadY, t.open, t.surf, t.bank, t.fill, t.base, t.rise]) keep(o, 0);
+    t.mesh.traverse((o) => { if (o.geometry) for (const a of [o.geometry.index, ...Object.values(o.geometry.attributes)]) if (a?.array) held.add(a.array.buffer); });
+    for (const a of spent) if (ArrayBuffer.isView(a) && !held.has(a.buffer)) giveBack(a);
   }
 
   // a tile's mesh, and all that was made from it, gone. (All of it: a train's last stop, a car's road or a station's list
