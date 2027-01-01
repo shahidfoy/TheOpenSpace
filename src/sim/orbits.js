@@ -325,12 +325,17 @@ export function mapPosAU(p, out) {
 
 // Transit position: ships launched from a world keep its orbital velocity, so the course is
 // flown relative to the moving pair (Earth→Moon doesn't drift with Earth's 30 km/s).
-// Returns the heliocentric AU position at time t, k of the way from origin to target.
+// Returns the heliocentric AU position at time t, k of the way from origin to target: from one
+// parking orbit (PARK radii out) to the other, not from centre to centre. So you pull away from the
+// world you leave at once, instead of spending the first minutes of the trip "inside" it.
+export const PARK = 1.15;
 export function transitAU(from, to, depart, arrive, t) {
   const tt = Math.min(arrive, Math.max(depart, t));
   const p = helioAU(BODY[from], tt), q = helioAU(BODY[to], tt);
   const k = Math.min(1, Math.max(0, (t - depart) / Math.max(1, arrive - depart)));
-  return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k];
+  const D = Math.max(1e-12, distAU(p, q)), park = (id) => Math.min(0.45, ((BODY[id].radiusKm || 0) * PARK) / AU_KM / D);
+  const a = park(from), f = a + (1 - a - park(to)) * k;
+  return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f];
 }
 
 // Galactic reference directions in map-scene coordinates (x, ecliptic north, -y).

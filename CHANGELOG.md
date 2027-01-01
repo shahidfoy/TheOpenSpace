@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.84.0] - 2027-01-01
+
+### Added
+
+- A convoy can leave without you: SEND keeps you where you are, FLY ALONG takes you with it. LEAVE FLEET brings you back to your base on the way, and JOIN FLEET puts you aboard again.
+- JOIN on any ship under way, also one sent out by itself: you fly beside it from wherever it is by now, and get out where it lands.
+- The map lists everywhere your ships are, under way or docked at an outpost, and JUMP takes you straight there. A ship on the map can be picked too.
+- The way back to Eden is on screen while you travel. Your ships fly on without you.
+
+### Fixed
+
+- Ships on their way to another world now look like it: dust streams past the convoy, its engines burn, and the world you left falls behind from the first second. On the map, lights run along the course of every ship under way.
+- The convoy flies towards the world it is going to. Its nose pointed at where that world would be on arrival, far to the side of the Moon and almost backwards for Mars.
+
 ## [0.83.0] - 2027-01-01
 
 ### Added
@@ -2210,7 +2224,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.83.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.84.0...HEAD
+[0.84.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.80.0...v0.81.0

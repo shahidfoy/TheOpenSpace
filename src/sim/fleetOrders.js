@@ -7,6 +7,15 @@ export const the = (id) => (id === 'moon' || id === 'sun' ? `the ${BODY[id].name
 // a trip's part done, and the line on it
 export const tripOf = (s, sh) => s.trips.find((t) => t.shipId === sh.id) || null;
 export const partOf = (t, now) => Math.min(1, Math.max(0, (now - t.depart) / Math.max(1, t.arrive - t.depart)));
+// WHERE YOUR SHIPS ARE, for the map: { id, kind, name, from, to, depart, arrive, here } for each one under way ('fleet', or a
+// trip's id), then { id: world, kind: 'dock', name, n } for each outpost with ships docked, and Eden when you are away from it
+export function whereabouts(s) {
+  const L = [], ride = S.rideOf(s), away = !!ride || s.presence !== 'earth';
+  if (s.voyage) L.push({ id: 'fleet', kind: 'fleet', name: 'Your convoy', from: s.voyage.from, to: s.voyage.to, depart: s.voyage.depart, arrive: s.voyage.arrive, here: !!ride && !ride.trip });
+  for (const T of s.trips) L.push({ id: T.id, kind: 'trip', name: `${T.type === 'found' ? 'Seed Ship' : 'Hauler'} #${T.shipId}`, from: T.from, to: T.to, depart: T.depart, arrive: T.arrive, here: ride?.trip === T.id });
+  for (const id in s.bases) { const n = S.dockedAt(s, id).length, here = !ride && s.presence === id; if (!here && (n || (id === 'earth' && away))) L.push({ id, kind: 'dock', name: BODY[id].base, n }); }
+  return L;
+}
 // the worlds a ship may be sent to; for you: every one, as far as the ships you take allow
 export function targets(s, ship, escorts = []) {
   if (!ship) return BODIES.filter((b) => b.id !== s.presence && S.canVoyage(s, b.id, escorts).ok).map((b) => b.id);

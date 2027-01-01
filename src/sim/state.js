@@ -60,6 +60,20 @@ export function travelMs(s, from, to, t, kms = drive(s).kms) {
   return Math.max(20000, ms);
 }
 export const shipKms = (s, type) => fleetKms(s, [type]);
+// THE FLIGHT YOU ARE ALONG ON, or null: your convoy, or any ship sent out by itself (s.riding: its trip's id). What you
+// salvage beside a lone ship is kept with its trip (haul) and unloaded where it lands, whether or not you stay with it.
+export function rideOf(s) {
+  if (!s.aboard) return null;
+  if (!s.riding) return s.voyage;
+  const T = s.trips.find((x) => x.id === s.riding), type = T && s.ships.find((x) => x.id === T.shipId)?.type;
+  return T ? { from: T.from, to: T.to, depart: T.depart, arrive: T.arrive, escorts: [T.shipId], kms: shipKms(s, type), cargo: (T.haul ||= {}), trip: T.id, name: SHIPS[type]?.name || 'Ship' } : null;
+}
+// go along with one: a trip's id, or nothing for your convoy. false if it is not under way (any more)
+export function board(s, trip = null) {
+  if (trip ? !s.trips.some((x) => x.id === trip) : !s.voyage) return false;
+  s.aboard = true; s.riding = trip || null; return true;
+}
+export const stepOff = (s) => { s.aboard = false; s.riding = null; };
 export const fleetCap = (s, escorts = []) => SKIFF_CAP + escorts.reduce((a, id) => a + (SHIPS[s.ships.find((x) => x.id === id)?.type]?.cargo || 0), 0);
 
 export function buildCost(key, lvl) {
@@ -178,6 +192,12 @@ function resolveTrip(s, tr) {
     if (ship) { ship.status = 'docked'; ship.at = 'earth'; }
     emit('toast', { text: `Hauler docked at Eden with ${Math.round(n)} t.`, kind: 'good' });
   }
+  const base = s.bases[tr.to];
+  if (base) for (const r in tr.haul) { base.store[r] += tr.haul[r]; s.stats.mined += tr.haul[r]; }
+  if (s.aboard && s.riding === tr.id) { // (you were along: you get out where it landed)
+    stepOff(s); (s.been ||= {})[tr.to] = 1; if (base) s.presence = tr.to;
+    emit('voyageArrived', { to: tr.to, aboard: true });
+  }
   emit('changed');
   emit('stationChanged', tr.to);
 }
@@ -201,10 +221,10 @@ function resolveVoyage(s) {
   if (base) for (const r in v.cargo) { base.store[r] += v.cargo[r]; n += v.cargo[r]; }
   s.stats.voyages = (s.stats.voyages || 0) + 1;
   s.stats.mined += n;
-  const wasAboard = s.aboard;
+  const wasAboard = s.aboard && !s.riding;
   if (wasAboard) (s.been ||= {})[v.to] = 1; // (a world you have been to yourself: the Star Loom counts them)
   if (base && wasAboard) s.presence = v.to;
-  s.aboard = false;
+  if (wasAboard) stepOff(s);
   emit('toast', { text: founded ? `Fleet arrived · ${body.base} established at ${body.name}!` : `Fleet arrived at ${body.name}${n ? ` · unloaded ${Math.round(n)} t` : ''}`, kind: 'good' });
   emit('voyageArrived', { to: v.to, aboard: wasAboard });
   emit('changed');
@@ -298,7 +318,7 @@ export function launch(s, shipId, target) {
   checkGoals(s);
 }
 
-// ---------- fleet autopilot: you ride along in third person ----------
+// ---------- fleet autopilot: you ride along in third person, or stay where you are and let it go ----------
 export const dockedAt = (s, baseId) => s.ships.filter((x) => x.status === 'docked' && (x.at || 'earth') === baseId);
 export function canVoyage(s, to, escorts = []) {
   if (s.voyage) return { ok: false, why: 'Fleet already in transit' };
@@ -307,16 +327,16 @@ export function canVoyage(s, to, escorts = []) {
   if (!s.bases[to] && !types.includes('seed')) return { ok: false, why: 'Needs an outpost there or a Seed Ship in the fleet' };
   return { ok: true };
 }
-export function startVoyage(s, to, escorts = []) {
+export function startVoyage(s, to, escorts = [], ride = true) {
   const c = canVoyage(s, to, escorts);
   if (!c.ok) return emit('toast', { text: c.why, kind: 'bad' });
   const t = simNow(s), types = escorts.map((id) => s.ships.find((x) => x.id === id).type);
   const kms = fleetKms(s, types);
   s.voyage = { from: s.presence, to, depart: t, arrive: t + travelMs(s, s.presence, to, t, kms), escorts: [...escorts], kms, cargo: {} };
   for (const id of escorts) s.ships.find((x) => x.id === id).status = 'fleet';
-  s.aboard = true;
-  emit('toast', { text: `Autopilot engaged · ${BODY[to].name}${escorts.length ? ` · convoy of ${escorts.length + 1}` : ' · flying solo (no ships were docked to join you)'}`, kind: 'good' });
-  emit('voyageStart');
+  if (ride) board(s);
+  emit('toast', { text: !ride ? `Convoy under way to ${BODY[to].name} · you stay at ${BODY[s.presence].base}` : `Autopilot engaged · ${BODY[to].name}${escorts.length ? ` · convoy of ${escorts.length + 1}` : ' · flying solo (no ships were docked to join you)'}`, kind: 'good' });
+  emit('voyageStart', { ride });
   emit('stationChanged', s.presence);
   emit('changed');
 }

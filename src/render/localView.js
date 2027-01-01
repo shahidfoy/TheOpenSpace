@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { BODY, sunDistAU, helioAU, transitAU } from '../sim/orbits.js';
+import { BODY, sunDistAU, helioAU, transitAU, PARK } from '../sim/orbits.js';
 import { AU_KM, FIELDS, ZONES, DEEP, TRANSIT_FIELDS } from '../data/bodies.js';
 import { RES } from '../data/economy.js';
-import { SKIFF_CAP, fleetCap, deposit, emit, simNow } from '../sim/state.js';
+import { SKIFF_CAP, fleetCap, deposit, emit, rideOf, simNow } from '../sim/state.js';
 import { atmosphereMaterial, glowSprite } from './shaders.js';
 import { planetMaterial, planetTexture, ringMesh, bodyQuat, bodyFrame } from './planets.js';
 import { cloudShell, scatteringShell, EARTH_Q } from './earthSky.js';
 import { makeSky } from './sky.js';
 import { makeCraft, poseFrame, makeStation, makeDrone, makeHauler, makeSeedShip, makeJunk, rockGeometry, FIELD_MATS, setThrust, portraitPullback, updateShipFX } from './models.js';
 import { haptic } from '../telegram.js';
+import { reduced } from '../ui/motion.js';
 
 const SUN_DIR = new THREE.Vector3(0.85, 0.5, 0.15).normalize();
 const ROCK_GEOS = [1, 2, 3, 4, 5, 6].map((s) => rockGeometry(s, 4));
@@ -46,6 +47,30 @@ function disposeTree(o) {
     if (c.isMesh && c.geometry && !ROCK_GEOS.includes(c.geometry) && !c.geometry.userData.shared) c.geometry.dispose();
     if (c.isCSS2DObject) c.element.remove();
   });
+}
+
+// THE DUST A CONVOY FLIES THROUGH: short faint streaks running back past it. Empty space has nothing to show a ship's
+// speed by, so without them a fleet under way looked parked. They fill a box round your craft and wrap about in it.
+class Dust {
+  constructor(n = 240) {
+    this.n = n; this.at = new Float32Array(n * 3); this.box = [240, 150, 340];
+    for (let i = 0; i < n * 3; i++) this.at[i] = (Math.random() - 0.5) * this.box[i % 3];
+    const g = new THREE.BufferGeometry(), c = new Float32Array(n * 6);
+    for (let i = 0; i < n; i++) { const k = 0.25 + Math.random() * 0.6; c.set([0.62 * k, 0.82 * k, k, 0, 0, 0], i * 6); } // (bright in front, gone at the tail)
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    this.lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.lines.frustumCulled = false;
+  }
+  // round: your craft. speed: m/s, along -Z (the convoy heads for +Z)
+  update(dt, round, speed) {
+    const a = this.at, p = this.lines.geometry.attributes.position, o = p.array, c = [round.x, round.y, round.z], len = speed * 0.07;
+    for (let i = 0; i < this.n; i++) {
+      a[i * 3 + 2] -= speed * dt;
+      for (let k = 0; k < 3; k++) { const B = this.box[k], d = a[i * 3 + k] - c[k]; if (d > B / 2 || d < -B / 2) a[i * 3 + k] = c[k] + ((((d + B / 2) % B) + B) % B) - B / 2; }
+      o[i * 6] = o[i * 6 + 3] = a[i * 3]; o[i * 6 + 1] = o[i * 6 + 4] = a[i * 3 + 1]; o[i * 6 + 2] = a[i * 3 + 2]; o[i * 6 + 5] = a[i * 3 + 2] + len;
+    }
+    p.needsUpdate = true;
+  }
 }
 
 export class LocalView {
@@ -392,14 +417,14 @@ export class LocalView {
 
   // ---------------- fleet voyage: deep space around your convoy ----------------
   setVoyage() {
-    const v = this.app.state.voyage;
+    const v = rideOf(this.app.state);
     if (!v) return;
     this.clear();
     this.mode = 'voyage';
     this.baseId = null;
     this.sun.intensity = 2.6;
 
-    // celestial anchors updated from real geometry every second
+    // celestial anchors updated from real geometry (updateVoyage)
     this.celest = { sun: glowSprite(0xffd9a0, 200, 2.5), dest: null, origin: null };
     this.content.add(this.celest.sun);
     const mk = (id) => {
@@ -413,6 +438,7 @@ export class LocalView {
     };
     this.celest.dest = mk(v.to);
     this.celest.origin = mk(v.from);
+    if (!reduced()) this.content.add((this.dust ||= new Dust()).lines);
 
     // the convoy in formation, all heading +Z. You start just behind it (z 6) with the chase camera
     // ~17 m further back, so the formation sits ahead and to the sides where you can see it
@@ -460,14 +486,15 @@ export class LocalView {
   }
 
   updateVoyage(dt) {
-    const s = this.app.state, v = s.voyage;
+    const s = this.app.state, v = rideOf(s);
     if (!v) return;
     const t = simNow(s);
     const P = transitAU(v.from, v.to, v.depart, v.arrive, t);
 
-    if ((this.skyAcc += dt) > 1) {
+    // once a second is plenty on a flight of hours; a short hop would go by in jumps
+    if ((this.skyAcc += dt) > Math.min(1, (v.arrive - v.depart) / 4e6)) {
       this.skyAcc = 0;
-      const D = transitAU(v.from, v.to, v.depart, v.arrive, v.arrive);
+      const D = helioAU(BODY[v.to], Math.min(t, v.arrive)); // (where it is now: the course is flown relative to the two worlds)
       // basis: +Z toward the destination, +Y toward ecliptic north
       const f = new THREE.Vector3(D[0] - P[0], D[1] - P[1], D[2] - P[2]);
       if (f.lengthSq() < 1e-18) f.set(1, 0, 0);
@@ -491,11 +518,9 @@ export class LocalView {
       for (const c of [this.celest.dest, this.celest.origin]) {
         const q = helioAU(BODY[c.id], t), b = BODY[c.id];
         const d = toScene(q[0] - P[0], q[1] - P[1], q[2] - P[2], v3());
-        // The voyage path runs centre to centre, so at departure and arrival you'd be "inside" the
-        // world and its surface would sweep through your ship: hold it at parking-orbit distance
-        // (1.15 radii) instead. Its drawn surface then stays >= ~900 m out on the 7 km sky shell,
+        // The voyage runs from parking orbit to parking orbit (transitAU), never nearer than that: its drawn surface then stays >= ~900 m out on the 7 km sky shell,
         // beyond the 460 m autopilot tether, so nothing you fly can reach it.
-        const km = Math.max(1, d.length() * AU_KM, (b.radiusKm || 0) * 1.15);
+        const km = Math.max(1, d.length() * AU_KM, (b.radiusKm || 0) * PARK);
         d.normalize();
         // true angular size, drawn on a 7000 m sky shell
         const R = 7000 * Math.tan(Math.atan((b.radiusKm || 1) / km));
@@ -522,14 +547,16 @@ export class LocalView {
         if (!first) emit('toast', { text: `Entering ${z.name}${z.note ? ` · ${z.note}` : ''}`, kind: '' });
       }
     }
-    // Out here nothing drifts past: there is no "speed" to see against empty space, and the stars
-    // don't move. Progress shows as the destination slowly growing and the Sun changing size.
+    // The stars don't move and the worlds change size over minutes, so the speed shows in the dust,
+    // the engines, and the ships working a little to hold their places.
+    if (this.dust) this.dust.update(dt, this.craft.position, 45 + 25 * Math.log10(Math.max(1, v.kms)));
 
     for (const e of this.escorts) {
       e.mesh.position.copy(e.base);
       e.mesh.position.y += Math.sin(this.time * 0.4 + e.phase) * 0.6;
+      e.mesh.position.z += Math.sin(this.time * 0.23 + e.phase * 1.7) * 2.2;
       e.mesh.rotation.z = Math.sin(this.time * 0.3 + e.phase) * 0.03;
-      setThrust(e.mesh, 0.55, this.time + e.phase);
+      setThrust(e.mesh, 0.85 + 0.1 * Math.sin(this.time * 0.9 + e.phase), this.time + e.phase);
     }
   }
 
@@ -658,11 +685,11 @@ export class LocalView {
 
   // In transit the hold is the fleet's (skiff + escort haulers) and persists in the save.
   hold() {
-    return this.mode === 'voyage' && this.app.state.voyage ? this.app.state.voyage.cargo : this.cargo;
+    return (this.mode === 'voyage' && rideOf(this.app.state)?.cargo) || this.cargo;
   }
   capacity() {
-    const v = this.app.state.voyage;
-    return this.mode === 'voyage' && v ? fleetCap(this.app.state, v.escorts) : SKIFF_CAP;
+    const v = rideOf(this.app.state);
+    return this.mode === 'voyage' && v && !v.trip ? fleetCap(this.app.state, v.escorts) : SKIFF_CAP;
   }
   updateInfoCaps() {
     this.info.cap = this.capacity();
@@ -812,7 +839,7 @@ export class LocalView {
       }, dt, this.time);
     } else {
       // main engines follow the throttle (boost lights the afterburner), RCS puffs follow the turn
-      setThrust(s, 0.08 + thr * 0.7 + (I.boost ? 0.35 : 0), this.time);
+      setThrust(s, (this.mode === 'voyage' ? 0.5 : 0.08) + thr * (this.mode === 'voyage' ? 0.4 : 0.7) + (I.boost ? 0.35 : 0), this.time);
       updateShipFX(s, this.time, this.rcs);
     }
     if (this.parked) updateShipFX(this.parked, this.time);
@@ -930,7 +957,7 @@ export class LocalView {
       const mid = new THREE.Vector3();
       for (const e of this.escorts) mid.add(e.mesh.position);
       if (this.escorts.length) mid.divideScalar(this.escorts.length);
-      const conv = this.project(mid, { label: `CONVOY · ${this.escorts.length + 1} SHIPS`, dist: this.craft.position.distanceTo(mid), kind: 'home' });
+      const conv = this.project(mid, { label: this.app.state.riding ? 'YOUR SHIP UNDER WAY' : `CONVOY · ${this.escorts.length + 1} SHIPS`, dist: this.craft.position.distanceTo(mid), kind: 'home' });
       // flying solo there's no formation to point at (the tether still keeps you on course)
       if (this.escorts.length && conv.dist > 60) markers.push(conv);
     }

@@ -139,8 +139,8 @@ async function boot() {
     sc.environment = env; app.shaders.live.add(sc); sc.add(app.shaders.last());
     sc.environmentIntensity = 0.35;
   }
-  if (state.voyage && state.aboard) app.localView.setVoyage();
-  else { state.aboard = false; app.localView.setBase(state.presence); }
+  if (S.rideOf(state)) app.localView.setVoyage();
+  else { S.stepOff(state); app.localView.setBase(state.presence); }
 
   let composer, renderPass, contact, mirror, bloom, lens, ink, grade;
   let edenEx = 0.9; // (Eden's exposure, eased between rooms)
@@ -317,7 +317,7 @@ async function boot() {
     // home aboard Eden after an expedition launched from the bridge: what you found comes back with you
     if (m === 'ship' && was !== 'map') app.finishExpedition(['act', 'place', 'spot', 'base']);
     document.getElementById('labels').style.display = m === 'map' ? '' : 'none';
-    if (m === 'map') app.mapView.focus(state.aboard && state.voyage ? 'fleet' : state.presence, 42);
+    if (m === 'map') app.mapView.focus(S.rideOf(state) ? 'fleet' : state.presence, 42);
     app.hud.syncNav();
   };
 
@@ -332,8 +332,15 @@ async function boot() {
   // ⌂ EDEN from anywhere: straight back aboard, on foot in the Garden
   app.returnToEden = () => {
     if (app.mode === 'ship') return;
-    if (state.aboard) { app.hud.toast('Your mind rides with the fleet · rejoin Eden from BASE', ''); return; }
     app.hud.flash();
+    if (state.aboard) { // out among the ships: they fly on, and you are back aboard Eden
+      setTimeout(() => {
+        S.stepOff(state); state.presence = 'earth'; app.localView.setBase('earth');
+        app.setMode('local'); app.setMode('ship', { home: true });
+        app.hud.toast('Back aboard Eden · your ships fly on', 'good'); app.save();
+      }, 350);
+      return;
+    }
     if (app.flight === 'earth') app.setMode('local');
     if (app.flight === 'surface') app.setMode('local');
     app.setMode('ship', { home: true });
@@ -347,6 +354,8 @@ async function boot() {
     app.mapView.select(id);
     app.hud.open(`body:${id}`);
   };
+
+  app.selectShip = (id) => { app.mapView.locate(id); app.hud.open(`flight:${id}`); };
 
   const jump = (fn, text) => {
     app.hud.flash();
@@ -363,23 +372,30 @@ async function boot() {
     if (!state.bases[id]) return;
     if (app.localView.mode === 'base' && app.localView.cargoTotal()) app.localView.unload();
     if (app.surfaceView.cargoTotal()) app.surfaceView.unload();
+    const out = state.aboard || state.voyage;
     jump(() => {
       state.presence = id; (state.been ||= {})[id] = 1;
-      state.aboard = false;
+      S.stepOff(state);
       app.localView.setBase(id);
-    }, `Neural uplink established · ${BODY[id].base}${state.voyage ? ' · fleet continues on autopilot' : ''}`);
+    }, `Neural uplink established · ${BODY[id].base}${out ? ' · fleet continues on autopilot' : ''}`);
   };
-  app.rejoinFleet = () => {
-    if (!state.voyage) return;
+  // out to your ships, wherever they are by now: a trip's id, or nothing for your convoy
+  app.rejoinFleet = (trip = null) => {
+    const T = trip ? state.trips.find((x) => x.id === trip) : state.voyage;
+    if (!T) return;
     if (app.localView.mode === 'base' && app.localView.cargoTotal()) app.localView.unload();
+    if (app.surfaceView.cargoTotal()) app.surfaceView.unload();
     jump(() => {
-      state.aboard = true;
-      app.localView.setVoyage();
-    }, `Uplinked to your ${state.craft === 'skiff' ? 'skiff' : 'exosuit'} · en route to ${BODY[state.voyage.to].name}`);
+      if (S.board(state, trip)) app.localView.setVoyage(); // (it may have landed in that moment)
+    }, `Uplinked to your ${state.craft === 'skiff' ? 'skiff' : 'exosuit'} · en route to ${BODY[T.to].name}`);
   };
-  app.startVoyage = (to, escorts) => {
-    if (app.localView.mode === 'base' && app.localView.cargoTotal()) app.localView.unload();
-    S.startVoyage(state, to, escorts);
+  // step off a fleet under way, back to the base you left from; it flies on by itself
+  app.leaveFleet = () => { if (!state.aboard) return; if (state.presence === 'earth') app.returnToEden(); else app.teleport(state.presence); };
+  // ride: fly along with it. Otherwise you carry on where you are
+  app.startVoyage = (to, escorts, ride = true) => {
+    if (ride && app.localView.mode === 'base' && app.localView.cargoTotal()) app.localView.unload();
+    S.startVoyage(state, to, escorts, ride);
+    if (!ride) app.save();
   };
 
   let lastCloud = 0;
@@ -396,7 +412,7 @@ async function boot() {
 
   S.onEvent((type, d) => {
     if (type === 'stationChanged' && d === state.presence && app.localView.mode === 'base') app.localView.rebuildStation();
-    if (type === 'voyageStart' && state.aboard) jump(() => app.localView.setVoyage());
+    if (type === 'voyageStart' && d.ride) jump(() => app.localView.setVoyage());
     if (type === 'voyageArrived' && d.aboard) jump(() => app.localView.setBase(state.presence));
     if (type === 'voyageArrived' && !d.aboard && app.mode === 'map') app.mapView.follow = d.to;
   });
@@ -437,7 +453,7 @@ async function boot() {
   const aboard = app.mode === 'ship';
   title.open(app, {
     menu: !title.plain, aboard,
-    where: aboard ? 'Aboard Eden, where you left it' : state.voyage && state.aboard ? `On the way to ${BODY[state.voyage.to].name}` : `At ${BODY[state.presence].base}`,
+    where: aboard ? 'Aboard Eden, where you left it' : S.rideOf(state) ? `On the way to ${BODY[S.rideOf(state).to].name}` : `At ${BODY[state.presence].base}`,
     start: greet,
     drop: (kind, id) => app.shipView.earthDrop(kind, id),
     nav: () => app.shipView.ui.openNav(),
