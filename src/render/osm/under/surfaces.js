@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import { lean, packedNormals } from '../../lean.js';
+import { shopSheet } from './shopSheet.js';
 
 // WHAT A STATION IS MADE OF: glazed tile, polished stone, metal panels and lines of light, with reflections that are true.
 // Down there nothing moves but you and the trains, and the rooms are simple, so each wet-looking tile traces its own ray:
 // through the concourse by the field of distances to its walls (field.js), in a platform's hall by its two walls, till it
 // meets a wall, the floor or the ceiling, whose light lines it then shows. The street's sun does not come down here: the
 // surfaces carry their own light. One material a tile (its field), one program for them all.
-export const K = { floor: 0, wall: 1, ceil: 2, steel: 3, light: 4, step: 5, guide: 6, rough: 7, poster: 8, paint: 9, panel: 10, column: 11 }; // (panel and column: a deep station's only, look 1)
+export const K = { floor: 0, wall: 1, ceil: 2, steel: 3, light: 4, step: 5, guide: 6, rough: 7, poster: 8, paint: 9, panel: 10, column: 11, plank: 12, slat: 13, white: 14, shop: 15 }; // (panel and column: looks 1 and 2 only; from plank on: the arcade's, look 3, arcadeLook.js)
 export const N = 192;     // the window of field the shader sees, in cells
-const SHARED = { uFix: { value: 1 }, uAds: { value: null }, uPan: { value: null } };
+const SHARED = { uFix: { value: 1 }, uAds: { value: null }, uPan: { value: null }, uShop: { value: null } };
 
 const HEAD = /* glsl */`
-uniform sampler2D uField; uniform vec4 uWin; uniform float uFix; uniform vec3 uMe; uniform sampler2D uAds; uniform sampler2D uPan;
+uniform sampler2D uField; uniform vec4 uWin; uniform float uFix; uniform vec3 uMe; uniform sampler2D uAds; uniform sampler2D uPan; uniform sampler2D uShop;
 varying vec3 vL; varying vec3 vNl; varying vec4 vSt; varying vec4 vBx; varying vec2 vDr; varying vec3 vCam;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 vec4 fld(vec2 p) { vec2 q = (p - uWin.xy) * uWin.z; if (uWin.w < 0.5 || q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return vec4(0.0, 0.0, 0.0, -2.4); return texture2D(uField, q); }
@@ -24,6 +25,10 @@ vec3 bare() { return dot(vDr, vDr) > 0.5 ? vec3(0.07, 0.073, 0.08) : vec3(0.15, 
 #elif LOOK == 2
 #define EVERY 3.0
 vec3 bare() { return dot(vDr, vDr) > 0.5 ? vec3(0.27, 0.262, 0.245) : vec3(0.32, 0.325, 0.325); }
+#elif LOOK == 3
+#define EVERY 3.0
+float arc = 0.0; // (1: in the arcade)
+vec3 bare() { return mix(vec3(0.32, 0.325, 0.325), vec3(0.14, 0.142, 0.145), arc); }
 #else
 #define EVERY 3.0
 vec3 bare() { return vec3(0.32, 0.325, 0.325); }
@@ -32,7 +37,11 @@ float lamp(float d) { float m = -d - 1.0; if (m < 0.0) return 0.0; float r = abs
 float near(float d) { float m = max(0.0, -d - 1.0), r = mod(m, EVERY); r = min(r, EVERY - r); return exp(-r * r * 1.1); }
 const vec3 LAMP = vec3(1.25, 1.2, 1.1);
 vec3 ceilAt(float d) { float m = -d - 1.0, r = m < 0.0 ? -m : abs(mod(m, EVERY) - 0.1); return mix(bare() * (0.75 + 0.35 * near(d)), LAMP, 1.0 - smoothstep(0.08, 0.13, r)); }
-vec3 floorAt(float d) { return vec3(0.25, 0.245, 0.235) * (0.62 + 0.42 * near(d)) * mix(0.6, 1.0, smoothstep(0.0, -0.7, d)); }
+vec3 floorAt(float d) {
+#if LOOK == 3
+  if (arc > 0.5) return vec3(0.085, 0.084, 0.083) * (0.62 + 0.42 * near(d));
+#endif
+  return vec3(0.25, 0.245, 0.235) * (0.62 + 0.42 * near(d)) * mix(0.6, 1.0, smoothstep(0.0, -0.7, d)); }
 vec3 wallAt(float h, vec3 glow, vec3 band) {
 #if LOOK == 1
   vec3 c = (dot(vDr, vDr) > 0.5 ? vec3(0.4, 0.4, 0.39) : vec3(0.3, 0.305, 0.315)) * mix(0.62, 1.0, smoothstep(0.0, 2.4, h));
@@ -87,6 +96,24 @@ const BODY = /* glsl */`
     else if (kind == 11) { float turn = clamp(-dot(V, nl), 0.0, 1.0); vec3 t = tiled(uv, vec2(0.132, 0.066), 0.0028); id = t.xy; alb = vec3(0.5, 0.405, 0.285) * (0.86 + 0.22 * h21(id)); alb = mix(alb, vec3(0.33, 0.28, 0.21), t.z); alb = mix(alb, vec3(0.2, 0.205, 0.21), step(h, 0.16));
       lit = mix(0.74, 1.05, smoothstep(0.0, 2.4, h)) * (0.6 + 0.46 * turn) * (1.0 - 0.25 * smoothstep(2.9, 4.1, h)); f0 = 0.05 * (1.0 - t.z); tilt = 0.02; }
 #endif
+#if LOOK == 3
+    else if (kind == 12) { arc = 1.0; float k = floor(uv.y / 0.2); vec3 t = tiled(vec2(uv.x + h21(vec2(k, 3.0)) * 1.2, uv.y), vec2(1.2, 0.2), 0.003); id = t.xy; float close = clamp(1.0 - away / 7.0, 0.0, 1.0), grain = h21(vec2(floor(uv.x * 5.0 + id.x * 7.0), floor(uv.y * 130.0))) - 0.5;
+      alb = vec3(0.092, 0.09, 0.088) * (0.78 + 0.42 * h21(id)) * (1.0 + grain * 0.3 * close); alb = mix(alb, vec3(0.03), t.z * 0.8); f0 = 0.045 * (1.0 - t.z); tilt = 0.012; lit *= mix(0.7, 1.0, smoothstep(0.0, -0.7, d)); }
+    else if (kind == 13) { arc = 1.0; float w = fwidth(uv.x) + 1e-4, r = abs(fract(uv.x / 0.16) - 0.5) * 0.16, gap = mix(clamp((r - 0.032) / w + 0.5, 0.0, 1.0), 0.6, smoothstep(0.05, 0.14, w)); vec3 t = tiled(vec2(0.3, uv.y), vec2(9.0, 2.4), 0.012); // (thin slats, open between: the dark over them)
+      alb = mix(vec3(0.36, 0.36, 0.352), vec3(0.075, 0.077, 0.082), max(gap, t.z * 0.7)); f0 = 0.05 * (1.0 - gap); lit = 0.66 + 0.5 * near(d); float l = lamp(d); alb = mix(alb, LAMP, l); lit = mix(lit, 1.0, l); f0 *= 1.0 - l; }
+    else if (kind == 14) { arc = 1.0; vec3 t = tiled(uv, vec2(1.2, 3.4), 0.004); alb = mix(vec3(0.6, 0.595, 0.575), vec3(0.3), t.z); if (h < 0.1) alb = vec3(0.06); f0 = 0.05 * (1.0 - t.z); tilt = 0.006; lit = wallLit * (0.88 + 0.2 * exp(-max(0.0, vBx.w - h) * 2.0)); }
+    else if (kind == 15) { arc = 1.0; float no = floor(vBx.x + 0.5), wide = vBx.y; vec2 cell = vec2(mod(no, 4.0), floor(no / 4.0)), gx = dFdx(uv), gy = dFdy(uv); // (a cell of the sheet, from its top left: px across, px down)
+      #define SHEET(p, a, b) textureGrad(uShop, vec2((cell.x * 512.0 + clamp((p).x, 2.0, 510.0)) / 2048.0, 1.0 - (cell.y * 512.0 + (p).y) / 1024.0), (a) * vec2(1.0, 2.0) / 2048.0, (b) * vec2(1.0, 2.0) / 2048.0)
+      float px = 512.0 / wide; vec2 ga = gx * 110.0, gb = gy * 110.0;
+      if (h > 2.52) { alb = SHEET(vec2(256.0 + (uv.x - wide * 0.5) * 117.6, (1.0 - (h - 2.52) / 0.68) * 80.0), ga, gb).rgb; lit = 0.96; f0 = 0.04; }
+      else { // (the room behind the glass: what the line of sight comes to in it, three metres deep)
+        vec3 D = vec3(dot(V, vec3(nl.z, 0.0, -nl.x)), V.y, max(0.02, -dot(V, nl))), p = vec3(uv.x, h, 0.0); float tx = D.x > 0.0 ? (wide - p.x) / max(D.x, 1e-4) : p.x / max(-D.x, 1e-4), ty = D.y > 0.0 ? (2.6 - p.y) / max(D.y, 1e-4) : p.y / max(-D.y, 1e-4), tz = 3.0 / D.z, t = min(tx, min(ty, tz)); vec3 q = p + D * t; float deep = q.z / 3.0;
+        if (t == tz) alb = SHEET(vec2(q.x * px, 80.0 + clamp(1.0 - q.y / 2.6, 0.01, 0.99) * 256.0), ga * 0.9, gb * 0.9).rgb * 0.94;
+        else if (t == ty) { if (D.y > 0.0) { vec2 a = abs(fract(vec2(q.x / (wide / 3.0), q.z / 1.0)) - 0.5); alb = mix(vec3(0.62, 0.61, 0.58), vec3(1.3, 1.24, 1.1), 1.0 - smoothstep(0.1, 0.14, length(a * vec2(wide / 3.0, 1.0)))); } else alb = vec3(0.34, 0.25, 0.17) * (0.8 + 0.25 * h21(vec2(floor(q.x / 0.14), floor(q.z / 0.9 + h21(vec2(floor(q.x / 0.14), 2.0)))))) * (0.75 + 0.3 * deep); }
+        else alb = SHEET(vec2((q.z / 3.0 * 0.6 + 0.2) * 512.0, 80.0 + clamp(1.0 - q.y / 2.6, 0.01, 0.99) * 256.0), ga * 1.1, gb * 1.1).rgb * (0.62 + 0.22 * deep);
+        float tg = 0.9 / D.z; vec3 g = p + D * tg; if (tg < t && g.y > 0.0 && g.y < 1.78) { vec4 s = SHEET(vec2(g.x * px, 336.0 + clamp(1.0 - g.y / 1.78, 0.005, 0.995) * 176.0), ga * 0.7, gb * 0.7); alb = mix(alb, s.rgb / max(s.a, 0.01), smoothstep(0.35, 0.65, s.a)); }
+        lit = 0.98; f0 = 0.055; tilt = 0.0; } }
+#endif
     else if (kind == 1) { vec3 t = tiled(uv, vec2(0.3, 0.15), 0.0025); id = t.xy; alb = vec3(0.5, 0.495, 0.465) * (0.9 + 0.14 * h21(id)); alb = mix(alb, vec3(0.27, 0.265, 0.25), t.z);
       float b = step(2.28, h) * step(h, 2.46); alb = mix(alb, band, b); if (h < 0.14) { alb = vec3(0.05); f0 = 0.03; } else f0 = 0.075 * (1.0 - t.z); tilt = 0.014; lit = wallLit * (0.9 + 0.2 * exp(-max(0.0, vBx.w - h) * 2.5)); }
     else if (kind == 2) { vec3 t = tiled(uv, vec2(1.2, 0.6), 0.005); id = t.xy; alb = vec3(0.33, 0.335, 0.335) * (0.97 + 0.05 * h21(id)); alb = mix(alb, vec3(0.16), t.z * 0.7); f0 = 0.05; tilt = 0.01; lit = 0.75 + 0.35 * near(d); float l = lamp(d); alb = mix(alb, LAMP, l); lit = mix(lit, 1.0, l); f0 *= 1.0 - l; }
@@ -104,16 +131,16 @@ const BODY = /* glsl */`
       nl = normalize(nl + (vec3(h21(id + 1.3), h21(id + 7.7), h21(id + 3.1)) - 0.5) * tilt);
       float F = f0 + (1.0 - f0) * 0.75 * pow(1.0 - clamp(-dot(V, nl), 0.0, 1.0), 5.0); vec3 r = reflect(V, nl);
       F *= 1.0 - smoothstep(35.0, 70.0, away);
-      if (F > 0.012) { vec3 q = traced(vL + nl * 0.02, h, r, kind == 1 ? band : vec3(0.2, 0.3, 0.5)); col = mix(col, kind == 3 ? q * (0.75 * vColor.rgb) : q, F); }
+      if (F > 0.012) { vec3 q = traced(vL + nl * 0.02, h, r, kind == 1 ? band : kind > 11 ? vec3(0.6) : vec3(0.2, 0.3, 0.5)); col = mix(col, kind == 3 ? q * (0.75 * vColor.rgb) : q, F); }
     }
     diffuseColor.rgb = col * uFix; }
 `;
-// (look: 1 for Shibuya's deep station, 2 for its Hanzomon and Den-en-toshi platform, else 0)
+// (look: 1 for Shibuya's deep station, 2 for its Hanzomon and Den-en-toshi platform, 3 for the storey its arcade is in, else 0)
 export function surfaceMaterial(mobile, look = 0) {
   const m = new THREE.MeshBasicMaterial({ vertexColors: true });
   const blank = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType); blank.needsUpdate = true;
   m.userData.u = { uField: { value: blank }, uWin: { value: new THREE.Vector4(0, 0, 1, 0) }, uMe: { value: new THREE.Vector3(0, -1e4, 0) }, ...SHARED };
-  posterSheet(); if (look === 1) SHARED.uPan.value ||= panels();
+  posterSheet(); if (look === 1) SHARED.uPan.value ||= panels(); if (look === 3) SHARED.uShop.value ||= shopSheet(mobile);
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, m.userData.u);
     sh.vertexShader = `attribute vec4 aSt; attribute vec4 aBox; attribute vec2 aDir;\nvarying vec3 vL; varying vec3 vNl; varying vec4 vSt; varying vec4 vBx; varying vec2 vDr; varying vec3 vCam;\n${sh.vertexShader}`

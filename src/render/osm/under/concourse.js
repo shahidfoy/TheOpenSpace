@@ -5,6 +5,7 @@ import { planUnder, clearOf, DEPTH, halfOf, OPEN } from './plan.js';
 import { Field, CEIL, oneSided, less } from './field.js';
 import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW, PANELS, PANEL_GLOW, panelUV } from './surfaces.js';
 import { lessRing, inRing, opening, glassMesh, lowDoors, leafMesh, moveDoors, IN, GAP } from './deepLook.js';
+import { parted, partedWall, fronts } from './arcadeLook.js';
 import { sweptRoof, roofAt, BOX } from './sweptRoof.js';
 import { pavilion, boardTexture, backOf, BOARD, TALL } from './pavilion.js';
 import { gpuOnly, signTexture as lettering } from '../../lean.js';
@@ -302,6 +303,8 @@ export class Under {
     for (const [a, b, c, d] of [[-w / 2 - 0.05, h, w / 2 + 0.05, h + 0.05], [-w / 2 - 0.05, 0.14, -w / 2, h], [w / 2, 0.14, w / 2 + 0.05, h]]) kit.poly(K.steel, [[...at(a, b, 0.05), a, b, b], [...at(c, b, 0.05), c, b, b], [...at(c, d, 0.05), c, d, d], [...at(a, d, 0.05), a, d, d]], [n[0], 0, n[1]], DARK);
     for (let s = -1.2; s < 1.3; s += 0.3) { const X = Math.round((x + t[0] * s) / F.h), Z = Math.round((z + t[1] * s) / F.h); for (const [a, b] of [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]]) if (F.d((X + a) * F.h, (Z + b) * F.h) > -0.55) this.paint.set((X + a) * 65536 + Z + b, PANEL_GLOW[i]); }
   }
+  // light of the colour c on the wall at (x, z), as the floor and the glass about it show it
+  tint(x, z, c) { const F = this.field, X = Math.round(x / F.h), Z = Math.round(z / F.h); for (const [a, b] of [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]]) if (F.d((X + a) * F.h, (Z + b) * F.h) > -0.55) this.paint.set((X + a) * 65536 + Z + b, c); }
   // is (x, z) over an opening in this floor?
   inVoid(x, z) { return !!this.voids?.some((V) => inRing(V.ring, x, z)); }
   // its platform doors, as the trains beside them have theirs. local: from the scene to the tile (deepLook.js)
@@ -372,7 +375,7 @@ export class Under {
   }
   // the storey itself, its floor and its stairs being known (F.put, this.wells). strips: its passages, for the guide blocks and the signs; shut: halls no stair gets up from
   * raise(strips, shut, street, guards) {
-    const F = this.field, kit = this.kit, wells = this.wells, R = this.roads, cuts = this.cuts || [], voids = this.voids || [];
+    const F = this.field, kit = this.kit, wells = this.wells, R = this.roads, cuts = this.cuts || [], voids = this.voids || [], shops = this.arcade; // (shops: the outline of the arcade in it, if it has one: arcadeLook.js)
     for (const X of wells) if (!X.pit) F.carve(X);
     if (R) { F.keepOut((x, z) => R.inside(x, z, F.y(x, z))); yield; } // (and none of it in a road tunnel)
     // floor and ceiling, then the walls
@@ -380,17 +383,20 @@ export class Under {
     const fit = (Math.round(this.S / 1.2) * 1.2) / this.S; // (a whole number of the pattern's tiles to a map tile: it goes on into the next)
     const walls = yield* F.trace((Q) => {
       const flat = (Q, kind, h, up) => { const y = Q.map(([x, z]) => F.y(x, z)), M = Q.map(([x, z]) => this.meet(x, z)); kit.poly(kind, Q.map(([x, z], i) => [M[i][0], y[i] + h, M[i][1], x * fit, z * fit, h]), [0, up, 0]); };
-      let D = [Q]; for (const V of voids) D = D.flatMap((q) => lessRing(q, V.ring)); for (const q of D) flat(q, K.floor, 0, 1); let C = [Q]; for (const c of cuts) if (Q.some(([x, z]) => Math.hypot(x - c.m[0], z - c.m[1]) < c.s1 + 14)) C = C.flatMap((q) => less(q, c)); for (const q of C) flat(q, K.ceil, CEIL, -1);
+      let D = [Q]; for (const V of voids) D = D.flatMap((q) => lessRing(q, V.ring)); const kinds = (q, a, b, h, up) => { if (!shops) { flat(q, a, h, up); return; } const [out, inn] = parted(q, shops); for (const p of out) flat(p, a, h, up); for (const p of inn) flat(p, b, h, up); };
+      for (const q of D) kinds(q, K.floor, K.plank, 0, 1); let C = [Q]; for (const c of cuts) if (Q.some(([x, z]) => Math.hypot(x - c.m[0], z - c.m[1]) < c.s1 + 14)) C = C.flatMap((q) => less(q, c)); for (const q of C) kinds(q, K.ceil, K.slat, CEIL, -1);
     });
     for (const V of voids) opening(kit, V, (this.panes ||= []), guards);
     yield;
     // (no machines beside a door between two storeys, or a ticket gate: they stood in the way past)
     const doorsAt = wells.filter((X) => X.storey || X.fenced).map((X) => [X.m[0] + X.u[0] * X.run, X.m[1] + X.u[1] * X.run]).concat((this.ups || []).map(({ X }) => X.m), this.keep || []), busy = (x, z) => doorsAt.some(([a, b]) => Math.hypot(a - x, b - z) < 5.5);
     let w = 0;
-    for (const [ax, az, bx, bz, at] of walls) {
+    for (const [[ax, az, bx, bz, at], shop] of shops ? walls.flatMap((q) => partedWall(q, shops)) : walls.map((q) => [q, false])) {
       if ((++w & 63) === 0) yield;
       const L = Math.hypot(bx - ax, bz - az), n = [-(bz - az) / L, (bx - ax) / L], mx = (ax + bx) / 2, mz = (az + bz) / 2; if (F.d(mx + n[0] * 0.4, mz + n[1] * 0.4) > F.d(mx - n[0] * 0.4, mz - n[1] * 0.4)) { n[0] = -n[0]; n[1] = -n[1]; }
-      const k = Math.max(1, Math.ceil(L / 8)); kit.room([0, 0, 0, CEIL]);
+      kit.room([0, 0, 0, CEIL]);
+      if (shop) { this.shopFronts = (this.shopFronts || 0) + fronts(kit, [ax, az, bx, bz], n, (x, z) => F.y(x, z), CEIL, { glow: (x, z, c) => this.tint(x, z, c), plain: (x, z) => this.poster(x, F.y(x, z) + 0.85, z, n) }); continue; }
+      const k = Math.max(1, Math.ceil(L / 8));
       for (let i = 0; i < k; i++) { const p = [ax + ((bx - ax) * i) / k, az + ((bz - az) * i) / k], q = [ax + ((bx - ax) * (i + 1)) / k, az + ((bz - az) * (i + 1)) / k], u = at + (L * i) / k, v = at + (L * (i + 1)) / k, yp = F.y(...p), yq = F.y(...q), [px, pz] = this.meet(...p), [qx, qz] = this.meet(...q); kit.poly(K.wall, [[px, yp, pz, u, 0, 0], [qx, yq, qz, v, 0, 0], [qx, yq + CEIL, qz, v, CEIL, CEIL], [px, yp + CEIL, pz, u, CEIL, CEIL]], [n[0], 0, n[1]], BLUE); }
       // (at the tile's edge its end goes a hand's breadth back into the ground: the next tile has the wall a centimetre or two to one side)
       for (const [x, z, o] of [[ax, az, -1], [bx, bz, 1]]) if (F.edge(x, z)) {
@@ -534,7 +540,7 @@ export class Under {
   // its meshes, added to g; cells: railways.js's list of what is shown when
   * mesh(g, cells) {
     this.nearN = -1; // (its stairs are as they will be)
-    this.mat = surfaceMaterial(this.mobile, this.deepLook ? 1 : this.tiledLook ? 2 : 0);
+    this.mat = surfaceMaterial(this.mobile, this.deepLook ? 1 : this.tiledLook ? 2 : this.arcade ? 3 : 0);
     for (const q of yield* this.kit.squares(90)) { const m = this.piece(q); g.add(m); cells.push([m, g]); }
     for (const [m, x, z] of this.masks) { m.userData.rail = { x, z, r: -10, under: true, low: true }; g.add(m); cells.push([m, g]); }
     for (const D of this.doorSides || []) { const m = yield* leafMesh(D, this.mat); m.renderOrder = ORDER; g.add(m); cells.push([m, g]); }

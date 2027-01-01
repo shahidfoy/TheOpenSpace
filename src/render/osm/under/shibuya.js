@@ -19,6 +19,9 @@ const B1 = ['dogenzaka', 'to-109', 'foot-a1', 'to-a5', 'foot-a6', 'to-a6c', 'shi
 export const walks = B1.map((R) => R.line || [[-77.6, -2.4], [-60, -4], [-42, -3.6], [-23.5, -1]]);
 export const upper = B1.map(({ line, hw, ring }) => (ring ? { ring } : { line, hw })).concat({ line: [[33.8, 9], [32.6, 29]], hw: 4.4 }); // (and room to walk by on either side of the stair in the arcade's east arm)
 
+// the arcade itself, Shibuchika, a loop of four passages with shops along them: its outline (convex), for its own look (arcadeLook.js)
+export const ARCADE = [[-24, -7.8], [42.5, -1.7], [40, 46], [-33.4, 38]];
+
 // ---- B2: the hall before the Dogenzaka gate, the way past the gates on the south side, and the long passage to Miyamasuzaka. North of
 // the way past lies what is behind the gates
 export const lower = [

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.82.0] - 2027-01-01
+
+### Changed
+
+- Shibuchika, the arcade under Shibuya's scramble, looks like the real one: a floor of dark planks, metal slats overhead with lines of light between them, and white walls.
+
+### Added
+
+- Shops all along the arcade, with their names over the door and a lit room full of goods behind the glass: flowers, bread, shoes, clothes, sweets, books, bags and glasses. All of them are made up, and for now you look in from outside.
+
 ## [0.81.0] - 2027-01-01
 
 ### Added
@@ -2182,7 +2192,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.81.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.82.0...HEAD
+[0.82.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.79.0...v0.80.0
 [0.79.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.1...v0.79.0

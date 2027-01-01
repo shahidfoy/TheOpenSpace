@@ -8,6 +8,7 @@ const { StationNav } = await import('../src/render/osm/stationNav.js');
 const { TRACKS, STREET, RAIL, FLOOR, barriers } = await import('../src/render/osm/under/shibuya.js');
 const { TRACKS5, RAIL5, HIGH, LINES5, barriers5, spread, trackOf5 } = await import('../src/render/osm/under/shibuyaEast.js');
 const { WAYS } = await import('../src/data/shibuyaUnder.js');
+const { parted, partedWall } = await import('../src/render/osm/under/arcadeLook.js');
 const run = (g) => { let r; while (!(r = g.next()).done); return r.value; }, S = 1985, OFF = 5, street = STREET + OFF;
 const normals = (P) => P.map((_, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z); return [-(b.z - a.z) / l, (b.x - a.x) / l]; });
 const box = () => new Proxy({}, { get: () => () => {} });
@@ -49,6 +50,13 @@ if (process.argv[1]?.endsWith('shibuyaLay.test.js')) {
     for (const s of q.B.own) assert.ok(!shut.near(foot(s)[0] - q.ox, foot(s)[1] - q.oz, RAIL + 1.6, 2), `not round the gates to the stair at ${(s.m[0] - q.ox).toFixed(0)}`);
   }
   for (const [x, z] of [[-62, -3], [-30, -5], [-9, 6], [20, 8.6], [55, 9], [130, 0], [112, 16]]) assert.ok(flood(W, { x: 100 + W.ox, z: 4 + W.oz, y: FLOOR.B2 + OFF }).near(x, z, FLOOR.B2), `B2 at ${x},${z} is joined to the rest`);
+  { // (the arcade's own look: its floor is its own within its outline and nowhere else, and shops stand along its walls)
+    const R = W.U.arcade, size = (Q) => Math.abs(Q.reduce((s, p, i) => { const q = Q[(i + 1) % Q.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2, sum = (L) => L.reduce((s, q) => s + size(q), 0), at = (x, z, r) => [[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r]].map(([a, b]) => [a + W.ox, b + W.oz]);
+    assert.ok(R && !E.U.arcade, 'it lies in the tile west of the edge'); for (const [q, all] of [[at(10, 15, 2), 1], [at(80, 15, 2), 0]]) assert.ok(Math.abs(sum(parted(q, R)[1]) - all * 16) < 1e-6);
+    for (const q of [at(42, 10, 4), at(-24, -7, 3), at(0, -5.6, 2)]) { const [out, inn] = parted(q, R); assert.ok(out.length && inn.length && Math.abs(sum(out) + sum(inn) - size(q)) < 1e-6, 'a piece of floor over its edge is parted in two, and nothing is lost'); }
+    const cut = partedWall([20 + W.ox, 30 + W.oz, 60 + W.ox, 30 + W.oz, 5], R); assert.deepEqual(cut.map((q) => q[1]), [true, false]); assert.equal(cut[0][0][2], cut[1][0][0], 'and so is a wall');
+    assert.ok(W.U.shopFronts > 25, `shops along its walls: ${W.U.shopFronts}`);
+  }
   { // (low doors along both edges of the platform: forty doorways each, whichever tile they are in, and none twice where the two meet)
     for (const k of [0, 1]) {
       const X = [W, E].flatMap((q) => q.B.doorSides[k].guards.map((g) => (g[0] + g[3]) / 2 - q.ox)).sort((a, b) => a - b); assert.equal(X.length, 40, 'a doorway for every door');
