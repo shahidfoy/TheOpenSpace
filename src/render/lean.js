@@ -66,14 +66,14 @@ export async function fitTextures(root, max = 512) {
     try {
       const s = await createImageBitmap(im, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
       for (const t of ts) { t.source.data = s; t.needsUpdate = true; }
-      im.close?.();
+      letPicture(im);
       await new Promise((r) => setTimeout(r, 0)); // (each is read and scaled on the spot: 0.1 s on a phone)
     } catch { // (an older Safari can't: drawn smaller instead, for at full size a dozen people were more than an iPhone has)
       try {
         const c = document.createElement('canvas'); c.width = w; c.height = h;
         c.getContext('2d').drawImage(im, 0, 0, w, h);
         for (const t of ts) { t.source.data = c; t.needsUpdate = true; }
-        im.close?.();
+        letPicture(im);
       } catch (e) { console.warn('texture not shrunk', e); return; }
     }
   }
@@ -119,8 +119,10 @@ export function rayBare(m) {
   g.setAttribute('position', full.attributes.position);
   m.raycast = function (ray, hits) { const G = this.geometry; g.index = G.index; g.groups = G.groups; g.drawRange = G.drawRange; g.boundingSphere = G.boundingSphere; g.boundingBox = G.boundingBox; this.geometry = g; try { cast.call(this, ray, hits); } finally { this.geometry = G; } };
 }
+// (spare: a canvas marked as one that nothing draws from again)
+const letPicture = (im) => { if (im.close) im.close(); else if (im.spare) im.width = im.height = 0; };
 // the page's own copy of a model's pictures, once every one is on the GPU (and nothing draws from them again)
 export function closeTextures(root) {
   const seen = new Set();
-  texturesOf(root, (t) => { const im = t.source?.data; if (im?.close && im.width && !seen.has(im)) { seen.add(im); im.close(); } });
+  texturesOf(root, (t) => { const im = t.source?.data; if (im?.width && (im.close || im.spare) && !seen.has(im)) { seen.add(im); letPicture(im); } });
 }

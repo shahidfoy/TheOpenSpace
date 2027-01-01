@@ -89,6 +89,10 @@ export function uploads(renderer) {
   const gone = (e) => { const i = unseen.indexOf(e.target); if (i >= 0) { unseen.splice(i, 1); if (!i) tries = 0; } };
   const held = (a) => a.isBufferAttribute && a.array && a.onUploadCallback === freeing;
   const holds = (g) => (g.index && held(g.index)) || Object.values(g.attributes).some(held);
+  // (one goes in two or three: its points, and its triangles once those have arrived. What is still held after that was on the
+  // card before anyone asked to hear of it, and never goes: asked two hundred times each, a few dozen of them kept a gigabyte of
+  // the city waiting behind them for a minute)
+  const TRIES = 8;
   let tries = 0;
   // is the card up with what it was given? (Something from across the city is nearly always still on its way)
   U.calm = () => !U.busy && U.late < 150;
@@ -99,7 +103,7 @@ export function uploads(renderer) {
   };
   const sendOne = () => {
     let g = null;
-    while (unseen.length && !g) { if (holds(unseen[0]) && tries < 200) g = unseen[0]; else { unseen.shift(); tries = 0; } }
+    while (unseen.length && !g) { if (holds(unseen[0]) && tries < TRIES) g = unseen[0]; else { unseen.shift(); tries = 0; } }
     tries++; // (what cannot go is left be)
     if (!g) return false;
     const was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
