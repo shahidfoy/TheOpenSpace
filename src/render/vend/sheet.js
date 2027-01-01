@@ -66,7 +66,7 @@ const ART = {
   head(g, w, h) { rect(g, INK, 0, 0, w, h); slash(g, '#1677ff', -20, 0, 340, h, 0.5); dots(g, CYAN, 0, 20, 300, 60, 9); slash(g, HOT, 322, 0, 360, h, 0.5); punch(g, 'つめた〜い', 156, h / 2 + 2, 46, '#fff', { w: 270 }); punch(g, 'あったか〜い', 482, h / 2 + 2, 42, '#fff', { w: 280 }); },
   headB(g, w, h) { rect(g, ACID, 0, 0, w, h); hazard(g, 430, 0, 210, h); punch(g, 'のみもの', 216, h / 2 + 2, 58, '#fff', { w: 380 }); },
   headSnack(g, w, h) { rect(g, HOT, 0, 0, w, h); dots(g, '#ffb400', 0, 0, w, h, 11); punch(g, 'はらぺこ?', 210, h / 2 + 2, 56, '#fff', { w: 380 }); slash(g, INK, 420, 0, 240, h, 0.5); text(g, '24H', 536, h / 2 + 3, 54, LIME, { font: EN, w: 180 }); },
-  headCard(g, w, h) { rect(g, '#2a1a78', 0, 0, w, h); dots(g, PINK, 0, 0, w, h, 11); punch(g, 'トレーニングカード', w / 2, h / 2 + 2, 52, ACID, { w: 540 }); },
+  headCard(g, w, h) { rect(g, '#2a1a78', 0, 0, w, h); dots(g, PINK, 0, 0, w, h, 11); punch(g, 'ミシックカード', w / 2, h / 2 + 2, 52, ACID, { w: 540 }); },
   back(g, w, h) { fade(g, '#ffffff', '#c8f2ff', 0, 0, w, h); },
   backA(g, w, h) { fade(g, '#ffffff', '#9fe9ff', 0, 0, w, h); dots(g, '#62d4ff', 0, h * 0.3, w, h * 0.7, 12); },
   backSnack(g, w, h) { fade(g, '#fff6c0', '#ffc93a', 0, 0, w, h); dots(g, '#ff9a1a', 0, h * 0.3, w, h * 0.7, 12); },
@@ -100,9 +100,11 @@ export const RACKS = [['crisps', 'crisps', 'crisps', 'crisps'], ['melonpan', 'me
 SHELVES.forEach((row, j) => { ART[`shelf${j}`] = (g, w, h) => { g.scale(w / 640, h / 50); tags(row, j === 2)(g, 640, 50); }; });
 RACKS.forEach((row, j) => { ART[`rack${j}`] = (g, w, h) => { rect(g, INK, 0, 0, w, h); const d = w / row.length; row.forEach((id, i) => { text(g, `${'ABCD'[j]}${i + 1}`, i * d + d * 0.24, h / 2 + 1, 19, LIME, { font: EN }); text(g, `${GOODS[id].price}cr`, i * d + d * 0.66, h / 2 + 1, 15, '#fff', { font: EN, w: d * 0.52 }); }); }; });
 const PACKS = [[HOT, '#ffb400', '力'], ['#00b86a', LIME, '走'], ['#1677ff', CYAN, '守'], ['#7a1cff', PINK, '影'], ['#ff8a00', ACID, '気'], [PINK, '#ffb0e0', '癒']];
-function pack(g, i, w, h) { const [a, b, t] = PACKS[i % 6]; g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip(); rect(g, a, 0, 0, w, h); for (let k = 0; k < 9; k++) poly(g, b, w / 2, h * 0.5, w / 2 + Math.cos(k * 0.7) * 170, h * 0.5 + Math.sin(k * 0.7) * 170, w / 2 + Math.cos(k * 0.7 + 0.32) * 170, h * 0.5 + Math.sin(k * 0.7 + 0.32) * 170); dots(g, INK, 0, h * 0.62, w, h * 0.38, 10); for (const y of [0, h - 14]) { rect(g, '#eef1f5', 0, y, w, 14); for (let x = 4; x < w; x += 8) rect(g, '#8d97a6', x, y + 2, 3, 10); } punch(g, t, w / 2, h * 0.47, 92, '#fff', { thick: 0.16, w: 120 }); slash(g, INK, -10, h * 0.76, w + 20, 24, 0); text(g, 'TRAIN', w / 2, h * 0.76 + 13, 19, b, { font: EN, w: w - 20 }); g.lineWidth = 6; g.strokeStyle = INK; g.strokeRect(0, 0, w, h); g.restore(); }
+function pack(g, i, w, h) { if (FOIL[i % 6]) { g.drawImage(FOIL[i % 6], 0, 0, w, h); return; } const [a, b, t] = PACKS[i % 6]; g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip(); rect(g, a, 0, 0, w, h); for (let k = 0; k < 9; k++) poly(g, b, w / 2, h * 0.5, w / 2 + Math.cos(k * 0.7) * 170, h * 0.5 + Math.sin(k * 0.7) * 170, w / 2 + Math.cos(k * 0.7 + 0.32) * 170, h * 0.5 + Math.sin(k * 0.7 + 0.32) * 170); dots(g, INK, 0, h * 0.62, w, h * 0.38, 10); for (const y of [0, h - 14]) { rect(g, '#eef1f5', 0, y, w, 14); for (let x = 4; x < w; x += 8) rect(g, '#8d97a6', x, y + 2, 3, 10); } punch(g, t, w / 2, h * 0.47, 92, '#fff', { thick: 0.16, w: 120 }); slash(g, INK, -10, h * 0.76, w + 20, 24, 0); text(g, 'MYTHICS', w / 2, h * 0.76 + 13, 19, b, { font: EN, w: w - 20 }); g.lineWidth = 6; g.strokeStyle = INK; g.strokeRect(0, 0, w, h); g.restore(); }
 for (let i = 0; i < 6; i++) ART[`pack${i}`] = (g, w, h) => pack(g, i, w, h);
 
+// (the packs' real pictures, shot by scripts/card-lab, come over the drawn ones when they are here)
+const FOIL = [];
 let SHEET = null;
 // → { map, glow }, made once
 export function vendSheet(k = lean() ? 0.5 : 1) {
@@ -114,6 +116,8 @@ export function vendSheet(k = lean() ? 0.5 : 1) {
     if (lit) { e.globalAlpha = lit; e.drawImage(c, x * k, y * k, w * k, h * k, x, y, w, h); e.globalAlpha = 1; }
   }
   for (const [x, y, w, h] of [[1800, 516, 160, 44], [1804, 708, 88, 5]]) e.drawImage(c, x * k, y * k, w * k, h * k, x, y, w, h); // (the figures you pay by, and the slot's lamp)
+  const one = (n) => { const [x, y, w, h, lit] = CELLS[n]; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); ART[n](g, w, h); g.restore(); e.fillStyle = '#000'; e.fillRect(x, y, w, h); e.globalAlpha = lit; e.drawImage(c, x * k, y * k, w * k, h * k, x, y, w, h); e.globalAlpha = 1; };
+  Promise.all([0, 1, 2, 3, 4, 5].map(async (i) => { const p = new Image(); p.src = `${import.meta.env.BASE_URL}vend/pack-${i}.webp`; await p.decode(); FOIL[i] = p; })).then(() => { for (let i = 0; i < 6; i++) one(`pack${i}`); one('panelCard'); SHEET.map.needsUpdate = SHEET.glow.needsUpdate = true; }).catch(() => {}); // (without them: as drawn)
   const tex = (q) => { const t = new THREE.CanvasTexture(q); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.name = 'vend-sheet'; return t; };
   return (SHEET = { map: tex(c), glow: tex(l) });
 }

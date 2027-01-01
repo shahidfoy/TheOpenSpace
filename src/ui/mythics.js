@@ -1,0 +1,75 @@
+import './mythics.css';
+import { CARDS, RARITY, SCHOOLS, SLOTS, STATS, TOP, cardText, deckOf, deckSum, equip, isHolo, starsOf, statText, unequip } from '../data/vending.js';
+
+// THE MYTHICS CARDS, as they are printed (the numbers: data/vending.js): the picture (public/cards/mythics, shot by
+// scripts/card-lab) over the details. Everything is measured in hundredths of the card's width, so one card serves as a small
+// one in a row, the large one you look at, and the sheet it is printed from. Touch one you have to see it large.
+const ART = `${import.meta.env.BASE_URL}cards/mythics/`;
+export const schoolOf = (c) => STATS.find((k) => c[k]);
+const no = (c) => String(CARDS.indexOf(c) + 1).padStart(2, '0');
+const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 1 39 20 20 39 1 20z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M20 7 33 20 20 33 7 20z" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M10.500 25V15l9.500 9 9.500-9v10" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linejoin="miter"/></svg>';
+export const back = () => `<div class="mc-back"><i></i><div>${mark}<b>MYTHICS</b><span lang="ja">ミシック</span></div></div>`;
+// how rare it is, in stones and in a word
+const rare = (c) => `<span class="mc-rare"><i>${'<s></s>'.repeat(c.tier + 1)}</i>${RARITY[c.tier].name}</span>`;
+const front = (c, n, big, film = '', holo = false) => { const k = schoolOf(c), [school, sign] = SCHOOLS[k]; return `<div class="mc-front"><div class="mc-art"><img src="${ART}${c.id}${big ? '' : '-s'}.webp" alt="" draggable="false" loading="lazy">${film}${holo ? `<div class="mc-holo" style="--m:url('${ART}${c.id}-h.webp')"></div><span class="mc-tag">HOLO</span>` : ''}<u lang="ja">${c.jp}</u>${rare(c)}</div>
+  <div class="mc-seal" lang="ja">${sign}</div><div class="mc-text"><b>${c.name}</b><em>${c.who}<s></s>${school}</em><p>${cardText(c, n, holo)}</p><q>${c.say}</q><footer><span>No. ${no(c)} / ${CARDS.length}</span><strong aria-label="${n} of ${TOP} stars">${'★'.repeat(n)}<i>${'★'.repeat(TOP - n)}</i></strong><span>${mark} ${holo ? 'Holographic' : 'First edition'}</span></footer></div><div class="mc-foil"></div></div>`; };
+// one card with n stars (0: not found yet, so its back). cls: 'big' the one that comes out of the machine, 'full' the large one.
+// holo: it shines. slot: the one it is equipped in, from 0
+export function card(c, n, cls = '', { holo = false, slot = -1 } = {}) {
+  const [, , deep, bright] = SCHOOLS[schoolOf(c)], full = cls === 'full';
+  return n ? `<${full ? 'div' : 'button type="button"'} class="mc r${c.tier} l${n} ${cls}${holo ? ' holo' : ''}" data-card="${c.id}" data-n="${n}" style="--k:${deep};--b:${bright}" aria-label="${c.name}, ${RARITY[c.tier].name}, ${n} of ${TOP} stars${holo ? ', holographic' : ''}${slot >= 0 ? ', equipped' : ''}">${front(c, n, full, cls === 'big' ? loop(c, true) : '', holo)}${slot >= 0 ? `<span class="mc-worn">EQUIPPED</span>` : ''}</${full ? 'div' : 'button'}>` : `<div class="mc none r${c.tier} ${cls}" aria-label="A card not found yet, ${RARITY[c.tier].name}">${back()}<small>No. ${no(c)}</small>${rare(c)}</div>`;
+}
+const of = (s, c, cls = '', slot = deckOf(s).indexOf(c.id)) => card(c, starsOf(s, c.id), cls, { holo: isHolo(s, c.id), slot });
+// YOUR SLOTS: the cards that work, side by side, and what they give together
+export const slots = (s) => { const sum = deckSum(s); return `<div class="mc-deck">${deckOf(s).map((id, i) => { const c = id && CARDS.find((q) => q.id === id); return `<div class="mc-slot">${c ? of(s, c, '', -1) : `<div class="mc-empty"><b>${i + 1}</b><span>Empty slot</span></div>`}</div>`; }).join('')}</div><p class="mc-sum">${sum.length ? sum.map(([k, v]) => `<span style="--b:${SCHOOLS[k][3]}">${statText(k, v)}</span>`).join('') : '<em>No card is equipped.</em>'}</p>`; };
+// the whole INVENTORY: the slots, and every card there is
+export function inventory(s) {
+  const n = CARDS.filter((c) => starsOf(s, c.id)).length, h = CARDS.filter((c) => isHolo(s, c.id)).length, d = deckOf(s).filter(Boolean).length;
+  return `<h3>Equipped <small>${d} of ${SLOTS}</small></h3>${slots(s)}<h3>Inventory <small>${n} of ${CARDS.length} found${h ? ` · ${h} holographic` : ''}</small></h3><p class="mc-help">${n ? 'Pick a card to see it large, and to equip it.' : 'Mythics cards come from the card machines in the arcades.'}</p><p class="mc-levels">${RARITY.map((r, i) => { const L = CARDS.filter((c) => c.tier === i); return `<span class="r${i}"><i></i>${r.name} <b>${L.filter((c) => starsOf(s, c.id)).length}/${L.length}</b></span>`; }).join('')}</p><div class="mcs">${CARDS.map((c) => of(s, c)).join('')}</div>`;
+}
+// (who holds the save, and is told when the slots change: hud.js. busy(): a reason not to change them now)
+let host = null; export const cardHost = (h) => { host = h; };
+
+// A card that is looked at MOVES: its loop (the same picture, drawn on) comes up over the still one when the pointer or the focus
+// is on it, and is not loaded before that. The large one, and the one just out of the machine, play of themselves. One in a row at a time
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const loop = (c, small) => (calm() ? '' : `<video src="${ART}${c.id}${small ? '-s' : ''}.mp4" muted autoplay loop playsinline disablepictureinpicture tabindex="-1" aria-hidden="true"></video>`);
+let live = null;
+function move(b) { // b: the small card to play, or null
+  if (b === live && (!b || b.querySelector('video'))) return; const v = live?.querySelector('video'); live = b; if (v) { v.classList.remove('on'); setTimeout(() => { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); }, 260); }
+  const c = b && CARDS.find((q) => q.id === b.dataset.card), at = b?.querySelector('.mc-art img'); if (!at || calm()) return; b.querySelectorAll('video').forEach((q) => q.remove()); at.insertAdjacentHTML('afterend', loop(c, true)); const n = b.querySelector('video'); n.muted = true; n.play().catch(() => {});
+}
+
+// ONE CARD, LARGE: it leans with the pointer and turns over at a touch. Under it, what you can do with it: equip it, or take it
+// off; with no slot free, first the three it could take the place of. Anywhere else, or Escape, puts it away
+let view = null;
+function look(c, n, holo) {
+  const v = document.createElement('div'); v.className = 'mc-view'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-label', c.name); v.tabIndex = -1;
+  v.innerHTML = `<div class="mc-turn">${card(c, n, 'full', { holo })}<div class="mc full mc-rear l${n}">${back()}</div></div><div class="mc-do"></div><button type="button" class="mc-close" aria-label="Close">✕</button>`; v.querySelector('.mc-art img').insertAdjacentHTML('afterend', loop(c)); move(null); { const q = v.querySelector('video'); if (q) { q.muted = true; q.play().catch(() => {}); } }
+  const t = v.firstElementChild, box = v.querySelector('.mc-do'), was = document.activeElement, s = host?.state(); let over = 0;
+  const lean = (x, y) => { t.style.transform = `rotateY(${over * 180 + x * 16}deg) rotateX(${-y * 12 * (over % 2 ? -1 : 1)}deg)`; t.style.setProperty('--x', `${50 + x * 60}%`); t.style.setProperty('--y', `${50 + y * 60}%`); }, turn = () => { over++; lean(0, 0); };
+  const shut = () => { removeEventListener('keydown', key, true); view = null; v.querySelector('video')?.pause(); v.remove(); const at = was?.isConnected && was !== document.body ? was : [...document.querySelectorAll(`button.mc[data-card="${c.id}"]`)].filter((b) => b.offsetParent && getComputedStyle(b).visibility !== 'hidden').pop(); at?.focus?.({ preventScroll: true }); };
+  const btn = (act, txt, cls = '', more = '') => `<button type="button" class="mc-b ${cls}" data-do="${act}" ${more}>${txt}</button>`;
+  const say = (full) => {
+    const no = host?.busy?.(), D = s && deckOf(s), on = D?.includes(c.id);
+    box.innerHTML = !s || !starsOf(s, c.id) ? btn('turn', 'Turn over') : full ? `<p>Your slots are full. Which card should ${c.name} replace?</p><div class="mc-swap">${D.map((id, i) => { const q = CARDS.find((z) => z.id === id); return `<button type="button" class="mc-b" data-do="slot" data-n="${i}"><img src="${ART}${id}-s.webp" alt=""><b>${q.name}</b><small>${cardText(q, starsOf(s, id), isHolo(s, id))}</small></button>`; }).join('')}</div>${btn('back', 'Cancel', 'dim')}`
+      : `${no ? `<p>${no}</p>` : n < TOP ? `<p>The next copy makes it <b>${cardText(c, n + 1, holo)}</b></p>` : !holo ? `<p>The next copy makes it holographic: <b>${cardText(c, n, true)}</b></p>` : ''}${on ? btn('off', 'Take off', '', no ? 'disabled' : '') : btn('equip', 'Equip', 'on', no ? 'disabled' : '')}${btn('turn', 'Turn over')}`;
+    v.classList.toggle('swap', !!full); (box.querySelector('button:not(:disabled)') || v).focus({ preventScroll: true });
+  };
+  const act = (b) => { const k = b.dataset.do; if (k === 'turn') return turn(); if (k === 'back') return say(); if (host?.busy?.()) return say(); if (k === 'equip' && !deckOf(s).includes(null)) return say(true);
+    if (k === 'off') unequip(s, c.id); else equip(s, c.id, k === 'slot' ? +b.dataset.n : -1); host.changed(k !== 'off'); shut(); };
+  const step = (d) => { const L = [...box.querySelectorAll('button:not(:disabled)')]; if (L.length) L[(L.indexOf(document.activeElement) + d + L.length) % L.length].focus(); };
+  const key = (e) => { e.stopImmediatePropagation(); const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1, Tab: e.shiftKey ? -1 : 1 }[e.key]; if (e.key === 'Escape') { e.preventDefault(); v.classList.contains('swap') ? say() : shut(); } else if (d) { e.preventDefault(); step(d); } else if ((e.key === 'Enter' || e.key === ' ') && !v.contains(document.activeElement?.closest('button'))) { e.preventDefault(); turn(); } };
+  v.addEventListener('pointermove', (e) => { const r = v.getBoundingClientRect(); lean((e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5); });
+  v.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-do]'); if (b) act(b); else if (e.target.closest('.mc-turn')) turn(); else if (!e.target.closest('.mc-do')) shut(); });
+  addEventListener('keydown', key, true); document.body.append(v); v.focus({ preventScroll: true }); say(); view = { step, turn, shut: () => (v.classList.contains('swap') ? say() : shut()), press: () => { const b = document.activeElement; if (b && v.contains(b) && b !== v) b.click(); else turn(); } };
+}
+// a gamepad, while a card is held up (pauseMenu.js). → true: it is ours
+export function cardPad({ a, back: b, turn, go }) { if (!view) return false; if (go) view.step(go[0] + go[1] > 0 ? 1 : -1); else if (a) view.press(); else if (turn) view.turn(); else if (b) view.shut(); return true; }
+const small = (e) => e.target.closest?.('button.mc[data-card]:not(.big)') || null;
+if (typeof document !== 'undefined') {
+  document.addEventListener('playing', (e) => { if (e.target.matches?.('.mc-art video')) e.target.classList.add('on'); }, true);
+  document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') { const b = small(e); if (b) move(b); else if (live && !live.matches(':focus-visible')) move(small({ target: document.activeElement || document.body })); } });
+  document.addEventListener('focusin', (e) => move(small(e))); document.addEventListener('focusout', (e) => { if (live === e.target && !live.matches(':hover')) move(null); });
+  document.addEventListener('click', (e) => { const b = e.target.closest?.('button.mc[data-card]'), c = b && CARDS.find((q) => q.id === b.dataset.card); if (c) look(c, +b.dataset.n, b.classList.contains('holo')); });
+}

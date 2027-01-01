@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.86.0] - 2027-01-01
+
+### Added
+
+- The cards from the arcades' card machines are now **Mythics**: twelve trading cards of gods, spirits, mythic creatures and Ryfts, each with its own poster-like picture that comes alive when you look at it. Pick one to see it large and turn it over.
+- Three card slots. Equip, swap and take off cards under MYTHICS in the pause menu, or at a card machine. Not in the middle of a fight.
+- Four levels of rarity: Common, Rare, Epic and Mythic. The rarer a card, the stronger it is, and its frame shows it. The machine shows the chance of each.
+- Holographic cards: one pull in ten shines, and gives 25% more.
+
+### Changed
+
+- Only the cards in your slots work now, and each gives at least twice as much as before. A save with cards starts with its best three equipped, and keeps every card and star.
+- The machine says what a duplicate adds.
+
 ## [0.85.3] - 2027-01-01
 
 ### Fixed
@@ -2253,7 +2267,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.3...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.86.0...HEAD
+[0.86.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.3...v0.86.0
 [0.85.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.2...v0.85.3
 [0.85.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.1...v0.85.2
 [0.85.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.0...v0.85.1

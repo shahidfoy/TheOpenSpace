@@ -29,6 +29,7 @@ import { CONTACTS } from '../data/earthStory.js';
 import { applyTokens, CARD, reduced } from './motion.js';
 import { KINDS } from '../data/vending.js';
 import { VEND_ICON, boostChips, vendPanel } from './vendUi.js';
+import { cardHost, inventory } from './mythics.js';
 import { icon, vehicleIcon, vehicleShot, CONTACT_ICON } from './icons.js';
 import { PauseMenu } from './pauseMenu.js';
 import { report } from './report.js';
@@ -213,6 +214,7 @@ export class Hud {
     this.keyboard = matchMedia('(hover: hover) and (pointer: fine)').matches;
     this.pause = new PauseMenu(this, { names: VEH_NAME, esc, fmt });
     this.cityMap = new CityMap(this, { esc });
+    cardHost({ state: () => this.app.state, busy: () => (this.app.earthView.info?.fight?.fighting ? 'Not in the middle of a fight.' : ''), changed: (on) => { audio.play(on ? 'perfect' : 'kerb', { vol: 0.5 }); haptic('light'); S.emit('changed'); this.renderSheet(); } });
 
     root.addEventListener('click', (e) => {
       const t = e.target.closest('[data-open],[data-mode],[data-close],[data-act],[data-mate],[data-cls]');
@@ -1020,7 +1022,7 @@ export class Hud {
       const along = dx ? x * dx : y * dy, off = dx ? Math.abs(y) : Math.abs(x);
       if (b !== at && along > 4 && along + off * 2 < bs) { bs = along + off * 2; best = b; }
     }
-    best?.focus();
+    best?.focus(); if (!document.hasFocus()) best?.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); // (a page without the window's focus tells nobody: a gamepad works there too)
     return !!best;
   }
 
@@ -1037,6 +1039,8 @@ export class Hud {
   // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera
   // a vending machine's front (vendUi.js)
   pVend(kind) { return vendPanel(this.app.state, kind, this.app.earthView.boosts, this.bought, this.boughtN); }
+  // your Mythics cards: the three that work, and all you have found
+  pCards() { return { title: 'Mythics', kicker: 'Cards', html: inventory(this.app.state) }; }
   pPhone(tab = 'jobs', sub) {
     const e = this.app.earthView, C = e.career, s = this.app.state, E = s.earth;
     const tabs = [['jobs', 'jobs', 'JOBS'], ['gps', 'gps', 'GPS'], ['garage', 'car', 'GARAGE'], ['home', 'home', 'HOME'], ['radio', 'radio', 'RADIO'], ['camera', 'camera', 'CAMERA']]
@@ -1251,7 +1255,7 @@ export class Hud {
     const [name, arg, sub] = this.panel.split(':');
     const body = this.$('sheet-body');
     const keep = body.scrollTop;
-    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, flight: this.pFlight, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone, vend: this.pVend, menu: this.pMenu }[name];
+    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, flight: this.pFlight, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone, vend: this.pVend, cards: this.pCards, menu: this.pMenu }[name];
     const { title, kicker = '', html } = fn.call(this, arg, sub);
     this.$('sheet-title').textContent = title;
     this.$('sheet-kicker').textContent = kicker;

@@ -1,0 +1,35 @@
+// The Mythics cards' pictures and packs, with the dev server up:
+//   node scripts/card-lab/shoot.mjs art [id,id] [http://localhost:5173]    the pictures: masters of 2000 px in art-src/mythics, and the game's in public/cards/mythics
+//     (all but the dragon and Ember are made in Blender, blender/*.py: a few minutes each; BLENDER says where it is)
+//     (all but Ember are then worked up as art prints, prints.js, from their figures cut out: art-src/mythics/cuts)
+//   node scripts/card-lab/shoot.mjs loops [id,id]                         their loops, four seconds without a seam, for a card that is looked at: public/cards/mythics/<id>.mp4, and -s.mp4 in a row
+//   node scripts/card-lab/shoot.mjs masks [id,id]                         where the foil of a holographic one shines, behind its figure: <id>-h.webp
+//   node scripts/card-lab/shoot.mjs packs | cards                          then the packs (public/vend), and whole cards at print size (art-src/mythics/cards)
+import fs from 'node:fs'; import { execFileSync, spawn } from 'node:child_process'; import { chrome } from '../creator-lab/chrome.mjs';
+const [, , what = 'art', only = '', at = 'http://localhost:5173', port = 9694] = process.argv, M = 'art-src/mythics/', G = 'public/cards/mythics/'; for (const d of [M + 'cards', M + 'people', M + 'cuts', G]) fs.mkdirSync(d, { recursive: true });
+const webp = (from, to, w, q, h = -1) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', from, '-vf', `scale=${w}:${h}:flags=lanczos`, '-c:v', 'libwebp', '-quality', String(q), to]), save = (f, b) => fs.writeFileSync(f, Buffer.from(b, 'base64'));
+// how each card's picture is made: by this lab (scenes.js) unless it says here
+const BLENDER = process.env.BLENDER || 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe', RYFT = { stairs: 'shadling', horse: 'ravager', rope: 'stalker', breath: 'riftborn' }, MADE = { bath: 'tortoise', sprint: 'phoenix', cuts: 'susanoo', straw: 'raijin', step: 'nekomata', sleep: 'dreamram' };
+const SWORDSMAN = '(M00|N00|F00|worn|blade|guard|grip|pommel)', but = (names) => ({ HIDE: `(${names})(\\.|$)` }); // (what is left out of a figure's own picture, by the names its script gives)
+const RIFT = (more) => but(`bolt|rain|spark|towers|signs|ledges|street|slab|near|m${more}`);
+// the prints: which figures each is made of, cut out of their pictures
+const CUTS = { sprint: { phoenix: but('water|ember') }, cuts: { susanoo: { KEEP: `${SWORDSMAN}|arc` }, serpents: { HIDE: `${SWORDSMAN}|arc|water|rain|bolt` } }, straw: { raijin: but('bolt|spark|arc') }, step: { nekomata: but('tiles|ridge|course|m|spark') }, sleep: { dreamram: but('star|string|moon|dust|t') }, bath: { tortoise: but('lake|foam') }, stairs: { shadling: RIFT('|arc') }, horse: { ravager: RIFT('|arc') }, rope: { stalker: RIFT('') }, breath: { riftborn: RIFT('|arc') }, falls: { dragon: null } };
+const inBlender = (id, to = id, samples = 96, env = {}) => execFileSync(BLENDER, ['-b', '-noaudio', '--python-exit-code', '1', '-P', `scripts/card-lab/blender/${MADE[id] || 'ryft'}.py`, '--', `${process.cwd()}/${M}${to}.png`, '2000', String(samples)], { stdio: 'ignore', env: { ...process.env, WHO: RYFT[id] || '', ...env } });
+const c = await chrome({ port: +port });
+try {
+  const p = await c.page(`${at}/scripts/card-lab/${what === 'art' ? 'index' : 'print'}.html`, { w: 750, h: 1050, dpr: 2 }); await p.until('window.ready'); const PEOPLE = what === 'art' ? await p.run('PEOPLE') : [], ids = only ? only.split(',') : await p.run('IDS');
+  if (what === 'art') for (const id of ids) {
+    if (CUTS[id]) { if (PEOPLE.includes(id)) fs.writeFileSync(`${M}people/${id}.json`, await p.run(`person('${id}')`)); for (const [n, env] of Object.entries(CUTS[id])) if (env) inBlender(id, `cuts/${n}`, 40, { CUT: '1', ...env }); else save(`${M}cuts/${n}.png`, await p.run('cutOut()'));
+      const q = await c.page(`${at}/scripts/card-lab/prints.html`); await q.until('window.ready'); save(`${M}${id}.png`, await q.run(`print('${id}')`)); if (q.log.length) console.log(q.log.slice(0, 4).join('\n')); }
+    else if (MADE[id] || RYFT[id]) { if (PEOPLE.includes(id)) fs.writeFileSync(`${M}people/${id}.json`, await p.run(`person('${id}')`)); inBlender(id); } else if (id === 'moon') { const e = await c.page(`${at}/scripts/card-lab/ember.html`); await e.until('window.ready'); save(`${M}${id}.png`, await e.run('shot(2000)')); } else save(`${M}${id}.png`, await p.run(`shot('${id}', 2000, 2000, 2)`));
+    webp(`${M}${id}.png`, `${G}${id}.webp`, 960, 86); webp(`${M}${id}.png`, `${G}${id}-s.webp`, 320, 84); console.log(id); }
+  if (what === 'loops') for (const id of ids) {
+    const q = await c.page(`${at}/scripts/card-lab/${id === 'moon' ? 'ember' : 'prints'}.html`), F = 120, mp4 = (w, crf, to) => ['-map', `[${w}]`, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(crf), '-maxrate', w > 400 ? '5M' : '1200k', '-bufsize', w > 400 ? '8M' : '2M', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-movflags', '+faststart', '-an', `${G}${id}${to}.mp4`]; await q.until('window.ready');
+    const f = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '30', '-i', '-', '-filter_complex', '[0]scale=in_range=pc:out_range=tv:out_color_matrix=bt709,split[a][b];[a]scale=800:800:flags=lanczos[800];[b]scale=320:320:flags=lanczos[320]', ...mp4(800, 25, ''), ...mp4(320, 26, '-s')], { stdio: ['pipe', 'inherit', 'inherit'] }), done = new Promise((ok, no) => f.on('close', (n) => (n ? no(new Error(`ffmpeg ${n}`)) : ok())));
+    for (let i = 0; i < F; i++) if (!f.stdin.write(Buffer.from(await q.run(id === 'moon' ? `moment(${i}, ${F})` : `moment('${id}', ${i / F})`), 'base64'))) await new Promise((r) => f.stdin.once('drain', r)); f.stdin.end(); await done; if (q.log.length) console.log(q.log.slice(0, 4).join('\n')); console.log(id, 'loop'); }
+  if (what === 'masks') { const q = await c.page(`${at}/scripts/card-lab/prints.html`), e = await c.page(`${at}/scripts/card-lab/ember.html`); await q.until('window.ready'); await e.until('window.ready'); for (const id of ids) save(`${G}${id}-h.webp`, await (id === 'moon' ? e : q).run(id === 'moon' ? 'mask()' : `mask('${id}')`)); console.log(ids.join(' '), 'masks'); }
+  if (what === 'packs') { for (let i = 0; i < 6; i++) { save(`${M}pack-${i}.png`, await p.run(`pack(${i})`)); webp(`${M}pack-${i}.png`, `public/vend/pack-${i}.webp`, 384, 88); } save(`${M}packs.png`, await p.run('fan()')); webp(`${M}packs.png`, 'public/vend/packs.webp', 840, 88); }
+  if (what === 'cards') await p.cdp('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } }); // (clear outside its round corners)
+  if (what === 'cards') for (const id of [...ids, ...(only ? [] : ['back'])]) for (const n of id === 'back' ? [1] : [1, 2, 3]) { await p.run(`show('${id}', ${n})`); const r = await p.cdp('Page.captureScreenshot', { format: 'png' }); save(`${M}cards/${id}${id === 'back' ? '' : '-' + n}.png`, r.data); }
+  if (p.log.length) console.log(p.log.slice(0, 4).join('\n'));
+} finally { await c.close(); }
