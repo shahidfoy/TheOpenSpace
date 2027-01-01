@@ -1,6 +1,7 @@
 import { RES, RES_KEYS, BUILDINGS, TECHS, SHIPS, SKIFF, DRIVES, GOALS, MARKET } from '../data/economy.js';
 import { BODIES, C_KMS, AU_KM, FIELDS } from '../data/bodies.js';
 import { BODY, distKm, orbitTilt } from '../sim/orbits.js';
+import { whereabouts } from '../sim/fleetOrders.js';
 import * as S from '../sim/state.js';
 import { backButton, haptic, notify } from '../telegram.js';
 import { PLACES, ATTRIBUTION, gc, stormPlaces } from '../render/earthView.js';
@@ -127,6 +128,7 @@ const TEMPLATE = `
     <div class="seg cy-seg opt" id="cy-preset"><button data-act="cyPreset" data-arg="all">ALL</button><button data-act="cyPreset" data-arg="clear">NO CLOUDS</button><button data-act="cyPreset" data-arg="cables">CABLES ONLY</button><button data-act="cyPreset" data-arg="threats">THREATS ONLY</button></div>
     <div class="seg cy-seg opt" id="cy-layers">${CYBER_LAYERS.map((k) => `<button data-act="cyLayer" data-arg="${k}">${k.toUpperCase()}</button>`).join('')}</div>
     <div class="seg cy-seg opt" id="cy-sources"></div>
+    <div class="maships" id="maships"></div>
     <div class="legend" id="legend"></div>
   </div>
 </div>
@@ -273,8 +275,11 @@ export class Hud {
       case 'sell': S.sell(s, arg, arg2 === 'all' ? 1e9 : +arg2); break;
       case 'buy': S.buy(s, arg, +arg2); break;
       case 'teleport': this.close(); this.app.teleport(arg); return;
-      case 'rejoin': this.close(); this.app.rejoinFleet(); return;
-      case 'findFleet': this.close(); this.app.mapView.focus('fleet', this.app.mapView.mode() === 'true' ? 0.05 : 14); this.syncNav(); return;
+      case 'rejoin': this.close(); this.app.rejoinFleet(+arg || null); return;
+      case 'leaveFleet': this.close(); this.app.leaveFleet(); return;
+      case 'world': this.app.selectBody(arg); return;
+      case 'locate': this.app.mapView.locate(arg === 'fleet' ? arg : +arg); this.syncNav(); return;
+      case 'findFleet': this.close(); this.app.mapView.locate('fleet'); this.syncNav(); return;
       case 'launchTo': {
         const ship = S.dockedAt(s, s.presence).find((x) => x.type === arg2) || s.ships.find((x) => x.status === 'docked' && x.type === arg2);
         if (ship) { S.launch(s, ship.id, arg); notify('success'); }
@@ -285,7 +290,7 @@ export class Hud {
         this.escortSel.has(id) ? this.escortSel.delete(id) : this.escortSel.add(id);
         break;
       }
-      case 'voyage': this.close(); notify('success'); this.app.startVoyage(arg, [...this.escortSel]); return;
+      case 'voyage': this.close(); notify('success'); this.app.startVoyage(arg, [...this.escortSel], arg2 !== 'stay'); return;
       case 'mapView': this.close(); this.app.mapView.setView(arg); this.syncNav(); return;
       case 'cyberPlace': this.open(`cyber:${arg}`); return;
       case 'mapScale': this.app.mapView.setScale(arg); this.syncNav(); return;
@@ -509,7 +514,7 @@ export class Hud {
     this.root.classList.toggle('mode-earth', earth);
     if (!earth) { this.root.classList.toggle('earth-foot', this.sim()); this.root.classList.remove('earth-ride', 'mode-drive'); } // (going home from the street left its fighting pad on in space)
     const surf = this.app.mode === 'surface';
-    this.$('eden-home').hidden = !(earth || surf);
+    this.$('eden-home').hidden = !(earth || surf || voyage);
     this.root.querySelector('.hold.mine span').textContent = earth ? (this.app.earthView.walk.active ? 'ATTACK' : 'BRAKE') : surf || this.sim() ? 'ATTACK' : voyage ? 'SALVAGE' : 'MINE';
     this.root.querySelector('.hold.boost').textContent = surf || this.sim() || (earth && this.app.earthView.walk.active) ? 'SPRINT' : 'BOOST';
     const at = this.$('attrib'); at.textContent = earth ? ATTRIBUTION : ''; at._html = null;
@@ -622,7 +627,7 @@ export class Hud {
 
   updateTop() {
     const s = this.app.state, base = s.bases[s.presence], body = BODY[s.presence];
-    const aboard = this.app.localView.mode === 'voyage' && this.app.mode !== 'map' && !!s.voyage;
+    const aboard = this.app.localView.mode === 'voyage' && this.app.mode !== 'map' && S.rideOf(s);
     this.$('w-cr').textContent = fmt(s.wallet.credits);
     this.$('w-rp').textContent = fmt(s.wallet.rp);
     const cap = S.capOf(base), rates = base._rates || {};
@@ -632,15 +637,38 @@ export class Hud {
     const p = base._power || { f: 1, prod: 0, use: 0 };
     const pk = p.use ? Math.min(1, p.prod / p.use) : 1;
     this.$('loc').innerHTML = aboard
-      ? `<span class="loc-k">IN TRANSIT</span><span class="loc-n">${BODY[s.voyage.from].name} → ${BODY[s.voyage.to].name}</span><span class="loc-s">uplink base · ${body.base}</span>`
+      ? `<span class="loc-k">IN TRANSIT</span><span class="loc-n">${BODY[aboard.from].name} → ${BODY[aboard.to].name}</span><span class="loc-s">uplink base · ${body.base}</span>`
       : `<span class="loc-k">${kindName[body.kind].toUpperCase()} · ${body.name.toUpperCase()}</span><span class="loc-n">${body.base}</span><span class="loc-s ${p.f < 1 ? 'low' : ''}"><span class="pbar"><i style="width:${pct(pk)}"></i></span>${fmt(p.prod)}/${fmt(p.use)} MW${p.f < 1 ? ' · BROWNOUT' : ''}</span>`;
     const g = GOALS[s.goalIdx];
     this.$('goal').innerHTML = g ? `<span class="g-k">OBJECTIVE ${s.goalIdx + 1}/${GOALS.length}</span><span class="g-t">${g.title}</span><span class="g-x">${g.text}</span>` : '<span class="g-k">ALL OBJECTIVES COMPLETE</span><span class="g-t">The solar system is yours</span>';
-    this.updateVoyageBanner();
+    this.updateVoyageBanner(); this.updateMapShips();
+  }
+
+  // the map's list of everywhere your ships are, each with a way straight there
+  updateMapShips() {
+    const el = this.$('maships'), on = this.app.mode === 'map' && this.app.mapView.view === 'system', L = on ? whereabouts(this.app.state) : [], t = S.simNow(this.app.state);
+    el.hidden = !L.length; if (!L.length) return;
+    setHtml(el, `<b>YOUR SHIPS</b>${L.map((x) => {
+      const say = `<span>${x.name}</span><small>${x.kind === 'dock' ? (x.n ? `${x.n} docked` : 'home') : `→ ${BODY[x.to].name} · <i></i>`}</small>`;
+      return `<div class="ms">${x.kind === 'dock' ? `<button class="ms-n" data-act="world" data-arg="${x.id}">${say}</button>` : `<button class="ms-n" data-act="locate" data-arg="${x.id}">${say}</button>`}${x.here ? '<em>YOU ARE HERE</em>' : this.jumpBtn(x, 'btn sm')}</div>`;
+    }).join('')}`);
+    const T = L.filter((x) => x.arrive); el.querySelectorAll('small i').forEach((e, i) => { e.textContent = fmtDur(T[i].arrive - t); });
+  }
+  jumpBtn(x, cls, text = 'JUMP') {
+    const [act, arg] = x.kind === 'fleet' ? ['rejoin', ''] : x.kind === 'trip' ? ['rejoin', x.id] : x.id === 'earth' && this.app.state.aboard ? ['toEden', ''] : ['teleport', x.id];
+    return `<button class="${cls}" data-act="${act}" data-arg="${arg}">${text}</button>`;
+  }
+  // a ship picked on the map
+  pFlight(id) {
+    const s = this.app.state, t = S.simNow(s), x = whereabouts(s).find((q) => String(q.id) === id);
+    if (!x) return { title: 'Landed', kicker: 'Your ships', html: '<p class="note">This ship has reached its world.</p>' };
+    const k = Math.min(1, (t - x.depart) / Math.max(1, x.arrive - x.depart));
+    return { title: x.name, kicker: `${BODY[x.from].name} → ${BODY[x.to].name}`, html: `<div class="vcard"><div class="v-bar"><i style="width:${pct(k)}"></i></div><div class="v-f"><span>ETA ${fmtDur(x.arrive - t)}</span><span>${fmtKm(distKm(x.from, x.to, t) * (1 - k))} to go</span></div>
+      ${x.here ? '<button class="btn big ghost" data-act="leaveFleet">LEAVE · IT FLIES ON</button>' : this.jumpBtn(x, 'btn big', 'JUMP THERE')}</div><p class="note">It flies on by itself whether you are there or not. Come and go as you like.</p>` };
   }
 
   updateVoyageBanner() {
-    const s = this.app.state, v = s.voyage, el = this.$('voyage');
+    const s = this.app.state, v = S.rideOf(s) || s.voyage, el = this.$('voyage');
     if (!v) { el.classList.remove('show'); return; }
     const t = S.simNow(s), k = (t - v.depart) / (v.arrive - v.depart);
     const aboard = s.aboard;
@@ -651,12 +679,12 @@ export class Hud {
     const map = this.app.mode === 'map';
     setHtml(el, `<div class="v-h"><span class="v-k">◆ AUTOPILOT</span><span class="v-r">${BODY[v.from].name} → <b>${BODY[v.to].name}</b></span><span class="v-eta"></span></div>
       <div class="v-bar"><i></i></div>
-      <div class="v-f"><span>${fmt(v.kms)} km/s</span><span>${v.escorts.length ? `${v.escorts.length + 1} ships` : 'solo'}</span>
-      ${map ? '<button class="btn sm ghost" data-act="findFleet">◆ LOCATE</button>' : ''}${aboard ? '<span class="v-z"></span>' : '<button class="btn sm" data-act="rejoin">REJOIN FLEET</button>'}</div>`);
+      <div class="v-f"><span>${fmt(v.kms)} km/s</span><span>${v.trip ? v.name : v.escorts.length ? `${v.escorts.length + 1} ships` : 'solo'}</span>
+      ${map ? '<button class="btn sm ghost" data-act="findFleet">◆ LOCATE</button>' : ''}${aboard ? '<span class="v-z"></span><button class="btn sm ghost" data-act="leaveFleet">LEAVE FLEET</button>' : '<button class="btn sm" data-act="rejoin">JOIN FLEET</button>'}</div>`);
     el.querySelector('.v-eta').textContent = fmtDur(v.arrive - t);
     el.querySelector('.v-bar i').style.width = pct(k);
     const z = el.querySelector('.v-z');
-    if (z) z.textContent = lv.mode === 'voyage' ? lv.info.zone : '';
+    if (z) z.textContent = lv.mode === 'voyage' && !map ? lv.info.zone : ''; // (on the map its buttons need the room)
   }
 
   updatePilot() {
@@ -1223,7 +1251,7 @@ export class Hud {
     const [name, arg, sub] = this.panel.split(':');
     const body = this.$('sheet-body');
     const keep = body.scrollTop;
-    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone, vend: this.pVend, menu: this.pMenu }[name];
+    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, flight: this.pFlight, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone, vend: this.pVend, menu: this.pMenu }[name];
     const { title, kicker = '', html } = fn.call(this, arg, sub);
     this.$('sheet-title').textContent = title;
     this.$('sheet-kicker').textContent = kicker;
@@ -1307,7 +1335,7 @@ export class Hud {
     const voyage = v ? `<div class="vcard"><div class="v-h"><span class="v-k">◆ YOUR FLEET</span><span class="v-r">${BODY[v.from].name} → <b>${BODY[v.to].name}</b></span></div>
         <div class="v-bar"><i style="width:${pct((t - v.depart) / (v.arrive - v.depart))}"></i></div>
         <div class="v-f"><span>ETA ${fmtDur(v.arrive - t)}</span><span>${fmt(v.kms)} km/s</span><span>hold ${fmt(Object.values(v.cargo).reduce((a, b) => a + b, 0))}/${S.fleetCap(s, v.escorts)} t</span></div>
-        ${s.aboard ? '' : '<button class="btn big" data-act="rejoin">REJOIN FLEET · UPLINK TO SKIFF</button>'}</div>` : '';
+        ${s.aboard && !s.riding ? '<button class="btn big ghost" data-act="leaveFleet">LEAVE FLEET · IT FLIES ON</button>' : '<button class="btn big" data-act="rejoin">JOIN FLEET · UPLINK TO SKIFF</button>'}</div>` : '';
     const build = Object.entries(SHIPS).map(([k, sh]) => `<div class="card">
       <div class="card-h"><span class="tag">${k === 'seed' ? 'SED' : 'HAU'}</span><b>${sh.name}</b><span class="lv">${Math.round(sh.speed * 100)}% SPD</span></div><p>${sh.desc}</p>
       <div class="card-f"><div class="costs">${this.costHtml(sh.cost, 'earth')}</div>
@@ -1317,7 +1345,8 @@ export class Hud {
       if (tr) {
         const k = Math.min(1, (t - tr.depart) / (tr.arrive - tr.depart));
         return `<div class="ship"><b>${SHIPS[sh.type].name} #${sh.id}</b><span>${tr.type === 'return' ? 'Returning from' : 'En route to'} ${BODY[tr.type === 'return' ? tr.from : tr.to].name}</span>
-          <div class="bar"><i style="width:${pct(k)}"></i></div><small>ETA ${fmtDur(tr.arrive - t)}</small></div>`;
+          <div class="bar"><i style="width:${pct(k)}"></i></div><small>ETA ${fmtDur(tr.arrive - t)}</small>
+          ${s.aboard && s.riding === tr.id ? '<button class="btn sm ghost" data-act="leaveFleet">LEAVE</button>' : `<button class="btn sm" data-act="rejoin" data-arg="${tr.id}">JOIN</button>`}</div>`;
       }
       if (sh.status === 'fleet') return `<div class="ship fleet"><b>${SHIPS[sh.type].name} #${sh.id}</b><span>Flying in your convoy</span></div>`;
       return `<div class="ship"><b>${SHIPS[sh.type].name} #${sh.id}</b><span>Docked at ${BODY[sh.at || 'earth'].base}</span>
@@ -1325,7 +1354,7 @@ export class Hud {
     }).join('') || '<p class="note">No ships yet. Build an Orbital Shipyard at Eden, then build ships here.</p>';
     return {
       title: 'Fleet', kicker: `${S.drive(s).name} · ${fmt(S.drive(s).kms)} km/s`,
-      html: `${voyage}<p class="note">To fly with your ships, open MAP, pick a world and tap AUTOPILOT FLEET. The convoy cruises at the speed of its slowest hull.</p>
+      html: `${voyage}<p class="note">To send your ships together, open MAP, pick a world and look under AUTOPILOT FLEET: stay where you are, or fly along. The convoy cruises at the speed of its slowest hull.</p>
         <h3>Ships</h3>${ships}<h3>Shipyard</h3>${build}`,
     };
   }
@@ -1385,7 +1414,8 @@ export class Hud {
       actions += `<div class="plan"><div class="plan-h"><span>AUTOPILOT FLEET</span><b>${fmtDur(S.travelMs(s, here, id, t, kms))}</b></div>
         <div class="escorts"><span class="esc lead">KESTREL SKIFF<small>you · ${SKIFF.cargo} t</small></span>${picks}</div>${solo}
         <div class="plan-f">${fmt(kms)} km/s convoy · hold ${S.fleetCap(s, escorts)} t · from ${BODY[here].name}</div>
-        <button class="btn big" data-act="voyage" data-arg="${id}" ${cv.ok ? '' : 'disabled'}>${cv.ok ? `ENGAGE AUTOPILOT → ${b.name.toUpperCase()}` : cv.why}</button></div>`;
+        ${!cv.ok ? `<button class="btn big" disabled>${cv.why}</button>` : `${escorts.length ? `<button class="btn big" data-act="voyage" data-arg="${id}" data-arg2="stay">SEND FLEET · STAY HERE</button>` : ''}
+        <button class="btn big${escorts.length ? ' ghost' : ''}" data-act="voyage" data-arg="${id}" data-arg2="ride">FLY ALONG → ${b.name.toUpperCase()}</button>`}</div>`;
     } else actions += `<div class="note">${s.aboard ? 'Your fleet is bound here.' : 'You are here.'}</div>`;
     const seedEarth = s.ships.find((x) => x.type === 'seed' && x.status === 'docked');
     const haul = s.ships.find((x) => x.type === 'hauler' && x.status === 'docked' && (x.at || 'earth') !== id);
@@ -1400,7 +1430,7 @@ export class Hud {
         <div class="row"><span>Light-time</span><b>${fmtDur((km / C_KMS) * 1000)}</b></div></div>` : ''}
         <h3>Orbital field</h3><div class="field"><b>${f.name}</b><div class="costs">${Object.keys(f.res).map((r) => `<span class="cost">${resIcon(r)}</span>`).join('') || '<span class="note">nothing to collect</span>'}</div></div>
         <h3>Drone yield per level</h3><div class="costs">${res}</div>
-        ${inbound.map((tr) => `<div class="note">Inbound ${tr.type === 'found' ? 'Seed Ship' : 'Hauler'} · ETA ${fmtDur(tr.arrive - t)}</div>`).join('')}
+        ${inbound.map((tr) => `<div class="note">Inbound ${tr.type === 'found' ? 'Seed Ship' : 'Hauler'} · ETA ${fmtDur(tr.arrive - t)}${s.riding === tr.id ? '' : ` <button class="btn sm" data-act="rejoin" data-arg="${tr.id}">JOIN</button>`}</div>`).join('')}
         <div class="actions">${actions}</div>`,
     };
   }

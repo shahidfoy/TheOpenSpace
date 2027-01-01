@@ -3,6 +3,7 @@
 //   formUrl(report)      -> the bug form on GitHub, filled in (when the game's own way there is shut)
 // Nothing about who they are, and nothing of their graphics chip (the settings promise that it stays on their machine).
 import { BODY } from './orbits.js';
+import { rideOf } from './state.js';
 
 const REPO = 'https://github.com/shahidfoy/TheOpenSpace', MODES = { map: 'Map' };
 export const KINDS = [['broken', 'Something is broken'], ['looks', 'Something looks wrong'], ['idea', 'I have an idea']];
@@ -35,7 +36,7 @@ function where(app) {
   if (app.mode === 'ship') return aboard(app);
   if (app.mode === 'surface') return { place: `${BODY[s.presence]?.name || s.presence}, on the ground`, facts: [['Position', xyz(app.surfaceView.pilot?.pos)]] };
   if (app.mode === 'map') return { place: 'Map', facts: [['View', app.mapView.view]] };
-  if (s.voyage && s.aboard) return { place: `On the way to ${BODY[s.voyage.to]?.name || s.voyage.to}`, facts: [] };
+  const r = rideOf(s); if (r) return { place: `On the way to ${BODY[r.to]?.name || r.to}`, facts: [] };
   return { place: `In space, ${base}`, facts: [['Position', xyz(app.localView.craft?.position)]] };
 }
 

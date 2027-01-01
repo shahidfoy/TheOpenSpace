@@ -76,6 +76,8 @@ body.eden-nav #ui, body.eden-nav #labels, body.eden-nav .ship-hud > :not(.eden-u
 .evn-rew { display: grid; gap: 3px; margin-bottom: 12px; font-size: 12.5px; color: #a8efc4; }
 .evn-launch { position: sticky; bottom: 0; flex: none; z-index: 2; margin: auto -18px 0; min-height: 60px; font-size: 20px; letter-spacing: 0.12em; color: #221400; background: linear-gradient(180deg, #ffd58c, #ffb547); border: 0; border-radius: 0 0 13px 13px; transition: filter 0.15s; } .evn-launch b { font-weight: 700; } .evn-launch:hover { filter: brightness(1.08); } .evn-launch:disabled { color: #8ea3b0; background: #13202d; cursor: default; filter: none; }
 
+.evf-along { flex: none; margin: 14px 0; } .evf-along small { display: block; font-size: 12px; color: #9fb6c5; } .evf-along:disabled { opacity: 0.45; cursor: default; }
+
 /* the game modes */
 .ev-nav > .evn-modes { grid-column: 2; grid-row: 2; display: flex; justify-content: center; justify-self: center; gap: 3px; min-width: 0; max-width: 100%; padding: 4px; background: var(--pane); border: 1px solid var(--line2); border-radius: 12px; }
 .evn-mode { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 12px; font-size: 13.5px; white-space: nowrap; color: #c4d6e2; background: transparent; border: 0; border-radius: 9px; } .evn-mode i { font-style: normal; font-size: 16px; } .evn-mode b { font-weight: 500; } .evn-mode:hover { color: #fff; background: rgba(150, 205, 235, 0.14); } .evn-mode.none { opacity: 0.5; } .evn-mode.on { opacity: 1; color: #04121a; background: var(--h); } .evn-mode.on b { font-weight: 600; }

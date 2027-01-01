@@ -11,7 +11,7 @@ import { picHtml } from './navPics.js';
 //
 //   seed     one way, to a world without an outpost: it becomes one
 //   hauler   to an outpost and back to Eden with its best cargo
-//   you      with your skiff and the ships docked where you are: the convoy flies on autopilot, with you aboard
+//   you      with your skiff and the ships docked where you are: the convoy flies on autopilot, with you aboard or, if other ships go, without you
 const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const n0 = (v) => Math.floor(v).toLocaleString('en-US'), WHAT = { seed: 'Seed Ship', hauler: 'Hauler' };
 
@@ -63,11 +63,12 @@ export class FleetUi {
       <div class="evn-hero">${picHtml(to === 'earth' ? { id: 'earth' } : page, true)}<div class="evn-title"><small>${esc(who.toUpperCase())}</small><h2>${T?.type === 'return' ? `Home from ${esc(the(to))}` : `To ${esc(the(to))}`}</h2><div class="evn-tag">${s.bases[to] ? `Your outpost: ${esc(b.base)}` : 'No outpost yet'}</div></div></div>
       <div class="evn-facts">${facts.map(([k, v]) => `<span><small>${k}</small><b>${v}</b></span>`).join('')}</div>
       ${T ? `<i class="evf-bar big"><i data-bar="${T.depart},${T.arrive}" style="width:${(partOf(T, t) * 100).toFixed(1)}%"></i></i><p class="evn-desc">${!sh ? 'The convoy is on autopilot and keeps flying, also while you are away.' : T.type === 'return' ? 'On its way back to Eden.' : sh.type === 'seed' ? `It becomes your outpost ${esc(b.base)} when it lands.` : `It loads up at ${esc(b.base)}, then comes home by itself.`}${cargo.length ? ` In the hold: ${cargo.map(([r, q]) => `${n0(q)} t ${RES[r].name.toLowerCase()}`).join(', ')}.` : ''}</p>` : ''}
-      ${!T && !sh ? `<div class="evn-sec">Ships that fly with you</div>${kids.length ? `<div class="evn-opts">${kids.map((x) => { const on = !this.off.has(x.id); return `<button class="evn-opt tick${on ? ' on' : ''}" aria-pressed="${on}" data-e="escort" data-a="${x.id}"><i></i><span>${WHAT[x.type]} ${x.id}<small>${x.type === 'seed' ? 'founds an outpost where you land' : `+${SHIPS.hauler.cargo} t of hold`}</small></span></button>`; }).join('')}</div>` : `<p class="evn-desc">None are docked at ${esc(BODY[s.presence].base)}, so you would fly alone.</p>`}` : ''}
+      ${!T && !sh ? `<div class="evn-sec">Ships in the convoy</div>${kids.length ? `<div class="evn-opts">${kids.map((x) => { const on = !this.off.has(x.id); return `<button class="evn-opt tick${on ? ' on' : ''}" aria-pressed="${on}" data-e="escort" data-a="${x.id}"><i></i><span>${WHAT[x.type]} ${x.id}<small>${x.type === 'seed' ? 'founds an outpost where you land' : `+${SHIPS.hauler.cargo} t of hold`}</small></span></button>`; }).join('')}</div>` : `<p class="evn-desc">None are docked at ${esc(BODY[s.presence].base)}, so you would fly alone.</p>`}` : ''}
       ${why ? `<div class="evn-why">${esc(why)}</div>` : ''}
       ${pickable.length ? `<div class="evn-sec">Where to</div><div class="evf-worlds">${pickable.map((id) => `<button class="${id === to ? 'on' : ''}" aria-pressed="${id === to}" data-e="world" data-a="${id}">${picHtml({ id: `at-${id}`, world: id })}<span><b>${esc(BODY[id].name)}</b><small>${this.dur(this.time(sh, id))}</small></span></button>`).join('')}</div>` : ''}
       ${!T && sh ? `<p class="evn-desc">${esc(SHIPS[sh.type].desc)}</p>` : ''}
-      ${T ? (sh || s.aboard ? '' : '<button class="evn-launch" data-e="rejoin"><b>REJOIN</b></button>') : `<button class="evn-launch" data-e="send" ${why ? 'disabled' : ''}><b>${sh ? 'SEND' : 'FLY THERE'}</b></button>`}`;
+      ${!T && !sh && this.escorts.length ? `<button class="evn-opt evf-along" data-e="along" ${why ? 'disabled' : ''}><span>Fly along<small>leave here and travel with the convoy</small></span></button>` : ''}
+      ${T ? (s.aboard && (s.riding || null) === (sh ? T.id : null) ? '' : `<button class="evn-launch" data-e="rejoin" data-a="${sh ? T.id : ''}"><b>JOIN</b></button>`) : `<button class="evn-launch" data-e="send" ${why ? 'disabled' : ''}><b>${sh || this.escorts.length ? 'SEND' : 'FLY THERE'}</b></button>`}`;
   }
   // clocks and bars run on without the page being made anew
   tick() { const t = S.simNow(this.s); for (const e of this.ui.$nav.querySelectorAll('[data-eta]')) { const x = this.dur(Math.max(0, +e.dataset.eta - t)); if (e.textContent !== x) e.textContent = x; } for (const e of this.ui.$nav.querySelectorAll('[data-bar]')) { const [a, b] = e.dataset.bar.split(',').map(Number); e.style.width = `${(partOf({ depart: a, arrive: b }, t) * 100).toFixed(1)}%`; } }
@@ -82,13 +83,15 @@ export class FleetUi {
     else if (e === 'escort') { const id = +a; this.off.has(id) ? this.off.delete(id) : this.off.add(id); this.show(); }
     else if (e === 'makeShip') { const n = s.nextId; S.buildShip(s, a); if (s.ships.some((x) => x.id === n)) this.pick(n); app.save(); }
     else if (e === 'makeYard') { S.build(s, 'earth', 'shipyard'); app.save(); }
-    else if (e === 'rejoin') { this.ui.closeNav(); app.rejoinFleet(); }
+    else if (e === 'rejoin') { this.ui.closeNav(); app.rejoinFleet(+a || null); }
     else if (e === 'send') this.send();
+    else if (e === 'along') this.send(true);
     else return false;
     return true;
   }
-  send() {
+  // a convoy goes without you unless you say so; with no other ship in it, it is you who flies
+  send(along = false) {
     const s = this.s, sh = this.ship; if ((sh ? tripOf(s, sh) : s.voyage) || whyNot(s, sh, this.to, this.escorts)) return;
-    if (sh) { S.launch(s, sh.id, this.to); this.ui.app.save(); this.show(); } else { const L = this.escorts; this.ui.closeNav(); this.ui.app.startVoyage(this.to, L); }
+    if (sh) { S.launch(s, sh.id, this.to); this.ui.app.save(); this.show(); } else { const L = this.escorts, ride = along || !L.length; if (ride) this.ui.closeNav(); this.ui.app.startVoyage(this.to, L, ride); if (!ride) this.show(); }
   }
 }

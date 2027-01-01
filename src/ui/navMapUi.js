@@ -1,7 +1,7 @@
 import { here, itemOf } from '../data/navIndex.js';
 import { DEST } from '../data/destinations.js';
 import { BODY, distKm } from '../sim/orbits.js';
-import { simNow } from '../sim/state.js';
+import { rideOf, simNow } from '../sim/state.js';
 import { declutter, farText, groundKm, lightTime } from './navGeo.js';
 import { LEVELS } from '../render/eden/navMap.js';
 
@@ -29,8 +29,8 @@ export class MapUi {
   get map() { return this.ui.view.galaxy; }
   // where you are: Eden over the ground below it, or on its way
   home() {
-    const app = this.ui.app, s = app.state, v = s.voyage, t = simNow(s), g = s.presence === 'earth' ? app.localView.groundBelow?.() : null, r = (x) => Math.round(x * 4) / 4;
-    return { world: s.presence, bases: Object.keys(s.bases), lat: g ? r(g.lat) : 0, lon: g ? r(g.lon) : 0, trip: v && s.aboard ? { from: v.from, to: v.to, k: Math.round((t - v.depart) / Math.max(1, v.arrive - v.depart) * 48) / 48 } : null };
+    const app = this.ui.app, s = app.state, v = rideOf(s), t = simNow(s), g = s.presence === 'earth' ? app.localView.groundBelow?.() : null, r = (x) => Math.round(x * 4) / 4;
+    return { world: s.presence, bases: Object.keys(s.bases), lat: g ? r(g.lat) : 0, lon: g ? r(g.lon) : 0, trip: v ? { from: v.from, to: v.to, k: Math.round((t - v.depart) / Math.max(1, v.arrive - v.depart) * 48) / 48 } : null };
   }
   tick(dt) { if ((this.acc += dt) < 1) return; this.acc = 0; const M = this.map; if (!M) return; const t = simNow(this.ui.app.state); M.setHome(this.home()); if (Math.abs(t - (M.t || 0)) > 20000) M.setTime(t); M.setTrips(this.ui.fleet.trips()); this.line(); }
   open() { this.acc = 9; this.big = null; for (const [, q] of this.names) q.el.remove(); this.names.clear(); this.tick(0); this.trail(); }

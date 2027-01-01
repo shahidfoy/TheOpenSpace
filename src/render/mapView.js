@@ -589,8 +589,9 @@ export class MapView {
     });
     const up = (e) => {
       if (pts.has(e.pointerId) && pts.size === 1 && down && down.moved < 10 && active() && this.view === 'system') {
-        // the fleet marker wins when it sits on top of a planet (it starts right at one)
-        if (this.pickFleet(e.clientX, e.clientY)) this.focus('fleet', this.mode() === 'true' ? 0.05 : 14);
+        // a ship beside a world (it starts right at one) is picked if it is the nearer of the two
+        const ship = this.pickShip(e.clientX, e.clientY);
+        if (ship) this.app.selectShip(ship);
         else {
           const id = this.pick(e.clientX, e.clientY);
           if (id) this.app.selectBody(id);
@@ -629,11 +630,20 @@ export class MapView {
     if (dist) this.dist = dist;
   }
 
-  pickFleet(x, y) {
-    if (!this.fleet?.g.visible) return false;
-    const v = this.fleet.holder.getWorldPosition(tmpA).project(this.camera);
-    if (v.z > 1) return false;
-    return Math.hypot((v.x * 0.5 + 0.5) * innerWidth - x, (-v.y * 0.5 + 0.5) * innerHeight - y) < 22;
+  // 'fleet', a trip's id, or null
+  pickShip(x, y) {
+    let best = null, bd = 22;
+    const far = (o) => { const v = o.getWorldPosition(tmpA).project(this.camera); return v.z > 1 ? 1e9 : Math.hypot((v.x * 0.5 + 0.5) * innerWidth - x, (-v.y * 0.5 + 0.5) * innerHeight - y); };
+    for (const id in this.items) bd = Math.min(bd, far(this.items[id].group));
+    for (const [id, m] of [['fleet', this.fleet], ...this.trips]) { const d = m?.g.visible ? far(m.holder) : 1e9; if (d < bd) { bd = d; best = id; } }
+    return best;
+  }
+  // in on a ship: 'fleet' or a trip's id
+  locate(id) { this.focus(id === 'fleet' ? 'fleet' : `trip:${id}`, this.mode() === 'true' ? 0.05 : 9); }
+  // the marker the map follows, if it follows a ship
+  get followed() {
+    const f = this.follow, s = this.app.state; if (typeof f !== 'string') return null;
+    return f === 'fleet' ? this.trips.get(s.aboard && s.riding) || this.fleet : f.startsWith('trip:') ? this.trips.get(+f.slice(5)) : null;
   }
 
   pick(x, y) {
@@ -711,7 +721,7 @@ export class MapView {
 
     if (this.follow) {
       const p = this.follow === 'drift' ? this.items.sun.group.position.clone().addScaledVector(V(GALACTIC.apex).normalize(), -DRIFT_PER_YEAR * 1.6)
-        : this.follow === 'fleet' && this.fleet ? this.fleet.holder.position : this.items[this.follow]?.group.position;
+        : this.followed ? this.followed.holder.position : this.items[this.follow]?.group.position;
       // the drifting Sun moves ~20 units/s in the time-lapse, so lock on rather than ease
       if (p) this.follow === 'drift' ? this.target.copy(p) : this.target.lerp(p, 1 - Math.exp(-8 * dt));
     }
@@ -748,21 +758,24 @@ export class MapView {
     const lab = label('', 'trip-label');
     lab.position.set(0, 0.8, 0);
     holder.add(lab);
-    g.add(holder, path);
+    // lights running along the course: a flight takes hours, so its marker alone looks parked
+    const run = Array.from({ length: 4 }, () => glowSprite(color, 1, 2.4));
+    g.add(holder, path, ...run);
     this.scene.add(g);
-    return { g, holder, line: path, el: lab.element };
+    return { g, holder, line: path, el: lab.element, run };
   }
 
   // Where a ship in transit is drawn: between where the MAP draws the two worlds (on the
   // illustrative scale a moon sits on a display orbit around its planet, far from its true
   // 0.0026 AU), and never inside either globe: at departure and arrival it waits just off the
-  // surface, on the side facing the other world.
+  // surface, on the side facing the other world, and it starts to move from there at once.
   transitPos(from, to, depart, arrive, t, out) {
     const tt = Math.min(arrive, Math.max(depart, t));
     const k = THREE.MathUtils.clamp((t - depart) / Math.max(1, arrive - depart), 0, 1);
     const a = this.posFor(from, tt, this._ta || (this._ta = new THREE.Vector3()));
     const b = this.posFor(to, tt, this._tb || (this._tb = new THREE.Vector3()));
-    out.copy(a).lerp(b, k);
+    const L = Math.max(1e-12, a.distanceTo(b)), off = (id) => (this.items[id] ? Math.min(0.45, (this.radiusOf(id) * 1.4) / L) : 0), k0 = off(from);
+    out.copy(a).lerp(b, k0 + (1 - k0 - off(to)) * k);
     const d = this._td || (this._td = new THREE.Vector3());
     for (const [id, c, other] of [[from, a, b], [to, b, a]]) {
       if (!this.items[id]) continue;
@@ -785,6 +798,11 @@ export class MapView {
     p.setXYZ(1, dest.x, dest.y, dest.z);
     p.needsUpdate = true;
     m.line.geometry.computeBoundingSphere();
+    m.run.forEach((r, i) => {
+      const u = (this.time * 0.16 + i / m.run.length) % 1;
+      r.position.copy(m.holder.position).lerp(dest, u);
+      r.scale.setScalar(this.dist * 0.011 * Math.sin(u * Math.PI)); // (out of the ship, into the world)
+    });
     m.el.textContent = text;
     m.g.visible = this.view === 'system';
   }
