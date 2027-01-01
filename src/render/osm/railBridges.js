@@ -85,8 +85,8 @@ export function* railBridges(lines, ground, S) {
 
 // A STREET'S BRIDGE IN TOWN (osmWorker.js made its deck and pavements): a low railing along its outer edges, and along the
 // kerb of a wide pavement a row of stone bollards with chains, as on the bridges by Harajuku station. guards: what stops you
-// at the railing, [x, z, y, x, z, y]
-export function* streetBridges(lines, ground, S, t, guards) {
+// at the railing, [x, z, y, x, z, y]; indoors(x, z): no railing there
+export function* streetBridges(lines, ground, S, t, guards, indoors) {
   const B = new Bin(), K = { post: [0.2, 0.22, 0.22], bar: [0.27, 0.3, 0.3], stone: [0.5, 0.49, 0.46], chain: [0.12, 0.12, 0.125] };
   for (const L of lines) {
     if (!L.street || !L.bridge) continue;
@@ -97,7 +97,7 @@ export function* streetBridges(lines, ground, S, t, guards) {
       if (open) return;
       const sd = k ? -1 : 1, o = sd * (L.hw + w - 0.15), n = Math.max(1, Math.round(d / 2)), pt = (q, e) => [q.x - q.dz * e, q.z + q.dx * e];
       for (let s = 0; s < n; s++) {
-        const q = at((d * s) / n), r = at((d * (s + 1)) / n), c = pt(q, 0); if (c[0] < 0 || c[1] < 0 || c[0] > S || c[1] > S) continue;
+        const q = at((d * s) / n), r = at((d * (s + 1)) / n), c = pt(q, 0); if (c[0] < 0 || c[1] < 0 || c[0] > S || c[1] > S || indoors?.(...c)) continue;
         if (!L.wall?.[q.i * 2 + k] || !L.wall?.[r.i * 2 + k]) continue;
         railRun(B, K, pt(q, o), q.y + 0.3, pt(r, o), r.y + 0.3, 0.85);
         guards?.push([...pt(q, o), q.y, ...pt(r, o), r.y]);

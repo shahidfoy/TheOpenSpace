@@ -1,49 +1,46 @@
 import * as THREE from 'three';
 import { StructMesh } from './structMesh.js';
 import { nightSign } from './signLight.js';
+import { JrPlan } from './jr/plan.js';
+import { mix, StationRooms } from './jr/rooms.js';
+import { minus } from './jr/shapes.js';
 import { railAt, CUTTING, cutLine, ginzaRail } from '../../data/shibuyaRail.js';
+import * as GINZA from '../../data/shibuyaGinza.js';
 
 // THE GINZA LINE'S STATION: a tube laid across Meiji-dori on piers, the street running under it. The survey has it as one
 // block from the street up, so the converter leaves it out (scripts/plateau/passages-shibuya.mjs) and it is built here, on
 // the block's own plan: a pale panelled girder with a dark belly, a band of glass, and a roof of bronze-grey metal
-// bands over white ribs shaped like a flattened M. Trains, tracks and platforms inside it are the railway's own
-// (railways.js). In the square's frame (metres east, up, south).
-const O = [123, 62], D = [0.9477, -0.3192], N = [0.3192, 0.9477]; // the north side's line: a point on it, along it (east), across it (south)
-const S0 = -8, S1 = 97, W = 21.4;       // its ends along that line, its width
-export const at = (s, o) => [O[0] + D[0] * s + N[0] * o, O[1] + D[1] * s + N[1] * o];
-export const along = (x, z) => [(x - O[0]) * D[0] + (z - O[1]) * D[1], (x - O[0]) * N[0] + (z - O[1]) * N[1]];
-export const inTube = (x, z) => { const [s, o] = along(x, z); return s > S0 && s < S1 && o > 0 && o < W; };
+// bands over white ribs shaped like a flattened M. The trains, tracks and the platform's floor are the railway's own
+// (railways.js); its stairs, gates and passages are drawn from its plan (jr/rooms.js, data/shibuyaGinza.js). In the
+// square's frame (metres east, up, south).
+const { D, N, at, TUBE: { from: S0, to: S1, wide: W } } = GINZA; // its frame: along it (east), across it (south); its ends, its width
 const rail = (s) => { const [x, z] = at(s, 9); return railAt(x, z, 'subway')?.y ?? 28.8; };
 const UNDER = 0.42, THICK = 1.7;         // the deck's top under the rails' heads, and its depth
 const SILL = 2.0, HEAD = 4.6;            // the girder's top and the glass's, over the rails
-export const WELL = { s: [2, 46], o: [6.2, 16.7] }; // where the platforms' stairs come through the deck
 const C = { girder: 0xe4e2da, seam: 0xa9a79f, belly: 0x34373b, roof: [0x8d8379, 0x7d756d, 0x968b7f, 0x857c73], rib: 0xf1f1ee, inner: 0x4a4b4e, glass: 0x8fb0b6, pier: 0xb7b2a6, lamp: 0xfff1d2, cool: 0xdfe8ff, ballast: 0x8c857a, paving: 0xa3a5a8 };
 // the roof across, t from one side to the other (0..1): how high over the glass's head
 const vault = (t) => 4.6 * Math.pow(Math.sin(Math.PI * t), 0.62) - 0.9 * Math.exp(-(((t - 0.5) / 0.13) ** 2));
 
-export class GinzaStation {
+export class GinzaStation extends StationRooms {
   constructor(ground, mats) {
-    this.group = new THREE.Group(); this.group.name = 'ginza-station';
-    this.solids = []; this.lights = []; this.decks = [];
-    this.ground = ground;
+    super(ground, new JrPlan(ground, [GINZA]), 'ginza-station', 'ginza');
     const B = new StructMesh();
     this.deck(B); this.sides(B); this.roof(B); this.piers(B); this.cutting(B);
-    this.group.add(B.mesh(mats.struct, 'ginza-station'), this.sign());
+    this.group.add(B.mesh(mats.struct, 'ginza-station'), this.sign(), ...this.build(mats));
   }
   p(s, o, y) { const [x, z] = at(s, o); return [x, y, z]; }
   deck(B) {
-    const cut = [S0, WELL.s[0], ...[8, 14, 20, 26, 32, 38], WELL.s[1], 55, 64, 73, 82, 90, S1];
-    for (let i = 0; i + 1 < cut.length; i++) {
-      const [a, b] = [cut[i], cut[i + 1]], y0 = rail(a) - UNDER, y1 = rail(b) - UNDER, open = a >= WELL.s[0] && b <= WELL.s[1];
-      for (const [o0, o1] of open ? [[0, WELL.o[0]], [WELL.o[1], W]] : [[0, W]]) {
-        const q = [this.p(a, o0, y0), this.p(b, o0, y1), this.p(b, o1, y1), this.p(a, o1, y0)];
+    const wells = this.plan.flights.filter((F) => !F.up).flatMap((F) => F.well), n = 12;
+    for (let i = 0; i < n; i++) {
+      const a = mix(S0, S1, i / n), b = mix(S0, S1, (i + 1) / n), y = (s) => rail(s) - UNDER;
+      let L = [[[a, 0], [b, 0], [b, W], [a, W]].map(([s, o]) => [...this.p(s, o, y(s)), s, o])];
+      for (const K of wells) L = L.flatMap((P) => minus(P, K, 0, 2)); // (open where a stair comes through)
+      for (const q of L) {
         B.poly(79, C.ballast, q, [0, 1, 0]);
-        this.decks.push([...q[0], ...q[1], ...q[2]], [...q[0], ...q[2], ...q[3]]);
-        B.poly(79, C.belly, q.map(([x, y, z], k) => [x, y - THICK, z, k === 1 || k === 2 ? b : a, k > 1 ? o1 : o0]), [0, -1, 0]);
+        for (let k = 1; k + 1 < q.length; k++) this.decks.push([...q[0].slice(0, 3), ...q[k].slice(0, 3), ...q[k + 1].slice(0, 3)]);
+        B.poly(79, C.belly, q.map(([x, h, z, u, v]) => [x, h - THICK, z, u, v]), [0, -1, 0]);
       }
-      if (open) for (const o of WELL.o) B.poly(79, C.belly, [this.p(a, o, y0), this.p(b, o, y1), this.p(b, o, y1 - THICK), this.p(a, o, y0 - THICK)], [N[0] * (o < W / 2 ? 1 : -1), 0, N[1] * (o < W / 2 ? 1 : -1)]);
     }
-    for (const s of WELL.s) { const y = rail(s) - UNDER; B.poly(79, C.belly, [this.p(s, WELL.o[0], y), this.p(s, WELL.o[1], y), this.p(s, WELL.o[1], y - THICK), this.p(s, WELL.o[0], y - THICK)], [D[0] * (s < 20 ? 1 : -1), 0, D[1] * (s < 20 ? 1 : -1)]); }
     // lamps in the belly, over the street
     for (let s = S0 + 5; s < S1 - 3; s += 8) for (const o of [3, W - 3]) { const [x, z] = at(s, o); B.box(96, C.lamp, [x, rail(s) - UNDER - THICK - 0.05, z], D, 0.9, 0.1, 0.05, { bottom: true }); this.lights.push([x, this.ground(x, z), z]); }
   }

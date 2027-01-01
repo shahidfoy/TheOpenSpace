@@ -70,6 +70,20 @@ export function roomsAt(rooms) {
 }
 // the sides of the way that was opened through the station's buildings for its tracks (tunnels.json walls), from the parapet
 // of the deck up: under it the station has walls of its own
+// THE STREET THAT RUNS THROUGH UNDER KEIO'S PLATFORMS was opened a storey too high for them: its walls end under their deck,
+// and none of its ceiling is left inside the station (the deck is the ceiling there). bored: tunnels.json, changed
+// doors: the ways into the station from it, whose lines run along its side: no wall across them
+export function underHall(bored, rooms, doors = []) {
+  const R = rooms.filter((r) => r.y0 > 19 && r.y0 < 21), at = (x, z) => R.find((r) => inside(x, z, r.ring)), low = (q, i, x, z) => { const r = at(x, z); if (r) q[i] = Math.min(q[i], r.y0); };
+  for (const { a, b } of doors) bored.walls = bored.walls.flatMap((w) => { // (a stretch that runs across the door: what is left of it to either side)
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], on = (x, z) => [(x - a[0]) * d[0] + (z - a[1]) * d[1], Math.abs((x - a[0]) * d[1] - (z - a[1]) * d[0])], [p, u] = on(w[1], w[2]), [q, v] = on(w[3], w[4]); if (u > 0.8 || v > 0.8 || Math.max(p, q) < 0 || Math.min(p, q) > L) return [w];
+    const cut = (f, g) => { const m = w.slice(), at = (i, t) => w[i] + (w[i + 1] - w[i]) * t; m[1] = w[1] + (w[3] - w[1]) * f; m[2] = w[2] + (w[4] - w[2]) * f; m[3] = w[1] + (w[3] - w[1]) * g; m[4] = w[2] + (w[4] - w[2]) * g; for (const i of [5, 7, 9]) { m[i] = at(i, f); m[i + 1] = at(i, g); } m[11] = w[11] + Math.hypot(w[3] - w[1], w[4] - w[2]) * f; return m; }, F = [0, L].map((s) => (s - p) / (q - p)).sort((x, y) => x - y);
+    return [F[0] > 0.02 ? cut(0, F[0]) : null, F[1] < 0.98 ? cut(F[1], 1) : null].filter(Boolean);
+  });
+  bored.walls = bored.walls.map((w) => { if (bored.regions[w[0]].kind !== 'road') return w; const q = w.slice(), m = at((w[1] + w[3]) / 2, (w[2] + w[4]) / 2); if (m) { q[7] = Math.min(q[7], m.y0); q[8] = Math.min(q[8], m.y0); } return q; });
+  bored.ceil = bored.ceil.flatMap((c) => { if (bored.regions[c[0]].kind !== 'road' || ![1, 4, 7].some((i) => R.some((r) => Math.hypot(r.ring[0][0] - c[i], r.ring[0][1] - c[i + 2]) < 40))) return [c]; const T = cutTriangles([c.slice(1, 4), c.slice(4, 7), c.slice(7, 10)], R), out = []; for (let i = 0; i < T.length; i += 3) out.push([c[0], ...T[i], ...T[i + 1], ...T[i + 2], ...c.slice(10)]); return out; });
+  bored.mouths = bored.mouths.map((m) => { const q = m.slice(); low(q, 5, (m[1] + m[3]) / 2, (m[2] + m[4]) / 2); low(q, 6, (m[1] + m[3]) / 2, (m[2] + m[4]) / 2); return q; });
+}
 export function overDeck(walls, regions) {
   return walls.flatMap((w) => {
     const x = (w[1] + w[3]) / 2, z = (w[2] + w[4]) / 2; if (regions[w[0]].kind !== 'rail' || !JrPlan.onDeck(x, z)) return [w];

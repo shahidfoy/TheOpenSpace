@@ -397,7 +397,7 @@ export class AmbientFx {
       if (Z.state !== 'ready' || Z.off == null || !(Z.express || Z.station)) continue;
       const lx = x - Z.group.position.x, lz = z - Z.group.position.z, ly = y - Z.off;
       if (Z.express && (Z.express.deckAt(lx, lz) ?? -1e9) > ly + 2.4) return true;
-      if (Z.station && ((jrLevel(lz) > ly + 2.4 && onJr(lx, lz)) || Z.station.plan.halls.some((h) => h.top > ly + 1.5 && (h.flat ?? 14) < ly + 1.5 && inside(lx, lz, h.ring)))) return true;
+      if (Z.station && ((jrLevel(lz) > ly + 2.4 && onJr(lx, lz)) || [...Z.station.plan.halls, ...(Z.ginza?.plan.halls || [])].some((h) => h.top > ly + 1.5 && (h.flat ?? 14) < ly + 1.5 && inside(lx, lz, h.ring)))) return true;
     }
     return false;
   }
