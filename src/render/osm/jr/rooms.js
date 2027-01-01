@@ -3,12 +3,20 @@ import { StructMesh } from '../structMesh.js';
 import { nightSign } from '../signLight.js';
 import { pairs } from './plan.js';
 import { inside, minus, triangles } from './shapes.js';
+import * as KEIO from '../../../data/shibuyaKeio.js';
 
 // A STATION'S ROOMS DRAWN, from its plan (plan.js): the halls' floors and ceilings, their walls, the stairs, escalators and
 // lifts, the gates and the signs, and all of it solid. The platforms' own floors are the railway's (rails.js). In the
 // square's frame (metres east, up, south).
-export const C = { ballast: 0x8c857a, conc: 0xb9b4a8, panel: 0xe6e2d6, green: 0x2f9e5b, dark: 0x2e3338, floor: 0xa3a29c, gate: 0xd9dcde, lamp: 0xfff1d2, yellow: 0xf5b916, step: 0xc9c4b8, esc: 0x6c7176, steel: 0xaab0b3, belt: 0x1c1f22, glass: 0x9fc6cc, white: 0xe2e0d8 };
+export const C = { ballast: 0x8c857a, conc: 0xb9b4a8, panel: 0xe6e2d6, green: 0x2f9e5b, dark: 0x2e3338, floor: 0xa3a29c, gate: 0xd9dcde, lamp: 0xfff1d2, yellow: 0xf5b916, step: 0xc9c4b8, esc: 0x6c7176, steel: 0xaab0b3, belt: 0x1c1f22, glass: 0x9fc6cc, white: 0xe2e0d8, beige: 0xd6cbb8, tile: 0xd8c4a6 };
 export const mix = (a, b, f) => a + (b - a) * f;
+// how a hall is finished, by whose it is: its floor and ceiling (kinds: shading/struct.js), and what hangs on its walls
+const LOOKS = {
+  jr: { floor: [99, 0xc9c7c0], ceil: [102, 0xecebe6] },
+  keio: { floor: [103, C.tile], ceil: [101, C.white], screens: true },
+  plain: { floor: [99, C.floor], ceil: [73, C.panel] },
+};
+const YELLOW = '#f6c21c', NAVY = '#14264f';
 const LINES = { jr: '#2f9e5b', ginza: '#f39700', keio: '#083476' };
 
 export class StationRooms {
@@ -20,9 +28,13 @@ export class StationRooms {
   }
   build(mats) {
     const R = new StructMesh();
-    this.rooms(R); this.walls(R); this.flights(R); this.gates(R); this.lifts(R);
-    return [R.mesh(mats.struct, this.group.name + '-rooms'), this.signs()];
+    this.rooms(R); this.walls(R); this.flights(R); this.gates(R); this.lifts(R); const S = this.signs(R);
+    return [R.mesh(mats.struct, this.group.name + '-rooms'), S];
   }
+  whose(h) { return !this.plan.jr ? 'plain' : KEIO.HALLS.some((q) => q.id === h.id) ? 'keio' : 'jr'; }
+  look(h) { return LOOKS[this.whose(h)]; }
+  // whose gates a row is: 'jr', 'keio' or 'ginza'
+  gateOf(g) { return !this.plan.jr || g.line ? 'ginza' : this.whose(g.h); }
   solid(ring, y0, y1) { this.solids.push({ ring, y0: y0 + 0.5, y1 }); } // (plateau.js lets every solid down half a metre into the ground: these are where they are, or one met the wall over a stair)
   // a wall from p to q (plan points), t thick, from the ground (or y0) up to y1; seen from both sides
   wall(B, kind, col, p, q, y1, { t = 0.3, y0 = null, sd = 0, solid = true, out = null } = {}) {
@@ -36,15 +48,22 @@ export class StationRooms {
     if (solid) this.solid([p[0] + (n[0] * t) / 2, p[1] + (n[1] * t) / 2, q[0] + (n[0] * t) / 2, q[1] + (n[1] * t) / 2, q[0] - (n[0] * t) / 2, q[1] - (n[1] * t) / 2, p[0] - (n[0] * t) / 2, p[1] - (n[1] * t) / 2], Math.min(...g), Math.max(...top));
   }
 
+  // a lit advertising screen in a dark frame: o the middle of its foot, n the way it looks, w by h, d out from o; seed picks the picture
+  screen(B, o, n, w, h, seed, d = 0) {
+    const l = Math.hypot(...n), m = [n[0] / l, n[1] / l], t = [-m[1], m[0]], sd = (((seed * 37) % 101) + 101) % 101 / 101, q = (a, v, e) => [o[0] + t[0] * a + m[0] * (d + e), o[1] + v, o[2] + t[1] * a + m[1] * (d + e)];
+    B.box(79, C.dark, [o[0] + m[0] * (d - 0.02), o[1] - 0.05, o[2] + m[1] * (d - 0.02)], t, w / 2 + 0.05, 0.03, h + 0.1, { bottom: true });
+    B.poly(105, 0xffffff, [[...q(-w / 2, 0, 0.02), 0, 0], [...q(w / 2, 0, 0.02), 1, 0], [...q(w / 2, h, 0.02), 1, 1], [...q(-w / 2, h, 0.02), 0, 1]], [m[0], 0, m[1]], sd);
+  }
   off(x, z, a, b) { const ex = b[0] - a[0], ez = b[1] - a[1], u = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez))); return Math.hypot(x - a[0] - ex * u, z - a[1] - ez * u); }
 
   // the halls' floors and ceilings (and the roof over those that stand free of any building)
   rooms(B) {
     const J = this.plan, flat = (P, y, k, col, up, d = 0) => B.poly(k, col, P.map(([x, z]) => [x, typeof y === 'function' ? y(x, z) : y, z, x, z]), [0, up, 0], d);
     const lay = (h, L, ceil) => {
-      for (const P of L) flat(P, (x, z) => J.floorY(h, x, z), 99, C.floor, 1);
+      const K = this.look(h);
+      for (const P of L) flat(P, (x, z) => J.floorY(h, x, z), ...K.floor, 1);
       if (h.flat != null) for (const P of L) flat(P, h.flat - 0.5, 74, C.conc, -1);
-      for (const P of ceil) { flat(P, h.top, 73, C.panel, -1); if (h.flat != null || h.roofed) flat(P, h.top + 0.15, 79, C.conc, 1); }
+      for (const P of ceil) { flat(P, h.top, ...K.ceil, -1); if (h.flat != null || h.roofed) flat(P, h.top + 0.15, 79, C.conc, 1); }
     };
     for (const h of J.halls) {
       lay(h, J.pieces(h, h.flat == null ? 3 : 0), J.down.filter((D) => D.to === h.level).reduce((L, D) => L.flatMap((P) => minus(P, D.quad)), triangles(h.ring))); // (open over a stair that comes down into it)
@@ -61,8 +80,8 @@ export class StationRooms {
       for (const h of J.halls) if (h.level === F.h.level) for (const K of triangles(h.ring).map((q) => (q))) { L = L.flatMap((P) => minus(P, K)); T = T.flatMap((P) => minus(P, K)); }
       lay(F.h, L, T);
     }
-    for (const D of J.down) if (D.front) flat([D.at(D.L, -D.hw), D.at(D.L + D.front - 0.3, -D.hw), D.at(D.L + D.front - 0.3, D.hw), D.at(D.L, D.hw)], D.y1 + 3.28, 73, C.panel, -1); // (the way in under the house's front)
-    for (const D of J.down) if (D.inside) flat([D.at(0, -D.hw), D.at(D.L, -D.hw), D.at(D.L, D.hw), D.at(0, D.hw)], D.h.top, 73, C.panel, -1);
+    for (const D of J.down) if (D.front) flat([D.at(D.L, -D.hw), D.at(D.L + D.front - 0.3, -D.hw), D.at(D.L + D.front - 0.3, D.hw), D.at(D.L, D.hw)], D.y1 + 3.28, ...this.look(D.h).ceil, -1); // (the way in under the house's front)
+    for (const D of J.down) if (D.inside) flat([D.at(0, -D.hw), D.at(D.L, -D.hw), D.at(D.L, D.hw), D.at(0, D.hw)], D.h.top, ...this.look(D.h).ceil, -1);
   }
   // the yellow blocks that lead the blind: from the middle of each gate row and way in, straight on until something is in the way
   guides(B) {
@@ -90,7 +109,11 @@ export class StationRooms {
       if (kind === 'works') { this.wall(B, 98, C.white, a, b, y1, { t: 0.08, y0, sd: i }); for (const s of [1, -1]) B.poly(79, C.green, [[a, 1.5], [b, 1.5], [b, 1.7], [a, 1.7]].map(([p, h]) => [p[0] + n[0] * 0.05 * s, y0 + h, p[1] + n[1] * 0.05 * s]), [n[0] * s, 0, n[1] * s]); continue; }
       // (a printed strip now and then along a hall's longer walls, on the hall's side)
       const h = w.hall && this.plan.hall(w.hall), ad = h && L > 5 && i % 2, side = h && inside(m[0] + n[0] * 0.4, m[1] + n[1] * 0.4, h.ring) ? 1 : -1;
-      if (!ad) { this.wall(B, 98, C.white, a, b, y1, { t: 0.2, y0, sd: i }); continue; }
+      if (ad && this.look(h).screens) { // (a row of lit posters)
+        this.wall(B, 98, C.beige, a, b, y1, { t: 0.2, y0, sd: i }); const k = Math.min(3, Math.floor((L - 1.2) / 1.9)), y = (h.flat ?? y0 + 0.3) + 0.55;
+        for (let j = 0; j < k; j++) { const s = L / 2 + (j - (k - 1) / 2) * 1.9; this.screen(B, [a[0] + d[0] * s, y, a[1] + d[1] * s], [n[0] * side, n[1] * side], 1.25, 1.85, i * 5 + j, 0.12); } continue;
+      }
+      if (!ad) { this.wall(B, 98, h && this.look(h).screens ? C.beige : C.white, a, b, y1, { t: 0.2, y0, sd: i }); continue; }
       const c = [[0, 1.4], [L - 1.4, L]].map(([p, q]) => [p, q]), at = (s) => [a[0] + d[0] * s, a[1] + d[1] * s];
       for (const [p, q] of c) this.wall(B, 98, C.white, at(p), at(q), y1, { t: 0.2, y0, sd: i });
       this.wall(B, 100, 0xf4f3ee, at(1.4), at(L - 1.4), y1, { t: 0.2, y0, sd: i, out: { side, kind: 98, col: C.white } });
@@ -132,8 +155,9 @@ export class StationRooms {
   }
   gates(B) {
     for (const g of this.plan.gateRows) for (const [i, { p, y }] of g.posts.entries()) {
-      const c = g.c, d = g.d;
-      B.box(79, C.gate, [p[0], y, p[1]], c, 0.85, 0.12, 1.02, { top: 79, topCol: C.dark, sd: i });
+      const c = g.c, d = g.d, jr = this.gateOf(g) === 'jr';
+      B.box(79, jr ? 0x3b4147 : C.gate, [p[0], y, p[1]], c, 0.85, 0.12, 1.02, { top: 79, topCol: C.dark, sd: i });
+      if (jr) { for (const s of [1, -1]) B.poly(79, 0x36b04a, [[-0.72, 0.2], [0.72, 0.2], [0.72, 0.84], [-0.72, 0.84]].map(([a, v]) => [p[0] + c[0] * a + d[0] * 0.125 * s, y + v, p[1] + c[1] * a + d[1] * 0.125 * s]), [d[0] * s, 0, d[1] * s]); for (const s of [1, -1]) B.box(79, 0x36b04a, [p[0] + c[0] * 0.85 * s, y + 0.12, p[1] + c[1] * 0.85 * s], c, 0.02, 0.1, 0.8); }
       for (const e of [-0.7, 0.7]) B.box(96, i % 4 === 3 ? 0xff7a5a : 0x7fe3a0, [p[0] + c[0] * e, y + 1.02, p[1] + c[1] * e], c, 0.1, 0.07, 0.03);
       this.solid([[1, 1], [1, -1], [-1, -1], [-1, 1]].flatMap(([a, b]) => [p[0] + c[0] * a * 0.85 + d[0] * b * 0.12, p[1] + c[1] * a * 0.85 + d[1] * b * 0.12]), y - 0.3, y + 1.15);
     }
@@ -147,19 +171,28 @@ export class StationRooms {
     }
   }
 
+  // what hangs over a row of gates: the station's name on the side one comes in by, the way out on the other
+  gateSign(g, row, L_) {
+    const who = this.gateOf(g); if (who === 'ginza') return [row(g.jp, g.en, L_(g.line))];
+    const m = g.at(g.L / 2), paid = (f) => this.plan.halls.some((h) => h.paid && h.level === g.level && inside(m[0] - g.d[1] * f, m[1] + g.d[0] * f, h.ring));
+    const name = who === 'keio' ? row(g.jp, g.en, NAVY, 'name') : row('渋谷駅 ' + g.jp, g.en, undefined, 'name'), out = row(g.jp, g.en, undefined, 'out');
+    return paid(1) ? [out, name] : [name, out];
+  }
+
   // THE SIGNS over the gates, the ways out and the stairs, both sides: the names on them are the station's own
-  signs() {
+  signs(B) {
     const jp = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', en = '"Segoe UI", "Helvetica Neue", sans-serif', J = this.plan, G = '#2f9e5b', rows = [], at = new Map();
-    const row = (big, small, col = G) => { const k = big + small; if (!at.has(k)) { at.set(k, rows.length); rows.push([big, small, col]); } return at.get(k); };
+    // (style: none, white with the line's colour along the foot; 'name', white letters on that colour; 'out', the yellow of a way out)
+    const row = (big, small, col = G, style = '') => { const k = big + small + style; if (!at.has(k)) { at.set(k, rows.length); rows.push([big, small, col, style]); } return at.get(k); };
     const pos = [], uv = [], idx = [], list = [];
     // centred at c, reading along d; from both sides
-    const board = (c, d, w, v) => list.push([c, d, w, v]);
+    const board = (c, d, w, v, v2 = v) => list.push([c, d, w, v, v2]); // (v2: what its other side says)
     const L_ = (q) => LINES[q || this.line] || q, ISLE = { a: ['1・2 山手線', 'Yamanote Line', '#8fc31f'], b: ['3・4 埼京線・湘南新宿', 'Saikyo / Shonan-Shinjuku', '#00ac9a'], k: ['1・2 井の頭線', 'Inokashira Line', LINES.keio], g: ['銀座線', 'Ginza Line', LINES.ginza] };
-    for (const g of J.gateRows) { const m = g.at(g.L / 2), y = g.y(g.L / 2), up = Math.min(3.05, g.h.top - y - 0.35); board([m[0], y + up, m[1]], g.d, Math.min(4.4, g.L * 0.8), row(g.jp, g.en, L_(g.line || (g.id[0] === 'k' || g.id === 'avenue' ? 'keio' : null)))); }
-    for (const m of J.mouths()) { const d = [m.out[1], -m.out[0]], own = m.line === true; board([m.c[0] + m.out[0] * 0.3, m.y + (own ? Math.min(3.6, this.high(m) - 0.45) : 4.6), m.c[1] + m.out[1] * 0.3], d, 5.2, row(own ? m.jp : '渋谷駅 ' + m.jp, m.en, m.id.startsWith('keio') ? LINES.keio : L_())); }
+    for (const g of J.gateRows) { const m = g.at(g.L / 2), y = g.y(g.L / 2), up = Math.min(3.05, g.h.top - y - 0.35); board([m[0], y + up, m[1]], g.d, Math.min(4.4, g.L * 0.8), ...this.gateSign(g, row, L_)); }
+    for (const m of J.mouths()) { const d = [m.out[1], -m.out[0]], own = m.line === true; board([m.c[0] + m.out[0] * 0.3, m.y + (own ? Math.min(3.6, this.high(m) - 0.45) : 4.6), m.c[1] + m.out[1] * 0.3], d, 5.2, row(own ? m.jp : '渋谷駅 ' + m.jp, m.en, m.id.startsWith('keio') ? NAVY : L_(), J.jr ? 'name' : ''), J.jr ? row(m.jp, m.en, G, 'out') : undefined); }
     for (const F of J.flights) {
       const t = F.I.t(F.s1), across = [t[1], -t[0]], mid = (F.lo + F.hi) / 2, g = F.to ? { jp: F.to[0], en: F.to[1] } : J.gateRows.find((q) => q.id === F.hall), p = F.I.at(F.s1 + F.dir * 0.9, mid), q = F.I.at(F.s0 - F.dir * 0.4, mid), w = Math.min(3.2, F.hi - F.lo);
-      board([p[0], F.y1 + 2.75, p[1]], across, w, row(...ISLE[F.isle])); board([q[0], F.y0 + 2.75, q[1]], across, w, row(g.jp, g.en, F.isle === 'k' || F.isle === 'g' ? ISLE[F.isle][2] : undefined));
+      board([p[0], F.y1 + 2.75, p[1]], across, w, row(...ISLE[F.isle])); board([q[0], F.y0 + 2.75, q[1]], across, w, row(g.jp, g.en, F.isle === 'g' ? ISLE.g[2] : undefined, J.jr ? 'out' : ''));
     }
     for (const D of J.down) { // (over the top of a stair the way it goes down to, over its foot the way it comes from)
       const a = D.at(-0.55, 0), b = D.at(D.L + (D.front ? D.front - 0.1 : 0.25), 0), w = Math.min(3.4, D.hw * 1.9), low = Math.min(2.75, D.h.top - D.y0 - 0.35);
@@ -167,8 +200,13 @@ export class StationRooms {
     }
     if (J.jr) { const y = J.LEVEL.central + 2.85; board([117.5, y, 75.8], [0.32, 0.95], 4.2, row('銀座線', 'Ginza Line', LINES.ginza)); board([99, y, 79.6], [0.23, 0.97], 4.2, row('西口・井の頭線', 'West Exit / Inokashira')); board([-24, J.LEVEL.f2 + 2.75, 81.5], [0.1, 0.99], 4.2, row('京王井の頭線', 'Keio Inokashira Line', LINES.keio)); board([0, J.LEVEL.f2 + 2.4, 123], [0.3, 0.95], 3.6, row('JR線・銀座線', 'JR / Ginza Line')); }
     const cv = document.createElement('canvas'), h = 128; cv.width = 1024; cv.height = h * rows.length; const g = cv.getContext('2d');
-    rows.forEach(([big, small, col], k) => { const y = k * h; g.fillStyle = '#f7f7f4'; g.fillRect(0, y, 1024, h); g.fillStyle = col; g.fillRect(0, y + h - 20, 1024, 20); g.textBaseline = 'middle'; g.fillStyle = '#1d2026'; g.textAlign = 'left'; g.font = `bold 68px ${jp}`; g.fillText(big, 26, y + 54, 600); g.textAlign = 'right'; g.font = `600 40px ${en}`; g.fillText(small, 1000, y + 56, 350); });
-    for (const [c, d, w, v] of list) { const H = w / 8; for (const f of [1, -1]) { const s = pos.length / 3, n = [-d[1], d[0]]; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const k = (a - 0.5) * w * f; pos.push(c[0] + d[0] * k + n[0] * 0.04 * f, c[1] + (b - 0.5) * H, c[2] + d[1] * k + n[1] * 0.04 * f); uv.push(a, 1 - (v + 1 - b) / rows.length); } idx.push(s, s + 1, s + 2, s, s + 2, s + 3); } }
+    rows.forEach(([big, small, col, style], k) => { const y = k * h; g.fillStyle = style === 'name' ? col : style === 'out' ? YELLOW : '#f7f7f4'; g.fillRect(0, y, 1024, h); if (!style) { g.fillStyle = col; g.fillRect(0, y + h - 20, 1024, 20); } g.textBaseline = 'middle'; g.fillStyle = style === 'name' ? '#ffffff' : '#1d2026'; g.textAlign = 'left'; g.font = `bold 68px ${jp}`; g.fillText(big, 26, y + (style ? 66 : 54), 600); g.textAlign = 'right'; g.font = `600 40px ${en}`; g.fillText(small, 1000, y + (style ? 68 : 56), 350); });
+    for (const [c, d, w, , ] of J.jr ? list : []) { // (each in a dark case, on two rods where there is a ceiling to hang from)
+      const H = w / 8, h = J.halls.find((q) => q.top > c[1] && q.top - c[1] < 3 && inside(c[0], c[2], q.ring));
+      B.box(79, C.dark, [c[0], c[1] - H / 2 - 0.05, c[2]], d, w / 2 + 0.05, 0.03, H + 0.1, { bottom: true });
+      if (h) for (const f of [-0.36, 0.36]) B.tube(79, C.dark, [c[0] + d[0] * w * f, c[1] + H / 2, c[2] + d[1] * w * f], [c[0] + d[0] * w * f, h.top, c[2] + d[1] * w * f], 0.03, 6);
+    }
+    for (const [c, d, w, v1, v2] of list) { const H = w / 8; for (const f of [1, -1]) { const v = f > 0 ? v1 : v2; const s = pos.length / 3, n = [-d[1], d[0]]; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const k = (a - 0.5) * w * f; pos.push(c[0] + d[0] * k + n[0] * 0.04 * f, c[1] + (b - 0.5) * H, c[2] + d[1] * k + n[1] * 0.04 * f); uv.push(a, 1 - (v + 1 - b) / rows.length); } idx.push(s, s + 1, s + 2, s, s + 2, s + 3); } }
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const S = new THREE.BufferGeometry();
     S.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); S.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); S.setIndex(idx);

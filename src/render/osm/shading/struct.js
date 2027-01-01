@@ -11,6 +11,9 @@ import { ACCENT_GLSL, COMMON, vertexPatch, bind } from './common.js';
 //   91 barrier concrete             92 sound wall louvres   93 a pier (hazard bands, paste-ups, rings)
 //   94 clear sound wall panel       96 a lamp               97 an expansion joint
 //   100 a site hoarding printed as a comic strip
+// and Shibuya's stations as the photographs have them: 101 a ceiling of white slats, 102 one of white panels, 103 a floor of
+//   small beige tiles, 104 Keio's round columns (blue-grey to the chest), 105 a lit advertising screen, 106 dark steel panels,
+//   107 a glass roof from below, the sky through it by day and by night
 const STRUCT = /* glsl */ `
 varying vec4 vSt;
 vec3 sEmit = vec3(0.0);
@@ -33,7 +36,52 @@ void structure(inout vec3 alb) {
   vec3 c = pow(alb, vec3(1.0 / 2.2));
   float grime = vn(vPw.xz * 0.35 + vPw.y * 0.4), fine = vn(vPw.xz * 2.7 + vPw.y * 2.1);
   float streak = smoothstep(0.55, 0.9, vn(vec2(u * 1.7, v * 0.12 + 3.0))); // run-off, down the face
-  if (kd < 71.5) { // tiles: big pale slabs, a coloured course every few metres, a dark joint
+  if (kd > 100.5) {
+    if (kd < 101.5) { // (slats 15 cm wide, a shadow between them)
+      float t = v / 0.15, near = sfade(t, 1.0);
+      c *= 0.97 + 0.04 * hh(vec2(floor(u / 3.6), floor(t))) * near;
+      c *= 1.0 - mix(0.07, 0.5 * sline(t, 0.13), near) - 0.16 * sline(u / 3.6, 0.008) * sfade(u, 3.6);
+      sEmit = pow(c, vec3(2.2)) * mix(0.34, 0.5, uNight);
+    } else if (kd < 102.5) {
+      vec2 t = vec2(u, v) / 1.2;
+      c *= 0.98 + 0.03 * hh(floor(t));
+      c *= 1.0 - 0.2 * max(sline(t.x, 0.015), sline(t.y, 0.015)) * sfade(t.x + t.y, 1.0);
+      sEmit = pow(c, vec3(2.2)) * mix(0.34, 0.5, uNight);
+    } else if (kd < 103.5) {
+      vec2 t = vec2(u, v) / 0.4, id = floor(t);
+      c *= 0.95 + 0.07 * hh(id) * sfade(t.x + t.y, 1.0) + 0.03 * grime;
+      c *= 1.0 - 0.2 * max(sline(t.x, 0.03), sline(t.y, 0.03)) * sfade(t.x + t.y, 1.0);
+      sEmit = pow(c, vec3(2.2)) * 0.1;
+    } else if (kd < 104.5) {
+      float aa = fwidth(v) + 1e-4;
+      c = mix(vec3(0.36, 0.44, 0.5), c, smoothstep(1.3 - aa, 1.3 + aa, v));
+      c = mix(c, vec3(0.86, 0.4, 0.24), max(band(v, 1.52, 0.035, aa), band(v, 1.66, 0.035, aa)));
+      c *= 1.0 - 0.14 * sline(v / 1.3, 0.008) * sfade(v, 1.3);
+      c = mix(c, vec3(0.2, 0.22, 0.24), step(v, 0.12));
+      sEmit = pow(c, vec3(2.2)) * 0.12;
+    } else if (kd < 105.5) { // (u, v: 0 to 1 over the picture; its own two colours, a disc, a few lines of print)
+      vec3 a = accent(sd), b = accent(sd + 0.37), ink = vec3(0.09, 0.08, 0.13);
+      vec2 q = vec2(u - 0.5, (v - 0.5) * 1.6); float aa = fwidth(u) + 0.003, r = length(q - vec2(0.12 * (hh(vec2(sd, 1.0)) - 0.5), 0.16));
+      c = mix(a, b, smoothstep(0.25, 0.3, fract((q.x + q.y) * 1.4 + sd * 5.0)) * 0.9);
+      c = mix(c, vec3(0.98, 0.96, 0.9), 1.0 - smoothstep(0.3, 0.3 + aa, r));
+      c = mix(c, mix(ink, a, step(0.5, hh(vec2(sd, 5.0)))), 1.0 - smoothstep(0.19, 0.19 + aa, abs(r - 0.02)));
+      c = mix(c, ink, step(v, 0.26)); c = mix(c, vec3(0.97), box2(vec2(u, v), vec2(0.1, 0.15), vec2(0.5 + 0.4 * hh(vec2(sd, 8.0)), 0.21), vec2(aa)));
+      c = mix(c, b, box2(vec2(u, v), vec2(0.1, 0.06), vec2(0.45, 0.1), vec2(aa)));
+      sEmit = pow(c, vec3(2.2)) * mix(0.55, 1.1, uNight);
+    } else if (kd > 106.5) {
+      float dg = fract((u * 0.7 + v * 0.6) * 0.35);
+      vec3 sky = mix(uSkyH, uSkyZ, 0.35) * mix(0.62, 0.5, uNight);
+      c *= mix(0.42, 0.1, uNight);
+      sEmit = sky + uSkyH * (band(dg, 0.4, 0.1, 0.01) + band(dg, 0.55, 0.035, 0.01)) * mix(0.16, 0.05, uNight);
+      gSpec = 1.0;
+    } else {
+      vec2 t = vec2(u / 2.4, v / 1.5);
+      c *= 0.94 + 0.08 * hh(floor(t) + sd);
+      c *= 1.0 - 0.45 * max(sline(t.x, 0.012), sline(t.y, 0.018)) * sfade(t.x + t.y, 1.0);
+      c = mix(c, c * 1.5 + 0.06, band(fract(t.y), 0.05, 0.02, fwidth(t.y)) * 0.5);
+      gSpec = 0.3;
+    }
+  } else if (kd < 71.5) { // tiles: big pale slabs, a coloured course every few metres, a dark joint
     vec2 t = vec2(u, v) / 0.6, id = floor(t);
     c *= 0.94 + 0.1 * hh(id) + 0.05 * grime;
     float course = step(mod(id.y, 10.0), 0.5);
