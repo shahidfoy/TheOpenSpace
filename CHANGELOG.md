@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.85.0] - 2027-01-01
+
+### Changed
+
+- The four corners of Shibuya's scramble look like the real ones: the white fashion block with its slit windows, round corner and glass stair tower, the round corner of stacked shop signs under the billboards, the slim tower of signs by Center-gai, and the glass block in silver instead of red. Every name and poster on them is the game's own.
+
+### Added
+
+- Two new screens over the scramble, and lane lines and the brick-red lane on the streets that lead down to it, where they are in reality.
+
 ## [0.84.0] - 2027-01-01
 
 ### Added
@@ -2224,7 +2234,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.84.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.0...HEAD
+[0.85.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.84.0...v0.85.0
 [0.84.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.81.0...v0.82.0
