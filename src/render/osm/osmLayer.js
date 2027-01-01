@@ -26,6 +26,7 @@ import { CityStretches } from './cityStretch.js';
 import { onlyShown } from '../liveMatrices.js';
 import { cellSteps, freeArray, joinCells } from './meshCells.js';
 import { giveBack, letGo, noted } from '../uploads.js';
+import { workerPool } from './workerPool.js';
 import { railReach, roofsOf } from './tileKeep.js';
 import { wetAt } from './waterMask.js';
 import { gpuOnly, gpuOnlyAll, halved, lean, packedNormals, reach } from '../lean.js';
@@ -286,16 +287,9 @@ export class OsmLayer {
 
   // a small pool of decoders (tiles are heavy: buildings, roads, shops, trees), so the ones around you arrive together
   ensureWorker() {
-    if (this.workers) return;
+    if (this.worker) return;
     const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 1));
-    this.workers = [];
-    this.rr = 0;
-    for (let i = 0; i < n; i++) {
-      const w = new Worker(new URL('./osmWorker.js', import.meta.url), { type: 'module' });
-      w.onmessage = (e) => this.onTile(e);
-      this.workers.push(w);
-    }
-    this.worker = { postMessage: (m) => this.workers[this.rr++ % this.workers.length].postMessage(m) };
+    this.worker = workerPool({ most: n, make: () => new Worker(new URL('./osmWorker.js', import.meta.url), { type: 'module' }), answer: (e) => this.onTile(e) });
   }
   onTile(e) {
     const job = this.jobs.get(e.data.id);

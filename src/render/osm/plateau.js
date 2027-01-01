@@ -36,6 +36,7 @@ import { PasteUps } from './pasteUps.js';
 import { Signs } from './signs.js';
 import { LightPools } from './lightPools.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
+import { workerPool } from './workerPool.js';
 
 // PLATEAU ZONES IN THE STREET (see src/data/plateau.js): the real city from Japan MLIT's surveyed 3D models, packed
 // by scripts/plateau/build-<id>.mjs. Per zone: 16 chunks of buildings (drawn by the map's own facade shader, so
@@ -61,10 +62,10 @@ const SHADOW_NEAR = 170; // chunks within this of you cast shadows (m)      // t
 // the chunk files, unpacked in a worker (plateauWorker.js)
 let worker = null, jobs = new Map(), nextJob = 1;
 function unpack(url, ground = false) {
-  if (!worker) {
-    worker = new Worker(new URL('./plateauWorker.js', import.meta.url), { type: 'module' });
-    worker.onmessage = (e) => { const j = jobs.get(e.data.id); jobs.delete(e.data.id); if (e.data.ok) j.res(e.data.data); else j.rej(new Error(e.data.error)); };
-  }
+  worker ||= workerPool({
+    make: () => new Worker(new URL('./plateauWorker.js', import.meta.url), { type: 'module' }),
+    answer: (e) => { const j = jobs.get(e.data.id); jobs.delete(e.data.id); if (e.data.ok) j.res(e.data.data); else j.rej(new Error(e.data.error)); },
+  });
   return new Promise((res, rej) => { const id = nextJob++; jobs.set(id, { res, rej }); worker.postMessage({ id, url: new URL(url, location.href).href, ground }); });
 }
 const GROUND = new THREE.Color(0xb9b3a8).convertSRGBToLinear(), ASPHALT = new THREE.Color(0x85878f).convertSRGBToLinear();
