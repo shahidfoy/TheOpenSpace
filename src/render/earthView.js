@@ -770,7 +770,7 @@ export class EarthView {
     this.police = new Police(this); // the wanted level and the chase
     this.gps = new Gps(this); // routes along the real streets
     this.career = new Career(this); // jobs, story missions, the garage and safehouses
-    this.boosts = new Boosts(() => this.app.state.cards); // what you drank and ate, and your training cards
+    this.boosts = new Boosts(() => this.app.state); // what you drank and ate, and the Mythics cards in your slots
     this.fight = new StreetFight(this); // street crews, and the katana against them
     // re-entry debris in the entry corridor, collectable for the fleet
     this.debris = new ReentryDebris(this.scene);
@@ -2162,7 +2162,7 @@ export class EarthView {
     const s = this.app.state, W = s.wallet, kit = this.walk.sword?.kit, price = id === 'card' ? PACK : GOODS[id]?.price; if (!price) return null;
     if (W.credits < price) { emit('toast', { text: `Needs ${price} credits`, kind: 'bad' }); return null; }
     let out;
-    if (id === 'card') { out = draw((s.cards ||= {})); if (!out) return null; audio.play(out.level > 1 ? 'perfect' : 'awaken', { vol: 0.7 }); }
+    if (id === 'card') { out = draw(s); if (!out) return null; audio.play(out.level > 1 && !out.shone ? 'perfect' : 'awaken', { vol: 0.7 }); }
     else { this.boosts.take(id, { heal: (n) => this.fight.heal(n), dashes: () => { if (kit) { kit.dashes = kit.K.dashN; kit.dashCd = 0; } }, ult: (n) => { if (kit) kit.ult = Math.min(1, kit.ult + n); } }); out = { id }; audio.play('kerb', { vol: 0.7 }); audio.play('perfect', { vol: 0.5, gap: 0 }); }
     W.credits -= price; haptic('light'); emit('changed'); return out;
   }

@@ -1,0 +1,9 @@
+// THE PEOPLE OF THE MYTHICS CARDS: characters made for them alone, as recipes of the character creator (src/creator/recipe.js)
+const F = { male: false, cup: 'B', hips: 3, butt: 3 }, M = { male: true, hips: 3, butt: 3 }, two = (col, alt) => ({ col, alt });
+const INK = '#17171f', COAL = '#2c2d38', WHITE = '#f0f0f4', CREAM = '#f3e9d6', GOLD = '#e2b552', RED = '#c8301e';
+export const CAST = {
+  cuts: { ...M, skin: '#f0cdb0', hair: 'ronin', hue: { mid: '#d8dbe4', tip: '#ffffff' }, eyes: '#d02a1a', top: 'Sleeveless shirt', bottom: 'Cargo trousers', coat: 'Long coat', shoes: 'Boots', gear: { head: 49 }, dye: { top: two(INK, INK), bottom: two(INK, RED), coat: two('#8a1420', INK), shoes: two(INK, RED), head: { col: '#1a1a22', tip: RED } } },
+  straw: { ...F, skin: '#6b3f28', hair: 'mane', hue: { mid: '#f4f7ff', tip: '#b4c6ff' }, eyes: '#dff2ff', top: 'Sleeveless shirt', bottom: 'Leggings', shoes: 'Tall boots', gear: { head: 22 }, dye: { top: two('#1a2350', '#e2b552'), bottom: two('#141a3c', '#26347c'), shoes: two('#1a2350', '#3a4ca8'), head: { col: '#f3e9d6', tip: '#e2b552' } } },
+  step: { ...F, skin: '#dcae88', hair: 'sharp', hue: { mid: '#1b1626', tip: '#8a5cff' }, eyes: '#c07bff', top: 'Sleeveless shirt', bottom: 'Leggings', shoes: 'Tall boots', gear: { head: 17, face: 4, tail: 101, hands: 40 }, dye: { top: two(INK, INK), bottom: two(INK, '#8a5cff'), shoes: two(INK, '#8a5cff'), head: { col: '#1b1626', inner: '#8a5cff' }, face: { col: INK, glow: '#c07bff' }, tail: { col: '#1b1626', tip: '#8a5cff' }, hands: { col: INK, glow: '#c07bff' } } },
+  sleep: { ...F, skin: null, hair: 'mane', hue: { mid: '#fff4ee', tip: '#ffc4d8' }, eyes: '#e07aa0', top: 'Big hoodie', bottom: 'Cargo trousers', shoes: 'Barefoot', gear: { head: 50 }, dye: { top: two('#ffb8cf', WHITE), bottom: two('#fff0f4', '#ff9cbc'), head: { col: '#b08a60', tip: '#f0dcb8' } } },
+};
