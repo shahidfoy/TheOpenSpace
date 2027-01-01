@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JrPlan } from '../src/render/osm/jr/plan.js';
+import { doorways } from '../src/render/osm/jr/doors.js';
 import { inside } from '../src/render/osm/jr/shapes.js';
 import { onSeg } from '../src/render/osm/onSeg.js';
 import * as GINZA from '../src/data/shibuyaGinza.js';
@@ -41,4 +42,13 @@ test('on the map its tunnel is a bridge as far as the hill, and a tunnel from th
   assert.equal(of('bridge').length, 1); assert.equal(of('tunnel').length, 1); assert.ok(Math.abs(of('tunnel')[0][0].x - 500 + 345) < 1.5); assert.deepEqual(of('bridge')[0].at(-1), of('tunnel')[0][0]);
   assert.equal(out.filter((e) => e.properties.subclass === 'subway').flatMap((e) => e.loadGeometry())[0].length, 3); // (a subway under it stays where it is)
   assert.equal(upInHouse(raw, 1, () => null), raw); assert.ok(withRamps(raw, 1).length >= 2);
+});
+
+test('Keio: a pair of platform doors wherever a train has one, none of them in the way of a stair', () => {
+  const J = new JrPlan(() => 15), I = J.isles.k;
+  for (const sg of [-1, 1]) {
+    const D = doorways(I, sg); assert.equal(D.length, 20); // (five cars of four)
+    D.forEach((s, i) => { assert.ok(s > I.from + 1.3 && s < I.to - 1); if (i) assert.ok(Math.abs(s - D[i - 1] - 5) < 0.35, `${s - D[i - 1]} m apart`); });
+    for (const F of J.flights.filter((q) => q.isle === 'k')) for (let s = Math.min(F.s0, F.s1); s <= Math.max(F.s0, F.s1); s++) assert.ok(I.half(s) - 0.36 - Math.max(-F.lo, F.hi) > 0.9); // (room to walk past)
+  }
 });

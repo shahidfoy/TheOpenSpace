@@ -334,6 +334,7 @@ export class Plateau {
       if (z.t <= 0) { z.t = 2; this.align(z); }
       if (z.off == null) continue;
       if (z.origin !== this.view.origin) this.place(z);
+      z.station?.update(this.view.osm?.rail?.trains?.list, z.group.position); // (its platform doors)
       hole = z.B;
       if (z.express?.hole) cut = z;
       screens ||= d < 1500 && z.screens?.length > 0;
@@ -1286,10 +1287,10 @@ export class Plateau {
             const poly = Float32Array.from(S.ring.map((v, k) => v + (k % 2 ? oz : ox)));
             let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
             for (let k = 0; k < poly.length; k += 2) { x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); z0 = Math.min(z0, poly[k + 1]); z1 = Math.max(z1, poly[k + 1]); }
-            return { kind: 'solid', poly, plateau: true, rail: S.rail, thin: S.thin, roof: () => S.y1 + oy, min: new THREE.Vector3(x0, S.y0 + oy - 0.5, z0), max: new THREE.Vector3(x1, S.y1 + oy, z1) };
+            return { kind: 'solid', of: S, poly, plateau: true, rail: S.rail, thin: S.thin, roof: () => S.y1 + oy, min: new THREE.Vector3(x0, S.y0 + oy - 0.5, z0), max: new THREE.Vector3(x1, S.y1 + oy, z1) };
           });
         }
-        for (const b of Z.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
+        for (const b of Z.cols) if (!b.of.open && x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
       }
       // (the street green's trunks, beds and seats: found by cell, there are a thousand)
       for (const g of [Z.green, Z.bare]) g?.solidsNear?.(lx, lz, r, (S) => {

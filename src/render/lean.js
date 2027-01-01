@@ -37,8 +37,9 @@ export function gpuOnly(geo, keep = null) {
   for (const [k, a] of Object.entries(geo.attributes)) if (!keep?.includes(k) && a.isBufferAttribute) a.onUpload(freeArray);
   if (geo.index && !keep?.includes('index')) geo.index.onUpload(freeArray);
 }
-// every mesh under root that owns its shape (an instanced one's is shared by the kit it came from)
-export function gpuOnlyAll(root) { root.traverse((o) => { if ((o.isMesh || o.isLineSegments) && !o.isInstancedMesh && !o.isSkinnedMesh && o.geometry?.attributes.position?.array) gpuOnly(o.geometry); }); }
+// every mesh under root that owns its shape (an instanced one's is shared by the kit it came from; one that is moved point by
+// point, userData.moves, needs its own)
+export function gpuOnlyAll(root) { root.traverse((o) => { if ((o.isMesh || o.isLineSegments) && !o.isInstancedMesh && !o.isSkinnedMesh && !o.userData.moves && o.geometry?.attributes.position?.array) gpuOnly(o.geometry); }); }
 
 // which way each point of a shape faces, in a byte a part (good to half a degree) in place of four
 export function packedNormals(N) {
