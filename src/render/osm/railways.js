@@ -25,9 +25,10 @@ import { Bin } from './overRoad.js';
 import { cutGuards, cutStair, nearCut, nearLine, railAt } from './cutStair.js';
 import { Obstacles, UP, drawStair, planStair, railing, stretch } from './stationStairs.js';
 import { plateauAt } from '../../data/plateau.js';
-import { onJr } from '../../data/shibuyaRail.js';
+import { onJr, railAt as levelAt } from '../../data/shibuyaRail.js';
 import { jrStation } from './jr/rails.js';
-import { WELL, along, inTube } from './ginzaStation.js';
+import { along, inTube } from '../../data/shibuyaGinza.js';
+import { onKeio } from '../../data/shibuyaKeio.js';
 import { insidePoly } from './streetParkour.js';
 import { latOfRow, lonOfCol } from './osmLayer.js';
 import { nightSign } from './signLight.js';
@@ -514,7 +515,8 @@ export class Railways {
       }
       // catenary: a mast every ~50 m beside the track, an arm over it (not on trams' or yards' sidings)
       // (nor on metros outside Asia: New York, Chicago, London and Berlin take their power from a third rail)
-      const wired = sub !== 'tram' && !L.svc && !(sub === 'subway' && !region.asia);
+      // (and the Ginza line, up in the open at Shibuya)
+      const mid = P[P.length >> 1], third = sub === 'subway' && (!region.asia || (!!zone && !!levelAt(zone.x(mid.x), zone.s(mid.z), sub))), wired = sub !== 'tram' && !L.svc && !third;
       // (a bridge as it is mapped, a paved square over the tracks, is a deck too: overCuts.js)
       const square = (x, z, h) => { const A = t.data.rd.areas; if (!A?.length) return Infinity; const g = gnd(x, z); return h < g - 3 && [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].some(([a, b]) => A.some((R) => inRing(x + a, z + b, R))) ? g - 0.8 : Infinity; };
       const roof = wired ? P.map((q, i) => Math.min(square(q.x, q.z, y[i]), decks.length ? soffit(q.x, q.z, y[i]) : Infinity, deck ? deck.soffit(q.x, q.z) : Infinity)) : P.map(() => Infinity);
@@ -524,6 +526,7 @@ export class Railways {
         // (and never in a street the tracks cross: a few metres on, clear of it)
         const out = L.bridge ? 0 : [0, 1, -1, 2, -2, 3, -3].find((d) => P[i + d] && !inSt[i + d] && !inStreet(lines, P[i + d].x + N[i + d][0] * 2.6, P[i + d].z + N[i + d][1] * 2.6, 1.6, boxes)); if (out == null) continue;
         const k = i + out, q = P[k], n = N[k], mo = L.bridge && rise(q) > 1 ? 1.78 : 2.6, mx = q.x + n[0] * mo, mz = q.z + n[1] * mo;
+        if (zone && onKeio(zone.x(mx), zone.s(mz), 1)) continue; // (indoors, in Mark City: the wire hangs from the ceiling)
         if (roof[k] < y[k] + 7.6 || soffit(mx, mz, y[k]) < y[k] + 7.6 || square(mx, mz, y[k]) < y[k] + 7.6 || (site && Math.hypot(q.x - site.at[0], q.z - site.at[1]) < site.portals.at(-1) + 12 && q.z > site.at[1] - 40)) continue; // (under a road's deck it stood up through the lanes: the wire hangs from the deck there)
         masts.box(mx, y0[k], mz, 0.25, 7.2 + y[k] - y0[k], 0.25);
         const ang = Math.atan2(n[0], n[1]);
@@ -817,7 +820,7 @@ export class Railways {
         if (B.T.plats?.some(([u, v]) => P[B.i].s > u - 60 && P[B.i].s < v + 60)) continue; // (this one has its platform, from another of the station's points)
         // the room to either side at a point: how far off the nearest other track is
         const room = (i, sd) => roomBeside(B.T, N, i, sd, there);
-        // (in the Ginza line's tube its platform ends where the tracks draw together, wide enough till then for its stair)
+        // (in the Ginza line's tube its platform ends where the tracks draw together)
         const need = zone && inTube(zone.x(P[B.i].x), zone.s(P[B.i].z)) ? 10.2 : 5.4;
         let best = null;
         for (const sd of [1, -1]) {
@@ -856,28 +859,17 @@ export class Railways {
       return false;
     };
     const tube = (q) => !!zone && this.layer.plateau.zones[0]?.state === 'ready' && inTube(zone.x(q.x), zone.s(q.z));
-    const jr = (q) => !!zone && this.layer.plateau.zones[0]?.state === 'ready' && !!onJr(zone.x(q.x), zone.s(q.z));
+    const jr = (q) => !!zone && this.layer.plateau.zones[0]?.state === 'ready' && (!!onJr(zone.x(q.x), zone.s(q.z)) || onKeio(zone.x(q.x), zone.s(q.z)));
     // is there a stair already on the platform whose edge (an island's middle) runs through (ex, ez)?
     const shared = (ex, ez, y) => stairs.some((E) => Math.abs(E.y - y) < 0.6 && E.edge.some(([x, z], i) => { const n = E.edge[i + 1]; if (!n) return false; const dx = n[0] - x, dz = n[1] - z, u = Math.max(0, Math.min(1, ((ex - x) * dx + (ez - z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x + dx * u - ex, z + dz * u - ez) < 0.6; }));
     const wet = (x, z) => !!water?.at(m0.position.x + x * cth + z * sth, m0.position.z - x * sth + z * cth, wat);
     const stairFor = function* (own, name, sub, sn, py, side, o0, o1) {
       const m = sub.length >> 1, q = sub[m];
-      if (py[m] - gnd(q.x, q.z) < UP || (plateauAt(latOfRow(t.y + q.z / S), lonOfCol(t.x + q.x / S)) && !tube(q))) return null;
-      // (the Ginza line's at Shibuya: down through its well to the ground beside the street, clear of what stands there)
-      let more = {};
-      if (tube(q)) {
-        const list = plateau.collidersNear(m0.position.x + q.x * cth + q.z * sth, m0.position.z - q.x * sth + q.z * cth, 230, []).slice();
-        let aim = 0, near = Infinity; sub.forEach((p) => { const s = along(zone.x(p.x), zone.s(p.z))[0], d = Math.abs(s - 24); if (d < near) { near = d; aim = p.s - sub[0].s; } });
-        const well = (x, z) => { const [s, o] = along(zone.x(x), zone.s(z)); return s > WELL.s[0] + 1 && s < WELL.s[1] - 1 && o > WELL.o[0] - 0.2 && o < WELL.o[1] + 0.2; };
-        more = {
-          through: true, from: (p) => { const [s] = along(zone.x(p.x), zone.s(p.z)); return s > WELL.s[0] + 2 && s < WELL.s[1] - 2; }, aim, foot: (x, z) => (well(x, z) ? 0 : Infinity),
-          solid: (x, z, y) => { const X = m0.position.x + x * cth + z * sth, Z = m0.position.z - x * sth + z * cth; return list.some((c) => X > c.min.x && X < c.max.x && Z > c.min.z && Z < c.max.z && c.min.y < y + 2.2 && c.max.y > y + 0.3 && !((c.open?.(X, Z, y) ?? -Infinity) > y + 2.2) && insidePoly(c.poly, X, Z)); },
-        };
-      }
+      if (py[m] - gnd(q.x, q.z) < UP || plateauAt(latOfRow(t.y + q.z / S), lonOfCol(t.x + q.x / S))) return null;
       const ex = q.x + sn[m][0] * o1, ez = q.z + sn[m][1] * o1;
       if (shared(ex, ez, py[m])) return null; // (the other half of its island has one)
       if (!obs) {
-        obs = new Obstacles(lines.filter((L) => CAR.has(L.cls) && !(L.cls === 'service' && zone && L.pts.some((v, i) => !(i & 1) && inTube(zone.x(v), zone.s(L.pts[i + 1]))))).map((L) => ({ pts: L.pts, r: (L.hw || 3) + 0.3, rise: L.riseY })), tracks.filter((T) => !T.tunnel), todo.flatMap((D) => D.jobs.filter((J) => J.side).map((J) => (J.place = placeOf(J)))), gnd);
+        obs = new Obstacles(lines.filter((L) => CAR.has(L.cls)).map((L) => ({ pts: L.pts, r: (L.hw || 3) + 0.3, rise: L.riseY })), tracks.filter((T) => !T.tunnel), todo.flatMap((D) => D.jobs.filter((J) => J.side).map((J) => (J.place = placeOf(J)))), gnd);
         yield;
         // (the buildings of the tiles round it too: a stair by the edge came down in one of theirs)
         for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
@@ -895,7 +887,7 @@ export class Railways {
         }
         yield;
       }
-      const plan = yield* planStair({ own: own.place, P: sub, N: sn, y: py, side, o0, o1, S, obs, gnd, wet, solid, ...more });
+      const plan = yield* planStair({ own: own.place, P: sub, N: sn, y: py, side, o0, o1, S, obs, gnd, wet, solid });
       if (!plan) { noStair.push(name); return null; }
       add(plan, name, sub, sn, py, o1);
       return plan;
@@ -945,7 +937,8 @@ export class Railways {
     for (const { st, hit, underground, info0, jobs, list } of todo) {
       for (const J of jobs) { yield;
       const T = J.T, P = T.P, N = normals(P), c = J.c;
-      const info = (J.o1 && T !== hit.T && lineOfTrack(t, P, T.sub)) || info0;
+      const real = J.side && (jr(P[c]) ? 'west' : tube(P[c]) ? 'ginza' : null);
+      const info = (J.o1 && (T !== hit.T || real === 'ginza') && lineOfTrack(t, P, T.sub)) || info0;
       let i0 = J.i0, i1 = J.i1, o0, o1, other = null;
       if (i0 == null) {
         const len = Math.min(underground ? 200 : 220, Math.max(60, (info?.cars || 8) * (info?.carLen || 20) + 10));
@@ -958,8 +951,9 @@ export class Railways {
       }
       const sub = P.slice(i0, i1 + 1), sn = N.slice(i0, i1 + 1), sy = T.y.slice(i0, i1 + 1);
       if (sub.length < 3) continue;
-      if (J.side && jr(sub[sub.length >> 1])) { // (Shibuya's own station, on its real plan: jr/plan.js)
-        jrHere ||= jrStation(zone, gnd, { tile, plat, edge: platEdge, canopy, frame, lampG, seat }, { floors, benches });
+      if (real) { // (Shibuya's own stations, on their real plans: jr/plan.js)
+        if (jrHere && jrHere.of !== real) continue;
+        jrHere ||= jrStation(real, zone, gnd, { tile, plat, edge: platEdge, canopy, frame, lampG, seat }, { floors, benches });
         const p = sub[sub.length >> 1], B = jrHere.boards(p.x, p.z), py = sy.map((v) => v + PLAT_Y), a = J.side * 1.55, b = J.side * J.o1, colour = info?.colour || null;
         const mine = B.list.map((q) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), boardMat(st.name, st.en, colour)); m.position.set(...q.at); m.rotation.y = q.turn; boards.push(m); return m; });
         whole.push({ T, P: sub, N: sn, y: py, lo: Math.min(a, b), hi: Math.max(a, b), shut: false, o1: b, own: J.place, isle: true, st, colour });

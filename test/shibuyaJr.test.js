@@ -29,7 +29,7 @@ test('from the Hachiko exit you walk through the gate and up to both platforms',
 });
 test('every stair joins its platform and its hall, and every hall and way out is reached', () => {
   for (const F of plan.flights) { const m = (F.lo + F.hi) / 2; assert.ok(at(...F.I.at(F.s0 - F.dir * 1.2, m), F.y0), `${F.id}: platform`); assert.ok(at(...F.I.at(F.s1 + F.dir * 2.6, m), F.y1), `${F.id}: hall`); }
-  for (const M of plan.mouths()) assert.ok(at(M.c[0] - M.out[0], M.c[1] - M.out[1], 15.05), M.id);
+  for (const M of plan.mouths()) assert.ok(at(M.c[0] - M.out[0], M.c[1] - M.out[1], M.y), M.id);
   for (const D of plan.down) { assert.ok(at(...D.at(1, 0), D.y(1)), `${D.id}: top`); assert.ok(at(...D.at(D.L - 0.5, 0), D.y1), `${D.id}: foot`); }
   assert.ok(at(133, 71, 29.8), 'over to the Ginza line');
 });
@@ -40,7 +40,7 @@ test('the lifts open on to a floor you can stand on', () => {
   for (const q of plan.lifts) for (const e of q.stops) { assert.ok(at(...e.stand, e.y, 0.9), `${q.id} at ${e.hall}`); assert.ok(!shut(e.stand, [q.x + e.t[0] * 1.5, q.z + e.t[1] * 1.5], e.y), `${q.id} at ${e.hall}: something in front of its doors`); }
 });
 test('no stair is steeper than one can walk, and there is headroom over every one', () => {
-  for (const F of plan.flights) { assert.ok(Math.abs(F.y1 - F.y0) / Math.abs(F.s1 - F.s0) < 0.62, F.id); if (!F.up) assert.ok(under(F.foot[1]) - F.y(F.open[1]) > 2.3, F.id); }
+  for (const F of plan.flights) { assert.ok(Math.abs(F.y1 - F.y0) / Math.abs(F.s1 - F.s0) < 0.62, F.id); if (!F.up) assert.ok((F.I.rail == null && F.isle < 'c' ? under(F.foot[1]) : F.I.under(F.s1)) - F.y(F.open[1]) > 2.3, F.id); }
   assert.equal(new Set(FLIGHTS.map((f) => f.id)).size, FLIGHTS.length);
 });
 test('the platforms keep clear of the trains', () => { // (a car is 1.45 m to its side; the lines' middles are 1.55 m off the edges)

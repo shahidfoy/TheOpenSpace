@@ -32,6 +32,7 @@ import { Railways } from './railways.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { PLATEAU_ZONES, zoneBox } from '../../data/plateau.js';
 import { railAt } from '../../data/shibuyaRail.js';
+import { onKeio } from '../../data/shibuyaKeio.js';
 import { JrPlan } from './jr/plan.js';
 
 // the season on the ground, from today's date where you are: fallen leaves through autumn (a few all year),
@@ -2670,7 +2671,8 @@ export class OsmLayer {
       yield;
       if (cells.length) g.add(joinCells(cells)); // (lets go of their index: the tile's data has the whole of it)
       yield;
-      for (const build of [railBridges, levelCrossings, streetBridges]) { const A = yield* build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S, t, t.bridgeGuards = []); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; gpuOnly(A); g.add(m); } yield; }
+      const F = this.zoneFrame(t, S), indoors = F ? (x, z) => onKeio(F.x(x), F.s(z), 14) : null; // (the street through under Keio's station: no bridge's railings there)
+      for (const build of [railBridges, levelCrossings, streetBridges]) { const A = yield* build(rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S, t, t.bridgeGuards = [], indoors); if (A) { const m = new THREE.Mesh(A, this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'rail-bridges'; gpuOnly(A); g.add(m); } yield; }
       for (const ring of t.data.gates || []) {
         const A = tollGate(ring, rd.lines, (u, v) => this.ground(t.x, t.y, u, v), S);
         for (const k of ['base', 'glow']) if (A?.[k]) { const m = new THREE.Mesh(A[k], k === 'glow' ? this.landmarks.glow : this.landmarks.plain); m.castShadow = m.receiveShadow = true; m.name = 'toll-gate'; gpuOnly(A[k]); g.add(m); }

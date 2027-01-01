@@ -10,10 +10,11 @@ import { arcadeFronts, arcadeSolids, clearFronts } from '../arcade/front.js';
 import { inFront, CLEAR } from '../../data/shops.js';
 import { shells } from './under/realExits.js';
 import { ShibuyaStation } from './shibuyaStation.js';
-import { clearMesh, dropIn, openCells, overDeck, roomsAt } from './jr/clear.js';
+import { clearMesh, dropIn, openCells, overDeck, roomsAt, underHall } from './jr/clear.js';
 import { GinzaStation } from './ginzaStation.js';
 import * as STREET_GREEN from '../../data/shibuyaGreen.js';
 import { onJr, inGinzaCut } from '../../data/shibuyaRail.js';
+import { inWay } from '../../data/shibuyaKeio.js';
 import { TUBES } from '../../data/shibuyaTubes.js';
 import { boreOut } from './boreOut.js';
 import { hall } from './hallCut.js';
@@ -414,9 +415,9 @@ export class Plateau {
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
-      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); openCells(z.open, z.station.plan.clear()); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U), arcadeFronts((x, s) => this.field(z, x, s), this.mats)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
+      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); openCells(z.open, [...z.station.plan.clear(), ...z.ginza.plan.clear()]); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U), arcadeFronts((x, s) => this.field(z, x, s), this.mats)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
       const bored = await fetch(base + 'tunnels.json').then((r) => (r.ok ? r.json() : null)).catch(() => null); // (the streets' ways through buildings: bore.mjs)
-      if (bored && z.station) bored.walls = overDeck(bored.walls, bored.regions);
+      if (bored && z.station) { bored.walls = overDeck(bored.walls, bored.regions); underHall(bored, z.station.plan.clear(), z.station.plan.mouths().filter((m) => m.bore)); }
       if (bored) { z.passages = new Passages(bored, this.mats, this.view.app?.quality); z.group.add(z.passages.group); for (const w of z.passages.walls) this.putWall(z, w); }
       gpuOnlyAll(z.group); // (before any of it is drawn: let go as it reaches the GPU)
       this.layer.group.add(z.group);
@@ -655,7 +656,7 @@ export class Plateau {
       if (!feet[i]) continue;
       const x = pos[i * 3], s = pos[i * 3 + 2], g = G[i] = this.field(z, x, s), y = pos[i * 3 + 1];
       // (a wall that ends more than a storey or two up, on a building that stands on others: an upper floor held out over the street)
-      if (head.span[b] || (y > head.base[b] + 0.06 && y - g > 6) || (y - g > 2.5 && opened(x, s))) { feet[i] = 0; continue; }
+      if (head.span[b] || (y > head.base[b] + 0.06 && y - g > 6) || (y - g > 2.5 && opened(x, s)) || (z.Z.id === 'shibuya' && inWay(x, s, g, 1))) { feet[i] = 0; continue; }
       if (g < lo[b]) lo[b] = g;
       if (g > hi[b]) hi[b] = g;
     }
@@ -701,8 +702,8 @@ export class Plateau {
       for (const M of meshes) if (M.kind === 'bldg') for (let k = 0; k < M.pos.length; k += 3) set(M.pos, k);
       for (const p of pieces || []) for (let k = 0; k < (p.ring || []).length; k += 2) { const r = E.rim(p.ring[k], p.ring[k + 1]); if (r) { p.ring[k] = r[0]; p.ring[k + 1] = r[1]; } }
     }
-    if (z.station) { // (the JR station's halls, cut out of the buildings they lie in)
-      const all = z.station.plan.clear(), rooms = all.filter((r) => r.ring.some(([x, s]) => x > head.x0 - 60 && x < head.x0 + head.size + 60 && s > head.z0 - 60 && s < head.z0 + head.size + 60));
+    if (z.station) { // (the stations' halls, cut out of the buildings they lie in)
+      const all = [...z.station.plan.clear(), ...z.ginza.plan.clear()], rooms = all.filter((r) => r.ring.some(([x, s]) => x > head.x0 - 60 && x < head.x0 + head.size + 60 && s > head.z0 - 60 && s < head.z0 + head.size + 60));
       if (rooms.length) for (const M of meshes) { if (M.kind === 'bldg' || M.kind === 'struct') clearMesh(M, rooms); else if (M.kind === 'prop' || M.kind === 'mark') dropIn(M, rooms); await breath(); }
     }
     for (const M of meshes) {
@@ -785,7 +786,7 @@ export class Plateau {
     if (ivy) C.ivy = cellMeshes(ivy.geometry, ivy.material, 3, 6).map((m) => { m.name = ivy.name; m.receiveShadow = true; gpuOnly(m.geometry); z.group.add(m); return m; });
     await breath();
     const q = this.view.app?.quality;
-    C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' || q === 'low' ? 0.4 : q === 'medium' ? 0.7 : 1, z.station ? roomsAt(z.station.plan.clear()) : null);
+    C.roof = roofKit(pieces, (T, x, s) => roofHeight(T, x, s, 0), this.mats.struct, Math.abs(head.x0 * 7 + head.z0 * 13) + 5, q === 'mobile' || q === 'low' ? 0.4 : q === 'medium' ? 0.7 : 1, z.station ? roomsAt([...z.station.plan.clear(), ...z.ginza.plan.clear()]) : null);
     if (C.roof) { z.roofs ||= new KitTiers(z.group, { far: ROOF_NEAR + 80 }); for (const m of C.roof.children.slice()) z.roofs.take(m); C.roof = null; } // (all the zone's together, those in the picture: kitTiers.js)
     if (data.trees?.length) this.trees(z, data.trees);
     return C;
@@ -1011,7 +1012,7 @@ export class Plateau {
   async ivy(pieces, seed, open = null, arcades = false) {
     if (!pieces?.length) return null;
     // (none where a wall was opened over a road or the railway: it hung there on nothing)
-    const gone = (x, z, base) => { for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) { const y = open?.get(Math.floor(x + a) * 65536 + Math.floor(z + b)); if (y != null && y > base + 1) return true; } return false; };
+    const gone = (x, z, base) => { for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) { const y = open?.get(Math.floor(x + a) * 65536 + Math.floor(z + b)); if (y != null && y > base - 2) return true; } return false; };
     const q = this.view.app?.quality || 'ultra', share = q === 'ultra' ? 1 : q === 'high' ? 0.75 : 0.45;
     const B = new Builder(), R = growthRng(seed | 0);
     const o = new THREE.Vector3(), along = new THREE.Vector3(), out = new THREE.Vector3();
@@ -1084,6 +1085,7 @@ export class Plateau {
       // (not in the expressway's cut: a cell half on its floor and half on the street hung over the lanes as a ragged sheet)
       if (z.express?.inCut(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 1.3)) continue;
       if (z.Z.id === 'shibuya' && inGinzaCut(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, cell * 0.6)) continue; // (nor in the Ginza line's: ginzaStation.js)
+      if (z.Z.id === 'shibuya' && inWay(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, h(i, j), cell * 0.4)) continue; // (nor across Keio's tracks, where they run into the hill under the houses)
       // (inside a building; its edge cells are drawn, to its walls. Round the railway all of them: the buildings there are
       // opened under the tracks, or stand over the forecourts, and the ground under them was left a dark hole)
       if (M[j * n + i] & 2 && z.ground.rim?.[j * n + i] !== 1 && !(z.Z.id === 'shibuya' && onJr(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell, 45))) continue;
@@ -1132,7 +1134,7 @@ export class Plateau {
       pos[k] = -half + i * K * cell; pos[k + 1] = min + lo / 100 - 0.25; pos[k + 2] = -half + j * K * cell;
     }
     // (none across the expressway's cut, whose mouth it closed like a wall)
-    const cutAt = (k) => z.express?.inCut(pos[k * 3], pos[k * 3 + 2], 2.5) || (z.Z.id === 'shibuya' && inGinzaCut(pos[k * 3], pos[k * 3 + 2], cell));
+    const cutAt = (k) => z.express?.inCut(pos[k * 3], pos[k * 3 + 2], 2.5) || (z.Z.id === 'shibuya' && (inGinzaCut(pos[k * 3], pos[k * 3 + 2], cell) || inWay(pos[k * 3], pos[k * 3 + 2], pos[k * 3 + 1], cell)));
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const a = j * (m + 1) + i, b = a + 1, c = a + m + 2, d = a + m + 1; if (cutAt(a) || cutAt(b) || cutAt(c) || cutAt(d)) continue; idx.push(a, d, c, a, c, b); }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));

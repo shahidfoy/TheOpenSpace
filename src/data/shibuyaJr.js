@@ -71,6 +71,7 @@ export const GATES = [
   { id: 'southgateEast', level: 'ground', a: [115.3, 136.89], b: [122.5, 133.8], n: 6, jp: '南改札', en: 'South Gate' },
   { id: 'central', level: 'central', a: [112.5, 108.4], b: [116.4, 117.3], n: 7, jp: '中央改札', en: 'Central Gate' },
   { id: 'centralNorth', level: 'central', a: [104.2, 106.6], b: [107.6, 105.1], n: 3, jp: '中央改札', en: 'Central Gate' },
+  { id: 'ginza', level: 'central', a: [129, 66.82], b: [132.2, 76.31], n: 7, jp: 'スクランブルスクエア方面改札', en: 'Ginza Line', line: '#f39700' },
   { id: 'newsouth', level: 'south', a: [158.4, 258.3], b: [164.6, 255.9], n: 5, jp: '新南改札', en: 'New South Gate' },
 ];
 
@@ -82,10 +83,10 @@ export const MOUTHS = [
   { id: 'higashiguchi', a: [106.3, 87.2], b: [112.8, 104.6], jp: '東口', en: 'East Exit' },
 ];
 
-// the outside stairs down from the third floor: from (top) to (foot), half their width; to: 'ground'
+// the stairs down from one hall: from (top) to (foot), half their width; to: the floor it comes down on (none: the street)
 export const DOWN = [
-  { id: 'west', hall: 'passage', a: [70.9, 113.9], b: [45.4, 116.6], hw: 2.4, inside: true },
-  { id: 'newsouth-east', hall: 'southBridge', a: [183.6, 261.4], b: [200.4, 281], hw: 1.5, inside: false },
+  { id: 'west', hall: 'passage', to: 'f2', a: [70.9, 113.9], b: [58.4, 115.22], hw: 2.4, inside: true, top: ['西口・京王', 'West Exit / Keio'], foot: ['JR線・銀座線', 'JR / Ginza Line'] },
+  { id: 'newsouth-east', hall: 'southBridge', a: [183.6, 261.4], b: [200.4, 281], hw: 1.5, inside: false, top: ['東口', 'East Side'], foot: ['新南改札', 'New South Gate'] },
 ];
 // where the third floor's passage runs on into the Ginza line's station
 export const GINZA = { a: [135, 64.8], b: [138.2, 74.3] };

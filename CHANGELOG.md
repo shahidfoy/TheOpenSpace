@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.77.0] - 2027-01-01
+
+### Changed
+
+- Keio's Inokashira Line has its real station in Shibuya now: on the second floor of Mark City, where its trains used to stop in a tunnel under the building. An island between tracks 1 and 2, a narrow platform for getting off, the Central gate, the West gate down to the street under the building, and the Avenue gate on the fourth floor, with the avenue through Mark City out to the top of Dogenzaka.
+- You can walk indoors from Keio over the bridge and the Shibuya Deck to the JR station and the Ginza Line.
+- The Ginza Line's station has its three gates: on the third floor beside the JR station, on Meiji-dori, and on the second floor for Hikarie, with stairs and escalators down to them and the deck back over the street. Its platform is one wide island, as it is in Shibuya.
+
+### Fixed
+
+- Both tracks of the Ginza Line in Shibuya are named after it. They said Tokyu Toyoko Line.
+- No overhead wires over the Ginza Line in Shibuya: it takes its power from a third rail.
+
 ## [0.76.0] - 2026-12-31
 
 ### Changed
@@ -2109,7 +2122,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.76.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.77.0...HEAD
+[0.77.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.76.0...v0.77.0
 [0.76.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.2...v0.75.0
 [0.74.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.74.1...v0.74.2

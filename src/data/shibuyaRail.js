@@ -3,6 +3,8 @@
 // nine metres off the viaduct into the street and climbed out of it again. Shared by the game (osmLayer.railLevel) and
 // the converter that opens the station's buildings over them (scripts/plateau/rail-shibuya.mjs): plain data.
 //
+import { onKeio, railY } from './shibuyaKeio.js';
+
 // The JR lines, north to south: the west edge and the east edge of their way, 3.4 m out from the outermost of the four
 // tracks, a row every 8 m or so. From the game's own tracks (OpenStreetMap, ODbL).
 export const JR_WAY = [
@@ -50,8 +52,9 @@ export function onJr(x, z, over = 0) {
   return null;
 }
 // the height of the rails of a surface track at (x, z): { y, w (how much of it: 1, less where it eases on to the map's own) },
-// or null where the map's own will do. sub: 'rail' (JR) or 'subway' (Ginza)
+// or null where the map's own will do. sub: 'rail' (JR, Keio) or 'subway' (Ginza)
 export function railAt(x, z, sub) {
+  if (sub === 'rail' && onKeio(x, z, 1)) return { y: railY(x), w: 1 }; // (Keio's, through Mark City on its second floor)
   if (sub === 'rail') { const q = onJr(x, z, 2) || (z < 24 ? onJr(x, z + 4, 2) : null); // (and the first metres north of it, where the bridge over the street begins: a track that fell short of it dipped there)
     return q && { y: jrLevel(q.z), w: Math.max(0, Math.min(1, (JR_OUT[1] - q.z) / (JR_OUT[1] - JR_OUT[0]))) }; }
   if (sub === 'subway' && x > DEPOT - 1 && x < HILL + 2 && Math.abs(z - lerp(GINZA, x, 1)) < 26) return { y: lerp(GINZA, x, 2), w: 1 };
@@ -66,5 +69,10 @@ export const cutLine = (x) => lerp(GINZA, x, 1);
 export function inGinzaCut(x, z, m = 0) {
   if (x < CUTTING.from - m || x > CUTTING.to + m) return false;
   const o = (z - cutLine(x)) * 0.95; return o > -CUTTING.n - m && o < CUTTING.s + m;
+}
+// do all of these points ([lat, lon]) that lie between its two ends lie on it? (whose track it is: other lines' stations are nearer to some of it than its own)
+export function isGinza(points) {
+  let n = 0; for (const [la, lo] of points) { const x = (lo - 139.7005) * 111195 * Math.cos((35.6595 * Math.PI) / 180), z = (35.6595 - la) * 111195; if (x < DEPOT || x > HILL) continue; if (Math.abs(z - lerp(GINZA, x, 1)) > 16) return false; n++; }
+  return n > 1;
 }
 export const ginzaRail = (x) => lerp(GINZA, x, 2);

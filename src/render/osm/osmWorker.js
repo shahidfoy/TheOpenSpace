@@ -1220,7 +1220,10 @@ function ownWidth(feats, k) {
 function surveyedBy(x, y, N, S, by = 160) {
   const row = (lat) => { const s = Math.sin((lat * Math.PI) / 180); return ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N - y) * S; }, col = (lon) => (((lon + 180) / 360) * N - x) * S;
   const L = PLATEAU_ZONES.map(zoneBox).map((B) => [col(B.w) - by, row(B.n) - by, col(B.e) + by, row(B.s) + by]).filter((q) => q[0] < 2 * S && q[2] > -S && q[1] < 2 * S && q[3] > -S);
-  return (X, Z) => L.some((q) => X > q[0] && X < q[2] && Z > q[1] && Z < q[3]);
+  const keep = (X, Z) => L.some((q) => X > q[0] && X < q[2] && Z > q[1] && Z < q[3]);
+  const [la, lo] = [35.6595, 139.7005], M = 111195; // (Shibuya's square: its anchor, and a tile's metres in its own: tunnelRamps.js upInHouse)
+  if (L.length && Math.abs((180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / N))) - la) < 0.1 && Math.abs(((x + 0.5) / N) * 360 - 180 - lo) < 0.1) keep.square = (X, Z) => [(((x + X / S) / N) * 360 - 180 - lo) * M * Math.cos((la * Math.PI) / 180), (la - (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + Z / S)) / N)))) * M];
+  return keep;
 }
 const CLEAR = 5.5, SLAB = 0.9, LAYER_UP = 2.5, STOREY = 5.4;
 function elevate(feats, k, round = [], boxes = [], areas = [], plan = null, under = null) { // under: where a road goes on into a tunnel at its own height: it needn't come down for it; round: the map past the tile's edges, for its railways (railGrade.js)
@@ -3035,7 +3038,7 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       }
       if ((bridge || (raised && !walked)) && rz && !pv) { // (a tram over a road's bridge has that bridge's deck)
         for (let i = 0; i < n * 2; i++) deck.push(c0 + i, LI, i >> 1);
-        bridgeBody(LI);
+        if (!p.house) bridgeBody(LI); // (house: on a building's own floor, tunnelRamps.js upInHouse)
       }
       if (dug) for (const sd of [1, -1]) { // the cutting: its floor, its wall up to the street, and that wall's parapet
         const in_ = (i) => rz[i] < -0.05, w = (i, q = 0) => sd * (gapAt(i, sd) || hw + (in_(i) ? 1 + q : 0)); // (railCuts.js leaves the ground out just as wide)

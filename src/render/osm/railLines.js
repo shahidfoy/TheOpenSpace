@@ -1,3 +1,4 @@
+import { isGinza } from '../../data/shibuyaRail.js';
 // Which real line a piece of track belongs to, in Japan: public/rail/jp-lines.json (scripts/build-jp-rail.mjs, from
 // OpenStreetMap's route relations): each line's name, official colour, operator and train formation, and each
 // station with the lines that stop there. A track takes the line most of the stations along it share.
@@ -164,7 +165,9 @@ function trackPoints(t, P) {
   pts.push(tileLatLon(t, P[P.length - 1].x, P[P.length - 1].z));
   return pts;
 }
+const ginza = (P, sub) => (sub === 'subway' && data && isGinza(P) ? infoOf(data.lines.findIndex((L) => L.r === 'G' && /Ginza/.test(L.e))) : null);
 export function lineOfTrack(t, P, sub) {
+  const G = ginza(trackPoints(t, P), sub); if (G) return G;
   return pick(trackPoints(t, P), sub);
 }
 // the line its stations make plain (the one they vote for, well ahead of any other: [line, votes]), or null
@@ -181,6 +184,7 @@ function sure(V) {
 // plainly one line's, for that line, less the further on it is. (A piece well clear of the interchange keeps its own
 // stations' line: they outvote what it runs on to.)
 export function lineOfTrackAlong(t, P, sub, chain) {
+  const G = ginza(trackPoints(t, P), sub); if (G) return G;
   const V = votesFor(trackPoints(t, P), sub);
   if (!V || V.real || (V.ok.length === 1 && V.ok[0] === 'shinkansen')) return lineOfTrack(t, P, sub);
   const sum = new Map(V.votes);

@@ -1,4 +1,5 @@
 import { isRail } from './railGrade.js';
+import { onKeio } from '../../data/shibuyaKeio.js';
 
 // WHERE A RAISED LINE GOES STRAIGHT INTO A TUNNEL. On the map a bridge often ends on a tunnel's first point: the Manhattan
 // Bridge at Chrystie Street, the Docklands railway at Bank's end, Meguro. The one stood 9 m up there, the other lay 7 m down.
@@ -89,9 +90,27 @@ function outOfCellar(layer, k) {
   return withMore(layer, had, made);
 }
 
+// KEIO'S STATION IN SHIBUYA is a tunnel on the map, under the ground like any other; it is on the second floor of Mark City.
+// What of its line runs through the building is a bridge, as far as the hill it goes into (data/shibuyaKeio.js).
+// at(x, z): the metres of the tile -> of the surveyed square, or null: it is nowhere near
+export function upInHouse(layer, k, at) {
+  const S = (layer.length ? layer.feature(0).extent || 4096 : 4096) * k, in_ = (q) => onKeio(...at(q.x * k, q.y * k), 0.5), had = new Map(), made = [];
+  if (![[0, 0], [S, 0], [0, S], [S, S], [S / 2, S / 2]].some(([x, z]) => { const p = at(x, z); return p && Math.hypot(p[0] + 225, p[1] - 145) < S; })) return layer;
+  for (let f = 0; f < layer.length; f++) { const e = layer.feature(f), p = e.properties; if (e.type !== 2 || p.brunnel !== 'tunnel' || !isRail(p) || p.subclass === 'subway') continue;
+    const under = [], up = [];
+    for (const l of e.loadGeometry()) { let P = [l[0]], was = in_(l[0]);
+      for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], now = in_(b);
+        if (now !== was) { let u = 0, v = 1; for (let n = 0; n < 24; n++) { const m = (u + v) / 2; if (in_({ x: a.x + (b.x - a.x) * m, y: a.y + (b.y - a.y) * m }) === was) u = m; else v = m; } const q = { x: a.x + (b.x - a.x) * v, y: a.y + (b.y - a.y) * v }; P.push(q); (was ? up : under).push(P); P = [q]; was = now; }
+        P.push(b); }
+      (was ? up : under).push(P); }
+    if (up.length) { had.set(f, like(e, p, under)); made.push(like(e, { ...p, brunnel: 'bridge', layer: 1, house: true }, up)); } }
+  return made.length ? withMore(layer, had, made) : layer;
+}
+
 // the tile's transportation layer with its ramps drawn, to be read just as the layer itself; k: metres to a unit of it; keep: as above
 export function withRamps(layer, k, keep) {
   if (!layer) return layer;
+  if (keep?.square) layer = upInHouse(layer, k, keep.square);
   layer = outOfCellar(layer, k);
   const tun = [], up = [];
   for (let f = 0; f < layer.length; f++) { const e = layer.feature(f), p = e.properties; if (e.type !== 2 || p.indoor || !isRail(p)) continue; if (p.brunnel === 'tunnel') tun.push(e); else if (p.brunnel === 'bridge') up.push(e); }
