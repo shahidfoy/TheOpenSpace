@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.79.0] - 2027-01-01
+
+### Changed
+
+- The Ginza Line's station in Shibuya looks like the real one: a white tiled platform, black boards for the next trains, navy signs with the line's ring, orange slabs with arrows, and a red and blue mosaic in its halls.
+- The Ginza Line's platform has white platform doors that slide open with the train's own, and stop you while they are shut.
+
+### Fixed
+
+- Shut platform doors hold you at Keio's station too. Walking into them used to take you over the top; now it takes a jump.
+- Ginza Line trains stop in the middle of their platform at Shibuya. Their last doors used to open past its end.
+
 ## [0.78.1] - 2027-01-01
 
 ### Added
@@ -2142,7 +2154,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.79.0...HEAD
+[0.79.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.1...v0.79.0
 [0.78.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.0...v0.78.1
 [0.78.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.77.0...v0.78.0
 [0.77.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.76.0...v0.77.0

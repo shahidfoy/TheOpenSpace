@@ -13,7 +13,8 @@ import { ACCENT_GLSL, COMMON, vertexPatch, bind } from './common.js';
 //   100 a site hoarding printed as a comic strip
 // and Shibuya's stations as the photographs have them: 101 a ceiling of white slats, 102 one of white panels, 103 a floor of
 //   small beige tiles, 104 Keio's round columns (blue-grey to the chest), 105 a lit advertising screen, 106 dark steel panels,
-//   107 a glass roof from below, the sky through it by day and by night
+//   107 a glass roof from below, the sky through it by day and by night, 108 an orange slab with a white
+//   arrow (u, v: 0 to 1 over it; seed: under a half to the left, over it to the right), 109 a mosaic in reds and blues
 const STRUCT = /* glsl */ `
 varying vec4 vSt;
 vec3 sEmit = vec3(0.0);
@@ -68,6 +69,20 @@ void structure(inout vec3 alb) {
       c = mix(c, ink, step(v, 0.26)); c = mix(c, vec3(0.97), box2(vec2(u, v), vec2(0.1, 0.15), vec2(0.5 + 0.4 * hh(vec2(sd, 8.0)), 0.21), vec2(aa)));
       c = mix(c, b, box2(vec2(u, v), vec2(0.1, 0.06), vec2(0.45, 0.1), vec2(aa)));
       sEmit = pow(c, vec3(2.2)) * mix(0.55, 1.1, uNight);
+    } else if (kd > 108.5) { // (tiles 9 cm wide: a wide river of blue through reds and creams, bright chips here and there)
+      vec2 t = vec2(u, v) / 0.09, id = floor(t), q = (id + 0.5) * 0.09; float near = sfade(t.x + t.y, 1.0), h = hh(id + sd * 31.0);
+      float w = q.y + 0.55 * sin(q.x * 1.1 + sd * 9.0) + 0.5 * vn(q * 0.9 + sd * 7.0), f = fract(w * 0.62);
+      vec3 red = vec3(0.76, 0.31, 0.26), blue = vec3(0.23, 0.36, 0.6), sea = vec3(0.48, 0.67, 0.78), cream = vec3(0.92, 0.88, 0.79);
+      f = fract(f + 0.16 * (h - 0.5) * near); c = f < 0.26 ? blue : f < 0.42 ? sea : f < 0.62 ? cream : f < 0.9 ? red : vec3(0.93, 0.55, 0.2);
+      c = mix(c, mix(cream, c.brg, step(0.5, fract(h * 7.0))), step(0.9, h) * 0.7 * near);
+      c *= 1.0 + (0.24 * h - 0.14) * near;
+      c *= 1.0 - 0.35 * max(sline(t.x, 0.06), sline(t.y, 0.06)) * near;
+      sEmit = pow(c, vec3(2.2)) * 0.1; gSpec = 0.3;
+    } else if (kd > 107.5) {
+      vec2 q = vec2((u - 0.5) * 1.6, (v - 0.62) * 2.2); q.x *= sd < 0.5 ? -1.0 : 1.0; float aa = fwidth(q.x) + fwidth(q.y) + 1e-4;
+      float shaft = smoothstep(aa, -aa, max(abs(q.x + 0.05) - 0.36, abs(q.y) - 0.06)), k = abs(q.x + abs(q.y) - 0.38), head = smoothstep(aa, -aa, max(k - 0.085, abs(q.y) - 0.34));
+      c = mix(c, vec3(0.98), max(shaft, head)); c *= 1.0 - 0.1 * step(v, 0.02);
+      sEmit = pow(c, vec3(2.2)) * mix(0.12, 0.3, uNight);
     } else if (kd > 106.5) {
       float dg = fract((u * 0.7 + v * 0.6) * 0.35);
       vec3 sky = mix(uSkyH, uSkyZ, 0.35) * mix(0.62, 0.5, uNight);
