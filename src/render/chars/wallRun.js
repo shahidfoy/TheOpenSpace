@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { audio } from '../../audio/audio.js';
+import { flipPose, flipTurn, sailAt } from './flipPose.js';
 
 // THE AWAKENED WALL RUN: while either class is awakened (Bloodline Awakening, Hold Breath: P.awake, chars/katana.js) any
 // tall plain wall is a floor. Run at it and you go straight up; run along it and you go sideways; anything between goes
@@ -46,7 +47,7 @@ export function runWall(P, dt, wish, jumpEdge) {
     // off it, with what you had along it; the stick away from the wall or along it bends the leap
     const s = v.dot(_t) * 0.75, r = Math.max(0, v.y) * 0.12;
     leaveWall(P, n.x * WALL.out + _t.x * s, WALL.over + r, n.z * WALL.out + _t.z * s);
-    P.airJumps = 1; P.yaw = Math.atan2(P.vel.x, P.vel.z); flip(P, 0.5);
+    P.airJumps = 1; P.yaw = Math.atan2(P.vel.x, P.vel.z); flip(P, 'kick', 0.74, P.yaw - Math.PI);
     P.ch.play('jump', { time: 0.25, fade: 0.06, speed: 1.2, restart: true });
     audio.play('dash', { vol: 0.5, rate: 1.2, gap: 0.05 });
     return false;
@@ -82,7 +83,7 @@ export function runWall(P, dt, wish, jumpEdge) {
     if (on && on.box !== b) P.wall = on;
     else if (rise > 0.3 || tu > 2) {
       P.runMemo = 8.5;
-      if (P.tryMantle(b, n)) { flip(P, 0.46); audio.play('dash', { vol: 0.45, rate: 1.1, gap: 0.05 }); return true; }
+      if (P.tryMantle(b, n)) { sail(P); audio.play('dash', { vol: 0.45, rate: 1.1, gap: 0.05 }); return true; }
       v.y = Math.min(v.y, 0); W.up = 0;
     } else v.y = Math.min(v.y, 0);
   }
@@ -124,7 +125,15 @@ function clingTo(P, y, not = null, same = 0.35) {
 export function burstWall(P) { if (P.state !== 'wallrun' || !P.wr) return false; P.wr.burst = WALL.burstT; P.vel.addScaledVector(P.wr.dir, 10); return true; }
 
 // ---------------- what is seen
-export function flip(P, dur, dir = 1) { P.flip = { t: 0, dur, dir }; }
+// (from how the body stands this moment, whatever that is)
+export function flip(P, kind, dur, yaw) { P.flip = { t: 0, dur, kind, yaw, q: P.ch.root.quaternion.clone(), at: P.ch.root.position.clone().sub(P.pos) }; P.ch.overlay = P.flipHook ||= () => P.flip && flipPose(P.ch.vrm.humanoid, P.flip.t); }
+// over the top: thrown up clear of the edge, and down on the roof behind it, in one turn (the footing is found: tryMantle)
+function sail(P) {
+  const m = P.mantle; m.sail = { from: m.from, peak: Math.max(m.to.y, m.end.y) + P.H * 0.62 }; m.hop = false; m.t = 0; m.dur = 0.76; m.keep = 7; P.yaw = m.yaw;
+  P.ch.play('fall', { fade: 0.14 }); flip(P, 'over', m.dur, m.yaw);
+}
+// one frame of that, for the controller. Returns true once you are down
+export function sailOn(P, dt) { const m = P.mantle; m.t = Math.min(1, m.t + dt / m.dur); sailAt(P.pos, m.sail.from, m.end, m.sail.peak, m.t); return m.t >= 1; }
 
 // how somebody stands on a wall: na: the way it faces (radians round, 0 = +z), ga: the way they go on it (0 = along it to
 // the left of who faces it, a quarter turn = up). The same for you and for your friends, whose two angles come over the net
@@ -139,23 +148,23 @@ export function standOnWall(root, na, ga, k, R, H) {
   root.quaternion.slerp(_q, k);
   root.position.addScaledVector(_n, -(R - 0.03) * k); root.position.y += H * 0.34 * k * Math.max(0, _z.y);
 }
-// turned head over heels about the middle of the body, a: how far (radians)
-export function turnOver(root, a, H) {
-  _y.set(0, H * 0.5, 0).applyQuaternion(root.quaternion);
-  root.position.add(_y);
-  root.quaternion.multiply(_q0.setFromAxisAngle(_x.set(1, 0, 0), a));
-  root.position.sub(_y.set(0, H * 0.5, 0).applyQuaternion(root.quaternion));
-}
 // (called by the controller once the root has its plain place and turn)
 export function poseWall(P, root, dt) {
   const on = P.state === 'wallrun' && P.wr;
   P.wallK = clamp((P.wallK || 0) + (on ? dt * 7 : -dt * 6), 0, 1);
   if (on) P.wallA = wallAngles(P.wr);
   if (P.wallK > 0 && P.wallA) standOnWall(root, P.wallA[0], P.wallA[1], P.wallK * P.wallK * (3 - 2 * P.wallK), P.R, P.H);
-  const F = P.flip;
+  const F = P.flip, H = P.H * 0.5;
   if (F) {
     F.t += dt / F.dur;
-    if (F.t >= 1 || on || (P.grounded && P.state !== 'mantle')) P.flip = null;
-    else { const e = F.t * F.t * (3 - 2 * F.t); turnOver(root, e * Math.PI * 2 * F.dir, P.H); }
+    if (F.t >= 1 || on || (P.grounded && P.state !== 'mantle')) { P.flip = null; if (P.ch.overlay === P.flipHook) P.ch.overlay = null; if (F.t < 1) P.unflip = { k: 1, q: P.lastFlip.clone() }; } // (down early: the rest of it in a moment, not at once)
+    else {
+      const k = Math.min(1, F.t / 0.16), e = k * k * (3 - 2 * k); flipTurn(_q0, F.kind, F.t, F.yaw); // (out of how you stood, into the turn)
+      _y.set(0, H, 0).applyQuaternion(_q0); _x.set(0, H, 0).sub(_y); // (about the middle of you)
+      root.quaternion.copy(F.q).slerp(_q0, e); root.position.copy(P.pos).addScaledVector(F.at, 1 - e).addScaledVector(_x, e); (P.lastFlip ||= new THREE.Quaternion()).copy(root.quaternion); P.wallK = 0;
+    }
+  } else if (P.unflip) {
+    const U = P.unflip; if ((U.k -= dt * 8) <= 0) P.unflip = null;
+    else { _q0.copy(root.quaternion).slerp(U.q, U.k * U.k); _y.set(0, H, 0).applyQuaternion(root.quaternion); _x.set(0, H, 0).applyQuaternion(_q0); root.position.add(_y).sub(_x); root.quaternion.copy(_q0); }
   }
 }

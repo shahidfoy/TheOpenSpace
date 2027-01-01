@@ -311,6 +311,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
   const gates = [];
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
+  const crowns = []; // the screens on the towers' roofs, end to end: [building, foot and top over its collider's top, corners, x, z, ...]
   const footprints = []; // collisions: [{ ring: [x, z, ...], h, minH }]
   const walls = new Buf(), roofs = new Buf();
   const gone = []; // the outlines left out for landmarks
@@ -821,6 +822,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
           const cH = 3.5 + Math.min(4, h / 40) + R() * 1.5, y0 = roofH, y1 = y0 + cH;
           const inside = ring.every(([x, z]) => inPoly(x, z, flat));
           if (inside && m >= 3) {
+            crowns.push(b, y0 - h - parapet, y1 - h - parapet, m, ...ring.flat()); // (to climb: osmLayer.js crownCols)
             const crownC = c.map((v) => v * 0.92), f4 = [26, (hash % 997) / 997, y1, 0];
             for (let i = 0; i < m; i++) {
               const j = (i + 1) % m, a0 = [ring[i][0], y0, ring[i][1]], b0 = [ring[j][0], y0, ring[j][1]], b1 = [ring[j][0], y1, ring[j][1]], a1 = [ring[i][0], y1, ring[i][1]];
@@ -918,7 +920,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
   return {
     out: {
       pos: pos.f32(), nrm: nrm.f32(), uv: uv.f32(), col: col.f32(), fac: fac.f32(), bid: new Float32Array(bid.a), idx: walls.u32(),
-      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), signs: open, roofItems, fwall: fwall.f32(), fhide, fronts: fronts.f32(),
+      wallCount, samples: samples.f32(), sampleOff: sampleOff.u32(), count: nb, ...packRings(footprints), crowns: Float32Array.from(crowns), signs: open, roofItems, fwall: fwall.f32(), fhide, fronts: fronts.f32(),
     },
     grid, outlines, doorsAt, gone, gates,
   };

@@ -1,4 +1,5 @@
 import { lowRise } from './levelBridges.js';
+import { insidePoly } from './ledge.js';
 import { signFrame } from './signLight.js';
 import * as THREE from 'three';
 import { ownNames } from './stretchNames.js';
@@ -949,6 +950,7 @@ export class OsmLayer {
   }
   // the roof drawn over (x, z) on a collider's building: its highest surface there, or null
   roofAt(b, x, z) {
+    if (b.crown && insidePoly(b.crown.poly, x, z)) return b.crown.min.y; // (the deck it stands on: the screen is a wall of its own)
     if (b.roof) return b.roof(x, z); // (a PLATEAU building: its own roof triangles)
     if (!b.t?.mesh) return null;
     let top = null;
@@ -1016,7 +1018,20 @@ export class OsmLayer {
       const base = t.base[i];
       out[i] = { kind: 'solid', poly, open: this.hall ||= (x, z, y) => this.rail.hallAt(x, z, y), min: new THREE.Vector3(x0, base + (b.fpMin[i] || -4), z0), max: new THREE.Vector3(x1, base + b.fpH[i], z1), t, bi: i };
     }
-    return banks.length ? out.concat(banks) : out;
+    const crowns = this.crownCols(b.crowns, out, (rx, rz) => [rx * c + rz * sn + ox, -rx * sn + rz * c + oz]);
+    return banks.length || crowns.length ? out.concat(crowns, banks) : out;
+  }
+  // the screen round the plant on a tower's roof (osmWorker.js), set back from its edge: a wall you climb like any other, with
+  // a top to stand on. As a part of the tower's own collider it was a step in the roof, far too high to take
+  crownCols(C, cols, to) {
+    const out = [];
+    for (let i = 0; i < (C?.length || 0); i += 4 + C[i + 3] * 2) {
+      const T = cols[C[i]], n = C[i + 3], poly = new Float32Array(n * 2), box = new THREE.Box2(), q = new THREE.Vector2(); if (!T || T.max.y - T.min.y < 20) continue; // (taken away since: hallCut.js)
+      for (let k = 0; k < n; k++) { const [x, z] = to(C[i + 4 + k * 2], C[i + 5 + k * 2]); poly[k * 2] = x; poly[k * 2 + 1] = z; box.expandByPoint(q.set(x, z)); }
+      const y0 = T.max.y + C[i + 1], y1 = T.max.y + C[i + 2];
+      out.push(T.crown = { kind: 'solid', poly, roof: () => y1, min: new THREE.Vector3(box.min.x, y0, box.min.y), max: new THREE.Vector3(box.max.x, y1, box.max.y), t: T.t, bi: T.bi });
+    }
+    return out;
   }
 
   // does everything within r metres of you stand: the streets and buildings of each tile there, and a surveyed square's? (a drop
