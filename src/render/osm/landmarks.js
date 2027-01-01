@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { plateauAt } from '../../data/plateau.js';
 import { lean } from '../lean.js';
 import { loadKitFile } from './streetKit.js';
-import { glowMaterial, groundMarkMaterial, poolMaterial, roadMaterial, wireMaterial } from './osmShaders.js';
+import { glowMaterial, groundMarkMaterial, poolMaterial, roadMaterial, structMaterial, wireMaterial } from './osmShaders.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { gateTower } from './overRoad.js';
 import { ohashiJunction } from './ohashi.js';
+import { shinagawaStation } from './shinagawaStation.js';
 import { ShibuyaGreen } from './shibuyaGreen.js';
 import { vegKit, loadVeg } from './vegetation.js';
 
@@ -105,6 +106,12 @@ export class Landmarks {
       loadVeg();
       return vegKit() && this.layer.props ? ohashiJunction() : null;
     }
+    if (it.L.id === 'shinagawa') { // (again when the tracks under it have come out elsewhere)
+      loadVeg(); if (!vegKit() || !this.layer.props) return null; // (the trees on its square)
+      const A = shinagawaStation(this.layer, this.struct ||= structMaterial(this.U, this.ramp), it.g ? it.road : null);
+      if (A) { it.road = A.sum; it.built?.dispose(); it.built = A; it.L.blocks = A.blocks; }
+      return A;
+    }
     if (it.L.cut) return this.layer.cuts.model(it); // (a highway's trench, and what stands over it: roadCut.js)
     const { L } = it, W = this.layer.roadsAt(L.lat, L.lon), foot = this.layer.view.groundHeight(L.lat, L.lon);
     if (!W || foot == null) return null;
@@ -138,6 +145,7 @@ export class Landmarks {
       if (k === 'mark') { m.name = 'cut-mark'; m.renderOrder = 2; }
       if (k === 'pool') { it.pool = m; m.renderOrder = 4; }
     }
+    for (const m of A.meshes || []) g.add(m); // (made with its own materials: shinagawaStation.js)
     // parts too fine to draw from afar (a suspension bridge's hangers break up into dots): <id>_near is drawn close
     // to, the sparser and stouter <id>_far from further off, neither from miles away
     it.fine = ['near', 'far'].map((k) => {
@@ -219,6 +227,7 @@ export class Landmarks {
     for (const it of this.items) {
       if (!it.g?.visible) continue;
       if (it.way && along(it.way, x - it.g.position.x, z - it.g.position.z).d < r + 10) out.push(this.wayCollider(it, x, z));
+      if (it.L.blocks && it.d < 1200) this.blocksNear(it, x, z, r, out);
       if (!it.L.solid) continue;
       if (it.reach && Math.hypot(x - it.g.position.x, z - it.g.position.z) > it.reach + r) continue;
       if (!it.cols) {
@@ -239,6 +248,22 @@ export class Landmarks {
       for (const b of it.cols) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
     }
     return out;
+  }
+
+  // a building's many small solid parts (its floor in strips, every step: { ring [x, z, …], lo, h }), by 16 m squares
+  blocksNear(it, x, z, r, out) {
+    const { x: ox, y: oy, z: oz } = it.g.position, C = 16;
+    if (!it.grid) {
+      it.grid = new Map();
+      for (const { ring, lo, h } of it.L.blocks) {
+        const poly = Float32Array.from(ring, (v, i) => v + (i % 2 ? oz : ox)); let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (let k = 0; k < poly.length; k += 2) { x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); z0 = Math.min(z0, poly[k + 1]); z1 = Math.max(z1, poly[k + 1]); }
+        const b = { kind: 'solid', poly, roof: () => oy + h, min: new THREE.Vector3(x0, oy + lo, z0), max: new THREE.Vector3(x1, oy + h, z1) }, k = `${Math.floor(((x0 + x1) / 2 - ox) / C)},${Math.floor(((z0 + z1) / 2 - oz) / C)}`;
+        it.grid.has(k) ? it.grid.get(k).push(b) : it.grid.set(k, [b]);
+      }
+    }
+    const R = r + 40, f = (v, o) => Math.floor((v - o) / C); // (40 m: half of the longest part)
+    for (let i = f(x - R, ox); i <= f(x + R, ox); i++) for (let j = f(z - R, oz); j <= f(z + R, oz); j++) for (const b of it.grid.get(`${i},${j}`) || []) if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) out.push(b);
   }
 
   // ON A PHONE only what is near: a file holds the landmarks of half the world, 40 MB of them. What has been left out of one
@@ -291,8 +316,10 @@ export class Landmarks {
         it.origin = this.layer.view.origin;
         it.t = 2;
         it.cols = null; it.long = null;
+        if (L.blocks && !(it.gridAt?.equals(it.g.position) && it.gridOf === L.blocks)) { it.grid = null; it.gridOf = L.blocks; (it.gridAt ||= new THREE.Vector3()).copy(it.g.position); }
         if (L.drape) this.drape(it);
       }
+      it.built?.live.update(hour);
       it.green?.update((lon - L.lon) * 111195 * cl, (L.lat - lat) * 111195);
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
       if (it.night) it.night.visible = night > 0.25;

@@ -53,7 +53,7 @@ export class Parkour {
     this.wr = null; this.wallK = 0; this.flip = null;
   }
   pace(p) { this.run = p?.run || RUN; this.sprint = p?.sprint || SPRINT; }
-  get fast() { return this.awake ? AWAKE : 1; }
+  get fast() { return (this.awake ? AWAKE : 1) * (1 + (this.boost?.of('run') || 0)); } // (boost: what you drank, data/vending.js)
   // could you stand at (x, z), at the height you are at, and is the way there free? (a step through somebody: chars/temporal.js)
   roomAt(x, z) {
     const p = this.pos, n = Math.max(1, Math.ceil(Math.hypot(x - p.x, z - p.z) / 0.25)), y = p.y; if (!this.boxes) return false;

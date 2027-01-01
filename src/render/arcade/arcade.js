@@ -14,6 +14,7 @@ import { doorAt, doorstep, doorway, nearestArcade } from './front.js';
 import { Outside } from './outside.js';
 import { busy } from '../../ui/busy.js';
 import { arcadePlay } from '../../ui/arcadePlay.js';
+import { machineAt } from '../../data/vending.js';
 import { audio } from '../../audio/audio.js';
 import { emit } from '../../sim/state.js';
 import { PLUSH } from '../../sim/clawGame.js';
@@ -113,8 +114,8 @@ export class Arcade {
     if (!this.active || this.going) return; const c = this.cab;
     if (this.state === 'claw') { const K = this.room.cranes, m = K.machines[c.i]; if (m.drop()) audio.blip(true); else if (K.play(c.i)) { audio.play('perfect'); this.said = null; } return; }
     if (this.state === 'sit') { this.sat.stand(); return; } if (this.state !== 'walk') return;
-    if (!c && this.stool) { const P = this.ctrl, s = this.stool; P.vel.set(0, 0, 0); this.sat = new Sitter(this.ch, s, placeOn(s, P.pos), P.pos, P.yaw, this.view.walk.sword); this.state = 'sit'; return; }
-    if (c) { this.state = 'in'; this.push = 0; if (!c.claw) arcadePlay.whole(); audio.play('perfect'); } else if (this.door) this.leave();
+    if (!c && !this.vend && this.stool) { const P = this.ctrl, s = this.stool; P.vel.set(0, 0, 0); this.sat = new Sitter(this.ch, s, placeOn(s, P.pos), P.pos, P.yaw, this.view.walk.sword); this.state = 'sit'; return; }
+    if (!c && this.vend) { this.view.openVend(); return; } if (c) { this.state = 'in'; this.push = 0; if (!c.claw) arcadePlay.whole(); audio.play('perfect'); } else if (this.door) this.leave();
   }
   freeStools(R) { const L = this.view.app.together?.sitting() || []; return L.length ? R.stools.filter((s) => !L.some((w) => Math.hypot(w.x - s.x, w.z - s.z) < 0.3)) : R.stools; }
   // up from the stool
@@ -140,7 +141,7 @@ export class Arcade {
     return { on, phase: on ? m.phase : null, busy: !!K.prize, t: m.phase === 'aim' ? Math.ceil(m.t) : null, said: this.said, found: PLUSH.filter((q) => p[q.id]).length, all: PLUSH.length };
   }
   tell() {
-    const c = this.cab, A = this.A; this.info = { name: A.name, jp: A.jp, address: A.address, game: c?.game.name || null, line: c?.game.line || null, main: !!c?.main, door: !!this.door, stool: !!this.stool, sat: !!this.sat, moving: this.state !== 'walk', claw: c?.claw ? this.clawInfo(c) : null };
+    const c = this.cab, A = this.A; this.info = { name: A.name, jp: A.jp, address: A.address, game: c?.game.name || null, line: c?.game.line || null, main: !!c?.main, door: !!this.door, vend: this.vend?.kind || null, stool: !!this.stool, sat: !!this.sat, moving: this.state !== 'walk', claw: c?.claw ? this.clawInfo(c) : null };
     Object.assign(this.view.info, { arcade: this.info, onFoot: false, driving: false, ride: null, air: null, nearTrain: false, nearLift: false, nearCar: false, nearBoat: false, nearTraffic: false, nearArcade: null, fight: null, race: null, board: null, job: null, canLand: false, speed: 0 });
   }
 
@@ -153,7 +154,7 @@ export class Arcade {
     // whose legs these are, it lets go as you set off. Without that they slid about in their pose)
     const S = this.view.walk.sword; if (S) { if (S.stance) S.stance.P = P; S.ground = Math.hypot(P.vel.x, P.vel.z) < 0.6 ? 'full' : 'floor'; }
     if (this.sat) { if (Math.hypot(I.move.x, I.move.y) > 0.35 || I.jump) this.sat.stand(); this.camYaw -= I.lookX * 0.006; this.camPitch = THREE.MathUtils.clamp(this.camPitch + I.lookY * 0.004, -0.35, 0.7); if (this.sat.update(Math.min(dt, 0.05))) this.rise(); } else P.update(Math.min(dt, 0.05), { ...I, move, boost: false, jump: false, mine: false }, { boxes: R.boxes, camYaw: this.camYaw, killY: -5, spawn: { pos: _q.set(0, 0.02, -3), yaw: Math.PI }, water: null });
-    if (this.state === 'walk') { this.cab = cabinetAt(R.spots, P.pos.x, P.pos.z); this.door = !this.cab && P.pos.z > -1.7 && Math.abs(P.pos.x) < 2.4; this.stool = this.cab || this.door ? null : nearestSeat(this.freeStools(R), P.pos); }
+    if (this.state === 'walk') { this.cab = cabinetAt(R.spots, P.pos.x, P.pos.z); this.door = !this.cab && P.pos.z > -1.7 && Math.abs(P.pos.x) < 2.4; this.vend = this.cab || this.door ? null : machineAt(R.vends, P.pos); this.stool = this.cab || this.door ? null : nearestSeat(this.freeStools(R), P.pos); }
     this.camera(dt, cam, P); R.outside.draw(dt, cam); this.tell(); R.tick(dt, P.pos, cam, this.view.app.set?.post ? this.view.app.renderer : null);
     this.lit.pos.copy(P.pos); charLight(this.lit, 1, 0.75);
   }

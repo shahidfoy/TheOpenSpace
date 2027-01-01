@@ -41,13 +41,14 @@ export class BladeKit {
     this.scoped = false;                   // the eye is at the scope: no topping up meanwhile
     this.steady = 0;                       // 0..1: how still the scope is held (the rifle)
     this.aimT = 0;                         // seconds the gun stays raised after a shot
+    this.boost = null;                     // what you drank (data/vending.js Boosts), on the street
     this.used = {};                        // what has been done, for the tutorial: { name: count }
   }
   mark(name) { this.used[name] = (this.used[name] || 0) + 1; }
   // (the sword's frenzy: the sniper's held breath is a stance too, but quickens nothing)
   get raging() { return this.stance && !this.breathes; }
   get speed() { return this.raging ? 1 + KIT.rageSpeed * this.meter : 1; }
-  get dmg() { return this.raging ? KIT.rageDmg : 1; }
+  get dmg() { return (this.raging ? KIT.rageDmg : 1) * (1 + (this.boost?.of('power') || 0)); }
   get gun() { return this.weapon === 'gun'; }
   get whirl() { return this.raging && this.meter >= KIT.whirlAt; }
 
@@ -57,7 +58,7 @@ export class BladeKit {
     this.aimT = Math.max(0, this.aimT - dt);
     // dash charges come back one at a time
     const N = this.K.dashN;
-    if (this.dashes < N) { this.dashCd -= dt; if (this.dashCd <= 0) { this.dashes++; this.dashCd = this.dashes < N ? this.K.dashCd : 0; } }
+    if (this.dashes < N) { this.dashCd -= dt * (1 + (this.boost?.of('haste') || 0)); if (this.dashCd <= 0) { this.dashes++; this.dashCd = this.dashes < N ? this.K.dashCd : 0; } }
     // the awakening meter holds for a moment after the last hit, then drains
     this.meterT += dt;
     if (this.breathes) this.meter = Math.max(0, Math.min(1, this.meter + dt * (this.stance ? -1 / (this.scoped ? KIT.breathT : KIT.breathIdle) : 1 / KIT.breathBack)));
@@ -95,7 +96,7 @@ export class BladeKit {
   // a sword hit landed
   swordHit() { this.mark('swordHit'); if (this.K.hitRefund && this.dashes < this.K.dashN) this.dashCd -= this.K.hitRefund; if (this.raging) { this.meter = Math.min(1, this.meter + KIT.meterHit); this.meterT = 0; if (this.whirl) this.mark('whirl'); } }
   // damage dealt charges the ultimate
-  dealt(dmg) { this.ult = Math.min(1, this.ult + dmg / KIT.ultFull); }
+  dealt(dmg) { this.ult = Math.min(1, this.ult + (dmg * (1 + (this.boost?.of('charge') || 0))) / KIT.ultFull); }
   canUlt() { return this.ult >= 1; }
   useUlt() { this.ult = 0; this.aiming = false; this.mark('ult'); }
 }

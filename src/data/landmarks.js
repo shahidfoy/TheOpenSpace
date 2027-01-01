@@ -17,6 +17,7 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //            and y to its back before the heading turns it (depth 0: a round one, width its radius); a sixth number is
 //            the height its underside hangs at, a seventh its own turn (degrees clockwise)
 //   rails    railings, in the same form as solid: they stop you, and you can jump them but not climb onto them
+//   within   an outline to clear as well: [[metres east, north], ...] of its point, every building whose middle is in it
 //   grounds  a terrace of its own this far round its point (metres): paved, with no trees on it
 //   drawn    no model: drawn by the game itself, round the road that runs through it (render/osm/overRoad.js)
 //   paved    a square or a quay of its own the map has as lawn: its outline, [[metres east, north], ...] of its point

@@ -17,6 +17,7 @@ import { railGrade, gradeAt, railsRound, trackSides, tunnelOf, isRail } from './
 import { setOf, unitsOf } from './shading/rooms.js';
 import { WM, wetAt } from './waterMask.js';
 import { LANDMARKS } from '../../data/landmarks.js';
+import { inOutline } from '../../data/shinagawa.js';
 import { endAtShell } from '../../data/ohashi.js';
 import { lanesOfTile, alongside } from '../../data/lanes.js';
 import { cutOfTile, planned, inCut, inBore, onCross, linked, covered as roofed, dropped, landOf, plantsOf, table } from '../../data/cuts.js';
@@ -306,7 +307,7 @@ function findChurches(parts, worship, shops, region, k) {
   }
   return out;
 }
-function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], onDeck = null, inLanes = null) {
+function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], onDeck = null, inLanes = null, lifts = []) {
   const gates = [];
   const pos = new Buf(), nrm = new Buf(), uv = new Buf(), col = new Buf(), bid = new Buf(), fac = new Buf();
   const samples = new Buf(), sampleOff = new Buf();
@@ -390,11 +391,11 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
       for (const v of ring.slice(0, -1)) { const x = v.x * k, z = v.y * k; P.push(x, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       gone.push({ P, x0, z0, x1, z1 });
     };
-    if (skip.length) {
+    if (skip.length) { // (several towers can come as one: in an outline each is judged by itself, below)
       let cx = 0, cz = 0, c = 0;
       for (const r of rings) for (const q of r) { cx += q.x * k; cz += q.y * k; c++; }
       const q = inSkip(cx / (c || 1), cz / (c || 1));
-      if (q && q[4] !== 'box') { for (const poly of polys) leave(q, poly[0]); continue; }
+      if (q && q[4] !== 'box' && !(q[6] && polys.length > 1)) { for (const poly of polys) leave(q, poly[0]); continue; }
     }
     for (const poly of polys) {
       const outer = poly[0];
@@ -410,7 +411,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
       const R = rng(hash);
       // height: OpenMapTiles fills unmapped buildings with 5 m; give those a believable storey count instead
       let h = +p.render_height || 0;
-      const rest = rests.get(outer), minH = rest ? rest.m : +p.render_min_height || 0;
+      const rest = rests.get(outer), lift = h > 60 && lifts.find(([a, b]) => Math.hypot(a - cx * k, b - cy * k) < 20), minH = lift ? lift[2] : rest ? rest.m : +p.render_min_height || 0;
       if (rest?.gone) continue;
       // (small, tall enough to reach up there, and mostly highway: a toll gate, on the deck and not on the ground: overRoad.js)
       if (onDeck && minH === 0 && h > 11 && h < 45 && area > 40 && area < 800 && onDeck(outer) > 0.55) { gates.push(outer.slice(0, -1).flatMap((v) => [v.x * k, v.y * k])); continue; }
@@ -4149,12 +4150,14 @@ self.onmessage = async (e) => {
     // grounds: the landmarks' own terraces, as outlines; open: their open ground; quiet: where buildings stay plain;
     // hung: the bridges among them, [x, z, sin, cos of the way they run, half length, half width, the class of road that
     // climbs to them, from and to where along them the model itself carries the road]
-    const skip = [], grounds = [], open = [], quiet = [], hung = [], squares = []; let shell = null; // (squares: paved outlines of their own)
+    const skip = [], grounds = [], open = [], quiet = [], hung = [], squares = [], lifts = []; let shell = null; // (squares: paved outlines of their own)
     for (const L of LANDMARKS) {
       const fx = ((L.lon + 180) / 360) * N - x;
       const s2 = Math.sin((L.lat * Math.PI) / 180);
       const fy = (0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI)) * N - y;
       if (fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) skip.push([fx * S, fy * S, L.clear, 0, L.bare && 'bare']);
+      if (L.within && fx > -0.5 && fx < 1.5 && fy > -0.5 && fy < 1.5) skip.push([0, 0, 0, 0, '', null, (X, Z) => inOutline(L.within, X - fx * S, fy * S - Z)]);
+      if (L.raise && fx > -0.2 && fx < 1.2 && fy > -0.2 && fy < 1.2) lifts.push([fx * S + L.raise.at[0], fy * S - L.raise.at[1], L.raise.up]);
       if (L.id === 'ohashi' && fx > -0.2 && fx < 1.2 && fy > -0.2 && fy < 1.2) shell = [fx * S, fy * S];
       if (L.also && fx > -0.7 && fx < 1.7 && fy > -0.7 && fy < 1.7) for (const [e, n, r] of L.also) skip.push([fx * S + e, fy * S - n, r, 0, L.bare && 'bare']);
       if (L.grounds && fx > -0.05 && fx < 1.05 && fy > -0.05 && fy < 1.05) {
@@ -4182,7 +4185,7 @@ self.onmessage = async (e) => {
       const B = zoneBox(Z), x0 = ((B.w + 180) / 360) * N - x, x1 = ((B.e + 180) / 360) * N - x, z0 = mercY(B.n), z1 = mercY(B.s);
       if (x1 > 0 && x0 < 1 && z1 > 0 && z0 < 1) skip.push([x0 * S, z0 * S, x1 * S, z1 * S, 'box', gapsOf(Z.id, x0 * S, z0 * S, x1 * S, z1 * S)]);
     }
-    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, streetIndex(vt.layers.transportation, S), worship, quiet, deckIndex(vt.layers.transportation, S), laneIndex(vt.layers.transportation, S)) : null;
+    const B = vt.layers.building ? buildings(vt.layers.building, S, region, pois, skip, streetIndex(vt.layers.transportation, S), worship, quiet, deckIndex(vt.layers.transportation, S), laneIndex(vt.layers.transportation, S), lifts) : null;
     const b = B?.out || null;
     const gone = grounds.concat(B?.gone || []);
     const dense = (b?.count || 0) > 250;

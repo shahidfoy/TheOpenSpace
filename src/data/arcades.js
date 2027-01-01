@@ -88,6 +88,7 @@ const SPOTS = [
   { alchemy: { wall: -1, k: 0 }, chicken: { back: 2 }, fishing: [0.3, -11.6], island: -5.5 },
   { fishing: { wall: 1, k: 4 }, alchemy: [-2.7, -5.6], chicken: [2.4, -8.0], island: -10 },
 ];
+const VENDS = { drinks: 'drinks', snacks: 'snacks', cards: 'cards', counter: 'snacks' }; // (which of them sell you something: data/vending.js)
 export function plan(arcade) {
   const n = Math.max(0, ARCADES.indexOf(arcade)), S = SPOTS[n % SPOTS.length], { w, d } = ROOM, cabs = [], gone = new Set(), side = (s, k) => ({ x: s * (w / 2 - 0.5), z: -5 - k * 1.45, yaw: -s * Math.PI / 2 }), end = (k) => ({ x: (k - 1.5) * 1.45, z: -d + 0.5, yaw: 0 });
   for (const game of MAIN) { // (a, b: half its width and depth, if not a plain cabinet's; face: how high its screen is, and how far forward)
@@ -106,9 +107,10 @@ export function plan(arcade) {
   // what else stands about: capsule machines on either side of the door, a change machine, a photo booth, and the shop's own corner
   const decor = [-1, 1].map((s) => ({ kind: 'capsules', x: s * 3.4, z: -0.36, yaw: Math.PI, a: 0.76, b: 0.27, h: 1.8 }));
   decor.push({ kind: 'change', x: 5.68, z: -13.35, yaw: -Math.PI / 2, a: 0.38, b: 0.31, h: 1.76 }, { kind: 'booth', x: -4.9, z: -15.35, yaw: 0, a: 1.03, b: 1.08, h: 2.57 });
-  if (arcade?.corner === 'counter') decor.push({ kind: 'counter', x: 4.55, z: -15.82, yaw: 0, a: 1.4, b: 0.67, h: 3.2 });
-  else { decor.push({ kind: 'drinks', x: 4.1, z: -16.1, yaw: 0, a: 0.51, b: 0.38, h: 1.85 }, { kind: 'drinks', x: 5.2, z: -16.1, yaw: 0, a: 0.51, b: 0.38, h: 1.85 }); if (arcade?.id === 'taito-shibuya') decor.push({ kind: 'stools', x: 5.74, z: -14.8, yaw: -Math.PI / 2, a: 0.9, b: 0.23, h: 0.45 }); }
-  return { cabs, cranes, decor };
+  decor.push({ kind: 'cards', x: -5.6, z: -13.45, yaw: Math.PI / 2, a: 0.5, b: 0.4, h: 1.95 });
+  if (arcade?.corner === 'counter') decor.push({ kind: 'counter', x: 4.55, z: -15.82, yaw: 0, a: 1.4, b: 0.67, h: 3.2 }, { kind: 'drinks', x: 5.62, z: -14.35, yaw: -Math.PI / 2, a: 0.51, b: 0.38, h: 1.85 });
+  else { decor.push({ kind: 'drinks', x: 4.1, z: -16.1, yaw: 0, a: 0.51, b: 0.38, h: 1.85 }, { kind: 'snacks', x: 5.2, z: -16.1, yaw: 0, a: 0.51, b: 0.38, h: 1.85 }); if (arcade?.id === 'taito-shibuya') decor.push({ kind: 'stools', x: 5.74, z: -14.8, yaw: -Math.PI / 2, a: 0.9, b: 0.23, h: 0.45 }); }
+  return { cabs, cranes, decor, vends: decor.filter((o) => VENDS[o.kind]).map((o) => ({ x: o.x, y: 0, z: o.z, ry: o.yaw, kind: VENDS[o.kind] })) };
 }
 // where you stand at a cabinet: { x, z }, looking at it
 export const stand = (c) => ({ x: c.x + Math.sin(c.yaw) * REACH * c.size, z: c.z + Math.cos(c.yaw) * REACH * c.size });

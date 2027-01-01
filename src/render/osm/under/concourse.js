@@ -68,7 +68,7 @@ export class Under {
   // seats) is this one's; the floor, its walls and what stands on it, its own
   storey(level) {
     const U = new Under({ ...this.opts, roads: null, level });
-    for (const k of ['signs', 'masks', 'exits']) U[k] = this[k]; U.seats = this.seats ||= []; U.lifts = this.lifts ||= [];
+    for (const k of ['signs', 'masks', 'exits']) U[k] = this[k]; U.seats = this.seats ||= []; U.vends = this.vends ||= []; U.lifts = this.lifts ||= [];
     this.lower.push(U); return U;
   }
   // a stair from the storey L up to this one: its first step at m, heading for `to`; line: whose trains it leads down to. (join: where it
@@ -475,6 +475,7 @@ export class Under {
   hanger(x, y, z, t, w, top) { const kit = this.kit; kit.room([0, 0, 0, CEIL]); kit.block(K.steel, x, y - 0.29, z, t, w + 0.08, 0.58, 0.07, DARK, { under: true }); for (const s of [-1, 1]) kit.block(K.steel, x + t[0] * s * w * 0.36, y + 0.29, z + t[1] * s * w * 0.36, t, 0.035, Math.max(0.02, top - y - 0.29), 0.035, STEEL); }
   board(x, y, z, t, w, h, top) { const kit = this.kit; kit.room([0, -9, 9, TOP - PLAT], [0, 0]); kit.block(K.steel, x, y - h / 2 - 0.05, z, t, w + 0.12, h + 0.1, 0.11, DARK, { under: true }); for (const s of [-1, 1]) kit.block(K.steel, x + t[0] * s * w * 0.36, y + h / 2, z + t[1] * s * w * 0.36, t, 0.04, Math.max(0.02, top - y - h / 2), 0.04, STEEL); }
   vending(x, y, z, n, c, guards) {
+    (this.vends ||= []).push([x, y, z, Math.atan2(n[0], n[1])]); // (to buy at: vendSpots.js)
     const t = [n[1], -n[0]], kit = this.kit; kit.room([0, 0, 0, CEIL]); kit.block(K.paint, x, y, z, t, 1.0, 1.85, 0.72, paint(c), { topKind: K.paint });
     const at = (a, b, o) => [x + t[0] * a + n[0] * o, y + b, z + t[1] * a + n[1] * o, a, b, b], face = (a, b, c2, d, o, kind, col) => kit.poly(kind, [at(a, b, o), at(c2, b, o), at(c2, d, o), at(a, d, o)], [n[0], 0, n[1]], col);
     face(-0.42, 0.86, 0.42, 1.7, 0.365, K.light, paint('#dfe9f2')); face(-0.34, 0.2, 0.34, 0.42, 0.365, K.paint, paint('#15171a'));

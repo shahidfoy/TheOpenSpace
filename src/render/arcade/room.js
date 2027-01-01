@@ -80,7 +80,7 @@ export class Room {
     return this.done;
   }
   *build(A, { mirror = 0.5, slow = false, renderer = null } = {}) {
-    const { w, d, h } = ROOM, { cabs, cranes, decor } = plan(A), S = this.scene, X = w / 2; this.cabs = cabs; this.spots = [...cabs, ...cranes];
+    const { w, d, h } = ROOM, { cabs, cranes, decor, vends } = plan(A), S = this.scene, X = w / 2; this.cabs = cabs; this.spots = [...cabs, ...cranes]; this.vends = vends;
     if (renderer) { this.probe = new Probe(slow ? 128 : 256); this.probe.stand(renderer, S, A.wall); }
     yield;
     this.screens = new Screens(GAMES, slow, slow ? 1 : 1.6); yield; const M = marquees(GAMES); yield; const scr = new Pot(), brd = new Pot(), panes = new Pot(), clear = new Pot(), signs = new Pot(), extra = new Pot(), art = decorArt(A), mat = gloss(), many = gloss(); // (one for the copies, one for the rest: a material drawn both ways has two shaders, and patient.js looks after one)

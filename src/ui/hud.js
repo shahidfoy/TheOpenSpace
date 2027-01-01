@@ -26,6 +26,8 @@ import { CAR_PRICES } from '../render/drive/career.js';
 import { PAINTS, GLOWS, VEH_NAME } from '../data/vehicles.js';
 import { CONTACTS } from '../data/earthStory.js';
 import { applyTokens, CARD, reduced } from './motion.js';
+import { KINDS } from '../data/vending.js';
+import { VEND_ICON, boostChips, vendPanel } from './vendUi.js';
 import { icon, vehicleIcon, vehicleShot, CONTACT_ICON } from './icons.js';
 import { PauseMenu } from './pauseMenu.js';
 import { report } from './report.js';
@@ -141,6 +143,7 @@ const TEMPLATE = `
   <div class="mapw" id="mapw"><div class="mapc"><canvas class="radar" id="radar"></canvas></div><div class="mapn" id="mapn"></div></div>
   <div class="edges" id="edges"></div>
   <div class="teach" id="teach"></div>
+  <div class="boosts" id="boosts" aria-live="polite"></div>
   <div class="drv" id="drv"><svg viewBox="0 0 220 120" aria-hidden="true"><path class="trk" d="M22 108A92 92 0 0 1 206 60"/><path class="rev" id="drv-rev" pathLength="100" d="M22 108A92 92 0 0 1 206 60"/><path class="red" pathLength="100" d="M22 108A92 92 0 0 1 206 60"/></svg><b id="drv-n">0</b><small>KM/H</small><i id="drv-g">N</i><div class="drv-hp" id="drv-hp"><i></i></div></div>
   <div class="fuel" id="fuel"><span id="grav"></span><div class="bar"><i id="fuel-b"></i></div></div>
   <button class="land" id="land" data-act="land"></button>
@@ -322,6 +325,8 @@ export class Hud {
       case 'buyHome': this.app.earthView.career.buyHome(); this.renderSheet(); return;
       case 'photo': this.close(); if (this.app.mode === 'earth') photo.open(this.app); return;
       case 'exitCar': this.app.earthView.exitCar(); return;
+      case 'vend': this.app.earthView.openVend(); return;
+      case 'vendBuy': { const r = this.app.earthView.buyVend(arg); if (r) { this.bought = r; this.boughtN = (this.boughtN || 0) + 1; } this.renderSheet(); return; }
       case 'sitDown': this.app.earthView.walk.sitDown(); return;
       case 'standUp': this.app.earthView.walk.standUp(); return;
       case 'board': this.app.earthView.boardTrain(); return;
@@ -417,6 +422,7 @@ export class Hud {
   }
 
   open(panel) {
+    if (panel.startsWith('vend')) this.bought = null;
     if (panel.startsWith('body:') && this.panel !== panel) this.escortSel = null;
     if (panel === 'hangar' && this.app.mode === 'surface') {
       // swing the camera round to look the frame in the face while you paint it
@@ -910,15 +916,19 @@ export class Hud {
       html = `<span class="job-k">${icon(J.story ? 'phone' : 'jobs')}${J.story ? 'STORY' : J.kind.toUpperCase()} · ${J.n}</span><b>${esc(J.step)}</b><em>${m(J.dist)}${J.t != null ? ` · <i class="${J.t < 20 ? 'hot' : ''}">${time(J.t)}</i>` : ''} · ${J.pay} cr${J.hint ? ` · <i class="hot">${esc(J.hint.toUpperCase())}</i>` : ''}</em>`;
     }
     nav.classList.toggle('calm', !html);
+    // what you drank, and how long it lasts; and a machine's panel shuts as you walk off
+    setHtml(this.$('boosts'), info.onFoot || AR ? boostChips(e.boosts) : '');
+    if (this.panel?.startsWith('vend') && !(AR ? AR.vend : info.nearVend)) this.close();
     setHtml(nav.firstChild, html); setHtml(nav.lastChild, btns);
     // ---- the one prompt: what you can do right here. (Getting out of a car waits until you've slowed; it is always in
     // the menu too, as TAKE OFF and the way back to Eden are)
     const land = this.$('land'), bike = info.vehicle === 'jetski' || RIDDEN.has(info.vehicle);
-    const P = AR ? (AR.claw?.on ? (AR.claw.phase === 'aim' ? ['arcadeUse', 'pad', 'DROP', 'E'] : AR.claw.phase === 'rest' && !AR.claw.busy ? ['arcadeUse', 'pad', 'PLAY AGAIN', 'E'] : null) : AR.sat ? ['arcadeUse', 'seat', 'STAND UP', 'E'] : AR.moving ? null : AR.game ? ['arcadeUse', 'pad', 'PLAY', 'E'] : AR.door ? ['arcadeUse', 'exit', 'LEAVE', 'E'] : AR.stool ? ['arcadeUse', 'seat', 'SIT DOWN', 'E'] : null) : RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
+    const P = AR ? (AR.claw?.on ? (AR.claw.phase === 'aim' ? ['arcadeUse', 'pad', 'DROP', 'E'] : AR.claw.phase === 'rest' && !AR.claw.busy ? ['arcadeUse', 'pad', 'PLAY AGAIN', 'E'] : null) : AR.sat ? ['arcadeUse', 'seat', 'STAND UP', 'E'] : AR.moving ? null : AR.game ? ['arcadeUse', 'pad', 'PLAY', 'E'] : AR.door ? ['arcadeUse', 'exit', 'LEAVE', 'E'] : AR.vend ? ['vend', VEND_ICON[AR.vend], KINDS[AR.vend].act, 'E'] : AR.stool ? ['arcadeUse', 'seat', 'SIT DOWN', 'E'] : null) : RD ? (RD.doors ? ['alight', 'exit', 'GET OFF', 'E'] : null)
       : info.air ? ['eject', 'exit', 'EJECT']
         : info.driving ? (this.slow() ? ['exitCar', 'exit', bike ? 'GET OFF' : info.boat ? 'LEAVE BOAT' : 'GET OUT', 'E'] : null)
           : info.aboard ? (info.aboard.slow ? ['rideOff', 'exit', RIDDEN.has(info.aboard.type) || info.aboard.type === 'jetski' ? 'GET OFF' : 'GET OUT', 'E'] : null)
           : info.seated ? ['standUp', 'seat', 'STAND UP', 'E'] : info.nearArcade ? ['arcadeIn', 'pad', `ENTER ${esc(info.nearArcade.name.toUpperCase())}`, 'E']
+          : info.nearVend ? ['vend', VEND_ICON[info.nearVend], KINDS[info.nearVend].act, 'E']
           : info.nearTrain ? ['board', 'train', 'BOARD', 'E']
           : info.nearLift ? ['lift', 'exit', info.nearLift.to ? 'LIFT' : 'LIFT TO THE STREET', 'E']
             : info.nearRide ? ['rideWith', vehicleIcon(info.nearRide.type), `RIDE WITH ${esc(info.nearRide.name.toUpperCase())}`, 'E']
@@ -997,6 +1007,8 @@ export class Hud {
   }
 
   // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera
+  // a vending machine's front (vendUi.js)
+  pVend(kind) { return vendPanel(this.app.state, kind, this.app.earthView.boosts, this.bought, this.boughtN); }
   pPhone(tab = 'jobs', sub) {
     const e = this.app.earthView, C = e.career, s = this.app.state, E = s.earth;
     const tabs = [['jobs', 'jobs', 'JOBS'], ['gps', 'gps', 'GPS'], ['garage', 'car', 'GARAGE'], ['home', 'home', 'HOME'], ['radio', 'radio', 'RADIO'], ['camera', 'camera', 'CAMERA']]
@@ -1211,7 +1223,7 @@ export class Hud {
     const [name, arg, sub] = this.panel.split(':');
     const body = this.$('sheet-body');
     const keep = body.scrollTop;
-    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone, menu: this.pMenu }[name];
+    const fn = { base: this.pBase, tech: this.pTech, fleet: this.pFleet, market: this.pMarket, body: this.pBody, launch: this.pLaunch, goals: this.pGoals, settings: this.pSettings, hangar: this.pHangar, earthnav: this.pEarthNav, cyber: this.pCyber, phone: this.pPhone, vend: this.pVend, menu: this.pMenu }[name];
     const { title, kicker = '', html } = fn.call(this, arg, sub);
     this.$('sheet-title').textContent = title;
     this.$('sheet-kicker').textContent = kicker;

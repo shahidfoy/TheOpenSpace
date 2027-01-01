@@ -375,10 +375,13 @@ export class StreetFight {
     return res;
   }
 
+  // (a drink or a bite: never past the full, and not for someone who is down)
+  heal(n) { if (this.hp <= 0) return; this.hp = Math.min(MAX_HP, this.hp + n); const m = this.view.walk?.member; if (m) m.hp = this.hp; }
   hurt(dmg, th) {
     // a beat of grace after each hit: blows that land on top of it (two at once, a shot as you reel) only graze
     if (this.graceT > 0) dmg *= 0.35;
     this.graceT = 0.55;
+    dmg *= 1 - Math.min(0.6, this.view.boosts?.of('armor') || 0);
     audio.play('hurt', { gap: 0.2 });
     this.hp -= dmg; this.hurtT = 0; this.combo = 0;
     this.fx('hurt', { k: Math.min(1, dmg / 25) });
@@ -495,6 +498,7 @@ export class StreetFight {
     if (!me) return;
     // healing when the fight's over
     this.hurtT += dt;
+    const tea = this.view.boosts?.of('regen') || 0; if (tea && this.hp > 0) this.hp = Math.min(MAX_HP, this.hp + tea * dt);
     const calm = this.hurtT > 5 && !this.engaged(me, 30);
     if (calm && !this.rules) this.hp = Math.min(MAX_HP, this.hp + 8 * dt);
     if (this.rules && this.hp > 0 && this.hurtT > 7) this.hp = Math.min(Math.max(this.hp, 45), this.hp + 3 * dt); // (in a mission only so far, by itself)
