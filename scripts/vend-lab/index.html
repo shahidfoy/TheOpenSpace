@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>vending lab</title><style>body{margin:0;background:#cfd6de}canvas{display:block}</style>
+<script type="module">
+// THE VENDING LAB: the machines and what they sell, close up, and the pictures of the goods for the panel you buy from
+// (public/vend/*.webp: node scripts/vend-lab/shoot.mjs, with the dev server up).
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { machineShape, machines, roomPaint } from '/src/render/vend/machine.js';
+import { Shape, product, TURNED, HIGH } from '/src/render/vend/products.js';
+import { CELLS, SIZE, vendSheet } from '/src/render/vend/sheet.js';
+import { GOODS } from '/src/data/vending.js';
+const R = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); document.body.append(R.domElement); R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.8; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+const env = new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(), 0.03).texture, { map, glow } = vendSheet(1);
+window.sheet = () => map.image.toDataURL('image/webp', 0.9);
+const sun = () => { const s = new THREE.DirectionalLight(0xfff4e4, 2.2); s.position.set(2.2, 3.4, 3); s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.camera.left = -3; s.shadow.camera.right = 3; s.shadow.camera.top = 3; s.shadow.camera.bottom = -3; s.shadow.bias = -0.0006; return s; };
+window.show = (w = 1500, h = 900, cam = [0, 1.25, 4.2, 0, 0.95, 0], night = false, n = 12) => { const S = new THREE.Scene(); S.background = new THREE.Color(night ? 0x151a26 : 0xcfd6de); S.environment = env; S.environmentIntensity = night ? 0.12 : 0.55; const L = sun(); if (night) L.intensity = 0.12; S.add(L);
+  const m = roomPaint(); m.emissiveIntensity = night ? 1.1 : 0.25;
+  for (const o of machines([{ x: -1.65, kind: 'drinks', paint: 0xc62a2c }, { x: -0.55, kind: 'drinks', paint: 0xf2f4f6 }, { x: 0.55, kind: 'snacks' }, { x: 1.65, kind: 'cards' }].map((q) => ({ y: 0, z: 0, ry: 0, ...q })), m, { n })) S.add(o);
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(20, 20).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: night ? 0x55606c : 0xaab2ba })); f.receiveShadow = true; S.add(f); const C = new THREE.PerspectiveCamera(36, w / h, 0.05, 50); C.position.set(...cam.slice(0, 3)); C.lookAt(...cam.slice(3)); R.setPixelRatio(1); R.setSize(w, h); R.render(S, C); window.low = ['drinks', 'snacks', 'cards'].map((k) => machineShape(k, 0).attributes.position.count / 3); return Object.fromEntries(S.children.filter((q) => q.isInstancedMesh).map((q) => [q.name, q.geometry.attributes.position.count / 3])); };
+// one of the goods by itself, standing in the light: → a picture of it with nothing behind
+window.good = (id, w = 264, h = 352) => { const S = new THREE.Scene(); S.environment = env; S.environmentIntensity = 0.75; const k = new THREE.DirectionalLight(0xfff6ea, 2.4); k.position.set(-1.4, 2, 2.4); const b = new THREE.DirectionalLight(0xcfe6ff, 2.2); b.position.set(2, 1, -1.6); S.add(k, b);
+  const clear = { water: 1, tea: 1, soda: 1 }[id], G = new Shape(); product(G, id, { n: 64, half: false }); const plain = new THREE.MeshPhysicalMaterial({ map, roughness: { onigiri: 0.5, melonpan: 0.62 }[id] ?? 0.24, metalness: 0, clearcoat: id === 'melonpan' ? 0 : 0.7, clearcoatRoughness: 0.2, vertexColors: true }), o = new THREE.Mesh(G.geometry(), plain); o.rotation.y = { crisps: -0.25, choco: -0.45, onigiri: -0.3, melonpan: -0.2 }[id] ?? -0.16; S.add(o);
+  if (clear) { const g = new THREE.LatheGeometry([[0.0335, 0.004], [0.0345, 0.05], [0.0345, 0.125], [0.0325, 0.143], [0.026, 0.165], [0.0155, 0.182]].map(([r, y]) => new THREE.Vector2(r, y)), 64); S.add(new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, roughness: 0.03, clearcoat: 1, envMapIntensity: 2.4 }))); }
+  const H = HIGH[id], box = new THREE.Box3().setFromObject(o), sz = box.getSize(new THREE.Vector3()), C = new THREE.PerspectiveCamera(20, w / h, 0.01, 5), d = Math.max(sz.y / 2 / Math.tan(Math.PI / 18), sz.x / 2 / Math.tan(Math.PI / 18) / (w / h)) * 1.09 + sz.z / 2; C.position.set(0, H / 2 + d * 0.16, d); C.lookAt(0, H / 2, 0); R.setPixelRatio(1); R.setSize(w * 2, h * 2); R.setClearColor(0, 0); R.render(S, C);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(R.domElement, 0, 0, w, h); return c.toDataURL('image/webp', 0.88); };
+// three packs of cards, fanned
+window.packs = () => { const c = document.createElement('canvas'); c.width = 420; c.height = 352; const g = c.getContext('2d'), k = map.image.width / SIZE[0]; g.imageSmoothingQuality = 'high'; [-1, 1, 0].forEach((a, i) => { const [x, y, w, h] = CELLS[`pack${[3, 1, 2][i]}`]; g.save(); g.translate(210 + a * 92, 188 + Math.abs(a) * 14); g.rotate(a * 0.24); g.shadowColor = 'rgba(10,8,40,.45)'; g.shadowBlur = 16; g.shadowOffsetY = 6; g.drawImage(map.image, x * k, y * k, w * k, h * k, -100, -137, 200, 275); g.shadowColor = 'transparent'; const l = g.createLinearGradient(-100, -137, 100, 137); l.addColorStop(0.3, 'rgba(255,255,255,0)'); l.addColorStop(0.45, 'rgba(255,255,255,.5)'); l.addColorStop(0.55, 'rgba(255,255,255,0)'); g.fillStyle = l; g.fillRect(-100, -137, 200, 275); g.restore(); }); return c.toDataURL('image/webp', 0.88); };
+window.ids = Object.keys(GOODS); window.ready = true;
+</script>

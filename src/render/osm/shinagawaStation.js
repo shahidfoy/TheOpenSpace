@@ -3,6 +3,7 @@ import { StructMesh } from './structMesh.js';
 import { nightSign } from './signLight.js';
 import { randomLook, quietLook, carry } from './streetPeople.js';
 import { momentOf } from '../chars/pedActs.js';
+import { PAINTS, machines } from '../vend/machine.js';
 import { AT, BEND, DECK, EAST, HALF, HALL, HEAD, ISLES, MACHINES, SLOPE, STEPS, THICK, TOWER, WEST, along, at, floorY, sAt } from '../../data/shinagawa.js';
 
 // SHINAGAWA STATION, drawn over the railway the map has (railways.js), after photographs of it (data/shinagawa.js):
@@ -287,11 +288,10 @@ class Builder {
 
   // ---- the machines along the wall: their bodies and fronts (what they sell: data/vending.js)
   machines() {
-    for (const [s, side, kind] of MACHINES) {
-      const o = side < 0 ? -HALF + 0.45 : HALL.o - 0.5, F = floorY(s), d = along(s), snack = kind === 'snacks', g = side < 0 ? 1 : -1, f = o + g * 0.38; this.box(s - 0.5, s + 0.5, o - 0.36, o + 0.36, F, F + 1.86, 79, snack ? 0xd9412f : hash(s, 1) > 0.5 ? 0xf2f3f0 : 0x1f5fb0, { solid: true }); const q = (a, h, z = 0) => this.p(s + a, f + g * z, F + h), out = [d[1] * g, 0, d[0] * g];
-      this.B.poly(96, 0xe4eef5, [q(-0.43, 0.8), q(0.43, 0.8), q(0.43, 1.75), q(-0.43, 1.75)], out); this.B.poly(79, C.dark, [q(-0.32, 0.18), q(0.32, 0.18), q(0.32, 0.4), q(-0.32, 0.4)], out);
-      for (let r = 0; r < 3; r++) for (let c = 0; c < 6; c++) { const a = -0.37 + c * 0.13, h = 0.86 + r * 0.3; this.B.poly(79, [0xc62f3a, 0x2f7fd0, 0x3f9a4c, 0xe0a52a, 0x5b3a24, 0xe8e6df][(r * 5 + c * 7 + Math.floor(s)) % 6], [q(a, h, 0.01), q(a + (snack ? 0.11 : 0.075), h, 0.01), q(a + (snack ? 0.11 : 0.075), h + (snack ? 0.15 : 0.2), 0.01), q(a, h + (snack ? 0.15 : 0.2), 0.01)], out); }
-    }
+    this.sells = MACHINES.map(([s, side, kind], i) => {
+      const o = side < 0 ? -HALF + 0.45 : HALL.o - 0.5, F = floorY(s), d = along(s), g = side < 0 ? 1 : -1, [e, n] = at(s, o); this.block([at(s - 0.5, o - 0.36), at(s + 0.5, o - 0.36), at(s + 0.5, o + 0.36), at(s - 0.5, o + 0.36)], F, F + 1.86);
+      return { x: e, y: F, z: -n, ry: Math.atan2(d[1] * g, d[0] * g), kind, paint: kind === 'snacks' ? 0xff5a14 : PAINTS[i % 5] };
+    });
   }
 }
 
@@ -336,6 +336,7 @@ export function shinagawaStation(layer, mat, was) {
   const sheet = signSheet(), live = new Live(), meshes = [K.B.mesh(mat, 'shinagawa-station')], add = (G, tex, clear) => { const m = new THREE.Mesh(G, nightSign(new THREE.MeshBasicMaterial({ map: tex, transparent: !!clear, alphaTest: clear ? 0.3 : 0 }))); m.name = 'shinagawa-signs'; meshes.push(m); }, rect = (q) => [0, 1 - (q.row + 1) / ROWS, 1, 1 - q.row / ROWS], h = (q) => (q.w * RH) / RW;
   add(plates(K.faces.filter((q) => q.row !== 0 && q.row !== 6), rect, h), sheet); add(plates(K.faces.filter((q) => q.row === 0 || q.row === 6), rect, h), sheet, true);
   for (const q of K.live) q.w = 3.3; for (const q of K.clocks) { q.w = 1.3; q.clock = true; } add(plates([...K.live, ...K.clocks], (q) => (q.clock ? [0.75, 0, 1, 1] : [0, 0, 0.75, 1]), (q) => (q.clock ? 1.3 : 1.1)), live.tex);
+  if (layer.props) meshes.push(...machines(K.sells, layer.props.machineMat, { n: 14 }));
   for (const m of meshes) m.frustumCulled = false;
   const plants = { TREES: K.trees.map(([x, z, y], i) => [x, y, z, 6.5 + 2 * hash(i, 4), 1, i % 3]), BEDS: [], PATCH: K.trees.flatMap(([x, z, y]) => [0, 2.1, 4.2].map((a) => [x + Math.cos(a) * 0.75, y, z + Math.sin(a) * 0.75])), SEATS: [] };
   return { meshes, plants, blocks: K.blocks, sum: T.sum, live, stairs: K.stairs, ways: K.ways, dispose() { sheet.dispose(); live.tex.dispose(); } };

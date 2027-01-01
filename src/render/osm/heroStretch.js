@@ -22,7 +22,7 @@ const NEAR = { ultra: 30, high: 20, medium: 10 }, FEW = { ultra: 60, high: 45, m
 const D2R = Math.PI / 180;
 // the shops' stands, by what the converter put there (streetProps.js ITEM), and what stands there now
 const SWAP = { 24: ['stand_a', 'stand_b', 'stand_c', 'stand_d'], 41: ['flag_a', 'flag_c', 'flag_b'], 42: ['flag_b', 'flag_a', 'flag_c'] };
-const PAINT = { scooter: [0xf1ebdc, 0xf2b01e, 0x9ccfc4], vend_pair: [0xf1ebdc, 0xff5a1f, 0x35c4e8] };
+const PAINT = { scooter: [0xf1ebdc, 0xf2b01e, 0x9ccfc4] };
 
 const within = (B, x, z) => x > B[0] && x < B[2] && z > B[1] && z < B[3];
 
@@ -55,6 +55,8 @@ export class HeroStretch {
     }
     // (its bikes and scooters are the street's own kind, for you to ride off on: streetRides.js)
     for (const p of all) keep.push(...(p.t === 'scooter' ? [7, p.x, p.z, p.a, p.y, Math.abs(p.x * 0.77) % 1] : bikesOf(p, p.y)));
+    // (and its pairs of machines the street's own, to buy at: vendSpots.js)
+    for (const p of all) if (p.t === 'vend_pair') for (const s of [-1, 1]) keep.push(s < 0 ? 5 : 36, p.x + Math.cos(p.a) * s * 0.53, p.z - Math.sin(p.a) * s * 0.53, p.a, p.y, Math.abs(p.x * 0.77 + s * 0.3) % 1);
     all = all.filter((p) => p.t !== 'scooter');
     z.meta.shops = keep;
     this.sit = all.filter((P) => SIT.shibuya[P.t]); // (where one may sit down: streetSeats.js)
@@ -71,7 +73,7 @@ export class HeroStretch {
     // (its lamps light the ground and the people under them like the survey's own: lightPools.js, nightLights.js)
     if (z.meta.lights) z.meta.lights = z.meta.lights.concat(all.filter((P) => P.t === 'lamp').map((P) => [P.x, P.y, P.z]));
     this.shine(all);
-    loadKitFile('shibuya_kit.glb', { print: true }).then((kit) => this.build(kit, all)).catch((e) => console.warn('the Shibuya kit failed to load', e));
+    loadKitFile('shibuya_kit.glb', { print: true }).then((kit) => this.build(kit, all.filter((p) => p.t !== 'vend_pair'))).catch((e) => console.warn('the Shibuya kit failed to load', e));
   }
 
   // THE WARM ISLANDS. this.lights: what the lit pieces give the walls and people round them (nightLights.js reads it).

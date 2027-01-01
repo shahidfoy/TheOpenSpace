@@ -88,7 +88,7 @@ const SPOTS = [
   { alchemy: { wall: -1, k: 0 }, chicken: { back: 2 }, fishing: [0.3, -11.6], island: -5.5 },
   { fishing: { wall: 1, k: 4 }, alchemy: [-2.7, -5.6], chicken: [2.4, -8.0], island: -10 },
 ];
-const VENDS = { drinks: 'drinks', snacks: 'snacks', cards: 'cards', counter: 'snacks' }; // (which of them sell you something: data/vending.js)
+export const VENDS = { drinks: 'drinks', snacks: 'snacks', cards: 'cards', counter: 'snacks' }; // (which of them sell you something: data/vending.js)
 export function plan(arcade) {
   const n = Math.max(0, ARCADES.indexOf(arcade)), S = SPOTS[n % SPOTS.length], { w, d } = ROOM, cabs = [], gone = new Set(), side = (s, k) => ({ x: s * (w / 2 - 0.5), z: -5 - k * 1.45, yaw: -s * Math.PI / 2 }), end = (k) => ({ x: (k - 1.5) * 1.45, z: -d + 0.5, yaw: 0 });
   for (const game of MAIN) { // (a, b: half its width and depth, if not a plain cabinet's; face: how high its screen is, and how far forward)

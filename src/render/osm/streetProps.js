@@ -5,6 +5,7 @@ import { propMaterial, lineMaterial, glowMaterial, foliageMaterial, ivyMaterial 
 import { streetHq, streetKit, loadStreetKit } from './streetKit.js';
 import { vegKit, loadVeg, climate, speciesFor, wildDensity } from './vegetation.js';
 import { foliageAtlas } from '../veg/atlas.js';
+import { PAINTS, machineShape, sheetOpts } from '../vend/machine.js';
 
 // STREET FURNITURE AND SHOP SIGNS for one OSM tile: rounded anime trees, street lamps, utility poles with
 // overhead wires (Asia and the Americas), and a sign over every real shop with its real name from OSM.
@@ -120,6 +121,7 @@ const VEG_CELL = 200; // m: the vegetation's own cells (finer than CELL: the nea
 const ROOFTOP = (type) => type === 16 || type === 17 || type === 35; // water towers, tanks and AC plant stand on a roof
 const SCOOT = [[0.95, 0.93, 0.88], [0.55, 0.78, 0.82], [0.95, 0.55, 0.6], [0.98, 0.8, 0.35], [0.25, 0.27, 0.3], [0.7, 0.85, 0.55]];
 const BAGS = [[0.16, 0.16, 0.18], [0.2, 0.2, 0.22], [0.85, 0.85, 0.82], [0.25, 0.4, 0.7]];
+const SELLS = { vending: 'drinks', vending_b: 'drinksB' };
 const VEND = [[0.92, 0.18, 0.2], [0.95, 0.95, 0.95], [0.12, 0.42, 0.86], [0.98, 0.64, 0.1], [0.1, 0.62, 0.45]];
 // awnings (deep red, forest green, navy, mustard, burnt orange, teal, chocolate, charcoal), noren (indigo, red, cream,
 // black, brown), stool seats, standing-sign frames and electrical cabinets
@@ -186,7 +188,11 @@ export class StreetProps {
     this.headMat.emissiveIntensity = 1.6 * n; // a lit lens, not a flare: bloom adds the halo
     this.vendMat.emissiveIntensity = 0.12 + 0.55 * n;
     this.glowMat.emissiveIntensity = 0.18 + 1.05 * n;
+    this.night = n; if (this.vendPaint) this.vendPaint.emissiveIntensity = 0.16 + 0.8 * n;
   }
+
+  // the vending machines' own (../vend/machine.js): bottles, labels and prices off one sheet, lit from inside. (solid: seen whole from close to, where you buy)
+  get machineMat() { return (this.vendPaint ||= propMaterial(this.U, this.ramp, sheetOpts({ solid: true, emissiveIntensity: 0.16 + 0.8 * (this.night || 0) }), 'osm-vend')); }
 
   // items: [type, x, z, rotY, scale, seed] in tile metres; groundY(x, z) → height
   // env (optional): the tile's wild ground for the vegetation: { S, urban (osmWorker urbanMask), color(x, z) → rgb
@@ -298,7 +304,7 @@ export class StreetProps {
       yield;
       const cg = groupOf(key);
       cells.set(key, ITEM.map((name, t) => {
-        const A = K[name];
+        const V = SELLS[name], A = V ? { all: machineShape(V, 10) } : K[name];
         if (!cnt[t] || !A) return null;
         const r = {};
         // the detailed models (near you; the kit piece takes over farther out: see OsmLayer's prop cells)
@@ -310,7 +316,7 @@ export class StreetProps {
           cg.add(m);
           return m;
         });
-        for (const [k, mat] of A.all ? [['all', this.mat], ['glow', this.glowMat]] : [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
+        for (const [k, mat] of A.all ? [['all', V ? this.machineMat : this.mat], ['glow', this.glowMat]] : [['base', this.mat], ['tint', this.mat], ['glow', this.glowMat]]) {
           if (!A[k]) continue;
           const m = new THREE.InstancedMesh(A[k], mat, cnt[t]);
           m.name = `${name}:${k}`;
@@ -319,6 +325,7 @@ export class StreetProps {
           m.count = 0; m.castShadow = k !== 'glow' && (t <= 4 || (t >= 14 && t <= 17) || t === 19 || t === 20); m.receiveShadow = true;
           if (k !== 'glow') m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cnt[t] * 3).fill(1), 3); // (white if untinted: see facadeKit)
           if (r.hq && k !== 'glow') m.userData.lod = 'far';
+          if (V) m.userData.plain = { geo: machineShape(V, 0), from: lean() ? 13 : 24 }; // (kitTiers.js)
           cg.add(m);
           r[k] = m;
         }
@@ -375,7 +382,7 @@ export class StreetProps {
         else if (type === 22) pick(STOOL, s2);
         else if (type === 24) pick(FRAME, s2);
         else if (type === 28) pick(CABINET, s2);
-        else if (type === 5 || type === 36) pick(VEND, s2);
+        else if (type === 5 || type === 36) C.set(PAINTS[Math.floor(s2 * 5) % 5]);
         else if (type === 6 || type === 37) pick(BIKE, s2);
         else if (type === 41 || type === 42) pick(NOBORI, s2);
         else if (type === 43) pick(NET, s2);

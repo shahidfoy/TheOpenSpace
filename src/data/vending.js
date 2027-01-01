@@ -60,6 +60,6 @@ export class Boosts {
 // the machine you stand at: one of L ({ x, y, z, ry: the way it faces, kind }) whose front you are before, or null
 export function machineAt(L, P, reach = 1.45) {
   let best = null, bd = reach;
-  for (const m of L) { if (Math.abs(m.y - P.y) > 1) continue; const x = P.x - m.x, z = P.z - m.z, s = Math.sin(m.ry), c = Math.cos(m.ry), f = x * s + z * c, a = Math.abs(x * c - z * s), d = Math.hypot(Math.max(0, f - 0.4), a); if (f > 0.1 && a < 0.8 && d < bd) { bd = d; best = m; } }
+  for (const m of L) { if (Math.abs(m.y - P.y) > 1) continue; const x = P.x - m.x, z = P.z - m.z, s = Math.sin(m.ry), c = Math.cos(m.ry), f = x * s + z * c, a = Math.abs(x * c - z * s), d = Math.hypot(Math.max(0, f - 0.4), a); if (f > -0.3 && a < 0.8 && d < bd) { bd = d; best = m; } }
   return best;
 }

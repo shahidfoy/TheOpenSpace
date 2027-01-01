@@ -32,6 +32,7 @@ Full per-file credits live next to the files:
 | `src/data/lanes.js` | Lane counts of a few highways, and where their lines run | **ODbL 1.0**: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | this row |
 | `public/rail/fast.json` | The world's high-speed railway lines, thinned (built by `scripts/fetch-hsr.mjs` and `scripts/build-hsr.mjs`) | **ODbL 1.0**: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), a derived database under the same licence | this row |
 | `public/draco/` | Draco mesh decoder | Apache-2.0 (Google) | three.js distribution |
+| `public/vend/` | Pictures of what the vending machines sell | MIT: made for this game, photographed from its own shapes (`scripts/vend-lab/`) | this row |
 
 Data fetched at runtime (not stored in this repo): map tiles by OpenFreeMap (OpenMapTiles schema; data © OpenStreetMap
 contributors, ODbL), AWS Terrain Tiles, Sentinel-2 cloudless by EOX (CC BY 4.0),
