@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.85.3] - 2027-01-01
+
+### Fixed
+
+- A city you are standing in takes about three quarters of a gigabyte less memory: the background workers that build it are closed once they have nothing to do, and started again when you reach new streets.
+
 ## [0.85.2] - 2027-01-01
 
 ### Fixed
@@ -2247,7 +2253,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.2...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.3...HEAD
+[0.85.3]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.2...v0.85.3
 [0.85.2]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.1...v0.85.2
 [0.85.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.85.0...v0.85.1
 [0.85.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.84.0...v0.85.0
