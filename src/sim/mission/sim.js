@@ -21,6 +21,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const RULES = {
   anchorT: 36, anchorR: 9, anchorBlock: 4.5,     // s to charge one, how near you have to be, how near a Ryft has to be to disturb it
   callT: 50, landT: 45, leaveT: 3.5,             // s until the skiff is there, how long it waits, how long everybody has to be aboard
+  wipeT: 2.5,                                    // s a crew lies there with nobody left standing, until it is over
   bleedT: 32, recalls: 2,                        // s a fallen one lasts; how often the skiff can pull somebody back up
   reach: 3.4, pick: 2.4, wakePack: 46,
   hold: { key: 1.5, anchor: 1, core: 2.4, beacon: 1.6, revive: 2.6 },
@@ -60,6 +61,8 @@ export class MissionSim {
   }
   removePlayer(id) { const p = this.players.get(id); if (!p || p.gone) return; p.gone = true; p.using = null; this.emit('left', { p: id, name: p.name }); }
   count() { let n = 0; for (const p of this.players.values()) if (!p.gone && !p.lost) n++; return Math.max(1, n); }
+  // a crew with nobody left standing: no lift comes for it any more (alone you still have them)
+  get wiped() { const L = [...this.players.values()].filter((p) => !p.gone); return L.length > 1 && !L.some((p) => this.up(p)); }
   up(p) { return !!p && !p.gone && !p.down && !p.lost; }
   near(x, z, r) { for (const p of this.players.values()) if (this.up(p) && Math.hypot(p.x - x, p.z - z) < r) return p; return null; }
 
@@ -163,7 +166,7 @@ export class MissionSim {
   fall(p) { p.down = true; p.hp = 0; p.bleed = RULES.bleedT; p.stats.falls++; p.using = null; p.slowAim = 0; this.emit('down', { p: p.id }); }
   raise(p, hp, at = null) { p.down = false; p.hp = hp; p.bleed = 0; p.moved = 3; if (at) { p.x = at.x; p.z = at.z; p.h = 0; } }
   recall(p) {
-    if (this.recalls <= 0) return;
+    if (this.recalls <= 0 || this.wiped) return;
     this.recalls--;
     // somewhere near, clear of them
     const F = this.grid.field(p.x, p.z); let at = null, bs = -1e9;
@@ -286,7 +289,7 @@ export class MissionSim {
     for (const p of this.players.values()) {
       p.budget = Math.min(2400, p.budget + dt * 900); p.slowAim = Math.max(0, p.slowAim - dt);
       if (p.gone || p.lost) continue;
-      if (p.down) { p.bleed -= dt * ([...this.players.values()].some((q) => q.using === `rev:${p.id}`) ? 0.2 : 1); if (p.bleed <= 0) { if (this.recalls > 0) this.recall(p); else { p.lost = true; this.emit('lost', { p: p.id }); } } }
+      if (p.down && !this.wiped) { p.bleed -= dt * ([...this.players.values()].some((q) => q.using === `rev:${p.id}`) ? 0.2 : 1); if (p.bleed <= 0) { if (this.recalls > 0) this.recall(p); else { p.lost = true; this.emit('lost', { p: p.id }); } } }
       if (p.using) { const u = this.usable(p, p.using); if (!u) { p.using = null; p.useT = 0; } else { p.useT += dt; p.useK = p.useT / u.T; if (p.useT >= u.T) this.used(p, p.using); } }
     }
     this.direct(dt);
@@ -305,7 +308,8 @@ export class MissionSim {
     else if (this.phase === 'land') this.stepLand(dt);
     // nobody left who could still get up?
     const here = [...this.players.values()].filter((p) => !p.gone);
-    if (here.length && here.every((p) => p.lost || (p.down && this.recalls <= 0 && !here.some((q) => this.up(q))))) this.finish('lost');
+    if (here.length && here.every((p) => p.lost || (p.down && this.recalls <= 0 && !here.some((q) => this.up(q))))) return this.finish('lost');
+    this.wipeT = this.wiped ? (this.wipeT || 0) + dt : 0; if (this.wipeT >= RULES.wipeT) this.finish('lost');
   }
   // they keep out of each other
   apart() {

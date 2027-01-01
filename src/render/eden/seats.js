@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
-// SITTING DOWN. A seat: { x, y, z, ry, h, half, arc, both, round, text }: the middle of its edge-to-edge, the floor under it, the way you
+// SITTING DOWN. A seat: { x, y, z, ry, h, half, arc, both, round, edge, text }: the middle of its edge-to-edge, the floor under it, the way you
 // face, how high it is, how far to either side of the middle there is room, the radius it curves with (its middle in front),
-// and whether you may face the other way too. You sit where you walked up to it, thighs level and feet on the floor whatever
+// and whether you may face the other way too. edge: it is deep, and given by its front edge: you sit back in it as far as your
+// thighs are long. You sit where you walked up to it, thighs level and feet on the floor whatever
 // the length of your legs, and are up again as soon as you move.
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), E = new THREE.Euler(), Q = new THREE.Quaternion(), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), sm = (k) => k * k * (3 - 2 * k);
@@ -24,6 +25,7 @@ export class Sitter {
     this.rest = V().setFromMatrixPosition(b('hips').matrixWorld).y - R.y; this.thigh = hip.distanceTo(knee); this.shin = knee.distanceTo(foot); this.drop = this.rest - (hip.y - R.y);
     // (measured mid-stride they would come out short: the rest pose's own numbers, where the rig has them)
     const P = H.normalizedRestPose; if (P?.leftLowerLeg?.position && P?.leftFoot?.position) { const k = ch.root.getWorldScale(V()).y * (H.normalizedHumanBonesRoot?.getWorldScale(V()).y / ch.root.getWorldScale(V()).y || 1); this.thigh = V(...P.leftLowerLeg.position).length() * k; this.shin = V(...P.leftFoot.position).length() * k; }
+    if (seat.edge) { const d = this.thigh - 0.045; this.place = { ...place, x: place.x - Math.sin(place.ry) * d, z: place.z - Math.cos(place.ry) * d }; } // (the knees just clear of it)
     this.sole = 0.085 * (ch.height / 1.6); this.flesh = 0.075 * (ch.height / 1.6);
     ch.onPose = (dt) => { this.was?.(dt); this.pose(); };
   }

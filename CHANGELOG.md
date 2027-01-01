@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.78.1] - 2027-01-01
+
+### Added
+
+- Friends see each other inside the arcades, walking, at the cabinets and on the stools. Go there takes you to the door of the arcade a friend is in.
+
+### Fixed
+
+- On Eden's sofas you sit back in the cushions, against new ones behind you, and not on the front edge in the air. Friends look the same to each other, and nobody sits down inside a friend.
+- After running up a wall awakened and over its top, you no longer lie sideways in the air on your friends' screens.
+- An extraction mission ends when everybody in the crew is down. The skiff used to lift you all out again after half a minute on the ground. Alone you still have its two lifts.
+
 ## [0.78.0] - 2027-01-01
 
 ### Changed
@@ -2130,7 +2142,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.1...HEAD
+[0.78.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.78.0...v0.78.1
 [0.78.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.77.0...v0.78.0
 [0.77.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.76.0...v0.77.0
 [0.76.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.75.0...v0.76.0

@@ -51,6 +51,15 @@ test('alone, all the way: keys, Ravager, anchors, Riftborn, extraction', () => {
   assert.deepEqual(r.lost, {});
 });
 
+test('a crew with nobody left standing has lost, lifts or not; one still up keeps it going', () => {
+  const S = make(2); S.claim('p0', { t: 'down' }); run(S, 5); assert.ok(!S.over);
+  S.claim('p1', { t: 'down' }); S.claim('p0', { t: 'recall' }); assert.equal(S.recalls, RULES.recalls); assert.ok(S.players.get('p0').down);
+  const E = run(S, RULES.wipeT + 0.2); assert.equal(S.phase, 'lost'); assert.deepEqual(E.filter((e) => e.e === 'result').map((e) => e.to), ['p0', 'p1']);
+  // the lift still comes while a friend stands, and for whoever is alone
+  const T = make(2); T.claim('p0', { t: 'down' }); T.claim('p0', { t: 'recall' }); assert.ok(!T.players.get('p0').down);
+  const U = make(2); U.removePlayer('p1'); U.claim('p0', { t: 'down' }); run(U, RULES.wipeT + 1); assert.ok(!U.over); U.claim('p0', { t: 'recall' }); assert.ok(!U.players.get('p0').down);
+});
+
 test('all down and nothing left to pull anyone back: the haul is lost, the unlocks are kept', () => {
   const S = make(); S.give('fragment', 30); S.players.get('p0').unlocks.push('w-ash');
   const E = [];

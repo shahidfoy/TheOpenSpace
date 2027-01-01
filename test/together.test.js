@@ -2,7 +2,7 @@
 // who hears whom, and invite links. (Two browsers together: docs/EXPLORING_TOGETHER.md)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clean, cleanActs, cleanBody, linkOf, linked, Track } from '../src/sim/together.js';
+import { clean, cleanActs, cleanBody, linkOf, linked, placeOf, Track } from '../src/sim/together.js';
 import { Crew } from '../src/net/session.js';
 import { SEATS, freeSeat, seatsOf } from '../src/sim/seats.js';
 
@@ -16,6 +16,12 @@ test('a friend walks between two messages, turns the short way, and jumps only w
   const T = new Track(), at = (x, yaw = 0) => clean({ k: 'deck', x, z: 0, y: 0, yaw, a: ['walk'] }); T.push(at(0, 3.1), 1); T.push(at(1, -3.1), 1.1);
   const m = T.at(1.05 + 0.16); assert.ok(Math.abs(m.x - 0.5) < 1e-6); assert.ok(Math.abs(Math.cos(m.yaw)) > 0.99); assert.equal(T.at(9).x, 1); T.push(at(500), 1.2); assert.equal(T.at(1.31).x, 500);
   T.push(clean({ k: 'off', n: 'x' }), 1.3); assert.equal(T.at(1.31).k, 'off');
+});
+
+test('in an arcade: seen by those in the same one, and never at a place of nonsense', () => {
+  const at = (room, x = 1) => clean({ k: 'arcade', room, x, z: -3, la: 35.66, lo: 139.7, a: ['idle'], n: 'Taito' }), w = at('taito-shibuya');
+  assert.deepEqual([w.k, w.room, w.x, w.z, w.la], ['arcade', 'taito-shibuya', 1, -3, 35.66]); assert.equal(placeOf(w), placeOf(at('taito-shibuya', 5))); assert.notEqual(placeOf(w), placeOf(at('gigo-shibuya'))); assert.equal(at('<x>').k, 'off'); assert.equal(clean({ k: 'arcade', room: 'taito-shibuya' }).k, 'off');
+  const T = new Track(); T.push(at('gigo-shibuya', 0), 1); T.push(w, 1.1); assert.equal(T.at(1.2).room, 'taito-shibuya'); assert.equal(T.L.length, 1);
 });
 
 test('the host hands on to everybody but the one who spoke', () => {

@@ -34,6 +34,12 @@ test('out of a dash you sprint on for as long as the stick is held', () => {
   const { P, go } = street([]); go(on(0, 1), 0.5); P.flow = true; go(on(0, 1), 1); assert.ok(P.vel.z > SWIFT.sprint - 0.3);
   go(NONE, 0.4); assert.equal(P.flow, false); go(on(0, 1), 1); assert.ok(P.vel.z < SWIFT.run + 0.2);
 });
+test('up on the roof after a wall run, friends are told of no wall any more', async () => {
+  const { bodyLine } = await import('../src/render/chars/bodyNet.js'); let ran = 0;
+  const { P, go } = street([block(-15, 15, 5, 25, 12)]); P.awake = true;
+  go(on(0, 1, { boost: 1 }), 6, (Q) => { const a = bodyLine(Q, Q.ch, null); if (Q.state === 'wallrun') { ran++; assert.ok(Number.isFinite(a[4])); } else assert.equal(a[4], null, Q.state); return !(ran && Q.grounded); });
+  assert.ok(ran > 5); assert.ok(P.pos.y > 11.5 && P.grounded); assert.equal(P.wr, null);
+});
 test('not awakened, a tall wall is climbed, slowly', () => {
   const { P, go } = street([block(-15, 15, 5, 25, 40)]); go(on(0, 1, { boost: 1 }), 2); assert.equal(P.state, 'climb'); assert.ok(P.pos.y < 6);
 });
