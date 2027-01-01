@@ -49,6 +49,13 @@ if (process.argv[1]?.endsWith('shibuyaLay.test.js')) {
     for (const s of q.B.own) assert.ok(!shut.near(foot(s)[0] - q.ox, foot(s)[1] - q.oz, RAIL + 1.6, 2), `not round the gates to the stair at ${(s.m[0] - q.ox).toFixed(0)}`);
   }
   for (const [x, z] of [[-62, -3], [-30, -5], [-9, 6], [20, 8.6], [55, 9], [130, 0], [112, 16]]) assert.ok(flood(W, { x: 100 + W.ox, z: 4 + W.oz, y: FLOOR.B2 + OFF }).near(x, z, FLOOR.B2), `B2 at ${x},${z} is joined to the rest`);
+  { // (low doors along both edges of the platform: forty doorways each, whichever tile they are in, and none twice where the two meet)
+    for (const k of [0, 1]) {
+      const X = [W, E].flatMap((q) => q.B.doorSides[k].guards.map((g) => (g[0] + g[3]) / 2 - q.ox)).sort((a, b) => a - b); assert.equal(X.length, 40, 'a doorway for every door');
+      X.slice(1).forEach((x, i) => assert.ok(x - X[i] > 4 && x - X[i] < 7.5, 'the doorways are a door apart, over the edge of the tile too'));
+      assert.ok([W, E].every((q) => q.B.doorSides[k].guards.every((g) => g.holds && q.guards.includes(g))), 'each of them is shut until a train opens it');
+    }
+  }
   // ---- the Toyoko and Fukutoshin side
   { // (trains on 5 and 4 clear one another, whatever the map has; and each track is known for the one it is)
     const at = E.T5.map((T) => T.P.map((p) => E.L.of(p.x, p.z)));

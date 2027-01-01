@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { planUnder, clearOf, DEPTH, halfOf, OPEN } from './plan.js';
 import { Field, CEIL, oneSided, less } from './field.js';
 import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW, PANELS, PANEL_GLOW, panelUV } from './surfaces.js';
-import { lessRing, inRing, opening, glassMesh, lowDoors, leafMesh, moveDoors, IN } from './deepLook.js';
+import { lessRing, inRing, opening, glassMesh, lowDoors, leafMesh, moveDoors, IN, GAP } from './deepLook.js';
 import { sweptRoof, roofAt, BOX } from './sweptRoof.js';
 import { pavilion, boardTexture, backOf, BOARD, TALL } from './pavilion.js';
 import { gpuOnly, signTexture as lettering } from '../../lean.js';
@@ -86,7 +86,7 @@ export class Under {
   // goes; lanes: how far off each of the tracks in this hall is at each point, this one's (0) with them, or null; back: { floors, guards }, for the feet
   // rises: its stairs, where they are known: [{ s: how far along its foot is, way: ±1, to: [x, z] where it heads, if not straight on }]
   // (on: which of the hall's islands it stands on, if there are more); downs: stairs from the platform down to a storey under it, X.to: [{ s, way, to }]
-  hall({ P, N, y, side, lanes, band, name, en, floors, guards = [], line = null, rises = null, downs = [], doors: doorways = null, rails = null, voids = [] }) {
+  hall({ P, N, y, side, lanes, band, name, en, floors, guards = [], line = null, rises = null, downs = [], doors: doorways = null, rails = null, voids = [], sides = null, open = [] }) {
     const n = P.length, kit = this.kit, s0 = P[0].s, len = P[n - 1].s - s0, col = band ? paint(band) : BLUE;
     // (the tracks from one side to the other; a platform goes wherever two are far enough apart, else outside them all)
     const Q = [...(lanes || [P.map(() => 0)])].sort((a, b) => a[n >> 1] - b[n >> 1]), one = Q.length === 1, F = Q[0], E = Q[Q.length - 1], lo0 = Math.min(...F), hi0 = Math.max(...E);
@@ -104,7 +104,7 @@ export class Under {
     // over again closely, its stair as long as it takes: past the ceiling it is in a shaft of its own, and may run on beyond the platform's end)
     const WAYS = [[-1, [0.3, 0.38, 0.22, 0.46, 0.54]], [1, [0.7, 0.62, 0.78, 0.54, 0.46]]], LAST = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.12, 0.88].flatMap((f) => [[-1, [f]], [1, [f]]]);
     // (each island in its own line's colour, and the wall across from it: Shibuya's, brown and red)
-    const tint = (k) => { const c = rises && line && line(k)?.colour; return c ? paint(c) : col; };
+    const tint = (k) => { if (sides) return paint(sides[k]); const c = rises && line && line(k)?.colour; return c ? paint(c) : col; };
     if (rises) for (const R of rises) {
       const [a, b] = plats[R.on || 0], s = Math.max(0, Math.min(len, R.s)), q = loc(s), o = (val(a, q) + val(b, q)) / 2, x = q.x + q.nx * o, z = q.z + q.nz * o, py = q.y + PLAT, out = s < 0.5 || s > len - 0.5;
       let ux = q.nz * side * R.way, uz = -q.nx * side * R.way; if (R.to) { const l = Math.hypot(R.to[0] - x, R.to[1] - z); ux = (R.to[0] - x) / l; uz = (R.to[1] - z) / l; }
@@ -191,7 +191,7 @@ export class Under {
     // ---- drawn stretch by stretch
     const cuts = new Set([0, len]); for (let i = 1; i < n - 1; i++) cuts.add(P[i].s - s0); for (const X of [...mine, ...doors, ...pits]) { cuts.add(Math.max(0, X.hole[0])); cuts.add(Math.min(len, X.hole[1])); }
     // (openings in the floor over it, as outlines in metres along the hall and across: this floor's own are cut as they lie, in raise())
-    const along = (x, z) => { let a = 0, b = len; for (let k = 0; k < 40; k++) { const m = (a + b) / 2, q = loc(m); if ((x - q.x) * q.nz * side - (z - q.z) * q.nx * side > 0) a = m; else b = m; } const q = loc(a); return [a, (x - q.x) * q.nx + (z - q.z) * q.nz]; };
+    const along = (x, z) => { let a = 0, b = len; for (let k = 0; k < 40; k++) { const m = (a + b) / 2, q = loc(m); if ((x - q.x) * q.nz * side - (z - q.z) * q.nx * side > 0) a = m; else b = m; } const q = loc(a); if (a < 0.01 || a > len - 0.01) a += (x - q.x) * q.nz * side - (z - q.z) * q.nx * side; return [a, (x - q.x) * q.nx + (z - q.z) * q.nz]; };
     const holes = voids.map((R) => { const V = { ring: R, top: this.field.y(...R[0]), under: y[n >> 1] + TOP, foot: y[n >> 1] + PLAT, so: R.map((p) => along(...p)) }; (this.voids ||= []).push(V); return V; }), holed = (s, o) => holes.some((V) => inRing(V.so, s, o));
     const C = [...cuts].sort((a, b) => a - b).filter((s, i, A) => !i || s - A[i - 1] > 0.02), mid = (o0 + o1) / 2;
     for (let c = 0; c + 1 < C.length; c++) {
@@ -216,7 +216,7 @@ export class Under {
       }
       kit.room([0, B[1], B[2], TOP - PLAT], dir);
       for (const [o, e, d] of [[p0, q0, -1], [p1, q1, 1]]) {
-        if (!doors.some((X) => X.at === d && (C[c] + C[c + 1]) / 2 > X.hole[0] && (C[c] + C[c + 1]) / 2 < X.hole[1])) { up(K.wall, o, e, -0.42, TOP, -d, tint(d < 0 ? 0 : plats.length - 1), PLAT); continue; }
+        if (!doors.some((X) => X.at === d && (C[c] + C[c + 1]) / 2 > X.hole[0] && (C[c] + C[c + 1]) / 2 < X.hole[1])) { up(K.wall, o, e, -0.42, TOP, -d, tint(d < 0 ? 0 : sides ? 1 : plats.length - 1), PLAT); continue; }
         up(K.wall, o, e, -0.42, PLAT, -d, col, PLAT); up(K.wall, o, e, PLAT + DOOR, TOP, -d, col, PLAT);
       }
       // London's and Paris' round vault: tiled, in from each wall and over the tracks, but where a stair goes up through it
@@ -247,14 +247,19 @@ export class Under {
     for (let s = 5; s < len - 4; s += 6) {
       const q = loc(s), t = [-q.nz, q.nx], put = (o, h) => [q.x + q.nx * o, q.y + h, q.z + q.nz * o]; kit.room([0, -9, 9, TOP - PLAT], [0, 0]);
       if (island) { // (none right in front of a stair)
-        for (const [a, b] of plats) { if ([...mine, ...pits].some((X) => (X.on === a || !rises) && s > X.foot[0] - 5 && s < X.foot[1] + 5)) continue; const mo = (val(a, q) + val(b, q)) / 2, [x, h, z] = put(mo, PLAT); if (this.deepLook) { if (![-0.9, 0, 0.9].some((e) => holed(s, mo + e) || holed(s + e, mo))) kit.round(K.column, x, h, z, 0.42, TOP - PLAT, tint(plats.findIndex((q) => q[0] === a))); continue; } kit.block(K.wall, x, h, z, t, 0.6, TOP - PLAT, 0.6, tint(plats.findIndex((q) => q[0] === a))); kit.block(K.steel, x, h, z, t, 0.64, 0.16, 0.64, STEEL); } }
+        for (const [a, b] of plats) { if ([...mine, ...pits].some((X) => (X.on === a || !rises) && s > X.foot[0] - 5 && s < X.foot[1] + 5)) continue; const mo = (val(a, q) + val(b, q)) / 2, [x, h, z] = put(mo, PLAT); if (this.deepLook || this.tiledLook) { if (![-0.9, 0, 0.9].some((e) => holed(s, mo + e) || holed(s + e, mo))) kit.round(K.column, x, h, z, 0.42, TOP - PLAT, tint(plats.findIndex((q) => q[0] === a))); continue; } kit.block(K.wall, x, h, z, t, 0.6, TOP - PLAT, 0.6, tint(plats.findIndex((q) => q[0] === a))); kit.block(K.steel, x, h, z, t, 0.64, 0.16, 0.64, STEEL); } }
       if (!island) for (const o of one ? [o1] : [o0, o1]) if (free(s) && Math.round(s / 6) % 3 === 1) { const e = o + (o === o0 ? 0.42 : -0.42), [x, h, z] = put(e, PLAT + 0.4), f = o === o0 ? 1 : -1; (this.seats ||= []).push([x, h - 0.4, z, Math.atan2(q.nx * f, q.nz * f), 0.47, 0.75]); kit.block(K.paint, x, h, z, t, 2, 0.07, 0.46, paint('#2f4f6f')); for (const d of [-0.8, 0.8]) kit.block(K.steel, x + t[0] * d, h - 0.4, z + t[1] * d, t, 0.06, 0.4, 0.4, STEEL); }
       const w = !one && !island ? null : o0; if (w != null && Math.round(s / 6) % 2) this.poster(q.x + q.nx * (w + 0.03), q.y + PLAT + 0.45, q.z + q.nz * (w + 0.03), [q.nx, q.nz], 2.6, 1.9, false);
     }
     // (where the signs to the stairs hang over the platforms: wayfinding.js)
     { const ways = [...mine, ...doors]; if (ways.length) for (const [a, b] of plats) for (let s = 14; s < len - 8; s += 27) { if (!free(s)) continue; const q = loc(s), A = val(a, q), B = val(b, q), wide = B - A > 6; /* (an island's columns stand down its middle: a sign either side of them) */ for (const o of wide ? [-1, 1] : [0]) { const m = (A + B) / 2 + o * ((B - A) / 4 - 0.1); if ([-1.4, 0, 1.4].some((e) => holed(s, m + e))) continue; (this.platSigns ||= []).push({ x: q.x + q.nx * m, y: q.y + PLAT + 2.72, z: q.z + q.nz * m, t: [q.nz * side, -q.nx * side], s, line: lineBy(ways.find((X) => Math.abs(X.hole[2] + X.hole[3] - A - B) < 7)?.line, o), mine: ways.filter((X) => Math.abs(X.hole[2] + X.hole[3] - A - B) < 7), w: wide ? Math.min(2.8, (B - A) / 2 - 1.4) : Math.min(2.8, B - A - 1.2), top: q.y + TOP }); } } }
     // the low doors along its edges, a pair wherever a train's doors stop (doorways: for each track, where; rails: the tracks)
-    if (doorways) plats.forEach(([a, b], k) => [[a, 1], [b, -1]].forEach(([e, d], i) => { const t = k * 2 + i; (this.doorSides ||= []).push(lowDoors(kit, { at: (s) => { const q = loc(s), o = val(e, q) + d * IN; return [q.x + q.nx * o, q.z + q.nz * o]; }, y: y[n >> 1] + PLAT, S: doorways[t].map((p) => along(...p)[0]).filter((s) => s > 1.3 && s < len - 1.3).sort((a, b) => a - b), len, line: tint(k), rail: rails[t] }, guards)); }));
+    if (doorways) plats.forEach(([a, b], k) => [[a, 1], [b, -1]].forEach(([e, d], i) => { const t = k * 2 + i;
+      // (open: at an end where the hall goes on in the next tile, 0 and n - 1. A doorway that lies across that edge is the tile's its middle is in, the
+      // whole of it, and the other's doors stop before it)
+      const on = [open.includes(0), open.includes(n - 1)], all = doorways[t].map((p) => along(...p)[0]).sort((a, b) => a - b), S = all.filter((s) => (on[0] ? s > 0 : s > 1.3) && (on[1] ? s <= len : s < len - 1.3));
+      const over = (e) => on[e ? 1 : 0] && all.find((s) => Math.abs(s - e) < GAP), a0 = over(0), a1 = over(len), from = a0 ? a0 + (a0 > 0 ? -GAP : GAP) : on[0] ? 0 : 0.15, to = a1 ? a1 + (a1 <= len ? GAP : -GAP) : on[1] ? len : len - 0.15;
+      (this.doorSides ||= []).push(lowDoors(kit, { at: (s) => { const q = loc(s), o = val(e, q) + d * IN, m = s - Math.max(0, Math.min(len, s)); return [q.x + q.nx * o + q.nz * side * m, q.z + q.nz * o - q.nx * side * m]; }, y: y[n >> 1] + PLAT, S, from, to, open: on, line: tint(sides ? t : k), rail: rails[t] }, guards)); }));
     (this.rooms ||= []).push({ P, N, y, side, o0, o1, w1: rises && E.map((v) => v + 2.6) });
     return { doorway: doors.filter((X) => X.end).map((X) => ({ k: X.s0 < len / 2 ? 0 : n - 1, at: X.end })), mo: ((o0 + o1) / 2) * side, hwH: (o1 - o0) / 2, top: TOP, col, mid: mid * side, over: (s, o) => { const q = loc(Math.max(0, Math.min(len, s))); return plats.some(([a, b]) => o * side > val(a, q) - 1.3 && o * side < val(b, q) + 1.3); }, boards: plats.map(([a, b]) => { const q = loc(len / 2); return ((val(a, q) + val(b, q)) / 2) * side; }), island };
   }
@@ -529,7 +534,7 @@ export class Under {
   // its meshes, added to g; cells: railways.js's list of what is shown when
   * mesh(g, cells) {
     this.nearN = -1; // (its stairs are as they will be)
-    this.mat = surfaceMaterial(this.mobile, this.deepLook ? 1 : 0);
+    this.mat = surfaceMaterial(this.mobile, this.deepLook ? 1 : this.tiledLook ? 2 : 0);
     for (const q of yield* this.kit.squares(90)) { const m = this.piece(q); g.add(m); cells.push([m, g]); }
     for (const [m, x, z] of this.masks) { m.userData.rail = { x, z, r: -10, under: true, low: true }; g.add(m); cells.push([m, g]); }
     for (const D of this.doorSides || []) { const m = yield* leafMesh(D, this.mat); m.renderOrder = ORDER; g.add(m); cells.push([m, g]); }
