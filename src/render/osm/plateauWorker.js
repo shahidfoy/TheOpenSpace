@@ -2,6 +2,7 @@ import { MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
 import { railLines } from './grindRails.js';
 import { BAY, WALLS, REGION_WALLS, KIT } from './palettes.js';
 import { PITCH, roofMix, pickRoof, slopeUV, packSlope } from './roofs.js';
+import { CORNERS } from '../../data/scrambleCorners.js';
 const ROOFS = roofMix(35.66, 139.7); // (the surveyed zones are Tokyo's)
 
 // PLATEAU CHUNKS, unpacked off the main thread (see plateau.js): the file fetched and inflated, the meshes decoded,
@@ -212,6 +213,25 @@ function buildingAttrs(L, table) {
   }
   return { col, fac, uv };
 }
+// the Scramble's corner buildings made of what they are made of (data/scrambleCorners.js), wall by wall
+function cornerLooks(L, table, A) {
+  const { pos: P, nrm: N, idx: I, code: K } = L, box = new Map();
+  for (let i = 0; i < K.length; i++) { let b = box.get(K[i]); if (!b) box.set(K[i], (b = [Infinity, Infinity, -Infinity, -Infinity])); const x = P[i * 3], z = P[i * 3 + 2]; b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], z); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], z); }
+  const of = new Map();
+  for (const [k, b] of box) { const C = CORNERS.find(({ at: [x, z], over }) => x > b[0] && x < b[2] && z > b[1] && z < b[3] && table[k]?.[2] > over); if (C) of.set(k, C); }
+  if (!of.size) return;
+  for (let t = 0; t < I.length; t += 3) {
+    const C = of.get(K[I[t]]);
+    if (!C || Math.abs(N[I[t] * 3 + 1]) >= 0.5) continue;
+    // (by the middle of the wall's own run: both triangles of an upright face have the same)
+    const v = [I[t], I[t + 1], I[t + 2]], mid = (k) => { const q = v.map((i) => P[i * 3 + k]); return (Math.min(...q) + Math.max(...q)) / 2; }, look = C.look(mid(0), mid(2), Math.max(...v.map((i) => P[i * 3 + 2]))), was = table[K[v[0]]];
+    for (const i of v) {
+      for (let k = 0; k < 3; k++) A.col[i * 3 + k] = SRGB[look.wall[k]];
+      if (A.fac[i * 4] !== 26 && A.fac[i * 4] !== look.style) { A.uv[i * 2] *= BAY[A.fac[i * 4]] / BAY[look.style]; A.fac[i * 4] = look.style; }
+      A.fac[i * 4 + 3] = (was[3] | (look.on || 0)) & ~(look.off || 0);
+    }
+  }
+}
 // where the walls end at the bottom: the corners of every wall's lower edge with nothing of the same building straight
 // under them (plateau.js footing brings them down to the ground)
 function wallFeet(L) {
@@ -358,7 +378,7 @@ async function unpack(url) {
     off = L.next;
     if (k !== 'bldg') rails = railLines(L.pos, L.idx, (v) => L.code[v] === 45) || rails; // (the guard rails: skateTricks.js)
     if (k === 'bldg') {
-      const A = buildingAttrs(L, head.table);
+      const A = buildingAttrs(L, head.table); cornerLooks(L, head.table, A);
       put('bldg', L, L.idx, A.col, { fac: A.fac, uv: A.uv, bid: Uint16Array.from(L.code), feet: wallFeet(L) });
       pieces = roofPieces(L, head.table);
     } else if (k === 'frn') {

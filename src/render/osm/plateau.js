@@ -6,6 +6,8 @@ import { Expressway, tidy } from './expressway.js';
 import { WestExit } from './westExit.js';
 import { KitTiers, tierKit } from './kitTiers.js';
 import { tower109 } from './tower109.js';
+import { scrambleCorners, cornerScreens, cornerSolids } from './corners.js';
+import { scramblePaint } from './scramblePaint.js';
 import { arcadeFronts, arcadeSolids, clearFronts } from '../arcade/front.js';
 import { inFront, CLEAR } from '../../data/shops.js';
 import { shells } from './under/realExits.js';
@@ -416,7 +418,7 @@ export class Plateau {
       z.group.name = `plateau-${z.Z.id}`;
       z.group.add(this.groundMesh(z), this.underlay(z));
       if (z.express) z.group.add(z.express.group);
-      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); openCells(z.open, [...z.station.plan.clear(), ...z.ginza.plan.clear()]); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U), arcadeFronts((x, s) => this.field(z, x, s), this.mats)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
+      if (z.Z.id === 'shibuya') { z.west = new WestExit((x, s) => this.field(z, x, s) ?? 15, this.mats); z.station = new ShibuyaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); z.ginza = new GinzaStation((x, s) => this.field(z, x, s) ?? 15, this.mats); openCells(z.open, [...z.station.plan.clear(), ...z.ginza.plan.clear()]); z.group.add(z.west.group, z.station.group, z.ginza.group, tower109(this.layer.U), scrambleCorners(this.mats, this.view.app?.quality), scramblePaint((x, s) => this.field(z, x, s) ?? 15, this.mats.mark), arcadeFronts((x, s) => this.field(z, x, s), this.mats)); for (const q of [...z.station.decks, ...z.ginza.decks]) this.putLevel(z, q); }
       const bored = await fetch(base + 'tunnels.json').then((r) => (r.ok ? r.json() : null)).catch(() => null); // (the streets' ways through buildings: bore.mjs)
       if (bored && z.station) { bored.walls = overDeck(bored.walls, bored.regions); underHall(bored, z.station.plan.clear(), z.station.plan.mouths().filter((m) => m.bore)); }
       if (bored) { z.passages = new Passages(bored, this.mats, this.view.app?.quality); z.group.add(z.passages.group); for (const w of z.passages.walls) this.putWall(z, w); }
@@ -583,8 +585,9 @@ export class Plateau {
   // the statues (blender/build_scramble.py) on their spots, and the big screens on the buildings' walls
   async extras(z, meta) {
     z.screens = [];
+    if (z.Z.id === 'shibuya' && meta.screens) meta.screens = cornerScreens(meta.screens);
     if (z.Z.id === 'shibuya' && this.layer.props) { z.green = new ShibuyaGreen(this.mats, this.layer.props.foliage(), this.view.app?.quality, { ...STREET_GREEN, TREES: STREET_GREEN.TREES.filter((t) => !inFront(t[0], t[2], 0, 7)) }); z.group.add(z.green.group); }
-    z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || []), ...(z.Z.id === 'shibuya' ? arcadeSolids((x, s) => this.field(z, x, s)) : [])];
+    z.solids = [...(z.express?.solids || []), ...(z.west?.solids || []), ...(z.station?.solids || []), ...(z.ginza?.solids || []), ...(z.Z.id === 'shibuya' ? [...arcadeSolids((x, s) => this.field(z, x, s)), ...cornerSolids()] : [])];
     if (z.Z.id === 'shibuya' && meta.shops) meta.shops = clearFronts(meta.shops);
     z.cols = null;
     await breath();
