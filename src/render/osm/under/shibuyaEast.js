@@ -4,9 +4,10 @@
 //
 // Where it is not as the plan has it. The floors are a little further apart than drawn, so that the tracks over and under them clear one
 // another. The stairs are laid along the platforms by us, near where the plan has them. The map's outline of the islands is 148 m
-// long, too short for the ten cars that stop there: they go on north, between the same tracks, to 200. And the way up from
+// long, too short for the ten cars that stop there: they go on north, between the same tracks, to 210 (with a door of its own for each of a train's). And the way up from
 // an exit's own stair has a landing half way, as deep as the arcade.
 import { ROOMS, GATES } from '../../../data/shibuyaUnder.js';
+import { oval } from './deepLook.js';
 
 const STREET = 15.05, line = (id) => ROOMS.find((R) => R.id === id).line, ring = (id) => ROOMS.find((R) => R.id === id).ring, by = (id) => { const G = GATES.find((q) => q.id === id); return { name: G.name, en: G.en }; };
 export const DOWN = { H: 14.6, B4: 22.8, B5: 27.35 };  // m under the street at the scramble
@@ -22,7 +23,7 @@ export const TRACKS5 = [
   [[162.2, -122.8], [162.2, -101.9], [166.6, -44.3], [172.4, -0.7], [180.6, 34.2], [187.4, 56], [203.4, 98.2], [206, 103.9], [211.6, 114.9], [218.6, 127.7], [222.3, 133.9], [226, 140.1], [233.9, 152.2], [241.6, 163.1]],
   [[164, -142.8], [166.6, -120.2], [169.8, -97.7], [177.7, -45.2], [185.5, -2.1], [200.5, 51.2], [214.6, 93.8], [231, 131.2], [233.8, 136.5], [239.7, 146.9], [243.3, 152.7], [247.1, 158.4]],
 ];
-export const ENDS = [-52, 143.5], LEVEL5 = [-64, 154]; // (zone z: the hall's two ends, along track 6; and where the tracks run level)
+export const ENDS = [-61, 143.5], LEVEL5 = [-73, 154]; // (zone z: the hall's two ends, along track 6; and where the tracks run level)
 const on = (P, x, z) => { let b = null; for (let i = 0; i + 1 < P.length; i++) { const [ax, az] = P[i], ex = P[i + 1][0] - ax, ez = P[i + 1][1] - az, f = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez))), X = ax + ex * f, Z = az + ez * f, d = Math.hypot(X - x, Z - z); if (!b || d < b.d) b = { x: X, z: Z, d }; } return b; };
 // is (x, z) between the hall's two walls
 export const between5 = (x, z) => x > on(TRACKS5[0], x, z).x - 3.2 && x < on(TRACKS5[3], x, z).x + 3.2;
@@ -41,6 +42,17 @@ export function spread(x, z) {
   const u = [(b.x - a.x) / l, (b.z - a.z) / l], t = Math.max(-1, Math.min(1, (((x - (a.x + b.x) / 2) * u[0] + (z - (a.z + b.z) / 2) * u[1]) * 2) / l));
   return [x + u[0] * t * more, z + u[1] * t * more];
 }
+// where the trains' doors stand, along each track: ten cars of twenty metres, a door every five (an eight-car train stops at the last
+// thirty-two but where it stands in the middle: still at doors of the ten). first: metres along TRACKS5 to the first of them; then, from the
+// n-th on, how much further than five metres apart (a car stands straight across a joint of the map's track)
+const DOORS5 = [[111.6, [32, 1.5]], [108.13, [32, 1.1]], [66.95, [32, 2]], [84.5, [32, 1.5]]];
+export const doorways5 = (k) => Array.from({ length: 40 }, (_, i) => {
+  const [first, ...more] = DOORS5[k], T = TRACKS5[k]; let s = first + i * 5 + more.reduce((a, [n, d]) => (i >= n ? d : a), 0);
+  for (let j = 1; ; j++) { const [a, b] = [T[j - 1], T[j]], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (s <= l || j === T.length - 1) return [a[0] + ((b[0] - a[0]) * s) / l, a[1] + ((b[1] - a[1]) * s) / l]; s -= l; }
+});
+// THE OPENING between the two floors where the lines change, over the east island. (The real one is the long oval south of it, where the
+// stairs from the Hikarie gates stand in ours: this one is as far along as there is room for it)
+export const VOID = oval([190.2, 45.8], [0.3615, 0.9324], [7.4, 1.75]);
 export const LINES5 = { // (track 6, 5: the west island; 4, 3: the east one)
   west: { colour: '#9c5e31', ref: 'F', name: '副都心線', en: 'Fukutoshin Line', to: ['新宿三丁目', '池袋'], named: true },
   east: { colour: '#da0442', ref: 'TY', name: '東横線', en: 'Toyoko Line', to: ['横浜', '元町・中華街'], named: true },
@@ -59,7 +71,8 @@ export const FLOORS = {
     { line: [[225, 98], [219.5, 110], [211, 113.6], [205.5, 116.3]], hw: 2.5 },
   ],
   B4: [
-    { line: line('b4-hall'), hw: 3.5 }, { line: [[161, -3.1], [171, 3]], hw: 3 }, { ring: ring('b4-oval') }, { line: line('b4-w'), hw: 2.5 }, { line: line('b4-e'), hw: 2 }, { line: line('b4-se'), hw: 2 },
+    { line: line('b4-hall'), hw: 3.5 }, { line: [[187, 37.5], [193.4, 54.1]], hw: 5 }, // (wider round the opening in its floor)
+    { line: [[161, -3.1], [171, 3]], hw: 3 }, { ring: ring('b4-oval') }, { line: line('b4-w'), hw: 2.5 }, { line: line('b4-e'), hw: 2 }, { line: line('b4-se'), hw: 2 },
     { line: [[198.4, 72], [202.6, 84], [206, 92]], hw: 2.6 }, // (by the head of a platform's stair)
     // (and room to turn at the head of each of the others)
     ...[[[165.2, 6.5], [164.8, 2]], [[168.6, 22.8], [168.1, 19.5]], [[198.8, 112.5], [196.8, 108.8]], [[181, 3.9], [180.4, 0.5]], [[186.5, 25.3], [185.8, 21.9]], [[218.4, 119.3], [216.6, 115]]].map((P) => ({ line: P, hw: 2.1 })),
