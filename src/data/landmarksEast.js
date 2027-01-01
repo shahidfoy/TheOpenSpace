@@ -2,12 +2,14 @@
 // Models: blender/build_landmarks_east.py → public/models/landmarks_east.glb
 // Points and headings: measured on the buildings' own footprints in OpenStreetMap.
 import { GREAT_WALL } from './greatWall.js';
+import { SHINAGAWA } from './shinagawa.js';
 
 const kit = 'landmarks_east.glb';
 // a pyramid's solid steps: the climb up it, ledge by ledge
 const steps = (base, h, n, x = 0, y = 0) => Array.from({ length: n }, (_, i) => { const w = base * (1 - i / n); return [x, y, w, w, (h * (i + 1)) / n]; });
 
 export const LANDMARKS_EAST = [
+  SHINAGAWA,
   // Giza: the three great pyramids with their queens', the rows of tombs round them, and the Sphinx
   { id: 'khufu', name: 'Great Pyramid of Giza', lat: 29.979173, lon: 31.134215, clear: 130, bare: true, heading: 0, far: 30000, flood: 0xffd9a0, lit: 0.55, kit,
     solid: [...steps(230, 138, 23), ...steps(47, 24, 6, 192.3, -34), ...steps(47, 21, 6, 192.3, -92.5), ...steps(47, 21, 6, 192.3, -144)] },

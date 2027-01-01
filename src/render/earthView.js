@@ -21,6 +21,7 @@ import { bodyQuat, planetTexture } from './planets.js';
 import { BODY, helioAU } from '../sim/orbits.js';
 import { simNow, emit } from '../sim/state.js';
 import { haptic } from '../telegram.js';
+import { audio } from '../audio/audio.js';
 import { FutureEarth } from './futureEarth.js';
 import { live, pollLocal, pollSea, pollStorms, sampleLocal, LIVE_WEATHER_CREDIT } from './liveWeather.js';
 import { OsmLayer, OSM_CREDIT, ROAD_LIFT } from './osm/osmLayer.js';
@@ -36,6 +37,7 @@ import { Police } from './drive/police.js';
 import { Gps } from './osm/gps.js';
 import { Career } from './drive/career.js';
 import { StreetFight } from './osm/streetFight.js';
+import { Boosts, GOODS, PACK, draw } from '../data/vending.js';
 import { Car, BOATS } from './drive/earthDrive.js';
 import { ReentryDebris } from './reentryDebris.js';
 import { Arcade } from './arcade/arcade.js';
@@ -768,6 +770,7 @@ export class EarthView {
     this.police = new Police(this); // the wanted level and the chase
     this.gps = new Gps(this); // routes along the real streets
     this.career = new Career(this); // jobs, story missions, the garage and safehouses
+    this.boosts = new Boosts(() => this.app.state.cards); // what you drank and ate, and your training cards
     this.fight = new StreetFight(this); // street crews, and the katana against them
     // re-entry debris in the entry corridor, collectable for the fleet
     this.debris = new ReentryDebris(this.scene);
@@ -1830,7 +1833,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, seated: this.walk.active && !!this.walk.sat, aboard: this.walk.active && this.walk.aboard ? { type: this.walk.aboard.car.type, slow: this.walk.aboard.slow } : null, nearRide: (() => { const r = this.app.together?.rideNear(); return r && { type: r.car.type, name: r.name }; })(), nearSeat: !!this.walk.seatNear, nearTrain: this.walk.active && !this.walk.loading && !this.walk.held && !!this.ride.near(this.walk.pos), nearLift: (this.walk.active && !this.walk.loading && !this.walk.held && this.osm.rail?.liftNear(this.walk.pos)) || null, arcade: null, nearArcade: this.arcade.near(), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !this.walk.held && (this.drive.nearestParked(this.walk.pos)?.type || false), nearStreet: this.walk.active && !this.walk.held && !this.walk.loading && !this.mission && (this.drive.street.near(this.walk.pos)?.type || null), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.walk.held && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, seated: this.walk.active && !!this.walk.sat, aboard: this.walk.active && this.walk.aboard ? { type: this.walk.aboard.car.type, slow: this.walk.aboard.slow } : null, nearRide: (() => { const r = this.app.together?.rideNear(); return r && { type: r.car.type, name: r.name }; })(), nearSeat: !!this.walk.seatNear, nearVend: this.walk.vendNear?.kind || null, nearTrain: this.walk.active && !this.walk.loading && !this.walk.held && !!this.ride.near(this.walk.pos), nearLift: (this.walk.active && !this.walk.loading && !this.walk.held && this.osm.rail?.liftNear(this.walk.pos)) || null, arcade: null, nearArcade: this.arcade.near(), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !this.walk.held && (this.drive.nearestParked(this.walk.pos)?.type || false), nearStreet: this.walk.active && !this.walk.held && !this.walk.loading && !this.mission && (this.drive.street.near(this.walk.pos)?.type || null), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.walk.held && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -2152,12 +2155,24 @@ export class EarthView {
     this.updateWorld(dt * this.drive.timeScale, fwd, this.groundHeight(), false); // (hit-stop and slow-mo slow the city too)
   }
 
+  // the vending machine at hand, on the street or in an arcade: its front opens as a panel
+  openVend() { const k = this.arcade.active ? this.arcade.vend?.kind : this.walk.vendNear?.kind; if (!k) return false; this.app.hud.open('vend:' + k); return true; }
+  // a can, a snack or a card out of it. → what the panel says of it, or null
+  buyVend(id) {
+    const s = this.app.state, W = s.wallet, kit = this.walk.sword?.kit, price = id === 'card' ? PACK : GOODS[id]?.price; if (!price) return null;
+    if (W.credits < price) { emit('toast', { text: `Needs ${price} credits`, kind: 'bad' }); return null; }
+    let out;
+    if (id === 'card') { out = draw((s.cards ||= {})); if (!out) return null; audio.play(out.level > 1 ? 'perfect' : 'awaken', { vol: 0.7 }); }
+    else { this.boosts.take(id, { heal: (n) => this.fight.heal(n), dashes: () => { if (kit) { kit.dashes = kit.K.dashN; kit.dashCd = 0; } }, ult: (n) => { if (kit) kit.ult = Math.min(1, kit.ult + n); } }); out = { id }; audio.play('kerb', { vol: 0.7 }); audio.play('perfect', { vol: 0.5, gap: 0 }); }
+    W.credits -= price; haptic('light'); emit('changed'); return out;
+  }
   updateOnFoot(real, I) {
+    this.boosts.update(real); for (const o of [this.walk.ctrl, this.walk.sword?.kit]) if (o) o.boost = this.boosts;
     // slow motion (a perfect dodge, a chain, the last blow of a fight) slows the whole street
     const dt = real * this.fight.timeScale(), M = this.mission;
     if (M) M.update(real, I); // (an extraction mission: render/mission. It comes first, so that what it says of your controls counts)
     // E: get into a parked car of yours, or take one out of the traffic (in a fight, E is the dash)
-    if (I.dodge && !this.mission && !this.walk.held && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.arcade.enter()) return; if (this.boardTrain()) return; if (this.useLift()) return; if (this.app.together.rideWith()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeStreet()) return; if (this.takeTraffic()) return; if (this.walk.sitDown()) return; }
+    if (I.dodge && !this.mission && !this.walk.held && !this.walk.loading && !(this.walk.ctrl && this.fight.engaged(this.walk.pos, 14))) { if (this.arcade.enter()) return; if (this.openVend()) return; if (this.boardTrain()) return; if (this.useLift()) return; if (this.app.together.rideWith()) return; if (this.drive.nearestParked(this.walk.pos)) { this.enterParked(); return; } if (this.takeStreet()) return; if (this.takeTraffic()) return; if (this.walk.sitDown()) return; }
     this.arcade.ahead(real);
     this.walk.update(real * this.fight.beat(), I, this.camera, this.fight);
     if (this.walk.ctrl) {

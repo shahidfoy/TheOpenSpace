@@ -13,6 +13,7 @@ import { haptic } from '../../telegram.js';
 import { ROAD_LIFT } from './osmLayer.js';
 import { TrafficSignals } from './trafficSignals.js';
 import { Pavements } from './pavements.js';
+import { Passers } from './shinagawaStation.js';
 import { StationPeople } from './stationPeople.js';
 import { TrafficFlow } from './trafficFlow.js';
 import { changeLane, goRound, makeWay } from './laneChange.js';
@@ -1387,6 +1388,7 @@ export class StreetLife {
     for (const p of this.view.career?.people || []) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p);
     for (const c of this.view.fight?.crews || []) for (const p of c.thugs) if (Math.hypot(p.pos.x - fx, p.pos.z - fz) < 200) R.draw(p); // street crews
     for (const p of (this.stationPeople ||= new StationPeople(this)).update(dt0)) R.draw(p); // on the platforms, in the passages, over the crossings
+    for (const p of (this.passers ||= new Passers(this)).update(dt0, this.osm.landmarks.items.find((i) => i.L.id === 'shinagawa'))) R.draw(p); // through Shinagawa station
     for (const p of this.view.ride?.crowd() || []) R.draw(p); // the passengers in the train you're riding
     // café tables at real cafés, with people sitting at them
     for (const c of [...this.cafes, ...stretchTables(this.osm, this.wardrobe, this.guests ||= [])]) {

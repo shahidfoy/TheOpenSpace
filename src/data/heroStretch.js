@@ -16,7 +16,7 @@ export const FALLEN_FRAGMENT = false;
 // its width], and you walk between them
 export const KIND = {
   lamp: { box: [0.3, 0.3, 7.4, 0], big: true }, shelter: { box: [1.9, 0.68, 2.8, 0.02], big: true }, busstop: { box: [0.28, 0.28, 2.8, 0], big: true },
-  phone_box: { box: [0.56, 0.56, 2.5, 0], big: true }, stall: { box: [1.25, 0.95, 2.7, 0.2], big: true }, vend_pair: { box: [1.4, 0.42, 2, 0], big: true },
+  phone_box: { box: [0.56, 0.56, 2.5, 0], big: true }, stall: { box: [1.25, 0.95, 2.7, 0.2], big: true }, vend_pair: { box: [1.05, 0.38, 1.85, 0], big: true },
   transformer: { box: [0.68, 0.36, 1.5, 0], big: true }, transformer_b: { box: [0.68, 0.36, 1.5, 0], big: true }, bike_rack: { box: [1.3, 0.92, 1, 0], big: true, thin: true },
   share_bikes: { box: [1.5, 0.92, 1.1, 0.05], big: true, thin: true }, scooter: { box: [0.36, 1.0, 1.2, -0.08], big: true, thin: true }, works: { box: [1.4, 0.95, 1.3, 0], big: true, thin: true },
   guide: { box: [0.58, 0.24, 2.5, 0], big: true }, fingers: { box: [0.2, 0.2, 3, 0], big: true }, letterbox: { box: [0.36, 0.34, 1.5, 0], big: true },

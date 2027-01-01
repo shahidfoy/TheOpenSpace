@@ -4,10 +4,11 @@
 //   room.scene, room.cabs (data/arcades.js plan()), room.boxes (what is in your way: parkour.js), room.dispose()
 //   room.light(renderer): once it can be drawn, a picture of it all round for the reflections; room.tick(dt, at, cam, renderer)
 import * as THREE from 'three';
-import { GAMES, MAIN, ROOM, plan } from '../../data/arcades.js';
+import { GAMES, MAIN, ROOM, VENDS, plan } from '../../data/arcades.js';
 import { Screens, marquees, exitSign, texture, fit } from './attract.js';
 import { BOARDS, wallArt, floorTile, decorArt } from './shopArt.js';
 import { hero } from './heroes.js';
+import { machines, roomPaint } from '../vend/machine.js';
 import { heroArt } from './heroArt.js';
 import { Cranes } from './cranes.js';
 import { box, cyl, cut, detail, frame, outline, tube } from './toon.js';
@@ -80,7 +81,7 @@ export class Room {
     return this.done;
   }
   *build(A, { mirror = 0.5, slow = false, renderer = null } = {}) {
-    const { w, d, h } = ROOM, { cabs, cranes, decor } = plan(A), S = this.scene, X = w / 2; this.cabs = cabs; this.spots = [...cabs, ...cranes];
+    const { w, d, h } = ROOM, { cabs, cranes, decor, vends } = plan(A), S = this.scene, X = w / 2; this.cabs = cabs; this.spots = [...cabs, ...cranes]; this.vends = vends;
     if (renderer) { this.probe = new Probe(slow ? 128 : 256); this.probe.stand(renderer, S, A.wall); }
     yield;
     this.screens = new Screens(GAMES, slow, slow ? 1 : 1.6); yield; const M = marquees(GAMES); yield; const scr = new Pot(), brd = new Pot(), panes = new Pot(), clear = new Pot(), signs = new Pot(), extra = new Pot(), art = decorArt(A), mat = gloss(), many = gloss(); // (one for the copies, one for the rest: a material drawn both ways has two shaders, and patient.js looks after one)
@@ -109,7 +110,8 @@ export class Room {
     for (const s of [-1, 1]) [-5.7, -8.6, -11.5].forEach((z, i) => { const n = i + (s > 0 ? 3 : 0), Q = X - 0.02; P.add(cut(frame(0.86, 0.62, 0.012, 0.03), 0.03, 0.004, 4), '#d9dde6', [s * Q, 2.5, z], { r: [0, -s * Math.PI / 2, 0], rough: 0.2, metal: 0.8 }); extra.at.makeRotationY(-s * Math.PI / 2).setPosition(s * Q, 2.5, z); extra.quad([[-0.43, -0.31, 0.012], [0.43, -0.31, 0.012], [0.43, 0.31, 0.012], [-0.43, 0.31, 0.012]], art.uv(`print${n}`)); panes.at.copy(extra.at); panes.quad([[-0.43, -0.31, 0.024], [0.43, -0.31, 0.024], [0.43, 0.31, 0.024], [-0.43, 0.31, 0.024]]); });
     yield;
     // the furniture
-    for (const o of decor) { yield; const D = DECOR[o.kind](!slow), m = place(o); all.add(((q) => { q.applyMatrix4(m); return q; })(D.P.mesh(mat, `arcade-${o.kind}`))); clear.at.copy(m); extra.at.copy(m); for (const q of D.panes || []) clear.quad(q); for (const [q, n] of [D.art, D.side].filter(Boolean)) extra.quad(q, art.uv(n)); }
+    { const m = machines(decor.filter((o) => !DECOR[o.kind]).map((o) => ({ x: o.x, y: 0, z: o.z, ry: o.yaw, kind: VENDS[o.kind] })), roomPaint(), { n: slow ? 10 : 20 }); for (const q of m) q.castShadow = q.receiveShadow = false; all.add(...m); }
+    for (const o of decor) { if (!DECOR[o.kind]) continue; yield; const D = DECOR[o.kind](!slow), m = place(o); all.add(((q) => { q.applyMatrix4(m); return q; })(D.P.mesh(mat, `arcade-${o.kind}`))); clear.at.copy(m); extra.at.copy(m); for (const q of D.panes || []) clear.quad(q); for (const [q, n] of [D.art, D.side].filter(Boolean)) extra.quad(q, art.uv(n)); }
     extra.at.identity(); extra.quad([[-0.95, 0.008, -0.35], [0.95, 0.008, -0.35], [0.95, 0.008, -1.5], [-0.95, 0.008, -1.5]], art.uv('mat')); // (the mat, read as you come in)
     yield; all.add(P.mesh(mat, 'arcade-shell'), scr.mesh(pic(this.screens.map), 'arcade-screens'), brd.mesh(pic(M.map, { color: 0xf2f2f2 }), 'arcade-boards'), signs.mesh(pic(craneSign()), 'arcade-crane-signs'), extra.mesh(pic(art.map), 'arcade-prints', true)); detail((this.fine = 1)); yield;
     { const wall = wallArt(A), side = wall.clone(); side.repeat.set(2, 1); side.needsUpdate = true; put(w, h, pic(wall), 0, h / 2, -d); const flank = pic(side, { color: 0xe6e4ea }); put(d, h, flank, -X, h / 2, -d / 2, Math.PI / 2); put(d, h, flank, X, h / 2, -d / 2, -Math.PI / 2); put(1.1, 0.275, pic(exitSign()), 0, 2.98, -0.075, Math.PI); }

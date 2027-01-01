@@ -17,6 +17,7 @@ import { carBodies, carHit } from './osm/carBodies.js';
 import { trainCars, trainBoxes, trainHit } from './osm/trainBodies.js';
 import { bumpPeople } from './osm/bumps.js';
 import { StreetSeats } from './osm/streetSeats.js';
+import { VendSpots } from './osm/vendSpots.js';
 import { Sitter, placeOn } from './eden/seats.js';
 import { PlayerDoll } from './chars/playerDoll.js';
 import { nearestEdge } from './osm/ledge.js';
@@ -63,7 +64,7 @@ export class EarthWalk {
     this.active = false;
     this.ch = null; this.ctrl = null;
     this.cols = []; this.railCols = []; this.colT = 0;
-    this.seats = new StreetSeats(view); this.sat = null; this.doll = null; this.lowK = 0; // sitting on a bench; knocked down
+    this.seats = new StreetSeats(view); this.vends = new VendSpots(view); this.sat = null; this.doll = null; this.lowK = 0; // sitting on a bench; knocked down
     this.farCols = [];                    // (the walls as far as a rifle shoots)
     this.camYaw = 0; this.camPitch = 0.1; this.camDist = 3.0;
     this.loading = null;
@@ -220,6 +221,8 @@ export class EarthWalk {
   letGo() { this.aboard?.out(); if (this.doll) { this.doll.end(); this.doll = null; } if (this.sat) this.standUp(true); this.lowK = 0; }
   // the seat you could take from where you stand (osm/streetSeats.js)
   get seatNear() { const P = this.ctrl; return this.active && !this.loading && P?.grounded && P.state === 'ground' && !P.action && !this.held && !this.view.fight?.engaged(P.pos, 14) ? this.seats.near(P.pos) : null; }
+  // the vending machine you stand before (osm/vendSpots.js)
+  get vendNear() { const P = this.ctrl; return this.active && !this.loading && P?.grounded && P.state === 'ground' && !this.held && !this.view.fight?.engaged(P.pos, 14) ? this.vends.near(P.pos) : null; }
   sitDown() {
     const s = this.seatNear, P = this.ctrl; if (!s || !this.ch) return false;
     this.sword?.update(0, null, P, [], false); this.lower(); P.vel.set(0, 0, 0);

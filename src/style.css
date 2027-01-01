@@ -1567,6 +1567,7 @@ body.street .kit-ult[data-state="ready"]::before, body.street .kit-rage[data-sta
   body.street .kit-hud { right: calc(env(safe-area-inset-right, 0px) + var(--px)); bottom: calc(var(--bot) + var(--py) + var(--ph) + 8px); height: 42px; }
   body.street .kit-arts { flex-direction: row; }
   body.street:has(.kit-hud:not([hidden]):not(.no-arts)) :is(.land, .teach) { bottom: calc(var(--bot) + 258px); }
+  .earth-foot.mode-street:has(.btns:not(.charged)) :is(.land, .teach) { bottom: calc(var(--bot) + 262px); } /* (over SWAP, not under it) */
 }
 /* a tablet: bigger buttons, further in from the corner, where a thumb is when two hands hold it */
 @media (pointer: coarse) and (min-width: 600px) and (min-height: 521px) {

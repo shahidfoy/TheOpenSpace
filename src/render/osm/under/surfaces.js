@@ -151,6 +151,7 @@ export function surfaceMaterial(mobile, look = 0) {
   return m;
 }
 // once a frame: the picture's exposure taken out again (the street's opens up at night; it is never night down here)
+export const surfaceFix = SHARED.uFix;
 export function surfaceFrame(exposure) { SHARED.uFix.value = 1.05 / Math.max(0.4, exposure || 1.05); }
 
 // ------------------------------------------------------------------------------------------------ the pieces' points

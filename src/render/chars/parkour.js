@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { audio } from '../../audio/audio.js';
 import { swimPose } from './swimPose.js';
 import { ledgePose } from './ledgePose.js';
-import { takeWall, runWall, keepWall, poseWall } from './wallRun.js';
+import { takeWall, runWall, keepWall, poseWall, sailOn } from './wallRun.js';
 
 // Third-person parkour controller for the VRM characters: run / sprint, jump + one air jump, wall-run along the
 // glowing "run" panels, climb anything (the glowing "climb" panels freely, any other tall wall on stamina), leap up
@@ -53,7 +53,7 @@ export class Parkour {
     this.wr = null; this.wallK = 0; this.flip = null;
   }
   pace(p) { this.run = p?.run || RUN; this.sprint = p?.sprint || SPRINT; }
-  get fast() { return this.awake ? AWAKE : 1; }
+  get fast() { return (this.awake ? AWAKE : 1) * (1 + (this.boost?.of('run') || 0)); } // (boost: what you drank, data/vending.js)
   // could you stand at (x, z), at the height you are at, and is the way there free? (a step through somebody: chars/temporal.js)
   roomAt(x, z) {
     const p = this.pos, n = Math.max(1, Math.ceil(Math.hypot(x - p.x, z - p.z) / 0.25)), y = p.y; if (!this.boxes) return false;
@@ -364,7 +364,7 @@ export class Parkour {
       this.pos.set(lerp(m.to.x, m.end.x, k), m.to.y - m.drop * k * k, lerp(m.to.z, m.end.z, k));
       m.pose = m.hop ? 0.6 + 0.4 * k : 1;
       if (k >= 1) this.endMantle(m);
-    } else {
+    } else if (m.sail) { if (sailOn(this, dt)) this.endMantle(m); } else {
       m.t = Math.min(1, m.t + dt / m.dur);
       let up, fw;
       if (m.hop) { up = 1 - (1 - m.t) ** 2; fw = e(clamp((m.t - 0.15) / 0.85, 0, 1)); m.pose = m.t * (m.drop ? 0.6 : 1); }
@@ -392,7 +392,7 @@ export class Parkour {
   endMantle(m) {
     this.pos.copy(m.end); this.state = 'ground'; this.grounded = true; this.mantle = null; this.airJumps = 1; this.lastWall = null; this.coyote = 0.12;
     this.vel.set(Math.sin(m.yaw) * m.keep, 0, Math.cos(m.yaw) * m.keep); // (on you go, not to a dead stop)
-    if (m.drop > 0.5) { audio.play('land', { vol: 0.5, gap: 0.12 }); if (!m.hop) { this.landT = 0.14; this.ch.play('land', { time: 0.22, fade: 0.08, speed: 1.9, restart: true }); } }
+    if (m.drop > 0.5) { audio.play('land', { vol: 0.5, gap: 0.12 }); if (!m.hop && !m.sail) { this.landT = 0.14; this.ch.play('land', { time: 0.22, fade: 0.08, speed: 1.9, restart: true }); } }
   }
 
   // move with sub-steps and resolve the cylinder against every box

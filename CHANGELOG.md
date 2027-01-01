@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.83.0] - 2027-01-01
+
+### Added
+
+- Every vending machine sells something that helps you: in the streets, in Shibuya, under the ground, at Shinagawa and in the arcades. Apple juice, water, soda, beer, coffee and tea from the drinks machines; rice balls, melon bread, chocolate and crisps from the snack machines. Each heals you, or makes you faster, tougher or stronger for a while, and a chip shows how long it has left.
+- Training card machines in the arcades: twelve cards to collect, each with three levels, that train you a little for good. They are kept with your save, and shown in the pause menu.
+- Shinagawa Station as it really is: the Takanawa side with the Keikyu building beside it, the long vaulted passage over the tracks with its screens and clock, the gates, the stairs down to the platforms, and the Konan side with its steps, escalators and square.
+
+### Changed
+
+- The vending machines are new, drawn for this world: a slanted sign, neon round a lit window, and real bottles, cans and snacks on the shelves, with posters and stickers. You buy at a panel that looks like the machine, and what you pick drops into its tray.
+- The flips off a wall and over a roof's edge are real somersaults now: you tuck, turn once and open out to land.
+
+### Fixed
+
+- The boxes and screens on top of towers can be climbed to the very top.
+- On a phone, the SWAP button no longer covers the prompt above it.
+
 ## [0.82.0] - 2027-01-01
 
 ### Changed
@@ -2192,7 +2210,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.82.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.83.0...HEAD
+[0.83.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.79.0...v0.80.0

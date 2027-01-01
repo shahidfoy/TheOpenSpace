@@ -3,12 +3,13 @@ import { hangSigns, signFace } from './wayfinding.js';
 import * as THREE from 'three';
 import { planUnder, clearOf, DEPTH, halfOf, OPEN } from './plan.js';
 import { Field, CEIL, oneSided, less } from './field.js';
-import { Kit, K, N as WIN, surfaceMaterial, paint, ADS, adUV, AD_GLOW, PANELS, PANEL_GLOW, panelUV } from './surfaces.js';
+import { Kit, K, N as WIN, surfaceFix, surfaceMaterial, paint, ADS, adUV, AD_GLOW, PANELS, PANEL_GLOW, panelUV } from './surfaces.js';
 import { lessRing, inRing, opening, glassMesh, lowDoors, leafMesh, moveDoors, IN, GAP } from './deepLook.js';
 import { parted, partedWall, fronts } from './arcadeLook.js';
 import { sweptRoof, roofAt, BOX } from './sweptRoof.js';
 import { pavilion, boardTexture, backOf, BOARD, TALL } from './pavilion.js';
 import { gpuOnly, signTexture as lettering } from '../../lean.js';
+import { deepPaint, machineShape, machines } from '../../vend/machine.js';
 
 // THE STATIONS UNDER THE STREET: a tile's concourse (plan.js, field.js), the halls over its platforms, the stairs between
 // them and the ways up to the pavement, in glazed tile and steel (surfaces.js). railways.js lays the tracks and the tubes,
@@ -68,7 +69,7 @@ export class Under {
   // seats) is this one's; the floor, its walls and what stands on it, its own
   storey(level) {
     const U = new Under({ ...this.opts, roads: null, level });
-    for (const k of ['signs', 'masks', 'exits']) U[k] = this[k]; U.seats = this.seats ||= []; U.lifts = this.lifts ||= [];
+    for (const k of ['signs', 'masks', 'exits']) U[k] = this[k]; U.seats = this.seats ||= []; U.vends = this.vends ||= []; U.lifts = this.lifts ||= [];
     this.lower.push(U); return U;
   }
   // a stair from the storey L up to this one: its first step at m, heading for `to`; line: whose trains it leads down to. (join: where it
@@ -407,7 +408,7 @@ export class Under {
       for (let s = 3; s < L - 2.4; s += 7) {
         const x = ax + ((bx - ax) * s) / L, z = az + ((bz - az) * s) / L; if (x < 2 || z < 2 || x > this.S - 2 || z > this.S - 2) continue;
         const r = Math.abs(Math.sin(x * 3.1 + z * 7.7) * 997) % 1, y = F.y(x, z);
-        if (r < 0.14 && F.d(x + n[0] * 2.4, z + n[1] * 2.4) < -2 && !busy(x, z)) { for (const [e, c] of [[-0.55, '#d8dde0'], [0.55, r < 0.07 ? '#c5202c' : '#1d5fb4']]) this.vending(x + n[0] * 0.42 - n[1] * e, y, z + n[1] * 0.42 + n[0] * e, n, c, guards); }
+        if (r < 0.14 && F.d(x + n[0] * 2.4, z + n[1] * 2.4) < -2 && !busy(x, z)) { for (const [e, c] of [[-0.55, '#f4f1e6'], [0.55, r < 0.07 ? '#ff4a1c' : '#ffd400']]) this.vending(x + n[0] * 0.42 - n[1] * e, y, z + n[1] * 0.42 + n[0] * e, n, c, guards); }
         else if (this.deepLook && s > 2.9 && r < 0.72) this.glow(x, y, z, n, Math.floor(r * 97) % PANELS.length);
         else if (r < 0.8) this.poster(x, y + 0.85, z, n);
       }
@@ -475,10 +476,8 @@ export class Under {
   hanger(x, y, z, t, w, top) { const kit = this.kit; kit.room([0, 0, 0, CEIL]); kit.block(K.steel, x, y - 0.29, z, t, w + 0.08, 0.58, 0.07, DARK, { under: true }); for (const s of [-1, 1]) kit.block(K.steel, x + t[0] * s * w * 0.36, y + 0.29, z + t[1] * s * w * 0.36, t, 0.035, Math.max(0.02, top - y - 0.29), 0.035, STEEL); }
   board(x, y, z, t, w, h, top) { const kit = this.kit; kit.room([0, -9, 9, TOP - PLAT], [0, 0]); kit.block(K.steel, x, y - h / 2 - 0.05, z, t, w + 0.12, h + 0.1, 0.11, DARK, { under: true }); for (const s of [-1, 1]) kit.block(K.steel, x + t[0] * s * w * 0.36, y + h / 2, z + t[1] * s * w * 0.36, t, 0.04, Math.max(0.02, top - y - h / 2), 0.04, STEEL); }
   vending(x, y, z, n, c, guards) {
-    const t = [n[1], -n[0]], kit = this.kit; kit.room([0, 0, 0, CEIL]); kit.block(K.paint, x, y, z, t, 1.0, 1.85, 0.72, paint(c), { topKind: K.paint });
-    const at = (a, b, o) => [x + t[0] * a + n[0] * o, y + b, z + t[1] * a + n[1] * o, a, b, b], face = (a, b, c2, d, o, kind, col) => kit.poly(kind, [at(a, b, o), at(c2, b, o), at(c2, d, o), at(a, d, o)], [n[0], 0, n[1]], col);
-    face(-0.42, 0.86, 0.42, 1.7, 0.365, K.light, paint('#dfe9f2')); face(-0.34, 0.2, 0.34, 0.42, 0.365, K.paint, paint('#15171a'));
-    const D = ['#c62f3a', '#2f7fd0', '#3f9a4c', '#e0a52a', '#5b3a24', '#e8e6df']; for (let i = 0; i < 3; i++) for (let j = 0; j < 6; j++) { const a = -0.36 + j * 0.13, b = 0.92 + i * 0.27; face(a, b, a + 0.07, b + 0.19, 0.37, K.light, paint(D[(i * 5 + j * 7 + Math.floor(x)) % 6]).map((v) => v * 0.6)); }
+    (this.vends ||= []).push([x, y, z, Math.atan2(n[0], n[1]), c]); // (to buy at: vendSpots.js; drawn by machines() below)
+    const t = [n[1], -n[0]];
     const e = [[-0.5, -0.36], [0.5, -0.36], [0.5, 0.36], [-0.5, 0.36]].map(([a, o]) => [x + t[0] * a + n[0] * o, z + t[1] * a + n[1] * o]); e.forEach((p, i) => { const q = e[(i + 1) % 4]; guards.push([p[0], p[1], y, q[0], q[1], y]); });
   }
 
@@ -547,12 +546,20 @@ export class Under {
     if (this.panes) { const m = glassMesh(this.panes), c = m.geometry.boundingSphere; this.panes = null; m.renderOrder = ORDER + 1; m.name = 'station-glass'; m.userData.rail = { x: c.center.x, z: c.center.z, r: c.radius, under: true, low: true }; gpuOnly(m.geometry); g.add(m); cells.push([m, g]); }
     this.kit = null;
     for (const L of this.lower) { L.masks = []; yield* L.mesh(g, cells); }
+    this.machines(g, cells);
+  }
+  // the vending machines of every storey, by squares of 90 m (../../vend/machine.js)
+  machines(g, cells) {
+    const L = this.vends; if (!L?.length || L.drawn) return; L.drawn = true; const by = new Map();
+    for (const [x, y, z, ry, paint] of L) { const k = Math.floor(x / 90) * 4096 + Math.floor(z / 90); if (!by.has(k)) by.set(k, []); by.get(k).push({ x, y, z, ry, kind: 'drinks', paint }); }
+    const mat = deepPaint(surfaceFix); for (const Q of by.values()) for (const m of machines(Q, mat, { n: this.mobile ? 8 : 12 })) { const c = m.boundingSphere; m.renderOrder = ORDER; m.castShadow = m.receiveShadow = false; m.userData.rail = { x: c.center.x, z: c.center.z, r: c.radius, under: true, low: true }; g.add(m); cells.push([m, g]); (this.sellers ||= []).push({ m, at: Q, full: m.geometry, low: machineShape('drinks' + (/B$/.test(m.name) ? 'B' : ''), 0) }); }
   }
 
   // ---------------------------------------------------------------- while you are about
   // the field's window round you (x, z: tile metres), and you in it
   look(x, y, z) {
     for (const L of this.lower) L.look(x, y, z);
+    for (const q of this.sellers || []) { const near = (d) => q.at.some((v) => Math.hypot(v.x - x, v.z - z) < d), G = near(q.m.geometry === q.low ? 20 : 24) ? q.full : q.low; if (q.m.geometry !== G) q.m.geometry = G; } // (all its bottles only from near by)
     if (!this.mat) return; const u = this.mat.userData.u, F = this.field, h = F.h; u.uMe.value.set(x, y, z);
     if (x < -120 || z < -120 || x > this.S + 120 || z > this.S + 120) { u.uWin.value.w = 0; this.win = null; return; } // (and afresh when you come back: it stayed dark)
     const i = Math.round(x / h / 16) * 16 - WIN / 2, j = Math.round(z / h / 16) * 16 - WIN / 2; if (this.win && this.win[0] === i && this.win[1] === j) return;

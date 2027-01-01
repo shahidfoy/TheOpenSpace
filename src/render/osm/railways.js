@@ -1,3 +1,4 @@
+import { SHINAGAWA, soffit as shinagawaSoffit } from '../../data/shinagawa.js';
 import { easeBends } from './easeBends.js';
 import { bound, faced } from './under/wayfinding.js';
 import { leftHandTraffic } from './streetLife.js';
@@ -427,6 +428,7 @@ export class Railways {
     // (a deck over the tracks by this tile's crossing: trackDeck.js)
     const site = deckOf(t.x, t.y), deck = site && new TrackDeck(site, gnd, gnd(...site.at) + 0.25);
     // the underside of the lowest deck standing over a tile point, at least 3 m above height y (Infinity: open sky)
+    const sg = [((SHINAGAWA.lon + 180) / 360) * 16384 - t.x, (0.5 - Math.asinh(Math.tan((SHINAGAWA.lat * Math.PI) / 180)) / (2 * Math.PI)) * 16384 - t.y], hallway = sg.every((v) => v > -1 && v < 2) ? (x, z) => shinagawaSoffit(x - sg[0] * S, sg[1] * S - z) : null;
     const decks = lines.filter((L) => L.bridge && (L.cls !== 'rail' && L.cls !== 'transit' || L.riseY?.some((v) => v > 3)));
     const soffit = (x, z, y) => {
       let low = Infinity;
@@ -520,7 +522,7 @@ export class Railways {
       const mid = P[P.length >> 1], third = sub === 'subway' && (!region.asia || (!!zone && !!levelAt(zone.x(mid.x), zone.s(mid.z), sub))), wired = sub !== 'tram' && !L.svc && !third;
       // (a bridge as it is mapped, a paved square over the tracks, is a deck too: overCuts.js)
       const square = (x, z, h) => { const A = t.data.rd.areas; if (!A?.length) return Infinity; const g = gnd(x, z); return h < g - 3 && [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].some(([a, b]) => A.some((R) => inRing(x + a, z + b, R))) ? g - 0.8 : Infinity; };
-      const roof = wired ? P.map((q, i) => Math.min(square(q.x, q.z, y[i]), decks.length ? soffit(q.x, q.z, y[i]) : Infinity, deck ? deck.soffit(q.x, q.z) : Infinity)) : P.map(() => Infinity);
+      const roof = wired ? P.map((q, i) => Math.min(square(q.x, q.z, y[i]), decks.length ? soffit(q.x, q.z, y[i]) : Infinity, deck ? deck.soffit(q.x, q.z) : Infinity, hallway ? hallway(q.x, q.z) : Infinity)) : P.map(() => Infinity);
       if (wired) for (let i = 0; i < P.length; i += 6) {
         if (inSt[i]) continue;
         // (on a viaduct it stands on the parapet; beside the track on the ground it hung in the air next to the deck)

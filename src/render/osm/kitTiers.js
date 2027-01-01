@@ -310,7 +310,7 @@ export function tierKit(g) {
   const T = new KitTiers(g), L = [];
   for (const cg of g.children) if (cg.userData.cell) for (const m of cg.children) if (m.isInstancedMesh && (m.userData.veg || !m.userData.lod)) L.push(m);
   // (a plant comes as a pair, the full one and the one for the distance: a cell of 200 m drew the full ones to its far side)
-  L.forEach((m, i) => { if (!m.userData.veg) T.take(m); else if (m.userData.lod === 'near') T.takePair(m, L[i + 1], m.userData.lodD < 30 ? m.userData.lodD + 20 : Math.max(110, m.userData.lodD + 40)); });
+  L.forEach((m, i) => { if (!m.userData.veg) T.take(m, m.userData.plain); else if (m.userData.lod === 'near') T.takePair(m, L[i + 1], m.userData.lodD < 30 ? m.userData.lodD + 20 : Math.max(110, m.userData.lodD + 40)); });
   g.userData.tiers = T;
   return T;
 }
