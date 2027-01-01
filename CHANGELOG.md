@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.84.0] - 2027-01-01
+
 ### Added
 
 - A convoy can leave without you: SEND keeps you where you are, FLY ALONG takes you with it. LEAVE FLEET brings you back to your base on the way, and JOIN FLEET puts you aboard again.
@@ -2222,7 +2224,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.83.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.84.0...HEAD
+[0.84.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.80.0...v0.81.0
