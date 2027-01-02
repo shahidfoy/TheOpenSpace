@@ -18,6 +18,13 @@ All notable changes to this project are documented here. The format follows
 
 - The foil of a holographic card keeps off its figure while the card moves. Ember's tails left dark shapes behind them.
 
+## [0.89.1] - 2027-01-02
+
+### Fixed
+
+- The Duelist's body no longer twists in ways a body cannot. The waist, neck, arms and wrists stay within what a real one does in every attack, and the pistol arm comes round the front of the body instead of through it.
+- The same for the Medium's raised hand and guard, and for the Sniper's hold on the rifle.
+
 ## [0.89.0] - 2027-01-02
 
 ### Added
@@ -2329,7 +2336,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 Marina Bay area.
 
 [Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.90.0...HEAD
-[0.90.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.0...v0.90.0
+[0.90.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.1...v0.90.0
+[0.89.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.0...v0.89.1
 [0.89.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.88.0...v0.89.0
 [0.88.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.86.0...v0.87.0
