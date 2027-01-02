@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.91.1] - 2027-01-02
+
+### Added
+
+- Minting Mythics cards as NFTs is open.
+
 ## [0.91.0] - 2027-01-02
 
 ### Added
@@ -2354,7 +2360,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.1...HEAD
+[0.91.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.0...v0.91.1
 [0.91.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.90.0...v0.91.0
 [0.90.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.1...v0.90.0
 [0.89.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.0...v0.89.1

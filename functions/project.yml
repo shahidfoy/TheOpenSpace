@@ -38,10 +38,12 @@ packages:
         limits:
           timeout: 15000
           memory: 128
-  # Mythics cards as NFTs, by way of Tamamo → /api/cards/mint. Minting is off until it has two keys, TAMAMO_SECRET_KEY and
-  # TAMAMO_PUBLISHABLE_KEY. Set both on the api component first, then add an environment block here like the one of threats
-  # above, a line for each (docs/CARD_NFTS.md)
+  # Mythics cards as NFTs, by way of Tamamo → /api/cards/mint. Both keys must be set on the api component before this is
+  # deployed (see above), and both live or both test. Without this environment block minting is off (docs/CARD_NFTS.md)
   - name: cards
+    environment:
+      TAMAMO_SECRET_KEY: "${TAMAMO_SECRET_KEY}"
+      TAMAMO_PUBLISHABLE_KEY: "${TAMAMO_PUBLISHABLE_KEY}"
     functions:
       - name: mint
         runtime: nodejs:18
