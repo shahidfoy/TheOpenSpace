@@ -57,6 +57,38 @@ export function twoBoneIK(upper, lower, hand, target, weight = 1, { pole = null,
   upper.updateWorldMatrix(false, true);
 }
 
+// An arm of a VRM humanoid put together as an arm is, whatever the clip had it do: the elbow toward `pole` (a world direction), its
+// hinge square to the bend, and a hand that has to be turned over turned by the forearm first (half of it, as far as one goes) and
+// by the wrist only as far as a wrist goes. What neither can do is left out: the hand is then not quite as asked (handQ, world), but
+// it is still a hand. face: which way the model looks along its own bones (+1 or -1). The bones must have the rest pose at identity.
+// keep: an object of the caller's, one an arm, which remembers from one picture to the next.
+const TURN = 1.25, WRIST = 1.0, _m4 = new THREE.Matrix4(), _f = new THREE.Vector3(), _e = new THREE.Vector3(), _w = new THREE.Vector3(), _x1 = new THREE.Vector3(), _y1 = new THREE.Vector3(), _z1 = new THREE.Vector3(), _mb = new THREE.Matrix4();
+const frame = (a, n, m) => m.makeBasis(a, n, _z1.crossVectors(a, n));
+export function setArm(up, lo, hd, target, handQ, pole, face, weight = 1, keep = null) {
+  if (weight <= 0.001) return;
+  for (const b of [up, lo, hd]) b.updateWorldMatrix(true, false);
+  _a.setFromMatrixPosition(up.matrixWorld); const A = _b.setFromMatrixPosition(lo.matrixWorld).distanceTo(_a), B = _c.setFromMatrixPosition(hd.matrixWorld).distanceTo(_b);
+  _t.copy(target).sub(_a); const d = THREE.MathUtils.clamp(_t.length(), Math.abs(A - B) * 1.05 + 1e-4, (A + B) * 0.985); _t.normalize();
+  // the elbow: on the circle both bones leave it, where the pole points
+  _n.copy(pole).addScaledVector(_t, -pole.dot(_t)); if (_n.lengthSq() < 1e-6) _n.set(_t.y, -_t.x, 0.01); _n.normalize();
+  const x = (A * A + d * d - B * B) / (2 * d), h = Math.sqrt(Math.max(0, A * A - x * x));
+  _e.copy(_t).multiplyScalar(x).addScaledVector(_n, h); _w.copy(_t).multiplyScalar(d).sub(_e).normalize(); _e.normalize();
+  const bend = _f.crossVectors(_e, _w).normalize(); // (the hinge)
+  // the same three, on the body at rest: along the bone, and the hinge an elbow has there (it bends forward)
+  const rest = (child, out) => { _x1.copy(child.position).normalize(); _y1.set(0, 0, face).cross(_x1).negate().normalize(); return out.setFromRotationMatrix(frame(_x1, _y1, _mb)).invert(); };
+  const nu = _qu.setFromRotationMatrix(frame(_e, bend, _m4)).multiply(rest(lo, _q)), nl = _ql.setFromRotationMatrix(frame(_w, bend, _m4)).multiply(rest(hd, _q));
+  // the hand: how far it is turned about the forearm, and how far bent
+  _qh.copy(nl).invert().multiply(handQ); if (_qh.w < 0) _qh.set(-_qh.x, -_qh.y, -_qh.z, -_qh.w);
+  _x1.copy(hd.position).normalize(); const s = _x1.x * _qh.x + _x1.y * _qh.y + _x1.z * _qh.z, turn = 2 * Math.atan2(s, _qh.w), t0 = Math.atan2(Math.sin(turn), Math.cos(turn)); let t = t0;
+  if (keep) { if (keep.t != null && Math.abs(t - keep.t) > Math.PI) { const o = t - Math.sign(t) * Math.PI * 2; if (Math.abs(o) < Math.PI + 0.7) t = o; } keep.t = t; } // (half round is as far one way as the other: it stays on the side it was on)
+  _d1.setFromAxisAngle(_x1, t0); _d2.copy(_qh).multiply(_q.copy(_d1).invert()); if (_d2.w < 0) _d2.set(-_d2.x, -_d2.y, -_d2.z, -_d2.w); // (bent after turned)
+  const a = 2 * Math.acos(Math.min(1, _d2.w)); if (a > WRIST) _d2.slerp(_q.identity(), 1 - WRIST / a);
+  const arm = THREE.MathUtils.clamp(t * 0.5, -TURN, TURN), wrist = THREE.MathUtils.clamp(t - arm, -TURN * 0.8, TURN * 0.8);
+  _d1.setFromAxisAngle(_x1, arm); nl.multiply(_d1); _qh.copy(_d1).invert().multiply(_d2).multiply(_d1).multiply(_q.setFromAxisAngle(_x1, wrist));
+  worldQ(up.parent, _qp); up.quaternion.slerp(_l0.copy(_qp).invert().multiply(nu), weight); lo.quaternion.slerp(_u0.copy(nu).invert().multiply(nl), weight); hd.quaternion.slerp(_qh, weight);
+  up.updateWorldMatrix(false, true);
+}
+
 // ---------------- hands of a VRM humanoid ----------------
 // Measured once on the rest pose (T-pose, palms down), in the hand bone's own frame: where a handle sits in the fist
 // (under the first finger bones, along the knuckle row), which way it runs, and finger poses that close around it.

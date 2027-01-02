@@ -4,8 +4,8 @@ import { loadKatanaPack, loadPack, retargetPack, layerClip, rmAt } from './katan
 import { makeWarp, clipTime, clipRate } from '../mech/mechSkin.js';
 import { Beam } from '../mech/swordFx.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { twoBoneIK } from './handIK.js';
-import { BladeKit, KIT, RAGE_COLOR, shotgun, wound, woundMul, slow, makeLane, setLane, distToLane, strafeLegs } from './bladeKit.js';
+import { setArm, twoBoneIK } from './handIK.js';
+import { BladeKit, KIT, RAGE_COLOR, shotgun, wound, woundMul, slow, makeLane, setLane, distToLane, strafeLegs, waistFor } from './bladeKit.js';
 import { makePistol, PISTOL_LEN } from './gun.js';
 import { oneMeshEach } from './oneMesh.js';
 import { mountFps } from './gunView.js';
@@ -18,7 +18,7 @@ import { MediumArts } from './mediumArts.js';
 import { TemporalKit } from './temporal.js';
 import { burstWall } from './wallRun.js';
 import { UNLOCK } from '../../data/loot.js';
-import { OffHand, bladeFps, gunblade } from './gunblade.js';
+import { easeWaist, OffHand, bladeFps, gunblade } from './gunblade.js';
 import { armed, armsKey, makeClose, makeFar, wornBy } from './arsenal.js';
 
 // Sword and pistol combat for the VRM characters, on the anime katana pack (see katanaPack.js) and the Daywalker
@@ -305,7 +305,7 @@ export class HumanSword {
     this.spineNodes = ['spine', 'chest', 'upperChest'].map(nb).filter(Boolean);
     this.headNode = nb('head');
     this.armL = ['leftUpperArm', 'leftLowerArm', 'leftHand'].map(nb);
-    this.armR = ['rightUpperArm', 'rightLowerArm', 'rightHand'].map(nb);
+    this.armR = ['rightUpperArm', 'rightLowerArm', 'rightHand'].map(nb); this.hipLegs = ['leftUpperLeg', 'rightUpperLeg'].map(nb); this.faceZ = this.hipLegs[0]?.position.x < 0 ? -1 : 1; this.keepL = {}; this.keepR = {}; // (setArm)
     this.twoK = 0;
     this.off = cls.twin && this.hands?.left?.ok ? new OffHand(this) : null; // (the hand with the pistol)
     // the pistol: in the right hand when it is the weapon, holstered on the right thigh otherwise
@@ -419,9 +419,10 @@ export class HumanSword {
     // hips turned into a strafe: the spine twists back so the chest stays on the aim
     const leg = this.legs?.leg || 0;
     if (Math.abs(leg) > 0.01 && this.spineNodes.length) {
-      _q.setFromAxisAngle(UP, -leg / this.spineNodes.length);
+      _q.setFromAxisAngle(UP, -waistFor(leg) / this.spineNodes.length);
       for (const n of this.spineNodes) n.quaternion.premultiply(_q);
     }
+    if (!this.off && this.held) easeWaist(this);
     if (this.cls.fan) {
       const n = this.ch.currentName, block = n === 'k_block' || n === 'k_block_walk', on = this.held === 'sword' && !this.cast && (n === 'k_idle' || block); this.poise += ((on ? 1 : 0) - this.poise) * Math.min(1, dt * (on ? 9 : 22)); this.shield = (this.shield || 0) + ((block ? 1 : 0) - (this.shield || 0)) * Math.min(1, dt * 16);
       // (a thing is left out of the picture until its shader is made, patient.js: so the gust is there from the start, too small to see)
@@ -521,13 +522,13 @@ export class HumanSword {
     const X = new THREE.Vector3().copy(S).addScaledVector(F, 0.3).addScaledVector(UP, 0.05 + 0.1 * b).normalize(), Y = new THREE.Vector3().copy(UP).addScaledVector(S, -0.1).addScaledVector(F, 0.22); Y.addScaledVector(X, -Y.dot(X)).normalize();
     _q.setFromRotationMatrix(_m.makeBasis(X, Y, _g4.crossVectors(X, Y))).multiply(_lq.copy(R.q).invert());
     const at = new THREE.Vector3().copy(_p).addScaledVector(F, (0.27 + 0.1 * b) * u).addScaledVector(S, -(0.1 - 0.03 * b) * u).addScaledVector(UP, (-0.1 + 0.12 * b) * u).sub(_b.copy(R.centre).applyQuaternion(_q));
-    twoBoneIK(...this.armR, at, e, { handQ: _q, pole: _b.set(0, -1, 0).addScaledVector(S, -0.55) });
+    setArm(...this.armR, at, _q, _b.set(0, -1, 0).addScaledVector(S, -0.55), this.faceZ, e, this.keepR);
     if (!L?.ok || !this.armL[0]) return;
     // (the small of the back, the palm out)
     const pl = _a.copy(L.palm).addScaledVector(L.dir, -L.palm.dot(L.dir)).normalize(); _lq.setFromRotationMatrix(_m.makeBasis(L.dir, pl, _g4.crossVectors(L.dir, pl))).invert();
-    const fing = new THREE.Vector3().copy(S).negate().addScaledVector(UP, 0.12).normalize(), out = new THREE.Vector3().copy(F).negate(); out.addScaledVector(fing, -out.dot(fing)).normalize();
+    const fing = new THREE.Vector3().copy(S).negate().addScaledVector(UP, 0.35).normalize(), out = new THREE.Vector3().copy(F).negate(); out.addScaledVector(fing, -out.dot(fing)).normalize();
     _q.setFromRotationMatrix(_m.makeBasis(fing, out, _g4.crossVectors(fing, out))).multiply(_lq);
-    twoBoneIK(...this.armL, at.copy(_p).addScaledVector(F, -0.16 * u).addScaledVector(S, 0.1 * u).addScaledVector(UP, -0.24 * u), e, { handQ: _q, pole: new THREE.Vector3().copy(S).addScaledVector(F, -0.5).addScaledVector(UP, -0.3) }); L.curl(0.35);
+    setArm(...this.armL, at.copy(_p).addScaledVector(F, -0.16 * u).addScaledVector(S, 0.1 * u).addScaledVector(UP, -0.24 * u), _q, new THREE.Vector3().copy(S).addScaledVector(F, -0.5).addScaledVector(UP, -0.3), this.faceZ, e, this.keepL); L.curl(0.35);
   }
 
   // ---- the fan, let go of: out from one place to another, spinning, and back into the hand. What there is to see of it (a friend's
@@ -583,7 +584,7 @@ export class HumanSword {
     const fing = _V.copy(up).addScaledVector(F, 0.28).normalize(), in_ = _c.copy(S).multiplyScalar(-1).addScaledVector(F, -0.25); in_.addScaledVector(fing, -in_.dot(fing)).normalize();
     _q.setFromRotationMatrix(_m.makeBasis(fing, in_, _g4.crossVectors(fing, in_))).multiply(_lq);
     const at = _c.copy(_p).addScaledVector(F, 0.25 * u).addScaledVector(S, 0.07 * u).addScaledVector(up, 0.02 * u);
-    twoBoneIK(...this.armL, at, w, { handQ: _q, pole: _b.set(0, -1, 0).addScaledVector(S, 0.5) });
+    setArm(...this.armL, at, _q, _b.set(0, -1, 0).addScaledVector(S, 0.5), this.faceZ, w, this.keepL);
     L.sign(w);
   }
 
@@ -598,7 +599,7 @@ export class HumanSword {
     const out = this.recoil ** 0.6, X = _U.copy(this.aimDir).addScaledVector(UP, 0.75 * (1 - out) - 0.1).normalize(), Z = _V.crossVectors(X, UP).normalize(), Y = _s.crossVectors(Z, X);
     _q.setFromRotationMatrix(_m.makeBasis(X, Y, Z)).multiply(_q2.copy(R.q).invert());
     const grip = _g1.copy(sh).addScaledVector(this.aimDir, len * (0.5 + 0.42 * out)).addScaledVector(Z, len * (0.06 - 0.16 * out)).addScaledVector(UP, len * (0.1 - 0.04 * out));
-    twoBoneIK(up, lo, hd, _c.copy(grip).sub(_b.copy(R.centre).applyQuaternion(_q)), this.aimK, { handQ: _q, pole: _g2.set(0, -1, 0).addScaledVector(Z, 0.5) });
+    setArm(up, lo, hd, _c.copy(grip).sub(_b.copy(R.centre).applyQuaternion(_q)), _q, _g2.set(0, -1, 0).addScaledVector(Z, 0.5), this.faceZ, this.aimK, this.keepR);
     this.sign(this.aimK * 0.9);
   }
 
@@ -648,6 +649,7 @@ export class HumanSword {
     const turn = -0.62 * k;
     if (this.spineNodes.length) { _q.setFromAxisAngle(UP, turn / this.spineNodes.length); for (const n of this.spineNodes) n.quaternion.premultiply(_q); }
     if (k > 0.01) this.headNode.quaternion.premultiply(_q.setFromAxisAngle(UP, -turn * 0.9)).multiply(_q2.setFromAxisAngle(this.sheath.fwd, 0.16 * k));
+    easeWaist(this);
     const bone = this.sling.bone; bone.updateWorldMatrix(true, false);
     // carried: from the chest, the way the body faces
     bone.matrixWorld.decompose(_p, _q2, _s);
@@ -669,9 +671,10 @@ export class HumanSword {
     const grip = _g3.copy(at); X.set(1, 0, 0).applyQuaternion(gunQ); const Y = _g1.set(0, 1, 0).applyQuaternion(gunQ);
     const w = this.act?.kind === 'hit' ? 0.4 : 1;
     const hq = _q.copy(gunQ).multiply(_q2.copy(R.q).invert());
+    // (the gun goes where this hand does: so it is turned exactly as the gun asks, and the other hand comes to it)
     twoBoneIK(...this.armR, _c.copy(grip).sub(_b.copy(R.centre).applyQuaternion(hq)), w, { handQ: hq, pole: _b.set(0, -1, 0) });
     if (!L?.ok || !this.armL[0]) return;
-    // the left hand under the forend, palm up, as far along it as the arm goes
+    // the left hand under the forend, palm up (the elbow down and drawn back: so it can be turned up), as far along it as the arm goes
     const lp = _g2.copy(L.palm).addScaledVector(L.axis, -L.palm.dot(L.axis)).normalize();
     _q2.setFromRotationMatrix(_m.makeBasis(L.axis, lp, _g4.crossVectors(L.axis, lp))).invert();
     const lh = _q.setFromRotationMatrix(_m.makeBasis(X, Y, _g4.crossVectors(X, Y))).multiply(_q2);
@@ -680,7 +683,9 @@ export class HumanSword {
     const wrist = _c.copy(grip).addScaledVector(Y, g.rail[2] - 0.012 * u).sub(_b.copy(L.centre).applyQuaternion(lh));
     const v = _g4.copy(wrist).sub(from), vx = v.dot(X), disc = vx * vx - v.lengthSq() + reach * reach;
     wrist.addScaledVector(X, clamp(disc > 0 ? -vx + Math.sqrt(disc) : -vx, g.rail[0], g.rail[1]));
-    twoBoneIK(lu, ll, ld, wrist, w, { handQ: lh, pole: _b.set(0, -1, 0) });
+    const hold = _U.copy(L.centre).applyQuaternion(lh).add(wrist), pole = _V.copy(this.sheath.fwd).multiplyScalar(-0.95).addScaledVector(this.sheath.left, 0.3).applyQuaternion(bone.getWorldQuaternion(_lq)).addScaledVector(UP, -1); setArm(lu, ll, ld, wrist, lh, pole, this.faceZ, w, this.keepL);
+    // (a wrist that could not turn that far: the hand is brought to the gun as it is)
+    if (w === 1) setArm(lu, ll, ld, hold.sub(_b.copy(L.centre).applyQuaternion(ld.getWorldQuaternion(_lq))), lh, pole, this.faceZ, 1, this.keepL);
   }
 
   // targets: [{ pos, radius, alive, hit(dmg, dir, mv) }]. Returns the body's time step (hitstop slows it).

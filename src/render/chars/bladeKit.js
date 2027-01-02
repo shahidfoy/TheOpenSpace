@@ -131,7 +131,8 @@ export function distToLane(p, a, b) {
 // that the hips turn the other way and the same run plays backward, a backpedal. s: { leg, back } kept by the
 // caller; (vx, vz): ground velocity; yaw: the facing; on: gun mode on the ground. Returns s, with s.leg the hips'
 // turn (radians, added to the facing) and s.back whether the stride runs in reverse.
-const LEG_MAX = 1.4;
+const LEG_MAX = 1.4, WAIST = 0.6; // (the legs against the aim; and how much of it the waist takes up, the rest of it the arms)
+export const waistFor = (leg) => Math.max(-WAIST, Math.min(WAIST, leg));
 export function strafeLegs(s, vx, vz, yaw, on, dt) {
   let want = 0;
   if (on && Math.hypot(vx, vz) > 0.6) {

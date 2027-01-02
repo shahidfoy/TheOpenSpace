@@ -510,6 +510,7 @@ export function inkOutline(vrm, own = false) {
   }
 }
 
+const POSED = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head', ...['left', 'right'].flatMap((s) => ['Shoulder', 'UpperArm', 'LowerArm', 'Hand', 'UpperLeg', 'LowerLeg', 'Foot'].map((b) => s + b))]; // (the bones a pose is laid over: ownPose)
 export class VrmChar {
   // def: a CHARACTERS entry; outfit: one of its outfits (default: the first)
   // only: just these clips and no weapons (the creator's preview)
@@ -715,15 +716,25 @@ export class VrmChar {
   update(dt) {
     this.trailSprings(dt);
     this.mixer.update(dt);
+    this.ownPose();
     if (this.wide) this.clearHips();
     this.onPose?.(dt);                // overrides on the normalized bones (sword grip) before they reach the mesh
     this.meal?.update(dt);            // (a drink or a snack in the hand, over that: meal.js)
     this.overlay?.();                 // and what is laid over those for a moment (a hand on a ledge: ledgePose.js)
     this.limp?.();                    // and a body that has been knocked down, or thrown off a board, over all of it (playerDoll.js)
+    for (const k of this.posed) k.end.copy(k.b.quaternion);
     this.vrm.update(dt);              // humanoid -> raw bones, spring-bone hair and cloth, expressions
     for (const b of this.spring.soft) b.update(dt, this.spring.center); // (from the ribs outward: a chain's first bone comes first)
     this.pet?.update(dt, { speed: this.spring.vel.length(), calm: !/^(idle|walk|run|sprint)$/.test(this.currentName) });
     if (this.grafts.length) this.syncGrafts(dt);
+  }
+
+  // The mixer writes a bone only when its clip has moved it since the last picture. Where a clip holds still (its last pose, a
+  // bone it never turns) the bone is still as we left it, and what is laid over it here would be laid over itself again and
+  // again: the Duelist's spine was wound right round that way. So what the clip said is kept, and put back first
+  ownPose() {
+    this.posed ||= POSED.map((n) => this.vrm.humanoid.getNormalizedBoneNode(n)).filter(Boolean).map((b) => ({ b, clip: b.quaternion.clone(), end: new THREE.Quaternion(0, 0, 0, 0) }));
+    for (const k of this.posed) if (k.b.quaternion.equals(k.end)) k.b.quaternion.copy(k.clip); else k.clip.copy(k.b.quaternion);
   }
 
   // the clips are made for narrow hips: an arm that would hang inside wider ones is swung out just enough to clear them

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { audio } from '../../audio/audio.js';
-import { twoBoneIK } from './handIK.js';
+import { setArm } from './handIK.js';
 import { RAGE_COLOR, shotgun } from './bladeKit.js';
 
 // SWORD AND PISTOL AT ONCE: how the Duelist fights. The sword is in the right hand and the pistol in the left, always, whichever
@@ -38,7 +38,7 @@ export const POSES = {
   under: { at: [0.1, -0.55, -0.26], dir: [1, 0, 0], roll: 0.75, aim: 0.55 },       // from under the sword arm
   close: { at: [0.08, -0.3, -0.24], dir: [1, 0, 0], roll: 0.3, aim: 0.4 },         // in against the ribs
   wide: { at: [0, 0.1, 0.02], dir: [0.1, 1, 0.05], roll: 0.5, aim: 0.95 },
-  back: { at: [-0.3, -0.22, -0.48], dir: [-1, 0.1, 0.05], roll: 1.1, aim: 0.3 },   // behind the back
+  back: { at: [-0.22, 0.2, -0.4], dir: [-0.8, 0.6, 0.02], roll: 0.9, aim: 0.5 },   // out at the side and behind, without looking
 };
 
 // span: one stretch of a clip as a move; chain: a clip's hits one after another (katana.js)
@@ -66,13 +66,26 @@ export function gunblade(meta, rm, B, span, chain) {
 // when a shot goes off, in seconds of its move
 const when = (mv, s) => mv.t[0] + mv.t[1] * Math.min(1, s.at) + Math.max(0, s.at - 1) * 0.17;
 
+// A BODY HAS ENDS: how far round from the chest the left arm reaches (to its own side, and across), how far the shoulders turn against
+// the hips and the face against the chest (radians). A clip may go past them by itself; nothing that is added here does
+const REACH = [-0.95, 1.95], WAIST = 0.8, NECK = 1.05, NOD = 0.6, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+// which way a pair of joints faces over the ground (left and right: the shoulders, or the hips)
+const facing = (l, r) => { _p.setFromMatrixPosition(l.matrixWorld).sub(_w.setFromMatrixPosition(r.matrixWorld)); return Math.atan2(-_p.z, _p.x); };
+// The same for a class without a hand of its own to lead (the Medium, the Sniper): a clip and what was laid over it may have turned the
+// shoulders further round from the hips than they go, and what is too much is taken back out of the spine
+export function easeWaist(S, most = 0.92) {
+  const N = S.spineNodes, [l, r] = S.hipLegs; if (!N.length || !l || !r || !S.armL[0] || !S.armR[0]) return;
+  for (const b of [l, r, S.armL[0], S.armR[0]]) b.updateWorldMatrix(true, false);
+  const a = wrap(facing(S.armL[0], S.armR[0]) - facing(l, r)), over = Math.abs(a) - most; if (over <= 0 || Math.abs(a) > 2.6) return; // (nearly right round: the line of the shoulders stands on end, and says nothing)
+  const Q = new THREE.Quaternion().setFromAxisAngle(UP, -Math.sign(a) * over / N.length); for (const b of N) turnW(b, Q);
+}
 const turnW = (b, q) => { b.parent.getWorldQuaternion(_pq); b.quaternion.premultiply(_r.copy(_pq).invert().multiply(q).multiply(_pq)); b.updateWorldMatrix(false, false); }; // (a bone turned about the world's own axes)
 // (behind the back only once they are behind)
 const poseOf = (s, mark, P) => (s.pose === 'back' && mark?.pos && (mark.pos.x - P.x) * Math.sin(P.yaw) + (mark.pos.z - P.z) * Math.cos(P.yaw) > 0.1 ? 'under' : s.pose);
 const _pq = new THREE.Quaternion(), _r = new THREE.Quaternion(), _up = V(0, 0, 0), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _bq = new THREE.Quaternion(), _m = new THREE.Matrix4(), _x = V(0, 0, 0), _y = V(0, 0, 0), _z = V(0, 0, 0), _sh = V(0, 0, 0), _w = V(0, 0, 0), _e = V(0, 0, 0), _p = V(0, 0, 0), _s = V(0, 0, 0);
 export class OffHand {
-  constructor(S) { this.S = S; this.at = V(0.16, 0.2, -0.8); this.q = new THREE.Quaternion(); this.w = 0; this.kick = 0; this.turn = 0; this.arm = 0; this.body = 0; this.point = null; this.pointT = 0; this.dir = V(0, 0, 1); this.swordK = 0;
-    const leg = S.ch.vrm?.humanoid?.getNormalizedBoneNode('leftUpperLeg'); this.face = leg && leg.position.x < 0 ? -1 : 1; } // (older models look the other way along their bones)
+  constructor(S) { this.S = S; this.at = V(0.16, 0.2, -0.8); this.q = new THREE.Quaternion(); this.w = 0; this.kick = 0; this.turn = 0; this.arm = 0; this.body = 0; this.point = null; this.pointT = 0; this.dir = V(0, 0, 1); this.swordK = 0; this.tw = 0; this.pole = V(0.5, -0.5, -0.8); this.nod = new THREE.Quaternion(); this.chest = null;
+    const nb = (b) => S.ch.vrm?.humanoid?.getNormalizedBoneNode(b), leg = nb('leftUpperLeg'); this.legs = [leg, nb('rightUpperLeg')]; this.face = leg && leg.position.x < 0 ? -1 : 1; } // (older models look the other way along their bones)
 
   // ---- what the move has to say about it
   begin(a) { a.shot = 0; a.mark = null; a.twirled = false; this.turn = 0; }
@@ -81,8 +94,8 @@ export class OffHand {
   // whom it is for: who is being cut, or another
   target(P, targets, s, a) {
     if (!s.far && a.target?.alive) return a.target;
-    let best = null, bs = 1e9; const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
-    for (const t of targets) { if (!t.alive || Math.abs(t.pos.y - P.pos.y) > 9) continue; const dx = t.pos.x - P.pos.x, dz = t.pos.z - P.pos.z, d = Math.hypot(dx, dz); if (d > (s.far ? SHOT.far : SHOT.range)) continue; const c = (dx * fx + dz * fz) / Math.max(d, 0.01); if (!s.far && c < 0.3) continue; const k = d * (1.5 - 0.5 * c) + (t === a.target ? 12 : 0) + (a.shotAt?.has(t) ? 8 : 0); if (k < bs) { bs = k; best = t; } }
+    let best = null, bs = 1e9; const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw), c0 = this.chest ?? P.yaw;
+    for (const t of targets) { if (!t.alive || Math.abs(t.pos.y - P.pos.y) > 9) continue; const dx = t.pos.x - P.pos.x, dz = t.pos.z - P.pos.z, d = Math.hypot(dx, dz); if (d > (s.far ? SHOT.far : SHOT.range)) continue; const c = (dx * fx + dz * fz) / Math.max(d, 0.01); if (!s.far && c < 0.3) continue; const k = d * (1.5 - 0.5 * c) + (t === a.target ? 12 : 0) + (a.shotAt?.has(t) ? 8 : 0) + (s.far ? Math.max(0, Math.abs(wrap(Math.atan2(dx, dz) - c0) - 0.5) - 1.4) * 9 : 0); /* (another: one the arm can reach from how the chest stands) */ if (k < bs) { bs = k; best = t; } }
     return best;
   }
   step(dt, P, targets, t) {
@@ -134,34 +147,58 @@ export class OffHand {
     const H = POSES[name], [up, lo, hd] = S.armL;
     // (the left shoulder goes a little ahead of a shot, and the eyes along it)
     this.body += ((live ? 1 : 0) - this.body) * ek(16);
+    for (const b of this.legs) b?.updateWorldMatrix(true, false); S.armR[0].updateWorldMatrix(true, false); up.updateWorldMatrix(true, false); let chest = facing(up, S.armR[0]); const hips = this.legs[1] ? facing(...this.legs) : yaw;
     _sh.setFromMatrixPosition(up.matrixWorld); let dir = null;
     if (live) { dir = this.point && this.pointT > 0 ? _x.copy(this.point) : gun && !a ? _x.copy(S.aimDir) : this.lookAt(_x, mark || null, yaw, s); this.dir.lerp(dir, ek(28)).normalize(); }
-    if (this.body > 0.01 && S.spineNodes.length && name !== 'back') { let off = Math.atan2(this.dir.x, this.dir.z) - yaw; off = Math.atan2(Math.sin(off), Math.cos(off)); const k = this.body * clamp(off * 0.35 - (gun ? 0.5 : 0.3), -0.8, 0.5) / S.spineNodes.length, N = S.spineNodes, top = N[N.length - 1];
-      // (and out of a deep bow the chest comes up, and the head all the way: nobody shoots with their face to the floor)
-      _up.copy(UP).applyQuaternion(top.getWorldQuaternion(_pq)); _q.setFromUnitVectors(_up, UP); _q2.identity().slerp(_q, gun ? 0 : 0.42 * this.body / N.length).premultiply(_q.setFromAxisAngle(UP, k)); const Q = _q2.clone(); for (const b of N) turnW(b, Q);
-      if (S.headNode) { const h = S.headNode; h.updateWorldMatrix(true, false); _up.set(0, 0, this.face).applyQuaternion(h.getWorldQuaternion(_pq)); const to = V(this.dir.x, clamp(this.dir.y, -0.5, 0.5), this.dir.z).normalize(); _q.setFromUnitVectors(_up, to); turnW(h, Q.identity().slerp(_q, (gun ? 0.5 : 0.75) * this.body)); } }
+    const N = S.spineNodes, head = S.headNode;
+    if (N.length) {
+      // toward the shot, but never so that the waist is turned further than one goes
+      const at = clamp(wrap(hips - chest), -3, 3), off = wrap(Math.atan2(this.dir.x, this.dir.z) - chest), lo_ = Math.min(0, at - WAIST), hi = Math.max(0, at + WAIST); // (at + what is added: between -WAIST and WAIST)
+      const want = name === 'back' ? 0 : this.body * clamp(clamp(off, -1.6, 1.6) * 0.35 - (gun ? 0.5 : 0.3), -0.7, 0.5); this.tw += (clamp(want, lo_, hi) - this.tw) * ek(18); this.tw = clamp(clamp(this.tw, lo_, hi), at - 0.94, at + 0.94); // (a few of the recorded cuts go a little far too)
+      // (and out of a deep bow the chest comes up: nobody shoots with their face to the floor)
+      const top = N[N.length - 1]; _up.copy(UP).applyQuaternion(top.getWorldQuaternion(_pq)); _q.setFromUnitVectors(_up, UP); _q2.identity().slerp(_q, gun || name === 'back' ? 0 : 0.42 * THREE.MathUtils.smoothstep(_up.y, 0, 0.45) * this.body / N.length).premultiply(_q.setFromAxisAngle(UP, this.tw / N.length)); const Q = _q2.clone(); for (const b of N) turnW(b, Q);
+      up.updateWorldMatrix(true, false); S.armR[0].updateWorldMatrix(true, false); chest = facing(up, S.armR[0]);
+      // the eyes go along the shot, as far as a neck turns
+      if (head && this.body > 0.01) {
+        head.updateWorldMatrix(true, false); _up.set(0, 0, this.face).applyQuaternion(head.getWorldQuaternion(_pq)); const y = chest + clamp(wrap(Math.atan2(this.dir.x, this.dir.z) - chest), -NECK, NECK), p = clamp(Math.asin(clamp(this.dir.y, -1, 1)), -NOD, NOD), c = Math.cos(p);
+        _q.setFromUnitVectors(_up, V(Math.sin(y) * c, Math.sin(p), Math.cos(y) * c)); this.nod.slerp(_q2.identity().slerp(_q, (gun ? 0.5 : 0.7) * this.body), ek(20)); turnW(head, this.nod); } else this.nod.identity();
+    }
+    // (in a cartwheel of a cut the line of the shoulders stands on end and says nothing for a moment: so no faster than a body spins)
+    { const d = this.chest == null ? 9 : wrap(chest - this.chest); this.chest = chest = Math.abs(d) < 2.9 && Math.abs(d) > 24 * dt && dt > 0 ? wrap(this.chest + Math.sign(d) * 24 * dt) : chest; }
     for (const b of S.armL) b.updateWorldMatrix(true, false); _sh.setFromMatrixPosition(up.matrixWorld);
     const len = _sh.distanceTo(_p.setFromMatrixPosition(lo.matrixWorld)) + _p.distanceTo(_w.setFromMatrixPosition(hd.matrixWorld));
-    _bq.setFromAxisAngle(UP, yaw); const back = _q2.copy(_bq).invert(), D = V(...H.dir);
-    // (in the body's own frame: +Z ahead, +X left)
-    const at = _e.set(H.at[1], H.at[2], H.at[0]), look = _y.set(D.y, D.z, D.x).normalize(); if (live && H.aim) { look.copy(dir).applyQuaternion(back); at.addScaledVector(look, H.aim - this.kick * 0.09); }
+    _bq.setFromAxisAngle(UP, chest); const back = _q2.copy(_bq).invert(), D = V(...H.dir);
+    // (in the chest's own frame: +Z ahead, +X left. The chest's, not the body's: a clip turns the one a long way from the other)
+    const at = _e.set(H.at[1], H.at[2], H.at[0]), look = _y.set(D.y, D.z, D.x).normalize(); if (live && H.aim) {
+      look.copy(dir).applyQuaternion(back); const y = clamp(Math.atan2(look.x, look.z), ...REACH), h = Math.hypot(look.x, look.z); look.set(Math.sin(y) * h, clamp(look.y, -0.85, 0.85), Math.cos(y) * h).normalize(); at.addScaledVector(look, H.aim - this.kick * 0.09); }
+    // (across the body the hand passes in front of it)
+    if (at.x < 0) at.z = Math.max(at.z, Math.min(0.5, 0.22 - at.x * 0.5));
     look.y += this.kick * (live ? 0.3 : 0.12); look.normalize();
     const X = look.clone(), Z = V(0, 0, 0).crossVectors(X, Math.abs(X.y) > 0.9 ? V(0, 0, -Math.sign(X.y)) : UP).normalize(), Y = V(0, 0, 0).crossVectors(Z, X); _q.setFromRotationMatrix(_m.makeBasis(X, Y, Z)).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), H.roll));
-    const k = ek(live && this.kick > 0.6 ? 60 : quick); this.at.lerp(at, k); this.q.slerp(_q, k);
+    const k = ek(live && this.kick > 0.6 ? 60 : quick); this.reach(at, k, dt); this.q.slerp(_q, k);
     if (this.w > 0.01) {
       const gq = _q.copy(_bq).multiply(this.q), hq = gq.multiply(_q2.copy(L.q).invert()), grip = _w.copy(this.at).applyQuaternion(_bq).multiplyScalar(len).add(_sh);
-      twoBoneIK(up, lo, hd, grip.sub(_p.copy(L.centre).applyQuaternion(hq)), this.w, { handQ: hq, pole: _z.set(0.45, -1, -0.25).applyQuaternion(_bq) });
+      setArm(up, lo, hd, grip.sub(_p.copy(L.centre).applyQuaternion(hq)), hq, _z.copy(this.pole).applyQuaternion(_bq), this.face, this.w, (this.rollL ||= {}));
     }
     // the pistol in it, turned about the finger before the last shot
     const g = S.gun; if (g.parent === S.handL) { g.quaternion.copy(L.q); g.position.copy(L.centre); if (this.turn > 0) { const u = 1 - this.turn, e = u * u * (3 - 2 * u); g.quaternion.multiply(_q.setFromAxisAngle(V(0, 0, 1), -e * Math.PI * 4)); L.curl(0.95 - 0.5 * Math.sin(u * Math.PI)); } }
     this.blade(dt, gun, R, yaw, ek);
+  }
+  // the hand on its way to where it should be: round the shoulder, not through it, by way of the front, and no faster than an arm goes.
+  // And the elbow: below the arm when that is up, behind it when it hangs
+  reach(to, k, dt) {
+    const at = this.at, l0 = at.length(), l1 = to.length(), a = V(0, 0, 0).copy(at).divideScalar(l0 || 1), b = V(0, 0, 0).copy(to).divideScalar(l1 || 1); let w = a.angleTo(b);
+    if (w > 2.2) { b.set(a.x * 0.2, -0.25, 1).normalize(); w = a.angleTo(b); }
+    if (w > 1e-3) a.applyAxisAngle(V(0, 0, 0).crossVectors(a, b).normalize(), Math.min(w * k, 26 * dt)).normalize();
+    at.copy(a).multiplyScalar(l0 + (l1 - l0) * k); if (at.x < 0 && at.z < 0.2) at.z += (0.2 - at.z) * Math.min(1, -at.x * 4);
+    const h = THREE.MathUtils.smoothstep(-a.y, 0.72, 0.95); this.pole.lerp(V(0.55 - 0.1 * h, -1 + 0.75 * h, -0.2 - 0.8 * h), Math.min(1, dt * 16));
   }
   // with the pistol as the weapon, the sword is held low and back out of its way
   blade(dt, gun, R, yaw, ek) {
     const S = this.S; this.swordK += ((gun && !S.act ? 1 : 0) - this.swordK) * ek(12); if (this.swordK < 0.01 || !R?.ok) return; const [up, lo, hd] = S.armR; for (const b of S.armR) b.updateWorldMatrix(true, false); _sh.setFromMatrixPosition(up.matrixWorld);
     const len = _sh.distanceTo(_p.setFromMatrixPosition(lo.matrixWorld)) + _p.distanceTo(_w.setFromMatrixPosition(hd.matrixWorld)), aim = S.aimK * S.aimK, sway = Math.sin(S.now * 1.7) * 0.03; _bq.setFromAxisAngle(UP, yaw);
     const Y = V(-0.42 - 0.16 * aim, -0.5 + 0.06 * aim + sway, -0.74).normalize(), X = V(-0.2, -1, 0.3); X.addScaledVector(Y, -X.dot(Y)).normalize(); _q.setFromRotationMatrix(_m.makeBasis(X, Y, V(0, 0, 0).crossVectors(X, Y))).premultiply(_bq).multiply(_q2.copy(R.q).invert());
-    const at = _w.set(-0.26 - 0.1 * aim, -0.84 + 0.05 * aim, -0.06 - 0.14 * aim).multiplyScalar(len).applyQuaternion(_bq).add(_sh).sub(_p.copy(R.centre).applyQuaternion(_q)); twoBoneIK(up, lo, hd, at, this.swordK, { handQ: _q, pole: _z.set(-0.5, -0.4, -1).applyQuaternion(_bq) });
+    const at = _w.set(-0.26 - 0.1 * aim, -0.84 + 0.05 * aim, -0.06 - 0.14 * aim).multiplyScalar(len).applyQuaternion(_bq).add(_sh).sub(_p.copy(R.centre).applyQuaternion(_q)); setArm(up, lo, hd, at, _q, _z.set(-0.6, -0.3, -1).applyQuaternion(_bq), this.face, this.swordK, (this.rollR ||= {}));
   }
   two(n) { const m = this.S.ch.katana.meta.clips[n]?.two, a = this.S.ch.current; return m && a ? m[Math.min(m.length - 1, Math.floor(a.time * 30))] || 0 : 0; }
 }
