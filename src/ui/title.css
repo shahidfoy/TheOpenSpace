@@ -32,11 +32,25 @@
 #title:not(.sub) .ts-credit { display: none; } /* (map data: only the places to drop to show any) */
 .ts-credit { position: absolute; right: 16px; bottom: calc(10px + env(safe-area-inset-bottom)); margin: 0; font-size: 12px; font-weight: 500; text-shadow: 0 0 5px #121016, 0 0 2px #121016; }
 /* how far the game is: a line along the foot of the screen, gone when it is there */
-.ts-load { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: rgba(18,16,22,0.45); transition: opacity 0.4s 0.3s; }
+.ts-load { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: rgba(18,16,22,0.45); transition: opacity 0.4s 1.2s; }
 .ts-load i { position: absolute; inset: 0; background: var(--orange, #ff5a1f); transform: scaleX(0); transform-origin: left; transition: transform 0.4s; }
-.ts-load span { position: absolute; left: 5vw; bottom: calc(14px + env(safe-area-inset-bottom)); font-size: 14px; text-shadow: 0 0 5px #121016, 0 0 2px #121016; }
-#title.ready .ts-load { opacity: 0; } #title.failed .ts-load span { padding: 8px 14px; background: var(--orange, #ff5a1f); color: var(--ink, #121016); text-shadow: none; }
+/* what is still loading, and that something is: a little orbit, as round the logo's O */
+.ts-busy { position: absolute; right: 4vw; bottom: calc(26px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 14px; }
+.ts-busy p { margin: 0; padding: 9px 20px 10px; background: var(--ink, #121016); border-left: 5px solid var(--orange, #ff5a1f); transform: skewX(var(--lean, -12deg)); font-size: 16px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.ts-busy b { display: inline-block; min-width: 2.9em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ts-orbit { width: 44px; height: 44px; flex: none; overflow: visible; fill: none; stroke: var(--paper, #f4efe2); stroke-width: 3; filter: drop-shadow(0 0 3px rgba(18,16,22,0.8)); }
+.ts-orbit > circle { opacity: 0.35; } .ts-orbit path { stroke: var(--orange, #ff5a1f); stroke-width: 5; } .ts-orbit .dot { fill: var(--paper, #f4efe2); stroke: none; }
+.ts-orbit g { transform-origin: 24px 24px; animation: ts-round 1.1s linear infinite; } @keyframes ts-round { to { transform: rotate(360deg); } }
+#title.loaded .ts-orbit { visibility: hidden; }
+.ts-now { padding: 13px 24px; font: inherit; font-size: 18px; font-weight: 700; color: var(--ink, #121016); background: var(--paper, #f4efe2); border: 0; cursor: pointer; transform: skewX(var(--lean, -12deg)); } .ts-now[hidden] { display: none; } .ts-now:hover, .ts-now:focus-visible { background: var(--orange, #ff5a1f); outline: 0; }
+#title.loaded .ts-load { opacity: 0; } #title.failed .ts-orbit, #title.failed #boot-pct { display: none; } #title.failed .ts-busy p { padding: 8px 14px; background: var(--orange, #ff5a1f); color: var(--ink, #121016); text-shadow: none; }
 #title.plain .ts-list { display: none; }
+/* START pressed before all is there: the picture stays, the list goes, and the orbit takes its place */
+/* (not quite opaque: what is wholly hidden the browser does not paint, and painting the controls for the first time stopped the game for two to four seconds) */
+#title.cover { opacity: 0.996; clip-path: none; transition: opacity 0.35s ease-in; } #title.cover.gone { opacity: 0; } /* (and it fades: the wipe is a mask, which is one more thing to be made) */
+#title.cover .ts-list { display: none; }
+#title.cover .ts-busy { right: auto; left: 5vw; bottom: calc(12vh + env(safe-area-inset-bottom)); gap: 26px; }
+#title.cover .ts-orbit { width: 92px; height: 92px; } #title.cover .ts-busy p { font-size: 20px; padding: 14px 26px 15px; } #title.cover #boot-pct { display: block; font-size: 40px; line-height: 1; margin-bottom: 4px; }
 /* chosen, and the game not there yet: the slab fills as it comes */
 #title.waiting .ts-list .on::after { animation: ts-wait 0.8s ease-in-out infinite alternate; } @keyframes ts-wait { to { background: var(--paper, #f4efe2); } }
 
@@ -76,12 +90,14 @@
   .ts-logo { left: 6vw; --logo: min(48vw, 36vh); }
   .ts-list { left: 5vw; bottom: calc(7vh + env(safe-area-inset-bottom)); --row: min(6.6vh, 60px); } .ts-list button { gap: 12px; padding: 0 22px 0 18px; }
   .ts-list small { display: none; }
+  .ts-busy { right: 5vw; bottom: calc(20px + env(safe-area-inset-bottom)); gap: 10px; } .ts-busy p { font-size: 14px; padding: 6px 14px 7px; } .ts-orbit { width: 32px; height: 32px; }
+  #title.cover .ts-orbit { width: 72px; height: 72px; } #title.cover .ts-busy p { font-size: 16px; padding: 12px 18px; } #title.cover #boot-pct { font-size: 32px; } #title.cover .ts-busy { gap: 18px; }
   .ts-panel { left: 18px; right: 22px; width: auto; top: calc(5vh + env(safe-area-inset-top)); bottom: calc(5vh + env(safe-area-inset-bottom)); padding: 20px 12px 16px 20px; } .ts-panel::before, .ts-panel::after { transform: none; }
   .ts-panel h2 { font-size: 32px; } .ts-drops { gap: 14px 12px; } .ts-drops b { font-size: 18px; } .ts-drops small { font-size: 13px; }
   .ts-credit { font-size: 11px; } .ts-body .seg { flex-wrap: wrap; } .ts-body .seg button { flex: 1 1 40%; }
 }
 @media (max-height: 520px) and (min-aspect-ratio: 4/5) {
   .ts-logo { top: 4vh; --logo: 27vh; } .ts-list { left: calc(4vw + env(safe-area-inset-left)); bottom: 5vh; --row: 10vh; } .ts-list small { font-size: 13px; } .ts-logo { left: calc(5vw + env(safe-area-inset-left)); }
-  .ts-credit { font-size: 10px; bottom: 4px; } .ts-panel { top: 4vh; bottom: 7vh; width: 58vw; padding: 14px 16px 10px 28px; } .ts-panel h2 { font-size: 26px; } .ts-panel header { margin-bottom: 8px; } .ts-drops { grid-template-columns: 1fr 1fr 1fr; } .ts-load span { left: auto; right: 16px; bottom: 26px; }
+  .ts-credit { font-size: 10px; bottom: 4px; } .ts-panel { top: 4vh; bottom: 7vh; width: 58vw; padding: 14px 16px 10px 28px; } .ts-panel h2 { font-size: 26px; } .ts-panel header { margin-bottom: 8px; } .ts-drops { grid-template-columns: 1fr 1fr 1fr; } .ts-busy { right: calc(16px + env(safe-area-inset-right)); bottom: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { #title, #title * { animation: none !important; transition-duration: 0.01s !important; } }

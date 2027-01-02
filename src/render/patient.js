@@ -13,6 +13,7 @@
 //                                       in the making at once, as the driver takes them one by one, or a function that says how many;
 //                                       until: given up when it says so; rest: each is let lie as long again as it took, for the driver's
 //                                       own part in it (RIPE): what the browser had by from last time is there at once, and stays so;
+//                                       tell: told now and then how much of it is there, 0 to 1;
 //                                       other: it is on show in another scene now, and goes on being drawn there as it was)
 //
 // A material may also be made of several (material.userData.parts), each drawing its own share of the same mesh
@@ -351,7 +352,7 @@ export function patient(renderer, sending) {
     P.waiting = queue.length;
     while (queue.length && !over()) begin([queue.shift()], camera, target);
   };
-  P.ready = (root, camera, target, most = 6000, { few = Infinity, until = null, scene, rest = false, other = false } = {}) => {
+  P.ready = (root, camera, target, most = 6000, { few = Infinity, until = null, scene, rest = false, other = false, tell = null } = {}) => {
     const objs = other ? [] : todo(root), mats = new Set(), of = other ? new Map() : null;
     if (other) root.traverse((o) => { if (o.material && (o.isMesh || o.isPoints || o.isLine || o.isSprite)) objs.push(o); });
     root.traverse((o) => { for (const m of [].concat(o.material || [])) for (const p of m.userData.parts || [m]) mats.add(p); });
@@ -359,8 +360,10 @@ export function patient(renderer, sending) {
     const there = (p) => { if (p.done && (!rest || p.used)) return true; if (!p.had && !p.isReady()) return false; p.had ||= performance.now(); return !rest || performance.now() - p.had >= Math.min(RIPE, p.had - (p.born || p.had)); };
     const making = () => { let n = 0; for (const p of unmade) if (!p.had) { if (p.isReady()) p.had = performance.now(); else n++; } return n; }; // (not those that only lie there to ripen)
     return new Promise((done) => {
+      let n = 0;
       const step = () => {
         if (performance.now() > till || until?.()) return done(false);
+        if (tell && mats.size && ++n % 12 === 0) { let k = 0; for (const m of mats) { const p = props.get(m).currentProgram; if (p && (p.had || p.done || p.isReady())) k++; } tell(k / mats.size); }
         while (objs.length && !over() && making() < limit()) begin([objs.shift()], camera, target, scene, of);
         if (!objs.length && [...(of ? of.values() : mats)].every((m) => { const p = of ? m : props.get(m).currentProgram; return !p || there(p) && (p.done = true); })) return done(true);
         setTimeout(step, 16);

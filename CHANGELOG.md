@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.93.0] - 2027-01-02
+
+### Added
+
+- The start menu shows what is still loading, with a spinner and a percentage.
+
+### Changed
+
+- Pressing Start before everything is ready shows a loading screen until the game runs smoothly, in place of a game that freezes. After twelve seconds there is a button to go in anyway.
+- The Duelist puts the sword in its sheath while the pistol is the weapon. Any sword move draws it again.
+
+### Fixed
+
+- The long freeze after pressing Start at once on a first visit.
+
 ## [0.92.0] - 2027-01-02
 
 ### Changed
@@ -2372,7 +2387,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.92.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.93.0...HEAD
+[0.93.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.1...v0.92.0
 [0.91.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.0...v0.91.1
 [0.91.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.90.0...v0.91.0

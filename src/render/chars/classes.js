@@ -4,7 +4,7 @@
 //
 //   blade: { name, reach: metres added to every cut, dmg, speed: against the sword's own }
 //   gun:   { name, scope: aimed through a scope, and shots go through a crosshair on the street too }
-//   twin: the sword in the right hand and the pistol in the left, both at once (chars/gunblade.js)
+//   twin: the sword in the right hand and the pistol in the left, both at once while the sword is the weapon (chars/gunblade.js)
 //   breath: its awakening is Hold Breath and its ultimate Clear The Line (chars/sniperArts.js), not the sword's
 //   fan: its blade is the fan and its gun the throwing stars (chars/mediumKit.js), its ultimate the Paper Shrine (chars/mediumArts.js);
 //          rage: the colour of its awakening, in which every cut heals whoever is near
@@ -13,7 +13,7 @@ const KEY = 'openspace_class', CHAR_KEY = 'openspace_char2';
 
 export const CLASSES = [
   {
-    id: 'duelist', name: 'Duelist', arms: 'Sword and pistol', text: 'Sword in one hand, pistol in the other, and never one without the other. At home in the middle of a fight.',
+    id: 'duelist', name: 'Duelist', arms: 'Sword and pistol', text: 'Cuts with the sword in one hand and the pistol in the other, or puts the sword away to shoot. At home in the middle of a fight.',
     role: null, glow: 0x39d8ff,
     twin: true,
     blade: { name: 'SWORD', reach: 0, dmg: 1, speed: 1 }, gun: { name: 'PISTOL', scope: false }, kit: {},
