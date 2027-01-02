@@ -13,8 +13,9 @@ import { COLLECTIBLES } from '../../data/collectibles.js';
 import { DEST } from '../../data/destinations.js';
 import { buildMissionTable } from './missionTable.js';
 
-// THE COMMAND BRIDGE: glass on three sides and overhead between great dark ribs edged in gold. The navigation table
-// stands in the middle under its crown with the galaxy over it, the helm at the front window, crew stations in two arcs,
+// THE COMMAND BRIDGE: glass on three sides and overhead between great dark ribs edged in gold. The mission table
+// stands in the middle under its crown (missionTable.js), the navigation table with the galaxy over it to starboard as you
+// come in, the helm at the front window, crew stations in two arcs,
 // and two plated wall screens (Eden's status, the expedition log) show the live state of the ship.
 
 export function buildBridge(A, view, ctx) {
@@ -50,32 +51,36 @@ export function buildBridge(A, view, ctx) {
     A.collider(Math.min(a, b), 0.55, -41.05, Math.abs(b - a), 1, 0.1);
   }
 
-  // ---- the navigation table: armoured petals round a lit well, and its crown hanging over it
-  const T = new THREE.Vector3(0, 0, -31), nt = B.at(T.x, 0, T.z);
+  // ---- the mission table in the middle, and the crown hanging over it
+  const M = new THREE.Vector3(0, 0, -31);
+  buildMissionTable(A, ctx, B, M.x, M.z);
+
+  // ---- the navigation table, to starboard of the door: armoured petals round a lit well, three quarters the size of the other
+  const T = new THREE.Vector3(8.4, 0, -23.7), NS = 0.76, nt = B.at(T.x, 0, T.z, 0, NS);
+  T.from = -Math.PI / 2; // (where the camera stands while it is open: over the free floor, as the wall is close behind. shipView.js navCam)
   nt.add(D.dark, turned([[2.9, 0], [2.75, 0.5], [3.1, 1.0], [0, 1.0]], 56));
   nt.add(D.gun, armour([[2.6, 0.03], [3.75, 0.03], [3.62, 0.16], [3.12, 0.44], [3.16, 0.78], [3.52, 1.03], [3.3, 1.07], [2.9, 0.95]], 12, { gap: 0.07, taper: (k) => 0.74 + 0.26 * Math.abs(k * 2 - 1) }));
   nt.add(D.ivory, armour([[3.4, 0.2], [3.76, 0.05], [3.86, 0.05], [3.34, 0.5], [3.24, 0.62]], 12, { gap: 0.24, taper: (k) => 1 - k * 0.72, turn: Math.PI / 12 }));
   nt.add(D.gold, hoop(3.5, 0.035, 96), 0, 1.06, 0).add(D.gold, hoop(2.62, 0.03, 96), 0, 1.075, 0).add(D.cyan, hoop(3.1, 0.03, 96), 0, 1.06, 0).add(D.violet, hoop(1.2, 0.022, 64), 0, 1.075, 0);
   rosette(nt, D.gold, 0, 0, 1.3, 2.55, 16, 1.075);
-  put(S, new THREE.CylinderGeometry(3.4, 3.4, 0.05, 64), new THREE.MeshStandardMaterial({ color: 0x061620, emissive: 0x0b3c52, emissiveIntensity: 1, metalness: 0.4, roughness: 0.1 }), T.x, 1.035, T.z, { shadow: false });
-  rosette(B, D.gold, T.x, T.z, 4.5, 6.4, 24);
-  B.add(D.cyan, new THREE.RingGeometry(4.28, 4.33, seg(96)), T.x, 0.012, T.z, { rx: -Math.PI / 2 });
+  put(S, new THREE.CylinderGeometry(3.4 * NS, 3.4 * NS, 0.05, 64), new THREE.MeshStandardMaterial({ color: 0x061620, emissive: 0x0b3c52, emissiveIntensity: 1, metalness: 0.4, roughness: 0.1 }), T.x, 1.035 * NS, T.z, { shadow: false });
+  B.add(D.cyan, new THREE.RingGeometry(3.2, 3.24, seg(96)), T.x, 0.013, T.z, { rx: -Math.PI / 2 }).add(D.gold, new THREE.RingGeometry(3.34, 3.39, seg(96)), T.x, 0.013, T.z, { rx: -Math.PI / 2 });
   inlay(B, D.gold, [[-1.5, -18.4], [-1.5, -24.75]]); inlay(B, D.gold, [[1.5, -18.4], [1.5, -24.75]]);
   for (const s of [-1, 1]) { inlay(B, D.gold, [[s * 3, -18.4], [s * 3, -22], [s * 12.6, -28], [s * 12.6, -39.4]]); inlay(B, D.cyan, [[s * 3.3, -18.4], [s * 3.3, -21.8], [s * 12.9, -27.8], [s * 12.9, -39.4]], 0.025); }
-  const cr = B.at(T.x, 9.5, T.z);
+  const cr = B.at(M.x, 9.5, M.z);
   cr.add(D.gun, armour([[4.1, 0.5], [4.6, 0.36], [4.75, 0], [4.45, -0.5], [4.2, -0.1]], 16, { gap: 0.05, taper: (k) => 0.35 + 0.65 * k }));
   cr.add(D.gold, hoop(4.62, 0.05, 96), 0, 0.3, 0).add(D.amber, hoop(4.2, 0.04, 96), 0, 0.1, 0).add(D.cyan, hoop(4.0, 0.025, 96), 0, 0.28, 0);
   for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + (i * Math.PI) / 2; cr.add(D.gun, line([new THREE.Vector3(Math.cos(a) * 4.4, 0.3, Math.sin(a) * 4.4), new THREE.Vector3(Math.cos(a) * 6.4, 1.1, Math.sin(a) * 6.4), new THREE.Vector3(Math.cos(a) * 9.4, 1.5, Math.sin(a) * 7.6)], 0.09, false, 8)); }
-  A.round(T.x, 0, T.z, 3.55, 1.05);
+  A.round(T.x, 0, T.z, 3.55 * NS, 1.05 * NS);
   const galaxy = new NavMap(2.9, { small: lean() });
-  galaxy.group.position.set(T.x, 2.3, T.z);
+  galaxy.group.position.set(T.x, 2.0, T.z); galaxy.group.scale.setScalar(NS);
   S.add(galaxy.group);
   // light from the table up the hologram
-  S.add(at(glowSprite(0x58e4ff, 6, 0.1), T.x, 1.3, T.z));
-  for (const [x, z, txt] of [[0, -27.0, 'Navigation table · choose a destination'], [-4.4, -31, 'Navigation table · destinations'], [4.4, -31, 'Navigation table · destinations'], [0, -35.2, 'Navigation table · destinations']]) {
+  S.add(at(glowSprite(0x58e4ff, 4.6, 0.1), T.x, 1.1, T.z));
+  for (const [x, z, txt] of [[T.x - 3.3, T.z, 'Navigation table · choose a destination'], [T.x, T.z - 3.3, 'Navigation table · destinations'], [T.x + 3.3, T.z, 'Navigation table · destinations']]) {
     A.interact.push({ pos: new THREE.Vector3(x, 0, z), r: 1.7, text: txt, act: 'nav' });
   }
-  const nl = label('NAVIGATION', 'walk up to the table · E', '#7fe6ff'); nl.position.set(0, 7.3, -31); nl.scale.set(3.6, 0.9, 1); S.add(nl); ctx.ticks.push(() => { nl.visible = !view.navOpen; });
+  const nl = label('NAVIGATION', 'walk up to the table · E', '#7fe6ff'); nl.position.set(T.x, 5.6, T.z); nl.scale.set(3.2, 0.8, 1); S.add(nl); ctx.ticks.push(() => { nl.visible = !view.navOpen; });
 
   // ---- the helm at the front window: a shell of a seat, controls at both hands, a wide desk
   const W = { body: D.gun, top: D.dark, trim: D.gold, glow: D.cyan }, helm = B.at(0, 0.55, -41.5);
@@ -94,7 +99,7 @@ export function buildBridge(A, view, ctx) {
   // ---- crew stations in two arcs either side of the table, their backs to it, eyes on the glass
   let n = 0;
   for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
-    const a = s * (0.78 + i * 0.36), rad = 8.4, x = T.x + Math.sin(a) * rad, z = T.z - Math.cos(a) * rad * 0.82;
+    const a = s * (0.78 + i * 0.36), rad = 8.4, x = M.x + Math.sin(a) * rad, z = M.z - Math.cos(a) * rad * 0.82;
     workstation(B.at(x, 0, z, -a), views[(n++ % 3) + 1], { ...W, glow: i % 2 ? D.amber : D.cyan });
     const dx = x + Math.sin(a) * 0.25, dz = z - Math.cos(a) * 0.25;
     A.collider(dx - 0.65, 0, dz - 0.65, 1.3, 0.95, 1.3);
@@ -110,14 +115,12 @@ export function buildBridge(A, view, ctx) {
   A.interact.push({ pos: new THREE.Vector3(-9.8, 0, -21.5), r: 1.8, text: () => `Game modes · now: ${MODE[eden.s.mode].name}`, act: 'modes' });
   const ml = label('GAME MODES', '', '#c9a8ff'); ml.position.set(-11, 2.6, -22.5); ml.scale.set(2.4, 0.6, 1); S.add(ml);
 
-  buildMissionTable(A, ctx, 7.6, -22.6); // (extraction missions)
-
   // Eden's live state on the east wall, the expedition log on the west, each in a plated frame
   const status = liveScreen(1024, 512, (g, w, h) => drawStatus(g, w, h, view)), logS = liveScreen(1024, 512, (g, w, h) => drawLog(g, w, h));
   for (const [s, scr] of [['e', status], ['w', logS]]) {
     const f = onWall(B, r, s, -24.35, 4.4, 0.06), fr = roundRectShape(-3.45, -1.85, 3.45, 1.85, 0.5); fr.holes.push(roundRectShape(-3.06, -1.53, 3.06, 1.53, 0.12, true));
     f.add(D.dark, extrude(shieldShape(7.4, 6.6), 0.1, 0.04), 0, 0, 0.02).add(D.gun, extrude(fr, 0.3, 0.06), 0, 0, 0.16).add(D.gold, line(fr.getSpacedPoints(64).slice(0, -1).map((p) => new THREE.Vector3(p.x, p.y, 0.32)), 0.022, true));
-    const m = put(S, new THREE.PlaneGeometry(6.12, 3.06), K.screen(scr.tex), s === 'e' ? r.x1 - 0.2 : r.x0 + 0.2, 4.4, -24.35, { ry: s === 'e' ? -Math.PI / 2 : Math.PI / 2, shadow: false }); m.receiveShadow = false;
+    const m = put(S, new THREE.PlaneGeometry(6.12, 3.06), K.screen(scr.tex), s === 'e' ? r.x1 - 0.2 : r.x0 + 0.2, 4.4, -24.35, { ry: s === 'e' ? -Math.PI / 2 : Math.PI / 2, shadow: false }); m.receiveShadow = false; if (s === 'e') ctx.ticks.push(() => { m.visible = !view.navOpen; }); // (right behind the map when that is open)
   }
   A.interact.push({ pos: new THREE.Vector3(13.5, 0, -24.3), r: 2.2, text: 'Ship status · Eden overview', act: 'status' });
   A.interact.push({ pos: new THREE.Vector3(-13.5, 0, -26), r: 2.2, text: 'Expedition log', act: 'log' });
@@ -128,6 +131,8 @@ export function buildBridge(A, view, ctx) {
   let acc = 9;
   ctx.ticks.push((dt) => {
     galaxy.update(dt, view.navOpen, view.camera);
+    // (at rest it is the size of its table; whoever opens it gets all of it. In the Garden the observatory sees to that)
+    if (view.navTable === T) { const g = galaxy.group; g.scale.setScalar(g.scale.x + ((view.navOpen ? 1 : NS) - g.scale.x) * Math.min(1, dt * 3)); }
     acc += dt;
     if (acc > 2) { acc = 0; if (view.ctrl && view.ctrl.pos.z < -12) { status.redraw(); logS.redraw(); } } // (nobody is there to read them otherwise)
   });

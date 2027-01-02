@@ -1046,7 +1046,7 @@ export class ShipView {
     this.navT = (this.navT || 0) + dt;
     // a phone held upright: a wider lens so the whole hologram fits the gap between the list and the card
     // (the observatory's table from over its own rail, close and wide: past that are treetops)
-    const portrait = innerWidth < innerHeight, G = ROOM.garden.round, inG = Math.hypot(T.x - G.x, T.z - G.z) < G.r, a = Math.sin(this.navT * 0.12) * 0.05 + (inG ? Math.atan2(G.x - T.x, G.z - T.z) : 0), M = this.galaxy.view, base = this.galaxy.group.position.y + (portrait && this.galaxy.level === 'sol' ? 1.05 : 0), full = M.rad * (portrait ? 1.12 : 1), rad = inG ? Math.min(6, full) : full;
+    const portrait = innerWidth < innerHeight, G = ROOM.garden.round, inG = Math.hypot(T.x - G.x, T.z - G.z) < G.r, a = Math.sin(this.navT * 0.12) * 0.05 + (inG ? Math.atan2(G.x - T.x, G.z - T.z) : T.from || 0), M = this.galaxy.view, base = this.galaxy.group.position.y + (portrait && this.galaxy.level === 'sol' ? 1.05 : 0), full = M.rad * (portrait ? 1.12 : 1), rad = inG ? Math.min(6, full) : full;
     // (as near as the map asks for: what it cannot step back it takes with a wider lens)
     const baseFov = 2 * Math.atan(Math.tan((portrait ? 78 : 56) * Math.PI / 360) * full / rad) * 180 / Math.PI;
     const want = _v.set(T.x + Math.sin(a) * rad, base + M.look + (M.y - M.look) * rad / full, T.z + Math.cos(a) * rad);

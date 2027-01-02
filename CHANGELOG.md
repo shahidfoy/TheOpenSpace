@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.92.0] - 2027-01-02
+
+### Changed
+
+- The Extraction missions table is now the centrepiece of Eden's command bridge, with new models: Earth over an open tear, inside the broken ring of the stopped clock, with crystals growing through its armoured cradle and rubble hanging in the air.
+- The navigation table has moved to the right of the bridge's door, where the mission table was.
+
+### Fixed
+
+- Running to Eden's hangar for the first time no longer stops the game for seconds, once the start menu has had a moment to get it ready (START pressed at once can still cost a few, the first time only). The suit and your vehicles are made ready behind the start menu, the suit no longer adds a lamp to the room (every shader aboard had to be made again), and shaders are now tried out on the very picture the scene is drawn into, which also serves the cities' loading screens.
+- The Deck Map and Friends buttons no longer cover the Base, Tech, Fleet and Market panels when those are opened from the map aboard Eden.
+
 ## [0.91.1] - 2027-01-02
 
 ### Added
@@ -2360,7 +2372,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.1...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.92.0...HEAD
+[0.92.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.1...v0.92.0
 [0.91.1]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.91.0...v0.91.1
 [0.91.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.90.0...v0.91.0
 [0.90.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.1...v0.90.0

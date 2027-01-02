@@ -14,8 +14,9 @@ import { Batch, armour, decorMats, extrude, inlay, line, shieldShape, turned } f
 import { glowSprite } from './kit.js';
 
 // THE GARAGE: every vehicle you own, in the hangar, painted as you painted it, each in a bay of its own round the ship's
-// pad, and the flight suit in its cradle. Loaded as you come near, one at a time. Walk up to one to look it over: its
-// paint, its glow, its wrap, whether you take it down with you; and get on, to see yourself on it.
+// pad, and the flight suit in its cradle. Loaded one at a time while you are elsewhere aboard (on a phone, as you come near),
+// and each shown only once the graphics chip has its shaders: made as you ran in at the door, they
+// stopped the game for seconds. Walk up to one to look it over: its paint, its glow, its wrap, whether you take it down with you; and get on, to see yourself on it.
 
 // where the bays are: [x, z, which way the nose points, for what]
 const BAYS = [
@@ -61,15 +62,31 @@ export function buildGarage(A, view, ctx) {
   const sl = label('FLIGHT SUIT', '', '#ffc46a'); sl.position.set(SUIT[0], 3.35, SUIT[1]); sl.scale.set(2.2, 0.55, 1); S.add(sl);
   const gl = label('GARAGE', 'everything you own', '#ffc46a'); gl.position.set(-7.8, 3.0, 21.6); gl.scale.set(2.6, 0.65, 1); S.add(gl);
   B.flush(S);
-  let suit = null, asked = false, busy = false;
+  let suit = null, asked = false, busy = false, again = false, aboard = 0;
+  const here = () => view.app.mode === 'ship' && view.area === A, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  // everything this is made of got ready before it is seen (patient.js). Left for later while you are away: a city needs the chip for itself
+  const prepare = async (root) => {
+    const app = view.app, P = app.shaders; if (!P?.on) return;
+    for (;;) { while (!here()) await wait(500); if (await P.ready(root, view.camera, app.post?.target || null, 20000, { few: 1, rest: true, scene: S, until: () => !here() }) || here()) return; }
+  };
+  const dress = async () => {
+    const s = makeFrame(); s.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    // (without the glow its thrusters throw: one lamp more in the room, and every shader aboard had to be made again)
+    const L = []; s.traverse((o) => { if (o.isLight) L.push(o); }); for (const o of L) o.removeFromParent();
+    s.rotation.y = s.userData.parts ? 0 : Math.PI; s.position.set(SUIT[0], 0.22 + (s.userData.size || 1.05), SUIT[1]); paintSuit(s);
+    await prepare(s); S.add(s); suit = s; paintSuit(s); view.suitShown = s;
+  };
   const garage = (view.garage = {
-    bays, get types() { return bays.map((b) => b.type); },
+    bays, get asked() { return asked; }, get things() { return suit ? [G, suit] : [G]; },
+    // (begun: behind the start menu if it is up long enough, main.js)
+    warm() { if (!asked) { asked = true; garage.made = dress().catch((e) => console.warn('flight suit', e)).then(load); } return garage.made; },
+    get types() { return bays.map((b) => b.type); },
     // (again: something was bought, sold, painted or picked)
-    sync() { const now = park(E(view).cars, eden.s.ride, BAYS.map((b) => b[3])); bays.forEach((b, i) => { const t = now[i]; if (b.type !== t) { clear(b); b.type = t; } b.car?.applyCustom(locker.wrap(E(view).custom?.[t] || {})); }); if (lean()) { let n = 0; for (const b of bays) if (b.type && ++n > most) { clear(b); b.type = null; } } paintSuit(suit); },
+    sync() { const now = park(E(view).cars, eden.s.ride, BAYS.map((b) => b[3])); bays.forEach((b, i) => { const t = now[i]; if (b.type !== t) { clear(b); b.type = t; } b.car?.applyCustom(locker.wrap(E(view).custom?.[t] || {})); }); if (lean()) { let n = 0; for (const b of bays) if (b.type && ++n > most) { clear(b); b.type = null; } } if (suit) paintSuit(suit); },
     bayOf: (t) => bays.find((b) => b.type === t) || null,
     // someone on it: their pose and place are the street's own (earthDrive.js enter). Returns how to get off again
     mount(t, ch) {
-      const b = bays.find((q) => q.type === t), car = b?.car; if (!car?.loaded || !ch) return null;
+      const b = bays.find((q) => q.type === t), car = b?.car; if (!car?.loaded || !b.sign || !ch) return null; // (sign: it is on show)
       car.show = true; // (its pedals and wheels turn while you look at yourself on it)
       const get = seat(car, ch, S), off = () => { car.show = false; get(); }, on = car.spec.bike || car.spec.ride;
       return { at: new THREE.Vector3(b.x, 0, b.z), ry: b.ry, far: on ? 3.4 : 6.2, on, off };
@@ -78,14 +95,15 @@ export function buildGarage(A, view, ctx) {
   function clear(b) { if (b.car) { G.remove(b.car.group); b.car = null; } if (b.sign) { G.remove(b.sign); b.sign.material.map.dispose(); b.sign = null; } if (b.box) { const i = A.boxes.indexOf(b.box); if (i >= 0) A.boxes.splice(i, 1); b.box = null; } }
   function fill(b) {
     const t = b.type, spec = CARS[t]; if (!spec) { b.type = null; return Promise.resolve(); }
-    const car = (b.car = new Car(t, ownModel(t))); car.setDriver(null); car.group.rotation.set(0, b.ry + Math.PI, 0); car.group.position.set(b.x, 0.04, b.z); G.add(car.group); car.applyCustom(locker.wrap(E(view).custom?.[t] || {}));
-    return new Promise((done) => { let n = 0; const wait = setInterval(() => { if (!car.loaded && ++n < 200) return; clearInterval(wait); if (b.car !== car) return done();
+    const car = (b.car = new Car(t, ownModel(t))); car.setDriver(null); car.group.rotation.set(0, b.ry + Math.PI, 0); car.group.position.set(b.x, 0.04, b.z); car.applyCustom(locker.wrap(E(view).custom?.[t] || {}));
+    return new Promise((done) => { let n = 0; const look = setInterval(async () => { if (!car.loaded && ++n < 200) return; clearInterval(look); if (b.car !== car) return done();
+      await prepare(car.group); if (b.car !== car) return done(); G.add(car.group);
       const L = car.len || 4; if (L > b.d - 0.4) car.group.scale.setScalar((b.d - 0.4) / L); // (a lorry is shown a size down)
       car.group.traverse((o) => { if (o.isMesh) o.castShadow = !lean(); });
       b.sign = label((VEH_NAME[t] || t).toUpperCase(), eden.s.ride?.[kindOf(t)] === t ? 'goes down with you' : '', '#ffc46a'); b.sign.position.set(b.x, b.kind === 'bike' ? 2.15 : 2.6, b.z); b.sign.scale.set(2.2, 0.55, 1); G.add(b.sign);
       A.collider(b.x - b.hx, 0, b.z - b.hz, b.hx * 2, 1.3, b.hz * 2); b.box = A.boxes[A.boxes.length - 1]; done(); }, 60); });
   }
-  const load = async () => { if (busy) return; busy = true; garage.sync(); for (const b of bays) if (b.type && !b.car) await fill(b).catch((e) => console.warn('garage', b.type, e)); busy = false; if (bays.some((b) => b.type && !b.car)) load(); };
+  const load = async () => { if (busy) { again = true; return; } busy = true; again = false; garage.sync(); for (const b of bays) if (b.type && !b.car) await fill(b).catch((e) => console.warn('garage', b.type, e)); busy = false; if (again || bays.some((b) => b.type && !b.car)) load(); };
   garage.refresh = () => { if (!asked) return; for (const b of bays) if (b.sign) { const t = b.type; G.remove(b.sign); b.sign.material.map.dispose(); b.sign = label((VEH_NAME[t] || t).toUpperCase(), eden.s.ride?.[kindOf(t)] === t ? 'goes down with you' : '', '#ffc46a'); b.sign.position.set(b.x, b.kind === 'bike' ? 2.15 : 2.6, b.z); b.sign.scale.set(2.2, 0.55, 1); G.add(b.sign); } load(); };
   eden.on((w) => { if (w === 'garage') garage.refresh(); });
   let told = '', chk = 0;
@@ -93,7 +111,7 @@ export function buildGarage(A, view, ctx) {
     const p = view.ctrl?.pos;
     // (bought or painted down in a city: seen when you're next in here)
     if (asked && p && p.z > 14 && (chk -= dt) < 0) { chk = 1; const now = JSON.stringify([E(view).cars, E(view).custom]); if (told && told !== now) garage.refresh(); told = now; }
-    if (!asked && p && p.z > 9.5 && Math.abs(p.x) < 17) { asked = true; suit = makeFrame(); suit.traverse((o) => { if (o.isMesh) o.castShadow = true; }); suit.rotation.y = suit.userData.parts ? 0 : Math.PI; suit.position.set(SUIT[0], 0.22 + (suit.userData.size || 1.05), SUIT[1]); S.add(suit); paintSuit(suit); view.suitShown = suit; load(); }
+    if (!asked && p && here() && (aboard += dt, lean() ? p.z > 9.5 && Math.abs(p.x) < 17 : aboard > 4)) garage.warm();
     if (suit) suit.position.y = 0.3 + (suit.userData.size || 1.05) + Math.sin(t * 0.8) * 0.03;
   });
   S.add(Object.assign(glowSprite(0xffc070, 3.4, 0.12), {})).children.at(-1).position.set(SUIT[0], 1.2, SUIT[1]);

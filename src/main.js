@@ -172,7 +172,7 @@ async function boot() {
   }
 
   // the post passes, for dev tools and the QA harness (read-only use: main sets their uniforms every frame)
-  app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; }, get target() { return app.set.post ? composer.readBuffer : null; } }; // (target: what a shader is made ready for, null for the screen itself)
+  app.post = { get composer() { return composer; }, get ink() { return ink; }, get grade() { return grade; }, get bloom() { return bloom; }, get target() { return app.set.post ? renderPass.rt : null; } }; // (target: what a shader is made ready for, null for the screen itself. It has to be the very picture the scene is drawn into: first used on a plain buffer, a shader was finished all over again by the driver for the multisampled one)
 
   // Adaptive resolution: hold ~55+ fps by trading pixel density, where that helps (pixelBudget.js)
   const budget = new PixelBudget(), ease = new Ease();
@@ -473,7 +473,15 @@ async function boot() {
     // city instead (all eighty asked for at once, the city's own stood in line behind a room you were not going to)
     ready: () => {
       const v = app.mode === 'ship' ? app.shipView : app.mode === 'surface' ? app.surfaceView : app.localView;
-      return app.shaders.ready(v.scene, v.camera, app.post.target || null, 15000, { few: 6, until: () => dropLoader.active, scene: v.scene });
+      return app.shaders.ready(v.scene, v.camera, app.post.target || null, 15000, { few: 6, until: () => dropLoader.active, scene: v.scene })
+        // then what stands in the hangar (eden/garage.js), and all of it drawn once behind the still: the driver puts the last
+        // hand to a shader only when it is first drawn with, and that was nine seconds' standstill as you pressed START
+        .then(async () => {
+          if (app.mode !== 'ship' || phone) return;
+          const till = performance.now() + 25000, on = () => title.active && !dropLoader.active && performance.now() < till, rest = (ms) => new Promise((k) => setTimeout(k, ms));
+          let made = false; if (on()) Promise.resolve(v.garage?.warm()).finally(() => { made = true; });
+          for (let calm = 0; on() && calm < 8; await rest(100)) calm = made && !app.shaders.unused ? calm + 1 : 0;
+        });
     },
   });
   if (navigator.userActivation?.hasBeenActive) audio.start(); // (a key or a tap while this was still loading counts)
@@ -600,7 +608,7 @@ async function boot() {
       renderer.render(drawn, view.camera);
     }
     if (!unseen) app.shaders.ahead(view.camera, app.post.target || null);
-    if (dropLoader.active) app.shaders.firstUse(view.camera, app.post.target || null);
+    if (dropLoader.active || (title.active && title.hold && app.mode === 'ship')) app.shaders.firstUse(view.camera, app.post.target || null, !dropLoader.active);
     photo.capture(renderer.domElement);
     if (shotPr) { pr = shotPr; applySize(); }
     if (app.mode === 'map') labels.render(view.scene, view.camera);
