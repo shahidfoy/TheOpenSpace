@@ -26,6 +26,9 @@ export const REGION_WALLS = {
   // Tokyo mid-rises: cream and beige render, peach and salmon paint, terracotta and brown tile, the odd sage
   asia: [[0.95, 0.89, 0.77], [0.9, 0.8, 0.66], [0.95, 0.76, 0.62], [0.8, 0.5, 0.38], [0.93, 0.72, 0.68], [0.92, 0.8, 0.56],
     [0.8, 0.85, 0.74], [0.84, 0.8, 0.74], [0.66, 0.47, 0.37], [0.96, 0.93, 0.86], [0.88, 0.62, 0.46], [0.9, 0.84, 0.7]],
+  // Singapore: white render above all, and the shophouses' painted plaster: mint, powder blue, butter, rose, apricot
+  sg: [[0.96, 0.96, 0.93], [0.94, 0.93, 0.88], [0.9, 0.93, 0.94], [0.74, 0.88, 0.8], [0.72, 0.83, 0.92], [0.96, 0.88, 0.66],
+    [0.94, 0.78, 0.76], [0.96, 0.82, 0.66], [0.97, 0.95, 0.9], [0.85, 0.88, 0.86]],
 };
 export const lin = (c) => c.map((v) => Math.pow(v, 2.2));
 for (const p of WALLS) for (let i = 0; i < p.length; i++) p[i] = lin(p[i].map((v) => v * 0.82));

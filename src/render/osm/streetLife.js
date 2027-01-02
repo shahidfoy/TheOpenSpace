@@ -679,7 +679,7 @@ export class StreetLife {
     // reuse a parked body if there is one, else make one
     // (a body from another part of the world, a New York cab parked in the pool after you fly to Tokyo, is
     // dropped instead: the local fleet replaces it)
-    const rk = `${this.asia}${this.lht}${this.americas}`;
+    const rk = `${this.asia}${this.sg}${this.lht}${this.americas}`;
     for (let i = this.cars.length - 1; i >= 0; i--) { const q = this.cars[i]; q.rk ??= rk; if (!q.live && q.rk !== rk) { this.group.remove(q.group); this.cars.splice(i, 1); } }
     let c = this.cars.find((q) => !q.live);
     if (!c) {
@@ -701,7 +701,8 @@ export class StreetLife {
     let type = r < (busy ? 0.32 : 0.1) ? 'taxi' : r < 0.42 ? 'sedan' : r < 0.5 ? 'sports' : r < 0.62 ? 'van' : r < 0.68 ? 'bus' : r < 0.73 ? 'truck' : r < 0.76 ? 'police' : r < 0.775 ? 'ambulance' : r < 0.783 ? 'firetruck' : 'sedan';
     // the local fleet: Tokyo's indigo cabs and kei boxes, London's black cabs, American muscle; a rare supercar
     const r2 = Math.random();
-    if (type === 'taxi') type = this.asia ? 'tokyotaxi' : this.lht ? 'londoncab' : 'taxi';
+    if (type === 'taxi') type = this.asia || this.sg ? 'tokyotaxi' : // (Singapore's were Toyota Crowns too: blue ones and yellow ones)
+       this.lht ? 'londoncab' : 'taxi';
     else if (type === 'ambulance' && this.asia) type = 'jpambulance'; // (Japan's high-roof ambulance van)
     else if (type === 'sedan' && this.asia && r2 < 0.45) type = r2 < 0.12 ? 'minivan' : 'kei'; // (Tokyo's Vellfires and Alphards)
     else if (type === 'sedan' && r2 > (this.americas ? 0.45 : 0.7)) type = this.americas && r2 > 0.8 ? 'pickup' : 'suv'; // (SUVs everywhere, more of them and pickups in the Americas)
@@ -715,6 +716,7 @@ export class StreetLife {
         // the Blender-kit cars: paint per car (taxis in the local livery), their own lamps, rolling wheels
         if ((type === 'sedan' || type === 'suv' || type === 'pickup') && rig.paint) rig.paint.color.set(pick(PAINT));
         if (type === 'londoncab' && rig.paint && Math.random() < 0.25) rig.paint.color.set(pick([0x2c5a3e, 0x6b1420, 0x1e2f5c])); // a few liveried cabs
+        if (type === 'tokyotaxi' && this.sg && rig.paint) rig.paint.color.set(Math.random() < 0.65 ? 0x1f6fc4 : 0xf2c230);
         if (type === 'kei' && rig.paint) rig.paint.color.set(pick([0xf2e6d0, 0xf4f4f0, 0x9ec9d8, 0xe9b8c4, 0xb9c98a, 0x2a2c33]));
         c.rig = rig;
         group.add(m);
@@ -832,14 +834,15 @@ export class StreetLife {
     const fx = focus.x, fz = focus.z;
     // the region decides the side of the road, the people and the taxis
     this.lht = leftHandTraffic(lat, lon);
-    this.asia = lat > -11 && lat < 46 && lon > 95 && lon < 146;
+    this.sg = lat > 1.15 && lat < 1.48 && lon > 103.6 && lon < 104.1; // (its own fleet and its own crowd, not Tokyo's)
+    this.asia = !this.sg && lat > -11 && lat < 46 && lon > 95 && lon < 146;
     this.americas = lon < -30;
     // who's on the street: the city's wardrobe, wrapped up to the live temperature
     const near = (la, lo, r) => Math.hypot(lat - la, (lon - lo) * Math.cos(lat * Math.PI / 180)) < r;
     const city = this.asia ? 'tokyo' : this.americas ? 'nyc' : near(51.5, -0.12, 1.2) || (lat > 49.9 && lat < 59 && lon > -8 && lon < 2) ? 'london' : near(48.86, 2.35, 1.5) || (lat > 42 && lat < 51 && lon > -5 && lon < 8) ? 'paris' : 'other';
     const temp = this.view.info?.wx?.temp;
     if (!this.wardrobe || this.wardrobe.region !== city || (temp != null && Math.abs(temp - this.wardrobe.temp) > 2)) this.wardrobe = { region: city, temp: temp ?? 15 };
-    this.taxiCity = Math.hypot(lat - 40.75, lon + 73.98) < 0.3 || Math.hypot(lat - 35.68, lon - 139.75) < 0.5;
+    this.taxiCity = Math.hypot(lat - 40.75, lon + 73.98) < 0.3 || Math.hypot(lat - 35.68, lon - 139.75) < 0.5 || this.sg;
     // keep the index current: you moved, tiles came or went, or the origin shifted
     this.idxT -= dt;
     const I = this.idx;

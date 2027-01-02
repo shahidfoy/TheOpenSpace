@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { plateauAt } from '../../data/plateau.js';
 import { lean } from '../lean.js';
 import { loadKitFile } from './streetKit.js';
-import { glowMaterial, groundMarkMaterial, poolMaterial, roadMaterial, structMaterial, wireMaterial } from './osmShaders.js';
+import { glassMaterial, glowMaterial, groundMarkMaterial, poolMaterial, roadMaterial, structMaterial, wireMaterial } from './osmShaders.js';
 import { LANDMARKS } from '../../data/landmarks.js';
 import { gateTower } from './overRoad.js';
 import { ohashiJunction } from './ohashi.js';
 import { shinagawaStation } from './shinagawaStation.js';
+import { FlyerWheel } from './flyer.js';
 import { ShibuyaGreen } from './shibuyaGreen.js';
 import { vegKit, loadVeg } from './vegetation.js';
 
@@ -133,17 +134,18 @@ export class Landmarks {
     it.mat.emissive.set(it.L.flood ?? 0xffffff);
     it.mat.emissiveIntensity = 0;
     if (A.screen && !this.feed) this.feed = new ScreenFeed();
-    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['night', this.glow], ['road', A.road && (this.floor ||= roadMaterial(this.U, this.ramp, true))], ['mark', A.mark && (this.paint ||= groundMarkMaterial(this.U, this.ramp, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, emissive: 0xffe2bc, emissiveIntensity: 0 }, 'plt-mark'))], ['pool', this.pool ||= poolMaterial(this.U)], ['screen', this.feed?.mat]]) {
+    for (const [k, mat] of [['base', it.mat], ['tint', it.mat], ['glow', this.glow], ['night', this.glow], ['road', A.road && (this.floor ||= roadMaterial(this.U, this.ramp, true))], ['mark', A.mark && (this.paint ||= groundMarkMaterial(this.U, this.ramp, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, emissive: 0xffe2bc, emissiveIntensity: 0 }, 'plt-mark'))], ['pool', this.pool ||= poolMaterial(this.U)], ['screen', this.feed?.mat], ['glass', A.glass && (this.glass ||= glassMaterial(this.U, this.ramp))]]) {
       if (!A[k]) continue;
       const m = new THREE.Mesh(it.L.drape ? A[k].clone() : A[k], mat);
       m.castShadow = k === 'base' && !it.L.skin; // (a skin's building casts the shadow already)
-      m.receiveShadow = k !== 'pool';
+      m.receiveShadow = k !== 'pool' && k !== 'glass';
       m.frustumCulled = false; // (the shader bends it with the Earth's curve: its own bounds don't know that)
       g.add(m);
       if (k === 'night') it.night = m; // (light that is off by day: roadCut.js)
       if (k === 'road') { m.name = 'cut-floor'; m.renderOrder = 1; }
       if (k === 'mark') { m.name = 'cut-mark'; m.renderOrder = 2; }
       if (k === 'pool') { it.pool = m; m.renderOrder = 4; }
+      if (k === 'glass') m.renderOrder = 5;
     }
     for (const m of A.meshes || []) g.add(m); // (made with its own materials: shinagawaStation.js)
     // parts too fine to draw from afar (a suspension bridge's hangers break up into dots): <id>_near is drawn close
@@ -158,6 +160,7 @@ export class Landmarks {
       g.add(m);
       return m;
     });
+    if (it.L.wheel) g.add((it.wheel = this.wheel = new FlyerWheel(this, it, this.kits[it.L.kit])).group);
     if (A.plants) { it.green = new ShibuyaGreen({ prop: this.plain }, this.layer.props.foliage(), this.layer.view.app?.quality, A.plants); g.add(it.green.group); }
     g.rotation.y = -it.L.heading * D2R;
     this.layer.group.add(g);
@@ -274,7 +277,7 @@ export class Landmarks {
     for (const it of this.items) {
       const { L } = it;
       if (L.drawn || (L.kit || KIT) !== file || !(it.d > L.far + 50000) || !K[L.id]) continue;
-      if (it.g) { this.layer.group.remove(it.g); it.g.traverse((o) => o.geometry?.dispose()); it.mat.dispose(); it.wire?.dispose(); it.g = it.wire = it.night = it.pool = it.flat = it.cols = it.long = it.origin = it.sum = null; it.fine = []; }
+      if (it.g) { this.layer.group.remove(it.g); it.g.traverse((o) => o.geometry?.dispose()); it.mat.dispose(); it.wire?.dispose(); it.g = it.wheel = it.wire = it.night = it.pool = it.flat = it.cols = it.long = it.origin = it.sum = null; it.fine = []; }
       for (const k of ['', '_near', '_far']) delete K[L.id + k];
       ((this.short ||= {})[file] ||= new Set()).add(L.id);
     }
@@ -320,6 +323,7 @@ export class Landmarks {
         if (L.drape) this.drape(it);
       }
       it.built?.live.update(hour);
+      it.wheel?.update(dt, night, d);
       it.green?.update((lon - L.lon) * 111195 * cl, (L.lat - lat) * 111195);
       it.mat.emissiveIntensity = (L.lit ?? 1) * night;
       if (it.night) it.night.visible = night > 0.25;

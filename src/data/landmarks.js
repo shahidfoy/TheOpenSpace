@@ -1,5 +1,6 @@
 import { LANDMARKS_WEST } from './landmarksWest.js';
 import { LANDMARKS_EAST } from './landmarksEast.js';
+import { LANDMARKS_SINGAPORE } from './landmarksSingapore.js';
 
 // LANDMARKS: real structures the map's 3D buildings can't draw (they stack them as boxes), replaced by models
 // built in Blender (blender/build_landmarks.py → public/models/landmarks.glb) at their real coordinates.
@@ -35,9 +36,11 @@ import { LANDMARKS_EAST } from './landmarksEast.js';
 //            under(sub, layer): on a bridge of two decks, how far below its road the tracks (sub) and the lower road
 //            (by the map's layer) run; span: [from, to] along it, where the model carries the road and the map's own
 //            columns are left out (else half either way)
+//   blocks   a building's many small solid parts (each strip of its floor, each step): { ring [east, south, …], lo, h }
+//   wheel    its big wheel, which turns and can be ridden (render/osm/flyer.js)
 //   kit      the model file it is in (public/models), when not landmarks.glb: one per region, loaded on arrival
 export const LANDMARKS = [
-  ...LANDMARKS_WEST, ...LANDMARKS_EAST,
+  ...LANDMARKS_WEST, ...LANDMARKS_EAST, ...LANDMARKS_SINGAPORE,
   { id: 'eiffel', name: 'Eiffel Tower', lat: 48.85826, lon: 2.29451, clear: 20, heading: 44.2, far: 30000, flood: 0xfff2c8, lit: 1.5 },
   { id: 'tokyotower', name: 'Tokyo Tower', lat: 35.65858, lon: 139.74543, clear: 10, heading: 34.0, far: 30000, flood: 0xffe6c8, lit: 0.8 },
   // Shibuya, around the Scramble: the station tower, the glass corner block with the giant screen over the crossing,

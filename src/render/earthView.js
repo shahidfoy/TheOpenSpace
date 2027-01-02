@@ -34,6 +34,7 @@ import { WATER_U, WATER_LIT } from './water/waterShaders.js';
 import { EarthAir, AIRCRAFT } from './drive/earthAir.js';
 import { StreetLife } from './osm/streetLife.js';
 import { TrainRide } from './osm/trainRide.js';
+import { FlyerRide } from './osm/flyer.js';
 import { Police } from './drive/police.js';
 import { Gps } from './osm/gps.js';
 import { Career } from './drive/career.js';
@@ -763,7 +764,8 @@ export class EarthView {
     { const w = this.water.U; Object.assign(this.osm.U, { uQH: w.uSurfH, uQRef: w.uRef, uQA: w.uA, uQT: w.uT0, uQJi: w.uJi }); } // (the water's level, for the quay walls under the pavements)
     this.walk = new EarthWalk(this); // on foot
     this.drive = new EarthDrive(this); // cars and street races
-    this.ride = new TrainRide(this); // riding a train
+    this.trainRide = this.ride = new TrainRide(this); // riding a train, or (this.ride is the one you are on) the Singapore Flyer
+    this.flyerRide = new FlyerRide(this);
     this.near = (x, z, r) => this.osm.collidersNear(x, z, r); this.ground = (x, z) => this.groundAtXZ(x, z); // (for roomAt)
     this.arcade = new Arcade(this); // inside a game centre (its room is a scene of its own)
     this.air = new EarthAir(this); // light aircraft and hang gliders
@@ -1834,7 +1836,7 @@ export class EarthView {
     }
 
     const agl = this.pos.y - (gh || 0);
-    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, seated: this.walk.active && !!this.walk.sat, aboard: this.walk.active && this.walk.aboard ? { type: this.walk.aboard.car.type, slow: this.walk.aboard.slow } : null, nearRide: (() => { const r = this.app.together?.rideNear(); return r && { type: r.car.type, name: r.name }; })(), nearSeat: !!this.walk.seatNear, nearVend: this.walk.vendNear?.kind || null, nearTrain: this.walk.active && !this.walk.loading && !this.walk.held && !!this.ride.near(this.walk.pos), nearLift: (this.walk.active && !this.walk.loading && !this.walk.held && this.osm.rail?.liftNear(this.walk.pos)) || null, arcade: null, nearArcade: this.arcade.near(), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !this.walk.held && (this.drive.nearestParked(this.walk.pos)?.type || false), nearStreet: this.walk.active && !this.walk.held && !this.walk.loading && !this.mission && (this.drive.street.near(this.walk.pos)?.type || null), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.walk.held && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
+    Object.assign(this.info, { alt: this.pos.y, agl, speed: this.speed, mach: this.speed / 340, autopilot: this.autopilot, canOrbit: this.pos.y > 80000, salvage: this.debris.total(), salvageCap: this.debris.cap, onFoot: this.walk.active, driving: this.drive.active, ride: this.ride.active ? this.ride.info : null, seated: this.walk.active && !!this.walk.sat, aboard: this.walk.active && this.walk.aboard ? { type: this.walk.aboard.car.type, slow: this.walk.aboard.slow } : null, nearRide: (() => { const r = this.app.together?.rideNear(); return r && { type: r.car.type, name: r.name }; })(), nearSeat: !!this.walk.seatNear, nearVend: this.walk.vendNear?.kind || null, nearTrain: (!this.walk.held && this.rideNear()) || false, nearLift: (this.walk.active && !this.walk.loading && !this.walk.held && this.osm.rail?.liftNear(this.walk.pos)) || null, arcade: null, nearArcade: this.arcade.near(), air: this.air.active ? this.air.info : null, vehicle: this.drive.car?.type, carHealth: this.drive.car?.health ?? 1, repairCost: this.drive.active ? this.drive.repairCost() : 0, race: this.drive.raceInfo, nearCar: this.walk.active && !this.walk.held && (this.drive.nearestParked(this.walk.pos)?.type || false), nearStreet: this.walk.active && !this.walk.held && !this.walk.loading && !this.mission && (this.drive.street.near(this.walk.pos)?.type || null), nearBoat: this.walk.active && !!this.drive.nearestParked(this.walk.pos)?.spec.boat, boat: !!this.drive.car?.spec.boat, swimming: this.walk.active && this.walk.ctrl?.state === 'swim', nearTraffic: this.walk.active && !this.walk.held && !this.drive.nearestParked(this.walk.pos) && !!this.life.nearestTraffic(this.walk.pos.x, this.walk.pos.z, 4, this.walk.pos.y), wanted: this.police.info, fight: this.walk.active ? this.fight.info : null, job: this.career.info, board: this.career.boardInfo, atHome: this.career.atHome, canLand: !this.walk.active && !this.drive.active && !this.air.active && !this.ride.active && !this.dropCar && !this.dropAir && agl < 400 && !this.walk.loading });
     this.updateNav();
   }
 
@@ -2112,9 +2114,13 @@ export class EarthView {
   }
 
   // ---------------- trains: on at a platform beside one with its doors open, off at a station
+  // (and the big wheel, at its terminal: flyer.js)
+  rideNear() { const P = this.walk.active && !this.walk.loading && this.walk.pos; return !P ? null : this.trainRide.near(P) ? 'train' : this.flyerRide.near(P) ? 'wheel' : null; }
   boardTrain() {
-    const hit = this.walk.active && !this.walk.loading && this.ride.near(this.walk.pos);
-    if (!hit) return false;
+    const kind = this.rideNear();
+    if (!kind) return false;
+    this.ride = kind === 'wheel' ? this.flyerRide : this.trainRide;
+    const hit = this.ride.near(this.walk.pos);
     this.walk.stop();
     this.ride.board(hit);
     return true;

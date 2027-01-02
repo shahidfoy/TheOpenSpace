@@ -45,6 +45,8 @@ export const DESTINATIONS = [
     tags: ['Open World', 'Drive', 'Fly'], status: 'live', lat: 1.2868, lon: 103.8545, art: 'singapore',
     options: [
       act('sg-walk', ['open', 'story', 'creative'], 'On foot · Merlion Park'),
+      act('sg-flyer', ['open', 'creative'], 'Ride the Singapore Flyer'),
+      act('sg-gardens', ['open', 'creative'], 'On foot · Gardens by the Bay'),
       act('sg-drive', ['open', 'creative'], 'By car · Marina Bay'),
       place('singapore', ['open', 'creative'], 'Fly in over the city'),
       act('entry', ['open', 'creative'], 'Orbital entry from 100 km'),
@@ -56,7 +58,7 @@ export const DESTINATIONS = [
     desc: 'Every other Earth drop: walks through Paris and London, flights down the Alps and the Grand Canyon, a street race in Monaco, the Golden Gate by bike and a hang-glide off Rio.',
     tags: ['Open World', 'Fly', 'Drive'], status: 'live', lat: 20, lon: 10, art: 'earth', more: true,
     options: [
-      ...ACTIVITIES.filter((a) => activityReady(a) && !['tokyo-walk', 'tokyo-moto', 'nyc-walk', 'nyc-drive', 'nyc-fly', 'sg-walk', 'sg-drive', 'entry'].includes(a.id))
+      ...ACTIVITIES.filter((a) => activityReady(a) && !['tokyo-walk', 'tokyo-moto', 'nyc-walk', 'nyc-drive', 'nyc-fly', 'sg-walk', 'sg-flyer', 'sg-gardens', 'sg-drive', 'entry'].includes(a.id))
         .map((a) => act(a.id, a.mode === 'walk' ? ['open', 'story', 'creative'] : ['open', 'creative'])),
       ...PLACES.filter((p) => !['tokyo', 'singapore'].includes(p.id)).map((p) => place(p.id, ['open', 'creative'], `Fly in · ${p.name}`)),
     ],

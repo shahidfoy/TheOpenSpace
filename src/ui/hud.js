@@ -89,6 +89,7 @@ const CONTROLS = [
   ['DRIVING', 'car', [['W S · ↑ ↓', 'Drive, brake and reverse'], ['A D · ← →', 'Steer'], ['Space', 'Handbrake: drift'], ['Shift', 'Boost'], [', .', 'Radio station'], ['E', 'Leave the car (once you have slowed)']],
     [['Stick', 'Push it the way you want to go · back to brake'], ['BRAKE', 'Brake, then reverse'], ['DRIFT', 'Handbrake'], ['BOOST', 'Boost'], ['GET OUT', 'Leave the car (once you have slowed)']]],
   ['IN THE AIR', 'plane', [['A D', 'Bank'], ['W S', 'Glider: bar · plane: throttle'], ['R F', 'Plane: pitch']], [['Stick', 'Bank and pitch'], ['EJECT', 'Leave it in your suit']]],
+  ['ON THE FLYER', 'wheel', [['W A S D', 'Walk the capsule'], ['Space', 'Sit or stand'], ['Wheel', 'Look from outside'], ['E', 'Back to the ground']], [['Stick', 'Walk the capsule'], ['SIT · OUTSIDE', 'On the panel'], ['TO THE GROUND', 'At any height']]],
   ['ON A TRAIN', 'train', [['W A S D', 'Walk the car'], ['Space', 'Sit or stand'], ['Wheel', 'Look from outside'], ['E', 'Get off at a station']], [['Stick', 'Walk the car'], ['SIT · OUTSIDE', 'On the panel'], ['GET OFF', 'At a station, doors open']]],
 ];
 // the credits, one line each: the string is one run of "Label: who · who" (earthView.js)
@@ -929,6 +930,9 @@ export class Hud {
     } else if (info.air) {
       const A = info.air;
       html = `<span class="job-k">${icon(A.kind === 'glider' ? 'glider' : 'plane')}${A.kind === 'glider' ? 'GLIDER' : 'PLANE'}</span><b>${Math.round(A.speed * 3.6)} km/h</b><em>${A.vy >= 0 ? 'climbing' : 'sinking'} ${Math.abs(A.vy).toFixed(1)} m/s · ${m(Math.max(0, info.agl))} up</em><em>${A.throttle != null ? `throttle ${Math.round(A.throttle * 100)}%${touch ? '' : ' · W S throttle · R F pitch · A D bank'}` : `lift ${A.lift.toFixed(1)} m/s${touch ? '' : ' · A D bank · W S bar'} · find ridges and thermals`}</em>`;
+    } else if (RD?.wheel) {
+      html = `<span class="job-k">${icon('wheel')}${esc(RD.line)}</span><b>${Math.round(RD.up)} m up</b><em>${RD.doors ? 'at the platform' : `${time(RD.left)} to the platform`}</em><i class="ring-k"><i style="width:${Math.round((RD.up / RD.top) * 100)}%"></i></i>`;
+      btns = `<button class="btn sm" data-act="rideSit">${icon(RD.seated ? 'stand' : 'seat')}${RD.seated ? 'STAND' : 'SIT'}</button><button class="btn sm" data-act="rideView">${icon(RD.outside ? 'wheel' : 'eye')}${RD.outside ? 'BACK IN' : 'OUTSIDE'}</button>${RD.doors ? '' : `<button class="btn sm ghost" data-act="alight">${touch ? '' : '<kbd>E</kbd> '}TO THE GROUND</button>`}`;
     } else if (RD) {
       html = `<span class="job-k">${icon('train')}${esc(RD.line)}</span><b>${RD.at ? `${esc(RD.at)} · doors ${RD.doors ? 'open' : 'closed'}` : RD.next ? `Next · ${esc(RD.next)}` : 'Running'}</b><em>${Math.round(RD.speed * 3.6)} km/h${!RD.at && RD.togo != null && RD.togo < 20000 ? ` · ${m(RD.togo)}` : ''}</em>`;
       btns = `<button class="btn sm" data-act="rideSit">${icon(RD.seated ? 'stand' : 'seat')}${RD.seated ? 'STAND' : 'SIT'}</button><button class="btn sm" data-act="rideView">${icon(RD.outside ? 'train' : 'eye')}${RD.outside ? 'BACK IN' : 'OUTSIDE'}</button>`;
@@ -959,7 +963,7 @@ export class Hud {
           : info.aboard ? (info.aboard.slow ? ['rideOff', 'exit', RIDDEN.has(info.aboard.type) || info.aboard.type === 'jetski' ? 'GET OFF' : 'GET OUT', 'E'] : null)
           : info.seated ? ['standUp', 'seat', 'STAND UP', 'E'] : info.nearArcade ? ['arcadeIn', 'pad', `ENTER ${esc(info.nearArcade.name.toUpperCase())}`, 'E']
           : info.nearVend ? ['vend', VEND_ICON[info.nearVend], KINDS[info.nearVend].act, 'E']
-          : info.nearTrain ? ['board', 'train', 'BOARD', 'E']
+          : info.nearTrain ? ['board', info.nearTrain, info.nearTrain === 'wheel' ? 'RIDE THE FLYER' : 'BOARD', 'E']
           : info.nearLift ? ['lift', 'exit', info.nearLift.to ? 'LIFT' : 'LIFT TO THE STREET', 'E']
             : info.nearRide ? ['rideWith', vehicleIcon(info.nearRide.type), `RIDE WITH ${esc(info.nearRide.name.toUpperCase())}`, 'E']
             : info.nearCar ? ['enterCar', vehicleIcon(info.nearCar), info.nearBoat ? 'BOARD' : RIDDEN.has(info.nearCar) ? 'RIDE' : 'DRIVE', 'E']

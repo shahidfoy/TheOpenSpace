@@ -417,7 +417,9 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
       // (small, tall enough to reach up there, and mostly highway: a toll gate, on the deck and not on the ground: overRoad.js)
       if (onDeck && minH === 0 && h > 11 && h < 45 && area > 40 && area < 800 && onDeck(outer) > 0.55) { gates.push(outer.slice(0, -1).flatMap((v) => [v.x * k, v.y * k])); continue; }
       if (inLanes && minH === 0 && h < 13 && area < 150 && !rests.bears.has(outer) && inLanes(outer) > 0.4) continue; // (roads first)
-      if (h <= 5.01 && minH === 0) h = area < 260 ? 6 + R() * 2.5 : area < 1500 ? 9 + Math.floor(R() * 4) * 3 : 8 + R() * 5;
+      // (in Singapore the low ones are mapped as low: pavilions, covered ways and, under a metre or two, lawns on a mound)
+      if (region.sg && minH === 0 && h < 1.6 && p.render_height != null) continue;
+      if (h <= 5.01 && minH === 0 && !(region.sg && (h < 4.9 || quiet.some((q) => (cx * k - q[0]) ** 2 + (cy * k - q[1]) ** 2 < q[2] * q[2])))) h = area < 260 ? 6 + R() * 2.5 : area < 1500 ? 9 + Math.floor(R() * 4) * 3 : 8 + R() * 5;
       // a church, a mosque or an old European tower: stone, whatever its height says (findChurches)
       const px = cx * k, pz = cy * k;
       const ch = churches.get(outer), church = ch ? ch.kind : 0; // 1: tiled roof and spire, 2: flat roof
@@ -440,7 +442,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
       else if (h >= 20) style = r1 < 0.15 ? 0 : r1 < 0.4 ? 1 : r1 < 0.75 || asia ? 2 : 6;
       else style = r1 < 0.5 ? 3 : r1 < 0.8 && !asia ? 6 : 2;
       const pal = (style === 6 && region.uk && REGION_WALLS.uk6) || (style === 6 && region.americas && REGION_WALLS.ny6)
-        || (asia && (style === 2 || style === 3 || (style === 1 && h < 45)) && REGION_WALLS.asia)
+        || (asia && (style === 2 || style === 3 || (style === 1 && h < 45)) && REGION_WALLS[region.sg ? 'sg' : 'asia'])
         || (style === 7 && !region.fr && (region.south ? REGION_WALLS.south7 : REGION_WALLS.north7)) || WALLS[style];
       let c = hexRGB(ch ? ch.colour : p.colour);
       if (c && style === 6 && c[2] > c[0] * 1.08) c = null; // (brick is never blue: that was the colour of its glass, or of nothing)
@@ -661,7 +663,7 @@ function buildings(layer, S, region, pois, skip, streets, worship, quiet = [], o
       // which shop is where along each shop wall, for the rooms behind the glass and the names over them (rooms.js
       // shopUnit): packed over the wall's flags its bays, the mapped shop's kind and the street's language, over its
       // seed a bit for every unit a real sign hangs on
-      const script = !asia ? (region.fr ? 2 : 3) : filler === FILLER ? 0 : 1;
+      const script = !asia || region.sg ? (region.fr ? 2 : 3) : filler === FILLER ? 0 : 1;
       for (let wi = 0; wi < shopWalls.length; wi++) {
         const q = shopWalls[wi];
         const [v0, fw, ax, az, bx, bz, n] = q, L = Math.hypot(bx - ax, bz - az) || 1, nu = unitsOf(n, BAY[style]);
@@ -979,8 +981,14 @@ const FILLER_KO = [['치킨', 'restaurant'], ['노래방', 'karaoke'], ['약국'
 const FILLER_EN = [['CAFE', 'cafe'], ['HOTEL', 'hotel'], ['PHARMACY', 'pharmacy'], ['TAILOR', 'clothing_store'], ['BAKERY', 'bakery'], ['SWEETS', 'gift'],
   ['MOBILE', 'music'], ['BOOKS', 'books'], ['SALON', 'hairdresser'], ['DENTAL', 'pharmacy'], ['GENERAL STORE', 'grocery'], ['TRAVEL', 'bank'],
   ['JEWELLERS', 'gift'], ['RESTAURANT', 'restaurant'], ['FLORIST', 'florist'], ['JUICE', 'cafe']];
+// Singapore: signs in English, and the food in whatever it is called
+const FILLER_SG = [['KOPITIAM', 'cafe'], ['CHICKEN RICE', 'restaurant'], ['LAKSA', 'restaurant'], ['ROTI PRATA', 'restaurant'], ['NASI LEMAK', 'restaurant'],
+  ['SATAY', 'restaurant'], ['CHILLI CRAB', 'restaurant'], ['KAYA TOAST', 'bakery'], ['BUBBLE TEA', 'cafe'], ['BAK KUT TEH', 'restaurant'], ['DIM SUM', 'restaurant'],
+  ['MINIMART', 'convenience'], ['CLINIC', 'pharmacy'], ['DENTAL', 'pharmacy'], ['HAIR SALON', 'hairdresser'], ['TAILOR', 'clothing_store'], ['BATIK', 'clothing_store'],
+  ['GOLDSMITH', 'gift'], ['BOOKS', 'books'], ['HOTEL', 'hotel'], ['KARAOKE', 'karaoke'], ['ICE KACHANG', 'cafe'], ['MONEY CHANGER', 'bank'], ['ORCHIDS', 'florist']];
 // (in the country's own writing: Japanese in Japan, not in Hong Kong or Mumbai; Latin where neither is read)
-function fillerAsia({ lat, lon }) {
+function fillerAsia({ lat, lon, sg }) {
+  if (sg) return FILLER_SG;
   if (lat > 24 && lat < 46 && lon > 122.8 && (lon > 129.6 || lat < 32.5)) return FILLER;
   if (lat > 33 && lat < 38.7 && lon > 125.8) return FILLER_KO;
   if ((lat > 21.4 && lat < 53 && lon > 105 && lon < 135) || (lat > 27.5 && lat < 45 && lon > 88)) return FILLER_ZH;
@@ -3171,14 +3179,14 @@ function roads(layer, S, region, dense, bgrid, outlines, water, hung = [], squar
       // street props along the line: lamps (or utility poles carrying wires, in Asia and the Americas), trees
       if (kd !== 0 || cls > 6 || bridge) continue;
       // a road climbing onto a bridge: no street furniture along the climb (it would stand in the embankment)
-      if (up > 0.15 && (region.asia || (region.americas && !region.nyc)) && cls >= 4 && cls <= 6) continue; // (pole wires)
+      if (up > 0.15 && region.wired && cls >= 4 && cls <= 6) continue; // (pole wires)
       const i0 = items.length;
       // nothing stands in another road where it crosses or joins this one (a side street's mouth)
       const blocked = (x, z) => inside(x, z) || (C && onRoad(x, z, C)) || onTrack(x, z);
       // (a tree wants room round its trunk: against a wall it grew through the corner of the house)
       const noTree = (x, z) => { if (blocked(x, z)) return true; for (let q = 0; q < 8; q++) if (inside(x + Math.cos(q * 0.785) * 1.3, z + Math.sin(q * 0.785) * 1.3)) return true; return false; };
       const endJ = (e) => jx.find((J) => J.s === (e ? total : 0));
-      const polesHere = (region.asia || (region.americas && !region.nyc)) && cls >= 4 && cls <= 6; // Manhattan's power runs underground
+      const polesHere = region.wired && cls >= 4 && cls <= 6;
       const lampHere = (dense && cls <= 5) || cls <= 2;
       const off = hw + (city ? 0.55 : 1.2);
       const at = (d, side) => {
@@ -3508,7 +3516,7 @@ function exitSigns(HW, layer, k, S, region, hwLine, lines) {
   if (layer) for (let i = 0; i < layer.length; i++) {
     const f = layer.feature(i), p = f.properties;
     if (f.type !== 2 || /path|track|rail|transit|ferry/.test(p.class)) continue;
-    const name = String((region.asia ? p.name || p['name:latin'] : p['name:latin'] || p.name) || '').replace(/ \(.*\)$/, ''), ref = String(p.ref || '').split(';')[0], t = [ref, name].filter(Boolean);
+    const name = String((region.asia && !region.sg ? p.name || p['name:latin'] : p['name:latin'] || p.name) || '').replace(/ \(.*\)$/, ''), ref = String(p.ref || '').split(';')[0], t = [ref, name].filter(Boolean);
     if (t.length && !t.some((q) => /Hist\b/.test(q))) N.push([t, /motorway|trunk/.test(p.class), f.loadGeometry()]);
   }
   const named = (x, z, not, max) => {
@@ -3519,7 +3527,7 @@ function exitSigns(HW, layer, k, S, region, hwLine, lines) {
     }
     return best;
   };
-  const EXIT = region.asia ? '出口' : region.uk || region.americas ? 'EXIT' : 'Exit';
+  const EXIT = region.asia && !region.sg ? '出口' : region.uk || region.americas ? 'EXIT' : 'Exit';
   for (const [q0, dq, side, o] of ex) {
     let q = q0, d = dq - 130; // (back along the pieces of the road before it)
     for (let g = 0; g < 8 && d < 0; g++) { const n = [...(q.next || [])].find((r) => !r.link && !r.st && r.one > 0 && Math.hypot(r.x[r.n - 1] - q.x[0], r.z[r.n - 1] - q.z[0]) < 1); if (!n) break; q = n; d += n.total; }
@@ -4129,7 +4137,9 @@ self.onmessage = async (e) => {
     region.fr = region.eu && !region.uk && lon > -5 && lon < 8.3 && lat > 42.3 && lat < 51.1;
     region.south = region.eu && lat < 44.5;
     region.nyc = lon > -80 && lon < -70 && lat > 38 && lat < 43;
-    region.lht = region.uk || (lon > 128 && lon < 146 && lat > 30 && lat < 46); // drive on the left: Britain, Japan
+    region.sg = lat > 1.15 && lat < 1.48 && lon > 103.6 && lon < 104.1;
+    region.lht = region.uk || region.sg || (lon > 128 && lon < 146 && lat > 30 && lat < 46); // drive on the left: Britain, Singapore, Japan
+    region.wired = (region.asia && !region.sg) || (region.americas && !region.nyc); // power on poles along the street (Manhattan's and Singapore's runs underground)
     // shops and the like, with their real names (ground floor only)
     const pois = [], worship = [];
     const P = vt.layers.poi, k = S / EXT;
@@ -4143,7 +4153,7 @@ self.onmessage = async (e) => {
       }
       if (!SHOPS.has(p.class) && !SHOPS.has(p.subclass)) continue;
       if (p.level && +p.level !== 0) continue;
-      const name = p['name:latin'] && !region.asia ? p['name:latin'] : p.name;
+      const name = p['name:latin'] && (!region.asia || region.sg) ? p['name:latin'] : p.name;
       if (!name || f.type !== 1) continue;
       const g = f.loadGeometry()[0][0];
       pois.push({ x: g.x * k, z: g.y * k, name: String(name).slice(0, 28), cls: SHOPS.has(p.subclass) ? p.subclass : p.class });
@@ -4205,7 +4215,7 @@ self.onmessage = async (e) => {
       [vt.layers.landuse, (p) => (p.class === 'cemetery' ? 120 : 0)],
     ], S, region, B?.grid || new Grid(48), B?.outlines || [], rd.items, lat, water, rd.lines, gone.concat(open, squares));
     if (rd && b) shopfronts(b.signs, region, B.grid, B.outlines, rd.items, S, rd.lines, B.doorsAt);
-    if (rd && b && region.asia && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
+    if (rd && b && region.asia && region.wired && rd.spans) streetCables(b.fwall, B.grid, B.outlines, rd.spans, S);
     if (rd) offRoads(rd.items, [...rd.lines, ...(rd.tunnels?.ways || []).flatMap((w) => [0, 1].flatMap((e) => { // (nor in a tunnel's open cut)
       const R = w.ends[e].R; if (!R) return [];
       const P = []; for (let i = 0; i < w.run.length; i++) if ((e ? w.total - w.run[i] : w.run[i]) < R + 5) P.push(w.pts[i * 2], w.pts[i * 2 + 1]);
