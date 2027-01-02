@@ -1038,7 +1038,7 @@ export class Hud {
 
   // THE PHONE: contacts with jobs and the city's story, the GPS, your garage, safehouses and the camera
   // a vending machine's front (vendUi.js)
-  pVend(kind) { return vendPanel(this.app.state, kind, this.app.earthView.boosts, this.bought, this.boughtN); }
+  pVend(kind) { return vendPanel(this.app.state, kind, this.app.earthView.boosts, this.bought, this.boughtN, this.app.mode === 'ship'); }
   // your Mythics cards: the three that work, and all you have found
   pCards() { return { title: 'Mythics', kicker: 'Cards', html: inventory(this.app.state) }; }
   pPhone(tab = 'jobs', sub) {
