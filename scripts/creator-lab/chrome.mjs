@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 export async function chrome({ port = 9333 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-')), exe = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-  const p = spawn(exe, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--no-first-run', '--mute-audio', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'], { stdio: 'ignore' });
+  const p = spawn(exe, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--no-first-run', '--mute-audio', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', ...(process.env.CHROME_ARGS || '').split(' ').filter(Boolean), 'about:blank'], { stdio: 'ignore' });
   const at = `http://127.0.0.1:${port}`; for (let i = 0; i < 60; i++) { try { await (await fetch(at + '/json/version')).json(); break; } catch { await new Promise((k) => setTimeout(k, 250)); } }
   const page = async (url, { w = 1080, h = 1350, dpr = 1, mobile = false, before = '' } = {}) => {
     const t = await (await fetch(`${at}/json/new?about:blank`, { method: 'PUT' })).json(), ws = new WebSocket(t.webSocketDebuggerUrl), wait = new Map(); let n = 0; const log = []; await new Promise((k) => { ws.onopen = k; });

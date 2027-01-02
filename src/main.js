@@ -38,6 +38,7 @@ import { arcadePlay } from './ui/arcadePlay.js';
 import { creator } from './ui/creator/open.js';
 import { asked, followed } from './creator/link.js';
 import { Hud, fmtDur } from './ui/hud.js';
+import * as cardWallet from './ui/cardWallet.js';
 import { dropLoader } from './ui/dropLoader.js';
 import { eden } from './sim/eden.js';
 import { paintShip } from './render/eden/livery.js';
@@ -420,6 +421,7 @@ async function boot() {
   makeComposer();
   startWeather(); // real clouds download in the background
   app.hud = new Hud(app);
+  cardWallet.start(app); // (the cards in your wallet, if you have any there)
   app.missions = new Missions(app);
   app.together = new Together(app);
   app.setMode('local');

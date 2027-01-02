@@ -7,7 +7,7 @@ import { signalServer } from './scripts/signal-server.mjs';
 
 // Dev only: serve the DigitalOcean Functions locally at the same paths they have in production.
 // Optional keys (ABUSECH_KEY, OTX_KEY, ...) can go in an untracked .env.local; .env.example lists them.
-const FEED_KEYS = ['ABUSECH_KEY', 'OTX_KEY', 'CLOUDFLARE_RADAR_TOKEN', 'ABUSEIPDB_KEY', 'NVD_API_KEY', 'GITHUB_ISSUES_TOKEN'];
+const FEED_KEYS = ['ABUSECH_KEY', 'OTX_KEY', 'CLOUDFLARE_RADAR_TOKEN', 'ABUSEIPDB_KEY', 'NVD_API_KEY', 'GITHUB_ISSUES_TOKEN', 'TAMAMO_SECRET_KEY', 'TAMAMO_PUBLISHABLE_KEY', 'TAMAMO_URL', 'TAMAMO_GAME'];
 function functionsDev() {
   return {
     name: 'do-functions-dev',
@@ -17,7 +17,7 @@ function functionsDev() {
       process.env.ARCADE_DRY ??= '1'; // (nothing played here is counted on Tamamo)
       process.env.REPORT_DRY ??= e.REPORT_DRY ?? '1'; // (no report made here is filed on GitHub, unless .env.local says REPORT_DRY= )
       const require = createRequire(import.meta.url);
-      for (const fnPath of ['threats/feed', 'weather/storms', 'arcade/play', 'reports/send']) {
+      for (const fnPath of ['threats/feed', 'weather/storms', 'arcade/play', 'reports/send', 'cards/mint']) {
         server.middlewares.use(`/api/${fnPath}`, async (req, res) => {
           try {
             const path = require.resolve(`./functions/packages/${fnPath}/index.js`);

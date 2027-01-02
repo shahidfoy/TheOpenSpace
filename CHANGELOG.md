@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.90.0] - 2027-01-02
+
+### Added
+
+- Mythics cards can be NFTs. Look at a card large and mint it: one copy, plain or holographic, moves from your save into your TON wallet. The NFT has the card's own rarity and design, and moves as the card does, on Tamamogram and in wallets.
+- Connect that wallet on any computer and the cards in it are in your deck there. Each still counts as a star.
+- Sell a card you minted on Tamamogram. Its star leaves your deck when it is up for sale, and the buyer has it in theirs.
+
 ## [0.89.0] - 2027-01-02
 
 ### Added
@@ -2316,7 +2324,8 @@ First public version: real-time solar system, salvage and mining economy, piloti
 14 worlds, Earth descent with live weather, the mothership interior and training sim, and the Singapore
 Marina Bay area.
 
-[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.0...HEAD
+[Unreleased]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.90.0...HEAD
+[0.90.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.89.0...v0.90.0
 [0.89.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.88.0...v0.89.0
 [0.88.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/shahidfoy/TheOpenSpace/compare/v0.86.0...v0.87.0

@@ -214,7 +214,7 @@ export class Hud {
     this.keyboard = matchMedia('(hover: hover) and (pointer: fine)').matches;
     this.pause = new PauseMenu(this, { names: VEH_NAME, esc, fmt });
     this.cityMap = new CityMap(this, { esc });
-    cardHost({ state: () => this.app.state, busy: () => (this.app.earthView.info?.fight?.fighting ? 'Not in the middle of a fight.' : ''), changed: (on) => { audio.play(on ? 'perfect' : 'kerb', { vol: 0.5 }); haptic('light'); S.emit('changed'); this.renderSheet(); } });
+    cardHost({ fresh: () => { S.emit('changed'); this.renderSheet(); }, state: () => this.app.state, busy: () => (this.app.earthView.info?.fight?.fighting ? 'Not in the middle of a fight.' : ''), changed: (on) => { audio.play(on ? 'perfect' : 'kerb', { vol: 0.5 }); haptic('light'); S.emit('changed'); this.renderSheet(); } });
 
     root.addEventListener('click', (e) => {
       const t = e.target.closest('[data-open],[data-mode],[data-close],[data-act],[data-mate],[data-cls]');
