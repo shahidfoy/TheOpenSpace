@@ -51,6 +51,13 @@ let host = null; export const cardHost = (h) => { host = h; };
 // is on it, and is not loaded before that. The large one, and the one just out of the machine, play of themselves. One in a row at a time
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!navigator.connection?.saveData; // (nor for who asks to save data)
 const loop = (c, small) => (calm() ? '' : `<video src="${ART}${c.id}${small ? '-s' : ''}.mp4" muted autoplay loop playsinline disablepictureinpicture tabindex="-1" aria-hidden="true"></video>`);
+// The foil keeps off the figure by a mask, and the figure moves: so while a holographic card's loop plays, so does its mask, forty of
+// them on one sheet (<id>-hs.webp), eight in a row, each where the loop is just then. (One still mask left the shape of a tail behind)
+async function follow(q) {
+  const b = q.closest('.mc.holo'), f = b?.querySelector('.mc-holo'); if (!f || q.sheet) return; q.sheet = true; const at = new URL(`${ART}${b.dataset.card}-hs.webp`, location.href).href, i = new Image(); i.src = at; try { await i.decode(); } catch { return; }
+  const was = f.getAttribute('style'); let k = -1;
+  const go = () => { if (!q.isConnected || !q.classList.contains('on')) return f.setAttribute('style', was); const n = Math.floor((q.currentTime / (q.duration || 4)) * 40) % 40; if (n !== k) { k = n; f.style.setProperty('--m', `url('${at}')`); f.style.maskSize = f.style.webkitMaskSize = '800% 500%'; f.style.maskPosition = f.style.webkitMaskPosition = `${((n % 8) / 7) * 100}% ${(Math.floor(n / 8) / 4) * 100}%`; } requestAnimationFrame(go); }; go();
+}
 let live = null;
 function move(b) { // b: the small card to play, or null
   if (b === live && (!b || b.querySelector('video'))) return; const v = live?.querySelector('video'); live = b; if (v) { v.classList.remove('on'); setTimeout(() => { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); }, 260); }
@@ -95,7 +102,7 @@ function look(c, n, holo) {
 export function cardPad({ a, back: b, turn, go }) { if (!view) return false; if (go) view.step(go[0] + go[1] > 0 ? 1 : -1); else if (a) view.press(); else if (turn) view.turn(); else if (b) view.shut(); return true; }
 const small = (e) => e.target.closest?.('button.mc[data-card]:not(.big)') || null;
 if (typeof document !== 'undefined') {
-  document.addEventListener('playing', (e) => { if (e.target.matches?.('.mc-art video')) e.target.classList.add('on'); }, true);
+  document.addEventListener('playing', (e) => { if (e.target.matches?.('.mc-art video')) { e.target.classList.add('on'); follow(e.target); } }, true);
   document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') { const b = small(e); if (b) move(b); else if (live && !live.matches(':focus-visible')) move(small({ target: document.activeElement || document.body })); } });
   document.addEventListener('focusin', (e) => { if (e.target.matches?.(':focus-visible')) move(small(e)); }); // (not for a finger: what it touches opens large, with the large loop)
   document.addEventListener('focusout', (e) => { if (live === e.target && !live.matches(':hover')) move(null); });

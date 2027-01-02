@@ -14,6 +14,10 @@ All notable changes to this project are documented here. The format follows
 - Connect that wallet on any computer and the cards in it are in your deck there. Each still counts as a star.
 - Sell a card you minted on Tamamogram. Its star leaves your deck when it is up for sale, and the buyer has it in theirs.
 
+### Fixed
+
+- The foil of a holographic card keeps off its figure while the card moves. Ember's tails left dark shapes behind them.
+
 ## [0.89.0] - 2027-01-02
 
 ### Added

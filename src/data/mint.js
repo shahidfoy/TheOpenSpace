@@ -14,8 +14,8 @@ export const PRICES = [1, 2, 5, 12], SHINY = 2, ROYALTY = 5;
 // one of them, as Tamamo is told of it
 export function nft(k) {
   const { id, holo } = ofSku(k), i = CARDS.findIndex((c) => c.id === id), c = CARDS[i], rare = RARITY[c.tier].name, school = SCHOOLS[STATS.find((q) => c[q])][0];
-  return { externalProductId: k, name: `${c.name}${holo ? ' (Holographic)' : ''}`, priceGram: String(PRICES[c.tier] * (holo ? SHINY : 1)),
-    description: `${c.say} ${c.name}, ${c.who}: a${/^[AEIOU]/.test(rare) ? 'n' : ''} ${rare} Mythics card from The Open Space${holo ? `, holographic and ${HOLO * 100}% stronger` : ''}. Connect the wallet that holds it in the game, and it is in your deck: ${cardText(c, 1, holo)}.`,
+  return { externalProductId: k, name: `${holo ? 'Holo ' : ''}${c.name.replace(holo ? /^The / : /^$/, '')}`, priceGram: String(PRICES[c.tier] * (holo ? SHINY : 1)),
+    description: `${c.say} ${c.name}, ${c.who}: a Mythics card of ${rare} rarity from The Open Space${holo ? `, holographic and ${HOLO * 100}% stronger` : ''}. Connect the wallet that holds it in the game, and it is in your deck: ${cardText(c, 1, holo)}.`,
     metadata: { nftAttributes: { Rarity: rare, Card: c.name, School: school, Finish: holo ? 'Holographic' : 'First edition', Number: `${i + 1} / ${CARDS.length}` } },
     files: { image: `nft/mythics/${id}${holo ? '_holo' : ''}.jpg`, animation: `nft/mythics/${id}${holo ? '_holo' : ''}.mp4` } };
 }

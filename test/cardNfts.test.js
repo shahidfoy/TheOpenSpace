@@ -15,7 +15,7 @@ test('every card has its two NFTs, each with its own rarity, price, picture and 
     const k = sku(c.id, holo), n = nft(k), T = n.metadata.nftAttributes; assert.deepEqual(ofSku(k), { id: c.id, holo }); names.add(n.name);
     assert.equal(T.Rarity, RARITY[c.tier].name); assert.equal(T.Card, c.name); assert.equal(T.Finish, holo ? 'Holographic' : 'First edition'); assert.equal(+n.priceGram, PRICES[c.tier] * (holo ? 2 : 1));
     assert.ok(Object.values(T).every((v) => v.length <= 64)); assert.ok(n.description.length <= 500, k); assert.ok(n.files.image.endsWith(`/${c.id}${holo ? '_holo' : ''}.jpg`));
-    const v = fs.readFileSync(n.files.animation); assert.equal(v.toString('latin1', 4, 8), 'ftyp'); assert.ok(v.includes('avc1')); assert.ok(v.length < 5 * 1024 * 1024); assert.ok(fs.statSync(n.files.image).size > 10000);
+    const v = fs.readFileSync(n.files.animation); assert.equal(v.toString('latin1', 4, 8), 'ftyp'); assert.ok(v.includes('avc1')); assert.ok(v.length < 5 * 1024 * 1024); assert.ok(fs.statSync(n.files.image).size > 10000); assert.ok(fs.statSync(`public/cards/mythics/${c.id}-hs.webp`).size < 250e3);
   }
   assert.equal(names.size, 24); assert.equal(ofSku('mythic_nobody'), null); assert.equal(ofSku('constructor'), null);
 });
