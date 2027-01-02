@@ -66,13 +66,26 @@ Full design, moves and build plan: `CHARACTER_BLUEPRINTS.md`.
 
 ## What is in the game now
 
-Two classes, in `src/render/chars/classes.js`: the **Duelist** (sword and pistol, the plan's Cutter) and the **Sniper** (scythe
-and rifle, the plan's Spotter). Any character can be either; Sena starts as a Sniper. The class is picked in three places and
+Three classes, in `src/render/chars/classes.js`: the **Duelist** (sword and pistol, the plan's Cutter), the **Sniper** (scythe
+and rifle, the plan's Spotter) and the **Medium** (a fan whose leaves are blades and paper charms, new: the one that heals). Any character can be either; Sena starts as a Sniper. The class is picked in three places and
 nowhere else: the wardrobe on Eden and the street's menu.
+
+**The Duelist** fights with both hands at once (`gunblade.js`): the sword in the right, the pistol in the left, always. Every cut of
+the chain has a shot in it, and the fifth hit is a cut and a point-blank blast. Stop for a moment after the second or third hit and
+go on, and a second line follows, more like a dance. A cut at a run fires behind, the launcher shoots twice at what it threw up, and
+so does the chain in the air. To guard, the pistol goes back in its holster and both hands take the sword.
 
 Hold Breath and Clear The Line work as planned below (`src/render/chars/sniperArts.js`). Two things differ. The Sniper's close
 weapon is a **scythe** of its own, not a spear that folds out of the rifle. And its dash shot slows and wounds; the pin, and the
 way classes set each other up, are still to come.
+
+**The Medium** (`mediumKit.js` is what they hold, `mediumArts.js` what they do). The fan has no handle:
+it is held at its rivet, between the thumb and the fingers (`handIK.js` `pinch`), open before the chest at rest and to block. It is
+quick and wide, and a little lighter than the sword. The third cut mends, the last one of the chain throws the fan out flat and back,
+the last one in the air throws it upright, and the launcher sends a gust ahead that lifts whoever it meets. Charms go three at a time, find their own way and slow; six on one foe go off together. `Z` heals everyone within
+nine metres, `X` lays a seal that slows what stands on it, `V` leaves a paper double that foes go for until it goes off. The
+awakening makes every cut heal. The ultimate, Paper Shrine, is a ring of charms that heals your team and gets the fallen up. In
+a mission the host decides all of this (`src/sim/mission/sim.js`): who is healed, how much, and what is slowed.
 
 ## How a class is built
 
@@ -92,7 +105,8 @@ their layout, and learning a new class means learning new answers to the same qu
 
 ### The leave-behind makes a tank and a healer possible
 
-Only one squad member is on the street at a time. A tank who has left cannot draw attacks, and a healer who has left cannot
+In the city only one squad member is on the street at a time (on an extraction mission all of them are:
+[EXTRACTION_MISSIONS.md](EXTRACTION_MISSIONS.md#ai-teammates)). A tank who has left cannot draw attacks, and a healer who has left cannot
 heal. So **each class leaves something working when it swaps out.** Bulwark's door stays standing. Grafter's garden keeps
 healing. If co-op arrives, the same moves work with everyone on screen.
 

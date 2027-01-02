@@ -36,9 +36,9 @@ export class Friends extends Overlay {
   }
   pCrew(C) {
     const T = this.app.together, me = T.at;
-    const rows = C.roster.map((r) => { const mine = r.id === C.me, w = mine ? me : T.where(r.id); return `<li class="${mine ? 'me' : ''}"><b>${esc(r.name)}</b><small>${CLASSES.find((c) => c.id === r.cls)?.name}</small><em>${mine ? 'You' : w ? esc(w.n) : 'On their way'}</em>${mine ? '' : `<button data-x="goto" data-v="${esc(r.id)}" ${w && w.k !== 'off' ? '' : 'disabled'}>Go there</button>`}</li>`; }).join(''), free = C.roster.length < 4 ? '<li class="free"><b>Free place</b></li>' : '';
+    const rows = C.roster.map((r) => { const mine = r.id === C.me, w = mine ? me : T.where(r.id); return `<li class="${mine ? 'me' : ''}"><b>${esc(r.name)}</b><small>${CLASSES.find((c) => c.id === r.cls)?.name}</small><em>${r.bot ? 'AI, for missions' : mine ? 'You' : w ? esc(w.n) : 'On their way'}</em>${mine || r.bot ? '' : `<button data-x="goto" data-v="${esc(r.id)}" ${w && w.k !== 'off' ? '' : 'disabled'}>Go there</button>`}</li>`; }).join(''), free = C.roster.length < 4 ? '<li class="free"><b>Free place</b></li>' : '';
     return `<div class="xm-crew"><ul>${rows}${free}</ul>${nameBox()}${askHtml(this, C)}
-      <div class="xm-go">${C.roster.length > 1 ? '<button class="xm-big" data-x="call" data-first>Call everybody to you</button>' : ''}<button data-x="missions">Extraction missions</button><button data-x="leave">${C.host_ ? 'Stop, and say goodbye to all' : 'Leave them'}</button></div></div>`;
+      <div class="xm-go">${C.people > 1 ? '<button class="xm-big" data-x="call" data-first>Call everybody to you</button>' : ''}<button data-x="missions">Extraction missions</button><button data-x="leave">${C.host_ ? 'Stop, and say goodbye to all' : 'Leave them'}</button></div></div>`;
   }
   async act(x, v) {
     const A = this.app.missions; this.say(''); if (await crewAct(this, x, v)) return;

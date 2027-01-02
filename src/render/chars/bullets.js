@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { charmsOf } from './mediumKit.js';
 
 // Visible shots for the pulse scattergun: every pellet is a glowing bolt that flies from the muzzle to wherever its
 // line ends, far across the level, and marks what it strikes: a flash and sparks on arrival, and on walls and floors
@@ -56,7 +57,7 @@ export function worldOfHeight(height) {
 export class Bullets {
   // k: size of everything (1 for a person, the mech's scale for a mech)
   constructor(scene, fx, k = 1) {
-    this.fx = fx; this.k = k;
+    this.fx = fx; this.k = k; this.scene = scene;
     const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false };
     // bolts: a hot core in a coloured sheath, unit length along +Z
     const core = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, -0.5);
@@ -85,7 +86,9 @@ export class Bullets {
   }
 
   // one bolt from `from` to `to`. kind: 'world' (leaves a mark; n is the surface normal), 'target', or 'air'
-  fire(from, to, { kind = 'air', n = null, color = 0x39d8ff, speed = 240 } = {}) {
+  fire(from, to, { kind = 'air', n = null, color = 0x39d8ff, speed = 240, ...o } = {}) {
+    if (o.fan) return o.fan.spin(from, to, o.up); if (o.gust) return o.gust.blowGust(from, to.clone().sub(from).normalize()); // (the medium's fan thrown, and its gust: katana.js)
+    if (o.charm) return charmsOf(this.scene).fly(from, to, { color, ...o }); // (a paper charm: mediumKit.js)
     const b = this.bolts[this.bi]; this.bi = (this.bi + 1) % this.bolts.length;
     b.from.copy(from); b.dir.copy(to).sub(from);
     b.len = b.dir.length(); if (b.len < 1e-3) return;
@@ -112,7 +115,7 @@ export class Bullets {
   }
 
   update(dt) {
-    const k = this.k;
+    const k = this.k; charmsOf(this.scene, false)?.tick();
     for (const b of this.bolts) {
       if (!b.live) continue;
       b.s += b.speed * dt;

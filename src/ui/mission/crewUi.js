@@ -15,7 +15,7 @@ export function renamed(e, app) {
 export const askHtml = (B, C) => (!C.host_ ? '' : `${C.room ? `<div class="xm-code"><small>Room code</small><b>${esc(C.room.room)}</b><button data-x="copy" data-v="${esc(C.room.room)}">Copy</button><button data-x="copyRoom">Copy a link</button></div>` : ''}
       <details class="xm-inv" ${!C.room || B.inv ? 'open' : ''}><summary>${C.room ? 'Or invite somebody by hand' : 'Invite somebody'}</summary>
       <p class="xm-small">One invite for each friend. Send them the link. They get a reply to send back to you: paste it here.</p>
-      ${B.inv ? `<div class="xm-paste"><textarea readonly data-in="inv">${esc(linkOf(location.href, { invite: B.inv }))}</textarea><button data-x="copyInv">Copy link</button></div><div class="xm-paste" data-enter><textarea data-in="reply" placeholder="Paste their reply here"></textarea><button data-x="accept">Connect</button></div>` : `<button data-x="invite" ${C.roster.length >= 4 || B.busy ? 'disabled' : ''}>${B.busy ? 'Making it…' : 'Make an invite'}</button>`}</details>`);
+      ${B.inv ? `<div class="xm-paste"><textarea readonly data-in="inv">${esc(linkOf(location.href, { invite: B.inv }))}</textarea><button data-x="copyInv">Copy link</button></div><div class="xm-paste" data-enter><textarea data-in="reply" placeholder="Paste their reply here"></textarea><button data-x="accept">Connect</button></div>` : `<button data-x="invite" ${C.people >= 4 || B.busy ? 'disabled' : ''}>${B.busy ? 'Making it…' : 'Make an invite'}</button>`}</details>`);
 export function joinHtml(B) {
   const J = B.join;
   return `<div class="xm-crew"><h3>${J.title || 'Join a crew'}</h3>${nameBox()}

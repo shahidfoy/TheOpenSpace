@@ -81,7 +81,7 @@ export class FightHud {
     if (sim) { this.simFrame(sim); return; }
     if (this.wasSim) { this.wasSim = false; this.$('.fh-combo').style.display = 'none'; for (const n of this.nums.splice(0)) n.el.remove(); }
     const I = on ? F.info : null;
-    const sq = on && (!!I || (v.walk.swapCd || 0) > 0 || !!v.walk.squad?.some((m) => m.hp < 100));
+    const sq = on && (!!I || (v.walk.swapCd || 0) > 0 || !!v.walk.relay || !!v.walk.squad?.some((m) => m.hp < 100)); // (relay: a mission with a squad. They are out there, so how they are is always to be seen)
     if (v) this.squad(v, sq);
     this.$('.fh-assist').classList.toggle('on', !!I?.assist);
     this.$('.fh-me').style.display = I ? '' : 'none';

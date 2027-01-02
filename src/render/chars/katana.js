@@ -13,13 +13,18 @@ import { Bullets } from './bullets.js';
 import { CLASSES } from './classes.js';
 import { makeRifle, makeScythe, rail } from './sniperKit.js';
 import { SniperArts } from './sniperArts.js';
+import { charmsOf, flight, flyer, makeCharms, makeFan, makeGust } from './mediumKit.js';
+import { MediumArts } from './mediumArts.js';
 import { TemporalKit } from './temporal.js';
 import { burstWall } from './wallRun.js';
-import { locker } from '../../sim/locker.js';
+import { UNLOCK } from '../../data/loot.js';
+import { OffHand, bladeFps, gunblade } from './gunblade.js';
+import { armed, armsKey, makeClose, makeFar, wornBy } from './arsenal.js';
 
 // Sword and pistol combat for the VRM characters, on the anime katana pack (see katanaPack.js) and the Daywalker
 // kit (bladeKit.js: Blade's kit from Marvel Rivals).
-// What is in the hands, and its numbers, is the class's (classes.js): sword and pistol, or scythe and rifle (sniperKit.js).
+// What is in the hands, and its numbers, is the class's (classes.js): sword and pistol, scythe and rifle (sniperKit.js), or
+// fan and charms (mediumKit.js). The Duelist has both of theirs in hand at once, and its strikes shoot (gunblade.js).
 // Footwork: the strikes carry the pack's root motion, so the body travels with the steps and the feet stay planted;
 // toward a target the root motion is warped (stretched or shortened) so the cut lands at sword's reach. A foot pass
 // keeps the lowest foot on the ground. Moves:
@@ -231,15 +236,20 @@ const SHOT_DMG = 15, FAN_DMG = 6, FAN = { range: 14, spread: 0.2, pellets: 8 }; 
 // Rush clip phases (seconds): crouch, held iai stance, the dash, the finish
 const RUSH = { crouch: 0.6, holdA: 0.85, holdB: 2.2, dash0: 2.45, dash1: 4.15, end: 4.9 };
 const STEEL = 0x9fd8ff;
+const TOSS = 15, GUST = { t: 0.8, len: 7.5, dmg: 12 };  // what the thrown fan does, each way; the gust: how long, how far, what it does
+const CHARM = { dmg: 9, range: 46, n: 3, fan: 7, cone: 0.5, aimed: 0.2, most: 6, burst: 46 }; // what one does, how far; a throw of three, or the dash's seven; the cone they look for a foe in; so many on one foe go off together, and what that does
 const RIFLE = { reach: 130, near: 60, hip: 34, scoped: 48, steady: 36, head: 1.75, still: 0.7, back: 6.5 }; // metres; damage from the hip, through the scope, and what holding still adds; s to be still; the leap back
 
 export class HumanSword {
   // ch: VrmChar with ch.katana from retargetKatanaVrm; fx: SwordFx in the same scene
   // cls: the class (chars/classes.js)
-  constructor(ch, fx, scene, cls = CLASSES[0]) {
+  // wear: what they have from the locker (arsenal.js); your own, unless it is somebody else
+  constructor(ch, fx, scene, cls = CLASSES[0], wear = wornBy(cls.id)) {
+    this.key = armsKey(cls, wear); cls = armed(cls, wear);
     this.ch = ch; this.fx = fx; this.cls = cls;
     this.kit = new BladeKit(cls);
-    const B = cls.blade, sniper = cls.gun.scope;
+    const B = cls.blade, sniper = cls.gun.scope, fan = !!cls.fan, person = ch.baseHeight / 1.65; // (the sniper's two and the fan are as big as who holds them)
+    this.rage = cls.rage ?? RAGE_COLOR; this.charms = []; // (charms: thrown, and not there yet)
     const k = ch.katana, meta = k.meta, rm = k.rm;
     const last = (c) => meta.clips[c].swings.length - 1;
     this.moves = {
@@ -251,17 +261,25 @@ export class HumanSword {
       whirl: span(meta, rm, 'k_circle', 1, 1, { lead: 0.06, tail: 0.1, speed: 1.35 * B.speed, extra: { dmg: 11, cone: Math.PI, rangeM: 2.5, whirl: true, hitstop: 0.02 } }),
       plunge: span(meta, rm, 'k_combo_down', 1, 1, { lead: 0.3, tail: 0.35, speed: 1.15 * B.speed, extra: { dmg: 30, plunge: true, heavy: true, hitstop: 0.1 } }),
     };
+    if (cls.twin) { const G = gunblade(meta, rm, B, span, chainOf), M = this.moves; M.ground = G.ground; M.pause = G.pause; M.run.shots = G.run; M.launch.shots = G.launch; M.air.forEach((m, i) => { m.shots = G.air[Math.min(i, 2)]; }); M.whirl.shots = []; }
     // a longer weapon reaches further, and its arcs are as wide
     for (const mv of Object.values(this.moves).flat()) { mv.rangeM += B.reach; mv.dmg *= B.dmg; mv.arcs = mv.arcs.map((a) => ({ ...a, r: a.r + B.reach })); }
+    // the fan: the third cut mends, the last of the chain sends it out flat and back, the last one in the air upright, and what
+    // lifts you sends a gust ahead
+    if (fan) { const G = this.moves.ground, A = this.moves.air; if (G[2]) G[2].mend = true; G[G.length - 1].toss = 'flat'; A[A.length - 1].toss = 'up'; this.moves.launch.gust = true; }
+    this.fx0 = fx; this.cast = null; this.wind = null; this.toss = null; this.gust = null; this.poise = 0;
     this.act = null;                     // current action: { kind: 'move' | 'dash' | 'guard', ... }
     this.combo = 0; this.comboGap = 9; this.buf = null; this.bufT = 0;
     this.drawnT = 0; this.hitstop = 0; this.shake = 0; this.now = 0;
     this.airDashes = AIR_DASHES; this.zone = null;
-    this.pale = sniper ? 0xffc4e2 : 0xcfe9ff;
+    const rare = UNLOCK[wear[2]] ? makeClose(wear[2], sniper || fan ? person : k.grip.length * 0.95) : null, rareGun = UNLOCK[wear[3]] ? makeFar(wear[3], sniper ? person : PISTOL_LEN * Math.max(0.9, ch.hands?.right?.size || 1)) : null;
+    this.glow = rareGun?.userData.glow ?? cls.glow; // (what comes out of the gun)
+    this.edgeCol = rare?.userData.glow ?? null;
+    this.pale = rare ? new THREE.Color(rare.userData.glow).lerp(new THREE.Color(0xffffff), 0.55).getHex() : sniper ? 0xffc4e2 : fan ? 0xc8ffe6 : 0xcfe9ff;
     this.trail = fx.makeTrail(this.pale);
     this.hits = new Set();
-    const size = ch.baseHeight / 1.65;
-    this.katana = sniper ? makeScythe(size, cls.glow) : makeKatana(k.grip.length * 0.95);
+    const size = person;
+    this.katana = rare || (sniper ? makeScythe(size, cls.glow) : fan ? makeFan(size, cls.glow) : makeKatana(k.grip.length * 0.95));
     this.foldK = 1; this.katana.userData.fold?.(1);
     this.edgeOf = [this.katana.userData.edge.emissive.getHex(), this.katana.userData.edge.emissiveIntensity];
     this.edgeMat = this.katana.userData.edge;
@@ -270,15 +288,16 @@ export class HumanSword {
     this.mount = new THREE.Group();
     this.scab = new THREE.Group();
     this.mount.add(this.scab);
-    this.cord = sniper ? new THREE.Group() : makeCord();
-    if (!sniper) this.scab.add(makeScabbard(this.katana.userData.length)); // (the scythe hangs there folded, in nothing)
+    const inScabbard = !sniper && !fan && (!rare || rare.userData.scabbard); // (the rare ones hang there as they are, but for the long sword)
+    this.cord = inScabbard ? makeCord() : new THREE.Group();
+    if (inScabbard) this.scab.add(makeScabbard(this.katana.userData.length)); // (the scythe and the fan hang there folded, in nothing)
     this.mount.add(this.cord);
     this.swing = { was: null, at: new THREE.Vector3(), vel: new THREE.Vector3(), x: 0, z: 0, vx: 0, vz: 0 };
     const H = ch.vrm.humanoid;
     this.handNode = H.getNormalizedBoneNode('rightHand');
     this.hipNode = H.getNormalizedBoneNode('hips');
     this.feet = ['leftFoot', 'rightFoot', 'leftToes', 'rightToes'].map((b) => H.getNormalizedBoneNode(b)).filter(Boolean);
-    this.footRest = this.footHeight();
+    this.handL = H.getNormalizedBoneNode('leftHand'); this.footRest = this.footHeight();
     this.sheathPose();
     this.hipNode.add(this.mount);
     const nb = (b) => H.getNormalizedBoneNode(b);
@@ -288,22 +307,24 @@ export class HumanSword {
     this.armL = ['leftUpperArm', 'leftLowerArm', 'leftHand'].map(nb);
     this.armR = ['rightUpperArm', 'rightLowerArm', 'rightHand'].map(nb);
     this.twoK = 0;
+    this.off = cls.twin && this.hands?.left?.ok ? new OffHand(this) : null; // (the hand with the pistol)
     // the pistol: in the right hand when it is the weapon, holstered on the right thigh otherwise
     // (the rifle: slung across the back)
-    this.gun = sniper ? makeRifle(size, cls.glow) : makePistol(PISTOL_LEN * Math.max(0.9, this.hands?.right?.size || 1));
+    this.gun = rareGun || (sniper ? makeRifle(size, cls.glow) : fan ? makeCharms(Math.max(0.9, this.hands?.right?.size || 1), cls.glow) : makePistol(PISTOL_LEN * Math.max(0.9, this.hands?.right?.size || 1)));
     this.twist = 0;
     this.aimK = 0; this.recoil = 0; this.aimDir = new THREE.Vector3(0, 0, 1);
     this.bullets = new Bullets(scene, fx);
     this.world = null;                       // the level's ray (set by the view): bolts stop at walls and floors
     this.held = null;
-    this.beam = new Beam(scene, sniper ? cls.glow : 0xbfe6ff);
+    this.beam = new Beam(scene, sniper || fan ? cls.glow : 0xbfe6ff);
     this.beamT = 0;
     // the Thousand-Fold Slash's path on the floor
     this.lane = makeLane();
     scene.add(this.lane);
-    this.arts = cls.breath ? new SniperArts(this, scene) : null; // (the sniper's own awakening and ultimate)
+    this.arts = cls.breath ? new SniperArts(this, scene) : fan ? new MediumArts(this, scene) : null; // (the sniper's own awakening and ultimate; the medium's ultimate)
+    if (fan) { this.air = charmsOf(scene); this.air.users++; }
     this.temporal = new TemporalKit(this, scene);  // (three arts more, out of temporal energy: chars/temporal.js)
-    this.skin = locker.look('weapon');
+    this.skin = UNLOCK[wear[0]]?.look || null;
     this.hold('');
     this.stance = null;                      // how they stand while nothing happens (chars/stances.js), set by the street
     ch.onPose = (dt) => this.pose(dt);
@@ -366,23 +387,28 @@ export class HumanSword {
     if (this.held === what) return;
     this.held = what;
     const k = this.katana, gun = this.gun, g = this.ch.katana.grip, R = this.hands?.right;
-    this.drawn = what === 'sword';
-    if (what === 'sword' && R?.ok) {
+    const both = this.off && what !== ''; this.drawn = what === 'sword' || both;
+    if ((what === 'sword' || both) && R?.ok) {
       // in the fist: the handle through the finger loops, the tsuba just above the index finger
       this.handNode.add(k); k.quaternion.copy(R.q); k.scale.set(1, 1, 1);
-      k.position.copy(R.centre).addScaledVector(R.axis, R.width * 0.5 + 0.02 * R.size);
+      k.position.copy(R.centre).addScaledVector(R.axis, R.width * 0.5 + 0.026 * R.size);
+      // (a fan: its rivet under the thumb, the ribs out between it and the fingers)
+      if (this.cls.fan) k.position.copy(R.centre).addScaledVector(R.axis, R.width * 0.24).addScaledVector(R.dir, 0.004 * R.size).addScaledVector(R.palm, 0.006 * R.size);
     } else if (what === 'sword') { this.handNode.add(k); k.position.copy(g.p); k.quaternion.copy(g.q); k.scale.set(1, 1, 1).divide(g.handScale); }
-    else { this.scab.add(k); k.position.set(0, 0, 0); k.quaternion.identity(); k.scale.set(1, 1, 1); }
+    else { this.scab.add(k); k.position.set(0, this.cls.fan ? -0.12 : 0, 0); k.quaternion.identity(); k.scale.set(1, 1, 1); }
     // (on the street the stowed pistol is out of sight: it sat half inside the thigh, where a hand goes now)
     const slung = this.cls.gun.scope;
-    gun.visible = what.startsWith('gun') || slung || !this.stance;
+    gun.visible = what.startsWith('gun') || slung || (!this.stance && !this.cls.fan); // (charms not in the hand are up a sleeve)
     // (in the scabbard only its guard and grip show: the bare blade stuck out behind the legs)
     for (const m of k.userData.steel) m.visible = this.drawn;
-    if (what === 'gunfps') { /* on the camera: mounted each frame in update */ }
+    if (this.off) this.off.put = false;
+    if (this.off && what !== 'gunfps' && what !== '') { const L = this.hands.left; gun.visible = true; this.handL.add(gun); gun.quaternion.copy(L.q); gun.position.copy(L.centre); gun.scale.set(1, 1, 1); }
+    else if (what === 'gunfps') { /* on the camera: mounted each frame in update */ }
     else if (what === 'gun' && R?.ok) { this.handNode.add(gun); gun.quaternion.copy(R.q); gun.position.copy(R.centre); gun.scale.set(1, 1, 1); gun.rotation.order = 'XYZ'; }
     else if (slung) { this.sling.bone.add(gun); gun.position.copy(this.sling.p); gun.quaternion.copy(this.sling.q); gun.scale.set(1, 1, 1); }
-    else { this.hipNode.add(gun); gun.position.copy(this.holster.p); gun.quaternion.copy(this.holster.q); gun.scale.set(1, 1, 1); }
+    else this.holsterGun();
   }
+  holsterGun() { const gun = this.gun; this.hipNode.add(gun); gun.position.copy(this.holster.p); gun.quaternion.copy(this.holster.q); gun.scale.set(1, 1, 1); }
 
   // after the clip is applied, before the humanoid drives the mesh: the grip, the gun arm, the feet on the ground
   pose(dt = 0) {
@@ -396,8 +422,15 @@ export class HumanSword {
       _q.setFromAxisAngle(UP, -leg / this.spineNodes.length);
       for (const n of this.spineNodes) n.quaternion.premultiply(_q);
     }
-    if (this.held === 'sword') this.seatKatana();
-    else if (this.held === 'gun') { if (this.cls.gun.scope) this.holdRifle(); else this.aimGun(); }
+    if (this.cls.fan) {
+      const n = this.ch.currentName, block = n === 'k_block' || n === 'k_block_walk', on = this.held === 'sword' && !this.cast && (n === 'k_idle' || block); this.poise += ((on ? 1 : 0) - this.poise) * Math.min(1, dt * (on ? 9 : 22)); this.shield = (this.shield || 0) + ((block ? 1 : 0) - (this.shield || 0)) * Math.min(1, dt * 16);
+      // (a thing is left out of the picture until its shader is made, patient.js: so the gust is there from the start, too small to see)
+      if ((this.warm ??= 12) > 0) { this.warm -= dt; const g = (this.gust ||= makeGust()), on = this.fx0.scene || this.ch.root.parent; if (g.parent !== on) on?.add(g); if (!this.blow) { g.visible = this.warm > 0; g.position.copy(this.ch.root.position); g.scale.setScalar(0.001); } }
+      if (this.cast || this.blow) this.fanFx(dt);
+    }
+    if (this.off && this.held && this.held !== 'gunfps') { this.hands.right.curl(1); this.off.pose(dt); }
+    else if (this.held === 'sword') this.seatKatana();
+    else if (this.held === 'gun') { if (this.cls.gun.scope) this.holdRifle(); else if (this.cls.fan) this.holdCharms(); else this.aimGun(); }
     if (this.ground) {
       const y = this.footHeight();
       let off = this.footRest - y;
@@ -457,7 +490,7 @@ export class HumanSword {
   seatKatana() {
     const k = this.katana, R = this.hands?.right, L = this.hands?.left;
     if (!R?.ok) return;
-    R.curl(1);
+    if (this.cls.fan) R.pinch(); else R.curl(1);
     const a = this.ch.current, name = this.ch.currentName;
     const two = a && name.startsWith('k_') ? this.ch.katana.meta.clips[name]?.two : null;
     let tw = 0;
@@ -468,13 +501,105 @@ export class HumanSword {
     this.twoK += (tw - this.twoK) * 0.35;
     if (!L?.ok) return;
     L.curl(name.startsWith('k_') ? Math.max(0.25, this.twoK) : 0.25);
+    if (this.cls.fan) { this.showFan(this.poise); return this.sign(this.twoK * 0.85 * (1 - this.poise)); }
     if (this.twoK <= 0.02 || !this.armL[0]) return;
     const [up, lo, hd] = this.armL;
     hd.updateWorldMatrix(true, false); k.updateWorldMatrix(true, false);
     // the left fist's place on the handle, then the wrist that puts it there
-    _c.set(0, -(R.width * 0.5 + 0.02 * R.size) - (k.userData.gap || R.width * 0.5 + L.width * 0.5 + 0.012 * R.size), 0).applyMatrix4(k.matrixWorld);
+    _c.set(0, -(R.width * 0.5 + 0.026 * R.size) - (k.userData.gap || R.width * 0.5 + L.width * 0.5 + 0.012 * R.size), 0).applyMatrix4(k.matrixWorld);
     _b.copy(L.centre).applyMatrix4(hd.matrixWorld).sub(_p.setFromMatrixPosition(hd.matrixWorld));
     twoBoneIK(up, lo, hd, _c.sub(_b), this.twoK);
+  }
+
+  // At rest, and to block: the fan open before the chest, its rim up to the chin, its face to whoever is there; the other hand
+  // behind the back. The hand is thumb up, the palm to the body, as one holds a fan
+  showFan(w) {
+    const R = this.hands?.right, L = this.hands?.left; if (w < 0.01 || !R?.ok || !this.armR[0]) return;
+    const e = w * w * (3 - 2 * w), b = this.shield || 0, bone = this.sling.bone, u = this.ch.baseHeight / 1.65; bone.updateWorldMatrix(true, false); bone.matrixWorld.decompose(_p, _q2, _s);
+    const F = new THREE.Vector3().copy(this.sheath.fwd).applyQuaternion(_q2), S = new THREE.Vector3().copy(this.sheath.left).applyQuaternion(_q2); F.y = 0; F.normalize(); S.y = 0; S.addScaledVector(F, -S.dot(F)).normalize();
+    for (const q of [...this.armR, ...this.armL]) q?.updateWorldMatrix(true, false);
+    const X = new THREE.Vector3().copy(S).addScaledVector(F, 0.3).addScaledVector(UP, 0.05 + 0.1 * b).normalize(), Y = new THREE.Vector3().copy(UP).addScaledVector(S, -0.1).addScaledVector(F, 0.22); Y.addScaledVector(X, -Y.dot(X)).normalize();
+    _q.setFromRotationMatrix(_m.makeBasis(X, Y, _g4.crossVectors(X, Y))).multiply(_lq.copy(R.q).invert());
+    const at = new THREE.Vector3().copy(_p).addScaledVector(F, (0.27 + 0.1 * b) * u).addScaledVector(S, -(0.1 - 0.03 * b) * u).addScaledVector(UP, (-0.1 + 0.12 * b) * u).sub(_b.copy(R.centre).applyQuaternion(_q));
+    twoBoneIK(...this.armR, at, e, { handQ: _q, pole: _b.set(0, -1, 0).addScaledVector(S, -0.55) });
+    if (!L?.ok || !this.armL[0]) return;
+    // (the small of the back, the palm out)
+    const pl = _a.copy(L.palm).addScaledVector(L.dir, -L.palm.dot(L.dir)).normalize(); _lq.setFromRotationMatrix(_m.makeBasis(L.dir, pl, _g4.crossVectors(L.dir, pl))).invert();
+    const fing = new THREE.Vector3().copy(S).negate().addScaledVector(UP, 0.12).normalize(), out = new THREE.Vector3().copy(F).negate(); out.addScaledVector(fing, -out.dot(fing)).normalize();
+    _q.setFromRotationMatrix(_m.makeBasis(fing, out, _g4.crossVectors(fing, out))).multiply(_lq);
+    twoBoneIK(...this.armL, at.copy(_p).addScaledVector(F, -0.16 * u).addScaledVector(S, 0.1 * u).addScaledVector(UP, -0.24 * u), e, { handQ: _q, pole: new THREE.Vector3().copy(S).addScaledVector(F, -0.5).addScaledVector(UP, -0.3) }); L.curl(0.35);
+  }
+
+  // ---- the fan, let go of: out from one place to another, spinning, and back into the hand. What there is to see of it (a friend's
+  // too: bodyNet.js); what it hits is cutWith's business
+  spin(from, to, up = false) {
+    this.catchFan(); const g = (this.toss ||= flyer(this.katana)); (this.fx0.scene || this.ch.root.parent)?.add(g); if (!g.parent) return;
+    const d = new THREE.Vector3().subVectors(to, from), l = Math.max(0.5, d.length()); this.katana.userData.fold(0); this.foldK = 0; this.katana.visible = false; g.visible = true;
+    this.cast = { from: from.clone(), to: to.clone(), up, d: d.divideScalar(l), side: new THREE.Vector3().crossVectors(d, UP).normalize(), t: 0, out: 0.2 + l * 0.024, back: 0.24 + l * 0.02, at: from.clone(), cut: 0 };
+    audio.play('scythe', { vol: 0.55, rate: 1.5, gap: 0.05 });
+  }
+  catchFan() { if (!this.cast) return; this.cast = null; this.toss.visible = false; this.toss.removeFromParent(); this.katana.visible = true; }
+  blowGust(from, dir) { const g = (this.gust ||= makeGust()), on = this.fx0.scene || this.ch.root.parent; if (g.parent !== on) on?.add(g); this.blow = { at: from.clone(), d: dir.clone(), t: 0 }; audio.play('dash', { vol: 0.7, rate: 0.7, gap: 0.05 }); }
+  fanFx(dt) {
+    const C = this.cast, B = this.blow;
+    if (C) {
+      C.t += dt; const g = this.toss, k = C.t / C.out;
+      if (k < 1) C.at.lerpVectors(C.from, C.to, 1 - (1 - k) ** 2).addScaledVector(C.side, C.up ? 0 : Math.sin(k * Math.PI) * 0.7);
+      else { const q = Math.min(1, (C.t - C.out) / C.back), h = this.handNode.getWorldPosition(_g1), e = q * q; C.at.lerpVectors(C.to, h, e).addScaledVector(C.side, C.up ? 0 : -Math.sin(q * Math.PI) * 0.7); if (q >= 1) { this.catchFan(); audio.play('slash', { vol: 0.3, rate: 1.9, gap: 0.05 }); } }
+      if (this.cast) {
+        g.position.copy(C.at); g.scale.setScalar(1.6); _q.setFromAxisAngle(_g4.set(0, 0, 1), -C.t * 30);
+        // (flat: its face to the sky; upright: its face to the side, edge on to where it goes)
+        if (C.up) _q2.setFromRotationMatrix(_m.makeBasis(C.d, _g2.crossVectors(C.side, C.d).normalize(), C.side)); else _q2.setFromAxisAngle(_g4.set(1, 0, 0), -Math.PI / 2 + 0.38);
+        g.quaternion.copy(_q2).multiply(_q);
+        if ((C.cut -= dt) <= 0) { C.cut = 0.07; const U = C.up ? C.d : C.side, V = C.up ? UP : _g3.copy(C.d).setY(0).normalize(); this.fx0.crescent(C.at, U, V, C.t * -22, C.t * -22 - 4.2, 0.06, { radius: 0.95, innerFrac: 0.62, life: 0.16, color: this.slashColor(false) }); }
+      }
+    }
+    if (B) { B.t += dt; const k = B.t / GUST.t; this.gust.position.copy(B.at).addScaledVector(B.d, GUST.len * (1 - (1 - Math.min(1, k)) ** 1.6)); this.gust.userData.set(k); if (k >= 1) { this.blow = null; this.gust.removeFromParent(); } }
+  }
+  // what the two of them cut on their way (only your own): each foe once on the way out and once on the way back
+  cutWith(dt, P, targets) {
+    const C = this.cast, W = this.wind, M = this.cls.blade.dmg;
+    if (C?.mine) { const back = C.t > C.out; if (back !== C.turned) { C.turned = back; C.hit.clear(); } for (const t of targets) { if (!t.alive || C.hit.has(t) || Math.hypot(t.pos.x - C.at.x, t.pos.z - C.at.z) > 1 + t.radius || C.at.y < t.pos.y - 0.8 || C.at.y > t.pos.y + (t.height || 1.7) + 0.8) continue; C.hit.add(t); this.hit(t, { dmg: TOSS * M, hitstop: 0.02, slow: true, light: back }, P, C.d); slow(t, this.now); } }
+    if (W) { W.t += dt; const k = W.t / GUST.t, at = _g1.copy(W.at).addScaledVector(W.d, GUST.len * (1 - (1 - Math.min(1, k)) ** 1.6)); for (const t of targets) { if (!t.alive || W.hit.has(t) || Math.hypot(t.pos.x - at.x, t.pos.z - at.z) > 1.15 + t.radius || Math.abs(t.pos.y - at.y) > 2.6) continue; W.hit.add(t); this.hit(t, { dmg: GUST.dmg * M, launch: true, hitstop: 0.03, slow: true }, P, W.d); } if (k >= 0.9) this.wind = null; }
+  }
+  // the moment in a cut when the hand opens
+  letGo(a, P, targets) {
+    const mv = a.mv, t = a.target?.alive ? a.target : this.nearestTarget(P, targets, 11), d = new THREE.Vector3(Math.sin(P.yaw), 0, Math.cos(P.yaw)); a.gone = true;
+    if (t) { d.set(t.pos.x - P.pos.x, 0, t.pos.z - P.pos.z); if (d.lengthSq() < 0.04) d.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)); d.normalize(); }
+    if (mv.gust) { const from = P.pos.clone().addScaledVector(d, 0.7); this.wind = { at: from, d, t: 0, hit: new Set() }; this.bullets.fire(from, from.clone().add(d), { gust: this }); return; }
+    const from = P.pos.clone().setY(P.pos.y + this.ch.height * 0.6).addScaledVector(d, 0.6), far = t ? clamp(Math.hypot(t.pos.x - P.pos.x, t.pos.z - P.pos.z) + 1.6, 4, 11) : 7.5, to = P.pos.clone().addScaledVector(d, far);
+    to.y = mv.toss === 'up' ? (t ? t.pos.y + 0.7 : P.pos.y - Math.min(2, P.pos.y * 0.5)) : t ? t.pos.y + (t.height || 1.7) * 0.55 : from.y; const v = _g1.subVectors(to, from), l = v.length(), w = this.world?.(from, v.divideScalar(l), l); if (w) to.copy(from).addScaledVector(v, Math.max(0.5, w.t - 0.4));
+    this.bullets.fire(from, to, { fan: this, up: mv.toss === 'up' }); if (this.cast) Object.assign(this.cast, { mine: true, turned: false, hit: new Set() });
+  }
+
+  // A fan is held in one hand. The other, where a sword would want it on the handle, is up before the chest with two fingers
+  // raised (w: how much of it)
+  sign(w) {
+    const L = this.hands?.left; if (!L?.ok || !this.armL[0] || w < 0.02) return;
+    const bone = this.sling.bone, u = this.ch.baseHeight / 1.65; bone.updateWorldMatrix(true, false); bone.matrixWorld.decompose(_p, _q2, _s);
+    const F = _g1.copy(this.sheath.fwd).applyQuaternion(_q2).normalize(), S = _g2.copy(this.sheath.left).applyQuaternion(_q2).normalize(), up = _g3.crossVectors(F, S).normalize();
+    // (the palm to the middle, the fingers up and a little forward)
+    const pl = _a.copy(L.palm).addScaledVector(L.dir, -L.palm.dot(L.dir)).normalize(); _lq.setFromRotationMatrix(_m.makeBasis(L.dir, pl, _g4.crossVectors(L.dir, pl))).invert();
+    const fing = _V.copy(up).addScaledVector(F, 0.28).normalize(), in_ = _c.copy(S).multiplyScalar(-1).addScaledVector(F, -0.25); in_.addScaledVector(fing, -in_.dot(fing)).normalize();
+    _q.setFromRotationMatrix(_m.makeBasis(fing, in_, _g4.crossVectors(fing, in_))).multiply(_lq);
+    const at = _c.copy(_p).addScaledVector(F, 0.25 * u).addScaledVector(S, 0.07 * u).addScaledVector(up, 0.02 * u);
+    twoBoneIK(...this.armL, at, w, { handQ: _q, pole: _b.set(0, -1, 0).addScaledVector(S, 0.5) });
+    L.sign(w);
+  }
+
+  // The charms: one hand out along the throw, the cards between its fingers, the other raised before the chest. Drawn back to
+  // the shoulder, out with a flick, and back as the next ones come up
+  holdCharms() {
+    const R = this.hands?.right; if (!R?.ok) return;
+    R.curl(0.72); if (this.hands.left?.ok) this.hands.left.curl(0.3);
+    if (this.aimK < 0.01) return;
+    const [up, lo, hd] = this.armR; for (const b of this.armR) b.updateWorldMatrix(true, false);
+    const sh = _a.setFromMatrixPosition(up.matrixWorld), len = sh.distanceTo(_b.setFromMatrixPosition(lo.matrixWorld)) + _b.distanceTo(_c.setFromMatrixPosition(hd.matrixWorld));
+    const out = this.recoil ** 0.6, X = _U.copy(this.aimDir).addScaledVector(UP, 0.75 * (1 - out) - 0.1).normalize(), Z = _V.crossVectors(X, UP).normalize(), Y = _s.crossVectors(Z, X);
+    _q.setFromRotationMatrix(_m.makeBasis(X, Y, Z)).multiply(_q2.copy(R.q).invert());
+    const grip = _g1.copy(sh).addScaledVector(this.aimDir, len * (0.5 + 0.42 * out)).addScaledVector(Z, len * (0.06 - 0.16 * out)).addScaledVector(UP, len * (0.1 - 0.04 * out));
+    twoBoneIK(up, lo, hd, _c.copy(grip).sub(_b.copy(R.centre).applyQuaternion(_q)), this.aimK, { handQ: _q, pole: _g2.set(0, -1, 0).addScaledVector(Z, 0.5) });
+    this.sign(this.aimK * 0.9);
   }
 
   // The pistol in a two-handed hold: both arms out in front, the sights at eye level on the aim line, the left hand
@@ -566,6 +691,7 @@ export class HumanSword {
     this.updateBeam(dt);
     this.gun.userData.update(dt);
     this.bullets.update(dt);
+    if (this.cls.fan) { this.land(dt, P); if (this.cast || this.wind) this.cutWith(dt, P, targets); }
     const K = this.kit;
     this.temporal.update(dt, I, P, targets, enabled);
     if (!enabled) {
@@ -587,7 +713,7 @@ export class HumanSword {
     if (P.grounded || P.state === 'climb' || P.state === 'wallrun') this.airDashes = AIR_DASHES;
     // (awakened, on a wall: it sparks under your feet, and now and then your outline stays behind on it)
     if (P.wr && (this.wallT = (this.wallT || 0) - dt) <= 0) {
-      this.wallT = 0.07; this.wallN = ((this.wallN || 0) + 1) % 4; const col = K.raging ? RAGE_COLOR : this.cls.glow;
+      this.wallT = 0.07; this.wallN = ((this.wallN || 0) + 1) % 4; const col = K.raging ? this.rage : this.cls.glow;
       this.fx.sparksAt(_a.copy(P.pos).addScaledVector(P.wr.n, -P.R + 0.04), 2, { speed: 4, dir: _b.copy(P.wr.dir).multiplyScalar(-0.6).add(P.wr.n), spread: 0.5, life: 0.35, width: 0.028, grav: 9, color: col });
       if (!this.wallN) this.temporal.image(P, 0.34);
     }
@@ -641,7 +767,7 @@ export class HumanSword {
     // (not the rifle: there is the scope's own picture)
     const fps = K.gun && !K.scope && this.aim?.fps && this.cam;
     this.hold(K.gun ? (fps ? 'gunfps' : 'gun') : sword ? 'sword' : '');
-    if (fps) mountFps(this.gun, this.cam, this.ch.root.parent, this.recoil, this.vm);
+    if (fps) { mountFps(this.gun, this.cam, this.ch.root.parent, this.recoil, this.vm, this.off ? -1 : 1); if (this.off) bladeFps(this.katana, this.cam, this.vm); }
     // is the crosshair on something?
     this.aimOn = K.gun && !!this.aim && K.scope ? rail(this.aim.o, this.aim.d, targets, { range: RIFLE.reach, world: this.world }).hits.length > 0 : !!(K.gun && this.aim) && shotgun(this.aim.o, this.aim.d, targets, { range: GUN_REACH, spread: 0, pellets: 1, world: this.world }).hits.size > 0;
     // (waiting for a blow, the blade is up: chars/temporal.js raise)
@@ -673,7 +799,7 @@ export class HumanSword {
   cancellable(a) {
     if (a.kind === 'guard') return true;
     if (a.kind === 'aim') return false;
-    if (a.kind === 'move') return this.t > a.mv.t[0] + a.mv.t[1] + 0.04 || (this.buf === 'dash' && this.t > a.mv.t[0]);
+    if (a.kind === 'move') return this.t > Math.max(a.mv.t[0] + a.mv.t[1] + 0.04, this.off?.over(a) || 0) || (this.buf === 'dash' && this.t > a.mv.t[0]);
     return false;
   }
 
@@ -697,7 +823,7 @@ export class HumanSword {
     const w = this.kit.swap(to);
     if (this.act?.kind === 'guard') this.end(P);
     this.drawnT = 3; this.combo = 0;
-    this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 1.0), 6, { speed: 3, life: 0.25, width: 0.02, grav: 0, color: w === 'gun' ? 0xffb080 : this.pale });
+    this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 1.0), 6, { speed: 3, life: 0.25, width: 0.02, grav: 0, color: w === 'gun' && !this.cls.fan ? 0xffb080 : this.pale });
   }
 
   // the rifle: one shot, along the crosshair; at the foe you are locked on to; or (free: the leap back's) at the nearest
@@ -710,7 +836,7 @@ export class HumanSword {
     else if (A) { d.copy(rail(A.o, A.d, targets, { range: RIFLE.reach, world: this.world }).end).sub(o).normalize(); if (scoped) { o.copy(A.o); d.copy(A.d); } this.onFire?.(); }
     if (A && at) this.onFire?.();
     const from = o.clone(), res = rail(from, d, targets, { range: RIFLE.reach, world: this.world, pierce: full });
-    const base = scoped ? RIFLE.scoped + RIFLE.steady * K.steady : RIFLE.hip;
+    const base = (scoped ? RIFLE.scoped + RIFLE.steady * K.steady : RIFLE.hip) * (this.cls.gun.dmg ?? 1);
     const found = scoped && K.stance ? res.hits.filter((h) => this.arts.finds(h.t, from, d)).map((h) => h.t) : [];
     for (const { t, head } of res.hits) {
       if (free) { wound(t, this.now); slow(t, this.now); }
@@ -719,7 +845,7 @@ export class HumanSword {
     }
     this.gun.updateWorldMatrix(true, false);
     const muzzle = scoped ? from.clone().addScaledVector(d, 1).addScaledVector(UP, -0.12) : this.aimK > 0.8 ? this.gun.localToWorld(_b.copy(this.gun.userData.muzzle)).clone() : from.clone().addScaledVector(d, 0.9);
-    const col = K.raging ? RAGE_COLOR : this.skin?.gun ?? this.cls.glow;
+    const col = K.raging ? RAGE_COLOR : this.skin?.gun ?? this.glow;
     this.bullets.fire(muzzle, res.end, { kind: res.kind, n: res.n, color: col, speed: 420 });
     this.beam.set(muzzle, res.end, 0.035, 1, 1); this.beamT = 0.35;
     audio.play('rifle', { vol: scoped ? 1 : 0.85 });
@@ -734,6 +860,7 @@ export class HumanSword {
   // one blast: toward the nearest target in front of the camera, else straight along the camera
   fireGun(P, targets, { free = false, wide = false } = {}) {
     if (this.cls.gun.scope) return this.fireRifle(P, targets, free);
+    if (this.cls.fan) return this.throwCharms(P, targets, free, wide);
     const K = this.kit, yaw = free ? P.yaw : this.camForward(), A = free ? null : this.aim;
     const t = A ? null : this.nearestTarget(P, targets, GUN_RANGE, yaw);
     const o = _a.copy(P.pos); o.y += this.ch.height * 0.78;
@@ -758,11 +885,11 @@ export class HumanSword {
       const dist = Math.hypot(tg.pos.x - P.pos.x, tg.pos.z - P.pos.z);
       const fall = wide ? 1 : clamp(1.25 - dist / GUN_RANGE * 1.1, 0.4, 1);
       if (wide) wound(tg, this.now);                                 // the dash's blast leaves them wounded
-      this.hit(tg, { dmg: n * (wide ? FAN_DMG : SHOT_DMG) * fall, gun: true, heavy: wide, light: !wide, hitstop: wide ? 0.07 : 0.02, wound: wide }, P, d);
+      this.hit(tg, { dmg: n * (wide ? FAN_DMG : SHOT_DMG) * (this.cls.gun.dmg ?? 1) * fall, gun: true, heavy: wide, light: !wide, hitstop: wide ? 0.07 : 0.02, wound: wide }, P, d);
     }
     // every pellet is a bolt you can watch fly, out of the muzzle
     const muzzle = this.held === 'gunfps' || this.aimK > 0.8 ? this.gun.localToWorld(_b.copy(this.gun.userData.muzzle)).clone() : origin;
-    for (const sh of res.shots) this.bullets.fire(muzzle, sh.to, { kind: sh.kind, n: sh.n, color: K.raging ? RAGE_COLOR : this.skin?.gun ?? 0x39d8ff });
+    for (const sh of res.shots) this.bullets.fire(muzzle, sh.to, { kind: sh.kind, n: sh.n, color: K.raging ? RAGE_COLOR : this.skin?.gun ?? this.glow });
     this.fx.sparksAt(muzzle, wide ? 14 : 4, { dir: d, spread: 0.5, speed: 7, life: 0.1, width: 0.025, grav: 0, color: 0x7fdcff });
     audio.play(wide ? 'fan' : 'pistol', { vol: wide ? 1 : 0.75 });
     this.gun.userData.fire();
@@ -773,15 +900,64 @@ export class HumanSword {
     if (free) K.aimT = 0.5;
   }
 
+  // the charms: three at a time, each to a foe of its own if there are so many ahead, the nearest to the crosshair first. They
+  // find their way; what they do they do when they get there. Each slows who it is stuck to, and six on one go off together
+  throwCharms(P, targets, free, wide) {
+    const K = this.kit, yaw = free ? P.yaw : this.camForward(), A = free ? null : this.aim, n = wide ? CHARM.fan : CHARM.n, o = _a.copy(P.pos).setY(P.pos.y + this.ch.height * 0.78).clone();
+    const d = this.aimDir.set(Math.sin(yaw), 0, Math.cos(yaw)), cone = wide ? 1 : A ? CHARM.aimed : CHARM.cone;
+    if (A) { d.copy(shotgun(A.o, A.d, targets, { range: CHARM.range, spread: 0, pellets: 1, world: this.world }).ends[0]).sub(o).normalize(); this.onFire?.(); }
+    const L = [];
+    for (const t of targets) {
+      if (!t.alive) continue;
+      _b.copy(t.pos).setY(t.pos.y + (t.height || 1.7) * 0.6).sub(o); const l = _b.length(); if (l > CHARM.range || l < 0.01) continue; _b.divideScalar(l);
+      const off = Math.acos(clamp(_b.dot(d), -1, 1)) - t.radius / Math.max(2, l); if (t !== this.locked && off > cone) continue;
+      const w = this.world?.(o, _b, l - t.radius - 0.2); if (w) continue;
+      L.push({ t, k: t === this.locked ? -9 : off + l * 0.006, l });
+    }
+    L.sort((a, b) => a.k - b.k);
+    if (L[0] && !wide) d.copy(L[0].t.pos).setY(L[0].t.pos.y + (L[0].t.height || 1.7) * 0.6).sub(o).normalize();
+    const R = _V.crossVectors(d, UP).normalize(), from = this.held === 'gun' && this.aimK > 0.7 ? this.gun.localToWorld(_b.copy(this.gun.userData.muzzle)).clone() : o.clone().addScaledVector(d, 0.5), col = this.skin?.gun ?? this.glow;
+    for (let i = 0; i < n; i++) {
+      const q = L.length ? L[i % L.length] : null, s = n === 1 ? 0 : (i / (n - 1)) * 2 - 1, wait = i * (wide ? 0.012 : 0.035);
+      let to, l;
+      if (q) { to = _c.copy(q.t.pos).setY(q.t.pos.y + (q.t.height || 1.7) * (0.5 + 0.12 * i / n)); l = q.l; }
+      else { const v = _g1.copy(d).addScaledVector(R, s * (wide ? 0.55 : 0.05)).normalize(), r = wide ? 14 : CHARM.range, w = this.world?.(o, v, r); l = w ? w.t : r; to = _c.copy(o).addScaledVector(v, l); }
+      this.bullets.fire(from, to.clone(), { charm: true, color: col, of: q?.t.pos || null, h: (q?.t.height || 1.7) * 0.58, side: s, wait });
+      if (q) this.charms.push({ t: q.t, left: wait + flight(l), d: d.clone(), wide });
+    }
+    audio.play('slash', { vol: 0.42, rate: 1.7, gap: 0.03 }); if (wide) audio.play('dash', { vol: 0.5, rate: 1.4 });
+    this.gun.userData.fire(); this.recoil = 1; this.aimK = Math.max(this.aimK, 0.55); this.shake = Math.max(this.shake, wide ? 0.25 : 0.05);
+    if (wide) this.punchCb?.(0.35);
+    K.fire(free); if (free) K.aimT = 0.5;
+  }
+  // those that have arrived
+  land(dt, P) {
+    if (!this.charms.length) return;
+    for (const c of this.charms) {
+      if ((c.left -= dt) > 0) continue; c.over = true; const t = c.t; if (!t.alive) continue;
+      const m = (t.pinned = t.pinned && this.now - t.pinned.at < 6 ? t.pinned : { n: 0, at: 0 }); m.at = this.now; m.n++; slow(t, this.now); if (c.wide) wound(t, this.now);
+      this.hit(t, { dmg: CHARM.dmg * (this.cls.gun.dmg ?? 1), gun: true, light: true, hitstop: 0.012, slow: true, wound: c.wide }, P, c.d);
+      if (m.n < CHARM.most || !t.alive) continue;
+      // (six of them: they burn as one)
+      m.n = 0; const at = _b.copy(t.pos).setY(t.pos.y + (t.height || 1.7) * 0.55).clone();
+      this.temporal.sheets.burst(at, 16, { r: 0.4, speed: 5, floor: t.pos.y }); this.fx.ring(at, 2.2 + t.radius, { life: 0.35, color: this.glow }); this.fx.sparksAt(at, 26, { color: this.glow, speed: 10, life: 0.4, width: 0.035, grav: 0 });
+      this.hit(t, { dmg: CHARM.burst * (this.cls.gun.dmg ?? 1), gun: true, heavy: true, hitstop: 0.05, dazeAdd: 0.12, slow: true }, P, c.d); this.kit.mark('charmBurst');
+    }
+    this.charms = this.charms.filter((c) => !c.over);
+  }
+
+  // life, to you and to whoever fights beside you (n): the street's fight and the mission say what it is worth there
+  give(n) { this.onHeal?.(n); this.onGive?.(n, false); }
+
   // ---------------- Bloodline Awakening ----------------
   toggleRage(P) {
-    if (this.arts) return this.arts.breath(P);
+    if (this.cls.breath) return this.arts.breath(P);
     const on = this.kit.toggleStance();
     if (on) audio.play('awaken');
-    this.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), on ? 3.2 : 1.6, { life: on ? 0.5 : 0.35, color: RAGE_COLOR });
+    this.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), on ? 3.2 : 1.6, { life: on ? 0.5 : 0.35, color: this.rage });
     if (!on) return;
-    this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 0.9), 30, { speed: 7, dir: UP, spread: 1.6, life: 0.6, width: 0.03, grav: -2, color: RAGE_COLOR });
-    this.flashCb?.('#ff2a3a', 0.2);
+    this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 0.9), 30, { speed: 7, dir: UP, spread: 1.6, life: 0.6, width: 0.03, grav: -2, color: this.rage });
+    this.flashCb?.(this.cls.rage ? '#a6ff5a' : '#ff2a3a', 0.2);
     this.punchCb?.(0.5);
     this.drawnT = 3;
   }
@@ -792,17 +968,17 @@ export class HumanSword {
     if (W?.pulse && !rage) this.edgeMat.emissiveIntensity = 2.6 + 1.4 * Math.sin(this.now * 5);
     if (rage !== this.rageLook || this.skin !== this.skinLook) {
       this.rageLook = rage; this.skinLook = this.skin;
-      this.edgeMat.emissive.setHex(rage ? RAGE_COLOR : W?.edge ?? this.edgeOf[0]);
+      this.edgeMat.emissive.setHex(rage ? this.rage : W?.edge ?? this.edgeOf[0]);
       this.edgeMat.emissiveIntensity = rage ? 3.2 : W ? 2.6 : this.edgeOf[1];
-      this.gun.userData.setGlow(rage ? RAGE_COLOR : W?.gun ?? this.cls.glow);
-      this.trail.mesh.material.uniforms.color.value.set(rage ? RAGE_COLOR : W?.trail ?? this.pale).multiplyScalar(2);
+      this.gun.userData.setGlow(rage ? this.rage : W?.gun ?? this.glow);
+      this.trail.mesh.material.uniforms.color.value.set(rage ? this.rage : W?.trail ?? this.pale).multiplyScalar(2);
     }
     if (rage && Math.random() < dt * 14) {
       const a = Math.random() * Math.PI * 2;
-      this.fx.sparksAt(_a.set(P.pos.x + Math.cos(a) * 0.4, P.pos.y + 0.1 + Math.random() * 1.2, P.pos.z + Math.sin(a) * 0.4), 1, { speed: 2.2, dir: UP, spread: 0.3, life: 0.45, width: 0.02, grav: -1.5, color: RAGE_COLOR });
+      this.fx.sparksAt(_a.set(P.pos.x + Math.cos(a) * 0.4, P.pos.y + 0.1 + Math.random() * 1.2, P.pos.z + Math.sin(a) * 0.4), 1, { speed: 2.2, dir: UP, spread: 0.3, life: 0.45, width: 0.02, grav: -1.5, color: this.rage });
     }
   }
-  slashColor(big) { return this.skin && !this.kit.raging ? (big ? this.skin.trail : this.skin.edge) : this.kit.raging ? (big ? 0xff9a8a : 0xff5a5a) : this.kit.scope ? (big ? 0xffd0e8 : 0xff8cc6) : (big ? 0xd8f0ff : 0xbfe6ff); }
+  slashColor(big) { if (this.edgeCol != null && !this.skin && !this.kit.raging) return big ? this.pale : this.edgeCol; return this.skin && !this.kit.raging ? (big ? this.skin.trail : this.skin.edge) : this.kit.raging ? (this.cls.rage ? (big ? 0xe8ffc8 : 0xb8ff7a) : big ? 0xff9a8a : 0xff5a5a) : this.cls.fan ? (big ? 0xd8fff0 : 0x8affd0) : this.kit.scope ? (big ? 0xffd0e8 : 0xff8cc6) : (big ? 0xd8f0ff : 0xbfe6ff); }
 
   // ---------------- clip moves ----------------
   startMove(kind, P, targets) {
@@ -816,15 +992,18 @@ export class HumanSword {
     // the dash attack: running fast, or attacking out of the dash's follow-through
     else if ((Math.hypot(P.vel.x, P.vel.z) > P.run * P.fast + 1 && !prev) || (prev?.mv.clip === 'k_rush' && !prev.mv.arcs.length)) { mv = { ...this.moves.run, dashAtk: true, hitstop: 0.09 }; this.combo = 0; }
     else if (this.kit.whirl && (prev?.mv.whirl || this.combo >= this.moves.ground.length)) { mv = this.moves.whirl; this.kit.mark('whirlCut'); }
+    // (sword and pistol: a pause after the second cut or the third, and it goes on another way. A cut in the air or a launcher in between counts anew)
+    else if (this.off && this.line === 'pause' && this.combo >= 2 && this.combo < 5 && (prev || this.comboGap < 0.45)) mv = this.moves.pause[this.combo++ - 2];
+    else if (this.off && !prev && (this.combo === 2 || this.combo === 3) && this.comboGap > 0.1 && this.comboGap < 0.8) { this.line = 'pause'; this.combo = 3; mv = this.moves.pause[0]; this.kit.mark('pauseLine'); }
     else {
-      if (!(prev || this.comboGap < 0.45) || this.combo >= this.moves.ground.length) this.combo = 0;
+      this.line = null; if (!(prev || this.comboGap < 0.45) || this.combo >= this.moves.ground.length) this.combo = 0;
       mv = this.moves.ground[this.combo++];
     }
     if (kind === 'launch') this.kit.mark('launch');
     // the frenzy speeds every cut up
-    const sp = this.kit.speed;
+    const sp = this.kit.speed; if (this.cast) this.cast.back *= 0.55; // (the hand wants it again)
     mv = { ...mv, t: mv.t.slice(), speed: mv.speed * sp, arcs: sp === 1 ? mv.arcs : mv.arcs.map((a) => ({ ...a, dt: a.dt / sp, dur: a.dur / sp })) };
-    const a = { kind: 'move', mv };
+    const a = { kind: 'move', mv }; this.off?.begin(a);
     this.hits.clear(); this.arcI = 0; this.comboGap = 0; this.slammed = false; this.rehitT = 0;
     const t = this.nearestTarget(P, targets, mv.run ? 9 : 6);
     a.target = t;
@@ -863,7 +1042,7 @@ export class HumanSword {
   wallDash(P) {
     this.buf = null; if (!burstWall(P)) return;
     this.kit.useDash(); this.kit.mark('dashWall');
-    const col = this.kit.raging ? RAGE_COLOR : this.pale;
+    const col = this.kit.raging ? this.rage : this.pale;
     this.temporal.image(P, 0.4);
     this.fx.sparksAt(_a.copy(P.pos).addScaledVector(P.wr.n, -P.R), 16, { speed: 8, dir: _b.copy(P.wr.dir).negate(), spread: 0.7, color: col, width: 0.03, grav: 2 });
     audio.play('dash'); this.punchCb?.(0.4);
@@ -887,7 +1066,7 @@ export class HumanSword {
     if (leap && d.x * Math.sin(P.yaw) + d.z * Math.cos(P.yaw) < 0.3) this.ch.play('jump', { fade: 0.05, time: 0.1, speed: 1.3, restart: true });
     else if (gun) this.ch.play('k_dash', { fade: 0.05, time: 0.05, speed: 1.7, restart: true });
     else { this.ch.play('k_rush', { fade: 0.04, time: RUSH.dash0, restart: true }); this.ch.scrub(RUSH.dash0); }
-    const col = opts.ult || K.raging ? RAGE_COLOR : this.pale;
+    const col = opts.ult || K.raging ? this.rage : this.pale;
     this.fx.ring(_a.copy(P.pos).setY(P.pos.y + 0.05), opts.ult ? 3.4 : 2.2, { life: 0.35, color: col });
     this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 0.6), opts.ult ? 30 : 14, { speed: 7, dir: d.clone().negate(), spread: 0.8, floor: P.pos.y, color: col, width: 0.03, grav: 0 });
     if (opts.ult) this.flashCb?.('#ff2a3a', 0.22);
@@ -1014,6 +1193,7 @@ export class HumanSword {
         f = (rmAt(mv.rm, 'fwd', tc + 0.01) - rmAt(mv.rm, 'fwd', tc - 0.01)) / 0.02 * rate * a.warp;
         l = (rmAt(mv.rm, 'left', tc + 0.01) - rmAt(mv.rm, 'left', tc - 0.01)) / 0.02 * rate * Math.min(1, a.warp);
       }
+      if (a.shove > 0) f -= a.shove;
       if (a.home && this.t < mv.t[0] + mv.t[1] * 0.6) f += Math.min(9, a.home * 6);
       const t = a.target;
       if (t && t.alive && this.t < mv.t[0] + mv.t[1] * 0.6) P.yaw += angDiff(P.yaw, Math.atan2(t.pos.x - P.pos.x, t.pos.z - P.pos.z)) * Math.min(1, dt * 16);
@@ -1120,7 +1300,9 @@ export class HumanSword {
     const [tw, ts, tr] = mv.t;
     mv.phase = this.t < tw ? 'wind' : this.t < tw + ts ? 'swing' : 'recover';
     this.ch.scrub(clipTime(mv, this.t));
+    if (this.off) { this.off.step(dt, P, targets, this.t); if (a.shove > 0) a.shove = Math.max(0, a.shove - dt * 26); }
     if (mv.phase !== 'wind') this.slashes(P);
+    if ((mv.toss || mv.gust) && !a.gone && this.cls.fan && this.t > tw + ts * (mv.gust ? 0.3 : 0.6)) this.letGo(a, P, targets);
     // the whirlwind cuts again and again as it turns
     if (mv.whirl && mv.phase === 'swing' && (this.rehitT += dt) > 0.2 / this.kit.speed) { this.rehitT = 0; this.hits.clear(); }
     if (mv.phase === 'swing' || (mv.phase === 'recover' && this.t < tw + ts + 0.04)) this.sweep(P, targets);
@@ -1166,11 +1348,13 @@ export class HumanSword {
     t.hit?.(dmg, dir ? _s.copy(dir) : _s.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)), { ...mv, dmg });
     if (!mv.zone) K.dealt(dmg);
     if (!mv.zone && !mv.gun) { K.swordHit(); this.airDashes = Math.min(AIR_DASHES, this.airDashes + 1); }
-    if (mv.gun) { K.mark('gunHit'); this.onGunHit?.(!t.alive); }
+    if (mv.gun && !mv.off) { K.mark('gunHit'); this.onGunHit?.(!t.alive); }
     if (mv.finisher && !mv.zone) K.mark('finisher');
     const big = mv.heavy || mv.finisher;
     audio.play(big ? 'hitBig' : 'hit', { vol: mv.light ? 0.45 : big ? 0.95 : 0.8, gap: 0.045 });
-    const col = K.raging || mv.zone || mv.wound ? 0xff6a5a : 0xffe2a8;
+    const col = this.cls.fan ? (K.raging ? this.rage : this.cls.glow) : K.raging || mv.zone || mv.wound ? 0xff6a5a : 0xffe2a8;
+    if (K.raging && this.cls.fan && !mv.zone && !mv.gun) this.give(Math.min(4, 1 + dmg * 0.04)); // (the medium's dance: each cut gives something back)
+    if (mv.mend && this.act && !this.act.mended) { this.act.mended = true; this.give(6); this.fx.sparksAt(_a.copy(P.pos).setY(P.pos.y + 0.5), 14, { color: 0x6dffb0, speed: 3, life: 0.7, width: 0.03, grav: -3, dir: UP, spread: 0.9 }); }
     if (mv.light) this.fx.sparksAt(p, 6, { color: col, speed: 7, life: 0.3, width: 0.03, grav: 6, floor: t.pos.y });
     else {
       this.fx.sparksAt(p, big ? 34 : 18, { color: col, speed: 9, life: 0.45, width: 0.035, grav: 6, floor: t.pos.y });
@@ -1195,7 +1379,8 @@ export class HumanSword {
       _U.set(a.u[0], a.u[1], a.u[2]).transformDirection(m);
       _V.set(a.v[0], a.v[1], a.v[2]).transformDirection(m);
       const big = mv.heavy || mv.finisher;
-      audio.play(this.kit.scope ? 'scythe' : big ? 'slashBig' : 'slash', { vol: big ? 1 : 0.8, rate: this.kit.raging ? 1.12 : 1, gap: 0.05 });
+      audio.play(this.kit.scope ? 'scythe' : big ? 'slashBig' : 'slash', { vol: big ? 1 : 0.8, rate: (this.kit.raging ? 1.12 : 1) * (this.cls.fan ? 1.22 : 1), gap: 0.05 });
+      if (this.cls.fan) this.temporal.sheets.burst(_p.copy(_c).addScaledVector(_V, a.r * 0.8), big ? 4 : 1, { r: 0.4, speed: 2, dir: _V, floor: P.pos.y, life: 1.4 }); // (paper, in the wind of it)
       const ang = clamp(a.a1, -Math.PI * 2 + 0.01, Math.PI * 2 - 0.01);
       this.fx.crescent(_c, _U, _V, 0, ang, Math.max(0.05, a.dur), { radius: (a.r + 0.2) * (big ? 1.15 : 1.05), innerFrac: 0.55, life: big ? 0.3 : 0.2, color: this.slashColor(big) });
     }
@@ -1221,7 +1406,8 @@ export class HumanSword {
 
   dispose() {
     this.mount.removeFromParent(); this.mount.traverse((o) => { if (o.isMesh && o.parent !== this.katana) o.geometry.dispose(); });
-    this.stance?.dispose(); this.arts?.dispose(); this.temporal.dispose();
+    this.stance?.dispose(); this.arts?.dispose(); this.temporal.dispose(); this.air?.release();
+    this.catchFan(); if (this.gust) { this.gust.removeFromParent(); this.gust.geometry.dispose(); this.gust.material.dispose(); }
     this.katana.removeFromParent(); this.gun.removeFromParent(); this.lane.removeFromParent();
     this.trail.on = false; this.trail.mesh.visible = false;
     this.beam.hide();

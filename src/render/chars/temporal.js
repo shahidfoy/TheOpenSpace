@@ -3,6 +3,7 @@ import { audio } from '../../audio/audio.js';
 import { ENERGY, artsOf } from '../../data/temporalArts.js';
 import { locker } from '../../sim/locker.js';
 import { Doubles, papersOf } from './paper.js';
+import { JADE, mediumTurns, sealFace } from './mediumArts.js';
 
 // TEMPORAL ENERGY and what it pays for (data/temporalArts.js has the numbers): three arts for each class on Z, X and V,
 // wherever the class fights: the streets, the training sim, a mission. It belongs to a HumanSword (chars/katana.js),
@@ -14,12 +15,13 @@ import { Doubles, papersOf } from './paper.js';
 // outline and its light.
 // `calm`: how fast the world goes against you, read by the view that drives it, like the sniper's breath.
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
-const BEGIN = { tdash: 'dash', counter: 'raise', slice: 'cut', slowaim: 'slowDown', mark: 'pin', echo: 'leaveOne' };
+const BEGIN = { tdash: 'dash', counter: 'raise', slice: 'cut', slowaim: 'slowDown', mark: 'pin', echo: 'leaveOne', mend: 'mend', seal: 'seal', decoy: 'stand' }; // (the last three: mediumArts.js)
 const CYAN = 0x6fe8ff, ROSE = 0xff8ad0;
 
 export class TemporalKit {
   constructor(S, scene) {
-    this.S = S; this.scene = scene; this.arts = artsOf(S.cls.id); this.color = S.cls.gun.scope ? ROSE : CYAN;
+    this.S = S; this.scene = scene; this.arts = artsOf(S.cls.id); this.color = S.cls.fan ? JADE : S.cls.gun.scope ? ROSE : CYAN;
+    this.seals = []; this.faces = []; this.lure = null; // (the medium's: seals on the ground, what shows them, the double they go for)
     this.max = ENERGY.max + locker.bonusEnergy(); this.energy = this.max * 0.6; this.regenK = 1;
     this.cd = {}; this.on = null; this.calm = 1; this.live = false; // (live: others are here too, the world is not ours to slow)
     this.window = 0; this.cutting = null; this.echo = null; this.last = null; this.events = [];
@@ -46,6 +48,7 @@ export class TemporalKit {
     this.calm += (want - this.calm) * Math.min(1, dt * 8); if (Math.abs(this.calm - want) < 0.01) this.calm = want;
     if (this.cutting) this.cuts(dt, P);
     if (this.echo) this.echoing(dt, P);
+    if (this.lure || this.seals.length) this.mediumStep(dt, P, targets);
   }
   deny(a) { this.S.flashCb?.('#7fd4ff', 0.03); this.denied = { id: a.id, t: performance.now() }; audio.play('reload', { vol: 0.35, rate: 1.5, gap: 0.2 }); }
   use(a, P, I, targets) {
@@ -269,32 +272,36 @@ export class TemporalKit {
     P.vel.x *= Math.exp(-dt * 12); P.vel.z *= Math.exp(-dt * 12); if (k >= 1 || (k > 0.55 && (this.S.stick > 0.5 || this.S.buf))) this.S.end(P);
   }
   // what a friend's arts leave behind, seen from here (render/mission/missionRun.js)
-  seen(k, P) {
-    if (k === 'tdash') this.doubles.leave({ hold: 0.38, tear: 0.6 }); else if (k === 'slice' || k === 'counter') { this.doubles.leave({ hold: 0.5, tear: 0.5 }); this.sheets.burst(_a.copy(P.pos).setY(P.pos.y + 1.1), 14, { r: 0.4, speed: 3, floor: P.pos.y }); }
+  // (at: where, if it is not where they stand)
+  seen(k, P, at = null) {
+    if (k === 'mend') this.mended(P, 9); else if (k === 'seal') { if (at) this.laid(at, this.get('seal') || { r: 5.5, dur: 6 }); } else if (k === 'shrine') this.S.arts?.raise?.(at || P.pos); else if (k === 'decoy') this.doubles.leave({ hold: 5, tear: 0.35 });
+    else if (k === 'tdash') this.doubles.leave({ hold: 0.38, tear: 0.6 }); else if (k === 'slice' || k === 'counter') { this.doubles.leave({ hold: 0.5, tear: 0.5 }); this.sheets.burst(_a.copy(P.pos).setY(P.pos.y + 1.1), 14, { r: 0.4, speed: 3, floor: P.pos.y }); }
     else if (k === 'echo') this.doubles.leave({ hold: 6, tear: 0.7 }); else this.doubles.image(0.5);
   }
 
   // ---------------- a clock face on the ground
   dial(P, r, life, at = P.pos) {
-    this.face ||= (() => { const m = clockFace(this.color); this.scene.add(m); return m; })();
+    this.face ||= (() => { const m = this.S.cls.fan ? sealFace(this.color) : clockFace(this.color); this.scene.add(m); return m; })();
     this.face.position.copy(at); this.face.position.y += 0.08; this.face.scale.setScalar(r); this.face.visible = true; this.faceT = 0; this.faceL = life;
   }
   updateFace(dt) {
-    this.doubles.update(dt);
+    this.doubles.update(dt); if (this.faces.length || this.seals.length) this.faceStep(dt);
     if (this.face?.visible) { this.faceT += dt; const k = this.faceT / this.faceL; if (k >= 1) this.face.visible = false; else { this.face.material.opacity = 0.75 * (1 - k * k); this.face.rotation.y -= dt * 2.5; } }
   }
   stop(P = null) {
     if (this.on) this.off(); this.window = 0; this.calm = 1; this.guard?.end(); this.guard = null;
     if (this.echo) { this.doubles.tear(this.echo.g, 0.4); this.echo = null; }
+    if (this.lure) { this.doubles.tear(this.lure.g, 0.3); this.lure = null; } for (const q of this.seals) q.m.visible = false; this.seals = [];
     if (this.cutting) this.cutting = null; if (P) P.drawOff?.set(0, 0, 0);
   }
   dispose() {
     this.stop();
     for (const t of this.tags) t.end();
-    this.doubles.dispose();
+    this.doubles.dispose(); for (const m of this.faces) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }
     if (this.face) { this.face.removeFromParent(); this.face.material.dispose(); }
   }
 }
+Object.assign(TemporalKit.prototype, mediumTurns);
 
 // a clock's face, flat on the ground, one metre in radius
 let faceTex = null;

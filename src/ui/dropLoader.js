@@ -284,6 +284,7 @@ class DropLoader {
       // (nothing in view still waiting for its shader: patient.js. The curtain is never held for long by one that won't come)
       // (and the game's own display painted once over the picture, too faint to be seen: rehearse)
       this.under(true);
+      if (app.missions?.building) { this.settle = 0; return; } // (a mission still being laid over the street: nine seconds at the most, missions.js)
       // (a shape still on its way, most often a street across the city, is waited for only so long)
       if ((app.shaders.need > 0 || (app.shaders.missing > 0 && this.warm < 1.5)) && (this.warm += real) < 25) { this.settle = 0; return; }
       // THE CHIP HAS TO HAVE CAUGHT UP. All shaders made and all shapes in, its driver can still be seconds behind with them,

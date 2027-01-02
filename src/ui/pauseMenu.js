@@ -130,8 +130,9 @@ export class PauseMenu {
       // (down on a mission: what a mission has, and a way out of it)
       const co = this.app.missions.coop;
       return [
+        ...(e.mission.wheels?.on ? [{ id: 'garage', name: 'VEHICLES', sub: 'one of yours, brought to you', body: `<div class="mn-vehs">${cars.filter((k) => !['bicycle', 'skateboard', 'jetski', 'speedboat', 'fishingboat'].includes(k)).map(veh).join('')}</div>` }] : []),
         { id: 'eden', name: 'GIVE UP', sub: 'what you carry stays here', body: tile('data-act="missionQuit"', 'eden', co && this.app.missions.crew.role === 'guest' ? 'LEAVE THE CREW' : co ? 'CALL IT OFF FOR ALL' : 'CALL IT OFF') },
-        ...(co ? [] : [{ id: 'squad', name: 'SQUAD', sub: 'swap in the fight with 1 2 3', body: `<div class="pm-mates">${mates}</div>` }]),
+        ...(co || (W.squad || []).length < 2 ? [] : [{ id: 'squad', name: 'SQUAD', sub: `be another of them: ${[1, 2, 3, 4].slice(0, W.squad.length).join(' ')}`, body: `<div class="pm-mates">${mates}</div>` }]),
         { id: 'settings', name: 'SETTINGS', sub: 'graphics, sound, save', go: 'data-open="settings"', body: tile('data-open="settings"', 'gear', 'GRAPHICS · SOUND') + tile('data-open="menu:controls"', 'pad', 'CONTROLS') + tile('data-act="report"', 'flag', 'REPORT A PROBLEM') },
         { id: 'resume', name: 'RESUME', sub: co ? 'the others did not stop' : 'back to the mission', key: touch ? '' : 'M', body: tile('data-act="camView"', 'eye', 'CAMERA') + (co ? '' : tile('data-act="photo"', 'camera', 'PHOTO')) },
       ];

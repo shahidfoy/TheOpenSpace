@@ -15,6 +15,7 @@ import { ticker } from './ticker.js';
 //   crew.host(me) · crew.invite() -> text · crew.accept(reply)
 //   crew.join(room, me) · crew.answer(invite, me) -> reply
 //   crew.where(w) · crew.call()      out of a mission: where you are, told to everybody (sim/together.js); come to me
+//   crew.fill(card) · crew.recast(id, card) · crew.empty(id)   the host: an AI teammate in a free place (bot; whoever joins may have it)
 //   crew.act(L)                      what your weapon does, for the eyes of the others (render/chars/bodyNet.js)
 //   crew.on = { roster(), start(m), msg(id, m), left(id, why), lost(why), where(id, w), call(id), act(id, L) }
 export const MAX = 4;
@@ -24,7 +25,8 @@ const QUIET_MS = { playing: 15000, about: 45000 }, BEAT_MS = 2000;
 const str = (v, n) => String(v ?? '').replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, n);
 // (a character they made themselves goes along as its code: read, cleaned and written anew, so nothing else can be in it)
 const madeOf = (m) => { const r = isMade(m.char) && fromCode(m.made); return r ? toCode({ ...r, name: '' }) : ''; };
-const card = (m) => ({ name: str(m.name, 16) || 'Pilot', cls: m.cls === 'sniper' ? 'sniper' : 'duelist', char: str(m.char, 24) || 'emo', made: madeOf(m), wear: ['weapon', 'aura'].map((slot, i) => { const id = Array.isArray(m.wear) ? m.wear[i] : ''; return typeof id === 'string' && Object.hasOwn(UNLOCK, id) && UNLOCK[id].slot === slot ? id : ''; }) }); // (wear: what is seen of their locker)
+const clsOf = (m) => (['duelist', 'sniper', 'medium'].includes(m.cls) ? m.cls : 'duelist');
+const card = (m) => ({ name: str(m.name, 16) || 'Pilot', cls: clsOf(m), char: str(m.char, 24) || 'emo', made: madeOf(m), wear: ['weapon', 'aura', `close-${clsOf(m)}`, `far-${clsOf(m)}`].map((slot, i) => { const id = Array.isArray(m.wear) ? m.wear[i] : ''; return typeof id === 'string' && Object.hasOwn(UNLOCK, id) && UNLOCK[id].slot === slot ? id : ''; }) }); // (wear: what is seen of their locker)
 
 export class Crew {
   constructor() { this.role = null; this.me = null; this.roster = []; this.peers = new Map(); this.pending = []; this.pick = { mission: null, difficulty: 'standard' }; this.room = null; this.on = {}; this.playing = false; this.gone = new Map(); }
@@ -66,12 +68,17 @@ export class Crew {
     if (m.v !== PROTOCOL) return no('You have another version of the game than the host. Reload the page');
     // (somebody who dropped out and is back gets their own place again)
     const key = str(m.key, 40), was = key && this.gone.get(key);
-    if (this.roster.length >= MAX) return no('The crew is full');
+    if (this.people >= MAX) return no('The crew is full');
+    if (this.roster.length >= MAX) this.empty(this.roster.findLast((r) => r.bot).id); // (an AI teammate makes room)
     p.id = was || `p${++this.n}`; p.key = key; this.gone.delete(key);
     this.peers.set(p.id, p); this.roster.push(this.own({ id: p.id, ready: false, ...card(m) }));
     p.send({ t: 'hi', id: p.id, pick: this.pick, playing: this.playing });
     this.tell(); this.on.joined?.(p.id);
   }
+  get people() { return this.roster.filter((r) => !r.bot).length; }
+  fill(c) { if (this.role !== 'host' || this.roster.length >= MAX) return null; const r = this.own({ id: `b${(this.ai = (this.ai || 0) + 1)}`, bot: true, ready: true, ...card(c) }); this.roster.push(r); this.tell(); return r; }
+  recast(id, c) { const r = this.roster.find((q) => q.id === id && q.bot); if (this.role !== 'host' || !r) return; Object.assign(r, card(c)); this.own(r); this.tell(); }
+  empty(id) { const r = this.roster.find((q) => q.id === id && q.bot); if (this.role !== 'host' || !r) return; this.roster = this.roster.filter((q) => q !== r); this.tell(); this.on.left?.(id, 'room'); }
   // (two of the same name: the later one gets a number)
   own(r) { const base = r.name.slice(0, 14); for (let n = 2; this.roster.some((q) => q !== r && q.name === r.name); n++) r.name = `${base} ${n}`; return r; }
   // a guest's message
@@ -91,10 +98,10 @@ export class Crew {
     this.peers.delete(p.id); this.roster = this.roster.filter((r) => r.id !== p.id); if (p.key) this.gone.set(p.key, p.id);
     this.tell(); this.on.left?.(p.id, why);
   }
-  choose(pick) { this.pick = { ...this.pick, ...pick }; for (const r of this.roster) if (!r.host) r.ready = false; this.tell(); }
+  choose(pick) { this.pick = { ...this.pick, ...pick }; for (const r of this.roster) if (!r.host && !r.bot) r.ready = false; this.tell(); }
   tell() { this.send({ t: 'roster', list: this.roster, pick: this.pick, playing: this.playing }); this.on.roster?.(); }
   start(seed) { this.playing = true; const m = { t: 'start', ...this.pick, seed }; this.send(m); return m; }
-  stop() { if (!this.playing) return; this.playing = false; for (const r of this.roster) if (!r.host) r.ready = false; this.tell(); }
+  stop() { if (!this.playing) return; this.playing = false; for (const r of this.roster) if (!r.host && !r.bot) r.ready = false; this.tell(); }
   send(m, fast = false, to = null) { if (to) this.peers.get(to)?.send(m, fast); else for (const p of this.peers.values()) p.send(m, fast); }
   pulse(now = performance.now()) {
     // (a wait of our own is not their silence: what they sent meanwhile is still to be read, so one beat never counts for more than one and a half)
@@ -133,7 +140,7 @@ export class Crew {
   // what the host says
   down(m) {
     if (m.t === 'hi') { this.me = str(m.id, 6); this.take(m); this.on.roster?.(); } else if (m.t === 'roster') {
-      this.roster = (Array.isArray(m.list) ? m.list : []).slice(0, MAX).map((r) => ({ id: str(r.id, 6), host: !!r.host, ready: !!r.ready, ...card(r) })); this.take(m); this.on.roster?.();
+      this.roster = (Array.isArray(m.list) ? m.list : []).slice(0, MAX).map((r) => ({ id: str(r.id, 6), host: !!r.host, ready: !!r.ready, ...(r.bot ? { bot: true } : {}), ...card(r) })); this.take(m); this.on.roster?.();
     } else if (m.t === 'no') { this.why = str(m.why, 120); } else if (m.t === 'start') { this.take({ pick: m }); this.playing = true; this.on.start?.({ ...this.pick, seed: +m.seed || 1 }); } else if (m.t === 'bye') { this.why = 'The host has left'; this.line?.close('left'); } else if (m.t === 'w' || m.t === 'call' || m.t === 'x') { const id = str(m.id, 6); if (id !== this.me && this.roster.some((r) => r.id === id)) { if (m.t === 'call') this.on.call?.(id); else if (m.t === 'x') { const L = cleanActs(m.L); if (L.length) this.on.act?.(id, L); } else { const w = clean(m.w); if (w) this.on.where?.(id, w); } } } else if (['s', 'e'].includes(m.t)) this.on.msg?.(null, m);
   }
   take(m) { const q = m.pick || {}; if (MISSION[q.mission]?.status === 'live' && DIFF[q.difficulty]) this.pick = { mission: q.mission, difficulty: q.difficulty }; if ('playing' in m) this.playing = !!m.playing; }

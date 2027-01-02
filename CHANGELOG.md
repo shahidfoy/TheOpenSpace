@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Six new extraction missions: Dotonbori, Times Square, Tokyo Station, Westminster, Asakusa and Paris, with two new kinds of task (rifts against the clock, and sieges).
+- Three new bosses (Tidemaw, Gridlock, the Conductor) and three gods (Chronarch, Orochi, Seraph Zero) that nothing touches until their wards are broken.
+- New Ryfts: Ticker, Courser, Choir Wisp, Bastion, Weaver, Ward and the Harrier.
+- Three more missions on streets you know, at another hour and with other company: Night Parade in Shibuya, A Thousand Folds in Asakusa, The First Hour in Westminster.
+- Yokai among the Ryfts: Kasa the umbrella, Chochin the lantern, the winged Tengu, Nine Tails the fox, and the Gashadokuro, a skeleton as tall as a building made of everybody left behind.
+- The Paper Empress, a cruel goddess in black and crimson silk, with paper wings, two fans and cranes that fly at you.
+- The Riftborn, Chronarch and Seraph Zero are new from head to foot: a fallen sword saint with the hands of a clock for swords, a cold king of time with a great scythe, and an angel with six wings whose blindfold burns away.
+- You can see who you fight: no trees round a boss, its health at the very top of the screen, and the light of the tear goes down when it comes out. The marks on the ground no longer cover the sky when you look up.
+- Also new: the Nameless, the Lumen Moth, and the Keepsake, which looks like a chest until you reach for it.
+- The first Ryfts of black glass are back beside the new ones, with a boss and a mission of their own.
+- Seven more rare finds, from the three new bosses.
+- Your own vehicle on the missions that allow it: drive through the rifts, ram Ryfts, call another when it is wrecked.
+- AI teammates on extraction missions. Alone, pick up to three in the mission menu, and the class each fights with. They are all out there with you: they fight, heal, dodge and help you up, and you can switch to any of them. In co-op the host can fill free places with them.
+- Mythics cards in the mission menu: your three equipped cards beside your class and your teammates, and a Mythics page with all you have found, where you equip and swap them. They work on missions as in the city.
+- A third class, the Medium: a fan made of blades, held at its rivet like a real one, and charms you throw. The fan can be thrown out and back, and sends a gust that lifts enemies. It heals your team, slows what it hits, and leaves paper doubles for the enemy to chase. Its ultimate gets fallen friends up again.
+- Four rare fans and two rare sets of charms to find for it.
+- Rare finds: blades, scythes, pistols, rifles, vehicle parts (engines, plating, rams, roof guns), wraps, trails and auras, some from one boss alone.
+
+### Changed
+
+- The Duelist fights with sword and pistol together: a shot in every cut, a second combo if you pause after the second or third hit, and shots from the run, the launcher and the air. The pistol stays in the left hand, the sword in the right, and guarding takes both hands on the sword.
+- Thumbs and fingers close round every weapon.
+- Every Ryft and boss has a new, sculpted body with its own way of moving.
+- New treasure chests, and gems on the ground that shine and can be told apart.
+- The mission menu is new: each mission with its boss in its own street, who is there, and what can be found.
+
 ## [0.86.0] - 2027-01-01
 
 ### Added

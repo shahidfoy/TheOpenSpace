@@ -46,7 +46,7 @@ class TitleScreen {
     this.picture();
     this.items = [
       ['start', this.saved ? 'Continue' : 'Start', this.saved ? 'Back to where you were' : 'Your first day aboard Eden'],
-      ['missions', 'Extraction missions', 'Alone, or with up to three others'],
+      ['missions', 'Extraction missions', 'With your own squad, or up to three friends'],
       ['drop', 'Earth drop', 'Straight down to a city'],
       ['creator', 'Create a character', 'Face, hair, clothes and gear of your own'],
       ['settings', 'Settings', 'Graphics and sound'],

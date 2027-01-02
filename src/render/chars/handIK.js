@@ -61,7 +61,21 @@ export function twoBoneIK(upper, lower, hand, target, weight = 1, { pole = null,
 // Measured once on the rest pose (T-pose, palms down), in the hand bone's own frame: where a handle sits in the fist
 // (under the first finger bones, along the knuckle row), which way it runs, and finger poses that close around it.
 // The katana pack and the Mixamo clips leave the fingers open, so the grip is posed here.
-const GRIP = [1.2, 1.5, 1.05], RELAX = [0.28, 0.42, 0.3], THUMB = [1.15, 0.55, 0.6], WRAP = [0.42, 1.25, 0.95], WRAP_THUMB = [1.2, 0.5, 0.5];
+// A thumb is different on every model (how long, which way it stands out), so its grip is not a set of angles: it is found, once a hand,
+// by bending its three joints until the tip lies where it should, no part of it in the handle and nothing bent further than a thumb goes.
+// p: its joints at rest (hand frame); to: where the tip goes; C, A: the handle's middle and the way it runs; r: how far to keep from that
+const thumbs = new Map();
+function thumbTo(p, hinge, to, C, A, r, size) {
+  const V3 = () => new THREE.Vector3(), key = [...p, hinge, to, C, A].flatMap((v) => v.toArray().map((x) => x.toFixed(4))).join(); if (thumbs.has(key)) return thumbs.get(key);
+  const d01 = p[1].clone().sub(p[0]), d12 = p[2].clone().sub(p[1]), d23 = d12.clone().multiplyScalar(0.85), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), h = new THREE.Quaternion(), ax = V3(), J = [V3(), V3(), V3(), V3()], w = V3();
+  const at = (u) => { const a = Math.hypot(u[0], u[1], u[2]); q0.setFromAxisAngle(ax.set(u[0], u[1], u[2]).divideScalar(a || 1), a); J[0].copy(p[1]).sub(p[0]).applyQuaternion(q0).add(p[0]); q1.copy(q0).multiply(h.setFromAxisAngle(hinge, u[3])); J[1].copy(d12).applyQuaternion(q1).add(J[0]); q2.copy(q1).multiply(h.setFromAxisAngle(hinge, u[4])); J[2].copy(d23).applyQuaternion(q2).add(J[1]); J[3].copy(J[1]).lerp(J[2], 0.5); return a; };
+  const cost = (u) => { const a = at(u); let e = (J[2].distanceTo(to) / size) ** 2 * 9000 + Math.max(0, a - 0.95) ** 2 * 9 + a * a * 0.12 + (u[3] - 0.45) ** 2 * 0.25 + (u[4] - 0.5) ** 2 * 0.25; for (let i = 3; i < 5; i++) e += Math.max(0, -u[i]) ** 2 * 30 + Math.max(0, u[i] - 1.25) ** 2 * 30; for (const j of J) { w.copy(j).sub(C); const near = Math.sqrt(Math.max(0, w.lengthSq() - w.dot(A) ** 2)) / size; if (near < r) e += (r - near) ** 2 * 60000; } return e; };
+  let best = null, be = 1e9;
+  for (const s of [[0, 0, 0], [0.5, 0, 0], [-0.5, 0, 0], [0, 0.5, 0], [0, -0.5, 0], [0, 0, 0.5], [0, 0, -0.5]]) { const u = [...s, 0.4, 0.4]; let e = cost(u), k = 0.3; for (let n = 0; n < 60 && k > 0.004; n++) { let on = false; for (let i = 0; i < 5; i++) for (const d of [k, -k]) { u[i] += d; const x = cost(u); if (x < e) { e = x; on = true; } else u[i] -= d; } if (!on) k *= 0.5; } if (e < be) { be = e; best = u; } }
+  at(best); const out = [q0.clone(), new THREE.Quaternion().setFromAxisAngle(hinge, best[3]), new THREE.Quaternion().setFromAxisAngle(hinge, best[4])]; if (thumbs.size > 60) thumbs.clear(); thumbs.set(key, out); return out;
+}
+const GRIP = [1.2, 1.5, 1.05], RELAX = [0.28, 0.42, 0.3], PULL = [0.5, 0.78, 0.42], THUMB = [1.15, 0.55, 0.6], WRAP = [0.42, 1.25, 0.95], WRAP_THUMB = [1.2, 0.5, 0.5];
+const STRAIGHT = new THREE.Quaternion(), PINCH = { Index: 0.5, Middle: 0.66, Ring: 0.82, Little: 0.9, Thumb: 0.85 };
 export class Hand {
   // node(b): the normalized bone for a humanoid bone name; root: the VRM scene; side: 'left' | 'right'
   constructor(node, root, side) {
@@ -87,7 +101,13 @@ export class Hand {
     const X = this.dir.clone().addScaledVector(this.axis, -this.dir.dot(this.axis)).normalize();
     this.q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, this.axis, new THREE.Vector3().crossVectors(X, this.axis)));
     // finger joints: flex about (bone direction x palm normal), measured in each joint's parent frame at rest
-    this.joints = [];
+    this.joints = []; let around = null, along = null;
+    const tp = ['Metacarpal', 'Proximal', 'Distal'].map((f) => P(`${side}Thumb${f}`));
+    if (tp.every(Boolean)) {
+      const on = (d, a, n) => this.centre.clone().addScaledVector(this.dir, d * hs).addScaledVector(this.axis, a * this.width).addScaledVector(this.palm, n * hs), way = tp[2].clone().sub(tp[1]).normalize(), hinge = new THREE.Vector3().crossVectors(way, this.palm).normalize();
+      // round a handle the tip comes to lie on the fingers that are already there; on a pistol it lies forward along its side
+      around = thumbTo(tp, hinge, on(0.006, -0.02, 0.034), this.centre, this.axis, 0.022, hs); along = thumbTo(tp, hinge, on(0.026, 0.62, 0.023), this.centre, this.axis, 0.022, hs);
+    }
     for (const f of ['Index', 'Middle', 'Ring', 'Little', 'Thumb']) {
       const parts = f === 'Thumb' ? ['Metacarpal', 'Proximal', 'Distal'] : ['Proximal', 'Intermediate', 'Distal'];
       let lastAxis = null;
@@ -105,12 +125,18 @@ export class Hand {
         if (!ax) return;
         const grip = f === 'Thumb' ? THUMB[i] : GRIP[i] * (f === 'Little' ? 1.06 : f === 'Index' ? 0.94 : 1);
         const relax = f === 'Thumb' ? [0.15, 0.1, 0.15][i] : RELAX[i] * (f === 'Little' ? 1.3 : f === 'Index' ? 0.8 : 1);
-        this.joints.push({ n, thumb: f === 'Thumb' ? i : -1, i, ax, grip: new THREE.Quaternion().setFromAxisAngle(ax, grip), relax: new THREE.Quaternion().setFromAxisAngle(ax, relax) });
+        this.joints.push({ n, f, thumb: f === 'Thumb' ? i : -1, i, ax, grip: f === 'Thumb' && around ? around[i] : new THREE.Quaternion().setFromAxisAngle(ax, grip), pull: f === 'Thumb' && along ? along[i] : new THREE.Quaternion().setFromAxisAngle(ax, f === 'Index' ? PULL[i] : grip), relax: new THREE.Quaternion().setFromAxisAngle(ax, relax) });
       });
     }
   }
+  // two fingers raised, the others folded under the thumb (k: how much of it, from relaxed)
+  sign(k) { for (const j of this.joints) { const up = j.f === 'Index' || j.f === 'Middle'; j.n.quaternion.copy(j.relax); if (up) j.n.quaternion.slerp(STRAIGHT, k * 0.9); else j.n.quaternion.slerp(j.grip, k * 0.95); } }
+  // a fan at its rivet: the thumb on one face of it, the fingers on the other, the lower ones closed under it
+  pinch() { for (const j of this.joints) j.n.quaternion.copy(j.relax).slerp(j.grip, PINCH[j.f]); }
   // k: 0 relaxed .. 1 closed around a handle
   curl(k) { for (const j of this.joints) j.n.quaternion.copy(j.relax).slerp(j.grip, k); }
+  // a pistol in it: the first finger through the guard (k: how far it is pulled), the thumb along the frame
+  trigger(k = 0) { for (const j of this.joints) { j.n.quaternion.copy(j.pull); if (k > 0 && j.f === 'Index') j.n.quaternion.slerp(j.grip, k * 0.4); } }
   // a hand resting round the handle of a sheathed sword: the fingers down over the outside of it and under, the thumb over the top
   wrap(k) {
     // (the thumb swings over to the palm's side, and from there round the handle to meet them)

@@ -4,7 +4,8 @@ import { GRID } from './shibuyaGrid.js';
 // the zone's own metres: the real streets, nothing built twice. Every point is checked against the walk grid by
 // test/mission.test.js.
 export const MAP = {
-  grid: GRID,
+  grid: GRID, stages: ['keys', 'hunt', 'anchors'], boss: 'riftborn',
+  foes: { common: ['shadling', 'shadling', 'shadling', 'chochin', 'ticker'], elite: ['stalker', 'stalker', 'wisp'] },
   start: { x: -139, z: 17, yaw: 1.75 },          // Dogenzaka, looking down the hill to the 109 and the tear beyond it
   breach: { x: 0, z: -3, r: 24, y: 24 },         // over the middle of the crossing
   names: [                                        // what the parts of it are called, nearest first
@@ -17,7 +18,7 @@ export const MAP = {
     { id: 'k2', name: 'Miyashita echo', x: 93, z: -76, guard: ['shadling', 'shadling', 'shadling', 'shadling', 'stalker'] },
     { id: 'k3', name: 'West Exit echo', x: 18, z: 74, guard: ['shadling', 'shadling', 'shadling', 'shadling', 'shadling', 'stalker'] },
   ],
-  ravager: { x: 6, z: 5 },
+  hunt: [{ type: 'ravager', x: 6, z: 5, name: 'Scramble' }],
   anchors: [{ id: 'a1', x: -31, z: -4 }, { id: 'a2', x: 20, z: 14 }, { id: 'a3', x: 15, z: -28 }],
   core: { id: 'core', x: 0, z: -3 },              // (what the choice is made at, and where the Riftborn comes out)
   beacon: { id: 'beacon', x: 21, z: 56, r: 7 },
@@ -26,11 +27,12 @@ export const MAP = {
     { id: 'c4', kind: 'crate', x: -25, z: -19 }, { id: 'c5', kind: 'crate', x: 21, z: -91 }, { id: 'c6', kind: 'crate', x: 104, z: -46 },
     { id: 'c7', kind: 'crate', x: -13, z: 50 }, { id: 'c8', kind: 'crate', x: 34, z: 83 }, { id: 'c9', kind: 'crate', x: 74, z: 8 },
     { id: 'v1', kind: 'vault', x: 112, z: 23, guard: ['alpha', 'shadling', 'shadling'] },
+    { id: 'r1', kind: 'coffer', x: 21, z: -74, guard: ['stalker', 'shadling', 'shadling'] }, { id: 'h1', kind: 'hoard', x: 8, z: -3, after: 'boss' },
   ],
   // small packs on the way, so that no street is empty
   packs: [
-    { x: -112, z: 4, of: ['shadling', 'shadling', 'shadling'] }, { x: -115.5, z: -28.5, of: ['shadling', 'shadling'] }, { x: -55, z: 2, of: ['shadling', 'shadling', 'shadling', 'shadling'] },
-    { x: 24, z: -70, of: ['shadling', 'shadling', 'stalker'] }, { x: -10, z: 38, of: ['shadling', 'shadling', 'shadling'] }, { x: 80, z: -12, of: ['shadling', 'shadling', 'shadling'] },
+    { x: -112, z: 4, of: ['shadling', 'shadling', 'shadling'] }, { x: -115.5, z: -28.5, of: ['chochin', 'chochin'] }, { x: -55, z: 2, of: ['shadling', 'shadling', 'shadling', 'shadling'] },
+    { x: 24, z: -70, of: ['shadling', 'shadling', 'stalker'] }, { x: -10, z: 38, of: ['shadling', 'shadling', 'shadling'] }, { x: 80, z: -12, of: ['shadling', 'shadling', 'chochin'] }, { x: 101, z: -79, of: ['mimic'] },
   ],
   // where time does not run as it should
   //   still: whatever comes after you in there is slow · surge: they are quicker, and your energy comes back three times as fast

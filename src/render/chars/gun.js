@@ -40,6 +40,10 @@ export function makePistol(size = PISTOL_LEN, { metal = 0x2b3038, trim = 0x14171
   for (const z of [0.008, -0.008]) add(box(0.006, 0.008, 0.004), energy, -0.018, 0.085, z);
 
   oneMeshEach(g);
+  return liveGun(g, energy, s, glow, new THREE.Vector3(0.192 * s, 0.058 * s, 0));
+}
+// what a gun in the hand does, whichever it is (arsenal.js too): its flash, the heat in its lit parts, its colour
+export function liveGun(g, energy, s, glow, muzzle, base = 2.4) {
   // muzzle flash: a short additive burst, hidden until a shot
   const flashMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(glow).lerp(new THREE.Color(0xffffff), 0.5).multiplyScalar(3), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
   const flash = new THREE.Group();
@@ -47,15 +51,15 @@ export function makePistol(size = PISTOL_LEN, { metal = 0x2b3038, trim = 0x14171
   cone.rotation.z = Math.PI / 2; cone.position.x = 0.08 * s;
   flash.add(cone);
   for (let i = 0; i < 3; i++) { const p = new THREE.Mesh(new THREE.PlaneGeometry(0.2 * s, 0.06 * s), flashMat); p.rotation.x = i * Math.PI / 3; p.position.x = 0.07 * s; flash.add(p); }
-  flash.position.set(0.19 * s, 0.058 * s, 0);
+  flash.position.copy(muzzle);
   flash.visible = false;
   g.add(flash);
-  g.userData.muzzle = new THREE.Vector3(0.192 * s, 0.058 * s, 0);
-  g.userData.size = size;
+  g.userData.muzzle = muzzle;
+  g.userData.size = PISTOL_LEN * s; g.userData.glow = glow;
   let k = 0, heat = 0;
   g.userData.fire = () => { k = 1; heat = 1; flash.rotation.x = Math.random() * 3; };
   g.userData.update = (dt) => {
-    if (heat > 0) { heat = Math.max(0, heat - dt * 3); energy.emissiveIntensity = 2.4 + heat * 5; }
+    if (heat > 0) { heat = Math.max(0, heat - dt * 3); energy.emissiveIntensity = base + heat * 5; }
     if (k <= 0) return;
     k = Math.max(0, k - dt / 0.06);
     flash.visible = k > 0; flashMat.opacity = k; flash.scale.setScalar(0.6 + (1 - k) * 0.9);

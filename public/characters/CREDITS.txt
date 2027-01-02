@@ -77,3 +77,5 @@ VRoid Project (pixiv), beta sample models of VRoid Studio: HairSample_Male (man.
   Cut down to the parts in use by scripts/creator-lab/slim.mjs. AvatarSample_A, B and C are not used: their terms do not allow it.
   Faces, hairstyles, clothes and accessories are made in code for this project (src/creator).
   The people of the street (crowd/people/*.vrm) are made from the same samples with the creator, and packed small by scripts/crowd-lab.
+  The Paper Empress, the Riftborn, Chronarch and Seraph Zero of the missions (ryfts/empress.vrm, riftborn.vrm, chronarch.vrm, seraph.vrm) are made from the same samples with the creator (scripts/mission-lab/goddess-base.mjs);
+  what they wear and hold, their hair and their wings are made in code for this project (src/render/mission/goddess/).

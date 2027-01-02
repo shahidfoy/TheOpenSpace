@@ -6,7 +6,8 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 // they stand in, and one colour of light. All pieces of a thing that move together are one mesh and one draw, its ink
 // and its lights in it; everything made here shares four small shaders.
 //
-//   part(geo, colour, { glow, ink })   a piece: painted, or lit in the thing's own colour (glow: how brightly)
+//   part(geo, colour, { glow, ink, gem })   a piece: painted, lit in the thing's own colour (glow: how brightly), or a cut stone
+//                                      (gem: of the colour given, or of the thing's own)
 //   join([...parts])                   the pieces as one geometry, for paint(colour)
 //   box(w, h, d, bevel) · post(r0, r1, h, sides)
 //   glass(colour) · light(colour, r, h) · decal(colour, size)
@@ -26,10 +27,10 @@ export const post = (r0, r1, h, n = 6) => new THREE.CylinderGeometry(r1, r0, h, 
 export const hull = (pts) => new ConvexGeometry(pts.map((p) => V(...p)));
 
 const _c = new THREE.Color();
-export function part(geo, colour, { glow = 0, ink = 0.022 } = {}) {
-  const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position, n = p.count, out = glow ? 0 : ink, N = n * (out ? 2 : 1), pos = new Float32Array(N * 3), col = new Float32Array(N * 4);
+export function part(geo, colour, { glow = 0, ink = 0.022, gem = 0 } = {}) {
+  const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position, n = p.count, out = glow || gem ? 0 : ink, N = n * (out ? 2 : 1), pos = new Float32Array(N * 3), col = new Float32Array(N * 4);
   pos.set(p.array); _c.set(colour ?? 0xffffff);
-  for (let i = 0; i < n; i++) col.set([_c.r, _c.g, _c.b, glow ? 1 + glow : 0], i * 4);
+  for (let i = 0; i < n; i++) col.set([_c.r, _c.g, _c.b, gem ? (colour ? 20 : 10) : glow ? 1 + glow : 0], i * 4);
   if (out) {
     // the ink: the same piece again, inside out and a little larger, so that only its rim is seen
     const f = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos.slice(0, n * 3), 3)); f.computeVertexNormals();
@@ -47,20 +48,60 @@ const shader = (name, uniforms, vertexShader, fragmentShader, more = {}) => Obje
 export const paint = (c) => shader('relic', { uC: { value: new THREE.Color(c) }, uK: { value: 1 } },
   'attribute vec4 aC; varying vec4 vC; varying vec3 vN, vW; void main(){ vC = aC; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
   `uniform vec3 uC; uniform float uK; varying vec4 vC; varying vec3 vN, vW;
+    float facet(vec3 d){ d = floor(d * 3.1) + 0.5; return pow(abs(sin(dot(d, vec3(7.13, 11.31, 5.77)))), 5.0); }
     void main(){
       vec3 c, n = normalize(vN); float l = dot(n, vec3(0.42, 0.8, 0.43)), f = 1.0 - abs(dot(n, normalize(cameraPosition - vW)));
       if (vC.a < -0.5) c = vec3(0.012, 0.009, 0.02);
+      else if (vC.a > 9.0) {
+        // a cut stone: light goes in through each facet, is thrown about, and comes out of another in pieces, a little of every
+        // colour. As it turns, facet after facet catches
+        vec3 g = vC.a > 19.0 ? vC.rgb : uC, v = normalize(vW - cameraPosition), r = refract(v, n, 0.42), q = reflect(v, n);
+        vec3 in3 = vec3(facet(r), facet(r + vec3(0.05, 0.0, 0.03)), facet(r + vec3(0.1, 0.02, 0.06)));
+        float hi = pow(max(dot(q, vec3(0.42, 0.8, 0.43)), 0.0), 28.0) + 0.7 * pow(max(dot(q, vec3(-0.6, 0.35, -0.72)), 0.0), 22.0);
+        c = g * (0.16 + 0.34 * max(l, 0.0) + 0.9 * smoothstep(0.35, 0.95, f)) + g * in3 * 1.9 + in3 * in3 * 0.55 + hi * (vec3(1.5) + g); c *= 0.55 + 0.45 * uK;
+      }
       else if (vC.a > 0.5) c = uC * (vC.a - 1.0) * (0.12 + 0.88 * uK) * (l > 0.5 ? 1.05 : l > 0.0 ? 0.8 : 0.58);
       else { c = 0.86 * vC.rgb * (l > 0.55 ? 0.95 : l > 0.05 ? 0.62 : 0.34) * mix(vec3(0.82, 0.8, 1.1), vec3(1.0), step(0.55, l)) + uC * uK * (0.03 + 0.16 * step(0.72, f)); }
       gl_FragColor = vec4(c, 1.0); ${toned}
     }`);
-// a shard you see into: its edges drawn, its rim lit (geometry: merge() of ryftModels.js)
+// a shard you see into: its edges drawn, its rim lit (geometry: merge() of shards.js)
 export const glass = (c, k = 1) => shader('relic-glass', { uC: { value: new THREE.Color(c) }, uK: { value: k } },
   'attribute vec4 aB; varying vec4 vB; varying vec3 vN, vV; void main(){ vB = aB; vN = normalMatrix * normal; vec4 m = modelViewMatrix * vec4(position, 1.0); vV = -m.xyz; gl_Position = projectionMatrix * m; }',
   `uniform vec3 uC; uniform float uK; varying vec4 vB; varying vec3 vN, vV;
     void main(){ vec3 n = normalize(vN); float f = 1.0 - abs(dot(n, normalize(vV))), e = min(vB.x, min(vB.y, vB.z)), w = max(fwidth(e), 1e-5), l = (1.0 - smoothstep(0.6, 1.9, e / w)) * (1.0 - smoothstep(0.05, 0.2, w)), s = step(0.45, n.y * 0.6 + n.x * 0.5);
       gl_FragColor = vec4(uC * (0.35 + 0.35 * s + 0.6 * step(0.7, f) + l) * uK + vec3(0.5) * l * uK, 0.2 + 0.16 * s + 0.3 * step(0.7, f) + 0.6 * l); ${toned}
     }`, { transparent: true, depthWrite: false });
+// a stone cut like a jewel: a flat table, a crown, a girdle and a point below. n: how many sides
+export function cut(r, h, n = 8, squash = 1) {
+  const P = []; for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832, b = a + 3.1416 / n; P.push([Math.sin(b) * r * 0.56, h * 0.36, Math.cos(b) * r * 0.56 * squash], [Math.sin(a) * r * 0.84, h * 0.22, Math.cos(a) * r * 0.84 * squash], [Math.sin(b) * r, h * 0.06, Math.cos(b) * r * squash], [Math.sin(a) * r * 0.62, -h * 0.3, Math.cos(a) * r * 0.62 * squash]); }
+  P.push([0, -h * 0.64, 0]); return hull(P);
+}
+// WHAT SHINES: behind a jewel a soft light with a star in it that comes and goes, and its colour on the ground. All of them
+// together are two draws, however many lie about
+const MAX = 120, _k = new THREE.Color();
+export class Shine {
+  constructor(scene) {
+    const quad = new THREE.PlaneGeometry(2, 2), make = (floor) => {
+      const g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.attributes.position = quad.attributes.position; const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4), c = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); g.setAttribute('aAt', a); g.setAttribute('aCol', c); g.instanceCount = 0;
+      const m = new THREE.Mesh(g, shader(floor ? 'shine-floor' : 'shine', { uT: { value: 0 } },
+        `attribute vec4 aAt, aCol; varying vec2 vP; varying vec4 vC; void main(){ vP = position.xy; vC = aCol; ${floor ? 'vec4 m = viewMatrix * vec4(aAt.xyz + vec3(position.x, 0.0, -position.y) * aAt.w, 1.0);' : 'vec4 m = viewMatrix * vec4(aAt.xyz, 1.0); m.xy += position.xy * aAt.w; m.z += 0.25;'} gl_Position = projectionMatrix * m; }`,
+        floor ? 'varying vec2 vP; varying vec4 vC; void main(){ float r = length(vP); if (r > 1.0) discard; float k = (1.0 - r) * (1.0 - r); gl_FragColor = vec4(vC.rgb * (k * 0.55 + smoothstep(0.06, 0.0, abs(r - 0.62)) * 0.22), 1.0); }'
+          : `uniform float uT; varying vec2 vP; varying vec4 vC; void main(){ float r = length(vP); if (r > 1.0) discard; float b = pow(max(0.0, sin(uT * 1.7 + vC.a * 6.28)), 18.0), a = vC.a * 3.0 + uT * 0.25; vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * vP, p = abs(q);
+              float ray = max(0.0, 1.0 - p.x * 1.1) * max(0.0, 1.0 - p.y * 34.0) + max(0.0, 1.0 - p.y * 1.1) * max(0.0, 1.0 - p.x * 34.0), k = pow(1.0 - r, 2.6);
+              gl_FragColor = vec4(vC.rgb * (k * 0.5 + ray * (0.12 + 0.7 * b)) + vec3(1.0) * ray * b * 0.7, 1.0); }`, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, ...(floor && { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }) }));
+      m.frustumCulled = false; m.renderOrder = floor ? 2 : 4; m.name = floor ? 'shine-floor' : 'shine'; scene.add(m); return { m, a, c };
+    };
+    this.up = make(false); this.down = make(true); this.n = 0;
+  }
+  start() { this.n = 0; }
+  // (x, y, z): the jewel; floor: the ground under it; r: how far it shines
+  add(x, y, z, floor, r, c, seed, k = 1) {
+    if (this.n >= MAX) return; const i = this.n++ * 4; _k.set(c).multiplyScalar(k);
+    this.up.a.array.set([x, y, z, r], i); this.up.c.array.set([_k.r, _k.g, _k.b, seed - Math.floor(seed)], i); this.down.a.array.set([x, floor + 0.09, z, r * 1.15], i); this.down.c.array.set([_k.r, _k.g, _k.b, 0], i);
+  }
+  done(t) { for (const q of [this.up, this.down]) { q.m.geometry.instanceCount = this.n; q.a.needsUpdate = q.c.needsUpdate = true; } this.up.m.material.uniforms.uT.value = t; }
+  dispose() { for (const q of [this.up, this.down]) { q.m.removeFromParent(); q.m.geometry.dispose(); q.m.material.dispose(); } }
+}
 // a shaft of light over it: bright along its middle, gone at its sides and toward the top, with sparks going up
 const shaft = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
 export function light(c, r, h) {

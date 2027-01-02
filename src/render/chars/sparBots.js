@@ -95,7 +95,8 @@ export class SparBots {
         alive++;
         if (b.grow < 1) { b.grow = Math.min(1, b.grow + dt * 2.5); b.group.scale.setScalar(Math.max(0.01, b.grow)); }
         const ud = b.group.userData;
-        const dx = P.pos.x - b.pos.x, dz = P.pos.z - b.pos.z, d = Math.hypot(dx, dz) || 1;
+        const lure = sword.temporal?.lure, at = lure && Math.hypot(lure.pos.x - b.pos.x, lure.pos.z - b.pos.z) < lure.a.pull ? lure.pos : P.pos; // (a paper double: they take it for you)
+        const dx = at.x - b.pos.x, dz = at.z - b.pos.z, d = Math.hypot(dx, dz) || 1;
         const held = b.freezeUntil > sword.now; // (stopped in time: chars/temporal.js)
         if (!held) { b.t += dt; b.cd -= dt; }
         let wind = 0;
@@ -112,7 +113,7 @@ export class SparBots {
           wind = Math.min(1, b.t / WIND);
           if (b.t >= WIND) {
             b.state = 'recover'; b.t = 0; b.cd = 1.3 + Math.random() * 0.9;
-            if (d < REACH + 0.6 && Math.abs(P.pos.y - b.pos.y) < 1.6) {
+            if (at !== P.pos) { if (d < REACH + 0.6) sword.temporal.sheets.burst(_v.copy(at).setY(1.1), 8, { r: 0.3, speed: 3, floor: 0 }); } else if (d < REACH + 0.6 && Math.abs(P.pos.y - b.pos.y) < 1.6) {
               const res = sword.temporal?.catch(b, P) ? 'block' : sword.takeHit(b.pos, P);
               this.on.struck?.(res);
               _v.copy(P.pos).setY(P.pos.y + 1.1).addScaledVector(_d.set(-dx / d, 0, -dz / d), 0.4);
